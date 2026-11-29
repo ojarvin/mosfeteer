@@ -221,11 +221,10 @@ describe('floating windows', { skip: browserSkip() }, () => {
     assert.deepEqual(await lit([]), []);
     await press('.calculator-window .floating-window-title');
     assert.deepEqual(await lit(['calculator-window']), ['calculator-window']);
-    // The drawing's keys wait while it has the keyboard; Escape closes it.
-    const grid = () => h.evaluate(`!!document.querySelector('#canvas .grid-line')`);
-    const gridBefore = await grid();
-    await type('#');
-    assert.equal(await grid(), gridBefore, 'no grid toggled');
+    // The drawing's tool keys wait while it has the keyboard (an editor
+    // key, # or Shift+N, would answer); Escape closes it.
+    await type('w');
+    assert.equal(await h.evaluate(`document.getElementById('btn-mode-wire').getAttribute('aria-pressed')`), 'false', 'no wire tool');
     await type('Escape');
     await h.until(`!!document.querySelector('.calculator-window[hidden]')`);
     assert.equal(await h.evaluate(`document.activeElement?.id`), 'canvas');
@@ -259,10 +258,12 @@ describe('floating windows', { skip: browserSkip() }, () => {
     await type('S', { shiftKey: true });
     await h.until(`document.getElementById('analysis-dialog').hidden`);
     assert.equal(await h.evaluate(`document.activeElement?.id`), 'canvas');
-    // The notes on Shift+N (n is free text now); an empty design's open to write.
+    // The notes on Shift+N (n is free text now); an empty design's open to
+    // write, the window holding the keyboard. Esc out of writing keeps it.
     await h.key('N', { shiftKey: true });
-    await h.until(`document.activeElement?.matches('.notes-source')`);
+    await h.until(`document.activeElement?.matches('.notes-window') && !!document.querySelector('.notes-window.editing')`);
     assert.deepEqual(await h.evaluate(litNow), ['notes-window']);
+    await h.evaluate(`document.querySelector('.notes-source').focus()`);
     await type('Escape');
     await h.until(`!document.querySelector('.notes-window.editing')`);
     assert.deepEqual(await h.evaluate(litNow), ['notes-window'], 'read now, still with the keyboard');

@@ -164,7 +164,7 @@ function onSourcePaste(ev) {
   }).catch((err) => logLine(`Could not paste the picture: ${err.message}`, 'error'));
 }
 
-function startEditing() {
+function startEditing({ focus = true } = {}) {
   if (!win) return;
   editing = true;
   win.el.classList.add('editing');
@@ -175,7 +175,7 @@ function startEditing() {
   win.edit.title = 'Done (Esc)';
   win.table.hidden = false;
   win.source.value = notes();
-  win.source.focus();
+  if (focus) win.source.focus();
   runFind();
 }
 
@@ -451,7 +451,7 @@ function build() {
     if (!editing && !ev.target.closest('a')) startEditing();
   });
   canvasEl.closest('.canvas-pane').append(node);
-  const chrome = floatingWindow(node, { key: 'notes', onClose: hide, resizable: true, toggleKey: 'N', help: 'notes' });
+  const chrome = floatingWindow(node, { key: 'notes', onClose: hide, resizable: true, toggleKey: 'N', help: 'notes', typeInto: () => (editing ? win.source : null) });
   win = { el: node, view, source, sourceMarks, edit, copy, outline, table, empty, chrome, find, findInput, findCount };
   // The marks behind the field scroll with it, and follow what is typed.
   source.addEventListener('scroll', () => { sourceMarks.scrollTop = source.scrollTop; });
@@ -637,8 +637,8 @@ const notesWindow = windowToggle({
     shownKey = null;
     renderView();
     win.chrome.place();
-    // An empty design's notes open ready to write.
-    if (!notes()) startEditing();
+    // An empty design's notes open ready to write: what is typed goes in.
+    if (!notes()) startEditing({ focus: false });
   },
   onHide: () => {
     stopEditing();

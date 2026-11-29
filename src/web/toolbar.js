@@ -187,6 +187,27 @@ export const naturalCompare = new Intl.Collator(undefined, { numeric: true, sens
 // The editor's keyboard reference is data, not a second hand-written list in
 // the dialog. Keep this registry alongside the keyboard-facing toolbar.
 const EDITOR_KEYMAP = Object.freeze([
+  // Editor keys: anywhere in the editor -- the drawing, a window, a
+  // panel -- but a text field. main.js `editorKey` takes these.
+  ['anywhere in the editor', [
+    ['Shift+P', 'show or hide the components, nets, and selection panel'],
+    ['Shift+S', 'show or hide the analysis window: circuit, signal flow, switched-cap, logic'],
+    ['Shift+V', 'show or hide reference windows: another design beside this one'],
+    ['Shift+W', 'show or hide the plots; drag pans, right-drag zooms, double-click fits'],
+    ['Shift+E', 'show or hide the calculator; Up/Down recall'],
+    ['Shift+Z', 'show or hide the sizing window: transistor W, L, m and passive values'],
+    ['Shift+Y', 'show or hide the history: the last saves and pinned checkpoints'],
+    ['Shift+N', 'show or hide the design\'s notes: Markdown with $math$, @M1 mentions, [[amp]] links; double-click edits, Esc finishes'],
+    ['Shift+K', 'show or hide the timing diagram of the switch phases and signals'],
+    ['Shift+B', 'show or hide the beats window (closing it shows the whole drawing)'],
+    ['#', 'toggle the placement grid'],
+    ['Shift+C', 'toggle crosshair visibility'],
+    ['Shift+G', 'toggle the spacing and alignment guides'],
+    ['Shift+D', 'toggle dark mode'],
+    ['Shift+Backspace', 'Atlas: all designs in the workspace; Enter opens the picked one'],
+    ['?', 'show this help'],
+    ['Esc (in a window)', 'close the window, once what has the focus there has let go (a pick, the find bar)'],
+  ]],
   ['draw', [
     ['i', 'insert mode (fuzzy-search component and label placement)'],
     ['w', 'wire mode: click terminals or points, Enter commits; hold Alt to snap to the nearest terminal or wire end'],
@@ -234,7 +255,6 @@ const EDITOR_KEYMAP = Object.freeze([
     ['Shift+O', 'show or hide the designs of all linked parts beside the drawing'],
     ['Alt+↓ / Alt+↑', 'open the selected part\'s linked design / back up to the design it was opened from'],
     ['Shift+J', 'join the selected line annotations into one continuous line (they meet end to end or share a stretch)'],
-    ['Shift+K', 'show or hide the timing diagram of the switch phases and signals'],
     ['Box over vertices', 'pick vertices of lines or arrows; Shift+box or Shift/Ctrl-click adds more; drag moves them, Delete removes them'],
     ['Shift+Up / Shift+Down', 'bring selected objects to front / send to back'],
     ['Ctrl/Cmd+Shift+Arrows', 'align selected edges; repeat to center that axis'],
@@ -258,19 +278,6 @@ const EDITOR_KEYMAP = Object.freeze([
   ['view', [
     ['f', 'fit view to contents'],
     ['Shift+F', 'zoom to the selection (fit when nothing is selected)'],
-    ['#', 'toggle the placement grid'],
-    ['Shift+C', 'toggle crosshair visibility'],
-    ['Shift+G', 'toggle the spacing and alignment guides'],
-    ['Shift+D', 'toggle dark mode'],
-    ['Shift+P', 'show or hide the components, nets, and selection panel'],
-    ['Shift+S', 'show or hide the analysis window: circuit, signal flow, switched-cap, logic'],
-    ['Shift+V', 'show or hide reference windows: another design beside this one'],
-    ['Shift+W', 'show or hide the plots; drag pans, right-drag zooms, double-click fits'],
-    ['Shift+E', 'show or hide the calculator; Up/Down recall'],
-    ['Shift+Z', 'show or hide the sizing window: transistor W, L, m and passive values'],
-    ['Shift+Y', 'show or hide the history: the last saves and pinned checkpoints'],
-    ['Shift+N', 'show or hide the design\'s notes: Markdown with $math$, @M1 mentions, [[amp]] links; double-click edits, Esc finishes'],
-    ['Shift+Backspace', 'Atlas: all designs in the workspace; Enter opens the picked one'],
     ['Space+drag', 'pan the view'],
     ['touch / pen', 'blank touch pans; object gestures use pointer capture and cancel safely'],
   ]],
@@ -290,7 +297,6 @@ const EDITOR_KEYMAP = Object.freeze([
     ['Enter (nothing picked) / Shift+Backspace', 'back to the drawing'],
   ]],
   ['beats', [
-    ['Shift+B', 'show or hide the beats window (closing it shows the whole drawing)'],
     ['+', 'add a beat after the one on screen; it starts out looking the same'],
     ['Alt+→ / Alt+←', 'next / previous beat (also PageDown / PageUp); before the first is the whole drawing'],
     ['h (on a beat)', 'hide the selection from this beat on, or show it when hidden'],
@@ -315,7 +321,6 @@ const EDITOR_KEYMAP = Object.freeze([
     ['explain eval', 'group design-check issues with repair hints'],
     ['explain connect A.t B.t', 'dry-run a route and report path/bends/pin escapes'],
     ['F5', 'reload the application'],
-    ['?', 'show this help'],
   ]],
   ['insert', [
     ['type', 'fuzzy-search names and aliases'],
@@ -352,7 +357,7 @@ const EDITOR_KEYMAP = Object.freeze([
     ['shift-click / shift-drag', 'add or toggle selection; Shift constrains an active drag'],
     ['Ctrl/Cmd+drag a part', 'drag a copy; a Ctrl/Cmd-click still toggles selection'],
     ['Ctrl/Cmd+drag a wire', 'grow a new branch from that point'],
-    ['drop a part on a wire', 'a free two-pin part lying along one straight wire is spliced in'],
+    ['drop a part on a wire', 'a free part whose two in-line pins lie along one straight wire is spliced in'],
     ['Shift+drag (Delete)', 'knife: cut the wire segments the stroke crosses'],
     ['double-click paper', 'open the insert menu at that point'],
     ['middle', 'drag to pan'],
@@ -364,6 +369,9 @@ const EDITOR_KEYMAP = Object.freeze([
     ['wheel', 'zoom about the pointer (with Trackpad scrolling: scroll pans, pinch zooms)'],
   ]],
 ]);
+
+/** The editor keys: the keys of the keymap's first section. */
+export const EDITOR_KEYS = Object.freeze(EDITOR_KEYMAP[0][1].map(([key]) => key).filter((key) => !key.startsWith('Esc')));
 
 export function editorKeymap() {
   return EDITOR_KEYMAP;

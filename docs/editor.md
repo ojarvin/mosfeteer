@@ -36,7 +36,17 @@ save picker asks instead (suggesting `untitled.json`). Browser-only, the
 first save to a file of its own (not into a folder) adds a one-time tip to
 open a folder for the designs.
 
-Core keyboard vocabulary:
+Core keyboard vocabulary. The editor keys -- the keymap's first section,
+'anywhere in the editor' (`EDITOR_KEYS`, `src/web/toolbar.js`): the window,
+panel, and view toggles, `#`, `?`, `Shift+Backspace` -- answer wherever the
+keyboard is (the drawing, a window, a panel, a toolbar button), taken in
+the capture phase by main.js `EDITOR_KEY_ACTIONS`; not in a text field, the
+insert search, a modal dialog, presenting, or the Atlas. A key there with
+no action fails at load. Tool and edit keys stay with the drawing. A
+window made for typing (the calculator, empty notes) holds the keyboard
+itself, so the next editor key answers, and passes a typed character to
+its field (`floatingWindow`'s `typeInto`).
+
 
 | Context | Keys |
 | --- | --- |
@@ -92,8 +102,10 @@ Escape with the focus anywhere in a window closes it unless in a field
 being typed in or taken by what has the focus (a pick let go, the notes'
 find bar closed: `defaultPrevented`); so does the window's own key
 (`toggleKey`: Shift+S, Shift+N, ...) pressed in it, unless in a field being
-typed in. Shift+S opens the analysis with the keyboard in
-it.
+typed in. A window opened by its key or button takes the keyboard (the
+window itself: `takeKeyboard`); windows a design
+reopens leave it with the drawing. In the sizing grid, Escape first lets a
+range go to its one cell.
 A reference window's × (or Escape) hides the last one shown, keeping its
 design for Shift+V, and closes any other; with the keyboard in it, `f`
 fits it, Ctrl+C copies its picture, and Shift+V hides the windows. Its

@@ -42,7 +42,7 @@ import { crossNetOverlaps, pointOnPath } from '../core/wiring.js';
 import { StrokeWiring, applyStrokePlan } from '../core/stroke-wiring.js';
 import { selectedSetMoveSource, completeSelectedNetIds as selectedCompleteNetIds, chooseWireHitCandidate, labelsUnderPoint, nextStackedSelection, componentPressSelection } from './selection.js';
 import { buildWireHitIndex, queryWireHitIndex } from './wire-index.js';
-import { layerActionForKey, layoutAlignKey, naturalCompare } from './toolbar.js';
+import { EDITOR_KEYS, layerActionForKey, layoutAlignKey, naturalCompare } from './toolbar.js';
 import { alignedAnchorShift, attachedEdgeShift, compatibilityMoveFilter, constrainAxis, isKeyboardSurfaceTarget, isPrimaryPointerEvent, isSelectionModifier, moveAnnotationEndpoint, nearestPoint, resizeRect, shouldForwardCanvasMove, shouldPanTouch, symmetryOperation, worldAndCursorFromClient } from './interaction.js';
 import { isPinDragCandidate, signalSpliceRotation, spliceCandidate, upstreamEnd, wheelIntent } from './gestures.js';
 import { LOG_DRAWER_CLOSED } from './status-bar.js';
@@ -7875,6 +7875,62 @@ document.getElementById('btn-help').addEventListener('click', () => {
 
 
 // ----- keyboard -------------------------------------------------------------
+
+// Editor keys (the keymap's 'anywhere in the editor'): windows, panels, and
+// what the view shows. They answer wherever the keyboard is -- the drawing,
+// a window, a panel, a toolbar button -- but in a text field, the insert
+// search, a modal dialog, presenting, or the Atlas. Tool and edit keys stay
+// with the drawing (onNormalKey).
+const EDITOR_KEY_ACTIONS = {
+  'Shift+P': () => toggleSidePanel(),
+  'Shift+S': () => toggleAnalysisDock({ focus: false }),
+  'Shift+V': () => toggleReferenceWindows(),
+  'Shift+W': () => togglePlots(),
+  'Shift+E': () => toggleCalculator(),
+  'Shift+Z': () => toggleSizing(),
+  'Shift+Y': () => toggleHistory(),
+  'Shift+N': () => toggleNotes(),
+  'Shift+K': () => toggleTimingDialog(),
+  'Shift+B': () => toggleBeatStrip(),
+  '#': () => setGrid(!showGrid),
+  'Shift+C': () => setCrosshair(!crosshairVisible),
+  'Shift+G': () => setGuides(!guidesVisible),
+  'Shift+D': () => toggleTheme(),
+  'Shift+Backspace': () => openAtlas(),
+  '?': () => showHelp(),
+};
+for (const key of EDITOR_KEYS) if (!EDITOR_KEY_ACTIONS[key]) throw new Error(`editor key ${key} does nothing`);
+
+/** The keymap's name for an editor key event, or null. */
+function editorKeyName(ev) {
+  if (ev.ctrlKey || ev.metaKey || ev.altKey) return null;
+  if (ev.key === '#' || ev.key === '?') return ev.key;
+  if (ev.shiftKey && ev.key === 'Backspace') return 'Shift+Backspace';
+  if (ev.shiftKey && /^[A-Z]$/.test(ev.key)) return `Shift+${ev.key}`;
+  return null;
+}
+
+function typingTarget(target) {
+  if (!target?.closest) return false;
+  if (target.closest('textarea, select, [contenteditable="true"]')) return true;
+  return target.tagName === 'INPUT' && !['button', 'checkbox', 'radio', 'range', 'submit', 'reset', 'color', 'file'].includes(target.type);
+}
+
+window.addEventListener('keydown', (ev) => {
+  const name = editorKeyName(ev);
+  if (!name || !EDITOR_KEY_ACTIONS[name] || ev.defaultPrevented) return;
+  if (presenter || atlasOpen() || inlineInput || typingTarget(ev.target)) return;
+  if (document.querySelector(':modal')) return;
+  // The insert search takes every printable key as text.
+  if (mode === 'insert' && !pendingPlace && name !== 'Shift+Backspace') return;
+  ev.preventDefault();
+  ev.stopPropagation();
+  const from = document.activeElement;
+  EDITOR_KEY_ACTIONS[name]();
+  // The window that had the keyboard closed: the drawing takes it back.
+  const at = document.activeElement;
+  if (!at || at === document.body || from?.closest?.('[hidden]')) canvasEl.focus({ preventScroll: true });
+}, true);
 
 window.addEventListener('keydown', (ev) => {
   finishViewAnimation();

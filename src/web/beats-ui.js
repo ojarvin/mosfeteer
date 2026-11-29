@@ -20,7 +20,7 @@ import { appendMarkupText } from './side-panel.js';
 import { commit, markModelChanged, recordHistoryEntry, redo, render, selectedComps, selectedLabels, snapshot, undo } from './main.js';
 import { noteTip } from './onboarding.js';
 import { chooseAction } from './file-dialog.js';
-import { PLACE, floatingWindow } from './floating-window.js';
+import { PLACE, floatingWindow, takeKeyboard } from './floating-window.js';
 import { buttonIcon } from './icons.js';
 import { reducedMotion } from './motion.js';
 import { easeInOut } from './easing.js';
@@ -156,7 +156,10 @@ export function toggleBeatStrip() {
   const open = !beatStripVisible();
   editor.beatStripOpen = open;
   if (!open) setActiveBeat(null);
-  else render();
+  else {
+    render();
+    takeKeyboard(beatStripEl);
+  }
 }
 
 /** Close the beat strip and show the whole drawing. */

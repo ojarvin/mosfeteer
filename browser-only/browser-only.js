@@ -66046,7 +66046,7 @@ let appendMarkupText; __bind(() => { ({ appendMarkupText } = __require("src/web/
 let commit, markModelChanged, recordHistoryEntry, redo, render, selectedComps, selectedLabels, snapshot, undo; __bind(() => { ({ commit, markModelChanged, recordHistoryEntry, redo, render, selectedComps, selectedLabels, snapshot, undo } = __require("src/web/main.js")); });
 let noteTip; __bind(() => { ({ noteTip } = __require("src/web/onboarding.js")); });
 let chooseAction; __bind(() => { ({ chooseAction } = __require("src/web/file-dialog.js")); });
-let PLACE, floatingWindow; __bind(() => { ({ PLACE, floatingWindow } = __require("src/web/floating-window.js")); });
+let PLACE, floatingWindow, takeKeyboard; __bind(() => { ({ PLACE, floatingWindow, takeKeyboard } = __require("src/web/floating-window.js")); });
 let buttonIcon; __bind(() => { ({ buttonIcon } = __require("src/web/icons.js")); });
 let reducedMotion; __bind(() => { ({ reducedMotion } = __require("src/web/motion.js")); });
 let easeInOut; __bind(() => { ({ easeInOut } = __require("src/web/easing.js")); });
@@ -66211,7 +66211,10 @@ function toggleBeatStrip() {
   const open = !beatStripVisible();
   editor.beatStripOpen = open;
   if (!open) setActiveBeat(null);
-  else render();
+  else {
+    render();
+    takeKeyboard(beatStripEl);
+  }
 }
 
 /** Close the beat strip and show the whole drawing. */
@@ -68864,7 +68867,7 @@ function build() {
   node.style.setProperty('--calculator-rows', String(SHOWN));
   input.addEventListener('keydown', onKey);
   canvasEl.closest('.canvas-pane').append(node);
-  const chrome = floatingWindow(node, { key: 'calculator', onClose: hide, resizable: true, place: PLACE.bottomLeft, toggleKey: 'E', help: 'calculator' });
+  const chrome = floatingWindow(node, { key: 'calculator', onClose: hide, resizable: true, place: PLACE.bottomLeft, toggleKey: 'E', help: 'calculator', typeInto: () => win.input });
   win = { el: node, list, empty, input, chrome };
 }
 
@@ -68875,7 +68878,6 @@ const calculatorWindow = windowToggle({
   onShow: () => {
     renderList();
     win.chrome.place();
-    win.input.focus();
   },
 });
 const calculatorShown = calculatorWindow.shown;
@@ -78207,6 +78209,7 @@ __modules["src/web/floating-window.js"] = function (__require, __exports) {
 __exports.floatingWindowPosition = floatingWindowPosition;
 __exports.clearOfOthers = clearOfOthers;
 __exports.floatingWindow = floatingWindow;
+__exports.takeKeyboard = takeKeyboard;
 __exports.windowToggle = windowToggle;
 let reducedMotion; __bind(() => { ({ reducedMotion } = __require("src/web/motion.js")); });
 let EASE_OUT, cssEase; __bind(() => { ({ EASE_OUT, cssEase } = __require("src/web/easing.js")); });
@@ -78333,7 +78336,7 @@ const DOCK_ICON = '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d=
  * opens that guide. Returns { place() }, to call after showing it (it also comes to
  * the front, popping into place), and dispose(), for a window that is removed rather than hidden.
  */
-function floatingWindow(el, { key, onClose, place = PLACE.topRight, resizable = true, toggleKey = null, help = null }) {
+function floatingWindow(el, { key, onClose, place = PLACE.topRight, resizable = true, toggleKey = null, help = null, typeInto = null }) {
   const pane = el.closest('.canvas-pane') || el.parentElement;
   const panel = document.getElementById('side-panel');
   const header = el.querySelector('.floating-window-header');
@@ -78511,6 +78514,13 @@ function floatingWindow(el, { key, onClose, place = PLACE.topRight, resizable = 
   const typing = (target) => !!target.closest('textarea, select, [contenteditable="true"]')
     || (target.tagName === 'INPUT' && !['button', 'checkbox', 'radio', 'range', 'submit'].includes(target.type));
   el.addEventListener('keydown', (ev) => {
+    // A window made for typing (`typeInto`: the calculator's line, empty
+    // notes) holding the keyboard itself passes a typed character to its
+    // field, which takes it.
+    if (typeInto && ev.target === el && ev.key.length === 1 && !ev.ctrlKey && !ev.metaKey && !ev.altKey && !ev.defaultPrevented) {
+      typeInto()?.focus({ preventScroll: true });
+      return;
+    }
     if (!closeButton || ev.defaultPrevented) return;
     const escape = ev.key === 'Escape' && !typing(ev.target);
     const toggle = toggleKey && ev.key === toggleKey && ev.shiftKey && !ev.ctrlKey && !ev.metaKey && !ev.altKey && !typing(ev.target);
@@ -78749,6 +78759,13 @@ function floatingWindow(el, { key, onClose, place = PLACE.topRight, resizable = 
  * 'aria-pressed' unless given) that show whether it is open. Hiding it
  * gives the drawing the keys again. Returns { shown, show, hide, toggle }.
  */
+/** A window opened by hand takes the keyboard, as pressing it would: the
+ *  window itself, unless what it opened with already has it (a field
+ *  ready to type in). */
+function takeKeyboard(el) {
+  if (el && !el.hidden && !el.contains(document.activeElement)) el.focus({ preventScroll: true });
+}
+
 function windowToggle({ get, build, buttons, onShow = () => {}, onHide = () => {} }) {
   const shown = () => !!get() && !get().el.hidden;
   const sync = () => {
@@ -78767,7 +78784,10 @@ function windowToggle({ get, build, buttons, onShow = () => {}, onHide = () => {
     sync();
     document.getElementById('canvas')?.focus({ preventScroll: true });
   };
-  return { shown, show, hide, toggle: () => (shown() ? hide() : show()) };
+  // Its key or button opens it with the keyboard in it; shown otherwise (a
+  // design's windows reopened), the drawing keeps the keyboard.
+  const open = () => { show(); takeKeyboard(get().el); };
+  return { shown, show, hide, toggle: () => (shown() ? hide() : open()) };
 }
 
 __exports.PLACE = PLACE;
@@ -85191,7 +85211,7 @@ let crossNetOverlaps, pointOnPath; __bind(() => { ({ crossNetOverlaps, pointOnPa
 let StrokeWiring, applyStrokePlan; __bind(() => { ({ StrokeWiring, applyStrokePlan } = __require("src/core/stroke-wiring.js")); });
 let selectedSetMoveSource, selectedCompleteNetIds, chooseWireHitCandidate, labelsUnderPoint, nextStackedSelection, componentPressSelection; __bind(() => { ({ selectedSetMoveSource, completeSelectedNetIds: selectedCompleteNetIds, chooseWireHitCandidate, labelsUnderPoint, nextStackedSelection, componentPressSelection } = __require("src/web/selection.js")); });
 let buildWireHitIndex, queryWireHitIndex; __bind(() => { ({ buildWireHitIndex, queryWireHitIndex } = __require("src/web/wire-index.js")); });
-let layerActionForKey, layoutAlignKey, naturalCompare; __bind(() => { ({ layerActionForKey, layoutAlignKey, naturalCompare } = __require("src/web/toolbar.js")); });
+let EDITOR_KEYS, layerActionForKey, layoutAlignKey, naturalCompare; __bind(() => { ({ EDITOR_KEYS, layerActionForKey, layoutAlignKey, naturalCompare } = __require("src/web/toolbar.js")); });
 let alignedAnchorShift, attachedEdgeShift, compatibilityMoveFilter, constrainAxis, isKeyboardSurfaceTarget, isPrimaryPointerEvent, isSelectionModifier, moveAnnotationEndpoint, nearestPoint, resizeRect, shouldForwardCanvasMove, shouldPanTouch, symmetryOperation, worldAndCursorFromClient; __bind(() => { ({ alignedAnchorShift, attachedEdgeShift, compatibilityMoveFilter, constrainAxis, isKeyboardSurfaceTarget, isPrimaryPointerEvent, isSelectionModifier, moveAnnotationEndpoint, nearestPoint, resizeRect, shouldForwardCanvasMove, shouldPanTouch, symmetryOperation, worldAndCursorFromClient } = __require("src/web/interaction.js")); });
 let isPinDragCandidate, signalSpliceRotation, spliceCandidate, upstreamEnd, wheelIntent; __bind(() => { ({ isPinDragCandidate, signalSpliceRotation, spliceCandidate, upstreamEnd, wheelIntent } = __require("src/web/gestures.js")); });
 let LOG_DRAWER_CLOSED; __bind(() => { ({ LOG_DRAWER_CLOSED } = __require("src/web/status-bar.js")); });
@@ -93126,6 +93146,62 @@ document.getElementById('btn-help').addEventListener('click', () => {
 
 // ----- keyboard -------------------------------------------------------------
 
+// Editor keys (the keymap's 'anywhere in the editor'): windows, panels, and
+// what the view shows. They answer wherever the keyboard is -- the drawing,
+// a window, a panel, a toolbar button -- but in a text field, the insert
+// search, a modal dialog, presenting, or the Atlas. Tool and edit keys stay
+// with the drawing (onNormalKey).
+const EDITOR_KEY_ACTIONS = {
+  'Shift+P': () => toggleSidePanel(),
+  'Shift+S': () => toggleAnalysisDock({ focus: false }),
+  'Shift+V': () => toggleReferenceWindows(),
+  'Shift+W': () => togglePlots(),
+  'Shift+E': () => toggleCalculator(),
+  'Shift+Z': () => toggleSizing(),
+  'Shift+Y': () => toggleHistory(),
+  'Shift+N': () => toggleNotes(),
+  'Shift+K': () => toggleTimingDialog(),
+  'Shift+B': () => toggleBeatStrip(),
+  '#': () => setGrid(!showGrid),
+  'Shift+C': () => setCrosshair(!crosshairVisible),
+  'Shift+G': () => setGuides(!guidesVisible),
+  'Shift+D': () => toggleTheme(),
+  'Shift+Backspace': () => openAtlas(),
+  '?': () => showHelp(),
+};
+for (const key of EDITOR_KEYS) if (!EDITOR_KEY_ACTIONS[key]) throw new Error(`editor key ${key} does nothing`);
+
+/** The keymap's name for an editor key event, or null. */
+function editorKeyName(ev) {
+  if (ev.ctrlKey || ev.metaKey || ev.altKey) return null;
+  if (ev.key === '#' || ev.key === '?') return ev.key;
+  if (ev.shiftKey && ev.key === 'Backspace') return 'Shift+Backspace';
+  if (ev.shiftKey && /^[A-Z]$/.test(ev.key)) return `Shift+${ev.key}`;
+  return null;
+}
+
+function typingTarget(target) {
+  if (!target?.closest) return false;
+  if (target.closest('textarea, select, [contenteditable="true"]')) return true;
+  return target.tagName === 'INPUT' && !['button', 'checkbox', 'radio', 'range', 'submit', 'reset', 'color', 'file'].includes(target.type);
+}
+
+window.addEventListener('keydown', (ev) => {
+  const name = editorKeyName(ev);
+  if (!name || !EDITOR_KEY_ACTIONS[name] || ev.defaultPrevented) return;
+  if (presenter || atlasOpen() || inlineInput || typingTarget(ev.target)) return;
+  if (document.querySelector(':modal')) return;
+  // The insert search takes every printable key as text.
+  if (mode === 'insert' && !pendingPlace && name !== 'Shift+Backspace') return;
+  ev.preventDefault();
+  ev.stopPropagation();
+  const from = document.activeElement;
+  EDITOR_KEY_ACTIONS[name]();
+  // The window that had the keyboard closed: the drawing takes it back.
+  const at = document.activeElement;
+  if (!at || at === document.body || from?.closest?.('[hidden]')) canvasEl.focus({ preventScroll: true });
+}, true);
+
 window.addEventListener('keydown', (ev) => {
   finishViewAnimation();
   // Presenting owns the keyboard until it ends; so does the Atlas view.
@@ -94650,7 +94726,7 @@ function onSourcePaste(ev) {
   }).catch((err) => logLine(`Could not paste the picture: ${err.message}`, 'error'));
 }
 
-function startEditing() {
+function startEditing({ focus = true } = {}) {
   if (!win) return;
   editing = true;
   win.el.classList.add('editing');
@@ -94661,7 +94737,7 @@ function startEditing() {
   win.edit.title = 'Done (Esc)';
   win.table.hidden = false;
   win.source.value = notes();
-  win.source.focus();
+  if (focus) win.source.focus();
   runFind();
 }
 
@@ -94937,7 +95013,7 @@ function build() {
     if (!editing && !ev.target.closest('a')) startEditing();
   });
   canvasEl.closest('.canvas-pane').append(node);
-  const chrome = floatingWindow(node, { key: 'notes', onClose: hide, resizable: true, toggleKey: 'N', help: 'notes' });
+  const chrome = floatingWindow(node, { key: 'notes', onClose: hide, resizable: true, toggleKey: 'N', help: 'notes', typeInto: () => (editing ? win.source : null) });
   win = { el: node, view, source, sourceMarks, edit, copy, outline, table, empty, chrome, find, findInput, findCount };
   // The marks behind the field scroll with it, and follow what is typed.
   source.addEventListener('scroll', () => { sourceMarks.scrollTop = source.scrollTop; });
@@ -95123,8 +95199,8 @@ const notesWindow = windowToggle({
     shownKey = null;
     renderView();
     win.chrome.place();
-    // An empty design's notes open ready to write.
-    if (!notes()) startEditing();
+    // An empty design's notes open ready to write: what is typed goes in.
+    if (!notes()) startEditing({ focus: false });
   },
   onHide: () => {
     stopEditing();
@@ -98587,7 +98663,7 @@ __exports.installPlotsWindow = installPlotsWindow;
 __exports.setPlotsMode = setPlotsMode;
 let canvasEl; __bind(() => { ({ canvasEl } = __require("src/web/elements.js")); });
 let el; __bind(() => { ({ element: el } = __require("src/web/dom.js")); });
-let floatingWindow; __bind(() => { ({ floatingWindow } = __require("src/web/floating-window.js")); });
+let floatingWindow, takeKeyboard; __bind(() => { ({ floatingWindow, takeKeyboard } = __require("src/web/floating-window.js")); });
 let busyIndicator; __bind(() => { ({ busyIndicator } = __require("src/web/busy-indicator.js")); });
 /**
  * The Plots window: the analysis's plots in a floating window of their own,
@@ -98665,7 +98741,10 @@ function hidePlots() {
 /** Shift+W: show or hide the plots. */
 function togglePlots() {
   if (plotsShown()) hidePlots();
-  else showPlots();
+  else {
+    showPlots();
+    takeKeyboard(win.el);
+  }
 }
 
 /** Derive's: show the plots, unless they were closed since last shown. */
@@ -103758,9 +103837,9 @@ function gridKey(ev) {
     if (cells.length) applyEdits(cells.map((cell) => ({ ...cell, text: null })), 'Cleared');
     return true;
   }
-  if (ev.key === 'Escape') {
-    if (anchor && focus && (anchor.refdes !== focus.refdes || anchor.key !== focus.key)) pick(focus);
-    else canvasEl.focus({ preventScroll: true });
+  // Escape lets a range go to its one cell; else it is the window's (it closes).
+  if (ev.key === 'Escape' && anchor && focus && (anchor.refdes !== focus.refdes || anchor.key !== focus.key)) {
+    pick(focus);
     return true;
   }
   if (ev.key.length === 1 && !mod && !ev.altKey && focus) {
@@ -108785,6 +108864,27 @@ const naturalCompare = new Intl.Collator(undefined, { numeric: true, sensitivity
 // The editor's keyboard reference is data, not a second hand-written list in
 // the dialog. Keep this registry alongside the keyboard-facing toolbar.
 const EDITOR_KEYMAP = Object.freeze([
+  // Editor keys: anywhere in the editor -- the drawing, a window, a
+  // panel -- but a text field. main.js `editorKey` takes these.
+  ['anywhere in the editor', [
+    ['Shift+P', 'show or hide the components, nets, and selection panel'],
+    ['Shift+S', 'show or hide the analysis window: circuit, signal flow, switched-cap, logic'],
+    ['Shift+V', 'show or hide reference windows: another design beside this one'],
+    ['Shift+W', 'show or hide the plots; drag pans, right-drag zooms, double-click fits'],
+    ['Shift+E', 'show or hide the calculator; Up/Down recall'],
+    ['Shift+Z', 'show or hide the sizing window: transistor W, L, m and passive values'],
+    ['Shift+Y', 'show or hide the history: the last saves and pinned checkpoints'],
+    ['Shift+N', 'show or hide the design\'s notes: Markdown with $math$, @M1 mentions, [[amp]] links; double-click edits, Esc finishes'],
+    ['Shift+K', 'show or hide the timing diagram of the switch phases and signals'],
+    ['Shift+B', 'show or hide the beats window (closing it shows the whole drawing)'],
+    ['#', 'toggle the placement grid'],
+    ['Shift+C', 'toggle crosshair visibility'],
+    ['Shift+G', 'toggle the spacing and alignment guides'],
+    ['Shift+D', 'toggle dark mode'],
+    ['Shift+Backspace', 'Atlas: all designs in the workspace; Enter opens the picked one'],
+    ['?', 'show this help'],
+    ['Esc (in a window)', 'close the window, once what has the focus there has let go (a pick, the find bar)'],
+  ]],
   ['draw', [
     ['i', 'insert mode (fuzzy-search component and label placement)'],
     ['w', 'wire mode: click terminals or points, Enter commits; hold Alt to snap to the nearest terminal or wire end'],
@@ -108832,7 +108932,6 @@ const EDITOR_KEYMAP = Object.freeze([
     ['Shift+O', 'show or hide the designs of all linked parts beside the drawing'],
     ['Alt+↓ / Alt+↑', 'open the selected part\'s linked design / back up to the design it was opened from'],
     ['Shift+J', 'join the selected line annotations into one continuous line (they meet end to end or share a stretch)'],
-    ['Shift+K', 'show or hide the timing diagram of the switch phases and signals'],
     ['Box over vertices', 'pick vertices of lines or arrows; Shift+box or Shift/Ctrl-click adds more; drag moves them, Delete removes them'],
     ['Shift+Up / Shift+Down', 'bring selected objects to front / send to back'],
     ['Ctrl/Cmd+Shift+Arrows', 'align selected edges; repeat to center that axis'],
@@ -108856,19 +108955,6 @@ const EDITOR_KEYMAP = Object.freeze([
   ['view', [
     ['f', 'fit view to contents'],
     ['Shift+F', 'zoom to the selection (fit when nothing is selected)'],
-    ['#', 'toggle the placement grid'],
-    ['Shift+C', 'toggle crosshair visibility'],
-    ['Shift+G', 'toggle the spacing and alignment guides'],
-    ['Shift+D', 'toggle dark mode'],
-    ['Shift+P', 'show or hide the components, nets, and selection panel'],
-    ['Shift+S', 'show or hide the analysis window: circuit, signal flow, switched-cap, logic'],
-    ['Shift+V', 'show or hide reference windows: another design beside this one'],
-    ['Shift+W', 'show or hide the plots; drag pans, right-drag zooms, double-click fits'],
-    ['Shift+E', 'show or hide the calculator; Up/Down recall'],
-    ['Shift+Z', 'show or hide the sizing window: transistor W, L, m and passive values'],
-    ['Shift+Y', 'show or hide the history: the last saves and pinned checkpoints'],
-    ['Shift+N', 'show or hide the design\'s notes: Markdown with $math$, @M1 mentions, [[amp]] links; double-click edits, Esc finishes'],
-    ['Shift+Backspace', 'Atlas: all designs in the workspace; Enter opens the picked one'],
     ['Space+drag', 'pan the view'],
     ['touch / pen', 'blank touch pans; object gestures use pointer capture and cancel safely'],
   ]],
@@ -108888,7 +108974,6 @@ const EDITOR_KEYMAP = Object.freeze([
     ['Enter (nothing picked) / Shift+Backspace', 'back to the drawing'],
   ]],
   ['beats', [
-    ['Shift+B', 'show or hide the beats window (closing it shows the whole drawing)'],
     ['+', 'add a beat after the one on screen; it starts out looking the same'],
     ['Alt+→ / Alt+←', 'next / previous beat (also PageDown / PageUp); before the first is the whole drawing'],
     ['h (on a beat)', 'hide the selection from this beat on, or show it when hidden'],
@@ -108913,7 +108998,6 @@ const EDITOR_KEYMAP = Object.freeze([
     ['explain eval', 'group design-check issues with repair hints'],
     ['explain connect A.t B.t', 'dry-run a route and report path/bends/pin escapes'],
     ['F5', 'reload the application'],
-    ['?', 'show this help'],
   ]],
   ['insert', [
     ['type', 'fuzzy-search names and aliases'],
@@ -108950,7 +109034,7 @@ const EDITOR_KEYMAP = Object.freeze([
     ['shift-click / shift-drag', 'add or toggle selection; Shift constrains an active drag'],
     ['Ctrl/Cmd+drag a part', 'drag a copy; a Ctrl/Cmd-click still toggles selection'],
     ['Ctrl/Cmd+drag a wire', 'grow a new branch from that point'],
-    ['drop a part on a wire', 'a free two-pin part lying along one straight wire is spliced in'],
+    ['drop a part on a wire', 'a free part whose two in-line pins lie along one straight wire is spliced in'],
     ['Shift+drag (Delete)', 'knife: cut the wire segments the stroke crosses'],
     ['double-click paper', 'open the insert menu at that point'],
     ['middle', 'drag to pan'],
@@ -108962,6 +109046,9 @@ const EDITOR_KEYMAP = Object.freeze([
     ['wheel', 'zoom about the pointer (with Trackpad scrolling: scroll pans, pinch zooms)'],
   ]],
 ]);
+
+/** The editor keys: the keys of the keymap's first section. */
+const EDITOR_KEYS = Object.freeze(EDITOR_KEYMAP[0][1].map(([key]) => key).filter((key) => !key.startsWith('Esc')));
 
 function editorKeymap() {
   return EDITOR_KEYMAP;
@@ -109022,6 +109109,7 @@ __exports.PLACEMENT_LABELS = PLACEMENT_LABELS;
 __exports.PLACEMENT_ALIASES = PLACEMENT_ALIASES;
 __exports.INSERT_RECENT_LIMIT = INSERT_RECENT_LIMIT;
 __exports.naturalCompare = naturalCompare;
+__exports.EDITOR_KEYS = EDITOR_KEYS;
 };
 
 __modules["src/web/trace-hold.js"] = function (__require, __exports) {

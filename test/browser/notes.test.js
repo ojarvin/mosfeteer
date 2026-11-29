@@ -23,10 +23,15 @@ describe('design notes', { skip: browserSkip() }, () => {
   })()`);
   const finish = () => h.evaluate(`document.querySelector('.notes-source').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
 
-  test('n opens empty notes ready to write; Esc shows them rendered, mentions and links live', async () => {
+  test('n opens empty notes ready to write, typing goes in; Esc shows them rendered, mentions and links live', async () => {
     await h.open('amp');
     await h.key('N', { shiftKey: true });
-    await h.until(`!!document.querySelector('.notes-window:not([hidden])') && document.activeElement === document.querySelector('.notes-source')`);
+    // The window holds the keyboard (the next Shift+key opens another);
+    // what is typed goes into the notes.
+    await h.until(`!!document.querySelector('.notes-window:not([hidden]) .notes-source:not([hidden])') && document.activeElement === document.querySelector('.notes-window')`);
+    await h.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'x', code: 'KeyX', text: 'x', windowsVirtualKeyCode: 88 });
+    await h.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'x', code: 'KeyX', windowsVirtualKeyCode: 88 });
+    await h.until(`document.querySelector('.notes-source').value === 'x' && document.activeElement === document.querySelector('.notes-source')`);
     await typeNotes('# Bias\nGain from @M1 into @V_{SS}; see [[child]] and [[gone]]. $g_m r_o$');
     assert.equal(await editor('editor.circuit.notes'), '# Bias\nGain from @M1 into @V_{SS}; see [[child]] and [[gone]]. $g_m r_o$');
     assert.equal(await h.evaluate(`${h.module('document-session.js')}.then((m) => m.hasUnsavedChanges())`), true, 'unsaved');

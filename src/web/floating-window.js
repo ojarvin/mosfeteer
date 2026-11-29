@@ -121,7 +121,7 @@ const DOCK_ICON = '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d=
  * opens that guide. Returns { place() }, to call after showing it (it also comes to
  * the front, popping into place), and dispose(), for a window that is removed rather than hidden.
  */
-export function floatingWindow(el, { key, onClose, place = PLACE.topRight, resizable = true, toggleKey = null, help = null }) {
+export function floatingWindow(el, { key, onClose, place = PLACE.topRight, resizable = true, toggleKey = null, help = null, typeInto = null }) {
   const pane = el.closest('.canvas-pane') || el.parentElement;
   const panel = document.getElementById('side-panel');
   const header = el.querySelector('.floating-window-header');
@@ -299,6 +299,13 @@ export function floatingWindow(el, { key, onClose, place = PLACE.topRight, resiz
   const typing = (target) => !!target.closest('textarea, select, [contenteditable="true"]')
     || (target.tagName === 'INPUT' && !['button', 'checkbox', 'radio', 'range', 'submit'].includes(target.type));
   el.addEventListener('keydown', (ev) => {
+    // A window made for typing (`typeInto`: the calculator's line, empty
+    // notes) holding the keyboard itself passes a typed character to its
+    // field, which takes it.
+    if (typeInto && ev.target === el && ev.key.length === 1 && !ev.ctrlKey && !ev.metaKey && !ev.altKey && !ev.defaultPrevented) {
+      typeInto()?.focus({ preventScroll: true });
+      return;
+    }
     if (!closeButton || ev.defaultPrevented) return;
     const escape = ev.key === 'Escape' && !typing(ev.target);
     const toggle = toggleKey && ev.key === toggleKey && ev.shiftKey && !ev.ctrlKey && !ev.metaKey && !ev.altKey && !typing(ev.target);
@@ -537,6 +544,13 @@ export function floatingWindow(el, { key, onClose, place = PLACE.topRight, resiz
  * 'aria-pressed' unless given) that show whether it is open. Hiding it
  * gives the drawing the keys again. Returns { shown, show, hide, toggle }.
  */
+/** A window opened by hand takes the keyboard, as pressing it would: the
+ *  window itself, unless what it opened with already has it (a field
+ *  ready to type in). */
+export function takeKeyboard(el) {
+  if (el && !el.hidden && !el.contains(document.activeElement)) el.focus({ preventScroll: true });
+}
+
 export function windowToggle({ get, build, buttons, onShow = () => {}, onHide = () => {} }) {
   const shown = () => !!get() && !get().el.hidden;
   const sync = () => {
@@ -555,5 +569,8 @@ export function windowToggle({ get, build, buttons, onShow = () => {}, onHide = 
     sync();
     document.getElementById('canvas')?.focus({ preventScroll: true });
   };
-  return { shown, show, hide, toggle: () => (shown() ? hide() : show()) };
+  // Its key or button opens it with the keyboard in it; shown otherwise (a
+  // design's windows reopened), the drawing keeps the keyboard.
+  const open = () => { show(); takeKeyboard(get().el); };
+  return { shown, show, hide, toggle: () => (shown() ? hide() : open()) };
 }

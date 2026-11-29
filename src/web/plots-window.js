@@ -11,7 +11,7 @@
 
 import { canvasEl } from './elements.js';
 import { element as el } from './dom.js';
-import { floatingWindow } from './floating-window.js';
+import { floatingWindow, takeKeyboard } from './floating-window.js';
 import { busyIndicator } from './busy-indicator.js';
 
 let win = null; // { el, body, chrome }
@@ -74,7 +74,10 @@ export function hidePlots() {
 /** Shift+W: show or hide the plots. */
 export function togglePlots() {
   if (plotsShown()) hidePlots();
-  else showPlots();
+  else {
+    showPlots();
+    takeKeyboard(win.el);
+  }
 }
 
 /** Derive's: show the plots, unless they were closed since last shown. */

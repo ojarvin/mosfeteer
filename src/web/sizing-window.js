@@ -628,9 +628,9 @@ function gridKey(ev) {
     if (cells.length) applyEdits(cells.map((cell) => ({ ...cell, text: null })), 'Cleared');
     return true;
   }
-  if (ev.key === 'Escape') {
-    if (anchor && focus && (anchor.refdes !== focus.refdes || anchor.key !== focus.key)) pick(focus);
-    else canvasEl.focus({ preventScroll: true });
+  // Escape lets a range go to its one cell; else it is the window's (it closes).
+  if (ev.key === 'Escape' && anchor && focus && (anchor.refdes !== focus.refdes || anchor.key !== focus.key)) {
+    pick(focus);
     return true;
   }
   if (ev.key.length === 1 && !mod && !ev.altKey && focus) {
