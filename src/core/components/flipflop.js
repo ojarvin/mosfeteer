@@ -44,6 +44,7 @@ function makeSequential(type, description, { latch = false, invertedClock = fals
     description,
     refPrefix: 'U',
     terminals,
+    seriesTerminals: [data, 'Q'],
     bbox: { x: -80, y: -80, w: 160, h: hasReset ? 200 : 160 },
     graphics,
     textPos: null,

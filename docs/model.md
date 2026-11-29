@@ -352,7 +352,12 @@ The model is topological; geometry is a route, not connectivity.
   other net's wire tees into it the same way (`Circuit#teeWireEndsOntoWires`).
   A lone part placed, moved, copied, or pasted with both series pins free on
   one straight managed segment is spliced into it in series first
-  (`Circuit#spliceIntoSegment`). A pasted pin on no net that lands on a
+  (`Circuit#spliceIntoSegment`). The series pins are both pins of a
+  two-terminal part, or the declared in-line pair (`seriesTerminalNames`):
+  MOS d/s, BJT c/e, a sum's or multiplier's w/e, a flip-flop's or latch's
+  data/Q, a tri-state gate's a/y, a three-input gate's middle input/y, a
+  block's left/right midpoints (T12/T10). Whether the splice makes sense is
+  the author's call; the other pins stay free. A pasted pin on no net that lands on a
   pasted wire's end joins that wire there (`Circuit#reconnectCoincidentNets`):
   a wire copied without the rest of its net pastes joined to the copied parts,
   as one wire where only two of its pieces meet. A net cut in two, by a

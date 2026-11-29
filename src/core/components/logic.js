@@ -210,6 +210,7 @@ function triStateGate(base, type, description) {
       ...base.terminals,
       { name: 'en', x: 0, y: 80, direction: 'input', dir: { x: 0, y: 1 } },
     ],
+    seriesTerminals: ['a', 'y'],
     bbox: { ...base.bbox },
     graphics: [
       ...base.graphics,
@@ -269,6 +270,8 @@ function gate(type, description, body, { inputs = [-120, -120], inputNames = ['a
       ...inputNames.map((name, index) => ({ name, x: inputs[index], y: inputRows[index], direction: 'input', dir: { x: -1, y: 0 } })),
       { name: 'y', x: output, y: 0, direction: 'output', dir: { x: 1, y: 0 } },
     ],
+    // A three-input gate's middle input is in line with its output.
+    ...(inputNames.length === 3 ? { seriesTerminals: [inputNames[1], 'y'] } : {}),
     bbox: { x: inputs[0], y: -80, w: width, h: 160 },
     graphics: gfx,
     textPos: null,

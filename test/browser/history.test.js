@@ -150,7 +150,13 @@ describe('save history', { skip: browserSkip() }, () => {
     assert.equal(await h.evaluate(`document.querySelectorAll('.history-entry .history-current:not(.history-outside)').length`), 0, 'no entry is the file\'s');
     await rowButton(0, 'Restore');
     await h.until(`window.__circuit().comps.find((c) => c.refdes === 'M1').x === 40`);
-    const restored = JSON.parse(await readFile(path, 'utf8'));
+    // The window shows the restore before its save reaches the file.
+    let restored;
+    for (const deadline = Date.now() + 15000; ;) {
+      restored = JSON.parse(await readFile(path, 'utf8'));
+      if (restored.components.find((part) => part.refdes === 'M1').transform.x === 40 || Date.now() > deadline) break;
+      await h.settle();
+    }
     assert.equal(restored.notes, undefined);
     // The outside edit is a save point of its own now; the file is the restored drawing.
     const list = historyEntries(restored.history, historyText(restored));

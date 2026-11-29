@@ -105,9 +105,10 @@ quantizer's, or a rate changer's input draws an arrowhead into it without being 
 shows the way, so its input takes none. In the editor, a signal-flow part
 hovered, selected, carried, or held as a placement ghost shows arrows out
 of its outputs and into its inputs (`signalDirectionSvg`, overlay only).
-A two-pin part (a gain, a block, a sampler, a quantizer) dropped unturned on
-a wire is spliced into it lying along the wire, its input toward what
-drives the signal (gestures.js `signalSpliceRotation`).
+A two-pin part (a gain, a block, a sampler, a quantizer), or a sum or a
+multiplier by its w input and e output, dropped unturned on a wire is
+spliced into it lying along the wire, its input toward what drives the
+signal (gestures.js `signalSpliceRotation`).
 
 Symbols in the results (`a_1`, `k`) each get a row under **Coefficients**: a
 slider through the E24 values from 0.001 to 1000 and a field for any value

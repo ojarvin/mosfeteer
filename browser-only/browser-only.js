@@ -26966,6 +26966,8 @@ const block = defineSymbol({
     { name: 'T11', x: 0, y: 80, direction: 'passive', dir: { x: 0, y: 1 } },
     { name: 'T12', x: -80, y: 0, direction: 'passive', dir: { x: -1, y: 0 } },
   ],
+  // The left and right edge midpoints go in series on a wire.
+  seriesTerminals: ['T12', 'T10'],
   bbox: { x: -80, y: -80, w: 160, h: 160 },
   graphics: [
     { kind: 'rect', x: -80, y: -80, w: 160, h: 160, style: 'emph' },
@@ -27440,6 +27442,7 @@ function makeSequential(type, description, { latch = false, invertedClock = fals
     description,
     refPrefix: 'U',
     terminals,
+    seriesTerminals: [data, 'Q'],
     bbox: { x: -80, y: -80, w: 160, h: hasReset ? 200 : 160 },
     graphics,
     textPos: null,
@@ -27741,8 +27744,11 @@ function getSymbol(type) {
 }
 
 /** Terminal names a part joins in series when dropped along a straight wire:
- * the declared `seriesTerminals` pair (MOS drain/source, BJT collector/emitter)
- * or both pins of any two-terminal part. Returns null for other parts. */
+ * the declared `seriesTerminals` pair -- the pins in line across the body
+ * (MOS drain/source, BJT collector/emitter, a sum's or multiplier's w/e, a
+ * flip-flop's or latch's data/Q, a tri-state gate's a/y, a three-input
+ * gate's middle input/y, a block's left/right midpoints) -- or both pins of
+ * any two-terminal part. Returns null for other parts. */
 function seriesTerminalNames(def) {
   if (Array.isArray(def?.seriesTerminals) && def.seriesTerminals.length === 2) return [...def.seriesTerminals];
   const terminals = def?.terminals || [];
@@ -27996,6 +28002,7 @@ function triStateGate(base, type, description) {
       ...base.terminals,
       { name: 'en', x: 0, y: 80, direction: 'input', dir: { x: 0, y: 1 } },
     ],
+    seriesTerminals: ['a', 'y'],
     bbox: { ...base.bbox },
     graphics: [
       ...base.graphics,
@@ -28055,6 +28062,8 @@ function gate(type, description, body, { inputs = [-120, -120], inputNames = ['a
       ...inputNames.map((name, index) => ({ name, x: inputs[index], y: inputRows[index], direction: 'input', dir: { x: -1, y: 0 } })),
       { name: 'y', x: output, y: 0, direction: 'output', dir: { x: 1, y: 0 } },
     ],
+    // A three-input gate's middle input is in line with its output.
+    ...(inputNames.length === 3 ? { seriesTerminals: [inputNames[1], 'y'] } : {}),
     bbox: { x: inputs[0], y: -80, w: width, h: 160 },
     graphics: gfx,
     textPos: null,
@@ -28480,6 +28489,8 @@ const SIGNAL_TERMINALS = [
 
 const SIGNAL_COMMON = {
   terminals: SIGNAL_TERMINALS,
+  // Dropped on a wire, w and e go in series; n and s stay free.
+  seriesTerminals: ['w', 'e'],
   bbox: { x: -40, y: -40, w: 80, h: 80 },
   textPos: null,
   refPos: null,
@@ -87414,11 +87425,12 @@ function placementDef(type) {
   return placementDefs.get(type);
 }
 
-/** A signal-flow part's input and output pins, when it has exactly those. */
+/** A signal-flow part's series pins, when they are an input and an output. */
 function signalPins(def) {
-  const input = def.terminals.filter((t) => t.signalRole === 'input');
-  const output = def.terminals.filter((t) => t.signalRole === 'output');
-  return def.terminals.length === 2 && input.length === 1 && output.length === 1 ? { in: input[0], out: output[0] } : null;
+  const pins = (seriesTerminalNames(def) || []).map((name) => def.terminals.find((t) => t.name === name));
+  const input = pins.find((t) => t?.signalRole === 'input');
+  const output = pins.find((t) => t?.signalRole === 'output');
+  return input && output ? { in: input, out: output } : null;
 }
 
 /** What drives a net, as points: a signal-flow output pin or an input port. */

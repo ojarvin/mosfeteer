@@ -10,6 +10,8 @@ const SIGNAL_TERMINALS = [
 
 const SIGNAL_COMMON = {
   terminals: SIGNAL_TERMINALS,
+  // Dropped on a wire, w and e go in series; n and s stay free.
+  seriesTerminals: ['w', 'e'],
   bbox: { x: -40, y: -40, w: 80, h: 80 },
   textPos: null,
   refPos: null,

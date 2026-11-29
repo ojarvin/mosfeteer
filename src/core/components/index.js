@@ -147,8 +147,11 @@ export function getSymbol(type) {
 }
 
 /** Terminal names a part joins in series when dropped along a straight wire:
- * the declared `seriesTerminals` pair (MOS drain/source, BJT collector/emitter)
- * or both pins of any two-terminal part. Returns null for other parts. */
+ * the declared `seriesTerminals` pair -- the pins in line across the body
+ * (MOS drain/source, BJT collector/emitter, a sum's or multiplier's w/e, a
+ * flip-flop's or latch's data/Q, a tri-state gate's a/y, a three-input
+ * gate's middle input/y, a block's left/right midpoints) -- or both pins of
+ * any two-terminal part. Returns null for other parts. */
 export function seriesTerminalNames(def) {
   if (Array.isArray(def?.seriesTerminals) && def.seriesTerminals.length === 2) return [...def.seriesTerminals];
   const terminals = def?.terminals || [];

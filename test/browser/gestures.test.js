@@ -52,6 +52,9 @@ describe('gestures', { skip: browserSkip() }, () => {
   test('a lone part dropped onto a straight wire goes in series with it', async () => {
     // The wire from the junction to VOUT runs along y = -160 from x = 0 to 400.
     await h.evaluate(`window.__run('add resistor RS --at 200 400')`);
+    // RS lies past the fitted view's edge; its label, measured on the next
+    // frame, refits the view to take it in. Read RS's place after that.
+    await h.settle();
     await drag({ x: 200, y: 400 }, { x: 200, y: -160 });
     const a = await ed(`c.netOfTerminal({ comp: 'RS', term: 'a' })?.terminals.map((t) => t.comp).sort()`);
     const b = await ed(`c.netOfTerminal({ comp: 'RS', term: 'b' })?.terminals.map((t) => t.comp).sort()`);

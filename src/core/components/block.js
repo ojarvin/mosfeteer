@@ -24,6 +24,8 @@ export const block = defineSymbol({
     { name: 'T11', x: 0, y: 80, direction: 'passive', dir: { x: 0, y: 1 } },
     { name: 'T12', x: -80, y: 0, direction: 'passive', dir: { x: -1, y: 0 } },
   ],
+  // The left and right edge midpoints go in series on a wire.
+  seriesTerminals: ['T12', 'T10'],
   bbox: { x: -80, y: -80, w: 160, h: 160 },
   graphics: [
     { kind: 'rect', x: -80, y: -80, w: 160, h: 160, style: 'emph' },

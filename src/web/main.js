@@ -2177,11 +2177,12 @@ function placementDef(type) {
   return placementDefs.get(type);
 }
 
-/** A signal-flow part's input and output pins, when it has exactly those. */
+/** A signal-flow part's series pins, when they are an input and an output. */
 function signalPins(def) {
-  const input = def.terminals.filter((t) => t.signalRole === 'input');
-  const output = def.terminals.filter((t) => t.signalRole === 'output');
-  return def.terminals.length === 2 && input.length === 1 && output.length === 1 ? { in: input[0], out: output[0] } : null;
+  const pins = (seriesTerminalNames(def) || []).map((name) => def.terminals.find((t) => t.name === name));
+  const input = pins.find((t) => t?.signalRole === 'input');
+  const output = pins.find((t) => t?.signalRole === 'output');
+  return input && output ? { in: input, out: output } : null;
 }
 
 /** What drives a net, as points: a signal-flow output pin or an input port. */
