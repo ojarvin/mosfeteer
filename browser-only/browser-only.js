@@ -78499,8 +78499,10 @@ function floatingWindow(el, { key, onClose, place = PLACE.topRight, resizable = 
 
   // Pressed, a window takes the keyboard, and its title bar shows it: what
   // was pressed when that takes focus, else the window itself -- which
-  // keeps keys from the drawing until the drawing is pressed (Escape there
-  // closes the window; Escape on the drawing never does).
+  // keeps keys from the drawing until the drawing is pressed. Escape with
+  // the keyboard anywhere in it but a text field closes the window, unless
+  // what has the focus took the key (a pick let go, a find bar closed);
+  // Escape on the drawing never does.
   if (!el.hasAttribute('tabindex')) el.tabIndex = -1;
   el.addEventListener('pointerdown', (ev) => {
     const own = ev.target.closest('button, input, select, textarea, a, [tabindex], [contenteditable]');
@@ -78510,7 +78512,7 @@ function floatingWindow(el, { key, onClose, place = PLACE.topRight, resizable = 
     || (target.tagName === 'INPUT' && !['button', 'checkbox', 'radio', 'range', 'submit'].includes(target.type));
   el.addEventListener('keydown', (ev) => {
     if (!closeButton || ev.defaultPrevented) return;
-    const escape = ev.key === 'Escape' && ev.target === el;
+    const escape = ev.key === 'Escape' && !typing(ev.target);
     const toggle = toggleKey && ev.key === toggleKey && ev.shiftKey && !ev.ctrlKey && !ev.metaKey && !ev.altKey && !typing(ev.target);
     if (!escape && !toggle) return;
     ev.preventDefault();

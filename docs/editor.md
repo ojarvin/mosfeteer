@@ -88,9 +88,11 @@ until it is let go (`src/web/chrome-quiet.js`), and so does a pan, from its
 press to its release; a zoom box and a selection box leave them. Pressing
 a window gives it the focus (the control pressed, else the window itself),
 and keys go to it rather than the drawing until the drawing is pressed;
-Escape on a window holding the focus itself closes it, and so does the
-window's own key (`toggleKey`: Shift+S, Shift+N, ...) pressed in it, unless
-in a field being typed in. Shift+S opens the analysis with the keyboard in
+Escape with the focus anywhere in a window closes it unless in a field
+being typed in or taken by what has the focus (a pick let go, the notes'
+find bar closed: `defaultPrevented`); so does the window's own key
+(`toggleKey`: Shift+S, Shift+N, ...) pressed in it, unless in a field being
+typed in. Shift+S opens the analysis with the keyboard in
 it.
 A reference window's × (or Escape) hides the last one shown, keeping its
 design for Shift+V, and closes any other; with the keyboard in it, `f`

@@ -408,4 +408,30 @@ describe('design notes', { skip: browserSkip() }, () => {
     await h.key('N', { shiftKey: true });
     assert.equal(await h.evaluate(`document.querySelector('.notes-window').hidden`), true);
   });
+
+  test('Esc with the rendered notes clicked closes the window, as after the find bar closes', async () => {
+    const escape = async () => {
+      for (const type of ['rawKeyDown', 'keyUp']) await h.send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+      await h.settle();
+    };
+    const openWith = async (text) => {
+      await editor(`(editor.circuit.notes = ${JSON.stringify(text)}, true)`);
+      await h.key('N', { shiftKey: true });
+      await h.until(`!!document.querySelector('.notes-window:not([hidden]) .notes-view:not([hidden]) p')`);
+      const p = await h.evaluate(`(() => { const r = document.querySelector('.notes-view p').getBoundingClientRect(); return { x: r.x + 10, y: r.y + r.height / 2 }; })()`);
+      await h.tap(p.x, p.y);
+      await h.until(`document.activeElement === document.querySelector('.notes-view')`);
+    };
+    await h.open('amp');
+    await openWith('Some notes on the bias.');
+    await escape();
+    await h.until(`document.querySelector('.notes-window').hidden`);
+    await openWith('Some notes on the bias.');
+    for (const type of ['rawKeyDown', 'keyUp']) await h.send('Input.dispatchKeyEvent', { type, key: 'f', code: 'KeyF', windowsVirtualKeyCode: 70, modifiers: 2 });
+    await h.until(`document.activeElement === document.querySelector('.notes-find-input')`);
+    await escape();
+    assert.equal(await h.evaluate(`document.querySelector('.notes-window').hidden`), false, 'the first Esc closes the find bar');
+    await escape();
+    await h.until(`document.querySelector('.notes-window').hidden`);
+  });
 });
