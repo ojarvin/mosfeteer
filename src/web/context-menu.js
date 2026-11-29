@@ -853,6 +853,7 @@ function appendContextActions(menu, target) {
     else appendFigureUpdateItem(group, target.value);
     if (target.value.plot) appendContextItem(group, 'Export data…', later(() => openPlotExport(target.value)));
     if (target.value.plot) appendPlotColorsItem(group, target.value);
+    appendBoxShapeItem(group, target.value);
     appendBoxStackMenu(group, target.value);
     appendBeatContextItems(group, target);
   } else if (target.kind === 'net' || target.kind === 'wire') {
@@ -923,10 +924,20 @@ function appendPlotColorsItem(group, box) {
   }, { active: on === plots.length, mixed: on > 0 && on < plots.length });
 }
 
+/** Circle: a plain box drawn as a circle, or back as a box. */
+function appendBoxShapeItem(group, box) {
+  if (box.kind !== 'box' || box.plot || box.image || box.table || box.timing) return;
+  const circle = box.shape === 'circle';
+  appendContextItem(group, 'Circle', () => {
+    commit(() => editor.circuit.setBoxShape(box, circle ? null : 'circle'));
+    logLine(circle ? 'drawn as a box' : 'drawn as a circle', 'status');
+  }, { active: circle });
+}
+
 /** Stack: copies of a plain box's outline behind it (box-stack.js), and
  *  which way they go. */
 function appendBoxStackMenu(group, box) {
-  if (box.kind !== 'box' || box.plot || box.image || box.table) return;
+  if (box.kind !== 'box' || box.plot || box.image || box.table || box.shape) return;
   const stack = box.stack;
   const set = (next, text) => {
     commit(() => editor.circuit.setBoxStack(box, next));

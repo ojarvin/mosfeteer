@@ -24634,6 +24634,7 @@ const FLAG_ARITY = {
   traces: 1,
   position: 1,
   pane: 1,
+  shape: 1,
   range: 2,
   points: 1,
   draw: 1,
@@ -25070,7 +25071,7 @@ function commandHelp() {
     '                                   notes as a section; lists the figures and what to look at; G sizes the figures: ieee-1col, ieee-2col, a4 (default), or WIDTH@PT (12cm@9)',
     '  fix                            - apply the safe Design Check repairs (reroute, snap to grid, move label)',
     '  rail REF.TERM ground|supply|vcm - a ground, supply, or VCM wired one cell out from an unconnected pin',
-    '  box ID... [--text TEXT]        - a dashed box annotation one cell around parts, nets, and labels (with the parts\' and nets\' own labels)',
+    '  box ID... [--text TEXT] [--shape circle] - a dashed box annotation one cell around parts, nets, and labels (with the parts\' and nets\' own labels); --shape circle: a circle holding them',
     '  stubs <refdes> ...             - a labeled wire stub (net1, net2, ...) on each unconnected terminal; stubs that would short are skipped',
     '  find TEXT [--case] [--regex]   - list the labels (nets, parts, switch phases, rails, annotations), block captions, and unlabeled net names containing TEXT;',
     '                                   without markup TEXT looks through it (M1 finds M_{1}); --regex matches the text as written',
@@ -25106,6 +25107,7 @@ function commandHelp() {
     '  annotation plottrace PLOT N rm|[--label TEXT] [--color COLOR] [--draw line|stairs|stems] [--position M] - take trace N (from 1) off a data plot (or one added to an analysis plot), rename it, color it from the palette (red, blue, ...), draw it joined, held, or as stems, or move it to position M (a later trace draws on top)',
     '  annotation plotexpr EXPR [--range FROM TO] [--points N] [--every TS] [--draw line|stairs|stems] [--label TEXT] [--at X Y | --into PLOT] - plot an expression in x (or t), such as "sin(2pi x)" (waveforms square, tri, saw, step, ramp), from 0 to 1 or over the plot\'s x; --every samples it every TS, drawn as stems unless --draw says',
     '  annotation stack BOX N|off [--offset DX,DY] - N copies of a box\'s outline behind it, DX,DY apart (20,-20); wires between stacks repeat',
+    '  annotation shape BOX box|circle - draw a box annotation as a box or as a circle (an ellipse in its box), its text and captions kept',
     '  list                           - list components',
     '  state                          - full JSON state',
     '  bounds                         - drawing extents',
@@ -25904,7 +25906,9 @@ function dispatch(circuit, cmd, pos, flags, io) {
     return result(text, { renames }, renames.length > 0);
   }
   if (cmd === 'box') {
-    if (!pos.length) throw new Error('usage: box ID... [--text TEXT]');
+    if (!pos.length) throw new Error('usage: box ID... [--text TEXT] [--shape circle]');
+    const shape = flags.shape?.[0];
+    if (shape !== undefined && shape !== 'circle' && shape !== 'box') throw new Error('--shape is box or circle');
     const selection = { refs: [], labelIds: [], netIds: [] };
     for (const id of pos) {
       if (circuit.components.has(id)) selection.refs.push(id);
@@ -25912,8 +25916,8 @@ function dispatch(circuit, cmd, pos, flags, io) {
       else if (circuit.labels.has(id)) selection.labelIds.push(id);
       else throw new Error(`"${id}" is not a part, net, or label`);
     }
-    const box = addBoxAround(circuit, selection, { text: flags.text?.[0] || '' });
-    return result(`box ${box.id} from ${pp(box.anchor.x, box.anchor.y)} to ${pp(box.end.x, box.end.y)}`, { id: box.id }, true);
+    const box = addBoxAround(circuit, selection, { text: flags.text?.[0] || '', shape: shape === 'circle' ? 'circle' : null });
+    return result(`${box.shape || 'box'} ${box.id} from ${pp(box.anchor.x, box.anchor.y)} to ${pp(box.end.x, box.end.y)}`, { id: box.id }, true);
   }
   if (cmd === 'find') {
     if (pos.length !== 1) throw new Error('usage: find TEXT [--case] [--regex]  (quote TEXT with spaces)');
@@ -26706,6 +26710,13 @@ function annotationCommand(circuit, pos, result, flags = {}, io) {
     }
     return result(`${box.id}: trace ${pos[2]} "${box.plot.traces[Number(pos[2]) - 1].label}" ${box.plot.traces[Number(pos[2]) - 1].color}`, box.toJSON(), changed);
   }
+  if (op === 'shape') {
+    const box = circuit.labels.get(pos[1]);
+    const usage = 'usage: annotation shape BOX box|circle';
+    if (!box || pos.length !== 3 || !['box', 'circle'].includes(pos[2])) throw new Error(usage);
+    const changed = circuit.setBoxShape(box, pos[2] === 'circle' ? 'circle' : null);
+    return result(`${box.id}: drawn as a ${pos[2]}`, box.toJSON(), changed);
+  }
   if (op === 'stack') {
     const box = circuit.labels.get(pos[1]);
     const usage = 'usage: annotation stack BOX N|off [--offset DX,DY]';
@@ -26751,7 +26762,7 @@ function annotationCommand(circuit, pos, result, flags = {}, io) {
     const changed = JSON.stringify(label.points) !== before;
     return result(label.isBent() ? `${label.id}: bent through ${label.points[1].x},${label.points[1].y}` : `${label.id}: straight`, label.toJSON(), changed);
   }
-  throw new Error('usage: annotation add|rename|move|align|rm|vertex-rm|bend|plotcolors|dataplot|plotaxis|plotview|plottrace|plotpane|plotshare|plotexpr|stack|list ...');
+  throw new Error('usage: annotation add|rename|move|align|rm|vertex-rm|bend|plotcolors|dataplot|plotaxis|plotview|plottrace|plotpane|plotshare|plotexpr|shape|stack|list ...');
 }
 
 /** A 1-based beat number from a command, as a 0-based index. */
@@ -34398,8 +34409,11 @@ class LabelInstance {
     // A box may carry a parts table (parts-table.js), drawn from the parts
     // it lists; its box is then the table's size (syncTableBox).
     this.table = this.kind === 'box' && opts.table ? normalizePartsTable(opts.table) : null;
+    // A plain box may be drawn as a circle (an ellipse in its box, a circle
+    // when it is square); it is a box in every other way.
+    this.shape = this.kind === 'box' && !this.plot && !this.image && !this.table && opts.shape === 'circle' ? 'circle' : null;
     // A plain box may be stacked (box-stack.js): copies of its outline behind it.
-    this.stack = this.kind === 'box' && !this.plot && !this.image && !this.table ? normalizeStack(opts.stack) : null;
+    this.stack = this.kind === 'box' && !this.plot && !this.image && !this.table && !this.shape ? normalizeStack(opts.stack) : null;
     // A timing diagram's name or wave (timing-diagram.js) remembers its row.
     this.timing = normalizeTiming(opts.timing);
     // What a tool annotated is a figure (figures.js): its identity.
@@ -34412,13 +34426,13 @@ class LabelInstance {
       : net ? circuit._defaultNetLabelSide(net, this.anchor) : this.netId ? 'above' : null;
   }
 
-  /** Drawn as math: made so (an equation), or a free label's text mixing
-   *  words and inline `$...$`. */
+  /** Drawn as math: made so (an equation), or a free label's text (a box's
+   *  caption too) wholly in `$...$`, or mixing words and inline `$...$`. */
   get math() {
     // A net's name may be math as any label's text: wholly in TeX
     // ($V_{\mathrm{out}}$), or words and inline TeX mixed.
     if (this.netId) return isTexSource(this.text) || hasInlineMath(this.text);
-    return this._math || (!this.owner && this.kind === 'label' && hasInlineMath(this._text));
+    return this._math || (!this.owner && this.kind === 'label' && (isTexSource(this._text) || hasInlineMath(this._text)));
   }
 
   set math(value) {
@@ -35127,6 +35141,7 @@ class LabelInstance {
       ...(this.image ? { image: { ...this.image } } : {}),
       ...(this.table ? { table: normalizePartsTable(this.table) } : {}),
       ...(this.stack ? { stack: { ...this.stack } } : {}),
+      ...(this.shape ? { shape: this.shape } : {}),
       ...(this.timing ? { timing: { ...this.timing } } : {}),
       ...(this.figure ? { figure: { ...this.figure } } : {}),
       ...(this.columns ? { columns: this.columns } : {}),
@@ -37603,6 +37618,7 @@ class Circuit {
    *  Returns whether it changed. */
   setBoxStack(box, stack) {
     if (box?.kind !== 'box' || box.plot || box.image || box.table) throw new Error(`"${box?.id}" is not a plain box`);
+    if (box.shape && stack) throw new Error(`"${box.id}" is a circle: only a box stacks`);
     const next = stack ? normalizeStack(stack) : null;
     if (stack && !next) throw new Error(`not a stack: ${JSON.stringify(stack)}`);
     const same = (a, b) => (!a && !b) || (a && b && a.copies === b.copies && a.dx === b.dx && a.dy === b.dy);
@@ -37612,6 +37628,17 @@ class Circuit {
     const captions = this._stackCaptions(box);
     box.stack = next;
     this._placeStackCaptions(box, captions);
+    return true;
+  }
+
+  /** Draw a plain box as a box (`null`) or a circle ('circle'): its place,
+   *  size, text, and captions stay; a stack goes. Returns whether it changed. */
+  setBoxShape(box, shape) {
+    if (box?.kind !== 'box' || box.plot || box.image || box.table) throw new Error(`"${box?.id}" is not a plain box`);
+    if (shape !== null && shape !== 'circle') throw new Error('a shape is box or circle');
+    if ((box.shape || null) === shape) return false;
+    if (shape && box.stack) this.setBoxStack(box, null);
+    box.shape = shape;
     return true;
   }
 
@@ -40691,6 +40718,7 @@ class Circuit {
           image: l.image || null,
           table: l.table || null,
           stack: l.stack || null,
+          shape: l.shape || null,
           timing: l.timing || null,
           figure: l.figure || null,
           columns: l.columns || null,
@@ -44616,12 +44644,12 @@ let ceilGrid, floorGrid, GRID; __bind(() => { ({ ceilGrid, floorGrid, GRID } = _
 let autoRoute; __bind(() => { ({ autoRoute } = __require("src/core/router.js")); });
 let TABLE_RULE_ROOM_EM, escapeSvg, fontAttrs, labelFontSize, resolveColor, roleWidth, strokeAttrs, strokeWidth, styleAttrs, themeInkSvg; __bind(() => { ({ TABLE_RULE_ROOM_EM, escapeSvg, fontAttrs, labelFontSize, resolveColor, roleWidth, strokeAttrs, strokeWidth, styleAttrs, themeInkSvg } = __require("src/core/style.js")); });
 let GREEK_LOWER, GREEK_UPPER, TEX_SPACE_WIDTHS, TEX_SYMBOLS, plainTexText, plotTextMarkup, texToLabelMarkup; __bind(() => { ({ GREEK_LOWER, GREEK_UPPER, TEX_SPACE_WIDTHS, TEX_SYMBOLS, plainTexText, plotTextMarkup, texToLabelMarkup } = __require("src/core/tex-markup.js")); });
-let INTERFACE_PIN_TYPES, LABEL_ALIGN_INSET, LABEL_FONT_SIZE, LabelInstance, MATH_LABEL_PAD, PLOT_LEGEND_ROLE, PLOT_LEGEND_SAMPLE_ROOM, hasInlineMath, plotLegendCurves, isReferenceMarker, parseLabelRuns, referenceMarkerInfo, stripMathDelimiters; __bind(() => { ({ INTERFACE_PIN_TYPES, LABEL_ALIGN_INSET, LABEL_FONT_SIZE, LabelInstance, MATH_LABEL_PAD, PLOT_LEGEND_ROLE, PLOT_LEGEND_SAMPLE_ROOM, hasInlineMath, plotLegendCurves, isReferenceMarker, parseLabelRuns, referenceMarkerInfo, stripMathDelimiters } = __require("src/core/model.js")); });
+let INTERFACE_PIN_TYPES, LABEL_ALIGN_INSET, LABEL_FONT_SIZE, LabelInstance, MATH_LABEL_PAD, PLOT_LEGEND_ROLE, PLOT_LEGEND_SAMPLE_ROOM, hasInlineMath, inlineMathTex, plotLegendCurves, isReferenceMarker, parseLabelRuns, referenceMarkerInfo, stripMathDelimiters; __bind(() => { ({ INTERFACE_PIN_TYPES, LABEL_ALIGN_INSET, LABEL_FONT_SIZE, LabelInstance, MATH_LABEL_PAD, PLOT_LEGEND_ROLE, PLOT_LEGEND_SAMPLE_ROOM, hasInlineMath, inlineMathTex, plotLegendCurves, isReferenceMarker, parseLabelRuns, referenceMarkerInfo, stripMathDelimiters } = __require("src/core/model.js")); });
 let TIMING_ARROWHEAD, arrowheadEnds, bentArrowheads, curvedArrowGeometry, defaultArrowhead, polylineArrowheads; __bind(() => { ({ TIMING_ARROWHEAD, arrowheadEnds, bentArrowheads, curvedArrowGeometry, defaultArrowhead, polylineArrowheads } = __require("src/core/line-style.js")); });
 let hiddenSupplyBarLabels, supplyBars; __bind(() => { ({ hiddenSupplyBarLabels, supplyBars } = __require("src/core/supply-bars.js")); });
 let VALUE_TYPES, replacedNameLabels; __bind(() => { ({ VALUE_TYPES, replacedNameLabels } = __require("src/core/part-value.js")); });
 let SOURCE_WAVEFORMS; __bind(() => { ({ SOURCE_WAVEFORMS } = __require("src/core/components/current.js")); });
-let beatEchoPieces, closedSwitchHighlight, drawnNetPaths, switchState; __bind(() => { ({ beatEchoPieces, closedSwitchHighlight, drawnNetPaths, switchState } = __require("src/core/beats.js")); });
+let beatEchoPieces, closedSwitchHighlight, drawnNetPaths, isTexSource, switchState; __bind(() => { ({ beatEchoPieces, closedSwitchHighlight, drawnNetPaths, isTexSource, switchState } = __require("src/core/beats.js")); });
 let BUS_COUNT_SIZE, busCountLabels, busMarkD, busTerminalMarks, busWidth; __bind(() => { ({ BUS_COUNT_SIZE, busCountLabels, busMarkD, busTerminalMarks, busWidth } = __require("src/core/bus.js")); });
 let TRANSFER_FUNCTION_TYPES; __bind(() => { ({ TRANSFER_FUNCTION_TYPES } = __require("src/core/transfer-function.js")); });
 let normalizePageGuide, pageGuideFrame; __bind(() => { ({ normalizePageGuide, pageGuideFrame } = __require("src/core/page-guide.js")); });
@@ -45332,6 +45360,26 @@ function mathLabelSvg(label, opacity = '', ink = null) {
   return `<foreignObject x="${fmt(box.x)}" y="${fmt(box.y)}" width="${fmt(box.w)}" height="${fmt(box.h)}" overflow="visible" pointer-events="none"${opacity}><div xmlns="http://www.w3.org/1999/xhtml" class="schematic-math-label" style="${style}" aria-label="${aria}">${lines}</div></foreignObject>`;
 }
 
+/** Text with $math$ set as a math label sets it (mathLabelSvg), centered
+ *  in `box` ({ x, y, w, h }) on the math axis: a block's caption. */
+function captionMathSvg(text, box, color = '#111', width = 'normal') {
+  const ink = resolveColor(color);
+  const colorCss = ['#111', '#333'].includes(ink.toLowerCase()) ? 'var(--svg-ink, #111)' : ink;
+  const rows = String(text).split(/\r?\n/);
+  const look = `color:${escapeSvg(colorCss)};font-family:${MATH_FONT_FAMILY};font-size:${labelFontSize(width)}px;line-height:1.2;font-weight:normal;-webkit-text-stroke:${MATH_LABEL_STROKE} currentColor;pointer-events:none;box-sizing:border-box;overflow:visible;white-space:nowrap;`;
+  // One line sits on the math axis (the middle of + and = and of a fraction's
+  // bar, a quarter em over the baseline): its baseline a quarter em under the
+  // middle, where a spacer's foot sets it. Centered by its line box instead,
+  // a formula rides high: the math font's line box reaches far over the digits.
+  const style = rows.length === 1
+    ? `width:100%;height:100%;display:flex;flex-direction:row;align-items:baseline;justify-content:center;${look}`
+    : `width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;${look}`;
+  const lines = rows.length === 1
+    ? `<span style="display:block;flex:none;width:0;height:calc(50% + 0.25em);"></span><div class="schematic-math-line" style="display:block;">${texToMathML(inlineMathTex(rows[0]))}</div>`
+    : rows.map((line) => `<div class="schematic-math-line" style="display:flex;justify-content:center;min-height:1.2em;">${texToMathML(inlineMathTex(line))}</div>`).join('');
+  return `<foreignObject x="${fmt(box.x)}" y="${fmt(box.y)}" width="${fmt(box.w)}" height="${fmt(box.h)}" overflow="visible" pointer-events="none"><div xmlns="http://www.w3.org/1999/xhtml" class="schematic-math-label" style="${style}" aria-label="${escapeSvg(`Math ${text}`)}">${lines}</div></foreignObject>`;
+}
+
 function polylineD(points) {
   return points.map((point, i) => `${i ? 'L' : 'M'} ${pt(point.x, point.y)}`).join(' ');
 }
@@ -45389,6 +45437,8 @@ function shapeAnnotationSvg(label, opacity = '') {
   if (label.kind === 'box') {
     const x = Math.min(a.x, b.x); const y = Math.min(a.y, b.y);
     const w = Math.abs(b.x - a.x); const h = Math.abs(b.y - a.y);
+    // A circle: the ellipse its box holds.
+    if (label.shape === 'circle') return `<ellipse cx="${fmt(x + w / 2)}" cy="${fmt(y + h / 2)}" rx="${fmt(w / 2)}" ry="${fmt(h / 2)}" fill="none"${opacity} ${attrs}/>`;
     const rect = `<rect x="${fmt(x)}" y="${fmt(y)}" width="${fmt(w)}" height="${fmt(h)}" fill="none"${opacity} ${attrs}/>`;
     if (!label.stack) return rect;
     // A stack's copies behind it, each where the nearer ones leave it showing.
@@ -46151,7 +46201,12 @@ function svgString(circuit, opts = {}) {
     const hasOwnedMarkerLabel = isReferenceMarker(c) && labelOwners.has(c.refdes);
     // A switch's value is its phase, which its owned label already shows; a
     // passive's or source's shows only as its value label (part-value.js).
-    if (def.textPos && c.value !== undefined && c.value !== '' && !hasOwnedMarkerLabel && !switchState(c) && !VALUE_TYPES.has(c.type)) {
+    // A block's caption with $math$ is set as math, as a label is, in its body.
+    if (c.type === 'block' && (isTexSource(String(c.value ?? '')) || hasInlineMath(String(c.value ?? '')))) {
+      const math = `<g${opacity} pointer-events="none">${captionMathSvg(String(c.value), c.bboxWorld(), c.style?.color || '#111')}</g>`;
+      if (Array.isArray(o.mathSink)) o.mathSink.push(math);
+      else parts.push(math);
+    } else if (def.textPos && c.value !== undefined && c.value !== '' && !hasOwnedMarkerLabel && !switchState(c) && !VALUE_TYPES.has(c.type)) {
       const p = applyTransform(c.transform, def.textPos.x, def.textPos.y);
       const valueText = def.textPos.font
         ? symbolTextSvg({ ...def.textPos, text: c.value }, c.transform, c.style?.color || '#333')
@@ -46725,7 +46780,10 @@ function editorOverlay(circuit, opts = {}) {
       parts.push(`<path d="${d}" ${attrs}/>`);
     } else if (kind === 'box') {
       const x = Math.min(a.x, b.x); const y = Math.min(a.y, b.y);
-      parts.push(`<rect x="${fmt(x)}" y="${fmt(y)}" width="${fmt(Math.abs(b.x - a.x))}" height="${fmt(Math.abs(b.y - a.y))}" ${attrs}/>`);
+      const w = Math.abs(b.x - a.x); const h = Math.abs(b.y - a.y);
+      parts.push(opts.annotationPreview.shape === 'circle'
+        ? `<ellipse cx="${fmt(x + w / 2)}" cy="${fmt(y + h / 2)}" rx="${fmt(w / 2)}" ry="${fmt(h / 2)}" ${attrs}/>`
+        : `<rect x="${fmt(x)}" y="${fmt(y)}" width="${fmt(w)}" height="${fmt(h)}" ${attrs}/>`);
     } else {
       const route = points?.length ? points : [a, b];
       const geometry = polylineArrowheads(route, 'end');
@@ -55394,9 +55452,15 @@ function boxAroundRect(circuit, { refs = [], labelIds = [], netIds = [], wires =
 
 /** Add a box annotation around `selection` (see boxAroundRect), captioned
  *  `text` when given. Returns the box; throws when the selection is empty. */
-function addBoxAround(circuit, selection, { text = '' } = {}) {
+function addBoxAround(circuit, selection, { text = '', shape = null } = {}) {
   const rect = boxAroundRect(circuit, selection);
   if (!rect) throw new Error('nothing to put a box around');
+  if (shape === 'circle') {
+    // The ellipse through the box's corners holds all it held: √2 as wide and tall.
+    const grow = (size) => Math.ceil((size * (Math.SQRT2 - 1)) / 2 / GRID) * GRID;
+    const [gx, gy] = [grow(rect.w), grow(rect.h)];
+    return circuit.addAnnotation('box', { x: rect.x - gx, y: rect.y - gy, end: { x: rect.x + rect.w + gx, y: rect.y + rect.h + gy }, text, shape });
+  }
   return circuit.addAnnotation('box', { x: rect.x, y: rect.y, end: { x: rect.x + rect.w, y: rect.y + rect.h }, text });
 }
 
@@ -57701,6 +57765,8 @@ function placeShapeAnnotation(world, endOverride = null) {
       y: editor.annotationStart.y,
       end,
       text: 'label',
+      // The circle tool is the box tool drawing circles.
+      ...(editor.labelMode === 'box' && editor.boxShape ? { shape: editor.boxShape } : {}),
     });
     annotationLabel = [...editor.circuit.labels.values()].find((label) => label.parent === annotation.id);
   });
@@ -57708,7 +57774,7 @@ function placeShapeAnnotation(world, endOverride = null) {
   // The box tool picks what to box by selection: a box placed leaves none,
   // so the next one starts afresh.
   setLabelSelection(editor.labelMode === 'box' ? [] : [annotation.id]);
-  logLine(`placed ${editor.labelMode} from (${editor.annotationStart.x},${editor.annotationStart.y}) to (${end.x},${end.y})`);
+  logLine(`placed ${editor.labelMode === 'box' && editor.boxShape ? editor.boxShape : editor.labelMode} from (${editor.annotationStart.x},${editor.annotationStart.y}) to (${end.x},${end.y})`);
   editor.annotationStart = null;
   render();
   inlineEditLabel(annotationLabel, { removeOnEmpty: true });
@@ -69600,6 +69666,7 @@ const ACTIONS = {
   equation: () => activateEquation(),
   arrow: () => activateShapeAnnotation('arrow'),
   box: () => activateShapeAnnotation('box'),
+  circle: () => activateShapeAnnotation('circle'),
   line: () => activateShapeAnnotation('line'),
   'join-lines': () => joinSelectedLines(),
   'link-bubble': () => toggleLinkBubbles(),
@@ -69891,6 +69958,7 @@ const EDITOR_COMMANDS = [
   { name: 'equation', aliases: ['latex', 'math', 'formula'], canvas: true, help: 'place a LaTeX equation (e)' },
   { name: 'arrow', canvas: true, help: 'draw an annotation arrow (a)' },
   { name: 'box', aliases: ['rectangle', 'frame'], canvas: true, help: 'draw an annotation box, or box the selection (b)' },
+  { name: 'circle', aliases: ['ellipse', 'oval'], canvas: true, help: 'draw an annotation circle, or circle the selection (b twice)' },
   { name: 'line', aliases: ['polyline'], canvas: true, help: 'draw an annotation line (Shift+L)' },
   { name: 'link-bubble', aliases: ['peek', 'show-link'], canvas: true, help: 'show or hide the selected part\'s linked design beside the drawing (o)' },
   { name: 'link-bubbles-all', aliases: ['peek-all', 'show-all-links'], canvas: true, help: 'show or hide the designs of all linked parts beside the drawing (Shift+O)' },
@@ -71534,6 +71602,7 @@ function appendContextActions(menu, target) {
     else appendFigureUpdateItem(group, target.value);
     if (target.value.plot) appendContextItem(group, 'Export data…', later(() => openPlotExport(target.value)));
     if (target.value.plot) appendPlotColorsItem(group, target.value);
+    appendBoxShapeItem(group, target.value);
     appendBoxStackMenu(group, target.value);
     appendBeatContextItems(group, target);
   } else if (target.kind === 'net' || target.kind === 'wire') {
@@ -71604,10 +71673,20 @@ function appendPlotColorsItem(group, box) {
   }, { active: on === plots.length, mixed: on > 0 && on < plots.length });
 }
 
+/** Circle: a plain box drawn as a circle, or back as a box. */
+function appendBoxShapeItem(group, box) {
+  if (box.kind !== 'box' || box.plot || box.image || box.table || box.timing) return;
+  const circle = box.shape === 'circle';
+  appendContextItem(group, 'Circle', () => {
+    commit(() => editor.circuit.setBoxShape(box, circle ? null : 'circle'));
+    logLine(circle ? 'drawn as a box' : 'drawn as a circle', 'status');
+  }, { active: circle });
+}
+
 /** Stack: copies of a plain box's outline behind it (box-stack.js), and
  *  which way they go. */
 function appendBoxStackMenu(group, box) {
-  if (box.kind !== 'box' || box.plot || box.image || box.table) return;
+  if (box.kind !== 'box' || box.plot || box.image || box.table || box.shape) return;
   const stack = box.stack;
   const set = (next, text) => {
     commit(() => editor.circuit.setBoxStack(box, next));
@@ -82333,6 +82412,7 @@ const ICON_PATHS = {
   text: '<path d="M5 6.5V4.5h14v2M12 4.5v15M9 19.5h6"/>',
   arrow: '<path d="M5 19 16 8"/><path d="M20 4l-1.6 9-7.4-7.4z" fill="currentColor" stroke="none"/>',
   rectangle: '<rect x="3.5" y="5.5" width="17" height="13" rx="2" fill="currentColor" fill-opacity=".16"/>',
+  circle: '<circle cx="12" cy="12" r="8.5" fill="currentColor" fill-opacity=".16"/>',
   line: '<path d="M6 18 18 6"/><circle cx="5" cy="19" r="2" fill="currentColor" stroke="none"/><circle cx="19" cy="5" r="2" fill="currentColor" stroke="none"/>',
   front: '<rect x="3.5" y="3.5" width="11" height="11" rx="2" stroke-dasharray="2.6 2.2"/><rect x="9.5" y="9.5" width="11" height="11" rx="2" fill="currentColor" fill-opacity=".45"/>',
   back: '<rect x="9.5" y="9.5" width="11" height="11" rx="2" stroke-dasharray="2.6 2.2"/><rect x="3.5" y="3.5" width="11" height="11" rx="2" fill="currentColor" fill-opacity=".45"/>',
@@ -85324,6 +85404,7 @@ Object.defineProperties(editor, {
   inlineInput: { get: () => inlineInput, set: (value) => { inlineInput = value; } },
   insertQuery: { get: () => insertQuery, set: (value) => { insertQuery = value; } },
   labelMode: { get: () => labelMode, set: (value) => { labelMode = value; } },
+  boxShape: { get: () => boxShape },
   lastCheckReport: { get: () => lastCheckReport, set: (value) => { lastCheckReport = value; } },
   lastCircuitTag: { get: () => lastCircuitTag, set: (value) => { lastCircuitTag = value; } },
   lastComponentClick: { get: () => lastComponentClick, set: (value) => { lastComponentClick = value; } },
@@ -85434,6 +85515,8 @@ installDocumentSession();
 let circuit = new Circuit();
 let mode = 'normal'; // 'normal' | 'insert'
 let labelMode = null; // null | 'net' | 'annotation' | 'equation' | 'arrow' | 'box' | 'line'
+// The box tool's shape: null (a box) or 'circle'.
+let boxShape = null;
 let annotationStart = null;
 let annotationPoints = [];
 let moveMode = null; // null | 'connected' | 'detached' (armed one-shot move)
@@ -85609,7 +85692,7 @@ function deriveInteractionState({ mode = 'normal', labelMode = null, wire = null
   if (labelMode === 'equation') return { key: 'equation', canvasClass: 'mode-annotation', toolbar: 'annotation', label: 'EQUATION' };
   if (labelMode === 'line') return { key: 'line', canvasClass: 'mode-annotation', toolbar: 'line', label: 'LINE' };
   if (labelMode === 'arrow') return { key: 'arrow', canvasClass: 'mode-annotation', toolbar: 'arrow', label: 'ARROW' };
-  if (labelMode === 'box') return { key: 'box', canvasClass: 'mode-annotation', toolbar: 'box', label: 'BOX' };
+  if (labelMode === 'box') return boxShape === 'circle' ? { key: 'circle', canvasClass: 'mode-annotation', toolbar: 'circle', label: 'CIRCLE' } : { key: 'box', canvasClass: 'mode-annotation', toolbar: 'box', label: 'BOX' };
   if (mode === 'insert') return { key: 'place', canvasClass: 'mode-place', toolbar: 'place', label: 'INSERT' };
   if (copyMode) return { key: 'copy', canvasClass: 'mode-copy', toolbar: 'copy', label: 'COPY' };
   if (deleteMode) return { key: 'delete', canvasClass: 'mode-delete', toolbar: 'delete', label: 'DELETE' };
@@ -86551,6 +86634,13 @@ function annotationGeometryAt(world) {
       const a = label.anchor; const b = label.end;
       const x0 = Math.min(a.x, b.x); const x1 = Math.max(a.x, b.x);
       const y0 = Math.min(a.y, b.y); const y1 = Math.max(a.y, b.y);
+      // A circle by its outline: half a cell either side of it.
+      if (label.shape === 'circle') {
+        const rx = (x1 - x0) / 2; const ry = (y1 - y0) / 2;
+        const scaled = Math.hypot((world.x - x0 - rx) / rx, (world.y - y0 - ry) / ry);
+        if (Math.abs(scaled - 1) * Math.min(rx, ry) <= GRID / 2) return label;
+        continue;
+      }
       if (near({ x: x0, y: y0 }, { x: x1, y: y0 }) || near({ x: x1, y: y0 }, { x: x1, y: y1 }) ||
           near({ x: x1, y: y1 }, { x: x0, y: y1 }) || near({ x: x0, y: y1 }, { x: x0, y: y0 })) return label;
       // A plot or a parts table is a picture: anywhere on it picks it.
@@ -88406,7 +88496,7 @@ function renderCanvas(modelKey) {
         || (['arrow', 'box'].includes(labelMode) && annotationStart)
         ? labelMode === 'arrow'
           ? { kind: 'arrow', points: [...annotationPoints, drag?.previewEnd || cursor] }
-          : { kind: labelMode, a: annotationStart || drag?.startWorld, b: drag?.previewEnd || cursor }
+          : { kind: labelMode, a: annotationStart || drag?.startWorld, b: drag?.previewEnd || cursor, ...(labelMode === 'box' && boxShape ? { shape: boxShape } : {}) }
         : undefined,
     warnOverlaps: netWarnings,
     wirePreview: wire && !drag?.trim ? currentWirePreview() : null,
@@ -89855,22 +89945,24 @@ function canvasMouseDown(ev) {
     commitModalMove();
     return;
   }
-  // Armed move/copy tools with nothing selected use an empty-space drag for
-  // box selection. With a selection, a click anywhere is the source: the set
-  // moves or copies from that point. Object clicks retain their existing
-  // source/drag behavior and can start a ghost.
-  if (!movePending && !copyPending && (moveMode || copyMode) &&
-      !hasSelectableObjectAt(startWorld)) {
-    if (copyMode && copySelectionExists()) {
+  // Armed move/copy tools: with a selection, a click anywhere -- on paper or
+  // on another object -- is the anchor the selection moves or copies from;
+  // it never picks what it lands on. With nothing selected, a click on an
+  // object picks it (and can start a ghost), and an empty-space drag boxes a
+  // selection. A selection of wires alone moves from a click on one of them.
+  if (!movePending && !copyPending && (moveMode || copyMode)) {
+    const onObject = hasSelectableObjectAt(startWorld);
+    const selected = copySelectionExists();
+    if (copyMode && selected) {
       beginCopySource(startWorld, startClient);
       return;
     }
-    if (moveMode && copySelectionExists()) {
-      if (!armSelectionMove(startWorld, startClient)) hintLine(`${moveMode === 'detached' ? 'detached move' : 'move'}: click a selected wire to move it`);
+    if (moveMode && selected && armSelectionMove(startWorld, startClient)) return;
+    if (!onObject) {
+      if (moveMode && selected) hintLine(`${moveMode === 'detached' ? 'detached move' : 'move'}: click a selected wire to move it`);
+      else beginMarqueeSelection(startWorld, startClient, ev);
       return;
     }
-    beginMarqueeSelection(startWorld, startClient, ev);
-    return;
   }
   if (copyMode) {
     beginCopySource(startWorld, startClient);
@@ -92269,7 +92361,8 @@ function onNormalKey(key, shiftKey = false) {
     return;
   }
   if (key === 'b') {
-    activateShapeAnnotation('box');
+    // b again while drawing boxes draws circles, and back.
+    activateShapeAnnotation(labelMode === 'box' && !annotationStart && !boxShape ? 'circle' : 'box');
     return;
   }
   if (key === 'l') {
@@ -92752,7 +92845,7 @@ function toolSwitchForKey(key, shiftKey = false) {
     A: activateAlign,
     9: activateHighlight,
     a: () => activateShapeAnnotation('arrow'),
-    b: () => activateShapeAnnotation('box'),
+    b: () => activateShapeAnnotation(labelMode === 'box' && !annotationStart && !boxShape ? 'circle' : 'box'),
     l: activateNetLabel,
     L: () => activateShapeAnnotation('line'),
     e: activateEquation,
@@ -92816,8 +92909,16 @@ function activateEquation() {
 }
 
 function activateShapeAnnotation(kind) {
+  // A circle is the box tool drawing circles.
+  const shape = kind === 'circle' ? 'circle' : null;
+  if (kind === 'circle') kind = 'box';
+  if (kind === 'box') boxShape = shape;
   if (kind === 'box' && wrapSelectionInBox()) return;
   activateLabelPlacement(kind);
+  if (shape) {
+    hintLine('CIRCLE: click start and end points; stays active until Esc');
+    render();
+  }
 }
 
 /** The selection as parts, labels, whole nets, and single wire segments: a
@@ -92840,13 +92941,13 @@ function wrapSelectionInBox() {
   const selection = boxableSelection();
   if (!selection.refs.length && !selection.labelIds.length && !selection.netIds.length && !selection.wires.length) return false;
   let box = null;
-  commit(() => { box = addBoxAround(circuit, selection, { text: 'label' }); });
+  commit(() => { box = addBoxAround(circuit, selection, { text: 'label', shape: boxShape }); });
   if (!box) return false;
   const caption = [...circuit.labels.values()].find((label) => label.parent === box.id);
   labelMode = null;
   setSelection([]);
   setLabelSelection([box.id]);
-  logLine(`placed box around the selection from (${box.anchor.x},${box.anchor.y}) to (${box.end.x},${box.end.y})`);
+  logLine(`placed ${box.shape || 'box'} around the selection from (${box.anchor.x},${box.anchor.y}) to (${box.end.x},${box.end.y})`);
   render();
   if (caption) inlineEditLabel(caption, { removeOnEmpty: true });
   return true;
@@ -107726,6 +107827,7 @@ const TOOLBAR_IDS = {
   annotation: ['btn-annotation', 'btn-mode-annotation', 'tool-annotation', 'mode-annotation'],
   arrow: ['btn-arrow', 'btn-mode-arrow', 'tool-arrow', 'mode-arrow'],
   box: ['btn-box', 'btn-mode-box', 'tool-box', 'mode-box'],
+  circle: ['btn-mode-circle'],
   line: ['btn-line', 'btn-mode-line', 'tool-line', 'mode-line'],
   rotate: ['btn-rotate', 'tool-rotate'],
   'mirror-x': ['btn-mirror-x', 'btn-mirror-horizontal', 'tool-mirror-x', 'tool-mirror-horizontal'],
@@ -107781,7 +107883,7 @@ function modeToolbarControlFor(state) {
 // tool and activates it on click; hover, right-click, or a long press opens
 // the strip with all four. The real tool buttons live in the strip, so their
 // bindings and pressed state are unchanged.
-const RAIL_FLYOUT_TOOLS = ['annotation', 'arrow', 'box', 'line'];
+const RAIL_FLYOUT_TOOLS = ['annotation', 'arrow', 'box', 'circle', 'line'];
 
 let railFlyoutTool = 'annotation';
 
@@ -108031,6 +108133,7 @@ function bindInteractionControls() {
     annotation: activateAnnotation,
     arrow: () => activateShapeAnnotation('arrow'),
     box: () => activateShapeAnnotation('box'),
+    circle: () => activateShapeAnnotation('circle'),
     line: () => activateShapeAnnotation('line'),
     rotate: () => selectedTransform('rotate'),
     'mirror-x': () => selectedTransform('mirror-x'),
@@ -108682,6 +108785,7 @@ const EDITOR_KEYMAP = Object.freeze([
     ['e', 'place LaTeX equation labels; each starts with $$ and opens the inline editor'],
     ['a', 'place multi-point arrows; click vertices and press Enter'],
     ['b', 'place boxes; with a selection, box it'],
+    ['b b', 'place circles: b again while placing boxes, and back'],
     ['Shift+L', 'place multi-point line annotations; double-click or Enter ends one'],
   ]],
   ['edit', [
@@ -108692,9 +108796,9 @@ const EDITOR_KEYMAP = Object.freeze([
     ['Shift+R', 'mirror selected horizontally'],
     ['Ctrl/Cmd+R', 'mirror selected vertically'],
     ['r / Shift+R / Ctrl+R (dragging)', 'rotate or mirror a part while it is being dragged'],
-    ['m', 'move selected objects with connectivity; stays armed'],
+    ['m', 'move selected objects with connectivity; with a selection, the click is the anchor wherever it lands; stays armed'],
     ['Shift+M', 'move selected objects without connected nets; stays armed'],
-    ['c', 'copy a selected object or set; stays armed'],
+    ['c', 'copy a selected object or set; with a selection, the click is the anchor wherever it lands; stays armed'],
     ['Ctrl/Cmd+C', 'copy the selected objects, also for another editor'],
     ['copy a net label', 'copied alone it carries its name: paste (or Ctrl-drag) it onto a wire to give that net the name'],
     ['Ctrl/Cmd+Shift+C', 'copy selection (or whole drawing) as an image for other apps'],

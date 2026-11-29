@@ -275,6 +275,8 @@ export function placeShapeAnnotation(world, endOverride = null) {
       y: editor.annotationStart.y,
       end,
       text: 'label',
+      // The circle tool is the box tool drawing circles.
+      ...(editor.labelMode === 'box' && editor.boxShape ? { shape: editor.boxShape } : {}),
     });
     annotationLabel = [...editor.circuit.labels.values()].find((label) => label.parent === annotation.id);
   });
@@ -282,7 +284,7 @@ export function placeShapeAnnotation(world, endOverride = null) {
   // The box tool picks what to box by selection: a box placed leaves none,
   // so the next one starts afresh.
   setLabelSelection(editor.labelMode === 'box' ? [] : [annotation.id]);
-  logLine(`placed ${editor.labelMode} from (${editor.annotationStart.x},${editor.annotationStart.y}) to (${end.x},${end.y})`);
+  logLine(`placed ${editor.labelMode === 'box' && editor.boxShape ? editor.boxShape : editor.labelMode} from (${editor.annotationStart.x},${editor.annotationStart.y}) to (${end.x},${end.y})`);
   editor.annotationStart = null;
   render();
   inlineEditLabel(annotationLabel, { removeOnEmpty: true });

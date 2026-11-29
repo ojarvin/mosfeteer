@@ -156,6 +156,7 @@ const FLAG_ARITY = {
   traces: 1,
   position: 1,
   pane: 1,
+  shape: 1,
   range: 2,
   points: 1,
   draw: 1,
@@ -592,7 +593,7 @@ export function commandHelp() {
     '                                   notes as a section; lists the figures and what to look at; G sizes the figures: ieee-1col, ieee-2col, a4 (default), or WIDTH@PT (12cm@9)',
     '  fix                            - apply the safe Design Check repairs (reroute, snap to grid, move label)',
     '  rail REF.TERM ground|supply|vcm - a ground, supply, or VCM wired one cell out from an unconnected pin',
-    '  box ID... [--text TEXT]        - a dashed box annotation one cell around parts, nets, and labels (with the parts\' and nets\' own labels)',
+    '  box ID... [--text TEXT] [--shape circle] - a dashed box annotation one cell around parts, nets, and labels (with the parts\' and nets\' own labels); --shape circle: a circle holding them',
     '  stubs <refdes> ...             - a labeled wire stub (net1, net2, ...) on each unconnected terminal; stubs that would short are skipped',
     '  find TEXT [--case] [--regex]   - list the labels (nets, parts, switch phases, rails, annotations), block captions, and unlabeled net names containing TEXT;',
     '                                   without markup TEXT looks through it (M1 finds M_{1}); --regex matches the text as written',
@@ -628,6 +629,7 @@ export function commandHelp() {
     '  annotation plottrace PLOT N rm|[--label TEXT] [--color COLOR] [--draw line|stairs|stems] [--position M] - take trace N (from 1) off a data plot (or one added to an analysis plot), rename it, color it from the palette (red, blue, ...), draw it joined, held, or as stems, or move it to position M (a later trace draws on top)',
     '  annotation plotexpr EXPR [--range FROM TO] [--points N] [--every TS] [--draw line|stairs|stems] [--label TEXT] [--at X Y | --into PLOT] - plot an expression in x (or t), such as "sin(2pi x)" (waveforms square, tri, saw, step, ramp), from 0 to 1 or over the plot\'s x; --every samples it every TS, drawn as stems unless --draw says',
     '  annotation stack BOX N|off [--offset DX,DY] - N copies of a box\'s outline behind it, DX,DY apart (20,-20); wires between stacks repeat',
+    '  annotation shape BOX box|circle - draw a box annotation as a box or as a circle (an ellipse in its box), its text and captions kept',
     '  list                           - list components',
     '  state                          - full JSON state',
     '  bounds                         - drawing extents',
@@ -1426,7 +1428,9 @@ function dispatch(circuit, cmd, pos, flags, io) {
     return result(text, { renames }, renames.length > 0);
   }
   if (cmd === 'box') {
-    if (!pos.length) throw new Error('usage: box ID... [--text TEXT]');
+    if (!pos.length) throw new Error('usage: box ID... [--text TEXT] [--shape circle]');
+    const shape = flags.shape?.[0];
+    if (shape !== undefined && shape !== 'circle' && shape !== 'box') throw new Error('--shape is box or circle');
     const selection = { refs: [], labelIds: [], netIds: [] };
     for (const id of pos) {
       if (circuit.components.has(id)) selection.refs.push(id);
@@ -1434,8 +1438,8 @@ function dispatch(circuit, cmd, pos, flags, io) {
       else if (circuit.labels.has(id)) selection.labelIds.push(id);
       else throw new Error(`"${id}" is not a part, net, or label`);
     }
-    const box = addBoxAround(circuit, selection, { text: flags.text?.[0] || '' });
-    return result(`box ${box.id} from ${pp(box.anchor.x, box.anchor.y)} to ${pp(box.end.x, box.end.y)}`, { id: box.id }, true);
+    const box = addBoxAround(circuit, selection, { text: flags.text?.[0] || '', shape: shape === 'circle' ? 'circle' : null });
+    return result(`${box.shape || 'box'} ${box.id} from ${pp(box.anchor.x, box.anchor.y)} to ${pp(box.end.x, box.end.y)}`, { id: box.id }, true);
   }
   if (cmd === 'find') {
     if (pos.length !== 1) throw new Error('usage: find TEXT [--case] [--regex]  (quote TEXT with spaces)');
@@ -2228,6 +2232,13 @@ function annotationCommand(circuit, pos, result, flags = {}, io) {
     }
     return result(`${box.id}: trace ${pos[2]} "${box.plot.traces[Number(pos[2]) - 1].label}" ${box.plot.traces[Number(pos[2]) - 1].color}`, box.toJSON(), changed);
   }
+  if (op === 'shape') {
+    const box = circuit.labels.get(pos[1]);
+    const usage = 'usage: annotation shape BOX box|circle';
+    if (!box || pos.length !== 3 || !['box', 'circle'].includes(pos[2])) throw new Error(usage);
+    const changed = circuit.setBoxShape(box, pos[2] === 'circle' ? 'circle' : null);
+    return result(`${box.id}: drawn as a ${pos[2]}`, box.toJSON(), changed);
+  }
   if (op === 'stack') {
     const box = circuit.labels.get(pos[1]);
     const usage = 'usage: annotation stack BOX N|off [--offset DX,DY]';
@@ -2273,7 +2284,7 @@ function annotationCommand(circuit, pos, result, flags = {}, io) {
     const changed = JSON.stringify(label.points) !== before;
     return result(label.isBent() ? `${label.id}: bent through ${label.points[1].x},${label.points[1].y}` : `${label.id}: straight`, label.toJSON(), changed);
   }
-  throw new Error('usage: annotation add|rename|move|align|rm|vertex-rm|bend|plotcolors|dataplot|plotaxis|plotview|plottrace|plotpane|plotshare|plotexpr|stack|list ...');
+  throw new Error('usage: annotation add|rename|move|align|rm|vertex-rm|bend|plotcolors|dataplot|plotaxis|plotview|plottrace|plotpane|plotshare|plotexpr|shape|stack|list ...');
 }
 
 /** A 1-based beat number from a command, as a 0-based index. */

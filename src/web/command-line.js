@@ -87,6 +87,7 @@ export const EDITOR_COMMANDS = [
   { name: 'equation', aliases: ['latex', 'math', 'formula'], canvas: true, help: 'place a LaTeX equation (e)' },
   { name: 'arrow', canvas: true, help: 'draw an annotation arrow (a)' },
   { name: 'box', aliases: ['rectangle', 'frame'], canvas: true, help: 'draw an annotation box, or box the selection (b)' },
+  { name: 'circle', aliases: ['ellipse', 'oval'], canvas: true, help: 'draw an annotation circle, or circle the selection (b twice)' },
   { name: 'line', aliases: ['polyline'], canvas: true, help: 'draw an annotation line (Shift+L)' },
   { name: 'link-bubble', aliases: ['peek', 'show-link'], canvas: true, help: 'show or hide the selected part\'s linked design beside the drawing (o)' },
   { name: 'link-bubbles-all', aliases: ['peek-all', 'show-all-links'], canvas: true, help: 'show or hide the designs of all linked parts beside the drawing (Shift+O)' },

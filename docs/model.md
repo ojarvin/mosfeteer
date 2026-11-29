@@ -143,6 +143,20 @@ it in the name's place and hides the name (`replacedNameLabels`, as a size
 label's `replacesName` does). The label is a projection of the value;
 deleting it hides it and keeps the value.
 
+A circle is a plain box annotation with `shape: 'circle'`: drawn as the
+ellipse its box holds (a circle when square), picked by its outline, and a
+box in every other way -- moved, resized, its text and captions, its style.
+The box tool draws one after a second `b` (and a box again after a third),
+the annotation tools' Circle, a plain box's right-click Circle toggles it
+(`Circuit#setBoxShape`; a stack goes, a circle never stacks), and
+`annotation shape BOX box|circle`, `box ID... --shape circle` (the ellipse
+through the boxed rectangle's corners) script it.
+
+A free text label wholly in `$...$`, or mixing words and inline `$...$`, is
+drawn as math (`LabelInstance#math`): a box's or a circle's caption
+included. A schematic block's caption (its value) is too, centered in its
+body.
+
 A stacked box (`src/core/box-stack.js`) is a plain box annotation carrying
 `stack: { copies, dx, dy }`: 1 to 8 copies of its outline behind it, each
 `dx, dy` (at most two cells either way) past the one before, for a block

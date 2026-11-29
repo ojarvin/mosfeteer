@@ -1670,8 +1670,11 @@ export class LabelInstance {
     // A box may carry a parts table (parts-table.js), drawn from the parts
     // it lists; its box is then the table's size (syncTableBox).
     this.table = this.kind === 'box' && opts.table ? normalizePartsTable(opts.table) : null;
+    // A plain box may be drawn as a circle (an ellipse in its box, a circle
+    // when it is square); it is a box in every other way.
+    this.shape = this.kind === 'box' && !this.plot && !this.image && !this.table && opts.shape === 'circle' ? 'circle' : null;
     // A plain box may be stacked (box-stack.js): copies of its outline behind it.
-    this.stack = this.kind === 'box' && !this.plot && !this.image && !this.table ? normalizeStack(opts.stack) : null;
+    this.stack = this.kind === 'box' && !this.plot && !this.image && !this.table && !this.shape ? normalizeStack(opts.stack) : null;
     // A timing diagram's name or wave (timing-diagram.js) remembers its row.
     this.timing = normalizeTiming(opts.timing);
     // What a tool annotated is a figure (figures.js): its identity.
@@ -1684,13 +1687,13 @@ export class LabelInstance {
       : net ? circuit._defaultNetLabelSide(net, this.anchor) : this.netId ? 'above' : null;
   }
 
-  /** Drawn as math: made so (an equation), or a free label's text mixing
-   *  words and inline `$...$`. */
+  /** Drawn as math: made so (an equation), or a free label's text (a box's
+   *  caption too) wholly in `$...$`, or mixing words and inline `$...$`. */
   get math() {
     // A net's name may be math as any label's text: wholly in TeX
     // ($V_{\mathrm{out}}$), or words and inline TeX mixed.
     if (this.netId) return isTexSource(this.text) || hasInlineMath(this.text);
-    return this._math || (!this.owner && this.kind === 'label' && hasInlineMath(this._text));
+    return this._math || (!this.owner && this.kind === 'label' && (isTexSource(this._text) || hasInlineMath(this._text)));
   }
 
   set math(value) {
@@ -2399,6 +2402,7 @@ export class LabelInstance {
       ...(this.image ? { image: { ...this.image } } : {}),
       ...(this.table ? { table: normalizePartsTable(this.table) } : {}),
       ...(this.stack ? { stack: { ...this.stack } } : {}),
+      ...(this.shape ? { shape: this.shape } : {}),
       ...(this.timing ? { timing: { ...this.timing } } : {}),
       ...(this.figure ? { figure: { ...this.figure } } : {}),
       ...(this.columns ? { columns: this.columns } : {}),
@@ -4875,6 +4879,7 @@ export class Circuit {
    *  Returns whether it changed. */
   setBoxStack(box, stack) {
     if (box?.kind !== 'box' || box.plot || box.image || box.table) throw new Error(`"${box?.id}" is not a plain box`);
+    if (box.shape && stack) throw new Error(`"${box.id}" is a circle: only a box stacks`);
     const next = stack ? normalizeStack(stack) : null;
     if (stack && !next) throw new Error(`not a stack: ${JSON.stringify(stack)}`);
     const same = (a, b) => (!a && !b) || (a && b && a.copies === b.copies && a.dx === b.dx && a.dy === b.dy);
@@ -4884,6 +4889,17 @@ export class Circuit {
     const captions = this._stackCaptions(box);
     box.stack = next;
     this._placeStackCaptions(box, captions);
+    return true;
+  }
+
+  /** Draw a plain box as a box (`null`) or a circle ('circle'): its place,
+   *  size, text, and captions stay; a stack goes. Returns whether it changed. */
+  setBoxShape(box, shape) {
+    if (box?.kind !== 'box' || box.plot || box.image || box.table) throw new Error(`"${box?.id}" is not a plain box`);
+    if (shape !== null && shape !== 'circle') throw new Error('a shape is box or circle');
+    if ((box.shape || null) === shape) return false;
+    if (shape && box.stack) this.setBoxStack(box, null);
+    box.shape = shape;
     return true;
   }
 
@@ -7963,6 +7979,7 @@ export class Circuit {
           image: l.image || null,
           table: l.table || null,
           stack: l.stack || null,
+          shape: l.shape || null,
           timing: l.timing || null,
           figure: l.figure || null,
           columns: l.columns || null,

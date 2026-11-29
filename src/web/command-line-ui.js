@@ -122,6 +122,7 @@ export const ACTIONS = {
   equation: () => activateEquation(),
   arrow: () => activateShapeAnnotation('arrow'),
   box: () => activateShapeAnnotation('box'),
+  circle: () => activateShapeAnnotation('circle'),
   line: () => activateShapeAnnotation('line'),
   'join-lines': () => joinSelectedLines(),
   'link-bubble': () => toggleLinkBubbles(),

@@ -5,12 +5,12 @@ import { ceilGrid, floorGrid, GRID } from './grid.js';
 import { autoRoute } from './router.js';
 import { TABLE_RULE_ROOM_EM, escapeSvg, fontAttrs, labelFontSize, resolveColor, roleWidth, strokeAttrs, strokeWidth, styleAttrs, themeInkSvg } from './style.js';
 import { GREEK_LOWER, GREEK_UPPER, TEX_SPACE_WIDTHS, TEX_SYMBOLS, plainTexText, plotTextMarkup, texToLabelMarkup } from './tex-markup.js';
-import { INTERFACE_PIN_TYPES, LABEL_ALIGN_INSET, LABEL_FONT_SIZE, LabelInstance, MATH_LABEL_PAD, PLOT_LEGEND_ROLE, PLOT_LEGEND_SAMPLE_ROOM, hasInlineMath, plotLegendCurves, isReferenceMarker, parseLabelRuns, referenceMarkerInfo, stripMathDelimiters } from './model.js';
+import { INTERFACE_PIN_TYPES, LABEL_ALIGN_INSET, LABEL_FONT_SIZE, LabelInstance, MATH_LABEL_PAD, PLOT_LEGEND_ROLE, PLOT_LEGEND_SAMPLE_ROOM, hasInlineMath, inlineMathTex, plotLegendCurves, isReferenceMarker, parseLabelRuns, referenceMarkerInfo, stripMathDelimiters } from './model.js';
 import { TIMING_ARROWHEAD, arrowheadEnds, bentArrowheads, curvedArrowGeometry, defaultArrowhead, polylineArrowheads } from './line-style.js';
 import { hiddenSupplyBarLabels, supplyBars } from './supply-bars.js';
 import { VALUE_TYPES, replacedNameLabels } from './part-value.js';
 import { SOURCE_WAVEFORMS } from './components/current.js';
-import { beatEchoPieces, closedSwitchHighlight, drawnNetPaths, switchState } from './beats.js';
+import { beatEchoPieces, closedSwitchHighlight, drawnNetPaths, isTexSource, switchState } from './beats.js';
 import { BUS_COUNT_SIZE, busCountLabels, busMarkD, busTerminalMarks, busWidth } from './bus.js';
 import { TRANSFER_FUNCTION_TYPES } from './transfer-function.js';
 import { normalizePageGuide, pageGuideFrame } from './page-guide.js';
@@ -698,6 +698,26 @@ function mathLabelSvg(label, opacity = '', ink = null) {
   return `<foreignObject x="${fmt(box.x)}" y="${fmt(box.y)}" width="${fmt(box.w)}" height="${fmt(box.h)}" overflow="visible" pointer-events="none"${opacity}><div xmlns="http://www.w3.org/1999/xhtml" class="schematic-math-label" style="${style}" aria-label="${aria}">${lines}</div></foreignObject>`;
 }
 
+/** Text with $math$ set as a math label sets it (mathLabelSvg), centered
+ *  in `box` ({ x, y, w, h }) on the math axis: a block's caption. */
+function captionMathSvg(text, box, color = '#111', width = 'normal') {
+  const ink = resolveColor(color);
+  const colorCss = ['#111', '#333'].includes(ink.toLowerCase()) ? 'var(--svg-ink, #111)' : ink;
+  const rows = String(text).split(/\r?\n/);
+  const look = `color:${escapeSvg(colorCss)};font-family:${MATH_FONT_FAMILY};font-size:${labelFontSize(width)}px;line-height:1.2;font-weight:normal;-webkit-text-stroke:${MATH_LABEL_STROKE} currentColor;pointer-events:none;box-sizing:border-box;overflow:visible;white-space:nowrap;`;
+  // One line sits on the math axis (the middle of + and = and of a fraction's
+  // bar, a quarter em over the baseline): its baseline a quarter em under the
+  // middle, where a spacer's foot sets it. Centered by its line box instead,
+  // a formula rides high: the math font's line box reaches far over the digits.
+  const style = rows.length === 1
+    ? `width:100%;height:100%;display:flex;flex-direction:row;align-items:baseline;justify-content:center;${look}`
+    : `width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;${look}`;
+  const lines = rows.length === 1
+    ? `<span style="display:block;flex:none;width:0;height:calc(50% + 0.25em);"></span><div class="schematic-math-line" style="display:block;">${texToMathML(inlineMathTex(rows[0]))}</div>`
+    : rows.map((line) => `<div class="schematic-math-line" style="display:flex;justify-content:center;min-height:1.2em;">${texToMathML(inlineMathTex(line))}</div>`).join('');
+  return `<foreignObject x="${fmt(box.x)}" y="${fmt(box.y)}" width="${fmt(box.w)}" height="${fmt(box.h)}" overflow="visible" pointer-events="none"><div xmlns="http://www.w3.org/1999/xhtml" class="schematic-math-label" style="${style}" aria-label="${escapeSvg(`Math ${text}`)}">${lines}</div></foreignObject>`;
+}
+
 function polylineD(points) {
   return points.map((point, i) => `${i ? 'L' : 'M'} ${pt(point.x, point.y)}`).join(' ');
 }
@@ -755,6 +775,8 @@ function shapeAnnotationSvg(label, opacity = '') {
   if (label.kind === 'box') {
     const x = Math.min(a.x, b.x); const y = Math.min(a.y, b.y);
     const w = Math.abs(b.x - a.x); const h = Math.abs(b.y - a.y);
+    // A circle: the ellipse its box holds.
+    if (label.shape === 'circle') return `<ellipse cx="${fmt(x + w / 2)}" cy="${fmt(y + h / 2)}" rx="${fmt(w / 2)}" ry="${fmt(h / 2)}" fill="none"${opacity} ${attrs}/>`;
     const rect = `<rect x="${fmt(x)}" y="${fmt(y)}" width="${fmt(w)}" height="${fmt(h)}" fill="none"${opacity} ${attrs}/>`;
     if (!label.stack) return rect;
     // A stack's copies behind it, each where the nearer ones leave it showing.
@@ -1517,7 +1539,12 @@ export function svgString(circuit, opts = {}) {
     const hasOwnedMarkerLabel = isReferenceMarker(c) && labelOwners.has(c.refdes);
     // A switch's value is its phase, which its owned label already shows; a
     // passive's or source's shows only as its value label (part-value.js).
-    if (def.textPos && c.value !== undefined && c.value !== '' && !hasOwnedMarkerLabel && !switchState(c) && !VALUE_TYPES.has(c.type)) {
+    // A block's caption with $math$ is set as math, as a label is, in its body.
+    if (c.type === 'block' && (isTexSource(String(c.value ?? '')) || hasInlineMath(String(c.value ?? '')))) {
+      const math = `<g${opacity} pointer-events="none">${captionMathSvg(String(c.value), c.bboxWorld(), c.style?.color || '#111')}</g>`;
+      if (Array.isArray(o.mathSink)) o.mathSink.push(math);
+      else parts.push(math);
+    } else if (def.textPos && c.value !== undefined && c.value !== '' && !hasOwnedMarkerLabel && !switchState(c) && !VALUE_TYPES.has(c.type)) {
       const p = applyTransform(c.transform, def.textPos.x, def.textPos.y);
       const valueText = def.textPos.font
         ? symbolTextSvg({ ...def.textPos, text: c.value }, c.transform, c.style?.color || '#333')
@@ -2091,7 +2118,10 @@ export function editorOverlay(circuit, opts = {}) {
       parts.push(`<path d="${d}" ${attrs}/>`);
     } else if (kind === 'box') {
       const x = Math.min(a.x, b.x); const y = Math.min(a.y, b.y);
-      parts.push(`<rect x="${fmt(x)}" y="${fmt(y)}" width="${fmt(Math.abs(b.x - a.x))}" height="${fmt(Math.abs(b.y - a.y))}" ${attrs}/>`);
+      const w = Math.abs(b.x - a.x); const h = Math.abs(b.y - a.y);
+      parts.push(opts.annotationPreview.shape === 'circle'
+        ? `<ellipse cx="${fmt(x + w / 2)}" cy="${fmt(y + h / 2)}" rx="${fmt(w / 2)}" ry="${fmt(h / 2)}" ${attrs}/>`
+        : `<rect x="${fmt(x)}" y="${fmt(y)}" width="${fmt(w)}" height="${fmt(h)}" ${attrs}/>`);
     } else {
       const route = points?.length ? points : [a, b];
       const geometry = polylineArrowheads(route, 'end');

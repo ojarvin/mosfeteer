@@ -1,0 +1,74 @@
+/** Circles and math captions in a browser: b twice draws circles, a box's
+ *  right-click Circle turns it into one and back, a caption or a block's
+ *  value wholly in $...$ is set as math. */
+
+import { describe, before, after, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { Circuit } from '../../src/core/model.js';
+import { runCommand } from '../../src/core/commands.js';
+import { start, browserSkip } from './harness.js';
+
+function design() {
+  const circuit = new Circuit();
+  runCommand(circuit, 'add block B1 --at 0 0 --value "$\\frac{1}{2}$"');
+  // Far enough out that the view, fitted, holds where the test draws.
+  runCommand(circuit, 'add resistor R1 --at 1200 1200');
+  return circuit.toJSON();
+}
+
+describe('annotation shapes', { skip: browserSkip() }, () => {
+  let h;
+  before(async () => { h = await start({ docs: { shapes: design() } }); });
+  after(async () => { const errors = h.exceptions(); await h.stop(); assert.deepEqual(errors, []); });
+
+  const at = (x, y) => h.evaluate(`${h.module('canvas-view.js')}.then((m) => m.worldToClient(${x}, ${y}))`);
+  const boxes = () => h.evaluate(`${h.module('editor-state.js')}.then((m) => [...m.editor.circuit.labels.values()].filter((l) => l.kind === 'box').map((l) => ({ id: l.id, shape: l.shape, a: l.anchor, b: l.end })))`);
+
+  test('a block\'s value in $...$ is drawn as math in its body', async () => {
+    await h.open('shapes');
+    await h.until(`!!document.querySelector('#canvas .math-layer mfrac')`);
+    assert.equal(await h.evaluate(`[...document.querySelectorAll('#canvas text')].some((t) => t.textContent.includes('$'))`), false);
+  });
+
+  test('b twice draws circles (the Circle tool lit), b again boxes; its caption in $...$ is math', async () => {
+    await h.evaluate(`document.getElementById('canvas').focus()`);
+    await h.key('b');
+    await h.key('b');
+    await h.until(`document.getElementById('btn-mode-circle').getAttribute('aria-pressed') === 'true'`);
+    const p = await at(400, 400);
+    const q = await at(800, 640);
+    await h.mouse('mouseMoved', p.x, p.y, { button: 'none', buttons: 0 });
+    await h.mouse('mousePressed', p.x, p.y);
+    await h.mouse('mouseMoved', q.x, q.y, { buttons: 1 });
+    await h.mouse('mouseReleased', q.x, q.y);
+    await h.until(`${h.module('editor-state.js')}.then((m) => [...m.editor.circuit.labels.values()].some((l) => l.kind === 'box'))`);
+    const [circle] = await boxes();
+    assert.deepEqual(circle, { id: circle.id, shape: 'circle', a: { x: 400, y: 400 }, b: { x: 800, y: 640 } });
+    assert.ok(await h.evaluate(`!!document.querySelector('#canvas ellipse')`));
+    // Its caption, wholly in $...$, is math (the caption editor opens on it).
+    await h.evaluate(`${h.module('editor-state.js')}.then((m) => { const c = [...m.editor.circuit.labels.values()].find((l) => l.parent === ${JSON.stringify(circle.id)}); c.setText('$\\\\omega_{0}$'); })`);
+    await h.evaluate(`${h.module('main.js')}.then((m) => m.render())`);
+    await h.until(`${h.module('editor-state.js')}.then((m) => [...m.editor.circuit.labels.values()].find((l) => l.parent === ${JSON.stringify(circle.id)})?.math === true)`);
+    // b again: boxes.
+    await h.key('Escape');
+    await h.key('b');
+    await h.key('b');
+    await h.key('b');
+    await h.until(`document.getElementById('btn-mode-box').getAttribute('aria-pressed') === 'true'`);
+    await h.key('Escape');
+  });
+
+  test('a box\'s right-click Circle turns it into a circle and back, one undo step each', async () => {
+    const [circle] = await boxes();
+    const edge = await at(400, 520);
+    await h.mouse('mouseMoved', edge.x, edge.y, { button: 'none', buttons: 0 });
+    await h.tap(edge.x, edge.y, { button: 'right' });
+    await h.until(`!document.querySelector('.component-context-menu').hidden`);
+    const item = `[...document.querySelectorAll('.component-context-menu button')].find((b) => b.textContent.trim().startsWith('Circle'))`;
+    assert.ok(await h.evaluate(`!!${item}`), 'the box\'s menu has Circle');
+    await h.evaluate(`${item}.click()`);
+    await h.until(`${h.module('editor-state.js')}.then((m) => !m.editor.circuit.labels.get(${JSON.stringify(circle.id)}).shape)`);
+    await h.key('z', { ctrlKey: true });
+    await h.until(`${h.module('editor-state.js')}.then((m) => m.editor.circuit.labels.get(${JSON.stringify(circle.id)}).shape === 'circle')`);
+  });
+});

@@ -50,8 +50,14 @@ export function boxAroundRect(circuit, { refs = [], labelIds = [], netIds = [], 
 
 /** Add a box annotation around `selection` (see boxAroundRect), captioned
  *  `text` when given. Returns the box; throws when the selection is empty. */
-export function addBoxAround(circuit, selection, { text = '' } = {}) {
+export function addBoxAround(circuit, selection, { text = '', shape = null } = {}) {
   const rect = boxAroundRect(circuit, selection);
   if (!rect) throw new Error('nothing to put a box around');
+  if (shape === 'circle') {
+    // The ellipse through the box's corners holds all it held: √2 as wide and tall.
+    const grow = (size) => Math.ceil((size * (Math.SQRT2 - 1)) / 2 / GRID) * GRID;
+    const [gx, gy] = [grow(rect.w), grow(rect.h)];
+    return circuit.addAnnotation('box', { x: rect.x - gx, y: rect.y - gy, end: { x: rect.x + rect.w + gx, y: rect.y + rect.h + gy }, text, shape });
+  }
   return circuit.addAnnotation('box', { x: rect.x, y: rect.y, end: { x: rect.x + rect.w, y: rect.y + rect.h }, text });
 }

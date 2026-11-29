@@ -167,6 +167,7 @@ Object.defineProperties(editor, {
   inlineInput: { get: () => inlineInput, set: (value) => { inlineInput = value; } },
   insertQuery: { get: () => insertQuery, set: (value) => { insertQuery = value; } },
   labelMode: { get: () => labelMode, set: (value) => { labelMode = value; } },
+  boxShape: { get: () => boxShape },
   lastCheckReport: { get: () => lastCheckReport, set: (value) => { lastCheckReport = value; } },
   lastCircuitTag: { get: () => lastCircuitTag, set: (value) => { lastCircuitTag = value; } },
   lastComponentClick: { get: () => lastComponentClick, set: (value) => { lastComponentClick = value; } },
@@ -277,6 +278,8 @@ installDocumentSession();
 let circuit = new Circuit();
 let mode = 'normal'; // 'normal' | 'insert'
 let labelMode = null; // null | 'net' | 'annotation' | 'equation' | 'arrow' | 'box' | 'line'
+// The box tool's shape: null (a box) or 'circle'.
+let boxShape = null;
 let annotationStart = null;
 let annotationPoints = [];
 let moveMode = null; // null | 'connected' | 'detached' (armed one-shot move)
@@ -452,7 +455,7 @@ export function deriveInteractionState({ mode = 'normal', labelMode = null, wire
   if (labelMode === 'equation') return { key: 'equation', canvasClass: 'mode-annotation', toolbar: 'annotation', label: 'EQUATION' };
   if (labelMode === 'line') return { key: 'line', canvasClass: 'mode-annotation', toolbar: 'line', label: 'LINE' };
   if (labelMode === 'arrow') return { key: 'arrow', canvasClass: 'mode-annotation', toolbar: 'arrow', label: 'ARROW' };
-  if (labelMode === 'box') return { key: 'box', canvasClass: 'mode-annotation', toolbar: 'box', label: 'BOX' };
+  if (labelMode === 'box') return boxShape === 'circle' ? { key: 'circle', canvasClass: 'mode-annotation', toolbar: 'circle', label: 'CIRCLE' } : { key: 'box', canvasClass: 'mode-annotation', toolbar: 'box', label: 'BOX' };
   if (mode === 'insert') return { key: 'place', canvasClass: 'mode-place', toolbar: 'place', label: 'INSERT' };
   if (copyMode) return { key: 'copy', canvasClass: 'mode-copy', toolbar: 'copy', label: 'COPY' };
   if (deleteMode) return { key: 'delete', canvasClass: 'mode-delete', toolbar: 'delete', label: 'DELETE' };
@@ -1394,6 +1397,13 @@ export function annotationGeometryAt(world) {
       const a = label.anchor; const b = label.end;
       const x0 = Math.min(a.x, b.x); const x1 = Math.max(a.x, b.x);
       const y0 = Math.min(a.y, b.y); const y1 = Math.max(a.y, b.y);
+      // A circle by its outline: half a cell either side of it.
+      if (label.shape === 'circle') {
+        const rx = (x1 - x0) / 2; const ry = (y1 - y0) / 2;
+        const scaled = Math.hypot((world.x - x0 - rx) / rx, (world.y - y0 - ry) / ry);
+        if (Math.abs(scaled - 1) * Math.min(rx, ry) <= GRID / 2) return label;
+        continue;
+      }
       if (near({ x: x0, y: y0 }, { x: x1, y: y0 }) || near({ x: x1, y: y0 }, { x: x1, y: y1 }) ||
           near({ x: x1, y: y1 }, { x: x0, y: y1 }) || near({ x: x0, y: y1 }, { x: x0, y: y0 })) return label;
       // A plot or a parts table is a picture: anywhere on it picks it.
@@ -3249,7 +3259,7 @@ export function renderCanvas(modelKey) {
         || (['arrow', 'box'].includes(labelMode) && annotationStart)
         ? labelMode === 'arrow'
           ? { kind: 'arrow', points: [...annotationPoints, drag?.previewEnd || cursor] }
-          : { kind: labelMode, a: annotationStart || drag?.startWorld, b: drag?.previewEnd || cursor }
+          : { kind: labelMode, a: annotationStart || drag?.startWorld, b: drag?.previewEnd || cursor, ...(labelMode === 'box' && boxShape ? { shape: boxShape } : {}) }
         : undefined,
     warnOverlaps: netWarnings,
     wirePreview: wire && !drag?.trim ? currentWirePreview() : null,
@@ -4698,22 +4708,24 @@ function canvasMouseDown(ev) {
     commitModalMove();
     return;
   }
-  // Armed move/copy tools with nothing selected use an empty-space drag for
-  // box selection. With a selection, a click anywhere is the source: the set
-  // moves or copies from that point. Object clicks retain their existing
-  // source/drag behavior and can start a ghost.
-  if (!movePending && !copyPending && (moveMode || copyMode) &&
-      !hasSelectableObjectAt(startWorld)) {
-    if (copyMode && copySelectionExists()) {
+  // Armed move/copy tools: with a selection, a click anywhere -- on paper or
+  // on another object -- is the anchor the selection moves or copies from;
+  // it never picks what it lands on. With nothing selected, a click on an
+  // object picks it (and can start a ghost), and an empty-space drag boxes a
+  // selection. A selection of wires alone moves from a click on one of them.
+  if (!movePending && !copyPending && (moveMode || copyMode)) {
+    const onObject = hasSelectableObjectAt(startWorld);
+    const selected = copySelectionExists();
+    if (copyMode && selected) {
       beginCopySource(startWorld, startClient);
       return;
     }
-    if (moveMode && copySelectionExists()) {
-      if (!armSelectionMove(startWorld, startClient)) hintLine(`${moveMode === 'detached' ? 'detached move' : 'move'}: click a selected wire to move it`);
+    if (moveMode && selected && armSelectionMove(startWorld, startClient)) return;
+    if (!onObject) {
+      if (moveMode && selected) hintLine(`${moveMode === 'detached' ? 'detached move' : 'move'}: click a selected wire to move it`);
+      else beginMarqueeSelection(startWorld, startClient, ev);
       return;
     }
-    beginMarqueeSelection(startWorld, startClient, ev);
-    return;
   }
   if (copyMode) {
     beginCopySource(startWorld, startClient);
@@ -7112,7 +7124,8 @@ function onNormalKey(key, shiftKey = false) {
     return;
   }
   if (key === 'b') {
-    activateShapeAnnotation('box');
+    // b again while drawing boxes draws circles, and back.
+    activateShapeAnnotation(labelMode === 'box' && !annotationStart && !boxShape ? 'circle' : 'box');
     return;
   }
   if (key === 'l') {
@@ -7595,7 +7608,7 @@ function toolSwitchForKey(key, shiftKey = false) {
     A: activateAlign,
     9: activateHighlight,
     a: () => activateShapeAnnotation('arrow'),
-    b: () => activateShapeAnnotation('box'),
+    b: () => activateShapeAnnotation(labelMode === 'box' && !annotationStart && !boxShape ? 'circle' : 'box'),
     l: activateNetLabel,
     L: () => activateShapeAnnotation('line'),
     e: activateEquation,
@@ -7659,8 +7672,16 @@ export function activateEquation() {
 }
 
 export function activateShapeAnnotation(kind) {
+  // A circle is the box tool drawing circles.
+  const shape = kind === 'circle' ? 'circle' : null;
+  if (kind === 'circle') kind = 'box';
+  if (kind === 'box') boxShape = shape;
   if (kind === 'box' && wrapSelectionInBox()) return;
   activateLabelPlacement(kind);
+  if (shape) {
+    hintLine('CIRCLE: click start and end points; stays active until Esc');
+    render();
+  }
 }
 
 /** The selection as parts, labels, whole nets, and single wire segments: a
@@ -7683,13 +7704,13 @@ function wrapSelectionInBox() {
   const selection = boxableSelection();
   if (!selection.refs.length && !selection.labelIds.length && !selection.netIds.length && !selection.wires.length) return false;
   let box = null;
-  commit(() => { box = addBoxAround(circuit, selection, { text: 'label' }); });
+  commit(() => { box = addBoxAround(circuit, selection, { text: 'label', shape: boxShape }); });
   if (!box) return false;
   const caption = [...circuit.labels.values()].find((label) => label.parent === box.id);
   labelMode = null;
   setSelection([]);
   setLabelSelection([box.id]);
-  logLine(`placed box around the selection from (${box.anchor.x},${box.anchor.y}) to (${box.end.x},${box.end.y})`);
+  logLine(`placed ${box.shape || 'box'} around the selection from (${box.anchor.x},${box.anchor.y}) to (${box.end.x},${box.end.y})`);
   render();
   if (caption) inlineEditLabel(caption, { removeOnEmpty: true });
   return true;
