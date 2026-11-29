@@ -11,6 +11,7 @@
  * put it on the drawing.
  */
 
+import { magnitudeOverPhase } from '../core/plot-panes.js';
 import { STRAY, analyzeSwitchedCap, switchedCapNoiseFigures, switchedCapPhases, switchedCapStrays } from '../core/analysis/switched-cap.js';
 import { calculate, siResult } from '../core/calculator.js';
 import { complexText, transferTex, numericRootsOf, responsePlot, resultSymbols, withCoefficients } from '../core/analysis/signal-flow.js';
@@ -598,16 +599,15 @@ function renderPlots() {
   });
 }
 
-// Annotate graph puts the phase on the drawing too, as a plot of its own.
-const graphChoice = { phase: false };
+// Annotate puts the phase under the magnitude, one frequency axis for both
+// (with phase, the default).
+const graphChoice = { phase: true };
 
-/** The graph on the drawing, as the Bode graph's: its magnitude, and with
- *  `phase` its phase. */
-function annotateGraph({ magnitude = true, phase = graphChoice.phase } = {}) {
-  for (const quantity of [...(magnitude ? ['magnitude'] : []), ...(phase ? ['phase'] : [])]) {
-    const plot = graphPlot(quantity);
-    if (plot) placeResponsePlot(plot, shownTraces(), { source: 'switched-cap', view: graphs?.[quantity]?.zoom() });
-  }
+/** The graph on the drawing, as the Bode graph's: its magnitude, with
+ *  `phase` over its phase in one plot (plot-panes.js magnitudeOverPhase). */
+function annotateGraph({ phase = graphChoice.phase } = {}) {
+  const plot = phase ? magnitudeOverPhase(graphPlot('magnitude'), graphPlot('phase')) : graphPlot('magnitude');
+  if (plot) placeResponsePlot(plot, shownTraces(), { source: 'switched-cap', view: graphs?.magnitude?.zoom() });
 }
 
 /** A switched-cap plot on the drawing at the capacitances now (Update
@@ -616,7 +616,8 @@ function scPlotUpdate(plot) {
   if (!latest) return { error: 'derive the circuit first (Shift+S)' };
   const matched = plot.kind === 'response' ? matchPlotTraces(plot, traces.map((trace) => ({ ...trace, label: trace.held ? heldLabel(trace) : liveLabel(trace) }))) : null;
   if (!matched) return { error: 'its traces are no longer on the graph' };
-  const next = responsePlot(matched.map((trace) => ({ ...trace, value: numbered(trace.value), variable: trace.variable || 'z' })), 'z', { quantity: plot.quantity === 'phase' ? 'phase' : 'magnitude' });
+  const of = (quantity) => responsePlot(matched.map((trace) => ({ ...trace, value: numbered(trace.value), variable: trace.variable || 'z' })), 'z', { quantity });
+  const next = plot.traces.some((trace) => trace.phaseOf !== undefined) ? magnitudeOverPhase(of('magnitude'), of('phase')) : of(plot.quantity === 'phase' ? 'phase' : 'magnitude');
   return next ? { plot: next, shown: matched } : { error: 'its traces are no longer on the graph' };
 }
 
@@ -695,8 +696,7 @@ export function installSwitchedCapUi() {
   registerAnnotations('switched-cap', () => [
     { label: 'Equations', identity: { kind: 'equations', source: 'switched-cap' }, available: !!latest?.result.ok, run: annotate },
     { label: 'kT/C noise table', identity: { kind: 'noise', source: 'switched-cap' }, available: !!calculatorNumbers()?.figures.ok, run: annotateNoise },
-    { label: 'Bode magnitude', identity: { kind: 'plot', source: 'switched-cap', key: /^response::/ }, available: !!graphPlot(), run: () => annotateGraph({ phase: false }) },
-    { label: 'Bode phase', identity: { kind: 'plot', source: 'switched-cap', key: /^response:phase:/ }, available: !!graphPlot(), run: () => annotateGraph({ magnitude: false, phase: true }) },
+    { label: 'Bode plot', identity: { kind: 'plot', source: 'switched-cap', key: /^response::/ }, available: !!graphPlot(), run: () => annotateGraph({ phase: true }) },
   ]);
   // The drawing may have changed while the window was open.
   const actions = [modeDerive(section, { className: 'sc-derive', derive, refill: () => {

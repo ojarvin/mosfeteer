@@ -66,16 +66,15 @@ describe('switched-capacitor analysis', { skip: browserSkip() }, () => {
     await h.until(`${h.module('editor-state.js')}.then((m) => m.editor.circuit.analysisValues.sc.values.CS === 4)`);
     assert.equal(await text('.sc-equation'), 'VOUTVIN=CSCFz−11−z−1');
     // The Bode graph's own actions: Annotate puts the graph on the
-    // drawing, and with phase its phase as a plot of its own.
-    const plots = () => h.evaluate(`${h.module('editor-state.js')}.then((m) => [...m.editor.circuit.labels.values()].filter((l) => l.kind === 'box' && l.plot).map((l) => l.plot.quantity || 'magnitude').sort())`);
+    // drawing, with phase (the default) the magnitude over the phase in one
+    // plot on one frequency axis.
+    const plots = () => h.evaluate(`${h.module('editor-state.js')}.then((m) => [...m.editor.circuit.labels.values()].filter((l) => l.kind === 'box' && l.plot).map((l) => [l.plot.quantity || 'magnitude', l.plot.panes?.length || 1]))`);
     const before = (await plots()).length;
-    await h.evaluate(`document.querySelector('.sc-plots-view .bode-phase-toggle input').click()`);
+    assert.equal(await h.evaluate(`document.querySelector('.sc-plots-view .bode-phase-toggle input').checked`), true);
     await h.evaluate(`document.querySelector('.sc-plots-view .bode-annotate-graph').click()`);
-    await h.until(`${h.module('editor-state.js')}.then((m) => [...m.editor.circuit.labels.values()].filter((l) => l.kind === 'box' && l.plot).length === ${before + 2})`);
-    assert.deepEqual(await plots(), ['magnitude', 'phase']);
+    await h.until(`${h.module('editor-state.js')}.then((m) => [...m.editor.circuit.labels.values()].filter((l) => l.kind === 'box' && l.plot).length === ${before + 1})`);
+    assert.deepEqual(await plots(), [['magnitude', 2]]);
     await h.key('z', { ctrlKey: true });
-    await h.key('z', { ctrlKey: true });
-    await h.evaluate(`document.querySelector('.sc-plots-view .bode-phase-toggle input').click()`);
   });
 
   test('a port of any kind, or any net, can be the input or the output', async () => {

@@ -148,10 +148,11 @@ export function equalView(view, pane) {
 /**
  * The view (u coordinates, { x, y }) that shows all of a spec's data in a
  * `pane` ({ w, h }): its x range, or the data's; y fitted to the curves in
- * that range -- not a background (a spectrum) nor a band, nothing at or
- * under `y.floor` -- in whole `y.step`s, else padded, and held under
- * `y.ceiling`; at equal scales for `equal`. With `round` (the drawing's),
- * a y axis without a step is rounded out to its ticks.
+ * that range -- not a background (a spectrum, but when there is nothing
+ * else) nor a band, nothing at or under `y.floor` -- in whole `y.step`s,
+ * else padded, and held under `y.ceiling`, or `y.range` when it has one;
+ * at equal scales for `equal`. With `round` (the drawing's), a y axis
+ * without a step is rounded out to its ticks.
  */
 export function specView(spec, pane, { round = false } = {}) {
   const xs = spec.x.scale || 'linear';
@@ -159,10 +160,15 @@ export function specView(spec, pane, { round = false } = {}) {
   const x = spec.x.range ? spec.x.range.map((v) => toU(xs, v))
     : fitRange(spec.series.filter((s) => s.role !== 'band').flatMap((s) => seriesPoints(spec, s).map(([u]) => u)), { pad: spec.equal ? 0.08 : 0, include: (spec.x.include || []).map((v) => toU(xs, v)) });
   const inX = ([u]) => u >= Math.min(...x) - 1e-9 && u <= Math.max(...x) + 1e-9;
-  let values = spec.series.filter((s) => s.role !== 'background' && s.role !== 'band')
+  const yValues = (keep) => spec.series.filter(keep)
     .flatMap((s) => seriesPoints(spec, s).filter(inX).map(([, y]) => y))
     .filter((y) => Number.isFinite(y) && (spec.y.floor === undefined || spec.y.floor === null || y > spec.y.floor));
+  // A spectrum behind the curves fits the view only when there are no curves (a pane of its own).
+  let values = yValues((s) => s.role !== 'background' && s.role !== 'band');
+  if (!values.length) values = yValues((s) => s.role === 'background');
   if (spec.y.symmetric) values = values.flatMap((y) => [y, -y]);
+  // A y range given (a shared y, plot-spec.js paneSpecs) is the view's.
+  if (spec.y.range) return { x: [Math.min(...x), Math.max(...x)], y: spec.y.range.map((v) => toUY(ys, v)) };
   let y = fitRange(values, { step: spec.y.step, pad: 0.08, include: (spec.y.include || []).map((v) => toUY(ys, v)) });
   if (Number.isFinite(spec.y.ceiling)) y = [Math.min(y[0], spec.y.ceiling - (spec.y.step || 1)), Math.min(y[1], spec.y.ceiling)];
   const view = { x: [Math.min(...x), Math.max(...x)], y };

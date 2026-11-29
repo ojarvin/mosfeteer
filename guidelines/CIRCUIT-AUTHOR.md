@@ -196,11 +196,13 @@ Sizes and analysis when the request asks for them; notes and tags always.
   windows hold: make those from the editor's windows.
 - **Bode plots**: `analyze bode OUT --input IN [--ac-ground ...]
   [--quantity transfer|output|input|loop] [--loop AT] --annotate` puts the
-  magnitude and phase plots on the drawing, as the Plots window draws them
+  Bode plot on the drawing, the magnitude over the phase on one frequency
+  axis (`--magnitude` or `--phase` for one alone), as the Plots window draws them
   at the design's Values (normalized: g_m in units of g, capacitors in
   units of C, ω in g/C). Give `--unit-g 100u --unit-c 1p` (the unit
-  values the sizing assumes) for a hertz axis and corners in Hz; write the
-  units in the notes. The port quantities are solved in numbers, so
+  values the sizing assumes) for a hertz axis and corners in Hz: they are
+  kept as the design's units, so later plots and the window read in Hz too;
+  write the units in the notes. The port quantities are solved in numbers, so
   they plot even when the equations exceed the solver's budget. For an op
   amp, plot the loop gain (`--loop` at the input transistor's gate) for
   the phase margin, and the closed-loop gain.
@@ -293,6 +295,8 @@ rail REF.T ground|supply|vcm | stubs REF ... | net ID name|label|add|drop|rm ...
 net ID segment-move X Y TO
 netlabel add NET [ID] TEXT X Y [--side S] | netlabel move LABEL X Y [--side S]
 annotation add [ID] TEXT X Y | box ID... [--text T]
+annotation plotpane PLOT N into|above|below|left|right [M] | plotshare PLOT x|y|xy|none
+annotation plotexpr EXPR [--range FROM TO] [--every TS] [--draw line|stairs|stems] [--into PLOT]
 size REF[,REF] W/L [xM] [hide|beside|replace] | value REF V | partstable
 analyze equations OUT --input IN [--ac-ground ...] [--noise ...] [--annotate]
 analyze bode OUT --input IN [--quantity Q] [--loop AT] [--unit-g G --unit-c C] [--annotate]

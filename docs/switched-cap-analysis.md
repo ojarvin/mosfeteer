@@ -144,9 +144,10 @@ f/f_s axis, a legend naming each trace by its ratio (V_OUT/V_IN, as the
 signal-flow graph's) to show, hold (a copy at the Values now, named by
 those that differ since), or take off, **Clear graph**, and
 **Annotate** to put it on the drawing (`placeResponsePlot`), and
-**with phase** its phase too, as a plot of its own -- the Bode graph's own
-row of actions (`bode-actions.js`). The Annotate menu offers Bode magnitude
-and Bode phase.
+**with phase** (on by default) the magnitude over the phase in one plot,
+one shared frequency axis ([`figures.md`](figures.md#subplots)) -- the Bode
+graph's own row of actions (`bode-actions.js`). The Annotate menu offers
+the Bode plot.
 **Values** are rows (`src/web/value-row.js`, shared with the small-signal
 Values): a slider over E24 steps and a field -- each capacitance (1 unless
 set, three decades either way) and each finite gain (60 dB unless set, from 1

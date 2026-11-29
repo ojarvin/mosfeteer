@@ -27,6 +27,7 @@
  * out from under the range; parts added, removed, or filtered take it again.
  */
 
+import { addFindScope } from './find-scope.js';
 import { MOS_SIZE_TYPES, parseLength, parseMosSize, parseMultiplier } from '../core/mos-size.js';
 import { addPartsTable, groupPartRows, partKind, partLabelMode, partsTableFigure, sortPartRows, tableParts } from '../core/parts-table.js';
 import { chooseFigure } from '../core/figures.js';
@@ -950,6 +951,8 @@ function build() {
   window.addEventListener('mouseup', () => { dragging = false; });
   canvasEl.closest('.canvas-pane').append(node);
   const chrome = floatingWindow(node, { key: 'sizing', onClose: hide, resizable: true, toggleKey: 'Z', help: 'sizes-values' });
+  // Ctrl+F here: the parts filter.
+  addFindScope(node, () => { filter.focus(); filter.select(); });
   win = { el: node, grid, table, body, head, cols: colOf, filter, group, empty, status, chrome };
   applyWidths();
 }

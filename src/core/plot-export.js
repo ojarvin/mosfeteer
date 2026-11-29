@@ -46,6 +46,8 @@ function ownSeries(plot) {
     const y = plot.quantity === 'phase' ? 'phase (°)' : plot.units === 'dBFS' ? 'dBFS' : 'dB';
     return plot.traces.map((trace, i) => {
       const name = trace.background ? (plainName(trace.label) || 'Spectrum') : named(trace, i);
+      // A Bode plot's phase is in degrees, named as its trace.
+      if (trace.phaseOf !== undefined) return { name: `${name} phase`, columns: [x, `${name} (phase (°))`], rows: trace.points.map((p) => [p.f, p.db]) };
       return { name, columns: [x, `${name} (${y})`], rows: trace.points.map((p) => [p.f, p.db]) };
     });
   }

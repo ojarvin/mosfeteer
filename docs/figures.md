@@ -208,6 +208,91 @@ columns separated by spaces (`src/core/csv-data.js`, `src/core/data-plot.js`,
   ([`signal-flow-analysis.md`](signal-flow-analysis.md)).
 
 
+## Subplots
+
+Any plot that takes traces from files (a data plot, or a response, step,
+waveform, swing, or root-locus plot) splits into subplots: panes in a grid
+inside its one box, each trace in one pane (`src/core/plot-panes.js`;
+tests `test/plot-panes.test.js`, `test/browser/plot-panes.test.js`).
+
+- One pane is the plot as it always was. More keep `plot.panes`, in
+  reading order: the first is the plot's own axes (`x`, `y`, `view`) and
+  holds every trace no other pane names; each other pane names its traces
+  by id (the plot's own traces from 0, then those from files: point
+  markers' ids), and on a data plot keeps its own axes and zoom.
+  `plot.share` (`{ x?, y? }`) shares an axis: the first pane's, fitted to
+  every pane's data together, numbered and titled only on the outside --
+  x under each column's lowest pane, y left of each row's first. A shared
+  x names its marked lines in each column's highest pane.
+- Panes without traces go, empty rows and columns close up, and the panes
+  are put in reading order on every edit (`compactLayout`); a marker in a
+  pane (`cursor.pane`) follows it. A vertical marker on a shared x crosses
+  every pane, named over the highest and reading its x under the lowest.
+- **Plot settings** shows one interactive plot per pane
+  (`web/plot-pane-grid.js`), shared axes panning and zooming together.
+  Each trace row has a handle (⠿): dragged to an edge of a pane, a new
+  pane on that side (the cell there if empty, else a new row or column);
+  to its middle, into that pane (`placeTrace`). A data plot's new pane
+  takes the target's axes, its y named after the trace. A trace clicked
+  in the list is picked (its row and its pane marked); Alt+arrows move it
+  into the pane on that side, or a new pane there when there is none. The
+  rows drawn anew keep the focus on the same control of the same trace,
+  so the keys go on moving it; the pick lasts until a click away from the
+  list and the plot, or Escape (a second Escape closes the window). Each
+  row and each pane shows its pane's number. **Share x** and
+  **Share y** show with two panes or more; a data plot's axis fields
+  become a row per subplot. Apply writes the layout (`setPlotLayout`), one
+  undo step with the rest.
+- A pane fits its y axis to its curves; one holding only a spectrum
+  (a background trace) fits it to that.
+- On the drawing (`plotFigure`) the panes split the box: a shared axis's
+  inner panes keep a gap of 0.9 em, the others the numbers' and title's
+  room. The text size follows one row's height. A new plot's box grows
+  half a plot taller for each row past the first (`plotBoxSize`). The
+  legend stays one column beside the box.
+- A legend's column is lined up again once the browser has measured its
+  text (`alignLabelColumn`, `src/web/main.js`); until then it keeps its
+  place against its plot, so a plot moved first (Arrange) takes it along.
+- A Bode plot (the small-signal and switched-capacitor graphs' Annotate
+  with phase, `analyze bode --annotate`) is the magnitude over the phase,
+  x shared (`magnitudeOverPhase`): each phase is a trace with `phaseOf`,
+  its trace's, which names it in the legend, gives its color and dash, and
+  hides it with it. A phase pane has the phase's axis and takes no
+  magnitude dropped into it. Update plot keeps the panes while the plot
+  has as many traces.
+- `annotation plotpane PLOT N into|above|below|left|right [M]` moves a
+  trace, `annotation plotshare PLOT x|y|xy|none` shares axes, and
+  `plotaxis`/`plotview` take `--pane M`.
+
+## Expression traces
+
+A trace can be drawn from an expression in x (or t), to illustrate a
+signal rather than plot one measured (`src/core/expression-trace.js`;
+tests `test/expression-trace.test.js`, `test/browser/plot-panes.test.js`).
+
+- The expression is the calculator's arithmetic (`calculator.js`
+  `compileExpression`) with its waveforms `square`, `tri`, `saw` (period
+  2π, as `sin`), `step`, and `ramp`, evaluated from `from` to `to` at
+  `points` (400) even steps, or with `every` only at from, from + every,
+  ... (a sampled signal). The trace keeps `expr: { text, from, to,
+  points, every? }` beside its points, so its settings can draw it again.
+- Any file's or expression's trace is drawn as `draw`: a line (left out),
+  `stairs` (held until the next point), or `stems` (a line from zero, or a
+  log axis's bottom, and a dot). In black a stem stays solid and its
+  legend sample has a dot; stairs take the trace's dash.
+- **More → Waveform plot** places a data plot of ``sin(2pi x)`` from 0 to
+  2 and opens its settings. **Add expression** there adds a trace after
+  the others; an expression's row has its fields under it (y =, x from,
+  to, every), each change drawing it again or saying why not, and every
+  row has a **Draw as** choice. Learn's waveform guide walks through a
+  sampled and held sinusoid; `test/expression-trace.test.js` draws each of
+  its expressions.
+- `annotation plotexpr EXPR [--range FROM TO] [--points N] [--every TS]
+  [--draw line|stairs|stems] [--label TEXT] [--at X Y | --into PLOT]`
+  plots one (into a plot, over its x by default; sampled, as stems unless
+  `--draw` says); `annotation plottrace PLOT N --draw ...` sets how a trace
+  is drawn.
+
 ## Exporting a plot's data
 
 **Export data…** (any plot's right-click menu, `src/web/plot-export-ui.js`)

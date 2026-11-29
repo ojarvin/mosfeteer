@@ -43,6 +43,16 @@ export function bodeRatios(circuit) {
   };
 }
 
+/** What one unit of g and one of C stand for (`analysisValues.bode.units`,
+ *  `{ g, c }` in siemens and farads), or null: the plots are in g/C then. */
+export function bodeUnits(circuit) {
+  const units = circuit?.analysisValues?.bode?.units;
+  return units?.g > 0 && units?.c > 0 ? { g: units.g, c: units.c } : null;
+}
+
+/** One unit of g over one of C, in rad/s: ω g/C is ω·gOverC rad/s. */
+export const gOverCOf = (units) => (units ? units.g / units.c : null);
+
 /** Whether a design's plots draw their asymptotes (`windows.bode`). */
 export const bodeAsymptotesShown = (circuit) => circuit?.windows?.bode?.asymptotes !== false;
 
@@ -181,6 +191,8 @@ export function bodeResponsePlot(sketches, quantity = 'magnitude', { asymptotes 
     range: { low, high },
     ...(markers.length ? { markers } : {}),
     ...(quantity === 'phase' ? { quantity: 'phase' } : {}),
+    // Loop gains alone: its axes name T, not H.
+    ...(sketches.every(({ trace }) => trace.key === 'loop') ? { symbol: 'T' } : {}),
     traces: sketches.map(({ trace, response, sketch }) => {
       let previous = null;
       const points = grid.map((f) => {
@@ -215,6 +227,32 @@ export function bodeTraceLabel(report, key) {
 }
 
 /**
+ * A trace's sketch and corners (bodeSketchOf's) with ω in g/C read as
+ * frequency in hertz: every `w` becomes ω·gOverC/2π, the range the
+ * curve's own span, for the window's own plots (plot-spec.js bodeSpecs).
+ */
+export function sketchInHz(entry, gOverC) {
+  const hz = (w) => (w * gOverC) / (2 * Math.PI);
+  const shift = Math.log10(gOverC / (2 * Math.PI));
+  const { sketch } = entry;
+  const scaled = (points) => (points || []).map((p) => ({ ...p, w: hz(p.w) }));
+  return {
+    ...entry,
+    sketch: {
+      ...sketch,
+      // Exactly the curve's span, shifted: whole decades would leave up to a
+      // decade empty at each end (the shift is no whole number of them).
+      range: { low: sketch.range.low + shift, high: sketch.range.high + shift },
+      points: scaled(sketch.points),
+      asymptote: scaled(sketch.asymptote),
+      phaseAsymptote: scaled(sketch.phaseAsymptote),
+      unityGain: sketch.unityGain ? { ...sketch.unityGain, w: hz(sketch.unityGain.w) } : null,
+    },
+    corners: entry.corners.map((corner) => ({ ...corner, w: hz(corner.w) })),
+  };
+}
+
+/**
  * A plot in the Values' units (ω in g/C) as physical frequency: `gOverC`
  * is one unit of g over one unit of C in rad/s, so ω g/C is ω·gOverC/2π
  * hertz. The x axis then reads in hertz.
@@ -222,14 +260,17 @@ export function bodeTraceLabel(report, key) {
 export function bodePlotInHz(plot, gOverC) {
   const hz = (w) => (w * gOverC) / (2 * Math.PI);
   const shift = Math.log10(gOverC / (2 * Math.PI));
-  const low = Math.floor(plot.range.low + shift);
-  const high = Math.ceil(plot.range.high + shift);
+  // The curves' own span, shifted (not rounded out to whole decades: the
+  // shift is no whole number of them, so that would leave the ends empty).
+  const low = plot.range.low + shift;
+  const high = plot.range.high + shift;
   const scaled = (points) => points.map((p) => ({ ...p, f: hz(p.f) }));
   return {
     ...plot,
     axis: 'hz',
     range: { low, high },
-    ...(plot.markers ? { markers: plot.markers.map((m) => ({ ...m, f: hz(m.f) })) } : {}),
+    // Its marked corners are frequencies then: f_{p1}, not ω_{p1}.
+    ...(plot.markers ? { markers: plot.markers.map((m) => ({ ...m, f: hz(m.f), label: String(m.label || '').replace(/^ω/, 'f') })) } : {}),
     traces: plot.traces.map((trace) => ({ ...trace, points: scaled(trace.points), ...(trace.asymptote ? { asymptote: scaled(trace.asymptote) } : {}) })),
   };
 }

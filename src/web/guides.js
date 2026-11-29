@@ -70,8 +70,10 @@ export const GUIDES = Object.freeze([
       'Click **Derive**. The equations appear on the **Equations** tab.',
       'Open **Options** to choose other transfer functions, noise, or model simplifications, and click **Derive** again.',
       'Click **Plots** to see the Bode plot. Under **Values**, set the numbers that the plot uses.',
+      'To plot the loop gain, type where the loop breaks under **Options**, such as ``M1.g``, and click **Derive**. The loop gain goes on the graph in place of the voltage gain.',
+      'To read the plot in hertz, type what one g and one C stand for under **Units**, such as ``100u`` and ``1p``.',
     ],
-    keywords: 'gain transfer function impedance bode frequency response pole zero noise ac mna symbolic equation derive',
+    keywords: 'gain transfer function impedance bode frequency response pole zero noise ac mna symbolic equation derive loop gain phase margin hertz units',
     doc: 'symbolic-analysis.md',
   },
   {
@@ -235,6 +237,7 @@ export const GUIDES = Object.freeze([
       'While writing, click **Table** and pick the columns and rows to put in an empty table.',
       'Paste cells copied from a spreadsheet, or lines of a CSV file, and choose **Table** to put them in as a table, or **Text** to keep them as they are.',
       'Click **Copy** to put the notes on the clipboard as plain Markdown.',
+      'Press `Ctrl/Cmd+F` in the notes to find text in them. Press `Enter` for the next match, and `Esc` to close the find bar.',
     ],
     sections: [
       {
@@ -441,9 +444,54 @@ export const GUIDES = Object.freeze([
           'Every row of the file is plotted. For a large file, set **Every Nth row** to plot one row in N, the same rows for every trace. A trace keeps 20000 points at most.',
         ],
       },
+      {
+        title: 'Subplots',
+        items: [
+          'Drag a trace by its handle ⠿ to an edge of the plot to give it a subplot of its own on that side. Drop it in the middle of a subplot to move it there.',
+          'A subplot left without traces goes away.',
+          '**Share x** gives every subplot one x axis, numbered under the lowest subplot. **Share y** does the same for y, numbered left of the first subplot in each row.',
+          'Each subplot of a data plot has its own axis names and scales.',
+          'Click a trace in the list, then press Alt with an arrow key to move it into the subplot on that side, or into a new one there. It stays picked for the next move until you click elsewhere or press Escape. Each row and each subplot shows its subplot\'s number.',
+          'Any plot\'s settings split it this way, an analysis plot\'s too. A Bode plot is the magnitude over the phase with x shared.',
+        ],
+      },
     ],
     related: ['plots'],
-    keywords: 'data plot csv file column import simulation trace marker',
+    keywords: 'data plot csv file column import simulation trace marker subplot pane split share axis stack',
+    doc: 'figures.md',
+  },
+  {
+    id: 'waveform-plot',
+    title: 'Illustrate a waveform',
+    intro: 'A waveform plot draws expressions in x, such as a sinusoid, its samples, and its held value, to illustrate a signal rather than simulate one. It is a data plot, so it takes subplots, markers, and files too.',
+    steps: [
+      'Choose **Waveform plot** in the **More** menu. A plot of ``sin(2pi x)`` from 0 to 2 opens with its settings.',
+      'Under a trace, type its expression after **y =**, and the range of x after **x from** and **to**.',
+      'Click **Add expression** to add another trace, and type a sample period after **every** to draw the expression only at those x.',
+      'Choose how each trace is drawn: **Line**, **Stairs** to hold each value until the next, or **Stems** for samples.',
+      'Click **Apply** to draw the plot.',
+    ],
+    sections: [
+      {
+        title: 'Example: a sampled and held sinusoid',
+        items: [
+          'Keep the first trace, ``sin(2pi x)`` from 0 to 2, drawn as **Line**, and name it ``input``.',
+          'Add an expression ``sin(2pi x)``, type ``0.125`` after **every**, draw it as **Stems**, and name it ``samples``: eight samples a period.',
+          'Add the same expression with ``0.125`` after **every**, draw it as **Stairs**, and name it ``held``: the sample and hold output.',
+          'Click the held trace and press Alt with the down arrow key to give it a subplot of its own, then tick **Share x** so both subplots keep one time axis.',
+        ],
+      },
+      {
+        title: 'Expressions',
+        items: [
+          'An expression is the calculator\'s arithmetic in ``x`` (or ``t``), such as ``0.5 + 0.4 sin(2pi x)``.',
+          'The waveforms ``square(x)``, ``tri(x)``, and ``saw(x)`` repeat every 2π, as ``sin(x)`` does. ``step(x)`` is 1 from zero on, and ``ramp(x)`` rises from zero.',
+          'Write ``sin(2pi x)`` for one period per unit of x, and ``exp(-x) sin(2pi 4 x)`` for a decaying ring.',
+        ],
+      },
+    ],
+    related: ['data-plot', 'plots'],
+    keywords: 'waveform illustrate sketch expression sine sinusoid sample hold sampled stairs stems square triangle sawtooth ramp step signal',
     doc: 'figures.md',
   },
   {

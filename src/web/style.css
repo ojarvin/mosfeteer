@@ -9986,3 +9986,106 @@ html.dark[data-accent] {
   min-height: var(--control-h);
   margin: 0;
 }
+
+/* A plot's subplots in its settings (plot-pane-grid.js): one plot each in
+   the plot's grid; a trace dragged over them shades where it would go. */
+.data-plot-pane-axes, .data-plot-share { flex-basis: 100%; }
+.plot-pane-grid {
+  position: relative;
+  display: grid;
+  gap: 2px;
+  margin-bottom: 4px;
+}
+.plot-pane-grid > .plot-view { min-height: 0; }
+.plot-pane-drop {
+  position: absolute;
+  border: 2px dashed var(--accent);
+  border-radius: var(--radius-md, 8px);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  pointer-events: none;
+}
+.plot-pane-ghost {
+  position: fixed;
+  z-index: 1000;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--panel-bg, var(--card-bg));
+  font-size: var(--text-sm);
+  pointer-events: none;
+}
+.data-plot-trace-grip {
+  min-width: 22px;
+  padding: 0 4px;
+  cursor: grab;
+  touch-action: none;
+}
+.data-plot-trace-grip:active { cursor: grabbing; }
+.data-plot-share { display: flex; gap: 12px; }
+.data-plot-share[hidden] { display: none; }
+.data-plot-pane-axes {
+  display: grid;
+  grid-template-columns: max-content minmax(5em, 1fr) max-content minmax(5em, 1fr) max-content;
+  gap: 4px 8px;
+  align-items: center;
+}
+.data-plot-pane-head { color: var(--text-dim); font-size: var(--text-sm); }
+/* Which subplot is which: each numbered in its corner, as its traces'
+   rows say; the picked trace's (Alt+arrows move it) outlined. */
+.plot-pane-number {
+  position: absolute;
+  top: 4px;
+  right: 8px;
+  color: var(--text-dim);
+  font: 600 var(--text-sm) var(--font-mono);
+  pointer-events: none;
+}
+.plot-pane-grid > .plot-view.plot-pane-lit { outline: 2px solid var(--accent); outline-offset: -1px; border-radius: var(--radius-md); }
+.data-plot-trace-pane {
+  min-width: 1.4em;
+  color: var(--text-dim);
+  font: 600 var(--text-sm) var(--font-mono);
+  text-align: center;
+}
+.data-plot-trace-pane:empty { display: none; }
+.data-plot-trace.picked, .data-plot-trace-group.picked { border-radius: 4px; background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.data-plot-trace-group { display: flex; flex-direction: column; gap: 2px; }
+.data-plot-expr { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding-left: 30px; font-size: var(--text-sm); }
+.data-plot-expr-text { flex: 1 1 10em; min-width: 8em; font-family: var(--font-mono); }
+.data-plot-expr-number { width: 5em; font-family: var(--font-mono); }
+.data-plot-expr-status { flex-basis: 100%; color: var(--danger); }
+.data-plot-expr-status:empty { display: none; }
+.data-plot-trace-draw { flex: none; }
+
+/* The notes' find bar (Ctrl+F in the notes): over the notes, its matches
+   highlighted in them. */
+.notes-find { display: flex; align-items: center; gap: 4px; margin-bottom: 8px; }
+.notes-find[hidden] { display: none; }
+.notes-find-input { flex: 1 1 auto; min-width: 6em; }
+.notes-find-count { min-width: 6em; color: var(--text-dim); font-size: var(--text-sm); text-align: right; white-space: nowrap; }
+.notes-find-step, .notes-find-close { min-width: 24px; padding: 0 4px; }
+::highlight(notes-find) { background-color: color-mix(in srgb, var(--accent) 25%, transparent); }
+::highlight(notes-find-current) { background-color: color-mix(in srgb, var(--accent) 55%, transparent); color: var(--text); }
+
+/* The Values' units: what one g and one C stand for, for a hertz axis. */
+.bode-units { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 6px; }
+.bode-units-name { min-width: 6em; }
+.bode-unit-value { width: 6em; font-family: var(--font-mono); }
+.bode-units label { white-space: nowrap; }
+
+/* The find bar's matches in the notes' source: a copy of its text behind
+   the field, wrapped as it is, the matches marked; the field clear over it. */
+.notes-source-marks {
+  position: absolute;
+  z-index: 0;
+  box-sizing: border-box;
+  overflow: hidden;
+  margin: 0;
+  color: transparent;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  pointer-events: none;
+}
+.notes-source-marks mark { color: transparent; background: color-mix(in srgb, var(--accent) 25%, transparent); border-radius: 2px; }
+.notes-source-marks mark.current { background: color-mix(in srgb, var(--accent) 55%, transparent); }
+.notes-source.finding { position: relative; z-index: 1; background: transparent; }

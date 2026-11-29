@@ -61,12 +61,13 @@ const plain = (tex) => String(tex || '').replace(/\\text\{([^{}]*)\}/g, '$1').re
  * wheel scrolls the page) or 'always'. `onView(view)` hears each change of
  * view (u coordinates), to link plots. `xAxis: false` leaves out the x
  * axis's numbers and name: the top plot of a stack whose bottom one shows
- * them for both (linkPlots). `onCursors(cursors)` hears the markers
+ * them for both (linkPlots); `yAxis: false` its y axis's numbers and
+ * name, a pane right of one numbering a shared y. `onCursors(cursors)` hears the markers
  * moved or added. Returns `{ el, set(spec), fit(), setXView(range),
  * addCursor(kind), dispose() }`.
  */
-export function createPlotView({ height = 230, fill = false, aspect = null, maxHeight = 520, wheel = 'modifier', onView = null, className = '', xAxis = true, onCursors = null } = {}) {
-  const margin = xAxis ? MARGIN : { ...MARGIN, bottom: 6 };
+export function createPlotView({ height = 230, fill = false, aspect = null, maxHeight = 520, wheel = 'modifier', onView = null, className = '', xAxis = true, yAxis = true, onCursors = null } = {}) {
+  const margin = { ...MARGIN, ...(xAxis ? {} : { bottom: 6 }), ...(yAxis ? {} : { left: 8 }) };
   const el = document.createElement('div');
   el.className = `plot-view${className ? ` ${className}` : ''}`;
   if (!fill) el.style.height = `${height}px`;
@@ -107,6 +108,8 @@ export function createPlotView({ height = 230, fill = false, aspect = null, maxH
   let refineTimer = 0;
   let size = { w: 0, h: 0 };
   let viewListener = onView;
+  // The axes zoomed or panned here (not followed from a linked plot).
+  let own = { x: false, y: false };
 
   const scaleX = () => spec?.x.scale || 'linear';
   const scaleY = () => spec?.y.scale || 'linear';
@@ -182,7 +185,7 @@ export function createPlotView({ height = 230, fill = false, aspect = null, maxH
     // The numbers; the lowest y one left out when both axes number the corner.
     const xNumbered = xAxis ? xTicks.filter((tick) => tick.major || xTicks.length <= 12) : [];
     for (const tick of xNumbered) grid.append(markupText(tick.text, { x: X(tick.u), y: p.y + p.h + 15, 'text-anchor': 'middle', class: 'role-number' }));
-    for (const tick of cornerPruned(yTicks, xNumbered, view)) grid.append(markupText(tick.text, { x: p.x - 5, y: Y(tick.u) + 3.5, 'text-anchor': 'end', class: 'role-number' }));
+    if (yAxis) for (const tick of cornerPruned(yTicks, xNumbered, view)) grid.append(markupText(tick.text, { x: p.x - 5, y: Y(tick.u) + 3.5, 'text-anchor': 'end', class: 'role-number' }));
     root.append(grid);
 
     const body = svg('g', { 'clip-path': `url(#${clipId})` });
@@ -199,6 +202,22 @@ export function createPlotView({ height = 230, fill = false, aspect = null, maxH
       if (line.label) marks.push({ at: X(u), text: line.label, role: line.role || 'marker' });
     }
     for (const series of spec.series) {
+      // Stems: a line from zero (a log axis's bottom) to each value, a dot on it.
+      if (series.stems) {
+        const zero = Y(Math.min(Math.max(scaleY() === 'log' ? view.y[0] : 0, view.y[0]), view.y[1]));
+        let d = '';
+        for (const [u, y] of uPoints(series)) {
+          if (y === null || !Number.isFinite(y) || u < view.x[0] || u > view.x[1]) continue;
+          d += ` M ${X(u).toFixed(1)} ${zero.toFixed(1)} V ${clampPx(Y(y), p.y, p.y + p.h).toFixed(1)}`;
+          const dot = svg('circle', { cx: X(u), cy: Y(y), r: 2.5, class: 'role-dot' });
+          dot.style.fill = series.color || '';
+          body.append(dot);
+        }
+        const path = svg('path', { d: d.trim(), class: `role-${series.role || 'curve'}` });
+        if (series.color) path.style.stroke = series.color;
+        body.prepend(path);
+        continue;
+      }
       if (series.dots) {
         uPoints(series).forEach(([u, y], i) => {
           if (u < view.x[0] || u > view.x[1] || y < view.y[0] || y > view.y[1]) return;
@@ -240,7 +259,7 @@ export function createPlotView({ height = 230, fill = false, aspect = null, maxH
       const right = mark.at > p.x + p.w / 2;
       root.append(markupText(mark.text, { x: mark.at + (right ? -4 : 4), y: p.y + 24, 'text-anchor': right ? 'end' : 'start', class: `role-${mark.role} role-mark-label` }));
     }
-    root.append(markupText(spec.y.label, { x: p.x + 5, y: p.y + 11, class: 'role-label' }));
+    if (yAxis) root.append(markupText(spec.y.label, { x: p.x + 5, y: p.y + 11, class: 'role-label' }));
     (spec.notes || []).forEach((note, i) => root.append(markupText(note.text, { x: p.x + 5, y: p.y + 24 + 13 * i, class: `role-${note.role || 'label'}` })));
     if (xAxis) root.append(markupText(spec.x.label, { x: p.x + p.w - 4, y: p.y + p.h - 5, 'text-anchor': 'end', class: 'role-label' }));
 
@@ -367,6 +386,7 @@ export function createPlotView({ height = 230, fill = false, aspect = null, maxH
   function fit({ quiet = false } = {}) {
     if (!spec) return;
     following = true;
+    own = { x: false, y: false };
     history = [];
     spec = { ...spec, series: base };
     size = measure();
@@ -419,6 +439,7 @@ export function createPlotView({ height = 230, fill = false, aspect = null, maxH
       const dx = ((at.x - start.x) / p.w) * (startView.x[1] - startView.x[0]);
       const dy = ((at.y - start.y) / p.h) * (startView.y[1] - startView.y[0]);
       view = { x: [startView.x[0] - dx, startView.x[1] - dx], y: [startView.y[0] + dy, startView.y[1] + dy] };
+      own = { x: true, y: true };
       following = false;
       schedule();
       viewListener?.(view);
@@ -441,6 +462,7 @@ export function createPlotView({ height = 230, fill = false, aspect = null, maxH
         const ys = [atY(from.y), atY(to.y)].sort((a, b) => a - b);
         let next = { x: axes === 'y' ? view.x : xs, y: axes === 'x' ? view.y : ys };
         if (spec.equal) next = equalView(next, pane());
+        own = { x: own.x || axes !== 'y', y: own.y || axes !== 'x' };
         setView(next);
         return;
       }
@@ -469,6 +491,7 @@ export function createPlotView({ height = 230, fill = false, aspect = null, maxH
     const delta = ev.deltaY || ev.deltaX;
     const factor = Math.exp(Math.max(-1, Math.min(1, delta * (ev.deltaMode === 1 ? 0.05 : 0.002))));
     const axes = spec.equal ? 'both' : ev.shiftKey ? 'x' : ev.altKey ? 'y' : 'both';
+    own = { x: own.x || axes !== 'y', y: own.y || axes !== 'x' };
     setView(zoomAbout(view, { x: atX(at.x), y: atY(at.y) }, factor, axes), { record: false });
   }, { passive: false });
 
@@ -496,6 +519,19 @@ export function createPlotView({ height = 230, fill = false, aspect = null, maxH
       render();
     },
     fit,
+    /** Follow another plot's y view (plots sharing a y axis). */
+    setYView(range) {
+      if (!spec || !range || !view) return;
+      view = { x: view.x, y: [...range.y] };
+      following = false;
+      schedule();
+    },
+    /** The zoom of the axes zoomed or panned on this plot itself, `{ x?,
+     *  y? }` in the data's units; null when neither was. */
+    ownZoom() {
+      if (!spec || !view || following || (!own.x && !own.y)) return null;
+      return { ...(own.x ? { x: view.x.map((u) => fromU(scaleX(), u)) } : {}), ...(own.y ? { y: view.y.map((u) => fromU(scaleY(), u)) } : {}) };
+    },
     /** Follow another plot's x view (linked plots); null fits. */
     setXView(range) {
       if (!spec) return;
@@ -518,6 +554,7 @@ export function createPlotView({ height = 230, fill = false, aspect = null, maxH
       if (!range || (!range.x && !range.y)) { fit({ quiet: true }); return; }
       size = measure();
       const auto = autoView();
+      own = { x: !!range.x, y: !!range.y };
       setView({ x: range.x ? range.x.map((v) => toU(scaleX(), v)) : auto.x, y: range.y ? range.y.map((v) => toU(scaleY(), v)) : auto.y }, { record: false, quiet: true });
     },
     /** The x range in view, in the data's units; null before anything is shown. */

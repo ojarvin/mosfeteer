@@ -863,12 +863,14 @@ function applyApproximations(input, options = {}) {
 
 __modules["src/core/analysis/bode-plot.js"] = function (__require, __exports) {
 __exports.bodeRatios = bodeRatios;
+__exports.bodeUnits = bodeUnits;
 __exports.numericModelOf = numericModelOf;
 __exports.bodeParameters = bodeParameters;
 __exports.numericAt = numericAt;
 __exports.bodeSketchOf = bodeSketchOf;
 __exports.bodeResponsePlot = bodeResponsePlot;
 __exports.bodeTraceLabel = bodeTraceLabel;
+__exports.sketchInHz = sketchInHz;
 __exports.bodePlotInHz = bodePlotInHz;
 let DEFAULT_INTRINSIC_GAIN, DEFAULT_PARASITIC_RATIO, baseSymbols, bodeSketch, evaluateExpression, expressionSymbols, extendAsymptote, numericCoefficients, responseAt, sketchParameters, sketchValues, withDerivedValues; __bind(() => { ({ DEFAULT_INTRINSIC_GAIN, DEFAULT_PARASITIC_RATIO, baseSymbols, bodeSketch, evaluateExpression, expressionSymbols, extendAsymptote, numericCoefficients, responseAt, sketchParameters, sketchValues, withDerivedValues } = __require("src/core/analysis/bode.js")); });
 let renderExpression; __bind(() => { ({ renderExpression } = __require("src/core/analysis/present.js")); });
@@ -915,6 +917,16 @@ function bodeRatios(circuit) {
     multipliers: { ...(saved?.multipliers || {}) },
   };
 }
+
+/** What one unit of g and one of C stand for (`analysisValues.bode.units`,
+ *  `{ g, c }` in siemens and farads), or null: the plots are in g/C then. */
+function bodeUnits(circuit) {
+  const units = circuit?.analysisValues?.bode?.units;
+  return units?.g > 0 && units?.c > 0 ? { g: units.g, c: units.c } : null;
+}
+
+/** One unit of g over one of C, in rad/s: ω g/C is ω·gOverC rad/s. */
+const gOverCOf = (units) => (units ? units.g / units.c : null);
 
 /** Whether a design's plots draw their asymptotes (`windows.bode`). */
 const bodeAsymptotesShown = (circuit) => circuit?.windows?.bode?.asymptotes !== false;
@@ -1054,6 +1066,8 @@ function bodeResponsePlot(sketches, quantity = 'magnitude', { asymptotes = true 
     range: { low, high },
     ...(markers.length ? { markers } : {}),
     ...(quantity === 'phase' ? { quantity: 'phase' } : {}),
+    // Loop gains alone: its axes name T, not H.
+    ...(sketches.every(({ trace }) => trace.key === 'loop') ? { symbol: 'T' } : {}),
     traces: sketches.map(({ trace, response, sketch }) => {
       let previous = null;
       const points = grid.map((f) => {
@@ -1088,6 +1102,32 @@ function bodeTraceLabel(report, key) {
 }
 
 /**
+ * A trace's sketch and corners (bodeSketchOf's) with ω in g/C read as
+ * frequency in hertz: every `w` becomes ω·gOverC/2π, the range the
+ * curve's own span, for the window's own plots (plot-spec.js bodeSpecs).
+ */
+function sketchInHz(entry, gOverC) {
+  const hz = (w) => (w * gOverC) / (2 * Math.PI);
+  const shift = Math.log10(gOverC / (2 * Math.PI));
+  const { sketch } = entry;
+  const scaled = (points) => (points || []).map((p) => ({ ...p, w: hz(p.w) }));
+  return {
+    ...entry,
+    sketch: {
+      ...sketch,
+      // Exactly the curve's span, shifted: whole decades would leave up to a
+      // decade empty at each end (the shift is no whole number of them).
+      range: { low: sketch.range.low + shift, high: sketch.range.high + shift },
+      points: scaled(sketch.points),
+      asymptote: scaled(sketch.asymptote),
+      phaseAsymptote: scaled(sketch.phaseAsymptote),
+      unityGain: sketch.unityGain ? { ...sketch.unityGain, w: hz(sketch.unityGain.w) } : null,
+    },
+    corners: entry.corners.map((corner) => ({ ...corner, w: hz(corner.w) })),
+  };
+}
+
+/**
  * A plot in the Values' units (ω in g/C) as physical frequency: `gOverC`
  * is one unit of g over one unit of C in rad/s, so ω g/C is ω·gOverC/2π
  * hertz. The x axis then reads in hertz.
@@ -1095,20 +1135,24 @@ function bodeTraceLabel(report, key) {
 function bodePlotInHz(plot, gOverC) {
   const hz = (w) => (w * gOverC) / (2 * Math.PI);
   const shift = Math.log10(gOverC / (2 * Math.PI));
-  const low = Math.floor(plot.range.low + shift);
-  const high = Math.ceil(plot.range.high + shift);
+  // The curves' own span, shifted (not rounded out to whole decades: the
+  // shift is no whole number of them, so that would leave the ends empty).
+  const low = plot.range.low + shift;
+  const high = plot.range.high + shift;
   const scaled = (points) => points.map((p) => ({ ...p, f: hz(p.f) }));
   return {
     ...plot,
     axis: 'hz',
     range: { low, high },
-    ...(plot.markers ? { markers: plot.markers.map((m) => ({ ...m, f: hz(m.f) })) } : {}),
+    // Its marked corners are frequencies then: f_{p1}, not ω_{p1}.
+    ...(plot.markers ? { markers: plot.markers.map((m) => ({ ...m, f: hz(m.f), label: String(m.label || '').replace(/^ω/, 'f') })) } : {}),
     traces: plot.traces.map((trace) => ({ ...trace, points: scaled(trace.points), ...(trace.asymptote ? { asymptote: scaled(trace.asymptote) } : {}) })),
   };
 }
 
 __exports.BODE_QUANTITIES = BODE_QUANTITIES;
 __exports.NUMERIC_KEYS = NUMERIC_KEYS;
+__exports.gOverCOf = gOverCOf;
 __exports.bodeAsymptotesShown = bodeAsymptotesShown;
 };
 
@@ -24107,6 +24151,7 @@ __exports.BUS_COUNT_SIZE = BUS_COUNT_SIZE;
 
 __modules["src/core/calculator.js"] = function (__require, __exports) {
 __exports.calculate = calculate;
+__exports.compileExpression = compileExpression;
 __exports.formatResult = formatResult;
 __exports.siResult = siResult;
 __exports.replayNames = replayNames;
@@ -24123,7 +24168,9 @@ __exports.replayNames = replayNames;
  * - Functions: `log` is base 10 (`ln` is natural, `log2`, `log10`), `exp`,
  *   `sqrt`, `cbrt`, `abs`, the trigonometric functions in radians and their
  *   inverses and hyperbolics, `floor`, `ceil`, `round`, `sign`, `min`,
- *   `max`, `hypot`, `atan2`; `db(x)` is 20 log10|x| and `undb(x)` back.
+ *   `max`, `hypot`, `atan2`; `db(x)` is 20 log10|x| and `undb(x)` back;
+ *   the waveforms `square`, `tri`, `saw` (period 2π, as `sin`), `step`,
+ *   and `ramp`.
  * - Names: `pi` (`π`), `e`, `ans` (the last result), and any name given a
  *   value with `name = expression`.
  */
@@ -24148,6 +24195,14 @@ const FUNCTIONS = {
   min: Math.min, max: Math.max, hypot: Math.hypot, atan2: Math.atan2,
   db: (x) => 20 * Math.log10(Math.abs(x)), undb: (x) => 10 ** (x / 20),
   fact: factorial,
+  // Waveforms, in radians as sin is: a square wave and a triangle (each
+  // with sin's period and sign), a sawtooth rising from -1 to 1, and the
+  // unit step and ramp.
+  square: (x) => (Math.sin(x) >= 0 ? 1 : -1),
+  tri: (x) => (2 / Math.PI) * Math.asin(Math.sin(x)),
+  saw: (x) => 2 * (x / (2 * Math.PI) - Math.floor(x / (2 * Math.PI) + 0.5)),
+  step: (x) => (x >= 0 ? 1 : 0),
+  ramp: (x) => Math.max(0, x),
 };
 
 const CONSTANTS = { pi: Math.PI, 'π': Math.PI, e: Math.E, tau: 2 * Math.PI };
@@ -24308,6 +24363,18 @@ function calculate(line, names = {}) {
   return { value: evaluateTokens(tokenize(text), names) };
 }
 
+/**
+ * `text` read once, to evaluate at many values of its names (an
+ * expression trace, expression-trace.js): returns `(names) => number`.
+ * Throws an Error that says what is wrong with the text.
+ */
+function compileExpression(text) {
+  const source = String(text ?? '').trim();
+  if (!source) throw new Error('nothing to calculate');
+  const tokens = tokenize(source);
+  return (names = {}) => evaluateTokens(tokens, names);
+}
+
 /** A result as the calculator shows it: up to 12 significant digits,
  *  powers of ten for the very small and the very large. */
 function formatResult(value) {
@@ -24360,14 +24427,15 @@ __exports.evaluate = evaluate;
 __exports.commandHelp = commandHelp;
 __exports.runCommand = runCommand;
 let plotCsv, plotSeries; __bind(() => { ({ plotCsv, plotSeries } = __require("src/core/plot-export.js")); });
-let appendPlotTraces, dataPlotFromText, fileUnits, inPlotUnits, takesFileTraces, movePlotTrace, placeDataPlot, removePlotTrace, setDataPlotAxis, setPlotTrace, setDataPlotView, writeAnalysisPlot; __bind(() => { ({ appendPlotTraces, dataPlotFromText, fileUnits, inPlotUnits, takesFileTraces, movePlotTrace, placeDataPlot, removePlotTrace, setDataPlotAxis, setPlotTrace, setDataPlotView, writeAnalysisPlot } = __require("src/core/data-plot.js")); });
+let appendPlotTraces, dataPlotFromText, fileUnits, inPlotUnits, takesFileTraces, movePlotTrace, placeDataPlot, removePlotTrace, setDataPlotAxis, setPlotTrace, setDataPlotView, placePlotTrace, setPlotShare, writeAnalysisPlot, expressionPlot, expressionTrace; __bind(() => { ({ appendPlotTraces, dataPlotFromText, fileUnits, inPlotUnits, takesFileTraces, movePlotTrace, placeDataPlot, removePlotTrace, setDataPlotAxis, setPlotTrace, setDataPlotView, placePlotTrace, setPlotShare, writeAnalysisPlot, expressionPlot, expressionTrace } = __require("src/core/data-plot.js")); });
 let TRACE_COLORS, analyzeSignalFlow, complexText, transferTex; __bind(() => { ({ TRACE_COLORS, analyzeSignalFlow, complexText, transferTex } = __require("src/core/analysis/signal-flow.js")); });
 let analyzeLogic; __bind(() => { ({ analyzeLogic } = __require("src/core/analysis/logic.js")); });
 let analyzeSwitchedCap; __bind(() => { ({ analyzeSwitchedCap } = __require("src/core/analysis/switched-cap.js")); });
 let deriveSmallSignal, smallSignalRequest; __bind(() => { ({ deriveSmallSignal, smallSignalRequest } = __require("src/core/analysis/derive.js")); });
 let sketchValues; __bind(() => { ({ sketchValues } = __require("src/core/analysis/bode.js")); });
 let numericLoopGain, numericSmallSignal; __bind(() => { ({ numericLoopGain, numericSmallSignal } = __require("src/core/analysis/engine.js")); });
-let BODE_QUANTITIES, NUMERIC_KEYS, bodeAsymptotesShown, bodeParameters, bodePlotInHz, bodeRatios, bodeResponsePlot, bodeSketchOf, bodeTraceLabel; __bind(() => { ({ BODE_QUANTITIES, NUMERIC_KEYS, bodeAsymptotesShown, bodeParameters, bodePlotInHz, bodeRatios, bodeResponsePlot, bodeSketchOf, bodeTraceLabel } = __require("src/core/analysis/bode-plot.js")); });
+let PANE_SIDES, magnitudeOverPhase, paneLayout; __bind(() => { ({ PANE_SIDES, magnitudeOverPhase, paneLayout } = __require("src/core/plot-panes.js")); });
+let BODE_QUANTITIES, NUMERIC_KEYS, bodeUnits, bodeAsymptotesShown, bodeParameters, bodePlotInHz, bodeRatios, bodeResponsePlot, bodeSketchOf, bodeTraceLabel; __bind(() => { ({ BODE_QUANTITIES, NUMERIC_KEYS, bodeUnits, bodeAsymptotesShown, bodeParameters, bodePlotInHz, bodeRatios, bodeResponsePlot, bodeSketchOf, bodeTraceLabel } = __require("src/core/analysis/bode-plot.js")); });
 let ANALYSIS_OPTION_DEFAULTS; __bind(() => { ({ ANALYSIS_OPTION_DEFAULTS } = __require("src/core/analysis/options.js")); });
 let logicEquations, logicTable, signalFlowTable, smallSignalTable, switchedCapTable, synthesisEquations, synthesisTable; __bind(() => { ({ logicEquations, logicTable, signalFlowTable, smallSignalTable, switchedCapTable, synthesisEquations, synthesisTable } = __require("src/core/analysis/annotation-tables.js")); });
 let writeMathFigure; __bind(() => { ({ writeMathFigure } = __require("src/core/math-figure.js")); });
@@ -24408,6 +24476,7 @@ let parsePageGuide; __bind(() => { ({ parsePageGuide } = __require("src/core/pag
 let findInLabels, replaceInLabels; __bind(() => { ({ findInLabels, replaceInLabels } = __require("src/core/label-search.js")); });
 let normalizeNotes, notesMarkdown; __bind(() => { ({ normalizeNotes, notesMarkdown } = __require("src/core/notes.js")); });
 let checkpointHistory, historyEntries, historyEntryState, historyText, pinHistoryEntry, removeHistoryEntry, settledHistory, unpinHistoryEntry; __bind(() => { ({ checkpointHistory, historyEntries, historyEntryState, historyText, pinHistoryEntry, removeHistoryEntry, settledHistory, unpinHistoryEntry } = __require("src/core/save-history.js")); });
+
 
 
 
@@ -24564,6 +24633,10 @@ const FLAG_ARITY = {
   into: 1,
   traces: 1,
   position: 1,
+  pane: 1,
+  range: 2,
+  points: 1,
+  draw: 1,
   hz: 0,
   ratio: 0,
   noise: 1,
@@ -25026,9 +25099,12 @@ function commandHelp() {
     '  annotation dataplot FILE [--x COL|row] [--y COL,COL] [--skip N] [--every N] [--sep tab|semicolon|comma|space] [--decimal point|comma] [--no-header] [--xscale log|linear] [--yscale log|linear] [--at X Y | --into PLOT [--hz] [--ratio]]',
     '                                   - plot a CSV file\'s columns (by number or name), or add them to a plot (an analysis\'s too; --hz: x in Hz, --ratio: a magnitude ratio, on a response; --every N: one row in N, every row by default); unset options are guessed. The file is read, never kept',
     '  annotation plotcsv PLOT [--traces N,N] [--sep comma|semicolon|tab] [--decimal point|comma] - any plot\'s numbers as CSV text (traces from 1)',
-    '  annotation plotaxis PLOT x|y [--label TEXT] [--scale log|linear] - name a data plot\'s axis, or set its scale',
-    '  annotation plotview PLOT x|y LOW HIGH|fit - zoom a data plot\'s axis, or fit it to the data',
-    '  annotation plottrace PLOT N rm|[--label TEXT] [--color COLOR] [--position M] - take trace N (from 1) off a data plot (or one added to an analysis plot), rename it, color it from the palette (red, blue, ...), or move it to position M (a later trace draws on top)',
+    '  annotation plotaxis PLOT x|y [--label TEXT] [--scale log|linear] [--pane M] - name a data plot\'s axis, or set its scale (in pane M, from 1)',
+    '  annotation plotview PLOT x|y LOW HIGH|fit [--pane M] - zoom a data plot\'s axis, or fit it to the data (in pane M, from 1)',
+    '  annotation plotpane PLOT N into|above|below|left|right [M] - move trace N (from 1: the plot\'s own, then those from files) into pane M (from 1, in reading order; 1 by default), or into a new pane on that side of it',
+    '  annotation plotshare PLOT x|y|xy|none - share the x axis, the y axis, both, or neither among a plot\'s panes: one scale, numbered only on the outside',
+    '  annotation plottrace PLOT N rm|[--label TEXT] [--color COLOR] [--draw line|stairs|stems] [--position M] - take trace N (from 1) off a data plot (or one added to an analysis plot), rename it, color it from the palette (red, blue, ...), draw it joined, held, or as stems, or move it to position M (a later trace draws on top)',
+    '  annotation plotexpr EXPR [--range FROM TO] [--points N] [--every TS] [--draw line|stairs|stems] [--label TEXT] [--at X Y | --into PLOT] - plot an expression in x (or t), such as "sin(2pi x)" (waveforms square, tri, saw, step, ramp), from 0 to 1 or over the plot\'s x; --every samples it every TS, drawn as stems unless --draw says',
     '  annotation stack BOX N|off [--offset DX,DY] - N copies of a box\'s outline behind it, DX,DY apart (20,-20); wires between stacks repeat',
     '  list                           - list components',
     '  state                          - full JSON state',
@@ -25047,10 +25123,11 @@ function commandHelp() {
     '                                   the loop (V_{out}), or "V_{fb} to V_{inn}" when the loop is not drawn closed',
     '  analyze bode OUT --input NET [--quantity transfer|output|input|loop] [--loop AT] [--magnitude] [--phase] [--annotate]',
     '                                 - a quantity\'s Bode plot as the Plots window draws it, at the design\'s Values (the analysis',
-    '                                   window\'s sliders; ω in g/C): its corners printed; --annotate puts the magnitude and phase plots',
-    '                                   (or the one asked for) on the drawing, again in place; takes analyze equations\' option flags;',
+    '                                   window\'s sliders; ω in g/C): its corners printed; --annotate puts the Bode plot, the magnitude',
+    '                                   over the phase (or the one asked for), on the drawing, again in place; takes analyze equations\' option flags;',
     '                                   --values gm6=10,CC=1,RZ=0.075 sets parameters in the plot\'s units (g, C, 1/g), saved as the sliders are;',
-    '                                   --unit-g 100u --unit-c 1p say what a unit stands for: the plot and corners in hertz',
+    '                                   --unit-g 100u --unit-c 1p say what a unit stands for, saved as the window\'s units are: the plot',
+    '                                   and corners in hertz (the design\'s saved units when the flags are left out)',
     '  analyze logic [--clock NET] [--annotate] - the truth table of the gates, muxes, tri-states, flip-flops, and latches (a state table',
     '                                   with them), and each output (and next state) as a minimized sum of products;',
     '                                   --clock picks the clock input where the drawing leaves it open (a gated clock);',
@@ -26179,24 +26256,35 @@ function bodeCommand(circuit, pos, flags, result) {
     if (!(value > 0)) throw new Error(`--${flag} takes a positive value (100u, 1p): "${flags[flag][0]}"`);
     return value;
   };
-  const unitG = unitOf('unit-g');
-  const unitC = unitOf('unit-c');
-  if (!unitG !== !unitC) throw new Error(`--unit-g and --unit-c go together\n${BODE_USAGE}`);
+  const flagG = unitOf('unit-g');
+  const flagC = unitOf('unit-c');
+  if (!flagG !== !flagC) throw new Error(`--unit-g and --unit-c go together\n${BODE_USAGE}`);
+  // Without the flags, the design's own units (the window's Values), if it has them;
+  // given, they are the design's from now on, as the window's fields keep them.
+  const saved = bodeUnits(circuit);
+  const unitG = flagG || saved?.g;
+  const unitC = flagC || saved?.c;
   const gOverC = unitG ? unitG / unitC : null;
+  const unitsSet = !!flagG && !(saved && saved.g === flagG && saved.c === flagC);
+  if (unitsSet) circuit.analysisValues.bode = { ...bodeRatios(circuit), units: { g: flagG, c: flagC } };
   const frequency = (w) => (gOverC ? `f = ${siResult(Number(((w * gOverC) / (2 * Math.PI)).toPrecision(3))) || Number(((w * gOverC) / (2 * Math.PI)).toPrecision(3))}Hz` : `ω = ${Number(w.toPrecision(3))}`);
   const quantities = flags.magnitude && !flags.phase ? ['magnitude'] : flags.phase && !flags.magnitude ? ['phase'] : ['magnitude', 'phase'];
   const lines = [
     ...(valuesSet ? [`set ${valuesSet} value${valuesSet === 1 ? '' : 's'} (saved with the design, as the window's sliders)`] : []),
-    `${BODE_QUANTITIES[key].name}: ${trace.label}, at the Values (${gOverC ? `g = ${flags['unit-g'][0]}S, C = ${flags['unit-c'][0]}F` : 'ω in g/C'})`,
+    ...(unitsSet ? ['set the units (saved with the design, as the window\'s Values)'] : []),
+    `${BODE_QUANTITIES[key].name}: ${trace.label}, at the Values (${gOverC ? `g = ${flagG ? flags['unit-g'][0] : siResult(unitG) || unitG}S, C = ${flagC ? flags['unit-c'][0] : siResult(unitC) || unitC}F` : 'ω in g/C'})`,
     ...sketch.corners.map((corner) => `  ${corner.kind} at ${frequency(corner.w)}${corner.tex ? `: ${corner.tex}` : ''}`),
   ];
-  let mutated = valuesSet > 0;
-  for (const quantity of quantities) {
-    const inUnits = bodeResponsePlot([{ trace, ...sketch }], quantity, { asymptotes: bodeAsymptotesShown(circuit) });
-    const plot = gOverC ? bodePlotInHz(inUnits, gOverC) : inUnits;
-    if (!flags.annotate) continue;
+  let mutated = valuesSet > 0 || unitsSet;
+  if (flags.annotate) {
+    const plotOf = (quantity) => {
+      const inUnits = bodeResponsePlot([{ trace, ...sketch }], quantity, { asymptotes: bodeAsymptotesShown(circuit) });
+      return gOverC ? bodePlotInHz(inUnits, gOverC) : inUnits;
+    };
+    // Both: the magnitude over the phase, one plot on one frequency axis.
+    const plot = quantities.length === 2 ? magnitudeOverPhase(plotOf('magnitude'), plotOf('phase')) : plotOf(quantities[0]);
     const { box, updated } = writeAnalysisPlot(circuit, plot, [trace], { kind: 'plot', source: 'small-signal', key: plotKey(plot) });
-    lines.push(`${updated ? 'updated' : 'annotated'} the ${quantity} plot (${box.figure?.id || box.id})`);
+    lines.push(`${updated ? 'updated' : 'annotated'} the ${quantities.length === 2 ? 'Bode' : quantities[0]} plot (${box.figure?.id || box.id})`);
     mutated = true;
   }
   return result(lines.join('\n'), { quantity: key, label: trace.label, corners: sketch.corners.map(({ kind, w, tex }) => ({ kind, w, tex: tex || null })) }, mutated);
@@ -26221,7 +26309,8 @@ function setBodeValues(circuit, parameters, text) {
     ratios.multipliers[match[1]] = value / bases[match[1]];
     count += 1;
   }
-  circuit.analysisValues.bode = { intrinsicGain: ratios.intrinsicGain, parasiticRatio: ratios.parasiticRatio, multipliers: ratios.multipliers };
+  const units = bodeUnits(circuit);
+  circuit.analysisValues.bode = { intrinsicGain: ratios.intrinsicGain, parasiticRatio: ratios.parasiticRatio, multipliers: ratios.multipliers, ...(units ? { units } : {}) };
   return count;
 }
 
@@ -26510,6 +26599,31 @@ function annotationCommand(circuit, pos, result, flags = {}, io) {
     const { box } = placeDataPlot(circuit, plot, { at });
     return result(`plotted ${plot.traces.length} trace${plot.traces.length === 1 ? '' : 's'} from ${plot.file || file} as ${box.id}`, box.toJSON(), true);
   }
+  if (op === 'plotexpr') {
+    const usage = 'usage: annotation plotexpr EXPR [--range FROM TO] [--points N] [--every TS] [--draw line|stairs|stems] [--label TEXT] [--at X Y | --into PLOT]';
+    if (pos.length !== 2) throw new Error(usage);
+    const number = (text, what) => {
+      const v = valueNumber(text);
+      if (!Number.isFinite(v)) throw new Error(`${what} takes a number: "${text}"`);
+      return v;
+    };
+    const into = flags.into ? circuit.labels.get(flags.into[0]) : null;
+    if (flags.into && !takesFileTraces(into)) throw new Error(`"${flags.into[0]}" takes no traces`);
+    // Into a plot, its x range by default; else 0 to 1.
+    const xs = into ? (into.plot.kind === 'data' ? into.plot.traces : into.plot.extra || []).flatMap((t) => t.points.map((p) => p[0])) : [];
+    const [from, to] = flags.range ? flags.range.map((v, i) => number(v, i ? 'the range\'s end' : '--range')) : xs.length ? [Math.min(...xs), Math.max(...xs)] : [0, 1];
+    const expr = { text: pos[1], from, to, ...(flags.points ? { points: number(flags.points[0], '--points') } : {}), ...(flags.every ? { every: number(flags.every[0], '--every') } : {}) };
+    if (flags.every && !(expr.every > 0)) throw new Error('--every takes a sample period above zero');
+    const trace = expressionTrace(expr, { label: flags.label?.[0] ?? null, draw: flags.draw?.[0] ?? null });
+    if (into) {
+      appendPlotTraces(circuit, into, [trace]);
+      return result(`added ${trace.label} to ${into.id}: ${trace.points.length} points`, into.toJSON(), true);
+    }
+    const at = flags.at ? { x: Number(flags.at[0]), y: Number(flags.at[1]) } : null;
+    if (at && !(Number.isFinite(at.x) && Number.isFinite(at.y))) throw new Error('--at X Y takes two numbers');
+    const { box } = placeDataPlot(circuit, expressionPlot([trace]), { at });
+    return result(`plotted ${trace.label} as ${box.id}: ${trace.points.length} points`, box.toJSON(), true);
+  }
   if (op === 'plotcsv') {
     const box = circuit.labels.get(pos[1]);
     if (!box || pos.length !== 2) throw new Error('usage: annotation plotcsv PLOT [--traces N,N] [--sep comma|semicolon|tab] [--decimal point|comma]');
@@ -26528,36 +26642,64 @@ function annotationCommand(circuit, pos, result, flags = {}, io) {
     const csv = plotCsv(box.plot, { traces, separator: separators[sep] || (decimal === 'comma' ? ';' : ','), decimal: decimals[decimal] || '.' });
     return result(csv.replace(/\n$/, ''), { csv, traces: plotSeries(box.plot).map((s) => s.name) });
   }
+  // A pane (plot-panes.js) by its number from 1, in reading order.
+  const paneFlag = (usage) => {
+    if (!flags.pane) return 0;
+    if (!/^\d+$/.test(flags.pane[0]) || Number(flags.pane[0]) < 1) throw new Error(usage);
+    return Number(flags.pane[0]) - 1;
+  };
   if (op === 'plotaxis') {
     const box = circuit.labels.get(pos[1]);
-    if (!box || !['x', 'y'].includes(pos[2]) || pos.length !== 3 || (!flags.label && !flags.scale)) throw new Error('usage: annotation plotaxis PLOT x|y [--label TEXT] [--scale log|linear]');
-    const changed = setDataPlotAxis(box, pos[2], { label: flags.label?.[0], scale: flags.scale?.[0] });
-    return result(`${box.id}: ${pos[2]} axis ${box.plot[pos[2]].scale}${box.plot[pos[2]].label ? `, "${box.plot[pos[2]].label}"` : ''}`, box.toJSON(), changed);
+    const usage = 'usage: annotation plotaxis PLOT x|y [--label TEXT] [--scale log|linear] [--pane M]';
+    if (!box || !['x', 'y'].includes(pos[2]) || pos.length !== 3 || (!flags.label && !flags.scale)) throw new Error(usage);
+    const pane = paneFlag(usage);
+    const changed = setDataPlotAxis(box, pos[2], { label: flags.label?.[0], scale: flags.scale?.[0], pane });
+    const axis = paneLayout(box.plot).panes[pane][pos[2]];
+    return result(`${box.id}: ${pos[2]} axis ${axis.scale}${axis.label ? `, "${axis.label}"` : ''}`, box.toJSON(), changed);
   }
   if (op === 'plotview') {
     const box = circuit.labels.get(pos[1]);
-    const usage = 'usage: annotation plotview PLOT x|y LOW HIGH|fit';
+    const usage = 'usage: annotation plotview PLOT x|y LOW HIGH|fit [--pane M]';
     if (!box || !['x', 'y'].includes(pos[2])) throw new Error(usage);
+    const pane = paneFlag(usage);
     if (pos[3] === 'fit' && pos.length === 4) {
-      const changed = setDataPlotView(box, pos[2], null);
+      const changed = setDataPlotView(box, pos[2], null, { pane });
       return result(`${box.id}: ${pos[2]} axis fitted to the data`, box.toJSON(), changed);
     }
     if (pos.length !== 5) throw new Error(usage);
-    const changed = setDataPlotView(box, pos[2], [Number(pos[3]), Number(pos[4])]);
+    const changed = setDataPlotView(box, pos[2], [Number(pos[3]), Number(pos[4])], { pane });
     return result(`${box.id}: ${pos[2]} axis ${pos[3]} to ${pos[4]}`, box.toJSON(), changed);
+  }
+  if (op === 'plotpane') {
+    const box = circuit.labels.get(pos[1]);
+    const usage = `usage: annotation plotpane PLOT N ${PANE_SIDES.join('|')} [M]`;
+    if (!box || !/^\d+$/.test(pos[2] || '') || !PANE_SIDES.includes(pos[3]) || pos.length > 5 || (pos[4] !== undefined && !/^\d+$/.test(pos[4]))) throw new Error(usage);
+    const target = pos[4] === undefined ? 0 : Number(pos[4]) - 1;
+    const changed = placePlotTrace(box, Number(pos[2]) - 1, target, pos[3]);
+    const layout = paneLayout(box.plot);
+    const where = layout.panes.map((pane, k) => `pane ${k + 1} (row ${pane.row + 1}, column ${pane.col + 1}): traces ${pane.traces.map((id) => id + 1).join(', ')}`);
+    return result(`${box.id}: ${where.join('; ')}`, box.toJSON(), changed);
+  }
+  if (op === 'plotshare') {
+    const box = circuit.labels.get(pos[1]);
+    const usage = 'usage: annotation plotshare PLOT x|y|xy|none';
+    const choices = { x: { x: true, y: false }, y: { x: false, y: true }, xy: { x: true, y: true }, none: { x: false, y: false } };
+    if (!box || pos.length !== 3 || !choices[pos[2]]) throw new Error(usage);
+    const changed = setPlotShare(box, choices[pos[2]]);
+    return result(`${box.id}: ${pos[2] === 'none' ? 'no axis shared' : `${pos[2] === 'xy' ? 'x and y' : pos[2]} shared`}`, box.toJSON(), changed);
   }
   if (op === 'plottrace') {
     const box = circuit.labels.get(pos[1]);
-    const usage = 'usage: annotation plottrace PLOT N rm|[--label TEXT] [--color COLOR] [--position M]';
+    const usage = 'usage: annotation plottrace PLOT N rm|[--label TEXT] [--color COLOR] [--draw line|stairs|stems] [--position M]';
     if (!box || !/^\d+$/.test(pos[2] || '')) throw new Error(usage);
     if (pos[3] === 'rm' && pos.length === 4) {
       removePlotTrace(circuit, box, Number(pos[2]) - 1);
       return result(`${box.id}: took off trace ${pos[2]}`, box.toJSON(), true);
     }
-    if (pos.length !== 3 || (!flags.label && !flags.color && !flags.position)) throw new Error(usage);
+    if (pos.length !== 3 || (!flags.label && !flags.color && !flags.position && !flags.draw)) throw new Error(usage);
     if (flags.position && !/^\d+$/.test(flags.position[0])) throw new Error(usage);
     let changed = false;
-    if (flags.label || flags.color) changed = setPlotTrace(circuit, box, Number(pos[2]) - 1, { label: flags.label?.[0], color: flags.color?.[0] });
+    if (flags.label || flags.color || flags.draw) changed = setPlotTrace(circuit, box, Number(pos[2]) - 1, { label: flags.label?.[0], color: flags.color?.[0], draw: flags.draw?.[0] });
     if (flags.position) {
       changed = movePlotTrace(circuit, box, Number(pos[2]) - 1, Number(flags.position[0]) - 1) || changed;
       return result(`${box.id}: trace ${pos[2]} moved to ${flags.position[0]}`, box.toJSON(), changed);
@@ -26609,7 +26751,7 @@ function annotationCommand(circuit, pos, result, flags = {}, io) {
     const changed = JSON.stringify(label.points) !== before;
     return result(label.isBent() ? `${label.id}: bent through ${label.points[1].x},${label.points[1].y}` : `${label.id}: straight`, label.toJSON(), changed);
   }
-  throw new Error('usage: annotation add|rename|move|align|rm|vertex-rm|bend|plotcolors|dataplot|plotaxis|plotview|plottrace|stack|list ...');
+  throw new Error('usage: annotation add|rename|move|align|rm|vertex-rm|bend|plotcolors|dataplot|plotaxis|plotview|plottrace|plotpane|plotshare|plotexpr|stack|list ...');
 }
 
 /** A 1-based beat number from a command, as a 0-based index. */
@@ -29180,6 +29322,9 @@ __exports.SUGGESTED_POINTS = SUGGESTED_POINTS;
 };
 
 __modules["src/core/data-plot.js"] = function (__require, __exports) {
+__exports.plotBoxSize = plotBoxSize;
+__exports.expressionTrace = expressionTrace;
+__exports.expressionPlot = expressionPlot;
 __exports.dataPlot = dataPlot;
 __exports.columnIndex = columnIndex;
 __exports.dataPlotFromText = dataPlotFromText;
@@ -29187,6 +29332,9 @@ __exports.placeDataPlot = placeDataPlot;
 __exports.writePlot = writePlot;
 __exports.setDataPlotAxis = setDataPlotAxis;
 __exports.setDataPlotView = setDataPlotView;
+__exports.placePlotTrace = placePlotTrace;
+__exports.setPlotShare = setPlotShare;
+__exports.setPlotLayout = setPlotLayout;
 __exports.fileUnits = fileUnits;
 __exports.inPlotUnits = inPlotUnits;
 __exports.takesFileTraces = takesFileTraces;
@@ -29206,7 +29354,9 @@ let MAX_DATA_POINTS, MAX_PLOT_EXTRA, PLOT_LEGEND_ROLE, PLOT_LEGEND_SAMPLE_ROOM, 
 let COLOR_PALETTE, colorToken; __bind(() => { ({ COLOR_PALETTE, colorToken } = __require("src/core/style.js")); });
 let MAX_DATA_TRACES, readTable, tableTraces; __bind(() => { ({ MAX_DATA_TRACES, readTable, tableTraces } = __require("src/core/csv-data.js")); });
 let remapCursorTraces; __bind(() => { ({ remapCursorTraces } = __require("src/core/plot-cursors.js")); });
+let TRACE_DRAWS, expressionPoints, normalizeExpr; __bind(() => { ({ TRACE_DRAWS, expressionPoints, normalizeExpr } = __require("src/core/expression-trace.js")); });
 let ownTraceCount; __bind(() => { ({ ownTraceCount } = __require("src/core/plot-spec.js")); });
+let gridSize, hasPanes, paneLayout, placeTrace, remapPaneTraces, traceIdCount, withPaneLayout; __bind(() => { ({ gridSize, hasPanes, paneLayout, placeTrace, remapPaneTraces, traceIdCount, withPaneLayout } = __require("src/core/plot-panes.js")); });
 /**
  * Data plots on the drawing: a plot box (`plot.kind` 'data', model.js
  * normalizeDataPlot) built from a text file's columns (csv-data.js), its
@@ -29225,8 +29375,33 @@ let ownTraceCount; __bind(() => { ({ ownTraceCount } = __require("src/core/plot-
 
 
 
+
+
 /** A new plot's box on the drawing, in cells. */
 const PLOT_BOX = { w: 20, h: 12 };
+
+/** A new box for `plot`, in cells: each row of panes past the first
+ *  (plot-panes.js) half a plot taller. */
+function plotBoxSize(plot) {
+  const rows = hasPanes(plot) ? gridSize(paneLayout(plot)).rows : 1;
+  return { w: PLOT_BOX.w, h: PLOT_BOX.h + (rows - 1) * (PLOT_BOX.h / 2) };
+}
+
+/** An expression's trace (expression-trace.js): `{ label, points, expr,
+ *  draw? }`, its label the expression unless given one. Throws when the
+ *  expression does not read. */
+function expressionTrace(expr, { label = null, draw = null } = {}) {
+  const checked = normalizeExpr(expr);
+  const points = expressionPoints(expr);
+  if (draw !== null && !TRACE_DRAWS.includes(draw)) throw new Error(`a trace is drawn as ${TRACE_DRAWS.join(', ')}`);
+  const shown = draw ?? (checked.every ? 'stems' : 'line');
+  return { label: label ?? checked.text, points, expr: checked, ...(shown !== 'line' ? { draw: shown } : {}) };
+}
+
+/** A new plot of expressions' traces (`traces`, expressionTrace's), x named `x`. */
+function expressionPlot(traces, { x = 't', y = '' } = {}) {
+  return normalizePlot({ kind: 'data', x: { label: x, scale: 'linear' }, y: { label: y, scale: 'linear' }, traces: traces.map((trace, i) => ({ color: TRACE_COLORS[i % TRACE_COLORS.length], ...trace })) });
+}
 
 /** The plot `table`'s columns `y` against `x` make (null when they make no
  *  trace of two points), its axes named after the columns: one trace's own
@@ -29282,10 +29457,11 @@ function dataPlotFromText(text, { file = '', x, y, xscale, yscale, every = 1, ..
  */
 function placeDataPlot(circuit, plot, { at = null, math = false } = {}) {
   const figure = { kind: 'plot', source: 'data', key: 'data', id: newFigureId(circuit) };
-  const spot = at || placeFigure(circuit, 'plot', { size: { w: (PLOT_BOX.w + 6) * GRID, h: PLOT_BOX.h * GRID } });
+  const size = plotBoxSize(plot);
+  const spot = at || placeFigure(circuit, 'plot', { size: { w: (size.w + 6) * GRID, h: size.h * GRID } });
   const x = snap(spot.x);
   const y = snap(spot.y);
-  const box = circuit.addAnnotation('box', { x, y, end: { x: x + PLOT_BOX.w * GRID, y: y + PLOT_BOX.h * GRID }, plot, style: { lineStyle: 'solid', blackTraces: true }, figure });
+  const box = circuit.addAnnotation('box', { x, y, end: { x: x + size.w * GRID, y: y + size.h * GRID }, plot, style: { lineStyle: 'solid', blackTraces: true }, figure });
   if (!at) settlePlaced(circuit, figure.id);
   const legend = writeLegend(circuit, box, box.plot.traces, null, { math });
   return { box, legend };
@@ -29315,10 +29491,11 @@ function writePlot(circuit, target, plot, shown, { identity = null } = {}) {
   } else {
     // Packed clear of what is there (figures.js): the box, and its legend
     // beside it about as wide as a third of the box.
-    const spot = placeFigure(circuit, 'plot', { size: { w: (PLOT_BOX.w + 6) * GRID, h: PLOT_BOX.h * GRID } });
+    const size = plotBoxSize(plot);
+    const spot = placeFigure(circuit, 'plot', { size: { w: (size.w + 6) * GRID, h: size.h * GRID } });
     // The legend beside the box, past the room its line samples take (a
     // new plot draws in black): its labels keep their own inset.
-    left = spot.x + PLOT_BOX.w * GRID + PLOT_LEGEND_SAMPLE_ROOM;
+    left = spot.x + size.w * GRID + PLOT_LEGEND_SAMPLE_ROOM;
     top = spot.y;
   }
   const ids = [];
@@ -29331,15 +29508,18 @@ function writePlot(circuit, target, plot, shown, { identity = null } = {}) {
     const base = (label) => String(label).split(',\\ ')[0];
     const wasHidden = (trace) => before.some((old) => old.hidden && (old.hold ? old.hold === trace.hold : !trace.hold && base(old.label) === base(trace.label) && !!old.background === !!trace.background));
     if (Array.isArray(plot.traces) && before.some((old) => old.hidden)) plot = { ...plot, traces: plot.traces.map((trace) => (wasHidden(trace) ? { ...trace, hidden: true } : trace)) };
-    // Traces added from files, and the markers, stay through an update.
-    const { extra, cursors } = target.plot || {};
-    target.plot = normalizePlot({ ...plot, ...(extra ? { extra } : {}), ...(cursors ? { cursors } : {}) });
+    // Traces added from files, the markers, and the panes stay through an
+    // update (a plot drawn with panes of its own, a Bode plot's, keeps the
+    // way it was split since).
+    const { extra, cursors, panes, share } = target.plot || {};
+    target.plot = normalizePlot({ ...plot, ...(extra ? { extra } : {}), ...(cursors ? { cursors } : {}), ...(panes && traceIdCount({ ...plot, extra }) === traceIdCount(target.plot) ? { panes, share } : {}) });
     // A plot from before figures is this tool's from now on.
     if (figure && !target.figure) target.figure = figure;
     for (const label of circuit.plotLegend(target)) circuit.removeLabel(label.id);
   } else {
-    const x = left - PLOT_BOX.w * GRID - PLOT_LEGEND_SAMPLE_ROOM;
-    box = circuit.addAnnotation('box', { x, y: top, end: { x: x + PLOT_BOX.w * GRID, y: top + PLOT_BOX.h * GRID }, plot, style: { lineStyle: 'solid', blackTraces: true }, ...(figure ? { figure } : {}) });
+    const size = plotBoxSize(plot);
+    const x = left - size.w * GRID - PLOT_LEGEND_SAMPLE_ROOM;
+    box = circuit.addAnnotation('box', { x, y: top, end: { x: x + size.w * GRID, y: top + size.h * GRID }, plot, style: { lineStyle: 'solid', blackTraces: true }, ...(figure ? { figure } : {}) });
     if (figure) settlePlaced(circuit, figure.id);
   }
   let y = top;
@@ -29353,7 +29533,7 @@ function writePlot(circuit, target, plot, shown, { identity = null } = {}) {
   // The analysis's curves, then a simulated spectrum behind them, then the
   // traces added from files.
   // A hidden trace has no entry: `shown` names the front traces in order.
-  const front = (box.plot.traces || []).filter((trace) => !trace.background);
+  const front = (box.plot.traces || []).filter((trace) => !trace.background && trace.phaseOf === undefined);
   const behind = (box.plot.traces || []).filter((trace) => trace.background && !trace.hidden);
   shown.forEach((trace, i) => { if (!front[i]?.hidden) add(`$${trace.label}$`, { color: trace.color }); });
   behind.forEach((trace) => add(`$${trace.label}$`, { color: trace.color }));
@@ -29387,11 +29567,14 @@ function dataPlotOf(box) {
 /** Name an axis ('x' or 'y') of a data plot, or set its scale ('linear',
  *  'log'). A zoom the new scale cannot show (at or under zero on log) goes.
  *  Returns whether anything changed. */
-function setDataPlotAxis(box, axis, { label, scale } = {}) {
+function setDataPlotAxis(box, axis, { label, scale, pane = 0 } = {}) {
   const plot = dataPlotOf(box);
   if (axis !== 'x' && axis !== 'y') throw new Error('the axis is x or y');
   if (scale !== undefined && scale !== 'log' && scale !== 'linear') throw new Error('the scale is log or linear');
-  const next = normalizePlot({ ...plot, [axis]: { ...plot[axis], ...(label !== undefined ? { label } : {}), ...(scale ? { scale } : {}) } });
+  const layout = paneOf(plot, pane);
+  const own = layout.panes[pane];
+  own[axis] = { ...own[axis], ...(label !== undefined ? { label } : {}), ...(scale ? { scale } : {}) };
+  const next = normalizePlot(withPaneLayout(plot, layout));
   if (JSON.stringify(next) === JSON.stringify(plot)) return false;
   box.plot = next;
   return true;
@@ -29399,16 +29582,74 @@ function setDataPlotAxis(box, axis, { label, scale } = {}) {
 
 /** Zoom a data plot's axis to [low, high] in its data's units, or with
  *  null fit it to the data. Returns whether it changed. */
-function setDataPlotView(box, axis, range) {
+function setDataPlotView(box, axis, range, { pane = 0 } = {}) {
   const plot = dataPlotOf(box);
   if (axis !== 'x' && axis !== 'y') throw new Error('the axis is x or y');
   if (range && !(range.length === 2 && range.every(Number.isFinite) && range[0] < range[1])) throw new Error('a range is LOW HIGH, low under high');
-  if (range && plot[axis].scale === 'log' && range[0] <= 0) throw new Error('a log axis shows only positive values');
-  const view = { ...(plot.view || {}) };
+  const layout = paneOf(plot, pane);
+  // A shared axis is the first pane's.
+  const own = layout.panes[layout.share[axis] ? 0 : pane];
+  if (range && own[axis].scale === 'log' && range[0] <= 0) throw new Error('a log axis shows only positive values');
+  const view = { ...(own.view || {}) };
   if (range) view[axis] = range;
   else delete view[axis];
-  const next = normalizePlot({ ...plot, view });
+  own.view = Object.keys(view).length ? view : undefined;
+  const next = normalizePlot(withPaneLayout(plot, layout));
   if (JSON.stringify(next) === JSON.stringify(plot)) return false;
+  box.plot = next;
+  return true;
+}
+
+/** `plot`'s working layout (plot-panes.js), checked to have pane `pane` (from 0). */
+function paneOf(plot, pane) {
+  const layout = paneLayout(plot);
+  if (!Number.isInteger(pane) || !layout.panes[pane]) throw new Error(`no pane ${pane + 1} (the plot has ${layout.panes.length})`);
+  return layout;
+}
+
+/**
+ * Move trace `id` (plot-spec.js: the plot's own from 0, then those added
+ * from files) of a plot into pane `target` (from 0), or with `side`
+ * 'above', 'below', 'left', or 'right' into a new pane there
+ * (plot-panes.js placeTrace). A data plot's new pane takes the target's
+ * axes, its y named after the trace. Returns whether anything changed.
+ */
+function placePlotTrace(box, id, target, side = 'into') {
+  const plot = box?.plot;
+  if (!takesFileTraces(box)) throw new Error(`"${box?.id}" has no panes`);
+  const count = traceIdCount(plot);
+  if (!Number.isInteger(id) || id < 0 || id >= count) throw new Error(`no trace ${id + 1} (the plot has ${count})`);
+  if (plot.kind === 'response' && plot.traces[id]?.phaseOf !== undefined) throw new Error(`trace ${id + 1} is a phase: it stays in its pane`);
+  const layout = paneOf(plot, target);
+  const trace = id < ownTraceCount(plot) ? (plot.traces || [])[id] : plot.extra[id - ownTraceCount(plot)];
+  const label = plot.kind === 'data' ? trace?.label || '' : null;
+  const next = normalizePlot(withPaneLayout(plot, placeTrace(layout, id, target, side, { yLabel: label }).layout));
+  if (JSON.stringify(next) === JSON.stringify(plot)) return false;
+  box.plot = next;
+  return true;
+}
+
+/** Share a plot's x and y axes among its panes (`{ x, y }`, each on or
+ *  off; one left out stays). Returns whether anything changed. */
+function setPlotShare(box, { x, y } = {}) {
+  const plot = box?.plot;
+  if (!takesFileTraces(box)) throw new Error(`"${box?.id}" has no panes`);
+  const layout = paneLayout(plot);
+  if (layout.panes.length < 2) throw new Error('the plot has one pane: move a trace to a pane of its own first');
+  layout.share = { x: x ?? layout.share.x, y: y ?? layout.share.y };
+  const next = normalizePlot(withPaneLayout(plot, layout));
+  if (JSON.stringify(next) === JSON.stringify(plot)) return false;
+  box.plot = next;
+  return true;
+}
+
+/** Set a plot's whole layout (plot-panes.js paneLayout's shape), as its
+ *  settings window left it. Returns whether anything changed. */
+function setPlotLayout(box, layout) {
+  const plot = box?.plot;
+  if (!takesFileTraces(box)) throw new Error(`"${box?.id}" has no panes`);
+  const next = normalizePlot(withPaneLayout(plot, layout));
+  if (!next || JSON.stringify(next) === JSON.stringify(plot)) return false;
   box.plot = next;
   return true;
 }
@@ -29471,15 +29712,22 @@ function putLast(circuit, labels) {
 
 /** Rename or recolor trace `index` (from 0) of a plot (a data plot's, or
  *  one added to an analysis plot), its legend entry with it; a color is one
- *  of the palette's (its name or value). Returns whether anything changed. */
-function setPlotTrace(circuit, box, index, { label, color } = {}) {
+ *  of the palette's (its name or value). `draw` (line, stairs, stems) sets
+ *  how it is drawn; `expr` draws it again from an expression
+ *  (expression-trace.js). Returns whether anything changed. */
+function setPlotTrace(circuit, box, index, { label, color, draw, expr } = {}) {
   const own = editableTraces(box, circuit);
   const trace = own.traces[index];
   if (!trace) throw new Error(`no trace ${index + 1} (the plot has ${own.traces.length})`);
   const token = color === undefined ? null : colorToken(color);
   if (color !== undefined && !token) throw new Error(`a color is one of ${Object.keys(COLOR_PALETTE).join(', ')}`);
-  const next = { ...trace, ...(label !== undefined ? { label: String(label).slice(0, 400) } : {}), ...(token ? { color: COLOR_PALETTE[token] } : {}) };
-  if (next.label === trace.label && next.color === trace.color) return false;
+  if (draw !== undefined && !TRACE_DRAWS.includes(draw)) throw new Error(`a trace is drawn as ${TRACE_DRAWS.join(', ')}`);
+  const { draw: _draw, ...rest } = trace;
+  const look = draw === undefined ? (trace.draw ? { draw: trace.draw } : {}) : draw === 'line' ? {} : { draw };
+  // An expression's trace drawn again from it (expression-trace.js).
+  const drawn = expr ? { expr: normalizeExpr(expr), points: expressionPoints(expr) } : {};
+  const next = { ...rest, ...look, ...drawn, ...(label !== undefined ? { label: String(label).slice(0, 400) } : {}), ...(token ? { color: COLOR_PALETTE[token] } : {}) };
+  if (JSON.stringify(next) === JSON.stringify(trace)) return false;
   box.plot = normalizePlot({ ...box.plot, [own.key]: own.traces.map((t, i) => (i === index ? next : t)) });
   const entry = ownEntries(circuit, box, own)[index];
   if (entry) {
@@ -29508,7 +29756,7 @@ function movePlotTrace(circuit, box, from, to) {
   order.splice(to, 0, order.splice(from, 1)[0]);
   const legend = circuit.plotLegend(box);
   const entries = ownEntries(circuit, box, own);
-  box.plot = normalizePlot({ ...remapCursorTraces(box.plot, ownBase(box.plot, own), order), [own.key]: order.map((i) => own.traces[i]) });
+  box.plot = normalizePlot({ ...remapPaneTraces(remapCursorTraces(box.plot, ownBase(box.plot, own), order), ownBase(box.plot, own), order), [own.key]: order.map((i) => own.traces[i]) });
   if (entries.length === count) {
     const left = Math.min(...entries.map((l) => l.bbox().x));
     let top = Math.min(...entries.map((l) => l.bbox().y));
@@ -29592,7 +29840,7 @@ function removePlotTrace(circuit, box, index) {
   const entry = ownEntries(circuit, box, own)[index];
   if (entry) circuit.removeLabel(entry.id);
   const order = own.traces.map((_, i) => i).filter((i) => i !== index);
-  box.plot = normalizePlot({ ...remapCursorTraces(box.plot, ownBase(box.plot, own), order), [own.key]: own.traces.filter((_, i) => i !== index) });
+  box.plot = normalizePlot({ ...remapPaneTraces(remapCursorTraces(box.plot, ownBase(box.plot, own), order), ownBase(box.plot, own), order), [own.key]: own.traces.filter((_, i) => i !== index) });
 }
 
 /** The trace id (plot-spec.js) of a plot's first editable trace. */
@@ -29629,7 +29877,7 @@ function appendPlotTraces(circuit, box, traces, { file = '' } = {}) {
   const added = traces.map((trace) => {
     const color = trace.color || TRACE_COLORS.find((c) => !used.has(c)) || TRACE_COLORS[0];
     used.add(color);
-    return { label: trace.label, color, points: trace.points };
+    return { label: trace.label, color, points: trace.points, ...(trace.expr ? { expr: trace.expr } : {}), ...(trace.draw ? { draw: trace.draw } : {}) };
   });
   const next = normalizePlot({ ...plot, ...(own.key === 'traces' ? { file: joinFiles(plot.file, file) } : {}), [own.key]: [...own.traces, ...added] });
   if (!next || (next[own.key] || []).length !== own.traces.length + added.length) throw new Error('a trace to add has no two points to plot');
@@ -30546,6 +30794,78 @@ function relinkDocumentState(state, from, to) {
   return count;
 }
 
+};
+
+__modules["src/core/expression-trace.js"] = function (__require, __exports) {
+__exports.normalizeExpr = normalizeExpr;
+__exports.expressionPoints = expressionPoints;
+let compileExpression; __bind(() => { ({ compileExpression } = __require("src/core/calculator.js")); });
+/**
+ * A trace drawn from an expression in x (or t): the calculator's
+ * arithmetic (calculator.js, with its waveforms `square`, `tri`, `saw`,
+ * `step`, `ramp`) evaluated from `from` to `to` at `points` evenly spaced
+ * values, or with `every` only at from, from + every, ... -- a sampled
+ * signal, to draw as stems or held as stairs. For illustrating a waveform
+ * rather than plotting one measured.
+ *
+ * `expr: { text, from, to, points?, every? }` is kept on the trace
+ * (model.js) so its settings can change it again; its points are the
+ * trace's as any other's.
+ */
+
+
+
+const EXPRESSION_POINTS = 400;
+/** The most points an expression gives (a data plot's trace keeps 20000). */
+const MAX_EXPRESSION_POINTS = 20000;
+/** How a trace is drawn: joined, held until the next point, or as stems from zero. */
+const TRACE_DRAWS = ['line', 'stairs', 'stems'];
+
+/** `expr` checked: `{ text, from, to, points, every? }`, or null when it cannot be one. */
+function normalizeExpr(expr) {
+  if (!expr || typeof expr !== 'object' || typeof expr.text !== 'string' || !expr.text.trim()) return null;
+  const from = Number(expr.from);
+  const to = Number(expr.to);
+  if (!Number.isFinite(from) || !Number.isFinite(to) || !(to > from)) return null;
+  const points = Math.round(Number(expr.points ?? EXPRESSION_POINTS));
+  const every = Number(expr.every);
+  return {
+    text: expr.text.trim().slice(0, 400), from, to,
+    points: Number.isFinite(points) && points >= 2 ? Math.min(points, MAX_EXPRESSION_POINTS) : EXPRESSION_POINTS,
+    ...(Number.isFinite(every) && every > 0 && (to - from) / every <= MAX_EXPRESSION_POINTS ? { every } : {}),
+  };
+}
+
+/**
+ * The points `[[x, y]]` of an expression trace (normalizeExpr's shape).
+ * A value that is not a finite number is a gap. Throws when the text does
+ * not read, or gives no two numbers.
+ */
+function expressionPoints(expr) {
+  const checked = normalizeExpr(expr);
+  if (!checked) throw new Error(typeof expr?.text === 'string' && expr.text.trim() ? 'the range is FROM TO, from under to' : 'nothing to calculate');
+  const { text, from, to, points, every } = checked;
+  const compiled = compileExpression(text);
+  const value = (names) => {
+    try { return compiled(names); } catch (error) {
+      // A name the calculator does not know: the expression is in x.
+      throw new Error(/has no value/.test(error.message) ? `${error.message.replace(/ \(give.*$/, '')}: write it in x (or t), such as sin(2pi x)` : error.message);
+    }
+  };
+  const xs = every
+    ? Array.from({ length: Math.floor((to - from) / every + 1e-9) + 1 }, (_, k) => from + k * every)
+    : Array.from({ length: points }, (_, k) => from + ((to - from) * k) / (points - 1));
+  const out = xs.map((x) => {
+    const y = value({ x, t: x });
+    return [Number(x.toPrecision(12)), Number.isFinite(y) ? y : null];
+  });
+  if (out.filter(([, y]) => y !== null).length < 2) throw new Error(`${text} gives no two numbers from ${from} to ${to}`);
+  return out.filter(([, y]) => y !== null);
+}
+
+__exports.EXPRESSION_POINTS = EXPRESSION_POINTS;
+__exports.MAX_EXPRESSION_POINTS = MAX_EXPRESSION_POINTS;
+__exports.TRACE_DRAWS = TRACE_DRAWS;
 };
 
 __modules["src/core/figures.js"] = function (__require, __exports) {
@@ -32404,6 +32724,10 @@ let fanStacks, normalizeStack, segmentEnters, stackRects, stackedBoxes, wireEcho
 let PART_VALUE_ROLE, VALUE_LABEL_MODES, VALUE_TYPES, valueLabelTex; __bind(() => { ({ PART_VALUE_ROLE, VALUE_LABEL_MODES, VALUE_TYPES, valueLabelTex } = __require("src/core/part-value.js")); });
 let MOS_SIZE_OFFSET, MOS_SIZE_ROLE, MOS_SIZE_TYPES, mosSizeTex, normalizeMosSize, parseMosSize; __bind(() => { ({ MOS_SIZE_OFFSET, MOS_SIZE_ROLE, MOS_SIZE_TYPES, mosSizeTex, normalizeMosSize, parseMosSize } = __require("src/core/mos-size.js")); });
 let cursorsOf; __bind(() => { ({ cursorsOf } = __require("src/core/plot-cursors.js")); });
+let readPanes, traceIdCount; __bind(() => { ({ readPanes, traceIdCount } = __require("src/core/plot-panes.js")); });
+let normalizeExpr; __bind(() => { ({ normalizeExpr } = __require("src/core/expression-trace.js")); });
+
+
 
 
 
@@ -32820,7 +33144,8 @@ function plotCurveCount(plot) {
 function plotLegendCurves(plot) {
   const traces = Array.isArray(plot?.traces) ? plot.traces : null;
   // A hidden trace draws nothing and has no entry.
-  const indices = (background) => (traces || []).map((trace, index) => (!!trace.background === background && !trace.hidden ? index : -1)).filter((index) => index >= 0);
+  // A Bode plot's phase (`phaseOf`) is named by its trace's entry.
+  const indices = (background) => (traces || []).map((trace, index) => (!!trace.background === background && !trace.hidden && trace.phaseOf === undefined ? index : -1)).filter((index) => index >= 0);
   const front = traces ? indices(false) : [0];
   const base = traces ? traces.length : 1;
   return [
@@ -33602,7 +33927,9 @@ function normalizeAnalysisValues(value) {
   if (raw && typeof raw === 'object') {
     const multipliers = {};
     for (const [name, number] of Object.entries(raw.multipliers || {})) if (typeof name === 'string' && name.length <= 60 && positive(number)) multipliers[name] = number;
-    bode = { intrinsicGain: positive(raw.intrinsicGain), parasiticRatio: positive(raw.parasiticRatio), multipliers };
+    // What one unit of g and of C stand for (S, F): the plots then read in hertz.
+    const units = raw.units && positive(raw.units.g) && positive(raw.units.c) ? { g: raw.units.g, c: raw.units.c } : null;
+    bode = { intrinsicGain: positive(raw.intrinsicGain), parasiticRatio: positive(raw.parasiticRatio), multipliers, ...(units ? { units } : {}) };
   }
   // The graph's frequency axis for s results: ω, or f/fs with s in units of 1/Ts.
   const sAxis = value?.sAxis === 'normalized' ? 'normalized' : null;
@@ -33700,7 +34027,7 @@ function searchMentionKey(text) {
 function analysisValuesJSON(values) {
   const coefficients = values?.coefficients || {};
   const bode = values?.bode;
-  const hasBode = bode && (bode.intrinsicGain || bode.parasiticRatio || Object.keys(bode.multipliers || {}).length);
+  const hasBode = bode && (bode.intrinsicGain || bode.parasiticRatio || Object.keys(bode.multipliers || {}).length || bode.units);
   const sAxis = values?.sAxis === 'normalized';
   const links = values?.links || {};
   const fractions = values?.fractions || {};
@@ -33718,7 +34045,7 @@ function analysisValuesJSON(values) {
     ...(band ? { band } : {}),
     ...(flow ? { flow: { ...flow, sources: { ...flow.sources } } } : {}),
     ...(sc ? { sc: { ...sc, values: { ...sc.values }, ...(sc.calc ? { calc: { ...sc.calc, values: { ...sc.calc.values } } } : {}) } } : {}),
-    ...(hasBode ? { bode: { ...bode, multipliers: { ...bode.multipliers } } } : {}),
+    ...(hasBode ? { bode: { ...bode, multipliers: { ...bode.multipliers }, ...(bode.units ? { units: { ...bode.units } } : {}) } } : {}),
     ...(sAxis ? { sAxis: 'normalized' } : {}),
     ...(logic ? { logic } : {}),
     ...(synthesis ? { synthesis } : {}),
@@ -33741,9 +34068,14 @@ function normalizeResponsePlot(plot) {
   const low = Number(plot.range?.low);
   const high = Number(plot.range?.high);
   if (!finite(low) || !finite(high) || high <= low || high - low > MAX_PLOT_DECADES) return null;
-  const traces = (Array.isArray(plot.traces) ? plot.traces : []).slice(0, 9).map((trace) => ({
+  const raw = (Array.isArray(plot.traces) ? plot.traces : []).slice(0, 18);
+  const read = raw.map((trace, index) => ({
+    index,
     label: typeof trace?.label === 'string' ? trace.label.slice(0, 400) : '',
     color: /^#[0-9a-f]{6}$/i.test(trace?.color || '') ? trace.color : '#3b74e0',
+    // A Bode plot's phase of trace `phaseOf` (its points' `db` in degrees),
+    // in a pane of its own: no legend entry, its trace's dash.
+    ...(Number.isInteger(trace?.phaseOf) && trace.phaseOf >= 0 && trace.phaseOf < raw.length && trace.phaseOf !== index && !Number.isInteger(raw[trace.phaseOf]?.phaseOf) ? { phaseOf: trace.phaseOf } : {}),
     // A simulated spectrum drawn behind the curves.
     ...(trace?.background ? { background: true } : {}),
     // A held curve or spectrum, by its key: an update finds it again.
@@ -33756,9 +34088,14 @@ function normalizeResponsePlot(plot) {
     // Its straight-line asymptote (a Bode plot's), drawn under it.
     ...asymptoteOf(trace),
   })).filter((trace) => trace.points.length > 1);
-  if (!traces.length) return null;
+  // A phase whose trace went goes too; the rest renumbered.
+  const kept = new Set(read.filter((t) => t.phaseOf === undefined).map((t) => t.index));
+  const live = read.filter((t) => t.phaseOf === undefined || kept.has(t.phaseOf));
+  const at = new Map(live.map((t, i) => [t.index, i]));
+  const traces = live.map(({ index: _index, ...t }) => (t.phaseOf === undefined ? t : { ...t, phaseOf: at.get(t.phaseOf) }));
+  if (!traces.length || traces.every((t) => t.phaseOf !== undefined)) return null;
   const band = (Array.isArray(plot.band) ? plot.band : []).filter((f) => finite(f) && f > 0).slice(0, 2).map((f) => round(f, 6));
-  return { kind: 'response', axis: plot.axis === 'normalized' || plot.axis === 'hz' ? plot.axis : 'relative', range: { low, high }, traces, ...(band.length ? { band } : {}), ...(plot.quantity === 'phase' ? { quantity: 'phase' } : {}), ...(plot.units === 'dBFS' ? { units: 'dBFS' } : {}), ...markersOf(plot), ...(plot.role === 'loop' ? { role: 'loop' } : {}), ...sourceOf(plot), ...viewOf(plot, { positiveX: true }), ...extraOf(plot, { positiveX: true }), ...cursorsOf(plot) };
+  return panedPlot({ kind: 'response', axis: plot.axis === 'normalized' || plot.axis === 'hz' ? plot.axis : 'relative', range: { low, high }, traces, ...(band.length ? { band } : {}), ...(plot.quantity === 'phase' ? { quantity: 'phase' } : {}), ...(plot.units === 'dBFS' ? { units: 'dBFS' } : {}), ...markersOf(plot), ...(plot.role === 'loop' ? { role: 'loop' } : {}), ...(plot.symbol === 'T' ? { symbol: 'T' } : {}), ...sourceOf(plot), ...viewOf(plot, { positiveX: true }), ...extraOf(plot, { positiveX: true }), ...cursorsOf(plot) }, plot, { positiveX: true });
 }
 
 /** What a plot was drawn from, so it can be drawn again at new numbers:
@@ -33777,6 +34114,14 @@ function viewOf(plot, { positiveX = false, positiveY = false } = {}) {
   return x || y ? { view: { ...(x ? { x } : {}), ...(y ? { y } : {}) } } : {};
 }
 
+/** `normal` (a plot normalized but for its panes) with the subplots
+ *  `plot` names (plot-panes.js): a data plot's panes with axes of their
+ *  own, `axis` checking them. */
+function panedPlot(normal, plot, { axis = null, positiveX = false } = {}) {
+  const view = (source, axes) => viewOf(source || {}, { positiveX: positiveX || axes.x?.scale === 'log', positiveY: axes.y?.scale === 'log' });
+  return { ...normal, ...readPanes({ ...plot, cursors: normal.cursors }, traceIdCount(normal), { axis, view }) };
+}
+
 /** The most traces added to an analysis plot from files (`plot.extra`). */
 const MAX_PLOT_EXTRA = 8;
 
@@ -33788,6 +34133,7 @@ function extraOf(plot, { positiveX = false } = {}) {
   const read = (Array.isArray(plot.extra) ? plot.extra : []).slice(0, MAX_PLOT_EXTRA).map((trace) => ({
     label: typeof trace?.label === 'string' ? trace.label.slice(0, 400) : '',
     color: /^#[0-9a-f]{6}$/i.test(trace?.color || '') ? trace.color : '#3b74e0',
+    ...traceLook(trace),
     points: (Array.isArray(trace?.points) ? trace.points : [])
       .filter((p) => Array.isArray(p) && finite(p[0]) && finite(p[1]) && (!positiveX || p[0] > 0)).map((p) => [round(p[0], 6), round(p[1], 6)]),
   }));
@@ -33810,7 +34156,7 @@ function normalizeLocusPlot(plot) {
     .map((p) => ({ re: round(p.re, 5), im: round(p.im, 5), t: finite(p.t) ? Math.max(0, Math.min(1, round(p.t, 3))) : 1 }));
   if (!points.length) return null;
   const text = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '');
-  return {
+  return panedPlot({
     kind: 'locus',
     variable: plot.variable === 'z' ? 'z' : 's',
     parameter: text(plot.parameter, 60) || 'k',
@@ -33824,7 +34170,7 @@ function normalizeLocusPlot(plot) {
     ...sourceOf(plot),
     ...extraOf(plot),
     ...cursorsOf(plot),
-  };
+  }, plot);
 }
 
 /** A step-response plot (signal-flow analysis): colored traces of output
@@ -33841,7 +34187,7 @@ function normalizeStepPlot(plot) {
   })).filter((trace) => trace.points.length > 1);
   if (!traces.length) return null;
   // A waveform (the time-domain plot's) is drawn as a step response is, in time.
-  return { kind: plot.kind === 'wave' ? 'wave' : 'step', unit: plot.unit === 'n' ? 'n' : 't', range: { low, high }, traces, ...viewOf(plot), ...extraOf(plot), ...cursorsOf(plot) };
+  return panedPlot({ kind: plot.kind === 'wave' ? 'wave' : 'step', unit: plot.unit === 'n' ? 'n' : 't', range: { low, high }, traces, ...viewOf(plot), ...extraOf(plot), ...cursorsOf(plot) }, plot);
 }
 
 /** The most points a data plot keeps of one trace. A file with more rows
@@ -33862,6 +34208,13 @@ function fitPoints(lists, max = MAX_DATA_POINTS) {
   });
 }
 
+/** How a file's or an expression's trace is drawn (`draw`, expression-trace.js
+ *  TRACE_DRAWS: line when left out), and the expression it came from. */
+function traceLook(trace) {
+  const expr = normalizeExpr(trace?.expr);
+  return { ...(trace?.draw === 'stairs' || trace?.draw === 'stems' ? { draw: trace.draw } : {}), ...(expr ? { expr } : {}) };
+}
+
 /** A data plot (columns read from a file, csv-data.js): its traces as
  *  [x, y] points to six digits, its axes' names and scales, the file's name
  *  to read it again from, and `every`: the file read every Nth row. */
@@ -33871,6 +34224,7 @@ function normalizeDataPlot(plot) {
   const read = (Array.isArray(plot.traces) ? plot.traces : []).slice(0, 8).map((trace) => ({
     label: text(trace?.label, 400),
     color: /^#[0-9a-f]{6}$/i.test(trace?.color || '') ? trace.color : '#3b74e0',
+    ...traceLook(trace),
     points: (Array.isArray(trace?.points) ? trace.points : [])
       .filter((p) => Array.isArray(p) && finite(p[0]) && finite(p[1])).map((p) => [round(p[0], 6), round(p[1], 6)]),
   }));
@@ -33881,7 +34235,7 @@ function normalizeDataPlot(plot) {
   const y = axis(plot.y);
   const file = text(plot.file, 200);
   const every = Number.isInteger(plot.every) && plot.every > 1 && plot.every <= 1e6 ? plot.every : null;
-  return { kind: 'data', ...(file ? { file } : {}), ...(every ? { every } : {}), x, y, traces, ...viewOf(plot, { positiveX: x.scale === 'log', positiveY: y.scale === 'log' }), ...cursorsOf(plot), ...sweepOf(plot.sweep, traces) };
+  return panedPlot({ kind: 'data', ...(file ? { file } : {}), ...(every ? { every } : {}), x, y, traces, ...viewOf(plot, { positiveX: x.scale === 'log', positiveY: y.scale === 'log' }), ...cursorsOf(plot), ...sweepOf(plot.sweep, traces) }, plot, { axis });
 }
 
 /** The most sweeps a sweep plot names (the held ones and the live one). */
@@ -33954,7 +34308,7 @@ function normalizeSwingPlot(plot) {
     ...(trace?.tone ? { tone: true } : {}),
   })).filter((trace) => trace.points.length > 1);
   if (!traces.length) return null;
-  return { kind: 'swing', range: { low, high }, traces, ...viewOf(plot), ...extraOf(plot), ...cursorsOf(plot) };
+  return panedPlot({ kind: 'swing', range: { low, high }, traces, ...viewOf(plot), ...extraOf(plot), ...cursorsOf(plot) }, plot);
 }
 
 class LabelInstance {
@@ -42534,7 +42888,8 @@ let plotTextMarkup; __bind(() => { ({ plotTextMarkup } = __require("src/core/tex
  * A marker: `{ kind: 'point', trace, x }` (`trace` a spec series' `trace`
  * id: the plot's own traces from 0, then those added from files),
  * `{ kind: 'vertical', x }`, `{ kind: 'horizontal', y }`, in the data's
- * own units, each with `values: false` when its numbers stay off and a
+ * own units, a line with `pane` when it is in a pane past the first
+ * (plot-panes.js; a vertical line on a shared x crosses every pane), each with `values: false` when its numbers stay off and a
  * `label` when it has one: a vertical line's above the plot, a horizontal
  * one's at its right end, a point's before its numbers.
  */
@@ -42556,7 +42911,9 @@ function cursorsOf(plot) {
   const allOff = plot?.cursorValues === false;
   const cursors = (Array.isArray(plot?.cursors) ? plot.cursors : []).filter((c) => CURSOR_KINDS.includes(c?.kind)).slice(0, MAX_PLOT_CURSORS).flatMap((c) => {
     const name = typeof c.label === 'string' ? c.label.trim().slice(0, MAX_CURSOR_LABEL) : '';
-    const off = { ...(allOff || c.values === false ? { values: false } : {}), ...(name ? { label: name } : {}) };
+    // A line in a pane past the first (plot-panes.js) names it.
+    const pane = c.kind !== 'point' && Number.isInteger(c.pane) && c.pane > 0 && c.pane < 8 ? { pane: c.pane } : {};
+    const off = { ...(allOff || c.values === false ? { values: false } : {}), ...(name ? { label: name } : {}), ...pane };
     if (c.kind === 'horizontal') return Number.isFinite(c.y) ? [{ kind: 'horizontal', y: precise(c.y), ...off }] : [];
     if (!Number.isFinite(c.x)) return [];
     if (c.kind === 'vertical') return [{ kind: 'vertical', x: precise(c.x), ...off }];
@@ -42812,7 +43169,8 @@ function cursorLayout(spec, { toPx, pane, size = 10, gap = 3, values = true, cur
         const x = Math.min(Math.max(px - w / 2, pane.x), pane.x + pane.w - w);
         names.push({ text: reading.cursor.label, box: { x, y: pane.y - gap - size, w, h: size } });
       }
-      if (shown) labels.push({ x: px, y: pane.y + pane.h, text: reading.text });
+      // A shared x's line reads its x under the lowest pane only (`xValue: false` above it).
+      if (shown && reading.cursor.xValue !== false) labels.push({ x: px, y: pane.y + pane.h, text: reading.text });
     } else if (reading.kind === 'horizontal') {
       const py = toPx.y(reading.v);
       if (!within(py, pane.y, pane.h)) continue;
@@ -42903,6 +43261,8 @@ function ownSeries(plot) {
     const y = plot.quantity === 'phase' ? 'phase (°)' : plot.units === 'dBFS' ? 'dBFS' : 'dB';
     return plot.traces.map((trace, i) => {
       const name = trace.background ? (plainName(trace.label) || 'Spectrum') : named(trace, i);
+      // A Bode plot's phase is in degrees, named as its trace.
+      if (trace.phaseOf !== undefined) return { name: `${name} phase`, columns: [x, `${name} (phase (°))`], rows: trace.points.map((p) => [p.f, p.db]) };
       return { name, columns: [x, `${name} (${y})`], rows: trace.points.map((p) => [p.f, p.db]) };
     });
   }
@@ -42982,7 +43342,8 @@ function plotCsv(plot, { traces = null, separator = ',', decimal = '.' } = {}) {
 __modules["src/core/plot-figure.js"] = function (__require, __exports) {
 __exports.plotFigure = plotFigure;
 let axisTitles, clipToPane, frameAxes, framePane; __bind(() => { ({ axisTitles, clipToPane, frameAxes, framePane } = __require("src/core/bode-figure.js")); });
-let plotSpec; __bind(() => { ({ plotSpec } = __require("src/core/plot-spec.js")); });
+let paneSpecs; __bind(() => { ({ paneSpecs } = __require("src/core/plot-spec.js")); });
+let cursorTitleRow; __bind(() => { ({ cursorTitleRow } = __require("src/core/plot-cursors.js")); });
 let axisTicks, cornerPruned, logMinorGrid, niceStep, seriesPoints, specView, tickText, toU, toUY; __bind(() => { ({ axisTicks, cornerPruned, logMinorGrid, niceStep, seriesPoints, specView, tickText, toU, toUY } = __require("src/core/plot-scale.js")); });
 /**
  * A plot on the drawing laid out from the spec its window shows
@@ -42999,6 +43360,7 @@ let axisTicks, cornerPruned, logMinorGrid, niceStep, seriesPoints, specView, tic
  * asymptote. A curve's path or dot also carries `color` and `trace`, the
  * index of its series' trace.
  */
+
 
 
 
@@ -43028,24 +43390,74 @@ function figureTicks(scale, [low, high], target, step) {
 /** A series' role as the drawing strokes it. */
 const ITEM_ROLE = { background: 'spectrum', band: 'band', asymptote: 'asymptote' };
 
+/** Room left of a pane and under it, in em (bode-figure.js framePane's):
+ *  the axis numbers, then the axis title outside them; a shared axis's
+ *  inner panes keep a gap. */
+const LEFT_EM = 4.9;
+const BOTTOM_EM = 3.4;
+const GAP_EM = 0.9;
+
 /**
  * Lay out `plot` (an analysis plot or a data plot, as a plot annotation
  * keeps it) in a `width` x `height` box, its text `fontSize` tall; `right`
- * is the room right of the pane. Returns { width, height, items, pane,
- * ranges: { x, y } (u coordinates), toPx: { x(u), y(u) } }.
+ * is the room right of the pane. Its panes (plot-panes.js) share the box
+ * in their grid. Returns { width, height, items, panes: [{ pane, spec,
+ * ranges, toPx }], and the first pane's pane, ranges (u coordinates), and
+ * toPx: { x(u), y(u) } }.
  */
 function plotFigure(plot, { width = 480, height = 260, fontSize = 11, right } = {}) {
-  const spec = plotSpec(plot);
   const em = fontSize;
+  const grid = paneSpecs(plot);
   const items = [];
-  const pane = framePane(width, height, em, plot, right);
+  const panes = [];
+  if (grid.panes.length === 1) {
+    const pane = framePane(width, height, em, plot, right);
+    const entry = grid.panes[0];
+    panes.push({ ...drawPane(items, entry.spec, pane, em, plot.view || {}, { x: true, y: true, marks: true }), spec: entry.spec, cursors: entry.cursors });
+    axisTitles(items, pane, em, { x: entry.spec.x.title ?? entry.spec.x.label ?? '', y: entry.spec.y.title ?? entry.spec.y.label ?? '' });
+  } else {
+    const { rows, cols, share, layout } = grid;
+    const edge = right ?? 0.9 * em;
+    const lefts = Array.from({ length: cols }, (_, c) => (share.y && c > 0 ? GAP_EM : LEFT_EM) * em);
+    const rights = Array.from({ length: cols }, (_, c) => (c === cols - 1 ? edge : share.y ? 0 : GAP_EM * em));
+    // A vertical marker's label takes a row above the top panes.
+    const tops = Array.from({ length: rows }, (_, r) => (r === 0 ? (cursorTitleRow(plot.cursors) ? 2.1 : 0.9) : share.x ? 0 : GAP_EM) * em);
+    const bottoms = Array.from({ length: rows }, (_, r) => (share.x && r < rows - 1 ? GAP_EM : BOTTOM_EM) * em);
+    const sum = (list, n = list.length) => list.slice(0, n).reduce((a, b) => a + b, 0);
+    const w = Math.max(10, (width - sum(lefts) - sum(rights)) / cols);
+    const h = Math.max(10, (height - sum(tops) - sum(bottoms)) / rows);
+    const zoomOf = (k) => {
+      const own = layout.panes[k].view || {};
+      const first = layout.panes[0].view || {};
+      return { ...(share.x ? (first.x ? { x: first.x } : {}) : own.x ? { x: own.x } : {}), ...(share.y ? (first.y ? { y: first.y } : {}) : own.y ? { y: own.y } : {}) };
+    };
+    grid.panes.forEach((entry, k) => {
+      const { row: r, col: c } = entry;
+      const pane = { x: sum(lefts, c + 1) + sum(rights, c) + c * w, y: sum(tops, r + 1) + sum(bottoms, r) + r * h, w, h };
+      panes.push({ ...drawPane(items, entry.spec, pane, em, zoomOf(k), { x: entry.x.numbers, y: entry.y.numbers, marks: entry.marks, under: !entry.x.numbers }), spec: entry.spec, cursors: entry.cursors });
+      // Axis titles where the numbers are: under the pane, left of it.
+      if (entry.x.numbers) items.push({ type: 'text', x: pane.x + pane.w / 2, y: pane.y + pane.h + 2.9 * em, text: entry.spec.x.title ?? entry.spec.x.label ?? '', anchor: 'middle', role: 'label' });
+      if (entry.y.numbers) items.push({ type: 'text', x: pane.x - (LEFT_EM - 1.05) * em, y: pane.y + pane.h / 2, text: entry.spec.y.title ?? entry.spec.y.label ?? '', anchor: 'middle', role: 'label', rotate: -90 });
+    });
+  }
+  const first = panes[0];
+  return { width, height, items, panes, pane: first.pane, ranges: first.ranges, toPx: first.toPx };
+}
+
+/**
+ * One pane's axes, grid, lines, and curves into `items`: `spec` in the box
+ * `pane`, zoomed to `zoom` ({ x?, y? } in its data's units) or fitted; `show`
+ * says whether its x and y numbers and its marked lines' names are drawn,
+ * and `under` that a pane sits right under it (its lowest y number left out).
+ * Returns { pane, ranges, toPx }.
+ */
+function drawPane(items, spec, pane, em, zoom, show) {
   const xs = spec.x.scale || 'linear';
   const ys = spec.y.scale || 'linear';
   // A zoomed plot keeps the limits it was annotated at; else it shows all
   // its data, a linear y axis without whole steps of its own (dB, degrees)
   // rounded out to its ticks.
   const fitted = specView(spec, pane);
-  const zoom = plot.view || {};
   const xTarget = Math.max(2, Math.round(pane.w / ((xs === 'log' ? 3 : 6) * em)));
   const yTarget = Math.max(2, Math.round(pane.h / (3 * em)));
   const view = { x: zoom.x ? zoom.x.map((v) => toU(xs, v)) : fitted.x, y: zoom.y ? zoom.y.map((v) => toUY(ys, v)) : fitted.y };
@@ -43069,14 +43481,16 @@ function plotFigure(plot, { width = 480, height = 260, fontSize = 11, right } = 
   const yTicks = figureTicks(ys, view.y, yTarget, zoom.y ? null : spec.y.step);
   if (xs === 'log') for (const u of logMinorGrid(view.x[0], view.x[1], { ticks: xTicks.map((t) => t.u), length: pane.w, minDecade: 4 * em })) vertical(u, 'minor');
   if (ys === 'log') for (const u of logMinorGrid(view.y[0], view.y[1], { ticks: yTicks.map((t) => t.u), length: pane.h, minDecade: 3 * em })) horizontal(u, 'minor');
-  const xNumbered = xTicks.filter((tick) => tick.major || xTicks.length <= 12);
+  const xNumbered = show.x ? xTicks.filter((tick) => tick.major || xTicks.length <= 12) : [];
   for (const tick of xTicks) {
     vertical(tick.u, tick.major ? 'grid' : 'minor');
     items.push({ type: 'line', x1: X(tick.u), y1: pane.y + pane.h, x2: X(tick.u), y2: pane.y + pane.h - 0.36 * em, role: 'tick' });
   }
   for (const tick of yTicks) horizontal(tick.u, 'grid');
   for (const tick of xNumbered) items.push({ type: 'text', x: X(tick.u), y: pane.y + pane.h + 1.3 * em, text: tick.text, anchor: 'middle', role: 'number' });
-  for (const tick of cornerPruned(yTicks, xNumbered, view)) items.push({ type: 'text', x: pane.x - 0.45 * em, y: Y(tick.u) + 0.36 * em, text: tick.text, anchor: 'end', role: 'number' });
+  // A pane right over another (a shared x) leaves its lowest number to the one below.
+  const yNumbered = show.y ? cornerPruned(yTicks, xNumbered, view).filter((tick) => !show.under || Math.abs(tick.u - view.y[0]) > 1e-9 * Math.max(1, Math.abs(view.y[1] - view.y[0]))) : [];
+  for (const tick of yNumbered) items.push({ type: 'text', x: pane.x - 0.45 * em, y: Y(tick.u) + 0.36 * em, text: tick.text, anchor: 'end', role: 'number' });
   for (const line of spec.hlines || []) {
     const u = toUY(ys, line.y);
     if (Number.isFinite(u) && inY(u)) horizontal(u, line.role || 'zero');
@@ -43088,7 +43502,7 @@ function plotFigure(plot, { width = 480, height = 260, fontSize = 11, right } = 
   const marks = (spec.vlines || []).map((line) => ({ ...line, u: toU(xs, line.x) })).filter((line) => Number.isFinite(line.u) && inX(line.u)).sort((a, b) => a.u - b.u);
   for (const line of marks) {
     vertical(line.u, line.role || 'marker');
-    if (!line.label) continue;
+    if (!line.label || !show.marks) continue;
     const at = X(line.u);
     const right = at > pane.x + pane.w / 2;
     row = previous !== null && at - previous < 3 * em ? row + 1 : 0;
@@ -43100,14 +43514,25 @@ function plotFigure(plot, { width = 480, height = 260, fontSize = 11, right } = 
   const pin = (v, low, high) => Math.max(low - 4 * (high - low), Math.min(high + 4 * (high - low), v));
   const py = (u) => (u === Infinity ? pane.y - 4 * pane.h : pin(Y(u), pane.y, pane.y + pane.h));
   const curves = [];
+  const dots = [];
   for (const series of spec.series) {
     const role = ITEM_ROLE[series.role] || 'curve';
     const own = series.trace !== undefined ? { color: series.color, trace: series.trace } : {};
     const points = seriesPoints(spec, series);
+    // Stems: a line from zero (a log axis's bottom) to each value, a dot on it.
+    if (series.stems) {
+      const zero = Y(Math.min(Math.max(ys === 'log' ? view.y[0] : 0, view.y[0]), view.y[1]));
+      for (const [u, v] of points) {
+        if (!Number.isFinite(v)) continue;
+        curves.push({ type: 'path', points: [{ x: X(u), y: zero }, { x: X(u), y: py(v) }], role, stem: true, ...own });
+        dots.push({ type: 'dot', x: X(u), y: Y(v), r: 0.22 * em, role, ...own });
+      }
+      continue;
+    }
     if (series.dots) {
       points.forEach(([u, v], i) => {
         if (!Number.isFinite(v)) return;
-        items.push({ type: 'dot', x: X(u), y: Y(v), r: 0.17 * em, opacity: 0.2 + 0.8 * (series.dots[i] ?? 1), role, ...own });
+        dots.push({ type: 'dot', x: X(u), y: Y(v), r: 0.17 * em, opacity: 0.2 + 0.8 * (series.dots[i] ?? 1), role, ...own });
       });
       continue;
     }
@@ -43127,6 +43552,7 @@ function plotFigure(plot, { width = 480, height = 260, fontSize = 11, right } = 
     }
     flush();
   }
+  items.push(...clipToPane(dots, pane));
   items.push(...clipToPane(curves, pane).filter((item) => item.type !== 'path' || item.points.length > 1));
   const arm = 0.4 * em;
   for (const cross of spec.crosses || []) {
@@ -43137,10 +43563,246 @@ function plotFigure(plot, { width = 480, height = 260, fontSize = 11, right } = 
     items.push({ type: 'line', x1: cx - arm, y1: cy + arm, x2: cx + arm, y2: cy - arm, role: 'marker' });
   }
   (spec.notes || []).forEach((note, i) => items.push({ type: 'text', x: pane.x + 0.4 * em, y: pane.y + (0.9 + 1.2 * i) * em, text: note.text, anchor: 'start', role: note.role || 'label' }));
-  axisTitles(items, pane, em, { x: spec.x.title ?? spec.x.label ?? '', y: spec.y.title ?? spec.y.label ?? '' });
-  return { width, height, items: items.filter((item) => item.type !== 'dot' || clipToPane([item], pane).length), pane, ranges: { x: view.x, y: view.y }, toPx: { x: X, y: Y } };
+  return { pane, ranges: { x: view.x, y: view.y }, toPx: { x: X, y: Y } };
 }
 
+};
+
+__modules["src/core/plot-panes.js"] = function (__require, __exports) {
+__exports.traceIdCount = traceIdCount;
+__exports.paneLayout = paneLayout;
+__exports.compactLayout = compactLayout;
+__exports.remapCursorPanes = remapCursorPanes;
+__exports.withPaneLayout = withPaneLayout;
+__exports.paneOfTrace = paneOfTrace;
+__exports.placeTrace = placeTrace;
+__exports.gridSize = gridSize;
+__exports.remapPaneTraces = remapPaneTraces;
+__exports.readPanes = readPanes;
+__exports.magnitudeOverPhase = magnitudeOverPhase;
+/**
+ * A plot's subplots (panes): a grid of axes in the one plot box, each
+ * trace in one of them. One pane is the plot as it always was; a plot of
+ * several keeps
+ *
+ *   plot.panes = [{ row, col }, { row, col, traces: [id], x?, y?, view? }, ...]
+ *   plot.share = { x?: true, y?: true }
+ *
+ * in reading order (by row, then column). The first pane is the plot's own
+ * axes (`plot.x`, `plot.y`, `plot.view`) and holds every trace no other
+ * pane names; the others name their traces by id (plot-spec.js: the plot's
+ * own traces from 0, then those added from files) and, on a data plot,
+ * keep their own axes. A shared x is one x axis (the first pane's) for
+ * every pane, numbered under the lowest pane of each column; a shared y is
+ * one y axis for every pane, numbered left of each row's first.
+ *
+ * Edits go through the working layout (`paneLayout`): every pane with its
+ * traces, axes, and zoom. `compactLayout` drops panes without traces,
+ * closes up empty rows and columns, and puts the panes in reading order;
+ * `withPaneLayout` writes a layout back onto a plot. Markers (plot-cursors.js)
+ * name a pane by its index; they follow it as the panes are renumbered.
+ */
+
+/** The most panes a plot has. */
+const MAX_PLOT_PANES = 8;
+/** Where a trace goes, dropped on a pane: into it, or a new pane beside it. */
+const PANE_SIDES = ['into', 'above', 'below', 'left', 'right'];
+
+/** How many trace ids a plot has: its own traces (a root locus's one
+ *  curve), then those added from files. */
+function traceIdCount(plot) {
+  const own = plot?.kind === 'locus' ? 1 : Array.isArray(plot?.traces) ? plot.traces.length : 0;
+  return own + (Array.isArray(plot?.extra) ? plot.extra.length : 0);
+}
+
+/** Whether a plot has more than one pane. */
+const hasPanes = (plot) => Array.isArray(plot?.panes) && plot.panes.length > 1;
+
+/** A plot's working layout: `{ panes: [{ row, col, traces: [id], x?, y?,
+ *  view? }], share: { x, y } }`, the first pane's axes and zoom the plot's. */
+function paneLayout(plot) {
+  const count = traceIdCount(plot);
+  const data = plot?.kind === 'data';
+  const own = (source) => ({ ...(data ? { x: source.x, y: source.y } : {}), ...(source.view ? { view: source.view } : {}) });
+  if (!hasPanes(plot)) return { panes: [{ row: 0, col: 0, traces: Array.from({ length: count }, (_, i) => i), ...own(plot) }], share: { x: false, y: false } };
+  const claimed = new Set(plot.panes.slice(1).flatMap((pane) => pane.traces || []));
+  const panes = plot.panes.map((pane, k) => ({
+    row: pane.row,
+    col: pane.col,
+    traces: k ? [...(pane.traces || [])] : Array.from({ length: count }, (_, i) => i).filter((id) => !claimed.has(id)),
+    ...own(k ? { x: pane.x || plot.x, y: pane.y || plot.y, view: pane.view } : plot),
+  }));
+  return { panes, share: { x: !!plot.share?.x, y: !!plot.share?.y } };
+}
+
+/**
+ * A layout closed up: panes without traces gone (one is always left),
+ * empty rows and columns closed, the panes in reading order. Returns `{
+ * layout, order }`, `order[k]` the new index of old pane k (-1 gone).
+ */
+function compactLayout(layout) {
+  const kept = layout.panes.map((pane, k) => ({ pane, k })).filter(({ pane }) => pane.traces.length);
+  const live = kept.length ? kept : [{ pane: { ...layout.panes[0], row: 0, col: 0 }, k: 0 }];
+  const rows = [...new Set(live.map(({ pane }) => pane.row))].sort((a, b) => a - b);
+  const cols = [...new Set(live.map(({ pane }) => pane.col))].sort((a, b) => a - b);
+  const placed = live.map(({ pane, k }) => ({ pane: { ...pane, row: rows.indexOf(pane.row), col: cols.indexOf(pane.col) }, k }))
+    .sort((a, b) => a.pane.row - b.pane.row || a.pane.col - b.pane.col);
+  const order = layout.panes.map(() => -1);
+  placed.forEach(({ k }, i) => { order[k] = i; });
+  return { layout: { panes: placed.map(({ pane }) => pane), share: { ...layout.share } }, order };
+}
+
+/** Markers that name a pane, renumbered by `order` (compactLayout): one
+ *  in a pane that went goes to the first. */
+function remapCursorPanes(cursors, order) {
+  if (!Array.isArray(cursors)) return cursors;
+  return cursors.map((c) => {
+    if (c.pane === undefined) return c;
+    const { pane: _pane, ...rest } = c;
+    const k = order[c.pane] ?? -1;
+    return k > 0 ? { ...rest, pane: k } : rest;
+  });
+}
+
+/**
+ * `plot` with `layout` (compacted here): the first pane's axes and zoom
+ * as the plot's, the others in `panes`, the markers renumbered. One pane
+ * leaves no `panes` nor `share`. Not normalized.
+ */
+function withPaneLayout(plot, layout) {
+  const { layout: tidy, order } = compactLayout(layout);
+  const { panes: _panes, share: _share, view: _view, ...rest } = plot;
+  const data = plot.kind === 'data';
+  const [first, ...others] = tidy.panes;
+  const next = { ...rest, ...(data && first.x ? { x: first.x, y: first.y } : {}), ...(first.view ? { view: first.view } : {}) };
+  if (plot.cursors) next.cursors = remapCursorPanes(plot.cursors, order);
+  if (!others.length) {
+    if (next.cursors) next.cursors = next.cursors.map(({ pane: _pane, ...c }) => c);
+    return next;
+  }
+  next.panes = [{ row: first.row, col: first.col }, ...others.map((pane) => ({
+    row: pane.row, col: pane.col, traces: [...pane.traces].sort((a, b) => a - b),
+    ...(data && pane.x ? { x: pane.x, y: pane.y } : {}), ...(pane.view ? { view: pane.view } : {}),
+  }))];
+  const share = { ...(tidy.share.x ? { x: true } : {}), ...(tidy.share.y ? { y: true } : {}) };
+  if (Object.keys(share).length) next.share = share;
+  return next;
+}
+
+/** The index of the pane trace `id` is in (the first when none names it). */
+function paneOfTrace(layout, id) {
+  const k = layout.panes.findIndex((pane) => pane.traces.includes(id));
+  return k < 0 ? 0 : k;
+}
+
+/**
+ * Trace `id` moved in `layout` into pane `target` (`side` 'into'), or into
+ * a new pane above, below, left, or right of it: the cell there when it is
+ * empty, else a new row or column. A new pane takes the target's axes (on
+ * a data plot) with `axes` its y axis's name instead, and no zoom.
+ * Returns the layout compacted (compactLayout), or throws.
+ */
+function placeTrace(layout, id, target, side, { yLabel = null } = {}) {
+  if (!PANE_SIDES.includes(side)) throw new Error(`a side is ${PANE_SIDES.join(', ')}`);
+  const to = layout.panes[target];
+  if (!to) throw new Error(`no pane ${target + 1} (the plot has ${layout.panes.length})`);
+  const from = layout.panes.findIndex((pane) => pane.traces.includes(id));
+  if (from < 0) throw new Error(`no trace ${id + 1}`);
+  const panes = layout.panes.map((pane) => ({ ...pane, traces: pane.traces.filter((t) => t !== id) }));
+  if (side === 'into') {
+    panes[target].traces.push(id);
+    return compactLayout({ ...layout, panes });
+  }
+  if (panes.filter((pane) => pane.traces.length).length >= MAX_PLOT_PANES) throw new Error(`a plot has at most ${MAX_PLOT_PANES} panes`);
+  const vertical = side === 'above' || side === 'below';
+  const step = side === 'below' || side === 'right' ? 1 : -1;
+  const at = { row: to.row + (vertical ? step : 0), col: to.col + (vertical ? 0 : step) };
+  // A pane of the target's own trace alone is gone once it moves: its cell is free.
+  const taken = (cell) => panes.some((pane) => pane.traces.length && pane.row === cell.row && pane.col === cell.col);
+  if (at.row < 0 || at.col < 0 || taken(at)) {
+    // A new row (or column) at the drop: the panes from there on move along.
+    const key = vertical ? 'row' : 'col';
+    const line = step > 0 ? to[key] + 1 : to[key];
+    for (const pane of panes) if (pane[key] >= line) pane[key] += 1;
+    at[key] = line;
+  }
+  const axes = to.x ? { x: { ...to.x }, y: { ...to.y, ...(yLabel !== null ? { label: yLabel } : {}) } } : {};
+  panes.push({ row: at.row, col: at.col, traces: [id], ...axes });
+  return compactLayout({ ...layout, panes });
+}
+
+/** The grid's size: `{ rows, cols }`. */
+function gridSize(layout) {
+  return { rows: Math.max(...layout.panes.map((p) => p.row)) + 1, cols: Math.max(...layout.panes.map((p) => p.col)) + 1 };
+}
+
+/** Whether pane `k` is the lowest of its column (it numbers a shared x). */
+const lowestInColumn = (layout, k) => !layout.panes.some((p) => p.col === layout.panes[k].col && p.row > layout.panes[k].row);
+/** Whether pane `k` is the highest of its column (it names a shared x's marks). */
+const highestInColumn = (layout, k) => !layout.panes.some((p) => p.col === layout.panes[k].col && p.row < layout.panes[k].row);
+/** Whether pane `k` is the first of its row (it numbers a shared y). */
+const firstInRow = (layout, k) => !layout.panes.some((p) => p.row === layout.panes[k].row && p.col < layout.panes[k].col);
+
+/** Trace ids moved as their traces move: `order` the old indices of the
+ *  traces from id `base` on, in their new order (one left out is gone). */
+function remapPaneTraces(plot, base, order) {
+  if (!hasPanes(plot)) return plot;
+  const map = (id) => (id < base ? id : order.indexOf(id - base) < 0 ? -1 : base + order.indexOf(id - base));
+  return { ...plot, panes: plot.panes.map((pane, k) => (k ? { ...pane, traces: (pane.traces || []).map(map).filter((id) => id >= 0) } : pane)) };
+}
+
+/**
+ * A stored layout read back (a design file's `panes`, model.js): rows and
+ * columns whole and small, each trace in one pane at most, the panes
+ * after the first naming traces, compacted. `axis(a)` and `view(p, axes)`
+ * check a data plot's pane axes and a pane's zoom (`{ view }` or `{}`). Returns `{ panes, share }`
+ * to spread on the plot, with `x`, `y`, `view` of the first pane when
+ * compacting gave it another; `{}` for one pane.
+ */
+function readPanes(plot, count, { axis = null, view = () => ({}) } = {}) {
+  if (!Array.isArray(plot?.panes) || plot.panes.length < 2) return {};
+  const seen = new Set();
+  const cell = (v) => (Number.isInteger(v) && v >= 0 && v < MAX_PLOT_PANES ? v : null);
+  const raw = plot.panes.slice(0, MAX_PLOT_PANES).map((pane, k) => {
+    const traces = k ? (Array.isArray(pane?.traces) ? pane.traces : []).filter((id) => Number.isInteger(id) && id >= 0 && id < count && !seen.has(id) && seen.add(id)) : [];
+    const axes = axis ? { x: axis(k ? pane?.x || plot.x : plot.x), y: axis(k ? pane?.y || plot.y : plot.y) } : {};
+    return { row: cell(pane?.row), col: cell(pane?.col), traces, ...axes, ...view(k ? pane : plot, axes) };
+  });
+  if (raw.some((pane) => pane.row === null || pane.col === null)) return {};
+  raw[0].traces = Array.from({ length: count }, (_, i) => i).filter((id) => !seen.has(id));
+  const cells = new Set(raw.map((pane) => `${pane.row},${pane.col}`));
+  if (cells.size !== raw.length) return {};
+  const stored = withPaneLayout({ kind: axis ? 'data' : 'other', ...(plot.cursors ? { cursors: plot.cursors } : {}) }, { panes: raw, share: { x: plot.share?.x === true, y: plot.share?.y === true } });
+  const { kind: _kind, ...rest } = stored;
+  return rest;
+}
+
+/**
+ * A Bode plot: the response plots `magnitude` and `phase` of the same
+ * traces as one plot, the magnitude over the phase on one shared
+ * frequency axis. Each phase is its trace's (`phaseOf`): named by its
+ * legend entry, drawn in its color and dash. Its marked frequencies are
+ * the magnitude's. Not normalized.
+ */
+function magnitudeOverPhase(magnitude, phase) {
+  if (!magnitude || !phase) return magnitude || phase;
+  const n = magnitude.traces.length;
+  const { quantity: _quantity, ...rest } = magnitude;
+  return {
+    ...rest,
+    range: { low: Math.min(magnitude.range.low, phase.range.low), high: Math.max(magnitude.range.high, phase.range.high) },
+    traces: [...magnitude.traces, ...phase.traces.slice(0, n).map((trace, i) => ({ ...trace, color: magnitude.traces[i].color, phaseOf: i }))],
+    panes: [{ row: 0, col: 0 }, { row: 1, col: 0, traces: phase.traces.slice(0, n).map((_, i) => n + i) }],
+    share: { x: true },
+  };
+}
+
+__exports.MAX_PLOT_PANES = MAX_PLOT_PANES;
+__exports.PANE_SIDES = PANE_SIDES;
+__exports.hasPanes = hasPanes;
+__exports.lowestInColumn = lowestInColumn;
+__exports.highestInColumn = highestInColumn;
+__exports.firstInRow = firstInRow;
 };
 
 __modules["src/core/plot-scale.js"] = function (__require, __exports) {
@@ -43307,10 +43969,11 @@ function equalView(view, pane) {
 /**
  * The view (u coordinates, { x, y }) that shows all of a spec's data in a
  * `pane` ({ w, h }): its x range, or the data's; y fitted to the curves in
- * that range -- not a background (a spectrum) nor a band, nothing at or
- * under `y.floor` -- in whole `y.step`s, else padded, and held under
- * `y.ceiling`; at equal scales for `equal`. With `round` (the drawing's),
- * a y axis without a step is rounded out to its ticks.
+ * that range -- not a background (a spectrum, but when there is nothing
+ * else) nor a band, nothing at or under `y.floor` -- in whole `y.step`s,
+ * else padded, and held under `y.ceiling`, or `y.range` when it has one;
+ * at equal scales for `equal`. With `round` (the drawing's), a y axis
+ * without a step is rounded out to its ticks.
  */
 function specView(spec, pane, { round = false } = {}) {
   const xs = spec.x.scale || 'linear';
@@ -43318,10 +43981,15 @@ function specView(spec, pane, { round = false } = {}) {
   const x = spec.x.range ? spec.x.range.map((v) => toU(xs, v))
     : fitRange(spec.series.filter((s) => s.role !== 'band').flatMap((s) => seriesPoints(spec, s).map(([u]) => u)), { pad: spec.equal ? 0.08 : 0, include: (spec.x.include || []).map((v) => toU(xs, v)) });
   const inX = ([u]) => u >= Math.min(...x) - 1e-9 && u <= Math.max(...x) + 1e-9;
-  let values = spec.series.filter((s) => s.role !== 'background' && s.role !== 'band')
+  const yValues = (keep) => spec.series.filter(keep)
     .flatMap((s) => seriesPoints(spec, s).filter(inX).map(([, y]) => y))
     .filter((y) => Number.isFinite(y) && (spec.y.floor === undefined || spec.y.floor === null || y > spec.y.floor));
+  // A spectrum behind the curves fits the view only when there are no curves (a pane of its own).
+  let values = yValues((s) => s.role !== 'background' && s.role !== 'band');
+  if (!values.length) values = yValues((s) => s.role === 'background');
   if (spec.y.symmetric) values = values.flatMap((y) => [y, -y]);
+  // A y range given (a shared y, plot-spec.js paneSpecs) is the view's.
+  if (spec.y.range) return { x: [Math.min(...x), Math.max(...x)], y: spec.y.range.map((v) => toUY(ys, v)) };
   let y = fitRange(values, { step: spec.y.step, pad: 0.08, include: (spec.y.include || []).map((v) => toUY(ys, v)) });
   if (Number.isFinite(spec.y.ceiling)) y = [Math.min(y[0], spec.y.ceiling - (spec.y.step || 1)), Math.min(y[1], spec.y.ceiling)];
   const view = { x: [Math.min(...x), Math.max(...x)], y };
@@ -43444,7 +44112,10 @@ __exports.locusSpec = locusSpec;
 __exports.bodeSpecs = bodeSpecs;
 __exports.waveSpec = waveSpec;
 __exports.plotSpec = plotSpec;
+__exports.paneSpecs = paneSpecs;
 let locusNotes, swingLimit, swingLimitText; __bind(() => { ({ locusNotes, swingLimit, swingLimitText } = __require("src/core/bode-figure.js")); });
+let firstInRow, gridSize, hasPanes, highestInColumn, lowestInColumn, paneLayout, paneOfTrace; __bind(() => { ({ firstInRow, gridSize, hasPanes, highestInColumn, lowestInColumn, paneLayout, paneOfTrace } = __require("src/core/plot-panes.js")); });
+let fromU, specView; __bind(() => { ({ fromU, specView } = __require("src/core/plot-scale.js")); });
 /**
  * The plots the analysis windows show, as one kind of interactive plot
  * (web/plot-view.js) describes them: the data in its own units, the axes'
@@ -43453,7 +44124,7 @@ let locusNotes, swingLimit, swingLimitText; __bind(() => { ({ locusNotes, swingL
  * turned into a spec here, so a window's plot and the drawing's agree.
  *
  * A spec: `{ key, title, x: { scale, label, title?, range?, step? }, y: { ... },
- * equal?, series: [{ points: [[x, y]], color, role, stairs?, dots?, label }],
+ * equal?, series: [{ points: [[x, y]], color, role, stairs?, stems?, dots?, label }],
  * vlines: [{ x, role, label? }], hlines: [{ y, role, label? }],
  * crosses: [{ x, y }], notes: [{ text, role }] }`. Roles: curve, background,
  * asymptote, start (a run's starting point), band, marker, zero. An axis's
@@ -43461,6 +44132,8 @@ let locusNotes, swingLimit, swingLimitText; __bind(() => { ({ locusNotes, swingL
  * name a figure on the drawing sets under or beside it (bode-figure.js's
  * plotFigure), the quantity and its unit.
  */
+
+
 
 
 
@@ -43479,10 +44152,27 @@ function axisName(tex) {
     .replace(/\\beta/g, 'β');
 }
 
-/** A frequency response (signal-flow.js `responsePlot`). */
+/** A response trace's color: a phase's its trace's. */
+const colorOf = (plot, trace) => (trace.phaseOf !== undefined ? plot.traces[trace.phaseOf]?.color || trace.color : trace.color);
+
+/** A response's y axis: its magnitude's, or with `phase` its phase's. */
+function responseY(plot, phase) {
+  // A loop gain's (a signal-flow loop, or a Bode plot of loop gains alone) is T.
+  const name = plot.role === 'loop' || plot.symbol === 'T' ? 'T' : 'H';
+  return {
+    scale: 'linear',
+    label: phase ? `∠${name} (°)` : plot.units === 'dBFS' ? 'dBFS' : `|${name}| (dB)`,
+    title: phase ? `Phase ∠${name} (°)` : plot.units === 'dBFS' ? 'Magnitude (dBFS)' : `Magnitude |${name}| (dB)`,
+    step: phase ? 45 : 20,
+    floor: phase ? null : -400,
+  };
+}
+
+/** A frequency response (signal-flow.js `responsePlot`); a Bode plot's
+ *  phases (`phaseOf`) as curves of their own, `phase` (paneSpecs gives
+ *  them their axis). */
 function responseSpec(plot) {
   const phase = plot.quantity === 'phase';
-  const name = plot.role === 'loop' ? 'T' : 'H';
   return {
     key: `response:${plot.role || ''}:${phase ? 'phase' : plot.units || 'db'}:${plot.axis}`,
     title: phase ? 'Phase responses' : 'Magnitude responses',
@@ -43492,20 +44182,15 @@ function responseSpec(plot) {
       title: plot.axis === 'normalized' ? 'Frequency (f/f_{s})' : plot.axis === 'hz' ? 'Frequency (Hz)' : 'Angular frequency (rad/s)',
       range: [pow10(plot.range.low), pow10(plot.range.high)],
     },
-    y: {
-      scale: 'linear',
-      label: phase ? `∠${name} (°)` : plot.units === 'dBFS' ? 'dBFS' : `|${name}| (dB)`,
-      title: phase ? `Phase ∠${name} (°)` : plot.units === 'dBFS' ? 'Magnitude (dBFS)' : `Magnitude |${name}| (dB)`,
-      step: phase ? 45 : 20,
-      floor: phase ? null : -400,
-    },
-    series: plot.traces.map((trace, index) => ({ trace, index })).filter(({ trace }) => !trace.hidden).flatMap(({ trace, index }) => [
+    y: responseY(plot, phase),
+    series: plot.traces.map((trace, index) => ({ trace, index })).filter(({ trace }) => !trace.hidden && !(trace.phaseOf !== undefined && plot.traces[trace.phaseOf]?.hidden)).flatMap(({ trace, index }) => [
       // Its straight-line asymptote, when it has one, under it in its color.
-      ...(trace.asymptote?.length ? [{ trace: index, color: trace.color, role: 'asymptote', points: trace.asymptote.map((p) => [p.f, p.db]) }] : []),
+      ...(trace.asymptote?.length ? [{ trace: index, color: colorOf(plot, trace), role: 'asymptote', points: trace.asymptote.map((p) => [p.f, p.db]), ...(trace.phaseOf !== undefined ? { phase: true } : {}) }] : []),
       {
         trace: index,
         label: trace.label,
-        color: trace.color,
+        color: colorOf(plot, trace),
+        ...(trace.phaseOf !== undefined ? { phase: true } : {}),
         role: trace.background ? 'background' : trace.start ? 'start' : 'curve',
         points: finitePoints(trace.points.filter((p) => p.f > 0).map((p) => [p.f, Number.isFinite(p.db) ? p.db : null])),
       },
@@ -43549,6 +44234,9 @@ function withExtraRange(spec, plot) {
   return { ...spec, x: { ...spec.x, range: [Math.min(spec.x.range[0], low), Math.max(spec.x.range[1], high)] } };
 }
 
+/** A file's or an expression's trace drawn as it says: held (`stairs`) or as stems from zero. */
+const drawOf = (trace) => (trace.draw === 'stairs' ? { stairs: true } : trace.draw === 'stems' ? { stems: true } : {});
+
 /** A data plot (columns read from a file, core/data-plot.js), each axis
  *  linear or log as it says. */
 function dataSpec(plot) {
@@ -43557,7 +44245,7 @@ function dataSpec(plot) {
     title: 'Data',
     x: { scale: plot.x.scale, label: plot.x.label },
     y: { scale: plot.y.scale, label: plot.y.label },
-    series: plot.traces.map((trace, index) => ({ trace: index, label: trace.label, color: trace.color, role: 'curve', points: trace.points.map(([x, y]) => [x, y]) })),
+    series: plot.traces.map((trace, index) => ({ trace: index, label: trace.label, color: trace.color, role: 'curve', ...drawOf(trace), points: trace.points.map(([x, y]) => [x, y]) })),
     vlines: [],
     hlines: plot.y.scale === 'linear' ? [{ y: 0, role: 'zero' }] : [],
   };
@@ -43612,9 +44300,10 @@ function locusSpec(plot) {
  * A Bode sketch (bode.js `bodeSketch`) as two plots sharing their
  * frequency axis: the magnitude and the phase, with the marked corners and,
  * with `asymptotes`, each one's straight-line asymptote. `corners`:
- * `[{ w, text }]`.
+ * `[{ w, text }]`; `xLabel` names the frequency axis (ω in g/C, or f in Hz
+ * for a sketch read in hertz, bode-plot.js sketchInHz).
  */
-function bodeSpecs(sketch, { corners = [], quantity = 'A_{v}', unityText = 'ω_{u}', asymptotes = true } = {}) {
+function bodeSpecs(sketch, { corners = [], quantity = 'A_{v}', unityText = 'ω_{u}', asymptotes = true, xLabel = 'ω (g/C)' } = {}) {
   const range = [pow10(sketch.range.low), pow10(sketch.range.high)];
   const marks = corners.filter((c) => c.w > 0).map((c) => ({ x: c.w, role: 'corner', label: c.text }));
   if (sketch.unityGain) marks.push({ x: sketch.unityGain.w, role: 'corner', label: unityText });
@@ -43622,7 +44311,7 @@ function bodeSpecs(sketch, { corners = [], quantity = 'A_{v}', unityText = 'ω_{
     magnitude: {
       key: 'bode:magnitude',
       title: 'Magnitude',
-      x: { scale: 'log', label: 'ω (g/C)', range },
+      x: { scale: 'log', label: xLabel, range },
       y: { scale: 'linear', label: `|${quantity}| (dB)`, step: 20, floor: -400 },
       series: [
         ...(asymptotes ? [{ role: 'asymptote', points: sketch.asymptote.map((p) => [p.w, p.db]) }] : []),
@@ -43634,7 +44323,7 @@ function bodeSpecs(sketch, { corners = [], quantity = 'A_{v}', unityText = 'ω_{
     phase: {
       key: 'bode:phase',
       title: 'Phase',
-      x: { scale: 'log', label: 'ω (g/C)', range },
+      x: { scale: 'log', label: xLabel, range },
       y: { scale: 'linear', label: `∠${quantity} (°)`, step: 90 },
       series: [
         ...(asymptotes && sketch.phaseAsymptote?.length ? [{ role: 'asymptote', points: sketch.phaseAsymptote.map((p) => [p.w, p.phase]) }] : []),
@@ -43689,7 +44378,75 @@ function plotSpec(plot) {
   if (!plot.extra) return spec;
   const parametric = plot.kind === 'locus' ? { parametric: true } : {};
   const base = ownTraceCount(plot);
-  return { ...withExtraRange(spec, plot), series: [...spec.series, ...plot.extra.map((trace, k) => ({ trace: base + k, label: trace.label, color: trace.color, role: 'curve', points: trace.points.map(([x, y]) => [x, y]), ...parametric }))] };
+  return { ...withExtraRange(spec, plot), series: [...spec.series, ...plot.extra.map((trace, k) => ({ trace: base + k, label: trace.label, color: trace.color, role: 'curve', ...drawOf(trace), points: trace.points.map(([x, y]) => [x, y]), ...parametric }))] };
+}
+
+/**
+ * A plot's panes (plot-panes.js) as the specs a window and the drawing
+ * show: `{ rows, cols, share, layout, panes: [{ row, col, spec, cursors,
+ * x: { numbers }, y: { numbers }, marks }] }`. Each pane's spec has its
+ * traces' series (a series without a trace is the first trace's), the
+ * plot's lines across it, and its markers: a point on its trace, a line
+ * in it -- a vertical one on a shared x in every pane. `cursors[i]` is
+ * the index in the plot's markers of the spec's marker i. A data plot's
+ * pane has its own axes; a Bode plot's phase pane the phase's. A shared
+ * axis is the first pane's, fitted to every pane's data together, and is
+ * numbered and named only on the outside: x under each column's lowest
+ * pane, y left of each row's first. A shared x names its marked lines in
+ * each column's highest pane. One pane is the plot's own spec.
+ */
+function paneSpecs(plot) {
+  const base = plotSpec(plot);
+  if (!base) return null;
+  const layout = paneLayout(plot);
+  const { rows, cols } = gridSize(layout);
+  const share = layout.share;
+  const all = (base.cursors || []).map((cursor, index) => ({ cursor, index }));
+  if (!hasPanes(plot)) {
+    return { rows: 1, cols: 1, share, layout, panes: [{ row: 0, col: 0, spec: base, cursors: all.map(({ index }) => index), x: { numbers: true }, y: { numbers: true }, marks: true }] };
+  }
+  const paneOf = (series) => paneOfTrace(layout, series.trace ?? 0);
+  const data = plot.kind === 'data';
+  const zeroFor = (y) => (y.scale === 'linear' ? [{ y: 0, role: 'zero' }] : []);
+  const specs = layout.panes.map((pane, k) => {
+    const series = base.series.filter((s) => paneOf(s) === k);
+    let spec = { ...base, key: `${base.key}:pane${k}:${rows}x${cols}`, series };
+    if (data) {
+      const own = (axis) => (share[axis] ? layout.panes[0][axis] : pane[axis]);
+      spec = { ...spec, key: `data:${own('x').scale}:${own('y').scale}:pane${k}:${rows}x${cols}`, x: { scale: own('x').scale, label: own('x').label }, y: { scale: own('y').scale, label: own('y').label }, hlines: zeroFor(own('y')) };
+    } else if (plot.kind === 'response') {
+      // A pane of phases has the phase's axis, the first's on a shared y.
+      const phaseOf = (k2) => base.series.some((s) => s.phase && s.role === 'curve' && paneOf(s) === k2) && !base.series.some((s) => !s.phase && s.role !== 'band' && s.trace !== undefined && paneOf(s) === k2);
+      const phase = plot.quantity === 'phase' || phaseOf(share.y ? 0 : k);
+      if (phase !== (plot.quantity === 'phase')) spec = { ...spec, y: responseY(plot, phase), hlines: phase ? [] : [{ y: 0, role: 'zero' }] };
+    }
+    // Notes and crosses are the first trace's.
+    if (paneOfTrace(layout, 0) !== k) spec = { ...spec, notes: [], crosses: [] };
+    const mine = all.filter(({ cursor }) => (cursor.kind === 'point' ? paneOfTrace(layout, cursor.trace) === k : cursor.kind === 'vertical' && share.x ? true : (cursor.pane || 0) === k));
+    return { spec: { ...spec, ...(mine.length ? { cursors: mine.map(({ cursor }) => cursor) } : { cursors: undefined }) }, cursors: mine.map(({ index }) => index) };
+  });
+  // Shared axes: fitted to every pane's data together.
+  if (!base.equal && (share.x || share.y)) {
+    const together = specView({ ...specs[0].spec, x: { ...specs[0].spec.x, range: specs[0].spec.x.range }, y: { ...specs[0].spec.y, range: undefined }, series: specs.flatMap(({ spec }) => spec.series) }, { w: 1, h: 1 });
+    const xs = specs[0].spec.x.scale || 'linear';
+    const ys = specs[0].spec.y.scale || 'linear';
+    for (const entry of specs) {
+      if (share.x) entry.spec = { ...entry.spec, x: { ...entry.spec.x, range: together.x.map((u) => fromU(xs, u)) } };
+      if (share.y) entry.spec = { ...entry.spec, y: { ...entry.spec.y, range: together.y.map((u) => fromU(ys, u)) } };
+    }
+  }
+  return {
+    rows, cols, share, layout,
+    panes: specs.map((entry, k) => {
+      const { row, col } = layout.panes[k];
+      const top = !share.x || highestInColumn(layout, k);
+      const low = !share.x || lowestInColumn(layout, k);
+      // A vertical marker on a shared x: named over the highest pane, its x read under the lowest.
+      const line = (c) => (c.kind !== 'vertical' || !share.x ? c : (({ label, ...rest }) => ({ ...rest, ...(top && label ? { label } : {}), ...(low ? {} : { xValue: false }) }))(c));
+      const spec = { ...entry.spec, ...(top ? {} : { vlines: (entry.spec.vlines || []).map((v) => ({ ...v, label: '' })) }), ...(entry.spec.cursors ? { cursors: entry.spec.cursors.map(line) } : {}) };
+      return { row, col, spec, cursors: entry.cursors, x: { numbers: !share.x || lowestInColumn(layout, k) }, y: { numbers: !share.y || firstInRow(layout, k) }, marks: top };
+    }),
+  };
 }
 
 __exports.ownTraceCount = ownTraceCount;
@@ -43870,8 +44627,8 @@ let TRANSFER_FUNCTION_TYPES; __bind(() => { ({ TRANSFER_FUNCTION_TYPES } = __req
 let normalizePageGuide, pageGuideFrame; __bind(() => { ({ normalizePageGuide, pageGuideFrame } = __require("src/core/page-guide.js")); });
 let bodeFigure; __bind(() => { ({ bodeFigure } = __require("src/core/bode-figure.js")); });
 let plotFigure; __bind(() => { ({ plotFigure } = __require("src/core/plot-figure.js")); });
+let gridSize, hasPanes, paneLayout; __bind(() => { ({ gridSize, hasPanes, paneLayout } = __require("src/core/plot-panes.js")); });
 let cursorLayout; __bind(() => { ({ cursorLayout } = __require("src/core/plot-cursors.js")); });
-let plotSpec; __bind(() => { ({ plotSpec } = __require("src/core/plot-spec.js")); });
 let mathItalic, mathRuns; __bind(() => { ({ mathItalic, mathRuns } = __require("src/core/math-text.js")); });
 let joinInkPaths; __bind(() => { ({ joinInkPaths } = __require("src/core/ink-join.js")); });
 let joinSegments, stackOutline, stackedBoxes, wireEchoes; __bind(() => { ({ joinSegments, stackOutline, stackedBoxes, wireEchoes } = __require("src/core/box-stack.js")); });
@@ -44655,6 +45412,12 @@ const PLOT_STROKES = {
   cursor: { width: 3, dash: '20 8' },
 };
 
+/** A plot's trace by its id (plot-spec.js): its own, then those added from files. */
+function traceAt(plot, id) {
+  const own = plot.kind === 'locus' ? 1 : plot.traces?.length || 0;
+  return id < own ? plot.traces?.[id] : plot.extra?.[id - own];
+}
+
 /** A simulated spectrum in a black plot: an opaque gray, so the grid
  *  stays under it rather than showing through. */
 const SPECTRUM_GRAY = '#a6a6a6';
@@ -44679,7 +45442,9 @@ function legendInBlack(label, circuit) {
  *  the box, within label sizes. */
 function plotFontSize(plot, height) {
   const response = ['response', 'swing', 'step', 'wave', 'locus', 'data'].includes(plot.kind);
-  return Math.max(18, Math.min(38, height / (response ? 10 : plot.phase ? 11 : 8)));
+  // Rows of panes (plot-panes.js) share the height.
+  const rows = hasPanes(plot) ? gridSize(paneLayout(plot)).rows : 1;
+  return Math.max(18, Math.min(38, height / rows / (response ? 10 : plot.phase ? 11 : 8)));
 }
 
 /**
@@ -44731,12 +45496,15 @@ function plotAnnotationSvg(label, opacity = '') {
     if (!curve.spectrum) rank.set(curve.trace, curve.rank);
     else if (curve.held !== undefined) heldDash.set(curve.trace, curve.held + 1);
   }
+  // A Bode plot's phase dashes as its trace does.
+  (plot.traces || []).forEach((trace, i) => { if (trace.phaseOf !== undefined && rank.has(trace.phaseOf)) rank.set(i, rank.get(trace.phaseOf)); });
   const dashOf = (n) => PLOT_TRACE_DASHES[n % PLOT_TRACE_DASHES.length];
   const curve = (item) => {
     if (!black) return stroke(item.role, item.color ? escapeSvg(item.color) : color);
     const attrs = stroke(item.role);
     if (item.role === 'spectrum') return `${stroke(item.role, SPECTRUM_GRAY)}${heldDash.has(item.trace) ? ` stroke-dasharray="${dashOf(heldDash.get(item.trace))}"` : ''}`;
-    const dash = item.role === 'curve' && rank.has(item.trace) ? dashOf(rank.get(item.trace)) : '';
+    // A stem stays solid: its dot tells it apart.
+    const dash = item.role === 'curve' && !item.stem && rank.has(item.trace) ? dashOf(rank.get(item.trace)) : '';
     return dash ? `${attrs} stroke-dasharray="${dash}"` : attrs;
   };
   const parts = figure.items.map((item) => {
@@ -44748,16 +45516,16 @@ function plotAnnotationSvg(label, opacity = '') {
   }).join('');
   // Its markers (plot-cursors.js): dashed lines, a dot at each value they
   // read, the numbers small beside them.
-  const spec = plot.cursors && figure.toPx ? plotSpec(plot) : null;
-  const markers = spec ? (() => {
-    const layout = cursorLayout(spec, { toPx: figure.toPx, pane: figure.pane, size: 0.8 * fontSize, gap: 0.35 * fontSize });
+  // Each pane's own (plot-spec.js paneSpecs).
+  const markers = plot.cursors && figure.panes ? figure.panes.filter((entry) => entry.spec.cursors?.length).map((entry) => {
+    const layout = cursorLayout(entry.spec, { toPx: entry.toPx, pane: entry.pane, size: 0.8 * fontSize, gap: 0.35 * fontSize });
     return [
       ...layout.lines.map((l) => `<line class="plot-cursor" x1="${fmt(l.x1)}" y1="${fmt(l.y1)}" x2="${fmt(l.x2)}" y2="${fmt(l.y2)}" ${stroke('cursor')} stroke-linecap="butt"/>`),
       ...layout.dots.map((d) => `<circle class="plot-cursor-dot" cx="${fmt(d.x)}" cy="${fmt(d.y)}" r="${fmt((d.point ? 0.24 : 0.17) * fontSize)}" fill="${d.color && !black ? escapeSvg(d.color) : color}" stroke="#fff" stroke-width="${fmt(0.05 * fontSize)}"/>`),
       ...layout.texts.filter((t) => t.leader).map(({ leader: l }) => `<line class="plot-cursor-leader" x1="${fmt(l.x1)}" y1="${fmt(l.y1)}" x2="${fmt(l.x2)}" y2="${fmt(l.y2)}" stroke="${color}" stroke-width="${fmt(0.06 * fontSize)}"/>`),
       ...layout.texts.map((t) => text({ ...t, size: 0.8 * fontSize })),
     ].join('');
-  })() : '';
+  }).join('') : '';
   // In black, each curve's legend entry has its line before it, in the
   // room left for it there (a lone curve's too); notes after them none.
   // Beside the box, a line starts a cell past the pane, and ends half a
@@ -44770,6 +45538,9 @@ function plotAnnotationSvg(label, opacity = '') {
       const x2 = b.x - x;
       // A spectrum's sample is gray, as its curve is.
       const curve = legendCurves[n];
+      // Stems: a solid sample with a dot, as they are drawn.
+      const stems = !curve.spectrum && traceAt(plot, curve.trace)?.draw === 'stems';
+      if (stems) return `<line class="plot-legend-sample" x1="${fmt(x1)}" y1="${fmt(cy)}" x2="${fmt(x2 - LABEL_ALIGN_INSET)}" y2="${fmt(cy)}" ${stroke('curve')} stroke-linecap="butt"/><circle class="plot-legend-sample" cx="${fmt(x2 - LABEL_ALIGN_INSET)}" cy="${fmt(cy)}" r="${fmt(0.22 * fontSize)}" fill="${color}" stroke="none"/>`;
       const look = curve.spectrum ? `${stroke('curve', SPECTRUM_GRAY)}${curve.held !== undefined ? ` stroke-dasharray="${dashOf(curve.held + 1)}"` : ''}` : `${stroke('curve')}${dashOf(curve.rank) ? ` stroke-dasharray="${dashOf(curve.rank)}"` : ''}`;
       return `<line class="plot-legend-sample" x1="${fmt(x1)}" y1="${fmt(cy)}" x2="${fmt(x2)}" y2="${fmt(cy)}" ${look} stroke-linecap="butt"/>`;
     }).join('')
@@ -67088,17 +67859,18 @@ function showBodeGraphs(host, pair, specs, hasTraces) {
 }
 
 /**
- * The row's controls. `clear()` empties the graph; `annotate({ magnitude,
- * phase })` puts the shown quantities on the drawing; `ready` whether
+ * The row's controls. `clear()` empties the graph; `annotate({ phase })`
+ * puts the magnitude on the drawing, with `phase` over its phase in one
+ * plot; `ready` whether
  * there is a graph to annotate; `state` the mode's own { phase } choice,
  * kept across redraws, and { asymptotes } where its sketches have them.
  */
 function bodeGraphActions({ clear, annotate, ready, state }) {
   return [
     el('button', { type: 'button', text: 'Clear graph', onclick: clear }),
-    el('button', { type: 'button', class: 'bode-annotate-graph', text: 'Annotate', title: 'Put the graph on the drawing', disabled: !ready, onclick: () => annotate({ magnitude: true, phase: state.phase }) }),
+    el('button', { type: 'button', class: 'bode-annotate-graph', text: 'Annotate', title: 'Put the graph on the drawing', disabled: !ready, onclick: () => annotate({ phase: state.phase }) }),
     el('label', { class: 'bode-phase-toggle' }, [
-      Object.assign(el('input', { type: 'checkbox', 'aria-label': 'Annotate the phase too' }), { checked: state.phase, onchange: (ev) => { state.phase = ev.target.checked; } }),
+      Object.assign(el('input', { type: 'checkbox', 'aria-label': 'Annotate the phase under the magnitude' }), { checked: state.phase, onchange: (ev) => { state.phase = ev.target.checked; } }),
       ' with phase',
     ]),
     // A mode whose sketches have straight-line asymptotes shows them or not.
@@ -67141,9 +67913,12 @@ __exports.installBodeUi = installBodeUi;
 __exports.bodeSnapshot = bodeSnapshot;
 let PER_DECADE; __bind(() => { ({ PER_DECADE } = __require("src/web/e-series.js")); });
 let DEFAULT_INTRINSIC_GAIN, DEFAULT_PARASITIC_RATIO, sketchValues, withDerivedValues; __bind(() => { ({ DEFAULT_INTRINSIC_GAIN, DEFAULT_PARASITIC_RATIO, sketchValues, withDerivedValues } = __require("src/core/analysis/bode.js")); });
-let BODE_QUANTITIES, bodeAsymptotesShown, bodeTraceLabel, bodeParameters, bodeResponsePlot, bodeSketchOf, numericAt, numericModelOf; __bind(() => { ({ BODE_QUANTITIES, bodeAsymptotesShown, bodeTraceLabel, bodeParameters, bodeResponsePlot, bodeSketchOf, numericAt, numericModelOf } = __require("src/core/analysis/bode-plot.js")); });
+let BODE_QUANTITIES, bodeAsymptotesShown, bodePlotInHz, bodeTraceLabel, bodeParameters, bodeResponsePlot, bodeSketchOf, bodeUnits, gOverCOf, numericAt, numericModelOf, sketchInHz; __bind(() => { ({ BODE_QUANTITIES, bodeAsymptotesShown, bodePlotInHz, bodeTraceLabel, bodeParameters, bodeResponsePlot, bodeSketchOf, bodeUnits, gOverCOf, numericAt, numericModelOf, sketchInHz } = __require("src/core/analysis/bode-plot.js")); });
 let axisName, bodeSpecs, responseSpec; __bind(() => { ({ axisName, bodeSpecs, responseSpec } = __require("src/core/plot-spec.js")); });
+let magnitudeOverPhase; __bind(() => { ({ magnitudeOverPhase } = __require("src/core/plot-panes.js")); });
 let sharedValueRow; __bind(() => { ({ valueRow: sharedValueRow } = __require("src/web/value-row.js")); });
+let siResult; __bind(() => { ({ siResult } = __require("src/core/calculator.js")); });
+let valueNumber; __bind(() => { ({ valueNumber } = __require("src/core/part-value.js")); });
 let texToMathML; __bind(() => { ({ texToMathML } = __require("src/core/render.js")); });
 let el; __bind(() => { ({ element: el } = __require("src/web/dom.js")); });
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
@@ -67169,6 +67944,9 @@ let differing, differingNames, freeTraceColor, heldName, heldTraces, holdKey, li
  * on the symbolic solve, fail with it, or take its approximations. The
  * loop gain is drawn from its derived coefficients.
  */
+
+
+
 
 
 
@@ -67223,10 +68001,31 @@ function saveRatios() {
   if (saveFrame) return;
   saveFrame = requestAnimationFrame(() => {
     saveFrame = 0;
-    const defaults = ratios.intrinsicGain === DEFAULT_INTRINSIC_GAIN && ratios.parasiticRatio === DEFAULT_PARASITIC_RATIO && !Object.keys(ratios.multipliers).length;
-    editor.circuit.analysisValues.bode = defaults ? null : { intrinsicGain: ratios.intrinsicGain, parasiticRatio: ratios.parasiticRatio, multipliers: { ...ratios.multipliers } };
+    writeValues(bodeUnits(editor.circuit));
     markSettingsChanged();
   });
+}
+
+/** The values and `units` into the design (`analysisValues.bode`): none
+ *  when every one is its default. */
+function writeValues(units) {
+  const defaults = ratios.intrinsicGain === DEFAULT_INTRINSIC_GAIN && ratios.parasiticRatio === DEFAULT_PARASITIC_RATIO && !Object.keys(ratios.multipliers).length && !units;
+  editor.circuit.analysisValues.bode = defaults ? null : { intrinsicGain: ratios.intrinsicGain, parasiticRatio: ratios.parasiticRatio, multipliers: { ...ratios.multipliers }, ...(units ? { units } : {}) };
+}
+
+/** One unit of g over one of C (rad/s), when the design says what they stand for. */
+const gOverC = () => gOverCOf(bodeUnits(editor.circuit));
+
+/** A frequency in hertz as the corners list writes it: 11.3 kHz. */
+function hertz(f) {
+  const [, number, prefix] = String(siResult(Number(f.toPrecision(3))) || Number(f.toPrecision(3))).match(/^(.*?)([a-zA-Zµ]?)$/);
+  return `${number}\\,\\text{${prefix}Hz}`;
+}
+
+/** Where ω (in g/C) is, as the list writes it: in g/C, or in hertz with the units. */
+function where(w) {
+  const k = gOverC();
+  return k ? hertz((w * k) / (2 * Math.PI)) : `${formatNumber(w)}\\,g/C`;
 }
 
 /** A number as a reader wants it: 3 significant figures, powers of ten when
@@ -67393,7 +68192,10 @@ function shownSketches() {
 
 /** The graph as a response plot (core/analysis/bode-plot.js). */
 function responsePlotOf(sketches, quantity = 'magnitude', { asymptotes = asymptotesShown() } = {}) {
-  return bodeResponsePlot(sketches, quantity, { asymptotes });
+  const plot = bodeResponsePlot(sketches, quantity, { asymptotes });
+  // In hertz when the design says what a unit of g and of C stand for.
+  const k = gOverC();
+  return plot && k ? bodePlotInHz(plot, k) : plot;
 }
 
 /** The asymptotes are drawn: the Plots window's Asymptotes, saved with the
@@ -67410,13 +68212,18 @@ function showAsymptotes(on) {
 /** One trace shown: its textbook sketch, asymptote and corners marked;
  *  several: their curves together. */
 function graphSpec(sketches, quantity) {
+  const k = gOverC();
+  // In hertz, the frequencies are f's: f_{p1}, f_{c}.
+  const named = (text) => (k ? text.replace(/^ω/, 'f') : text);
+  const xLabel = k ? 'f (Hz)' : 'ω (g/C)';
   if (sketches.length === 1) {
-    const [{ trace, sketch, corners }] = sketches;
-    const spec = bodeSpecs(sketch, { corners, quantity: axisName(trace.label), asymptotes: asymptotesShown(), ...(trace.key === 'loop' ? { unityText: 'ω_{c}' } : {}) })[quantity];
-    return { ...spec, key: `bode:${quantity}:${trace.id}`, series: spec.series.map((series) => (series.role === 'curve' ? { ...series, color: trace.color } : series)) };
+    const [entry] = sketches;
+    const { trace, sketch, corners } = k ? sketchInHz(entry, k) : entry;
+    const spec = bodeSpecs(sketch, { corners: corners.map((c) => ({ ...c, text: named(c.text) })), quantity: axisName(trace.label), asymptotes: asymptotesShown(), xLabel, unityText: named(trace.key === 'loop' ? 'ω_{c}' : 'ω_{u}') })[quantity];
+    return { ...spec, key: `bode:${quantity}:${trace.id}:${k || ''}`, series: spec.series.map((series) => (series.role === 'curve' ? { ...series, color: trace.color } : series)) };
   }
   const spec = responseSpec(responsePlotOf(sketches, quantity));
-  return { ...spec, key: `bode:${quantity}:traces`, x: { ...spec.x, label: 'ω (g/C)' }, series: spec.series.map((series) => (series.label ? { ...series, label: axisName(series.label) } : series)) };
+  return { ...spec, key: `bode:${quantity}:traces:${k || ''}`, x: { ...spec.x, label: xLabel }, series: spec.series.map((series) => (series.label ? { ...series, label: axisName(series.label) } : series)) };
 }
 
 /** A slider is being moved: the corner lists keep their height till it is let go. */
@@ -67492,9 +68299,12 @@ function appendCorners(list, { trace, sketch, corners }, named) {
   }
   for (const corner of corners) {
     const item = el('li');
-    const where = `${formatNumber(corner.w)}\\,g/C`;
     const name = corner.text.replace('ω', '\\omega');
-    item.append(mathElement(corner.tex ? `${name} = ${corner.tex} \\approx ${where}` : `${name} \\approx ${where}`));
+    // In hertz: ω = its expression ≈ 2π times the frequency.
+    const hz = !!gOverC();
+    const text = !corner.tex ? `${hz ? name.replace('\\omega', 'f') : name} \\approx ${where(corner.w)}`
+      : `${name} = ${corner.tex} \\approx ${hz ? '2\\pi\\cdot ' : ''}${where(corner.w)}`;
+    item.append(mathElement(text));
     if (corner.rightHalf) item.append(' (right half-plane)');
     if (Math.abs(corner.root.im) > 0) item.append(` (complex pair, Q = ${formatNumber(corner.w / (2 * Math.abs(corner.root.re)))})`);
     list.append(item);
@@ -67508,7 +68318,7 @@ function appendCorners(list, { trace, sketch, corners }, named) {
       let phase = sketch.unityGain.phase % 360;
       if (phase > 0) phase -= 360;
       const margin = 180 + phase;
-      item.append(mathElement(`\\omega_{c} \\approx ${formatNumber(sketch.unityGain.w)}\\,g/C,\\ \\text{phase margin } ${Math.round(margin)}\\text{°}`));
+      item.append(mathElement(`${gOverC() ? 'f' : '\\omega'}_{c} \\approx ${where(sketch.unityGain.w)},\\ \\text{phase margin } ${Math.round(margin)}\\text{°}`));
       if (margin < 0) item.classList.add('analysis-error');
     } else {
       item.textContent = 'No crossover: |T| does not pass 1 at these values.';
@@ -67522,26 +68332,31 @@ function appendCorners(list, { trace, sketch, corners }, named) {
     }
   }
   if (sketch.unityGain && trace.key === 'transfer') {
-    list.append(el('li', {}, [mathElement(`\\omega_{u} \\approx ${formatNumber(sketch.unityGain.w)}\\,g/C,\\ \\text{phase there } ${Math.round(sketch.unityGain.phase)}\\text{°}`)]));
+    list.append(el('li', {}, [mathElement(`${gOverC() ? 'f' : '\\omega'}_{u} \\approx ${where(sketch.unityGain.w)},\\ \\text{phase there } ${Math.round(sketch.unityGain.phase)}\\text{°}`)]));
   }
 }
 
-// Annotate graph puts the phase on the drawing too, as a plot of its own;
-// the asymptotes go on the graph and with it.
+// Annotate puts the phase under the magnitude, one frequency axis for both
+// (with phase, the default); the asymptotes go on the graph and with it.
 const graphChoice = {
-  phase: false,
+  phase: true,
   get asymptotes() { return asymptotesShown(); },
   set asymptotes(on) { showAsymptotes(on); },
 };
 
-/** The graph on the drawing: its magnitude, and with `phase` its phase. */
-function annotateGraph({ phase = graphChoice.phase, magnitude = true } = {}) {
+/** The graph on the drawing: its magnitude, with `phase` over its phase
+ *  in one plot (plot-panes.js magnitudeOverPhase). */
+function annotateGraph({ phase = graphChoice.phase } = {}) {
   const sketches = shownSketches();
   const traces = sketches.map(({ trace }) => trace);
-  for (const quantity of [...(magnitude ? ['magnitude'] : []), ...(phase ? ['phase'] : [])]) {
-    const plot = responsePlotOf(sketches, quantity);
-    if (plot) placeResponsePlot(plot, traces, { source: 'small-signal', view: graphs?.[quantity]?.zoom() });
-  }
+  const plot = bodePlotOf(sketches, { phase });
+  if (plot) placeResponsePlot(plot, traces, { source: 'small-signal', view: graphs?.magnitude?.zoom() });
+}
+
+/** The Bode plot of `sketches`: the magnitude, with `phase` over the phase. */
+function bodePlotOf(sketches, { phase = true, asymptotes = asymptotesShown() } = {}) {
+  const magnitude = responsePlotOf(sketches, 'magnitude', { asymptotes });
+  return phase ? magnitudeOverPhase(magnitude, responsePlotOf(sketches, 'phase', { asymptotes })) : magnitude;
 }
 
 
@@ -67554,7 +68369,9 @@ function bodePlotUpdate(plot) {
   const sketches = (matched || []).map((trace) => ({ trace, ...(sketchOf(trace) || {}) }));
   if (!matched || sketches.some((entry) => !entry.sketch)) return { error: 'its traces are no longer on the graph' };
   // Its asymptotes stay as they were drawn, on or off.
-  const next = responsePlotOf(sketches, plot.quantity === 'phase' ? 'phase' : 'magnitude', { asymptotes: plot.traces.some((trace) => trace.asymptote) });
+  const asymptotes = plot.traces.some((trace) => trace.asymptote);
+  const next = plot.traces.some((trace) => trace.phaseOf !== undefined) ? bodePlotOf(sketches, { asymptotes })
+    : responsePlotOf(sketches, plot.quantity === 'phase' ? 'phase' : 'magnitude', { asymptotes });
   return next ? { plot: next, shown: matched } : { error: 'its traces are no longer on the graph' };
 }
 
@@ -67609,6 +68426,7 @@ function renderValues({ force = false } = {}) {
     .sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) || a.name.localeCompare(b.name, undefined, { numeric: true }));
   const key = `${parasitic}\n${own.map((parameter) => parameter.name).join('\n')}`;
   const rows = valuesEl.querySelector('.bode-value-rows');
+  unitsRow?.show();
   if (!force && key === shownRows && rows.children.length) return;
   shownRows = key;
   const changed = () => { saveRatios(); renderPlots(); };
@@ -67640,6 +68458,46 @@ function renderValues({ force = false } = {}) {
   );
 }
 
+/** What one unit of g and of C stand for (`100u`, `1p`; S and F may
+ *  follow): both given, the plots read in hertz; both empty, in g/C. */
+function unitFields() {
+  const field = (key, name, unit) => el('input', { type: 'text', class: 'bode-unit-value', 'data-unit': key, size: '7', spellcheck: 'false', 'aria-label': name, title: `${name}, in ${unit}`, placeholder: key === 'g' ? '100µ' : '1p' });
+  const g = field('g', '1 g', 'S');
+  const c = field('c', '1 C', 'F');
+  const row = el('div', { class: 'bode-units', role: 'group', 'aria-label': 'Units' }, [
+    el('span', { class: 'bode-units-name', text: 'Units' }),
+    el('label', {}, ['1 g = ', g, ' S']),
+    el('label', {}, ['1 C = ', c, ' F']),
+  ]);
+  const read = (input, unit) => {
+    const text = input.value.trim().replace(new RegExp(`${unit}$`, 'i'), '').replace('µ', 'u').trim();
+    return text ? valueNumber(text) : null;
+  };
+  const apply = () => {
+    const values = [read(g, 'S'), read(c, 'F')];
+    const bad = values.map((v) => v !== null && !(v > 0));
+    [g, c].forEach((input, i) => input.toggleAttribute('aria-invalid', bad[i] || (values[i] === null && values[1 - i] !== null)));
+    if (bad.some(Boolean) || (values[0] === null) !== (values[1] === null)) return;
+    const units = values[0] === null ? null : { g: values[0], c: values[1] };
+    const before = bodeUnits(editor.circuit);
+    if (JSON.stringify(before) === JSON.stringify(units)) return;
+    writeValues(units);
+    markSettingsChanged();
+    renderPlots();
+  };
+  for (const input of [g, c]) input.addEventListener('change', apply);
+  /** Show the design's units in the fields. */
+  row.show = () => {
+    const units = bodeUnits(editor.circuit);
+    g.value = units ? siResult(units.g) || String(units.g) : '';
+    c.value = units ? siResult(units.c) || String(units.c) : '';
+    for (const input of [g, c]) input.removeAttribute('aria-invalid');
+  };
+  unitsRow = row;
+  return row;
+}
+let unitsRow = null;
+
 // ----- the analysis window's side ------------------------------------------------------
 
 /**
@@ -67651,10 +68509,14 @@ function renderBode(report) {
   if (report && report !== latest) {
     latest = report;
     loadRatios();
-    // The first transfer function asked for goes on the graph (the voltage
-    // gain when none can be plotted: a current into a gate), with the loop gain.
-    const first = [...requestedKeys(report), 'transfer'].find((key) => plottable(report, key));
-    for (const key of [first, 'loop']) if (key && plottable(report, key)) addTrace(report, key);
+    // With a loop break, its loop gain goes on the graph; else the first
+    // transfer function asked for (the voltage gain when none can be
+    // plotted: a current into a gate). The others are a button away; those
+    // on the graph already take this Derive.
+    const keys = [...new Set([...requestedKeys(report), 'transfer', 'output', 'input', 'loop'])].filter((key) => plottable(report, key));
+    for (const key of keys) if (traces.some((trace) => trace.id === traceOf(report, key).id)) addTrace(report, key);
+    const first = keys.includes('loop') ? 'loop' : [...requestedKeys(report), 'transfer'].find((key) => keys.includes(key));
+    if (first) addTrace(report, first);
     renderValues({ force: true });
     renderPlots();
     if (traces.length) offerPlots();
@@ -67686,22 +68548,23 @@ function installBodeUi() {
   registerPlotUpdater('small-signal', bodePlotUpdate);
   // The graph, in the analysis window's Annotate menu.
   registerAnnotations('circuit', () => [
-    { label: 'Bode magnitude', identity: { kind: 'plot', source: 'small-signal', key: /^response::/ }, available: shownTraces().length > 0, run: () => annotateGraph({ phase: false }) },
-    { label: 'Bode phase', identity: { kind: 'plot', source: 'small-signal', key: /^response:phase:/ }, available: shownTraces().length > 0, run: () => annotateGraph({ phase: true, magnitude: false }) },
+    { label: 'Bode plot', identity: { kind: 'plot', source: 'small-signal', key: /^response::/ }, available: shownTraces().length > 0, run: () => annotateGraph({ phase: true }) },
   ]);
   const result = document.getElementById('analysis-result');
   if (result && !document.getElementById('analysis-values')) {
     valuesEl = el('fieldset', { id: 'analysis-values', class: 'analysis-approximations bode-values', hidden: true }, [
       el('legend', { text: 'Values' }),
       el('div', { class: 'bode-value-rows' }),
-      el('p', { class: 'field-hint', text: 'The plots use these values with the exact model; the equations stay symbolic. gm starts at one unit g, capacitors at one unit C (output loads at 10), ro and resistors at gm·ro; frequency is in g/C.' }),
+      unitFields(),
+      el('p', { class: 'field-hint', text: 'The plots use these values with the exact model; the equations stay symbolic. gm starts at one unit g, capacitors at one unit C (output loads at 10), ro and resistors at gm·ro; frequency is in g/C, or in Hz once 1 g and 1 C are given.' }),
       el('div', { class: 'bode-values-actions' }, [
         el('button', {
           type: 'button',
           text: 'Reset values',
           onclick: () => {
             Object.assign(ratios, { intrinsicGain: DEFAULT_INTRINSIC_GAIN, parasiticRatio: DEFAULT_PARASITIC_RATIO, multipliers: {} });
-            editor.circuit.analysisValues.bode = null;
+            // The units are not values: they stay.
+            writeValues(bodeUnits(editor.circuit));
             markSettingsChanged();
             renderValues({ force: true });
             renderPlots();
@@ -71800,17 +72663,21 @@ __exports.chooseDataFile = chooseDataFile;
 __exports.openDataPlotDialog = openDataPlotDialog;
 __exports.openPlotSettings = openPlotSettings;
 __exports.installDataPlotUi = installDataPlotUi;
+__exports.placeWaveformPlot = placeWaveformPlot;
 let el; __bind(() => { ({ element: el } = __require("src/web/dom.js")); });
 let MAX_DATA_TRACES, SUGGESTED_POINTS, readTable, suggestedEvery, tableTraces; __bind(() => { ({ MAX_DATA_TRACES, SUGGESTED_POINTS, readTable, suggestedEvery, tableTraces } = __require("src/core/csv-data.js")); });
 let TRACE_COLORS; __bind(() => { ({ TRACE_COLORS } = __require("src/core/analysis/signal-flow.js")); });
-let appendPlotTraces, fileUnits, inPlotUnits, movePlotTrace, placeDataPlot, removePlotTrace, replaceDataPlotTraces, setDataPlotAxis, setPlotCurveColors, setPlotCursors, setPlotTrace, setPlotTracesShown, setDataPlotView, takesFileTraces; __bind(() => { ({ appendPlotTraces, fileUnits, inPlotUnits, movePlotTrace, placeDataPlot, removePlotTrace, replaceDataPlotTraces, setDataPlotAxis, setPlotCurveColors, setPlotCursors, setPlotTrace, setPlotTracesShown, setDataPlotView, takesFileTraces } = __require("src/core/data-plot.js")); });
+let appendPlotTraces, expressionPlot, expressionTrace, fileUnits, inPlotUnits, movePlotTrace, placeDataPlot, removePlotTrace, replaceDataPlotTraces, setDataPlotAxis, setPlotCurveColors, setPlotCursors, setPlotLayout, setPlotTrace, setPlotTracesShown, setDataPlotView, takesFileTraces; __bind(() => { ({ appendPlotTraces, expressionPlot, expressionTrace, fileUnits, inPlotUnits, movePlotTrace, placeDataPlot, removePlotTrace, replaceDataPlotTraces, setDataPlotAxis, setPlotCurveColors, setPlotCursors, setPlotLayout, setPlotTrace, setPlotTracesShown, setDataPlotView, takesFileTraces } = __require("src/core/data-plot.js")); });
 let texToMathML; __bind(() => { ({ texToMathML } = __require("src/core/render.js")); });
 let MAX_DATA_POINTS, MAX_PLOT_EXTRA, normalizePlot; __bind(() => { ({ MAX_DATA_POINTS, MAX_PLOT_EXTRA, normalizePlot } = __require("src/core/model.js")); });
 let COLOR_PALETTE; __bind(() => { ({ COLOR_PALETTE } = __require("src/core/style.js")); });
-let ownTraceCount, plotSpec; __bind(() => { ({ ownTraceCount, plotSpec } = __require("src/core/plot-spec.js")); });
+let ownTraceCount, paneSpecs, plotSpec; __bind(() => { ({ ownTraceCount, paneSpecs, plotSpec } = __require("src/core/plot-spec.js")); });
 let MAX_CURSOR_LABEL, MAX_PLOT_CURSORS, cursorCurves, cursorNumber, cursorReadings, cursorValue; __bind(() => { ({ MAX_CURSOR_LABEL, MAX_PLOT_CURSORS, cursorCurves, cursorNumber, cursorReadings, cursorValue } = __require("src/core/plot-cursors.js")); });
 let plainTex; __bind(() => { ({ plainTex } = __require("src/core/bode-figure.js")); });
-let createPlotView; __bind(() => { ({ createPlotView } = __require("src/web/plot-view.js")); });
+let createPaneGrid; __bind(() => { ({ createPaneGrid } = __require("src/web/plot-pane-grid.js")); });
+let expressionPoints, normalizeExpr; __bind(() => { ({ expressionPoints, normalizeExpr } = __require("src/core/expression-trace.js")); });
+let calculate; __bind(() => { ({ calculate } = __require("src/core/calculator.js")); });
+let compactLayout, paneLayout, paneOfTrace, placeTrace, remapCursorPanes, withPaneLayout; __bind(() => { ({ compactLayout, paneLayout, paneOfTrace, placeTrace, remapCursorPanes, withPaneLayout } = __require("src/core/plot-panes.js")); });
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
 let logLine; __bind(() => { ({ logLine } = __require("src/web/status-bar-ui.js")); });
 let canvasEl; __bind(() => { ({ canvasEl } = __require("src/web/elements.js")); });
@@ -71832,6 +72699,9 @@ let updatablePlot, updatePlot; __bind(() => { ({ updatablePlot, updatePlot } = _
  * dialog adds a file's traces to that plot (Add file…), the plot's own shown
  * with them, or replaces them (Replace file…).
  */
+
+
+
 
 
 
@@ -71877,6 +72747,8 @@ function chooseDataFile(target = null, mode = 'replace') {
 }
 
 const SCALES = [['linear', 'Linear'], ['log', 'Log']];
+/** How a trace is drawn (expression-trace.js TRACE_DRAWS). */
+const DRAWS = [['line', 'Line'], ['stairs', 'Stairs'], ['stems', 'Stems']];
 /** The markers' kinds: their button text and key. */
 const MARKERS = [['point', 'Point', 'm'], ['vertical', 'Vertical', 'v'], ['horizontal', 'Horizontal', 'h']];
 const MARKER_NAMES = { point: 'Point', vertical: 'Vertical', horizontal: 'Horizontal' };
@@ -71936,26 +72808,49 @@ function select(label, id, choices, value, onchange) {
 /**
  * The plot editor both dialogs show. `draft` is `{ x: { label, scale }, y:
  * { label, scale }, traces: [{ label, color, points, removed? }] }`, edited
- * in place. `onRemove(trace)` takes a trace off (by default it is marked
+ * in place, with `panes` and `share` (core/plot-panes.js: each pane's
+ * axes and zoom; `x` and `y` are the first pane's) and each trace's
+ * `pane`. `onRemove(trace)` takes a trace off (by default it is marked
  * removed); `onAxis(axis)` hears an axis edited by hand; `onMove()` hears
  * the traces reordered (by default only the draft is). A later trace draws
  * over an earlier one. `base`, an analysis plot, makes the draft's traces
  * those added to it from files: its axes are its own then, and it may keep
- * none. Returns its `parts`,
- * `show()` to draw the draft again (after it changed from outside: also
- * `refresh()` for the fields), `plot()` the plot it shows with its zoom,
- * and `dispose()`.
+ * none; its own traces are `draft.curves` (`{ id, label, color, on, pane }`),
+ * and the traces it does not list `draft.fixed` (`{ id, pane, phase }`, a
+ * Bode plot's phase with `phase`), which stay in their panes. A trace's handle
+ * drags it into a pane, or to a side of one for a pane of its own.
+ * Returns its `parts`, `show()` to draw the draft again (after it changed
+ * from outside: also `refresh()` for the fields), `plot()` the plot it
+ * shows with its zoom, `layout()` its panes as shown, and `dispose()`.
  */
 function plotEditor(draft, { onRemove = null, onAxis = () => {}, onMove = null, base = null } = {}) {
   draft.cursors ||= [];
-  const view = createPlotView({ height: 260, wheel: 'always', className: 'data-plot-view', onCursors: (next) => { draft.cursors = next; show(); refreshCursors(); } });
+  draft.panes ||= [{ row: 0, col: 0, ...(base ? {} : { x: draft.x, y: draft.y }) }];
+  draft.share ||= { x: false, y: false };
+  draft.fixed ||= [];
+  const grid = createPaneGrid({ height: 260, className: 'data-plot-view', onCursors: (next) => { draft.cursors = next; show(); refreshCursors(); } });
   const shown = () => draft.traces.filter((t) => !t.removed);
-  const traces = () => shown().map(({ label, color, points }) => ({ label, color, points }));
+  const traces = () => shown().map(({ label, color, points, draw, expr }) => ({ label, color, points, ...(draw && draw !== 'line' ? { draw } : {}), ...(expr ? { expr } : {}) }));
+  // The trace picked in the list (click it): Alt+arrows move it between subplots.
+  let picked = null;
   // A point marker names its trace by id (plot-spec.js): the plot's own
   // traces first, then these. Moved or removed, the markers follow.
   const firstId = () => (base ? ownTraceCount(base) : 0);
   const traceKey = (t) => (t.index !== undefined ? `o${t.index}` : `c${t.column}`);
   const traceIds = () => new Map(shown().map((t, i) => [traceKey(t), firstId() + i]));
+  // Every trace with its id now: the plot's own, a Bode plot's phases, the draft's.
+  const members = () => [...(draft.curves || []).map((c) => [c, c.id]), ...draft.fixed.map((t) => [t, t.id]), ...shown().map((t, i) => [t, firstId() + i])];
+  // The panes as the draft has them, each with its traces' ids.
+  const layoutNow = () => ({ panes: draft.panes.map((pane, k) => ({ ...pane, traces: members().filter(([t]) => (t.pane || 0) === k).map(([, id]) => id) })), share: { ...draft.share } });
+  /** The draft's panes as `layout` (compacted) has them. */
+  const relayout = (layout) => {
+    const { layout: tidy, order } = compactLayout(layout);
+    for (const [t, id] of members()) t.pane = paneOfTrace(tidy, id);
+    draft.panes = tidy.panes.map(({ traces: _traces, ...pane }) => pane);
+    draft.share = { ...tidy.share };
+    draft.cursors = remapCursorPanes(draft.cursors, order);
+    if (!base) { draft.x = draft.panes[0].x; draft.y = draft.panes[0].y; }
+  };
   const keepCursors = (change) => {
     const before = traceIds();
     change();
@@ -71970,28 +72865,94 @@ function plotEditor(draft, { onRemove = null, onAxis = () => {}, onMove = null, 
     refreshCursors();
   };
   // A response plot's own curves as the draft shows or hides them.
-  const withShown = (plot) => (draft.curves ? { ...plot, traces: plot.traces.map(({ hidden: _hidden, ...trace }, i) => ({ ...trace, color: draft.curves[i]?.color || trace.color, ...(draft.curves[i]?.on === false ? { hidden: true } : {}) })) } : plot);
+  const responseCurves = () => base?.kind === 'response' && draft.curves;
+  const withShown = (plot) => (responseCurves() ? { ...plot, traces: plot.traces.map(({ hidden: _hidden, ...trace }, i) => {
+    const curve = draft.curves.find((c) => c.id === i);
+    return { ...trace, color: curve?.color || trace.color, ...(curve?.on === false ? { hidden: true } : {}) };
+  }) } : plot);
   const marked = () => ({ cursors: draft.cursors });
-  const bare = () => (base ? normalizePlot({ ...withShown(base), extra: traces(), ...marked() }) : normalizePlot({ kind: 'data', x: draft.x, y: draft.y, traces: traces(), ...marked() }));
+  const raw = () => (base ? { ...withShown(base), extra: traces(), ...marked() } : { kind: 'data', x: draft.x, y: draft.y, traces: traces(), ...marked() });
+  const bare = () => normalizePlot(withPaneLayout(raw(), layoutNow()));
   const show = ({ keepZoom = true } = {}) => {
-    const zoom = keepZoom ? view.zoom() : null;
+    relayout(layoutNow());
+    const zooms = keepZoom ? grid.zooms() : [];
     const plot = bare();
-    view.set(plot ? plotSpec(plot) : null);
-    if (zoom && plot) view.zoomTo(zoom);
+    const panes = plot ? paneSpecs(plot) : null;
+    grid.set(panes, plot?.cursors || []);
+    if (keepZoom && zooms.some(Boolean) && plot) grid.zoomTo(zooms);
+    shareRow.hidden = !panes || panes.panes.length < 2;
+    grid.highlight(picked && !picked.removed ? picked.pane || 0 : -1);
+    badges();
+    for (const axis of ['x', 'y']) shareRow.querySelector(`[data-share="${axis}"]`).checked = !!draft.share[axis];
   };
   const axes = el('div', { class: 'data-plot-columns' });
-  // A response plot's own curves and spectra, each shown or hidden.
-  const curveList = draft.curves ? el('div', { class: 'data-plot-traces data-plot-curves', role: 'group', 'aria-label': 'Curves' }, draft.curves.map((curve) => {
-    const check = el('input', { type: 'checkbox', 'aria-label': 'Show this curve', onchange: (ev) => { curve.on = ev.target.checked; show(); } });
-    check.checked = curve.on;
-    const name = el('span', { class: 'data-plot-curve-name' });
-    name.innerHTML = texToMathML(curve.label);
-    name.style.color = curve.color;
-    // The box shows or hides; the swatch picks the color, as a file trace's does.
-    const swatch = el('button', { type: 'button', class: 'swatch', style: `--swatch:${curve.color}`, title: 'Color', 'aria-label': 'Curve color', 'aria-haspopup': 'true', 'aria-expanded': 'false',
-      onclick: () => openPalette(swatch, curve.color, (value) => { curve.color = value; name.style.color = value; swatch.style.setProperty('--swatch', value); show(); }) });
-    return el('div', { class: 'data-plot-trace data-plot-curve' }, [check, swatch, name]);
-  })) : null;
+  // A trace's handle: dragged to a pane, or to a side of one.
+  const grip = (trace, name) => el('button', { type: 'button', class: 'data-plot-trace-grip', text: '⠿', title: 'Drag to a subplot (Alt+arrows)', 'aria-label': `Drag ${name} to a subplot`,
+    onpointerdown: (ev) => dragTrace(ev, trace, name) });
+  // Each row says its subplot, when there are several.
+  const badges = () => { for (const [item] of members()) item.badge?.replaceChildren(draft.panes.length > 1 ? String((item.pane || 0) + 1) : ''); };
+  // The subplot a row's trace is in, by number.
+  const badge = (trace) => (trace.badge = el('span', { class: 'data-plot-trace-pane', title: 'Subplot', 'aria-label': 'Subplot' }));
+  /** A row that picks its trace when clicked or focused. */
+  const rowOf = new Map();
+  const pickable = (trace, row) => {
+    const pick = () => {
+      if (picked === trace) return;
+      picked = trace;
+      for (const other of rowOf.values()) other.classList.remove('picked');
+      row.classList.add('picked');
+      grid.highlight(trace.pane || 0);
+    };
+    row.tabIndex = -1;
+    row.addEventListener('pointerdown', pick);
+    row.addEventListener('focusin', pick);
+    if (picked === trace) row.classList.add('picked');
+    rowOf.set(trace, row);
+    return row;
+  };
+  /** No trace picked (Escape, or a click away from the list and the plot). */
+  const unpick = () => {
+    if (!picked) return false;
+    picked = null;
+    for (const row of rowOf.values()) row.classList.remove('picked');
+    grid.highlight(-1);
+    return true;
+  };
+  const away = (ev) => {
+    if (picked && ![...rowOf.values(), grid.el].some((part) => part.contains(ev.target)) && !ev.target.closest?.('.data-plot-swatches')) unpick();
+  };
+  document.addEventListener('pointerdown', away, true);
+  // The control focused in a row, found again once the rows are drawn anew
+  // (a move, a reorder): the same one of the same trace, or its row.
+  const controlsOf = (row) => [...row.querySelectorAll('button, input, select')];
+  const keepFocus = () => {
+    const active = document.activeElement;
+    const trace = [...rowOf].find(([, row]) => row.contains(active))?.[0];
+    const at = trace ? controlsOf(rowOf.get(trace)).indexOf(active) : -1;
+    return () => {
+      const row = trace && rowOf.get(trace);
+      if (!row?.isConnected) return;
+      const control = controlsOf(row)[at];
+      (control && !control.disabled ? control : row).focus();
+    };
+  };
+  const curveList = draft.curves ? el('div', { class: 'data-plot-traces data-plot-curves', role: 'group', 'aria-label': 'Curves' }) : null;
+  const drawCurves = () => {
+    if (!curveList) return;
+    const respond = !!responseCurves();
+    curveList.replaceChildren(...draft.curves.map((curve) => {
+      const name = el('span', { class: 'data-plot-curve-name' });
+      name.innerHTML = texToMathML(curve.label);
+      name.style.color = curve.color;
+      if (!respond) return pickable(curve, el('div', { class: 'data-plot-trace data-plot-curve', tabindex: '-1' }, [grip(curve, plainTex(curve.label)), badge(curve), name]));
+      // The box shows or hides; the swatch picks the color, as a file trace's does.
+      const check = el('input', { type: 'checkbox', 'aria-label': 'Show this curve', onchange: (ev) => { curve.on = ev.target.checked; show(); } });
+      check.checked = curve.on;
+      const swatch = el('button', { type: 'button', class: 'swatch', style: `--swatch:${curve.color}`, title: 'Color', 'aria-label': 'Curve color', 'aria-haspopup': 'true', 'aria-expanded': 'false',
+        onclick: () => openPalette(swatch, curve.color, (value) => { curve.color = value; name.style.color = value; swatch.style.setProperty('--swatch', value); show(); }) });
+      return pickable(curve, el('div', { class: 'data-plot-trace data-plot-curve', tabindex: '-1' }, [grip(curve, plainTex(curve.label)), badge(curve), check, swatch, name]));
+    }));
+  };
   const traceList = el('div', { class: 'data-plot-traces', role: 'group', 'aria-label': 'Traces' });
   const axisFields = (axis) => el('fieldset', { class: 'data-plot-axis' }, [
     el('legend', { text: axis === 'x' ? 'X axis' : 'Y axis' }),
@@ -72001,8 +72962,29 @@ function plotEditor(draft, { onRemove = null, onAxis = () => {}, onMove = null, 
       el('select', { 'data-axis-scale': axis, onchange: (ev) => { draft[axis].scale = ev.target.value; onAxis(axis); show({ keepZoom: false }); } },
         SCALES.map(([v, t]) => el('option', { value: v, text: t, selected: draft[axis].scale === v })))]),
   ]);
+  // Several panes: a row of axes each, a shared axis's on the first only.
+  const paneAxes = () => el('div', { class: 'data-plot-pane-axes', role: 'group', 'aria-label': 'Subplot axes' }, [
+    el('span'), el('span', { class: 'data-plot-pane-head', text: 'X name' }), el('span', { class: 'data-plot-pane-head', text: 'X scale' }), el('span', { class: 'data-plot-pane-head', text: 'Y name' }), el('span', { class: 'data-plot-pane-head', text: 'Y scale' }),
+    ...draft.panes.flatMap((pane, k) => [
+      el('span', { class: 'data-plot-pane-name', text: `Subplot ${k + 1}` }),
+      ...['x', 'y'].flatMap((axis) => (draft.share[axis] && k > 0 ? [el('span', { class: 'field-hint', text: 'shared' }), el('span')] : [
+        el('input', { type: 'text', value: pane[axis].label, 'data-axis-label': axis, 'data-pane': String(k), 'aria-label': `Subplot ${k + 1} ${axis} axis name`, spellcheck: 'false',
+          oninput: (ev) => { pane[axis] = { ...pane[axis], label: ev.target.value }; if (k === 0) { draft[axis] = pane[axis]; onAxis(axis); } show(); } }),
+        el('select', { 'data-axis-scale': axis, 'data-pane': String(k), 'aria-label': `Subplot ${k + 1} ${axis} axis scale`,
+          onchange: (ev) => { pane[axis] = { ...pane[axis], scale: ev.target.value }; if (k === 0) { draft[axis] = pane[axis]; onAxis(axis); } show({ keepZoom: false }); } },
+        SCALES.map(([v, t]) => el('option', { value: v, text: t, selected: pane[axis].scale === v }))),
+      ])),
+    ]),
+  ]);
+  const shareRow = el('div', { class: 'data-plot-share', hidden: true }, [['x', 'Share x'], ['y', 'Share y']].map(([axis, text]) => el('label', { class: 'data-plot-check' }, [
+    el('input', { type: 'checkbox', 'data-share': axis, onchange: (ev) => { draft.share[axis] = ev.target.checked; refresh(); show({ keepZoom: false }); } }),
+    ` ${text}`,
+  ])));
   const refresh = () => {
-    axes.replaceChildren(...(base ? [] : [axisFields('x'), axisFields('y')]));
+    const refocus = keepFocus();
+    rowOf.clear();
+    axes.replaceChildren(...(base ? [] : draft.panes.length > 1 ? [paneAxes()] : [axisFields('x'), axisFields('y')]));
+    drawCurves();
     const left = shown().length + (base ? 1 : 0);
     const visible = shown();
     // Swap with the next visible trace up or down the list.
@@ -72018,20 +73000,122 @@ function plotEditor(draft, { onRemove = null, onAxis = () => {}, onMove = null, 
     };
     if (base && !visible.length) {
       traceList.replaceChildren(el('p', { class: 'field-hint', text: 'No traces from files. Add file… adds them.' }));
+      badges();
+      refocus();
       return;
     }
     traceList.replaceChildren(...visible.map((trace, i) => {
-      return el('div', { class: 'data-plot-trace' }, [
+      const row = el('div', { class: 'data-plot-trace' }, [
+        grip(trace, trace.label),
+        badge(trace),
         el('button', { type: 'button', class: 'data-plot-trace-move', text: '↑', title: 'Move up', 'aria-label': `Move ${trace.label} up`, disabled: i === 0, onclick: () => move(trace, -1) }),
         el('button', { type: 'button', class: 'data-plot-trace-move', text: '↓', title: 'Move down', 'aria-label': `Move ${trace.label} down`, disabled: i === visible.length - 1, onclick: () => move(trace, 1) }),
         el('button', { type: 'button', class: 'swatch', style: `--swatch:${trace.color}`, title: 'Color', 'aria-label': `${trace.label}: color`, 'aria-haspopup': 'true', 'aria-expanded': 'false',
           onclick: (ev) => openPalette(ev.currentTarget, trace.color, (value) => { trace.color = value; refresh(); show(); }) }),
         el('input', { type: 'text', value: trace.label, 'aria-label': 'Trace name', spellcheck: 'false', oninput: (ev) => { trace.label = ev.target.value; show(); } }),
+        el('select', { class: 'data-plot-trace-draw', 'aria-label': `${trace.label}: draw as`, title: 'Draw as', onchange: (ev) => { trace.draw = ev.target.value; show(); } },
+          DRAWS.map(([v, t]) => el('option', { value: v, text: t, selected: (trace.draw || 'line') === v }))),
         el('button', { type: 'button', class: 'data-plot-trace-remove', text: '×', title: 'Remove', 'aria-label': `Remove ${trace.label}`, disabled: left < 2,
           onclick: () => keepCursors(() => { if (onRemove) onRemove(trace); else { trace.removed = true; refresh(); show(); } }) }),
       ]);
+      return pickable(trace, trace.expr ? el('div', { class: 'data-plot-trace-group' }, [row, expressionFields(trace)]) : row);
     }));
+    badges();
+    refocus();
   };
+  /** An expression's fields under its trace's row: y = EXPR from A to B,
+   *  every TS when sampled; each change draws it again (or says why not). */
+  function expressionFields(trace) {
+    const status = el('span', { class: 'data-plot-expr-status', 'aria-live': 'polite' });
+    const redraw = (change) => {
+      const next = { ...trace.expr, ...change };
+      try {
+        trace.points = expressionPoints(next);
+        trace.expr = normalizeExpr(next);
+        status.textContent = '';
+        status.removeAttribute('role');
+        show();
+      } catch (error) {
+        status.textContent = error.message;
+      }
+    };
+    const number = (text) => (String(text).trim() === '' ? NaN : calculate(text).value);
+    const numberField = (key, label, size = '6') => el('input', { type: 'text', class: 'data-plot-expr-number', size, value: trace.expr[key] === undefined ? '' : cursorNumber(trace.expr[key]), 'aria-label': label, spellcheck: 'false',
+      onchange: (ev) => {
+        let value;
+        try { value = number(ev.target.value); } catch (error) { status.textContent = error.message; return; }
+        if (key === 'every') { const { every: _every, ...rest } = trace.expr; trace.expr = rest; if (Number.isFinite(value)) redraw({ every: value }); else redraw({}); return; }
+        redraw({ [key]: value });
+      } });
+    return el('div', { class: 'data-plot-expr' }, [
+      el('span', { class: 'data-plot-expr-label', text: 'y =' }),
+      el('input', { type: 'text', class: 'data-plot-expr-text', value: trace.expr.text, 'aria-label': `${trace.label}: expression`, spellcheck: 'false', onchange: (ev) => redraw({ text: ev.target.value }) }),
+      el('span', { text: 'x from' }), numberField('from', 'From'),
+      el('span', { text: 'to' }), numberField('to', 'To'),
+      el('span', { text: 'every' }), numberField('every', 'Sample every', '5'),
+      status,
+    ]);
+  }
+  /** The picked trace moved toward `side` (Alt+arrows): into the subplot
+   *  there, or a new one on that side. Returns whether a trace was picked. */
+  function movePicked(side) {
+    if (!picked || picked.removed || !members().some(([t]) => t === picked)) return false;
+    const layout = layoutNow();
+    const k = picked.pane || 0;
+    const { row, col } = layout.panes[k];
+    const step = { above: [-1, 0], below: [1, 0], left: [0, -1], right: [0, 1] }[side];
+    const there = layout.panes.findIndex((p) => p.row === row + step[0] && p.col === col + step[1]);
+    const id = members().find(([t]) => t === picked)[1];
+    if (there >= 0 && draft.fixed.some((t) => t.phase && (t.pane || 0) === there)) { logLine('a phase subplot takes no other trace', 'error'); return true; }
+    try {
+      relayout(there >= 0 ? placeTrace(layout, id, there, 'into').layout : placeTrace(layout, id, k, side, { yLabel: base ? null : plainTex(picked.label) }).layout);
+    } catch (error) {
+      logLine(error.message, 'error');
+      return true;
+    }
+    refresh();
+    show({ keepZoom: false });
+    return true;
+  }
+  /** A trace dragged by its handle: shaded where it would go, moved there when let go. */
+  function dragTrace(ev, trace, name) {
+    if (ev.button !== 0) return;
+    ev.preventDefault();
+    const handle = ev.currentTarget;
+    handle.setPointerCapture(ev.pointerId);
+    const ghost = el('div', { class: 'plot-pane-ghost', text: plainTex(name) || 'Trace' });
+    document.body.append(ghost);
+    // A Bode plot's phase pane takes no magnitude into it.
+    const phasePanes = new Set(draft.fixed.filter((t) => t.phase).map((t) => t.pane || 0));
+    const accept = (index, side) => side !== 'into' || ((trace.pane || 0) !== index && !phasePanes.has(index));
+    let drop = null;
+    const moveTo = (e) => {
+      Object.assign(ghost.style, { left: `${e.clientX + 12}px`, top: `${e.clientY + 8}px` });
+      drop = grid.dropAt(e.clientX, e.clientY, accept);
+      grid.showDrop(drop);
+    };
+    moveTo(ev);
+    const end = (e) => {
+      handle.removeEventListener('pointermove', moveTo);
+      handle.removeEventListener('pointerup', end);
+      handle.removeEventListener('pointercancel', end);
+      ghost.remove();
+      grid.showDrop(null);
+      if (e.type !== 'pointerup' || !drop) return;
+      const id = members().find(([t]) => t === trace)?.[1];
+      try {
+        relayout(placeTrace(layoutNow(), id, drop.index, drop.side, { yLabel: base ? null : plainTex(trace.label) }).layout);
+      } catch (error) {
+        logLine(error.message, 'error');
+        return;
+      }
+      refresh();
+      show({ keepZoom: false });
+    };
+    handle.addEventListener('pointermove', moveTo);
+    handle.addEventListener('pointerup', end);
+    handle.addEventListener('pointercancel', end);
+  }
   // The markers: added by their buttons or keys, dragged on the plot, a
   // line's place typed.
   const cursorList = el('div', { class: 'data-plot-traces data-plot-markers', role: 'group', 'aria-label': 'Markers' });
@@ -72041,14 +73125,16 @@ function plotEditor(draft, { onRemove = null, onAxis = () => {}, onMove = null, 
   ]);
   const add = (kind) => {
     if (draft.cursors.length >= MAX_PLOT_CURSORS) return;
-    if (!view.addCursor(kind)) logLine('no trace to put a point marker on', 'error');
+    if (!grid.addCursor(kind)) logLine('no trace to put a point marker on', 'error');
   };
   const setCursor = (i, next) => { draft.cursors = draft.cursors.map((c, k) => (k === i ? next : c)); show(); };
   function refreshCursors() {
     for (const button of addButtons) button.disabled = draft.cursors.length >= MAX_PLOT_CURSORS;
-    const spec = view.spec();
+    const plot = bare();
+    const spec = plot ? plotSpec(plot) : null;
     const curves = spec ? cursorCurves(spec) : [];
-    const readings = new Map((spec ? cursorReadings(spec) : []).map((r) => [r.index, r]));
+    // Each marker read in its own pane.
+    const readings = new Map((plot ? paneSpecs(plot).panes : []).flatMap((pane) => cursorReadings(pane.spec).map((r) => [pane.cursors[r.index], r])));
     cursorList.replaceChildren(...draft.cursors.map((cursor, i) => {
       const axis = cursor.kind === 'horizontal' ? 'y' : 'x';
       const field = el('input', { type: 'text', class: 'data-plot-marker-value', value: cursorNumber(cursor[axis]), 'aria-label': `${MARKER_NAMES[cursor.kind]} marker ${axis}`, spellcheck: 'false',
@@ -72075,30 +73161,84 @@ function plotEditor(draft, { onRemove = null, onAxis = () => {}, onMove = null, 
   }
   /** M, V, and H add a marker, unless a field is being typed in. */
   const key = (ev) => {
+    // Escape lets go of the picked trace first (as on the drawing a selection).
+    if (ev.key === 'Escape' && !ev.defaultPrevented && unpick()) {
+      ev.preventDefault();
+      return;
+    }
+    // Alt+arrows move the picked trace, from a field too.
+    const side = ev.altKey && !ev.ctrlKey && !ev.metaKey && { ArrowUp: 'above', ArrowDown: 'below', ArrowLeft: 'left', ArrowRight: 'right' }[ev.key];
+    if (side) {
+      ev.preventDefault();
+      if (!movePicked(side)) logLine('click a trace in the list first', 'error');
+      return;
+    }
     if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.target.closest?.('input[type=text], input[type=number], textarea, select')) return;
     const marker = MARKERS.find(([, , k]) => k === ev.key.toLowerCase());
     if (!marker) return;
     ev.preventDefault();
     add(marker[0]);
   };
+  /** The panes as shown, each with its zoom. */
+  const layout = () => {
+    const zooms = grid.zooms();
+    const now = layoutNow();
+    return { ...now, panes: now.panes.map(({ view: _view, ...pane }, k) => ({ ...pane, ...(zooms[k] ? { view: zooms[k] } : {}) })) };
+  };
   refresh();
   return {
-    parts: [view.el, el('p', { class: 'field-hint', text: 'Drag pans, right-drag zooms to a box, the wheel zooms, double-click fits. The plot on the drawing keeps this zoom. A trace lower in the list draws on top.' }), axes, ...(curveList ? [curveList] : []), traceList, markerBar, cursorList],
+    parts: [grid.el, shareRow, el('p', { class: 'field-hint', text: 'Drag pans, right-drag zooms to a box, the wheel zooms, double-click fits. The plot on the drawing keeps this zoom. A trace lower in the list draws on top. Drag a trace by ⠿ to a side of a subplot for a subplot of its own, or onto one to move it there; or click it and press Alt+arrows.' }), axes, ...(curveList ? [curveList] : []), traceList, markerBar, cursorList],
     show: (options) => { show(options); refreshCursors(); },
     refresh,
     key,
     /** The markers as edited. */
     cursors: () => draft.cursors,
-    zoomTo: (range) => view.zoomTo(range),
-    zoom: () => view.zoom(),
+    /** Zoom to `range` ({ x?, y? }), or each pane as the plot `plot` keeps it. */
+    zoomTo: (range) => grid.zoomTo([range]),
+    zoomPanes: (plot) => grid.zoomTo(paneLayout(plot).panes.map((pane) => pane.view || null)),
+    zoom: () => grid.zooms()[0] || null,
+    layout,
+    /** A new expression's trace, last in the list (its fields under it). */
+    addExpression() {
+      const xs = shown().flatMap((t) => t.points.map((p) => p[0]));
+      const range = xs.length ? [Math.min(...xs), Math.max(...xs)] : [0, 1];
+      const expr = normalizeExpr({ text: 'sin(2pi x)', from: range[0], to: range[1] }) || normalizeExpr({ text: 'sin(2pi x)', from: 0, to: 1 });
+      const taken = new Set([...shown(), ...(draft.curves || [])].map((t) => t.color));
+      const trace = { label: 'sin(2pi x)', color: TRACE_COLORS.find((c) => !taken.has(c)) || TRACE_COLORS[0], points: expressionPoints(expr), expr, removed: false, column: `expr${Date.now()}` };
+      draft.traces.push(trace);
+      picked = trace;
+      refresh();
+      show();
+      return trace;
+    },
     /** The plot as shown, zoomed as shown (a zoom a log axis cannot show left out). */
     plot(extra = {}) {
-      const zoom = view.zoom();
-      return normalizePlot({ ...bare(), ...extra, ...(zoom ? { view: zoom } : {}) });
+      return normalizePlot({ ...withPaneLayout(raw(), layout()), ...extra });
     },
-    dispose: () => view.dispose(),
+    dispose: () => { document.removeEventListener('pointerdown', away, true); grid.dispose(); },
   };
 }
+
+/** The draft of `plot`'s panes: `draft.panes` and `draft.share`, each of
+ *  `members` ([item, id]) given its `pane`, the plot's own traces not
+ *  among them `draft.fixed` (a Bode plot's phase with `phase`). */
+function draftPanes(draft, plot, members) {
+  const layout = paneLayout(plot);
+  // Copies: the draft is edited in place, the plot only by Apply.
+  draft.panes = layout.panes.map(({ traces: _traces, ...pane }) => structuredClone(pane));
+  draft.share = { ...layout.share };
+  if (plot.kind === 'data') { draft.x = draft.panes[0].x; draft.y = draft.panes[0].y; }
+  const listed = new Set(members.map(([, id]) => id));
+  draft.fixed = Array.from({ length: plot.kind === 'data' ? 0 : ownTraceCount(plot) }, (_, id) => id).filter((id) => !listed.has(id))
+    .map((id) => ({ id, ...(plot.traces?.[id]?.phaseOf !== undefined ? { phase: true } : {}) }));
+  for (const [item, id] of [...members, ...draft.fixed.map((t) => [t, t.id])]) item.pane = paneOfTrace(layout, id);
+}
+
+/** The analysis plot's own traces the editor lists, to move between
+ *  panes (a response's also shown or hidden and colored): all but a Bode
+ *  plot's phases and a root locus's curve. */
+const ownCurves = (plot) => (plot.kind === 'data' || plot.kind === 'locus' ? null
+  : plot.traces.map((trace, id) => ({ id, label: trace.label, color: trace.color, on: !trace.hidden, phase: trace.phaseOf !== undefined })).filter((c) => !c.phase).map(({ phase: _phase, ...c }) => c));
 
 /** The edits the plot editor made to `box`'s own traces (`draft.traces`
  *  with an `index`) and axes, inside a commit. */
@@ -72106,7 +73246,7 @@ function applyDraft(circuit, box, draft) {
   // An analysis plot's axes are its own.
   if (box.plot.kind === 'data') for (const axis of ['x', 'y']) setDataPlotAxis(box, axis, { label: draft[axis].label, scale: draft[axis].scale });
   const own = draft.traces.filter((trace) => trace.index !== undefined);
-  for (const trace of own) if (!trace.removed) setPlotTrace(circuit, box, trace.index, { label: trace.label, color: trace.color });
+  for (const trace of own) if (!trace.removed) setPlotTrace(circuit, box, trace.index, { label: trace.label, color: trace.color, draw: trace.draw || 'line', ...(trace.expr ? { expr: trace.expr } : {}) });
   // Last first, so the indices still hold.
   for (const trace of [...own].sort((a, b) => b.index - a.index)) if (trace.removed) removePlotTrace(circuit, box, trace.index);
 }
@@ -72146,7 +73286,7 @@ const analysisBase = ({ extra: _extra, view: _view, ...rest }) => rest;
 
 /** The traces a plot's editor edits: a data plot's, or an analysis plot's added ones. */
 const editedTraces = (plot) => (plot.kind === 'data' ? plot.traces : plot.extra || [])
-  .map((trace, index) => ({ index, label: trace.label, color: trace.color, points: trace.points, removed: false }));
+  .map((trace, index) => ({ index, label: trace.label, color: trace.color, points: trace.points, removed: false, ...(trace.draw ? { draw: trace.draw } : {}), ...(trace.expr ? { expr: trace.expr } : {}) }));
 
 /** The dialog on `text` (the file `name`): Place puts its plot on the
  *  drawing, or into `target` -- its traces replaced, or with `mode` 'add'
@@ -72177,6 +73317,15 @@ function openDataPlotDialog(text, name, target = null, { mode = 'replace' } = {}
   const columns = el('div', { class: 'data-plot-columns' });
   const status = el('p', { class: 'field-hint', 'aria-live': 'polite' });
   const place = el('button', { type: 'button', class: 'primary-action', text: adding ? 'Add to plot' : target ? 'Read into plot' : 'Place' });
+  // Read into a plot, it starts from that plot's axes, panes, and zoom.
+  if (target?.plot?.kind === 'data') {
+    draft.x = { ...target.plot.x };
+    draft.y = { ...target.plot.y };
+    edited.x = true;
+    edited.y = true;
+  }
+  // Added to, its own traces keep their panes; the file's go in the first.
+  if (adding) draftPanes(draft, target.plot, own.map((t) => [t, (analysis ? ownTraceCount(target.plot) : 0) + t.index]));
   const plotEdit = plotEditor(draft, {
     base: analysis ? analysisBase(target.plot) : null,
     onAxis: (axis) => { edited[axis] = true; },
@@ -72318,6 +73467,7 @@ function openDataPlotDialog(text, name, target = null, { mode = 'replace' } = {}
     const plot = plotEdit.plot({ file: name, every });
     if (!plot) return;
     const zoom = plotEdit.zoom();
+    const layout = plotEdit.layout();
     const old = target ? editor.circuit.plotLegend(target).map((label) => label.bbox()) : [];
     dialog.close();
     let placed = null;
@@ -72330,6 +73480,7 @@ function openDataPlotDialog(text, name, target = null, { mode = 'replace' } = {}
         applyOrder(editor.circuit, target, draft, [...ownLeft(draft), ...fresh]);
         applyZoom(target, zoom);
         applyCursors(target, plotEdit);
+        setPlotLayout(target, layout);
         placed = { box: target, legend: editor.circuit.plotLegend(target) };
       } else if (target) {
         // Its axes, as edited here, and the zoom shown.
@@ -72337,6 +73488,7 @@ function openDataPlotDialog(text, name, target = null, { mode = 'replace' } = {}
         for (const axis of ['x', 'y']) setDataPlotAxis(target, axis, plot[axis]);
         for (const axis of ['x', 'y']) setDataPlotView(target, axis, plot.view?.[axis] || null);
         applyCursors(target, plotEdit);
+        setPlotLayout(target, layout);
         placed = { box: target, legend };
       } else placed = placeDataPlot(editor.circuit, plot);
     });
@@ -72352,13 +73504,6 @@ function openDataPlotDialog(text, name, target = null, { mode = 'replace' } = {}
     render();
   });
 
-  // Read into a plot, it starts from that plot's axes and zoom.
-  if (target?.plot?.kind === 'data') {
-    draft.x = { ...target.plot.x };
-    draft.y = { ...target.plot.y };
-    edited.x = true;
-    edited.y = true;
-  }
   const dialog = el('dialog', { class: 'confirm-dialog data-plot-dialog', 'aria-label': 'Data plot' });
   if (target?.plot) Object.assign(draft, { cursors: [...(target.plot.cursors || [])] });
   dialog.append(
@@ -72379,7 +73524,7 @@ function openDataPlotDialog(text, name, target = null, { mode = 'replace' } = {}
   document.body.append(dialog);
   dialog.showModal();
   update();
-  if (target?.plot?.view) plotEdit.zoomTo(target.plot.view);
+  if (target?.plot && (target.plot.kind === 'data' || adding)) plotEdit.zoomPanes(target.plot);
   place.focus();
 }
 
@@ -72403,8 +73548,10 @@ function openPlotSettings(box) {
   settingsOpen?.close();
   const id = box.id;
   const data = box.plot.kind === 'data';
-  const draft = { x: { ...box.plot.x }, y: { ...box.plot.y }, traces: editedTraces(box.plot), curves: box.plot.kind === 'response' ? box.plot.traces.map((trace) => ({ label: trace.label, color: trace.color, on: !trace.hidden })) : null,
+  const draft = { x: { ...box.plot.x }, y: { ...box.plot.y }, traces: editedTraces(box.plot), curves: ownCurves(box.plot),
     cursors: [...(box.plot.cursors || [])] };
+  const first = data ? 0 : ownTraceCount(box.plot);
+  draftPanes(draft, box.plot, [...(draft.curves || []).map((c) => [c, c.id]), ...draft.traces.map((t, i) => [t, first + i])]);
   const plotEdit = plotEditor(draft, { base: data ? null : analysisBase(box.plot) });
   // A sweep's own editor over the plot's: Sweep runs it again into the draft.
   const sweep = box.plot.sweep ? sweepSettings(() => box, draft, plotEdit) : null;
@@ -72415,21 +73562,27 @@ function openPlotSettings(box) {
     // Changed sweep fields sweep first; Apply follows once it is done.
     if (sweep?.editor.changed()) { sweep.applyAfter(apply); return; }
     const zoom = plotEdit.zoom();
+    const layout = plotEdit.layout();
     const old = editor.circuit.plotLegend(box).map((label) => label.bbox());
     const fresh = sweep?.fresh();
     if (!keepOpen) close();
     commit(() => {
-      if (draft.curves) {
-        setPlotCurveColors(editor.circuit, box, draft.curves.map((curve) => curve.color));
-        setPlotTracesShown(editor.circuit, box, draft.curves.map((curve) => curve.on));
+      if (draft.curves && box.plot.kind === 'response') {
+        const byId = (fn) => box.plot.traces.map((_, id) => { const curve = draft.curves.find((c) => c.id === id); return curve ? fn(curve) : undefined; });
+        setPlotCurveColors(editor.circuit, box, byId((curve) => curve.color));
+        setPlotTracesShown(editor.circuit, box, byId((curve) => curve.on));
       }
       if (fresh) sweep.write(editor.circuit);
       else {
         applyDraft(editor.circuit, box, draft);
-        applyOrder(editor.circuit, box, draft, ownLeft(draft));
+        // Expressions added here go on after the plot's own traces.
+        const added = draft.traces.filter((t) => t.index === undefined && !t.removed && t.expr);
+        if (added.length) appendPlotTraces(editor.circuit, box, added.map(({ label, color, points, draw, expr }) => ({ label, color, points, expr, ...(draw && draw !== 'line' ? { draw } : {}) })));
+        applyOrder(editor.circuit, box, draft, [...ownLeft(draft), ...added]);
       }
       applyZoom(box, zoom);
       applyCursors(box, plotEdit);
+      setPlotLayout(box, layout);
     });
     // Renamed entries are measured again: the column keeps its left edge and top.
     const legend = editor.circuit.plotLegend(box);
@@ -72438,6 +73591,8 @@ function openPlotSettings(box) {
     render();
   };
   const full = draft.traces.length >= (data ? MAX_DATA_TRACES : MAX_PLOT_EXTRA);
+  const expressionButton = el('button', { type: 'button', class: 'data-plot-add-expression', text: 'Add expression', title: 'Add a trace drawn from an expression in x', disabled: full || !!box.plot.sweep,
+    onclick: () => { plotEdit.addExpression(); expressionButton.disabled = draft.traces.filter((t) => !t.removed).length >= (data ? MAX_DATA_TRACES : MAX_PLOT_EXTRA); node.querySelector('.data-plot-trace-group:last-of-type .data-plot-expr-text')?.focus(); } });
   // An analysis's plot draws again at the numbers now, these edits applied first.
   // The window stays, showing the plot as updated (or as it was, the log
   // saying why: derive first).
@@ -72460,6 +73615,7 @@ function openPlotSettings(box) {
     el('div', { class: 'plot-settings-body' }, [...(sweep ? [sweep.editor.el] : []), ...plotEdit.parts]),
     el('div', { class: 'dialog-actions plot-settings-actions' }, [
       el('button', { type: 'button', class: 'data-plot-add', text: 'Add file…', title: 'Add traces from a file', disabled: full, onclick: () => { close(); chooseDataFile(box, 'add'); } }),
+      expressionButton,
       ...(data && !box.plot.sweep ? [el('button', { type: 'button', class: 'data-plot-reread', text: 'Replace file…', title: 'Replace the traces with a file\'s, keeping the plot\'s place, axes, and zoom', onclick: () => { close(); chooseDataFile(box); } })] : []),
       ...(update ? [update] : []),
       el('span', { class: 'dialog-actions-gap' }),
@@ -72482,8 +73638,8 @@ function openPlotSettings(box) {
   // Keys typed in it are its own; Escape closes it, but from a field or the palette.
   node.addEventListener('keydown', (event) => {
     event.stopPropagation();
-    if (event.key === 'Escape' && !event.defaultPrevented && !['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target.tagName)) { event.preventDefault(); close(); return; }
     plotEdit.key(event);
+    if (event.key === 'Escape' && !event.defaultPrevented && !['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target.tagName)) { event.preventDefault(); close(); }
   });
   canvasEl.closest('.canvas-pane').append(node);
   chrome = floatingWindow(node, { key: 'plot-settings', onClose: close, place: PLACE.topCenter, resizable: true, help: 'data-plot' });
@@ -72505,7 +73661,7 @@ function openPlotSettings(box) {
   });
   settingsOpen = { box, node, close, front: () => chrome.place() };
   plotEdit.show({ keepZoom: false });
-  if (box.plot.view) plotEdit.zoomTo(box.plot.view);
+  plotEdit.zoomPanes(box.plot);
   node.querySelector('input, select, button:not(.floating-window-close)')?.focus({ preventScroll: true });
 }
 
@@ -72596,6 +73752,20 @@ function installDataPlotUi() {
   // Another design: the plot settings of this one close.
   onDocumentShown(() => settingsOpen?.close());
   document.getElementById('btn-data-plot')?.addEventListener('click', () => chooseDataFile());
+  document.getElementById('btn-waveform-plot')?.addEventListener('click', () => placeWaveformPlot());
+}
+
+/** More → Waveform plot: a plot of one expression, sin(2pi x) over two
+ *  periods, placed and its settings opened to write the others. */
+function placeWaveformPlot() {
+  let placed = null;
+  commit(() => { placed = placeDataPlot(editor.circuit, expressionPlot([expressionTrace({ text: 'sin(2pi x)', from: 0, to: 2 })])); });
+  alignLabelColumn(placed.legend.map((label) => label.id), { left: Math.min(...placed.legend.map((l) => l.bbox().x)), top: Math.min(...placed.legend.map((l) => l.bbox().y)), gap: 0 });
+  setSelection([]);
+  setLabelSelection([placed.box.id]);
+  render();
+  logLine('placed a waveform plot: Add expression in its settings adds more');
+  openPlotSettings(placed.box);
 }
 
 };
@@ -76738,6 +77908,58 @@ function installFindReplace() {
 
 };
 
+__modules["src/web/find-scope.js"] = function (__require, __exports) {
+__exports.addFindScope = addFindScope;
+let openFind; __bind(() => { ({ openFind } = __require("src/web/find-replace-ui.js")); });
+/**
+ * Where Ctrl/Cmd+F goes: to the search of the part of the window that has
+ * the keyboard -- the notes' find bar in the notes window, Learn's search
+ * in Learn, the parts filter in the sizing window. A window or dialog
+ * names its own with `addFindScope(root, find)`; the one holding the focus
+ * (the innermost, when one is inside another) gets the key. A floating
+ * window with no search of its own passes it to the drawing's Find (the
+ * side panel); elsewhere -- the drawing, the Atlas -- the key goes on to
+ * their own handlers, as before.
+ */
+
+
+
+const scopes = [];
+let installed = false;
+
+const isFind = (ev) => (ev.ctrlKey || ev.metaKey) && !ev.shiftKey && !ev.altKey && ev.key.toLowerCase() === 'f';
+
+function onKey(ev) {
+  if (!isFind(ev) || ev.defaultPrevented) return;
+  const at = document.activeElement;
+  if (!at || at === document.body) return;
+  const holding = scopes.filter(({ root }) => root.isConnected && !root.hidden && root.contains(at));
+  // The innermost: no other one holding the focus inside it.
+  const scope = holding.find((s) => !holding.some((other) => other !== s && s.root.contains(other.root)));
+  if (scope) {
+    ev.preventDefault();
+    ev.stopPropagation();
+    scope.find();
+    return;
+  }
+  if (at.closest('.floating-window')) {
+    ev.preventDefault();
+    ev.stopPropagation();
+    openFind();
+  }
+}
+
+/** Ctrl/Cmd+F with the focus in `root` calls `find()`. */
+function addFindScope(root, find) {
+  scopes.push({ root, find });
+  if (installed) return;
+  installed = true;
+  // Before the windows' and the editor's own keys.
+  window.addEventListener('keydown', onKey, true);
+}
+
+};
+
 __modules["src/web/fit-area.js"] = function (__require, __exports) {
 __exports.fitArea = fitArea;
 __exports.fitPlacement = fitPlacement;
@@ -78586,8 +79808,10 @@ const GUIDES = Object.freeze([
       'Click **Derive**. The equations appear on the **Equations** tab.',
       'Open **Options** to choose other transfer functions, noise, or model simplifications, and click **Derive** again.',
       'Click **Plots** to see the Bode plot. Under **Values**, set the numbers that the plot uses.',
+      'To plot the loop gain, type where the loop breaks under **Options**, such as ``M1.g``, and click **Derive**. The loop gain goes on the graph in place of the voltage gain.',
+      'To read the plot in hertz, type what one g and one C stand for under **Units**, such as ``100u`` and ``1p``.',
     ],
-    keywords: 'gain transfer function impedance bode frequency response pole zero noise ac mna symbolic equation derive',
+    keywords: 'gain transfer function impedance bode frequency response pole zero noise ac mna symbolic equation derive loop gain phase margin hertz units',
     doc: 'symbolic-analysis.md',
   },
   {
@@ -78751,6 +79975,7 @@ const GUIDES = Object.freeze([
       'While writing, click **Table** and pick the columns and rows to put in an empty table.',
       'Paste cells copied from a spreadsheet, or lines of a CSV file, and choose **Table** to put them in as a table, or **Text** to keep them as they are.',
       'Click **Copy** to put the notes on the clipboard as plain Markdown.',
+      'Press `Ctrl/Cmd+F` in the notes to find text in them. Press `Enter` for the next match, and `Esc` to close the find bar.',
     ],
     sections: [
       {
@@ -78957,9 +80182,54 @@ const GUIDES = Object.freeze([
           'Every row of the file is plotted. For a large file, set **Every Nth row** to plot one row in N, the same rows for every trace. A trace keeps 20000 points at most.',
         ],
       },
+      {
+        title: 'Subplots',
+        items: [
+          'Drag a trace by its handle ⠿ to an edge of the plot to give it a subplot of its own on that side. Drop it in the middle of a subplot to move it there.',
+          'A subplot left without traces goes away.',
+          '**Share x** gives every subplot one x axis, numbered under the lowest subplot. **Share y** does the same for y, numbered left of the first subplot in each row.',
+          'Each subplot of a data plot has its own axis names and scales.',
+          'Click a trace in the list, then press Alt with an arrow key to move it into the subplot on that side, or into a new one there. It stays picked for the next move until you click elsewhere or press Escape. Each row and each subplot shows its subplot\'s number.',
+          'Any plot\'s settings split it this way, an analysis plot\'s too. A Bode plot is the magnitude over the phase with x shared.',
+        ],
+      },
     ],
     related: ['plots'],
-    keywords: 'data plot csv file column import simulation trace marker',
+    keywords: 'data plot csv file column import simulation trace marker subplot pane split share axis stack',
+    doc: 'figures.md',
+  },
+  {
+    id: 'waveform-plot',
+    title: 'Illustrate a waveform',
+    intro: 'A waveform plot draws expressions in x, such as a sinusoid, its samples, and its held value, to illustrate a signal rather than simulate one. It is a data plot, so it takes subplots, markers, and files too.',
+    steps: [
+      'Choose **Waveform plot** in the **More** menu. A plot of ``sin(2pi x)`` from 0 to 2 opens with its settings.',
+      'Under a trace, type its expression after **y =**, and the range of x after **x from** and **to**.',
+      'Click **Add expression** to add another trace, and type a sample period after **every** to draw the expression only at those x.',
+      'Choose how each trace is drawn: **Line**, **Stairs** to hold each value until the next, or **Stems** for samples.',
+      'Click **Apply** to draw the plot.',
+    ],
+    sections: [
+      {
+        title: 'Example: a sampled and held sinusoid',
+        items: [
+          'Keep the first trace, ``sin(2pi x)`` from 0 to 2, drawn as **Line**, and name it ``input``.',
+          'Add an expression ``sin(2pi x)``, type ``0.125`` after **every**, draw it as **Stems**, and name it ``samples``: eight samples a period.',
+          'Add the same expression with ``0.125`` after **every**, draw it as **Stairs**, and name it ``held``: the sample and hold output.',
+          'Click the held trace and press Alt with the down arrow key to give it a subplot of its own, then tick **Share x** so both subplots keep one time axis.',
+        ],
+      },
+      {
+        title: 'Expressions',
+        items: [
+          'An expression is the calculator\'s arithmetic in ``x`` (or ``t``), such as ``0.5 + 0.4 sin(2pi x)``.',
+          'The waveforms ``square(x)``, ``tri(x)``, and ``saw(x)`` repeat every 2π, as ``sin(x)`` does. ``step(x)`` is 1 from zero on, and ``ramp(x)`` rises from zero.',
+          'Write ``sin(2pi x)`` for one period per unit of x, and ``exp(-x) sin(2pi 4 x)`` for a decaying ring.',
+        ],
+      },
+    ],
+    related: ['data-plot', 'plots'],
+    keywords: 'waveform illustrate sketch expression sine sinusoid sample hold sampled stairs stems square triangle sawtooth ramp step signal',
     doc: 'figures.md',
   },
   {
@@ -79069,6 +80339,7 @@ __exports.renderHelpSearch = renderHelpSearch;
 __exports.showGuide = showGuide;
 __exports.showHelp = showHelp;
 __exports.installHelp = installHelp;
+let addFindScope; __bind(() => { ({ addFindScope } = __require("src/web/find-scope.js")); });
 let commandHelp; __bind(() => { ({ commandHelp } = __require("src/core/commands.js")); });
 let getSymbol, symbolTypeNames; __bind(() => { ({ getSymbol, symbolTypeNames } = __require("src/core/components/index.js")); });
 let symbolCategories; __bind(() => { ({ symbolCategories } = __require("src/core/components/categories.js")); });
@@ -79087,6 +80358,7 @@ let texToMathML; __bind(() => { ({ texToMathML } = __require("src/core/render.js
  * hovering one names its type and pins), the TeX the labels take, and
  * every tip. Settings holds preferences only.
  */
+
 
 
 
@@ -79458,6 +80730,14 @@ function reportExampleEntry() {
 }
 
 function installHelp() {
+  // Ctrl+F in Learn: the shown tab's search, else the one of shortcuts and guides.
+  if (helpDialog) addFindScope(helpDialog, () => {
+    const shown = [helpSearch, document.getElementById('help-guide-search')].find((input) => input && !input.closest('[hidden]'));
+    if (!shown) showTab('keys');
+    const input = shown || helpSearch;
+    input?.focus();
+    input?.select();
+  });
   // A tool window's ? asks for its guide (floating-window.js `help`).
   document.addEventListener('guide-request', (ev) => showGuide(ev.detail?.id));
   helpSearch?.addEventListener('input', renderHelpSearch);
@@ -86706,7 +87986,12 @@ let labelColumns = [];
  *  measured -- or where `place(labels)` says then ({ x, y }: a figure
  *  packed again at its measured size). */
 function alignLabelColumn(ids, { left, top, gap = 0, place = null, settled = null, shift = {} }) {
-  labelColumns.push({ ids: [...ids], left, top, gap, place, settled, shift });
+  // Labels of one parent (a plot's legend) keep their place against it:
+  // the plot moved before they are measured (Arrange), they go with it.
+  const parents = new Set(ids.map((id) => circuit.labels.get(id)?.parent));
+  const parent = parents.size === 1 ? circuit.labels.get([...parents][0]) : null;
+  const from = parent ? { id: parent.id, x: parent.anchor.x, y: parent.anchor.y } : null;
+  labelColumns.push({ ids: [...ids], left, top, gap, place, settled, shift, from });
 }
 
 function reflowLabelColumns() {
@@ -86717,7 +88002,9 @@ function reflowLabelColumns() {
     if (labels.some((label) => !label)) return false;
     if (!labels.every((label) => label._renderedTextBounds?.w > 0)) return true;
     // Placing it may move other figures to make room (figures.js).
-    const corner = column.place?.(labels) || { x: column.left, y: column.top };
+    const parent = column.from && circuit.labels.get(column.from.id);
+    const shifted = parent ? { x: parent.anchor.x - column.from.x, y: parent.anchor.y - column.from.y } : { x: 0, y: 0 };
+    const corner = column.place?.(labels) || { x: column.left + shifted.x, y: column.top + shifted.y };
     if (column.place) moved = true;
     let top = corner.y;
     for (const label of labels) {
@@ -93062,6 +94349,7 @@ __exports.renderNotesWindow = renderNotesWindow;
 __exports.showNotes = showNotes;
 __exports.installNotes = installNotes;
 __exports.notesDocumentShown = notesDocumentShown;
+let addFindScope; __bind(() => { ({ addFindScope } = __require("src/web/find-scope.js")); });
 let markdownTable, normalizeNotes, notesMarkdown, notesTable, pastedTableRows, resolveMention; __bind(() => { ({ markdownTable, normalizeNotes, notesMarkdown, notesTable, pastedTableRows, resolveMention } = __require("src/core/notes.js")); });
 let renderNotes; __bind(() => { ({ renderNotes } = __require("src/core/notes-markdown.js")); });
 let canvasEl; __bind(() => { ({ canvasEl } = __require("src/web/elements.js")); });
@@ -93098,6 +94386,7 @@ let PASTED_IMAGE_TYPES, storedImage; __bind(() => { ({ PASTED_IMAGE_TYPES, store
  * (`notesMarkdown`). A figure (`![[circuit]]`) shows as its number and what
  * it draws; Report… exports the notes with their figures (core/report.js).
  */
+
 
 
 
@@ -93183,6 +94472,7 @@ function renderView() {
   win.view.innerHTML = html;
   win.empty.hidden = !!key.text;
   win.view.hidden = !key.text;
+  runFind();
 }
 
 /** The window follows the document: undo, redo, another design, a script. */
@@ -93257,6 +94547,7 @@ function startEditing() {
   win.table.hidden = false;
   win.source.value = notes();
   win.source.focus();
+  runFind();
 }
 
 function stopEditing() {
@@ -93491,10 +94782,19 @@ function build() {
   const table = el('button', { type: 'button', class: 'notes-table window-action', title: 'Insert a table', text: 'Table', hidden: true });
   const view = el('div', { class: 'notes-view', tabindex: '0', 'aria-label': 'Notes' });
   const empty = el('p', { class: 'field-hint notes-empty', text: 'Double-click to write. Markdown with $math$; @M1 mentions a part or net, [[amp]] links a design, ![[circuit]] places a figure.' });
+  const sourceMarks = el('div', { class: 'notes-source-marks', 'aria-hidden': 'true', hidden: true });
   const source = el('textarea', { class: 'notes-source', 'aria-label': 'Notes (Markdown)', spellcheck: 'true', hidden: true, placeholder: 'Markdown: # headings, $math$, @M1 for a part or net, [[design]] for a link, a pasted picture' });
+  const findInput = el('input', { type: 'search', class: 'notes-find-input', placeholder: 'Find in notes', 'aria-label': 'Find in notes', spellcheck: 'false' });
+  const findCount = el('span', { class: 'notes-find-count', 'aria-live': 'polite' });
+  const find = el('div', { class: 'notes-find', role: 'search', hidden: true }, [
+    findInput, findCount,
+    el('button', { type: 'button', class: 'notes-find-step', text: '↑', title: 'Previous (Shift+Enter)', 'aria-label': 'Previous match', onclick: () => stepFind(-1) }),
+    el('button', { type: 'button', class: 'notes-find-step', text: '↓', title: 'Next (Enter)', 'aria-label': 'Next match', onclick: () => stepFind(1) }),
+    el('button', { type: 'button', class: 'notes-find-close', text: '×', title: 'Close (Escape)', 'aria-label': 'Close find', onclick: () => closeNotesFind() }),
+  ]);
   const node = el('section', { class: 'floating-window notes-window', 'aria-labelledby': 'notes-title', hidden: true }, [
     el('header', { class: 'floating-window-header' }, [el('h2', { id: 'notes-title', class: 'floating-window-title', text: 'Notes' }), close]),
-    el('div', { class: 'notes-body' }, [empty, view, source]),
+    el('div', { class: 'notes-body' }, [find, empty, view, sourceMarks, source]),
     el('footer', { class: 'window-footer' }, [outline, table, report, copy, edit]),
   ]);
   edit.addEventListener('click', () => (editing ? stopEditing() : startEditing()));
@@ -93523,7 +94823,154 @@ function build() {
   });
   canvasEl.closest('.canvas-pane').append(node);
   const chrome = floatingWindow(node, { key: 'notes', onClose: hide, resizable: true, toggleKey: 'N', help: 'notes' });
-  win = { el: node, view, source, edit, copy, outline, table, empty, chrome };
+  win = { el: node, view, source, sourceMarks, edit, copy, outline, table, empty, chrome, find, findInput, findCount };
+  // The marks behind the field scroll with it, and follow what is typed.
+  source.addEventListener('scroll', () => { sourceMarks.scrollTop = source.scrollTop; });
+  source.addEventListener('input', () => { if (!find.hidden) runFind({ move: false }); });
+  new ResizeObserver(() => { if (!sourceMarks.hidden) runFind({ move: false }); }).observe(source);
+  findInput.addEventListener('input', () => { findAt = 0; runFind(); });
+  findInput.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter') { ev.preventDefault(); stepFind(ev.shiftKey ? -1 : 1); } else if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); closeNotesFind(); }
+  });
+  // Ctrl+F in the notes: their find bar (find-scope.js).
+  addFindScope(node, openNotesFind);
+}
+
+// ----- find ----------------------------------------------------------------------------
+
+/** The match shown: its index among the matches of the find bar's text. */
+let findAt = 0;
+const HIGHLIGHT = 'notes-find';
+const HIGHLIGHT_CURRENT = 'notes-find-current';
+
+/** Where `query` is in `text`, ignoring case: start offsets. */
+function findOffsets(text, query) {
+  const out = [];
+  if (!query) return out;
+  const hay = text.toLowerCase();
+  const needle = query.toLowerCase();
+  for (let at = hay.indexOf(needle); at >= 0; at = hay.indexOf(needle, at + needle.length)) out.push(at);
+  return out;
+}
+
+/** Ctrl+F in the notes: the find bar, its text selected to type over. */
+function openNotesFind() {
+  if (!win) return;
+  win.find.hidden = false;
+  win.findInput.focus();
+  win.findInput.select();
+  runFind();
+}
+
+/** The find bar closed (Escape): the focus back where the notes are --
+ *  in the source with the match selected when editing. */
+function closeNotesFind() {
+  if (!win || win.find.hidden) return;
+  win.find.hidden = true;
+  clearFindMarks();
+  (editing ? win.source : win.view).focus({ preventScroll: true });
+}
+
+function clearFindMarks() {
+  globalThis.CSS?.highlights?.delete(HIGHLIGHT);
+  globalThis.CSS?.highlights?.delete(HIGHLIGHT_CURRENT);
+  markSource([], 0);
+}
+
+/**
+ * The matches in the source while editing: a field draws no marks of its
+ * own (nor its selection while the find bar has the focus), so a copy of
+ * its text lies behind it -- the same box, font, and wrapping, scrolled
+ * with it -- the matches marked in it, the field clear over it.
+ */
+function markSource(offsets, length) {
+  const { source, sourceMarks: marks } = win;
+  if (!offsets.length || source.hidden) {
+    marks.hidden = true;
+    marks.replaceChildren();
+    source.classList.remove('finding');
+    return;
+  }
+  const style = getComputedStyle(source);
+  // The field's text box: inside its border, left of its scrollbar.
+  Object.assign(marks.style, {
+    left: `${source.offsetLeft + source.clientLeft}px`,
+    top: `${source.offsetTop + source.clientTop}px`,
+    width: `${source.clientWidth}px`,
+    height: `${source.clientHeight}px`,
+    background: style.backgroundColor,
+  });
+  // Each of what sets where the text wraps, as the field has it.
+  for (const name of ['paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'fontVariant', 'fontStretch', 'lineHeight', 'letterSpacing', 'wordSpacing', 'tabSize', 'textTransform', 'textIndent']) marks.style[name] = style[name];
+  const text = source.value;
+  const parts = [];
+  let at = 0;
+  offsets.forEach((start, i) => {
+    parts.push(text.slice(at, start), el('mark', { class: i === findAt ? 'current' : '', text: text.slice(start, start + length) }));
+    at = start + length;
+  });
+  // A last line break keeps its line, as the field does.
+  parts.push(`${text.slice(at)}\n`);
+  marks.replaceChildren(...parts);
+  marks.hidden = false;
+  source.classList.add('finding');
+  marks.scrollTop = source.scrollTop;
+}
+
+function stepFind(step) {
+  findAt += step;
+  runFind();
+}
+
+/** Mark every match of the find bar's text and show the current one: in
+ *  the notes as shown, highlighted; while editing, marked behind the source
+ *  (markSource) and selected. `move: false` marks them without moving to
+ *  the current one (text typed in the source). */
+function runFind({ move = true } = {}) {
+  if (!win || win.find.hidden) return;
+  clearFindMarks();
+  const query = win.findInput.value;
+  if (editing) {
+    const offsets = findOffsets(win.source.value, query);
+    showCount(offsets.length);
+    markSource(offsets, query.length);
+    // Typed in, or the field resized: the marks follow, the caret stays.
+    if (!offsets.length || !move) return;
+    const start = offsets[findAt];
+    // Selected, for Escape to leave it so in the field.
+    win.source.setSelectionRange(start, start + query.length);
+    // Scrolled to a third down the field, where its mark is.
+    const current = win.sourceMarks.querySelector('mark.current');
+    if (current) win.source.scrollTop = Math.max(0, current.offsetTop - win.source.clientHeight / 3);
+    win.sourceMarks.scrollTop = win.source.scrollTop;
+    return;
+  }
+  // Each text node of the shown notes, its matches as ranges.
+  const ranges = [];
+  const walker = document.createTreeWalker(win.view, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    for (const at of findOffsets(node.data, query)) {
+      const range = document.createRange();
+      range.setStart(node, at);
+      range.setEnd(node, at + query.length);
+      ranges.push(range);
+    }
+  }
+  showCount(ranges.length);
+  if (!ranges.length || !globalThis.Highlight || !globalThis.CSS?.highlights) return;
+  const current = ranges[findAt];
+  CSS.highlights.set(HIGHLIGHT, new Highlight(...ranges.filter((r) => r !== current)));
+  CSS.highlights.set(HIGHLIGHT_CURRENT, new Highlight(current));
+  // Scrolled into view in the notes.
+  const box = current.getBoundingClientRect();
+  const view = win.view.getBoundingClientRect();
+  if (box.top < view.top || box.bottom > view.bottom) win.view.scrollTop += box.top - view.top - view.height / 3;
+}
+
+/** "2 of 5", wrapping the current match around. */
+function showCount(count) {
+  findAt = count ? ((findAt % count) + count) % count : 0;
+  win.findCount.textContent = !win.findInput.value ? '' : count ? `${findAt + 1} of ${count}` : 'No matches';
 }
 
 /** Empty notes started as a report (core/report.js `notesOutline`): one
@@ -96268,6 +97715,173 @@ function openPlotExport(box) {
 
 };
 
+__modules["src/web/plot-pane-grid.js"] = function (__require, __exports) {
+__exports.createPaneGrid = createPaneGrid;
+let createPlotView; __bind(() => { ({ createPlotView } = __require("src/web/plot-view.js")); });
+let el; __bind(() => { ({ element: el } = __require("src/web/dom.js")); });
+/**
+ * A plot's panes (core/plot-panes.js) in a window: one interactive plot
+ * (plot-view.js) per pane, in the plot's grid. A shared axis pans and
+ * zooms every pane together and is numbered only on the outside, as on
+ * the drawing. The markers are the plot's: each pane shows its own
+ * (core/plot-spec.js paneSpecs), and one dragged or added there is the
+ * plot's again. While a trace is dragged over it, `dropAt` says where it
+ * would go -- into a pane, or into a new pane on a side of it -- and
+ * `showDrop` shades that part of the pane.
+ */
+
+
+
+
+/** How far in from a pane's edge (of its size) a drop makes a new pane there. */
+const EDGE = 0.28;
+
+/** A marker moved in a pane: the plot's own, at its new place. */
+const moved = (old, next) => ({ ...old, ...(next.x !== undefined ? { x: next.x } : {}), ...(next.y !== undefined ? { y: next.y } : {}), ...(next.trace !== undefined ? { trace: next.trace } : {}) });
+
+/**
+ * The grid. `height` is one row's height in pixels (the whole grid at
+ * least `minHeight`); `onCursors(cursors)` hears the plot's markers moved
+ * or added. Returns `{ el, set(grid, cursors), zooms(), zoomTo(views),
+ * addCursor(kind), spec(), dropAt(x, y, accept), showDrop(drop),
+ * highlight(k), dispose() }`.
+ */
+function createPaneGrid({ height = 260, rowHeight = 190, wheel = 'always', className = '', onCursors = null } = {}) {
+  const host = el('div', { class: `plot-pane-grid${className ? ` ${className}` : ''}` });
+  const shade = el('div', { class: 'plot-pane-drop', hidden: true });
+  let views = [];
+  let grid = null;
+  let cursors = [];
+  let shape = '';
+  let hovered = 0;
+
+  const dispose = () => { for (const view of views) view.dispose(); views = []; };
+  /** Mark pane `k` (the picked trace's), or none with -1. */
+  let lit = -1;
+  function highlight(k) {
+    lit = k;
+    views.forEach((view, j) => view.el.classList.toggle('plot-pane-lit', views.length > 1 && j === k));
+  }
+
+  /** One plot per pane, made again when the grid's shape changes. */
+  function build() {
+    dispose();
+    host.replaceChildren();
+    const { rows, cols, share } = grid;
+    host.style.gridTemplateRows = `repeat(${rows}, 1fr)`;
+    host.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
+    host.style.height = `${rows === 1 ? height : Math.max(height, rows * rowHeight)}px`;
+    views = grid.panes.map((entry, k) => {
+      const view = createPlotView({
+        fill: true, wheel, xAxis: entry.x.numbers, yAxis: entry.y.numbers, className: 'plot-pane',
+        onCursors: onCursors && ((next) => {
+          const mine = grid.panes[k].cursors;
+          const all = cursors.map((c, i) => (mine.includes(i) && next[mine.indexOf(i)] ? moved(c, next[mine.indexOf(i)]) : c));
+          // One added here: in this pane (a vertical line on a shared x is every pane's).
+          for (const added of next.slice(mine.length)) all.push(added.kind === 'point' || k === 0 || (added.kind === 'vertical' && grid.share.x) ? added : { ...added, pane: k });
+          onCursors(all);
+        }),
+      });
+      view.el.style.gridRow = String(entry.row + 1);
+      view.el.style.gridColumn = String(entry.col + 1);
+      view.el.addEventListener('pointerenter', () => { hovered = k; });
+      // Several: each numbered, as its traces' rows say.
+      if (grid.panes.length > 1) view.el.append(el('span', { class: 'plot-pane-number', text: String(k + 1), 'aria-hidden': 'true' }));
+      host.append(view.el);
+      return view;
+    });
+    // Shared axes pan and zoom together.
+    views.forEach((view, k) => view.listen((range) => {
+      views.forEach((other, j) => {
+        if (j === k) return;
+        if (share.x) other.setXView(range);
+        if (share.y && range) other.setYView(range);
+      });
+    }));
+    host.append(shade);
+  }
+
+  return {
+    el: host,
+    highlight,
+    /** Show `next` (paneSpecs of the plot) and the plot's `markers`; a
+     *  grid of the same shape keeps each pane's zoom. */
+    set(next, markers = []) {
+      cursors = markers;
+      if (!next) { grid = null; shape = ''; dispose(); host.replaceChildren(); return; }
+      const nextShape = JSON.stringify([next.rows, next.cols, next.share, next.panes.map((p) => [p.row, p.col, p.x.numbers, p.y.numbers])]);
+      grid = next;
+      if (nextShape !== shape) { shape = nextShape; build(); highlight(lit); }
+      grid.panes.forEach((entry, k) => views[k].set(entry.spec));
+    },
+    /** Each pane's zoom to keep, `[{ x?, y? } | null]` in its data's
+     *  units: one pane's whole view when zoomed; of several, the axes
+     *  zoomed in each, a shared one's on the first pane. */
+    zooms() {
+      if (!grid) return [];
+      if (views.length === 1) return [views[0].zoom()];
+      const own = views.map((view) => view.ownZoom());
+      const first = (axis) => {
+        const k = own.findIndex((z) => z?.[axis]);
+        return k < 0 ? null : own[k][axis];
+      };
+      return own.map((z, k) => {
+        const x = grid.share.x ? (k === 0 ? first('x') : null) : z?.x;
+        const y = grid.share.y ? (k === 0 ? first('y') : null) : z?.y;
+        return x || y ? { ...(x ? { x } : {}), ...(y ? { y } : {}) } : null;
+      });
+    },
+    /** Zoom each pane as `zooms[k]` says (a shared axis as the first's). */
+    zoomTo(zooms) {
+      if (!grid) return;
+      views.forEach((view, k) => {
+        const own = zooms[k] || {};
+        const first = zooms[0] || {};
+        const x = grid.share.x ? first.x : own.x;
+        const y = grid.share.y ? first.y : own.y;
+        view.zoomTo(x || y ? { ...(x ? { x } : {}), ...(y ? { y } : {}) } : null);
+      });
+    },
+    /** A marker of `kind` in the pane last under the pointer. */
+    addCursor(kind) {
+      return views[Math.min(hovered, views.length - 1)]?.addCursor(kind) || false;
+    },
+    /** The first pane's spec, or that of pane `k`. */
+    spec: (k = 0) => views[k]?.spec() || null,
+    /**
+     * Where a trace dropped at the page point (x, y) goes: `{ index, side
+     * }` -- 'into' pane `index`, or a new pane 'above', 'below', 'left', or
+     * 'right' of it, near that edge -- or null off the grid, or where
+     * `accept(index, side)` says no.
+     */
+    dropAt(x, y, accept = () => true) {
+      for (const [index, view] of views.entries()) {
+        const r = view.el.getBoundingClientRect();
+        if (x < r.left || x > r.right || y < r.top || y > r.bottom) continue;
+        const fx = (x - r.left) / r.width;
+        const fy = (y - r.top) / r.height;
+        const edges = [['left', fx], ['right', 1 - fx], ['above', fy], ['below', 1 - fy]].sort((a, b) => a[1] - b[1]);
+        const side = edges[0][1] < EDGE ? edges[0][0] : 'into';
+        return accept(index, side) ? { index, side } : null;
+      }
+      return null;
+    },
+    /** Shade where `drop` (dropAt's) goes: the half of the pane a new one takes, or all of it. */
+    showDrop(drop) {
+      if (!drop) { shade.hidden = true; return; }
+      const r = views[drop.index].el.getBoundingClientRect();
+      const g = host.getBoundingClientRect();
+      const half = { into: [0, 0, 1, 1], above: [0, 0, 1, 0.5], below: [0, 0.5, 1, 0.5], left: [0, 0, 0.5, 1], right: [0.5, 0, 0.5, 1] }[drop.side];
+      Object.assign(shade.style, { left: `${r.left - g.left + half[0] * r.width}px`, top: `${r.top - g.top + half[1] * r.height}px`, width: `${half[2] * r.width}px`, height: `${half[3] * r.height}px` });
+      shade.dataset.side = drop.side;
+      shade.hidden = false;
+    },
+    dispose,
+  };
+}
+
+};
+
 __modules["src/web/plot-view.js"] = function (__require, __exports) {
 __exports.createPlotView = createPlotView;
 __exports.linkPlots = linkPlots;
@@ -96337,12 +97951,13 @@ const plain = (tex) => String(tex || '').replace(/\\text\{([^{}]*)\}/g, '$1').re
  * wheel scrolls the page) or 'always'. `onView(view)` hears each change of
  * view (u coordinates), to link plots. `xAxis: false` leaves out the x
  * axis's numbers and name: the top plot of a stack whose bottom one shows
- * them for both (linkPlots). `onCursors(cursors)` hears the markers
+ * them for both (linkPlots); `yAxis: false` its y axis's numbers and
+ * name, a pane right of one numbering a shared y. `onCursors(cursors)` hears the markers
  * moved or added. Returns `{ el, set(spec), fit(), setXView(range),
  * addCursor(kind), dispose() }`.
  */
-function createPlotView({ height = 230, fill = false, aspect = null, maxHeight = 520, wheel = 'modifier', onView = null, className = '', xAxis = true, onCursors = null } = {}) {
-  const margin = xAxis ? MARGIN : { ...MARGIN, bottom: 6 };
+function createPlotView({ height = 230, fill = false, aspect = null, maxHeight = 520, wheel = 'modifier', onView = null, className = '', xAxis = true, yAxis = true, onCursors = null } = {}) {
+  const margin = { ...MARGIN, ...(xAxis ? {} : { bottom: 6 }), ...(yAxis ? {} : { left: 8 }) };
   const el = document.createElement('div');
   el.className = `plot-view${className ? ` ${className}` : ''}`;
   if (!fill) el.style.height = `${height}px`;
@@ -96383,6 +97998,8 @@ function createPlotView({ height = 230, fill = false, aspect = null, maxHeight =
   let refineTimer = 0;
   let size = { w: 0, h: 0 };
   let viewListener = onView;
+  // The axes zoomed or panned here (not followed from a linked plot).
+  let own = { x: false, y: false };
 
   const scaleX = () => spec?.x.scale || 'linear';
   const scaleY = () => spec?.y.scale || 'linear';
@@ -96458,7 +98075,7 @@ function createPlotView({ height = 230, fill = false, aspect = null, maxHeight =
     // The numbers; the lowest y one left out when both axes number the corner.
     const xNumbered = xAxis ? xTicks.filter((tick) => tick.major || xTicks.length <= 12) : [];
     for (const tick of xNumbered) grid.append(markupText(tick.text, { x: X(tick.u), y: p.y + p.h + 15, 'text-anchor': 'middle', class: 'role-number' }));
-    for (const tick of cornerPruned(yTicks, xNumbered, view)) grid.append(markupText(tick.text, { x: p.x - 5, y: Y(tick.u) + 3.5, 'text-anchor': 'end', class: 'role-number' }));
+    if (yAxis) for (const tick of cornerPruned(yTicks, xNumbered, view)) grid.append(markupText(tick.text, { x: p.x - 5, y: Y(tick.u) + 3.5, 'text-anchor': 'end', class: 'role-number' }));
     root.append(grid);
 
     const body = svg('g', { 'clip-path': `url(#${clipId})` });
@@ -96475,6 +98092,22 @@ function createPlotView({ height = 230, fill = false, aspect = null, maxHeight =
       if (line.label) marks.push({ at: X(u), text: line.label, role: line.role || 'marker' });
     }
     for (const series of spec.series) {
+      // Stems: a line from zero (a log axis's bottom) to each value, a dot on it.
+      if (series.stems) {
+        const zero = Y(Math.min(Math.max(scaleY() === 'log' ? view.y[0] : 0, view.y[0]), view.y[1]));
+        let d = '';
+        for (const [u, y] of uPoints(series)) {
+          if (y === null || !Number.isFinite(y) || u < view.x[0] || u > view.x[1]) continue;
+          d += ` M ${X(u).toFixed(1)} ${zero.toFixed(1)} V ${clampPx(Y(y), p.y, p.y + p.h).toFixed(1)}`;
+          const dot = svg('circle', { cx: X(u), cy: Y(y), r: 2.5, class: 'role-dot' });
+          dot.style.fill = series.color || '';
+          body.append(dot);
+        }
+        const path = svg('path', { d: d.trim(), class: `role-${series.role || 'curve'}` });
+        if (series.color) path.style.stroke = series.color;
+        body.prepend(path);
+        continue;
+      }
       if (series.dots) {
         uPoints(series).forEach(([u, y], i) => {
           if (u < view.x[0] || u > view.x[1] || y < view.y[0] || y > view.y[1]) return;
@@ -96516,7 +98149,7 @@ function createPlotView({ height = 230, fill = false, aspect = null, maxHeight =
       const right = mark.at > p.x + p.w / 2;
       root.append(markupText(mark.text, { x: mark.at + (right ? -4 : 4), y: p.y + 24, 'text-anchor': right ? 'end' : 'start', class: `role-${mark.role} role-mark-label` }));
     }
-    root.append(markupText(spec.y.label, { x: p.x + 5, y: p.y + 11, class: 'role-label' }));
+    if (yAxis) root.append(markupText(spec.y.label, { x: p.x + 5, y: p.y + 11, class: 'role-label' }));
     (spec.notes || []).forEach((note, i) => root.append(markupText(note.text, { x: p.x + 5, y: p.y + 24 + 13 * i, class: `role-${note.role || 'label'}` })));
     if (xAxis) root.append(markupText(spec.x.label, { x: p.x + p.w - 4, y: p.y + p.h - 5, 'text-anchor': 'end', class: 'role-label' }));
 
@@ -96643,6 +98276,7 @@ function createPlotView({ height = 230, fill = false, aspect = null, maxHeight =
   function fit({ quiet = false } = {}) {
     if (!spec) return;
     following = true;
+    own = { x: false, y: false };
     history = [];
     spec = { ...spec, series: base };
     size = measure();
@@ -96695,6 +98329,7 @@ function createPlotView({ height = 230, fill = false, aspect = null, maxHeight =
       const dx = ((at.x - start.x) / p.w) * (startView.x[1] - startView.x[0]);
       const dy = ((at.y - start.y) / p.h) * (startView.y[1] - startView.y[0]);
       view = { x: [startView.x[0] - dx, startView.x[1] - dx], y: [startView.y[0] + dy, startView.y[1] + dy] };
+      own = { x: true, y: true };
       following = false;
       schedule();
       viewListener?.(view);
@@ -96717,6 +98352,7 @@ function createPlotView({ height = 230, fill = false, aspect = null, maxHeight =
         const ys = [atY(from.y), atY(to.y)].sort((a, b) => a - b);
         let next = { x: axes === 'y' ? view.x : xs, y: axes === 'x' ? view.y : ys };
         if (spec.equal) next = equalView(next, pane());
+        own = { x: own.x || axes !== 'y', y: own.y || axes !== 'x' };
         setView(next);
         return;
       }
@@ -96745,6 +98381,7 @@ function createPlotView({ height = 230, fill = false, aspect = null, maxHeight =
     const delta = ev.deltaY || ev.deltaX;
     const factor = Math.exp(Math.max(-1, Math.min(1, delta * (ev.deltaMode === 1 ? 0.05 : 0.002))));
     const axes = spec.equal ? 'both' : ev.shiftKey ? 'x' : ev.altKey ? 'y' : 'both';
+    own = { x: own.x || axes !== 'y', y: own.y || axes !== 'x' };
     setView(zoomAbout(view, { x: atX(at.x), y: atY(at.y) }, factor, axes), { record: false });
   }, { passive: false });
 
@@ -96772,6 +98409,19 @@ function createPlotView({ height = 230, fill = false, aspect = null, maxHeight =
       render();
     },
     fit,
+    /** Follow another plot's y view (plots sharing a y axis). */
+    setYView(range) {
+      if (!spec || !range || !view) return;
+      view = { x: view.x, y: [...range.y] };
+      following = false;
+      schedule();
+    },
+    /** The zoom of the axes zoomed or panned on this plot itself, `{ x?,
+     *  y? }` in the data's units; null when neither was. */
+    ownZoom() {
+      if (!spec || !view || following || (!own.x && !own.y)) return null;
+      return { ...(own.x ? { x: view.x.map((u) => fromU(scaleX(), u)) } : {}), ...(own.y ? { y: view.y.map((u) => fromU(scaleY(), u)) } : {}) };
+    },
     /** Follow another plot's x view (linked plots); null fits. */
     setXView(range) {
       if (!spec) return;
@@ -96794,6 +98444,7 @@ function createPlotView({ height = 230, fill = false, aspect = null, maxHeight =
       if (!range || (!range.x && !range.y)) { fit({ quiet: true }); return; }
       size = measure();
       const auto = autoView();
+      own = { x: !!range.x, y: !!range.y };
       setView({ x: range.x ? range.x.map((v) => toU(scaleX(), v)) : auto.x, y: range.y ? range.y.map((v) => toU(scaleY(), v)) : auto.y }, { record: false, quiet: true });
     },
     /** The x range in view, in the data's units; null before anything is shown. */
@@ -100891,7 +102542,8 @@ function registerPlotUpdater(source, update) {
  * Each in the color it has on the plot; null when one is no longer there.
  */
 function matchPlotTraces(plot, current) {
-  const stored = (plot.traces || []).filter((trace) => !trace.background);
+  // A Bode plot's phases are their traces'.
+  const stored = (plot.traces || []).filter((trace) => !trace.background && trace.phaseOf === undefined);
   const base = (label) => String(label).split(',\\ ')[0];
   const matched = stored.map((old) => {
     const found = old.hold ? current.find((t) => t.held?.key === old.hold)
@@ -100920,7 +102572,7 @@ function quickUpdate(box) {
 let updating = null;
 
 /** What Update all plots (and a plot's Update plot) calls each plot. */
-const plotKind = (box) => (box.plot.role === 'loop' ? 'loop' : box.plot.kind === 'response' ? (box.plot.quantity === 'phase' ? 'phase' : 'magnitude') : box.plot.kind === 'data' ? 'sweep' : box.plot.kind);
+const plotKind = (box) => (box.plot.role === 'loop' ? 'loop' : box.plot.kind === 'response' ? (box.plot.traces.some((t) => t.phaseOf !== undefined) ? 'Bode' : box.plot.quantity === 'phase' ? 'phase' : 'magnitude') : box.plot.kind === 'data' ? 'sweep' : box.plot.kind);
 
 /** Not a figure of its own: every plot on the drawing at the numbers now. */
 const updateAllItem = () => ({ label: 'Update all plots', identity: null, available: [...editor.circuit.labels.values()].some(updatablePlot), run: () => updatePlots() });
@@ -101347,6 +102999,7 @@ __exports.pasteText = pasteText;
 __exports.editInSizing = editInSizing;
 __exports.installSizing = installSizing;
 __exports.sizingDocumentShown = sizingDocumentShown;
+let addFindScope; __bind(() => { ({ addFindScope } = __require("src/web/find-scope.js")); });
 let MOS_SIZE_TYPES, parseLength, parseMosSize, parseMultiplier; __bind(() => { ({ MOS_SIZE_TYPES, parseLength, parseMosSize, parseMultiplier } = __require("src/core/mos-size.js")); });
 let addPartsTable, groupPartRows, partKind, partLabelMode, partsTableFigure, sortPartRows, tableParts; __bind(() => { ({ addPartsTable, groupPartRows, partKind, partLabelMode, partsTableFigure, sortPartRows, tableParts } = __require("src/core/parts-table.js")); });
 let chooseFigure; __bind(() => { ({ chooseFigure } = __require("src/core/figures.js")); });
@@ -101388,6 +103041,7 @@ let el; __bind(() => { ({ element: el } = __require("src/web/dom.js")); });
  * when it is chosen and kept while cells are edited, so a row never moves
  * out from under the range; parts added, removed, or filtered take it again.
  */
+
 
 
 
@@ -102312,6 +103966,8 @@ function build() {
   window.addEventListener('mouseup', () => { dragging = false; });
   canvasEl.closest('.canvas-pane').append(node);
   const chrome = floatingWindow(node, { key: 'sizing', onClose: hide, resizable: true, toggleKey: 'Z', help: 'sizes-values' });
+  // Ctrl+F here: the parts filter.
+  addFindScope(node, () => { filter.focus(); filter.select(); });
   win = { el: node, grid, table, body, head, cols: colOf, filter, group, empty, status, chrome };
   applyWidths();
 }
@@ -104356,6 +106012,7 @@ __exports.sweepPlotPoints = sweepPlotPoints;
 
 __modules["src/web/switched-cap-ui.js"] = function (__require, __exports) {
 __exports.installSwitchedCapUi = installSwitchedCapUi;
+let magnitudeOverPhase; __bind(() => { ({ magnitudeOverPhase } = __require("src/core/plot-panes.js")); });
 let STRAY, analyzeSwitchedCap, switchedCapNoiseFigures, switchedCapPhases, switchedCapStrays; __bind(() => { ({ STRAY, analyzeSwitchedCap, switchedCapNoiseFigures, switchedCapPhases, switchedCapStrays } = __require("src/core/analysis/switched-cap.js")); });
 let calculate, siResult; __bind(() => { ({ calculate, siResult } = __require("src/core/calculator.js")); });
 let complexText, transferTex, numericRootsOf, responsePlot, resultSymbols, withCoefficients; __bind(() => { ({ complexText, transferTex, numericRootsOf, responsePlot, resultSymbols, withCoefficients } = __require("src/core/analysis/signal-flow.js")); });
@@ -104391,6 +106048,7 @@ let differing, differingNames, freeTraceColor, heldName, heldTraces, holdKey, li
  * or phase over f/f_s, a legend to show or take off each, Annotate graph to
  * put it on the drawing.
  */
+
 
 
 
@@ -104979,16 +106637,15 @@ function renderPlots() {
   });
 }
 
-// Annotate graph puts the phase on the drawing too, as a plot of its own.
-const graphChoice = { phase: false };
+// Annotate puts the phase under the magnitude, one frequency axis for both
+// (with phase, the default).
+const graphChoice = { phase: true };
 
-/** The graph on the drawing, as the Bode graph's: its magnitude, and with
- *  `phase` its phase. */
-function annotateGraph({ magnitude = true, phase = graphChoice.phase } = {}) {
-  for (const quantity of [...(magnitude ? ['magnitude'] : []), ...(phase ? ['phase'] : [])]) {
-    const plot = graphPlot(quantity);
-    if (plot) placeResponsePlot(plot, shownTraces(), { source: 'switched-cap', view: graphs?.[quantity]?.zoom() });
-  }
+/** The graph on the drawing, as the Bode graph's: its magnitude, with
+ *  `phase` over its phase in one plot (plot-panes.js magnitudeOverPhase). */
+function annotateGraph({ phase = graphChoice.phase } = {}) {
+  const plot = phase ? magnitudeOverPhase(graphPlot('magnitude'), graphPlot('phase')) : graphPlot('magnitude');
+  if (plot) placeResponsePlot(plot, shownTraces(), { source: 'switched-cap', view: graphs?.magnitude?.zoom() });
 }
 
 /** A switched-cap plot on the drawing at the capacitances now (Update
@@ -104997,7 +106654,8 @@ function scPlotUpdate(plot) {
   if (!latest) return { error: 'derive the circuit first (Shift+S)' };
   const matched = plot.kind === 'response' ? matchPlotTraces(plot, traces.map((trace) => ({ ...trace, label: trace.held ? heldLabel(trace) : liveLabel(trace) }))) : null;
   if (!matched) return { error: 'its traces are no longer on the graph' };
-  const next = responsePlot(matched.map((trace) => ({ ...trace, value: numbered(trace.value), variable: trace.variable || 'z' })), 'z', { quantity: plot.quantity === 'phase' ? 'phase' : 'magnitude' });
+  const of = (quantity) => responsePlot(matched.map((trace) => ({ ...trace, value: numbered(trace.value), variable: trace.variable || 'z' })), 'z', { quantity });
+  const next = plot.traces.some((trace) => trace.phaseOf !== undefined) ? magnitudeOverPhase(of('magnitude'), of('phase')) : of(plot.quantity === 'phase' ? 'phase' : 'magnitude');
   return next ? { plot: next, shown: matched } : { error: 'its traces are no longer on the graph' };
 }
 
@@ -105076,8 +106734,7 @@ function installSwitchedCapUi() {
   registerAnnotations('switched-cap', () => [
     { label: 'Equations', identity: { kind: 'equations', source: 'switched-cap' }, available: !!latest?.result.ok, run: annotate },
     { label: 'kT/C noise table', identity: { kind: 'noise', source: 'switched-cap' }, available: !!calculatorNumbers()?.figures.ok, run: annotateNoise },
-    { label: 'Bode magnitude', identity: { kind: 'plot', source: 'switched-cap', key: /^response::/ }, available: !!graphPlot(), run: () => annotateGraph({ phase: false }) },
-    { label: 'Bode phase', identity: { kind: 'plot', source: 'switched-cap', key: /^response:phase:/ }, available: !!graphPlot(), run: () => annotateGraph({ magnitude: false, phase: true }) },
+    { label: 'Bode plot', identity: { kind: 'plot', source: 'switched-cap', key: /^response::/ }, available: !!graphPlot(), run: () => annotateGraph({ phase: true }) },
   ]);
   // The drawing may have changed while the window was open.
   const actions = [modeDerive(section, { className: 'sc-derive', derive, refill: () => {
@@ -107130,7 +108787,7 @@ const EDITOR_KEYMAP = Object.freeze([
     ['Ctrl/Cmd+E', 'open the export dialog'],
     ['drop a file', 'drop a .json file on the window to open a copy'],
     ['x / Shift+X', 'check / save without checking'],
-    ['/ / Ctrl/Cmd+F', 'find parts, nets, and label text; Esc clears'],
+    ['/ / Ctrl/Cmd+F', 'find parts, nets, and label text; Esc clears. In the notes, Learn, or the sizing window, Ctrl/Cmd+F searches there'],
     ['Ctrl/Cmd+H', 'replace text in names and labels; Aa matches case, .* uses a regular expression; Enter replaces all'],
     [':', 'search the actions, or type a command (connect R1.a R2.a); Up/Down recall history'],
     [': Tab / Shift+Tab', 'complete the command word (:grid off, :panel, :export)'],

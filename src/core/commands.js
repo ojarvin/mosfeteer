@@ -1,12 +1,13 @@
 import { plotCsv, plotSeries } from './plot-export.js';
-import { appendPlotTraces, dataPlotFromText, fileUnits, inPlotUnits, takesFileTraces, movePlotTrace, placeDataPlot, removePlotTrace, setDataPlotAxis, setPlotTrace, setDataPlotView, writeAnalysisPlot } from './data-plot.js';
+import { appendPlotTraces, dataPlotFromText, fileUnits, inPlotUnits, takesFileTraces, movePlotTrace, placeDataPlot, removePlotTrace, setDataPlotAxis, setPlotTrace, setDataPlotView, placePlotTrace, setPlotShare, writeAnalysisPlot, expressionPlot, expressionTrace } from './data-plot.js';
 import { TRACE_COLORS, analyzeSignalFlow, complexText, transferTex } from './analysis/signal-flow.js';
 import { analyzeLogic } from './analysis/logic.js';
 import { analyzeSwitchedCap } from './analysis/switched-cap.js';
 import { deriveSmallSignal, smallSignalRequest } from './analysis/derive.js';
 import { sketchValues } from './analysis/bode.js';
 import { numericLoopGain, numericSmallSignal } from './analysis/engine.js';
-import { BODE_QUANTITIES, NUMERIC_KEYS, bodeAsymptotesShown, bodeParameters, bodePlotInHz, bodeRatios, bodeResponsePlot, bodeSketchOf, bodeTraceLabel } from './analysis/bode-plot.js';
+import { PANE_SIDES, magnitudeOverPhase, paneLayout } from './plot-panes.js';
+import { BODE_QUANTITIES, NUMERIC_KEYS, bodeUnits, bodeAsymptotesShown, bodeParameters, bodePlotInHz, bodeRatios, bodeResponsePlot, bodeSketchOf, bodeTraceLabel } from './analysis/bode-plot.js';
 import { ANALYSIS_OPTION_DEFAULTS } from './analysis/options.js';
 import { logicEquations, logicTable, signalFlowTable, smallSignalTable, switchedCapTable, synthesisEquations, synthesisTable } from './analysis/annotation-tables.js';
 import { writeMathFigure } from './math-figure.js';
@@ -154,6 +155,10 @@ const FLAG_ARITY = {
   into: 1,
   traces: 1,
   position: 1,
+  pane: 1,
+  range: 2,
+  points: 1,
+  draw: 1,
   hz: 0,
   ratio: 0,
   noise: 1,
@@ -616,9 +621,12 @@ export function commandHelp() {
     '  annotation dataplot FILE [--x COL|row] [--y COL,COL] [--skip N] [--every N] [--sep tab|semicolon|comma|space] [--decimal point|comma] [--no-header] [--xscale log|linear] [--yscale log|linear] [--at X Y | --into PLOT [--hz] [--ratio]]',
     '                                   - plot a CSV file\'s columns (by number or name), or add them to a plot (an analysis\'s too; --hz: x in Hz, --ratio: a magnitude ratio, on a response; --every N: one row in N, every row by default); unset options are guessed. The file is read, never kept',
     '  annotation plotcsv PLOT [--traces N,N] [--sep comma|semicolon|tab] [--decimal point|comma] - any plot\'s numbers as CSV text (traces from 1)',
-    '  annotation plotaxis PLOT x|y [--label TEXT] [--scale log|linear] - name a data plot\'s axis, or set its scale',
-    '  annotation plotview PLOT x|y LOW HIGH|fit - zoom a data plot\'s axis, or fit it to the data',
-    '  annotation plottrace PLOT N rm|[--label TEXT] [--color COLOR] [--position M] - take trace N (from 1) off a data plot (or one added to an analysis plot), rename it, color it from the palette (red, blue, ...), or move it to position M (a later trace draws on top)',
+    '  annotation plotaxis PLOT x|y [--label TEXT] [--scale log|linear] [--pane M] - name a data plot\'s axis, or set its scale (in pane M, from 1)',
+    '  annotation plotview PLOT x|y LOW HIGH|fit [--pane M] - zoom a data plot\'s axis, or fit it to the data (in pane M, from 1)',
+    '  annotation plotpane PLOT N into|above|below|left|right [M] - move trace N (from 1: the plot\'s own, then those from files) into pane M (from 1, in reading order; 1 by default), or into a new pane on that side of it',
+    '  annotation plotshare PLOT x|y|xy|none - share the x axis, the y axis, both, or neither among a plot\'s panes: one scale, numbered only on the outside',
+    '  annotation plottrace PLOT N rm|[--label TEXT] [--color COLOR] [--draw line|stairs|stems] [--position M] - take trace N (from 1) off a data plot (or one added to an analysis plot), rename it, color it from the palette (red, blue, ...), draw it joined, held, or as stems, or move it to position M (a later trace draws on top)',
+    '  annotation plotexpr EXPR [--range FROM TO] [--points N] [--every TS] [--draw line|stairs|stems] [--label TEXT] [--at X Y | --into PLOT] - plot an expression in x (or t), such as "sin(2pi x)" (waveforms square, tri, saw, step, ramp), from 0 to 1 or over the plot\'s x; --every samples it every TS, drawn as stems unless --draw says',
     '  annotation stack BOX N|off [--offset DX,DY] - N copies of a box\'s outline behind it, DX,DY apart (20,-20); wires between stacks repeat',
     '  list                           - list components',
     '  state                          - full JSON state',
@@ -637,10 +645,11 @@ export function commandHelp() {
     '                                   the loop (V_{out}), or "V_{fb} to V_{inn}" when the loop is not drawn closed',
     '  analyze bode OUT --input NET [--quantity transfer|output|input|loop] [--loop AT] [--magnitude] [--phase] [--annotate]',
     '                                 - a quantity\'s Bode plot as the Plots window draws it, at the design\'s Values (the analysis',
-    '                                   window\'s sliders; ω in g/C): its corners printed; --annotate puts the magnitude and phase plots',
-    '                                   (or the one asked for) on the drawing, again in place; takes analyze equations\' option flags;',
+    '                                   window\'s sliders; ω in g/C): its corners printed; --annotate puts the Bode plot, the magnitude',
+    '                                   over the phase (or the one asked for), on the drawing, again in place; takes analyze equations\' option flags;',
     '                                   --values gm6=10,CC=1,RZ=0.075 sets parameters in the plot\'s units (g, C, 1/g), saved as the sliders are;',
-    '                                   --unit-g 100u --unit-c 1p say what a unit stands for: the plot and corners in hertz',
+    '                                   --unit-g 100u --unit-c 1p say what a unit stands for, saved as the window\'s units are: the plot',
+    '                                   and corners in hertz (the design\'s saved units when the flags are left out)',
     '  analyze logic [--clock NET] [--annotate] - the truth table of the gates, muxes, tri-states, flip-flops, and latches (a state table',
     '                                   with them), and each output (and next state) as a minimized sum of products;',
     '                                   --clock picks the clock input where the drawing leaves it open (a gated clock);',
@@ -1769,24 +1778,35 @@ function bodeCommand(circuit, pos, flags, result) {
     if (!(value > 0)) throw new Error(`--${flag} takes a positive value (100u, 1p): "${flags[flag][0]}"`);
     return value;
   };
-  const unitG = unitOf('unit-g');
-  const unitC = unitOf('unit-c');
-  if (!unitG !== !unitC) throw new Error(`--unit-g and --unit-c go together\n${BODE_USAGE}`);
+  const flagG = unitOf('unit-g');
+  const flagC = unitOf('unit-c');
+  if (!flagG !== !flagC) throw new Error(`--unit-g and --unit-c go together\n${BODE_USAGE}`);
+  // Without the flags, the design's own units (the window's Values), if it has them;
+  // given, they are the design's from now on, as the window's fields keep them.
+  const saved = bodeUnits(circuit);
+  const unitG = flagG || saved?.g;
+  const unitC = flagC || saved?.c;
   const gOverC = unitG ? unitG / unitC : null;
+  const unitsSet = !!flagG && !(saved && saved.g === flagG && saved.c === flagC);
+  if (unitsSet) circuit.analysisValues.bode = { ...bodeRatios(circuit), units: { g: flagG, c: flagC } };
   const frequency = (w) => (gOverC ? `f = ${siResult(Number(((w * gOverC) / (2 * Math.PI)).toPrecision(3))) || Number(((w * gOverC) / (2 * Math.PI)).toPrecision(3))}Hz` : `ω = ${Number(w.toPrecision(3))}`);
   const quantities = flags.magnitude && !flags.phase ? ['magnitude'] : flags.phase && !flags.magnitude ? ['phase'] : ['magnitude', 'phase'];
   const lines = [
     ...(valuesSet ? [`set ${valuesSet} value${valuesSet === 1 ? '' : 's'} (saved with the design, as the window's sliders)`] : []),
-    `${BODE_QUANTITIES[key].name}: ${trace.label}, at the Values (${gOverC ? `g = ${flags['unit-g'][0]}S, C = ${flags['unit-c'][0]}F` : 'ω in g/C'})`,
+    ...(unitsSet ? ['set the units (saved with the design, as the window\'s Values)'] : []),
+    `${BODE_QUANTITIES[key].name}: ${trace.label}, at the Values (${gOverC ? `g = ${flagG ? flags['unit-g'][0] : siResult(unitG) || unitG}S, C = ${flagC ? flags['unit-c'][0] : siResult(unitC) || unitC}F` : 'ω in g/C'})`,
     ...sketch.corners.map((corner) => `  ${corner.kind} at ${frequency(corner.w)}${corner.tex ? `: ${corner.tex}` : ''}`),
   ];
-  let mutated = valuesSet > 0;
-  for (const quantity of quantities) {
-    const inUnits = bodeResponsePlot([{ trace, ...sketch }], quantity, { asymptotes: bodeAsymptotesShown(circuit) });
-    const plot = gOverC ? bodePlotInHz(inUnits, gOverC) : inUnits;
-    if (!flags.annotate) continue;
+  let mutated = valuesSet > 0 || unitsSet;
+  if (flags.annotate) {
+    const plotOf = (quantity) => {
+      const inUnits = bodeResponsePlot([{ trace, ...sketch }], quantity, { asymptotes: bodeAsymptotesShown(circuit) });
+      return gOverC ? bodePlotInHz(inUnits, gOverC) : inUnits;
+    };
+    // Both: the magnitude over the phase, one plot on one frequency axis.
+    const plot = quantities.length === 2 ? magnitudeOverPhase(plotOf('magnitude'), plotOf('phase')) : plotOf(quantities[0]);
     const { box, updated } = writeAnalysisPlot(circuit, plot, [trace], { kind: 'plot', source: 'small-signal', key: plotKey(plot) });
-    lines.push(`${updated ? 'updated' : 'annotated'} the ${quantity} plot (${box.figure?.id || box.id})`);
+    lines.push(`${updated ? 'updated' : 'annotated'} the ${quantities.length === 2 ? 'Bode' : quantities[0]} plot (${box.figure?.id || box.id})`);
     mutated = true;
   }
   return result(lines.join('\n'), { quantity: key, label: trace.label, corners: sketch.corners.map(({ kind, w, tex }) => ({ kind, w, tex: tex || null })) }, mutated);
@@ -1811,7 +1831,8 @@ function setBodeValues(circuit, parameters, text) {
     ratios.multipliers[match[1]] = value / bases[match[1]];
     count += 1;
   }
-  circuit.analysisValues.bode = { intrinsicGain: ratios.intrinsicGain, parasiticRatio: ratios.parasiticRatio, multipliers: ratios.multipliers };
+  const units = bodeUnits(circuit);
+  circuit.analysisValues.bode = { intrinsicGain: ratios.intrinsicGain, parasiticRatio: ratios.parasiticRatio, multipliers: ratios.multipliers, ...(units ? { units } : {}) };
   return count;
 }
 
@@ -2100,6 +2121,31 @@ function annotationCommand(circuit, pos, result, flags = {}, io) {
     const { box } = placeDataPlot(circuit, plot, { at });
     return result(`plotted ${plot.traces.length} trace${plot.traces.length === 1 ? '' : 's'} from ${plot.file || file} as ${box.id}`, box.toJSON(), true);
   }
+  if (op === 'plotexpr') {
+    const usage = 'usage: annotation plotexpr EXPR [--range FROM TO] [--points N] [--every TS] [--draw line|stairs|stems] [--label TEXT] [--at X Y | --into PLOT]';
+    if (pos.length !== 2) throw new Error(usage);
+    const number = (text, what) => {
+      const v = valueNumber(text);
+      if (!Number.isFinite(v)) throw new Error(`${what} takes a number: "${text}"`);
+      return v;
+    };
+    const into = flags.into ? circuit.labels.get(flags.into[0]) : null;
+    if (flags.into && !takesFileTraces(into)) throw new Error(`"${flags.into[0]}" takes no traces`);
+    // Into a plot, its x range by default; else 0 to 1.
+    const xs = into ? (into.plot.kind === 'data' ? into.plot.traces : into.plot.extra || []).flatMap((t) => t.points.map((p) => p[0])) : [];
+    const [from, to] = flags.range ? flags.range.map((v, i) => number(v, i ? 'the range\'s end' : '--range')) : xs.length ? [Math.min(...xs), Math.max(...xs)] : [0, 1];
+    const expr = { text: pos[1], from, to, ...(flags.points ? { points: number(flags.points[0], '--points') } : {}), ...(flags.every ? { every: number(flags.every[0], '--every') } : {}) };
+    if (flags.every && !(expr.every > 0)) throw new Error('--every takes a sample period above zero');
+    const trace = expressionTrace(expr, { label: flags.label?.[0] ?? null, draw: flags.draw?.[0] ?? null });
+    if (into) {
+      appendPlotTraces(circuit, into, [trace]);
+      return result(`added ${trace.label} to ${into.id}: ${trace.points.length} points`, into.toJSON(), true);
+    }
+    const at = flags.at ? { x: Number(flags.at[0]), y: Number(flags.at[1]) } : null;
+    if (at && !(Number.isFinite(at.x) && Number.isFinite(at.y))) throw new Error('--at X Y takes two numbers');
+    const { box } = placeDataPlot(circuit, expressionPlot([trace]), { at });
+    return result(`plotted ${trace.label} as ${box.id}: ${trace.points.length} points`, box.toJSON(), true);
+  }
   if (op === 'plotcsv') {
     const box = circuit.labels.get(pos[1]);
     if (!box || pos.length !== 2) throw new Error('usage: annotation plotcsv PLOT [--traces N,N] [--sep comma|semicolon|tab] [--decimal point|comma]');
@@ -2118,36 +2164,64 @@ function annotationCommand(circuit, pos, result, flags = {}, io) {
     const csv = plotCsv(box.plot, { traces, separator: separators[sep] || (decimal === 'comma' ? ';' : ','), decimal: decimals[decimal] || '.' });
     return result(csv.replace(/\n$/, ''), { csv, traces: plotSeries(box.plot).map((s) => s.name) });
   }
+  // A pane (plot-panes.js) by its number from 1, in reading order.
+  const paneFlag = (usage) => {
+    if (!flags.pane) return 0;
+    if (!/^\d+$/.test(flags.pane[0]) || Number(flags.pane[0]) < 1) throw new Error(usage);
+    return Number(flags.pane[0]) - 1;
+  };
   if (op === 'plotaxis') {
     const box = circuit.labels.get(pos[1]);
-    if (!box || !['x', 'y'].includes(pos[2]) || pos.length !== 3 || (!flags.label && !flags.scale)) throw new Error('usage: annotation plotaxis PLOT x|y [--label TEXT] [--scale log|linear]');
-    const changed = setDataPlotAxis(box, pos[2], { label: flags.label?.[0], scale: flags.scale?.[0] });
-    return result(`${box.id}: ${pos[2]} axis ${box.plot[pos[2]].scale}${box.plot[pos[2]].label ? `, "${box.plot[pos[2]].label}"` : ''}`, box.toJSON(), changed);
+    const usage = 'usage: annotation plotaxis PLOT x|y [--label TEXT] [--scale log|linear] [--pane M]';
+    if (!box || !['x', 'y'].includes(pos[2]) || pos.length !== 3 || (!flags.label && !flags.scale)) throw new Error(usage);
+    const pane = paneFlag(usage);
+    const changed = setDataPlotAxis(box, pos[2], { label: flags.label?.[0], scale: flags.scale?.[0], pane });
+    const axis = paneLayout(box.plot).panes[pane][pos[2]];
+    return result(`${box.id}: ${pos[2]} axis ${axis.scale}${axis.label ? `, "${axis.label}"` : ''}`, box.toJSON(), changed);
   }
   if (op === 'plotview') {
     const box = circuit.labels.get(pos[1]);
-    const usage = 'usage: annotation plotview PLOT x|y LOW HIGH|fit';
+    const usage = 'usage: annotation plotview PLOT x|y LOW HIGH|fit [--pane M]';
     if (!box || !['x', 'y'].includes(pos[2])) throw new Error(usage);
+    const pane = paneFlag(usage);
     if (pos[3] === 'fit' && pos.length === 4) {
-      const changed = setDataPlotView(box, pos[2], null);
+      const changed = setDataPlotView(box, pos[2], null, { pane });
       return result(`${box.id}: ${pos[2]} axis fitted to the data`, box.toJSON(), changed);
     }
     if (pos.length !== 5) throw new Error(usage);
-    const changed = setDataPlotView(box, pos[2], [Number(pos[3]), Number(pos[4])]);
+    const changed = setDataPlotView(box, pos[2], [Number(pos[3]), Number(pos[4])], { pane });
     return result(`${box.id}: ${pos[2]} axis ${pos[3]} to ${pos[4]}`, box.toJSON(), changed);
+  }
+  if (op === 'plotpane') {
+    const box = circuit.labels.get(pos[1]);
+    const usage = `usage: annotation plotpane PLOT N ${PANE_SIDES.join('|')} [M]`;
+    if (!box || !/^\d+$/.test(pos[2] || '') || !PANE_SIDES.includes(pos[3]) || pos.length > 5 || (pos[4] !== undefined && !/^\d+$/.test(pos[4]))) throw new Error(usage);
+    const target = pos[4] === undefined ? 0 : Number(pos[4]) - 1;
+    const changed = placePlotTrace(box, Number(pos[2]) - 1, target, pos[3]);
+    const layout = paneLayout(box.plot);
+    const where = layout.panes.map((pane, k) => `pane ${k + 1} (row ${pane.row + 1}, column ${pane.col + 1}): traces ${pane.traces.map((id) => id + 1).join(', ')}`);
+    return result(`${box.id}: ${where.join('; ')}`, box.toJSON(), changed);
+  }
+  if (op === 'plotshare') {
+    const box = circuit.labels.get(pos[1]);
+    const usage = 'usage: annotation plotshare PLOT x|y|xy|none';
+    const choices = { x: { x: true, y: false }, y: { x: false, y: true }, xy: { x: true, y: true }, none: { x: false, y: false } };
+    if (!box || pos.length !== 3 || !choices[pos[2]]) throw new Error(usage);
+    const changed = setPlotShare(box, choices[pos[2]]);
+    return result(`${box.id}: ${pos[2] === 'none' ? 'no axis shared' : `${pos[2] === 'xy' ? 'x and y' : pos[2]} shared`}`, box.toJSON(), changed);
   }
   if (op === 'plottrace') {
     const box = circuit.labels.get(pos[1]);
-    const usage = 'usage: annotation plottrace PLOT N rm|[--label TEXT] [--color COLOR] [--position M]';
+    const usage = 'usage: annotation plottrace PLOT N rm|[--label TEXT] [--color COLOR] [--draw line|stairs|stems] [--position M]';
     if (!box || !/^\d+$/.test(pos[2] || '')) throw new Error(usage);
     if (pos[3] === 'rm' && pos.length === 4) {
       removePlotTrace(circuit, box, Number(pos[2]) - 1);
       return result(`${box.id}: took off trace ${pos[2]}`, box.toJSON(), true);
     }
-    if (pos.length !== 3 || (!flags.label && !flags.color && !flags.position)) throw new Error(usage);
+    if (pos.length !== 3 || (!flags.label && !flags.color && !flags.position && !flags.draw)) throw new Error(usage);
     if (flags.position && !/^\d+$/.test(flags.position[0])) throw new Error(usage);
     let changed = false;
-    if (flags.label || flags.color) changed = setPlotTrace(circuit, box, Number(pos[2]) - 1, { label: flags.label?.[0], color: flags.color?.[0] });
+    if (flags.label || flags.color || flags.draw) changed = setPlotTrace(circuit, box, Number(pos[2]) - 1, { label: flags.label?.[0], color: flags.color?.[0], draw: flags.draw?.[0] });
     if (flags.position) {
       changed = movePlotTrace(circuit, box, Number(pos[2]) - 1, Number(flags.position[0]) - 1) || changed;
       return result(`${box.id}: trace ${pos[2]} moved to ${flags.position[0]}`, box.toJSON(), changed);
@@ -2199,7 +2273,7 @@ function annotationCommand(circuit, pos, result, flags = {}, io) {
     const changed = JSON.stringify(label.points) !== before;
     return result(label.isBent() ? `${label.id}: bent through ${label.points[1].x},${label.points[1].y}` : `${label.id}: straight`, label.toJSON(), changed);
   }
-  throw new Error('usage: annotation add|rename|move|align|rm|vertex-rm|bend|plotcolors|dataplot|plotaxis|plotview|plottrace|stack|list ...');
+  throw new Error('usage: annotation add|rename|move|align|rm|vertex-rm|bend|plotcolors|dataplot|plotaxis|plotview|plottrace|plotpane|plotshare|plotexpr|stack|list ...');
 }
 
 /** A 1-based beat number from a command, as a 0-based index. */

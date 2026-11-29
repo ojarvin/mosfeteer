@@ -32,6 +32,37 @@ describe('loop gain where the drawing says', { skip: browserSkip() }, () => {
     assert.equal(await h.evaluate(`${h.module('editor-state.js')}.then((m) => m.editor.circuit.windows?.analysis?.loopElement)`), 'M2.g', 'kept with the design');
   });
 
+  test('with a loop break, T alone goes on the graph; 1 g and 1 C under Values put the plots and corners in hertz', async () => {
+    const snapshot = () => h.evaluate(`${h.module('bode-ui.js')}.then((m) => m.bodeSnapshot())`);
+    assert.deepEqual((await snapshot()).traces.map((t) => t.key), ['loop']);
+    // The voltage gain is a button away.
+    assert.equal(await h.evaluate(`[...document.querySelectorAll('.plots-window .bode-add button')].find((b) => b.textContent.trim() === 'Voltage gain')?.getAttribute('aria-pressed')`), 'false');
+    const text = () => h.evaluate(`[...document.querySelectorAll('.plots-window .bode-plots-graph, .plots-window .bode-corners')].map((n) => n.textContent.replace(/\s+/g, ' ')).join(' | ')`);
+    assert.match(await text(), /g\/C/);
+    // The window's x view in g/C, to compare once in hertz.
+    const before = (await snapshot()).xRanges[0];
+    const unit = (key, value) => h.evaluate(`(() => { const f = document.querySelector('#analysis-values [data-unit="${key}"]'); f.value = ${JSON.stringify(value)}; f.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    // One alone is not enough: marked, nothing changes.
+    await unit('g', '100u');
+    assert.equal(await h.evaluate(`document.querySelector('#analysis-values [data-unit="c"]').hasAttribute('aria-invalid')`), true);
+    assert.equal(await h.evaluate(`${h.module('editor-state.js')}.then((m) => m.editor.circuit.analysisValues.bode?.units || null)`), null);
+    await unit('c', '1pF');
+    await h.until(`${h.module('editor-state.js')}.then((m) => m.editor.circuit.analysisValues.bode?.units?.c === 1e-12)`);
+    assert.deepEqual(await h.evaluate(`${h.module('editor-state.js')}.then((m) => m.editor.circuit.analysisValues.bode.units)`), { g: 1e-4, c: 1e-12 });
+    await h.until(`/\\(Hz\\)/.test([...document.querySelectorAll('.plots-window .bode-plots-graph')].map((n) => n.textContent).join(' '))`);
+    assert.match(await text(), /fc≈[\d.]+[kMG]?Hz/);
+    // Fitted as before, only read in hertz: the same span, × g/C / 2π (no empty decades at the ends).
+    const k = 1e-4 / 1e-12 / (2 * Math.PI);
+    const after = (await snapshot()).xRanges[0];
+    assert.ok(after.every((f, i) => Math.abs(Math.log10(f) - Math.log10(before[i] * k)) < 1e-6), JSON.stringify({ before, after }));
+    assert.doesNotMatch(await text(), /g\/C|ext/);
+    // Emptied, back to g/C.
+    await unit('g', '');
+    await unit('c', '');
+    await h.until(`${h.module('editor-state.js')}.then((m) => !m.editor.circuit.analysisValues.bode?.units)`);
+    assert.match(await text(), /g\/C/);
+  });
+
   test('a loop gain solved at numbers keeps the sliders of the values it was solved at', async () => {
     // Too large to keep its symbols (a budget of five operations): T solved
     // at the sliders' values, so they must still be there to set.

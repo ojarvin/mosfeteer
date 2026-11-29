@@ -2829,7 +2829,12 @@ let labelColumns = [];
  *  measured -- or where `place(labels)` says then ({ x, y }: a figure
  *  packed again at its measured size). */
 export function alignLabelColumn(ids, { left, top, gap = 0, place = null, settled = null, shift = {} }) {
-  labelColumns.push({ ids: [...ids], left, top, gap, place, settled, shift });
+  // Labels of one parent (a plot's legend) keep their place against it:
+  // the plot moved before they are measured (Arrange), they go with it.
+  const parents = new Set(ids.map((id) => circuit.labels.get(id)?.parent));
+  const parent = parents.size === 1 ? circuit.labels.get([...parents][0]) : null;
+  const from = parent ? { id: parent.id, x: parent.anchor.x, y: parent.anchor.y } : null;
+  labelColumns.push({ ids: [...ids], left, top, gap, place, settled, shift, from });
 }
 
 function reflowLabelColumns() {
@@ -2840,7 +2845,9 @@ function reflowLabelColumns() {
     if (labels.some((label) => !label)) return false;
     if (!labels.every((label) => label._renderedTextBounds?.w > 0)) return true;
     // Placing it may move other figures to make room (figures.js).
-    const corner = column.place?.(labels) || { x: column.left, y: column.top };
+    const parent = column.from && circuit.labels.get(column.from.id);
+    const shifted = parent ? { x: parent.anchor.x - column.from.x, y: parent.anchor.y - column.from.y } : { x: 0, y: 0 };
+    const corner = column.place?.(labels) || { x: column.left + shifted.x, y: column.top + shifted.y };
     if (column.place) moved = true;
     let top = corner.y;
     for (const label of labels) {

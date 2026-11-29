@@ -16,8 +16,8 @@ import { TRANSFER_FUNCTION_TYPES } from './transfer-function.js';
 import { normalizePageGuide, pageGuideFrame } from './page-guide.js';
 import { bodeFigure } from './bode-figure.js';
 import { plotFigure } from './plot-figure.js';
+import { gridSize, hasPanes, paneLayout } from './plot-panes.js';
 import { cursorLayout } from './plot-cursors.js';
-import { plotSpec } from './plot-spec.js';
 import { mathItalic, mathRuns } from './math-text.js';
 import { joinInkPaths } from './ink-join.js';
 import { joinSegments, stackOutline, stackedBoxes, wireEchoes } from './box-stack.js';
@@ -778,6 +778,12 @@ const PLOT_STROKES = {
   cursor: { width: 3, dash: '20 8' },
 };
 
+/** A plot's trace by its id (plot-spec.js): its own, then those added from files. */
+function traceAt(plot, id) {
+  const own = plot.kind === 'locus' ? 1 : plot.traces?.length || 0;
+  return id < own ? plot.traces?.[id] : plot.extra?.[id - own];
+}
+
 /** A simulated spectrum in a black plot: an opaque gray, so the grid
  *  stays under it rather than showing through. */
 const SPECTRUM_GRAY = '#a6a6a6';
@@ -802,7 +808,9 @@ function legendInBlack(label, circuit) {
  *  the box, within label sizes. */
 export function plotFontSize(plot, height) {
   const response = ['response', 'swing', 'step', 'wave', 'locus', 'data'].includes(plot.kind);
-  return Math.max(18, Math.min(38, height / (response ? 10 : plot.phase ? 11 : 8)));
+  // Rows of panes (plot-panes.js) share the height.
+  const rows = hasPanes(plot) ? gridSize(paneLayout(plot)).rows : 1;
+  return Math.max(18, Math.min(38, height / rows / (response ? 10 : plot.phase ? 11 : 8)));
 }
 
 /**
@@ -854,12 +862,15 @@ function plotAnnotationSvg(label, opacity = '') {
     if (!curve.spectrum) rank.set(curve.trace, curve.rank);
     else if (curve.held !== undefined) heldDash.set(curve.trace, curve.held + 1);
   }
+  // A Bode plot's phase dashes as its trace does.
+  (plot.traces || []).forEach((trace, i) => { if (trace.phaseOf !== undefined && rank.has(trace.phaseOf)) rank.set(i, rank.get(trace.phaseOf)); });
   const dashOf = (n) => PLOT_TRACE_DASHES[n % PLOT_TRACE_DASHES.length];
   const curve = (item) => {
     if (!black) return stroke(item.role, item.color ? escapeSvg(item.color) : color);
     const attrs = stroke(item.role);
     if (item.role === 'spectrum') return `${stroke(item.role, SPECTRUM_GRAY)}${heldDash.has(item.trace) ? ` stroke-dasharray="${dashOf(heldDash.get(item.trace))}"` : ''}`;
-    const dash = item.role === 'curve' && rank.has(item.trace) ? dashOf(rank.get(item.trace)) : '';
+    // A stem stays solid: its dot tells it apart.
+    const dash = item.role === 'curve' && !item.stem && rank.has(item.trace) ? dashOf(rank.get(item.trace)) : '';
     return dash ? `${attrs} stroke-dasharray="${dash}"` : attrs;
   };
   const parts = figure.items.map((item) => {
@@ -871,16 +882,16 @@ function plotAnnotationSvg(label, opacity = '') {
   }).join('');
   // Its markers (plot-cursors.js): dashed lines, a dot at each value they
   // read, the numbers small beside them.
-  const spec = plot.cursors && figure.toPx ? plotSpec(plot) : null;
-  const markers = spec ? (() => {
-    const layout = cursorLayout(spec, { toPx: figure.toPx, pane: figure.pane, size: 0.8 * fontSize, gap: 0.35 * fontSize });
+  // Each pane's own (plot-spec.js paneSpecs).
+  const markers = plot.cursors && figure.panes ? figure.panes.filter((entry) => entry.spec.cursors?.length).map((entry) => {
+    const layout = cursorLayout(entry.spec, { toPx: entry.toPx, pane: entry.pane, size: 0.8 * fontSize, gap: 0.35 * fontSize });
     return [
       ...layout.lines.map((l) => `<line class="plot-cursor" x1="${fmt(l.x1)}" y1="${fmt(l.y1)}" x2="${fmt(l.x2)}" y2="${fmt(l.y2)}" ${stroke('cursor')} stroke-linecap="butt"/>`),
       ...layout.dots.map((d) => `<circle class="plot-cursor-dot" cx="${fmt(d.x)}" cy="${fmt(d.y)}" r="${fmt((d.point ? 0.24 : 0.17) * fontSize)}" fill="${d.color && !black ? escapeSvg(d.color) : color}" stroke="#fff" stroke-width="${fmt(0.05 * fontSize)}"/>`),
       ...layout.texts.filter((t) => t.leader).map(({ leader: l }) => `<line class="plot-cursor-leader" x1="${fmt(l.x1)}" y1="${fmt(l.y1)}" x2="${fmt(l.x2)}" y2="${fmt(l.y2)}" stroke="${color}" stroke-width="${fmt(0.06 * fontSize)}"/>`),
       ...layout.texts.map((t) => text({ ...t, size: 0.8 * fontSize })),
     ].join('');
-  })() : '';
+  }).join('') : '';
   // In black, each curve's legend entry has its line before it, in the
   // room left for it there (a lone curve's too); notes after them none.
   // Beside the box, a line starts a cell past the pane, and ends half a
@@ -893,6 +904,9 @@ function plotAnnotationSvg(label, opacity = '') {
       const x2 = b.x - x;
       // A spectrum's sample is gray, as its curve is.
       const curve = legendCurves[n];
+      // Stems: a solid sample with a dot, as they are drawn.
+      const stems = !curve.spectrum && traceAt(plot, curve.trace)?.draw === 'stems';
+      if (stems) return `<line class="plot-legend-sample" x1="${fmt(x1)}" y1="${fmt(cy)}" x2="${fmt(x2 - LABEL_ALIGN_INSET)}" y2="${fmt(cy)}" ${stroke('curve')} stroke-linecap="butt"/><circle class="plot-legend-sample" cx="${fmt(x2 - LABEL_ALIGN_INSET)}" cy="${fmt(cy)}" r="${fmt(0.22 * fontSize)}" fill="${color}" stroke="none"/>`;
       const look = curve.spectrum ? `${stroke('curve', SPECTRUM_GRAY)}${curve.held !== undefined ? ` stroke-dasharray="${dashOf(curve.held + 1)}"` : ''}` : `${stroke('curve')}${dashOf(curve.rank) ? ` stroke-dasharray="${dashOf(curve.rank)}"` : ''}`;
       return `<line class="plot-legend-sample" x1="${fmt(x1)}" y1="${fmt(cy)}" x2="${fmt(x2)}" y2="${fmt(cy)}" ${look} stroke-linecap="butt"/>`;
     }).join('')

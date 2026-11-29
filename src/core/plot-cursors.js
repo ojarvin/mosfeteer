@@ -10,7 +10,8 @@
  * A marker: `{ kind: 'point', trace, x }` (`trace` a spec series' `trace`
  * id: the plot's own traces from 0, then those added from files),
  * `{ kind: 'vertical', x }`, `{ kind: 'horizontal', y }`, in the data's
- * own units, each with `values: false` when its numbers stay off and a
+ * own units, a line with `pane` when it is in a pane past the first
+ * (plot-panes.js; a vertical line on a shared x crosses every pane), each with `values: false` when its numbers stay off and a
  * `label` when it has one: a vertical line's above the plot, a horizontal
  * one's at its right end, a point's before its numbers.
  */
@@ -32,7 +33,9 @@ export function cursorsOf(plot) {
   const allOff = plot?.cursorValues === false;
   const cursors = (Array.isArray(plot?.cursors) ? plot.cursors : []).filter((c) => CURSOR_KINDS.includes(c?.kind)).slice(0, MAX_PLOT_CURSORS).flatMap((c) => {
     const name = typeof c.label === 'string' ? c.label.trim().slice(0, MAX_CURSOR_LABEL) : '';
-    const off = { ...(allOff || c.values === false ? { values: false } : {}), ...(name ? { label: name } : {}) };
+    // A line in a pane past the first (plot-panes.js) names it.
+    const pane = c.kind !== 'point' && Number.isInteger(c.pane) && c.pane > 0 && c.pane < 8 ? { pane: c.pane } : {};
+    const off = { ...(allOff || c.values === false ? { values: false } : {}), ...(name ? { label: name } : {}), ...pane };
     if (c.kind === 'horizontal') return Number.isFinite(c.y) ? [{ kind: 'horizontal', y: precise(c.y), ...off }] : [];
     if (!Number.isFinite(c.x)) return [];
     if (c.kind === 'vertical') return [{ kind: 'vertical', x: precise(c.x), ...off }];
@@ -288,7 +291,8 @@ export function cursorLayout(spec, { toPx, pane, size = 10, gap = 3, values = tr
         const x = Math.min(Math.max(px - w / 2, pane.x), pane.x + pane.w - w);
         names.push({ text: reading.cursor.label, box: { x, y: pane.y - gap - size, w, h: size } });
       }
-      if (shown) labels.push({ x: px, y: pane.y + pane.h, text: reading.text });
+      // A shared x's line reads its x under the lowest pane only (`xValue: false` above it).
+      if (shown && reading.cursor.xValue !== false) labels.push({ x: px, y: pane.y + pane.h, text: reading.text });
     } else if (reading.kind === 'horizontal') {
       const py = toPx.y(reading.v);
       if (!within(py, pane.y, pane.h)) continue;

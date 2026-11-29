@@ -16,6 +16,7 @@
  * it draws; Report… exports the notes with their figures (core/report.js).
  */
 
+import { addFindScope } from './find-scope.js';
 import { markdownTable, normalizeNotes, notesMarkdown, notesTable, pastedTableRows, resolveMention } from '../core/notes.js';
 import { renderNotes } from '../core/notes-markdown.js';
 import { canvasEl } from './elements.js';
@@ -100,6 +101,7 @@ function renderView() {
   win.view.innerHTML = html;
   win.empty.hidden = !!key.text;
   win.view.hidden = !key.text;
+  runFind();
 }
 
 /** The window follows the document: undo, redo, another design, a script. */
@@ -174,6 +176,7 @@ function startEditing() {
   win.table.hidden = false;
   win.source.value = notes();
   win.source.focus();
+  runFind();
 }
 
 function stopEditing() {
@@ -408,10 +411,19 @@ function build() {
   const table = el('button', { type: 'button', class: 'notes-table window-action', title: 'Insert a table', text: 'Table', hidden: true });
   const view = el('div', { class: 'notes-view', tabindex: '0', 'aria-label': 'Notes' });
   const empty = el('p', { class: 'field-hint notes-empty', text: 'Double-click to write. Markdown with $math$; @M1 mentions a part or net, [[amp]] links a design, ![[circuit]] places a figure.' });
+  const sourceMarks = el('div', { class: 'notes-source-marks', 'aria-hidden': 'true', hidden: true });
   const source = el('textarea', { class: 'notes-source', 'aria-label': 'Notes (Markdown)', spellcheck: 'true', hidden: true, placeholder: 'Markdown: # headings, $math$, @M1 for a part or net, [[design]] for a link, a pasted picture' });
+  const findInput = el('input', { type: 'search', class: 'notes-find-input', placeholder: 'Find in notes', 'aria-label': 'Find in notes', spellcheck: 'false' });
+  const findCount = el('span', { class: 'notes-find-count', 'aria-live': 'polite' });
+  const find = el('div', { class: 'notes-find', role: 'search', hidden: true }, [
+    findInput, findCount,
+    el('button', { type: 'button', class: 'notes-find-step', text: '↑', title: 'Previous (Shift+Enter)', 'aria-label': 'Previous match', onclick: () => stepFind(-1) }),
+    el('button', { type: 'button', class: 'notes-find-step', text: '↓', title: 'Next (Enter)', 'aria-label': 'Next match', onclick: () => stepFind(1) }),
+    el('button', { type: 'button', class: 'notes-find-close', text: '×', title: 'Close (Escape)', 'aria-label': 'Close find', onclick: () => closeNotesFind() }),
+  ]);
   const node = el('section', { class: 'floating-window notes-window', 'aria-labelledby': 'notes-title', hidden: true }, [
     el('header', { class: 'floating-window-header' }, [el('h2', { id: 'notes-title', class: 'floating-window-title', text: 'Notes' }), close]),
-    el('div', { class: 'notes-body' }, [empty, view, source]),
+    el('div', { class: 'notes-body' }, [find, empty, view, sourceMarks, source]),
     el('footer', { class: 'window-footer' }, [outline, table, report, copy, edit]),
   ]);
   edit.addEventListener('click', () => (editing ? stopEditing() : startEditing()));
@@ -440,7 +452,154 @@ function build() {
   });
   canvasEl.closest('.canvas-pane').append(node);
   const chrome = floatingWindow(node, { key: 'notes', onClose: hide, resizable: true, toggleKey: 'N', help: 'notes' });
-  win = { el: node, view, source, edit, copy, outline, table, empty, chrome };
+  win = { el: node, view, source, sourceMarks, edit, copy, outline, table, empty, chrome, find, findInput, findCount };
+  // The marks behind the field scroll with it, and follow what is typed.
+  source.addEventListener('scroll', () => { sourceMarks.scrollTop = source.scrollTop; });
+  source.addEventListener('input', () => { if (!find.hidden) runFind({ move: false }); });
+  new ResizeObserver(() => { if (!sourceMarks.hidden) runFind({ move: false }); }).observe(source);
+  findInput.addEventListener('input', () => { findAt = 0; runFind(); });
+  findInput.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter') { ev.preventDefault(); stepFind(ev.shiftKey ? -1 : 1); } else if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); closeNotesFind(); }
+  });
+  // Ctrl+F in the notes: their find bar (find-scope.js).
+  addFindScope(node, openNotesFind);
+}
+
+// ----- find ----------------------------------------------------------------------------
+
+/** The match shown: its index among the matches of the find bar's text. */
+let findAt = 0;
+const HIGHLIGHT = 'notes-find';
+const HIGHLIGHT_CURRENT = 'notes-find-current';
+
+/** Where `query` is in `text`, ignoring case: start offsets. */
+function findOffsets(text, query) {
+  const out = [];
+  if (!query) return out;
+  const hay = text.toLowerCase();
+  const needle = query.toLowerCase();
+  for (let at = hay.indexOf(needle); at >= 0; at = hay.indexOf(needle, at + needle.length)) out.push(at);
+  return out;
+}
+
+/** Ctrl+F in the notes: the find bar, its text selected to type over. */
+function openNotesFind() {
+  if (!win) return;
+  win.find.hidden = false;
+  win.findInput.focus();
+  win.findInput.select();
+  runFind();
+}
+
+/** The find bar closed (Escape): the focus back where the notes are --
+ *  in the source with the match selected when editing. */
+function closeNotesFind() {
+  if (!win || win.find.hidden) return;
+  win.find.hidden = true;
+  clearFindMarks();
+  (editing ? win.source : win.view).focus({ preventScroll: true });
+}
+
+function clearFindMarks() {
+  globalThis.CSS?.highlights?.delete(HIGHLIGHT);
+  globalThis.CSS?.highlights?.delete(HIGHLIGHT_CURRENT);
+  markSource([], 0);
+}
+
+/**
+ * The matches in the source while editing: a field draws no marks of its
+ * own (nor its selection while the find bar has the focus), so a copy of
+ * its text lies behind it -- the same box, font, and wrapping, scrolled
+ * with it -- the matches marked in it, the field clear over it.
+ */
+function markSource(offsets, length) {
+  const { source, sourceMarks: marks } = win;
+  if (!offsets.length || source.hidden) {
+    marks.hidden = true;
+    marks.replaceChildren();
+    source.classList.remove('finding');
+    return;
+  }
+  const style = getComputedStyle(source);
+  // The field's text box: inside its border, left of its scrollbar.
+  Object.assign(marks.style, {
+    left: `${source.offsetLeft + source.clientLeft}px`,
+    top: `${source.offsetTop + source.clientTop}px`,
+    width: `${source.clientWidth}px`,
+    height: `${source.clientHeight}px`,
+    background: style.backgroundColor,
+  });
+  // Each of what sets where the text wraps, as the field has it.
+  for (const name of ['paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'fontVariant', 'fontStretch', 'lineHeight', 'letterSpacing', 'wordSpacing', 'tabSize', 'textTransform', 'textIndent']) marks.style[name] = style[name];
+  const text = source.value;
+  const parts = [];
+  let at = 0;
+  offsets.forEach((start, i) => {
+    parts.push(text.slice(at, start), el('mark', { class: i === findAt ? 'current' : '', text: text.slice(start, start + length) }));
+    at = start + length;
+  });
+  // A last line break keeps its line, as the field does.
+  parts.push(`${text.slice(at)}\n`);
+  marks.replaceChildren(...parts);
+  marks.hidden = false;
+  source.classList.add('finding');
+  marks.scrollTop = source.scrollTop;
+}
+
+function stepFind(step) {
+  findAt += step;
+  runFind();
+}
+
+/** Mark every match of the find bar's text and show the current one: in
+ *  the notes as shown, highlighted; while editing, marked behind the source
+ *  (markSource) and selected. `move: false` marks them without moving to
+ *  the current one (text typed in the source). */
+function runFind({ move = true } = {}) {
+  if (!win || win.find.hidden) return;
+  clearFindMarks();
+  const query = win.findInput.value;
+  if (editing) {
+    const offsets = findOffsets(win.source.value, query);
+    showCount(offsets.length);
+    markSource(offsets, query.length);
+    // Typed in, or the field resized: the marks follow, the caret stays.
+    if (!offsets.length || !move) return;
+    const start = offsets[findAt];
+    // Selected, for Escape to leave it so in the field.
+    win.source.setSelectionRange(start, start + query.length);
+    // Scrolled to a third down the field, where its mark is.
+    const current = win.sourceMarks.querySelector('mark.current');
+    if (current) win.source.scrollTop = Math.max(0, current.offsetTop - win.source.clientHeight / 3);
+    win.sourceMarks.scrollTop = win.source.scrollTop;
+    return;
+  }
+  // Each text node of the shown notes, its matches as ranges.
+  const ranges = [];
+  const walker = document.createTreeWalker(win.view, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    for (const at of findOffsets(node.data, query)) {
+      const range = document.createRange();
+      range.setStart(node, at);
+      range.setEnd(node, at + query.length);
+      ranges.push(range);
+    }
+  }
+  showCount(ranges.length);
+  if (!ranges.length || !globalThis.Highlight || !globalThis.CSS?.highlights) return;
+  const current = ranges[findAt];
+  CSS.highlights.set(HIGHLIGHT, new Highlight(...ranges.filter((r) => r !== current)));
+  CSS.highlights.set(HIGHLIGHT_CURRENT, new Highlight(current));
+  // Scrolled into view in the notes.
+  const box = current.getBoundingClientRect();
+  const view = win.view.getBoundingClientRect();
+  if (box.top < view.top || box.bottom > view.bottom) win.view.scrollTop += box.top - view.top - view.height / 3;
+}
+
+/** "2 of 5", wrapping the current match around. */
+function showCount(count) {
+  findAt = count ? ((findAt % count) + count) % count : 0;
+  win.findCount.textContent = !win.findInput.value ? '' : count ? `${findAt + 1} of ${count}` : 'No matches';
 }
 
 /** Empty notes started as a report (core/report.js `notesOutline`): one

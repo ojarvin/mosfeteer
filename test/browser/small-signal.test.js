@@ -383,13 +383,14 @@ describe('small-signal analysis', { skip: browserSkip() }, () => {
     await plotsButton('Output impedance');
     assert.deepEqual((await bode()).traces.map((t) => t.key), ['transfer', 'transfer', 'output']);
     // One trace removed, one hidden, then shown again: Annotate puts
-    // the two curves on the drawing, named. There is no plain sketch to place.
+    // the two curves on the drawing, named, each over its phase. There is
+    // no plain sketch to place.
     await h.evaluate(`document.querySelectorAll('.plots-window .bode-legend .signal-flow-legend-remove')[2].click()`);
     await h.evaluate(`(() => { const c = document.querySelectorAll('.plots-window .bode-legend input[type=checkbox]')[1]; c.checked = false; c.dispatchEvent(new Event('change', { bubbles: true })); })()`);
     assert.equal(await h.evaluate(`[...document.querySelectorAll('.plots-window button')].some((b) => /sketch/i.test(b.textContent))`), false);
     await h.evaluate(`(() => { const c = document.querySelectorAll('.plots-window .bode-legend input[type=checkbox]')[1]; c.checked = true; c.dispatchEvent(new Event('change', { bubbles: true })); })()`);
     assert.equal(await plotsButton('Annotate'), true);
-    await h.until(`${h.module('editor-state.js')}.then((m) => [...m.editor.circuit.labels.values()].some((l) => l.plot?.kind === 'response' && l.plot.traces.length === 2))`);
+    await h.until(`${h.module('editor-state.js')}.then((m) => [...m.editor.circuit.labels.values()].some((l) => l.plot?.kind === 'response' && l.plot.traces.length === 4 && m.editor.circuit.plotLegend(l).length === 2))`);
     await plotsButton('Clear graph');
     assert.deepEqual((await bode()).traces, []);
     assert.equal(await shown('#analysis-values'), false);
@@ -507,12 +508,13 @@ describe('small-signal analysis', { skip: browserSkip() }, () => {
     const toggle = '.plots-window .bode-asymptote-toggle input';
     assert.equal(await h.evaluate(`document.querySelector(${JSON.stringify(toggle)}).checked`), true, 'on by default');
     assert.deepEqual((await lines()).map((n) => n > 0), [true, true], 'magnitude and phase each have one');
-    // Annotated with its phase: both plots carry the trace's asymptote.
-    await h.evaluate(`(() => { const c = document.querySelector('.plots-window .bode-phase-toggle input'); c.checked = true; c.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    // Annotated with its phase (the default): one plot, the magnitude over
+    // the phase on one frequency axis, each carrying the trace's asymptote.
+    assert.equal(await h.evaluate(`document.querySelector('.plots-window .bode-phase-toggle input').checked`), true);
     assert.equal(await plotsButton('Annotate'), true);
     const plots = `${h.module('editor-state.js')}.then((m) => [...m.editor.circuit.labels.values()].filter((l) => l.plot?.kind === 'response' && l.figure?.source === 'small-signal').map((l) => l.plot))`;
-    await h.until(`${plots}.then((p) => p.length === 2)`);
-    assert.deepEqual(await h.evaluate(`${plots}.then((p) => p.map((plot) => [plot.quantity || 'magnitude', plot.traces[0].asymptote?.length > 1]))`), [['magnitude', true], ['phase', true]]);
+    await h.until(`${plots}.then((p) => p.length === 1)`);
+    assert.deepEqual(await h.evaluate(`${plots}.then(([plot]) => [plot.share, plot.panes.length, plot.traces.map((t) => [t.phaseOf ?? null, t.asymptote?.length > 1])])`), [{ x: true }, 2, [[null, true], [0, true]]]);
     // Off: gone from the window, kept off in the design; back on, back.
     await h.evaluate(`(() => { const c = document.querySelector(${JSON.stringify(toggle)}); c.checked = false; c.dispatchEvent(new Event('change', { bubbles: true })); })()`);
     await h.until(`[...document.querySelectorAll('.plots-window .bode-plots-graph .role-asymptote')].length === 0`);
@@ -520,7 +522,6 @@ describe('small-signal analysis', { skip: browserSkip() }, () => {
     assert.equal(await h.evaluate(`document.querySelector(${JSON.stringify(toggle)}).checked`), false);
     await h.evaluate(`(() => { const c = document.querySelector(${JSON.stringify(toggle)}); c.checked = true; c.dispatchEvent(new Event('change', { bubbles: true })); })()`);
     await h.until(`[...document.querySelectorAll('.plots-window .bode-plots-graph .plot-view')].every((p) => p.querySelectorAll('.role-asymptote').length > 0)`);
-    await h.evaluate(`(() => { const c = document.querySelector('.plots-window .bode-phase-toggle input'); c.checked = false; c.dispatchEvent(new Event('change', { bubbles: true })); })()`);
     await plotsButton('Clear graph');
   });
 
@@ -530,7 +531,7 @@ describe('small-signal analysis', { skip: browserSkip() }, () => {
     await h.until(`!document.getElementById('analysis-dialog').hidden`);
     await derive();
     await h.until(`!!document.querySelector('.plots-window .bode-plots-graph svg path')`, 60000);
-    await annotate('Bode magnitude');
+    await annotate('Bode plot');
     const find = '(l) => l.plot?.kind === \'response\' && l.figure?.source === \'small-signal\'';
     const plot = `${h.module('editor-state.js')}.then((m) => [...m.editor.circuit.labels.values()].find(${find})?.plot)`;
     await h.until(`${plot}.then((p) => !!p)`);
@@ -545,7 +546,7 @@ describe('small-signal analysis', { skip: browserSkip() }, () => {
       [...document.querySelectorAll('.component-context-menu:not([hidden]) button')].find((x) => x.textContent.startsWith('Update plot')).click();
     })`);
     await update();
-    await h.until(`/updated the magnitude plot/.test(${JSON.stringify('')} + [...document.querySelectorAll('#log > *')].map((n) => n.textContent).join(' '))`);
+    await h.until(`/updated the Bode plot/.test(${JSON.stringify('')} + [...document.querySelectorAll('#log > *')].map((n) => n.textContent).join(' '))`);
     const after = await h.evaluate(`${plot}.then((p) => p.traces)`);
     assert.notEqual(JSON.stringify(after.map((t) => t.points)), JSON.stringify(JSON.parse(before).map((t) => t.points)));
     assert.equal(after[0].color, '#7a3fd1');

@@ -11,7 +11,9 @@
  * - Functions: `log` is base 10 (`ln` is natural, `log2`, `log10`), `exp`,
  *   `sqrt`, `cbrt`, `abs`, the trigonometric functions in radians and their
  *   inverses and hyperbolics, `floor`, `ceil`, `round`, `sign`, `min`,
- *   `max`, `hypot`, `atan2`; `db(x)` is 20 log10|x| and `undb(x)` back.
+ *   `max`, `hypot`, `atan2`; `db(x)` is 20 log10|x| and `undb(x)` back;
+ *   the waveforms `square`, `tri`, `saw` (period 2π, as `sin`), `step`,
+ *   and `ramp`.
  * - Names: `pi` (`π`), `e`, `ans` (the last result), and any name given a
  *   value with `name = expression`.
  */
@@ -36,6 +38,14 @@ const FUNCTIONS = {
   min: Math.min, max: Math.max, hypot: Math.hypot, atan2: Math.atan2,
   db: (x) => 20 * Math.log10(Math.abs(x)), undb: (x) => 10 ** (x / 20),
   fact: factorial,
+  // Waveforms, in radians as sin is: a square wave and a triangle (each
+  // with sin's period and sign), a sawtooth rising from -1 to 1, and the
+  // unit step and ramp.
+  square: (x) => (Math.sin(x) >= 0 ? 1 : -1),
+  tri: (x) => (2 / Math.PI) * Math.asin(Math.sin(x)),
+  saw: (x) => 2 * (x / (2 * Math.PI) - Math.floor(x / (2 * Math.PI) + 0.5)),
+  step: (x) => (x >= 0 ? 1 : 0),
+  ramp: (x) => Math.max(0, x),
 };
 
 const CONSTANTS = { pi: Math.PI, 'π': Math.PI, e: Math.E, tau: 2 * Math.PI };
@@ -194,6 +204,18 @@ export function calculate(line, names = {}) {
     return { name, value: evaluateTokens(tokenize(assignment[2]), names) };
   }
   return { value: evaluateTokens(tokenize(text), names) };
+}
+
+/**
+ * `text` read once, to evaluate at many values of its names (an
+ * expression trace, expression-trace.js): returns `(names) => number`.
+ * Throws an Error that says what is wrong with the text.
+ */
+export function compileExpression(text) {
+  const source = String(text ?? '').trim();
+  if (!source) throw new Error('nothing to calculate');
+  const tokens = tokenize(source);
+  return (names = {}) => evaluateTokens(tokens, names);
 }
 
 /** A result as the calculator shows it: up to 12 significant digits,

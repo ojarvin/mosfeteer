@@ -16,14 +16,17 @@
 import { element as el } from './dom.js';
 import { MAX_DATA_TRACES, SUGGESTED_POINTS, readTable, suggestedEvery, tableTraces } from '../core/csv-data.js';
 import { TRACE_COLORS } from '../core/analysis/signal-flow.js';
-import { appendPlotTraces, fileUnits, inPlotUnits, movePlotTrace, placeDataPlot, removePlotTrace, replaceDataPlotTraces, setDataPlotAxis, setPlotCurveColors, setPlotCursors, setPlotTrace, setPlotTracesShown, setDataPlotView, takesFileTraces } from '../core/data-plot.js';
+import { appendPlotTraces, expressionPlot, expressionTrace, fileUnits, inPlotUnits, movePlotTrace, placeDataPlot, removePlotTrace, replaceDataPlotTraces, setDataPlotAxis, setPlotCurveColors, setPlotCursors, setPlotLayout, setPlotTrace, setPlotTracesShown, setDataPlotView, takesFileTraces } from '../core/data-plot.js';
 import { texToMathML } from '../core/render.js';
 import { MAX_DATA_POINTS, MAX_PLOT_EXTRA, normalizePlot } from '../core/model.js';
 import { COLOR_PALETTE } from '../core/style.js';
-import { ownTraceCount, plotSpec } from '../core/plot-spec.js';
+import { ownTraceCount, paneSpecs, plotSpec } from '../core/plot-spec.js';
 import { MAX_CURSOR_LABEL, MAX_PLOT_CURSORS, cursorCurves, cursorNumber, cursorReadings, cursorValue } from '../core/plot-cursors.js';
 import { plainTex } from '../core/bode-figure.js';
-import { createPlotView } from './plot-view.js';
+import { createPaneGrid } from './plot-pane-grid.js';
+import { expressionPoints, normalizeExpr } from '../core/expression-trace.js';
+import { calculate } from '../core/calculator.js';
+import { compactLayout, paneLayout, paneOfTrace, placeTrace, remapCursorPanes, withPaneLayout } from '../core/plot-panes.js';
 import { editor } from './editor-state.js';
 import { logLine } from './status-bar-ui.js';
 import { canvasEl } from './elements.js';
@@ -57,6 +60,8 @@ export function chooseDataFile(target = null, mode = 'replace') {
 }
 
 const SCALES = [['linear', 'Linear'], ['log', 'Log']];
+/** How a trace is drawn (expression-trace.js TRACE_DRAWS). */
+const DRAWS = [['line', 'Line'], ['stairs', 'Stairs'], ['stems', 'Stems']];
 /** The markers' kinds: their button text and key. */
 const MARKERS = [['point', 'Point', 'm'], ['vertical', 'Vertical', 'v'], ['horizontal', 'Horizontal', 'h']];
 const MARKER_NAMES = { point: 'Point', vertical: 'Vertical', horizontal: 'Horizontal' };
@@ -116,26 +121,49 @@ function select(label, id, choices, value, onchange) {
 /**
  * The plot editor both dialogs show. `draft` is `{ x: { label, scale }, y:
  * { label, scale }, traces: [{ label, color, points, removed? }] }`, edited
- * in place. `onRemove(trace)` takes a trace off (by default it is marked
+ * in place, with `panes` and `share` (core/plot-panes.js: each pane's
+ * axes and zoom; `x` and `y` are the first pane's) and each trace's
+ * `pane`. `onRemove(trace)` takes a trace off (by default it is marked
  * removed); `onAxis(axis)` hears an axis edited by hand; `onMove()` hears
  * the traces reordered (by default only the draft is). A later trace draws
  * over an earlier one. `base`, an analysis plot, makes the draft's traces
  * those added to it from files: its axes are its own then, and it may keep
- * none. Returns its `parts`,
- * `show()` to draw the draft again (after it changed from outside: also
- * `refresh()` for the fields), `plot()` the plot it shows with its zoom,
- * and `dispose()`.
+ * none; its own traces are `draft.curves` (`{ id, label, color, on, pane }`),
+ * and the traces it does not list `draft.fixed` (`{ id, pane, phase }`, a
+ * Bode plot's phase with `phase`), which stay in their panes. A trace's handle
+ * drags it into a pane, or to a side of one for a pane of its own.
+ * Returns its `parts`, `show()` to draw the draft again (after it changed
+ * from outside: also `refresh()` for the fields), `plot()` the plot it
+ * shows with its zoom, `layout()` its panes as shown, and `dispose()`.
  */
 function plotEditor(draft, { onRemove = null, onAxis = () => {}, onMove = null, base = null } = {}) {
   draft.cursors ||= [];
-  const view = createPlotView({ height: 260, wheel: 'always', className: 'data-plot-view', onCursors: (next) => { draft.cursors = next; show(); refreshCursors(); } });
+  draft.panes ||= [{ row: 0, col: 0, ...(base ? {} : { x: draft.x, y: draft.y }) }];
+  draft.share ||= { x: false, y: false };
+  draft.fixed ||= [];
+  const grid = createPaneGrid({ height: 260, className: 'data-plot-view', onCursors: (next) => { draft.cursors = next; show(); refreshCursors(); } });
   const shown = () => draft.traces.filter((t) => !t.removed);
-  const traces = () => shown().map(({ label, color, points }) => ({ label, color, points }));
+  const traces = () => shown().map(({ label, color, points, draw, expr }) => ({ label, color, points, ...(draw && draw !== 'line' ? { draw } : {}), ...(expr ? { expr } : {}) }));
+  // The trace picked in the list (click it): Alt+arrows move it between subplots.
+  let picked = null;
   // A point marker names its trace by id (plot-spec.js): the plot's own
   // traces first, then these. Moved or removed, the markers follow.
   const firstId = () => (base ? ownTraceCount(base) : 0);
   const traceKey = (t) => (t.index !== undefined ? `o${t.index}` : `c${t.column}`);
   const traceIds = () => new Map(shown().map((t, i) => [traceKey(t), firstId() + i]));
+  // Every trace with its id now: the plot's own, a Bode plot's phases, the draft's.
+  const members = () => [...(draft.curves || []).map((c) => [c, c.id]), ...draft.fixed.map((t) => [t, t.id]), ...shown().map((t, i) => [t, firstId() + i])];
+  // The panes as the draft has them, each with its traces' ids.
+  const layoutNow = () => ({ panes: draft.panes.map((pane, k) => ({ ...pane, traces: members().filter(([t]) => (t.pane || 0) === k).map(([, id]) => id) })), share: { ...draft.share } });
+  /** The draft's panes as `layout` (compacted) has them. */
+  const relayout = (layout) => {
+    const { layout: tidy, order } = compactLayout(layout);
+    for (const [t, id] of members()) t.pane = paneOfTrace(tidy, id);
+    draft.panes = tidy.panes.map(({ traces: _traces, ...pane }) => pane);
+    draft.share = { ...tidy.share };
+    draft.cursors = remapCursorPanes(draft.cursors, order);
+    if (!base) { draft.x = draft.panes[0].x; draft.y = draft.panes[0].y; }
+  };
   const keepCursors = (change) => {
     const before = traceIds();
     change();
@@ -150,28 +178,94 @@ function plotEditor(draft, { onRemove = null, onAxis = () => {}, onMove = null, 
     refreshCursors();
   };
   // A response plot's own curves as the draft shows or hides them.
-  const withShown = (plot) => (draft.curves ? { ...plot, traces: plot.traces.map(({ hidden: _hidden, ...trace }, i) => ({ ...trace, color: draft.curves[i]?.color || trace.color, ...(draft.curves[i]?.on === false ? { hidden: true } : {}) })) } : plot);
+  const responseCurves = () => base?.kind === 'response' && draft.curves;
+  const withShown = (plot) => (responseCurves() ? { ...plot, traces: plot.traces.map(({ hidden: _hidden, ...trace }, i) => {
+    const curve = draft.curves.find((c) => c.id === i);
+    return { ...trace, color: curve?.color || trace.color, ...(curve?.on === false ? { hidden: true } : {}) };
+  }) } : plot);
   const marked = () => ({ cursors: draft.cursors });
-  const bare = () => (base ? normalizePlot({ ...withShown(base), extra: traces(), ...marked() }) : normalizePlot({ kind: 'data', x: draft.x, y: draft.y, traces: traces(), ...marked() }));
+  const raw = () => (base ? { ...withShown(base), extra: traces(), ...marked() } : { kind: 'data', x: draft.x, y: draft.y, traces: traces(), ...marked() });
+  const bare = () => normalizePlot(withPaneLayout(raw(), layoutNow()));
   const show = ({ keepZoom = true } = {}) => {
-    const zoom = keepZoom ? view.zoom() : null;
+    relayout(layoutNow());
+    const zooms = keepZoom ? grid.zooms() : [];
     const plot = bare();
-    view.set(plot ? plotSpec(plot) : null);
-    if (zoom && plot) view.zoomTo(zoom);
+    const panes = plot ? paneSpecs(plot) : null;
+    grid.set(panes, plot?.cursors || []);
+    if (keepZoom && zooms.some(Boolean) && plot) grid.zoomTo(zooms);
+    shareRow.hidden = !panes || panes.panes.length < 2;
+    grid.highlight(picked && !picked.removed ? picked.pane || 0 : -1);
+    badges();
+    for (const axis of ['x', 'y']) shareRow.querySelector(`[data-share="${axis}"]`).checked = !!draft.share[axis];
   };
   const axes = el('div', { class: 'data-plot-columns' });
-  // A response plot's own curves and spectra, each shown or hidden.
-  const curveList = draft.curves ? el('div', { class: 'data-plot-traces data-plot-curves', role: 'group', 'aria-label': 'Curves' }, draft.curves.map((curve) => {
-    const check = el('input', { type: 'checkbox', 'aria-label': 'Show this curve', onchange: (ev) => { curve.on = ev.target.checked; show(); } });
-    check.checked = curve.on;
-    const name = el('span', { class: 'data-plot-curve-name' });
-    name.innerHTML = texToMathML(curve.label);
-    name.style.color = curve.color;
-    // The box shows or hides; the swatch picks the color, as a file trace's does.
-    const swatch = el('button', { type: 'button', class: 'swatch', style: `--swatch:${curve.color}`, title: 'Color', 'aria-label': 'Curve color', 'aria-haspopup': 'true', 'aria-expanded': 'false',
-      onclick: () => openPalette(swatch, curve.color, (value) => { curve.color = value; name.style.color = value; swatch.style.setProperty('--swatch', value); show(); }) });
-    return el('div', { class: 'data-plot-trace data-plot-curve' }, [check, swatch, name]);
-  })) : null;
+  // A trace's handle: dragged to a pane, or to a side of one.
+  const grip = (trace, name) => el('button', { type: 'button', class: 'data-plot-trace-grip', text: '⠿', title: 'Drag to a subplot (Alt+arrows)', 'aria-label': `Drag ${name} to a subplot`,
+    onpointerdown: (ev) => dragTrace(ev, trace, name) });
+  // Each row says its subplot, when there are several.
+  const badges = () => { for (const [item] of members()) item.badge?.replaceChildren(draft.panes.length > 1 ? String((item.pane || 0) + 1) : ''); };
+  // The subplot a row's trace is in, by number.
+  const badge = (trace) => (trace.badge = el('span', { class: 'data-plot-trace-pane', title: 'Subplot', 'aria-label': 'Subplot' }));
+  /** A row that picks its trace when clicked or focused. */
+  const rowOf = new Map();
+  const pickable = (trace, row) => {
+    const pick = () => {
+      if (picked === trace) return;
+      picked = trace;
+      for (const other of rowOf.values()) other.classList.remove('picked');
+      row.classList.add('picked');
+      grid.highlight(trace.pane || 0);
+    };
+    row.tabIndex = -1;
+    row.addEventListener('pointerdown', pick);
+    row.addEventListener('focusin', pick);
+    if (picked === trace) row.classList.add('picked');
+    rowOf.set(trace, row);
+    return row;
+  };
+  /** No trace picked (Escape, or a click away from the list and the plot). */
+  const unpick = () => {
+    if (!picked) return false;
+    picked = null;
+    for (const row of rowOf.values()) row.classList.remove('picked');
+    grid.highlight(-1);
+    return true;
+  };
+  const away = (ev) => {
+    if (picked && ![...rowOf.values(), grid.el].some((part) => part.contains(ev.target)) && !ev.target.closest?.('.data-plot-swatches')) unpick();
+  };
+  document.addEventListener('pointerdown', away, true);
+  // The control focused in a row, found again once the rows are drawn anew
+  // (a move, a reorder): the same one of the same trace, or its row.
+  const controlsOf = (row) => [...row.querySelectorAll('button, input, select')];
+  const keepFocus = () => {
+    const active = document.activeElement;
+    const trace = [...rowOf].find(([, row]) => row.contains(active))?.[0];
+    const at = trace ? controlsOf(rowOf.get(trace)).indexOf(active) : -1;
+    return () => {
+      const row = trace && rowOf.get(trace);
+      if (!row?.isConnected) return;
+      const control = controlsOf(row)[at];
+      (control && !control.disabled ? control : row).focus();
+    };
+  };
+  const curveList = draft.curves ? el('div', { class: 'data-plot-traces data-plot-curves', role: 'group', 'aria-label': 'Curves' }) : null;
+  const drawCurves = () => {
+    if (!curveList) return;
+    const respond = !!responseCurves();
+    curveList.replaceChildren(...draft.curves.map((curve) => {
+      const name = el('span', { class: 'data-plot-curve-name' });
+      name.innerHTML = texToMathML(curve.label);
+      name.style.color = curve.color;
+      if (!respond) return pickable(curve, el('div', { class: 'data-plot-trace data-plot-curve', tabindex: '-1' }, [grip(curve, plainTex(curve.label)), badge(curve), name]));
+      // The box shows or hides; the swatch picks the color, as a file trace's does.
+      const check = el('input', { type: 'checkbox', 'aria-label': 'Show this curve', onchange: (ev) => { curve.on = ev.target.checked; show(); } });
+      check.checked = curve.on;
+      const swatch = el('button', { type: 'button', class: 'swatch', style: `--swatch:${curve.color}`, title: 'Color', 'aria-label': 'Curve color', 'aria-haspopup': 'true', 'aria-expanded': 'false',
+        onclick: () => openPalette(swatch, curve.color, (value) => { curve.color = value; name.style.color = value; swatch.style.setProperty('--swatch', value); show(); }) });
+      return pickable(curve, el('div', { class: 'data-plot-trace data-plot-curve', tabindex: '-1' }, [grip(curve, plainTex(curve.label)), badge(curve), check, swatch, name]));
+    }));
+  };
   const traceList = el('div', { class: 'data-plot-traces', role: 'group', 'aria-label': 'Traces' });
   const axisFields = (axis) => el('fieldset', { class: 'data-plot-axis' }, [
     el('legend', { text: axis === 'x' ? 'X axis' : 'Y axis' }),
@@ -181,8 +275,29 @@ function plotEditor(draft, { onRemove = null, onAxis = () => {}, onMove = null, 
       el('select', { 'data-axis-scale': axis, onchange: (ev) => { draft[axis].scale = ev.target.value; onAxis(axis); show({ keepZoom: false }); } },
         SCALES.map(([v, t]) => el('option', { value: v, text: t, selected: draft[axis].scale === v })))]),
   ]);
+  // Several panes: a row of axes each, a shared axis's on the first only.
+  const paneAxes = () => el('div', { class: 'data-plot-pane-axes', role: 'group', 'aria-label': 'Subplot axes' }, [
+    el('span'), el('span', { class: 'data-plot-pane-head', text: 'X name' }), el('span', { class: 'data-plot-pane-head', text: 'X scale' }), el('span', { class: 'data-plot-pane-head', text: 'Y name' }), el('span', { class: 'data-plot-pane-head', text: 'Y scale' }),
+    ...draft.panes.flatMap((pane, k) => [
+      el('span', { class: 'data-plot-pane-name', text: `Subplot ${k + 1}` }),
+      ...['x', 'y'].flatMap((axis) => (draft.share[axis] && k > 0 ? [el('span', { class: 'field-hint', text: 'shared' }), el('span')] : [
+        el('input', { type: 'text', value: pane[axis].label, 'data-axis-label': axis, 'data-pane': String(k), 'aria-label': `Subplot ${k + 1} ${axis} axis name`, spellcheck: 'false',
+          oninput: (ev) => { pane[axis] = { ...pane[axis], label: ev.target.value }; if (k === 0) { draft[axis] = pane[axis]; onAxis(axis); } show(); } }),
+        el('select', { 'data-axis-scale': axis, 'data-pane': String(k), 'aria-label': `Subplot ${k + 1} ${axis} axis scale`,
+          onchange: (ev) => { pane[axis] = { ...pane[axis], scale: ev.target.value }; if (k === 0) { draft[axis] = pane[axis]; onAxis(axis); } show({ keepZoom: false }); } },
+        SCALES.map(([v, t]) => el('option', { value: v, text: t, selected: pane[axis].scale === v }))),
+      ])),
+    ]),
+  ]);
+  const shareRow = el('div', { class: 'data-plot-share', hidden: true }, [['x', 'Share x'], ['y', 'Share y']].map(([axis, text]) => el('label', { class: 'data-plot-check' }, [
+    el('input', { type: 'checkbox', 'data-share': axis, onchange: (ev) => { draft.share[axis] = ev.target.checked; refresh(); show({ keepZoom: false }); } }),
+    ` ${text}`,
+  ])));
   const refresh = () => {
-    axes.replaceChildren(...(base ? [] : [axisFields('x'), axisFields('y')]));
+    const refocus = keepFocus();
+    rowOf.clear();
+    axes.replaceChildren(...(base ? [] : draft.panes.length > 1 ? [paneAxes()] : [axisFields('x'), axisFields('y')]));
+    drawCurves();
     const left = shown().length + (base ? 1 : 0);
     const visible = shown();
     // Swap with the next visible trace up or down the list.
@@ -198,20 +313,122 @@ function plotEditor(draft, { onRemove = null, onAxis = () => {}, onMove = null, 
     };
     if (base && !visible.length) {
       traceList.replaceChildren(el('p', { class: 'field-hint', text: 'No traces from files. Add file… adds them.' }));
+      badges();
+      refocus();
       return;
     }
     traceList.replaceChildren(...visible.map((trace, i) => {
-      return el('div', { class: 'data-plot-trace' }, [
+      const row = el('div', { class: 'data-plot-trace' }, [
+        grip(trace, trace.label),
+        badge(trace),
         el('button', { type: 'button', class: 'data-plot-trace-move', text: '↑', title: 'Move up', 'aria-label': `Move ${trace.label} up`, disabled: i === 0, onclick: () => move(trace, -1) }),
         el('button', { type: 'button', class: 'data-plot-trace-move', text: '↓', title: 'Move down', 'aria-label': `Move ${trace.label} down`, disabled: i === visible.length - 1, onclick: () => move(trace, 1) }),
         el('button', { type: 'button', class: 'swatch', style: `--swatch:${trace.color}`, title: 'Color', 'aria-label': `${trace.label}: color`, 'aria-haspopup': 'true', 'aria-expanded': 'false',
           onclick: (ev) => openPalette(ev.currentTarget, trace.color, (value) => { trace.color = value; refresh(); show(); }) }),
         el('input', { type: 'text', value: trace.label, 'aria-label': 'Trace name', spellcheck: 'false', oninput: (ev) => { trace.label = ev.target.value; show(); } }),
+        el('select', { class: 'data-plot-trace-draw', 'aria-label': `${trace.label}: draw as`, title: 'Draw as', onchange: (ev) => { trace.draw = ev.target.value; show(); } },
+          DRAWS.map(([v, t]) => el('option', { value: v, text: t, selected: (trace.draw || 'line') === v }))),
         el('button', { type: 'button', class: 'data-plot-trace-remove', text: '×', title: 'Remove', 'aria-label': `Remove ${trace.label}`, disabled: left < 2,
           onclick: () => keepCursors(() => { if (onRemove) onRemove(trace); else { trace.removed = true; refresh(); show(); } }) }),
       ]);
+      return pickable(trace, trace.expr ? el('div', { class: 'data-plot-trace-group' }, [row, expressionFields(trace)]) : row);
     }));
+    badges();
+    refocus();
   };
+  /** An expression's fields under its trace's row: y = EXPR from A to B,
+   *  every TS when sampled; each change draws it again (or says why not). */
+  function expressionFields(trace) {
+    const status = el('span', { class: 'data-plot-expr-status', 'aria-live': 'polite' });
+    const redraw = (change) => {
+      const next = { ...trace.expr, ...change };
+      try {
+        trace.points = expressionPoints(next);
+        trace.expr = normalizeExpr(next);
+        status.textContent = '';
+        status.removeAttribute('role');
+        show();
+      } catch (error) {
+        status.textContent = error.message;
+      }
+    };
+    const number = (text) => (String(text).trim() === '' ? NaN : calculate(text).value);
+    const numberField = (key, label, size = '6') => el('input', { type: 'text', class: 'data-plot-expr-number', size, value: trace.expr[key] === undefined ? '' : cursorNumber(trace.expr[key]), 'aria-label': label, spellcheck: 'false',
+      onchange: (ev) => {
+        let value;
+        try { value = number(ev.target.value); } catch (error) { status.textContent = error.message; return; }
+        if (key === 'every') { const { every: _every, ...rest } = trace.expr; trace.expr = rest; if (Number.isFinite(value)) redraw({ every: value }); else redraw({}); return; }
+        redraw({ [key]: value });
+      } });
+    return el('div', { class: 'data-plot-expr' }, [
+      el('span', { class: 'data-plot-expr-label', text: 'y =' }),
+      el('input', { type: 'text', class: 'data-plot-expr-text', value: trace.expr.text, 'aria-label': `${trace.label}: expression`, spellcheck: 'false', onchange: (ev) => redraw({ text: ev.target.value }) }),
+      el('span', { text: 'x from' }), numberField('from', 'From'),
+      el('span', { text: 'to' }), numberField('to', 'To'),
+      el('span', { text: 'every' }), numberField('every', 'Sample every', '5'),
+      status,
+    ]);
+  }
+  /** The picked trace moved toward `side` (Alt+arrows): into the subplot
+   *  there, or a new one on that side. Returns whether a trace was picked. */
+  function movePicked(side) {
+    if (!picked || picked.removed || !members().some(([t]) => t === picked)) return false;
+    const layout = layoutNow();
+    const k = picked.pane || 0;
+    const { row, col } = layout.panes[k];
+    const step = { above: [-1, 0], below: [1, 0], left: [0, -1], right: [0, 1] }[side];
+    const there = layout.panes.findIndex((p) => p.row === row + step[0] && p.col === col + step[1]);
+    const id = members().find(([t]) => t === picked)[1];
+    if (there >= 0 && draft.fixed.some((t) => t.phase && (t.pane || 0) === there)) { logLine('a phase subplot takes no other trace', 'error'); return true; }
+    try {
+      relayout(there >= 0 ? placeTrace(layout, id, there, 'into').layout : placeTrace(layout, id, k, side, { yLabel: base ? null : plainTex(picked.label) }).layout);
+    } catch (error) {
+      logLine(error.message, 'error');
+      return true;
+    }
+    refresh();
+    show({ keepZoom: false });
+    return true;
+  }
+  /** A trace dragged by its handle: shaded where it would go, moved there when let go. */
+  function dragTrace(ev, trace, name) {
+    if (ev.button !== 0) return;
+    ev.preventDefault();
+    const handle = ev.currentTarget;
+    handle.setPointerCapture(ev.pointerId);
+    const ghost = el('div', { class: 'plot-pane-ghost', text: plainTex(name) || 'Trace' });
+    document.body.append(ghost);
+    // A Bode plot's phase pane takes no magnitude into it.
+    const phasePanes = new Set(draft.fixed.filter((t) => t.phase).map((t) => t.pane || 0));
+    const accept = (index, side) => side !== 'into' || ((trace.pane || 0) !== index && !phasePanes.has(index));
+    let drop = null;
+    const moveTo = (e) => {
+      Object.assign(ghost.style, { left: `${e.clientX + 12}px`, top: `${e.clientY + 8}px` });
+      drop = grid.dropAt(e.clientX, e.clientY, accept);
+      grid.showDrop(drop);
+    };
+    moveTo(ev);
+    const end = (e) => {
+      handle.removeEventListener('pointermove', moveTo);
+      handle.removeEventListener('pointerup', end);
+      handle.removeEventListener('pointercancel', end);
+      ghost.remove();
+      grid.showDrop(null);
+      if (e.type !== 'pointerup' || !drop) return;
+      const id = members().find(([t]) => t === trace)?.[1];
+      try {
+        relayout(placeTrace(layoutNow(), id, drop.index, drop.side, { yLabel: base ? null : plainTex(trace.label) }).layout);
+      } catch (error) {
+        logLine(error.message, 'error');
+        return;
+      }
+      refresh();
+      show({ keepZoom: false });
+    };
+    handle.addEventListener('pointermove', moveTo);
+    handle.addEventListener('pointerup', end);
+    handle.addEventListener('pointercancel', end);
+  }
   // The markers: added by their buttons or keys, dragged on the plot, a
   // line's place typed.
   const cursorList = el('div', { class: 'data-plot-traces data-plot-markers', role: 'group', 'aria-label': 'Markers' });
@@ -221,14 +438,16 @@ function plotEditor(draft, { onRemove = null, onAxis = () => {}, onMove = null, 
   ]);
   const add = (kind) => {
     if (draft.cursors.length >= MAX_PLOT_CURSORS) return;
-    if (!view.addCursor(kind)) logLine('no trace to put a point marker on', 'error');
+    if (!grid.addCursor(kind)) logLine('no trace to put a point marker on', 'error');
   };
   const setCursor = (i, next) => { draft.cursors = draft.cursors.map((c, k) => (k === i ? next : c)); show(); };
   function refreshCursors() {
     for (const button of addButtons) button.disabled = draft.cursors.length >= MAX_PLOT_CURSORS;
-    const spec = view.spec();
+    const plot = bare();
+    const spec = plot ? plotSpec(plot) : null;
     const curves = spec ? cursorCurves(spec) : [];
-    const readings = new Map((spec ? cursorReadings(spec) : []).map((r) => [r.index, r]));
+    // Each marker read in its own pane.
+    const readings = new Map((plot ? paneSpecs(plot).panes : []).flatMap((pane) => cursorReadings(pane.spec).map((r) => [pane.cursors[r.index], r])));
     cursorList.replaceChildren(...draft.cursors.map((cursor, i) => {
       const axis = cursor.kind === 'horizontal' ? 'y' : 'x';
       const field = el('input', { type: 'text', class: 'data-plot-marker-value', value: cursorNumber(cursor[axis]), 'aria-label': `${MARKER_NAMES[cursor.kind]} marker ${axis}`, spellcheck: 'false',
@@ -255,30 +474,84 @@ function plotEditor(draft, { onRemove = null, onAxis = () => {}, onMove = null, 
   }
   /** M, V, and H add a marker, unless a field is being typed in. */
   const key = (ev) => {
+    // Escape lets go of the picked trace first (as on the drawing a selection).
+    if (ev.key === 'Escape' && !ev.defaultPrevented && unpick()) {
+      ev.preventDefault();
+      return;
+    }
+    // Alt+arrows move the picked trace, from a field too.
+    const side = ev.altKey && !ev.ctrlKey && !ev.metaKey && { ArrowUp: 'above', ArrowDown: 'below', ArrowLeft: 'left', ArrowRight: 'right' }[ev.key];
+    if (side) {
+      ev.preventDefault();
+      if (!movePicked(side)) logLine('click a trace in the list first', 'error');
+      return;
+    }
     if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.target.closest?.('input[type=text], input[type=number], textarea, select')) return;
     const marker = MARKERS.find(([, , k]) => k === ev.key.toLowerCase());
     if (!marker) return;
     ev.preventDefault();
     add(marker[0]);
   };
+  /** The panes as shown, each with its zoom. */
+  const layout = () => {
+    const zooms = grid.zooms();
+    const now = layoutNow();
+    return { ...now, panes: now.panes.map(({ view: _view, ...pane }, k) => ({ ...pane, ...(zooms[k] ? { view: zooms[k] } : {}) })) };
+  };
   refresh();
   return {
-    parts: [view.el, el('p', { class: 'field-hint', text: 'Drag pans, right-drag zooms to a box, the wheel zooms, double-click fits. The plot on the drawing keeps this zoom. A trace lower in the list draws on top.' }), axes, ...(curveList ? [curveList] : []), traceList, markerBar, cursorList],
+    parts: [grid.el, shareRow, el('p', { class: 'field-hint', text: 'Drag pans, right-drag zooms to a box, the wheel zooms, double-click fits. The plot on the drawing keeps this zoom. A trace lower in the list draws on top. Drag a trace by ⠿ to a side of a subplot for a subplot of its own, or onto one to move it there; or click it and press Alt+arrows.' }), axes, ...(curveList ? [curveList] : []), traceList, markerBar, cursorList],
     show: (options) => { show(options); refreshCursors(); },
     refresh,
     key,
     /** The markers as edited. */
     cursors: () => draft.cursors,
-    zoomTo: (range) => view.zoomTo(range),
-    zoom: () => view.zoom(),
+    /** Zoom to `range` ({ x?, y? }), or each pane as the plot `plot` keeps it. */
+    zoomTo: (range) => grid.zoomTo([range]),
+    zoomPanes: (plot) => grid.zoomTo(paneLayout(plot).panes.map((pane) => pane.view || null)),
+    zoom: () => grid.zooms()[0] || null,
+    layout,
+    /** A new expression's trace, last in the list (its fields under it). */
+    addExpression() {
+      const xs = shown().flatMap((t) => t.points.map((p) => p[0]));
+      const range = xs.length ? [Math.min(...xs), Math.max(...xs)] : [0, 1];
+      const expr = normalizeExpr({ text: 'sin(2pi x)', from: range[0], to: range[1] }) || normalizeExpr({ text: 'sin(2pi x)', from: 0, to: 1 });
+      const taken = new Set([...shown(), ...(draft.curves || [])].map((t) => t.color));
+      const trace = { label: 'sin(2pi x)', color: TRACE_COLORS.find((c) => !taken.has(c)) || TRACE_COLORS[0], points: expressionPoints(expr), expr, removed: false, column: `expr${Date.now()}` };
+      draft.traces.push(trace);
+      picked = trace;
+      refresh();
+      show();
+      return trace;
+    },
     /** The plot as shown, zoomed as shown (a zoom a log axis cannot show left out). */
     plot(extra = {}) {
-      const zoom = view.zoom();
-      return normalizePlot({ ...bare(), ...extra, ...(zoom ? { view: zoom } : {}) });
+      return normalizePlot({ ...withPaneLayout(raw(), layout()), ...extra });
     },
-    dispose: () => view.dispose(),
+    dispose: () => { document.removeEventListener('pointerdown', away, true); grid.dispose(); },
   };
 }
+
+/** The draft of `plot`'s panes: `draft.panes` and `draft.share`, each of
+ *  `members` ([item, id]) given its `pane`, the plot's own traces not
+ *  among them `draft.fixed` (a Bode plot's phase with `phase`). */
+function draftPanes(draft, plot, members) {
+  const layout = paneLayout(plot);
+  // Copies: the draft is edited in place, the plot only by Apply.
+  draft.panes = layout.panes.map(({ traces: _traces, ...pane }) => structuredClone(pane));
+  draft.share = { ...layout.share };
+  if (plot.kind === 'data') { draft.x = draft.panes[0].x; draft.y = draft.panes[0].y; }
+  const listed = new Set(members.map(([, id]) => id));
+  draft.fixed = Array.from({ length: plot.kind === 'data' ? 0 : ownTraceCount(plot) }, (_, id) => id).filter((id) => !listed.has(id))
+    .map((id) => ({ id, ...(plot.traces?.[id]?.phaseOf !== undefined ? { phase: true } : {}) }));
+  for (const [item, id] of [...members, ...draft.fixed.map((t) => [t, t.id])]) item.pane = paneOfTrace(layout, id);
+}
+
+/** The analysis plot's own traces the editor lists, to move between
+ *  panes (a response's also shown or hidden and colored): all but a Bode
+ *  plot's phases and a root locus's curve. */
+const ownCurves = (plot) => (plot.kind === 'data' || plot.kind === 'locus' ? null
+  : plot.traces.map((trace, id) => ({ id, label: trace.label, color: trace.color, on: !trace.hidden, phase: trace.phaseOf !== undefined })).filter((c) => !c.phase).map(({ phase: _phase, ...c }) => c));
 
 /** The edits the plot editor made to `box`'s own traces (`draft.traces`
  *  with an `index`) and axes, inside a commit. */
@@ -286,7 +559,7 @@ function applyDraft(circuit, box, draft) {
   // An analysis plot's axes are its own.
   if (box.plot.kind === 'data') for (const axis of ['x', 'y']) setDataPlotAxis(box, axis, { label: draft[axis].label, scale: draft[axis].scale });
   const own = draft.traces.filter((trace) => trace.index !== undefined);
-  for (const trace of own) if (!trace.removed) setPlotTrace(circuit, box, trace.index, { label: trace.label, color: trace.color });
+  for (const trace of own) if (!trace.removed) setPlotTrace(circuit, box, trace.index, { label: trace.label, color: trace.color, draw: trace.draw || 'line', ...(trace.expr ? { expr: trace.expr } : {}) });
   // Last first, so the indices still hold.
   for (const trace of [...own].sort((a, b) => b.index - a.index)) if (trace.removed) removePlotTrace(circuit, box, trace.index);
 }
@@ -326,7 +599,7 @@ const analysisBase = ({ extra: _extra, view: _view, ...rest }) => rest;
 
 /** The traces a plot's editor edits: a data plot's, or an analysis plot's added ones. */
 const editedTraces = (plot) => (plot.kind === 'data' ? plot.traces : plot.extra || [])
-  .map((trace, index) => ({ index, label: trace.label, color: trace.color, points: trace.points, removed: false }));
+  .map((trace, index) => ({ index, label: trace.label, color: trace.color, points: trace.points, removed: false, ...(trace.draw ? { draw: trace.draw } : {}), ...(trace.expr ? { expr: trace.expr } : {}) }));
 
 /** The dialog on `text` (the file `name`): Place puts its plot on the
  *  drawing, or into `target` -- its traces replaced, or with `mode` 'add'
@@ -357,6 +630,15 @@ export function openDataPlotDialog(text, name, target = null, { mode = 'replace'
   const columns = el('div', { class: 'data-plot-columns' });
   const status = el('p', { class: 'field-hint', 'aria-live': 'polite' });
   const place = el('button', { type: 'button', class: 'primary-action', text: adding ? 'Add to plot' : target ? 'Read into plot' : 'Place' });
+  // Read into a plot, it starts from that plot's axes, panes, and zoom.
+  if (target?.plot?.kind === 'data') {
+    draft.x = { ...target.plot.x };
+    draft.y = { ...target.plot.y };
+    edited.x = true;
+    edited.y = true;
+  }
+  // Added to, its own traces keep their panes; the file's go in the first.
+  if (adding) draftPanes(draft, target.plot, own.map((t) => [t, (analysis ? ownTraceCount(target.plot) : 0) + t.index]));
   const plotEdit = plotEditor(draft, {
     base: analysis ? analysisBase(target.plot) : null,
     onAxis: (axis) => { edited[axis] = true; },
@@ -498,6 +780,7 @@ export function openDataPlotDialog(text, name, target = null, { mode = 'replace'
     const plot = plotEdit.plot({ file: name, every });
     if (!plot) return;
     const zoom = plotEdit.zoom();
+    const layout = plotEdit.layout();
     const old = target ? editor.circuit.plotLegend(target).map((label) => label.bbox()) : [];
     dialog.close();
     let placed = null;
@@ -510,6 +793,7 @@ export function openDataPlotDialog(text, name, target = null, { mode = 'replace'
         applyOrder(editor.circuit, target, draft, [...ownLeft(draft), ...fresh]);
         applyZoom(target, zoom);
         applyCursors(target, plotEdit);
+        setPlotLayout(target, layout);
         placed = { box: target, legend: editor.circuit.plotLegend(target) };
       } else if (target) {
         // Its axes, as edited here, and the zoom shown.
@@ -517,6 +801,7 @@ export function openDataPlotDialog(text, name, target = null, { mode = 'replace'
         for (const axis of ['x', 'y']) setDataPlotAxis(target, axis, plot[axis]);
         for (const axis of ['x', 'y']) setDataPlotView(target, axis, plot.view?.[axis] || null);
         applyCursors(target, plotEdit);
+        setPlotLayout(target, layout);
         placed = { box: target, legend };
       } else placed = placeDataPlot(editor.circuit, plot);
     });
@@ -532,13 +817,6 @@ export function openDataPlotDialog(text, name, target = null, { mode = 'replace'
     render();
   });
 
-  // Read into a plot, it starts from that plot's axes and zoom.
-  if (target?.plot?.kind === 'data') {
-    draft.x = { ...target.plot.x };
-    draft.y = { ...target.plot.y };
-    edited.x = true;
-    edited.y = true;
-  }
   const dialog = el('dialog', { class: 'confirm-dialog data-plot-dialog', 'aria-label': 'Data plot' });
   if (target?.plot) Object.assign(draft, { cursors: [...(target.plot.cursors || [])] });
   dialog.append(
@@ -559,7 +837,7 @@ export function openDataPlotDialog(text, name, target = null, { mode = 'replace'
   document.body.append(dialog);
   dialog.showModal();
   update();
-  if (target?.plot?.view) plotEdit.zoomTo(target.plot.view);
+  if (target?.plot && (target.plot.kind === 'data' || adding)) plotEdit.zoomPanes(target.plot);
   place.focus();
 }
 
@@ -583,8 +861,10 @@ export function openPlotSettings(box) {
   settingsOpen?.close();
   const id = box.id;
   const data = box.plot.kind === 'data';
-  const draft = { x: { ...box.plot.x }, y: { ...box.plot.y }, traces: editedTraces(box.plot), curves: box.plot.kind === 'response' ? box.plot.traces.map((trace) => ({ label: trace.label, color: trace.color, on: !trace.hidden })) : null,
+  const draft = { x: { ...box.plot.x }, y: { ...box.plot.y }, traces: editedTraces(box.plot), curves: ownCurves(box.plot),
     cursors: [...(box.plot.cursors || [])] };
+  const first = data ? 0 : ownTraceCount(box.plot);
+  draftPanes(draft, box.plot, [...(draft.curves || []).map((c) => [c, c.id]), ...draft.traces.map((t, i) => [t, first + i])]);
   const plotEdit = plotEditor(draft, { base: data ? null : analysisBase(box.plot) });
   // A sweep's own editor over the plot's: Sweep runs it again into the draft.
   const sweep = box.plot.sweep ? sweepSettings(() => box, draft, plotEdit) : null;
@@ -595,21 +875,27 @@ export function openPlotSettings(box) {
     // Changed sweep fields sweep first; Apply follows once it is done.
     if (sweep?.editor.changed()) { sweep.applyAfter(apply); return; }
     const zoom = plotEdit.zoom();
+    const layout = plotEdit.layout();
     const old = editor.circuit.plotLegend(box).map((label) => label.bbox());
     const fresh = sweep?.fresh();
     if (!keepOpen) close();
     commit(() => {
-      if (draft.curves) {
-        setPlotCurveColors(editor.circuit, box, draft.curves.map((curve) => curve.color));
-        setPlotTracesShown(editor.circuit, box, draft.curves.map((curve) => curve.on));
+      if (draft.curves && box.plot.kind === 'response') {
+        const byId = (fn) => box.plot.traces.map((_, id) => { const curve = draft.curves.find((c) => c.id === id); return curve ? fn(curve) : undefined; });
+        setPlotCurveColors(editor.circuit, box, byId((curve) => curve.color));
+        setPlotTracesShown(editor.circuit, box, byId((curve) => curve.on));
       }
       if (fresh) sweep.write(editor.circuit);
       else {
         applyDraft(editor.circuit, box, draft);
-        applyOrder(editor.circuit, box, draft, ownLeft(draft));
+        // Expressions added here go on after the plot's own traces.
+        const added = draft.traces.filter((t) => t.index === undefined && !t.removed && t.expr);
+        if (added.length) appendPlotTraces(editor.circuit, box, added.map(({ label, color, points, draw, expr }) => ({ label, color, points, expr, ...(draw && draw !== 'line' ? { draw } : {}) })));
+        applyOrder(editor.circuit, box, draft, [...ownLeft(draft), ...added]);
       }
       applyZoom(box, zoom);
       applyCursors(box, plotEdit);
+      setPlotLayout(box, layout);
     });
     // Renamed entries are measured again: the column keeps its left edge and top.
     const legend = editor.circuit.plotLegend(box);
@@ -618,6 +904,8 @@ export function openPlotSettings(box) {
     render();
   };
   const full = draft.traces.length >= (data ? MAX_DATA_TRACES : MAX_PLOT_EXTRA);
+  const expressionButton = el('button', { type: 'button', class: 'data-plot-add-expression', text: 'Add expression', title: 'Add a trace drawn from an expression in x', disabled: full || !!box.plot.sweep,
+    onclick: () => { plotEdit.addExpression(); expressionButton.disabled = draft.traces.filter((t) => !t.removed).length >= (data ? MAX_DATA_TRACES : MAX_PLOT_EXTRA); node.querySelector('.data-plot-trace-group:last-of-type .data-plot-expr-text')?.focus(); } });
   // An analysis's plot draws again at the numbers now, these edits applied first.
   // The window stays, showing the plot as updated (or as it was, the log
   // saying why: derive first).
@@ -640,6 +928,7 @@ export function openPlotSettings(box) {
     el('div', { class: 'plot-settings-body' }, [...(sweep ? [sweep.editor.el] : []), ...plotEdit.parts]),
     el('div', { class: 'dialog-actions plot-settings-actions' }, [
       el('button', { type: 'button', class: 'data-plot-add', text: 'Add file…', title: 'Add traces from a file', disabled: full, onclick: () => { close(); chooseDataFile(box, 'add'); } }),
+      expressionButton,
       ...(data && !box.plot.sweep ? [el('button', { type: 'button', class: 'data-plot-reread', text: 'Replace file…', title: 'Replace the traces with a file\'s, keeping the plot\'s place, axes, and zoom', onclick: () => { close(); chooseDataFile(box); } })] : []),
       ...(update ? [update] : []),
       el('span', { class: 'dialog-actions-gap' }),
@@ -662,8 +951,8 @@ export function openPlotSettings(box) {
   // Keys typed in it are its own; Escape closes it, but from a field or the palette.
   node.addEventListener('keydown', (event) => {
     event.stopPropagation();
-    if (event.key === 'Escape' && !event.defaultPrevented && !['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target.tagName)) { event.preventDefault(); close(); return; }
     plotEdit.key(event);
+    if (event.key === 'Escape' && !event.defaultPrevented && !['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target.tagName)) { event.preventDefault(); close(); }
   });
   canvasEl.closest('.canvas-pane').append(node);
   chrome = floatingWindow(node, { key: 'plot-settings', onClose: close, place: PLACE.topCenter, resizable: true, help: 'data-plot' });
@@ -685,7 +974,7 @@ export function openPlotSettings(box) {
   });
   settingsOpen = { box, node, close, front: () => chrome.place() };
   plotEdit.show({ keepZoom: false });
-  if (box.plot.view) plotEdit.zoomTo(box.plot.view);
+  plotEdit.zoomPanes(box.plot);
   node.querySelector('input, select, button:not(.floating-window-close)')?.focus({ preventScroll: true });
 }
 
@@ -776,4 +1065,18 @@ export function installDataPlotUi() {
   // Another design: the plot settings of this one close.
   onDocumentShown(() => settingsOpen?.close());
   document.getElementById('btn-data-plot')?.addEventListener('click', () => chooseDataFile());
+  document.getElementById('btn-waveform-plot')?.addEventListener('click', () => placeWaveformPlot());
+}
+
+/** More → Waveform plot: a plot of one expression, sin(2pi x) over two
+ *  periods, placed and its settings opened to write the others. */
+export function placeWaveformPlot() {
+  let placed = null;
+  commit(() => { placed = placeDataPlot(editor.circuit, expressionPlot([expressionTrace({ text: 'sin(2pi x)', from: 0, to: 2 })])); });
+  alignLabelColumn(placed.legend.map((label) => label.id), { left: Math.min(...placed.legend.map((l) => l.bbox().x)), top: Math.min(...placed.legend.map((l) => l.bbox().y)), gap: 0 });
+  setSelection([]);
+  setLabelSelection([placed.box.id]);
+  render();
+  logLine('placed a waveform plot: Add expression in its settings adds more');
+  openPlotSettings(placed.box);
 }

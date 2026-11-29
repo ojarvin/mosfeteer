@@ -15,7 +15,8 @@
  */
 
 import { axisTitles, clipToPane, frameAxes, framePane } from './bode-figure.js';
-import { plotSpec } from './plot-spec.js';
+import { paneSpecs } from './plot-spec.js';
+import { cursorTitleRow } from './plot-cursors.js';
 import { axisTicks, cornerPruned, logMinorGrid, niceStep, seriesPoints, specView, tickText, toU, toUY } from './plot-scale.js';
 
 /** Whole multiples a stepped axis (dB, degrees) ticks in, as it crowds:
@@ -42,24 +43,74 @@ function figureTicks(scale, [low, high], target, step) {
 /** A series' role as the drawing strokes it. */
 const ITEM_ROLE = { background: 'spectrum', band: 'band', asymptote: 'asymptote' };
 
+/** Room left of a pane and under it, in em (bode-figure.js framePane's):
+ *  the axis numbers, then the axis title outside them; a shared axis's
+ *  inner panes keep a gap. */
+const LEFT_EM = 4.9;
+const BOTTOM_EM = 3.4;
+const GAP_EM = 0.9;
+
 /**
  * Lay out `plot` (an analysis plot or a data plot, as a plot annotation
  * keeps it) in a `width` x `height` box, its text `fontSize` tall; `right`
- * is the room right of the pane. Returns { width, height, items, pane,
- * ranges: { x, y } (u coordinates), toPx: { x(u), y(u) } }.
+ * is the room right of the pane. Its panes (plot-panes.js) share the box
+ * in their grid. Returns { width, height, items, panes: [{ pane, spec,
+ * ranges, toPx }], and the first pane's pane, ranges (u coordinates), and
+ * toPx: { x(u), y(u) } }.
  */
 export function plotFigure(plot, { width = 480, height = 260, fontSize = 11, right } = {}) {
-  const spec = plotSpec(plot);
   const em = fontSize;
+  const grid = paneSpecs(plot);
   const items = [];
-  const pane = framePane(width, height, em, plot, right);
+  const panes = [];
+  if (grid.panes.length === 1) {
+    const pane = framePane(width, height, em, plot, right);
+    const entry = grid.panes[0];
+    panes.push({ ...drawPane(items, entry.spec, pane, em, plot.view || {}, { x: true, y: true, marks: true }), spec: entry.spec, cursors: entry.cursors });
+    axisTitles(items, pane, em, { x: entry.spec.x.title ?? entry.spec.x.label ?? '', y: entry.spec.y.title ?? entry.spec.y.label ?? '' });
+  } else {
+    const { rows, cols, share, layout } = grid;
+    const edge = right ?? 0.9 * em;
+    const lefts = Array.from({ length: cols }, (_, c) => (share.y && c > 0 ? GAP_EM : LEFT_EM) * em);
+    const rights = Array.from({ length: cols }, (_, c) => (c === cols - 1 ? edge : share.y ? 0 : GAP_EM * em));
+    // A vertical marker's label takes a row above the top panes.
+    const tops = Array.from({ length: rows }, (_, r) => (r === 0 ? (cursorTitleRow(plot.cursors) ? 2.1 : 0.9) : share.x ? 0 : GAP_EM) * em);
+    const bottoms = Array.from({ length: rows }, (_, r) => (share.x && r < rows - 1 ? GAP_EM : BOTTOM_EM) * em);
+    const sum = (list, n = list.length) => list.slice(0, n).reduce((a, b) => a + b, 0);
+    const w = Math.max(10, (width - sum(lefts) - sum(rights)) / cols);
+    const h = Math.max(10, (height - sum(tops) - sum(bottoms)) / rows);
+    const zoomOf = (k) => {
+      const own = layout.panes[k].view || {};
+      const first = layout.panes[0].view || {};
+      return { ...(share.x ? (first.x ? { x: first.x } : {}) : own.x ? { x: own.x } : {}), ...(share.y ? (first.y ? { y: first.y } : {}) : own.y ? { y: own.y } : {}) };
+    };
+    grid.panes.forEach((entry, k) => {
+      const { row: r, col: c } = entry;
+      const pane = { x: sum(lefts, c + 1) + sum(rights, c) + c * w, y: sum(tops, r + 1) + sum(bottoms, r) + r * h, w, h };
+      panes.push({ ...drawPane(items, entry.spec, pane, em, zoomOf(k), { x: entry.x.numbers, y: entry.y.numbers, marks: entry.marks, under: !entry.x.numbers }), spec: entry.spec, cursors: entry.cursors });
+      // Axis titles where the numbers are: under the pane, left of it.
+      if (entry.x.numbers) items.push({ type: 'text', x: pane.x + pane.w / 2, y: pane.y + pane.h + 2.9 * em, text: entry.spec.x.title ?? entry.spec.x.label ?? '', anchor: 'middle', role: 'label' });
+      if (entry.y.numbers) items.push({ type: 'text', x: pane.x - (LEFT_EM - 1.05) * em, y: pane.y + pane.h / 2, text: entry.spec.y.title ?? entry.spec.y.label ?? '', anchor: 'middle', role: 'label', rotate: -90 });
+    });
+  }
+  const first = panes[0];
+  return { width, height, items, panes, pane: first.pane, ranges: first.ranges, toPx: first.toPx };
+}
+
+/**
+ * One pane's axes, grid, lines, and curves into `items`: `spec` in the box
+ * `pane`, zoomed to `zoom` ({ x?, y? } in its data's units) or fitted; `show`
+ * says whether its x and y numbers and its marked lines' names are drawn,
+ * and `under` that a pane sits right under it (its lowest y number left out).
+ * Returns { pane, ranges, toPx }.
+ */
+function drawPane(items, spec, pane, em, zoom, show) {
   const xs = spec.x.scale || 'linear';
   const ys = spec.y.scale || 'linear';
   // A zoomed plot keeps the limits it was annotated at; else it shows all
   // its data, a linear y axis without whole steps of its own (dB, degrees)
   // rounded out to its ticks.
   const fitted = specView(spec, pane);
-  const zoom = plot.view || {};
   const xTarget = Math.max(2, Math.round(pane.w / ((xs === 'log' ? 3 : 6) * em)));
   const yTarget = Math.max(2, Math.round(pane.h / (3 * em)));
   const view = { x: zoom.x ? zoom.x.map((v) => toU(xs, v)) : fitted.x, y: zoom.y ? zoom.y.map((v) => toUY(ys, v)) : fitted.y };
@@ -83,14 +134,16 @@ export function plotFigure(plot, { width = 480, height = 260, fontSize = 11, rig
   const yTicks = figureTicks(ys, view.y, yTarget, zoom.y ? null : spec.y.step);
   if (xs === 'log') for (const u of logMinorGrid(view.x[0], view.x[1], { ticks: xTicks.map((t) => t.u), length: pane.w, minDecade: 4 * em })) vertical(u, 'minor');
   if (ys === 'log') for (const u of logMinorGrid(view.y[0], view.y[1], { ticks: yTicks.map((t) => t.u), length: pane.h, minDecade: 3 * em })) horizontal(u, 'minor');
-  const xNumbered = xTicks.filter((tick) => tick.major || xTicks.length <= 12);
+  const xNumbered = show.x ? xTicks.filter((tick) => tick.major || xTicks.length <= 12) : [];
   for (const tick of xTicks) {
     vertical(tick.u, tick.major ? 'grid' : 'minor');
     items.push({ type: 'line', x1: X(tick.u), y1: pane.y + pane.h, x2: X(tick.u), y2: pane.y + pane.h - 0.36 * em, role: 'tick' });
   }
   for (const tick of yTicks) horizontal(tick.u, 'grid');
   for (const tick of xNumbered) items.push({ type: 'text', x: X(tick.u), y: pane.y + pane.h + 1.3 * em, text: tick.text, anchor: 'middle', role: 'number' });
-  for (const tick of cornerPruned(yTicks, xNumbered, view)) items.push({ type: 'text', x: pane.x - 0.45 * em, y: Y(tick.u) + 0.36 * em, text: tick.text, anchor: 'end', role: 'number' });
+  // A pane right over another (a shared x) leaves its lowest number to the one below.
+  const yNumbered = show.y ? cornerPruned(yTicks, xNumbered, view).filter((tick) => !show.under || Math.abs(tick.u - view.y[0]) > 1e-9 * Math.max(1, Math.abs(view.y[1] - view.y[0]))) : [];
+  for (const tick of yNumbered) items.push({ type: 'text', x: pane.x - 0.45 * em, y: Y(tick.u) + 0.36 * em, text: tick.text, anchor: 'end', role: 'number' });
   for (const line of spec.hlines || []) {
     const u = toUY(ys, line.y);
     if (Number.isFinite(u) && inY(u)) horizontal(u, line.role || 'zero');
@@ -102,7 +155,7 @@ export function plotFigure(plot, { width = 480, height = 260, fontSize = 11, rig
   const marks = (spec.vlines || []).map((line) => ({ ...line, u: toU(xs, line.x) })).filter((line) => Number.isFinite(line.u) && inX(line.u)).sort((a, b) => a.u - b.u);
   for (const line of marks) {
     vertical(line.u, line.role || 'marker');
-    if (!line.label) continue;
+    if (!line.label || !show.marks) continue;
     const at = X(line.u);
     const right = at > pane.x + pane.w / 2;
     row = previous !== null && at - previous < 3 * em ? row + 1 : 0;
@@ -114,14 +167,25 @@ export function plotFigure(plot, { width = 480, height = 260, fontSize = 11, rig
   const pin = (v, low, high) => Math.max(low - 4 * (high - low), Math.min(high + 4 * (high - low), v));
   const py = (u) => (u === Infinity ? pane.y - 4 * pane.h : pin(Y(u), pane.y, pane.y + pane.h));
   const curves = [];
+  const dots = [];
   for (const series of spec.series) {
     const role = ITEM_ROLE[series.role] || 'curve';
     const own = series.trace !== undefined ? { color: series.color, trace: series.trace } : {};
     const points = seriesPoints(spec, series);
+    // Stems: a line from zero (a log axis's bottom) to each value, a dot on it.
+    if (series.stems) {
+      const zero = Y(Math.min(Math.max(ys === 'log' ? view.y[0] : 0, view.y[0]), view.y[1]));
+      for (const [u, v] of points) {
+        if (!Number.isFinite(v)) continue;
+        curves.push({ type: 'path', points: [{ x: X(u), y: zero }, { x: X(u), y: py(v) }], role, stem: true, ...own });
+        dots.push({ type: 'dot', x: X(u), y: Y(v), r: 0.22 * em, role, ...own });
+      }
+      continue;
+    }
     if (series.dots) {
       points.forEach(([u, v], i) => {
         if (!Number.isFinite(v)) return;
-        items.push({ type: 'dot', x: X(u), y: Y(v), r: 0.17 * em, opacity: 0.2 + 0.8 * (series.dots[i] ?? 1), role, ...own });
+        dots.push({ type: 'dot', x: X(u), y: Y(v), r: 0.17 * em, opacity: 0.2 + 0.8 * (series.dots[i] ?? 1), role, ...own });
       });
       continue;
     }
@@ -141,6 +205,7 @@ export function plotFigure(plot, { width = 480, height = 260, fontSize = 11, rig
     }
     flush();
   }
+  items.push(...clipToPane(dots, pane));
   items.push(...clipToPane(curves, pane).filter((item) => item.type !== 'path' || item.points.length > 1));
   const arm = 0.4 * em;
   for (const cross of spec.crosses || []) {
@@ -151,6 +216,5 @@ export function plotFigure(plot, { width = 480, height = 260, fontSize = 11, rig
     items.push({ type: 'line', x1: cx - arm, y1: cy + arm, x2: cx + arm, y2: cy - arm, role: 'marker' });
   }
   (spec.notes || []).forEach((note, i) => items.push({ type: 'text', x: pane.x + 0.4 * em, y: pane.y + (0.9 + 1.2 * i) * em, text: note.text, anchor: 'start', role: note.role || 'label' }));
-  axisTitles(items, pane, em, { x: spec.x.title ?? spec.x.label ?? '', y: spec.y.title ?? spec.y.label ?? '' });
-  return { width, height, items: items.filter((item) => item.type !== 'dot' || clipToPane([item], pane).length), pane, ranges: { x: view.x, y: view.y }, toPx: { x: X, y: Y } };
+  return { pane, ranges: { x: view.x, y: view.y }, toPx: { x: X, y: Y } };
 }

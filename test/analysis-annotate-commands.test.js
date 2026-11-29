@@ -134,7 +134,7 @@ test('notes append keeps an empty line and the indentation; notes load takes a f
   assert.throws(() => runCommand(circuit, 'notes load'), /usage: notes load FILE/);
 });
 
-test('analyze bode: the gain\'s corners at the Values; --annotate puts magnitude and phase on the drawing, in place again', () => {
+test('analyze bode: the gain\'s corners at the Values; --annotate puts the magnitude over the phase on the drawing, in place again', () => {
   const circuit = commonSource();
   runCommand(circuit, 'add capacitor CL --at 240 80 --rot 90');
   runCommand(circuit, 'connect CL.a VOUT.p');
@@ -145,12 +145,19 @@ test('analyze bode: the gain\'s corners at the Values; --annotate puts magnitude
   assert.match(printed.text, /pole at ω = /);
   assert.deepEqual(figures(circuit), []);
   const annotated = runCommand(circuit, 'analyze bode VOUT --input VIN --annotate');
-  assert.match(annotated.text, /annotated the magnitude plot[\s\S]*annotated the phase plot/);
-  assert.deepEqual(figures(circuit), ['plot:small-signal', 'plot:small-signal']);
-  const plots = [...circuit.labels.values()].filter((label) => label.plot);
-  assert.deepEqual(plots.map((label) => label.plot.quantity || 'magnitude').sort(), ['magnitude', 'phase']);
-  // Again: the same two plots rewritten, none added; one quantity alone.
+  assert.match(annotated.text, /annotated the Bode plot/);
+  assert.deepEqual(figures(circuit), ['plot:small-signal']);
+  // One plot: the magnitude over its phase, a shared frequency axis; one legend entry.
+  const [bode] = [...circuit.labels.values()].filter((label) => label.plot);
+  assert.deepEqual(bode.plot.traces.map((trace) => trace.phaseOf), [undefined, 0]);
+  assert.deepEqual(bode.plot.panes, [{ row: 0, col: 0 }, { row: 1, col: 0, traces: [1] }]);
+  assert.deepEqual(bode.plot.share, { x: true });
+  assert.equal(circuit.plotLegend(bode).length, 1);
+  // Again: the same plot rewritten, none added; one quantity alone.
   assert.match(runCommand(circuit, 'analyze bode VOUT --input VIN --magnitude --annotate').text, /updated the magnitude plot/);
+  assert.equal(figures(circuit).length, 1);
+  assert.equal(bode.plot.panes, undefined);
+  assert.match(runCommand(circuit, 'analyze bode VOUT --input VIN --phase --annotate').text, /annotated the phase plot/);
   assert.equal(figures(circuit).length, 2);
   assert.throws(() => runCommand(circuit, 'analyze bode VOUT --input VIN --quantity gain'), /--quantity is one of/);
   assert.throws(() => runCommand(circuit, 'analyze bode VOUT --input VIN --quantity loop'), /needs --loop AT/);
@@ -166,6 +173,29 @@ test('analyze bode: the gain\'s corners at the Values; --annotate puts magnitude
   assert.match(hz.text, /g = 100uS, C = 1pF/);
   assert.match(hz.text, /pole at f = [\d.]+[kMG]?Hz/);
   const magnitude = [...circuit.labels.values()].find((label) => label.plot && !label.plot.quantity);
+  assert.ok(magnitude);
   assert.equal(magnitude.plot.axis, 'hz');
+  // Its range is the curve's own span, not whole decades around it.
+  const fs = magnitude.plot.traces[0].points.map((p) => p.f);
+  assert.ok(Math.abs(magnitude.plot.range.low - Math.log10(fs[0])) < 1e-6 && Math.abs(magnitude.plot.range.high - Math.log10(fs.at(-1))) < 1e-6, JSON.stringify([magnitude.plot.range, fs[0], fs.at(-1)]));
   assert.throws(() => runCommand(circuit, 'analyze bode VOUT --input VIN --unit-g 100u'), /--unit-g and --unit-c go together/);
+  // The units given are the design's (as the window's fields keep them), and used without the flags.
+  assert.deepEqual(circuit.analysisValues.bode.units, { g: 1e-4, c: 1e-12 });
+  assert.equal(circuit.analysisValues.bode.multipliers.gm1, 2, 'the values stay');
+  const again = runCommand(circuit, 'analyze bode VOUT --input VIN');
+  assert.equal(again.mutated, false);
+  assert.match(again.text, /g = 100µS, C = 1pF/);
+  assert.match(again.text, /pole at f = /);
+  const saved = Circuit.fromJSON(JSON.parse(JSON.stringify(circuit.toJSON())));
+  assert.deepEqual(saved.analysisValues.bode.units, { g: 1e-4, c: 1e-12 });
+  // Values set later keep them.
+  runCommand(circuit, 'analyze bode VOUT --input VIN --values gm1=3');
+  assert.deepEqual(circuit.analysisValues.bode.units, { g: 1e-4, c: 1e-12 });
+});
+
+test('the Bode units are kept only whole: both positive', () => {
+  const read = (units) => Circuit.fromJSON({ ...new Circuit().toJSON(), analysisValues: { bode: { units } } }).analysisValues.bode?.units;
+  assert.deepEqual(read({ g: 1e-4, c: 1e-12 }), { g: 1e-4, c: 1e-12 });
+  assert.equal(read({ g: 1e-4 }), undefined);
+  assert.equal(read({ g: -1, c: 1e-12 }), undefined);
 });

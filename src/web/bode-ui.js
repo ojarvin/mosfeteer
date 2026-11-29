@@ -17,9 +17,12 @@
 
 import { PER_DECADE } from './e-series.js';
 import { DEFAULT_INTRINSIC_GAIN, DEFAULT_PARASITIC_RATIO, sketchValues, withDerivedValues } from '../core/analysis/bode.js';
-import { BODE_QUANTITIES, bodeAsymptotesShown, bodeTraceLabel, bodeParameters, bodeResponsePlot, bodeSketchOf, numericAt, numericModelOf } from '../core/analysis/bode-plot.js';
+import { BODE_QUANTITIES, bodeAsymptotesShown, bodePlotInHz, bodeTraceLabel, bodeParameters, bodeResponsePlot, bodeSketchOf, bodeUnits, gOverCOf, numericAt, numericModelOf, sketchInHz } from '../core/analysis/bode-plot.js';
 import { axisName, bodeSpecs, responseSpec } from '../core/plot-spec.js';
+import { magnitudeOverPhase } from '../core/plot-panes.js';
 import { valueRow as sharedValueRow } from './value-row.js';
+import { siResult } from '../core/calculator.js';
+import { valueNumber } from '../core/part-value.js';
 import { texToMathML } from '../core/render.js';
 import { element as el } from './dom.js';
 import { editor } from './editor-state.js';
@@ -68,10 +71,31 @@ function saveRatios() {
   if (saveFrame) return;
   saveFrame = requestAnimationFrame(() => {
     saveFrame = 0;
-    const defaults = ratios.intrinsicGain === DEFAULT_INTRINSIC_GAIN && ratios.parasiticRatio === DEFAULT_PARASITIC_RATIO && !Object.keys(ratios.multipliers).length;
-    editor.circuit.analysisValues.bode = defaults ? null : { intrinsicGain: ratios.intrinsicGain, parasiticRatio: ratios.parasiticRatio, multipliers: { ...ratios.multipliers } };
+    writeValues(bodeUnits(editor.circuit));
     markSettingsChanged();
   });
+}
+
+/** The values and `units` into the design (`analysisValues.bode`): none
+ *  when every one is its default. */
+function writeValues(units) {
+  const defaults = ratios.intrinsicGain === DEFAULT_INTRINSIC_GAIN && ratios.parasiticRatio === DEFAULT_PARASITIC_RATIO && !Object.keys(ratios.multipliers).length && !units;
+  editor.circuit.analysisValues.bode = defaults ? null : { intrinsicGain: ratios.intrinsicGain, parasiticRatio: ratios.parasiticRatio, multipliers: { ...ratios.multipliers }, ...(units ? { units } : {}) };
+}
+
+/** One unit of g over one of C (rad/s), when the design says what they stand for. */
+const gOverC = () => gOverCOf(bodeUnits(editor.circuit));
+
+/** A frequency in hertz as the corners list writes it: 11.3 kHz. */
+function hertz(f) {
+  const [, number, prefix] = String(siResult(Number(f.toPrecision(3))) || Number(f.toPrecision(3))).match(/^(.*?)([a-zA-Zµ]?)$/);
+  return `${number}\\,\\text{${prefix}Hz}`;
+}
+
+/** Where ω (in g/C) is, as the list writes it: in g/C, or in hertz with the units. */
+function where(w) {
+  const k = gOverC();
+  return k ? hertz((w * k) / (2 * Math.PI)) : `${formatNumber(w)}\\,g/C`;
 }
 
 /** A number as a reader wants it: 3 significant figures, powers of ten when
@@ -238,7 +262,10 @@ function shownSketches() {
 
 /** The graph as a response plot (core/analysis/bode-plot.js). */
 function responsePlotOf(sketches, quantity = 'magnitude', { asymptotes = asymptotesShown() } = {}) {
-  return bodeResponsePlot(sketches, quantity, { asymptotes });
+  const plot = bodeResponsePlot(sketches, quantity, { asymptotes });
+  // In hertz when the design says what a unit of g and of C stand for.
+  const k = gOverC();
+  return plot && k ? bodePlotInHz(plot, k) : plot;
 }
 
 /** The asymptotes are drawn: the Plots window's Asymptotes, saved with the
@@ -255,13 +282,18 @@ function showAsymptotes(on) {
 /** One trace shown: its textbook sketch, asymptote and corners marked;
  *  several: their curves together. */
 function graphSpec(sketches, quantity) {
+  const k = gOverC();
+  // In hertz, the frequencies are f's: f_{p1}, f_{c}.
+  const named = (text) => (k ? text.replace(/^ω/, 'f') : text);
+  const xLabel = k ? 'f (Hz)' : 'ω (g/C)';
   if (sketches.length === 1) {
-    const [{ trace, sketch, corners }] = sketches;
-    const spec = bodeSpecs(sketch, { corners, quantity: axisName(trace.label), asymptotes: asymptotesShown(), ...(trace.key === 'loop' ? { unityText: 'ω_{c}' } : {}) })[quantity];
-    return { ...spec, key: `bode:${quantity}:${trace.id}`, series: spec.series.map((series) => (series.role === 'curve' ? { ...series, color: trace.color } : series)) };
+    const [entry] = sketches;
+    const { trace, sketch, corners } = k ? sketchInHz(entry, k) : entry;
+    const spec = bodeSpecs(sketch, { corners: corners.map((c) => ({ ...c, text: named(c.text) })), quantity: axisName(trace.label), asymptotes: asymptotesShown(), xLabel, unityText: named(trace.key === 'loop' ? 'ω_{c}' : 'ω_{u}') })[quantity];
+    return { ...spec, key: `bode:${quantity}:${trace.id}:${k || ''}`, series: spec.series.map((series) => (series.role === 'curve' ? { ...series, color: trace.color } : series)) };
   }
   const spec = responseSpec(responsePlotOf(sketches, quantity));
-  return { ...spec, key: `bode:${quantity}:traces`, x: { ...spec.x, label: 'ω (g/C)' }, series: spec.series.map((series) => (series.label ? { ...series, label: axisName(series.label) } : series)) };
+  return { ...spec, key: `bode:${quantity}:traces:${k || ''}`, x: { ...spec.x, label: xLabel }, series: spec.series.map((series) => (series.label ? { ...series, label: axisName(series.label) } : series)) };
 }
 
 /** A slider is being moved: the corner lists keep their height till it is let go. */
@@ -337,9 +369,12 @@ function appendCorners(list, { trace, sketch, corners }, named) {
   }
   for (const corner of corners) {
     const item = el('li');
-    const where = `${formatNumber(corner.w)}\\,g/C`;
     const name = corner.text.replace('ω', '\\omega');
-    item.append(mathElement(corner.tex ? `${name} = ${corner.tex} \\approx ${where}` : `${name} \\approx ${where}`));
+    // In hertz: ω = its expression ≈ 2π times the frequency.
+    const hz = !!gOverC();
+    const text = !corner.tex ? `${hz ? name.replace('\\omega', 'f') : name} \\approx ${where(corner.w)}`
+      : `${name} = ${corner.tex} \\approx ${hz ? '2\\pi\\cdot ' : ''}${where(corner.w)}`;
+    item.append(mathElement(text));
     if (corner.rightHalf) item.append(' (right half-plane)');
     if (Math.abs(corner.root.im) > 0) item.append(` (complex pair, Q = ${formatNumber(corner.w / (2 * Math.abs(corner.root.re)))})`);
     list.append(item);
@@ -353,7 +388,7 @@ function appendCorners(list, { trace, sketch, corners }, named) {
       let phase = sketch.unityGain.phase % 360;
       if (phase > 0) phase -= 360;
       const margin = 180 + phase;
-      item.append(mathElement(`\\omega_{c} \\approx ${formatNumber(sketch.unityGain.w)}\\,g/C,\\ \\text{phase margin } ${Math.round(margin)}\\text{°}`));
+      item.append(mathElement(`${gOverC() ? 'f' : '\\omega'}_{c} \\approx ${where(sketch.unityGain.w)},\\ \\text{phase margin } ${Math.round(margin)}\\text{°}`));
       if (margin < 0) item.classList.add('analysis-error');
     } else {
       item.textContent = 'No crossover: |T| does not pass 1 at these values.';
@@ -367,26 +402,31 @@ function appendCorners(list, { trace, sketch, corners }, named) {
     }
   }
   if (sketch.unityGain && trace.key === 'transfer') {
-    list.append(el('li', {}, [mathElement(`\\omega_{u} \\approx ${formatNumber(sketch.unityGain.w)}\\,g/C,\\ \\text{phase there } ${Math.round(sketch.unityGain.phase)}\\text{°}`)]));
+    list.append(el('li', {}, [mathElement(`${gOverC() ? 'f' : '\\omega'}_{u} \\approx ${where(sketch.unityGain.w)},\\ \\text{phase there } ${Math.round(sketch.unityGain.phase)}\\text{°}`)]));
   }
 }
 
-// Annotate graph puts the phase on the drawing too, as a plot of its own;
-// the asymptotes go on the graph and with it.
+// Annotate puts the phase under the magnitude, one frequency axis for both
+// (with phase, the default); the asymptotes go on the graph and with it.
 const graphChoice = {
-  phase: false,
+  phase: true,
   get asymptotes() { return asymptotesShown(); },
   set asymptotes(on) { showAsymptotes(on); },
 };
 
-/** The graph on the drawing: its magnitude, and with `phase` its phase. */
-function annotateGraph({ phase = graphChoice.phase, magnitude = true } = {}) {
+/** The graph on the drawing: its magnitude, with `phase` over its phase
+ *  in one plot (plot-panes.js magnitudeOverPhase). */
+function annotateGraph({ phase = graphChoice.phase } = {}) {
   const sketches = shownSketches();
   const traces = sketches.map(({ trace }) => trace);
-  for (const quantity of [...(magnitude ? ['magnitude'] : []), ...(phase ? ['phase'] : [])]) {
-    const plot = responsePlotOf(sketches, quantity);
-    if (plot) placeResponsePlot(plot, traces, { source: 'small-signal', view: graphs?.[quantity]?.zoom() });
-  }
+  const plot = bodePlotOf(sketches, { phase });
+  if (plot) placeResponsePlot(plot, traces, { source: 'small-signal', view: graphs?.magnitude?.zoom() });
+}
+
+/** The Bode plot of `sketches`: the magnitude, with `phase` over the phase. */
+function bodePlotOf(sketches, { phase = true, asymptotes = asymptotesShown() } = {}) {
+  const magnitude = responsePlotOf(sketches, 'magnitude', { asymptotes });
+  return phase ? magnitudeOverPhase(magnitude, responsePlotOf(sketches, 'phase', { asymptotes })) : magnitude;
 }
 
 
@@ -399,7 +439,9 @@ function bodePlotUpdate(plot) {
   const sketches = (matched || []).map((trace) => ({ trace, ...(sketchOf(trace) || {}) }));
   if (!matched || sketches.some((entry) => !entry.sketch)) return { error: 'its traces are no longer on the graph' };
   // Its asymptotes stay as they were drawn, on or off.
-  const next = responsePlotOf(sketches, plot.quantity === 'phase' ? 'phase' : 'magnitude', { asymptotes: plot.traces.some((trace) => trace.asymptote) });
+  const asymptotes = plot.traces.some((trace) => trace.asymptote);
+  const next = plot.traces.some((trace) => trace.phaseOf !== undefined) ? bodePlotOf(sketches, { asymptotes })
+    : responsePlotOf(sketches, plot.quantity === 'phase' ? 'phase' : 'magnitude', { asymptotes });
   return next ? { plot: next, shown: matched } : { error: 'its traces are no longer on the graph' };
 }
 
@@ -454,6 +496,7 @@ function renderValues({ force = false } = {}) {
     .sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) || a.name.localeCompare(b.name, undefined, { numeric: true }));
   const key = `${parasitic}\n${own.map((parameter) => parameter.name).join('\n')}`;
   const rows = valuesEl.querySelector('.bode-value-rows');
+  unitsRow?.show();
   if (!force && key === shownRows && rows.children.length) return;
   shownRows = key;
   const changed = () => { saveRatios(); renderPlots(); };
@@ -485,6 +528,46 @@ function renderValues({ force = false } = {}) {
   );
 }
 
+/** What one unit of g and of C stand for (`100u`, `1p`; S and F may
+ *  follow): both given, the plots read in hertz; both empty, in g/C. */
+function unitFields() {
+  const field = (key, name, unit) => el('input', { type: 'text', class: 'bode-unit-value', 'data-unit': key, size: '7', spellcheck: 'false', 'aria-label': name, title: `${name}, in ${unit}`, placeholder: key === 'g' ? '100µ' : '1p' });
+  const g = field('g', '1 g', 'S');
+  const c = field('c', '1 C', 'F');
+  const row = el('div', { class: 'bode-units', role: 'group', 'aria-label': 'Units' }, [
+    el('span', { class: 'bode-units-name', text: 'Units' }),
+    el('label', {}, ['1 g = ', g, ' S']),
+    el('label', {}, ['1 C = ', c, ' F']),
+  ]);
+  const read = (input, unit) => {
+    const text = input.value.trim().replace(new RegExp(`${unit}$`, 'i'), '').replace('µ', 'u').trim();
+    return text ? valueNumber(text) : null;
+  };
+  const apply = () => {
+    const values = [read(g, 'S'), read(c, 'F')];
+    const bad = values.map((v) => v !== null && !(v > 0));
+    [g, c].forEach((input, i) => input.toggleAttribute('aria-invalid', bad[i] || (values[i] === null && values[1 - i] !== null)));
+    if (bad.some(Boolean) || (values[0] === null) !== (values[1] === null)) return;
+    const units = values[0] === null ? null : { g: values[0], c: values[1] };
+    const before = bodeUnits(editor.circuit);
+    if (JSON.stringify(before) === JSON.stringify(units)) return;
+    writeValues(units);
+    markSettingsChanged();
+    renderPlots();
+  };
+  for (const input of [g, c]) input.addEventListener('change', apply);
+  /** Show the design's units in the fields. */
+  row.show = () => {
+    const units = bodeUnits(editor.circuit);
+    g.value = units ? siResult(units.g) || String(units.g) : '';
+    c.value = units ? siResult(units.c) || String(units.c) : '';
+    for (const input of [g, c]) input.removeAttribute('aria-invalid');
+  };
+  unitsRow = row;
+  return row;
+}
+let unitsRow = null;
+
 // ----- the analysis window's side ------------------------------------------------------
 
 /**
@@ -496,10 +579,14 @@ export function renderBode(report) {
   if (report && report !== latest) {
     latest = report;
     loadRatios();
-    // The first transfer function asked for goes on the graph (the voltage
-    // gain when none can be plotted: a current into a gate), with the loop gain.
-    const first = [...requestedKeys(report), 'transfer'].find((key) => plottable(report, key));
-    for (const key of [first, 'loop']) if (key && plottable(report, key)) addTrace(report, key);
+    // With a loop break, its loop gain goes on the graph; else the first
+    // transfer function asked for (the voltage gain when none can be
+    // plotted: a current into a gate). The others are a button away; those
+    // on the graph already take this Derive.
+    const keys = [...new Set([...requestedKeys(report), 'transfer', 'output', 'input', 'loop'])].filter((key) => plottable(report, key));
+    for (const key of keys) if (traces.some((trace) => trace.id === traceOf(report, key).id)) addTrace(report, key);
+    const first = keys.includes('loop') ? 'loop' : [...requestedKeys(report), 'transfer'].find((key) => keys.includes(key));
+    if (first) addTrace(report, first);
     renderValues({ force: true });
     renderPlots();
     if (traces.length) offerPlots();
@@ -531,22 +618,23 @@ export function installBodeUi() {
   registerPlotUpdater('small-signal', bodePlotUpdate);
   // The graph, in the analysis window's Annotate menu.
   registerAnnotations('circuit', () => [
-    { label: 'Bode magnitude', identity: { kind: 'plot', source: 'small-signal', key: /^response::/ }, available: shownTraces().length > 0, run: () => annotateGraph({ phase: false }) },
-    { label: 'Bode phase', identity: { kind: 'plot', source: 'small-signal', key: /^response:phase:/ }, available: shownTraces().length > 0, run: () => annotateGraph({ phase: true, magnitude: false }) },
+    { label: 'Bode plot', identity: { kind: 'plot', source: 'small-signal', key: /^response::/ }, available: shownTraces().length > 0, run: () => annotateGraph({ phase: true }) },
   ]);
   const result = document.getElementById('analysis-result');
   if (result && !document.getElementById('analysis-values')) {
     valuesEl = el('fieldset', { id: 'analysis-values', class: 'analysis-approximations bode-values', hidden: true }, [
       el('legend', { text: 'Values' }),
       el('div', { class: 'bode-value-rows' }),
-      el('p', { class: 'field-hint', text: 'The plots use these values with the exact model; the equations stay symbolic. gm starts at one unit g, capacitors at one unit C (output loads at 10), ro and resistors at gm·ro; frequency is in g/C.' }),
+      unitFields(),
+      el('p', { class: 'field-hint', text: 'The plots use these values with the exact model; the equations stay symbolic. gm starts at one unit g, capacitors at one unit C (output loads at 10), ro and resistors at gm·ro; frequency is in g/C, or in Hz once 1 g and 1 C are given.' }),
       el('div', { class: 'bode-values-actions' }, [
         el('button', {
           type: 'button',
           text: 'Reset values',
           onclick: () => {
             Object.assign(ratios, { intrinsicGain: DEFAULT_INTRINSIC_GAIN, parasiticRatio: DEFAULT_PARASITIC_RATIO, multipliers: {} });
-            editor.circuit.analysisValues.bode = null;
+            // The units are not values: they stay.
+            writeValues(bodeUnits(editor.circuit));
             markSettingsChanged();
             renderValues({ force: true });
             renderPlots();

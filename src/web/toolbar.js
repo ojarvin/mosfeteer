@@ -306,7 +306,7 @@ const EDITOR_KEYMAP = Object.freeze([
     ['Ctrl/Cmd+E', 'open the export dialog'],
     ['drop a file', 'drop a .json file on the window to open a copy'],
     ['x / Shift+X', 'check / save without checking'],
-    ['/ / Ctrl/Cmd+F', 'find parts, nets, and label text; Esc clears'],
+    ['/ / Ctrl/Cmd+F', 'find parts, nets, and label text; Esc clears. In the notes, Learn, or the sizing window, Ctrl/Cmd+F searches there'],
     ['Ctrl/Cmd+H', 'replace text in names and labels; Aa matches case, .* uses a regular expression; Enter replaces all'],
     [':', 'search the actions, or type a command (connect R1.a R2.a); Up/Down recall history'],
     [': Tab / Shift+Tab', 'complete the command word (:grid off, :panel, :export)'],

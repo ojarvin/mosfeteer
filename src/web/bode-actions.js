@@ -35,17 +35,18 @@ export function showBodeGraphs(host, pair, specs, hasTraces) {
 }
 
 /**
- * The row's controls. `clear()` empties the graph; `annotate({ magnitude,
- * phase })` puts the shown quantities on the drawing; `ready` whether
+ * The row's controls. `clear()` empties the graph; `annotate({ phase })`
+ * puts the magnitude on the drawing, with `phase` over its phase in one
+ * plot; `ready` whether
  * there is a graph to annotate; `state` the mode's own { phase } choice,
  * kept across redraws, and { asymptotes } where its sketches have them.
  */
 function bodeGraphActions({ clear, annotate, ready, state }) {
   return [
     el('button', { type: 'button', text: 'Clear graph', onclick: clear }),
-    el('button', { type: 'button', class: 'bode-annotate-graph', text: 'Annotate', title: 'Put the graph on the drawing', disabled: !ready, onclick: () => annotate({ magnitude: true, phase: state.phase }) }),
+    el('button', { type: 'button', class: 'bode-annotate-graph', text: 'Annotate', title: 'Put the graph on the drawing', disabled: !ready, onclick: () => annotate({ phase: state.phase }) }),
     el('label', { class: 'bode-phase-toggle' }, [
-      Object.assign(el('input', { type: 'checkbox', 'aria-label': 'Annotate the phase too' }), { checked: state.phase, onchange: (ev) => { state.phase = ev.target.checked; } }),
+      Object.assign(el('input', { type: 'checkbox', 'aria-label': 'Annotate the phase under the magnitude' }), { checked: state.phase, onchange: (ev) => { state.phase = ev.target.checked; } }),
       ' with phase',
     ]),
     // A mode whose sketches have straight-line asymptotes shows them or not.

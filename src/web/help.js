@@ -6,6 +6,7 @@
  * every tip. Settings holds preferences only.
  */
 
+import { addFindScope } from './find-scope.js';
 import { commandHelp } from '../core/commands.js';
 import { getSymbol, symbolTypeNames } from '../core/components/index.js';
 import { symbolCategories } from '../core/components/categories.js';
@@ -376,6 +377,14 @@ function reportExampleEntry() {
 }
 
 export function installHelp() {
+  // Ctrl+F in Learn: the shown tab's search, else the one of shortcuts and guides.
+  if (helpDialog) addFindScope(helpDialog, () => {
+    const shown = [helpSearch, document.getElementById('help-guide-search')].find((input) => input && !input.closest('[hidden]'));
+    if (!shown) showTab('keys');
+    const input = shown || helpSearch;
+    input?.focus();
+    input?.select();
+  });
   // A tool window's ? asks for its guide (floating-window.js `help`).
   document.addEventListener('guide-request', (ev) => showGuide(ev.detail?.id));
   helpSearch?.addEventListener('input', renderHelpSearch);

@@ -14,10 +14,35 @@ import { MAX_DATA_POINTS, MAX_PLOT_EXTRA, PLOT_LEGEND_ROLE, PLOT_LEGEND_SAMPLE_R
 import { COLOR_PALETTE, colorToken } from './style.js';
 import { MAX_DATA_TRACES, readTable, tableTraces } from './csv-data.js';
 import { remapCursorTraces } from './plot-cursors.js';
+import { TRACE_DRAWS, expressionPoints, normalizeExpr } from './expression-trace.js';
 import { ownTraceCount } from './plot-spec.js';
+import { gridSize, hasPanes, paneLayout, placeTrace, remapPaneTraces, traceIdCount, withPaneLayout } from './plot-panes.js';
 
 /** A new plot's box on the drawing, in cells. */
 export const PLOT_BOX = { w: 20, h: 12 };
+
+/** A new box for `plot`, in cells: each row of panes past the first
+ *  (plot-panes.js) half a plot taller. */
+export function plotBoxSize(plot) {
+  const rows = hasPanes(plot) ? gridSize(paneLayout(plot)).rows : 1;
+  return { w: PLOT_BOX.w, h: PLOT_BOX.h + (rows - 1) * (PLOT_BOX.h / 2) };
+}
+
+/** An expression's trace (expression-trace.js): `{ label, points, expr,
+ *  draw? }`, its label the expression unless given one. Throws when the
+ *  expression does not read. */
+export function expressionTrace(expr, { label = null, draw = null } = {}) {
+  const checked = normalizeExpr(expr);
+  const points = expressionPoints(expr);
+  if (draw !== null && !TRACE_DRAWS.includes(draw)) throw new Error(`a trace is drawn as ${TRACE_DRAWS.join(', ')}`);
+  const shown = draw ?? (checked.every ? 'stems' : 'line');
+  return { label: label ?? checked.text, points, expr: checked, ...(shown !== 'line' ? { draw: shown } : {}) };
+}
+
+/** A new plot of expressions' traces (`traces`, expressionTrace's), x named `x`. */
+export function expressionPlot(traces, { x = 't', y = '' } = {}) {
+  return normalizePlot({ kind: 'data', x: { label: x, scale: 'linear' }, y: { label: y, scale: 'linear' }, traces: traces.map((trace, i) => ({ color: TRACE_COLORS[i % TRACE_COLORS.length], ...trace })) });
+}
 
 /** The plot `table`'s columns `y` against `x` make (null when they make no
  *  trace of two points), its axes named after the columns: one trace's own
@@ -73,10 +98,11 @@ export function dataPlotFromText(text, { file = '', x, y, xscale, yscale, every 
  */
 export function placeDataPlot(circuit, plot, { at = null, math = false } = {}) {
   const figure = { kind: 'plot', source: 'data', key: 'data', id: newFigureId(circuit) };
-  const spot = at || placeFigure(circuit, 'plot', { size: { w: (PLOT_BOX.w + 6) * GRID, h: PLOT_BOX.h * GRID } });
+  const size = plotBoxSize(plot);
+  const spot = at || placeFigure(circuit, 'plot', { size: { w: (size.w + 6) * GRID, h: size.h * GRID } });
   const x = snap(spot.x);
   const y = snap(spot.y);
-  const box = circuit.addAnnotation('box', { x, y, end: { x: x + PLOT_BOX.w * GRID, y: y + PLOT_BOX.h * GRID }, plot, style: { lineStyle: 'solid', blackTraces: true }, figure });
+  const box = circuit.addAnnotation('box', { x, y, end: { x: x + size.w * GRID, y: y + size.h * GRID }, plot, style: { lineStyle: 'solid', blackTraces: true }, figure });
   if (!at) settlePlaced(circuit, figure.id);
   const legend = writeLegend(circuit, box, box.plot.traces, null, { math });
   return { box, legend };
@@ -106,10 +132,11 @@ export function writePlot(circuit, target, plot, shown, { identity = null } = {}
   } else {
     // Packed clear of what is there (figures.js): the box, and its legend
     // beside it about as wide as a third of the box.
-    const spot = placeFigure(circuit, 'plot', { size: { w: (PLOT_BOX.w + 6) * GRID, h: PLOT_BOX.h * GRID } });
+    const size = plotBoxSize(plot);
+    const spot = placeFigure(circuit, 'plot', { size: { w: (size.w + 6) * GRID, h: size.h * GRID } });
     // The legend beside the box, past the room its line samples take (a
     // new plot draws in black): its labels keep their own inset.
-    left = spot.x + PLOT_BOX.w * GRID + PLOT_LEGEND_SAMPLE_ROOM;
+    left = spot.x + size.w * GRID + PLOT_LEGEND_SAMPLE_ROOM;
     top = spot.y;
   }
   const ids = [];
@@ -122,15 +149,18 @@ export function writePlot(circuit, target, plot, shown, { identity = null } = {}
     const base = (label) => String(label).split(',\\ ')[0];
     const wasHidden = (trace) => before.some((old) => old.hidden && (old.hold ? old.hold === trace.hold : !trace.hold && base(old.label) === base(trace.label) && !!old.background === !!trace.background));
     if (Array.isArray(plot.traces) && before.some((old) => old.hidden)) plot = { ...plot, traces: plot.traces.map((trace) => (wasHidden(trace) ? { ...trace, hidden: true } : trace)) };
-    // Traces added from files, and the markers, stay through an update.
-    const { extra, cursors } = target.plot || {};
-    target.plot = normalizePlot({ ...plot, ...(extra ? { extra } : {}), ...(cursors ? { cursors } : {}) });
+    // Traces added from files, the markers, and the panes stay through an
+    // update (a plot drawn with panes of its own, a Bode plot's, keeps the
+    // way it was split since).
+    const { extra, cursors, panes, share } = target.plot || {};
+    target.plot = normalizePlot({ ...plot, ...(extra ? { extra } : {}), ...(cursors ? { cursors } : {}), ...(panes && traceIdCount({ ...plot, extra }) === traceIdCount(target.plot) ? { panes, share } : {}) });
     // A plot from before figures is this tool's from now on.
     if (figure && !target.figure) target.figure = figure;
     for (const label of circuit.plotLegend(target)) circuit.removeLabel(label.id);
   } else {
-    const x = left - PLOT_BOX.w * GRID - PLOT_LEGEND_SAMPLE_ROOM;
-    box = circuit.addAnnotation('box', { x, y: top, end: { x: x + PLOT_BOX.w * GRID, y: top + PLOT_BOX.h * GRID }, plot, style: { lineStyle: 'solid', blackTraces: true }, ...(figure ? { figure } : {}) });
+    const size = plotBoxSize(plot);
+    const x = left - size.w * GRID - PLOT_LEGEND_SAMPLE_ROOM;
+    box = circuit.addAnnotation('box', { x, y: top, end: { x: x + size.w * GRID, y: top + size.h * GRID }, plot, style: { lineStyle: 'solid', blackTraces: true }, ...(figure ? { figure } : {}) });
     if (figure) settlePlaced(circuit, figure.id);
   }
   let y = top;
@@ -144,7 +174,7 @@ export function writePlot(circuit, target, plot, shown, { identity = null } = {}
   // The analysis's curves, then a simulated spectrum behind them, then the
   // traces added from files.
   // A hidden trace has no entry: `shown` names the front traces in order.
-  const front = (box.plot.traces || []).filter((trace) => !trace.background);
+  const front = (box.plot.traces || []).filter((trace) => !trace.background && trace.phaseOf === undefined);
   const behind = (box.plot.traces || []).filter((trace) => trace.background && !trace.hidden);
   shown.forEach((trace, i) => { if (!front[i]?.hidden) add(`$${trace.label}$`, { color: trace.color }); });
   behind.forEach((trace) => add(`$${trace.label}$`, { color: trace.color }));
@@ -178,11 +208,14 @@ function dataPlotOf(box) {
 /** Name an axis ('x' or 'y') of a data plot, or set its scale ('linear',
  *  'log'). A zoom the new scale cannot show (at or under zero on log) goes.
  *  Returns whether anything changed. */
-export function setDataPlotAxis(box, axis, { label, scale } = {}) {
+export function setDataPlotAxis(box, axis, { label, scale, pane = 0 } = {}) {
   const plot = dataPlotOf(box);
   if (axis !== 'x' && axis !== 'y') throw new Error('the axis is x or y');
   if (scale !== undefined && scale !== 'log' && scale !== 'linear') throw new Error('the scale is log or linear');
-  const next = normalizePlot({ ...plot, [axis]: { ...plot[axis], ...(label !== undefined ? { label } : {}), ...(scale ? { scale } : {}) } });
+  const layout = paneOf(plot, pane);
+  const own = layout.panes[pane];
+  own[axis] = { ...own[axis], ...(label !== undefined ? { label } : {}), ...(scale ? { scale } : {}) };
+  const next = normalizePlot(withPaneLayout(plot, layout));
   if (JSON.stringify(next) === JSON.stringify(plot)) return false;
   box.plot = next;
   return true;
@@ -190,16 +223,74 @@ export function setDataPlotAxis(box, axis, { label, scale } = {}) {
 
 /** Zoom a data plot's axis to [low, high] in its data's units, or with
  *  null fit it to the data. Returns whether it changed. */
-export function setDataPlotView(box, axis, range) {
+export function setDataPlotView(box, axis, range, { pane = 0 } = {}) {
   const plot = dataPlotOf(box);
   if (axis !== 'x' && axis !== 'y') throw new Error('the axis is x or y');
   if (range && !(range.length === 2 && range.every(Number.isFinite) && range[0] < range[1])) throw new Error('a range is LOW HIGH, low under high');
-  if (range && plot[axis].scale === 'log' && range[0] <= 0) throw new Error('a log axis shows only positive values');
-  const view = { ...(plot.view || {}) };
+  const layout = paneOf(plot, pane);
+  // A shared axis is the first pane's.
+  const own = layout.panes[layout.share[axis] ? 0 : pane];
+  if (range && own[axis].scale === 'log' && range[0] <= 0) throw new Error('a log axis shows only positive values');
+  const view = { ...(own.view || {}) };
   if (range) view[axis] = range;
   else delete view[axis];
-  const next = normalizePlot({ ...plot, view });
+  own.view = Object.keys(view).length ? view : undefined;
+  const next = normalizePlot(withPaneLayout(plot, layout));
   if (JSON.stringify(next) === JSON.stringify(plot)) return false;
+  box.plot = next;
+  return true;
+}
+
+/** `plot`'s working layout (plot-panes.js), checked to have pane `pane` (from 0). */
+function paneOf(plot, pane) {
+  const layout = paneLayout(plot);
+  if (!Number.isInteger(pane) || !layout.panes[pane]) throw new Error(`no pane ${pane + 1} (the plot has ${layout.panes.length})`);
+  return layout;
+}
+
+/**
+ * Move trace `id` (plot-spec.js: the plot's own from 0, then those added
+ * from files) of a plot into pane `target` (from 0), or with `side`
+ * 'above', 'below', 'left', or 'right' into a new pane there
+ * (plot-panes.js placeTrace). A data plot's new pane takes the target's
+ * axes, its y named after the trace. Returns whether anything changed.
+ */
+export function placePlotTrace(box, id, target, side = 'into') {
+  const plot = box?.plot;
+  if (!takesFileTraces(box)) throw new Error(`"${box?.id}" has no panes`);
+  const count = traceIdCount(plot);
+  if (!Number.isInteger(id) || id < 0 || id >= count) throw new Error(`no trace ${id + 1} (the plot has ${count})`);
+  if (plot.kind === 'response' && plot.traces[id]?.phaseOf !== undefined) throw new Error(`trace ${id + 1} is a phase: it stays in its pane`);
+  const layout = paneOf(plot, target);
+  const trace = id < ownTraceCount(plot) ? (plot.traces || [])[id] : plot.extra[id - ownTraceCount(plot)];
+  const label = plot.kind === 'data' ? trace?.label || '' : null;
+  const next = normalizePlot(withPaneLayout(plot, placeTrace(layout, id, target, side, { yLabel: label }).layout));
+  if (JSON.stringify(next) === JSON.stringify(plot)) return false;
+  box.plot = next;
+  return true;
+}
+
+/** Share a plot's x and y axes among its panes (`{ x, y }`, each on or
+ *  off; one left out stays). Returns whether anything changed. */
+export function setPlotShare(box, { x, y } = {}) {
+  const plot = box?.plot;
+  if (!takesFileTraces(box)) throw new Error(`"${box?.id}" has no panes`);
+  const layout = paneLayout(plot);
+  if (layout.panes.length < 2) throw new Error('the plot has one pane: move a trace to a pane of its own first');
+  layout.share = { x: x ?? layout.share.x, y: y ?? layout.share.y };
+  const next = normalizePlot(withPaneLayout(plot, layout));
+  if (JSON.stringify(next) === JSON.stringify(plot)) return false;
+  box.plot = next;
+  return true;
+}
+
+/** Set a plot's whole layout (plot-panes.js paneLayout's shape), as its
+ *  settings window left it. Returns whether anything changed. */
+export function setPlotLayout(box, layout) {
+  const plot = box?.plot;
+  if (!takesFileTraces(box)) throw new Error(`"${box?.id}" has no panes`);
+  const next = normalizePlot(withPaneLayout(plot, layout));
+  if (!next || JSON.stringify(next) === JSON.stringify(plot)) return false;
   box.plot = next;
   return true;
 }
@@ -262,15 +353,22 @@ function putLast(circuit, labels) {
 
 /** Rename or recolor trace `index` (from 0) of a plot (a data plot's, or
  *  one added to an analysis plot), its legend entry with it; a color is one
- *  of the palette's (its name or value). Returns whether anything changed. */
-export function setPlotTrace(circuit, box, index, { label, color } = {}) {
+ *  of the palette's (its name or value). `draw` (line, stairs, stems) sets
+ *  how it is drawn; `expr` draws it again from an expression
+ *  (expression-trace.js). Returns whether anything changed. */
+export function setPlotTrace(circuit, box, index, { label, color, draw, expr } = {}) {
   const own = editableTraces(box, circuit);
   const trace = own.traces[index];
   if (!trace) throw new Error(`no trace ${index + 1} (the plot has ${own.traces.length})`);
   const token = color === undefined ? null : colorToken(color);
   if (color !== undefined && !token) throw new Error(`a color is one of ${Object.keys(COLOR_PALETTE).join(', ')}`);
-  const next = { ...trace, ...(label !== undefined ? { label: String(label).slice(0, 400) } : {}), ...(token ? { color: COLOR_PALETTE[token] } : {}) };
-  if (next.label === trace.label && next.color === trace.color) return false;
+  if (draw !== undefined && !TRACE_DRAWS.includes(draw)) throw new Error(`a trace is drawn as ${TRACE_DRAWS.join(', ')}`);
+  const { draw: _draw, ...rest } = trace;
+  const look = draw === undefined ? (trace.draw ? { draw: trace.draw } : {}) : draw === 'line' ? {} : { draw };
+  // An expression's trace drawn again from it (expression-trace.js).
+  const drawn = expr ? { expr: normalizeExpr(expr), points: expressionPoints(expr) } : {};
+  const next = { ...rest, ...look, ...drawn, ...(label !== undefined ? { label: String(label).slice(0, 400) } : {}), ...(token ? { color: COLOR_PALETTE[token] } : {}) };
+  if (JSON.stringify(next) === JSON.stringify(trace)) return false;
   box.plot = normalizePlot({ ...box.plot, [own.key]: own.traces.map((t, i) => (i === index ? next : t)) });
   const entry = ownEntries(circuit, box, own)[index];
   if (entry) {
@@ -299,7 +397,7 @@ export function movePlotTrace(circuit, box, from, to) {
   order.splice(to, 0, order.splice(from, 1)[0]);
   const legend = circuit.plotLegend(box);
   const entries = ownEntries(circuit, box, own);
-  box.plot = normalizePlot({ ...remapCursorTraces(box.plot, ownBase(box.plot, own), order), [own.key]: order.map((i) => own.traces[i]) });
+  box.plot = normalizePlot({ ...remapPaneTraces(remapCursorTraces(box.plot, ownBase(box.plot, own), order), ownBase(box.plot, own), order), [own.key]: order.map((i) => own.traces[i]) });
   if (entries.length === count) {
     const left = Math.min(...entries.map((l) => l.bbox().x));
     let top = Math.min(...entries.map((l) => l.bbox().y));
@@ -383,7 +481,7 @@ export function removePlotTrace(circuit, box, index) {
   const entry = ownEntries(circuit, box, own)[index];
   if (entry) circuit.removeLabel(entry.id);
   const order = own.traces.map((_, i) => i).filter((i) => i !== index);
-  box.plot = normalizePlot({ ...remapCursorTraces(box.plot, ownBase(box.plot, own), order), [own.key]: own.traces.filter((_, i) => i !== index) });
+  box.plot = normalizePlot({ ...remapPaneTraces(remapCursorTraces(box.plot, ownBase(box.plot, own), order), ownBase(box.plot, own), order), [own.key]: own.traces.filter((_, i) => i !== index) });
 }
 
 /** The trace id (plot-spec.js) of a plot's first editable trace. */
@@ -420,7 +518,7 @@ export function appendPlotTraces(circuit, box, traces, { file = '' } = {}) {
   const added = traces.map((trace) => {
     const color = trace.color || TRACE_COLORS.find((c) => !used.has(c)) || TRACE_COLORS[0];
     used.add(color);
-    return { label: trace.label, color, points: trace.points };
+    return { label: trace.label, color, points: trace.points, ...(trace.expr ? { expr: trace.expr } : {}), ...(trace.draw ? { draw: trace.draw } : {}) };
   });
   const next = normalizePlot({ ...plot, ...(own.key === 'traces' ? { file: joinFiles(plot.file, file) } : {}), [own.key]: [...own.traces, ...added] });
   if (!next || (next[own.key] || []).length !== own.traces.length + added.length) throw new Error('a trace to add has no two points to plot');

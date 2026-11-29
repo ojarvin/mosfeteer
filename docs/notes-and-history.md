@@ -92,6 +92,17 @@ References (`src/core/notes.js`):
 The Atlas search reads the notes (`designIndex` keeps them as one search
 key, `searchDesign` matches a word found there).
 
+`Ctrl/Cmd+F` in the notes window opens its find bar (`find-scope.js`):
+matches ignore case; in the notes as shown they are marked with the CSS
+Custom Highlight API (`::highlight(notes-find)`, the current one
+`notes-find-current`) and scrolled to. While editing, a field draws no
+marks (nor its selection while the find bar has the focus), so a copy of
+the source lies behind it (`.notes-source-marks`: the field's box, font,
+and wrapping, scrolled with it) with the matches marked, the field clear
+over it; the current one is scrolled to by its mark and selected. Text
+typed in the source moves the marks, never the caret. `Enter` and `Shift+Enter` step through them
+(wrapping), `Esc` closes the bar and gives the focus back to the notes.
+
 ## Report
 
 The notes are also the text of the design's report (`src/core/report.js`,

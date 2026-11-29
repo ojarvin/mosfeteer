@@ -19,7 +19,7 @@ results; a **Plots** card that opens the Plots window; and **Values**, the
 numbers the plots are drawn at. Its footer is **Plots**, **Annotate…** and
 **Derive** (Enter). **Annotate…** is the one place to put the analysis on
 the drawing, in every mode ([`figures.md`](figures.md)): here the equations,
-the small-signal model, and the Bode magnitude and phase, each marked ✓ when it is there
+the small-signal model, and the Bode plot, each marked ✓ when it is there
 already (choosing it updates it), and **Everything**.
 Nets marked AC ground from their context menu (DC bias) are listed in the
 field; the field is the one list, so taking a net out clears its mark when
@@ -407,9 +407,11 @@ whose share is negligible is best left out rather than approximated away.
 The Bode plots are in the **Plots** window (`Shift+W`), as a signal-flow
 diagram's responses are, its view picked by the analysis window's mode (or,
 that window shut, by what the drawing is; `plots-window.js`). Each Derive
-adds the first transfer function the form asks for (`A_v`, `Z_m`, `G_m`,
-or `A_i`; the voltage gain when none can be plotted, a current into a gate)
-and its loop gain, if one is asked for, to the graph beside what is there --
+adds its loop gain when the form breaks a loop (**Loop gain at**), else the
+first transfer function the form asks for (`A_v`, `Z_m`, `G_m`, or `A_i`;
+the voltage gain when none can be plotted, a current into a gate), to the
+graph beside what is there, and gives the traces already there that
+belong to its quantities its new solve --
 a supply's way to the output beside the signal's, or one setting beside
 another; the same quantity between the same nets replaces itself. A
 legend row's **Hold** keeps a copy at the Values now (`g_m r_o`, `C_par/C`,
@@ -439,8 +441,12 @@ drawing as a signal-flow graph is (`plot.kind: 'response'`, its traces
 named beside it, against its box; one trace's corners marked, `ω_{p1}`, a
 label close to the one before a line lower; with Asymptotes on, each
 trace's asymptote with it, `trace.asymptote`, kept by **Update plot**), and
-**with phase** checked its phase as
-a plot of its own. Each shown trace's corners are listed under the graph.
+**with phase** checked (the default) the magnitude over the phase in one
+plot on one shared frequency axis (`plot-panes.js` `magnitudeOverPhase`:
+each phase a trace with `phaseOf`, named by its trace's legend entry and
+drawn in its color and dash; [`figures.md`](figures.md#subplots)). A
+plot of loop gains alone names its axes T (`plot.symbol`: Magnitude |T|,
+Phase ∠T); with any other quantity on it, H. Each shown trace's corners are listed under the graph.
 
 The plots are drawn in relative units, so they sketch shapes, not a
 design's numbers. Every `g_m`
@@ -448,7 +454,12 @@ starts at one unit `g`, every capacitor at one unit `C` (capacitors on the
 output node at 10, as loads usually are), every `r_o` and resistor at
 `g_m r_o` units, MOS `C_gs`/`C_gd` at one shared fraction of `C`, and a body
 `g_mb` at 0.2 `g`. Frequency is then in units of `g/C` and impedance in `1/g`;
-absolute values would only slide the plot along its axes. **Values**, in
+absolute values would only slide the plot along its axes. **Units**, under
+the Values, say what one `g` and one `C` stand for (`100µ` S, `1p` F;
+`analysisValues.bode.units`, both or neither, kept by Reset values): with
+them the graph reads in hertz (`sketchInHz`, `bodePlotInHz`), its corners
+named `f_{p1}`, the corner list `ω_{p1} = expression ≈ 2π · 11.3 kHz`,
+and Annotate and Update plot draw in hertz too. **Values**, in
 the analysis window as signal flow's coefficients are, scale `g_m r_o`, the
 parasitic fraction, and each parameter the graph's traces reach: a slider
 through 1-2-5 steps and a field for any positive number, each. The plots,
@@ -505,9 +516,12 @@ from a copy of the drawing, the design's Values
 (`Circuit#analysisValues.bode`), the asymptotes as the window shows them.
 `--unit-g G --unit-c C` (both, SI suffixes) give one unit's physical value,
 so the x axis reads in hertz (`bodePlotInHz`, plot `axis: 'hz'`) and the
-corners print in Hz too; without them ω is in g/C.
-`--annotate` writes the magnitude and phase plots as figures, rewriting
-the ones there.
+corners print in Hz too, and keep them as the design's units (the window's
+**Units**); without the flags the design's units apply, and without those
+ω is in g/C.
+`--annotate` writes the Bode plot as a figure, the magnitude over the
+phase on one shared frequency axis (`--magnitude` or `--phase` alone: that
+plot only), rewriting the one there.
 
 The window marks its equations stale when the drawing changes what the
 analysis reads: `analysisSignature(circuit)` (`src/core/model.js`), the

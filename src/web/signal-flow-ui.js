@@ -1533,7 +1533,8 @@ export function registerPlotUpdater(source, update) {
  * Each in the color it has on the plot; null when one is no longer there.
  */
 export function matchPlotTraces(plot, current) {
-  const stored = (plot.traces || []).filter((trace) => !trace.background);
+  // A Bode plot's phases are their traces'.
+  const stored = (plot.traces || []).filter((trace) => !trace.background && trace.phaseOf === undefined);
   const base = (label) => String(label).split(',\\ ')[0];
   const matched = stored.map((old) => {
     const found = old.hold ? current.find((t) => t.held?.key === old.hold)
@@ -1562,7 +1563,7 @@ function quickUpdate(box) {
 let updating = null;
 
 /** What Update all plots (and a plot's Update plot) calls each plot. */
-const plotKind = (box) => (box.plot.role === 'loop' ? 'loop' : box.plot.kind === 'response' ? (box.plot.quantity === 'phase' ? 'phase' : 'magnitude') : box.plot.kind === 'data' ? 'sweep' : box.plot.kind);
+const plotKind = (box) => (box.plot.role === 'loop' ? 'loop' : box.plot.kind === 'response' ? (box.plot.traces.some((t) => t.phaseOf !== undefined) ? 'Bode' : box.plot.quantity === 'phase' ? 'phase' : 'magnitude') : box.plot.kind === 'data' ? 'sweep' : box.plot.kind);
 
 /** Not a figure of its own: every plot on the drawing at the numbers now. */
 const updateAllItem = () => ({ label: 'Update all plots', identity: null, available: [...editor.circuit.labels.values()].some(updatablePlot), run: () => updatePlots() });

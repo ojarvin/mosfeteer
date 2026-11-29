@@ -6,7 +6,7 @@
  * turned into a spec here, so a window's plot and the drawing's agree.
  *
  * A spec: `{ key, title, x: { scale, label, title?, range?, step? }, y: { ... },
- * equal?, series: [{ points: [[x, y]], color, role, stairs?, dots?, label }],
+ * equal?, series: [{ points: [[x, y]], color, role, stairs?, stems?, dots?, label }],
  * vlines: [{ x, role, label? }], hlines: [{ y, role, label? }],
  * crosses: [{ x, y }], notes: [{ text, role }] }`. Roles: curve, background,
  * asymptote, start (a run's starting point), band, marker, zero. An axis's
@@ -16,6 +16,8 @@
  */
 
 import { locusNotes, swingLimit, swingLimitText } from './bode-figure.js';
+import { firstInRow, gridSize, hasPanes, highestInColumn, lowestInColumn, paneLayout, paneOfTrace } from './plot-panes.js';
+import { fromU, specView } from './plot-scale.js';
 
 /** 10^x, exact at whole powers (V8 before 12 gives 10 ** -4 as 0.00009999999999999999). */
 const pow10 = (x) => (Number.isInteger(x) ? Number(`1e${x}`) : 10 ** x);
@@ -32,10 +34,27 @@ export function axisName(tex) {
     .replace(/\\beta/g, 'β');
 }
 
-/** A frequency response (signal-flow.js `responsePlot`). */
+/** A response trace's color: a phase's its trace's. */
+const colorOf = (plot, trace) => (trace.phaseOf !== undefined ? plot.traces[trace.phaseOf]?.color || trace.color : trace.color);
+
+/** A response's y axis: its magnitude's, or with `phase` its phase's. */
+function responseY(plot, phase) {
+  // A loop gain's (a signal-flow loop, or a Bode plot of loop gains alone) is T.
+  const name = plot.role === 'loop' || plot.symbol === 'T' ? 'T' : 'H';
+  return {
+    scale: 'linear',
+    label: phase ? `∠${name} (°)` : plot.units === 'dBFS' ? 'dBFS' : `|${name}| (dB)`,
+    title: phase ? `Phase ∠${name} (°)` : plot.units === 'dBFS' ? 'Magnitude (dBFS)' : `Magnitude |${name}| (dB)`,
+    step: phase ? 45 : 20,
+    floor: phase ? null : -400,
+  };
+}
+
+/** A frequency response (signal-flow.js `responsePlot`); a Bode plot's
+ *  phases (`phaseOf`) as curves of their own, `phase` (paneSpecs gives
+ *  them their axis). */
 export function responseSpec(plot) {
   const phase = plot.quantity === 'phase';
-  const name = plot.role === 'loop' ? 'T' : 'H';
   return {
     key: `response:${plot.role || ''}:${phase ? 'phase' : plot.units || 'db'}:${plot.axis}`,
     title: phase ? 'Phase responses' : 'Magnitude responses',
@@ -45,20 +64,15 @@ export function responseSpec(plot) {
       title: plot.axis === 'normalized' ? 'Frequency (f/f_{s})' : plot.axis === 'hz' ? 'Frequency (Hz)' : 'Angular frequency (rad/s)',
       range: [pow10(plot.range.low), pow10(plot.range.high)],
     },
-    y: {
-      scale: 'linear',
-      label: phase ? `∠${name} (°)` : plot.units === 'dBFS' ? 'dBFS' : `|${name}| (dB)`,
-      title: phase ? `Phase ∠${name} (°)` : plot.units === 'dBFS' ? 'Magnitude (dBFS)' : `Magnitude |${name}| (dB)`,
-      step: phase ? 45 : 20,
-      floor: phase ? null : -400,
-    },
-    series: plot.traces.map((trace, index) => ({ trace, index })).filter(({ trace }) => !trace.hidden).flatMap(({ trace, index }) => [
+    y: responseY(plot, phase),
+    series: plot.traces.map((trace, index) => ({ trace, index })).filter(({ trace }) => !trace.hidden && !(trace.phaseOf !== undefined && plot.traces[trace.phaseOf]?.hidden)).flatMap(({ trace, index }) => [
       // Its straight-line asymptote, when it has one, under it in its color.
-      ...(trace.asymptote?.length ? [{ trace: index, color: trace.color, role: 'asymptote', points: trace.asymptote.map((p) => [p.f, p.db]) }] : []),
+      ...(trace.asymptote?.length ? [{ trace: index, color: colorOf(plot, trace), role: 'asymptote', points: trace.asymptote.map((p) => [p.f, p.db]), ...(trace.phaseOf !== undefined ? { phase: true } : {}) }] : []),
       {
         trace: index,
         label: trace.label,
-        color: trace.color,
+        color: colorOf(plot, trace),
+        ...(trace.phaseOf !== undefined ? { phase: true } : {}),
         role: trace.background ? 'background' : trace.start ? 'start' : 'curve',
         points: finitePoints(trace.points.filter((p) => p.f > 0).map((p) => [p.f, Number.isFinite(p.db) ? p.db : null])),
       },
@@ -102,6 +116,9 @@ function withExtraRange(spec, plot) {
   return { ...spec, x: { ...spec.x, range: [Math.min(spec.x.range[0], low), Math.max(spec.x.range[1], high)] } };
 }
 
+/** A file's or an expression's trace drawn as it says: held (`stairs`) or as stems from zero. */
+const drawOf = (trace) => (trace.draw === 'stairs' ? { stairs: true } : trace.draw === 'stems' ? { stems: true } : {});
+
 /** A data plot (columns read from a file, core/data-plot.js), each axis
  *  linear or log as it says. */
 export function dataSpec(plot) {
@@ -110,7 +127,7 @@ export function dataSpec(plot) {
     title: 'Data',
     x: { scale: plot.x.scale, label: plot.x.label },
     y: { scale: plot.y.scale, label: plot.y.label },
-    series: plot.traces.map((trace, index) => ({ trace: index, label: trace.label, color: trace.color, role: 'curve', points: trace.points.map(([x, y]) => [x, y]) })),
+    series: plot.traces.map((trace, index) => ({ trace: index, label: trace.label, color: trace.color, role: 'curve', ...drawOf(trace), points: trace.points.map(([x, y]) => [x, y]) })),
     vlines: [],
     hlines: plot.y.scale === 'linear' ? [{ y: 0, role: 'zero' }] : [],
   };
@@ -165,9 +182,10 @@ export function locusSpec(plot) {
  * A Bode sketch (bode.js `bodeSketch`) as two plots sharing their
  * frequency axis: the magnitude and the phase, with the marked corners and,
  * with `asymptotes`, each one's straight-line asymptote. `corners`:
- * `[{ w, text }]`.
+ * `[{ w, text }]`; `xLabel` names the frequency axis (ω in g/C, or f in Hz
+ * for a sketch read in hertz, bode-plot.js sketchInHz).
  */
-export function bodeSpecs(sketch, { corners = [], quantity = 'A_{v}', unityText = 'ω_{u}', asymptotes = true } = {}) {
+export function bodeSpecs(sketch, { corners = [], quantity = 'A_{v}', unityText = 'ω_{u}', asymptotes = true, xLabel = 'ω (g/C)' } = {}) {
   const range = [pow10(sketch.range.low), pow10(sketch.range.high)];
   const marks = corners.filter((c) => c.w > 0).map((c) => ({ x: c.w, role: 'corner', label: c.text }));
   if (sketch.unityGain) marks.push({ x: sketch.unityGain.w, role: 'corner', label: unityText });
@@ -175,7 +193,7 @@ export function bodeSpecs(sketch, { corners = [], quantity = 'A_{v}', unityText 
     magnitude: {
       key: 'bode:magnitude',
       title: 'Magnitude',
-      x: { scale: 'log', label: 'ω (g/C)', range },
+      x: { scale: 'log', label: xLabel, range },
       y: { scale: 'linear', label: `|${quantity}| (dB)`, step: 20, floor: -400 },
       series: [
         ...(asymptotes ? [{ role: 'asymptote', points: sketch.asymptote.map((p) => [p.w, p.db]) }] : []),
@@ -187,7 +205,7 @@ export function bodeSpecs(sketch, { corners = [], quantity = 'A_{v}', unityText 
     phase: {
       key: 'bode:phase',
       title: 'Phase',
-      x: { scale: 'log', label: 'ω (g/C)', range },
+      x: { scale: 'log', label: xLabel, range },
       y: { scale: 'linear', label: `∠${quantity} (°)`, step: 90 },
       series: [
         ...(asymptotes && sketch.phaseAsymptote?.length ? [{ role: 'asymptote', points: sketch.phaseAsymptote.map((p) => [p.w, p.phase]) }] : []),
@@ -242,5 +260,73 @@ export function plotSpec(plot) {
   if (!plot.extra) return spec;
   const parametric = plot.kind === 'locus' ? { parametric: true } : {};
   const base = ownTraceCount(plot);
-  return { ...withExtraRange(spec, plot), series: [...spec.series, ...plot.extra.map((trace, k) => ({ trace: base + k, label: trace.label, color: trace.color, role: 'curve', points: trace.points.map(([x, y]) => [x, y]), ...parametric }))] };
+  return { ...withExtraRange(spec, plot), series: [...spec.series, ...plot.extra.map((trace, k) => ({ trace: base + k, label: trace.label, color: trace.color, role: 'curve', ...drawOf(trace), points: trace.points.map(([x, y]) => [x, y]), ...parametric }))] };
+}
+
+/**
+ * A plot's panes (plot-panes.js) as the specs a window and the drawing
+ * show: `{ rows, cols, share, layout, panes: [{ row, col, spec, cursors,
+ * x: { numbers }, y: { numbers }, marks }] }`. Each pane's spec has its
+ * traces' series (a series without a trace is the first trace's), the
+ * plot's lines across it, and its markers: a point on its trace, a line
+ * in it -- a vertical one on a shared x in every pane. `cursors[i]` is
+ * the index in the plot's markers of the spec's marker i. A data plot's
+ * pane has its own axes; a Bode plot's phase pane the phase's. A shared
+ * axis is the first pane's, fitted to every pane's data together, and is
+ * numbered and named only on the outside: x under each column's lowest
+ * pane, y left of each row's first. A shared x names its marked lines in
+ * each column's highest pane. One pane is the plot's own spec.
+ */
+export function paneSpecs(plot) {
+  const base = plotSpec(plot);
+  if (!base) return null;
+  const layout = paneLayout(plot);
+  const { rows, cols } = gridSize(layout);
+  const share = layout.share;
+  const all = (base.cursors || []).map((cursor, index) => ({ cursor, index }));
+  if (!hasPanes(plot)) {
+    return { rows: 1, cols: 1, share, layout, panes: [{ row: 0, col: 0, spec: base, cursors: all.map(({ index }) => index), x: { numbers: true }, y: { numbers: true }, marks: true }] };
+  }
+  const paneOf = (series) => paneOfTrace(layout, series.trace ?? 0);
+  const data = plot.kind === 'data';
+  const zeroFor = (y) => (y.scale === 'linear' ? [{ y: 0, role: 'zero' }] : []);
+  const specs = layout.panes.map((pane, k) => {
+    const series = base.series.filter((s) => paneOf(s) === k);
+    let spec = { ...base, key: `${base.key}:pane${k}:${rows}x${cols}`, series };
+    if (data) {
+      const own = (axis) => (share[axis] ? layout.panes[0][axis] : pane[axis]);
+      spec = { ...spec, key: `data:${own('x').scale}:${own('y').scale}:pane${k}:${rows}x${cols}`, x: { scale: own('x').scale, label: own('x').label }, y: { scale: own('y').scale, label: own('y').label }, hlines: zeroFor(own('y')) };
+    } else if (plot.kind === 'response') {
+      // A pane of phases has the phase's axis, the first's on a shared y.
+      const phaseOf = (k2) => base.series.some((s) => s.phase && s.role === 'curve' && paneOf(s) === k2) && !base.series.some((s) => !s.phase && s.role !== 'band' && s.trace !== undefined && paneOf(s) === k2);
+      const phase = plot.quantity === 'phase' || phaseOf(share.y ? 0 : k);
+      if (phase !== (plot.quantity === 'phase')) spec = { ...spec, y: responseY(plot, phase), hlines: phase ? [] : [{ y: 0, role: 'zero' }] };
+    }
+    // Notes and crosses are the first trace's.
+    if (paneOfTrace(layout, 0) !== k) spec = { ...spec, notes: [], crosses: [] };
+    const mine = all.filter(({ cursor }) => (cursor.kind === 'point' ? paneOfTrace(layout, cursor.trace) === k : cursor.kind === 'vertical' && share.x ? true : (cursor.pane || 0) === k));
+    return { spec: { ...spec, ...(mine.length ? { cursors: mine.map(({ cursor }) => cursor) } : { cursors: undefined }) }, cursors: mine.map(({ index }) => index) };
+  });
+  // Shared axes: fitted to every pane's data together.
+  if (!base.equal && (share.x || share.y)) {
+    const together = specView({ ...specs[0].spec, x: { ...specs[0].spec.x, range: specs[0].spec.x.range }, y: { ...specs[0].spec.y, range: undefined }, series: specs.flatMap(({ spec }) => spec.series) }, { w: 1, h: 1 });
+    const xs = specs[0].spec.x.scale || 'linear';
+    const ys = specs[0].spec.y.scale || 'linear';
+    for (const entry of specs) {
+      if (share.x) entry.spec = { ...entry.spec, x: { ...entry.spec.x, range: together.x.map((u) => fromU(xs, u)) } };
+      if (share.y) entry.spec = { ...entry.spec, y: { ...entry.spec.y, range: together.y.map((u) => fromU(ys, u)) } };
+    }
+  }
+  return {
+    rows, cols, share, layout,
+    panes: specs.map((entry, k) => {
+      const { row, col } = layout.panes[k];
+      const top = !share.x || highestInColumn(layout, k);
+      const low = !share.x || lowestInColumn(layout, k);
+      // A vertical marker on a shared x: named over the highest pane, its x read under the lowest.
+      const line = (c) => (c.kind !== 'vertical' || !share.x ? c : (({ label, ...rest }) => ({ ...rest, ...(top && label ? { label } : {}), ...(low ? {} : { xValue: false }) }))(c));
+      const spec = { ...entry.spec, ...(top ? {} : { vlines: (entry.spec.vlines || []).map((v) => ({ ...v, label: '' })) }), ...(entry.spec.cursors ? { cursors: entry.spec.cursors.map(line) } : {}) };
+      return { row, col, spec, cursors: entry.cursors, x: { numbers: !share.x || lowestInColumn(layout, k) }, y: { numbers: !share.y || firstInRow(layout, k) }, marks: top };
+    }),
+  };
 }

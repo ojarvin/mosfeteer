@@ -26,6 +26,8 @@ import { fanStacks, normalizeStack, segmentEnters, stackRects, stackedBoxes, wir
 import { PART_VALUE_ROLE, VALUE_LABEL_MODES, VALUE_TYPES, valueLabelTex } from './part-value.js';
 import { MOS_SIZE_OFFSET, MOS_SIZE_ROLE, MOS_SIZE_TYPES, mosSizeTex, normalizeMosSize, parseMosSize } from './mos-size.js';
 import { cursorsOf } from './plot-cursors.js';
+import { readPanes, traceIdCount } from './plot-panes.js';
+import { normalizeExpr } from './expression-trace.js';
 
 /** Canonical physical net-name form. Names are case-sensitive; only outer
  * whitespace is non-semantic, and the spaces around a list's commas
@@ -414,7 +416,8 @@ export function plotCurveCount(plot) {
 export function plotLegendCurves(plot) {
   const traces = Array.isArray(plot?.traces) ? plot.traces : null;
   // A hidden trace draws nothing and has no entry.
-  const indices = (background) => (traces || []).map((trace, index) => (!!trace.background === background && !trace.hidden ? index : -1)).filter((index) => index >= 0);
+  // A Bode plot's phase (`phaseOf`) is named by its trace's entry.
+  const indices = (background) => (traces || []).map((trace, index) => (!!trace.background === background && !trace.hidden && trace.phaseOf === undefined ? index : -1)).filter((index) => index >= 0);
   const front = traces ? indices(false) : [0];
   const base = traces ? traces.length : 1;
   return [
@@ -1196,7 +1199,9 @@ function normalizeAnalysisValues(value) {
   if (raw && typeof raw === 'object') {
     const multipliers = {};
     for (const [name, number] of Object.entries(raw.multipliers || {})) if (typeof name === 'string' && name.length <= 60 && positive(number)) multipliers[name] = number;
-    bode = { intrinsicGain: positive(raw.intrinsicGain), parasiticRatio: positive(raw.parasiticRatio), multipliers };
+    // What one unit of g and of C stand for (S, F): the plots then read in hertz.
+    const units = raw.units && positive(raw.units.g) && positive(raw.units.c) ? { g: raw.units.g, c: raw.units.c } : null;
+    bode = { intrinsicGain: positive(raw.intrinsicGain), parasiticRatio: positive(raw.parasiticRatio), multipliers, ...(units ? { units } : {}) };
   }
   // The graph's frequency axis for s results: ω, or f/fs with s in units of 1/Ts.
   const sAxis = value?.sAxis === 'normalized' ? 'normalized' : null;
@@ -1294,7 +1299,7 @@ function searchMentionKey(text) {
 function analysisValuesJSON(values) {
   const coefficients = values?.coefficients || {};
   const bode = values?.bode;
-  const hasBode = bode && (bode.intrinsicGain || bode.parasiticRatio || Object.keys(bode.multipliers || {}).length);
+  const hasBode = bode && (bode.intrinsicGain || bode.parasiticRatio || Object.keys(bode.multipliers || {}).length || bode.units);
   const sAxis = values?.sAxis === 'normalized';
   const links = values?.links || {};
   const fractions = values?.fractions || {};
@@ -1312,7 +1317,7 @@ function analysisValuesJSON(values) {
     ...(band ? { band } : {}),
     ...(flow ? { flow: { ...flow, sources: { ...flow.sources } } } : {}),
     ...(sc ? { sc: { ...sc, values: { ...sc.values }, ...(sc.calc ? { calc: { ...sc.calc, values: { ...sc.calc.values } } } : {}) } } : {}),
-    ...(hasBode ? { bode: { ...bode, multipliers: { ...bode.multipliers } } } : {}),
+    ...(hasBode ? { bode: { ...bode, multipliers: { ...bode.multipliers }, ...(bode.units ? { units: { ...bode.units } } : {}) } } : {}),
     ...(sAxis ? { sAxis: 'normalized' } : {}),
     ...(logic ? { logic } : {}),
     ...(synthesis ? { synthesis } : {}),
@@ -1335,9 +1340,14 @@ function normalizeResponsePlot(plot) {
   const low = Number(plot.range?.low);
   const high = Number(plot.range?.high);
   if (!finite(low) || !finite(high) || high <= low || high - low > MAX_PLOT_DECADES) return null;
-  const traces = (Array.isArray(plot.traces) ? plot.traces : []).slice(0, 9).map((trace) => ({
+  const raw = (Array.isArray(plot.traces) ? plot.traces : []).slice(0, 18);
+  const read = raw.map((trace, index) => ({
+    index,
     label: typeof trace?.label === 'string' ? trace.label.slice(0, 400) : '',
     color: /^#[0-9a-f]{6}$/i.test(trace?.color || '') ? trace.color : '#3b74e0',
+    // A Bode plot's phase of trace `phaseOf` (its points' `db` in degrees),
+    // in a pane of its own: no legend entry, its trace's dash.
+    ...(Number.isInteger(trace?.phaseOf) && trace.phaseOf >= 0 && trace.phaseOf < raw.length && trace.phaseOf !== index && !Number.isInteger(raw[trace.phaseOf]?.phaseOf) ? { phaseOf: trace.phaseOf } : {}),
     // A simulated spectrum drawn behind the curves.
     ...(trace?.background ? { background: true } : {}),
     // A held curve or spectrum, by its key: an update finds it again.
@@ -1350,9 +1360,14 @@ function normalizeResponsePlot(plot) {
     // Its straight-line asymptote (a Bode plot's), drawn under it.
     ...asymptoteOf(trace),
   })).filter((trace) => trace.points.length > 1);
-  if (!traces.length) return null;
+  // A phase whose trace went goes too; the rest renumbered.
+  const kept = new Set(read.filter((t) => t.phaseOf === undefined).map((t) => t.index));
+  const live = read.filter((t) => t.phaseOf === undefined || kept.has(t.phaseOf));
+  const at = new Map(live.map((t, i) => [t.index, i]));
+  const traces = live.map(({ index: _index, ...t }) => (t.phaseOf === undefined ? t : { ...t, phaseOf: at.get(t.phaseOf) }));
+  if (!traces.length || traces.every((t) => t.phaseOf !== undefined)) return null;
   const band = (Array.isArray(plot.band) ? plot.band : []).filter((f) => finite(f) && f > 0).slice(0, 2).map((f) => round(f, 6));
-  return { kind: 'response', axis: plot.axis === 'normalized' || plot.axis === 'hz' ? plot.axis : 'relative', range: { low, high }, traces, ...(band.length ? { band } : {}), ...(plot.quantity === 'phase' ? { quantity: 'phase' } : {}), ...(plot.units === 'dBFS' ? { units: 'dBFS' } : {}), ...markersOf(plot), ...(plot.role === 'loop' ? { role: 'loop' } : {}), ...sourceOf(plot), ...viewOf(plot, { positiveX: true }), ...extraOf(plot, { positiveX: true }), ...cursorsOf(plot) };
+  return panedPlot({ kind: 'response', axis: plot.axis === 'normalized' || plot.axis === 'hz' ? plot.axis : 'relative', range: { low, high }, traces, ...(band.length ? { band } : {}), ...(plot.quantity === 'phase' ? { quantity: 'phase' } : {}), ...(plot.units === 'dBFS' ? { units: 'dBFS' } : {}), ...markersOf(plot), ...(plot.role === 'loop' ? { role: 'loop' } : {}), ...(plot.symbol === 'T' ? { symbol: 'T' } : {}), ...sourceOf(plot), ...viewOf(plot, { positiveX: true }), ...extraOf(plot, { positiveX: true }), ...cursorsOf(plot) }, plot, { positiveX: true });
 }
 
 /** What a plot was drawn from, so it can be drawn again at new numbers:
@@ -1371,6 +1386,14 @@ function viewOf(plot, { positiveX = false, positiveY = false } = {}) {
   return x || y ? { view: { ...(x ? { x } : {}), ...(y ? { y } : {}) } } : {};
 }
 
+/** `normal` (a plot normalized but for its panes) with the subplots
+ *  `plot` names (plot-panes.js): a data plot's panes with axes of their
+ *  own, `axis` checking them. */
+function panedPlot(normal, plot, { axis = null, positiveX = false } = {}) {
+  const view = (source, axes) => viewOf(source || {}, { positiveX: positiveX || axes.x?.scale === 'log', positiveY: axes.y?.scale === 'log' });
+  return { ...normal, ...readPanes({ ...plot, cursors: normal.cursors }, traceIdCount(normal), { axis, view }) };
+}
+
 /** The most traces added to an analysis plot from files (`plot.extra`). */
 export const MAX_PLOT_EXTRA = 8;
 
@@ -1382,6 +1405,7 @@ function extraOf(plot, { positiveX = false } = {}) {
   const read = (Array.isArray(plot.extra) ? plot.extra : []).slice(0, MAX_PLOT_EXTRA).map((trace) => ({
     label: typeof trace?.label === 'string' ? trace.label.slice(0, 400) : '',
     color: /^#[0-9a-f]{6}$/i.test(trace?.color || '') ? trace.color : '#3b74e0',
+    ...traceLook(trace),
     points: (Array.isArray(trace?.points) ? trace.points : [])
       .filter((p) => Array.isArray(p) && finite(p[0]) && finite(p[1]) && (!positiveX || p[0] > 0)).map((p) => [round(p[0], 6), round(p[1], 6)]),
   }));
@@ -1404,7 +1428,7 @@ function normalizeLocusPlot(plot) {
     .map((p) => ({ re: round(p.re, 5), im: round(p.im, 5), t: finite(p.t) ? Math.max(0, Math.min(1, round(p.t, 3))) : 1 }));
   if (!points.length) return null;
   const text = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '');
-  return {
+  return panedPlot({
     kind: 'locus',
     variable: plot.variable === 'z' ? 'z' : 's',
     parameter: text(plot.parameter, 60) || 'k',
@@ -1418,7 +1442,7 @@ function normalizeLocusPlot(plot) {
     ...sourceOf(plot),
     ...extraOf(plot),
     ...cursorsOf(plot),
-  };
+  }, plot);
 }
 
 /** A step-response plot (signal-flow analysis): colored traces of output
@@ -1435,7 +1459,7 @@ function normalizeStepPlot(plot) {
   })).filter((trace) => trace.points.length > 1);
   if (!traces.length) return null;
   // A waveform (the time-domain plot's) is drawn as a step response is, in time.
-  return { kind: plot.kind === 'wave' ? 'wave' : 'step', unit: plot.unit === 'n' ? 'n' : 't', range: { low, high }, traces, ...viewOf(plot), ...extraOf(plot), ...cursorsOf(plot) };
+  return panedPlot({ kind: plot.kind === 'wave' ? 'wave' : 'step', unit: plot.unit === 'n' ? 'n' : 't', range: { low, high }, traces, ...viewOf(plot), ...extraOf(plot), ...cursorsOf(plot) }, plot);
 }
 
 /** The most points a data plot keeps of one trace. A file with more rows
@@ -1456,6 +1480,13 @@ export function fitPoints(lists, max = MAX_DATA_POINTS) {
   });
 }
 
+/** How a file's or an expression's trace is drawn (`draw`, expression-trace.js
+ *  TRACE_DRAWS: line when left out), and the expression it came from. */
+function traceLook(trace) {
+  const expr = normalizeExpr(trace?.expr);
+  return { ...(trace?.draw === 'stairs' || trace?.draw === 'stems' ? { draw: trace.draw } : {}), ...(expr ? { expr } : {}) };
+}
+
 /** A data plot (columns read from a file, csv-data.js): its traces as
  *  [x, y] points to six digits, its axes' names and scales, the file's name
  *  to read it again from, and `every`: the file read every Nth row. */
@@ -1465,6 +1496,7 @@ function normalizeDataPlot(plot) {
   const read = (Array.isArray(plot.traces) ? plot.traces : []).slice(0, 8).map((trace) => ({
     label: text(trace?.label, 400),
     color: /^#[0-9a-f]{6}$/i.test(trace?.color || '') ? trace.color : '#3b74e0',
+    ...traceLook(trace),
     points: (Array.isArray(trace?.points) ? trace.points : [])
       .filter((p) => Array.isArray(p) && finite(p[0]) && finite(p[1])).map((p) => [round(p[0], 6), round(p[1], 6)]),
   }));
@@ -1475,7 +1507,7 @@ function normalizeDataPlot(plot) {
   const y = axis(plot.y);
   const file = text(plot.file, 200);
   const every = Number.isInteger(plot.every) && plot.every > 1 && plot.every <= 1e6 ? plot.every : null;
-  return { kind: 'data', ...(file ? { file } : {}), ...(every ? { every } : {}), x, y, traces, ...viewOf(plot, { positiveX: x.scale === 'log', positiveY: y.scale === 'log' }), ...cursorsOf(plot), ...sweepOf(plot.sweep, traces) };
+  return panedPlot({ kind: 'data', ...(file ? { file } : {}), ...(every ? { every } : {}), x, y, traces, ...viewOf(plot, { positiveX: x.scale === 'log', positiveY: y.scale === 'log' }), ...cursorsOf(plot), ...sweepOf(plot.sweep, traces) }, plot, { axis });
 }
 
 /** The most sweeps a sweep plot names (the held ones and the live one). */
@@ -1548,7 +1580,7 @@ function normalizeSwingPlot(plot) {
     ...(trace?.tone ? { tone: true } : {}),
   })).filter((trace) => trace.points.length > 1);
   if (!traces.length) return null;
-  return { kind: 'swing', range: { low, high }, traces, ...viewOf(plot), ...extraOf(plot), ...cursorsOf(plot) };
+  return panedPlot({ kind: 'swing', range: { low, high }, traces, ...viewOf(plot), ...extraOf(plot), ...cursorsOf(plot) }, plot);
 }
 
 export class LabelInstance {
