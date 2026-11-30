@@ -25,6 +25,9 @@ export function copyableLabelPayload(label) {
     // box until they render.
     math: !!(label._math ?? label.math),
     mathBox: (typeof label.toJSON === 'function' && label.toJSON().mathBox) || null,
+    // A table keeps its columns; one of one's own stays a table (a new one).
+    ...(label.columns ? { columns: label.columns } : {}),
+    ...(label.figure?.kind === 'table' && label.figure.source === 'user' ? { userTable: true } : {}),
     ...(label.plot ? { plot: label.plot } : {}),
     ...(label.image ? { image: label.image } : {}),
     ...(label.table ? { table: label.table } : {}),

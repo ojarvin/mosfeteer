@@ -71,4 +71,30 @@ describe('annotation shapes', { skip: browserSkip() }, () => {
     await h.key('z', { ctrlKey: true });
     await h.until(`${h.module('editor-state.js')}.then((m) => m.editor.circuit.labels.get(${JSON.stringify(circle.id)}).shape === 'circle')`);
   });
+  test('Table places a table of one\'s own at the click, open to type its cells; it is T1, and a pasted copy is T2', async () => {
+    await h.key('Escape');
+    await h.click('#btn-mode-table');
+    await h.until(`document.getElementById('btn-mode-table').getAttribute('aria-pressed') === 'true'`);
+    const p = await at(200, 960);
+    await h.mouse('mouseMoved', p.x, p.y, { button: 'none', buttons: 0 });
+    await h.mouse('mousePressed', p.x, p.y);
+    await h.mouse('mouseReleased', p.x, p.y);
+    await h.until(`!!document.querySelector('textarea.label-inline-editor')`);
+    await h.evaluate(`(() => { const input = document.querySelector('textarea.label-inline-editor'); input.value = '\\\\text{f} & \\\\text{Gain}\\n\\\\hline\\n1 & 2'; input.dispatchEvent(new Event('input', { bubbles: true })); input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); })()`);
+    await h.until(`!document.querySelector('textarea.label-inline-editor')`);
+    const tables = () => h.evaluate(`${h.module('editor-state.js')}.then((m) => [...m.editor.circuit.labels.values()].filter((l) => l.figure?.source === 'user').map((l) => ({ id: l.id, figure: l.figure.id, text: l.text, columns: l.columns, corner: { x: l.bbox().x, y: l.bbox().y } })))`);
+    const [table] = await tables();
+    assert.equal(table.figure, 'T1');
+    assert.equal(table.text, '\\text{f} & \\text{Gain}\n\\hline\n1 & 2');
+    assert.equal(table.columns, 'll');
+    // At the click; typing resizes it about its anchor, as a label does.
+    assert.ok(Math.abs(table.corner.x - 200) <= 80 && Math.abs(table.corner.y - 960) <= 80, JSON.stringify(table.corner));
+    assert.ok(await h.evaluate(`!!document.querySelector('#canvas .schematic-math-table .schematic-math-rule')`), 'drawn as a table, its rule too');
+    // Copied and pasted: a new table, its columns kept.
+    await h.key('Escape');
+    await h.evaluate(`${h.module('main.js')}.then(async (m) => { m.setSelection([]); m.setLabelSelection([${JSON.stringify(table.id)}]); const c = await import('./copy-paste.js'); c.copySelection({ quiet: true }); c.pasteClipboard(); m.render(); })`);
+    await h.until(`(async () => (await (${h.module('editor-state.js')})).editor.circuit.labels.size > 0)().then(async () => [...(await (${h.module('editor-state.js')})).editor.circuit.labels.values()].filter((l) => l.figure?.source === 'user').length === 2)`);
+    const both = await tables();
+    assert.deepEqual(both.map((t) => [t.figure, t.columns]).sort(), [['T1', 'll'], ['T2', 'll']]);
+  });
 });

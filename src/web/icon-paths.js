@@ -69,6 +69,7 @@ export const ICON_PATHS = {
   text: '<path d="M5 6.5V4.5h14v2M12 4.5v15M9 19.5h6"/>',
   arrow: '<path d="M5 19 16 8"/><path d="M20 4l-1.6 9-7.4-7.4z" fill="currentColor" stroke="none"/>',
   rectangle: '<rect x="3.5" y="5.5" width="17" height="13" rx="2" fill="currentColor" fill-opacity=".16"/>',
+  table: '<path d="M3.5 5.5h17M3.5 10h17M3.5 18.5h17"/><path d="M3.5 14.25h17" stroke-width="1.2"/><path d="M10 7.5v9" stroke-width="1.2"/>',
   circle: '<circle cx="12" cy="12" r="8.5" fill="currentColor" fill-opacity=".16"/>',
   line: '<path d="M6 18 18 6"/><circle cx="5" cy="19" r="2" fill="currentColor" stroke="none"/><circle cx="19" cy="5" r="2" fill="currentColor" stroke="none"/>',
   front: '<rect x="3.5" y="3.5" width="11" height="11" rx="2" stroke-dasharray="2.6 2.2"/><rect x="9.5" y="9.5" width="11" height="11" rx="2" fill="currentColor" fill-opacity=".45"/>',

@@ -44,3 +44,39 @@ export function writeMathFigure(circuit, { kind, source, key = null, text, colum
   if (repack) settlePlaced(circuit, label.figure.id);
   return { label, updated: !!target, corner, repack };
 }
+
+/** A new table's text: a heading row, its rule, and a row. */
+export const TABLE_TEMPLATE = '\\text{Name} & \\text{Value}\n\\hline\n\\text{A} & 1';
+
+/** TeX rows as a table's lines: `\\` ends a row, and a `\hline` before a
+ *  row's cells is a line of its own. */
+export function tableLines(text) {
+  return String(text).split(/\\\\|\n/).flatMap((row) => {
+    const cells = row.trim();
+    const rule = cells.match(/^\\hline\b\s*/);
+    if (!rule) return cells ? [cells] : [];
+    const rest = cells.slice(rule[0].length).trim();
+    return rest ? ['\\hline', rest] : ['\\hline'];
+  });
+}
+
+/**
+ * A table of one's own on the drawing: a math table label (cells split at
+ * `&`, `\hline` a rule) whose figure is a table (`kind: 'table'`, `source:
+ * 'user'`, a `T` id), so a report sets and numbers it as the tools' tables.
+ * `columns` aligns each column (l, c, r; left by default); `at` is its
+ * top-left corner. Returns the label.
+ */
+export function addTable(circuit, { text = TABLE_TEMPLATE, columns = null, at = { x: 0, y: 0 } } = {}) {
+  const lines = tableLines(text);
+  if (!lines.some((line) => line !== '\\hline')) throw new Error('a table needs a row of cells');
+  const count = Math.max(...lines.map((line) => line.split(/(?<!\\)&/).length));
+  if (columns !== null && !/^[lcr]+$/.test(columns)) throw new Error('--columns takes l, c, or r for each column (lcr)');
+  const label = circuit.addLabel({
+    text: lines.join('\n'), math: true, align: 'left', columns: columns || 'l'.repeat(count), x: 0, y: 0,
+    figure: { id: newFigureId(circuit, 'table'), kind: 'table', source: 'user' },
+  });
+  const box = label.bbox();
+  label.moveTo(snap(at.x + box.w / 2), snap(at.y + box.h / 2));
+  return label;
+}

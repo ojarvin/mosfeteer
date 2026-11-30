@@ -110,7 +110,7 @@ import { syncChromeQuiet } from './chrome-quiet.js';
 import { captureNetGeometry, captureRunNetGeometry, cloneWireStyles, translateNetGeometry } from './net-geometry.js';
 import { copyHoveredReference, fitHoveredReference, installReferenceWindows, toggleReferenceWindows } from './reference-window.js';
 import { enterLinkedDesign, installHierarchy, leaveLinkedDesign, linkBubbleAt, linkBubbleFrame, moveLinkBubble, mountLinkBubbles, syncLinkBubbles, toggleAllLinkBubbles, toggleLinkBubbles } from './hierarchy.js';
-import { askAnnotationText, askNetLabelNames, moveLabelSafely, placeAnnotationAt, placeEquationAt, draftPointAt, commitLineAnnotation, commitArrowAnnotation, placeShapeAnnotation, highlightNetAt, removeAllNetHighlights, placeNetLabelAt, beginNetLabelPaste, clearNetLabelPaste, netLabelPastePreview, joinSelectedLines } from './annotation-tools.js';
+import { askAnnotationText, askNetLabelNames, moveLabelSafely, placeAnnotationAt, placeEquationAt, placeTableAt, draftPointAt, commitLineAnnotation, commitArrowAnnotation, placeShapeAnnotation, highlightNetAt, removeAllNetHighlights, placeNetLabelAt, beginNetLabelPaste, clearNetLabelPaste, netLabelPastePreview, joinSelectedLines } from './annotation-tools.js';
 import { refreshCopyGhostBase, copySelection, startCopyGhost, moveCopyGhost, dropCopyGhostMirror, commitCopyGhost, publishObjectClipboard, armObjectPaste, pasteClipboard, installCopyPaste } from './copy-paste.js';
 import { hoverMoves, netMarkerRefs, setHoverTarget, updateCanvasHover } from './hover-preview.js';
 import { syncSnapPulse, annotationReach, cutAlong, withGestureOverlay } from './gesture-overlay.js';
@@ -277,7 +277,7 @@ installOnboarding();
 installDocumentSession();
 let circuit = new Circuit();
 let mode = 'normal'; // 'normal' | 'insert'
-let labelMode = null; // null | 'net' | 'annotation' | 'equation' | 'arrow' | 'box' | 'line'
+let labelMode = null; // null | 'net' | 'annotation' | 'equation' | 'table' | 'arrow' | 'box' | 'line'
 // The box tool's shape: null (a box) or 'circle'.
 let boxShape = null;
 let annotationStart = null;
@@ -453,6 +453,7 @@ export function deriveInteractionState({ mode = 'normal', labelMode = null, wire
   if (labelMode === 'sketch') return { key: 'sketch', canvasClass: 'mode-sketch', toolbar: 'sketch', label: 'SKETCH' };
   if (labelMode === 'annotation') return { key: 'annotation', canvasClass: 'mode-annotation', toolbar: 'annotation', label: 'ANNOTATION' };
   if (labelMode === 'equation') return { key: 'equation', canvasClass: 'mode-annotation', toolbar: 'annotation', label: 'EQUATION' };
+  if (labelMode === 'table') return { key: 'table', canvasClass: 'mode-annotation', toolbar: 'table', label: 'TABLE' };
   if (labelMode === 'line') return { key: 'line', canvasClass: 'mode-annotation', toolbar: 'line', label: 'LINE' };
   if (labelMode === 'arrow') return { key: 'arrow', canvasClass: 'mode-annotation', toolbar: 'arrow', label: 'ARROW' };
   if (labelMode === 'box') return boxShape === 'circle' ? { key: 'circle', canvasClass: 'mode-annotation', toolbar: 'circle', label: 'CIRCLE' } : { key: 'box', canvasClass: 'mode-annotation', toolbar: 'box', label: 'BOX' };
@@ -4735,7 +4736,7 @@ function canvasMouseDown(ev) {
 
   // The placing tools stay armed while what they placed is being typed into:
   // a press then closes that editor, and places nothing.
-  if (inlineInput && ['net', 'annotation', 'equation', 'line', 'arrow', 'box'].includes(labelMode)) return;
+  if (inlineInput && ['net', 'annotation', 'equation', 'table', 'line', 'arrow', 'box'].includes(labelMode)) return;
   if (labelMode === 'line') {
     cursor = draftPointAt(startWorld, ev.shiftKey);
     drag = { mode: 'annotationlineplace', startClient, startWorld, moved: false, previewEnd: { ...cursor }, rubber: null };
@@ -6583,6 +6584,7 @@ function finishCanvasMouseUp(ev) {
       else if (labelMode === 'highlight') highlightNetAt(w);
       else if (labelMode === 'annotation') placeAnnotationAt(w);
       else if (labelMode === 'equation') placeEquationAt(w);
+      else if (labelMode === 'table') placeTableAt(w);
     }
   } else if (drag.mode === 'move') {
     if (drag.modal) {
@@ -7636,6 +7638,8 @@ function activateLabelPlacement(kind) {
       ? 'SKETCH: drag to draw · Shift-drag erases · Ctrl+Z undoes · Esc hides the sketch'
     : kind === 'annotation'
       ? 'ANNOTATION: click anywhere to place free text; Esc cancels'
+    : kind === 'table'
+      ? 'TABLE: click to place a table (its top-left corner); cells split at &, Shift+Enter a row; Esc exits'
       : `${kind.toUpperCase()}: click start and end points; stays active until Esc`);
   render();
 }
@@ -7670,6 +7674,10 @@ export function activateAnnotation() {
 
 export function activateEquation() {
   activateLabelPlacement('equation');
+}
+
+export function activateTable() {
+  activateLabelPlacement('table');
 }
 
 export function activateShapeAnnotation(kind) {

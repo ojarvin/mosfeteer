@@ -25,6 +25,7 @@ saved before keeps its ids:
 | `model` | `small-signal` | drawing-only parts, their wires and labels |
 | `timing` | `timing` | the timing diagram's labels (`timing`) |
 | `table` | `sizing` | a parts table box; `key` the parts it lists |
+| `table` | `user` | a table of one's own: one math table label (`addTable`, `src/core/math-figure.js`), placed by the annotation tools' **Table** (`placeTableAt`) or `table X Y [--columns lcr] ROWS`; never packed or rewritten by a tool; a pasted copy is a new table |
 
 `listFigures(circuit)` gathers them. A plot, parts table, or timing diagram
 drawn before figures had an identity is known by what it carries; a plot of

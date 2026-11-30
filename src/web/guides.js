@@ -86,8 +86,10 @@ export const GUIDES = Object.freeze([
       'In the Plots window (`Shift+W`), click **Annotate** to add the plot that is on screen.',
       'Drag the figure to where you want it. When you annotate again later, the figure is updated and keeps its place.',
       'Choose **Arrange figures** in the **More** menu to move every figure back to its default place beside the circuit.',
+      'To add a table of your own, choose **Table** among the annotation tools and click where its top-left corner goes. Type its cells in TeX with ``&`` between them, press `Shift+Enter` for the next row, and put ``\\hline`` on a line of its own for a rule. Press `Enter` to finish.',
+      'A table is a figure named ``T1``, ``T2``, ... A report sets it as a table, numbered "Table N".',
     ],
-    keywords: 'figure plot equation table annotate bode graph place drawing',
+    keywords: 'figure plot equation table annotate bode graph place drawing custom own tabular',
     doc: 'figures.md',
   },
   {

@@ -118,6 +118,7 @@ export function renderStatus() {
   if (editor.labelMode === 'highlight') parts.push('click a wire, pin, net label, rail marker, or port to cycle its net color · 8 removes all · Esc exits');
   if (editor.labelMode === 'annotation') parts.push('click anywhere for free text · Esc cancel');
   if (editor.labelMode === 'equation') parts.push('click anywhere for LaTeX equation · Enter/blur commit · Esc cancel');
+  if (editor.labelMode === 'table') parts.push('click to place a table · & between cells · Shift+Enter a row · Enter commits · Esc exits');
   if (editor.wire) {
     parts.push(
       `${editor.terminalSnap ? 'TERMINAL SNAP · ' : ''}` + (editor.wire.source

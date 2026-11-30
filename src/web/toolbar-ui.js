@@ -18,7 +18,7 @@ import { appendContextItem, openMenuAt } from './context-menu.js';
 import { saveCircuit } from './document-session.js';
 import { editor } from './editor-state.js';
 import { removeAllNetHighlights } from './annotation-tools.js';
-import { activateAlign, activateAnnotation, activateCopy, activateDelete, activateHighlight, activateSketch, activateMove, activateNetLabel, activatePlace, activateSelect, activateShapeAnnotation, activateWire, hasWireDraft, interactionState, render, restackSelected, selectedTransform } from './main.js';
+import { activateAlign, activateAnnotation, activateCopy, activateDelete, activateHighlight, activateSketch, activateMove, activateNetLabel, activatePlace, activateSelect, activateShapeAnnotation, activateTable, activateWire, hasWireDraft, interactionState, render, restackSelected, selectedTransform } from './main.js';
 import { setAttr } from './dom.js';
 
 // The top toolbar drops button text in stages as its row runs out of space (see
@@ -109,6 +109,7 @@ const TOOLBAR_IDS = {
   arrow: ['btn-arrow', 'btn-mode-arrow', 'tool-arrow', 'mode-arrow'],
   box: ['btn-box', 'btn-mode-box', 'tool-box', 'mode-box'],
   circle: ['btn-mode-circle'],
+  table: ['btn-mode-table'],
   line: ['btn-line', 'btn-mode-line', 'tool-line', 'mode-line'],
   rotate: ['btn-rotate', 'tool-rotate'],
   'mirror-x': ['btn-mirror-x', 'btn-mirror-horizontal', 'tool-mirror-x', 'tool-mirror-horizontal'],
@@ -162,9 +163,9 @@ function modeToolbarControlFor(state) {
 
 // Text, arrow, box, and line share one rail slot. The slot shows the last-used
 // tool and activates it on click; hover, right-click, or a long press opens
-// the strip with all four. The real tool buttons live in the strip, so their
+// the strip with all of them. The real tool buttons live in the strip, so their
 // bindings and pressed state are unchanged.
-const RAIL_FLYOUT_TOOLS = ['annotation', 'arrow', 'box', 'circle', 'line'];
+const RAIL_FLYOUT_TOOLS = ['annotation', 'arrow', 'box', 'circle', 'line', 'table'];
 
 let railFlyoutTool = 'annotation';
 
@@ -416,6 +417,7 @@ function bindInteractionControls() {
     box: () => activateShapeAnnotation('box'),
     circle: () => activateShapeAnnotation('circle'),
     line: () => activateShapeAnnotation('line'),
+    table: activateTable,
     rotate: () => selectedTransform('rotate'),
     'mirror-x': () => selectedTransform('mirror-x'),
     'mirror-y': () => selectedTransform('mirror-y'),

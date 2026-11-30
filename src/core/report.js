@@ -74,6 +74,9 @@ const FIGURE_WORDS = { equations: 'equations', coefficients: 'coefficients', noi
 export function figureDescription(figure) {
   const from = figure.source ? ` (${figure.source})` : '';
   const plot = figure.labels.find((label) => label.plot)?.plot;
+  // A table of one's own is a table; the logic tools' are truth tables.
+  if (figure.kind === 'table' && figure.source === 'user') return 'table';
+  if (figure.kind === 'table' && figure.source !== 'sizing') return `truth table${from}`;
   if (!plot) return `${FIGURE_WORDS[figure.kind] || figure.kind}${from}`;
   if (plot.kind === 'data') {
     const names = plot.traces.map((trace) => plainTexText(trace.label)).filter(Boolean);

@@ -24438,7 +24438,7 @@ let PANE_SIDES, magnitudeOverPhase, paneLayout; __bind(() => { ({ PANE_SIDES, ma
 let BODE_QUANTITIES, NUMERIC_KEYS, bodeUnits, bodeAsymptotesShown, bodeParameters, bodePlotInHz, bodeRatios, bodeResponsePlot, bodeSketchOf, bodeTraceLabel; __bind(() => { ({ BODE_QUANTITIES, NUMERIC_KEYS, bodeUnits, bodeAsymptotesShown, bodeParameters, bodePlotInHz, bodeRatios, bodeResponsePlot, bodeSketchOf, bodeTraceLabel } = __require("src/core/analysis/bode-plot.js")); });
 let ANALYSIS_OPTION_DEFAULTS; __bind(() => { ({ ANALYSIS_OPTION_DEFAULTS } = __require("src/core/analysis/options.js")); });
 let logicEquations, logicTable, signalFlowTable, smallSignalTable, switchedCapTable, synthesisEquations, synthesisTable; __bind(() => { ({ logicEquations, logicTable, signalFlowTable, smallSignalTable, switchedCapTable, synthesisEquations, synthesisTable } = __require("src/core/analysis/annotation-tables.js")); });
-let writeMathFigure; __bind(() => { ({ writeMathFigure } = __require("src/core/math-figure.js")); });
+let addTable, writeMathFigure; __bind(() => { ({ addTable, writeMathFigure } = __require("src/core/math-figure.js")); });
 let siResult; __bind(() => { ({ siResult } = __require("src/core/calculator.js")); });
 let moveWireSegment; __bind(() => { ({ moveWireSegment } = __require("src/core/wire-move.js")); });
 let Circuit, canonicalNetName, componentNameIdentity, muxInputCount, normalizeTags, parseTermRef, transformComponentWorld; __bind(() => { ({ Circuit, canonicalNetName, componentNameIdentity, muxInputCount, normalizeTags, parseTermRef, transformComponentWorld } = __require("src/core/model.js")); });
@@ -25091,6 +25091,7 @@ function commandHelp() {
     '  netlabel detach LABEL [TEXT]  - convert a net label to an annotation',
     '  netlabel list [NET]             - list net labels',
     '  annotation (label/annotate) add [ID] TEXT X Y [--align ALIGN --right-edge X] - place a free annotation',
+    '  table X Y [--columns lcr] ROWS - place a table of one\'s own (a report sets it as Table N): TeX cells split at &, rows at \\\\, \\hline a rule',
     '  annotation rename|move|align|rm ... - edit/remove an annotation label',
     '  annotation join ID ID ...      - join line annotations that meet end to end or share a stretch into one line',
     '  annotation vertex-rm ID N      - remove vertex N (from 0) of a line or arrow',
@@ -25204,9 +25205,22 @@ function runCommand(circuit, line, io) {
   // their quotes, backslashes, and double dashes.
   const notes = String(line).match(/^\s*notes?\s+(set|append)(?:\s([\s\S]*))?$/i);
   if (notes) return notesCommand(circuit, notes[1].toLowerCase(), notes[2] ?? '');
+  // A table's TeX too: backslashes, `&`, and `\\` as written.
+  const table = String(line).match(/^\s*table(?:\s([\s\S]*))?$/i);
+  if (table) return tableCommand(circuit, table[1] ?? '');
   const { pos, flags } = parseArgs(splitArgs(line));
   const cmd = pos.shift() || 'help';
   return dispatch(circuit, cmd, pos, flags, io);
+}
+
+/** `table X Y [--columns lcr] ROWS`: a table of one's own at X Y (its
+ *  top-left corner), its rows TeX: cells split at `&`, rows at `\\`, and
+ *  `\hline` a rule (`addTable`). */
+function tableCommand(circuit, raw) {
+  const match = raw.match(/^\s*(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)(?:\s+--columns\s+(\S+))?\s+([\s\S]*\S)\s*$/);
+  if (!match) throw new Error('usage: table X Y [--columns lcr] ROWS (cells split at &, rows at \\\\, \\hline a rule)');
+  const label = addTable(circuit, { at: { x: Number(match[1]), y: Number(match[2]) }, columns: match[3] ?? null, text: match[4] });
+  return { text: `added table ${label.figure.id} (${label.id})`, json: label.toJSON(), mutated: true };
 }
 
 /** `notes set TEXT` replaces the design's notes; `notes append TEXT` adds
@@ -32591,6 +32605,8 @@ __exports.BUBBLE_DOT = BUBBLE_DOT;
 
 __modules["src/core/math-figure.js"] = function (__require, __exports) {
 __exports.writeMathFigure = writeMathFigure;
+__exports.tableLines = tableLines;
+__exports.addTable = addTable;
 let chooseFigure, newFigureId, packed, placeFigure, settlePlaced; __bind(() => { ({ chooseFigure, newFigureId, packed, placeFigure, settlePlaced } = __require("src/core/figures.js")); });
 let snap; __bind(() => { ({ snap } = __require("src/core/grid.js")); });
 /**
@@ -32640,6 +32656,43 @@ function writeMathFigure(circuit, { kind, source, key = null, text, columns = nu
   return { label, updated: !!target, corner, repack };
 }
 
+/** A new table's text: a heading row, its rule, and a row. */
+const TABLE_TEMPLATE = '\\text{Name} & \\text{Value}\n\\hline\n\\text{A} & 1';
+
+/** TeX rows as a table's lines: `\\` ends a row, and a `\hline` before a
+ *  row's cells is a line of its own. */
+function tableLines(text) {
+  return String(text).split(/\\\\|\n/).flatMap((row) => {
+    const cells = row.trim();
+    const rule = cells.match(/^\\hline\b\s*/);
+    if (!rule) return cells ? [cells] : [];
+    const rest = cells.slice(rule[0].length).trim();
+    return rest ? ['\\hline', rest] : ['\\hline'];
+  });
+}
+
+/**
+ * A table of one's own on the drawing: a math table label (cells split at
+ * `&`, `\hline` a rule) whose figure is a table (`kind: 'table'`, `source:
+ * 'user'`, a `T` id), so a report sets and numbers it as the tools' tables.
+ * `columns` aligns each column (l, c, r; left by default); `at` is its
+ * top-left corner. Returns the label.
+ */
+function addTable(circuit, { text = TABLE_TEMPLATE, columns = null, at = { x: 0, y: 0 } } = {}) {
+  const lines = tableLines(text);
+  if (!lines.some((line) => line !== '\\hline')) throw new Error('a table needs a row of cells');
+  const count = Math.max(...lines.map((line) => line.split(/(?<!\\)&/).length));
+  if (columns !== null && !/^[lcr]+$/.test(columns)) throw new Error('--columns takes l, c, or r for each column (lcr)');
+  const label = circuit.addLabel({
+    text: lines.join('\n'), math: true, align: 'left', columns: columns || 'l'.repeat(count), x: 0, y: 0,
+    figure: { id: newFigureId(circuit, 'table'), kind: 'table', source: 'user' },
+  });
+  const box = label.bbox();
+  label.moveTo(snap(at.x + box.w / 2), snap(at.y + box.h / 2));
+  return label;
+}
+
+__exports.TABLE_TEMPLATE = TABLE_TEMPLATE;
 };
 
 __modules["src/core/math-text.js"] = function (__require, __exports) {
@@ -47485,6 +47538,9 @@ const FIGURE_WORDS = { equations: 'equations', coefficients: 'coefficients', noi
 function figureDescription(figure) {
   const from = figure.source ? ` (${figure.source})` : '';
   const plot = figure.labels.find((label) => label.plot)?.plot;
+  // A table of one's own is a table; the logic tools' are truth tables.
+  if (figure.kind === 'table' && figure.source === 'user') return 'table';
+  if (figure.kind === 'table' && figure.source !== 'sizing') return `truth table${from}`;
   if (!plot) return `${FIGURE_WORDS[figure.kind] || figure.kind}${from}`;
   if (plot.kind === 'data') {
     const names = plot.traces.map((trace) => plainTexText(trace.label)).filter(Boolean);
@@ -57876,6 +57932,7 @@ __exports.promptText = promptText;
 __exports.askAnnotationText = askAnnotationText;
 __exports.askNetLabelNames = askNetLabelNames;
 __exports.placeEquationAt = placeEquationAt;
+__exports.placeTableAt = placeTableAt;
 __exports.draftPointAt = draftPointAt;
 __exports.commitLineAnnotation = commitLineAnnotation;
 __exports.commitArrowAnnotation = commitArrowAnnotation;
@@ -57895,6 +57952,7 @@ let pointOnPath; __bind(() => { ({ pointOnPath } = __require("src/core/wiring.js
 let joinLineAnnotations; __bind(() => { ({ joinLineAnnotations } = __require("src/core/line-join.js")); });
 let netLabelPasteKind; __bind(() => { ({ netLabelPasteKind } = __require("src/core/selection.js")); });
 let expandLabelNames; __bind(() => { ({ expandLabelNames } = __require("src/core/bus.js")); });
+let addTable; __bind(() => { ({ addTable } = __require("src/core/math-figure.js")); });
 let worldToClient; __bind(() => { ({ worldToClient } = __require("src/web/canvas-view.js")); });
 let confirmChoice; __bind(() => { ({ confirmChoice } = __require("src/web/file-dialog.js")); });
 let constrainAxis; __bind(() => { ({ constrainAxis } = __require("src/web/interaction.js")); });
@@ -57909,6 +57967,7 @@ let enterNetLabelMode, activateSelect, commit, markModelChanged, nearestTerminal
  * Placing things with the label tools: net labels on wires and pins, free
  * text and equation annotations, lines, arrows, boxes, and net highlights.
  */
+
 
 
 
@@ -58096,6 +58155,19 @@ function placeEquationAt(world) {
   logLine(`placed equation @ (${point.x},${point.y})`);
   render();
   inlineEditLabel(label, { equationDraft: true });
+}
+
+/** A table of one's own (`addTable`), its top-left corner at the click,
+ *  open to edit: its cells split at `&`, Shift+Enter a row, `\hline` a rule. */
+function placeTableAt(world) {
+  const point = { x: snap(world.x), y: snap(world.y) };
+  let label;
+  commit(() => { label = addTable(editor.circuit, { at: point }); });
+  setSelection([]);
+  setLabelSelection([label.id]);
+  logLine(`placed table ${label.figure.id} @ (${point.x},${point.y})`);
+  render();
+  inlineEditLabel(label);
 }
 
 /** The next point of a line or arrow draft under `world`. Shift locks the
@@ -69949,7 +70021,7 @@ let showHelp; __bind(() => { ({ showHelp } = __require("src/web/help.js")); });
 let runCheck; __bind(() => { ({ runCheck } = __require("src/web/design-check-ui.js")); });
 let openFind, openReplace; __bind(() => { ({ openFind, openReplace } = __require("src/web/find-replace-ui.js")); });
 let toggleAtlas, toggleBuiltInDrawings, toggleSymbolSheet; __bind(() => { ({ toggleAtlas, toggleBuiltInDrawings, toggleSymbolSheet } = __require("src/web/atlas.js")); });
-let activateAlign, activateAnnotation, activateCopy, activateEquation, activateHighlight, activateSketch, activateMove, activateNetLabel, activatePlace, activateShapeAnnotation, activateWire, applyLayoutPlan, deleteSelection, editSelectionText, layoutPlan, redo, render, restackSelected, runLine, selectAll, selectedTransform, stubSelection, swapTargets, tidyNow, undo; __bind(() => { ({ activateAlign, activateAnnotation, activateCopy, activateEquation, activateHighlight, activateSketch, activateMove, activateNetLabel, activatePlace, activateShapeAnnotation, activateWire, applyLayoutPlan, deleteSelection, editSelectionText, layoutPlan, redo, render, restackSelected, runLine, selectAll, selectedTransform, stubSelection, swapTargets, tidyNow, undo } = __require("src/web/main.js")); });
+let activateAlign, activateAnnotation, activateCopy, activateEquation, activateTable, activateHighlight, activateSketch, activateMove, activateNetLabel, activatePlace, activateShapeAnnotation, activateWire, applyLayoutPlan, deleteSelection, editSelectionText, layoutPlan, redo, render, restackSelected, runLine, selectAll, selectedTransform, stubSelection, swapTargets, tidyNow, undo; __bind(() => { ({ activateAlign, activateAnnotation, activateCopy, activateEquation, activateTable, activateHighlight, activateSketch, activateMove, activateNetLabel, activatePlace, activateShapeAnnotation, activateWire, applyLayoutPlan, deleteSelection, editSelectionText, layoutPlan, redo, render, restackSelected, runLine, selectAll, selectedTransform, stubSelection, swapTargets, tidyNow, undo } = __require("src/web/main.js")); });
 let joinSelectedLines, removeAllNetHighlights; __bind(() => { ({ joinSelectedLines, removeAllNetHighlights } = __require("src/web/annotation-tools.js")); });
 let enterLinkedDesign, leaveLinkedDesign, toggleAllLinkBubbles, toggleLinkBubbles; __bind(() => { ({ enterLinkedDesign, leaveLinkedDesign, toggleAllLinkBubbles, toggleLinkBubbles } = __require("src/web/hierarchy.js")); });
 let copyAsImage; __bind(() => { ({ copyAsImage } = __require("src/web/export-ui.js")); });
@@ -70083,6 +70155,7 @@ const ACTIONS = {
   'net-label': () => activateNetLabel(),
   'free-text': () => activateAnnotation(),
   equation: () => activateEquation(),
+  table: () => activateTable(),
   arrow: () => activateShapeAnnotation('arrow'),
   box: () => activateShapeAnnotation('box'),
   circle: () => activateShapeAnnotation('circle'),
@@ -70375,6 +70448,7 @@ const EDITOR_COMMANDS = [
   { name: 'net-label', aliases: ['name-net', 'label-wire'], canvas: true, help: 'place net labels on wires (l)' },
   { name: 'free-text', aliases: ['annotation-tool', 'comment'], canvas: true, help: 'place a free annotation (n)' },
   { name: 'equation', aliases: ['latex', 'math', 'formula'], canvas: true, help: 'place a LaTeX equation (e)' },
+  { name: 'table', aliases: ['tabular'], canvas: true, help: 'place a table: cells split at &, Shift+Enter a row (Annotations → Table)' },
   { name: 'arrow', canvas: true, help: 'draw an annotation arrow (a)' },
   { name: 'box', aliases: ['rectangle', 'frame'], canvas: true, help: 'draw an annotation box, or box the selection (b)' },
   { name: 'circle', aliases: ['ellipse', 'oval'], canvas: true, help: 'draw an annotation circle, or circle the selection (b twice)' },
@@ -72339,6 +72413,7 @@ __exports.installCopyPaste = installCopyPaste;
 let noteTip; __bind(() => { ({ noteTip } = __require("src/web/onboarding.js")); });
 let Circuit, INTERFACE_PIN_TYPES, MAX_IMAGE_DATA, canonicalNetName, normalizeComponentRefdes, transformWorldPoints; __bind(() => { ({ Circuit, INTERFACE_PIN_TYPES, MAX_IMAGE_DATA, canonicalNetName, normalizeComponentRefdes, transformWorldPoints } = __require("src/core/model.js")); });
 let GRID, snap; __bind(() => { ({ GRID, snap } = __require("src/core/grid.js")); });
+let newFigureId; __bind(() => { ({ newFigureId } = __require("src/core/figures.js")); });
 let resolveCopySelection; __bind(() => { ({ resolveCopySelection } = __require("src/core/selection.js")); });
 let encodeObjectClipboard, decodeObjectClipboard; __bind(() => { ({ encodeObjectClipboard, decodeObjectClipboard } = __require("src/core/object-clipboard.js")); });
 let copyableLabelPayload; __bind(() => { ({ copyableLabelPayload } = __require("src/web/selection.js")); });
@@ -72355,6 +72430,7 @@ let captureNetGeometry, captureRouteGeometry, translateNetGeometry; __bind(() =>
  * carries objects between editor windows. Which objects a copy takes is
  * core/selection.js; the clipboard format is core/object-clipboard.js.
  */
+
 
 
 
@@ -73045,7 +73121,11 @@ function pasteClipboard({ recordHistory = true, connect = true } = {}) {
       }
       for (const l of editor.clipboard.labels.filter((label) => label.kind === 'label')) {
         const parent = l.parent ? labelMap.get(l.parent) : null;
-        const nl = editor.circuit.addLabel({ text: l.text, align: l.align, parent, ...(parent && l.role ? { role: l.role } : {}), x: l.x + dx, y: l.y + dy, style: l.style, math: l.math, mathBox: l.mathBox || undefined });
+        const nl = editor.circuit.addLabel({
+          text: l.text, align: l.align, parent, ...(parent && l.role ? { role: l.role } : {}), x: l.x + dx, y: l.y + dy, style: l.style, math: l.math, mathBox: l.mathBox || undefined,
+          ...(l.columns ? { columns: l.columns } : {}),
+          ...(l.userTable ? { figure: { id: newFigureId(editor.circuit, 'table'), kind: 'table', source: 'user' } } : {}),
+        });
         addedLabels.push(nl.id);
       }
       const netMap = new Map();
@@ -80372,8 +80452,10 @@ const GUIDES = Object.freeze([
       'In the Plots window (`Shift+W`), click **Annotate** to add the plot that is on screen.',
       'Drag the figure to where you want it. When you annotate again later, the figure is updated and keeps its place.',
       'Choose **Arrange figures** in the **More** menu to move every figure back to its default place beside the circuit.',
+      'To add a table of your own, choose **Table** among the annotation tools and click where its top-left corner goes. Type its cells in TeX with ``&`` between them, press `Shift+Enter` for the next row, and put ``\\hline`` on a line of its own for a rule. Press `Enter` to finish.',
+      'A table is a figure named ``T1``, ``T2``, ... A report sets it as a table, numbered "Table N".',
     ],
-    keywords: 'figure plot equation table annotate bode graph place drawing',
+    keywords: 'figure plot equation table annotate bode graph place drawing custom own tabular',
     doc: 'figures.md',
   },
   {
@@ -82887,6 +82969,7 @@ const ICON_PATHS = {
   text: '<path d="M5 6.5V4.5h14v2M12 4.5v15M9 19.5h6"/>',
   arrow: '<path d="M5 19 16 8"/><path d="M20 4l-1.6 9-7.4-7.4z" fill="currentColor" stroke="none"/>',
   rectangle: '<rect x="3.5" y="5.5" width="17" height="13" rx="2" fill="currentColor" fill-opacity=".16"/>',
+  table: '<path d="M3.5 5.5h17M3.5 10h17M3.5 18.5h17"/><path d="M3.5 14.25h17" stroke-width="1.2"/><path d="M10 7.5v9" stroke-width="1.2"/>',
   circle: '<circle cx="12" cy="12" r="8.5" fill="currentColor" fill-opacity=".16"/>',
   line: '<path d="M6 18 18 6"/><circle cx="5" cy="19" r="2" fill="currentColor" stroke="none"/><circle cx="19" cy="5" r="2" fill="currentColor" stroke="none"/>',
   front: '<rect x="3.5" y="3.5" width="11" height="11" rx="2" stroke-dasharray="2.6 2.2"/><rect x="9.5" y="9.5" width="11" height="11" rx="2" fill="currentColor" fill-opacity=".45"/>',
@@ -85612,6 +85695,7 @@ __exports.activateHighlight = activateHighlight;
 __exports.activateSketch = activateSketch;
 __exports.activateAnnotation = activateAnnotation;
 __exports.activateEquation = activateEquation;
+__exports.activateTable = activateTable;
 __exports.activateShapeAnnotation = activateShapeAnnotation;
 __exports.activatePlace = activatePlace;
 __exports.activateSelect = activateSelect;
@@ -85713,7 +85797,7 @@ let syncChromeQuiet; __bind(() => { ({ syncChromeQuiet } = __require("src/web/ch
 let captureNetGeometry, captureRunNetGeometry, cloneWireStyles, translateNetGeometry; __bind(() => { ({ captureNetGeometry, captureRunNetGeometry, cloneWireStyles, translateNetGeometry } = __require("src/web/net-geometry.js")); });
 let copyHoveredReference, fitHoveredReference, installReferenceWindows, toggleReferenceWindows; __bind(() => { ({ copyHoveredReference, fitHoveredReference, installReferenceWindows, toggleReferenceWindows } = __require("src/web/reference-window.js")); });
 let enterLinkedDesign, installHierarchy, leaveLinkedDesign, linkBubbleAt, linkBubbleFrame, moveLinkBubble, mountLinkBubbles, syncLinkBubbles, toggleAllLinkBubbles, toggleLinkBubbles; __bind(() => { ({ enterLinkedDesign, installHierarchy, leaveLinkedDesign, linkBubbleAt, linkBubbleFrame, moveLinkBubble, mountLinkBubbles, syncLinkBubbles, toggleAllLinkBubbles, toggleLinkBubbles } = __require("src/web/hierarchy.js")); });
-let askAnnotationText, askNetLabelNames, moveLabelSafely, placeAnnotationAt, placeEquationAt, draftPointAt, commitLineAnnotation, commitArrowAnnotation, placeShapeAnnotation, highlightNetAt, removeAllNetHighlights, placeNetLabelAt, beginNetLabelPaste, clearNetLabelPaste, netLabelPastePreview, joinSelectedLines; __bind(() => { ({ askAnnotationText, askNetLabelNames, moveLabelSafely, placeAnnotationAt, placeEquationAt, draftPointAt, commitLineAnnotation, commitArrowAnnotation, placeShapeAnnotation, highlightNetAt, removeAllNetHighlights, placeNetLabelAt, beginNetLabelPaste, clearNetLabelPaste, netLabelPastePreview, joinSelectedLines } = __require("src/web/annotation-tools.js")); });
+let askAnnotationText, askNetLabelNames, moveLabelSafely, placeAnnotationAt, placeEquationAt, placeTableAt, draftPointAt, commitLineAnnotation, commitArrowAnnotation, placeShapeAnnotation, highlightNetAt, removeAllNetHighlights, placeNetLabelAt, beginNetLabelPaste, clearNetLabelPaste, netLabelPastePreview, joinSelectedLines; __bind(() => { ({ askAnnotationText, askNetLabelNames, moveLabelSafely, placeAnnotationAt, placeEquationAt, placeTableAt, draftPointAt, commitLineAnnotation, commitArrowAnnotation, placeShapeAnnotation, highlightNetAt, removeAllNetHighlights, placeNetLabelAt, beginNetLabelPaste, clearNetLabelPaste, netLabelPastePreview, joinSelectedLines } = __require("src/web/annotation-tools.js")); });
 let refreshCopyGhostBase, copySelection, startCopyGhost, moveCopyGhost, dropCopyGhostMirror, commitCopyGhost, publishObjectClipboard, armObjectPaste, pasteClipboard, installCopyPaste; __bind(() => { ({ refreshCopyGhostBase, copySelection, startCopyGhost, moveCopyGhost, dropCopyGhostMirror, commitCopyGhost, publishObjectClipboard, armObjectPaste, pasteClipboard, installCopyPaste } = __require("src/web/copy-paste.js")); });
 let hoverMoves, netMarkerRefs, setHoverTarget, updateCanvasHover; __bind(() => { ({ hoverMoves, netMarkerRefs, setHoverTarget, updateCanvasHover } = __require("src/web/hover-preview.js")); });
 let syncSnapPulse, annotationReach, cutAlong, withGestureOverlay; __bind(() => { ({ syncSnapPulse, annotationReach, cutAlong, withGestureOverlay } = __require("src/web/gesture-overlay.js")); });
@@ -85989,7 +86073,7 @@ installOnboarding();
 installDocumentSession();
 let circuit = new Circuit();
 let mode = 'normal'; // 'normal' | 'insert'
-let labelMode = null; // null | 'net' | 'annotation' | 'equation' | 'arrow' | 'box' | 'line'
+let labelMode = null; // null | 'net' | 'annotation' | 'equation' | 'table' | 'arrow' | 'box' | 'line'
 // The box tool's shape: null (a box) or 'circle'.
 let boxShape = null;
 let annotationStart = null;
@@ -86165,6 +86249,7 @@ function deriveInteractionState({ mode = 'normal', labelMode = null, wire = null
   if (labelMode === 'sketch') return { key: 'sketch', canvasClass: 'mode-sketch', toolbar: 'sketch', label: 'SKETCH' };
   if (labelMode === 'annotation') return { key: 'annotation', canvasClass: 'mode-annotation', toolbar: 'annotation', label: 'ANNOTATION' };
   if (labelMode === 'equation') return { key: 'equation', canvasClass: 'mode-annotation', toolbar: 'annotation', label: 'EQUATION' };
+  if (labelMode === 'table') return { key: 'table', canvasClass: 'mode-annotation', toolbar: 'table', label: 'TABLE' };
   if (labelMode === 'line') return { key: 'line', canvasClass: 'mode-annotation', toolbar: 'line', label: 'LINE' };
   if (labelMode === 'arrow') return { key: 'arrow', canvasClass: 'mode-annotation', toolbar: 'arrow', label: 'ARROW' };
   if (labelMode === 'box') return boxShape === 'circle' ? { key: 'circle', canvasClass: 'mode-annotation', toolbar: 'circle', label: 'CIRCLE' } : { key: 'box', canvasClass: 'mode-annotation', toolbar: 'box', label: 'BOX' };
@@ -90447,7 +90532,7 @@ function canvasMouseDown(ev) {
 
   // The placing tools stay armed while what they placed is being typed into:
   // a press then closes that editor, and places nothing.
-  if (inlineInput && ['net', 'annotation', 'equation', 'line', 'arrow', 'box'].includes(labelMode)) return;
+  if (inlineInput && ['net', 'annotation', 'equation', 'table', 'line', 'arrow', 'box'].includes(labelMode)) return;
   if (labelMode === 'line') {
     cursor = draftPointAt(startWorld, ev.shiftKey);
     drag = { mode: 'annotationlineplace', startClient, startWorld, moved: false, previewEnd: { ...cursor }, rubber: null };
@@ -92295,6 +92380,7 @@ function finishCanvasMouseUp(ev) {
       else if (labelMode === 'highlight') highlightNetAt(w);
       else if (labelMode === 'annotation') placeAnnotationAt(w);
       else if (labelMode === 'equation') placeEquationAt(w);
+      else if (labelMode === 'table') placeTableAt(w);
     }
   } else if (drag.mode === 'move') {
     if (drag.modal) {
@@ -93348,6 +93434,8 @@ function activateLabelPlacement(kind) {
       ? 'SKETCH: drag to draw · Shift-drag erases · Ctrl+Z undoes · Esc hides the sketch'
     : kind === 'annotation'
       ? 'ANNOTATION: click anywhere to place free text; Esc cancels'
+    : kind === 'table'
+      ? 'TABLE: click to place a table (its top-left corner); cells split at &, Shift+Enter a row; Esc exits'
       : `${kind.toUpperCase()}: click start and end points; stays active until Esc`);
   render();
 }
@@ -93382,6 +93470,10 @@ function activateAnnotation() {
 
 function activateEquation() {
   activateLabelPlacement('equation');
+}
+
+function activateTable() {
+  activateLabelPlacement('table');
 }
 
 function activateShapeAnnotation(kind) {
@@ -100686,6 +100778,9 @@ function copyableLabelPayload(label) {
     // box until they render.
     math: !!(label._math ?? label.math),
     mathBox: (typeof label.toJSON === 'function' && label.toJSON().mathBox) || null,
+    // A table keeps its columns; one of one's own stays a table (a new one).
+    ...(label.columns ? { columns: label.columns } : {}),
+    ...(label.figure?.kind === 'table' && label.figure.source === 'user' ? { userTable: true } : {}),
     ...(label.plot ? { plot: label.plot } : {}),
     ...(label.image ? { image: label.image } : {}),
     ...(label.table ? { table: label.table } : {}),
@@ -105149,6 +105244,7 @@ function renderStatus() {
   if (editor.labelMode === 'highlight') parts.push('click a wire, pin, net label, rail marker, or port to cycle its net color · 8 removes all · Esc exits');
   if (editor.labelMode === 'annotation') parts.push('click anywhere for free text · Esc cancel');
   if (editor.labelMode === 'equation') parts.push('click anywhere for LaTeX equation · Enter/blur commit · Esc cancel');
+  if (editor.labelMode === 'table') parts.push('click to place a table · & between cells · Shift+Enter a row · Enter commits · Esc exits');
   if (editor.wire) {
     parts.push(
       `${editor.terminalSnap ? 'TERMINAL SNAP · ' : ''}` + (editor.wire.source
@@ -108309,7 +108405,7 @@ let appendContextItem, openMenuAt; __bind(() => { ({ appendContextItem, openMenu
 let saveCircuit; __bind(() => { ({ saveCircuit } = __require("src/web/document-session.js")); });
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
 let removeAllNetHighlights; __bind(() => { ({ removeAllNetHighlights } = __require("src/web/annotation-tools.js")); });
-let activateAlign, activateAnnotation, activateCopy, activateDelete, activateHighlight, activateSketch, activateMove, activateNetLabel, activatePlace, activateSelect, activateShapeAnnotation, activateWire, hasWireDraft, interactionState, render, restackSelected, selectedTransform; __bind(() => { ({ activateAlign, activateAnnotation, activateCopy, activateDelete, activateHighlight, activateSketch, activateMove, activateNetLabel, activatePlace, activateSelect, activateShapeAnnotation, activateWire, hasWireDraft, interactionState, render, restackSelected, selectedTransform } = __require("src/web/main.js")); });
+let activateAlign, activateAnnotation, activateCopy, activateDelete, activateHighlight, activateSketch, activateMove, activateNetLabel, activatePlace, activateSelect, activateShapeAnnotation, activateTable, activateWire, hasWireDraft, interactionState, render, restackSelected, selectedTransform; __bind(() => { ({ activateAlign, activateAnnotation, activateCopy, activateDelete, activateHighlight, activateSketch, activateMove, activateNetLabel, activatePlace, activateSelect, activateShapeAnnotation, activateTable, activateWire, hasWireDraft, interactionState, render, restackSelected, selectedTransform } = __require("src/web/main.js")); });
 let setAttr; __bind(() => { ({ setAttr } = __require("src/web/dom.js")); });
 /**
  * The toolbar and tool rail: fitting the toolbar to the window, the tool
@@ -108422,6 +108518,7 @@ const TOOLBAR_IDS = {
   arrow: ['btn-arrow', 'btn-mode-arrow', 'tool-arrow', 'mode-arrow'],
   box: ['btn-box', 'btn-mode-box', 'tool-box', 'mode-box'],
   circle: ['btn-mode-circle'],
+  table: ['btn-mode-table'],
   line: ['btn-line', 'btn-mode-line', 'tool-line', 'mode-line'],
   rotate: ['btn-rotate', 'tool-rotate'],
   'mirror-x': ['btn-mirror-x', 'btn-mirror-horizontal', 'tool-mirror-x', 'tool-mirror-horizontal'],
@@ -108475,9 +108572,9 @@ function modeToolbarControlFor(state) {
 
 // Text, arrow, box, and line share one rail slot. The slot shows the last-used
 // tool and activates it on click; hover, right-click, or a long press opens
-// the strip with all four. The real tool buttons live in the strip, so their
+// the strip with all of them. The real tool buttons live in the strip, so their
 // bindings and pressed state are unchanged.
-const RAIL_FLYOUT_TOOLS = ['annotation', 'arrow', 'box', 'circle', 'line'];
+const RAIL_FLYOUT_TOOLS = ['annotation', 'arrow', 'box', 'circle', 'line', 'table'];
 
 let railFlyoutTool = 'annotation';
 
@@ -108729,6 +108826,7 @@ function bindInteractionControls() {
     box: () => activateShapeAnnotation('box'),
     circle: () => activateShapeAnnotation('circle'),
     line: () => activateShapeAnnotation('line'),
+    table: activateTable,
     rotate: () => selectedTransform('rotate'),
     'mirror-x': () => selectedTransform('mirror-x'),
     'mirror-y': () => selectedTransform('mirror-y'),

@@ -10,7 +10,7 @@ import { PANE_SIDES, magnitudeOverPhase, paneLayout } from './plot-panes.js';
 import { BODE_QUANTITIES, NUMERIC_KEYS, bodeUnits, bodeAsymptotesShown, bodeParameters, bodePlotInHz, bodeRatios, bodeResponsePlot, bodeSketchOf, bodeTraceLabel } from './analysis/bode-plot.js';
 import { ANALYSIS_OPTION_DEFAULTS } from './analysis/options.js';
 import { logicEquations, logicTable, signalFlowTable, smallSignalTable, switchedCapTable, synthesisEquations, synthesisTable } from './analysis/annotation-tables.js';
-import { writeMathFigure } from './math-figure.js';
+import { addTable, writeMathFigure } from './math-figure.js';
 import { siResult } from './calculator.js';
 import { moveWireSegment } from './wire-move.js';
 import { Circuit, canonicalNetName, componentNameIdentity, muxInputCount, normalizeTags, parseTermRef, transformComponentWorld } from './model.js';
@@ -613,6 +613,7 @@ export function commandHelp() {
     '  netlabel detach LABEL [TEXT]  - convert a net label to an annotation',
     '  netlabel list [NET]             - list net labels',
     '  annotation (label/annotate) add [ID] TEXT X Y [--align ALIGN --right-edge X] - place a free annotation',
+    '  table X Y [--columns lcr] ROWS - place a table of one\'s own (a report sets it as Table N): TeX cells split at &, rows at \\\\, \\hline a rule',
     '  annotation rename|move|align|rm ... - edit/remove an annotation label',
     '  annotation join ID ID ...      - join line annotations that meet end to end or share a stretch into one line',
     '  annotation vertex-rm ID N      - remove vertex N (from 0) of a line or arrow',
@@ -726,9 +727,22 @@ export function runCommand(circuit, line, io) {
   // their quotes, backslashes, and double dashes.
   const notes = String(line).match(/^\s*notes?\s+(set|append)(?:\s([\s\S]*))?$/i);
   if (notes) return notesCommand(circuit, notes[1].toLowerCase(), notes[2] ?? '');
+  // A table's TeX too: backslashes, `&`, and `\\` as written.
+  const table = String(line).match(/^\s*table(?:\s([\s\S]*))?$/i);
+  if (table) return tableCommand(circuit, table[1] ?? '');
   const { pos, flags } = parseArgs(splitArgs(line));
   const cmd = pos.shift() || 'help';
   return dispatch(circuit, cmd, pos, flags, io);
+}
+
+/** `table X Y [--columns lcr] ROWS`: a table of one's own at X Y (its
+ *  top-left corner), its rows TeX: cells split at `&`, rows at `\\`, and
+ *  `\hline` a rule (`addTable`). */
+function tableCommand(circuit, raw) {
+  const match = raw.match(/^\s*(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)(?:\s+--columns\s+(\S+))?\s+([\s\S]*\S)\s*$/);
+  if (!match) throw new Error('usage: table X Y [--columns lcr] ROWS (cells split at &, rows at \\\\, \\hline a rule)');
+  const label = addTable(circuit, { at: { x: Number(match[1]), y: Number(match[2]) }, columns: match[3] ?? null, text: match[4] });
+  return { text: `added table ${label.figure.id} (${label.id})`, json: label.toJSON(), mutated: true };
 }
 
 /** `notes set TEXT` replaces the design's notes; `notes append TEXT` adds

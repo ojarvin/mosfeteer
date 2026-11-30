@@ -10,6 +10,7 @@ import { pointOnPath } from '../core/wiring.js';
 import { joinLineAnnotations } from '../core/line-join.js';
 import { netLabelPasteKind } from '../core/selection.js';
 import { expandLabelNames } from '../core/bus.js';
+import { addTable } from '../core/math-figure.js';
 import { worldToClient } from './canvas-view.js';
 import { confirmChoice } from './file-dialog.js';
 import { constrainAxis } from './interaction.js';
@@ -189,6 +190,19 @@ export function placeEquationAt(world) {
   logLine(`placed equation @ (${point.x},${point.y})`);
   render();
   inlineEditLabel(label, { equationDraft: true });
+}
+
+/** A table of one's own (`addTable`), its top-left corner at the click,
+ *  open to edit: its cells split at `&`, Shift+Enter a row, `\hline` a rule. */
+export function placeTableAt(world) {
+  const point = { x: snap(world.x), y: snap(world.y) };
+  let label;
+  commit(() => { label = addTable(editor.circuit, { at: point }); });
+  setSelection([]);
+  setLabelSelection([label.id]);
+  logLine(`placed table ${label.figure.id} @ (${point.x},${point.y})`);
+  render();
+  inlineEditLabel(label);
 }
 
 /** The next point of a line or arrow draft under `world`. Shift locks the

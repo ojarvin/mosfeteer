@@ -8,6 +8,7 @@
 import { noteTip } from './onboarding.js';
 import { Circuit, INTERFACE_PIN_TYPES, MAX_IMAGE_DATA, canonicalNetName, normalizeComponentRefdes, transformWorldPoints } from '../core/model.js';
 import { GRID, snap } from '../core/grid.js';
+import { newFigureId } from '../core/figures.js';
 import { resolveCopySelection } from '../core/selection.js';
 import { encodeObjectClipboard, decodeObjectClipboard } from '../core/object-clipboard.js';
 import { copyableLabelPayload } from './selection.js';
@@ -694,7 +695,11 @@ export function pasteClipboard({ recordHistory = true, connect = true } = {}) {
       }
       for (const l of editor.clipboard.labels.filter((label) => label.kind === 'label')) {
         const parent = l.parent ? labelMap.get(l.parent) : null;
-        const nl = editor.circuit.addLabel({ text: l.text, align: l.align, parent, ...(parent && l.role ? { role: l.role } : {}), x: l.x + dx, y: l.y + dy, style: l.style, math: l.math, mathBox: l.mathBox || undefined });
+        const nl = editor.circuit.addLabel({
+          text: l.text, align: l.align, parent, ...(parent && l.role ? { role: l.role } : {}), x: l.x + dx, y: l.y + dy, style: l.style, math: l.math, mathBox: l.mathBox || undefined,
+          ...(l.columns ? { columns: l.columns } : {}),
+          ...(l.userTable ? { figure: { id: newFigureId(editor.circuit, 'table'), kind: 'table', source: 'user' } } : {}),
+        });
         addedLabels.push(nl.id);
       }
       const netMap = new Map();

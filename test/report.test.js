@@ -482,3 +482,22 @@ test('a printed PDF has its stroke adjustment off, every byte else where it was'
   assert.ok(out.includes('/LW 6\n        \n/BM'), 'the graphics state has none');
   assert.ok(out.includes('stream\n/SA true\nendstream'), 'a stream is left as it is');
 });
+
+test('a table of one\'s own: placed by the table command, a T figure the report sets as Table N, ruled, its heading over its rule', () => {
+  const circuit = divider();
+  const placed = runCommand(circuit, String.raw`table 1200 400 --columns lr \text{Corner} & \text{Gain} \\ \hline \\ \text{TT} & 0.5 \\ \text{SS} & 0.48`);
+  assert.match(placed.text, /^added table T1 /);
+  const label = [...circuit.labels.values()].find((l) => l.figure?.id === 'T1');
+  assert.equal(label.text, String.raw`\text{Corner} & \text{Gain}` + '\n\\hline\n' + String.raw`\text{TT} & 0.5` + '\n' + String.raw`\text{SS} & 0.48`);
+  assert.equal(label.columns, 'lr');
+  assert.deepEqual(label.figure, { id: 'T1', kind: 'table', source: 'user' });
+  assert.equal(reportTargets(circuit).find((target) => target.name === 'T1').detail, 'table');
+  circuit.notes = 'See [[#T1]].\n\n![[T1|Corners.]]';
+  const { html, figures } = buildReport(circuit, { name: 'divider' });
+  assert.deepEqual(figures.map((f) => [f.number, f.name, !!f.table]), [[1, 'T1', true]]);
+  assert.match(html, /<a href="#table-1" class="note-figure-ref" data-figure="T1">Table 1<\/a>/);
+  assert.match(html, /<figure id="table-1" class="table-figure"><figcaption><span class="figure-number">Table 1\.<\/span> Corners\.<\/figcaption><table class="report-table ruled"><thead><tr><th style="text-align:left">[\s\S]*Corner[\s\S]*<\/thead><tbody><tr><td style="text-align:left">[\s\S]*TT[\s\S]*<td style="text-align:right">/);
+  assert.throws(() => runCommand(circuit, 'table 0 0'), /usage: table X Y/);
+  assert.throws(() => runCommand(circuit, 'table 0 0 --columns lx a & b'), /--columns takes l, c, or r/);
+  assert.throws(() => runCommand(circuit, String.raw`table 0 0 \hline`), /a table needs a row of cells/);
+});

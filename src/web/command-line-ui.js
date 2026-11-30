@@ -22,7 +22,7 @@ import { showHelp } from './help.js';
 import { runCheck } from './design-check-ui.js';
 import { openFind, openReplace } from './find-replace-ui.js';
 import { toggleAtlas, toggleBuiltInDrawings, toggleSymbolSheet } from './atlas.js';
-import { activateAlign, activateAnnotation, activateCopy, activateEquation, activateHighlight, activateSketch, activateMove, activateNetLabel, activatePlace,
+import { activateAlign, activateAnnotation, activateCopy, activateEquation, activateTable, activateHighlight, activateSketch, activateMove, activateNetLabel, activatePlace,
   activateShapeAnnotation, activateWire, applyLayoutPlan, deleteSelection, editSelectionText, layoutPlan, redo, render,
   restackSelected, runLine, selectAll, selectedTransform, stubSelection, swapTargets, tidyNow, undo } from './main.js';
 import { joinSelectedLines, removeAllNetHighlights } from './annotation-tools.js';
@@ -120,6 +120,7 @@ export const ACTIONS = {
   'net-label': () => activateNetLabel(),
   'free-text': () => activateAnnotation(),
   equation: () => activateEquation(),
+  table: () => activateTable(),
   arrow: () => activateShapeAnnotation('arrow'),
   box: () => activateShapeAnnotation('box'),
   circle: () => activateShapeAnnotation('circle'),
