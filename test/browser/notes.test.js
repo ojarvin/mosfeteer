@@ -402,6 +402,19 @@ describe('design notes', { skip: browserSkip() }, () => {
     await finish();
   });
 
+  test('a table with a caption line is shown numbered, its caption over it; [[# offers its name', async () => {
+    await h.click('.notes-edit');
+    await typeNotes('See [[#gains]].\n\n| a | b |\n|---|---|\n| 1 | 2 |\nTable: Gains. {#gains}\n\n[[#ga');
+    // Completion after [[# offers the table's name.
+    await h.evaluate(`(() => { const f = document.querySelector('.notes-source'); f.focus(); f.setSelectionRange(f.value.length, f.value.length); f.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await h.until(`[...document.querySelectorAll('#notes-suggestions .notes-suggestion-name')].some((o) => o.textContent === 'gains')`);
+    await typeNotes('See [[#gains]].\n\n| a | b |\n|---|---|\n| 1 | 2 |\nTable: Gains. {#gains}');
+    await finish();
+    await h.until(`!!document.querySelector('.notes-view figure.note-table-figure table')`);
+    assert.equal(await h.evaluate(`document.querySelector('.notes-view figure.note-table-figure figcaption').textContent`), 'Table 1 Gains.');
+    assert.equal(await h.evaluate(`document.querySelector('.notes-view .note-figure-ref').textContent`), 'Table 1');
+  });
+
   test('text pasted from a spreadsheet asks Table or Text at the caret; Esc pastes the text', async () => {
     await h.click('.notes-edit');
     await typeNotes('Intro');

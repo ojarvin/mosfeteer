@@ -376,3 +376,9 @@ test('a table cell keeps an escaped bar, and a column its alignment', () => {
   assert.match(html, /<th style="text-align:center">Part<\/th><th style="text-align:right">W<\/th>/);
   assert.match(html, /<td style="text-align:center">M\|1<\/td>/);
 });
+
+test('[[# offers a named table of the notes to refer to; ![[ does not, as it is no figure to place', () => {
+  const figures = [{ name: 'F1', detail: 'equations' }, { name: 'corners', detail: 'table: Gain at the corners.', reference: true }];
+  assert.deepEqual(noteCompletion('see [[#cor', 10, { figures }).items.map((item) => item.insert), ['[[#corners]]']);
+  assert.equal(noteCompletion('![[cor', 6, { figures }), null);
+});

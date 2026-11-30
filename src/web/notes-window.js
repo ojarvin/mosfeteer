@@ -18,7 +18,7 @@
 
 import { addFindScope } from './find-scope.js';
 import { TABLE_KEYS } from '../core/tabular.js';
-import { editNotesTable, markdownTable, normalizeNotes, notesTableAt, notesMarkdown, notesTable, pastedTableRows, resolveMention } from '../core/notes.js';
+import { editNotesTable, markdownTable, normalizeNotes, noteFigures, notesTableAt, notesMarkdown, notesTable, pastedTableRows, resolveMention } from '../core/notes.js';
 import { renderNotes } from '../core/notes-markdown.js';
 import { canvasEl } from './elements.js';
 import { clientToWorld } from './canvas-view.js';
@@ -65,6 +65,8 @@ function completionNames() {
     // After `![[`: a figure of this drawing, or another design's notes as a section.
     figures: [
       ...reportTargets(editor.circuit).map(({ name, detail }) => ({ name, detail })),
+      // A named table of the notes, to refer to.
+      ...noteFigures(editor.circuit.notes).filter((entry) => entry.captioned && entry.name).map((entry) => ({ name: entry.name, detail: `table: ${entry.caption}`, reference: true })),
       ...workspaceDesigns().map((doc) => doc.name).filter((name) => name.toLowerCase() !== current).map((name) => ({ name, detail: 'design, as a section', section: true })),
     ],
   };

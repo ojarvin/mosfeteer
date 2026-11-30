@@ -28,7 +28,7 @@
  * notes-markdown.js draws them.
  */
 
-import { formatNotesTable } from './tabular.js';
+import { formatNotesTable, isTableStart } from './tabular.js';
 
 /** Names as mentions compare them: the Atlas search's key (design-index.js
  *  `searchKey`), lower case with markup and spacing gone. */
@@ -274,7 +274,8 @@ function matchRank(name, typed) {
  * `@`, the parts and nets (those a mention of that name would find: a net
  * is left out when a part of its name wins).
  * `names`: `{ designs: [name], parts: [{ name, type }], nets: [name],
- * figures: [{ name, detail, section }] }` (`section`: a design, offered
+ * figures: [{ name, detail, section, reference }] }` (`reference`: a
+ * table of the notes, offered after `[[#` and `[[` only; `section`: a design, offered
  * after `![[` only).
  * Returns `{ kind: 'design'|'figure'|'mention', start, end, items: [{ name, kind,
  * detail, insert }] }`, the text from `start` to `end` replaced by an
@@ -295,8 +296,9 @@ export function noteCompletion(text, caret, { designs = [], parts = [], nets = [
   if (figure) {
     const close = source.slice(caret).match(/^[^[\]\n|]*\]\]/);
     const end = close ? caret + close[0].length : caret;
-    // A reference is to a figure; a design is embedded only, as a section.
-    const choices = figure[1] === '![[' ? figures : figures.filter((entry) => !entry.section);
+    // A reference is to a figure; a design is embedded only, as a section;
+    // a table of the notes is referred to only (`reference`).
+    const choices = figure[1] === '![[' ? figures.filter((entry) => !entry.reference) : figures.filter((entry) => !entry.section);
     const items = ranked(choices.map(({ name, detail }) => ({ name, kind: 'figure', detail, insert: `${figure[1]}${name}]]` })), figure[2]);
     return offered({ kind: 'figure', start: caret - figure[0].length, end, items });
   }
@@ -387,13 +389,17 @@ export function noteFigures(text, { isDesign = () => false, isTable = () => fals
   const embeds = [];
   let number = first;
   let tableNumber = firstTable;
+  // A quote's lines are embeds too: its text is rendered as notes.
+  const lines = source.split('\n');
+  const bare = lines.map((line) => line.replace(/^(\s*>)+/, ''));
+  const captions = notesTableCaptions(bare);
   let offset = 0;
-  for (const line of source.split('\n')) {
-    // A quote's lines are embeds too: its text is rendered as notes.
-    const bare = line.replace(/^(\s*>)+/, '');
-    const match = bare.match(FIGURE_EMBED_LINE);
-    const picture = match ? null : bare.match(PICTURE_LINE);
+  for (let i = 0; i < bare.length; i++) {
+    const line = bare[i];
+    const match = line.match(FIGURE_EMBED_LINE);
+    const picture = match ? null : line.match(PICTURE_LINE);
     const inCode = code.some(([a, b]) => offset >= a && offset < b);
+    const caption = captions.tables.get(i);
     if (match && !inCode) {
       const name = match[1].trim();
       const caption = (match[2] || '').trim();
@@ -402,10 +408,50 @@ export function noteFigures(text, { isDesign = () => false, isTable = () => fals
       else embeds.push({ name, caption, number: number++, design: false });
     } else if (picture && !inCode) {
       embeds.push({ name: pictureTarget(picture[2]), caption: picture[1].trim(), number: number++, design: false, picture: picture[2] });
+    } else if (caption) {
+      // A table of the notes with a caption: numbered with the tables.
+      embeds.push({ name: caption.id || '', caption: caption.text, number: tableNumber++, design: false, table: true, captioned: true });
     }
-    offset += line.length + 1;
+    offset += lines[i].length + 1;
   }
   return embeds;
+}
+
+/** A table's caption line in the notes: `Table: The corners. {#corners}`,
+ *  its `{#name}` what `[[#corners]]` refers to it by. */
+export const TABLE_CAPTION = /^\s*Table:\s*(.*?)\s*(?:\{#([^{}\s]+)\})?\s*$/i;
+
+/**
+ * The notes' tables that have a caption: a caption line right under a
+ * table (a blank line between allowed), else right over it, never inside
+ * fenced code; each caption line serves one table. `{ tables, lines }`:
+ * `tables` by the line a table starts on, `{ text, id, line }`; `lines`
+ * the caption lines so used.
+ */
+export function notesTableCaptions(lines) {
+  const tables = new Map();
+  const used = new Set();
+  const caption = (k) => {
+    if (k < 0 || k >= lines.length || used.has(k)) return null;
+    const match = lines[k].match(TABLE_CAPTION);
+    return match ? { text: match[1], id: match[2] || null, line: k } : null;
+  };
+  let fence = false;
+  for (let i = 0; i < lines.length; i++) {
+    if (/^\s*```/.test(lines[i])) { fence = !fence; continue; }
+    if (fence || !isTableStart(lines, i)) continue;
+    let end = i + 2;
+    while (end < lines.length && /^\s*\|/.test(lines[end])) end += 1;
+    const below = caption(end) || (!lines[end]?.trim() && caption(end + 1));
+    const above = below ? null : caption(i - 1) || (!lines[i - 1]?.trim() && caption(i - 2));
+    const found = below || above;
+    if (found) {
+      tables.set(i, found);
+      used.add(found.line);
+    }
+    i = end - 1;
+  }
+  return { tables, lines: used };
 }
 
 /** What a numbered embed is called: `Table` or `Fig.`. */

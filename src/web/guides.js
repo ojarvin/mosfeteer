@@ -256,6 +256,7 @@ export const GUIDES = Object.freeze([
           ['- [ ] task   - [x] done', 'A task list.'],
           ['> text', 'A quote.'],
           ['| a | b |\n|---|---|\n| 1 | 2 |', 'A table: a header row, a line of dashes, then one row a line. A colon in the dashes aligns the column: :-- left, :-: center, --: right. Write \\| for a bar in a cell. A line of dashes among the rows draws a rule there, and a row of one cell spans the table.'],
+          ['| a | b |\n|---|---|\n| 1 | 2 |\nTable: Caption. {#gains}', 'A table with a caption, on the line under or over it: numbered "Table N" with the drawing\'s tables, the caption over it. [[#gains]] refers to it.'],
           ['---', 'A rule across the page.'],
           ['[text](https://...)', 'A link to a web page.'],
           ['$V_{out} = g_m R$', 'Math in a line, written in TeX as the labels are.'],

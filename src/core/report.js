@@ -381,7 +381,8 @@ export function buildReport(circuit, { name = 'Design', guide = null, fontCss = 
     });
     const label = (figure) => (figure.number ? `${figureWord(figure)} ${figure.number}` : 'The drawing');
     const drawn = new Map();
-    for (const figure of figures.filter((entry) => !entry.design)) {
+    // A captioned table of the notes is drawn with them (renderNotes).
+    for (const figure of figures.filter((entry) => !entry.design && !entry.captioned)) {
       listed.push(figure);
       figure.owner = depth ? ownerName : null;
       if (!figure.target) {
@@ -438,6 +439,8 @@ export function buildReport(circuit, { name = 'Design', guide = null, fontCss = 
       },
       figure: (target) => resolveReportTarget(owner, target, targets),
       figureHtml: ({ captionHtml, under }) => {
+        // Past the captioned tables of the notes, which draw themselves.
+        while (figures[index]?.captioned) index += 1;
         const figure = figures[index++];
         if (figure.design) {
           const key = figureKey(figure.name);

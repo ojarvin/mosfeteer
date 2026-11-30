@@ -12,7 +12,7 @@
 
 import { texToMathML } from './render.js';
 import { targetTable } from './figures.js';
-import { CITATION, FIGURE_EMBED, FIGURE_EMBED_LINE, FIGURE_REFERENCE, MENTION, PICTURE, PICTURE_LINE, citationOf, figureAnchor, figureKey, figureWord, normalizeNotes, noteAuthor, noteCitations, noteFigures, tokenName } from './notes.js';
+import { CITATION, FIGURE_EMBED, FIGURE_EMBED_LINE, FIGURE_REFERENCE, MENTION, PICTURE, PICTURE_LINE, citationOf, figureAnchor, figureKey, figureWord, normalizeNotes, noteAuthor, noteCitations, noteFigures, notesTableCaptions, tokenName } from './notes.js';
 import { isTableStart, parseTabular, tableHtml } from './tabular.js';
 
 const escapeHtml = (text) => String(text).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
@@ -148,6 +148,18 @@ function listBlock(lines, start, context) {
   return { html: `<${tag}>${items.map((item) => listItemHtml(item.text, item.children, context)).join('')}</${tag}>`, end: i };
 }
 
+/** A table of the notes with a caption: its number and caption over it --
+ *  as a report's table figures have theirs (`figureHtml` given), or as the
+ *  notes window shows a figure's number. */
+function captionedTableHtml(figure, table, context) {
+  const caption = figure.caption ? ` ${inlineHtml(figure.caption, context)}` : '';
+  const number = context.figureHtml
+    ? `<span class="figure-number">${figureWord(figure)} ${figure.number}.</span>`
+    : `<span class="note-figure-number">${figureWord(figure)} ${figure.number}</span>`;
+  const cls = context.figureHtml ? 'table-figure' : 'note-table-figure';
+  return `<figure id="${figureAnchor(figure)}" class="${cls}"${figure.name ? ` data-figure="${escapeHtml(figure.name)}"` : ''}><figcaption>${number}${caption}</figcaption>${table}</figure>`;
+}
+
 /** A figure as the notes window shows it: its number, what it shows, its caption. */
 function figurePlaceholder(figure, context) {
   // A picture is shown itself, its number and caption under it.
@@ -205,6 +217,7 @@ export function renderNotes(source, context = {}) {
     };
   }
   const lines = normalizeNotes(source).split('\n');
+  const captions = notesTableCaptions(lines);
   // The author line (notes.js noteAuthor): a byline under the title, or
   // left out where the caller places it (`author: 'drop'`, a report).
   const byline = top ? noteAuthor(source) : null;
@@ -260,12 +273,21 @@ export function renderNotes(source, context = {}) {
       out.push('<hr>');
       continue;
     }
+    // A table's caption line is drawn with its table.
+    if (captions.lines.has(i)) {
+      flush();
+      continue;
+    }
     if (isTableStart(lines, i)) {
       flush();
+      const caption = captions.tables.get(i);
       const block = [line, lines[i + 1]];
       for (i += 2; i < lines.length && /^\s*\|/.test(lines[i]); i++) block.push(lines[i]);
       i -= 1;
-      out.push(tableHtml(parseTabular(block.join('\n')), { cell: (text) => inlineHtml(text, context), ruleClass: 'rule-above' }));
+      const table = tableHtml(parseTabular(block.join('\n')), { cell: (text) => inlineHtml(text, context), ruleClass: 'rule-above' });
+      // With a caption: numbered with the tables, its caption over it.
+      const figure = caption ? context.figures[context.figureAt.next++] : null;
+      out.push(figure ? captionedTableHtml(figure, table, context) : table);
       continue;
     }
     if (/^\s*>/.test(line)) {

@@ -1382,6 +1382,16 @@ html.dark.invert-pictures .light-picture {
   color: var(--text-dim);
 }
 
+/* A table with a caption: its number and caption over it. */
+.notes-view .note-table-figure {
+  margin: 0 0 8px;
+}
+
+.notes-view .note-table-figure figcaption {
+  margin-bottom: 4px;
+  color: var(--text-dim);
+}
+
 .notes-view .note-figure-number {
   color: var(--text);
   font-weight: 600;

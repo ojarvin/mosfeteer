@@ -41194,7 +41194,7 @@ __exports.referencesHtml = referencesHtml;
 __exports.numberSections = numberSections;
 let texToMathML; __bind(() => { ({ texToMathML } = __require("src/core/render.js")); });
 let targetTable; __bind(() => { ({ targetTable } = __require("src/core/figures.js")); });
-let CITATION, FIGURE_EMBED, FIGURE_EMBED_LINE, FIGURE_REFERENCE, MENTION, PICTURE, PICTURE_LINE, citationOf, figureAnchor, figureKey, figureWord, normalizeNotes, noteAuthor, noteCitations, noteFigures, tokenName; __bind(() => { ({ CITATION, FIGURE_EMBED, FIGURE_EMBED_LINE, FIGURE_REFERENCE, MENTION, PICTURE, PICTURE_LINE, citationOf, figureAnchor, figureKey, figureWord, normalizeNotes, noteAuthor, noteCitations, noteFigures, tokenName } = __require("src/core/notes.js")); });
+let CITATION, FIGURE_EMBED, FIGURE_EMBED_LINE, FIGURE_REFERENCE, MENTION, PICTURE, PICTURE_LINE, citationOf, figureAnchor, figureKey, figureWord, normalizeNotes, noteAuthor, noteCitations, noteFigures, notesTableCaptions, tokenName; __bind(() => { ({ CITATION, FIGURE_EMBED, FIGURE_EMBED_LINE, FIGURE_REFERENCE, MENTION, PICTURE, PICTURE_LINE, citationOf, figureAnchor, figureKey, figureWord, normalizeNotes, noteAuthor, noteCitations, noteFigures, notesTableCaptions, tokenName } = __require("src/core/notes.js")); });
 let isTableStart, parseTabular, tableHtml; __bind(() => { ({ isTableStart, parseTabular, tableHtml } = __require("src/core/tabular.js")); });
 /**
  * A design's notes as HTML (core/notes.js holds what they mean): a small
@@ -41346,6 +41346,18 @@ function listBlock(lines, start, context) {
   return { html: `<${tag}>${items.map((item) => listItemHtml(item.text, item.children, context)).join('')}</${tag}>`, end: i };
 }
 
+/** A table of the notes with a caption: its number and caption over it --
+ *  as a report's table figures have theirs (`figureHtml` given), or as the
+ *  notes window shows a figure's number. */
+function captionedTableHtml(figure, table, context) {
+  const caption = figure.caption ? ` ${inlineHtml(figure.caption, context)}` : '';
+  const number = context.figureHtml
+    ? `<span class="figure-number">${figureWord(figure)} ${figure.number}.</span>`
+    : `<span class="note-figure-number">${figureWord(figure)} ${figure.number}</span>`;
+  const cls = context.figureHtml ? 'table-figure' : 'note-table-figure';
+  return `<figure id="${figureAnchor(figure)}" class="${cls}"${figure.name ? ` data-figure="${escapeHtml(figure.name)}"` : ''}><figcaption>${number}${caption}</figcaption>${table}</figure>`;
+}
+
 /** A figure as the notes window shows it: its number, what it shows, its caption. */
 function figurePlaceholder(figure, context) {
   // A picture is shown itself, its number and caption under it.
@@ -41403,6 +41415,7 @@ function renderNotes(source, context = {}) {
     };
   }
   const lines = normalizeNotes(source).split('\n');
+  const captions = notesTableCaptions(lines);
   // The author line (notes.js noteAuthor): a byline under the title, or
   // left out where the caller places it (`author: 'drop'`, a report).
   const byline = top ? noteAuthor(source) : null;
@@ -41458,12 +41471,21 @@ function renderNotes(source, context = {}) {
       out.push('<hr>');
       continue;
     }
+    // A table's caption line is drawn with its table.
+    if (captions.lines.has(i)) {
+      flush();
+      continue;
+    }
     if (isTableStart(lines, i)) {
       flush();
+      const caption = captions.tables.get(i);
       const block = [line, lines[i + 1]];
       for (i += 2; i < lines.length && /^\s*\|/.test(lines[i]); i++) block.push(lines[i]);
       i -= 1;
-      out.push(tableHtml(parseTabular(block.join('\n')), { cell: (text) => inlineHtml(text, context), ruleClass: 'rule-above' }));
+      const table = tableHtml(parseTabular(block.join('\n')), { cell: (text) => inlineHtml(text, context), ruleClass: 'rule-above' });
+      // With a caption: numbered with the tables, its caption over it.
+      const figure = caption ? context.figures[context.figureAt.next++] : null;
+      out.push(figure ? captionedTableHtml(figure, table, context) : table);
       continue;
     }
     if (/^\s*>/.test(line)) {
@@ -41573,9 +41595,10 @@ __exports.noteCompletion = noteCompletion;
 __exports.noteDesignLinks = noteDesignLinks;
 __exports.relinkNotes = relinkNotes;
 __exports.noteFigures = noteFigures;
+__exports.notesTableCaptions = notesTableCaptions;
 __exports.noteCitations = noteCitations;
 __exports.citationOf = citationOf;
-let formatNotesTable; __bind(() => { ({ formatNotesTable } = __require("src/core/tabular.js")); });
+let formatNotesTable, isTableStart; __bind(() => { ({ formatNotesTable, isTableStart } = __require("src/core/tabular.js")); });
 /**
  * A design's notes (`Circuit#notes`): Markdown text with `$math$`, saved
  * with the design and never drawn. Two kinds of reference tie the text to
@@ -41852,7 +41875,8 @@ function matchRank(name, typed) {
  * `@`, the parts and nets (those a mention of that name would find: a net
  * is left out when a part of its name wins).
  * `names`: `{ designs: [name], parts: [{ name, type }], nets: [name],
- * figures: [{ name, detail, section }] }` (`section`: a design, offered
+ * figures: [{ name, detail, section, reference }] }` (`reference`: a
+ * table of the notes, offered after `[[#` and `[[` only; `section`: a design, offered
  * after `![[` only).
  * Returns `{ kind: 'design'|'figure'|'mention', start, end, items: [{ name, kind,
  * detail, insert }] }`, the text from `start` to `end` replaced by an
@@ -41873,8 +41897,9 @@ function noteCompletion(text, caret, { designs = [], parts = [], nets = [], figu
   if (figure) {
     const close = source.slice(caret).match(/^[^[\]\n|]*\]\]/);
     const end = close ? caret + close[0].length : caret;
-    // A reference is to a figure; a design is embedded only, as a section.
-    const choices = figure[1] === '![[' ? figures : figures.filter((entry) => !entry.section);
+    // A reference is to a figure; a design is embedded only, as a section;
+    // a table of the notes is referred to only (`reference`).
+    const choices = figure[1] === '![[' ? figures.filter((entry) => !entry.reference) : figures.filter((entry) => !entry.section);
     const items = ranked(choices.map(({ name, detail }) => ({ name, kind: 'figure', detail, insert: `${figure[1]}${name}]]` })), figure[2]);
     return offered({ kind: 'figure', start: caret - figure[0].length, end, items });
   }
@@ -41965,13 +41990,17 @@ function noteFigures(text, { isDesign = () => false, isTable = () => false, firs
   const embeds = [];
   let number = first;
   let tableNumber = firstTable;
+  // A quote's lines are embeds too: its text is rendered as notes.
+  const lines = source.split('\n');
+  const bare = lines.map((line) => line.replace(/^(\s*>)+/, ''));
+  const captions = notesTableCaptions(bare);
   let offset = 0;
-  for (const line of source.split('\n')) {
-    // A quote's lines are embeds too: its text is rendered as notes.
-    const bare = line.replace(/^(\s*>)+/, '');
-    const match = bare.match(FIGURE_EMBED_LINE);
-    const picture = match ? null : bare.match(PICTURE_LINE);
+  for (let i = 0; i < bare.length; i++) {
+    const line = bare[i];
+    const match = line.match(FIGURE_EMBED_LINE);
+    const picture = match ? null : line.match(PICTURE_LINE);
     const inCode = code.some(([a, b]) => offset >= a && offset < b);
+    const caption = captions.tables.get(i);
     if (match && !inCode) {
       const name = match[1].trim();
       const caption = (match[2] || '').trim();
@@ -41980,10 +42009,50 @@ function noteFigures(text, { isDesign = () => false, isTable = () => false, firs
       else embeds.push({ name, caption, number: number++, design: false });
     } else if (picture && !inCode) {
       embeds.push({ name: pictureTarget(picture[2]), caption: picture[1].trim(), number: number++, design: false, picture: picture[2] });
+    } else if (caption) {
+      // A table of the notes with a caption: numbered with the tables.
+      embeds.push({ name: caption.id || '', caption: caption.text, number: tableNumber++, design: false, table: true, captioned: true });
     }
-    offset += line.length + 1;
+    offset += lines[i].length + 1;
   }
   return embeds;
+}
+
+/** A table's caption line in the notes: `Table: The corners. {#corners}`,
+ *  its `{#name}` what `[[#corners]]` refers to it by. */
+const TABLE_CAPTION = /^\s*Table:\s*(.*?)\s*(?:\{#([^{}\s]+)\})?\s*$/i;
+
+/**
+ * The notes' tables that have a caption: a caption line right under a
+ * table (a blank line between allowed), else right over it, never inside
+ * fenced code; each caption line serves one table. `{ tables, lines }`:
+ * `tables` by the line a table starts on, `{ text, id, line }`; `lines`
+ * the caption lines so used.
+ */
+function notesTableCaptions(lines) {
+  const tables = new Map();
+  const used = new Set();
+  const caption = (k) => {
+    if (k < 0 || k >= lines.length || used.has(k)) return null;
+    const match = lines[k].match(TABLE_CAPTION);
+    return match ? { text: match[1], id: match[2] || null, line: k } : null;
+  };
+  let fence = false;
+  for (let i = 0; i < lines.length; i++) {
+    if (/^\s*```/.test(lines[i])) { fence = !fence; continue; }
+    if (fence || !isTableStart(lines, i)) continue;
+    let end = i + 2;
+    while (end < lines.length && /^\s*\|/.test(lines[end])) end += 1;
+    const below = caption(end) || (!lines[end]?.trim() && caption(end + 1));
+    const above = below ? null : caption(i - 1) || (!lines[i - 1]?.trim() && caption(i - 2));
+    const found = below || above;
+    if (found) {
+      tables.set(i, found);
+      used.add(found.line);
+    }
+    i = end - 1;
+  }
+  return { tables, lines: used };
 }
 
 /** What a numbered embed is called: `Table` or `Fig.`. */
@@ -42052,6 +42121,7 @@ __exports.FIGURE_EMBED = FIGURE_EMBED;
 __exports.FIGURE_EMBED_LINE = FIGURE_EMBED_LINE;
 __exports.FIGURE_REFERENCE = FIGURE_REFERENCE;
 __exports.figureKey = figureKey;
+__exports.TABLE_CAPTION = TABLE_CAPTION;
 __exports.figureWord = figureWord;
 __exports.figureAnchor = figureAnchor;
 __exports.CITATION = CITATION;
@@ -47779,7 +47849,8 @@ function buildReport(circuit, { name = 'Design', guide = null, fontCss = '', des
     });
     const label = (figure) => (figure.number ? `${figureWord(figure)} ${figure.number}` : 'The drawing');
     const drawn = new Map();
-    for (const figure of figures.filter((entry) => !entry.design)) {
+    // A captioned table of the notes is drawn with them (renderNotes).
+    for (const figure of figures.filter((entry) => !entry.design && !entry.captioned)) {
       listed.push(figure);
       figure.owner = depth ? ownerName : null;
       if (!figure.target) {
@@ -47836,6 +47907,8 @@ function buildReport(circuit, { name = 'Design', guide = null, fontCss = '', des
       },
       figure: (target) => resolveReportTarget(owner, target, targets),
       figureHtml: ({ captionHtml, under }) => {
+        // Past the captioned tables of the notes, which draw themselves.
+        while (figures[index]?.captioned) index += 1;
         const figure = figures[index++];
         if (figure.design) {
           const key = figureKey(figure.name);
@@ -81252,6 +81325,7 @@ const GUIDES = Object.freeze([
           ['- [ ] task   - [x] done', 'A task list.'],
           ['> text', 'A quote.'],
           ['| a | b |\n|---|---|\n| 1 | 2 |', 'A table: a header row, a line of dashes, then one row a line. A colon in the dashes aligns the column: :-- left, :-: center, --: right. Write \\| for a bar in a cell. A line of dashes among the rows draws a rule there, and a row of one cell spans the table.'],
+          ['| a | b |\n|---|---|\n| 1 | 2 |\nTable: Caption. {#gains}', 'A table with a caption, on the line under or over it: numbered "Table N" with the drawing\'s tables, the caption over it. [[#gains]] refers to it.'],
           ['---', 'A rule across the page.'],
           ['[text](https://...)', 'A link to a web page.'],
           ['$V_{out} = g_m R$', 'Math in a line, written in TeX as the labels are.'],
@@ -95729,7 +95803,7 @@ __exports.installNotes = installNotes;
 __exports.notesDocumentShown = notesDocumentShown;
 let addFindScope; __bind(() => { ({ addFindScope } = __require("src/web/find-scope.js")); });
 let TABLE_KEYS; __bind(() => { ({ TABLE_KEYS } = __require("src/core/tabular.js")); });
-let editNotesTable, markdownTable, normalizeNotes, notesTableAt, notesMarkdown, notesTable, pastedTableRows, resolveMention; __bind(() => { ({ editNotesTable, markdownTable, normalizeNotes, notesTableAt, notesMarkdown, notesTable, pastedTableRows, resolveMention } = __require("src/core/notes.js")); });
+let editNotesTable, markdownTable, normalizeNotes, noteFigures, notesTableAt, notesMarkdown, notesTable, pastedTableRows, resolveMention; __bind(() => { ({ editNotesTable, markdownTable, normalizeNotes, noteFigures, notesTableAt, notesMarkdown, notesTable, pastedTableRows, resolveMention } = __require("src/core/notes.js")); });
 let renderNotes; __bind(() => { ({ renderNotes } = __require("src/core/notes-markdown.js")); });
 let canvasEl; __bind(() => { ({ canvasEl } = __require("src/web/elements.js")); });
 let clientToWorld; __bind(() => { ({ clientToWorld } = __require("src/web/canvas-view.js")); });
@@ -95815,6 +95889,8 @@ function completionNames() {
     // After `![[`: a figure of this drawing, or another design's notes as a section.
     figures: [
       ...reportTargets(editor.circuit).map(({ name, detail }) => ({ name, detail })),
+      // A named table of the notes, to refer to.
+      ...noteFigures(editor.circuit.notes).filter((entry) => entry.captioned && entry.name).map((entry) => ({ name: entry.name, detail: `table: ${entry.caption}`, reference: true })),
       ...workspaceDesigns().map((doc) => doc.name).filter((name) => name.toLowerCase() !== current).map((name) => ({ name, detail: 'design, as a section', section: true })),
     ],
   };

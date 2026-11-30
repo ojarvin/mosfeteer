@@ -552,3 +552,46 @@ test('a TeX line breaks only between terms: never in a fraction, a script, or a 
   assert.ok(!lines.some((line) => /\^\{?$/.test(line)), 'no break after a script');
   assert.deepEqual(breakTex('a + b', { width: 100 }).lines, ['a + b']);
 });
+
+test('a table in the notes with a caption is a numbered table, with the table figures, its caption over it, and [[#name]] refers to it', () => {
+  const circuit = divider();
+  circuit.notes = [
+    'Corners in [[#corners]]; the gain in [[#F1]].',
+    '',
+    '| Corner | Gain |',
+    '| --- | --: |',
+    '| TT | 0.5 |',
+    '',
+    'Table: Gain at the corners. {#corners}',
+    '',
+    '![[F1|The gain.]]',
+    '',
+    'Table: Over its table, no name.',
+    '| a | b |',
+    '| --- | --- |',
+    '| 1 | 2 |',
+    '',
+    '| no | caption |',
+    '| --- | --- |',
+    '',
+    '```',
+    'Table: in code',
+    '```',
+  ].join('\n');
+  // In the notes window: drawn, numbered, captioned; F1 (equations) between.
+  const notesHtml = renderNotes(circuit.notes, { figure: (name) => resolveReportTarget(circuit, name) });
+  assert.match(notesHtml, /<a href="#table-1" class="note-figure-ref" data-figure="corners">Table 1<\/a>/);
+  assert.match(notesHtml, /<a href="#table-2" class="note-figure-ref" data-figure="F1">Table 2<\/a>/);
+  assert.match(notesHtml, /<figure id="table-1" class="note-table-figure" data-figure="corners"><figcaption><span class="note-figure-number">Table 1<\/span> Gain at the corners\.<\/figcaption><table>/);
+  assert.match(notesHtml, /<figure id="table-3" class="note-table-figure"><figcaption><span class="note-figure-number">Table 3<\/span> Over its table, no name\.<\/figcaption><table>/);
+  assert.doesNotMatch(notesHtml, /<p>Table:/);
+  assert.match(notesHtml, /<pre><code>Table: in code<\/code><\/pre>/);
+  // In the report: the same numbers, set as its table figures are.
+  const { html, figures, warnings } = buildReport(circuit, { name: 'divider' });
+  assert.deepEqual(warnings, []);
+  assert.deepEqual(figures.map((f) => [f.number, f.name]), [[2, 'F1']]);
+  assert.match(html, /<figure id="table-1" class="table-figure" data-figure="corners"><figcaption><span class="figure-number">Table 1\.<\/span> Gain at the corners\.<\/figcaption><table>/);
+  assert.match(html, /<figure id="table-2" class="table-figure"><figcaption><span class="figure-number">Table 2\.<\/span> The gain\.<\/figcaption>/);
+  assert.match(html, /<figure id="table-3" class="table-figure"><figcaption><span class="figure-number">Table 3\.<\/span> Over its table, no name\./);
+  assert.match(html, /<a href="#table-1" class="note-figure-ref" data-figure="corners">Table 1<\/a>/);
+});

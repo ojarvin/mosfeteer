@@ -48,6 +48,16 @@ for the tools' tables: a rule line among the rows (`| --- | --- |`) is a
 rule across the table there (`tr.rule-above`), and a row of one cell in a
 table of more columns spans them all (a note under a table).
 
+A line `Table: The corners. {#corners}` right under a table of the notes
+(a blank line between allowed), else right over it, is its caption
+(`notesTableCaptions`, `TABLE_CAPTION`, `src/core/notes.js`; never in
+fenced code; a caption line serves one table). The table is then
+numbered `Table N` with the drawing's tables, in the notes' order
+(`noteFigures`: `captioned`), its number and caption over it, in the
+window and the report alike; `{#corners}` is the name `[[#corners]]`
+refers to it by, offered after `[[#`. Without a name it is numbered but
+not referred to.
+
 Text pasted into the source that reads as a table (`pastedTableRows`:
 two lines or more, every one split into the same number of cells, two or
 more, at tabs, else commas, else semicolons; a blank line inside or a
