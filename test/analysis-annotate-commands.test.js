@@ -70,7 +70,16 @@ test('analyze logic --annotate writes the truth table and the equations', () => 
   const done = runCommand(circuit, 'analyze logic --annotate');
   assert.equal(done.mutated, true);
   assert.deepEqual(figures(circuit).sort(), ['equations:logic', 'table:logic']);
-  assert.match(table(circuit, 'logic').text, /\\hline/);
+  // A Markdown table, its names math, its bits as they are.
+  assert.equal(table(circuit, 'logic').text, [
+    '| $A$ | $B$ |     | $C$ | $S$ |',
+    '| :-: | :-: | :-: | :-: | :-: |',
+    '|  0  |  0  |     |  0  |  0  |',
+    '|  0  |  1  |     |  0  |  1  |',
+    '|  1  |  0  |     |  0  |  1  |',
+    '|  1  |  1  |     |  1  |  0  |',
+  ].join('\n'));
+  assert.equal(table(circuit, 'logic').tabular, true);
   assert.throws(() => runCommand(circuit, 'analyze logic extra'), /usage: analyze logic/);
 });
 

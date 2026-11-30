@@ -13,7 +13,24 @@ the same `figure: { id, kind, source, key }`, saved with the design
 (`LabelInstance#figure`, `ComponentInstance#figure`). A new figure's id is `T1`, `T2`, ... for a table (`equations`,
 `coefficients`, `noise`, `table`: `figureTable`, the kinds a report sets
 as tables), else `F1`, `F2`, ... (`newFigureId(circuit, kind)`); a design
-saved before keeps its ids:
+saved before keeps its ids.
+
+A table on the drawing is a label with `tabular`: its text a Markdown
+table (`src/core/tabular.js`, the notes' syntax, `$...$` math in a cell),
+drawn as the report sets tables -- a rule above, under the heading, and
+below, a rule line among the rows a rule there (render.js `tabularHtml`)
+-- and measured whole (`.schematic-table`, at its own width). Its text is
+never read as TeX. The inline editor takes the notes' table keys
+(Alt+Shift+F, Alt+Shift+arrows) and lines the table up on commit. The
+tools write every table but equations this way (`writeMathFigure` through
+`texTableMarkdown`): the rows above a first `\hline` the heading, a later
+`\hline` a rule line, a line without `&` a spanning row, a `\text{...}`
+cell or a number as text, any other cell's TeX in `$...$`. A table a tool
+wrote before as TeX is written as Markdown the next time it is written;
+until then it is drawn as before. Equations stay math tables (TeX, no
+heading). A parts table draws a rule above and below it too.
+
+The kinds:
 
 | kind | source | drawn as |
 | --- | --- | --- |
@@ -25,7 +42,7 @@ saved before keeps its ids:
 | `model` | `small-signal` | drawing-only parts, their wires and labels |
 | `timing` | `timing` | the timing diagram's labels (`timing`) |
 | `table` | `sizing` | a parts table box; `key` the parts it lists |
-| `table` | `user` | a table of one's own: one math table label (`addTable`, `src/core/math-figure.js`), placed by the annotation tools' **Table** (`placeTableAt`) or `table X Y [--columns lcr] ROWS`; never packed or rewritten by a tool; a pasted copy is a new table |
+| `table` | `user` | a table of one's own: one table label (`addTable`, `src/core/math-figure.js`), placed by the annotation tools' **Table** (`placeTableAt`) or `table X Y ROWS`; never packed or rewritten by a tool; a pasted copy is a new table |
 
 `listFigures(circuit)` gathers them. A plot, parts table, or timing diagram
 drawn before figures had an identity is known by what it carries; a plot of

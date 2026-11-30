@@ -316,7 +316,8 @@ test('a table in the source is read at the caret: its cells, alignment, and the 
   const text = 'Before\n\n| Part | W |\n|:-|--:|\n| M1 | 2u | extra |\n| M\\|2 |\n\nAfter';
   const at = (needle, k = 0) => text.indexOf(needle) + k;
   const table = notesTableAt(text, at('2u'));
-  assert.deepEqual(table.rows, [['Part', 'W', ''], ['M1', '2u', 'extra'], ['M\\|2', '', '']]);
+  // A row of one cell spans the table.
+  assert.deepEqual(table.rows, [['Part', 'W', ''], ['M1', '2u', 'extra'], ['M\\|2']]);
   assert.deepEqual(table.align, ['left', 'right', null]);
   assert.deepEqual([table.row, table.column], [1, 1]);
   assert.equal(text.slice(table.from, table.to), '| Part | W |\n|:-|--:|\n| M1 | 2u | extra |\n| M\\|2 |');

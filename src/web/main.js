@@ -2806,7 +2806,10 @@ function renderedLabelTextBounds(group) {
   const math = group.querySelector('.schematic-math-label');
   if (!math) return null;
   try {
-    const mathNodes = [...math.querySelectorAll('math')];
+    // A table on the drawing is measured whole, its rules and cells' room
+    // in it; math, by its formulas.
+    const table = math.querySelector('.schematic-table');
+    const mathNodes = table ? [table] : [...math.querySelectorAll('math')];
     const rects = mathNodes.map((node) => {
       const client = node.getBoundingClientRect?.();
       if (client?.width > 0 && client.height > 0) return client;

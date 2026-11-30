@@ -33,7 +33,7 @@ test('the report example\'s report: the integrator a section, every figure drawn
   assert.deepEqual(report.figures.filter((figure) => figure.table).map((figure) => [figure.number, figure.name]), [[1, 'T1'], [2, 'T1'], [3, 'T2']]);
   assert.ok(report.figures.filter((figure) => !figure.table).every((figure) => Math.abs(figure.textPt - 8) < 0.05));
   assert.equal((report.html.match(/<figure id="table-\d+" class="table-figure"><figcaption>/g) || []).length, 3);
-  assert.match(report.html, /<table class="report-table ruled"><thead><tr><th style="text-align:left"><math[^>]*><mrow><mtext>Switches<\/mtext>/);
+  assert.match(report.html, /<table class="report-table ruled"><thead><tr><th style="text-align:left">Switches<\/th>/);
   assert.match(report.html, /<table class="report-table ruled parts"><tbody><tr class="parts-head"><th><\/th><th style="text-align:right">Value<\/th><\/tr><tr><td><i>C<\/i><sub><i>CLS<\/i><\/sub><\/td><td style="text-align:right">150\u2009fF<\/td>/);
   assert.match(report.html, /<section id="design-report-example-integrator" class="design-section">\n<h3 id="sec-5-1"><span class="section-number">5\.1<\/span> SC integrator with correlated level shifting<\/h3>\n<p class="section-author">Example Author<\/p>/);
   assert.match(report.html, /<p class="report-authors"><span class="report-author">Claude<\/span><\/p>/);

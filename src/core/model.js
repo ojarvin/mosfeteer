@@ -22,6 +22,7 @@ import { SWITCH_TYPES, beatsFromJSON, beatsToJSON, renameBeatHighlightKey, renam
 import { TRANSFER_FUNCTION_ROLE, TRANSFER_FUNCTION_TYPES, ditherValueText, gainDisplay, gainFitsInside, isCoefficientBlock, isRateChanger, parseDither, parseGain, parseLevels, parseRate, parseTone, readTransferFunction, toneValueText, transferFunctionDisplay, transferFunctionLines } from './transfer-function.js';
 import { normalizePartsTable, partsTableKey, partsTableLayout } from './parts-table.js';
 import { normalizeFigure } from './figures.js';
+import { cellText, parseTabular } from './tabular.js';
 import { fanStacks, normalizeStack, segmentEnters, stackRects, stackedBoxes, wireEchoes } from './box-stack.js';
 import { PART_VALUE_ROLE, VALUE_LABEL_MODES, VALUE_TYPES, valueLabelTex } from './part-value.js';
 import { MOS_SIZE_OFFSET, MOS_SIZE_ROLE, MOS_SIZE_TYPES, mosSizeTex, normalizeMosSize, parseMosSize } from './mos-size.js';
@@ -1605,7 +1606,10 @@ export class LabelInstance {
     if (this.connectorId && this.netId) throw new Error('label cannot have both connectorId and netId');
     // Math as made (an equation); a free label whose text mixes words and
     // `$...$` is math too while it does (`math`).
-    this._math = !!opts.math;
+    // A table on the drawing (tabular.js): its text a Markdown table, drawn
+    // and measured as math is, its cells' `$...$` math.
+    this.tabular = this.kind === 'label' && !this.netId && !opts.owner && opts.tabular === true;
+    this._math = !!opts.math || this.tabular;
     // Browser-rendered text metrics are runtime-only. The deterministic
     // character-width estimate remains the fallback for headless/CLI use,
     // while the web renderer can replace it with actual SVG/MathML bounds.
@@ -1621,7 +1625,7 @@ export class LabelInstance {
       && [mathBox.w, mathBox.h].every((size) => Number.isFinite(size) && size >= 2 * GRID && size % (2 * GRID) === 0)
       ? { w: mathBox.w, h: mathBox.h } : null;
     this._text = opts.text !== undefined
-      ? (this._math ? normalizeMathSource(opts.text) : String(opts.text))
+      ? (this._math && !this.tabular ? normalizeMathSource(opts.text) : String(opts.text))
       : 'label';
     // Net labels and a part's own label face what they name; other text centers.
     this.align = LABEL_ALIGNS.includes(opts.align) ? opts.align
@@ -1786,7 +1790,7 @@ export class LabelInstance {
         if (each.length === 1) across = Math.max(across, each[0]);
         else each.forEach((width, index) => { columns[index] = Math.max(columns[index] || 0, width); });
       }
-      const gap = (this.columns ? 1.2 : 0) * labelFontSize(this.style?.width);
+      const gap = (this.columns || this.tabular ? 1.2 : 0) * labelFontSize(this.style?.width);
       return Math.max(across, columns.reduce((sum, width) => sum + width, 0) + gap * Math.max(0, columns.length - 1));
     }
     return Math.max(...widths(this.math ? mathTextForMetrics(this.mathSource()) : this.text), 0);
@@ -1796,6 +1800,14 @@ export class LabelInstance {
    *  null; null when the label is no table (no `columns`, and no line with
    *  two cells or a rule). */
   mathTableRows() {
+    // A Markdown table: its heading, a rule, its rows; a cell's math as its TeX.
+    if (this.tabular) {
+      const table = parseTabular(this._text);
+      if (!table) return null;
+      const [head, ...body] = table.rows;
+      const cells = (row) => row && row.map((cell) => cellText(cell).replace(/\$/g, ''));
+      return [cells(head), null, ...body.map(cells)];
+    }
     if (!this._math || hasInlineMath(this.text)) return null;
     const lines = stripMathDelimiters(this.text).split(/\r?\n/);
     const cells = (line) => line.split(/(?<!\\)&/);
@@ -1832,9 +1844,11 @@ export class LabelInstance {
       // A table's rows are bands 1.75 em tall at least, its rules on their
       // edges (render.js mathTableHtml); an aligned equation's lines are
       // apart, its rules thin.
-      if (rows && this.columns) {
+      if (rows && (this.columns || this.tabular)) {
         const em = labelFontSize(this.style?.width);
-        return rows.reduce((height, cells) => height + (cells ? Math.max(1.75 * em, lineHeight(cells.join(' '))) : TABLE_RULE_ROOM_EM * em), 0);
+        // A table on the drawing has a rule above and below it too.
+        const edges = this.tabular ? 2 * TABLE_RULE_ROOM_EM * em : 0;
+        return edges + rows.reduce((height, cells) => height + (cells ? Math.max(1.75 * em, lineHeight(cells.join(' '))) : TABLE_RULE_ROOM_EM * em), 0);
       }
       if (rows) return rows.reduce((height, cells) => height + (cells ? lineHeight(cells.join(' ')) : LABEL_CAP_H * 0.6), 0)
         + (rows.length - 1) * 0.3 * labelFontSize(this.style?.width);
@@ -2122,7 +2136,7 @@ export class LabelInstance {
       const net = this.circuit.renameNet(this.netId, text);
       this.circuit._markReferenceLabelsLocal?.(net);
     } else {
-      const next = this._math ? normalizeMathSource(text) : String(text);
+      const next = this._math && !this.tabular ? normalizeMathSource(text) : String(text);
       if (this.owner && !this.role && this.circuit._syncSwitchLabel(this.owner, next)) return;
       if (this.owner && !this.role && !this.math && this.circuit._syncComponentLabel(this.owner, next)) return;
       if (this.owner && !this.role && this.circuit._syncReferenceMarkerLabel(this.owner, next)) return;
@@ -2379,6 +2393,7 @@ export class LabelInstance {
       kind: this.kind,
       text: this.netId ? this.text : this._text,
       ...(this._math ? { math: true } : {}),
+      ...(this.tabular ? { tabular: true } : {}),
       ...(this.keepsMeasuredBox() && (this._renderedTextBounds || this._mathBox)
         ? { mathBox: { w: this.colWidth() * GRID, h: this.rowHeight() * GRID } } : {}),
       align: this.align,
@@ -7965,6 +7980,7 @@ export class Circuit {
           parent: l.parent || null,
           netId: l.netId || null,
           math: !!l.math,
+          tabular: l.tabular === true,
           mathBox: l.mathBox,
           netSide: l.netSide,
           offset: l.offset || null,

@@ -613,7 +613,7 @@ export function commandHelp() {
     '  netlabel detach LABEL [TEXT]  - convert a net label to an annotation',
     '  netlabel list [NET]             - list net labels',
     '  annotation (label/annotate) add [ID] TEXT X Y [--align ALIGN --right-edge X] - place a free annotation',
-    '  table X Y [--columns lcr] ROWS - place a table of one\'s own (a report sets it as Table N): TeX cells split at &, rows at \\\\, \\hline a rule',
+    '  table X Y ROWS                 - place a table of one\'s own (a report sets it as Table N): Markdown rows, each ended by \\\\ (| a | b | \\\\ | --- | --: | \\\\ | 1 | 2 |), $...$ math in a cell',
     '  annotation rename|move|align|rm ... - edit/remove an annotation label',
     '  annotation join ID ID ...      - join line annotations that meet end to end or share a stretch into one line',
     '  annotation vertex-rm ID N      - remove vertex N (from 0) of a line or arrow',
@@ -735,13 +735,13 @@ export function runCommand(circuit, line, io) {
   return dispatch(circuit, cmd, pos, flags, io);
 }
 
-/** `table X Y [--columns lcr] ROWS`: a table of one's own at X Y (its
- *  top-left corner), its rows TeX: cells split at `&`, rows at `\\`, and
- *  `\hline` a rule (`addTable`). */
+/** `table X Y ROWS`: a table of one's own at X Y (its top-left corner),
+ *  its rows a Markdown table's (`| a | b |`, the heading's rule `| --- |`,
+ *  a colon in it aligning the column), each ended by `\\` (`addTable`). */
 function tableCommand(circuit, raw) {
-  const match = raw.match(/^\s*(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)(?:\s+--columns\s+(\S+))?\s+([\s\S]*\S)\s*$/);
-  if (!match) throw new Error('usage: table X Y [--columns lcr] ROWS (cells split at &, rows at \\\\, \\hline a rule)');
-  const label = addTable(circuit, { at: { x: Number(match[1]), y: Number(match[2]) }, columns: match[3] ?? null, text: match[4] });
+  const match = raw.match(/^\s*(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+([\s\S]*\S)\s*$/);
+  if (!match) throw new Error('usage: table X Y ROWS (Markdown rows: | a | b | \\\\ | --- | --: | \\\\ | 1 | 2 |)');
+  const label = addTable(circuit, { at: { x: Number(match[1]), y: Number(match[2]) }, text: match[3] });
   return { text: `added table ${label.figure.id} (${label.id})`, json: label.toJSON(), mutated: true };
 }
 

@@ -220,6 +220,8 @@ const EDITOR_KEYMAP = Object.freeze([
     ['p', 'type port names, then click to place each; p while placing steps input, output, inout'],
     ['n', 'type free text, then click to place it; asks for the next until Esc'],
     ['e', 'place LaTeX equation labels; each starts with $$ and opens the inline editor'],
+    ['Alt+Shift+F', 'line up the table being written (a table on the drawing, or in the notes)'],
+    ['Alt+Shift+Arrow', 'move the column or row the caret is in, in a table being written'],
     ['a', 'place multi-point arrows; click vertices and press Enter'],
     ['b', 'place boxes; with a selection, box it'],
     ['b b', 'place circles: b again while placing boxes, and back'],

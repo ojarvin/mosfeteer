@@ -41,6 +41,13 @@ it), and leaves the caret in its cell. In the source, `Alt+Shift+F`
 formats, `Alt+Shift+←/→` move the column, `Alt+Shift+↑/↓` the row. A cell
 takes `\|` for a bar; the rendering draws the columns aligned.
 
+One table syntax serves the notes, the tables on the drawing, and the
+report (`src/core/tabular.js`, pure: `parseTabular`, `tableHtml`,
+`formatNotesTable`, `editNotesTable`). Two additions to GitHub's tables,
+for the tools' tables: a rule line among the rows (`| --- | --- |`) is a
+rule across the table there (`tr.rule-above`), and a row of one cell in a
+table of more columns spans them all (a note under a table).
+
 Text pasted into the source that reads as a table (`pastedTableRows`:
 two lines or more, every one split into the same number of cells, two or
 more, at tabs, else commas, else semicolons; a blank line inside or a
@@ -215,10 +222,11 @@ warnings, and writes the HTML.
   its target in red when there is nothing of that name to draw.
 - **Tables.** A table is set as an HTML table in the report's type, never
   a picture (`tableFigureHtml`, `src/core/report-tables.js`), its caption
-  above it: a math table's cells as MathML in display style, aligned by
-  its `columns` (without them, right then left in turn, as TeX's align); a
-  parts table's blocks each under a heading row and a rule
-  (`partsTableBlocks`). Equations are plain: unruled, a `\hline` a little
+  above it: a table on the drawing (`tabular`, a Markdown table) through
+  `tableHtml`, its `$...$` as MathML; equations (a math table) as MathML
+  in display style, aligned by its `columns` (without them, right then
+  left in turn, as TeX's align); a parts table's blocks each under a
+  heading row and a rule (`partsTableBlocks`). Equations are plain: unruled, a `\hline` a little
   room. The rest are ruled as the notes' tables: a rule above, under the
   heading (the rows above a first `\hline`), and below, and another
   `\hline` a rule.

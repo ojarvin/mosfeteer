@@ -267,6 +267,10 @@ export function partsTableLayout(circuit, table, { width = 'normal' } = {}) {
   const blocks = rowBlocks(rows);
   let row = 0;
   let tableWidth = nameWidth;
+  // A rule above the table and one below it, as a report's tables have.
+  const edge = TABLE_RULE_ROOM_EM * fontSize;
+  const above = items.length;
+  top += edge;
   for (const block of blocks) {
     // Each column is as wide as its widest cell or header.
     const widths = block.columns.map(([head, key]) => (Math.max(
@@ -296,7 +300,9 @@ export function partsTableLayout(circuit, table, { width = 'normal' } = {}) {
     // The next block starts a cell lower.
     if (block !== blocks.at(-1)) row += BLOCK_GAP / ROW_PITCH;
   }
-  return { w: ceilGrid(tableWidth), h: ceilGrid(top + row * ROW_PITCH), items };
+  items.splice(above, 0, { type: 'rule', x1: 0, x2: tableWidth, y: edge / 2 });
+  items.push({ type: 'rule', x1: 0, x2: tableWidth, y: top + row * ROW_PITCH + edge / 2 });
+  return { w: ceilGrid(tableWidth), h: ceilGrid(top + row * ROW_PITCH + edge), items };
 }
 
 /** A parts table's figure identity (figures.js): which parts it lists. */

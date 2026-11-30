@@ -25091,7 +25091,7 @@ function commandHelp() {
     '  netlabel detach LABEL [TEXT]  - convert a net label to an annotation',
     '  netlabel list [NET]             - list net labels',
     '  annotation (label/annotate) add [ID] TEXT X Y [--align ALIGN --right-edge X] - place a free annotation',
-    '  table X Y [--columns lcr] ROWS - place a table of one\'s own (a report sets it as Table N): TeX cells split at &, rows at \\\\, \\hline a rule',
+    '  table X Y ROWS                 - place a table of one\'s own (a report sets it as Table N): Markdown rows, each ended by \\\\ (| a | b | \\\\ | --- | --: | \\\\ | 1 | 2 |), $...$ math in a cell',
     '  annotation rename|move|align|rm ... - edit/remove an annotation label',
     '  annotation join ID ID ...      - join line annotations that meet end to end or share a stretch into one line',
     '  annotation vertex-rm ID N      - remove vertex N (from 0) of a line or arrow',
@@ -25213,13 +25213,13 @@ function runCommand(circuit, line, io) {
   return dispatch(circuit, cmd, pos, flags, io);
 }
 
-/** `table X Y [--columns lcr] ROWS`: a table of one's own at X Y (its
- *  top-left corner), its rows TeX: cells split at `&`, rows at `\\`, and
- *  `\hline` a rule (`addTable`). */
+/** `table X Y ROWS`: a table of one's own at X Y (its top-left corner),
+ *  its rows a Markdown table's (`| a | b |`, the heading's rule `| --- |`,
+ *  a colon in it aligning the column), each ended by `\\` (`addTable`). */
 function tableCommand(circuit, raw) {
-  const match = raw.match(/^\s*(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)(?:\s+--columns\s+(\S+))?\s+([\s\S]*\S)\s*$/);
-  if (!match) throw new Error('usage: table X Y [--columns lcr] ROWS (cells split at &, rows at \\\\, \\hline a rule)');
-  const label = addTable(circuit, { at: { x: Number(match[1]), y: Number(match[2]) }, columns: match[3] ?? null, text: match[4] });
+  const match = raw.match(/^\s*(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+([\s\S]*\S)\s*$/);
+  if (!match) throw new Error('usage: table X Y ROWS (Markdown rows: | a | b | \\\\ | --- | --: | \\\\ | 1 | 2 |)');
+  const label = addTable(circuit, { at: { x: Number(match[1]), y: Number(match[2]) }, text: match[3] });
   return { text: `added table ${label.figure.id} (${label.id})`, json: label.toJSON(), mutated: true };
 }
 
@@ -32609,6 +32609,7 @@ __exports.tableLines = tableLines;
 __exports.addTable = addTable;
 let chooseFigure, newFigureId, packed, placeFigure, settlePlaced; __bind(() => { ({ chooseFigure, newFigureId, packed, placeFigure, settlePlaced } = __require("src/core/figures.js")); });
 let snap; __bind(() => { ({ snap } = __require("src/core/grid.js")); });
+let formatTabular, parseTabular, texTableMarkdown; __bind(() => { ({ formatTabular, parseTabular, texTableMarkdown } = __require("src/core/tabular.js")); });
 /**
  * A tool's table on the drawing: one math label, a table in TeX (`&`
  * between columns, `\hline` a rule: render.js mathTableHtml), known by its
@@ -32618,6 +32619,7 @@ let snap; __bind(() => { ({ snap } = __require("src/core/grid.js")); });
  * with the rest (placeFigure). The editor (web/figure-annotate.js) and the
  * analyze commands' --annotate both write through here.
  */
+
 
 
 
@@ -32633,6 +32635,12 @@ let snap; __bind(() => { ({ snap } = __require("src/core/grid.js")); });
  */
 function writeMathFigure(circuit, { kind, source, key = null, text, columns = null, create = true, selected = [] }) {
   const identity = { kind, source, ...(key ? { key } : {}) };
+  // A table (not equations) is written as a Markdown table, as one's own is.
+  const tabular = kind !== 'equations';
+  if (tabular) {
+    text = texTableMarkdown(text, columns);
+    columns = null;
+  }
   const figure = chooseFigure(circuit, identity, selected);
   const target = figure?.labels.find((label) => label.math && !label.parent) || null;
   if (!target && !create) return { label: null, updated: false, corner: null, repack: false };
@@ -32642,12 +32650,14 @@ function writeMathFigure(circuit, { kind, source, key = null, text, columns = nu
   if (target) {
     const box = target.bbox();
     corner = { x: box.x, y: box.y };
-    // The same table again changes nothing (not even its measured size).
+    // The same table again changes nothing (not even its measured size). A
+    // table written before as TeX is written again as Markdown.
+    target.tabular = tabular;
     if (target.text !== text) target.setText(text);
     target.columns = columns;
     label = target;
   } else {
-    label = circuit.addLabel({ text, math: true, align: 'left', columns, x: 0, y: 0, figure: { id: newFigureId(circuit, kind), ...identity } });
+    label = circuit.addLabel({ text, math: true, ...(tabular ? { tabular: true } : {}), align: 'left', columns, x: 0, y: 0, figure: { id: newFigureId(circuit, kind), ...identity } });
     corner = placeFigure(circuit, kind, { size: label.bbox(), except: label.figure.id });
   }
   const box = label.bbox();
@@ -32657,34 +32667,24 @@ function writeMathFigure(circuit, { kind, source, key = null, text, columns = nu
 }
 
 /** A new table's text: a heading row, its rule, and a row. */
-const TABLE_TEMPLATE = '\\text{Name} & \\text{Value}\n\\hline\n\\text{A} & 1';
+const TABLE_TEMPLATE = '| Name | Value |\n| ---- | ----- |\n| A    | 1     |';
 
-/** TeX rows as a table's lines: `\\` ends a row, and a `\hline` before a
- *  row's cells is a line of its own. */
+/** A command line's rows as a table's lines: `\\` ends a row. */
 function tableLines(text) {
-  return String(text).split(/\\\\|\n/).flatMap((row) => {
-    const cells = row.trim();
-    const rule = cells.match(/^\\hline\b\s*/);
-    if (!rule) return cells ? [cells] : [];
-    const rest = cells.slice(rule[0].length).trim();
-    return rest ? ['\\hline', rest] : ['\\hline'];
-  });
+  return String(text).split(/\\\\|\n/).map((row) => row.trim()).filter(Boolean);
 }
 
 /**
- * A table of one's own on the drawing: a math table label (cells split at
- * `&`, `\hline` a rule) whose figure is a table (`kind: 'table'`, `source:
+ * A table of one's own on the drawing: a Markdown table (tabular.js; `$...$`
+ * in a cell is math) whose figure is a table (`kind: 'table'`, `source:
  * 'user'`, a `T` id), so a report sets and numbers it as the tools' tables.
- * `columns` aligns each column (l, c, r; left by default); `at` is its
- * top-left corner. Returns the label.
+ * `at` is its top-left corner. Returns the label.
  */
-function addTable(circuit, { text = TABLE_TEMPLATE, columns = null, at = { x: 0, y: 0 } } = {}) {
-  const lines = tableLines(text);
-  if (!lines.some((line) => line !== '\\hline')) throw new Error('a table needs a row of cells');
-  const count = Math.max(...lines.map((line) => line.split(/(?<!\\)&/).length));
-  if (columns !== null && !/^[lcr]+$/.test(columns)) throw new Error('--columns takes l, c, or r for each column (lcr)');
+function addTable(circuit, { text = TABLE_TEMPLATE, at = { x: 0, y: 0 } } = {}) {
+  const source = formatTabular(tableLines(text).join('\n'));
+  if (!parseTabular(source)) throw new Error('a table is a heading row, its rule (| --- | --- |), and its rows, each | a | b |');
   const label = circuit.addLabel({
-    text: lines.join('\n'), math: true, align: 'left', columns: columns || 'l'.repeat(count), x: 0, y: 0,
+    text: source, math: true, tabular: true, align: 'left', x: 0, y: 0,
     figure: { id: newFigureId(circuit, 'table'), kind: 'table', source: 'user' },
   });
   const box = label.bbox();
@@ -32818,12 +32818,14 @@ let SWITCH_TYPES, beatsFromJSON, beatsToJSON, renameBeatHighlightKey, renameBeat
 let TRANSFER_FUNCTION_ROLE, TRANSFER_FUNCTION_TYPES, ditherValueText, gainDisplay, gainFitsInside, isCoefficientBlock, isRateChanger, parseDither, parseGain, parseLevels, parseRate, parseTone, readTransferFunction, toneValueText, transferFunctionDisplay, transferFunctionLines; __bind(() => { ({ TRANSFER_FUNCTION_ROLE, TRANSFER_FUNCTION_TYPES, ditherValueText, gainDisplay, gainFitsInside, isCoefficientBlock, isRateChanger, parseDither, parseGain, parseLevels, parseRate, parseTone, readTransferFunction, toneValueText, transferFunctionDisplay, transferFunctionLines } = __require("src/core/transfer-function.js")); });
 let normalizePartsTable, partsTableKey, partsTableLayout; __bind(() => { ({ normalizePartsTable, partsTableKey, partsTableLayout } = __require("src/core/parts-table.js")); });
 let normalizeFigure; __bind(() => { ({ normalizeFigure } = __require("src/core/figures.js")); });
+let cellText, parseTabular; __bind(() => { ({ cellText, parseTabular } = __require("src/core/tabular.js")); });
 let fanStacks, normalizeStack, segmentEnters, stackRects, stackedBoxes, wireEchoes; __bind(() => { ({ fanStacks, normalizeStack, segmentEnters, stackRects, stackedBoxes, wireEchoes } = __require("src/core/box-stack.js")); });
 let PART_VALUE_ROLE, VALUE_LABEL_MODES, VALUE_TYPES, valueLabelTex; __bind(() => { ({ PART_VALUE_ROLE, VALUE_LABEL_MODES, VALUE_TYPES, valueLabelTex } = __require("src/core/part-value.js")); });
 let MOS_SIZE_OFFSET, MOS_SIZE_ROLE, MOS_SIZE_TYPES, mosSizeTex, normalizeMosSize, parseMosSize; __bind(() => { ({ MOS_SIZE_OFFSET, MOS_SIZE_ROLE, MOS_SIZE_TYPES, mosSizeTex, normalizeMosSize, parseMosSize } = __require("src/core/mos-size.js")); });
 let cursorsOf; __bind(() => { ({ cursorsOf } = __require("src/core/plot-cursors.js")); });
 let readPanes, traceIdCount; __bind(() => { ({ readPanes, traceIdCount } = __require("src/core/plot-panes.js")); });
 let normalizeExpr; __bind(() => { ({ normalizeExpr } = __require("src/core/expression-trace.js")); });
+
 
 
 
@@ -34431,7 +34433,10 @@ class LabelInstance {
     if (this.connectorId && this.netId) throw new Error('label cannot have both connectorId and netId');
     // Math as made (an equation); a free label whose text mixes words and
     // `$...$` is math too while it does (`math`).
-    this._math = !!opts.math;
+    // A table on the drawing (tabular.js): its text a Markdown table, drawn
+    // and measured as math is, its cells' `$...$` math.
+    this.tabular = this.kind === 'label' && !this.netId && !opts.owner && opts.tabular === true;
+    this._math = !!opts.math || this.tabular;
     // Browser-rendered text metrics are runtime-only. The deterministic
     // character-width estimate remains the fallback for headless/CLI use,
     // while the web renderer can replace it with actual SVG/MathML bounds.
@@ -34447,7 +34452,7 @@ class LabelInstance {
       && [mathBox.w, mathBox.h].every((size) => Number.isFinite(size) && size >= 2 * GRID && size % (2 * GRID) === 0)
       ? { w: mathBox.w, h: mathBox.h } : null;
     this._text = opts.text !== undefined
-      ? (this._math ? normalizeMathSource(opts.text) : String(opts.text))
+      ? (this._math && !this.tabular ? normalizeMathSource(opts.text) : String(opts.text))
       : 'label';
     // Net labels and a part's own label face what they name; other text centers.
     this.align = LABEL_ALIGNS.includes(opts.align) ? opts.align
@@ -34612,7 +34617,7 @@ class LabelInstance {
         if (each.length === 1) across = Math.max(across, each[0]);
         else each.forEach((width, index) => { columns[index] = Math.max(columns[index] || 0, width); });
       }
-      const gap = (this.columns ? 1.2 : 0) * labelFontSize(this.style?.width);
+      const gap = (this.columns || this.tabular ? 1.2 : 0) * labelFontSize(this.style?.width);
       return Math.max(across, columns.reduce((sum, width) => sum + width, 0) + gap * Math.max(0, columns.length - 1));
     }
     return Math.max(...widths(this.math ? mathTextForMetrics(this.mathSource()) : this.text), 0);
@@ -34622,6 +34627,14 @@ class LabelInstance {
    *  null; null when the label is no table (no `columns`, and no line with
    *  two cells or a rule). */
   mathTableRows() {
+    // A Markdown table: its heading, a rule, its rows; a cell's math as its TeX.
+    if (this.tabular) {
+      const table = parseTabular(this._text);
+      if (!table) return null;
+      const [head, ...body] = table.rows;
+      const cells = (row) => row && row.map((cell) => cellText(cell).replace(/\$/g, ''));
+      return [cells(head), null, ...body.map(cells)];
+    }
     if (!this._math || hasInlineMath(this.text)) return null;
     const lines = stripMathDelimiters(this.text).split(/\r?\n/);
     const cells = (line) => line.split(/(?<!\\)&/);
@@ -34658,9 +34671,11 @@ class LabelInstance {
       // A table's rows are bands 1.75 em tall at least, its rules on their
       // edges (render.js mathTableHtml); an aligned equation's lines are
       // apart, its rules thin.
-      if (rows && this.columns) {
+      if (rows && (this.columns || this.tabular)) {
         const em = labelFontSize(this.style?.width);
-        return rows.reduce((height, cells) => height + (cells ? Math.max(1.75 * em, lineHeight(cells.join(' '))) : TABLE_RULE_ROOM_EM * em), 0);
+        // A table on the drawing has a rule above and below it too.
+        const edges = this.tabular ? 2 * TABLE_RULE_ROOM_EM * em : 0;
+        return edges + rows.reduce((height, cells) => height + (cells ? Math.max(1.75 * em, lineHeight(cells.join(' '))) : TABLE_RULE_ROOM_EM * em), 0);
       }
       if (rows) return rows.reduce((height, cells) => height + (cells ? lineHeight(cells.join(' ')) : LABEL_CAP_H * 0.6), 0)
         + (rows.length - 1) * 0.3 * labelFontSize(this.style?.width);
@@ -34948,7 +34963,7 @@ class LabelInstance {
       const net = this.circuit.renameNet(this.netId, text);
       this.circuit._markReferenceLabelsLocal?.(net);
     } else {
-      const next = this._math ? normalizeMathSource(text) : String(text);
+      const next = this._math && !this.tabular ? normalizeMathSource(text) : String(text);
       if (this.owner && !this.role && this.circuit._syncSwitchLabel(this.owner, next)) return;
       if (this.owner && !this.role && !this.math && this.circuit._syncComponentLabel(this.owner, next)) return;
       if (this.owner && !this.role && this.circuit._syncReferenceMarkerLabel(this.owner, next)) return;
@@ -35205,6 +35220,7 @@ class LabelInstance {
       kind: this.kind,
       text: this.netId ? this.text : this._text,
       ...(this._math ? { math: true } : {}),
+      ...(this.tabular ? { tabular: true } : {}),
       ...(this.keepsMeasuredBox() && (this._renderedTextBounds || this._mathBox)
         ? { mathBox: { w: this.colWidth() * GRID, h: this.rowHeight() * GRID } } : {}),
       align: this.align,
@@ -40791,6 +40807,7 @@ class Circuit {
           parent: l.parent || null,
           netId: l.netId || null,
           math: !!l.math,
+          tabular: l.tabular === true,
           mathBox: l.mathBox,
           netSide: l.netSide,
           offset: l.offset || null,
@@ -41174,7 +41191,8 @@ __exports.referencesHtml = referencesHtml;
 __exports.numberSections = numberSections;
 let texToMathML; __bind(() => { ({ texToMathML } = __require("src/core/render.js")); });
 let targetTable; __bind(() => { ({ targetTable } = __require("src/core/figures.js")); });
-let CITATION, FIGURE_EMBED, FIGURE_EMBED_LINE, FIGURE_REFERENCE, MENTION, PICTURE, PICTURE_LINE, citationOf, figureAnchor, figureKey, figureWord, isTableStart, normalizeNotes, noteAuthor, noteCitations, noteFigures, tableLineCells, tokenName; __bind(() => { ({ CITATION, FIGURE_EMBED, FIGURE_EMBED_LINE, FIGURE_REFERENCE, MENTION, PICTURE, PICTURE_LINE, citationOf, figureAnchor, figureKey, figureWord, isTableStart, normalizeNotes, noteAuthor, noteCitations, noteFigures, tableLineCells, tokenName } = __require("src/core/notes.js")); });
+let CITATION, FIGURE_EMBED, FIGURE_EMBED_LINE, FIGURE_REFERENCE, MENTION, PICTURE, PICTURE_LINE, citationOf, figureAnchor, figureKey, figureWord, normalizeNotes, noteAuthor, noteCitations, noteFigures, tokenName; __bind(() => { ({ CITATION, FIGURE_EMBED, FIGURE_EMBED_LINE, FIGURE_REFERENCE, MENTION, PICTURE, PICTURE_LINE, citationOf, figureAnchor, figureKey, figureWord, normalizeNotes, noteAuthor, noteCitations, noteFigures, tokenName } = __require("src/core/notes.js")); });
+let isTableStart, parseTabular, tableHtml; __bind(() => { ({ isTableStart, parseTabular, tableHtml } = __require("src/core/tabular.js")); });
 /**
  * A design's notes as HTML (core/notes.js holds what they mean): a small
  * Markdown subset -- headings, paragraphs, lists and task lists, quotes,
@@ -41186,6 +41204,7 @@ let CITATION, FIGURE_EMBED, FIGURE_EMBED_LINE, FIGURE_REFERENCE, MENTION, PICTUR
  * `[N]`, and the notes end with the sources cited. Every other character is
  * escaped: notes never carry raw HTML into the page.
  */
+
 
 
 
@@ -41273,19 +41292,6 @@ function inlineHtml(text, context) {
     .replace(/~~([^~\n]+)~~/g, '<del>$1</del>');
   html = html.replace(/\u0000(\d+)\u0000/g, (_, n) => pieces[Number(n)]);
   return html;
-}
-
-/** A table line's cells as drawn: an escaped bar a bar. */
-function tableCells(line) {
-  return tableLineCells(line).map((cell) => cell.replace(/\\\|/g, '|'));
-}
-
-/** A rule cell's alignment as a cell's style attribute. */
-function alignAttr(cell) {
-  const left = cell.startsWith(':');
-  const right = cell.endsWith(':');
-  const align = left && right ? 'center' : right ? 'right' : left ? 'left' : '';
-  return align ? ` style="text-align:${align}"` : '';
 }
 
 const LIST_ITEM = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
@@ -41451,12 +41457,10 @@ function renderNotes(source, context = {}) {
     }
     if (isTableStart(lines, i)) {
       flush();
-      const head = tableCells(line);
-      const aligns = tableLineCells(lines[i + 1]).map(alignAttr);
-      const rows = [];
-      for (i += 2; i < lines.length && /^\s*\|/.test(lines[i]); i++) rows.push(tableCells(lines[i]));
+      const block = [line, lines[i + 1]];
+      for (i += 2; i < lines.length && /^\s*\|/.test(lines[i]); i++) block.push(lines[i]);
       i -= 1;
-      out.push(`<table><thead><tr>${head.map((cell, k) => `<th${aligns[k] || ''}>${inlineHtml(cell, context)}</th>`).join('')}</tr></thead><tbody>${rows.map((row) => `<tr>${head.map((_, k) => `<td${aligns[k] || ''}>${inlineHtml(row[k] ?? '', context)}</td>`).join('')}</tr>`).join('')}</tbody></table>`);
+      out.push(tableHtml(parseTabular(block.join('\n')), { cell: (text) => inlineHtml(text, context), ruleClass: 'rule-above' }));
       continue;
     }
     if (/^\s*>/.test(line)) {
@@ -41553,12 +41557,6 @@ __exports.normalizeNotes = normalizeNotes;
 __exports.notesTable = notesTable;
 __exports.pastedTableRows = pastedTableRows;
 __exports.markdownTable = markdownTable;
-__exports.tableLineCells = tableLineCells;
-__exports.isTableStart = isTableStart;
-__exports.notesTableAt = notesTableAt;
-__exports.formatNotesTable = formatNotesTable;
-__exports.notesTableActions = notesTableActions;
-__exports.editNotesTable = editNotesTable;
 __exports.noteAuthor = noteAuthor;
 __exports.authorNames = authorNames;
 __exports.sameAuthors = sameAuthors;
@@ -41574,6 +41572,7 @@ __exports.relinkNotes = relinkNotes;
 __exports.noteFigures = noteFigures;
 __exports.noteCitations = noteCitations;
 __exports.citationOf = citationOf;
+let formatNotesTable; __bind(() => { ({ formatNotesTable } = __require("src/core/tabular.js")); });
 /**
  * A design's notes (`Circuit#notes`): Markdown text with `$math$`, saved
  * with the design and never drawn. Two kinds of reference tie the text to
@@ -41603,6 +41602,8 @@ __exports.citationOf = citationOf;
  *
  * notes-markdown.js draws them.
  */
+
+
 
 /** Names as mentions compare them: the Atlas search's key (design-index.js
  *  `searchKey`), lower case with markup and spacing gone. */
@@ -41689,208 +41690,9 @@ function markdownTable(rows) {
   return formatNotesTable({ rows: rows.map((row) => row.map((cell) => cell.replace(/\|/g, '\\|'))) });
 }
 
-// ----- tables in the source ------------------------------------------------------
+// ----- tables in the source: tabular.js, one syntax for every table ---------------
 
-/** A table line's cells: split at each `|` not escaped as `\|`, the outer
- *  bars left off, each trimmed (an escaped bar kept as written). */
-function tableLineCells(line) {
-  const text = line.trim().replace(/^\|/, '').replace(/(^|[^\\])\|$/, '$1');
-  const cells = [];
-  let cell = '';
-  for (let i = 0; i < text.length; i++) {
-    if (text[i] === '\\' && text[i + 1] === '|') { cell += '\\|'; i += 1; } else if (text[i] === '|') { cells.push(cell.trim()); cell = ''; } else cell += text[i];
-  }
-  cells.push(cell.trim());
-  return cells;
-}
 
-const TABLE_RULE = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
-const TABLE_LINE = /^\s*\|/;
-
-/** Whether `lines[i]` and the rule after it start a table. */
-function isTableStart(lines, i) {
-  return /^\s*\|.*\|\s*$/.test(lines[i] || '') && TABLE_RULE.test(lines[i + 1] || '');
-}
-
-/** A rule cell's alignment: left `:--`, right `--:`, center `:-:`, or null. */
-function ruleAlign(cell) {
-  const left = cell.startsWith(':');
-  const right = cell.endsWith(':');
-  return left && right ? 'center' : left ? 'left' : right ? 'right' : null;
-}
-
-/**
- * The Markdown table the source's `caret` stands in (never inside fenced
- * code): `{ from, to, indent, rows, align, row, column }` -- `from`..`to`
- * its lines' span, `rows` its cells (the heading row first, every row as
- * many cells as the widest), `align` each column's alignment, and the
- * caret's row (the rule counts as the heading's) and column. Null when the
- * caret is in no table.
- */
-function notesTableAt(text, caret) {
-  const lines = String(text ?? '').split('\n');
-  const starts = [];
-  let at = 0;
-  for (const line of lines) { starts.push(at); at += line.length + 1; }
-  let line = starts.findLastIndex((start) => start <= caret);
-  if (line < 0 || !TABLE_LINE.test(lines[line])) return null;
-  let fence = false;
-  let first = -1;
-  for (let i = 0; i <= line; i++) {
-    if (/^\s*```/.test(lines[i])) { fence = !fence; first = -1; continue; }
-    if (fence) continue;
-    if (first >= 0 && TABLE_LINE.test(lines[i])) continue;
-    first = isTableStart(lines, i) ? i : -1;
-  }
-  if (fence || first < 0) return null;
-  let last = first + 1;
-  while (last + 1 < lines.length && TABLE_LINE.test(lines[last + 1])) last += 1;
-  const rule = tableLineCells(lines[first + 1]);
-  const body = [first, ...Array.from({ length: last - first - 1 }, (_, k) => first + 2 + k)].map((i) => tableLineCells(lines[i]));
-  const columns = Math.max(rule.length, ...body.map((cells) => cells.length));
-  const rows = body.map((cells) => Array.from({ length: columns }, (_, k) => cells[k] ?? ''));
-  const align = Array.from({ length: columns }, (_, k) => (rule[k] ? ruleAlign(rule[k]) : null));
-  // The caret's cell: the bars before it on its line, an escaped one aside.
-  const before = lines[line].slice(0, caret - starts[line]).replace(/\\\|/g, '');
-  const bars = (before.match(/\|/g) || []).length;
-  const column = Math.max(0, Math.min(columns - 1, bars - (/^\s*\|/.test(before) ? 1 : 0)));
-  const row = line <= first + 1 ? 0 : line - first - 1;
-  return { from: starts[first], to: starts[last] + lines[last].length, indent: lines[first].match(/^\s*/)[0], rows, align, row, column };
-}
-
-/** The index of the next `|` from `start` not escaped as `\|`. */
-function nextBar(line, start) {
-  for (let i = start; i < line.length; i++) {
-    if (line[i] === '\\' && line[i + 1] === '|') i += 1;
-    else if (line[i] === '|') return i;
-  }
-  return line.length;
-}
-
-/** Text's width as the source shows it: a character a column. */
-const sourceWidth = (text) => [...text].length;
-
-/** A table's source with its columns lined up: each cell padded to its
- *  column's widest (to the right, centered, or to the left by its
- *  alignment), the rule's dashes as wide, its colons kept. */
-function formatNotesTable({ rows, align = [], indent = '' }) {
-  const columns = Math.max(1, ...rows.map((row) => row.length));
-  const widths = Array.from({ length: columns }, (_, k) => Math.max(3, ...rows.map((row) => sourceWidth(row[k] ?? ''))));
-  const pad = (cell, k) => {
-    const room = widths[k] - sourceWidth(cell);
-    if (align[k] === 'right') return ' '.repeat(room) + cell;
-    if (align[k] === 'center') return ' '.repeat(Math.floor(room / 2)) + cell + ' '.repeat(Math.ceil(room / 2));
-    return cell + ' '.repeat(room);
-  };
-  const line = (row) => `${indent}| ${widths.map((_, k) => pad(row[k] ?? '', k)).join(' | ')} |`;
-  const rule = widths.map((w, k) => {
-    const a = align[k];
-    return `${a === 'left' || a === 'center' ? ':' : '-'}${'-'.repeat(w - 2)}${a === 'right' || a === 'center' ? ':' : '-'}`;
-  });
-  return [line(rows[0] || []), `${indent}| ${rule.join(' | ')} |`, ...rows.slice(1).map(line)].join('\n');
-}
-
-/** What a table edit can do (`editNotesTable`), with whether it applies to
- *  `table` at its caret's cell. */
-function notesTableActions(table) {
-  const columns = table.rows[0].length;
-  const rows = table.rows.length;
-  return {
-    format: true,
-    'insert-column-left': true,
-    'insert-column-right': true,
-    'move-column-left': table.column > 0,
-    'move-column-right': table.column < columns - 1,
-    'delete-column': columns > 1,
-    'insert-row-above': table.row > 0,
-    'insert-row-below': true,
-    'move-row-up': table.row > 1,
-    'move-row-down': table.row > 0 && table.row < rows - 1,
-    'delete-row': table.row > 0,
-    'align-left': true,
-    'align-center': true,
-    'align-right': true,
-    'align-none': true,
-  };
-}
-
-/**
- * The source after a table edit at the caret's cell: `action` one of
- * `notesTableActions`' (`format` lines the columns up; every edit does).
- * `{ text, caret }`, the caret at the start of the cell it was in, as the
- * edit moved it; null when the caret is in no table or the action does not
- * apply there.
- */
-function editNotesTable(text, caret, action) {
-  const table = notesTableAt(text, caret);
-  if (!table || !notesTableActions(table)[action]) return null;
-  let { rows, align, row, column } = table;
-  rows = rows.map((cells) => [...cells]);
-  align = [...align];
-  const swap = (list, a, b) => { [list[a], list[b]] = [list[b], list[a]]; };
-  switch (action) {
-    case 'insert-column-left':
-    case 'insert-column-right': {
-      const at = column + (action === 'insert-column-right' ? 1 : 0);
-      for (const cells of rows) cells.splice(at, 0, '');
-      align.splice(at, 0, null);
-      column = at;
-      break;
-    }
-    case 'move-column-left':
-    case 'move-column-right': {
-      const to = column + (action === 'move-column-left' ? -1 : 1);
-      for (const cells of rows) swap(cells, column, to);
-      swap(align, column, to);
-      column = to;
-      break;
-    }
-    case 'delete-column':
-      for (const cells of rows) cells.splice(column, 1);
-      align.splice(column, 1);
-      column = Math.min(column, rows[0].length - 1);
-      break;
-    case 'insert-row-above':
-    case 'insert-row-below': {
-      const at = row + (action === 'insert-row-below' ? 1 : 0);
-      rows.splice(at, 0, rows[0].map(() => ''));
-      row = at;
-      break;
-    }
-    case 'move-row-up':
-    case 'move-row-down': {
-      const to = row + (action === 'move-row-up' ? -1 : 1);
-      swap(rows, row, to);
-      row = to;
-      break;
-    }
-    case 'delete-row':
-      rows.splice(row, 1);
-      row = Math.min(row, rows.length - 1);
-      break;
-    case 'align-left': case 'align-center': case 'align-right': case 'align-none':
-      align[column] = action === 'align-none' ? null : action.slice(6);
-      break;
-    default:
-  }
-  const block = formatNotesTable({ rows, align, indent: table.indent });
-  // The caret's cell: its line (the rule after the heading), past its bar.
-  const lines = block.split('\n');
-  const lineIndex = row === 0 ? 0 : row + 1;
-  const offset = lines.slice(0, lineIndex).reduce((sum, line) => sum + line.length + 1, 0);
-  const line = lines[lineIndex];
-  let bar = table.indent.length;
-  for (let k = 0; k < column; k++) bar = nextBar(line, bar + 1);
-  // At the cell's text, or just past its bar's space when it is empty.
-  const end = nextBar(line, bar + 1);
-  const inside = line.slice(bar + 1, end);
-  const lead = inside.trim() ? inside.length - inside.trimStart().length : 1;
-  return {
-    text: text.slice(0, table.from) + block + text.slice(table.to),
-    caret: table.from + offset + bar + 1 + lead,
-    from: table.from, to: table.to, block,
-  };
-}
 
 /**
  * Who wrote the notes: a line `Author: Ada Lovelace` (or `Authors: A, B`)
@@ -42231,6 +42033,12 @@ function citationOf(citations, source) {
   return citations.find((citation) => citation.key.toLowerCase() === key);
 }
 
+__exports.editNotesTable = __require("src/core/tabular.js").editNotesTable;
+__exports.formatNotesTable = __require("src/core/tabular.js").formatNotesTable;
+__exports.isTableStart = __require("src/core/tabular.js").isTableStart;
+__exports.notesTableActions = __require("src/core/tabular.js").notesTableActions;
+__exports.notesTableAt = __require("src/core/tabular.js").notesTableAt;
+__exports.tableLineCells = __require("src/core/tabular.js").tableLineCells;
 __exports.PICTURE = PICTURE;
 __exports.PICTURE_LINE = PICTURE_LINE;
 __exports.pictureTarget = pictureTarget;
@@ -43071,6 +42879,10 @@ function partsTableLayout(circuit, table, { width = 'normal' } = {}) {
   const blocks = rowBlocks(rows);
   let row = 0;
   let tableWidth = nameWidth;
+  // A rule above the table and one below it, as a report's tables have.
+  const edge = TABLE_RULE_ROOM_EM * fontSize;
+  const above = items.length;
+  top += edge;
   for (const block of blocks) {
     // Each column is as wide as its widest cell or header.
     const widths = block.columns.map(([head, key]) => (Math.max(
@@ -43100,7 +42912,9 @@ function partsTableLayout(circuit, table, { width = 'normal' } = {}) {
     // The next block starts a cell lower.
     if (block !== blocks.at(-1)) row += BLOCK_GAP / ROW_PITCH;
   }
-  return { w: ceilGrid(tableWidth), h: ceilGrid(top + row * ROW_PITCH), items };
+  items.splice(above, 0, { type: 'rule', x1: 0, x2: tableWidth, y: edge / 2 });
+  items.push({ type: 'rule', x1: 0, x2: tableWidth, y: top + row * ROW_PITCH + edge / 2 });
+  return { w: ceilGrid(tableWidth), h: ceilGrid(top + row * ROW_PITCH + edge), items };
 }
 
 /** A parts table's figure identity (figures.js): which parts it lists. */
@@ -44989,7 +44803,9 @@ let gridSize, hasPanes, paneLayout; __bind(() => { ({ gridSize, hasPanes, paneLa
 let cursorLayout; __bind(() => { ({ cursorLayout } = __require("src/core/plot-cursors.js")); });
 let mathItalic, mathRuns; __bind(() => { ({ mathItalic, mathRuns } = __require("src/core/math-text.js")); });
 let joinInkPaths; __bind(() => { ({ joinInkPaths } = __require("src/core/ink-join.js")); });
+let parseTabular, tableHtml; __bind(() => { ({ parseTabular, tableHtml } = __require("src/core/tabular.js")); });
 let joinSegments, stackOutline, stackedBoxes, wireEchoes; __bind(() => { ({ joinSegments, stackOutline, stackedBoxes, wireEchoes } = __require("src/core/box-stack.js")); });
+
 
 
 
@@ -45657,6 +45473,52 @@ function mathTableHtml(rows, columns, justify) {
   return `<div class="schematic-math-table" style="display:grid;grid-template-columns:repeat(${count},max-content);grid-template-rows:${tracks.join(' ') || 'auto'};column-gap:${columns ? '1.2em' : '0'};row-gap:${gap};align-items:baseline;justify-content:${justify};">${body}</div>`;
 }
 
+/** A cell of a table on the drawing: its `$...$` as MathML (fractions full
+ *  size, as an array's), the rest as text in the math font. */
+function tabularCell(text) {
+  return String(text).split(/(\$[^$]+\$)/).map((part) => {
+    if (/^\$[^$]+\$$/.test(part)) {
+      try {
+        return texToMathML(part).replace('display="block"', 'display="inline"').replace('<math ', '<math style="math-style:normal" ');
+      } catch {
+        return escapeSvg(part);
+      }
+    }
+    return part ? `<span class="schematic-table-text">${escapeSvg(part)}</span>` : '';
+  }).join('');
+}
+
+/**
+ * A table on the drawing (`LabelInstance#tabular`, its text a Markdown
+ * table: tabular.js) as the report sets one: a rule above it, under its
+ * heading, and below it, a rule line among its rows a rule there, its
+ * columns 1.2 em apart and its rows bands as a math table's. Text that is
+ * no table is shown as its lines.
+ */
+function tabularHtml(label) {
+  const table = parseTabular(label.text);
+  if (!table) return label.text.split(/\r?\n/).map((line) => `<div class="schematic-math-line">${escapeSvg(line) || '&#8203;'}</div>`).join('');
+  const rule = `${MATH_RULE_EM}em solid currentColor`;
+  // Rows are bands as a math table's; each rule lies in the middle of a
+  // little room of its own (TABLE_RULE_ROOM_EM), half on each side of it.
+  const air = (TABLE_BAND_EM - 1.3) / 2;
+  const room = `${air + TABLE_RULE_ROOM_EM / 2}em`;
+  const cell = `padding:${air}em 0.6em;white-space:nowrap;vertical-align:baseline;font-weight:normal;line-height:1.3`;
+  return tableHtml(table, {
+    cell: (text) => tabularCell(text),
+    tableAttrs: ' class="schematic-table"',
+    css: {
+      // Its own width, never the box's: the box is measured from it.
+      table: `border-collapse:collapse;border-top:${rule};border-bottom:${rule};margin:0;width:max-content;align-self:flex-start;flex:none`,
+      th: `${cell};padding-top:${room};padding-bottom:${room};border-bottom:${rule}`,
+      td: cell,
+      ruleAbove: `border-top:${rule}`,
+      belowRule: `padding-top:${room}`,
+      aboveRule: `padding-bottom:${room}`,
+    },
+  });
+}
+
 function mathLabelSvg(label, opacity = '', ink = null) {
   const box = label.bbox();
   const color = ink || resolveColor(label.style?.color || '#111');
@@ -45685,7 +45547,8 @@ function mathLabelSvg(label, opacity = '', ink = null) {
   const lineStyle = `display:flex;flex-shrink:0;align-items:center;justify-content:${justify};width:100%;min-height:1.2em;`;
   const rows = label.mathSource().split(/\r?\n/);
   // A table: lines with cells or a rule, or any lines given `columns`.
-  const lines = !hasInlineMath(label.text) && (label.columns || isMathTable(rows)) ? mathTableHtml(rows, label.columns, justify)
+  const lines = label.tabular ? tabularHtml(label)
+    : !hasInlineMath(label.text) && (label.columns || isMathTable(rows)) ? mathTableHtml(rows, label.columns, justify)
     : rows.map((line) => `<div class="schematic-math-line" style="${lineStyle}">${texToMathML(line)}</div>`).join('');
   return `<foreignObject x="${fmt(box.x)}" y="${fmt(box.y)}" width="${fmt(box.w)}" height="${fmt(box.h)}" overflow="visible" pointer-events="none"${opacity}><div xmlns="http://www.w3.org/1999/xhtml" class="schematic-math-label" style="${style}" aria-label="${aria}">${lines}</div></foreignObject>`;
 }
@@ -47349,6 +47212,7 @@ __exports.tableFigureHtml = tableFigureHtml;
 let parseLabelRuns; __bind(() => { ({ parseLabelRuns } = __require("src/core/model.js")); });
 let partsTableBlocks; __bind(() => { ({ partsTableBlocks } = __require("src/core/parts-table.js")); });
 let texToMathML; __bind(() => { ({ texToMathML } = __require("src/core/render.js")); });
+let parseTabular, tableHtml; __bind(() => { ({ parseTabular, tableHtml } = __require("src/core/tabular.js")); });
 /**
  * A table figure as a report sets it (`figureTable`, figures.js): an HTML
  * table in the report's own type, never a picture. A math table's cells
@@ -47357,6 +47221,7 @@ let texToMathML; __bind(() => { ({ texToMathML } = __require("src/core/render.js
  * the heading, below -- and a `\hline` a rule of its own; equations
  * (`plain`) are set unruled, a `\hline` a little room.
  */
+
 
 
 
@@ -47416,6 +47281,19 @@ function mathTableHtml(label, style) {
   return `<table class="report-table ${style}">${head.length ? `<thead>${head.join('')}</thead>` : ''}<tbody>${rows.join('')}</tbody></table>`;
 }
 
+/** A cell of a Markdown table: its `$...$` as MathML, the rest as text. */
+function tabularCell(text) {
+  return String(text).split(/(\$[^$]+\$)/).map((part) => (/^\$[^$]+\$$/.test(part) ? mathCell(part.slice(1, -1)) : escapeHtml(part))).join('');
+}
+
+/** A table on the drawing (`tabular`: a Markdown table) as an HTML table,
+ *  ruled as the notes' tables are. */
+function tabularTableHtml(label) {
+  const table = parseTabular(label.text);
+  if (!table) return `<p>${escapeHtml(label.text)}</p>`;
+  return tableHtml(table, { cell: tabularCell, ruleClass: 'rule-above', tableAttrs: ' class="report-table ruled"' });
+}
+
 /** A parts table as an HTML table: each block under its own heading. */
 function partsHtml(circuit, label) {
   const blocks = partsTableBlocks(circuit, label.table);
@@ -47432,7 +47310,8 @@ function partsHtml(circuit, label) {
 
 /** A table figure (`figureTable`) of `circuit` as HTML. */
 function tableFigureHtml(circuit, { style, label }) {
-  return label.table ? partsHtml(circuit, label) : mathTableHtml(label, style);
+  if (label.table) return partsHtml(circuit, label);
+  return label.tabular ? tabularTableHtml(label) : mathTableHtml(label, style);
 }
 
 };
@@ -48059,7 +47938,7 @@ figcaption { width: fit-content; max-width: 100%; margin: 6pt auto 0; font-size:
 .report-table td, .report-table th { white-space: nowrap; vertical-align: baseline; }
 /* Fractions full size, as TeX's align and array set them in a display. */
 .report-table math { math-style: normal; }
-.report-table tr.rule-above > * { border-top: 0.5pt solid #111; }
+tr.rule-above > * { border-top: 0.5pt solid #111; }
 .report-table.plain { border: 0; }
 .report-table.plain td { padding: 3pt 4pt; }
 .report-table.plain tr.gap-above > * { padding-top: 6pt; }
@@ -52114,6 +51993,360 @@ function mirrorEdit(before, circuit, axis) {
   return done;
 }
 
+};
+
+__modules["src/core/tabular.js"] = function (__require, __exports) {
+__exports.tableLineCells = tableLineCells;
+__exports.isTableStart = isTableStart;
+__exports.parseTabular = parseTabular;
+__exports.tableHtml = tableHtml;
+__exports.formatNotesTable = formatNotesTable;
+__exports.notesTableAt = notesTableAt;
+__exports.notesTableActions = notesTableActions;
+__exports.editNotesTable = editNotesTable;
+__exports.formatTabular = formatTabular;
+__exports.texTableMarkdown = texTableMarkdown;
+/**
+ * Markdown tables, one syntax wherever a table is written: the notes, a
+ * table on the drawing (`LabelInstance#tabular`), and the report. Pure,
+ * importing nothing, so the model, the renderer, and the notes all read it.
+ *
+ * A table is a heading line, its rule (`| --- | :-: | --: |`: a colon sets
+ * the column's alignment), and its rows, each `| a | b |`, a `\|` a bar in
+ * a cell. Two additions to GitHub's tables, for the tools' tables: a rule
+ * line among the rows is a rule across the table there, and a row of one
+ * cell in a table of more columns spans them all (a note under a table).
+ */
+
+/** A table line's cells: split at each `|` not escaped as `\|`, the outer
+ *  bars left off, each trimmed (an escaped bar kept as written). */
+function tableLineCells(line) {
+  const text = line.trim().replace(/^\|/, '').replace(/(^|[^\\])\|$/, '$1');
+  const cells = [];
+  let cell = '';
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === '\\' && text[i + 1] === '|') { cell += '\\|'; i += 1; } else if (text[i] === '|') { cells.push(cell.trim()); cell = ''; } else cell += text[i];
+  }
+  cells.push(cell.trim());
+  return cells;
+}
+
+const TABLE_RULE = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+const TABLE_LINE = /^\s*\|/;
+const RULE_CELL = /^:?-+:?$/;
+
+/** Whether `lines[i]` and the rule after it start a table. */
+function isTableStart(lines, i) {
+  return /^\s*\|.*\|\s*$/.test(lines[i] || '') && TABLE_RULE.test(lines[i + 1] || '');
+}
+
+/** Whether a line among a table's rows is a rule across it. */
+const isRuleLine = (line) => TABLE_LINE.test(line) && TABLE_RULE.test(line);
+
+/** A rule cell's alignment: left `:--`, right `--:`, center `:-:`, or null. */
+function ruleAlign(cell) {
+  const left = cell.startsWith(':');
+  const right = cell.endsWith(':');
+  return left && right ? 'center' : left ? 'left' : right ? 'right' : null;
+}
+
+/**
+ * A table's lines read: `{ columns, align, rows }`, `rows` the heading
+ * first, then each row's cells (as many as the table has columns; a row
+ * of one cell that spans them stays one), a rule `null`. `lines` start at
+ * the heading; the rows run while lines start with `|`.
+ */
+function readTable(lines) {
+  const rule = tableLineCells(lines[1]);
+  const raw = [lines[0], ...lines.slice(2)].map((line, index) => (index > 0 && isRuleLine(line) ? null : tableLineCells(line)));
+  const columns = Math.max(rule.length, raw[0].length, ...raw.slice(1).filter((cells) => cells && cells.length > 1).map((cells) => cells.length));
+  const rows = raw.map((cells, index) => {
+    if (!cells) return null;
+    if (index > 0 && cells.length === 1 && columns > 1) return cells;
+    return Array.from({ length: columns }, (_, k) => cells[k] ?? '');
+  });
+  const align = Array.from({ length: columns }, (_, k) => (rule[k] ? ruleAlign(rule[k]) : null));
+  return { columns, align, rows };
+}
+
+/** A whole text as one table (a table on the drawing): `readTable`'s, or
+ *  null when the text is no table (a heading and its rule first, every
+ *  line after a row). */
+function parseTabular(text) {
+  const lines = String(text ?? '').split(/\r?\n/).filter((line) => line.trim());
+  if (!isTableStart(lines, 0) || lines.slice(2).some((line) => !TABLE_LINE.test(line))) return null;
+  return readTable(lines);
+}
+
+/** A cell as written, its escaped bars as bars. */
+const cellText = (cell) => cell.replace(/\\\|/g, '|');
+
+/**
+ * A table (`readTable`'s) as HTML: `cell(text, { header })` writes a cell's
+ * content; `css` styles the parts -- `table`, `th`, `td`; `ruleAbove` the
+ * cells of a row under a rule line, `belowRule` those of a row under any
+ * rule (the heading's too), `aboveRule` those of a row over one (the last
+ * row's, over the table's own) -- and `ruleClass` names a row under a rule
+ * line instead.
+ */
+function tableHtml({ columns, align, rows }, { cell, css = {}, ruleClass = null, tableAttrs = '' }) {
+  const style = (...parts) => {
+    const text = parts.filter(Boolean).join(';');
+    return text ? ` style="${text}"` : '';
+  };
+  const alignCss = (k) => (align[k] ? `text-align:${align[k]}` : '');
+  const [head, ...body] = rows;
+  const heading = `<thead><tr>${head.map((text, k) => `<th${style(alignCss(k), css.th)}>${cell(cellText(text), { header: true })}</th>`).join('')}</tr></thead>`;
+  const out = [];
+  body.forEach((cells, index) => {
+    if (!cells) return;
+    // A rule line before it (not first: the heading's rule is the heading's).
+    const ruled = index > 0 && body[index - 1] === null && body.slice(0, index - 1).some(Boolean);
+    const below = index === 0 || body[index - 1] === null;
+    const above = index === body.length - 1 || body[index + 1] === null;
+    const rowAttr = ruled && ruleClass ? ` class="${ruleClass}"` : '';
+    const extra = [ruled ? css.ruleAbove : '', below ? css.belowRule : '', above ? css.aboveRule : ''];
+    const tds = cells.length === 1 && columns > 1
+      ? `<td colspan="${columns}"${style(css.td, ...extra)}>${cell(cellText(cells[0]), { header: false })}</td>`
+      : cells.map((text, k) => `<td${style(alignCss(k), css.td, ...extra)}>${cell(cellText(text), { header: false })}</td>`).join('');
+    out.push(`<tr${rowAttr}>${tds}</tr>`);
+  });
+  return `<table${tableAttrs}${style(css.table)}>${heading}<tbody>${out.join('')}</tbody></table>`;
+}
+
+/** Text's width as the source shows it: a character a column. */
+const sourceWidth = (text) => [...text].length;
+
+/** A table's source with its columns lined up: each cell padded to its
+ *  column's widest (to the right, centered, or to the left by its
+ *  alignment), the rule's dashes as wide, its colons kept; a rule among
+ *  the rows as wide, and a row of one spanning cell as it is. */
+function formatNotesTable({ rows, align = [], indent = '' }) {
+  const columns = Math.max(1, ...rows.filter(Boolean).map((row) => row.length));
+  const spans = (row) => row.length === 1 && columns > 1;
+  const sized = rows.filter((row, index) => row && (index === 0 || !spans(row)));
+  const widths = Array.from({ length: columns }, (_, k) => Math.max(3, ...sized.map((row) => sourceWidth(row[k] ?? ''))));
+  const pad = (cell, k) => {
+    const room = widths[k] - sourceWidth(cell);
+    if (align[k] === 'right') return ' '.repeat(room) + cell;
+    if (align[k] === 'center') return ' '.repeat(Math.floor(room / 2)) + cell + ' '.repeat(Math.ceil(room / 2));
+    return cell + ' '.repeat(room);
+  };
+  const line = (row) => `${indent}| ${widths.map((_, k) => pad(row[k] ?? '', k)).join(' | ')} |`;
+  const rule = (aligned) => `${indent}| ${widths.map((w, k) => {
+    const a = aligned ? align[k] : null;
+    return `${a === 'left' || a === 'center' ? ':' : '-'}${'-'.repeat(w - 2)}${a === 'right' || a === 'center' ? ':' : '-'}`;
+  }).join(' | ')} |`;
+  const body = rows.slice(1).map((row) => (!row ? rule(false) : spans(row) ? `${indent}| ${row[0]} |` : line(row)));
+  return [line(rows[0] || []), rule(true), ...body].join('\n');
+}
+
+/**
+ * The Markdown table the source's `caret` stands in (never inside fenced
+ * code): `{ from, to, indent, rows, align, row, column }` -- `from`..`to`
+ * its lines' span, `rows` its cells (`readTable`'s), `align` each column's
+ * alignment, and the caret's row (the rule under the heading counts as the
+ * heading's) and column. Null when the caret is in no table.
+ */
+function notesTableAt(text, caret) {
+  const lines = String(text ?? '').split('\n');
+  const starts = [];
+  let at = 0;
+  for (const line of lines) { starts.push(at); at += line.length + 1; }
+  const line = starts.findLastIndex((start) => start <= caret);
+  if (line < 0 || !TABLE_LINE.test(lines[line])) return null;
+  let fence = false;
+  let first = -1;
+  for (let i = 0; i <= line; i++) {
+    if (/^\s*```/.test(lines[i])) { fence = !fence; first = -1; continue; }
+    if (fence) continue;
+    if (first >= 0 && TABLE_LINE.test(lines[i])) continue;
+    first = isTableStart(lines, i) ? i : -1;
+  }
+  if (fence || first < 0) return null;
+  let last = first + 1;
+  while (last + 1 < lines.length && TABLE_LINE.test(lines[last + 1])) last += 1;
+  const { align, rows } = readTable(lines.slice(first, last + 1));
+  const row = line <= first + 1 ? 0 : line - first - 1;
+  // The caret's cell: the bars before it on its line, an escaped one aside.
+  const before = lines[line].slice(0, caret - starts[line]).replace(/\\\|/g, '');
+  const bars = (before.match(/\|/g) || []).length;
+  const cells = rows[row] ? rows[row].length : align.length;
+  const column = Math.max(0, Math.min(cells - 1, bars - (/^\s*\|/.test(before) ? 1 : 0)));
+  return { from: starts[first], to: starts[last] + lines[last].length, indent: lines[first].match(/^\s*/)[0], rows, align, row, column };
+}
+
+/** Alt+Shift keys on a table being written, in the notes and on the
+ *  drawing: what each does (`editNotesTable`). */
+const TABLE_KEYS = Object.freeze({ F: 'format', ArrowLeft: 'move-column-left', ArrowRight: 'move-column-right', ArrowUp: 'move-row-up', ArrowDown: 'move-row-down' });
+
+/** What a table edit can do (`editNotesTable`), with whether it applies to
+ *  `table` at its caret's cell. */
+function notesTableActions(table) {
+  const columns = table.rows[0].length;
+  const rows = table.rows.length;
+  // A rule or a spanning row has no column of its own.
+  const own = !!table.rows[table.row] && (table.row === 0 || table.rows[table.row].length === columns);
+  return {
+    format: true,
+    'insert-column-left': own,
+    'insert-column-right': own,
+    'move-column-left': own && table.column > 0,
+    'move-column-right': own && table.column < columns - 1,
+    'delete-column': own && columns > 1,
+    'insert-row-above': table.row > 0,
+    'insert-row-below': true,
+    'move-row-up': table.row > 1,
+    'move-row-down': table.row > 0 && table.row < rows - 1,
+    'delete-row': table.row > 0,
+    'align-left': own,
+    'align-center': own,
+    'align-right': own,
+    'align-none': own,
+  };
+}
+
+/** The index of the next `|` from `start` not escaped as `\|`. */
+function nextBar(line, start) {
+  for (let i = start; i < line.length; i++) {
+    if (line[i] === '\\' && line[i + 1] === '|') i += 1;
+    else if (line[i] === '|') return i;
+  }
+  return line.length;
+}
+
+/**
+ * The source after a table edit at the caret's cell: `action` one of
+ * `notesTableActions`' (`format` lines the columns up; every edit does).
+ * `{ text, caret, from, to, block }`, the caret at the start of the cell it
+ * was in, as the edit moved it; null when the caret is in no table or the
+ * action does not apply there.
+ */
+function editNotesTable(text, caret, action) {
+  const table = notesTableAt(text, caret);
+  if (!table || !notesTableActions(table)[action]) return null;
+  let { row, column } = table;
+  const columns = table.rows[0].length;
+  const rows = table.rows.map((cells) => (cells ? [...cells] : null));
+  const align = [...table.align];
+  // The rows with a cell in each column: a rule or a spanning row has none.
+  const full = rows.filter((cells) => cells && cells.length === columns);
+  const swap = (list, a, b) => { [list[a], list[b]] = [list[b], list[a]]; };
+  switch (action) {
+    case 'insert-column-left':
+    case 'insert-column-right': {
+      const at = column + (action === 'insert-column-right' ? 1 : 0);
+      for (const cells of full) cells.splice(at, 0, '');
+      align.splice(at, 0, null);
+      column = at;
+      break;
+    }
+    case 'move-column-left':
+    case 'move-column-right': {
+      const to = column + (action === 'move-column-left' ? -1 : 1);
+      for (const cells of full) swap(cells, column, to);
+      swap(align, column, to);
+      column = to;
+      break;
+    }
+    case 'delete-column':
+      for (const cells of full) cells.splice(column, 1);
+      align.splice(column, 1);
+      column = Math.min(column, columns - 2);
+      break;
+    case 'insert-row-above':
+    case 'insert-row-below': {
+      const at = row + (action === 'insert-row-below' ? 1 : 0);
+      rows.splice(at, 0, Array.from({ length: full[0].length }, () => ''));
+      row = at;
+      column = Math.min(column, full[0].length - 1);
+      break;
+    }
+    case 'move-row-up':
+    case 'move-row-down': {
+      const to = row + (action === 'move-row-up' ? -1 : 1);
+      swap(rows, row, to);
+      row = to;
+      break;
+    }
+    case 'delete-row':
+      rows.splice(row, 1);
+      row = Math.min(row, rows.length - 1);
+      break;
+    case 'align-left': case 'align-center': case 'align-right': case 'align-none':
+      align[column] = action === 'align-none' ? null : action.slice(6);
+      break;
+    default:
+  }
+  const block = formatNotesTable({ rows, align, indent: table.indent });
+  // The caret's cell: its line (the rule after the heading), past its bar.
+  const lines = block.split('\n');
+  const lineIndex = row === 0 ? 0 : row + 1;
+  const offset = lines.slice(0, lineIndex).reduce((sum, line) => sum + line.length + 1, 0);
+  const line = lines[lineIndex];
+  const cellColumn = rows[row] && rows[row].length > 1 ? column : 0;
+  let bar = table.indent.length;
+  for (let k = 0; k < cellColumn; k++) bar = nextBar(line, bar + 1);
+  // At the cell's text, or just past its bar's space when it is empty.
+  const end = nextBar(line, bar + 1);
+  const inside = line.slice(bar + 1, end);
+  const lead = inside.trim() ? inside.length - inside.trimStart().length : 1;
+  return {
+    text: text.slice(0, table.from) + block + text.slice(table.to),
+    caret: table.from + offset + bar + 1 + lead,
+    from: table.from, to: table.to, block,
+  };
+}
+
+/** A whole table's text lined up (`formatNotesTable`); text that is no
+ *  table as it is. */
+function formatTabular(text) {
+  const lines = String(text ?? '').split(/\r?\n/).filter((line) => line.trim());
+  if (!parseTabular(text)) return String(text ?? '');
+  const { align, rows } = readTable(lines);
+  return formatNotesTable({ rows, align });
+}
+
+const TEX_ALIGN = { l: 'left', c: 'center', r: 'right' };
+
+/**
+ * A math table (TeX: cells split at `&`, `\hline` a rule; the analysis
+ * tools write them) as a Markdown table: the lines above its first rule
+ * the heading (an empty heading without one), a later rule a rule line, a
+ * line without `&` a spanning row; a cell wholly `\text{...}` its text, a
+ * number as it is, any other its TeX in `$...$`. `columns` (l, c, r each) aligns the columns.
+ */
+function texTableMarkdown(text, columns = '') {
+  const lines = String(text).split(/\r?\n/).map((line) => (line.trim() === '\\hline' ? null : line.split(/(?<!\\)&/)));
+  const count = Math.max(1, ...lines.map((cells) => cells?.length || 0));
+  const cell = (tex) => {
+    const source = tex.trim();
+    if (!source) return '';
+    const plain = source.match(/^\\text\{([^{}]*)\}$/);
+    // A number reads the same as text: 0, 1, 2.5.
+    const number = /^[-+]?\d+(?:\.\d+)?$/.test(source);
+    return (plain ? plain[1] : number ? source : `$${source}$`).replace(/\|/g, '\\|');
+  };
+  const firstRule = lines.indexOf(null);
+  const headed = firstRule > 0;
+  const head = headed ? lines.slice(0, firstRule) : [];
+  // One heading line; more lines above the rule become rows.
+  const heading = head.length ? head[0].map(cell) : Array.from({ length: count }, () => '');
+  const rest = headed ? [...head.slice(1), ...lines.slice(firstRule + 1)] : lines;
+  const rows = [Array.from({ length: count }, (_, k) => heading[k] ?? '')];
+  for (const cells of rest) {
+    if (!cells) { if (rows.length > 1) rows.push(null); continue; }
+    rows.push(cells.length === 1 && count > 1 ? [cell(cells[0])] : Array.from({ length: count }, (_, k) => cell(cells[k] ?? '')));
+  }
+  while (rows.length > 1 && rows.at(-1) === null) rows.pop();
+  const align = Array.from({ length: count }, (_, k) => TEX_ALIGN[columns?.[k]] || null);
+  return formatNotesTable({ rows, align });
+}
+
+__exports.TABLE_RULE = TABLE_RULE;
+__exports.isRuleLine = isRuleLine;
+__exports.cellText = cellText;
+__exports.TABLE_KEYS = TABLE_KEYS;
 };
 
 __modules["src/core/tex-markup.js"] = function (__require, __exports) {
@@ -73124,6 +73357,7 @@ function pasteClipboard({ recordHistory = true, connect = true } = {}) {
         const nl = editor.circuit.addLabel({
           text: l.text, align: l.align, parent, ...(parent && l.role ? { role: l.role } : {}), x: l.x + dx, y: l.y + dy, style: l.style, math: l.math, mathBox: l.mathBox || undefined,
           ...(l.columns ? { columns: l.columns } : {}),
+          ...(l.tabular ? { tabular: true } : {}),
           ...(l.userTable ? { figure: { id: newFigureId(editor.circuit, 'table'), kind: 'table', source: 'user' } } : {}),
         });
         addedLabels.push(nl.id);
@@ -77280,7 +77514,7 @@ __modules["src/web/examples/report-integrator.js"] = function (__require, __expo
 // level shifting, its beats, timing, annotated figures, and notes written as
 // a report (report-example.js). A saved design, as the editor writes it.
 
-const REPORT_INTEGRATOR = {"version":2,"sequentialVariantVersion":2,"opampPolarityVersion":2,"labelAlignVersion":3,"grid":40,"components":[{"refdes":"S1","type":"switch_open","value":"$\\varphi_1$","transform":{"x":-1080,"y":-240,"rotation":0,"mirrorX":false,"mirrorY":false},"style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0},{"refdes":"S2","type":"switch_open","value":"$\\varphi_2$","transform":{"x":-920,"y":-80,"rotation":90,"mirrorX":true,"mirrorY":true},"style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0},{"refdes":"S3","type":"switch_open","value":"$\\varphi_1'$","transform":{"x":-600,"y":-80,"rotation":90,"mirrorX":true,"mirrorY":false},"style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0},{"refdes":"S4","type":"switch_open","value":"$\\varphi_2$","transform":{"x":-440,"y":-240,"rotation":0,"mirrorX":false,"mirrorY":false},"style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0},{"refdes":"J4","type":"solder","value":"junction","transform":{"x":-920,"y":-240,"rotation":0,"mirrorX":false,"mirrorY":false},"style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0},{"refdes":"GROUND1","type":"ground","value":"","transform":{"x":-920,"y":40,"rotation":0,"mirrorX":false,"mirrorY":false},"style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0},{"refdes":"GROUND2","type":"ground","value":"","transform":{"x":-600,"y":40,"rotation":0,"mirrorX":false,"mirrorY":false},"style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0},{"refdes":"GROUND3","type":"ground","value":"","transform":{"x":-320,"y":40,"rotation":0,"mirrorX":false,"mirrorY":false},"style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0},{"refdes":"CS","type":"capacitor","value":"250f","transform":{"x":-760,"y":-240,"rotation":0,"mirrorX":false,"mirrorY":false},"style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0},{"refdes":"CF","type":"capacitor","value":"2p","transform":{"x":-80,"y":-520,"rotation":0,"mirrorX":false,"mirrorY":false},"style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0},{"refdes":"VIN","type":"port","value":"","transform":{"x":-1160,"y":-240,"rotation":0,"mirrorX":false,"mirrorY":false},"style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0},{"refdes":"VOUT","type":"port","value":"","transform":{"x":520,"y":-520,"rotation":0,"mirrorX":true,"mirrorY":false},"style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0},{"refdes":"OTA","type":"opamp","value":"","analysis":{"model":"finite-gain","role":null,"channelLengthModulation":null,"resistance":null,"gmroLarge":null,"ignoreBodyEffect":null,"parasitics":null},"transform":{"x":-80,"y":-200,"rotation":0,"mirrorX":false,"mirrorY":true},"style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0},{"refdes":"J1","type":"solder","value":"junction","transform":{"x":-600,"y":-240,"rotation":0,"mirrorX":false,"mirrorY":false},"style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0},{"refdes":"J2","type":"solder","value":"junction","transform":{"x":-320,"y":-240,"rotation":0,"mirrorX":false,"mirrorY":false},"style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0},{"refdes":"CCLS","type":"capacitor","value":"150f","transform":{"x":480,"y":-360,"rotation":90,"mirrorX":false,"mirrorY":false},"style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0},{"refdes":"S5","type":"switch_open","value":"$\\overline{\\varphi_{CLS}}$","transform":{"x":160,"y":-360,"rotation":90,"mirrorX":true,"mirrorY":true},"style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0},{"refdes":"S6","type":"switch_open","value":"$\\overline{\\varphi_{CLS}}$","transform":{"x":480,"y":-80,"rotation":90,"mirrorX":true,"mirrorY":true},"style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0},{"refdes":"S7","type":"switch_open","value":"$\\varphi_{CLS}$","transform":{"x":320,"y":-200,"rotation":0,"mirrorX":false,"mirrorY":false},"style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0},{"refdes":"GROUND4","type":"ground","value":"","transform":{"x":480,"y":40,"rotation":0,"mirrorX":false,"mirrorY":false},"style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0},{"refdes":"J3","type":"solder","value":"junction","transform":{"x":160,"y":-520,"rotation":0,"mirrorX":false,"mirrorY":false},"style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0},{"refdes":"J5","type":"solder","value":"junction","transform":{"x":160,"y":-200,"rotation":0,"mirrorX":false,"mirrorY":false},"style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0},{"refdes":"J6","type":"solder","value":"junction","transform":{"x":480,"y":-200,"rotation":0,"mirrorX":false,"mirrorY":false},"style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0},{"refdes":"J7","type":"solder","value":"junction","transform":{"x":480,"y":-520,"rotation":0,"mirrorX":false,"mirrorY":false},"style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0}],"nets":[{"id":"N4","name":"","style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0,"wireStyles":{},"preserveEmpty":true,"terminals":[{"comp":"CS","term":"b"},{"comp":"S3","term":"b"},{"comp":"S4","term":"a"}],"allowDiagonal":false,"route":[{"x":-600,"y":-160},{"x":-600,"y":-240}],"junctions":[{"x":-600,"y":-240}],"branches":[[{"x":-600,"y":-160},{"x":-600,"y":-240}],[{"x":-600,"y":-240},{"x":-680,"y":-240}],[{"x":-520,"y":-240},{"x":-600,"y":-240}]]},{"id":"N5","name":"","style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0,"wireStyles":{},"preserveEmpty":true,"terminals":[{"comp":"CS","term":"a"},{"comp":"S1","term":"b"},{"comp":"S2","term":"b"}],"allowDiagonal":false,"route":[{"x":-840,"y":-240},{"x":-920,"y":-240}],"junctions":[{"x":-920,"y":-240}],"branches":[[{"x":-840,"y":-240},{"x":-920,"y":-240}],[{"x":-920,"y":-240},{"x":-1000,"y":-240}],[{"x":-920,"y":-160},{"x":-920,"y":-240}]]},{"id":"N6","name":"V_{SS}","style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0,"wireStyles":{},"preserveEmpty":false,"terminals":[{"comp":"S2","term":"a"},{"comp":"GROUND1","term":"gnd"}],"allowDiagonal":false,"route":[{"x":-920,"y":0},{"x":-920,"y":40}],"junctions":[],"branches":null},{"id":"N7","name":"V_{SS}","style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0,"wireStyles":{},"preserveEmpty":false,"terminals":[{"comp":"S3","term":"a"},{"comp":"GROUND2","term":"gnd"}],"allowDiagonal":false,"route":[{"x":-600,"y":0},{"x":-600,"y":40}],"junctions":[],"branches":null},{"id":"N8","name":"V_{SS}","style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0,"wireStyles":{},"preserveEmpty":false,"terminals":[{"comp":"OTA","term":"ip"},{"comp":"GROUND3","term":"gnd"}],"allowDiagonal":false,"route":[{"x":-280,"y":-160},{"x":-320,"y":-160},{"x":-320,"y":40}],"junctions":[],"branches":null},{"id":"N9","name":"V_{IN}","style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0,"wireStyles":{},"preserveEmpty":true,"terminals":[{"comp":"S1","term":"a"},{"comp":"VIN","term":"p"}],"allowDiagonal":false,"route":[{"x":-1160,"y":-240}],"junctions":[],"branches":[[{"x":-1160,"y":-240}]]},{"id":"N10","name":"","style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0,"wireStyles":{},"preserveEmpty":true,"terminals":[{"comp":"CF","term":"a"},{"comp":"OTA","term":"im"},{"comp":"S4","term":"b"}],"allowDiagonal":false,"route":[{"x":-160,"y":-520},{"x":-320,"y":-520},{"x":-320,"y":-240}],"junctions":[{"x":-320,"y":-240}],"branches":[[{"x":-160,"y":-520},{"x":-320,"y":-520},{"x":-320,"y":-240}],[{"x":-320,"y":-240},{"x":-280,"y":-240}],[{"x":-360,"y":-240},{"x":-320,"y":-240}]]},{"id":"N14","name":"V_{SS}","style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0,"wireStyles":{},"preserveEmpty":true,"terminals":[{"comp":"GROUND4","term":"gnd"},{"comp":"S6","term":"a"}],"allowDiagonal":false,"route":[{"x":480,"y":40},{"x":480,"y":0}],"junctions":[],"branches":null},{"id":"N15","name":"","style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0,"wireStyles":{},"preserveEmpty":true,"terminals":[{"comp":"OTA","term":"o"},{"comp":"S5","term":"a"},{"comp":"S7","term":"a"}],"allowDiagonal":false,"route":[{"x":80,"y":-200},{"x":160,"y":-200}],"junctions":[{"x":160,"y":-200}],"branches":[[{"x":80,"y":-200},{"x":160,"y":-200}],[{"x":160,"y":-200},{"x":160,"y":-280}],[{"x":240,"y":-200},{"x":160,"y":-200}]]},{"id":"N16","name":"V_{OUT}","style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0,"wireStyles":{},"preserveEmpty":true,"terminals":[{"comp":"S5","term":"b"},{"comp":"CF","term":"b"},{"comp":"CCLS","term":"a"},{"comp":"VOUT","term":"p"}],"allowDiagonal":false,"route":[{"x":160,"y":-440},{"x":160,"y":-520}],"junctions":[{"x":160,"y":-520},{"x":480,"y":-520}],"branches":[[{"x":160,"y":-440},{"x":160,"y":-520}],[{"x":160,"y":-520},{"x":0,"y":-520}],[{"x":480,"y":-440},{"x":480,"y":-520}],[{"x":480,"y":-520},{"x":520,"y":-520}],[{"x":480,"y":-520},{"x":160,"y":-520}]]},{"id":"N17","name":"","style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0,"wireStyles":{},"preserveEmpty":true,"terminals":[{"comp":"S7","term":"b"},{"comp":"CCLS","term":"b"},{"comp":"S6","term":"b"}],"allowDiagonal":false,"route":[{"x":400,"y":-200},{"x":480,"y":-200}],"junctions":[{"x":480,"y":-200}],"branches":[[{"x":400,"y":-200},{"x":480,"y":-200}],[{"x":480,"y":-200},{"x":480,"y":-280}],[{"x":480,"y":-160},{"x":480,"y":-200}]]}],"labels":[{"id":"x25au54","kind":"label","text":"$\\varphi_1$","math":true,"mathBox":{"w":80,"h":80},"align":"parent","owner":"S1","parent":null,"netId":null,"netSide":null,"offset":{"x":0,"y":-80},"anchor":null,"end":null,"points":null,"textAnchor":null,"style":{"color":"#111","lineStyle":"solid","width":"normal","bold":true,"italic":true},"drawOrder":0},{"id":"x26awfu","kind":"label","text":"$\\varphi_2$","math":true,"mathBox":{"w":160,"h":80},"align":"parent","owner":"S2","parent":null,"netId":null,"netSide":null,"offset":{"x":0,"y":-80},"anchor":null,"end":null,"points":null,"textAnchor":null,"style":{"color":"#111","lineStyle":"solid","width":"normal","bold":true,"italic":true},"drawOrder":0},{"id":"x27azer","kind":"label","text":"C_{S}","align":"parent","owner":"CS","parent":null,"netId":null,"netSide":null,"offset":{"x":0,"y":-80},"anchor":null,"end":null,"points":null,"textAnchor":null,"style":{"color":"#111","lineStyle":"solid","width":"normal","bold":true,"italic":true},"drawOrder":0},{"id":"x28b5ix","kind":"label","text":"$\\varphi_1'$","math":true,"mathBox":{"w":160,"h":80},"align":"parent","owner":"S3","parent":null,"netId":null,"netSide":null,"offset":{"x":0,"y":-80},"anchor":null,"end":null,"points":null,"textAnchor":null,"style":{"color":"#111","lineStyle":"solid","width":"normal","bold":true,"italic":true},"drawOrder":0},{"id":"x2bbn6g","kind":"label","text":"$\\varphi_2$","math":true,"mathBox":{"w":80,"h":80},"align":"parent","owner":"S4","parent":null,"netId":null,"netSide":null,"offset":{"x":0,"y":-80},"anchor":null,"end":null,"points":null,"textAnchor":null,"style":{"color":"#111","lineStyle":"solid","width":"normal","bold":true,"italic":true},"drawOrder":0},{"id":"x2ec2z5","kind":"label","text":"C_{F}","align":"parent","owner":"CF","parent":null,"netId":null,"netSide":null,"offset":{"x":0,"y":-80},"anchor":null,"end":null,"points":null,"textAnchor":null,"style":{"color":"#111","lineStyle":"solid","width":"normal","bold":true,"italic":true},"drawOrder":0},{"id":"x6edohq","kind":"label","text":"V_{IN}","align":"parent","owner":"VIN","parent":null,"netId":null,"netSide":null,"offset":{"x":-120,"y":0},"anchor":null,"end":null,"points":null,"textAnchor":null,"style":{"color":"#111","lineStyle":"solid","width":"normal","bold":true,"italic":true},"drawOrder":0},{"id":"x6xdtnw","kind":"label","text":"V_{OUT}","align":"parent","owner":"VOUT","parent":null,"netId":null,"netSide":null,"offset":{"x":-120,"y":0},"anchor":null,"end":null,"points":null,"textAnchor":null,"style":{"color":"#111","lineStyle":"solid","width":"normal","bold":true,"italic":true},"drawOrder":0},{"id":"xbrse20","kind":"label","text":"C_{CLS}","align":"parent","owner":"CCLS","parent":null,"netId":null,"netSide":null,"offset":{"x":0,"y":-80},"anchor":null,"end":null,"points":null,"textAnchor":null,"style":{"color":"#111","lineStyle":"solid","width":"normal","bold":true,"italic":true},"drawOrder":0},{"id":"xczsr9k","kind":"label","text":"$\\overline{\\varphi_{CLS}}$","math":true,"mathBox":{"w":160,"h":80},"align":"parent","owner":"S5","parent":null,"netId":null,"netSide":null,"offset":{"x":0,"y":-80},"anchor":null,"end":null,"points":null,"textAnchor":null,"style":{"color":"#111","lineStyle":"solid","width":"normal","bold":true,"italic":true},"drawOrder":0},{"id":"xewtb0w","kind":"label","text":"$\\overline{\\varphi_{CLS}}$","math":true,"mathBox":{"w":160,"h":80},"align":"parent","owner":"S6","parent":null,"netId":null,"netSide":null,"offset":{"x":0,"y":-80},"anchor":null,"end":null,"points":null,"textAnchor":null,"style":{"color":"#111","lineStyle":"solid","width":"normal","bold":true,"italic":true},"drawOrder":0},{"id":"xkuw1ix","kind":"label","text":"$\\varphi_{CLS}$","math":true,"mathBox":{"w":160,"h":80},"align":"parent","owner":"S7","parent":null,"netId":null,"netSide":null,"offset":{"x":0,"y":-80},"anchor":null,"end":null,"points":null,"textAnchor":null,"style":{"color":"#111","lineStyle":"solid","width":"normal","bold":true,"italic":true},"drawOrder":0},{"id":"x2hgd53","kind":"label","text":"$\\varphi_1$","math":true,"mathBox":{"w":160,"h":80},"align":"right","owner":null,"parent":null,"netId":null,"netSide":null,"offset":null,"anchor":{"x":-1120,"y":320},"end":null,"points":null,"textAnchor":null,"timing":{"phase":"$\\varphi_{1}$","bits":"1100","slot":6,"arrows":[{"from":{"row":"$\\varphi_{2}$","at":2},"to":{"row":"$\\varphi_{CLS}$","at":3}}],"spans":[{"from":{"row":"$\\varphi_{1}'$","at":2},"to":{"row":"$\\varphi_{1}$","at":2},"text":"$t_\\text{bottom-plate}$"},{"from":{"row":"$\\varphi_{1}$","at":0},"to":{"row":"$\\varphi_{2}$","at":0},"text":"$t_\\text{non-overlap}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{CLS}$","at":4},"text":"$t_\\text{level-shift}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{2}$","at":2},"text":"$t_\\text{estimate}$"}]},"style":{"color":"#111","lineStyle":"solid","width":"normal","bold":true,"italic":true},"drawOrder":0},{"id":"x2igd53","kind":"label","text":"$\\varphi_1'$","math":true,"mathBox":{"w":160,"h":80},"align":"right","owner":null,"parent":null,"netId":null,"netSide":null,"offset":null,"anchor":{"x":-1120,"y":440},"end":null,"points":null,"textAnchor":null,"timing":{"phase":"$\\varphi_{1}'$","bits":"1100","slot":6,"shift":{"fall":-1,"rise":0},"arrows":[{"from":{"row":"$\\varphi_{2}$","at":2},"to":{"row":"$\\varphi_{CLS}$","at":3}}],"spans":[{"from":{"row":"$\\varphi_{1}'$","at":2},"to":{"row":"$\\varphi_{1}$","at":2},"text":"$t_\\text{bottom-plate}$"},{"from":{"row":"$\\varphi_{1}$","at":0},"to":{"row":"$\\varphi_{2}$","at":0},"text":"$t_\\text{non-overlap}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{CLS}$","at":4},"text":"$t_\\text{level-shift}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{2}$","at":2},"text":"$t_\\text{estimate}$"}]},"style":{"color":"#111","lineStyle":"solid","width":"normal","bold":true,"italic":true},"drawOrder":0},{"id":"x2jgd53","kind":"label","text":"$\\varphi_2$","math":true,"mathBox":{"w":160,"h":80},"align":"right","owner":null,"parent":null,"netId":null,"netSide":null,"offset":null,"anchor":{"x":-1120,"y":560},"end":null,"points":null,"textAnchor":null,"timing":{"phase":"$\\varphi_{2}$","bits":"0011","slot":6,"arrows":[{"from":{"row":"$\\varphi_{2}$","at":2},"to":{"row":"$\\varphi_{CLS}$","at":3}}],"spans":[{"from":{"row":"$\\varphi_{1}'$","at":2},"to":{"row":"$\\varphi_{1}$","at":2},"text":"$t_\\text{bottom-plate}$"},{"from":{"row":"$\\varphi_{1}$","at":0},"to":{"row":"$\\varphi_{2}$","at":0},"text":"$t_\\text{non-overlap}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{CLS}$","at":4},"text":"$t_\\text{level-shift}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{2}$","at":2},"text":"$t_\\text{estimate}$"}]},"style":{"color":"#111","lineStyle":"solid","width":"normal","bold":true,"italic":true},"drawOrder":0},{"id":"x2kgd53","kind":"label","text":"$\\varphi_{CLS}$","math":true,"mathBox":{"w":160,"h":80},"align":"right","owner":null,"parent":null,"netId":null,"netSide":null,"offset":null,"anchor":{"x":-1120,"y":680},"end":null,"points":null,"textAnchor":null,"timing":{"phase":"$\\varphi_{CLS}$","bits":"0001","slot":6,"arrows":[{"from":{"row":"$\\varphi_{2}$","at":2},"to":{"row":"$\\varphi_{CLS}$","at":3}}],"spans":[{"from":{"row":"$\\varphi_{1}'$","at":2},"to":{"row":"$\\varphi_{1}$","at":2},"text":"$t_\\text{bottom-plate}$"},{"from":{"row":"$\\varphi_{1}$","at":0},"to":{"row":"$\\varphi_{2}$","at":0},"text":"$t_\\text{non-overlap}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{CLS}$","at":4},"text":"$t_\\text{level-shift}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{2}$","at":2},"text":"$t_\\text{estimate}$"}]},"style":{"color":"#111","lineStyle":"solid","width":"normal","bold":true,"italic":true},"drawOrder":0},{"id":"x2lgd53","kind":"label","text":"$\\overline{\\varphi_{CLS}}$","math":true,"mathBox":{"w":160,"h":80},"align":"right","owner":null,"parent":null,"netId":null,"netSide":null,"offset":null,"anchor":{"x":-1120,"y":800},"end":null,"points":null,"textAnchor":null,"timing":{"phase":"$\\overline{\\varphi_{CLS}}$","slot":6,"arrows":[{"from":{"row":"$\\varphi_{2}$","at":2},"to":{"row":"$\\varphi_{CLS}$","at":3}}],"spans":[{"from":{"row":"$\\varphi_{1}'$","at":2},"to":{"row":"$\\varphi_{1}$","at":2},"text":"$t_\\text{bottom-plate}$"},{"from":{"row":"$\\varphi_{1}$","at":0},"to":{"row":"$\\varphi_{2}$","at":0},"text":"$t_\\text{non-overlap}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{CLS}$","at":4},"text":"$t_\\text{level-shift}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{2}$","at":2},"text":"$t_\\text{estimate}$"}]},"style":{"color":"#111","lineStyle":"solid","width":"normal","bold":true,"italic":true},"drawOrder":0},{"id":"x2mgd55","kind":"arrow","text":"","align":"center","owner":null,"parent":null,"netId":null,"netSide":null,"offset":null,"anchor":{"x":-320,"y":560},"end":{"x":-80,"y":680},"points":[{"x":-320,"y":560},{"x":-80,"y":680}],"curve":true,"textAnchor":{"x":-200,"y":640},"timing":{"phase":"$\\varphi_{2}$","slot":6,"arrows":[{"from":{"row":"$\\varphi_{2}$","at":2},"to":{"row":"$\\varphi_{CLS}$","at":3}}],"spans":[{"from":{"row":"$\\varphi_{1}'$","at":2},"to":{"row":"$\\varphi_{1}$","at":2},"text":"$t_\\text{bottom-plate}$"},{"from":{"row":"$\\varphi_{1}$","at":0},"to":{"row":"$\\varphi_{2}$","at":0},"text":"$t_\\text{non-overlap}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{CLS}$","at":4},"text":"$t_\\text{level-shift}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{2}$","at":2},"text":"$t_\\text{estimate}$"}],"part":"arrow","item":0},"style":{"color":"#111","lineStyle":"solid","width":"thin","bold":true,"italic":true,"arrowhead":"end"},"drawOrder":0},{"id":"x2ngd56","kind":"line","text":"","align":"center","owner":null,"parent":null,"netId":null,"netSide":null,"offset":null,"anchor":{"x":-880,"y":240},"end":{"x":-880,"y":920},"points":[{"x":-880,"y":240},{"x":-880,"y":920}],"textAnchor":{"x":-880,"y":600},"timing":{"phase":"$\\varphi_{1}$","slot":6,"arrows":[{"from":{"row":"$\\varphi_{2}$","at":2},"to":{"row":"$\\varphi_{CLS}$","at":3}}],"spans":[{"from":{"row":"$\\varphi_{1}'$","at":2},"to":{"row":"$\\varphi_{1}$","at":2},"text":"$t_\\text{bottom-plate}$"},{"from":{"row":"$\\varphi_{1}$","at":0},"to":{"row":"$\\varphi_{2}$","at":0},"text":"$t_\\text{non-overlap}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{CLS}$","at":4},"text":"$t_\\text{level-shift}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{2}$","at":2},"text":"$t_\\text{estimate}$"}],"part":"span","item":1},"style":{"color":"#111","lineStyle":"dashed","width":"thin","bold":true,"italic":true,"arrowhead":"none"},"drawOrder":0},{"id":"x2ogd56","kind":"line","text":"","align":"center","owner":null,"parent":null,"netId":null,"netSide":null,"offset":null,"anchor":{"x":-840,"y":240},"end":{"x":-840,"y":920},"points":[{"x":-840,"y":240},{"x":-840,"y":920}],"textAnchor":{"x":-840,"y":600},"timing":{"phase":"$\\varphi_{1}$","slot":6,"arrows":[{"from":{"row":"$\\varphi_{2}$","at":2},"to":{"row":"$\\varphi_{CLS}$","at":3}}],"spans":[{"from":{"row":"$\\varphi_{1}'$","at":2},"to":{"row":"$\\varphi_{1}$","at":2},"text":"$t_\\text{bottom-plate}$"},{"from":{"row":"$\\varphi_{1}$","at":0},"to":{"row":"$\\varphi_{2}$","at":0},"text":"$t_\\text{non-overlap}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{CLS}$","at":4},"text":"$t_\\text{level-shift}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{2}$","at":2},"text":"$t_\\text{estimate}$"}],"part":"span","item":1},"style":{"color":"#111","lineStyle":"dashed","width":"thin","bold":true,"italic":true,"arrowhead":"none"},"drawOrder":0},{"id":"x2pgd56","kind":"line","text":"","align":"center","owner":null,"parent":null,"netId":null,"netSide":null,"offset":null,"anchor":{"x":-400,"y":240},"end":{"x":-400,"y":1040},"points":[{"x":-400,"y":240},{"x":-400,"y":1040}],"textAnchor":{"x":-400,"y":640},"timing":{"phase":"$\\varphi_{1}'$","slot":6,"arrows":[{"from":{"row":"$\\varphi_{2}$","at":2},"to":{"row":"$\\varphi_{CLS}$","at":3}}],"spans":[{"from":{"row":"$\\varphi_{1}'$","at":2},"to":{"row":"$\\varphi_{1}$","at":2},"text":"$t_\\text{bottom-plate}$"},{"from":{"row":"$\\varphi_{1}$","at":0},"to":{"row":"$\\varphi_{2}$","at":0},"text":"$t_\\text{non-overlap}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{CLS}$","at":4},"text":"$t_\\text{level-shift}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{2}$","at":2},"text":"$t_\\text{estimate}$"}],"part":"span","item":0},"style":{"color":"#111","lineStyle":"dashed","width":"thin","bold":true,"italic":true,"arrowhead":"none"},"drawOrder":0},{"id":"x2qgd56","kind":"line","text":"","align":"center","owner":null,"parent":null,"netId":null,"netSide":null,"offset":null,"anchor":{"x":-360,"y":240},"end":{"x":-360,"y":1040},"points":[{"x":-360,"y":240},{"x":-360,"y":1040}],"textAnchor":{"x":-360,"y":640},"timing":{"phase":"$\\varphi_{1}'$","slot":6,"arrows":[{"from":{"row":"$\\varphi_{2}$","at":2},"to":{"row":"$\\varphi_{CLS}$","at":3}}],"spans":[{"from":{"row":"$\\varphi_{1}'$","at":2},"to":{"row":"$\\varphi_{1}$","at":2},"text":"$t_\\text{bottom-plate}$"},{"from":{"row":"$\\varphi_{1}$","at":0},"to":{"row":"$\\varphi_{2}$","at":0},"text":"$t_\\text{non-overlap}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{CLS}$","at":4},"text":"$t_\\text{level-shift}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{2}$","at":2},"text":"$t_\\text{estimate}$"}],"part":"span","item":0},"style":{"color":"#111","lineStyle":"dashed","width":"thin","bold":true,"italic":true,"arrowhead":"none"},"drawOrder":0},{"id":"x2rgd56","kind":"line","text":"","align":"center","owner":null,"parent":null,"netId":null,"netSide":null,"offset":null,"anchor":{"x":-320,"y":240},"end":{"x":-320,"y":920},"points":[{"x":-320,"y":240},{"x":-320,"y":920}],"textAnchor":{"x":-320,"y":600},"timing":{"phase":"$\\varphi_{CLS}$","slot":6,"arrows":[{"from":{"row":"$\\varphi_{2}$","at":2},"to":{"row":"$\\varphi_{CLS}$","at":3}}],"spans":[{"from":{"row":"$\\varphi_{1}'$","at":2},"to":{"row":"$\\varphi_{1}$","at":2},"text":"$t_\\text{bottom-plate}$"},{"from":{"row":"$\\varphi_{1}$","at":0},"to":{"row":"$\\varphi_{2}$","at":0},"text":"$t_\\text{non-overlap}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{CLS}$","at":4},"text":"$t_\\text{level-shift}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{2}$","at":2},"text":"$t_\\text{estimate}$"}],"part":"span","item":3},"style":{"color":"#111","lineStyle":"dashed","width":"thin","bold":true,"italic":true,"arrowhead":"none"},"drawOrder":0},{"id":"x2sgd56","kind":"line","text":"","align":"center","owner":null,"parent":null,"netId":null,"netSide":null,"offset":null,"anchor":{"x":-80,"y":240},"end":{"x":-80,"y":920},"points":[{"x":-80,"y":240},{"x":-80,"y":920}],"textAnchor":{"x":-80,"y":600},"timing":{"phase":"$\\varphi_{CLS}$","slot":6,"arrows":[{"from":{"row":"$\\varphi_{2}$","at":2},"to":{"row":"$\\varphi_{CLS}$","at":3}}],"spans":[{"from":{"row":"$\\varphi_{1}'$","at":2},"to":{"row":"$\\varphi_{1}$","at":2},"text":"$t_\\text{bottom-plate}$"},{"from":{"row":"$\\varphi_{1}$","at":0},"to":{"row":"$\\varphi_{2}$","at":0},"text":"$t_\\text{non-overlap}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{CLS}$","at":4},"text":"$t_\\text{level-shift}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{2}$","at":2},"text":"$t_\\text{estimate}$"}],"part":"span","item":3},"style":{"color":"#111","lineStyle":"dashed","width":"thin","bold":true,"italic":true,"arrowhead":"none"},"drawOrder":0},{"id":"x2tgd56","kind":"line","text":"","align":"center","owner":null,"parent":null,"netId":null,"netSide":null,"offset":null,"anchor":{"x":-80,"y":240},"end":{"x":-80,"y":920},"points":[{"x":-80,"y":240},{"x":-80,"y":920}],"textAnchor":{"x":-80,"y":600},"timing":{"phase":"$\\varphi_{CLS}$","slot":6,"arrows":[{"from":{"row":"$\\varphi_{2}$","at":2},"to":{"row":"$\\varphi_{CLS}$","at":3}}],"spans":[{"from":{"row":"$\\varphi_{1}'$","at":2},"to":{"row":"$\\varphi_{1}$","at":2},"text":"$t_\\text{bottom-plate}$"},{"from":{"row":"$\\varphi_{1}$","at":0},"to":{"row":"$\\varphi_{2}$","at":0},"text":"$t_\\text{non-overlap}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{CLS}$","at":4},"text":"$t_\\text{level-shift}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{2}$","at":2},"text":"$t_\\text{estimate}$"}],"part":"span","item":2},"style":{"color":"#111","lineStyle":"dashed","width":"thin","bold":true,"italic":true,"arrowhead":"none"},"drawOrder":0},{"id":"x2ugd56","kind":"line","text":"","align":"center","owner":null,"parent":null,"netId":null,"netSide":null,"offset":null,"anchor":{"x":160,"y":240},"end":{"x":160,"y":920},"points":[{"x":160,"y":240},{"x":160,"y":920}],"textAnchor":{"x":160,"y":600},"timing":{"phase":"$\\varphi_{CLS}$","slot":6,"arrows":[{"from":{"row":"$\\varphi_{2}$","at":2},"to":{"row":"$\\varphi_{CLS}$","at":3}}],"spans":[{"from":{"row":"$\\varphi_{1}'$","at":2},"to":{"row":"$\\varphi_{1}$","at":2},"text":"$t_\\text{bottom-plate}$"},{"from":{"row":"$\\varphi_{1}$","at":0},"to":{"row":"$\\varphi_{2}$","at":0},"text":"$t_\\text{non-overlap}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{CLS}$","at":4},"text":"$t_\\text{level-shift}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{2}$","at":2},"text":"$t_\\text{estimate}$"}],"part":"span","item":2},"style":{"color":"#111","lineStyle":"dashed","width":"thin","bold":true,"italic":true,"arrowhead":"none"},"drawOrder":0},{"id":"x2vgd56","kind":"line","text":"","align":"center","owner":null,"parent":null,"netId":null,"netSide":null,"offset":null,"anchor":{"x":-960,"y":920},"end":{"x":-880,"y":920},"points":[{"x":-960,"y":920},{"x":-880,"y":920}],"textAnchor":{"x":-920,"y":920},"timing":{"phase":"$\\varphi_{1}$","slot":6,"arrows":[{"from":{"row":"$\\varphi_{2}$","at":2},"to":{"row":"$\\varphi_{CLS}$","at":3}}],"spans":[{"from":{"row":"$\\varphi_{1}'$","at":2},"to":{"row":"$\\varphi_{1}$","at":2},"text":"$t_\\text{bottom-plate}$"},{"from":{"row":"$\\varphi_{1}$","at":0},"to":{"row":"$\\varphi_{2}$","at":0},"text":"$t_\\text{non-overlap}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{CLS}$","at":4},"text":"$t_\\text{level-shift}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{2}$","at":2},"text":"$t_\\text{estimate}$"}],"part":"span","item":1},"style":{"color":"#111","lineStyle":"solid","width":"thin","bold":true,"italic":true,"arrowhead":"end"},"drawOrder":0},{"id":"x2wgd56","kind":"line","text":"","align":"center","owner":null,"parent":null,"netId":null,"netSide":null,"offset":null,"anchor":{"x":-760,"y":920},"end":{"x":-840,"y":920},"points":[{"x":-760,"y":920},{"x":-840,"y":920}],"textAnchor":{"x":-800,"y":920},"timing":{"phase":"$\\varphi_{1}$","slot":6,"arrows":[{"from":{"row":"$\\varphi_{2}$","at":2},"to":{"row":"$\\varphi_{CLS}$","at":3}}],"spans":[{"from":{"row":"$\\varphi_{1}'$","at":2},"to":{"row":"$\\varphi_{1}$","at":2},"text":"$t_\\text{bottom-plate}$"},{"from":{"row":"$\\varphi_{1}$","at":0},"to":{"row":"$\\varphi_{2}$","at":0},"text":"$t_\\text{non-overlap}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{CLS}$","at":4},"text":"$t_\\text{level-shift}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{2}$","at":2},"text":"$t_\\text{estimate}$"}],"part":"span","item":1},"style":{"color":"#111","lineStyle":"solid","width":"thin","bold":true,"italic":true,"arrowhead":"end"},"drawOrder":0},{"id":"x2xgd56","kind":"label","text":"$t_\\text{non-overlap}$","math":true,"mathBox":{"w":240,"h":80},"align":"right","owner":null,"parent":null,"netId":null,"netSide":null,"offset":null,"anchor":{"x":-1080,"y":920},"end":null,"points":null,"textAnchor":null,"timing":{"phase":"$\\varphi_{1}$","slot":6,"arrows":[{"from":{"row":"$\\varphi_{2}$","at":2},"to":{"row":"$\\varphi_{CLS}$","at":3}}],"spans":[{"from":{"row":"$\\varphi_{1}'$","at":2},"to":{"row":"$\\varphi_{1}$","at":2},"text":"$t_\\text{bottom-plate}$"},{"from":{"row":"$\\varphi_{1}$","at":0},"to":{"row":"$\\varphi_{2}$","at":0},"text":"$t_\\text{non-overlap}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{CLS}$","at":4},"text":"$t_\\text{level-shift}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{2}$","at":2},"text":"$t_\\text{estimate}$"}],"part":"note","item":1},"style":{"color":"#111","lineStyle":"solid","width":"normal","bold":true,"italic":true},"drawOrder":0},{"id":"x2ygd56","kind":"line","text":"","align":"center","owner":null,"parent":null,"netId":null,"netSide":null,"offset":null,"anchor":{"x":-480,"y":1040},"end":{"x":-400,"y":1040},"points":[{"x":-480,"y":1040},{"x":-400,"y":1040}],"textAnchor":{"x":-440,"y":1040},"timing":{"phase":"$\\varphi_{1}'$","slot":6,"arrows":[{"from":{"row":"$\\varphi_{2}$","at":2},"to":{"row":"$\\varphi_{CLS}$","at":3}}],"spans":[{"from":{"row":"$\\varphi_{1}'$","at":2},"to":{"row":"$\\varphi_{1}$","at":2},"text":"$t_\\text{bottom-plate}$"},{"from":{"row":"$\\varphi_{1}$","at":0},"to":{"row":"$\\varphi_{2}$","at":0},"text":"$t_\\text{non-overlap}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{CLS}$","at":4},"text":"$t_\\text{level-shift}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{2}$","at":2},"text":"$t_\\text{estimate}$"}],"part":"span","item":0},"style":{"color":"#111","lineStyle":"solid","width":"thin","bold":true,"italic":true,"arrowhead":"end"},"drawOrder":0},{"id":"x2zgd56","kind":"line","text":"","align":"center","owner":null,"parent":null,"netId":null,"netSide":null,"offset":null,"anchor":{"x":-280,"y":1040},"end":{"x":-360,"y":1040},"points":[{"x":-280,"y":1040},{"x":-360,"y":1040}],"textAnchor":{"x":-320,"y":1040},"timing":{"phase":"$\\varphi_{1}'$","slot":6,"arrows":[{"from":{"row":"$\\varphi_{2}$","at":2},"to":{"row":"$\\varphi_{CLS}$","at":3}}],"spans":[{"from":{"row":"$\\varphi_{1}'$","at":2},"to":{"row":"$\\varphi_{1}$","at":2},"text":"$t_\\text{bottom-plate}$"},{"from":{"row":"$\\varphi_{1}$","at":0},"to":{"row":"$\\varphi_{2}$","at":0},"text":"$t_\\text{non-overlap}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{CLS}$","at":4},"text":"$t_\\text{level-shift}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{2}$","at":2},"text":"$t_\\text{estimate}$"}],"part":"span","item":0},"style":{"color":"#111","lineStyle":"solid","width":"thin","bold":true,"italic":true,"arrowhead":"end"},"drawOrder":0},{"id":"x30gd56","kind":"label","text":"$t_\\text{bottom-plate}$","math":true,"mathBox":{"w":320,"h":80},"align":"right","owner":null,"parent":null,"netId":null,"netSide":null,"offset":null,"anchor":{"x":-640,"y":1040},"end":null,"points":null,"textAnchor":null,"timing":{"phase":"$\\varphi_{1}'$","slot":6,"arrows":[{"from":{"row":"$\\varphi_{2}$","at":2},"to":{"row":"$\\varphi_{CLS}$","at":3}}],"spans":[{"from":{"row":"$\\varphi_{1}'$","at":2},"to":{"row":"$\\varphi_{1}$","at":2},"text":"$t_\\text{bottom-plate}$"},{"from":{"row":"$\\varphi_{1}$","at":0},"to":{"row":"$\\varphi_{2}$","at":0},"text":"$t_\\text{non-overlap}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{CLS}$","at":4},"text":"$t_\\text{level-shift}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{2}$","at":2},"text":"$t_\\text{estimate}$"}],"part":"note","item":0},"style":{"color":"#111","lineStyle":"solid","width":"normal","bold":true,"italic":true},"drawOrder":0},{"id":"x31gd56","kind":"line","text":"","align":"center","owner":null,"parent":null,"netId":null,"netSide":null,"offset":null,"anchor":{"x":-320,"y":920},"end":{"x":-80,"y":920},"points":[{"x":-320,"y":920},{"x":-80,"y":920}],"textAnchor":{"x":-200,"y":920},"timing":{"phase":"$\\varphi_{CLS}$","slot":6,"arrows":[{"from":{"row":"$\\varphi_{2}$","at":2},"to":{"row":"$\\varphi_{CLS}$","at":3}}],"spans":[{"from":{"row":"$\\varphi_{1}'$","at":2},"to":{"row":"$\\varphi_{1}$","at":2},"text":"$t_\\text{bottom-plate}$"},{"from":{"row":"$\\varphi_{1}$","at":0},"to":{"row":"$\\varphi_{2}$","at":0},"text":"$t_\\text{non-overlap}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{CLS}$","at":4},"text":"$t_\\text{level-shift}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{2}$","at":2},"text":"$t_\\text{estimate}$"}],"part":"span","item":3},"style":{"color":"#111","lineStyle":"solid","width":"thin","bold":true,"italic":true,"arrowhead":"both"},"drawOrder":0},{"id":"x32gd56","kind":"label","text":"$t_\\text{estimate}$","math":true,"mathBox":{"w":160,"h":80},"align":"center","owner":null,"parent":null,"netId":null,"netSide":null,"offset":null,"anchor":{"x":-200,"y":960},"end":null,"points":null,"textAnchor":null,"timing":{"phase":"$\\varphi_{CLS}$","slot":6,"arrows":[{"from":{"row":"$\\varphi_{2}$","at":2},"to":{"row":"$\\varphi_{CLS}$","at":3}}],"spans":[{"from":{"row":"$\\varphi_{1}'$","at":2},"to":{"row":"$\\varphi_{1}$","at":2},"text":"$t_\\text{bottom-plate}$"},{"from":{"row":"$\\varphi_{1}$","at":0},"to":{"row":"$\\varphi_{2}$","at":0},"text":"$t_\\text{non-overlap}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{CLS}$","at":4},"text":"$t_\\text{level-shift}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{2}$","at":2},"text":"$t_\\text{estimate}$"}],"part":"note","item":3},"style":{"color":"#111","lineStyle":"solid","width":"normal","bold":true,"italic":true},"drawOrder":0},{"id":"x33gd56","kind":"line","text":"","align":"center","owner":null,"parent":null,"netId":null,"netSide":null,"offset":null,"anchor":{"x":-80,"y":920},"end":{"x":160,"y":920},"points":[{"x":-80,"y":920},{"x":160,"y":920}],"textAnchor":{"x":40,"y":920},"timing":{"phase":"$\\varphi_{CLS}$","slot":6,"arrows":[{"from":{"row":"$\\varphi_{2}$","at":2},"to":{"row":"$\\varphi_{CLS}$","at":3}}],"spans":[{"from":{"row":"$\\varphi_{1}'$","at":2},"to":{"row":"$\\varphi_{1}$","at":2},"text":"$t_\\text{bottom-plate}$"},{"from":{"row":"$\\varphi_{1}$","at":0},"to":{"row":"$\\varphi_{2}$","at":0},"text":"$t_\\text{non-overlap}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{CLS}$","at":4},"text":"$t_\\text{level-shift}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{2}$","at":2},"text":"$t_\\text{estimate}$"}],"part":"span","item":2},"style":{"color":"#111","lineStyle":"solid","width":"thin","bold":true,"italic":true,"arrowhead":"both"},"drawOrder":0},{"id":"x34gd56","kind":"label","text":"$t_\\text{level-shift}$","math":true,"mathBox":{"w":240,"h":80},"align":"center","owner":null,"parent":null,"netId":null,"netSide":null,"offset":null,"anchor":{"x":40,"y":960},"end":null,"points":null,"textAnchor":null,"timing":{"phase":"$\\varphi_{CLS}$","slot":6,"arrows":[{"from":{"row":"$\\varphi_{2}$","at":2},"to":{"row":"$\\varphi_{CLS}$","at":3}}],"spans":[{"from":{"row":"$\\varphi_{1}'$","at":2},"to":{"row":"$\\varphi_{1}$","at":2},"text":"$t_\\text{bottom-plate}$"},{"from":{"row":"$\\varphi_{1}$","at":0},"to":{"row":"$\\varphi_{2}$","at":0},"text":"$t_\\text{non-overlap}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{CLS}$","at":4},"text":"$t_\\text{level-shift}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{2}$","at":2},"text":"$t_\\text{estimate}$"}],"part":"note","item":2},"style":{"color":"#111","lineStyle":"solid","width":"normal","bold":true,"italic":true},"drawOrder":0},{"id":"x35gd57","kind":"line","text":"","align":"center","owner":null,"parent":null,"netId":null,"netSide":null,"offset":null,"anchor":{"x":-1000,"y":360},"end":{"x":320,"y":280},"points":[{"x":-1000,"y":360},{"x":-840,"y":360},{"x":-840,"y":280},{"x":-360,"y":280},{"x":-360,"y":360},{"x":200,"y":360},{"x":200,"y":280},{"x":320,"y":280}],"textAnchor":{"x":-320,"y":320},"timing":{"phase":"$\\varphi_{1}$","slot":6,"arrows":[{"from":{"row":"$\\varphi_{2}$","at":2},"to":{"row":"$\\varphi_{CLS}$","at":3}}],"spans":[{"from":{"row":"$\\varphi_{1}'$","at":2},"to":{"row":"$\\varphi_{1}$","at":2},"text":"$t_\\text{bottom-plate}$"},{"from":{"row":"$\\varphi_{1}$","at":0},"to":{"row":"$\\varphi_{2}$","at":0},"text":"$t_\\text{non-overlap}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{CLS}$","at":4},"text":"$t_\\text{level-shift}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{2}$","at":2},"text":"$t_\\text{estimate}$"}]},"style":{"color":"#111","lineStyle":"solid","width":"normal","bold":true,"italic":true,"arrowhead":"none"},"drawOrder":0},{"id":"x36gd57","kind":"line","text":"","align":"center","owner":null,"parent":null,"netId":null,"netSide":null,"offset":null,"anchor":{"x":-1000,"y":480},"end":{"x":320,"y":400},"points":[{"x":-1000,"y":480},{"x":-840,"y":480},{"x":-840,"y":400},{"x":-400,"y":400},{"x":-400,"y":480},{"x":200,"y":480},{"x":200,"y":400},{"x":320,"y":400}],"textAnchor":{"x":-320,"y":440},"timing":{"phase":"$\\varphi_{1}'$","slot":6,"arrows":[{"from":{"row":"$\\varphi_{2}$","at":2},"to":{"row":"$\\varphi_{CLS}$","at":3}}],"spans":[{"from":{"row":"$\\varphi_{1}'$","at":2},"to":{"row":"$\\varphi_{1}$","at":2},"text":"$t_\\text{bottom-plate}$"},{"from":{"row":"$\\varphi_{1}$","at":0},"to":{"row":"$\\varphi_{2}$","at":0},"text":"$t_\\text{non-overlap}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{CLS}$","at":4},"text":"$t_\\text{level-shift}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{2}$","at":2},"text":"$t_\\text{estimate}$"}]},"style":{"color":"#111","lineStyle":"solid","width":"normal","bold":true,"italic":true,"arrowhead":"none"},"drawOrder":0},{"id":"x37gd58","kind":"line","text":"","align":"center","owner":null,"parent":null,"netId":null,"netSide":null,"offset":null,"anchor":{"x":-1000,"y":520},"end":{"x":320,"y":600},"points":[{"x":-1000,"y":520},{"x":-880,"y":520},{"x":-880,"y":600},{"x":-320,"y":600},{"x":-320,"y":520},{"x":160,"y":520},{"x":160,"y":600},{"x":320,"y":600}],"textAnchor":{"x":-320,"y":560},"timing":{"phase":"$\\varphi_{2}$","slot":6,"arrows":[{"from":{"row":"$\\varphi_{2}$","at":2},"to":{"row":"$\\varphi_{CLS}$","at":3}}],"spans":[{"from":{"row":"$\\varphi_{1}'$","at":2},"to":{"row":"$\\varphi_{1}$","at":2},"text":"$t_\\text{bottom-plate}$"},{"from":{"row":"$\\varphi_{1}$","at":0},"to":{"row":"$\\varphi_{2}$","at":0},"text":"$t_\\text{non-overlap}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{CLS}$","at":4},"text":"$t_\\text{level-shift}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{2}$","at":2},"text":"$t_\\text{estimate}$"}]},"style":{"color":"#111","lineStyle":"solid","width":"normal","bold":true,"italic":true,"arrowhead":"none"},"drawOrder":0},{"id":"x38gd58","kind":"line","text":"","align":"center","owner":null,"parent":null,"netId":null,"netSide":null,"offset":null,"anchor":{"x":-1000,"y":640},"end":{"x":320,"y":720},"points":[{"x":-1000,"y":640},{"x":-880,"y":640},{"x":-880,"y":720},{"x":-80,"y":720},{"x":-80,"y":640},{"x":160,"y":640},{"x":160,"y":720},{"x":320,"y":720}],"textAnchor":{"x":-320,"y":680},"timing":{"phase":"$\\varphi_{CLS}$","slot":6,"arrows":[{"from":{"row":"$\\varphi_{2}$","at":2},"to":{"row":"$\\varphi_{CLS}$","at":3}}],"spans":[{"from":{"row":"$\\varphi_{1}'$","at":2},"to":{"row":"$\\varphi_{1}$","at":2},"text":"$t_\\text{bottom-plate}$"},{"from":{"row":"$\\varphi_{1}$","at":0},"to":{"row":"$\\varphi_{2}$","at":0},"text":"$t_\\text{non-overlap}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{CLS}$","at":4},"text":"$t_\\text{level-shift}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{2}$","at":2},"text":"$t_\\text{estimate}$"}]},"style":{"color":"#111","lineStyle":"solid","width":"normal","bold":true,"italic":true,"arrowhead":"none"},"drawOrder":0},{"id":"x39gd58","kind":"line","text":"","align":"center","owner":null,"parent":null,"netId":null,"netSide":null,"offset":null,"anchor":{"x":-1000,"y":840},"end":{"x":320,"y":760},"points":[{"x":-1000,"y":840},{"x":-880,"y":840},{"x":-880,"y":760},{"x":-80,"y":760},{"x":-80,"y":840},{"x":160,"y":840},{"x":160,"y":760},{"x":320,"y":760}],"textAnchor":{"x":-320,"y":800},"timing":{"phase":"$\\overline{\\varphi_{CLS}}$","slot":6,"arrows":[{"from":{"row":"$\\varphi_{2}$","at":2},"to":{"row":"$\\varphi_{CLS}$","at":3}}],"spans":[{"from":{"row":"$\\varphi_{1}'$","at":2},"to":{"row":"$\\varphi_{1}$","at":2},"text":"$t_\\text{bottom-plate}$"},{"from":{"row":"$\\varphi_{1}$","at":0},"to":{"row":"$\\varphi_{2}$","at":0},"text":"$t_\\text{non-overlap}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{CLS}$","at":4},"text":"$t_\\text{level-shift}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{2}$","at":2},"text":"$t_\\text{estimate}$"}]},"style":{"color":"#111","lineStyle":"solid","width":"normal","bold":true,"italic":true,"arrowhead":"none"},"drawOrder":0},{"id":"x3kgp8k","kind":"label","text":"\\text{Switches} & \\text{Capacitors} & \\text{Phase} & \\text{RMS} & \\text{Density}\n\\hline\n\\text{S1, S3} & C_{S} & \\varphi_1,\\ \\varphi_1',\\ \\overline{\\varphi_{CLS}} & \\text{140.6 µV} & \\text{132.9 nV}/\\sqrt{\\mathrm{Hz}}\n\\text{S2, S4} & C_{S} & \\varphi_2,\\ \\overline{\\varphi_{CLS}} & \\text{70.7 µV} & \\text{66.8 nV}/\\sqrt{\\mathrm{Hz}}\n\\text{S5, S6} & C_{F},\\ C_{CLS} & \\varphi_2,\\ \\overline{\\varphi_{CLS}} & \\text{52.82 µV} & \\text{49.91 nV}/\\sqrt{\\mathrm{Hz}}\n\\text{S2, S4} & C_{S} & \\varphi_2,\\ \\varphi_{CLS} & \\text{125 µV} & \\text{118.1 nV}/\\sqrt{\\mathrm{Hz}}\n\\text{S7} & C_{F},\\ C_{CLS} & \\varphi_2,\\ \\varphi_{CLS} & \\text{11.67 µV} & \\text{11.03 nV}/\\sqrt{\\mathrm{Hz}}\n\\hline\n\\text{Total} &  &  & \\text{208.2 µV} & \\text{196.7 nV}/\\sqrt{\\mathrm{Hz}}\n\\text{At } T = \\text{85 °C},\\ f_{s} = \\text{2.24 MHz},\\ A_{OTA} = 40,\\ C_{CLS} = \\text{150 fF},\\ C_{F} = \\text{2 pF},\\ C_{S} = \\text{250 fF}","math":true,"mathBox":{"w":1760,"h":720},"align":"left","owner":null,"parent":null,"netId":null,"netSide":null,"offset":null,"anchor":{"x":1680,"y":-240},"end":null,"points":null,"textAnchor":null,"figure":{"id":"T1","kind":"noise","source":"switched-cap","placed":{"x":840,"y":-640}},"columns":"lllrr","style":{"color":"#111","lineStyle":"solid","width":"normal","bold":true,"italic":true},"drawOrder":0},{"id":"x4ggx6h","kind":"box","text":"","align":"center","owner":null,"parent":null,"netId":null,"netSide":null,"offset":null,"anchor":{"x":400,"y":280},"end":{"x":1720,"y":960},"points":null,"textAnchor":{"x":1080,"y":640},"plot":{"kind":"response","axis":"normalized","range":{"low":-4,"high":-0.3010299956639812},"traces":[{"label":"\\frac{V_{OUT}}{V_{IN}}","color":"#346dd8","points":[{"f":0.0001,"db":45.35},{"f":0.000105925,"db":44.92},{"f":0.000112202,"db":44.47},{"f":0.00011885,"db":44.02},{"f":0.000125893,"db":43.57},{"f":0.000133352,"db":43.11},{"f":0.000141254,"db":42.64},{"f":0.000149624,"db":42.18},{"f":0.000158489,"db":41.71},{"f":0.00016788,"db":41.23},{"f":0.000177828,"db":40.76},{"f":0.000188365,"db":40.28},{"f":0.000199526,"db":39.8},{"f":0.000211349,"db":39.31},{"f":0.000223872,"db":38.83},{"f":0.000237137,"db":38.34},{"f":0.000251189,"db":37.86},{"f":0.000266073,"db":37.37},{"f":0.000281838,"db":36.88},{"f":0.000298538,"db":36.38},{"f":0.000316228,"db":35.89},{"f":0.000334965,"db":35.4},{"f":0.000354813,"db":34.91},{"f":0.000375837,"db":34.41},{"f":0.000398107,"db":33.92},{"f":0.000421697,"db":33.42},{"f":0.000446684,"db":32.92},{"f":0.000473151,"db":32.43},{"f":0.000501187,"db":31.93},{"f":0.000530884,"db":31.43},{"f":0.000562341,"db":30.94},{"f":0.000595662,"db":30.44},{"f":0.000630957,"db":29.94},{"f":0.000668344,"db":29.44},{"f":0.000707946,"db":28.94},{"f":0.000749894,"db":28.45},{"f":0.000794328,"db":27.95},{"f":0.000841395,"db":27.45},{"f":0.000891251,"db":26.95},{"f":0.000944061,"db":26.45},{"f":0.001,"db":25.95},{"f":0.00105925,"db":25.45},{"f":0.00112202,"db":24.95},{"f":0.0011885,"db":24.45},{"f":0.00125893,"db":23.95},{"f":0.00133352,"db":23.45},{"f":0.00141254,"db":22.95},{"f":0.00149624,"db":22.45},{"f":0.00158489,"db":21.95},{"f":0.0016788,"db":21.45},{"f":0.00177828,"db":20.95},{"f":0.00188365,"db":20.45},{"f":0.00199526,"db":19.96},{"f":0.00211349,"db":19.46},{"f":0.00223872,"db":18.96},{"f":0.00237137,"db":18.46},{"f":0.00251189,"db":17.96},{"f":0.00266073,"db":17.46},{"f":0.00281838,"db":16.96},{"f":0.00298538,"db":16.46},{"f":0.00316228,"db":15.96},{"f":0.00334965,"db":15.46},{"f":0.00354813,"db":14.96},{"f":0.00375837,"db":14.46},{"f":0.00398107,"db":13.96},{"f":0.00421697,"db":13.46},{"f":0.00446684,"db":12.96},{"f":0.00473151,"db":12.46},{"f":0.00501187,"db":11.96},{"f":0.00530884,"db":11.46},{"f":0.00562341,"db":10.96},{"f":0.00595662,"db":10.46},{"f":0.00630957,"db":9.957},{"f":0.00668344,"db":9.457},{"f":0.00707946,"db":8.957},{"f":0.00749894,"db":8.457},{"f":0.00794328,"db":7.957},{"f":0.00841395,"db":7.458},{"f":0.00891251,"db":6.958},{"f":0.00944061,"db":6.458},{"f":0.01,"db":5.958},{"f":0.0105925,"db":5.458},{"f":0.0112202,"db":4.958},{"f":0.011885,"db":4.459},{"f":0.0125893,"db":3.959},{"f":0.0133352,"db":3.459},{"f":0.0141254,"db":2.96},{"f":0.0149624,"db":2.46},{"f":0.0158489,"db":1.96},{"f":0.016788,"db":1.461},{"f":0.0177828,"db":0.9612},{"f":0.0188365,"db":0.4617},{"f":0.0199526,"db":-0.03763},{"f":0.0211349,"db":-0.5369},{"f":0.0223872,"db":-1.036},{"f":0.0237137,"db":-1.535},{"f":0.0251189,"db":-2.034},{"f":0.0266073,"db":-2.533},{"f":0.0281838,"db":-3.032},{"f":0.0298538,"db":-3.531},{"f":0.0316228,"db":-4.029},{"f":0.0334965,"db":-4.527},{"f":0.0354813,"db":-5.025},{"f":0.0375837,"db":-5.523},{"f":0.0398107,"db":-6.021},{"f":0.0421697,"db":-6.518},{"f":0.0446684,"db":-7.015},{"f":0.0473151,"db":-7.511},{"f":0.0501187,"db":-8.007},{"f":0.0530884,"db":-8.503},{"f":0.0562341,"db":-8.998},{"f":0.0595662,"db":-9.493},{"f":0.0630957,"db":-9.986},{"f":0.0668344,"db":-10.48},{"f":0.0707946,"db":-10.97},{"f":0.0749894,"db":-11.46},{"f":0.0794328,"db":-11.95},{"f":0.0841395,"db":-12.44},{"f":0.0891251,"db":-12.93},{"f":0.0944061,"db":-13.42},{"f":0.1,"db":-13.9},{"f":0.105925,"db":-14.38},{"f":0.112202,"db":-14.86},{"f":0.11885,"db":-15.34},{"f":0.125893,"db":-15.82},{"f":0.133352,"db":-16.29},{"f":0.141254,"db":-16.76},{"f":0.149624,"db":-17.22},{"f":0.158489,"db":-17.68},{"f":0.16788,"db":-18.14},{"f":0.177828,"db":-18.59},{"f":0.188365,"db":-19.03},{"f":0.199526,"db":-19.47},{"f":0.211349,"db":-19.9},{"f":0.223872,"db":-20.32},{"f":0.237137,"db":-20.72},{"f":0.251189,"db":-21.12},{"f":0.266073,"db":-21.51},{"f":0.281838,"db":-21.88},{"f":0.298538,"db":-22.23},{"f":0.316228,"db":-22.56},{"f":0.334965,"db":-22.88},{"f":0.354813,"db":-23.16},{"f":0.375837,"db":-23.42},{"f":0.398107,"db":-23.65},{"f":0.421697,"db":-23.83},{"f":0.446684,"db":-23.98},{"f":0.473151,"db":-24.07},{"f":0.5,"db":-24.1}]}]},"figure":{"id":"F1","kind":"plot","source":"switched-cap","key":"response::","placed":{"x":400,"y":280}},"style":{"color":"#111","lineStyle":"solid","width":"normal","bold":true,"italic":true},"drawOrder":0},{"id":"xuhr9jy","kind":"box","text":"","align":"center","owner":null,"parent":null,"netId":null,"netSide":null,"offset":null,"anchor":{"x":1960,"y":240},"end":{"x":2240,"y":600},"points":null,"textAnchor":{"x":2000,"y":280},"table":{"parts":null},"figure":{"id":"T2","kind":"table","source":"sizing","placed":{"x":1960,"y":240}},"style":{"color":"#111","lineStyle":"solid","width":"normal","bold":true,"italic":true},"drawOrder":0},{"id":"x1mjhip","kind":"label","text":"$\\frac{V_{OUT}}{V_{IN}}$","math":true,"mathBox":{"w":160,"h":160},"align":"left","owner":null,"role":"plot-legend","parent":"x4ggx6h","netId":null,"netSide":null,"offset":null,"anchor":{"x":1800,"y":360},"end":null,"points":null,"textAnchor":null,"style":{"color":"#346dd8","lineStyle":"solid","width":"normal","bold":true,"italic":true},"drawOrder":0}],"netNameWarnings":[],"suppressedJunctions":[],"beats":[{"id":"b1","name":"$\\varphi_1,\\ \\varphi_1',\\ \\overline{\\varphi_{CLS}}$","dim":["S2","S4","GROUND1","S7"],"switches":{"$\\varphi_{1}$":"closed","$\\varphi_{1}'$":"closed","$\\overline{\\varphi_{CLS}}$":"closed"}},{"id":"b2","name":"$\\varphi_2,\\ \\overline{\\varphi_{CLS}}$","show":["S2","S4","GROUND1"],"dim":["S1","S3","GROUND2","VIN"],"switches":{"$\\varphi_{1}$":"open","$\\varphi_{2}$":"closed","$\\varphi_{1}'$":"open"}},{"id":"b3","name":"$\\varphi_2,\\ \\varphi_{CLS}$","show":["S7"],"dim":["S5","S6","GROUND4"],"switches":{"$\\overline{\\varphi_{CLS}}$":"open","$\\varphi_{CLS}$":"closed"}}],"timing":{"slot":6,"arrows":[{"from":{"row":"$\\varphi_{2}$","at":2},"to":{"row":"$\\varphi_{CLS}$","at":3}}],"spans":[{"from":{"row":"$\\varphi_{1}'$","at":2},"to":{"row":"$\\varphi_{1}$","at":2},"text":"$t_\\text{bottom-plate}$"},{"from":{"row":"$\\varphi_{1}$","at":0},"to":{"row":"$\\varphi_{2}$","at":0},"text":"$t_\\text{non-overlap}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{CLS}$","at":4},"text":"$t_\\text{level-shift}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{2}$","at":2},"text":"$t_\\text{estimate}$"}],"rows":[{"source":"$\\varphi_1$","phase":"$\\varphi_{1}$","bits":"1100"},{"source":"$\\varphi_1'$","phase":"$\\varphi_{1}'$","bits":"1100","shift":{"fall":-1,"rise":0}},{"source":"$\\varphi_2$","phase":"$\\varphi_{2}$","bits":"0011"},{"source":"$\\varphi_{CLS}$","phase":"$\\varphi_{CLS}$","bits":"0001"},{"source":"$\\overline{\\varphi_{CLS}}$","phase":"$\\overline{\\varphi_{CLS}}$"}]},"analysisValues":{"sc":{"input":"V_{IN}","output":"V_{OUT}","readout":"$\\varphi_2,\\ \\varphi_{CLS}$","values":{"AOTA":36,"CCLS":0.15,"CS":0.25,"CF":2},"noise":true,"calc":{"values":{"CS":"250f","CF":"2p","CCLS":"150f","AOTA":"40"},"celsius":"85","fs":"2.24M"}}},"notes":"# SC integrator with correlated level shifting\n\nA non-inverting switched-capacitor integrator. @C_{S} samples @V_{IN} and passes its charge to @C_{F} once every clock period. Correlated level shifting (CLS) [^B. R. Gregoire and U.-K. Moon, “An over-60 dB true rail-to-rail performance using correlated level shifting and an opamp with only 30 dB loop gain,” IEEE J. Solid-State Circuits, vol. 43, no. 12, 2008] adds @C_{CLS} at the output of the @OTA, so the OTA settles twice: once to estimate the output, and once more to correct its own error.\n\n![[circuit|The integrator: $C_{S} = 250\\,\\text{fF}$, $C_{F} = 2\\,\\text{pF}$, $C_{CLS} = 150\\,\\text{fF}$.]]\n\n## Clocking\n\nThe clock has three states; [[#timing]] shows the phases. The bottom-plate switch @S3 opens just before @S1, so the sampled charge does not depend on the input.\n\n![[timing|The clock phases.]]\n\n1. **Sampling** ($\\varphi_1$, [[#beat 1]]). @S1 and @S3 connect @C_{S} between @V_{IN} and ground.\n2. **Estimate** ($\\varphi_2$, $\\overline{\\varphi_{CLS}}$, [[#beat 2]]). @S2 and @S4 move the charge of @C_{S} onto @C_{F}. @S5 connects the OTA output straight to @V_{OUT}, and @S6 grounds @C_{CLS}, which charges to the estimated output.\n3. **Level shift** ($\\varphi_2$, $\\varphi_{CLS}$, [[#beat 3]]). @S5 and @S6 open, and @S7 puts @C_{CLS} in series with the OTA output. The OTA output returns close to ground, so its finite gain matters much less.\n\n![[beat 1|Sampling.]]\n\n![[beat 2|Estimate.]]\n\n![[beat 3|Level shift.]]\n\n## Transfer function\n\nWith an ideal OTA, read out at the end of $\\varphi_{CLS}$:\n\n$H(z) = \\frac{V_{OUT}}{V_{IN}} = \\frac{C_{S}}{C_{F}} \\frac{1}{1 - z^{-1}}$\n\nWith a finite gain $A_{OTA}$, the gain error falls roughly as $1/A_{OTA}^2$ instead of $1/A_{OTA}$. [[#F1]] shows the response with $A_{OTA} = 36$.\n\n![[F1|The response of $V_{OUT}/V_{IN}$.]]\n\n## Noise and sizing\n\n[[#T1]] lists the kT/C noise of each phase at 85 °C and $f_s = 2.24\\,\\text{MHz}$, and [[#T2]] the capacitors.\n\n![[T1|kT/C noise per phase.]]\n\n![[T2|The capacitors.]]"};
+const REPORT_INTEGRATOR = {"version":2,"sequentialVariantVersion":2,"opampPolarityVersion":2,"labelAlignVersion":3,"grid":40,"components":[{"refdes":"S1","type":"switch_open","value":"$\\varphi_1$","transform":{"x":-1080,"y":-240,"rotation":0,"mirrorX":false,"mirrorY":false},"style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0},{"refdes":"S2","type":"switch_open","value":"$\\varphi_2$","transform":{"x":-920,"y":-80,"rotation":90,"mirrorX":true,"mirrorY":true},"style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0},{"refdes":"S3","type":"switch_open","value":"$\\varphi_1'$","transform":{"x":-600,"y":-80,"rotation":90,"mirrorX":true,"mirrorY":false},"style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0},{"refdes":"S4","type":"switch_open","value":"$\\varphi_2$","transform":{"x":-440,"y":-240,"rotation":0,"mirrorX":false,"mirrorY":false},"style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0},{"refdes":"J4","type":"solder","value":"junction","transform":{"x":-920,"y":-240,"rotation":0,"mirrorX":false,"mirrorY":false},"style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0},{"refdes":"GROUND1","type":"ground","value":"","transform":{"x":-920,"y":40,"rotation":0,"mirrorX":false,"mirrorY":false},"style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0},{"refdes":"GROUND2","type":"ground","value":"","transform":{"x":-600,"y":40,"rotation":0,"mirrorX":false,"mirrorY":false},"style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0},{"refdes":"GROUND3","type":"ground","value":"","transform":{"x":-320,"y":40,"rotation":0,"mirrorX":false,"mirrorY":false},"style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0},{"refdes":"CS","type":"capacitor","value":"250f","transform":{"x":-760,"y":-240,"rotation":0,"mirrorX":false,"mirrorY":false},"style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0},{"refdes":"CF","type":"capacitor","value":"2p","transform":{"x":-80,"y":-520,"rotation":0,"mirrorX":false,"mirrorY":false},"style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0},{"refdes":"VIN","type":"port","value":"","transform":{"x":-1160,"y":-240,"rotation":0,"mirrorX":false,"mirrorY":false},"style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0},{"refdes":"VOUT","type":"port","value":"","transform":{"x":520,"y":-520,"rotation":0,"mirrorX":true,"mirrorY":false},"style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0},{"refdes":"OTA","type":"opamp","value":"","analysis":{"model":"finite-gain","role":null,"channelLengthModulation":null,"resistance":null,"gmroLarge":null,"ignoreBodyEffect":null,"parasitics":null},"transform":{"x":-80,"y":-200,"rotation":0,"mirrorX":false,"mirrorY":true},"style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0},{"refdes":"J1","type":"solder","value":"junction","transform":{"x":-600,"y":-240,"rotation":0,"mirrorX":false,"mirrorY":false},"style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0},{"refdes":"J2","type":"solder","value":"junction","transform":{"x":-320,"y":-240,"rotation":0,"mirrorX":false,"mirrorY":false},"style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0},{"refdes":"CCLS","type":"capacitor","value":"150f","transform":{"x":480,"y":-360,"rotation":90,"mirrorX":false,"mirrorY":false},"style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0},{"refdes":"S5","type":"switch_open","value":"$\\overline{\\varphi_{CLS}}$","transform":{"x":160,"y":-360,"rotation":90,"mirrorX":true,"mirrorY":true},"style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0},{"refdes":"S6","type":"switch_open","value":"$\\overline{\\varphi_{CLS}}$","transform":{"x":480,"y":-80,"rotation":90,"mirrorX":true,"mirrorY":true},"style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0},{"refdes":"S7","type":"switch_open","value":"$\\varphi_{CLS}$","transform":{"x":320,"y":-200,"rotation":0,"mirrorX":false,"mirrorY":false},"style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0},{"refdes":"GROUND4","type":"ground","value":"","transform":{"x":480,"y":40,"rotation":0,"mirrorX":false,"mirrorY":false},"style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0},{"refdes":"J3","type":"solder","value":"junction","transform":{"x":160,"y":-520,"rotation":0,"mirrorX":false,"mirrorY":false},"style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0},{"refdes":"J5","type":"solder","value":"junction","transform":{"x":160,"y":-200,"rotation":0,"mirrorX":false,"mirrorY":false},"style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0},{"refdes":"J6","type":"solder","value":"junction","transform":{"x":480,"y":-200,"rotation":0,"mirrorX":false,"mirrorY":false},"style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0},{"refdes":"J7","type":"solder","value":"junction","transform":{"x":480,"y":-520,"rotation":0,"mirrorX":false,"mirrorY":false},"style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0}],"nets":[{"id":"N4","name":"","style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0,"wireStyles":{},"preserveEmpty":true,"terminals":[{"comp":"CS","term":"b"},{"comp":"S3","term":"b"},{"comp":"S4","term":"a"}],"allowDiagonal":false,"route":[{"x":-600,"y":-160},{"x":-600,"y":-240}],"junctions":[{"x":-600,"y":-240}],"branches":[[{"x":-600,"y":-160},{"x":-600,"y":-240}],[{"x":-600,"y":-240},{"x":-680,"y":-240}],[{"x":-520,"y":-240},{"x":-600,"y":-240}]]},{"id":"N5","name":"","style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0,"wireStyles":{},"preserveEmpty":true,"terminals":[{"comp":"CS","term":"a"},{"comp":"S1","term":"b"},{"comp":"S2","term":"b"}],"allowDiagonal":false,"route":[{"x":-840,"y":-240},{"x":-920,"y":-240}],"junctions":[{"x":-920,"y":-240}],"branches":[[{"x":-840,"y":-240},{"x":-920,"y":-240}],[{"x":-920,"y":-240},{"x":-1000,"y":-240}],[{"x":-920,"y":-160},{"x":-920,"y":-240}]]},{"id":"N6","name":"V_{SS}","style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0,"wireStyles":{},"preserveEmpty":false,"terminals":[{"comp":"S2","term":"a"},{"comp":"GROUND1","term":"gnd"}],"allowDiagonal":false,"route":[{"x":-920,"y":0},{"x":-920,"y":40}],"junctions":[],"branches":null},{"id":"N7","name":"V_{SS}","style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0,"wireStyles":{},"preserveEmpty":false,"terminals":[{"comp":"S3","term":"a"},{"comp":"GROUND2","term":"gnd"}],"allowDiagonal":false,"route":[{"x":-600,"y":0},{"x":-600,"y":40}],"junctions":[],"branches":null},{"id":"N8","name":"V_{SS}","style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0,"wireStyles":{},"preserveEmpty":false,"terminals":[{"comp":"OTA","term":"ip"},{"comp":"GROUND3","term":"gnd"}],"allowDiagonal":false,"route":[{"x":-280,"y":-160},{"x":-320,"y":-160},{"x":-320,"y":40}],"junctions":[],"branches":null},{"id":"N9","name":"V_{IN}","style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0,"wireStyles":{},"preserveEmpty":true,"terminals":[{"comp":"S1","term":"a"},{"comp":"VIN","term":"p"}],"allowDiagonal":false,"route":[{"x":-1160,"y":-240}],"junctions":[],"branches":[[{"x":-1160,"y":-240}]]},{"id":"N10","name":"","style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0,"wireStyles":{},"preserveEmpty":true,"terminals":[{"comp":"CF","term":"a"},{"comp":"OTA","term":"im"},{"comp":"S4","term":"b"}],"allowDiagonal":false,"route":[{"x":-160,"y":-520},{"x":-320,"y":-520},{"x":-320,"y":-240}],"junctions":[{"x":-320,"y":-240}],"branches":[[{"x":-160,"y":-520},{"x":-320,"y":-520},{"x":-320,"y":-240}],[{"x":-320,"y":-240},{"x":-280,"y":-240}],[{"x":-360,"y":-240},{"x":-320,"y":-240}]]},{"id":"N14","name":"V_{SS}","style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0,"wireStyles":{},"preserveEmpty":true,"terminals":[{"comp":"GROUND4","term":"gnd"},{"comp":"S6","term":"a"}],"allowDiagonal":false,"route":[{"x":480,"y":40},{"x":480,"y":0}],"junctions":[],"branches":null},{"id":"N15","name":"","style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0,"wireStyles":{},"preserveEmpty":true,"terminals":[{"comp":"OTA","term":"o"},{"comp":"S5","term":"a"},{"comp":"S7","term":"a"}],"allowDiagonal":false,"route":[{"x":80,"y":-200},{"x":160,"y":-200}],"junctions":[{"x":160,"y":-200}],"branches":[[{"x":80,"y":-200},{"x":160,"y":-200}],[{"x":160,"y":-200},{"x":160,"y":-280}],[{"x":240,"y":-200},{"x":160,"y":-200}]]},{"id":"N16","name":"V_{OUT}","style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0,"wireStyles":{},"preserveEmpty":true,"terminals":[{"comp":"S5","term":"b"},{"comp":"CF","term":"b"},{"comp":"CCLS","term":"a"},{"comp":"VOUT","term":"p"}],"allowDiagonal":false,"route":[{"x":160,"y":-440},{"x":160,"y":-520}],"junctions":[{"x":160,"y":-520},{"x":480,"y":-520}],"branches":[[{"x":160,"y":-440},{"x":160,"y":-520}],[{"x":160,"y":-520},{"x":0,"y":-520}],[{"x":480,"y":-440},{"x":480,"y":-520}],[{"x":480,"y":-520},{"x":520,"y":-520}],[{"x":480,"y":-520},{"x":160,"y":-520}]]},{"id":"N17","name":"","style":{"color":"#111","lineStyle":"solid","width":"normal"},"drawOrder":0,"wireStyles":{},"preserveEmpty":true,"terminals":[{"comp":"S7","term":"b"},{"comp":"CCLS","term":"b"},{"comp":"S6","term":"b"}],"allowDiagonal":false,"route":[{"x":400,"y":-200},{"x":480,"y":-200}],"junctions":[{"x":480,"y":-200}],"branches":[[{"x":400,"y":-200},{"x":480,"y":-200}],[{"x":480,"y":-200},{"x":480,"y":-280}],[{"x":480,"y":-160},{"x":480,"y":-200}]]}],"labels":[{"id":"x25au54","kind":"label","text":"$\\varphi_1$","math":true,"mathBox":{"w":80,"h":80},"align":"parent","owner":"S1","parent":null,"netId":null,"netSide":null,"offset":{"x":0,"y":-80},"anchor":null,"end":null,"points":null,"textAnchor":null,"style":{"color":"#111","lineStyle":"solid","width":"normal","bold":true,"italic":true},"drawOrder":0},{"id":"x26awfu","kind":"label","text":"$\\varphi_2$","math":true,"mathBox":{"w":160,"h":80},"align":"parent","owner":"S2","parent":null,"netId":null,"netSide":null,"offset":{"x":0,"y":-80},"anchor":null,"end":null,"points":null,"textAnchor":null,"style":{"color":"#111","lineStyle":"solid","width":"normal","bold":true,"italic":true},"drawOrder":0},{"id":"x27azer","kind":"label","text":"C_{S}","align":"parent","owner":"CS","parent":null,"netId":null,"netSide":null,"offset":{"x":0,"y":-80},"anchor":null,"end":null,"points":null,"textAnchor":null,"style":{"color":"#111","lineStyle":"solid","width":"normal","bold":true,"italic":true},"drawOrder":0},{"id":"x28b5ix","kind":"label","text":"$\\varphi_1'$","math":true,"mathBox":{"w":160,"h":80},"align":"parent","owner":"S3","parent":null,"netId":null,"netSide":null,"offset":{"x":0,"y":-80},"anchor":null,"end":null,"points":null,"textAnchor":null,"style":{"color":"#111","lineStyle":"solid","width":"normal","bold":true,"italic":true},"drawOrder":0},{"id":"x2bbn6g","kind":"label","text":"$\\varphi_2$","math":true,"mathBox":{"w":80,"h":80},"align":"parent","owner":"S4","parent":null,"netId":null,"netSide":null,"offset":{"x":0,"y":-80},"anchor":null,"end":null,"points":null,"textAnchor":null,"style":{"color":"#111","lineStyle":"solid","width":"normal","bold":true,"italic":true},"drawOrder":0},{"id":"x2ec2z5","kind":"label","text":"C_{F}","align":"parent","owner":"CF","parent":null,"netId":null,"netSide":null,"offset":{"x":0,"y":-80},"anchor":null,"end":null,"points":null,"textAnchor":null,"style":{"color":"#111","lineStyle":"solid","width":"normal","bold":true,"italic":true},"drawOrder":0},{"id":"x6edohq","kind":"label","text":"V_{IN}","align":"parent","owner":"VIN","parent":null,"netId":null,"netSide":null,"offset":{"x":-120,"y":0},"anchor":null,"end":null,"points":null,"textAnchor":null,"style":{"color":"#111","lineStyle":"solid","width":"normal","bold":true,"italic":true},"drawOrder":0},{"id":"x6xdtnw","kind":"label","text":"V_{OUT}","align":"parent","owner":"VOUT","parent":null,"netId":null,"netSide":null,"offset":{"x":-120,"y":0},"anchor":null,"end":null,"points":null,"textAnchor":null,"style":{"color":"#111","lineStyle":"solid","width":"normal","bold":true,"italic":true},"drawOrder":0},{"id":"xbrse20","kind":"label","text":"C_{CLS}","align":"parent","owner":"CCLS","parent":null,"netId":null,"netSide":null,"offset":{"x":0,"y":-80},"anchor":null,"end":null,"points":null,"textAnchor":null,"style":{"color":"#111","lineStyle":"solid","width":"normal","bold":true,"italic":true},"drawOrder":0},{"id":"xczsr9k","kind":"label","text":"$\\overline{\\varphi_{CLS}}$","math":true,"mathBox":{"w":160,"h":80},"align":"parent","owner":"S5","parent":null,"netId":null,"netSide":null,"offset":{"x":0,"y":-80},"anchor":null,"end":null,"points":null,"textAnchor":null,"style":{"color":"#111","lineStyle":"solid","width":"normal","bold":true,"italic":true},"drawOrder":0},{"id":"xewtb0w","kind":"label","text":"$\\overline{\\varphi_{CLS}}$","math":true,"mathBox":{"w":160,"h":80},"align":"parent","owner":"S6","parent":null,"netId":null,"netSide":null,"offset":{"x":0,"y":-80},"anchor":null,"end":null,"points":null,"textAnchor":null,"style":{"color":"#111","lineStyle":"solid","width":"normal","bold":true,"italic":true},"drawOrder":0},{"id":"xkuw1ix","kind":"label","text":"$\\varphi_{CLS}$","math":true,"mathBox":{"w":160,"h":80},"align":"parent","owner":"S7","parent":null,"netId":null,"netSide":null,"offset":{"x":0,"y":-80},"anchor":null,"end":null,"points":null,"textAnchor":null,"style":{"color":"#111","lineStyle":"solid","width":"normal","bold":true,"italic":true},"drawOrder":0},{"id":"x2hgd53","kind":"label","text":"$\\varphi_1$","math":true,"mathBox":{"w":160,"h":80},"align":"right","owner":null,"parent":null,"netId":null,"netSide":null,"offset":null,"anchor":{"x":-1120,"y":320},"end":null,"points":null,"textAnchor":null,"timing":{"phase":"$\\varphi_{1}$","bits":"1100","slot":6,"arrows":[{"from":{"row":"$\\varphi_{2}$","at":2},"to":{"row":"$\\varphi_{CLS}$","at":3}}],"spans":[{"from":{"row":"$\\varphi_{1}'$","at":2},"to":{"row":"$\\varphi_{1}$","at":2},"text":"$t_\\text{bottom-plate}$"},{"from":{"row":"$\\varphi_{1}$","at":0},"to":{"row":"$\\varphi_{2}$","at":0},"text":"$t_\\text{non-overlap}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{CLS}$","at":4},"text":"$t_\\text{level-shift}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{2}$","at":2},"text":"$t_\\text{estimate}$"}]},"style":{"color":"#111","lineStyle":"solid","width":"normal","bold":true,"italic":true},"drawOrder":0},{"id":"x2igd53","kind":"label","text":"$\\varphi_1'$","math":true,"mathBox":{"w":160,"h":80},"align":"right","owner":null,"parent":null,"netId":null,"netSide":null,"offset":null,"anchor":{"x":-1120,"y":440},"end":null,"points":null,"textAnchor":null,"timing":{"phase":"$\\varphi_{1}'$","bits":"1100","slot":6,"shift":{"fall":-1,"rise":0},"arrows":[{"from":{"row":"$\\varphi_{2}$","at":2},"to":{"row":"$\\varphi_{CLS}$","at":3}}],"spans":[{"from":{"row":"$\\varphi_{1}'$","at":2},"to":{"row":"$\\varphi_{1}$","at":2},"text":"$t_\\text{bottom-plate}$"},{"from":{"row":"$\\varphi_{1}$","at":0},"to":{"row":"$\\varphi_{2}$","at":0},"text":"$t_\\text{non-overlap}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{CLS}$","at":4},"text":"$t_\\text{level-shift}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{2}$","at":2},"text":"$t_\\text{estimate}$"}]},"style":{"color":"#111","lineStyle":"solid","width":"normal","bold":true,"italic":true},"drawOrder":0},{"id":"x2jgd53","kind":"label","text":"$\\varphi_2$","math":true,"mathBox":{"w":160,"h":80},"align":"right","owner":null,"parent":null,"netId":null,"netSide":null,"offset":null,"anchor":{"x":-1120,"y":560},"end":null,"points":null,"textAnchor":null,"timing":{"phase":"$\\varphi_{2}$","bits":"0011","slot":6,"arrows":[{"from":{"row":"$\\varphi_{2}$","at":2},"to":{"row":"$\\varphi_{CLS}$","at":3}}],"spans":[{"from":{"row":"$\\varphi_{1}'$","at":2},"to":{"row":"$\\varphi_{1}$","at":2},"text":"$t_\\text{bottom-plate}$"},{"from":{"row":"$\\varphi_{1}$","at":0},"to":{"row":"$\\varphi_{2}$","at":0},"text":"$t_\\text{non-overlap}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{CLS}$","at":4},"text":"$t_\\text{level-shift}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{2}$","at":2},"text":"$t_\\text{estimate}$"}]},"style":{"color":"#111","lineStyle":"solid","width":"normal","bold":true,"italic":true},"drawOrder":0},{"id":"x2kgd53","kind":"label","text":"$\\varphi_{CLS}$","math":true,"mathBox":{"w":160,"h":80},"align":"right","owner":null,"parent":null,"netId":null,"netSide":null,"offset":null,"anchor":{"x":-1120,"y":680},"end":null,"points":null,"textAnchor":null,"timing":{"phase":"$\\varphi_{CLS}$","bits":"0001","slot":6,"arrows":[{"from":{"row":"$\\varphi_{2}$","at":2},"to":{"row":"$\\varphi_{CLS}$","at":3}}],"spans":[{"from":{"row":"$\\varphi_{1}'$","at":2},"to":{"row":"$\\varphi_{1}$","at":2},"text":"$t_\\text{bottom-plate}$"},{"from":{"row":"$\\varphi_{1}$","at":0},"to":{"row":"$\\varphi_{2}$","at":0},"text":"$t_\\text{non-overlap}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{CLS}$","at":4},"text":"$t_\\text{level-shift}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{2}$","at":2},"text":"$t_\\text{estimate}$"}]},"style":{"color":"#111","lineStyle":"solid","width":"normal","bold":true,"italic":true},"drawOrder":0},{"id":"x2lgd53","kind":"label","text":"$\\overline{\\varphi_{CLS}}$","math":true,"mathBox":{"w":160,"h":80},"align":"right","owner":null,"parent":null,"netId":null,"netSide":null,"offset":null,"anchor":{"x":-1120,"y":800},"end":null,"points":null,"textAnchor":null,"timing":{"phase":"$\\overline{\\varphi_{CLS}}$","slot":6,"arrows":[{"from":{"row":"$\\varphi_{2}$","at":2},"to":{"row":"$\\varphi_{CLS}$","at":3}}],"spans":[{"from":{"row":"$\\varphi_{1}'$","at":2},"to":{"row":"$\\varphi_{1}$","at":2},"text":"$t_\\text{bottom-plate}$"},{"from":{"row":"$\\varphi_{1}$","at":0},"to":{"row":"$\\varphi_{2}$","at":0},"text":"$t_\\text{non-overlap}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{CLS}$","at":4},"text":"$t_\\text{level-shift}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{2}$","at":2},"text":"$t_\\text{estimate}$"}]},"style":{"color":"#111","lineStyle":"solid","width":"normal","bold":true,"italic":true},"drawOrder":0},{"id":"x2mgd55","kind":"arrow","text":"","align":"center","owner":null,"parent":null,"netId":null,"netSide":null,"offset":null,"anchor":{"x":-320,"y":560},"end":{"x":-80,"y":680},"points":[{"x":-320,"y":560},{"x":-80,"y":680}],"curve":true,"textAnchor":{"x":-200,"y":640},"timing":{"phase":"$\\varphi_{2}$","slot":6,"arrows":[{"from":{"row":"$\\varphi_{2}$","at":2},"to":{"row":"$\\varphi_{CLS}$","at":3}}],"spans":[{"from":{"row":"$\\varphi_{1}'$","at":2},"to":{"row":"$\\varphi_{1}$","at":2},"text":"$t_\\text{bottom-plate}$"},{"from":{"row":"$\\varphi_{1}$","at":0},"to":{"row":"$\\varphi_{2}$","at":0},"text":"$t_\\text{non-overlap}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{CLS}$","at":4},"text":"$t_\\text{level-shift}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{2}$","at":2},"text":"$t_\\text{estimate}$"}],"part":"arrow","item":0},"style":{"color":"#111","lineStyle":"solid","width":"thin","bold":true,"italic":true,"arrowhead":"end"},"drawOrder":0},{"id":"x2ngd56","kind":"line","text":"","align":"center","owner":null,"parent":null,"netId":null,"netSide":null,"offset":null,"anchor":{"x":-880,"y":240},"end":{"x":-880,"y":920},"points":[{"x":-880,"y":240},{"x":-880,"y":920}],"textAnchor":{"x":-880,"y":600},"timing":{"phase":"$\\varphi_{1}$","slot":6,"arrows":[{"from":{"row":"$\\varphi_{2}$","at":2},"to":{"row":"$\\varphi_{CLS}$","at":3}}],"spans":[{"from":{"row":"$\\varphi_{1}'$","at":2},"to":{"row":"$\\varphi_{1}$","at":2},"text":"$t_\\text{bottom-plate}$"},{"from":{"row":"$\\varphi_{1}$","at":0},"to":{"row":"$\\varphi_{2}$","at":0},"text":"$t_\\text{non-overlap}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{CLS}$","at":4},"text":"$t_\\text{level-shift}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{2}$","at":2},"text":"$t_\\text{estimate}$"}],"part":"span","item":1},"style":{"color":"#111","lineStyle":"dashed","width":"thin","bold":true,"italic":true,"arrowhead":"none"},"drawOrder":0},{"id":"x2ogd56","kind":"line","text":"","align":"center","owner":null,"parent":null,"netId":null,"netSide":null,"offset":null,"anchor":{"x":-840,"y":240},"end":{"x":-840,"y":920},"points":[{"x":-840,"y":240},{"x":-840,"y":920}],"textAnchor":{"x":-840,"y":600},"timing":{"phase":"$\\varphi_{1}$","slot":6,"arrows":[{"from":{"row":"$\\varphi_{2}$","at":2},"to":{"row":"$\\varphi_{CLS}$","at":3}}],"spans":[{"from":{"row":"$\\varphi_{1}'$","at":2},"to":{"row":"$\\varphi_{1}$","at":2},"text":"$t_\\text{bottom-plate}$"},{"from":{"row":"$\\varphi_{1}$","at":0},"to":{"row":"$\\varphi_{2}$","at":0},"text":"$t_\\text{non-overlap}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{CLS}$","at":4},"text":"$t_\\text{level-shift}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{2}$","at":2},"text":"$t_\\text{estimate}$"}],"part":"span","item":1},"style":{"color":"#111","lineStyle":"dashed","width":"thin","bold":true,"italic":true,"arrowhead":"none"},"drawOrder":0},{"id":"x2pgd56","kind":"line","text":"","align":"center","owner":null,"parent":null,"netId":null,"netSide":null,"offset":null,"anchor":{"x":-400,"y":240},"end":{"x":-400,"y":1040},"points":[{"x":-400,"y":240},{"x":-400,"y":1040}],"textAnchor":{"x":-400,"y":640},"timing":{"phase":"$\\varphi_{1}'$","slot":6,"arrows":[{"from":{"row":"$\\varphi_{2}$","at":2},"to":{"row":"$\\varphi_{CLS}$","at":3}}],"spans":[{"from":{"row":"$\\varphi_{1}'$","at":2},"to":{"row":"$\\varphi_{1}$","at":2},"text":"$t_\\text{bottom-plate}$"},{"from":{"row":"$\\varphi_{1}$","at":0},"to":{"row":"$\\varphi_{2}$","at":0},"text":"$t_\\text{non-overlap}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{CLS}$","at":4},"text":"$t_\\text{level-shift}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{2}$","at":2},"text":"$t_\\text{estimate}$"}],"part":"span","item":0},"style":{"color":"#111","lineStyle":"dashed","width":"thin","bold":true,"italic":true,"arrowhead":"none"},"drawOrder":0},{"id":"x2qgd56","kind":"line","text":"","align":"center","owner":null,"parent":null,"netId":null,"netSide":null,"offset":null,"anchor":{"x":-360,"y":240},"end":{"x":-360,"y":1040},"points":[{"x":-360,"y":240},{"x":-360,"y":1040}],"textAnchor":{"x":-360,"y":640},"timing":{"phase":"$\\varphi_{1}'$","slot":6,"arrows":[{"from":{"row":"$\\varphi_{2}$","at":2},"to":{"row":"$\\varphi_{CLS}$","at":3}}],"spans":[{"from":{"row":"$\\varphi_{1}'$","at":2},"to":{"row":"$\\varphi_{1}$","at":2},"text":"$t_\\text{bottom-plate}$"},{"from":{"row":"$\\varphi_{1}$","at":0},"to":{"row":"$\\varphi_{2}$","at":0},"text":"$t_\\text{non-overlap}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{CLS}$","at":4},"text":"$t_\\text{level-shift}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{2}$","at":2},"text":"$t_\\text{estimate}$"}],"part":"span","item":0},"style":{"color":"#111","lineStyle":"dashed","width":"thin","bold":true,"italic":true,"arrowhead":"none"},"drawOrder":0},{"id":"x2rgd56","kind":"line","text":"","align":"center","owner":null,"parent":null,"netId":null,"netSide":null,"offset":null,"anchor":{"x":-320,"y":240},"end":{"x":-320,"y":920},"points":[{"x":-320,"y":240},{"x":-320,"y":920}],"textAnchor":{"x":-320,"y":600},"timing":{"phase":"$\\varphi_{CLS}$","slot":6,"arrows":[{"from":{"row":"$\\varphi_{2}$","at":2},"to":{"row":"$\\varphi_{CLS}$","at":3}}],"spans":[{"from":{"row":"$\\varphi_{1}'$","at":2},"to":{"row":"$\\varphi_{1}$","at":2},"text":"$t_\\text{bottom-plate}$"},{"from":{"row":"$\\varphi_{1}$","at":0},"to":{"row":"$\\varphi_{2}$","at":0},"text":"$t_\\text{non-overlap}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{CLS}$","at":4},"text":"$t_\\text{level-shift}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{2}$","at":2},"text":"$t_\\text{estimate}$"}],"part":"span","item":3},"style":{"color":"#111","lineStyle":"dashed","width":"thin","bold":true,"italic":true,"arrowhead":"none"},"drawOrder":0},{"id":"x2sgd56","kind":"line","text":"","align":"center","owner":null,"parent":null,"netId":null,"netSide":null,"offset":null,"anchor":{"x":-80,"y":240},"end":{"x":-80,"y":920},"points":[{"x":-80,"y":240},{"x":-80,"y":920}],"textAnchor":{"x":-80,"y":600},"timing":{"phase":"$\\varphi_{CLS}$","slot":6,"arrows":[{"from":{"row":"$\\varphi_{2}$","at":2},"to":{"row":"$\\varphi_{CLS}$","at":3}}],"spans":[{"from":{"row":"$\\varphi_{1}'$","at":2},"to":{"row":"$\\varphi_{1}$","at":2},"text":"$t_\\text{bottom-plate}$"},{"from":{"row":"$\\varphi_{1}$","at":0},"to":{"row":"$\\varphi_{2}$","at":0},"text":"$t_\\text{non-overlap}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{CLS}$","at":4},"text":"$t_\\text{level-shift}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{2}$","at":2},"text":"$t_\\text{estimate}$"}],"part":"span","item":3},"style":{"color":"#111","lineStyle":"dashed","width":"thin","bold":true,"italic":true,"arrowhead":"none"},"drawOrder":0},{"id":"x2tgd56","kind":"line","text":"","align":"center","owner":null,"parent":null,"netId":null,"netSide":null,"offset":null,"anchor":{"x":-80,"y":240},"end":{"x":-80,"y":920},"points":[{"x":-80,"y":240},{"x":-80,"y":920}],"textAnchor":{"x":-80,"y":600},"timing":{"phase":"$\\varphi_{CLS}$","slot":6,"arrows":[{"from":{"row":"$\\varphi_{2}$","at":2},"to":{"row":"$\\varphi_{CLS}$","at":3}}],"spans":[{"from":{"row":"$\\varphi_{1}'$","at":2},"to":{"row":"$\\varphi_{1}$","at":2},"text":"$t_\\text{bottom-plate}$"},{"from":{"row":"$\\varphi_{1}$","at":0},"to":{"row":"$\\varphi_{2}$","at":0},"text":"$t_\\text{non-overlap}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{CLS}$","at":4},"text":"$t_\\text{level-shift}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{2}$","at":2},"text":"$t_\\text{estimate}$"}],"part":"span","item":2},"style":{"color":"#111","lineStyle":"dashed","width":"thin","bold":true,"italic":true,"arrowhead":"none"},"drawOrder":0},{"id":"x2ugd56","kind":"line","text":"","align":"center","owner":null,"parent":null,"netId":null,"netSide":null,"offset":null,"anchor":{"x":160,"y":240},"end":{"x":160,"y":920},"points":[{"x":160,"y":240},{"x":160,"y":920}],"textAnchor":{"x":160,"y":600},"timing":{"phase":"$\\varphi_{CLS}$","slot":6,"arrows":[{"from":{"row":"$\\varphi_{2}$","at":2},"to":{"row":"$\\varphi_{CLS}$","at":3}}],"spans":[{"from":{"row":"$\\varphi_{1}'$","at":2},"to":{"row":"$\\varphi_{1}$","at":2},"text":"$t_\\text{bottom-plate}$"},{"from":{"row":"$\\varphi_{1}$","at":0},"to":{"row":"$\\varphi_{2}$","at":0},"text":"$t_\\text{non-overlap}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{CLS}$","at":4},"text":"$t_\\text{level-shift}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{2}$","at":2},"text":"$t_\\text{estimate}$"}],"part":"span","item":2},"style":{"color":"#111","lineStyle":"dashed","width":"thin","bold":true,"italic":true,"arrowhead":"none"},"drawOrder":0},{"id":"x2vgd56","kind":"line","text":"","align":"center","owner":null,"parent":null,"netId":null,"netSide":null,"offset":null,"anchor":{"x":-960,"y":920},"end":{"x":-880,"y":920},"points":[{"x":-960,"y":920},{"x":-880,"y":920}],"textAnchor":{"x":-920,"y":920},"timing":{"phase":"$\\varphi_{1}$","slot":6,"arrows":[{"from":{"row":"$\\varphi_{2}$","at":2},"to":{"row":"$\\varphi_{CLS}$","at":3}}],"spans":[{"from":{"row":"$\\varphi_{1}'$","at":2},"to":{"row":"$\\varphi_{1}$","at":2},"text":"$t_\\text{bottom-plate}$"},{"from":{"row":"$\\varphi_{1}$","at":0},"to":{"row":"$\\varphi_{2}$","at":0},"text":"$t_\\text{non-overlap}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{CLS}$","at":4},"text":"$t_\\text{level-shift}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{2}$","at":2},"text":"$t_\\text{estimate}$"}],"part":"span","item":1},"style":{"color":"#111","lineStyle":"solid","width":"thin","bold":true,"italic":true,"arrowhead":"end"},"drawOrder":0},{"id":"x2wgd56","kind":"line","text":"","align":"center","owner":null,"parent":null,"netId":null,"netSide":null,"offset":null,"anchor":{"x":-760,"y":920},"end":{"x":-840,"y":920},"points":[{"x":-760,"y":920},{"x":-840,"y":920}],"textAnchor":{"x":-800,"y":920},"timing":{"phase":"$\\varphi_{1}$","slot":6,"arrows":[{"from":{"row":"$\\varphi_{2}$","at":2},"to":{"row":"$\\varphi_{CLS}$","at":3}}],"spans":[{"from":{"row":"$\\varphi_{1}'$","at":2},"to":{"row":"$\\varphi_{1}$","at":2},"text":"$t_\\text{bottom-plate}$"},{"from":{"row":"$\\varphi_{1}$","at":0},"to":{"row":"$\\varphi_{2}$","at":0},"text":"$t_\\text{non-overlap}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{CLS}$","at":4},"text":"$t_\\text{level-shift}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{2}$","at":2},"text":"$t_\\text{estimate}$"}],"part":"span","item":1},"style":{"color":"#111","lineStyle":"solid","width":"thin","bold":true,"italic":true,"arrowhead":"end"},"drawOrder":0},{"id":"x2xgd56","kind":"label","text":"$t_\\text{non-overlap}$","math":true,"mathBox":{"w":240,"h":80},"align":"right","owner":null,"parent":null,"netId":null,"netSide":null,"offset":null,"anchor":{"x":-1080,"y":920},"end":null,"points":null,"textAnchor":null,"timing":{"phase":"$\\varphi_{1}$","slot":6,"arrows":[{"from":{"row":"$\\varphi_{2}$","at":2},"to":{"row":"$\\varphi_{CLS}$","at":3}}],"spans":[{"from":{"row":"$\\varphi_{1}'$","at":2},"to":{"row":"$\\varphi_{1}$","at":2},"text":"$t_\\text{bottom-plate}$"},{"from":{"row":"$\\varphi_{1}$","at":0},"to":{"row":"$\\varphi_{2}$","at":0},"text":"$t_\\text{non-overlap}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{CLS}$","at":4},"text":"$t_\\text{level-shift}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{2}$","at":2},"text":"$t_\\text{estimate}$"}],"part":"note","item":1},"style":{"color":"#111","lineStyle":"solid","width":"normal","bold":true,"italic":true},"drawOrder":0},{"id":"x2ygd56","kind":"line","text":"","align":"center","owner":null,"parent":null,"netId":null,"netSide":null,"offset":null,"anchor":{"x":-480,"y":1040},"end":{"x":-400,"y":1040},"points":[{"x":-480,"y":1040},{"x":-400,"y":1040}],"textAnchor":{"x":-440,"y":1040},"timing":{"phase":"$\\varphi_{1}'$","slot":6,"arrows":[{"from":{"row":"$\\varphi_{2}$","at":2},"to":{"row":"$\\varphi_{CLS}$","at":3}}],"spans":[{"from":{"row":"$\\varphi_{1}'$","at":2},"to":{"row":"$\\varphi_{1}$","at":2},"text":"$t_\\text{bottom-plate}$"},{"from":{"row":"$\\varphi_{1}$","at":0},"to":{"row":"$\\varphi_{2}$","at":0},"text":"$t_\\text{non-overlap}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{CLS}$","at":4},"text":"$t_\\text{level-shift}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{2}$","at":2},"text":"$t_\\text{estimate}$"}],"part":"span","item":0},"style":{"color":"#111","lineStyle":"solid","width":"thin","bold":true,"italic":true,"arrowhead":"end"},"drawOrder":0},{"id":"x2zgd56","kind":"line","text":"","align":"center","owner":null,"parent":null,"netId":null,"netSide":null,"offset":null,"anchor":{"x":-280,"y":1040},"end":{"x":-360,"y":1040},"points":[{"x":-280,"y":1040},{"x":-360,"y":1040}],"textAnchor":{"x":-320,"y":1040},"timing":{"phase":"$\\varphi_{1}'$","slot":6,"arrows":[{"from":{"row":"$\\varphi_{2}$","at":2},"to":{"row":"$\\varphi_{CLS}$","at":3}}],"spans":[{"from":{"row":"$\\varphi_{1}'$","at":2},"to":{"row":"$\\varphi_{1}$","at":2},"text":"$t_\\text{bottom-plate}$"},{"from":{"row":"$\\varphi_{1}$","at":0},"to":{"row":"$\\varphi_{2}$","at":0},"text":"$t_\\text{non-overlap}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{CLS}$","at":4},"text":"$t_\\text{level-shift}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{2}$","at":2},"text":"$t_\\text{estimate}$"}],"part":"span","item":0},"style":{"color":"#111","lineStyle":"solid","width":"thin","bold":true,"italic":true,"arrowhead":"end"},"drawOrder":0},{"id":"x30gd56","kind":"label","text":"$t_\\text{bottom-plate}$","math":true,"mathBox":{"w":320,"h":80},"align":"right","owner":null,"parent":null,"netId":null,"netSide":null,"offset":null,"anchor":{"x":-640,"y":1040},"end":null,"points":null,"textAnchor":null,"timing":{"phase":"$\\varphi_{1}'$","slot":6,"arrows":[{"from":{"row":"$\\varphi_{2}$","at":2},"to":{"row":"$\\varphi_{CLS}$","at":3}}],"spans":[{"from":{"row":"$\\varphi_{1}'$","at":2},"to":{"row":"$\\varphi_{1}$","at":2},"text":"$t_\\text{bottom-plate}$"},{"from":{"row":"$\\varphi_{1}$","at":0},"to":{"row":"$\\varphi_{2}$","at":0},"text":"$t_\\text{non-overlap}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{CLS}$","at":4},"text":"$t_\\text{level-shift}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{2}$","at":2},"text":"$t_\\text{estimate}$"}],"part":"note","item":0},"style":{"color":"#111","lineStyle":"solid","width":"normal","bold":true,"italic":true},"drawOrder":0},{"id":"x31gd56","kind":"line","text":"","align":"center","owner":null,"parent":null,"netId":null,"netSide":null,"offset":null,"anchor":{"x":-320,"y":920},"end":{"x":-80,"y":920},"points":[{"x":-320,"y":920},{"x":-80,"y":920}],"textAnchor":{"x":-200,"y":920},"timing":{"phase":"$\\varphi_{CLS}$","slot":6,"arrows":[{"from":{"row":"$\\varphi_{2}$","at":2},"to":{"row":"$\\varphi_{CLS}$","at":3}}],"spans":[{"from":{"row":"$\\varphi_{1}'$","at":2},"to":{"row":"$\\varphi_{1}$","at":2},"text":"$t_\\text{bottom-plate}$"},{"from":{"row":"$\\varphi_{1}$","at":0},"to":{"row":"$\\varphi_{2}$","at":0},"text":"$t_\\text{non-overlap}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{CLS}$","at":4},"text":"$t_\\text{level-shift}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{2}$","at":2},"text":"$t_\\text{estimate}$"}],"part":"span","item":3},"style":{"color":"#111","lineStyle":"solid","width":"thin","bold":true,"italic":true,"arrowhead":"both"},"drawOrder":0},{"id":"x32gd56","kind":"label","text":"$t_\\text{estimate}$","math":true,"mathBox":{"w":160,"h":80},"align":"center","owner":null,"parent":null,"netId":null,"netSide":null,"offset":null,"anchor":{"x":-200,"y":960},"end":null,"points":null,"textAnchor":null,"timing":{"phase":"$\\varphi_{CLS}$","slot":6,"arrows":[{"from":{"row":"$\\varphi_{2}$","at":2},"to":{"row":"$\\varphi_{CLS}$","at":3}}],"spans":[{"from":{"row":"$\\varphi_{1}'$","at":2},"to":{"row":"$\\varphi_{1}$","at":2},"text":"$t_\\text{bottom-plate}$"},{"from":{"row":"$\\varphi_{1}$","at":0},"to":{"row":"$\\varphi_{2}$","at":0},"text":"$t_\\text{non-overlap}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{CLS}$","at":4},"text":"$t_\\text{level-shift}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{2}$","at":2},"text":"$t_\\text{estimate}$"}],"part":"note","item":3},"style":{"color":"#111","lineStyle":"solid","width":"normal","bold":true,"italic":true},"drawOrder":0},{"id":"x33gd56","kind":"line","text":"","align":"center","owner":null,"parent":null,"netId":null,"netSide":null,"offset":null,"anchor":{"x":-80,"y":920},"end":{"x":160,"y":920},"points":[{"x":-80,"y":920},{"x":160,"y":920}],"textAnchor":{"x":40,"y":920},"timing":{"phase":"$\\varphi_{CLS}$","slot":6,"arrows":[{"from":{"row":"$\\varphi_{2}$","at":2},"to":{"row":"$\\varphi_{CLS}$","at":3}}],"spans":[{"from":{"row":"$\\varphi_{1}'$","at":2},"to":{"row":"$\\varphi_{1}$","at":2},"text":"$t_\\text{bottom-plate}$"},{"from":{"row":"$\\varphi_{1}$","at":0},"to":{"row":"$\\varphi_{2}$","at":0},"text":"$t_\\text{non-overlap}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{CLS}$","at":4},"text":"$t_\\text{level-shift}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{2}$","at":2},"text":"$t_\\text{estimate}$"}],"part":"span","item":2},"style":{"color":"#111","lineStyle":"solid","width":"thin","bold":true,"italic":true,"arrowhead":"both"},"drawOrder":0},{"id":"x34gd56","kind":"label","text":"$t_\\text{level-shift}$","math":true,"mathBox":{"w":240,"h":80},"align":"center","owner":null,"parent":null,"netId":null,"netSide":null,"offset":null,"anchor":{"x":40,"y":960},"end":null,"points":null,"textAnchor":null,"timing":{"phase":"$\\varphi_{CLS}$","slot":6,"arrows":[{"from":{"row":"$\\varphi_{2}$","at":2},"to":{"row":"$\\varphi_{CLS}$","at":3}}],"spans":[{"from":{"row":"$\\varphi_{1}'$","at":2},"to":{"row":"$\\varphi_{1}$","at":2},"text":"$t_\\text{bottom-plate}$"},{"from":{"row":"$\\varphi_{1}$","at":0},"to":{"row":"$\\varphi_{2}$","at":0},"text":"$t_\\text{non-overlap}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{CLS}$","at":4},"text":"$t_\\text{level-shift}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{2}$","at":2},"text":"$t_\\text{estimate}$"}],"part":"note","item":2},"style":{"color":"#111","lineStyle":"solid","width":"normal","bold":true,"italic":true},"drawOrder":0},{"id":"x35gd57","kind":"line","text":"","align":"center","owner":null,"parent":null,"netId":null,"netSide":null,"offset":null,"anchor":{"x":-1000,"y":360},"end":{"x":320,"y":280},"points":[{"x":-1000,"y":360},{"x":-840,"y":360},{"x":-840,"y":280},{"x":-360,"y":280},{"x":-360,"y":360},{"x":200,"y":360},{"x":200,"y":280},{"x":320,"y":280}],"textAnchor":{"x":-320,"y":320},"timing":{"phase":"$\\varphi_{1}$","slot":6,"arrows":[{"from":{"row":"$\\varphi_{2}$","at":2},"to":{"row":"$\\varphi_{CLS}$","at":3}}],"spans":[{"from":{"row":"$\\varphi_{1}'$","at":2},"to":{"row":"$\\varphi_{1}$","at":2},"text":"$t_\\text{bottom-plate}$"},{"from":{"row":"$\\varphi_{1}$","at":0},"to":{"row":"$\\varphi_{2}$","at":0},"text":"$t_\\text{non-overlap}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{CLS}$","at":4},"text":"$t_\\text{level-shift}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{2}$","at":2},"text":"$t_\\text{estimate}$"}]},"style":{"color":"#111","lineStyle":"solid","width":"normal","bold":true,"italic":true,"arrowhead":"none"},"drawOrder":0},{"id":"x36gd57","kind":"line","text":"","align":"center","owner":null,"parent":null,"netId":null,"netSide":null,"offset":null,"anchor":{"x":-1000,"y":480},"end":{"x":320,"y":400},"points":[{"x":-1000,"y":480},{"x":-840,"y":480},{"x":-840,"y":400},{"x":-400,"y":400},{"x":-400,"y":480},{"x":200,"y":480},{"x":200,"y":400},{"x":320,"y":400}],"textAnchor":{"x":-320,"y":440},"timing":{"phase":"$\\varphi_{1}'$","slot":6,"arrows":[{"from":{"row":"$\\varphi_{2}$","at":2},"to":{"row":"$\\varphi_{CLS}$","at":3}}],"spans":[{"from":{"row":"$\\varphi_{1}'$","at":2},"to":{"row":"$\\varphi_{1}$","at":2},"text":"$t_\\text{bottom-plate}$"},{"from":{"row":"$\\varphi_{1}$","at":0},"to":{"row":"$\\varphi_{2}$","at":0},"text":"$t_\\text{non-overlap}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{CLS}$","at":4},"text":"$t_\\text{level-shift}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{2}$","at":2},"text":"$t_\\text{estimate}$"}]},"style":{"color":"#111","lineStyle":"solid","width":"normal","bold":true,"italic":true,"arrowhead":"none"},"drawOrder":0},{"id":"x37gd58","kind":"line","text":"","align":"center","owner":null,"parent":null,"netId":null,"netSide":null,"offset":null,"anchor":{"x":-1000,"y":520},"end":{"x":320,"y":600},"points":[{"x":-1000,"y":520},{"x":-880,"y":520},{"x":-880,"y":600},{"x":-320,"y":600},{"x":-320,"y":520},{"x":160,"y":520},{"x":160,"y":600},{"x":320,"y":600}],"textAnchor":{"x":-320,"y":560},"timing":{"phase":"$\\varphi_{2}$","slot":6,"arrows":[{"from":{"row":"$\\varphi_{2}$","at":2},"to":{"row":"$\\varphi_{CLS}$","at":3}}],"spans":[{"from":{"row":"$\\varphi_{1}'$","at":2},"to":{"row":"$\\varphi_{1}$","at":2},"text":"$t_\\text{bottom-plate}$"},{"from":{"row":"$\\varphi_{1}$","at":0},"to":{"row":"$\\varphi_{2}$","at":0},"text":"$t_\\text{non-overlap}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{CLS}$","at":4},"text":"$t_\\text{level-shift}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{2}$","at":2},"text":"$t_\\text{estimate}$"}]},"style":{"color":"#111","lineStyle":"solid","width":"normal","bold":true,"italic":true,"arrowhead":"none"},"drawOrder":0},{"id":"x38gd58","kind":"line","text":"","align":"center","owner":null,"parent":null,"netId":null,"netSide":null,"offset":null,"anchor":{"x":-1000,"y":640},"end":{"x":320,"y":720},"points":[{"x":-1000,"y":640},{"x":-880,"y":640},{"x":-880,"y":720},{"x":-80,"y":720},{"x":-80,"y":640},{"x":160,"y":640},{"x":160,"y":720},{"x":320,"y":720}],"textAnchor":{"x":-320,"y":680},"timing":{"phase":"$\\varphi_{CLS}$","slot":6,"arrows":[{"from":{"row":"$\\varphi_{2}$","at":2},"to":{"row":"$\\varphi_{CLS}$","at":3}}],"spans":[{"from":{"row":"$\\varphi_{1}'$","at":2},"to":{"row":"$\\varphi_{1}$","at":2},"text":"$t_\\text{bottom-plate}$"},{"from":{"row":"$\\varphi_{1}$","at":0},"to":{"row":"$\\varphi_{2}$","at":0},"text":"$t_\\text{non-overlap}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{CLS}$","at":4},"text":"$t_\\text{level-shift}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{2}$","at":2},"text":"$t_\\text{estimate}$"}]},"style":{"color":"#111","lineStyle":"solid","width":"normal","bold":true,"italic":true,"arrowhead":"none"},"drawOrder":0},{"id":"x39gd58","kind":"line","text":"","align":"center","owner":null,"parent":null,"netId":null,"netSide":null,"offset":null,"anchor":{"x":-1000,"y":840},"end":{"x":320,"y":760},"points":[{"x":-1000,"y":840},{"x":-880,"y":840},{"x":-880,"y":760},{"x":-80,"y":760},{"x":-80,"y":840},{"x":160,"y":840},{"x":160,"y":760},{"x":320,"y":760}],"textAnchor":{"x":-320,"y":800},"timing":{"phase":"$\\overline{\\varphi_{CLS}}$","slot":6,"arrows":[{"from":{"row":"$\\varphi_{2}$","at":2},"to":{"row":"$\\varphi_{CLS}$","at":3}}],"spans":[{"from":{"row":"$\\varphi_{1}'$","at":2},"to":{"row":"$\\varphi_{1}$","at":2},"text":"$t_\\text{bottom-plate}$"},{"from":{"row":"$\\varphi_{1}$","at":0},"to":{"row":"$\\varphi_{2}$","at":0},"text":"$t_\\text{non-overlap}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{CLS}$","at":4},"text":"$t_\\text{level-shift}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{2}$","at":2},"text":"$t_\\text{estimate}$"}]},"style":{"color":"#111","lineStyle":"solid","width":"normal","bold":true,"italic":true,"arrowhead":"none"},"drawOrder":0},{"id":"x3kgp8k","kind":"label","text":"| Switches | Capacitors        | Phase                                               |      RMS |                              Density |\n| :------- | :---------------- | :-------------------------------------------------- | -------: | -----------------------------------: |\n| S1, S3   | $C_{S}$           | $\\varphi_1,\\ \\varphi_1',\\ \\overline{\\varphi_{CLS}}$ | 140.6 µV | $\\text{132.9 nV}/\\sqrt{\\mathrm{Hz}}$ |\n| S2, S4   | $C_{S}$           | $\\varphi_2,\\ \\overline{\\varphi_{CLS}}$              |  70.7 µV |  $\\text{66.8 nV}/\\sqrt{\\mathrm{Hz}}$ |\n| S5, S6   | $C_{F},\\ C_{CLS}$ | $\\varphi_2,\\ \\overline{\\varphi_{CLS}}$              | 52.82 µV | $\\text{49.91 nV}/\\sqrt{\\mathrm{Hz}}$ |\n| S2, S4   | $C_{S}$           | $\\varphi_2,\\ \\varphi_{CLS}$                         |   125 µV | $\\text{118.1 nV}/\\sqrt{\\mathrm{Hz}}$ |\n| S7       | $C_{F},\\ C_{CLS}$ | $\\varphi_2,\\ \\varphi_{CLS}$                         | 11.67 µV | $\\text{11.03 nV}/\\sqrt{\\mathrm{Hz}}$ |\n| -------- | ----------------- | --------------------------------------------------- | -------- | ------------------------------------ |\n| Total    |                   |                                                     | 208.2 µV | $\\text{196.7 nV}/\\sqrt{\\mathrm{Hz}}$ |\n| $\\text{At } T = \\text{85 °C},\\ f_{s} = \\text{2.24 MHz},\\ A_{OTA} = 40,\\ C_{CLS} = \\text{150 fF},\\ C_{F} = \\text{2 pF},\\ C_{S} = \\text{250 fF}$ |","math":true,"mathBox":{"w":1760,"h":800},"align":"left","owner":null,"parent":null,"netId":null,"netSide":null,"offset":null,"anchor":{"x":1680,"y":-200},"end":null,"points":null,"textAnchor":null,"figure":{"id":"T1","kind":"noise","source":"switched-cap","placed":{"x":840,"y":-640}},"style":{"color":"#111","lineStyle":"solid","width":"normal","bold":true,"italic":true},"drawOrder":0,"tabular":true},{"id":"x4ggx6h","kind":"box","text":"","align":"center","owner":null,"parent":null,"netId":null,"netSide":null,"offset":null,"anchor":{"x":400,"y":280},"end":{"x":1720,"y":960},"points":null,"textAnchor":{"x":1080,"y":640},"plot":{"kind":"response","axis":"normalized","range":{"low":-4,"high":-0.3010299956639812},"traces":[{"label":"\\frac{V_{OUT}}{V_{IN}}","color":"#346dd8","points":[{"f":0.0001,"db":45.35},{"f":0.000105925,"db":44.92},{"f":0.000112202,"db":44.47},{"f":0.00011885,"db":44.02},{"f":0.000125893,"db":43.57},{"f":0.000133352,"db":43.11},{"f":0.000141254,"db":42.64},{"f":0.000149624,"db":42.18},{"f":0.000158489,"db":41.71},{"f":0.00016788,"db":41.23},{"f":0.000177828,"db":40.76},{"f":0.000188365,"db":40.28},{"f":0.000199526,"db":39.8},{"f":0.000211349,"db":39.31},{"f":0.000223872,"db":38.83},{"f":0.000237137,"db":38.34},{"f":0.000251189,"db":37.86},{"f":0.000266073,"db":37.37},{"f":0.000281838,"db":36.88},{"f":0.000298538,"db":36.38},{"f":0.000316228,"db":35.89},{"f":0.000334965,"db":35.4},{"f":0.000354813,"db":34.91},{"f":0.000375837,"db":34.41},{"f":0.000398107,"db":33.92},{"f":0.000421697,"db":33.42},{"f":0.000446684,"db":32.92},{"f":0.000473151,"db":32.43},{"f":0.000501187,"db":31.93},{"f":0.000530884,"db":31.43},{"f":0.000562341,"db":30.94},{"f":0.000595662,"db":30.44},{"f":0.000630957,"db":29.94},{"f":0.000668344,"db":29.44},{"f":0.000707946,"db":28.94},{"f":0.000749894,"db":28.45},{"f":0.000794328,"db":27.95},{"f":0.000841395,"db":27.45},{"f":0.000891251,"db":26.95},{"f":0.000944061,"db":26.45},{"f":0.001,"db":25.95},{"f":0.00105925,"db":25.45},{"f":0.00112202,"db":24.95},{"f":0.0011885,"db":24.45},{"f":0.00125893,"db":23.95},{"f":0.00133352,"db":23.45},{"f":0.00141254,"db":22.95},{"f":0.00149624,"db":22.45},{"f":0.00158489,"db":21.95},{"f":0.0016788,"db":21.45},{"f":0.00177828,"db":20.95},{"f":0.00188365,"db":20.45},{"f":0.00199526,"db":19.96},{"f":0.00211349,"db":19.46},{"f":0.00223872,"db":18.96},{"f":0.00237137,"db":18.46},{"f":0.00251189,"db":17.96},{"f":0.00266073,"db":17.46},{"f":0.00281838,"db":16.96},{"f":0.00298538,"db":16.46},{"f":0.00316228,"db":15.96},{"f":0.00334965,"db":15.46},{"f":0.00354813,"db":14.96},{"f":0.00375837,"db":14.46},{"f":0.00398107,"db":13.96},{"f":0.00421697,"db":13.46},{"f":0.00446684,"db":12.96},{"f":0.00473151,"db":12.46},{"f":0.00501187,"db":11.96},{"f":0.00530884,"db":11.46},{"f":0.00562341,"db":10.96},{"f":0.00595662,"db":10.46},{"f":0.00630957,"db":9.957},{"f":0.00668344,"db":9.457},{"f":0.00707946,"db":8.957},{"f":0.00749894,"db":8.457},{"f":0.00794328,"db":7.957},{"f":0.00841395,"db":7.458},{"f":0.00891251,"db":6.958},{"f":0.00944061,"db":6.458},{"f":0.01,"db":5.958},{"f":0.0105925,"db":5.458},{"f":0.0112202,"db":4.958},{"f":0.011885,"db":4.459},{"f":0.0125893,"db":3.959},{"f":0.0133352,"db":3.459},{"f":0.0141254,"db":2.96},{"f":0.0149624,"db":2.46},{"f":0.0158489,"db":1.96},{"f":0.016788,"db":1.461},{"f":0.0177828,"db":0.9612},{"f":0.0188365,"db":0.4617},{"f":0.0199526,"db":-0.03763},{"f":0.0211349,"db":-0.5369},{"f":0.0223872,"db":-1.036},{"f":0.0237137,"db":-1.535},{"f":0.0251189,"db":-2.034},{"f":0.0266073,"db":-2.533},{"f":0.0281838,"db":-3.032},{"f":0.0298538,"db":-3.531},{"f":0.0316228,"db":-4.029},{"f":0.0334965,"db":-4.527},{"f":0.0354813,"db":-5.025},{"f":0.0375837,"db":-5.523},{"f":0.0398107,"db":-6.021},{"f":0.0421697,"db":-6.518},{"f":0.0446684,"db":-7.015},{"f":0.0473151,"db":-7.511},{"f":0.0501187,"db":-8.007},{"f":0.0530884,"db":-8.503},{"f":0.0562341,"db":-8.998},{"f":0.0595662,"db":-9.493},{"f":0.0630957,"db":-9.986},{"f":0.0668344,"db":-10.48},{"f":0.0707946,"db":-10.97},{"f":0.0749894,"db":-11.46},{"f":0.0794328,"db":-11.95},{"f":0.0841395,"db":-12.44},{"f":0.0891251,"db":-12.93},{"f":0.0944061,"db":-13.42},{"f":0.1,"db":-13.9},{"f":0.105925,"db":-14.38},{"f":0.112202,"db":-14.86},{"f":0.11885,"db":-15.34},{"f":0.125893,"db":-15.82},{"f":0.133352,"db":-16.29},{"f":0.141254,"db":-16.76},{"f":0.149624,"db":-17.22},{"f":0.158489,"db":-17.68},{"f":0.16788,"db":-18.14},{"f":0.177828,"db":-18.59},{"f":0.188365,"db":-19.03},{"f":0.199526,"db":-19.47},{"f":0.211349,"db":-19.9},{"f":0.223872,"db":-20.32},{"f":0.237137,"db":-20.72},{"f":0.251189,"db":-21.12},{"f":0.266073,"db":-21.51},{"f":0.281838,"db":-21.88},{"f":0.298538,"db":-22.23},{"f":0.316228,"db":-22.56},{"f":0.334965,"db":-22.88},{"f":0.354813,"db":-23.16},{"f":0.375837,"db":-23.42},{"f":0.398107,"db":-23.65},{"f":0.421697,"db":-23.83},{"f":0.446684,"db":-23.98},{"f":0.473151,"db":-24.07},{"f":0.5,"db":-24.1}]}]},"figure":{"id":"F1","kind":"plot","source":"switched-cap","key":"response::","placed":{"x":400,"y":280}},"style":{"color":"#111","lineStyle":"solid","width":"normal","bold":true,"italic":true},"drawOrder":0},{"id":"xuhr9jy","kind":"box","text":"","align":"center","owner":null,"parent":null,"netId":null,"netSide":null,"offset":null,"anchor":{"x":1960,"y":240},"end":{"x":2240,"y":600},"points":null,"textAnchor":{"x":2000,"y":280},"table":{"parts":null},"figure":{"id":"T2","kind":"table","source":"sizing","placed":{"x":1960,"y":240}},"style":{"color":"#111","lineStyle":"solid","width":"normal","bold":true,"italic":true},"drawOrder":0},{"id":"x1mjhip","kind":"label","text":"$\\frac{V_{OUT}}{V_{IN}}$","math":true,"mathBox":{"w":160,"h":160},"align":"left","owner":null,"role":"plot-legend","parent":"x4ggx6h","netId":null,"netSide":null,"offset":null,"anchor":{"x":1800,"y":360},"end":null,"points":null,"textAnchor":null,"style":{"color":"#346dd8","lineStyle":"solid","width":"normal","bold":true,"italic":true},"drawOrder":0}],"netNameWarnings":[],"suppressedJunctions":[],"beats":[{"id":"b1","name":"$\\varphi_1,\\ \\varphi_1',\\ \\overline{\\varphi_{CLS}}$","dim":["S2","S4","GROUND1","S7"],"switches":{"$\\varphi_{1}$":"closed","$\\varphi_{1}'$":"closed","$\\overline{\\varphi_{CLS}}$":"closed"}},{"id":"b2","name":"$\\varphi_2,\\ \\overline{\\varphi_{CLS}}$","show":["S2","S4","GROUND1"],"dim":["S1","S3","GROUND2","VIN"],"switches":{"$\\varphi_{1}$":"open","$\\varphi_{2}$":"closed","$\\varphi_{1}'$":"open"}},{"id":"b3","name":"$\\varphi_2,\\ \\varphi_{CLS}$","show":["S7"],"dim":["S5","S6","GROUND4"],"switches":{"$\\overline{\\varphi_{CLS}}$":"open","$\\varphi_{CLS}$":"closed"}}],"timing":{"slot":6,"arrows":[{"from":{"row":"$\\varphi_{2}$","at":2},"to":{"row":"$\\varphi_{CLS}$","at":3}}],"spans":[{"from":{"row":"$\\varphi_{1}'$","at":2},"to":{"row":"$\\varphi_{1}$","at":2},"text":"$t_\\text{bottom-plate}$"},{"from":{"row":"$\\varphi_{1}$","at":0},"to":{"row":"$\\varphi_{2}$","at":0},"text":"$t_\\text{non-overlap}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{CLS}$","at":4},"text":"$t_\\text{level-shift}$"},{"from":{"row":"$\\varphi_{CLS}$","at":3},"to":{"row":"$\\varphi_{2}$","at":2},"text":"$t_\\text{estimate}$"}],"rows":[{"source":"$\\varphi_1$","phase":"$\\varphi_{1}$","bits":"1100"},{"source":"$\\varphi_1'$","phase":"$\\varphi_{1}'$","bits":"1100","shift":{"fall":-1,"rise":0}},{"source":"$\\varphi_2$","phase":"$\\varphi_{2}$","bits":"0011"},{"source":"$\\varphi_{CLS}$","phase":"$\\varphi_{CLS}$","bits":"0001"},{"source":"$\\overline{\\varphi_{CLS}}$","phase":"$\\overline{\\varphi_{CLS}}$"}]},"analysisValues":{"sc":{"input":"V_{IN}","output":"V_{OUT}","readout":"$\\varphi_2,\\ \\varphi_{CLS}$","values":{"AOTA":36,"CCLS":0.15,"CS":0.25,"CF":2},"noise":true,"calc":{"values":{"CS":"250f","CF":"2p","CCLS":"150f","AOTA":"40"},"celsius":"85","fs":"2.24M"}}},"notes":"# SC integrator with correlated level shifting\n\nA non-inverting switched-capacitor integrator. @C_{S} samples @V_{IN} and passes its charge to @C_{F} once every clock period. Correlated level shifting (CLS) [^B. R. Gregoire and U.-K. Moon, “An over-60 dB true rail-to-rail performance using correlated level shifting and an opamp with only 30 dB loop gain,” IEEE J. Solid-State Circuits, vol. 43, no. 12, 2008] adds @C_{CLS} at the output of the @OTA, so the OTA settles twice: once to estimate the output, and once more to correct its own error.\n\n![[circuit|The integrator: $C_{S} = 250\\,\\text{fF}$, $C_{F} = 2\\,\\text{pF}$, $C_{CLS} = 150\\,\\text{fF}$.]]\n\n## Clocking\n\nThe clock has three states; [[#timing]] shows the phases. The bottom-plate switch @S3 opens just before @S1, so the sampled charge does not depend on the input.\n\n![[timing|The clock phases.]]\n\n1. **Sampling** ($\\varphi_1$, [[#beat 1]]). @S1 and @S3 connect @C_{S} between @V_{IN} and ground.\n2. **Estimate** ($\\varphi_2$, $\\overline{\\varphi_{CLS}}$, [[#beat 2]]). @S2 and @S4 move the charge of @C_{S} onto @C_{F}. @S5 connects the OTA output straight to @V_{OUT}, and @S6 grounds @C_{CLS}, which charges to the estimated output.\n3. **Level shift** ($\\varphi_2$, $\\varphi_{CLS}$, [[#beat 3]]). @S5 and @S6 open, and @S7 puts @C_{CLS} in series with the OTA output. The OTA output returns close to ground, so its finite gain matters much less.\n\n![[beat 1|Sampling.]]\n\n![[beat 2|Estimate.]]\n\n![[beat 3|Level shift.]]\n\n## Transfer function\n\nWith an ideal OTA, read out at the end of $\\varphi_{CLS}$:\n\n$H(z) = \\frac{V_{OUT}}{V_{IN}} = \\frac{C_{S}}{C_{F}} \\frac{1}{1 - z^{-1}}$\n\nWith a finite gain $A_{OTA}$, the gain error falls roughly as $1/A_{OTA}^2$ instead of $1/A_{OTA}$. [[#F1]] shows the response with $A_{OTA} = 36$.\n\n![[F1|The response of $V_{OUT}/V_{IN}$.]]\n\n## Noise and sizing\n\n[[#T1]] lists the kT/C noise of each phase at 85 °C and $f_s = 2.24\\,\\text{MHz}$, and [[#T2]] the capacitors.\n\n![[T1|kT/C noise per phase.]]\n\n![[T2|The capacitors.]]"};
 
 __exports.REPORT_INTEGRATOR = REPORT_INTEGRATOR;
 };
@@ -80452,7 +80686,8 @@ const GUIDES = Object.freeze([
       'In the Plots window (`Shift+W`), click **Annotate** to add the plot that is on screen.',
       'Drag the figure to where you want it. When you annotate again later, the figure is updated and keeps its place.',
       'Choose **Arrange figures** in the **More** menu to move every figure back to its default place beside the circuit.',
-      'To add a table of your own, choose **Table** among the annotation tools and click where its top-left corner goes. Type its cells in TeX with ``&`` between them, press `Shift+Enter` for the next row, and put ``\\hline`` on a line of its own for a rule. Press `Enter` to finish.',
+      'To add a table of your own, choose **Table** among the annotation tools and click where its top-left corner goes. Write it as a table in the notes is written, ``| a | b |`` a row, with ``$...$`` for math in a cell. Press `Shift+Enter` for the next row and `Enter` to finish; the columns are lined up as it closes.',
+      'While writing a table, `Alt+Shift+F` lines it up, and `Alt+Shift+Arrow` moves the caret\'s column or row.',
       'A table is a figure named ``T1``, ``T2``, ... A report sets it as a table, numbered "Table N".',
     ],
     keywords: 'figure plot equation table annotate bode graph place drawing custom own tabular',
@@ -80619,7 +80854,7 @@ const GUIDES = Object.freeze([
           ['- item   1. item', 'A list. Indent a line by two spaces to make a sublist.'],
           ['- [ ] task   - [x] done', 'A task list.'],
           ['> text', 'A quote.'],
-          ['| a | b |\n|---|---|\n| 1 | 2 |', 'A table: a header row, a line of dashes, then one row a line. A colon in the dashes aligns the column: :-- left, :-: center, --: right. Write \\| for a bar in a cell.'],
+          ['| a | b |\n|---|---|\n| 1 | 2 |', 'A table: a header row, a line of dashes, then one row a line. A colon in the dashes aligns the column: :-- left, :-: center, --: right. Write \\| for a bar in a cell. A line of dashes among the rows draws a rule there, and a row of one cell spans the table.'],
           ['---', 'A rule across the page.'],
           ['[text](https://...)', 'A link to a web page.'],
           ['$V_{out} = g_m R$', 'Math in a line, written in TeX as the labels are.'],
@@ -83907,6 +84142,7 @@ __exports.openComponentChildLabelEditor = openComponentChildLabelEditor;
 __exports.editComponentSize = editComponentSize;
 __exports.openReferenceMarkerEditor = openReferenceMarkerEditor;
 __exports.inlineEditLabel = inlineEditLabel;
+let TABLE_KEYS, editNotesTable, formatTabular; __bind(() => { ({ TABLE_KEYS, editNotesTable, formatTabular } = __require("src/core/tabular.js")); });
 let INTERFACE_PIN_TYPES, isReferenceMarker, componentNameIdentity, referenceMarkerInfo, stripMathDelimiters, applyMarkup, indentText; __bind(() => { ({ INTERFACE_PIN_TYPES, isReferenceMarker, componentNameIdentity, referenceMarkerInfo, stripMathDelimiters, applyMarkup, indentText } = __require("src/core/model.js")); });
 let supplyBars; __bind(() => { ({ supplyBars } = __require("src/core/supply-bars.js")); });
 let switchState; __bind(() => { ({ switchState } = __require("src/core/beats.js")); });
@@ -83927,6 +84163,7 @@ let noteTip; __bind(() => { ({ noteTip } = __require("src/web/onboarding.js")); 
  * a part's name and child labels, a supply bar's rail name, a reference
  * marker's value, and a schematic block's caption.
  */
+
 
 
 
@@ -84269,7 +84506,9 @@ function inlineEditLabel(label, options = {}) {
     if (closed || prompting) return;
     // Free text keeps its first line's indent; only blank lines and trailing
     // space around it go.
-    const v = freeText ? input.value.replace(/^(?:[ \t]*\n)+/, '').trimEnd() : input.value.trim();
+    // A table is lined up as it is committed (tabular.js).
+    const v = label.tabular ? formatTabular(input.value.trim())
+      : freeText ? input.value.replace(/^(?:[ \t]*\n)+/, '').trimEnd() : input.value.trim();
     if (sizeOwner && applyText && v) {
       try {
         parseMosSize(v);
@@ -84430,6 +84669,20 @@ function inlineEditLabel(label, options = {}) {
   };
   bindInlineEditorKeys(input, done, {
     extraKeys: (ev) => {
+      // A table takes the notes' table keys: Alt+Shift+F lines it up,
+      // Alt+Shift+arrows move the caret's column or row.
+      const tableKey = label.tabular && ev.altKey && ev.shiftKey && !ev.ctrlKey && !ev.metaKey
+        && TABLE_KEYS[ev.key.length === 1 ? ev.key.toUpperCase() : ev.key];
+      if (tableKey) {
+        ev.preventDefault();
+        const res = editNotesTable(input.value, input.selectionStart, tableKey);
+        if (res) {
+          input.value = res.text;
+          input.setSelectionRange(res.caret, res.caret);
+          input.dispatchEvent(new Event('input'));
+        }
+        return true;
+      }
       if (ev.key === 'Tab' && freeText && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
         ev.preventDefault();
         const res = indentText(input.value, input.selectionStart, input.selectionEnd, ev.shiftKey);
@@ -88602,7 +88855,10 @@ function renderedLabelTextBounds(group) {
   const math = group.querySelector('.schematic-math-label');
   if (!math) return null;
   try {
-    const mathNodes = [...math.querySelectorAll('math')];
+    // A table on the drawing is measured whole, its rules and cells' room
+    // in it; math, by its formulas.
+    const table = math.querySelector('.schematic-table');
+    const mathNodes = table ? [table] : [...math.querySelectorAll('math')];
     const rects = mathNodes.map((node) => {
       const client = node.getBoundingClientRect?.();
       if (client?.width > 0 && client.height > 0) return client;
@@ -95075,6 +95331,7 @@ __exports.showNotes = showNotes;
 __exports.installNotes = installNotes;
 __exports.notesDocumentShown = notesDocumentShown;
 let addFindScope; __bind(() => { ({ addFindScope } = __require("src/web/find-scope.js")); });
+let TABLE_KEYS; __bind(() => { ({ TABLE_KEYS } = __require("src/core/tabular.js")); });
 let editNotesTable, markdownTable, normalizeNotes, notesTableActions, notesTableAt, notesMarkdown, notesTable, pastedTableRows, resolveMention; __bind(() => { ({ editNotesTable, markdownTable, normalizeNotes, notesTableActions, notesTableAt, notesMarkdown, notesTable, pastedTableRows, resolveMention } = __require("src/core/notes.js")); });
 let renderNotes; __bind(() => { ({ renderNotes } = __require("src/core/notes-markdown.js")); });
 let canvasEl; __bind(() => { ({ canvasEl } = __require("src/web/elements.js")); });
@@ -95111,6 +95368,7 @@ let PASTED_IMAGE_TYPES, storedImage; __bind(() => { ({ PASTED_IMAGE_TYPES, store
  * (`notesMarkdown`). A figure (`![[circuit]]`) shows as its number and what
  * it draws; Report… exports the notes with their figures (core/report.js).
  */
+
 
 
 
@@ -95315,8 +95573,6 @@ function indentLines(field, outdent) {
   } else field.setSelectionRange(start, start + text.length);
 }
 
-/** Alt+Shift keys on a table in the source (`editNotesTable`). */
-const TABLE_KEYS = { F: 'format', ArrowLeft: 'move-column-left', ArrowRight: 'move-column-right', ArrowUp: 'move-row-up', ArrowDown: 'move-row-down' };
 
 function onSourceKey(ev) {
   const tableKey = ev.altKey && ev.shiftKey && !ev.ctrlKey && !ev.metaKey && TABLE_KEYS[ev.key.length === 1 ? ev.key.toUpperCase() : ev.key];
@@ -100780,6 +101036,7 @@ function copyableLabelPayload(label) {
     mathBox: (typeof label.toJSON === 'function' && label.toJSON().mathBox) || null,
     // A table keeps its columns; one of one's own stays a table (a new one).
     ...(label.columns ? { columns: label.columns } : {}),
+    ...(label.tabular ? { tabular: true } : {}),
     ...(label.figure?.kind === 'table' && label.figure.source === 'user' ? { userTable: true } : {}),
     ...(label.plot ? { plot: label.plot } : {}),
     ...(label.image ? { image: label.image } : {}),
@@ -109496,6 +109753,8 @@ const EDITOR_KEYMAP = Object.freeze([
     ['p', 'type port names, then click to place each; p while placing steps input, output, inout'],
     ['n', 'type free text, then click to place it; asks for the next until Esc'],
     ['e', 'place LaTeX equation labels; each starts with $$ and opens the inline editor'],
+    ['Alt+Shift+F', 'line up the table being written (a table on the drawing, or in the notes)'],
+    ['Alt+Shift+Arrow', 'move the column or row the caret is in, in a table being written'],
     ['a', 'place multi-point arrows; click vertices and press Enter'],
     ['b', 'place boxes; with a selection, box it'],
     ['b b', 'place circles: b again while placing boxes, and back'],

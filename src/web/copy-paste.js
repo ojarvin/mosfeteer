@@ -698,6 +698,7 @@ export function pasteClipboard({ recordHistory = true, connect = true } = {}) {
         const nl = editor.circuit.addLabel({
           text: l.text, align: l.align, parent, ...(parent && l.role ? { role: l.role } : {}), x: l.x + dx, y: l.y + dy, style: l.style, math: l.math, mathBox: l.mathBox || undefined,
           ...(l.columns ? { columns: l.columns } : {}),
+          ...(l.tabular ? { tabular: true } : {}),
           ...(l.userTable ? { figure: { id: newFigureId(editor.circuit, 'table'), kind: 'table', source: 'user' } } : {}),
         });
         addedLabels.push(nl.id);

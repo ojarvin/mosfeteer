@@ -466,8 +466,8 @@ describe('signal-flow analysis and plots', { skip: browserSkip() }, () => {
     await h.evaluate(`${h.module('editor-state.js')}.then((m) => { m.editor.circuit.analysisValues.links = { k_2: 'k_1' }; })`);
     await annotate('Coefficients');
     const table = `${h.module('editor-state.js')}.then((m) => [...m.editor.circuit.labels.values()].find((l) => l.figure?.kind === 'coefficients')?.text || '')`;
-    await h.until(`${table}.then((t) => /^k_\\{?1\\}? & 7\\/32$/m.test(t))`);
-    assert.match(await h.evaluate(table), /^k_\{?2\}? & 7\/32$/m, 'a link to it is written the same');
+    await h.until(`${table}.then((t) => /^\\| \\$k_\\{?1\\}?\\$ +\\| +\\$7\\/32\\$ \\|$/m.test(t))`);
+    assert.match(await h.evaluate(table), /^\| \$k_\{?2\}?\$ +\| +\$7\/32\$ \|$/m, 'a link to it is written the same');
   });
 
   test('over the simulated spectrum the noise curve includes the dither', async () => {
@@ -598,7 +598,7 @@ describe('signal-flow analysis and plots', { skip: browserSkip() }, () => {
     // The coefficients need no derive: the numbers now.
     await h.evaluate(`${h.module('editor-state.js')}.then((m) => { const v = m.editor.circuit.analysisValues; v.coefficients = { ...v.coefficients, k_1: 0.25 }; })`);
     await menu('coefficients', 'Update coefficients');
-    await h.until(`${h.module('editor-state.js')}.then((m) => /^k_\\{?1\\}? & 0\\.25$/m.test([...m.editor.circuit.labels.values()].filter(${of('coefficients')}).map((l) => l.text).join('\\n')))`);
+    await h.until(`${h.module('editor-state.js')}.then((m) => /^\\| \\$k_\\{?1\\}?\\$ +\\| +0\\.25 \\|$/m.test([...m.editor.circuit.labels.values()].filter(${of('coefficients')}).map((l) => l.text).join('\\n')))`);
     // The equations do: left as they were until then.
     const before = await text('equations');
     await menu('equations', 'Update equations');
@@ -624,16 +624,17 @@ describe('signal-flow analysis and plots', { skip: browserSkip() }, () => {
     await h.until(`${state}.then((s) => s.tables.length === 1)`);
     now = await h.evaluate(state);
     assert.equal(now.tables[0].source, 'signal-flow');
-    // As the parts and noise tables: headings, a rule, then the rows.
-    assert.equal(now.tables[0].columns, 'lr');
+    // As the parts and noise tables: a Markdown table, its heading, its
+    // rule (names left, numbers right), then the rows.
     const lines = now.tables[0].text.split('\n');
-    assert.deepEqual(lines.slice(0, 2), ['\\text{Coefficient} & \\text{Value}', '\\hline']);
-    assert.match(lines[2], /^k_\{?1\}? & [-\d.]+$/);
+    assert.match(lines[0], /^\| Coefficient \| +Value \|$/);
+    assert.match(lines[1], /^\| :-+ \| -+: \|$/);
+    assert.match(lines[2], /^\| \$k_\{?1\}?\$ +\| +[-\d.]+ \|$/);
     // Annotated again: the same table. A linked coefficient shows the
     // number it follows.
     await h.evaluate(`${h.module('editor-state.js')}.then((m) => { const v = m.editor.circuit.analysisValues; v.coefficients = { ...v.coefficients, k_1: 0.5 }; v.links = { k_2: 'k_1' }; })`);
     await annotate('Coefficients');
-    await h.until(`${state}.then((s) => /^k_\\{?2\\}? & 0\\.5$/m.test(s.tables[0]?.text || ''))`);
+    await h.until(`${state}.then((s) => /^\\| \\$k_\\{?2\\}?\\$ +\\| +0\\.5 \\|$/m.test(s.tables[0]?.text || ''))`);
     assert.equal((await h.evaluate(state)).tables.length, 1);
     // An older plot: its numbers under the legend, no table.
     await h.evaluate(`${h.module('editor-state.js')}.then((m) => { const c = m.editor.circuit; for (const l of [...c.labels.values()]) if (l.figure?.kind === 'coefficients') c.removeLabel(l.id); const box = [...c.labels.values()].find((l) => l.plot); c.addLabel({ text: 'k_1 = 0.5', math: true, parent: box.id, role: 'plot-legend', align: 'left', x: 0, y: 0 }); })`);

@@ -20,6 +20,7 @@ import { gridSize, hasPanes, paneLayout } from './plot-panes.js';
 import { cursorLayout } from './plot-cursors.js';
 import { mathItalic, mathRuns } from './math-text.js';
 import { joinInkPaths } from './ink-join.js';
+import { parseTabular, tableHtml } from './tabular.js';
 import { joinSegments, stackOutline, stackedBoxes, wireEchoes } from './box-stack.js';
 
 function pt(x, y) {
@@ -665,6 +666,52 @@ function mathTableHtml(rows, columns, justify) {
   return `<div class="schematic-math-table" style="display:grid;grid-template-columns:repeat(${count},max-content);grid-template-rows:${tracks.join(' ') || 'auto'};column-gap:${columns ? '1.2em' : '0'};row-gap:${gap};align-items:baseline;justify-content:${justify};">${body}</div>`;
 }
 
+/** A cell of a table on the drawing: its `$...$` as MathML (fractions full
+ *  size, as an array's), the rest as text in the math font. */
+function tabularCell(text) {
+  return String(text).split(/(\$[^$]+\$)/).map((part) => {
+    if (/^\$[^$]+\$$/.test(part)) {
+      try {
+        return texToMathML(part).replace('display="block"', 'display="inline"').replace('<math ', '<math style="math-style:normal" ');
+      } catch {
+        return escapeSvg(part);
+      }
+    }
+    return part ? `<span class="schematic-table-text">${escapeSvg(part)}</span>` : '';
+  }).join('');
+}
+
+/**
+ * A table on the drawing (`LabelInstance#tabular`, its text a Markdown
+ * table: tabular.js) as the report sets one: a rule above it, under its
+ * heading, and below it, a rule line among its rows a rule there, its
+ * columns 1.2 em apart and its rows bands as a math table's. Text that is
+ * no table is shown as its lines.
+ */
+function tabularHtml(label) {
+  const table = parseTabular(label.text);
+  if (!table) return label.text.split(/\r?\n/).map((line) => `<div class="schematic-math-line">${escapeSvg(line) || '&#8203;'}</div>`).join('');
+  const rule = `${MATH_RULE_EM}em solid currentColor`;
+  // Rows are bands as a math table's; each rule lies in the middle of a
+  // little room of its own (TABLE_RULE_ROOM_EM), half on each side of it.
+  const air = (TABLE_BAND_EM - 1.3) / 2;
+  const room = `${air + TABLE_RULE_ROOM_EM / 2}em`;
+  const cell = `padding:${air}em 0.6em;white-space:nowrap;vertical-align:baseline;font-weight:normal;line-height:1.3`;
+  return tableHtml(table, {
+    cell: (text) => tabularCell(text),
+    tableAttrs: ' class="schematic-table"',
+    css: {
+      // Its own width, never the box's: the box is measured from it.
+      table: `border-collapse:collapse;border-top:${rule};border-bottom:${rule};margin:0;width:max-content;align-self:flex-start;flex:none`,
+      th: `${cell};padding-top:${room};padding-bottom:${room};border-bottom:${rule}`,
+      td: cell,
+      ruleAbove: `border-top:${rule}`,
+      belowRule: `padding-top:${room}`,
+      aboveRule: `padding-bottom:${room}`,
+    },
+  });
+}
+
 function mathLabelSvg(label, opacity = '', ink = null) {
   const box = label.bbox();
   const color = ink || resolveColor(label.style?.color || '#111');
@@ -693,7 +740,8 @@ function mathLabelSvg(label, opacity = '', ink = null) {
   const lineStyle = `display:flex;flex-shrink:0;align-items:center;justify-content:${justify};width:100%;min-height:1.2em;`;
   const rows = label.mathSource().split(/\r?\n/);
   // A table: lines with cells or a rule, or any lines given `columns`.
-  const lines = !hasInlineMath(label.text) && (label.columns || isMathTable(rows)) ? mathTableHtml(rows, label.columns, justify)
+  const lines = label.tabular ? tabularHtml(label)
+    : !hasInlineMath(label.text) && (label.columns || isMathTable(rows)) ? mathTableHtml(rows, label.columns, justify)
     : rows.map((line) => `<div class="schematic-math-line" style="${lineStyle}">${texToMathML(line)}</div>`).join('');
   return `<foreignObject x="${fmt(box.x)}" y="${fmt(box.y)}" width="${fmt(box.w)}" height="${fmt(box.h)}" overflow="visible" pointer-events="none"${opacity}><div xmlns="http://www.w3.org/1999/xhtml" class="schematic-math-label" style="${style}" aria-label="${aria}">${lines}</div></foreignObject>`;
 }

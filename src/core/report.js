@@ -595,7 +595,7 @@ figcaption { width: fit-content; max-width: 100%; margin: 6pt auto 0; font-size:
 .report-table td, .report-table th { white-space: nowrap; vertical-align: baseline; }
 /* Fractions full size, as TeX's align and array set them in a display. */
 .report-table math { math-style: normal; }
-.report-table tr.rule-above > * { border-top: 0.5pt solid #111; }
+tr.rule-above > * { border-top: 0.5pt solid #111; }
 .report-table.plain { border: 0; }
 .report-table.plain td { padding: 3pt 4pt; }
 .report-table.plain tr.gap-above > * { padding-top: 6pt; }

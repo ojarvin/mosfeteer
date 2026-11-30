@@ -7,6 +7,7 @@ import { start, browserSkip } from './harness.js';
 import { Circuit } from '../../src/core/model.js';
 import { runCommand } from '../../src/core/commands.js';
 import { partsTableLayout } from '../../src/core/parts-table.js';
+import { texTableMarkdown } from '../../src/core/tabular.js';
 
 /** A kT/C noise table as the calculator annotates it. */
 function noiseTable() {
@@ -20,6 +21,8 @@ function noiseTable() {
     [words('Total'), '', '', words('191.3'), words('180.8')].join(' & '),
   ];
   circuit.addLabel({ text: `$${rows.join('\n')}$`, math: true, columns: 'lllrr', x: 0, y: 0 });
+  // The same as the tools write it now: a Markdown table, more rows.
+  circuit.addLabel({ text: texTableMarkdown([...rows.slice(0, 3), rows[2], ...rows.slice(3)].join('\n'), 'lllrr'), math: true, tabular: true, align: 'left', x: 0, y: 800 });
   return circuit.toJSON();
 }
 
@@ -49,7 +52,8 @@ describe('tables on the drawing', { skip: browserSkip() }, () => {
     for (const line of ['add capacitor C1 --value 1p']) runCommand(parts, line);
     const layout = partsTableLayout(parts, { parts: null });
     const head = layout.items.find((item) => item.role === 'head').y;
-    const rule = layout.items.find((item) => item.type === 'rule').y;
+    // The rule under the heading (the first is the one above the table).
+    const rule = layout.items.find((item) => item.type === 'rule' && item.y > head).y;
     const next = layout.items.find((item) => item.role === 'name').y;
     const close = (a, b, what) => assert.ok(Math.abs(a - b) < 2, `${what}: ${a} against the parts table's ${b}`);
     close(measured.rules[0] - measured.head, rule - head, 'heading to rule');
@@ -64,5 +68,25 @@ describe('tables on the drawing', { skip: browserSkip() }, () => {
     // The same font and size: on one baseline, their boxes share a top.
     const tops = await h.evaluate(`[...document.querySelectorAll('#canvas .schematic-math-table mtext')].slice(0, 5).map((m) => m.getBoundingClientRect().top)`);
     assert.ok(Math.max(...tops) - Math.min(...tops) < 1, JSON.stringify(tops));
+  });
+  test('a Markdown table is ruled as the report sets it, its rows bands and each rule in a room of its own, as the math table\'s', async () => {
+    await h.until(`!!document.querySelector('#canvas table.schematic-table')`);
+    await h.settle();
+    // Row heights in em of the label's text (46 units).
+    const rows = JSON.parse(await h.evaluate(`(() => {
+      const fo = document.querySelector('#canvas foreignObject:has(.schematic-table)');
+      const k = fo.getBoundingClientRect().width / Number(fo.getAttribute('width'));
+      return JSON.stringify([...fo.querySelectorAll('tr')].map((tr) => tr.getBoundingClientRect().height / k / 46));
+    })()`));
+    // Heading (a rule above and under it), a row under the rule, a row
+    // between rows, a row over a rule line, the total over the table's own.
+    const close = (a, b, what) => assert.ok(Math.abs(a - b) < 0.02, `${what}: ${a} em, not ${b}`);
+    // Each rule's width (0.09 em) is shared by the rows on its two sides.
+    const half = 0.045;
+    close(rows[0], 1.75 + 0.4 + 2 * half, 'heading');
+    close(rows[1], 1.75 + 0.2 + half, 'first row');
+    close(rows[2], 1.75 + 0.2 + half, 'row over the rule line');
+    close(rows[3], 1.75 + 0.4 + 2 * half, 'total, under a rule and over the bottom one');
+    assert.equal(await h.evaluate(`document.querySelectorAll('#canvas table.schematic-table tr')[3].firstElementChild.style.borderTop.includes('solid')`), true, 'the rule line is a rule');
   });
 });

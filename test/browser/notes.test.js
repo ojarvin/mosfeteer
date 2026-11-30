@@ -382,8 +382,10 @@ describe('design notes', { skip: browserSkip() }, () => {
     await typeNotes('| a | b |\n|---|---|\n| 1 | 2 |');
     const win = `document.querySelector('.notes-table').closest('.floating-window')`;
     // The window's footer at the page's bottom, its side at the right edge.
-    await h.evaluate(`(() => { const w = ${win}; const box = w.getBoundingClientRect(); w.style.top = (parseFloat(getComputedStyle(w).top) + window.innerHeight - 8 - box.bottom) + 'px'; w.style.left = (parseFloat(getComputedStyle(w).left) + window.innerWidth - 8 - box.right) + 'px'; })()`);
+    // Moved until it stays there (its opening animation may still run).
+    await h.until(`(() => { const w = ${win}; const box = w.getBoundingClientRect(); if (box.bottom > window.innerHeight - 12 && box.right > window.innerWidth - 12) return true; w.style.top = (parseFloat(getComputedStyle(w).top) + window.innerHeight - 8 - box.bottom) + 'px'; w.style.left = (parseFloat(getComputedStyle(w).left) + window.innerWidth - 8 - box.right) + 'px'; return false; })()`);
     await h.settle();
+    await h.until(`(() => { const box = ${win}.getBoundingClientRect(); return box.bottom > window.innerHeight - 12; })()`);
     await h.evaluate(`(() => { const f = document.querySelector('.notes-source'); f.focus(); f.setSelectionRange(2, 2); })()`);
     await h.click('.notes-table');
     await h.until(`document.querySelector('#component-context-menu .context-menu-heading')?.textContent === 'Table 2 × 2'`);

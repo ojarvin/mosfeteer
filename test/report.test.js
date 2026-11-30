@@ -10,6 +10,7 @@ import { buildReport, notesOutline, reportFigureSize, reportPage, reportPageTarg
 import { pdfDestinationPages, withoutStrokeAdjustment } from '../src/server/pdf-pages.js';
 import { DESIGN_LINK, noteAuthor, noteCompletion, noteDesignLinks, noteFigures } from '../src/core/notes.js';
 import { renderNotes } from '../src/core/notes-markdown.js';
+import { svgString } from '../src/core/render.js';
 
 const run = (circuit, ...lines) => lines.map((line) => runCommand(circuit, line));
 
@@ -483,21 +484,33 @@ test('a printed PDF has its stroke adjustment off, every byte else where it was'
   assert.ok(out.includes('stream\n/SA true\nendstream'), 'a stream is left as it is');
 });
 
-test('a table of one\'s own: placed by the table command, a T figure the report sets as Table N, ruled, its heading over its rule', () => {
+test('a table of one\'s own: placed by the table command as a Markdown table, a T figure the report sets as Table N, ruled', () => {
   const circuit = divider();
-  const placed = runCommand(circuit, String.raw`table 1200 400 --columns lr \text{Corner} & \text{Gain} \\ \hline \\ \text{TT} & 0.5 \\ \text{SS} & 0.48`);
+  const placed = runCommand(circuit, String.raw`table 1200 400 | Corner | Gain | $f_T$ | \\ | --- | --: | --: | \\ | TT | 0.5 | $21\,\text{MHz}$ | \\ | --- | --- | --- | \\ | At 85 °C |`);
   assert.match(placed.text, /^added table T1 /);
   const label = [...circuit.labels.values()].find((l) => l.figure?.id === 'T1');
-  assert.equal(label.text, String.raw`\text{Corner} & \text{Gain}` + '\n\\hline\n' + String.raw`\text{TT} & 0.5` + '\n' + String.raw`\text{SS} & 0.48`);
-  assert.equal(label.columns, 'lr');
+  // Lined up as written, its rule among the rows and its spanning row kept.
+  assert.equal(label.text, [
+    '| Corner | Gain |            $f_T$ |',
+    '| ------ | ---: | ---------------: |',
+    '| TT     |  0.5 | $21\\,\\text{MHz}$ |',
+    '| ------ | ---- | ---------------- |',
+    '| At 85 °C |',
+  ].join('\n'));
+  assert.equal(label.tabular, true);
   assert.deepEqual(label.figure, { id: 'T1', kind: 'table', source: 'user' });
+  assert.equal(label.toJSON().tabular, true);
   assert.equal(reportTargets(circuit).find((target) => target.name === 'T1').detail, 'table');
   circuit.notes = 'See [[#T1]].\n\n![[T1|Corners.]]';
   const { html, figures } = buildReport(circuit, { name: 'divider' });
   assert.deepEqual(figures.map((f) => [f.number, f.name, !!f.table]), [[1, 'T1', true]]);
   assert.match(html, /<a href="#table-1" class="note-figure-ref" data-figure="T1">Table 1<\/a>/);
-  assert.match(html, /<figure id="table-1" class="table-figure"><figcaption><span class="figure-number">Table 1\.<\/span> Corners\.<\/figcaption><table class="report-table ruled"><thead><tr><th style="text-align:left">[\s\S]*Corner[\s\S]*<\/thead><tbody><tr><td style="text-align:left">[\s\S]*TT[\s\S]*<td style="text-align:right">/);
+  const table = html.slice(html.indexOf('<figure id="table-1"'), html.indexOf('</figure>', html.indexOf('<figure id="table-1"')));
+  assert.match(table, /<figcaption><span class="figure-number">Table 1\.<\/span> Corners\.<\/figcaption><table class="report-table ruled"><thead><tr><th>Corner<\/th><th style="text-align:right">Gain<\/th><th style="text-align:right"><math/);
+  assert.match(table, /<tr class="rule-above"><td colspan="3">At 85 °C<\/td><\/tr><\/tbody><\/table>$/);
+  // Drawn on the drawing as the report sets it: rules above, under the heading, below.
+  const svg = svgString(circuit);
+  assert.match(svg, /<table class="schematic-table" style="border-collapse:collapse;border-top:0\.09em solid currentColor;border-bottom:0\.09em solid currentColor/);
   assert.throws(() => runCommand(circuit, 'table 0 0'), /usage: table X Y/);
-  assert.throws(() => runCommand(circuit, 'table 0 0 --columns lx a & b'), /--columns takes l, c, or r/);
-  assert.throws(() => runCommand(circuit, String.raw`table 0 0 \hline`), /a table needs a row of cells/);
+  assert.throws(() => runCommand(circuit, 'table 0 0 a & b'), /a table is a heading row/);
 });

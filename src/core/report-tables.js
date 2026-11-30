@@ -10,6 +10,7 @@
 import { parseLabelRuns } from './model.js';
 import { partsTableBlocks } from './parts-table.js';
 import { texToMathML } from './render.js';
+import { parseTabular, tableHtml } from './tabular.js';
 
 const escapeHtml = (text) => String(text).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
 
@@ -65,6 +66,19 @@ function mathTableHtml(label, style) {
   return `<table class="report-table ${style}">${head.length ? `<thead>${head.join('')}</thead>` : ''}<tbody>${rows.join('')}</tbody></table>`;
 }
 
+/** A cell of a Markdown table: its `$...$` as MathML, the rest as text. */
+function tabularCell(text) {
+  return String(text).split(/(\$[^$]+\$)/).map((part) => (/^\$[^$]+\$$/.test(part) ? mathCell(part.slice(1, -1)) : escapeHtml(part))).join('');
+}
+
+/** A table on the drawing (`tabular`: a Markdown table) as an HTML table,
+ *  ruled as the notes' tables are. */
+function tabularTableHtml(label) {
+  const table = parseTabular(label.text);
+  if (!table) return `<p>${escapeHtml(label.text)}</p>`;
+  return tableHtml(table, { cell: tabularCell, ruleClass: 'rule-above', tableAttrs: ' class="report-table ruled"' });
+}
+
 /** A parts table as an HTML table: each block under its own heading. */
 function partsHtml(circuit, label) {
   const blocks = partsTableBlocks(circuit, label.table);
@@ -81,5 +95,6 @@ function partsHtml(circuit, label) {
 
 /** A table figure (`figureTable`) of `circuit` as HTML. */
 export function tableFigureHtml(circuit, { style, label }) {
-  return label.table ? partsHtml(circuit, label) : mathTableHtml(label, style);
+  if (label.table) return partsHtml(circuit, label);
+  return label.tabular ? tabularTableHtml(label) : mathTableHtml(label, style);
 }

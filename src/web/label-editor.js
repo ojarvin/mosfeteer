@@ -4,6 +4,7 @@
  * marker's value, and a schematic block's caption.
  */
 
+import { TABLE_KEYS, editNotesTable, formatTabular } from '../core/tabular.js';
 import { INTERFACE_PIN_TYPES, isReferenceMarker, componentNameIdentity, referenceMarkerInfo, stripMathDelimiters, applyMarkup, indentText } from '../core/model.js';
 import { supplyBars } from '../core/supply-bars.js';
 import { switchState } from '../core/beats.js';
@@ -345,7 +346,9 @@ export function inlineEditLabel(label, options = {}) {
     if (closed || prompting) return;
     // Free text keeps its first line's indent; only blank lines and trailing
     // space around it go.
-    const v = freeText ? input.value.replace(/^(?:[ \t]*\n)+/, '').trimEnd() : input.value.trim();
+    // A table is lined up as it is committed (tabular.js).
+    const v = label.tabular ? formatTabular(input.value.trim())
+      : freeText ? input.value.replace(/^(?:[ \t]*\n)+/, '').trimEnd() : input.value.trim();
     if (sizeOwner && applyText && v) {
       try {
         parseMosSize(v);
@@ -506,6 +509,20 @@ export function inlineEditLabel(label, options = {}) {
   };
   bindInlineEditorKeys(input, done, {
     extraKeys: (ev) => {
+      // A table takes the notes' table keys: Alt+Shift+F lines it up,
+      // Alt+Shift+arrows move the caret's column or row.
+      const tableKey = label.tabular && ev.altKey && ev.shiftKey && !ev.ctrlKey && !ev.metaKey
+        && TABLE_KEYS[ev.key.length === 1 ? ev.key.toUpperCase() : ev.key];
+      if (tableKey) {
+        ev.preventDefault();
+        const res = editNotesTable(input.value, input.selectionStart, tableKey);
+        if (res) {
+          input.value = res.text;
+          input.setSelectionRange(res.caret, res.caret);
+          input.dispatchEvent(new Event('input'));
+        }
+        return true;
+      }
       if (ev.key === 'Tab' && freeText && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
         ev.preventDefault();
         const res = indentText(input.value, input.selectionStart, input.selectionEnd, ev.shiftKey);

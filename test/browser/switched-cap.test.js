@@ -194,10 +194,11 @@ describe('switched-capacitor analysis', { skip: browserSkip() }, () => {
     assert.equal(equations.source, 'switched-cap');
     assert.match(equations.text, /\\text\{Transfer function\} & /);
     assert.match(equations.text, /\\text\{kT\/C noise\} & /);
-    assert.match(noise.text, /\\text\{Switches\} & \\text\{Capacitors\} & \\text\{Phase\} & \\text\{RMS\} & \\text\{Density\}/);
+    // A Markdown table, as the notes' tables are.
+    assert.match(noise.text, /^\| Switches +\| Capacitors +\| Phase +\| +RMS \| +Density \|\n\| :-+ \| :-+ \| :-+ \| -+: \| -+: \|/);
     // The capacitors as the drawing names them: C_{S}, not CS.
-    assert.match(noise.text, /\\text\{S1, S3\} & C_\{S\} & /);
-    assert.match(noise.text, /\\text\{Total\} &\s+&\s+& \\text\{45\.52 µV\}/);
+    assert.match(noise.text, /^\| S1, S3 +\| \$C_\{S\}\$ +\| /m);
+    assert.match(noise.text, /^\| Total +\| +\| +\| +45\.52 µV \|/m);
     // Packed with the rest: clear of the circuit and of each other.
     await h.until(`${h.module('editor-state.js')}.then((m) => [...m.editor.circuit.labels.values()].filter((l) => l.figure).every((l) => l.textMeasured()))`);
     await h.settle();

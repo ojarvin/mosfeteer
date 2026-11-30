@@ -12,7 +12,8 @@
 
 import { texToMathML } from './render.js';
 import { targetTable } from './figures.js';
-import { CITATION, FIGURE_EMBED, FIGURE_EMBED_LINE, FIGURE_REFERENCE, MENTION, PICTURE, PICTURE_LINE, citationOf, figureAnchor, figureKey, figureWord, isTableStart, normalizeNotes, noteAuthor, noteCitations, noteFigures, tableLineCells, tokenName } from './notes.js';
+import { CITATION, FIGURE_EMBED, FIGURE_EMBED_LINE, FIGURE_REFERENCE, MENTION, PICTURE, PICTURE_LINE, citationOf, figureAnchor, figureKey, figureWord, normalizeNotes, noteAuthor, noteCitations, noteFigures, tokenName } from './notes.js';
+import { isTableStart, parseTabular, tableHtml } from './tabular.js';
 
 const escapeHtml = (text) => String(text).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
 
@@ -96,19 +97,6 @@ function inlineHtml(text, context) {
     .replace(/~~([^~\n]+)~~/g, '<del>$1</del>');
   html = html.replace(/\u0000(\d+)\u0000/g, (_, n) => pieces[Number(n)]);
   return html;
-}
-
-/** A table line's cells as drawn: an escaped bar a bar. */
-function tableCells(line) {
-  return tableLineCells(line).map((cell) => cell.replace(/\\\|/g, '|'));
-}
-
-/** A rule cell's alignment as a cell's style attribute. */
-function alignAttr(cell) {
-  const left = cell.startsWith(':');
-  const right = cell.endsWith(':');
-  const align = left && right ? 'center' : right ? 'right' : left ? 'left' : '';
-  return align ? ` style="text-align:${align}"` : '';
 }
 
 const LIST_ITEM = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
@@ -274,12 +262,10 @@ export function renderNotes(source, context = {}) {
     }
     if (isTableStart(lines, i)) {
       flush();
-      const head = tableCells(line);
-      const aligns = tableLineCells(lines[i + 1]).map(alignAttr);
-      const rows = [];
-      for (i += 2; i < lines.length && /^\s*\|/.test(lines[i]); i++) rows.push(tableCells(lines[i]));
+      const block = [line, lines[i + 1]];
+      for (i += 2; i < lines.length && /^\s*\|/.test(lines[i]); i++) block.push(lines[i]);
       i -= 1;
-      out.push(`<table><thead><tr>${head.map((cell, k) => `<th${aligns[k] || ''}>${inlineHtml(cell, context)}</th>`).join('')}</tr></thead><tbody>${rows.map((row) => `<tr>${head.map((_, k) => `<td${aligns[k] || ''}>${inlineHtml(row[k] ?? '', context)}</td>`).join('')}</tr>`).join('')}</tbody></table>`);
+      out.push(tableHtml(parseTabular(block.join('\n')), { cell: (text) => inlineHtml(text, context), ruleClass: 'rule-above' }));
       continue;
     }
     if (/^\s*>/.test(line)) {

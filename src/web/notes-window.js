@@ -17,6 +17,7 @@
  */
 
 import { addFindScope } from './find-scope.js';
+import { TABLE_KEYS } from '../core/tabular.js';
 import { editNotesTable, markdownTable, normalizeNotes, notesTableActions, notesTableAt, notesMarkdown, notesTable, pastedTableRows, resolveMention } from '../core/notes.js';
 import { renderNotes } from '../core/notes-markdown.js';
 import { canvasEl } from './elements.js';
@@ -219,8 +220,6 @@ function indentLines(field, outdent) {
   } else field.setSelectionRange(start, start + text.length);
 }
 
-/** Alt+Shift keys on a table in the source (`editNotesTable`). */
-const TABLE_KEYS = { F: 'format', ArrowLeft: 'move-column-left', ArrowRight: 'move-column-right', ArrowUp: 'move-row-up', ArrowDown: 'move-row-down' };
 
 function onSourceKey(ev) {
   const tableKey = ev.altKey && ev.shiftKey && !ev.ctrlKey && !ev.metaKey && TABLE_KEYS[ev.key.length === 1 ? ev.key.toUpperCase() : ev.key];
