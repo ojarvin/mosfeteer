@@ -4,11 +4,13 @@
  * panel rows' renames it offers.
  */
 
-import { isReferenceMarker } from '../core/model.js';
+import { PLOT_LEGEND_ROLE, isReferenceMarker } from '../core/model.js';
 import { arrowheadEnds, defaultArrowhead } from '../core/line-style.js';
 import { supplyBarRow } from '../core/supply-bars.js';
 import { switchGroupKey, switchPhase, switchPhases, switchState, switchesOf } from '../core/beats.js';
 import { editNotesTable, notesTableActions, notesTableAt, tableCellCaret } from '../core/tabular.js';
+import { listFigures } from '../core/figures.js';
+import { figureDescription } from '../core/report.js';
 import { canvasEl, componentContextMenuEl, componentsListEl, netsListEl, panelFilterEl } from './elements.js';
 import { logLine } from './status-bar-ui.js';
 import { clientToWorld } from './canvas-view.js';
@@ -712,6 +714,27 @@ function appendContextStyleStrip(menu) {
   menu.appendChild(strip);
 }
 
+/** What a label's menu is headed with: what it is -- a figure by what it
+ *  shows and its id (`figureDescription`: "Bode plot of A_v (small-signal)
+ *  · F2"), else its kind (an equation, a table, text, a box, a picture by
+ *  its name, ...). */
+export function labelHeading(label) {
+  const figure = !label.parent && listFigures(editor.circuit).find((entry) => entry.labels.includes(label));
+  if (figure) {
+    const words = figureDescription(figure);
+    return `${words.charAt(0).toUpperCase()}${words.slice(1)} · ${figure.id}`;
+  }
+  if (label.role === PLOT_LEGEND_ROLE) return 'Legend entry';
+  if (label.netId) return 'Net label';
+  if (label.owner) return 'Label';
+  if (label.parent) return 'Caption';
+  if (label.kind === 'box') return label.image ? `Picture${label.image.name ? ` · ${label.image.name}` : ''}` : label.shape === 'circle' ? 'Circle' : 'Box';
+  if (label.kind === 'line') return 'Line';
+  if (label.kind === 'arrow') return 'Arrow';
+  if (label.tabular) return 'Table';
+  return label.math ? 'Equation' : 'Text';
+}
+
 /** A table's menu items: [label, action, key] in groups (`editNotesTable`). */
 const TABLE_MENU = [
   [['Format', 'format', 'Alt+Shift+F']],
@@ -840,7 +863,7 @@ export function openComponentContextMenu(target, x, y) {
   const scopeSuffix = scopeCount > 1 ? ` (${scopeCount} selected)` : '';
   if (contextComponent) appendMarkupText(heading, componentDisplayName(contextComponent));
   else if (contextNetwork) appendMarkupText(heading, contextNetwork.name || '(unnamed net)');
-  else heading.textContent = target.kind === 'label' ? 'Label' : 'Selection';
+  else heading.textContent = target.kind === 'label' ? labelHeading(target.value) : 'Selection';
   const headingMeta = contextComponent ? shortPlacementLabel(contextComponent.type) : contextNetwork ? contextNetwork.id : '';
   const meta = [headingMeta, scopeSuffix.trim()].filter(Boolean).join(' ');
   if (meta) heading.append(` · ${meta}`);

@@ -243,7 +243,7 @@ export function partsTableBlocks(circuit, table) {
  * values (with their units: valueText), each under its own header and rule. Names line up on the left,
  * numbers on the right. The width and height are whole cells.
  *
- * Returns { w, h, items: [{ type: 'text', x, y, runs, anchor, role } |
+ * Returns { w, h, items: [{ type: 'text', x, y, runs, anchor, role, refdes? } |
  * { type: 'rule', x1, x2, y }] } (role: 'head', 'name', or 'cell'; a
  * symbolic value's cell has `math`, set as math as a name is).
  */
@@ -252,7 +252,7 @@ export function partsTableLayout(circuit, table, { width = 'normal' } = {}) {
   const parts = partsTableParts(circuit, table);
   const rows = parts.map((component) => {
     const cells = partCells(circuit, component);
-    return { kind: partKind(component), cells, name: parseLabelRuns(nameMarkup(cells.name)) };
+    return { kind: partKind(component), cells, name: parseLabelRuns(nameMarkup(cells.name)), refdes: component.refdes };
   });
   const items = [];
   // The room the rules above take, past whole rows.
@@ -291,7 +291,7 @@ export function partsTableLayout(circuit, table, { width = 'normal' } = {}) {
     top += room;
     row += 1;
     for (const r of block.rows) {
-      items.push({ type: 'text', x: 0, y: baseline(row), runs: r.name, anchor: 'start', role: 'name' });
+      items.push({ type: 'text', x: 0, y: baseline(row), runs: r.name, anchor: 'start', role: 'name', refdes: r.refdes });
       block.columns.forEach(([, key], index) => {
         if (r.cells[key]) items.push({ type: 'text', x: rights[index], y: baseline(row), runs: cellRuns(r.cells[key]), anchor: 'end', role: 'cell', ...(key === 'value' && r.cells.symbol ? { math: true } : {}) });
       });
@@ -329,4 +329,16 @@ export function addPartsTable(circuit, { parts = null, at = null } = {}) {
   box.syncTableBox();
   if (!at) settlePlaced(circuit, figure.id);
   return box;
+}
+
+/** The part on the row of a table annotation (`label`, its box) at `point`
+ *  (drawing units): its name, or null off its rows. */
+export function partsTableRowAt(circuit, label, point) {
+  if (!label?.table) return null;
+  const layout = partsTableLayout(circuit, label.table, { width: label.style?.width });
+  const fontSize = labelFontSize(label.style?.width);
+  const y = point.y - label.anchor.y;
+  // A row's band: a row pitch about the middle of its text.
+  const row = layout.items.find((item) => item.role === 'name' && Math.abs(y - (item.y - fontSize * 0.35)) <= ROW_PITCH / 2);
+  return row?.refdes ?? null;
 }

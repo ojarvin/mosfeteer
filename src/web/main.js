@@ -103,7 +103,8 @@ import { installCalculator, toggleCalculator } from './calculator-window.js';
 import { installNotes, notesDocumentShown, renderNotesWindow, toggleNotes } from './notes-window.js';
 import { historyDocumentShown, installHistory, renderHistoryWindow, toggleHistory } from './history-window.js';
 import { installAccent } from './accent.js';
-import { installSizing, renderSizingWindow, sizingDocumentShown, toggleSizing } from './sizing-window.js';
+import { installSizing, renderSizingWindow, showSizing, sizingDocumentShown, toggleSizing } from './sizing-window.js';
+import { partsTableRowAt } from '../core/parts-table.js';
 import { togglePlots } from './plots-window.js';
 import { paddedLineBounds } from './label-measure.js';
 import { syncChromeQuiet } from './chrome-quiet.js';
@@ -2907,13 +2908,17 @@ if (!mathFontReady) {
 }
 
 /** What a double-click on a label opens: a plot's settings, a picture's
- *  options, else its text in place. */
-function editLabelOpened(label) {
+ *  options, a parts table the sizing window (on the part of the row at
+ *  `world`), else its text in place. */
+function editLabelOpened(label, world = null) {
   // A plot opens its settings (a Bode sketch has none): never its box's text.
   if (label.plot) {
     if (takesFileTraces(label)) openPlotSettings(label);
   } else if (label.image) openPictureOptions(label);
-  else inlineEditLabel(label);
+  else if (label.table) {
+    label.syncTableBox();
+    showSizing(world ? partsTableRowAt(circuit, label, world) : null);
+  } else inlineEditLabel(label);
 }
 
 // A label's anchor is the center of its box, but for an aligned free
@@ -5005,10 +5010,11 @@ function canvasMouseDown(ev) {
     }
     setSelection([]);
     setLabelSelection([annotationGeometry.id]);
-    // A plot opens its settings on a double-click, a picture its options.
-    if (ev.detail >= 2 && (annotationGeometry.plot || annotationGeometry.image)) {
+    // A plot opens its settings on a double-click, a picture its options,
+    // a parts table the sizing window.
+    if (ev.detail >= 2 && (annotationGeometry.plot || annotationGeometry.image || annotationGeometry.table)) {
       render();
-      setTimeout(() => editLabelOpened(annotationGeometry), 0);
+      setTimeout(() => editLabelOpened(annotationGeometry, startWorld), 0);
       return;
     }
     drag = { mode: 'labelmove', labelId: annotationGeometry.id, startClient, startWorld, startAnchors: new Map([[annotationGeometry.id, { x: annotationGeometry.anchor.x, y: annotationGeometry.anchor.y }]]), moved: false, committed: false, duplicate: false };
@@ -6777,7 +6783,7 @@ canvasEl.addEventListener('dblclick', (ev) => {
   if (linkBubbleAt(clientToWorld(ev.clientX, ev.clientY))) return;
   const w = clientToWorld(ev.clientX, ev.clientY);
   const label = pickLabel(w);
-  if (label) editLabelOpened(label);
+  if (label) editLabelOpened(label, w);
   else {
     const wire = pickWire(w);
     const hit = pickAt(w) || (wire ? null : supplyBarHit(w));

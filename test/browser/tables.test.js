@@ -10,6 +10,15 @@ import { partsTableLayout } from '../../src/core/parts-table.js';
 import { texTableMarkdown } from '../../src/core/tabular.js';
 
 /** A kT/C noise table as the calculator annotates it. */
+/** A parts table and an equations figure beside two parts. */
+function annotated() {
+  const circuit = new Circuit();
+  for (const line of ['add nmos M1 --at 0 0', 'size M1 2u/180n', 'add resistor R1 --at 400 0', 'value R1 10k', 'partstable']) runCommand(circuit, line);
+  circuit.addLabel({ text: '\\text{Gain} & A_v = 1/2', math: true, columns: 'll', x: 1600, y: 1200, figure: { id: 'T9', kind: 'equations', source: 'small-signal' } });
+  circuit.addLabel({ text: '$\\omega_0$', math: true, x: 400, y: 1200 });
+  return circuit.toJSON();
+}
+
 /** Small-signal equations too long for a line of the page. */
 function longEquations() {
   const circuit = new Circuit();
@@ -40,7 +49,7 @@ function noiseTable() {
 
 describe('tables on the drawing', { skip: browserSkip() }, () => {
   let h;
-  before(async () => { h = await start({ docs: { noise: noiseTable(), long: longEquations() }, width: 1400, height: 900 }); });
+  before(async () => { h = await start({ docs: { noise: noiseTable(), long: longEquations(), annotated: annotated() }, width: 1400, height: 900 }); });
   after(async () => { const errors = h.exceptions(); await h.stop(); assert.deepEqual(errors, []); });
 
   test('a math table spaces its rows and rules as the parts table does', async () => {
@@ -139,5 +148,35 @@ describe('tables on the drawing', { skip: browserSkip() }, () => {
     })()`);
     assert.ok(widths.lines > 2, `broken into ${widths.lines} rows`);
     assert.ok(widths.right <= widths.edge + 1, `the math ends at ${widths.right}, the text at ${widths.edge}`);
+  });
+  test('a figure\'s menu is headed with what it is; a parts table\'s double-click opens the sizing window on the row\'s part', async () => {
+    await h.open('annotated');
+    await h.until(`!!document.querySelector('#canvas .parts-table')`);
+    await h.settle();
+    const labels = await h.evaluate(`${h.module('editor-state.js')}.then((m) => [...m.editor.circuit.labels.values()].map((l) => ({ id: l.id, table: !!l.table, math: l.math, figure: l.figure?.id || null, text: l.text, owner: l.owner })))`);
+    const heading = (id) => h.evaluate(`${h.module('context-menu.js')}.then(async (m) => { const { editor } = await ${h.module('editor-state.js')}; return m.labelHeading(editor.circuit.labels.get(${JSON.stringify(id)})); })`);
+    const table = labels.find((l) => l.table);
+    assert.match(await heading(table.id), /^Parts table \(sizing\) · T\d+$/);
+    assert.equal(await heading(labels.find((l) => l.figure === 'T9').id), 'Equations (small-signal) · T9');
+    assert.equal(await heading(labels.find((l) => l.text.includes('omega')).id), 'Equation');
+    assert.equal(await heading(labels.find((l) => l.owner === 'R1').id), 'Label', 'a part\'s own label');
+    // Double-click on R1's row: the sizing window, R1 picked.
+    const point = await h.evaluate(`(async () => {
+      const { editor } = await ${h.module('editor-state.js')};
+      const { partsTableLayout } = await import(new URL('../core/parts-table.js', document.querySelector('script[src="main.js"]').src).href);
+      const { worldToClient } = await ${h.module('canvas-view.js')};
+      const box = editor.circuit.labels.get(${JSON.stringify(table.id)});
+      box.syncTableBox();
+      const row = partsTableLayout(editor.circuit, box.table).items.find((item) => item.refdes === 'R1');
+      return worldToClient(box.anchor.x + 20, box.anchor.y + row.y - 15);
+    })()`);
+    await h.mouse('mouseMoved', point.x, point.y, { button: 'none', buttons: 0 });
+    await h.mouse('mousePressed', point.x, point.y, { clickCount: 1 });
+    await h.mouse('mouseReleased', point.x, point.y, { clickCount: 1 });
+    await h.mouse('mousePressed', point.x, point.y, { clickCount: 2 });
+    await h.mouse('mouseReleased', point.x, point.y, { clickCount: 2 });
+    await h.until(`!!document.querySelector('.sizing-window') && !document.querySelector('.sizing-window').hidden`);
+    const selected = await h.evaluate(`${h.module('main.js')}.then((m) => m.selectedComps().map((c) => c.refdes))`);
+    assert.deepEqual(selected, ['R1']);
   });
 });

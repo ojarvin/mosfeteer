@@ -996,6 +996,22 @@ export function editInSizing(refdes, key) {
   startEditing();
 }
 
+/** Open the window, on a part's row when `refdes` names one (a table
+ *  annotation's row double-clicked): its first cell picked, not typed in. */
+export function showSizing(refdes = null) {
+  if (!sizingShown()) show();
+  if (!refdes) return;
+  if (rowIndex(refdes) < 0 && win.filter.value) {
+    win.filter.value = '';
+    redraw();
+  }
+  if (rowIndex(refdes) < 0) return;
+  const component = editor.circuit.components.get(refdes);
+  anchor = null;
+  pick({ refdes, key: COLUMNS.find((column) => column.takes(component))?.key || 'label' });
+  win.grid.focus();
+}
+
 /** Shift+Z: the sizing window, open or closed. */
 export const toggleSizing = sizingWindow.toggle;
 

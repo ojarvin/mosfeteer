@@ -55,6 +55,7 @@ export const GUIDES = Object.freeze([
       'Press `Shift+Z` to open the sizing window, which lists every part in one table. Type into its cells as you would in a spreadsheet.',
       'To show a size or a value on the drawing, right-click the part, choose **Sizing** or **Value**, and then choose **Below the name**.',
       'Click **Annotate** in the sizing window to put a parts table on the drawing.',
+      'Double-click the parts table on the drawing to open the sizing window again, on the part of the row you clicked.',
     ],
     keywords: 'width length w/l multiplier resistance capacitance sizing table spreadsheet',
   },

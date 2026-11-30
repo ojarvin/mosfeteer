@@ -42677,6 +42677,7 @@ __exports.partCells = partCells;
 __exports.partsTableBlocks = partsTableBlocks;
 __exports.partsTableLayout = partsTableLayout;
 __exports.addPartsTable = addPartsTable;
+__exports.partsTableRowAt = partsTableRowAt;
 let GRID, ceilGrid; __bind(() => { ({ GRID, ceilGrid } = __require("src/core/grid.js")); });
 let MOS_SIZE_TYPES, lengthMeters; __bind(() => { ({ MOS_SIZE_TYPES, lengthMeters } = __require("src/core/mos-size.js")); });
 let parseLabelRuns; __bind(() => { ({ parseLabelRuns } = __require("src/core/model.js")); });
@@ -42928,7 +42929,7 @@ function partsTableBlocks(circuit, table) {
  * values (with their units: valueText), each under its own header and rule. Names line up on the left,
  * numbers on the right. The width and height are whole cells.
  *
- * Returns { w, h, items: [{ type: 'text', x, y, runs, anchor, role } |
+ * Returns { w, h, items: [{ type: 'text', x, y, runs, anchor, role, refdes? } |
  * { type: 'rule', x1, x2, y }] } (role: 'head', 'name', or 'cell'; a
  * symbolic value's cell has `math`, set as math as a name is).
  */
@@ -42937,7 +42938,7 @@ function partsTableLayout(circuit, table, { width = 'normal' } = {}) {
   const parts = partsTableParts(circuit, table);
   const rows = parts.map((component) => {
     const cells = partCells(circuit, component);
-    return { kind: partKind(component), cells, name: parseLabelRuns(nameMarkup(cells.name)) };
+    return { kind: partKind(component), cells, name: parseLabelRuns(nameMarkup(cells.name)), refdes: component.refdes };
   });
   const items = [];
   // The room the rules above take, past whole rows.
@@ -42976,7 +42977,7 @@ function partsTableLayout(circuit, table, { width = 'normal' } = {}) {
     top += room;
     row += 1;
     for (const r of block.rows) {
-      items.push({ type: 'text', x: 0, y: baseline(row), runs: r.name, anchor: 'start', role: 'name' });
+      items.push({ type: 'text', x: 0, y: baseline(row), runs: r.name, anchor: 'start', role: 'name', refdes: r.refdes });
       block.columns.forEach(([, key], index) => {
         if (r.cells[key]) items.push({ type: 'text', x: rights[index], y: baseline(row), runs: cellRuns(r.cells[key]), anchor: 'end', role: 'cell', ...(key === 'value' && r.cells.symbol ? { math: true } : {}) });
       });
@@ -43014,6 +43015,18 @@ function addPartsTable(circuit, { parts = null, at = null } = {}) {
   box.syncTableBox();
   if (!at) settlePlaced(circuit, figure.id);
   return box;
+}
+
+/** The part on the row of a table annotation (`label`, its box) at `point`
+ *  (drawing units): its name, or null off its rows. */
+function partsTableRowAt(circuit, label, point) {
+  if (!label?.table) return null;
+  const layout = partsTableLayout(circuit, label.table, { width: label.style?.width });
+  const fontSize = labelFontSize(label.style?.width);
+  const y = point.y - label.anchor.y;
+  // A row's band: a row pitch about the middle of its text.
+  const row = layout.items.find((item) => item.role === 'name' && Math.abs(y - (item.y - fontSize * 0.35)) <= ROW_PITCH / 2);
+  return row?.refdes ?? null;
 }
 
 __exports.VALUE_TYPES = VALUE_TYPES;
@@ -71800,17 +71813,20 @@ __exports.appendContextItem = appendContextItem;
 __exports.appendContextSubmenu = appendContextSubmenu;
 __exports.hasComponentAttributes = hasComponentAttributes;
 __exports.openComponentAttributesMenu = openComponentAttributesMenu;
+__exports.labelHeading = labelHeading;
 __exports.appendTableItems = appendTableItems;
 __exports.openMenuAt = openMenuAt;
 __exports.openComponentContextMenu = openComponentContextMenu;
 __exports.selectContextTarget = selectContextTarget;
 __exports.openContextMenuAt = openContextMenuAt;
 __exports.installContextMenu = installContextMenu;
-let isReferenceMarker; __bind(() => { ({ isReferenceMarker } = __require("src/core/model.js")); });
+let PLOT_LEGEND_ROLE, isReferenceMarker; __bind(() => { ({ PLOT_LEGEND_ROLE, isReferenceMarker } = __require("src/core/model.js")); });
 let arrowheadEnds, defaultArrowhead; __bind(() => { ({ arrowheadEnds, defaultArrowhead } = __require("src/core/line-style.js")); });
 let supplyBarRow; __bind(() => { ({ supplyBarRow } = __require("src/core/supply-bars.js")); });
 let switchGroupKey, switchPhase, switchPhases, switchState, switchesOf; __bind(() => { ({ switchGroupKey, switchPhase, switchPhases, switchState, switchesOf } = __require("src/core/beats.js")); });
 let editNotesTable, notesTableActions, notesTableAt, tableCellCaret; __bind(() => { ({ editNotesTable, notesTableActions, notesTableAt, tableCellCaret } = __require("src/core/tabular.js")); });
+let listFigures; __bind(() => { ({ listFigures } = __require("src/core/figures.js")); });
+let figureDescription; __bind(() => { ({ figureDescription } = __require("src/core/report.js")); });
 let canvasEl, componentContextMenuEl, componentsListEl, netsListEl, panelFilterEl; __bind(() => { ({ canvasEl, componentContextMenuEl, componentsListEl, netsListEl, panelFilterEl } = __require("src/web/elements.js")); });
 let logLine; __bind(() => { ({ logLine } = __require("src/web/status-bar-ui.js")); });
 let clientToWorld; __bind(() => { ({ clientToWorld } = __require("src/web/canvas-view.js")); });
@@ -71849,6 +71865,8 @@ let noteTip; __bind(() => { ({ noteTip } = __require("src/web/onboarding.js")); 
  * selection, style, switch, signal-flow, and small-signal submenus, and the
  * panel rows' renames it offers.
  */
+
+
 
 
 
@@ -72558,6 +72576,27 @@ function appendContextStyleStrip(menu) {
   menu.appendChild(strip);
 }
 
+/** What a label's menu is headed with: what it is -- a figure by what it
+ *  shows and its id (`figureDescription`: "Bode plot of A_v (small-signal)
+ *  · F2"), else its kind (an equation, a table, text, a box, a picture by
+ *  its name, ...). */
+function labelHeading(label) {
+  const figure = !label.parent && listFigures(editor.circuit).find((entry) => entry.labels.includes(label));
+  if (figure) {
+    const words = figureDescription(figure);
+    return `${words.charAt(0).toUpperCase()}${words.slice(1)} · ${figure.id}`;
+  }
+  if (label.role === PLOT_LEGEND_ROLE) return 'Legend entry';
+  if (label.netId) return 'Net label';
+  if (label.owner) return 'Label';
+  if (label.parent) return 'Caption';
+  if (label.kind === 'box') return label.image ? `Picture${label.image.name ? ` · ${label.image.name}` : ''}` : label.shape === 'circle' ? 'Circle' : 'Box';
+  if (label.kind === 'line') return 'Line';
+  if (label.kind === 'arrow') return 'Arrow';
+  if (label.tabular) return 'Table';
+  return label.math ? 'Equation' : 'Text';
+}
+
 /** A table's menu items: [label, action, key] in groups (`editNotesTable`). */
 const TABLE_MENU = [
   [['Format', 'format', 'Alt+Shift+F']],
@@ -72686,7 +72725,7 @@ function openComponentContextMenu(target, x, y) {
   const scopeSuffix = scopeCount > 1 ? ` (${scopeCount} selected)` : '';
   if (contextComponent) appendMarkupText(heading, componentDisplayName(contextComponent));
   else if (contextNetwork) appendMarkupText(heading, contextNetwork.name || '(unnamed net)');
-  else heading.textContent = target.kind === 'label' ? 'Label' : 'Selection';
+  else heading.textContent = target.kind === 'label' ? labelHeading(target.value) : 'Selection';
   const headingMeta = contextComponent ? shortPlacementLabel(contextComponent.type) : contextNetwork ? contextNetwork.id : '';
   const meta = [headingMeta, scopeSuffix.trim()].filter(Boolean).join(' ');
   if (meta) heading.append(` · ${meta}`);
@@ -81124,6 +81163,7 @@ const GUIDES = Object.freeze([
       'Press `Shift+Z` to open the sizing window, which lists every part in one table. Type into its cells as you would in a spreadsheet.',
       'To show a size or a value on the drawing, right-click the part, choose **Sizing** or **Value**, and then choose **Below the name**.',
       'Click **Annotate** in the sizing window to put a parts table on the drawing.',
+      'Double-click the parts table on the drawing to open the sizing window again, on the part of the row you clicked.',
     ],
     keywords: 'width length w/l multiplier resistance capacitance sizing table spreadsheet',
   },
@@ -86530,7 +86570,8 @@ let installCalculator, toggleCalculator; __bind(() => { ({ installCalculator, to
 let installNotes, notesDocumentShown, renderNotesWindow, toggleNotes; __bind(() => { ({ installNotes, notesDocumentShown, renderNotesWindow, toggleNotes } = __require("src/web/notes-window.js")); });
 let historyDocumentShown, installHistory, renderHistoryWindow, toggleHistory; __bind(() => { ({ historyDocumentShown, installHistory, renderHistoryWindow, toggleHistory } = __require("src/web/history-window.js")); });
 let installAccent; __bind(() => { ({ installAccent } = __require("src/web/accent.js")); });
-let installSizing, renderSizingWindow, sizingDocumentShown, toggleSizing; __bind(() => { ({ installSizing, renderSizingWindow, sizingDocumentShown, toggleSizing } = __require("src/web/sizing-window.js")); });
+let installSizing, renderSizingWindow, showSizing, sizingDocumentShown, toggleSizing; __bind(() => { ({ installSizing, renderSizingWindow, showSizing, sizingDocumentShown, toggleSizing } = __require("src/web/sizing-window.js")); });
+let partsTableRowAt; __bind(() => { ({ partsTableRowAt } = __require("src/core/parts-table.js")); });
 let togglePlots; __bind(() => { ({ togglePlots } = __require("src/web/plots-window.js")); });
 let paddedLineBounds; __bind(() => { ({ paddedLineBounds } = __require("src/web/label-measure.js")); });
 let syncChromeQuiet; __bind(() => { ({ syncChromeQuiet } = __require("src/web/chrome-quiet.js")); });
@@ -86553,6 +86594,7 @@ let setHidden; __bind(() => { ({ setHidden } = __require("src/web/dom.js")); });
  *   VISUAL   arrows grow a selection box, Enter commits it (like a marquee).
  *   WIRE     terminal letters pick/complete connections.
  */
+
 
 
 
@@ -89443,13 +89485,17 @@ if (!mathFontReady) {
 }
 
 /** What a double-click on a label opens: a plot's settings, a picture's
- *  options, else its text in place. */
-function editLabelOpened(label) {
+ *  options, a parts table the sizing window (on the part of the row at
+ *  `world`), else its text in place. */
+function editLabelOpened(label, world = null) {
   // A plot opens its settings (a Bode sketch has none): never its box's text.
   if (label.plot) {
     if (takesFileTraces(label)) openPlotSettings(label);
   } else if (label.image) openPictureOptions(label);
-  else inlineEditLabel(label);
+  else if (label.table) {
+    label.syncTableBox();
+    showSizing(world ? partsTableRowAt(circuit, label, world) : null);
+  } else inlineEditLabel(label);
 }
 
 // A label's anchor is the center of its box, but for an aligned free
@@ -91541,10 +91587,11 @@ function canvasMouseDown(ev) {
     }
     setSelection([]);
     setLabelSelection([annotationGeometry.id]);
-    // A plot opens its settings on a double-click, a picture its options.
-    if (ev.detail >= 2 && (annotationGeometry.plot || annotationGeometry.image)) {
+    // A plot opens its settings on a double-click, a picture its options,
+    // a parts table the sizing window.
+    if (ev.detail >= 2 && (annotationGeometry.plot || annotationGeometry.image || annotationGeometry.table)) {
       render();
-      setTimeout(() => editLabelOpened(annotationGeometry), 0);
+      setTimeout(() => editLabelOpened(annotationGeometry, startWorld), 0);
       return;
     }
     drag = { mode: 'labelmove', labelId: annotationGeometry.id, startClient, startWorld, startAnchors: new Map([[annotationGeometry.id, { x: annotationGeometry.anchor.x, y: annotationGeometry.anchor.y }]]), moved: false, committed: false, duplicate: false };
@@ -93313,7 +93360,7 @@ canvasEl.addEventListener('dblclick', (ev) => {
   if (linkBubbleAt(clientToWorld(ev.clientX, ev.clientY))) return;
   const w = clientToWorld(ev.clientX, ev.clientY);
   const label = pickLabel(w);
-  if (label) editLabelOpened(label);
+  if (label) editLabelOpened(label, w);
   else {
     const wire = pickWire(w);
     const hit = pickAt(w) || (wire ? null : supplyBarHit(w));
@@ -104513,6 +104560,7 @@ __modules["src/web/sizing-window.js"] = function (__require, __exports) {
 __exports.renderSizingWindow = renderSizingWindow;
 __exports.pasteText = pasteText;
 __exports.editInSizing = editInSizing;
+__exports.showSizing = showSizing;
 __exports.installSizing = installSizing;
 __exports.sizingDocumentShown = sizingDocumentShown;
 let addFindScope; __bind(() => { ({ addFindScope } = __require("src/web/find-scope.js")); });
@@ -105525,6 +105573,22 @@ function editInSizing(refdes, key) {
   pick({ refdes, key });
   win.grid.focus();
   startEditing();
+}
+
+/** Open the window, on a part's row when `refdes` names one (a table
+ *  annotation's row double-clicked): its first cell picked, not typed in. */
+function showSizing(refdes = null) {
+  if (!sizingShown()) show();
+  if (!refdes) return;
+  if (rowIndex(refdes) < 0 && win.filter.value) {
+    win.filter.value = '';
+    redraw();
+  }
+  if (rowIndex(refdes) < 0) return;
+  const component = editor.circuit.components.get(refdes);
+  anchor = null;
+  pick({ refdes, key: COLUMNS.find((column) => column.takes(component))?.key || 'label' });
+  win.grid.focus();
 }
 
 /** Shift+Z: the sizing window, open or closed. */

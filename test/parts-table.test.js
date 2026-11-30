@@ -190,3 +190,18 @@ test('By type groups the rows by their part type, in a fixed order', () => {
   assert.deepEqual(groups.map((group) => [group.title, group.parts.map((c) => c.refdes)]),
     [['NMOS', ['M1', 'M2', 'M10']], ['PMOS', ['M3']], ['Resistors', ['R1']], ['Capacitors', ['C1']]]);
 });
+
+test('a point on a table annotation\'s row names the part on it; off its rows, none', async () => {
+  const { Circuit } = await import('../src/core/model.js');
+  const { runCommand } = await import('../src/core/commands.js');
+  const { addPartsTable, partsTableLayout, partsTableRowAt } = await import('../src/core/parts-table.js');
+  const circuit = new Circuit();
+  for (const line of ['add nmos M1 --at 0 0', 'size M1 2u/180n', 'add resistor R1 --at 400 0', 'value R1 10k']) runCommand(circuit, line);
+  const box = addPartsTable(circuit, { at: { x: 1000, y: 0 } });
+  box.syncTableBox();
+  const layout = partsTableLayout(circuit, box.table);
+  const row = (refdes) => layout.items.find((item) => item.refdes === refdes).y;
+  assert.equal(partsTableRowAt(circuit, box, { x: 1100, y: box.anchor.y + row('M1') - 10 }), 'M1');
+  assert.equal(partsTableRowAt(circuit, box, { x: 1100, y: box.anchor.y + row('R1') - 10 }), 'R1');
+  assert.equal(partsTableRowAt(circuit, box, { x: 1100, y: box.anchor.y + 2 }), null, 'the rule above the heading');
+});
