@@ -3,14 +3,15 @@
  * table in the report's own type, never a picture. A math table's cells
  * are its TeX, set as MathML; a parts table's are its parts' names, sizes,
  * and values. Ruled tables (`ruled`) take the report's rules -- above, under
- * the heading, below -- and a `\hline` a rule of its own; equations
- * (`plain`) are set unruled, a `\hline` a little room.
+ * the heading, below -- and a `\hline` a rule of its own; equations have
+ * no heading, their long lines broken to the page (tex-break.js).
  */
 
 import { parseLabelRuns } from './model.js';
 import { partsTableBlocks } from './parts-table.js';
 import { texToMathML } from './render.js';
 import { parseTabular, tableHtml } from './tabular.js';
+import { breakTex, estimateTexWidth } from './tex-break.js';
 
 const escapeHtml = (text) => String(text).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
 
@@ -33,22 +34,44 @@ function markupHtml(text, math = false) {
   return parseLabelRuns(text).map((run) => (run.sub ? `<sub>${letters(run.text)}</sub>` : run.super ? `<sup>${letters(run.text)}</sup>` : letters(run.text))).join('');
 }
 
-/** A math table label (`mathTableRows`) as an HTML table. */
-function mathTableHtml(label, style) {
+/** A cell's room on each side, in em of the report's 10.5 pt text (8 pt). */
+const CELL_PAD_EM = 8 / 10.5;
+
+/**
+ * A math table label (`mathTableRows`) as an HTML table. Equations
+ * (`style` 'equations') have no heading, a `\hline` a rule; a table of
+ * them written as TeX before has its heading over its first rule. A cell
+ * of the last column too wide for what the page leaves it (`widthEm`, as
+ * `measure(tex)` measures, in em) is broken into lines (`breakTex`), each
+ * a row of its own, the lines after the first under its right-hand side.
+ */
+function mathTableHtml(label, style, { widthEm = Infinity, measure = estimateTexWidth } = {}) {
   const lines = label.mathTableRows();
   const count = Math.max(1, ...lines.map((row) => row?.length || 0));
   // Without `columns`, TeX's align: right then left in turn.
   const columns = label.columns || 'rl'.repeat(count);
-  const alignAttr = (index) => ` style="text-align:${ALIGN[columns[index]] || 'left'}"`;
-  // Ruled: the rows above a first rule (under the first row or more) are the heading.
+  const alignCss = (index) => `text-align:${ALIGN[columns[index]] || 'left'}`;
   const firstRule = lines.indexOf(null);
-  const headed = style === 'ruled' && firstRule > 0 && lines.slice(firstRule + 1).some(Boolean);
+  const headed = style !== 'equations' && firstRule > 0 && lines.slice(firstRule + 1).some(Boolean);
+  // The room the last column has: the page's, less the other columns' widest
+  // cells and every cell's padding.
+  const full = lines.filter((cells) => cells && cells.length === count);
+  const others = Array.from({ length: count - 1 }, (_, k) => Math.max(0, ...full.map((cells) => measure(cells[k] || ''))));
+  const room = widthEm - others.reduce((sum, w) => sum + w, 0) - 2 * CELL_PAD_EM * count;
   const row = (cells, tag, ruled) => {
-    const cls = ruled ? ` class="${style === 'ruled' ? 'rule-above' : 'gap-above'}"` : '';
-    const body = cells.length === 1 && count > 1
-      ? `<${tag} colspan="${count}"${alignAttr(0)}>${mathCell(cells[0])}</${tag}>`
-      : Array.from({ length: count }, (_, index) => `<${tag}${alignAttr(index)}>${mathCell(cells[index] ?? '')}</${tag}>`).join('');
-    return `<tr${cls}>${body}</tr>`;
+    const cls = ruled ? ' class="rule-above"' : '';
+    const td = (k, tex, css = '') => `<${tag} style="${alignCss(k)}${css}">${mathCell(tex)}</${tag}>`;
+    if (cells.length === 1 && count > 1) {
+      const broken = tag === 'td' ? breakTex(cells[0], { width: widthEm - 2 * CELL_PAD_EM, measure }) : { lines: [cells[0]], lead: 0 };
+      return broken.lines.map((tex, n) => `<tr${n ? '' : cls}><${tag} colspan="${count}" style="${alignCss(0)}${n ? `;padding-left:calc(8pt + ${broken.lead.toFixed(2)}em)` : ''}">${mathCell(tex)}</${tag}></tr>`).join('');
+    }
+    const last = cells[count - 1] ?? '';
+    const broken = tag === 'td' ? breakTex(last, { width: room, measure }) : { lines: [last], lead: 0 };
+    const head = Array.from({ length: count - 1 }, (_, k) => td(k, cells[k] ?? '')).join('');
+    const first = `<tr${cls}>${head}${td(count - 1, broken.lines[0])}</tr>`;
+    // A broken line's rest: under its right-hand side, the other cells empty.
+    const rest = broken.lines.slice(1).map((tex) => `<tr class="continued">${`<${tag}></${tag}>`.repeat(count - 1)}<${tag} style="text-align:left;padding-left:calc(8pt + ${broken.lead.toFixed(2)}em)">${mathCell(tex)}</${tag}></tr>`).join('');
+    return first + rest;
   };
   const rows = [];
   let pending = false;
@@ -63,7 +86,7 @@ function mathTableHtml(label, style) {
     else rows.push(row(cells, 'td', pending && rows.length > 0));
     pending = false;
   });
-  return `<table class="report-table ${style}">${head.length ? `<thead>${head.join('')}</thead>` : ''}<tbody>${rows.join('')}</tbody></table>`;
+  return `<table class="report-table ruled${style === 'equations' ? ' equations' : ''}">${head.length ? `<thead>${head.join('')}</thead>` : ''}<tbody>${rows.join('')}</tbody></table>`;
 }
 
 /** A cell of a Markdown table: its `$...$` as MathML, the rest as text. */
@@ -93,8 +116,9 @@ function partsHtml(circuit, label) {
   return `<table class="report-table ruled parts">${body}</table>`;
 }
 
-/** A table figure (`figureTable`) of `circuit` as HTML. */
-export function tableFigureHtml(circuit, { style, label }) {
+/** A table figure (`figureTable`) of `circuit` as HTML; `sizing` (`{ widthEm,
+ *  measure }`) breaks its long equations to the page. */
+export function tableFigureHtml(circuit, { style, label }, sizing = {}) {
   if (label.table) return partsHtml(circuit, label);
-  return label.tabular ? tabularTableHtml(label) : mathTableHtml(label, style);
+  return label.tabular ? tabularTableHtml(label) : mathTableHtml(label, style, sizing);
 }

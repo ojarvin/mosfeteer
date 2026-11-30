@@ -46,6 +46,9 @@ const PAGE = Object.freeze({ widthPt: 210 * MM, heightPt: 297 * MM, marginPt: 25
 /** The tallest a figure is drawn: the text height less room for its caption. */
 const FIGURE_HEIGHT_SHARE = 0.85;
 
+/** The report's text size, in pt (reportCss). */
+const REPORT_TEXT_PT = 10.5;
+
 const escapeHtml = (text) => String(text).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
 const pt = (value) => `${Math.round(value * 100) / 100}pt`;
 
@@ -296,7 +299,9 @@ const sectionId = (name) => `design-${figureKey(name).replace(/[^a-z0-9]+/g, '-'
  * its figures (A4 without one); `fontCss` is put in its style sheet (the math
  * face, which only the caller can read); `design(name)` gives another
  * design of the workspace, `{ name, circuit }` or null, for the sections
- * its notes embed (`![[amp]]`).
+ * its notes embed (`![[amp]]`); `measureMath(tex)` measures TeX set as the
+ * report sets it, in em, to break long equations to the page (an estimate
+ * without it).
  *
  * A section is the embedded design's notes, a level below the heading the
  * embed stands under (the title's, under none), with its
@@ -310,7 +315,7 @@ const sectionId = (name) => `design-${figureKey(name).replace(/[^a-z0-9]+/g, '-'
  * to look at: a missing figure, small text (against a chosen guide), a
  * reference to no figure.
  */
-export function buildReport(circuit, { name = 'Design', guide = null, fontCss = '', design = () => null } = {}) {
+export function buildReport(circuit, { name = 'Design', guide = null, fontCss = '', design = () => null, measureMath = null } = {}) {
   // Without a guide the A4 one sizes the figures, and their text size is
   // nothing to warn about.
   const chosenGuide = normalizePageGuide(guide);
@@ -395,7 +400,7 @@ export function buildReport(circuit, { name = 'Design', guide = null, fontCss = 
       // A table is set as one, in the report's type.
       const table = targetTable(figure.target);
       if (table) {
-        drawn.set(figure, { svg: tableFigureHtml(owner, table) });
+        drawn.set(figure, { svg: tableFigureHtml(owner, table, { widthEm: page.textWidthPt / REPORT_TEXT_PT, measure: measureMath || undefined }) });
         continue;
       }
       const { svg, ...sizing } = targetSvg(owner, figure.target, pageGuide);
@@ -596,9 +601,7 @@ figcaption { width: fit-content; max-width: 100%; margin: 6pt auto 0; font-size:
 /* Fractions full size, as TeX's align and array set them in a display. */
 .report-table math { math-style: normal; }
 tr.rule-above > * { border-top: 0.5pt solid #111; }
-.report-table.plain { border: 0; }
-.report-table.plain td { padding: 3pt 4pt; }
-.report-table.plain tr.gap-above > * { padding-top: 6pt; }
+.report-table.equations td { padding: 3pt 8pt; }
 .report-table.parts td:first-child { padding-right: 14pt; }
 .report-table tr.parts-head > * { border-bottom: 0.5pt solid #111; }
 .figure-number { font-weight: bold; }

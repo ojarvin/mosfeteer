@@ -223,14 +223,22 @@ warnings, and writes the HTML.
   its target in red when there is nothing of that name to draw.
 - **Tables.** A table is set as an HTML table in the report's type, never
   a picture (`tableFigureHtml`, `src/core/report-tables.js`), its caption
-  above it: a table on the drawing (`tabular`, a Markdown table) through
-  `tableHtml`, its `$...$` as MathML; equations (a math table) as MathML
-  in display style, aligned by its `columns` (without them, right then
-  left in turn, as TeX's align); a parts table's blocks each under a
-  heading row and a rule (`partsTableBlocks`). Equations are plain: unruled, a `\hline` a little
-  room. The rest are ruled as the notes' tables: a rule above, under the
-  heading (the rows above a first `\hline`), and below, and another
-  `\hline` a rule.
+  above it, ruled as the notes' tables: a rule above, under the heading,
+  and below. A table on the drawing (`tabular`, a Markdown table) goes
+  through `tableHtml`, its `$...$` as MathML. Equations (a math table) have
+  no heading, a `\hline` a rule, their cells MathML in display style,
+  aligned by its `columns` (without them, right then left in turn, as
+  TeX's align). An equation too wide for the room the page leaves its
+  column is broken into lines (`breakTex`, `src/core/tex-break.js`), each
+  a row: at a sign between terms or a relation, never inside a fraction,
+  script, or group; a break inside `\left( ... \right)` leaves the line's
+  fence open and starts the next with `\left.`; the lines after the first
+  start under the right-hand side (or a quad in, when that leaves too
+  little). The editor measures the MathML (`reportMathMeasure`,
+  export-ui.js, `buildReport`'s `measureMath`); the `report` command
+  estimates (`estimateTexWidth`). A term wider than the room alone runs
+  over. A parts table's blocks each go under a heading row and a rule
+  (`partsTableBlocks`).
 - **Sizes.** Every figure is drawn at the page guide's width (the A4 one
   without a guide), centered: one narrower than the guide is padded to it,
   so its text is the guide's size; one wider is fitted to it, its text

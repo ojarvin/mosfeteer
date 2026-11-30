@@ -518,7 +518,31 @@ export function texToMathML(source) {
     // \left is transparent: the delimiter after it starts a fenced group like
     // any other. \right and \middle are dropped without consuming their
     // delimiter, so the enclosing group closes on it exactly once.
-    if (name === 'left') return parseAtom();
+    if (name === 'left') {
+      skipSpaces();
+      if (text[index] !== '.') return parseAtom();
+      // `\left.`: no delimiter, but a group as a fence's, closed by the
+      // delimiter of its own \right (a broken line's continuation,
+      // `\left. + c \right)`); a `\right.` closes with none.
+      index += 1;
+      let depth = 0;
+      let close = null;
+      for (let at = index; at < text.length; at++) {
+        if (text.startsWith('\\left', at)) depth += 1;
+        else if (text.startsWith('\\right', at)) {
+          if (depth === 0) { close = text[at + 6] === ' ' ? text[at + 7] : text[at + 6]; break; }
+          depth -= 1;
+        }
+      }
+      if (!close || close === '.') {
+        const body = parseSequence(null);
+        return `<mrow>${body}</mrow>`;
+      }
+      const body = parseSequence(close);
+      const closed = text[index - 1] === close;
+      const tall = /<mfrac|<msqrt/.test(body);
+      return `<mrow>${body}${closed ? mathMlDelimiter(close, tall) : ''}</mrow>`;
+    }
     if (name === 'right' || name === 'middle') return '';
     if (name === '|') {
       // The analysis engine emits the TeX-safe parallel spelling `\|\|`.

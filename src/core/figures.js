@@ -23,8 +23,9 @@ import { GRID, ceilGrid, floorGrid, snap } from './grid.js';
 
 export const FIGURE_KINDS = Object.freeze(['plot', 'equations', 'coefficients', 'noise', 'model', 'timing', 'table']);
 
-/** The kinds of figure that are tables: equations set plain, the rest ruled. */
-const TABLE_STYLES = { equations: 'plain', coefficients: 'ruled', noise: 'ruled', table: 'ruled' };
+/** The kinds of figure that are tables: equations (no heading), the rest
+ *  ruled under a heading. */
+const TABLE_STYLES = { equations: 'equations', coefficients: 'ruled', noise: 'ruled', table: 'ruled' };
 
 /** Where each kind would rather go: right of the circuit, or under it. */
 const ZONES = { table: 'right', equations: 'right', coefficients: 'right', noise: 'right', timing: 'below', plot: 'below', model: 'below' };
@@ -407,7 +408,7 @@ export function arrangeFigures(circuit) {
 
 /**
  * Whether a figure is a table, as a report sets it: `{ style, label }` --
- * `style` 'plain' (equations, unruled) or 'ruled', `label` the one label
+ * `style` 'equations' (no heading) or 'ruled', `label` the one label
  * that holds it (a math table, or a parts table's box) -- or null.
  */
 export function figureTable(figure) {

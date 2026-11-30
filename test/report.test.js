@@ -66,13 +66,13 @@ test('the notes place numbered figures and tables, refer to them, and link a men
   assert.match(html, /<pre><code>!\[\[drawing\]\]<\/code><\/pre>/);
   assert.deepEqual(report.warnings, ['[[#nothing]]: no figure of the notes shows it.']);
   // The circuit figure leaves the analysis's table out; the table is set as
-  // one, plain (equations), its caption above it, no picture.
+  // one, ruled, equations with no heading, its caption above it, no picture.
   const circuitFigure = html.slice(html.indexOf('id="fig-1"'), html.indexOf('id="table-1"'));
   assert.doesNotMatch(circuitFigure, /Gain/);
   assert.match(circuitFigure, /data-ref="R1"/);
   const tableFigure = html.slice(html.indexOf('<figure id="table-1"'));
   const table = tableFigure.slice(0, tableFigure.indexOf('</figure>'));
-  assert.match(table, /^<figure id="table-1" class="table-figure"><figcaption><span class="figure-number">Table 1\.<\/span> The gain\.<\/figcaption><table class="report-table plain">/);
+  assert.match(table, /^<figure id="table-1" class="table-figure"><figcaption><span class="figure-number">Table 1\.<\/span> The gain\.<\/figcaption><table class="report-table ruled equations">/);
   assert.match(table, /<td style="text-align:right"><math[^>]*display="inline"[\s\S]*Gain[\s\S]*<\/td><td style="text-align:left"><math/);
   assert.doesNotMatch(table, /<svg|data-ref/);
   // A printable, self-contained page.
@@ -517,4 +517,38 @@ test('a table of one\'s own: placed by the table command as a Markdown table, a 
   assert.match(svg, /<table class="schematic-table" style="border-collapse:collapse;border-top:0\.09em solid currentColor;border-bottom:0\.09em solid currentColor/);
   assert.throws(() => runCommand(circuit, 'table 0 0'), /usage: table X Y/);
   assert.throws(() => runCommand(circuit, 'table 0 0 a & b'), /a table is a heading row/);
+});
+
+test('a long equation in a report is broken to the page at its terms, the lines after the first under its right-hand side', () => {
+  const circuit = new Circuit();
+  run(circuit, 'add resistor R1 --at 0 0');
+  const terms = Array.from({ length: 14 }, (_, k) => `\\frac{g_{m${k + 1}}}{g_{m2} g_{m3}}`).join(' + ');
+  const long = `\\text{Thermal noise} & S_{v} \\approx 4kT \\left( ${terms} \\right)`;
+  circuit.addLabel({ text: [long, '\\text{Gain} & A_v = 1/2', '\\hline', '\\text{Assumptions} & g_m r_o \\gg 1'].join('\n'), math: true, columns: 'll', x: 600, y: 0, figure: { id: newFigureId(circuit, 'equations'), kind: 'equations', source: 'small-signal' } });
+  circuit.notes = '![[T1|Equations.]]';
+  const { html } = buildReport(circuit, { name: 'amp' });
+  const table = html.slice(html.indexOf('<table class="report-table ruled equations">'), html.indexOf('</table>', html.indexOf('report-table ruled equations')));
+  const rows = [...table.matchAll(/<tr( class="[^"]+")?>/g)].map((m) => m[1] || '');
+  // The long equation's rows: its first, then its continued lines; then the
+  // gain, and the assumptions under a rule. No heading.
+  assert.doesNotMatch(table, /<thead>/);
+  const continued = rows.filter((cls) => cls.includes('continued')).length;
+  assert.ok(continued >= 1, `continued lines: ${continued}`);
+  assert.deepEqual(rows.slice(continued + 1), ['', ' class="rule-above"']);
+  // A continued line starts with its sign under the right-hand side.
+  assert.match(table, /<tr class="continued"><td><\/td><td style="text-align:left;padding-left:calc\(8pt \+ [\d.]+em\)"><math[^>]*><mrow><mrow><mrow><\/mrow><mo form="infix">\+<\/mo>/);
+  // A measure that finds it narrow leaves it one line.
+  const one = buildReport(circuit, { name: 'amp', measureMath: () => 1 }).html;
+  assert.doesNotMatch(one, /class="continued"/);
+});
+
+test('a TeX line breaks only between terms: never in a fraction, a script, or a group; a broken fence reopens with \\left.', async () => {
+  const { breakTex, estimateTexWidth } = await import('../src/core/tex-break.js');
+  const measure = (tex) => estimateTexWidth(tex);
+  const { lines } = breakTex(String.raw`y = \frac{a + b}{c} + x^{-1} + \left( d + e \right)`, { width: 6, measure });
+  assert.equal(lines[0].startsWith(String.raw`y = \frac{a + b}{c}`), true, lines[0]);
+  for (const line of lines.slice(1)) assert.match(line, /^(\\left\. )*\{\} [+=]/, line);
+  assert.ok(lines.some((line) => line.startsWith('\\left. {}')), JSON.stringify(lines));
+  assert.ok(!lines.some((line) => /\^\{?$/.test(line)), 'no break after a script');
+  assert.deepEqual(breakTex('a + b', { width: 100 }).lines, ['a + b']);
 });

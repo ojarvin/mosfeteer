@@ -30945,8 +30945,9 @@ let GRID, ceilGrid, floorGrid, snap; __bind(() => { ({ GRID, ceilGrid, floorGrid
 
 const FIGURE_KINDS = Object.freeze(['plot', 'equations', 'coefficients', 'noise', 'model', 'timing', 'table']);
 
-/** The kinds of figure that are tables: equations set plain, the rest ruled. */
-const TABLE_STYLES = { equations: 'plain', coefficients: 'ruled', noise: 'ruled', table: 'ruled' };
+/** The kinds of figure that are tables: equations (no heading), the rest
+ *  ruled under a heading. */
+const TABLE_STYLES = { equations: 'equations', coefficients: 'ruled', noise: 'ruled', table: 'ruled' };
 
 /** Where each kind would rather go: right of the circuit, or under it. */
 const ZONES = { table: 'right', equations: 'right', coefficients: 'right', noise: 'right', timing: 'below', plot: 'below', model: 'below' };
@@ -31329,7 +31330,7 @@ function arrangeFigures(circuit) {
 
 /**
  * Whether a figure is a table, as a report sets it: `{ style, label }` --
- * `style` 'plain' (equations, unruled) or 'ruled', `label` the one label
+ * `style` 'equations' (no heading) or 'ruled', `label` the one label
  * that holds it (a math table, or a parts table's box) -- or null.
  */
 function figureTable(figure) {
@@ -45327,7 +45328,31 @@ function texToMathML(source) {
     // \left is transparent: the delimiter after it starts a fenced group like
     // any other. \right and \middle are dropped without consuming their
     // delimiter, so the enclosing group closes on it exactly once.
-    if (name === 'left') return parseAtom();
+    if (name === 'left') {
+      skipSpaces();
+      if (text[index] !== '.') return parseAtom();
+      // `\left.`: no delimiter, but a group as a fence's, closed by the
+      // delimiter of its own \right (a broken line's continuation,
+      // `\left. + c \right)`); a `\right.` closes with none.
+      index += 1;
+      let depth = 0;
+      let close = null;
+      for (let at = index; at < text.length; at++) {
+        if (text.startsWith('\\left', at)) depth += 1;
+        else if (text.startsWith('\\right', at)) {
+          if (depth === 0) { close = text[at + 6] === ' ' ? text[at + 7] : text[at + 6]; break; }
+          depth -= 1;
+        }
+      }
+      if (!close || close === '.') {
+        const body = parseSequence(null);
+        return `<mrow>${body}</mrow>`;
+      }
+      const body = parseSequence(close);
+      const closed = text[index - 1] === close;
+      const tall = /<mfrac|<msqrt/.test(body);
+      return `<mrow>${body}${closed ? mathMlDelimiter(close, tall) : ''}</mrow>`;
+    }
     if (name === 'right' || name === 'middle') return '';
     if (name === '|') {
       // The analysis engine emits the TeX-safe parallel spelling `\|\|`.
@@ -47218,14 +47243,16 @@ let parseLabelRuns; __bind(() => { ({ parseLabelRuns } = __require("src/core/mod
 let partsTableBlocks; __bind(() => { ({ partsTableBlocks } = __require("src/core/parts-table.js")); });
 let texToMathML; __bind(() => { ({ texToMathML } = __require("src/core/render.js")); });
 let parseTabular, tableHtml; __bind(() => { ({ parseTabular, tableHtml } = __require("src/core/tabular.js")); });
+let breakTex, estimateTexWidth; __bind(() => { ({ breakTex, estimateTexWidth } = __require("src/core/tex-break.js")); });
 /**
  * A table figure as a report sets it (`figureTable`, figures.js): an HTML
  * table in the report's own type, never a picture. A math table's cells
  * are its TeX, set as MathML; a parts table's are its parts' names, sizes,
  * and values. Ruled tables (`ruled`) take the report's rules -- above, under
- * the heading, below -- and a `\hline` a rule of its own; equations
- * (`plain`) are set unruled, a `\hline` a little room.
+ * the heading, below -- and a `\hline` a rule of its own; equations have
+ * no heading, their long lines broken to the page (tex-break.js).
  */
+
 
 
 
@@ -47253,22 +47280,44 @@ function markupHtml(text, math = false) {
   return parseLabelRuns(text).map((run) => (run.sub ? `<sub>${letters(run.text)}</sub>` : run.super ? `<sup>${letters(run.text)}</sup>` : letters(run.text))).join('');
 }
 
-/** A math table label (`mathTableRows`) as an HTML table. */
-function mathTableHtml(label, style) {
+/** A cell's room on each side, in em of the report's 10.5 pt text (8 pt). */
+const CELL_PAD_EM = 8 / 10.5;
+
+/**
+ * A math table label (`mathTableRows`) as an HTML table. Equations
+ * (`style` 'equations') have no heading, a `\hline` a rule; a table of
+ * them written as TeX before has its heading over its first rule. A cell
+ * of the last column too wide for what the page leaves it (`widthEm`, as
+ * `measure(tex)` measures, in em) is broken into lines (`breakTex`), each
+ * a row of its own, the lines after the first under its right-hand side.
+ */
+function mathTableHtml(label, style, { widthEm = Infinity, measure = estimateTexWidth } = {}) {
   const lines = label.mathTableRows();
   const count = Math.max(1, ...lines.map((row) => row?.length || 0));
   // Without `columns`, TeX's align: right then left in turn.
   const columns = label.columns || 'rl'.repeat(count);
-  const alignAttr = (index) => ` style="text-align:${ALIGN[columns[index]] || 'left'}"`;
-  // Ruled: the rows above a first rule (under the first row or more) are the heading.
+  const alignCss = (index) => `text-align:${ALIGN[columns[index]] || 'left'}`;
   const firstRule = lines.indexOf(null);
-  const headed = style === 'ruled' && firstRule > 0 && lines.slice(firstRule + 1).some(Boolean);
+  const headed = style !== 'equations' && firstRule > 0 && lines.slice(firstRule + 1).some(Boolean);
+  // The room the last column has: the page's, less the other columns' widest
+  // cells and every cell's padding.
+  const full = lines.filter((cells) => cells && cells.length === count);
+  const others = Array.from({ length: count - 1 }, (_, k) => Math.max(0, ...full.map((cells) => measure(cells[k] || ''))));
+  const room = widthEm - others.reduce((sum, w) => sum + w, 0) - 2 * CELL_PAD_EM * count;
   const row = (cells, tag, ruled) => {
-    const cls = ruled ? ` class="${style === 'ruled' ? 'rule-above' : 'gap-above'}"` : '';
-    const body = cells.length === 1 && count > 1
-      ? `<${tag} colspan="${count}"${alignAttr(0)}>${mathCell(cells[0])}</${tag}>`
-      : Array.from({ length: count }, (_, index) => `<${tag}${alignAttr(index)}>${mathCell(cells[index] ?? '')}</${tag}>`).join('');
-    return `<tr${cls}>${body}</tr>`;
+    const cls = ruled ? ' class="rule-above"' : '';
+    const td = (k, tex, css = '') => `<${tag} style="${alignCss(k)}${css}">${mathCell(tex)}</${tag}>`;
+    if (cells.length === 1 && count > 1) {
+      const broken = tag === 'td' ? breakTex(cells[0], { width: widthEm - 2 * CELL_PAD_EM, measure }) : { lines: [cells[0]], lead: 0 };
+      return broken.lines.map((tex, n) => `<tr${n ? '' : cls}><${tag} colspan="${count}" style="${alignCss(0)}${n ? `;padding-left:calc(8pt + ${broken.lead.toFixed(2)}em)` : ''}">${mathCell(tex)}</${tag}></tr>`).join('');
+    }
+    const last = cells[count - 1] ?? '';
+    const broken = tag === 'td' ? breakTex(last, { width: room, measure }) : { lines: [last], lead: 0 };
+    const head = Array.from({ length: count - 1 }, (_, k) => td(k, cells[k] ?? '')).join('');
+    const first = `<tr${cls}>${head}${td(count - 1, broken.lines[0])}</tr>`;
+    // A broken line's rest: under its right-hand side, the other cells empty.
+    const rest = broken.lines.slice(1).map((tex) => `<tr class="continued">${`<${tag}></${tag}>`.repeat(count - 1)}<${tag} style="text-align:left;padding-left:calc(8pt + ${broken.lead.toFixed(2)}em)">${mathCell(tex)}</${tag}></tr>`).join('');
+    return first + rest;
   };
   const rows = [];
   let pending = false;
@@ -47283,7 +47332,7 @@ function mathTableHtml(label, style) {
     else rows.push(row(cells, 'td', pending && rows.length > 0));
     pending = false;
   });
-  return `<table class="report-table ${style}">${head.length ? `<thead>${head.join('')}</thead>` : ''}<tbody>${rows.join('')}</tbody></table>`;
+  return `<table class="report-table ruled${style === 'equations' ? ' equations' : ''}">${head.length ? `<thead>${head.join('')}</thead>` : ''}<tbody>${rows.join('')}</tbody></table>`;
 }
 
 /** A cell of a Markdown table: its `$...$` as MathML, the rest as text. */
@@ -47313,10 +47362,11 @@ function partsHtml(circuit, label) {
   return `<table class="report-table ruled parts">${body}</table>`;
 }
 
-/** A table figure (`figureTable`) of `circuit` as HTML. */
-function tableFigureHtml(circuit, { style, label }) {
+/** A table figure (`figureTable`) of `circuit` as HTML; `sizing` (`{ widthEm,
+ *  measure }`) breaks its long equations to the page. */
+function tableFigureHtml(circuit, { style, label }, sizing = {}) {
   if (label.table) return partsHtml(circuit, label);
-  return label.tabular ? tabularTableHtml(label) : mathTableHtml(label, style);
+  return label.tabular ? tabularTableHtml(label) : mathTableHtml(label, style, sizing);
 }
 
 };
@@ -47393,6 +47443,9 @@ const MM = 72 / 25.4;
 const PAGE = Object.freeze({ widthPt: 210 * MM, heightPt: 297 * MM, marginPt: 25 * MM, minSidePt: 12 * MM });
 /** The tallest a figure is drawn: the text height less room for its caption. */
 const FIGURE_HEIGHT_SHARE = 0.85;
+
+/** The report's text size, in pt (reportCss). */
+const REPORT_TEXT_PT = 10.5;
 
 const escapeHtml = (text) => String(text).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
 const pt = (value) => `${Math.round(value * 100) / 100}pt`;
@@ -47644,7 +47697,9 @@ const sectionId = (name) => `design-${figureKey(name).replace(/[^a-z0-9]+/g, '-'
  * its figures (A4 without one); `fontCss` is put in its style sheet (the math
  * face, which only the caller can read); `design(name)` gives another
  * design of the workspace, `{ name, circuit }` or null, for the sections
- * its notes embed (`![[amp]]`).
+ * its notes embed (`![[amp]]`); `measureMath(tex)` measures TeX set as the
+ * report sets it, in em, to break long equations to the page (an estimate
+ * without it).
  *
  * A section is the embedded design's notes, a level below the heading the
  * embed stands under (the title's, under none), with its
@@ -47658,7 +47713,7 @@ const sectionId = (name) => `design-${figureKey(name).replace(/[^a-z0-9]+/g, '-'
  * to look at: a missing figure, small text (against a chosen guide), a
  * reference to no figure.
  */
-function buildReport(circuit, { name = 'Design', guide = null, fontCss = '', design = () => null } = {}) {
+function buildReport(circuit, { name = 'Design', guide = null, fontCss = '', design = () => null, measureMath = null } = {}) {
   // Without a guide the A4 one sizes the figures, and their text size is
   // nothing to warn about.
   const chosenGuide = normalizePageGuide(guide);
@@ -47743,7 +47798,7 @@ function buildReport(circuit, { name = 'Design', guide = null, fontCss = '', des
       // A table is set as one, in the report's type.
       const table = targetTable(figure.target);
       if (table) {
-        drawn.set(figure, { svg: tableFigureHtml(owner, table) });
+        drawn.set(figure, { svg: tableFigureHtml(owner, table, { widthEm: page.textWidthPt / REPORT_TEXT_PT, measure: measureMath || undefined }) });
         continue;
       }
       const { svg, ...sizing } = targetSvg(owner, figure.target, pageGuide);
@@ -47944,9 +47999,7 @@ figcaption { width: fit-content; max-width: 100%; margin: 6pt auto 0; font-size:
 /* Fractions full size, as TeX's align and array set them in a display. */
 .report-table math { math-style: normal; }
 tr.rule-above > * { border-top: 0.5pt solid #111; }
-.report-table.plain { border: 0; }
-.report-table.plain td { padding: 3pt 4pt; }
-.report-table.plain tr.gap-above > * { padding-top: 6pt; }
+.report-table.equations td { padding: 3pt 8pt; }
 .report-table.parts td:first-child { padding-right: 14pt; }
 .report-table tr.parts-head > * { border-bottom: 0.5pt solid #111; }
 .figure-number { font-weight: bold; }
@@ -52388,6 +52441,208 @@ __exports.TABLE_RULE = TABLE_RULE;
 __exports.isRuleLine = isRuleLine;
 __exports.cellText = cellText;
 __exports.TABLE_KEYS = TABLE_KEYS;
+};
+
+__modules["src/core/tex-break.js"] = function (__require, __exports) {
+__exports.texTokens = texTokens;
+__exports.breakTex = breakTex;
+__exports.estimateTexWidth = estimateTexWidth;
+/**
+ * Long equations broken into lines, as a TeX author breaks them by hand
+ * (amsmath's split): at a `+` or `-` between terms, or a relation, never
+ * inside a fraction, a script, or a braced group. A break inside
+ * `\left( ... \right)` leaves the line's parenthesis open and opens the
+ * next with `\left.`, so each line's delimiters stretch to that line. Each
+ * line after the first starts with `{}` and its sign, keeping the sign's
+ * binary spacing. Widths are in em: `measure(tex)` gives one (the browser
+ * measures the MathML; `estimateTexWidth` stands in without one). A term
+ * wider than the room alone is left whole: it runs over.
+ */
+
+const RELATIONS = new Set(['=', '<', '>', '\\approx', '\\le', '\\ge', '\\leq', '\\geq', '\\equiv', '\\sim', '\\simeq', '\\propto', '\\ne', '\\neq']);
+const DELIMITER_NAMES = new Set(['\\{', '\\}', '\\|', '\\langle', '\\rangle', '\\lvert', '\\rvert', '\\lVert', '\\rVert', '\\lfloor', '\\rfloor', '\\lceil', '\\rceil']);
+
+/** A delimiter after `\left` / `\right` at `at`: its source. */
+function delimiterAt(text, at) {
+  while (text[at] === ' ') at += 1;
+  if (text[at] !== '\\') return text[at] ? { source: text[at], end: at + 1 } : { source: '', end: at };
+  const name = text.slice(at).match(/^\\(?:[A-Za-z]+|.)/)[0];
+  return DELIMITER_NAMES.has(name) || name.length === 2 ? { source: name, end: at + name.length } : { source: '', end: at };
+}
+
+/** A braced group from `at` (its `{`): its end, past the `}`. */
+function groupEnd(text, at) {
+  let depth = 0;
+  for (let i = at; i < text.length; i++) {
+    if (text[i] === '\\') { i += 1; continue; }
+    if (text[i] === '{') depth += 1;
+    else if (text[i] === '}' && --depth === 0) return i + 1;
+  }
+  return text.length;
+}
+
+/**
+ * A TeX expression's tokens, in order, each `{ text, kind, start }`: `open` a
+ * `\left` with its delimiter, `close` a `\right` with its, `sign` a `+`
+ * or `-`, `rel` a relation, `atom` the rest (a braced group whole, a
+ * command, a character).
+ */
+function texTokens(tex) {
+  const text = String(tex);
+  const tokens = [];
+  for (let at = 0; at < text.length;) {
+    const ch = text[at];
+    if (/\s/.test(ch)) { at += 1; continue; }
+    if (ch === '{') {
+      const end = groupEnd(text, at);
+      tokens.push({ text: text.slice(at, end), kind: 'atom', start: at });
+      at = end;
+      continue;
+    }
+    if (ch === '\\') {
+      const name = text.slice(at).match(/^\\(?:[A-Za-z]+|.)/)[0];
+      if (name === '\\left' || name === '\\right') {
+        const delimiter = delimiterAt(text, at + name.length);
+        tokens.push({ text: `${name}${delimiter.source.startsWith('\\') ? ' ' : ''}${delimiter.source}`, kind: name === '\\left' ? 'open' : 'close', start: at });
+        at = delimiter.end;
+        continue;
+      }
+      tokens.push({ text: name, kind: RELATIONS.has(name) ? 'rel' : 'atom', start: at });
+      at += name.length;
+      continue;
+    }
+    tokens.push({ text: ch, kind: ch === '+' || ch === '-' ? 'sign' : RELATIONS.has(ch) ? 'rel' : 'atom', start: at });
+    at += 1;
+  }
+  return tokens;
+}
+
+/** Where a line may break: before a sign between two terms, or a relation
+ *  after the first. */
+function breakable(tokens, index, firstRelation) {
+  const token = tokens[index];
+  const before = tokens[index - 1];
+  if (!before || ['sign', 'rel', 'open'].includes(before.kind) || ['^', '_'].includes(before.text)) return false;
+  return token.kind === 'sign' || (token.kind === 'rel' && index > firstRelation);
+}
+
+/**
+ * `tex` as lines no wider than `width` em where it can break:
+ * `{ lines, lead }`, `lead` the width of what stands before its first
+ * relation and the relation (`lhs =`), where the lines after the first
+ * start (0 without a relation). One line when it fits.
+ */
+function breakTex(tex, { width, measure = estimateTexWidth, indent = null } = {}) {
+  const source = String(tex).trim();
+  if (!(width > 0) || measure(source) <= width) return { lines: [source], lead: 0 };
+  const tokens = texTokens(source);
+  const relationAt = tokens.findIndex((token) => token.kind === 'rel');
+  const lead = relationAt > 0 ? measure(source.slice(0, tokens[relationAt + 1]?.start ?? source.length)) : 0;
+  // What later lines start under: the right-hand side, unless that leaves
+  // them too little room; then a quad in.
+  const start = indent ?? (lead > 0 && lead < width * 0.4 ? lead : Math.min(1, width * 0.1));
+  // The fences open before each token.
+  const open = [];
+  let depth = 0;
+  for (const token of tokens) {
+    open.push(depth);
+    if (token.kind === 'open') depth += 1;
+    else if (token.kind === 'close') depth = Math.max(0, depth - 1);
+  }
+  // A line is the source as written, from one token to another.
+  const line = (from, to) => {
+    const body = source.slice(tokens[from].start, to < tokens.length ? tokens[to].start : source.length).trim();
+    return from === 0 ? body : `${'\\left. '.repeat(open[from])}{} ${body}`;
+  };
+  const candidates = tokens.map((_, index) => index).filter((index) => breakable(tokens, index, relationAt));
+  const lines = [];
+  let from = 0;
+  while (from < tokens.length) {
+    const room = lines.length ? width - start : width;
+    if (measure(line(from, tokens.length)) <= room) { lines.push(line(from, tokens.length)); break; }
+    const ahead = candidates.filter((index) => index > from);
+    // The latest break that fits; else the first (a term too wide runs over).
+    let to = null;
+    for (const index of ahead) {
+      if (measure(line(from, index)) <= room) to = index;
+      else break;
+    }
+    to ??= ahead[0];
+    if (to === undefined) { lines.push(line(from, tokens.length)); break; }
+    lines.push(line(from, to));
+    from = to;
+  }
+  return { lines, lead: lines.length > 1 ? start : 0 };
+}
+
+// ----- a width estimate, in em of the math font -------------------------------------
+
+const SCRIPT = 0.7;
+const NARROW = /[.,;:!'|()[\]]/;
+
+/** Close to a TeX expression's width set in Latin Modern Math, in em,
+ *  without a browser: letters and digits half an em, a sign or relation
+ *  with its spacing, a fraction its wider part, scripts smaller. */
+function estimateTexWidth(tex) {
+  const text = String(tex);
+  let width = 0;
+  const group = (at) => {
+    let i = at;
+    while (text[i] === ' ') i += 1;
+    if (text[i] === '{') {
+      const end = groupEnd(text, i);
+      return { width: estimateTexWidth(text.slice(i + 1, end - 1)), end };
+    }
+    if (text[i] === '\\') {
+      const name = text.slice(i).match(/^\\(?:[A-Za-z]+|.)/)[0];
+      return { width: 0.6, end: i + name.length };
+    }
+    return { width: text[i] ? 0.5 : 0, end: i + 1 };
+  };
+  for (let at = 0; at < text.length;) {
+    const ch = text[at];
+    if (ch === ' ') { at += 1; continue; }
+    if (ch === '{') { const g = group(at); width += g.width; at = g.end; continue; }
+    if (ch === '^' || ch === '_') { const g = group(at + 1); width += SCRIPT * g.width; at = g.end; continue; }
+    if (ch === '\\') {
+      const name = text.slice(at).match(/^\\(?:[A-Za-z]+|.)/)[0];
+      at += name.length;
+      if (name === '\\frac' || name === '\\dfrac' || name === '\\tfrac') {
+        const top = group(at);
+        const bottom = group(top.end);
+        width += Math.max(top.width, bottom.width) + 0.2;
+        at = bottom.end;
+      } else if (name === '\\sqrt') {
+        const g = group(at);
+        width += g.width + 0.9;
+        at = g.end;
+      } else if (['\\text', '\\mathrm', '\\mathit', '\\mathbf', '\\operatorname', '\\overline', '\\underline', '\\hat', '\\bar', '\\tilde', '\\vec'].includes(name)) {
+        const g = group(at);
+        width += g.width;
+        at = g.end;
+      } else if (name === '\\left' || name === '\\right') {
+        const delimiter = delimiterAt(text, at);
+        width += delimiter.source === '.' ? 0 : 0.45;
+        at = delimiter.end;
+      } else if (name === '\\,' || name === '\\:' || name === '\\;') width += 0.2;
+      else if (name === '\\quad') width += 1;
+      else if (name === '\\qquad') width += 2;
+      else if (name === '\\!') width -= 0.17;
+      else if (RELATIONS.has(name)) width += 1.1;
+      else if (name === '\\cdot' || name === '\\times' || name === '\\pm' || name === '\\parallel' || name === '\\|') width += 0.8;
+      else width += 0.6;
+      continue;
+    }
+    if (ch === '+' || ch === '-') width += 0.95;
+    else if (RELATIONS.has(ch)) width += 1.1;
+    else if (NARROW.test(ch)) width += 0.3;
+    else if (/[A-Z]/.test(ch)) width += 0.7;
+    else width += 0.5;
+    at += 1;
+  }
+  return width;
+}
+
 };
 
 __modules["src/core/tex-markup.js"] = function (__require, __exports) {
@@ -77645,6 +77900,7 @@ __modules["src/web/export-ui.js"] = function (__require, __exports) {
 __exports.exportPngDpi = exportPngDpi;
 __exports.exportPngScale = exportPngScale;
 __exports.copyAsImage = copyAsImage;
+__exports.reportMathMeasure = reportMathMeasure;
 __exports.exportCircuit = exportCircuit;
 __exports.exportAtlasSheet = exportAtlasSheet;
 __exports.installExportUi = installExportUi;
@@ -77656,9 +77912,10 @@ let circuitPageGuideFrame, normalizePageGuide, pageGuideCaption, pageGuideTitle;
 let DEFAULT_EXPORT_TEXT_PT, normalizePngDpi, pngRasterScale; __bind(() => { ({ DEFAULT_EXPORT_TEXT_PT, normalizePngDpi, pngRasterScale } = __require("src/core/png-export.js")); });
 let renderDocument; __bind(() => { ({ renderDocument } = __require("src/core/document.js")); });
 let DRAWING_EXPORT_OPTIONS, hasDrawableSelection, selectionDrawing, selectionSubset; __bind(() => { ({ DRAWING_EXPORT_OPTIONS, hasDrawableSelection, selectionDrawing, selectionSubset } = __require("src/core/selection-drawing.js")); });
-let svgPixelSize; __bind(() => { ({ svgPixelSize } = __require("src/core/render.js")); });
+let svgPixelSize, texToMathML; __bind(() => { ({ svgPixelSize, texToMathML } = __require("src/core/render.js")); });
 let svgToPngDataUrl, applyExportDarkTheme, embeddedMathFontFace, embeddedReportFontFaces, withEmbeddedMathFont; __bind(() => { ({ svgToPngDataUrl, applyExportDarkTheme, embeddedMathFontFace, embeddedReportFontFaces, withEmbeddedMathFont } = __require("src/web/drawing-export.js")); });
 let buildReport, embeddedDesignNames; __bind(() => { ({ buildReport, embeddedDesignNames } = __require("src/core/report.js")); });
+let estimateTexWidth; __bind(() => { ({ estimateTexWidth } = __require("src/core/tex-break.js")); });
 let loadDesign; __bind(() => { ({ loadDesign } = __require("src/web/example-designs.js")); });
 let loadDocument; __bind(() => { ({ loadDocument } = __require("src/core/document.js")); });
 let writeDrawingToClipboard; __bind(() => { ({ writeDrawingToClipboard } = __require("src/web/clipboard.js")); });
@@ -77679,6 +77936,7 @@ let render, syncRenderedLabelMetrics; __bind(() => { ({ render, syncRenderedLabe
  * dialog also exports the report, the notes with their figures
  * (core/report.js), as HTML and PDF.
  */
+
 
 
 
@@ -77939,14 +78197,41 @@ async function reportDesigns() {
   return found;
 }
 
+/** TeX's width as a report sets it (MathML in the math face, fractions full
+ *  size), in em: measured in the page, once a formula. */
+function reportMathMeasure() {
+  const host = document.createElement('div');
+  host.setAttribute('aria-hidden', 'true');
+  host.style.cssText = 'position:fixed;left:-100000px;top:0;visibility:hidden;font-size:100px;white-space:nowrap;';
+  document.body.append(host);
+  const widths = new Map();
+  const measure = (tex) => {
+    if (!widths.has(tex)) {
+      try {
+        host.innerHTML = texToMathML(tex).replace('display="block"', 'display="inline"').replace(' style="', ' style="math-style:normal;');
+        widths.set(tex, host.getBoundingClientRect().width / 100);
+      } catch {
+        widths.set(tex, estimateTexWidth(tex));
+      }
+    }
+    return widths.get(tex);
+  };
+  return { measure, done: () => host.remove() };
+}
+
 /** The report of the design on screen (core/report.js), with the math face
- *  when `fontCss` is given. */
+ *  when `fontCss` is given; long equations broken as measured here. */
 async function currentReport(fontCss = '') {
   const designs = await reportDesigns();
-  return buildReport(editor.circuit, {
-    name: editor.currentCircuitName || 'Design', guide: editor.pageGuide, fontCss,
-    design: (name) => designs.get(name.trim().toLowerCase()) || null,
-  });
+  const math = reportMathMeasure();
+  try {
+    return buildReport(editor.circuit, {
+      name: editor.currentCircuitName || 'Design', guide: editor.pageGuide, fontCss, measureMath: math.measure,
+      design: (name) => designs.get(name.trim().toLowerCase()) || null,
+    });
+  } finally {
+    math.done();
+  }
 }
 
 /** The report: one HTML document, and the PDF the server prints from it. */

@@ -10,6 +10,18 @@ import { partsTableLayout } from '../../src/core/parts-table.js';
 import { texTableMarkdown } from '../../src/core/tabular.js';
 
 /** A kT/C noise table as the calculator annotates it. */
+/** Small-signal equations too long for a line of the page. */
+function longEquations() {
+  const circuit = new Circuit();
+  runCommand(circuit, 'add resistor R1 --at 0 0');
+  const terms = (n, f) => Array.from({ length: n }, (_, k) => f(k + 1)).join(' + ');
+  const thermal = `S_{v,in,th} \\approx 4kT \\frac{\\gamma}{g_{m2}} \\left( ${terms(9, (k) => `\\frac{{g_{m${k}}}^{2} g_{m1}}{{g_{m3}}^{2} g_{m2}}`)} \\right)`;
+  const flicker = `S_{v,in,1/f} \\approx \\frac{1}{C_{ox} f} \\left( ${terms(9, (k) => `\\frac{{g_{m${k}}}^{2} K_{f,p}}{{g_{m2}}^{2} L_${k} W_${k}}`)} \\right)`;
+  circuit.addLabel({ text: [`\\text{Input-referred thermal noise} & ${thermal}`, `\\text{Input-referred flicker noise} & ${flicker}`].join('\n'), math: true, columns: 'll', x: 600, y: 0, figure: { id: 'T1', kind: 'equations', source: 'small-signal' } });
+  circuit.notes = '![[T1|Noise.]]';
+  return circuit.toJSON();
+}
+
 function noiseTable() {
   const circuit = new Circuit();
   const words = (text) => `\\text{${text}}`;
@@ -28,7 +40,7 @@ function noiseTable() {
 
 describe('tables on the drawing', { skip: browserSkip() }, () => {
   let h;
-  before(async () => { h = await start({ docs: { noise: noiseTable() }, width: 1400, height: 900 }); });
+  before(async () => { h = await start({ docs: { noise: noiseTable(), long: longEquations() }, width: 1400, height: 900 }); });
   after(async () => { const errors = h.exceptions(); await h.stop(); assert.deepEqual(errors, []); });
 
   test('a math table spaces its rows and rules as the parts table does', async () => {
@@ -99,5 +111,33 @@ describe('tables on the drawing', { skip: browserSkip() }, () => {
     })()`);
     assert.ok(Math.abs(gaps.left - gaps.right) < 1 && Math.abs(gaps.top - gaps.bottom) < 1, JSON.stringify(gaps));
     assert.ok(gaps.left < 40 + 6 && gaps.top < 40 + 6, JSON.stringify(gaps));
+  });
+  test('a report breaks long equations to its page, as measured in the editor', async () => {
+    await h.open('long');
+    await h.until(`!!document.querySelector('#canvas .schematic-math-table')`);
+    // The report as the editor builds it, its faces in it, laid out in a frame.
+    const widths = await h.evaluate(`(async () => {
+      const ui = await ${h.module('export-ui.js')};
+      const fonts = await ${h.module('drawing-export.js')};
+      const { buildReport } = await import(new URL('../core/report.js', document.querySelector('script[src="main.js"]').src).href);
+      const { editor } = await ${h.module('editor-state.js')};
+      const math = ui.reportMathMeasure();
+      const { html } = buildReport(editor.circuit, { name: 'long', fontCss: (await fonts.embeddedMathFontFace()) + (await fonts.embeddedReportFontFaces()), measureMath: math.measure });
+      math.done();
+      const frame = document.createElement('iframe');
+      frame.style.cssText = 'position:fixed;left:0;top:0;width:900px;height:900px;visibility:hidden';
+      document.body.append(frame);
+      await new Promise((done) => { frame.onload = done; frame.srcdoc = html; });
+      await frame.contentDocument.fonts.ready;
+      const body = frame.contentDocument.body;
+      const text = body.getBoundingClientRect();
+      const table = frame.contentDocument.querySelector('.report-table.equations');
+      const right = Math.max(...[...table.querySelectorAll('math')].map((m) => m.getBoundingClientRect().right));
+      const result = { lines: table.querySelectorAll('tr').length, right, edge: text.right - parseFloat(getComputedStyle(body).paddingRight) };
+      frame.remove();
+      return result;
+    })()`);
+    assert.ok(widths.lines > 2, `broken into ${widths.lines} rows`);
+    assert.ok(widths.right <= widths.edge + 1, `the math ends at ${widths.right}, the text at ${widths.edge}`);
   });
 });

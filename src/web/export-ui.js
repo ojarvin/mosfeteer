@@ -14,9 +14,10 @@ import { circuitPageGuideFrame, normalizePageGuide, pageGuideCaption, pageGuideT
 import { DEFAULT_EXPORT_TEXT_PT, normalizePngDpi, pngRasterScale } from '../core/png-export.js';
 import { renderDocument } from '../core/document.js';
 import { DRAWING_EXPORT_OPTIONS, hasDrawableSelection, selectionDrawing, selectionSubset } from '../core/selection-drawing.js';
-import { svgPixelSize } from '../core/render.js';
+import { svgPixelSize, texToMathML } from '../core/render.js';
 import { svgToPngDataUrl, applyExportDarkTheme, embeddedMathFontFace, embeddedReportFontFaces, withEmbeddedMathFont } from './drawing-export.js';
 import { buildReport, embeddedDesignNames } from '../core/report.js';
+import { estimateTexWidth } from '../core/tex-break.js';
 import { loadDesign } from './example-designs.js';
 import { loadDocument } from '../core/document.js';
 import { writeDrawingToClipboard } from './clipboard.js';
@@ -265,14 +266,41 @@ async function reportDesigns() {
   return found;
 }
 
+/** TeX's width as a report sets it (MathML in the math face, fractions full
+ *  size), in em: measured in the page, once a formula. */
+export function reportMathMeasure() {
+  const host = document.createElement('div');
+  host.setAttribute('aria-hidden', 'true');
+  host.style.cssText = 'position:fixed;left:-100000px;top:0;visibility:hidden;font-size:100px;white-space:nowrap;';
+  document.body.append(host);
+  const widths = new Map();
+  const measure = (tex) => {
+    if (!widths.has(tex)) {
+      try {
+        host.innerHTML = texToMathML(tex).replace('display="block"', 'display="inline"').replace(' style="', ' style="math-style:normal;');
+        widths.set(tex, host.getBoundingClientRect().width / 100);
+      } catch {
+        widths.set(tex, estimateTexWidth(tex));
+      }
+    }
+    return widths.get(tex);
+  };
+  return { measure, done: () => host.remove() };
+}
+
 /** The report of the design on screen (core/report.js), with the math face
- *  when `fontCss` is given. */
+ *  when `fontCss` is given; long equations broken as measured here. */
 async function currentReport(fontCss = '') {
   const designs = await reportDesigns();
-  return buildReport(editor.circuit, {
-    name: editor.currentCircuitName || 'Design', guide: editor.pageGuide, fontCss,
-    design: (name) => designs.get(name.trim().toLowerCase()) || null,
-  });
+  const math = reportMathMeasure();
+  try {
+    return buildReport(editor.circuit, {
+      name: editor.currentCircuitName || 'Design', guide: editor.pageGuide, fontCss, measureMath: math.measure,
+      design: (name) => designs.get(name.trim().toLowerCase()) || null,
+    });
+  } finally {
+    math.done();
+  }
 }
 
 /** The report: one HTML document, and the PDF the server prints from it. */
