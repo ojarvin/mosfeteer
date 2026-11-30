@@ -101,4 +101,25 @@ describe('annotation shapes', { skip: browserSkip() }, () => {
     const both = await tables();
     assert.deepEqual(both.map((t) => [t.figure, t.tabular]).sort(), [['T1', true], ['T2', true]]);
   });
+  test('a table\'s right-click Table edits it at the cell right-clicked, one undo step each', async () => {
+    await h.key('Escape');
+    const id = await h.evaluate(`${h.module('editor-state.js')}.then((m) => [...m.editor.circuit.labels.values()].find((l) => l.figure?.id === 'T1').id)`);
+    const text = () => h.evaluate(`${h.module('editor-state.js')}.then((m) => m.editor.circuit.labels.get(${JSON.stringify(id)}).text)`);
+    const before = await text();
+    await h.until(`!!document.querySelector('#canvas [data-label-id="${id}"] .schematic-table td')`);
+    // The cell "2" (Gain, the first column of the first row).
+    const cell = await h.evaluate(`(() => { const b = [...document.querySelectorAll('#canvas [data-label-id="${id}"] .schematic-table td')][0].getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()`);
+    await h.mouse('mouseMoved', cell.x, cell.y, { button: 'none', buttons: 0 });
+    await h.tap(cell.x, cell.y, { button: 'right' });
+    await h.until(`!document.querySelector('.component-context-menu').hidden`);
+    const item = (label) => `[...document.querySelectorAll('.component-context-menu button')].find((b) => b.textContent.trim().startsWith(${JSON.stringify(label)}))`;
+    assert.ok(await h.evaluate(`!!${item('Table')}`), 'the table\'s menu has Table');
+    await h.evaluate(`${item('Table')}.click()`);
+    assert.equal(await h.evaluate(`${item('Move column left')}.disabled`), true, 'its first column');
+    await h.evaluate(`${item('Move column right')}.click()`);
+    await h.until(`${h.module('editor-state.js')}.then((m) => m.editor.circuit.labels.get(${JSON.stringify(id)}).text.startsWith('| f '))`);
+    assert.equal(await text(), '| f     | Gain |\n| ----- | ---: |\n| $f_T$ |    2 |');
+    await h.key('z', { ctrlKey: true });
+    await h.until(`${h.module('editor-state.js')}.then((m) => m.editor.circuit.labels.get(${JSON.stringify(id)}).text === ${JSON.stringify(before)})`);
+  });
 });

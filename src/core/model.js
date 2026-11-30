@@ -1867,7 +1867,9 @@ export class LabelInstance {
     // rather than squeezing the gap, so the gap looks the same on every label.
     // Measured math also keeps its padding on the far side; unmeasured math
     // reserves whole cells below instead.
-    const aligned = this.textAlign() !== 'center';
+    // A table is centered in its box, the box's rounding shared by both
+    // sides; it keeps no inset.
+    const aligned = this.textAlign() !== 'center' && !this.tabular;
     const inset = !aligned ? 0
       : !this.math ? LABEL_ALIGN_INSET
         : this._renderedTextBounds ? LABEL_ALIGN_INSET + MATH_LABEL_PAD : 0;

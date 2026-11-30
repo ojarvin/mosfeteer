@@ -56,3 +56,24 @@ test('a table on the drawing loads as a table: its text as written, never read a
   assert.equal(loaded.text, label.text);
   assert.doesNotMatch(loaded.text, /\\/, "no || read as TeX's \\|\\|");
 });
+
+test('a table cell\'s math keeps the math font: one style, display-size fractions in it', async () => {
+  const { Circuit } = await import('../src/core/model.js');
+  const { addTable } = await import('../src/core/math-figure.js');
+  const { svgString } = await import('../src/core/render.js');
+  const circuit = new Circuit();
+  addTable(circuit, { text: '| Coefficient | Value |\n| --- | --: |\n| $a_1$ | 14/16 |' });
+  const math = svgString(circuit).match(/<td[^>]*><math [^>]*>/)[0];
+  assert.equal((math.match(/ style="/g) || []).length, 2, 'the cell\'s and the math\'s own');
+  assert.match(math, /<math [^>]*style="math-style:normal;font-family:'Latin Modern Math'/);
+});
+
+test('a drawn table\'s cell is found in its text: rows with cells counted, rule lines skipped', async () => {
+  const { tableCellCaret } = await import('../src/core/tabular.js');
+  const text = '| a | b |\n| --- | --- |\n| 1 | 2 |\n| --- | --- |\n| 3 | 4 |';
+  const cellAt = (row, column) => { const caret = tableCellCaret(text, row, column); return text.slice(caret, caret + 2).trim(); };
+  assert.deepEqual([cellAt(0, 0), cellAt(0, 1), cellAt(1, 1), cellAt(2, 0), cellAt(2, 1)], ['a', 'b', '2', '3', '4']);
+  // Up past the rule line over it.
+  assert.deepEqual(editNotesTable(text, tableCellCaret(text, 2, 0), 'move-row-up').text.split('\n').slice(2), ['| 1   | 2   |', '| 3   | 4   |', '| --- | --- |']);
+  assert.equal(tableCellCaret(text, 5, 0), null);
+});

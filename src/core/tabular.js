@@ -334,3 +334,28 @@ export function texTableMarkdown(text, columns = '') {
   const align = Array.from({ length: count }, (_, k) => TEX_ALIGN[columns?.[k]] || null);
   return formatNotesTable({ rows, align });
 }
+
+/** Where a cell starts in a table's text (a table on the drawing): `row`
+ *  counts the rows with cells (the heading 0, rule lines skipped, as a
+ *  drawn table's rows are), `column` the cells in it. The caret an edit at
+ *  that cell takes (`editNotesTable`); null past the table. */
+export function tableCellCaret(text, row, column) {
+  const lines = String(text ?? '').split('\n');
+  let at = 0;
+  let count = -1;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const cells = i === 1 || (i > 1 && isRuleLine(line)) ? null : line;
+    if (cells !== null && TABLE_LINE.test(line) && ++count === row) {
+      let bar = line.indexOf('|');
+      for (let k = 0; k < column; k++) {
+        const next = nextBar(line, bar + 1);
+        if (next >= line.length - 1) break;
+        bar = next;
+      }
+      return at + bar + 1;
+    }
+    at += line.length + 1;
+  }
+  return null;
+}

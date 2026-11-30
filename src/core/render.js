@@ -672,7 +672,9 @@ function tabularCell(text) {
   return String(text).split(/(\$[^$]+\$)/).map((part) => {
     if (/^\$[^$]+\$$/.test(part)) {
       try {
-        return texToMathML(part).replace('display="block"', 'display="inline"').replace('<math ', '<math style="math-style:normal" ');
+        // Into its own style: a second style attribute would be dropped, and
+        // the math font with it.
+        return texToMathML(part).replace('display="block"', 'display="inline"').replace(' style="', ' style="math-style:normal;');
       } catch {
         return escapeSvg(part);
       }
@@ -702,7 +704,7 @@ function tabularHtml(label) {
     tableAttrs: ' class="schematic-table"',
     css: {
       // Its own width, never the box's: the box is measured from it.
-      table: `border-collapse:collapse;border-top:${rule};border-bottom:${rule};margin:0;width:max-content;align-self:flex-start;flex:none`,
+      table: `border-collapse:collapse;border-top:${rule};border-bottom:${rule};margin:0;width:max-content;align-self:center;flex:none`,
       th: `${cell};padding-top:${room};padding-bottom:${room};border-bottom:${rule}`,
       td: cell,
       ruleAbove: `border-top:${rule}`,
@@ -721,7 +723,8 @@ function mathLabelSvg(label, opacity = '', ink = null) {
   // user colors remain literal and therefore are not changed by dark mode.
   const colorCss = color.toLowerCase() === '#111' ? 'var(--svg-ink, #111)' : color;
   const fontSize = labelFontSize(label.style?.width);
-  const align = label.textAlign();
+  // A table sits in the middle of its box (its edges' rounding shared).
+  const align = label.tabular ? 'center' : label.textAlign();
   const justify = align === 'left' ? 'flex-start' : align === 'right' ? 'flex-end' : 'center';
   const aria = escapeSvg(`Math label ${label.text}`);
   const pad = MATH_LABEL_PAD;

@@ -88,5 +88,16 @@ describe('tables on the drawing', { skip: browserSkip() }, () => {
     close(rows[2], 1.75 + 0.2 + half, 'row over the rule line');
     close(rows[3], 1.75 + 0.4 + 2 * half, 'total, under a rule and over the bottom one');
     assert.equal(await h.evaluate(`document.querySelectorAll('#canvas table.schematic-table tr')[3].firstElementChild.style.borderTop.includes('solid')`), true, 'the rule line is a rule');
+    // In the middle of its box: what rounding the box to an even number of
+    // cells adds is shared by both sides, under a cell each past its padding.
+    const gaps = await h.evaluate(`(() => {
+      const fo = document.querySelector('#canvas foreignObject:has(.schematic-table)');
+      const k = fo.getBoundingClientRect().width / Number(fo.getAttribute('width'));
+      const box = fo.getBoundingClientRect();
+      const table = fo.querySelector('.schematic-table').getBoundingClientRect();
+      return { left: (table.left - box.left) / k, right: (box.right - table.right) / k, top: (table.top - box.top) / k, bottom: (box.bottom - table.bottom) / k };
+    })()`);
+    assert.ok(Math.abs(gaps.left - gaps.right) < 1 && Math.abs(gaps.top - gaps.bottom) < 1, JSON.stringify(gaps));
+    assert.ok(gaps.left < 40 + 6 && gaps.top < 40 + 6, JSON.stringify(gaps));
   });
 });

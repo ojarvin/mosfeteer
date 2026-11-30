@@ -8,6 +8,7 @@ import { isReferenceMarker } from '../core/model.js';
 import { arrowheadEnds, defaultArrowhead } from '../core/line-style.js';
 import { supplyBarRow } from '../core/supply-bars.js';
 import { switchGroupKey, switchPhase, switchPhases, switchState, switchesOf } from '../core/beats.js';
+import { editNotesTable, notesTableActions, notesTableAt, tableCellCaret } from '../core/tabular.js';
 import { canvasEl, componentContextMenuEl, componentsListEl, netsListEl, panelFilterEl } from './elements.js';
 import { logLine } from './status-bar-ui.js';
 import { clientToWorld } from './canvas-view.js';
@@ -711,6 +712,71 @@ function appendContextStyleStrip(menu) {
   menu.appendChild(strip);
 }
 
+/** A table's menu items: [label, action, key] in groups (`editNotesTable`). */
+const TABLE_MENU = [
+  [['Format', 'format', 'Alt+Shift+F']],
+  [['Insert column left', 'insert-column-left'], ['Insert column right', 'insert-column-right'], ['Move column left', 'move-column-left', 'Alt+Shift+←'], ['Move column right', 'move-column-right', 'Alt+Shift+→'], ['Delete column', 'delete-column']],
+  [['Insert row above', 'insert-row-above'], ['Insert row below', 'insert-row-below'], ['Move row up', 'move-row-up', 'Alt+Shift+↑'], ['Move row down', 'move-row-down', 'Alt+Shift+↓'], ['Delete row', 'delete-row']],
+];
+const TABLE_ALIGN = [['Left', 'align-left', 'left'], ['Center', 'align-center', 'center'], ['Right', 'align-right', 'right'], ['None', 'align-none', null]];
+
+/** What to do with a table (`notesTableAt`'s, at its cell): the notes'
+ *  Table… menu and a drawn table's right-click Table, alike. `apply(action)`
+ *  does it. Returns the first item. */
+export function appendTableItems(parent, table, apply) {
+  const applies = notesTableActions(table);
+  let first = null;
+  for (const items of TABLE_MENU) {
+    const group = document.createElement('div');
+    group.className = 'context-menu-group';
+    for (const [label, action, shortcut = ''] of items) {
+      const item = appendContextItem(group, label, () => apply(action), { disabled: !applies[action], shortcut });
+      first ||= item;
+    }
+    parent.append(group);
+  }
+  appendContextSubmenu(parent, 'Align column', (submenu) => {
+    for (const [label, action, align] of TABLE_ALIGN) appendContextItem(submenu, label, () => apply(action), { active: table.align[table.column] === align });
+  });
+  return first;
+}
+
+/** A drawn table's cell under the client point: `{ row, column }`, rows
+ *  counted as the table draws them (the heading 0); the first cell when
+ *  the point is on none. */
+function drawnTableCell(label, point) {
+  const group = point && document.querySelector(`#canvas [data-label-id="${CSS.escape(label.id)}"]`);
+  const rows = group ? [...group.querySelectorAll('.schematic-table tr')] : [];
+  for (const [row, tr] of rows.entries()) {
+    for (const [column, cell] of [...tr.children].entries()) {
+      const box = cell.getBoundingClientRect();
+      if (point.x >= box.left && point.x <= box.right && point.y >= box.top && point.y <= box.bottom) return { row, column };
+    }
+  }
+  return { row: 0, column: 0 };
+}
+
+/** A table on the drawing's right-click Table: the notes' table edits, at
+ *  the cell right-clicked, one undo step each. */
+function appendDrawnTableMenu(parent, label) {
+  if (!label.tabular) return;
+  const { row, column } = drawnTableCell(label, contextPoint);
+  const caret = tableCellCaret(label.text, row, column) ?? 0;
+  const table = notesTableAt(label.text, caret);
+  if (!table) return;
+  appendContextSubmenu(parent, 'Table', (submenu) => {
+    appendTableItems(submenu, table, (action) => {
+      const result = editNotesTable(label.text, caret, action);
+      if (!result || result.text === label.text) return;
+      commit(() => label.setText(result.text));
+      logLine(`table ${label.figure?.id || label.id}: ${action.replace(/-/g, ' ')}`, 'status');
+    });
+  });
+}
+
+/** Where the menu was opened, in client coordinates. */
+let contextPoint = null;
+
 /** Where the open menu ends when it opens above its place instead
  *  (`openMenuAt`'s `above`), or null. */
 let menuAbove = null;
@@ -755,6 +821,7 @@ export function openComponentContextMenu(target, x, y) {
   closeComponentContextMenu();
   componentContextTarget = target;
   menuAbove = null;
+  contextPoint = { x, y };
   const menu = componentContextMenuEl;
   menu.classList.remove('analysis-attribute-menu');
   menu.hidden = false;
@@ -875,6 +942,7 @@ function appendContextActions(menu, target) {
     appendBeatContextItems(group, target);
   } else if (target.kind === 'label') {
     if (target.value.kind === 'label') appendContextItem(group, 'Edit text…', later(() => inlineEditLabel(target.value)), { shortcut: 't' });
+    appendDrawnTableMenu(group, target.value);
     const lines = selectedLines();
     if (target.value.kind === 'line' && lines.length > 1) appendContextItem(group, `Join ${lines.length} lines`, joinSelectedLines);
     if (takesFileTraces(target.value)) appendContextItem(group, 'Plot settings…', later(() => openPlotSettings(target.value)));

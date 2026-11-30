@@ -18,7 +18,7 @@
 
 import { addFindScope } from './find-scope.js';
 import { TABLE_KEYS } from '../core/tabular.js';
-import { editNotesTable, markdownTable, normalizeNotes, notesTableActions, notesTableAt, notesMarkdown, notesTable, pastedTableRows, resolveMention } from '../core/notes.js';
+import { editNotesTable, markdownTable, normalizeNotes, notesTableAt, notesMarkdown, notesTable, pastedTableRows, resolveMention } from '../core/notes.js';
 import { renderNotes } from '../core/notes-markdown.js';
 import { canvasEl } from './elements.js';
 import { clientToWorld } from './canvas-view.js';
@@ -32,7 +32,7 @@ import { logLine } from './status-bar-ui.js';
 import { beginSettingsEdit, endSettingsEdit, markSettingsChanged, render, setSelection } from './main.js';
 import { element as el } from './dom.js';
 import { attachNoteCompletion, caretPoint } from './notes-completion.js';
-import { appendContextItem, appendContextSubmenu, closeComponentContextMenu, openMenuAt } from './context-menu.js';
+import { appendContextItem, appendTableItems, closeComponentContextMenu, openMenuAt } from './context-menu.js';
 import { showDesignInReference } from './reference-window.js';
 import { notesOutline, reportTargets, resolveReportTarget } from '../core/report.js';
 import { exportCircuit } from './export-ui.js';
@@ -249,14 +249,6 @@ function onSourceKey(ev) {
 /** The most columns and rows the Table grid offers. */
 const TABLE_GRID = { columns: 8, rows: 8 };
 
-/** The table menu's items: [label, action, key] in groups. */
-const TABLE_MENU = [
-  [['Format', 'format', 'Alt+Shift+F']],
-  [['Insert column left', 'insert-column-left'], ['Insert column right', 'insert-column-right'], ['Move column left', 'move-column-left', 'Alt+Shift+←'], ['Move column right', 'move-column-right', 'Alt+Shift+→'], ['Delete column', 'delete-column']],
-  [['Insert row above', 'insert-row-above'], ['Insert row below', 'insert-row-below'], ['Move row up', 'move-row-up', 'Alt+Shift+↑'], ['Move row down', 'move-row-down', 'Alt+Shift+↓'], ['Delete row', 'delete-row']],
-];
-const TABLE_ALIGN = [['Left', 'align-left', 'left'], ['Center', 'align-center', 'center'], ['Right', 'align-right', 'right'], ['None', 'align-none', null]];
-
 /** Edit the table the caret is in (`editNotesTable`): the table's lines
  *  replaced as typing does, so the field's Ctrl+Z undoes it, the caret
  *  left in its cell. */
@@ -283,19 +275,7 @@ function openTableMenu(table) {
   const box = win.table.getBoundingClientRect();
   const menu = openMenuAt(box.left, box.bottom + 4, `Table ${table.rows[0].length} × ${table.rows.length}`, { above: box.top - 4 });
   if (!menu) return;
-  const applies = notesTableActions(table);
-  let first = null;
-  for (const items of TABLE_MENU) {
-    const group = el('div', { class: 'context-menu-group' });
-    for (const [label, action, shortcut = ''] of items) {
-      const item = appendContextItem(group, label, () => editTable(action), { disabled: !applies[action], shortcut });
-      first ||= item;
-    }
-    menu.append(group);
-  }
-  appendContextSubmenu(menu, 'Align column', (submenu) => {
-    for (const [label, action, align] of TABLE_ALIGN) appendContextItem(submenu, label, () => editTable(action), { active: table.align[table.column] === align });
-  });
+  const first = appendTableItems(menu, table, editTable);
   first.focus();
 }
 

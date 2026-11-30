@@ -88,6 +88,7 @@ export const GUIDES = Object.freeze([
       'Choose **Arrange figures** in the **More** menu to move every figure back to its default place beside the circuit.',
       'To add a table of your own, choose **Table** among the annotation tools and click where its top-left corner goes. Write it as a table in the notes is written, ``| a | b |`` a row, with ``$...$`` for math in a cell. Press `Shift+Enter` for the next row and `Enter` to finish; the columns are lined up as it closes.',
       'While writing a table, `Alt+Shift+F` lines it up, and `Alt+Shift+Arrow` moves the caret\'s column or row.',
+      'Right-click a cell of a table and choose **Table** to insert, move, or delete its column or row, or to align its column.',
       'A table is a figure named ``T1``, ``T2``, ... A report sets it as a table, numbered "Table N".',
     ],
     keywords: 'figure plot equation table annotate bode graph place drawing custom own tabular',

@@ -21,7 +21,10 @@ drawn as the report sets tables -- a rule above, under the heading, and
 below, a rule line among the rows a rule there (render.js `tabularHtml`)
 -- and measured whole (`.schematic-table`, at its own width). Its text is
 never read as TeX. The inline editor takes the notes' table keys
-(Alt+Shift+F, Alt+Shift+arrows) and lines the table up on commit. The
+(Alt+Shift+F, Alt+Shift+arrows) and lines the table up on commit; its
+right-click **Table** has the notes' Table… menu (`appendTableItems`,
+context-menu.js) for the cell right-clicked (`tableCellCaret`), one undo
+step each. The
 tools write every table but equations this way (`writeMathFigure` through
 `texTableMarkdown`): the rows above a first `\hline` the heading, a later
 `\hline` a rule line, a line without `&` a spanning row, a `\text{...}`
