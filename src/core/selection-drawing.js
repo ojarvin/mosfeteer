@@ -90,7 +90,8 @@ export function selectionSubset(document, selection = {}) {
 
 /** Render a subset, never a crop. No selection means the entire document.
  * Model objects are read only: measured labels and authored routes stay intact.
- * Font embedding is supplied by the browser's standalone export adapter. */
+ * Font embedding is supplied by the browser's standalone export adapter.
+ * `span` (`{ x, w }`) sets the frame's horizontal extent outright. */
 export function selectionDrawing(document, selection = {}, options = {}) {
   const drawing = selectionSubset(document, selection);
   const padding = options.padding ?? GRID;
@@ -109,7 +110,11 @@ export function selectionDrawing(document, selection = {}, options = {}) {
   // A page guide pads the picture to the guide's width, centered on what was
   // drawn, wherever that sat on the canvas (as the export dialog's file does).
   const guide = normalizePageGuide(options.pageGuide);
-  if (guide) {
+  if (options.span) {
+    // A frame across given outright (a report's plot, its box centered).
+    viewport.x = options.span.x;
+    viewport.w = options.span.w;
+  } else if (guide) {
     const frame = pageGuideFrame(guide, viewport.x, viewport.x + viewport.w);
     viewport.x = frame.x;
     viewport.w = frame.width;

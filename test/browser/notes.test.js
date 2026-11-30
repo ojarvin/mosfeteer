@@ -331,12 +331,50 @@ describe('design notes', { skip: browserSkip() }, () => {
     assert.equal(await h.evaluate(`document.querySelector('.context-menu-heading').textContent`), 'Table 3 × 2');
     assert.equal(await h.evaluate(`document.querySelectorAll('.notes-table-cell.chosen').length`), 6);
     await h.click('.notes-table-cell[data-column="3"][data-row="2"]');
-    assert.equal(await h.evaluate(`document.querySelector('.notes-source').value`), 'Intro\n\n|   |   |   |\n| --- | --- | --- |\n|   |   |   |\n');
+    assert.equal(await h.evaluate(`document.querySelector('.notes-source').value`), 'Intro\n\n|     |     |     |\n| --- | --- | --- |\n|     |     |     |\n');
     assert.equal(await h.evaluate(`document.querySelector('.notes-source').selectionStart`), 9, 'the caret in the first heading cell');
     assert.match(await editor('editor.circuit.notes'), /\| --- \| --- \| --- \|/);
     await finish();
     await h.until(`!!document.querySelector('.notes-view table')`);
     assert.equal(await h.evaluate(`document.querySelector('.notes-table').hidden`), true, 'hidden when read');
+  });
+
+  test('Table, with the caret in a table, lines it up, moves and deletes its columns, and aligns one; Alt+Shift keys too', async () => {
+    await h.click('.notes-edit');
+    await typeNotes('| Part | W | L |\n|---|---|---|\n| M1 | 2u | 180n |');
+    const value = () => h.evaluate(`document.querySelector('.notes-source').value`);
+    const caretAt = (text) => h.evaluate(`(() => { const f = document.querySelector('.notes-source'); f.focus(); const at = f.value.indexOf(${JSON.stringify(text)}); f.setSelectionRange(at, at); })()`);
+    const choose = async (label) => {
+      await h.click('.notes-table');
+      await h.until(`!!document.querySelector('.context-menu-heading')?.textContent.startsWith('Table 3')`);
+      await h.evaluate(`[...document.querySelectorAll('#component-context-menu button')].find((b) => b.textContent.startsWith(${JSON.stringify(label)})).click()`);
+    };
+    await caretAt('2u');
+    await choose('Format');
+    assert.equal(await value(), '| Part | W   | L    |\n| ---- | --- | ---- |\n| M1   | 2u  | 180n |');
+    await choose('Move column right');
+    assert.equal(await value(), '| Part | L    | W   |\n| ---- | ---- | --- |\n| M1   | 180n | 2u  |');
+    assert.equal(await h.evaluate(`(() => { const f = document.querySelector('.notes-source'); return f.value.slice(f.selectionStart, f.selectionStart + 2); })()`), '2u', 'the caret stays in its cell');
+    // The heading row cannot be deleted.
+    await caretAt('Part');
+    await h.click('.notes-table');
+    await h.until(`!!document.querySelector('.context-menu-heading')?.textContent.startsWith('Table 3')`);
+    assert.equal(await h.evaluate(`[...document.querySelectorAll('#component-context-menu button')].find((b) => b.textContent.startsWith('Delete row')).disabled`), true);
+    await h.evaluate(`[...document.querySelectorAll('#component-context-menu .context-submenu button')].find((b) => b.textContent.startsWith('Right')).click()`);
+    assert.equal(await value(), '| Part | L    | W   |\n| ---: | ---- | --- |\n|   M1 | 180n | 2u  |');
+    // Alt+Shift+→ moves the caret's column; the field's own undo takes it back.
+    const key = (k) => h.evaluate(`document.querySelector('.notes-source').dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(k)}, altKey: true, shiftKey: true, bubbles: true, cancelable: true }))`);
+    await caretAt('L ');
+    await key('ArrowRight');
+    assert.equal((await value()).split('\n')[0], '| Part | W   | L    |');
+    await h.evaluate(`document.execCommand('undo')`);
+    assert.equal((await value()).split('\n')[0], '| Part | L    | W   |');
+    await caretAt('L ');
+    await choose('Delete column');
+    assert.equal(await value(), '| Part | W   |\n| ---: | --- |\n|   M1 | 2u  |');
+    await finish();
+    await h.until(`!!document.querySelector('.notes-view table')`);
+    assert.equal(await h.evaluate(`document.querySelector('.notes-view th').style.textAlign`), 'right');
   });
 
   test('text pasted from a spreadsheet asks Table or Text at the caret; Esc pastes the text', async () => {

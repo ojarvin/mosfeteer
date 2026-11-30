@@ -28,6 +28,19 @@ clipboard as plain Markdown (`notesMarkdown`): a mention as its name, in
 `$...$` when it has a subscript or superscript, a design link as the
 design's name; code is left as written.
 
+With the caret in a table (`notesTableAt`: a `|` heading line and its
+rule, never in fenced code), Table opens what to do with it instead of
+the size grid (`editNotesTable`, `src/core/notes.js`): Format lines the
+columns up (`formatNotesTable`: each cell padded to its column's widest by
+its alignment, the rule's dashes as wide, its colons kept, a row short of
+cells filled out empty); insert, move, or delete the caret's column or
+row (the heading row is never moved or deleted, the last column never
+deleted); align the column (left `:--`, center `:-:`, right `--:`, none).
+Every edit lines the table up, is one edit of the field (its Ctrl+Z undoes
+it), and leaves the caret in its cell. In the source, `Alt+Shift+F`
+formats, `Alt+Shift+←/→` move the column, `Alt+Shift+↑/↓` the row. A cell
+takes `\|` for a bar; the rendering draws the columns aligned.
+
 Text pasted into the source that reads as a table (`pastedTableRows`:
 two lines or more, every one split into the same number of cells, two or
 more, at tabs, else commas, else semicolons; a blank line inside or a
@@ -207,11 +220,15 @@ warnings, and writes the HTML.
   caption that fits on one line is centered under its figure; a longer
   one is a justified paragraph as wide as the text, as IEEE papers set
   them. A plot
-  is drawn again for the report (a copy; the drawing is left as it is), its
-  box resized in its own proportions to three fifths of the guide's width
-  (narrower where its legend would reach past the guide), its legend
-  beside it, with its own text -- ticks, axis names, legend -- at the
-  guide's size; on the canvas a plot's text is smaller than the labels'.
+  is drawn again for the report (a copy keeping the editor's measured text
+  widths; the drawing is left as it is), its box resized in its own
+  proportions to three fifths of the guide's width, its legend beside it,
+  with its own text -- ticks, axis names, legend -- at the guide's size;
+  on the canvas a plot's text is smaller than the labels'. The picture
+  spans the guide with the box centered in it: ticks and legend reach past
+  the box's share up to the guide's edges, the picture moved off center
+  only as far as its legend needs; a legend wider than that narrows the
+  box.
 - **Authors.** A line `Author: Ada Lovelace` (or `Authors: A, B and C`)
   right under the notes' `#` title, or first without one, names who wrote
   them (`noteAuthor`, `src/core/notes.js`): the notes window shows it as a

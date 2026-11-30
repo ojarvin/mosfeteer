@@ -174,24 +174,33 @@ function targetSvg(circuit, target, guide) {
 /** The share of the guide's width a plot's box fills in a report. */
 const PLOT_SHARE = 0.6;
 
-const viewBoxWidth = (svg) => Number(svg.match(/viewBox="([^"]+)"/)[1].split(/\s+/)[2]);
+const viewBox = (svg) => {
+  const [x, y, w, h] = svg.match(/viewBox="([^"]+)"/)[1].split(/\s+/).map(Number);
+  return { x, y, w, h };
+};
 
 /**
  * A plot figure as a report draws it, `{ svg, widthPt, textUnits }`: drawn
  * again in a box of its own proportions, PLOT_SHARE of the guide's width
  * -- every plot's box one size, whatever its legend -- with its text --
  * ticks, axis names, the legend beside it -- at the guide's size; on the
- * canvas a plot's text is smaller than the labels'. A legend that would
- * reach past the guide narrows the box instead. The drawing itself is left
- * as it is (a copy is drawn). Null when the figure has no plot box.
+ * canvas a plot's text is smaller than the labels'. The picture spans the
+ * guide's width, the box centered in it: ticks and legend reach past the
+ * box's share as far as the guide's edges, the picture moved off center
+ * only as far as its legend needs. A legend wider than that narrows the
+ * box instead. Labels keep the editor's measured text widths. The drawing
+ * itself is left as it is (a copy is drawn). Null when the figure has no
+ * plot box.
  */
 function reportPlot(circuit, figure, guide) {
   const copy = loadDocument(circuit.toJSON());
+  copy.adoptTextMetrics(circuit);
   const own = listFigures(copy).find((entry) => entry.id === figure.id);
   const box = own?.labels.find((label) => label.plot && label.anchor && label.end);
   if (!box) return null;
   const legend = own.labels.filter((label) => label.parent === box.id);
-  const draw = () => selectionDrawing(copy, targetSelection(copy, { kind: 'figure', figure: own }));
+  const selection = targetSelection(copy, { kind: 'figure', figure: own });
+  const draw = (options) => selectionDrawing(copy, selection, options);
   let svg = draw();
   // The text grows with the box up to a size, so settle in a few steps.
   for (let step = 0; step < 4; step += 1) {
@@ -199,7 +208,7 @@ function reportPlot(circuit, figure, guide) {
     const h = Math.abs(box.end.y - box.anchor.y);
     const ptPerUnit = guide.textPt / plotFontSize(box.plot, h);
     // Ticks and legend: what the figure holds beside the box.
-    const beside = viewBoxWidth(svg) - w;
+    const beside = viewBox(svg).w - w;
     const grow = Math.min(PLOT_SHARE * guide.widthPt, guide.widthPt - beside * ptPerUnit) / ptPerUnit - w;
     if (Math.abs(grow) < 1 || w + grow <= 0) break;
     const k = (w + grow) / w;
@@ -214,9 +223,14 @@ function reportPlot(circuit, figure, guide) {
     for (const label of legend) label.anchor = { x: label.anchor.x + moved, y: label.anchor.y };
     svg = draw();
   }
-  const h = Math.abs(box.end.y - box.anchor.y);
-  const textUnits = plotFontSize(box.plot, h);
-  return { svg, widthPt: (guide.textPt / textUnits) * viewBoxWidth(svg), textUnits };
+  const textUnits = plotFontSize(box.plot, Math.abs(box.end.y - box.anchor.y));
+  // The guide's width, the box as near its middle as what is drawn allows.
+  const across = guide.widthPt / (guide.textPt / textUnits);
+  const ink = viewBox(svg);
+  const middle = (box.anchor.x + box.end.x) / 2;
+  const x = Math.min(ink.x, Math.max(ink.x + ink.w - across, middle - across / 2));
+  svg = draw({ span: { x, w: Math.max(across, ink.w) } });
+  return { svg, widthPt: (guide.textPt / textUnits) * viewBox(svg).w, textUnits };
 }
 
 /** The page for a guide: its text width, and the side margin that leaves. */
@@ -556,7 +570,7 @@ a { color: #1d4e89; text-decoration: none; }
 .note-picture { max-width: 100%; height: auto; vertical-align: middle; }
 .note-picture-missing { color: #b42318; text-decoration: line-through; }
 figure { margin: 14pt 0; break-inside: avoid; page-break-inside: avoid; }
-figure svg { display: block; margin: 0 auto; }
+figure svg { display: block; margin: 0 auto; overflow: visible; }
 figcaption { width: fit-content; max-width: 100%; margin: 6pt auto 0; font-size: 9pt; text-align: justify; hyphens: auto; }
 .figure-number { font-weight: bold; }
 figure.missing p { margin: 0 auto; padding: 18pt; border: 1pt dashed #b42318; color: #b42318; text-align: center; }

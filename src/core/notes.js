@@ -59,10 +59,10 @@ export function normalizeNotes(value) {
 const AUTHOR_LINE = /^\s*authors?:\s*(\S.*?)\s*$/i;
 
 /** A Markdown table of `columns` by `rows` (its heading row among them),
- *  its cells empty: the notes window's Table. */
+ *  its cells empty, lined up: the notes window's Table. */
 export function notesTable(columns, rows) {
-  const line = (cell) => `|${Array.from({ length: columns }, () => cell).join('|')}|`;
-  return [line('   '), line(' --- '), ...Array.from({ length: Math.max(0, rows - 1) }, () => line('   '))].join('\n');
+  const row = () => Array.from({ length: columns }, () => '');
+  return formatNotesTable({ rows: Array.from({ length: Math.max(1, rows) }, row) });
 }
 
 /** One line's cells at `separator`: double quotes hold a separator, and
@@ -110,10 +110,210 @@ export function pastedTableRows(text) {
 /** Table rows as a Markdown table, its columns lined up in the source and
  *  a `|` in a cell escaped. */
 export function markdownTable(rows) {
-  const cells = rows.map((row) => row.map((cell) => cell.replace(/\|/g, '\\|')));
-  const widths = cells[0].map((_, k) => Math.max(3, ...cells.map((row) => row[k].length)));
-  const line = (row) => `| ${row.map((cell, k) => cell.padEnd(widths[k])).join(' | ')} |`;
-  return [line(cells[0]), line(widths.map((w) => '-'.repeat(w))), ...cells.slice(1).map(line)].join('\n');
+  return formatNotesTable({ rows: rows.map((row) => row.map((cell) => cell.replace(/\|/g, '\\|'))) });
+}
+
+// ----- tables in the source ------------------------------------------------------
+
+/** A table line's cells: split at each `|` not escaped as `\|`, the outer
+ *  bars left off, each trimmed (an escaped bar kept as written). */
+export function tableLineCells(line) {
+  const text = line.trim().replace(/^\|/, '').replace(/(^|[^\\])\|$/, '$1');
+  const cells = [];
+  let cell = '';
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === '\\' && text[i + 1] === '|') { cell += '\\|'; i += 1; } else if (text[i] === '|') { cells.push(cell.trim()); cell = ''; } else cell += text[i];
+  }
+  cells.push(cell.trim());
+  return cells;
+}
+
+const TABLE_RULE = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+const TABLE_LINE = /^\s*\|/;
+
+/** Whether `lines[i]` and the rule after it start a table. */
+export function isTableStart(lines, i) {
+  return /^\s*\|.*\|\s*$/.test(lines[i] || '') && TABLE_RULE.test(lines[i + 1] || '');
+}
+
+/** A rule cell's alignment: left `:--`, right `--:`, center `:-:`, or null. */
+function ruleAlign(cell) {
+  const left = cell.startsWith(':');
+  const right = cell.endsWith(':');
+  return left && right ? 'center' : left ? 'left' : right ? 'right' : null;
+}
+
+/**
+ * The Markdown table the source's `caret` stands in (never inside fenced
+ * code): `{ from, to, indent, rows, align, row, column }` -- `from`..`to`
+ * its lines' span, `rows` its cells (the heading row first, every row as
+ * many cells as the widest), `align` each column's alignment, and the
+ * caret's row (the rule counts as the heading's) and column. Null when the
+ * caret is in no table.
+ */
+export function notesTableAt(text, caret) {
+  const lines = String(text ?? '').split('\n');
+  const starts = [];
+  let at = 0;
+  for (const line of lines) { starts.push(at); at += line.length + 1; }
+  let line = starts.findLastIndex((start) => start <= caret);
+  if (line < 0 || !TABLE_LINE.test(lines[line])) return null;
+  let fence = false;
+  let first = -1;
+  for (let i = 0; i <= line; i++) {
+    if (/^\s*```/.test(lines[i])) { fence = !fence; first = -1; continue; }
+    if (fence) continue;
+    if (first >= 0 && TABLE_LINE.test(lines[i])) continue;
+    first = isTableStart(lines, i) ? i : -1;
+  }
+  if (fence || first < 0) return null;
+  let last = first + 1;
+  while (last + 1 < lines.length && TABLE_LINE.test(lines[last + 1])) last += 1;
+  const rule = tableLineCells(lines[first + 1]);
+  const body = [first, ...Array.from({ length: last - first - 1 }, (_, k) => first + 2 + k)].map((i) => tableLineCells(lines[i]));
+  const columns = Math.max(rule.length, ...body.map((cells) => cells.length));
+  const rows = body.map((cells) => Array.from({ length: columns }, (_, k) => cells[k] ?? ''));
+  const align = Array.from({ length: columns }, (_, k) => (rule[k] ? ruleAlign(rule[k]) : null));
+  // The caret's cell: the bars before it on its line, an escaped one aside.
+  const before = lines[line].slice(0, caret - starts[line]).replace(/\\\|/g, '');
+  const bars = (before.match(/\|/g) || []).length;
+  const column = Math.max(0, Math.min(columns - 1, bars - (/^\s*\|/.test(before) ? 1 : 0)));
+  const row = line <= first + 1 ? 0 : line - first - 1;
+  return { from: starts[first], to: starts[last] + lines[last].length, indent: lines[first].match(/^\s*/)[0], rows, align, row, column };
+}
+
+/** The index of the next `|` from `start` not escaped as `\|`. */
+function nextBar(line, start) {
+  for (let i = start; i < line.length; i++) {
+    if (line[i] === '\\' && line[i + 1] === '|') i += 1;
+    else if (line[i] === '|') return i;
+  }
+  return line.length;
+}
+
+/** Text's width as the source shows it: a character a column. */
+const sourceWidth = (text) => [...text].length;
+
+/** A table's source with its columns lined up: each cell padded to its
+ *  column's widest (to the right, centered, or to the left by its
+ *  alignment), the rule's dashes as wide, its colons kept. */
+export function formatNotesTable({ rows, align = [], indent = '' }) {
+  const columns = Math.max(1, ...rows.map((row) => row.length));
+  const widths = Array.from({ length: columns }, (_, k) => Math.max(3, ...rows.map((row) => sourceWidth(row[k] ?? ''))));
+  const pad = (cell, k) => {
+    const room = widths[k] - sourceWidth(cell);
+    if (align[k] === 'right') return ' '.repeat(room) + cell;
+    if (align[k] === 'center') return ' '.repeat(Math.floor(room / 2)) + cell + ' '.repeat(Math.ceil(room / 2));
+    return cell + ' '.repeat(room);
+  };
+  const line = (row) => `${indent}| ${widths.map((_, k) => pad(row[k] ?? '', k)).join(' | ')} |`;
+  const rule = widths.map((w, k) => {
+    const a = align[k];
+    return `${a === 'left' || a === 'center' ? ':' : '-'}${'-'.repeat(w - 2)}${a === 'right' || a === 'center' ? ':' : '-'}`;
+  });
+  return [line(rows[0] || []), `${indent}| ${rule.join(' | ')} |`, ...rows.slice(1).map(line)].join('\n');
+}
+
+/** What a table edit can do (`editNotesTable`), with whether it applies to
+ *  `table` at its caret's cell. */
+export function notesTableActions(table) {
+  const columns = table.rows[0].length;
+  const rows = table.rows.length;
+  return {
+    format: true,
+    'insert-column-left': true,
+    'insert-column-right': true,
+    'move-column-left': table.column > 0,
+    'move-column-right': table.column < columns - 1,
+    'delete-column': columns > 1,
+    'insert-row-above': table.row > 0,
+    'insert-row-below': true,
+    'move-row-up': table.row > 1,
+    'move-row-down': table.row > 0 && table.row < rows - 1,
+    'delete-row': table.row > 0,
+    'align-left': true,
+    'align-center': true,
+    'align-right': true,
+    'align-none': true,
+  };
+}
+
+/**
+ * The source after a table edit at the caret's cell: `action` one of
+ * `notesTableActions`' (`format` lines the columns up; every edit does).
+ * `{ text, caret }`, the caret at the start of the cell it was in, as the
+ * edit moved it; null when the caret is in no table or the action does not
+ * apply there.
+ */
+export function editNotesTable(text, caret, action) {
+  const table = notesTableAt(text, caret);
+  if (!table || !notesTableActions(table)[action]) return null;
+  let { rows, align, row, column } = table;
+  rows = rows.map((cells) => [...cells]);
+  align = [...align];
+  const swap = (list, a, b) => { [list[a], list[b]] = [list[b], list[a]]; };
+  switch (action) {
+    case 'insert-column-left':
+    case 'insert-column-right': {
+      const at = column + (action === 'insert-column-right' ? 1 : 0);
+      for (const cells of rows) cells.splice(at, 0, '');
+      align.splice(at, 0, null);
+      column = at;
+      break;
+    }
+    case 'move-column-left':
+    case 'move-column-right': {
+      const to = column + (action === 'move-column-left' ? -1 : 1);
+      for (const cells of rows) swap(cells, column, to);
+      swap(align, column, to);
+      column = to;
+      break;
+    }
+    case 'delete-column':
+      for (const cells of rows) cells.splice(column, 1);
+      align.splice(column, 1);
+      column = Math.min(column, rows[0].length - 1);
+      break;
+    case 'insert-row-above':
+    case 'insert-row-below': {
+      const at = row + (action === 'insert-row-below' ? 1 : 0);
+      rows.splice(at, 0, rows[0].map(() => ''));
+      row = at;
+      break;
+    }
+    case 'move-row-up':
+    case 'move-row-down': {
+      const to = row + (action === 'move-row-up' ? -1 : 1);
+      swap(rows, row, to);
+      row = to;
+      break;
+    }
+    case 'delete-row':
+      rows.splice(row, 1);
+      row = Math.min(row, rows.length - 1);
+      break;
+    case 'align-left': case 'align-center': case 'align-right': case 'align-none':
+      align[column] = action === 'align-none' ? null : action.slice(6);
+      break;
+    default:
+  }
+  const block = formatNotesTable({ rows, align, indent: table.indent });
+  // The caret's cell: its line (the rule after the heading), past its bar.
+  const lines = block.split('\n');
+  const lineIndex = row === 0 ? 0 : row + 1;
+  const offset = lines.slice(0, lineIndex).reduce((sum, line) => sum + line.length + 1, 0);
+  const line = lines[lineIndex];
+  let bar = table.indent.length;
+  for (let k = 0; k < column; k++) bar = nextBar(line, bar + 1);
+  // At the cell's text, or just past its bar's space when it is empty.
+  const end = nextBar(line, bar + 1);
+  const inside = line.slice(bar + 1, end);
+  const lead = inside.trim() ? inside.length - inside.trimStart().length : 1;
+  return {
+    text: text.slice(0, table.from) + block + text.slice(table.to),
+    caret: table.from + offset + bar + 1 + lead,
+    from: table.from, to: table.to, block,
+  };
 }
 
 /**

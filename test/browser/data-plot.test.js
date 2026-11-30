@@ -8,6 +8,8 @@ import { describe, before, after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Circuit } from '../../src/core/model.js';
 import { runCommand } from '../../src/core/commands.js';
+import { dataPlotFromText, placeDataPlot } from '../../src/core/data-plot.js';
+import { listFigures } from '../../src/core/figures.js';
 import { start, browserSkip } from './harness.js';
 
 const FILE = 'Messung 3\nf;Ua;Ub\n1;0,5;2\n10;0,25;20\n100;0,125;200\n1000;0,0625;2000\n10000;0,03125;20000\n';
@@ -291,6 +293,40 @@ describe('data plot', { skip: browserSkip() }, () => {
     await h.until(`!!document.querySelector('.plot-settings-window')`);
     await h.evaluate(`document.querySelector('.plot-settings-window .data-plot-marker-add').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`);
     await h.until(`!document.querySelector('.plot-settings-window')`);
+  });
+  test('a report frames each plot as its text measures: a long legend inside the picture, a short one\'s box centered on the page', async () => {
+    const circuit = new Circuit();
+    runCommand(circuit, 'add resistor R1 --at 0 0');
+    placeDataPlot(circuit, dataPlotFromText('t,output voltage of the first stage,input common mode voltage after the filter\n0,1,2\n1,2,3\n2,3,4', { file: 'long.csv', y: '2,3' }));
+    placeDataPlot(circuit, dataPlotFromText('t,a,b\n0,1,2\n1,2,3\n2,3,4', { file: 'short.csv', y: '2,3' }));
+    const [long, short] = listFigures(circuit).filter((figure) => figure.kind === 'plot').map((figure) => figure.id);
+    circuit.notes = `# Plots\n\n![[${long}]]\n\n![[${short}]]\n`;
+    await h.evaluate(`window.__load(${JSON.stringify(JSON.stringify(circuit.toJSON()))})`);
+    const pictures = await h.evaluate(`${h.module('main.js')}.then(async (m) => {
+      const { editor } = await import('./editor-state.js');
+      for (let i = 0; i < 4 && m.syncRenderedLabelMetrics(); i++) { editor.committedCanvasKey = ''; m.render(); }
+      const { buildReport } = await import('../core/report.js');
+      const html = buildReport(editor.circuit, { name: 'Plots' }).html;
+      const host = document.createElement('div');
+      document.body.append(host);
+      const pictures = [...html.matchAll(/<figure id="fig-\\d+">(<svg[\\s\\S]*?<\\/svg>)/g)].map(([, svg]) => {
+        host.innerHTML = svg;
+        const root = host.querySelector('svg');
+        const frame = root.getBoundingClientRect();
+        const paper = root.querySelector('.plot-paper').getBoundingClientRect();
+        const right = Math.max(...[...root.querySelectorAll('text')].map((text) => text.getBoundingClientRect().right));
+        return { width: parseFloat(root.getAttribute('width')), middle: frame.left + frame.width / 2, right: frame.right, paper: paper.left + paper.width / 2, text: right };
+      });
+      host.remove();
+      return pictures;
+    })`);
+    assert.equal(pictures.length, 2);
+    for (const picture of pictures) {
+      assert.ok(Math.abs(picture.width - 453.54) < 0.5, `the picture spans the guide: ${picture.width} pt`);
+      assert.ok(picture.text <= picture.right, `the text ends at ${picture.text}, inside ${picture.right}`);
+    }
+    const [, centered] = pictures;
+    assert.ok(Math.abs(centered.paper - centered.middle) < 1, `the short legend's box is centered: ${centered.paper}, ${centered.middle}`);
   });
 });
 

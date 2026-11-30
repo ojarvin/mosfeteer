@@ -17,7 +17,7 @@
  */
 
 import { addFindScope } from './find-scope.js';
-import { markdownTable, normalizeNotes, notesMarkdown, notesTable, pastedTableRows, resolveMention } from '../core/notes.js';
+import { editNotesTable, markdownTable, normalizeNotes, notesTableActions, notesTableAt, notesMarkdown, notesTable, pastedTableRows, resolveMention } from '../core/notes.js';
 import { renderNotes } from '../core/notes-markdown.js';
 import { canvasEl } from './elements.js';
 import { clientToWorld } from './canvas-view.js';
@@ -31,7 +31,7 @@ import { logLine } from './status-bar-ui.js';
 import { beginSettingsEdit, endSettingsEdit, markSettingsChanged, render, setSelection } from './main.js';
 import { element as el } from './dom.js';
 import { attachNoteCompletion, caretPoint } from './notes-completion.js';
-import { appendContextItem, closeComponentContextMenu, openMenuAt } from './context-menu.js';
+import { appendContextItem, appendContextSubmenu, closeComponentContextMenu, openMenuAt } from './context-menu.js';
 import { showDesignInReference } from './reference-window.js';
 import { notesOutline, reportTargets, resolveReportTarget } from '../core/report.js';
 import { exportCircuit } from './export-ui.js';
@@ -219,7 +219,17 @@ function indentLines(field, outdent) {
   } else field.setSelectionRange(start, start + text.length);
 }
 
+/** Alt+Shift keys on a table in the source (`editNotesTable`). */
+const TABLE_KEYS = { F: 'format', ArrowLeft: 'move-column-left', ArrowRight: 'move-column-right', ArrowUp: 'move-row-up', ArrowDown: 'move-row-down' };
+
 function onSourceKey(ev) {
+  const tableKey = ev.altKey && ev.shiftKey && !ev.ctrlKey && !ev.metaKey && TABLE_KEYS[ev.key.length === 1 ? ev.key.toUpperCase() : ev.key];
+  if (tableKey && notesTableAt(win.source.value, win.source.selectionStart)) {
+    ev.preventDefault();
+    ev.stopPropagation();
+    editTable(tableKey);
+    return;
+  }
   if (ev.key === 'Tab' && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
     ev.preventDefault();
     indentLines(win.source, ev.shiftKey);
@@ -240,10 +250,59 @@ function onSourceKey(ev) {
 /** The most columns and rows the Table grid offers. */
 const TABLE_GRID = { columns: 8, rows: 8 };
 
-/** Table: a grid to pick the columns and rows (the heading row among them)
+/** The table menu's items: [label, action, key] in groups. */
+const TABLE_MENU = [
+  [['Format', 'format', 'Alt+Shift+F']],
+  [['Insert column left', 'insert-column-left'], ['Insert column right', 'insert-column-right'], ['Move column left', 'move-column-left', 'Alt+Shift+←'], ['Move column right', 'move-column-right', 'Alt+Shift+→'], ['Delete column', 'delete-column']],
+  [['Insert row above', 'insert-row-above'], ['Insert row below', 'insert-row-below'], ['Move row up', 'move-row-up', 'Alt+Shift+↑'], ['Move row down', 'move-row-down', 'Alt+Shift+↓'], ['Delete row', 'delete-row']],
+];
+const TABLE_ALIGN = [['Left', 'align-left', 'left'], ['Center', 'align-center', 'center'], ['Right', 'align-right', 'right'], ['None', 'align-none', null]];
+
+/** Edit the table the caret is in (`editNotesTable`): the table's lines
+ *  replaced as typing does, so the field's Ctrl+Z undoes it, the caret
+ *  left in its cell. */
+function editTable(action) {
+  if (!win || !editing) return;
+  const field = win.source;
+  const result = editNotesTable(field.value, field.selectionStart, action);
+  if (!result) return;
+  if (result.block !== field.value.slice(result.from, result.to)) insertText(field, result.from, result.to, result.block);
+  field.focus();
+  field.setSelectionRange(result.caret, result.caret);
+}
+
+/** Table: with the caret in a table, what to do with it; else a grid to
+ *  pick a new table's size from. */
+function openTable() {
+  if (!win || !editing) return;
+  const table = notesTableAt(win.source.value, win.source.selectionStart);
+  if (table) openTableMenu(table);
+  else openTableGrid();
+}
+
+function openTableMenu(table) {
+  const box = win.table.getBoundingClientRect();
+  const menu = openMenuAt(box.left, box.bottom + 4, `Table ${table.rows[0].length} × ${table.rows.length}`);
+  if (!menu) return;
+  const applies = notesTableActions(table);
+  let first = null;
+  for (const items of TABLE_MENU) {
+    const group = el('div', { class: 'context-menu-group' });
+    for (const [label, action, shortcut = ''] of items) {
+      const item = appendContextItem(group, label, () => editTable(action), { disabled: !applies[action], shortcut });
+      first ||= item;
+    }
+    menu.append(group);
+  }
+  appendContextSubmenu(menu, 'Align column', (submenu) => {
+    for (const [label, action, align] of TABLE_ALIGN) appendContextItem(submenu, label, () => editTable(action), { active: table.align[table.column] === align });
+  });
+  first.focus();
+}
+
+/** A grid to pick the columns and rows (the heading row among them)
  *  from; the table goes in at the caret, on lines of its own. */
 function openTableGrid() {
-  if (!win || !editing) return;
   const field = win.source;
   const [start, end] = [field.selectionStart, field.selectionEnd];
   const box = win.table.getBoundingClientRect();
@@ -408,7 +467,7 @@ function build() {
   const copy = el('button', { type: 'button', class: 'notes-copy window-action', title: 'Copy as Markdown', text: 'Copy' });
   const report = el('button', { type: 'button', class: 'notes-report window-action', title: 'Export the notes and their figures', text: 'Report…' });
   const outline = el('button', { type: 'button', class: 'notes-outline window-action', title: 'Start the notes with every figure of the drawing', text: 'Outline' });
-  const table = el('button', { type: 'button', class: 'notes-table window-action', title: 'Insert a table', text: 'Table', hidden: true });
+  const table = el('button', { type: 'button', class: 'notes-table window-action', title: 'Table', text: 'Table', hidden: true });
   const view = el('div', { class: 'notes-view', tabindex: '0', 'aria-label': 'Notes' });
   const empty = el('p', { class: 'field-hint notes-empty', text: 'Double-click to write. Markdown with $math$; @M1 mentions a part or net, [[amp]] links a design, ![[circuit]] places a figure.' });
   const sourceMarks = el('div', { class: 'notes-source-marks', 'aria-hidden': 'true', hidden: true });
@@ -432,7 +491,7 @@ function build() {
   outline.addEventListener('click', writeOutline);
   // Pressed, the field keeps its caret (and the editing its focus).
   table.addEventListener('pointerdown', (ev) => ev.preventDefault());
-  table.addEventListener('click', openTableGrid);
+  table.addEventListener('click', openTable);
   source.addEventListener('input', onInput);
   source.addEventListener('paste', onSourcePaste);
   // Before the field's own keys: an open list takes Tab and Esc.

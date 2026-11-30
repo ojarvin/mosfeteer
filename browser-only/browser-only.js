@@ -41097,7 +41097,7 @@ __exports.renderNotes = renderNotes;
 __exports.referencesHtml = referencesHtml;
 __exports.numberSections = numberSections;
 let texToMathML; __bind(() => { ({ texToMathML } = __require("src/core/render.js")); });
-let CITATION, FIGURE_EMBED, FIGURE_EMBED_LINE, FIGURE_REFERENCE, MENTION, PICTURE, PICTURE_LINE, citationOf, figureKey, normalizeNotes, noteAuthor, noteCitations, noteFigures, tokenName; __bind(() => { ({ CITATION, FIGURE_EMBED, FIGURE_EMBED_LINE, FIGURE_REFERENCE, MENTION, PICTURE, PICTURE_LINE, citationOf, figureKey, normalizeNotes, noteAuthor, noteCitations, noteFigures, tokenName } = __require("src/core/notes.js")); });
+let CITATION, FIGURE_EMBED, FIGURE_EMBED_LINE, FIGURE_REFERENCE, MENTION, PICTURE, PICTURE_LINE, citationOf, figureKey, isTableStart, normalizeNotes, noteAuthor, noteCitations, noteFigures, tableLineCells, tokenName; __bind(() => { ({ CITATION, FIGURE_EMBED, FIGURE_EMBED_LINE, FIGURE_REFERENCE, MENTION, PICTURE, PICTURE_LINE, citationOf, figureKey, isTableStart, normalizeNotes, noteAuthor, noteCitations, noteFigures, tableLineCells, tokenName } = __require("src/core/notes.js")); });
 /**
  * A design's notes as HTML (core/notes.js holds what they mean): a small
  * Markdown subset -- headings, paragraphs, lists and task lists, quotes,
@@ -41197,13 +41197,17 @@ function inlineHtml(text, context) {
   return html;
 }
 
+/** A table line's cells as drawn: an escaped bar a bar. */
 function tableCells(line) {
-  return line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((cell) => cell.trim());
+  return tableLineCells(line).map((cell) => cell.replace(/\\\|/g, '|'));
 }
 
-/** Whether `lines[i]` and the separator after it start a table. */
-function tableStart(lines, i) {
-  return /^\s*\|.*\|\s*$/.test(lines[i]) && /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(lines[i + 1] || '');
+/** A rule cell's alignment as a cell's style attribute. */
+function alignAttr(cell) {
+  const left = cell.startsWith(':');
+  const right = cell.endsWith(':');
+  const align = left && right ? 'center' : right ? 'right' : left ? 'left' : '';
+  return align ? ` style="text-align:${align}"` : '';
 }
 
 const LIST_ITEM = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
@@ -41367,13 +41371,14 @@ function renderNotes(source, context = {}) {
       out.push('<hr>');
       continue;
     }
-    if (tableStart(lines, i)) {
+    if (isTableStart(lines, i)) {
       flush();
       const head = tableCells(line);
+      const aligns = tableLineCells(lines[i + 1]).map(alignAttr);
       const rows = [];
       for (i += 2; i < lines.length && /^\s*\|/.test(lines[i]); i++) rows.push(tableCells(lines[i]));
       i -= 1;
-      out.push(`<table><thead><tr>${head.map((cell) => `<th>${inlineHtml(cell, context)}</th>`).join('')}</tr></thead><tbody>${rows.map((row) => `<tr>${head.map((_, k) => `<td>${inlineHtml(row[k] ?? '', context)}</td>`).join('')}</tr>`).join('')}</tbody></table>`);
+      out.push(`<table><thead><tr>${head.map((cell, k) => `<th${aligns[k] || ''}>${inlineHtml(cell, context)}</th>`).join('')}</tr></thead><tbody>${rows.map((row) => `<tr>${head.map((_, k) => `<td${aligns[k] || ''}>${inlineHtml(row[k] ?? '', context)}</td>`).join('')}</tr>`).join('')}</tbody></table>`);
       continue;
     }
     if (/^\s*>/.test(line)) {
@@ -41470,6 +41475,12 @@ __exports.normalizeNotes = normalizeNotes;
 __exports.notesTable = notesTable;
 __exports.pastedTableRows = pastedTableRows;
 __exports.markdownTable = markdownTable;
+__exports.tableLineCells = tableLineCells;
+__exports.isTableStart = isTableStart;
+__exports.notesTableAt = notesTableAt;
+__exports.formatNotesTable = formatNotesTable;
+__exports.notesTableActions = notesTableActions;
+__exports.editNotesTable = editNotesTable;
 __exports.noteAuthor = noteAuthor;
 __exports.authorNames = authorNames;
 __exports.sameAuthors = sameAuthors;
@@ -41546,10 +41557,10 @@ function normalizeNotes(value) {
 const AUTHOR_LINE = /^\s*authors?:\s*(\S.*?)\s*$/i;
 
 /** A Markdown table of `columns` by `rows` (its heading row among them),
- *  its cells empty: the notes window's Table. */
+ *  its cells empty, lined up: the notes window's Table. */
 function notesTable(columns, rows) {
-  const line = (cell) => `|${Array.from({ length: columns }, () => cell).join('|')}|`;
-  return [line('   '), line(' --- '), ...Array.from({ length: Math.max(0, rows - 1) }, () => line('   '))].join('\n');
+  const row = () => Array.from({ length: columns }, () => '');
+  return formatNotesTable({ rows: Array.from({ length: Math.max(1, rows) }, row) });
 }
 
 /** One line's cells at `separator`: double quotes hold a separator, and
@@ -41597,10 +41608,210 @@ function pastedTableRows(text) {
 /** Table rows as a Markdown table, its columns lined up in the source and
  *  a `|` in a cell escaped. */
 function markdownTable(rows) {
-  const cells = rows.map((row) => row.map((cell) => cell.replace(/\|/g, '\\|')));
-  const widths = cells[0].map((_, k) => Math.max(3, ...cells.map((row) => row[k].length)));
-  const line = (row) => `| ${row.map((cell, k) => cell.padEnd(widths[k])).join(' | ')} |`;
-  return [line(cells[0]), line(widths.map((w) => '-'.repeat(w))), ...cells.slice(1).map(line)].join('\n');
+  return formatNotesTable({ rows: rows.map((row) => row.map((cell) => cell.replace(/\|/g, '\\|'))) });
+}
+
+// ----- tables in the source ------------------------------------------------------
+
+/** A table line's cells: split at each `|` not escaped as `\|`, the outer
+ *  bars left off, each trimmed (an escaped bar kept as written). */
+function tableLineCells(line) {
+  const text = line.trim().replace(/^\|/, '').replace(/(^|[^\\])\|$/, '$1');
+  const cells = [];
+  let cell = '';
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === '\\' && text[i + 1] === '|') { cell += '\\|'; i += 1; } else if (text[i] === '|') { cells.push(cell.trim()); cell = ''; } else cell += text[i];
+  }
+  cells.push(cell.trim());
+  return cells;
+}
+
+const TABLE_RULE = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+const TABLE_LINE = /^\s*\|/;
+
+/** Whether `lines[i]` and the rule after it start a table. */
+function isTableStart(lines, i) {
+  return /^\s*\|.*\|\s*$/.test(lines[i] || '') && TABLE_RULE.test(lines[i + 1] || '');
+}
+
+/** A rule cell's alignment: left `:--`, right `--:`, center `:-:`, or null. */
+function ruleAlign(cell) {
+  const left = cell.startsWith(':');
+  const right = cell.endsWith(':');
+  return left && right ? 'center' : left ? 'left' : right ? 'right' : null;
+}
+
+/**
+ * The Markdown table the source's `caret` stands in (never inside fenced
+ * code): `{ from, to, indent, rows, align, row, column }` -- `from`..`to`
+ * its lines' span, `rows` its cells (the heading row first, every row as
+ * many cells as the widest), `align` each column's alignment, and the
+ * caret's row (the rule counts as the heading's) and column. Null when the
+ * caret is in no table.
+ */
+function notesTableAt(text, caret) {
+  const lines = String(text ?? '').split('\n');
+  const starts = [];
+  let at = 0;
+  for (const line of lines) { starts.push(at); at += line.length + 1; }
+  let line = starts.findLastIndex((start) => start <= caret);
+  if (line < 0 || !TABLE_LINE.test(lines[line])) return null;
+  let fence = false;
+  let first = -1;
+  for (let i = 0; i <= line; i++) {
+    if (/^\s*```/.test(lines[i])) { fence = !fence; first = -1; continue; }
+    if (fence) continue;
+    if (first >= 0 && TABLE_LINE.test(lines[i])) continue;
+    first = isTableStart(lines, i) ? i : -1;
+  }
+  if (fence || first < 0) return null;
+  let last = first + 1;
+  while (last + 1 < lines.length && TABLE_LINE.test(lines[last + 1])) last += 1;
+  const rule = tableLineCells(lines[first + 1]);
+  const body = [first, ...Array.from({ length: last - first - 1 }, (_, k) => first + 2 + k)].map((i) => tableLineCells(lines[i]));
+  const columns = Math.max(rule.length, ...body.map((cells) => cells.length));
+  const rows = body.map((cells) => Array.from({ length: columns }, (_, k) => cells[k] ?? ''));
+  const align = Array.from({ length: columns }, (_, k) => (rule[k] ? ruleAlign(rule[k]) : null));
+  // The caret's cell: the bars before it on its line, an escaped one aside.
+  const before = lines[line].slice(0, caret - starts[line]).replace(/\\\|/g, '');
+  const bars = (before.match(/\|/g) || []).length;
+  const column = Math.max(0, Math.min(columns - 1, bars - (/^\s*\|/.test(before) ? 1 : 0)));
+  const row = line <= first + 1 ? 0 : line - first - 1;
+  return { from: starts[first], to: starts[last] + lines[last].length, indent: lines[first].match(/^\s*/)[0], rows, align, row, column };
+}
+
+/** The index of the next `|` from `start` not escaped as `\|`. */
+function nextBar(line, start) {
+  for (let i = start; i < line.length; i++) {
+    if (line[i] === '\\' && line[i + 1] === '|') i += 1;
+    else if (line[i] === '|') return i;
+  }
+  return line.length;
+}
+
+/** Text's width as the source shows it: a character a column. */
+const sourceWidth = (text) => [...text].length;
+
+/** A table's source with its columns lined up: each cell padded to its
+ *  column's widest (to the right, centered, or to the left by its
+ *  alignment), the rule's dashes as wide, its colons kept. */
+function formatNotesTable({ rows, align = [], indent = '' }) {
+  const columns = Math.max(1, ...rows.map((row) => row.length));
+  const widths = Array.from({ length: columns }, (_, k) => Math.max(3, ...rows.map((row) => sourceWidth(row[k] ?? ''))));
+  const pad = (cell, k) => {
+    const room = widths[k] - sourceWidth(cell);
+    if (align[k] === 'right') return ' '.repeat(room) + cell;
+    if (align[k] === 'center') return ' '.repeat(Math.floor(room / 2)) + cell + ' '.repeat(Math.ceil(room / 2));
+    return cell + ' '.repeat(room);
+  };
+  const line = (row) => `${indent}| ${widths.map((_, k) => pad(row[k] ?? '', k)).join(' | ')} |`;
+  const rule = widths.map((w, k) => {
+    const a = align[k];
+    return `${a === 'left' || a === 'center' ? ':' : '-'}${'-'.repeat(w - 2)}${a === 'right' || a === 'center' ? ':' : '-'}`;
+  });
+  return [line(rows[0] || []), `${indent}| ${rule.join(' | ')} |`, ...rows.slice(1).map(line)].join('\n');
+}
+
+/** What a table edit can do (`editNotesTable`), with whether it applies to
+ *  `table` at its caret's cell. */
+function notesTableActions(table) {
+  const columns = table.rows[0].length;
+  const rows = table.rows.length;
+  return {
+    format: true,
+    'insert-column-left': true,
+    'insert-column-right': true,
+    'move-column-left': table.column > 0,
+    'move-column-right': table.column < columns - 1,
+    'delete-column': columns > 1,
+    'insert-row-above': table.row > 0,
+    'insert-row-below': true,
+    'move-row-up': table.row > 1,
+    'move-row-down': table.row > 0 && table.row < rows - 1,
+    'delete-row': table.row > 0,
+    'align-left': true,
+    'align-center': true,
+    'align-right': true,
+    'align-none': true,
+  };
+}
+
+/**
+ * The source after a table edit at the caret's cell: `action` one of
+ * `notesTableActions`' (`format` lines the columns up; every edit does).
+ * `{ text, caret }`, the caret at the start of the cell it was in, as the
+ * edit moved it; null when the caret is in no table or the action does not
+ * apply there.
+ */
+function editNotesTable(text, caret, action) {
+  const table = notesTableAt(text, caret);
+  if (!table || !notesTableActions(table)[action]) return null;
+  let { rows, align, row, column } = table;
+  rows = rows.map((cells) => [...cells]);
+  align = [...align];
+  const swap = (list, a, b) => { [list[a], list[b]] = [list[b], list[a]]; };
+  switch (action) {
+    case 'insert-column-left':
+    case 'insert-column-right': {
+      const at = column + (action === 'insert-column-right' ? 1 : 0);
+      for (const cells of rows) cells.splice(at, 0, '');
+      align.splice(at, 0, null);
+      column = at;
+      break;
+    }
+    case 'move-column-left':
+    case 'move-column-right': {
+      const to = column + (action === 'move-column-left' ? -1 : 1);
+      for (const cells of rows) swap(cells, column, to);
+      swap(align, column, to);
+      column = to;
+      break;
+    }
+    case 'delete-column':
+      for (const cells of rows) cells.splice(column, 1);
+      align.splice(column, 1);
+      column = Math.min(column, rows[0].length - 1);
+      break;
+    case 'insert-row-above':
+    case 'insert-row-below': {
+      const at = row + (action === 'insert-row-below' ? 1 : 0);
+      rows.splice(at, 0, rows[0].map(() => ''));
+      row = at;
+      break;
+    }
+    case 'move-row-up':
+    case 'move-row-down': {
+      const to = row + (action === 'move-row-up' ? -1 : 1);
+      swap(rows, row, to);
+      row = to;
+      break;
+    }
+    case 'delete-row':
+      rows.splice(row, 1);
+      row = Math.min(row, rows.length - 1);
+      break;
+    case 'align-left': case 'align-center': case 'align-right': case 'align-none':
+      align[column] = action === 'align-none' ? null : action.slice(6);
+      break;
+    default:
+  }
+  const block = formatNotesTable({ rows, align, indent: table.indent });
+  // The caret's cell: its line (the rule after the heading), past its bar.
+  const lines = block.split('\n');
+  const lineIndex = row === 0 ? 0 : row + 1;
+  const offset = lines.slice(0, lineIndex).reduce((sum, line) => sum + line.length + 1, 0);
+  const line = lines[lineIndex];
+  let bar = table.indent.length;
+  for (let k = 0; k < column; k++) bar = nextBar(line, bar + 1);
+  // At the cell's text, or just past its bar's space when it is empty.
+  const end = nextBar(line, bar + 1);
+  const inside = line.slice(bar + 1, end);
+  const lead = inside.trim() ? inside.length - inside.trimStart().length : 1;
+  return {
+    text: text.slice(0, table.from) + block + text.slice(table.to),
+    caret: table.from + offset + bar + 1 + lead,
+    from: table.from, to: table.to, block,
+  };
 }
 
 /**
@@ -47224,24 +47435,33 @@ function targetSvg(circuit, target, guide) {
 /** The share of the guide's width a plot's box fills in a report. */
 const PLOT_SHARE = 0.6;
 
-const viewBoxWidth = (svg) => Number(svg.match(/viewBox="([^"]+)"/)[1].split(/\s+/)[2]);
+const viewBox = (svg) => {
+  const [x, y, w, h] = svg.match(/viewBox="([^"]+)"/)[1].split(/\s+/).map(Number);
+  return { x, y, w, h };
+};
 
 /**
  * A plot figure as a report draws it, `{ svg, widthPt, textUnits }`: drawn
  * again in a box of its own proportions, PLOT_SHARE of the guide's width
  * -- every plot's box one size, whatever its legend -- with its text --
  * ticks, axis names, the legend beside it -- at the guide's size; on the
- * canvas a plot's text is smaller than the labels'. A legend that would
- * reach past the guide narrows the box instead. The drawing itself is left
- * as it is (a copy is drawn). Null when the figure has no plot box.
+ * canvas a plot's text is smaller than the labels'. The picture spans the
+ * guide's width, the box centered in it: ticks and legend reach past the
+ * box's share as far as the guide's edges, the picture moved off center
+ * only as far as its legend needs. A legend wider than that narrows the
+ * box instead. Labels keep the editor's measured text widths. The drawing
+ * itself is left as it is (a copy is drawn). Null when the figure has no
+ * plot box.
  */
 function reportPlot(circuit, figure, guide) {
   const copy = loadDocument(circuit.toJSON());
+  copy.adoptTextMetrics(circuit);
   const own = listFigures(copy).find((entry) => entry.id === figure.id);
   const box = own?.labels.find((label) => label.plot && label.anchor && label.end);
   if (!box) return null;
   const legend = own.labels.filter((label) => label.parent === box.id);
-  const draw = () => selectionDrawing(copy, targetSelection(copy, { kind: 'figure', figure: own }));
+  const selection = targetSelection(copy, { kind: 'figure', figure: own });
+  const draw = (options) => selectionDrawing(copy, selection, options);
   let svg = draw();
   // The text grows with the box up to a size, so settle in a few steps.
   for (let step = 0; step < 4; step += 1) {
@@ -47249,7 +47469,7 @@ function reportPlot(circuit, figure, guide) {
     const h = Math.abs(box.end.y - box.anchor.y);
     const ptPerUnit = guide.textPt / plotFontSize(box.plot, h);
     // Ticks and legend: what the figure holds beside the box.
-    const beside = viewBoxWidth(svg) - w;
+    const beside = viewBox(svg).w - w;
     const grow = Math.min(PLOT_SHARE * guide.widthPt, guide.widthPt - beside * ptPerUnit) / ptPerUnit - w;
     if (Math.abs(grow) < 1 || w + grow <= 0) break;
     const k = (w + grow) / w;
@@ -47264,9 +47484,14 @@ function reportPlot(circuit, figure, guide) {
     for (const label of legend) label.anchor = { x: label.anchor.x + moved, y: label.anchor.y };
     svg = draw();
   }
-  const h = Math.abs(box.end.y - box.anchor.y);
-  const textUnits = plotFontSize(box.plot, h);
-  return { svg, widthPt: (guide.textPt / textUnits) * viewBoxWidth(svg), textUnits };
+  const textUnits = plotFontSize(box.plot, Math.abs(box.end.y - box.anchor.y));
+  // The guide's width, the box as near its middle as what is drawn allows.
+  const across = guide.widthPt / (guide.textPt / textUnits);
+  const ink = viewBox(svg);
+  const middle = (box.anchor.x + box.end.x) / 2;
+  const x = Math.min(ink.x, Math.max(ink.x + ink.w - across, middle - across / 2));
+  svg = draw({ span: { x, w: Math.max(across, ink.w) } });
+  return { svg, widthPt: (guide.textPt / textUnits) * viewBox(svg).w, textUnits };
 }
 
 /** The page for a guide: its text width, and the side margin that leaves. */
@@ -47606,7 +47831,7 @@ a { color: #1d4e89; text-decoration: none; }
 .note-picture { max-width: 100%; height: auto; vertical-align: middle; }
 .note-picture-missing { color: #b42318; text-decoration: line-through; }
 figure { margin: 14pt 0; break-inside: avoid; page-break-inside: avoid; }
-figure svg { display: block; margin: 0 auto; }
+figure svg { display: block; margin: 0 auto; overflow: visible; }
 figcaption { width: fit-content; max-width: 100%; margin: 6pt auto 0; font-size: 9pt; text-align: justify; hyphens: auto; }
 .figure-number { font-weight: bold; }
 figure.missing p { margin: 0 auto; padding: 18pt; border: 1pt dashed #b42318; color: #b42318; text-align: center; }
@@ -49453,7 +49678,8 @@ function selectionSubset(document, selection = {}) {
 
 /** Render a subset, never a crop. No selection means the entire document.
  * Model objects are read only: measured labels and authored routes stay intact.
- * Font embedding is supplied by the browser's standalone export adapter. */
+ * Font embedding is supplied by the browser's standalone export adapter.
+ * `span` (`{ x, w }`) sets the frame's horizontal extent outright. */
 function selectionDrawing(document, selection = {}, options = {}) {
   const drawing = selectionSubset(document, selection);
   const padding = options.padding ?? GRID;
@@ -49472,7 +49698,11 @@ function selectionDrawing(document, selection = {}, options = {}) {
   // A page guide pads the picture to the guide's width, centered on what was
   // drawn, wherever that sat on the canvas (as the export dialog's file does).
   const guide = normalizePageGuide(options.pageGuide);
-  if (guide) {
+  if (options.span) {
+    // A frame across given outright (a report's plot, its box centered).
+    viewport.x = options.span.x;
+    viewport.w = options.span.w;
+  } else if (guide) {
     const frame = pageGuideFrame(guide, viewport.x, viewport.x + viewport.w);
     viewport.x = frame.x;
     viewport.w = frame.width;
@@ -80085,6 +80315,7 @@ const GUIDES = Object.freeze([
       'Type ``@`` to list the parts and nets, or ``[[`` to list the other designs and the figures, and press `Enter` to put one in.',
       'Paste a picture, such as a screenshot, into the notes to keep it with the design.',
       'While writing, click **Table** and pick the columns and rows to put in an empty table.',
+      'With the caret in a table, click **Table** to line its columns up (**Format**), or to insert, move, or delete a column or row, or align a column.',
       'Paste cells copied from a spreadsheet, or lines of a CSV file, and choose **Table** to put them in as a table, or **Text** to keep them as they are.',
       'Click **Copy** to put the notes on the clipboard as plain Markdown.',
       'Press `Ctrl/Cmd+F` in the notes to find text in them. Press `Enter` for the next match, and `Esc` to close the find bar.',
@@ -80100,7 +80331,7 @@ const GUIDES = Object.freeze([
           ['- item   1. item', 'A list. Indent a line by two spaces to make a sublist.'],
           ['- [ ] task   - [x] done', 'A task list.'],
           ['> text', 'A quote.'],
-          ['| a | b |\n|---|---|\n| 1 | 2 |', 'A table: a header row, a line of dashes, then one row a line.'],
+          ['| a | b |\n|---|---|\n| 1 | 2 |', 'A table: a header row, a line of dashes, then one row a line. A colon in the dashes aligns the column: :-- left, :-: center, --: right. Write \\| for a bar in a cell.'],
           ['---', 'A rule across the page.'],
           ['[text](https://...)', 'A link to a web page.'],
           ['$V_{out} = g_m R$', 'Math in a line, written in TeX as the labels are.'],
@@ -80120,6 +80351,9 @@ const GUIDES = Object.freeze([
         title: 'Keys while writing',
         rows: [
           ['Tab   Shift+Tab', 'Indent or outdent the selected lines.'],
+          ['Alt+Shift+F', 'Line up the columns of the table the caret is in.'],
+          ['Alt+Shift+← →', 'Move the caret\'s column left or right.'],
+          ['Alt+Shift+↑ ↓', 'Move the caret\'s row up or down.'],
           ['Esc   Ctrl/Cmd+Enter', 'Stop writing and show the notes rendered.'],
         ],
       },
@@ -80134,7 +80368,7 @@ const GUIDES = Object.freeze([
       },
     ],
     related: ['report'],
-    keywords: 'notes markdown text write mention link math tex picture screenshot syntax',
+    keywords: 'notes markdown text write mention link math tex picture screenshot syntax table column row align format',
     doc: 'notes-and-history.md',
   },
   {
@@ -94541,7 +94775,7 @@ __exports.showNotes = showNotes;
 __exports.installNotes = installNotes;
 __exports.notesDocumentShown = notesDocumentShown;
 let addFindScope; __bind(() => { ({ addFindScope } = __require("src/web/find-scope.js")); });
-let markdownTable, normalizeNotes, notesMarkdown, notesTable, pastedTableRows, resolveMention; __bind(() => { ({ markdownTable, normalizeNotes, notesMarkdown, notesTable, pastedTableRows, resolveMention } = __require("src/core/notes.js")); });
+let editNotesTable, markdownTable, normalizeNotes, notesTableActions, notesTableAt, notesMarkdown, notesTable, pastedTableRows, resolveMention; __bind(() => { ({ editNotesTable, markdownTable, normalizeNotes, notesTableActions, notesTableAt, notesMarkdown, notesTable, pastedTableRows, resolveMention } = __require("src/core/notes.js")); });
 let renderNotes; __bind(() => { ({ renderNotes } = __require("src/core/notes-markdown.js")); });
 let canvasEl; __bind(() => { ({ canvasEl } = __require("src/web/elements.js")); });
 let clientToWorld; __bind(() => { ({ clientToWorld } = __require("src/web/canvas-view.js")); });
@@ -94555,7 +94789,7 @@ let logLine; __bind(() => { ({ logLine } = __require("src/web/status-bar-ui.js")
 let beginSettingsEdit, endSettingsEdit, markSettingsChanged, render, setSelection; __bind(() => { ({ beginSettingsEdit, endSettingsEdit, markSettingsChanged, render, setSelection } = __require("src/web/main.js")); });
 let el; __bind(() => { ({ element: el } = __require("src/web/dom.js")); });
 let attachNoteCompletion, caretPoint; __bind(() => { ({ attachNoteCompletion, caretPoint } = __require("src/web/notes-completion.js")); });
-let appendContextItem, closeComponentContextMenu, openMenuAt; __bind(() => { ({ appendContextItem, closeComponentContextMenu, openMenuAt } = __require("src/web/context-menu.js")); });
+let appendContextItem, appendContextSubmenu, closeComponentContextMenu, openMenuAt; __bind(() => { ({ appendContextItem, appendContextSubmenu, closeComponentContextMenu, openMenuAt } = __require("src/web/context-menu.js")); });
 let showDesignInReference; __bind(() => { ({ showDesignInReference } = __require("src/web/reference-window.js")); });
 let notesOutline, reportTargets, resolveReportTarget; __bind(() => { ({ notesOutline, reportTargets, resolveReportTarget } = __require("src/core/report.js")); });
 let exportCircuit; __bind(() => { ({ exportCircuit } = __require("src/web/export-ui.js")); });
@@ -94781,7 +95015,17 @@ function indentLines(field, outdent) {
   } else field.setSelectionRange(start, start + text.length);
 }
 
+/** Alt+Shift keys on a table in the source (`editNotesTable`). */
+const TABLE_KEYS = { F: 'format', ArrowLeft: 'move-column-left', ArrowRight: 'move-column-right', ArrowUp: 'move-row-up', ArrowDown: 'move-row-down' };
+
 function onSourceKey(ev) {
+  const tableKey = ev.altKey && ev.shiftKey && !ev.ctrlKey && !ev.metaKey && TABLE_KEYS[ev.key.length === 1 ? ev.key.toUpperCase() : ev.key];
+  if (tableKey && notesTableAt(win.source.value, win.source.selectionStart)) {
+    ev.preventDefault();
+    ev.stopPropagation();
+    editTable(tableKey);
+    return;
+  }
   if (ev.key === 'Tab' && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
     ev.preventDefault();
     indentLines(win.source, ev.shiftKey);
@@ -94802,10 +95046,59 @@ function onSourceKey(ev) {
 /** The most columns and rows the Table grid offers. */
 const TABLE_GRID = { columns: 8, rows: 8 };
 
-/** Table: a grid to pick the columns and rows (the heading row among them)
+/** The table menu's items: [label, action, key] in groups. */
+const TABLE_MENU = [
+  [['Format', 'format', 'Alt+Shift+F']],
+  [['Insert column left', 'insert-column-left'], ['Insert column right', 'insert-column-right'], ['Move column left', 'move-column-left', 'Alt+Shift+←'], ['Move column right', 'move-column-right', 'Alt+Shift+→'], ['Delete column', 'delete-column']],
+  [['Insert row above', 'insert-row-above'], ['Insert row below', 'insert-row-below'], ['Move row up', 'move-row-up', 'Alt+Shift+↑'], ['Move row down', 'move-row-down', 'Alt+Shift+↓'], ['Delete row', 'delete-row']],
+];
+const TABLE_ALIGN = [['Left', 'align-left', 'left'], ['Center', 'align-center', 'center'], ['Right', 'align-right', 'right'], ['None', 'align-none', null]];
+
+/** Edit the table the caret is in (`editNotesTable`): the table's lines
+ *  replaced as typing does, so the field's Ctrl+Z undoes it, the caret
+ *  left in its cell. */
+function editTable(action) {
+  if (!win || !editing) return;
+  const field = win.source;
+  const result = editNotesTable(field.value, field.selectionStart, action);
+  if (!result) return;
+  if (result.block !== field.value.slice(result.from, result.to)) insertText(field, result.from, result.to, result.block);
+  field.focus();
+  field.setSelectionRange(result.caret, result.caret);
+}
+
+/** Table: with the caret in a table, what to do with it; else a grid to
+ *  pick a new table's size from. */
+function openTable() {
+  if (!win || !editing) return;
+  const table = notesTableAt(win.source.value, win.source.selectionStart);
+  if (table) openTableMenu(table);
+  else openTableGrid();
+}
+
+function openTableMenu(table) {
+  const box = win.table.getBoundingClientRect();
+  const menu = openMenuAt(box.left, box.bottom + 4, `Table ${table.rows[0].length} × ${table.rows.length}`);
+  if (!menu) return;
+  const applies = notesTableActions(table);
+  let first = null;
+  for (const items of TABLE_MENU) {
+    const group = el('div', { class: 'context-menu-group' });
+    for (const [label, action, shortcut = ''] of items) {
+      const item = appendContextItem(group, label, () => editTable(action), { disabled: !applies[action], shortcut });
+      first ||= item;
+    }
+    menu.append(group);
+  }
+  appendContextSubmenu(menu, 'Align column', (submenu) => {
+    for (const [label, action, align] of TABLE_ALIGN) appendContextItem(submenu, label, () => editTable(action), { active: table.align[table.column] === align });
+  });
+  first.focus();
+}
+
+/** A grid to pick the columns and rows (the heading row among them)
  *  from; the table goes in at the caret, on lines of its own. */
 function openTableGrid() {
-  if (!win || !editing) return;
   const field = win.source;
   const [start, end] = [field.selectionStart, field.selectionEnd];
   const box = win.table.getBoundingClientRect();
@@ -94970,7 +95263,7 @@ function build() {
   const copy = el('button', { type: 'button', class: 'notes-copy window-action', title: 'Copy as Markdown', text: 'Copy' });
   const report = el('button', { type: 'button', class: 'notes-report window-action', title: 'Export the notes and their figures', text: 'Report…' });
   const outline = el('button', { type: 'button', class: 'notes-outline window-action', title: 'Start the notes with every figure of the drawing', text: 'Outline' });
-  const table = el('button', { type: 'button', class: 'notes-table window-action', title: 'Insert a table', text: 'Table', hidden: true });
+  const table = el('button', { type: 'button', class: 'notes-table window-action', title: 'Table', text: 'Table', hidden: true });
   const view = el('div', { class: 'notes-view', tabindex: '0', 'aria-label': 'Notes' });
   const empty = el('p', { class: 'field-hint notes-empty', text: 'Double-click to write. Markdown with $math$; @M1 mentions a part or net, [[amp]] links a design, ![[circuit]] places a figure.' });
   const sourceMarks = el('div', { class: 'notes-source-marks', 'aria-hidden': 'true', hidden: true });
@@ -94994,7 +95287,7 @@ function build() {
   outline.addEventListener('click', writeOutline);
   // Pressed, the field keeps its caret (and the editing its focus).
   table.addEventListener('pointerdown', (ev) => ev.preventDefault());
-  table.addEventListener('click', openTableGrid);
+  table.addEventListener('click', openTable);
   source.addEventListener('input', onInput);
   source.addEventListener('paste', onSourcePaste);
   // Before the field's own keys: an open list takes Tab and Esc.

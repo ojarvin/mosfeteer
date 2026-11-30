@@ -4,7 +4,7 @@ import { Circuit } from '../src/core/model.js';
 import { runCommand } from '../src/core/commands.js';
 import { loadDocument, relinkDocumentState } from '../src/core/document.js';
 import { designIndex, searchDesign } from '../src/core/design-index.js';
-import { findMentions, markdownTable, mentionToken, noteDesignLinks, normalizeNotes, noteCompletion, notesMarkdown, notesTable, pastedTableRows, relinkNotes, renameMentions, resolveMention } from '../src/core/notes.js';
+import { editNotesTable, findMentions, formatNotesTable, markdownTable, notesTableActions, notesTableAt, mentionToken, noteDesignLinks, normalizeNotes, noteCompletion, notesMarkdown, notesTable, pastedTableRows, relinkNotes, renameMentions, resolveMention } from '../src/core/notes.js';
 import { renderNotes } from '../src/core/notes-markdown.js';
 
 const run = (circuit, ...lines) => lines.map((line) => runCommand(circuit, line));
@@ -307,7 +307,71 @@ test('an author line under the title names who wrote the notes, and the notes sh
 
 test('the notes window\'s Table writes an empty table of the columns and rows picked', () => {
   const table = notesTable(3, 2);
-  assert.equal(table, '|   |   |   |\n| --- | --- | --- |\n|   |   |   |');
+  assert.equal(table, '|     |     |     |\n| --- | --- | --- |\n|     |     |     |');
   assert.match(renderNotes(table), /^<table><thead><tr>(<th><\/th>){3}<\/tr><\/thead><tbody><tr>(<td><\/td>){3}<\/tr><\/tbody><\/table>/);
   assert.equal(notesTable(1, 1).split('\n').length, 2, 'a heading row alone');
+});
+
+test('a table in the source is read at the caret: its cells, alignment, and the caret\'s row and column; never in code', () => {
+  const text = 'Before\n\n| Part | W |\n|:-|--:|\n| M1 | 2u | extra |\n| M\\|2 |\n\nAfter';
+  const at = (needle, k = 0) => text.indexOf(needle) + k;
+  const table = notesTableAt(text, at('2u'));
+  assert.deepEqual(table.rows, [['Part', 'W', ''], ['M1', '2u', 'extra'], ['M\\|2', '', '']]);
+  assert.deepEqual(table.align, ['left', 'right', null]);
+  assert.deepEqual([table.row, table.column], [1, 1]);
+  assert.equal(text.slice(table.from, table.to), '| Part | W |\n|:-|--:|\n| M1 | 2u | extra |\n| M\\|2 |');
+  // The rule is the heading's row; an escaped bar is no cell's edge.
+  assert.deepEqual([notesTableAt(text, at('--:')).row, notesTableAt(text, at('--:')).column], [0, 1]);
+  assert.equal(notesTableAt(text, at('2 |', 1)).column, 0);
+  assert.equal(notesTableAt(text, at('Before')), null);
+  assert.equal(notesTableAt('```\n| a | b |\n| - | - |\n```', 4), null);
+  assert.equal(notesTableAt('| a | b |\nno rule', 2), null);
+});
+
+test('a table is lined up by its alignment, its rule as wide, its colons kept', () => {
+  assert.equal(formatNotesTable({ rows: [['Part', 'W', 'L'], ['M1', '2u', '100n']], align: ['left', 'right', 'center'] }),
+    '| Part |   W |  L   |\n| :--- | --: | :--: |\n| M1   |  2u | 100n |');
+});
+
+test('table edits at the caret\'s cell move, insert, and delete columns and rows, line the table up, and keep the caret in its cell', () => {
+  const text = 'x\n\n| a | b | c |\n| - | - | - |\n| 1 | 2 | 3 |\n| 4 | 5 | 6 |\n\ny';
+  const caret = text.indexOf('2');
+  const edit = (action, at = caret) => editNotesTable(text, at, action);
+  const table = (result) => result.text.split('\n').filter((line) => line.startsWith('|')).join('\n');
+  const cellAt = (result) => notesTableAt(result.text, result.caret);
+  let result = edit('move-column-right');
+  assert.equal(table(result), '| a   | c   | b   |\n| --- | --- | --- |\n| 1   | 3   | 2   |\n| 4   | 6   | 5   |');
+  assert.equal(result.text.slice(result.caret, result.caret + 1), '2');
+  assert.ok(result.text.startsWith('x\n\n|') && result.text.endsWith('|\n\ny'));
+  result = edit('move-column-left');
+  assert.equal(table(result).split('\n')[2], '| 2   | 1   | 3   |');
+  result = edit('delete-column');
+  assert.equal(table(result).split('\n')[0], '| a   | c   |');
+  assert.deepEqual([cellAt(result).row, cellAt(result).column], [1, 1]);
+  result = edit('insert-column-right');
+  assert.equal(table(result).split('\n')[2], '| 1   | 2   |     | 3   |');
+  assert.deepEqual([cellAt(result).row, cellAt(result).column], [1, 2]);
+  result = edit('insert-row-above');
+  assert.equal(table(result).split('\n').length, 5);
+  assert.deepEqual([cellAt(result).row, cellAt(result).column], [1, 1]);
+  result = edit('move-row-down');
+  assert.equal(table(result).split('\n')[3], '| 1   | 2   | 3   |');
+  result = edit('delete-row');
+  assert.equal(table(result), '| a   | b   | c   |\n| --- | --- | --- |\n| 4   | 5   | 6   |');
+  result = edit('align-right');
+  assert.equal(table(result).split('\n')[1], '| --- | --: | --- |');
+  assert.equal(table(edit('format')), '| a   | b   | c   |\n| --- | --- | --- |\n| 1   | 2   | 3   |\n| 4   | 5   | 6   |');
+  // What does not apply there is refused: the heading row stays, the last column too.
+  const heading = text.indexOf('b');
+  assert.equal(notesTableActions(notesTableAt(text, heading))['delete-row'], false);
+  assert.equal(edit('delete-row', heading), null);
+  assert.equal(edit('move-row-up'), null);
+  assert.equal(editNotesTable('| a |\n| - |', 2, 'delete-column'), null);
+  assert.equal(edit('format', 0), null);
+});
+
+test('a table cell keeps an escaped bar, and a column its alignment', () => {
+  const html = renderNotes('| Part | W |\n| :-: | --: |\n| M\\|1 | 2u |');
+  assert.match(html, /<th style="text-align:center">Part<\/th><th style="text-align:right">W<\/th>/);
+  assert.match(html, /<td style="text-align:center">M\|1<\/td>/);
 });
