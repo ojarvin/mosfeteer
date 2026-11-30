@@ -612,7 +612,7 @@ function closeWindow(win) {
 /** The designs to show, by the window's title: typing narrows them. */
 function openPicker(win) {
   const rect = win.title.getBoundingClientRect();
-  const menu = openMenuAt(rect.left, rect.bottom + 4, 'Show in this window');
+  const menu = openMenuAt(rect.left, rect.bottom + 4, 'Show in this window', { above: rect.top - 4 });
   if (!menu) return;
   const group = document.createElement('div');
   group.className = 'context-menu-group reference-picker';

@@ -29,7 +29,7 @@ clipboard as plain Markdown (`notesMarkdown`): a mention as its name, in
 design's name; code is left as written.
 
 With the caret in a table (`notesTableAt`: a `|` heading line and its
-rule, never in fenced code), Table opens what to do with it instead of
+rule, never in fenced code), Table… opens what to do with it instead of
 the size grid (`editNotesTable`, `src/core/notes.js`): Format lines the
 columns up (`formatNotesTable`: each cell padded to its column's widest by
 its alignment, the rule's dashes as wide, its colons kept, a row short of
@@ -223,8 +223,9 @@ warnings, and writes the HTML.
   is drawn again for the report (a copy keeping the editor's measured text
   widths; the drawing is left as it is), its box resized in its own
   proportions to three fifths of the guide's width, its legend beside it,
-  with its own text -- ticks, axis names, legend -- at the guide's size;
-  on the canvas a plot's text is smaller than the labels'. The picture
+  with its own text -- ticks, axis names, legend -- at the guide's size,
+  the ticks and axis names drawn at the legend's size (`textSize` on the
+  copy's box); on the canvas a plot's text is smaller than the labels'. The picture
   spans the guide with the box centered in it: ticks and legend reach past
   the box's share up to the guide's edges, the picture moved off center
   only as far as its legend needs; a legend wider than that narrows the

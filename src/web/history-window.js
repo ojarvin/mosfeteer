@@ -196,7 +196,7 @@ async function submitPin(id, name, comment) {
 
 function openMenu(entry, ev) {
   const rect = ev.currentTarget.getBoundingClientRect();
-  const menu = openMenuAt(rect.left, rect.bottom + 4, label(entry));
+  const menu = openMenuAt(rect.left, rect.bottom + 4, label(entry), { above: rect.top - 4 });
   if (!menu) return;
   if (entry.pinned) {
     appendContextItem(menu, 'Rename checkpoint…', () => { form = { id: entry.id }; renderList(); });

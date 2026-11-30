@@ -847,7 +847,8 @@ function plotAnnotationSvg(label, opacity = '') {
   const w = Math.abs(b.x - a.x); const h = Math.abs(b.y - a.y);
   const plot = label.plot;
   const response = ['response', 'swing', 'step', 'wave', 'locus', 'data'].includes(plot.kind);
-  const fontSize = plotFontSize(plot, h);
+  // A report draws a plot's text at its legend's size (`textSize`, never saved).
+  const fontSize = label.textSize || plotFontSize(plot, h);
   // Its pane ends half a cell inside the box: a legend beside the box has
   // its text (in colors) or its line samples (in black) a cell past it.
   const right = LABEL_ALIGN_INSET;

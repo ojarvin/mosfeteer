@@ -282,7 +282,7 @@ function openTable() {
 
 function openTableMenu(table) {
   const box = win.table.getBoundingClientRect();
-  const menu = openMenuAt(box.left, box.bottom + 4, `Table ${table.rows[0].length} × ${table.rows.length}`);
+  const menu = openMenuAt(box.left, box.bottom + 4, `Table ${table.rows[0].length} × ${table.rows.length}`, { above: box.top - 4 });
   if (!menu) return;
   const applies = notesTableActions(table);
   let first = null;
@@ -306,7 +306,7 @@ function openTableGrid() {
   const field = win.source;
   const [start, end] = [field.selectionStart, field.selectionEnd];
   const box = win.table.getBoundingClientRect();
-  const menu = openMenuAt(box.left, box.bottom + 4, 'Table');
+  const menu = openMenuAt(box.left, box.bottom + 4, 'Table', { above: box.top - 4 });
   if (!menu) return;
   const heading = menu.querySelector('.context-menu-heading');
   const cells = [];
@@ -467,7 +467,7 @@ function build() {
   const copy = el('button', { type: 'button', class: 'notes-copy window-action', title: 'Copy as Markdown', text: 'Copy' });
   const report = el('button', { type: 'button', class: 'notes-report window-action', title: 'Export the notes and their figures', text: 'Report…' });
   const outline = el('button', { type: 'button', class: 'notes-outline window-action', title: 'Start the notes with every figure of the drawing', text: 'Outline' });
-  const table = el('button', { type: 'button', class: 'notes-table window-action', title: 'Table', text: 'Table', hidden: true });
+  const table = el('button', { type: 'button', class: 'notes-table window-action', title: 'Table', text: 'Table…', 'aria-haspopup': 'menu', hidden: true });
   const view = el('div', { class: 'notes-view', tabindex: '0', 'aria-label': 'Notes' });
   const empty = el('p', { class: 'field-hint notes-empty', text: 'Double-click to write. Markdown with $math$; @M1 mentions a part or net, [[amp]] links a design, ![[circuit]] places a figure.' });
   const sourceMarks = el('div', { class: 'notes-source-marks', 'aria-hidden': 'true', hidden: true });

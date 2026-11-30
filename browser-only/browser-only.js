@@ -45731,7 +45731,8 @@ function plotAnnotationSvg(label, opacity = '') {
   const w = Math.abs(b.x - a.x); const h = Math.abs(b.y - a.y);
   const plot = label.plot;
   const response = ['response', 'swing', 'step', 'wave', 'locus', 'data'].includes(plot.kind);
-  const fontSize = plotFontSize(plot, h);
+  // A report draws a plot's text at its legend's size (`textSize`, never saved).
+  const fontSize = label.textSize || plotFontSize(plot, h);
   // Its pane ends half a cell inside the box: a legend beside the box has
   // its text (in colors) or its line samples (in black) a cell past it.
   const right = LABEL_ALIGN_INSET;
@@ -47248,6 +47249,7 @@ __exports.reportPageTargets = reportPageTargets;
 __exports.reportWithPages = reportWithPages;
 __exports.notesOutline = notesOutline;
 let LABEL_FONT_SIZE, pictureName; __bind(() => { ({ LABEL_FONT_SIZE, pictureName } = __require("src/core/model.js")); });
+let labelFontSize; __bind(() => { ({ labelFontSize } = __require("src/core/style.js")); });
 let listFigures; __bind(() => { ({ listFigures } = __require("src/core/figures.js")); });
 let plotSpec; __bind(() => { ({ plotSpec } = __require("src/core/plot-spec.js")); });
 let plainTexText; __bind(() => { ({ plainTexText } = __require("src/core/tex-markup.js")); });
@@ -47255,7 +47257,6 @@ let beatTitle, resolveBeat; __bind(() => { ({ beatTitle, resolveBeat } = __requi
 let timingBeatBands; __bind(() => { ({ timingBeatBands } = __require("src/core/timing-diagram.js")); });
 let DRAWING_EXPORT_OPTIONS, selectionDrawing; __bind(() => { ({ DRAWING_EXPORT_OPTIONS, selectionDrawing } = __require("src/core/selection-drawing.js")); });
 let loadDocument, renderDocument; __bind(() => { ({ loadDocument, renderDocument } = __require("src/core/document.js")); });
-let plotFontSize; __bind(() => { ({ plotFontSize } = __require("src/core/render.js")); });
 let normalizePageGuide; __bind(() => { ({ normalizePageGuide } = __require("src/core/page-guide.js")); });
 let numberSections, referencesHtml, renderNotes; __bind(() => { ({ numberSections, referencesHtml, renderNotes } = __require("src/core/notes-markdown.js")); });
 let FIGURE_EMBED_LINE, authorNames, figureKey, noteAuthor, pictureTarget, noteCitations, noteFigures, normalizeNotes, resolveMention, sameAuthors; __bind(() => { ({ FIGURE_EMBED_LINE, authorNames, figureKey, noteAuthor, pictureTarget, noteCitations, noteFigures, normalizeNotes, resolveMention, sameAuthors } = __require("src/core/notes.js")); });
@@ -47445,7 +47446,8 @@ const viewBox = (svg) => {
  * again in a box of its own proportions, PLOT_SHARE of the guide's width
  * -- every plot's box one size, whatever its legend -- with its text --
  * ticks, axis names, the legend beside it -- at the guide's size; on the
- * canvas a plot's text is smaller than the labels'. The picture spans the
+ * canvas a plot's text is smaller than the labels', so the report draws
+ * its ticks and axis names at the legend's size. The picture spans the
  * guide's width, the box centered in it: ticks and legend reach past the
  * box's share as far as the guide's edges, the picture moved off center
  * only as far as its legend needs. A legend wider than that narrows the
@@ -47460,14 +47462,16 @@ function reportPlot(circuit, figure, guide) {
   const box = own?.labels.find((label) => label.plot && label.anchor && label.end);
   if (!box) return null;
   const legend = own.labels.filter((label) => label.parent === box.id);
+  // Ticks and axis names at the legend's size, as the guide's text.
+  const textUnits = labelFontSize(legend[0]?.style?.width);
+  box.textSize = textUnits;
+  const ptPerUnit = guide.textPt / textUnits;
   const selection = targetSelection(copy, { kind: 'figure', figure: own });
   const draw = (options) => selectionDrawing(copy, selection, options);
   let svg = draw();
-  // The text grows with the box up to a size, so settle in a few steps.
+  // The ticks and legend beside the box change as it grows: settle in a few steps.
   for (let step = 0; step < 4; step += 1) {
     const w = Math.abs(box.end.x - box.anchor.x);
-    const h = Math.abs(box.end.y - box.anchor.y);
-    const ptPerUnit = guide.textPt / plotFontSize(box.plot, h);
     // Ticks and legend: what the figure holds beside the box.
     const beside = viewBox(svg).w - w;
     const grow = Math.min(PLOT_SHARE * guide.widthPt, guide.widthPt - beside * ptPerUnit) / ptPerUnit - w;
@@ -47484,14 +47488,13 @@ function reportPlot(circuit, figure, guide) {
     for (const label of legend) label.anchor = { x: label.anchor.x + moved, y: label.anchor.y };
     svg = draw();
   }
-  const textUnits = plotFontSize(box.plot, Math.abs(box.end.y - box.anchor.y));
   // The guide's width, the box as near its middle as what is drawn allows.
-  const across = guide.widthPt / (guide.textPt / textUnits);
+  const across = guide.widthPt / ptPerUnit;
   const ink = viewBox(svg);
   const middle = (box.anchor.x + box.end.x) / 2;
   const x = Math.min(ink.x, Math.max(ink.x + ink.w - across, middle - across / 2));
   svg = draw({ span: { x, w: Math.max(across, ink.w) } });
-  return { svg, widthPt: (guide.textPt / textUnits) * viewBox(svg).w, textUnits };
+  return { svg, widthPt: ptPerUnit * viewBox(svg).w, textUnits };
 }
 
 /** The page for a guide: its text width, and the side margin that leaves. */
@@ -71252,6 +71255,12 @@ function appendContextSubmenu(parent, label, build) {
   const open = () => {
     closeSiblings();
     submenu.classList.add('open');
+    // Beside the menu on the side with room: left when the right runs off the window.
+    const menu = submenu.closest('.component-context-menu');
+    if (menu && submenu.getBoundingClientRect().right > window.innerWidth - 8) {
+      menu.classList.add('opens-left');
+      if (submenu.getBoundingClientRect().left < 8) menu.classList.remove('opens-left');
+    }
     // Open level with the trigger row, then shift up only as far as needed to stay on screen.
     submenu.style.top = `${trigger.offsetTop - 5}px`;
     const overflow = submenu.getBoundingClientRect().bottom - (window.innerHeight - 8);
@@ -71697,12 +71706,35 @@ function appendContextStyleStrip(menu) {
   menu.appendChild(strip);
 }
 
-/** Open the shared context menu at (x, y), kept on screen, under
- *  `heading`; returns the menu to fill, or null when the page has none. */
-function openMenuAt(x, y, heading) {
+/** Where the open menu ends when it opens above its place instead
+ *  (`openMenuAt`'s `above`), or null. */
+let menuAbove = null;
+
+/** Keep the shared menu on screen as it fills: one that would run past the
+ *  window's bottom opens above its button (`menuAbove`) when that has room,
+ *  else moves up; one past the right edge moves left. */
+function fitContextMenu() {
+  const menu = componentContextMenuEl;
+  if (!menu || menu.hidden) return;
+  const rect = menu.getBoundingClientRect();
+  if (rect.bottom > window.innerHeight - 4) {
+    const top = menuAbove !== null && menuAbove - rect.height >= 4 ? menuAbove - rect.height : window.innerHeight - 4 - rect.height;
+    menu.style.top = `${Math.max(4, top)}px`;
+  }
+  if (rect.right > window.innerWidth - 4) menu.style.left = `${Math.max(4, window.innerWidth - 4 - rect.width)}px`;
+}
+
+if (componentContextMenuEl && typeof ResizeObserver === 'function') new ResizeObserver(fitContextMenu).observe(componentContextMenuEl);
+
+/** Open the shared context menu at (x, y), kept on screen as it fills,
+ *  under `heading`; `above`, the top of the button it opens under, lets it
+ *  open above the button when there is no room below. Returns the menu to
+ *  fill, or null when the page has none. */
+function openMenuAt(x, y, heading, { above = null } = {}) {
   if (!componentContextMenuEl) return null;
   closeComponentContextMenu();
   const menu = componentContextMenuEl;
+  menuAbove = above;
   menu.hidden = false;
   menu.style.left = `${Math.max(4, Math.min(x, window.innerWidth - 250))}px`;
   menu.style.top = `${Math.max(4, Math.min(y, window.innerHeight - 120))}px`;
@@ -71717,6 +71749,7 @@ function openComponentContextMenu(target, x, y) {
   if (!componentContextMenuEl || !target) return;
   closeComponentContextMenu();
   componentContextTarget = target;
+  menuAbove = null;
   const menu = componentContextMenuEl;
   menu.classList.remove('analysis-attribute-menu');
   menu.hidden = false;
@@ -80314,8 +80347,8 @@ const GUIDES = Object.freeze([
       'Click **Edit**, or double-click the notes, to write. Press `Esc` to see them rendered.',
       'Type ``@`` to list the parts and nets, or ``[[`` to list the other designs and the figures, and press `Enter` to put one in.',
       'Paste a picture, such as a screenshot, into the notes to keep it with the design.',
-      'While writing, click **Table** and pick the columns and rows to put in an empty table.',
-      'With the caret in a table, click **Table** to line its columns up (**Format**), or to insert, move, or delete a column or row, or align a column.',
+      'While writing, click **Table…** and pick the columns and rows to put in an empty table.',
+      'With the caret in a table, click **Table…** to line its columns up (**Format**), or to insert, move, or delete a column or row, or align a column.',
       'Paste cells copied from a spreadsheet, or lines of a CSV file, and choose **Table** to put them in as a table, or **Text** to keep them as they are.',
       'Click **Copy** to put the notes on the clipboard as plain Markdown.',
       'Press `Ctrl/Cmd+F` in the notes to find text in them. Press `Enter` for the next match, and `Esc` to close the find bar.',
@@ -82328,7 +82361,7 @@ async function submitPin(id, name, comment) {
 
 function openMenu(entry, ev) {
   const rect = ev.currentTarget.getBoundingClientRect();
-  const menu = openMenuAt(rect.left, rect.bottom + 4, label(entry));
+  const menu = openMenuAt(rect.left, rect.bottom + 4, label(entry), { above: rect.top - 4 });
   if (!menu) return;
   if (entry.pinned) {
     appendContextItem(menu, 'Rename checkpoint…', () => { form = { id: entry.id }; renderList(); });
@@ -95078,7 +95111,7 @@ function openTable() {
 
 function openTableMenu(table) {
   const box = win.table.getBoundingClientRect();
-  const menu = openMenuAt(box.left, box.bottom + 4, `Table ${table.rows[0].length} × ${table.rows.length}`);
+  const menu = openMenuAt(box.left, box.bottom + 4, `Table ${table.rows[0].length} × ${table.rows.length}`, { above: box.top - 4 });
   if (!menu) return;
   const applies = notesTableActions(table);
   let first = null;
@@ -95102,7 +95135,7 @@ function openTableGrid() {
   const field = win.source;
   const [start, end] = [field.selectionStart, field.selectionEnd];
   const box = win.table.getBoundingClientRect();
-  const menu = openMenuAt(box.left, box.bottom + 4, 'Table');
+  const menu = openMenuAt(box.left, box.bottom + 4, 'Table', { above: box.top - 4 });
   if (!menu) return;
   const heading = menu.querySelector('.context-menu-heading');
   const cells = [];
@@ -95263,7 +95296,7 @@ function build() {
   const copy = el('button', { type: 'button', class: 'notes-copy window-action', title: 'Copy as Markdown', text: 'Copy' });
   const report = el('button', { type: 'button', class: 'notes-report window-action', title: 'Export the notes and their figures', text: 'Report…' });
   const outline = el('button', { type: 'button', class: 'notes-outline window-action', title: 'Start the notes with every figure of the drawing', text: 'Outline' });
-  const table = el('button', { type: 'button', class: 'notes-table window-action', title: 'Table', text: 'Table', hidden: true });
+  const table = el('button', { type: 'button', class: 'notes-table window-action', title: 'Table', text: 'Table…', 'aria-haspopup': 'menu', hidden: true });
   const view = el('div', { class: 'notes-view', tabindex: '0', 'aria-label': 'Notes' });
   const empty = el('p', { class: 'field-hint notes-empty', text: 'Double-click to write. Markdown with $math$; @M1 mentions a part or net, [[amp]] links a design, ![[circuit]] places a figure.' });
   const sourceMarks = el('div', { class: 'notes-source-marks', 'aria-hidden': 'true', hidden: true });
@@ -100258,7 +100291,7 @@ function closeWindow(win) {
 /** The designs to show, by the window's title: typing narrows them. */
 function openPicker(win) {
   const rect = win.title.getBoundingClientRect();
-  const menu = openMenuAt(rect.left, rect.bottom + 4, 'Show in this window');
+  const menu = openMenuAt(rect.left, rect.bottom + 4, 'Show in this window', { above: rect.top - 4 });
   if (!menu) return;
   const group = document.createElement('div');
   group.className = 'context-menu-group reference-picker';
@@ -103819,7 +103852,7 @@ function openLabelMenu(cell) {
   if (!part || !labeled(part) || !td) return;
   const parts = inRange(cell) ? rangeParts().filter(labeled) : [part];
   const box = td.getBoundingClientRect();
-  const menu = openMenuAt(box.left, box.bottom + 2, parts.length > 1 ? `Label of ${parts.length} parts` : 'Label');
+  const menu = openMenuAt(box.left, box.bottom + 2, parts.length > 1 ? `Label of ${parts.length} parts` : 'Label', { above: box.top - 2 });
   if (!menu) return;
   const group = el('div', { class: 'context-menu-group' });
   const modes = new Set(parts.map(labelMode));

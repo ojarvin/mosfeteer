@@ -317,7 +317,7 @@ function openLabelMenu(cell) {
   if (!part || !labeled(part) || !td) return;
   const parts = inRange(cell) ? rangeParts().filter(labeled) : [part];
   const box = td.getBoundingClientRect();
-  const menu = openMenuAt(box.left, box.bottom + 2, parts.length > 1 ? `Label of ${parts.length} parts` : 'Label');
+  const menu = openMenuAt(box.left, box.bottom + 2, parts.length > 1 ? `Label of ${parts.length} parts` : 'Label', { above: box.top - 2 });
   if (!menu) return;
   const group = el('div', { class: 'context-menu-group' });
   const modes = new Set(parts.map(labelMode));

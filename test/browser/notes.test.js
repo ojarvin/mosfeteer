@@ -377,6 +377,29 @@ describe('design notes', { skip: browserSkip() }, () => {
     assert.equal(await h.evaluate(`document.querySelector('.notes-view th').style.textAlign`), 'right');
   });
 
+  test('the Table menu stays in the window: with no room under its button it opens above it, and a submenu opens on the side with room', async () => {
+    await h.click('.notes-edit');
+    await typeNotes('| a | b |\n|---|---|\n| 1 | 2 |');
+    const win = `document.querySelector('.notes-table').closest('.floating-window')`;
+    // The window's footer at the page's bottom, its side at the right edge.
+    await h.evaluate(`(() => { const w = ${win}; const box = w.getBoundingClientRect(); w.style.top = (parseFloat(getComputedStyle(w).top) + window.innerHeight - 8 - box.bottom) + 'px'; w.style.left = (parseFloat(getComputedStyle(w).left) + window.innerWidth - 8 - box.right) + 'px'; })()`);
+    await h.settle();
+    await h.evaluate(`(() => { const f = document.querySelector('.notes-source'); f.focus(); f.setSelectionRange(2, 2); })()`);
+    await h.click('.notes-table');
+    await h.until(`document.querySelector('#component-context-menu .context-menu-heading')?.textContent === 'Table 2 × 2'`);
+    await h.settle();
+    const [menu, button, height] = await h.evaluate(`[document.getElementById('component-context-menu').getBoundingClientRect().toJSON(), document.querySelector('.notes-table').getBoundingClientRect().toJSON(), window.innerHeight]`);
+    assert.ok(menu.bottom <= height, `the menu ends at ${menu.bottom}, in the window's ${height}`);
+    assert.ok(menu.bottom <= button.top, `the menu ends at ${menu.bottom}, above the button at ${button.top}`);
+    // Align column's submenu opens on the side with room.
+    await h.evaluate(`[...document.querySelectorAll('#component-context-menu button')].find((b) => b.textContent.startsWith('Align column')).focus()`);
+    const [submenu, width] = await h.evaluate(`[document.querySelector('#component-context-menu .context-submenu.open').getBoundingClientRect().toJSON(), window.innerWidth]`);
+    assert.ok(submenu.right <= width && submenu.left >= 0, `the submenu spans ${submenu.left}..${submenu.right} of ${width}`);
+    await h.evaluate(`document.getElementById('component-context-menu').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+    await h.until(`document.getElementById('component-context-menu').hidden`);
+    await finish();
+  });
+
   test('text pasted from a spreadsheet asks Table or Text at the caret; Esc pastes the text', async () => {
     await h.click('.notes-edit');
     await typeNotes('Intro');

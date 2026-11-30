@@ -260,6 +260,12 @@ export function appendContextSubmenu(parent, label, build) {
   const open = () => {
     closeSiblings();
     submenu.classList.add('open');
+    // Beside the menu on the side with room: left when the right runs off the window.
+    const menu = submenu.closest('.component-context-menu');
+    if (menu && submenu.getBoundingClientRect().right > window.innerWidth - 8) {
+      menu.classList.add('opens-left');
+      if (submenu.getBoundingClientRect().left < 8) menu.classList.remove('opens-left');
+    }
     // Open level with the trigger row, then shift up only as far as needed to stay on screen.
     submenu.style.top = `${trigger.offsetTop - 5}px`;
     const overflow = submenu.getBoundingClientRect().bottom - (window.innerHeight - 8);
@@ -705,12 +711,35 @@ function appendContextStyleStrip(menu) {
   menu.appendChild(strip);
 }
 
-/** Open the shared context menu at (x, y), kept on screen, under
- *  `heading`; returns the menu to fill, or null when the page has none. */
-export function openMenuAt(x, y, heading) {
+/** Where the open menu ends when it opens above its place instead
+ *  (`openMenuAt`'s `above`), or null. */
+let menuAbove = null;
+
+/** Keep the shared menu on screen as it fills: one that would run past the
+ *  window's bottom opens above its button (`menuAbove`) when that has room,
+ *  else moves up; one past the right edge moves left. */
+function fitContextMenu() {
+  const menu = componentContextMenuEl;
+  if (!menu || menu.hidden) return;
+  const rect = menu.getBoundingClientRect();
+  if (rect.bottom > window.innerHeight - 4) {
+    const top = menuAbove !== null && menuAbove - rect.height >= 4 ? menuAbove - rect.height : window.innerHeight - 4 - rect.height;
+    menu.style.top = `${Math.max(4, top)}px`;
+  }
+  if (rect.right > window.innerWidth - 4) menu.style.left = `${Math.max(4, window.innerWidth - 4 - rect.width)}px`;
+}
+
+if (componentContextMenuEl && typeof ResizeObserver === 'function') new ResizeObserver(fitContextMenu).observe(componentContextMenuEl);
+
+/** Open the shared context menu at (x, y), kept on screen as it fills,
+ *  under `heading`; `above`, the top of the button it opens under, lets it
+ *  open above the button when there is no room below. Returns the menu to
+ *  fill, or null when the page has none. */
+export function openMenuAt(x, y, heading, { above = null } = {}) {
   if (!componentContextMenuEl) return null;
   closeComponentContextMenu();
   const menu = componentContextMenuEl;
+  menuAbove = above;
   menu.hidden = false;
   menu.style.left = `${Math.max(4, Math.min(x, window.innerWidth - 250))}px`;
   menu.style.top = `${Math.max(4, Math.min(y, window.innerHeight - 120))}px`;
@@ -725,6 +754,7 @@ export function openComponentContextMenu(target, x, y) {
   if (!componentContextMenuEl || !target) return;
   closeComponentContextMenu();
   componentContextTarget = target;
+  menuAbove = null;
   const menu = componentContextMenuEl;
   menu.classList.remove('analysis-attribute-menu');
   menu.hidden = false;
