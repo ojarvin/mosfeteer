@@ -78310,8 +78310,10 @@ async function reportDesigns() {
 }
 
 /** TeX's width as a report sets it (MathML in the math face, fractions full
- *  size), in em: measured in the page, once a formula. */
-function reportMathMeasure() {
+ *  size), in em: measured in the page, once a formula, once the math face
+ *  has loaded (measured in a fallback face, the lines come out too long). */
+async function reportMathMeasure() {
+  await document.fonts?.load('100px "Latin Modern Math"').catch(() => {});
   const host = document.createElement('div');
   host.setAttribute('aria-hidden', 'true');
   host.style.cssText = 'position:fixed;left:-100000px;top:0;visibility:hidden;font-size:100px;white-space:nowrap;';
@@ -78335,7 +78337,7 @@ function reportMathMeasure() {
  *  when `fontCss` is given; long equations broken as measured here. */
 async function currentReport(fontCss = '') {
   const designs = await reportDesigns();
-  const math = reportMathMeasure();
+  const math = await reportMathMeasure();
   try {
     return buildReport(editor.circuit, {
       name: editor.currentCircuitName || 'Design', guide: editor.pageGuide, fontCss, measureMath: math.measure,

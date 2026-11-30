@@ -124,28 +124,32 @@ describe('tables on the drawing', { skip: browserSkip() }, () => {
   test('a report breaks long equations to its page, as measured in the editor', async () => {
     await h.open('long');
     await h.until(`!!document.querySelector('#canvas .schematic-math-table')`);
-    // The report as the editor builds it, its faces in it, laid out in a frame.
+    // The report as the editor builds it, laid out in a frame. A srcdoc
+    // frame keeps the editor's policy (fonts from its own folder only), so
+    // the frame takes the math face from there, as the report's embedded
+    // face is the same font.
     const widths = await h.evaluate(`(async () => {
       const ui = await ${h.module('export-ui.js')};
-      const fonts = await ${h.module('drawing-export.js')};
       const { buildReport } = await import(new URL('../core/report.js', document.querySelector('script[src="main.js"]').src).href);
       const { editor } = await ${h.module('editor-state.js')};
-      const math = ui.reportMathMeasure();
-      const { html } = buildReport(editor.circuit, { name: 'long', fontCss: (await fonts.embeddedMathFontFace()) + (await fonts.embeddedReportFontFaces()), measureMath: math.measure });
+      const font = new URL('fonts/latinmodern-math.woff2', document.querySelector('script[src="main.js"]').src).href;
+      const math = await ui.reportMathMeasure();
+      const { html } = buildReport(editor.circuit, { name: 'long', fontCss: '@font-face{font-family:"Latin Modern Math";src:url("' + font + '") format("woff2");}', measureMath: math.measure });
       math.done();
       const frame = document.createElement('iframe');
       frame.style.cssText = 'position:fixed;left:0;top:0;width:900px;height:900px;visibility:hidden';
       document.body.append(frame);
-      await new Promise((done) => { frame.onload = done; frame.srcdoc = html; });
-      await frame.contentDocument.fonts.ready;
+      await new Promise((done) => { frame.onload = done; frame.srcdoc = html.replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/, ''); });
+      await frame.contentDocument.fonts.load('10.5pt "Latin Modern Math"');
       const body = frame.contentDocument.body;
       const text = body.getBoundingClientRect();
       const table = frame.contentDocument.querySelector('.report-table.equations');
       const right = Math.max(...[...table.querySelectorAll('math')].map((m) => m.getBoundingClientRect().right));
-      const result = { lines: table.querySelectorAll('tr').length, right, edge: text.right - parseFloat(getComputedStyle(body).paddingRight) };
+      const result = { lines: table.querySelectorAll('tr').length, right, edge: text.right - parseFloat(getComputedStyle(body).paddingRight), face: frame.contentDocument.fonts.check('10.5pt "Latin Modern Math"') };
       frame.remove();
       return result;
     })()`);
+    assert.equal(widths.face, true, 'the report is laid out in its math face');
     assert.ok(widths.lines > 2, `broken into ${widths.lines} rows`);
     assert.ok(widths.right <= widths.edge + 1, `the math ends at ${widths.right}, the text at ${widths.edge}`);
   });
