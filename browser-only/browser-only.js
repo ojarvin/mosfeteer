@@ -47974,22 +47974,32 @@ function figureCaption(figure) {
   }
   return {
     equations: `Equations${of}.`, coefficients: 'Coefficients.', noise: 'kT/C noise.', model: 'Small-signal model.',
-    timing: 'Clock phases.', table: 'Parts.',
+    timing: 'Clock phases.', table: { sizing: 'Parts.', logic: 'Truth table.', synthesis: 'Truth table.', user: 'Table.' }[figure.source] || 'Table.',
   }[figure.kind] || 'Figure.';
 }
 
-// Where each kind of annotated figure goes in an outline.
+// Where each annotated figure goes in an outline, in this order within its
+// section: by kind, and for a table by who made it (a parts table is
+// sizing, a truth table analysis, one's own a table of its own section).
 const OUTLINE_SECTIONS = [
   { title: 'Operation', kinds: ['timing'] },
-  { title: 'Analysis', kinds: ['equations', 'model', 'plot', 'coefficients', 'noise'] },
-  { title: 'Sizing', kinds: ['table'] },
+  { title: 'Analysis', kinds: ['equations', 'model', 'plot', 'coefficients', 'noise', 'table:logic', 'table:synthesis'] },
+  { title: 'Sizing', kinds: ['table:sizing'] },
+  { title: 'Tables', kinds: ['table:user'] },
 ];
+
+/** Whether `figure` is of an outline section's `kind` (`table:sizing`: a
+ *  kind made by that tool). */
+const outlineKind = (figure, kind) => {
+  const [own, source] = kind.split(':');
+  return figure.kind === own && (!source || figure.source === source);
+};
 
 /**
  * Notes to start a report from: a heading, its contents, then a section
  * for the circuit (Circuit), the beats and timing (Operation), the
- * annotated equations, models, plots and noise (Analysis), the parts
- * tables (Sizing), and the designs its
+ * annotated equations, models, plots, noise and truth tables (Analysis),
+ * the parts tables (Sizing), one's own tables (Tables), and the designs its
  * parts link to, each embedded once as a section (Blocks) -- only what the
  * drawing has, each with a caption and a line to replace with text.
  * Nothing is computed: an analysis appears once it is annotated.
@@ -48000,7 +48010,7 @@ function notesOutline(circuit, { name = 'Design' } = {}) {
   for (const section of OUTLINE_SECTIONS) {
     const embeds = [];
     for (const kind of section.kinds) {
-      for (const figure of figures.filter((f) => f.kind === kind)) embeds.push(`![[${figure.id}|${figureCaption(figure)}]]`);
+      for (const figure of figures.filter((f) => outlineKind(f, kind))) embeds.push(`![[${figure.id}|${figureCaption(figure)}]]`);
     }
     if (section.title === 'Operation') {
       (circuit.beats || []).forEach((beat, index) => embeds.push(`![[beat ${index + 1}|Beat ${index + 1}${beat.name ? `: ${beat.name}` : ''}.]]`));

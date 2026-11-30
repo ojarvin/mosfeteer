@@ -289,13 +289,17 @@ test('an outline places the circuit, the beats and timing, and every annotated f
   const circuit = divider();
   addBeat(circuit, { name: '$\\varphi_1$' });
   addBeat(circuit);
-  circuit.addLabel({ text: 'Parts', x: 1200, y: 0, table: { parts: ['R1', 'R2'] }, figure: { id: newFigureId(circuit), kind: 'table', source: 'sizing' } });
+  circuit.addLabel({ text: 'Parts', x: 1200, y: 0, table: { parts: ['R1', 'R2'] }, figure: { id: newFigureId(circuit, 'table'), kind: 'table', source: 'sizing' } });
+  // A truth table is analysis, one's own table a section of its own.
+  circuit.addLabel({ text: '| $A$ | $Y$ |\n| --- | --- |\n| 0 | 1 |', math: true, tabular: true, x: 1200, y: 800, figure: { id: newFigureId(circuit, 'table'), kind: 'table', source: 'logic' } });
+  runCommand(circuit, 'table 1200 1600 | Corner | Gain | \\\\ | --- | --- | \\\\ | TT | 0.5 |');
   const outline = notesOutline(circuit, { name: 'divider' });
   assert.equal(outline, [
     '# divider', 'Author: Your name', '[TOC]', '## Circuit', 'Text about the circuit.', '![[circuit|The circuit.]]',
     '## Operation', 'Text about the operation.', '![[beat 1|Beat 1: $\\varphi_1$.]]', '![[beat 2|Beat 2.]]',
-    '## Analysis', 'Text about the analysis.', '![[F1|Equations (small-signal analysis).]]',
-    '## Sizing', 'Text about the sizing.', '![[F2|Parts.]]',
+    '## Analysis', 'Text about the analysis.', '![[F1|Equations (small-signal analysis).]]', '![[T2|Truth table.]]',
+    '## Sizing', 'Text about the sizing.', '![[T1|Parts.]]',
+    '## Tables', 'Text about the tables.', '![[T3|Table.]]',
   ].join('\n\n') + '\n');
   // Every figure it places draws, and its author line is read as one.
   circuit.notes = outline;

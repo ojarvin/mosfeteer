@@ -197,8 +197,9 @@ warnings, and writes the HTML.
 - **Outline.** Empty notes can start as a report: the notes window's
   **Outline** (shown while the notes are empty) or `notes outline` writes a
   heading, an author line (`Author: Your name`), a `[TOC]`, a Circuit section, an Operation section (the timing diagram, a figure a
-  beat), an Analysis section (the annotated equations, models, plots, and
-  noise tables), a Sizing section (the parts tables), and a Blocks section
+  beat), an Analysis section (the annotated equations, models, plots,
+  noise tables, and truth tables), a Sizing section (the parts tables), a
+  Tables section (one's own tables), and a Blocks section
   embedding each design its parts link to, once, each figure with a
   caption and each section with a line to replace (`notesOutline`). Only
   what the drawing has is placed: an analysis is in it once annotated.
