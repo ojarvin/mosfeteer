@@ -36,7 +36,7 @@ export function writeMathFigure(circuit, { kind, source, key = null, text, colum
     target.columns = columns;
     label = target;
   } else {
-    label = circuit.addLabel({ text, math: true, align: 'left', columns, x: 0, y: 0, figure: { id: newFigureId(circuit), ...identity } });
+    label = circuit.addLabel({ text, math: true, align: 'left', columns, x: 0, y: 0, figure: { id: newFigureId(circuit, kind), ...identity } });
     corner = placeFigure(circuit, kind, { size: label.bbox(), except: label.figure.id });
   }
   const box = label.bbox();

@@ -11,7 +11,8 @@
  */
 
 import { texToMathML } from './render.js';
-import { CITATION, FIGURE_EMBED, FIGURE_EMBED_LINE, FIGURE_REFERENCE, MENTION, PICTURE, PICTURE_LINE, citationOf, figureKey, isTableStart, normalizeNotes, noteAuthor, noteCitations, noteFigures, tableLineCells, tokenName } from './notes.js';
+import { targetTable } from './figures.js';
+import { CITATION, FIGURE_EMBED, FIGURE_EMBED_LINE, FIGURE_REFERENCE, MENTION, PICTURE, PICTURE_LINE, citationOf, figureAnchor, figureKey, figureWord, isTableStart, normalizeNotes, noteAuthor, noteCitations, noteFigures, tableLineCells, tokenName } from './notes.js';
 
 const escapeHtml = (text) => String(text).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
 
@@ -67,7 +68,7 @@ function inlineHtml(text, context) {
   source = source.replace(FIGURE_REFERENCE, (_, name) => {
     const figure = context.figures?.find((entry) => !entry.design && entry.number && figureKey(entry.name) === figureKey(name));
     return hold(figure
-      ? `<a href="#${figure.id || `fig-${figure.number}`}" class="note-figure-ref" data-figure="${escapeHtml(figure.name)}">Fig.\u00a0${figure.number}</a>`
+      ? `<a href="#${figure.id || figureAnchor(figure)}" class="note-figure-ref" data-figure="${escapeHtml(figure.name)}">${figureWord(figure)}\u00a0${figure.number}</a>`
       : `<span class="note-figure-ref broken" title="No figure of the notes shows ${escapeHtml(name.trim())}">Fig.\u00a0?</span>`);
   });
   source = source.replace(/\[\[([^[\]\n|]+)\]\]/g, (_, name) => {
@@ -171,8 +172,8 @@ function figurePlaceholder(figure, context) {
   }
   const broken = !figure.target;
   const caption = figure.caption ? `<span class="note-figure-caption">${inlineHtml(figure.caption, context)}</span>` : '';
-  return `<div id="fig-${figure.number}" class="note-figure${broken ? ' broken' : ''}" data-figure="${escapeHtml(figure.name)}"${broken ? ' title="Nothing of this name to draw"' : ''}>`
-    + `<span class="note-figure-number">Fig. ${figure.number}</span> <span class="note-figure-name">${escapeHtml(figure.name)}</span>${caption}</div>`;
+  return `<div id="${figureAnchor(figure)}" class="note-figure${broken ? ' broken' : ''}" data-figure="${escapeHtml(figure.name)}"${broken ? ' title="Nothing of this name to draw"' : ''}>`
+    + `<span class="note-figure-number">${figureWord(figure)} ${figure.number}</span> <span class="note-figure-name">${escapeHtml(figure.name)}</span>${caption}</div>`;
 }
 
 /** Another design's notes, embedded as a section, as the notes window shows it. */
@@ -210,7 +211,7 @@ export function renderNotes(source, context = {}) {
     // Numbered once for the whole notes: a quote's figures count in order.
     context = {
       ...context,
-      figures: context.figures ?? noteFigures(source, { isDesign: context.isDesign }),
+      figures: context.figures ?? noteFigures(source, { isDesign: context.isDesign, isTable: (name) => !!targetTable(context.figure?.(name)) }),
       citations: context.citations ?? noteCitations(source),
       figureAt: { next: 0 },
     };

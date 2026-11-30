@@ -41,7 +41,7 @@ test('analyze equations --annotate writes the table once, in place again, and ke
   const circuit = commonSource();
   const first = runCommand(circuit, 'analyze equations VOUT --input VIN --noise thermal --annotate --exclude Ports');
   assert.equal(first.mutated, true);
-  assert.match(first.text, /annotated the small-signal equations table \(F\d+\)/);
+  assert.match(first.text, /annotated the small-signal equations table \(T\d+\)/);
   const label = table(circuit, 'small-signal');
   assert.match(label.text, /\\text\{DC voltage gain\} & A_\{v\}\(0\) = -g_\{m1\}/);
   assert.match(label.text, /\\text\{Input-referred thermal noise\}/);

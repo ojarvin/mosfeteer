@@ -65,23 +65,23 @@ The model rests on three assumptions:
 
 ## Analysis
 
-[[#F1]] lists the transfer functions to the output from the input and from the quantization error, for any $a$, as the signal-flow analysis derives them.
+[[#T1]] lists the transfer functions to the output from the input and from the quantization error, for any $a$, as the signal-flow analysis derives them.
 
-![[F1|The signal and noise transfer functions.]]
+![[T1|The signal and noise transfer functions.]]
 
-At $a = 1$ the signal passes with a delay, and the noise rises 20 dB a decade from zero at DC: first-order noise shaping ([[#F2]]). On the unit circle the noise transfer function's magnitude is
+At $a = 1$ the signal passes with a delay, and the noise rises 20 dB a decade from zero at DC: first-order noise shaping ([[#F1]]). On the unit circle the noise transfer function's magnitude is
 
 $$\left|\mathrm{NTF}\left(e^{j\omega}\right)\right| = 2 \left|\sin \frac{\omega}{2}\right|$$
 
 which is small wherever $\omega$ is small, that is, in a narrow band around DC.
 
-![[F2|Their magnitudes at $a = 1$.]]
+![[F1|Their magnitudes at $a = 1$.]]
 
 ### Stability
 
-The loop's pole sits at $z = 1 - a$ ([[#F3]]). It stays inside the unit circle, and the loop stable, for $0 < a < 2$. At $a = 1$ the pole is at the origin, so the loop settles in a single period.
+The loop's pole sits at $z = 1 - a$ ([[#F2]]). It stays inside the unit circle, and the loop stable, for $0 < a < 2$. At $a = 1$ the pole is at the origin, so the loop settles in a single period.
 
-![[F3|The pole as $a$ moves from 0.1 to 10.]]
+![[F2|The pole as $a$ moves from 0.1 to 10.]]
 
 ### Resolution
 
@@ -154,9 +154,9 @@ With an ideal OTA, read out at the end of $\varphi_{CLS}$:
 
 $$H(z) = \frac{V_{OUT}}{V_{IN}} = \frac{C_{S}}{C_{F}} \frac{1}{1 - z^{-1}}$$
 
-With a finite gain $A_{OTA}$, the gain error falls roughly as $1/A_{OTA}^2$ instead of $1/A_{OTA}$: at $A_{OTA} = 36$, on the order of 0.08 % rather than 3 %. [[#F3]] shows the response with $A_{OTA} = 36$.
+With a finite gain $A_{OTA}$, the gain error falls roughly as $1/A_{OTA}^2$ instead of $1/A_{OTA}$: at $A_{OTA} = 36$, on the order of 0.08 % rather than 3 %. [[#F1]] shows the response with $A_{OTA} = 36$.
 
-![[F3|The response of $V_{OUT}/V_{IN}$.]]
+![[F1|The response of $V_{OUT}/V_{IN}$.]]
 
 ## Noise and sizing
 
@@ -164,11 +164,11 @@ Each switch leaves a sampled noise charge on the capacitor it opens across [^${P
 
 $$\sqrt{\overline{v_n^2}} = \sqrt{\frac{kT}{C_S}} \approx 141\,\mu\text{V}$$
 
-[[#F2]] lists the kT/C noise of each phase at 85 °C and $f_s = 2.24\,\text{MHz}$, and [[#F4]] the capacitors.
+[[#T1]] lists the kT/C noise of each phase at 85 °C and $f_s = 2.24\,\text{MHz}$, and [[#T2]] the capacitors.
 
-![[F2|kT/C noise per phase.]]
+![[T1|kT/C noise per phase.]]
 
-![[F4|The capacitors.]]
+![[T2|The capacitors.]]
 `;
 
 /** The example's designs, `[{ name, state }]`, the one to open first. */

@@ -212,6 +212,31 @@ const COLUMN_GAP = GRID;
 /** The gap between the transistors' block and the values' block. */
 const BLOCK_GAP = GRID;
 
+/** Rows in a table's blocks: the transistors (W, L, and m when any is not
+ *  1), then the values, each `{ rows, columns: [[head, key]] }`. */
+function rowBlocks(rows) {
+  const sized = rows.filter((row) => row.kind === 'size');
+  const valued = rows.filter((row) => row.kind === 'value');
+  const blocks = [];
+  if (sized.length) {
+    const multiplier = sized.some((row) => row.cells.m && row.cells.m !== '1');
+    blocks.push({ rows: sized, columns: [['W', 'w'], ['L', 'l'], ...(multiplier ? [['m', 'm']] : [])] });
+  }
+  if (valued.length) blocks.push({ rows: valued, columns: [['Value', 'value']] });
+  return blocks;
+}
+
+/** A table's blocks as its cells (`partCells`): `[{ columns: [[head, key]],
+ *  rows: [{ name, cells }] }]`, `name` in label markup without its math
+ *  delimiters. A report sets them as a table of its own. */
+export function partsTableBlocks(circuit, table) {
+  const rows = partsTableParts(circuit, table).map((component) => {
+    const cells = partCells(circuit, component);
+    return { kind: partKind(component), cells, name: nameMarkup(cells.name) };
+  });
+  return rowBlocks(rows).map(({ rows: own, columns }) => ({ columns, rows: own.map(({ name, cells }) => ({ name, cells })) }));
+}
+
 /**
  * Where everything in a table goes, from its top-left corner: a block for
  * the transistors (name, W, L, and m when any is not 1) and one for the
@@ -239,14 +264,7 @@ export function partsTableLayout(circuit, table, { width = 'normal' } = {}) {
     return { w: ceilGrid(textWidth(runs, fontSize)), h: ROW_PITCH, items };
   }
   const nameWidth = Math.max(...rows.map((r) => textWidth(r.name, fontSize)));
-  const sized = rows.filter((row) => row.kind === 'size');
-  const valued = rows.filter((row) => row.kind === 'value');
-  const blocks = [];
-  if (sized.length) {
-    const multiplier = sized.some((row) => row.cells.m && row.cells.m !== '1');
-    blocks.push({ rows: sized, columns: [['W', 'w'], ['L', 'l'], ...(multiplier ? [['m', 'm']] : [])] });
-  }
-  if (valued.length) blocks.push({ rows: valued, columns: [['Value', 'value']] });
+  const blocks = rowBlocks(rows);
   let row = 0;
   let tableWidth = nameWidth;
   for (const block of blocks) {
@@ -300,7 +318,7 @@ export function addPartsTable(circuit, { parts = null, at = null } = {}) {
   const corner = at || placeFigure(circuit, 'table', { size: partsTableLayout(circuit, { parts: list }) });
   const x = ceilGrid(corner.x);
   const y = Math.floor(corner.y / GRID) * GRID;
-  const figure = { id: newFigureId(circuit), ...partsTableFigure(list) };
+  const figure = { id: newFigureId(circuit, 'table'), ...partsTableFigure(list) };
   const box = circuit.addAnnotation('box', { x, y, end: { x: x + GRID, y: y + GRID }, table: { parts: list }, style: { lineStyle: 'solid' }, figure });
   box.syncTableBox();
   if (!at) settlePlaced(circuit, figure.id);

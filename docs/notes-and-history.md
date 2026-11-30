@@ -133,11 +133,13 @@ warnings, and writes the HTML.
 
 - **Figures.** A line that is only `![[target]]` or `![[target|caption]]`
   (a quote's lines too, never code) places a figure, numbered `Fig. N` in
-  the order the notes place them (`noteFigures`). A target is `circuit`
+  the order the notes place them (`noteFigures`); a table (`targetTable`:
+  an annotated figure of a table kind holding one math table or a parts
+  table) is numbered `Table N` apart, its anchor `table-N`. A target is `circuit`
   (the drawing without the figures the tools annotated, as `coreBounds`
   counts it), `drawing` (all of it), `beat N` (the circuit as that beat
   shows it, with the timing diagram when one is drawn: its band marks
-  the beat's place in the period), an annotated figure's id (`F2`, `timing`; the `figures`
+  the beat's place in the period), an annotated figure's id (`F2`, `T1`, `timing`; the `figures`
   command lists them), or a picture on the drawing by its name. An embed inside a line stays text. Typing `![[`
   offers the targets.
 - **Named pictures.** A picture pasted onto the drawing is a figure once it
@@ -160,7 +162,7 @@ warnings, and writes the HTML.
   circuit. Renaming a design follows into the embeds (`relinkNotes`). The
   editor reads the designs from the workspace; the server gives the `report`
   command every design of the workspace (`embeddedDesignNames`).
-- **References.** `[[#target]]` reads `Fig. N`, a link to the first figure
+- **References.** `[[#target]]` reads `Fig. N` (`Table N`), a link to the first figure
   of that target; one to no figure reads `Fig. ?` and is a warning. Typing
   `[[#` offers the targets. A mention links to the first figure that shows
   its part or net; a design link is the design's name.
@@ -211,6 +213,15 @@ warnings, and writes the HTML.
   or the report's look.
 - **In the notes window** a figure shows as its number, target, and caption,
   its target in red when there is nothing of that name to draw.
+- **Tables.** A table is set as an HTML table in the report's type, never
+  a picture (`tableFigureHtml`, `src/core/report-tables.js`), its caption
+  above it: a math table's cells as MathML in display style, aligned by
+  its `columns` (without them, right then left in turn, as TeX's align); a
+  parts table's blocks each under a heading row and a rule
+  (`partsTableBlocks`). Equations are plain: unruled, a `\hline` a little
+  room. The rest are ruled as the notes' tables: a rule above, under the
+  heading (the rows above a first `\hline`), and below, and another
+  `\hline` a rule.
 - **Sizes.** Every figure is drawn at the page guide's width (the A4 one
   without a guide), centered: one narrower than the guide is padded to it,
   so its text is the guide's size; one wider is fitted to it, its text

@@ -29,7 +29,12 @@ test('the report example\'s report: the integrator a section, every figure drawn
   assert.deepEqual(report.warnings, []);
   assert.equal(report.figures.length, 12);
   assert.deepEqual(report.figures.slice(0, 4).map((figure) => figure.kind), ['circuit', 'figure', 'figure', 'figure'], 'the modulator\'s equations and plots');
-  assert.ok(report.figures.every((figure) => Math.abs(figure.textPt - 8) < 0.05));
+  // The tables are set in the report's type, numbered apart; the figures drawn at its size.
+  assert.deepEqual(report.figures.filter((figure) => figure.table).map((figure) => [figure.number, figure.name]), [[1, 'T1'], [2, 'T1'], [3, 'T2']]);
+  assert.ok(report.figures.filter((figure) => !figure.table).every((figure) => Math.abs(figure.textPt - 8) < 0.05));
+  assert.equal((report.html.match(/<figure id="table-\d+" class="table-figure"><figcaption>/g) || []).length, 3);
+  assert.match(report.html, /<table class="report-table ruled"><thead><tr><th style="text-align:left"><math[^>]*><mrow><mtext>Switches<\/mtext>/);
+  assert.match(report.html, /<table class="report-table ruled parts"><tbody><tr class="parts-head"><th><\/th><th style="text-align:right">Value<\/th><\/tr><tr><td><i>C<\/i><sub><i>CLS<\/i><\/sub><\/td><td style="text-align:right">150\u2009fF<\/td>/);
   assert.match(report.html, /<section id="design-report-example-integrator" class="design-section">\n<h3 id="sec-5-1"><span class="section-number">5\.1<\/span> SC integrator with correlated level shifting<\/h3>\n<p class="section-author">Example Author<\/p>/);
   assert.match(report.html, /<p class="report-authors"><span class="report-author">Claude<\/span><\/p>/);
   const toc = report.html.slice(report.html.indexOf('<nav class="note-toc">'), report.html.indexOf('</nav>'));
@@ -49,8 +54,8 @@ test('a report draws each plot again, its box three fifths of the guide whatever
     const ptPerUnit = Number(svg.match(/ width="([\d.]+)pt"/)[1]) / Number(svg.match(/viewBox="([^"]+)"/)[1].split(/\s+/)[2]);
     return [Number(number), Number(svg.match(/class="plot-paper"[^>]* width="([\d.]+)"/)?.[1]) * ptPerUnit];
   });
-  const plotFigures = report.figures.filter((figure) => ['F2', 'F3'].includes(figure.name) && !figure.design).map((figure) => figure.number);
-  assert.deepEqual(plotFigures, [3, 4]);
+  const plotFigures = report.figures.filter((figure) => ['F1', 'F2'].includes(figure.name) && !figure.design).map((figure) => figure.number);
+  assert.deepEqual(plotFigures, [2, 3]);
   for (const number of plotFigures) {
     const width = boxes.find(([n]) => n === number)[1];
     assert.ok(Math.abs(width - 0.6 * 453.54) < 1, `Fig. ${number}'s box is ${width} pt wide`);

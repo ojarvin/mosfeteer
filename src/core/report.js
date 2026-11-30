@@ -27,7 +27,8 @@
 
 import { LABEL_FONT_SIZE, pictureName } from './model.js';
 import { labelFontSize } from './style.js';
-import { listFigures } from './figures.js';
+import { tableFigureHtml } from './report-tables.js';
+import { listFigures, targetTable } from './figures.js';
 import { plotSpec } from './plot-spec.js';
 import { plainTexText } from './tex-markup.js';
 import { beatTitle, resolveBeat } from './beats.js';
@@ -36,7 +37,7 @@ import { DRAWING_EXPORT_OPTIONS, selectionDrawing } from './selection-drawing.js
 import { loadDocument, renderDocument } from './document.js';
 import { normalizePageGuide } from './page-guide.js';
 import { numberSections, referencesHtml, renderNotes } from './notes-markdown.js';
-import { FIGURE_EMBED_LINE, authorNames, figureKey, noteAuthor, pictureTarget, noteCitations, noteFigures, normalizeNotes, resolveMention, sameAuthors } from './notes.js';
+import { FIGURE_EMBED_LINE, authorNames, figureAnchor, figureKey, figureWord, noteAuthor, pictureTarget, noteCitations, noteFigures, normalizeNotes, resolveMention, sameAuthors } from './notes.js';
 
 const MM = 72 / 25.4;
 /** The sheet: A4, 25 mm margins; the side margins give way, down to 12 mm,
@@ -315,6 +316,7 @@ export function buildReport(circuit, { name = 'Design', guide = null, fontCss = 
   const warnings = [];
   const listed = [];
   let figureCount = 0;
+  let tableCount = 0;
 
   // The sections, each design once in reading order, and the notes read in
   // that order, for the citations' numbers.
@@ -360,14 +362,16 @@ export function buildReport(circuit, { name = 'Design', guide = null, fontCss = 
     const title = notes.match(/^#\s[^\n]*(\n|$)/)?.[0] || '';
     const source = fallback ? `${title}${title ? '\n' : ''}${fallback}\n\n${notes.slice(title.length)}` : notes;
     const where = depth ? ` (${ownerName})` : '';
-    const figures = noteFigures(source, { isDesign, first: figureCount + 1 }).map((entry) => {
+    const isTable = (embed) => !!targetTable(resolveReportTarget(owner, embed, targets));
+    const figures = noteFigures(source, { isDesign, isTable, first: figureCount + 1, firstTable: tableCount + 1 }).map((entry) => {
       if (entry.design) return entry;
       const numbered = !(fallback && !depth);
-      if (numbered) figureCount = entry.number;
+      if (numbered && entry.table) tableCount = entry.number;
+      else if (numbered) figureCount = entry.number;
       const target = resolveReportTarget(owner, entry.name, targets);
-      return { ...entry, number: numbered ? entry.number : null, id: numbered ? `fig-${entry.number}` : 'fig-drawing', target };
+      return { ...entry, number: numbered ? entry.number : null, id: numbered ? figureAnchor(entry) : 'fig-drawing', target };
     });
-    const label = (figure) => (figure.number ? `Fig. ${figure.number}` : 'The drawing');
+    const label = (figure) => (figure.number ? `${figureWord(figure)} ${figure.number}` : 'The drawing');
     const drawn = new Map();
     for (const figure of figures.filter((entry) => !entry.design)) {
       listed.push(figure);
@@ -383,6 +387,12 @@ export function buildReport(circuit, { name = 'Design', guide = null, fontCss = 
       }
       if (figure.target.kind === 'image') {
         drawn.set(figure, { svg: `<img class="note-picture" src="${escapeHtml(figure.target.label.image.src)}" alt="${escapeHtml(figure.caption)}">` });
+        continue;
+      }
+      // A table is set as one, in the report's type.
+      const table = targetTable(figure.target);
+      if (table) {
+        drawn.set(figure, { svg: tableFigureHtml(owner, table) });
         continue;
       }
       const { svg, ...sizing } = targetSvg(owner, figure.target, pageGuide);
@@ -436,10 +446,12 @@ export function buildReport(circuit, { name = 'Design', guide = null, fontCss = 
           return `<section id="${known.id}" class="design-section">\n${body}\n</section>`;
         }
         const caption = figure.number
-          ? `<figcaption><span class="figure-number">Fig. ${figure.number}.</span>${captionHtml ? ` ${captionHtml}` : ''}</figcaption>`
+          ? `<figcaption><span class="figure-number">${figureWord(figure)} ${figure.number}.</span>${captionHtml ? ` ${captionHtml}` : ''}</figcaption>`
           : (captionHtml ? `<figcaption>${captionHtml}</figcaption>` : '');
         const art = drawn.get(figure);
         if (!art) return `<figure id="${figure.id}" class="missing"><p>Nothing named “${escapeHtml(figure.name)}” to draw.</p>${caption}</figure>`;
+        // A table's caption above it, a figure's under it.
+        if (figure.table) return `<figure id="${figure.id}" class="table-figure">${caption}${art.svg}</figure>`;
         return `<figure id="${figure.id}">${art.svg}${caption}</figure>`;
       },
     });
@@ -469,7 +481,7 @@ ${title}${content}
   return {
     html,
     figures: listed.map((figure) => ({
-      number: figure.number, name: figure.name, caption: figure.caption, kind: figure.target?.kind || null,
+      number: figure.number, name: figure.name, caption: figure.caption, kind: figure.target?.kind || null, ...(figure.table ? { table: true } : {}),
       ...(figure.textPt !== undefined ? { textPt: figure.textPt } : {}), design: figure.owner,
     })),
     warnings,
@@ -574,6 +586,18 @@ a { color: #1d4e89; text-decoration: none; }
 figure { margin: 14pt 0; break-inside: avoid; page-break-inside: avoid; }
 figure svg { display: block; margin: 0 auto; overflow: visible; }
 figcaption { width: fit-content; max-width: 100%; margin: 6pt auto 0; font-size: 9pt; text-align: justify; hyphens: auto; }
+/* A table figure: its caption above it, a ruled table's rules as the notes' tables have them. */
+.table-figure figcaption { margin: 0 auto 4pt; }
+.table-figure table { margin: 0 auto; }
+.report-table td, .report-table th { white-space: nowrap; vertical-align: baseline; }
+/* Fractions full size, as TeX's align and array set them in a display. */
+.report-table math { math-style: normal; }
+.report-table tr.rule-above > * { border-top: 0.5pt solid #111; }
+.report-table.plain { border: 0; }
+.report-table.plain td { padding: 3pt 4pt; }
+.report-table.plain tr.gap-above > * { padding-top: 6pt; }
+.report-table.parts td:first-child { padding-right: 14pt; }
+.report-table tr.parts-head > * { border-bottom: 0.5pt solid #111; }
 .figure-number { font-weight: bold; }
 figure.missing p { margin: 0 auto; padding: 18pt; border: 1pt dashed #b42318; color: #b42318; text-align: center; }
 `;

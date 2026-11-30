@@ -5,8 +5,9 @@ import { runCommand } from '../src/core/commands.js';
 import { svgString } from '../src/core/render.js';
 import { addPartsTable } from '../src/core/parts-table.js';
 import {
-  arrangeFigures, chooseFigure, coreBounds, figureBounds, listFigures, moveFigure, newFigureId, normalizeFigure, packed, placeFigure, removeFigure, settlePlaced,
+  arrangeFigures, chooseFigure, coreBounds, figureBounds, figureTable, listFigures, moveFigure, newFigureId, normalizeFigure, packed, placeFigure, removeFigure, settlePlaced,
 } from '../src/core/figures.js';
+import { dataPlotFromText, placeDataPlot } from '../src/core/data-plot.js';
 
 const RESPONSE = { kind: 'response', range: { low: -2, high: 2 }, traces: [{ label: 'A', points: [{ f: 0.1, db: 0 }, { f: 10, db: -20 }] }] };
 const run = (circuit, ...lines) => lines.map((line) => runCommand(circuit, line));
@@ -217,4 +218,18 @@ test('a tall table and a wide model are packed clear of each other, the model un
   const model = block(circuit, 'model', { w: core.w + 1200, h: 400 }).bbox();
   assertClear(circuit);
   assert.ok(model.y > core.y + core.h);
+});
+
+test('a table figure is T1, T2, ...; any other figure F1, F2, ...', () => {
+  const circuit = new Circuit();
+  runCommand(circuit, 'add resistor R1 --at 0 0');
+  runCommand(circuit, 'value R1 1k');
+  runCommand(circuit, 'partstable');
+  placeDataPlot(circuit, dataPlotFromText('t,v\n0,1\n1,2', { file: 'run.csv' }));
+  runCommand(circuit, 'partstable R1');
+  assert.deepEqual(listFigures(circuit).map((figure) => [figure.id, figure.kind]).sort(), [['F1', 'plot'], ['T1', 'table'], ['T2', 'table']]);
+  assert.equal(newFigureId(circuit, 'equations'), 'T3');
+  assert.equal(newFigureId(circuit, 'model'), 'F2');
+  assert.equal(figureTable(listFigures(circuit).find((figure) => figure.id === 'T1')).style, 'ruled');
+  assert.equal(figureTable(listFigures(circuit).find((figure) => figure.id === 'F1')), null);
 });

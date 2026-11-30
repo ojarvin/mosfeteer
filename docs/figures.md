@@ -10,7 +10,10 @@ listing, placement), `src/web/figure-annotate.js` (the tables); tests:
 
 Every member of a figure -- the labels and parts that draw it -- carries
 the same `figure: { id, kind, source, key }`, saved with the design
-(`LabelInstance#figure`, `ComponentInstance#figure`):
+(`LabelInstance#figure`, `ComponentInstance#figure`). A new figure's id is `T1`, `T2`, ... for a table (`equations`,
+`coefficients`, `noise`, `table`: `figureTable`, the kinds a report sets
+as tables), else `F1`, `F2`, ... (`newFigureId(circuit, kind)`); a design
+saved before keeps its ids:
 
 | kind | source | drawn as |
 | --- | --- | --- |

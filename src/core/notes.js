@@ -578,11 +578,12 @@ export const figureKey = (name) => String(name ?? '').trim().replace(/\s+/g, ' '
  * number); the rest are figures, numbered from `first`. A target embedded
  * twice is two figures; a reference finds the first.
  */
-export function noteFigures(text, { isDesign = () => false, first = 1 } = {}) {
+export function noteFigures(text, { isDesign = () => false, isTable = () => false, first = 1, firstTable = 1 } = {}) {
   const source = normalizeNotes(text);
   const code = codeRanges(source);
   const embeds = [];
   let number = first;
+  let tableNumber = firstTable;
   let offset = 0;
   for (const line of source.split('\n')) {
     // A quote's lines are embeds too: its text is rendered as notes.
@@ -593,7 +594,9 @@ export function noteFigures(text, { isDesign = () => false, first = 1 } = {}) {
     if (match && !inCode) {
       const name = match[1].trim();
       const caption = (match[2] || '').trim();
-      embeds.push(isDesign(name) ? { name, caption, number: null, design: true } : { name, caption, number: number++, design: false });
+      if (isDesign(name)) embeds.push({ name, caption, number: null, design: true });
+      else if (isTable(name)) embeds.push({ name, caption, number: tableNumber++, design: false, table: true });
+      else embeds.push({ name, caption, number: number++, design: false });
     } else if (picture && !inCode) {
       embeds.push({ name: pictureTarget(picture[2]), caption: picture[1].trim(), number: number++, design: false, picture: picture[2] });
     }
@@ -601,6 +604,12 @@ export function noteFigures(text, { isDesign = () => false, first = 1 } = {}) {
   }
   return embeds;
 }
+
+/** What a numbered embed is called: `Table` or `Fig.`. */
+export const figureWord = (entry) => (entry.table ? 'Table' : 'Fig.');
+
+/** A numbered embed's anchor id: `table-N` or `fig-N`. */
+export const figureAnchor = (entry) => `${entry.table ? 'table' : 'fig'}-${entry.number}`;
 
 // ----- citations -----------------------------------------------------------------
 

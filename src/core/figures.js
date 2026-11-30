@@ -23,6 +23,9 @@ import { GRID, ceilGrid, floorGrid, snap } from './grid.js';
 
 export const FIGURE_KINDS = Object.freeze(['plot', 'equations', 'coefficients', 'noise', 'model', 'timing', 'table']);
 
+/** The kinds of figure that are tables: equations set plain, the rest ruled. */
+const TABLE_STYLES = { equations: 'plain', coefficients: 'ruled', noise: 'ruled', table: 'ruled' };
+
 /** Where each kind would rather go: right of the circuit, or under it. */
 const ZONES = { table: 'right', equations: 'right', coefficients: 'right', noise: 'right', timing: 'below', plot: 'below', model: 'below' };
 
@@ -49,11 +52,13 @@ export function normalizeFigure(value) {
 }
 
 /** A figure id not used in `circuit` yet. */
-export function newFigureId(circuit) {
+export function newFigureId(circuit, kind = null) {
+  // A table is T1, T2, ...; any other figure F1, F2, ...
+  const prefix = TABLE_STYLES[kind] ? 'T' : 'F';
   const used = new Set(listFigures(circuit).map((figure) => figure.id));
-  let n = used.size + 1;
-  while (used.has(`F${n}`)) n += 1;
-  return `F${n}`;
+  let n = [...used].filter((id) => id.startsWith(prefix)).length + 1;
+  while (used.has(`${prefix}${n}`)) n += 1;
+  return `${prefix}${n}`;
 }
 
 /** A label's figure identity: its own, else what it carries (a plot or a
@@ -399,3 +404,19 @@ export function arrangeFigures(circuit) {
     return was && now && (was.x !== now.x || was.y !== now.y);
   }).length;
 }
+
+/**
+ * Whether a figure is a table, as a report sets it: `{ style, label }` --
+ * `style` 'plain' (equations, unruled) or 'ruled', `label` the one label
+ * that holds it (a math table, or a parts table's box) -- or null.
+ */
+export function figureTable(figure) {
+  const style = TABLE_STYLES[figure?.kind];
+  if (!style || figure.labels.length !== 1) return null;
+  const [label] = figure.labels;
+  if (label.table) return { style, label };
+  return label.math && label.mathTableRows?.() ? { style, label } : null;
+}
+
+/** A report target's table (`figureTable`), or null. */
+export const targetTable = (target) => (target?.kind === 'figure' ? figureTable(target.figure) : null);

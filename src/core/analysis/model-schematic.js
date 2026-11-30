@@ -755,7 +755,7 @@ export function placeSmallSignalModel(circuit, model, { selected = [] } = {}) {
   } else {
     corner = placeFigure(circuit, 'model', { size: own });
   }
-  const figure = { id: existing?.id || newFigureId(circuit), ...identity };
+  const figure = { id: existing?.id || newFigureId(circuit, identity.kind), ...identity };
   const dx = snapTo(corner.x - own.x);
   const dy = snapTo(corner.y - own.y);
   const at = (point) => ({ x: point.x + dx, y: point.y + dy });

@@ -33,7 +33,7 @@ test('a report can show the circuit, the whole drawing, a beat, or one annotated
   assert.equal(resolveReportTarget(circuit, 'beat 2'), null);
 });
 
-test('the notes place numbered figures, refer to them, and link a mention to the first figure that shows it', () => {
+test('the notes place numbered figures and tables, refer to them, and link a mention to the first figure that shows it', () => {
   const circuit = divider();
   circuit.notes = [
     '# Divider',
@@ -51,26 +51,29 @@ test('the notes place numbered figures, refer to them, and link a mention to the
     '```',
   ].join('\n');
   const report = buildReport(circuit, { name: 'divider' });
-  assert.deepEqual(report.figures.map((f) => [f.number, f.name, f.kind]), [[1, 'circuit', 'circuit'], [2, 'F1', 'figure']]);
+  // The analysis's equations are a table, numbered as tables are.
+  assert.deepEqual(report.figures.map((f) => [f.number, f.name, f.kind, !!f.table]), [[1, 'circuit', 'circuit', false], [1, 'F1', 'figure', true]]);
   const { html } = report;
   // The notes' own heading titles it.
   assert.match(html, /<h1>Divider<\/h1>/);
   assert.doesNotMatch(html, /<h1>divider<\/h1>/);
-  assert.match(html, /<a href="#fig-2" class="note-figure-ref" data-figure="F1">Fig\.\u00a02<\/a>/);
+  assert.match(html, /<a href="#table-1" class="note-figure-ref" data-figure="F1">Table\u00a01<\/a>/);
   assert.match(html, /<a href="#fig-1" class="note-figure-ref" data-figure="circuit">Fig\.\u00a01<\/a>/);
   assert.match(html, /<a class="mention" href="#fig-1">R<sub>1<\/sub><\/a>|<a class="mention" href="#fig-1">R1<\/a>/);
   assert.match(html, /<figcaption><span class="figure-number">Fig\. 1\.<\/span> The divider, <math/);
   assert.match(html, /Inline !\[\[F1\]\] stays text\./);
   assert.match(html, /<pre><code>!\[\[drawing\]\]<\/code><\/pre>/);
   assert.deepEqual(report.warnings, ['[[#nothing]]: no figure of the notes shows it.']);
-  // The circuit figure leaves the analysis's table out; the table figure is the table alone.
-  const [circuitSvg, tableSvg] = svgs(html).map((figure) => figure.svg);
-  assert.ok(circuitSvg && tableSvg);
-  const circuitFigure = html.slice(html.indexOf('id="fig-1"'), html.indexOf('id="fig-2"'));
+  // The circuit figure leaves the analysis's table out; the table is set as
+  // one, plain (equations), its caption above it, no picture.
+  const circuitFigure = html.slice(html.indexOf('id="fig-1"'), html.indexOf('id="table-1"'));
   assert.doesNotMatch(circuitFigure, /Gain/);
   assert.match(circuitFigure, /data-ref="R1"/);
-  const tableFigure = html.slice(html.indexOf('id="fig-2"'));
-  assert.doesNotMatch(tableFigure.slice(0, tableFigure.indexOf('</figure>')), /data-ref="R1"/);
+  const tableFigure = html.slice(html.indexOf('<figure id="table-1"'));
+  const table = tableFigure.slice(0, tableFigure.indexOf('</figure>'));
+  assert.match(table, /^<figure id="table-1" class="table-figure"><figcaption><span class="figure-number">Table 1\.<\/span> The gain\.<\/figcaption><table class="report-table plain">/);
+  assert.match(table, /<td style="text-align:right"><math[^>]*display="inline"[\s\S]*Gain[\s\S]*<\/td><td style="text-align:left"><math/);
+  assert.doesNotMatch(table, /<svg|data-ref/);
   // A printable, self-contained page.
   assert.match(html, /^<!doctype html>/);
   assert.match(html, /@page \{\n  size: A4; margin: 70\.87pt/);
@@ -235,9 +238,11 @@ test('embeds and figure references are neither design links nor broken in the no
   assert.deepEqual(noteFigures('![[circuit|A]]\n\n```\n![[drawing]]\n```\n> ![[F1]]').map((f) => [f.number, f.name, f.caption]), [[1, 'circuit', 'A'], [2, 'F1', '']]);
   const circuit = divider();
   const html = renderNotes('See [[#F1]].\n\n![[F1|The gain.]]\n\n![[F5]]', { figure: (name) => resolveReportTarget(circuit, name) });
-  assert.match(html, /<a href="#fig-1" class="note-figure-ref" data-figure="F1">Fig\.\u00a01<\/a>/);
-  assert.match(html, /<div id="fig-1" class="note-figure" data-figure="F1"><span class="note-figure-number">Fig\. 1<\/span> <span class="note-figure-name">F1<\/span><span class="note-figure-caption">The gain\.<\/span><\/div>/);
-  assert.match(html, /class="note-figure broken" data-figure="F5"/);
+  // The equations are a table, numbered apart from the figures.
+  assert.match(html, /<a href="#table-1" class="note-figure-ref" data-figure="F1">Table\u00a01<\/a>/);
+  assert.match(html, /<div id="table-1" class="note-figure" data-figure="F1"><span class="note-figure-number">Table 1<\/span> <span class="note-figure-name">F1<\/span><span class="note-figure-caption">The gain\.<\/span><\/div>/);
+  assert.match(html, /<div id="fig-1" class="note-figure broken" data-figure="F5"[^>]*><span class="note-figure-number">Fig\. 1<\/span>/);
+  assert.deepEqual(noteFigures('![[T1]]\n\n![[circuit]]\n\n![[T2]]', { isTable: (name) => name.startsWith('T') }).map((f) => [f.number, f.name, !!f.table]), [[1, 'T1', true], [1, 'circuit', false], [2, 'T2', true]]);
 });
 
 test('completion offers what a figure can show after ![[ and [[#', () => {
