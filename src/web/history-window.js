@@ -200,7 +200,7 @@ function openMenu(entry, ev) {
   if (!menu) return;
   if (entry.pinned) {
     appendContextItem(menu, 'Rename checkpoint…', () => { form = { id: entry.id }; renderList(); });
-    appendContextItem(menu, 'Unpin (a save point again)', () => void unpin(entry));
+    appendContextItem(menu, 'Unpin', () => void unpin(entry));
   } else {
     appendContextItem(menu, 'Pin as checkpoint…', () => { form = { id: entry.id }; renderList(); });
   }

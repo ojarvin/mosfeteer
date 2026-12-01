@@ -611,7 +611,7 @@ function appendComponentAttributes(submenu, component) {
     appendContextSubmenu(submenu, 'Device capacitances', (capMenu) => {
       appendContextItem(capMenu, 'Include C_gs and C_gd', () => applyComponentAnalysis(component, { parasitics: 'include' }, (candidate) => SMALL_SIGNAL_TRANSISTOR_TYPES.has(candidate.type)), analysisChoiceState(transistorTargets, (candidate) => candidate.analysis?.parasitics, 'include'));
       appendContextItem(capMenu, 'Omit device capacitances', () => applyComponentAnalysis(component, { parasitics: 'omit' }, (candidate) => SMALL_SIGNAL_TRANSISTOR_TYPES.has(candidate.type)), analysisChoiceState(transistorTargets, (candidate) => candidate.analysis?.parasitics, 'omit'));
-      appendContextItem(capMenu, 'Follow the analysis form', () => applyComponentAnalysis(component, { parasitics: null }, (candidate) => SMALL_SIGNAL_TRANSISTOR_TYPES.has(candidate.type)), {
+      appendContextItem(capMenu, 'Use the analysis window setting', () => applyComponentAnalysis(component, { parasitics: null }, (candidate) => SMALL_SIGNAL_TRANSISTOR_TYPES.has(candidate.type)), {
         disabled: !transistorTargets.some((candidate) => candidate.analysis?.parasitics),
       });
     });
@@ -996,7 +996,7 @@ function appendContextActions(menu, target) {
   }
   if (target.kind !== 'net' && target.kind !== 'wire') {
     appendContextItem(group, 'Move', () => activateMove('connected'), { shortcut: 'm' });
-    appendContextItem(group, 'Detached move', () => activateMove('detached'), { shortcut: 'Shift+M' });
+    appendContextItem(group, 'Move without wires', () => activateMove('detached'), { shortcut: 'Shift+M' });
     appendContextItem(group, 'Copy', activateCopy, { shortcut: 'c' });
     appendContextItem(group, 'Copy as image', copyAsImage, { shortcut: 'Ctrl/Cmd+Shift+C' });
     appendContextItem(group, 'Bring to front', () => restackSelected('front'), { shortcut: 'Shift+↑' });
