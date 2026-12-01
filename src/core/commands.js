@@ -619,7 +619,7 @@ export function commandHelp() {
     '  annotation vertex-rm ID N      - remove vertex N (from 0) of a line or arrow',
     '  annotation bend ID X Y         - bend a two-point line or arrow through X Y at its middle (on the line: straight)',
     '  annotation bend ID off         - straighten a bent line or arrow',
-    '  annotation plotcolors PLOT on|off - a plot\'s traces in their colors, or in black told apart by dash (a new plot\'s)',
+    '  annotation plotcolors PLOT on|off - a plot\'s traces in their colors (a new plot\'s), or in black told apart by dash',
     '  annotation dataplot FILE [--x COL,COL|row] [--y COL,COL] [--skip N] [--every N] [--sep tab|semicolon|comma|space] [--decimal point|comma] [--no-header] [--xscale log|linear] [--yscale log|linear] [--at X Y | --into PLOT [--hz] [--ratio]]',
     '                                   - plot a CSV file\'s columns (by number or name; each y against the nearest x before it), or add them to a plot (an analysis\'s too; --hz: x in Hz, --ratio: a magnitude ratio, on a response; --every N: one row in N, every row by default); unset options are guessed. The file is read, never kept',
     '  annotation plotcsv PLOT [--traces N,N] [--sep comma|semicolon|tab] [--decimal point|comma] - any plot\'s numbers as CSV text (traces from 1)',

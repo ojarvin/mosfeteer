@@ -521,7 +521,7 @@ describe('signal-flow analysis and plots', { skip: browserSkip() }, () => {
     assert.equal(await h.evaluate(`${rest}.hidden`), false);
   });
 
-  test('an annotated graph is drawn in black with its legend past the line samples; its menu\'s Colored traces brings the colors back', async () => {
+  test('an annotated graph is drawn in its colors, its legend against the box; Colored traces off draws it in black, the legend past the line samples', async () => {
     await openAnalysis('modulator');
     await derive();
     await h.evaluate(`${h.module('editor-state.js')}.then((m) => { const c = m.editor.circuit; for (const l of [...c.labels.values()]) if (l.plot) c.removeLabel(l.id); })`);
@@ -529,9 +529,9 @@ describe('signal-flow analysis and plots', { skip: browserSkip() }, () => {
     const plot = `${h.module('editor-state.js')}.then((m) => { const c = m.editor.circuit; const box = [...c.labels.values()].find((l) => l.plot); return box && { id: box.id, black: !!box.style.blackTraces, right: box.bbox().x + box.bbox().w, legend: c.plotLegend(box).map((l) => l.bbox().x) }; })`;
     await h.until(`${plot}.then((p) => !!p && p.legend.length > 0)`);
     const placed = await h.evaluate(plot);
-    assert.equal(placed.black, true, 'a new graph is in black');
-    assert.ok(placed.legend.every((x) => x >= placed.right + 3 * 40 - 1), `legend past the samples' room: ${JSON.stringify(placed)}`);
-    if (placed.legend.length > 1) await h.until(`document.querySelectorAll('#canvas .plot-legend-sample').length === ${placed.legend.length}`);
+    assert.equal(placed.black, false, 'a new graph is in its colors');
+    assert.ok(placed.legend.every((x) => x >= placed.right - 1 && x < placed.right + 3 * 40), `legend against the box: ${JSON.stringify(placed)}`);
+    assert.equal(await h.evaluate(`document.querySelectorAll('#canvas .plot-legend-sample').length`), 0);
     // Its context menu, on the plot.
     await h.evaluate(`Promise.all([${h.module('editor-state.js')}, ${h.module('canvas-view.js')}, ${h.module('context-menu.js')}]).then(([s, v, menu]) => {
       const b = s.editor.circuit.labels.get(${JSON.stringify(placed.id)}).bbox();
@@ -540,10 +540,10 @@ describe('signal-flow analysis and plots', { skip: browserSkip() }, () => {
     })`);
     await h.until(`[...document.querySelectorAll('.component-context-menu:not([hidden]) button')].some((b) => b.textContent.startsWith('Colored traces'))`);
     await h.evaluate(`[...document.querySelectorAll('.component-context-menu:not([hidden]) button')].find((b) => b.textContent.startsWith('Colored traces')).click()`);
-    await h.until(`${plot}.then((p) => !p.black)`);
-    const colored = await h.evaluate(plot);
-    assert.deepEqual(colored.legend, placed.legend.map((x) => x - 3 * 40), 'the legend back against the box');
-    await h.until(`!document.querySelector('#canvas .plot-legend-sample')`);
+    await h.until(`${plot}.then((p) => p.black)`);
+    const black = await h.evaluate(plot);
+    assert.deepEqual(black.legend, placed.legend.map((x) => x + 3 * 40), 'the legend past the line samples');
+    if (placed.legend.length > 1) await h.until(`document.querySelectorAll('#canvas .plot-legend-sample').length === ${placed.legend.length}`);
   });
 
   test('Colored traces on one of the plots selected colors them all', async () => {
@@ -552,11 +552,12 @@ describe('signal-flow analysis and plots', { skip: browserSkip() }, () => {
     await h.evaluate(`${h.module('editor-state.js')}.then((m) => { const c = m.editor.circuit; for (const l of [...c.labels.values()]) if (l.plot) c.removeLabel(l.id); })`);
     await annotate('Graph');
     await h.until(`${h.module('editor-state.js')}.then((m) => [...m.editor.circuit.labels.values()].some((l) => l.plot))`);
-    // A second plot in black beside it; both selected.
+    // Both in black, a second plot beside it; both selected.
     const ids = await h.evaluate(`Promise.all([${h.module('editor-state.js')}, ${h.module('main.js')}]).then(([s, main]) => {
       const c = s.editor.circuit;
       const first = [...c.labels.values()].find((l) => l.plot);
       const b = first.bbox();
+      first.style = { ...first.style, blackTraces: true };
       const second = c.addAnnotation('box', { x: b.x, y: b.y + b.h + 400, end: { x: b.x + b.w, y: b.y + 2 * b.h + 400 }, plot: first.plot, style: { lineStyle: 'solid', blackTraces: true } });
       main.setLabelSelection([first.id, second.id]);
       main.render();

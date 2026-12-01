@@ -108,7 +108,7 @@ describe('plot panes', { skip: browserSkip() }, () => {
     await h.until(`${where}.then((w) => w.measured)`);
     await h.settle();
     const { right, left } = await h.evaluate(where);
-    assert.ok(left > right && left < right + 400, `legend at ${left}, the plot ends at ${right}`);
+    assert.ok(left >= right - 1 && left < right + 400, `legend at ${left}, the plot ends at ${right}`);
   });
 
   test('More → Waveform plot places an expression\'s plot; Add expression samples it as stems; a picked trace moves by Alt+arrows', async () => {

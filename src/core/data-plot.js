@@ -109,8 +109,8 @@ export function dataPlotFromText(text, { file = '', x, y, xscale, yscale, every 
 
 /**
  * Put `plot` on the drawing: a box packed clear of what is there
- * (figures.js) or at `at` (its top-left corner), drawn in black as a new
- * plot is, its legend beside it (its labels TeX in the math font with
+ * (figures.js) or at `at` (its top-left corner), its traces in their
+ * colors as a new plot's are, its legend beside it (its labels TeX in the math font with
  * `math`). Returns `{ box, legend }`; the browser
  * stacks the legend again once it has measured it.
  */
@@ -120,7 +120,7 @@ export function placeDataPlot(circuit, plot, { at = null, math = false } = {}) {
   const spot = at || placeFigure(circuit, 'plot', { size: { w: (size.w + 6) * GRID, h: size.h * GRID } });
   const x = snap(spot.x);
   const y = snap(spot.y);
-  const box = circuit.addAnnotation('box', { x, y, end: { x: x + size.w * GRID, y: y + size.h * GRID }, plot, style: { lineStyle: 'solid', blackTraces: true }, figure });
+  const box = circuit.addAnnotation('box', { x, y, end: { x: x + size.w * GRID, y: y + size.h * GRID }, plot, style: { lineStyle: 'solid' }, figure });
   if (!at) settlePlaced(circuit, figure.id);
   const legend = writeLegend(circuit, box, box.plot.traces, null, { math });
   return { box, legend };
@@ -152,9 +152,9 @@ export function writePlot(circuit, target, plot, shown, { identity = null } = {}
     // beside it about as wide as a third of the box.
     const size = plotBoxSize(plot);
     const spot = placeFigure(circuit, 'plot', { size: { w: (size.w + 6) * GRID, h: size.h * GRID } });
-    // The legend beside the box, past the room its line samples take (a
-    // new plot draws in black): its labels keep their own inset.
-    left = spot.x + size.w * GRID + PLOT_LEGEND_SAMPLE_ROOM;
+    // The legend beside the box (a new plot draws in its colors, without
+    // line samples): its labels keep their own inset.
+    left = spot.x + size.w * GRID;
     top = spot.y;
   }
   const ids = [];
@@ -177,8 +177,8 @@ export function writePlot(circuit, target, plot, shown, { identity = null } = {}
     for (const label of circuit.plotLegend(target)) circuit.removeLabel(label.id);
   } else {
     const size = plotBoxSize(plot);
-    const x = left - size.w * GRID - PLOT_LEGEND_SAMPLE_ROOM;
-    box = circuit.addAnnotation('box', { x, y: top, end: { x: x + size.w * GRID, y: top + size.h * GRID }, plot, style: { lineStyle: 'solid', blackTraces: true }, ...(figure ? { figure } : {}) });
+    const x = left - size.w * GRID;
+    box = circuit.addAnnotation('box', { x, y: top, end: { x: x + size.w * GRID, y: top + size.h * GRID }, plot, style: { lineStyle: 'solid' }, ...(figure ? { figure } : {}) });
     if (figure) settlePlaced(circuit, figure.id);
   }
   let y = top;
@@ -201,11 +201,11 @@ export function writePlot(circuit, target, plot, shown, { identity = null } = {}
 }
 
 /** A legend for `traces` beside `box`, one label under another, past the
- *  room the line samples take in black. `math`: whether the labels are
+ *  room the line samples take when it is in black. `math`: whether the labels are
  *  TeX, or how many of the first ones are. */
 function writeLegend(circuit, box, traces, at = null, { math = false } = {}) {
   const frame = box.bbox();
-  const left = at?.x ?? frame.x + frame.w + PLOT_LEGEND_SAMPLE_ROOM;
+  const left = at?.x ?? frame.x + frame.w + (box.style?.blackTraces ? PLOT_LEGEND_SAMPLE_ROOM : 0);
   let top = at?.y ?? frame.y;
   return traces.map((trace, i) => {
     // A label of TeX (`math`: a sweep's) in the math font, as an analysis plot's.
@@ -467,7 +467,7 @@ export function setPlotTracesShown(circuit, box, shown) {
   const frame = box.bbox();
   const at = legend.length
     ? { x: Math.min(...legend.map((l) => l.bbox().x)), y: Math.min(...legend.map((l) => l.bbox().y)) }
-    : { x: frame.x + frame.w + PLOT_LEGEND_SAMPLE_ROOM, y: frame.y };
+    : { x: frame.x + frame.w + (box.style?.blackTraces ? PLOT_LEGEND_SAMPLE_ROOM : 0), y: frame.y };
   for (const label of entries) circuit.removeLabel(label.id);
   box.plot = normalizePlot({ ...plot, traces: next });
   // In the legend's order: the curves, then the spectra behind them.

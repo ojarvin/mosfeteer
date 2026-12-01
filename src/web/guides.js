@@ -472,7 +472,7 @@ export const GUIDES = Object.freeze([
         title: 'On the drawing',
         items: [
           'Right-click the plot and choose **Export data…** to copy or save its traces as a CSV file.',
-          'Right-click the plot and untick **Colored traces** to draw its traces in black, told apart by dash, as a paper figure has them.',
+          'A new plot draws its traces in their colors. Right-click the plot and untick **Colored traces** to draw them in black, told apart by dash, as a paper figure has them.',
           'In a report, a plot\'s box is four fifths of the page guide\'s width, its text the guide\'s size, and its legend may reach to the edge of the text.',
         ],
       },

@@ -30,7 +30,9 @@ test('dataplot plots a file\'s columns as a figure with its legend, keeping the 
   assert.deepEqual(box.plot.x, { label: 'Time (s)', scale: 'linear' });
   assert.deepEqual(box.plot.traces.map((t) => t.label), ['CH1 (V)', 'CH2 (V)']);
   assert.deepEqual(circuit.plotLegend(box).map((l) => l.text), ['CH1 (V)', 'CH2 (V)']);
-  assert.equal(box.style.blackTraces, true);
+  // In its colors, the legend right beside the box (no line samples).
+  assert.equal(box.style.blackTraces, undefined);
+  assert.ok(Math.min(...circuit.plotLegend(box).map((l) => l.bbox().x)) - (box.bbox().x + box.bbox().w) < 40);
   assert.deepEqual([box.bbox().w, box.bbox().h], [20 * 40, 12 * 40]);
   assert.deepEqual(listFigures(circuit).map((f) => [f.kind, f.source]), [['plot', 'data']]);
   const saved = JSON.stringify(circuit.toJSON());

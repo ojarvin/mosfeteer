@@ -403,7 +403,8 @@ the last sweep there measured shows at once. Cancel or Stop leaves the
 plot as it was. The plot and the Sweep view never change each other's
 settings.
 
-A new plot is drawn in black (`style.blackTraces`): its traces in its ink,
+A new plot draws its traces in their colors, its legend right beside the
+box. In black (`style.blackTraces`, **Colored traces** off): its traces in its ink,
 told apart by dash (solid, dashed, dash-dot, dotted, then around again),
 its legend in its ink with each curve's line before it (a lone curve's
 too), in the room (`PLOT_LEGEND_SAMPLE_ROOM`) left between the box and the
@@ -411,7 +412,7 @@ legend. A simulated spectrum has its entry after the curves', its line
 gray; its SNDR stays in the window, never on the drawing. A plot from
 before may keep an SNDR note past its curves' entries
 (`Circuit#plotLegendCurves`), with no line, until it is updated. A plot
-from before black traces has no flag and keeps its colors. **Colored
+keeps its setting through updates. **Colored
 traces** in a plot's context menu (`annotation plotcolors PLOT on|off`)
 switches it, moving the curves' entries by that room. Every annotated plot titles its axes
 outside the frame -- the x axis's under its numbers, the y axis's turned up
