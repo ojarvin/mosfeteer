@@ -24,12 +24,13 @@ export function mathItalic(ch) {
 const ITALIC = /[\u{1D434}-\u{1D467}\u{1D6FC}-\u{1D714}ℎ]/u;
 const HAIR = ' ';
 
-/** `text` with its lone letters in math italic and its minus signs true. A
+/** `text` with its lone letters in math italic (but one right after a
+ *  number: a prefix or unit, 200n, 2.2k) and its minus signs true. A
  *  bar or closing parenthesis against an italic letter is kept off it by a
  *  hair space, as TeX's italic correction keeps |T| from touching. */
 export function mathText(text) {
   return String(text)
-    .replace(/[A-Za-zα-ω]+/g, (word) => (word.length === 1 ? mathItalic(word) : word))
+    .replace(/[A-Za-zα-ω]+/g, (word, at, all) => (word.length === 1 && !/[\d.]/.test(all[at - 1] || '') ? mathItalic(word) : word))
     .replace(/(^|[\s(=])-(?=[\d.∞])/g, '$1−')
     .replace(new RegExp(`(${ITALIC.source})(?=[|)])`, 'gu'), `$1${HAIR}`)
     .replace(new RegExp(`\\|(?=${ITALIC.source})`, 'gu'), `|${HAIR}`);

@@ -376,5 +376,53 @@ describe('data plot', { skip: browserSkip() }, () => {
     await h.evaluate(`${button('.data-plot-dialog', 'Cancel')}.click()`);
     await h.until(`!document.querySelector('.data-plot-dialog')`);
   });
+
+  test('several files: read the same way as the first, each trace named after its file; or one dialog each, added to the plot', async () => {
+    const corner = (k) => ['time,v(out),v(in)', ...[0, 1, 2, 3].map((i) => `${i},${k * i * i},${-i}`)].join('\n');
+    const pick = (names) => h.evaluate(`(() => {
+      const click = HTMLInputElement.prototype.click;
+      HTMLInputElement.prototype.click = function () {
+        if (this.type !== 'file') return click.call(this);
+        HTMLInputElement.prototype.click = click;
+        if (!this.multiple) throw new Error('one file only');
+        const files = new DataTransfer();
+        for (const [name, text] of ${JSON.stringify(names.map((n, i) => [n, corner(i + 1)]))}) files.items.add(new File([text], name, { type: 'text/csv' }));
+        this.files = files.files;
+        this.dispatchEvent(new Event('change'));
+      };
+    })()`);
+    const boxes = `${h.module('editor-state.js')}.then((m) => [...m.editor.circuit.labels.values()].filter((l) => l.plot).length)`;
+    const count = await h.evaluate(boxes);
+    await pick(['tt.csv', 'ff.csv', 'ss.csv']);
+    await h.evaluate(`document.getElementById('btn-data-plot').click()`);
+    await h.until(`!!document.querySelector('.data-plot-dialog .plot-view svg path')`);
+    assert.equal(await h.evaluate(`document.querySelector('.data-plot-dialog h2').textContent`), 'Data plot from tt.csv and 2 more files');
+    const names = () => h.evaluate(`[...document.querySelectorAll('.data-plot-dialog .data-plot-traces input[aria-label="Trace name"]')].map((f) => f.value)`);
+    // Two Y columns of each: named file: column.
+    assert.deepEqual(await names(), ['tt: v(out)', 'tt: v(in)', 'ff: v(out)', 'ff: v(in)', 'ss: v(out)', 'ss: v(in)']);
+    // One: named after the file.
+    await h.evaluate(`(() => { const c = document.querySelector('.data-plot-dialog [data-column="2"]'); c.checked = false; c.dispatchEvent(new Event('change')); })()`);
+    assert.deepEqual(await names(), ['tt', 'ff', 'ss']);
+    assert.equal(await h.evaluate(`document.querySelector('.data-plot-dialog .field-hint[aria-live]').textContent`), '3 traces from 3 files, 12 points from 12 rows.');
+    await h.evaluate(`${button('.data-plot-dialog', 'Place')}.click()`);
+    await h.until(`!document.querySelector('.data-plot-dialog')`);
+    const placed = await editor(`(() => { const box = [...editor.circuit.labels.values()].filter((l) => l.plot).at(-1); return { file: box.plot.file, traces: box.plot.traces.map((t) => [t.label, t.points[2][1]]) }; })()`);
+    assert.deepEqual(placed, { file: 'tt.csv, ff.csv, ss.csv', traces: [['tt', 4], ['ff', 8], ['ss', 12]] });
+    assert.equal(await h.evaluate(boxes), count + 1);
+    // Unticked: a dialog each, the second and third added to the plot the first placed.
+    await pick(['tt.csv', 'ff.csv']);
+    await h.evaluate(`document.getElementById('btn-data-plot').click()`);
+    await h.until(`!!document.querySelector('.data-plot-dialog .data-plot-together input')`);
+    await h.evaluate(`(() => { const box = document.querySelector('.data-plot-dialog .data-plot-together input'); box.checked = false; box.dispatchEvent(new Event('change')); })()`);
+    assert.equal(await h.evaluate(`document.querySelector('.data-plot-dialog h2').textContent`), 'Data plot from tt.csv (1 of 2)');
+    assert.deepEqual(await names(), ['v(out)', 'v(in)']);
+    await h.evaluate(`${button('.data-plot-dialog', 'Place')}.click()`);
+    await h.until(`document.querySelector('.data-plot-dialog h2')?.textContent === 'Add ff.csv to the plot (2 of 2)'`);
+    await h.evaluate(`${button('.data-plot-dialog', 'Add to plot')}.click()`);
+    await h.until(`!document.querySelector('.data-plot-dialog')`);
+    const second = await editor(`(() => { const box = [...editor.circuit.labels.values()].filter((l) => l.plot).at(-1); return { file: box.plot.file, traces: box.plot.traces.map((t) => t.label) }; })()`);
+    assert.deepEqual(second, { file: 'tt.csv, ff.csv', traces: ['v(out)', 'v(in)', 'v(out)', 'v(in)'] });
+    assert.equal(await h.evaluate(boxes), count + 2);
+  });
 });
 

@@ -43,23 +43,26 @@ const SEPARATORS = [[',', 'Comma'], [';', 'Semicolon'], ['\t', 'Tab'], [' ', 'Sp
 /** The files a data plot reads, by name. */
 const DATA_FILE = /\.(csv|tsv|txt|dat|prn)$/i;
 
-/** Open the dialog on `file`: `target` a data plot to read it into,
- *  `mode` 'add' to add its traces there rather than replace them. */
-async function readDataFile(file, target = null, mode = 'replace') {
-  if (file.size > MAX_FILE_BYTES) {
-    logLine(`${file.name} is ${Math.round(file.size / 1e6)} MB; a data plot reads up to ${MAX_FILE_BYTES / 1e6} MB`, 'error');
+/** Open the dialog on `files` (the first, the others read with it or
+ *  after it): `target` a data plot to read them into, `mode` 'add' to add
+ *  their traces there rather than replace them. */
+async function readDataFiles(files, target = null, mode = 'replace') {
+  const big = files.find((file) => file.size > MAX_FILE_BYTES);
+  if (big) {
+    logLine(`${big.name} is ${Math.round(big.size / 1e6)} MB; a data plot reads up to ${MAX_FILE_BYTES / 1e6} MB`, 'error');
     return;
   }
-  openDataPlotDialog(await file.text(), file.name, target, { mode });
+  const read = await Promise.all(files.map(async (file) => ({ name: file.name, text: await file.text() })));
+  openDataPlotDialog(read[0].text, read[0].name, target, { mode, more: read.slice(1) });
 }
 
-/** Ask for a file, then open the dialog on it (readDataFile's `target` and `mode`). */
+/** Ask for files, then open the dialog on them (readDataFiles' `target` and `mode`). */
 export function chooseDataFile(target = null, mode = 'replace') {
-  const input = el('input', { type: 'file', accept: '.csv,.tsv,.txt,.dat,.prn,text/csv,text/plain', hidden: true });
+  const input = el('input', { type: 'file', accept: '.csv,.tsv,.txt,.dat,.prn,text/csv,text/plain', multiple: true, hidden: true });
   input.addEventListener('change', () => {
-    const file = input.files?.[0];
+    const files = [...(input.files || [])];
     input.remove();
-    if (file) void readDataFile(file, target, mode);
+    if (files.length) void readDataFiles(files, target, mode);
   }, { once: true });
   document.body.append(input);
   input.click();
@@ -78,9 +81,8 @@ function dropDataFile(ev) {
     const box = label.bbox();
     return at.x >= box.x && at.x <= box.x + box.w && at.y >= box.y && at.y <= box.y + box.h;
   }) || null;
-  if (files.length > 1) logLine(`reading ${files[0].name}: drop one file at a time`);
   settingsOpen?.close();
-  void readDataFile(files[0], onto, 'add');
+  void readDataFiles(files, onto, 'add');
 }
 
 const SCALES = [['linear', 'Linear'], ['log', 'Log']];
@@ -670,10 +672,16 @@ const analysisBase = ({ extra: _extra, view: _view, ...rest }) => rest;
 const editedTraces = (plot) => (plot.kind === 'data' ? plot.traces : plot.extra || [])
   .map((trace, index) => ({ index, label: trace.label, color: trace.color, points: trace.points, removed: false, ...(trace.draw ? { draw: trace.draw } : {}), ...(trace.expr ? { expr: trace.expr } : {}) }));
 
-/** The dialog on `text` (the file `name`): Place puts its plot on the
- *  drawing, or into `target` -- its traces replaced, or with `mode` 'add'
- *  the file's added to them (the plot's own shown with them, to edit too). */
-export function openDataPlotDialog(text, name, target = null, { mode = 'replace' } = {}) {
+/**
+ * The dialog on `text` (the file `name`): Place puts its plot on the
+ * drawing, or into `target` -- its traces replaced, or with `mode` 'add'
+ * the file's added to them (the plot's own shown with them, to edit too).
+ * `more` are other files ({ name, text }): read the same way as this one
+ * (its separator, rows, and columns by name), each trace named after its
+ * file; or, that box unticked, each in a dialog of its own after this
+ * one, adding to the plot (`count` files in all, this the `at`th).
+ */
+export function openDataPlotDialog(text, name, target = null, { mode = 'replace', more = [], count = more.length + 1, at = 1 } = {}) {
   const adding = mode === 'add' && takesFileTraces(target);
   // An analysis plot takes the file's traces in its own units.
   const analysis = adding && target.plot.kind !== 'data';
@@ -683,15 +691,43 @@ export function openDataPlotDialog(text, name, target = null, { mode = 'replace'
   const own = adding ? editedTraces(target.plot) : [];
   const most = analysis ? MAX_PLOT_EXTRA : MAX_DATA_TRACES;
   const room = () => most - own.filter((t) => !t.removed).length;
+  // The other files read the same way, while there is room for a trace of each.
+  let together = more.length > 0 && more.length + 1 <= room();
+  const files = () => (together ? more.length + 1 : 1);
+  // The traces one file may have.
+  const perFile = () => Math.floor(room() / files());
   let options = {};
   let table = readTable(text);
   // The x columns (none: the row number), each y read against the nearest before it.
   let xs = [...table.xs];
-  let y = table.y.slice(0, room());
+  let y = table.y.slice(0, perFile());
   const dataRows = () => table.rows.length - table.skip;
+  // The other files, read as this one is now.
+  let othersRead = { key: null, files: [] };
+  const others = () => {
+    if (!together) return [];
+    const reading = { separator: table.separator, decimal: table.decimal, skip: table.skip, header: table.header };
+    const key = JSON.stringify(reading);
+    if (othersRead.key !== key) othersRead = { key, files: more.map((file) => ({ ...file, table: readTable(file.text, reading) })) };
+    return othersRead.files;
+  };
+  /** This file's column c in `other` (a table): the same name (its same
+   *  occurrence: the second `time` the second), or without names the same
+   *  place; -1 when it has none. */
+  const sameColumn = (other, c) => {
+    if (!table.header) return c < other.names.length ? c : -1;
+    const nth = table.names.slice(0, c).filter((n) => n === table.names[c]).length;
+    return other.names.map((n, k) => (n === table.names[c] ? k : -1)).filter((k) => k >= 0)[nth] ?? -1;
+  };
+  const stem = (file) => file.replace(/\.[^.]+$/, '');
+  // Read together, a trace is named after its file (and its column, for several).
+  const traceName = (file, c) => (!together ? table.names[c] : y.length === 1 ? stem(file) : `${stem(file)}: ${table.names[c]}`);
+  // The other files' traces taken off in the list, and their columns missing.
+  const dropped = new Set();
+  let missing = [];
   // The plot's own points, kept beside the file's.
   const keptPoints = () => own.filter((t) => !t.removed).reduce((sum, t) => sum + t.points.length, 0);
-  const leastEvery = () => leastEveryFor(dataRows(), y.length, keptPoints());
+  const leastEvery = () => leastEveryFor([dataRows(), ...others().map((file) => file.table.rows.length - file.table.skip)], y.length, keptPoints());
   // One row in `asked`: every row unless asked (read again, as the plot
   // was read), but at least the N that keeps the points a plot keeps.
   let asked = target?.plot?.kind === 'data' && !adding ? target.plot.every || 1 : 1;
@@ -705,6 +741,9 @@ export function openDataPlotDialog(text, name, target = null, { mode = 'replace'
   const everyBox = el('div', { class: 'data-plot-every' });
   const status = el('p', { class: 'field-hint', 'aria-live': 'polite' });
   const place = el('button', { type: 'button', class: 'primary-action', text: adding ? 'Add to plot' : target ? 'Read into plot' : 'Place' });
+  const heading = el('h2');
+  // The next file's dialog, opened once this one has closed.
+  let next = null;
   // Read into a plot, it starts from that plot's axes, panes, and zoom.
   if (target?.plot?.kind === 'data') {
     draft.x = { ...target.plot.x };
@@ -719,6 +758,7 @@ export function openDataPlotDialog(text, name, target = null, { mode = 'replace'
     onAxis: (axis) => { edited[axis] = true; },
     onRemove: (trace) => {
       if (trace.index !== undefined) trace.removed = true;
+      else if (typeof trace.column === 'string') dropped.add(trace.column);
       else y = y.filter((c) => c !== trace.column);
       update();
     },
@@ -728,14 +768,30 @@ export function openDataPlotDialog(text, name, target = null, { mode = 'replace'
   /** The traces of the columns picked, each keeping a name or color given it. */
   function update() {
     const before = new Map(draft.traces.filter((t) => t.index === undefined).map((t) => [t.column, t]));
-    const added = y.map((column) => {
-      let [trace] = tableTraces(table, xs, [column], { every: every() });
+    /** Column c of `source` (a table) against its x columns `columns`, as
+     *  the trace `key` named `auto` unless renamed. */
+    const read = (source, columns, c, key, auto) => {
+      let [trace] = tableTraces(source, columns, [c], { every: every() });
       if (trace && analysis) [trace] = inPlotUnits(target.plot, [trace], units);
       if (!trace || trace.points.length < 2) return null;
-      // A trace read again keeps its name, color, look, and subplot.
-      const old = before.get(column);
-      return { column, points: trace.points, label: old ? old.label : trace.label, color: old ? old.color : null, ...(old?.draw ? { draw: old.draw } : {}), ...(old?.pane !== undefined ? { pane: old.pane } : {}) };
-    }).filter(Boolean);
+      // A trace read again keeps its name (if given it), color, look, and subplot.
+      const old = before.get(key);
+      return { column: key, auto, points: trace.points, label: old && old.label !== old.auto ? old.label : auto, color: old ? old.color : null, ...(old?.draw ? { draw: old.draw } : {}), ...(old?.pane !== undefined ? { pane: old.pane } : {}) };
+    };
+    missing = [];
+    const added = [
+      ...y.map((column) => read(table, xs, column, column, traceName(name, column))),
+      // The other files' (keyed `file:column`), their columns found by name.
+      ...others().flatMap((file, i) => {
+        const columns = xs.map((c) => sameColumn(file.table, c)).filter((k) => k >= 0);
+        return y.map((c) => {
+          const k = sameColumn(file.table, c);
+          if (k < 0) { missing.push(`${file.name} has no column ${table.names[c]}`); return null; }
+          const key = `${i + 1}:${c}`;
+          return dropped.has(key) ? null : read(file.table, columns, k, key, traceName(file.name, c));
+        });
+      }),
+    ].filter(Boolean);
     // Clear of the colors the plot uses: an analysis plot's own curves' too.
     const theirs = analysis ? [...(target.plot.traces || []).map((t) => t.color), target.plot.color] : [];
     const taken = new Set([...theirs, ...[...own, ...added].filter((t) => !t.removed).map((t) => t.color)].filter(Boolean));
@@ -766,7 +822,25 @@ export function openDataPlotDialog(text, name, target = null, { mode = 'replace'
     }
     // The file's own traces: a plot added to has its others already.
     const points = added.reduce((sum, trace) => sum + trace.points.length, 0);
-    status.textContent = `${added.length} trace${added.length === 1 ? '' : 's'} from ${name}, ${points} points from ${dataRows()} rows${every() > 1 ? `, one row in ${every()}` : ''}.`;
+    const rows = dataRows() + others().reduce((sum, file) => sum + file.table.rows.length - file.table.skip, 0);
+    status.textContent = `${added.length} trace${added.length === 1 ? '' : 's'} from ${together ? `${files()} files` : name}, ${points} points from ${rows} rows${every() > 1 ? `, one row in ${every()}` : ''}.`;
+  }
+
+  /** The dialog's title: the file, its place among several, or the others with it. */
+  function drawHeading() {
+    const what = together ? `${name} and ${more.length} more file${more.length === 1 ? '' : 's'}` : name;
+    const of = count > 1 && !together ? ` (${at} of ${count})` : '';
+    heading.textContent = `${adding ? `Add ${what} to the plot` : target ? `Read ${what} into the plot` : `Data plot from ${what}`}${of}`;
+  }
+
+  /** The other files read with this one (`on`), or each in a dialog after it. */
+  function setTogether(on) {
+    together = on;
+    y = y.slice(0, perFile());
+    // Their traces go or come, and names follow.
+    draft.traces = draft.traces.filter((t) => typeof t.column !== 'string');
+    drawHeading();
+    update();
   }
 
   const reread = (change) => {
@@ -776,7 +850,7 @@ export function openDataPlotDialog(text, name, target = null, { mode = 'replace'
     // A new reading of the columns starts their choice over.
     if (before.names.length !== table.names.length || before.skip !== table.skip) {
       xs = [...table.xs];
-      y = table.y.slice(0, room());
+      y = table.y.slice(0, perFile());
       draft.traces = own;
       if (!edited.x) draft.x.scale = table.scale.x;
       if (!edited.y) draft.y.scale = table.scale.y;
@@ -840,9 +914,10 @@ export function openDataPlotDialog(text, name, target = null, { mode = 'replace'
    *  cannot be ticked says why. */
   function drawColumns() {
     const numeric = new Set(table.numeric);
-    const full = y.length >= room();
-    const fullText = adding && own.length ? `The plot has ${own.filter((t) => !t.removed).length} traces and draws ${most} at most.` : `A plot draws ${most} traces at most.`;
-    const yAll = () => table.numeric.filter((c) => !xs.includes(c)).slice(0, room());
+    const full = y.length >= perFile();
+    const fullText = together ? `A plot draws ${most} traces at most: ${perFile()} of each of the ${files()} files.`
+      : adding && own.length ? `The plot has ${own.filter((t) => !t.removed).length} traces and draws ${most} at most.` : `A plot draws ${most} traces at most.`;
+    const yAll = () => table.numeric.filter((c) => !xs.includes(c)).slice(0, perFile());
     const setX = (c, on) => {
       xs = on ? [...xs, c].sort((a, b) => a - b) : xs.filter((k) => k !== c);
       if (on) y = y.filter((k) => k !== c);
@@ -870,7 +945,14 @@ export function openDataPlotDialog(text, name, target = null, { mode = 'replace'
       ...(!xs.length ? ['With no X column, each Y column is plotted against the row number.'] : []),
       // Columns left that cannot be ticked.
       ...(full && table.numeric.some((c) => !xs.includes(c) && !y.includes(c)) ? [fullText] : []),
+      ...missing,
     ];
+    // Several files: read with this one, or each after it.
+    const others = more.length + 1 > room() ? `A plot draws ${most} traces at most: the files are read one after another.` : more.map((file) => file.name).join(', ');
+    const togetherBox = more.length ? [el('label', { class: 'data-plot-check data-plot-together', title: others }, [
+      el('input', { type: 'checkbox', checked: together, disabled: more.length + 1 > room(), onchange: (ev) => setTogether(ev.target.checked) }),
+      ` Read the other ${more.length === 1 ? 'file' : `${more.length} files`} the same way`,
+    ])] : [];
     columns.replaceChildren(
       el('div', { class: 'data-plot-pick-bar' }, [
         el('span', { class: 'data-plot-pick-heading', text: 'Columns' }),
@@ -884,6 +966,7 @@ export function openDataPlotDialog(text, name, target = null, { mode = 'replace'
         ...rows,
       ]),
       ...hints.map((text) => el('p', { class: 'field-hint data-plot-pick-hint', text })),
+      ...togetherBox,
       // A response plot's units: the file's are read into them.
       ...(unitChoices.x.length || unitChoices.y.length ? [el('div', { class: 'data-plot-columns' }, [
         ...(unitChoices.x.length ? [select('X is in', 'data-plot-xunit', unitChoices.x.map((u) => [u.key, u.text]), units.x, (v) => { units.x = v; update(); })] : []),
@@ -893,7 +976,8 @@ export function openDataPlotDialog(text, name, target = null, { mode = 'replace'
   }
 
   place.addEventListener('click', () => {
-    const plot = plotEdit.plot({ file: name, every: every() });
+    const file = together ? [name, ...more.map((f) => f.name)].join(', ') : name;
+    const plot = plotEdit.plot({ file, every: every() });
     if (!plot) return;
     const zoom = plotEdit.zoom();
     const layout = plotEdit.layout();
@@ -905,7 +989,7 @@ export function openDataPlotDialog(text, name, target = null, { mode = 'replace'
         // The plot's own traces as edited here, then the file's under them.
         applyDraft(editor.circuit, target, draft);
         const fresh = draft.traces.filter((t) => t.index === undefined);
-        if (fresh.length) appendPlotTraces(editor.circuit, target, fresh.map(({ label, color, points }) => ({ label, color, points })), { file: name });
+        if (fresh.length) appendPlotTraces(editor.circuit, target, fresh.map(({ label, color, points }) => ({ label, color, points })), { file });
         applyOrder(editor.circuit, target, draft, [...ownLeft(draft), ...fresh]);
         applyZoom(target, zoom);
         applyCursors(target, plotEdit);
@@ -928,15 +1012,18 @@ export function openDataPlotDialog(text, name, target = null, { mode = 'replace'
     if (legend.length) alignLabelColumn(legend.map((label) => label.id), { left: Math.min(...column.map((r) => r.x)), top: Math.min(...column.map((r) => r.y)), gap: 0 });
     setSelection([]);
     setLabelSelection([placed.box.id]);
-    const count = draft.traces.filter((t) => t.index === undefined).length;
-    logLine(adding ? `added ${count} trace${count === 1 ? '' : 's'} from ${name} to the plot` : target ? `read ${name} into the plot` : `plotted ${plot.traces.length} trace${plot.traces.length === 1 ? '' : 's'} from ${name}; drag to move it, its corners to resize`);
+    const fresh = draft.traces.filter((t) => t.index === undefined).length;
+    const from = together ? `${files()} files` : name;
+    logLine(adding ? `added ${fresh} trace${fresh === 1 ? '' : 's'} from ${from} to the plot` : target ? `read ${from} into the plot` : `plotted ${plot.traces.length} trace${plot.traces.length === 1 ? '' : 's'} from ${from}; drag to move it, its corners to resize`);
     render();
+    // The next file, added to this plot.
+    if (!together && more.length) next = () => openDataPlotDialog(more[0].text, more[0].name, placed.box, { mode: 'add', more: more.slice(1), count, at: at + 1 });
   });
 
   const dialog = el('dialog', { class: 'confirm-dialog data-plot-dialog', 'aria-label': 'Data plot' });
   if (target?.plot) Object.assign(draft, { cursors: [...(target.plot.cursors || [])] });
   dialog.append(
-    el('h2', { text: adding ? `Add ${name} to the plot` : target ? `Read ${name} into the plot` : `Data plot from ${name}` }),
+    heading,
     el('h3', { class: 'data-plot-heading', text: 'File' }),
     form, preview, columns,
     el('h3', { class: 'data-plot-heading', text: 'Plot' }),
@@ -948,7 +1035,10 @@ export function openDataPlotDialog(text, name, target = null, { mode = 'replace'
     plotEdit.dispose();
     dialog.remove();
     canvasEl.focus({ preventScroll: true });
+    if (next) next();
+    else if (!together && more.length) logLine(`left ${more.map((f) => f.name).join(', ')} unread`);
   }, { once: true });
+  drawHeading();
   drawReading();
   document.body.append(dialog);
   dialog.showModal();

@@ -461,6 +461,8 @@ export const GUIDES = Object.freeze([
           'The plot keeps the zoom that is shown when you apply.',
           'Every row of the file is plotted. For a large file, set **Every Nth row** to plot one row in N, the same rows for every trace.',
           'A plot draws 16 traces and keeps 160000 points at most, all its traces together. A file with more is read one row in N, as **Every Nth row** shows.',
+          'Pick several files at once, or drop them, to plot them together. A box under the columns reads the other files the same way as the first: the same separator, rows, and columns. Each trace is named after its file. Untick the box to go through the files one dialog at a time, each added to the plot.',
+          'Axis numbers that would need powers of ten take an SI prefix instead, such as 25µ for 2.5·10⁻⁵, the same prefix along the axis.',
           '**Add expression** adds a trace drawn from an expression in x beside the file\'s traces, as a waveform plot draws.',
           'The arrows beside a trace move it up or down the list. A trace lower in the list draws on top, and its legend entry moves with it.',
           'Untick a trace to hide it. It stays with the plot but is neither drawn nor in the legend.',

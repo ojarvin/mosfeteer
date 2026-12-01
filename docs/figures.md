@@ -193,6 +193,15 @@ columns separated by spaces (`src/core/csv-data.js`, `src/core/data-plot.js`,
   field). An analysis plot's **Update plot** there applies the edits, updates
   the plot, and leaves the window open on it. The file's dialog of More →
   Data plot… stays a dialog.
+- Several files picked or dropped at once open the dialog on the first,
+  with **Read the other files the same way** (ticked, while a trace of
+  each fits): the others are read with its separator, decimal sign, and
+  rows, its columns found in them by name (the same occurrence of a
+  repeated name; by place without names), and each trace is named after
+  its file (`file: column` for several columns); the traces a file may
+  have are the plot's room shared among them, and Every Nth row counts
+  them all. Unticked, each file has a dialog of its own after the first,
+  adding to the plot it placed; Cancel leaves the rest unread.
 - **Add file…** adds another file's traces to the plot, up to 16 in all,
   their legend entries under the others; the dialog shows the plot's own
   traces with them, to edit too. **Replace file…** replaces the traces,
@@ -287,9 +296,13 @@ tests `test/plot-panes.test.js`, `test/browser/plot-panes.test.js`).
 - On the drawing (`plotFigure`) the panes split the box: a shared axis's
   inner panes keep a gap of 0.9 em, the others the numbers' and title's
   room, 4.9 em left of a pane, more where its column's y numbers are
-  wider (`2.5·10^{-5}`; `numberWidthEm` estimates them, the layout run
-  again with that room). A log axis numbers each decade as a power of
-  ten, 1 and 10 too (`10^{0}`, `10^{1}`). The text size follows one row's height. A new plot's box grows
+  wider (-40000; `numberWidthEm` estimates them, the layout run again
+  with that room). A linear axis is numbered three times at least. Its
+  numbers that would need powers of ten (under 0.001, from 100000) take
+  an SI prefix, a to E, as Plotly numbers them (`siTicks`, plot-scale.js:
+  one prefix for the axis, the largest tick's thousands: -30µ ... 20µ,
+  0.5m), on the drawing and in the windows alike. A log axis numbers each decade as a power of ten, 1 and 10 too
+  (`10^{0}`, `10^{1}`). The text size follows one row's height. A new plot's box grows
   half a plot taller for each row past the first (`plotBoxSize`). The
   legend stays one column beside the box.
 - A legend's column is lined up again once the browser has measured its

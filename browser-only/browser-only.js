@@ -29502,11 +29502,13 @@ function columnIndex(table, name) {
   throw new Error(`no column "${text}" (columns: ${table.names.map((n, i) => `${i + 1} ${n}`).join(', ')})`);
 }
 
-/** The least N whose every Nth row of a file of `rows` data rows keeps
- *  `traces` traces in a plot's points (model.js MAX_PLOT_POINTS), beside
- *  the `kept` points the plot has already. */
+/** The least N whose every Nth row of a file of `rows` data rows (or of
+ *  files of these, a list) keeps `traces` traces of each in a plot's
+ *  points (model.js MAX_PLOT_POINTS), beside the `kept` points the plot
+ *  has already. */
 function leastEveryFor(rows, traces, kept = 0) {
-  return leastEvery(Array.from({ length: Math.max(1, traces) }, () => rows), Math.max(1, MAX_PLOT_POINTS - kept));
+  const files = Array.isArray(rows) ? rows : [rows];
+  return leastEvery(files.flatMap((n) => Array.from({ length: Math.max(1, traces) }, () => n)), Math.max(1, MAX_PLOT_POINTS - kept));
 }
 
 /** Read `text` as `options` say (csv-data.js readTable, columns by number
@@ -32791,12 +32793,13 @@ function mathItalic(ch) {
 const ITALIC = /[\u{1D434}-\u{1D467}\u{1D6FC}-\u{1D714}ℎ]/u;
 const HAIR = ' ';
 
-/** `text` with its lone letters in math italic and its minus signs true. A
+/** `text` with its lone letters in math italic (but one right after a
+ *  number: a prefix or unit, 200n, 2.2k) and its minus signs true. A
  *  bar or closing parenthesis against an italic letter is kept off it by a
  *  hair space, as TeX's italic correction keeps |T| from touching. */
 function mathText(text) {
   return String(text)
-    .replace(/[A-Za-zα-ω]+/g, (word) => (word.length === 1 ? mathItalic(word) : word))
+    .replace(/[A-Za-zα-ω]+/g, (word, at, all) => (word.length === 1 && !/[\d.]/.test(all[at - 1] || '') ? mathItalic(word) : word))
     .replace(/(^|[\s(=])-(?=[\d.∞])/g, '$1−')
     .replace(new RegExp(`(${ITALIC.source})(?=[|)])`, 'gu'), `$1${HAIR}`)
     .replace(new RegExp(`\\|(?=${ITALIC.source})`, 'gu'), `|${HAIR}`);
@@ -43677,7 +43680,7 @@ let axisTitles, clipToPane, frameAxes, framePane; __bind(() => { ({ axisTitles, 
 let mathRuns; __bind(() => { ({ mathRuns } = __require("src/core/math-text.js")); });
 let paneSpecs; __bind(() => { ({ paneSpecs } = __require("src/core/plot-spec.js")); });
 let cursorTitleRow; __bind(() => { ({ cursorTitleRow } = __require("src/core/plot-cursors.js")); });
-let axisTicks, cornerPruned, logMinorGrid, niceStep, seriesPoints, specView, tickText, toU, toUY; __bind(() => { ({ axisTicks, cornerPruned, logMinorGrid, niceStep, seriesPoints, specView, tickText, toU, toUY } = __require("src/core/plot-scale.js")); });
+let axisTicks, cornerPruned, logMinorGrid, niceStep, seriesPoints, siTicks, specView, tickText, toU, toUY; __bind(() => { ({ axisTicks, cornerPruned, logMinorGrid, niceStep, seriesPoints, siTicks, specView, tickText, toU, toUY } = __require("src/core/plot-scale.js")); });
 /**
  * A plot on the drawing laid out from the spec its window shows
  * (plot-spec.js `plotSpec`): one layout for every kind -- responses,
@@ -43707,12 +43710,18 @@ const STEP_MULTIPLES = [1, 2, 2.5, 4, 5, 10, 20, 50, 100];
 /** Whether `value` is 1, 2 or 5 times a power of ten. */
 const round125 = (value) => [1, 2, 5].some((m) => Math.abs(value / 10 ** Math.floor(Math.log10(value) + 1e-9) - m) < 1e-9);
 
-/** An axis's ticks over `range` (u), about `target` of them: a log axis
+/** An axis's ticks over `range` (u), about `target` of them (three at
+ *  least on a linear axis): a log axis
  *  as plot-scale.js ticks it, which numbers each decade it can; a linear
  *  one with a `step` in whole multiples of it that fall on both its ends,
  *  so its numbers reach them. */
 function figureTicks(scale, [low, high], target, step) {
-  if (!step || scale !== 'linear') return axisTicks(scale, low, high, { target });
+  if (!step || scale !== 'linear') {
+    // A short pane of tall text still numbers a linear axis three times at least.
+    let ticks = axisTicks(scale, low, high, { target });
+    for (let more = target + 1; scale === 'linear' && ticks.length < 3 && more <= target + 4; more += 1) ticks = axisTicks(scale, low, high, { target: more });
+    return ticks;
+  }
   const onEnds = (s) => [low, high].every((v) => Math.abs(v / s - Math.round(v / s)) < 1e-9);
   const choices = STEP_MULTIPLES.map((m) => m * step).filter((s, i) => (STEP_MULTIPLES[i] !== 2.5 || round125(s)) && (!Number.isInteger(step) || Number.isInteger(s)) && onEnds(s) && (high - low) / s >= 2);
   const every = choices.find((s) => (high - low) / s < target + 1) ?? choices.at(-1) ?? niceStep((high - low) / target);
@@ -43759,7 +43768,7 @@ function leftRoom(items, em) {
 function plotFigure(plot, { width = 480, height = 260, fontSize = 11, right } = {}) {
   const em = fontSize;
   // Laid out once with the usual room left of each pane, then again with
-  // room for numbers wider than that (2.5·10^{-5}), clear of the y title.
+  // room for numbers wider than that (-40000), clear of the y title.
   const first = layOut(plot, { width, height, em, right });
   const wider = first.lefts.some((left, c) => left > first.used[c] + 1e-9);
   const { items, panes } = wider ? layOut(plot, { width, height, em, right, lefts: first.lefts }) : first;
@@ -43849,7 +43858,10 @@ function drawPane(items, spec, pane, em, zoom, show) {
   const yTicks = figureTicks(ys, view.y, yTarget, zoom.y ? null : spec.y.step);
   if (xs === 'log') for (const u of logMinorGrid(view.x[0], view.x[1], { ticks: xTicks.map((t) => t.u), length: pane.w, minDecade: 4 * em })) vertical(u, 'minor');
   if (ys === 'log') for (const u of logMinorGrid(view.y[0], view.y[1], { ticks: yTicks.map((t) => t.u), length: pane.h, minDecade: 3 * em })) horizontal(u, 'minor');
-  const xNumbered = show.x ? xTicks.filter((tick) => tick.major || xTicks.length <= 12) : [];
+  // Numbers that would need powers of ten take an SI prefix (25µ).
+  const xNumbers = siTicks(xTicks, xs);
+  const yNumbers = siTicks(yTicks, ys);
+  const xNumbered = show.x ? xNumbers.filter((tick) => tick.major || xTicks.length <= 12) : [];
   for (const tick of xTicks) {
     vertical(tick.u, tick.major ? 'grid' : 'minor');
     items.push({ type: 'line', x1: X(tick.u), y1: pane.y + pane.h, x2: X(tick.u), y2: pane.y + pane.h - 0.36 * em, role: 'tick' });
@@ -43857,7 +43869,7 @@ function drawPane(items, spec, pane, em, zoom, show) {
   for (const tick of yTicks) horizontal(tick.u, 'grid');
   for (const tick of xNumbered) items.push({ type: 'text', x: X(tick.u), y: pane.y + pane.h + 1.3 * em, text: tick.text, anchor: 'middle', role: 'number' });
   // A pane right over another (a shared x) leaves its lowest number to the one below.
-  const yNumbered = show.y ? cornerPruned(yTicks, xNumbered, view).filter((tick) => !show.under || Math.abs(tick.u - view.y[0]) > 1e-9 * Math.max(1, Math.abs(view.y[1] - view.y[0]))) : [];
+  const yNumbered = show.y ? cornerPruned(yNumbers, xNumbered, view).filter((tick) => !show.under || Math.abs(tick.u - view.y[0]) > 1e-9 * Math.max(1, Math.abs(view.y[1] - view.y[0]))) : [];
   for (const tick of yNumbered) items.push({ type: 'text', x: pane.x - 0.45 * em, y: Y(tick.u) + 0.36 * em, text: tick.text, anchor: 'end', role: 'number' });
   for (const line of spec.hlines || []) {
     const u = toUY(ys, line.y);
@@ -44197,6 +44209,7 @@ __exports.firstInRow = firstInRow;
 __modules["src/core/plot-scale.js"] = function (__require, __exports) {
 __exports.niceStep = niceStep;
 __exports.tickText = tickText;
+__exports.siTicks = siTicks;
 __exports.axisTicks = axisTicks;
 __exports.logMinorGrid = logMinorGrid;
 __exports.fitRange = fitRange;
@@ -44241,6 +44254,29 @@ function tickText(value, step = 0) {
   // As many decimals as the step needs.
   const decimals = step > 0 ? Math.max(0, Math.min(10, -Math.floor(Math.log10(step) + 1e-9))) : 3;
   return String(Number(value.toFixed(decimals)));
+}
+
+/** SI prefixes by power of ten, a to E. */
+const SI_PREFIXES = { '-18': 'a', '-15': 'f', '-12': 'p', '-9': 'n', '-6': 'µ', '-3': 'm', 3: 'k', 6: 'M', 9: 'G', 12: 'T', 15: 'P', 18: 'E' };
+
+/**
+ * A linear axis's ticks whose numbers would need powers of ten (2.5·10^{-5}),
+ * numbered with an SI prefix instead, as Plotly does (25µ): one prefix for
+ * the axis, the largest tick's thousands. A log axis, or one whose numbers
+ * are plain, is as it was; so is one past the prefixes.
+ */
+function siTicks(ticks, scale) {
+  if (scale === 'log' || ticks.length < 2 || !ticks.some((tick) => tick.text.includes('10^'))) return ticks;
+  const largest = Math.max(...ticks.map((tick) => Math.abs(tick.u)));
+  const power = 3 * Math.floor(Math.floor(Math.log10(largest) + 1e-9) / 3);
+  const prefix = SI_PREFIXES[power];
+  if (!prefix) return ticks;
+  const unit = power < 0 ? 1 / 10 ** -power : 10 ** power;
+  const step = Math.abs(ticks[1].u - ticks[0].u) / unit;
+  return ticks.map((tick) => {
+    const text = tickText(tick.u / unit, step);
+    return { ...tick, text: text === '0' ? text : `${text}${prefix}` };
+  });
 }
 
 /**
@@ -74181,23 +74217,26 @@ const SEPARATORS = [[',', 'Comma'], [';', 'Semicolon'], ['\t', 'Tab'], [' ', 'Sp
 /** The files a data plot reads, by name. */
 const DATA_FILE = /\.(csv|tsv|txt|dat|prn)$/i;
 
-/** Open the dialog on `file`: `target` a data plot to read it into,
- *  `mode` 'add' to add its traces there rather than replace them. */
-async function readDataFile(file, target = null, mode = 'replace') {
-  if (file.size > MAX_FILE_BYTES) {
-    logLine(`${file.name} is ${Math.round(file.size / 1e6)} MB; a data plot reads up to ${MAX_FILE_BYTES / 1e6} MB`, 'error');
+/** Open the dialog on `files` (the first, the others read with it or
+ *  after it): `target` a data plot to read them into, `mode` 'add' to add
+ *  their traces there rather than replace them. */
+async function readDataFiles(files, target = null, mode = 'replace') {
+  const big = files.find((file) => file.size > MAX_FILE_BYTES);
+  if (big) {
+    logLine(`${big.name} is ${Math.round(big.size / 1e6)} MB; a data plot reads up to ${MAX_FILE_BYTES / 1e6} MB`, 'error');
     return;
   }
-  openDataPlotDialog(await file.text(), file.name, target, { mode });
+  const read = await Promise.all(files.map(async (file) => ({ name: file.name, text: await file.text() })));
+  openDataPlotDialog(read[0].text, read[0].name, target, { mode, more: read.slice(1) });
 }
 
-/** Ask for a file, then open the dialog on it (readDataFile's `target` and `mode`). */
+/** Ask for files, then open the dialog on them (readDataFiles' `target` and `mode`). */
 function chooseDataFile(target = null, mode = 'replace') {
-  const input = el('input', { type: 'file', accept: '.csv,.tsv,.txt,.dat,.prn,text/csv,text/plain', hidden: true });
+  const input = el('input', { type: 'file', accept: '.csv,.tsv,.txt,.dat,.prn,text/csv,text/plain', multiple: true, hidden: true });
   input.addEventListener('change', () => {
-    const file = input.files?.[0];
+    const files = [...(input.files || [])];
     input.remove();
-    if (file) void readDataFile(file, target, mode);
+    if (files.length) void readDataFiles(files, target, mode);
   }, { once: true });
   document.body.append(input);
   input.click();
@@ -74216,9 +74255,8 @@ function dropDataFile(ev) {
     const box = label.bbox();
     return at.x >= box.x && at.x <= box.x + box.w && at.y >= box.y && at.y <= box.y + box.h;
   }) || null;
-  if (files.length > 1) logLine(`reading ${files[0].name}: drop one file at a time`);
   settingsOpen?.close();
-  void readDataFile(files[0], onto, 'add');
+  void readDataFiles(files, onto, 'add');
 }
 
 const SCALES = [['linear', 'Linear'], ['log', 'Log']];
@@ -74808,10 +74846,16 @@ const analysisBase = ({ extra: _extra, view: _view, ...rest }) => rest;
 const editedTraces = (plot) => (plot.kind === 'data' ? plot.traces : plot.extra || [])
   .map((trace, index) => ({ index, label: trace.label, color: trace.color, points: trace.points, removed: false, ...(trace.draw ? { draw: trace.draw } : {}), ...(trace.expr ? { expr: trace.expr } : {}) }));
 
-/** The dialog on `text` (the file `name`): Place puts its plot on the
- *  drawing, or into `target` -- its traces replaced, or with `mode` 'add'
- *  the file's added to them (the plot's own shown with them, to edit too). */
-function openDataPlotDialog(text, name, target = null, { mode = 'replace' } = {}) {
+/**
+ * The dialog on `text` (the file `name`): Place puts its plot on the
+ * drawing, or into `target` -- its traces replaced, or with `mode` 'add'
+ * the file's added to them (the plot's own shown with them, to edit too).
+ * `more` are other files ({ name, text }): read the same way as this one
+ * (its separator, rows, and columns by name), each trace named after its
+ * file; or, that box unticked, each in a dialog of its own after this
+ * one, adding to the plot (`count` files in all, this the `at`th).
+ */
+function openDataPlotDialog(text, name, target = null, { mode = 'replace', more = [], count = more.length + 1, at = 1 } = {}) {
   const adding = mode === 'add' && takesFileTraces(target);
   // An analysis plot takes the file's traces in its own units.
   const analysis = adding && target.plot.kind !== 'data';
@@ -74821,15 +74865,43 @@ function openDataPlotDialog(text, name, target = null, { mode = 'replace' } = {}
   const own = adding ? editedTraces(target.plot) : [];
   const most = analysis ? MAX_PLOT_EXTRA : MAX_DATA_TRACES;
   const room = () => most - own.filter((t) => !t.removed).length;
+  // The other files read the same way, while there is room for a trace of each.
+  let together = more.length > 0 && more.length + 1 <= room();
+  const files = () => (together ? more.length + 1 : 1);
+  // The traces one file may have.
+  const perFile = () => Math.floor(room() / files());
   let options = {};
   let table = readTable(text);
   // The x columns (none: the row number), each y read against the nearest before it.
   let xs = [...table.xs];
-  let y = table.y.slice(0, room());
+  let y = table.y.slice(0, perFile());
   const dataRows = () => table.rows.length - table.skip;
+  // The other files, read as this one is now.
+  let othersRead = { key: null, files: [] };
+  const others = () => {
+    if (!together) return [];
+    const reading = { separator: table.separator, decimal: table.decimal, skip: table.skip, header: table.header };
+    const key = JSON.stringify(reading);
+    if (othersRead.key !== key) othersRead = { key, files: more.map((file) => ({ ...file, table: readTable(file.text, reading) })) };
+    return othersRead.files;
+  };
+  /** This file's column c in `other` (a table): the same name (its same
+   *  occurrence: the second `time` the second), or without names the same
+   *  place; -1 when it has none. */
+  const sameColumn = (other, c) => {
+    if (!table.header) return c < other.names.length ? c : -1;
+    const nth = table.names.slice(0, c).filter((n) => n === table.names[c]).length;
+    return other.names.map((n, k) => (n === table.names[c] ? k : -1)).filter((k) => k >= 0)[nth] ?? -1;
+  };
+  const stem = (file) => file.replace(/\.[^.]+$/, '');
+  // Read together, a trace is named after its file (and its column, for several).
+  const traceName = (file, c) => (!together ? table.names[c] : y.length === 1 ? stem(file) : `${stem(file)}: ${table.names[c]}`);
+  // The other files' traces taken off in the list, and their columns missing.
+  const dropped = new Set();
+  let missing = [];
   // The plot's own points, kept beside the file's.
   const keptPoints = () => own.filter((t) => !t.removed).reduce((sum, t) => sum + t.points.length, 0);
-  const leastEvery = () => leastEveryFor(dataRows(), y.length, keptPoints());
+  const leastEvery = () => leastEveryFor([dataRows(), ...others().map((file) => file.table.rows.length - file.table.skip)], y.length, keptPoints());
   // One row in `asked`: every row unless asked (read again, as the plot
   // was read), but at least the N that keeps the points a plot keeps.
   let asked = target?.plot?.kind === 'data' && !adding ? target.plot.every || 1 : 1;
@@ -74843,6 +74915,9 @@ function openDataPlotDialog(text, name, target = null, { mode = 'replace' } = {}
   const everyBox = el('div', { class: 'data-plot-every' });
   const status = el('p', { class: 'field-hint', 'aria-live': 'polite' });
   const place = el('button', { type: 'button', class: 'primary-action', text: adding ? 'Add to plot' : target ? 'Read into plot' : 'Place' });
+  const heading = el('h2');
+  // The next file's dialog, opened once this one has closed.
+  let next = null;
   // Read into a plot, it starts from that plot's axes, panes, and zoom.
   if (target?.plot?.kind === 'data') {
     draft.x = { ...target.plot.x };
@@ -74857,6 +74932,7 @@ function openDataPlotDialog(text, name, target = null, { mode = 'replace' } = {}
     onAxis: (axis) => { edited[axis] = true; },
     onRemove: (trace) => {
       if (trace.index !== undefined) trace.removed = true;
+      else if (typeof trace.column === 'string') dropped.add(trace.column);
       else y = y.filter((c) => c !== trace.column);
       update();
     },
@@ -74866,14 +74942,30 @@ function openDataPlotDialog(text, name, target = null, { mode = 'replace' } = {}
   /** The traces of the columns picked, each keeping a name or color given it. */
   function update() {
     const before = new Map(draft.traces.filter((t) => t.index === undefined).map((t) => [t.column, t]));
-    const added = y.map((column) => {
-      let [trace] = tableTraces(table, xs, [column], { every: every() });
+    /** Column c of `source` (a table) against its x columns `columns`, as
+     *  the trace `key` named `auto` unless renamed. */
+    const read = (source, columns, c, key, auto) => {
+      let [trace] = tableTraces(source, columns, [c], { every: every() });
       if (trace && analysis) [trace] = inPlotUnits(target.plot, [trace], units);
       if (!trace || trace.points.length < 2) return null;
-      // A trace read again keeps its name, color, look, and subplot.
-      const old = before.get(column);
-      return { column, points: trace.points, label: old ? old.label : trace.label, color: old ? old.color : null, ...(old?.draw ? { draw: old.draw } : {}), ...(old?.pane !== undefined ? { pane: old.pane } : {}) };
-    }).filter(Boolean);
+      // A trace read again keeps its name (if given it), color, look, and subplot.
+      const old = before.get(key);
+      return { column: key, auto, points: trace.points, label: old && old.label !== old.auto ? old.label : auto, color: old ? old.color : null, ...(old?.draw ? { draw: old.draw } : {}), ...(old?.pane !== undefined ? { pane: old.pane } : {}) };
+    };
+    missing = [];
+    const added = [
+      ...y.map((column) => read(table, xs, column, column, traceName(name, column))),
+      // The other files' (keyed `file:column`), their columns found by name.
+      ...others().flatMap((file, i) => {
+        const columns = xs.map((c) => sameColumn(file.table, c)).filter((k) => k >= 0);
+        return y.map((c) => {
+          const k = sameColumn(file.table, c);
+          if (k < 0) { missing.push(`${file.name} has no column ${table.names[c]}`); return null; }
+          const key = `${i + 1}:${c}`;
+          return dropped.has(key) ? null : read(file.table, columns, k, key, traceName(file.name, c));
+        });
+      }),
+    ].filter(Boolean);
     // Clear of the colors the plot uses: an analysis plot's own curves' too.
     const theirs = analysis ? [...(target.plot.traces || []).map((t) => t.color), target.plot.color] : [];
     const taken = new Set([...theirs, ...[...own, ...added].filter((t) => !t.removed).map((t) => t.color)].filter(Boolean));
@@ -74904,7 +74996,25 @@ function openDataPlotDialog(text, name, target = null, { mode = 'replace' } = {}
     }
     // The file's own traces: a plot added to has its others already.
     const points = added.reduce((sum, trace) => sum + trace.points.length, 0);
-    status.textContent = `${added.length} trace${added.length === 1 ? '' : 's'} from ${name}, ${points} points from ${dataRows()} rows${every() > 1 ? `, one row in ${every()}` : ''}.`;
+    const rows = dataRows() + others().reduce((sum, file) => sum + file.table.rows.length - file.table.skip, 0);
+    status.textContent = `${added.length} trace${added.length === 1 ? '' : 's'} from ${together ? `${files()} files` : name}, ${points} points from ${rows} rows${every() > 1 ? `, one row in ${every()}` : ''}.`;
+  }
+
+  /** The dialog's title: the file, its place among several, or the others with it. */
+  function drawHeading() {
+    const what = together ? `${name} and ${more.length} more file${more.length === 1 ? '' : 's'}` : name;
+    const of = count > 1 && !together ? ` (${at} of ${count})` : '';
+    heading.textContent = `${adding ? `Add ${what} to the plot` : target ? `Read ${what} into the plot` : `Data plot from ${what}`}${of}`;
+  }
+
+  /** The other files read with this one (`on`), or each in a dialog after it. */
+  function setTogether(on) {
+    together = on;
+    y = y.slice(0, perFile());
+    // Their traces go or come, and names follow.
+    draft.traces = draft.traces.filter((t) => typeof t.column !== 'string');
+    drawHeading();
+    update();
   }
 
   const reread = (change) => {
@@ -74914,7 +75024,7 @@ function openDataPlotDialog(text, name, target = null, { mode = 'replace' } = {}
     // A new reading of the columns starts their choice over.
     if (before.names.length !== table.names.length || before.skip !== table.skip) {
       xs = [...table.xs];
-      y = table.y.slice(0, room());
+      y = table.y.slice(0, perFile());
       draft.traces = own;
       if (!edited.x) draft.x.scale = table.scale.x;
       if (!edited.y) draft.y.scale = table.scale.y;
@@ -74978,9 +75088,10 @@ function openDataPlotDialog(text, name, target = null, { mode = 'replace' } = {}
    *  cannot be ticked says why. */
   function drawColumns() {
     const numeric = new Set(table.numeric);
-    const full = y.length >= room();
-    const fullText = adding && own.length ? `The plot has ${own.filter((t) => !t.removed).length} traces and draws ${most} at most.` : `A plot draws ${most} traces at most.`;
-    const yAll = () => table.numeric.filter((c) => !xs.includes(c)).slice(0, room());
+    const full = y.length >= perFile();
+    const fullText = together ? `A plot draws ${most} traces at most: ${perFile()} of each of the ${files()} files.`
+      : adding && own.length ? `The plot has ${own.filter((t) => !t.removed).length} traces and draws ${most} at most.` : `A plot draws ${most} traces at most.`;
+    const yAll = () => table.numeric.filter((c) => !xs.includes(c)).slice(0, perFile());
     const setX = (c, on) => {
       xs = on ? [...xs, c].sort((a, b) => a - b) : xs.filter((k) => k !== c);
       if (on) y = y.filter((k) => k !== c);
@@ -75008,7 +75119,14 @@ function openDataPlotDialog(text, name, target = null, { mode = 'replace' } = {}
       ...(!xs.length ? ['With no X column, each Y column is plotted against the row number.'] : []),
       // Columns left that cannot be ticked.
       ...(full && table.numeric.some((c) => !xs.includes(c) && !y.includes(c)) ? [fullText] : []),
+      ...missing,
     ];
+    // Several files: read with this one, or each after it.
+    const others = more.length + 1 > room() ? `A plot draws ${most} traces at most: the files are read one after another.` : more.map((file) => file.name).join(', ');
+    const togetherBox = more.length ? [el('label', { class: 'data-plot-check data-plot-together', title: others }, [
+      el('input', { type: 'checkbox', checked: together, disabled: more.length + 1 > room(), onchange: (ev) => setTogether(ev.target.checked) }),
+      ` Read the other ${more.length === 1 ? 'file' : `${more.length} files`} the same way`,
+    ])] : [];
     columns.replaceChildren(
       el('div', { class: 'data-plot-pick-bar' }, [
         el('span', { class: 'data-plot-pick-heading', text: 'Columns' }),
@@ -75022,6 +75140,7 @@ function openDataPlotDialog(text, name, target = null, { mode = 'replace' } = {}
         ...rows,
       ]),
       ...hints.map((text) => el('p', { class: 'field-hint data-plot-pick-hint', text })),
+      ...togetherBox,
       // A response plot's units: the file's are read into them.
       ...(unitChoices.x.length || unitChoices.y.length ? [el('div', { class: 'data-plot-columns' }, [
         ...(unitChoices.x.length ? [select('X is in', 'data-plot-xunit', unitChoices.x.map((u) => [u.key, u.text]), units.x, (v) => { units.x = v; update(); })] : []),
@@ -75031,7 +75150,8 @@ function openDataPlotDialog(text, name, target = null, { mode = 'replace' } = {}
   }
 
   place.addEventListener('click', () => {
-    const plot = plotEdit.plot({ file: name, every: every() });
+    const file = together ? [name, ...more.map((f) => f.name)].join(', ') : name;
+    const plot = plotEdit.plot({ file, every: every() });
     if (!plot) return;
     const zoom = plotEdit.zoom();
     const layout = plotEdit.layout();
@@ -75043,7 +75163,7 @@ function openDataPlotDialog(text, name, target = null, { mode = 'replace' } = {}
         // The plot's own traces as edited here, then the file's under them.
         applyDraft(editor.circuit, target, draft);
         const fresh = draft.traces.filter((t) => t.index === undefined);
-        if (fresh.length) appendPlotTraces(editor.circuit, target, fresh.map(({ label, color, points }) => ({ label, color, points })), { file: name });
+        if (fresh.length) appendPlotTraces(editor.circuit, target, fresh.map(({ label, color, points }) => ({ label, color, points })), { file });
         applyOrder(editor.circuit, target, draft, [...ownLeft(draft), ...fresh]);
         applyZoom(target, zoom);
         applyCursors(target, plotEdit);
@@ -75066,15 +75186,18 @@ function openDataPlotDialog(text, name, target = null, { mode = 'replace' } = {}
     if (legend.length) alignLabelColumn(legend.map((label) => label.id), { left: Math.min(...column.map((r) => r.x)), top: Math.min(...column.map((r) => r.y)), gap: 0 });
     setSelection([]);
     setLabelSelection([placed.box.id]);
-    const count = draft.traces.filter((t) => t.index === undefined).length;
-    logLine(adding ? `added ${count} trace${count === 1 ? '' : 's'} from ${name} to the plot` : target ? `read ${name} into the plot` : `plotted ${plot.traces.length} trace${plot.traces.length === 1 ? '' : 's'} from ${name}; drag to move it, its corners to resize`);
+    const fresh = draft.traces.filter((t) => t.index === undefined).length;
+    const from = together ? `${files()} files` : name;
+    logLine(adding ? `added ${fresh} trace${fresh === 1 ? '' : 's'} from ${from} to the plot` : target ? `read ${from} into the plot` : `plotted ${plot.traces.length} trace${plot.traces.length === 1 ? '' : 's'} from ${from}; drag to move it, its corners to resize`);
     render();
+    // The next file, added to this plot.
+    if (!together && more.length) next = () => openDataPlotDialog(more[0].text, more[0].name, placed.box, { mode: 'add', more: more.slice(1), count, at: at + 1 });
   });
 
   const dialog = el('dialog', { class: 'confirm-dialog data-plot-dialog', 'aria-label': 'Data plot' });
   if (target?.plot) Object.assign(draft, { cursors: [...(target.plot.cursors || [])] });
   dialog.append(
-    el('h2', { text: adding ? `Add ${name} to the plot` : target ? `Read ${name} into the plot` : `Data plot from ${name}` }),
+    heading,
     el('h3', { class: 'data-plot-heading', text: 'File' }),
     form, preview, columns,
     el('h3', { class: 'data-plot-heading', text: 'Plot' }),
@@ -75086,7 +75209,10 @@ function openDataPlotDialog(text, name, target = null, { mode = 'replace' } = {}
     plotEdit.dispose();
     dialog.remove();
     canvasEl.focus({ preventScroll: true });
+    if (next) next();
+    else if (!together && more.length) logLine(`left ${more.map((f) => f.name).join(', ')} unread`);
   }, { once: true });
+  drawHeading();
   drawReading();
   document.body.append(dialog);
   dialog.showModal();
@@ -81829,6 +81955,8 @@ const GUIDES = Object.freeze([
           'The plot keeps the zoom that is shown when you apply.',
           'Every row of the file is plotted. For a large file, set **Every Nth row** to plot one row in N, the same rows for every trace.',
           'A plot draws 16 traces and keeps 160000 points at most, all its traces together. A file with more is read one row in N, as **Every Nth row** shows.',
+          'Pick several files at once, or drop them, to plot them together. A box under the columns reads the other files the same way as the first: the same separator, rows, and columns. Each trace is named after its file. Untick the box to go through the files one dialog at a time, each added to the plot.',
+          'Axis numbers that would need powers of ten take an SI prefix instead, such as 25µ for 2.5·10⁻⁵, the same prefix along the axis.',
           '**Add expression** adds a trace drawn from an expression in x beside the file\'s traces, as a waveform plot draws.',
           'The arrows beside a trace move it up or down the list. A trace lower in the list draws on top, and its legend entry moves with it.',
           'Untick a trace to hide it. It stays with the plot but is neither drawn nor in the legend.',
@@ -99737,7 +99865,7 @@ __modules["src/web/plot-view.js"] = function (__require, __exports) {
 __exports.createPlotView = createPlotView;
 __exports.linkPlots = linkPlots;
 let mathRuns; __bind(() => { ({ mathRuns } = __require("src/core/math-text.js")); });
-let axisTicks, cornerPruned, equalView, fromU, logMinorGrid, seriesPoints, specView, thinSeries, toU, toUY, valueAt, zoomAbout, zoomAxes; __bind(() => { ({ axisTicks, cornerPruned, equalView, fromU, logMinorGrid, seriesPoints, specView, thinSeries, toU, toUY, valueAt, zoomAbout, zoomAxes } = __require("src/core/plot-scale.js")); });
+let axisTicks, cornerPruned, equalView, fromU, logMinorGrid, seriesPoints, siTicks, specView, thinSeries, toU, toUY, valueAt, zoomAbout, zoomAxes; __bind(() => { ({ axisTicks, cornerPruned, equalView, fromU, logMinorGrid, seriesPoints, siTicks, specView, thinSeries, toU, toUY, valueAt, zoomAbout, zoomAxes } = __require("src/core/plot-scale.js")); });
 let cursorCurves, cursorLayout, cursorNumber, cursorTitleRow, nearestCurve; __bind(() => { ({ cursorCurves, cursorLayout, cursorNumber, cursorTitleRow, nearestCurve } = __require("src/core/plot-cursors.js")); });
 /**
  * The one interactive plot every analysis view uses (responses, steps,
@@ -99924,9 +100052,12 @@ function createPlotView({ height = 230, fill = false, aspect = null, maxHeight =
     for (const tick of xTicks) grid.append(svg('line', { x1: X(tick.u), y1: p.y, x2: X(tick.u), y2: p.y + p.h, class: tick.major ? 'role-grid' : 'role-grid minor' }));
     for (const tick of yTicks) grid.append(svg('line', { x1: p.x, y1: Y(tick.u), x2: p.x + p.w, y2: Y(tick.u), class: 'role-grid' }));
     // The numbers; the lowest y one left out when both axes number the corner.
-    const xNumbered = xAxis ? xTicks.filter((tick) => tick.major || xTicks.length <= 12) : [];
+    // Numbers that would need powers of ten take an SI prefix (25µ).
+    const xNumbers = siTicks(xTicks, scaleX());
+    const yNumbers = siTicks(yTicks, scaleY());
+    const xNumbered = xAxis ? xNumbers.filter((tick) => tick.major || xTicks.length <= 12) : [];
     for (const tick of xNumbered) grid.append(markupText(tick.text, { x: X(tick.u), y: p.y + p.h + 15, 'text-anchor': 'middle', class: 'role-number' }));
-    if (yAxis) for (const tick of cornerPruned(yTicks, xNumbered, view)) grid.append(markupText(tick.text, { x: p.x - 5, y: Y(tick.u) + 3.5, 'text-anchor': 'end', class: 'role-number' }));
+    if (yAxis) for (const tick of cornerPruned(yNumbers, xNumbered, view)) grid.append(markupText(tick.text, { x: p.x - 5, y: Y(tick.u) + 3.5, 'text-anchor': 'end', class: 'role-number' }));
     root.append(grid);
 
     const body = svg('g', { 'clip-path': `url(#${clipId})` });

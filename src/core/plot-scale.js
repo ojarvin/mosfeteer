@@ -33,6 +33,29 @@ export function tickText(value, step = 0) {
   return String(Number(value.toFixed(decimals)));
 }
 
+/** SI prefixes by power of ten, a to E. */
+const SI_PREFIXES = { '-18': 'a', '-15': 'f', '-12': 'p', '-9': 'n', '-6': 'µ', '-3': 'm', 3: 'k', 6: 'M', 9: 'G', 12: 'T', 15: 'P', 18: 'E' };
+
+/**
+ * A linear axis's ticks whose numbers would need powers of ten (2.5·10^{-5}),
+ * numbered with an SI prefix instead, as Plotly does (25µ): one prefix for
+ * the axis, the largest tick's thousands. A log axis, or one whose numbers
+ * are plain, is as it was; so is one past the prefixes.
+ */
+export function siTicks(ticks, scale) {
+  if (scale === 'log' || ticks.length < 2 || !ticks.some((tick) => tick.text.includes('10^'))) return ticks;
+  const largest = Math.max(...ticks.map((tick) => Math.abs(tick.u)));
+  const power = 3 * Math.floor(Math.floor(Math.log10(largest) + 1e-9) / 3);
+  const prefix = SI_PREFIXES[power];
+  if (!prefix) return ticks;
+  const unit = power < 0 ? 1 / 10 ** -power : 10 ** power;
+  const step = Math.abs(ticks[1].u - ticks[0].u) / unit;
+  return ticks.map((tick) => {
+    const text = tickText(tick.u / unit, step);
+    return { ...tick, text: text === '0' ? text : `${text}${prefix}` };
+  });
+}
+
 /**
  * Ticks for the range [u0, u1] of an axis: `[{ u, text, major }]`. A log
  * axis over several decades ticks whole decades (every second one, or

@@ -384,9 +384,9 @@ test('a data plot past its points keeps every Nth of each trace, the same rows i
   assert.deepEqual(normalizePlot(plot), plot);
 });
 
-test('a y axis of wide numbers (2.5·10^-5) takes the room they need, its title clear of them, in one pane or several', () => {
+test('a y axis of wide numbers (-40000) takes the room they need, its title clear of them, in one pane or several', () => {
   const em = 11;
-  const points = Array.from({ length: 20 }, (_, i) => [i, Math.sin(i / 3) * 2.5e-5]);
+  const points = Array.from({ length: 20 }, (_, i) => [i, Math.sin(i / 3) * 40000]);
   const clear = (figure) => {
     const titles = figure.items.filter((item) => item.role === 'label' && item.rotate === -90);
     assert.ok(titles.length >= 1);
@@ -402,7 +402,7 @@ test('a y axis of wide numbers (2.5·10^-5) takes the room they need, its title 
   const figure = plotFigure(one, { width: 480, height: 260, fontSize: em });
   clear(figure);
   // Numbers that fit leave the usual room.
-  const small = plotFigure(normalizePlot({ kind: 'data', x: { label: 't' }, y: { label: 'V' }, traces: [{ label: 'a', points: points.map(([x, y]) => [x, y * 1e5]) }] }), { width: 480, height: 260, fontSize: em });
+  const small = plotFigure(normalizePlot({ kind: 'data', x: { label: 't' }, y: { label: 'V' }, traces: [{ label: 'a', points: points.map(([x, y]) => [x, y / 1e4]) }] }), { width: 480, height: 260, fontSize: em });
   assert.equal(small.pane.x, 4.9 * em);
   assert.ok(figure.pane.x > small.pane.x);
   const two = normalizePlot({ kind: 'data', x: { label: 't' }, y: { label: 'V' }, traces: [{ label: 'a', points }, { label: 'b', points: points.map(([x, y]) => [x, -2 * y]) }],
@@ -410,4 +410,18 @@ test('a y axis of wide numbers (2.5·10^-5) takes the room they need, its title 
   clear(plotFigure(two, { width: 720, height: 260, fontSize: em }));
   assert.equal(numberWidthEm('10'), 1);
   assert.ok(numberWidthEm('2.5·10^{-5}') > 3);
+});
+
+test('numbers that would need powers of ten take an SI prefix on the drawing; a short pane numbers a linear axis three times at least', () => {
+  const em = 11;
+  const points = Array.from({ length: 20 }, (_, i) => [i * 1e-7, Math.sin(i / 3) * 2.5e-5]);
+  const figure = plotFigure(normalizePlot({ kind: 'data', x: { label: 't' }, y: { label: 'V' }, traces: [{ label: 'a', points }] }), { width: 480, height: 260, fontSize: em });
+  const numbers = figure.items.filter((item) => item.role === 'number').map((item) => item.text);
+  assert.ok(numbers.every((text) => !text.includes('10^')), numbers.join(' '));
+  assert.ok(numbers.includes('-20µ') && numbers.includes('1.8µ'), numbers.join(' '));
+  // A short pane of tall text numbers its y axis three times at least, the factor with them.
+  const tall = plotFigure(normalizePlot({ kind: 'data', x: { label: 't' }, y: { label: '' }, traces: [{ label: 'a', points: points.map(([x, v]) => [x, v * 1.8]) }] }), { width: 800, height: 480, fontSize: 38 });
+  const yNumbers = tall.items.filter((item) => item.role === 'number' && item.anchor === 'end');
+  assert.ok(yNumbers.length >= 3, yNumbers.map((item) => item.text).join(' '));
+  assert.ok(yNumbers.every((item) => item.text === '0' || item.text.endsWith('µ')));
 });

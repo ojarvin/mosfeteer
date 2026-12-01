@@ -83,3 +83,10 @@ test('the spaces Learn lists have the TeX widths, each wider than the one before
   // In a plot's text, each is a space.
   assert.equal(texToLabelMarkup('$a\\:b$'), 'a b');
 });
+
+test('a letter right after a number is a prefix or unit, upright: 200n, 2.2k, 5V', () => {
+  assert.equal(mathText('200n'), '200n');
+  assert.equal(mathText('-2.2k'), '−2.2k');
+  assert.equal(mathText('5 V'), `5 ${mathText('V')}`);
+  assert.equal(mathText('n = 2'), `${mathItalic('n')} = 2`);
+});

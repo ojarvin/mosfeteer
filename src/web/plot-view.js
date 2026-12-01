@@ -24,7 +24,7 @@
  */
 
 import { mathRuns } from '../core/math-text.js';
-import { axisTicks, cornerPruned, equalView, fromU, logMinorGrid, seriesPoints, specView, thinSeries, toU, toUY, valueAt, zoomAbout, zoomAxes } from '../core/plot-scale.js';
+import { axisTicks, cornerPruned, equalView, fromU, logMinorGrid, seriesPoints, siTicks, specView, thinSeries, toU, toUY, valueAt, zoomAbout, zoomAxes } from '../core/plot-scale.js';
 import { cursorCurves, cursorLayout, cursorNumber, cursorTitleRow, nearestCurve } from '../core/plot-cursors.js';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -183,9 +183,12 @@ export function createPlotView({ height = 230, fill = false, aspect = null, maxH
     for (const tick of xTicks) grid.append(svg('line', { x1: X(tick.u), y1: p.y, x2: X(tick.u), y2: p.y + p.h, class: tick.major ? 'role-grid' : 'role-grid minor' }));
     for (const tick of yTicks) grid.append(svg('line', { x1: p.x, y1: Y(tick.u), x2: p.x + p.w, y2: Y(tick.u), class: 'role-grid' }));
     // The numbers; the lowest y one left out when both axes number the corner.
-    const xNumbered = xAxis ? xTicks.filter((tick) => tick.major || xTicks.length <= 12) : [];
+    // Numbers that would need powers of ten take an SI prefix (25µ).
+    const xNumbers = siTicks(xTicks, scaleX());
+    const yNumbers = siTicks(yTicks, scaleY());
+    const xNumbered = xAxis ? xNumbers.filter((tick) => tick.major || xTicks.length <= 12) : [];
     for (const tick of xNumbered) grid.append(markupText(tick.text, { x: X(tick.u), y: p.y + p.h + 15, 'text-anchor': 'middle', class: 'role-number' }));
-    if (yAxis) for (const tick of cornerPruned(yTicks, xNumbered, view)) grid.append(markupText(tick.text, { x: p.x - 5, y: Y(tick.u) + 3.5, 'text-anchor': 'end', class: 'role-number' }));
+    if (yAxis) for (const tick of cornerPruned(yNumbers, xNumbered, view)) grid.append(markupText(tick.text, { x: p.x - 5, y: Y(tick.u) + 3.5, 'text-anchor': 'end', class: 'role-number' }));
     root.append(grid);
 
     const body = svg('g', { 'clip-path': `url(#${clipId})` });

@@ -18,7 +18,7 @@ import { axisTitles, clipToPane, frameAxes, framePane } from './bode-figure.js';
 import { mathRuns } from './math-text.js';
 import { paneSpecs } from './plot-spec.js';
 import { cursorTitleRow } from './plot-cursors.js';
-import { axisTicks, cornerPruned, logMinorGrid, niceStep, seriesPoints, specView, tickText, toU, toUY } from './plot-scale.js';
+import { axisTicks, cornerPruned, logMinorGrid, niceStep, seriesPoints, siTicks, specView, tickText, toU, toUY } from './plot-scale.js';
 
 /** Whole multiples a stepped axis (dB, degrees) ticks in, as it crowds:
  *  20 dB then 40, 50, 80, 100; 45° then 90, 180; 10 dB then 20, 40. */
@@ -27,12 +27,18 @@ const STEP_MULTIPLES = [1, 2, 2.5, 4, 5, 10, 20, 50, 100];
 /** Whether `value` is 1, 2 or 5 times a power of ten. */
 const round125 = (value) => [1, 2, 5].some((m) => Math.abs(value / 10 ** Math.floor(Math.log10(value) + 1e-9) - m) < 1e-9);
 
-/** An axis's ticks over `range` (u), about `target` of them: a log axis
+/** An axis's ticks over `range` (u), about `target` of them (three at
+ *  least on a linear axis): a log axis
  *  as plot-scale.js ticks it, which numbers each decade it can; a linear
  *  one with a `step` in whole multiples of it that fall on both its ends,
  *  so its numbers reach them. */
 function figureTicks(scale, [low, high], target, step) {
-  if (!step || scale !== 'linear') return axisTicks(scale, low, high, { target });
+  if (!step || scale !== 'linear') {
+    // A short pane of tall text still numbers a linear axis three times at least.
+    let ticks = axisTicks(scale, low, high, { target });
+    for (let more = target + 1; scale === 'linear' && ticks.length < 3 && more <= target + 4; more += 1) ticks = axisTicks(scale, low, high, { target: more });
+    return ticks;
+  }
   const onEnds = (s) => [low, high].every((v) => Math.abs(v / s - Math.round(v / s)) < 1e-9);
   const choices = STEP_MULTIPLES.map((m) => m * step).filter((s, i) => (STEP_MULTIPLES[i] !== 2.5 || round125(s)) && (!Number.isInteger(step) || Number.isInteger(s)) && onEnds(s) && (high - low) / s >= 2);
   const every = choices.find((s) => (high - low) / s < target + 1) ?? choices.at(-1) ?? niceStep((high - low) / target);
@@ -79,7 +85,7 @@ function leftRoom(items, em) {
 export function plotFigure(plot, { width = 480, height = 260, fontSize = 11, right } = {}) {
   const em = fontSize;
   // Laid out once with the usual room left of each pane, then again with
-  // room for numbers wider than that (2.5·10^{-5}), clear of the y title.
+  // room for numbers wider than that (-40000), clear of the y title.
   const first = layOut(plot, { width, height, em, right });
   const wider = first.lefts.some((left, c) => left > first.used[c] + 1e-9);
   const { items, panes } = wider ? layOut(plot, { width, height, em, right, lefts: first.lefts }) : first;
@@ -169,7 +175,10 @@ function drawPane(items, spec, pane, em, zoom, show) {
   const yTicks = figureTicks(ys, view.y, yTarget, zoom.y ? null : spec.y.step);
   if (xs === 'log') for (const u of logMinorGrid(view.x[0], view.x[1], { ticks: xTicks.map((t) => t.u), length: pane.w, minDecade: 4 * em })) vertical(u, 'minor');
   if (ys === 'log') for (const u of logMinorGrid(view.y[0], view.y[1], { ticks: yTicks.map((t) => t.u), length: pane.h, minDecade: 3 * em })) horizontal(u, 'minor');
-  const xNumbered = show.x ? xTicks.filter((tick) => tick.major || xTicks.length <= 12) : [];
+  // Numbers that would need powers of ten take an SI prefix (25µ).
+  const xNumbers = siTicks(xTicks, xs);
+  const yNumbers = siTicks(yTicks, ys);
+  const xNumbered = show.x ? xNumbers.filter((tick) => tick.major || xTicks.length <= 12) : [];
   for (const tick of xTicks) {
     vertical(tick.u, tick.major ? 'grid' : 'minor');
     items.push({ type: 'line', x1: X(tick.u), y1: pane.y + pane.h, x2: X(tick.u), y2: pane.y + pane.h - 0.36 * em, role: 'tick' });
@@ -177,7 +186,7 @@ function drawPane(items, spec, pane, em, zoom, show) {
   for (const tick of yTicks) horizontal(tick.u, 'grid');
   for (const tick of xNumbered) items.push({ type: 'text', x: X(tick.u), y: pane.y + pane.h + 1.3 * em, text: tick.text, anchor: 'middle', role: 'number' });
   // A pane right over another (a shared x) leaves its lowest number to the one below.
-  const yNumbered = show.y ? cornerPruned(yTicks, xNumbered, view).filter((tick) => !show.under || Math.abs(tick.u - view.y[0]) > 1e-9 * Math.max(1, Math.abs(view.y[1] - view.y[0]))) : [];
+  const yNumbered = show.y ? cornerPruned(yNumbers, xNumbered, view).filter((tick) => !show.under || Math.abs(tick.u - view.y[0]) > 1e-9 * Math.max(1, Math.abs(view.y[1] - view.y[0]))) : [];
   for (const tick of yNumbered) items.push({ type: 'text', x: pane.x - 0.45 * em, y: Y(tick.u) + 0.36 * em, text: tick.text, anchor: 'end', role: 'number' });
   for (const line of spec.hlines || []) {
     const u = toUY(ys, line.y);

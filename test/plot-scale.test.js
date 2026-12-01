@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { axisTicks, fitRange, logMinorGrid, thinSeries, tickText, valueAt, zoomAbout, zoomAxes } from '../src/core/plot-scale.js';
+import { axisTicks, fitRange, siTicks, logMinorGrid, thinSeries, tickText, valueAt, zoomAbout, zoomAxes } from '../src/core/plot-scale.js';
 
 test('a dragged box zooms the axis it runs along', () => {
   assert.equal(zoomAxes(200, 4), 'x');
@@ -9,6 +9,19 @@ test('a dragged box zooms the axis it runs along', () => {
   assert.equal(zoomAxes(2, 3), null);
   // A drag along x that wanders a little is still along x.
   assert.equal(zoomAxes(-180, 12), 'x');
+});
+
+test('ticks that would need powers of ten take one SI prefix, the largest tick\'s; plain ones and log axes are left as they are', () => {
+  const text = (ticks) => ticks.map((t) => t.text);
+  assert.deepEqual(text(siTicks(axisTicks('linear', -3e-5, 2.5e-5, { target: 6 }), 'linear')), ['-30µ', '-20µ', '-10µ', '0', '10µ', '20µ']);
+  assert.deepEqual(text(siTicks(axisTicks('linear', 0, 2e-3, { target: 4 }), 'linear')), ['0', '0.5m', '1m', '1.5m', '2m']);
+  assert.deepEqual(text(siTicks(axisTicks('linear', 0, 2.5e5, { target: 5 }), 'linear')), ['0', '50k', '100k', '150k', '200k', '250k']);
+  assert.deepEqual(text(siTicks(axisTicks('linear', 0, 1e-6, { target: 5 }), 'linear')), ['0', '0.2µ', '0.4µ', '0.6µ', '0.8µ', '1µ']);
+  assert.deepEqual(text(siTicks(axisTicks('linear', 0, 3e9, { target: 3 }), 'linear')), ['0', '1G', '2G', '3G']);
+  // Plain numbers, a log axis, and numbers past the prefixes stay.
+  assert.deepEqual(text(siTicks(axisTicks('linear', 0, 2000, { target: 4 }), 'linear')), ['0', '500', '1000', '1500', '2000']);
+  assert.deepEqual(text(siTicks(axisTicks('log', -6, -2), 'log')), ['10^{-6}', '10^{-5}', '10^{-4}', '10^{-3}', '10^{-2}']);
+  assert.ok(text(siTicks(axisTicks('linear', 0, 3e-21, { target: 3 }), 'linear')).some((t) => t.includes('10^')));
 });
 
 test('log axes tick decades, then 1-2-5, then plain numbers', () => {

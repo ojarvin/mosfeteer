@@ -79,11 +79,13 @@ export function columnIndex(table, name) {
   throw new Error(`no column "${text}" (columns: ${table.names.map((n, i) => `${i + 1} ${n}`).join(', ')})`);
 }
 
-/** The least N whose every Nth row of a file of `rows` data rows keeps
- *  `traces` traces in a plot's points (model.js MAX_PLOT_POINTS), beside
- *  the `kept` points the plot has already. */
+/** The least N whose every Nth row of a file of `rows` data rows (or of
+ *  files of these, a list) keeps `traces` traces of each in a plot's
+ *  points (model.js MAX_PLOT_POINTS), beside the `kept` points the plot
+ *  has already. */
 export function leastEveryFor(rows, traces, kept = 0) {
-  return leastEvery(Array.from({ length: Math.max(1, traces) }, () => rows), Math.max(1, MAX_PLOT_POINTS - kept));
+  const files = Array.isArray(rows) ? rows : [rows];
+  return leastEvery(files.flatMap((n) => Array.from({ length: Math.max(1, traces) }, () => n)), Math.max(1, MAX_PLOT_POINTS - kept));
 }
 
 /** Read `text` as `options` say (csv-data.js readTable, columns by number
