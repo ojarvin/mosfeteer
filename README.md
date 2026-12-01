@@ -9,7 +9,7 @@
 
 <p align="center">
   <b>A design notebook for analog circuits.</b><br>
-  Draw schematics and block diagrams fast, and keep the math, plots, and notes beside them.
+  Draw schematics and block diagrams quickly. Keep the math, the plots, and the notes next to them.
 </p>
 
 <p align="center">
@@ -19,77 +19,83 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/atlas.webp" alt="The Atlas in the dark theme: a folder of 39 designs on one sheet. A folded-cascode OTA is picked, and lines run from it to the designs that use it.">
+  <img src="docs/images/atlas.webp" alt="The Atlas in the dark theme. It shows a folder of 39 designs on one sheet. A folded-cascode OTA is selected. Lines go from it to the designs that use it.">
 </p>
 
-Mosfeteer is a drawing tool for analog designers. Sketch a circuit or a
-block diagram, analyze it, and write down what you learn. The drawing is
-ready for a paper or a slide. Each design is one small `.json` file.
+Mosfeteer is a drawing tool for analog designers. You can draw a circuit
+or a block diagram, analyze it, and write notes about the results. The
+drawing is ready for a paper or a slide. Each design is one small `.json`
+file.
 
 ## Draw
 
-Press `i` and type to place a part, and `w` to draw a wire. Move a part,
-and only the wires that must change are rerouted. Transistors, passives,
-op-amps, switches, logic gates, and block-diagram parts all share one
-grid and one look.
+To put a part on the drawing, press `i` and type its name. To draw a
+wire, press `w`. When you move a part, the editor routes only the wires
+that must change. Transistors, passive parts, op-amps, switches, logic
+gates, and block-diagram parts all use the same grid and the same style.
 
 ## Analyze
 
-Press `Shift+S` and pick an input and an output. The analysis window has
-five modes:
+Press `Shift+S` and select an input and an output. The analysis window
+has five modes:
 
-- **Circuit:** the gain, impedances, poles, zeros, and noise of a
-  transistor circuit, as equations you would write by hand.
-- **Signal flow:** the transfer functions of a block diagram, with step
-  response, root locus, swing, and a coefficient optimizer.
-- **Switched-cap:** the exact z-domain response of a switched-capacitor
-  circuit, with the kT/C noise of every switch.
-- **Logic:** the truth table of a gate-level drawing, and each output as a
+- **Circuit:** The gain, the impedances, the poles, the zeros, and the
+  noise of a transistor circuit. The results are equations, as you write
+  them by hand.
+- **Signal flow:** The transfer functions of a block diagram, with the
+  step response, the root locus, the swing, and a coefficient optimizer.
+- **Switched-cap:** The exact z-domain response of a switched-capacitor
+  circuit, with the kT/C noise of each switch.
+- **Logic:** The truth table of a drawing of gates, and each output as a
   minimized sum of products.
-- **Synthesis:** a truth table in, the minimized gates drawn out.
+- **Synthesis:** You type a truth table, and the editor draws the
+  minimized gates.
 
-Every symbol links back to the part it came from. Plot a result, then
-place the plot or the equations on the drawing with one click.
+Each symbol in an equation refers to the part that it comes from. You can
+plot a result. With one click, you can put the plot or the equations on
+the drawing.
 
 <p align="center">
-  <img src="docs/images/editor.webp" alt="A two-stage Miller OTA in the editor, with its gain and phase plots placed under the schematic. On the right, the small-signal analysis window shows the input and output impedances and the voltage gain as equations.">
+  <img src="docs/images/editor.webp" alt="A two-stage Miller OTA in the editor. Its gain and phase plots are below the schematic. On the right, the small-signal analysis window shows the input and output impedances and the voltage gain as equations.">
 </p>
 
 ## Document
 
-Write notes beside the circuit, in Markdown with math. `@M1` points at a
-part on the drawing, and `[[amp]]` links to another design. Draw the clock
-in the timing diagram tool, then step through it phase by phase: each
-phase shows its switches open or closed, with the cut-off parts dimmed.
+You can write notes next to the circuit, in Markdown with math. `@M1`
+refers to a part on the drawing, and `[[amp]]` is a link to a different
+design. You can draw the clock in the timing diagram tool. Then you can go
+through the clock one phase at a time. Each phase shows its switches open
+or closed, and the parts that are disconnected are dim.
 
 <p align="center">
-  <img src="docs/images/beats.webp" alt="A switched-capacitor integrator in the dark theme, stepped to its second phase: open switches are drawn open and what they cut off is dimmed. A noise table, a timing diagram, and a frequency response sit beside it. On the right, the timing diagram tool shows each phase as a row of slots and which phases must not overlap.">
+  <img src="docs/images/beats.webp" alt="A switched-capacitor integrator in the dark theme, at its second phase. The open switches show as open, and the parts that they disconnect are dim. A noise table, a timing diagram, and a frequency response are next to the circuit. On the right, the timing diagram tool shows each phase as a row of slots. It also shows which phases must not overlap.">
 </p>
 
-Export SVG, PDF, or PNG cut to the drawing. Set the page to an IEEE
-column, and the text comes out at the right size. Each design keeps its
-own save history.
+You can export SVG, PDF, or PNG. The frame fits the drawing. If you set
+the page to an IEEE column, the text has the correct size. Each design
+keeps its own save history.
 
-Your notes can become a report: a PDF with numbered figures, equations,
-tables, citations, and the notes of the designs it uses as sections.
-[The sample report](docs/report-example.pdf) is Learn's report example,
-made in Mosfeteer. Its authors and references are placeholders.
+Your notes can become a report. The report is a PDF with numbered
+figures, equations, tables, and citations. It can include the notes of
+other designs as sections. [The sample report](docs/report-example.pdf)
+is the report example in Learn, made in Mosfeteer. Its authors and
+references are placeholders.
 
 <p align="center">
-  <a href="docs/report-example.pdf"><img src="docs/images/report-example.webp" width="420" alt="The first page of the sample report: a first-order delta-sigma modulator, by Claude, marked as a sample document, with numbered contents, an introduction with a list, and the start of the section on the loop."></a>
+  <a href="docs/report-example.pdf"><img src="docs/images/report-example.webp" width="420" alt="The first page of the sample report, about a first-order delta-sigma modulator. The author is Claude, and the page shows that it is a sample document. It has numbered contents, an introduction with a list, and the start of the section on the loop."></a>
 </p>
 
 ## Organize
 
-The Atlas, shown at the top, lays out every design in a folder. Search it
-for a part, a net, or a `#tag`. Pick a design to see which others use it.
-A part can also stand for another design, such as an op-amp for its
-transistor-level circuit.
+The Atlas, at the top of this page, shows all designs in a folder. You
+can search it for a part, a net, or a `#tag`. Select a design to see the
+other designs that use it. A part can also represent a different design,
+for example an op-amp symbol for its transistor circuit.
 
 ## Install
 
-You need [Node.js](https://nodejs.org/) 18 or newer. There is nothing else
-to install.
+You need [Node.js](https://nodejs.org/) 18 or newer. You do not have to
+install other software.
 
 ```sh
 git clone https://github.com/ojarvin/mosfeteer.git
@@ -97,17 +103,18 @@ cd mosfeteer
 node launch.mjs
 ```
 
-The editor opens in its own window. Press `?` there to see every key and
-the tutorials.
+The editor opens in its own window. Press `?` in the editor to see all
+keys and the tutorials.
 
-- **Windows:** double-click `Mosfeteer.cmd`.
-- **Linux or macOS:** run `node launch.mjs --install` to add Mosfeteer to
-  your app menu.
-- **No Node?** Open [`browser-only/index.html`](browser-only/index.html) in
-  your browser and pick a folder for your designs. Chrome and Edge save
-  into it. Firefox and Safari save by downloading a copy.
+- **Windows:** Double-click `Mosfeteer.cmd`.
+- **Linux or macOS:** To add Mosfeteer to your application menu, run
+  `node launch.mjs --install`.
+- **No Node.js:** Open [`browser-only/index.html`](browser-only/index.html)
+  in your browser, and select a folder for your designs. Chrome and Edge
+  save into this folder. Firefox and Safari save a downloaded copy.
 
-New designs go to `~/Documents/Schematics` unless you pick another folder.
+The editor saves new designs in `~/Documents/Schematics`. You can select a
+different folder.
 
 ## Development
 
@@ -118,10 +125,11 @@ npm run test:browser   # the editor, driven in headless Chromium
 npm run cli -- amp "add nmos M1 --at 120 120"   # script a design
 ```
 
-The editor, the CLI, and the HTTP API share one command language. The
-[`docs/`](docs/) folder describes the model, the editor, and each analysis.
+The editor, the CLI, and the HTTP API use the same command language. The
+[`docs/`](docs/) folder describes the model, the editor, and each
+analysis.
 
 ## License
 
-[MIT](LICENSE). The bundled Latin Modern Math font in `src/web/fonts/` has
-its own [GUST Font License](src/web/fonts/GUST-FONT-LICENSE.txt).
+[MIT](LICENSE). The Latin Modern Math font in `src/web/fonts/` has its own
+license, the [GUST Font License](src/web/fonts/GUST-FONT-LICENSE.txt).
