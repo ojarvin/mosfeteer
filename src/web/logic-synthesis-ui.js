@@ -297,18 +297,18 @@ export function installLogicSynthesisUi() {
       el('legend', { text: 'Signals' }),
       row('Inputs', 'synthesis-inputs', inputs),
       row('Outputs', 'synthesis-outputs', outputs),
-      el('p', { class: 'field-hint', text: `Names separated by spaces; a bus as its range (D[3:0] or D<3:0>) is a port per bit. Up to ${MAX_SYNTHESIS_INPUTS} inputs, the first the most significant.` }),
+      el('p', { class: 'field-hint', text: `Put spaces between the names. A bus name with a range, for example D[3:0] or D<3:0>, gives one port for each bit. The maximum is ${MAX_SYNTHESIS_INPUTS} inputs. The first input is the most significant.` }),
     ]),
     el('fieldset', { class: 'analysis-approximations' }, [
       el('legend', { text: 'Gates' }),
       row('Style', 'synthesis-style', style),
       row('Most inputs', 'synthesis-fan-in', fanIn),
       el('div', { class: 'signal-flow-source' }, [el('span', { class: 'signal-flow-source-name', text: 'Allowed' }), gates]),
-      el('p', { class: 'field-hint', text: 'A buffer drives an output that is an input or a constant; a tri-state buffer one that is Z in places.' }),
+      el('p', { class: 'field-hint', text: 'If an output is equal to an input or to a constant, a buffer drives it. If an output is Z in some rows, a tri-state buffer drives it.' }),
     ]),
     el('h3', { class: 'logic-title', text: 'Truth table' }),
     el('div', { class: 'synthesis-table' }),
-    el('p', { class: 'field-hint', text: 'Click a cell to step it through 0, 1, Z, –; or type 0, 1, Z, or - (X) in it, and the arrows move.' }),
+    el('p', { class: 'field-hint', text: 'Click a cell to change it to 0, 1, Z, or –. You can also type 0, 1, Z, or - (X) in the cell. The arrow keys move between cells.' }),
     el('div', { class: 'synthesis-results', 'aria-live': 'polite' }),
   ]);
   section.addEventListener('click', (ev) => {

@@ -267,7 +267,7 @@ function fillForm() {
 
   const table = section.querySelector('.signal-flow-sources');
   table.replaceChildren();
-  if (!sources.length) table.append(el('p', { class: 'field-hint', text: 'No sources yet. A source is an input port or a named wire nothing drives.' }));
+  if (!sources.length) table.append(el('p', { class: 'field-hint', text: 'There are no sources. A source is an input port, or a named wire that nothing drives.' }));
   // Every source starts as an input: each gets its own transfer function
   // (superposition holds the others at zero for it).
   for (const source of sources) {
@@ -339,7 +339,7 @@ let locusRun = 0;
 
 function locusSection() {
   return el('div', { class: 'signal-flow-locus', hidden: true }, [
-    el('p', { class: 'field-hint signal-flow-locus-empty', text: 'Derive first. The locus follows a result\'s poles as one coefficient sweeps.' }),
+    el('p', { class: 'field-hint signal-flow-locus-empty', text: 'Derive first. The locus shows the poles of a result as one coefficient changes.' }),
     el('div', { class: 'signal-flow-swing-controls' }, [
       controlPair('Poles of', el('select', { class: 'signal-flow-locus-entry', 'aria-label': 'Result' })),
       controlPair('Coefficient', el('select', { class: 'signal-flow-locus-name', 'aria-label': 'Coefficient to sweep', onchange: () => fillLocusRange() })),
@@ -468,7 +468,7 @@ function loopSection() {
     el('div', { class: 'signal-flow-swing-controls' }, [
       controlPair('Break at', el('select', { class: 'signal-flow-loop-signal', 'aria-label': 'Signal to break the loop at', onchange: (ev) => { flow().loopAt = ev.target.value; markSettingsChanged(); loop = null; renderLoop(); } })),
     ]),
-    el('p', { class: 'field-hint', text: 'T is minus what returns for 1 injected at the break, all sources at zero. A quantizer\'s NTF is then 1/(1 + T).' }),
+    el('p', { class: 'field-hint', text: 'Put 1 into the break, with all sources at zero. T is minus the signal that comes back. The NTF of a quantizer is then 1/(1 + T).' }),
     el('div', { class: 'signal-flow-loop-body' }),
   ]);
 }
@@ -484,7 +484,7 @@ function renderLoop() {
   select.replaceChildren(...candidates.map((s) => el('option', { value: s.key, text: String(s.display).replace(/[{}]/g, '') })));
   if (candidates.some((s) => s.key === flow().loopAt)) select.value = flow().loopAt;
   body.replaceChildren();
-  if (!candidates.length) { body.append(el('p', { class: 'field-hint', text: 'No loop to break: no signal is driven by a part.' })); return; }
+  if (!candidates.length) { body.append(el('p', { class: 'field-hint', text: 'There is no loop to break. No signal comes from a part.' })); return; }
   const key = select.value;
   if (!loop || loop.key !== key || loop.circuit !== editor.circuit || loop.revision !== editor.modelRevision) {
     const numbers = resolved();
@@ -568,7 +568,7 @@ function swingSection() {
   const frequency = el('input', { type: 'text', class: 'signal-flow-swing-frequency signal-flow-test-frequency', value: '', 'aria-label': 'Sine frequency, f/fs', title: 'The sine\'s frequency as f/fs (1/256, 0.004), made a whole number of cycles in the window; blank: inside the signal band set above' });
   onFieldCommit(frequency, (text) => { flow().swingFrequency = text.trim(); markSettingsChanged(); });
   return el('div', { class: 'signal-flow-swing', hidden: true }, [
-    el('p', { class: 'field-hint', text: 'Simulates a sine into one source at the coefficients above, rounding at each quantizer (Schreier\'s levels, full scale N - 1), and plots each net\'s peak as the amplitude sweeps to overload.' }),
+    el('p', { class: 'field-hint', text: 'This simulates a sine wave into one source, with the coefficients above. It rounds at each quantizer (Schreier levels, full scale N - 1). It plots the peak of each net as the amplitude increases to overload.' }),
     el('div', { class: 'signal-flow-swing-controls' }, [
       controlPair('Sine into', source),
       controlPair('Frequency', frequency, 'f/fs'),
@@ -910,7 +910,7 @@ function pasteCoefficients() {
   return el('details', { class: 'signal-flow-paste-box' }, [
     el('summary', { text: 'Paste coefficients (delta-sigma toolbox)' }),
     area,
-    el('p', { class: 'field-hint', text: 'One name = numbers per line; a vector fills a_1, a_2, …. MATLAB output pastes as printed. Name the diagram\'s gains to match (a_1, b_1, c_1, g_1).' }),
+    el('p', { class: 'field-hint', text: 'Write one name = numbers on each line. A vector sets a_1, a_2, and so on. You can paste MATLAB output as it is. Give the gains of the diagram the same names, for example a_1, b_1, c_1, g_1.' }),
     el('div', { class: 'signal-flow-graph-actions' }, [el('button', { type: 'button', text: 'Apply', onclick: apply })]),
   ]);
 }
@@ -1754,7 +1754,7 @@ function renderResults() {
       // coefficients below, so it follows the sliders.
       const shown = sampledEquation(entry, valuesFor(entry.value, latest.variable));
       block.append(mathRow(`From ${entry.inputName}, at the coefficients below`, shown.equation));
-      if (shown.mixed) block.append(el('p', { class: 'field-hint', text: `${entry.inputName} is continuous, so its path stays in s (s = jω, z = e^jωT): a tone at f comes out at f, images aside.` }));
+      if (shown.mixed) block.append(el('p', { class: 'field-hint', text: `${entry.inputName} is continuous. Its path stays in s (s = jω, z = e^jωT). A tone at f comes out at f, except for the images.` }));
       if (shown.zeros?.length) block.append(rootRow('Zeros', shown.zeros, 'z'));
       if (shown.poles?.length) block.append(rootRow(shown.mixed ? 'Poles of the sampled loop' : 'Poles', shown.poles, 'z'));
       if (shown.poles?.some((p) => Math.hypot(p.re, p.im) > 1 + 1e-9)) block.append(el('p', { class: 'analysis-error', text: 'A pole is outside the unit circle: the loop is unstable at these values, whatever the magnitude shows.' }));
@@ -1789,7 +1789,7 @@ function appendSqnr(block, entry, ntf) {
   const component = editor.circuit.components.get(entry.quantizer);
   const levels = Number(component?.value) || 2;
   if (!bandEdges(band).length) {
-    block.append(el('p', { class: 'field-hint', text: 'Set the signal band above the plots (bw, and f0 for band-pass) to get the peak SQNR.' }));
+    block.append(el('p', { class: 'field-hint', text: 'To see the peak SQNR, set the signal band above the plots: bw, and f0 for band-pass.' }));
     return;
   }
   const sqnr = bandSqnr(ntf, levels, band);
@@ -1882,7 +1882,7 @@ export function installSignalFlowUi() {
       el('legend', { text: 'Signals' }),
       el('div', { class: 'signal-flow-source signal-flow-output-row' }, [el('label', { for: 'signal-flow-output', class: 'signal-flow-source-name', text: 'Output' }), output]),
       el('div', { class: 'signal-flow-sources' }),
-      el('p', { class: 'field-hint', text: 'A source is an input port or a named wire nothing drives. A constant only matters where it multiplies a signal; elsewhere it acts as zero.' }),
+      el('p', { class: 'field-hint', text: 'A source is an input port, or a named wire that nothing drives. A constant has an effect only where it multiplies a signal. In other positions, it is zero.' }),
     ]),
     el('div', { class: 'signal-flow-issues', hidden: true }),
     el('p', { class: 'analysis-stale signal-flow-stale', hidden: true, text: 'The diagram changed since these equations were derived.' }),
@@ -1900,7 +1900,7 @@ export function installSignalFlowUi() {
     el('fieldset', { class: 'analysis-approximations signal-flow-coefficients', hidden: true }, [
       el('legend', { text: 'Coefficients' }),
       el('div', { class: 'signal-flow-coefficient-rows' }),
-      el('p', { class: 'field-hint', text: 'The plots and the poles and zeros use these values; the equations stay symbolic. Type = b_1 (or = 2*b_1, = T/2) to make one follow others.' }),
+      el('p', { class: 'field-hint', text: 'The plots, the poles, and the zeros use these values. The equations stay symbolic. To make a value follow other values, type = b_1, = 2*b_1, or = T/2.' }),
       pasteCoefficients(),
     ]),
     optimizeSection({
@@ -1953,7 +1953,7 @@ export function installSignalFlowUi() {
   scroll.prepend(modeBar);
   modeBar.after(section);
   plots = el('div', { class: 'signal-flow-plots-view' }, [
-    el('p', { class: 'field-hint signal-flow-plots-empty', text: 'Draw a signal-flow diagram (H(s), H(z), sums, gains, quantizers), then Derive in the analysis window (Shift+S).' }),
+    el('p', { class: 'field-hint signal-flow-plots-empty', text: 'Draw a signal-flow diagram with H(s), H(z), sums, gains, and quantizers. Then click Derive in the analysis window (Shift+S).' }),
     el('div', { class: 'signal-flow-graph-head signal-flow-plots-head' }),
     el('div', { class: 'signal-flow-graph' }),
     locusSection(),

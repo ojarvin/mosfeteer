@@ -156,9 +156,9 @@ describe('Atlas and linked designs', { skip: browserSkip() }, () => {
     assert.ok(lifted.child.lift > 0.1 && lifted.child.lift < 0.5, `its linked design lifts part way: ${lifted.child.lift}`);
     assert.ok(lifted.alpha.lift === 0 && lifted.alpha.dim > 0.5, 'the rest dim');
     const hint = () => h.evaluate(`document.getElementById('atlas-hint').textContent`);
-    assert.match(await hint(), /^top · Enter opens/, 'the hint bar names the pick');
+    assert.match(await hint(), /^top · Enter to open/, 'the hint bar names the pick');
     await atlasKey('Escape');
-    await h.until(`!/Enter opens/.test(document.getElementById('atlas-hint').textContent)`);
+    await h.until(`!/Enter to open/.test(document.getElementById('atlas-hint').textContent)`);
     assert.match(await hint(), /^Drag to move/);
   });
 
@@ -214,16 +214,16 @@ describe('Atlas and linked designs', { skip: browserSkip() }, () => {
     await openDesk();
     // beta lifts alone (no links), so nothing floats over alpha.
     assert.ok(await pick('beta'));
-    await h.until(`/^beta #filters · Enter opens/.test(document.getElementById('atlas-hint').textContent)`);
+    await h.until(`/^beta #filters · Enter to open/.test(document.getElementById('atlas-hint').textContent)`);
     const tiles = (await snapshot()).tiles;
     const alpha = tiles.find((t) => t.name === 'alpha');
     const at = await h.evaluate(`${h.module('atlas.js')}.then((m) => m.atlasWorldToClient(${alpha.x + alpha.w / 2}, ${alpha.y + alpha.h / 2}))`);
     await h.mouse('mouseMoved', at.x, at.y, { button: 'none', buttons: 0 });
-    await h.until(`document.getElementById('atlas-hint').textContent === 'alpha #filters · click picks · double-click opens'`);
+    await h.until(`document.getElementById('atlas-hint').textContent === 'alpha #filters · Click to select · Double-click to open'`);
     assert.equal(await h.evaluate(`document.querySelector('#atlas-hint .atlas-hint-name').textContent`), 'alpha', 'named as a pick is');
     // Off every design, the pick has the bar again.
     await h.mouse('mouseMoved', 30, 450, { button: 'none', buttons: 0 });
-    await h.until(`/^beta #filters · Enter opens/.test(document.getElementById('atlas-hint').textContent)`);
+    await h.until(`/^beta #filters · Enter to open/.test(document.getElementById('atlas-hint').textContent)`);
     await atlasKey('Escape');
   });
 

@@ -171,7 +171,7 @@ test('a ripple counter: each stage clocked by the one before, a row one period o
   assert.equal(result.ok, true, result.error);
   assert.deepEqual(result.inputs, []);
   assert.equal(result.clock.ripple, true);
-  assert.match(result.clock.text, /^After each period of CLK, .*rippling through/);
+  assert.match(result.clock.text, /^After each period of CLK, .*change in sequence until they are stable/);
   // U1 is the least significant stage; each rising Q clocks the next: it counts down.
   const count = (row) => row[0] + 2 * row[1] + 4 * row[2];
   for (const row of result.rows) assert.equal(count(row.next), (count(row.states) + 7) % 8, JSON.stringify(row));
@@ -237,7 +237,7 @@ test('analyze logic prints the table and the equations; with no logic it says so
     'connect CLK.p U2.a', 'connect EN.p U2.b', 'connect U2.y U1.CLK']);
   assert.throws(() => runCommand(gated, 'analyze logic'), /pick it/);
   const clocked = runCommand(gated, 'analyze logic --clock CLK');
-  assert.match(clocked.output ?? clocked.text, /After each period of CLK, its rising edge then its falling edge; clocks taken as glitch-free/);
+  assert.match(clocked.output ?? clocked.text, /After each period of CLK, first its rising edge and then its falling edge\. The analysis takes the clocks as glitch-free\./);
 });
 
 test('the chosen clock is saved with the design', () => {

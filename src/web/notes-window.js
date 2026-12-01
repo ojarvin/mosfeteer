@@ -450,7 +450,7 @@ function build() {
   const outline = el('button', { type: 'button', class: 'notes-outline window-action', title: 'Start the notes with every figure of the drawing', text: 'Outline' });
   const table = el('button', { type: 'button', class: 'notes-table window-action', title: 'Table', text: 'Table…', 'aria-haspopup': 'menu', hidden: true });
   const view = el('div', { class: 'notes-view', tabindex: '0', 'aria-label': 'Notes' });
-  const empty = el('p', { class: 'field-hint notes-empty', text: 'Double-click to write. Markdown with $math$; @M1 mentions a part or net, [[amp]] links a design, ![[circuit]] places a figure.' });
+  const empty = el('p', { class: 'field-hint notes-empty', text: 'Double-click to write. The notes use Markdown, with $math$. @M1 refers to a part or a net. [[amp]] is a link to a design. ![[circuit]] adds a figure.' });
   const sourceMarks = el('div', { class: 'notes-source-marks', 'aria-hidden': 'true', hidden: true });
   const source = el('textarea', { class: 'notes-source', 'aria-label': 'Notes (Markdown)', spellcheck: 'true', hidden: true, placeholder: 'Markdown: # headings, $math$, @M1 for a part or net, [[design]] for a link, a pasted picture' });
   const findInput = el('input', { type: 'search', class: 'notes-find-input', placeholder: 'Find in notes', 'aria-label': 'Find in notes', spellcheck: 'false' });

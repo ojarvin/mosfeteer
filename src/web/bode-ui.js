@@ -626,7 +626,7 @@ export function installBodeUi() {
       el('legend', { text: 'Values' }),
       el('div', { class: 'bode-value-rows' }),
       unitFields(),
-      el('p', { class: 'field-hint', text: 'The plots use these values with the exact model; the equations stay symbolic. gm starts at one unit g, capacitors at one unit C (output loads at 10), ro and resistors at gm·ro; frequency is in g/C, or in Hz once 1 g and 1 C are given.' }),
+      el('p', { class: 'field-hint', text: 'The plots use these values with the exact model. The equations stay symbolic. The start values are one unit g for gm and one unit C for capacitors (10 C for output loads). Each ro and resistor starts at gm·ro. The frequency unit is g/C. When you set 1 g and 1 C, the unit is Hz.' }),
       el('div', { class: 'bode-values-actions' }, [
         el('button', {
           type: 'button',

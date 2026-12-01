@@ -23,7 +23,7 @@ describe('tips', { skip: browserSkip() }, () => {
     await h.open('amp');
     await h.evaluate(`${h.module('main.js')}.then((m) => { m.setSelection(['MA', 'MB', 'GROUND1', 'GROUND2']); m.render(); })`);
     await h.until(`!document.getElementById('tip-card').hidden`);
-    assert.match(await h.evaluate(`document.getElementById('tip-card').textContent`), /Shift\+Q draws the selected parts/);
+    assert.match(await h.evaluate(`document.getElementById('tip-card').textContent`), /Press Shift\+Q to arrange the selected parts/);
     await h.key('Q', { shiftKey: true });
     await h.until(`!!document.querySelector('.arrange-picker')`);
     await h.evaluate(`document.querySelector('.arrange-picker').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`);

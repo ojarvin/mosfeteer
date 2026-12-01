@@ -45,6 +45,26 @@ test('each guide has a unique id, a title, a short introduction, and steps that 
   }
 });
 
+/** Words ASD-STE100 does not use, or uses only in another sense, as the
+ *  guides would: their approved words are because, can, must, when, after,
+ *  each, all, thus none. */
+const NOT_STE = ['since', 'may', 'might', 'should', 'would', 'could', 'while', 'whilst', 'thus', 'hence', 'once', 'every', 'caret', 'via', 'e.g.', 'i.e.', 'etc.'];
+
+test('the guides are written by ASD-STE100: short sentences, its words, one instruction a sentence', () => {
+  const words = (sentence) => sentence.split(/\s+/).filter((word) => /[\w\d]/.test(word)).length;
+  for (const guide of GUIDES) {
+    const texts = [...guide.steps.map((text) => [text, 20]), ...[guide.intro, ...(guide.sections || []).flatMap((section) => [...(section.rows || []).map((row) => row[1]), ...(section.items || [])])].map((text) => [text, 25])];
+    for (const [text, most] of texts) {
+      for (const sentence of sentences(text)) assert.ok(words(sentence) <= most, `${guide.id}: ${words(sentence)} words (at most ${most}): "${sentence}"`);
+      // The words around the names of controls, keys, and typed text.
+      const plain = guideRuns(text).filter((run) => run.kind === 'text').map((run) => run.text).join(' ').toLowerCase();
+      for (const word of NOT_STE) assert.ok(!new RegExp(`(^|[^\\w])${word.replace('.', '\\.')}(?![\\w])`).test(plain), `${guide.id}: "${word}" in "${text}"`);
+      // Not a run of clauses held together by semicolons.
+      assert.ok(!plain.includes(';'), `${guide.id}: a semicolon in "${text}"`);
+    }
+  }
+});
+
 test('a guide\'s tutorial and doc exist', () => {
   const tutorials = new Set(TUTORIALS.map((t) => t.id));
   for (const guide of GUIDES) {

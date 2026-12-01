@@ -87,7 +87,7 @@ describe('logic analysis', { skip: browserSkip() }, () => {
     await openWindow();
     await h.click('.logic-derive');
     await h.until(`document.querySelectorAll('.logic-table tbody tr').length === 8`);
-    assert.match(await h.evaluate(`document.querySelector('.logic-results').textContent`), /After each period of CLK.*rippling through.*glitch-free/);
+    assert.match(await h.evaluate(`document.querySelector('.logic-results').textContent`), /after each period of CLK.*change in sequence.*glitch-free/);
   });
 
   test('a gated clock leaves the clock open: picked in the window, and saved with the design', async () => {

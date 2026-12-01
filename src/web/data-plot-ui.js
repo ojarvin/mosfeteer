@@ -571,7 +571,7 @@ function plotEditor(draft, { onRemove = null, onAxis = () => {}, onMove = null, 
   };
   refresh();
   return {
-    parts: [grid.el, shareRow, el('p', { class: 'field-hint', text: 'Drag pans, right-drag zooms to a box, the wheel zooms, double-click fits. The plot on the drawing keeps this zoom. A trace lower in the list draws on top. Drag a trace by ⠿ to a side of a subplot for a subplot of its own, or onto one to move it there; or click it and press Alt+arrows. Drag a subplot\'s number onto another to swap them (Alt+Shift+arrows).' }), axes, ...(curveList ? [curveList] : []), traceList, markerBar, cursorList],
+    parts: [grid.el, shareRow, el('p', { class: 'field-hint', text: 'Drag to move the view. Right-drag to zoom to a box. Use the wheel to zoom. Double-click to see the full plot. The plot on the drawing keeps this zoom. A trace lower in the list is drawn on top. To give a trace its own subplot, drag its handle ⠿ to a side of a subplot. To move a trace into a subplot, drop it on the subplot. You can also click a trace and press Alt+arrows. To swap two subplots, drag the number of a subplot onto the other subplot (Alt+Shift+arrows).' }), axes, ...(curveList ? [curveList] : []), traceList, markerBar, cursorList],
     show: (options) => { show(options); refreshCursors(); },
     refresh,
     key,

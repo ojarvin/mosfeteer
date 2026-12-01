@@ -210,7 +210,7 @@ function renderTips() {
   if (!tipsOn()) {
     const off = document.createElement('li');
     off.className = 'help-tip-off';
-    off.textContent = 'Tips are off: Settings → Show tips turns them back on.';
+    off.textContent = 'Tips are off. To show tips again, switch on Settings → Show tips.';
     list.prepend(off);
   }
 }
@@ -370,7 +370,7 @@ function reportExampleEntry() {
   entry.className = 'help-tutorial';
   entry.append(
     Object.assign(document.createElement('h3'), { textContent: 'Report example' }),
-    Object.assign(document.createElement('p'), { textContent: 'A delta-sigma modulator and the switched-capacitor integrator inside it, with notes written as a report: authors, contents, figures, beats, equations, tables, plots, citations, and the integrator as a section of the modulator\'s report. Opens unsaved; saving keeps both designs.' }),
+    Object.assign(document.createElement('p'), { textContent: 'A delta-sigma modulator and its switched-capacitor integrator, with notes written as a report. The report has authors, contents, figures, beats, equations, tables, plots, and citations. The integrator is a section of the report. The example opens without a save. When you save it, the workspace keeps the two designs.' }),
     open,
   );
   return entry;

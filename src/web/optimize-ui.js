@@ -97,7 +97,7 @@ export function renderOptimize() {
   const { sources } = signalFlowGraph(circuit);
   const current = setup();
   body.replaceChildren(
-    el('p', { class: 'field-hint', text: 'Searches the free coefficients for the best goal that meets all limits: specs on |H| in dB, and the simulated swing test. It uses CMA-ES, starting from the coefficients\' current values. Works on any diagram, a modulator or a plain filter.' }),
+    el('p', { class: 'field-hint', text: 'The optimizer finds the free coefficients that give the best goal and agree with all limits. The limits are specs on |H| in dB and the simulated swing test. It uses CMA-ES and starts from the current coefficients. You can use it on all diagrams, for example a modulator or a filter.' }),
     coefficientTable(circuit, current),
     specList(current, sources),
     constraintsBlock(current),
@@ -154,7 +154,7 @@ function coefficientTable(circuit, current) {
     el('div', { class: 'signal-flow-optimize-heading', text: 'Coefficients' }),
     el('div', { class: 'signal-flow-optimize-coefficient signal-flow-optimize-head' }, ['', '', 'Min', 'Max', 'Now', 'Found'].map((text) => el('span', { text }))),
     ...rows,
-    el('p', { class: 'field-hint', text: 'Timing (a sampler\'s period, a delay\'s T) starts fixed; the rest free. A coefficient moves on a log scale, keeping its sign; one at zero, or with a range across zero, moves linearly.' }),
+    el('p', { class: 'field-hint', text: 'Timing values, for example the period of a sampler or the T of a delay, start as fixed. All other coefficients start as free. A coefficient changes on a log scale and keeps its sign. If a coefficient is zero, or its range includes zero, it changes linearly.' }),
   ]);
 }
 
@@ -197,8 +197,8 @@ function specList(current, sources) {
     el('div', { class: 'signal-flow-optimize-heading', text: 'Specs' }),
     ...(rows.length ? rows : [el('p', { class: 'field-hint', text: 'No specs: add one, or use the swing test alone.' })]),
     el('div', { class: 'signal-flow-graph-actions' }, [el('button', { type: 'button', text: 'Add spec', onclick: add })]),
-    el('p', { class: 'field-hint', text: '|H| runs from the source to the output picked above, in dB over f/fs (s in units of 1/Ts). The band is the signal band set above the plots. Average is the power average (in-band noise); peak and lowest are the extremes. The transfer functions the specs read must stay stable. Lee\'s rule for a modulator: NTF peak below 3.5 dB (1.5).' }),
-    el('p', { class: 'field-hint', text: 'Pole Q is the highest Q of any pole pair (a z pole read as s = ln z): how much it rings. 0.5 is real poles, 0.707 a Butterworth pair. Pole radius is the largest |z|; at the same radius, a higher frequency rings more. A loop\'s NTF and STF share their poles.' }),
+    el('p', { class: 'field-hint', text: '|H| is the gain from the source to the selected output, in dB over f/fs (s in units of 1/Ts). The band is the signal band that you set above the plots. Average is the power average, for example the in-band noise. Peak and lowest are the extremes. The transfer functions in the specs must stay stable. For a modulator, Lee\'s rule is an NTF peak below 3.5 dB (1.5).' }),
+    el('p', { class: 'field-hint', text: 'Pole Q is the highest Q of all pole pairs, with a z pole read as s = ln z. A higher Q rings more. Real poles have a Q of 0.5. A Butterworth pair has 0.707. Pole radius is the largest |z|. At the same radius, a higher frequency rings more. The NTF and the STF of a loop have the same poles.' }),
   ]);
 }
 
@@ -264,7 +264,7 @@ function swingBlock(circuit, current, sources) {
     }
     const sources = [...api.circuit().components.values()].filter((c) => c.type === 'dither').map((c) => c.refdes);
     const ditherText = sources.length ? ` Dither sources (${sources.join(', ')}) draw new numbers in each run.` : ' No dither: add a dither source with a gain after it for some.';
-    children.push(el('p', { class: 'field-hint', text: `Each candidate is simulated with a sine of this amplitude, rounding at each quantizer. It must stay stable at this amplitude and 1 dB above, and each limited net must stay under its limit by its ${MEASURE_TEXT[swing.measure]} (dBFS of the quantizer's full scale; blank: no limit). Candidates are ranked on four runs of 4096 samples; each new best is verified on eight runs of 16384 plus two 1 dB above, which must all hold. The numbers shown are from the verification. A 3-sigma level is exceeded 0.27% of the time (4 sigma: 0.006%); sigma names how rare, as the swing is not Gaussian. The highest peak is strict but scatters by dBs near overload.${ditherText}` }));
+    children.push(el('p', { class: 'field-hint', text: `The optimizer simulates each candidate with a sine wave of this amplitude, with rounding at each quantizer. The candidate must stay stable at this amplitude and 1 dB above it. Each net with a limit must stay below its limit, measured as its ${MEASURE_TEXT[swing.measure]}. The limit is in dBFS of the quantizer full scale. An empty field means no limit. The optimizer ranks the candidates on four runs of 4096 samples. It verifies each new best candidate on eight runs of 16384 samples and two runs 1 dB above. All of these runs must pass. The numbers shown are from the verification. A 3-sigma level is exceeded 0.27% of the time (4 sigma: 0.006%). Sigma only shows how rare a level is, because the swing is not Gaussian. The highest peak is strict, but near overload it can change by several dB.${ditherText}` }));
   }
   return el('div', { class: 'signal-flow-optimize-group' }, children);
 }
@@ -416,7 +416,7 @@ function sensitivityBlock(entries, specs, sources) {
   };
   return el('div', { class: 'signal-flow-optimize-sensitivity' }, [
     el('div', { class: 'signal-flow-optimize-heading', text: fragile.length ? `Sensitive to ${fragile.length === 1 ? 'one coefficient' : `${fragile.length} coefficients`}` : 'Sensitivity: none fragile' }),
-    el('p', { class: 'field-hint', text: `The largest change of any transfer-function spec when one coefficient moves 1% (the swing test is too noisy for this). Marked: ${SENSITIVE_DB} dB or more per 1%, or unstable at 1% off; its parts must match that well. "On a limit": 1% off misses a limit the result just meets.` }),
+    el('p', { class: 'field-hint', text: `The largest change of a transfer-function spec when one coefficient changes by 1%. The swing test has too much noise for this measurement. A mark shows ${SENSITIVE_DB} dB or more for each 1%, or an unstable result at 1%. The parts of that coefficient must match to that accuracy. "On a limit" means that a 1% change fails a limit that the result just meets.` }),
     gridTable(['Coefficient', 'Change'], entries.map(row)),
   ]);
 }
@@ -558,7 +558,7 @@ function fractionsBlock(current) {
       ])] : []),
     );
   }
-  children.push(el('p', { class: 'field-hint', text: 'Each free coefficient stays a fraction m/n: candidates snap to fractions before scoring, so limits and goals are judged on buildable values, then each moves one unit while that helps. Gains into one block share its n (m1/n, m2/n, …), the largest n set among them. n ≤ picks the best n up to it; n = uses it exactly.' }));
+  children.push(el('p', { class: 'field-hint', text: 'Each free coefficient stays a fraction m/n. The optimizer changes each candidate to fractions before it calculates the score. This makes sure that the limits and the goals use values that you can build. Then each coefficient changes by one unit if this gives a better result. The gains into one block use the same n (m1/n, m2/n, …), the largest n of them. With n ≤, the optimizer finds the best n up to that value. With n =, it uses that value.' }));
   return el('div', { class: 'signal-flow-optimize-group' }, children);
 }
 
@@ -581,7 +581,7 @@ function fractionsTable(result) {
       ]));
     }
   }
-  const notes = coarse.map(({ name, n }) => el('p', { class: 'field-hint', text: `${plainName(name)} is one unit of n = ${n}, far smaller than its neighbours: a larger n for its block would set it finer.` }));
+  const notes = coarse.map(({ name, n }) => el('p', { class: 'field-hint', text: `${plainName(name)} is one unit of n = ${n}. This is much smaller than the coefficients near it. A larger n for its block gives a finer value.` }));
   return [gridTable(['', 'm/n', 'Value'], rows), ...notes];
 }
 

@@ -80,7 +80,7 @@ function renderSignals() {
     list('Outputs', result.outputs.map((output) => output.name)),
     ...(result.states.length ? [list('State', result.states.map((state) => state.name))] : []),
     ...(picker.length ? picker : result.clock ? [list('Clock', [`${result.clock.name}`])] : []),
-    el('p', { class: 'field-hint', text: 'Input and output ports, and pins wired to nothing: an unwired input is an input, an unwired output an output.' }),
+    el('p', { class: 'field-hint', text: 'The input and output ports, and the pins that are not connected. A pin input that is not connected is an input. A pin output that is not connected is an output.' }),
   );
 }
 
@@ -116,12 +116,12 @@ function renderResult() {
     ...[...row.next, ...row.outputs].map((v, i) => el('td', { class: `${i === 0 ? 'logic-first-out' : ''} ${v === 1 ? 'logic-high' : ''}`.trim() || undefined, text: String(v) })),
   ]));
   const title = result.sequential ? 'State transition table' : 'Truth table';
-  const clock = result.clock ? `${result.clock.text}${result.clock.gated ? ' (clocks taken as glitch-free)' : ''}; ` : '';
-  const latches = result.states.some((state) => state.latch) ? 'a latch\'s next state is what it holds once its enable has gone; ' : '';
+  const clock = result.clock ? `Each row is one step: ${result.clock.text[0].toLowerCase()}${result.clock.text.slice(1)}.${result.clock.gated ? ' The analysis takes the clocks as glitch-free.' : ''} ` : '';
+  const latches = result.states.some((state) => state.latch) ? 'The next state of a latch is the value that it holds after its enable goes off. ' : '';
   host.replaceChildren(
     el('h3', { class: 'logic-title', text: title }),
     el('div', { class: 'analysis-noise-table logic-table' }, [el('div', { class: 'analysis-noise-table-scroll' }, [el('table', {}, [el('thead', {}, [head]), el('tbody', {}, body)])])]),
-    ...(result.sequential ? [el('p', { class: 'field-hint', text: `${clock}${latches}the state on the left, the next state (+) on the right.` })] : []),
+    ...(result.sequential ? [el('p', { class: 'field-hint', text: `${clock}${latches}The state is on the left. The next state (+) is on the right.` })] : []),
     el('h3', { class: 'logic-title', text: result.sequential ? 'Next state and outputs' : 'Outputs' }),
     el('div', { class: 'logic-expressions' }, result.expressions.map((expression) => el('div', { class: 'logic-expression' }, expression.tex
       ? [math(`${expression.name} = ${expression.tex}`, true)]

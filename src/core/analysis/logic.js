@@ -509,7 +509,7 @@ function clockOf(clock, flipFlops, ripple) {
   const which = edges.size > 1 || direct.length < flipFlops.length ? 'both' : [...edges][0];
   const text = which !== 'both'
     ? `On each ${which} edge of ${clock.name}`
-    : `After each period of ${clock.name}, its rising edge then its falling edge${ripple ? ', the flip-flops clocked from others rippling through until they settle' : ''}`;
+    : `After each period of ${clock.name}, first its rising edge and then its falling edge${ripple ? '. The flip-flops that other flip-flops clock change in sequence until they are stable' : ''}`;
   // Clocked through logic, a flip-flop sees clean edges here, as with no delays.
   const gated = direct.length < flipFlops.length;
   return { name: clock.name, edges: which, ripple, gated, text };

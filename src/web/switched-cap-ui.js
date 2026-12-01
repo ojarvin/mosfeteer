@@ -146,7 +146,7 @@ function fillForm() {
       el('td', { class: 'sc-phase-name' }, [phaseName(state.name)]),
       el('td', { class: 'sc-phase-closed', text: state.closed.size ? `${[...state.closed].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).join(', ')} closed` : 'all open' }),
     ]))),
-  ]), el('p', { class: 'field-hint', text: `From the ${phases.source === 'timing' ? 'timing diagram' : 'beats'}: one period, phase after phase.` }));
+  ]), el('p', { class: 'field-hint', text: `From the ${phases.source === 'timing' ? 'timing diagram' : 'beats'}. This is one period, with the phases in sequence.` }));
 }
 
 // ----- the capacitances ------------------------------------------------------------------
@@ -651,8 +651,8 @@ export function installSwitchedCapUi() {
         el('option', { value: '', text: 'once a period' }),
         el('option', { value: 'slot', text: 'every slot' }),
       ])),
-      el('p', { class: 'field-hint', text: 'Once a period: one sample a clock period, held through every phase, as a sample-and-hold drives the input. H(z), z one period.' }),
-      el('p', { class: 'field-hint', text: 'Every slot: the input as it is at each phase\'s end, moving within the period. H(w), w one slot of the timing diagram. Sampling at several phases then averages, with notches at multiples of the clock.' }),
+      el('p', { class: 'field-hint', text: 'Once a period: one sample in each clock period, held during all phases. This is the same as a sample-and-hold at the input. The result is H(z), with z one period.' }),
+      el('p', { class: 'field-hint', text: 'Every slot: the input at the end of each phase, which can change during the period. The result is H(w), with w one slot of the timing diagram. If the circuit samples at several phases, the result is an average, with notches at multiples of the clock.' }),
     ]),
     el('fieldset', { class: 'analysis-approximations' }, [el('legend', { text: 'Phases' }), el('div', { class: 'sc-phases' })]),
     el('p', { class: 'analysis-stale sc-stale', hidden: true, text: 'The circuit changed since this was derived.' }),
@@ -664,7 +664,7 @@ export function installSwitchedCapUi() {
         ' kT/C noise with each Derive',
       ]),
       el('div', { class: 'sc-noise-result' }),
-      el('p', { class: 'field-hint', text: 'Switch noise, kT/C per phase, referred to the input. Op-amp noise is not included.' }),
+      el('p', { class: 'field-hint', text: 'The switch noise, kT/C for each phase, referred to the input. The op-amp noise is not included.' }),
     ]),
     el('fieldset', { class: 'analysis-approximations sc-strays' }, [
       el('legend', { text: 'Plate parasitics' }),
@@ -673,7 +673,7 @@ export function installSwitchedCapUi() {
         ' Stray capacitance at each plate\'s node with each Derive',
       ]),
       el('div', { class: 'sc-stray-result' }),
-      el('p', { class: 'field-hint', text: 'A capacitance from the node to ground. A node the input, ground, a virtual ground, or an output always holds is unaffected.' }),
+      el('p', { class: 'field-hint', text: 'A capacitance from the node to ground. It has no effect on a node that the input, ground, a virtual ground, or an output always sets.' }),
     ]),
     el('fieldset', { class: 'analysis-approximations sc-calc', hidden: true }, [
       el('legend', { text: 'Noise calculator' }),
@@ -683,12 +683,12 @@ export function installSwitchedCapUi() {
         el('button', { type: 'button', class: 'sc-calc-write', text: 'To sizing', title: 'Write the capacitances to the sizing table', onclick: writeSizing }),
       ]),
       el('div', { class: 'sc-calc-result', 'aria-live': 'polite' }),
-      el('p', { class: 'field-hint', text: 'Input-referred RMS over the band to f_s/2, and its white-noise density.' }),
+      el('p', { class: 'field-hint', text: 'The input-referred RMS noise in the band up to f_s/2, and its white-noise density.' }),
     ]),
     el('fieldset', { class: 'analysis-approximations signal-flow-coefficients sc-values', hidden: true }, [
       el('legend', { text: 'Values' }),
       el('div', { class: 'signal-flow-coefficient-rows sc-value-rows' }),
-      el('p', { class: 'field-hint', text: 'The plots and the poles and zeros use these numbers; the equation stays symbolic.' }),
+      el('p', { class: 'field-hint', text: 'The plots, the poles, and the zeros use these numbers. The equation stays symbolic.' }),
     ]),
   ]);
   // What this mode puts on the drawing, in the window's Annotate menu.
@@ -715,7 +715,7 @@ export function installSwitchedCapUi() {
   });
   // Its view in the Plots window, laid out as the Bode graph's.
   plotsEl = el('div', { class: 'sc-plots-view' }, [
-    el('p', { class: 'field-hint sc-plots-empty', text: 'Derive a switched-capacitor circuit (Shift+S, Switched-cap) to plot its response.' }),
+    el('p', { class: 'field-hint sc-plots-empty', text: 'To plot the response, derive a switched-capacitor circuit (Shift+S, Switched-cap).' }),
     el('div', { class: 'signal-flow-graph-head sc-plots-head', hidden: true }),
     el('div', { class: 'sc-graph' }),
     el('div', { class: 'signal-flow-legend sc-legend' }),

@@ -861,7 +861,7 @@ function dispatch(circuit, cmd, pos, flags, io) {
     const lines = [
       `${cells(left, 0)} | ${cells(right, left.length)}`,
       ...report.rows.map((row) => `${cells([...row.states, ...row.inputs], 0)} | ${cells([...row.next, ...row.outputs], left.length)}`),
-      ...(report.clock ? [`${report.clock.text}${report.clock.gated ? '; clocks taken as glitch-free' : ''}`] : []),
+      ...(report.clock ? [`${report.clock.text}.${report.clock.gated ? ' The analysis takes the clocks as glitch-free.' : ''}`] : []),
       ...report.expressions.map((expression) => `${expression.name} = ${expression.tex ?? '(Z or X in places)'}`),
       ...annotated,
     ];

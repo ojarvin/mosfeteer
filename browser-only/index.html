@@ -310,28 +310,28 @@
         </div>
       </section>
       <section id="help-panel-tutorial" class="help-panel help-panel-text" role="tabpanel" data-help-panel="tutorial" hidden>
-        <p class="help-panel-lead">Each opens a new document; a card at the bottom left walks you through it. Close it any time and the drawing stays.</p>
+        <p class="help-panel-lead">Each tutorial opens a new document. A card at the bottom left shows the steps. You can close the card at any time. The drawing stays.</p>
         <!-- One entry per tutorial (src/web/tutorial.js), built by help.js. -->
         <div id="help-tutorials" class="help-tutorials"></div>
       </section>
       <section id="help-panel-symbols" class="help-panel" role="tabpanel" data-help-panel="symbols" hidden>
-        <p class="help-panel-lead">All symbols, drawn from the registry; hover one for its type and pins (<kbd>i</kbd> inserts one). <button id="btn-symbols" type="button" class="help-link" title="Symbols">Open the full symbol sheet</button> · <button id="btn-built-in-drawings" type="button" class="help-link" title="Built-in drawings">Built-in drawings</button> (<kbd>Shift+Q</kbd> arranges parts like them)</p>
+        <p class="help-panel-lead">These are all symbols. Put the pointer on a symbol to see its type and pins. Press <kbd>i</kbd> to insert a symbol. <button id="btn-symbols" type="button" class="help-link" title="Symbols">Open the full symbol sheet</button> · <button id="btn-built-in-drawings" type="button" class="help-link" title="Built-in drawings">Built-in drawings</button> (<kbd>Shift+Q</kbd> arranges parts like these drawings)</p>
         <div id="help-symbols" class="help-content help-symbols"></div>
       </section>
       <section id="help-panel-math" class="help-panel" role="tabpanel" data-help-panel="math" hidden>
-        <p class="help-panel-lead">Text between <code>$</code> signs is drawn as math. Only the commands listed on this page work.</p>
+        <p class="help-panel-lead">The editor shows text between <code>$</code> signs as math. You can use only the commands on this page.</p>
         <ul class="help-math-rules">
-          <li>A label written entirely between <code>$</code> signs is one formula: <code>$V_{out}$</code>.</li>
-          <li>A free label can mix words and formulas: <code>Edge after $f_s/2$</code>. Part names and net names cannot mix them.</li>
+          <li>If all of a label is between <code>$</code> signs, the label is one formula, for example <code>$V_{out}$</code>.</li>
+          <li>A free label can contain words and formulas, for example <code>Edge after $f_s/2$</code>. Part names and net names cannot.</li>
           <li>Type <code>\$</code> for a dollar sign.</li>
-          <li>A command that is not listed is drawn as its name.</li>
-          <li>Plot axis names take subscripts, superscripts, Greek letters, and symbols, but not fractions or roots.</li>
+          <li>If a command is not in the list, the editor shows its name as text.</li>
+          <li>Plot axis names can contain subscripts, superscripts, Greek letters, and symbols. They cannot contain fractions or roots.</li>
         </ul>
         <!-- Built by help.js from tex-markup.js's tables, each drawn as a label is. -->
         <div id="help-math" class="help-content help-math"></div>
       </section>
       <section id="help-panel-tips" class="help-panel" role="tabpanel" data-help-panel="tips" hidden>
-        <p class="help-panel-lead">Tips appear in the corner when there is a faster way.</p>
+        <p class="help-panel-lead">A tip shows in the corner when there is a faster method for an action.</p>
         <ul id="help-tips" class="help-content help-tips"></ul>
       </section>
     </form>
@@ -343,7 +343,7 @@
     <canvas id="atlas-desk" class="atlas-desk" aria-hidden="true"></canvas>
     <div id="atlas-overlays" class="atlas-overlays" aria-hidden="true"></div>
     <svg class="atlas-zoom-layer" aria-hidden="true"><rect id="atlas-zoom-box" opacity="0.12" stroke-width="1.4" stroke-dasharray="5 4" display="none"/></svg>
-    <p id="atlas-hint" class="atlas-hint glass" data-atlas-edge="bottom">Drag or scroll to move · right-drag zooms to a box · click picks · double-click or Enter opens · Z zooms to it · F fits all · Esc clears the pick · Shift+Backspace returns</p>
+    <p id="atlas-hint" class="atlas-hint glass" data-atlas-edge="bottom">Drag or scroll to move · Right-drag to zoom to a box · Click to select · Double-click or Enter to open · Z to zoom to it · F to see all · Esc to clear the selection · Shift+Backspace to go back</p>
   </section>
   <div id="presenter" class="presenter" tabindex="-1" role="dialog" aria-label="Presenting beats" hidden>
     <div id="presenter-stage" class="presenter-stage"></div>
@@ -464,7 +464,7 @@
                   <input id="analysis-ac-grounds" name="acGrounds" type="text" placeholder="VBN VCASCN" autocomplete="off" spellcheck="false" aria-describedby="analysis-ac-grounds-hint" />
                   <button type="button" class="icon-button analysis-pick" data-icon="crosshair" data-analysis-pick="analysis-ac-grounds" aria-pressed="false" aria-label="Pick an AC-ground net on the canvas" title="Pick on the canvas">Pick</button>
                 </div>
-                <p class="field-hint" id="analysis-ac-grounds-hint">Supplies and grounds are already AC ground. Add bias nets by name, net ID, or pin (M5.g).</p>
+                <p class="field-hint" id="analysis-ac-grounds-hint">Supplies and grounds are already AC ground. To add a bias net, type its name, its net ID, or a pin (M5.g).</p>
               </div>
             </div>
             </fieldset>
@@ -476,12 +476,12 @@
               <label><input id="analysis-tf-zm" name="transferZm" type="checkbox" data-transfer-function="Zm" /> <span><span class="math-inline">v<sub>out</sub>/i<sub>in</sub></span>, transimpedance <span class="math-inline">Z<sub>m</sub></span></span></label>
               <label><input id="analysis-tf-gm" name="transferGm" type="checkbox" data-transfer-function="Gm" /> <span><span class="math-inline">i<sub>out</sub>/v<sub>in</sub></span>, transconductance <span class="math-inline">G<sub>m</sub></span></span></label>
               <label><input id="analysis-tf-ai" name="transferAi" type="checkbox" data-transfer-function="Ai" /> <span><span class="math-inline">i<sub>out</sub>/i<sub>in</sub></span>, current gain <span class="math-inline">A<sub>i</sub></span></span></label>
-              <p class="field-hint">A current input drives the input node; a current output flows into the shorted output node, as in <span class="math-inline">Z<sub>out</sub></span>. Input and output impedances are always derived.</p>
+              <p class="field-hint">A current input drives the input node. A current output flows into the output node, which is shorted, as for <span class="math-inline">Z<sub>out</sub></span>. The analysis always finds the input and output impedances.</p>
               <label class="analysis-loop-row">Loop gain at <input id="analysis-loop-element" name="loopElement" type="text" list="analysis-loop-points" autocomplete="off" spellcheck="false" placeholder="M2.g, V_{out}, V_{fb} to V_{inn}" aria-label="Break the loop at" /></label>
               <datalist id="analysis-loop-points"></datalist>
-              <p class="field-hint">Where the loop breaks: an opamp (<span class="math-inline">T = Aβ</span>), a terminal (M2.g), the net that closes the loop, or two nets when it is not drawn closed (V_fb to V_inn). Empty: no loop gain.</p>
+              <p class="field-hint">The point where the loop breaks. This can be an opamp (<span class="math-inline">T = Aβ</span>), a terminal (M2.g), or the net that closes the loop. If the loop is not closed on the drawing, type two nets (V_fb to V_inn). If the field is empty, the analysis finds no loop gain.</p>
               <label><input id="analysis-time-constants" name="timeConstants" type="checkbox" /> List the poles' time constants, one per capacitor (<span class="math-inline">p<sub>0</sub> ≈ −1/Σ C<sub>i</sub>R<sub>i</sub></span>, <span class="math-inline">ω<sub>L</sub> ≈ Σ 1/C<sub>i</sub>R<sub>i</sub><sup>s</sup></span>)</label>
-              <p class="field-hint">Each capacitor's time constant <span class="math-inline">C R</span>, R what it sees with the others open: their sum sets the dominant pole, and with up to six capacitors the pairs give the next.</p>
+              <p class="field-hint">The time constant <span class="math-inline">C R</span> of each capacitor. R is the resistance at the capacitor when the other capacitors are open. The sum of the time constants sets the dominant pole. With six capacitors or fewer, the pairs give the next pole.</p>
             </fieldset>
             <fieldset class="analysis-approximations">
               <legend>Model simplifications</legend>
@@ -489,14 +489,14 @@
               <label><input id="analysis-approx-ro" name="approxIgnoreRo" type="checkbox" /> <span>Ignore channel-length modulation for MOS devices (<span class="math-inline">r<sub>o</sub> → ∞</span>)</span></label>
               <label><input id="analysis-approx-miller" name="approxMiller" type="checkbox" checked /> Miller approximation for gate–drain feedback</label>
               <label><input id="analysis-parasitics" name="parasitics" type="checkbox" /> <span>Include MOS device capacitances (<span class="math-inline">C<sub>gs</sub></span>, <span class="math-inline">C<sub>gd</sub></span>)</span></label>
-              <p class="field-hint">These change the model before it is solved: the branch is left out, so the small-signal netlist and the Model tab show what was actually solved.</p>
+              <p class="field-hint">These items change the model before the solution. The analysis removes the branch. The small-signal netlist and the Model tab show the model that was solved.</p>
             </fieldset>
             <fieldset class="analysis-approximations">
               <legend>Equation approximations</legend>
               <label><input id="analysis-approx-gmro" name="approxGmRo" type="checkbox" checked /> <span>Assume <span class="math-inline">g<sub>m</sub>r<sub>o</sub> ≫ 1</span></span></label>
               <label><input id="analysis-approx-dominant-pole" name="approxDominantPole" type="checkbox" /> Use dominant-pole approximation when multiple AC poles are present</label>
               <label><input id="analysis-name-subexpressions" name="nameSubexpressions" type="checkbox" checked /> Name large or repeated sub-expressions, defined under “Where”</label>
-              <p class="field-hint">These simplify the displayed equations only. Exact equations remain in the Log tab.</p>
+              <p class="field-hint">These items simplify only the equations that the window shows. The Log tab keeps the exact equations.</p>
             </fieldset>
             <fieldset class="analysis-approximations" id="analysis-noise">
               <legend>Noise</legend>
@@ -504,13 +504,13 @@
               <label><input id="analysis-noise-flicker" name="noiseFlicker" type="checkbox" /> <span>Flicker noise (<span class="math-inline">1/f</span>)</span></label>
               <label id="analysis-noise-output-row" hidden><input id="analysis-noise-output" name="noiseOutput" type="checkbox" /> <span>Output noise as well as input-referred</span></label>
               <div id="analysis-noise-sources" class="analysis-noise-sources" role="group" aria-label="Noise sources" hidden></div>
-              <p class="field-hint">Low-frequency densities, referred to the input and to the output. Each checked MOS device and resistor adds one generator; uncheck the ones that do not matter.</p>
+              <p class="field-hint">Low-frequency densities, referred to the input and to the output. Each ticked MOS device and resistor adds one noise generator. Untick the devices that are not important.</p>
             </fieldset>
             <details class="analysis-context" id="analysis-bias-context">
               <summary>Small-signal context</summary>
               <label for="analysis-device-regions">Triode-region devices</label>
               <input id="analysis-device-regions" name="deviceRegions" type="text" placeholder="M2=triode" autocomplete="off" spellcheck="false" />
-              <p class="field-hint">Use <code>REF=triode</code> to replace a MOS device with its symbolic <span class="math-inline">r<sub>ds</sub></span>.</p>
+              <p class="field-hint">To replace a MOS device with its symbolic <span class="math-inline">r<sub>ds</sub></span>, type <code>REF=triode</code>.</p>
             </details>
             </details>
             <p id="analysis-stale" class="analysis-stale" hidden>The circuit changed since these equations were derived.</p>

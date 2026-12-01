@@ -84,28 +84,28 @@ export const TUTORIAL_STEPS = Object.freeze([
   {
     id: 'tail',
     title: 'Place the tail transistor',
-    text: 'Press **i**, type **nmos**, and click the marked spot at the bottom. Press **?** any time to see all keys.',
+    text: 'Press **i** and type **nmos**. Click the marked position at the bottom. To see all keys, press **?** at any time.',
     targets: 'tail',
     done: (circuit, roles) => roles.nmos.length >= 1,
   },
   {
     id: 'pair',
     title: 'Place the input pair',
-    text: 'Place two more NMOS on one row above the tail. Hold **Alt** while placing to drop a mirrored twin: move away from the axis and click once for both.',
+    text: 'Put two more NMOS in one row above the tail. To put a mirrored pair, hold **Alt** when you put the part. Move away from the axis and click one time.',
     targets: 'pair',
     done: (circuit, roles) => !!roles.pair,
   },
   {
     id: 'loads',
     title: 'Place the PMOS loads',
-    text: 'Place two PMOS on one row at the top, with their gates facing each other. Alt symmetry works here too; otherwise **Shift+R** mirrors a part.',
+    text: 'Put two PMOS in one row at the top, with their gates toward each other. You can use **Alt** again. You can also mirror a part with **Shift+R**.',
     targets: 'loads',
     done: (circuit, roles) => !!roles.loads,
   },
   {
     id: 'tail-wire',
     title: 'Wire the tail',
-    text: 'Press **w** and connect both pair sources to the tail drain. Hold **Alt** while wiring and the cursor snaps to the nearest pin.',
+    text: 'Press **w**. Connect the sources of the pair to the drain of the tail. If you hold **Alt**, the cursor goes to the nearest pin.',
     done: (circuit, { pair, tail }) => {
       const net = netId(circuit, tail, 'd');
       return !!net && netId(circuit, pair?.[0], 's') === net && netId(circuit, pair?.[1], 's') === net;
@@ -114,7 +114,7 @@ export const TUTORIAL_STEPS = Object.freeze([
   {
     id: 'load-wires',
     title: 'Wire the loads',
-    text: 'Connect each pair drain to the PMOS drain above it. You can also just drag from a pin to start a wire.',
+    text: 'Connect the drain of each pair transistor to the PMOS drain above it. You can also drag from a pin to start a wire.',
     done: (circuit, { pair, loads }) => {
       const left = netId(circuit, pair?.[0], 'd');
       const right = netId(circuit, pair?.[1], 'd');
@@ -125,7 +125,7 @@ export const TUTORIAL_STEPS = Object.freeze([
   {
     id: 'mirror',
     title: 'Make the current mirror',
-    text: 'Tie the two PMOS gates together, and to the left PMOS drain.',
+    text: 'Connect the two PMOS gates together. Then connect them to the drain of the left PMOS.',
     done: (circuit, { loads }) => {
       const gates = netId(circuit, loads?.[0], 'g');
       return !!gates && gates === netId(circuit, loads?.[1], 'g')
@@ -135,7 +135,7 @@ export const TUTORIAL_STEPS = Object.freeze([
   {
     id: 'rails',
     title: 'Add the supply and ground',
-    text: 'Insert a **supply** on the PMOS sources and a **ground** under the tail source, and wire them up.',
+    text: 'Insert a **supply** above the PMOS sources and a **ground** below the tail source. Connect them with wires.',
     done: (circuit, { loads, tail }) => !!loads
       && loads.every((load) => netHas(circuit, netId(circuit, load, 's'), SUPPLY))
       && netHas(circuit, netId(circuit, tail, 's'), GROUND),
@@ -143,7 +143,7 @@ export const TUTORIAL_STEPS = Object.freeze([
   {
     id: 'pins',
     title: 'Add the pins',
-    text: 'Insert **port**, **input**, or **output** pins on both input gates, the tail gate (the bias), and the output: the right-hand drain.',
+    text: 'Insert **port**, **input**, or **output** pins on the two input gates and on the tail gate (the bias). Also insert one on the output, the right drain.',
     done: (circuit, { pair, tail, loads }) => {
       if (!pair || !tail || !loads) return false;
       const gates = netId(circuit, loads[0], 'g');
@@ -155,13 +155,13 @@ export const TUTORIAL_STEPS = Object.freeze([
   {
     id: 'label',
     title: 'Name a net',
-    text: 'Press **l** and click a wire to place a net label, then type a name, for example **X** for the mirror node.',
+    text: 'Press **l** and click a wire to put a net label. Then type a name, for example **X** for the mirror node.',
     done: (circuit) => [...circuit.labels.values()].some((label) => label.netId),
   },
   {
     id: 'highlight',
-    title: 'Probe a net',
-    text: 'Press **9** and click a wire: the whole net lights up in a color. Click again to cycle colors; **8** clears them.',
+    title: 'Highlight a net',
+    text: 'Press **9** and click a wire. The full net shows in a color. Click again to change the color. Press **8** to remove the colors.',
     done: (circuit) => circuit.netHighlights.size > 0,
   },
 ]);
@@ -209,13 +209,13 @@ const SC_STEPS = Object.freeze([
   {
     id: 'phases',
     title: 'Give the switches their phases',
-    text: 'S1 and S3 sample V_IN onto C_S; S2 and S4 dump it into the virtual ground. Select S1 and S3, right-click one, and choose **Phase → New phase…**: type **$\\varphi_1$**. Then put S2 and S4 on **$\\varphi_2$** the same way (a phase in use is listed in the menu).',
+    text: 'S1 and S3 sample V_IN onto C_S. S2 and S4 move the charge into the virtual ground. Select S1 and S3. Right-click one of them and choose **Phase → New phase…**. Type **$\\varphi_1$**. Then give S2 and S4 the phase **$\\varphi_2$** in the same way.',
     done: (circuit) => !!scPhases(circuit),
   },
   {
     id: 'clock',
     title: 'Draw the clock',
-    text: 'Press **Shift+K** for the timing editor, a row per phase. Make φ1 high in the first slot and φ2 in the second: click a slot to flip it. Then under **Non-overlap** tick φ1 against φ2, and press **Annotate**: the clock goes under the drawing, a one-cell gap between the phases, as a non-overlapping clock has.',
+    text: 'Press **Shift+K** to open the timing editor. It has one row for each phase. Click a slot to make it high or low. Make φ1 high in the first slot and φ2 high in the second slot. Under **Non-overlap**, tick the pair φ1 and φ2. Then press **Annotate**. The clock shows below the drawing, with a gap between the phases.',
     done: (circuit) => {
       const phases = scPhases(circuit);
       const states = phases && timingStates(circuit);
@@ -226,32 +226,32 @@ const SC_STEPS = Object.freeze([
   },
   {
     id: 'span',
-    title: 'Mark the non-overlap',
-    text: 'Click the bar where φ1 falls (between its slots), press **s**, then click where φ2 rises: a span between the two edges. Type **$t_{nov}$** into its field in the editor\'s list.',
+    title: 'Show the non-overlap time',
+    text: 'Click the bar where φ1 goes low, between its slots. Press **s**, then click where φ2 goes high. This adds a span between the two edges. Type **$t_{nov}$** in the field of the span in the list of the editor.',
     done: (circuit) => (drawnTimingDiagram(circuit)?.spans.length || 0) > 0,
   },
   {
     id: 'beats',
     title: 'Make the beats',
-    text: 'Press **Make beats** in the timing editor: one beat per state of the clock, each closing the switches whose phase is high.',
+    text: 'Press **Make beats** in the timing editor. This makes one beat for each state of the clock. Each beat closes the switches of the phases that are high.',
     done: (circuit) => (circuit.beats?.length || 0) >= 2,
   },
   {
     id: 'step',
     title: 'Step through the clock',
-    text: 'Close the timing editor (**Shift+K**) and step through the beats with **Alt+→**: open switches are drawn open, and what they cut off dims.',
+    text: 'Close the timing editor with **Shift+K**. Go through the beats with **Alt+→**. Open switches show as open. The parts that they disconnect are dim.',
     done: (circuit, roles, ui) => (ui.activeBeat ?? -1) >= 1,
   },
   {
     id: 'derive',
     title: 'Find H(z)',
-    text: 'Press **Shift+S**: the analysis window opens in its **Switched-cap** mode, the clock\'s states listed. Press **Derive** for the exact H(z), by charge from phase to phase.',
+    text: 'Press **Shift+S**. The analysis window opens in **Switched-cap** mode and shows the states of the clock. Press **Derive** to find the exact H(z).',
     done: (circuit, roles, ui) => !!ui.scEquation,
   },
   {
     id: 'finite-gain',
     title: 'Give the op-amp a finite gain',
-    text: 'Right-click the op-amp: **Small-signal attributes → Opamp model → Finite gain A**, and **Derive** again. A appears in H(z): the integrator leaks, its pole inside the unit circle.',
+    text: 'Right-click the op-amp. Choose **Small-signal attributes → Opamp model → Finite gain A**. Press **Derive** again. Now H(z) contains A. The integrator leaks, and its pole is inside the unit circle.',
     done: (circuit, roles, ui) => circuit.components.get('U1')?.analysis?.model === 'finite-gain' && /A/.test(ui.scEquation || ''),
   },
 ]);
@@ -276,7 +276,7 @@ const SDM_STEPS = Object.freeze([
   {
     id: 'forward',
     title: 'Wire the forward path',
-    text: 'Wire the sum\'s output into the gain **a**, the gain into the integrator H(z), and the integrator into the quantizer: drag from a pin, or press **w**.',
+    text: 'Connect the output of the sum to the gain **a**. Connect the gain to the integrator H(z), and the integrator to the quantizer. Drag from a pin, or press **w**.',
     done: (circuit) => {
       const net = (ref, term) => (circuit.components.get(ref) ? netId(circuit, circuit.components.get(ref), term) : null);
       const joined = (a, b) => !!a && a === b;
@@ -285,8 +285,8 @@ const SDM_STEPS = Object.freeze([
   },
   {
     id: 'feedback',
-    title: 'Close the loop, negatively',
-    text: 'Wire the output back into the sum\'s south (lower) input. A sum adds its inputs, so the feedback must be made negative: right-click the sum, **Input polarity → s input → Negative** makes it so, and a − appears beside it.',
+    title: 'Close the loop with negative feedback',
+    text: 'Connect the output back to the lower (south) input of the sum. A sum adds its inputs, but the feedback must be negative. Right-click the sum and choose **Input polarity → s input → Negative**. A − shows next to the input.',
     done: (circuit) => {
       const quantizer = circuit.components.get('QZ1');
       const sum = circuit.components.get('S1');
@@ -297,13 +297,13 @@ const SDM_STEPS = Object.freeze([
   {
     id: 'derive',
     title: 'Find the STF and the NTF',
-    text: 'Press **Shift+S**: the analysis window opens in its **Signal flow** mode. Press **Derive**: from one solve, the signal transfer function from U and the noise transfer function from the quantizer\'s error, **E_QZ1**.',
+    text: 'Press **Shift+S**. The analysis window opens in **Signal flow** mode. Press **Derive**. You get the signal transfer function from U and the noise transfer function from the quantizer error, **E_QZ1**.',
     done: (circuit, roles, ui) => (ui.signalFlowResults || 0) >= 2,
   },
   {
     id: 'coefficient',
     title: 'Move a coefficient',
-    text: 'Under **Coefficients**, drag **a**\'s slider: the poles move and the plots follow, the equations staying symbolic. At a = 1 the NTF is 1 − z⁻¹.',
+    text: 'Under **Coefficients**, drag the slider of **a**. The poles move and the plots change. The equations stay symbolic. When a = 1, the NTF is 1 − z⁻¹.',
     done: (circuit) => {
       const value = circuit.analysisValues?.coefficients?.a;
       return Number.isFinite(value) && value !== 1;
@@ -311,14 +311,14 @@ const SDM_STEPS = Object.freeze([
   },
   {
     id: 'time',
-    title: 'Watch it in time',
-    text: 'In the Plots window (**Shift+W**), open the **Time** tab: a sine through the modulator, and the quantizer\'s output toggling around it.',
+    title: 'See the signals in time',
+    text: 'In the Plots window (**Shift+W**), open the **Time** tab. It shows a sine wave through the modulator and the output of the quantizer around it.',
     done: (circuit, roles, ui) => ui.plotsTab === 'Time',
   },
   {
     id: 'annotate',
     title: 'Put the graph on the drawing',
-    text: 'Back on **Magnitude**, press **Annotate**: the responses go under the drawing, named in their colors.',
+    text: 'Go back to **Magnitude** and press **Annotate**. The responses show below the drawing, with their names in their colors.',
     done: (circuit) => [...circuit.labels.values()].some((label) => label.plot?.kind === 'response'),
   },
 ]);
@@ -332,34 +332,34 @@ export const TUTORIALS = Object.freeze([
     title: 'Draw a five-transistor OTA',
     card: '5T OTA',
     name: 'tutorial-5t-ota',
-    blurb: 'About five minutes, in a new document: place the transistors, wire them, add the rails and ports, and label the nets. The card marks where each part goes.',
+    blurb: 'This takes about five minutes, in a new document. You put the transistors, connect them, add the rails and ports, and name the nets. The card shows the position of each part.',
     steps: TUTORIAL_STEPS,
     targets: TUTORIAL_TARGETS,
     roles: tutorialRoles,
     done: 'You drew a 5T OTA!',
-    finish: 'Next, press **x** for a design check. Before the **Analysis** (Shift+S) can find the gain and output impedance, mark the tail node and the mirror node as AC ground: right-click each wire, then **Small-signal attributes → DC bias / AC ground**. **?** lists all keys.',
+    finish: 'Next, press **x** for a design check. To find the gain and the output impedance with **Analysis** (Shift+S), make the tail node and the mirror node AC ground. Right-click each wire and choose **Small-signal attributes → DC bias / AC ground**. **?** shows all keys.',
   },
   {
     id: 'switched-cap',
     title: 'Clock a switched-capacitor integrator',
     card: 'SC integrator',
     name: 'tutorial-sc-integrator',
-    blurb: 'An integrator drawn for you: give its switches phases, draw the clock in the timing editor, step through it as beats, and find its H(z). Assumes the basics.',
+    blurb: 'The integrator is already drawn. You give its switches their phases, draw the clock, go through the clock as beats, and find its H(z). You must know the basics.',
     start: scIntegratorDrawing,
     steps: SC_STEPS,
     done: 'You clocked and analyzed an SC integrator!',
-    finish: 'Tick **Noise** in the analysis window for its kT/C noise, or press **Shift+F5** to present the beats.',
+    finish: 'To see the kT/C noise, tick **Noise** in the analysis window. To present the beats, press **Shift+F5**.',
   },
   {
     id: 'sdm',
     title: 'Analyze a delta-sigma modulator',
     card: 'First-order ΣΔ',
     name: 'tutorial-sdm',
-    blurb: 'A first-order modulator\'s blocks placed for you: close its loop, derive the STF and NTF, move a coefficient, watch it in time, and put the graph on the drawing. Assumes the basics.',
+    blurb: 'The blocks of a first-order modulator are already there. You close the loop, find the STF and NTF, change a coefficient, see the time signals, and annotate the graph.',
     start: sdmDrawing,
     steps: SDM_STEPS,
     done: 'You analyzed a ΣΔ modulator!',
-    finish: 'Try the **Swing** and **Loop** tabs, or add a second integrator for a second-order loop.',
+    finish: 'Look at the **Swing** and **Loop** tabs. You can also add a second integrator to make a second-order loop.',
   },
 ]);
 

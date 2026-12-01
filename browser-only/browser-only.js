@@ -7375,7 +7375,7 @@ function clockOf(clock, flipFlops, ripple) {
   const which = edges.size > 1 || direct.length < flipFlops.length ? 'both' : [...edges][0];
   const text = which !== 'both'
     ? `On each ${which} edge of ${clock.name}`
-    : `After each period of ${clock.name}, its rising edge then its falling edge${ripple ? ', the flip-flops clocked from others rippling through until they settle' : ''}`;
+    : `After each period of ${clock.name}, first its rising edge and then its falling edge${ripple ? '. The flip-flops that other flip-flops clock change in sequence until they are stable' : ''}`;
   // Clocked through logic, a flip-flop sees clean edges here, as with no delays.
   const gated = direct.length < flipFlops.length;
   return { name: clock.name, edges: which, ripple, gated, text };
@@ -25339,7 +25339,7 @@ function dispatch(circuit, cmd, pos, flags, io) {
     const lines = [
       `${cells(left, 0)} | ${cells(right, left.length)}`,
       ...report.rows.map((row) => `${cells([...row.states, ...row.inputs], 0)} | ${cells([...row.next, ...row.outputs], left.length)}`),
-      ...(report.clock ? [`${report.clock.text}${report.clock.gated ? '; clocks taken as glitch-free' : ''}`] : []),
+      ...(report.clock ? [`${report.clock.text}.${report.clock.gated ? ' The analysis takes the clocks as glitch-free.' : ''}`] : []),
       ...report.expressions.map((expression) => `${expression.name} = ${expression.tex ?? '(Z or X in places)'}`),
       ...annotated,
     ];
@@ -63444,9 +63444,9 @@ let lastQuery = '';
 
 const HINTS = {
   // The few keys that get around; Learn (?) lists them all.
-  workspace: 'Drag to move · double-click opens · / searches · F fits all · Shift+Backspace returns · ? lists the keys',
-  symbols: 'All symbols · drag to move · F fits all · Esc returns · ? lists the keys',
-  drawings: 'The built-in drawings Shift+Q arranges like · drag to move · F fits all · Esc returns',
+  workspace: 'Drag to move · Double-click to open · / to search · F to see all · Shift+Backspace to go back · ? for all keys',
+  symbols: 'All symbols · Drag to move · F to see all · Esc to go back · ? for all keys',
+  drawings: 'The built-in drawings that Shift+Q uses · Drag to move · F to see all · Esc to go back',
 };
 
 /** Views of a sheet built on the spot (no workspace): the symbols, and the
@@ -64240,7 +64240,7 @@ function syncHint() {
     return tags.length ? [' ', Object.assign(document.createElement('span'), { className: 'atlas-hint-tags', textContent: tags.map((tag) => `#${tag}`).join(' ') })] : [];
   };
   if (hovered) {
-    hintEl.replaceChildren(name(hovered), ...tagsOf(hovered), ' · click picks · double-click opens');
+    hintEl.replaceChildren(name(hovered), ...tagsOf(hovered), ' · Click to select · Double-click to open');
     return;
   }
   if (!names.length) {
@@ -64250,12 +64250,12 @@ function syncHint() {
   const parts = [];
   if (names.length === 1) {
     parts.push(name(names[0]), ...tagsOf(names[0]));
-    parts.push(' · Enter opens · Z zooms to it · Esc clears');
+    parts.push(' · Enter to open · Z to zoom to it · Esc to clear');
   } else {
     const shown = names.slice(0, 3);
     shown.forEach((entry, i) => parts.push(...(i ? [', '] : []), name(entry)));
     if (names.length > shown.length) parts.push(` and ${names.length - shown.length} more`);
-    parts.push(' · Ctrl+Shift+C copies them · Esc clears');
+    parts.push(' · Ctrl+Shift+C to copy them · Esc to clear');
   }
   hintEl.replaceChildren(...parts);
 }
@@ -69896,7 +69896,7 @@ function installBodeUi() {
       el('legend', { text: 'Values' }),
       el('div', { class: 'bode-value-rows' }),
       unitFields(),
-      el('p', { class: 'field-hint', text: 'The plots use these values with the exact model; the equations stay symbolic. gm starts at one unit g, capacitors at one unit C (output loads at 10), ro and resistors at gm·ro; frequency is in g/C, or in Hz once 1 g and 1 C are given.' }),
+      el('p', { class: 'field-hint', text: 'The plots use these values with the exact model. The equations stay symbolic. The start values are one unit g for gm and one unit C for capacitors (10 C for output loads). Each ro and resistor starts at gm·ro. The frequency unit is g/C. When you set 1 g and 1 C, the unit is Hz.' }),
       el('div', { class: 'bode-values-actions' }, [
         el('button', {
           type: 'button',
@@ -70117,7 +70117,7 @@ function build() {
   const close = el('button', { type: 'button', class: 'floating-window-close', 'aria-label': 'Close the calculator', title: 'Close (Shift+E)', text: '×' });
   const clear = el('button', { type: 'button', class: 'window-clear window-action', text: 'Clear', onclick: clearCalculator });
   const list = el('ol', { class: 'calculator-list', 'aria-live': 'polite' });
-  const empty = el('p', { class: 'field-hint calculator-empty', text: 'Type a calculation and press Enter: 20*log(123), 1/(2pi*10k*1n), R = 4.7k, ans/2.' });
+  const empty = el('p', { class: 'field-hint calculator-empty', text: 'Type a calculation and press Enter. Examples: 20*log(123), 1/(2pi*10k*1n), R = 4.7k, ans/2.' });
   const input = el('input', { type: 'text', class: 'calculator-line', 'aria-label': 'Calculation', placeholder: 'e.g. 20*log(123)', spellcheck: 'false', autocomplete: 'off' });
   const node = el('section', { class: 'floating-window calculator-window', 'aria-labelledby': 'calculator-title', hidden: true }, [
     el('header', { class: 'floating-window-header' }, [el('h2', { id: 'calculator-title', class: 'floating-window-title', text: 'Calculator' }), close]),
@@ -74745,7 +74745,7 @@ function plotEditor(draft, { onRemove = null, onAxis = () => {}, onMove = null, 
   };
   refresh();
   return {
-    parts: [grid.el, shareRow, el('p', { class: 'field-hint', text: 'Drag pans, right-drag zooms to a box, the wheel zooms, double-click fits. The plot on the drawing keeps this zoom. A trace lower in the list draws on top. Drag a trace by ⠿ to a side of a subplot for a subplot of its own, or onto one to move it there; or click it and press Alt+arrows. Drag a subplot\'s number onto another to swap them (Alt+Shift+arrows).' }), axes, ...(curveList ? [curveList] : []), traceList, markerBar, cursorList],
+    parts: [grid.el, shareRow, el('p', { class: 'field-hint', text: 'Drag to move the view. Right-drag to zoom to a box. Use the wheel to zoom. Double-click to see the full plot. The plot on the drawing keeps this zoom. A trace lower in the list is drawn on top. To give a trace its own subplot, drag its handle ⠿ to a side of a subplot. To move a trace into a subplot, drop it on the subplot. You can also click a trace and press Alt+arrows. To swap two subplots, drag the number of a subplot onto the other subplot (Alt+Shift+arrows).' }), axes, ...(curveList ? [curveList] : []), traceList, markerBar, cursorList],
     show: (options) => { show(options); refreshCursors(); },
     refresh,
     key,
@@ -81510,15 +81510,15 @@ const GUIDES = Object.freeze([
   {
     id: 'first-circuit',
     title: 'Draw a first circuit',
-    intro: 'A drawing is made of parts joined by wires. Wires connect only at their ends and at junction dots, so two wires that cross stay apart.',
+    intro: 'A drawing has parts and wires. Wires connect only at their ends and at junction dots. Two wires that cross do not connect.',
     steps: [
-      'Click **New** in the toolbar, type a name for the design, and press `Enter` to save it.',
-      'Press `i`, type part of a name such as ``nmos`` or ``resistor``, and press `Enter`.',
-      'Click on the drawing to place the part. Press `r` to rotate it before you click, and press `Esc` when you are done.',
-      'Press `w`, click a pin, and click another pin to join them with a wire. You can also drag from a pin to start a wire.',
-      'Insert a ``supply``, a ``ground``, and ``input`` and ``output`` ports in the same way, and wire them to the circuit.',
-      'Press `l`, type a net name, and click a wire to name its net. Press `Esc` to stop.',
-      'Press `Ctrl/Cmd+S` to save.',
+      'Click **New** in the toolbar. Type a name for the design, and then press `Enter` to save the design.',
+      'Press `i` to open the parts list. Type some letters of the part name, for example ``nmos`` or ``resistor``. Press `Enter`.',
+      'Click the drawing to put the part there. To turn the part before you put it, press `r`. Press `Esc` to stop.',
+      'Press `w`. Click a pin, and then click a different pin. A wire connects the two pins. You can also drag from a pin to start a wire.',
+      'Use the same procedure to add a ``supply``, a ``ground``, an ``input`` port, and an ``output`` port. Connect them to the circuit with wires.',
+      'Press `l` and type a net name. Click a wire to give that name to the net of the wire. Press `Esc` to stop.',
+      'Press `Ctrl/Cmd+S` to save the design.',
     ],
     keywords: 'place insert part component wire connect pin net label name start begin new schematic',
     tutorial: 'ota',
@@ -81526,14 +81526,14 @@ const GUIDES = Object.freeze([
   {
     id: 'save-open',
     title: 'Save and open designs',
-    intro: 'Each design is one .json file in the workspace folder. The file holds the drawing and everything saved with it, such as the notes, the timing diagram, and the save history.',
+    intro: 'Each design is one .json file in the workspace folder. The file contains the drawing and the data that you save with it, for example the notes, the timing diagram, and the save history.',
     steps: [
-      'Type a name into the name field at the top left, and press `Enter` to save a new design.',
-      'Press `Ctrl/Cmd+S` to save your changes. A dot after the name shows that there are unsaved changes.',
-      'Press `Ctrl/Cmd+Shift+S` to save a copy under another name or in another folder.',
-      'Open **More** in the toolbar and choose **Workspace folder…** to pick the folder that holds your designs. In the browser-only version, the item is **Open folder…**.',
-      'Pick a design from the list beside the name, or press `Ctrl/Cmd+O` to open a file from any folder.',
-      'Press `Shift+Y` to list the earlier saves. Click **Restore** on one to bring its drawing back.',
+      'Type a name in the name field at the top left. Press `Enter` to save the new design.',
+      'Press `Ctrl/Cmd+S` to save your changes. A dot after the name shows that the design has changes that are not saved.',
+      'To save a copy with a different name or in a different folder, press `Ctrl/Cmd+Shift+S`.',
+      'To select the folder for your designs, open **More** in the toolbar and choose **Workspace folder…**. In the browser-only version, this item is **Open folder…**.',
+      'To open a design, select it in the list next to the name. To open a file from a different folder, press `Ctrl/Cmd+O`.',
+      'Press `Shift+Y` to see the earlier saves. To make the drawing the same as an earlier save, click **Restore** on that save.',
     ],
     keywords: 'file folder workspace json load history undo restore rename copy',
     doc: 'notes-and-history.md',
@@ -81541,32 +81541,32 @@ const GUIDES = Object.freeze([
   {
     id: 'sizes-values',
     title: 'Set transistor sizes and part values',
-    intro: 'A transistor can carry a size, and a passive or a source can carry a value. You can show them on the drawing or list them in a parts table.',
+    intro: 'A transistor can have a size. A passive part or a source can have a value. You can show sizes and values on the drawing or in a parts table.',
     steps: [
-      'Select a part. The side panel shows it under **Selection**; press `Shift+P` if the panel is hidden.',
-      'Type a size such as ``2u/180n x4`` into the **Size** field, or a value such as ``10k`` into the **Value** field, and press `Enter`.',
-      'A value that is not a number is a symbol: ``_`` makes the rest of the word a subscript, so ``FSR_DPS`` reads FSR with DPS below. Write ``FSR_{D}PS`` for a shorter one.',
-      'Press `Shift+Z` to open the sizing window, which lists every part in one table. Type into its cells as you would in a spreadsheet.',
-      'To show a size or a value on the drawing, right-click the part, choose **Sizing** or **Value**, and then choose **Below the name**.',
-      'Click **Annotate** in the sizing window to put a parts table on the drawing.',
-      'Double-click the parts table on the drawing to open the sizing window again, on the part of the row you clicked.',
+      'Select a part. The side panel shows the part under **Selection**. If the side panel is hidden, press `Shift+P`.',
+      'Type a size in the **Size** field, for example ``2u/180n x4``. Or type a value in the **Value** field, for example ``10k``. Then press `Enter`.',
+      'A value that is not a number is a symbol. In a symbol, ``_`` makes the remaining letters of the word a subscript. For example, ``FSR_DPS`` shows DPS as a subscript. To make only D a subscript, type ``FSR_{D}PS``.',
+      'Press `Shift+Z` to open the sizing window. This window shows all parts in one table. Type in its cells as in a spreadsheet.',
+      'To show a size or a value on the drawing, right-click the part. Choose **Sizing** or **Value**, and then choose **Below the name**.',
+      'To put a parts table on the drawing, click **Annotate** in the sizing window.',
+      'To open the sizing window again, double-click the parts table on the drawing. The window opens at the part of the row that you clicked.',
     ],
     keywords: 'width length w/l multiplier resistance capacitance sizing table spreadsheet',
   },
   {
     id: 'small-signal',
     title: 'Run a small-signal analysis',
-    intro: 'The small-signal analysis derives the symbolic transfer function and impedances of a transistor circuit. Supplies and grounds already count as AC ground, so a drawing with rails needs nothing extra.',
+    intro: 'The small-signal analysis finds the symbolic transfer function and the impedances of a transistor circuit. The analysis uses the supplies and the grounds as AC ground. You do not have to add parts for this.',
     steps: [
-      'Draw the circuit. Put an input port on the input and an output port on the output, or give both nets a name.',
-      'Click **Analysis** in the toolbar, or press `Shift+S`. Choose **Circuit** at the top of the window if another mode is showing.',
-      'Choose the **Input node** and the **Output node** from their lists, or click **Pick** beside a list and then click a wire.',
-      'If a bias net should be AC ground, type its name into **AC grounds**.',
-      'Click **Derive**. The equations appear on the **Equations** tab.',
-      'Open **Options** to choose other transfer functions, noise, or model simplifications, and click **Derive** again.',
-      'Click **Plots** to see the Bode plot. Under **Values**, set the numbers that the plot uses.',
-      'To plot the loop gain, type where the loop breaks under **Options**, such as ``M1.g``, and click **Derive**. The loop gain goes on the graph in place of the voltage gain.',
-      'To read the plot in hertz, type what one g and one C stand for under **Units**, such as ``100u`` and ``1p``.',
+      'Draw the circuit. Put an input port on the input and an output port on the output. You can also give a name to the input net and to the output net.',
+      'Click **Analysis** in the toolbar, or press `Shift+S`. If the window shows a different mode, choose **Circuit** at the top of the window.',
+      'Select the **Input node** and the **Output node** in their lists. You can also click **Pick** next to a list, and then click a wire.',
+      'If a bias net must be AC ground, type its name in **AC grounds**.',
+      'Click **Derive**. The equations show on the **Equations** tab.',
+      'To select other transfer functions, noise, or model simplifications, open **Options**. Then click **Derive** again.',
+      'Click **Plots** to see the Bode plot. Set the numbers for the plot under **Values**.',
+      'To plot the loop gain, type the point where the loop breaks under **Options**, for example ``M1.g``. Click **Derive**. The graph then shows the loop gain, not the voltage gain.',
+      'To show the plot in hertz, type the values of one g and one C under **Units**. An example is ``100u`` and ``1p``.',
     ],
     keywords: 'gain transfer function impedance bode frequency response pole zero noise ac mna symbolic equation derive loop gain phase margin hertz units',
     doc: 'symbolic-analysis.md',
@@ -81574,18 +81574,28 @@ const GUIDES = Object.freeze([
   {
     id: 'annotate',
     title: 'Put analysis results on the drawing',
-    intro: 'A window never draws on the drawing by itself. **Annotate** adds equations, plots, and tables to the drawing, and it updates them in place when you press it again.',
+    intro: 'A window does not change the drawing by itself. **Annotate** adds equations, plots, and tables to the drawing. When you annotate again, these items change where they are.',
     steps: [
       'Derive a result in the analysis window.',
-      'Click **Annotate…** at the bottom of the window, and choose what to add, such as **Equations**, a Bode plot, or **Everything**.',
-      'In the Plots window (`Shift+W`), click **Annotate** to add the plot that is on screen.',
-      'Drag the figure to where you want it. When you annotate again later, the figure is updated and keeps its place.',
-      'Choose **Arrange figures** in the **More** menu to move every figure back to its default place beside the circuit.',
-      'To add a table of your own, choose **Table** among the annotation tools and click where its top-left corner goes. Write it as a table in the notes is written, ``| a | b |`` a row, with ``$...$`` for math in a cell. Press `Shift+Enter` for the next row and `Enter` to finish; the columns are lined up as it closes.',
-      'While writing a table, `Alt+Shift+F` lines it up, and `Alt+Shift+Arrow` moves the caret\'s column or row.',
-      'Right-click a cell of a table and choose **Table** to insert, move, or delete its column or row, or to align its column.',
-      'A table is a figure named ``T1``, ``T2``, ... A report sets it as a table, numbered "Table N".',
-      'A table an analysis annotates, such as a noise table, the coefficients, or the logic analysis\'s table, is written the same way and edits the same way. Annotating it again writes it anew.',
+      'Click **Annotate…** at the bottom of the window. Choose the item to add, for example **Equations**, a Bode plot, or **Everything**.',
+      'In the Plots window (`Shift+W`), click **Annotate** to add the plot that the window shows.',
+      'Drag the figure to the position that you want. When you annotate again, the figure changes but stays in its position.',
+      'To move all figures back to their default positions next to the circuit, choose **Arrange figures** in the **More** menu.',
+    ],
+    sections: [
+      {
+        title: 'Tables of your own',
+        items: [
+          'To add a table, choose **Table** in the annotation tools. Then click where the top-left corner of the table must be.',
+          'Type each row of the table on one line, for example ``| a | b |``. The bar ``|`` separates the cells. The notes use the same table format.',
+          'To write math in a cell, put the math between dollar signs, for example ``$V_{out}$``.',
+          'Press `Shift+Enter` to start the next row. Press `Enter` to complete the table. The editor then aligns the columns.',
+          'When you write a table, press `Alt+Shift+F` to align its columns. Press `Alt+Shift+Arrow` to move the column or the row of the text cursor.',
+          'To insert, move, or delete a column or a row, right-click a cell and choose **Table**. You can also align a column there.',
+          'Each table is a figure with a name: ``T1``, ``T2``, and so on. A report shows the table with a number, "Table N".',
+          'Some analyses annotate tables, for example a noise table or the table of a logic analysis. You can edit these tables in the same way. When you annotate again, the analysis writes the table again.',
+        ],
+      },
     ],
     keywords: 'figure plot equation table annotate bode graph place drawing custom own tabular',
     doc: 'figures.md',
@@ -81593,14 +81603,14 @@ const GUIDES = Object.freeze([
   {
     id: 'signal-flow',
     title: 'Analyze a block diagram (signal flow)',
-    intro: 'The signal-flow analysis finds the transfer functions of a block diagram. Each wire carries one signal, and blocks in s and in z meet only at a sampler or a DAC.',
+    intro: 'The signal-flow analysis finds the transfer functions of a block diagram. Each wire carries one signal. Blocks in s and blocks in z connect only through a sampler or a DAC.',
     steps: [
-      'Press `i` and insert the blocks: **Transfer function H(s)** or **H(z)**, **Gain**, and **Sum junction**.',
-      'Wire the blocks together. Put an input port on each input and an output port on the output.',
-      'Double-click a block to type its transfer function, such as ``1/s``, or its gain.',
-      'Right-click a sum junction and choose **Input polarity** to make one of its inputs negative.',
-      'Press `Shift+S` and choose **Signal flow** at the top of the window.',
-      'Pick the **Output**, set each source to **Input**, **Zero**, or **Constant**, and click **Derive**.',
+      'Press `i` and insert the blocks, for example **Transfer function H(s)**, **H(z)**, **Gain**, and **Sum junction**.',
+      'Connect the blocks with wires. Put an input port on each input and an output port on the output.',
+      'To type the transfer function or the gain of a block, double-click the block. An example is ``1/s``.',
+      'To make an input of a sum junction negative, right-click the junction and choose **Input polarity**.',
+      'Press `Shift+S`. Choose **Signal flow** at the top of the window.',
+      'Select the **Output**. Set each source to **Input**, **Zero**, or **Constant**. Then click **Derive**.',
       'Click **Plots** to see the responses.',
     ],
     keywords: 'block diagram signal flow loop delta sigma modulator ntf stf transfer function sampler quantizer gain sum integrator downsampler upsampler decimation interpolation multirate',
@@ -81610,13 +81620,13 @@ const GUIDES = Object.freeze([
   {
     id: 'phases',
     title: 'Give switches their phases',
-    intro: 'A switch\'s label names its phase, the clock signal that closes it, and switches with the same phase open and close together. Phases, the timing diagram, and beats each work on their own, and each one helps the others.',
+    intro: 'The label of a switch is the name of its phase. The phase is the clock signal that closes the switch. All switches with the same phase open and close together.',
     steps: [
-      'Select the switches that share a phase. Shift-click to add a switch to the selection.',
-      'Right-click one of them, choose **Phase**, and then choose **New phase…**.',
-      'Type the phase name, such as ``$\\varphi_1$``, and press `Enter`.',
-      'Put the other switches on their phase in the same way. A phase that is in use is listed in the **Phase** menu.',
-      'Select a switch and press `s` to open or close every switch of its phase.',
+      'Select the switches that have the same phase. To add a switch to the selection, hold Shift and click the switch.',
+      'Right-click one of the switches. Choose **Phase**, and then choose **New phase…**.',
+      'Type the name of the phase, for example ``$\\varphi_1$``. Then press `Enter`.',
+      'Give the other switches their phases in the same way. The **Phase** menu shows the phases that are in use.',
+      'To open or close all switches of a phase, select one of the switches and press `s`.',
     ],
     keywords: 'switch phase clock phi switched capacitor label open closed',
     tutorial: 'switched-cap',
@@ -81625,13 +81635,13 @@ const GUIDES = Object.freeze([
   {
     id: 'timing',
     title: 'Draw a timing diagram',
-    intro: 'The timing diagram shows which phases are high in each time slot. The switched-capacitor analysis and **Make beats** read it as the clock, but a diagram also works without switches, for a clock or an enable of its own.',
+    intro: 'The timing diagram shows which phases are high in each time slot. The switched-capacitor analysis and **Make beats** use the diagram as the clock. You can also use a diagram without switches, for example for a clock or an enable signal.',
     steps: [
-      'Click **Timing** in the toolbar, or press `Shift+K`. The editor shows a row for each switch phase.',
-      'Click a slot to make it high or low. Click **+** beside **Slots** to add a slot.',
-      'Under **Non-overlap**, tick a pair of phases to keep a gap between them.',
-      'To add a row that is not a switch phase, type its name into **Signals** and click the add button beside it.',
-      'Click **Annotate** to draw the diagram under the drawing. From then on, every change redraws it in place.',
+      'Click **Timing** in the toolbar, or press `Shift+K`. The editor shows one row for each switch phase.',
+      'Click a slot to make it high or low. To add a slot, click **+** next to **Slots**.',
+      'To keep a gap between two phases, tick that pair under **Non-overlap**.',
+      'To add a row that is not a switch phase, type its name in **Signals**. Then click the add button next to the field.',
+      'Click **Annotate** to draw the diagram below the drawing. After this, each change also changes the diagram on the drawing.',
     ],
     keywords: 'timing diagram clock waveform wave slot non-overlap phase signal',
     tutorial: 'switched-cap',
@@ -81640,14 +81650,14 @@ const GUIDES = Object.freeze([
   {
     id: 'beats',
     title: 'Make beats and present them',
-    intro: 'Beats are the steps of a figure that builds up during a talk. Each beat shows, dims, or hides parts and sets the switches. **Make beats** creates one beat for each clock state, with or without a timing diagram.',
+    intro: 'Beats are the steps of a figure that grows during a talk. Each beat shows, dims, or hides parts, and sets the switches. **Make beats** makes one beat for each clock state.',
     steps: [
       'Give the switches their phases.',
-      'Click **Make beats** in the timing editor. If you have no timing diagram, choose **Make beats from phases** in the **More** menu instead.',
-      'Press `Shift+B` to open the beats window, and click a beat to show it.',
-      'Press `Alt+→` and `Alt+←` to step through the beats. Open switches are drawn open, and the parts that they cut off are dimmed.',
-      'Press `+` to add a beat by hand. Select parts and press `h` to hide them from that beat on.',
-      'Click **Present**, or press `Shift+F5`, to show the beats full screen.',
+      'Click **Make beats** in the timing editor. If you do not have a timing diagram, choose **Make beats from phases** in the **More** menu.',
+      'Press `Shift+B` to open the beats window. Click a beat to show it.',
+      'Press `Alt+→` to go to the next beat, and `Alt+←` to go to the previous beat. Open switches show as open. The parts that they disconnect are dim.',
+      'To add a beat yourself, press `+`. To hide parts from that beat on, select the parts and press `h`.',
+      'To show the beats on the full screen, click **Present** or press `Shift+F5`.',
     ],
     keywords: 'beats slides presentation present talk step animation build',
     tutorial: 'switched-cap',
@@ -81656,14 +81666,14 @@ const GUIDES = Object.freeze([
   {
     id: 'switched-cap',
     title: 'Analyze a switched-capacitor circuit',
-    intro: 'The switched-capacitor analysis finds the exact H(z) of a circuit of switches, capacitors, and op-amps. It reads the clock from the timing diagram, or from the beats when there is no diagram.',
+    intro: 'The switched-capacitor analysis finds the exact H(z) of a circuit with switches, capacitors, and op-amps. It uses the clock from the timing diagram. If there is no timing diagram, it uses the beats.',
     steps: [
-      'Draw the circuit, and put ports on the input and the output.',
-      'Give the switches their phases, and draw the clock in the timing diagram.',
-      'Press `Shift+S`. The window opens in **Switched-cap** mode; if it does not, choose **Switched-cap** at the top.',
-      'Check the **Input**, the **Output**, and **Read at**, and click **Derive**.',
-      'Under **Noise**, tick **kT/C noise with each Derive** to add the switch noise.',
-      'To give an op-amp a finite gain, right-click it and choose **Small-signal attributes → Opamp model**.',
+      'Draw the circuit. Put ports on the input and on the output.',
+      'Give the switches their phases. Then draw the clock in the timing diagram.',
+      'Press `Shift+S`. The window opens in **Switched-cap** mode. If it does not, choose **Switched-cap** at the top of the window.',
+      'Make sure that the **Input**, the **Output**, and **Read at** are correct. Then click **Derive**.',
+      'To add the switch noise, tick **kT/C noise with each Derive** under **Noise**.',
+      'To give an op-amp a finite gain, right-click the op-amp. Choose **Small-signal attributes → Opamp model**.',
     ],
     keywords: 'switched capacitor sc integrator h(z) z-domain charge ktc noise clock',
     tutorial: 'switched-cap',
@@ -81672,13 +81682,13 @@ const GUIDES = Object.freeze([
   {
     id: 'logic',
     title: 'Analyze a logic circuit',
-    intro: 'The logic analysis gives the truth table of a drawing of gates and each output as a minimized sum of products. With flip-flops or latches, it gives a state table instead.',
+    intro: 'The logic analysis shows the truth table of a drawing of gates. It also shows each output as a minimized sum of products. For flip-flops or latches, it shows a state table.',
     steps: [
       'Draw the gates. Put input ports on the inputs and output ports on the outputs.',
-      'Press `Shift+S`. A drawing of logic parts opens in **Logic** mode.',
+      'Press `Shift+S`. For a drawing of logic parts, the window opens in **Logic** mode.',
       'Click **Derive** to see the truth table and the equations.',
-      'Click **Annotate…** and choose **Table** or **Equations** to put them on the drawing.',
-      'To go the other way, choose **Synthesis**, fill in a truth table, and click **Draw** to get the gates.',
+      'To put the results on the drawing, click **Annotate…**. Then choose **Table** or **Equations**.',
+      'To make gates from a truth table, choose **Synthesis**. Fill in the truth table, and then click **Draw**.',
     ],
     keywords: 'logic gate digital truth table boolean flip-flop latch state synthesis and or nand',
     doc: 'logic-analysis.md',
@@ -81686,27 +81696,27 @@ const GUIDES = Object.freeze([
   {
     id: 'export',
     title: 'Export a figure',
-    intro: 'Export saves the drawing as SVG, PDF, or PNG, framed to what is drawn. A page guide sizes the text for a paper.',
+    intro: 'Export saves the drawing as SVG, PDF, or PNG. The frame fits the items on the drawing. A page guide sets the text size for a paper.',
     steps: [
       'Click **Export** in the toolbar, or press `Ctrl/Cmd+E`.',
-      'Choose the folder and type a file name.',
-      'Choose the formats you want: **SVG**, **PDF**, or **PNG**.',
-      'Under **Page guide**, choose a size such as **IEEE single column**.',
-      'Under **Content**, choose the whole drawing, only the selection, or one beat.',
+      'Select the folder and type a file name.',
+      'Select the formats: **SVG**, **PDF**, or **PNG**.',
+      'Under **Page guide**, select a size, for example **IEEE single column**.',
+      'Under **Content**, select the full drawing, the selection only, or one beat.',
       'Click **Export**.',
-      'To paste the drawing into another app instead, press `Ctrl/Cmd+Shift+C`. It copies the selection, or the whole drawing, as an image.',
+      'To paste the drawing into a different application, press `Ctrl/Cmd+Shift+C`. This copies the selection as an image. If nothing is selected, it copies the full drawing.',
     ],
     keywords: 'export svg pdf png image picture paper figure copy clipboard ieee',
   },
   {
     id: 'link',
     title: 'Link a part to another design',
-    intro: 'A part can link to another design, such as an op-amp symbol linked to its transistor schematic. The link only points to the design and adds no connections.',
+    intro: 'A part can have a link to a different design. For example, an op-amp symbol can link to its transistor schematic. The link does not add connections.',
     steps: [
-      'Save both designs in the same workspace folder.',
-      'Right-click the part, choose **Link to design**, and pick the design from the list.',
-      'Select the part and press `o` to show the linked design beside the drawing.',
-      'Press `Alt+↓` to open the linked design, and press `Alt+↑` to go back.',
+      'Save the two designs in the same workspace folder.',
+      'Right-click the part and choose **Link to design**. Then select the design in the list.',
+      'To show the linked design next to the drawing, select the part and press `o`.',
+      'Press `Alt+↓` to open the linked design. Press `Alt+↑` to go back.',
     ],
     keywords: 'link hierarchy subcircuit linked design open dive',
     doc: 'hierarchy.md',
@@ -81714,13 +81724,13 @@ const GUIDES = Object.freeze([
   {
     id: 'atlas',
     title: 'Browse designs in the Atlas',
-    intro: 'The Atlas shows every design of the workspace side by side at real size. Linked designs sit next to each other.',
+    intro: 'The Atlas shows all designs of the workspace next to each other at their real size. Linked designs are near each other.',
     steps: [
       'Click **Atlas** in the toolbar, or press `Shift+Backspace`.',
-      'Drag or scroll to move around, and press `f` to fit all designs.',
-      'Press `/` and type to search every design for parts, nets, text, or #tags.',
-      'Click a design to pick it. Double-click it, or press `Enter`, to open it.',
-      'Press `Shift+Backspace` again to return to the drawing.',
+      'Drag or scroll to move the view. Press `f` to see all designs.',
+      'To find parts, nets, text, or #tags in all designs, press `/` and type the text.',
+      'Click a design to select it. To open the design, double-click it or press `Enter`.',
+      'Press `Shift+Backspace` again to go back to the drawing.',
     ],
     keywords: 'atlas workspace overview browse search find designs tags',
     doc: 'atlas.md',
@@ -81728,63 +81738,63 @@ const GUIDES = Object.freeze([
   {
     id: 'notes',
     title: 'Write notes',
-    intro: 'Each design keeps notes in Markdown, saved in its file. They can mention parts and nets, link other designs, and hold math, and they are the text of the design\'s report.',
+    intro: 'Each design has notes in Markdown, and the design file keeps them. The notes can refer to parts and nets, link to other designs, and contain math. The notes are also the text of the report.',
     steps: [
       'Press `Shift+N`, or click **Notes** in the toolbar.',
-      'Click **Edit**, or double-click the notes, to write. Press `Esc` to see them rendered.',
-      'Type ``@`` to list the parts and nets, or ``[[`` to list the other designs and the figures, and press `Enter` to put one in.',
-      'Paste a picture, such as a screenshot, into the notes to keep it with the design.',
-      'While writing, click **Table…** and pick the columns and rows to put in an empty table.',
-      'With the caret in a table, click **Table…** to line its columns up (**Format**), or to insert, move, or delete a column or row, or align a column.',
-      'Paste cells copied from a spreadsheet, or lines of a CSV file, and choose **Table** to put them in as a table, or **Text** to keep them as they are.',
-      'Click **Copy** to put the notes on the clipboard as plain Markdown.',
-      'Press `Ctrl/Cmd+F` in the notes to find text in them. Press `Enter` for the next match, and `Esc` to close the find bar.',
+      'To write, click **Edit** or double-click the notes. Press `Esc` to see the formatted notes.',
+      'Type ``@`` to see a list of the parts and nets. Type ``[[`` to see a list of the designs and figures. Press `Enter` to add the selected item.',
+      'To keep a picture with the design, paste the picture into the notes. An example is a screenshot.',
+      'To add an empty table, click **Table…** when you write. Then select the number of columns and rows.',
+      'To change a table, put the text cursor in the table and click **Table…**. Click **Format** to align the columns. You can also insert, move, or delete a column or a row.',
+      'You can paste cells from a spreadsheet or lines from a CSV file. Choose **Table** to add them as a table. Choose **Text** to keep them as text.',
+      'Click **Copy** to copy the notes to the clipboard as plain Markdown.',
+      'To find text in the notes, press `Ctrl/Cmd+F`. Press `Enter` to go to the next match. Press `Esc` to close the find bar.',
     ],
     sections: [
       {
         title: 'Text',
         rows: [
-          ['# Title', 'A heading. ## and ### start sections under it.'],
-          ['Author: Ada Lovelace', 'Who wrote the notes, on the line under the # title. Separate several names with commas.'],
-          ['**bold**  *italic*  ~~struck~~', 'Bold, italic, and struck-through text.'],
-          ['`code`', 'Code, shown as typed. Three backticks on lines of their own fence a block.'],
-          ['- item   1. item', 'A list. Indent a line by two spaces to make a sublist.'],
+          ['# Title', 'A heading. Use ## and ### for the sections below it.'],
+          ['Author: Ada Lovelace', 'The authors of the notes, on the line below the # title. Put commas between the names.'],
+          ['**bold**  *italic*  ~~struck~~', 'Bold text, italic text, and text with a line through it.'],
+          ['`code`', 'Code, shown as you type it. To make a block of code, put three backticks on a line before and after the block.'],
+          ['- item   1. item', 'A list. To make a sublist, indent a line with two spaces.'],
           ['- [ ] task   - [x] done', 'A task list.'],
           ['> text', 'A quote.'],
-          ['| a | b |\n|---|---|\n| 1 | 2 |', 'A table: a header row, a line of dashes, then one row a line. A colon in the dashes aligns the column: :-- left, :-: center, --: right. Write \\| for a bar in a cell. A line of dashes among the rows draws a rule there, and a row of one cell spans the table.'],
-          ['| a | b |\n|---|---|\n| 1 | 2 |\nTable: Caption. {#gains}', 'A table with a caption, on the line under or over it: numbered "Table N" with the drawing\'s tables, the caption over it. [[#gains]] refers to it.'],
-          ['---', 'A rule across the page.'],
+          ['| a | b |\n|---|---|\n| 1 | 2 |', 'A table. Write a header row, then a line of dashes, then one row on each line. A colon in the dashes aligns the column: :-- left, :-: center, --: right. Write \\| for a bar in a cell. A line of dashes between rows draws a rule. A row with one cell goes across the table.'],
+          ['| a | b |\n|---|---|\n| 1 | 2 |\nTable: Caption. {#gains}', 'A table with a caption on the line below or above it. The report gives it a number, "Table N", in the same sequence as the tables of the drawing. Write [[#gains]] to refer to it.'],
+          ['---', 'A line across the page.'],
           ['[text](https://...)', 'A link to a web page.'],
-          ['$V_{out} = g_m R$', 'Math in a line, written in TeX as the labels are.'],
-          ['$$ ... $$', 'Math on a line of its own.'],
+          ['$V_{out} = g_m R$', 'Math in a line of text. Write the math in TeX, as in the labels.'],
+          ['$$ ... $$', 'Math on a separate line.'],
         ],
       },
       {
         title: 'References',
         rows: [
-          ['@M1   @V_{out}', 'A part or net of the design. Hover it to light it up on the drawing, and click it to select it.'],
-          ['@{a long name}', 'A part or net whose name has spaces.'],
-          ['[[amp]]', 'A link to the design amp. Click it to open amp.'],
-          ['![](picture:1)', 'A pasted picture. Text in the brackets is its caption.'],
+          ['@M1   @V_{out}', 'A part or a net of the design. Put the pointer on it to highlight it on the drawing. Click it to select it.'],
+          ['@{a long name}', 'A part or a net with spaces in its name.'],
+          ['[[amp]]', 'A link to the design amp. Click the link to open amp.'],
+          ['![](picture:1)', 'A pasted picture. The text in the brackets is its caption.'],
         ],
       },
       {
-        title: 'Keys while writing',
+        title: 'Keys when you write',
         rows: [
-          ['Tab   Shift+Tab', 'Indent or outdent the selected lines.'],
-          ['Alt+Shift+F', 'Line up the columns of the table the caret is in.'],
-          ['Alt+Shift+← →', 'Move the caret\'s column left or right.'],
-          ['Alt+Shift+↑ ↓', 'Move the caret\'s row up or down.'],
-          ['Esc   Ctrl/Cmd+Enter', 'Stop writing and show the notes rendered.'],
+          ['Tab   Shift+Tab', 'Increase or decrease the indent of the selected lines.'],
+          ['Alt+Shift+F', 'Align the columns of the table that contains the text cursor.'],
+          ['Alt+Shift+← →', 'Move the column of the text cursor to the left or to the right.'],
+          ['Alt+Shift+↑ ↓', 'Move the row of the text cursor up or down.'],
+          ['Esc   Ctrl/Cmd+Enter', 'Stop writing and show the formatted notes.'],
         ],
       },
       {
         title: 'Good to know',
         items: [
-          'Math is TeX, as in the labels. The **Math** tab of Learn lists what it takes.',
-          'Renaming a part or a net renames its mentions. A mention of something that does not exist is struck through.',
-          'Each pause in typing is one undo step.',
-          'Notes are never drawn or exported with the figure.',
+          'Math uses TeX, as in the labels. The **Math** tab of Learn shows the TeX that you can use.',
+          'When you rename a part or a net, its mentions change too. A mention of an item that does not exist has a line through it.',
+          'Each pause when you type makes one undo step.',
+          'The editor does not draw or export the notes with the figure.',
         ],
       },
     ],
@@ -81795,52 +81805,55 @@ const GUIDES = Object.freeze([
   {
     id: 'report',
     title: 'Make a report',
-    intro: 'A report is the notes set as a printable page with numbered figures from the drawing. A design can include other designs\' notes as sections, so a block diagram and its blocks make one document.',
+    intro: 'A report shows the notes as a printable document, with numbered figures from the drawing. A design can include the notes of other designs as sections. For example, a block diagram and its blocks can make one document.',
     steps: [
-      'In empty notes, click **Outline** to start from a heading, an author line, a contents list, and a figure for each part of the drawing.',
-      'Put a figure on a line of its own, such as ``![[circuit|The amplifier.]]``. Type ``![[`` to list what can be shown, or click a figure on the drawing while the list is open.',
-      'Put a design\'s name on a line of its own, such as ``![[amp]]``, to include its notes as a section.',
-      'Click **Report…** in the notes window, or choose **Report** in the export dialog, to write the PDF and the HTML.',
+      'In empty notes, click **Outline**. This adds a heading, an author line, a list of contents, and a figure for each part of the drawing.',
+      'To add a figure, put it on a separate line, for example ``![[circuit|The amplifier.]]``. Type ``![[`` to see the figures that you can add.',
+      'When the list of figures is open, you can also click a figure on the drawing to add it.',
+      'To include the notes of a design as a section, put its name on a separate line, for example ``![[amp]]``.',
+      'To make the PDF and the HTML, click **Report…** in the notes window. You can also choose **Report** in the export dialog.',
     ],
     sections: [
       {
         title: 'Figures and references',
         rows: [
-          ['![[circuit|Caption.]]', 'The drawing without the figures that the tools annotated. The caption is optional.'],
-          ['![[drawing]]', 'The whole drawing.'],
-          ['![[beat 2]]', 'The circuit as beat 2 shows it, with the timing diagram when one is drawn.'],
-          ['![[F2]]   ![[timing]]', 'One annotated figure, such as a plot, a small-signal model, or the timing diagram.'],
-          ['![[T1]]', 'One table: annotated equations, a noise or truth table, a parts table, or a table of your own. It is set as a table in the report\'s type, numbered "Table N", its caption above it.'],
-          ['![[scope]]', 'A picture on the drawing, by its name. Double-click the picture to name it.'],
-          ['[[#F2]]   [[#T1]]', 'Reads "Fig. N" or "Table N" and links to that figure or table.'],
-          ['[^https://...|Title]', 'A citation, numbered [1], [2], ... and listed under References at the end.'],
+          ['![[circuit|Caption.]]', 'The drawing without the figures that the tools added. The caption is optional.'],
+          ['![[drawing]]', 'The full drawing.'],
+          ['![[beat 2]]', 'The circuit as beat 2 shows it. If there is a timing diagram on the drawing, the figure includes it.'],
+          ['![[F2]]   ![[timing]]', 'One annotated figure, for example a plot, a small-signal model, or the timing diagram.'],
+          ['![[T1]]', 'One table, for example annotated equations, a noise table, a truth table, a parts table, or your own table. The report gives it a number, "Table N", and puts its caption above it.'],
+          ['![[scope]]', 'A picture on the drawing, by its name. To give a name to a picture, double-click the picture.'],
+          ['[[#F2]]   [[#T1]]', 'Shows "Fig. N" or "Table N", with a link to that figure or table.'],
+          ['[^https://...|Title]', 'A citation. The report numbers the citations [1], [2], and so on. It lists them under References at the end.'],
           ['[^doi:10.1000/xyz]', 'A citation by DOI.'],
-          ['[TOC]', 'The contents, with the headings numbered.'],
+          ['[TOC]', 'The list of contents, with numbered headings.'],
         ],
       },
       {
         title: 'Designs inside designs',
         items: [
-          'A line ``![[amp]]`` puts amp\'s notes there as a section. Its headings go one level below the heading the line stands under.',
-          'The section\'s figures continue the report\'s numbering, and its citations join the one References list.',
-          'Each design is in the report once, where it is first included. Including it again reads "See amp" with a link to that section.',
-          'An included design can include others in turn, so sections nest as deep as the designs do.',
-          'A design with no notes shows its circuit. Notes that place no figure get the whole drawing at the top.',
-          'An included design whose author line names someone else shows that author under its heading.',
-          'Renaming a design updates the lines that include it.',
+          'The line ``![[amp]]`` adds the notes of amp as a section at that position. The headings of amp go one level below the heading above the line.',
+          'The figures of the section continue the numbers of the report. Its citations go into the one list of references.',
+          'Each design is in the report one time, at the first line that includes it. A second include shows "See amp", with a link to that section.',
+          'An included design can include other designs. The sections then have the same levels as the designs.',
+          'If a design has no notes, the report shows its circuit. If the notes add no figure, the report shows the full drawing at the top.',
+          'If an included design has a different author, the report shows that author below its heading.',
+          'When you rename a design, the lines that include it change too.',
         ],
       },
       {
         title: 'Size and layout',
         items: [
-          'The report is set like a LaTeX article: the title and the authors centered at the top, numbered sections, and justified paragraphs.',
-          'Figures are drawn at the page guide\'s width, so their text is the guide\'s size. Without a guide, the A4 width is used.',
-          'Tables are numbered apart from figures and set in the report\'s type, their caption over them, with rules above, under the heading, and below. Annotated equations are a table too, with no heading.',
-          'An equation too long for the page is broken into lines at a sign between its terms, the lines after the first under its right-hand side. A single term wider than the page still runs over.',
-          'A table written in the notes with a caption line is numbered with the drawing\'s tables.',
-          'A plot\'s box is four fifths of the page guide\'s width, centered, its text the guide\'s size. A long legend reaches past the box, up to the edge of the text.',
-          'A caption that fits on one line is centered. A longer one is set as a justified paragraph.',
-          'Learn → Tutorial → **Report example** opens a finished report to look at.',
+          'The report looks like a LaTeX article. The title and the authors are at the top center. The sections have numbers, and the paragraphs are justified.',
+          'The figures have the width of the page guide, and their text has the text size of the guide. Without a page guide, the report uses the A4 width.',
+          'Tables have their own numbers, different from the figures. A table uses the font of the report, with its caption above it.',
+          'A table has rules above it, below its heading row, and below it. Annotated equations are also a table, without a heading row.',
+          'If an equation is too long for the page, the report breaks it into lines at a sign between two terms. The next lines start below the right side.',
+          'A single term that is wider than the page continues past the edge of the text.',
+          'A table in the notes with a caption line has a number in the same sequence as the tables of the drawing.',
+          'The box of a plot is four fifths of the page guide width, at the center. A long legend can continue past the box to the edge of the text.',
+          'A caption on one line is at the center. A longer caption is a justified paragraph.',
+          'To see a completed report, open Learn → Tutorial → **Report example**.',
         ],
       },
     ],
@@ -81851,22 +81864,22 @@ const GUIDES = Object.freeze([
   {
     id: 'history',
     title: 'Go back to an earlier save',
-    intro: 'Each design\'s file keeps the drawing as it was at its last ten saves. Pin one as a checkpoint to keep it for good.',
+    intro: 'The design file keeps the drawing as it was at its last ten saves. To keep a save permanently, pin it as a checkpoint.',
     steps: [
       'Press `Shift+Y`, or choose **History** in the **More** menu.',
-      'Click **View** on an entry to see it beside the drawing.',
-      'Click **Restore** to bring that drawing back. Undo takes it back again.',
-      'Click **⋯** on an entry and choose **Pin as checkpoint** to keep it under a name.',
-      'Click **Checkpoint…** to pin the drawing as it is now.',
+      'To see an entry next to the drawing, click **View** on the entry.',
+      'To make the drawing the same as that entry, click **Restore**. To cancel the restore, use undo.',
+      'To keep an entry with a name, click **⋯** on the entry. Then choose **Pin as checkpoint**.',
+      'To pin the drawing as it is now, click **Checkpoint…**.',
     ],
     sections: [
       {
         title: 'Good to know',
         items: [
-          'Only a Save adds an entry. Restoring an entry adds none, because the entry already holds that drawing.',
-          'The entry the file holds now is marked **current version**.',
-          'If another program, such as an AI agent, changed the file, the drawing from before that change is marked **before outside edit**. Restore it to undo the change.',
-          'The history travels with the file. **Remove save points** clears it, but checkpoints stay.',
+          'Only **Save** adds an entry. A restore adds no entry, because the entry already contains that drawing.',
+          'The entry that the file contains now has the mark **current version**.',
+          'A different program can change the file, for example an AI agent. Then the entry before that change has the mark **before outside edit**. To cancel the change, restore that entry.',
+          'The history moves with the file. **Remove save points** removes the history, but not the checkpoints.',
         ],
       },
     ],
@@ -81877,26 +81890,26 @@ const GUIDES = Object.freeze([
   {
     id: 'calculator',
     title: 'Use the calculator',
-    intro: 'The calculator works out one line at a time, with SI suffixes and named values. Its results are saved with the design.',
+    intro: 'The calculator calculates one line at a time. It accepts SI suffixes and named values. The design file keeps the results.',
     steps: [
       'Press `Shift+E` to show the calculator.',
-      'Type a line such as ``20*log(123)`` or ``1/(2pi*10k*1n)`` and press `Enter`.',
-      'Type ``R = 10k`` to give a value a name, and use the name in later lines.',
-      'Press `Up` and `Down` to step through earlier lines. Click a result to put its value in the line.',
-      'Type ``clear``, or click **Clear**, to empty the results and forget the names.',
+      'Type a line, for example ``20*log(123)`` or ``1/(2pi*10k*1n)``. Then press `Enter`.',
+      'To give a name to a value, type ``R = 10k``. You can then use the name in the next lines.',
+      'Press `Up` and `Down` to go through the earlier lines. To put a result into the line, click the result.',
+      'To remove the results and the names, type ``clear`` or click **Clear**.',
     ],
     sections: [
       {
         title: 'What it reads',
         rows: [
           ['4.7k  10u  2p  1.5meg', 'SI suffixes: f p n u m k meg M G T.'],
-          ['+ - * / ^', 'Arithmetic. ^ is a power, and 2pi or 3(4+5) multiply.'],
-          ['5%   10 % 3', 'A percent after a number, a remainder between two.'],
-          ['log  ln  log2  exp  sqrt', 'Logarithms and roots: log is base 10, and ln is natural.'],
+          ['+ - * / ^', 'Arithmetic. ^ is a power. 2pi and 3(4+5) are multiplications.'],
+          ['5%   10 % 3', 'A percent after a number. A remainder between two numbers.'],
+          ['log  ln  log2  exp  sqrt', 'Logarithms and roots. log has the base 10, and ln is the natural logarithm.'],
           ['sin  cos  atan2  sinh', 'Trigonometric functions, in radians.'],
-          ['db(x)  undb(x)', 'Decibels: 20 log10 |x|, and back.'],
-          ['min  max  abs  round  hypot', 'And floor, ceil, sign, and n!.'],
-          ['pi  e  ans', 'Constants, and ans for the last result.'],
+          ['db(x)  undb(x)', 'Decibels, 20 log10 |x|, and the inverse.'],
+          ['min  max  abs  round  hypot', 'Also floor, ceil, sign, and n!.'],
+          ['pi  e  ans', 'Constants. ans is the last result.'],
         ],
       },
     ],
@@ -81905,27 +81918,28 @@ const GUIDES = Object.freeze([
   {
     id: 'plots',
     title: 'Look into plots',
-    intro: 'The Plots window shows the analysis results as graphs: Bode plots for a circuit, and responses, steps, and swings for a block diagram. Every plot can be zoomed and read.',
+    intro: 'The Plots window shows the analysis results as graphs. For a circuit, it shows Bode plots. For a block diagram, it shows responses, steps, and swings.',
     steps: [
-      'Click **Derive** in the analysis window, or press `Shift+W` to show the Plots window.',
-      'Drag to pan. Right-drag a box to zoom to it, and right-click to zoom back out one step.',
-      'Hold the pointer over a curve to read its value.',
-      'Double-click, or click **Fit**, to see the whole plot again.',
-      'Click **Annotate** to put the plot on the drawing.',
+      'Click **Derive** in the analysis window. You can also press `Shift+W` to show the Plots window.',
+      'Drag to move the view. To zoom in, right-drag a box. To zoom out one step, right-click.',
+      'To read a value, put the pointer on a curve.',
+      'To see the full plot again, double-click or click **Fit**.',
+      'To put the plot on the drawing, click **Annotate**.',
     ],
     sections: [
       {
         title: 'Zoom keys',
         rows: [
-          ['Ctrl/Cmd+wheel', 'Zoom about the pointer. Add Shift for x only, or Alt for y only.'],
-          ['Right-drag flat', 'A flat box zooms along x only, and a tall one along y only.'],
+          ['Ctrl/Cmd+wheel', 'Zoom at the pointer. Add Shift to zoom only x, or Alt to zoom only y.'],
+          ['Right-drag flat', 'A flat box zooms only x. A tall box zooms only y.'],
         ],
       },
       {
         title: 'Good to know',
         items: [
-          'For a circuit, the numbers a Bode plot uses are under **Values** in the analysis window.',
-          'Right-click a plot on the drawing and choose **Plot settings…**, or double-click it, to add traces from files, show or hide curves, and place markers.',
+          'For a circuit, set the numbers for the Bode plot under **Values** in the analysis window.',
+          'To change a plot on the drawing, double-click it. You can also right-click it and choose **Plot settings…**.',
+          'In the plot settings, you can add traces from files, show or hide curves, and add markers.',
         ],
       },
     ],
@@ -81936,50 +81950,58 @@ const GUIDES = Object.freeze([
   {
     id: 'data-plot',
     title: 'Plot data from a file',
-    intro: 'A data plot draws columns of a text file, such as a simulation export, on the drawing. The design keeps the traces, so the file is read only once.',
+    intro: 'A data plot shows columns of a text file on the drawing, for example a simulation export. The design keeps the traces, not the file.',
     steps: [
-      'Choose **Data plot…** in the **More** menu and pick a CSV or text file, or drop the file on the drawing.',
-      'Check how the file reads: the separator, the decimal sign, and **Rows before the data** are guessed, and you can change each.',
-      'Under **Columns**, tick the X column and the Y columns to plot. **All** and **None** tick or untick all Y columns.',
-      'Set each axis\'s name and **Scale**, and each trace\'s name and color.',
-      'Click **Apply** to draw the plot. Later, double-click the plot to open these settings again.',
+      'Choose **Data plot…** in the **More** menu and select a CSV or text file. You can also drop the file on the drawing.',
+      'Make sure that the editor reads the file correctly. The editor guesses the separator, the decimal sign, and **Rows before the data**. You can change each one.',
+      'Under **Columns**, tick the X column and the Y columns to plot. **All** ticks all Y columns. **None** unticks them.',
+      'Set the name and the **Scale** of each axis. Set the name and the color of each trace.',
+      'Click **Place** to put the plot on the drawing. To open the settings again later, double-click the plot.',
     ],
     sections: [
       {
         title: 'Good to know',
         items: [
-          '**Add file…** adds a second file\'s traces to the same plot. Dropping a file on a plot does the same. **Replace file…** puts new traces in place of the old ones.',
-          'A file can hold traces on x values of their own, such as two transients with their own time columns. Tick each of their X columns: each Y column is plotted against the nearest X column to its left.',
-          'A box that cannot be ticked says why when you point at it: a column of text, an X column, or a plot that is full.',
-          '**Markers** put numbered points on a trace, with their readings.',
-          'The plot keeps the zoom that is shown when you apply.',
-          'Every row of the file is plotted. For a large file, set **Every Nth row** to plot one row in N, the same rows for every trace.',
-          'A plot draws 16 traces and keeps 160000 points at most, all its traces together. A file with more is read one row in N, as **Every Nth row** shows.',
-          'Pick several files at once, or drop them, to plot them together. A box under the columns reads the other files the same way as the first: the same separator, rows, and columns. Each trace is named after its file. Untick the box to go through the files one dialog at a time, each added to the plot.',
-          'Axis numbers that would need powers of ten take an SI prefix instead, such as 25µ for 2.5·10⁻⁵, the same prefix along the axis.',
-          '**Add expression** adds a trace drawn from an expression in x beside the file\'s traces, as a waveform plot draws.',
-          'The arrows beside a trace move it up or down the list. A trace lower in the list draws on top, and its legend entry moves with it.',
-          'Untick a trace to hide it. It stays with the plot but is neither drawn nor in the legend.',
+          '**Add file…** adds the traces of a second file to the same plot. You can also drop the file on the plot.',
+          '**Replace file…** replaces the traces with the traces of a different file.',
+          'In some files, each trace has its own x values, for example two transients with their own time columns. Then tick each X column.',
+          'Each Y column uses the nearest X column on its left.',
+          'If you cannot tick a box, put the pointer on the box to see the reason. For example, the column contains text, or the plot is full.',
+          '**Markers** show numbered points on a trace, with their values.',
+          'The plot keeps the zoom that the settings show when you apply them.',
+          'The editor plots all rows of the file. For a large file, set **Every Nth row** to plot one row in N. All traces use the same rows.',
+          'A plot has a maximum of 16 traces and 160000 points. If a file has more points, the editor reads one row in N, as **Every Nth row** shows.',
+          'To plot several files together, select or drop them at the same time. The editor reads all files in the same way as the first file. Each trace has the name of its file.',
+          'To see one dialog for each file, untick the box below the columns.',
+          'Very large or very small axis numbers show an SI prefix, for example 25µ for 2.5·10⁻⁵. All numbers on an axis use the same prefix.',
+          '**Add expression** adds a trace from an expression in x, as in a waveform plot.',
+          'The arrows next to a trace move it up or down the list. A trace lower in the list is drawn on top. Its legend entry moves with it.',
+          'To hide a trace, untick it. The plot keeps the trace, but does not draw it or show it in the legend.',
         ],
       },
       {
         title: 'On the drawing',
         items: [
-          'Right-click the plot and choose **Export data…** to copy or save its traces as a CSV file.',
-          'A new plot draws its traces in their colors. Right-click the plot and untick **Colored traces** to draw them in black, told apart by dash, as a paper figure has them.',
-          'In a report, a plot\'s box is four fifths of the page guide\'s width, its text the guide\'s size, and its legend may reach to the edge of the text.',
+          'To copy or save the traces as a CSV file, right-click the plot and choose **Export data…**.',
+          'A new plot shows its traces in color. To show them in black with different dash patterns, right-click the plot and untick **Colored traces**.',
+          'In a report, the box of a plot is four fifths of the page guide width. The legend can continue to the edge of the text.',
         ],
       },
       {
         title: 'Subplots',
         items: [
-          'Drag a trace by its handle ⠿ to an edge of the plot to give it a subplot of its own on that side. Drop it in the middle of a subplot to move it there.',
-          'A subplot left without traces goes away.',
-          '**Share x** gives every subplot one x axis, numbered under the lowest subplot. **Share y** does the same for y, numbered left of the first subplot in each row.',
+          'To give a trace its own subplot, drag the trace by its handle ⠿ to an edge of the plot. The new subplot is on that side.',
+          'To move a trace into a subplot, drop the trace on the middle of the subplot.',
+          'When a subplot has no traces, the editor removes it.',
+          '**Share x** gives all subplots one x axis, with numbers below the lowest subplot.',
+          '**Share y** gives all subplots one y axis, with numbers on the left of the first subplot in each row.',
           'Each subplot of a data plot has its own axis names and scales.',
-          'Click a trace in the list, then press Alt with an arrow key to move it into the subplot on that side, or into a new one there. It stays picked for the next move until you click elsewhere or press Escape. Each row and each subplot shows its subplot\'s number.',
-          'Drag a subplot\'s number onto another subplot to swap the two, each with its traces, axes, and zoom. Alt+Shift with an arrow key swaps the picked trace\'s subplot with the one on that side.',
-          'Any plot\'s settings split it this way, an analysis plot\'s too. A Bode plot is the magnitude over the phase with x shared.',
+          'To move a trace with the keyboard, click the trace in the list. Then press Alt and an arrow key. The trace moves into the subplot on that side, or into a new subplot.',
+          'The trace stays selected for the next move. To release it, click a different item or press Escape.',
+          'Each row and each subplot shows the number of its subplot.',
+          'To swap two subplots, drag the number of a subplot onto a different subplot. Each subplot keeps its traces, axes, and zoom.',
+          'To swap with the keyboard, press Alt+Shift and an arrow key. The subplot of the selected trace changes places with the subplot on that side.',
+          'You can divide all plots into subplots in this way, also analysis plots. A Bode plot shows the magnitude above the phase, with one x axis.',
         ],
       },
     ],
@@ -81990,31 +82012,32 @@ const GUIDES = Object.freeze([
   {
     id: 'waveform-plot',
     title: 'Illustrate a waveform',
-    intro: 'A waveform plot draws expressions in x, such as a sinusoid, its samples, and its held value, to illustrate a signal rather than simulate one. It is a data plot, so it takes subplots, markers, and files too.',
+    intro: 'A waveform plot shows expressions in x, for example a sine wave and its samples. Use it to show the shape of a signal. It is a type of data plot, with the same subplots, markers, and files.',
     steps: [
       'Choose **Waveform plot** in the **More** menu. A plot of ``sin(2pi x)`` from 0 to 2 opens with its settings.',
-      'Under a trace, type its expression after **y =**, and the range of x after **x from** and **to**.',
-      'Click **Add expression** to add another trace, and type a sample period after **every** to draw the expression only at those x.',
-      'Choose how each trace is drawn: **Line**, **Stairs** to hold each value until the next, or **Stems** for samples.',
+      'Below a trace, type its expression after **y =**. Type the range of x after **x from** and **to**.',
+      'To add a trace, click **Add expression**. To draw the expression only at sample points, type the sample period after **every**.',
+      'Select how to draw each trace. **Line** connects the points. **Stairs** holds each value until the next one. **Stems** shows samples.',
       'Click **Apply** to draw the plot.',
     ],
     sections: [
       {
-        title: 'Example: a sampled and held sinusoid',
+        title: 'Example: a sampled and held sine wave',
         items: [
-          'Keep the first trace, ``sin(2pi x)`` from 0 to 2, drawn as **Line**, and name it ``input``.',
-          'Add an expression ``sin(2pi x)``, type ``0.125`` after **every**, draw it as **Stems**, and name it ``samples``: eight samples a period.',
-          'Add the same expression with ``0.125`` after **every**, draw it as **Stairs**, and name it ``held``: the sample and hold output.',
-          'Click the held trace and press Alt with the down arrow key to give it a subplot of its own, then tick **Share x** so both subplots keep one time axis.',
+          'Keep the first trace, ``sin(2pi x)`` from 0 to 2, drawn as **Line**. Give it the name ``input``.',
+          'Add the expression ``sin(2pi x)``. Type ``0.125`` after **every**, and draw it as **Stems**. Give it the name ``samples``. This shows eight samples in each period.',
+          'Add the same expression with ``0.125`` after **every**. Draw it as **Stairs**, and give it the name ``held``. This is the output of the sample and hold.',
+          'Click the held trace and press Alt with the down arrow key. The trace moves to its own subplot. Tick **Share x** to give the two subplots one time axis.',
         ],
       },
       {
         title: 'Expressions',
         items: [
-          'An expression is the calculator\'s arithmetic in ``x`` (or ``t``), such as ``0.5 + 0.4 sin(2pi x)``.',
-          'The waveforms ``square(x)``, ``tri(x)``, and ``saw(x)`` repeat every 2π, as ``sin(x)`` does. ``step(x)`` is 1 from zero on, and ``ramp(x)`` rises from zero.',
-          'Write ``sin(2pi x)`` for one period per unit of x, and ``exp(-x) sin(2pi 4 x)`` for a decaying ring.',
-          'Double-click the plot to change an expression or its range later. Its points are drawn again from the expression.',
+          'An expression uses the arithmetic of the calculator, in ``x`` or ``t``. An example is ``0.5 + 0.4 sin(2pi x)``.',
+          'The waveforms ``square(x)``, ``tri(x)``, and ``saw(x)`` have a period of 2π, as ``sin(x)`` has.',
+          'The function ``step(x)`` is 1 for x from zero. The function ``ramp(x)`` increases from zero.',
+          'Type ``sin(2pi x)`` for one period in each unit of x. Type ``exp(-x) sin(2pi 4 x)`` for an oscillation that decays.',
+          'To change an expression or its range later, double-click the plot. The editor then calculates the points again.',
         ],
       },
     ],
@@ -82025,21 +82048,21 @@ const GUIDES = Object.freeze([
   {
     id: 'optimize',
     title: 'Optimize coefficients',
-    intro: 'The optimizer searches a block diagram\'s free coefficients for the best result that keeps every limit, such as the least in-band noise of a modulator with a bounded NTF peak.',
+    intro: 'The optimizer finds the best values for the free coefficients of a block diagram. The result must agree with all limits. An example is the least in-band noise of a modulator with a limit on the NTF peak.',
     steps: [
-      'Derive the block diagram in the analysis window in **Signal flow** mode.',
-      'Under **Optimize coefficients**, mark each coefficient **Free** or **Fixed**, and give a range where it needs one.',
-      'Click **Add spec** to add a goal or a limit, such as the NTF peak below 3.5 dB.',
-      'Type relations the coefficients must keep under **Constraints**, and set up the swing test if the signals must stay in range.',
-      'Click **Run**. The run window shows where it started in gray and the best so far in color.',
-      'When the run is done, click **Apply** to use the best coefficients, or **Revert** to go back.',
+      'Derive the block diagram in the analysis window, in **Signal flow** mode.',
+      'Under **Optimize coefficients**, set each coefficient to **Free** or **Fixed**. If a coefficient needs a range, type the range.',
+      'To add a goal or a limit, click **Add spec**. An example is an NTF peak below 3.5 dB.',
+      'Type the relations between the coefficients under **Constraints**. If the signals must stay in a range, set up the swing test.',
+      'Click **Run**. The run window shows the start in gray and the best result in color.',
+      'When the run is complete, click **Apply** to use the best coefficients. Click **Revert** to go back to the previous coefficients.',
     ],
     sections: [
       {
         title: 'Good to know',
         items: [
-          'Closing the run window leaves the run going. Its progress shows in the analysis window.',
-          'Tick **Make the free coefficients fractions m/n** to have the run give simple fractions.',
+          'If you close the run window, the run continues. The analysis window shows its progress.',
+          'To make the free coefficients simple fractions, tick **Make the free coefficients fractions m/n**.',
         ],
       },
     ],
@@ -82050,20 +82073,20 @@ const GUIDES = Object.freeze([
   {
     id: 'reference',
     title: 'Show another design beside the drawing',
-    intro: 'A reference window shows another design of the workspace, or a picture, next to the one you edit. It is for looking only, and it follows the other design\'s file as that is saved.',
+    intro: 'A reference window shows a different design of the workspace, or a picture, next to the design that you edit. You cannot edit in the window. When the other design is saved, the window shows the change.',
     steps: [
-      'Press `Shift+V` to show the reference windows, and pick a design from the list in the window\'s title.',
-      'Scroll or pinch to zoom and drag to pan. Right-drag a box to zoom to it.',
-      'Click the swap button to open that design in the editor, which moves the current one into the window.',
-      'To show a picture, such as a datasheet figure, paste it while the pointer is over the window.',
-      'Click the copy button to put what the window shows on the clipboard as a picture.',
+      'Press `Shift+V` to show the reference windows. Select a design in the list in the title of the window.',
+      'To zoom, scroll or pinch. To move the view, drag. To zoom to a box, right-drag the box.',
+      'Click the swap button to open that design in the editor. The current design then moves into the window.',
+      'To show a picture in the window, put the pointer on the window and paste the picture. An example is a figure from a datasheet.',
+      'To copy the contents of the window as a picture, click the copy button.',
     ],
     sections: [
       {
         title: 'Good to know',
         items: [
-          'The windows each design shows are saved with that design.',
-          'Select a part that links to a design and press `o` to show the linked design in a window.',
+          'Each design saves the windows that it shows.',
+          'To show a linked design in a window, select the part with the link and press `o`.',
         ],
       },
     ],
@@ -82353,7 +82376,7 @@ function renderTips() {
   if (!tipsOn()) {
     const off = document.createElement('li');
     off.className = 'help-tip-off';
-    off.textContent = 'Tips are off: Settings → Show tips turns them back on.';
+    off.textContent = 'Tips are off. To show tips again, switch on Settings → Show tips.';
     list.prepend(off);
   }
 }
@@ -82513,7 +82536,7 @@ function reportExampleEntry() {
   entry.className = 'help-tutorial';
   entry.append(
     Object.assign(document.createElement('h3'), { textContent: 'Report example' }),
-    Object.assign(document.createElement('p'), { textContent: 'A delta-sigma modulator and the switched-capacitor integrator inside it, with notes written as a report: authors, contents, figures, beats, equations, tables, plots, citations, and the integrator as a section of the modulator\'s report. Opens unsaved; saving keeps both designs.' }),
+    Object.assign(document.createElement('p'), { textContent: 'A delta-sigma modulator and its switched-capacitor integrator, with notes written as a report. The report has authors, contents, figures, beats, equations, tables, plots, and citations. The integrator is a section of the report. The example opens without a save. When you save it, the workspace keeps the two designs.' }),
     open,
   );
   return entry;
@@ -86512,18 +86535,18 @@ function installLogicSynthesisUi() {
       el('legend', { text: 'Signals' }),
       row('Inputs', 'synthesis-inputs', inputs),
       row('Outputs', 'synthesis-outputs', outputs),
-      el('p', { class: 'field-hint', text: `Names separated by spaces; a bus as its range (D[3:0] or D<3:0>) is a port per bit. Up to ${MAX_SYNTHESIS_INPUTS} inputs, the first the most significant.` }),
+      el('p', { class: 'field-hint', text: `Put spaces between the names. A bus name with a range, for example D[3:0] or D<3:0>, gives one port for each bit. The maximum is ${MAX_SYNTHESIS_INPUTS} inputs. The first input is the most significant.` }),
     ]),
     el('fieldset', { class: 'analysis-approximations' }, [
       el('legend', { text: 'Gates' }),
       row('Style', 'synthesis-style', style),
       row('Most inputs', 'synthesis-fan-in', fanIn),
       el('div', { class: 'signal-flow-source' }, [el('span', { class: 'signal-flow-source-name', text: 'Allowed' }), gates]),
-      el('p', { class: 'field-hint', text: 'A buffer drives an output that is an input or a constant; a tri-state buffer one that is Z in places.' }),
+      el('p', { class: 'field-hint', text: 'If an output is equal to an input or to a constant, a buffer drives it. If an output is Z in some rows, a tri-state buffer drives it.' }),
     ]),
     el('h3', { class: 'logic-title', text: 'Truth table' }),
     el('div', { class: 'synthesis-table' }),
-    el('p', { class: 'field-hint', text: 'Click a cell to step it through 0, 1, Z, –; or type 0, 1, Z, or - (X) in it, and the arrows move.' }),
+    el('p', { class: 'field-hint', text: 'Click a cell to change it to 0, 1, Z, or –. You can also type 0, 1, Z, or - (X) in the cell. The arrow keys move between cells.' }),
     el('div', { class: 'synthesis-results', 'aria-live': 'polite' }),
   ]);
   section.addEventListener('click', (ev) => {
@@ -86667,7 +86690,7 @@ function renderSignals() {
     list('Outputs', result.outputs.map((output) => output.name)),
     ...(result.states.length ? [list('State', result.states.map((state) => state.name))] : []),
     ...(picker.length ? picker : result.clock ? [list('Clock', [`${result.clock.name}`])] : []),
-    el('p', { class: 'field-hint', text: 'Input and output ports, and pins wired to nothing: an unwired input is an input, an unwired output an output.' }),
+    el('p', { class: 'field-hint', text: 'The input and output ports, and the pins that are not connected. A pin input that is not connected is an input. A pin output that is not connected is an output.' }),
   );
 }
 
@@ -86703,12 +86726,12 @@ function renderResult() {
     ...[...row.next, ...row.outputs].map((v, i) => el('td', { class: `${i === 0 ? 'logic-first-out' : ''} ${v === 1 ? 'logic-high' : ''}`.trim() || undefined, text: String(v) })),
   ]));
   const title = result.sequential ? 'State transition table' : 'Truth table';
-  const clock = result.clock ? `${result.clock.text}${result.clock.gated ? ' (clocks taken as glitch-free)' : ''}; ` : '';
-  const latches = result.states.some((state) => state.latch) ? 'a latch\'s next state is what it holds once its enable has gone; ' : '';
+  const clock = result.clock ? `Each row is one step: ${result.clock.text[0].toLowerCase()}${result.clock.text.slice(1)}.${result.clock.gated ? ' The analysis takes the clocks as glitch-free.' : ''} ` : '';
+  const latches = result.states.some((state) => state.latch) ? 'The next state of a latch is the value that it holds after its enable goes off. ' : '';
   host.replaceChildren(
     el('h3', { class: 'logic-title', text: title }),
     el('div', { class: 'analysis-noise-table logic-table' }, [el('div', { class: 'analysis-noise-table-scroll' }, [el('table', {}, [el('thead', {}, [head]), el('tbody', {}, body)])])]),
-    ...(result.sequential ? [el('p', { class: 'field-hint', text: `${clock}${latches}the state on the left, the next state (+) on the right.` })] : []),
+    ...(result.sequential ? [el('p', { class: 'field-hint', text: `${clock}${latches}The state is on the left. The next state (+) is on the right.` })] : []),
     el('h3', { class: 'logic-title', text: result.sequential ? 'Next state and outputs' : 'Outputs' }),
     el('div', { class: 'logic-expressions' }, result.expressions.map((expression) => el('div', { class: 'logic-expression' }, expression.tex
       ? [math(`${expression.name} = ${expression.tex}`, true)]
@@ -96729,7 +96752,7 @@ function build() {
   const outline = el('button', { type: 'button', class: 'notes-outline window-action', title: 'Start the notes with every figure of the drawing', text: 'Outline' });
   const table = el('button', { type: 'button', class: 'notes-table window-action', title: 'Table', text: 'Table…', 'aria-haspopup': 'menu', hidden: true });
   const view = el('div', { class: 'notes-view', tabindex: '0', 'aria-label': 'Notes' });
-  const empty = el('p', { class: 'field-hint notes-empty', text: 'Double-click to write. Markdown with $math$; @M1 mentions a part or net, [[amp]] links a design, ![[circuit]] places a figure.' });
+  const empty = el('p', { class: 'field-hint notes-empty', text: 'Double-click to write. The notes use Markdown, with $math$. @M1 refers to a part or a net. [[amp]] is a link to a design. ![[circuit]] adds a figure.' });
   const sourceMarks = el('div', { class: 'notes-source-marks', 'aria-hidden': 'true', hidden: true });
   const source = el('textarea', { class: 'notes-source', 'aria-label': 'Notes (Markdown)', spellcheck: 'true', hidden: true, placeholder: 'Markdown: # headings, $math$, @M1 for a part or net, [[design]] for a link, a pasted picture' });
   const findInput = el('input', { type: 'search', class: 'notes-find-input', placeholder: 'Find in notes', 'aria-label': 'Find in notes', spellcheck: 'false' });
@@ -97455,7 +97478,7 @@ function renderOptimize() {
   const { sources } = signalFlowGraph(circuit);
   const current = setup();
   body.replaceChildren(
-    el('p', { class: 'field-hint', text: 'Searches the free coefficients for the best goal that meets all limits: specs on |H| in dB, and the simulated swing test. It uses CMA-ES, starting from the coefficients\' current values. Works on any diagram, a modulator or a plain filter.' }),
+    el('p', { class: 'field-hint', text: 'The optimizer finds the free coefficients that give the best goal and agree with all limits. The limits are specs on |H| in dB and the simulated swing test. It uses CMA-ES and starts from the current coefficients. You can use it on all diagrams, for example a modulator or a filter.' }),
     coefficientTable(circuit, current),
     specList(current, sources),
     constraintsBlock(current),
@@ -97512,7 +97535,7 @@ function coefficientTable(circuit, current) {
     el('div', { class: 'signal-flow-optimize-heading', text: 'Coefficients' }),
     el('div', { class: 'signal-flow-optimize-coefficient signal-flow-optimize-head' }, ['', '', 'Min', 'Max', 'Now', 'Found'].map((text) => el('span', { text }))),
     ...rows,
-    el('p', { class: 'field-hint', text: 'Timing (a sampler\'s period, a delay\'s T) starts fixed; the rest free. A coefficient moves on a log scale, keeping its sign; one at zero, or with a range across zero, moves linearly.' }),
+    el('p', { class: 'field-hint', text: 'Timing values, for example the period of a sampler or the T of a delay, start as fixed. All other coefficients start as free. A coefficient changes on a log scale and keeps its sign. If a coefficient is zero, or its range includes zero, it changes linearly.' }),
   ]);
 }
 
@@ -97555,8 +97578,8 @@ function specList(current, sources) {
     el('div', { class: 'signal-flow-optimize-heading', text: 'Specs' }),
     ...(rows.length ? rows : [el('p', { class: 'field-hint', text: 'No specs: add one, or use the swing test alone.' })]),
     el('div', { class: 'signal-flow-graph-actions' }, [el('button', { type: 'button', text: 'Add spec', onclick: add })]),
-    el('p', { class: 'field-hint', text: '|H| runs from the source to the output picked above, in dB over f/fs (s in units of 1/Ts). The band is the signal band set above the plots. Average is the power average (in-band noise); peak and lowest are the extremes. The transfer functions the specs read must stay stable. Lee\'s rule for a modulator: NTF peak below 3.5 dB (1.5).' }),
-    el('p', { class: 'field-hint', text: 'Pole Q is the highest Q of any pole pair (a z pole read as s = ln z): how much it rings. 0.5 is real poles, 0.707 a Butterworth pair. Pole radius is the largest |z|; at the same radius, a higher frequency rings more. A loop\'s NTF and STF share their poles.' }),
+    el('p', { class: 'field-hint', text: '|H| is the gain from the source to the selected output, in dB over f/fs (s in units of 1/Ts). The band is the signal band that you set above the plots. Average is the power average, for example the in-band noise. Peak and lowest are the extremes. The transfer functions in the specs must stay stable. For a modulator, Lee\'s rule is an NTF peak below 3.5 dB (1.5).' }),
+    el('p', { class: 'field-hint', text: 'Pole Q is the highest Q of all pole pairs, with a z pole read as s = ln z. A higher Q rings more. Real poles have a Q of 0.5. A Butterworth pair has 0.707. Pole radius is the largest |z|. At the same radius, a higher frequency rings more. The NTF and the STF of a loop have the same poles.' }),
   ]);
 }
 
@@ -97622,7 +97645,7 @@ function swingBlock(circuit, current, sources) {
     }
     const sources = [...api.circuit().components.values()].filter((c) => c.type === 'dither').map((c) => c.refdes);
     const ditherText = sources.length ? ` Dither sources (${sources.join(', ')}) draw new numbers in each run.` : ' No dither: add a dither source with a gain after it for some.';
-    children.push(el('p', { class: 'field-hint', text: `Each candidate is simulated with a sine of this amplitude, rounding at each quantizer. It must stay stable at this amplitude and 1 dB above, and each limited net must stay under its limit by its ${MEASURE_TEXT[swing.measure]} (dBFS of the quantizer's full scale; blank: no limit). Candidates are ranked on four runs of 4096 samples; each new best is verified on eight runs of 16384 plus two 1 dB above, which must all hold. The numbers shown are from the verification. A 3-sigma level is exceeded 0.27% of the time (4 sigma: 0.006%); sigma names how rare, as the swing is not Gaussian. The highest peak is strict but scatters by dBs near overload.${ditherText}` }));
+    children.push(el('p', { class: 'field-hint', text: `The optimizer simulates each candidate with a sine wave of this amplitude, with rounding at each quantizer. The candidate must stay stable at this amplitude and 1 dB above it. Each net with a limit must stay below its limit, measured as its ${MEASURE_TEXT[swing.measure]}. The limit is in dBFS of the quantizer full scale. An empty field means no limit. The optimizer ranks the candidates on four runs of 4096 samples. It verifies each new best candidate on eight runs of 16384 samples and two runs 1 dB above. All of these runs must pass. The numbers shown are from the verification. A 3-sigma level is exceeded 0.27% of the time (4 sigma: 0.006%). Sigma only shows how rare a level is, because the swing is not Gaussian. The highest peak is strict, but near overload it can change by several dB.${ditherText}` }));
   }
   return el('div', { class: 'signal-flow-optimize-group' }, children);
 }
@@ -97774,7 +97797,7 @@ function sensitivityBlock(entries, specs, sources) {
   };
   return el('div', { class: 'signal-flow-optimize-sensitivity' }, [
     el('div', { class: 'signal-flow-optimize-heading', text: fragile.length ? `Sensitive to ${fragile.length === 1 ? 'one coefficient' : `${fragile.length} coefficients`}` : 'Sensitivity: none fragile' }),
-    el('p', { class: 'field-hint', text: `The largest change of any transfer-function spec when one coefficient moves 1% (the swing test is too noisy for this). Marked: ${SENSITIVE_DB} dB or more per 1%, or unstable at 1% off; its parts must match that well. "On a limit": 1% off misses a limit the result just meets.` }),
+    el('p', { class: 'field-hint', text: `The largest change of a transfer-function spec when one coefficient changes by 1%. The swing test has too much noise for this measurement. A mark shows ${SENSITIVE_DB} dB or more for each 1%, or an unstable result at 1%. The parts of that coefficient must match to that accuracy. "On a limit" means that a 1% change fails a limit that the result just meets.` }),
     gridTable(['Coefficient', 'Change'], entries.map(row)),
   ]);
 }
@@ -97916,7 +97939,7 @@ function fractionsBlock(current) {
       ])] : []),
     );
   }
-  children.push(el('p', { class: 'field-hint', text: 'Each free coefficient stays a fraction m/n: candidates snap to fractions before scoring, so limits and goals are judged on buildable values, then each moves one unit while that helps. Gains into one block share its n (m1/n, m2/n, …), the largest n set among them. n ≤ picks the best n up to it; n = uses it exactly.' }));
+  children.push(el('p', { class: 'field-hint', text: 'Each free coefficient stays a fraction m/n. The optimizer changes each candidate to fractions before it calculates the score. This makes sure that the limits and the goals use values that you can build. Then each coefficient changes by one unit if this gives a better result. The gains into one block use the same n (m1/n, m2/n, …), the largest n of them. With n ≤, the optimizer finds the best n up to that value. With n =, it uses that value.' }));
   return el('div', { class: 'signal-flow-optimize-group' }, children);
 }
 
@@ -97939,7 +97962,7 @@ function fractionsTable(result) {
       ]));
     }
   }
-  const notes = coarse.map(({ name, n }) => el('p', { class: 'field-hint', text: `${plainName(name)} is one unit of n = ${n}, far smaller than its neighbours: a larger n for its block would set it finer.` }));
+  const notes = coarse.map(({ name, n }) => el('p', { class: 'field-hint', text: `${plainName(name)} is one unit of n = ${n}. This is much smaller than the coefficients near it. A larger n for its block gives a finer value.` }));
   return [gridTable(['', 'm/n', 'Value'], rows), ...notes];
 }
 
@@ -103265,7 +103288,7 @@ function fillForm() {
 
   const table = section.querySelector('.signal-flow-sources');
   table.replaceChildren();
-  if (!sources.length) table.append(el('p', { class: 'field-hint', text: 'No sources yet. A source is an input port or a named wire nothing drives.' }));
+  if (!sources.length) table.append(el('p', { class: 'field-hint', text: 'There are no sources. A source is an input port, or a named wire that nothing drives.' }));
   // Every source starts as an input: each gets its own transfer function
   // (superposition holds the others at zero for it).
   for (const source of sources) {
@@ -103337,7 +103360,7 @@ let locusRun = 0;
 
 function locusSection() {
   return el('div', { class: 'signal-flow-locus', hidden: true }, [
-    el('p', { class: 'field-hint signal-flow-locus-empty', text: 'Derive first. The locus follows a result\'s poles as one coefficient sweeps.' }),
+    el('p', { class: 'field-hint signal-flow-locus-empty', text: 'Derive first. The locus shows the poles of a result as one coefficient changes.' }),
     el('div', { class: 'signal-flow-swing-controls' }, [
       controlPair('Poles of', el('select', { class: 'signal-flow-locus-entry', 'aria-label': 'Result' })),
       controlPair('Coefficient', el('select', { class: 'signal-flow-locus-name', 'aria-label': 'Coefficient to sweep', onchange: () => fillLocusRange() })),
@@ -103466,7 +103489,7 @@ function loopSection() {
     el('div', { class: 'signal-flow-swing-controls' }, [
       controlPair('Break at', el('select', { class: 'signal-flow-loop-signal', 'aria-label': 'Signal to break the loop at', onchange: (ev) => { flow().loopAt = ev.target.value; markSettingsChanged(); loop = null; renderLoop(); } })),
     ]),
-    el('p', { class: 'field-hint', text: 'T is minus what returns for 1 injected at the break, all sources at zero. A quantizer\'s NTF is then 1/(1 + T).' }),
+    el('p', { class: 'field-hint', text: 'Put 1 into the break, with all sources at zero. T is minus the signal that comes back. The NTF of a quantizer is then 1/(1 + T).' }),
     el('div', { class: 'signal-flow-loop-body' }),
   ]);
 }
@@ -103482,7 +103505,7 @@ function renderLoop() {
   select.replaceChildren(...candidates.map((s) => el('option', { value: s.key, text: String(s.display).replace(/[{}]/g, '') })));
   if (candidates.some((s) => s.key === flow().loopAt)) select.value = flow().loopAt;
   body.replaceChildren();
-  if (!candidates.length) { body.append(el('p', { class: 'field-hint', text: 'No loop to break: no signal is driven by a part.' })); return; }
+  if (!candidates.length) { body.append(el('p', { class: 'field-hint', text: 'There is no loop to break. No signal comes from a part.' })); return; }
   const key = select.value;
   if (!loop || loop.key !== key || loop.circuit !== editor.circuit || loop.revision !== editor.modelRevision) {
     const numbers = resolved();
@@ -103566,7 +103589,7 @@ function swingSection() {
   const frequency = el('input', { type: 'text', class: 'signal-flow-swing-frequency signal-flow-test-frequency', value: '', 'aria-label': 'Sine frequency, f/fs', title: 'The sine\'s frequency as f/fs (1/256, 0.004), made a whole number of cycles in the window; blank: inside the signal band set above' });
   onFieldCommit(frequency, (text) => { flow().swingFrequency = text.trim(); markSettingsChanged(); });
   return el('div', { class: 'signal-flow-swing', hidden: true }, [
-    el('p', { class: 'field-hint', text: 'Simulates a sine into one source at the coefficients above, rounding at each quantizer (Schreier\'s levels, full scale N - 1), and plots each net\'s peak as the amplitude sweeps to overload.' }),
+    el('p', { class: 'field-hint', text: 'This simulates a sine wave into one source, with the coefficients above. It rounds at each quantizer (Schreier levels, full scale N - 1). It plots the peak of each net as the amplitude increases to overload.' }),
     el('div', { class: 'signal-flow-swing-controls' }, [
       controlPair('Sine into', source),
       controlPair('Frequency', frequency, 'f/fs'),
@@ -103908,7 +103931,7 @@ function pasteCoefficients() {
   return el('details', { class: 'signal-flow-paste-box' }, [
     el('summary', { text: 'Paste coefficients (delta-sigma toolbox)' }),
     area,
-    el('p', { class: 'field-hint', text: 'One name = numbers per line; a vector fills a_1, a_2, …. MATLAB output pastes as printed. Name the diagram\'s gains to match (a_1, b_1, c_1, g_1).' }),
+    el('p', { class: 'field-hint', text: 'Write one name = numbers on each line. A vector sets a_1, a_2, and so on. You can paste MATLAB output as it is. Give the gains of the diagram the same names, for example a_1, b_1, c_1, g_1.' }),
     el('div', { class: 'signal-flow-graph-actions' }, [el('button', { type: 'button', text: 'Apply', onclick: apply })]),
   ]);
 }
@@ -104752,7 +104775,7 @@ function renderResults() {
       // coefficients below, so it follows the sliders.
       const shown = sampledEquation(entry, valuesFor(entry.value, latest.variable));
       block.append(mathRow(`From ${entry.inputName}, at the coefficients below`, shown.equation));
-      if (shown.mixed) block.append(el('p', { class: 'field-hint', text: `${entry.inputName} is continuous, so its path stays in s (s = jω, z = e^jωT): a tone at f comes out at f, images aside.` }));
+      if (shown.mixed) block.append(el('p', { class: 'field-hint', text: `${entry.inputName} is continuous. Its path stays in s (s = jω, z = e^jωT). A tone at f comes out at f, except for the images.` }));
       if (shown.zeros?.length) block.append(rootRow('Zeros', shown.zeros, 'z'));
       if (shown.poles?.length) block.append(rootRow(shown.mixed ? 'Poles of the sampled loop' : 'Poles', shown.poles, 'z'));
       if (shown.poles?.some((p) => Math.hypot(p.re, p.im) > 1 + 1e-9)) block.append(el('p', { class: 'analysis-error', text: 'A pole is outside the unit circle: the loop is unstable at these values, whatever the magnitude shows.' }));
@@ -104787,7 +104810,7 @@ function appendSqnr(block, entry, ntf) {
   const component = editor.circuit.components.get(entry.quantizer);
   const levels = Number(component?.value) || 2;
   if (!bandEdges(band).length) {
-    block.append(el('p', { class: 'field-hint', text: 'Set the signal band above the plots (bw, and f0 for band-pass) to get the peak SQNR.' }));
+    block.append(el('p', { class: 'field-hint', text: 'To see the peak SQNR, set the signal band above the plots: bw, and f0 for band-pass.' }));
     return;
   }
   const sqnr = bandSqnr(ntf, levels, band);
@@ -104880,7 +104903,7 @@ function installSignalFlowUi() {
       el('legend', { text: 'Signals' }),
       el('div', { class: 'signal-flow-source signal-flow-output-row' }, [el('label', { for: 'signal-flow-output', class: 'signal-flow-source-name', text: 'Output' }), output]),
       el('div', { class: 'signal-flow-sources' }),
-      el('p', { class: 'field-hint', text: 'A source is an input port or a named wire nothing drives. A constant only matters where it multiplies a signal; elsewhere it acts as zero.' }),
+      el('p', { class: 'field-hint', text: 'A source is an input port, or a named wire that nothing drives. A constant has an effect only where it multiplies a signal. In other positions, it is zero.' }),
     ]),
     el('div', { class: 'signal-flow-issues', hidden: true }),
     el('p', { class: 'analysis-stale signal-flow-stale', hidden: true, text: 'The diagram changed since these equations were derived.' }),
@@ -104898,7 +104921,7 @@ function installSignalFlowUi() {
     el('fieldset', { class: 'analysis-approximations signal-flow-coefficients', hidden: true }, [
       el('legend', { text: 'Coefficients' }),
       el('div', { class: 'signal-flow-coefficient-rows' }),
-      el('p', { class: 'field-hint', text: 'The plots and the poles and zeros use these values; the equations stay symbolic. Type = b_1 (or = 2*b_1, = T/2) to make one follow others.' }),
+      el('p', { class: 'field-hint', text: 'The plots, the poles, and the zeros use these values. The equations stay symbolic. To make a value follow other values, type = b_1, = 2*b_1, or = T/2.' }),
       pasteCoefficients(),
     ]),
     optimizeSection({
@@ -104951,7 +104974,7 @@ function installSignalFlowUi() {
   scroll.prepend(modeBar);
   modeBar.after(section);
   plots = el('div', { class: 'signal-flow-plots-view' }, [
-    el('p', { class: 'field-hint signal-flow-plots-empty', text: 'Draw a signal-flow diagram (H(s), H(z), sums, gains, quantizers), then Derive in the analysis window (Shift+S).' }),
+    el('p', { class: 'field-hint signal-flow-plots-empty', text: 'Draw a signal-flow diagram with H(s), H(z), sums, gains, and quantizers. Then click Derive in the analysis window (Shift+S).' }),
     el('div', { class: 'signal-flow-graph-head signal-flow-plots-head' }),
     el('div', { class: 'signal-flow-graph' }),
     locusSection(),
@@ -105915,7 +105938,7 @@ function build() {
   const grid = el('div', { class: 'sizing-grid', tabindex: '0', role: 'grid', 'aria-label': 'Sizes and values' }, [table]);
   const empty = el('p', { class: 'field-hint sizing-empty', hidden: true });
   const status = el('p', { class: 'field-hint sizing-status', role: 'status' });
-  const hint = el('p', { class: 'field-hint sizing-hint', text: 'Type to fill the selected cells. Ctrl+C and Ctrl+V work with spreadsheets.' });
+  const hint = el('p', { class: 'field-hint sizing-hint', text: 'Type to fill the selected cells. You can copy and paste cells to and from a spreadsheet with Ctrl+C and Ctrl+V.' });
   const annotateButton = el('button', { type: 'button', class: 'sizing-annotate', title: 'Put a parts table on the drawing', text: 'Annotate', onclick: annotate });
   const node = el('section', { class: 'floating-window sizing-window', 'aria-labelledby': 'sizing-title', hidden: true }, [
     el('header', { class: 'floating-window-header' }, [el('h2', { id: 'sizing-title', class: 'floating-window-title', text: 'Sizing' }), close]),
@@ -108191,7 +108214,7 @@ function fillForm() {
       el('td', { class: 'sc-phase-name' }, [phaseName(state.name)]),
       el('td', { class: 'sc-phase-closed', text: state.closed.size ? `${[...state.closed].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).join(', ')} closed` : 'all open' }),
     ]))),
-  ]), el('p', { class: 'field-hint', text: `From the ${phases.source === 'timing' ? 'timing diagram' : 'beats'}: one period, phase after phase.` }));
+  ]), el('p', { class: 'field-hint', text: `From the ${phases.source === 'timing' ? 'timing diagram' : 'beats'}. This is one period, with the phases in sequence.` }));
 }
 
 // ----- the capacitances ------------------------------------------------------------------
@@ -108696,8 +108719,8 @@ function installSwitchedCapUi() {
         el('option', { value: '', text: 'once a period' }),
         el('option', { value: 'slot', text: 'every slot' }),
       ])),
-      el('p', { class: 'field-hint', text: 'Once a period: one sample a clock period, held through every phase, as a sample-and-hold drives the input. H(z), z one period.' }),
-      el('p', { class: 'field-hint', text: 'Every slot: the input as it is at each phase\'s end, moving within the period. H(w), w one slot of the timing diagram. Sampling at several phases then averages, with notches at multiples of the clock.' }),
+      el('p', { class: 'field-hint', text: 'Once a period: one sample in each clock period, held during all phases. This is the same as a sample-and-hold at the input. The result is H(z), with z one period.' }),
+      el('p', { class: 'field-hint', text: 'Every slot: the input at the end of each phase, which can change during the period. The result is H(w), with w one slot of the timing diagram. If the circuit samples at several phases, the result is an average, with notches at multiples of the clock.' }),
     ]),
     el('fieldset', { class: 'analysis-approximations' }, [el('legend', { text: 'Phases' }), el('div', { class: 'sc-phases' })]),
     el('p', { class: 'analysis-stale sc-stale', hidden: true, text: 'The circuit changed since this was derived.' }),
@@ -108709,7 +108732,7 @@ function installSwitchedCapUi() {
         ' kT/C noise with each Derive',
       ]),
       el('div', { class: 'sc-noise-result' }),
-      el('p', { class: 'field-hint', text: 'Switch noise, kT/C per phase, referred to the input. Op-amp noise is not included.' }),
+      el('p', { class: 'field-hint', text: 'The switch noise, kT/C for each phase, referred to the input. The op-amp noise is not included.' }),
     ]),
     el('fieldset', { class: 'analysis-approximations sc-strays' }, [
       el('legend', { text: 'Plate parasitics' }),
@@ -108718,7 +108741,7 @@ function installSwitchedCapUi() {
         ' Stray capacitance at each plate\'s node with each Derive',
       ]),
       el('div', { class: 'sc-stray-result' }),
-      el('p', { class: 'field-hint', text: 'A capacitance from the node to ground. A node the input, ground, a virtual ground, or an output always holds is unaffected.' }),
+      el('p', { class: 'field-hint', text: 'A capacitance from the node to ground. It has no effect on a node that the input, ground, a virtual ground, or an output always sets.' }),
     ]),
     el('fieldset', { class: 'analysis-approximations sc-calc', hidden: true }, [
       el('legend', { text: 'Noise calculator' }),
@@ -108728,12 +108751,12 @@ function installSwitchedCapUi() {
         el('button', { type: 'button', class: 'sc-calc-write', text: 'To sizing', title: 'Write the capacitances to the sizing table', onclick: writeSizing }),
       ]),
       el('div', { class: 'sc-calc-result', 'aria-live': 'polite' }),
-      el('p', { class: 'field-hint', text: 'Input-referred RMS over the band to f_s/2, and its white-noise density.' }),
+      el('p', { class: 'field-hint', text: 'The input-referred RMS noise in the band up to f_s/2, and its white-noise density.' }),
     ]),
     el('fieldset', { class: 'analysis-approximations signal-flow-coefficients sc-values', hidden: true }, [
       el('legend', { text: 'Values' }),
       el('div', { class: 'signal-flow-coefficient-rows sc-value-rows' }),
-      el('p', { class: 'field-hint', text: 'The plots and the poles and zeros use these numbers; the equation stays symbolic.' }),
+      el('p', { class: 'field-hint', text: 'The plots, the poles, and the zeros use these numbers. The equation stays symbolic.' }),
     ]),
   ]);
   // What this mode puts on the drawing, in the window's Annotate menu.
@@ -108760,7 +108783,7 @@ function installSwitchedCapUi() {
   });
   // Its view in the Plots window, laid out as the Bode graph's.
   plotsEl = el('div', { class: 'sc-plots-view' }, [
-    el('p', { class: 'field-hint sc-plots-empty', text: 'Derive a switched-capacitor circuit (Shift+S, Switched-cap) to plot its response.' }),
+    el('p', { class: 'field-hint sc-plots-empty', text: 'To plot the response, derive a switched-capacitor circuit (Shift+S, Switched-cap).' }),
     el('div', { class: 'signal-flow-graph-head sc-plots-head', hidden: true }),
     el('div', { class: 'sc-graph' }),
     el('div', { class: 'signal-flow-legend sc-legend' }),
@@ -109304,105 +109327,105 @@ const TIPS = Object.freeze([
     trigger: 'wire-start',
     after: 2,
     retiredBy: 'terminal-snap',
-    text: 'Hold Alt while wiring to snap to the nearest terminal or wire end.',
+    text: 'When you draw a wire, hold Alt to go to the nearest terminal or wire end.',
   },
   {
     id: 'pin-drag',
     trigger: 'wire-tool-start',
     after: 3,
     retiredBy: 'pin-drag',
-    text: 'Drag from any pin to draw a wire. Drop it in empty space to add a part there.',
+    text: 'Drag from a pin to draw a wire. Drop the wire on empty space to add a part there.',
   },
   {
     id: 'place-symmetry',
     trigger: 'place-repeat',
     after: 2,
     retiredBy: 'symmetry',
-    text: 'Hold Alt while placing to add a mirrored twin, for differential pairs and mirrors.',
+    text: 'When you put a part, hold Alt to add a mirrored copy. Use this for differential pairs and current mirrors.',
   },
   {
     id: 'radial',
     trigger: 'move-start',
     after: 3,
     retiredBy: 'radial',
-    text: 'Right-hold and flick to add a part. On a pin, part, or wire, the ring offers what fits there.',
+    text: 'Right-hold and move toward a part to add it. On a pin, a part, or a wire, the ring shows related items.',
   },
   {
     id: 'knife',
     trigger: 'delete-click',
     after: 4,
     retiredBy: 'knife',
-    text: 'In Delete, Shift-drag a stroke to remove the wires and parts it crosses.',
+    text: 'In the delete tool, Shift-drag a stroke. This removes the wires and parts that the stroke crosses.',
   },
   {
     id: 'wire-stroke',
     trigger: 'wire-commit',
     after: 3,
     retiredBy: 'wire-stroke',
-    text: 'In Wire, Alt-drag through pins to wire them in one stroke. Let go of Alt to lift the pen.',
+    text: 'In wire mode, Alt-drag through pins to connect them in one stroke. Release Alt to lift the pen.',
   },
   {
     id: 'net-highlight',
     trigger: 'wire-commit',
     after: 6,
     retiredBy: 'net-highlight',
-    text: 'Press 9 and click a net to color it through the whole drawing; 8 clears all highlights.',
+    text: 'Press 9 and click a net to give it a color on the full drawing. Press 8 to remove all highlights.',
   },
   {
     id: 'switch-phase',
     trigger: 'switch-phase-set',
     after: 2,
     retiredBy: 'phase-menu',
-    text: 'Right-click a switch → Phase sets its phase. s flips a whole phase.',
+    text: 'To set the phase of a switch, right-click it and choose Phase. Press s to switch all of that phase.',
   },
   {
     id: 'timing-diagram',
     trigger: 'switch-phase-set',
     after: 4,
     retiredBy: 'timing-open',
-    text: 'Shift+K opens the timing diagram of the switch phases.',
+    text: 'Press Shift+K to open the timing diagram of the switch phases.',
   },
   {
     id: 'timing-beats',
     trigger: 'timing-drawn',
     after: 2,
     retiredBy: 'phase-beats',
-    text: 'Make beats in the timing diagram adds one beat per clock state.',
+    text: 'Click Make beats in the timing diagram to add one beat for each clock state.',
   },
   {
     id: 'symmetry-axis',
     trigger: 'mirrored-pair',
     after: 1,
     retiredBy: 'symmetry-axis',
-    text: 'Press k to hold a symmetry axis: what you draw on one side is drawn on the other.',
+    text: 'Press k to set a symmetry axis. Items that you draw on one side are also drawn on the other side.',
   },
   {
     id: 'arrange-like',
     trigger: 'cell-selected',
     after: 1,
     retiredBy: 'arrange',
-    text: 'Shift+Q draws the selected parts as your other drawings of them do.',
+    text: 'Press Shift+Q to arrange the selected parts as in your other drawings of the same parts.',
   },
   {
     id: 'arrange-suggestions',
     trigger: 'arrange',
     after: 1,
     retiredBy: 'arrange-suggestions-on',
-    text: 'Settings → Arrange suggestions: as you complete a mirror or pair, Tab draws it as you drew it before.',
+    text: 'Switch on Settings → Arrange suggestions. Then, when you complete a pair, press Tab to arrange it as before.',
   },
   {
     id: 'paste-style',
     trigger: 'style-set',
     after: 3,
     retiredBy: 'style-paste',
-    text: 'Ctrl+C a part, then Ctrl+Shift+V on others to give them its color and width.',
+    text: 'To copy the color and width of a part, press Ctrl+C on it. Then press Ctrl+Shift+V on the other parts.',
   },
   {
     id: 'built-in-drawings',
     trigger: 'arrange-built-in',
     after: 1,
     retiredBy: 'built-in-drawings-open',
-    text: 'Learn → Symbols → Built-in drawings shows the cells Shift+Q knows when your designs have none.',
+    text: 'Learn → Symbols → Built-in drawings shows the cells that Shift+Q uses when your designs have none.',
   },
 ]);
 
@@ -110682,185 +110705,185 @@ const EDITOR_KEYMAP = Object.freeze([
   // Editor keys: anywhere in the editor -- the drawing, a window, a
   // panel -- but a text field. main.js `editorKey` takes these.
   ['anywhere in the editor', [
-    ['Shift+P', 'show or hide the components, nets, and selection panel'],
-    ['Shift+S', 'show or hide the analysis window: circuit, signal flow, switched-cap, logic'],
-    ['Shift+V', 'show or hide reference windows: another design beside this one'],
-    ['Shift+W', 'show or hide the plots; drag pans, right-drag zooms, double-click fits'],
-    ['Shift+E', 'show or hide the calculator; Up/Down recall'],
-    ['Shift+Z', 'show or hide the sizing window: transistor W, L, m and passive values'],
-    ['Shift+Y', 'show or hide the history: the last saves and pinned checkpoints'],
-    ['Shift+N', 'show or hide the design\'s notes: Markdown with $math$, @M1 mentions, [[amp]] links; double-click edits, Esc finishes'],
-    ['Shift+K', 'show or hide the timing diagram of the switch phases and signals'],
-    ['Shift+B', 'show or hide the beats window (closing it shows the whole drawing)'],
-    ['#', 'toggle the placement grid'],
-    ['Shift+C', 'toggle crosshair visibility'],
-    ['Shift+G', 'toggle the spacing and alignment guides'],
-    ['Shift+D', 'toggle dark mode'],
-    ['Shift+Backspace', 'Atlas: all designs in the workspace; Enter opens the picked one'],
-    ['?', 'show this help'],
-    ['Esc (in a window)', 'close the window, once what has the focus there has let go (a pick, the find bar)'],
+    ['Shift+P', 'Show or hide the side panel with the components, the nets, and the selection.'],
+    ['Shift+S', 'Show or hide the analysis window. Its modes are circuit, signal flow, switched-cap, and logic.'],
+    ['Shift+V', 'Show or hide the reference windows. A reference window shows a different design next to this design.'],
+    ['Shift+W', 'Show or hide the plots. Drag to move the view. Right-drag to zoom. Double-click to see the full plot.'],
+    ['Shift+E', 'Show or hide the calculator. Up and Down show the earlier lines.'],
+    ['Shift+Z', 'Show or hide the sizing window. It shows the W, L, and m of the transistors and the values of the passive parts.'],
+    ['Shift+Y', 'Show or hide the history. It shows the last saves and the pinned checkpoints.'],
+    ['Shift+N', 'Show or hide the notes of the design. Double-click the notes to edit them. Press Esc to stop.'],
+    ['Shift+K', 'Show or hide the timing diagram of the switch phases and signals.'],
+    ['Shift+B', 'Show or hide the beats window. When you close it, the editor shows the full drawing.'],
+    ['#', 'Show or hide the placement grid.'],
+    ['Shift+C', 'Show or hide the crosshair.'],
+    ['Shift+G', 'Show or hide the spacing and alignment guides.'],
+    ['Shift+D', 'Switch dark mode on or off.'],
+    ['Shift+Backspace', 'Show the Atlas with all designs of the workspace. Press Enter to open the selected design.'],
+    ['?', 'Show this help.'],
+    ['Esc (in a window)', 'Close the window. If an item in the window is selected or the find bar is open, the first Esc releases it.'],
   ]],
   ['draw', [
-    ['i', 'insert mode (fuzzy-search component and label placement)'],
-    ['w', 'wire mode: click terminals or points, Enter commits; hold Alt to snap to the nearest terminal or wire end'],
-    ['F3', 'toggle the wire route choice (orthogonal / diagonal)'],
-    ['/ (wire)', 'flip which way the corner under the cursor turns'],
-    ['drag from a pin', 'draw a wire without Wire mode; drop on a pin or wire, or in space to add a part'],
-    ['terminal letters', 'pick or complete a terminal connection while wiring'],
-    ['Backspace (wire)', 'remove the latest uncommitted wire vertex'],
-    ['l', 'type net label names (a bus DOUT[3:0] spells out its bits), then click wires to place each'],
-    ['p', 'type port names, then click to place each; p while placing steps input, output, inout'],
-    ['n', 'type free text, then click to place it; asks for the next until Esc'],
-    ['e', 'place LaTeX equation labels; each starts with $$ and opens the inline editor'],
-    ['Alt+Shift+F', 'line up the table being written (a table on the drawing, or in the notes)'],
-    ['Alt+Shift+Arrow', 'move the column or row the caret is in, in a table being written'],
-    ['a', 'place multi-point arrows; click vertices and press Enter'],
-    ['b', 'place boxes; with a selection, box it'],
-    ['b b', 'place circles: b again while placing boxes, and back'],
-    ['Shift+L', 'place multi-point line annotations; double-click or Enter ends one'],
+    ['i', 'Start insert mode. Type some letters to find a part or a label to put on the drawing.'],
+    ['w', 'Start wire mode. Click terminals or points. Press Enter to complete the wire. Hold Alt to go to the nearest terminal or wire end.'],
+    ['F3', 'Change the wire route between orthogonal and diagonal.'],
+    ['/ (wire)', 'Change the direction of the corner at the cursor.'],
+    ['drag from a pin', 'Draw a wire without wire mode. Drop it on a pin or a wire. Drop it on empty space to add a part.'],
+    ['terminal letters', 'Select a terminal or complete a connection during wiring.'],
+    ['Backspace (wire)', 'Remove the last point of the wire that is not complete.'],
+    ['l', 'Type net label names, then click a wire for each name. A bus name such as DOUT[3:0] gives one name for each bit.'],
+    ['p', 'Type port names, then click to put each port. Press p again to change between input, output, and inout.'],
+    ['n', 'Type free text, then click to put it. The editor asks for more text until you press Esc.'],
+    ['e', 'Put an equation label in LaTeX. The label starts with $$ and opens the text editor.'],
+    ['Alt+Shift+F', 'Align the columns of the table that you write, on the drawing or in the notes.'],
+    ['Alt+Shift+Arrow', 'Move the column or the row of the text cursor in the table that you write.'],
+    ['a', 'Draw arrows with more than one segment. Click the points, then press Enter.'],
+    ['b', 'Draw boxes. If there is a selection, draw a box around the selection.'],
+    ['b b', 'Draw circles. Press b again to go back to boxes.'],
+    ['Shift+L', 'Draw line annotations with more than one segment. Double-click or press Enter to complete a line.'],
   ]],
   ['edit', [
-    ['Ctrl/Cmd+Z / u', 'undo; insert search keeps u as text'],
-    ['Ctrl/Cmd+Shift+Z / Ctrl/Cmd+Y / Shift+U', 'redo'],
-    ['Arrow keys', 'nudge selected objects or move the cursor'],
-    ['r', 'rotate selected objects 90° clockwise'],
-    ['Shift+R', 'mirror selected horizontally'],
-    ['Ctrl/Cmd+R', 'mirror selected vertically'],
-    ['r / Shift+R / Ctrl+R (dragging)', 'rotate or mirror a part while it is being dragged'],
-    ['m', 'move selected objects with connectivity; with a selection, the click is the anchor wherever it lands; stays armed'],
-    ['Shift+M', 'move selected objects without connected nets; stays armed'],
-    ['c', 'copy a selected object or set; with a selection, the click is the anchor wherever it lands; stays armed'],
-    ['Ctrl/Cmd+C', 'copy the selected objects, also for another editor'],
-    ['copy a net label', 'copied alone it carries its name: paste (or Ctrl-drag) it onto a wire to give that net the name'],
-    ['Ctrl/Cmd+Shift+C', 'copy selection (or whole drawing) as an image for other apps'],
-    ['Ctrl/Cmd+V', 'paste objects copied here or in another editor at the cursor'],
-    ['Ctrl/Cmd+Shift+V', 'paste style from one copied object'],
-    ['Delete', 'persistent delete; click objects while armed'],
-    ['dd', 'delete the selected object set'],
-    ['q', 'type a value for the selected or pointed-at parts and labels: a value, size, name, or text; all of them take it'],
-    ['z', 'change the type of the selected parts (nmos to pmos, R to C); wiring stays'],
-    ['- (on a sum input)', 'flip the sign of the sum or multiply input under the cursor'],
-    ['g / v (on a pin)', 'wire a ground / supply to the unconnected pin under the cursor'],
-    ['j', 'sketch over the design with a marker; Shift-drag erases; Esc hides the sketch'],
-    ['k', 'hold a vertical symmetry axis through the selection or the cursor; again turns it horizontal, again releases it: what is drawn on one side is drawn on the other'],
-    ['Shift+Q', 'arrange the selected parts like another drawing of them: this design, the workspace, or a built-in one'],
-    ['Shift+T', 'tidy the selection: re-lay its nets fresh and move its crowded labels clear, as one undo'],
-    ['o', 'show or hide the selected part\'s linked design beside the drawing'],
-    ['Shift+O', 'show or hide the designs of all linked parts beside the drawing'],
-    ['Alt+↓ / Alt+↑', 'open the selected part\'s linked design / back up to the design it was opened from'],
-    ['Shift+J', 'join the selected line annotations into one continuous line (they meet end to end or share a stretch)'],
-    ['Box over vertices', 'pick vertices of lines or arrows; Shift+box or Shift/Ctrl-click adds more; drag moves them, Delete removes them'],
-    ['Shift+Up / Shift+Down', 'bring selected objects to front / send to back'],
-    ['Ctrl/Cmd+Shift+Arrows', 'align selected edges; repeat to center that axis'],
-    ['Shift+A', 'align to: click an edge or point of the selection, then a matching one of another object; the set moves as one'],
-    ['Space', 'wire stubs: a labeled stub on each unconnected terminal of the selected parts'],
-    ['9', 'highlight nets: each click cycles a net group\'s color'],
-    ['8', 'remove all net highlights'],
-    ['t / = / F2', 'edit the text of the selection or of what the cursor points at; with several switches or rails, edits them all'],
-    ['Ctrl/Cmd+I', 'toggle italic on selected labels'],
-    ['Ctrl/Cmd+B', 'toggle bold on selected labels'],
-    ['Shift+Enter / Tab', 'while editing text: a new line; in free text Tab indents and Shift+Tab unindents'],
+    ['Ctrl/Cmd+Z / u', 'Undo. In the insert search, u is text.'],
+    ['Ctrl/Cmd+Shift+Z / Ctrl/Cmd+Y / Shift+U', 'Redo.'],
+    ['Arrow keys', 'Move the selected objects a small distance, or move the cursor.'],
+    ['r', 'Turn the selected objects 90° clockwise.'],
+    ['Shift+R', 'Mirror the selected objects horizontally.'],
+    ['Ctrl/Cmd+R', 'Mirror the selected objects vertically.'],
+    ['r / Shift+R / Ctrl+R (dragging)', 'Turn or mirror a part when you drag it.'],
+    ['m', 'Move the selected objects with their connections. Click a point to start the move. The tool stays on until Esc.'],
+    ['Shift+M', 'Move the selected objects without their connected nets. The tool stays on until Esc.'],
+    ['c', 'Copy the selected objects. Click a point to start the copy. The tool stays on until Esc.'],
+    ['Ctrl/Cmd+C', 'Copy the selected objects. You can paste them in this editor or in a different editor.'],
+    ['copy a net label', 'A copied net label keeps its name. Paste it on a wire, or Ctrl-drag it, to give that name to the net.'],
+    ['Ctrl/Cmd+Shift+C', 'Copy the selection as an image for other applications. If nothing is selected, copy the full drawing.'],
+    ['Ctrl/Cmd+V', 'Paste the copied objects at the cursor.'],
+    ['Ctrl/Cmd+Shift+V', 'Paste the style of one copied object.'],
+    ['Delete', 'Start the delete tool. Click the objects to delete. The tool stays on until Esc.'],
+    ['dd', 'Delete the selected objects.'],
+    ['q', 'Type a value for the selected parts and labels, or for the item at the cursor. The value can be a value, a size, a name, or text.'],
+    ['z', 'Change the type of the selected parts, for example nmos to pmos or R to C. The wires stay.'],
+    ['- (on a sum input)', 'Change the sign of the sum or multiply input at the cursor.'],
+    ['g / v (on a pin)', 'Connect a ground or a supply to the pin at the cursor.'],
+    ['j', 'Draw on the design with a marker. Shift-drag erases. Press Esc to hide the sketch.'],
+    ['k', 'Set a vertical symmetry axis through the selection or the cursor. Press k again for a horizontal axis, and again to remove it. Items drawn on one side are also drawn on the other side.'],
+    ['Shift+Q', 'Arrange the selected parts like a different drawing of the same parts. That drawing can be in this design, in the workspace, or built in.'],
+    ['Shift+T', 'Tidy the selection. The editor draws its nets again and moves crowded labels apart. This is one undo step.'],
+    ['o', 'Show or hide the linked design of the selected part next to the drawing.'],
+    ['Shift+O', 'Show or hide the linked designs of all parts next to the drawing.'],
+    ['Alt+↓ / Alt+↑', 'Open the linked design of the selected part. Go back to the design that you opened it from.'],
+    ['Shift+J', 'Join the selected line annotations into one line. The lines must touch at their ends or have a common segment.'],
+    ['Box over vertices', 'Select points of lines or arrows. Shift+box or Shift-click adds points. Drag to move them. Press Delete to remove them.'],
+    ['Shift+Up / Shift+Down', 'Move the selected objects to the front or to the back.'],
+    ['Ctrl/Cmd+Shift+Arrows', 'Align the edges of the selected objects. Press again to center them on that axis.'],
+    ['Shift+A', 'Align the selection to a different object. Click an edge or a point of the selection, then the matching edge or point of the other object.'],
+    ['Space', 'Add a stub with a label to each terminal of the selected parts that is not connected.'],
+    ['9', 'Highlight nets. Each click changes the color of the net group.'],
+    ['8', 'Remove all net highlights.'],
+    ['t / = / F2', 'Edit the text of the selection or of the item at the cursor. If you select several switches or rails, you edit all of them.'],
+    ['Ctrl/Cmd+I', 'Make the selected labels italic or not italic.'],
+    ['Ctrl/Cmd+B', 'Make the selected labels bold or not bold.'],
+    ['Shift+Enter / Tab', 'When you edit text, Shift+Enter starts a new line. In free text, Tab indents and Shift+Tab removes the indent.'],
   ]],
   ['select', [
-    ['Enter', 'select the label or component under the cursor'],
-    ['click a selected object', 'select the next object stacked at that point'],
-    ['Ctrl/Cmd+A', 'select all components, labels, and non-empty nets'],
-    ['Tab / Shift+Tab (selection)', 'cycle a selected component or label forward / backward'],
-    ['Tab / Shift+Tab (focus)', 'focus semantic canvas objects; Enter/Space selects one'],
-    ['Esc', 'cancel the active interaction'],
+    ['Enter', 'Select the label or the component at the cursor.'],
+    ['click a selected object', 'Select the next object below it at that point.'],
+    ['Ctrl/Cmd+A', 'Select all components, labels, and nets that are not empty.'],
+    ['Tab / Shift+Tab (selection)', 'Select the next or the previous component or label.'],
+    ['Tab / Shift+Tab (focus)', 'Move the focus through the objects on the drawing. Press Enter or Space to select one.'],
+    ['Esc', 'Stop the current action.'],
   ]],
   ['view', [
-    ['f', 'fit view to contents'],
-    ['Shift+F', 'zoom to the selection (fit when nothing is selected)'],
-    ['Space+drag', 'pan the view'],
-    ['touch / pen', 'blank touch pans; object gestures use pointer capture and cancel safely'],
+    ['f', 'Fit the view to the drawing.'],
+    ['Shift+F', 'Zoom to the selection. If nothing is selected, fit the view to the drawing.'],
+    ['Space+drag', 'Move the view.'],
+    ['touch / pen', 'Touch an empty area to move the view. Gestures on objects are safe to cancel.'],
   ]],
   ['atlas', [
-    ['drag / scroll', 'move over the desk; right-drag zooms to a box'],
-    ['click', 'pick a design (Ctrl/Shift+click several); copy as an image then copies the picked ones'],
-    ['double-click / Enter', 'open the picked design'],
-    ['/ / Ctrl/Cmd+F', 'search all designs: parts, nets, text, #tags'],
-    ['#', 'edit the picked design\'s tags'],
-    ['z', 'zoom to the picked design'],
-    ['f', 'fit all designs'],
-    ['m (held)', 'a loupe under the pointer, three times nearer (with hardware acceleration)'],
-    ['l', 'show or hide the links between designs'],
-    ['Shift+L', 'list all designs: ↑/↓ steps through them, Enter opens one, F2 or a double-click renames, # edits tags'],
-    ['Shift+T', 'arrange the desk by kinship, the same every time'],
-    ['Esc', 'clear the search, then the pick'],
-    ['Enter (nothing picked) / Shift+Backspace', 'back to the drawing'],
+    ['drag / scroll', 'Move over the desk. Right-drag to zoom to a box.'],
+    ['click', 'Select a design. Ctrl-click or Shift-click selects more designs. Copy as an image then copies the selected designs.'],
+    ['double-click / Enter', 'Open the selected design.'],
+    ['/ / Ctrl/Cmd+F', 'Find parts, nets, text, or #tags in all designs.'],
+    ['#', 'Edit the tags of the selected design.'],
+    ['z', 'Zoom to the selected design.'],
+    ['f', 'Fit all designs in the view.'],
+    ['m (held)', 'Show a magnifier at the pointer, three times larger. This needs hardware acceleration.'],
+    ['l', 'Show or hide the links between designs.'],
+    ['Shift+L', 'Show a list of all designs. Up and Down go through the list. Enter opens a design. F2 or a double-click renames it. # edits the tags.'],
+    ['Shift+T', 'Arrange the desk by relation between the designs. The result is always the same.'],
+    ['Esc', 'Clear the search. Press again to clear the selection.'],
+    ['Enter (nothing picked) / Shift+Backspace', 'Go back to the drawing.'],
   ]],
   ['beats', [
-    ['+', 'add a beat after the one on screen; it starts out looking the same'],
-    ['Alt+→ / Alt+←', 'next / previous beat (also PageDown / PageUp); before the first is the whole drawing'],
-    ['h (on a beat)', 'hide the selection from this beat on, or show it when hidden'],
-    ['Shift+H (on a beat)', 'dim the selection from this beat on, or show it when dimmed'],
-    ['s', 'open or close the selected switches with their whole phase (on a beat: from that beat on)'],
-    ['9 / 8 (on a beat)', 'highlights belong to the beat on screen and the ones after it'],
-    ['Ctrl/Shift+click a beat', 'pick several beats in the strip; Delete then removes them (undoable)'],
-    ['Shift+F5', 'present the beats full screen; arrows or Space step, . blanks, Esc ends'],
+    ['+', 'Add a beat after the beat on the screen. The new beat starts with the same appearance.'],
+    ['Alt+→ / Alt+←', 'Go to the next or the previous beat. PageDown and PageUp do the same. Before the first beat, the editor shows the full drawing.'],
+    ['h (on a beat)', 'Hide the selection from this beat on. If it is hidden, show it.'],
+    ['Shift+H (on a beat)', 'Dim the selection from this beat on. If it is dim, show it.'],
+    ['s', 'Open or close the selected switches and all switches of their phase. On a beat, this starts at that beat.'],
+    ['9 / 8 (on a beat)', 'Highlights belong to the beat on the screen and to the beats after it.'],
+    ['Ctrl/Shift+click a beat', 'Select several beats in the strip. Then press Delete to remove them. You can undo this.'],
+    ['Shift+F5', 'Present the beats on the full screen. Arrows or Space go to the next beat. Press . to blank the screen. Press Esc to stop.'],
   ]],
   ['file and console', [
-    ['Ctrl/Cmd+S', 'save'],
-    ['Ctrl/Cmd+Shift+S', 'save as: choose a folder and name'],
-    ['Ctrl/Cmd+O', 'open a document file from any folder'],
-    ['Ctrl/Cmd+E', 'open the export dialog'],
-    ['drop a file', 'drop a .json file on the window to open a copy'],
-    ['x / Shift+X', 'check / save without checking'],
-    ['/ / Ctrl/Cmd+F', 'find parts, nets, and label text; Esc clears. In the notes, Learn, or the sizing window, Ctrl/Cmd+F searches there'],
-    ['Ctrl/Cmd+H', 'replace text in names and labels; Aa matches case, .* uses a regular expression; Enter replaces all'],
-    [':', 'search the actions, or type a command (connect R1.a R2.a); Up/Down recall history'],
-    [': Tab / Shift+Tab', 'complete the command word (:grid off, :panel, :export)'],
-    ['status message', 'click (or hover) the last message to open the log; the pin keeps it open'],
-    ['explain eval', 'group design-check issues with repair hints'],
-    ['explain connect A.t B.t', 'dry-run a route and report path/bends/pin escapes'],
-    ['F5', 'reload the application'],
+    ['Ctrl/Cmd+S', 'Save.'],
+    ['Ctrl/Cmd+Shift+S', 'Save as. Select a folder and a name.'],
+    ['Ctrl/Cmd+O', 'Open a document file from a folder.'],
+    ['Ctrl/Cmd+E', 'Open the export dialog.'],
+    ['drop a file', 'Drop a .json file on the window to open a copy. Drop a CSV file to plot it.'],
+    ['x / Shift+X', 'Check the design. Shift+X saves without a check.'],
+    ['/ / Ctrl/Cmd+F', 'Find parts, nets, and label text. Esc clears the search. In the notes, Learn, or the sizing window, Ctrl/Cmd+F finds text in that window.'],
+    ['Ctrl/Cmd+H', 'Replace text in names and labels. Aa makes the search case-sensitive. .* uses a regular expression. Enter replaces all.'],
+    [':', 'Find an action, or type a command, for example connect R1.a R2.a. Up and Down show the earlier commands.'],
+    [': Tab / Shift+Tab', 'Complete the command word, for example :grid off, :panel, or :export.'],
+    ['status message', 'Click (or hover) the last message to open the log. The pin keeps the log open.'],
+    ['explain eval', 'Show the design check issues in groups, with hints to repair them.'],
+    ['explain connect A.t B.t', 'Test a route without a change. Show the path, the bends, and the pin escapes.'],
+    ['F5', 'Load the application again.'],
   ]],
   ['insert', [
-    ['type', 'fuzzy-search names and aliases'],
-    ['Enter / Tab', 'pick the highlighted match as a placement ghost'],
-    ['Up / Down', 'browse matches; Left / Right jump between categories'],
-    ['Enter / click', 'place the ghost at the cursor'],
-    ['Arrow keys (ghost)', 'move the cursor and placement ghost'],
-    ['Shift while moving', 'lock a drag or ghost to the dominant horizontal or vertical direction'],
-    ['r / Shift+R', 'rotate / mirror the component ghost'],
-    ['Ctrl/Cmd+R', 'mirror the component ghost vertically'],
-    ['hold Alt', 'symmetric placement/copy: pin a mirror axis, move off it, and place both halves'],
-    ['hold Alt (wire)', 'snap the cursor to the nearest terminal or free wire end while wiring'],
-    ['Alt-drag (wire)', 'wire the pins the stroke passes; let go of Alt to lift the pen; go back over a pin or press Backspace to let it go; a stroke from a drain to its gate makes a diode'],
-    ['Backspace', 'edit the search string or drop the ghost'],
-    ['Esc', 'drop the ghost or exit insert mode'],
+    ['type', 'Find parts by their names and other names.'],
+    ['Enter / Tab', 'Use the highlighted match as a placement ghost.'],
+    ['Up / Down', 'Go through the matches. Left and Right go to the next category.'],
+    ['Enter / click', 'Put the ghost at the cursor.'],
+    ['Arrow keys (ghost)', 'Move the cursor and the placement ghost.'],
+    ['Shift while moving', 'Keep a drag or a ghost on a horizontal or vertical line.'],
+    ['r / Shift+R', 'Turn or mirror the component ghost.'],
+    ['Ctrl/Cmd+R', 'Mirror the component ghost vertically.'],
+    ['hold Alt', 'Put or copy symmetrically. Set a mirror axis, move away from it, and put the two halves.'],
+    ['hold Alt (wire)', 'During wiring, move the cursor to the nearest terminal or free wire end.'],
+    ['Alt-drag (wire)', 'Connect the pins that the stroke crosses. Release Alt to lift the pen. To release a pin, go back over it or press Backspace. A stroke from a drain to its gate makes a diode.'],
+    ['Backspace', 'Edit the search text or remove the ghost.'],
+    ['Esc', 'Remove the ghost or stop insert mode.'],
   ]],
   ['labels', [
-    ['l', 'type the names, then click a wire for each; Esc exits'],
-    ['n', 'type the text, then click to place it; returns to selection'],
-    ['t / = / F2', 'edit the selected (or pointed-at) label or part name'],
-    ['Shift+Left / Shift+Right', 'align left / right (center default)'],
-    ['dd / Delete', 'delete the selected label'],
-    ['double-click', 'edit the label text inline'],
-    ['Tab / Shift+Tab', 'commit label edit, then select next / previous label'],
-    ['Ctrl/Cmd+, / Ctrl/Cmd+.', 'in the label editor, subscript / superscript the selection'],
-    ['Enter / blur', 'commit label edits; Esc cancels'],
+    ['l', 'Type the names, then click a wire for each name. Press Esc to stop.'],
+    ['n', 'Type the text, then click to put it. The editor then goes back to selection.'],
+    ['t / = / F2', 'Edit the selected label or part name, or the one at the pointer.'],
+    ['Shift+Left / Shift+Right', 'Align the text to the left or to the right. The default is the center.'],
+    ['dd / Delete', 'Delete the selected label.'],
+    ['double-click', 'Edit the label text in place.'],
+    ['Tab / Shift+Tab', 'Save the label edit, then select the next or the previous label.'],
+    ['Ctrl/Cmd+, / Ctrl/Cmd+.', 'In the label editor, make the selected text a subscript or a superscript.'],
+    ['Enter / blur', 'Save the label edits. Esc cancels them.'],
   ]],
   ['mouse', [
-    ['left', 'click to select; drag empty space for a marquee; drag an object to move'],
-    ['wire', 'w, then click a terminal or point; Enter commits'],
-    ['wire join', 'click an existing wire to branch; Enter on it joins the net'],
-    ['wire select', 'click a run; Shift-click toggles runs; drag reroutes selected runs'],
-    ['wire delete', 'dd removes selected runs'],
-    ['shift-click / shift-drag', 'add or toggle selection; Shift constrains an active drag'],
-    ['Ctrl/Cmd+drag a part', 'drag a copy; a Ctrl/Cmd-click still toggles selection'],
-    ['Ctrl/Cmd+drag a wire', 'grow a new branch from that point'],
-    ['drop a part on a wire', 'a free part whose two in-line pins lie along one straight wire is spliced in'],
-    ['Shift+drag (Delete)', 'knife: cut the wire segments the stroke crosses'],
-    ['double-click paper', 'open the insert menu at that point'],
-    ['middle', 'drag to pan'],
-    ['right-hold paper', 'part palette: flick toward a part to drop it there; rest on a sector for its variants'],
-    ['right-hold a pin', 'connect it: ground, supply, VCM, a port, a labeled stub, or a wire'],
-    ['right-hold a part', 'swap it for a related type'],
-    ['right-hold a wire', 'its net: name, label, highlight color, tidy, delete the run'],
-    ['right tap / drag', 'tap for the context menu; a drag zooms to the box, from paper or a part'],
-    ['wheel', 'zoom about the pointer (with Trackpad scrolling: scroll pans, pinch zooms)'],
+    ['left', 'Click to select. Drag on empty space to select an area. Drag an object to move it.'],
+    ['wire', 'Press w, then click a terminal or a point. Press Enter to complete the wire.'],
+    ['wire join', 'Click a wire to start a branch. Press Enter on the wire to join the net.'],
+    ['wire select', 'Click a wire run to select it. Shift-click adds or removes runs. Drag to route the selected runs again.'],
+    ['wire delete', 'Press dd to remove the selected runs.'],
+    ['shift-click / shift-drag', 'Add to the selection or remove from it. During a drag, Shift keeps the direction.'],
+    ['Ctrl/Cmd+drag a part', 'Drag a copy. A Ctrl/Cmd-click without a drag adds the part to the selection or removes it.'],
+    ['Ctrl/Cmd+drag a wire', 'Start a new branch from that point.'],
+    ['drop a part on a wire', 'If two in-line pins of a free part are on one straight wire, the editor puts the part into the wire.'],
+    ['Shift+drag (Delete)', 'Cut the wire segments that the stroke crosses.'],
+    ['double-click paper', 'Open the insert menu at that point.'],
+    ['middle', 'Drag to move the view.'],
+    ['right-hold paper', 'Open the part palette. Move toward a part to put it there. Stop on a sector to see its variants.'],
+    ['right-hold a pin', 'Connect the pin to a ground, a supply, VCM, a port, a stub with a label, or a wire.'],
+    ['right-hold a part', 'Change the part to a related type.'],
+    ['right-hold a wire', 'Show the net options: name, label, highlight color, tidy, and delete the run.'],
+    ['right tap / drag', 'Tap to open the context menu. Drag to zoom to a box.'],
+    ['wheel', 'Zoom at the pointer. With trackpad scrolling on, scroll moves the view and pinch zooms.'],
   ]],
 ]);
 
@@ -110875,7 +110898,7 @@ function editorKeymapText() {
   const keymap = editorKeymap();
   return keymap.flatMap(([section, entries]) => [
     `-- ${section} --`,
-    ...entries.map(([key, description]) => `${key.padEnd(24)}${description}`),
+    ...entries.map(([key, description]) => `${key.padEnd(23)} ${description}`),
   ]).join('\n');
 }
 
@@ -111179,28 +111202,28 @@ const TUTORIAL_STEPS = Object.freeze([
   {
     id: 'tail',
     title: 'Place the tail transistor',
-    text: 'Press **i**, type **nmos**, and click the marked spot at the bottom. Press **?** any time to see all keys.',
+    text: 'Press **i** and type **nmos**. Click the marked position at the bottom. To see all keys, press **?** at any time.',
     targets: 'tail',
     done: (circuit, roles) => roles.nmos.length >= 1,
   },
   {
     id: 'pair',
     title: 'Place the input pair',
-    text: 'Place two more NMOS on one row above the tail. Hold **Alt** while placing to drop a mirrored twin: move away from the axis and click once for both.',
+    text: 'Put two more NMOS in one row above the tail. To put a mirrored pair, hold **Alt** when you put the part. Move away from the axis and click one time.',
     targets: 'pair',
     done: (circuit, roles) => !!roles.pair,
   },
   {
     id: 'loads',
     title: 'Place the PMOS loads',
-    text: 'Place two PMOS on one row at the top, with their gates facing each other. Alt symmetry works here too; otherwise **Shift+R** mirrors a part.',
+    text: 'Put two PMOS in one row at the top, with their gates toward each other. You can use **Alt** again. You can also mirror a part with **Shift+R**.',
     targets: 'loads',
     done: (circuit, roles) => !!roles.loads,
   },
   {
     id: 'tail-wire',
     title: 'Wire the tail',
-    text: 'Press **w** and connect both pair sources to the tail drain. Hold **Alt** while wiring and the cursor snaps to the nearest pin.',
+    text: 'Press **w**. Connect the sources of the pair to the drain of the tail. If you hold **Alt**, the cursor goes to the nearest pin.',
     done: (circuit, { pair, tail }) => {
       const net = netId(circuit, tail, 'd');
       return !!net && netId(circuit, pair?.[0], 's') === net && netId(circuit, pair?.[1], 's') === net;
@@ -111209,7 +111232,7 @@ const TUTORIAL_STEPS = Object.freeze([
   {
     id: 'load-wires',
     title: 'Wire the loads',
-    text: 'Connect each pair drain to the PMOS drain above it. You can also just drag from a pin to start a wire.',
+    text: 'Connect the drain of each pair transistor to the PMOS drain above it. You can also drag from a pin to start a wire.',
     done: (circuit, { pair, loads }) => {
       const left = netId(circuit, pair?.[0], 'd');
       const right = netId(circuit, pair?.[1], 'd');
@@ -111220,7 +111243,7 @@ const TUTORIAL_STEPS = Object.freeze([
   {
     id: 'mirror',
     title: 'Make the current mirror',
-    text: 'Tie the two PMOS gates together, and to the left PMOS drain.',
+    text: 'Connect the two PMOS gates together. Then connect them to the drain of the left PMOS.',
     done: (circuit, { loads }) => {
       const gates = netId(circuit, loads?.[0], 'g');
       return !!gates && gates === netId(circuit, loads?.[1], 'g')
@@ -111230,7 +111253,7 @@ const TUTORIAL_STEPS = Object.freeze([
   {
     id: 'rails',
     title: 'Add the supply and ground',
-    text: 'Insert a **supply** on the PMOS sources and a **ground** under the tail source, and wire them up.',
+    text: 'Insert a **supply** above the PMOS sources and a **ground** below the tail source. Connect them with wires.',
     done: (circuit, { loads, tail }) => !!loads
       && loads.every((load) => netHas(circuit, netId(circuit, load, 's'), SUPPLY))
       && netHas(circuit, netId(circuit, tail, 's'), GROUND),
@@ -111238,7 +111261,7 @@ const TUTORIAL_STEPS = Object.freeze([
   {
     id: 'pins',
     title: 'Add the pins',
-    text: 'Insert **port**, **input**, or **output** pins on both input gates, the tail gate (the bias), and the output: the right-hand drain.',
+    text: 'Insert **port**, **input**, or **output** pins on the two input gates and on the tail gate (the bias). Also insert one on the output, the right drain.',
     done: (circuit, { pair, tail, loads }) => {
       if (!pair || !tail || !loads) return false;
       const gates = netId(circuit, loads[0], 'g');
@@ -111250,13 +111273,13 @@ const TUTORIAL_STEPS = Object.freeze([
   {
     id: 'label',
     title: 'Name a net',
-    text: 'Press **l** and click a wire to place a net label, then type a name, for example **X** for the mirror node.',
+    text: 'Press **l** and click a wire to put a net label. Then type a name, for example **X** for the mirror node.',
     done: (circuit) => [...circuit.labels.values()].some((label) => label.netId),
   },
   {
     id: 'highlight',
-    title: 'Probe a net',
-    text: 'Press **9** and click a wire: the whole net lights up in a color. Click again to cycle colors; **8** clears them.',
+    title: 'Highlight a net',
+    text: 'Press **9** and click a wire. The full net shows in a color. Click again to change the color. Press **8** to remove the colors.',
     done: (circuit) => circuit.netHighlights.size > 0,
   },
 ]);
@@ -111304,13 +111327,13 @@ const SC_STEPS = Object.freeze([
   {
     id: 'phases',
     title: 'Give the switches their phases',
-    text: 'S1 and S3 sample V_IN onto C_S; S2 and S4 dump it into the virtual ground. Select S1 and S3, right-click one, and choose **Phase → New phase…**: type **$\\varphi_1$**. Then put S2 and S4 on **$\\varphi_2$** the same way (a phase in use is listed in the menu).',
+    text: 'S1 and S3 sample V_IN onto C_S. S2 and S4 move the charge into the virtual ground. Select S1 and S3. Right-click one of them and choose **Phase → New phase…**. Type **$\\varphi_1$**. Then give S2 and S4 the phase **$\\varphi_2$** in the same way.',
     done: (circuit) => !!scPhases(circuit),
   },
   {
     id: 'clock',
     title: 'Draw the clock',
-    text: 'Press **Shift+K** for the timing editor, a row per phase. Make φ1 high in the first slot and φ2 in the second: click a slot to flip it. Then under **Non-overlap** tick φ1 against φ2, and press **Annotate**: the clock goes under the drawing, a one-cell gap between the phases, as a non-overlapping clock has.',
+    text: 'Press **Shift+K** to open the timing editor. It has one row for each phase. Click a slot to make it high or low. Make φ1 high in the first slot and φ2 high in the second slot. Under **Non-overlap**, tick the pair φ1 and φ2. Then press **Annotate**. The clock shows below the drawing, with a gap between the phases.',
     done: (circuit) => {
       const phases = scPhases(circuit);
       const states = phases && timingStates(circuit);
@@ -111321,32 +111344,32 @@ const SC_STEPS = Object.freeze([
   },
   {
     id: 'span',
-    title: 'Mark the non-overlap',
-    text: 'Click the bar where φ1 falls (between its slots), press **s**, then click where φ2 rises: a span between the two edges. Type **$t_{nov}$** into its field in the editor\'s list.',
+    title: 'Show the non-overlap time',
+    text: 'Click the bar where φ1 goes low, between its slots. Press **s**, then click where φ2 goes high. This adds a span between the two edges. Type **$t_{nov}$** in the field of the span in the list of the editor.',
     done: (circuit) => (drawnTimingDiagram(circuit)?.spans.length || 0) > 0,
   },
   {
     id: 'beats',
     title: 'Make the beats',
-    text: 'Press **Make beats** in the timing editor: one beat per state of the clock, each closing the switches whose phase is high.',
+    text: 'Press **Make beats** in the timing editor. This makes one beat for each state of the clock. Each beat closes the switches of the phases that are high.',
     done: (circuit) => (circuit.beats?.length || 0) >= 2,
   },
   {
     id: 'step',
     title: 'Step through the clock',
-    text: 'Close the timing editor (**Shift+K**) and step through the beats with **Alt+→**: open switches are drawn open, and what they cut off dims.',
+    text: 'Close the timing editor with **Shift+K**. Go through the beats with **Alt+→**. Open switches show as open. The parts that they disconnect are dim.',
     done: (circuit, roles, ui) => (ui.activeBeat ?? -1) >= 1,
   },
   {
     id: 'derive',
     title: 'Find H(z)',
-    text: 'Press **Shift+S**: the analysis window opens in its **Switched-cap** mode, the clock\'s states listed. Press **Derive** for the exact H(z), by charge from phase to phase.',
+    text: 'Press **Shift+S**. The analysis window opens in **Switched-cap** mode and shows the states of the clock. Press **Derive** to find the exact H(z).',
     done: (circuit, roles, ui) => !!ui.scEquation,
   },
   {
     id: 'finite-gain',
     title: 'Give the op-amp a finite gain',
-    text: 'Right-click the op-amp: **Small-signal attributes → Opamp model → Finite gain A**, and **Derive** again. A appears in H(z): the integrator leaks, its pole inside the unit circle.',
+    text: 'Right-click the op-amp. Choose **Small-signal attributes → Opamp model → Finite gain A**. Press **Derive** again. Now H(z) contains A. The integrator leaks, and its pole is inside the unit circle.',
     done: (circuit, roles, ui) => circuit.components.get('U1')?.analysis?.model === 'finite-gain' && /A/.test(ui.scEquation || ''),
   },
 ]);
@@ -111371,7 +111394,7 @@ const SDM_STEPS = Object.freeze([
   {
     id: 'forward',
     title: 'Wire the forward path',
-    text: 'Wire the sum\'s output into the gain **a**, the gain into the integrator H(z), and the integrator into the quantizer: drag from a pin, or press **w**.',
+    text: 'Connect the output of the sum to the gain **a**. Connect the gain to the integrator H(z), and the integrator to the quantizer. Drag from a pin, or press **w**.',
     done: (circuit) => {
       const net = (ref, term) => (circuit.components.get(ref) ? netId(circuit, circuit.components.get(ref), term) : null);
       const joined = (a, b) => !!a && a === b;
@@ -111380,8 +111403,8 @@ const SDM_STEPS = Object.freeze([
   },
   {
     id: 'feedback',
-    title: 'Close the loop, negatively',
-    text: 'Wire the output back into the sum\'s south (lower) input. A sum adds its inputs, so the feedback must be made negative: right-click the sum, **Input polarity → s input → Negative** makes it so, and a − appears beside it.',
+    title: 'Close the loop with negative feedback',
+    text: 'Connect the output back to the lower (south) input of the sum. A sum adds its inputs, but the feedback must be negative. Right-click the sum and choose **Input polarity → s input → Negative**. A − shows next to the input.',
     done: (circuit) => {
       const quantizer = circuit.components.get('QZ1');
       const sum = circuit.components.get('S1');
@@ -111392,13 +111415,13 @@ const SDM_STEPS = Object.freeze([
   {
     id: 'derive',
     title: 'Find the STF and the NTF',
-    text: 'Press **Shift+S**: the analysis window opens in its **Signal flow** mode. Press **Derive**: from one solve, the signal transfer function from U and the noise transfer function from the quantizer\'s error, **E_QZ1**.',
+    text: 'Press **Shift+S**. The analysis window opens in **Signal flow** mode. Press **Derive**. You get the signal transfer function from U and the noise transfer function from the quantizer error, **E_QZ1**.',
     done: (circuit, roles, ui) => (ui.signalFlowResults || 0) >= 2,
   },
   {
     id: 'coefficient',
     title: 'Move a coefficient',
-    text: 'Under **Coefficients**, drag **a**\'s slider: the poles move and the plots follow, the equations staying symbolic. At a = 1 the NTF is 1 − z⁻¹.',
+    text: 'Under **Coefficients**, drag the slider of **a**. The poles move and the plots change. The equations stay symbolic. When a = 1, the NTF is 1 − z⁻¹.',
     done: (circuit) => {
       const value = circuit.analysisValues?.coefficients?.a;
       return Number.isFinite(value) && value !== 1;
@@ -111406,14 +111429,14 @@ const SDM_STEPS = Object.freeze([
   },
   {
     id: 'time',
-    title: 'Watch it in time',
-    text: 'In the Plots window (**Shift+W**), open the **Time** tab: a sine through the modulator, and the quantizer\'s output toggling around it.',
+    title: 'See the signals in time',
+    text: 'In the Plots window (**Shift+W**), open the **Time** tab. It shows a sine wave through the modulator and the output of the quantizer around it.',
     done: (circuit, roles, ui) => ui.plotsTab === 'Time',
   },
   {
     id: 'annotate',
     title: 'Put the graph on the drawing',
-    text: 'Back on **Magnitude**, press **Annotate**: the responses go under the drawing, named in their colors.',
+    text: 'Go back to **Magnitude** and press **Annotate**. The responses show below the drawing, with their names in their colors.',
     done: (circuit) => [...circuit.labels.values()].some((label) => label.plot?.kind === 'response'),
   },
 ]);
@@ -111427,34 +111450,34 @@ const TUTORIALS = Object.freeze([
     title: 'Draw a five-transistor OTA',
     card: '5T OTA',
     name: 'tutorial-5t-ota',
-    blurb: 'About five minutes, in a new document: place the transistors, wire them, add the rails and ports, and label the nets. The card marks where each part goes.',
+    blurb: 'This takes about five minutes, in a new document. You put the transistors, connect them, add the rails and ports, and name the nets. The card shows the position of each part.',
     steps: TUTORIAL_STEPS,
     targets: TUTORIAL_TARGETS,
     roles: tutorialRoles,
     done: 'You drew a 5T OTA!',
-    finish: 'Next, press **x** for a design check. Before the **Analysis** (Shift+S) can find the gain and output impedance, mark the tail node and the mirror node as AC ground: right-click each wire, then **Small-signal attributes → DC bias / AC ground**. **?** lists all keys.',
+    finish: 'Next, press **x** for a design check. To find the gain and the output impedance with **Analysis** (Shift+S), make the tail node and the mirror node AC ground. Right-click each wire and choose **Small-signal attributes → DC bias / AC ground**. **?** shows all keys.',
   },
   {
     id: 'switched-cap',
     title: 'Clock a switched-capacitor integrator',
     card: 'SC integrator',
     name: 'tutorial-sc-integrator',
-    blurb: 'An integrator drawn for you: give its switches phases, draw the clock in the timing editor, step through it as beats, and find its H(z). Assumes the basics.',
+    blurb: 'The integrator is already drawn. You give its switches their phases, draw the clock, go through the clock as beats, and find its H(z). You must know the basics.',
     start: scIntegratorDrawing,
     steps: SC_STEPS,
     done: 'You clocked and analyzed an SC integrator!',
-    finish: 'Tick **Noise** in the analysis window for its kT/C noise, or press **Shift+F5** to present the beats.',
+    finish: 'To see the kT/C noise, tick **Noise** in the analysis window. To present the beats, press **Shift+F5**.',
   },
   {
     id: 'sdm',
     title: 'Analyze a delta-sigma modulator',
     card: 'First-order ΣΔ',
     name: 'tutorial-sdm',
-    blurb: 'A first-order modulator\'s blocks placed for you: close its loop, derive the STF and NTF, move a coefficient, watch it in time, and put the graph on the drawing. Assumes the basics.',
+    blurb: 'The blocks of a first-order modulator are already there. You close the loop, find the STF and NTF, change a coefficient, see the time signals, and annotate the graph.',
     start: sdmDrawing,
     steps: SDM_STEPS,
     done: 'You analyzed a ΣΔ modulator!',
-    finish: 'Try the **Swing** and **Loop** tabs, or add a second integrator for a second-order loop.',
+    finish: 'Look at the **Swing** and **Loop** tabs. You can also add a second integrator to make a second-order loop.',
   },
 ]);
 

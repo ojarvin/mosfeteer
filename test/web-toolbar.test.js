@@ -28,19 +28,19 @@ test('layer shortcuts dispatch only in an idle normal editor', () => {
 test('keyboard help is generated from current bindings without Vim movement keys', () => {
   const help = editorKeymapText();
   assert.match(help, /Arrow keys/);
-  assert.match(help, /status message\s+click \(or hover\) the last message to open the log/);
+  assert.match(help, /status message\s+Click \(or hover\) the last message to open the log/);
   assert.match(help, /drag from a pin/);
   assert.doesNotMatch(help, /console separator/);
   assert.match(help, /-- draw --\n/);
   assert.match(help, /-- file and console --\n/);
   assert.doesNotMatch(help, /\\n/);
-  assert.match(help, /Shift\+L\s+.*line annotation/);
-  assert.match(help, /\nl\s+type net label names/);
-  assert.match(help, /\np\s+type port names/);
-  assert.match(help, /\nq\s+type a value/);
-  assert.match(help, /\nz\s+change the type/);
+  assert.match(help, /Shift\+L\s+.*line annotations/);
+  assert.match(help, /\nl\s+Type net label names/);
+  assert.match(help, /\np\s+Type port names/);
+  assert.match(help, /\nq\s+Type a value/);
+  assert.match(help, /\nz\s+Change the type/);
   assert.doesNotMatch(help, /\n\.\s+repeat/);
-  assert.match(help, /e\s+.*LaTeX equation label/);
+  assert.match(help, /e\s+.*equation label in LaTeX/);
   assert.doesNotMatch(help, /h j k|h j k l|hjkl/i);
 });
 
@@ -120,11 +120,11 @@ test('latch variants are named and searchable in the sequential palette', () => 
 test('image clipboard shortcut is discoverable once in each editor keymap', () => {
   const help = editorKeymapText();
   assert.equal(help.split('Ctrl/Cmd+Shift+C').length - 1, 1);
-  assert.match(help, /copy selection \(or whole drawing\) as an image for other apps/);
+  assert.match(help, /Copy the selection as an image for other applications/);
 });
 
 test('export shortcut is discoverable in the editor keymap', () => {
-  assert.match(editorKeymapText(), /Ctrl\/Cmd\+E.*open the export dialog/);
+  assert.match(editorKeymapText(), /Ctrl\/Cmd\+E.*Open the export dialog/);
 });
 
 test('recent placements keep one entry each, newest first, within the limit', () => {
@@ -188,6 +188,6 @@ test('radial tiles use short part names that fit, the full name kept for the too
 
 test('Learn lists Ctrl/Cmd+Shift+Z for redo, and the Atlas keys', () => {
   const help = editorKeymapText();
-  assert.match(help, /Ctrl\/Cmd\+Shift\+Z.*redo|redo.*Ctrl\/Cmd\+Shift\+Z/);
+  assert.match(help, /Ctrl\/Cmd\+Shift\+Z.*Redo/);
   assert.match(help, /-- atlas --/);
 });

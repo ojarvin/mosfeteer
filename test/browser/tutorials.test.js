@@ -68,10 +68,10 @@ describe('the switched-cap and delta-sigma tutorials', { skip: browserSkip() }, 
     await begin('sdm');
     assert.equal(await heading(), 'Wire the forward path');
     for (const line of ['connect S1.e K1.in', 'connect K1.out H1.in', 'connect H1.out QZ1.in']) await run(line);
-    await h.until(`document.querySelector('#tutorial-step h3')?.textContent === 'Close the loop, negatively'`);
+    await h.until(`document.querySelector('#tutorial-step h3')?.textContent === 'Close the loop with negative feedback'`);
     await run('connect V.p S1.s');
     // Wired back positive, the step waits for the input to be flipped -- from the sum's menu.
-    assert.equal(await heading(), 'Close the loop, negatively');
+    assert.equal(await heading(), 'Close the loop with negative feedback');
     const sum = await h.evaluate(`${h.module('canvas-view.js')}.then((m) => m.worldToClient(-800, 0))`);
     await h.mouse('mouseMoved', sum.x, sum.y, { button: 'none', buttons: 0 });
     await h.tap(sum.x, sum.y, { button: 'right' });
@@ -85,7 +85,7 @@ describe('the switched-cap and delta-sigma tutorials', { skip: browserSkip() }, 
     await h.click('.signal-flow-derive');
     await h.until(`document.querySelector('#tutorial-step h3')?.textContent === 'Move a coefficient'`, 8000);
     await h.evaluate(`(() => { const i = document.querySelector('.signal-flow-coefficient[data-name="a"] .signal-flow-coefficient-value'); i.value = '0.5'; i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new Event('change', { bubbles: true })); })()`);
-    await h.until(`document.querySelector('#tutorial-step h3')?.textContent === 'Watch it in time'`, 5000);
+    await h.until(`document.querySelector('#tutorial-step h3')?.textContent === 'See the signals in time'`, 5000);
   });
 });
 

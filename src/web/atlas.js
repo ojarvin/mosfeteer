@@ -115,9 +115,9 @@ let lastQuery = '';
 
 const HINTS = {
   // The few keys that get around; Learn (?) lists them all.
-  workspace: 'Drag to move · double-click opens · / searches · F fits all · Shift+Backspace returns · ? lists the keys',
-  symbols: 'All symbols · drag to move · F fits all · Esc returns · ? lists the keys',
-  drawings: 'The built-in drawings Shift+Q arranges like · drag to move · F fits all · Esc returns',
+  workspace: 'Drag to move · Double-click to open · / to search · F to see all · Shift+Backspace to go back · ? for all keys',
+  symbols: 'All symbols · Drag to move · F to see all · Esc to go back · ? for all keys',
+  drawings: 'The built-in drawings that Shift+Q uses · Drag to move · F to see all · Esc to go back',
 };
 
 /** Views of a sheet built on the spot (no workspace): the symbols, and the
@@ -911,7 +911,7 @@ function syncHint() {
     return tags.length ? [' ', Object.assign(document.createElement('span'), { className: 'atlas-hint-tags', textContent: tags.map((tag) => `#${tag}`).join(' ') })] : [];
   };
   if (hovered) {
-    hintEl.replaceChildren(name(hovered), ...tagsOf(hovered), ' · click picks · double-click opens');
+    hintEl.replaceChildren(name(hovered), ...tagsOf(hovered), ' · Click to select · Double-click to open');
     return;
   }
   if (!names.length) {
@@ -921,12 +921,12 @@ function syncHint() {
   const parts = [];
   if (names.length === 1) {
     parts.push(name(names[0]), ...tagsOf(names[0]));
-    parts.push(' · Enter opens · Z zooms to it · Esc clears');
+    parts.push(' · Enter to open · Z to zoom to it · Esc to clear');
   } else {
     const shown = names.slice(0, 3);
     shown.forEach((entry, i) => parts.push(...(i ? [', '] : []), name(entry)));
     if (names.length > shown.length) parts.push(` and ${names.length - shown.length} more`);
-    parts.push(' · Ctrl+Shift+C copies them · Esc clears');
+    parts.push(' · Ctrl+Shift+C to copy them · Esc to clear');
   }
   hintEl.replaceChildren(...parts);
 }
