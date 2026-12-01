@@ -28,6 +28,7 @@ import { PART_VALUE_ROLE, VALUE_LABEL_MODES, VALUE_TYPES, valueLabelTex } from '
 import { MOS_SIZE_OFFSET, MOS_SIZE_ROLE, MOS_SIZE_TYPES, mosSizeTex, normalizeMosSize, parseMosSize } from './mos-size.js';
 import { cursorsOf } from './plot-cursors.js';
 import { readPanes, traceIdCount } from './plot-panes.js';
+import { MAX_DATA_TRACES } from './csv-data.js';
 import { normalizeExpr } from './expression-trace.js';
 
 /** Canonical physical net-name form. Names are case-sensitive; only outer
@@ -1395,8 +1396,9 @@ function panedPlot(normal, plot, { axis = null, positiveX = false } = {}) {
   return { ...normal, ...readPanes({ ...plot, cursors: normal.cursors }, traceIdCount(normal), { axis, view }) };
 }
 
-/** The most traces added to an analysis plot from files (`plot.extra`). */
-export const MAX_PLOT_EXTRA = 8;
+/** The most traces added to an analysis plot from files (`plot.extra`),
+ *  as many as a data plot draws. */
+export const MAX_PLOT_EXTRA = MAX_DATA_TRACES;
 
 /** Traces added to an analysis plot from files: `extra: [{ label, color,
  *  points: [[x, y]] }]` in the plot's own units (a response's x a positive
@@ -1463,22 +1465,28 @@ function normalizeStepPlot(plot) {
   return panedPlot({ kind: plot.kind === 'wave' ? 'wave' : 'step', unit: plot.unit === 'n' ? 'n' : 't', range: { low, high }, traces, ...viewOf(plot), ...extraOf(plot), ...cursorsOf(plot) }, plot);
 }
 
-/** The most points a data plot keeps of one trace. A file with more rows
- *  is read every Nth row (`plot.every`), as its reader chooses. */
-export const MAX_DATA_POINTS = 20000;
+/** The most points a plot keeps of its traces from files, all of them
+ *  together: one trace may have them all, or many share them. A file with
+ *  more rows is read every Nth row (`plot.every`), as its reader chooses. */
+export const MAX_PLOT_POINTS = 160000;
+
+/** The least N whose every Nth point of each of traces `lengths` long
+ *  keeps `max` points in all; 1 when they fit. */
+export function leastEvery(lengths, max = MAX_PLOT_POINTS) {
+  let every = Math.max(1, Math.ceil(lengths.reduce((sum, n) => sum + n, 0) / max));
+  while (lengths.reduce((sum, n) => sum + Math.ceil(n / every), 0) > max) every += 1;
+  return every;
+}
 
 /**
- * Each of `lists` (a trace's points) as it is, but one longer than `max`
- * (a design file written by hand): that one every Nth point, N the least
- * that fits, so traces of the same length keep the same rows. Nothing is
- * otherwise thinned or smoothed.
+ * Each of `lists` (a trace's points) as it is, but past `max` points in
+ * all (a design file written by hand): every Nth point of each, N the
+ * least that fits (leastEvery), so traces of the same length keep the
+ * same rows. Nothing is otherwise thinned or smoothed.
  */
-export function fitPoints(lists, max = MAX_DATA_POINTS) {
-  return lists.map((points) => {
-    if (points.length <= max) return points;
-    const every = Math.ceil(points.length / max);
-    return points.filter((_, i) => i % every === 0);
-  });
+export function fitPoints(lists, max = MAX_PLOT_POINTS) {
+  const every = leastEvery(lists.map((points) => points.length), max);
+  return every === 1 ? lists : lists.map((points) => points.filter((_, i) => i % every === 0));
 }
 
 /** How a file's or an expression's trace is drawn (`draw`, expression-trace.js
@@ -1494,7 +1502,7 @@ function traceLook(trace) {
 function normalizeDataPlot(plot) {
   const text = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '');
   const axis = (a) => ({ label: text(a?.label, 200), scale: a?.scale === 'log' ? 'log' : 'linear' });
-  const read = (Array.isArray(plot.traces) ? plot.traces : []).slice(0, 8).map((trace) => ({
+  const read = (Array.isArray(plot.traces) ? plot.traces : []).slice(0, MAX_DATA_TRACES).map((trace) => ({
     label: text(trace?.label, 400),
     color: /^#[0-9a-f]{6}$/i.test(trace?.color || '') ? trace.color : '#3b74e0',
     ...traceLook(trace),

@@ -141,8 +141,8 @@ test('dataplot --into adds a file\'s traces to a data plot, their legend entries
   assert.equal(third.bbox().x, legend[0].bbox().x);
   assert.ok(third.bbox().y >= second.bbox().y + second.bbox().h);
   assert.throws(() => runCommand(circuit, `annotation dataplot sim.csv --into R1`, io(files)), /is not a plot that takes traces from a file/);
-  for (let i = 0; i < 5; i++) runCommand(circuit, `annotation dataplot sim.csv --into ${box.id}`, io(files));
-  assert.throws(() => runCommand(circuit, `annotation dataplot sim.csv --into ${box.id}`, io(files)), /at most 8 traces/);
+  for (let i = 0; i < 13; i++) runCommand(circuit, `annotation dataplot sim.csv --into ${box.id}`, io(files));
+  assert.throws(() => runCommand(circuit, `annotation dataplot sim.csv --into ${box.id}`, io(files)), /at most 16 traces/);
 });
 
 test('a data plot\'s trace moves to another place, a later one drawn on top, its legend entry with it', () => {

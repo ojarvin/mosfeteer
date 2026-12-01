@@ -145,30 +145,40 @@ columns separated by spaces (`src/core/csv-data.js`, `src/core/data-plot.js`,
 `test/data-plot.test.js`, `test/browser/data-plot.test.js`).
 
 - The file is read once and never kept. The plot keeps its traces as
-  `[x, y]` points to six digits, every row read, up to 8 traces of
-  20000 points (`MAX_DATA_POINTS`), each axis's name and scale (`linear`,
+  `[x, y]` points to six digits, every row read, up to 16 traces
+  (`MAX_DATA_TRACES`; an analysis plot's added ones as many,
+  `MAX_PLOT_EXTRA`) and 160000 points in all (`MAX_PLOT_POINTS`: one
+  trace may have them all), each axis's name and scale (`linear`,
   `log`), its zoom (`view`), the file's name, and `every`: the file read
   one row in N (rows 1, N+1, 2N+1, ..., the same rows for every trace;
   `tableTraces`). Nothing is otherwise thinned or smoothed. Every row is
-  read unless N is asked for; a file with more rows than a trace keeps
-  takes the least N that fits (the dialog starts there, `annotation
-  dataplot` refuses without `--every`), and one past 2000 rows is offered
-  the N that keeps about 2000 (`suggestedEvery`). A design file with a
-  longer trace (written by hand) keeps one point in the least N that fits
-  (`fitPoints`).
+  read unless N is asked for; a file whose traces have more points than
+  the plot keeps, with those it has (`leastEveryFor`), takes the least N
+  that fits (the dialog starts there and goes back as columns are
+  unticked, `annotation dataplot` refuses without `--every`, adding
+  refuses past it), and one past 2000 rows is offered the N that keeps
+  about 2000 (`suggestedEvery`). A design file with more (written by
+  hand) keeps one point in the least N that fits (`fitPoints`).
 - Reading guesses the separator (tab, semicolon, comma, spaces), the
   decimal sign (a comma when the separator is not one), and the rows
   before the data; the last of those names the columns when it has a
   name for each. Lines starting with `#`, `%`, or `//` are comments. A
   cell is a number or a value with an SI suffix (`2.2k`); anything else
-  is a gap. The first column of numbers is x and the next ones are the
-  traces, but a column of the same values as x; a positive column over
-  more than three decades is suggested a log scale. A file of x,y column
-  pairs (named `... X`, `... Y`, as Cadence ViVA exports them) suggests
-  its y columns, each read against its own x column while x is one of
-  the pairs' (`pairs`).
-- **More → Data plot…** chooses the file and shows the guesses, the first
-  rows, and the columns to plot; under them is the plot editor that
+  is a gap. The table is as wide as its widest row, so a shorter trace's
+  columns beside a longer one's are there; a column of numbers has two
+  or more, at least half of its filled cells. The x columns (`xs`) are
+  the first column of numbers and those named as it is (`time,a,time,b`),
+  or a file of x,y column pairs' (named `... X`, `... Y`, as Cadence
+  ViVA exports them); each y column is read against the nearest x column
+  before it, the first when none is (`columnX`), and against the row
+  number with none. The other columns are the traces, but a column of
+  the same values as an x column; a positive column over more than three
+  decades is suggested a log scale.
+- **More → Data plot…** chooses the file (or it is dropped on the
+  drawing; dropped on a plot that takes files, it is added there) and
+  shows the guesses, the first rows, and the columns: an X and a Y box
+  each, **All** and **None** for the Y boxes, a box that cannot be
+  ticked titled with why (text, an X column, the plot full); under them is the plot editor that
   **Plot settings…** (right-click, or double-click) shows too: the plot to
   pan and zoom, each axis's name and scale, and each trace's name, color
   (a palette swatch), place in the list, or removal: a trace lower in the
@@ -183,7 +193,7 @@ columns separated by spaces (`src/core/csv-data.js`, `src/core/data-plot.js`,
   field). An analysis plot's **Update plot** there applies the edits, updates
   the plot, and leaves the window open on it. The file's dialog of More →
   Data plot… stays a dialog.
-- **Add file…** adds another file's traces to the plot, up to 8 in all,
+- **Add file…** adds another file's traces to the plot, up to 16 in all,
   their legend entries under the others; the dialog shows the plot's own
   traces with them, to edit too. **Replace file…** replaces the traces,
   keeping the plot's place, axes, and zoom. The plot names every file its
@@ -222,8 +232,8 @@ columns separated by spaces (`src/core/csv-data.js`, `src/core/data-plot.js`,
 - A renamed trace's legend entry keeps its left edge beside the plot, and
   a legend entry renamed on the drawing renames its trace.
 - `annotation dataplot FILE` places a plot from the CLI, which reads the
-  file and sends it with the command (`--into PLOT` adds it to a plot,
-  `--hz` and `--ratio` for a response's units);
+  file and sends it with the command (`--x A,B` its x columns, `--into
+  PLOT` adds it to a plot, `--hz` and `--ratio` for a response's units);
   `annotation plotaxis`, `plotview`, and `plottrace` (`--color` a palette
   name, `--position M` a place in the list) edit it.
 - Annotating and Update plots never touch a data plot of a file. A sweep
@@ -263,7 +273,12 @@ tests `test/plot-panes.test.js`, `test/browser/plot-panes.test.js`).
   rows drawn anew keep the focus on the same control of the same trace,
   so the keys go on moving it; the pick lasts until a click away from the
   list and the plot, or Escape (a second Escape closes the window). Each
-  row and each pane shows its pane's number. **Share x** and
+  row and each pane shows its pane's number. A pane's number dragged
+  onto another pane swaps the two (`swapPanes`), each with its traces,
+  axes, and zoom; Alt+Shift+arrows swap the picked trace's pane with the
+  one on that side (`paneBeside`). The axis fields are drawn again
+  whenever the panes change in number, and edit the pane the draft has
+  then (each draw makes the panes anew). **Share x** and
   **Share y** show with two panes or more; a data plot's axis fields
   become a row per subplot. Apply writes the layout (`setPlotLayout`), one
   undo step with the rest.
@@ -271,7 +286,10 @@ tests `test/plot-panes.test.js`, `test/browser/plot-panes.test.js`).
   (a background trace) fits it to that.
 - On the drawing (`plotFigure`) the panes split the box: a shared axis's
   inner panes keep a gap of 0.9 em, the others the numbers' and title's
-  room. The text size follows one row's height. A new plot's box grows
+  room, 4.9 em left of a pane, more where its column's y numbers are
+  wider (`2.5·10^{-5}`; `numberWidthEm` estimates them, the layout run
+  again with that room). A log axis numbers each decade as a power of
+  ten, 1 and 10 too (`10^{0}`, `10^{1}`). The text size follows one row's height. A new plot's box grows
   half a plot taller for each row past the first (`plotBoxSize`). The
   legend stays one column beside the box.
 - A legend's column is lined up again once the browser has measured its
@@ -285,7 +303,8 @@ tests `test/plot-panes.test.js`, `test/browser/plot-panes.test.js`).
   magnitude dropped into it. Update plot keeps the panes while the plot
   has as many traces.
 - `annotation plotpane PLOT N into|above|below|left|right [M]` moves a
-  trace, `annotation plotshare PLOT x|y|xy|none` shares axes, and
+  trace, `annotation plotswap PLOT A B` swaps two panes, `annotation
+  plotshare PLOT x|y|xy|none` shares axes, and
   `plotaxis`/`plotview` take `--pane M`.
 
 ## Expression traces

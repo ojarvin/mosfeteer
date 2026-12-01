@@ -344,7 +344,7 @@ export const GUIDES = Object.freeze([
           'Tables are numbered apart from figures and set in the report\'s type, their caption over them, with rules above, under the heading, and below. Annotated equations are a table too, with no heading.',
           'An equation too long for the page is broken into lines at a sign between its terms, the lines after the first under its right-hand side. A single term wider than the page still runs over.',
           'A table written in the notes with a caption line is numbered with the drawing\'s tables.',
-          'A plot\'s box is three fifths of the page guide\'s width, centered, its text the guide\'s size. A long legend reaches past the box, up to the edge of the text.',
+          'A plot\'s box is four fifths of the page guide\'s width, centered, its text the guide\'s size. A long legend reaches past the box, up to the edge of the text.',
           'A caption that fits on one line is centered. A longer one is set as a justified paragraph.',
           'Learn → Tutorial → **Report example** opens a finished report to look at.',
         ],
@@ -444,9 +444,9 @@ export const GUIDES = Object.freeze([
     title: 'Plot data from a file',
     intro: 'A data plot draws columns of a text file, such as a simulation export, on the drawing. The design keeps the traces, so the file is read only once.',
     steps: [
-      'Choose **Data plot…** in the **More** menu and pick a CSV or text file.',
+      'Choose **Data plot…** in the **More** menu and pick a CSV or text file, or drop the file on the drawing.',
       'Check how the file reads: the separator, the decimal sign, and **Rows before the data** are guessed, and you can change each.',
-      'Under **Y columns**, tick the columns to plot.',
+      'Under **Columns**, tick the X column and the Y columns to plot. **All** and **None** tick or untick all Y columns.',
       'Set each axis\'s name and **Scale**, and each trace\'s name and color.',
       'Click **Apply** to draw the plot. Later, double-click the plot to open these settings again.',
     ],
@@ -454,10 +454,13 @@ export const GUIDES = Object.freeze([
       {
         title: 'Good to know',
         items: [
-          '**Add file…** adds a second file\'s traces to the same plot. **Replace file…** puts new traces in place of the old ones.',
+          '**Add file…** adds a second file\'s traces to the same plot. Dropping a file on a plot does the same. **Replace file…** puts new traces in place of the old ones.',
+          'A file can hold traces on x values of their own, such as two transients with their own time columns. Tick each of their X columns: each Y column is plotted against the nearest X column to its left.',
+          'A box that cannot be ticked says why when you point at it: a column of text, an X column, or a plot that is full.',
           '**Markers** put numbered points on a trace, with their readings.',
           'The plot keeps the zoom that is shown when you apply.',
-          'Every row of the file is plotted. For a large file, set **Every Nth row** to plot one row in N, the same rows for every trace. A trace keeps 20000 points at most.',
+          'Every row of the file is plotted. For a large file, set **Every Nth row** to plot one row in N, the same rows for every trace.',
+          'A plot draws 16 traces and keeps 160000 points at most, all its traces together. A file with more is read one row in N, as **Every Nth row** shows.',
           '**Add expression** adds a trace drawn from an expression in x beside the file\'s traces, as a waveform plot draws.',
           'The arrows beside a trace move it up or down the list. A trace lower in the list draws on top, and its legend entry moves with it.',
           'Untick a trace to hide it. It stays with the plot but is neither drawn nor in the legend.',
@@ -468,7 +471,7 @@ export const GUIDES = Object.freeze([
         items: [
           'Right-click the plot and choose **Export data…** to copy or save its traces as a CSV file.',
           'Right-click the plot and untick **Colored traces** to draw its traces in black, told apart by dash, as a paper figure has them.',
-          'In a report, a plot\'s box is three fifths of the page guide\'s width, its text the guide\'s size, and its legend may reach to the edge of the text.',
+          'In a report, a plot\'s box is four fifths of the page guide\'s width, its text the guide\'s size, and its legend may reach to the edge of the text.',
         ],
       },
       {
@@ -479,6 +482,7 @@ export const GUIDES = Object.freeze([
           '**Share x** gives every subplot one x axis, numbered under the lowest subplot. **Share y** does the same for y, numbered left of the first subplot in each row.',
           'Each subplot of a data plot has its own axis names and scales.',
           'Click a trace in the list, then press Alt with an arrow key to move it into the subplot on that side, or into a new one there. It stays picked for the next move until you click elsewhere or press Escape. Each row and each subplot shows its subplot\'s number.',
+          'Drag a subplot\'s number onto another subplot to swap the two, each with its traces, axes, and zoom. Alt+Shift with an arrow key swaps the picked trace\'s subplot with the one on that side.',
           'Any plot\'s settings split it this way, an analysis plot\'s too. A Bode plot is the magnitude over the phase with x shared.',
         ],
       },

@@ -15,6 +15,7 @@
  */
 
 import { axisTitles, clipToPane, frameAxes, framePane } from './bode-figure.js';
+import { mathRuns } from './math-text.js';
 import { paneSpecs } from './plot-spec.js';
 import { cursorTitleRow } from './plot-cursors.js';
 import { axisTicks, cornerPruned, logMinorGrid, niceStep, seriesPoints, specView, tickText, toU, toUY } from './plot-scale.js';
@@ -49,6 +50,23 @@ const ITEM_ROLE = { background: 'spectrum', band: 'band', asymptote: 'asymptote'
 const LEFT_EM = 4.9;
 const BOTTOM_EM = 3.4;
 const GAP_EM = 0.9;
+/** Room left of a pane besides its widest y number, in em: the gap to the
+ *  axis, the axis title, and the gap between them. */
+const LEFT_BESIDE_EM = 2.4;
+
+/** About how wide a number is in the math font, in em: digits half an em,
+ *  a point or a dot narrower, a minus wider, a superscript at its size. */
+export function numberWidthEm(text) {
+  const glyph = (ch) => (/[.,·]/.test(ch) ? 0.3 : /[−-]/.test(ch) ? 0.78 : 0.5);
+  return mathRuns(text).reduce((sum, run) => sum + [...run.text].reduce((w, ch) => w + glyph(ch), 0) * (run.sub || run.super ? 0.68 : 1), 0);
+}
+
+/** The room left of a pane its y numbers need (`items` drawn), in px: at
+ *  least LEFT_EM, more for numbers wider than it holds. */
+function leftRoom(items, em) {
+  const widest = Math.max(0, ...items.filter((item) => item.role === 'number' && item.anchor === 'end').map((item) => numberWidthEm(item.text)));
+  return Math.max(LEFT_EM, widest + LEFT_BESIDE_EM) * em;
+}
 
 /**
  * Lay out `plot` (an analysis plot or a data plot, as a plot annotation
@@ -60,41 +78,58 @@ const GAP_EM = 0.9;
  */
 export function plotFigure(plot, { width = 480, height = 260, fontSize = 11, right } = {}) {
   const em = fontSize;
+  // Laid out once with the usual room left of each pane, then again with
+  // room for numbers wider than that (2.5·10^{-5}), clear of the y title.
+  const first = layOut(plot, { width, height, em, right });
+  const wider = first.lefts.some((left, c) => left > first.used[c] + 1e-9);
+  const { items, panes } = wider ? layOut(plot, { width, height, em, right, lefts: first.lefts }) : first;
+  return { width, height, items, panes, pane: panes[0].pane, ranges: panes[0].ranges, toPx: panes[0].toPx };
+}
+
+/** `plot` laid out (plotFigure's), each column's room left of its panes
+ *  `lefts` (px) or the usual. Returns `{ items, panes, used, lefts }`:
+ *  the room each column had, and the room its y numbers need. */
+function layOut(plot, { width, height, em, right, lefts: given = null }) {
   const grid = paneSpecs(plot);
   const items = [];
   const panes = [];
   if (grid.panes.length === 1) {
-    const pane = framePane(width, height, em, plot, right);
+    const left = given ? given[0] : LEFT_EM * em;
+    const pane = framePane(width, height, em, plot, right, left);
     const entry = grid.panes[0];
     panes.push({ ...drawPane(items, entry.spec, pane, em, plot.view || {}, { x: true, y: true, marks: true }), spec: entry.spec, cursors: entry.cursors });
     axisTitles(items, pane, em, { x: entry.spec.x.title ?? entry.spec.x.label ?? '', y: entry.spec.y.title ?? entry.spec.y.label ?? '' });
-  } else {
-    const { rows, cols, share, layout } = grid;
-    const edge = right ?? 0.9 * em;
-    const lefts = Array.from({ length: cols }, (_, c) => (share.y && c > 0 ? GAP_EM : LEFT_EM) * em);
-    const rights = Array.from({ length: cols }, (_, c) => (c === cols - 1 ? edge : share.y ? 0 : GAP_EM * em));
-    // A vertical marker's label takes a row above the top panes.
-    const tops = Array.from({ length: rows }, (_, r) => (r === 0 ? (cursorTitleRow(plot.cursors) ? 2.1 : 0.9) : share.x ? 0 : GAP_EM) * em);
-    const bottoms = Array.from({ length: rows }, (_, r) => (share.x && r < rows - 1 ? GAP_EM : BOTTOM_EM) * em);
-    const sum = (list, n = list.length) => list.slice(0, n).reduce((a, b) => a + b, 0);
-    const w = Math.max(10, (width - sum(lefts) - sum(rights)) / cols);
-    const h = Math.max(10, (height - sum(tops) - sum(bottoms)) / rows);
-    const zoomOf = (k) => {
-      const own = layout.panes[k].view || {};
-      const first = layout.panes[0].view || {};
-      return { ...(share.x ? (first.x ? { x: first.x } : {}) : own.x ? { x: own.x } : {}), ...(share.y ? (first.y ? { y: first.y } : {}) : own.y ? { y: own.y } : {}) };
-    };
-    grid.panes.forEach((entry, k) => {
-      const { row: r, col: c } = entry;
-      const pane = { x: sum(lefts, c + 1) + sum(rights, c) + c * w, y: sum(tops, r + 1) + sum(bottoms, r) + r * h, w, h };
-      panes.push({ ...drawPane(items, entry.spec, pane, em, zoomOf(k), { x: entry.x.numbers, y: entry.y.numbers, marks: entry.marks, under: !entry.x.numbers }), spec: entry.spec, cursors: entry.cursors });
-      // Axis titles where the numbers are: under the pane, left of it.
-      if (entry.x.numbers) items.push({ type: 'text', x: pane.x + pane.w / 2, y: pane.y + pane.h + 2.9 * em, text: entry.spec.x.title ?? entry.spec.x.label ?? '', anchor: 'middle', role: 'label' });
-      if (entry.y.numbers) items.push({ type: 'text', x: pane.x - (LEFT_EM - 1.05) * em, y: pane.y + pane.h / 2, text: entry.spec.y.title ?? entry.spec.y.label ?? '', anchor: 'middle', role: 'label', rotate: -90 });
-    });
+    return { items, panes, used: [left], lefts: [leftRoom(items, em)] };
   }
-  const first = panes[0];
-  return { width, height, items, panes, pane: first.pane, ranges: first.ranges, toPx: first.toPx };
+  const { rows, cols, share, layout } = grid;
+  const edge = right ?? 0.9 * em;
+  const lefts = Array.from({ length: cols }, (_, c) => (share.y && c > 0 ? GAP_EM * em : given ? given[c] : LEFT_EM * em));
+  const rights = Array.from({ length: cols }, (_, c) => (c === cols - 1 ? edge : share.y ? 0 : GAP_EM * em));
+  // A vertical marker's label takes a row above the top panes.
+  const tops = Array.from({ length: rows }, (_, r) => (r === 0 ? (cursorTitleRow(plot.cursors) ? 2.1 : 0.9) : share.x ? 0 : GAP_EM) * em);
+  const bottoms = Array.from({ length: rows }, (_, r) => (share.x && r < rows - 1 ? GAP_EM : BOTTOM_EM) * em);
+  const sum = (list, n = list.length) => list.slice(0, n).reduce((a, b) => a + b, 0);
+  const w = Math.max(10, (width - sum(lefts) - sum(rights)) / cols);
+  const h = Math.max(10, (height - sum(tops) - sum(bottoms)) / rows);
+  const zoomOf = (k) => {
+    const own = layout.panes[k].view || {};
+    const firstView = layout.panes[0].view || {};
+    return { ...(share.x ? (firstView.x ? { x: firstView.x } : {}) : own.x ? { x: own.x } : {}), ...(share.y ? (firstView.y ? { y: firstView.y } : {}) : own.y ? { y: own.y } : {}) };
+  };
+  // The room each column's y numbers need.
+  const needs = lefts.map((left) => left);
+  grid.panes.forEach((entry, k) => {
+    const { row: r, col: c } = entry;
+    const pane = { x: sum(lefts, c + 1) + sum(rights, c) + c * w, y: sum(tops, r + 1) + sum(bottoms, r) + r * h, w, h };
+    const own = [];
+    panes.push({ ...drawPane(own, entry.spec, pane, em, zoomOf(k), { x: entry.x.numbers, y: entry.y.numbers, marks: entry.marks, under: !entry.x.numbers }), spec: entry.spec, cursors: entry.cursors });
+    if (entry.y.numbers) needs[c] = Math.max(c > 0 && share.y ? 0 : needs[c], leftRoom(own, em));
+    items.push(...own);
+    // Axis titles where the numbers are: under the pane, left of it.
+    if (entry.x.numbers) items.push({ type: 'text', x: pane.x + pane.w / 2, y: pane.y + pane.h + 2.9 * em, text: entry.spec.x.title ?? entry.spec.x.label ?? '', anchor: 'middle', role: 'label' });
+    if (entry.y.numbers) items.push({ type: 'text', x: pane.x - lefts[c] + 1.05 * em, y: pane.y + pane.h / 2, text: entry.spec.y.title ?? entry.spec.y.label ?? '', anchor: 'middle', role: 'label', rotate: -90 });
+  });
+  return { items, panes, used: lefts, lefts: needs.map((need, c) => (share.y && c > 0 ? lefts[c] : need)) };
 }
 
 /**

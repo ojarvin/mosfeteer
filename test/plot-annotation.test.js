@@ -57,7 +57,7 @@ test('a plot whose range spans implausibly many decades is not kept', () => {
   assert.ok(normalizePlot({ ...plotData(), range: { low: -3, high: 9 } }));
 });
 
-import { plotFigure } from '../src/core/plot-figure.js';
+import { numberWidthEm, plotFigure } from '../src/core/plot-figure.js';
 import { plotSpec } from '../src/core/plot-spec.js';
 
 test('a plot annotated zoomed keeps its limits: saved, drawn at them, its curves cut to its pane', () => {
@@ -176,7 +176,7 @@ test('a lone curve has its line sample too; a note after the curves (an SNDR) ha
 });
 
 test('a data plot keeps its points to six digits, every one, and its axes as given', async () => {
-  const { MAX_DATA_POINTS } = await import('../src/core/model.js');
+  const { MAX_PLOT_POINTS } = await import('../src/core/model.js');
   const many = Array.from({ length: 10000 }, (_, i) => [i * 1e-9, i === 5000 ? 9 : Math.sin(i / 300)]);
   const plot = normalizePlot({
     kind: 'data', file: 'scope.csv', x: { label: 'Time (s)', scale: 'linear' }, y: { label: 'V', scale: 'bogus' },
@@ -192,7 +192,7 @@ test('a data plot keeps its points to six digits, every one, and its axes as giv
   // Every point kept as it is, the spike too.
   const kept = plot.traces[0].points;
   assert.equal(kept.length, 10000);
-  assert.ok(kept.length <= MAX_DATA_POINTS);
+  assert.ok(kept.length <= MAX_PLOT_POINTS);
   assert.deepEqual(kept[5000], [5e-6, 9]);
   assert.deepEqual(plot.view, { x: [0, 5e-6], y: [-1, 0] });
   // A log axis keeps only a positive view on it.
@@ -363,17 +363,51 @@ test('the lowest y number is left out when both axes number the plot\'s corner',
   assert.ok(stepNumbers[0] > step.ranges.y[0], `${stepNumbers} ${step.ranges.y}`);
 });
 
-test('a data plot past its points keeps every Nth of a trace, the same rows in traces of one length', async () => {
-  const { MAX_DATA_POINTS } = await import('../src/core/model.js');
-  const n = MAX_DATA_POINTS * 2 + 10;
+test('a data plot past its points keeps every Nth of each trace, the same rows in traces of one length', async () => {
+  const { MAX_PLOT_POINTS, leastEvery } = await import('../src/core/model.js');
+  // Two traces, each past the points the plot keeps in all.
+  const n = MAX_PLOT_POINTS + 10;
   const trace = (f) => ({ points: Array.from({ length: n }, (_, i) => [i, f(i)]) });
   const plot = normalizePlot({ kind: 'data', every: 4, traces: [trace((i) => i % 7), trace((i) => -i)] });
   const rows = plot.traces.map((t) => t.points.map(([x]) => x));
   assert.equal(rows[0].length, Math.ceil(n / 3));
+  assert.ok(rows[0].length + rows[1].length <= MAX_PLOT_POINTS);
   assert.deepEqual(rows[0].slice(0, 3), [0, 3, 6]);
+  // One trace may keep them all; many share them.
+  assert.equal(leastEvery([MAX_PLOT_POINTS]), 1);
+  assert.equal(leastEvery([MAX_PLOT_POINTS / 2, MAX_PLOT_POINTS / 2 + 1]), 2);
+  assert.equal(leastEvery(Array(16).fill(10000)), 1);
   assert.deepEqual(rows[1], rows[0]);
   assert.equal(plot.every, 4);
   assert.equal(normalizePlot({ kind: 'data', every: 1, traces: [trace((i) => i)] }).every, undefined);
   // Read again, it stays as it is.
   assert.deepEqual(normalizePlot(plot), plot);
+});
+
+test('a y axis of wide numbers (2.5·10^-5) takes the room they need, its title clear of them, in one pane or several', () => {
+  const em = 11;
+  const points = Array.from({ length: 20 }, (_, i) => [i, Math.sin(i / 3) * 2.5e-5]);
+  const clear = (figure) => {
+    const titles = figure.items.filter((item) => item.role === 'label' && item.rotate === -90);
+    assert.ok(titles.length >= 1);
+    for (const title of titles) {
+      // The numbers left of the same pane as the title.
+      const numbers = figure.items.filter((item) => item.role === 'number' && item.anchor === 'end' && item.x > title.x && item.x < title.x + 12 * em);
+      assert.ok(numbers.length > 2);
+      const left = Math.min(...numbers.map((item) => item.x - numberWidthEm(item.text) * em));
+      assert.ok(title.x + 0.6 * em < left, `title at ${title.x}, numbers from ${left}`);
+    }
+  };
+  const one = normalizePlot({ kind: 'data', x: { label: 't' }, y: { label: 'V' }, traces: [{ label: 'a', points }] });
+  const figure = plotFigure(one, { width: 480, height: 260, fontSize: em });
+  clear(figure);
+  // Numbers that fit leave the usual room.
+  const small = plotFigure(normalizePlot({ kind: 'data', x: { label: 't' }, y: { label: 'V' }, traces: [{ label: 'a', points: points.map(([x, y]) => [x, y * 1e5]) }] }), { width: 480, height: 260, fontSize: em });
+  assert.equal(small.pane.x, 4.9 * em);
+  assert.ok(figure.pane.x > small.pane.x);
+  const two = normalizePlot({ kind: 'data', x: { label: 't' }, y: { label: 'V' }, traces: [{ label: 'a', points }, { label: 'b', points: points.map(([x, y]) => [x, -2 * y]) }],
+    panes: [{ row: 0, col: 0 }, { row: 0, col: 1, traces: [1], x: { label: 't' }, y: { label: 'W' } }] });
+  clear(plotFigure(two, { width: 720, height: 260, fontSize: em }));
+  assert.equal(numberWidthEm('10'), 1);
+  assert.ok(numberWidthEm('2.5·10^{-5}') > 3);
 });

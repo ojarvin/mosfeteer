@@ -10,13 +10,17 @@
 import { TRACE_COLORS } from './analysis/signal-flow.js';
 import { chooseFigure, newFigureId, placeFigure, settlePlaced } from './figures.js';
 import { GRID, snap } from './grid.js';
-import { MAX_DATA_POINTS, MAX_PLOT_EXTRA, PLOT_LEGEND_ROLE, PLOT_LEGEND_SAMPLE_ROOM, normalizePlot, plotLegendCurves } from './model.js';
+import { MAX_PLOT_EXTRA, MAX_PLOT_POINTS, PLOT_LEGEND_ROLE, PLOT_LEGEND_SAMPLE_ROOM, leastEvery, normalizePlot, plotLegendCurves } from './model.js';
 import { COLOR_PALETTE, colorToken } from './style.js';
-import { MAX_DATA_TRACES, readTable, tableTraces } from './csv-data.js';
+import { MAX_DATA_TRACES, columnX, readTable, tableTraces } from './csv-data.js';
 import { remapCursorTraces } from './plot-cursors.js';
 import { TRACE_DRAWS, expressionPoints, normalizeExpr } from './expression-trace.js';
 import { ownTraceCount } from './plot-spec.js';
-import { gridSize, hasPanes, paneLayout, placeTrace, remapPaneTraces, traceIdCount, withPaneLayout } from './plot-panes.js';
+import { gridSize, hasPanes, paneLayout, placeTrace, remapPaneTraces, swapPanes, traceIdCount, withPaneLayout } from './plot-panes.js';
+
+/** The colors a plot's traces take in turn: the analyses' eight, then
+ *  eight more of the palette, one for each trace a plot draws. */
+export const DATA_TRACE_COLORS = Object.freeze([...TRACE_COLORS, ...['crimson', 'indigo', 'cyan', 'magenta', 'green', 'blue', 'lime', 'slate'].map((token) => COLOR_PALETTE[token])]);
 
 /** A new plot's box on the drawing, in cells. */
 export const PLOT_BOX = { w: 20, h: 12 };
@@ -41,19 +45,21 @@ export function expressionTrace(expr, { label = null, draw = null } = {}) {
 
 /** A new plot of expressions' traces (`traces`, expressionTrace's), x named `x`. */
 export function expressionPlot(traces, { x = 't', y = '' } = {}) {
-  return normalizePlot({ kind: 'data', x: { label: x, scale: 'linear' }, y: { label: y, scale: 'linear' }, traces: traces.map((trace, i) => ({ color: TRACE_COLORS[i % TRACE_COLORS.length], ...trace })) });
+  return normalizePlot({ kind: 'data', x: { label: x, scale: 'linear' }, y: { label: y, scale: 'linear' }, traces: traces.map((trace, i) => ({ color: DATA_TRACE_COLORS[i % DATA_TRACE_COLORS.length], ...trace })) });
 }
 
-/** The plot `table`'s columns `y` against `x` make (null when they make no
- *  trace of two points), its axes named after the columns: one trace's own
- *  name on y, or none for several, which the legend names. */
-export function dataPlot(table, { x = table.x, y = table.y, file = '', scale = table.scale, every = 1 } = {}) {
-  const traces = tableTraces(table, x, y, { every }).map((trace, i) => ({ ...trace, color: TRACE_COLORS[i % TRACE_COLORS.length] }));
+/** The plot `table`'s columns `y` against the x columns `xs` make (null
+ *  when they make no trace of two points; csv-data.js tableTraces), its
+ *  axes named after the columns: x after the first x column, y after one
+ *  trace's own name, or none for several, which the legend names. */
+export function dataPlot(table, { xs = table.xs, y = table.y, file = '', scale = table.scale, every = 1 } = {}) {
+  const traces = tableTraces(table, xs, y, { every }).map((trace, i) => ({ ...trace, color: DATA_TRACE_COLORS[i % DATA_TRACE_COLORS.length] }));
+  const first = columnX(xs, Math.min(...y));
   return normalizePlot({
     kind: 'data',
     file,
     every,
-    x: { label: x === null || x === undefined ? 'Row' : table.names[x], scale: scale?.x || 'linear' },
+    x: { label: first === null ? 'Row' : table.names[first], scale: scale?.x || 'linear' },
     y: { label: traces.length === 1 ? traces[0].label : '', scale: scale?.y || 'linear' },
     traces,
   });
@@ -73,18 +79,28 @@ export function columnIndex(table, name) {
   throw new Error(`no column "${text}" (columns: ${table.names.map((n, i) => `${i + 1} ${n}`).join(', ')})`);
 }
 
+/** The least N whose every Nth row of a file of `rows` data rows keeps
+ *  `traces` traces in a plot's points (model.js MAX_PLOT_POINTS), beside
+ *  the `kept` points the plot has already. */
+export function leastEveryFor(rows, traces, kept = 0) {
+  return leastEvery(Array.from({ length: Math.max(1, traces) }, () => rows), Math.max(1, MAX_PLOT_POINTS - kept));
+}
+
 /** Read `text` as `options` say (csv-data.js readTable, columns by number
- *  or name) and make its plot. Throws when there is nothing to plot. */
+ *  or name: `x` one or several, comma-separated, each y read against the
+ *  nearest before it) and make its plot. Throws when there is nothing to
+ *  plot. */
 export function dataPlotFromText(text, { file = '', x, y, xscale, yscale, every = 1, ...read } = {}) {
   const table = readTable(text, read);
   const rows = table.rows.length - table.skip;
   if (!(Number.isInteger(every) && every >= 1)) throw new Error('--every is a whole number of rows, 1 or more');
-  if (Math.ceil(rows / every) > MAX_DATA_POINTS) throw new Error(`the file has ${rows} rows and a trace keeps ${MAX_DATA_POINTS} points: read one row in ${Math.ceil(rows / MAX_DATA_POINTS)} or fewer (--every ${Math.ceil(rows / MAX_DATA_POINTS)})`);
-  const xi = x === undefined ? table.x : columnIndex(table, x);
-  const yi = y === undefined ? table.y.filter((c) => c !== xi) : String(y).split(',').map((name) => columnIndex(table, name));
+  const xs = x === undefined ? table.xs : String(x).split(',').map((name) => columnIndex(table, name)).filter((c) => c !== null);
+  const yi = y === undefined ? table.y.filter((c) => !xs.includes(c)) : String(y).split(',').map((name) => columnIndex(table, name));
   if (!yi.length) throw new Error('no column of numbers to plot');
   if (yi.length > MAX_DATA_TRACES) throw new Error(`at most ${MAX_DATA_TRACES} traces`);
-  const plot = dataPlot(table, { x: xi, y: yi, file, every, scale: { x: xscale || table.scale.x, y: yscale || table.scale.y } });
+  const least = leastEveryFor(rows, yi.length);
+  if (every < least) throw new Error(`the file has ${rows} rows and a plot keeps ${MAX_PLOT_POINTS} points in all: read one row in ${least} or fewer (--every ${least})`);
+  const plot = dataPlot(table, { xs, y: yi, file, every, scale: { x: xscale || table.scale.x, y: yscale || table.scale.y } });
   if (!plot) throw new Error('the columns have no two rows of numbers to plot');
   return plot;
 }
@@ -265,6 +281,20 @@ export function placePlotTrace(box, id, target, side = 'into') {
   const trace = id < ownTraceCount(plot) ? (plot.traces || [])[id] : plot.extra[id - ownTraceCount(plot)];
   const label = plot.kind === 'data' ? trace?.label || '' : null;
   const next = normalizePlot(withPaneLayout(plot, placeTrace(layout, id, target, side, { yLabel: label }).layout));
+  if (JSON.stringify(next) === JSON.stringify(plot)) return false;
+  box.plot = next;
+  return true;
+}
+
+/** Swap panes `a` and `b` (from 0, in reading order) of a plot: each
+ *  takes the other's place with its traces, axes, zoom, and markers.
+ *  Returns whether anything changed. */
+export function swapPlotPanes(box, a, b) {
+  const plot = box?.plot;
+  if (!takesFileTraces(box)) throw new Error(`"${box?.id}" has no panes`);
+  const layout = paneLayout(plot);
+  if (layout.panes.length < 2) throw new Error('the plot has one pane: move a trace to a pane of its own first');
+  const next = normalizePlot(withPaneLayout(plot, swapPanes(layout, a, b).layout));
   if (JSON.stringify(next) === JSON.stringify(plot)) return false;
   box.plot = next;
   return true;
@@ -516,10 +546,14 @@ export function appendPlotTraces(circuit, box, traces, { file = '' } = {}) {
   if (own.traces.length + traces.length > own.max) throw new Error(`a plot takes at most ${own.max} traces ${own.key === 'extra' ? 'from files ' : ''}(it has ${own.traces.length})`);
   const used = new Set([...(plot.traces || []), ...own.traces].map((t) => t.color).concat(plot.color || []));
   const added = traces.map((trace) => {
-    const color = trace.color || TRACE_COLORS.find((c) => !used.has(c)) || TRACE_COLORS[0];
+    const color = trace.color || DATA_TRACE_COLORS.find((c) => !used.has(c)) || DATA_TRACE_COLORS[0];
     used.add(color);
     return { label: trace.label, color, points: trace.points, ...(trace.expr ? { expr: trace.expr } : {}), ...(trace.draw ? { draw: trace.draw } : {}) };
   });
+  // Never thinned to fit: the plot's points and the new ones together.
+  const kept = own.traces.reduce((sum, t) => sum + t.points.length, 0);
+  const adding = added.reduce((sum, t) => sum + t.points.length, 0);
+  if (kept + adding > MAX_PLOT_POINTS) throw new Error(`a plot keeps ${MAX_PLOT_POINTS} points in all: it has ${kept}, and these add ${adding}`);
   const next = normalizePlot({ ...plot, ...(own.key === 'traces' ? { file: joinFiles(plot.file, file) } : {}), [own.key]: [...own.traces, ...added] });
   if (!next || (next[own.key] || []).length !== own.traces.length + added.length) throw new Error('a trace to add has no two points to plot');
   const legend = circuit.plotLegend(box);

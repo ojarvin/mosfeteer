@@ -14,11 +14,10 @@
  */
 
 import { element as el } from './dom.js';
-import { MAX_DATA_TRACES, SUGGESTED_POINTS, readTable, suggestedEvery, tableTraces } from '../core/csv-data.js';
-import { TRACE_COLORS } from '../core/analysis/signal-flow.js';
-import { appendPlotTraces, expressionPlot, expressionTrace, fileUnits, inPlotUnits, movePlotTrace, placeDataPlot, removePlotTrace, replaceDataPlotTraces, setDataPlotAxis, setPlotCurveColors, setPlotCursors, setPlotLayout, setPlotTrace, setPlotTracesShown, setDataPlotView, takesFileTraces } from '../core/data-plot.js';
+import { MAX_DATA_TRACES, SUGGESTED_POINTS, columnX, readTable, suggestedEvery, tableTraces } from '../core/csv-data.js';
+import { DATA_TRACE_COLORS, appendPlotTraces, expressionPlot, expressionTrace, fileUnits, inPlotUnits, movePlotTrace, placeDataPlot, removePlotTrace, replaceDataPlotTraces, setDataPlotAxis, setPlotCurveColors, setPlotCursors, setPlotLayout, setPlotTrace, setPlotTracesShown, setDataPlotView, takesFileTraces, leastEveryFor } from '../core/data-plot.js';
 import { texToMathML } from '../core/render.js';
-import { MAX_DATA_POINTS, MAX_PLOT_EXTRA, normalizePlot } from '../core/model.js';
+import { MAX_PLOT_EXTRA, MAX_PLOT_POINTS, normalizePlot } from '../core/model.js';
 import { COLOR_PALETTE } from '../core/style.js';
 import { ownTraceCount, paneSpecs, plotSpec } from '../core/plot-spec.js';
 import { MAX_CURSOR_LABEL, MAX_PLOT_CURSORS, cursorCurves, cursorNumber, cursorReadings, cursorValue } from '../core/plot-cursors.js';
@@ -26,10 +25,11 @@ import { plainTex } from '../core/bode-figure.js';
 import { createPaneGrid } from './plot-pane-grid.js';
 import { expressionPoints, normalizeExpr } from '../core/expression-trace.js';
 import { calculate } from '../core/calculator.js';
-import { compactLayout, paneLayout, paneOfTrace, placeTrace, remapCursorPanes, withPaneLayout } from '../core/plot-panes.js';
+import { compactLayout, paneBeside, paneLayout, paneOfTrace, placeTrace, remapCursorPanes, swapPanes, withPaneLayout } from '../core/plot-panes.js';
 import { editor } from './editor-state.js';
 import { logLine } from './status-bar-ui.js';
 import { canvasEl } from './elements.js';
+import { clientToWorld } from './canvas-view.js';
 import { afterRender, alignLabelColumn, commit, onDocumentShown, render, setLabelSelection, setSelection } from './main.js';
 import { PLACE, floatingWindow } from './floating-window.js';
 import { sweepPlotEditor } from './sweep-plot.js';
@@ -40,23 +40,47 @@ const MAX_FILE_BYTES = 50 * 1024 * 1024;
 const PREVIEW_ROWS = 8;
 const SEPARATORS = [[',', 'Comma'], [';', 'Semicolon'], ['\t', 'Tab'], [' ', 'Spaces']];
 
-/** Ask for a file, then open the dialog on it; `target` a data plot to
- *  read it into, `mode` 'add' to add its traces there rather than replace
- *  them. */
+/** The files a data plot reads, by name. */
+const DATA_FILE = /\.(csv|tsv|txt|dat|prn)$/i;
+
+/** Open the dialog on `file`: `target` a data plot to read it into,
+ *  `mode` 'add' to add its traces there rather than replace them. */
+async function readDataFile(file, target = null, mode = 'replace') {
+  if (file.size > MAX_FILE_BYTES) {
+    logLine(`${file.name} is ${Math.round(file.size / 1e6)} MB; a data plot reads up to ${MAX_FILE_BYTES / 1e6} MB`, 'error');
+    return;
+  }
+  openDataPlotDialog(await file.text(), file.name, target, { mode });
+}
+
+/** Ask for a file, then open the dialog on it (readDataFile's `target` and `mode`). */
 export function chooseDataFile(target = null, mode = 'replace') {
   const input = el('input', { type: 'file', accept: '.csv,.tsv,.txt,.dat,.prn,text/csv,text/plain', hidden: true });
-  input.addEventListener('change', async () => {
+  input.addEventListener('change', () => {
     const file = input.files?.[0];
     input.remove();
-    if (!file) return;
-    if (file.size > MAX_FILE_BYTES) {
-      logLine(`${file.name} is ${Math.round(file.size / 1e6)} MB; a data plot reads up to ${MAX_FILE_BYTES / 1e6} MB`, 'error');
-      return;
-    }
-    openDataPlotDialog(await file.text(), file.name, target, { mode });
+    if (file) void readDataFile(file, target, mode);
   }, { once: true });
   document.body.append(input);
   input.click();
+}
+
+/** A data file dropped on the drawing: a new plot's dialog, or dropped on
+ *  a plot that takes traces from files, its traces added to that plot. */
+function dropDataFile(ev) {
+  const files = [...(ev.dataTransfer?.files || [])].filter((file) => DATA_FILE.test(file.name));
+  if (!files.length || document.querySelector('dialog[open]')) return;
+  ev.preventDefault();
+  ev.stopPropagation();
+  const at = clientToWorld(ev.clientX, ev.clientY);
+  const onto = [...editor.circuit.labels.values()].find((label) => {
+    if (!takesFileTraces(label)) return false;
+    const box = label.bbox();
+    return at.x >= box.x && at.x <= box.x + box.w && at.y >= box.y && at.y <= box.y + box.h;
+  }) || null;
+  if (files.length > 1) logLine(`reading ${files[0].name}: drop one file at a time`);
+  settingsOpen?.close();
+  void readDataFile(files[0], onto, 'add');
 }
 
 const SCALES = [['linear', 'Linear'], ['log', 'Log']];
@@ -141,7 +165,7 @@ function plotEditor(draft, { onRemove = null, onAxis = () => {}, onMove = null, 
   draft.panes ||= [{ row: 0, col: 0, ...(base ? {} : { x: draft.x, y: draft.y }) }];
   draft.share ||= { x: false, y: false };
   draft.fixed ||= [];
-  const grid = createPaneGrid({ height: 260, className: 'data-plot-view', onCursors: (next) => { draft.cursors = next; show(); refreshCursors(); } });
+  const grid = createPaneGrid({ height: 260, className: 'data-plot-view', onCursors: (next) => { draft.cursors = next; show(); refreshCursors(); }, onSwap: (a, b) => swap(a, b) });
   const shown = () => draft.traces.filter((t) => !t.removed);
   const traces = () => shown().map(({ label, color, points, draw, expr }) => ({ label, color, points, ...(draw && draw !== 'line' ? { draw } : {}), ...(expr ? { expr } : {}) }));
   // The trace picked in the list (click it): Alt+arrows move it between subplots.
@@ -188,6 +212,8 @@ function plotEditor(draft, { onRemove = null, onAxis = () => {}, onMove = null, 
   const bare = () => normalizePlot(withPaneLayout(raw(), layoutNow()));
   const show = ({ keepZoom = true } = {}) => {
     relayout(layoutNow());
+    // Panes gone (a trace taken off) or come: their axis fields with them.
+    if (axesDrawn !== draft.panes.length) drawAxes();
     const zooms = keepZoom ? grid.zooms() : [];
     const plot = bare();
     const panes = plot ? paneSpecs(plot) : null;
@@ -199,6 +225,12 @@ function plotEditor(draft, { onRemove = null, onAxis = () => {}, onMove = null, 
     for (const axis of ['x', 'y']) shareRow.querySelector(`[data-share="${axis}"]`).checked = !!draft.share[axis];
   };
   const axes = el('div', { class: 'data-plot-columns' });
+  // How many panes the axis fields were drawn for.
+  let axesDrawn = 0;
+  const drawAxes = () => {
+    axesDrawn = draft.panes.length;
+    axes.replaceChildren(...(base ? [] : draft.panes.length > 1 ? [paneAxes()] : [axisFields('x'), axisFields('y')]));
+  };
   // A trace's handle: dragged to a pane, or to a side of one.
   const grip = (trace, name) => el('button', { type: 'button', class: 'data-plot-trace-grip', text: '⠿', title: 'Drag to a subplot (Alt+arrows)', 'aria-label': `Drag ${name} to a subplot`,
     onpointerdown: (ev) => dragTrace(ev, trace, name) });
@@ -275,6 +307,14 @@ function plotEditor(draft, { onRemove = null, onAxis = () => {}, onMove = null, 
       el('select', { 'data-axis-scale': axis, onchange: (ev) => { draft[axis].scale = ev.target.value; onAxis(axis); show({ keepZoom: false }); } },
         SCALES.map(([v, t]) => el('option', { value: v, text: t, selected: draft[axis].scale === v })))]),
   ]);
+  /** Pane k's axis edited: the pane the draft has now (each show makes
+   *  them anew), the first pane's the plot's own. */
+  const setPaneAxis = (k, axis, change, options) => {
+    const pane = draft.panes[k];
+    pane[axis] = { ...pane[axis], ...change };
+    if (k === 0) { draft[axis] = pane[axis]; onAxis(axis); }
+    show(options);
+  };
   // Several panes: a row of axes each, a shared axis's on the first only.
   const paneAxes = () => el('div', { class: 'data-plot-pane-axes', role: 'group', 'aria-label': 'Subplot axes' }, [
     el('span'), el('span', { class: 'data-plot-pane-head', text: 'X name' }), el('span', { class: 'data-plot-pane-head', text: 'X scale' }), el('span', { class: 'data-plot-pane-head', text: 'Y name' }), el('span', { class: 'data-plot-pane-head', text: 'Y scale' }),
@@ -282,9 +322,9 @@ function plotEditor(draft, { onRemove = null, onAxis = () => {}, onMove = null, 
       el('span', { class: 'data-plot-pane-name', text: `Subplot ${k + 1}` }),
       ...['x', 'y'].flatMap((axis) => (draft.share[axis] && k > 0 ? [el('span', { class: 'field-hint', text: 'shared' }), el('span')] : [
         el('input', { type: 'text', value: pane[axis].label, 'data-axis-label': axis, 'data-pane': String(k), 'aria-label': `Subplot ${k + 1} ${axis} axis name`, spellcheck: 'false',
-          oninput: (ev) => { pane[axis] = { ...pane[axis], label: ev.target.value }; if (k === 0) { draft[axis] = pane[axis]; onAxis(axis); } show(); } }),
+          oninput: (ev) => setPaneAxis(k, axis, { label: ev.target.value }) }),
         el('select', { 'data-axis-scale': axis, 'data-pane': String(k), 'aria-label': `Subplot ${k + 1} ${axis} axis scale`,
-          onchange: (ev) => { pane[axis] = { ...pane[axis], scale: ev.target.value }; if (k === 0) { draft[axis] = pane[axis]; onAxis(axis); } show({ keepZoom: false }); } },
+          onchange: (ev) => setPaneAxis(k, axis, { scale: ev.target.value }, { keepZoom: false }) },
         SCALES.map(([v, t]) => el('option', { value: v, text: t, selected: pane[axis].scale === v }))),
       ])),
     ]),
@@ -296,7 +336,8 @@ function plotEditor(draft, { onRemove = null, onAxis = () => {}, onMove = null, 
   const refresh = () => {
     const refocus = keepFocus();
     rowOf.clear();
-    axes.replaceChildren(...(base ? [] : draft.panes.length > 1 ? [paneAxes()] : [axisFields('x'), axisFields('y')]));
+    relayout(layoutNow());
+    drawAxes();
     drawCurves();
     const left = shown().length + (base ? 1 : 0);
     const visible = shown();
@@ -388,6 +429,34 @@ function plotEditor(draft, { onRemove = null, onAxis = () => {}, onMove = null, 
     }
     refresh();
     show({ keepZoom: false });
+    return true;
+  }
+  /** Panes `a` and `b` trade places, each with its traces, axes, and zoom. */
+  function swap(a, b) {
+    const zooms = grid.zooms();
+    let order;
+    try {
+      const swapped = swapPanes(layoutNow(), a, b);
+      order = swapped.order;
+      relayout(swapped.layout);
+    } catch (error) {
+      logLine(error.message, 'error');
+      return;
+    }
+    refresh();
+    show({ keepZoom: false });
+    const moved = [];
+    zooms.forEach((zoom, k) => { if (order[k] >= 0) moved[order[k]] = zoom; });
+    if (moved.some(Boolean)) grid.zoomTo(moved);
+  }
+  /** The picked trace's pane swapped with the one beside it on `side`
+   *  (Alt+Shift+arrows). Returns whether a trace was picked. */
+  function swapPicked(side) {
+    if (!picked || picked.removed || !members().some(([t]) => t === picked)) return false;
+    const k = picked.pane || 0;
+    const there = paneBeside(layoutNow(), k, side);
+    if (there < 0) logLine(`no subplot ${side === 'left' || side === 'right' ? `to the ${side}` : side}`, 'error');
+    else swap(k, there);
     return true;
   }
   /** A trace dragged by its handle: shaded where it would go, moved there when let go. */
@@ -483,7 +552,7 @@ function plotEditor(draft, { onRemove = null, onAxis = () => {}, onMove = null, 
     const side = ev.altKey && !ev.ctrlKey && !ev.metaKey && { ArrowUp: 'above', ArrowDown: 'below', ArrowLeft: 'left', ArrowRight: 'right' }[ev.key];
     if (side) {
       ev.preventDefault();
-      if (!movePicked(side)) logLine('click a trace in the list first', 'error');
+      if (!(ev.shiftKey ? swapPicked(side) : movePicked(side))) logLine('click a trace in the list first', 'error');
       return;
     }
     if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.target.closest?.('input[type=text], input[type=number], textarea, select')) return;
@@ -500,7 +569,7 @@ function plotEditor(draft, { onRemove = null, onAxis = () => {}, onMove = null, 
   };
   refresh();
   return {
-    parts: [grid.el, shareRow, el('p', { class: 'field-hint', text: 'Drag pans, right-drag zooms to a box, the wheel zooms, double-click fits. The plot on the drawing keeps this zoom. A trace lower in the list draws on top. Drag a trace by ⠿ to a side of a subplot for a subplot of its own, or onto one to move it there; or click it and press Alt+arrows.' }), axes, ...(curveList ? [curveList] : []), traceList, markerBar, cursorList],
+    parts: [grid.el, shareRow, el('p', { class: 'field-hint', text: 'Drag pans, right-drag zooms to a box, the wheel zooms, double-click fits. The plot on the drawing keeps this zoom. A trace lower in the list draws on top. Drag a trace by ⠿ to a side of a subplot for a subplot of its own, or onto one to move it there; or click it and press Alt+arrows. Drag a subplot\'s number onto another to swap them (Alt+Shift+arrows).' }), axes, ...(curveList ? [curveList] : []), traceList, markerBar, cursorList],
     show: (options) => { show(options); refreshCursors(); },
     refresh,
     key,
@@ -517,7 +586,7 @@ function plotEditor(draft, { onRemove = null, onAxis = () => {}, onMove = null, 
       const range = xs.length ? [Math.min(...xs), Math.max(...xs)] : [0, 1];
       const expr = normalizeExpr({ text: 'sin(2pi x)', from: range[0], to: range[1] }) || normalizeExpr({ text: 'sin(2pi x)', from: 0, to: 1 });
       const taken = new Set([...shown(), ...(draft.curves || [])].map((t) => t.color));
-      const trace = { label: 'sin(2pi x)', color: TRACE_COLORS.find((c) => !taken.has(c)) || TRACE_COLORS[0], points: expressionPoints(expr), expr, removed: false, column: `expr${Date.now()}` };
+      const trace = { label: 'sin(2pi x)', color: DATA_TRACE_COLORS.find((c) => !taken.has(c)) || DATA_TRACE_COLORS[0], points: expressionPoints(expr), expr, removed: false, column: `expr${Date.now()}` };
       draft.traces.push(trace);
       picked = trace;
       refresh();
@@ -612,22 +681,28 @@ export function openDataPlotDialog(text, name, target = null, { mode = 'replace'
   const units = { x: unitChoices.x[0]?.key || null, y: unitChoices.y[0]?.key || null };
   // The plot's own traces, when adding to it.
   const own = adding ? editedTraces(target.plot) : [];
-  const room = () => (analysis ? MAX_PLOT_EXTRA : MAX_DATA_TRACES) - own.filter((t) => !t.removed).length;
+  const most = analysis ? MAX_PLOT_EXTRA : MAX_DATA_TRACES;
+  const room = () => most - own.filter((t) => !t.removed).length;
   let options = {};
   let table = readTable(text);
-  let x = table.x;
+  // The x columns (none: the row number), each y read against the nearest before it.
+  let xs = [...table.xs];
   let y = table.y.slice(0, room());
-  // One row in `every`: every row unless asked, or unless a trace could
-  // not keep them all; read again, as the plot was read.
   const dataRows = () => table.rows.length - table.skip;
-  const leastEvery = () => Math.max(1, Math.ceil(dataRows() / MAX_DATA_POINTS));
-  let every = Math.max(leastEvery(), target?.plot?.kind === 'data' && !adding ? target.plot.every || 1 : 1);
+  // The plot's own points, kept beside the file's.
+  const keptPoints = () => own.filter((t) => !t.removed).reduce((sum, t) => sum + t.points.length, 0);
+  const leastEvery = () => leastEveryFor(dataRows(), y.length, keptPoints());
+  // One row in `asked`: every row unless asked (read again, as the plot
+  // was read), but at least the N that keeps the points a plot keeps.
+  let asked = target?.plot?.kind === 'data' && !adding ? target.plot.every || 1 : 1;
+  const every = () => Math.max(asked, leastEvery());
   // What was edited by hand stays when the columns change.
   const edited = { x: false, y: false };
   const draft = { x: { label: '', scale: table.scale.x }, y: { label: '', scale: table.scale.y }, traces: [] };
   const form = el('div', { class: 'data-plot-form' });
   const preview = el('div', { class: 'data-plot-table', role: 'region', 'aria-label': 'The first rows', tabindex: '0' });
-  const columns = el('div', { class: 'data-plot-columns' });
+  const columns = el('div', { class: 'data-plot-pick' });
+  const everyBox = el('div', { class: 'data-plot-every' });
   const status = el('p', { class: 'field-hint', 'aria-live': 'polite' });
   const place = el('button', { type: 'button', class: 'primary-action', text: adding ? 'Add to plot' : target ? 'Read into plot' : 'Place' });
   // Read into a plot, it starts from that plot's axes, panes, and zoom.
@@ -654,18 +729,19 @@ export function openDataPlotDialog(text, name, target = null, { mode = 'replace'
   function update() {
     const before = new Map(draft.traces.filter((t) => t.index === undefined).map((t) => [t.column, t]));
     const added = y.map((column) => {
-      let [trace] = tableTraces(table, x, [column], { every });
+      let [trace] = tableTraces(table, xs, [column], { every: every() });
       if (trace && analysis) [trace] = inPlotUnits(target.plot, [trace], units);
       if (!trace || trace.points.length < 2) return null;
+      // A trace read again keeps its name, color, look, and subplot.
       const old = before.get(column);
-      return { column, points: trace.points, label: old ? old.label : trace.label, color: old ? old.color : null };
+      return { column, points: trace.points, label: old ? old.label : trace.label, color: old ? old.color : null, ...(old?.draw ? { draw: old.draw } : {}), ...(old?.pane !== undefined ? { pane: old.pane } : {}) };
     }).filter(Boolean);
     // Clear of the colors the plot uses: an analysis plot's own curves' too.
     const theirs = analysis ? [...(target.plot.traces || []).map((t) => t.color), target.plot.color] : [];
     const taken = new Set([...theirs, ...[...own, ...added].filter((t) => !t.removed).map((t) => t.color)].filter(Boolean));
     for (const trace of added) {
       if (trace.color) continue;
-      trace.color = TRACE_COLORS.find((c) => !taken.has(c)) || TRACE_COLORS[0];
+      trace.color = DATA_TRACE_COLORS.find((c) => !taken.has(c)) || DATA_TRACE_COLORS[0];
       taken.add(trace.color);
     }
     // In the order the list was left in; a new column's trace goes last.
@@ -673,20 +749,24 @@ export function openDataPlotDialog(text, name, target = null, { mode = 'replace'
     const rank = new Map(draft.traces.map((t, i) => [key(t), i]));
     draft.traces = [...own, ...added].map((t, i) => [t, rank.has(key(t)) ? rank.get(key(t)) : Infinity, i])
       .sort((a, b) => a[1] - b[1] || a[2] - b[2]).map(([t]) => t);
-    if (!edited.x) draft.x.label = x === null ? 'Row' : table.names[x];
+    if (!edited.x) {
+      const first = columnX(xs, y.length ? Math.min(...y) : Infinity);
+      draft.x.label = first === null ? 'Row' : table.names[first];
+    }
     if (!edited.y) draft.y.label = added.length === 1 ? added[0].label : '';
     drawColumns();
+    everyBox.replaceChildren(...everyField());
     plotEdit.refresh();
     plotEdit.show();
     const plot = plotEdit.plot();
     place.disabled = !plot;
     if (!plot) {
-      status.textContent = table.numeric.length ? 'Choose a column with two rows of numbers or more.' : 'No column of numbers: check the separator and the rows before the data.';
+      status.textContent = !table.numeric.length ? 'No column of numbers: check the separator and the rows before the data.' : y.length ? 'No trace of two points or more: check the X columns.' : 'Tick a Y column to plot.';
       return;
     }
     // The file's own traces: a plot added to has its others already.
     const points = added.reduce((sum, trace) => sum + trace.points.length, 0);
-    status.textContent = `${added.length} trace${added.length === 1 ? '' : 's'} from ${name}, ${points} points from ${dataRows()} rows${every > 1 ? `, one row in ${every}` : ''}.`;
+    status.textContent = `${added.length} trace${added.length === 1 ? '' : 's'} from ${name}, ${points} points from ${dataRows()} rows${every() > 1 ? `, one row in ${every()}` : ''}.`;
   }
 
   const reread = (change) => {
@@ -694,9 +774,8 @@ export function openDataPlotDialog(text, name, target = null, { mode = 'replace'
     const before = table;
     table = readTable(text, options);
     // A new reading of the columns starts their choice over.
-    every = Math.max(every, leastEvery());
     if (before.names.length !== table.names.length || before.skip !== table.skip) {
-      x = table.x;
+      xs = [...table.xs];
       y = table.y.slice(0, room());
       draft.traces = own;
       if (!edited.x) draft.x.scale = table.scale.x;
@@ -718,7 +797,7 @@ export function openDataPlotDialog(text, name, target = null, { mode = 'replace'
         el('input', { type: 'checkbox', checked: table.header, disabled: !table.skip, onchange: (ev) => reread({ header: ev.target.checked }) }),
         ' The last of them names the columns',
       ]),
-      everyField(),
+      everyBox,
     );
     const first = Math.max(0, table.skip - 3);
     const rows = table.rows.slice(first, table.skip + PREVIEW_ROWS);
@@ -730,54 +809,91 @@ export function openDataPlotDialog(text, name, target = null, { mode = 'replace'
     ]));
   }
 
-  /** Every Nth row: 1 reads them all. A file past the points a trace
+  /** Every Nth row: 1 reads them all. A file past the points a plot
    *  keeps takes one N at least; a large one is offered the N that keeps
    *  about SUGGESTED_POINTS. */
   function everyField() {
     const least = leastEvery();
+    const now = every();
     const suggested = Math.max(least, suggestedEvery(dataRows()));
     const setEvery = (n) => {
-      every = Math.max(least, Math.floor(Number(n) || 1));
-      drawReading();
+      asked = Math.max(1, Math.floor(Number(n) || 1));
       update();
     };
     const hint = least > 1
-      ? `${dataRows()} rows: a trace keeps ${MAX_DATA_POINTS} points at most.`
+      ? `${dataRows()} rows: a plot keeps ${MAX_PLOT_POINTS} points in all.`
       : dataRows() > SUGGESTED_POINTS ? `${dataRows()} rows.` : '';
-    return el('div', { class: 'data-plot-every' }, [
+    return [
       el('label', { class: 'data-plot-field', for: 'data-plot-every' }, [
         el('span', { text: 'Every Nth row' }),
-        el('input', { id: 'data-plot-every', type: 'number', min: String(least), step: '1', value: String(every), onchange: (ev) => setEvery(ev.target.value) }),
+        el('input', { id: 'data-plot-every', type: 'number', min: String(least), step: '1', value: String(now), onchange: (ev) => setEvery(ev.target.value) }),
       ]),
       ...(hint ? [el('p', { class: 'field-hint data-plot-every-hint' }, [
         `${hint} `,
-        ...(suggested !== every ? [el('button', { type: 'button', class: 'window-action', text: `Read one row in ${suggested}`, onclick: () => setEvery(suggested) })] : []),
-        ...(every > 1 && least === 1 ? [el('button', { type: 'button', class: 'window-action', text: 'Read every row', onclick: () => setEvery(1) })] : []),
+        ...(suggested !== now ? [el('button', { type: 'button', class: 'window-action', text: `Read one row in ${suggested}`, onclick: () => setEvery(suggested) })] : []),
+        ...(now > 1 && least === 1 ? [el('button', { type: 'button', class: 'window-action', text: 'Read every row', onclick: () => setEvery(1) })] : []),
       ])] : []),
-    ]);
+    ];
   }
 
+  /** The columns to plot: a row each with its X and Y boxes; a box that
+   *  cannot be ticked says why. */
   function drawColumns() {
     const numeric = new Set(table.numeric);
-    const xChoices = [['row', 'Row number'], ...table.numeric.map((c) => [String(c), table.names[c]])];
+    const full = y.length >= room();
+    const fullText = adding && own.length ? `The plot has ${own.filter((t) => !t.removed).length} traces and draws ${most} at most.` : `A plot draws ${most} traces at most.`;
+    const yAll = () => table.numeric.filter((c) => !xs.includes(c)).slice(0, room());
+    const setX = (c, on) => {
+      xs = on ? [...xs, c].sort((a, b) => a - b) : xs.filter((k) => k !== c);
+      if (on) y = y.filter((k) => k !== c);
+      update();
+    };
+    const setY = (c, on) => {
+      y = on ? [...y, c].sort((a, b) => a - b) : y.filter((k) => k !== c);
+      update();
+    };
+    const rows = table.names.flatMap((name, c) => {
+      const text = !numeric.has(c);
+      const xBox = el('input', { type: 'checkbox', 'data-x-column': String(c), 'aria-label': `${name} as x`, checked: xs.includes(c), disabled: text,
+        title: text ? 'Not a column of numbers' : '', onchange: (ev) => setX(c, ev.target.checked) });
+      const yWhy = text ? 'Not a column of numbers' : xs.includes(c) ? 'An X column' : full && !y.includes(c) ? fullText : '';
+      const yBox = el('input', { type: 'checkbox', 'data-column': String(c), 'aria-label': `${name} as y`, checked: y.includes(c), disabled: !!yWhy && !y.includes(c),
+        title: yWhy, onchange: (ev) => setY(c, ev.target.checked) });
+      return [
+        el('span', { class: 'data-plot-column-box' }, [xBox]),
+        el('span', { class: 'data-plot-column-box' }, [yBox]),
+        el('span', { class: `data-plot-column-name${text ? ' data-plot-column-text' : ''}`, title: name }, [name, ...(text ? [el('span', { class: 'data-plot-column-note', text: ' (text)' })] : [])]),
+      ];
+    });
+    const hints = [
+      ...(xs.length > 1 ? ['Each Y column is plotted against the nearest X column to its left, or the first X column when none is.'] : []),
+      ...(!xs.length ? ['With no X column, each Y column is plotted against the row number.'] : []),
+      // Columns left that cannot be ticked.
+      ...(full && table.numeric.some((c) => !xs.includes(c) && !y.includes(c)) ? [fullText] : []),
+    ];
     columns.replaceChildren(
-      select('X column', 'data-plot-x', xChoices, x === null ? 'row' : String(x), (v) => { x = v === 'row' ? null : Number(v); y = y.filter((c) => c !== x); update(); }),
-      el('fieldset', { class: 'data-plot-y' }, [
-        el('legend', { text: 'Y columns' }),
-        ...table.names.map((n, c) => el('label', {}, [
-          el('input', { type: 'checkbox', 'data-column': String(c), checked: y.includes(c), disabled: !numeric.has(c) || c === x || (!y.includes(c) && y.length >= room()),
-            onchange: (ev) => { y = ev.target.checked ? [...y, c].sort((a, b) => a - b) : y.filter((k) => k !== c); update(); } }),
-          ` ${n}`,
-        ])),
+      el('div', { class: 'data-plot-pick-bar' }, [
+        el('span', { class: 'data-plot-pick-heading', text: 'Columns' }),
+        el('button', { type: 'button', class: 'window-action data-plot-y-all', text: 'All', onclick: () => { y = yAll(); update(); } }),
+        el('button', { type: 'button', class: 'window-action data-plot-y-none', text: 'None', disabled: !y.length, onclick: () => { y = []; update(); } }),
       ]),
+      el('div', { class: 'data-plot-column-grid', role: 'group', 'aria-label': 'Columns' }, [
+        el('span', { class: 'data-plot-column-head', text: 'X' }),
+        el('span', { class: 'data-plot-column-head', text: 'Y' }),
+        el('span', { class: 'data-plot-column-head', text: 'Name' }),
+        ...rows,
+      ]),
+      ...hints.map((text) => el('p', { class: 'field-hint data-plot-pick-hint', text })),
       // A response plot's units: the file's are read into them.
-      ...(unitChoices.x.length ? [select('X is in', 'data-plot-xunit', unitChoices.x.map((u) => [u.key, u.text]), units.x, (v) => { units.x = v; update(); })] : []),
-      ...(unitChoices.y.length ? [select('Y is in', 'data-plot-yunit', unitChoices.y.map((u) => [u.key, u.text]), units.y, (v) => { units.y = v; update(); })] : []),
+      ...(unitChoices.x.length || unitChoices.y.length ? [el('div', { class: 'data-plot-columns' }, [
+        ...(unitChoices.x.length ? [select('X is in', 'data-plot-xunit', unitChoices.x.map((u) => [u.key, u.text]), units.x, (v) => { units.x = v; update(); })] : []),
+        ...(unitChoices.y.length ? [select('Y is in', 'data-plot-yunit', unitChoices.y.map((u) => [u.key, u.text]), units.y, (v) => { units.y = v; update(); })] : []),
+      ])] : []),
     );
   }
 
   place.addEventListener('click', () => {
-    const plot = plotEdit.plot({ file: name, every });
+    const plot = plotEdit.plot({ file: name, every: every() });
     if (!plot) return;
     const zoom = plotEdit.zoom();
     const layout = plotEdit.layout();
@@ -903,9 +1019,18 @@ export function openPlotSettings(box) {
     logLine(fresh ? 'swept the plot again' : 'updated the plot');
     render();
   };
-  const full = draft.traces.length >= (data ? MAX_DATA_TRACES : MAX_PLOT_EXTRA);
-  const expressionButton = el('button', { type: 'button', class: 'data-plot-add-expression', text: 'Add expression', title: 'Add a trace drawn from an expression in x', disabled: full || !!box.plot.sweep,
-    onclick: () => { plotEdit.addExpression(); expressionButton.disabled = draft.traces.filter((t) => !t.removed).length >= (data ? MAX_DATA_TRACES : MAX_PLOT_EXTRA); node.querySelector('.data-plot-trace-group:last-of-type .data-plot-expr-text')?.focus(); } });
+  const most = data ? MAX_DATA_TRACES : MAX_PLOT_EXTRA;
+  const full = draft.traces.length >= most;
+  // Full, the buttons that add say so.
+  const fullTitle = `${data ? 'A plot draws' : 'A plot takes'} ${most} traces ${data ? '' : 'from files '}at most`;
+  const expressionButton = el('button', { type: 'button', class: 'data-plot-add-expression', text: 'Add expression', title: full ? fullTitle : 'Add a trace drawn from an expression in x', disabled: full || !!box.plot.sweep,
+    onclick: () => {
+      plotEdit.addExpression();
+      const now = draft.traces.filter((t) => !t.removed).length >= most;
+      expressionButton.disabled = now;
+      if (now) expressionButton.title = fullTitle;
+      node.querySelector('.data-plot-trace-group:last-of-type .data-plot-expr-text')?.focus();
+    } });
   // An analysis's plot draws again at the numbers now, these edits applied first.
   // The window stays, showing the plot as updated (or as it was, the log
   // saying why: derive first).
@@ -927,7 +1052,7 @@ export function openPlotSettings(box) {
     ]),
     el('div', { class: 'plot-settings-body' }, [...(sweep ? [sweep.editor.el] : []), ...plotEdit.parts]),
     el('div', { class: 'dialog-actions plot-settings-actions' }, [
-      el('button', { type: 'button', class: 'data-plot-add', text: 'Add file…', title: 'Add traces from a file', disabled: full, onclick: () => { close(); chooseDataFile(box, 'add'); } }),
+      el('button', { type: 'button', class: 'data-plot-add', text: 'Add file…', title: full ? fullTitle : 'Add traces from a file', disabled: full, onclick: () => { close(); chooseDataFile(box, 'add'); } }),
       expressionButton,
       ...(data && !box.plot.sweep ? [el('button', { type: 'button', class: 'data-plot-reread', text: 'Replace file…', title: 'Replace the traces with a file\'s, keeping the plot\'s place, axes, and zoom', onclick: () => { close(); chooseDataFile(box); } })] : []),
       ...(update ? [update] : []),
@@ -1065,6 +1190,8 @@ export function installDataPlotUi() {
   // Another design: the plot settings of this one close.
   onDocumentShown(() => settingsOpen?.close());
   document.getElementById('btn-data-plot')?.addEventListener('click', () => chooseDataFile());
+  // Before the window's own drop (a design file opens): a data file plots.
+  canvasEl.closest('.canvas-pane')?.addEventListener('drop', dropDataFile);
   document.getElementById('btn-waveform-plot')?.addEventListener('click', () => placeWaveformPlot());
 }
 

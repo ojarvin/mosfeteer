@@ -7288,10 +7288,57 @@ details.analysis-options > * + * {
 }
 
 .data-plot-dialog {
-  width: min(44rem, calc(100vw - 32px));
+  width: min(56rem, calc(100vw - 32px));
   max-height: calc(100vh - 32px);
   overflow-y: auto;
+  overflow-x: hidden;
 }
+
+/* The file's dialog resizes from its corner, wider for long names. */
+dialog.data-plot-dialog {
+  min-width: min(28rem, calc(100vw - 32px));
+  max-width: calc(100vw - 16px);
+  min-height: 16rem;
+  resize: both;
+}
+
+/* The columns to plot: X and Y boxes before each column's name. */
+.data-plot-pick { margin-bottom: 12px; }
+.data-plot-pick-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+.data-plot-pick-heading {
+  margin-right: 6px;
+  font-size: var(--text-sm);
+  color: var(--text-dim);
+}
+.data-plot-column-grid {
+  display: grid;
+  grid-template-columns: 1.6em 1.6em minmax(0, 1fr);
+  align-items: center;
+  gap: 0 6px;
+  max-height: 14rem;
+  overflow: auto;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-sm);
+}
+.data-plot-column-head {
+  position: sticky;
+  top: -4px;
+  padding: 2px 0;
+  background: var(--bg);
+  color: var(--text-dim);
+}
+.data-plot-column-box { display: flex; justify-content: center; }
+.data-plot-column-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.data-plot-column-text,
+.data-plot-column-note { color: var(--text-dim); }
+.data-plot-pick-hint { margin: 4px 0 0; }
 
 /* A plot's settings (data-plot-ui.js openPlotSettings): a floating window,
    its editor scrolling between the title bar and the actions. */
@@ -7417,7 +7464,7 @@ details.analysis-options > * + * {
   gap: 6px;
 }
 
-.data-plot-trace input[type="text"] { flex: 1; }
+.data-plot-trace input[type="text"] { flex: 1; min-width: 4em; }
 
 /* The markers: their buttons and Values on one row, then one row each. */
 .data-plot-marker-bar {
@@ -10023,11 +10070,14 @@ html.dark[data-accent] {
 .data-plot-share[hidden] { display: none; }
 .data-plot-pane-axes {
   display: grid;
-  grid-template-columns: max-content minmax(5em, 1fr) max-content minmax(5em, 1fr) max-content;
+  grid-template-columns: max-content minmax(3em, 1fr) minmax(0, max-content) minmax(3em, 1fr) minmax(0, max-content);
   gap: 4px 8px;
   align-items: center;
 }
 .data-plot-pane-head { color: var(--text-dim); font-size: var(--text-sm); }
+/* Narrow (the window docked), the fields shrink rather than scroll sideways. */
+.data-plot-pane-axes > input,
+.data-plot-pane-axes > select { min-width: 0; max-width: 100%; }
 /* Which subplot is which: each numbered in its corner, as its traces'
    rows say; the picked trace's (Alt+arrows move it) outlined. */
 .plot-pane-number {
@@ -10038,6 +10088,9 @@ html.dark[data-accent] {
   font: 600 var(--text-sm) var(--font-mono);
   pointer-events: none;
 }
+.plot-pane-number[title] { padding: 0 4px; border-radius: 4px; pointer-events: auto; cursor: grab; touch-action: none; }
+.plot-pane-number[title]:hover { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--text); }
+.plot-pane-number[title]:active { cursor: grabbing; }
 .plot-pane-grid > .plot-view.plot-pane-lit { outline: 2px solid var(--accent); outline-offset: -1px; border-radius: var(--radius-md); }
 .data-plot-trace-pane {
   min-width: 1.4em;

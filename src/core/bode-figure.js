@@ -35,9 +35,9 @@ export function axisTitles(items, pane, em, { x, y }) {
 
 /** A plot's pane in a `width` x `height` box: room left of it and under it
  *  for the numbers and axis titles; `right` the room right of it (on the
- *  drawing half a cell, so its legend's text starts a cell past it). */
-export function framePane(width, height, em, plot = null, right = 0.9 * em) {
-  const left = AXIS_LEFT_EM * em;
+ *  drawing half a cell, so its legend's text starts a cell past it); `left`
+ *  the room left of it (by default room for numbers about 2.5 em wide). */
+export function framePane(width, height, em, plot = null, right = 0.9 * em, left = AXIS_LEFT_EM * em) {
   // A vertical marker's label (plot-cursors.js) takes a row above the plot.
   const top = (cursorTitleRow(plot?.cursors) ? 2.1 : 0.9) * em;
   return { x: left, y: top, w: Math.max(10, width - left - right), h: Math.max(10, height - top - AXIS_BOTTOM_EM * em) };
@@ -208,7 +208,7 @@ export function bodeFigure(sketch, {
     }
     if (numbers) {
       const pane = phase ? ph : mag;
-      items.push({ type: 'text', x: at, y: pane.y + pane.h + 1.3 * em, text: decade === 0 ? '1' : decade === 1 ? '10' : `10^{${decade}}`, anchor: 'middle', role: 'number' });
+      items.push({ type: 'text', x: at, y: pane.y + pane.h + 1.3 * em, text: `10^{${decade}}`, anchor: 'middle', role: 'number' });
     }
   }
   if (numbers) {

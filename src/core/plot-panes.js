@@ -149,6 +149,25 @@ export function placeTrace(layout, id, target, side, { yLabel = null } = {}) {
   return compactLayout({ ...layout, panes });
 }
 
+/** Panes `a` and `b` of `layout` (from 0) trading places in the grid,
+ *  each with its traces, axes, and zoom. Returns the layout compacted
+ *  (compactLayout), or throws. */
+export function swapPanes(layout, a, b) {
+  for (const k of [a, b]) if (!Number.isInteger(k) || !layout.panes[k]) throw new Error(`no pane ${k + 1} (the plot has ${layout.panes.length})`);
+  const panes = layout.panes.map((pane) => ({ ...pane }));
+  [panes[a].row, panes[b].row] = [layout.panes[b].row, layout.panes[a].row];
+  [panes[a].col, panes[b].col] = [layout.panes[b].col, layout.panes[a].col];
+  return compactLayout({ ...layout, panes });
+}
+
+/** The pane of `layout` next to pane `k` on `side` ('above', 'below',
+ *  'left', 'right'), or -1. */
+export function paneBeside(layout, k, side) {
+  const step = { above: [-1, 0], below: [1, 0], left: [0, -1], right: [0, 1] }[side];
+  const { row, col } = layout.panes[k] || {};
+  return step ? layout.panes.findIndex((p) => p.row === row + step[0] && p.col === col + step[1]) : -1;
+}
+
 /** The grid's size: `{ rows, cols }`. */
 export function gridSize(layout) {
   return { rows: Math.max(...layout.panes.map((p) => p.row)) + 1, cols: Math.max(...layout.panes.map((p) => p.col)) + 1 };

@@ -44,7 +44,7 @@ test('the report example\'s report: the integrator a section, every figure drawn
   assert.equal(report.html.match(/<li id="ref-\d+">/g).length, 3, 'every citation in the one list');
 });
 
-test('a report draws each plot again, its box three fifths of the guide whatever its legend, its ticks and legend one size, the guide\'s, the design untouched', () => {
+test('a report draws each plot again, its box four fifths of the guide whatever its legend, its ticks and legend one size, the guide\'s, the design untouched', () => {
   const [modulator, integrator] = designs();
   const before = JSON.stringify(modulator.circuit.toJSON());
   const report = buildReport(modulator.circuit, { name: modulator.name, design: (name) => (name === integrator.name ? integrator : null) });
@@ -58,7 +58,7 @@ test('a report draws each plot again, its box three fifths of the guide whatever
   assert.deepEqual(plotFigures, [2, 3]);
   for (const number of plotFigures) {
     const width = boxes.find(([n]) => n === number)[1];
-    assert.ok(Math.abs(width - 0.6 * 453.54) < 1, `Fig. ${number}'s box is ${width} pt wide`);
+    assert.ok(Math.abs(width - 0.8 * 453.54) < 1, `Fig. ${number}'s box is ${width} pt wide`);
     assert.ok(Math.abs(report.figures.find((figure) => figure.number === number).textPt - 8) < 0.05);
     // Ticks, axis names, and legend: one size.
     const svg = report.html.match(new RegExp(`<figure id="fig-${number}">(<svg[\\s\\S]*?<\\/svg>)`))[1];

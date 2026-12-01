@@ -6,7 +6,7 @@
  * size; one wider is fitted to it, its text smaller, and the report says so
  * when a guide is chosen. A caption that fits on one line is centered; a
  * longer one is a justified paragraph, as IEEE papers set them.
- * A plot is drawn again, its box three fifths of the guide's width (less
+ * A plot is drawn again, its box four fifths of the guide's width (less
  * where its legend would reach past the guide), its own text at the
  * guide's size.
  * Without a guide the report uses the A4 one. The page is A4, its text as
@@ -179,7 +179,7 @@ function targetSvg(circuit, target, guide) {
 }
 
 /** The share of the guide's width a plot's box fills in a report. */
-const PLOT_SHARE = 0.6;
+const PLOT_SHARE = 0.8;
 
 const viewBox = (svg) => {
   const [x, y, w, h] = svg.match(/viewBox="([^"]+)"/)[1].split(/\s+/).map(Number);

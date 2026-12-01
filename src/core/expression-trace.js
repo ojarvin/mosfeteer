@@ -14,7 +14,7 @@
 import { compileExpression } from './calculator.js';
 
 export const EXPRESSION_POINTS = 400;
-/** The most points an expression gives (a data plot's trace keeps 20000). */
+/** The most points an expression gives. */
 export const MAX_EXPRESSION_POINTS = 20000;
 /** How a trace is drawn: joined, held until the next point, or as stems from zero. */
 export const TRACE_DRAWS = ['line', 'stairs', 'stems'];

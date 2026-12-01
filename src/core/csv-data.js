@@ -15,7 +15,7 @@
 import { valueNumber } from './part-value.js';
 
 /** The most traces a data plot draws. */
-export const MAX_DATA_TRACES = 8;
+export const MAX_DATA_TRACES = 16;
 
 const SEPARATORS = ['\t', ';', ',', ' '];
 const SAMPLE_LINES = 60;
@@ -123,15 +123,19 @@ export function suggestScale(values) {
 
 /**
  * The table a text file holds: `{ separator, decimal, skip, header, rows,
- * names, columns, numeric, x, y, scale: { x, y } }`. `rows` are the content
- * lines' cells (comments and blank lines out), `skip` how many of them come
- * before the data, `header` whether the last of those names the columns.
- * `columns[c]` are column c's numbers in the data rows (NaN for a gap),
- * `numeric` the columns at least half numbers. `x` and `y` suggest the
- * columns to plot: the first numeric column against the next ones, but
- * those that repeat it. `pairs`, for a file of x,y column pairs (xyPairs),
- * maps each y column to its x column. Every guess can be given in
- * `options` instead.
+ * names, columns, numeric, x, xs, y, scale: { x, y } }`. `rows` are the
+ * content lines' cells (comments and blank lines out), `skip` how many of
+ * them come before the data, `header` whether the last of those names the
+ * columns. The table is as wide as its widest data row: a column that ends
+ * early (a shorter trace beside a longer one) is still there. `columns[c]`
+ * are column c's numbers in the data rows (NaN for a gap), `numeric` the
+ * columns with two numbers or more that are at least half their cells
+ * with anything in them. `xs` suggests the x columns (columnX reads each y
+ * against one): the first numeric column, and with it those named as it
+ * is (`time,a,time,b`) or a simulator's x,y pairs' x columns (xyPairs);
+ * `x` is the first of them. `y` suggests the other numeric columns, but
+ * those that repeat an x column. Every guess can be given in `options`
+ * instead.
  */
 export function readTable(text, options = {}) {
   const guessed = guessFormat(text);
@@ -140,23 +144,37 @@ export function readTable(text, options = {}) {
   const rows = contentLines(text).map((line) => splitLine(line, separator));
   const skip = Number.isInteger(options.skip) && options.skip >= 0 ? Math.min(options.skip, rows.length) : guessSkip(rows, decimal);
   const data = rows.slice(skip);
-  const width = data.length ? mode(data.map((row) => row.length)).value : (rows[skip - 1]?.length || 0);
+  const width = data.length ? data.reduce((most, row) => Math.max(most, row.length), 0) : (rows[skip - 1]?.length || 0);
   const columns = Array.from({ length: width }, (_, c) => data.map((row) => cellNumber(row[c], decimal)));
-  const numeric = columns.map((values, c) => [values, c]).filter(([values]) => values.length
-    && values.filter(Number.isFinite).length * 2 >= values.length).map(([, c]) => c);
+  const numeric = columns.map((values, c) => [values, c]).filter(([values, c]) => {
+    const numbers = values.filter(Number.isFinite).length;
+    const filled = data.filter((row) => String(row[c] ?? '').trim()).length;
+    return numbers >= 2 && numbers * 2 >= filled;
+  }).map(([, c]) => c);
   const last = rows[skip - 1];
-  const named = !!last && last.length >= width && last.slice(0, width).every((cell) => cell && !Number.isFinite(cellNumber(cell, decimal)));
+  const usual = data.length ? mode(data.map((row) => row.length)).value : width;
+  const named = !!last && last.length >= usual && last.slice(0, usual).every((cell) => cell && !Number.isFinite(cellNumber(cell, decimal)));
   const header = typeof options.header === 'boolean' ? options.header && !!last : named;
   const names = Array.from({ length: width }, (_, c) => (header && last?.[c] ? last[c].replace(/^"|"$/g, '') : `Column ${c + 1}`));
-  const pairs = header ? xyPairs(names) : null;
   const x = numeric.length > 1 ? numeric[0] : null;
-  // The y columns of x,y pairs; else not a column that repeats x (another
-  // x column of the same values).
-  const y = numeric.filter((c) => c !== x && (pairs ? pairs.has(c) : !(x !== null && sameValues(columns[c], columns[x])))).slice(0, MAX_DATA_TRACES);
+  const pairs = header ? xyPairs(names) : null;
+  const sameName = (c) => header && names[c].trim().toLowerCase() === names[x].trim().toLowerCase();
+  const xs = x === null ? [] : pairs ? [...new Set(pairs.values())] : numeric.filter((c) => c === x || sameName(c));
+  // The pairs' y columns; else not an x column, nor one of the same values as one.
+  const y = numeric.filter((c) => (pairs ? pairs.has(c) : !xs.includes(c) && !xs.some((k) => sameValues(columns[c], columns[k])))).slice(0, MAX_DATA_TRACES);
   return {
-    separator, decimal, skip, header, rows, names, columns, numeric, x, y, ...(pairs ? { pairs } : {}),
+    separator, decimal, skip, header, rows, names, columns, numeric, x, xs, y,
     scale: { x: x === null ? 'linear' : suggestScale(columns[x]), y: suggestScale(y.flatMap((c) => columns[c])) },
   };
+}
+
+/** The x column column `c` is read against, of the x columns `xs`: the
+ *  nearest one before it, else the first; null (the row number) for none. */
+export function columnX(xs, c) {
+  const list = xs === null || xs === undefined ? [] : Array.isArray(xs) ? xs : [xs];
+  if (!list.length) return null;
+  const before = list.filter((k) => k < c);
+  return before.length ? Math.max(...before) : Math.min(...list);
 }
 
 /** Whether two columns hold the same numbers, gaps in the same rows. */
@@ -188,24 +206,22 @@ export function suggestedEvery(rows, most = SUGGESTED_POINTS) {
   return rows > most ? Math.ceil(rows / most) : 1;
 }
 
-/** Traces of `table`'s columns `y` against column `x` (null: the row
- *  number): `[{ label, points: [[x, y]] }]`, points in file order, the rows
- *  missing either number left out. In a file of x,y pairs, with `x` one of
- *  its x columns, each y column is read against its own x column. `every`
- *  N reads the data's rows 1, N+1, 2N+1, ... only (the same rows for every
- *  trace); 1 reads them all. */
-export function tableTraces(table, x, y, { every = 1 } = {}) {
+/** Traces of `table`'s columns `y` against the x columns `xs` (one, a
+ *  list, or null for the row number; columnX picks each one's):
+ *  `[{ label, points: [[x, y]] }]`, points in file order, the rows missing
+ *  either number left out. `every` N reads the data's rows 1, N+1, 2N+1,
+ *  ... only (the same rows for every trace); 1 reads them all. */
+export function tableTraces(table, xs, y, { every = 1 } = {}) {
   const step = Number.isInteger(every) && every > 1 ? every : 1;
-  const own = x !== null && x !== undefined && table.pairs && [...table.pairs.values()].includes(x);
   return y.slice(0, MAX_DATA_TRACES).map((c) => {
-    const column = own && table.pairs.has(c) ? table.pairs.get(c) : x;
-    const xs = column === null || column === undefined ? null : table.columns[column];
+    const column = columnX(xs, c);
+    const at = column === null ? null : table.columns[column];
     const ys = table.columns[c] || [];
     const points = [];
     ys.forEach((value, i) => {
       if (i % step) return;
-      const at = xs ? xs[i] : i;
-      if (Number.isFinite(at) && Number.isFinite(value)) points.push([at, value]);
+      const u = at ? at[i] : i;
+      if (Number.isFinite(u) && Number.isFinite(value)) points.push([u, value]);
     });
     return { label: table.names[c] || `Column ${c + 1}`, points };
   }).filter((trace) => trace.points.length > 1);

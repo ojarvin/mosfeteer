@@ -23116,9 +23116,9 @@ function axisTitles(items, pane, em, { x, y }) {
 
 /** A plot's pane in a `width` x `height` box: room left of it and under it
  *  for the numbers and axis titles; `right` the room right of it (on the
- *  drawing half a cell, so its legend's text starts a cell past it). */
-function framePane(width, height, em, plot = null, right = 0.9 * em) {
-  const left = AXIS_LEFT_EM * em;
+ *  drawing half a cell, so its legend's text starts a cell past it); `left`
+ *  the room left of it (by default room for numbers about 2.5 em wide). */
+function framePane(width, height, em, plot = null, right = 0.9 * em, left = AXIS_LEFT_EM * em) {
   // A vertical marker's label (plot-cursors.js) takes a row above the plot.
   const top = (cursorTitleRow(plot?.cursors) ? 2.1 : 0.9) * em;
   return { x: left, y: top, w: Math.max(10, width - left - right), h: Math.max(10, height - top - AXIS_BOTTOM_EM * em) };
@@ -23289,7 +23289,7 @@ function bodeFigure(sketch, {
     }
     if (numbers) {
       const pane = phase ? ph : mag;
-      items.push({ type: 'text', x: at, y: pane.y + pane.h + 1.3 * em, text: decade === 0 ? '1' : decade === 1 ? '10' : `10^{${decade}}`, anchor: 'middle', role: 'number' });
+      items.push({ type: 'text', x: at, y: pane.y + pane.h + 1.3 * em, text: `10^{${decade}}`, anchor: 'middle', role: 'number' });
     }
   }
   if (numbers) {
@@ -24427,7 +24427,7 @@ __exports.evaluate = evaluate;
 __exports.commandHelp = commandHelp;
 __exports.runCommand = runCommand;
 let plotCsv, plotSeries; __bind(() => { ({ plotCsv, plotSeries } = __require("src/core/plot-export.js")); });
-let appendPlotTraces, dataPlotFromText, fileUnits, inPlotUnits, takesFileTraces, movePlotTrace, placeDataPlot, removePlotTrace, setDataPlotAxis, setPlotTrace, setDataPlotView, placePlotTrace, setPlotShare, writeAnalysisPlot, expressionPlot, expressionTrace; __bind(() => { ({ appendPlotTraces, dataPlotFromText, fileUnits, inPlotUnits, takesFileTraces, movePlotTrace, placeDataPlot, removePlotTrace, setDataPlotAxis, setPlotTrace, setDataPlotView, placePlotTrace, setPlotShare, writeAnalysisPlot, expressionPlot, expressionTrace } = __require("src/core/data-plot.js")); });
+let appendPlotTraces, dataPlotFromText, fileUnits, inPlotUnits, takesFileTraces, movePlotTrace, placeDataPlot, removePlotTrace, setDataPlotAxis, setPlotTrace, setDataPlotView, placePlotTrace, setPlotShare, swapPlotPanes, writeAnalysisPlot, expressionPlot, expressionTrace; __bind(() => { ({ appendPlotTraces, dataPlotFromText, fileUnits, inPlotUnits, takesFileTraces, movePlotTrace, placeDataPlot, removePlotTrace, setDataPlotAxis, setPlotTrace, setDataPlotView, placePlotTrace, setPlotShare, swapPlotPanes, writeAnalysisPlot, expressionPlot, expressionTrace } = __require("src/core/data-plot.js")); });
 let TRACE_COLORS, analyzeSignalFlow, complexText, transferTex; __bind(() => { ({ TRACE_COLORS, analyzeSignalFlow, complexText, transferTex } = __require("src/core/analysis/signal-flow.js")); });
 let analyzeLogic; __bind(() => { ({ analyzeLogic } = __require("src/core/analysis/logic.js")); });
 let analyzeSwitchedCap; __bind(() => { ({ analyzeSwitchedCap } = __require("src/core/analysis/switched-cap.js")); });
@@ -25098,12 +25098,13 @@ function commandHelp() {
     '  annotation bend ID X Y         - bend a two-point line or arrow through X Y at its middle (on the line: straight)',
     '  annotation bend ID off         - straighten a bent line or arrow',
     '  annotation plotcolors PLOT on|off - a plot\'s traces in their colors, or in black told apart by dash (a new plot\'s)',
-    '  annotation dataplot FILE [--x COL|row] [--y COL,COL] [--skip N] [--every N] [--sep tab|semicolon|comma|space] [--decimal point|comma] [--no-header] [--xscale log|linear] [--yscale log|linear] [--at X Y | --into PLOT [--hz] [--ratio]]',
-    '                                   - plot a CSV file\'s columns (by number or name), or add them to a plot (an analysis\'s too; --hz: x in Hz, --ratio: a magnitude ratio, on a response; --every N: one row in N, every row by default); unset options are guessed. The file is read, never kept',
+    '  annotation dataplot FILE [--x COL,COL|row] [--y COL,COL] [--skip N] [--every N] [--sep tab|semicolon|comma|space] [--decimal point|comma] [--no-header] [--xscale log|linear] [--yscale log|linear] [--at X Y | --into PLOT [--hz] [--ratio]]',
+    '                                   - plot a CSV file\'s columns (by number or name; each y against the nearest x before it), or add them to a plot (an analysis\'s too; --hz: x in Hz, --ratio: a magnitude ratio, on a response; --every N: one row in N, every row by default); unset options are guessed. The file is read, never kept',
     '  annotation plotcsv PLOT [--traces N,N] [--sep comma|semicolon|tab] [--decimal point|comma] - any plot\'s numbers as CSV text (traces from 1)',
     '  annotation plotaxis PLOT x|y [--label TEXT] [--scale log|linear] [--pane M] - name a data plot\'s axis, or set its scale (in pane M, from 1)',
     '  annotation plotview PLOT x|y LOW HIGH|fit [--pane M] - zoom a data plot\'s axis, or fit it to the data (in pane M, from 1)',
     '  annotation plotpane PLOT N into|above|below|left|right [M] - move trace N (from 1: the plot\'s own, then those from files) into pane M (from 1, in reading order; 1 by default), or into a new pane on that side of it',
+    '  annotation plotswap PLOT A B   - swap panes A and B (from 1, in reading order): each takes the other\'s place with its traces, axes, and zoom',
     '  annotation plotshare PLOT x|y|xy|none - share the x axis, the y axis, both, or neither among a plot\'s panes: one scale, numbered only on the outside',
     '  annotation plottrace PLOT N rm|[--label TEXT] [--color COLOR] [--draw line|stairs|stems] [--position M] - take trace N (from 1) off a data plot (or one added to an analysis plot), rename it, color it from the palette (red, blue, ...), draw it joined, held, or as stems, or move it to position M (a later trace draws on top)',
     '  annotation plotexpr EXPR [--range FROM TO] [--points N] [--every TS] [--draw line|stairs|stems] [--label TEXT] [--at X Y | --into PLOT] - plot an expression in x (or t), such as "sin(2pi x)" (waveforms square, tri, saw, step, ramp), from 0 to 1 or over the plot\'s x; --every samples it every TS, drawn as stems unless --draw says',
@@ -26586,7 +26587,7 @@ function annotationCommand(circuit, pos, result, flags = {}, io) {
   }
   if (op === 'dataplot') {
     const file = pos[1];
-    if (!file || pos.length !== 2) throw new Error('usage: annotation dataplot FILE [--x COL] [--y COL,COL] [--skip N] [--every N] [--sep tab|semicolon|comma|space] [--decimal point|comma] [--no-header] [--xscale log|linear] [--yscale log|linear] [--at X Y | --into PLOT [--hz] [--ratio]]');
+    if (!file || pos.length !== 2) throw new Error('usage: annotation dataplot FILE [--x COL,COL|row] [--y COL,COL] [--skip N] [--every N] [--sep tab|semicolon|comma|space] [--decimal point|comma] [--no-header] [--xscale log|linear] [--yscale log|linear] [--at X Y | --into PLOT [--hz] [--ratio]]');
     if (!io?.readDataFile) throw new Error('dataplot reads a file: use the CLI, or Insert → Data plot… in the editor');
     const separators = { tab: '\t', semicolon: ';', comma: ',', space: ' ' };
     const decimals = { point: '.', comma: ',' };
@@ -26698,6 +26699,14 @@ function annotationCommand(circuit, pos, result, flags = {}, io) {
     const where = layout.panes.map((pane, k) => `pane ${k + 1} (row ${pane.row + 1}, column ${pane.col + 1}): traces ${pane.traces.map((id) => id + 1).join(', ')}`);
     return result(`${box.id}: ${where.join('; ')}`, box.toJSON(), changed);
   }
+  if (op === 'plotswap') {
+    const box = circuit.labels.get(pos[1]);
+    if (!box || pos.length !== 4 || !/^\d+$/.test(pos[2]) || !/^\d+$/.test(pos[3])) throw new Error('usage: annotation plotswap PLOT A B');
+    const changed = swapPlotPanes(box, Number(pos[2]) - 1, Number(pos[3]) - 1);
+    const layout = paneLayout(box.plot);
+    const where = layout.panes.map((pane, k) => `pane ${k + 1} (row ${pane.row + 1}, column ${pane.col + 1}): traces ${pane.traces.map((id) => id + 1).join(', ')}`);
+    return result(`${box.id}: ${where.join('; ')}`, box.toJSON(), changed);
+  }
   if (op === 'plotshare') {
     const box = circuit.labels.get(pos[1]);
     const usage = 'usage: annotation plotshare PLOT x|y|xy|none';
@@ -26776,7 +26785,7 @@ function annotationCommand(circuit, pos, result, flags = {}, io) {
     const changed = JSON.stringify(label.points) !== before;
     return result(label.isBent() ? `${label.id}: bent through ${label.points[1].x},${label.points[1].y}` : `${label.id}: straight`, label.toJSON(), changed);
   }
-  throw new Error('usage: annotation add|rename|move|align|rm|vertex-rm|bend|plotcolors|dataplot|plotaxis|plotview|plottrace|plotpane|plotshare|plotexpr|shape|stack|list ...');
+  throw new Error('usage: annotation add|rename|move|align|rm|vertex-rm|bend|plotcolors|dataplot|plotaxis|plotview|plottrace|plotpane|plotswap|plotshare|plotexpr|shape|stack|list ...');
 }
 
 /** A 1-based beat number from a command, as a 0-based index. */
@@ -29137,6 +29146,7 @@ __exports.splitLine = splitLine;
 __exports.guessFormat = guessFormat;
 __exports.suggestScale = suggestScale;
 __exports.readTable = readTable;
+__exports.columnX = columnX;
 __exports.suggestedEvery = suggestedEvery;
 __exports.tableTraces = tableTraces;
 let valueNumber; __bind(() => { ({ valueNumber } = __require("src/core/part-value.js")); });
@@ -29157,7 +29167,7 @@ let valueNumber; __bind(() => { ({ valueNumber } = __require("src/core/part-valu
 
 
 /** The most traces a data plot draws. */
-const MAX_DATA_TRACES = 8;
+const MAX_DATA_TRACES = 16;
 
 const SEPARATORS = ['\t', ';', ',', ' '];
 const SAMPLE_LINES = 60;
@@ -29265,15 +29275,19 @@ function suggestScale(values) {
 
 /**
  * The table a text file holds: `{ separator, decimal, skip, header, rows,
- * names, columns, numeric, x, y, scale: { x, y } }`. `rows` are the content
- * lines' cells (comments and blank lines out), `skip` how many of them come
- * before the data, `header` whether the last of those names the columns.
- * `columns[c]` are column c's numbers in the data rows (NaN for a gap),
- * `numeric` the columns at least half numbers. `x` and `y` suggest the
- * columns to plot: the first numeric column against the next ones, but
- * those that repeat it. `pairs`, for a file of x,y column pairs (xyPairs),
- * maps each y column to its x column. Every guess can be given in
- * `options` instead.
+ * names, columns, numeric, x, xs, y, scale: { x, y } }`. `rows` are the
+ * content lines' cells (comments and blank lines out), `skip` how many of
+ * them come before the data, `header` whether the last of those names the
+ * columns. The table is as wide as its widest data row: a column that ends
+ * early (a shorter trace beside a longer one) is still there. `columns[c]`
+ * are column c's numbers in the data rows (NaN for a gap), `numeric` the
+ * columns with two numbers or more that are at least half their cells
+ * with anything in them. `xs` suggests the x columns (columnX reads each y
+ * against one): the first numeric column, and with it those named as it
+ * is (`time,a,time,b`) or a simulator's x,y pairs' x columns (xyPairs);
+ * `x` is the first of them. `y` suggests the other numeric columns, but
+ * those that repeat an x column. Every guess can be given in `options`
+ * instead.
  */
 function readTable(text, options = {}) {
   const guessed = guessFormat(text);
@@ -29282,23 +29296,37 @@ function readTable(text, options = {}) {
   const rows = contentLines(text).map((line) => splitLine(line, separator));
   const skip = Number.isInteger(options.skip) && options.skip >= 0 ? Math.min(options.skip, rows.length) : guessSkip(rows, decimal);
   const data = rows.slice(skip);
-  const width = data.length ? mode(data.map((row) => row.length)).value : (rows[skip - 1]?.length || 0);
+  const width = data.length ? data.reduce((most, row) => Math.max(most, row.length), 0) : (rows[skip - 1]?.length || 0);
   const columns = Array.from({ length: width }, (_, c) => data.map((row) => cellNumber(row[c], decimal)));
-  const numeric = columns.map((values, c) => [values, c]).filter(([values]) => values.length
-    && values.filter(Number.isFinite).length * 2 >= values.length).map(([, c]) => c);
+  const numeric = columns.map((values, c) => [values, c]).filter(([values, c]) => {
+    const numbers = values.filter(Number.isFinite).length;
+    const filled = data.filter((row) => String(row[c] ?? '').trim()).length;
+    return numbers >= 2 && numbers * 2 >= filled;
+  }).map(([, c]) => c);
   const last = rows[skip - 1];
-  const named = !!last && last.length >= width && last.slice(0, width).every((cell) => cell && !Number.isFinite(cellNumber(cell, decimal)));
+  const usual = data.length ? mode(data.map((row) => row.length)).value : width;
+  const named = !!last && last.length >= usual && last.slice(0, usual).every((cell) => cell && !Number.isFinite(cellNumber(cell, decimal)));
   const header = typeof options.header === 'boolean' ? options.header && !!last : named;
   const names = Array.from({ length: width }, (_, c) => (header && last?.[c] ? last[c].replace(/^"|"$/g, '') : `Column ${c + 1}`));
-  const pairs = header ? xyPairs(names) : null;
   const x = numeric.length > 1 ? numeric[0] : null;
-  // The y columns of x,y pairs; else not a column that repeats x (another
-  // x column of the same values).
-  const y = numeric.filter((c) => c !== x && (pairs ? pairs.has(c) : !(x !== null && sameValues(columns[c], columns[x])))).slice(0, MAX_DATA_TRACES);
+  const pairs = header ? xyPairs(names) : null;
+  const sameName = (c) => header && names[c].trim().toLowerCase() === names[x].trim().toLowerCase();
+  const xs = x === null ? [] : pairs ? [...new Set(pairs.values())] : numeric.filter((c) => c === x || sameName(c));
+  // The pairs' y columns; else not an x column, nor one of the same values as one.
+  const y = numeric.filter((c) => (pairs ? pairs.has(c) : !xs.includes(c) && !xs.some((k) => sameValues(columns[c], columns[k])))).slice(0, MAX_DATA_TRACES);
   return {
-    separator, decimal, skip, header, rows, names, columns, numeric, x, y, ...(pairs ? { pairs } : {}),
+    separator, decimal, skip, header, rows, names, columns, numeric, x, xs, y,
     scale: { x: x === null ? 'linear' : suggestScale(columns[x]), y: suggestScale(y.flatMap((c) => columns[c])) },
   };
+}
+
+/** The x column column `c` is read against, of the x columns `xs`: the
+ *  nearest one before it, else the first; null (the row number) for none. */
+function columnX(xs, c) {
+  const list = xs === null || xs === undefined ? [] : Array.isArray(xs) ? xs : [xs];
+  if (!list.length) return null;
+  const before = list.filter((k) => k < c);
+  return before.length ? Math.max(...before) : Math.min(...list);
 }
 
 /** Whether two columns hold the same numbers, gaps in the same rows. */
@@ -29330,24 +29358,22 @@ function suggestedEvery(rows, most = SUGGESTED_POINTS) {
   return rows > most ? Math.ceil(rows / most) : 1;
 }
 
-/** Traces of `table`'s columns `y` against column `x` (null: the row
- *  number): `[{ label, points: [[x, y]] }]`, points in file order, the rows
- *  missing either number left out. In a file of x,y pairs, with `x` one of
- *  its x columns, each y column is read against its own x column. `every`
- *  N reads the data's rows 1, N+1, 2N+1, ... only (the same rows for every
- *  trace); 1 reads them all. */
-function tableTraces(table, x, y, { every = 1 } = {}) {
+/** Traces of `table`'s columns `y` against the x columns `xs` (one, a
+ *  list, or null for the row number; columnX picks each one's):
+ *  `[{ label, points: [[x, y]] }]`, points in file order, the rows missing
+ *  either number left out. `every` N reads the data's rows 1, N+1, 2N+1,
+ *  ... only (the same rows for every trace); 1 reads them all. */
+function tableTraces(table, xs, y, { every = 1 } = {}) {
   const step = Number.isInteger(every) && every > 1 ? every : 1;
-  const own = x !== null && x !== undefined && table.pairs && [...table.pairs.values()].includes(x);
   return y.slice(0, MAX_DATA_TRACES).map((c) => {
-    const column = own && table.pairs.has(c) ? table.pairs.get(c) : x;
-    const xs = column === null || column === undefined ? null : table.columns[column];
+    const column = columnX(xs, c);
+    const at = column === null ? null : table.columns[column];
     const ys = table.columns[c] || [];
     const points = [];
     ys.forEach((value, i) => {
       if (i % step) return;
-      const at = xs ? xs[i] : i;
-      if (Number.isFinite(at) && Number.isFinite(value)) points.push([at, value]);
+      const u = at ? at[i] : i;
+      if (Number.isFinite(u) && Number.isFinite(value)) points.push([u, value]);
     });
     return { label: table.names[c] || `Column ${c + 1}`, points };
   }).filter((trace) => trace.points.length > 1);
@@ -29363,12 +29389,14 @@ __exports.expressionTrace = expressionTrace;
 __exports.expressionPlot = expressionPlot;
 __exports.dataPlot = dataPlot;
 __exports.columnIndex = columnIndex;
+__exports.leastEveryFor = leastEveryFor;
 __exports.dataPlotFromText = dataPlotFromText;
 __exports.placeDataPlot = placeDataPlot;
 __exports.writePlot = writePlot;
 __exports.setDataPlotAxis = setDataPlotAxis;
 __exports.setDataPlotView = setDataPlotView;
 __exports.placePlotTrace = placePlotTrace;
+__exports.swapPlotPanes = swapPlotPanes;
 __exports.setPlotShare = setPlotShare;
 __exports.setPlotLayout = setPlotLayout;
 __exports.fileUnits = fileUnits;
@@ -29386,13 +29414,13 @@ __exports.writeAnalysisPlot = writeAnalysisPlot;
 let TRACE_COLORS; __bind(() => { ({ TRACE_COLORS } = __require("src/core/analysis/signal-flow.js")); });
 let chooseFigure, newFigureId, placeFigure, settlePlaced; __bind(() => { ({ chooseFigure, newFigureId, placeFigure, settlePlaced } = __require("src/core/figures.js")); });
 let GRID, snap; __bind(() => { ({ GRID, snap } = __require("src/core/grid.js")); });
-let MAX_DATA_POINTS, MAX_PLOT_EXTRA, PLOT_LEGEND_ROLE, PLOT_LEGEND_SAMPLE_ROOM, normalizePlot, plotLegendCurves; __bind(() => { ({ MAX_DATA_POINTS, MAX_PLOT_EXTRA, PLOT_LEGEND_ROLE, PLOT_LEGEND_SAMPLE_ROOM, normalizePlot, plotLegendCurves } = __require("src/core/model.js")); });
+let MAX_PLOT_EXTRA, MAX_PLOT_POINTS, PLOT_LEGEND_ROLE, PLOT_LEGEND_SAMPLE_ROOM, leastEvery, normalizePlot, plotLegendCurves; __bind(() => { ({ MAX_PLOT_EXTRA, MAX_PLOT_POINTS, PLOT_LEGEND_ROLE, PLOT_LEGEND_SAMPLE_ROOM, leastEvery, normalizePlot, plotLegendCurves } = __require("src/core/model.js")); });
 let COLOR_PALETTE, colorToken; __bind(() => { ({ COLOR_PALETTE, colorToken } = __require("src/core/style.js")); });
-let MAX_DATA_TRACES, readTable, tableTraces; __bind(() => { ({ MAX_DATA_TRACES, readTable, tableTraces } = __require("src/core/csv-data.js")); });
+let MAX_DATA_TRACES, columnX, readTable, tableTraces; __bind(() => { ({ MAX_DATA_TRACES, columnX, readTable, tableTraces } = __require("src/core/csv-data.js")); });
 let remapCursorTraces; __bind(() => { ({ remapCursorTraces } = __require("src/core/plot-cursors.js")); });
 let TRACE_DRAWS, expressionPoints, normalizeExpr; __bind(() => { ({ TRACE_DRAWS, expressionPoints, normalizeExpr } = __require("src/core/expression-trace.js")); });
 let ownTraceCount; __bind(() => { ({ ownTraceCount } = __require("src/core/plot-spec.js")); });
-let gridSize, hasPanes, paneLayout, placeTrace, remapPaneTraces, traceIdCount, withPaneLayout; __bind(() => { ({ gridSize, hasPanes, paneLayout, placeTrace, remapPaneTraces, traceIdCount, withPaneLayout } = __require("src/core/plot-panes.js")); });
+let gridSize, hasPanes, paneLayout, placeTrace, remapPaneTraces, swapPanes, traceIdCount, withPaneLayout; __bind(() => { ({ gridSize, hasPanes, paneLayout, placeTrace, remapPaneTraces, swapPanes, traceIdCount, withPaneLayout } = __require("src/core/plot-panes.js")); });
 /**
  * Data plots on the drawing: a plot box (`plot.kind` 'data', model.js
  * normalizeDataPlot) built from a text file's columns (csv-data.js), its
@@ -29412,6 +29440,10 @@ let gridSize, hasPanes, paneLayout, placeTrace, remapPaneTraces, traceIdCount, w
 
 
 
+
+/** The colors a plot's traces take in turn: the analyses' eight, then
+ *  eight more of the palette, one for each trace a plot draws. */
+const DATA_TRACE_COLORS = Object.freeze([...TRACE_COLORS, ...['crimson', 'indigo', 'cyan', 'magenta', 'green', 'blue', 'lime', 'slate'].map((token) => COLOR_PALETTE[token])]);
 
 /** A new plot's box on the drawing, in cells. */
 const PLOT_BOX = { w: 20, h: 12 };
@@ -29436,19 +29468,21 @@ function expressionTrace(expr, { label = null, draw = null } = {}) {
 
 /** A new plot of expressions' traces (`traces`, expressionTrace's), x named `x`. */
 function expressionPlot(traces, { x = 't', y = '' } = {}) {
-  return normalizePlot({ kind: 'data', x: { label: x, scale: 'linear' }, y: { label: y, scale: 'linear' }, traces: traces.map((trace, i) => ({ color: TRACE_COLORS[i % TRACE_COLORS.length], ...trace })) });
+  return normalizePlot({ kind: 'data', x: { label: x, scale: 'linear' }, y: { label: y, scale: 'linear' }, traces: traces.map((trace, i) => ({ color: DATA_TRACE_COLORS[i % DATA_TRACE_COLORS.length], ...trace })) });
 }
 
-/** The plot `table`'s columns `y` against `x` make (null when they make no
- *  trace of two points), its axes named after the columns: one trace's own
- *  name on y, or none for several, which the legend names. */
-function dataPlot(table, { x = table.x, y = table.y, file = '', scale = table.scale, every = 1 } = {}) {
-  const traces = tableTraces(table, x, y, { every }).map((trace, i) => ({ ...trace, color: TRACE_COLORS[i % TRACE_COLORS.length] }));
+/** The plot `table`'s columns `y` against the x columns `xs` make (null
+ *  when they make no trace of two points; csv-data.js tableTraces), its
+ *  axes named after the columns: x after the first x column, y after one
+ *  trace's own name, or none for several, which the legend names. */
+function dataPlot(table, { xs = table.xs, y = table.y, file = '', scale = table.scale, every = 1 } = {}) {
+  const traces = tableTraces(table, xs, y, { every }).map((trace, i) => ({ ...trace, color: DATA_TRACE_COLORS[i % DATA_TRACE_COLORS.length] }));
+  const first = columnX(xs, Math.min(...y));
   return normalizePlot({
     kind: 'data',
     file,
     every,
-    x: { label: x === null || x === undefined ? 'Row' : table.names[x], scale: scale?.x || 'linear' },
+    x: { label: first === null ? 'Row' : table.names[first], scale: scale?.x || 'linear' },
     y: { label: traces.length === 1 ? traces[0].label : '', scale: scale?.y || 'linear' },
     traces,
   });
@@ -29468,18 +29502,28 @@ function columnIndex(table, name) {
   throw new Error(`no column "${text}" (columns: ${table.names.map((n, i) => `${i + 1} ${n}`).join(', ')})`);
 }
 
+/** The least N whose every Nth row of a file of `rows` data rows keeps
+ *  `traces` traces in a plot's points (model.js MAX_PLOT_POINTS), beside
+ *  the `kept` points the plot has already. */
+function leastEveryFor(rows, traces, kept = 0) {
+  return leastEvery(Array.from({ length: Math.max(1, traces) }, () => rows), Math.max(1, MAX_PLOT_POINTS - kept));
+}
+
 /** Read `text` as `options` say (csv-data.js readTable, columns by number
- *  or name) and make its plot. Throws when there is nothing to plot. */
+ *  or name: `x` one or several, comma-separated, each y read against the
+ *  nearest before it) and make its plot. Throws when there is nothing to
+ *  plot. */
 function dataPlotFromText(text, { file = '', x, y, xscale, yscale, every = 1, ...read } = {}) {
   const table = readTable(text, read);
   const rows = table.rows.length - table.skip;
   if (!(Number.isInteger(every) && every >= 1)) throw new Error('--every is a whole number of rows, 1 or more');
-  if (Math.ceil(rows / every) > MAX_DATA_POINTS) throw new Error(`the file has ${rows} rows and a trace keeps ${MAX_DATA_POINTS} points: read one row in ${Math.ceil(rows / MAX_DATA_POINTS)} or fewer (--every ${Math.ceil(rows / MAX_DATA_POINTS)})`);
-  const xi = x === undefined ? table.x : columnIndex(table, x);
-  const yi = y === undefined ? table.y.filter((c) => c !== xi) : String(y).split(',').map((name) => columnIndex(table, name));
+  const xs = x === undefined ? table.xs : String(x).split(',').map((name) => columnIndex(table, name)).filter((c) => c !== null);
+  const yi = y === undefined ? table.y.filter((c) => !xs.includes(c)) : String(y).split(',').map((name) => columnIndex(table, name));
   if (!yi.length) throw new Error('no column of numbers to plot');
   if (yi.length > MAX_DATA_TRACES) throw new Error(`at most ${MAX_DATA_TRACES} traces`);
-  const plot = dataPlot(table, { x: xi, y: yi, file, every, scale: { x: xscale || table.scale.x, y: yscale || table.scale.y } });
+  const least = leastEveryFor(rows, yi.length);
+  if (every < least) throw new Error(`the file has ${rows} rows and a plot keeps ${MAX_PLOT_POINTS} points in all: read one row in ${least} or fewer (--every ${least})`);
+  const plot = dataPlot(table, { xs, y: yi, file, every, scale: { x: xscale || table.scale.x, y: yscale || table.scale.y } });
   if (!plot) throw new Error('the columns have no two rows of numbers to plot');
   return plot;
 }
@@ -29660,6 +29704,20 @@ function placePlotTrace(box, id, target, side = 'into') {
   const trace = id < ownTraceCount(plot) ? (plot.traces || [])[id] : plot.extra[id - ownTraceCount(plot)];
   const label = plot.kind === 'data' ? trace?.label || '' : null;
   const next = normalizePlot(withPaneLayout(plot, placeTrace(layout, id, target, side, { yLabel: label }).layout));
+  if (JSON.stringify(next) === JSON.stringify(plot)) return false;
+  box.plot = next;
+  return true;
+}
+
+/** Swap panes `a` and `b` (from 0, in reading order) of a plot: each
+ *  takes the other's place with its traces, axes, zoom, and markers.
+ *  Returns whether anything changed. */
+function swapPlotPanes(box, a, b) {
+  const plot = box?.plot;
+  if (!takesFileTraces(box)) throw new Error(`"${box?.id}" has no panes`);
+  const layout = paneLayout(plot);
+  if (layout.panes.length < 2) throw new Error('the plot has one pane: move a trace to a pane of its own first');
+  const next = normalizePlot(withPaneLayout(plot, swapPanes(layout, a, b).layout));
   if (JSON.stringify(next) === JSON.stringify(plot)) return false;
   box.plot = next;
   return true;
@@ -29911,10 +29969,14 @@ function appendPlotTraces(circuit, box, traces, { file = '' } = {}) {
   if (own.traces.length + traces.length > own.max) throw new Error(`a plot takes at most ${own.max} traces ${own.key === 'extra' ? 'from files ' : ''}(it has ${own.traces.length})`);
   const used = new Set([...(plot.traces || []), ...own.traces].map((t) => t.color).concat(plot.color || []));
   const added = traces.map((trace) => {
-    const color = trace.color || TRACE_COLORS.find((c) => !used.has(c)) || TRACE_COLORS[0];
+    const color = trace.color || DATA_TRACE_COLORS.find((c) => !used.has(c)) || DATA_TRACE_COLORS[0];
     used.add(color);
     return { label: trace.label, color, points: trace.points, ...(trace.expr ? { expr: trace.expr } : {}), ...(trace.draw ? { draw: trace.draw } : {}) };
   });
+  // Never thinned to fit: the plot's points and the new ones together.
+  const kept = own.traces.reduce((sum, t) => sum + t.points.length, 0);
+  const adding = added.reduce((sum, t) => sum + t.points.length, 0);
+  if (kept + adding > MAX_PLOT_POINTS) throw new Error(`a plot keeps ${MAX_PLOT_POINTS} points in all: it has ${kept}, and these add ${adding}`);
   const next = normalizePlot({ ...plot, ...(own.key === 'traces' ? { file: joinFiles(plot.file, file) } : {}), [own.key]: [...own.traces, ...added] });
   if (!next || (next[own.key] || []).length !== own.traces.length + added.length) throw new Error('a trace to add has no two points to plot');
   const legend = circuit.plotLegend(box);
@@ -29952,6 +30014,7 @@ function writeAnalysisPlot(circuit, plot, shown, identity) {
   return { box, updated: !!target };
 }
 
+__exports.DATA_TRACE_COLORS = DATA_TRACE_COLORS;
 __exports.PLOT_BOX = PLOT_BOX;
 };
 
@@ -30852,7 +30915,7 @@ let compileExpression; __bind(() => { ({ compileExpression } = __require("src/co
 
 
 const EXPRESSION_POINTS = 400;
-/** The most points an expression gives (a data plot's trace keeps 20000). */
+/** The most points an expression gives. */
 const MAX_EXPRESSION_POINTS = 20000;
 /** How a trace is drawn: joined, held until the next point, or as stems from zero. */
 const TRACE_DRAWS = ['line', 'stairs', 'stems'];
@@ -32791,6 +32854,7 @@ __exports.pictureName = pictureName;
 __exports.normalizePictures = normalizePictures;
 __exports.normalizeTimingSpec = normalizeTimingSpec;
 __exports.normalizePlot = normalizePlot;
+__exports.leastEvery = leastEvery;
 __exports.fitPoints = fitPoints;
 __exports.diagonalDraftPath = diagonalDraftPath;
 __exports.analysisSignature = analysisSignature;
@@ -32825,7 +32889,9 @@ let PART_VALUE_ROLE, VALUE_LABEL_MODES, VALUE_TYPES, valueLabelTex; __bind(() =>
 let MOS_SIZE_OFFSET, MOS_SIZE_ROLE, MOS_SIZE_TYPES, mosSizeTex, normalizeMosSize, parseMosSize; __bind(() => { ({ MOS_SIZE_OFFSET, MOS_SIZE_ROLE, MOS_SIZE_TYPES, mosSizeTex, normalizeMosSize, parseMosSize } = __require("src/core/mos-size.js")); });
 let cursorsOf; __bind(() => { ({ cursorsOf } = __require("src/core/plot-cursors.js")); });
 let readPanes, traceIdCount; __bind(() => { ({ readPanes, traceIdCount } = __require("src/core/plot-panes.js")); });
+let MAX_DATA_TRACES; __bind(() => { ({ MAX_DATA_TRACES } = __require("src/core/csv-data.js")); });
 let normalizeExpr; __bind(() => { ({ normalizeExpr } = __require("src/core/expression-trace.js")); });
+
 
 
 
@@ -34223,8 +34289,9 @@ function panedPlot(normal, plot, { axis = null, positiveX = false } = {}) {
   return { ...normal, ...readPanes({ ...plot, cursors: normal.cursors }, traceIdCount(normal), { axis, view }) };
 }
 
-/** The most traces added to an analysis plot from files (`plot.extra`). */
-const MAX_PLOT_EXTRA = 8;
+/** The most traces added to an analysis plot from files (`plot.extra`),
+ *  as many as a data plot draws. */
+const MAX_PLOT_EXTRA = MAX_DATA_TRACES;
 
 /** Traces added to an analysis plot from files: `extra: [{ label, color,
  *  points: [[x, y]] }]` in the plot's own units (a response's x a positive
@@ -34291,22 +34358,28 @@ function normalizeStepPlot(plot) {
   return panedPlot({ kind: plot.kind === 'wave' ? 'wave' : 'step', unit: plot.unit === 'n' ? 'n' : 't', range: { low, high }, traces, ...viewOf(plot), ...extraOf(plot), ...cursorsOf(plot) }, plot);
 }
 
-/** The most points a data plot keeps of one trace. A file with more rows
- *  is read every Nth row (`plot.every`), as its reader chooses. */
-const MAX_DATA_POINTS = 20000;
+/** The most points a plot keeps of its traces from files, all of them
+ *  together: one trace may have them all, or many share them. A file with
+ *  more rows is read every Nth row (`plot.every`), as its reader chooses. */
+const MAX_PLOT_POINTS = 160000;
+
+/** The least N whose every Nth point of each of traces `lengths` long
+ *  keeps `max` points in all; 1 when they fit. */
+function leastEvery(lengths, max = MAX_PLOT_POINTS) {
+  let every = Math.max(1, Math.ceil(lengths.reduce((sum, n) => sum + n, 0) / max));
+  while (lengths.reduce((sum, n) => sum + Math.ceil(n / every), 0) > max) every += 1;
+  return every;
+}
 
 /**
- * Each of `lists` (a trace's points) as it is, but one longer than `max`
- * (a design file written by hand): that one every Nth point, N the least
- * that fits, so traces of the same length keep the same rows. Nothing is
- * otherwise thinned or smoothed.
+ * Each of `lists` (a trace's points) as it is, but past `max` points in
+ * all (a design file written by hand): every Nth point of each, N the
+ * least that fits (leastEvery), so traces of the same length keep the
+ * same rows. Nothing is otherwise thinned or smoothed.
  */
-function fitPoints(lists, max = MAX_DATA_POINTS) {
-  return lists.map((points) => {
-    if (points.length <= max) return points;
-    const every = Math.ceil(points.length / max);
-    return points.filter((_, i) => i % every === 0);
-  });
+function fitPoints(lists, max = MAX_PLOT_POINTS) {
+  const every = leastEvery(lists.map((points) => points.length), max);
+  return every === 1 ? lists : lists.map((points) => points.filter((_, i) => i % every === 0));
 }
 
 /** How a file's or an expression's trace is drawn (`draw`, expression-trace.js
@@ -34322,7 +34395,7 @@ function traceLook(trace) {
 function normalizeDataPlot(plot) {
   const text = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '');
   const axis = (a) => ({ label: text(a?.label, 200), scale: a?.scale === 'log' ? 'log' : 'linear' });
-  const read = (Array.isArray(plot.traces) ? plot.traces : []).slice(0, 8).map((trace) => ({
+  const read = (Array.isArray(plot.traces) ? plot.traces : []).slice(0, MAX_DATA_TRACES).map((trace) => ({
     label: text(trace?.label, 400),
     color: /^#[0-9a-f]{6}$/i.test(trace?.color || '') ? trace.color : '#3b74e0',
     ...traceLook(trace),
@@ -40926,7 +40999,7 @@ __exports.INTERFACE_PIN_TYPES = INTERFACE_PIN_TYPES;
 __exports.MOS_ANALYSIS_TYPES = MOS_ANALYSIS_TYPES;
 __exports.MAX_IMAGE_DATA = MAX_IMAGE_DATA;
 __exports.MAX_PLOT_EXTRA = MAX_PLOT_EXTRA;
-__exports.MAX_DATA_POINTS = MAX_DATA_POINTS;
+__exports.MAX_PLOT_POINTS = MAX_PLOT_POINTS;
 __exports.LabelInstance = LabelInstance;
 __exports.ComponentInstance = ComponentInstance;
 __exports.Net = Net;
@@ -43598,8 +43671,10 @@ function plotCsv(plot, { traces = null, separator = ',', decimal = '.' } = {}) {
 };
 
 __modules["src/core/plot-figure.js"] = function (__require, __exports) {
+__exports.numberWidthEm = numberWidthEm;
 __exports.plotFigure = plotFigure;
 let axisTitles, clipToPane, frameAxes, framePane; __bind(() => { ({ axisTitles, clipToPane, frameAxes, framePane } = __require("src/core/bode-figure.js")); });
+let mathRuns; __bind(() => { ({ mathRuns } = __require("src/core/math-text.js")); });
 let paneSpecs; __bind(() => { ({ paneSpecs } = __require("src/core/plot-spec.js")); });
 let cursorTitleRow; __bind(() => { ({ cursorTitleRow } = __require("src/core/plot-cursors.js")); });
 let axisTicks, cornerPruned, logMinorGrid, niceStep, seriesPoints, specView, tickText, toU, toUY; __bind(() => { ({ axisTicks, cornerPruned, logMinorGrid, niceStep, seriesPoints, specView, tickText, toU, toUY } = __require("src/core/plot-scale.js")); });
@@ -43618,6 +43693,7 @@ let axisTicks, cornerPruned, logMinorGrid, niceStep, seriesPoints, specView, tic
  * asymptote. A curve's path or dot also carries `color` and `trace`, the
  * index of its series' trace.
  */
+
 
 
 
@@ -43654,6 +43730,23 @@ const ITEM_ROLE = { background: 'spectrum', band: 'band', asymptote: 'asymptote'
 const LEFT_EM = 4.9;
 const BOTTOM_EM = 3.4;
 const GAP_EM = 0.9;
+/** Room left of a pane besides its widest y number, in em: the gap to the
+ *  axis, the axis title, and the gap between them. */
+const LEFT_BESIDE_EM = 2.4;
+
+/** About how wide a number is in the math font, in em: digits half an em,
+ *  a point or a dot narrower, a minus wider, a superscript at its size. */
+function numberWidthEm(text) {
+  const glyph = (ch) => (/[.,·]/.test(ch) ? 0.3 : /[−-]/.test(ch) ? 0.78 : 0.5);
+  return mathRuns(text).reduce((sum, run) => sum + [...run.text].reduce((w, ch) => w + glyph(ch), 0) * (run.sub || run.super ? 0.68 : 1), 0);
+}
+
+/** The room left of a pane its y numbers need (`items` drawn), in px: at
+ *  least LEFT_EM, more for numbers wider than it holds. */
+function leftRoom(items, em) {
+  const widest = Math.max(0, ...items.filter((item) => item.role === 'number' && item.anchor === 'end').map((item) => numberWidthEm(item.text)));
+  return Math.max(LEFT_EM, widest + LEFT_BESIDE_EM) * em;
+}
 
 /**
  * Lay out `plot` (an analysis plot or a data plot, as a plot annotation
@@ -43665,41 +43758,58 @@ const GAP_EM = 0.9;
  */
 function plotFigure(plot, { width = 480, height = 260, fontSize = 11, right } = {}) {
   const em = fontSize;
+  // Laid out once with the usual room left of each pane, then again with
+  // room for numbers wider than that (2.5·10^{-5}), clear of the y title.
+  const first = layOut(plot, { width, height, em, right });
+  const wider = first.lefts.some((left, c) => left > first.used[c] + 1e-9);
+  const { items, panes } = wider ? layOut(plot, { width, height, em, right, lefts: first.lefts }) : first;
+  return { width, height, items, panes, pane: panes[0].pane, ranges: panes[0].ranges, toPx: panes[0].toPx };
+}
+
+/** `plot` laid out (plotFigure's), each column's room left of its panes
+ *  `lefts` (px) or the usual. Returns `{ items, panes, used, lefts }`:
+ *  the room each column had, and the room its y numbers need. */
+function layOut(plot, { width, height, em, right, lefts: given = null }) {
   const grid = paneSpecs(plot);
   const items = [];
   const panes = [];
   if (grid.panes.length === 1) {
-    const pane = framePane(width, height, em, plot, right);
+    const left = given ? given[0] : LEFT_EM * em;
+    const pane = framePane(width, height, em, plot, right, left);
     const entry = grid.panes[0];
     panes.push({ ...drawPane(items, entry.spec, pane, em, plot.view || {}, { x: true, y: true, marks: true }), spec: entry.spec, cursors: entry.cursors });
     axisTitles(items, pane, em, { x: entry.spec.x.title ?? entry.spec.x.label ?? '', y: entry.spec.y.title ?? entry.spec.y.label ?? '' });
-  } else {
-    const { rows, cols, share, layout } = grid;
-    const edge = right ?? 0.9 * em;
-    const lefts = Array.from({ length: cols }, (_, c) => (share.y && c > 0 ? GAP_EM : LEFT_EM) * em);
-    const rights = Array.from({ length: cols }, (_, c) => (c === cols - 1 ? edge : share.y ? 0 : GAP_EM * em));
-    // A vertical marker's label takes a row above the top panes.
-    const tops = Array.from({ length: rows }, (_, r) => (r === 0 ? (cursorTitleRow(plot.cursors) ? 2.1 : 0.9) : share.x ? 0 : GAP_EM) * em);
-    const bottoms = Array.from({ length: rows }, (_, r) => (share.x && r < rows - 1 ? GAP_EM : BOTTOM_EM) * em);
-    const sum = (list, n = list.length) => list.slice(0, n).reduce((a, b) => a + b, 0);
-    const w = Math.max(10, (width - sum(lefts) - sum(rights)) / cols);
-    const h = Math.max(10, (height - sum(tops) - sum(bottoms)) / rows);
-    const zoomOf = (k) => {
-      const own = layout.panes[k].view || {};
-      const first = layout.panes[0].view || {};
-      return { ...(share.x ? (first.x ? { x: first.x } : {}) : own.x ? { x: own.x } : {}), ...(share.y ? (first.y ? { y: first.y } : {}) : own.y ? { y: own.y } : {}) };
-    };
-    grid.panes.forEach((entry, k) => {
-      const { row: r, col: c } = entry;
-      const pane = { x: sum(lefts, c + 1) + sum(rights, c) + c * w, y: sum(tops, r + 1) + sum(bottoms, r) + r * h, w, h };
-      panes.push({ ...drawPane(items, entry.spec, pane, em, zoomOf(k), { x: entry.x.numbers, y: entry.y.numbers, marks: entry.marks, under: !entry.x.numbers }), spec: entry.spec, cursors: entry.cursors });
-      // Axis titles where the numbers are: under the pane, left of it.
-      if (entry.x.numbers) items.push({ type: 'text', x: pane.x + pane.w / 2, y: pane.y + pane.h + 2.9 * em, text: entry.spec.x.title ?? entry.spec.x.label ?? '', anchor: 'middle', role: 'label' });
-      if (entry.y.numbers) items.push({ type: 'text', x: pane.x - (LEFT_EM - 1.05) * em, y: pane.y + pane.h / 2, text: entry.spec.y.title ?? entry.spec.y.label ?? '', anchor: 'middle', role: 'label', rotate: -90 });
-    });
+    return { items, panes, used: [left], lefts: [leftRoom(items, em)] };
   }
-  const first = panes[0];
-  return { width, height, items, panes, pane: first.pane, ranges: first.ranges, toPx: first.toPx };
+  const { rows, cols, share, layout } = grid;
+  const edge = right ?? 0.9 * em;
+  const lefts = Array.from({ length: cols }, (_, c) => (share.y && c > 0 ? GAP_EM * em : given ? given[c] : LEFT_EM * em));
+  const rights = Array.from({ length: cols }, (_, c) => (c === cols - 1 ? edge : share.y ? 0 : GAP_EM * em));
+  // A vertical marker's label takes a row above the top panes.
+  const tops = Array.from({ length: rows }, (_, r) => (r === 0 ? (cursorTitleRow(plot.cursors) ? 2.1 : 0.9) : share.x ? 0 : GAP_EM) * em);
+  const bottoms = Array.from({ length: rows }, (_, r) => (share.x && r < rows - 1 ? GAP_EM : BOTTOM_EM) * em);
+  const sum = (list, n = list.length) => list.slice(0, n).reduce((a, b) => a + b, 0);
+  const w = Math.max(10, (width - sum(lefts) - sum(rights)) / cols);
+  const h = Math.max(10, (height - sum(tops) - sum(bottoms)) / rows);
+  const zoomOf = (k) => {
+    const own = layout.panes[k].view || {};
+    const firstView = layout.panes[0].view || {};
+    return { ...(share.x ? (firstView.x ? { x: firstView.x } : {}) : own.x ? { x: own.x } : {}), ...(share.y ? (firstView.y ? { y: firstView.y } : {}) : own.y ? { y: own.y } : {}) };
+  };
+  // The room each column's y numbers need.
+  const needs = lefts.map((left) => left);
+  grid.panes.forEach((entry, k) => {
+    const { row: r, col: c } = entry;
+    const pane = { x: sum(lefts, c + 1) + sum(rights, c) + c * w, y: sum(tops, r + 1) + sum(bottoms, r) + r * h, w, h };
+    const own = [];
+    panes.push({ ...drawPane(own, entry.spec, pane, em, zoomOf(k), { x: entry.x.numbers, y: entry.y.numbers, marks: entry.marks, under: !entry.x.numbers }), spec: entry.spec, cursors: entry.cursors });
+    if (entry.y.numbers) needs[c] = Math.max(c > 0 && share.y ? 0 : needs[c], leftRoom(own, em));
+    items.push(...own);
+    // Axis titles where the numbers are: under the pane, left of it.
+    if (entry.x.numbers) items.push({ type: 'text', x: pane.x + pane.w / 2, y: pane.y + pane.h + 2.9 * em, text: entry.spec.x.title ?? entry.spec.x.label ?? '', anchor: 'middle', role: 'label' });
+    if (entry.y.numbers) items.push({ type: 'text', x: pane.x - lefts[c] + 1.05 * em, y: pane.y + pane.h / 2, text: entry.spec.y.title ?? entry.spec.y.label ?? '', anchor: 'middle', role: 'label', rotate: -90 });
+  });
+  return { items, panes, used: lefts, lefts: needs.map((need, c) => (share.y && c > 0 ? lefts[c] : need)) };
 }
 
 /**
@@ -43834,6 +43944,8 @@ __exports.remapCursorPanes = remapCursorPanes;
 __exports.withPaneLayout = withPaneLayout;
 __exports.paneOfTrace = paneOfTrace;
 __exports.placeTrace = placeTrace;
+__exports.swapPanes = swapPanes;
+__exports.paneBeside = paneBeside;
 __exports.gridSize = gridSize;
 __exports.remapPaneTraces = remapPaneTraces;
 __exports.readPanes = readPanes;
@@ -43989,6 +44101,25 @@ function placeTrace(layout, id, target, side, { yLabel = null } = {}) {
   return compactLayout({ ...layout, panes });
 }
 
+/** Panes `a` and `b` of `layout` (from 0) trading places in the grid,
+ *  each with its traces, axes, and zoom. Returns the layout compacted
+ *  (compactLayout), or throws. */
+function swapPanes(layout, a, b) {
+  for (const k of [a, b]) if (!Number.isInteger(k) || !layout.panes[k]) throw new Error(`no pane ${k + 1} (the plot has ${layout.panes.length})`);
+  const panes = layout.panes.map((pane) => ({ ...pane }));
+  [panes[a].row, panes[b].row] = [layout.panes[b].row, layout.panes[a].row];
+  [panes[a].col, panes[b].col] = [layout.panes[b].col, layout.panes[a].col];
+  return compactLayout({ ...layout, panes });
+}
+
+/** The pane of `layout` next to pane `k` on `side` ('above', 'below',
+ *  'left', 'right'), or -1. */
+function paneBeside(layout, k, side) {
+  const step = { above: [-1, 0], below: [1, 0], left: [0, -1], right: [0, 1] }[side];
+  const { row, col } = layout.panes[k] || {};
+  return step ? layout.panes.findIndex((p) => p.row === row + step[0] && p.col === col + step[1]) : -1;
+}
+
 /** The grid's size: `{ rows, cols }`. */
 function gridSize(layout) {
   return { rows: Math.max(...layout.panes.map((p) => p.row)) + 1, cols: Math.max(...layout.panes.map((p) => p.col)) + 1 };
@@ -44130,7 +44261,7 @@ function axisTicks(scale, u0, u1, { target = 6, step = null } = {}) {
     if (span >= 2.5) {
       const every = Math.max(1, niceStep(span / target));
       for (let d = Math.ceil(low / every) * every; d <= high + 1e-9; d += every) {
-        ticks.push({ u: d, text: d === 0 ? '1' : d === 1 ? '10' : `10^{${d}}`, major: true });
+        ticks.push({ u: d, text: `10^{${d}}`, major: true });
       }
       return ticks;
     }
@@ -47487,7 +47618,7 @@ let FIGURE_EMBED_LINE, authorNames, figureAnchor, figureKey, figureWord, noteAut
  * size; one wider is fitted to it, its text smaller, and the report says so
  * when a guide is chosen. A caption that fits on one line is centered; a
  * longer one is a justified paragraph, as IEEE papers set them.
- * A plot is drawn again, its box three fifths of the guide's width (less
+ * A plot is drawn again, its box four fifths of the guide's width (less
  * where its legend would reach past the guide), its own text at the
  * guide's size.
  * Without a guide the report uses the A4 one. The page is A4, its text as
@@ -47660,7 +47791,7 @@ function targetSvg(circuit, target, guide) {
 }
 
 /** The share of the guide's width a plot's box fills in a report. */
-const PLOT_SHARE = 0.6;
+const PLOT_SHARE = 0.8;
 
 const viewBox = (svg) => {
   const [x, y, w, h] = svg.match(/viewBox="([^"]+)"/)[1].split(/\s+/).map(Number);
@@ -73985,11 +74116,10 @@ __exports.openPlotSettings = openPlotSettings;
 __exports.installDataPlotUi = installDataPlotUi;
 __exports.placeWaveformPlot = placeWaveformPlot;
 let el; __bind(() => { ({ element: el } = __require("src/web/dom.js")); });
-let MAX_DATA_TRACES, SUGGESTED_POINTS, readTable, suggestedEvery, tableTraces; __bind(() => { ({ MAX_DATA_TRACES, SUGGESTED_POINTS, readTable, suggestedEvery, tableTraces } = __require("src/core/csv-data.js")); });
-let TRACE_COLORS; __bind(() => { ({ TRACE_COLORS } = __require("src/core/analysis/signal-flow.js")); });
-let appendPlotTraces, expressionPlot, expressionTrace, fileUnits, inPlotUnits, movePlotTrace, placeDataPlot, removePlotTrace, replaceDataPlotTraces, setDataPlotAxis, setPlotCurveColors, setPlotCursors, setPlotLayout, setPlotTrace, setPlotTracesShown, setDataPlotView, takesFileTraces; __bind(() => { ({ appendPlotTraces, expressionPlot, expressionTrace, fileUnits, inPlotUnits, movePlotTrace, placeDataPlot, removePlotTrace, replaceDataPlotTraces, setDataPlotAxis, setPlotCurveColors, setPlotCursors, setPlotLayout, setPlotTrace, setPlotTracesShown, setDataPlotView, takesFileTraces } = __require("src/core/data-plot.js")); });
+let MAX_DATA_TRACES, SUGGESTED_POINTS, columnX, readTable, suggestedEvery, tableTraces; __bind(() => { ({ MAX_DATA_TRACES, SUGGESTED_POINTS, columnX, readTable, suggestedEvery, tableTraces } = __require("src/core/csv-data.js")); });
+let DATA_TRACE_COLORS, appendPlotTraces, expressionPlot, expressionTrace, fileUnits, inPlotUnits, movePlotTrace, placeDataPlot, removePlotTrace, replaceDataPlotTraces, setDataPlotAxis, setPlotCurveColors, setPlotCursors, setPlotLayout, setPlotTrace, setPlotTracesShown, setDataPlotView, takesFileTraces, leastEveryFor; __bind(() => { ({ DATA_TRACE_COLORS, appendPlotTraces, expressionPlot, expressionTrace, fileUnits, inPlotUnits, movePlotTrace, placeDataPlot, removePlotTrace, replaceDataPlotTraces, setDataPlotAxis, setPlotCurveColors, setPlotCursors, setPlotLayout, setPlotTrace, setPlotTracesShown, setDataPlotView, takesFileTraces, leastEveryFor } = __require("src/core/data-plot.js")); });
 let texToMathML; __bind(() => { ({ texToMathML } = __require("src/core/render.js")); });
-let MAX_DATA_POINTS, MAX_PLOT_EXTRA, normalizePlot; __bind(() => { ({ MAX_DATA_POINTS, MAX_PLOT_EXTRA, normalizePlot } = __require("src/core/model.js")); });
+let MAX_PLOT_EXTRA, MAX_PLOT_POINTS, normalizePlot; __bind(() => { ({ MAX_PLOT_EXTRA, MAX_PLOT_POINTS, normalizePlot } = __require("src/core/model.js")); });
 let COLOR_PALETTE; __bind(() => { ({ COLOR_PALETTE } = __require("src/core/style.js")); });
 let ownTraceCount, paneSpecs, plotSpec; __bind(() => { ({ ownTraceCount, paneSpecs, plotSpec } = __require("src/core/plot-spec.js")); });
 let MAX_CURSOR_LABEL, MAX_PLOT_CURSORS, cursorCurves, cursorNumber, cursorReadings, cursorValue; __bind(() => { ({ MAX_CURSOR_LABEL, MAX_PLOT_CURSORS, cursorCurves, cursorNumber, cursorReadings, cursorValue } = __require("src/core/plot-cursors.js")); });
@@ -73997,10 +74127,11 @@ let plainTex; __bind(() => { ({ plainTex } = __require("src/core/bode-figure.js"
 let createPaneGrid; __bind(() => { ({ createPaneGrid } = __require("src/web/plot-pane-grid.js")); });
 let expressionPoints, normalizeExpr; __bind(() => { ({ expressionPoints, normalizeExpr } = __require("src/core/expression-trace.js")); });
 let calculate; __bind(() => { ({ calculate } = __require("src/core/calculator.js")); });
-let compactLayout, paneLayout, paneOfTrace, placeTrace, remapCursorPanes, withPaneLayout; __bind(() => { ({ compactLayout, paneLayout, paneOfTrace, placeTrace, remapCursorPanes, withPaneLayout } = __require("src/core/plot-panes.js")); });
+let compactLayout, paneBeside, paneLayout, paneOfTrace, placeTrace, remapCursorPanes, swapPanes, withPaneLayout; __bind(() => { ({ compactLayout, paneBeside, paneLayout, paneOfTrace, placeTrace, remapCursorPanes, swapPanes, withPaneLayout } = __require("src/core/plot-panes.js")); });
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
 let logLine; __bind(() => { ({ logLine } = __require("src/web/status-bar-ui.js")); });
 let canvasEl; __bind(() => { ({ canvasEl } = __require("src/web/elements.js")); });
+let clientToWorld; __bind(() => { ({ clientToWorld } = __require("src/web/canvas-view.js")); });
 let afterRender, alignLabelColumn, commit, onDocumentShown, render, setLabelSelection, setSelection; __bind(() => { ({ afterRender, alignLabelColumn, commit, onDocumentShown, render, setLabelSelection, setSelection } = __require("src/web/main.js")); });
 let PLACE, floatingWindow; __bind(() => { ({ PLACE, floatingWindow } = __require("src/web/floating-window.js")); });
 let sweepPlotEditor; __bind(() => { ({ sweepPlotEditor } = __require("src/web/sweep-plot.js")); });
@@ -74047,23 +74178,47 @@ const MAX_FILE_BYTES = 50 * 1024 * 1024;
 const PREVIEW_ROWS = 8;
 const SEPARATORS = [[',', 'Comma'], [';', 'Semicolon'], ['\t', 'Tab'], [' ', 'Spaces']];
 
-/** Ask for a file, then open the dialog on it; `target` a data plot to
- *  read it into, `mode` 'add' to add its traces there rather than replace
- *  them. */
+/** The files a data plot reads, by name. */
+const DATA_FILE = /\.(csv|tsv|txt|dat|prn)$/i;
+
+/** Open the dialog on `file`: `target` a data plot to read it into,
+ *  `mode` 'add' to add its traces there rather than replace them. */
+async function readDataFile(file, target = null, mode = 'replace') {
+  if (file.size > MAX_FILE_BYTES) {
+    logLine(`${file.name} is ${Math.round(file.size / 1e6)} MB; a data plot reads up to ${MAX_FILE_BYTES / 1e6} MB`, 'error');
+    return;
+  }
+  openDataPlotDialog(await file.text(), file.name, target, { mode });
+}
+
+/** Ask for a file, then open the dialog on it (readDataFile's `target` and `mode`). */
 function chooseDataFile(target = null, mode = 'replace') {
   const input = el('input', { type: 'file', accept: '.csv,.tsv,.txt,.dat,.prn,text/csv,text/plain', hidden: true });
-  input.addEventListener('change', async () => {
+  input.addEventListener('change', () => {
     const file = input.files?.[0];
     input.remove();
-    if (!file) return;
-    if (file.size > MAX_FILE_BYTES) {
-      logLine(`${file.name} is ${Math.round(file.size / 1e6)} MB; a data plot reads up to ${MAX_FILE_BYTES / 1e6} MB`, 'error');
-      return;
-    }
-    openDataPlotDialog(await file.text(), file.name, target, { mode });
+    if (file) void readDataFile(file, target, mode);
   }, { once: true });
   document.body.append(input);
   input.click();
+}
+
+/** A data file dropped on the drawing: a new plot's dialog, or dropped on
+ *  a plot that takes traces from files, its traces added to that plot. */
+function dropDataFile(ev) {
+  const files = [...(ev.dataTransfer?.files || [])].filter((file) => DATA_FILE.test(file.name));
+  if (!files.length || document.querySelector('dialog[open]')) return;
+  ev.preventDefault();
+  ev.stopPropagation();
+  const at = clientToWorld(ev.clientX, ev.clientY);
+  const onto = [...editor.circuit.labels.values()].find((label) => {
+    if (!takesFileTraces(label)) return false;
+    const box = label.bbox();
+    return at.x >= box.x && at.x <= box.x + box.w && at.y >= box.y && at.y <= box.y + box.h;
+  }) || null;
+  if (files.length > 1) logLine(`reading ${files[0].name}: drop one file at a time`);
+  settingsOpen?.close();
+  void readDataFile(files[0], onto, 'add');
 }
 
 const SCALES = [['linear', 'Linear'], ['log', 'Log']];
@@ -74148,7 +74303,7 @@ function plotEditor(draft, { onRemove = null, onAxis = () => {}, onMove = null, 
   draft.panes ||= [{ row: 0, col: 0, ...(base ? {} : { x: draft.x, y: draft.y }) }];
   draft.share ||= { x: false, y: false };
   draft.fixed ||= [];
-  const grid = createPaneGrid({ height: 260, className: 'data-plot-view', onCursors: (next) => { draft.cursors = next; show(); refreshCursors(); } });
+  const grid = createPaneGrid({ height: 260, className: 'data-plot-view', onCursors: (next) => { draft.cursors = next; show(); refreshCursors(); }, onSwap: (a, b) => swap(a, b) });
   const shown = () => draft.traces.filter((t) => !t.removed);
   const traces = () => shown().map(({ label, color, points, draw, expr }) => ({ label, color, points, ...(draw && draw !== 'line' ? { draw } : {}), ...(expr ? { expr } : {}) }));
   // The trace picked in the list (click it): Alt+arrows move it between subplots.
@@ -74195,6 +74350,8 @@ function plotEditor(draft, { onRemove = null, onAxis = () => {}, onMove = null, 
   const bare = () => normalizePlot(withPaneLayout(raw(), layoutNow()));
   const show = ({ keepZoom = true } = {}) => {
     relayout(layoutNow());
+    // Panes gone (a trace taken off) or come: their axis fields with them.
+    if (axesDrawn !== draft.panes.length) drawAxes();
     const zooms = keepZoom ? grid.zooms() : [];
     const plot = bare();
     const panes = plot ? paneSpecs(plot) : null;
@@ -74206,6 +74363,12 @@ function plotEditor(draft, { onRemove = null, onAxis = () => {}, onMove = null, 
     for (const axis of ['x', 'y']) shareRow.querySelector(`[data-share="${axis}"]`).checked = !!draft.share[axis];
   };
   const axes = el('div', { class: 'data-plot-columns' });
+  // How many panes the axis fields were drawn for.
+  let axesDrawn = 0;
+  const drawAxes = () => {
+    axesDrawn = draft.panes.length;
+    axes.replaceChildren(...(base ? [] : draft.panes.length > 1 ? [paneAxes()] : [axisFields('x'), axisFields('y')]));
+  };
   // A trace's handle: dragged to a pane, or to a side of one.
   const grip = (trace, name) => el('button', { type: 'button', class: 'data-plot-trace-grip', text: '⠿', title: 'Drag to a subplot (Alt+arrows)', 'aria-label': `Drag ${name} to a subplot`,
     onpointerdown: (ev) => dragTrace(ev, trace, name) });
@@ -74282,6 +74445,14 @@ function plotEditor(draft, { onRemove = null, onAxis = () => {}, onMove = null, 
       el('select', { 'data-axis-scale': axis, onchange: (ev) => { draft[axis].scale = ev.target.value; onAxis(axis); show({ keepZoom: false }); } },
         SCALES.map(([v, t]) => el('option', { value: v, text: t, selected: draft[axis].scale === v })))]),
   ]);
+  /** Pane k's axis edited: the pane the draft has now (each show makes
+   *  them anew), the first pane's the plot's own. */
+  const setPaneAxis = (k, axis, change, options) => {
+    const pane = draft.panes[k];
+    pane[axis] = { ...pane[axis], ...change };
+    if (k === 0) { draft[axis] = pane[axis]; onAxis(axis); }
+    show(options);
+  };
   // Several panes: a row of axes each, a shared axis's on the first only.
   const paneAxes = () => el('div', { class: 'data-plot-pane-axes', role: 'group', 'aria-label': 'Subplot axes' }, [
     el('span'), el('span', { class: 'data-plot-pane-head', text: 'X name' }), el('span', { class: 'data-plot-pane-head', text: 'X scale' }), el('span', { class: 'data-plot-pane-head', text: 'Y name' }), el('span', { class: 'data-plot-pane-head', text: 'Y scale' }),
@@ -74289,9 +74460,9 @@ function plotEditor(draft, { onRemove = null, onAxis = () => {}, onMove = null, 
       el('span', { class: 'data-plot-pane-name', text: `Subplot ${k + 1}` }),
       ...['x', 'y'].flatMap((axis) => (draft.share[axis] && k > 0 ? [el('span', { class: 'field-hint', text: 'shared' }), el('span')] : [
         el('input', { type: 'text', value: pane[axis].label, 'data-axis-label': axis, 'data-pane': String(k), 'aria-label': `Subplot ${k + 1} ${axis} axis name`, spellcheck: 'false',
-          oninput: (ev) => { pane[axis] = { ...pane[axis], label: ev.target.value }; if (k === 0) { draft[axis] = pane[axis]; onAxis(axis); } show(); } }),
+          oninput: (ev) => setPaneAxis(k, axis, { label: ev.target.value }) }),
         el('select', { 'data-axis-scale': axis, 'data-pane': String(k), 'aria-label': `Subplot ${k + 1} ${axis} axis scale`,
-          onchange: (ev) => { pane[axis] = { ...pane[axis], scale: ev.target.value }; if (k === 0) { draft[axis] = pane[axis]; onAxis(axis); } show({ keepZoom: false }); } },
+          onchange: (ev) => setPaneAxis(k, axis, { scale: ev.target.value }, { keepZoom: false }) },
         SCALES.map(([v, t]) => el('option', { value: v, text: t, selected: pane[axis].scale === v }))),
       ])),
     ]),
@@ -74303,7 +74474,8 @@ function plotEditor(draft, { onRemove = null, onAxis = () => {}, onMove = null, 
   const refresh = () => {
     const refocus = keepFocus();
     rowOf.clear();
-    axes.replaceChildren(...(base ? [] : draft.panes.length > 1 ? [paneAxes()] : [axisFields('x'), axisFields('y')]));
+    relayout(layoutNow());
+    drawAxes();
     drawCurves();
     const left = shown().length + (base ? 1 : 0);
     const visible = shown();
@@ -74395,6 +74567,34 @@ function plotEditor(draft, { onRemove = null, onAxis = () => {}, onMove = null, 
     }
     refresh();
     show({ keepZoom: false });
+    return true;
+  }
+  /** Panes `a` and `b` trade places, each with its traces, axes, and zoom. */
+  function swap(a, b) {
+    const zooms = grid.zooms();
+    let order;
+    try {
+      const swapped = swapPanes(layoutNow(), a, b);
+      order = swapped.order;
+      relayout(swapped.layout);
+    } catch (error) {
+      logLine(error.message, 'error');
+      return;
+    }
+    refresh();
+    show({ keepZoom: false });
+    const moved = [];
+    zooms.forEach((zoom, k) => { if (order[k] >= 0) moved[order[k]] = zoom; });
+    if (moved.some(Boolean)) grid.zoomTo(moved);
+  }
+  /** The picked trace's pane swapped with the one beside it on `side`
+   *  (Alt+Shift+arrows). Returns whether a trace was picked. */
+  function swapPicked(side) {
+    if (!picked || picked.removed || !members().some(([t]) => t === picked)) return false;
+    const k = picked.pane || 0;
+    const there = paneBeside(layoutNow(), k, side);
+    if (there < 0) logLine(`no subplot ${side === 'left' || side === 'right' ? `to the ${side}` : side}`, 'error');
+    else swap(k, there);
     return true;
   }
   /** A trace dragged by its handle: shaded where it would go, moved there when let go. */
@@ -74490,7 +74690,7 @@ function plotEditor(draft, { onRemove = null, onAxis = () => {}, onMove = null, 
     const side = ev.altKey && !ev.ctrlKey && !ev.metaKey && { ArrowUp: 'above', ArrowDown: 'below', ArrowLeft: 'left', ArrowRight: 'right' }[ev.key];
     if (side) {
       ev.preventDefault();
-      if (!movePicked(side)) logLine('click a trace in the list first', 'error');
+      if (!(ev.shiftKey ? swapPicked(side) : movePicked(side))) logLine('click a trace in the list first', 'error');
       return;
     }
     if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.target.closest?.('input[type=text], input[type=number], textarea, select')) return;
@@ -74507,7 +74707,7 @@ function plotEditor(draft, { onRemove = null, onAxis = () => {}, onMove = null, 
   };
   refresh();
   return {
-    parts: [grid.el, shareRow, el('p', { class: 'field-hint', text: 'Drag pans, right-drag zooms to a box, the wheel zooms, double-click fits. The plot on the drawing keeps this zoom. A trace lower in the list draws on top. Drag a trace by ⠿ to a side of a subplot for a subplot of its own, or onto one to move it there; or click it and press Alt+arrows.' }), axes, ...(curveList ? [curveList] : []), traceList, markerBar, cursorList],
+    parts: [grid.el, shareRow, el('p', { class: 'field-hint', text: 'Drag pans, right-drag zooms to a box, the wheel zooms, double-click fits. The plot on the drawing keeps this zoom. A trace lower in the list draws on top. Drag a trace by ⠿ to a side of a subplot for a subplot of its own, or onto one to move it there; or click it and press Alt+arrows. Drag a subplot\'s number onto another to swap them (Alt+Shift+arrows).' }), axes, ...(curveList ? [curveList] : []), traceList, markerBar, cursorList],
     show: (options) => { show(options); refreshCursors(); },
     refresh,
     key,
@@ -74524,7 +74724,7 @@ function plotEditor(draft, { onRemove = null, onAxis = () => {}, onMove = null, 
       const range = xs.length ? [Math.min(...xs), Math.max(...xs)] : [0, 1];
       const expr = normalizeExpr({ text: 'sin(2pi x)', from: range[0], to: range[1] }) || normalizeExpr({ text: 'sin(2pi x)', from: 0, to: 1 });
       const taken = new Set([...shown(), ...(draft.curves || [])].map((t) => t.color));
-      const trace = { label: 'sin(2pi x)', color: TRACE_COLORS.find((c) => !taken.has(c)) || TRACE_COLORS[0], points: expressionPoints(expr), expr, removed: false, column: `expr${Date.now()}` };
+      const trace = { label: 'sin(2pi x)', color: DATA_TRACE_COLORS.find((c) => !taken.has(c)) || DATA_TRACE_COLORS[0], points: expressionPoints(expr), expr, removed: false, column: `expr${Date.now()}` };
       draft.traces.push(trace);
       picked = trace;
       refresh();
@@ -74619,22 +74819,28 @@ function openDataPlotDialog(text, name, target = null, { mode = 'replace' } = {}
   const units = { x: unitChoices.x[0]?.key || null, y: unitChoices.y[0]?.key || null };
   // The plot's own traces, when adding to it.
   const own = adding ? editedTraces(target.plot) : [];
-  const room = () => (analysis ? MAX_PLOT_EXTRA : MAX_DATA_TRACES) - own.filter((t) => !t.removed).length;
+  const most = analysis ? MAX_PLOT_EXTRA : MAX_DATA_TRACES;
+  const room = () => most - own.filter((t) => !t.removed).length;
   let options = {};
   let table = readTable(text);
-  let x = table.x;
+  // The x columns (none: the row number), each y read against the nearest before it.
+  let xs = [...table.xs];
   let y = table.y.slice(0, room());
-  // One row in `every`: every row unless asked, or unless a trace could
-  // not keep them all; read again, as the plot was read.
   const dataRows = () => table.rows.length - table.skip;
-  const leastEvery = () => Math.max(1, Math.ceil(dataRows() / MAX_DATA_POINTS));
-  let every = Math.max(leastEvery(), target?.plot?.kind === 'data' && !adding ? target.plot.every || 1 : 1);
+  // The plot's own points, kept beside the file's.
+  const keptPoints = () => own.filter((t) => !t.removed).reduce((sum, t) => sum + t.points.length, 0);
+  const leastEvery = () => leastEveryFor(dataRows(), y.length, keptPoints());
+  // One row in `asked`: every row unless asked (read again, as the plot
+  // was read), but at least the N that keeps the points a plot keeps.
+  let asked = target?.plot?.kind === 'data' && !adding ? target.plot.every || 1 : 1;
+  const every = () => Math.max(asked, leastEvery());
   // What was edited by hand stays when the columns change.
   const edited = { x: false, y: false };
   const draft = { x: { label: '', scale: table.scale.x }, y: { label: '', scale: table.scale.y }, traces: [] };
   const form = el('div', { class: 'data-plot-form' });
   const preview = el('div', { class: 'data-plot-table', role: 'region', 'aria-label': 'The first rows', tabindex: '0' });
-  const columns = el('div', { class: 'data-plot-columns' });
+  const columns = el('div', { class: 'data-plot-pick' });
+  const everyBox = el('div', { class: 'data-plot-every' });
   const status = el('p', { class: 'field-hint', 'aria-live': 'polite' });
   const place = el('button', { type: 'button', class: 'primary-action', text: adding ? 'Add to plot' : target ? 'Read into plot' : 'Place' });
   // Read into a plot, it starts from that plot's axes, panes, and zoom.
@@ -74661,18 +74867,19 @@ function openDataPlotDialog(text, name, target = null, { mode = 'replace' } = {}
   function update() {
     const before = new Map(draft.traces.filter((t) => t.index === undefined).map((t) => [t.column, t]));
     const added = y.map((column) => {
-      let [trace] = tableTraces(table, x, [column], { every });
+      let [trace] = tableTraces(table, xs, [column], { every: every() });
       if (trace && analysis) [trace] = inPlotUnits(target.plot, [trace], units);
       if (!trace || trace.points.length < 2) return null;
+      // A trace read again keeps its name, color, look, and subplot.
       const old = before.get(column);
-      return { column, points: trace.points, label: old ? old.label : trace.label, color: old ? old.color : null };
+      return { column, points: trace.points, label: old ? old.label : trace.label, color: old ? old.color : null, ...(old?.draw ? { draw: old.draw } : {}), ...(old?.pane !== undefined ? { pane: old.pane } : {}) };
     }).filter(Boolean);
     // Clear of the colors the plot uses: an analysis plot's own curves' too.
     const theirs = analysis ? [...(target.plot.traces || []).map((t) => t.color), target.plot.color] : [];
     const taken = new Set([...theirs, ...[...own, ...added].filter((t) => !t.removed).map((t) => t.color)].filter(Boolean));
     for (const trace of added) {
       if (trace.color) continue;
-      trace.color = TRACE_COLORS.find((c) => !taken.has(c)) || TRACE_COLORS[0];
+      trace.color = DATA_TRACE_COLORS.find((c) => !taken.has(c)) || DATA_TRACE_COLORS[0];
       taken.add(trace.color);
     }
     // In the order the list was left in; a new column's trace goes last.
@@ -74680,20 +74887,24 @@ function openDataPlotDialog(text, name, target = null, { mode = 'replace' } = {}
     const rank = new Map(draft.traces.map((t, i) => [key(t), i]));
     draft.traces = [...own, ...added].map((t, i) => [t, rank.has(key(t)) ? rank.get(key(t)) : Infinity, i])
       .sort((a, b) => a[1] - b[1] || a[2] - b[2]).map(([t]) => t);
-    if (!edited.x) draft.x.label = x === null ? 'Row' : table.names[x];
+    if (!edited.x) {
+      const first = columnX(xs, y.length ? Math.min(...y) : Infinity);
+      draft.x.label = first === null ? 'Row' : table.names[first];
+    }
     if (!edited.y) draft.y.label = added.length === 1 ? added[0].label : '';
     drawColumns();
+    everyBox.replaceChildren(...everyField());
     plotEdit.refresh();
     plotEdit.show();
     const plot = plotEdit.plot();
     place.disabled = !plot;
     if (!plot) {
-      status.textContent = table.numeric.length ? 'Choose a column with two rows of numbers or more.' : 'No column of numbers: check the separator and the rows before the data.';
+      status.textContent = !table.numeric.length ? 'No column of numbers: check the separator and the rows before the data.' : y.length ? 'No trace of two points or more: check the X columns.' : 'Tick a Y column to plot.';
       return;
     }
     // The file's own traces: a plot added to has its others already.
     const points = added.reduce((sum, trace) => sum + trace.points.length, 0);
-    status.textContent = `${added.length} trace${added.length === 1 ? '' : 's'} from ${name}, ${points} points from ${dataRows()} rows${every > 1 ? `, one row in ${every}` : ''}.`;
+    status.textContent = `${added.length} trace${added.length === 1 ? '' : 's'} from ${name}, ${points} points from ${dataRows()} rows${every() > 1 ? `, one row in ${every()}` : ''}.`;
   }
 
   const reread = (change) => {
@@ -74701,9 +74912,8 @@ function openDataPlotDialog(text, name, target = null, { mode = 'replace' } = {}
     const before = table;
     table = readTable(text, options);
     // A new reading of the columns starts their choice over.
-    every = Math.max(every, leastEvery());
     if (before.names.length !== table.names.length || before.skip !== table.skip) {
-      x = table.x;
+      xs = [...table.xs];
       y = table.y.slice(0, room());
       draft.traces = own;
       if (!edited.x) draft.x.scale = table.scale.x;
@@ -74725,7 +74935,7 @@ function openDataPlotDialog(text, name, target = null, { mode = 'replace' } = {}
         el('input', { type: 'checkbox', checked: table.header, disabled: !table.skip, onchange: (ev) => reread({ header: ev.target.checked }) }),
         ' The last of them names the columns',
       ]),
-      everyField(),
+      everyBox,
     );
     const first = Math.max(0, table.skip - 3);
     const rows = table.rows.slice(first, table.skip + PREVIEW_ROWS);
@@ -74737,54 +74947,91 @@ function openDataPlotDialog(text, name, target = null, { mode = 'replace' } = {}
     ]));
   }
 
-  /** Every Nth row: 1 reads them all. A file past the points a trace
+  /** Every Nth row: 1 reads them all. A file past the points a plot
    *  keeps takes one N at least; a large one is offered the N that keeps
    *  about SUGGESTED_POINTS. */
   function everyField() {
     const least = leastEvery();
+    const now = every();
     const suggested = Math.max(least, suggestedEvery(dataRows()));
     const setEvery = (n) => {
-      every = Math.max(least, Math.floor(Number(n) || 1));
-      drawReading();
+      asked = Math.max(1, Math.floor(Number(n) || 1));
       update();
     };
     const hint = least > 1
-      ? `${dataRows()} rows: a trace keeps ${MAX_DATA_POINTS} points at most.`
+      ? `${dataRows()} rows: a plot keeps ${MAX_PLOT_POINTS} points in all.`
       : dataRows() > SUGGESTED_POINTS ? `${dataRows()} rows.` : '';
-    return el('div', { class: 'data-plot-every' }, [
+    return [
       el('label', { class: 'data-plot-field', for: 'data-plot-every' }, [
         el('span', { text: 'Every Nth row' }),
-        el('input', { id: 'data-plot-every', type: 'number', min: String(least), step: '1', value: String(every), onchange: (ev) => setEvery(ev.target.value) }),
+        el('input', { id: 'data-plot-every', type: 'number', min: String(least), step: '1', value: String(now), onchange: (ev) => setEvery(ev.target.value) }),
       ]),
       ...(hint ? [el('p', { class: 'field-hint data-plot-every-hint' }, [
         `${hint} `,
-        ...(suggested !== every ? [el('button', { type: 'button', class: 'window-action', text: `Read one row in ${suggested}`, onclick: () => setEvery(suggested) })] : []),
-        ...(every > 1 && least === 1 ? [el('button', { type: 'button', class: 'window-action', text: 'Read every row', onclick: () => setEvery(1) })] : []),
+        ...(suggested !== now ? [el('button', { type: 'button', class: 'window-action', text: `Read one row in ${suggested}`, onclick: () => setEvery(suggested) })] : []),
+        ...(now > 1 && least === 1 ? [el('button', { type: 'button', class: 'window-action', text: 'Read every row', onclick: () => setEvery(1) })] : []),
       ])] : []),
-    ]);
+    ];
   }
 
+  /** The columns to plot: a row each with its X and Y boxes; a box that
+   *  cannot be ticked says why. */
   function drawColumns() {
     const numeric = new Set(table.numeric);
-    const xChoices = [['row', 'Row number'], ...table.numeric.map((c) => [String(c), table.names[c]])];
+    const full = y.length >= room();
+    const fullText = adding && own.length ? `The plot has ${own.filter((t) => !t.removed).length} traces and draws ${most} at most.` : `A plot draws ${most} traces at most.`;
+    const yAll = () => table.numeric.filter((c) => !xs.includes(c)).slice(0, room());
+    const setX = (c, on) => {
+      xs = on ? [...xs, c].sort((a, b) => a - b) : xs.filter((k) => k !== c);
+      if (on) y = y.filter((k) => k !== c);
+      update();
+    };
+    const setY = (c, on) => {
+      y = on ? [...y, c].sort((a, b) => a - b) : y.filter((k) => k !== c);
+      update();
+    };
+    const rows = table.names.flatMap((name, c) => {
+      const text = !numeric.has(c);
+      const xBox = el('input', { type: 'checkbox', 'data-x-column': String(c), 'aria-label': `${name} as x`, checked: xs.includes(c), disabled: text,
+        title: text ? 'Not a column of numbers' : '', onchange: (ev) => setX(c, ev.target.checked) });
+      const yWhy = text ? 'Not a column of numbers' : xs.includes(c) ? 'An X column' : full && !y.includes(c) ? fullText : '';
+      const yBox = el('input', { type: 'checkbox', 'data-column': String(c), 'aria-label': `${name} as y`, checked: y.includes(c), disabled: !!yWhy && !y.includes(c),
+        title: yWhy, onchange: (ev) => setY(c, ev.target.checked) });
+      return [
+        el('span', { class: 'data-plot-column-box' }, [xBox]),
+        el('span', { class: 'data-plot-column-box' }, [yBox]),
+        el('span', { class: `data-plot-column-name${text ? ' data-plot-column-text' : ''}`, title: name }, [name, ...(text ? [el('span', { class: 'data-plot-column-note', text: ' (text)' })] : [])]),
+      ];
+    });
+    const hints = [
+      ...(xs.length > 1 ? ['Each Y column is plotted against the nearest X column to its left, or the first X column when none is.'] : []),
+      ...(!xs.length ? ['With no X column, each Y column is plotted against the row number.'] : []),
+      // Columns left that cannot be ticked.
+      ...(full && table.numeric.some((c) => !xs.includes(c) && !y.includes(c)) ? [fullText] : []),
+    ];
     columns.replaceChildren(
-      select('X column', 'data-plot-x', xChoices, x === null ? 'row' : String(x), (v) => { x = v === 'row' ? null : Number(v); y = y.filter((c) => c !== x); update(); }),
-      el('fieldset', { class: 'data-plot-y' }, [
-        el('legend', { text: 'Y columns' }),
-        ...table.names.map((n, c) => el('label', {}, [
-          el('input', { type: 'checkbox', 'data-column': String(c), checked: y.includes(c), disabled: !numeric.has(c) || c === x || (!y.includes(c) && y.length >= room()),
-            onchange: (ev) => { y = ev.target.checked ? [...y, c].sort((a, b) => a - b) : y.filter((k) => k !== c); update(); } }),
-          ` ${n}`,
-        ])),
+      el('div', { class: 'data-plot-pick-bar' }, [
+        el('span', { class: 'data-plot-pick-heading', text: 'Columns' }),
+        el('button', { type: 'button', class: 'window-action data-plot-y-all', text: 'All', onclick: () => { y = yAll(); update(); } }),
+        el('button', { type: 'button', class: 'window-action data-plot-y-none', text: 'None', disabled: !y.length, onclick: () => { y = []; update(); } }),
       ]),
+      el('div', { class: 'data-plot-column-grid', role: 'group', 'aria-label': 'Columns' }, [
+        el('span', { class: 'data-plot-column-head', text: 'X' }),
+        el('span', { class: 'data-plot-column-head', text: 'Y' }),
+        el('span', { class: 'data-plot-column-head', text: 'Name' }),
+        ...rows,
+      ]),
+      ...hints.map((text) => el('p', { class: 'field-hint data-plot-pick-hint', text })),
       // A response plot's units: the file's are read into them.
-      ...(unitChoices.x.length ? [select('X is in', 'data-plot-xunit', unitChoices.x.map((u) => [u.key, u.text]), units.x, (v) => { units.x = v; update(); })] : []),
-      ...(unitChoices.y.length ? [select('Y is in', 'data-plot-yunit', unitChoices.y.map((u) => [u.key, u.text]), units.y, (v) => { units.y = v; update(); })] : []),
+      ...(unitChoices.x.length || unitChoices.y.length ? [el('div', { class: 'data-plot-columns' }, [
+        ...(unitChoices.x.length ? [select('X is in', 'data-plot-xunit', unitChoices.x.map((u) => [u.key, u.text]), units.x, (v) => { units.x = v; update(); })] : []),
+        ...(unitChoices.y.length ? [select('Y is in', 'data-plot-yunit', unitChoices.y.map((u) => [u.key, u.text]), units.y, (v) => { units.y = v; update(); })] : []),
+      ])] : []),
     );
   }
 
   place.addEventListener('click', () => {
-    const plot = plotEdit.plot({ file: name, every });
+    const plot = plotEdit.plot({ file: name, every: every() });
     if (!plot) return;
     const zoom = plotEdit.zoom();
     const layout = plotEdit.layout();
@@ -74910,9 +75157,18 @@ function openPlotSettings(box) {
     logLine(fresh ? 'swept the plot again' : 'updated the plot');
     render();
   };
-  const full = draft.traces.length >= (data ? MAX_DATA_TRACES : MAX_PLOT_EXTRA);
-  const expressionButton = el('button', { type: 'button', class: 'data-plot-add-expression', text: 'Add expression', title: 'Add a trace drawn from an expression in x', disabled: full || !!box.plot.sweep,
-    onclick: () => { plotEdit.addExpression(); expressionButton.disabled = draft.traces.filter((t) => !t.removed).length >= (data ? MAX_DATA_TRACES : MAX_PLOT_EXTRA); node.querySelector('.data-plot-trace-group:last-of-type .data-plot-expr-text')?.focus(); } });
+  const most = data ? MAX_DATA_TRACES : MAX_PLOT_EXTRA;
+  const full = draft.traces.length >= most;
+  // Full, the buttons that add say so.
+  const fullTitle = `${data ? 'A plot draws' : 'A plot takes'} ${most} traces ${data ? '' : 'from files '}at most`;
+  const expressionButton = el('button', { type: 'button', class: 'data-plot-add-expression', text: 'Add expression', title: full ? fullTitle : 'Add a trace drawn from an expression in x', disabled: full || !!box.plot.sweep,
+    onclick: () => {
+      plotEdit.addExpression();
+      const now = draft.traces.filter((t) => !t.removed).length >= most;
+      expressionButton.disabled = now;
+      if (now) expressionButton.title = fullTitle;
+      node.querySelector('.data-plot-trace-group:last-of-type .data-plot-expr-text')?.focus();
+    } });
   // An analysis's plot draws again at the numbers now, these edits applied first.
   // The window stays, showing the plot as updated (or as it was, the log
   // saying why: derive first).
@@ -74934,7 +75190,7 @@ function openPlotSettings(box) {
     ]),
     el('div', { class: 'plot-settings-body' }, [...(sweep ? [sweep.editor.el] : []), ...plotEdit.parts]),
     el('div', { class: 'dialog-actions plot-settings-actions' }, [
-      el('button', { type: 'button', class: 'data-plot-add', text: 'Add file…', title: 'Add traces from a file', disabled: full, onclick: () => { close(); chooseDataFile(box, 'add'); } }),
+      el('button', { type: 'button', class: 'data-plot-add', text: 'Add file…', title: full ? fullTitle : 'Add traces from a file', disabled: full, onclick: () => { close(); chooseDataFile(box, 'add'); } }),
       expressionButton,
       ...(data && !box.plot.sweep ? [el('button', { type: 'button', class: 'data-plot-reread', text: 'Replace file…', title: 'Replace the traces with a file\'s, keeping the plot\'s place, axes, and zoom', onclick: () => { close(); chooseDataFile(box); } })] : []),
       ...(update ? [update] : []),
@@ -75072,6 +75328,8 @@ function installDataPlotUi() {
   // Another design: the plot settings of this one close.
   onDocumentShown(() => settingsOpen?.close());
   document.getElementById('btn-data-plot')?.addEventListener('click', () => chooseDataFile());
+  // Before the window's own drop (a design file opens): a data file plots.
+  canvasEl.closest('.canvas-pane')?.addEventListener('drop', dropDataFile);
   document.getElementById('btn-waveform-plot')?.addEventListener('click', () => placeWaveformPlot());
 }
 
@@ -81454,7 +81712,7 @@ const GUIDES = Object.freeze([
           'Tables are numbered apart from figures and set in the report\'s type, their caption over them, with rules above, under the heading, and below. Annotated equations are a table too, with no heading.',
           'An equation too long for the page is broken into lines at a sign between its terms, the lines after the first under its right-hand side. A single term wider than the page still runs over.',
           'A table written in the notes with a caption line is numbered with the drawing\'s tables.',
-          'A plot\'s box is three fifths of the page guide\'s width, centered, its text the guide\'s size. A long legend reaches past the box, up to the edge of the text.',
+          'A plot\'s box is four fifths of the page guide\'s width, centered, its text the guide\'s size. A long legend reaches past the box, up to the edge of the text.',
           'A caption that fits on one line is centered. A longer one is set as a justified paragraph.',
           'Learn → Tutorial → **Report example** opens a finished report to look at.',
         ],
@@ -81554,9 +81812,9 @@ const GUIDES = Object.freeze([
     title: 'Plot data from a file',
     intro: 'A data plot draws columns of a text file, such as a simulation export, on the drawing. The design keeps the traces, so the file is read only once.',
     steps: [
-      'Choose **Data plot…** in the **More** menu and pick a CSV or text file.',
+      'Choose **Data plot…** in the **More** menu and pick a CSV or text file, or drop the file on the drawing.',
       'Check how the file reads: the separator, the decimal sign, and **Rows before the data** are guessed, and you can change each.',
-      'Under **Y columns**, tick the columns to plot.',
+      'Under **Columns**, tick the X column and the Y columns to plot. **All** and **None** tick or untick all Y columns.',
       'Set each axis\'s name and **Scale**, and each trace\'s name and color.',
       'Click **Apply** to draw the plot. Later, double-click the plot to open these settings again.',
     ],
@@ -81564,10 +81822,13 @@ const GUIDES = Object.freeze([
       {
         title: 'Good to know',
         items: [
-          '**Add file…** adds a second file\'s traces to the same plot. **Replace file…** puts new traces in place of the old ones.',
+          '**Add file…** adds a second file\'s traces to the same plot. Dropping a file on a plot does the same. **Replace file…** puts new traces in place of the old ones.',
+          'A file can hold traces on x values of their own, such as two transients with their own time columns. Tick each of their X columns: each Y column is plotted against the nearest X column to its left.',
+          'A box that cannot be ticked says why when you point at it: a column of text, an X column, or a plot that is full.',
           '**Markers** put numbered points on a trace, with their readings.',
           'The plot keeps the zoom that is shown when you apply.',
-          'Every row of the file is plotted. For a large file, set **Every Nth row** to plot one row in N, the same rows for every trace. A trace keeps 20000 points at most.',
+          'Every row of the file is plotted. For a large file, set **Every Nth row** to plot one row in N, the same rows for every trace.',
+          'A plot draws 16 traces and keeps 160000 points at most, all its traces together. A file with more is read one row in N, as **Every Nth row** shows.',
           '**Add expression** adds a trace drawn from an expression in x beside the file\'s traces, as a waveform plot draws.',
           'The arrows beside a trace move it up or down the list. A trace lower in the list draws on top, and its legend entry moves with it.',
           'Untick a trace to hide it. It stays with the plot but is neither drawn nor in the legend.',
@@ -81578,7 +81839,7 @@ const GUIDES = Object.freeze([
         items: [
           'Right-click the plot and choose **Export data…** to copy or save its traces as a CSV file.',
           'Right-click the plot and untick **Colored traces** to draw its traces in black, told apart by dash, as a paper figure has them.',
-          'In a report, a plot\'s box is three fifths of the page guide\'s width, its text the guide\'s size, and its legend may reach to the edge of the text.',
+          'In a report, a plot\'s box is four fifths of the page guide\'s width, its text the guide\'s size, and its legend may reach to the edge of the text.',
         ],
       },
       {
@@ -81589,6 +81850,7 @@ const GUIDES = Object.freeze([
           '**Share x** gives every subplot one x axis, numbered under the lowest subplot. **Share y** does the same for y, numbered left of the first subplot in each row.',
           'Each subplot of a data plot has its own axis names and scales.',
           'Click a trace in the list, then press Alt with an arrow key to move it into the subplot on that side, or into a new one there. It stays picked for the next move until you click elsewhere or press Escape. Each row and each subplot shows its subplot\'s number.',
+          'Drag a subplot\'s number onto another subplot to swap the two, each with its traces, axes, and zoom. Alt+Shift with an arrow key swaps the picked trace\'s subplot with the one on that side.',
           'Any plot\'s settings split it this way, an analysis plot\'s too. A Bode plot is the magnitude over the phase with x shared.',
         ],
       },
@@ -99285,7 +99547,8 @@ let el; __bind(() => { ({ element: el } = __require("src/web/dom.js")); });
  * (core/plot-spec.js paneSpecs), and one dragged or added there is the
  * plot's again. While a trace is dragged over it, `dropAt` says where it
  * would go -- into a pane, or into a new pane on a side of it -- and
- * `showDrop` shades that part of the pane.
+ * `showDrop` shades that part of the pane. A pane's number, dragged onto
+ * another pane, swaps the two (`onSwap`).
  */
 
 
@@ -99300,11 +99563,11 @@ const moved = (old, next) => ({ ...old, ...(next.x !== undefined ? { x: next.x }
 /**
  * The grid. `height` is one row's height in pixels (the whole grid at
  * least `minHeight`); `onCursors(cursors)` hears the plot's markers moved
- * or added. Returns `{ el, set(grid, cursors), zooms(), zoomTo(views),
+ * or added; `onSwap(a, b)` hears pane a's number dropped on pane b. Returns `{ el, set(grid, cursors), zooms(), zoomTo(views),
  * addCursor(kind), spec(), dropAt(x, y, accept), showDrop(drop),
  * highlight(k), dispose() }`.
  */
-function createPaneGrid({ height = 260, rowHeight = 190, wheel = 'always', className = '', onCursors = null } = {}) {
+function createPaneGrid({ height = 260, rowHeight = 190, wheel = 'always', className = '', onCursors = null, onSwap = null } = {}) {
   const host = el('div', { class: `plot-pane-grid${className ? ` ${className}` : ''}` });
   const shade = el('div', { class: 'plot-pane-drop', hidden: true });
   let views = [];
@@ -99344,7 +99607,11 @@ function createPaneGrid({ height = 260, rowHeight = 190, wheel = 'always', class
       view.el.style.gridColumn = String(entry.col + 1);
       view.el.addEventListener('pointerenter', () => { hovered = k; });
       // Several: each numbered, as its traces' rows say.
-      if (grid.panes.length > 1) view.el.append(el('span', { class: 'plot-pane-number', text: String(k + 1), 'aria-hidden': 'true' }));
+      if (grid.panes.length > 1) {
+        const number = el('span', { class: 'plot-pane-number', text: String(k + 1), 'aria-hidden': 'true', ...(onSwap ? { title: 'Drag onto another subplot to swap them (Alt+Shift+arrows)' } : {}) });
+        if (onSwap) number.addEventListener('pointerdown', (ev) => dragNumber(ev, k));
+        view.el.append(number);
+      }
       host.append(view.el);
       return view;
     });
@@ -99359,7 +99626,32 @@ function createPaneGrid({ height = 260, rowHeight = 190, wheel = 'always', class
     host.append(shade);
   }
 
-  return {
+  /** Pane `k`'s number dragged: the pane under the pointer shaded, the two swapped when let go there. */
+  function dragNumber(ev, k) {
+    if (ev.button !== 0) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    const handle = ev.currentTarget;
+    handle.setPointerCapture(ev.pointerId);
+    let target = -1;
+    const move = (e) => {
+      const drop = this_.dropAt(e.clientX, e.clientY, (index) => index !== k);
+      target = drop ? drop.index : -1;
+      this_.showDrop(drop && { index: drop.index, side: 'into' });
+    };
+    const end = (e) => {
+      handle.removeEventListener('pointermove', move);
+      handle.removeEventListener('pointerup', end);
+      handle.removeEventListener('pointercancel', end);
+      this_.showDrop(null);
+      if (e.type === 'pointerup' && target >= 0) onSwap(k, target);
+    };
+    handle.addEventListener('pointermove', move);
+    handle.addEventListener('pointerup', end);
+    handle.addEventListener('pointercancel', end);
+  }
+
+  const this_ = {
     el: host,
     highlight,
     /** Show `next` (paneSpecs of the plot) and the plot's `markers`; a
@@ -99436,6 +99728,7 @@ function createPaneGrid({ height = 260, rowHeight = 190, wheel = 'always', class
     },
     dispose,
   };
+  return this_;
 }
 
 };

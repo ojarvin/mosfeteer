@@ -6,7 +6,8 @@
  * (core/plot-spec.js paneSpecs), and one dragged or added there is the
  * plot's again. While a trace is dragged over it, `dropAt` says where it
  * would go -- into a pane, or into a new pane on a side of it -- and
- * `showDrop` shades that part of the pane.
+ * `showDrop` shades that part of the pane. A pane's number, dragged onto
+ * another pane, swaps the two (`onSwap`).
  */
 
 import { createPlotView } from './plot-view.js';
@@ -21,11 +22,11 @@ const moved = (old, next) => ({ ...old, ...(next.x !== undefined ? { x: next.x }
 /**
  * The grid. `height` is one row's height in pixels (the whole grid at
  * least `minHeight`); `onCursors(cursors)` hears the plot's markers moved
- * or added. Returns `{ el, set(grid, cursors), zooms(), zoomTo(views),
+ * or added; `onSwap(a, b)` hears pane a's number dropped on pane b. Returns `{ el, set(grid, cursors), zooms(), zoomTo(views),
  * addCursor(kind), spec(), dropAt(x, y, accept), showDrop(drop),
  * highlight(k), dispose() }`.
  */
-export function createPaneGrid({ height = 260, rowHeight = 190, wheel = 'always', className = '', onCursors = null } = {}) {
+export function createPaneGrid({ height = 260, rowHeight = 190, wheel = 'always', className = '', onCursors = null, onSwap = null } = {}) {
   const host = el('div', { class: `plot-pane-grid${className ? ` ${className}` : ''}` });
   const shade = el('div', { class: 'plot-pane-drop', hidden: true });
   let views = [];
@@ -65,7 +66,11 @@ export function createPaneGrid({ height = 260, rowHeight = 190, wheel = 'always'
       view.el.style.gridColumn = String(entry.col + 1);
       view.el.addEventListener('pointerenter', () => { hovered = k; });
       // Several: each numbered, as its traces' rows say.
-      if (grid.panes.length > 1) view.el.append(el('span', { class: 'plot-pane-number', text: String(k + 1), 'aria-hidden': 'true' }));
+      if (grid.panes.length > 1) {
+        const number = el('span', { class: 'plot-pane-number', text: String(k + 1), 'aria-hidden': 'true', ...(onSwap ? { title: 'Drag onto another subplot to swap them (Alt+Shift+arrows)' } : {}) });
+        if (onSwap) number.addEventListener('pointerdown', (ev) => dragNumber(ev, k));
+        view.el.append(number);
+      }
       host.append(view.el);
       return view;
     });
@@ -80,7 +85,32 @@ export function createPaneGrid({ height = 260, rowHeight = 190, wheel = 'always'
     host.append(shade);
   }
 
-  return {
+  /** Pane `k`'s number dragged: the pane under the pointer shaded, the two swapped when let go there. */
+  function dragNumber(ev, k) {
+    if (ev.button !== 0) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    const handle = ev.currentTarget;
+    handle.setPointerCapture(ev.pointerId);
+    let target = -1;
+    const move = (e) => {
+      const drop = this_.dropAt(e.clientX, e.clientY, (index) => index !== k);
+      target = drop ? drop.index : -1;
+      this_.showDrop(drop && { index: drop.index, side: 'into' });
+    };
+    const end = (e) => {
+      handle.removeEventListener('pointermove', move);
+      handle.removeEventListener('pointerup', end);
+      handle.removeEventListener('pointercancel', end);
+      this_.showDrop(null);
+      if (e.type === 'pointerup' && target >= 0) onSwap(k, target);
+    };
+    handle.addEventListener('pointermove', move);
+    handle.addEventListener('pointerup', end);
+    handle.addEventListener('pointercancel', end);
+  }
+
+  const this_ = {
     el: host,
     highlight,
     /** Show `next` (paneSpecs of the plot) and the plot's `markers`; a
@@ -157,4 +187,5 @@ export function createPaneGrid({ height = 260, rowHeight = 190, wheel = 'always'
     },
     dispose,
   };
+  return this_;
 }

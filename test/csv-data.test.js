@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cellNumber, guessFormat, readTable, splitLine, suggestScale, suggestedEvery, tableTraces } from '../src/core/csv-data.js';
+import { cellNumber, columnX, guessFormat, readTable, splitLine, suggestScale, suggestedEvery, tableTraces } from '../src/core/csv-data.js';
 import { dataPlotFromText } from '../src/core/data-plot.js';
-import { MAX_DATA_POINTS } from '../src/core/model.js';
+import { MAX_PLOT_POINTS } from '../src/core/model.js';
 
 test('a cell is a number, a value with an SI suffix, or a gap', () => {
   assert.equal(cellNumber(' 1.5e-3 '), 1.5e-3);
@@ -77,18 +77,51 @@ test('a simulator\'s x,y column pairs: each y is read against its own x, and the
   for (let i = 0; i < 6; i++) lines.push([i, i, i * 2, -i].join(','));
   const table = readTable(lines.join('\n'));
   assert.equal(table.x, 0);
+  assert.deepEqual(table.xs, [0, 2]);
   assert.deepEqual(table.y, [1, 3]);
-  assert.deepEqual([...table.pairs], [[1, 0], [3, 2]]);
-  const [out, input] = tableTraces(table, 0, table.y);
+  const [out, input] = tableTraces(table, table.xs, table.y);
   assert.deepEqual(out.points.slice(0, 3), [[0, 0], [1, 1], [2, 2]]);
   assert.deepEqual(input.points.slice(0, 3), [[0, 0], [2, -1], [4, -2]]);
-  // Against the row number, the pairs do not apply.
+  // One x column for both: the second against the first's x.
+  assert.deepEqual(tableTraces(table, 0, [3])[0].points[1], [1, -1]);
+  // Against the row number.
   assert.deepEqual(tableTraces(table, null, [3])[0].points[1], [1, -1]);
+});
+
+test('each y column is read against the nearest x column before it, the first x when none is', () => {
+  assert.equal(columnX([0, 3], 1), 0);
+  assert.equal(columnX([0, 3], 4), 3);
+  assert.equal(columnX([2], 0), 2);
+  assert.equal(columnX([], 1), null);
+  assert.equal(columnX(null, 1), null);
+  assert.equal(columnX(1, 4), 1);
+  const table = readTable('x,a,b,x2,c\n0,1,2,10,3\n1,4,5,20,6\n');
+  const traces = tableTraces(table, [0, 3], [1, 2, 4]);
+  assert.deepEqual(traces.map((t) => t.points), [[[0, 1], [1, 4]], [[0, 2], [1, 5]], [[10, 3], [20, 6]]]);
+});
+
+test('two traces on x columns of their own: the shorter one\'s columns are there, and each reads against its own time', () => {
+  // A transient of 6 points beside one of 2, its rows ending early.
+  const lines = ['time,v(out),time,v(in)', '0,0,0,1', '1,1,2.5,-1', '2,4', '3,9', '4,16', '5,25'];
+  const table = readTable(lines.join('\n'));
+  assert.deepEqual(table.names, ['time', 'v(out)', 'time', 'v(in)']);
+  assert.deepEqual(table.numeric, [0, 1, 2, 3]);
+  assert.deepEqual(table.xs, [0, 2]);
+  assert.deepEqual(table.y, [1, 3]);
+  const [out, input] = tableTraces(table, table.xs, table.y);
+  assert.equal(out.points.length, 6);
+  assert.deepEqual(input.points, [[0, 1], [2.5, -1]]);
+  // The same without a header: the columns are there to pick.
+  const bare = readTable(lines.slice(1).join('\n'));
+  assert.deepEqual(bare.numeric, [0, 1, 2, 3]);
+  assert.deepEqual(tableTraces(bare, [0, 2], [3])[0].points, [[0, 1], [2.5, -1]]);
+  // A column of words is no column of numbers, however long the others.
+  assert.deepEqual(readTable('t,name,v\n0,a,1\n1,b,2\n2,c,3\n').numeric, [0, 2]);
 });
 
 test('a column that repeats the x column is not suggested as a trace', () => {
   const table = readTable('t,a,t2,b\n0,1,0,4\n1,2,1,5\n2,3,2,6');
-  assert.equal(table.pairs, undefined);
+  assert.deepEqual(table.xs, [0]);
   assert.deepEqual(table.y, [1, 3]);
 });
 
@@ -105,7 +138,10 @@ test('a file is read every row unless every Nth is asked for; past what a trace 
   const plot = dataPlotFromText(lines.join('\n'), { every: 3 });
   assert.equal(plot.every, 3);
   assert.equal(plot.traces[0].points.length, 4);
-  const big = ['t,v', ...Array.from({ length: MAX_DATA_POINTS * 2 + 1 }, (_, i) => `${i},${i % 5}`)].join('\n');
-  assert.throws(() => dataPlotFromText(big), /read one row in 3 or fewer \(--every 3\)/);
-  assert.equal(dataPlotFromText(big, { every: 3 }).traces[0].points.length, Math.ceil((MAX_DATA_POINTS * 2 + 1) / 3));
+  // A plot keeps its points in all: one trace of a file this long keeps
+  // every row; two share them, one row in 2.
+  const big = ['t,v,w', ...Array.from({ length: MAX_PLOT_POINTS }, (_, i) => `${i},${i % 5},${-i}`)].join('\n');
+  assert.equal(dataPlotFromText(big, { y: 'v' }).traces[0].points.length, MAX_PLOT_POINTS);
+  assert.throws(() => dataPlotFromText(big), /a plot keeps 160000 points in all: read one row in 2 or fewer \(--every 2\)/);
+  assert.equal(dataPlotFromText(big, { every: 2 }).traces[1].points.length, MAX_PLOT_POINTS / 2);
 });

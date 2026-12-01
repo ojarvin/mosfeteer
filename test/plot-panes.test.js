@@ -4,7 +4,7 @@ import { Circuit } from '../src/core/model.js';
 import { runCommand } from '../src/core/commands.js';
 import { loadDocument } from '../src/core/document.js';
 import { normalizePlot } from '../src/core/model.js';
-import { compactLayout, magnitudeOverPhase, paneLayout, placeTrace, withPaneLayout } from '../src/core/plot-panes.js';
+import { compactLayout, magnitudeOverPhase, paneBeside, paneLayout, placeTrace, swapPanes, withPaneLayout } from '../src/core/plot-panes.js';
 import { paneSpecs } from '../src/core/plot-spec.js';
 import { plotFigure } from '../src/core/plot-figure.js';
 import { svgString } from '../src/core/render.js';
@@ -108,6 +108,34 @@ test('plotpane, plotshare, and --pane edit a plot\'s panes by command, and refus
   run(`annotation plottrace ${box.id} 3 rm`);
   assert.equal(box.plot.panes, undefined);
   assert.equal(box.plot.share, undefined);
+});
+
+test('two panes swap places, each with its traces, axes, and zoom; plotswap does it by command and refuses what it cannot', () => {
+  const { circuit, box, run } = plotted();
+  assert.throws(() => run(`annotation plotswap ${box.id} 1 2`), /the plot has one pane/);
+  run(`annotation plotpane ${box.id} 2 below`);
+  run(`annotation plotpane ${box.id} 3 right`);
+  run(`annotation plotaxis ${box.id} y --label Second --pane 3`);
+  run(`annotation plotview ${box.id} y 5 40 --pane 3`);
+  const layout = paneLayout(box.plot);
+  assert.deepEqual(layout.panes.map((p) => [p.row, p.col, p.traces]), [[0, 0, [0]], [0, 1, [2]], [1, 0, [1]]]);
+  assert.equal(paneBeside(layout, 0, 'right'), 1);
+  assert.equal(paneBeside(layout, 0, 'below'), 2);
+  assert.equal(paneBeside(layout, 2, 'right'), -1);
+  const swapped = swapPanes(layout, 0, 2);
+  assert.deepEqual(swapped.order, [2, 1, 0]);
+  assert.deepEqual(swapped.layout.panes.map((p) => [p.row, p.col, p.traces]), [[0, 0, [1]], [0, 1, [2]], [1, 0, [0]]]);
+  const before = JSON.stringify(circuit.toJSON());
+  assert.throws(() => run(`annotation plotswap ${box.id} 1 4`), /no pane 4/);
+  assert.throws(() => run(`annotation plotswap ${box.id} 1`), /usage: annotation plotswap/);
+  assert.equal(JSON.stringify(circuit.toJSON()), before);
+  const out = run(`annotation plotswap ${box.id} 3 1`);
+  assert.equal(out.mutated, true);
+  assert.match(out.text, /pane 1 \(row 1, column 1\): traces 2; pane 2 \(row 1, column 2\): traces 3; pane 3 \(row 2, column 1\): traces 1/);
+  // The first pane is the plot's own axes now: trace 2's, named and zoomed as it was.
+  assert.equal(box.plot.y.label, 'Second');
+  assert.deepEqual(box.plot.view, { y: [5, 40] });
+  assert.deepEqual(box.plot.panes[2].traces, [0]);
 });
 
 test('a Bode plot is the magnitude over its phase: one legend entry per trace, the phase in its trace\'s color and dash', () => {

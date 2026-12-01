@@ -51,7 +51,7 @@ export function axisTicks(scale, u0, u1, { target = 6, step = null } = {}) {
     if (span >= 2.5) {
       const every = Math.max(1, niceStep(span / target));
       for (let d = Math.ceil(low / every) * every; d <= high + 1e-9; d += every) {
-        ticks.push({ u: d, text: d === 0 ? '1' : d === 1 ? '10' : `10^{${d}}`, major: true });
+        ticks.push({ u: d, text: `10^{${d}}`, major: true });
       }
       return ticks;
     }

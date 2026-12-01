@@ -13,6 +13,8 @@ test('a dragged box zooms the axis it runs along', () => {
 
 test('log axes tick decades, then 1-2-5, then plain numbers', () => {
   assert.deepEqual(axisTicks('log', -4, -0.3).map((t) => t.text), ['10^{-4}', '10^{-3}', '10^{-2}', '10^{-1}']);
+  // 1 and 10 as powers of ten too, as the decades beside them.
+  assert.deepEqual(axisTicks('log', -1, 3).map((t) => t.text), ['10^{-1}', '10^{0}', '10^{1}', '10^{2}', '10^{3}']);
   const near = axisTicks('log', -2, -0.5);
   assert.deepEqual(near.map((t) => t.text), ['0.01', '0.02', '0.05', '0.1', '0.2']);
   assert.deepEqual(near.filter((t) => t.major).map((t) => t.text), ['0.01', '0.1']);

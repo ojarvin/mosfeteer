@@ -260,7 +260,7 @@ warnings, and writes the HTML.
   them. A plot
   is drawn again for the report (a copy keeping the editor's measured text
   widths; the drawing is left as it is), its box resized in its own
-  proportions to three fifths of the guide's width, its legend beside it,
+  proportions to four fifths of the guide's width, its legend beside it,
   with its own text -- ticks, axis names, legend -- at the guide's size,
   the ticks and axis names drawn at the legend's size (`textSize` on the
   copy's box); on the canvas a plot's text is smaller than the labels'. The picture

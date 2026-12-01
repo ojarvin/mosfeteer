@@ -1,5 +1,5 @@
 import { plotCsv, plotSeries } from './plot-export.js';
-import { appendPlotTraces, dataPlotFromText, fileUnits, inPlotUnits, takesFileTraces, movePlotTrace, placeDataPlot, removePlotTrace, setDataPlotAxis, setPlotTrace, setDataPlotView, placePlotTrace, setPlotShare, writeAnalysisPlot, expressionPlot, expressionTrace } from './data-plot.js';
+import { appendPlotTraces, dataPlotFromText, fileUnits, inPlotUnits, takesFileTraces, movePlotTrace, placeDataPlot, removePlotTrace, setDataPlotAxis, setPlotTrace, setDataPlotView, placePlotTrace, setPlotShare, swapPlotPanes, writeAnalysisPlot, expressionPlot, expressionTrace } from './data-plot.js';
 import { TRACE_COLORS, analyzeSignalFlow, complexText, transferTex } from './analysis/signal-flow.js';
 import { analyzeLogic } from './analysis/logic.js';
 import { analyzeSwitchedCap } from './analysis/switched-cap.js';
@@ -620,12 +620,13 @@ export function commandHelp() {
     '  annotation bend ID X Y         - bend a two-point line or arrow through X Y at its middle (on the line: straight)',
     '  annotation bend ID off         - straighten a bent line or arrow',
     '  annotation plotcolors PLOT on|off - a plot\'s traces in their colors, or in black told apart by dash (a new plot\'s)',
-    '  annotation dataplot FILE [--x COL|row] [--y COL,COL] [--skip N] [--every N] [--sep tab|semicolon|comma|space] [--decimal point|comma] [--no-header] [--xscale log|linear] [--yscale log|linear] [--at X Y | --into PLOT [--hz] [--ratio]]',
-    '                                   - plot a CSV file\'s columns (by number or name), or add them to a plot (an analysis\'s too; --hz: x in Hz, --ratio: a magnitude ratio, on a response; --every N: one row in N, every row by default); unset options are guessed. The file is read, never kept',
+    '  annotation dataplot FILE [--x COL,COL|row] [--y COL,COL] [--skip N] [--every N] [--sep tab|semicolon|comma|space] [--decimal point|comma] [--no-header] [--xscale log|linear] [--yscale log|linear] [--at X Y | --into PLOT [--hz] [--ratio]]',
+    '                                   - plot a CSV file\'s columns (by number or name; each y against the nearest x before it), or add them to a plot (an analysis\'s too; --hz: x in Hz, --ratio: a magnitude ratio, on a response; --every N: one row in N, every row by default); unset options are guessed. The file is read, never kept',
     '  annotation plotcsv PLOT [--traces N,N] [--sep comma|semicolon|tab] [--decimal point|comma] - any plot\'s numbers as CSV text (traces from 1)',
     '  annotation plotaxis PLOT x|y [--label TEXT] [--scale log|linear] [--pane M] - name a data plot\'s axis, or set its scale (in pane M, from 1)',
     '  annotation plotview PLOT x|y LOW HIGH|fit [--pane M] - zoom a data plot\'s axis, or fit it to the data (in pane M, from 1)',
     '  annotation plotpane PLOT N into|above|below|left|right [M] - move trace N (from 1: the plot\'s own, then those from files) into pane M (from 1, in reading order; 1 by default), or into a new pane on that side of it',
+    '  annotation plotswap PLOT A B   - swap panes A and B (from 1, in reading order): each takes the other\'s place with its traces, axes, and zoom',
     '  annotation plotshare PLOT x|y|xy|none - share the x axis, the y axis, both, or neither among a plot\'s panes: one scale, numbered only on the outside',
     '  annotation plottrace PLOT N rm|[--label TEXT] [--color COLOR] [--draw line|stairs|stems] [--position M] - take trace N (from 1) off a data plot (or one added to an analysis plot), rename it, color it from the palette (red, blue, ...), draw it joined, held, or as stems, or move it to position M (a later trace draws on top)',
     '  annotation plotexpr EXPR [--range FROM TO] [--points N] [--every TS] [--draw line|stairs|stems] [--label TEXT] [--at X Y | --into PLOT] - plot an expression in x (or t), such as "sin(2pi x)" (waveforms square, tri, saw, step, ramp), from 0 to 1 or over the plot\'s x; --every samples it every TS, drawn as stems unless --draw says',
@@ -2108,7 +2109,7 @@ function annotationCommand(circuit, pos, result, flags = {}, io) {
   }
   if (op === 'dataplot') {
     const file = pos[1];
-    if (!file || pos.length !== 2) throw new Error('usage: annotation dataplot FILE [--x COL] [--y COL,COL] [--skip N] [--every N] [--sep tab|semicolon|comma|space] [--decimal point|comma] [--no-header] [--xscale log|linear] [--yscale log|linear] [--at X Y | --into PLOT [--hz] [--ratio]]');
+    if (!file || pos.length !== 2) throw new Error('usage: annotation dataplot FILE [--x COL,COL|row] [--y COL,COL] [--skip N] [--every N] [--sep tab|semicolon|comma|space] [--decimal point|comma] [--no-header] [--xscale log|linear] [--yscale log|linear] [--at X Y | --into PLOT [--hz] [--ratio]]');
     if (!io?.readDataFile) throw new Error('dataplot reads a file: use the CLI, or Insert → Data plot… in the editor');
     const separators = { tab: '\t', semicolon: ';', comma: ',', space: ' ' };
     const decimals = { point: '.', comma: ',' };
@@ -2220,6 +2221,14 @@ function annotationCommand(circuit, pos, result, flags = {}, io) {
     const where = layout.panes.map((pane, k) => `pane ${k + 1} (row ${pane.row + 1}, column ${pane.col + 1}): traces ${pane.traces.map((id) => id + 1).join(', ')}`);
     return result(`${box.id}: ${where.join('; ')}`, box.toJSON(), changed);
   }
+  if (op === 'plotswap') {
+    const box = circuit.labels.get(pos[1]);
+    if (!box || pos.length !== 4 || !/^\d+$/.test(pos[2]) || !/^\d+$/.test(pos[3])) throw new Error('usage: annotation plotswap PLOT A B');
+    const changed = swapPlotPanes(box, Number(pos[2]) - 1, Number(pos[3]) - 1);
+    const layout = paneLayout(box.plot);
+    const where = layout.panes.map((pane, k) => `pane ${k + 1} (row ${pane.row + 1}, column ${pane.col + 1}): traces ${pane.traces.map((id) => id + 1).join(', ')}`);
+    return result(`${box.id}: ${where.join('; ')}`, box.toJSON(), changed);
+  }
   if (op === 'plotshare') {
     const box = circuit.labels.get(pos[1]);
     const usage = 'usage: annotation plotshare PLOT x|y|xy|none';
@@ -2298,7 +2307,7 @@ function annotationCommand(circuit, pos, result, flags = {}, io) {
     const changed = JSON.stringify(label.points) !== before;
     return result(label.isBent() ? `${label.id}: bent through ${label.points[1].x},${label.points[1].y}` : `${label.id}: straight`, label.toJSON(), changed);
   }
-  throw new Error('usage: annotation add|rename|move|align|rm|vertex-rm|bend|plotcolors|dataplot|plotaxis|plotview|plottrace|plotpane|plotshare|plotexpr|shape|stack|list ...');
+  throw new Error('usage: annotation add|rename|move|align|rm|vertex-rm|bend|plotcolors|dataplot|plotaxis|plotview|plottrace|plotpane|plotswap|plotshare|plotexpr|shape|stack|list ...');
 }
 
 /** A 1-based beat number from a command, as a 0-based index. */

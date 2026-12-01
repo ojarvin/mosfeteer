@@ -164,4 +164,42 @@ describe('plot panes', { skip: browserSkip() }, () => {
     const placed = await h.evaluate(`${h.module('editor-state.js')}.then((m) => { const box = [...m.editor.circuit.labels.values()].filter((l) => l.plot).at(-1); return { traces: box.plot.traces.map((t) => [t.draw || 'line', t.expr.every || null, t.points.length]), panes: box.plot.panes.map(({ row, col }) => [row, col]) }; })`);
     assert.deepEqual(placed, { traces: [['line', null, 400], ['stems', 0.125, 17]], panes: [[0, 0], [0, 1]] });
   });
+
+  test('a subplot\'s axis names stick; a trace taken off its own subplot takes its axis row along; a subplot\'s number dragged onto another swaps them', async () => {
+    await h.open('panes');
+    const settings = `${h.module('editor-state.js')}.then((s) => ${h.module('data-plot-ui.js')}.then((m) => m.openPlotSettings([...s.editor.circuit.labels.values()].find((l) => l.plot))))`;
+    await h.evaluate(settings);
+    await h.until(`!!document.querySelector('.plot-settings-window .plot-view svg path')`);
+    // The second trace into a subplot below.
+    await h.evaluate(`(() => { const row = document.querySelectorAll('.plot-settings-window .data-plot-traces .data-plot-trace')[1]; row.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); row.focus(); row.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true, bubbles: true, cancelable: true })); })()`);
+    await h.until(`document.querySelectorAll('.plot-settings-window [data-axis-label="y"]').length === 2`);
+    // Subplot 2's y named, twice (each edit draws the panes anew).
+    for (const text of ['Out', 'Out (V)']) await h.evaluate(`(() => { const f = document.querySelector('.plot-settings-window [data-axis-label="y"][data-pane="1"]'); f.value = ${JSON.stringify(text)}; f.dispatchEvent(new Event('input')); })()`);
+    // Pane 2's number dropped on pane 1: they swap, each with its traces and names.
+    const at = (selector, k) => h.evaluate(`(() => { const r = document.querySelectorAll(${JSON.stringify(selector)})[${k}].getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    const number = await at('.plot-settings-window .plot-pane-number', 1);
+    const first = await at('.plot-settings-window .plot-pane-grid .plot-view', 0);
+    await h.mouse('mousePressed', number.x, number.y);
+    await h.mouse('mouseMoved', first.x, first.y, { buttons: 1 });
+    assert.equal(await h.evaluate(`!document.querySelector('.plot-settings-window .plot-pane-drop').hidden`), true);
+    await h.mouse('mouseReleased', first.x, first.y);
+    await h.until(`document.querySelector('.plot-settings-window [data-axis-label="y"][data-pane="0"]').value === 'Out (V)'`);
+    assert.deepEqual(await h.evaluate(`[...document.querySelectorAll('.plot-settings-window .data-plot-trace-pane')].map((b) => b.textContent)`), ['2', '1']);
+    // Alt+Shift+Down swaps them back, from the picked trace.
+    await h.evaluate(`(() => { const row = document.querySelectorAll('.plot-settings-window .data-plot-traces .data-plot-trace')[1]; row.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); row.focus(); row.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true, shiftKey: true, bubbles: true, cancelable: true })); })()`);
+    await h.until(`document.querySelector('.plot-settings-window [data-axis-label="y"][data-pane="1"]').value === 'Out (V)'`);
+    await h.evaluate(`[...document.querySelectorAll('.plot-settings-window button')].find((b) => b.textContent.trim() === 'Apply').click()`);
+    await h.until(`!document.querySelector('.plot-settings-window')`);
+    const after = await plot();
+    assert.deepEqual(after.panes.map(({ row, col, traces, y }) => [row, col, traces, y?.label]), [[0, 0, undefined, undefined], [1, 0, [1], 'Out (V)']]);
+    // The trace in subplot 2 taken off: one plot, one row of axis fields again.
+    await h.evaluate(settings);
+    await h.until(`document.querySelectorAll('.plot-settings-window .plot-pane-grid .plot-view').length === 2`);
+    await h.evaluate(`document.querySelectorAll('.plot-settings-window .data-plot-traces .data-plot-trace-remove')[1].click()`);
+    await h.until(`document.querySelectorAll('.plot-settings-window .plot-pane-grid .plot-view').length === 1`);
+    assert.equal(await h.evaluate(`document.querySelectorAll('.plot-settings-window [data-axis-label="y"]').length`), 1);
+    assert.equal(await h.evaluate(`!!document.querySelector('.plot-settings-window .data-plot-pane-axes')`), false);
+    await h.evaluate(`[...document.querySelectorAll('.plot-settings-window button')].find((b) => b.textContent.trim() === 'Cancel').click()`);
+    await h.until(`!document.querySelector('.plot-settings-window')`);
+  });
 });

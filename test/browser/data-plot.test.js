@@ -184,8 +184,8 @@ describe('data plot', { skip: browserSkip() }, () => {
     assert.equal((await plot()).plot.traces[0].label, 'Ua');
   });
 
-  test('a large file is read every row unless one row in N is chosen; past what a trace keeps, it starts there', async () => {
-    const rows = (n) => ['t,v', ...Array.from({ length: n }, (_, i) => `${i},${i % 7}`)].join('\n');
+  test('a large file is read every row unless one row in N is chosen; past what a plot keeps, it starts there', async () => {
+    const rows = (n, wide = false) => [wide ? 't,v,w' : 't,v', ...Array.from({ length: n }, (_, i) => `${i},${i % 7}${wide ? `,${-i}` : ''}`)].join('\n');
     const open = (n) => h.evaluate(`${h.module('data-plot-ui.js')}.then((m) => m.openDataPlotDialog(${JSON.stringify(rows(n))}, 'big.csv'))`);
     const read = () => h.evaluate(`({ every: document.getElementById('data-plot-every').value, status: document.querySelector('.data-plot-dialog .field-hint[aria-live]').textContent,
       offer: [...document.querySelectorAll('.data-plot-every-hint button')].map((b) => b.textContent) })`);
@@ -196,12 +196,16 @@ describe('data plot', { skip: browserSkip() }, () => {
     assert.deepEqual(await read(), { every: '3', status: '1 trace from big.csv, 1667 points from 5000 rows, one row in 3.', offer: ['Read every row'] });
     await h.evaluate(`${button('.data-plot-dialog', 'Cancel')}.click()`);
     await h.until(`!document.querySelector('.data-plot-dialog')`);
-    await open(45000);
+    // Two traces of 90000 rows: past the 160000 points a plot keeps in all.
+    await h.evaluate(`${h.module('data-plot-ui.js')}.then((m) => m.openDataPlotDialog(${JSON.stringify(rows(90000, true))}, 'big.csv'))`);
     await h.until(`!!document.querySelector('.data-plot-dialog .plot-view svg path')`);
     const big = await read();
-    assert.equal(big.every, '3');
-    assert.equal(await h.evaluate(`document.getElementById('data-plot-every').min`), '3');
-    assert.deepEqual(big.offer, ['Read one row in 23']);
+    assert.equal(big.every, '2');
+    assert.equal(await h.evaluate(`document.getElementById('data-plot-every').min`), '2');
+    assert.deepEqual(big.offer, ['Read one row in 45']);
+    // One trace keeps them all: every row again.
+    await h.evaluate(`(() => { const c = document.querySelector('.data-plot-dialog [data-column="2"]'); c.checked = false; c.dispatchEvent(new Event('change')); })()`);
+    assert.equal((await read()).every, '1');
     await h.evaluate(`${button('.data-plot-dialog', 'Cancel')}.click()`);
     await h.until(`!document.querySelector('.data-plot-dialog')`);
   });
@@ -327,6 +331,50 @@ describe('data plot', { skip: browserSkip() }, () => {
     }
     const [, centered] = pictures;
     assert.ok(Math.abs(centered.paper - centered.middle) < 1, `the short legend's box is centered: ${centered.paper}, ${centered.middle}`);
+  });
+
+  test('the columns: an X box for each, a Y column against the nearest X before it, All and None, and a box that cannot be ticked says why', async () => {
+    // Two transients on times of their own, the second one shorter; a column of words.
+    const file = ['time,v(out),time,v(in),run', '0,0,0,1,a', '1,1,2.5,-1,a', '2,4,,,a', '3,9,,,b'].join('\n');
+    await h.evaluate(`${h.module('data-plot-ui.js')}.then((m) => m.openDataPlotDialog(${JSON.stringify(file)}, 'two.csv'))`);
+    await h.until(`!!document.querySelector('.data-plot-dialog .plot-view svg path')`);
+    const boxes = (kind) => h.evaluate(`[...document.querySelectorAll('.data-plot-dialog [data-${kind}]')].map((b) => [b.checked, b.disabled, b.title])`);
+    assert.deepEqual(await boxes('x-column'), [[true, false, ''], [false, false, ''], [true, false, ''], [false, false, ''], [false, true, 'Not a column of numbers']]);
+    assert.deepEqual(await boxes('column'), [[false, true, 'An X column'], [true, false, ''], [false, true, 'An X column'], [true, false, ''], [false, true, 'Not a column of numbers']]);
+    assert.match(await h.evaluate(`document.querySelector('.data-plot-pick-hint').textContent`), /nearest X column to its left/);
+    const status = () => h.evaluate(`document.querySelector('.data-plot-dialog .field-hint[aria-live]').textContent`);
+    assert.equal(await status(), '2 traces from two.csv, 6 points from 4 rows.');
+    // None: nothing to place, and it says what to do.
+    await h.evaluate(`document.querySelector('.data-plot-y-none').click()`);
+    assert.equal(await status(), 'Tick a Y column to plot.');
+    assert.equal(await h.evaluate(`${button('.data-plot-dialog', 'Place')}.disabled`), true);
+    await h.evaluate(`document.querySelector('.data-plot-y-all').click()`);
+    await h.evaluate(`${button('.data-plot-dialog', 'Place')}.click()`);
+    await h.until(`!document.querySelector('.data-plot-dialog')`);
+    const placed = await editor(`(() => { const box = [...editor.circuit.labels.values()].filter((l) => l.plot).at(-1); return box.plot.traces.map((t) => t.points); })()`);
+    assert.deepEqual(placed, [[[0, 0], [1, 1], [2, 4], [3, 9]], [[0, 1], [2.5, -1]]]);
+    await h.key('z', { ctrlKey: true });
+  });
+
+  test('a data file dropped on the drawing opens a new plot\'s dialog; dropped on a plot, adds to it', async () => {
+    const drop = (x, y) => h.evaluate(`(() => {
+      const files = new DataTransfer();
+      files.items.add(new File(['t,w\\n0,1\\n1,3\\n'], 'more.csv', { type: 'text/csv' }));
+      document.getElementById('canvas').dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, clientX: ${x}, clientY: ${y}, dataTransfer: files }));
+    })()`);
+    const { box } = await plot();
+    const on = await h.evaluate(`${h.module('canvas-view.js')}.then((m) => m.worldToClient(${box.x + box.w / 2}, ${box.y + box.h / 2}))`);
+    await drop(on.x, on.y);
+    await h.until(`!!document.querySelector('.data-plot-dialog')`);
+    assert.equal(await h.evaluate(`document.querySelector('.data-plot-dialog h2').textContent`), 'Add more.csv to the plot');
+    await h.evaluate(`${button('.data-plot-dialog', 'Cancel')}.click()`);
+    await h.until(`!document.querySelector('.data-plot-dialog')`);
+    const off = await h.evaluate(`${h.module('canvas-view.js')}.then((m) => m.worldToClient(${box.x - 2000}, ${box.y - 2000}))`);
+    await drop(off.x, off.y);
+    await h.until(`!!document.querySelector('.data-plot-dialog')`);
+    assert.equal(await h.evaluate(`document.querySelector('.data-plot-dialog h2').textContent`), 'Data plot from more.csv');
+    await h.evaluate(`${button('.data-plot-dialog', 'Cancel')}.click()`);
+    await h.until(`!document.querySelector('.data-plot-dialog')`);
   });
 });
 
