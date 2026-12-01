@@ -86,7 +86,7 @@ export function openPlotExport(box) {
       el('thead', {}, [el('tr', {}, table.header.map((text) => el('th', { text })))]),
       el('tbody', {}, table.rows.slice(0, PREVIEW_ROWS).map((row) => el('tr', {}, row.map((v) => el('td', { text: number(v) }))))),
     ]));
-    status.textContent = `${table.rows.length} rows, ${table.header.length} columns. The numbers as the plot keeps them.`;
+    status.textContent = `${table.rows.length} rows, ${table.header.length} columns. The numbers are the same as in the plot.`;
   }
 
   save.addEventListener('click', async () => {

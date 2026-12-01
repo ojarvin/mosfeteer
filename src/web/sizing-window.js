@@ -878,7 +878,7 @@ function annotate() {
   if (there) {
     setLabelSelection([there.id]);
     render();
-    logLine('The parts table is on the drawing already; it follows the sizes as they change.');
+    logLine('The parts table is already on the drawing. It changes when the sizes change.');
     return;
   }
   const box = commit(() => addPartsTable(editor.circuit, { parts: listed }));

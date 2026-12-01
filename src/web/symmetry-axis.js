@@ -53,7 +53,7 @@ export function setSymmetryAxis(operation, pin = null) {
   noteTip('symmetry-axis');
   if (pin) {
     axis = { operation, pin: { ...pin } };
-    logLine(`symmetry axis at ${symmetryAxisLabel()} · k releases`);
+    logLine(`Symmetry axis at ${symmetryAxisLabel()}. Press k to remove it.`);
     render();
     return true;
   }
@@ -70,7 +70,7 @@ export function setSymmetryAxis(operation, pin = null) {
   // On a grid or half-grid line: a grid point's mirror image is on the grid.
   const half = GRID / 2;
   axis = { operation, pin: { x: Math.round(center.x / half) * half, y: Math.round(center.y / half) * half } };
-  logLine(`symmetry axis at ${symmetryAxisLabel()}: what is drawn on one side is drawn on the other · k turns it, then releases it`);
+  logLine(`Symmetry axis at ${symmetryAxisLabel()}. Items drawn on one side are also drawn on the other side. Press k to turn the axis, and again to remove it.`);
   render();
   return true;
 }

@@ -174,7 +174,7 @@ export function addBeatHere() {
   const current = activeBeatIndex();
   const index = current === null ? editor.circuit.beats.length : current + 1;
   commit(() => addBeat(editor.circuit, { index }));
-  logLine(`added beat ${index + 1}${editor.circuit.beats.length === 1 ? ' — hide what comes later with h, or dim it with Shift+H' : ''}`);
+  logLine(`added beat ${index + 1}${editor.circuit.beats.length === 1 ? '. To hide parts from this beat on, select them and press h. To dim them, press Shift+H.' : ''}`);
   setActiveBeat(index);
 }
 
@@ -186,7 +186,7 @@ export function deleteBeats(indices) {
   const active = activeBeatIndex();
   const keep = active !== null && !doomed.includes(active) ? editor.circuit.beats[active].id : null;
   commit(() => { for (const i of doomed) removeBeat(editor.circuit, i); });
-  logLine(`removed ${title}; the other beats look as before`);
+  logLine(`Removed ${title}. The other beats did not change.`);
   editor.beatStripActive = false;
   const next = keep ? editor.circuit.beats.findIndex((beat) => beat.id === keep) : Math.min(doomed.at(-1), editor.circuit.beats.length - 1);
   setActiveBeat(editor.circuit.beats.length && next >= 0 ? next : null);
@@ -233,7 +233,7 @@ function mergePickedBeats() {
   let index = null;
   commit(() => { index = mergeBeats(editor.circuit, indices); });
   if (index === null) return;
-  logLine(`merged beats ${indices.map((i) => i + 1).join(', ')} into ${beatLabel(index)}; the other beats look as before`);
+  logLine(`merged beats ${indices.map((i) => i + 1).join(', ')} into ${beatLabel(index)}. The other beats did not change.`);
   editor.selectedBeatIds = new Set();
   editor.beatStripKey = '';
   setActiveBeat(index);
@@ -282,7 +282,7 @@ function beginBeatChipDrag(index, chip, ev) {
     setTimeout(() => { chipDragged = false; }, 0);
     if (target === null || target === index) return;
     commit(() => moveBeat(editor.circuit, index, target));
-    logLine(`moved beat ${index + 1} to ${target + 1}; the beats look as before`);
+    logLine(`Moved beat ${index + 1} to position ${target + 1}. Each beat looks the same as before.`);
     editor.beatStripKey = '';
     render();
   };
@@ -463,7 +463,7 @@ export function renderBeatStrip() {
       dot.dataset.state = state;
       const what = ids.length === 1 ? ids[0] : 'the selection';
       const show = state === 'hidden';
-      dot.title = `${{ shown: 'Shown', dimmed: 'Dimmed', hidden: 'Hidden', mixed: 'Mixed' }[state]} in beat ${i + 1} — click to ${show ? 'show' : 'hide'} ${what} in this beat only`;
+      dot.title = `${{ shown: 'Shown', dimmed: 'Dimmed', hidden: 'Hidden', mixed: 'Mixed' }[state]} in beat ${i + 1}. Click to ${show ? 'show' : 'hide'} ${what} in this beat only.`;
       dot.setAttribute('aria-label', dot.title);
       dot.addEventListener('click', () => {
         commit(() => setPresenceAt(editor.circuit, i, ids, show ? 'show' : 'hide'));
@@ -712,7 +712,7 @@ function openTimingDialog() {
     return `${plainMarkup(rows[r].source)} ${a === b ? '·' : b === '1' ? '↑' : '↓'}${ref.at + 1}`;
   };
 
-  const grid = element('div', { class: 'timing-grid', tabindex: '0', role: 'grid', 'aria-label': 'Timing slots: arrows move, 1 and 0 set, Space flips, + repeats a slot, Delete clears it, Shift+Delete removes it' });
+  const grid = element('div', { class: 'timing-grid', tabindex: '0', role: 'grid', 'aria-label': 'Timing slots. Arrow keys move the cursor. 1 and 0 set a slot. Space changes a slot. + repeats a slot. Delete clears it. Shift+Delete removes it.' });
   const pairsBox = element('div', { class: 'timing-section timing-pairs' });
   const status = element('p', { class: 'timing-dialog-status', role: 'status' });
 
@@ -989,7 +989,7 @@ function openTimingDialog() {
     }
     const ref = edgeRef(r, slot);
     if (!hasEdge(r, slot)) {
-      status.textContent = `${plainMarkup(rows[r].source)} has no edge at the start of slot ${slot + 1}: put the cursor on a slot whose row changes level as it begins`;
+      status.textContent = `${plainMarkup(rows[r].source)} has no edge at the start of slot ${slot + 1}. Put the cursor on a slot where the row changes level at the start.`;
       return;
     }
     status.textContent = '';
@@ -1007,7 +1007,7 @@ function openTimingDialog() {
       const { from } = state.pending;
       state.pending = null;
       if (sameRef(from, ref)) {
-        status.textContent = `${kind === 'arrow' ? 'an arrow' : 'a span'} runs between two edges: pick another`;
+        status.textContent = `${kind === 'arrow' ? 'An arrow' : 'A span'} must go between two different edges. Select a different edge.`;
         renderGrid();
         renderNotes();
         return;
@@ -1126,7 +1126,7 @@ function openTimingDialog() {
     // stays 1 or 0, as its switches are.
     if (!['0', '1'].includes(level) && !row.analog && !row.bus) {
       if (!row.signal) {
-        status.textContent = `${plainMarkup(row.source)} is a switch phase: its slots are 1 or 0 (an analog row is a signal you add)`;
+        status.textContent = `${plainMarkup(row.source)} is a switch phase. Its slots can only be 1 or 0. For an analog row, add a signal.`;
         return;
       }
       if (level === '') return;
@@ -1453,11 +1453,28 @@ function openTimingDialog() {
       element('button', { type: 'button', class: 'floating-window-close', 'aria-label': 'Close the timing diagram', title: 'Close (Shift+K)', text: '×' }),
     ]),
     element('div', { class: 'timing-dialog-body' }, [
-      element('p', { class: 'timing-dialog-legend', text: 'A row per phase or signal, a column per slot. Click a slot to flip it.' }),
+      element('p', { class: 'timing-dialog-legend', text: 'Each row is a phase or a signal. Each column is a slot. Click a slot to change it.' }),
       grid,
       element('details', { class: 'timing-keys' }, [
         element('summary', { text: 'Keyboard' }),
-        element('p', { text: 'Arrows move the cursor; 1 and 0 set a slot and step on; Space flips it. + repeats the slot at the cursor in all rows (a state held one slot longer), Shift+Delete removes it, * repeats the whole sequence. Delete clears the cell: an analog value unset, a slot low. Ctrl+Z undoes. In a bus row a letter or digit sets the slot\'s value. In a signal\'s row . or - begins an analog value (.35, -.5) and the next key sets it; F2 edits the slot\'s value, and erased leaves it unset: the line runs straight across unset slots. [ ] move the cursor row\'s falling edges a cell earlier or later, { } its rising edges; Alt+↑/↓ move the row. The edge at the cursor is the one at the left of its slot: a begins an arrow there and a again at another edge ends it, s does the same for a span, m marks it (or unmarks it); Esc cancels. b breaks the cursor\'s slot through all rows, again through each row, again not at all.' }),
+        element('ul', { class: 'timing-key-list' }, [
+          element('li', { text: 'Arrow keys move the cursor.' }),
+          element('li', { text: '1 and 0 set a slot high or low, and move to the next slot. Space changes the slot.' }),
+          element('li', { text: '+ repeats the slot at the cursor in all rows. A state stays one slot longer.' }),
+          element('li', { text: 'Shift+Delete removes the slot. * repeats the full sequence.' }),
+          element('li', { text: 'Delete clears the cell. An analog value becomes unset, and a slot becomes low.' }),
+          element('li', { text: 'Ctrl+Z undoes the last change.' }),
+          element('li', { text: 'In a bus row, a letter or a digit sets the value of the slot.' }),
+          element('li', { text: 'In a signal row, . or - starts an analog value, for example .35 or -.5. The next key completes it.' }),
+          element('li', { text: 'F2 edits the value of the slot. An empty value is unset. The line goes straight across unset slots.' }),
+          element('li', { text: '[ and ] move the falling edges of the cursor row one cell earlier or later. { and } move its rising edges.' }),
+          element('li', { text: 'Alt+↑ and Alt+↓ move the row.' }),
+          element('li', { text: 'The edge at the cursor is the edge on the left side of its slot.' }),
+          element('li', { text: 'Press a at an edge to start an arrow. Press a again at a different edge to complete the arrow.' }),
+          element('li', { text: 'Press s in the same way to draw a span. Press m to mark the edge or to remove the mark.' }),
+          element('li', { text: 'Esc cancels the arrow or the span.' }),
+          element('li', { text: 'Press b to break the slot at the cursor through all rows. Press b again to break it in each row. Press b a third time to remove the break.' }),
+        ]),
       ]),
       section('Slots', [
         segmented('Slots', [
@@ -1569,7 +1586,7 @@ export function appendBeatContextItems(group, target) {
 export function openPresenter(start = activeBeatIndex() ?? 0) {
   if (!presenterEl) return;
   if (!editor.circuit.beats.length) {
-    logLine('Nothing to present: add a beat first (+).', 'status');
+    logLine('There are no beats to present. Press + to add a beat.', 'status');
     return;
   }
   closeComponentContextMenu();

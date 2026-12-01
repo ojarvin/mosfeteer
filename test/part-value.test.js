@@ -69,7 +69,7 @@ test('a value that is not a number reads as typed, a script without braces takin
 
 test('value --label refuses a part with no value label, and a mode it does not know', () => {
   const circuit = circuitWith(['add nmos M1 --at 0 0', 'add resistor R1 --at 400 0']);
-  assert.throws(() => runCommand(circuit, 'value M1 x --label beside'), /only passives and sources/);
+  assert.throws(() => runCommand(circuit, 'value M1 x --label beside'), /Only passive parts and sources/);
   assert.throws(() => runCommand(circuit, 'value R1 1k --label above'), /--label is beside/);
   assert.equal(circuit.components.get('R1').value, '', 'nothing changed');
 });

@@ -380,7 +380,7 @@ function appendCorners(list, { trace, sketch, corners }, named) {
     list.append(item);
   }
   if (sketch.canceled) {
-    list.append(el('li', { class: 'bode-canceled', text: `${sketch.canceled} pole–zero pair${sketch.canceled === 1 ? '' : 's'} of the exact solution cancel exactly and are left out` }));
+    list.append(el('li', { class: 'bode-canceled', text: `${sketch.canceled} pole–zero pair${sketch.canceled === 1 ? '' : 's'} of the exact solution cancel exactly. The sketch does not show them.` }));
   }
   if (trace.key === 'loop' && !trace.report.reports?.loop?.infinite) {
     const item = el('li');

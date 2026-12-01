@@ -49,7 +49,7 @@ const DATA_FILE = /\.(csv|tsv|txt|dat|prn)$/i;
 async function readDataFiles(files, target = null, mode = 'replace') {
   const big = files.find((file) => file.size > MAX_FILE_BYTES);
   if (big) {
-    logLine(`${big.name} is ${Math.round(big.size / 1e6)} MB; a data plot reads up to ${MAX_FILE_BYTES / 1e6} MB`, 'error');
+    logLine(`${big.name} is ${Math.round(big.size / 1e6)} MB. A data plot can read a maximum of ${MAX_FILE_BYTES / 1e6} MB.`, 'error');
     return;
   }
   const read = await Promise.all(files.map(async (file) => ({ name: file.name, text: await file.text() })));
@@ -422,7 +422,7 @@ function plotEditor(draft, { onRemove = null, onAxis = () => {}, onMove = null, 
     const step = { above: [-1, 0], below: [1, 0], left: [0, -1], right: [0, 1] }[side];
     const there = layout.panes.findIndex((p) => p.row === row + step[0] && p.col === col + step[1]);
     const id = members().find(([t]) => t === picked)[1];
-    if (there >= 0 && draft.fixed.some((t) => t.phase && (t.pane || 0) === there)) { logLine('a phase subplot takes no other trace', 'error'); return true; }
+    if (there >= 0 && draft.fixed.some((t) => t.phase && (t.pane || 0) === there)) { logLine('A phase subplot cannot contain other traces.', 'error'); return true; }
     try {
       relayout(there >= 0 ? placeTrace(layout, id, there, 'into').layout : placeTrace(layout, id, k, side, { yLabel: base ? null : plainTex(picked.label) }).layout);
     } catch (error) {
@@ -554,7 +554,7 @@ function plotEditor(draft, { onRemove = null, onAxis = () => {}, onMove = null, 
     const side = ev.altKey && !ev.ctrlKey && !ev.metaKey && { ArrowUp: 'above', ArrowDown: 'below', ArrowLeft: 'left', ArrowRight: 'right' }[ev.key];
     if (side) {
       ev.preventDefault();
-      if (!(ev.shiftKey ? swapPicked(side) : movePicked(side))) logLine('click a trace in the list first', 'error');
+      if (!(ev.shiftKey ? swapPicked(side) : movePicked(side))) logLine('Click a trace in the list first.', 'error');
       return;
     }
     if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.target.closest?.('input[type=text], input[type=number], textarea, select')) return;
@@ -1014,7 +1014,7 @@ export function openDataPlotDialog(text, name, target = null, { mode = 'replace'
     setLabelSelection([placed.box.id]);
     const fresh = draft.traces.filter((t) => t.index === undefined).length;
     const from = together ? `${files()} files` : name;
-    logLine(adding ? `added ${fresh} trace${fresh === 1 ? '' : 's'} from ${from} to the plot` : target ? `read ${from} into the plot` : `plotted ${plot.traces.length} trace${plot.traces.length === 1 ? '' : 's'} from ${from}; drag to move it, its corners to resize`);
+    logLine(adding ? `added ${fresh} trace${fresh === 1 ? '' : 's'} from ${from} to the plot` : target ? `read ${from} into the plot` : `plotted ${plot.traces.length} trace${plot.traces.length === 1 ? '' : 's'} from ${from}. Drag it to move it. Drag its corners to change its size.`);
     render();
     // The next file, added to this plot.
     if (!together && more.length) next = () => openDataPlotDialog(more[0].text, more[0].name, placed.box, { mode: 'add', more: more.slice(1), count, at: at + 1 });
@@ -1144,7 +1144,7 @@ export function openPlotSettings(box) {
     el('div', { class: 'dialog-actions plot-settings-actions' }, [
       el('button', { type: 'button', class: 'data-plot-add', text: 'Add file…', title: full ? fullTitle : 'Add traces from a file', disabled: full, onclick: () => { close(); chooseDataFile(box, 'add'); } }),
       expressionButton,
-      ...(data && !box.plot.sweep ? [el('button', { type: 'button', class: 'data-plot-reread', text: 'Replace file…', title: 'Replace the traces with a file\'s, keeping the plot\'s place, axes, and zoom', onclick: () => { close(); chooseDataFile(box); } })] : []),
+      ...(data && !box.plot.sweep ? [el('button', { type: 'button', class: 'data-plot-reread', text: 'Replace file…', title: 'Replace the traces with the traces of a different file. The plot keeps its position, axes, and zoom.', onclick: () => { close(); chooseDataFile(box); } })] : []),
       ...(update ? [update] : []),
       el('span', { class: 'dialog-actions-gap' }),
       el('button', { type: 'button', text: 'Cancel', onclick: () => close() }),
@@ -1179,7 +1179,7 @@ export function openPlotSettings(box) {
     const now = editor.circuit.labels.get(id);
     if (!now?.plot) {
       close();
-      logLine('closed the plot settings: the plot is gone');
+      logLine('Closed the plot settings, because the plot was removed.');
       return;
     }
     if (now !== box) {
@@ -1294,6 +1294,6 @@ export function placeWaveformPlot() {
   setSelection([]);
   setLabelSelection([placed.box.id]);
   render();
-  logLine('placed a waveform plot: Add expression in its settings adds more');
+  logLine('Added a waveform plot. To add more traces, click Add expression in its settings.');
   openPlotSettings(placed.box);
 }

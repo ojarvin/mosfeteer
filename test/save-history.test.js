@@ -293,7 +293,7 @@ test('history command: list, checkpoint, pin, unpin, remove, and restore, with u
   assert.throws(() => runCommand(circuit, 'history pin'), /usage: history/);
   // A history that fits no drawing is refused, never guessed at.
   circuit.history = { base: 'x', entries: [] };
-  assert.throws(() => runCommand(circuit, 'history'), /does not fit this drawing/);
+  assert.throws(() => runCommand(circuit, 'history'), /does not agree with this drawing/);
   // No history: nothing listed.
   circuit.history = null;
   assert.equal(runCommand(circuit, 'history list').text, '(no save points)');

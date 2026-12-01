@@ -354,7 +354,7 @@ function releaseUnlistedGroundMarks(tokens) {
     for (const net of released) editor.circuit.setNetAnalysis(net, { role: net.analysis.role === 'dc-bias' ? null : net.analysis.role, acGround: false });
   });
   const names = [...new Set(released.map((net) => net.name || net.id))];
-  logLine(`${names.join(', ')} ${names.length === 1 ? 'is' : 'are'} no longer marked AC ground (not in the AC-ground list)`, 'status');
+  logLine(`Removed the AC ground mark from ${names.join(', ')}, because ${names.length === 1 ? 'it is' : 'they are'} not in the AC grounds list.`, 'status');
   reflectedMarks = markedGroundNames();
 }
 

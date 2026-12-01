@@ -437,7 +437,7 @@ function readSizing() {
     calc().values[name] = text;
     read.push(name);
   }
-  if (!read.length) { logLine('the sizing table has no number for these capacitors', 'error'); return; }
+  if (!read.length) { logLine('The sizing table has no values for these capacitors.', 'error'); return; }
   changed();
   runCalculator();
   logLine(`read ${read.join(', ')} from the sizing table`);
@@ -640,7 +640,7 @@ export function installSwitchedCapUi() {
   const select = (id, key) => el('select', { id, onchange: (ev) => { settings()[key] = ev.target.value; changed(); } });
   const row = (label, id, control) => el('div', { class: 'signal-flow-source' }, [el('label', { for: id, class: 'signal-flow-source-name', text: label }), control]);
   section = el('div', { id: 'analysis-switched-cap', class: 'signal-flow-section sc-section', hidden: true }, [
-    el('p', { class: 'analysis-intro', text: 'Derive gives the exact H(z) from the timing diagram\'s phases, and the kT/C noise when asked.' }),
+    el('p', { class: 'analysis-intro', text: 'Derive gives the exact H(z) from the phases of the timing diagram. It also gives the kT/C noise if you tick it.' }),
     el('fieldset', { class: 'analysis-approximations' }, [
       el('legend', { text: 'Signals' }),
       row('Input', 'sc-input', select('sc-input', 'input')),
@@ -655,7 +655,7 @@ export function installSwitchedCapUi() {
       el('p', { class: 'field-hint', text: 'Every slot: the input at the end of each phase, which can change during the period. The result is H(w), with w one slot of the timing diagram. If the circuit samples at several phases, the result is an average, with notches at multiples of the clock.' }),
     ]),
     el('fieldset', { class: 'analysis-approximations' }, [el('legend', { text: 'Phases' }), el('div', { class: 'sc-phases' })]),
-    el('p', { class: 'analysis-stale sc-stale', hidden: true, text: 'The circuit changed since this was derived.' }),
+    el('p', { class: 'analysis-stale sc-stale', hidden: true, text: 'The circuit changed after the analysis derived this result.' }),
     el('div', { class: 'sc-results', 'aria-live': 'polite' }),
     el('fieldset', { class: 'analysis-approximations sc-noise' }, [
       el('legend', { text: 'Noise' }),

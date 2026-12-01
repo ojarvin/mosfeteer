@@ -519,7 +519,7 @@ test('a continuous loop takes dither in a sum between its sampler and quantizer'
   assert.ok(summed.ok, summed.error);
   const sampled = prepareSimulation(diagram([...lines, 'add sampler SMP2 --at 400 -480 --rot 90', 'connect SMP1.out S2.w', 'connect KD.out SMP2.in', 'connect SMP2.out S2.n'], [['S1', 's']]), options);
   assert.equal(sampled.ok, false);
-  assert.match(sampled.error, /into a sum after the sampler/);
+  assert.match(sampled.error, /to a sum after the sampler/);
 });
 
 test('a swing limit aimed at is a goal too: each dB a net stays under it is lost', () => {
@@ -624,7 +624,7 @@ test('a tone on a continuous signal is a sine in time: past fs/2 a sampler alias
   // A dither on a continuous signal still draws a value a sample.
   const dither = prepareSimulation(diagram(lines(0.6).map((l) => l.replace('add tone TONE1', 'add dither TONE1').replace('"0.5 0.6"', '"rect 0.5"'))), options);
   assert.equal(dither.ok, false);
-  assert.match(dither.error, /dither on .* draws a value a sample/);
+  assert.match(dither.error, /dither on .* gives one value for each sample/);
 });
 
 test('a multiply junction of two sampled signals simulates their product', () => {

@@ -290,7 +290,7 @@ describe('data plot', { skip: browserSkip() }, () => {
     const id = (await plot()).id;
     await h.evaluate(`Promise.all([${main}, ${h.module('editor-state.js')}]).then(([m, s]) => { m.commit(() => { s.editor.circuit.removeLabel(${JSON.stringify(id)}); }); m.render(); })`);
     await h.until(`!document.querySelector('.plot-settings-window')`);
-    assert.match(await h.evaluate(`document.getElementById('status-message').textContent`), /plot is gone/);
+    assert.match(await h.evaluate(`document.getElementById('status-message').textContent`), /because the plot was removed/);
     await h.evaluate(`${main}.then((m) => { m.undo(); m.render(); })`);
     // Escape closes it.
     await open();

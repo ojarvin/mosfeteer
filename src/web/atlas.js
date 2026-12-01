@@ -2154,7 +2154,7 @@ function arrangeWholeDesk() {
   state.layouts.set(key, layout);
   state.arranged = null;
   arrangeDesk({ animate: true });
-  logLine('Atlas: arranged the desk by kinship');
+  logLine('Arranged the desk by the relations between the designs.');
 }
 
 /** Search keys that act on what was found pack the desk first. */
@@ -2387,7 +2387,7 @@ async function saveTags(entry, text) {
       const clean = !hasUnsavedChanges();
       setDocumentTags(text);
       entry.index = designIndex(editor.circuit);
-      if (!editor.currentDocumentPath) logLine(`${entry.name}: tags set; save the design to keep them`);
+      if (!editor.currentDocumentPath) logLine(`Set the tags of ${entry.name}. Save the design to keep them.`);
       else if (clean) await saveCircuit();
       else {
         editor.syncGeneration += 1;

@@ -82,7 +82,7 @@ test('the diagram sits under the drawing, one named row per phase, complements a
   assert.match(runCommand(circuit, 'help').text, /timing \[ROW=WAVE \.\.\.\] \[--add NAME,\.\.\.\]/);
   const empty = new Circuit();
   run(empty, 'add switch_open S1 --at 0 0');
-  assert.throws(() => runCommand(empty, 'timing'), /no switch has a phase/);
+  assert.throws(() => runCommand(empty, 'timing'), /No switch has a phase/);
 });
 
 test('drawing it again replaces the diagram where its waves start, keeping each wave', () => {
@@ -244,7 +244,7 @@ test('signals of the diagram\'s own: no switches needed, kept by the drawing, re
   const { removeTimingDiagram, timingRowSources: sourcesOf } = await import('../src/core/timing-diagram.js');
   const circuit = new Circuit();
   runCommand(circuit, 'add dff U1 --at 0 0');
-  assert.throws(() => runCommand(circuit, 'timing'), /no switch has a phase .*timing --add CLK/);
+  assert.throws(() => runCommand(circuit, 'timing'), /No switch has a phase.*timing --add CLK/);
   runCommand(circuit, 'timing --add CLK,EN CLK=1010 EN=0011');
   runCommand(circuit, 'timing --add $\\overline{EN}$');
   // Saved and loaded, the rows stay, with their waves; the barred one follows EN.

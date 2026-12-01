@@ -110,7 +110,7 @@ describe('documents and sessions', { skip: browserSkip() }, () => {
     await h.open('amp');
     // Reloads counted from here: an earlier test's own change to amp may
     // still be arriving.
-    const reloads = () => h.evaluate(`[...document.querySelectorAll('#log > *')].filter((n) => /Reloaded amp/.test(n.textContent)).length`);
+    const reloads = () => h.evaluate(`[...document.querySelectorAll('#log > *')].filter((n) => /Loaded amp again/.test(n.textContent)).length`);
     // Settled: the count unchanged over a full sync, however long a busy
     // machine takes to deliver what is still arriving.
     let settled = await reloads();
@@ -132,7 +132,7 @@ describe('documents and sessions', { skip: browserSkip() }, () => {
     assert.equal(await h.evaluate(`${h.module('editor-state.js')}.then((m) => !!m.editor.circuit.windows?.scope)`), false, 'what is open stays');
     // A drawing changed on disk still reloads.
     writeFileSync(path, JSON.stringify({ ...data, components: [...data.components, { ...data.components[0], refdes: 'M99', transform: { ...data.components[0].transform, x: data.components[0].transform.x + 2000 } }] }));
-    await h.until(`[...document.querySelectorAll('#log > *')].filter((n) => /Reloaded amp/.test(n.textContent)).length > ${settled}`, 15000);
+    await h.until(`[...document.querySelectorAll('#log > *')].filter((n) => /Loaded amp again/.test(n.textContent)).length > ${settled}`, 15000);
   });
 
   /** The open choice dialog, its title matching `title`: the button

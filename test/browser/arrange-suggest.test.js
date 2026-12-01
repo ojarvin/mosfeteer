@@ -50,7 +50,7 @@ describe('arrange suggestions', { skip: browserSkip() }, () => {
     assert.deepEqual(state.parts, ['GROUND1', 'GROUND2', 'M1', 'M2']);
     assert.equal(state.source, 'bias');
     assert.ok(await h.evaluate(`document.querySelector('.arrange-suggestion').childElementCount > 0`), 'the cell is drawn faintly');
-    assert.match(await h.evaluate(`document.querySelector('.status')?.textContent || ''`), /SUGGESTION: MA, MB make a current mirror: like M1, M2 in bias · Tab draws it/);
+    assert.match(await h.evaluate(`document.querySelector('.status')?.textContent || ''`), /SUGGESTION: MA, MB make a current mirror\. Arrange them like M1, M2 in bias · Tab to arrange/);
     assert.deepEqual(await places(), before, 'nothing moves until Tab');
     await h.key('Tab');
     await h.until(`${h.module('editor-state.js')}.then((m) => m.editor.circuit.components.get('MA').transform.mirrorX === true)`);

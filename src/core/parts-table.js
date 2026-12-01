@@ -318,7 +318,7 @@ export const partsTableFigure = (parts) => ({ kind: 'table', source: 'sizing', .
 export function addPartsTable(circuit, { parts = null, at = null } = {}) {
   const list = parts?.length ? parts.map((refdes) => {
     const component = circuit.getComponent(refdes);
-    if (!partKind(component)) throw new Error(`${component.refdes} is a ${component.type}; a parts table lists transistors, passives, and sources`);
+    if (!partKind(component)) throw new Error(`${component.refdes} is a ${component.type}. A parts table shows only transistors, passive parts, and sources.`);
     return component.refdes;
   }) : null;
   const corner = at || placeFigure(circuit, 'table', { size: partsTableLayout(circuit, { parts: list }) });

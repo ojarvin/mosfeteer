@@ -65,7 +65,7 @@ export function figureUpdate(member) {
     text: `Update ${word}`,
     run: () => {
       if (!item.available) {
-        logLine(`left the ${word} as ${plural ? 'they were' : 'it was'}: derive first (Shift+S)`, 'error');
+        logLine(`The ${word} did not change. Derive first (Shift+S).`, 'error');
         return;
       }
       // Its tool updates the selected figure of its kind.

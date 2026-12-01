@@ -321,7 +321,7 @@ export function analyzeLogic(source, options = {}) {
   // The clock reaches clock pins only, through gates if it is gated: an
   // output or a data pin it reached would have no value between periods.
   if (flipFlops.length) {
-    if (!clock) return { ok: false, error: 'No flip-flop is clocked from an input: clock one from an input, the others from it or from each other.' };
+    if (!clock) return { ok: false, error: 'No flip-flop gets its clock from an input. Clock one flip-flop from an input, and the others from it or from each other.' };
     const reached = new Set([clock]);
     for (const signal of reached) {
       if (signal !== clock && outputs.includes(signal)) return { ok: false, error: `The clock ${clock.name} reaches the output ${signal.name}: the analysis takes a clock that only clocks.` };

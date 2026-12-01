@@ -603,7 +603,7 @@ describe('signal-flow analysis and plots', { skip: browserSkip() }, () => {
     // The equations do: left as they were until then.
     const before = await text('equations');
     await menu('equations', 'Update equations');
-    await h.until(`/left the equations as they were: derive first/.test([...document.querySelectorAll('#log > *')].map((n) => n.textContent).join(' '))`);
+    await h.until(`/The equations did not change\. Derive first/.test([...document.querySelectorAll('#log > *')].map((n) => n.textContent).join(' '))`);
     assert.equal(await text('equations'), before);
     await derive();
     await menu('equations', 'Update equations');

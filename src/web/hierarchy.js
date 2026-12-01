@@ -580,11 +580,11 @@ export async function enterLinkedDesign(component = linkTargets()[0]) {
   }
   const doc = linkedDocument(component.link);
   if (!doc) {
-    logLine(`${component.refdes} links to “${component.link}”, which is not in the workspace: right-click it → Link to design to pick another.`, 'error');
+    logLine(`${component.refdes} links to “${component.link}”, but that design is not in the workspace. To select a different design, right-click the part and choose Link to design.`, 'error');
     return false;
   }
   if (!editor.currentDocumentPath) {
-    logLine('Save this design first, so there is a way back up to it.', 'error');
+    logLine('Save this design first. Then you can come back to it.', 'error');
     return false;
   }
   // Whether its bubble was open, so coming back up leaves it as it was.
@@ -609,7 +609,7 @@ export async function enterLinkedDesign(component = linkTargets()[0]) {
   }
   trail = [...trail, entry];
   renderTrail();
-  logLine(`Inside ${doc.name}, linked from ${entry.name} · ${component.refdes}; Alt+↑ goes back up.`);
+  logLine(`This is ${doc.name}, linked from ${entry.name} · ${component.refdes}. Press Alt+↑ to go back.`);
   return true;
 }
 

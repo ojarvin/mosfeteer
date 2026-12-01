@@ -146,7 +146,7 @@ async function startNewDesign(entry) {
 async function remove(entry) {
   if (entry.pinned && !await confirmChoice({
     title: 'Remove this checkpoint?',
-    message: `"${label(entry)}" (${exactTime(entry)}) is taken out of the design's history for good.`,
+    message: `"${label(entry)}" (${exactTime(entry)}) is permanently removed from the history of the design.`,
     confirmLabel: 'Remove',
     danger: true,
   })) return;
@@ -234,7 +234,7 @@ function row(entry) {
     el('span', { class: `history-label${entry.pinned ? ' pinned' : ''}`, text: label(entry) }),
     el('span', { class: 'history-time', text: when(entry), title: exactTime(entry) }),
     ...(current ? [el('span', { class: 'history-current', text: 'current version', title: 'The file holds this drawing now' })] : []),
-    ...(entry.outside ? [el('span', { class: 'history-current history-outside', text: 'before outside edit', title: 'The file held this drawing before it was changed outside Mosfeteer' })] : []),
+    ...(entry.outside ? [el('span', { class: 'history-current history-outside', text: 'before outside edit', title: 'The file contained this drawing before a different program changed it' })] : []),
   ]);
   const actions = el('div', { class: 'history-actions' }, [
     el('button', { type: 'button', text: 'View', title: 'Show it in a reference window', onclick: () => view(entry) }),

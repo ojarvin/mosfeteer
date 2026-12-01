@@ -546,7 +546,7 @@ export function swapParts(refs, type) {
     return null;
   }
   if (!swapped.length) {
-    logLine(`nothing selected can become ${PLACEMENT_LABELS[type] || type}`, 'error');
+    logLine(`No selected part can change to ${PLACEMENT_LABELS[type] || type}.`, 'error');
     return null;
   }
   recordHistoryEntry(before, true);

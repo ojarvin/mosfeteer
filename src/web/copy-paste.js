@@ -144,11 +144,11 @@ export function copySelection({ quiet = false, alone = false } = {}) {
       netLabel: { text: source.text },
       style: null,
     };
-    if (!quiet) logLine(`copied net label "${source.text}"; paste it on a wire to give that net the name`);
+    if (!quiet) logLine(`Copied the net label "${source.text}". Paste it on a wire to give that name to the net.`);
     return true;
   }
   if (parts.netLabels.length && !quiet) {
-    logLine(`left out ${parts.netLabels.length} net label${parts.netLabels.length === 1 ? '' : 's'} copied without ${parts.netLabels.length === 1 ? 'its' : 'their'} wire`);
+    logLine(`Did not copy ${parts.netLabels.length} net label${parts.netLabels.length === 1 ? '' : 's'}, because ${parts.netLabels.length === 1 ? 'its wire is' : 'their wires are'} not in the selection.`);
   }
   const netLabelPayload = (label) => ({
     netId: label.netId,
@@ -403,7 +403,7 @@ function armCopyGhostMirror() {
   if (moved === false) {
     editor.circuit = Circuit.fromJSON(JSON.parse(beforeSnapshot));
     restoreCopyGhostSelection(ghost);
-    logLine('mirrored copy: this selection cannot be reflected whole', 'error');
+    logLine('Cannot make a mirrored copy of this selection.', 'error');
     return false;
   }
   mirror.baseGeometry = captureCopyGhostGeometry(mirror);
@@ -576,7 +576,7 @@ async function pasteImage(file) {
   if (!box) return;
   setSelection([]);
   setLabelSelection([box.id]);
-  logLine(`pasted a picture (${Math.round(image.src.length / 1024)} kB); drag a corner to resize it, keeping its proportions`);
+  logLine(`Pasted a picture (${Math.round(image.src.length / 1024)} kB). Drag a corner to change its size. The proportions stay the same.`);
   render();
 }
 

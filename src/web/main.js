@@ -235,7 +235,7 @@ const banner = () => document.getElementById('boot-banner');
 window.addEventListener('error', (ev) => {
   const b = banner();
   if (b) {
-    b.textContent = `App failed to start: ${ev.message || 'unknown error'} — use the browser-only release or start the local server.`;
+    b.textContent = `The app could not start: ${ev.message || 'unknown error'}. Use the browser-only release, or start the local server.`;
     b.classList.add('error');
   }
 });
@@ -1283,7 +1283,7 @@ function finishDiagonalSegmentDrag() {
   const collision = newCrossNetOverlap(drag.startSnapshot, new Set([drag.netId]));
   if (collision) {
     cancelPreviewTransaction();
-    logLine(`wire drag canceled: the wire would overlap net ${collision}`, 'error');
+    logLine(`Canceled the wire drag, because the wire would overlap net ${collision}.`, 'error');
   } else if (snapshot() !== drag.startSnapshot) {
     recordHistoryEntry(drag.startSnapshot, true, 'none');
     commitPreviewTransaction();
@@ -1819,7 +1819,7 @@ export function transformMixedSelection(operation, { recordHistory = true, cente
     })).filter(({ point, previous }) => point.x !== previous.x || point.y !== previous.y).map(({ key }) => key));
     const complete = all.length === selectedParts.length && all.every((k) => keys.has(k));
     if (!complete || (net.terminals.length && !net.terminals.every((t) => multi.has(t.comp)))) {
-      logLine(`cannot transform partial ${net.terminals.length ? 'attached' : 'floating'} net ${id}; copy it as a fragment first`);
+      logLine(`Cannot turn or mirror only a part of net ${id}. Copy the part as a fragment first.`);
       return;
     }
   }
@@ -1833,7 +1833,7 @@ export function transformMixedSelection(operation, { recordHistory = true, cente
     const net = circuit.nets.get(id);
     if (!net) continue;
     if (!canTransformNet(net)) {
-      logLine(`cannot transform partial attached net ${id}; select all of its components first`);
+      logLine(`Cannot turn or mirror only a part of net ${id}. Select all of its components first.`);
       return;
     }
     if (net.paths().length) geometryNetIds.add(id);
@@ -2456,7 +2456,7 @@ export function placePending() {
     const label = circuit.addLabel({ text: 'label', x: cursor.x, y: cursor.y, align: 'center' });
     setSelection([]);
     setLabelSelection([label.id]);
-    logLine(`placed label @ (${label.anchor.x},${label.anchor.y})`);
+    logLine(`Added a label.`);
     rememberInsertType('label');
   } else {
     // One placement, or a mirrored pair while symmetry is armed. Both halves
@@ -3932,7 +3932,7 @@ function finishWireStroke(stroke) {
     });
   } catch (err) {
     circuit = loadDocument(JSON.parse(before));
-    logLine(`stroke: ${err.message || err}`);
+    logLine(`Could not connect the stroke: ${err.message || err}`);
     return;
   }
   markModelChanged();
@@ -3942,7 +3942,7 @@ function finishWireStroke(stroke) {
   setSelection([]);
   selectedNets = new Set();
   for (const net of nets) logLine(`net ${net.id}: ${net.terminals.map((t) => `${t.comp}.${t.term}`).join('  ')}`);
-  for (const link of shorts) logLine(`stroke: skipped ${link.from.comp}.${link.from.term}–${link.to.comp}.${link.to.term} (would short nets)`);
+  for (const link of shorts) logLine(`The stroke did not connect ${link.from.comp}.${link.from.term} and ${link.to.comp}.${link.to.term}, because this would short two nets.`);
 }
 
 /** World point of a wire source: a component terminal or a free point. */
@@ -4009,7 +4009,7 @@ function doWireClick(x, y, terminalHit) {
     if (wire.routeStyle === 'diagonal' && wireHit && diagonalWireHit(wireHit)) {
       const target = exactWireTargetAt({ x, y });
       if (target?.ambiguous) {
-        logLine('diagonal wire target is ambiguous — select one exact path');
+        logLine('The diagonal wire can end at more than one point. Select one wire first.');
         render();
         return;
       }
@@ -4091,7 +4091,7 @@ function startWireAt(w) {
     if (wire.routeStyle === 'diagonal' && diagonalWireHit(wireHit)) {
       const target = exactWireTargetAt(w);
       if (target?.ambiguous || !target || target.netId !== wireHit.net.id || target.pathIndex !== wireHit.branch) {
-        logLine('diagonal wire must start at one exact point on the selected wire');
+        logLine('A diagonal wire must start at one point on the selected wire.');
         return;
       }
       P = target.point;
@@ -4117,7 +4117,7 @@ function startWireAt(w) {
  *  another wire, or as an open-ended managed branch in empty space. */
 export function commitWireAtCursor() {
   if (!wire || !wire.source) {
-    logLine('start a wire by clicking a terminal (or any point) first');
+    logLine('To start a wire, click a terminal or a point.');
     return;
   }
   const hit = nearestTerminal(cursor);
@@ -4148,7 +4148,7 @@ export function commitWireAtCursor() {
     recordHistoryEntry(before, false);
     wire = newWireDraft();
     selectedNets = new Set();
-    logLine(`wire ${net.id}: open-ended route; len=${net.length()}`);
+    logLine(`Added a wire with an open end to net ${net.id}.`);
   } catch (err) {
     logLine(String(err.message || err));
   }
@@ -4181,7 +4181,7 @@ export function connectWireToTerminal(dst, before = null) {
   recordHistoryEntry(start, false);
   wire = newWireDraft();
   selectedNets = new Set();
-  logLine(`wired into net ${net.id} at ${dst.refdes}.${dst.term}; len=${net.length()}`);
+  logLine(`Connected the wire to net ${net.id} at ${dst.refdes}.${dst.term}.`);
 }
 
 /** Join the draft wire into an existing net at the cursor's point on that net's
@@ -4201,11 +4201,11 @@ function joinWireToNet(wireHit, selectedTarget = null) {
   } else if (wire.routeStyle === 'diagonal' && diagonalWireHit(wireHit)) {
     targetIdentity = exactWireTargetAt(cursor);
     if (targetIdentity?.ambiguous) {
-      logLine('diagonal wire target is ambiguous — select one exact wire target');
+      logLine('The diagonal wire can end at more than one point. Select one wire first.');
       return;
     }
     if (!targetIdentity || targetIdentity.netId !== wireHit.net.id || targetIdentity.pathIndex !== wireHit.branch) {
-      logLine('diagonal wire target must be one exact point on the selected wire');
+      logLine('A diagonal wire must end at one point on the selected wire.');
       return;
     }
     P = targetIdentity.point;
@@ -5648,7 +5648,7 @@ function deleteAtPoint(world) {
     render();
     return true;
   }
-  logLine('DELETE: no component, label, or wire segment here');
+  logLine('There is no component, label, or wire segment here to delete.');
   return false;
 }
 
@@ -6507,7 +6507,7 @@ function finishCanvasMouseUp(ev) {
               activeById.set(f.net.id, activeNet);
             } catch (err) { logLine(err.message); }
           } else if (other?.ambiguous) {
-            logLine('wire endpoint target is ambiguous — no implicit crossing join');
+            logLine('The wire end is on a crossing, and wires that cross do not connect. Click one wire.');
           }
         }
       }
@@ -6875,7 +6875,7 @@ function onWireKey(key) {
   } else if (TERM_LETTERS.has(key)) {
     const comp = compUnderCursor() || selectedComp();
     if (!comp) {
-      logLine('click a terminal (or point the cursor at a component)');
+      logLine('Click a terminal, or put the cursor on a component.');
     } else if (!comp.terminalDefs.some((terminal) => terminal.name === key)) {
       logLine(`${comp.refdes} has no terminal "${key}" (${comp.terminalDefs.map((terminal) => terminal.name).join(',')})`);
     } else if (!wire.source) {
@@ -7039,7 +7039,7 @@ function railAtPointedPin(type) {
   }
   const ref = { comp: hit.refdes, term: hit.term };
   if (circuit.netOfTerminal(ref)) {
-    logLine(`${hit.refdes}.${hit.term} is already wired; ${key} adds a ${type} to an unconnected pin`);
+    logLine(`${hit.refdes}.${hit.term} is already connected. ${key} adds a ${type} only to a pin that is not connected.`);
     return;
   }
   const before = snapshot();
@@ -7348,7 +7348,7 @@ function onNormalKey(key, shiftKey = false) {
       setSelection([hit.refdes]);
       render();
     } else {
-      logLine(`${cursor.x},${cursor.y}: nothing here`);
+      logLine(`There is nothing at ${cursor.x},${cursor.y}.`);
     }
     return;
   }
@@ -7508,7 +7508,7 @@ export function runLine(line) {
   // The history lives in the file, and the drawing here may be ahead of it:
   // the History window changes it in the file.
   if (/^history\s+\S/i.test(trimmed)) {
-    const message = 'History commands run from the CLI; in the editor, use the History window (:history)';
+    const message = 'The history commands work in the CLI. In the editor, use the History window (:history).';
     logLine(message);
     return message;
   }
@@ -7728,7 +7728,7 @@ function wrapSelectionInBox() {
   labelMode = null;
   setSelection([]);
   setLabelSelection([box.id]);
-  logLine(`placed ${box.shape || 'box'} around the selection from (${box.anchor.x},${box.anchor.y}) to (${box.end.x},${box.end.y})`);
+  logLine(`Added a ${box.shape || 'box'} around the selection.`);
   render();
   if (caption) inlineEditLabel(caption, { removeOnEmpty: true });
   return true;
@@ -7830,7 +7830,7 @@ export function activateAlign() {
 
 export function selectedTransform(action) {
   clearDiagnosticFocus();
-  if (hasWireDraft()) { logLine('finish or cancel the active wire before transforming'); return; }
+  if (hasWireDraft()) { logLine('Complete or cancel the wire before you turn or mirror objects.'); return; }
   if (!selectedComps().length && !selectedLabels().length && !selectedWires.size && !selectedWire && !selectedNets.size) {
     logLine('nothing selected to transform');
     return;

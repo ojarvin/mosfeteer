@@ -101,7 +101,7 @@ export async function confirmNamedConnection(name, conflicts) {
   const target = port ? `port ${port.refdes}` : 'an existing named net';
   return confirmChoice({
     title: 'Connect named nets?',
-    message: `The name ${name} is already used by ${target}. Connect this net virtually to the existing name?${shortedPartsWarning(conflicts)}`,
+    message: `The name ${name} is already used by ${target}. Connect this net to the existing name by its name only?${shortedPartsWarning(conflicts)}`,
     confirmLabel: 'Connect',
     cancelLabel: 'Keep separate',
   });
@@ -122,7 +122,7 @@ export function shortNetsAtPlacedSolder(comp) {
   const point = { x: comp.transform.x, y: comp.transform.y };
   try {
     const net = editor.circuit.shortNetsAt(point);
-    if (net) logLine(`solder joined nets at (${point.x},${point.y}) into ${net.name || net.id}`);
+    if (net) logLine(`Joined the nets at (${point.x},${point.y}) into ${net.name || net.id}.`);
     return false;
   } catch (err) {
     if (err.code !== 'net-name-choice') throw err;
@@ -135,7 +135,7 @@ export function shortNetsAtPlacedSolder(comp) {
         const net = editor.circuit.shortNetsAt(point, { name });
         markModelChanged();
         playCommitFeedback(before);
-        logLine(`solder joined nets at (${point.x},${point.y}) into ${net?.name || net?.id}`);
+        logLine(`Joined the nets at (${point.x},${point.y}) into ${net?.name || net?.id}.`);
       },
       cancel() {
         if (editor.history.length === historyLength) {
@@ -146,7 +146,7 @@ export function shortNetsAtPlacedSolder(comp) {
           editor.circuit.syncJunctionSolders();
         }
         markModelChanged();
-        logLine('solder canceled: no net name chosen');
+        logLine('Canceled the junction, because no net name was selected.');
       },
     });
     return true;
@@ -209,7 +209,7 @@ function askForNewNetNameWarning(startSnapshot) {
     cancel() {
       if (editor.history.length === historyLength) editor.history.pop();
       applyJson(startSnapshot);
-      logLine('connection canceled: no net name chosen');
+      logLine('Canceled the connection, because no net name was selected.');
     },
   });
   return true;
@@ -246,7 +246,7 @@ function askForNewReferenceShort(startSnapshot) {
     cancel() {
       if (editor.history.length === historyLength) editor.history.pop();
       applyJson(startSnapshot);
-      logLine(`connection canceled: ${conflict.name} stays off the ${conflict.railName} rail`);
+      logLine(`Canceled the connection. ${conflict.name} does not connect to the ${conflict.railName} rail.`);
     },
   });
   return true;
@@ -274,7 +274,7 @@ function openNetNameChoiceMenu() {
       try {
         choice.pick(name);
       } catch (err) {
-        logLine(`net name choice failed: ${err.message}`, 'error');
+        logLine(`Could not set the net name: ${err.message}`, 'error');
         choice.cancel();
       }
       render();

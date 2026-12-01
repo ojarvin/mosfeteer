@@ -383,7 +383,7 @@ function resultBlock(sources) {
   const host = el('div', { class: 'signal-flow-optimize-result' });
   if (!found) return host;
   host.append(
-    el('div', { class: 'signal-flow-optimize-heading', text: `${found.fractions ? 'Found, as fractions' : 'Found'}: ${found.feasible ? 'all limits met' : 'the best compromise, missing a limit'}` }),
+    el('div', { class: 'signal-flow-optimize-heading', text: `${found.fractions ? 'Result, as fractions' : 'Result'}: ${found.feasible ? 'all limits are met' : 'the best compromise, but a limit is not met'}` }),
     ...(found.fractions ? fractionsTable(found) : []),
     ...scoreRows(found, sources, ['Start', found.fractions ? 'Fractions' : 'Found']),
     el('div', { class: 'signal-flow-graph-actions' }, [
@@ -396,7 +396,7 @@ function resultBlock(sources) {
     host.append(el('p', { class: 'field-hint signal-flow-optimize-zeroed' }, [
       el('span', { text: 'Set to zero, all limits still met: ' }),
       ...found.zeroed.flatMap((name, i) => [...(i ? [el('span', { text: ', ' })] : []), math(symbolText(name))]),
-      el('span', { text: '. Apply fixes them at zero; set one to Free to bring it back.' }),
+      el('span', { text: '. Apply sets them to zero as fixed coefficients. To use one again, set it to Free.' }),
     ]));
   }
   if (found.sensitivity?.length) host.append(sensitivityBlock(found.sensitivity, found.specs, sources));

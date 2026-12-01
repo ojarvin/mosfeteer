@@ -57,7 +57,7 @@ export function returnRatio(pipeline, element, ops) {
   if (!solution.ok) {
     // A node left with no conduction once the element's own branch is gone.
     if (/singular|pivot/i.test(solution.error || '')) {
-      return { ok: false, code: 'loop-floating', error: `breaking the loop at ${element} leaves a node with no path to AC ground (its only conduction was ${element} itself): break it at another device, or keep r_o finite` };
+      return { ok: false, code: 'loop-floating', error: `breaking the loop at ${element} leaves a node with no path to AC ground, because ${element} was its only path. Break the loop at a different device, or keep r_o finite.` };
     }
     return { ok: false, code: 'loop-solve', error: solution.error || 'the broken loop does not solve' };
   }

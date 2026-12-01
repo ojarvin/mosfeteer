@@ -523,12 +523,12 @@ function setDocument(win, doc) {
 async function swapWithEditor(win) {
   const shown = win.doc;
   if (!shown) {
-    if (win.pasted) logLine('A pasted picture is not a design: there is nothing to open in the editor.');
+    if (win.pasted) logLine('A pasted picture is not a design. The editor cannot open it.');
     return;
   }
   const path = editor.currentDocumentPath;
   if (!path) {
-    logLine('Save this design first, so the reference window can hold it when the two swap.', 'error');
+    logLine('Save this design first. Then the reference window can show it after the swap.', 'error');
     return;
   }
   if (path === shown.path) return;

@@ -388,7 +388,7 @@ test('sampling a DAC pulse through H(s): exact, the samples read just before eac
     assert.ok(Math.hypot(exact[0] - sum[0], exact[1] - sum[1]) < 1e-5, `theta ${theta}`);
   }
   // Impulses cannot be sampled: a path from the DAC input with no pulse.
-  assert.throws(() => samplePath({ den: [1, 1], terms: [{ delay: 0, num: [1, 1] }] }, 1), /impulses/);
+  assert.throws(() => samplePath({ den: [1, 1], terms: [{ delay: 0, num: [1, 1] }] }, 1), /impulses/i);
 });
 
 function ctModulator(order) {

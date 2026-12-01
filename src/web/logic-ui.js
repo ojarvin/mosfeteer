@@ -150,9 +150,9 @@ function annotateEquations() {
 
 export function installLogicUi() {
   section = el('div', { id: 'analysis-logic', class: 'signal-flow-section logic-section', hidden: true }, [
-    el('p', { class: 'analysis-intro', text: 'Derive gives the truth table, a state table with flip-flops or latches, and each output as a minimized sum of products.' }),
+    el('p', { class: 'analysis-intro', text: 'Derive gives the truth table and each output as a minimized sum of products. With flip-flops or latches, it gives a state table.' }),
     el('fieldset', { class: 'analysis-approximations' }, [el('legend', { text: 'Signals' }), el('div', { class: 'logic-signals' })]),
-    el('p', { class: 'analysis-stale logic-stale', hidden: true, text: 'The circuit changed since this was derived.' }),
+    el('p', { class: 'analysis-stale logic-stale', hidden: true, text: 'The circuit changed after the analysis derived this result.' }),
     el('div', { class: 'logic-results', 'aria-live': 'polite' }),
   ]);
   registerAnnotations('logic', () => [

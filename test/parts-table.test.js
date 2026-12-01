@@ -71,7 +71,7 @@ test('size ... hide keeps the size but draws no label; beside draws it again', (
   runCommand(circuit, 'size M1 beside');
   assert.ok(circuit.sizeLabelOf('M1'));
   assert.equal(circuit.components.get('M1').size.hidden, undefined);
-  assert.throws(() => runCommand(circuit, 'size M2 hide'), /M2 has no size to place/);
+  assert.throws(() => runCommand(circuit, 'size M2 hide'), /M2 has no size to show/);
 });
 
 test('partstable puts a table right of the drawing, sized to what it lists', () => {

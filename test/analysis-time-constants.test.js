@@ -60,7 +60,7 @@ test('time constants refuse what they cannot sum: s elsewhere, a capacitor with 
     [['input', 'VIN'], ['output', 'VOUT'], ['nmos', 'M1'], ['resistor', 'RD'], ['capacitor', 'CC'], ['ground', 'GND'], ['supply', 'VDD']],
     [['VIN', 'VIN.p', 'CC.a'], ['G', 'CC.b', 'M1.g'], ['VOUT', 'M1.d', 'RD.a', 'VOUT.p'], ['VSS', 'M1.s', 'GND.gnd'], ['VDD', 'RD.b', 'VDD.p']],
   );
-  assert.match(atValues(coupled, {}).result.error || '', /sees no resistance/);
+  assert.match(atValues(coupled, {}).result.error || '', /has no resistance/);
 });
 
 test('the analysis lists the time constants on request, under their own heading', () => {

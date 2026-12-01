@@ -375,7 +375,7 @@ function setRouteMode(next, announce = true) {
   const select = ['routing-mode', 'route-mode', 'route-mode-select', 'route-choice']
     .map((id) => document.getElementById(id)).find((el) => el?.tagName === 'SELECT');
   syncWireButtonRouteMode(announce);
-  if (announce) logLine(`route mode: ${wanted}${hasWireDraft() ? ' (active wire draft updated)' : ''}`);
+  if (announce) logLine(`Route mode: ${wanted}.${hasWireDraft() ? ' The current wire changed too.' : ''}`);
   render();
 }
 

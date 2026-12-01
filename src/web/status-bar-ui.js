@@ -91,7 +91,7 @@ export function announce(text) {
 
 export function noteActionPrevented(error) {
   const detail = error?.message || String(error || 'the requested change was rejected');
-  logLine(`action prevented: ${detail}`, 'status');
+  logLine(`Cannot do this: ${detail}`, 'status');
 }
 
 export function renderStatus() {

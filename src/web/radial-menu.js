@@ -125,7 +125,7 @@ const PIN_RING = [
     run: (radial) => {
       const out = edit(() => addTerminalStubs(editor.circuit, [radial.refdes], { terms: [`${radial.refdes}.${radial.term}`] }));
       if (out?.stubs.length) logLine(`${out.stubs[0].ref}: stub labeled ${out.stubs[0].name}`);
-      else if (out) logLine(`${radial.refdes}.${radial.term}: a stub there would short`, 'error');
+      else if (out) logLine(`Cannot add a stub at ${radial.refdes}.${radial.term}, because it would make a short circuit.`, 'error');
     } },
   { ...pinPort('output', 'Port'), children: [pinPort('input', 'In'), pinPort('output', 'Out'), pinPort('inputoutput', 'In/out'), pinPort('port', 'Port')] },
   pinRail('vcm', 'VCM'),

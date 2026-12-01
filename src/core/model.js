@@ -2998,7 +2998,7 @@ function inferWireTarget(circuit, P) {
       }
     }
   }
-  if (hits.size > 1) throw new Error('ambiguous wire target; provide target identity');
+  if (hits.size > 1) throw new Error('the wire can end at more than one point. Select one target.');
   return hits.values().next().value || null;
 }
 
@@ -3457,7 +3457,7 @@ export class Circuit {
   /** Join (or stop joining) a supply's bar to its aligned same-rail neighbors. */
   setSupplyBarJoin(refdes, join = true) {
     const component = this.getComponent(refdes);
-    if (component.type !== 'supply') throw new Error(`component ${component.refdes} is not a supply; only supply bars join`);
+    if (component.type !== 'supply') throw new Error(`component ${component.refdes} is not a supply. Only supply bars can join.`);
     component.joinBar = !!join;
     return component;
   }
@@ -3511,7 +3511,7 @@ export class Circuit {
    *  none; only a drawing, nothing the analysis reads. */
   setWaveform(refdes, waveform) {
     const component = this.getComponent(refdes);
-    if (!WAVEFORM_TYPES.has(component.type)) throw new Error(`${component.refdes} is not a voltage source; only voltage sources show a waveform`);
+    if (!WAVEFORM_TYPES.has(component.type)) throw new Error(`${component.refdes} is not a voltage source. Only voltage sources can show a waveform.`);
     const value = waveform === 'none' || !waveform ? null : String(waveform).toLowerCase();
     if (value !== null && !Object.hasOwn(SOURCE_WAVEFORMS, value)) throw new Error(`a waveform is ${Object.keys(SOURCE_WAVEFORMS).join(', ')} or none, not "${waveform}"`);
     component.waveform = value;
@@ -3524,7 +3524,7 @@ export class Circuit {
    * (a parts table shows the size instead). Both are kept when omitted. */
   setComponentSize(refdes, size, { replacesName, hidden } = {}) {
     const component = this.getComponent(refdes);
-    if (!MOS_SIZE_TYPES.has(component.type)) throw new Error(`${component.refdes} is not a transistor; only MOS parts take a size`);
+    if (!MOS_SIZE_TYPES.has(component.type)) throw new Error(`${component.refdes} is not a transistor. Only MOS parts have a size.`);
     const previous = component.size;
     if (size === null || size === undefined || size === '') {
       component.size = null;
@@ -3555,7 +3555,7 @@ export class Circuit {
    *  its name), 'replace' (in the name's place), or null (not at all). */
   setValueLabel(refdes, mode) {
     const component = this.getComponent(refdes);
-    if (!VALUE_TYPES.has(component.type)) throw new Error(`${component.refdes} is a ${component.type}; only passives and sources show a value label`);
+    if (!VALUE_TYPES.has(component.type)) throw new Error(`${component.refdes} is a ${component.type}. Only passive parts and sources can show a value label.`);
     const next = mode === 'hidden' || mode === 'hide' || !mode ? null : mode;
     if (next !== null && !VALUE_LABEL_MODES.has(next)) throw new Error('a value label is beside (below the name), replace (in its place), or hide');
     if (component.valueLabel !== next) {
@@ -3883,7 +3883,7 @@ export class Circuit {
    * change, which then leaves the part as it was. */
   setMuxInputs(refdes, count) {
     const component = this.getComponent(refdes);
-    if (component.type !== 'mux') throw new Error(`${component.refdes} is not a multiplexer; only multiplexers take an input count`);
+    if (component.type !== 'mux') throw new Error(`${component.refdes} is not a multiplexer. Only multiplexers have an input count.`);
     const next = muxSymbol(muxInputCount(count));
     if (next === component.def) return component;
     const kept = new Set(next.terminals.map((t) => t.name));

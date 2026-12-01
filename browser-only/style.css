@@ -7772,6 +7772,13 @@ dialog.data-plot-dialog {
   margin: 0 0 4px;
 }
 
+.timing-key-list {
+  margin: 4px 0;
+  padding-left: 1.2em;
+}
+
+.timing-key-list li { margin-bottom: 2px; }
+
 /* The way to and from the beats closes the window. */
 .timing-beats {
   margin-top: 12px;

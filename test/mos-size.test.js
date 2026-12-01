@@ -65,7 +65,7 @@ test('size command rejects non-transistors and bad sizes without changing the ci
   const circuit = new Circuit();
   run(circuit, 'add resistor --at 0 0');
   run(circuit, 'add nmos --at 400 0');
-  assert.throws(() => run(circuit, 'size R1 2u/400n'), /only MOS parts/);
+  assert.throws(() => run(circuit, 'size R1 2u/400n'), /Only MOS parts/);
   assert.throws(() => run(circuit, 'size M1 2u'), /W\/L/);
   assert.throws(() => run(circuit, 'size M1 replace'), /no size/);
   assert.equal(circuit.components.get('M1').size, null);

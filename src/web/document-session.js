@@ -240,7 +240,7 @@ async function withFileAccess(action) {
     if (err.code !== 'needs-access') throw err;
     const allow = await confirmChoice({
       title: 'Allow file access?',
-      message: `The browser needs your permission again to ${err.mode === 'read' ? 'open' : 'save to'} “${err.target}”. Choose Allow in the browser's prompt that follows; “Allow on every visit” skips this next time.`,
+      message: `The browser needs your permission again to ${err.mode === 'read' ? 'open' : 'save to'} “${err.target}”. In the next browser prompt, choose Allow. If you choose “Allow on every visit”, the browser does not ask again.`,
       confirmLabel: 'Continue',
     });
     if (!allow || !await persistence.requestAccess(err.path, err.mode)) {
@@ -258,7 +258,7 @@ async function clearOpenedFiles() {
   const keepsOpen = (folder ? recent : documents).some((doc) => doc.path === editor.currentDocumentPath);
   const clear = await confirmChoice({
     title: 'Clear opened files from the list?',
-    message: `This takes ${count} opened file${count === 1 ? '' : 's'} off the document list${keepsOpen ? ', keeping the one you are editing' : ''}. The files stay on disk${folder ? `, and folder “${folder.name}” stays open` : ''}.`,
+    message: `This removes ${count} opened file${count === 1 ? '' : 's'} from the document list${keepsOpen ? ', but not the file that you edit' : ''}. The files stay on disk${folder ? `, and folder “${folder.name}” stays open` : ''}.`,
     confirmLabel: 'Clear list',
   });
   if (!clear) return;
@@ -267,7 +267,7 @@ async function clearOpenedFiles() {
     circuitSelectEl.dataset.signature = '';
     await refreshCircuitList();
     await documentListChanged();
-    logLine(`Took ${removed} file${removed === 1 ? '' : 's'} off the document list; the files stay on disk.`);
+    logLine(`Removed ${removed} file${removed === 1 ? '' : 's'} from the document list. The files stay on disk.`);
   } catch (err) {
     logLine(`Could not clear the document list: ${err.message}`, 'error');
   }
@@ -278,7 +278,7 @@ export async function allowFolderAccess() {
   if (!await persistence.requestAccess('')) {
     const allow = await confirmChoice({
       title: 'Allow folder access?',
-      message: `The browser needs your permission again to use “${name}”. Choose Allow in the browser's prompt that follows; “Allow on every visit” skips this next time.`,
+      message: `The browser needs your permission again to use “${name}”. In the next browser prompt, choose Allow. If you choose “Allow on every visit”, the browser does not ask again.`,
       confirmLabel: 'Continue',
     });
     if (!allow || !await persistence.requestAccess('')) {
@@ -315,7 +315,7 @@ function folderTipOnce() {
     if (localStorage.getItem(FOLDER_TIP_KEY)) return;
     localStorage.setItem(FOLDER_TIP_KEY, '1');
   } catch { return; }
-  logLine('Tip: open a folder for your designs (Atlas → Open folder…). New designs then save into it without asking, and the Atlas shows them all each visit.');
+  logLine('Tip: open a folder for your designs (Atlas → Open folder…). Then new designs save into this folder, and the Atlas shows all of them.');
 }
 
 /** Point at the name field: a new design is named before its first save. */
@@ -407,7 +407,7 @@ export async function saveCircuit({ saveAs = false, overwriteNewer = false } = {
         danger: true,
       } : {
         title: 'Overwrite the newer file?',
-        message: `"${name}" was changed on disk after this window opened it, by another window or program. Saving replaces that version with this one.`,
+        message: `"${name}" changed on disk after this window opened it. A different window or program changed it. If you save, this version replaces that version.`,
         confirmLabel: 'Overwrite',
         danger: true,
       });
@@ -703,7 +703,7 @@ async function saveNamedExamples(dir) {
   }
   if (!saved.length) return;
   await refreshCircuitList();
-  logLine(`Saved ${saved.join(' and ')} beside it: the design names ${saved.length === 1 ? 'it' : 'them'}.`);
+  logLine(`Saved ${saved.join(' and ')} in the same folder, because the design links to ${saved.length === 1 ? 'it' : 'them'}.`);
 }
 
 /** A bundled example opened as a new, unsaved design. */
@@ -754,7 +754,7 @@ export async function openDocumentDialog() {
     if (choice.paths?.length > 1) {
       circuitSelectEl.dataset.signature = '';
       await refreshCircuitList();
-      logLine(`Added ${choice.paths.length} documents to the document list; Shift+Backspace shows them all in the Atlas.`);
+      logLine(`Added ${choice.paths.length} documents to the document list. Press Shift+Backspace to see them in the Atlas.`);
     }
     requestCircuitLoad(choice.path);
   } catch (err) {
@@ -993,7 +993,7 @@ export async function renameDesign(oldPath, name, { dir = null } = {}) {
       data = await withFileAccess(() => persistence.save({ ...(dir ? { dir } : {}), name }, saved.state, { overwrite: false }));
     } catch (err) {
       if (err.code !== 'exists') throw err;
-      logLine(`A document named "${name}" already exists there; pick another name.`, 'error');
+      logLine(`A document named "${name}" already exists there. Use a different name.`, 'error');
       return null;
     }
     await withFileAccess(() => persistence.delete(oldPath));
@@ -1045,7 +1045,7 @@ async function relinkWorkspace(from, to, renamedPath) {
     }
   }
   if (relinked.length) {
-    logLine(`Links to ${from} now name ${to} in ${relinked.join(', ')}.`);
+    logLine(`In ${relinked.join(', ')}, the links to ${from} now go to ${to}.`);
     await refreshCircuitList();
   }
 }
@@ -1291,7 +1291,7 @@ async function syncActiveCircuitOnce() {
     editor.lastSavedSnapshot = snapshot();
     editor.remoteConflictLogged = false;
     fitView();
-    logLine(`Reloaded ${editor.currentCircuitName}: the file changed on disk.`);
+    logLine(`Loaded ${editor.currentCircuitName} again, because the file changed on disk.`);
   } catch {
     // A missing file or a server restart should not interrupt editing.
   }
@@ -1364,7 +1364,7 @@ async function openDroppedDocuments(dropped) {
   }
   // Over the Atlas, dropped designs join the desk instead of opening.
   if (await documentListChanged()) return;
-  if (result.paths.length > 1) logLine(`Added ${result.paths.length} documents to the document list; Shift+Backspace shows them all in the Atlas.`);
+  if (result.paths.length > 1) logLine(`Added ${result.paths.length} documents to the document list. Press Shift+Backspace to see them in the Atlas.`);
   requestCircuitLoad(result.paths[0]);
 }
 
@@ -1382,7 +1382,7 @@ async function offerDiskVersion(path, remoteSnapshot, data, remoteRevision, remo
   try {
     const choice = await chooseAction({
       title: 'The file changed on disk',
-      message: `"${editor.currentCircuitName}" was changed outside this window (by a command or another window), and this window has unsaved changes. Reload the file, dropping them, or overwrite the file with this window's version?`,
+      message: `"${editor.currentCircuitName}" changed outside this window, by a command or a different window. This window also has changes that are not saved. Load the file again and discard these changes, or overwrite the file with this version?`,
       cancelLabel: 'Decide later',
       choices: [
         { value: 'overwrite', label: 'Overwrite the file', danger: true },
@@ -1400,11 +1400,11 @@ async function offerDiskVersion(path, remoteSnapshot, data, remoteRevision, remo
       fitView();
       render();
       renderSaveState();
-      logLine(`Reloaded ${editor.currentCircuitName} from disk; this window's changes were dropped.`);
+      logLine(`Loaded ${editor.currentCircuitName} again from disk. The changes in this window are discarded.`);
     } else if (choice === 'overwrite') {
       await saveCircuit({ overwriteNewer: true });
     } else {
-      logLine('Kept this window\'s changes; saving will ask before overwriting the file.');
+      logLine('Kept the changes in this window. When you save, the editor asks before it overwrites the file.');
     }
   } finally {
     diskOfferOpen = false;
@@ -1423,7 +1423,7 @@ async function checkOpenFileChanged() {
   if (!revision || revision === editor.lastSeenRevision || path !== editor.currentDocumentPath || editor.saveInFlight) return;
   if (documentChanged()) {
     if (!editor.remoteConflictLogged) {
-      logLine(`${editor.currentCircuitName} changed on disk, but this window has unsaved changes. Saving will ask before overwriting the other version.`, 'error');
+      logLine(`${editor.currentCircuitName} changed on disk, but this window has unsaved changes. When you save, the editor asks before it overwrites the other version.`, 'error');
       editor.remoteConflictLogged = true;
     }
     return;
@@ -1438,7 +1438,7 @@ async function checkOpenFileChanged() {
   editor.remoteConflictLogged = false;
   render();
   renderSaveState();
-  logLine(`Reloaded ${editor.currentCircuitName}: the file changed on disk.`);
+  logLine(`Loaded ${editor.currentCircuitName} again, because the file changed on disk.`);
 }
 
 // Dropping a document file (for example, one received by email) opens a copy.

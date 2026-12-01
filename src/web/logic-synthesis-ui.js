@@ -292,7 +292,7 @@ export function installLogicSynthesisUi() {
     ` ${GATE_NAMES[gate]}`,
   ])));
   section = el('div', { id: 'analysis-synthesis', class: 'signal-flow-section synthesis-section', hidden: true }, [
-    el('p', { class: 'analysis-intro', text: 'Name the inputs and outputs, then set each output in every row: 0, 1, Z (not driven), or – (either). Draw puts the gates on the drawing.' }),
+    el('p', { class: 'analysis-intro', text: 'Give names to the inputs and the outputs. Then set each output in each row to 0, 1, Z (not driven), or – (either). Draw puts the gates on the drawing.' }),
     el('fieldset', { class: 'analysis-approximations' }, [
       el('legend', { text: 'Signals' }),
       row('Inputs', 'synthesis-inputs', inputs),
@@ -339,7 +339,7 @@ export function installLogicSynthesisUi() {
     ];
   });
   const actions = [
-    el('button', { type: 'button', id: 'synthesis-draw', class: 'primary-action', 'data-icon': 'add', text: 'Draw', title: 'Draw the checked equations\' gates, with ports, on the drawing', onclick: draw }),
+    el('button', { type: 'button', id: 'synthesis-draw', class: 'primary-action', 'data-icon': 'add', text: 'Draw', title: 'Draw the gates of the ticked equations, with ports, on the drawing', onclick: draw }),
   ];
   registerAnalysisMode({
     mode: 'synthesis',

@@ -4427,7 +4427,7 @@ const LOOP_GAIN_OPERATIONS = 400000;
  */
 function analyzeTimeConstants(circuit, pipelineOptions, options, rawOptions = {}) {
   const ops = createRationalOps({ variable: 's', maxOperations: rawOptions.timeConstantOperations || TIME_CONSTANT_OPERATIONS });
-  const tooLarge = { ok: false, error: 'the time constants are too large to solve exactly; simplify the model (r_o -> infinity on bias devices, fewer capacitances)' };
+  const tooLarge = { ok: false, error: 'the time constants are too large to solve exactly. Simplify the model (r_o -> infinity on bias devices, fewer capacitances).' };
   try {
     const s = ops.s();
     const model = buildExactAnalysisPipeline(circuit, {
@@ -4495,7 +4495,7 @@ const TIME_CONSTANT_OPERATIONS = 400000;
  *  v(drive), the drive net driven and every input at zero. */
 function brokenLoopReport(target, pipelineOptions, ops, options, approximationOptions) {
   const at = target.label;
-  const tooLarge = () => ({ ok: false, at, tooLarge: true, error: `the loop gain at ${at} is too large to solve exactly; simplify the model (r_o -> infinity on bias devices, fewer capacitances)` });
+  const tooLarge = () => ({ ok: false, at, tooLarge: true, error: `the loop gain at ${at} is too large to solve exactly. Simplify the model (r_o -> infinity on bias devices, fewer capacitances).` });
   const model = buildExactAnalysisPipeline(target.circuit, { ...pipelineOptions, millerApproximation: false });
   if (!model.ok) {
     if (/budget/i.test(model.error || '')) return tooLarge();
@@ -4535,7 +4535,7 @@ function elementLoopReport(circuit, pipeline, pipelineOptions, element, ops, opt
   if (!loopPipeline.ok) return { ok: false, element, error: loopPipeline.error, tooLarge: /budget/i.test(loopPipeline.error || '') };
   const result = returnRatio(loopPipeline, element, ops);
   if (!result.ok) return { ok: false, element, error: result.error, tooLarge: /budget/i.test(result.error || '') };
-  const tooLarge = () => ({ ok: false, element, tooLarge: true, error: `the loop gain at ${element} is too large to solve exactly; simplify the model (r_o -> infinity on bias devices, fewer capacitances) or break the loop at a smaller part of it` });
+  const tooLarge = () => ({ ok: false, element, tooLarge: true, error: `the loop gain at ${element} is too large to solve exactly. Simplify the model (r_o -> infinity on bias devices, fewer capacitances), or break the loop at a smaller part of it.` });
   if (ops.budget?.exceeded) return tooLarge();
   // No loop through it: its return ratio is exactly zero.
   if (ops.isZero(result.loop ?? result.beta)) return { ok: false, element, error: `${element} is in no feedback loop: its return ratio is zero` };
@@ -7187,7 +7187,7 @@ function analyzeLogic(source, options = {}) {
   // The clock reaches clock pins only, through gates if it is gated: an
   // output or a data pin it reached would have no value between periods.
   if (flipFlops.length) {
-    if (!clock) return { ok: false, error: 'No flip-flop is clocked from an input: clock one from an input, the others from it or from each other.' };
+    if (!clock) return { ok: false, error: 'No flip-flop gets its clock from an input. Clock one flip-flop from an input, and the others from it or from each other.' };
     const reached = new Set([clock]);
     for (const signal of reached) {
       if (signal !== clock && outputs.includes(signal)) return { ok: false, error: `The clock ${clock.name} reaches the output ${signal.name}: the analysis takes a clock that only clocks.` };
@@ -7539,7 +7539,7 @@ function returnRatio(pipeline, element, ops) {
   if (!solution.ok) {
     // A node left with no conduction once the element's own branch is gone.
     if (/singular|pivot/i.test(solution.error || '')) {
-      return { ok: false, code: 'loop-floating', error: `breaking the loop at ${element} leaves a node with no path to AC ground (its only conduction was ${element} itself): break it at another device, or keep r_o finite` };
+      return { ok: false, code: 'loop-floating', error: `breaking the loop at ${element} leaves a node with no path to AC ground, because ${element} was its only path. Break the loop at a different device, or keep r_o finite.` };
     }
     return { ok: false, code: 'loop-solve', error: solution.error || 'the broken loop does not solve' };
   }
@@ -15751,7 +15751,7 @@ function samplePath({ den, terms }, T) {
   const lead = den[den.length - 1];
   const d = den.map((v) => v / lead);
   const n = d.length - 1;
-  if (n < 1) throw new Error('impulses reach the sampler: the path from the sampled signal needs a pulse (a DAC such as (1 - exp(-s*T))/s)');
+  if (n < 1) throw new Error('Impulses reach the sampler. The path from the sampled signal needs a pulse, for example a DAC such as (1 - exp(-s*T))/s.');
   // Companion form of 1/D: x' = A x + B u, the state the derivatives of y.
   const A = Array.from({ length: n }, (_, i) => Array.from({ length: n }, (_, j) => (i < n - 1 ? (j === i + 1 ? 1 : 0) : -d[j])));
   const Bcol = Array.from({ length: n }, (_, i) => [i === n - 1 ? 1 : 0]);
@@ -15770,7 +15770,7 @@ function samplePath({ den, terms }, T) {
   const num = [];
   for (const { delay, num: c } of terms) {
     if (delay < -1e-12) throw new Error('a path runs ahead of its input (a negative delay) and cannot be sampled');
-    if (c.length > n || (c.length === n + 1 && Math.abs(c[n]) > 0)) throw new Error('impulses reach the sampler: the path from the sampled signal needs a pulse (a DAC such as (1 - exp(-s*T))/s)');
+    if (c.length > n || (c.length === n + 1 && Math.abs(c[n]) > 0)) throw new Error('Impulses reach the sampler. The path from the sampled signal needs a pulse, for example a DAC such as (1 - exp(-s*T))/s.');
     const k = Math.floor(delay / T + 1e-9);
     const start = k + 1;
     const delta = Math.min(T, Math.max(0, start * T - delay));
@@ -17029,8 +17029,8 @@ function eliminateSignals(A, B, outputIndex, ops, variable) {
   const readers = Array.from({ length: n }, () => new Set());
   G.forEach((row, y) => { for (const x of row.keys()) readers[x].add(y); });
   const alive = new Set(Array.from({ length: n }, (_, i) => i));
-  const budgetOut = () => ({ ok: false, code: 'budget', error: 'the diagram is too large to solve symbolically within the work limit: give some coefficients numbers, or split the diagram' });
-  const singular = { ok: false, code: 'singular', error: 'the diagram has no unique solution: a loop with a gain of exactly 1 (check the signs at the sums)' };
+  const budgetOut = () => ({ ok: false, code: 'budget', error: 'the diagram is too large to solve symbolically within the work limit. Give numbers to some coefficients, or split the diagram.' });
+  const singular = { ok: false, code: 'singular', error: 'the diagram has no unique solution, because a loop has a gain of exactly 1. Check the signs at the sums.' };
   const exhausted = (value) => value?.budgetExceeded === true;
   // v = (sum G x + S u) / (1 - loop).
   const fold = (v) => {
@@ -18276,7 +18276,7 @@ function prepareSimulation(circuit, options = {}) {
         const dac = { component, out: signal.key, n: base.n, A: base.A.map((row, r) => row.map((_, c) => base.A[c][r])), offset: m };
         for (const term of split.terms) {
           const model = realize(term.num, split.den);
-          if (model.D || !base.n) throw new Error(`${component.refdes}: impulses would reach its output; a DAC block needs a pulse such as (1 - exp(-s*T))/s`);
+          if (model.D || !base.n) throw new Error(`${component.refdes}: impulses would reach its output. A DAC block needs a pulse, for example (1 - exp(-s*T))/s.`);
           terms.push({ dac, input: input.key, delay: term.delay, B: model.C });
         }
         dacs.push(dac);
@@ -18310,7 +18310,7 @@ function prepareSimulation(circuit, options = {}) {
       if (source) {
         const tone = tones.find((t) => t.key === signal.key);
         if (tone) { Hc[i][tone.s] = 1; continue; }
-        if (source.dither) throw new Error(`the dither on ${signal.display} feeds continuous signals: it draws a value a sample, so wire it into a sum after the sampler, not through a sampler of its own`);
+        if (source.dither) throw new Error(`the dither on ${signal.display} goes into continuous signals. The dither gives one value for each sample. Connect it to a sum after the sampler, not through a separate sampler.`);
         if (source.driven) Hc[i][OSC_S] = 1;
         else Hc[i][ONE] = source.constant;
         continue;
@@ -20610,7 +20610,7 @@ function poleTimeConstants(pipeline, ops, s, { pairs: wantPairs = true } = {}) {
     resistance: resistance(index),
   }));
   const open = named.find((cap) => !cap.resistance);
-  if (open) return { ok: false, error: `${open.component} sees no resistance with the other capacitors open: a pole at the origin, or a node it alone holds` };
+  if (open) return { ok: false, error: `${open.component} has no resistance when the other capacitors are open. The cause is a pole at the origin, or a node that only this capacitor holds.` };
   // A capacitor across a source (a gate driven straight from the input)
   // sees no resistance: its time constant is zero, and it adds nothing to
   // any coefficient. Shorting it again would only short the source.
@@ -25316,7 +25316,7 @@ function dispatch(circuit, cmd, pos, flags, io) {
     const report = analyzeSignalFlow(circuit, { output, sources });
     if (!report.ok) throw new Error(report.error);
     if (flags.annotate && report.entries.some((entry) => entry.sampled)) {
-      throw new Error('a sampled result is written at the coefficients\' numbers: annotate it from the analysis window');
+      throw new Error('a sampled result uses the numbers of the coefficients. Annotate it from the analysis window.');
     }
     const annotated = flags.annotate ? annotateTables(circuit, [signalFlowTable(report)]) : [];
     const lines = report.entries.flatMap((entry) => [
@@ -25583,7 +25583,7 @@ function dispatch(circuit, cmd, pos, flags, io) {
     const v = isTransferFunction(c) ? pos.slice(1).join(' ') : pos[1];
     const mode = flags.label?.[0];
     if (mode !== undefined) {
-      if (!VALUE_TYPES.has(c.type)) throw new Error(`${c.refdes} is a ${c.type}; only passives and sources show a value label`);
+      if (!VALUE_TYPES.has(c.type)) throw new Error(`${c.refdes} is a ${c.type}. Only passive parts and sources can show a value label.`);
       if (!['beside', 'replace', 'hide'].includes(mode)) throw new Error('--label is beside (below the name), replace (in its place), or hide');
     }
     if (v !== undefined) setPartValue(circuit, c.refdes, v);
@@ -25619,7 +25619,7 @@ function dispatch(circuit, cmd, pos, flags, io) {
   if (cmd === 'inputs') {
     if (!pos[0]) throw new Error('usage: inputs <refdes> [2..8]');
     const c = circuit.getComponent(pos[0]);
-    if (c.type !== 'mux') throw new Error(`${c.refdes} is not a multiplexer; only multiplexers take an input count`);
+    if (c.type !== 'mux') throw new Error(`${c.refdes} is not a multiplexer. Only multiplexers have an input count.`);
     const state = () => result(`${c.refdes} has ${c.muxInputs} inputs`, { refdes: c.refdes, inputs: c.muxInputs }, pos[1] !== undefined);
     if (pos[1] === undefined) return state();
     circuit.setMuxInputs(c.refdes, pos[1]);
@@ -25638,8 +25638,8 @@ function dispatch(circuit, cmd, pos, flags, io) {
     const off = spec.toLowerCase() === 'off';
     if (spec && !off) parseMosSize(spec);
     for (const c of parts) {
-      if (!MOS_SIZE_TYPES.has(c.type)) throw new Error(`${c.refdes} is not a transistor; only MOS parts take a size`);
-      if (!spec && placement && !c.size) throw new Error(`${c.refdes} has no size to place; give one, e.g. size ${c.refdes} 2u/400n`);
+      if (!MOS_SIZE_TYPES.has(c.type)) throw new Error(`${c.refdes} is not a transistor. Only MOS parts have a size.`);
+      if (!spec && placement && !c.size) throw new Error(`${c.refdes} has no size to show. Give it a size, for example size ${c.refdes} 2u/400n.`);
     }
     const describe = (c) => (c.size
       ? `${c.refdes} size ${formatMosSize(c.size)}${c.size.hidden ? ' (no label)' : c.size.replacesName ? ' (in place of its name)' : ''}`
@@ -25675,7 +25675,7 @@ function dispatch(circuit, cmd, pos, flags, io) {
     // Validate every name first so a bad one leaves the circuit untouched.
     const refs = pos.slice(1).map((ref) => circuit.getComponent(ref));
     const other = refs.find((c) => c.type !== 'supply');
-    if (other) throw new Error(`component ${other.refdes} is not a supply; only supply bars join`);
+    if (other) throw new Error(`component ${other.refdes} is not a supply. Only supply bars can join.`);
     for (const c of refs) circuit.setSupplyBarJoin(c.refdes, mode === 'on');
     const names = refs.map((c) => c.refdes);
     return result(`supply bar ${mode === 'on' ? 'joined' : 'split'}: ${names.join(', ')}`, { refdes: names, joinBar: mode === 'on' }, true);
@@ -25956,7 +25956,7 @@ function dispatch(circuit, cmd, pos, flags, io) {
       circuit.sketch.strokes = [];
       return result(count ? `cleared ${count} sketch stroke${count === 1 ? '' : 's'}` : 'the sketch was empty', { strokes: 0 }, count > 0);
     }
-    throw new Error(`unknown sketch command "${sub}"; try: sketch list|clear`);
+    throw new Error(`unknown sketch command "${sub}". Use sketch list or sketch clear.`);
   }
   if (cmd === 'timing') {
     const bits = {};
@@ -26371,7 +26371,7 @@ function historyCommand(circuit, pos, flags, result) {
   const state = circuit.toJSON();
   const base = historyText(state);
   const entries = historyEntries(circuit.history, base);
-  if (!entries) throw new Error('the history does not fit this drawing (the file was edited outside the editor); the editor\'s History window can remove it');
+  if (!entries) throw new Error('the history does not agree with this drawing, because a different program edited the file. The History window of the editor can remove the history.');
   const named = (key) => {
     if (!key) throw new Error(HISTORY_USAGE);
     const lower = key.toLowerCase();
@@ -26763,7 +26763,7 @@ function annotationCommand(circuit, pos, result, flags = {}, io) {
     if (!label || !['arrow', 'line'].includes(label.kind)) throw new Error(`unknown line or arrow "${pos[1]}"`);
     const index = Number(pos[2]);
     if (!Number.isInteger(index)) throw new Error('usage: annotation vertex-rm ID N');
-    if (!label.removeVertex(index)) throw new Error(`cannot remove vertex ${index} of ${label.id}: a line keeps two distinct points and an arrow two cells of length`);
+    if (!label.removeVertex(index)) throw new Error(`cannot remove vertex ${index} of ${label.id}: a line must keep two different points, and an arrow must keep a length of two cells.`);
     return result(`removed vertex ${index} of ${label.id}`, label.toJSON(), true);
   }
   if (op === 'bend') {
@@ -26885,7 +26885,7 @@ function beatCommand(circuit, pos, flags, result) {
     const frame = frameAt(circuit, index);
     return result(`framed beat ${index + 1} on to ${ids.join(' ')}`, { frame }, true);
   }
-  throw new Error(`unknown beat command "${sub}"; try: beat list|add|rm|rename|move|merge|show|dim|hide|switch|phases|frame`);
+  throw new Error(`unknown beat command "${sub}". The commands are: beat list|add|rm|rename|move|merge|show|dim|hide|switch|phases|frame`);
 }
 
 function netCommand(circuit, pos, result, flags = {}) {
@@ -32135,7 +32135,7 @@ function joinLineAnnotations(circuit, ids) {
   const lines = [...new Set(ids)].map((id) => circuit.labels.get(id)).filter((label) => label?.kind === 'line');
   if (lines.length < 2) throw new Error('select two or more line annotations to join');
   const points = joinPolylines(lines.map((line) => line.points));
-  if (!points) throw new Error('these lines do not make one continuous line: they must meet end to end or share a stretch, without branching');
+  if (!points) throw new Error('these lines do not make one continuous line. They must touch at their ends or have a common segment, without branches.');
   const [kept, ...rest] = lines;
   kept.points = points;
   kept.anchor = { ...points[0] };
@@ -35894,7 +35894,7 @@ function inferWireTarget(circuit, P) {
       }
     }
   }
-  if (hits.size > 1) throw new Error('ambiguous wire target; provide target identity');
+  if (hits.size > 1) throw new Error('the wire can end at more than one point. Select one target.');
   return hits.values().next().value || null;
 }
 
@@ -36353,7 +36353,7 @@ class Circuit {
   /** Join (or stop joining) a supply's bar to its aligned same-rail neighbors. */
   setSupplyBarJoin(refdes, join = true) {
     const component = this.getComponent(refdes);
-    if (component.type !== 'supply') throw new Error(`component ${component.refdes} is not a supply; only supply bars join`);
+    if (component.type !== 'supply') throw new Error(`component ${component.refdes} is not a supply. Only supply bars can join.`);
     component.joinBar = !!join;
     return component;
   }
@@ -36407,7 +36407,7 @@ class Circuit {
    *  none; only a drawing, nothing the analysis reads. */
   setWaveform(refdes, waveform) {
     const component = this.getComponent(refdes);
-    if (!WAVEFORM_TYPES.has(component.type)) throw new Error(`${component.refdes} is not a voltage source; only voltage sources show a waveform`);
+    if (!WAVEFORM_TYPES.has(component.type)) throw new Error(`${component.refdes} is not a voltage source. Only voltage sources can show a waveform.`);
     const value = waveform === 'none' || !waveform ? null : String(waveform).toLowerCase();
     if (value !== null && !Object.hasOwn(SOURCE_WAVEFORMS, value)) throw new Error(`a waveform is ${Object.keys(SOURCE_WAVEFORMS).join(', ')} or none, not "${waveform}"`);
     component.waveform = value;
@@ -36420,7 +36420,7 @@ class Circuit {
    * (a parts table shows the size instead). Both are kept when omitted. */
   setComponentSize(refdes, size, { replacesName, hidden } = {}) {
     const component = this.getComponent(refdes);
-    if (!MOS_SIZE_TYPES.has(component.type)) throw new Error(`${component.refdes} is not a transistor; only MOS parts take a size`);
+    if (!MOS_SIZE_TYPES.has(component.type)) throw new Error(`${component.refdes} is not a transistor. Only MOS parts have a size.`);
     const previous = component.size;
     if (size === null || size === undefined || size === '') {
       component.size = null;
@@ -36451,7 +36451,7 @@ class Circuit {
    *  its name), 'replace' (in the name's place), or null (not at all). */
   setValueLabel(refdes, mode) {
     const component = this.getComponent(refdes);
-    if (!VALUE_TYPES.has(component.type)) throw new Error(`${component.refdes} is a ${component.type}; only passives and sources show a value label`);
+    if (!VALUE_TYPES.has(component.type)) throw new Error(`${component.refdes} is a ${component.type}. Only passive parts and sources can show a value label.`);
     const next = mode === 'hidden' || mode === 'hide' || !mode ? null : mode;
     if (next !== null && !VALUE_LABEL_MODES.has(next)) throw new Error('a value label is beside (below the name), replace (in its place), or hide');
     if (component.valueLabel !== next) {
@@ -36779,7 +36779,7 @@ class Circuit {
    * change, which then leaves the part as it was. */
   setMuxInputs(refdes, count) {
     const component = this.getComponent(refdes);
-    if (component.type !== 'mux') throw new Error(`${component.refdes} is not a multiplexer; only multiplexers take an input count`);
+    if (component.type !== 'mux') throw new Error(`${component.refdes} is not a multiplexer. Only multiplexers have an input count.`);
     const next = muxSymbol(muxInputCount(count));
     if (next === component.def) return component;
     const kept = new Set(next.terminals.map((t) => t.name));
@@ -43080,7 +43080,7 @@ const partsTableFigure = (parts) => ({ kind: 'table', source: 'sizing', ...(part
 function addPartsTable(circuit, { parts = null, at = null } = {}) {
   const list = parts?.length ? parts.map((refdes) => {
     const component = circuit.getComponent(refdes);
-    if (!partKind(component)) throw new Error(`${component.refdes} is a ${component.type}; a parts table lists transistors, passives, and sources`);
+    if (!partKind(component)) throw new Error(`${component.refdes} is a ${component.type}. A parts table shows only transistors, passive parts, and sources.`);
     return component.refdes;
   }) : null;
   const corner = at || placeFigure(circuit, 'table', { size: partsTableLayout(circuit, { parts: list }) });
@@ -54217,7 +54217,7 @@ function timingDiagram(circuit, { bits: given = {}, fromBeats = false, slot = nu
   const phases = timingPhases(circuit, { add, remove: remove.map((name) => timingPhaseNamed(current, name).source) });
   if (!phases.length) {
     if (remove.length && removeTimingDiagram(circuit, { drawing: draw })) return draw ? [] : { missing: [] };
-    throw new Error('nothing to draw yet: no switch has a phase (label switches with the signal that controls them), and the diagram has no signals (timing --add CLK)');
+    throw new Error('there is nothing to draw. No switch has a phase, and the diagram has no signals. Give the switches the names of their clock signals, or add a signal (timing --add CLK).');
   }
   const named = (name) => {
     const phase = timingPhaseNamed(phases, name);
@@ -54228,8 +54228,8 @@ function timingDiagram(circuit, { bits: given = {}, fromBeats = false, slot = nu
   for (const [name, text] of Object.entries(given)) {
     const phase = named(name);
     const wave = parseTimingWave(text);
-    if (wave.values && !phase.signal) throw new Error(`${plainTexText(phase.source)} is a switch phase: its row is digital (1 and 0); an analog row is a signal of the diagram's own (timing --add)`);
-    if (wave.bus && !phase.signal) throw new Error(`${plainTexText(phase.source)} is a switch phase: its row is digital (1 and 0); a bus row is a signal of the diagram's own (timing --add)`);
+    if (wave.values && !phase.signal) throw new Error(`${plainTexText(phase.source)} is a switch phase, and its row is digital (1 and 0). For an analog row, add a signal (timing --add).`);
+    if (wave.bus && !phase.signal) throw new Error(`${plainTexText(phase.source)} is a switch phase, and its row is digital (1 and 0). For a bus row, add a signal (timing --add).`);
     typed.set(phase.key, wave);
   }
   // A bus row's words, added to those it has (an empty one is taken away).
@@ -54313,7 +54313,7 @@ function timingDiagram(circuit, { bits: given = {}, fromBeats = false, slot = nu
     if (index < 0 || !layout.missing.some((m) => m.kind === kind && m.index === index)) continue;
     const ends = kind === 'mark' ? [item] : [item.from, item.to];
     const gone = ends.find((ref) => !edgeOf(ref));
-    if (gone) throw new Error(`${describe(gone)} has no edge (an edge is where a row changes level; the one at the end of the last slot is slot ${columns.at(-1).at + 1})`);
+    if (gone) throw new Error(`${describe(gone)} has no edge. An edge is where a row changes level. The edge at the end of the last slot is slot ${columns.at(-1).at + 1}.`);
     throw new Error(kind === 'arrow' ? 'an arrow runs between two different edges' : 'a span runs between edges at two different times');
   }
 
@@ -55055,7 +55055,7 @@ function parseTransferFunction(text, variable = 's') {
       if (powers !== variable && !(variable === 'z' && powers === 'z^-1')) throw new Error(`'Variable', '${value}' does not fit an H(${variable}) block`);
       inverse = powers === 'z^-1';
     } else if (key === 'inputdelay' || key === 'iodelay') {
-      if (variable !== 's') throw new Error(`'InputDelay' is for H(s) blocks; in z a delay is z^-1`);
+      if (variable !== 's') throw new Error(`'InputDelay' is only for H(s) blocks. In z, a delay is z^-1.`);
       delay = delayValue(parseExpression(value), value);
     } else {
       throw new Error(`unknown option '${option[1]}' ('Variable', or 'InputDelay' in s)`);
@@ -57638,7 +57638,7 @@ function releaseUnlistedGroundMarks(tokens) {
     for (const net of released) editor.circuit.setNetAnalysis(net, { role: net.analysis.role === 'dc-bias' ? null : net.analysis.role, acGround: false });
   });
   const names = [...new Set(released.map((net) => net.name || net.id))];
-  logLine(`${names.join(', ')} ${names.length === 1 ? 'is' : 'are'} no longer marked AC ground (not in the AC-ground list)`, 'status');
+  logLine(`Removed the AC ground mark from ${names.join(', ')}, because ${names.length === 1 ? 'it is' : 'they are'} not in the AC grounds list.`, 'status');
   reflectedMarks = markedGroundNames();
 }
 
@@ -58681,7 +58681,7 @@ function figureUpdate(member) {
     text: `Update ${word}`,
     run: () => {
       if (!item.available) {
-        logLine(`left the ${word} as ${plural ? 'they were' : 'it was'}: derive first (Shift+S)`, 'error');
+        logLine(`The ${word} did not change. Derive first (Shift+S).`, 'error');
         return;
       }
       // Its tool updates the selected figure of its kind.
@@ -58913,7 +58913,7 @@ function askAnnotationText() {
  *  then each click on a wire places the next. Esc leaves the tool; Enter on an empty field names each
  *  wire after it is clicked, as before. */
 function askNetLabelNames() {
-  promptText({ title: 'Net label', placeholder: 'name(s): CLK DOUT[3:0] A,B … Enter alone: name each after placing' }).then((text) => {
+  promptText({ title: 'Net label', placeholder: 'Names, for example CLK DOUT[3:0] A,B. Or press Enter to name each label later.' }).then((text) => {
     if (editor.labelMode !== 'net') return;
     if (text === null) {
       activateSelect();
@@ -58947,7 +58947,7 @@ function placeTableAt(world) {
   commit(() => { label = addTable(editor.circuit, { at: point }); });
   setSelection([]);
   setLabelSelection([label.id]);
-  logLine(`placed table ${label.figure.id} @ (${point.x},${point.y})`);
+  logLine(`Added table ${label.figure.id}.`);
   render();
   inlineEditLabel(label);
 }
@@ -58978,7 +58978,7 @@ function commitLineAnnotation(includeCursor = true) {
   if (!annotation) return false; // rejected (too short); keep drafting
   setSelection([]);
   setLabelSelection([annotation.id]);
-  logLine(`placed line annotation with ${points.length} points`);
+  logLine(`Added a line with ${points.length} points.`);
   editor.annotationPoints = [];
   editor.lastLineClick = null;
   // Like every tool, the line tool stays armed until Esc.
@@ -59045,7 +59045,7 @@ function placeShapeAnnotation(world, endOverride = null) {
   // The box tool picks what to box by selection: a box placed leaves none,
   // so the next one starts afresh.
   setLabelSelection(editor.labelMode === 'box' ? [] : [annotation.id]);
-  logLine(`placed ${editor.labelMode === 'box' && editor.boxShape ? editor.boxShape : editor.labelMode} from (${editor.annotationStart.x},${editor.annotationStart.y}) to (${end.x},${end.y})`);
+  logLine(`Added a ${editor.labelMode === 'box' && editor.boxShape ? editor.boxShape : editor.labelMode}.`);
   editor.annotationStart = null;
   render();
   inlineEditLabel(annotationLabel, { removeOnEmpty: true });
@@ -59092,7 +59092,7 @@ function highlightNetAt(world) {
     });
     noteTip('net-highlight');
   } catch (err) {
-    logLine(`HIGHLIGHT: ${err.message}`, 'error');
+    logLine(`Could not highlight the net: ${err.message}`, 'error');
     return false;
   }
   const name = net.name || net.id;
@@ -59182,7 +59182,7 @@ async function pasteNetLabelAt(world, name) {
     return false;
   }
   if (target.ambiguous) {
-    logLine('NET LABEL: wire crossing is ambiguous — select/highlight one net first');
+    logLine('Two nets cross here. Select or highlight one net first, then add the net label.');
     return false;
   }
   const { net, point } = target;
@@ -59237,7 +59237,7 @@ function placeNetLabelAt(world, placement = null) {
     return false;
   }
   if (target.ambiguous) {
-    logLine('NET LABEL: wire crossing is ambiguous — select/highlight one net first');
+    logLine('Two nets cross here. Select or highlight one net first, then add the net label.');
     return false;
   }
   const net = target.net;
@@ -59260,7 +59260,7 @@ function placeNetLabelAt(world, placement = null) {
       commit(() => { label = editor.circuit.addNetLabel(net.id, { anchor: point, ...look }); });
     }
   } catch (err) {
-    logLine(`NET LABEL: ${err.message}`, 'error');
+    logLine(`Could not add the net label: ${err.message}`, 'error');
     return false;
   }
   setSelection([]);
@@ -59433,7 +59433,7 @@ async function look() {
       refs: best.refs,
       candidate,
       preview,
-      text: `${names(best.refs)} make a ${cell.name.replace(/^(N|P)MOS /, '')}: like ${names(candidate.parts)} in ${candidate.source.current ? 'this design' : candidate.source.name}`,
+      text: `${names(best.refs)} make a ${cell.name.replace(/^(N|P)MOS /, '')}. Arrange them like ${names(candidate.parts)} in ${candidate.source.current ? 'this design' : candidate.source.name}`,
     };
     render();
     return;
@@ -59478,7 +59478,7 @@ function dismissArrangeSuggestion() {
 /** The status bar's line for the suggestion standing, or null. */
 function arrangeSuggestionHint() {
   const standing = arrangeSuggestion();
-  return standing ? `SUGGESTION: ${standing.text} · Tab draws it · Esc lets it go` : null;
+  return standing ? `SUGGESTION: ${standing.text} · Tab to arrange · Esc to ignore` : null;
 }
 
 /** A fresh layer in a newly built canvas, under the editor overlay. */
@@ -65483,7 +65483,7 @@ function arrangeWholeDesk() {
   state.layouts.set(key, layout);
   state.arranged = null;
   arrangeDesk({ animate: true });
-  logLine('Atlas: arranged the desk by kinship');
+  logLine('Arranged the desk by the relations between the designs.');
 }
 
 /** Search keys that act on what was found pack the desk first. */
@@ -65716,7 +65716,7 @@ async function saveTags(entry, text) {
       const clean = !hasUnsavedChanges();
       setDocumentTags(text);
       entry.index = designIndex(editor.circuit);
-      if (!editor.currentDocumentPath) logLine(`${entry.name}: tags set; save the design to keep them`);
+      if (!editor.currentDocumentPath) logLine(`Set the tags of ${entry.name}. Save the design to keep them.`);
       else if (clean) await saveCircuit();
       else {
         editor.syncGeneration += 1;
@@ -67489,7 +67489,7 @@ function addBeatHere() {
   const current = activeBeatIndex();
   const index = current === null ? editor.circuit.beats.length : current + 1;
   commit(() => addBeat(editor.circuit, { index }));
-  logLine(`added beat ${index + 1}${editor.circuit.beats.length === 1 ? ' — hide what comes later with h, or dim it with Shift+H' : ''}`);
+  logLine(`added beat ${index + 1}${editor.circuit.beats.length === 1 ? '. To hide parts from this beat on, select them and press h. To dim them, press Shift+H.' : ''}`);
   setActiveBeat(index);
 }
 
@@ -67501,7 +67501,7 @@ function deleteBeats(indices) {
   const active = activeBeatIndex();
   const keep = active !== null && !doomed.includes(active) ? editor.circuit.beats[active].id : null;
   commit(() => { for (const i of doomed) removeBeat(editor.circuit, i); });
-  logLine(`removed ${title}; the other beats look as before`);
+  logLine(`Removed ${title}. The other beats did not change.`);
   editor.beatStripActive = false;
   const next = keep ? editor.circuit.beats.findIndex((beat) => beat.id === keep) : Math.min(doomed.at(-1), editor.circuit.beats.length - 1);
   setActiveBeat(editor.circuit.beats.length && next >= 0 ? next : null);
@@ -67548,7 +67548,7 @@ function mergePickedBeats() {
   let index = null;
   commit(() => { index = mergeBeats(editor.circuit, indices); });
   if (index === null) return;
-  logLine(`merged beats ${indices.map((i) => i + 1).join(', ')} into ${beatLabel(index)}; the other beats look as before`);
+  logLine(`merged beats ${indices.map((i) => i + 1).join(', ')} into ${beatLabel(index)}. The other beats did not change.`);
   editor.selectedBeatIds = new Set();
   editor.beatStripKey = '';
   setActiveBeat(index);
@@ -67597,7 +67597,7 @@ function beginBeatChipDrag(index, chip, ev) {
     setTimeout(() => { chipDragged = false; }, 0);
     if (target === null || target === index) return;
     commit(() => moveBeat(editor.circuit, index, target));
-    logLine(`moved beat ${index + 1} to ${target + 1}; the beats look as before`);
+    logLine(`Moved beat ${index + 1} to position ${target + 1}. Each beat looks the same as before.`);
     editor.beatStripKey = '';
     render();
   };
@@ -67778,7 +67778,7 @@ function renderBeatStrip() {
       dot.dataset.state = state;
       const what = ids.length === 1 ? ids[0] : 'the selection';
       const show = state === 'hidden';
-      dot.title = `${{ shown: 'Shown', dimmed: 'Dimmed', hidden: 'Hidden', mixed: 'Mixed' }[state]} in beat ${i + 1} — click to ${show ? 'show' : 'hide'} ${what} in this beat only`;
+      dot.title = `${{ shown: 'Shown', dimmed: 'Dimmed', hidden: 'Hidden', mixed: 'Mixed' }[state]} in beat ${i + 1}. Click to ${show ? 'show' : 'hide'} ${what} in this beat only.`;
       dot.setAttribute('aria-label', dot.title);
       dot.addEventListener('click', () => {
         commit(() => setPresenceAt(editor.circuit, i, ids, show ? 'show' : 'hide'));
@@ -68027,7 +68027,7 @@ function openTimingDialog() {
     return `${plainMarkup(rows[r].source)} ${a === b ? '·' : b === '1' ? '↑' : '↓'}${ref.at + 1}`;
   };
 
-  const grid = element('div', { class: 'timing-grid', tabindex: '0', role: 'grid', 'aria-label': 'Timing slots: arrows move, 1 and 0 set, Space flips, + repeats a slot, Delete clears it, Shift+Delete removes it' });
+  const grid = element('div', { class: 'timing-grid', tabindex: '0', role: 'grid', 'aria-label': 'Timing slots. Arrow keys move the cursor. 1 and 0 set a slot. Space changes a slot. + repeats a slot. Delete clears it. Shift+Delete removes it.' });
   const pairsBox = element('div', { class: 'timing-section timing-pairs' });
   const status = element('p', { class: 'timing-dialog-status', role: 'status' });
 
@@ -68304,7 +68304,7 @@ function openTimingDialog() {
     }
     const ref = edgeRef(r, slot);
     if (!hasEdge(r, slot)) {
-      status.textContent = `${plainMarkup(rows[r].source)} has no edge at the start of slot ${slot + 1}: put the cursor on a slot whose row changes level as it begins`;
+      status.textContent = `${plainMarkup(rows[r].source)} has no edge at the start of slot ${slot + 1}. Put the cursor on a slot where the row changes level at the start.`;
       return;
     }
     status.textContent = '';
@@ -68322,7 +68322,7 @@ function openTimingDialog() {
       const { from } = state.pending;
       state.pending = null;
       if (sameRef(from, ref)) {
-        status.textContent = `${kind === 'arrow' ? 'an arrow' : 'a span'} runs between two edges: pick another`;
+        status.textContent = `${kind === 'arrow' ? 'An arrow' : 'A span'} must go between two different edges. Select a different edge.`;
         renderGrid();
         renderNotes();
         return;
@@ -68441,7 +68441,7 @@ function openTimingDialog() {
     // stays 1 or 0, as its switches are.
     if (!['0', '1'].includes(level) && !row.analog && !row.bus) {
       if (!row.signal) {
-        status.textContent = `${plainMarkup(row.source)} is a switch phase: its slots are 1 or 0 (an analog row is a signal you add)`;
+        status.textContent = `${plainMarkup(row.source)} is a switch phase. Its slots can only be 1 or 0. For an analog row, add a signal.`;
         return;
       }
       if (level === '') return;
@@ -68768,11 +68768,28 @@ function openTimingDialog() {
       element('button', { type: 'button', class: 'floating-window-close', 'aria-label': 'Close the timing diagram', title: 'Close (Shift+K)', text: '×' }),
     ]),
     element('div', { class: 'timing-dialog-body' }, [
-      element('p', { class: 'timing-dialog-legend', text: 'A row per phase or signal, a column per slot. Click a slot to flip it.' }),
+      element('p', { class: 'timing-dialog-legend', text: 'Each row is a phase or a signal. Each column is a slot. Click a slot to change it.' }),
       grid,
       element('details', { class: 'timing-keys' }, [
         element('summary', { text: 'Keyboard' }),
-        element('p', { text: 'Arrows move the cursor; 1 and 0 set a slot and step on; Space flips it. + repeats the slot at the cursor in all rows (a state held one slot longer), Shift+Delete removes it, * repeats the whole sequence. Delete clears the cell: an analog value unset, a slot low. Ctrl+Z undoes. In a bus row a letter or digit sets the slot\'s value. In a signal\'s row . or - begins an analog value (.35, -.5) and the next key sets it; F2 edits the slot\'s value, and erased leaves it unset: the line runs straight across unset slots. [ ] move the cursor row\'s falling edges a cell earlier or later, { } its rising edges; Alt+↑/↓ move the row. The edge at the cursor is the one at the left of its slot: a begins an arrow there and a again at another edge ends it, s does the same for a span, m marks it (or unmarks it); Esc cancels. b breaks the cursor\'s slot through all rows, again through each row, again not at all.' }),
+        element('ul', { class: 'timing-key-list' }, [
+          element('li', { text: 'Arrow keys move the cursor.' }),
+          element('li', { text: '1 and 0 set a slot high or low, and move to the next slot. Space changes the slot.' }),
+          element('li', { text: '+ repeats the slot at the cursor in all rows. A state stays one slot longer.' }),
+          element('li', { text: 'Shift+Delete removes the slot. * repeats the full sequence.' }),
+          element('li', { text: 'Delete clears the cell. An analog value becomes unset, and a slot becomes low.' }),
+          element('li', { text: 'Ctrl+Z undoes the last change.' }),
+          element('li', { text: 'In a bus row, a letter or a digit sets the value of the slot.' }),
+          element('li', { text: 'In a signal row, . or - starts an analog value, for example .35 or -.5. The next key completes it.' }),
+          element('li', { text: 'F2 edits the value of the slot. An empty value is unset. The line goes straight across unset slots.' }),
+          element('li', { text: '[ and ] move the falling edges of the cursor row one cell earlier or later. { and } move its rising edges.' }),
+          element('li', { text: 'Alt+↑ and Alt+↓ move the row.' }),
+          element('li', { text: 'The edge at the cursor is the edge on the left side of its slot.' }),
+          element('li', { text: 'Press a at an edge to start an arrow. Press a again at a different edge to complete the arrow.' }),
+          element('li', { text: 'Press s in the same way to draw a span. Press m to mark the edge or to remove the mark.' }),
+          element('li', { text: 'Esc cancels the arrow or the span.' }),
+          element('li', { text: 'Press b to break the slot at the cursor through all rows. Press b again to break it in each row. Press b a third time to remove the break.' }),
+        ]),
       ]),
       section('Slots', [
         segmented('Slots', [
@@ -68884,7 +68901,7 @@ function appendBeatContextItems(group, target) {
 function openPresenter(start = activeBeatIndex() ?? 0) {
   if (!presenterEl) return;
   if (!editor.circuit.beats.length) {
-    logLine('Nothing to present: add a beat first (+).', 'status');
+    logLine('There are no beats to present. Press + to add a beat.', 'status');
     return;
   }
   closeComponentContextMenu();
@@ -69650,7 +69667,7 @@ function appendCorners(list, { trace, sketch, corners }, named) {
     list.append(item);
   }
   if (sketch.canceled) {
-    list.append(el('li', { class: 'bode-canceled', text: `${sketch.canceled} pole–zero pair${sketch.canceled === 1 ? '' : 's'} of the exact solution cancel exactly and are left out` }));
+    list.append(el('li', { class: 'bode-canceled', text: `${sketch.canceled} pole–zero pair${sketch.canceled === 1 ? '' : 's'} of the exact solution cancel exactly. The sketch does not show them.` }));
   }
   if (trace.key === 'loop' && !trace.report.reports?.loop?.infinite) {
     const item = el('li');
@@ -73013,12 +73030,12 @@ function appendContextActions(menu, target) {
       const slash = !net.busSlashHidden;
       appendContextItem(group, 'Show bus slash', () => {
         commit(() => editor.circuit.setBusSlashShown(net, !slash));
-        logLine(`${slash ? 'hid' : 'showing'} the bus slash of ${net.name}`, 'status');
+        logLine(`${slash ? 'Hid' : 'Showed'} the bus slash of ${net.name}.`, 'status');
       }, { active: slash });
       const shown = !!net.busCount;
       appendContextItem(group, `Show bit count (${busWidth(net.name)})`, () => {
         commit(() => editor.circuit.setBusCountShown(net, !shown));
-        logLine(`${shown ? 'hid' : 'showing'} the bit count of ${net.name}`, 'status');
+        logLine(`${shown ? 'Hid' : 'Showed'} the bit count of ${net.name}.`, 'status');
       }, { active: shown && slash, disabled: !slash });
     }
     appendFanItems(group, net);
@@ -73448,11 +73465,11 @@ function copySelection({ quiet = false, alone = false } = {}) {
       netLabel: { text: source.text },
       style: null,
     };
-    if (!quiet) logLine(`copied net label "${source.text}"; paste it on a wire to give that net the name`);
+    if (!quiet) logLine(`Copied the net label "${source.text}". Paste it on a wire to give that name to the net.`);
     return true;
   }
   if (parts.netLabels.length && !quiet) {
-    logLine(`left out ${parts.netLabels.length} net label${parts.netLabels.length === 1 ? '' : 's'} copied without ${parts.netLabels.length === 1 ? 'its' : 'their'} wire`);
+    logLine(`Did not copy ${parts.netLabels.length} net label${parts.netLabels.length === 1 ? '' : 's'}, because ${parts.netLabels.length === 1 ? 'its wire is' : 'their wires are'} not in the selection.`);
   }
   const netLabelPayload = (label) => ({
     netId: label.netId,
@@ -73707,7 +73724,7 @@ function armCopyGhostMirror() {
   if (moved === false) {
     editor.circuit = Circuit.fromJSON(JSON.parse(beforeSnapshot));
     restoreCopyGhostSelection(ghost);
-    logLine('mirrored copy: this selection cannot be reflected whole', 'error');
+    logLine('Cannot make a mirrored copy of this selection.', 'error');
     return false;
   }
   mirror.baseGeometry = captureCopyGhostGeometry(mirror);
@@ -73880,7 +73897,7 @@ async function pasteImage(file) {
   if (!box) return;
   setSelection([]);
   setLabelSelection([box.id]);
-  logLine(`pasted a picture (${Math.round(image.src.length / 1024)} kB); drag a corner to resize it, keeping its proportions`);
+  logLine(`Pasted a picture (${Math.round(image.src.length / 1024)} kB). Drag a corner to change its size. The proportions stay the same.`);
   render();
 }
 
@@ -74223,7 +74240,7 @@ const DATA_FILE = /\.(csv|tsv|txt|dat|prn)$/i;
 async function readDataFiles(files, target = null, mode = 'replace') {
   const big = files.find((file) => file.size > MAX_FILE_BYTES);
   if (big) {
-    logLine(`${big.name} is ${Math.round(big.size / 1e6)} MB; a data plot reads up to ${MAX_FILE_BYTES / 1e6} MB`, 'error');
+    logLine(`${big.name} is ${Math.round(big.size / 1e6)} MB. A data plot can read a maximum of ${MAX_FILE_BYTES / 1e6} MB.`, 'error');
     return;
   }
   const read = await Promise.all(files.map(async (file) => ({ name: file.name, text: await file.text() })));
@@ -74596,7 +74613,7 @@ function plotEditor(draft, { onRemove = null, onAxis = () => {}, onMove = null, 
     const step = { above: [-1, 0], below: [1, 0], left: [0, -1], right: [0, 1] }[side];
     const there = layout.panes.findIndex((p) => p.row === row + step[0] && p.col === col + step[1]);
     const id = members().find(([t]) => t === picked)[1];
-    if (there >= 0 && draft.fixed.some((t) => t.phase && (t.pane || 0) === there)) { logLine('a phase subplot takes no other trace', 'error'); return true; }
+    if (there >= 0 && draft.fixed.some((t) => t.phase && (t.pane || 0) === there)) { logLine('A phase subplot cannot contain other traces.', 'error'); return true; }
     try {
       relayout(there >= 0 ? placeTrace(layout, id, there, 'into').layout : placeTrace(layout, id, k, side, { yLabel: base ? null : plainTex(picked.label) }).layout);
     } catch (error) {
@@ -74728,7 +74745,7 @@ function plotEditor(draft, { onRemove = null, onAxis = () => {}, onMove = null, 
     const side = ev.altKey && !ev.ctrlKey && !ev.metaKey && { ArrowUp: 'above', ArrowDown: 'below', ArrowLeft: 'left', ArrowRight: 'right' }[ev.key];
     if (side) {
       ev.preventDefault();
-      if (!(ev.shiftKey ? swapPicked(side) : movePicked(side))) logLine('click a trace in the list first', 'error');
+      if (!(ev.shiftKey ? swapPicked(side) : movePicked(side))) logLine('Click a trace in the list first.', 'error');
       return;
     }
     if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.target.closest?.('input[type=text], input[type=number], textarea, select')) return;
@@ -75188,7 +75205,7 @@ function openDataPlotDialog(text, name, target = null, { mode = 'replace', more 
     setLabelSelection([placed.box.id]);
     const fresh = draft.traces.filter((t) => t.index === undefined).length;
     const from = together ? `${files()} files` : name;
-    logLine(adding ? `added ${fresh} trace${fresh === 1 ? '' : 's'} from ${from} to the plot` : target ? `read ${from} into the plot` : `plotted ${plot.traces.length} trace${plot.traces.length === 1 ? '' : 's'} from ${from}; drag to move it, its corners to resize`);
+    logLine(adding ? `added ${fresh} trace${fresh === 1 ? '' : 's'} from ${from} to the plot` : target ? `read ${from} into the plot` : `plotted ${plot.traces.length} trace${plot.traces.length === 1 ? '' : 's'} from ${from}. Drag it to move it. Drag its corners to change its size.`);
     render();
     // The next file, added to this plot.
     if (!together && more.length) next = () => openDataPlotDialog(more[0].text, more[0].name, placed.box, { mode: 'add', more: more.slice(1), count, at: at + 1 });
@@ -75318,7 +75335,7 @@ function openPlotSettings(box) {
     el('div', { class: 'dialog-actions plot-settings-actions' }, [
       el('button', { type: 'button', class: 'data-plot-add', text: 'Add file…', title: full ? fullTitle : 'Add traces from a file', disabled: full, onclick: () => { close(); chooseDataFile(box, 'add'); } }),
       expressionButton,
-      ...(data && !box.plot.sweep ? [el('button', { type: 'button', class: 'data-plot-reread', text: 'Replace file…', title: 'Replace the traces with a file\'s, keeping the plot\'s place, axes, and zoom', onclick: () => { close(); chooseDataFile(box); } })] : []),
+      ...(data && !box.plot.sweep ? [el('button', { type: 'button', class: 'data-plot-reread', text: 'Replace file…', title: 'Replace the traces with the traces of a different file. The plot keeps its position, axes, and zoom.', onclick: () => { close(); chooseDataFile(box); } })] : []),
       ...(update ? [update] : []),
       el('span', { class: 'dialog-actions-gap' }),
       el('button', { type: 'button', text: 'Cancel', onclick: () => close() }),
@@ -75353,7 +75370,7 @@ function openPlotSettings(box) {
     const now = editor.circuit.labels.get(id);
     if (!now?.plot) {
       close();
-      logLine('closed the plot settings: the plot is gone');
+      logLine('Closed the plot settings, because the plot was removed.');
       return;
     }
     if (now !== box) {
@@ -75468,7 +75485,7 @@ function placeWaveformPlot() {
   setSelection([]);
   setLabelSelection([placed.box.id]);
   render();
-  logLine('placed a waveform plot: Add expression in its settings adds more');
+  logLine('Added a waveform plot. To add more traces, click Add expression in its settings.');
   openPlotSettings(placed.box);
 }
 
@@ -75808,7 +75825,7 @@ function renderCheckSummary() {
         apply.setAttribute('aria-label', `${fix.label}: ${spoken}`);
         apply.addEventListener('click', () => {
           const changed = commit(() => fix.apply(editor.circuit));
-          if (!changed) logLine(`${fix.label.toLowerCase()} found no better place; this one needs a hand`);
+          if (!changed) logLine(`${fix.label} found no better position. Move this item yourself.`);
           runCheck();
           render();
         });
@@ -76187,7 +76204,7 @@ async function withFileAccess(action) {
     if (err.code !== 'needs-access') throw err;
     const allow = await confirmChoice({
       title: 'Allow file access?',
-      message: `The browser needs your permission again to ${err.mode === 'read' ? 'open' : 'save to'} “${err.target}”. Choose Allow in the browser's prompt that follows; “Allow on every visit” skips this next time.`,
+      message: `The browser needs your permission again to ${err.mode === 'read' ? 'open' : 'save to'} “${err.target}”. In the next browser prompt, choose Allow. If you choose “Allow on every visit”, the browser does not ask again.`,
       confirmLabel: 'Continue',
     });
     if (!allow || !await persistence.requestAccess(err.path, err.mode)) {
@@ -76205,7 +76222,7 @@ async function clearOpenedFiles() {
   const keepsOpen = (folder ? recent : documents).some((doc) => doc.path === editor.currentDocumentPath);
   const clear = await confirmChoice({
     title: 'Clear opened files from the list?',
-    message: `This takes ${count} opened file${count === 1 ? '' : 's'} off the document list${keepsOpen ? ', keeping the one you are editing' : ''}. The files stay on disk${folder ? `, and folder “${folder.name}” stays open` : ''}.`,
+    message: `This removes ${count} opened file${count === 1 ? '' : 's'} from the document list${keepsOpen ? ', but not the file that you edit' : ''}. The files stay on disk${folder ? `, and folder “${folder.name}” stays open` : ''}.`,
     confirmLabel: 'Clear list',
   });
   if (!clear) return;
@@ -76214,7 +76231,7 @@ async function clearOpenedFiles() {
     circuitSelectEl.dataset.signature = '';
     await refreshCircuitList();
     await documentListChanged();
-    logLine(`Took ${removed} file${removed === 1 ? '' : 's'} off the document list; the files stay on disk.`);
+    logLine(`Removed ${removed} file${removed === 1 ? '' : 's'} from the document list. The files stay on disk.`);
   } catch (err) {
     logLine(`Could not clear the document list: ${err.message}`, 'error');
   }
@@ -76225,7 +76242,7 @@ async function allowFolderAccess() {
   if (!await persistence.requestAccess('')) {
     const allow = await confirmChoice({
       title: 'Allow folder access?',
-      message: `The browser needs your permission again to use “${name}”. Choose Allow in the browser's prompt that follows; “Allow on every visit” skips this next time.`,
+      message: `The browser needs your permission again to use “${name}”. In the next browser prompt, choose Allow. If you choose “Allow on every visit”, the browser does not ask again.`,
       confirmLabel: 'Continue',
     });
     if (!allow || !await persistence.requestAccess('')) {
@@ -76262,7 +76279,7 @@ function folderTipOnce() {
     if (localStorage.getItem(FOLDER_TIP_KEY)) return;
     localStorage.setItem(FOLDER_TIP_KEY, '1');
   } catch { return; }
-  logLine('Tip: open a folder for your designs (Atlas → Open folder…). New designs then save into it without asking, and the Atlas shows them all each visit.');
+  logLine('Tip: open a folder for your designs (Atlas → Open folder…). Then new designs save into this folder, and the Atlas shows all of them.');
 }
 
 /** Point at the name field: a new design is named before its first save. */
@@ -76354,7 +76371,7 @@ async function saveCircuit({ saveAs = false, overwriteNewer = false } = {}) {
         danger: true,
       } : {
         title: 'Overwrite the newer file?',
-        message: `"${name}" was changed on disk after this window opened it, by another window or program. Saving replaces that version with this one.`,
+        message: `"${name}" changed on disk after this window opened it. A different window or program changed it. If you save, this version replaces that version.`,
         confirmLabel: 'Overwrite',
         danger: true,
       });
@@ -76650,7 +76667,7 @@ async function saveNamedExamples(dir) {
   }
   if (!saved.length) return;
   await refreshCircuitList();
-  logLine(`Saved ${saved.join(' and ')} beside it: the design names ${saved.length === 1 ? 'it' : 'them'}.`);
+  logLine(`Saved ${saved.join(' and ')} in the same folder, because the design links to ${saved.length === 1 ? 'it' : 'them'}.`);
 }
 
 /** A bundled example opened as a new, unsaved design. */
@@ -76701,7 +76718,7 @@ async function openDocumentDialog() {
     if (choice.paths?.length > 1) {
       circuitSelectEl.dataset.signature = '';
       await refreshCircuitList();
-      logLine(`Added ${choice.paths.length} documents to the document list; Shift+Backspace shows them all in the Atlas.`);
+      logLine(`Added ${choice.paths.length} documents to the document list. Press Shift+Backspace to see them in the Atlas.`);
     }
     requestCircuitLoad(choice.path);
   } catch (err) {
@@ -76940,7 +76957,7 @@ async function renameDesign(oldPath, name, { dir = null } = {}) {
       data = await withFileAccess(() => persistence.save({ ...(dir ? { dir } : {}), name }, saved.state, { overwrite: false }));
     } catch (err) {
       if (err.code !== 'exists') throw err;
-      logLine(`A document named "${name}" already exists there; pick another name.`, 'error');
+      logLine(`A document named "${name}" already exists there. Use a different name.`, 'error');
       return null;
     }
     await withFileAccess(() => persistence.delete(oldPath));
@@ -76992,7 +77009,7 @@ async function relinkWorkspace(from, to, renamedPath) {
     }
   }
   if (relinked.length) {
-    logLine(`Links to ${from} now name ${to} in ${relinked.join(', ')}.`);
+    logLine(`In ${relinked.join(', ')}, the links to ${from} now go to ${to}.`);
     await refreshCircuitList();
   }
 }
@@ -77238,7 +77255,7 @@ async function syncActiveCircuitOnce() {
     editor.lastSavedSnapshot = snapshot();
     editor.remoteConflictLogged = false;
     fitView();
-    logLine(`Reloaded ${editor.currentCircuitName}: the file changed on disk.`);
+    logLine(`Loaded ${editor.currentCircuitName} again, because the file changed on disk.`);
   } catch {
     // A missing file or a server restart should not interrupt editing.
   }
@@ -77311,7 +77328,7 @@ async function openDroppedDocuments(dropped) {
   }
   // Over the Atlas, dropped designs join the desk instead of opening.
   if (await documentListChanged()) return;
-  if (result.paths.length > 1) logLine(`Added ${result.paths.length} documents to the document list; Shift+Backspace shows them all in the Atlas.`);
+  if (result.paths.length > 1) logLine(`Added ${result.paths.length} documents to the document list. Press Shift+Backspace to see them in the Atlas.`);
   requestCircuitLoad(result.paths[0]);
 }
 
@@ -77329,7 +77346,7 @@ async function offerDiskVersion(path, remoteSnapshot, data, remoteRevision, remo
   try {
     const choice = await chooseAction({
       title: 'The file changed on disk',
-      message: `"${editor.currentCircuitName}" was changed outside this window (by a command or another window), and this window has unsaved changes. Reload the file, dropping them, or overwrite the file with this window's version?`,
+      message: `"${editor.currentCircuitName}" changed outside this window, by a command or a different window. This window also has changes that are not saved. Load the file again and discard these changes, or overwrite the file with this version?`,
       cancelLabel: 'Decide later',
       choices: [
         { value: 'overwrite', label: 'Overwrite the file', danger: true },
@@ -77347,11 +77364,11 @@ async function offerDiskVersion(path, remoteSnapshot, data, remoteRevision, remo
       fitView();
       render();
       renderSaveState();
-      logLine(`Reloaded ${editor.currentCircuitName} from disk; this window's changes were dropped.`);
+      logLine(`Loaded ${editor.currentCircuitName} again from disk. The changes in this window are discarded.`);
     } else if (choice === 'overwrite') {
       await saveCircuit({ overwriteNewer: true });
     } else {
-      logLine('Kept this window\'s changes; saving will ask before overwriting the file.');
+      logLine('Kept the changes in this window. When you save, the editor asks before it overwrites the file.');
     }
   } finally {
     diskOfferOpen = false;
@@ -77370,7 +77387,7 @@ async function checkOpenFileChanged() {
   if (!revision || revision === editor.lastSeenRevision || path !== editor.currentDocumentPath || editor.saveInFlight) return;
   if (documentChanged()) {
     if (!editor.remoteConflictLogged) {
-      logLine(`${editor.currentCircuitName} changed on disk, but this window has unsaved changes. Saving will ask before overwriting the other version.`, 'error');
+      logLine(`${editor.currentCircuitName} changed on disk, but this window has unsaved changes. When you save, the editor asks before it overwrites the other version.`, 'error');
       editor.remoteConflictLogged = true;
     }
     return;
@@ -77385,7 +77402,7 @@ async function checkOpenFileChanged() {
   editor.remoteConflictLogged = false;
   render();
   renderSaveState();
-  logLine(`Reloaded ${editor.currentCircuitName}: the file changed on disk.`);
+  logLine(`Loaded ${editor.currentCircuitName} again, because the file changed on disk.`);
 }
 
 // Dropping a document file (for example, one received by email) opens a copy.
@@ -78654,7 +78671,7 @@ async function runExport({ dir, name, formats, grid = false, dark = false, sketc
 /** Browser-only: the PDF from the browser's print dialog, where Save as PDF
  *  writes it (print-pdf.js). */
 async function printPdf(html, name) {
-  logLine(`Printing ${name}.pdf: choose Save as PDF in the print dialog.`);
+  logLine(`To make ${name}.pdf, choose Save as PDF in the print dialog.`);
   try {
     await printHtml(html, { name });
   } catch (err) {
@@ -79607,7 +79624,7 @@ async function replaceAll() {
   // Equal names are one electrical connection: say so before making one.
   if (preview.joins.length && !await confirmChoice({
     title: 'Join nets by name?',
-    message: `After this replace, nets that are now apart share the name ${preview.joins.join(', ')}, which connects them.`,
+    message: `After this replace, separate nets have the same name ${preview.joins.join(', ')}. This connects them.`,
     confirmLabel: 'Replace and join',
   })) return;
   let result = null;
@@ -83211,11 +83228,11 @@ async function enterLinkedDesign(component = linkTargets()[0]) {
   }
   const doc = linkedDocument(component.link);
   if (!doc) {
-    logLine(`${component.refdes} links to “${component.link}”, which is not in the workspace: right-click it → Link to design to pick another.`, 'error');
+    logLine(`${component.refdes} links to “${component.link}”, but that design is not in the workspace. To select a different design, right-click the part and choose Link to design.`, 'error');
     return false;
   }
   if (!editor.currentDocumentPath) {
-    logLine('Save this design first, so there is a way back up to it.', 'error');
+    logLine('Save this design first. Then you can come back to it.', 'error');
     return false;
   }
   // Whether its bubble was open, so coming back up leaves it as it was.
@@ -83240,7 +83257,7 @@ async function enterLinkedDesign(component = linkTargets()[0]) {
   }
   trail = [...trail, entry];
   renderTrail();
-  logLine(`Inside ${doc.name}, linked from ${entry.name} · ${component.refdes}; Alt+↑ goes back up.`);
+  logLine(`This is ${doc.name}, linked from ${entry.name} · ${component.refdes}. Press Alt+↑ to go back.`);
   return true;
 }
 
@@ -83745,7 +83762,7 @@ async function startNewDesign(entry) {
 async function remove(entry) {
   if (entry.pinned && !await confirmChoice({
     title: 'Remove this checkpoint?',
-    message: `"${label(entry)}" (${exactTime(entry)}) is taken out of the design's history for good.`,
+    message: `"${label(entry)}" (${exactTime(entry)}) is permanently removed from the history of the design.`,
     confirmLabel: 'Remove',
     danger: true,
   })) return;
@@ -83833,7 +83850,7 @@ function row(entry) {
     el('span', { class: `history-label${entry.pinned ? ' pinned' : ''}`, text: label(entry) }),
     el('span', { class: 'history-time', text: when(entry), title: exactTime(entry) }),
     ...(current ? [el('span', { class: 'history-current', text: 'current version', title: 'The file holds this drawing now' })] : []),
-    ...(entry.outside ? [el('span', { class: 'history-current history-outside', text: 'before outside edit', title: 'The file held this drawing before it was changed outside Mosfeteer' })] : []),
+    ...(entry.outside ? [el('span', { class: 'history-current history-outside', text: 'before outside edit', title: 'The file contained this drawing before a different program changed it' })] : []),
   ]);
   const actions = el('div', { class: 'history-actions' }, [
     el('button', { type: 'button', text: 'View', title: 'Show it in a reference window', onclick: () => view(entry) }),
@@ -84834,7 +84851,7 @@ function swapParts(refs, type) {
     return null;
   }
   if (!swapped.length) {
-    logLine(`nothing selected can become ${PLACEMENT_LABELS[type] || type}`, 'error');
+    logLine(`No selected part can change to ${PLACEMENT_LABELS[type] || type}.`, 'error');
     return null;
   }
   recordHistoryEntry(before, true);
@@ -86530,7 +86547,7 @@ function installLogicSynthesisUi() {
     ` ${GATE_NAMES[gate]}`,
   ])));
   section = el('div', { id: 'analysis-synthesis', class: 'signal-flow-section synthesis-section', hidden: true }, [
-    el('p', { class: 'analysis-intro', text: 'Name the inputs and outputs, then set each output in every row: 0, 1, Z (not driven), or – (either). Draw puts the gates on the drawing.' }),
+    el('p', { class: 'analysis-intro', text: 'Give names to the inputs and the outputs. Then set each output in each row to 0, 1, Z (not driven), or – (either). Draw puts the gates on the drawing.' }),
     el('fieldset', { class: 'analysis-approximations' }, [
       el('legend', { text: 'Signals' }),
       row('Inputs', 'synthesis-inputs', inputs),
@@ -86577,7 +86594,7 @@ function installLogicSynthesisUi() {
     ];
   });
   const actions = [
-    el('button', { type: 'button', id: 'synthesis-draw', class: 'primary-action', 'data-icon': 'add', text: 'Draw', title: 'Draw the checked equations\' gates, with ports, on the drawing', onclick: draw }),
+    el('button', { type: 'button', id: 'synthesis-draw', class: 'primary-action', 'data-icon': 'add', text: 'Draw', title: 'Draw the gates of the ticked equations, with ports, on the drawing', onclick: draw }),
   ];
   registerAnalysisMode({
     mode: 'synthesis',
@@ -86760,9 +86777,9 @@ function annotateEquations() {
 
 function installLogicUi() {
   section = el('div', { id: 'analysis-logic', class: 'signal-flow-section logic-section', hidden: true }, [
-    el('p', { class: 'analysis-intro', text: 'Derive gives the truth table, a state table with flip-flops or latches, and each output as a minimized sum of products.' }),
+    el('p', { class: 'analysis-intro', text: 'Derive gives the truth table and each output as a minimized sum of products. With flip-flops or latches, it gives a state table.' }),
     el('fieldset', { class: 'analysis-approximations' }, [el('legend', { text: 'Signals' }), el('div', { class: 'logic-signals' })]),
-    el('p', { class: 'analysis-stale logic-stale', hidden: true, text: 'The circuit changed since this was derived.' }),
+    el('p', { class: 'analysis-stale logic-stale', hidden: true, text: 'The circuit changed after the analysis derived this result.' }),
     el('div', { class: 'logic-results', 'aria-live': 'polite' }),
   ]);
   registerAnnotations('logic', () => [
@@ -87227,7 +87244,7 @@ const banner = () => document.getElementById('boot-banner');
 window.addEventListener('error', (ev) => {
   const b = banner();
   if (b) {
-    b.textContent = `App failed to start: ${ev.message || 'unknown error'} — use the browser-only release or start the local server.`;
+    b.textContent = `The app could not start: ${ev.message || 'unknown error'}. Use the browser-only release, or start the local server.`;
     b.classList.add('error');
   }
 });
@@ -88275,7 +88292,7 @@ function finishDiagonalSegmentDrag() {
   const collision = newCrossNetOverlap(drag.startSnapshot, new Set([drag.netId]));
   if (collision) {
     cancelPreviewTransaction();
-    logLine(`wire drag canceled: the wire would overlap net ${collision}`, 'error');
+    logLine(`Canceled the wire drag, because the wire would overlap net ${collision}.`, 'error');
   } else if (snapshot() !== drag.startSnapshot) {
     recordHistoryEntry(drag.startSnapshot, true, 'none');
     commitPreviewTransaction();
@@ -88811,7 +88828,7 @@ function transformMixedSelection(operation, { recordHistory = true, center: pivo
     })).filter(({ point, previous }) => point.x !== previous.x || point.y !== previous.y).map(({ key }) => key));
     const complete = all.length === selectedParts.length && all.every((k) => keys.has(k));
     if (!complete || (net.terminals.length && !net.terminals.every((t) => multi.has(t.comp)))) {
-      logLine(`cannot transform partial ${net.terminals.length ? 'attached' : 'floating'} net ${id}; copy it as a fragment first`);
+      logLine(`Cannot turn or mirror only a part of net ${id}. Copy the part as a fragment first.`);
       return;
     }
   }
@@ -88825,7 +88842,7 @@ function transformMixedSelection(operation, { recordHistory = true, center: pivo
     const net = circuit.nets.get(id);
     if (!net) continue;
     if (!canTransformNet(net)) {
-      logLine(`cannot transform partial attached net ${id}; select all of its components first`);
+      logLine(`Cannot turn or mirror only a part of net ${id}. Select all of its components first.`);
       return;
     }
     if (net.paths().length) geometryNetIds.add(id);
@@ -89448,7 +89465,7 @@ function placePending() {
     const label = circuit.addLabel({ text: 'label', x: cursor.x, y: cursor.y, align: 'center' });
     setSelection([]);
     setLabelSelection([label.id]);
-    logLine(`placed label @ (${label.anchor.x},${label.anchor.y})`);
+    logLine(`Added a label.`);
     rememberInsertType('label');
   } else {
     // One placement, or a mirrored pair while symmetry is armed. Both halves
@@ -90924,7 +90941,7 @@ function finishWireStroke(stroke) {
     });
   } catch (err) {
     circuit = loadDocument(JSON.parse(before));
-    logLine(`stroke: ${err.message || err}`);
+    logLine(`Could not connect the stroke: ${err.message || err}`);
     return;
   }
   markModelChanged();
@@ -90934,7 +90951,7 @@ function finishWireStroke(stroke) {
   setSelection([]);
   selectedNets = new Set();
   for (const net of nets) logLine(`net ${net.id}: ${net.terminals.map((t) => `${t.comp}.${t.term}`).join('  ')}`);
-  for (const link of shorts) logLine(`stroke: skipped ${link.from.comp}.${link.from.term}–${link.to.comp}.${link.to.term} (would short nets)`);
+  for (const link of shorts) logLine(`The stroke did not connect ${link.from.comp}.${link.from.term} and ${link.to.comp}.${link.to.term}, because this would short two nets.`);
 }
 
 /** World point of a wire source: a component terminal or a free point. */
@@ -91001,7 +91018,7 @@ function doWireClick(x, y, terminalHit) {
     if (wire.routeStyle === 'diagonal' && wireHit && diagonalWireHit(wireHit)) {
       const target = exactWireTargetAt({ x, y });
       if (target?.ambiguous) {
-        logLine('diagonal wire target is ambiguous — select one exact path');
+        logLine('The diagonal wire can end at more than one point. Select one wire first.');
         render();
         return;
       }
@@ -91083,7 +91100,7 @@ function startWireAt(w) {
     if (wire.routeStyle === 'diagonal' && diagonalWireHit(wireHit)) {
       const target = exactWireTargetAt(w);
       if (target?.ambiguous || !target || target.netId !== wireHit.net.id || target.pathIndex !== wireHit.branch) {
-        logLine('diagonal wire must start at one exact point on the selected wire');
+        logLine('A diagonal wire must start at one point on the selected wire.');
         return;
       }
       P = target.point;
@@ -91109,7 +91126,7 @@ function startWireAt(w) {
  *  another wire, or as an open-ended managed branch in empty space. */
 function commitWireAtCursor() {
   if (!wire || !wire.source) {
-    logLine('start a wire by clicking a terminal (or any point) first');
+    logLine('To start a wire, click a terminal or a point.');
     return;
   }
   const hit = nearestTerminal(cursor);
@@ -91140,7 +91157,7 @@ function commitWireAtCursor() {
     recordHistoryEntry(before, false);
     wire = newWireDraft();
     selectedNets = new Set();
-    logLine(`wire ${net.id}: open-ended route; len=${net.length()}`);
+    logLine(`Added a wire with an open end to net ${net.id}.`);
   } catch (err) {
     logLine(String(err.message || err));
   }
@@ -91173,7 +91190,7 @@ function connectWireToTerminal(dst, before = null) {
   recordHistoryEntry(start, false);
   wire = newWireDraft();
   selectedNets = new Set();
-  logLine(`wired into net ${net.id} at ${dst.refdes}.${dst.term}; len=${net.length()}`);
+  logLine(`Connected the wire to net ${net.id} at ${dst.refdes}.${dst.term}.`);
 }
 
 /** Join the draft wire into an existing net at the cursor's point on that net's
@@ -91193,11 +91210,11 @@ function joinWireToNet(wireHit, selectedTarget = null) {
   } else if (wire.routeStyle === 'diagonal' && diagonalWireHit(wireHit)) {
     targetIdentity = exactWireTargetAt(cursor);
     if (targetIdentity?.ambiguous) {
-      logLine('diagonal wire target is ambiguous — select one exact wire target');
+      logLine('The diagonal wire can end at more than one point. Select one wire first.');
       return;
     }
     if (!targetIdentity || targetIdentity.netId !== wireHit.net.id || targetIdentity.pathIndex !== wireHit.branch) {
-      logLine('diagonal wire target must be one exact point on the selected wire');
+      logLine('A diagonal wire must end at one point on the selected wire.');
       return;
     }
     P = targetIdentity.point;
@@ -92640,7 +92657,7 @@ function deleteAtPoint(world) {
     render();
     return true;
   }
-  logLine('DELETE: no component, label, or wire segment here');
+  logLine('There is no component, label, or wire segment here to delete.');
   return false;
 }
 
@@ -93499,7 +93516,7 @@ function finishCanvasMouseUp(ev) {
               activeById.set(f.net.id, activeNet);
             } catch (err) { logLine(err.message); }
           } else if (other?.ambiguous) {
-            logLine('wire endpoint target is ambiguous — no implicit crossing join');
+            logLine('The wire end is on a crossing, and wires that cross do not connect. Click one wire.');
           }
         }
       }
@@ -93867,7 +93884,7 @@ function onWireKey(key) {
   } else if (TERM_LETTERS.has(key)) {
     const comp = compUnderCursor() || selectedComp();
     if (!comp) {
-      logLine('click a terminal (or point the cursor at a component)');
+      logLine('Click a terminal, or put the cursor on a component.');
     } else if (!comp.terminalDefs.some((terminal) => terminal.name === key)) {
       logLine(`${comp.refdes} has no terminal "${key}" (${comp.terminalDefs.map((terminal) => terminal.name).join(',')})`);
     } else if (!wire.source) {
@@ -94031,7 +94048,7 @@ function railAtPointedPin(type) {
   }
   const ref = { comp: hit.refdes, term: hit.term };
   if (circuit.netOfTerminal(ref)) {
-    logLine(`${hit.refdes}.${hit.term} is already wired; ${key} adds a ${type} to an unconnected pin`);
+    logLine(`${hit.refdes}.${hit.term} is already connected. ${key} adds a ${type} only to a pin that is not connected.`);
     return;
   }
   const before = snapshot();
@@ -94340,7 +94357,7 @@ function onNormalKey(key, shiftKey = false) {
       setSelection([hit.refdes]);
       render();
     } else {
-      logLine(`${cursor.x},${cursor.y}: nothing here`);
+      logLine(`There is nothing at ${cursor.x},${cursor.y}.`);
     }
     return;
   }
@@ -94500,7 +94517,7 @@ function runLine(line) {
   // The history lives in the file, and the drawing here may be ahead of it:
   // the History window changes it in the file.
   if (/^history\s+\S/i.test(trimmed)) {
-    const message = 'History commands run from the CLI; in the editor, use the History window (:history)';
+    const message = 'The history commands work in the CLI. In the editor, use the History window (:history).';
     logLine(message);
     return message;
   }
@@ -94720,7 +94737,7 @@ function wrapSelectionInBox() {
   labelMode = null;
   setSelection([]);
   setLabelSelection([box.id]);
-  logLine(`placed ${box.shape || 'box'} around the selection from (${box.anchor.x},${box.anchor.y}) to (${box.end.x},${box.end.y})`);
+  logLine(`Added a ${box.shape || 'box'} around the selection.`);
   render();
   if (caption) inlineEditLabel(caption, { removeOnEmpty: true });
   return true;
@@ -94822,7 +94839,7 @@ function activateAlign() {
 
 function selectedTransform(action) {
   clearDiagnosticFocus();
-  if (hasWireDraft()) { logLine('finish or cancel the active wire before transforming'); return; }
+  if (hasWireDraft()) { logLine('Complete or cancel the wire before you turn or mirror objects.'); return; }
   if (!selectedComps().length && !selectedLabels().length && !selectedWires.size && !selectedWire && !selectedNets.size) {
     logLine('nothing selected to transform');
     return;
@@ -95895,7 +95912,7 @@ async function confirmNamedConnection(name, conflicts) {
   const target = port ? `port ${port.refdes}` : 'an existing named net';
   return confirmChoice({
     title: 'Connect named nets?',
-    message: `The name ${name} is already used by ${target}. Connect this net virtually to the existing name?${shortedPartsWarning(conflicts)}`,
+    message: `The name ${name} is already used by ${target}. Connect this net to the existing name by its name only?${shortedPartsWarning(conflicts)}`,
     confirmLabel: 'Connect',
     cancelLabel: 'Keep separate',
   });
@@ -95916,7 +95933,7 @@ function shortNetsAtPlacedSolder(comp) {
   const point = { x: comp.transform.x, y: comp.transform.y };
   try {
     const net = editor.circuit.shortNetsAt(point);
-    if (net) logLine(`solder joined nets at (${point.x},${point.y}) into ${net.name || net.id}`);
+    if (net) logLine(`Joined the nets at (${point.x},${point.y}) into ${net.name || net.id}.`);
     return false;
   } catch (err) {
     if (err.code !== 'net-name-choice') throw err;
@@ -95929,7 +95946,7 @@ function shortNetsAtPlacedSolder(comp) {
         const net = editor.circuit.shortNetsAt(point, { name });
         markModelChanged();
         playCommitFeedback(before);
-        logLine(`solder joined nets at (${point.x},${point.y}) into ${net?.name || net?.id}`);
+        logLine(`Joined the nets at (${point.x},${point.y}) into ${net?.name || net?.id}.`);
       },
       cancel() {
         if (editor.history.length === historyLength) {
@@ -95940,7 +95957,7 @@ function shortNetsAtPlacedSolder(comp) {
           editor.circuit.syncJunctionSolders();
         }
         markModelChanged();
-        logLine('solder canceled: no net name chosen');
+        logLine('Canceled the junction, because no net name was selected.');
       },
     });
     return true;
@@ -96003,7 +96020,7 @@ function askForNewNetNameWarning(startSnapshot) {
     cancel() {
       if (editor.history.length === historyLength) editor.history.pop();
       applyJson(startSnapshot);
-      logLine('connection canceled: no net name chosen');
+      logLine('Canceled the connection, because no net name was selected.');
     },
   });
   return true;
@@ -96040,7 +96057,7 @@ function askForNewReferenceShort(startSnapshot) {
     cancel() {
       if (editor.history.length === historyLength) editor.history.pop();
       applyJson(startSnapshot);
-      logLine(`connection canceled: ${conflict.name} stays off the ${conflict.railName} rail`);
+      logLine(`Canceled the connection. ${conflict.name} does not connect to the ${conflict.railName} rail.`);
     },
   });
   return true;
@@ -96068,7 +96085,7 @@ function openNetNameChoiceMenu() {
       try {
         choice.pick(name);
       } catch (err) {
-        logLine(`net name choice failed: ${err.message}`, 'error');
+        logLine(`Could not set the net name: ${err.message}`, 'error');
         choice.cancel();
       }
       render();
@@ -96754,7 +96771,7 @@ function build() {
   const view = el('div', { class: 'notes-view', tabindex: '0', 'aria-label': 'Notes' });
   const empty = el('p', { class: 'field-hint notes-empty', text: 'Double-click to write. The notes use Markdown, with $math$. @M1 refers to a part or a net. [[amp]] is a link to a design. ![[circuit]] adds a figure.' });
   const sourceMarks = el('div', { class: 'notes-source-marks', 'aria-hidden': 'true', hidden: true });
-  const source = el('textarea', { class: 'notes-source', 'aria-label': 'Notes (Markdown)', spellcheck: 'true', hidden: true, placeholder: 'Markdown: # headings, $math$, @M1 for a part or net, [[design]] for a link, a pasted picture' });
+  const source = el('textarea', { class: 'notes-source', 'aria-label': 'Notes (Markdown)', spellcheck: 'true', hidden: true, placeholder: 'Markdown. Use # for headings, $math$ for math, @M1 for a part or a net, and [[design]] for a link. You can paste pictures.' });
   const findInput = el('input', { type: 'search', class: 'notes-find-input', placeholder: 'Find in notes', 'aria-label': 'Find in notes', spellcheck: 'false' });
   const findCount = el('span', { class: 'notes-find-count', 'aria-live': 'polite' });
   const find = el('div', { class: 'notes-find', role: 'search', hidden: true }, [
@@ -97254,7 +97271,7 @@ function syncTutorial() {
  */
 async function openReportExample() {
   const [first] = reportExampleDesigns();
-  const message = 'Opened the report example, unsaved. Save (Ctrl/Cmd+S) keeps it in your workspace, with the integrator its report includes.';
+  const message = 'Opened the report example. It is not saved. To keep it and its integrator in your workspace, press Ctrl/Cmd+S.';
   if (!await openStateAsNewDesign(first.state, first.name, message)) return;
   // Opened over the Atlas (Learn is there too), it shows in the editor.
   leaveAtlasNow();
@@ -97303,7 +97320,7 @@ function startTutorial(tutorial) {
   }
   render();
   canvasEl.focus();
-  logLine(`Tutorial started (${tutorial.card}): follow the card at the bottom left, or close it any time.`, 'status');
+  logLine(`Started the tutorial (${tutorial.card}). Follow the card at the bottom left. You can close the card at any time.`, 'status');
 }
 
 /** Drop the tutorial's state; the card hides on the next render. The tutorial
@@ -97331,7 +97348,7 @@ function installOnboarding() {
     saveTips();
     hideTip();
     syncTipsButton();
-    logLine('tips off — turn them back on in Settings; Learn (?) lists them all', 'status');
+    logLine('Tips are off. To show them again, use Settings. Learn (?) shows all tips.', 'status');
   });
   // Hovering keeps a tip up while it is being read.
   tipCardEl?.addEventListener('mouseenter', () => window.clearTimeout(tipHideTimer));
@@ -97764,7 +97781,7 @@ function resultBlock(sources) {
   const host = el('div', { class: 'signal-flow-optimize-result' });
   if (!found) return host;
   host.append(
-    el('div', { class: 'signal-flow-optimize-heading', text: `${found.fractions ? 'Found, as fractions' : 'Found'}: ${found.feasible ? 'all limits met' : 'the best compromise, missing a limit'}` }),
+    el('div', { class: 'signal-flow-optimize-heading', text: `${found.fractions ? 'Result, as fractions' : 'Result'}: ${found.feasible ? 'all limits are met' : 'the best compromise, but a limit is not met'}` }),
     ...(found.fractions ? fractionsTable(found) : []),
     ...scoreRows(found, sources, ['Start', found.fractions ? 'Fractions' : 'Found']),
     el('div', { class: 'signal-flow-graph-actions' }, [
@@ -97777,7 +97794,7 @@ function resultBlock(sources) {
     host.append(el('p', { class: 'field-hint signal-flow-optimize-zeroed' }, [
       el('span', { text: 'Set to zero, all limits still met: ' }),
       ...found.zeroed.flatMap((name, i) => [...(i ? [el('span', { text: ', ' })] : []), math(symbolText(name))]),
-      el('span', { text: '. Apply fixes them at zero; set one to Free to bring it back.' }),
+      el('span', { text: '. Apply sets them to zero as fixed coefficients. To use one again, set it to Free.' }),
     ]));
   }
   if (found.sensitivity?.length) host.append(sensitivityBlock(found.sensitivity, found.specs, sources));
@@ -99645,7 +99662,7 @@ function openPlotExport(box) {
       el('thead', {}, [el('tr', {}, table.header.map((text) => el('th', { text })))]),
       el('tbody', {}, table.rows.slice(0, PREVIEW_ROWS).map((row) => el('tr', {}, row.map((v) => el('td', { text: number(v) }))))),
     ]));
-    status.textContent = `${table.rows.length} rows, ${table.header.length} columns. The numbers as the plot keeps them.`;
+    status.textContent = `${table.rows.length} rows, ${table.header.length} columns. The numbers are the same as in the plot.`;
   }
 
   save.addEventListener('click', async () => {
@@ -100676,7 +100693,7 @@ function namePlacedPorts(placed) {
     const canonical = componentNameIdentity(name);
     const label = editor.circuit.labelOf(part.refdes);
     if (canonical !== part.refdes && editor.circuit.components.has(canonical)) {
-      logLine(`the name ${name} is already in use: ${part.refdes} keeps its own`, 'error');
+      logLine(`The name ${name} is already in use. ${part.refdes} keeps its name.`, 'error');
     } else if (label) {
       renameLabelThroughModel(label, name);
     }
@@ -100911,7 +100928,7 @@ const PIN_RING = [
     run: (radial) => {
       const out = edit(() => addTerminalStubs(editor.circuit, [radial.refdes], { terms: [`${radial.refdes}.${radial.term}`] }));
       if (out?.stubs.length) logLine(`${out.stubs[0].ref}: stub labeled ${out.stubs[0].name}`);
-      else if (out) logLine(`${radial.refdes}.${radial.term}: a stub there would short`, 'error');
+      else if (out) logLine(`Cannot add a stub at ${radial.refdes}.${radial.term}, because it would make a short circuit.`, 'error');
     } },
   { ...pinPort('output', 'Port'), children: [pinPort('input', 'In'), pinPort('output', 'Out'), pinPort('inputoutput', 'In/out'), pinPort('port', 'Port')] },
   pinRail('vcm', 'VCM'),
@@ -101690,12 +101707,12 @@ function setDocument(win, doc) {
 async function swapWithEditor(win) {
   const shown = win.doc;
   if (!shown) {
-    if (win.pasted) logLine('A pasted picture is not a design: there is nothing to open in the editor.');
+    if (win.pasted) logLine('A pasted picture is not a design. The editor cannot open it.');
     return;
   }
   const path = editor.currentDocumentPath;
   if (!path) {
-    logLine('Save this design first, so the reference window can hold it when the two swap.', 'error');
+    logLine('Save this design first. Then the reference window can show it after the swap.', 'error');
     return;
   }
   if (path === shown.path) return;
@@ -103311,7 +103328,7 @@ function fillForm() {
     onFieldCommit(constant, save);
     const name = el('span', { class: 'signal-flow-source-name', text: source.name });
     // A quantizer's error source: E_{QZ1}, as math.
-    if (source.quantizer) { name.innerHTML = texToMathML(source.name); name.title = `${source.id}'s quantization error (its linear model: a gain of 1 plus this)`; }
+    if (source.quantizer) { name.innerHTML = texToMathML(source.name); name.title = `The quantization error of ${source.id}. Its linear model is a gain of 1 plus this error.`; }
     if (source.dither) { name.innerHTML = texToMathML(source.name); name.title = source.tone ? `${source.id}'s tone: as an input here; the simulations draw its sine` : `${source.id}'s dither: as an input here; the simulations draw its numbers`; }
     table.append(el('div', { class: 'signal-flow-source' }, [name, select, constant]));
   }
@@ -103429,7 +103446,7 @@ function runLocus() {
     const current = resolved()[name] ?? 1;
     const result = rootLocus(evaluate, { ks, current });
     if (!result) {
-      status.textContent = 'This result has no numeric poles (a delay, or a continuous input through a sampler).';
+      status.textContent = 'This result has no numeric poles. The cause is a delay, or a continuous input through a sampler.';
       locus = null;
     } else {
       locus = { plot: { ...locusPlot(result, { parameter: symbolText(name), label: entry.label, color: TRACE_COLORS[0] }), source: name } };
@@ -103540,7 +103557,7 @@ function renderLoop() {
     view.set(graphSpec({ ...data.phase, role: 'loop', markers }, detailed('phase', { role: 'loop', markers })));
   }
   body.append(el('div', { class: 'signal-flow-graph-actions' }, [
-    el('button', { type: 'button', text: 'Annotate', title: 'Put the loop gain\'s magnitude, its crossover and margin marked, on the drawing', disabled: !data.magnitude, onclick: () => placePlot(data.annotated, data.shown, { view: plotViews['loop-magnitude']?.zoom() }) }),
+    el('button', { type: 'button', text: 'Annotate', title: 'Put the magnitude of the loop gain on the drawing, with the crossover and the margin', disabled: !data.magnitude, onclick: () => placePlot(data.annotated, data.shown, { view: plotViews['loop-magnitude']?.zoom() }) }),
   ]));
 }
 
@@ -103586,7 +103603,7 @@ const SWING_TONE = '\u0000tone';
 
 function swingSection() {
   const source = el('select', { class: 'signal-flow-swing-source', 'aria-label': 'Source the sine drives', onchange: (ev) => { flow().swingInput = ev.target.value; markSettingsChanged(); } });
-  const frequency = el('input', { type: 'text', class: 'signal-flow-swing-frequency signal-flow-test-frequency', value: '', 'aria-label': 'Sine frequency, f/fs', title: 'The sine\'s frequency as f/fs (1/256, 0.004), made a whole number of cycles in the window; blank: inside the signal band set above' });
+  const frequency = el('input', { type: 'text', class: 'signal-flow-swing-frequency signal-flow-test-frequency', value: '', 'aria-label': 'Sine frequency, f/fs', title: 'The frequency of the sine wave as f/fs, for example 1/256 or 0.004. The editor adjusts it to a whole number of cycles. If empty, it is in the signal band above.' });
   onFieldCommit(frequency, (text) => { flow().swingFrequency = text.trim(); markSettingsChanged(); });
   return el('div', { class: 'signal-flow-swing', hidden: true }, [
     el('p', { class: 'field-hint', text: 'This simulates a sine wave into one source, with the coefficients above. It rounds at each quantizer (Schreier levels, full scale N - 1). It plots the peak of each net as the amplitude increases to overload.' }),
@@ -103916,7 +103933,7 @@ function pasteCoefficients() {
   const apply = () => {
     const { values, vectors } = parseCoefficientVectors(area.value, currentSymbols());
     const names = Object.keys(values);
-    if (!names.length) { logLine('Paste coefficients: no name = value found (a = [0.1 0.2], g = 0.004)', 'error'); return; }
+    if (!names.length) { logLine('The pasted text has no name = value lines, for example a = [0.1 0.2] or g = 0.004.', 'error'); return; }
     for (const name of names) {
       coefficients()[name] = values[name];
       delete links()[name];
@@ -104611,13 +104628,13 @@ async function updatePlots(boxes = null, { table = true } = {}) {
   const circuit = editor.circuit;
   boxes = (boxes || [...circuit.labels.values()]).filter(updatablePlot);
   if (!boxes.length) { logLine('No plots on the drawing to update.'); return; }
-  if (updating) { logLine('Plots are updating; Stop that first.', 'error'); return; }
+  if (updating) { logLine('The plots are updating. Click Stop first.', 'error'); return; }
   const job = { stopped: false, current: null, stop() { this.stopped = true; this.current?.stop(); } };
   updating = job;
   try {
     if (flow().spectrum?.on) runSpectrum();
     if (boxes.some((box) => box.plot.kind === 'swing')) {
-      logLine('Updating plots: sweeping the swing...');
+      logLine('Updating the plots. The swing sweep is in progress...');
       await runSwing();
     }
     if (circuit !== editor.circuit) return;
@@ -104778,7 +104795,7 @@ function renderResults() {
       if (shown.mixed) block.append(el('p', { class: 'field-hint', text: `${entry.inputName} is continuous. Its path stays in s (s = jω, z = e^jωT). A tone at f comes out at f, except for the images.` }));
       if (shown.zeros?.length) block.append(rootRow('Zeros', shown.zeros, 'z'));
       if (shown.poles?.length) block.append(rootRow(shown.mixed ? 'Poles of the sampled loop' : 'Poles', shown.poles, 'z'));
-      if (shown.poles?.some((p) => Math.hypot(p.re, p.im) > 1 + 1e-9)) block.append(el('p', { class: 'analysis-error', text: 'A pole is outside the unit circle: the loop is unstable at these values, whatever the magnitude shows.' }));
+      if (shown.poles?.some((p) => Math.hypot(p.re, p.im) > 1 + 1e-9)) block.append(el('p', { class: 'analysis-error', text: 'A pole is outside the unit circle. The loop is unstable at these values, also if the magnitude looks correct.' }));
       appendSqnr(block, entry, entry.value.at(valuesFor(entry.value, latest.variable)));
       appendTraceButton(block, entry);
       host.append(block);
@@ -104896,7 +104913,7 @@ function installSignalFlowUi() {
   ]);
   const output = el('select', { id: 'signal-flow-output', onchange: (ev) => { flow().output = ev.target.value; markSettingsChanged(); } });
   section = el('div', { id: 'analysis-signal-flow', class: 'signal-flow-section', hidden: true }, [
-    el('p', { class: 'analysis-intro', text: 'Pick the output and set each source to input, zero, or a constant. Derive gives each input\'s transfer function to the output.' }),
+    el('p', { class: 'analysis-intro', text: 'Select the output. Set each source to input, zero, or a constant. Derive gives the transfer function from each input to the output.' }),
     domainsGuide(),
     // One card for the signals: the output, then every source, row by row.
     el('fieldset', { class: 'analysis-approximations' }, [
@@ -104906,7 +104923,7 @@ function installSignalFlowUi() {
       el('p', { class: 'field-hint', text: 'A source is an input port, or a named wire that nothing drives. A constant has an effect only where it multiplies a signal. In other positions, it is zero.' }),
     ]),
     el('div', { class: 'signal-flow-issues', hidden: true }),
-    el('p', { class: 'analysis-stale signal-flow-stale', hidden: true, text: 'The diagram changed since these equations were derived.' }),
+    el('p', { class: 'analysis-stale signal-flow-stale', hidden: true, text: 'The diagram changed after the analysis derived these equations.' }),
     // The results first: what Derive found, then its plots.
     el('div', { class: 'signal-flow-results', 'aria-live': 'polite' }),
     // The signal band, one setting for every plot and spec: the response's
@@ -105906,7 +105923,7 @@ function annotate() {
   if (there) {
     setLabelSelection([there.id]);
     render();
-    logLine('The parts table is on the drawing already; it follows the sizes as they change.');
+    logLine('The parts table is already on the drawing. It changes when the sizes change.');
     return;
   }
   const box = commit(() => addPartsTable(editor.circuit, { parts: listed }));
@@ -106456,7 +106473,7 @@ function announce(text) {
 
 function noteActionPrevented(error) {
   const detail = error?.message || String(error || 'the requested change was rejected');
-  logLine(`action prevented: ${detail}`, 'status');
+  logLine(`Cannot do this: ${detail}`, 'status');
 }
 
 function renderStatus() {
@@ -107872,7 +107889,7 @@ function annotate() {
   if (legend.length) alignLabelColumn(legend.map((label) => label.id), { left: Math.min(...legend.map((l) => l.bbox().x)), top: Math.min(...legend.map((l) => l.bbox().y)), gap: 0 });
   setSelection([]);
   setLabelSelection([placed.box.id]);
-  logLine('placed the sweep on the drawing; drag to move it, its corners to resize');
+  logLine('Added the sweep to the drawing. Drag it to move it. Drag its corners to change its size.');
   render();
 }
 
@@ -108505,7 +108522,7 @@ function readSizing() {
     calc().values[name] = text;
     read.push(name);
   }
-  if (!read.length) { logLine('the sizing table has no number for these capacitors', 'error'); return; }
+  if (!read.length) { logLine('The sizing table has no values for these capacitors.', 'error'); return; }
   changed();
   runCalculator();
   logLine(`read ${read.join(', ')} from the sizing table`);
@@ -108708,7 +108725,7 @@ function installSwitchedCapUi() {
   const select = (id, key) => el('select', { id, onchange: (ev) => { settings()[key] = ev.target.value; changed(); } });
   const row = (label, id, control) => el('div', { class: 'signal-flow-source' }, [el('label', { for: id, class: 'signal-flow-source-name', text: label }), control]);
   section = el('div', { id: 'analysis-switched-cap', class: 'signal-flow-section sc-section', hidden: true }, [
-    el('p', { class: 'analysis-intro', text: 'Derive gives the exact H(z) from the timing diagram\'s phases, and the kT/C noise when asked.' }),
+    el('p', { class: 'analysis-intro', text: 'Derive gives the exact H(z) from the phases of the timing diagram. It also gives the kT/C noise if you tick it.' }),
     el('fieldset', { class: 'analysis-approximations' }, [
       el('legend', { text: 'Signals' }),
       row('Input', 'sc-input', select('sc-input', 'input')),
@@ -108723,7 +108740,7 @@ function installSwitchedCapUi() {
       el('p', { class: 'field-hint', text: 'Every slot: the input at the end of each phase, which can change during the period. The result is H(w), with w one slot of the timing diagram. If the circuit samples at several phases, the result is an average, with notches at multiples of the clock.' }),
     ]),
     el('fieldset', { class: 'analysis-approximations' }, [el('legend', { text: 'Phases' }), el('div', { class: 'sc-phases' })]),
-    el('p', { class: 'analysis-stale sc-stale', hidden: true, text: 'The circuit changed since this was derived.' }),
+    el('p', { class: 'analysis-stale sc-stale', hidden: true, text: 'The circuit changed after the analysis derived this result.' }),
     el('div', { class: 'sc-results', 'aria-live': 'polite' }),
     el('fieldset', { class: 'analysis-approximations sc-noise' }, [
       el('legend', { text: 'Noise' }),
@@ -108874,7 +108891,7 @@ function setSymmetryAxis(operation, pin = null) {
   noteTip('symmetry-axis');
   if (pin) {
     axis = { operation, pin: { ...pin } };
-    logLine(`symmetry axis at ${symmetryAxisLabel()} · k releases`);
+    logLine(`Symmetry axis at ${symmetryAxisLabel()}. Press k to remove it.`);
     render();
     return true;
   }
@@ -108891,7 +108908,7 @@ function setSymmetryAxis(operation, pin = null) {
   // On a grid or half-grid line: a grid point's mirror image is on the grid.
   const half = GRID / 2;
   axis = { operation, pin: { x: Math.round(center.x / half) * half, y: Math.round(center.y / half) * half } };
-  logLine(`symmetry axis at ${symmetryAxisLabel()}: what is drawn on one side is drawn on the other · k turns it, then releases it`);
+  logLine(`Symmetry axis at ${symmetryAxisLabel()}. Items drawn on one side are also drawn on the other side. Press k to turn the axis, and again to remove it.`);
   render();
   return true;
 }
@@ -110023,7 +110040,7 @@ function setRouteMode(next, announce = true) {
   const select = ['routing-mode', 'route-mode', 'route-mode-select', 'route-choice']
     .map((id) => document.getElementById(id)).find((el) => el?.tagName === 'SELECT');
   syncWireButtonRouteMode(announce);
-  if (announce) logLine(`route mode: ${wanted}${hasWireDraft() ? ' (active wire draft updated)' : ''}`);
+  if (announce) logLine(`Route mode: ${wanted}.${hasWireDraft() ? ' The current wire changed too.' : ''}`);
   render();
 }
 

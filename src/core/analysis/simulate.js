@@ -279,7 +279,7 @@ export function prepareSimulation(circuit, options = {}) {
         const dac = { component, out: signal.key, n: base.n, A: base.A.map((row, r) => row.map((_, c) => base.A[c][r])), offset: m };
         for (const term of split.terms) {
           const model = realize(term.num, split.den);
-          if (model.D || !base.n) throw new Error(`${component.refdes}: impulses would reach its output; a DAC block needs a pulse such as (1 - exp(-s*T))/s`);
+          if (model.D || !base.n) throw new Error(`${component.refdes}: impulses would reach its output. A DAC block needs a pulse, for example (1 - exp(-s*T))/s.`);
           terms.push({ dac, input: input.key, delay: term.delay, B: model.C });
         }
         dacs.push(dac);
@@ -313,7 +313,7 @@ export function prepareSimulation(circuit, options = {}) {
       if (source) {
         const tone = tones.find((t) => t.key === signal.key);
         if (tone) { Hc[i][tone.s] = 1; continue; }
-        if (source.dither) throw new Error(`the dither on ${signal.display} feeds continuous signals: it draws a value a sample, so wire it into a sum after the sampler, not through a sampler of its own`);
+        if (source.dither) throw new Error(`the dither on ${signal.display} goes into continuous signals. The dither gives one value for each sample. Connect it to a sum after the sampler, not through a separate sampler.`);
         if (source.driven) Hc[i][OSC_S] = 1;
         else Hc[i][ONE] = source.constant;
         continue;

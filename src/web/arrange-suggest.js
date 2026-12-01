@@ -112,7 +112,7 @@ async function look() {
       refs: best.refs,
       candidate,
       preview,
-      text: `${names(best.refs)} make a ${cell.name.replace(/^(N|P)MOS /, '')}: like ${names(candidate.parts)} in ${candidate.source.current ? 'this design' : candidate.source.name}`,
+      text: `${names(best.refs)} make a ${cell.name.replace(/^(N|P)MOS /, '')}. Arrange them like ${names(candidate.parts)} in ${candidate.source.current ? 'this design' : candidate.source.name}`,
     };
     render();
     return;
@@ -157,7 +157,7 @@ export function dismissArrangeSuggestion() {
 /** The status bar's line for the suggestion standing, or null. */
 export function arrangeSuggestionHint() {
   const standing = arrangeSuggestion();
-  return standing ? `SUGGESTION: ${standing.text} · Tab draws it · Esc lets it go` : null;
+  return standing ? `SUGGESTION: ${standing.text} · Tab to arrange · Esc to ignore` : null;
 }
 
 /** A fresh layer in a newly built canvas, under the editor overlay. */

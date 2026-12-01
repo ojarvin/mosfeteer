@@ -227,7 +227,7 @@ async function runExport({ dir, name, formats, grid = false, dark = false, sketc
 /** Browser-only: the PDF from the browser's print dialog, where Save as PDF
  *  writes it (print-pdf.js). */
 async function printPdf(html, name) {
-  logLine(`Printing ${name}.pdf: choose Save as PDF in the print dialog.`);
+  logLine(`To make ${name}.pdf, choose Save as PDF in the print dialog.`);
   try {
     await printHtml(html, { name });
   } catch (err) {

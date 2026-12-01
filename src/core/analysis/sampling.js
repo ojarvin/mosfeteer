@@ -63,7 +63,7 @@ export function samplePath({ den, terms }, T) {
   const lead = den[den.length - 1];
   const d = den.map((v) => v / lead);
   const n = d.length - 1;
-  if (n < 1) throw new Error('impulses reach the sampler: the path from the sampled signal needs a pulse (a DAC such as (1 - exp(-s*T))/s)');
+  if (n < 1) throw new Error('Impulses reach the sampler. The path from the sampled signal needs a pulse, for example a DAC such as (1 - exp(-s*T))/s.');
   // Companion form of 1/D: x' = A x + B u, the state the derivatives of y.
   const A = Array.from({ length: n }, (_, i) => Array.from({ length: n }, (_, j) => (i < n - 1 ? (j === i + 1 ? 1 : 0) : -d[j])));
   const Bcol = Array.from({ length: n }, (_, i) => [i === n - 1 ? 1 : 0]);
@@ -82,7 +82,7 @@ export function samplePath({ den, terms }, T) {
   const num = [];
   for (const { delay, num: c } of terms) {
     if (delay < -1e-12) throw new Error('a path runs ahead of its input (a negative delay) and cannot be sampled');
-    if (c.length > n || (c.length === n + 1 && Math.abs(c[n]) > 0)) throw new Error('impulses reach the sampler: the path from the sampled signal needs a pulse (a DAC such as (1 - exp(-s*T))/s)');
+    if (c.length > n || (c.length === n + 1 && Math.abs(c[n]) > 0)) throw new Error('Impulses reach the sampler. The path from the sampled signal needs a pulse, for example a DAC such as (1 - exp(-s*T))/s.');
     const k = Math.floor(delay / T + 1e-9);
     const start = k + 1;
     const delta = Math.min(T, Math.max(0, start * T - delay));

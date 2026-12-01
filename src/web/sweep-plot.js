@@ -553,7 +553,7 @@ function annotate() {
   if (legend.length) alignLabelColumn(legend.map((label) => label.id), { left: Math.min(...legend.map((l) => l.bbox().x)), top: Math.min(...legend.map((l) => l.bbox().y)), gap: 0 });
   setSelection([]);
   setLabelSelection([placed.box.id]);
-  logLine('placed the sweep on the drawing; drag to move it, its corners to resize');
+  logLine('Added the sweep to the drawing. Drag it to move it. Drag its corners to change its size.');
   render();
 }
 

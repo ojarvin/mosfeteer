@@ -290,7 +290,7 @@ function fillForm() {
     onFieldCommit(constant, save);
     const name = el('span', { class: 'signal-flow-source-name', text: source.name });
     // A quantizer's error source: E_{QZ1}, as math.
-    if (source.quantizer) { name.innerHTML = texToMathML(source.name); name.title = `${source.id}'s quantization error (its linear model: a gain of 1 plus this)`; }
+    if (source.quantizer) { name.innerHTML = texToMathML(source.name); name.title = `The quantization error of ${source.id}. Its linear model is a gain of 1 plus this error.`; }
     if (source.dither) { name.innerHTML = texToMathML(source.name); name.title = source.tone ? `${source.id}'s tone: as an input here; the simulations draw its sine` : `${source.id}'s dither: as an input here; the simulations draw its numbers`; }
     table.append(el('div', { class: 'signal-flow-source' }, [name, select, constant]));
   }
@@ -408,7 +408,7 @@ function runLocus() {
     const current = resolved()[name] ?? 1;
     const result = rootLocus(evaluate, { ks, current });
     if (!result) {
-      status.textContent = 'This result has no numeric poles (a delay, or a continuous input through a sampler).';
+      status.textContent = 'This result has no numeric poles. The cause is a delay, or a continuous input through a sampler.';
       locus = null;
     } else {
       locus = { plot: { ...locusPlot(result, { parameter: symbolText(name), label: entry.label, color: TRACE_COLORS[0] }), source: name } };
@@ -519,7 +519,7 @@ function renderLoop() {
     view.set(graphSpec({ ...data.phase, role: 'loop', markers }, detailed('phase', { role: 'loop', markers })));
   }
   body.append(el('div', { class: 'signal-flow-graph-actions' }, [
-    el('button', { type: 'button', text: 'Annotate', title: 'Put the loop gain\'s magnitude, its crossover and margin marked, on the drawing', disabled: !data.magnitude, onclick: () => placePlot(data.annotated, data.shown, { view: plotViews['loop-magnitude']?.zoom() }) }),
+    el('button', { type: 'button', text: 'Annotate', title: 'Put the magnitude of the loop gain on the drawing, with the crossover and the margin', disabled: !data.magnitude, onclick: () => placePlot(data.annotated, data.shown, { view: plotViews['loop-magnitude']?.zoom() }) }),
   ]));
 }
 
@@ -565,7 +565,7 @@ const SWING_TONE = '\u0000tone';
 
 function swingSection() {
   const source = el('select', { class: 'signal-flow-swing-source', 'aria-label': 'Source the sine drives', onchange: (ev) => { flow().swingInput = ev.target.value; markSettingsChanged(); } });
-  const frequency = el('input', { type: 'text', class: 'signal-flow-swing-frequency signal-flow-test-frequency', value: '', 'aria-label': 'Sine frequency, f/fs', title: 'The sine\'s frequency as f/fs (1/256, 0.004), made a whole number of cycles in the window; blank: inside the signal band set above' });
+  const frequency = el('input', { type: 'text', class: 'signal-flow-swing-frequency signal-flow-test-frequency', value: '', 'aria-label': 'Sine frequency, f/fs', title: 'The frequency of the sine wave as f/fs, for example 1/256 or 0.004. The editor adjusts it to a whole number of cycles. If empty, it is in the signal band above.' });
   onFieldCommit(frequency, (text) => { flow().swingFrequency = text.trim(); markSettingsChanged(); });
   return el('div', { class: 'signal-flow-swing', hidden: true }, [
     el('p', { class: 'field-hint', text: 'This simulates a sine wave into one source, with the coefficients above. It rounds at each quantizer (Schreier levels, full scale N - 1). It plots the peak of each net as the amplitude increases to overload.' }),
@@ -895,7 +895,7 @@ function pasteCoefficients() {
   const apply = () => {
     const { values, vectors } = parseCoefficientVectors(area.value, currentSymbols());
     const names = Object.keys(values);
-    if (!names.length) { logLine('Paste coefficients: no name = value found (a = [0.1 0.2], g = 0.004)', 'error'); return; }
+    if (!names.length) { logLine('The pasted text has no name = value lines, for example a = [0.1 0.2] or g = 0.004.', 'error'); return; }
     for (const name of names) {
       coefficients()[name] = values[name];
       delete links()[name];
@@ -1590,13 +1590,13 @@ async function updatePlots(boxes = null, { table = true } = {}) {
   const circuit = editor.circuit;
   boxes = (boxes || [...circuit.labels.values()]).filter(updatablePlot);
   if (!boxes.length) { logLine('No plots on the drawing to update.'); return; }
-  if (updating) { logLine('Plots are updating; Stop that first.', 'error'); return; }
+  if (updating) { logLine('The plots are updating. Click Stop first.', 'error'); return; }
   const job = { stopped: false, current: null, stop() { this.stopped = true; this.current?.stop(); } };
   updating = job;
   try {
     if (flow().spectrum?.on) runSpectrum();
     if (boxes.some((box) => box.plot.kind === 'swing')) {
-      logLine('Updating plots: sweeping the swing...');
+      logLine('Updating the plots. The swing sweep is in progress...');
       await runSwing();
     }
     if (circuit !== editor.circuit) return;
@@ -1757,7 +1757,7 @@ function renderResults() {
       if (shown.mixed) block.append(el('p', { class: 'field-hint', text: `${entry.inputName} is continuous. Its path stays in s (s = jω, z = e^jωT). A tone at f comes out at f, except for the images.` }));
       if (shown.zeros?.length) block.append(rootRow('Zeros', shown.zeros, 'z'));
       if (shown.poles?.length) block.append(rootRow(shown.mixed ? 'Poles of the sampled loop' : 'Poles', shown.poles, 'z'));
-      if (shown.poles?.some((p) => Math.hypot(p.re, p.im) > 1 + 1e-9)) block.append(el('p', { class: 'analysis-error', text: 'A pole is outside the unit circle: the loop is unstable at these values, whatever the magnitude shows.' }));
+      if (shown.poles?.some((p) => Math.hypot(p.re, p.im) > 1 + 1e-9)) block.append(el('p', { class: 'analysis-error', text: 'A pole is outside the unit circle. The loop is unstable at these values, also if the magnitude looks correct.' }));
       appendSqnr(block, entry, entry.value.at(valuesFor(entry.value, latest.variable)));
       appendTraceButton(block, entry);
       host.append(block);
@@ -1875,7 +1875,7 @@ export function installSignalFlowUi() {
   ]);
   const output = el('select', { id: 'signal-flow-output', onchange: (ev) => { flow().output = ev.target.value; markSettingsChanged(); } });
   section = el('div', { id: 'analysis-signal-flow', class: 'signal-flow-section', hidden: true }, [
-    el('p', { class: 'analysis-intro', text: 'Pick the output and set each source to input, zero, or a constant. Derive gives each input\'s transfer function to the output.' }),
+    el('p', { class: 'analysis-intro', text: 'Select the output. Set each source to input, zero, or a constant. Derive gives the transfer function from each input to the output.' }),
     domainsGuide(),
     // One card for the signals: the output, then every source, row by row.
     el('fieldset', { class: 'analysis-approximations' }, [
@@ -1885,7 +1885,7 @@ export function installSignalFlowUi() {
       el('p', { class: 'field-hint', text: 'A source is an input port, or a named wire that nothing drives. A constant has an effect only where it multiplies a signal. In other positions, it is zero.' }),
     ]),
     el('div', { class: 'signal-flow-issues', hidden: true }),
-    el('p', { class: 'analysis-stale signal-flow-stale', hidden: true, text: 'The diagram changed since these equations were derived.' }),
+    el('p', { class: 'analysis-stale signal-flow-stale', hidden: true, text: 'The diagram changed after the analysis derived these equations.' }),
     // The results first: what Derive found, then its plots.
     el('div', { class: 'signal-flow-results', 'aria-live': 'polite' }),
     // The signal band, one setting for every plot and spec: the response's

@@ -312,7 +312,7 @@ export function renderCheckSummary() {
         apply.setAttribute('aria-label', `${fix.label}: ${spoken}`);
         apply.addEventListener('click', () => {
           const changed = commit(() => fix.apply(editor.circuit));
-          if (!changed) logLine(`${fix.label.toLowerCase()} found no better place; this one needs a hand`);
+          if (!changed) logLine(`${fix.label} found no better position. Move this item yourself.`);
           runCheck();
           render();
         });

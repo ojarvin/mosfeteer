@@ -223,7 +223,7 @@ export function parseTransferFunction(text, variable = 's') {
       if (powers !== variable && !(variable === 'z' && powers === 'z^-1')) throw new Error(`'Variable', '${value}' does not fit an H(${variable}) block`);
       inverse = powers === 'z^-1';
     } else if (key === 'inputdelay' || key === 'iodelay') {
-      if (variable !== 's') throw new Error(`'InputDelay' is for H(s) blocks; in z a delay is z^-1`);
+      if (variable !== 's') throw new Error(`'InputDelay' is only for H(s) blocks. In z, a delay is z^-1.`);
       delay = delayValue(parseExpression(value), value);
     } else {
       throw new Error(`unknown option '${option[1]}' ('Variable', or 'InputDelay' in s)`);

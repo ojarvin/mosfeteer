@@ -83,7 +83,7 @@ export function poleTimeConstants(pipeline, ops, s, { pairs: wantPairs = true } 
     resistance: resistance(index),
   }));
   const open = named.find((cap) => !cap.resistance);
-  if (open) return { ok: false, error: `${open.component} sees no resistance with the other capacitors open: a pole at the origin, or a node it alone holds` };
+  if (open) return { ok: false, error: `${open.component} has no resistance when the other capacitors are open. The cause is a pole at the origin, or a node that only this capacitor holds.` };
   // A capacitor across a source (a gate driven straight from the input)
   // sees no resistance: its time constant is zero, and it adds nothing to
   // any coefficient. Shorting it again would only short the source.

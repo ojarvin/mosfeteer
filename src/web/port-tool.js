@@ -77,7 +77,7 @@ function namePlacedPorts(placed) {
     const canonical = componentNameIdentity(name);
     const label = editor.circuit.labelOf(part.refdes);
     if (canonical !== part.refdes && editor.circuit.components.has(canonical)) {
-      logLine(`the name ${name} is already in use: ${part.refdes} keeps its own`, 'error');
+      logLine(`The name ${name} is already in use. ${part.refdes} keeps its name.`, 'error');
     } else if (label) {
       renameLabelThroughModel(label, name);
     }

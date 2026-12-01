@@ -917,7 +917,7 @@ function timingDiagram(circuit, { bits: given = {}, fromBeats = false, slot = nu
   const phases = timingPhases(circuit, { add, remove: remove.map((name) => timingPhaseNamed(current, name).source) });
   if (!phases.length) {
     if (remove.length && removeTimingDiagram(circuit, { drawing: draw })) return draw ? [] : { missing: [] };
-    throw new Error('nothing to draw yet: no switch has a phase (label switches with the signal that controls them), and the diagram has no signals (timing --add CLK)');
+    throw new Error('there is nothing to draw. No switch has a phase, and the diagram has no signals. Give the switches the names of their clock signals, or add a signal (timing --add CLK).');
   }
   const named = (name) => {
     const phase = timingPhaseNamed(phases, name);
@@ -928,8 +928,8 @@ function timingDiagram(circuit, { bits: given = {}, fromBeats = false, slot = nu
   for (const [name, text] of Object.entries(given)) {
     const phase = named(name);
     const wave = parseTimingWave(text);
-    if (wave.values && !phase.signal) throw new Error(`${plainTexText(phase.source)} is a switch phase: its row is digital (1 and 0); an analog row is a signal of the diagram's own (timing --add)`);
-    if (wave.bus && !phase.signal) throw new Error(`${plainTexText(phase.source)} is a switch phase: its row is digital (1 and 0); a bus row is a signal of the diagram's own (timing --add)`);
+    if (wave.values && !phase.signal) throw new Error(`${plainTexText(phase.source)} is a switch phase, and its row is digital (1 and 0). For an analog row, add a signal (timing --add).`);
+    if (wave.bus && !phase.signal) throw new Error(`${plainTexText(phase.source)} is a switch phase, and its row is digital (1 and 0). For a bus row, add a signal (timing --add).`);
     typed.set(phase.key, wave);
   }
   // A bus row's words, added to those it has (an empty one is taken away).
@@ -1013,7 +1013,7 @@ function timingDiagram(circuit, { bits: given = {}, fromBeats = false, slot = nu
     if (index < 0 || !layout.missing.some((m) => m.kind === kind && m.index === index)) continue;
     const ends = kind === 'mark' ? [item] : [item.from, item.to];
     const gone = ends.find((ref) => !edgeOf(ref));
-    if (gone) throw new Error(`${describe(gone)} has no edge (an edge is where a row changes level; the one at the end of the last slot is slot ${columns.at(-1).at + 1})`);
+    if (gone) throw new Error(`${describe(gone)} has no edge. An edge is where a row changes level. The edge at the end of the last slot is slot ${columns.at(-1).at + 1}.`);
     throw new Error(kind === 'arrow' ? 'an arrow runs between two different edges' : 'a span runs between edges at two different times');
   }
 

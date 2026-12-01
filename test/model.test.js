@@ -1367,7 +1367,7 @@ test('wire target identity selects the intended diagonal net and rejects ambigui
   const c = new Circuit();
   const a = c.createWireNet({ allowDiagonal: true, branches: [[{ x: 0, y: 0 }, { x: 400, y: 400 }]] });
   const b = c.createWireNet({ allowDiagonal: true, branches: [[{ x: 0, y: 0 }, { x: 400, y: 400 }]] });
-  assert.throws(() => c.wirePointTo({ x: 0, y: 400 }, { x: 200, y: 200 }, [], null, { routeStyle: 'diagonal' }), /ambiguous wire target/);
+  assert.throws(() => c.wirePointTo({ x: 0, y: 400 }, { x: 200, y: 200 }, [], null, { routeStyle: 'diagonal' }), /can end at more than one point/);
   assert.throws(() => c.wirePointTo(
     { x: 0, y: 400 }, { x: 200, y: 200 }, [], null,
     { target: { netId: b.id, pathIndex: 0, segmentIndex: 1, point: { x: 160, y: 200 } } },

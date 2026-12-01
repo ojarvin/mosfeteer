@@ -164,7 +164,7 @@ async function replaceAll() {
   // Equal names are one electrical connection: say so before making one.
   if (preview.joins.length && !await confirmChoice({
     title: 'Join nets by name?',
-    message: `After this replace, nets that are now apart share the name ${preview.joins.join(', ')}, which connects them.`,
+    message: `After this replace, separate nets have the same name ${preview.joins.join(', ')}. This connects them.`,
     confirmLabel: 'Replace and join',
   })) return;
   let result = null;

@@ -1080,8 +1080,8 @@ function eliminateSignals(A, B, outputIndex, ops, variable) {
   const readers = Array.from({ length: n }, () => new Set());
   G.forEach((row, y) => { for (const x of row.keys()) readers[x].add(y); });
   const alive = new Set(Array.from({ length: n }, (_, i) => i));
-  const budgetOut = () => ({ ok: false, code: 'budget', error: 'the diagram is too large to solve symbolically within the work limit: give some coefficients numbers, or split the diagram' });
-  const singular = { ok: false, code: 'singular', error: 'the diagram has no unique solution: a loop with a gain of exactly 1 (check the signs at the sums)' };
+  const budgetOut = () => ({ ok: false, code: 'budget', error: 'the diagram is too large to solve symbolically within the work limit. Give numbers to some coefficients, or split the diagram.' });
+  const singular = { ok: false, code: 'singular', error: 'the diagram has no unique solution, because a loop has a gain of exactly 1. Check the signs at the sums.' };
   const exhausted = (value) => value?.budgetExceeded === true;
   // v = (sum G x + S u) / (1 - loop).
   const fold = (v) => {

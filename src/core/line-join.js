@@ -92,7 +92,7 @@ export function joinLineAnnotations(circuit, ids) {
   const lines = [...new Set(ids)].map((id) => circuit.labels.get(id)).filter((label) => label?.kind === 'line');
   if (lines.length < 2) throw new Error('select two or more line annotations to join');
   const points = joinPolylines(lines.map((line) => line.points));
-  if (!points) throw new Error('these lines do not make one continuous line: they must meet end to end or share a stretch, without branching');
+  if (!points) throw new Error('these lines do not make one continuous line. They must touch at their ends or have a common segment, without branches.');
   const [kept, ...rest] = lines;
   kept.points = points;
   kept.anchor = { ...points[0] };

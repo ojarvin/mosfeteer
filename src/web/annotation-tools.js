@@ -166,7 +166,7 @@ export function askAnnotationText() {
  *  then each click on a wire places the next. Esc leaves the tool; Enter on an empty field names each
  *  wire after it is clicked, as before. */
 export function askNetLabelNames() {
-  promptText({ title: 'Net label', placeholder: 'name(s): CLK DOUT[3:0] A,B … Enter alone: name each after placing' }).then((text) => {
+  promptText({ title: 'Net label', placeholder: 'Names, for example CLK DOUT[3:0] A,B. Or press Enter to name each label later.' }).then((text) => {
     if (editor.labelMode !== 'net') return;
     if (text === null) {
       activateSelect();
@@ -200,7 +200,7 @@ export function placeTableAt(world) {
   commit(() => { label = addTable(editor.circuit, { at: point }); });
   setSelection([]);
   setLabelSelection([label.id]);
-  logLine(`placed table ${label.figure.id} @ (${point.x},${point.y})`);
+  logLine(`Added table ${label.figure.id}.`);
   render();
   inlineEditLabel(label);
 }
@@ -231,7 +231,7 @@ export function commitLineAnnotation(includeCursor = true) {
   if (!annotation) return false; // rejected (too short); keep drafting
   setSelection([]);
   setLabelSelection([annotation.id]);
-  logLine(`placed line annotation with ${points.length} points`);
+  logLine(`Added a line with ${points.length} points.`);
   editor.annotationPoints = [];
   editor.lastLineClick = null;
   // Like every tool, the line tool stays armed until Esc.
@@ -298,7 +298,7 @@ export function placeShapeAnnotation(world, endOverride = null) {
   // The box tool picks what to box by selection: a box placed leaves none,
   // so the next one starts afresh.
   setLabelSelection(editor.labelMode === 'box' ? [] : [annotation.id]);
-  logLine(`placed ${editor.labelMode === 'box' && editor.boxShape ? editor.boxShape : editor.labelMode} from (${editor.annotationStart.x},${editor.annotationStart.y}) to (${end.x},${end.y})`);
+  logLine(`Added a ${editor.labelMode === 'box' && editor.boxShape ? editor.boxShape : editor.labelMode}.`);
   editor.annotationStart = null;
   render();
   inlineEditLabel(annotationLabel, { removeOnEmpty: true });
@@ -345,7 +345,7 @@ export function highlightNetAt(world) {
     });
     noteTip('net-highlight');
   } catch (err) {
-    logLine(`HIGHLIGHT: ${err.message}`, 'error');
+    logLine(`Could not highlight the net: ${err.message}`, 'error');
     return false;
   }
   const name = net.name || net.id;
@@ -435,7 +435,7 @@ async function pasteNetLabelAt(world, name) {
     return false;
   }
   if (target.ambiguous) {
-    logLine('NET LABEL: wire crossing is ambiguous — select/highlight one net first');
+    logLine('Two nets cross here. Select or highlight one net first, then add the net label.');
     return false;
   }
   const { net, point } = target;
@@ -490,7 +490,7 @@ export function placeNetLabelAt(world, placement = null) {
     return false;
   }
   if (target.ambiguous) {
-    logLine('NET LABEL: wire crossing is ambiguous — select/highlight one net first');
+    logLine('Two nets cross here. Select or highlight one net first, then add the net label.');
     return false;
   }
   const net = target.net;
@@ -513,7 +513,7 @@ export function placeNetLabelAt(world, placement = null) {
       commit(() => { label = editor.circuit.addNetLabel(net.id, { anchor: point, ...look }); });
     }
   } catch (err) {
-    logLine(`NET LABEL: ${err.message}`, 'error');
+    logLine(`Could not add the net label: ${err.message}`, 'error');
     return false;
   }
   setSelection([]);

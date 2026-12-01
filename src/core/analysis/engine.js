@@ -509,7 +509,7 @@ const LOOP_GAIN_OPERATIONS = 400000;
  */
 function analyzeTimeConstants(circuit, pipelineOptions, options, rawOptions = {}) {
   const ops = createRationalOps({ variable: 's', maxOperations: rawOptions.timeConstantOperations || TIME_CONSTANT_OPERATIONS });
-  const tooLarge = { ok: false, error: 'the time constants are too large to solve exactly; simplify the model (r_o -> infinity on bias devices, fewer capacitances)' };
+  const tooLarge = { ok: false, error: 'the time constants are too large to solve exactly. Simplify the model (r_o -> infinity on bias devices, fewer capacitances).' };
   try {
     const s = ops.s();
     const model = buildExactAnalysisPipeline(circuit, {
@@ -577,7 +577,7 @@ const TIME_CONSTANT_OPERATIONS = 400000;
  *  v(drive), the drive net driven and every input at zero. */
 function brokenLoopReport(target, pipelineOptions, ops, options, approximationOptions) {
   const at = target.label;
-  const tooLarge = () => ({ ok: false, at, tooLarge: true, error: `the loop gain at ${at} is too large to solve exactly; simplify the model (r_o -> infinity on bias devices, fewer capacitances)` });
+  const tooLarge = () => ({ ok: false, at, tooLarge: true, error: `the loop gain at ${at} is too large to solve exactly. Simplify the model (r_o -> infinity on bias devices, fewer capacitances).` });
   const model = buildExactAnalysisPipeline(target.circuit, { ...pipelineOptions, millerApproximation: false });
   if (!model.ok) {
     if (/budget/i.test(model.error || '')) return tooLarge();
@@ -617,7 +617,7 @@ function elementLoopReport(circuit, pipeline, pipelineOptions, element, ops, opt
   if (!loopPipeline.ok) return { ok: false, element, error: loopPipeline.error, tooLarge: /budget/i.test(loopPipeline.error || '') };
   const result = returnRatio(loopPipeline, element, ops);
   if (!result.ok) return { ok: false, element, error: result.error, tooLarge: /budget/i.test(result.error || '') };
-  const tooLarge = () => ({ ok: false, element, tooLarge: true, error: `the loop gain at ${element} is too large to solve exactly; simplify the model (r_o -> infinity on bias devices, fewer capacitances) or break the loop at a smaller part of it` });
+  const tooLarge = () => ({ ok: false, element, tooLarge: true, error: `the loop gain at ${element} is too large to solve exactly. Simplify the model (r_o -> infinity on bias devices, fewer capacitances), or break the loop at a smaller part of it.` });
   if (ops.budget?.exceeded) return tooLarge();
   // No loop through it: its return ratio is exactly zero.
   if (ops.isZero(result.loop ?? result.beta)) return { ok: false, element, error: `${element} is in no feedback loop: its return ratio is zero` };

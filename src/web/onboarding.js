@@ -205,7 +205,7 @@ export function syncTutorial() {
  */
 export async function openReportExample() {
   const [first] = reportExampleDesigns();
-  const message = 'Opened the report example, unsaved. Save (Ctrl/Cmd+S) keeps it in your workspace, with the integrator its report includes.';
+  const message = 'Opened the report example. It is not saved. To keep it and its integrator in your workspace, press Ctrl/Cmd+S.';
   if (!await openStateAsNewDesign(first.state, first.name, message)) return;
   // Opened over the Atlas (Learn is there too), it shows in the editor.
   leaveAtlasNow();
@@ -254,7 +254,7 @@ function startTutorial(tutorial) {
   }
   render();
   canvasEl.focus();
-  logLine(`Tutorial started (${tutorial.card}): follow the card at the bottom left, or close it any time.`, 'status');
+  logLine(`Started the tutorial (${tutorial.card}). Follow the card at the bottom left. You can close the card at any time.`, 'status');
 }
 
 /** Drop the tutorial's state; the card hides on the next render. The tutorial
@@ -282,7 +282,7 @@ export function installOnboarding() {
     saveTips();
     hideTip();
     syncTipsButton();
-    logLine('tips off — turn them back on in Settings; Learn (?) lists them all', 'status');
+    logLine('Tips are off. To show them again, use Settings. Learn (?) shows all tips.', 'status');
   });
   // Hovering keeps a tip up while it is being read.
   tipCardEl?.addEventListener('mouseenter', () => window.clearTimeout(tipHideTimer));

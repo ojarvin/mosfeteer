@@ -155,7 +155,7 @@ test('it refuses what it cannot read: a gate loop, two drivers, an analog part, 
   assert.match(error(['add inverter U1 --at 0 -200', 'add inverter U2 --at 0 200', 'add output Y --at 400 0', 'connect U1.y Y.p', 'connect U2.y Y.p']), /driven by U1\.y and U2\.y/);
   assert.match(error(['add inverter U1 --at 0 0', 'add resistor R1 --at 400 0', 'connect U1.y R1.a']), /R1 \(resistor\) is on the logic signal/);
   assert.match(error(['add dff U1 --at 0 0', 'add dff U2 --at 0 400', 'add input C1 --at -400 40', 'add input C2 --at -400 440', 'connect C1.p U1.CLK', 'connect C2.p U2.CLK']), /on 2 clock inputs/);
-  assert.match(error(['add dff_qb U1 --at 0 0', 'connect U1.QB U1.CLK']), /No flip-flop is clocked from an input/);
+  assert.match(error(['add dff_qb U1 --at 0 0', 'connect U1.QB U1.CLK']), /No flip-flop gets its clock from an input/);
   assert.match(error(['add dff U1 --at 0 0', 'add inverter U2 --at -400 400', 'add input CLK --at -800 40', 'add output Y --at 0 600', 'connect CLK.p U1.CLK', 'connect CLK.p U2.a', 'connect U2.y Y.p']), /reaches the output Y/);
   assert.match(error(['add dff U1 --at 0 0', 'add input CLK --at -800 40', 'connect CLK.p U1.CLK', 'connect CLK.p U1.D']), /reaches U1\.D, not a clock pin/);
   assert.match(error(['add dff U1 --at 0 0', 'add dff_qb U2 --at 600 0', 'add dff_qb U3 --at 1200 0', 'add input CLK --at -400 40',

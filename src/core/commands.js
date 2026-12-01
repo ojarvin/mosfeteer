@@ -838,7 +838,7 @@ function dispatch(circuit, cmd, pos, flags, io) {
     const report = analyzeSignalFlow(circuit, { output, sources });
     if (!report.ok) throw new Error(report.error);
     if (flags.annotate && report.entries.some((entry) => entry.sampled)) {
-      throw new Error('a sampled result is written at the coefficients\' numbers: annotate it from the analysis window');
+      throw new Error('a sampled result uses the numbers of the coefficients. Annotate it from the analysis window.');
     }
     const annotated = flags.annotate ? annotateTables(circuit, [signalFlowTable(report)]) : [];
     const lines = report.entries.flatMap((entry) => [
@@ -1105,7 +1105,7 @@ function dispatch(circuit, cmd, pos, flags, io) {
     const v = isTransferFunction(c) ? pos.slice(1).join(' ') : pos[1];
     const mode = flags.label?.[0];
     if (mode !== undefined) {
-      if (!VALUE_TYPES.has(c.type)) throw new Error(`${c.refdes} is a ${c.type}; only passives and sources show a value label`);
+      if (!VALUE_TYPES.has(c.type)) throw new Error(`${c.refdes} is a ${c.type}. Only passive parts and sources can show a value label.`);
       if (!['beside', 'replace', 'hide'].includes(mode)) throw new Error('--label is beside (below the name), replace (in its place), or hide');
     }
     if (v !== undefined) setPartValue(circuit, c.refdes, v);
@@ -1141,7 +1141,7 @@ function dispatch(circuit, cmd, pos, flags, io) {
   if (cmd === 'inputs') {
     if (!pos[0]) throw new Error('usage: inputs <refdes> [2..8]');
     const c = circuit.getComponent(pos[0]);
-    if (c.type !== 'mux') throw new Error(`${c.refdes} is not a multiplexer; only multiplexers take an input count`);
+    if (c.type !== 'mux') throw new Error(`${c.refdes} is not a multiplexer. Only multiplexers have an input count.`);
     const state = () => result(`${c.refdes} has ${c.muxInputs} inputs`, { refdes: c.refdes, inputs: c.muxInputs }, pos[1] !== undefined);
     if (pos[1] === undefined) return state();
     circuit.setMuxInputs(c.refdes, pos[1]);
@@ -1160,8 +1160,8 @@ function dispatch(circuit, cmd, pos, flags, io) {
     const off = spec.toLowerCase() === 'off';
     if (spec && !off) parseMosSize(spec);
     for (const c of parts) {
-      if (!MOS_SIZE_TYPES.has(c.type)) throw new Error(`${c.refdes} is not a transistor; only MOS parts take a size`);
-      if (!spec && placement && !c.size) throw new Error(`${c.refdes} has no size to place; give one, e.g. size ${c.refdes} 2u/400n`);
+      if (!MOS_SIZE_TYPES.has(c.type)) throw new Error(`${c.refdes} is not a transistor. Only MOS parts have a size.`);
+      if (!spec && placement && !c.size) throw new Error(`${c.refdes} has no size to show. Give it a size, for example size ${c.refdes} 2u/400n.`);
     }
     const describe = (c) => (c.size
       ? `${c.refdes} size ${formatMosSize(c.size)}${c.size.hidden ? ' (no label)' : c.size.replacesName ? ' (in place of its name)' : ''}`
@@ -1197,7 +1197,7 @@ function dispatch(circuit, cmd, pos, flags, io) {
     // Validate every name first so a bad one leaves the circuit untouched.
     const refs = pos.slice(1).map((ref) => circuit.getComponent(ref));
     const other = refs.find((c) => c.type !== 'supply');
-    if (other) throw new Error(`component ${other.refdes} is not a supply; only supply bars join`);
+    if (other) throw new Error(`component ${other.refdes} is not a supply. Only supply bars can join.`);
     for (const c of refs) circuit.setSupplyBarJoin(c.refdes, mode === 'on');
     const names = refs.map((c) => c.refdes);
     return result(`supply bar ${mode === 'on' ? 'joined' : 'split'}: ${names.join(', ')}`, { refdes: names, joinBar: mode === 'on' }, true);
@@ -1478,7 +1478,7 @@ function dispatch(circuit, cmd, pos, flags, io) {
       circuit.sketch.strokes = [];
       return result(count ? `cleared ${count} sketch stroke${count === 1 ? '' : 's'}` : 'the sketch was empty', { strokes: 0 }, count > 0);
     }
-    throw new Error(`unknown sketch command "${sub}"; try: sketch list|clear`);
+    throw new Error(`unknown sketch command "${sub}". Use sketch list or sketch clear.`);
   }
   if (cmd === 'timing') {
     const bits = {};
@@ -1893,7 +1893,7 @@ function historyCommand(circuit, pos, flags, result) {
   const state = circuit.toJSON();
   const base = historyText(state);
   const entries = historyEntries(circuit.history, base);
-  if (!entries) throw new Error('the history does not fit this drawing (the file was edited outside the editor); the editor\'s History window can remove it');
+  if (!entries) throw new Error('the history does not agree with this drawing, because a different program edited the file. The History window of the editor can remove the history.');
   const named = (key) => {
     if (!key) throw new Error(HISTORY_USAGE);
     const lower = key.toLowerCase();
@@ -2285,7 +2285,7 @@ function annotationCommand(circuit, pos, result, flags = {}, io) {
     if (!label || !['arrow', 'line'].includes(label.kind)) throw new Error(`unknown line or arrow "${pos[1]}"`);
     const index = Number(pos[2]);
     if (!Number.isInteger(index)) throw new Error('usage: annotation vertex-rm ID N');
-    if (!label.removeVertex(index)) throw new Error(`cannot remove vertex ${index} of ${label.id}: a line keeps two distinct points and an arrow two cells of length`);
+    if (!label.removeVertex(index)) throw new Error(`cannot remove vertex ${index} of ${label.id}: a line must keep two different points, and an arrow must keep a length of two cells.`);
     return result(`removed vertex ${index} of ${label.id}`, label.toJSON(), true);
   }
   if (op === 'bend') {
@@ -2407,7 +2407,7 @@ function beatCommand(circuit, pos, flags, result) {
     const frame = frameAt(circuit, index);
     return result(`framed beat ${index + 1} on to ${ids.join(' ')}`, { frame }, true);
   }
-  throw new Error(`unknown beat command "${sub}"; try: beat list|add|rm|rename|move|merge|show|dim|hide|switch|phases|frame`);
+  throw new Error(`unknown beat command "${sub}". The commands are: beat list|add|rm|rename|move|merge|show|dim|hide|switch|phases|frame`);
 }
 
 function netCommand(circuit, pos, result, flags = {}) {
