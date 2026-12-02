@@ -6,6 +6,8 @@
  * input tone stands up as a peak. With a band, the simulated SNDR and ENOB.
  */
 
+import { SILENT_DB, powerDb } from './frequency.js';
+
 /** An in-place radix-2 FFT of `re`/`im` (length a power of two). */
 function fft(re, im) {
   const n = re.length;
@@ -61,7 +63,7 @@ export function outputSpectrum(samples, { variance = 1 / 3, segment = samples.le
   const points = [];
   // A downsampled output's bins in f/fs of the ticks: k / (n M).
   const q = Math.max(1, Math.round(decimation));
-  for (let k = 1; k <= n / 2; k++) points.push({ f: k / (n * q), db: 10 * Math.log10(power[k] / scale || 1e-30) });
+  for (let k = 1; k <= n / 2; k++) points.push({ f: k / (n * q), db: powerDb(power[k] / scale, SILENT_DB) });
   return { points, power, n, w1, w2, variance, averages, ...(q > 1 ? { decimation: q } : {}) };
 }
 
@@ -79,7 +81,7 @@ export function aliasedFrequency(frequency) {
 export function dbfsSpectrum(spectrum, fullScale) {
   const reference = (fullScale * spectrum.w1 / 2) ** 2;
   const q = spectrum.decimation || 1;
-  return spectrum.power.slice(1).map((p, i) => ({ f: (i + 1) / (spectrum.n * q), db: 10 * Math.log10(p / reference || 1e-30) }));
+  return spectrum.power.slice(1).map((p, i) => ({ f: (i + 1) / (spectrum.n * q), db: powerDb(p / reference, SILENT_DB) }));
 }
 
 /**
@@ -90,7 +92,7 @@ export function dbfsSpectrum(spectrum, fullScale) {
  */
 export function dbfsOffset(spectrum, fullScale, { noise, amplitude }) {
   if (!noise) return amplitude;
-  return 10 * Math.log10((spectrum.variance * spectrum.w2) / ((fullScale * spectrum.w1 / 2) ** 2));
+  return powerDb((spectrum.variance * spectrum.w2) / ((fullScale * spectrum.w1 / 2) ** 2));
 }
 
 /**
@@ -120,9 +122,9 @@ export function inBand(spectrum, frequency, edges, { fullScale = 1 } = {}) {
   if (!(noise > 0)) return null;
   // The noise's power against a full-scale sine's (the one-sided bins of
   // white noise sum to n w2 sigma^2 / 2, of a sine n w2 A^2 / 4).
-  const noiseDb = 10 * Math.log10((4 * noise) / (n * w2 * fullScale ** 2));
+  const noiseDb = powerDb((4 * noise) / (n * w2 * fullScale ** 2));
   if (!(signal > 0)) return { sndr: null, enob: null, noiseDb };
-  const sndr = 10 * Math.log10(tone ? signal / noise : signal / (2 * noise));
+  const sndr = powerDb(tone ? signal / noise : signal / (2 * noise));
   return { sndr, enob: (sndr - 1.76) / 6.02, noiseDb };
 }
 
@@ -156,7 +158,7 @@ export function plotSpectrum(spectrum, frequency, { bins = 600 } = {}) {
       });
     }
     const floor = bucket.filter((_, i) => !line.has(i));
-    if (floor.length) out.push({ f: floor[Math.floor(floor.length / 2)].f, db: 10 * Math.log10(floor.reduce((sum, p) => sum + power(p), 0) / floor.length) });
+    if (floor.length) out.push({ f: floor[Math.floor(floor.length / 2)].f, db: powerDb(floor.reduce((sum, p) => sum + power(p), 0) / floor.length) });
     for (const i of [...line].sort((x, y) => x - y)) out.push(bucket[i]);
     if (line.size) out.sort((x, y) => x.f - y.f);
     bucket = [];

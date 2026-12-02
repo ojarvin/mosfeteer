@@ -33,6 +33,9 @@ import { sourceNames } from '../transfer-function.js';
 import { evaluateCoefficientExpression, parseCoefficientLink, resolveCoefficients } from './coefficient-links.js';
 import { createCmaes, seededRandom } from './cmaes.js';
 import { POLE_MEASURES, normalizeOptimizeSetup } from './optimize-setup.js';
+import { cfinite } from './complex.js';
+import { SILENT_DB, amplitudeDb, dbfs, powerDb } from './frequency.js';
+import { poleGrowth, poleSettles } from './tolerance.js';
 
 const LOWEST_F = 1e-4;
 const NYQUIST = 0.5;
@@ -203,14 +206,14 @@ function measureOf(value, variable, grid, measure) {
   let lowest = Infinity;
   for (const f of grid) {
     const h = responseAt(value, variable, f);
-    if (!h || !h.every(Number.isFinite)) return null;
-    const power = h[0] * h[0] + h[1] * h[1];
+    if (!h || !cfinite(h)) return null;
+    const power = h.re * h.re + h.im * h.im;
     sum += power;
     if (power > peak) peak = power;
     if (power < lowest) lowest = power;
   }
   const power = measure === 'average' ? sum / grid.length : measure === 'peak' ? peak : lowest;
-  return 10 * Math.log10(Math.max(power, 1e-30));
+  return Math.max(powerDb(power), SILENT_DB);
 }
 
 /**
@@ -221,6 +224,16 @@ function measureOf(value, variable, grid, measure) {
  * the pole's frequency, where a radius means less damping the higher the
  * frequency.
  */
+/** A spec's value as dB, as the search ranks it: a magnitude already is;
+ *  a pole Q as 20 log Q, a radius by its distance to the unit circle
+ *  (20 log 1/(1 - r)). Null for no value. */
+export function specDb(measure, value) {
+  if (value === null || value === undefined || !Number.isFinite(value)) return null;
+  if (measure === 'q') return Math.max(amplitudeDb(value), SILENT_DB);
+  if (measure === 'radius') return -Math.max(amplitudeDb(1 - value), SILENT_DB);
+  return value;
+}
+
 export function poleMeasures(poles, z) {
   let q = 0.5;
   let radius = 0;
@@ -405,7 +418,7 @@ export function prepareObjective(circuit, problem = {}) {
     for (const phase of marginPhases) if (!sim.run(swing.amplitude + swing.margin, { phase }).overloaded) marginHeld += 1;
     const margin = marginHeld === marginPhases.length;
     if (!margin) violation += 5;
-    const db = (v) => (v > 0 ? 20 * Math.log10(v / sim.fullScale) : -300);
+    const db = (v) => dbfs(v, sim.fullScale);
     const peaks = {};
     sim.signals.forEach((signal, i) => { peaks[signal.key] = db(Math.max(...runs.map((r) => r.peaks[i]))); });
     const levels = {};
@@ -441,8 +454,9 @@ export function prepareObjective(circuit, problem = {}) {
       // The loop must be stable: a magnitude means nothing otherwise.
       const roots = numericRootsOf(numeric.kind === 'mixed' ? numeric.terms[0]?.z : numeric);
       const z = numeric.kind === 'mixed' || variable === 'z';
-      const worst = roots.poles?.length ? Math.max(...roots.poles.map((p) => (z ? Math.hypot(p.re, p.im) - 1 : p.re))) : -Infinity;
-      if (worst >= -1e-9) {
+      const plane = z ? 'z' : 's';
+      if (roots.poles?.some((p) => !poleSettles(p, plane))) {
+        const worst = Math.max(...roots.poles.map((p) => poleGrowth(p, plane)));
         out.unstable = z ? worst + 1 : worst;
         return { ...out, violation: UNSTABLE + 100 * Math.max(worst, 0), goal: 0 };
       }
@@ -458,8 +472,8 @@ export function prepareObjective(circuit, problem = {}) {
         const value = measures ? measures[spec.measure] : null;
         out.specs[i] = value;
         if (value === null) { violation += BROKEN; return; }
-        const db = spec.measure === 'q' ? 20 * Math.log10(value) : -20 * Math.log10(Math.max(1 - value, 1e-12));
-        const limitDb = Number.isFinite(spec.value) ? (spec.measure === 'q' ? 20 * Math.log10(spec.value) : -20 * Math.log10(Math.max(1 - spec.value, 1e-12))) : 0;
+        const db = specDb(spec.measure, value);
+        const limitDb = specDb(spec.measure, spec.value) ?? 0;
         if (spec.action === 'minimize') goal += db;
         else if (spec.action === 'maximize') goal -= db;
         else if (spec.action === 'below') violation += miss(db - limitDb);

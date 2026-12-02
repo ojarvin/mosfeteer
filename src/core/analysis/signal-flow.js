@@ -25,6 +25,9 @@ import { TRANSFER_FUNCTION_TYPES, isBlockIn, isRateChanger, parseGain, parseRate
 import { analyzedCircuit, canonicalNetName } from '../model.js';
 import { COLOR_PALETTE } from '../style.js';
 import { samplePath } from './sampling.js';
+import { c, cadd, cdiv, cexpi, cmul, cpow, polyAt } from './complex.js';
+import { LOWEST_NORMALIZED_F, POINTS_PER_DECADE, RIPPLE_POINTS_PER_DECADE, logBinCenters, logFrequencies, powerDb, responsePoint, responsePoints } from './frequency.js';
+import { sameFrequency } from './tolerance.js';
 import { chopperShortedNets } from './shared.js';
 
 const JUNCTIONS = new Set(['signal_sum', 'signal_multiply', 'gain']);
@@ -1291,11 +1294,8 @@ export function transferTex(value, variable, { digits = 0, symbolicLead = false,
 
 /** Numeric roots (low power first coefficients), or null when symbolic. */
 function numericRoots(list) {
-  if (!list || !list.length || !list.every(({ coefficient }) => isPlainNumber(coefficient))) return null;
-  const degree = list[0].power;
-  const dense = Array(degree + 1).fill(0);
-  for (const { power: p, coefficient } of list) dense[p] = Number(coefficient.numerator) / Number(coefficient.denominator);
-  return polynomialRoots(dense).map((root) => ({ re: root.re, im: root.im }));
+  const dense = list?.length ? denseFrom(list) : null;
+  return dense ? polynomialRoots(dense) : null;
 }
 
 /** A complex number the way a reader wants it: 3 significant figures. */
@@ -1333,24 +1333,17 @@ function texName(name) {
 
 // ----- frequency response -------------------------------------------------------------
 
-export function denseCoefficients(value, variable) {
-  const list = coefficientList(value, variable);
+/** A coefficient list (`coefficientList`'s) as dense numbers, low power
+ *  first; null when a coefficient is symbolic. */
+function denseFrom(list) {
   if (!list || !list.every(({ coefficient }) => isPlainNumber(coefficient))) return null;
   const dense = Array((list[0]?.power ?? 0) + 1).fill(0);
   for (const { power: p, coefficient } of list) dense[p] = Number(coefficient.numerator) / Number(coefficient.denominator);
   return dense;
 }
 
-function evaluate(dense, re, im) {
-  // Horner with a complex argument, coefficients low power first.
-  let a = 0;
-  let b = 0;
-  for (let i = dense.length - 1; i >= 0; i--) {
-    const nextA = a * re - b * im + dense[i];
-    b = a * im + b * re;
-    a = nextA;
-  }
-  return { re: a, im: b };
+export function denseCoefficients(value, variable) {
+  return denseFrom(coefficientList(value, variable));
 }
 
 /**
@@ -1358,69 +1351,39 @@ function evaluate(dense, re, im) {
  * in s over ω in the coefficients' own units, around its corners (bode.js),
  * or -- `sAxis: 'normalized'`, s taken in units of 1/Ts -- over f/fs like a
  * z result, s = j 2 pi f; in z over normalized frequency f/fs from 10^-4 to
- * 1/2, z = e^{j 2 pi f}. Null when a coefficient is symbolic.
+ * 1/2, z = e^{j 2 pi f}. Null when a coefficient is symbolic. `steps`: in z,
+ * its steps a period of the axis's f_s (an SC circuit's input sampled every
+ * slot: w, S a period): the curve then runs to S/2.
  */
-/** `steps`: in z, its steps a period of the axis's f_s (an SC circuit's
- *  input sampled every slot: w, S a period): the curve then runs to S/2. */
-export function responseCurve(value, variable, { pointsPerDecade = 40, sAxis = 'omega', at: extra = [], steps = 1 } = {}) {
+export function responseCurve(value, variable, { pointsPerDecade = POINTS_PER_DECADE, sAxis = 'omega', at: extra = [], steps = 1 } = {}) {
   if (!value) return null;
   // `at`: frequencies on the curve's own axis to land on exactly (a band's
   // edges and center), where a grid would step past a peak or a notch.
   if (value.kind === 'mixed') return withPointsAt(mixedCurve(value, { pointsPerDecade }), extra, (f) => mixedAt(value, f));
   if (variable === 's' && hasDelays(value)) {
     const normalized = sAxis === 'normalized';
-    return withPointsAt(delayedCurve(value, { pointsPerDecade, sAxis }), extra, (f) => {
-      const w = normalized ? 2 * Math.PI * f : f;
-      const top = complexAt(value.numerator, w);
-      const bottom = complexAt(value.denominator, w);
-      return top && bottom ? cmul(top, cinv(bottom)) : null;
-    });
+    return withPointsAt(delayedCurve(value, { pointsPerDecade, sAxis }), extra, (f) => sAt(value, normalized ? 2 * Math.PI * f : f));
   }
   const num = denseCoefficients(value.numerator, variable);
   const den = denseCoefficients(value.denominator, variable);
   if (!num || !den) return null;
-  const ratioAt = (re, im) => {
-    const top = evaluate(num, re, im);
-    const bottom = evaluate(den, re, im);
-    const d = bottom.re ** 2 + bottom.im ** 2;
-    return [(top.re * bottom.re + top.im * bottom.im) / d, (top.im * bottom.re - top.re * bottom.im) / d];
-  };
+  const ratioAt = (point) => cdiv(polyAt(num, point), polyAt(den, point));
   if (variable === 's' && sAxis !== 'normalized') {
     const sketch = bodeSketch(num, den, { pointsPerDecade });
     const curve = { variable, axis: 'relative', points: sketch.points.map(({ w, db, phase }) => ({ f: w, db, phase })) };
-    return withPointsAt(curve, extra, (w) => ratioAt(0, w));
+    return withPointsAt(curve, extra, (w) => ratioAt(c(0, w)));
   }
   // Over f/fs: z on the unit circle (a step a 1/steps of a period), or s up
   // the imaginary axis.
-  const at = variable === 's' ? (w) => ({ re: 0, im: w }) : (w) => ({ re: Math.cos(w / steps), im: Math.sin(w / steps) });
+  const at = (f) => (variable === 's' ? c(0, 2 * Math.PI * f) : cexpi((2 * Math.PI * f) / steps));
   const highest = variable === 's' ? 0.5 : steps / 2;
-  const points = [];
-  let previous = null;
-  for (let i = 0; i <= Math.round(Math.log10(highest / 1e-4) * pointsPerDecade); i++) {
-    const f = Math.min(highest, 1e-4 * 10 ** (i / pointsPerDecade));
-    const w = 2 * Math.PI * f;
-    const point = at(w);
-    const top = evaluate(num, point.re, point.im);
-    const bottom = evaluate(den, point.re, point.im);
-    const d = bottom.re ** 2 + bottom.im ** 2;
-    const h = { re: (top.re * bottom.re + top.im * bottom.im) / d, im: (top.im * bottom.re - top.re * bottom.im) / d };
-    let phase = (Math.atan2(h.im, h.re) * 180) / Math.PI;
-    if (previous !== null) {
-      while (phase - previous > 180) phase -= 360;
-      while (phase - previous < -180) phase += 360;
-    }
-    previous = phase;
-    points.push({ f, db: 20 * Math.log10(Math.hypot(h.re, h.im) || 1e-300), phase });
-  }
-  return withPointsAt({ variable, axis: 'normalized', points }, extra, (f) => {
-    const w = 2 * Math.PI * f;
-    return variable === 's' ? ratioAt(0, w) : ratioAt(Math.cos(w / steps), Math.sin(w / steps));
-  });
+  const points = responsePoints(logFrequencies(Math.log10(LOWEST_NORMALIZED_F), Math.log10(highest), pointsPerDecade), (f) => ratioAt(at(f)));
+  return withPointsAt({ variable, axis: 'normalized', points }, extra, (f) => ratioAt(at(f)));
 }
 
 /**
  * A curve with points added at `fs` (within its range, not already on it),
- * each from `hAt(f)` ([re, im], or null to skip), its phase unwrapped to
+ * each from `hAt(f)` (complex, or null to skip), its phase unwrapped to
  * the point before it.
  */
 function withPointsAt(curve, fs, hAt) {
@@ -1435,65 +1398,14 @@ function withPointsAt(curve, fs, hAt) {
     while (k < added.length && added[k] < point.f) {
       const f = added[k++];
       const before = points[points.length - 1];
-      if (before && Math.abs(before.f - f) <= 1e-12 * f) continue;
-      if (Math.abs(point.f - f) <= 1e-12 * f) continue;
-      const h = hAt(f);
-      if (!h || !h.every(Number.isFinite)) continue;
-      let phase = (Math.atan2(h[1], h[0]) * 180) / Math.PI;
-      const reference = before ? before.phase : point.phase;
-      while (phase - reference > 180) phase -= 360;
-      while (phase - reference < -180) phase += 360;
-      points.push({ f, db: 20 * Math.log10(Math.hypot(h[0], h[1]) || 1e-300), phase });
+      if ((before && sameFrequency(before.f, f)) || sameFrequency(point.f, f)) continue;
+      const landed = responsePoint(f, hAt(f), before ? before.phase : point.phase);
+      if (landed) points.push(landed);
     }
-    while (k < added.length && Math.abs(added[k] - point.f) <= 1e-12 * point.f) k++;
+    while (k < added.length && sameFrequency(added[k], point.f)) k++;
     points.push(point);
   }
   return { ...curve, points };
-}
-
-// A complex number as [re, im].
-const cmul = ([a, b], [c, d]) => [a * c - b * d, a * d + b * c];
-const cinv = ([a, b]) => { const m = a * a + b * b; return [a / m, -b / m]; };
-
-/** An expression's value at s = j w, its delays e^{-j w T}; null when a
- *  symbol other than a numeric delay is left. */
-function complexAt(value, w) {
-  switch (value?.kind) {
-    case 'number': return [Number(value.numerator) / Number(value.denominator), 0];
-    case 'symbol': {
-      if (value.name === 's') return [0, w];
-      const delay = DELAYS.get(value.name);
-      if (!delay) return null;
-      const t = evaluateExpression(delay, {});
-      return [Math.cos(w * t), -Math.sin(w * t)];
-    }
-    case 'add': {
-      let sum = [0, 0];
-      for (const term of value.terms) {
-        const v = complexAt(term, w);
-        if (!v) return null;
-        sum = [sum[0] + v[0], sum[1] + v[1]];
-      }
-      return sum;
-    }
-    case 'multiply': {
-      let product = [1, 0];
-      for (const factor of value.factors) {
-        const v = complexAt(factor, w);
-        if (!v) return null;
-        product = cmul(product, v);
-      }
-      return product;
-    }
-    case 'power': {
-      const base = complexAt(value.base, w);
-      if (!base) return null;
-      let out = [1, 0];
-      for (let i = 0; i < Math.abs(value.exponent); i++) out = cmul(out, base);
-      return value.exponent < 0 ? cinv(out) : out;
-    }
-    default: return null;
-  }
 }
 
 /** The numeric delays of a result (its symbols' values all given). */
@@ -1519,7 +1431,7 @@ function delayedCurve(value, { pointsPerDecade, sAxis }) {
   const delays = numericDelays(value);
   if (!delays || !delays.length || delays.some((t) => !Number.isFinite(t))) return null;
   const normalized = sAxis === 'normalized';
-  let low = -4;
+  let low = Math.log10(LOWEST_NORMALIZED_F);
   let high = Math.log10(0.5);
   if (!normalized) {
     const spans = delays.map(Math.abs).filter((t) => t > 0);
@@ -1545,59 +1457,44 @@ function delayedCurve(value, { pointsPerDecade, sAxis }) {
     high = Math.ceil(high);
   }
   // Delays ripple: a finer grid than a rational's.
-  const perDecade = Math.max(pointsPerDecade, 120);
-  const count = Math.round((high - low) * perDecade);
-  const points = [];
-  let previous = null;
-  for (let i = 0; i <= count; i++) {
-    const f = 10 ** Math.min(high, low + i / perDecade);
-    const w = normalized ? 2 * Math.PI * f : f;
-    const top = complexAt(value.numerator, w);
-    const bottom = complexAt(value.denominator, w);
-    if (!top || !bottom) return null;
-    const h = cmul(top, cinv(bottom));
-    if (!h.every(Number.isFinite)) continue;
-    let phase = (Math.atan2(h[1], h[0]) * 180) / Math.PI;
-    if (previous !== null) {
-      while (phase - previous > 180) phase -= 360;
-      while (phase - previous < -180) phase += 360;
-    }
-    previous = phase;
-    points.push({ f, db: 20 * Math.log10(Math.hypot(h[0], h[1]) || 1e-300), phase });
-  }
-  return { variable: 's', axis: normalized ? 'normalized' : 'relative', points };
+  const grid = logFrequencies(low, high, Math.max(pointsPerDecade, RIPPLE_POINTS_PER_DECADE));
+  const points = responsePoints(grid, (f) => sAt(value, normalized ? 2 * Math.PI * f : f));
+  return points && { variable: 's', axis: normalized ? 'normalized' : 'relative', points };
 }
 
-/** A rational's value at a complex point (z, or s), its delays e^{-sT}
- *  taken at s = `sForDelays`. */
+/** A rational in s with delays at s = j w; null when a symbol has no number. */
+const sAt = (value, w) => rationalAt(value, c(0, w), 's', w);
+
+/** A rational's value at a complex point (z, or s), its delays e^{-j w T}
+ *  taken at the angular frequency `w`. */
 function rationalAt(value, point, variable, w) {
-  const at = (expr) => complexAtPoint(expr, point, variable, w);
-  const top = at(value.numerator);
-  const bottom = at(value.denominator);
-  return top && bottom ? cmul(top, cinv(bottom)) : null;
+  const top = complexAtPoint(value.numerator, point, variable, w);
+  const bottom = top && complexAtPoint(value.denominator, point, variable, w);
+  return top && bottom ? cdiv(top, bottom) : null;
 }
 
+/** An expression's complex value with `variable` at `point`, its delays at
+ *  e^{-j w T}; null when another symbol is left. */
 function complexAtPoint(value, point, variable, w) {
   switch (value?.kind) {
-    case 'number': return [Number(value.numerator) / Number(value.denominator), 0];
+    case 'number': return c(Number(value.numerator) / Number(value.denominator));
     case 'symbol': {
       if (value.name === variable) return point;
       const delay = DELAYS.get(value.name);
       if (!delay || variable !== 's') return null;
-      const t = evaluateExpression(delay, {});
-      return [Math.cos(w * t), -Math.sin(w * t)];
+      return cexpi(-w * evaluateExpression(delay, {}));
     }
     case 'add': {
-      let sum = [0, 0];
+      let sum = c(0);
       for (const term of value.terms) {
         const v = complexAtPoint(term, point, variable, w);
         if (!v) return null;
-        sum = [sum[0] + v[0], sum[1] + v[1]];
+        sum = cadd(sum, v);
       }
       return sum;
     }
     case 'multiply': {
-      let product = [1, 0];
+      let product = c(1);
       for (const factor of value.factors) {
         const v = complexAtPoint(factor, point, variable, w);
         if (!v) return null;
@@ -1607,54 +1504,32 @@ function complexAtPoint(value, point, variable, w) {
     }
     case 'power': {
       const base = complexAtPoint(value.base, point, variable, w);
-      if (!base) return null;
-      let out = [1, 0];
-      for (let i = 0; i < Math.abs(value.exponent); i++) out = cmul(out, base);
-      return value.exponent < 0 ? cinv(out) : out;
+      return base && cpow(base, value.exponent);
     }
     default: return null;
   }
 }
 
-/**
- * A continuous input's response through a sampled loop, over f/fs: each
- * term's z part at z = e^{j 2 pi f} times its s part at s = j 2 pi f / T.
- */
-/** A mixed result's value at f/fs `f`, or null where a part has no number. */
+/** A mixed result's value at f/fs `f` -- each term's z part at z = e^{j 2 pi f}
+ *  times its s part at s = j 2 pi f / T -- or null where a part has no number. */
 function mixedAt(value, f) {
   const theta = 2 * Math.PI * f;
   const w = theta / value.period;
-  let h = [0, 0];
+  let h = c(0);
   for (const term of value.terms) {
-    const zPart = rationalAt(term.z, [Math.cos(theta), Math.sin(theta)], 'z', 0);
-    const sPart = rationalAt(term.s, [0, w], 's', w);
+    const zPart = rationalAt(term.z, cexpi(theta), 'z', 0);
+    const sPart = rationalAt(term.s, c(0, w), 's', w);
     if (!zPart || !sPart) return null;
-    const v = cmul(zPart, sPart);
-    h = [h[0] + v[0], h[1] + v[1]];
+    h = cadd(h, cmul(zPart, sPart));
   }
   return h;
 }
 
+/** A continuous input's response through a sampled loop, over f/fs. */
 function mixedCurve(value, { pointsPerDecade }) {
-  const points = [];
-  let previous = null;
-  const perDecade = Math.max(pointsPerDecade, 120);
-  const low = -4;
-  const high = Math.log10(0.5);
-  for (let i = 0; i <= Math.round((high - low) * perDecade); i++) {
-    const f = 10 ** Math.min(high, low + i / perDecade);
-    const h = mixedAt(value, f);
-    if (!h) return null;
-    if (!h.every(Number.isFinite)) continue;
-    let phase = (Math.atan2(h[1], h[0]) * 180) / Math.PI;
-    if (previous !== null) {
-      while (phase - previous > 180) phase -= 360;
-      while (phase - previous < -180) phase += 360;
-    }
-    previous = phase;
-    points.push({ f, db: 20 * Math.log10(Math.hypot(h[0], h[1]) || 1e-300), phase });
-  }
-  return { variable: 'z', axis: 'normalized', points };
+  const grid = logFrequencies(Math.log10(LOWEST_NORMALIZED_F), Math.log10(0.5), Math.max(pointsPerDecade, RIPPLE_POINTS_PER_DECADE));
+  const points = responsePoints(grid, (f) => mixedAt(value, f));
+  return points && { variable: 'z', axis: 'normalized', points };
 }
 
 // ----- plots of several responses -----------------------------------------------------
@@ -1719,19 +1594,13 @@ function bandFrequencies(band) {
   return [...bandEdges(band), ...(f0 > 0 && bandEdges(band).length ? [f0] : [])];
 }
 
-/** `count` frequencies spread evenly on a log axis from `low` to `high`. */
-function logGrid(low, high, count) {
-  const a = Math.log10(low);
-  const b = Math.log10(high);
-  return Array.from({ length: count }, (_, i) => 10 ** (a + ((b - a) * (i + 0.5)) / count));
-}
 
 /** Frequencies (f/fs) across the signal band, to sample a response in it
  *  densely: evenly across a bandpass's band, on a log axis up a lowpass's. */
 export function bandGrid(band, count = 96) {
   const edges = bandEdges(band);
   if (edges.length === 2) return Array.from({ length: count }, (_, i) => edges[0] + ((edges[1] - edges[0]) * (i + 0.5)) / count);
-  if (edges.length === 1) return logGrid(edges[0] / 100, edges[0], count);
+  if (edges.length === 1) return logBinCenters(edges[0] / 100, edges[0], count);
   return [];
 }
 
@@ -1761,15 +1630,15 @@ export function bandSqnr(ntf, levels, band) {
   let sum = 0;
   for (let i = 0; i <= steps; i++) {
     const theta = 2 * Math.PI * (f1 + i * h);
-    const v = rationalAt(ntf, [Math.cos(theta), Math.sin(theta)], 'z', 0);
+    const v = rationalAt(ntf, cexpi(theta), 'z', 0);
     if (!v) return null;
-    const power = v[0] ** 2 + v[1] ** 2;
+    const power = v.re ** 2 + v.im ** 2;
     sum += power * (i === 0 || i === steps ? 1 : i % 2 ? 4 : 2);
   }
   const inBand = (sum * h) / 3;
   const noise = 2 * (1 / 3) * inBand;
   const signal = (levels - 1) ** 2 / 2;
-  return noise > 0 ? 10 * Math.log10(signal / noise) : Infinity;
+  return noise > 0 ? powerDb(signal / noise) : Infinity;
 }
 
 /** `quantity` 'phase' plots each trace's phase (degrees) in place of its
@@ -1779,7 +1648,7 @@ export function bandSqnr(ntf, levels, band) {
 /** `detail`, a [low, high] frequency range on the plot's axis (a zoomed
  *  view), samples each curve densely there too. */
 /** Levels in dB added as powers. */
-const powerSumDb = (db, others) => 10 * Math.log10(others.reduce((sum, level) => sum + 10 ** (level / 10), 10 ** (db / 10)));
+const powerSumDb = (db, others) => powerDb(others.reduce((sum, level) => sum + 10 ** (level / 10), 10 ** (db / 10)));
 
 /** A curve's dB at `f`, between its points in log frequency. */
 function curveDbAt(points, f) {
@@ -1816,10 +1685,10 @@ function foldedPoints(trace, points, q, dbAt) {
       if (g > 0.5) g = 1 - g;
       const h = responseAt(trace.value, trace.variable, g);
       if (!h) continue;
-      const db = dbAt(g, 10 * Math.log10(h[0] * h[0] + h[1] * h[1]));
+      const db = dbAt(g, powerDb(h.re * h.re + h.im * h.im));
       if (Number.isFinite(db)) sum += 10 ** (db / 10);
     }
-    return { f, db: sum > 0 ? 10 * Math.log10(sum / q) : -400 };
+    return { f, db: powerDb(sum / q) };
   });
 }
 
@@ -1829,7 +1698,7 @@ export function responsePlot(traces, variable, { sAxis = 'omega', band = null, q
   // Each curve lands exactly on the band's edges and center, and is sampled
   // densely across the band (on its own axis): a bandpass's in-band ripple
   // shows however narrow the band is.
-  const detailed = detail && detail[0] > 0 && detail[1] > detail[0] ? logGrid(detail[0], detail[1], 240) : [];
+  const detailed = detail && detail[0] > 0 && detail[1] > detail[0] ? logBinCenters(detail[0], detail[1], 240) : [];
   const bandPoints = (variable) => [...bandFrequencies(band), ...bandGrid(band)].map((f) => (variable === 's' && axis !== 'normalized' ? 2 * Math.PI * f : f)).concat(detailed);
   const curves = withVariable
     .map((trace) => ({ trace, curve: responseCurve(trace.value, trace.variable, { sAxis: axis, at: bandPoints(trace.variable), steps: trace.steps || 1 }) }))
@@ -2006,7 +1875,7 @@ export function timingSymbols(circuit) {
 }
 
 /**
- * A number-valued result's value at f/fs, as [re, im]: z = e^{j 2 pi f}, s =
+ * A number-valued result's value at f/fs, as { re, im }: z = e^{j 2 pi f}, s =
  * j 2 pi f (s in units of 1/Ts, its delays included), or a continuous input
  * through a sampled loop (its z part times its s part, s = j 2 pi f / T).
  * Null while a symbol has no number.
@@ -2014,17 +1883,6 @@ export function timingSymbols(circuit) {
 export function responseAt(value, variable, f) {
   const theta = 2 * Math.PI * f;
   if (!value) return null;
-  if (value.kind === 'mixed') {
-    const w = theta / value.period;
-    let h = [0, 0];
-    for (const term of value.terms) {
-      const zPart = rationalAt(term.z, [Math.cos(theta), Math.sin(theta)], 'z', 0);
-      const sPart = rationalAt(term.s, [0, w], 's', w);
-      if (!zPart || !sPart) return null;
-      const v = cmul(zPart, sPart);
-      h = [h[0] + v[0], h[1] + v[1]];
-    }
-    return h;
-  }
-  return variable === 'z' ? rationalAt(value, [Math.cos(theta), Math.sin(theta)], 'z', 0) : rationalAt(value, [0, theta], 's', theta);
+  if (value.kind === 'mixed') return mixedAt(value, f);
+  return variable === 'z' ? rationalAt(value, cexpi(theta), 'z', 0) : rationalAt(value, c(0, theta), 's', theta);
 }

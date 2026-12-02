@@ -18,6 +18,7 @@
 import { locusNotes, swingLimit, swingLimitText } from './bode-figure.js';
 import { firstInRow, gridSize, hasPanes, highestInColumn, lowestInColumn, paneLayout, paneOfTrace } from './plot-panes.js';
 import { fromU, specView } from './plot-scale.js';
+import { PLOT_FLOOR_DB } from './analysis/frequency.js';
 
 /** 10^x, exact at whole powers (V8 before 12 gives 10 ** -4 as 0.00009999999999999999). */
 const pow10 = (x) => (Number.isInteger(x) ? Number(`1e${x}`) : 10 ** x);
@@ -46,7 +47,7 @@ function responseY(plot, phase) {
     label: phase ? `∠${name} (°)` : plot.units === 'dBFS' ? 'dBFS' : `|${name}| (dB)`,
     title: phase ? `Phase ∠${name} (°)` : plot.units === 'dBFS' ? 'Magnitude (dBFS)' : `Magnitude |${name}| (dB)`,
     step: phase ? 45 : 20,
-    floor: phase ? null : -400,
+    floor: phase ? null : PLOT_FLOOR_DB,
   };
 }
 
@@ -194,7 +195,7 @@ export function bodeSpecs(sketch, { corners = [], quantity = 'A_{v}', unityText 
       key: 'bode:magnitude',
       title: 'Magnitude',
       x: { scale: 'log', label: xLabel, range },
-      y: { scale: 'linear', label: `|${quantity}| (dB)`, step: 20, floor: -400 },
+      y: { scale: 'linear', label: `|${quantity}| (dB)`, step: 20, floor: PLOT_FLOOR_DB },
       series: [
         ...(asymptotes ? [{ role: 'asymptote', points: sketch.asymptote.map((p) => [p.w, p.db]) }] : []),
         { role: 'curve', label: quantity, points: sketch.points.map((p) => [p.w, p.db]) },

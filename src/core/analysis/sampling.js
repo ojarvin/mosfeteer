@@ -18,6 +18,10 @@
  */
 
 import { polynomialRoots } from './bode.js';
+import { SAME_INSTANT, cleanPolynomial, trimPolynomial } from './tolerance.js';
+
+/** Trimmed of exact zeros only. */
+const EXACT = { relative: false };
 
 /** n x n identity. */
 const identity = (n) => Array.from({ length: n }, (_, i) => Array.from({ length: n }, (_, j) => (i === j ? 1 : 0)));
@@ -83,7 +87,7 @@ export function samplePath({ den, terms }, T) {
   for (const { delay, num: c } of terms) {
     if (delay < -1e-12) throw new Error('a path runs ahead of its input (a negative delay) and cannot be sampled');
     if (c.length > n || (c.length === n + 1 && Math.abs(c[n]) > 0)) throw new Error('Impulses reach the sampler. The path from the sampled signal needs a pulse, for example a DAC such as (1 - exp(-s*T))/s.');
-    const k = Math.floor(delay / T + 1e-9);
+    const k = Math.floor(delay / T + SAME_INSTANT);
     const start = k + 1;
     const delta = Math.min(T, Math.max(0, start * T - delay));
     const ead = expm(A.map((row) => row.map((v) => v * delta)));
@@ -97,7 +101,7 @@ export function samplePath({ den, terms }, T) {
       num[at] += q;
     }
   }
-  return cancelCommonRoots(clean(num), clean(p));
+  return cancelCommonRoots(cleanPolynomial(num), cleanPolynomial(p));
 }
 
 /** `poly / factor` (both low power first): `{ quotient, exact }`, exact
@@ -123,14 +127,14 @@ function divide(poly, factor) {
  * that round-off keeps from canceling exactly.
  */
 function cancelCommonRoots(num, den) {
-  let n = trim(num);
-  let d = trim(den);
+  let n = trimPolynomial(num, EXACT);
+  let d = trimPolynomial(den, EXACT);
   const tryFactor = (factor) => {
     const top = divide(n, factor);
     const bottom = divide(d, factor);
     if (!top.exact || !bottom.exact) return false;
-    n = trim(top.quotient);
-    d = trim(bottom.quotient);
+    n = trimPolynomial(top.quotient, EXACT);
+    d = trimPolynomial(bottom.quotient, EXACT);
     return true;
   };
   for (const root of polynomialRoots(d)) {
@@ -149,17 +153,7 @@ function cancelCommonRoots(num, den) {
   }
   // Keep den[0] = 1.
   const lead = d[0] || 1;
-  return { num: clean(n.map((v) => v / lead)), den: clean(d.map((v) => v / lead)) };
+  return { num: cleanPolynomial(n.map((v) => v / lead)), den: cleanPolynomial(d.map((v) => v / lead)) };
 }
 
-function trim(poly) {
-  const out = [...poly];
-  while (out.length > 1 && out[out.length - 1] === 0) out.pop();
-  return out;
-}
 
-/** Round-off zeros: a coefficient a trillionth of the largest is none. */
-function clean(list) {
-  const scale = Math.max(...list.map(Math.abs), 0);
-  return list.map((v) => (Math.abs(v) <= scale * 1e-12 ? 0 : v));
-}

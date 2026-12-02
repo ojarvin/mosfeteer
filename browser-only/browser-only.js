@@ -876,6 +876,7 @@ let DEFAULT_INTRINSIC_GAIN, DEFAULT_PARASITIC_RATIO, baseSymbols, bodeSketch, ev
 let renderExpression; __bind(() => { ({ renderExpression } = __require("src/core/analysis/present.js")); });
 let negate; __bind(() => { ({ negate } = __require("src/core/analysis/rational.js")); });
 let cornerNames; __bind(() => { ({ cornerNames } = __require("src/core/bode-figure.js")); });
+let logFrequencies, responsePoints; __bind(() => { ({ logFrequencies, responsePoints } = __require("src/core/analysis/frequency.js")); });
 /**
  * A small-signal quantity as a Bode plot: its sketch at the Values (the
  * analysis window's sliders, `Circuit#analysisValues.bode`), and the
@@ -888,6 +889,7 @@ let cornerNames; __bind(() => { ({ cornerNames } = __require("src/core/bode-figu
  * numbers at those values (a report's `numericModel`, engine.js
  * `numericSmallSignal`); the loop gain from its derived coefficients.
  */
+
 
 
 
@@ -1030,8 +1032,6 @@ function bodeSketchOf(circuit, trace, ratios) {
   return { sketch, corners, values, response };
 }
 
-const POINTS_PER_DECADE = 40;
-
 /** A sketch's straight-line magnitude or phase over `low`..`high` (decades
  *  of ω), as a response trace keeps it; the phase by as many turns as start
  *  it on the curve's `points`. */
@@ -1054,7 +1054,7 @@ function bodeResponsePlot(sketches, quantity = 'magnitude', { asymptotes = true 
   if (!sketches.length) return null;
   const low = Math.min(...sketches.map(({ sketch }) => sketch.range.low));
   const high = Math.max(low + 1, ...sketches.map(({ sketch }) => sketch.range.high));
-  const grid = Array.from({ length: (high - low) * POINTS_PER_DECADE + 1 }, (_, i) => 10 ** (low + i / POINTS_PER_DECADE));
+  const grid = logFrequencies(low, high);
   // One trace: its corners marked, named as the window names them (four at
   // most, as a plot keeps); several traces' corners would be anyone's.
   const markers = sketches.length === 1
@@ -1069,19 +1069,8 @@ function bodeResponsePlot(sketches, quantity = 'magnitude', { asymptotes = true 
     // Loop gains alone: its axes name T, not H.
     ...(sketches.every(({ trace }) => trace.key === 'loop') ? { symbol: 'T' } : {}),
     traces: sketches.map(({ trace, response, sketch }) => {
-      let previous = null;
-      const points = grid.map((f) => {
-        const h = response(f);
-        if (quantity !== 'phase') return { f, db: 20 * Math.log10(Math.hypot(h.re, h.im)) };
-        // Unwrapped, as the sketch's own phase is.
-        let phase = (Math.atan2(h.im, h.re) * 180) / Math.PI;
-        if (previous !== null) {
-          while (phase - previous > 180) phase -= 360;
-          while (phase - previous < -180) phase += 360;
-        }
-        previous = phase;
-        return { f, db: phase };
-      });
+      // The phase unwrapped, as the sketch's own is; a phase plot keeps it as its y.
+      const points = (responsePoints(grid, response) || []).map(({ f, db, phase }) => ({ f, db: quantity === 'phase' ? phase : db }));
       return { label: trace.label, color: trace.color, points, ...(asymptotes ? asymptoteOf(sketch, quantity, points, low, high) : {}) };
     }),
   };
@@ -1170,7 +1159,9 @@ __exports.bodeSketch = bodeSketch;
 __exports.cancelCommonRoots = cancelCommonRoots;
 __exports.extendAsymptote = extendAsymptote;
 let symbolText; __bind(() => { ({ symbolText } = __require("src/core/analysis/present.js")); });
-let c, cabs, cadd, cdiv, cmul, csub; __bind(() => { ({ c, cabs, cadd, cdiv, cmul, csub } = __require("src/core/analysis/complex.js")); });
+let c, cabs, cadd, cdiv, cmul, csub, horner, polyAt; __bind(() => { ({ c, cabs, cadd, cdiv, cmul, csub, horner, polyAt } = __require("src/core/analysis/complex.js")); });
+let POINTS_PER_DECADE, logFrequencies, responsePoints; __bind(() => { ({ POINTS_PER_DECADE, logFrequencies, responsePoints } = __require("src/core/analysis/frequency.js")); });
+let EIGEN_ROOT_MATCH, ROOT_MATCH, ZERO_ROOT, isRealRoot, trimPolynomial; __bind(() => { ({ EIGEN_ROOT_MATCH, ROOT_MATCH, ZERO_ROOT, isRealRoot, trimPolynomial } = __require("src/core/analysis/tolerance.js")); });
 /**
  * Relative Bode sketches of an exact transfer function.
  *
@@ -1185,6 +1176,8 @@ let c, cabs, cadd, cdiv, cmul, csub; __bind(() => { ({ c, cabs, cadd, cdiv, cmul
  *
  * Pure: numbers in, numbers out. The expressions are rational.js's.
  */
+
+
 
 
 
@@ -1299,24 +1292,7 @@ function numericCoefficients(list, values) {
   return out;
 }
 
-/** p(z) and p'(z) by Horner, coefficients low power first. */
-function horner(coefficients, z) {
-  let value = c(0);
-  let derivative = c(0);
-  for (let i = coefficients.length - 1; i >= 0; i--) {
-    derivative = cadd(cmul(derivative, z), value);
-    value = cadd(cmul(value, z), c(coefficients[i]));
-  }
-  return { value, derivative };
-}
 
-/** Coefficients with numerical noise at the top dropped (relative to the rest). */
-function trimmed(coefficients) {
-  const scale = Math.max(...coefficients.map(Math.abs), 0);
-  const out = [...coefficients];
-  while (out.length > 1 && Math.abs(out.at(-1)) <= scale * 1e-13) out.pop();
-  return out;
-}
 
 /**
  * Every root of a real polynomial (coefficients low power first), by the
@@ -1325,7 +1301,7 @@ function trimmed(coefficients) {
  * decades apart converge alike.
  */
 function polynomialRoots(coefficients) {
-  let a = trimmed(coefficients);
+  let a = trimPolynomial(coefficients);
   const roots = [];
   while (a.length > 1 && a[0] === 0) {
     roots.push(c(0));
@@ -1359,8 +1335,7 @@ function polynomialRoots(coefficients) {
   }
   for (const root of z) {
     // A conjugate pair's imaginary dust on a real root is noise.
-    const real = Math.abs(root.im) <= 1e-9 * Math.max(1, Math.abs(root.re));
-    roots.push(c(root.re * k, real ? 0 : root.im * k));
+    roots.push(c(root.re * k, isRealRoot(root) ? 0 : root.im * k));
   }
   return roots;
 }
@@ -1368,11 +1343,10 @@ function polynomialRoots(coefficients) {
 /** H(jω) from dense numerator and denominator coefficients. */
 function responseAt(numerator, denominator, omega) {
   const s = c(0, omega);
-  return cdiv(horner(numerator, s).value, horner(denominator, s).value);
+  return cdiv(polyAt(numerator, s), polyAt(denominator, s));
 }
 
 const log10 = Math.log10;
-const decibels = (h) => 20 * log10(cabs(h));
 
 /**
  * The sketch of `N(s)/D(s)` (dense coefficient arrays): the exact magnitude
@@ -1384,21 +1358,21 @@ const decibels = (h) => 20 * log10(cabs(h));
  * poles}, found as eigenvalues rather than from the coefficients) and its
  * exact `response(ω)` for the curve.
  */
-function bodeSketch(numerator, denominator, { pointsPerDecade = 40, roots = null, response = null } = {}) {
-  const num = trimmed(numerator);
-  const den = trimmed(denominator);
+function bodeSketch(numerator, denominator, { pointsPerDecade = POINTS_PER_DECADE, roots = null, response = null } = {}) {
+  const num = trimPolynomial(numerator);
+  const den = trimPolynomial(denominator);
   // The exact solve can leave a factor common to both sides (a symmetric
   // half-circuit's, say): a pole standing exactly on a zero cancels in the
   // function itself. Leave such pairs out of the corners and the asymptote;
   // the curve, evaluated from the coefficients, is the same either way.
   // Eigenvalues meet only to about a part in 10^6.
   const left = roots
-    ? cancelCommonRoots(roots.zeros, roots.poles, 1e-6)
+    ? cancelCommonRoots(roots.zeros, roots.poles, EIGEN_ROOT_MATCH)
     : cancelCommonRoots(polynomialRoots(num), polynomialRoots(den));
   const { canceled } = left;
   // A root next to nothing beside the rest is at the origin: no corner.
   const scale = Math.max(1, ...[...left.zeros, ...left.poles].map(cabs));
-  const snap = (root) => (cabs(root) < 1e-9 * scale ? { re: 0, im: 0 } : root);
+  const snap = (root) => (cabs(root) < ZERO_ROOT * scale ? c(0) : root);
   const zeros = left.zeros.map(snap);
   const poles = left.poles.map(snap);
   const corners = [...zeros, ...poles].map(cabs).filter((w) => w > 0 && Number.isFinite(w));
@@ -1413,20 +1387,9 @@ function bodeSketch(numerator, denominator, { pointsPerDecade = 40, roots = null
     const slope = (end.db - before.db) / log10(end.w / before.w);
     if (slope < 0) high = Math.max(high, Math.min(low + 12, Math.ceil(log10(end.w) + end.db / -slope) + 1));
   }
-  const points = [];
-  let previousPhase = null;
-  for (let i = 0; i <= (high - low) * pointsPerDecade; i++) {
-    const w = 10 ** (low + i / pointsPerDecade);
-    const h = response ? response(w) : responseAt(num, den, w);
-    let phase = (Math.atan2(h.im, h.re) * 180) / Math.PI;
-    // Unwrap, so a phase running past -180 keeps going instead of jumping.
-    if (previousPhase !== null) {
-      while (phase - previousPhase > 180) phase -= 360;
-      while (phase - previousPhase < -180) phase += 360;
-    }
-    previousPhase = phase;
-    points.push({ w, db: decibels(h), phase });
-  }
+  // Unwrapped, so a phase running past -180 keeps going instead of jumping.
+  const points = (responsePoints(logFrequencies(low, high, pointsPerDecade), (w) => (response ? response(w) : responseAt(num, den, w))) || [])
+    .map(({ f, db, phase }) => ({ w: f, db, phase }));
   // Start the phase near its low-frequency value (0 or ±180 for an
   // inverting stage, not an arbitrary multiple of 360).
   if (points.length) {
@@ -1450,7 +1413,7 @@ function bodeSketch(numerator, denominator, { pointsPerDecade = 40, roots = null
 
 /** Pair every zero with a pole at the same point (to a part in 10^7 of its
  *  size) and drop both; returns what is left and how many pairs went. */
-function cancelCommonRoots(zeros, poles, tolerance = 1e-7) {
+function cancelCommonRoots(zeros, poles, tolerance = ROOT_MATCH) {
   const leftPoles = [...poles];
   const leftZeros = [];
   let canceled = 0;
@@ -1950,7 +1913,11 @@ function compactRational(value, ops) {
 };
 
 __modules["src/core/analysis/complex.js"] = function (__require, __exports) {
-/** Complex numbers as { re, im }: the arithmetic the numeric responses use. */
+__exports.cpow = cpow;
+__exports.horner = horner;
+__exports.polyAt = polyAt;
+/** Complex numbers as { re, im }: the one arithmetic every numeric response,
+ *  root finder, and solver uses. */
 
 const c = (re, im = 0) => ({ re, im });
 const cadd = (a, b) => c(a.re + b.re, a.im + b.im);
@@ -1960,14 +1927,53 @@ const cdiv = (a, b) => {
   const d = b.re * b.re + b.im * b.im;
   return c((a.re * b.re + a.im * b.im) / d, (a.im * b.re - a.re * b.im) / d);
 };
+const cinv = (a) => {
+  const d = a.re * a.re + a.im * a.im;
+  return c(a.re / d, -a.im / d);
+};
 const cabs = (a) => Math.hypot(a.re, a.im);
+/** e^{jθ}. */
+const cexpi = (theta) => c(Math.cos(theta), Math.sin(theta));
+const cfinite = (a) => Number.isFinite(a.re) && Number.isFinite(a.im);
+/** a^n, n a whole number (negative: the inverse). */
+function cpow(a, n) {
+  let out = c(1);
+  for (let i = 0; i < Math.abs(n); i++) out = cmul(out, a);
+  return n < 0 ? cinv(out) : out;
+}
+
+/** p(z) and p'(z) by Horner, real coefficients low power first. */
+function horner(coefficients, z) {
+  let value = c(0);
+  let derivative = c(0);
+  for (let i = coefficients.length - 1; i >= 0; i--) {
+    derivative = cadd(cmul(derivative, z), value);
+    value = cadd(cmul(value, z), c(coefficients[i]));
+  }
+  return { value, derivative };
+}
+
+/** p(z) by Horner, real coefficients low power first. */
+function polyAt(coefficients, z) {
+  let re = 0;
+  let im = 0;
+  for (let i = coefficients.length - 1; i >= 0; i--) {
+    const next = re * z.re - im * z.im + coefficients[i];
+    im = re * z.im + im * z.re;
+    re = next;
+  }
+  return c(re, im);
+}
 
 __exports.c = c;
 __exports.cadd = cadd;
 __exports.csub = csub;
 __exports.cmul = cmul;
 __exports.cdiv = cdiv;
+__exports.cinv = cinv;
 __exports.cabs = cabs;
+__exports.cexpi = cexpi;
+__exports.cfinite = cfinite;
 };
 
 __modules["src/core/analysis/context.js"] = function (__require, __exports) {
@@ -3616,9 +3622,10 @@ function formatDiagnosticLog(source) {
 };
 
 __modules["src/core/analysis/eigen.js"] = function (__require, __exports) {
-__exports.solveReal = solveReal;
 __exports.eigenvalues = eigenvalues;
 __exports.pencilRoots = pencilRoots;
+let solveReal; __bind(() => { ({ solveReal } = __require("src/core/analysis/linear.js")); });
+let isRealRoot; __bind(() => { ({ isRealRoot } = __require("src/core/analysis/tolerance.js")); });
 /**
  * Floating-point linear algebra for the numeric small-signal response
  * (numeric-response.js): a real LU solve, the eigenvalues of a real matrix,
@@ -3626,36 +3633,10 @@ __exports.pencilRoots = pencilRoots;
  * MNA matrix is affine in s.
  */
 
-/** X with A X = B (A n x n, B n x m), by LU with partial pivoting; null
- *  when A is singular to working precision. */
-function solveReal(A, B) {
-  const n = A.length;
-  const a = A.map((row) => [...row]);
-  const b = B.map((row) => [...row]);
-  const m = b[0]?.length || 0;
-  const scale = Math.max(...a.flat().map(Math.abs), 0) || 1;
-  for (let k = 0; k < n; k++) {
-    let pivot = k;
-    for (let i = k + 1; i < n; i++) if (Math.abs(a[i][k]) > Math.abs(a[pivot][k])) pivot = i;
-    if (Math.abs(a[pivot][k]) <= scale * 1e-14) return null;
-    [a[k], a[pivot]] = [a[pivot], a[k]];
-    [b[k], b[pivot]] = [b[pivot], b[k]];
-    for (let i = k + 1; i < n; i++) {
-      const f = a[i][k] / a[k][k];
-      if (f === 0) continue;
-      for (let j = k; j < n; j++) a[i][j] -= f * a[k][j];
-      for (let j = 0; j < m; j++) b[i][j] -= f * b[k][j];
-    }
-  }
-  for (let k = n - 1; k >= 0; k--) {
-    for (let j = 0; j < m; j++) {
-      let sum = b[k][j];
-      for (let i = k + 1; i < n; i++) sum -= a[k][i] * b[i][j];
-      b[k][j] = sum / a[k][k];
-    }
-  }
-  return b;
-}
+
+
+
+
 
 /** Scale rows and columns alike (a similarity) so their norms are close:
  *  eigenvalues come out as accurately for parameters decades apart. */
@@ -3899,7 +3880,7 @@ function pencilRoots(A0, A1) {
       const d = re * re + im * im;
       const root = { re: sigma - re / d, im: im / d };
       // A conjugate pair's imaginary dust on a real root is noise.
-      if (Math.abs(root.im) <= 1e-9 * Math.max(Math.abs(root.re), 1e-300)) root.im = 0;
+      if (isRealRoot(root)) root.im = 0;
       roots.push(root);
     }
     return roots;
@@ -3907,6 +3888,7 @@ function pencilRoots(A0, A1) {
   return null;
 }
 
+__exports.solveReal = solveReal;
 };
 
 __modules["src/core/analysis/engine.js"] = function (__require, __exports) {
@@ -5359,6 +5341,103 @@ function analyzeSmallSignalV2(circuit, options = {}) {
 
 };
 
+__modules["src/core/analysis/frequency.js"] = function (__require, __exports) {
+__exports.logFrequencies = logFrequencies;
+__exports.logBinCenters = logBinCenters;
+__exports.unwrapDegrees = unwrapDegrees;
+__exports.responsePoint = responsePoint;
+__exports.responsePoints = responsePoints;
+let cabs, cfinite; __bind(() => { ({ cabs, cfinite } = __require("src/core/analysis/complex.js")); });
+/**
+ * Frequency grids, decibels, and response points: how every analysis
+ * samples and plots a response. One grid density, one floor for a silent
+ * signal, one unwrapping of phase.
+ */
+
+
+
+/** Points a decade on a response curve. */
+const POINTS_PER_DECADE = 40;
+/** Points a decade where a response ripples (delays, mixed s and z). */
+const RIPPLE_POINTS_PER_DECADE = 120;
+/** The lowest normalized frequency f/fs a curve starts at. */
+const LOWEST_NORMALIZED_F = 1e-4;
+/** A magnitude plot's floor (dB): a level under it is drawn but does not
+ *  stretch the axis. */
+const PLOT_FLOOR_DB = -400;
+/** A level of nothing, in dB, where nothing says otherwise: under every plot's floor. */
+const ZERO_DB = -6000;
+/** A peak of nothing, in dBFS: under any limit, still a number to plot. */
+const SILENT_DB = -300;
+
+/**
+ * Frequencies evenly spaced on a log axis, from 10^low to 10^high (both
+ * exponents), `perDecade` a decade; the last one at 10^high.
+ */
+function logFrequencies(low, high, perDecade = POINTS_PER_DECADE) {
+  const count = Math.round((high - low) * perDecade);
+  return Array.from({ length: count + 1 }, (_, i) => 10 ** Math.min(high, low + i / perDecade));
+}
+
+/** `count` frequencies at the middles of equal steps on a log axis, `low` to `high`. */
+function logBinCenters(low, high, count) {
+  const a = Math.log10(low);
+  const b = Math.log10(high);
+  return Array.from({ length: count }, (_, i) => 10 ** (a + ((b - a) * (i + 0.5)) / count));
+}
+
+/** An amplitude ratio in dB; `silent` for none (zero, or not a positive number). */
+const amplitudeDb = (ratio, silent = ZERO_DB) => (ratio > 0 ? 20 * Math.log10(ratio) : silent);
+/** A power ratio in dB; `silent` for none. */
+const powerDb = (ratio, silent = ZERO_DB) => (ratio > 0 ? 10 * Math.log10(ratio) : silent);
+/** A peak against full scale, in dBFS; `silent` for none. */
+const dbfs = (peak, fullScale, silent = SILENT_DB) => (peak > 0 ? 20 * Math.log10(peak / fullScale) : silent);
+
+/** A phase in degrees moved by whole turns to within half a turn of `reference`. */
+function unwrapDegrees(phase, reference) {
+  if (reference === null || reference === undefined) return phase;
+  let out = phase;
+  while (out - reference > 180) out -= 360;
+  while (out - reference < -180) out += 360;
+  return out;
+}
+
+/** A complex response value's point on a curve: `{ f, db, phase }`, its
+ *  phase unwrapped against `reference` (degrees). Null when not finite. */
+function responsePoint(f, h, reference = null) {
+  if (!h || !cfinite(h)) return null;
+  return { f, db: amplitudeDb(cabs(h)), phase: unwrapDegrees((Math.atan2(h.im, h.re) * 180) / Math.PI, reference) };
+}
+
+/**
+ * A response's points over `frequencies`, `hAt(f)` its complex value
+ * there: phase unwrapped along the curve, a non-finite value skipped.
+ * Null when `hAt` gives null (a symbol with no number).
+ */
+function responsePoints(frequencies, hAt) {
+  const points = [];
+  let previous = null;
+  for (const f of frequencies) {
+    const h = hAt(f);
+    if (h === null) return null;
+    const point = responsePoint(f, h, previous);
+    if (!point) continue;
+    previous = point.phase;
+    points.push(point);
+  }
+  return points;
+}
+
+__exports.POINTS_PER_DECADE = POINTS_PER_DECADE;
+__exports.RIPPLE_POINTS_PER_DECADE = RIPPLE_POINTS_PER_DECADE;
+__exports.LOWEST_NORMALIZED_F = LOWEST_NORMALIZED_F;
+__exports.PLOT_FLOOR_DB = PLOT_FLOOR_DB;
+__exports.SILENT_DB = SILENT_DB;
+__exports.amplitudeDb = amplitudeDb;
+__exports.powerDb = powerDb;
+__exports.dbfs = dbfs;
+};
+
 __modules["src/core/analysis/graph.js"] = function (__require, __exports) {
 __exports.splitAtNode = splitAtNode;
 __exports.coupledSubgraph = coupledSubgraph;
@@ -5680,12 +5759,67 @@ function expressionHasFrequency(value, seen = new Set()) {
 
 };
 
+__modules["src/core/analysis/linear.js"] = function (__require, __exports) {
+let c, cabs, cdiv, cmul, csub; __bind(() => { ({ c, cabs, cdiv, cmul, csub } = __require("src/core/analysis/complex.js")); });
+let SINGULAR; __bind(() => { ({ SINGULAR } = __require("src/core/analysis/tolerance.js")); });
+/**
+ * Dense linear systems in floating point: one LU with partial pivoting
+ * over real or complex numbers. Exact systems go through solve.js.
+ */
+
+
+
+
+const REAL = { from: (v) => v, abs: Math.abs, sub: (a, b) => a - b, mul: (a, b) => a * b, div: (a, b) => a / b, zero: (v) => v === 0 };
+const COMPLEX = { from: (v) => (typeof v === 'number' ? c(v) : v), abs: cabs, sub: csub, mul: cmul, div: cdiv, zero: (v) => v.re === 0 && v.im === 0 };
+
+function solveIn(field, A, B) {
+  const n = A.length;
+  const a = A.map((row) => row.map(field.from));
+  const b = B.map((row) => row.map(field.from));
+  const m = b[0]?.length || 0;
+  const scale = Math.max(0, ...a.flat().map(field.abs)) || 1;
+  for (let k = 0; k < n; k++) {
+    let pivot = k;
+    for (let i = k + 1; i < n; i++) if (field.abs(a[i][k]) > field.abs(a[pivot][k])) pivot = i;
+    if (field.abs(a[pivot][k]) <= scale * SINGULAR) return null;
+    [a[k], a[pivot]] = [a[pivot], a[k]];
+    [b[k], b[pivot]] = [b[pivot], b[k]];
+    for (let i = k + 1; i < n; i++) {
+      const f = field.div(a[i][k], a[k][k]);
+      if (field.zero(f)) continue;
+      for (let j = k; j < n; j++) a[i][j] = field.sub(a[i][j], field.mul(f, a[k][j]));
+      for (let j = 0; j < m; j++) b[i][j] = field.sub(b[i][j], field.mul(f, b[k][j]));
+    }
+  }
+  for (let k = n - 1; k >= 0; k--) {
+    for (let j = 0; j < m; j++) {
+      let sum = b[k][j];
+      for (let i = k + 1; i < n; i++) sum = field.sub(sum, field.mul(a[k][i], b[i][j]));
+      b[k][j] = field.div(sum, a[k][k]);
+    }
+  }
+  return b;
+}
+
+/** X with A X = B (A n x n, B n x m), real; null when A is singular to
+ *  working precision (a pivot SINGULAR of A's largest entry). */
+const solveReal = (A, B) => solveIn(REAL, A, B);
+
+/** X with A X = B, complex (entries { re, im } or real numbers); null when singular. */
+const solveComplex = (A, B) => solveIn(COMPLEX, A, B);
+
+__exports.solveReal = solveReal;
+__exports.solveComplex = solveComplex;
+};
+
 __modules["src/core/analysis/locus.js"] = function (__require, __exports) {
 __exports.locusSteps = locusSteps;
 __exports.rootLocus = rootLocus;
 __exports.locusPlot = locusPlot;
 let COLOR_PALETTE; __bind(() => { ({ COLOR_PALETTE } = __require("src/core/style.js")); });
 let numericRootsOf; __bind(() => { ({ numericRootsOf } = __require("src/core/analysis/signal-flow.js")); });
+let poleGrows; __bind(() => { ({ poleGrows } = __require("src/core/analysis/tolerance.js")); });
 /**
  * Root locus against one coefficient: a result's poles as that coefficient
  * sweeps (logarithmically, its sign kept), the rest at their numbers -- "at
@@ -5697,7 +5831,8 @@ let numericRootsOf; __bind(() => { ({ numericRootsOf } = __require("src/core/ana
 
 
 
-const unstable = (variable, poles) => poles.some((p) => (variable === 'z' ? Math.hypot(p.re, p.im) > 1 + 1e-9 : p.re > 1e-9));
+
+const unstable = (variable, poles) => poles.some((p) => poleGrows(p, variable));
 
 /**
  * `evaluate(k)` gives the number-valued result with the coefficient at k.
@@ -9829,6 +9964,9 @@ __exports.atOrigin = atOrigin;
 __exports.numericQuantities = numericQuantities;
 let pencilRoots; __bind(() => { ({ pencilRoots } = __require("src/core/analysis/eigen.js")); });
 let c, cabs, cadd, cdiv, cmul, csub; __bind(() => { ({ c, cabs, cadd, cdiv, cmul, csub } = __require("src/core/analysis/complex.js")); });
+let solveComplex; __bind(() => { ({ solveComplex } = __require("src/core/analysis/linear.js")); });
+let EIGEN_ROOT_MATCH, ZERO_ROOT; __bind(() => { ({ EIGEN_ROOT_MATCH, ZERO_ROOT } = __require("src/core/analysis/tolerance.js")); });
+let cancelCommonRoots; __bind(() => { ({ cancelCommonRoots } = __require("src/core/analysis/bode.js")); });
 /**
  * The small-signal port quantities in numbers, for the Bode tab: the same
  * model the equations come from, every parameter a number, only s free.
@@ -9846,34 +9984,12 @@ let c, cabs, cadd, cdiv, cmul, csub; __bind(() => { ({ c, cabs, cadd, cdiv, cmul
 
 
 
+
+
+
 /** X with (A0 + s A1) X = B at a complex s, every column; null if singular. */
 function solveAt(A0, A1, B, s) {
-  const n = A0.length;
-  const a = A0.map((row, i) => row.map((value, j) => cadd(c(value), cmul(s, c(A1[i][j])))));
-  const m = B[0]?.length || 0;
-  const b = B.map((row) => row.map((value) => c(value)));
-  const scale = Math.max(0, ...a.flat().map(cabs)) || 1;
-  for (let k = 0; k < n; k++) {
-    let pivot = k;
-    for (let i = k + 1; i < n; i++) if (cabs(a[i][k]) > cabs(a[pivot][k])) pivot = i;
-    if (cabs(a[pivot][k]) <= scale * 1e-15) return null;
-    [a[k], a[pivot]] = [a[pivot], a[k]];
-    [b[k], b[pivot]] = [b[pivot], b[k]];
-    for (let i = k + 1; i < n; i++) {
-      const f = cdiv(a[i][k], a[k][k]);
-      if (f.re === 0 && f.im === 0) continue;
-      for (let j = k; j < n; j++) a[i][j] = csub(a[i][j], cmul(f, a[k][j]));
-      for (let j = 0; j < m; j++) b[i][j] = csub(b[i][j], cmul(f, b[k][j]));
-    }
-  }
-  for (let k = n - 1; k >= 0; k--) {
-    for (let j = 0; j < m; j++) {
-      let sum = b[k][j];
-      for (let i = k + 1; i < n; i++) sum = csub(sum, cmul(a[k][i], b[i][j]));
-      b[k][j] = cdiv(sum, a[k][k]);
-    }
-  }
-  return b;
+  return solveComplex(A0.map((row, i) => row.map((value, j) => cadd(c(value), cmul(s, c(A1[i][j]))))), B);
 }
 
 /** The pencil whose determinant is unknown `index`'s numerator in column
@@ -9916,7 +10032,7 @@ function evaluateRoots(roots, s) {
  *  bending at a corner far below. */
 function atOrigin(zeros, poles) {
   const scale = Math.max(1, ...[...zeros, ...poles].map(cabs));
-  const snap = (root) => (cabs(root) < 1e-9 * scale ? c(0) : root);
+  const snap = (root) => (cabs(root) < ZERO_ROOT * scale ? c(0) : root);
   return [zeros.map(snap), poles.map(snap)];
 }
 
@@ -10000,14 +10116,7 @@ function numericQuantities({ A0, A1, B, unknowns, aliases = new Map(), inputNode
  * system's determinant), its gain from the exact value away from them all.
  */
 function quotientOf(a, b, sign = 1) {
-  const left = [[...a.zeros, ...b.poles], [...a.poles, ...b.zeros]];
-  const zeros = [];
-  const poles = [...left[1]];
-  for (const zero of left[0]) {
-    const at = poles.findIndex((pole) => cabs({ re: pole.re - zero.re, im: pole.im - zero.im }) <= 1e-6 * Math.max(1e-300, cabs(zero)));
-    if (at >= 0) poles.splice(at, 1);
-    else zeros.push(zero);
-  }
+  const { zeros, poles } = cancelCommonRoots([...a.zeros, ...b.poles], [...a.poles, ...b.zeros], EIGEN_ROOT_MATCH);
   const response = (omega) => cmul(c(sign), cdiv(a.response(omega), b.response(omega)));
   const corners = [...zeros, ...poles].map(cabs).filter((w) => w > 0);
   const probe = corners.length ? Math.sqrt(Math.min(...corners) * Math.max(...corners)) * 1.37 : 1;
@@ -10167,6 +10276,7 @@ __exports.parseConstraints = parseConstraints;
 __exports.constraintMiss = constraintMiss;
 __exports.fitnessOf = fitnessOf;
 __exports.specIntervals = specIntervals;
+__exports.specDb = specDb;
 __exports.poleMeasures = poleMeasures;
 __exports.swingTestFrequencies = swingTestFrequencies;
 __exports.swingTestFrequency = swingTestFrequency;
@@ -10179,6 +10289,9 @@ let sourceNames; __bind(() => { ({ sourceNames } = __require("src/core/transfer-
 let evaluateCoefficientExpression, parseCoefficientLink, resolveCoefficients; __bind(() => { ({ evaluateCoefficientExpression, parseCoefficientLink, resolveCoefficients } = __require("src/core/analysis/coefficient-links.js")); });
 let createCmaes, seededRandom; __bind(() => { ({ createCmaes, seededRandom } = __require("src/core/analysis/cmaes.js")); });
 let POLE_MEASURES, normalizeOptimizeSetup; __bind(() => { ({ POLE_MEASURES, normalizeOptimizeSetup } = __require("src/core/analysis/optimize-setup.js")); });
+let cfinite; __bind(() => { ({ cfinite } = __require("src/core/analysis/complex.js")); });
+let SILENT_DB, amplitudeDb, dbfs, powerDb; __bind(() => { ({ SILENT_DB, amplitudeDb, dbfs, powerDb } = __require("src/core/analysis/frequency.js")); });
+let poleGrowth, poleSettles; __bind(() => { ({ poleGrowth, poleSettles } = __require("src/core/analysis/tolerance.js")); });
 /**
  * Coefficient optimization for a signal-flow diagram: the free
  * coefficients searched (CMA-ES, cmaes.js) for the best goal that meets
@@ -10207,6 +10320,9 @@ let POLE_MEASURES, normalizeOptimizeSetup; __bind(() => { ({ POLE_MEASURES, norm
  * candidates and told their scores; `runOptimization` puts the two together
  * in one thread.
  */
+
+
+
 
 
 
@@ -10384,14 +10500,14 @@ function measureOf(value, variable, grid, measure) {
   let lowest = Infinity;
   for (const f of grid) {
     const h = responseAt(value, variable, f);
-    if (!h || !h.every(Number.isFinite)) return null;
-    const power = h[0] * h[0] + h[1] * h[1];
+    if (!h || !cfinite(h)) return null;
+    const power = h.re * h.re + h.im * h.im;
     sum += power;
     if (power > peak) peak = power;
     if (power < lowest) lowest = power;
   }
   const power = measure === 'average' ? sum / grid.length : measure === 'peak' ? peak : lowest;
-  return 10 * Math.log10(Math.max(power, 1e-30));
+  return Math.max(powerDb(power), SILENT_DB);
 }
 
 /**
@@ -10402,6 +10518,16 @@ function measureOf(value, variable, grid, measure) {
  * the pole's frequency, where a radius means less damping the higher the
  * frequency.
  */
+/** A spec's value as dB, as the search ranks it: a magnitude already is;
+ *  a pole Q as 20 log Q, a radius by its distance to the unit circle
+ *  (20 log 1/(1 - r)). Null for no value. */
+function specDb(measure, value) {
+  if (value === null || value === undefined || !Number.isFinite(value)) return null;
+  if (measure === 'q') return Math.max(amplitudeDb(value), SILENT_DB);
+  if (measure === 'radius') return -Math.max(amplitudeDb(1 - value), SILENT_DB);
+  return value;
+}
+
 function poleMeasures(poles, z) {
   let q = 0.5;
   let radius = 0;
@@ -10586,7 +10712,7 @@ function prepareObjective(circuit, problem = {}) {
     for (const phase of marginPhases) if (!sim.run(swing.amplitude + swing.margin, { phase }).overloaded) marginHeld += 1;
     const margin = marginHeld === marginPhases.length;
     if (!margin) violation += 5;
-    const db = (v) => (v > 0 ? 20 * Math.log10(v / sim.fullScale) : -300);
+    const db = (v) => dbfs(v, sim.fullScale);
     const peaks = {};
     sim.signals.forEach((signal, i) => { peaks[signal.key] = db(Math.max(...runs.map((r) => r.peaks[i]))); });
     const levels = {};
@@ -10622,8 +10748,9 @@ function prepareObjective(circuit, problem = {}) {
       // The loop must be stable: a magnitude means nothing otherwise.
       const roots = numericRootsOf(numeric.kind === 'mixed' ? numeric.terms[0]?.z : numeric);
       const z = numeric.kind === 'mixed' || variable === 'z';
-      const worst = roots.poles?.length ? Math.max(...roots.poles.map((p) => (z ? Math.hypot(p.re, p.im) - 1 : p.re))) : -Infinity;
-      if (worst >= -1e-9) {
+      const plane = z ? 'z' : 's';
+      if (roots.poles?.some((p) => !poleSettles(p, plane))) {
+        const worst = Math.max(...roots.poles.map((p) => poleGrowth(p, plane)));
         out.unstable = z ? worst + 1 : worst;
         return { ...out, violation: UNSTABLE + 100 * Math.max(worst, 0), goal: 0 };
       }
@@ -10639,8 +10766,8 @@ function prepareObjective(circuit, problem = {}) {
         const value = measures ? measures[spec.measure] : null;
         out.specs[i] = value;
         if (value === null) { violation += BROKEN; return; }
-        const db = spec.measure === 'q' ? 20 * Math.log10(value) : -20 * Math.log10(Math.max(1 - value, 1e-12));
-        const limitDb = Number.isFinite(spec.value) ? (spec.measure === 'q' ? 20 * Math.log10(spec.value) : -20 * Math.log10(Math.max(1 - spec.value, 1e-12))) : 0;
+        const db = specDb(spec.measure, value);
+        const limitDb = specDb(spec.measure, spec.value) ?? 0;
         if (spec.action === 'minimize') goal += db;
         else if (spec.action === 'maximize') goal -= db;
         else if (spec.action === 'below') violation += miss(db - limitDb);
@@ -14131,7 +14258,7 @@ __exports.sensitivitySearch = sensitivitySearch;
 __exports.pruneCandidates = pruneCandidates;
 __exports.pruneSearch = pruneSearch;
 __exports.runRefine = runRefine;
-let INFEASIBLE_SCORE, fitnessOf; __bind(() => { ({ INFEASIBLE_SCORE, fitnessOf } = __require("src/core/analysis/optimize.js")); });
+let INFEASIBLE_SCORE, fitnessOf, specDb; __bind(() => { ({ INFEASIBLE_SCORE, fitnessOf, specDb } = __require("src/core/analysis/optimize.js")); });
 let resolveCoefficients; __bind(() => { ({ resolveCoefficients } = __require("src/core/analysis/coefficient-links.js")); });
 /**
  * After a coefficient search (optimize.js): how sensitive the result is to
@@ -14169,14 +14296,6 @@ const PRUNE_RATIO = 0.05;
 // The most the goals may lose (dB, summed) to a coefficient set to zero.
 const PRUNE_COST = 0.5;
 
-/** A spec's value as dB: a magnitude already is; a pole Q as 20 log Q, a
- *  radius by its distance to the unit circle (as the search ranks them). */
-function specDb(spec, value) {
-  if (value === null || value === undefined || !Number.isFinite(value)) return null;
-  if (spec.measure === 'q') return 20 * Math.log10(Math.max(value, 1e-12));
-  if (spec.measure === 'radius') return -20 * Math.log10(Math.max(1 - value, 1e-12));
-  return value;
-}
 
 /**
  * Each free coefficient's sensitivity at `own` (every coefficient's own
@@ -14203,8 +14322,8 @@ function* sensitivitySearch(parameters, specs, { own, links = {}, step = SENSITI
     if (score.unstable !== null && score.unstable !== undefined && (base.unstable === null || base.unstable === undefined)) entry.unstable = true;
     if (score.violation > base.violation + 0.01) entry.breaks = true;
     specs.forEach((spec, k) => {
-      const before = specDb(spec, base.specs?.[k]);
-      const after = specDb(spec, score.specs?.[k]);
+      const before = specDb(spec.measure, base.specs?.[k]);
+      const after = specDb(spec.measure, score.specs?.[k]);
       if (before === null || after === null) return;
       const change = Math.abs(after - before) / (step * 100);
       if (change > entry.perPercent) { entry.perPercent = change; entry.spec = k; }
@@ -15683,6 +15802,7 @@ __modules["src/core/analysis/sampling.js"] = function (__require, __exports) {
 __exports.expm = expm;
 __exports.samplePath = samplePath;
 let polynomialRoots; __bind(() => { ({ polynomialRoots } = __require("src/core/analysis/bode.js")); });
+let SAME_INSTANT, cleanPolynomial, trimPolynomial; __bind(() => { ({ SAME_INSTANT, cleanPolynomial, trimPolynomial } = __require("src/core/analysis/tolerance.js")); });
 /**
  * Sampling a continuous path: the z-domain transfer function a sampler sees
  * through an H(s) path driven by a sampled signal (a DAC and a loop filter,
@@ -15703,6 +15823,10 @@ let polynomialRoots; __bind(() => { ({ polynomialRoots } = __require("src/core/a
  */
 
 
+
+
+/** Trimmed of exact zeros only. */
+const EXACT = { relative: false };
 
 /** n x n identity. */
 const identity = (n) => Array.from({ length: n }, (_, i) => Array.from({ length: n }, (_, j) => (i === j ? 1 : 0)));
@@ -15768,7 +15892,7 @@ function samplePath({ den, terms }, T) {
   for (const { delay, num: c } of terms) {
     if (delay < -1e-12) throw new Error('a path runs ahead of its input (a negative delay) and cannot be sampled');
     if (c.length > n || (c.length === n + 1 && Math.abs(c[n]) > 0)) throw new Error('Impulses reach the sampler. The path from the sampled signal needs a pulse, for example a DAC such as (1 - exp(-s*T))/s.');
-    const k = Math.floor(delay / T + 1e-9);
+    const k = Math.floor(delay / T + SAME_INSTANT);
     const start = k + 1;
     const delta = Math.min(T, Math.max(0, start * T - delay));
     const ead = expm(A.map((row) => row.map((v) => v * delta)));
@@ -15782,7 +15906,7 @@ function samplePath({ den, terms }, T) {
       num[at] += q;
     }
   }
-  return cancelCommonRoots(clean(num), clean(p));
+  return cancelCommonRoots(cleanPolynomial(num), cleanPolynomial(p));
 }
 
 /** `poly / factor` (both low power first): `{ quotient, exact }`, exact
@@ -15808,14 +15932,14 @@ function divide(poly, factor) {
  * that round-off keeps from canceling exactly.
  */
 function cancelCommonRoots(num, den) {
-  let n = trim(num);
-  let d = trim(den);
+  let n = trimPolynomial(num, EXACT);
+  let d = trimPolynomial(den, EXACT);
   const tryFactor = (factor) => {
     const top = divide(n, factor);
     const bottom = divide(d, factor);
     if (!top.exact || !bottom.exact) return false;
-    n = trim(top.quotient);
-    d = trim(bottom.quotient);
+    n = trimPolynomial(top.quotient, EXACT);
+    d = trimPolynomial(bottom.quotient, EXACT);
     return true;
   };
   for (const root of polynomialRoots(d)) {
@@ -15834,20 +15958,10 @@ function cancelCommonRoots(num, den) {
   }
   // Keep den[0] = 1.
   const lead = d[0] || 1;
-  return { num: clean(n.map((v) => v / lead)), den: clean(d.map((v) => v / lead)) };
+  return { num: cleanPolynomial(n.map((v) => v / lead)), den: cleanPolynomial(d.map((v) => v / lead)) };
 }
 
-function trim(poly) {
-  const out = [...poly];
-  while (out.length > 1 && out[out.length - 1] === 0) out.pop();
-  return out;
-}
 
-/** Round-off zeros: a coefficient a trillionth of the largest is none. */
-function clean(list) {
-  const scale = Math.max(...list.map(Math.abs), 0);
-  return list.map((v) => (Math.abs(v) <= scale * 1e-12 ? 0 : v));
-}
 
 };
 
@@ -15943,6 +16057,9 @@ let TRANSFER_FUNCTION_TYPES, isBlockIn, isRateChanger, parseGain, parseRate, rea
 let analyzedCircuit, canonicalNetName; __bind(() => { ({ analyzedCircuit, canonicalNetName } = __require("src/core/model.js")); });
 let COLOR_PALETTE; __bind(() => { ({ COLOR_PALETTE } = __require("src/core/style.js")); });
 let samplePath; __bind(() => { ({ samplePath } = __require("src/core/analysis/sampling.js")); });
+let c, cadd, cdiv, cexpi, cmul, cpow, polyAt; __bind(() => { ({ c, cadd, cdiv, cexpi, cmul, cpow, polyAt } = __require("src/core/analysis/complex.js")); });
+let LOWEST_NORMALIZED_F, POINTS_PER_DECADE, RIPPLE_POINTS_PER_DECADE, logBinCenters, logFrequencies, powerDb, responsePoint, responsePoints; __bind(() => { ({ LOWEST_NORMALIZED_F, POINTS_PER_DECADE, RIPPLE_POINTS_PER_DECADE, logBinCenters, logFrequencies, powerDb, responsePoint, responsePoints } = __require("src/core/analysis/frequency.js")); });
+let sameFrequency; __bind(() => { ({ sameFrequency } = __require("src/core/analysis/tolerance.js")); });
 let chopperShortedNets; __bind(() => { ({ chopperShortedNets } = __require("src/core/analysis/shared.js")); });
 /**
  * Signal-flow analysis: transfer functions of a block diagram drawn from
@@ -15961,6 +16078,9 @@ let chopperShortedNets; __bind(() => { ({ chopperShortedNets } = __require("src/
  * are a loop mixing s and z, a doubly driven signal, and any other part on a
  * signal wire. Nothing is guessed.
  */
+
+
+
 
 
 
@@ -17237,11 +17357,8 @@ function transferTex(value, variable, { digits = 0, symbolicLead = false, delays
 
 /** Numeric roots (low power first coefficients), or null when symbolic. */
 function numericRoots(list) {
-  if (!list || !list.length || !list.every(({ coefficient }) => isPlainNumber(coefficient))) return null;
-  const degree = list[0].power;
-  const dense = Array(degree + 1).fill(0);
-  for (const { power: p, coefficient } of list) dense[p] = Number(coefficient.numerator) / Number(coefficient.denominator);
-  return polynomialRoots(dense).map((root) => ({ re: root.re, im: root.im }));
+  const dense = list?.length ? denseFrom(list) : null;
+  return dense ? polynomialRoots(dense) : null;
 }
 
 /** A complex number the way a reader wants it: 3 significant figures. */
@@ -17279,24 +17396,17 @@ function texName(name) {
 
 // ----- frequency response -------------------------------------------------------------
 
-function denseCoefficients(value, variable) {
-  const list = coefficientList(value, variable);
+/** A coefficient list (`coefficientList`'s) as dense numbers, low power
+ *  first; null when a coefficient is symbolic. */
+function denseFrom(list) {
   if (!list || !list.every(({ coefficient }) => isPlainNumber(coefficient))) return null;
   const dense = Array((list[0]?.power ?? 0) + 1).fill(0);
   for (const { power: p, coefficient } of list) dense[p] = Number(coefficient.numerator) / Number(coefficient.denominator);
   return dense;
 }
 
-function evaluate(dense, re, im) {
-  // Horner with a complex argument, coefficients low power first.
-  let a = 0;
-  let b = 0;
-  for (let i = dense.length - 1; i >= 0; i--) {
-    const nextA = a * re - b * im + dense[i];
-    b = a * im + b * re;
-    a = nextA;
-  }
-  return { re: a, im: b };
+function denseCoefficients(value, variable) {
+  return denseFrom(coefficientList(value, variable));
 }
 
 /**
@@ -17304,69 +17414,39 @@ function evaluate(dense, re, im) {
  * in s over ω in the coefficients' own units, around its corners (bode.js),
  * or -- `sAxis: 'normalized'`, s taken in units of 1/Ts -- over f/fs like a
  * z result, s = j 2 pi f; in z over normalized frequency f/fs from 10^-4 to
- * 1/2, z = e^{j 2 pi f}. Null when a coefficient is symbolic.
+ * 1/2, z = e^{j 2 pi f}. Null when a coefficient is symbolic. `steps`: in z,
+ * its steps a period of the axis's f_s (an SC circuit's input sampled every
+ * slot: w, S a period): the curve then runs to S/2.
  */
-/** `steps`: in z, its steps a period of the axis's f_s (an SC circuit's
- *  input sampled every slot: w, S a period): the curve then runs to S/2. */
-function responseCurve(value, variable, { pointsPerDecade = 40, sAxis = 'omega', at: extra = [], steps = 1 } = {}) {
+function responseCurve(value, variable, { pointsPerDecade = POINTS_PER_DECADE, sAxis = 'omega', at: extra = [], steps = 1 } = {}) {
   if (!value) return null;
   // `at`: frequencies on the curve's own axis to land on exactly (a band's
   // edges and center), where a grid would step past a peak or a notch.
   if (value.kind === 'mixed') return withPointsAt(mixedCurve(value, { pointsPerDecade }), extra, (f) => mixedAt(value, f));
   if (variable === 's' && hasDelays(value)) {
     const normalized = sAxis === 'normalized';
-    return withPointsAt(delayedCurve(value, { pointsPerDecade, sAxis }), extra, (f) => {
-      const w = normalized ? 2 * Math.PI * f : f;
-      const top = complexAt(value.numerator, w);
-      const bottom = complexAt(value.denominator, w);
-      return top && bottom ? cmul(top, cinv(bottom)) : null;
-    });
+    return withPointsAt(delayedCurve(value, { pointsPerDecade, sAxis }), extra, (f) => sAt(value, normalized ? 2 * Math.PI * f : f));
   }
   const num = denseCoefficients(value.numerator, variable);
   const den = denseCoefficients(value.denominator, variable);
   if (!num || !den) return null;
-  const ratioAt = (re, im) => {
-    const top = evaluate(num, re, im);
-    const bottom = evaluate(den, re, im);
-    const d = bottom.re ** 2 + bottom.im ** 2;
-    return [(top.re * bottom.re + top.im * bottom.im) / d, (top.im * bottom.re - top.re * bottom.im) / d];
-  };
+  const ratioAt = (point) => cdiv(polyAt(num, point), polyAt(den, point));
   if (variable === 's' && sAxis !== 'normalized') {
     const sketch = bodeSketch(num, den, { pointsPerDecade });
     const curve = { variable, axis: 'relative', points: sketch.points.map(({ w, db, phase }) => ({ f: w, db, phase })) };
-    return withPointsAt(curve, extra, (w) => ratioAt(0, w));
+    return withPointsAt(curve, extra, (w) => ratioAt(c(0, w)));
   }
   // Over f/fs: z on the unit circle (a step a 1/steps of a period), or s up
   // the imaginary axis.
-  const at = variable === 's' ? (w) => ({ re: 0, im: w }) : (w) => ({ re: Math.cos(w / steps), im: Math.sin(w / steps) });
+  const at = (f) => (variable === 's' ? c(0, 2 * Math.PI * f) : cexpi((2 * Math.PI * f) / steps));
   const highest = variable === 's' ? 0.5 : steps / 2;
-  const points = [];
-  let previous = null;
-  for (let i = 0; i <= Math.round(Math.log10(highest / 1e-4) * pointsPerDecade); i++) {
-    const f = Math.min(highest, 1e-4 * 10 ** (i / pointsPerDecade));
-    const w = 2 * Math.PI * f;
-    const point = at(w);
-    const top = evaluate(num, point.re, point.im);
-    const bottom = evaluate(den, point.re, point.im);
-    const d = bottom.re ** 2 + bottom.im ** 2;
-    const h = { re: (top.re * bottom.re + top.im * bottom.im) / d, im: (top.im * bottom.re - top.re * bottom.im) / d };
-    let phase = (Math.atan2(h.im, h.re) * 180) / Math.PI;
-    if (previous !== null) {
-      while (phase - previous > 180) phase -= 360;
-      while (phase - previous < -180) phase += 360;
-    }
-    previous = phase;
-    points.push({ f, db: 20 * Math.log10(Math.hypot(h.re, h.im) || 1e-300), phase });
-  }
-  return withPointsAt({ variable, axis: 'normalized', points }, extra, (f) => {
-    const w = 2 * Math.PI * f;
-    return variable === 's' ? ratioAt(0, w) : ratioAt(Math.cos(w / steps), Math.sin(w / steps));
-  });
+  const points = responsePoints(logFrequencies(Math.log10(LOWEST_NORMALIZED_F), Math.log10(highest), pointsPerDecade), (f) => ratioAt(at(f)));
+  return withPointsAt({ variable, axis: 'normalized', points }, extra, (f) => ratioAt(at(f)));
 }
 
 /**
  * A curve with points added at `fs` (within its range, not already on it),
- * each from `hAt(f)` ([re, im], or null to skip), its phase unwrapped to
+ * each from `hAt(f)` (complex, or null to skip), its phase unwrapped to
  * the point before it.
  */
 function withPointsAt(curve, fs, hAt) {
@@ -17381,65 +17461,14 @@ function withPointsAt(curve, fs, hAt) {
     while (k < added.length && added[k] < point.f) {
       const f = added[k++];
       const before = points[points.length - 1];
-      if (before && Math.abs(before.f - f) <= 1e-12 * f) continue;
-      if (Math.abs(point.f - f) <= 1e-12 * f) continue;
-      const h = hAt(f);
-      if (!h || !h.every(Number.isFinite)) continue;
-      let phase = (Math.atan2(h[1], h[0]) * 180) / Math.PI;
-      const reference = before ? before.phase : point.phase;
-      while (phase - reference > 180) phase -= 360;
-      while (phase - reference < -180) phase += 360;
-      points.push({ f, db: 20 * Math.log10(Math.hypot(h[0], h[1]) || 1e-300), phase });
+      if ((before && sameFrequency(before.f, f)) || sameFrequency(point.f, f)) continue;
+      const landed = responsePoint(f, hAt(f), before ? before.phase : point.phase);
+      if (landed) points.push(landed);
     }
-    while (k < added.length && Math.abs(added[k] - point.f) <= 1e-12 * point.f) k++;
+    while (k < added.length && sameFrequency(added[k], point.f)) k++;
     points.push(point);
   }
   return { ...curve, points };
-}
-
-// A complex number as [re, im].
-const cmul = ([a, b], [c, d]) => [a * c - b * d, a * d + b * c];
-const cinv = ([a, b]) => { const m = a * a + b * b; return [a / m, -b / m]; };
-
-/** An expression's value at s = j w, its delays e^{-j w T}; null when a
- *  symbol other than a numeric delay is left. */
-function complexAt(value, w) {
-  switch (value?.kind) {
-    case 'number': return [Number(value.numerator) / Number(value.denominator), 0];
-    case 'symbol': {
-      if (value.name === 's') return [0, w];
-      const delay = DELAYS.get(value.name);
-      if (!delay) return null;
-      const t = evaluateExpression(delay, {});
-      return [Math.cos(w * t), -Math.sin(w * t)];
-    }
-    case 'add': {
-      let sum = [0, 0];
-      for (const term of value.terms) {
-        const v = complexAt(term, w);
-        if (!v) return null;
-        sum = [sum[0] + v[0], sum[1] + v[1]];
-      }
-      return sum;
-    }
-    case 'multiply': {
-      let product = [1, 0];
-      for (const factor of value.factors) {
-        const v = complexAt(factor, w);
-        if (!v) return null;
-        product = cmul(product, v);
-      }
-      return product;
-    }
-    case 'power': {
-      const base = complexAt(value.base, w);
-      if (!base) return null;
-      let out = [1, 0];
-      for (let i = 0; i < Math.abs(value.exponent); i++) out = cmul(out, base);
-      return value.exponent < 0 ? cinv(out) : out;
-    }
-    default: return null;
-  }
 }
 
 /** The numeric delays of a result (its symbols' values all given). */
@@ -17465,7 +17494,7 @@ function delayedCurve(value, { pointsPerDecade, sAxis }) {
   const delays = numericDelays(value);
   if (!delays || !delays.length || delays.some((t) => !Number.isFinite(t))) return null;
   const normalized = sAxis === 'normalized';
-  let low = -4;
+  let low = Math.log10(LOWEST_NORMALIZED_F);
   let high = Math.log10(0.5);
   if (!normalized) {
     const spans = delays.map(Math.abs).filter((t) => t > 0);
@@ -17491,59 +17520,44 @@ function delayedCurve(value, { pointsPerDecade, sAxis }) {
     high = Math.ceil(high);
   }
   // Delays ripple: a finer grid than a rational's.
-  const perDecade = Math.max(pointsPerDecade, 120);
-  const count = Math.round((high - low) * perDecade);
-  const points = [];
-  let previous = null;
-  for (let i = 0; i <= count; i++) {
-    const f = 10 ** Math.min(high, low + i / perDecade);
-    const w = normalized ? 2 * Math.PI * f : f;
-    const top = complexAt(value.numerator, w);
-    const bottom = complexAt(value.denominator, w);
-    if (!top || !bottom) return null;
-    const h = cmul(top, cinv(bottom));
-    if (!h.every(Number.isFinite)) continue;
-    let phase = (Math.atan2(h[1], h[0]) * 180) / Math.PI;
-    if (previous !== null) {
-      while (phase - previous > 180) phase -= 360;
-      while (phase - previous < -180) phase += 360;
-    }
-    previous = phase;
-    points.push({ f, db: 20 * Math.log10(Math.hypot(h[0], h[1]) || 1e-300), phase });
-  }
-  return { variable: 's', axis: normalized ? 'normalized' : 'relative', points };
+  const grid = logFrequencies(low, high, Math.max(pointsPerDecade, RIPPLE_POINTS_PER_DECADE));
+  const points = responsePoints(grid, (f) => sAt(value, normalized ? 2 * Math.PI * f : f));
+  return points && { variable: 's', axis: normalized ? 'normalized' : 'relative', points };
 }
 
-/** A rational's value at a complex point (z, or s), its delays e^{-sT}
- *  taken at s = `sForDelays`. */
+/** A rational in s with delays at s = j w; null when a symbol has no number. */
+const sAt = (value, w) => rationalAt(value, c(0, w), 's', w);
+
+/** A rational's value at a complex point (z, or s), its delays e^{-j w T}
+ *  taken at the angular frequency `w`. */
 function rationalAt(value, point, variable, w) {
-  const at = (expr) => complexAtPoint(expr, point, variable, w);
-  const top = at(value.numerator);
-  const bottom = at(value.denominator);
-  return top && bottom ? cmul(top, cinv(bottom)) : null;
+  const top = complexAtPoint(value.numerator, point, variable, w);
+  const bottom = top && complexAtPoint(value.denominator, point, variable, w);
+  return top && bottom ? cdiv(top, bottom) : null;
 }
 
+/** An expression's complex value with `variable` at `point`, its delays at
+ *  e^{-j w T}; null when another symbol is left. */
 function complexAtPoint(value, point, variable, w) {
   switch (value?.kind) {
-    case 'number': return [Number(value.numerator) / Number(value.denominator), 0];
+    case 'number': return c(Number(value.numerator) / Number(value.denominator));
     case 'symbol': {
       if (value.name === variable) return point;
       const delay = DELAYS.get(value.name);
       if (!delay || variable !== 's') return null;
-      const t = evaluateExpression(delay, {});
-      return [Math.cos(w * t), -Math.sin(w * t)];
+      return cexpi(-w * evaluateExpression(delay, {}));
     }
     case 'add': {
-      let sum = [0, 0];
+      let sum = c(0);
       for (const term of value.terms) {
         const v = complexAtPoint(term, point, variable, w);
         if (!v) return null;
-        sum = [sum[0] + v[0], sum[1] + v[1]];
+        sum = cadd(sum, v);
       }
       return sum;
     }
     case 'multiply': {
-      let product = [1, 0];
+      let product = c(1);
       for (const factor of value.factors) {
         const v = complexAtPoint(factor, point, variable, w);
         if (!v) return null;
@@ -17553,54 +17567,32 @@ function complexAtPoint(value, point, variable, w) {
     }
     case 'power': {
       const base = complexAtPoint(value.base, point, variable, w);
-      if (!base) return null;
-      let out = [1, 0];
-      for (let i = 0; i < Math.abs(value.exponent); i++) out = cmul(out, base);
-      return value.exponent < 0 ? cinv(out) : out;
+      return base && cpow(base, value.exponent);
     }
     default: return null;
   }
 }
 
-/**
- * A continuous input's response through a sampled loop, over f/fs: each
- * term's z part at z = e^{j 2 pi f} times its s part at s = j 2 pi f / T.
- */
-/** A mixed result's value at f/fs `f`, or null where a part has no number. */
+/** A mixed result's value at f/fs `f` -- each term's z part at z = e^{j 2 pi f}
+ *  times its s part at s = j 2 pi f / T -- or null where a part has no number. */
 function mixedAt(value, f) {
   const theta = 2 * Math.PI * f;
   const w = theta / value.period;
-  let h = [0, 0];
+  let h = c(0);
   for (const term of value.terms) {
-    const zPart = rationalAt(term.z, [Math.cos(theta), Math.sin(theta)], 'z', 0);
-    const sPart = rationalAt(term.s, [0, w], 's', w);
+    const zPart = rationalAt(term.z, cexpi(theta), 'z', 0);
+    const sPart = rationalAt(term.s, c(0, w), 's', w);
     if (!zPart || !sPart) return null;
-    const v = cmul(zPart, sPart);
-    h = [h[0] + v[0], h[1] + v[1]];
+    h = cadd(h, cmul(zPart, sPart));
   }
   return h;
 }
 
+/** A continuous input's response through a sampled loop, over f/fs. */
 function mixedCurve(value, { pointsPerDecade }) {
-  const points = [];
-  let previous = null;
-  const perDecade = Math.max(pointsPerDecade, 120);
-  const low = -4;
-  const high = Math.log10(0.5);
-  for (let i = 0; i <= Math.round((high - low) * perDecade); i++) {
-    const f = 10 ** Math.min(high, low + i / perDecade);
-    const h = mixedAt(value, f);
-    if (!h) return null;
-    if (!h.every(Number.isFinite)) continue;
-    let phase = (Math.atan2(h[1], h[0]) * 180) / Math.PI;
-    if (previous !== null) {
-      while (phase - previous > 180) phase -= 360;
-      while (phase - previous < -180) phase += 360;
-    }
-    previous = phase;
-    points.push({ f, db: 20 * Math.log10(Math.hypot(h[0], h[1]) || 1e-300), phase });
-  }
-  return { variable: 'z', axis: 'normalized', points };
+  const grid = logFrequencies(Math.log10(LOWEST_NORMALIZED_F), Math.log10(0.5), Math.max(pointsPerDecade, RIPPLE_POINTS_PER_DECADE));
+  const points = responsePoints(grid, (f) => mixedAt(value, f));
+  return points && { variable: 'z', axis: 'normalized', points };
 }
 
 // ----- plots of several responses -----------------------------------------------------
@@ -17665,19 +17657,13 @@ function bandFrequencies(band) {
   return [...bandEdges(band), ...(f0 > 0 && bandEdges(band).length ? [f0] : [])];
 }
 
-/** `count` frequencies spread evenly on a log axis from `low` to `high`. */
-function logGrid(low, high, count) {
-  const a = Math.log10(low);
-  const b = Math.log10(high);
-  return Array.from({ length: count }, (_, i) => 10 ** (a + ((b - a) * (i + 0.5)) / count));
-}
 
 /** Frequencies (f/fs) across the signal band, to sample a response in it
  *  densely: evenly across a bandpass's band, on a log axis up a lowpass's. */
 function bandGrid(band, count = 96) {
   const edges = bandEdges(band);
   if (edges.length === 2) return Array.from({ length: count }, (_, i) => edges[0] + ((edges[1] - edges[0]) * (i + 0.5)) / count);
-  if (edges.length === 1) return logGrid(edges[0] / 100, edges[0], count);
+  if (edges.length === 1) return logBinCenters(edges[0] / 100, edges[0], count);
   return [];
 }
 
@@ -17707,15 +17693,15 @@ function bandSqnr(ntf, levels, band) {
   let sum = 0;
   for (let i = 0; i <= steps; i++) {
     const theta = 2 * Math.PI * (f1 + i * h);
-    const v = rationalAt(ntf, [Math.cos(theta), Math.sin(theta)], 'z', 0);
+    const v = rationalAt(ntf, cexpi(theta), 'z', 0);
     if (!v) return null;
-    const power = v[0] ** 2 + v[1] ** 2;
+    const power = v.re ** 2 + v.im ** 2;
     sum += power * (i === 0 || i === steps ? 1 : i % 2 ? 4 : 2);
   }
   const inBand = (sum * h) / 3;
   const noise = 2 * (1 / 3) * inBand;
   const signal = (levels - 1) ** 2 / 2;
-  return noise > 0 ? 10 * Math.log10(signal / noise) : Infinity;
+  return noise > 0 ? powerDb(signal / noise) : Infinity;
 }
 
 /** `quantity` 'phase' plots each trace's phase (degrees) in place of its
@@ -17725,7 +17711,7 @@ function bandSqnr(ntf, levels, band) {
 /** `detail`, a [low, high] frequency range on the plot's axis (a zoomed
  *  view), samples each curve densely there too. */
 /** Levels in dB added as powers. */
-const powerSumDb = (db, others) => 10 * Math.log10(others.reduce((sum, level) => sum + 10 ** (level / 10), 10 ** (db / 10)));
+const powerSumDb = (db, others) => powerDb(others.reduce((sum, level) => sum + 10 ** (level / 10), 10 ** (db / 10)));
 
 /** A curve's dB at `f`, between its points in log frequency. */
 function curveDbAt(points, f) {
@@ -17762,10 +17748,10 @@ function foldedPoints(trace, points, q, dbAt) {
       if (g > 0.5) g = 1 - g;
       const h = responseAt(trace.value, trace.variable, g);
       if (!h) continue;
-      const db = dbAt(g, 10 * Math.log10(h[0] * h[0] + h[1] * h[1]));
+      const db = dbAt(g, powerDb(h.re * h.re + h.im * h.im));
       if (Number.isFinite(db)) sum += 10 ** (db / 10);
     }
-    return { f, db: sum > 0 ? 10 * Math.log10(sum / q) : -400 };
+    return { f, db: powerDb(sum / q) };
   });
 }
 
@@ -17775,7 +17761,7 @@ function responsePlot(traces, variable, { sAxis = 'omega', band = null, quantity
   // Each curve lands exactly on the band's edges and center, and is sampled
   // densely across the band (on its own axis): a bandpass's in-band ripple
   // shows however narrow the band is.
-  const detailed = detail && detail[0] > 0 && detail[1] > detail[0] ? logGrid(detail[0], detail[1], 240) : [];
+  const detailed = detail && detail[0] > 0 && detail[1] > detail[0] ? logBinCenters(detail[0], detail[1], 240) : [];
   const bandPoints = (variable) => [...bandFrequencies(band), ...bandGrid(band)].map((f) => (variable === 's' && axis !== 'normalized' ? 2 * Math.PI * f : f)).concat(detailed);
   const curves = withVariable
     .map((trace) => ({ trace, curve: responseCurve(trace.value, trace.variable, { sAxis: axis, at: bandPoints(trace.variable), steps: trace.steps || 1 }) }))
@@ -17952,7 +17938,7 @@ function timingSymbols(circuit) {
 }
 
 /**
- * A number-valued result's value at f/fs, as [re, im]: z = e^{j 2 pi f}, s =
+ * A number-valued result's value at f/fs, as { re, im }: z = e^{j 2 pi f}, s =
  * j 2 pi f (s in units of 1/Ts, its delays included), or a continuous input
  * through a sampled loop (its z part times its s part, s = j 2 pi f / T).
  * Null while a symbol has no number.
@@ -17960,19 +17946,8 @@ function timingSymbols(circuit) {
 function responseAt(value, variable, f) {
   const theta = 2 * Math.PI * f;
   if (!value) return null;
-  if (value.kind === 'mixed') {
-    const w = theta / value.period;
-    let h = [0, 0];
-    for (const term of value.terms) {
-      const zPart = rationalAt(term.z, [Math.cos(theta), Math.sin(theta)], 'z', 0);
-      const sPart = rationalAt(term.s, [0, w], 's', w);
-      if (!zPart || !sPart) return null;
-      const v = cmul(zPart, sPart);
-      h = [h[0] + v[0], h[1] + v[1]];
-    }
-    return h;
-  }
-  return variable === 'z' ? rationalAt(value, [Math.cos(theta), Math.sin(theta)], 'z', 0) : rationalAt(value, [0, theta], 's', theta);
+  if (value.kind === 'mixed') return mixedAt(value, f);
+  return variable === 'z' ? rationalAt(value, cexpi(theta), 'z', 0) : rationalAt(value, c(0, theta), 's', theta);
 }
 
 __exports.TRACE_COLORS = TRACE_COLORS;
@@ -17992,6 +17967,8 @@ let TRANSFER_FUNCTION_TYPES, ditherVariance, isBlockIn, isRateChanger, parseDith
 let analyzedCircuit, canonicalNetName; __bind(() => { ({ analyzedCircuit, canonicalNetName } = __require("src/core/model.js")); });
 let seededRandom; __bind(() => { ({ seededRandom } = __require("src/core/analysis/cmaes.js")); });
 let rationalMultiply; __bind(() => { ({ rationalMultiply } = __require("src/core/analysis/rational.js")); });
+let solveReal; __bind(() => { ({ solveReal } = __require("src/core/analysis/linear.js")); });
+let SAME_INSTANT, trimPolynomial; __bind(() => { ({ SAME_INSTANT, trimPolynomial } = __require("src/core/analysis/tolerance.js")); });
 /**
  * Time-domain simulation of a signal-flow diagram (the swing analysis): a
  * sine of a given amplitude into one source, every net's peak recorded --
@@ -18033,6 +18010,8 @@ let rationalMultiply; __bind(() => { ({ rationalMultiply } = __require("src/core
 
 
 
+
+
 const JUNCTION_INPUTS = ['n', 's', 'w'];
 
 /** Schreier's quantizer (ds_quantize): odd levels for even N, even levels
@@ -18050,9 +18029,8 @@ function failure(code, error) {
 /** num/den (low power first) in controllable canonical form `{ A, B, C, D, n }`
  *  (B the last unit vector); throws when not proper. */
 function realize(num, den) {
-  const trim = (list) => { const out = [...list]; while (out.length > 1 && out[out.length - 1] === 0) out.pop(); return out; };
-  const d0 = trim(den);
-  const n0 = trim(num);
+  const d0 = trimPolynomial(den, { relative: false });
+  const n0 = trimPolynomial(num, { relative: false });
   const lead = d0[d0.length - 1];
   const d = d0.map((v) => v / lead);
   const p = n0.map((v) => v / lead);
@@ -18065,22 +18043,9 @@ function realize(num, den) {
 }
 
 /** Solve (I - G) M = H for M (Gaussian elimination, partial pivoting). */
+/** X with (I - G) X = H: a loop's signals in terms of its inputs; null when singular. */
 function solveLoop(G, H) {
-  const n = G.length;
-  const width = H[0]?.length ?? 0;
-  const a = G.map((row, i) => [...row.map((g, j) => (i === j ? 1 : 0) - g), ...H[i]]);
-  for (let col = 0; col < n; col++) {
-    let pivot = col;
-    for (let r = col + 1; r < n; r++) if (Math.abs(a[r][col]) > Math.abs(a[pivot][col])) pivot = r;
-    if (Math.abs(a[pivot][col]) < 1e-12) return null;
-    [a[col], a[pivot]] = [a[pivot], a[col]];
-    for (let r = 0; r < n; r++) {
-      if (r === col || !a[r][col]) continue;
-      const k = a[r][col] / a[col][col];
-      for (let c = col; c < n + width; c++) a[r][c] -= k * a[col][c];
-    }
-  }
-  return a.map((row, i) => row.slice(n).map((v) => v / a[i][i]));
+  return solveReal(G.map((row, i) => row.map((g, j) => (i === j ? 1 : 0) - g)), H);
 }
 
 const gcd = (a, b) => (b ? gcd(b, a % b) : a);
@@ -18489,19 +18454,19 @@ function prepareSimulation(circuit, options = {}) {
   const subSteps = Math.max(1, Math.round(options.subSteps || Math.min(256, Math.max(8, Math.ceil(8 * fastest)))));
   const offsets = new Set(Array.from({ length: subSteps }, (_, k) => (k * T) / subSteps));
   for (const term of terms) {
-    let shift = Math.floor(term.delay / T + 1e-9);
+    let shift = Math.floor(term.delay / T + SAME_INSTANT);
     let frac = term.delay - shift * T;
-    if (frac > T * (1 - 1e-9)) { shift += 1; frac = 0; }
-    if (frac < T * 1e-9) frac = 0;
+    if (frac > T * (1 - SAME_INSTANT)) { shift += 1; frac = 0; }
+    if (frac < T * SAME_INSTANT) frac = 0;
     term.shift = shift;
     term.frac = frac;
     offsets.add(frac);
   }
-  const starts = [...offsets].sort((a, b) => a - b).filter((v, i, all) => i === 0 || v - all[i - 1] > T * 1e-9);
+  const starts = [...offsets].sort((a, b) => a - b).filter((v, i, all) => i === 0 || v - all[i - 1] > T * SAME_INSTANT);
   const segments = starts.map((start, i) => ({
     start,
     phi: expm(F.map((row) => row.map((v) => v * ((starts[i + 1] ?? T) - start)))),
-    impulses: terms.filter((term) => Math.abs(term.frac - start) < T * 1e-9),
+    impulses: terms.filter((term) => Math.abs(term.frac - start) < T * SAME_INSTANT),
   }));
   const maxShift = Math.max(0, ...terms.map((t) => t.shift));
   const dacInputs = [...new Set(terms.map((t) => t.input))];
@@ -19065,12 +19030,14 @@ __exports.sweepValues = sweepValues;
 let Circuit; __bind(() => { ({ Circuit } = __require("src/core/model.js")); });
 let prepareSimulation; __bind(() => { ({ prepareSimulation } = __require("src/core/analysis/simulate.js")); });
 let inBand, outputSpectrum; __bind(() => { ({ inBand, outputSpectrum } = __require("src/core/analysis/spectrum.js")); });
+let dbfs; __bind(() => { ({ dbfs } = __require("src/core/analysis/frequency.js")); });
 /**
  * One simulated spectrum run, as the Plots window's spectrum asks it, and
  * one point of its sweep: in a worker thread (web/optimize-worker.js) or,
  * where none can start, in the page. Everything it takes and gives is plain data, so it crosses to a
  * worker and back.
  */
+
 
 
 
@@ -19117,7 +19084,7 @@ function simulatedMeasures({ circuit, options, amplitude, segment, edges = [] })
     const signals = sim.signals.map(({ key, name, role }) => ({ key, name, role }));
     const run = sim.run(amplitude, { record: true });
     if (run.overloaded || !run.samples) return { overloaded: true, signals, fullScale: sim.fullScale };
-    const db = (value) => (value > 0 ? 20 * Math.log10(value / sim.fullScale) : null);
+    const db = (value) => dbfs(value, sim.fullScale, null);
     const raw = outputSpectrum(run.samples, { segment, variance: 1 / 3, decimation: sim.decimation || 1 });
     const band = edges.length ? inBand(raw, sim.frequency, edges, { fullScale: sim.fullScale }) : null;
     const measures = {
@@ -19172,6 +19139,7 @@ __exports.dbfsSpectrum = dbfsSpectrum;
 __exports.dbfsOffset = dbfsOffset;
 __exports.inBand = inBand;
 __exports.plotSpectrum = plotSpectrum;
+let SILENT_DB, powerDb; __bind(() => { ({ SILENT_DB, powerDb } = __require("src/core/analysis/frequency.js")); });
 /**
  * The spectrum of a simulated output (the swing simulation's samples), on
  * the response graph behind the analytic curves: Hann-windowed, and scaled
@@ -19179,6 +19147,8 @@ __exports.plotSpectrum = plotSpectrum;
  * reads 0 dB, so a quantizer's shaped error lands on its |NTF| curve and the
  * input tone stands up as a peak. With a band, the simulated SNDR and ENOB.
  */
+
+
 
 /** An in-place radix-2 FFT of `re`/`im` (length a power of two). */
 function fft(re, im) {
@@ -19235,7 +19205,7 @@ function outputSpectrum(samples, { variance = 1 / 3, segment = samples.length, d
   const points = [];
   // A downsampled output's bins in f/fs of the ticks: k / (n M).
   const q = Math.max(1, Math.round(decimation));
-  for (let k = 1; k <= n / 2; k++) points.push({ f: k / (n * q), db: 10 * Math.log10(power[k] / scale || 1e-30) });
+  for (let k = 1; k <= n / 2; k++) points.push({ f: k / (n * q), db: powerDb(power[k] / scale, SILENT_DB) });
   return { points, power, n, w1, w2, variance, averages, ...(q > 1 ? { decimation: q } : {}) };
 }
 
@@ -19253,7 +19223,7 @@ function aliasedFrequency(frequency) {
 function dbfsSpectrum(spectrum, fullScale) {
   const reference = (fullScale * spectrum.w1 / 2) ** 2;
   const q = spectrum.decimation || 1;
-  return spectrum.power.slice(1).map((p, i) => ({ f: (i + 1) / (spectrum.n * q), db: 10 * Math.log10(p / reference || 1e-30) }));
+  return spectrum.power.slice(1).map((p, i) => ({ f: (i + 1) / (spectrum.n * q), db: powerDb(p / reference, SILENT_DB) }));
 }
 
 /**
@@ -19264,7 +19234,7 @@ function dbfsSpectrum(spectrum, fullScale) {
  */
 function dbfsOffset(spectrum, fullScale, { noise, amplitude }) {
   if (!noise) return amplitude;
-  return 10 * Math.log10((spectrum.variance * spectrum.w2) / ((fullScale * spectrum.w1 / 2) ** 2));
+  return powerDb((spectrum.variance * spectrum.w2) / ((fullScale * spectrum.w1 / 2) ** 2));
 }
 
 /**
@@ -19294,9 +19264,9 @@ function inBand(spectrum, frequency, edges, { fullScale = 1 } = {}) {
   if (!(noise > 0)) return null;
   // The noise's power against a full-scale sine's (the one-sided bins of
   // white noise sum to n w2 sigma^2 / 2, of a sine n w2 A^2 / 4).
-  const noiseDb = 10 * Math.log10((4 * noise) / (n * w2 * fullScale ** 2));
+  const noiseDb = powerDb((4 * noise) / (n * w2 * fullScale ** 2));
   if (!(signal > 0)) return { sndr: null, enob: null, noiseDb };
-  const sndr = 10 * Math.log10(tone ? signal / noise : signal / (2 * noise));
+  const sndr = powerDb(tone ? signal / noise : signal / (2 * noise));
   return { sndr, enob: (sndr - 1.76) / 6.02, noiseDb };
 }
 
@@ -19330,7 +19300,7 @@ function plotSpectrum(spectrum, frequency, { bins = 600 } = {}) {
       });
     }
     const floor = bucket.filter((_, i) => !line.has(i));
-    if (floor.length) out.push({ f: floor[Math.floor(floor.length / 2)].f, db: 10 * Math.log10(floor.reduce((sum, p) => sum + power(p), 0) / floor.length) });
+    if (floor.length) out.push({ f: floor[Math.floor(floor.length / 2)].f, db: powerDb(floor.reduce((sum, p) => sum + power(p), 0) / floor.length) });
     for (const i of [...line].sort((x, y) => x - y)) out.push(bucket[i]);
     if (line.size) out.sort((x, y) => x.f - y.f);
     bucket = [];
@@ -19353,6 +19323,7 @@ __exports.stepPlot = stepPlot;
 let delayTermsOf, denseCoefficients, hasDelays, numericRootsOf; __bind(() => { ({ delayTermsOf, denseCoefficients, hasDelays, numericRootsOf } = __require("src/core/analysis/signal-flow.js")); });
 let realize; __bind(() => { ({ realize } = __require("src/core/analysis/simulate.js")); });
 let expm, samplePath; __bind(() => { ({ expm, samplePath } = __require("src/core/analysis/sampling.js")); });
+let poleSettles; __bind(() => { ({ poleSettles } = __require("src/core/analysis/tolerance.js")); });
 /**
  * Step responses of signal-flow results, from the same transfer functions
  * the graph plots: a z result by its difference equation (samples n), an s
@@ -19369,6 +19340,7 @@ let expm, samplePath; __bind(() => { ({ expm, samplePath } = __require("src/core
 
 
 
+
 const MAX_SAMPLES = 4000;
 
 /** How long a response takes to settle, from its poles: in samples (z) or
@@ -19376,14 +19348,12 @@ const MAX_SAMPLES = 4000;
 function settlingSpan(value) {
   const { poles } = numericRootsOf(value);
   if (!poles?.length) return null;
+  if (!poles.every((p) => poleSettles(p, value.variable))) return null;
   if (value.variable === 'z') {
     const radius = Math.max(...poles.map((p) => Math.hypot(p.re, p.im)));
-    if (radius >= 1 - 1e-9) return null;
     return radius < 1e-6 ? 4 : Math.log(1e-3) / Math.log(radius);
   }
-  const slowest = Math.max(...poles.map((p) => p.re));
-  if (slowest >= -1e-12) return null;
-  return Math.log(1e3) / -slowest;
+  return Math.log(1e3) / -Math.max(...poles.map((p) => p.re));
 }
 
 /** A z result's step response: y[n] for n = 0 .. count - 1. */
@@ -20638,6 +20608,79 @@ function poleTimeConstants(pipeline, ops, s, { pairs: wantPairs = true } = {}) {
 }
 
 __exports.MAX_PAIR_CAPACITORS = MAX_PAIR_CAPACITORS;
+};
+
+__modules["src/core/analysis/tolerance.js"] = function (__require, __exports) {
+__exports.trimPolynomial = trimPolynomial;
+__exports.cleanPolynomial = cleanPolynomial;
+/**
+ * The numeric tolerances the analyses share, by what they decide. A test
+ * that means one of these uses it; a tolerance of one routine's own
+ * (a search's convergence, a range's edge) stays with its routine.
+ */
+
+/** A coefficient this fraction of the largest is round-off: zero. */
+const ROUNDOFF = 1e-12;
+/** A pivot this fraction of the matrix's largest entry: singular. */
+const SINGULAR = 1e-14;
+/** A root whose imaginary part is this fraction of its size (at least 1) is real. */
+const REAL_ROOT = 1e-9;
+/** A root this fraction of the polynomial's scale is at the origin. */
+const ZERO_ROOT = 1e-9;
+/** A zero and a pole this fraction of their size apart are one root:
+ *  they cancel. */
+const ROOT_MATCH = 1e-7;
+/** The same, for roots found as eigenvalues, which meet only to about a part in 10^6. */
+const EIGEN_ROOT_MATCH = 1e-6;
+/** A pole this close to the stability boundary is on it. */
+const STABILITY_MARGIN = 1e-9;
+/** Two instants this fraction of a sample period apart are one. */
+const SAME_INSTANT = 1e-9;
+/** Two frequencies this fraction apart are one. */
+const SAME_FREQUENCY = 1e-12;
+
+/** Whether a root (as { re, im }) is real, its imaginary part round-off. */
+const isRealRoot = (root) => Math.abs(root.im) <= REAL_ROOT * Math.max(1, Math.abs(root.re));
+
+/** How far a pole is past the stability boundary: Re p in s, |p| - 1 in z. */
+const poleGrowth = (pole, variable) => (variable === 'z' ? Math.hypot(pole.re, pole.im) - 1 : pole.re);
+/** Whether a pole grows: past the boundary by more than the margin. */
+const poleGrows = (pole, variable) => poleGrowth(pole, variable) > STABILITY_MARGIN;
+/** Whether a pole settles: inside the boundary by more than the margin. */
+const poleSettles = (pole, variable) => poleGrowth(pole, variable) < -STABILITY_MARGIN;
+
+/** Two frequencies the same, to SAME_FREQUENCY. */
+const sameFrequency = (a, b) => Math.abs(a - b) <= SAME_FREQUENCY * Math.max(Math.abs(a), Math.abs(b));
+
+/** A real polynomial (low power first) with round-off at the top dropped
+ *  (`relative`: against its largest coefficient; else only exact zeros). */
+function trimPolynomial(coefficients, { relative = true } = {}) {
+  const scale = relative ? Math.max(...coefficients.map(Math.abs), 0) : 0;
+  const out = [...coefficients];
+  while (out.length > 1 && Math.abs(out.at(-1)) <= scale * ROUNDOFF) out.pop();
+  return out;
+}
+
+/** Round-off coefficients set to zero: each ROUNDOFF of the largest or less. */
+function cleanPolynomial(coefficients) {
+  const scale = Math.max(...coefficients.map(Math.abs), 0);
+  return coefficients.map((v) => (Math.abs(v) <= scale * ROUNDOFF ? 0 : v));
+}
+
+__exports.ROUNDOFF = ROUNDOFF;
+__exports.SINGULAR = SINGULAR;
+__exports.REAL_ROOT = REAL_ROOT;
+__exports.ZERO_ROOT = ZERO_ROOT;
+__exports.ROOT_MATCH = ROOT_MATCH;
+__exports.EIGEN_ROOT_MATCH = EIGEN_ROOT_MATCH;
+__exports.STABILITY_MARGIN = STABILITY_MARGIN;
+__exports.SAME_INSTANT = SAME_INSTANT;
+__exports.SAME_FREQUENCY = SAME_FREQUENCY;
+__exports.isRealRoot = isRealRoot;
+__exports.poleGrowth = poleGrowth;
+__exports.poleGrows = poleGrows;
+__exports.poleSettles = poleSettles;
+__exports.sameFrequency = sameFrequency;
 };
 
 __modules["src/core/analysis/topological-solve.js"] = function (__require, __exports) {
@@ -29458,6 +29501,7 @@ let ownTraceCount; __bind(() => { ({ ownTraceCount } = __require("src/core/plot-
 let FIGURE_PLOT_KINDS, paneRowTops; __bind(() => { ({ FIGURE_PLOT_KINDS, paneRowTops } = __require("src/core/plot-figure.js")); });
 let plotFontSize; __bind(() => { ({ plotFontSize } = __require("src/core/render.js")); });
 let gridSize, hasPanes, paneLayout, paneOfTrace, placeTrace, remapPaneTraces, swapPanes, traceIdCount, withPaneLayout; __bind(() => { ({ gridSize, hasPanes, paneLayout, paneOfTrace, placeTrace, remapPaneTraces, swapPanes, traceIdCount, withPaneLayout } = __require("src/core/plot-panes.js")); });
+let amplitudeDb; __bind(() => { ({ amplitudeDb } = __require("src/core/analysis/frequency.js")); });
 /**
  * Data plots on the drawing: a plot box (`plot.kind` 'data', model.js
  * normalizeDataPlot) built from a text file's columns (csv-data.js), its
@@ -29466,6 +29510,7 @@ let gridSize, hasPanes, paneLayout, paneOfTrace, placeTrace, remapPaneTraces, sw
  * zoom, and its traces are edited here, for the commands and the plot's
  * settings window alike.
  */
+
 
 
 
@@ -29872,7 +29917,7 @@ function fileUnits(plot) {
 /** `traces`' points read as `units` say ({ x: 'Hz', y: 'ratio' }, fileUnits) in `plot`'s own units. */
 function inPlotUnits(plot, traces, units = {}) {
   const sx = units.x === 'Hz' ? 2 * Math.PI : 1;
-  const ty = units.y === 'ratio' ? (v) => (v > 0 ? 20 * Math.log10(v) : NaN) : (v) => v;
+  const ty = units.y === 'ratio' ? (v) => amplitudeDb(v, NaN) : (v) => v;
   if (sx === 1 && units.y !== 'ratio') return traces;
   return traces.map((trace) => ({ ...trace, points: trace.points.map(([x, y]) => [x * sx, ty(y)]).filter(([, y]) => Number.isFinite(y)) }));
 }
@@ -44717,6 +44762,7 @@ __exports.paneSpecs = paneSpecs;
 let locusNotes, swingLimit, swingLimitText; __bind(() => { ({ locusNotes, swingLimit, swingLimitText } = __require("src/core/bode-figure.js")); });
 let firstInRow, gridSize, hasPanes, highestInColumn, lowestInColumn, paneLayout, paneOfTrace; __bind(() => { ({ firstInRow, gridSize, hasPanes, highestInColumn, lowestInColumn, paneLayout, paneOfTrace } = __require("src/core/plot-panes.js")); });
 let fromU, specView; __bind(() => { ({ fromU, specView } = __require("src/core/plot-scale.js")); });
+let PLOT_FLOOR_DB; __bind(() => { ({ PLOT_FLOOR_DB } = __require("src/core/analysis/frequency.js")); });
 /**
  * The plots the analysis windows show, as one kind of interactive plot
  * (web/plot-view.js) describes them: the data in its own units, the axes'
@@ -44733,6 +44779,7 @@ let fromU, specView; __bind(() => { ({ fromU, specView } = __require("src/core/p
  * name a figure on the drawing sets under or beside it (bode-figure.js's
  * plotFigure), the quantity and its unit.
  */
+
 
 
 
@@ -44765,7 +44812,7 @@ function responseY(plot, phase) {
     label: phase ? `∠${name} (°)` : plot.units === 'dBFS' ? 'dBFS' : `|${name}| (dB)`,
     title: phase ? `Phase ∠${name} (°)` : plot.units === 'dBFS' ? 'Magnitude (dBFS)' : `Magnitude |${name}| (dB)`,
     step: phase ? 45 : 20,
-    floor: phase ? null : -400,
+    floor: phase ? null : PLOT_FLOOR_DB,
   };
 }
 
@@ -44913,7 +44960,7 @@ function bodeSpecs(sketch, { corners = [], quantity = 'A_{v}', unityText = 'ω_{
       key: 'bode:magnitude',
       title: 'Magnitude',
       x: { scale: 'log', label: xLabel, range },
-      y: { scale: 'linear', label: `|${quantity}| (dB)`, step: 20, floor: -400 },
+      y: { scale: 'linear', label: `|${quantity}| (dB)`, step: 20, floor: PLOT_FLOOR_DB },
       series: [
         ...(asymptotes ? [{ role: 'asymptote', points: sketch.asymptote.map((p) => [p.w, p.db]) }] : []),
         { role: 'curve', label: quantity, points: sketch.points.map((p) => [p.w, p.db]) },
@@ -103262,6 +103309,8 @@ __exports.matchPlotTraces = matchPlotTraces;
 __exports.updatablePlot = updatablePlot;
 __exports.updatePlot = updatePlot;
 __exports.installSignalFlowUi = installSignalFlowUi;
+let dbfs, powerDb; __bind(() => { ({ dbfs, powerDb } = __require("src/core/analysis/frequency.js")); });
+let poleGrows; __bind(() => { ({ poleGrows } = __require("src/core/analysis/tolerance.js")); });
 let MUTED_TRACE_COLOR, TRACE_COLORS, ditherSymbols, outputChoices, analyzeSignalFlow, bandEdges, bandSqnr, complexText, diagramSymbols, hasSignalFlow, loopBreakSignals, loopGain, loopMargins, responseCurve, transferTex, numericRootsOf, responsePlot, resultSymbols, sampledEquation, signalFlowGraph, withCoefficients; __bind(() => { ({ MUTED_TRACE_COLOR, TRACE_COLORS, ditherSymbols, outputChoices, analyzeSignalFlow, bandEdges, bandSqnr, complexText, diagramSymbols, hasSignalFlow, loopBreakSignals, loopGain, loopMargins, responseCurve, transferTex, numericRootsOf, responsePlot, resultSymbols, sampledEquation, signalFlowGraph, withCoefficients } = __require("src/core/analysis/signal-flow.js")); });
 let symbolText; __bind(() => { ({ symbolText } = __require("src/core/analysis/present.js")); });
 let linkMakesCycle, parseCoefficientLink, parseCoefficientNumber, parseCoefficientVectors, resolveCoefficients; __bind(() => { ({ linkMakesCycle, parseCoefficientLink, parseCoefficientNumber, parseCoefficientVectors, resolveCoefficients } = __require("src/core/analysis/coefficient-links.js")); });
@@ -103319,6 +103368,8 @@ let simulatedSpectrum; __bind(() => { ({ simulatedSpectrum } = __require("src/co
  * drawing with its legend, Annotate equations the equations, and Annotate
  * coefficients the coefficients' numbers as a table.
  */
+
+
 
 
 
@@ -103749,7 +103800,7 @@ function computeLocus(entry, name, from, to) {
   return rootLocus(locusEvaluator(entry, name), { ks, current: resolved()[name] ?? 1 });
 }
 
-const unstableNow = (result) => result.steps[0].poles.some((p) => (result.variable === 'z' ? Math.hypot(p.re, p.im) > 1 + 1e-9 : p.re > 1e-9));
+const unstableNow = (result) => result.steps[0].poles.some((p) => poleGrows(p, result.variable));
 
 function renderLocus() {
   const host = plots.querySelector('.signal-flow-locus-plot');
@@ -103992,7 +104043,7 @@ function swingCoefficientsChanged() {
 
 function swingTraces() {
   if (!swing) return [];
-  const db = (peak) => (peak > 0 ? 20 * Math.log10(peak / swing.fullScale) : -300);
+  const db = (peak) => dbfs(peak, swing.fullScale);
   const entries = swing.signals.filter((s) => s.role !== 'source').map((s, i) => ({ key: s.key, label: s.name, index: swing.signals.indexOf(s), order: i, stepped: !!s.quantized }));
   const traces = entries.map((entry, i) => ({
     key: entry.key,
@@ -104254,7 +104305,7 @@ const measuredValue = (trace) => (spectrumShown() && spectrum.linear?.ok && spec
 // as where the tone would sit.
 const dbfsOffsetOf = (trace) => {
   const fit = trace.noise && measuredValue(trace) ? spectrum.quantizers?.find((q) => q.refdes === trace.input) : null;
-  const error = fit?.errorVariance > 0 ? 10 * Math.log10(fit.errorVariance * 3) : 0;
+  const error = powerDb(fit?.errorVariance * 3, 0);
   return dbfsOffset(spectrum.raw, spectrum.fullScale, { noise: trace.noise, amplitude: spectrum.amplitude }) + error;
 };
 
@@ -104264,7 +104315,7 @@ const dbfsOffsetOf = (trace) => {
 const ditherNoise = (trace) => (trace.noise && measuredValue(trace) && spectrum.dither?.length
   ? spectrum.dither.map(({ value, variance }) => ({
     value: numeric(value, trace.variable),
-    offset: dbfsOffset(spectrum.raw, spectrum.fullScale, { noise: true }) + 10 * Math.log10(variance * 3),
+    offset: dbfsOffset(spectrum.raw, spectrum.fullScale, { noise: true }) + powerDb(variance * 3),
   }))
   : []);
 
@@ -105062,7 +105113,7 @@ function renderResults() {
       if (shown.mixed) block.append(el('p', { class: 'field-hint', text: `${entry.inputName} is continuous. Its path stays in s (s = jω, z = e^jωT). A tone at f comes out at f, except for the images.` }));
       if (shown.zeros?.length) block.append(rootRow('Zeros', shown.zeros, 'z'));
       if (shown.poles?.length) block.append(rootRow(shown.mixed ? 'Poles of the sampled loop' : 'Poles', shown.poles, 'z'));
-      if (shown.poles?.some((p) => Math.hypot(p.re, p.im) > 1 + 1e-9)) block.append(el('p', { class: 'analysis-error', text: 'A pole is outside the unit circle. The loop is unstable at these values, also if the magnitude looks correct.' }));
+      if (shown.poles?.some((p) => poleGrows(p, 'z'))) block.append(el('p', { class: 'analysis-error', text: 'A pole is outside the unit circle. The loop is unstable at these values, also if the magnitude looks correct.' }));
       appendSqnr(block, entry, entry.value.at(valuesFor(entry.value, latest.variable)));
       appendTraceButton(block, entry);
       host.append(block);

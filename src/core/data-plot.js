@@ -20,6 +20,7 @@ import { ownTraceCount } from './plot-spec.js';
 import { FIGURE_PLOT_KINDS, paneRowTops } from './plot-figure.js';
 import { plotFontSize } from './render.js';
 import { gridSize, hasPanes, paneLayout, paneOfTrace, placeTrace, remapPaneTraces, swapPanes, traceIdCount, withPaneLayout } from './plot-panes.js';
+import { amplitudeDb } from './analysis/frequency.js';
 
 /** The colors a plot's traces take in turn: the analyses' eight, then
  *  eight more of the palette, one for each trace a plot draws. */
@@ -412,7 +413,7 @@ export function fileUnits(plot) {
 /** `traces`' points read as `units` say ({ x: 'Hz', y: 'ratio' }, fileUnits) in `plot`'s own units. */
 export function inPlotUnits(plot, traces, units = {}) {
   const sx = units.x === 'Hz' ? 2 * Math.PI : 1;
-  const ty = units.y === 'ratio' ? (v) => (v > 0 ? 20 * Math.log10(v) : NaN) : (v) => v;
+  const ty = units.y === 'ratio' ? (v) => amplitudeDb(v, NaN) : (v) => v;
   if (sx === 1 && units.y !== 'ratio') return traces;
   return traces.map((trace) => ({ ...trace, points: trace.points.map(([x, y]) => [x * sx, ty(y)]).filter(([, y]) => Number.isFinite(y)) }));
 }

@@ -8,8 +8,9 @@
 import { COLOR_PALETTE } from '../style.js';
 
 import { numericRootsOf } from './signal-flow.js';
+import { poleGrows } from './tolerance.js';
 
-const unstable = (variable, poles) => poles.some((p) => (variable === 'z' ? Math.hypot(p.re, p.im) > 1 + 1e-9 : p.re > 1e-9));
+const unstable = (variable, poles) => poles.some((p) => poleGrows(p, variable));
 
 /**
  * `evaluate(k)` gives the number-valued result with the coefficient at k.

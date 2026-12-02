@@ -8,6 +8,7 @@
 import { Circuit } from '../model.js';
 import { prepareSimulation } from './simulate.js';
 import { inBand, outputSpectrum } from './spectrum.js';
+import { dbfs } from './frequency.js';
 
 /** One run of `options` (prepareSimulation's) at `amplitude` dBFS, and its
  *  output's spectrum in segments of `segment`: `{ raw, quantizers, dithers,
@@ -50,7 +51,7 @@ export function simulatedMeasures({ circuit, options, amplitude, segment, edges 
     const signals = sim.signals.map(({ key, name, role }) => ({ key, name, role }));
     const run = sim.run(amplitude, { record: true });
     if (run.overloaded || !run.samples) return { overloaded: true, signals, fullScale: sim.fullScale };
-    const db = (value) => (value > 0 ? 20 * Math.log10(value / sim.fullScale) : null);
+    const db = (value) => dbfs(value, sim.fullScale, null);
     const raw = outputSpectrum(run.samples, { segment, variance: 1 / 3, decimation: sim.decimation || 1 });
     const band = edges.length ? inBand(raw, sim.frequency, edges, { fullScale: sim.fullScale }) : null;
     const measures = {

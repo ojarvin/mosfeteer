@@ -38,6 +38,8 @@ import { TRANSFER_FUNCTION_TYPES, ditherVariance, isBlockIn, isRateChanger, pars
 import { analyzedCircuit, canonicalNetName } from '../model.js';
 import { seededRandom } from './cmaes.js';
 import { rationalMultiply } from './rational.js';
+import { solveReal } from './linear.js';
+import { SAME_INSTANT, trimPolynomial } from './tolerance.js';
 
 const JUNCTION_INPUTS = ['n', 's', 'w'];
 
@@ -56,9 +58,8 @@ function failure(code, error) {
 /** num/den (low power first) in controllable canonical form `{ A, B, C, D, n }`
  *  (B the last unit vector); throws when not proper. */
 export function realize(num, den) {
-  const trim = (list) => { const out = [...list]; while (out.length > 1 && out[out.length - 1] === 0) out.pop(); return out; };
-  const d0 = trim(den);
-  const n0 = trim(num);
+  const d0 = trimPolynomial(den, { relative: false });
+  const n0 = trimPolynomial(num, { relative: false });
   const lead = d0[d0.length - 1];
   const d = d0.map((v) => v / lead);
   const p = n0.map((v) => v / lead);
@@ -71,22 +72,9 @@ export function realize(num, den) {
 }
 
 /** Solve (I - G) M = H for M (Gaussian elimination, partial pivoting). */
+/** X with (I - G) X = H: a loop's signals in terms of its inputs; null when singular. */
 function solveLoop(G, H) {
-  const n = G.length;
-  const width = H[0]?.length ?? 0;
-  const a = G.map((row, i) => [...row.map((g, j) => (i === j ? 1 : 0) - g), ...H[i]]);
-  for (let col = 0; col < n; col++) {
-    let pivot = col;
-    for (let r = col + 1; r < n; r++) if (Math.abs(a[r][col]) > Math.abs(a[pivot][col])) pivot = r;
-    if (Math.abs(a[pivot][col]) < 1e-12) return null;
-    [a[col], a[pivot]] = [a[pivot], a[col]];
-    for (let r = 0; r < n; r++) {
-      if (r === col || !a[r][col]) continue;
-      const k = a[r][col] / a[col][col];
-      for (let c = col; c < n + width; c++) a[r][c] -= k * a[col][c];
-    }
-  }
-  return a.map((row, i) => row.slice(n).map((v) => v / a[i][i]));
+  return solveReal(G.map((row, i) => row.map((g, j) => (i === j ? 1 : 0) - g)), H);
 }
 
 const gcd = (a, b) => (b ? gcd(b, a % b) : a);
@@ -495,19 +483,19 @@ export function prepareSimulation(circuit, options = {}) {
   const subSteps = Math.max(1, Math.round(options.subSteps || Math.min(256, Math.max(8, Math.ceil(8 * fastest)))));
   const offsets = new Set(Array.from({ length: subSteps }, (_, k) => (k * T) / subSteps));
   for (const term of terms) {
-    let shift = Math.floor(term.delay / T + 1e-9);
+    let shift = Math.floor(term.delay / T + SAME_INSTANT);
     let frac = term.delay - shift * T;
-    if (frac > T * (1 - 1e-9)) { shift += 1; frac = 0; }
-    if (frac < T * 1e-9) frac = 0;
+    if (frac > T * (1 - SAME_INSTANT)) { shift += 1; frac = 0; }
+    if (frac < T * SAME_INSTANT) frac = 0;
     term.shift = shift;
     term.frac = frac;
     offsets.add(frac);
   }
-  const starts = [...offsets].sort((a, b) => a - b).filter((v, i, all) => i === 0 || v - all[i - 1] > T * 1e-9);
+  const starts = [...offsets].sort((a, b) => a - b).filter((v, i, all) => i === 0 || v - all[i - 1] > T * SAME_INSTANT);
   const segments = starts.map((start, i) => ({
     start,
     phi: expm(F.map((row) => row.map((v) => v * ((starts[i + 1] ?? T) - start)))),
-    impulses: terms.filter((term) => Math.abs(term.frac - start) < T * 1e-9),
+    impulses: terms.filter((term) => Math.abs(term.frac - start) < T * SAME_INSTANT),
   }));
   const maxShift = Math.max(0, ...terms.map((t) => t.shift));
   const dacInputs = [...new Set(terms.map((t) => t.input))];

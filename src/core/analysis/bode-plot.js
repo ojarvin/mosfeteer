@@ -18,6 +18,7 @@ import {
 import { renderExpression } from './present.js';
 import { negate } from './rational.js';
 import { cornerNames } from '../bode-figure.js';
+import { logFrequencies, responsePoints } from './frequency.js';
 
 /** The quantities a trace can plot, by report key. */
 export const BODE_QUANTITIES = {
@@ -155,8 +156,6 @@ export function bodeSketchOf(circuit, trace, ratios) {
   return { sketch, corners, values, response };
 }
 
-const POINTS_PER_DECADE = 40;
-
 /** A sketch's straight-line magnitude or phase over `low`..`high` (decades
  *  of ω), as a response trace keeps it; the phase by as many turns as start
  *  it on the curve's `points`. */
@@ -179,7 +178,7 @@ export function bodeResponsePlot(sketches, quantity = 'magnitude', { asymptotes 
   if (!sketches.length) return null;
   const low = Math.min(...sketches.map(({ sketch }) => sketch.range.low));
   const high = Math.max(low + 1, ...sketches.map(({ sketch }) => sketch.range.high));
-  const grid = Array.from({ length: (high - low) * POINTS_PER_DECADE + 1 }, (_, i) => 10 ** (low + i / POINTS_PER_DECADE));
+  const grid = logFrequencies(low, high);
   // One trace: its corners marked, named as the window names them (four at
   // most, as a plot keeps); several traces' corners would be anyone's.
   const markers = sketches.length === 1
@@ -194,19 +193,8 @@ export function bodeResponsePlot(sketches, quantity = 'magnitude', { asymptotes 
     // Loop gains alone: its axes name T, not H.
     ...(sketches.every(({ trace }) => trace.key === 'loop') ? { symbol: 'T' } : {}),
     traces: sketches.map(({ trace, response, sketch }) => {
-      let previous = null;
-      const points = grid.map((f) => {
-        const h = response(f);
-        if (quantity !== 'phase') return { f, db: 20 * Math.log10(Math.hypot(h.re, h.im)) };
-        // Unwrapped, as the sketch's own phase is.
-        let phase = (Math.atan2(h.im, h.re) * 180) / Math.PI;
-        if (previous !== null) {
-          while (phase - previous > 180) phase -= 360;
-          while (phase - previous < -180) phase += 360;
-        }
-        previous = phase;
-        return { f, db: phase };
-      });
+      // The phase unwrapped, as the sketch's own is; a phase plot keeps it as its y.
+      const points = (responsePoints(grid, response) || []).map(({ f, db, phase }) => ({ f, db: quantity === 'phase' ? phase : db }));
       return { label: trace.label, color: trace.color, points, ...(asymptotes ? asymptoteOf(sketch, quantity, points, low, high) : {}) };
     }),
   };

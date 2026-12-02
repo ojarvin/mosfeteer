@@ -23,7 +23,7 @@
  * the scores back, so the editor can score them in worker threads.
  */
 
-import { INFEASIBLE_SCORE, fitnessOf } from './optimize.js';
+import { INFEASIBLE_SCORE, fitnessOf, specDb } from './optimize.js';
 import { resolveCoefficients } from './coefficient-links.js';
 
 const SENSITIVITY_STEP = 0.01;
@@ -34,14 +34,6 @@ const PRUNE_RATIO = 0.05;
 // The most the goals may lose (dB, summed) to a coefficient set to zero.
 const PRUNE_COST = 0.5;
 
-/** A spec's value as dB: a magnitude already is; a pole Q as 20 log Q, a
- *  radius by its distance to the unit circle (as the search ranks them). */
-function specDb(spec, value) {
-  if (value === null || value === undefined || !Number.isFinite(value)) return null;
-  if (spec.measure === 'q') return 20 * Math.log10(Math.max(value, 1e-12));
-  if (spec.measure === 'radius') return -20 * Math.log10(Math.max(1 - value, 1e-12));
-  return value;
-}
 
 /**
  * Each free coefficient's sensitivity at `own` (every coefficient's own
@@ -68,8 +60,8 @@ export function* sensitivitySearch(parameters, specs, { own, links = {}, step = 
     if (score.unstable !== null && score.unstable !== undefined && (base.unstable === null || base.unstable === undefined)) entry.unstable = true;
     if (score.violation > base.violation + 0.01) entry.breaks = true;
     specs.forEach((spec, k) => {
-      const before = specDb(spec, base.specs?.[k]);
-      const after = specDb(spec, score.specs?.[k]);
+      const before = specDb(spec.measure, base.specs?.[k]);
+      const after = specDb(spec.measure, score.specs?.[k]);
       if (before === null || after === null) return;
       const change = Math.abs(after - before) / (step * 100);
       if (change > entry.perPercent) { entry.perPercent = change; entry.spec = k; }

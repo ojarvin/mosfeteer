@@ -13,36 +13,14 @@
 
 import { pencilRoots } from './eigen.js';
 import { c, cabs, cadd, cdiv, cmul, csub } from './complex.js';
+import { solveComplex } from './linear.js';
+import { EIGEN_ROOT_MATCH, ZERO_ROOT } from './tolerance.js';
+import { cancelCommonRoots } from './bode.js';
 
 
 /** X with (A0 + s A1) X = B at a complex s, every column; null if singular. */
 export function solveAt(A0, A1, B, s) {
-  const n = A0.length;
-  const a = A0.map((row, i) => row.map((value, j) => cadd(c(value), cmul(s, c(A1[i][j])))));
-  const m = B[0]?.length || 0;
-  const b = B.map((row) => row.map((value) => c(value)));
-  const scale = Math.max(0, ...a.flat().map(cabs)) || 1;
-  for (let k = 0; k < n; k++) {
-    let pivot = k;
-    for (let i = k + 1; i < n; i++) if (cabs(a[i][k]) > cabs(a[pivot][k])) pivot = i;
-    if (cabs(a[pivot][k]) <= scale * 1e-15) return null;
-    [a[k], a[pivot]] = [a[pivot], a[k]];
-    [b[k], b[pivot]] = [b[pivot], b[k]];
-    for (let i = k + 1; i < n; i++) {
-      const f = cdiv(a[i][k], a[k][k]);
-      if (f.re === 0 && f.im === 0) continue;
-      for (let j = k; j < n; j++) a[i][j] = csub(a[i][j], cmul(f, a[k][j]));
-      for (let j = 0; j < m; j++) b[i][j] = csub(b[i][j], cmul(f, b[k][j]));
-    }
-  }
-  for (let k = n - 1; k >= 0; k--) {
-    for (let j = 0; j < m; j++) {
-      let sum = b[k][j];
-      for (let i = k + 1; i < n; i++) sum = csub(sum, cmul(a[k][i], b[i][j]));
-      b[k][j] = cdiv(sum, a[k][k]);
-    }
-  }
-  return b;
+  return solveComplex(A0.map((row, i) => row.map((value, j) => cadd(c(value), cmul(s, c(A1[i][j]))))), B);
 }
 
 /** The pencil whose determinant is unknown `index`'s numerator in column
@@ -85,7 +63,7 @@ function evaluateRoots(roots, s) {
  *  bending at a corner far below. */
 export function atOrigin(zeros, poles) {
   const scale = Math.max(1, ...[...zeros, ...poles].map(cabs));
-  const snap = (root) => (cabs(root) < 1e-9 * scale ? c(0) : root);
+  const snap = (root) => (cabs(root) < ZERO_ROOT * scale ? c(0) : root);
   return [zeros.map(snap), poles.map(snap)];
 }
 
@@ -169,14 +147,7 @@ export function numericQuantities({ A0, A1, B, unknowns, aliases = new Map(), in
  * system's determinant), its gain from the exact value away from them all.
  */
 function quotientOf(a, b, sign = 1) {
-  const left = [[...a.zeros, ...b.poles], [...a.poles, ...b.zeros]];
-  const zeros = [];
-  const poles = [...left[1]];
-  for (const zero of left[0]) {
-    const at = poles.findIndex((pole) => cabs({ re: pole.re - zero.re, im: pole.im - zero.im }) <= 1e-6 * Math.max(1e-300, cabs(zero)));
-    if (at >= 0) poles.splice(at, 1);
-    else zeros.push(zero);
-  }
+  const { zeros, poles } = cancelCommonRoots([...a.zeros, ...b.poles], [...a.poles, ...b.zeros], EIGEN_ROOT_MATCH);
   const response = (omega) => cmul(c(sign), cdiv(a.response(omega), b.response(omega)));
   const corners = [...zeros, ...poles].map(cabs).filter((w) => w > 0);
   const probe = corners.length ? Math.sqrt(Math.min(...corners) * Math.max(...corners)) * 1.37 : 1;

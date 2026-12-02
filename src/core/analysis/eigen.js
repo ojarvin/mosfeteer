@@ -5,36 +5,10 @@
  * MNA matrix is affine in s.
  */
 
-/** X with A X = B (A n x n, B n x m), by LU with partial pivoting; null
- *  when A is singular to working precision. */
-export function solveReal(A, B) {
-  const n = A.length;
-  const a = A.map((row) => [...row]);
-  const b = B.map((row) => [...row]);
-  const m = b[0]?.length || 0;
-  const scale = Math.max(...a.flat().map(Math.abs), 0) || 1;
-  for (let k = 0; k < n; k++) {
-    let pivot = k;
-    for (let i = k + 1; i < n; i++) if (Math.abs(a[i][k]) > Math.abs(a[pivot][k])) pivot = i;
-    if (Math.abs(a[pivot][k]) <= scale * 1e-14) return null;
-    [a[k], a[pivot]] = [a[pivot], a[k]];
-    [b[k], b[pivot]] = [b[pivot], b[k]];
-    for (let i = k + 1; i < n; i++) {
-      const f = a[i][k] / a[k][k];
-      if (f === 0) continue;
-      for (let j = k; j < n; j++) a[i][j] -= f * a[k][j];
-      for (let j = 0; j < m; j++) b[i][j] -= f * b[k][j];
-    }
-  }
-  for (let k = n - 1; k >= 0; k--) {
-    for (let j = 0; j < m; j++) {
-      let sum = b[k][j];
-      for (let i = k + 1; i < n; i++) sum -= a[k][i] * b[i][j];
-      b[k][j] = sum / a[k][k];
-    }
-  }
-  return b;
-}
+import { solveReal } from './linear.js';
+import { isRealRoot } from './tolerance.js';
+
+export { solveReal };
 
 /** Scale rows and columns alike (a similarity) so their norms are close:
  *  eigenvalues come out as accurately for parameters decades apart. */
@@ -278,7 +252,7 @@ export function pencilRoots(A0, A1) {
       const d = re * re + im * im;
       const root = { re: sigma - re / d, im: im / d };
       // A conjugate pair's imaginary dust on a real root is noise.
-      if (Math.abs(root.im) <= 1e-9 * Math.max(Math.abs(root.re), 1e-300)) root.im = 0;
+      if (isRealRoot(root)) root.im = 0;
       roots.push(root);
     }
     return roots;

@@ -57,6 +57,13 @@ const RULES = [
   { what: 'base64 of bytes: use bytesToBase64', pattern: /btoa\(/, home: ['src/web/drawing-export.js'] },
   { what: 'a label set by its top-left corner: use placeTopLeft, stackLabels', pattern: /\.w \/ 2\), snap\(.*\.h \/ 2\)/, home: ['src/core/label-column.js'] },
   { what: 'the plot kinds plotFigure draws: use FIGURE_PLOT_KINDS', pattern: /'swing', 'step', 'wave'|'step', 'wave', 'swing'/, home: ['src/core/plot-figure.js'] },
+  { what: 'a level in dB: use amplitudeDb, powerDb, dbfs (analysis/frequency.js)', pattern: /(10|20) \* Math\.log10/, home: ['src/core/analysis/frequency.js', 'src/core/calculator.js'] },
+  { what: 'phase unwrapping or a response point: use unwrapDegrees, responsePoint(s)', pattern: /> 180\) \w+ -= 360|\* 180\) \/ Math\.PI/, home: ['src/core/analysis/frequency.js'] },
+  { what: 'a log frequency grid\'s density: use POINTS_PER_DECADE, logFrequencies', pattern: /pointsPerDecade = \d|PER_DECADE = \d|i \/ pointsPerDecade|i \/ perDecade/, home: ['src/core/analysis/frequency.js'] },
+  { what: 'complex arithmetic or Horner: use analysis/complex.js', pattern: /const (cmul|cdiv|cinv|cadd) = |function (cmul|cdiv|cinv|horner)\(|a \* re - b \* im/, home: ['src/core/analysis/complex.js'] },
+  { what: 'a dense linear solve: use solveReal, solveComplex (analysis/linear.js)', pattern: /\(a\[pivot\]\[(k|col)\]\)/, home: ['src/core/analysis/linear.js'] },
+  { what: 'trimming a polynomial: use trimPolynomial, cleanPolynomial', pattern: /while \(\w+\.length > 1 && (Math\.abs\()?\w+(\.at\(-1\)|\[\w+\.length - 1\])\)? (=== 0|<=)/, home: ['src/core/analysis/tolerance.js'] },
+  { what: 'a stability or real-root test: use poleSettles, poleGrows, isRealRoot', pattern: /1 [-+] 1e-9|>= -1e-(9|12)\b|p\.re > 1e-9|\.im\) <= 1e-9/, home: ['src/core/analysis/tolerance.js'] },
 ];
 
 for (const rule of RULES) {

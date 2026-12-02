@@ -17,6 +17,8 @@
  * coefficients the coefficients' numbers as a table.
  */
 
+import { dbfs, powerDb } from '../core/analysis/frequency.js';
+import { poleGrows } from '../core/analysis/tolerance.js';
 import { MUTED_TRACE_COLOR, TRACE_COLORS, ditherSymbols, outputChoices, analyzeSignalFlow, bandEdges, bandSqnr, complexText, diagramSymbols, hasSignalFlow, loopBreakSignals, loopGain, loopMargins, responseCurve, transferTex, numericRootsOf, responsePlot, resultSymbols, sampledEquation, signalFlowGraph, withCoefficients } from '../core/analysis/signal-flow.js';
 import { symbolText } from '../core/analysis/present.js';
 import { linkMakesCycle, parseCoefficientLink, parseCoefficientNumber, parseCoefficientVectors, resolveCoefficients } from '../core/analysis/coefficient-links.js';
@@ -446,7 +448,7 @@ function computeLocus(entry, name, from, to) {
   return rootLocus(locusEvaluator(entry, name), { ks, current: resolved()[name] ?? 1 });
 }
 
-const unstableNow = (result) => result.steps[0].poles.some((p) => (result.variable === 'z' ? Math.hypot(p.re, p.im) > 1 + 1e-9 : p.re > 1e-9));
+const unstableNow = (result) => result.steps[0].poles.some((p) => poleGrows(p, result.variable));
 
 function renderLocus() {
   const host = plots.querySelector('.signal-flow-locus-plot');
@@ -689,7 +691,7 @@ function swingCoefficientsChanged() {
 
 function swingTraces() {
   if (!swing) return [];
-  const db = (peak) => (peak > 0 ? 20 * Math.log10(peak / swing.fullScale) : -300);
+  const db = (peak) => dbfs(peak, swing.fullScale);
   const entries = swing.signals.filter((s) => s.role !== 'source').map((s, i) => ({ key: s.key, label: s.name, index: swing.signals.indexOf(s), order: i, stepped: !!s.quantized }));
   const traces = entries.map((entry, i) => ({
     key: entry.key,
@@ -951,7 +953,7 @@ const measuredValue = (trace) => (spectrumShown() && spectrum.linear?.ok && spec
 // as where the tone would sit.
 const dbfsOffsetOf = (trace) => {
   const fit = trace.noise && measuredValue(trace) ? spectrum.quantizers?.find((q) => q.refdes === trace.input) : null;
-  const error = fit?.errorVariance > 0 ? 10 * Math.log10(fit.errorVariance * 3) : 0;
+  const error = powerDb(fit?.errorVariance * 3, 0);
   return dbfsOffset(spectrum.raw, spectrum.fullScale, { noise: trace.noise, amplitude: spectrum.amplitude }) + error;
 };
 
@@ -961,7 +963,7 @@ const dbfsOffsetOf = (trace) => {
 const ditherNoise = (trace) => (trace.noise && measuredValue(trace) && spectrum.dither?.length
   ? spectrum.dither.map(({ value, variance }) => ({
     value: numeric(value, trace.variable),
-    offset: dbfsOffset(spectrum.raw, spectrum.fullScale, { noise: true }) + 10 * Math.log10(variance * 3),
+    offset: dbfsOffset(spectrum.raw, spectrum.fullScale, { noise: true }) + powerDb(variance * 3),
   }))
   : []);
 
@@ -1759,7 +1761,7 @@ function renderResults() {
       if (shown.mixed) block.append(el('p', { class: 'field-hint', text: `${entry.inputName} is continuous. Its path stays in s (s = jω, z = e^jωT). A tone at f comes out at f, except for the images.` }));
       if (shown.zeros?.length) block.append(rootRow('Zeros', shown.zeros, 'z'));
       if (shown.poles?.length) block.append(rootRow(shown.mixed ? 'Poles of the sampled loop' : 'Poles', shown.poles, 'z'));
-      if (shown.poles?.some((p) => Math.hypot(p.re, p.im) > 1 + 1e-9)) block.append(el('p', { class: 'analysis-error', text: 'A pole is outside the unit circle. The loop is unstable at these values, also if the magnitude looks correct.' }));
+      if (shown.poles?.some((p) => poleGrows(p, 'z'))) block.append(el('p', { class: 'analysis-error', text: 'A pole is outside the unit circle. The loop is unstable at these values, also if the magnitude looks correct.' }));
       appendSqnr(block, entry, entry.value.at(valuesFor(entry.value, latest.variable)));
       appendTraceButton(block, entry);
       host.append(block);

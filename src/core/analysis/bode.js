@@ -14,7 +14,9 @@
  */
 
 import { symbolText } from './present.js';
-import { c, cabs, cadd, cdiv, cmul, csub } from './complex.js';
+import { c, cabs, cadd, cdiv, cmul, csub, horner, polyAt } from './complex.js';
+import { POINTS_PER_DECADE, logFrequencies, responsePoints } from './frequency.js';
+import { EIGEN_ROOT_MATCH, ROOT_MATCH, ZERO_ROOT, isRealRoot, trimPolynomial } from './tolerance.js';
 
 export const DEFAULT_INTRINSIC_GAIN = 30;
 /** A capacitor on the output node starts this many units: loads dominate. */
@@ -126,24 +128,7 @@ export function numericCoefficients(list, values) {
   return out;
 }
 
-/** p(z) and p'(z) by Horner, coefficients low power first. */
-function horner(coefficients, z) {
-  let value = c(0);
-  let derivative = c(0);
-  for (let i = coefficients.length - 1; i >= 0; i--) {
-    derivative = cadd(cmul(derivative, z), value);
-    value = cadd(cmul(value, z), c(coefficients[i]));
-  }
-  return { value, derivative };
-}
 
-/** Coefficients with numerical noise at the top dropped (relative to the rest). */
-function trimmed(coefficients) {
-  const scale = Math.max(...coefficients.map(Math.abs), 0);
-  const out = [...coefficients];
-  while (out.length > 1 && Math.abs(out.at(-1)) <= scale * 1e-13) out.pop();
-  return out;
-}
 
 /**
  * Every root of a real polynomial (coefficients low power first), by the
@@ -152,7 +137,7 @@ function trimmed(coefficients) {
  * decades apart converge alike.
  */
 export function polynomialRoots(coefficients) {
-  let a = trimmed(coefficients);
+  let a = trimPolynomial(coefficients);
   const roots = [];
   while (a.length > 1 && a[0] === 0) {
     roots.push(c(0));
@@ -186,8 +171,7 @@ export function polynomialRoots(coefficients) {
   }
   for (const root of z) {
     // A conjugate pair's imaginary dust on a real root is noise.
-    const real = Math.abs(root.im) <= 1e-9 * Math.max(1, Math.abs(root.re));
-    roots.push(c(root.re * k, real ? 0 : root.im * k));
+    roots.push(c(root.re * k, isRealRoot(root) ? 0 : root.im * k));
   }
   return roots;
 }
@@ -195,11 +179,10 @@ export function polynomialRoots(coefficients) {
 /** H(jω) from dense numerator and denominator coefficients. */
 export function responseAt(numerator, denominator, omega) {
   const s = c(0, omega);
-  return cdiv(horner(numerator, s).value, horner(denominator, s).value);
+  return cdiv(polyAt(numerator, s), polyAt(denominator, s));
 }
 
 const log10 = Math.log10;
-const decibels = (h) => 20 * log10(cabs(h));
 
 /**
  * The sketch of `N(s)/D(s)` (dense coefficient arrays): the exact magnitude
@@ -211,21 +194,21 @@ const decibels = (h) => 20 * log10(cabs(h));
  * poles}, found as eigenvalues rather than from the coefficients) and its
  * exact `response(ω)` for the curve.
  */
-export function bodeSketch(numerator, denominator, { pointsPerDecade = 40, roots = null, response = null } = {}) {
-  const num = trimmed(numerator);
-  const den = trimmed(denominator);
+export function bodeSketch(numerator, denominator, { pointsPerDecade = POINTS_PER_DECADE, roots = null, response = null } = {}) {
+  const num = trimPolynomial(numerator);
+  const den = trimPolynomial(denominator);
   // The exact solve can leave a factor common to both sides (a symmetric
   // half-circuit's, say): a pole standing exactly on a zero cancels in the
   // function itself. Leave such pairs out of the corners and the asymptote;
   // the curve, evaluated from the coefficients, is the same either way.
   // Eigenvalues meet only to about a part in 10^6.
   const left = roots
-    ? cancelCommonRoots(roots.zeros, roots.poles, 1e-6)
+    ? cancelCommonRoots(roots.zeros, roots.poles, EIGEN_ROOT_MATCH)
     : cancelCommonRoots(polynomialRoots(num), polynomialRoots(den));
   const { canceled } = left;
   // A root next to nothing beside the rest is at the origin: no corner.
   const scale = Math.max(1, ...[...left.zeros, ...left.poles].map(cabs));
-  const snap = (root) => (cabs(root) < 1e-9 * scale ? { re: 0, im: 0 } : root);
+  const snap = (root) => (cabs(root) < ZERO_ROOT * scale ? c(0) : root);
   const zeros = left.zeros.map(snap);
   const poles = left.poles.map(snap);
   const corners = [...zeros, ...poles].map(cabs).filter((w) => w > 0 && Number.isFinite(w));
@@ -240,20 +223,9 @@ export function bodeSketch(numerator, denominator, { pointsPerDecade = 40, roots
     const slope = (end.db - before.db) / log10(end.w / before.w);
     if (slope < 0) high = Math.max(high, Math.min(low + 12, Math.ceil(log10(end.w) + end.db / -slope) + 1));
   }
-  const points = [];
-  let previousPhase = null;
-  for (let i = 0; i <= (high - low) * pointsPerDecade; i++) {
-    const w = 10 ** (low + i / pointsPerDecade);
-    const h = response ? response(w) : responseAt(num, den, w);
-    let phase = (Math.atan2(h.im, h.re) * 180) / Math.PI;
-    // Unwrap, so a phase running past -180 keeps going instead of jumping.
-    if (previousPhase !== null) {
-      while (phase - previousPhase > 180) phase -= 360;
-      while (phase - previousPhase < -180) phase += 360;
-    }
-    previousPhase = phase;
-    points.push({ w, db: decibels(h), phase });
-  }
+  // Unwrapped, so a phase running past -180 keeps going instead of jumping.
+  const points = (responsePoints(logFrequencies(low, high, pointsPerDecade), (w) => (response ? response(w) : responseAt(num, den, w))) || [])
+    .map(({ f, db, phase }) => ({ w: f, db, phase }));
   // Start the phase near its low-frequency value (0 or ±180 for an
   // inverting stage, not an arbitrary multiple of 360).
   if (points.length) {
@@ -277,7 +249,7 @@ export function bodeSketch(numerator, denominator, { pointsPerDecade = 40, roots
 
 /** Pair every zero with a pole at the same point (to a part in 10^7 of its
  *  size) and drop both; returns what is left and how many pairs went. */
-export function cancelCommonRoots(zeros, poles, tolerance = 1e-7) {
+export function cancelCommonRoots(zeros, poles, tolerance = ROOT_MATCH) {
   const leftPoles = [...poles];
   const leftZeros = [];
   let canceled = 0;

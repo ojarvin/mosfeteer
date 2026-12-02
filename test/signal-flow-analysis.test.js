@@ -632,7 +632,7 @@ test('a two-level quantizer\'s effective gain is measured by the simulation, and
   assert.ok(Math.abs(quarter.fit.errorVariance - one.fit.errorVariance) < 1e-9);
   // With the measured gain the linear model's NTF is the same for both.
   const ntf = (c, k) => analyzeSignalFlow(build(c), { output: 'V', sources: { QZ1: 'input' }, ...(k ? { quantizerGains: { QZ1: k } } : {}) }).entries[0].value;
-  const at = (value, f) => Math.hypot(...responseAt(value, 'z', f));
+  const at = (value, f) => { const h = responseAt(value, 'z', f); return Math.hypot(h.re, h.im); };
   for (const f of [0.002, 0.05, 0.3]) {
     assert.ok(Math.abs(at(ntf(1, one.fit.gain), f) / at(ntf(0.25, quarter.fit.gain), f) - 1) < 1e-6, `f ${f}`);
   }
@@ -1013,8 +1013,11 @@ test('samplers at periods written differently are refused, whatever their values
 
 // ----- the loop gain checked: hand results, multi-loop and mixed s/z ---------------------
 
-/** A number-valued T, NTF, ... at f/fs: [re, im]. */
-const responseOf = (value, f, values) => responseAt(value?.kind === 'sampled' ? value.at(values) : withCoefficients(value, values), 'z', f);
+/** A number-valued T, NTF, ... at f/fs, as [re, im] for the arithmetic below. */
+const responseOf = (value, f, values) => {
+  const h = responseAt(value?.kind === 'sampled' ? value.at(values) : withCoefficients(value, values), 'z', f);
+  return h && [h.re, h.im];
+};
 const complex = {
   add: ([a, b], [c, d]) => [a + c, b + d],
   mul: ([a, b], [c, d]) => [a * c - b * d, a * d + b * c],

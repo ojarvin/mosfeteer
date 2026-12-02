@@ -13,6 +13,7 @@
 import { delayTermsOf, denseCoefficients, hasDelays, numericRootsOf } from './signal-flow.js';
 import { realize } from './simulate.js';
 import { expm, samplePath } from './sampling.js';
+import { poleSettles } from './tolerance.js';
 
 const MAX_SAMPLES = 4000;
 
@@ -21,14 +22,12 @@ const MAX_SAMPLES = 4000;
 function settlingSpan(value) {
   const { poles } = numericRootsOf(value);
   if (!poles?.length) return null;
+  if (!poles.every((p) => poleSettles(p, value.variable))) return null;
   if (value.variable === 'z') {
     const radius = Math.max(...poles.map((p) => Math.hypot(p.re, p.im)));
-    if (radius >= 1 - 1e-9) return null;
     return radius < 1e-6 ? 4 : Math.log(1e-3) / Math.log(radius);
   }
-  const slowest = Math.max(...poles.map((p) => p.re));
-  if (slowest >= -1e-12) return null;
-  return Math.log(1e3) / -slowest;
+  return Math.log(1e3) / -Math.max(...poles.map((p) => p.re));
 }
 
 /** A z result's step response: y[n] for n = 0 .. count - 1. */
