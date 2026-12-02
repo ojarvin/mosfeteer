@@ -17,6 +17,7 @@
 
 import { logMinorGrid } from './plot-scale.js';
 import { cursorTitleRow } from './plot-cursors.js';
+import { numberText } from './number-text.js';
 
 const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 
@@ -373,7 +374,7 @@ export function swingLimit(traces) {
 /** A root locus's notes: the range it was swept over, then where it is
  *  stable (between its crossings), or no second one without crossings. */
 export function locusNotes(plot) {
-  const number = (v) => String(Number(v.toPrecision(3)));
+  const number = (v) => numberText(v);
   const notes = [`${plot.parameter} ${number(plot.from)} … ${number(plot.to)}`];
   const crossings = plot.crossings || [];
   if (!crossings.length) return notes;

@@ -26,6 +26,7 @@ import { symbolText } from '../core/analysis/present.js';
 import { texToMathML } from '../core/render.js';
 import { element as el } from './dom.js';
 import { startWorker } from './worker-thread.js';
+import { numberText, rounded } from '../core/number-text.js';
 
 let api = null;
 let root = null;
@@ -140,13 +141,13 @@ function coefficientTable(circuit, current) {
       });
       return input;
     };
-    const best = found?.own && Object.hasOwn(found.own, name) ? Number(found.own[name].toPrecision(4)) : '';
+    const best = found?.own && Object.hasOwn(found.own, name) ? numberText(found.own[name]) : '';
     return el('div', { class: 'signal-flow-optimize-coefficient' }, [
       math(symbolText(name)),
       mode,
       bound('min', 'Lowest value'),
       bound('max', 'Highest value'),
-      el('span', { class: 'signal-flow-optimize-number', text: String(Number((values[name] ?? 1).toPrecision(4))), title: 'Its number now' }),
+      el('span', { class: 'signal-flow-optimize-number', text: numberText(values[name] ?? 1), title: 'Its number now' }),
       el('span', { class: 'signal-flow-optimize-number signal-flow-optimize-found', text: String(best), title: best === '' ? '' : 'The best number found' }),
     ]);
   });
@@ -216,7 +217,7 @@ function swingBlock(circuit, current, sources) {
     el('option', { value: 'sigma3', text: '3σ level' }), el('option', { value: 'sigma4', text: '4σ level' }), el('option', { value: 'peak', text: 'highest peak' }),
   ]);
   measure.value = swing.measure;
-  const frequency = el('input', { type: 'text', class: 'signal-flow-optimize-field', placeholder: `${Number(swingTestFrequency({ frequency: '' }, api.band()).toPrecision(3))}`, 'aria-label': 'Sine frequency, f/fs', title: 'Test tone, f/fs', value: swing.frequency, onchange: (ev) => { swing.frequency = ev.target.value.trim(); changed(); } });
+  const frequency = el('input', { type: 'text', class: 'signal-flow-optimize-field', placeholder: `${numberText(swingTestFrequency({ frequency: '' }, api.band()))}`, 'aria-label': 'Sine frequency, f/fs', title: 'Test tone, f/fs', value: swing.frequency, onchange: (ev) => { swing.frequency = ev.target.value.trim(); changed(); } });
   const children = [
     el('div', { class: 'signal-flow-optimize-heading', text: 'Swing test' }),
     el('div', { class: 'signal-flow-swing-controls' }, [
@@ -424,7 +425,7 @@ function sensitivityBlock(entries, specs, sources) {
 function apply() {
   if (!found?.own) return;
   reverting = api.snapshotCoefficients();
-  const numbers = Object.fromEntries(Object.entries(found.own).map(([name, v]) => [name, Number(v.toPrecision(4))]));
+  const numbers = Object.fromEntries(Object.entries(found.own).map(([name, v]) => [name, rounded(v)]));
   // A coefficient set to zero stays there: fixed, so the next search leaves it out.
   const current = setup();
   reverting.fixed = {};
@@ -577,7 +578,7 @@ function fractionsTable(result) {
       rows.push(el('div', { class: 'signal-flow-optimize-fraction' }, [
         math(symbolText(name)),
         el('span', { class: 'signal-flow-optimize-number signal-flow-optimize-found', text: `${f.m}/${f.n}` }),
-        el('span', { class: 'signal-flow-optimize-number', text: String(Number((f.m / f.n).toPrecision(4))), title: 'Its value' }),
+        el('span', { class: 'signal-flow-optimize-number', text: numberText(f.m / f.n), title: 'Its value' }),
       ]));
     }
   }

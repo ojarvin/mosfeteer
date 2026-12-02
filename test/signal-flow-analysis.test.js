@@ -883,7 +883,7 @@ test('the root locus finds where a loop becomes stable and unstable again', () =
   assert.deepEqual(locus.crossings.map((c) => c.becomes), ['stable', 'unstable']);
   assert.ok(Math.abs(locus.crossings[0].k - 1) < 0.02 && Math.abs(locus.crossings[1].k - 2.5) < 0.02);
   const plot = locusPlot(locus, { parameter: 'k_2' });
-  assert.ok(plotFigure(plot).items.some((item) => /^stable for k_2 1(\.0\d)? … 2\.5\d?$/.test(item.text || '')), plotFigure(plot).items.map((i) => i.text).filter(Boolean).join(' | '));
+  assert.ok(plotFigure(plot).items.some((item) => /^stable for k_2 1(\.0\d{1,2})? … 2\.5\d{0,2}$/.test(item.text || '')), plotFigure(plot).items.map((i) => i.text).filter(Boolean).join(' | '));
 });
 
 test('the simulated spectrum: shaped error on its |NTF|, the SNDR in band', () => {

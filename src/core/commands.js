@@ -48,6 +48,7 @@ import { parsePageGuide } from './page-guide.js';
 import { findInLabels, replaceInLabels } from './label-search.js';
 import { normalizeNotes, notesMarkdown } from './notes.js';
 import { checkpointHistory, historyEntries, historyEntryState, historyText, pinHistoryEntry, removeHistoryEntry, settledHistory, unpinHistoryEntry } from './save-history.js';
+import { numberText, siText } from './number-text.js';
 
 /** Materialize a net's route with the pin-escaped outside bends: two-terminal
   *  nets route via smartRoute; larger nets get the balanced T-junction; nets
@@ -555,7 +556,7 @@ export function commandHelp() {
     '  waveform <refdes> [sine|pulse|noise|none] - Draw a sine, a pulse, or noise in the circle of a voltage source. This is only a drawing.',
     '  drawing-only <refdes>[,refdes...] [on|off] - Mark parts as drawing only. The check reads them, but no analysis uses them (for example a placed small-signal model).',
     '  size <refdes>[,refdes...] [W/L] [xM] [replace|beside|hide] - Set the size of a transistor and its label. W/L = M·W/L, for example 2u/400n x4.',
-    '                                   Numbers without a unit are μm. replace shows the size instead of the name. beside shows it below the name.',
+    '                                   Numbers without a unit are µm. replace shows the size instead of the name. beside shows it below the name.',
     '                                   hide shows no label, but a parts table shows the size. size <refdes> off removes the size.',
     '                                   Without a size, the command shows the size. A comma list sets several parts.',
     '  partstable [refdes ...] [--at X Y] - Put a parts table on the drawing. It shows W, L, and m of the transistors, and the values of passive parts and sources.',
@@ -1842,7 +1843,7 @@ function bodeCommand(circuit, pos, flags, result) {
   const gOverC = unitG ? unitG / unitC : null;
   const unitsSet = !!flagG && !(saved && saved.g === flagG && saved.c === flagC);
   if (unitsSet) circuit.analysisValues.bode = { ...bodeRatios(circuit), units: { g: flagG, c: flagC } };
-  const frequency = (w) => (gOverC ? `f = ${siResult(Number(((w * gOverC) / (2 * Math.PI)).toPrecision(3))) || Number(((w * gOverC) / (2 * Math.PI)).toPrecision(3))}Hz` : `ω = ${Number(w.toPrecision(3))}`);
+  const frequency = (w) => (gOverC ? `f = ${siText((w * gOverC) / (2 * Math.PI), 'Hz', { space: '' })}` : `ω = ${numberText(w)}`);
   const quantities = flags.magnitude && !flags.phase ? ['magnitude'] : flags.phase && !flags.magnitude ? ['phase'] : ['magnitude', 'phase'];
   const lines = [
     ...(valuesSet ? [`set ${valuesSet} value${valuesSet === 1 ? '' : 's'} (saved with the design, as the window's sliders)`] : []),

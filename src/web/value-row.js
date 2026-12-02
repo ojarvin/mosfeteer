@@ -9,6 +9,7 @@
 import { texToMathML } from '../core/render.js';
 import { indexE24, stepE24 } from './e-series.js';
 import { element as el, onFieldCommit } from './dom.js';
+import { numberText } from '../core/number-text.js';
 
 /**
  * `onValue(number)` hears every change: the slider as it slides, a typed
@@ -21,7 +22,7 @@ export function valueRow({ name, tex, value, min, max, onValue, onSlide = () => 
   label.innerHTML = texToMathML(tex);
   const slider = el('input', { type: 'range', min: String(min), max: String(max), step: '1', 'aria-label': `${name}: slide to change` });
   slider.value = String(indexE24(value));
-  const field = el('input', { type: 'text', class: 'signal-flow-coefficient-value', 'aria-label': `${name}: value`, title: 'A positive number', value: String(Number(value.toPrecision(4))) });
+  const field = el('input', { type: 'text', class: 'signal-flow-coefficient-value', 'aria-label': `${name}: value`, title: 'A positive number', value: numberText(value) });
   const row = el('div', { class: `signal-flow-coefficient${className ? ` ${className}` : ''}`, 'data-name': name, ...(title ? { title } : {}) }, [label, slider, field]);
   slider.addEventListener('input', () => {
     onSlide(true);

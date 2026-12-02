@@ -11,6 +11,7 @@ import { texToMathML } from '../core/render.js';
 import { element as el } from './dom.js';
 import { editor } from './editor-state.js';
 import { markSettingsChanged } from './main.js';
+import { numberText } from '../core/number-text.js';
 
 /** An analysis's held traces as the design keeps them (`Circuit#windows.holds`,
  *  window-state.js): records, remade into traces as a Derive brings back
@@ -66,7 +67,7 @@ export function freeTraceColor(used, count) {
 export const holdKey = () => `h${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
 /** A number as a held trace's name gives it: four digits. */
-export const heldNumber = (value) => String(Number(Number(value).toPrecision(4)));
+export const heldNumber = (value) => numberText(Number(value));
 
 /** The numbers a trace was held at (`held`, by name) that differ from the
  *  sliders' now (`current(name)`), each as `tex(name) = format(value)`. */

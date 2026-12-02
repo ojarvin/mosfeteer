@@ -17,6 +17,7 @@ import { parseLabelRuns } from './model.js';
 import { newFigureId, placeFigure, settlePlaced } from './figures.js';
 import { TABLE_RULE_ROOM_EM, labelFontSize } from './style.js';
 import { THIN_SPACE, VALUE_TYPES, isNumberValue, valueMarkup, valueNumber, valueText, valueUnit } from './part-value.js';
+import { shownPrefix } from './si.js';
 
 export { VALUE_TYPES, valueText };
 
@@ -141,8 +142,6 @@ export function partsTableParts(circuit, table) {
   return tableParts(circuit).filter(filled);
 }
 
-const PREFIX_TEXT = { f: 'f', p: 'p', n: 'n', u: 'µ', m: 'm' };
-
 /** What a table's layout reads, as one string: the table, its text size,
  *  and each part's name, type, size, and value. Equal keys, equal layouts. */
 export function partsTableKey(circuit, table, width = 'normal') {
@@ -158,7 +157,7 @@ export function partsTableKey(circuit, table, width = 'normal') {
 /** A stored length (`2u`, `400n`) as a table shows it: 2 µm, 400 nm. */
 export function lengthText(length) {
   const match = String(length || '').match(/^(.*?)([fpnum])$/);
-  return match ? `${match[1]}${THIN_SPACE}${PREFIX_TEXT[match[2]]}m` : String(length || '');
+  return match ? `${match[1]}${THIN_SPACE}${shownPrefix(match[2])}m` : String(length || '');
 }
 
 /** The cells of one part as text: name (label markup), and W, L, m or

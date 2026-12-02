@@ -21,9 +21,9 @@ test('parseMosSize reads W/L with prefixes, units, and a multiplier', () => {
   }
 });
 
-test('the size label is TeX: the size alone, the multiplier before W only past 1', () => {
-  assert.equal(mosSizeTex({ w: '2u', l: '400n', m: 1 }), '$\\frac{\\mathrm{2\\,μm}}{\\mathrm{400\\,nm}}$');
-  assert.equal(mosSizeTex({ w: '2u', l: '400n', m: 4 }), '$\\frac{4\\cdot\\mathrm{2\\,μm}}{\\mathrm{400\\,nm}}$');
+test('the size label is TeX: the size alone, the multiplier before W only past 1, micro as the micro sign', () => {
+  assert.equal(mosSizeTex({ w: '2u', l: '400n', m: 1 }), '$\\frac{\\mathrm{2\\,µm}}{\\mathrm{400\\,nm}}$');
+  assert.equal(mosSizeTex({ w: '2u', l: '400n', m: 4 }), '$\\frac{4\\cdot\\mathrm{2\\,µm}}{\\mathrm{400\\,nm}}$');
   assert.equal(formatMosSize({ w: '2u', l: '400n', m: 4 }), '2u/400n x4');
   assert.equal(formatMosSize({ w: '2u', l: '400n', m: 1 }), '2u/400n');
 });
@@ -37,7 +37,7 @@ test('size command adds, places, prints, and removes a transistor size label', (
   const label = circuit.sizeLabelOf('M1');
   assert.equal(label.role, MOS_SIZE_ROLE);
   assert.equal(label.math, true);
-  assert.equal(label.text, '$\\frac{4\\cdot\\mathrm{2\\,μm}}{\\mathrm{400\\,nm}}$');
+  assert.equal(label.text, '$\\frac{4\\cdot\\mathrm{2\\,µm}}{\\mathrm{400\\,nm}}$');
   // Under the name label, growing away from the part like the name does.
   assert.deepEqual(label.offset, { x: 40, y: 120 });
   assert.equal(label.textAlign(), 'left');
@@ -78,7 +78,7 @@ test('a size survives save and load, follows renames, and goes with its label', 
   run(circuit, 'size M1 2u/400n');
   circuit.sizeLabelOf('M1').offset = { x: 80, y: -160 };
   run(circuit, 'rename M1 M_{in}');
-  assert.equal(circuit.sizeLabelOf('Min').text, '$\\frac{\\mathrm{2\\,μm}}{\\mathrm{400\\,nm}}$', 'the renamed part\'s, the size alone');
+  assert.equal(circuit.sizeLabelOf('Min').text, '$\\frac{\\mathrm{2\\,µm}}{\\mathrm{400\\,nm}}$', 'the renamed part\'s, the size alone');
 
   const loaded = Circuit.fromJSON(JSON.parse(JSON.stringify(circuit.toJSON())));
   const label = loaded.sizeLabelOf('Min');

@@ -35,6 +35,8 @@ import { registerAnnotations } from './annotate-menu.js';
 import { bodeGraphFooter, bodeGraphPair, showBodeGraphs } from './bode-actions.js';
 import { deriving } from './analysis-busy.js';
 import { differing, differingNames, freeTraceColor, heldName, heldTraces, holdKey, liveName } from './trace-hold.js';
+import { siText } from '../core/number-text.js';
+import { numberText } from '../core/number-text.js';
 
 // A design this window never changed keeps no settings of its own: its
 // defaults are held aside, and join the design with its first change
@@ -458,11 +460,7 @@ function writeSizing() {
 }
 
 /** A value with its unit, prefixed: 64.37 µV, 91.04 nV/√Hz. */
-function volts(value, unit) {
-  const prefixed = siResult(Number(value.toPrecision(4)));
-  const [, number, prefix] = /^(-?[\d.e+-]+?)([a-zµ]?|[A-Z]?)$/i.exec(prefixed || '') || [null, String(Number(value.toPrecision(4))), ''];
-  return `${Number(Number(number).toPrecision(4))} ${prefix}${unit}`;
-}
+const volts = (value, unit) => siText(value, unit);
 
 /** The numbers: each contributor's input-referred RMS and density, and
  *  their total, at the calculator's values. */
@@ -520,8 +518,8 @@ function annotateNoise() {
     '\\hline',
     [words('Total'), '', '', ...cells(figures.total)].join(' & '),
   ];
-  const at = Object.entries(values).map(([name, value]) => `${symbolText(name)} = ${gains.has(name) ? Number(value.toPrecision(4)) : words(volts(value, 'F'))}`);
-  rows.push(`${words('At ')} T = ${words(`${Number(celsius.toPrecision(4))} °C`)},\\ f_{s} = ${words(volts(fs, 'Hz'))}${at.length ? `,\\ ${at.join(',\\ ')}` : ''}`);
+  const at = Object.entries(values).map(([name, value]) => `${symbolText(name)} = ${gains.has(name) ? numberText(value) : words(volts(value, 'F'))}`);
+  rows.push(`${words('At ')} T = ${words(`${numberText(celsius)} °C`)},\\ f_{s} = ${words(volts(fs, 'Hz'))}${at.length ? `,\\ ${at.join(',\\ ')}` : ''}`);
   const { updated } = annotateMathFigure({ kind: 'noise', source: 'switched-cap', text: rows.join('\n'), columns: 'lllrr' });
   logLine(updated ? 'updated the kT/C noise table' : 'annotated the kT/C noise table');
 }

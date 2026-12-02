@@ -29,6 +29,7 @@ import { c, cadd, cdiv, cexpi, cmul, cpow, polyAt } from './complex.js';
 import { LOWEST_NORMALIZED_F, POINTS_PER_DECADE, RIPPLE_POINTS_PER_DECADE, logBinCenters, logFrequencies, powerDb, responsePoint, responsePoints } from './frequency.js';
 import { sameFrequency } from './tolerance.js';
 import { chopperShortedNets } from './shared.js';
+import { numberTex, numberText } from '../number-text.js';
 
 const JUNCTIONS = new Set(['signal_sum', 'signal_multiply', 'gain']);
 const JUNCTION_INPUTS = ['n', 's', 'w'];
@@ -1213,7 +1214,7 @@ function coefficientTex(value) {
 
 /** Coefficient times a power of the variable, as one signed term. */
 function termTex(coefficient, powerText, digits = 0) {
-  let tex = digits && isPlainNumber(coefficient) ? decimalTex(coefficient, digits) : coefficientTex(coefficient);
+  let tex = digits && isPlainNumber(coefficient) ? numberTex(Number(coefficient.numerator) / Number(coefficient.denominator), digits) : coefficientTex(coefficient);
   // A compound coefficient (a_1 - 1) keeps its own signs in its brackets: its
   // leading minus belongs to its first term, not to the whole term.
   if (coefficient.kind === 'add') return { negative: false, tex: powerText ? `\\left(${tex}\\right) ${powerText}` : tex };
@@ -1236,12 +1237,6 @@ function sumTex(terms) {
  * denominator; in z, ascending powers of z^-1 with the constant term of the
  * denominator 1 (when it is a number).
  */
-/** A number to `digits` significant figures, as a decimal (1.234, -0.05). */
-function decimalTex(value, digits) {
-  const x = Number(value.numerator) / Number(value.denominator);
-  const text = String(Number(x.toPrecision(digits)));
-  return /e/.test(text) ? text.replace(/e([-+]?\d+)/, (m, e) => `\\cdot 10^{${Number(e)}}`) : text;
-}
 
 /** One term: a number, a symbol, or a product (and powers) of those. */
 function isMonomial(value) {
@@ -1298,12 +1293,9 @@ function numericRoots(list) {
   return dense ? polynomialRoots(dense) : null;
 }
 
-/** A complex number the way a reader wants it: 3 significant figures. */
+/** A complex number the way a reader wants it (number-text.js). */
 export function complexText(root) {
-  const fmt = (x) => {
-    const v = Math.abs(x) < 1e-12 ? 0 : Number(x.toPrecision(3));
-    return String(v);
-  };
+  const fmt = (x) => numberText(Math.abs(x) < 1e-12 ? 0 : x);
   // A repeated root comes back split by round-off (1 +- 1e-9j): it is real.
   if (Math.abs(root.im) < 1e-12 || Math.abs(root.im) < 1e-6 * Math.abs(root.re)) return fmt(root.re);
   const re = Math.abs(root.re) < 1e-12 ? '' : fmt(root.re);

@@ -1,4 +1,5 @@
 import { INFINITY_NAMES, ONE, isNumber, isZero, keyOf, polynomialCoefficients } from './rational.js';
+import { numberTex } from '../number-text.js';
 
 const PRECEDENCE = Object.freeze({ sum: 10, product: 20, power: 30, atom: 40 });
 const PARALLEL_KINDS = new Set(['parallel', 'parallel-resistance']);
@@ -633,15 +634,6 @@ export function renderQuantityEquation(quantity, argument, value, options = {}) 
   return renderEquation(quantityLabel(quantity, argument), value, options);
 }
 
-/** A number to four significant digits, a power of ten past 10^5. */
-function decimalTex(x) {
-  const magnitude = Math.abs(x);
-  if (magnitude === 0) return '0';
-  if (magnitude >= 1e-3 && magnitude < 1e5) return String(Number(x.toPrecision(4)));
-  const exponent = Math.floor(Math.log10(magnitude));
-  const mantissa = Number((x / 10 ** exponent).toPrecision(4));
-  return `${mantissa === 1 ? '' : mantissa === -1 ? '-' : `${mantissa} \\cdot `}10^{${exponent}}`;
-}
 
 /**
  * A rational in `variable` whose coefficients are all numbers (a loop gain
@@ -660,7 +652,7 @@ export function numericRationalTex(value, variable = 's') {
   const polynomial = (terms) => terms.map(({ power, coefficient }, i) => {
     const x = number(coefficient) / scale;
     const tail = power === 0 ? '' : power === 1 ? variable : `${variable}^{${power}}`;
-    const text = decimalTex(Math.abs(x));
+    const text = numberTex(Math.abs(x));
     const body = tail && text === '1' ? tail : `${text}${tail ? ` \\, ${tail}` : ''}`;
     return `${x < 0 ? (i ? ' - ' : '-') : i ? ' + ' : ''}${body}`;
   }).join('');

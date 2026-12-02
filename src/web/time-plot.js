@@ -28,6 +28,7 @@ import { netPicker } from './net-picker.js';
 import { editor } from './editor-state.js';
 import { markSettingsChanged, onDocumentShown } from './main.js';
 import { createPlotView } from './plot-view.js';
+import { numberText } from '../core/number-text.js';
 
 let api = null; // { flow(), resolved(), placePlot(), visible() } from signal-flow-ui.js
 let parts = null; // the section's elements
@@ -85,7 +86,7 @@ function fill(sim) {
   if (chosen) parts.input.value = chosen.id;
   parts.amplitude.value = settings.amplitude || '';
   parts.frequency.value = settings.frequency || '';
-  parts.frequency.placeholder = String(Number(swingTestFrequency({ frequency: '' }, editor.circuit.analysisValues.band).toPrecision(3)));
+  parts.frequency.placeholder = numberText(swingTestFrequency({ frequency: '' }, editor.circuit.analysisValues.band));
   parts.samples.value = String(settings.samples || 1024);
   if (!sim) { parts.nets.replaceChildren(); return; }
   const shown = new Set(shownKeys(sim));
@@ -191,7 +192,7 @@ function drawTime() {
   });
   parts.annotate.disabled = !series.length;
   const cycles = sim.frequency * samples;
-  say(`${result.overloaded ? 'The loop ran away: shown up to there. ' : ''}A ${amplitude} dBFS sine at f/fs = ${Number(sim.frequency.toPrecision(4))} (${Math.round(cycles)} cycles in ${samples} samples, after ${Math.min(samples, 1024)} to settle); full scale ±${sim.fullScale}.`, result.overloaded);
+  say(`${result.overloaded ? 'The loop ran away: shown up to there. ' : ''}A ${amplitude} dBFS sine at f/fs = ${numberText(sim.frequency)} (${Math.round(cycles)} cycles in ${samples} samples, after ${Math.min(samples, 1024)} to settle); full scale ±${sim.fullScale}.`, result.overloaded);
 }
 
 /** Waveforms as a plot annotation keeps them: over `range` (in samples),

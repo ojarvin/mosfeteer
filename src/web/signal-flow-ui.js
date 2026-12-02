@@ -58,6 +58,7 @@ import { differing, differingNames, freeTraceColor, heldName, heldNumber, heldTr
 import { installSweepPlot, progressText, showSweep, sweepPlotPoints, sweepPlotProblem, sweepPlotUpdate, sweepSection } from './sweep-plot.js';
 import { openRunWindow } from './optimize-window.js';
 import { simulatedSpectrum } from '../core/analysis/spectrum-run.js';
+import { numberText } from '../core/number-text.js';
 
 // Devices the small-signal analysis models: a drawing with any opens in it.
 const CIRCUIT_TYPES = /^(nmos|pmos|nmosb|pmosb|npn|pnp|resistor|capacitor|inductor|current_source|voltage_source|vccs|vcvs|impedance|opamp|opamp_diff|opamp_diff_cmfb|gm|gm_cmfb|diode)$/;
@@ -379,8 +380,8 @@ function fillLocusRange() {
   const name = host.querySelector('.signal-flow-locus-name').value;
   const value = resolved()[name] ?? 1;
   const base = value || 1;
-  host.querySelector('.signal-flow-locus-from').value = String(Number((base / 10).toPrecision(3)));
-  host.querySelector('.signal-flow-locus-to').value = String(Number((base * 10).toPrecision(3)));
+  host.querySelector('.signal-flow-locus-from').value = numberText(base / 10);
+  host.querySelector('.signal-flow-locus-to').value = numberText(base * 10);
 }
 
 /** Sweep, a few steps a frame, then draw. */
@@ -416,7 +417,7 @@ function runLocus() {
     } else {
       locus = { plot: { ...locusPlot(result, { parameter: symbolText(name), label: entry.label, color: TRACE_COLORS[0] }), source: name } };
       status.textContent = result.crossings.length
-        ? `${result.crossings.map((c, i) => `${i ? 'then ' : ''}${c.becomes} at ${name} = ${Number(c.k.toPrecision(3))}`).join(', ').replace(/^./, (m) => m.toUpperCase())}.`
+        ? `${result.crossings.map((c, i) => `${i ? 'then ' : ''}${c.becomes} at ${name} = ${numberText(c.k)}`).join(', ').replace(/^./, (m) => m.toUpperCase())}.`
         : `${unstableNow(result) ? 'Unstable' : 'Stable'} across the whole sweep, ${from} to ${to}.`;
     }
     renderLocus();
@@ -501,7 +502,7 @@ function renderLoop() {
   if (!data.t) { body.append(el('p', { class: 'field-hint', text: 'This loop gain has no numbers to plot.' })); return; }
   const { margins } = data;
   const unit = data.curve?.axis === 'normalized' ? 'f/fs' : 'ω';
-  const number = (v) => String(Number(v.toPrecision(3)));
+  const number = (v) => numberText(v);
   const summary = !margins?.crossover
     ? 'No crossover: |T| never passes 1 in this range.'
     : `Crossover at ${unit} = ${number(margins.crossover)}: phase margin ${margins.phaseMargin.toFixed(1)}°${margins.gainMargin !== null ? `, gain margin ${margins.gainMargin.toFixed(1)} dB` : ''}.`;
@@ -602,7 +603,7 @@ function testFrequency(text) {
 /** The test frequencies' placeholders: what a blank field runs at, from the band. */
 function refreshTestFrequencies() {
   const fallback = testFrequency('');
-  const text = `${Number(fallback.toPrecision(3))}`;
+  const text = `${numberText(fallback)}`;
   for (const field of [section, plots].flatMap((root) => [...(root?.querySelectorAll('.signal-flow-test-frequency') || [])])) {
     field.placeholder = text;
   }
@@ -671,7 +672,7 @@ function sweepSwing(done) {
       ? `Simulating... ${swing.points.length} of ${amplitudes.length} amplitudes`
       : unstable
       ? `The loop runs away even at ${swing.points[0].a} dBFS: it is unstable at these coefficients, so there is no swing to plot. Derive and check its poles (a sampled loop needs them inside |z| = 1; the quantizer cannot hold a loop that is unstable already).`
-      : `Full scale ${sim.fullScale}; sine at f/fs = ${Number(sim.frequency.toPrecision(4))}, ${Math.round(sim.frequency * 4096)} cycles in 4096 samples.${swing.points.find((p) => p.overloaded) ? ` Overloads from ${swing.points.find((p) => p.overloaded).a} dBFS.` : ''}`;
+      : `Full scale ${sim.fullScale}; sine at f/fs = ${numberText(sim.frequency)}, ${Math.round(sim.frequency * 4096)} cycles in 4096 samples.${swing.points.find((p) => p.overloaded) ? ` Overloads from ${swing.points.find((p) => p.overloaded).a} dBFS.` : ''}`;
     renderSwing();
     if (index < amplitudes.length) requestAnimationFrame(step);
     else {
@@ -738,7 +739,7 @@ function renderSwing() {
     const last = trace.points.filter((p) => p.db !== null).at(-1);
     return {
       key: trace.key, label: trace.label, color: trace.color, checked: swingShown.has(trace.key),
-      title: last ? `peak ${Number((10 ** (last.db / 20) * swing.fullScale).toPrecision(3))} at ${last.a} dBFS in` : '',
+      title: last ? `peak ${numberText(10 ** (last.db / 20) * swing.fullScale)} at ${last.a} dBFS in` : '',
     };
   }), (key, on) => { if (on) swingShown.add(key); else swingShown.delete(key); renderSwing(); }));
   host.append(el('div', { class: 'signal-flow-graph-actions' }, [
@@ -931,7 +932,7 @@ function refreshLinkedRows() {
     if (!linked) { slider.title = ''; continue; }
     const value = numbers[name] ?? 1;
     if (value) slider.value = String(indexE24(Math.abs(value)));
-    slider.title = `${name} = ${links()[name]} = ${Number(value.toPrecision(4))}`;
+    slider.title = `${name} = ${links()[name]} = ${numberText(value)}`;
   }
 }
 
@@ -1092,7 +1093,7 @@ function spectrumControls() {
   onFieldCommit(amplitude, save);
   onFieldCommit(frequency, save);
   const fallback = testFrequency('');
-  frequency.placeholder = `${Number(fallback.toPrecision(3))}`;
+  frequency.placeholder = `${numberText(fallback)}`;
   return el('fieldset', { class: 'analysis-approximations signal-flow-spectrum' }, [
     el('legend', { text: 'Simulation' }),
     el('div', { class: 'signal-flow-band' }, [
@@ -1111,7 +1112,7 @@ function spectrumStatus() {
   const measured = inBand(spectrum.raw, spectrum.frequency, bandEdges(editor.circuit.analysisValues.band), { fullScale: spectrum.fullScale });
   const decimation = spectrum.raw.decimation || 1;
   const averaged = `${spectrum.raw.averages} averages of ${spectrum.raw.n} samples${decimation > 1 ? ` at fₛ/${decimation}` : ''}`;
-  const gains = (spectrum.quantizers || []).map((q) => `${q.refdes} gain ${Number(q.gain.toPrecision(3))}`).join(', ');
+  const gains = (spectrum.quantizers || []).map((q) => `${q.refdes} gain ${numberText(q.gain)}`).join(', ');
   const curves = gains ? `; curves at ${gains}` : '';
   if (!measured) return `${averaged}; set a band for its SNDR${curves}`;
   const sndr = measured.sndr === null ? '' : `SNDR ${measured.sndr.toFixed(1)} dB (ENOB ${measured.enob.toFixed(1)}), `;
@@ -1501,7 +1502,7 @@ function coefficientRows() {
     const link = links()[name]?.trim();
     if (link && Object.hasOwn(numbers, link) && !seen.has(link)) return numberOf(link, seen.add(name));
     const number = numbers[name] ?? 1;
-    return (rounded && Object.hasOwn(links(), name) && fractionText(number)) || Number(number.toPrecision(4));
+    return (rounded && Object.hasOwn(links(), name) && fractionText(number)) || numberText(number);
   };
   const rows = tableSymbols().map((name) => `${symbolText(name)} & ${numberOf(name)}`);
   return rows.length ? ['\\text{Coefficient} & \\text{Value}', '\\hline', ...rows] : [];
@@ -1798,7 +1799,7 @@ function appendSqnr(block, entry, ntf) {
   }
   const sqnr = bandSqnr(ntf, levels, band);
   if (sqnr === null) return;
-  const edges = bandEdges(band).map((f) => Number(f.toPrecision(3)));
+  const edges = bandEdges(band).map((f) => numberText(f));
   block.append(el('div', { class: 'analysis-equation-row' }, [
     el('div', { class: 'analysis-equation-label', text: 'Peak SQNR in band' }),
     el('div', { class: 'signal-flow-roots', text: `${Number.isFinite(sqnr) ? sqnr.toFixed(1) : '∞'} dB`, title: `Full-scale sine, ${levels} levels, f/fs ${edges.length === 2 ? `${edges[0]} to ${edges[1]}` : `0 to ${edges[0]}`} (linear model)` }),

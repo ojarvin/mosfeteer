@@ -18,7 +18,10 @@
  *   value with `name = expression`.
  */
 
-const SI = { f: 1e-15, p: 1e-12, n: 1e-9, u: 1e-6, 'µ': 1e-6, 'μ': 1e-6, m: 1e-3, k: 1e3, K: 1e3, meg: 1e6, Meg: 1e6, MEG: 1e6, M: 1e6, G: 1e9, T: 1e12 };
+import { SI_INPUT, siParts } from './si.js';
+
+// SI suffixes (si.js), but `a`: after a number it is the name a, as 3a is 3 times a.
+const SI = Object.fromEntries(Object.entries(SI_INPUT).filter(([prefix]) => prefix && prefix !== 'a').map(([prefix, exponent]) => [prefix, 10 ** exponent]));
 
 function factorial(n) {
   if (!Number.isInteger(n) || n < 0) throw new Error('! takes a whole number from 0 up');
@@ -233,16 +236,13 @@ export function formatResult(value) {
   return `${String(Number(mantissa))}e${Number(exponent)}`;
 }
 
-const PREFIXES = [[1e12, 'T'], [1e9, 'G'], [1e6, 'M'], [1e3, 'k'], [1, ''], [1e-3, 'm'], [1e-6, 'µ'], [1e-9, 'n'], [1e-12, 'p'], [1e-15, 'f']];
 
 /** The value with an SI prefix (`4.7k`, `1.5p`), when one says it more
  *  plainly than the number; null otherwise. */
 export function siResult(value) {
-  const magnitude = Math.abs(value);
-  if (!Number.isFinite(value) || value === 0 || magnitude < 1e-15 || magnitude >= 1e15) return null;
-  const [scale, prefix] = PREFIXES.find(([s]) => magnitude >= s * (1 - 1e-12)) || PREFIXES.at(-1);
-  if (!prefix) return null;
-  return `${Number((value / scale).toPrecision(6))}${prefix}`;
+  const parts = siParts(value);
+  if (!parts?.prefix) return null;
+  return `${Number(parts.number.toPrecision(6))}${parts.prefix}`;
 }
 
 /**

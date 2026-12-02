@@ -10,6 +10,7 @@
  */
 
 import { sizeReplacedNameLabels } from './mos-size.js';
+import { prefixExponent, shownPrefix } from './si.js';
 
 export const PART_VALUE_ROLE = 'part-value';
 /** How a value label stands: below the name, or in its place. */
@@ -33,9 +34,8 @@ const UNITS = {
   current_source: 'A', voltage_source: 'V',
 };
 
-// A value's SI prefix as typed, as the calculator reads it (M and meg are
-// mega, m milli, u micro), as it is shown.
-const PREFIX_SHOWN = { a: 'a', f: 'f', p: 'p', n: 'n', u: 'µ', 'µ': 'µ', 'μ': 'µ', m: 'm', '': '', k: 'k', K: 'k', meg: 'M', M: 'M', G: 'G', T: 'T' };
+// A value's SI prefix as typed, read and shown as si.js has them (M and
+// meg are mega, m milli, u micro).
 const VALUE = /^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)\s*(meg|Meg|MEG|[afpnuµμmkKMGT]?)\s*(?:Ω|ohms?|F|H|A|V)?$/i;
 
 /** A value as the table shows it: the number as typed, then its unit, 8p
@@ -46,7 +46,7 @@ export function valueText(value, type) {
   const unit = UNITS[type];
   const match = unit && text.match(VALUE);
   if (!match) return text;
-  const prefix = PREFIX_SHOWN[match[2]] ?? PREFIX_SHOWN[match[2].toLowerCase()];
+  const prefix = shownPrefix(match[2]);
   if (prefix === undefined) return text;
   return `${match[1]}${THIN_SPACE}${prefix}${unit}`;
 }
@@ -56,11 +56,9 @@ export function valueText(value, type) {
 export function valueNumber(value) {
   const match = String(value ?? '').trim().match(VALUE);
   if (!match) return NaN;
-  const exponent = VALUE_EXPONENT[match[2]] ?? VALUE_EXPONENT[match[2].toLowerCase()];
+  const exponent = prefixExponent(match[2]);
   return exponent === undefined ? NaN : Number(`${match[1]}e${exponent}`);
 }
-
-const VALUE_EXPONENT = { a: -18, f: -15, p: -12, n: -9, u: -6, 'µ': -6, 'μ': -6, m: -3, '': 0, k: 3, K: 3, meg: 6, M: 6, G: 9, T: 12 };
 
 /** The unit a part's value is in (Ω, F, H, A, V), or null. */
 export function valueUnit(type) {

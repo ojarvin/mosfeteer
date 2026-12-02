@@ -1,12 +1,14 @@
 /**
  * Transistor sizing: a MOS part's optional W/L and multiplier, drawn as an
- * owned math label, the size alone: (4 · 2 μm) / 400 nm. The size is
+ * owned math label, the size alone: (4 · 2 µm) / 400 nm. The size is
  * authored compactly (`2u/400n x4`) and kept on the part
  * (`ComponentInstance#size`); the label is a projection of it
  * (`Circuit#_syncSizeLabel`). It stands below the name label, or in its
  * place (`replacesName`), the name then hidden. A size may also draw no
  * label (`hidden`), when a parts table (parts-table.js) shows it instead.
  */
+
+import { SI_LETTER, prefixExponent, shownPrefix } from './si.js';
 
 export const MOS_SIZE_ROLE = 'mos-size';
 export const MOS_SIZE_TYPES = new Set(['nmos', 'pmos', 'nmosb', 'pmosb']);
@@ -15,26 +17,22 @@ export const MOS_SIZE_OFFSET = Object.freeze({ x: 40, y: 120 });
 
 // SI prefixes of a length in meters; a bare number is in micrometers, as
 // sizes are written on schematics (`2/0.18`).
-const PREFIXES = { f: 'f', p: 'p', n: 'n', u: 'u', 'µ': 'u', 'μ': 'u', m: 'm', '': 'u' };
-const PREFIX_TEX = { f: 'f', p: 'p', n: 'n', u: 'μ', m: 'm' };
 const LENGTH = /^(\d+(?:\.\d*)?|\.\d+)(?:e([+-]?\d+))?\s*([fpnuµμm]?)m?$/i;
 
-/** One length (`2u`, `400n`, `0.18um`; a bare number in μm), stored with
+/** One length (`2u`, `400n`, `0.18um`; a bare number in µm), stored with
  *  its prefix letter. Throws on anything else. */
 export function parseLength(text, what = 'length') {
   const match = String(text).trim().match(LENGTH);
   if (!match) throw new Error(`bad ${what} "${text}" (e.g. 2u, 400n, 0.18um)`);
   const number = match[2] ? String(Number(`${match[1]}e${match[2]}`)) : match[1].replace(/\.$/, '');
   if (!(Number(number) > 0)) throw new Error(`${what} must be positive`);
-  return `${number}${PREFIXES[match[3].toLowerCase()] ?? PREFIXES[match[3]]}`;
+  return `${number}${match[3] ? SI_LETTER[prefixExponent(match[3])] : 'u'}`;
 }
-
-const LENGTH_EXPONENT = { f: -15, p: -12, n: -9, u: -6, m: -3 };
 
 /** A stored length's number in meters (`400n` is 4e-7), or NaN. */
 export function lengthMeters(length) {
   const match = String(length ?? '').match(/^(.*?)([fpnum])$/);
-  return match ? Number(`${match[1]}e${LENGTH_EXPONENT[match[2]]}`) : NaN;
+  return match ? Number(`${match[1]}e${prefixExponent(match[2])}`) : NaN;
 }
 
 /** A multiplier: a whole number from 1. */
@@ -90,7 +88,7 @@ export function formatMosSize(size) {
 
 function lengthTex(length) {
   const [, number, prefix] = length.match(/^(.*?)([fpnum])$/);
-  return `\\mathrm{${number}\\,${PREFIX_TEX[prefix]}m}`;
+  return `\\mathrm{${number}\\,${shownPrefix(prefix)}m}`;
 }
 
 /** The label's TeX: the size alone, W over L, the multiplier (when not 1)

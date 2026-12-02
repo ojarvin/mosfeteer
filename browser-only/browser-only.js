@@ -12444,6 +12444,8 @@ __exports.provenProduct = provenProduct;
 __exports.provenQuotient = provenQuotient;
 __exports.provenSum = provenSum;
 let INFINITY_NAMES, ONE, isNumber, isZero, keyOf, polynomialCoefficients; __bind(() => { ({ INFINITY_NAMES, ONE, isNumber, isZero, keyOf, polynomialCoefficients } = __require("src/core/analysis/rational.js")); });
+let numberTex; __bind(() => { ({ numberTex } = __require("src/core/number-text.js")); });
+
 
 
 const PRECEDENCE = Object.freeze({ sum: 10, product: 20, power: 30, atom: 40 });
@@ -13079,15 +13081,6 @@ function renderQuantityEquation(quantity, argument, value, options = {}) {
   return renderEquation(quantityLabel(quantity, argument), value, options);
 }
 
-/** A number to four significant digits, a power of ten past 10^5. */
-function decimalTex(x) {
-  const magnitude = Math.abs(x);
-  if (magnitude === 0) return '0';
-  if (magnitude >= 1e-3 && magnitude < 1e5) return String(Number(x.toPrecision(4)));
-  const exponent = Math.floor(Math.log10(magnitude));
-  const mantissa = Number((x / 10 ** exponent).toPrecision(4));
-  return `${mantissa === 1 ? '' : mantissa === -1 ? '-' : `${mantissa} \\cdot `}10^{${exponent}}`;
-}
 
 /**
  * A rational in `variable` whose coefficients are all numbers (a loop gain
@@ -13106,7 +13099,7 @@ function numericRationalTex(value, variable = 's') {
   const polynomial = (terms) => terms.map(({ power, coefficient }, i) => {
     const x = number(coefficient) / scale;
     const tail = power === 0 ? '' : power === 1 ? variable : `${variable}^{${power}}`;
-    const text = decimalTex(Math.abs(x));
+    const text = numberTex(Math.abs(x));
     const body = tail && text === '1' ? tail : `${text}${tail ? ` \\, ${tail}` : ''}`;
     return `${x < 0 ? (i ? ' - ' : '-') : i ? ' + ' : ''}${body}`;
   }).join('');
@@ -16061,6 +16054,7 @@ let c, cadd, cdiv, cexpi, cmul, cpow, polyAt; __bind(() => { ({ c, cadd, cdiv, c
 let LOWEST_NORMALIZED_F, POINTS_PER_DECADE, RIPPLE_POINTS_PER_DECADE, logBinCenters, logFrequencies, powerDb, responsePoint, responsePoints; __bind(() => { ({ LOWEST_NORMALIZED_F, POINTS_PER_DECADE, RIPPLE_POINTS_PER_DECADE, logBinCenters, logFrequencies, powerDb, responsePoint, responsePoints } = __require("src/core/analysis/frequency.js")); });
 let sameFrequency; __bind(() => { ({ sameFrequency } = __require("src/core/analysis/tolerance.js")); });
 let chopperShortedNets; __bind(() => { ({ chopperShortedNets } = __require("src/core/analysis/shared.js")); });
+let numberTex, numberText; __bind(() => { ({ numberTex, numberText } = __require("src/core/number-text.js")); });
 /**
  * Signal-flow analysis: transfer functions of a block diagram drawn from
  * transfer-function blocks (`tf_s`, `tf_z`), sum and multiply junctions, and
@@ -16078,6 +16072,7 @@ let chopperShortedNets; __bind(() => { ({ chopperShortedNets } = __require("src/
  * are a loop mixing s and z, a doubly driven signal, and any other part on a
  * signal wire. Nothing is guessed.
  */
+
 
 
 
@@ -17276,7 +17271,7 @@ function coefficientTex(value) {
 
 /** Coefficient times a power of the variable, as one signed term. */
 function termTex(coefficient, powerText, digits = 0) {
-  let tex = digits && isPlainNumber(coefficient) ? decimalTex(coefficient, digits) : coefficientTex(coefficient);
+  let tex = digits && isPlainNumber(coefficient) ? numberTex(Number(coefficient.numerator) / Number(coefficient.denominator), digits) : coefficientTex(coefficient);
   // A compound coefficient (a_1 - 1) keeps its own signs in its brackets: its
   // leading minus belongs to its first term, not to the whole term.
   if (coefficient.kind === 'add') return { negative: false, tex: powerText ? `\\left(${tex}\\right) ${powerText}` : tex };
@@ -17299,12 +17294,6 @@ function sumTex(terms) {
  * denominator; in z, ascending powers of z^-1 with the constant term of the
  * denominator 1 (when it is a number).
  */
-/** A number to `digits` significant figures, as a decimal (1.234, -0.05). */
-function decimalTex(value, digits) {
-  const x = Number(value.numerator) / Number(value.denominator);
-  const text = String(Number(x.toPrecision(digits)));
-  return /e/.test(text) ? text.replace(/e([-+]?\d+)/, (m, e) => `\\cdot 10^{${Number(e)}}`) : text;
-}
 
 /** One term: a number, a symbol, or a product (and powers) of those. */
 function isMonomial(value) {
@@ -17361,12 +17350,9 @@ function numericRoots(list) {
   return dense ? polynomialRoots(dense) : null;
 }
 
-/** A complex number the way a reader wants it: 3 significant figures. */
+/** A complex number the way a reader wants it (number-text.js). */
 function complexText(root) {
-  const fmt = (x) => {
-    const v = Math.abs(x) < 1e-12 ? 0 : Number(x.toPrecision(3));
-    return String(v);
-  };
+  const fmt = (x) => numberText(Math.abs(x) < 1e-12 ? 0 : x);
   // A repeated root comes back split by round-off (1 +- 1e-9j): it is real.
   if (Math.abs(root.im) < 1e-12 || Math.abs(root.im) < 1e-6 * Math.abs(root.re)) return fmt(root.re);
   const re = Math.abs(root.re) < 1e-12 ? '' : fmt(root.re);
@@ -23119,6 +23105,7 @@ __exports.swingLimit = swingLimit;
 __exports.locusNotes = locusNotes;
 let logMinorGrid; __bind(() => { ({ logMinorGrid } = __require("src/core/plot-scale.js")); });
 let cursorTitleRow; __bind(() => { ({ cursorTitleRow } = __require("src/core/plot-cursors.js")); });
+let numberText; __bind(() => { ({ numberText } = __require("src/core/number-text.js")); });
 /**
  * The layout of a Bode sketch as plain drawing items in a box: lines, paths,
  * and short texts (with `_{}`/`^{}` markup). One layout, two renderers -- the
@@ -23135,6 +23122,7 @@ let cursorTitleRow; __bind(() => { ({ cursorTitleRow } = __require("src/core/plo
  * is every plot's on the drawing (plot-figure.js lays out the rest from
  * their specs); what a swing or a root locus marks is here too.
  */
+
 
 
 
@@ -23494,7 +23482,7 @@ function swingLimit(traces) {
 /** A root locus's notes: the range it was swept over, then where it is
  *  stable (between its crossings), or no second one without crossings. */
 function locusNotes(plot) {
-  const number = (v) => String(Number(v.toPrecision(3)));
+  const number = (v) => numberText(v);
   const notes = [`${plot.parameter} ${number(plot.from)} … ${number(plot.to)}`];
   const crossings = plot.crossings || [];
   if (!crossings.length) return notes;
@@ -24195,6 +24183,7 @@ __exports.compileExpression = compileExpression;
 __exports.formatResult = formatResult;
 __exports.siResult = siResult;
 __exports.replayNames = replayNames;
+let SI_INPUT, siParts; __bind(() => { ({ SI_INPUT, siParts } = __require("src/core/si.js")); });
 /**
  * The calculator's arithmetic: one line typed the way a search bar takes it
  * (`20*log(123)`, `123e-12`, `2pi*1k`, `sqrt(2)/2`), evaluated to a number.
@@ -24215,7 +24204,10 @@ __exports.replayNames = replayNames;
  *   value with `name = expression`.
  */
 
-const SI = { f: 1e-15, p: 1e-12, n: 1e-9, u: 1e-6, 'µ': 1e-6, 'μ': 1e-6, m: 1e-3, k: 1e3, K: 1e3, meg: 1e6, Meg: 1e6, MEG: 1e6, M: 1e6, G: 1e9, T: 1e12 };
+
+
+// SI suffixes (si.js), but `a`: after a number it is the name a, as 3a is 3 times a.
+const SI = Object.fromEntries(Object.entries(SI_INPUT).filter(([prefix]) => prefix && prefix !== 'a').map(([prefix, exponent]) => [prefix, 10 ** exponent]));
 
 function factorial(n) {
   if (!Number.isInteger(n) || n < 0) throw new Error('! takes a whole number from 0 up');
@@ -24430,16 +24422,13 @@ function formatResult(value) {
   return `${String(Number(mantissa))}e${Number(exponent)}`;
 }
 
-const PREFIXES = [[1e12, 'T'], [1e9, 'G'], [1e6, 'M'], [1e3, 'k'], [1, ''], [1e-3, 'm'], [1e-6, 'µ'], [1e-9, 'n'], [1e-12, 'p'], [1e-15, 'f']];
 
 /** The value with an SI prefix (`4.7k`, `1.5p`), when one says it more
  *  plainly than the number; null otherwise. */
 function siResult(value) {
-  const magnitude = Math.abs(value);
-  if (!Number.isFinite(value) || value === 0 || magnitude < 1e-15 || magnitude >= 1e15) return null;
-  const [scale, prefix] = PREFIXES.find(([s]) => magnitude >= s * (1 - 1e-12)) || PREFIXES.at(-1);
-  if (!prefix) return null;
-  return `${Number((value / scale).toPrecision(6))}${prefix}`;
+  const parts = siParts(value);
+  if (!parts?.prefix) return null;
+  return `${Number(parts.number.toPrecision(6))}${parts.prefix}`;
 }
 
 /**
@@ -24516,6 +24505,8 @@ let parsePageGuide; __bind(() => { ({ parsePageGuide } = __require("src/core/pag
 let findInLabels, replaceInLabels; __bind(() => { ({ findInLabels, replaceInLabels } = __require("src/core/label-search.js")); });
 let normalizeNotes, notesMarkdown; __bind(() => { ({ normalizeNotes, notesMarkdown } = __require("src/core/notes.js")); });
 let checkpointHistory, historyEntries, historyEntryState, historyText, pinHistoryEntry, removeHistoryEntry, settledHistory, unpinHistoryEntry; __bind(() => { ({ checkpointHistory, historyEntries, historyEntryState, historyText, pinHistoryEntry, removeHistoryEntry, settledHistory, unpinHistoryEntry } = __require("src/core/save-history.js")); });
+let numberText, siText; __bind(() => { ({ numberText, siText } = __require("src/core/number-text.js")); });
+
 
 
 
@@ -25073,7 +25064,7 @@ function commandHelp() {
     '  waveform <refdes> [sine|pulse|noise|none] - Draw a sine, a pulse, or noise in the circle of a voltage source. This is only a drawing.',
     '  drawing-only <refdes>[,refdes...] [on|off] - Mark parts as drawing only. The check reads them, but no analysis uses them (for example a placed small-signal model).',
     '  size <refdes>[,refdes...] [W/L] [xM] [replace|beside|hide] - Set the size of a transistor and its label. W/L = M·W/L, for example 2u/400n x4.',
-    '                                   Numbers without a unit are μm. replace shows the size instead of the name. beside shows it below the name.',
+    '                                   Numbers without a unit are µm. replace shows the size instead of the name. beside shows it below the name.',
     '                                   hide shows no label, but a parts table shows the size. size <refdes> off removes the size.',
     '                                   Without a size, the command shows the size. A comma list sets several parts.',
     '  partstable [refdes ...] [--at X Y] - Put a parts table on the drawing. It shows W, L, and m of the transistors, and the values of passive parts and sources.',
@@ -26360,7 +26351,7 @@ function bodeCommand(circuit, pos, flags, result) {
   const gOverC = unitG ? unitG / unitC : null;
   const unitsSet = !!flagG && !(saved && saved.g === flagG && saved.c === flagC);
   if (unitsSet) circuit.analysisValues.bode = { ...bodeRatios(circuit), units: { g: flagG, c: flagC } };
-  const frequency = (w) => (gOverC ? `f = ${siResult(Number(((w * gOverC) / (2 * Math.PI)).toPrecision(3))) || Number(((w * gOverC) / (2 * Math.PI)).toPrecision(3))}Hz` : `ω = ${Number(w.toPrecision(3))}`);
+  const frequency = (w) => (gOverC ? `f = ${siText((w * gOverC) / (2 * Math.PI), 'Hz', { space: '' })}` : `ω = ${numberText(w)}`);
   const quantities = flags.magnitude && !flags.phase ? ['magnitude'] : flags.phase && !flags.magnitude ? ['phase'] : ['magnitude', 'phase'];
   const lines = [
     ...(valuesSet ? [`set ${valuesSet} value${valuesSet === 1 ? '' : 's'} (saved with the design, as the window's sliders)`] : []),
@@ -33080,6 +33071,8 @@ let cursorsOf; __bind(() => { ({ cursorsOf } = __require("src/core/plot-cursors.
 let readPanes, traceIdCount; __bind(() => { ({ readPanes, traceIdCount } = __require("src/core/plot-panes.js")); });
 let MAX_DATA_TRACES; __bind(() => { ({ MAX_DATA_TRACES } = __require("src/core/csv-data.js")); });
 let normalizeExpr; __bind(() => { ({ normalizeExpr } = __require("src/core/expression-trace.js")); });
+let numberText; __bind(() => { ({ numberText } = __require("src/core/number-text.js")); });
+
 
 
 
@@ -34655,7 +34648,7 @@ function heldDifferences(name, runs, perRun, traces) {
   return runs.map((run, r) => {
     if (!run.values || !Object.hasOwn(run.values, name) || r === runs.length - 1) return run;
     const named = new Set((whole ? traces.slice(r * perRun, (r + 1) * perRun) : traces).flatMap(notes));
-    const values = Object.fromEntries(Object.entries(run.values).filter(([key, number]) => key !== name && named.has(`${key} = ${Number(number.toPrecision(4))}`)));
+    const values = Object.fromEntries(Object.entries(run.values).filter(([key, number]) => key !== name && named.has(`${key} = ${numberText(number)}`)));
     return { ...run, values };
   });
 }
@@ -41211,15 +41204,18 @@ __exports.normalizeMosSize = normalizeMosSize;
 __exports.formatMosSize = formatMosSize;
 __exports.mosSizeTex = mosSizeTex;
 __exports.sizeReplacedNameLabels = sizeReplacedNameLabels;
+let SI_LETTER, prefixExponent, shownPrefix; __bind(() => { ({ SI_LETTER, prefixExponent, shownPrefix } = __require("src/core/si.js")); });
 /**
  * Transistor sizing: a MOS part's optional W/L and multiplier, drawn as an
- * owned math label, the size alone: (4 · 2 μm) / 400 nm. The size is
+ * owned math label, the size alone: (4 · 2 µm) / 400 nm. The size is
  * authored compactly (`2u/400n x4`) and kept on the part
  * (`ComponentInstance#size`); the label is a projection of it
  * (`Circuit#_syncSizeLabel`). It stands below the name label, or in its
  * place (`replacesName`), the name then hidden. A size may also draw no
  * label (`hidden`), when a parts table (parts-table.js) shows it instead.
  */
+
+
 
 const MOS_SIZE_ROLE = 'mos-size';
 const MOS_SIZE_TYPES = new Set(['nmos', 'pmos', 'nmosb', 'pmosb']);
@@ -41228,26 +41224,22 @@ const MOS_SIZE_OFFSET = Object.freeze({ x: 40, y: 120 });
 
 // SI prefixes of a length in meters; a bare number is in micrometers, as
 // sizes are written on schematics (`2/0.18`).
-const PREFIXES = { f: 'f', p: 'p', n: 'n', u: 'u', 'µ': 'u', 'μ': 'u', m: 'm', '': 'u' };
-const PREFIX_TEX = { f: 'f', p: 'p', n: 'n', u: 'μ', m: 'm' };
 const LENGTH = /^(\d+(?:\.\d*)?|\.\d+)(?:e([+-]?\d+))?\s*([fpnuµμm]?)m?$/i;
 
-/** One length (`2u`, `400n`, `0.18um`; a bare number in μm), stored with
+/** One length (`2u`, `400n`, `0.18um`; a bare number in µm), stored with
  *  its prefix letter. Throws on anything else. */
 function parseLength(text, what = 'length') {
   const match = String(text).trim().match(LENGTH);
   if (!match) throw new Error(`bad ${what} "${text}" (e.g. 2u, 400n, 0.18um)`);
   const number = match[2] ? String(Number(`${match[1]}e${match[2]}`)) : match[1].replace(/\.$/, '');
   if (!(Number(number) > 0)) throw new Error(`${what} must be positive`);
-  return `${number}${PREFIXES[match[3].toLowerCase()] ?? PREFIXES[match[3]]}`;
+  return `${number}${match[3] ? SI_LETTER[prefixExponent(match[3])] : 'u'}`;
 }
-
-const LENGTH_EXPONENT = { f: -15, p: -12, n: -9, u: -6, m: -3 };
 
 /** A stored length's number in meters (`400n` is 4e-7), or NaN. */
 function lengthMeters(length) {
   const match = String(length ?? '').match(/^(.*?)([fpnum])$/);
-  return match ? Number(`${match[1]}e${LENGTH_EXPONENT[match[2]]}`) : NaN;
+  return match ? Number(`${match[1]}e${prefixExponent(match[2])}`) : NaN;
 }
 
 /** A multiplier: a whole number from 1. */
@@ -41303,7 +41295,7 @@ function formatMosSize(size) {
 
 function lengthTex(length) {
   const [, number, prefix] = length.match(/^(.*?)([fpnum])$/);
-  return `\\mathrm{${number}\\,${PREFIX_TEX[prefix]}m}`;
+  return `\\mathrm{${number}\\,${shownPrefix(prefix)}m}`;
 }
 
 /** The label's TeX: the size alone, W over L, the multiplier (when not 1)
@@ -42397,6 +42389,61 @@ __exports.figureAnchor = figureAnchor;
 __exports.CITATION = CITATION;
 };
 
+__modules["src/core/number-text.js"] = function (__require, __exports) {
+__exports.numberTex = numberTex;
+__exports.siText = siText;
+let siParts; __bind(() => { ({ siParts } = __require("src/core/si.js")); });
+/**
+ * Numbers as the reader sees them: one count of significant figures, one
+ * range shown plainly, one way to write a power of ten and an SI prefix.
+ * The equations, the analysis windows' lists and tables, their messages,
+ * and the numbers they put in fields all go through these.
+ */
+
+
+
+/** Significant figures a number is shown to. */
+const SHOWN_DIGITS = 4;
+/** Shown plainly from this ... */
+const PLAIN_LOW = 1e-3;
+/** ... to under this; outside, as a power of ten. */
+const PLAIN_HIGH = 1e5;
+
+/** A number rounded to `digits` significant figures (a number, -0 as 0). */
+const rounded = (x, digits = SHOWN_DIGITS) => Number(x.toPrecision(digits)) + 0;
+
+/** A number as plain text, rounded: `1.234`, `2.5e-7` (as a field reads it back). */
+const numberText = (x, digits = SHOWN_DIGITS) => (Number.isFinite(x) ? String(rounded(x, digits)) : String(x));
+
+/** A number as TeX, rounded: plain from 10^-3 to under 10^5, else as
+ *  `2.5 \cdot 10^{-7}` (`10^{-7}` for a mantissa of 1). */
+function numberTex(x, digits = SHOWN_DIGITS) {
+  if (!Number.isFinite(x)) return String(x);
+  const magnitude = Math.abs(x);
+  if (magnitude === 0) return '0';
+  if (magnitude >= PLAIN_LOW && magnitude < PLAIN_HIGH && Math.abs(rounded(x, digits)) < PLAIN_HIGH) return numberText(x, digits);
+  let exponent = Math.floor(Math.log10(magnitude));
+  let mantissa = rounded(x / 10 ** exponent, digits);
+  // 9.9996 rounds to 10: that is the next power.
+  if (Math.abs(mantissa) >= 10) {
+    mantissa = rounded(mantissa / 10, digits);
+    exponent += 1;
+  }
+  return `${mantissa === 1 ? '' : mantissa === -1 ? '-' : `${mantissa} \\cdot `}10^{${exponent}}`;
+}
+
+/** A number with its unit and an SI prefix, rounded: `64.37 µV`; plain
+ *  past the prefixes. `space` between the number and the unit. */
+function siText(x, unit = '', { digits = SHOWN_DIGITS, space = ' ' } = {}) {
+  const parts = siParts(rounded(x, digits));
+  return parts ? `${rounded(parts.number, digits)}${space}${parts.prefix}${unit}` : `${numberText(x, digits)}${space}${unit}`;
+}
+
+__exports.SHOWN_DIGITS = SHOWN_DIGITS;
+__exports.rounded = rounded;
+__exports.numberText = numberText;
+};
+
 __modules["src/core/object-clipboard.js"] = function (__require, __exports) {
 __exports.encodeObjectClipboard = encodeObjectClipboard;
 __exports.decodeObjectClipboard = decodeObjectClipboard;
@@ -42816,6 +42863,7 @@ __exports.valueTex = valueTex;
 __exports.valueLabelTex = valueLabelTex;
 __exports.replacedNameLabels = replacedNameLabels;
 let sizeReplacedNameLabels; __bind(() => { ({ sizeReplacedNameLabels } = __require("src/core/mos-size.js")); });
+let prefixExponent, shownPrefix; __bind(() => { ({ prefixExponent, shownPrefix } = __require("src/core/si.js")); });
 /**
  * A part's value -- a resistance, a capacitance, a source's level -- read
  * with its unit (`valueText`: 8p is 8 pF, 1M is 1 MΩ), and the label that
@@ -42826,6 +42874,7 @@ let sizeReplacedNameLabels; __bind(() => { ({ sizeReplacedNameLabels } = __requi
  * (`ComponentInstance#valueLabel` null, the default) the value draws
  * nothing; a parts table (parts-table.js) shows it.
  */
+
 
 
 
@@ -42851,9 +42900,8 @@ const UNITS = {
   current_source: 'A', voltage_source: 'V',
 };
 
-// A value's SI prefix as typed, as the calculator reads it (M and meg are
-// mega, m milli, u micro), as it is shown.
-const PREFIX_SHOWN = { a: 'a', f: 'f', p: 'p', n: 'n', u: 'µ', 'µ': 'µ', 'μ': 'µ', m: 'm', '': '', k: 'k', K: 'k', meg: 'M', M: 'M', G: 'G', T: 'T' };
+// A value's SI prefix as typed, read and shown as si.js has them (M and
+// meg are mega, m milli, u micro).
 const VALUE = /^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)\s*(meg|Meg|MEG|[afpnuµμmkKMGT]?)\s*(?:Ω|ohms?|F|H|A|V)?$/i;
 
 /** A value as the table shows it: the number as typed, then its unit, 8p
@@ -42864,7 +42912,7 @@ function valueText(value, type) {
   const unit = UNITS[type];
   const match = unit && text.match(VALUE);
   if (!match) return text;
-  const prefix = PREFIX_SHOWN[match[2]] ?? PREFIX_SHOWN[match[2].toLowerCase()];
+  const prefix = shownPrefix(match[2]);
   if (prefix === undefined) return text;
   return `${match[1]}${THIN_SPACE}${prefix}${unit}`;
 }
@@ -42874,11 +42922,9 @@ function valueText(value, type) {
 function valueNumber(value) {
   const match = String(value ?? '').trim().match(VALUE);
   if (!match) return NaN;
-  const exponent = VALUE_EXPONENT[match[2]] ?? VALUE_EXPONENT[match[2].toLowerCase()];
+  const exponent = prefixExponent(match[2]);
   return exponent === undefined ? NaN : Number(`${match[1]}e${exponent}`);
 }
-
-const VALUE_EXPONENT = { a: -18, f: -15, p: -12, n: -9, u: -6, 'µ': -6, 'μ': -6, m: -3, '': 0, k: 3, K: 3, meg: 6, M: 6, G: 9, T: 12 };
 
 /** The unit a part's value is in (Ω, F, H, A, V), or null. */
 function valueUnit(type) {
@@ -42956,6 +43002,7 @@ let parseLabelRuns; __bind(() => { ({ parseLabelRuns } = __require("src/core/mod
 let newFigureId, placeFigure, settlePlaced; __bind(() => { ({ newFigureId, placeFigure, settlePlaced } = __require("src/core/figures.js")); });
 let TABLE_RULE_ROOM_EM, labelFontSize; __bind(() => { ({ TABLE_RULE_ROOM_EM, labelFontSize } = __require("src/core/style.js")); });
 let THIN_SPACE, VALUE_TYPES, isNumberValue, valueMarkup, valueNumber, valueText, valueUnit; __bind(() => { ({ THIN_SPACE, VALUE_TYPES, isNumberValue, valueMarkup, valueNumber, valueText, valueUnit } = __require("src/core/part-value.js")); });
+let shownPrefix; __bind(() => { ({ shownPrefix } = __require("src/core/si.js")); });
 /**
  * Parts table: the parts a design is sized with -- each transistor's W, L
  * and multiplier (mos-size.js) and each passive's or source's value -- read
@@ -42968,6 +43015,7 @@ let THIN_SPACE, VALUE_TYPES, isNumberValue, valueMarkup, valueNumber, valueText,
  * from them, so it never goes stale. Its box is the size of what it draws
  * (`partsTableLayout`), not a size of its own.
  */
+
 
 
 
@@ -43099,8 +43147,6 @@ function partsTableParts(circuit, table) {
   return tableParts(circuit).filter(filled);
 }
 
-const PREFIX_TEXT = { f: 'f', p: 'p', n: 'n', u: 'µ', m: 'm' };
-
 /** What a table's layout reads, as one string: the table, its text size,
  *  and each part's name, type, size, and value. Equal keys, equal layouts. */
 function partsTableKey(circuit, table, width = 'normal') {
@@ -43116,7 +43162,7 @@ function partsTableKey(circuit, table, width = 'normal') {
 /** A stored length (`2u`, `400n`) as a table shows it: 2 µm, 400 nm. */
 function lengthText(length) {
   const match = String(length || '').match(/^(.*?)([fpnum])$/);
-  return match ? `${match[1]}${THIN_SPACE}${PREFIX_TEXT[match[2]]}m` : String(length || '');
+  return match ? `${match[1]}${THIN_SPACE}${shownPrefix(match[2])}m` : String(length || '');
 }
 
 /** The cells of one part as text: name (label markup), and W, L, m or
@@ -44442,6 +44488,7 @@ __exports.zoomAxes = zoomAxes;
 __exports.zoomAbout = zoomAbout;
 __exports.valueAt = valueAt;
 __exports.thinSeries = thinSeries;
+let SI_SHOWN; __bind(() => { ({ SI_SHOWN } = __require("src/core/si.js")); });
 /**
  * The arithmetic of an interactive plot (web/plot-view.js), kept apart from
  * the DOM so it can be tested: axes in "u" coordinates (log10 of the value
@@ -44449,6 +44496,8 @@ __exports.thinSeries = thinSeries;
  * an automatic view that fits the data, which way a dragged box zooms, and
  * thinning a long series down to what the pixels can show.
  */
+
+
 
 /** A value on an axis of `scale` ('log' | 'linear') in u coordinates. */
 const toU = (scale, value) => (scale === 'log' ? Math.log10(value) : value);
@@ -44477,8 +44526,6 @@ function tickText(value, step = 0) {
   return String(Number(value.toFixed(decimals)));
 }
 
-/** SI prefixes by power of ten, a to E. */
-const SI_PREFIXES = { '-18': 'a', '-15': 'f', '-12': 'p', '-9': 'n', '-6': 'µ', '-3': 'm', 3: 'k', 6: 'M', 9: 'G', 12: 'T', 15: 'P', 18: 'E' };
 
 /**
  * A linear axis's ticks whose numbers would need powers of ten (2.5·10^{-5}),
@@ -44490,7 +44537,7 @@ function siTicks(ticks, scale) {
   if (scale === 'log' || ticks.length < 2 || !ticks.some((tick) => tick.text.includes('10^'))) return ticks;
   const largest = Math.max(...ticks.map((tick) => Math.abs(tick.u)));
   const power = 3 * Math.floor(Math.floor(Math.log10(largest) + 1e-9) / 3);
-  const prefix = SI_PREFIXES[power];
+  const prefix = SI_SHOWN[power];
   if (!prefix) return ticks;
   const unit = power < 0 ? 1 / 10 ** -power : 10 ** power;
   const step = Math.abs(ticks[1].u - ticks[0].u) / unit;
@@ -50563,6 +50610,63 @@ function setSharedLabel(circuit, refdes, text) {
   return component;
 }
 
+};
+
+__modules["src/core/si.js"] = function (__require, __exports) {
+__exports.siParts = siParts;
+/**
+ * SI prefixes: what each typed one means, and how each is shown. One table
+ * for the calculator, part values, MOS sizes, the parts table, and plot
+ * ticks. Micro is shown as the micro sign µ (U+00B5); the Greek μ (U+03BC)
+ * and `u` are read as micro too.
+ */
+
+/** The micro sign, as every prefix shows it. */
+const MICRO = 'µ';
+
+/** Each typed prefix's power of ten (SPICE letters: m milli, M and meg mega). */
+const SI_INPUT = Object.freeze({
+  a: -18, f: -15, p: -12, n: -9, u: -6, [MICRO]: -6, 'μ': -6, m: -3, '': 0,
+  k: 3, K: 3, meg: 6, Meg: 6, MEG: 6, M: 6, G: 9, T: 12,
+});
+
+/** Each power of ten under one, its prefix as typed in plain letters (u for micro). */
+const SI_LETTER = Object.freeze({ '-18': 'a', '-15': 'f', '-12': 'p', '-9': 'n', '-6': 'u', '-3': 'm' });
+
+/** Each power of ten (a multiple of 3), its prefix as shown. */
+const SI_SHOWN = Object.freeze({
+  '-18': 'a', '-15': 'f', '-12': 'p', '-9': 'n', '-6': MICRO, '-3': 'm', 0: '',
+  3: 'k', 6: 'M', 9: 'G', 12: 'T', 15: 'P', 18: 'E',
+});
+
+/** A typed prefix's power of ten (case kept, then lower case), or undefined. */
+const prefixExponent = (typed) => SI_INPUT[typed] ?? SI_INPUT[String(typed).toLowerCase()];
+
+/** A typed prefix as shown (u as µ, K as k, meg as M), or undefined. */
+const shownPrefix = (typed) => {
+  const exponent = prefixExponent(typed);
+  return exponent === undefined ? undefined : SI_SHOWN[exponent];
+};
+
+/**
+ * `value` as a number with an SI prefix, `{ number, prefix }`: the prefix
+ * of its thousands, from 10^`low` to 10^`high`; null for zero, a value
+ * outside those, or one that is not finite.
+ */
+function siParts(value, { low = -15, high = 12 } = {}) {
+  const magnitude = Math.abs(value);
+  if (!Number.isFinite(value) || value === 0 || magnitude < 10 ** low * (1 - 1e-12) || magnitude >= 10 ** (high + 3)) return null;
+  // To the prefix below 1e-12 under the value's own thousands: 999.9999999999 is 1k.
+  const power = Math.max(low, Math.min(high, 3 * Math.floor(Math.log10(magnitude * (1 + 1e-12)) / 3)));
+  return { number: value / 10 ** power, prefix: SI_SHOWN[power] };
+}
+
+__exports.MICRO = MICRO;
+__exports.SI_INPUT = SI_INPUT;
+__exports.SI_LETTER = SI_LETTER;
+__exports.SI_SHOWN = SI_SHOWN;
+__exports.prefixExponent = prefixExponent;
+__exports.shownPrefix = shownPrefix;
 };
 
 __modules["src/core/sketch.js"] = function (__require, __exports) {
@@ -69568,6 +69672,7 @@ let matchPlotTraces, placeResponsePlot, registerPlotUpdater; __bind(() => { ({ m
 let registerAnnotations; __bind(() => { ({ registerAnnotations } = __require("src/web/annotate-menu.js")); });
 let bodeGraphFooter, bodeGraphPair, showBodeGraphs; __bind(() => { ({ bodeGraphFooter, bodeGraphPair, showBodeGraphs } = __require("src/web/bode-actions.js")); });
 let differing, differingNames, freeTraceColor, heldName, heldTraces, holdKey, liveName; __bind(() => { ({ differing, differingNames, freeTraceColor, heldName, heldTraces, holdKey, liveName } = __require("src/web/trace-hold.js")); });
+let numberTex, siText; __bind(() => { ({ numberTex, siText } = __require("src/core/number-text.js")); });
 /**
  * The small-signal analysis's Bode plots, laid out as the signal-flow
  * analysis lays out its own: the graph in the Plots window (plots-window.js,
@@ -69584,6 +69689,7 @@ let differing, differingNames, freeTraceColor, heldName, heldTraces, holdKey, li
  * on the symbolic solve, fail with it, or take its approximations. The
  * loop gain is drawn from its derived coefficients.
  */
+
 
 
 
@@ -69656,35 +69762,18 @@ function writeValues(units) {
 /** One unit of g over one of C (rad/s), when the design says what they stand for. */
 const gOverC = () => gOverCOf(bodeUnits(editor.circuit));
 
-/** A frequency in hertz as the corners list writes it: 11.3 kHz. */
+/** A frequency in hertz as the corners list writes it: 11.27 kHz. */
 function hertz(f) {
-  const [, number, prefix] = String(siResult(Number(f.toPrecision(3))) || Number(f.toPrecision(3))).match(/^(.*?)([a-zA-Zµ]?)$/);
-  return `${number}\\,\\text{${prefix}Hz}`;
+  const [number, unit] = siText(f, 'Hz').split(' ');
+  return `${number}\\,\\text{${unit}}`;
 }
 
 /** Where ω (in g/C) is, as the list writes it: in g/C, or in hertz with the units. */
 function where(w) {
   const k = gOverC();
-  return k ? hertz((w * k) / (2 * Math.PI)) : `${formatNumber(w)}\\,g/C`;
+  return k ? hertz((w * k) / (2 * Math.PI)) : `${numberTex(w)}\\,g/C`;
 }
 
-/** A number as a reader wants it: 3 significant figures, powers of ten when
- *  it is very large or small. */
-function formatNumber(value) {
-  if (!Number.isFinite(value)) return String(value);
-  const magnitude = Math.abs(value);
-  if (magnitude !== 0 && (magnitude < 1e-2 || magnitude >= 1e4)) {
-    let exponent = Math.floor(Math.log10(magnitude));
-    let mantissa = Number((value / 10 ** exponent).toPrecision(2));
-    // 9.98 rounds to 10: that is the next power.
-    if (Math.abs(mantissa) >= 10) {
-      mantissa /= 10;
-      exponent += 1;
-    }
-    return `${mantissa}·10^{${exponent}}`;
-  }
-  return String(Number(value.toPrecision(3)));
-}
 
 function mathElement(tex, tag = 'span') {
   const element = document.createElement(tag);
@@ -69946,7 +70035,7 @@ function appendCorners(list, { trace, sketch, corners }, named) {
       : `${name} = ${corner.tex} \\approx ${hz ? '2\\pi\\cdot ' : ''}${where(corner.w)}`;
     item.append(mathElement(text));
     if (corner.rightHalf) item.append(' (right half-plane)');
-    if (Math.abs(corner.root.im) > 0) item.append(` (complex pair, Q = ${formatNumber(corner.w / (2 * Math.abs(corner.root.re)))})`);
+    if (Math.abs(corner.root.im) > 0) item.append(` (complex pair, Q = ${numberTex(corner.w / (2 * Math.abs(corner.root.re)))})`);
     list.append(item);
   }
   if (sketch.canceled) {
@@ -97705,6 +97794,7 @@ let symbolText; __bind(() => { ({ symbolText } = __require("src/core/analysis/pr
 let texToMathML; __bind(() => { ({ texToMathML } = __require("src/core/render.js")); });
 let el; __bind(() => { ({ element: el } = __require("src/web/dom.js")); });
 let startWorker; __bind(() => { ({ startWorker } = __require("src/web/worker-thread.js")); });
+let numberText, rounded; __bind(() => { ({ numberText, rounded } = __require("src/core/number-text.js")); });
 /**
  * The signal-flow mode's coefficient optimizer (core/analysis/optimize.js):
  * a section under the coefficients where each coefficient is set free or
@@ -97720,6 +97810,7 @@ let startWorker; __bind(() => { ({ startWorker } = __require("src/web/worker-thr
  * finds is what can be built. The setup is saved with the document
  * (`analysisValues.flow.optimize`).
  */
+
 
 
 
@@ -97847,13 +97938,13 @@ function coefficientTable(circuit, current) {
       });
       return input;
     };
-    const best = found?.own && Object.hasOwn(found.own, name) ? Number(found.own[name].toPrecision(4)) : '';
+    const best = found?.own && Object.hasOwn(found.own, name) ? numberText(found.own[name]) : '';
     return el('div', { class: 'signal-flow-optimize-coefficient' }, [
       math(symbolText(name)),
       mode,
       bound('min', 'Lowest value'),
       bound('max', 'Highest value'),
-      el('span', { class: 'signal-flow-optimize-number', text: String(Number((values[name] ?? 1).toPrecision(4))), title: 'Its number now' }),
+      el('span', { class: 'signal-flow-optimize-number', text: numberText(values[name] ?? 1), title: 'Its number now' }),
       el('span', { class: 'signal-flow-optimize-number signal-flow-optimize-found', text: String(best), title: best === '' ? '' : 'The best number found' }),
     ]);
   });
@@ -97923,7 +98014,7 @@ function swingBlock(circuit, current, sources) {
     el('option', { value: 'sigma3', text: '3σ level' }), el('option', { value: 'sigma4', text: '4σ level' }), el('option', { value: 'peak', text: 'highest peak' }),
   ]);
   measure.value = swing.measure;
-  const frequency = el('input', { type: 'text', class: 'signal-flow-optimize-field', placeholder: `${Number(swingTestFrequency({ frequency: '' }, api.band()).toPrecision(3))}`, 'aria-label': 'Sine frequency, f/fs', title: 'Test tone, f/fs', value: swing.frequency, onchange: (ev) => { swing.frequency = ev.target.value.trim(); changed(); } });
+  const frequency = el('input', { type: 'text', class: 'signal-flow-optimize-field', placeholder: `${numberText(swingTestFrequency({ frequency: '' }, api.band()))}`, 'aria-label': 'Sine frequency, f/fs', title: 'Test tone, f/fs', value: swing.frequency, onchange: (ev) => { swing.frequency = ev.target.value.trim(); changed(); } });
   const children = [
     el('div', { class: 'signal-flow-optimize-heading', text: 'Swing test' }),
     el('div', { class: 'signal-flow-swing-controls' }, [
@@ -98131,7 +98222,7 @@ function sensitivityBlock(entries, specs, sources) {
 function apply() {
   if (!found?.own) return;
   reverting = api.snapshotCoefficients();
-  const numbers = Object.fromEntries(Object.entries(found.own).map(([name, v]) => [name, Number(v.toPrecision(4))]));
+  const numbers = Object.fromEntries(Object.entries(found.own).map(([name, v]) => [name, rounded(v)]));
   // A coefficient set to zero stays there: fixed, so the next search leaves it out.
   const current = setup();
   reverting.fixed = {};
@@ -98284,7 +98375,7 @@ function fractionsTable(result) {
       rows.push(el('div', { class: 'signal-flow-optimize-fraction' }, [
         math(symbolText(name)),
         el('span', { class: 'signal-flow-optimize-number signal-flow-optimize-found', text: `${f.m}/${f.n}` }),
-        el('span', { class: 'signal-flow-optimize-number', text: String(Number((f.m / f.n).toPrecision(4))), title: 'Its value' }),
+        el('span', { class: 'signal-flow-optimize-number', text: numberText(f.m / f.n), title: 'Its value' }),
       ]));
     }
   }
@@ -103350,6 +103441,7 @@ let differing, differingNames, freeTraceColor, heldName, heldNumber, heldTraces,
 let installSweepPlot, progressText, showSweep, sweepPlotPoints, sweepPlotProblem, sweepPlotUpdate, sweepSection; __bind(() => { ({ installSweepPlot, progressText, showSweep, sweepPlotPoints, sweepPlotProblem, sweepPlotUpdate, sweepSection } = __require("src/web/sweep-plot.js")); });
 let openRunWindow; __bind(() => { ({ openRunWindow } = __require("src/web/optimize-window.js")); });
 let simulatedSpectrum; __bind(() => { ({ simulatedSpectrum } = __require("src/core/analysis/spectrum-run.js")); });
+let numberText; __bind(() => { ({ numberText } = __require("src/core/number-text.js")); });
 /**
  * The analysis window's signal-flow mode (core/analysis/signal-flow.js): for a
  * block diagram rather than a circuit. A switch at the top of the window
@@ -103368,6 +103460,7 @@ let simulatedSpectrum; __bind(() => { ({ simulatedSpectrum } = __require("src/co
  * drawing with its legend, Annotate equations the equations, and Annotate
  * coefficients the coefficients' numbers as a table.
  */
+
 
 
 
@@ -103731,8 +103824,8 @@ function fillLocusRange() {
   const name = host.querySelector('.signal-flow-locus-name').value;
   const value = resolved()[name] ?? 1;
   const base = value || 1;
-  host.querySelector('.signal-flow-locus-from').value = String(Number((base / 10).toPrecision(3)));
-  host.querySelector('.signal-flow-locus-to').value = String(Number((base * 10).toPrecision(3)));
+  host.querySelector('.signal-flow-locus-from').value = numberText(base / 10);
+  host.querySelector('.signal-flow-locus-to').value = numberText(base * 10);
 }
 
 /** Sweep, a few steps a frame, then draw. */
@@ -103768,7 +103861,7 @@ function runLocus() {
     } else {
       locus = { plot: { ...locusPlot(result, { parameter: symbolText(name), label: entry.label, color: TRACE_COLORS[0] }), source: name } };
       status.textContent = result.crossings.length
-        ? `${result.crossings.map((c, i) => `${i ? 'then ' : ''}${c.becomes} at ${name} = ${Number(c.k.toPrecision(3))}`).join(', ').replace(/^./, (m) => m.toUpperCase())}.`
+        ? `${result.crossings.map((c, i) => `${i ? 'then ' : ''}${c.becomes} at ${name} = ${numberText(c.k)}`).join(', ').replace(/^./, (m) => m.toUpperCase())}.`
         : `${unstableNow(result) ? 'Unstable' : 'Stable'} across the whole sweep, ${from} to ${to}.`;
     }
     renderLocus();
@@ -103853,7 +103946,7 @@ function renderLoop() {
   if (!data.t) { body.append(el('p', { class: 'field-hint', text: 'This loop gain has no numbers to plot.' })); return; }
   const { margins } = data;
   const unit = data.curve?.axis === 'normalized' ? 'f/fs' : 'ω';
-  const number = (v) => String(Number(v.toPrecision(3)));
+  const number = (v) => numberText(v);
   const summary = !margins?.crossover
     ? 'No crossover: |T| never passes 1 in this range.'
     : `Crossover at ${unit} = ${number(margins.crossover)}: phase margin ${margins.phaseMargin.toFixed(1)}°${margins.gainMargin !== null ? `, gain margin ${margins.gainMargin.toFixed(1)} dB` : ''}.`;
@@ -103954,7 +104047,7 @@ function testFrequency(text) {
 /** The test frequencies' placeholders: what a blank field runs at, from the band. */
 function refreshTestFrequencies() {
   const fallback = testFrequency('');
-  const text = `${Number(fallback.toPrecision(3))}`;
+  const text = `${numberText(fallback)}`;
   for (const field of [section, plots].flatMap((root) => [...(root?.querySelectorAll('.signal-flow-test-frequency') || [])])) {
     field.placeholder = text;
   }
@@ -104023,7 +104116,7 @@ function sweepSwing(done) {
       ? `Simulating... ${swing.points.length} of ${amplitudes.length} amplitudes`
       : unstable
       ? `The loop runs away even at ${swing.points[0].a} dBFS: it is unstable at these coefficients, so there is no swing to plot. Derive and check its poles (a sampled loop needs them inside |z| = 1; the quantizer cannot hold a loop that is unstable already).`
-      : `Full scale ${sim.fullScale}; sine at f/fs = ${Number(sim.frequency.toPrecision(4))}, ${Math.round(sim.frequency * 4096)} cycles in 4096 samples.${swing.points.find((p) => p.overloaded) ? ` Overloads from ${swing.points.find((p) => p.overloaded).a} dBFS.` : ''}`;
+      : `Full scale ${sim.fullScale}; sine at f/fs = ${numberText(sim.frequency)}, ${Math.round(sim.frequency * 4096)} cycles in 4096 samples.${swing.points.find((p) => p.overloaded) ? ` Overloads from ${swing.points.find((p) => p.overloaded).a} dBFS.` : ''}`;
     renderSwing();
     if (index < amplitudes.length) requestAnimationFrame(step);
     else {
@@ -104090,7 +104183,7 @@ function renderSwing() {
     const last = trace.points.filter((p) => p.db !== null).at(-1);
     return {
       key: trace.key, label: trace.label, color: trace.color, checked: swingShown.has(trace.key),
-      title: last ? `peak ${Number((10 ** (last.db / 20) * swing.fullScale).toPrecision(3))} at ${last.a} dBFS in` : '',
+      title: last ? `peak ${numberText(10 ** (last.db / 20) * swing.fullScale)} at ${last.a} dBFS in` : '',
     };
   }), (key, on) => { if (on) swingShown.add(key); else swingShown.delete(key); renderSwing(); }));
   host.append(el('div', { class: 'signal-flow-graph-actions' }, [
@@ -104283,7 +104376,7 @@ function refreshLinkedRows() {
     if (!linked) { slider.title = ''; continue; }
     const value = numbers[name] ?? 1;
     if (value) slider.value = String(indexE24(Math.abs(value)));
-    slider.title = `${name} = ${links()[name]} = ${Number(value.toPrecision(4))}`;
+    slider.title = `${name} = ${links()[name]} = ${numberText(value)}`;
   }
 }
 
@@ -104444,7 +104537,7 @@ function spectrumControls() {
   onFieldCommit(amplitude, save);
   onFieldCommit(frequency, save);
   const fallback = testFrequency('');
-  frequency.placeholder = `${Number(fallback.toPrecision(3))}`;
+  frequency.placeholder = `${numberText(fallback)}`;
   return el('fieldset', { class: 'analysis-approximations signal-flow-spectrum' }, [
     el('legend', { text: 'Simulation' }),
     el('div', { class: 'signal-flow-band' }, [
@@ -104463,7 +104556,7 @@ function spectrumStatus() {
   const measured = inBand(spectrum.raw, spectrum.frequency, bandEdges(editor.circuit.analysisValues.band), { fullScale: spectrum.fullScale });
   const decimation = spectrum.raw.decimation || 1;
   const averaged = `${spectrum.raw.averages} averages of ${spectrum.raw.n} samples${decimation > 1 ? ` at fₛ/${decimation}` : ''}`;
-  const gains = (spectrum.quantizers || []).map((q) => `${q.refdes} gain ${Number(q.gain.toPrecision(3))}`).join(', ');
+  const gains = (spectrum.quantizers || []).map((q) => `${q.refdes} gain ${numberText(q.gain)}`).join(', ');
   const curves = gains ? `; curves at ${gains}` : '';
   if (!measured) return `${averaged}; set a band for its SNDR${curves}`;
   const sndr = measured.sndr === null ? '' : `SNDR ${measured.sndr.toFixed(1)} dB (ENOB ${measured.enob.toFixed(1)}), `;
@@ -104853,7 +104946,7 @@ function coefficientRows() {
     const link = links()[name]?.trim();
     if (link && Object.hasOwn(numbers, link) && !seen.has(link)) return numberOf(link, seen.add(name));
     const number = numbers[name] ?? 1;
-    return (rounded && Object.hasOwn(links(), name) && fractionText(number)) || Number(number.toPrecision(4));
+    return (rounded && Object.hasOwn(links(), name) && fractionText(number)) || numberText(number);
   };
   const rows = tableSymbols().map((name) => `${symbolText(name)} & ${numberOf(name)}`);
   return rows.length ? ['\\text{Coefficient} & \\text{Value}', '\\hline', ...rows] : [];
@@ -105150,7 +105243,7 @@ function appendSqnr(block, entry, ntf) {
   }
   const sqnr = bandSqnr(ntf, levels, band);
   if (sqnr === null) return;
-  const edges = bandEdges(band).map((f) => Number(f.toPrecision(3)));
+  const edges = bandEdges(band).map((f) => numberText(f));
   block.append(el('div', { class: 'analysis-equation-row' }, [
     el('div', { class: 'analysis-equation-label', text: 'Peak SQNR in band' }),
     el('div', { class: 'signal-flow-roots', text: `${Number.isFinite(sqnr) ? sqnr.toFixed(1) : '∞'} dB`, title: `Full-scale sine, ${levels} levels, f/fs ${edges.length === 2 ? `${edges[0]} to ${edges[1]}` : `0 to ${edges[0]}`} (linear model)` }),
@@ -105440,13 +105533,13 @@ const sizePart = (c, key) => c.size?.[key] ?? drafts.get(c.refdes)?.[key] ?? '';
  */
 const COLUMNS = [
   {
-    key: 'w', head: 'W', title: 'Width (2u, 400n; μm when bare)', takes: sized,
+    key: 'w', head: 'W', title: 'Width (2u, 400n; µm when bare)', takes: sized,
     text: (c) => String(sizePart(c, 'w')),
     check: (text) => (text.includes('/') ? parseMosSize(text) : parseLength(text, 'W')),
     set: (c, text) => setLength(c, 'w', text),
   },
   {
-    key: 'l', head: 'L', title: 'Length (2u, 400n; μm when bare)', takes: sized,
+    key: 'l', head: 'L', title: 'Length (2u, 400n; µm when bare)', takes: sized,
     text: (c) => String(sizePart(c, 'l')),
     check: (text) => (text.includes('/') ? parseMosSize(text) : parseLength(text, 'L')),
     set: (c, text) => setLength(c, 'l', text),
@@ -107652,6 +107745,7 @@ let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); 
 let alignLegendColumn, commit, markSettingsChanged, onDocumentShown, render, setLabelSelection, setSelection; __bind(() => { ({ alignLegendColumn, commit, markSettingsChanged, onDocumentShown, render, setLabelSelection, setSelection } = __require("src/web/main.js")); });
 let logLine; __bind(() => { ({ logLine } = __require("src/web/status-bar-ui.js")); });
 let createPlotView; __bind(() => { ({ createPlotView } = __require("src/web/plot-view.js")); });
+let numberText; __bind(() => { ({ numberText } = __require("src/core/number-text.js")); });
 /**
  * The sweep: one coefficient stepped over a range, the diagram simulated
  * at each value (core/analysis/spectrum-run.js `simulatedMeasures`, in a
@@ -107674,6 +107768,7 @@ let createPlotView; __bind(() => { ({ createPlotView } = __require("src/web/plot
  * plot runs them again later (sweepPlotUpdate): each at the coefficients
  * then, a held one but the coefficients it differed from the last in.
  */
+
 
 
 
@@ -107782,13 +107877,13 @@ function heldValues(h, live) {
 /** A held sweep's notes: the coefficients (but the swept one) and the
  *  amplitude it ran at that differ from the live sweep's. */
 function heldNotes(h, live) {
-  return heldChanges(h, live).map((name) => (name === AMPLITUDE ? `${h.amplitude}\\ \\text{dBFS}` : `${name} = ${Number(h.values[name].toPrecision(4))}`));
+  return heldChanges(h, live).map((name) => (name === AMPLITUDE ? `${h.amplitude}\\ \\text{dBFS}` : `${name} = ${numberText(h.values[name])}`));
 }
 
 /** The live sweep's notes: its numbers for `names`. */
 function liveNotes(live, names) {
   const now = live.values;
-  return [...new Set(names)].map((name) => (name === AMPLITUDE ? `${live.amplitude}\\ \\text{dBFS}` : `${name} = ${Number((now[name] ?? 1).toPrecision(4))}`));
+  return [...new Set(names)].map((name) => (name === AMPLITUDE ? `${live.amplitude}\\ \\text{dBFS}` : `${name} = ${numberText(now[name] ?? 1)}`));
 }
 
 /** The source the sine drives: the one `settings` name, else the swing's,
@@ -107960,7 +108055,7 @@ function doneText({ runs, error, stopped }, total) {
   if (failed) return failed;
   const live = runs.at(-1);
   const away = live.points.filter((p) => p.overloaded).length;
-  return `${live.xs.length} points of ${live.name} from ${Number(live.from.toPrecision(4))} to ${Number(live.to.toPrecision(4))}${runs.length > 1 ? `, and ${runs.length - 1} held sweep${runs.length > 2 ? 's' : ''} again` : ''}${away ? `; the loop ran away at ${away} of them` : ''}.`;
+  return `${live.xs.length} points of ${live.name} from ${numberText(live.from)} to ${numberText(live.to)}${runs.length > 1 ? `, and ${runs.length - 1} held sweep${runs.length > 2 ? 's' : ''} again` : ''}${away ? `; the loop ran away at ${away} of them` : ''}.`;
 }
 
 /**
@@ -108037,8 +108132,8 @@ function sweepEditor({ settings, save, plot = null, actions = [], held = () => [
     from.value = now.from || '';
     to.value = now.to || '';
     // Blank: half and twice the value now (0 and 1, when it is 0).
-    from.placeholder = String(Number((value ? value / 2 : 0).toPrecision(3)));
-    to.placeholder = String(Number((value ? value * 2 : 1).toPrecision(3)));
+    from.placeholder = numberText(value ? value / 2 : 0);
+    to.placeholder = numberText(value ? value * 2 : 1);
     points.value = now.points ? String(now.points) : '';
     scale.value = now.scale === 'log' ? 'log' : 'linear';
     const real = realSources();
@@ -108047,7 +108142,7 @@ function sweepEditor({ settings, save, plot = null, actions = [], held = () => [
     if (source) input.value = source;
     amplitude.value = now.amplitude || '';
     frequency.value = now.frequency || '';
-    frequency.placeholder = String(Number(bandFrequency().toPrecision(3)));
+    frequency.placeholder = numberText(bandFrequency());
     samples.value = String(SEGMENTS.includes(now.samples) ? now.samples : 8192);
     drawMeasures();
   }
@@ -108401,6 +108496,8 @@ let registerAnnotations; __bind(() => { ({ registerAnnotations } = __require("sr
 let bodeGraphFooter, bodeGraphPair, showBodeGraphs; __bind(() => { ({ bodeGraphFooter, bodeGraphPair, showBodeGraphs } = __require("src/web/bode-actions.js")); });
 let deriving; __bind(() => { ({ deriving } = __require("src/web/analysis-busy.js")); });
 let differing, differingNames, freeTraceColor, heldName, heldTraces, holdKey, liveName; __bind(() => { ({ differing, differingNames, freeTraceColor, heldName, heldTraces, holdKey, liveName } = __require("src/web/trace-hold.js")); });
+let siText; __bind(() => { ({ siText } = __require("src/core/number-text.js")); });
+let numberText; __bind(() => { ({ numberText } = __require("src/core/number-text.js")); });
 /**
  * The analysis window's switched-capacitor mode: a drawn SC circuit's exact
  * H(z) (core/analysis/switched-cap.js), beside the circuit and signal-flow
@@ -108413,6 +108510,8 @@ let differing, differingNames, freeTraceColor, heldName, heldTraces, holdKey, li
  * or phase over f/f_s, a legend to show or take off each, Annotate graph to
  * put it on the drawing.
  */
+
+
 
 
 
@@ -108861,11 +108960,7 @@ function writeSizing() {
 }
 
 /** A value with its unit, prefixed: 64.37 µV, 91.04 nV/√Hz. */
-function volts(value, unit) {
-  const prefixed = siResult(Number(value.toPrecision(4)));
-  const [, number, prefix] = /^(-?[\d.e+-]+?)([a-zµ]?|[A-Z]?)$/i.exec(prefixed || '') || [null, String(Number(value.toPrecision(4))), ''];
-  return `${Number(Number(number).toPrecision(4))} ${prefix}${unit}`;
-}
+const volts = (value, unit) => siText(value, unit);
 
 /** The numbers: each contributor's input-referred RMS and density, and
  *  their total, at the calculator's values. */
@@ -108923,8 +109018,8 @@ function annotateNoise() {
     '\\hline',
     [words('Total'), '', '', ...cells(figures.total)].join(' & '),
   ];
-  const at = Object.entries(values).map(([name, value]) => `${symbolText(name)} = ${gains.has(name) ? Number(value.toPrecision(4)) : words(volts(value, 'F'))}`);
-  rows.push(`${words('At ')} T = ${words(`${Number(celsius.toPrecision(4))} °C`)},\\ f_{s} = ${words(volts(fs, 'Hz'))}${at.length ? `,\\ ${at.join(',\\ ')}` : ''}`);
+  const at = Object.entries(values).map(([name, value]) => `${symbolText(name)} = ${gains.has(name) ? numberText(value) : words(volts(value, 'F'))}`);
+  rows.push(`${words('At ')} T = ${words(`${numberText(celsius)} °C`)},\\ f_{s} = ${words(volts(fs, 'Hz'))}${at.length ? `,\\ ${at.join(',\\ ')}` : ''}`);
   const { updated } = annotateMathFigure({ kind: 'noise', source: 'switched-cap', text: rows.join('\n'), columns: 'lllrr' });
   logLine(updated ? 'updated the kT/C noise table' : 'annotated the kT/C noise table');
 }
@@ -109396,6 +109491,7 @@ let netPicker; __bind(() => { ({ netPicker } = __require("src/web/net-picker.js"
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
 let markSettingsChanged, onDocumentShown; __bind(() => { ({ markSettingsChanged, onDocumentShown } = __require("src/web/main.js")); });
 let createPlotView; __bind(() => { ({ createPlotView } = __require("src/web/plot-view.js")); });
+let numberText; __bind(() => { ({ numberText } = __require("src/core/number-text.js")); });
 /**
  * The time-domain plot: a signal-flow diagram's nets in time, one view of
  * the Plots window (plots-window.js) beside the responses, the locus, the
@@ -109415,6 +109511,7 @@ let createPlotView; __bind(() => { ({ createPlotView } = __require("src/web/plot
  * it is on screen. What it shows and how it drives the diagram are saved
  * with the design (`Circuit#windows.scope`).
  */
+
 
 
 
@@ -109483,7 +109580,7 @@ function fill(sim) {
   if (chosen) parts.input.value = chosen.id;
   parts.amplitude.value = settings.amplitude || '';
   parts.frequency.value = settings.frequency || '';
-  parts.frequency.placeholder = String(Number(swingTestFrequency({ frequency: '' }, editor.circuit.analysisValues.band).toPrecision(3)));
+  parts.frequency.placeholder = numberText(swingTestFrequency({ frequency: '' }, editor.circuit.analysisValues.band));
   parts.samples.value = String(settings.samples || 1024);
   if (!sim) { parts.nets.replaceChildren(); return; }
   const shown = new Set(shownKeys(sim));
@@ -109589,7 +109686,7 @@ function drawTime() {
   });
   parts.annotate.disabled = !series.length;
   const cycles = sim.frequency * samples;
-  say(`${result.overloaded ? 'The loop ran away: shown up to there. ' : ''}A ${amplitude} dBFS sine at f/fs = ${Number(sim.frequency.toPrecision(4))} (${Math.round(cycles)} cycles in ${samples} samples, after ${Math.min(samples, 1024)} to settle); full scale ±${sim.fullScale}.`, result.overloaded);
+  say(`${result.overloaded ? 'The loop ran away: shown up to there. ' : ''}A ${amplitude} dBFS sine at f/fs = ${numberText(sim.frequency)} (${Math.round(cycles)} cycles in ${samples} samples, after ${Math.min(samples, 1024)} to settle); full scale ±${sim.fullScale}.`, result.overloaded);
 }
 
 /** Waveforms as a plot annotation keeps them: over `range` (in samples),
@@ -111302,6 +111399,7 @@ let texToMathML; __bind(() => { ({ texToMathML } = __require("src/core/render.js
 let el; __bind(() => { ({ element: el } = __require("src/web/dom.js")); });
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
 let markSettingsChanged; __bind(() => { ({ markSettingsChanged } = __require("src/web/main.js")); });
+let numberText; __bind(() => { ({ numberText } = __require("src/core/number-text.js")); });
 /**
  * Held traces, as every analysis graph keeps them (the signal-flow, the
  * switched-cap, and the small-signal Bode graphs): a legend row's Hold puts
@@ -111309,6 +111407,7 @@ let markSettingsChanged; __bind(() => { ({ markSettingsChanged } = __require("sr
  * leave as it is. Each graph keeps its own copies, saved with the design;
  * this is where they are kept, their name, and their button.
  */
+
 
 
 
@@ -111370,7 +111469,7 @@ function freeTraceColor(used, count) {
 const holdKey = () => `h${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
 /** A number as a held trace's name gives it: four digits. */
-const heldNumber = (value) => String(Number(Number(value).toPrecision(4)));
+const heldNumber = (value) => numberText(Number(value));
 
 /** The numbers a trace was held at (`held`, by name) that differ from the
  *  sliders' now (`current(name)`), each as `tex(name) = format(value)`. */
@@ -112044,6 +112143,7 @@ __exports.valueRow = valueRow;
 let texToMathML; __bind(() => { ({ texToMathML } = __require("src/core/render.js")); });
 let indexE24, stepE24; __bind(() => { ({ indexE24, stepE24 } = __require("src/web/e-series.js")); });
 let el, onFieldCommit; __bind(() => { ({ element: el, onFieldCommit } = __require("src/web/dom.js")); });
+let numberText; __bind(() => { ({ numberText } = __require("src/core/number-text.js")); });
 /**
  * A value as the analysis windows set one: its symbol, a slider stepping
  * through E24 values (log scale), and a field to type any positive number.
@@ -112051,6 +112151,7 @@ let el, onFieldCommit; __bind(() => { ({ element: el, onFieldCommit } = __requir
  * mode's capacitances (switched-cap-ui.js) are rows of these; the
  * signal-flow coefficients are the same row with links and fractions.
  */
+
 
 
 
@@ -112067,7 +112168,7 @@ function valueRow({ name, tex, value, min, max, onValue, onSlide = () => {}, tit
   label.innerHTML = texToMathML(tex);
   const slider = el('input', { type: 'range', min: String(min), max: String(max), step: '1', 'aria-label': `${name}: slide to change` });
   slider.value = String(indexE24(value));
-  const field = el('input', { type: 'text', class: 'signal-flow-coefficient-value', 'aria-label': `${name}: value`, title: 'A positive number', value: String(Number(value.toPrecision(4))) });
+  const field = el('input', { type: 'text', class: 'signal-flow-coefficient-value', 'aria-label': `${name}: value`, title: 'A positive number', value: numberText(value) });
   const row = el('div', { class: `signal-flow-coefficient${className ? ` ${className}` : ''}`, 'data-name': name, ...(title ? { title } : {}) }, [label, slider, field]);
   slider.addEventListener('input', () => {
     onSlide(true);

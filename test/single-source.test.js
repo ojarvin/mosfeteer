@@ -64,6 +64,9 @@ const RULES = [
   { what: 'a dense linear solve: use solveReal, solveComplex (analysis/linear.js)', pattern: /\(a\[pivot\]\[(k|col)\]\)/, home: ['src/core/analysis/linear.js'] },
   { what: 'trimming a polynomial: use trimPolynomial, cleanPolynomial', pattern: /while \(\w+\.length > 1 && (Math\.abs\()?\w+(\.at\(-1\)|\[\w+\.length - 1\])\)? (=== 0|<=)/, home: ['src/core/analysis/tolerance.js'] },
   { what: 'a stability or real-root test: use poleSettles, poleGrows, isRealRoot', pattern: /1 [-+] 1e-9|>= -1e-(9|12)\b|p\.re > 1e-9|\.im\) <= 1e-9/, home: ['src/core/analysis/tolerance.js'] },
+  { what: 'a number shown to the reader: use numberText, numberTex, siText, rounded (number-text.js)', pattern: /toPrecision\((2|3|4|5)\)/, home: ['src/core/number-text.js', 'src/core/plot-scale.js', 'src/web/e-series.js'] },
+  { what: 'an SI prefix table: use SI_INPUT, SI_SHOWN, shownPrefix (si.js)', pattern: /'-6': |\bu: '[µμ]'|\[1e-6, '|u: -6\b/, home: ['src/core/si.js'] },
+  { what: 'the Greek μ for micro: show the micro sign µ (si.js MICRO)', pattern: /μ/, home: ['src/core/si.js', 'src/core/calculator.js', 'src/core/part-value.js', 'src/core/mos-size.js', 'src/core/tex-markup.js'] },
 ];
 
 for (const rule of RULES) {

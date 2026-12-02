@@ -38,6 +38,7 @@ import { editor } from './editor-state.js';
 import { alignLegendColumn, commit, markSettingsChanged, onDocumentShown, render, setLabelSelection, setSelection } from './main.js';
 import { logLine } from './status-bar-ui.js';
 import { createPlotView } from './plot-view.js';
+import { numberText } from '../core/number-text.js';
 
 const SEGMENTS = [4096, 8192, 16384, 32768, 65536];
 const AVERAGES = 4;
@@ -128,13 +129,13 @@ function heldValues(h, live) {
 /** A held sweep's notes: the coefficients (but the swept one) and the
  *  amplitude it ran at that differ from the live sweep's. */
 function heldNotes(h, live) {
-  return heldChanges(h, live).map((name) => (name === AMPLITUDE ? `${h.amplitude}\\ \\text{dBFS}` : `${name} = ${Number(h.values[name].toPrecision(4))}`));
+  return heldChanges(h, live).map((name) => (name === AMPLITUDE ? `${h.amplitude}\\ \\text{dBFS}` : `${name} = ${numberText(h.values[name])}`));
 }
 
 /** The live sweep's notes: its numbers for `names`. */
 function liveNotes(live, names) {
   const now = live.values;
-  return [...new Set(names)].map((name) => (name === AMPLITUDE ? `${live.amplitude}\\ \\text{dBFS}` : `${name} = ${Number((now[name] ?? 1).toPrecision(4))}`));
+  return [...new Set(names)].map((name) => (name === AMPLITUDE ? `${live.amplitude}\\ \\text{dBFS}` : `${name} = ${numberText(now[name] ?? 1)}`));
 }
 
 /** The source the sine drives: the one `settings` name, else the swing's,
@@ -306,7 +307,7 @@ function doneText({ runs, error, stopped }, total) {
   if (failed) return failed;
   const live = runs.at(-1);
   const away = live.points.filter((p) => p.overloaded).length;
-  return `${live.xs.length} points of ${live.name} from ${Number(live.from.toPrecision(4))} to ${Number(live.to.toPrecision(4))}${runs.length > 1 ? `, and ${runs.length - 1} held sweep${runs.length > 2 ? 's' : ''} again` : ''}${away ? `; the loop ran away at ${away} of them` : ''}.`;
+  return `${live.xs.length} points of ${live.name} from ${numberText(live.from)} to ${numberText(live.to)}${runs.length > 1 ? `, and ${runs.length - 1} held sweep${runs.length > 2 ? 's' : ''} again` : ''}${away ? `; the loop ran away at ${away} of them` : ''}.`;
 }
 
 /**
@@ -383,8 +384,8 @@ function sweepEditor({ settings, save, plot = null, actions = [], held = () => [
     from.value = now.from || '';
     to.value = now.to || '';
     // Blank: half and twice the value now (0 and 1, when it is 0).
-    from.placeholder = String(Number((value ? value / 2 : 0).toPrecision(3)));
-    to.placeholder = String(Number((value ? value * 2 : 1).toPrecision(3)));
+    from.placeholder = numberText(value ? value / 2 : 0);
+    to.placeholder = numberText(value ? value * 2 : 1);
     points.value = now.points ? String(now.points) : '';
     scale.value = now.scale === 'log' ? 'log' : 'linear';
     const real = realSources();
@@ -393,7 +394,7 @@ function sweepEditor({ settings, save, plot = null, actions = [], held = () => [
     if (source) input.value = source;
     amplitude.value = now.amplitude || '';
     frequency.value = now.frequency || '';
-    frequency.placeholder = String(Number(bandFrequency().toPrecision(3)));
+    frequency.placeholder = numberText(bandFrequency());
     samples.value = String(SEGMENTS.includes(now.samples) ? now.samples : 8192);
     drawMeasures();
   }

@@ -6,6 +6,8 @@
  * thinning a long series down to what the pixels can show.
  */
 
+import { SI_SHOWN } from './si.js';
+
 /** A value on an axis of `scale` ('log' | 'linear') in u coordinates. */
 export const toU = (scale, value) => (scale === 'log' ? Math.log10(value) : value);
 /** Back from u coordinates. */
@@ -33,8 +35,6 @@ export function tickText(value, step = 0) {
   return String(Number(value.toFixed(decimals)));
 }
 
-/** SI prefixes by power of ten, a to E. */
-const SI_PREFIXES = { '-18': 'a', '-15': 'f', '-12': 'p', '-9': 'n', '-6': 'µ', '-3': 'm', 3: 'k', 6: 'M', 9: 'G', 12: 'T', 15: 'P', 18: 'E' };
 
 /**
  * A linear axis's ticks whose numbers would need powers of ten (2.5·10^{-5}),
@@ -46,7 +46,7 @@ export function siTicks(ticks, scale) {
   if (scale === 'log' || ticks.length < 2 || !ticks.some((tick) => tick.text.includes('10^'))) return ticks;
   const largest = Math.max(...ticks.map((tick) => Math.abs(tick.u)));
   const power = 3 * Math.floor(Math.floor(Math.log10(largest) + 1e-9) / 3);
-  const prefix = SI_PREFIXES[power];
+  const prefix = SI_SHOWN[power];
   if (!prefix) return ticks;
   const unit = power < 0 ? 1 / 10 ** -power : 10 ** power;
   const step = Math.abs(ticks[1].u - ticks[0].u) / unit;

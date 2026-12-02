@@ -32,6 +32,7 @@ import { matchPlotTraces, placeResponsePlot, registerPlotUpdater } from './signa
 import { registerAnnotations } from './annotate-menu.js';
 import { bodeGraphFooter, bodeGraphPair, showBodeGraphs } from './bode-actions.js';
 import { differing, differingNames, freeTraceColor, heldName, heldTraces, holdKey, liveName } from './trace-hold.js';
+import { numberTex, siText } from '../core/number-text.js';
 
 const EMPTY_TEXT = 'Derive in the analysis window (Shift+S) to plot its gain here.';
 const QUANTITIES = BODE_QUANTITIES;
@@ -86,35 +87,18 @@ function writeValues(units) {
 /** One unit of g over one of C (rad/s), when the design says what they stand for. */
 const gOverC = () => gOverCOf(bodeUnits(editor.circuit));
 
-/** A frequency in hertz as the corners list writes it: 11.3 kHz. */
+/** A frequency in hertz as the corners list writes it: 11.27 kHz. */
 function hertz(f) {
-  const [, number, prefix] = String(siResult(Number(f.toPrecision(3))) || Number(f.toPrecision(3))).match(/^(.*?)([a-zA-Zµ]?)$/);
-  return `${number}\\,\\text{${prefix}Hz}`;
+  const [number, unit] = siText(f, 'Hz').split(' ');
+  return `${number}\\,\\text{${unit}}`;
 }
 
 /** Where ω (in g/C) is, as the list writes it: in g/C, or in hertz with the units. */
 function where(w) {
   const k = gOverC();
-  return k ? hertz((w * k) / (2 * Math.PI)) : `${formatNumber(w)}\\,g/C`;
+  return k ? hertz((w * k) / (2 * Math.PI)) : `${numberTex(w)}\\,g/C`;
 }
 
-/** A number as a reader wants it: 3 significant figures, powers of ten when
- *  it is very large or small. */
-function formatNumber(value) {
-  if (!Number.isFinite(value)) return String(value);
-  const magnitude = Math.abs(value);
-  if (magnitude !== 0 && (magnitude < 1e-2 || magnitude >= 1e4)) {
-    let exponent = Math.floor(Math.log10(magnitude));
-    let mantissa = Number((value / 10 ** exponent).toPrecision(2));
-    // 9.98 rounds to 10: that is the next power.
-    if (Math.abs(mantissa) >= 10) {
-      mantissa /= 10;
-      exponent += 1;
-    }
-    return `${mantissa}·10^{${exponent}}`;
-  }
-  return String(Number(value.toPrecision(3)));
-}
 
 function mathElement(tex, tag = 'span') {
   const element = document.createElement(tag);
@@ -376,7 +360,7 @@ function appendCorners(list, { trace, sketch, corners }, named) {
       : `${name} = ${corner.tex} \\approx ${hz ? '2\\pi\\cdot ' : ''}${where(corner.w)}`;
     item.append(mathElement(text));
     if (corner.rightHalf) item.append(' (right half-plane)');
-    if (Math.abs(corner.root.im) > 0) item.append(` (complex pair, Q = ${formatNumber(corner.w / (2 * Math.abs(corner.root.re)))})`);
+    if (Math.abs(corner.root.im) > 0) item.append(` (complex pair, Q = ${numberTex(corner.w / (2 * Math.abs(corner.root.re)))})`);
     list.append(item);
   }
   if (sketch.canceled) {

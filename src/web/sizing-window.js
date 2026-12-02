@@ -77,13 +77,13 @@ const sizePart = (c, key) => c.size?.[key] ?? drafts.get(c.refdes)?.[key] ?? '';
  */
 const COLUMNS = [
   {
-    key: 'w', head: 'W', title: 'Width (2u, 400n; μm when bare)', takes: sized,
+    key: 'w', head: 'W', title: 'Width (2u, 400n; µm when bare)', takes: sized,
     text: (c) => String(sizePart(c, 'w')),
     check: (text) => (text.includes('/') ? parseMosSize(text) : parseLength(text, 'W')),
     set: (c, text) => setLength(c, 'w', text),
   },
   {
-    key: 'l', head: 'L', title: 'Length (2u, 400n; μm when bare)', takes: sized,
+    key: 'l', head: 'L', title: 'Length (2u, 400n; µm when bare)', takes: sized,
     text: (c) => String(sizePart(c, 'l')),
     check: (text) => (text.includes('/') ? parseMosSize(text) : parseLength(text, 'L')),
     set: (c, text) => setLength(c, 'l', text),

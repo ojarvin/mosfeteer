@@ -30,6 +30,7 @@ import { cursorsOf } from './plot-cursors.js';
 import { readPanes, traceIdCount } from './plot-panes.js';
 import { MAX_DATA_TRACES } from './csv-data.js';
 import { normalizeExpr } from './expression-trace.js';
+import { numberText } from './number-text.js';
 
 /** Canonical physical net-name form. Names are case-sensitive; only outer
  * whitespace is non-semantic, and the spaces around a list's commas
@@ -1573,7 +1574,7 @@ function heldDifferences(name, runs, perRun, traces) {
   return runs.map((run, r) => {
     if (!run.values || !Object.hasOwn(run.values, name) || r === runs.length - 1) return run;
     const named = new Set((whole ? traces.slice(r * perRun, (r + 1) * perRun) : traces).flatMap(notes));
-    const values = Object.fromEntries(Object.entries(run.values).filter(([key, number]) => key !== name && named.has(`${key} = ${Number(number.toPrecision(4))}`)));
+    const values = Object.fromEntries(Object.entries(run.values).filter(([key, number]) => key !== name && named.has(`${key} = ${numberText(number)}`)));
     return { ...run, values };
   });
 }
