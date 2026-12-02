@@ -12,7 +12,7 @@
  * division. Every stage is bounded; on any limit the value is returned
  * unchanged, so this is purely an exact simplification.
  */
-import { add, integer, multiply, power, rationalFunction, symbol } from './rational.js';
+import { add, integer, isZero, multiply, polynomialCoefficients, power, rationalFunction, symbol } from './rational.js';
 
 const MAX_TERMS = 3000;
 const MAX_WORK = 3_000_000;
@@ -390,6 +390,68 @@ function targetedGcd(context, n, d, k) {
   if (!b.size) return context.degreeIn(a, 0) === k ? context.primitivePart(a, 0) : null;
   if (context.degreeIn(b, 0) !== k) return null;
   return context.primitivePart(b, 0);
+}
+
+// ----- small rational roots, exactly ------------------------------------------------
+
+/** p(r), coefficients (expressions) low power first, r a whole number. */
+function valueAt(coefficients, r) {
+  let value = integer(0);
+  for (let i = coefficients.length - 1; i >= 0; i--) value = add(multiply(value, integer(r)), coefficients[i]);
+  return value;
+}
+
+/** p / (x - r), p(r) = 0: the quotient by synthetic division. */
+function divideRoot(coefficients, r) {
+  const n = coefficients.length - 1;
+  const quotient = Array(n);
+  quotient[n - 1] = coefficients[n];
+  for (let i = n - 1; i > 0; i--) quotient[i - 1] = add(coefficients[i], multiply(integer(r), quotient[i]));
+  return quotient;
+}
+
+/** A polynomial's coefficients in `variable`, low power first (zeros filled
+ *  in), or null when it is not one. */
+export function denseExpressions(expression, variable) {
+  const list = polynomialCoefficients(expression, variable);
+  if (!list?.length || list.some((term) => term.power < 0)) return null;
+  const out = Array(Math.max(...list.map((term) => term.power)) + 1).fill(integer(0));
+  for (const { power: p, coefficient } of list) out[p] = coefficient;
+  return out;
+}
+
+/**
+ * A rational with each factor (x - r), r = 0, 1, -1, common to both sides
+ * divided out, exactly -- for every value of its other symbols: the
+ * structural factors a loop leaves (z - 1, z) that the full cancellation
+ * finds only at the cost of a remainder sequence on long coefficients, or
+ * not within its work limit. `value` itself when none is common.
+ */
+export function divideCommonSmallRoots(value) {
+  if (value?.kind !== 'rational' || value.budgetExceeded || value.infinite) return value;
+  const variable = value.variable || 's';
+  let top = denseExpressions(value.numerator, variable);
+  let bottom = denseExpressions(value.denominator, variable);
+  if (!top || !bottom) return value;
+  // Zero as a polynomial in the other symbols, expanded: a sum that cancels
+  // only once multiplied out is zero too.
+  const work = { used: 0, limit: MAX_WORK };
+  const vanishes = (coefficients, r) => {
+    const at = valueAt(coefficients, r);
+    try { return isZero(at) || expand(at, work).size === 0; } catch (error) { if (error instanceof WorkLimit) return false; throw error; }
+  };
+  let divided = false;
+  for (const r of [0, 1, -1]) {
+    while (top.length > 1 && bottom.length > 1 && vanishes(top, r) && vanishes(bottom, r)) {
+      top = divideRoot(top, r);
+      bottom = divideRoot(bottom, r);
+      divided = true;
+    }
+  }
+  if (!divided) return value;
+  const x = symbol(variable);
+  const expression = (coefficients) => add(...coefficients.map((coefficient, i) => multiply(coefficient, power(x, i))));
+  return rationalFunction(expression(top), expression(bottom), { variable });
 }
 
 /**

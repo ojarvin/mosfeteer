@@ -597,6 +597,17 @@ sampler's period, a delay's T, `timingSymbols`) starts fixed. A free
 coefficient moves on a log scale and keeps its sign (one at zero, or with
 a range across zero, moves linearly).
 
+Each spec's transfer function is made into numbers once per run
+(`numericTransferFunction`, signal-flow.js): a coefficient of each power
+of z (or s) as an expression in the coefficients, the factors at 0, 1, and
+-1 its two sides share for every value divided out exactly
+(`divideCommonSmallRoots`, polynomial-gcd.js) -- the z - 1 a loop leaves,
+which the full cancellation finds only at the cost of a remainder sequence
+on long coefficients. A candidate is then a sum per coefficient, its
+response by Horner and its poles by the root finder, as withCoefficients
+would give them (checked at two sample values; where they differ, and for
+delays or mixed s and z, each candidate goes through withCoefficients).
+
 The criteria:
 
 - **Specs**: a transfer function's magnitude, from a source to the output

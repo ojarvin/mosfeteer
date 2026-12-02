@@ -27,7 +27,8 @@
  * in one thread.
  */
 
-import { analyzeSignalFlow, bandEdges, diagramSymbols, numericRootsOf, responseAt, timingSymbols, withCoefficients } from './signal-flow.js';
+import { analyzeSignalFlow, bandEdges, diagramSymbols, numericResponseAt, numericRootsOf, numericTransferFunction, responseAt, timingSymbols, withCoefficients } from './signal-flow.js';
+import { polynomialRoots } from './bode.js';
 import { prepareSimulation } from './simulate.js';
 import { sourceNames } from '../transfer-function.js';
 import { evaluateCoefficientExpression, parseCoefficientLink, resolveCoefficients } from './coefficient-links.js';
@@ -199,13 +200,13 @@ function bandGrid(intervals, measure) {
   return measure === 'average' ? even : [...even, ...all];
 }
 
-/** A spec's measure of |H| over its grid, in dB. */
-function measureOf(value, variable, grid, measure) {
+/** A spec's measure of |H| over its grid, in dB; `hAt(f)` H at f/fs. */
+function measureOf(hAt, grid, measure) {
   let sum = 0;
   let peak = 0;
   let lowest = Infinity;
   for (const f of grid) {
-    const h = responseAt(value, variable, f);
+    const h = hAt(f);
     if (!h || !cfinite(h)) return null;
     const power = h.re * h.re + h.im * h.im;
     sum += power;
@@ -350,6 +351,10 @@ export function prepareObjective(circuit, problem = {}) {
     const missing = inputs.find((input) => !entries.has(input));
     if (missing) return failure(`no transfer function from ${missing} to the output`);
   }
+  // Each transfer function made once into numbers per coefficient, where it
+  // can be: a candidate then costs a sum per coefficient, not an exact
+  // substitution and cancellation (withCoefficients, the fallback).
+  const fast = new Map([...entries].map(([input, entry]) => [input, numericTransferFunction(entry.value, problem.values || {})]));
   const grids = [];
   for (const spec of specs) {
     if (POLE_MEASURES.includes(spec.measure)) {
@@ -449,11 +454,21 @@ export function prepareObjective(circuit, problem = {}) {
     const polesOf = new Map();
     for (const input of inputs) {
       let numeric = null;
-      try { numeric = withCoefficients(entries.get(input).value, values); } catch { numeric = null; }
-      if (!numeric) return { ...out, violation: BROKEN, goal: 0, error: `no numbers for the transfer function from ${input}` };
+      let roots;
+      const compiled = fast.get(input)?.at(values);
+      if (compiled) {
+        numeric = (f) => numericResponseAt(compiled, f);
+        roots = { zeros: polynomialRoots(compiled.num), poles: polynomialRoots(compiled.den) };
+      } else {
+        let exact = null;
+        try { exact = withCoefficients(entries.get(input).value, values); } catch { exact = null; }
+        if (!exact) return { ...out, violation: BROKEN, goal: 0, error: `no numbers for the transfer function from ${input}` };
+        numeric = (f) => responseAt(exact, variable, f);
+        roots = numericRootsOf(exact.kind === 'mixed' ? exact.terms[0]?.z : exact);
+        if (exact.kind === 'mixed') numeric.mixed = true;
+      }
       // The loop must be stable: a magnitude means nothing otherwise.
-      const roots = numericRootsOf(numeric.kind === 'mixed' ? numeric.terms[0]?.z : numeric);
-      const z = numeric.kind === 'mixed' || variable === 'z';
+      const z = numeric.mixed || variable === 'z';
       const plane = z ? 'z' : 's';
       if (roots.poles?.some((p) => !poleSettles(p, plane))) {
         const worst = Math.max(...roots.poles.map((p) => poleGrowth(p, plane)));
@@ -480,7 +495,7 @@ export function prepareObjective(circuit, problem = {}) {
         else violation += miss(limitDb - db);
         return;
       }
-      const db = measureOf(numbers.get(spec.input), variable, grids[i], spec.measure);
+      const db = measureOf(numbers.get(spec.input), grids[i], spec.measure);
       out.specs[i] = db;
       if (db === null) { violation += BROKEN; return; }
       if (spec.action === 'minimize') goal += db;

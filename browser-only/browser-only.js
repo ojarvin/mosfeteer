@@ -10283,7 +10283,8 @@ __exports.swingTestFrequency = swingTestFrequency;
 __exports.prepareObjective = prepareObjective;
 __exports.createOptimizer = createOptimizer;
 __exports.runOptimization = runOptimization;
-let analyzeSignalFlow, bandEdges, diagramSymbols, numericRootsOf, responseAt, timingSymbols, withCoefficients; __bind(() => { ({ analyzeSignalFlow, bandEdges, diagramSymbols, numericRootsOf, responseAt, timingSymbols, withCoefficients } = __require("src/core/analysis/signal-flow.js")); });
+let analyzeSignalFlow, bandEdges, diagramSymbols, numericResponseAt, numericRootsOf, numericTransferFunction, responseAt, timingSymbols, withCoefficients; __bind(() => { ({ analyzeSignalFlow, bandEdges, diagramSymbols, numericResponseAt, numericRootsOf, numericTransferFunction, responseAt, timingSymbols, withCoefficients } = __require("src/core/analysis/signal-flow.js")); });
+let polynomialRoots; __bind(() => { ({ polynomialRoots } = __require("src/core/analysis/bode.js")); });
 let prepareSimulation; __bind(() => { ({ prepareSimulation } = __require("src/core/analysis/simulate.js")); });
 let sourceNames; __bind(() => { ({ sourceNames } = __require("src/core/transfer-function.js")); });
 let evaluateCoefficientExpression, parseCoefficientLink, resolveCoefficients; __bind(() => { ({ evaluateCoefficientExpression, parseCoefficientLink, resolveCoefficients } = __require("src/core/analysis/coefficient-links.js")); });
@@ -10321,6 +10322,7 @@ let analysisFailure; __bind(() => { ({ analysisFailure } = __require("src/core/a
  * candidates and told their scores; `runOptimization` puts the two together
  * in one thread.
  */
+
 
 
 
@@ -10494,13 +10496,13 @@ function bandGrid(intervals, measure) {
   return measure === 'average' ? even : [...even, ...all];
 }
 
-/** A spec's measure of |H| over its grid, in dB. */
-function measureOf(value, variable, grid, measure) {
+/** A spec's measure of |H| over its grid, in dB; `hAt(f)` H at f/fs. */
+function measureOf(hAt, grid, measure) {
   let sum = 0;
   let peak = 0;
   let lowest = Infinity;
   for (const f of grid) {
-    const h = responseAt(value, variable, f);
+    const h = hAt(f);
     if (!h || !cfinite(h)) return null;
     const power = h.re * h.re + h.im * h.im;
     sum += power;
@@ -10645,6 +10647,10 @@ function prepareObjective(circuit, problem = {}) {
     const missing = inputs.find((input) => !entries.has(input));
     if (missing) return failure(`no transfer function from ${missing} to the output`);
   }
+  // Each transfer function made once into numbers per coefficient, where it
+  // can be: a candidate then costs a sum per coefficient, not an exact
+  // substitution and cancellation (withCoefficients, the fallback).
+  const fast = new Map([...entries].map(([input, entry]) => [input, numericTransferFunction(entry.value, problem.values || {})]));
   const grids = [];
   for (const spec of specs) {
     if (POLE_MEASURES.includes(spec.measure)) {
@@ -10744,11 +10750,21 @@ function prepareObjective(circuit, problem = {}) {
     const polesOf = new Map();
     for (const input of inputs) {
       let numeric = null;
-      try { numeric = withCoefficients(entries.get(input).value, values); } catch { numeric = null; }
-      if (!numeric) return { ...out, violation: BROKEN, goal: 0, error: `no numbers for the transfer function from ${input}` };
+      let roots;
+      const compiled = fast.get(input)?.at(values);
+      if (compiled) {
+        numeric = (f) => numericResponseAt(compiled, f);
+        roots = { zeros: polynomialRoots(compiled.num), poles: polynomialRoots(compiled.den) };
+      } else {
+        let exact = null;
+        try { exact = withCoefficients(entries.get(input).value, values); } catch { exact = null; }
+        if (!exact) return { ...out, violation: BROKEN, goal: 0, error: `no numbers for the transfer function from ${input}` };
+        numeric = (f) => responseAt(exact, variable, f);
+        roots = numericRootsOf(exact.kind === 'mixed' ? exact.terms[0]?.z : exact);
+        if (exact.kind === 'mixed') numeric.mixed = true;
+      }
       // The loop must be stable: a magnitude means nothing otherwise.
-      const roots = numericRootsOf(numeric.kind === 'mixed' ? numeric.terms[0]?.z : numeric);
-      const z = numeric.kind === 'mixed' || variable === 'z';
+      const z = numeric.mixed || variable === 'z';
       const plane = z ? 'z' : 's';
       if (roots.poles?.some((p) => !poleSettles(p, plane))) {
         const worst = Math.max(...roots.poles.map((p) => poleGrowth(p, plane)));
@@ -10775,7 +10791,7 @@ function prepareObjective(circuit, problem = {}) {
         else violation += miss(limitDb - db);
         return;
       }
-      const db = measureOf(numbers.get(spec.input), variable, grids[i], spec.measure);
+      const db = measureOf(numbers.get(spec.input), grids[i], spec.measure);
       out.specs[i] = db;
       if (db === null) { violation += BROKEN; return; }
       if (spec.action === 'minimize') goal += db;
@@ -11978,8 +11994,10 @@ __exports.TRANSFER_FUNCTIONS = TRANSFER_FUNCTIONS;
 };
 
 __modules["src/core/analysis/polynomial-gcd.js"] = function (__require, __exports) {
+__exports.denseExpressions = denseExpressions;
+__exports.divideCommonSmallRoots = divideCommonSmallRoots;
 __exports.cancelCommonPolynomialFactor = cancelCommonPolynomialFactor;
-let add, integer, multiply, power, rationalFunction, symbol; __bind(() => { ({ add, integer, multiply, power, rationalFunction, symbol } = __require("src/core/analysis/rational.js")); });
+let add, integer, isZero, multiply, polynomialCoefficients, power, rationalFunction, symbol; __bind(() => { ({ add, integer, isZero, multiply, polynomialCoefficients, power, rationalFunction, symbol } = __require("src/core/analysis/rational.js")); });
 /**
  * Cancel a common polynomial factor from a rational function's numerator and
  * denominator. `rationalFunction` removes only common monomial content, so a
@@ -12372,6 +12390,68 @@ function targetedGcd(context, n, d, k) {
   if (!b.size) return context.degreeIn(a, 0) === k ? context.primitivePart(a, 0) : null;
   if (context.degreeIn(b, 0) !== k) return null;
   return context.primitivePart(b, 0);
+}
+
+// ----- small rational roots, exactly ------------------------------------------------
+
+/** p(r), coefficients (expressions) low power first, r a whole number. */
+function valueAt(coefficients, r) {
+  let value = integer(0);
+  for (let i = coefficients.length - 1; i >= 0; i--) value = add(multiply(value, integer(r)), coefficients[i]);
+  return value;
+}
+
+/** p / (x - r), p(r) = 0: the quotient by synthetic division. */
+function divideRoot(coefficients, r) {
+  const n = coefficients.length - 1;
+  const quotient = Array(n);
+  quotient[n - 1] = coefficients[n];
+  for (let i = n - 1; i > 0; i--) quotient[i - 1] = add(coefficients[i], multiply(integer(r), quotient[i]));
+  return quotient;
+}
+
+/** A polynomial's coefficients in `variable`, low power first (zeros filled
+ *  in), or null when it is not one. */
+function denseExpressions(expression, variable) {
+  const list = polynomialCoefficients(expression, variable);
+  if (!list?.length || list.some((term) => term.power < 0)) return null;
+  const out = Array(Math.max(...list.map((term) => term.power)) + 1).fill(integer(0));
+  for (const { power: p, coefficient } of list) out[p] = coefficient;
+  return out;
+}
+
+/**
+ * A rational with each factor (x - r), r = 0, 1, -1, common to both sides
+ * divided out, exactly -- for every value of its other symbols: the
+ * structural factors a loop leaves (z - 1, z) that the full cancellation
+ * finds only at the cost of a remainder sequence on long coefficients, or
+ * not within its work limit. `value` itself when none is common.
+ */
+function divideCommonSmallRoots(value) {
+  if (value?.kind !== 'rational' || value.budgetExceeded || value.infinite) return value;
+  const variable = value.variable || 's';
+  let top = denseExpressions(value.numerator, variable);
+  let bottom = denseExpressions(value.denominator, variable);
+  if (!top || !bottom) return value;
+  // Zero as a polynomial in the other symbols, expanded: a sum that cancels
+  // only once multiplied out is zero too.
+  const work = { used: 0, limit: MAX_WORK };
+  const vanishes = (coefficients, r) => {
+    const at = valueAt(coefficients, r);
+    try { return isZero(at) || expand(at, work).size === 0; } catch (error) { if (error instanceof WorkLimit) return false; throw error; }
+  };
+  let divided = false;
+  for (const r of [0, 1, -1]) {
+    while (top.length > 1 && bottom.length > 1 && vanishes(top, r) && vanishes(bottom, r)) {
+      top = divideRoot(top, r);
+      bottom = divideRoot(bottom, r);
+      divided = true;
+    }
+  }
+  if (!divided) return value;
+  const x = symbol(variable);
+  const expression = (coefficients) => add(...coefficients.map((coefficient, i) => multiply(coefficient, power(x, i))));
+  return rationalFunction(expression(top), expression(bottom), { variable });
 }
 
 /**
@@ -16046,12 +16126,14 @@ __exports.resultSymbols = resultSymbols;
 __exports.ditherSymbols = ditherSymbols;
 __exports.diagramSymbols = diagramSymbols;
 __exports.withCoefficients = withCoefficients;
+__exports.numericTransferFunction = numericTransferFunction;
+__exports.numericResponseAt = numericResponseAt;
 __exports.numericRootsOf = numericRootsOf;
 __exports.timingSymbols = timingSymbols;
 __exports.responseAt = responseAt;
 let ONE, add, integer, keyOf, multiply, negate, polynomialCoefficients, power, rational, rationalAdd, rationalDivide, rationalFunction, rationalMultiply, substitute, substituteRational, symbol; __bind(() => { ({ ONE, add, integer, keyOf, multiply, negate, polynomialCoefficients, power, rational, rationalAdd, rationalDivide, rationalFunction, rationalMultiply, substitute, substituteRational, symbol } = __require("src/core/analysis/rational.js")); });
 let createRationalOps; __bind(() => { ({ createRationalOps } = __require("src/core/analysis/algebra-ops.js")); });
-let cancelCommonPolynomialFactor; __bind(() => { ({ cancelCommonPolynomialFactor } = __require("src/core/analysis/polynomial-gcd.js")); });
+let cancelCommonPolynomialFactor, denseExpressions, divideCommonSmallRoots; __bind(() => { ({ cancelCommonPolynomialFactor, denseExpressions, divideCommonSmallRoots } = __require("src/core/analysis/polynomial-gcd.js")); });
 let renderExpression; __bind(() => { ({ renderExpression } = __require("src/core/analysis/present.js")); });
 let bodeSketch, evaluateExpression, expressionSymbols, polynomialRoots; __bind(() => { ({ bodeSketch, evaluateExpression, expressionSymbols, polynomialRoots } = __require("src/core/analysis/bode.js")); });
 let TRANSFER_FUNCTION_TYPES, isBlockIn, isRateChanger, parseGain, parseRate, readTransferFunction, sourceNames; __bind(() => { ({ TRANSFER_FUNCTION_TYPES, isBlockIn, isRateChanger, parseGain, parseRate, readTransferFunction, sourceNames } = __require("src/core/transfer-function.js")); });
@@ -16060,7 +16142,7 @@ let COLOR_PALETTE; __bind(() => { ({ COLOR_PALETTE } = __require("src/core/style
 let samplePath; __bind(() => { ({ samplePath } = __require("src/core/analysis/sampling.js")); });
 let c, cadd, cdiv, cexpi, cmul, cpow, polyAt; __bind(() => { ({ c, cadd, cdiv, cexpi, cmul, cpow, polyAt } = __require("src/core/analysis/complex.js")); });
 let LOWEST_NORMALIZED_F, POINTS_PER_DECADE, RIPPLE_POINTS_PER_DECADE, logBinCenters, logFrequencies, powerDb, responsePoint, responsePoints; __bind(() => { ({ LOWEST_NORMALIZED_F, POINTS_PER_DECADE, RIPPLE_POINTS_PER_DECADE, logBinCenters, logFrequencies, powerDb, responsePoint, responsePoints } = __require("src/core/analysis/frequency.js")); });
-let sameFrequency; __bind(() => { ({ sameFrequency } = __require("src/core/analysis/tolerance.js")); });
+let sameFrequency, trimPolynomial; __bind(() => { ({ sameFrequency, trimPolynomial } = __require("src/core/analysis/tolerance.js")); });
 let analysisFailure, chopperShortedNets; __bind(() => { ({ analysisFailure, chopperShortedNets } = __require("src/core/analysis/shared.js")); });
 let numberTex, numberText; __bind(() => { ({ numberTex, numberText } = __require("src/core/number-text.js")); });
 /**
@@ -17894,7 +17976,59 @@ function withCoefficients(value, values) {
     if (given.kind === 'number' && given.numerator === 0n) replacements.set(name, ONE);
     else if (keyOf(given) !== keyOf(delay)) replacements.set(name, delaySymbol(given));
   }
-  return cancelCommonPolynomialFactor(substituteRational(value, replacements), { variable: value.variable });
+  // A factor at z (or s) = 0, 1, -1 -- a structural one, as a loop's z - 1
+  // -- divides out exactly and at once; the full cancellation then finds
+  // any other at its modular screen's cost.
+  return cancelCommonPolynomialFactor(divideCommonSmallRoots(substituteRational(value, replacements)), { variable: value.variable });
+}
+
+/**
+ * A rational made once for a search that tries many values of its
+ * coefficients (the optimizer): `at(values)` gives its numerator and
+ * denominator as dense numbers, low power first -- each coefficient a
+ * float sum of its terms, the values rounded as withCoefficients rounds
+ * them -- with what withCoefficients would cancel already gone: the
+ * factors at 0, 1, -1 common to both sides for every value, divided out
+ * here exactly. Null where that is not all (checked against the exact
+ * cancellation at sample values), and for a value with delays or of mixed
+ * s and z: the caller then takes withCoefficients.
+ */
+function numericTransferFunction(value, sample) {
+  if (value?.kind !== 'rational' || hasDelays(value)) return null;
+  const variable = value.variable;
+  const reduced = divideCommonSmallRoots(value);
+  const top = denseExpressions(reduced.numerator, variable);
+  const bottom = denseExpressions(reduced.denominator, variable);
+  if (!top || !bottom) return null;
+  const rounded = (values) => Object.fromEntries(Object.entries(values || {}).filter(([, v]) => Number.isFinite(v)).map(([k, v]) => [k, Number(v.toPrecision(12))]));
+  const evaluate = (list, values) => {
+    try { return list.map((coefficient) => evaluateExpression(coefficient, values)); } catch { return null; }
+  };
+  const at = (values) => {
+    const given = rounded(values);
+    let num = evaluate(top, given);
+    let den = evaluate(bottom, given);
+    if (!num || !den) return null;
+    // A factor at the origin these values give both sides (a coefficient at 0).
+    while (num.length > 1 && den.length > 1 && num[0] === 0 && den[0] === 0) { num = num.slice(1); den = den.slice(1); }
+    return { num: trimPolynomial(num, { relative: false }), den: trimPolynomial(den, { relative: false }), variable };
+  };
+  // Nothing else in common: the exact cancellation at sample values leaves the same degrees.
+  for (const values of [sample, Object.fromEntries(Object.keys(sample || {}).map((k, i) => [k, (sample[k] || 1) * (1 + 0.013 * (i + 1))]))]) {
+    const exact = withCoefficients(value, values);
+    const fast = at(values);
+    const degree = (expr) => (denseCoefficients(expr, variable)?.length ?? -1) - 1;
+    if (!fast || degree(exact.numerator) !== fast.num.length - 1 || degree(exact.denominator) !== fast.den.length - 1) return null;
+  }
+  return { variable, at };
+}
+
+/** The value of numbers `num` / `den` (numericTransferFunction's) at f/fs
+ *  `f`: z = e^{j 2 pi f}, or s = j 2 pi f. */
+function numericResponseAt({ num, den, variable }, f) {
+  const theta = 2 * Math.PI * f;
+  const point = variable === 'z' ? cexpi(theta) : c(0, theta);
+  return cdiv(polyAt(num, point), polyAt(den, point));
 }
 
 /** The zeros and poles of a result, numeric once its symbols have values;
@@ -26322,7 +26456,7 @@ function bodeCommand(circuit, pos, flags, result) {
   }
   // The numbers model is solved from a copy, as the window does: its
   // closures keep the circuit they were built from.
-  const copy = () => Circuit.fromJSON(JSON.parse(JSON.stringify(circuit.toJSON())));
+  const copy = () => Circuit.fromJSON(circuit.toJSON());
   try {
     report.numericModel = numericSmallSignal(copy(), request);
   } catch (error) {
@@ -58915,7 +59049,7 @@ function installAnalysisUi() {
       // next Analyze, as the equations do). It plots even when the equations
       // are too large to derive.
       try {
-        report.numericModel = numericSmallSignal(Circuit.fromJSON(JSON.parse(JSON.stringify(editor.circuit.toJSON()))), request);
+        report.numericModel = numericSmallSignal(Circuit.fromJSON(editor.circuit.toJSON()), request);
       } catch (error) {
         report.numericModel = { ok: false, error: error instanceof Error ? error.message : String(error) };
       }
@@ -58923,7 +59057,7 @@ function installAnalysisUi() {
       // net: in numbers too, so its curve follows the sliders.
       if (report.reports?.loop?.numeric && request.loopGain?.at) {
         try {
-          report.loopNumericModel = numericLoopGain(Circuit.fromJSON(JSON.parse(JSON.stringify(editor.circuit.toJSON()))), request);
+          report.loopNumericModel = numericLoopGain(Circuit.fromJSON(editor.circuit.toJSON()), request);
         } catch (error) {
           report.loopNumericModel = { ok: false, error: error instanceof Error ? error.message : String(error) };
         }

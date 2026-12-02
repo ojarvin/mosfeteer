@@ -864,3 +864,40 @@ test('over a simulated spectrum a quantizer\'s noise curve adds the dither\'s no
   assert.ok(Math.abs(floor - with_) < 1, `simulated ${floor} against ${with_} with the dither`);
   assert.ok(floor - without > 3, `simulated ${floor} against ${without} without it`);
 });
+
+test('a transfer function made into numbers once scores a candidate as the exact substitution does', async () => {
+  const { analyzeSignalFlow, numericResponseAt, numericRootsOf, numericTransferFunction, responseAt, withCoefficients } = await import('../src/core/analysis/signal-flow.js');
+  const { polynomialRoots } = await import('../src/core/analysis/bode.js');
+  const { divideCommonSmallRoots } = await import('../src/core/analysis/polynomial-gcd.js');
+  const { symbol, add, integer, multiply, polynomialCoefficients } = await import('../src/core/analysis/rational.js');
+  // (z - 1) on both sides for every k: divided out exactly, in symbols.
+  const z = symbol('z');
+  const k = symbol('k');
+  const zMinus1 = add(z, integer(-1));
+  // Built as it stands, uncanceled (as a loop's elimination can leave it).
+  const shared = { kind: 'rational', variable: 'z', numerator: multiply(zMinus1, add(z, k)), denominator: multiply(zMinus1, add(multiply(z, z), integer(-1), k)) };
+  const degree = (expr) => Math.max(...polynomialCoefficients(expr, 'z').map((term) => term.power));
+  const divided = divideCommonSmallRoots(shared);
+  assert.deepEqual([degree(shared.numerator), degree(shared.denominator)], [2, 3]);
+  assert.deepEqual([degree(divided.numerator), degree(divided.denominator)], [1, 2], 'the z - 1 they share goes; z^2 - 1 + k has no root at 1 for every k, so it stays');
+  // The modulator's NTF and STF: the same response and poles at any values.
+  const entries = analyzeSignalFlow(modulator(), { output: 'V', sources: { U: 'input', QZ1: 'input' } }).entries;
+  for (const entry of entries) {
+    const fast = numericTransferFunction(entry.value, { k_1: 1, k_2: 2 });
+    assert.ok(fast, `${entry.input} is made into numbers`);
+    for (const values of [{ k_1: 1, k_2: 2 }, { k_1: 0.37, k_2: 1.4142135 }, { k_1: 2.5, k_2: 0 }]) {
+      const exact = withCoefficients(entry.value, values);
+      const numbers = fast.at(values);
+      for (const f of [1e-4, 0.01, 0.2, 0.5]) {
+        const a = responseAt(exact, 'z', f);
+        const b = numericResponseAt(numbers, f);
+        assert.ok(Math.hypot(a.re - b.re, a.im - b.im) <= 1e-9 * Math.max(1, Math.hypot(a.re, a.im)), `${entry.input} at ${f}`);
+      }
+      const radii = (poles) => poles.map((p) => Math.hypot(p.re, p.im)).sort((x, y) => x - y);
+      const want = radii(numericRootsOf(exact).poles);
+      const got = radii(polynomialRoots(numbers.den));
+      assert.equal(got.length, want.length);
+      got.forEach((r, i) => assert.ok(Math.abs(r - want[i]) < 1e-9, `${entry.input} pole ${i}`));
+    }
+  }
+});

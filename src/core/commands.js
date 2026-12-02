@@ -1807,7 +1807,7 @@ function bodeCommand(circuit, pos, flags, result) {
   }
   // The numbers model is solved from a copy, as the window does: its
   // closures keep the circuit they were built from.
-  const copy = () => Circuit.fromJSON(JSON.parse(JSON.stringify(circuit.toJSON())));
+  const copy = () => Circuit.fromJSON(circuit.toJSON());
   try {
     report.numericModel = numericSmallSignal(copy(), request);
   } catch (error) {

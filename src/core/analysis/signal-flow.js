@@ -18,7 +18,7 @@
 
 import { ONE, add, integer, keyOf, multiply, negate, polynomialCoefficients, power, rational, rationalAdd, rationalDivide, rationalFunction, rationalMultiply, substitute, substituteRational, symbol } from './rational.js';
 import { createRationalOps } from './algebra-ops.js';
-import { cancelCommonPolynomialFactor } from './polynomial-gcd.js';
+import { cancelCommonPolynomialFactor, denseExpressions, divideCommonSmallRoots } from './polynomial-gcd.js';
 import { renderExpression } from './present.js';
 import { bodeSketch, evaluateExpression, expressionSymbols, polynomialRoots } from './bode.js';
 import { TRANSFER_FUNCTION_TYPES, isBlockIn, isRateChanger, parseGain, parseRate, readTransferFunction, sourceNames } from '../transfer-function.js';
@@ -27,7 +27,7 @@ import { COLOR_PALETTE } from '../style.js';
 import { samplePath } from './sampling.js';
 import { c, cadd, cdiv, cexpi, cmul, cpow, polyAt } from './complex.js';
 import { LOWEST_NORMALIZED_F, POINTS_PER_DECADE, RIPPLE_POINTS_PER_DECADE, logBinCenters, logFrequencies, powerDb, responsePoint, responsePoints } from './frequency.js';
-import { sameFrequency } from './tolerance.js';
+import { sameFrequency, trimPolynomial } from './tolerance.js';
 import { analysisFailure, chopperShortedNets } from './shared.js';
 import { numberTex, numberText } from '../number-text.js';
 
@@ -1829,7 +1829,59 @@ export function withCoefficients(value, values) {
     if (given.kind === 'number' && given.numerator === 0n) replacements.set(name, ONE);
     else if (keyOf(given) !== keyOf(delay)) replacements.set(name, delaySymbol(given));
   }
-  return cancelCommonPolynomialFactor(substituteRational(value, replacements), { variable: value.variable });
+  // A factor at z (or s) = 0, 1, -1 -- a structural one, as a loop's z - 1
+  // -- divides out exactly and at once; the full cancellation then finds
+  // any other at its modular screen's cost.
+  return cancelCommonPolynomialFactor(divideCommonSmallRoots(substituteRational(value, replacements)), { variable: value.variable });
+}
+
+/**
+ * A rational made once for a search that tries many values of its
+ * coefficients (the optimizer): `at(values)` gives its numerator and
+ * denominator as dense numbers, low power first -- each coefficient a
+ * float sum of its terms, the values rounded as withCoefficients rounds
+ * them -- with what withCoefficients would cancel already gone: the
+ * factors at 0, 1, -1 common to both sides for every value, divided out
+ * here exactly. Null where that is not all (checked against the exact
+ * cancellation at sample values), and for a value with delays or of mixed
+ * s and z: the caller then takes withCoefficients.
+ */
+export function numericTransferFunction(value, sample) {
+  if (value?.kind !== 'rational' || hasDelays(value)) return null;
+  const variable = value.variable;
+  const reduced = divideCommonSmallRoots(value);
+  const top = denseExpressions(reduced.numerator, variable);
+  const bottom = denseExpressions(reduced.denominator, variable);
+  if (!top || !bottom) return null;
+  const rounded = (values) => Object.fromEntries(Object.entries(values || {}).filter(([, v]) => Number.isFinite(v)).map(([k, v]) => [k, Number(v.toPrecision(12))]));
+  const evaluate = (list, values) => {
+    try { return list.map((coefficient) => evaluateExpression(coefficient, values)); } catch { return null; }
+  };
+  const at = (values) => {
+    const given = rounded(values);
+    let num = evaluate(top, given);
+    let den = evaluate(bottom, given);
+    if (!num || !den) return null;
+    // A factor at the origin these values give both sides (a coefficient at 0).
+    while (num.length > 1 && den.length > 1 && num[0] === 0 && den[0] === 0) { num = num.slice(1); den = den.slice(1); }
+    return { num: trimPolynomial(num, { relative: false }), den: trimPolynomial(den, { relative: false }), variable };
+  };
+  // Nothing else in common: the exact cancellation at sample values leaves the same degrees.
+  for (const values of [sample, Object.fromEntries(Object.keys(sample || {}).map((k, i) => [k, (sample[k] || 1) * (1 + 0.013 * (i + 1))]))]) {
+    const exact = withCoefficients(value, values);
+    const fast = at(values);
+    const degree = (expr) => (denseCoefficients(expr, variable)?.length ?? -1) - 1;
+    if (!fast || degree(exact.numerator) !== fast.num.length - 1 || degree(exact.denominator) !== fast.den.length - 1) return null;
+  }
+  return { variable, at };
+}
+
+/** The value of numbers `num` / `den` (numericTransferFunction's) at f/fs
+ *  `f`: z = e^{j 2 pi f}, or s = j 2 pi f. */
+export function numericResponseAt({ num, den, variable }, f) {
+  const theta = 2 * Math.PI * f;
+  const point = variable === 'z' ? cexpi(theta) : c(0, theta);
+  return cdiv(polyAt(num, point), polyAt(den, point));
 }
 
 /** The zeros and poles of a result, numeric once its symbols have values;

@@ -1243,7 +1243,7 @@ export function installAnalysisUi() {
       // next Analyze, as the equations do). It plots even when the equations
       // are too large to derive.
       try {
-        report.numericModel = numericSmallSignal(Circuit.fromJSON(JSON.parse(JSON.stringify(editor.circuit.toJSON()))), request);
+        report.numericModel = numericSmallSignal(Circuit.fromJSON(editor.circuit.toJSON()), request);
       } catch (error) {
         report.numericModel = { ok: false, error: error instanceof Error ? error.message : String(error) };
       }
@@ -1251,7 +1251,7 @@ export function installAnalysisUi() {
       // net: in numbers too, so its curve follows the sliders.
       if (report.reports?.loop?.numeric && request.loopGain?.at) {
         try {
-          report.loopNumericModel = numericLoopGain(Circuit.fromJSON(JSON.parse(JSON.stringify(editor.circuit.toJSON()))), request);
+          report.loopNumericModel = numericLoopGain(Circuit.fromJSON(editor.circuit.toJSON()), request);
         } catch (error) {
           report.loopNumericModel = { ok: false, error: error instanceof Error ? error.message : String(error) };
         }

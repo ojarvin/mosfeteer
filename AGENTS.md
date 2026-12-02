@@ -130,7 +130,13 @@ every font name and stack, and the HTML/SVG escape (`src/core/style.js`,
 which `src/web/style.css`'s `--svg-ink`, `--grid`, and dark palette
 match); the shape kinds (`SHAPE_KINDS`, `isShapeKind`, model.js); a label
 set by its corner or stacked in a column (`placeTopLeft`, `stackLabels`,
-`labelsCorner`, `src/core/label-column.js`). Before writing a helper, a
+`labelsCorner`, `src/core/label-column.js`); SI prefixes and the micro
+sign µ (`src/core/si.js`); a number shown to the reader
+(`numberText`, `numberTex`, `siText`, `src/core/number-text.js`); and in
+the analyses complex arithmetic (`complex.js`), dense solves
+(`linear.js`), frequency grids, dB and response points (`frequency.js`),
+named tolerances and the stability tests (`tolerance.js`), and a refusal's
+shape (`analysisFailure`, `shared.js`), all in `src/core/analysis/`. Before writing a helper, a
 literal color, font, or a multiple of 40, search for the existing one;
 give a new shared value a named constant in its module.
 `test/single-source.test.js` fails on one written out again and names the
