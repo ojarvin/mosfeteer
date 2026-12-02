@@ -12,6 +12,7 @@ import { calculate } from '../src/core/calculator.js';
 import { Circuit } from '../src/core/model.js';
 import { runCommand } from '../src/core/commands.js';
 import { newFigureId } from '../src/core/figures.js';
+import { escapeHtml } from '../src/core/style.js';
 
 /** Every text of a guide that is a sentence: intro, steps, section items,
  *  and what each table row means. */
@@ -19,7 +20,6 @@ const prose = (guide) => [guide.intro, ...guide.steps, ...(guide.sections || [])
 const section = (id, title) => GUIDES.find((g) => g.id === id).sections.find((s) => s.title === title);
 /** A table row's examples: its syntax split where two spaces part them. */
 const examples = (row) => row[0].split(/ {2,}/);
-const escapeHtml = (text) => text.replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
 /** The editor's source as text: what a control's name must be found in. */
 const webSource = () => [
   ...readdirSync(new URL('../src/web/', import.meta.url)).filter((f) => /\.(js|html)$/.test(f) && f !== 'guides.js').map((f) => new URL(`../src/web/${f}`, import.meta.url)),

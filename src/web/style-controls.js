@@ -5,8 +5,8 @@
  */
 
 import { defaultArrowhead, polylineArrowheadStyles, polylineArrowheadValue, arrowheadEnds } from '../core/line-style.js';
-import { colorToken } from '../core/style.js';
-import { Net } from '../core/model.js';
+import { DEFAULT_INK, colorToken } from '../core/style.js';
+import { Net, isShapeKind } from '../core/model.js';
 import { componentContextMenuEl } from './elements.js';
 import { ICON_PATHS } from './icons.js';
 import { logLine } from './status-bar-ui.js';
@@ -20,7 +20,7 @@ function selectedTextTargets() {
   const labels = new Map();
   for (const label of selectedLabels()) {
     if (label.kind === 'label') labels.set(label.id, label);
-    if (['arrow', 'box', 'line'].includes(label.kind)) {
+    if (isShapeKind(label.kind)) {
       for (const child of editor.circuit.labels.values()) {
         if (child.parent === label.id) labels.set(child.id, child);
       }
@@ -72,7 +72,7 @@ function selectedWireTargets() {
 }
 
 export function styleDefaults(field) {
-  return field === 'color' ? '#111' : field === 'lineStyle' ? 'solid' : field === 'arrowhead' ? 'none' : 'normal';
+  return field === 'color' ? DEFAULT_INK : field === 'lineStyle' ? 'solid' : field === 'arrowhead' ? 'none' : 'normal';
 }
 
 function arrowheadKind(object) {
@@ -220,7 +220,7 @@ export function pasteStyleChoices() {
   const takes = (field) => {
     if (TEXT_FIELDS.includes(field)) return text;
     if (wires) return true;
-    if (field === 'lineStyle') return objects.some((obj) => ['arrow', 'box', 'line'].includes(obj.kind) || obj instanceof Net);
+    if (field === 'lineStyle') return objects.some((obj) => isShapeKind(obj.kind) || obj instanceof Net);
     if (field === 'arrowhead') return objects.some((obj) => supportsArrowhead(obj));
     return objects.length > 0;
   };
@@ -258,7 +258,7 @@ function applyStyleToSelected(style) {
     for (const obj of objects) {
       const next = { ...(obj.style || {}) };
       for (const field of LINE_FIELDS) {
-        if (style[field] !== undefined && (field !== 'lineStyle' || ['arrow', 'box', 'line'].includes(obj.kind) || obj instanceof Net) &&
+        if (style[field] !== undefined && (field !== 'lineStyle' || isShapeKind(obj.kind) || obj instanceof Net) &&
             (field !== 'arrowhead' || supportsArrowhead(obj))) {
           next[field] = style[field];
         }
@@ -307,7 +307,7 @@ function applySelectedStyle(field, value) {
   const next = value || styleDefaults(field);
   commit(() => {
     for (const obj of objects) {
-      if (field === 'lineStyle' && !['arrow', 'box', 'line'].includes(obj.kind) && !(obj instanceof Net)) continue;
+      if (field === 'lineStyle' && !isShapeKind(obj.kind) && !(obj instanceof Net)) continue;
       if (field === 'arrowhead' && !supportsArrowhead(obj)) continue;
       if (field === 'color' && typeof obj.setColor === 'function') obj.setColor(next);
       else if (obj instanceof Net) applyNetStyle(obj, { [field]: next });
@@ -342,7 +342,7 @@ export function selectionStyleState() {
     lineStyle: pick('lineStyle'),
     arrowhead: pick('arrowhead'),
     width: pick('width'),
-    supportsLine: hasWireSelection || objects.some((o) => ['arrow', 'box', 'line'].includes(o.kind)),
+    supportsLine: hasWireSelection || objects.some((o) => isShapeKind(o.kind)),
     supportsArrowhead: hasWireSelection || objects.some(supportsArrowhead),
     text: labels.length ? {
       align: labels.every((label) => label.align === labels[0].align) ? labels[0].align : null,

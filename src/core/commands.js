@@ -13,7 +13,7 @@ import { logicEquations, logicTable, signalFlowTable, smallSignalTable, switched
 import { addTable, writeMathFigure } from './math-figure.js';
 import { siResult } from './calculator.js';
 import { moveWireSegment } from './wire-move.js';
-import { Circuit, canonicalNetName, componentNameIdentity, muxInputCount, normalizeTags, parseTermRef, transformComponentWorld } from './model.js';
+import { Circuit, canonicalNetName, componentNameIdentity, isShapeKind, muxInputCount, normalizeTags, parseTermRef, transformComponentWorld } from './model.js';
 import { captureComponentTerminalPositions, captureNetTerminalPositions, componentTerminalMoves, rerouteTouchedNets, setPartValue } from './part-moves.js';
 import { TRANSFER_FUNCTION_ROLE, isTransferFunction } from './transfer-function.js';
 import { getSymbol, symbolTypeNames } from './components/index.js';
@@ -229,7 +229,7 @@ const ISSUE_HINTS = {
   'label-overlap': 'Separate the labels or adjust their alignment so their text does not overlap.',
   'wire-through-body': 'Reroute the net around the component body; only a shared MOS gate bus may use the documented exception.',
   'managed-diagonal': 'Redraw this net with F3 set to orthogonal; keep diagonal geometry for deliberately drawn diagonals.',
-  'grid-violation': 'Move or edit the object onto the 40-unit grid.',
+  'grid-violation': `Move or edit the object onto the ${GRID}-unit grid.`,
   'cross-net-overlap': 'Choose one physical net and move the other collinear span; crossings may cross transversely but must not overlap.',
   'malformed-net-label': 'Retarget the label to a drawable point on a named physical net, or convert it to a free annotation.',
 };
@@ -361,7 +361,7 @@ export function evaluate(circuit) {
   // A size label standing in for a name hides it the same way.
   const barHidden = hiddenSupplyBarLabels(circuit);
   for (const id of replacedNameLabels(circuit)) barHidden.add(id);
-  const labels = [...circuit.labels.values()].filter((label) => !['arrow', 'box', 'line'].includes(label.kind) && !barHidden.has(label.id));
+  const labels = [...circuit.labels.values()].filter((label) => !isShapeKind(label.kind) && !barHidden.has(label.id));
   const labelComponentOverlaps = [];
   const labelOverlaps = [];
   const netLabelIssues = [];
@@ -541,7 +541,7 @@ export function commandHelp() {
     '  clear                          - Start an empty circuit.',
     '  add <type> [refdes] [--at X Y] [--rot D] [--mirrorX] [--mirrorY] [--value V] [--inputs N]',
     '                                  types: ' + symbolTypeNames.join(' '),
-    '  move <refdes> <X> <Y>          - Move a part. The position snaps to the 40-unit grid.',
+    `  move <refdes> <X> <Y>          - Move a part. The position snaps to the ${GRID}-unit grid.`,
     '  rotate <refdes> [deg=90]       - Turn a part by a multiple of 90 degrees.',
     '  mirror <refdes> <x|y>          - Mirror a part along an axis.',
     '  value <refdes> [V] [--label beside|replace|hide] - Set the value of a passive part or a source, for example 10k or 1.5n.',
@@ -753,7 +753,7 @@ export function commandHelp() {
     '                                   These items move with their edges when the waves change. If an edge is removed, its item waits for it.',
     '  svg [file] [--grid] [--beat N] - Show the drawing, or one beat of it, as SVG. The CLI writes it to the file. Else --json contains it.',
     '  save <file> | load <file>      - Save or load a JSON snapshot.',
-    'Flags: --json prints a machine-readable result. All coordinates are on the 40-unit grid.',
+    `Flags: --json prints a machine-readable result. All coordinates are on the ${GRID}-unit grid.`,
   ].join('\n');
 }
 
@@ -812,7 +812,7 @@ function dispatch(circuit, cmd, pos, flags, io) {
 
   // ---------- meta / state ----------
   if (cmd === 'help') return result(commandHelp(), null);
-  if (cmd === 'version') return result('Mosfeteer 0.1.0 (grid = 40)', null);
+  if (cmd === 'version') return result(`Mosfeteer 0.1.0 (grid = ${GRID})`, null);
   if (cmd === 'clear') {
     circuit.components.clear();
     circuit.nets.clear();

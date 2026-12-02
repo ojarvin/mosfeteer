@@ -31,8 +31,8 @@ function roleOf(circuit, label) {
 /** Whether the drawing already carries the net's name: a net label, the
  * owned label of a port or rail marker on it, or an unnamed ground, supply,
  * or VCM symbol whose global rail name it is. */
-function netNameShown(circuit, net) {
-  if (circuit.netLabels(net).length || circuit.unnamedReferenceInfo(net)) return true;
+function netNameShown(circuit, net, labelled) {
+  if (labelled.has(net.id) || circuit.unnamedReferenceInfo(net)) return true;
   for (const { comp } of net.terminals) {
     const label = circuit.labelOf(comp);
     if (label?.text && canonicalNetName(label.text) === net.name) return true;
@@ -55,8 +55,10 @@ function searchableTexts(circuit) {
       texts.push({ key: `block:${component.refdes}`, role: 'block', text: String(component.value), refdes: component.refdes });
     }
   }
+  // The nets a net label names, found once.
+  const labelled = new Set([...circuit.labels.values()].map((label) => label.netId).filter(Boolean));
   for (const net of circuit.nets.values()) {
-    if (net.name && !netNameShown(circuit, net)) texts.push({ key: `net:${net.id}`, role: 'net', text: net.name, netId: net.id });
+    if (net.name && !netNameShown(circuit, net, labelled)) texts.push({ key: `net:${net.id}`, role: 'net', text: net.name, netId: net.id });
   }
   return texts;
 }

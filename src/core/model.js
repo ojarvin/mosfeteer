@@ -15,7 +15,7 @@ import { SOURCE_WAVEFORMS, WAVEFORM_TYPES } from './components/current.js';
 import { balancedCrossCoupling, steinerBranches, bodyClearanceSafe, gateBodyCrossingAllowed, segThroughInterior, smartRoute } from './router.js';
 import { collapseCollinear } from './wireedit.js';
 import { busGroupName, busGroupsWithin, busWidth, isBusName, netNameParts, netNameSpelling, netNamesConnect } from './bus.js';
-import { LABEL_FONT_SIZES, TABLE_RULE_ROOM_EM, labelFontSize, strokeWidth } from './style.js';
+import { DEFAULT_INK, LABEL_FONT_SIZES, TABLE_RULE_ROOM_EM, labelFontSize, strokeWidth } from './style.js';
 import { cloneLiteralPath, clonePath, crossNetOverlaps, hasPositiveBranchOverlap, joinBranchEnds, junctionPoints, normalizePath, pathLength, pointOnPath, reduceBranches, samePolylineSet, splitBranchAt, splitByComponent, validateWiring, wireSegments } from './wiring.js';
 import { bentPolyline, curvedArrowGeometry, defaultArrowhead, normalizeArrowhead, polylineArrowheadStyles, polylineArrowheadValue, timingBreakGeometry } from './line-style.js';
 import { SWITCH_TYPES, beatsFromJSON, beatsToJSON, renameBeatHighlightKey, renameBeatObject, carryBeatSwitchKey, isTexSource, switchGroupKey, switchKeyFor, switchState, switchesOf, complementSwitches, invertBeatSwitchKey } from './beats.js';
@@ -393,6 +393,11 @@ export const LABEL_ALIGN_INSET = GRID / 2;
 
 /** Padding a math label keeps on the sides its alignment does not set. */
 export const MATH_LABEL_PAD = 6;
+
+/** The annotation kinds drawn as shapes (with `end`), each under the labels. */
+export const SHAPE_KINDS = Object.freeze(['arrow', 'box', 'line']);
+/** Whether a label kind is a shape (SHAPE_KINDS). */
+export const isShapeKind = (kind) => SHAPE_KINDS.includes(kind);
 
 /** A plot's legend labels: children of its box by this role. */
 export const PLOT_LEGEND_ROLE = 'plot-legend';
@@ -1596,7 +1601,7 @@ export class LabelInstance {
   constructor(circuit, opts = {}) {
     this.circuit = circuit;
     this.id = opts.id || uid();
-    this.kind = ['label', 'arrow', 'box', 'line'].includes(opts.kind) ? opts.kind : 'label';
+    this.kind = isShapeKind(opts.kind) ? opts.kind : 'label';
     this.netId = opts.netId !== undefined && opts.netId !== null && opts.netId !== '' ? String(opts.netId) : null;
     this.connectorId = opts.connectorId !== undefined && opts.connectorId !== null && opts.connectorId !== '' ? String(opts.connectorId) : null;
     this.connectorT = Number.isFinite(opts.connectorT) ? opts.connectorT : null;
@@ -1639,7 +1644,7 @@ export class LabelInstance {
     this.align = LABEL_ALIGNS.includes(opts.align) ? opts.align
       : this.netId || (opts.owner && !opts.role) ? 'parent' : 'center';
     this.style = {
-      color: opts.style?.color || '#111',
+      color: opts.style?.color || DEFAULT_INK,
       lineStyle: opts.style?.lineStyle || 'solid',
       width: opts.style?.width || 'normal',
       bold: opts.style?.bold !== false,
@@ -2185,7 +2190,7 @@ export class LabelInstance {
   moveTo(wx, wy) {
     wx = snap(wx);
     wy = snap(wy);
-    if (this.kind === 'arrow' || this.kind === 'box' || this.kind === 'line') {
+    if (isShapeKind(this.kind)) {
       const dx = wx - this.anchor.x;
       const dy = wy - this.anchor.y;
       this.anchor = { x: wx, y: wy };
@@ -2542,7 +2547,7 @@ export class ComponentInstance {
       mirrorX: opts.mirrorX !== undefined ? !!opts.mirrorX : !!(this.def && this.def.defaultMirrorX),
       mirrorY: opts.mirrorY !== undefined ? !!opts.mirrorY : !!(this.def && this.def.defaultMirrorY),
     };
-    this.style = { color: opts.style?.color || '#111', lineStyle: opts.style?.lineStyle || 'solid', width: opts.style?.width || 'normal' };
+    this.style = { color: opts.style?.color || DEFAULT_INK, lineStyle: opts.style?.lineStyle || 'solid', width: opts.style?.width || 'normal' };
     this.drawOrder = Number.isFinite(opts.drawOrder) ? opts.drawOrder : 0;
     // A drawing-only part is drawn and checked like any other, but no
     // analysis reads it: a small-signal model placed beside its schematic.
@@ -2766,7 +2771,7 @@ export class Net {
     // Preserve public wire islands; ordinary connect() nets may be pruned when
     // they no longer have an electrical anchor.
     this.style = {
-      color: opts.style?.color || '#111',
+      color: opts.style?.color || DEFAULT_INK,
       lineStyle: opts.style?.lineStyle || 'solid',
       width: opts.style?.width || 'normal',
       ...(opts.style?.arrowhead !== undefined ? { arrowhead: normalizeArrowhead(opts.style.arrowhead) } : {}),
@@ -4246,7 +4251,7 @@ export class Circuit {
     return true;
   }
   addAnnotation(kind, opts = {}) {
-    if (!['arrow', 'box', 'line'].includes(kind)) throw new Error(`unknown annotation kind "${kind}"`);
+    if (!isShapeKind(kind)) throw new Error(`unknown annotation kind "${kind}"`);
     const points = ['arrow', 'line'].includes(kind) && Array.isArray(opts.points)
       ? opts.points.map((point) => ({ x: snap(point.x), y: snap(point.y) }))
       : null;
@@ -5126,7 +5131,7 @@ export class Circuit {
     const labelRects = [];
     for (const l of this.labels.values()) {
       // Shape annotations are visual-only and must not influence routing.
-      if (['arrow', 'box', 'line'].includes(l.kind)) continue;
+      if (isShapeKind(l.kind)) continue;
       // The net being re-laid-out may pass through its own label. Other net
       // labels remain soft obstacles just like free annotations.
       if (l.isNetLabel() && excluded.has(l.netId)) continue;
@@ -7851,7 +7856,7 @@ export class Circuit {
       sequentialVariantVersion: 2,
       opampPolarityVersion: 2,
       labelAlignVersion: 3,
-      grid: 40,
+      grid: GRID,
       components: [...this.components.values()].map((c) => c.toJSON()),
       nets: [...this.nets.values()].map((n) => n.toJSON()),
       labels: [...this.labels.values()].map((l) => l.toJSON()),

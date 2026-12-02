@@ -16,7 +16,7 @@ import { installLogicUi } from './logic-ui.js';
 import { installLogicSynthesisUi } from './logic-synthesis-ui.js';
 import { bodeSettingsRestored } from './bode-ui.js';
 import { captureComponentTerminalPositions, captureNetTerminalPositions, componentTerminalMoves, netsTouching as netsTouchingIn, rerouteTouchedNets as rerouteTouchedNetsIn } from '../core/part-moves.js';
-import { Circuit, INTERFACE_PIN_TYPES, LABEL_FONT_SIZE, PLOT_LEGEND_ROLE, containedWireSegments, diagonalDraftPath, extractWireFragments, isReferenceMarker, netTerminalPositionKey, transformComponentWorld, transformNetLabelPlacement, transformWorldPoints } from '../core/model.js';
+import { INTERFACE_PIN_TYPES, LABEL_FONT_SIZE, PLOT_LEGEND_ROLE, Circuit, containedWireSegments, diagonalDraftPath, extractWireFragments, isReferenceMarker, isShapeKind, netTerminalPositionKey, transformComponentWorld, transformNetLabelPlacement, transformWorldPoints } from '../core/model.js';
 import { getSymbol, seriesTerminalNames } from '../core/components/index.js';
 import { pinJoinPoints } from './gestures.js';
 import { runCommand, evaluate } from '../core/commands.js';
@@ -30,7 +30,7 @@ import { busBits, busWidth, isBusName, netNameMembers, netNamesConnect } from '.
 import { circuitPageGuideFrame, normalizePageGuide, pageGuideCaption } from '../core/page-guide.js';
 import { drawnBusCounts, editorOverlay, svgString } from '../core/render.js';
 import { timingBeatBands } from '../core/timing-diagram.js';
-import { themeInkSvg } from '../core/style.js';
+import { MATH_FONT_NAME, themeInkSvg } from '../core/style.js';
 import { loadDocument } from '../core/document.js';
 import { snap, GRID } from '../core/grid.js';
 import { applyTransform, distanceToSegment, fmt } from '../core/geometry.js';
@@ -98,6 +98,7 @@ import { installRenumberUi } from './renumber-ui.js';
 import { installDataPlotUi, openPlotSettings } from './data-plot-ui.js';
 import { openPictureOptions } from './picture-options.js';
 import { plotLegendStack, stackPlotLegend, takesFileTraces } from '../core/data-plot.js';
+import { labelsCorner, stackLabels } from '../core/label-column.js';
 import { hasPanes } from '../core/plot-panes.js';
 import { installArrangeFigures } from './figure-annotate.js';
 import { installCalculator, toggleCalculator } from './calculator-window.js';
@@ -1601,7 +1602,7 @@ function selectedDrawTargets() {
       const parent = label.parent ? circuit.labels.get(label.parent) : label;
       return [parent?.id, parent];
     }).filter(([, label]) => label)).values()];
-    const isAnnotation = (label) => ['arrow', 'box', 'line'].includes(label.kind);
+    const isAnnotation = (label) => isShapeKind(label.kind);
     const allLabels = [...circuit.labels.values()];
     groups.push(...[
       {
@@ -1876,7 +1877,7 @@ export function transformMixedSelection(operation, { recordHistory = true, cente
     if (savedSelection.selectedWire && !selectedWire) syncSelectedWire();
   };
   try {
-    const selectedAnnotationIds = new Set(selectedLabels().filter((l) => ['arrow', 'box', 'line'].includes(l.kind)).map((l) => l.id));
+    const selectedAnnotationIds = new Set(selectedLabels().filter((l) => isShapeKind(l.kind)).map((l) => l.id));
     const deferredNetLabels = [];
     const turnedStubLabels = [];
     for (const c of selectedComps()) {
@@ -1905,7 +1906,7 @@ export function transformMixedSelection(operation, { recordHistory = true, cente
           if (!delta && geometryNetIds.has(l.netId)) Object.assign(l, transformNetLabelPlacement(l, operation));
           if (!delta && operation.startsWith('rotate')) turnedStubLabels.push(l);
         }
-      } else if (['arrow', 'box', 'line'].includes(l.kind)) {
+      } else if (isShapeKind(l.kind)) {
         l.anchor = p;
         l.end = mapPoints([l.end])[0];
         if (l.points) l.points = mapPoints(l.points);
@@ -2097,9 +2098,12 @@ export function stubSelection() {
   logLine(`${added}${out.skipped.length ? `; skipped ${out.skipped.join(', ')} (would short)` : ''}`);
   render();
 }
+/** How far a stroke catches a pin on screen, zoomed out, in pixels. */
+const STROKE_REACH_PX = 40;
+
 export function moveCursor(cellsX, cellsY) {
   cursorPlaced = true;
-  const next = { x: snap(cursor.x + cellsX * 40), y: snap(cursor.y + cellsY * 40) };
+  const next = { x: snap(cursor.x + cellsX * GRID), y: snap(cursor.y + cellsY * GRID) };
   cursor = wire && terminalSnap ? terminalSnapWorld(next) : next;
   followCursor();
 }
@@ -2859,6 +2863,12 @@ function restackPlotRows(label) {
   if (hasPanes(label.plot)) stackPlotLegend(circuit, label);
 }
 
+/** A plot's legend `labels` stacked once the browser has measured them,
+ *  from `corner` (where they cover now when not given). */
+export function alignLegendColumn(labels, corner = labelsCorner(labels)) {
+  if (labels.length && corner) alignLabelColumn(labels.map((label) => label.id), { left: corner.x, top: corner.y });
+}
+
 function reflowLabelColumns() {
   if (!labelColumns.length) return false;
   let moved = false;
@@ -2871,24 +2881,13 @@ function reflowLabelColumns() {
     const shifted = parent ? { x: parent.anchor.x - column.from.x, y: parent.anchor.y - column.from.y } : { x: 0, y: 0 };
     const corner = column.place?.(labels) || { x: column.left + shifted.x, y: column.top + shifted.y };
     if (column.place) moved = true;
-    let top = corner.y;
     // A plot's whole legend: each row of panes' entries by that row.
     const stack = parent?.plot && labels.length === circuit.plotLegend(parent).length
       ? plotLegendStack(circuit, parent, labels)
-      : labels.map((label) => ({ label, offset: 0 }));
-    for (const { label, offset } of stack) {
-      top = Math.max(top, corner.y + offset);
-      const box = label.bbox();
-      // `shift`: a label set off from the column's edge (a plot's note).
-      const x = snap(corner.x + (column.shift[label.id] || 0) + box.w / 2);
-      const y = snap(top + box.h / 2);
-      const anchor = label.anchorWorld();
-      if (anchor.x !== x || anchor.y !== y) {
-        label.moveTo(x, y);
-        moved = true;
-      }
-      top = label.bbox().y + label.bbox().h + column.gap;
-    }
+      : labels.map((label) => ({ label }));
+    // `shift`: a label set off from the column's edge (a plot's note).
+    const placed = stackLabels(stack.map((entry) => ({ ...entry, shift: column.shift[entry.label.id] || 0 })), corner, { gap: column.gap });
+    if (placed.moved) moved = true;
     column.settled?.();
     return false;
   });
@@ -2904,7 +2903,7 @@ function reflowLabelColumns() {
 // period), which then clips the glyphs for the rest of the session. Hold math
 // measurement until the face is ready, then let every math label measure
 // again. Without the Font Loading API, measure as before.
-const MATH_FONT_PROBE = `${LABEL_FONT_SIZE}px "Latin Modern Math"`;
+const MATH_FONT_PROBE = `${LABEL_FONT_SIZE}px "${MATH_FONT_NAME}"`;
 let mathFontReady = !document.fonts || document.fonts.check(MATH_FONT_PROBE);
 
 if (!mathFontReady) {
@@ -4784,10 +4783,10 @@ function canvasMouseDown(ev) {
   if (wire && ev.altKey && !wire.source) {
     // Alt-drag draws a stroke that wires the pins it passes (stroke-wiring.js);
     // Alt-click without a drag stays the snapped click.
-    // Pins are caught within 1.75 cells, or 40 pixels zoomed out where pins
-    // have room; each point's time tells where the stroke slowed down.
+    // Pins are caught within 1.75 cells, or STROKE_REACH_PX zoomed out where
+    // pins have room; each point's time tells where the stroke slowed down.
     const pane = paneSize();
-    const stroke = new StrokeWiring(circuit, { radius: Math.max(1.75 * GRID, 40 * (pane ? view.w / pane.w : 1)) });
+    const stroke = new StrokeWiring(circuit, { radius: Math.max(1.75 * GRID, STROKE_REACH_PX * (pane ? view.w / pane.w : 1)) });
     stroke.add({ ...rawStartWorld, t: ev.timeStamp });
     drag = { mode: 'wirestroke', startClient, startWorld, rubber: null, terminalHit: nearestTerminal(startWorld), stroke, moved: false };
     return;

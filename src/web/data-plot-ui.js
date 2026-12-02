@@ -30,7 +30,8 @@ import { editor } from './editor-state.js';
 import { logLine } from './status-bar-ui.js';
 import { canvasEl } from './elements.js';
 import { clientToWorld } from './canvas-view.js';
-import { afterRender, alignLabelColumn, commit, onDocumentShown, render, setLabelSelection, setSelection } from './main.js';
+import { labelsCorner } from '../core/label-column.js';
+import { afterRender, alignLegendColumn, commit, onDocumentShown, render, setLabelSelection, setSelection } from './main.js';
 import { PLACE, floatingWindow } from './floating-window.js';
 import { sweepPlotEditor } from './sweep-plot.js';
 import { updatablePlot, updatePlot } from './signal-flow-ui.js';
@@ -1008,8 +1009,7 @@ export function openDataPlotDialog(text, name, target = null, { mode = 'replace'
     // The legend's sizes are estimates until the browser measures them;
     // a plot's own column keeps its place.
     const legend = placed.legend;
-    const column = old.length ? old : legend.map((l) => l.bbox());
-    if (legend.length) alignLabelColumn(legend.map((label) => label.id), { left: Math.min(...column.map((r) => r.x)), top: Math.min(...column.map((r) => r.y)), gap: 0 });
+    alignLegendColumn(legend, labelsCorner(old.length ? old : legend));
     setSelection([]);
     setLabelSelection([placed.box.id]);
     const fresh = draft.traces.filter((t) => t.index === undefined).length;
@@ -1105,7 +1105,7 @@ export function openPlotSettings(box) {
     });
     // Renamed entries are measured again: the column keeps its left edge and top.
     const legend = editor.circuit.plotLegend(box);
-    if (legend.length && old.length) alignLabelColumn(legend.map((label) => label.id), { left: Math.min(...old.map((r) => r.x)), top: Math.min(...old.map((r) => r.y)), gap: 0 });
+    alignLegendColumn(legend, labelsCorner(old));
     logLine(fresh ? 'swept the plot again' : 'updated the plot');
     render();
   };
@@ -1290,7 +1290,7 @@ export function installDataPlotUi() {
 export function placeWaveformPlot() {
   let placed = null;
   commit(() => { placed = placeDataPlot(editor.circuit, expressionPlot([expressionTrace({ text: 'sin(2pi x)', from: 0, to: 2 })])); });
-  alignLabelColumn(placed.legend.map((label) => label.id), { left: Math.min(...placed.legend.map((l) => l.bbox().x)), top: Math.min(...placed.legend.map((l) => l.bbox().y)), gap: 0 });
+  alignLegendColumn(placed.legend);
   setSelection([]);
   setLabelSelection([placed.box.id]);
   render();

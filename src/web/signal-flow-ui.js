@@ -40,6 +40,7 @@ import { annotateMathFigure, writeMathFigure } from './figure-annotate.js';
 import { registerAnnotations, setAnnotationMode } from './annotate-menu.js';
 import { editor } from './editor-state.js';
 import { analysisDialog } from './elements.js';
+import { labelsCorner } from '../core/label-column.js';
 import { alignLabelColumn, commit, markSettingsChanged, onDocumentShown, render, revisionCurrent, selectedLabels, setLabelSelection, setSelection } from './main.js';
 import { logLine } from './status-bar-ui.js';
 import { buttonIcon } from './icons.js';
@@ -1463,7 +1464,7 @@ function placePlot(plot, shown, { source = 'signal-flow', view = null } = {}) {
   if (!written?.box) return;
   // Their sizes are estimates until the browser measures them: stack them
   // then, edge to edge (each box is rounded to the grid already).
-  alignLabelColumn(written.ids, { left: written.left, top: written.top, gap: 0 });
+  alignLabelColumn(written.ids, { left: written.left, top: written.top });
   setSelection([]);
   setLabelSelection([written.box.id]);
   logLine(target ? 'updated the plot on the drawing in place' : 'placed the graph on the drawing; drag to move it, its corners to resize');
@@ -1672,7 +1673,8 @@ function writeUpdates(boxes, results, { table }) {
         if (update.traces) {
           // A sweep plot keeps its axes too; its sweep's entries are TeX.
           const entries = replaceDataPlotTraces(circuit, box, { traces: update.traces, ...(update.y ? { y: update.y } : {}) }, { math: box.plot.sweep.count });
-          if (entries.length) written.push({ ids: entries.map((label) => label.id), left: Math.min(...entries.map((l) => l.bbox().x)), top: Math.min(...entries.map((l) => l.bbox().y)) });
+          const corner = labelsCorner(entries);
+          if (corner) written.push({ ids: entries.map((label) => label.id), left: corner.x, top: corner.y });
           continue;
         }
         written.push(writePlot(box, box.plot.view ? { ...update.plot, view: box.plot.view } : update.plot, update.shown));
@@ -1682,7 +1684,7 @@ function writeUpdates(boxes, results, { table }) {
       if (rows.length) coefficients = writeMathFigure({ ...COEFFICIENTS, text: rows.join('\n'), create: hadValues });
     });
   }
-  for (const item of written) alignLabelColumn(item.ids, { left: item.left, top: item.top, gap: 0 });
+  for (const item of written) alignLabelColumn(item.ids, { left: item.left, top: item.top });
   coefficients?.settle();
   render();
   const reasons = [...new Set(skipped.map((box) => (results.get(box)?.stopped ? 'stopped' : results.get(box)?.error || 'nothing to draw it from')))];

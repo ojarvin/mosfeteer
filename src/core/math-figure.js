@@ -9,8 +9,8 @@
  */
 
 import { chooseFigure, newFigureId, packed, placeFigure, settlePlaced } from './figures.js';
-import { snap } from './grid.js';
 import { formatTabular, parseTabular, texTableMarkdown } from './tabular.js';
+import { placeTopLeft } from './label-column.js';
 
 /**
  * Write the table `text` (TeX lines, `columns` their alignment) as the
@@ -48,8 +48,7 @@ export function writeMathFigure(circuit, { kind, source, key = null, text, colum
     label = circuit.addLabel({ text, math: true, ...(tabular ? { tabular: true } : {}), align: 'left', columns, x: 0, y: 0, figure: { id: newFigureId(circuit, kind), ...identity } });
     corner = placeFigure(circuit, kind, { size: label.bbox(), except: label.figure.id });
   }
-  const box = label.bbox();
-  label.moveTo(snap(corner.x + box.w / 2), snap(corner.y + box.h / 2));
+  placeTopLeft(label, corner);
   if (repack) settlePlaced(circuit, label.figure.id);
   return { label, updated: !!target, corner, repack };
 }
@@ -75,7 +74,6 @@ export function addTable(circuit, { text = TABLE_TEMPLATE, at = { x: 0, y: 0 } }
     text: source, math: true, tabular: true, align: 'left', x: 0, y: 0,
     figure: { id: newFigureId(circuit, 'table'), kind: 'table', source: 'user' },
   });
-  const box = label.bbox();
-  label.moveTo(snap(at.x + box.w / 2), snap(at.y + box.h / 2));
+  placeTopLeft(label, at);
   return label;
 }

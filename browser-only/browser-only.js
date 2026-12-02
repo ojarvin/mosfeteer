@@ -8449,7 +8449,7 @@ __modules["src/core/analysis/model-schematic.js"] = function (__require, __expor
 __exports.smallSignalSchematic = smallSignalSchematic;
 __exports.placeSmallSignalModel = placeSmallSignalModel;
 let Circuit, LABEL_ALIGN_INSET, MATH_LABEL_PAD, MATH_WIDTH_DRAWN; __bind(() => { ({ Circuit, LABEL_ALIGN_INSET, MATH_LABEL_PAD, MATH_WIDTH_DRAWN } = __require("src/core/model.js")); });
-let GRID, floorGrid; __bind(() => { ({ GRID, floorGrid } = __require("src/core/grid.js")); });
+let GRID, ceilGrid, floorGrid, snap; __bind(() => { ({ GRID, ceilGrid, floorGrid, snap } = __require("src/core/grid.js")); });
 let rectsOverlap; __bind(() => { ({ rectsOverlap } = __require("src/core/geometry.js")); });
 let chooseFigure, figureBounds, newFigureId, packed, placeFigure, removeFigure, repackFigures, settlePlaced; __bind(() => { ({ chooseFigure, figureBounds, newFigureId, packed, placeFigure, removeFigure, repackFigures, settlePlaced } = __require("src/core/figures.js")); });
 let createRationalOps; __bind(() => { ({ createRationalOps } = __require("src/core/analysis/algebra-ops.js")); });
@@ -8727,7 +8727,7 @@ function wireRuns(net) {
 
 /** Grid points along a run, from its middle outward. */
 function alongRun({ from, to }) {
-  const middle = snapTo((from + to) / 2);
+  const middle = snap((from + to) / 2);
   const points = [middle];
   for (let step = 40; middle - step >= from || middle + step <= to; step += 40) points.push(middle - step, middle + step);
   return points.filter((value) => value >= from && value <= to);
@@ -8760,9 +8760,6 @@ function placeNetName(circuit, net, boxes) {
   return null;
 }
 
-function snapTo(value) {
-  return Math.round(value / 40) * 40;
-}
 
 /** Every wire segment of every net, as thin boxes a label must not cover. */
 function wireBoxes(circuit, except = null) {
@@ -8917,12 +8914,12 @@ function smallSignalSchematic(report, options = {}) {
     // Each unit's branches left to right, then the units of a stack shifted
     // so their first branches line up: one straight wire through the stack.
     const rows = column.units.map((unit) => {
-      if (unit.flat) return [40 * Math.ceil((cursor + 80 + ELEMENT_GAP) / 40)];
+      if (unit.flat) return [ceilGrid(cursor + 2 * GRID + ELEMENT_GAP)];
       const xs = [];
       let at = cursor;
       for (const element of unit.elements) {
-        xs.push(40 * Math.ceil((at + leftRoom(element)) / 40));
-        at = xs[xs.length - 1] + 40 + ELEMENT_GAP;
+        xs.push(ceilGrid(at + leftRoom(element)));
+        at = xs[xs.length - 1] + GRID + ELEMENT_GAP;
       }
       return xs;
     });
@@ -8941,7 +8938,7 @@ function smallSignalSchematic(report, options = {}) {
       unit.elements.forEach((element, at) => {
         // A ladder's rungs share one x, stacked up from the row.
         const x = (unit.flat ? rows[index][0] : rows[index][at]) + shift;
-        placed.set(element, { x, y: unit.flat ? rowY(unit.hi) - at * FLAT_PITCH : snapTo((rowY(unit.hi) + rowY(unit.lo)) / 2) });
+        placed.set(element, { x, y: unit.flat ? rowY(unit.hi) - at * FLAT_PITCH : snap((rowY(unit.hi) + rowY(unit.lo)) / 2) });
         right = Math.max(right, x + (unit.flat ? 80 : 40) + ELEMENT_GAP);
       });
     });
@@ -9024,8 +9021,8 @@ function smallSignalSchematic(report, options = {}) {
   const portNodes = new Set();
   const stubs = new Map();
   const drawn = [...circuit.components.values()].map((component) => component.bboxWorld());
-  const leftEdge = snapTo(Math.min(0, ...drawn.map((box) => box.x)) - PORT_GAP);
-  const rightEdge = snapTo(Math.max(cursor, ...drawn.map((box) => box.x + box.w)) + PORT_GAP);
+  const leftEdge = snap(Math.min(0, ...drawn.map((box) => box.x)) - PORT_GAP);
+  const rightEdge = snap(Math.max(cursor, ...drawn.map((box) => box.x + box.w)) + PORT_GAP);
   const portFor = (node, type, side) => {
     if (!withPorts || !node || !attachments.has(node)) return;
     const x = side === 'left' ? leftEdge : rightEdge;
@@ -9074,7 +9071,7 @@ function smallSignalSchematic(report, options = {}) {
     const { x, y } = component.transform;
     const dx = Math.sign(pin.x - x);
     const dy = dx ? 0 : Math.sign(pin.y - y);
-    return { x: pin.x + dx * 2 * 40, y: pin.y + dy * 2 * 40 };
+    return { x: pin.x + dx * 2 * GRID, y: pin.y + dy * 2 * GRID };
   };
   const wired = new Map();
   for (const node of nodes) {
@@ -9212,8 +9209,8 @@ function placeSmallSignalModel(circuit, model, { selected = [] } = {}) {
     corner = placeFigure(circuit, 'model', { size: own });
   }
   const figure = { id: existing?.id || newFigureId(circuit, identity.kind), ...identity };
-  const dx = snapTo(corner.x - own.x);
-  const dy = snapTo(corner.y - own.y);
+  const dx = snap(corner.x - own.x);
+  const dy = snap(corner.y - own.y);
   const at = (point) => ({ x: point.x + dx, y: point.y + dy });
 
   const used = new Set([...circuit.components.keys(), ...circuit.labels.keys()]);
@@ -24441,7 +24438,7 @@ let logicEquations, logicTable, signalFlowTable, smallSignalTable, switchedCapTa
 let addTable, writeMathFigure; __bind(() => { ({ addTable, writeMathFigure } = __require("src/core/math-figure.js")); });
 let siResult; __bind(() => { ({ siResult } = __require("src/core/calculator.js")); });
 let moveWireSegment; __bind(() => { ({ moveWireSegment } = __require("src/core/wire-move.js")); });
-let Circuit, canonicalNetName, componentNameIdentity, muxInputCount, normalizeTags, parseTermRef, transformComponentWorld; __bind(() => { ({ Circuit, canonicalNetName, componentNameIdentity, muxInputCount, normalizeTags, parseTermRef, transformComponentWorld } = __require("src/core/model.js")); });
+let Circuit, canonicalNetName, componentNameIdentity, isShapeKind, muxInputCount, normalizeTags, parseTermRef, transformComponentWorld; __bind(() => { ({ Circuit, canonicalNetName, componentNameIdentity, isShapeKind, muxInputCount, normalizeTags, parseTermRef, transformComponentWorld } = __require("src/core/model.js")); });
 let captureComponentTerminalPositions, captureNetTerminalPositions, componentTerminalMoves, rerouteTouchedNets, setPartValue; __bind(() => { ({ captureComponentTerminalPositions, captureNetTerminalPositions, componentTerminalMoves, rerouteTouchedNets, setPartValue } = __require("src/core/part-moves.js")); });
 let TRANSFER_FUNCTION_ROLE, isTransferFunction; __bind(() => { ({ TRANSFER_FUNCTION_ROLE, isTransferFunction } = __require("src/core/transfer-function.js")); });
 let getSymbol, symbolTypeNames; __bind(() => { ({ getSymbol, symbolTypeNames } = __require("src/core/components/index.js")); });
@@ -24707,7 +24704,7 @@ const ISSUE_HINTS = {
   'label-overlap': 'Separate the labels or adjust their alignment so their text does not overlap.',
   'wire-through-body': 'Reroute the net around the component body; only a shared MOS gate bus may use the documented exception.',
   'managed-diagonal': 'Redraw this net with F3 set to orthogonal; keep diagonal geometry for deliberately drawn diagonals.',
-  'grid-violation': 'Move or edit the object onto the 40-unit grid.',
+  'grid-violation': `Move or edit the object onto the ${GRID}-unit grid.`,
   'cross-net-overlap': 'Choose one physical net and move the other collinear span; crossings may cross transversely but must not overlap.',
   'malformed-net-label': 'Retarget the label to a drawable point on a named physical net, or convert it to a free annotation.',
 };
@@ -24839,7 +24836,7 @@ function evaluate(circuit) {
   // A size label standing in for a name hides it the same way.
   const barHidden = hiddenSupplyBarLabels(circuit);
   for (const id of replacedNameLabels(circuit)) barHidden.add(id);
-  const labels = [...circuit.labels.values()].filter((label) => !['arrow', 'box', 'line'].includes(label.kind) && !barHidden.has(label.id));
+  const labels = [...circuit.labels.values()].filter((label) => !isShapeKind(label.kind) && !barHidden.has(label.id));
   const labelComponentOverlaps = [];
   const labelOverlaps = [];
   const netLabelIssues = [];
@@ -25019,7 +25016,7 @@ function commandHelp() {
     '  clear                          - Start an empty circuit.',
     '  add <type> [refdes] [--at X Y] [--rot D] [--mirrorX] [--mirrorY] [--value V] [--inputs N]',
     '                                  types: ' + symbolTypeNames.join(' '),
-    '  move <refdes> <X> <Y>          - Move a part. The position snaps to the 40-unit grid.',
+    `  move <refdes> <X> <Y>          - Move a part. The position snaps to the ${GRID}-unit grid.`,
     '  rotate <refdes> [deg=90]       - Turn a part by a multiple of 90 degrees.',
     '  mirror <refdes> <x|y>          - Mirror a part along an axis.',
     '  value <refdes> [V] [--label beside|replace|hide] - Set the value of a passive part or a source, for example 10k or 1.5n.',
@@ -25231,7 +25228,7 @@ function commandHelp() {
     '                                   These items move with their edges when the waves change. If an edge is removed, its item waits for it.',
     '  svg [file] [--grid] [--beat N] - Show the drawing, or one beat of it, as SVG. The CLI writes it to the file. Else --json contains it.',
     '  save <file> | load <file>      - Save or load a JSON snapshot.',
-    'Flags: --json prints a machine-readable result. All coordinates are on the 40-unit grid.',
+    `Flags: --json prints a machine-readable result. All coordinates are on the ${GRID}-unit grid.`,
   ].join('\n');
 }
 
@@ -25290,7 +25287,7 @@ function dispatch(circuit, cmd, pos, flags, io) {
 
   // ---------- meta / state ----------
   if (cmd === 'help') return result(commandHelp(), null);
-  if (cmd === 'version') return result('Mosfeteer 0.1.0 (grid = 40)', null);
+  if (cmd === 'version') return result(`Mosfeteer 0.1.0 (grid = ${GRID})`, null);
   if (cmd === 'clear') {
     circuit.components.clear();
     circuit.nets.clear();
@@ -29427,6 +29424,7 @@ __exports.leastEveryFor = leastEveryFor;
 __exports.dataPlotFromText = dataPlotFromText;
 __exports.placeDataPlot = placeDataPlot;
 __exports.writePlot = writePlot;
+__exports.legendHome = legendHome;
 __exports.plotLegendStack = plotLegendStack;
 __exports.stackPlotLegend = stackPlotLegend;
 __exports.setDataPlotAxis = setDataPlotAxis;
@@ -29454,9 +29452,10 @@ let MAX_PLOT_EXTRA, MAX_PLOT_POINTS, PLOT_LEGEND_ROLE, PLOT_LEGEND_SAMPLE_ROOM, 
 let COLOR_PALETTE, colorToken; __bind(() => { ({ COLOR_PALETTE, colorToken } = __require("src/core/style.js")); });
 let MAX_DATA_TRACES, columnX, readTable, tableTraces; __bind(() => { ({ MAX_DATA_TRACES, columnX, readTable, tableTraces } = __require("src/core/csv-data.js")); });
 let remapCursorTraces; __bind(() => { ({ remapCursorTraces } = __require("src/core/plot-cursors.js")); });
+let labelsCorner, stackLabels; __bind(() => { ({ labelsCorner, stackLabels } = __require("src/core/label-column.js")); });
 let TRACE_DRAWS, expressionPoints, normalizeExpr; __bind(() => { ({ TRACE_DRAWS, expressionPoints, normalizeExpr } = __require("src/core/expression-trace.js")); });
 let ownTraceCount; __bind(() => { ({ ownTraceCount } = __require("src/core/plot-spec.js")); });
-let paneRowTops; __bind(() => { ({ paneRowTops } = __require("src/core/plot-figure.js")); });
+let FIGURE_PLOT_KINDS, paneRowTops; __bind(() => { ({ FIGURE_PLOT_KINDS, paneRowTops } = __require("src/core/plot-figure.js")); });
 let plotFontSize; __bind(() => { ({ plotFontSize } = __require("src/core/render.js")); });
 let gridSize, hasPanes, paneLayout, paneOfTrace, placeTrace, remapPaneTraces, swapPanes, traceIdCount, withPaneLayout; __bind(() => { ({ gridSize, hasPanes, paneLayout, paneOfTrace, placeTrace, remapPaneTraces, swapPanes, traceIdCount, withPaneLayout } = __require("src/core/plot-panes.js")); });
 /**
@@ -29467,6 +29466,7 @@ let gridSize, hasPanes, paneLayout, paneOfTrace, placeTrace, remapPaneTraces, sw
  * zoom, and its traces are edited here, for the commands and the plot's
  * settings window alike.
  */
+
 
 
 
@@ -29602,10 +29602,8 @@ function writePlot(circuit, target, plot, shown, { identity = null } = {}) {
     // The column is where its curves' entries are (notes may sit apart).
     const entries = circuit.plotLegend(target);
     const named = entries.slice(0, circuit.plotLegendCurves(target).length);
-    const old = (named.length ? named : entries).map((label) => label.bbox());
     const frame = target.bbox();
-    left = old.length ? Math.min(...old.map((r) => r.x)) : frame.x + frame.w;
-    top = old.length ? Math.min(...old.map((r) => r.y)) : frame.y;
+    ({ x: left, y: top } = labelsCorner(named.length ? named : entries) || { x: frame.x + frame.w, y: frame.y });
     // A column beside the plot never starts inside it, nor in black over
     // its line samples' room: one that slid there goes back beside it.
     const room = target.style.blackTraces ? PLOT_LEGEND_SAMPLE_ROOM : 0;
@@ -29644,12 +29642,10 @@ function writePlot(circuit, target, plot, shown, { identity = null } = {}) {
     box = circuit.addAnnotation('box', { x, y: top, end: { x: x + size.w * GRID, y: top + size.h * GRID }, plot, style: { lineStyle: 'solid' }, ...(figure ? { figure } : {}) });
     if (figure) settlePlaced(circuit, figure.id);
   }
-  let y = top;
+  const added = [];
   const add = (text, style, math = true) => {
     const label = circuit.addLabel({ text, math, parent: box.id, role: PLOT_LEGEND_ROLE, align: 'left', x: 0, y: 0, ...(style ? { style } : {}) });
-    const size = label.bbox();
-    label.moveTo(snap(left + size.w / 2), snap(y + size.h / 2));
-    y = label.bbox().y + label.bbox().h;
+    added.push(label);
     ids.push(label.id);
   };
   // The analysis's curves, then a simulated spectrum behind them, then the
@@ -29660,26 +29656,28 @@ function writePlot(circuit, target, plot, shown, { identity = null } = {}) {
   shown.forEach((trace, i) => { if (!front[i]?.hidden) add(`$${trace.label}$`, { color: trace.color }); });
   behind.forEach((trace) => add(`$${trace.label}$`, { color: trace.color }));
   for (const trace of box.plot.extra || []) add(trace.label || ' ', { color: trace.color }, false);
+  stackLabels(added, { x: left, y: top });
   restackRows(circuit, box);
   return { box, ids, left, top };
+}
+
+/** Where a plot's legend starts: right of its box, past the room its line
+ *  samples take when it is in black, level with its top. */
+function legendHome(box) {
+  const frame = box.bbox();
+  return { x: frame.x + frame.w + (box.style?.blackTraces ? PLOT_LEGEND_SAMPLE_ROOM : 0), y: frame.y };
 }
 
 /** A legend for `traces` beside `box`, one label under another, past the
  *  room the line samples take when it is in black. `math`: whether the labels are
  *  TeX, or how many of the first ones are. */
 function writeLegend(circuit, box, traces, at = null, { math = false } = {}) {
-  const frame = box.bbox();
-  const left = at?.x ?? frame.x + frame.w + (box.style?.blackTraces ? PLOT_LEGEND_SAMPLE_ROOM : 0);
-  let top = at?.y ?? frame.y;
   const labels = traces.map((trace, i) => {
     // A label of TeX (`math`: a sweep's) in the math font, as an analysis plot's.
     const tex = math === true || i < math;
-    const label = circuit.addLabel({ text: tex ? `$${trace.label}$` : trace.label || ' ', ...(tex ? { math: true } : {}), parent: box.id, role: PLOT_LEGEND_ROLE, align: 'left', x: 0, y: 0, style: { color: trace.color } });
-    const size = label.bbox();
-    label.moveTo(snap(left + size.w / 2), snap(top + size.h / 2));
-    top = label.bbox().y + label.bbox().h;
-    return label;
+    return circuit.addLabel({ text: tex ? `$${trace.label}$` : trace.label || ' ', ...(tex ? { math: true } : {}), parent: box.id, role: PLOT_LEGEND_ROLE, align: 'left', x: 0, y: 0, style: { color: trace.color } });
   });
+  stackLabels(labels, { ...legendHome(box), ...(at || {}) });
   return labels;
 }
 
@@ -29719,24 +29717,7 @@ function plotLegendStack(circuit, box, labels = circuit.plotLegend(box)) {
 function stackPlotLegend(circuit, box, corner = null) {
   const legend = circuit.plotLegend(box);
   if (!legend.length) return false;
-  const boxes = legend.map((label) => label.bbox());
-  const left = corner?.x ?? Math.min(...boxes.map((r) => r.x));
-  const top = corner?.y ?? Math.min(...boxes.map((r) => r.y));
-  let y = top;
-  let moved = false;
-  for (const { label, offset } of plotLegendStack(circuit, box, legend)) {
-    y = Math.max(y, top + offset);
-    const size = label.bbox();
-    const x = snap(left + size.w / 2);
-    const cy = snap(y + size.h / 2);
-    const anchor = label.anchorWorld();
-    if (anchor.x !== x || anchor.y !== cy) {
-      label.moveTo(x, cy);
-      moved = true;
-    }
-    y = label.bbox().y + label.bbox().h;
-  }
-  return moved;
+  return stackLabels(plotLegendStack(circuit, box, legend), corner || labelsCorner(legend)).moved;
 }
 
 function dataPlotOf(box) {
@@ -29857,7 +29838,7 @@ function setPlotLayout(box, layout) {
 }
 
 /** Kinds of analysis plot a file's traces can be added to (`plot.extra`). */
-const EXTRA_KINDS = new Set(['response', 'step', 'wave', 'swing', 'locus']);
+const EXTRA_KINDS = new Set([...FIGURE_PLOT_KINDS].filter((kind) => kind !== 'data'));
 
 /**
  * The traces a plot's editor changes: a data plot's own, or those added to
@@ -29960,15 +29941,10 @@ function movePlotTrace(circuit, box, from, to) {
   const entries = ownEntries(circuit, box, own);
   box.plot = normalizePlot({ ...remapPaneTraces(remapCursorTraces(box.plot, ownBase(box.plot, own), order), ownBase(box.plot, own), order), [own.key]: order.map((i) => own.traces[i]) });
   if (entries.length === count) {
-    const left = Math.min(...entries.map((l) => l.bbox().x));
-    let top = Math.min(...entries.map((l) => l.bbox().y));
+    const corner = labelsCorner(entries);
     const moved = order.map((i) => entries[i]);
     putLast(circuit, [...moved, ...legend.slice(own.offset + count)]);
-    for (const label of moved) {
-      const size = label.bbox();
-      label.moveTo(snap(left + size.w / 2), snap(top + size.h / 2));
-      top = label.bbox().y + label.bbox().h;
-    }
+    stackLabels(moved, corner);
     restackRows(circuit, box);
   }
   return true;
@@ -29994,27 +29970,14 @@ function setPlotTracesShown(circuit, box, shown) {
   const own = circuit.plotLegendCurves(box).filter((curve) => curve.trace < plot.traces.length);
   const entries = legend.slice(0, own.length);
   const rest = legend.slice(own.length);
-  const frame = box.bbox();
-  const at = legend.length
-    ? { x: Math.min(...legend.map((l) => l.bbox().x)), y: Math.min(...legend.map((l) => l.bbox().y)) }
-    : { x: frame.x + frame.w + (box.style?.blackTraces ? PLOT_LEGEND_SAMPLE_ROOM : 0), y: frame.y };
+  const at = labelsCorner(legend) || legendHome(box);
   for (const label of entries) circuit.removeLabel(label.id);
   box.plot = normalizePlot({ ...plot, traces: next });
   // In the legend's order: the curves, then the spectra behind them.
   const order = plotLegendCurves(box.plot).filter((curve) => curve.trace < next.length).map((curve) => next[curve.trace]);
-  let top = at.y;
-  for (const trace of order) {
-    const label = circuit.addLabel({ text: `$${trace.label}$`, math: true, parent: box.id, role: PLOT_LEGEND_ROLE, align: 'left', x: 0, y: 0, style: { color: trace.color } });
-    const size = label.bbox();
-    label.moveTo(snap(at.x + size.w / 2), snap(top + size.h / 2));
-    top = label.bbox().y + label.bbox().h;
-  }
+  const written = order.map((trace) => circuit.addLabel({ text: `$${trace.label}$`, math: true, parent: box.id, role: PLOT_LEGEND_ROLE, align: 'left', x: 0, y: 0, style: { color: trace.color } }));
   putLast(circuit, rest);
-  for (const label of rest) {
-    const size = label.bbox();
-    label.moveTo(snap(at.x + size.w / 2), snap(top + size.h / 2));
-    top = label.bbox().y + label.bbox().h;
-  }
+  stackLabels([...written, ...rest], at);
   restackRows(circuit, box);
   return true;
 }
@@ -30092,7 +30055,7 @@ function appendPlotTraces(circuit, box, traces, { file = '' } = {}) {
   const next = normalizePlot({ ...plot, ...(own.key === 'traces' ? { file: joinFiles(plot.file, file) } : {}), [own.key]: [...own.traces, ...added] });
   if (!next || (next[own.key] || []).length !== own.traces.length + added.length) throw new Error('a trace to add has no two points to plot');
   const legend = circuit.plotLegend(box);
-  const below = legend.length ? { x: Math.min(...legend.map((l) => l.bbox().x)), y: Math.max(...legend.map((l) => l.bbox().y + l.bbox().h)) } : null;
+  const below = legend.length ? { x: labelsCorner(legend).x, y: Math.max(...legend.map((l) => l.bbox().y + l.bbox().h)) } : null;
   box.plot = next;
   const entries = writeLegend(circuit, box, next[own.key].slice(own.traces.length), below);
   // Notes (an analysis plot's SNDR) stay after the curves' entries.
@@ -30108,7 +30071,7 @@ function appendPlotTraces(circuit, box, traces, { file = '' } = {}) {
 function replaceDataPlotTraces(circuit, box, plot, { math = false } = {}) {
   const old = dataPlotOf(box);
   const legend = circuit.plotLegend(box);
-  const at = legend.length ? { x: Math.min(...legend.map((l) => l.bbox().x)), y: Math.min(...legend.map((l) => l.bbox().y)) } : null;
+  const at = labelsCorner(legend);
   for (const label of legend) circuit.removeLabel(label.id);
   const had = hasPanes(old);
   box.plot = normalizePlot({ ...old, file: plot.file || old.file, every: plot.every, ...(plot.y ? { y: plot.y } : {}), traces: plot.traces });
@@ -30613,6 +30576,16 @@ function segmentBox(a, b, pad = 10) {
  */
 function designIndex(circuit) {
   const items = [];
+  // The labels by the part that owns them and the net they name, grouped once.
+  const owned = new Map();
+  const named = new Map();
+  for (const label of circuit.labels.values()) {
+    for (const [map, key] of [[owned, label.owner], [named, label.netId]]) {
+      if (!key) continue;
+      if (!map.has(key)) map.set(key, []);
+      map.get(key).push(label);
+    }
+  }
   for (const component of circuit.components.values()) {
     if (component.type === 'solder') continue;
     const label = circuit.labelOf(component.refdes);
@@ -30623,7 +30596,7 @@ function designIndex(circuit) {
       text: words.filter(Boolean).join(' '),
       type: component.type,
       boxes: [box(component.bboxWorld())],
-      labels: [...circuit.labels.values()].filter((l) => l.owner === component.refdes).map((l) => l.id),
+      labels: (owned.get(component.refdes) || []).map((l) => l.id),
       // The design it links to: the Atlas draws the link from this part.
       ...(component.link ? { link: component.link } : {}),
     });
@@ -30632,7 +30605,7 @@ function designIndex(circuit) {
     if (!net.name) continue;
     const boxes = [];
     for (const path of net.paths()) for (let i = 1; i < path.length; i++) boxes.push(segmentBox(path[i - 1], path[i]));
-    const labels = circuit.netLabels(net);
+    const labels = named.get(net.id) || [];
     for (const label of labels) boxes.push(box(label.inkRect()));
     items.push({ kind: 'net', id: net.id, text: net.name, boxes, labels: labels.map((label) => label.id) });
   }
@@ -31881,6 +31854,55 @@ function lineD(points) {
 
 };
 
+__modules["src/core/label-column.js"] = function (__require, __exports) {
+__exports.placeTopLeft = placeTopLeft;
+__exports.stackLabels = stackLabels;
+__exports.labelsCorner = labelsCorner;
+/**
+ * Text labels set by their top-left corner, and stacked one under another
+ * in a column: a plot's legend, a tool's table, a column the editor lines
+ * up once it has measured the text (main.js alignLabelColumn). The one
+ * place a label is set so; on the grid, as `moveTo` puts its anchor.
+ */
+
+/** Move a text label so its box's top-left corner is at `corner`. Returns
+ *  whether it moved. */
+function placeTopLeft(label, corner) {
+  const box = label.bbox();
+  const before = label.anchorWorld();
+  label.moveTo(corner.x + box.w / 2, corner.y + box.h / 2);
+  const after = label.anchorWorld();
+  return after.x !== before.x || after.y !== before.y;
+}
+
+/**
+ * Stack `entries` in a column from `corner`, each a label or `{ label,
+ * offset, shift }`: `offset` the least it starts below the corner (a plot's
+ * row of panes), `shift` how far right of the column's edge it stands.
+ * `gap` between them. Returns `{ moved, bottom }`.
+ */
+function stackLabels(entries, corner, { gap = 0 } = {}) {
+  let y = corner.y;
+  let moved = false;
+  for (const entry of entries) {
+    const { label, offset = 0, shift = 0 } = entry.label ? entry : { label: entry };
+    y = Math.max(y, corner.y + offset);
+    if (placeTopLeft(label, { x: corner.x + shift, y })) moved = true;
+    const box = label.bbox();
+    y = box.y + box.h + gap;
+  }
+  return { moved, bottom: y - gap };
+}
+
+/** The top-left corner of what `labels` (or rects) cover; null for none. */
+function labelsCorner(labels) {
+  if (!labels.length) return null;
+  const boxes = labels.map((label) => (label.bbox ? label.bbox() : label));
+  return { x: Math.min(...boxes.map((r) => r.x)), y: Math.min(...boxes.map((r) => r.y)) };
+}
+
+};
+
 __modules["src/core/label-search.js"] = function (__require, __exports) {
 __exports.findInLabels = findInLabels;
 __exports.replaceInLabels = replaceInLabels;
@@ -31921,8 +31943,8 @@ function roleOf(circuit, label) {
 /** Whether the drawing already carries the net's name: a net label, the
  * owned label of a port or rail marker on it, or an unnamed ground, supply,
  * or VCM symbol whose global rail name it is. */
-function netNameShown(circuit, net) {
-  if (circuit.netLabels(net).length || circuit.unnamedReferenceInfo(net)) return true;
+function netNameShown(circuit, net, labelled) {
+  if (labelled.has(net.id) || circuit.unnamedReferenceInfo(net)) return true;
   for (const { comp } of net.terminals) {
     const label = circuit.labelOf(comp);
     if (label?.text && canonicalNetName(label.text) === net.name) return true;
@@ -31945,8 +31967,10 @@ function searchableTexts(circuit) {
       texts.push({ key: `block:${component.refdes}`, role: 'block', text: String(component.value), refdes: component.refdes });
     }
   }
+  // The nets a net label names, found once.
+  const labelled = new Set([...circuit.labels.values()].map((label) => label.netId).filter(Boolean));
   for (const net of circuit.nets.values()) {
-    if (net.name && !netNameShown(circuit, net)) texts.push({ key: `net:${net.id}`, role: 'net', text: net.name, netId: net.id });
+    if (net.name && !netNameShown(circuit, net, labelled)) texts.push({ key: `net:${net.id}`, role: 'net', text: net.name, netId: net.id });
   }
   return texts;
 }
@@ -32558,12 +32582,14 @@ __exports.nestedSvg = nestedSvg;
 __exports.bubbleExtras = bubbleExtras;
 let GRID, snap; __bind(() => { ({ GRID, snap } = __require("src/core/grid.js")); });
 let segThroughInterior; __bind(() => { ({ segThroughInterior } = __require("src/core/router.js")); });
+let UI_FONT_FAMILY, escapeSvg; __bind(() => { ({ UI_FONT_FAMILY, escapeSvg } = __require("src/core/style.js")); });
 /**
  * Where a linked design's peek bubble goes beside the drawing: on a ring
  * outside the drawing's extent, at the angle whose connector to its part
  * reads best, framed by a box with the design's name. Pure geometry in drawing units; the editor draws it
  * (web/hierarchy.js). Bubbles never enter the document or an export.
  */
+
 
 
 
@@ -32696,13 +32722,17 @@ function segmentsRunTogether(a, b, c, d) {
 }
 
 /** How poorly a connector reads: lower is better. */
+/** What a connector along an axis costs over a diagonal one, in cells:
+ *  a bubble's connectors leave it at a slant. */
+const AXIS_COST = 40;
+
 function connectorCost(from, to, rects, segments, connectors, frames) {
   const dx = to.x - from.x;
   const dy = to.y - from.y;
   const length = Math.hypot(dx, dy);
   // 1 at 45 degrees, 0 along an axis.
   const diagonal = length ? Math.abs(Math.sin(2 * Math.atan2(dy, dx))) : 0;
-  let cost = length / GRID + 40 * (1 - diagonal);
+  let cost = length / GRID + AXIS_COST * (1 - diagonal);
   for (const r of rects) if (segThroughInterior(from, to, r)) cost += 25;
   for (const [a, b] of segments) {
     if (segmentsRunTogether(from, to, a, b)) cost += 200;
@@ -32742,7 +32772,6 @@ function captionAnchor(frame) {
 }
 
 const fmt = (value) => String(Math.round(value * 100) / 100);
-const escapeText = (text) => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 /** A bubble's connectors as one path's data: a line from each part. */
 function connectorPath(connectors) {
@@ -32772,7 +32801,7 @@ function bubbleExtras(bubbles) {
       + `<path d="${connectorPath(connectors)}" ${stroke}/>`
       + `<rect x="${fmt(frame.x)}" y="${fmt(frame.y)}" width="${fmt(frame.w)}" height="${fmt(frame.h)}" rx="${BUBBLE_RADIUS}" ${stroke}/>`
       + connectors.map(([from]) => `<circle cx="${fmt(from.x)}" cy="${fmt(from.y)}" r="${BUBBLE_DOT}" fill="${BUBBLE_COLOR}"/>`).join('')
-      + `<text x="${fmt(captionAnchor(frame).x)}" y="${fmt(captionAnchor(frame).y)}" font-family="system-ui, sans-serif" font-size="${BUBBLE_CAPTION_SIZE}" font-weight="600" fill="${BUBBLE_COLOR}">${escapeText(name)}</text>`
+      + `<text x="${fmt(captionAnchor(frame).x)}" y="${fmt(captionAnchor(frame).y)}" font-family="${UI_FONT_FAMILY}" font-size="${BUBBLE_CAPTION_SIZE}" font-weight="600" fill="${BUBBLE_COLOR}">${escapeSvg(name)}</text>`
       + nestedSvg(svg, image, box)
       + `</g>`);
   }
@@ -32788,8 +32817,8 @@ __exports.writeMathFigure = writeMathFigure;
 __exports.tableLines = tableLines;
 __exports.addTable = addTable;
 let chooseFigure, newFigureId, packed, placeFigure, settlePlaced; __bind(() => { ({ chooseFigure, newFigureId, packed, placeFigure, settlePlaced } = __require("src/core/figures.js")); });
-let snap; __bind(() => { ({ snap } = __require("src/core/grid.js")); });
 let formatTabular, parseTabular, texTableMarkdown; __bind(() => { ({ formatTabular, parseTabular, texTableMarkdown } = __require("src/core/tabular.js")); });
+let placeTopLeft; __bind(() => { ({ placeTopLeft } = __require("src/core/label-column.js")); });
 /**
  * A tool's table on the drawing: one math label, a table in TeX (`&`
  * between columns, `\hline` a rule: render.js mathTableHtml), known by its
@@ -32840,8 +32869,7 @@ function writeMathFigure(circuit, { kind, source, key = null, text, columns = nu
     label = circuit.addLabel({ text, math: true, ...(tabular ? { tabular: true } : {}), align: 'left', columns, x: 0, y: 0, figure: { id: newFigureId(circuit, kind), ...identity } });
     corner = placeFigure(circuit, kind, { size: label.bbox(), except: label.figure.id });
   }
-  const box = label.bbox();
-  label.moveTo(snap(corner.x + box.w / 2), snap(corner.y + box.h / 2));
+  placeTopLeft(label, corner);
   if (repack) settlePlaced(circuit, label.figure.id);
   return { label, updated: !!target, corner, repack };
 }
@@ -32867,8 +32895,7 @@ function addTable(circuit, { text = TABLE_TEMPLATE, at = { x: 0, y: 0 } } = {}) 
     text: source, math: true, tabular: true, align: 'left', x: 0, y: 0,
     figure: { id: newFigureId(circuit, 'table'), kind: 'table', source: 'user' },
   });
-  const box = label.bbox();
-  label.moveTo(snap(at.x + box.w / 2), snap(at.y + box.h / 2));
+  placeTopLeft(label, at);
   return label;
 }
 
@@ -32993,7 +33020,7 @@ let SOURCE_WAVEFORMS, WAVEFORM_TYPES; __bind(() => { ({ SOURCE_WAVEFORMS, WAVEFO
 let balancedCrossCoupling, steinerBranches, bodyClearanceSafe, gateBodyCrossingAllowed, segThroughInterior, smartRoute; __bind(() => { ({ balancedCrossCoupling, steinerBranches, bodyClearanceSafe, gateBodyCrossingAllowed, segThroughInterior, smartRoute } = __require("src/core/router.js")); });
 let collapseCollinear; __bind(() => { ({ collapseCollinear } = __require("src/core/wireedit.js")); });
 let busGroupName, busGroupsWithin, busWidth, isBusName, netNameParts, netNameSpelling, netNamesConnect; __bind(() => { ({ busGroupName, busGroupsWithin, busWidth, isBusName, netNameParts, netNameSpelling, netNamesConnect } = __require("src/core/bus.js")); });
-let LABEL_FONT_SIZES, TABLE_RULE_ROOM_EM, labelFontSize, strokeWidth; __bind(() => { ({ LABEL_FONT_SIZES, TABLE_RULE_ROOM_EM, labelFontSize, strokeWidth } = __require("src/core/style.js")); });
+let DEFAULT_INK, LABEL_FONT_SIZES, TABLE_RULE_ROOM_EM, labelFontSize, strokeWidth; __bind(() => { ({ DEFAULT_INK, LABEL_FONT_SIZES, TABLE_RULE_ROOM_EM, labelFontSize, strokeWidth } = __require("src/core/style.js")); });
 let cloneLiteralPath, clonePath, crossNetOverlaps, hasPositiveBranchOverlap, joinBranchEnds, junctionPoints, normalizePath, pathLength, pointOnPath, reduceBranches, samePolylineSet, splitBranchAt, splitByComponent, validateWiring, wireSegments; __bind(() => { ({ cloneLiteralPath, clonePath, crossNetOverlaps, hasPositiveBranchOverlap, joinBranchEnds, junctionPoints, normalizePath, pathLength, pointOnPath, reduceBranches, samePolylineSet, splitBranchAt, splitByComponent, validateWiring, wireSegments } = __require("src/core/wiring.js")); });
 let bentPolyline, curvedArrowGeometry, defaultArrowhead, normalizeArrowhead, polylineArrowheadStyles, polylineArrowheadValue, timingBreakGeometry; __bind(() => { ({ bentPolyline, curvedArrowGeometry, defaultArrowhead, normalizeArrowhead, polylineArrowheadStyles, polylineArrowheadValue, timingBreakGeometry } = __require("src/core/line-style.js")); });
 let SWITCH_TYPES, beatsFromJSON, beatsToJSON, renameBeatHighlightKey, renameBeatObject, carryBeatSwitchKey, isTexSource, switchGroupKey, switchKeyFor, switchState, switchesOf, complementSwitches, invertBeatSwitchKey; __bind(() => { ({ SWITCH_TYPES, beatsFromJSON, beatsToJSON, renameBeatHighlightKey, renameBeatObject, carryBeatSwitchKey, isTexSource, switchGroupKey, switchKeyFor, switchState, switchesOf, complementSwitches, invertBeatSwitchKey } = __require("src/core/beats.js")); });
@@ -33403,6 +33430,11 @@ const LABEL_ALIGN_INSET = GRID / 2;
 
 /** Padding a math label keeps on the sides its alignment does not set. */
 const MATH_LABEL_PAD = 6;
+
+/** The annotation kinds drawn as shapes (with `end`), each under the labels. */
+const SHAPE_KINDS = Object.freeze(['arrow', 'box', 'line']);
+/** Whether a label kind is a shape (SHAPE_KINDS). */
+const isShapeKind = (kind) => SHAPE_KINDS.includes(kind);
 
 /** A plot's legend labels: children of its box by this role. */
 const PLOT_LEGEND_ROLE = 'plot-legend';
@@ -34606,7 +34638,7 @@ class LabelInstance {
   constructor(circuit, opts = {}) {
     this.circuit = circuit;
     this.id = opts.id || uid();
-    this.kind = ['label', 'arrow', 'box', 'line'].includes(opts.kind) ? opts.kind : 'label';
+    this.kind = isShapeKind(opts.kind) ? opts.kind : 'label';
     this.netId = opts.netId !== undefined && opts.netId !== null && opts.netId !== '' ? String(opts.netId) : null;
     this.connectorId = opts.connectorId !== undefined && opts.connectorId !== null && opts.connectorId !== '' ? String(opts.connectorId) : null;
     this.connectorT = Number.isFinite(opts.connectorT) ? opts.connectorT : null;
@@ -34649,7 +34681,7 @@ class LabelInstance {
     this.align = LABEL_ALIGNS.includes(opts.align) ? opts.align
       : this.netId || (opts.owner && !opts.role) ? 'parent' : 'center';
     this.style = {
-      color: opts.style?.color || '#111',
+      color: opts.style?.color || DEFAULT_INK,
       lineStyle: opts.style?.lineStyle || 'solid',
       width: opts.style?.width || 'normal',
       bold: opts.style?.bold !== false,
@@ -35195,7 +35227,7 @@ class LabelInstance {
   moveTo(wx, wy) {
     wx = snap(wx);
     wy = snap(wy);
-    if (this.kind === 'arrow' || this.kind === 'box' || this.kind === 'line') {
+    if (isShapeKind(this.kind)) {
       const dx = wx - this.anchor.x;
       const dy = wy - this.anchor.y;
       this.anchor = { x: wx, y: wy };
@@ -35552,7 +35584,7 @@ class ComponentInstance {
       mirrorX: opts.mirrorX !== undefined ? !!opts.mirrorX : !!(this.def && this.def.defaultMirrorX),
       mirrorY: opts.mirrorY !== undefined ? !!opts.mirrorY : !!(this.def && this.def.defaultMirrorY),
     };
-    this.style = { color: opts.style?.color || '#111', lineStyle: opts.style?.lineStyle || 'solid', width: opts.style?.width || 'normal' };
+    this.style = { color: opts.style?.color || DEFAULT_INK, lineStyle: opts.style?.lineStyle || 'solid', width: opts.style?.width || 'normal' };
     this.drawOrder = Number.isFinite(opts.drawOrder) ? opts.drawOrder : 0;
     // A drawing-only part is drawn and checked like any other, but no
     // analysis reads it: a small-signal model placed beside its schematic.
@@ -35776,7 +35808,7 @@ class Net {
     // Preserve public wire islands; ordinary connect() nets may be pruned when
     // they no longer have an electrical anchor.
     this.style = {
-      color: opts.style?.color || '#111',
+      color: opts.style?.color || DEFAULT_INK,
       lineStyle: opts.style?.lineStyle || 'solid',
       width: opts.style?.width || 'normal',
       ...(opts.style?.arrowhead !== undefined ? { arrowhead: normalizeArrowhead(opts.style.arrowhead) } : {}),
@@ -37256,7 +37288,7 @@ class Circuit {
     return true;
   }
   addAnnotation(kind, opts = {}) {
-    if (!['arrow', 'box', 'line'].includes(kind)) throw new Error(`unknown annotation kind "${kind}"`);
+    if (!isShapeKind(kind)) throw new Error(`unknown annotation kind "${kind}"`);
     const points = ['arrow', 'line'].includes(kind) && Array.isArray(opts.points)
       ? opts.points.map((point) => ({ x: snap(point.x), y: snap(point.y) }))
       : null;
@@ -38136,7 +38168,7 @@ class Circuit {
     const labelRects = [];
     for (const l of this.labels.values()) {
       // Shape annotations are visual-only and must not influence routing.
-      if (['arrow', 'box', 'line'].includes(l.kind)) continue;
+      if (isShapeKind(l.kind)) continue;
       // The net being re-laid-out may pass through its own label. Other net
       // labels remain soft obstacles just like free annotations.
       if (l.isNetLabel() && excluded.has(l.netId)) continue;
@@ -40861,7 +40893,7 @@ class Circuit {
       sequentialVariantVersion: 2,
       opampPolarityVersion: 2,
       labelAlignVersion: 3,
-      grid: 40,
+      grid: GRID,
       components: [...this.components.values()].map((c) => c.toJSON()),
       nets: [...this.nets.values()].map((n) => n.toJSON()),
       labels: [...this.labels.values()].map((l) => l.toJSON()),
@@ -41109,6 +41141,8 @@ __exports.NET_HIGHLIGHT_COLORS = NET_HIGHLIGHT_COLORS;
 __exports.LABEL_FONT_SIZE = LABEL_FONT_SIZE;
 __exports.LABEL_ALIGN_INSET = LABEL_ALIGN_INSET;
 __exports.MATH_LABEL_PAD = MATH_LABEL_PAD;
+__exports.SHAPE_KINDS = SHAPE_KINDS;
+__exports.isShapeKind = isShapeKind;
 __exports.PLOT_LEGEND_ROLE = PLOT_LEGEND_ROLE;
 __exports.PLOT_LEGEND_SAMPLE_ROOM = PLOT_LEGEND_SAMPLE_ROOM;
 __exports.MATH_WIDTH_DRAWN = MATH_WIDTH_DRAWN;
@@ -41386,6 +41420,7 @@ let texToMathML; __bind(() => { ({ texToMathML } = __require("src/core/render.js
 let targetTable; __bind(() => { ({ targetTable } = __require("src/core/figures.js")); });
 let CITATION, FIGURE_EMBED, FIGURE_EMBED_LINE, FIGURE_REFERENCE, MENTION, PICTURE, PICTURE_LINE, citationOf, figureAnchor, figureKey, figureWord, normalizeNotes, noteAuthor, noteCitations, noteFigures, notesTableCaptions, tokenName; __bind(() => { ({ CITATION, FIGURE_EMBED, FIGURE_EMBED_LINE, FIGURE_REFERENCE, MENTION, PICTURE, PICTURE_LINE, citationOf, figureAnchor, figureKey, figureWord, normalizeNotes, noteAuthor, noteCitations, noteFigures, notesTableCaptions, tokenName } = __require("src/core/notes.js")); });
 let isTableStart, parseTabular, tableHtml; __bind(() => { ({ isTableStart, parseTabular, tableHtml } = __require("src/core/tabular.js")); });
+let escapeHtml; __bind(() => { ({ escapeHtml } = __require("src/core/style.js")); });
 /**
  * A design's notes as HTML (core/notes.js holds what they mean): a small
  * Markdown subset -- headings, paragraphs, lists and task lists, quotes,
@@ -41403,7 +41438,7 @@ let isTableStart, parseTabular, tableHtml; __bind(() => { ({ isTableStart, parse
 
 
 
-const escapeHtml = (text) => String(text).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
+
 
 /** Label markup (`V_{out}`) as HTML: subscripts and superscripts. */
 function markupHtml(text) {
@@ -42321,6 +42356,8 @@ __modules["src/core/object-clipboard.js"] = function (__require, __exports) {
 __exports.encodeObjectClipboard = encodeObjectClipboard;
 __exports.decodeObjectClipboard = decodeObjectClipboard;
 let symbolTypes; __bind(() => { ({ symbolTypes } = __require("src/core/components/index.js")); });
+let isShapeKind; __bind(() => { ({ isShapeKind } = __require("src/core/model.js")); });
+
 
 
 // Copied objects travel between editors (tabs, windows, other workspaces) as
@@ -42385,7 +42422,7 @@ function componentProblem(comp) {
 
 function labelProblem(label) {
   if (!isObject(label)) return 'a label is not an object';
-  if (!['label', 'arrow', 'box', 'line'].includes(label.kind)) return `unknown label kind ${JSON.stringify(label.kind)}`;
+  if (label.kind !== 'label' && !isShapeKind(label.kind)) return `unknown label kind ${JSON.stringify(label.kind)}`;
   if (!finite(label.x) || !finite(label.y)) return 'a label has no position';
   if (label.kind === 'label' && !text(label.text)) return 'a text label has no text';
   if (label.kind !== 'label' && !point(label.end)) return `a ${label.kind} has no end`;
@@ -43892,6 +43929,9 @@ function plotFigure(plot, { width = 480, height = 260, fontSize = 11, right } = 
   return { width, height, items, panes, pane: panes[0].pane, ranges: panes[0].ranges, toPx: panes[0].toPx };
 }
 
+/** The plot kinds plotFigure lays out; the others are Bode sketches (bode-figure.js). */
+const FIGURE_PLOT_KINDS = Object.freeze(new Set(['response', 'swing', 'step', 'wave', 'locus', 'data']));
+
 const sum = (list, n = list.length) => list.slice(0, n).reduce((a, b) => a + b, 0);
 
 /** The room over and under each of `rows` rows of panes in a box `height`
@@ -44081,6 +44121,7 @@ function drawPane(items, spec, pane, em, zoom, show) {
   return { pane, ranges: { x: view.x, y: view.y }, toPx: { x: X, y: Y } };
 }
 
+__exports.FIGURE_PLOT_KINDS = FIGURE_PLOT_KINDS;
 };
 
 __modules["src/core/plot-panes.js"] = function (__require, __exports) {
@@ -45174,9 +45215,9 @@ let sketchBounds, sketchSvg; __bind(() => { ({ sketchBounds, sketchSvg } = __req
 let weightedGraphics; __bind(() => { ({ weightedGraphics } = __require("src/core/stroke-weight.js")); });
 let ceilGrid, floorGrid, GRID; __bind(() => { ({ ceilGrid, floorGrid, GRID } = __require("src/core/grid.js")); });
 let autoRoute; __bind(() => { ({ autoRoute } = __require("src/core/router.js")); });
-let TABLE_RULE_ROOM_EM, escapeSvg, fontAttrs, labelFontSize, resolveColor, roleWidth, strokeAttrs, strokeWidth, styleAttrs, themeInkSvg; __bind(() => { ({ TABLE_RULE_ROOM_EM, escapeSvg, fontAttrs, labelFontSize, resolveColor, roleWidth, strokeAttrs, strokeWidth, styleAttrs, themeInkSvg } = __require("src/core/style.js")); });
+let DEFAULT_INK, GRID_INK, MATH_FONT_FAMILY, MONO_FONT_FAMILY, TABLE_RULE_ROOM_EM, TEXT_FONT_FAMILY, UI_FONT_FAMILY, escapeSvg, fontAttrs, labelFontSize, resolveColor, roleWidth, strokeAttrs, strokeWidth, styleAttrs, themeInkSvg; __bind(() => { ({ DEFAULT_INK, GRID_INK, MATH_FONT_FAMILY, MONO_FONT_FAMILY, TABLE_RULE_ROOM_EM, TEXT_FONT_FAMILY, UI_FONT_FAMILY, escapeSvg, fontAttrs, labelFontSize, resolveColor, roleWidth, strokeAttrs, strokeWidth, styleAttrs, themeInkSvg } = __require("src/core/style.js")); });
 let GREEK_LOWER, GREEK_UPPER, TEX_SPACE_WIDTHS, TEX_SYMBOLS, plainTexText, plotTextMarkup, texToLabelMarkup; __bind(() => { ({ GREEK_LOWER, GREEK_UPPER, TEX_SPACE_WIDTHS, TEX_SYMBOLS, plainTexText, plotTextMarkup, texToLabelMarkup } = __require("src/core/tex-markup.js")); });
-let INTERFACE_PIN_TYPES, LABEL_ALIGN_INSET, LABEL_FONT_SIZE, LabelInstance, MATH_LABEL_PAD, PLOT_LEGEND_ROLE, PLOT_LEGEND_SAMPLE_ROOM, hasInlineMath, inlineMathTex, plotLegendCurves, isReferenceMarker, parseLabelRuns, referenceMarkerInfo, stripMathDelimiters; __bind(() => { ({ INTERFACE_PIN_TYPES, LABEL_ALIGN_INSET, LABEL_FONT_SIZE, LabelInstance, MATH_LABEL_PAD, PLOT_LEGEND_ROLE, PLOT_LEGEND_SAMPLE_ROOM, hasInlineMath, inlineMathTex, plotLegendCurves, isReferenceMarker, parseLabelRuns, referenceMarkerInfo, stripMathDelimiters } = __require("src/core/model.js")); });
+let INTERFACE_PIN_TYPES, LABEL_ALIGN_INSET, LABEL_FONT_SIZE, MATH_LABEL_PAD, PLOT_LEGEND_ROLE, PLOT_LEGEND_SAMPLE_ROOM, LabelInstance, hasInlineMath, inlineMathTex, isReferenceMarker, isShapeKind, parseLabelRuns, plotLegendCurves, referenceMarkerInfo, stripMathDelimiters; __bind(() => { ({ INTERFACE_PIN_TYPES, LABEL_ALIGN_INSET, LABEL_FONT_SIZE, MATH_LABEL_PAD, PLOT_LEGEND_ROLE, PLOT_LEGEND_SAMPLE_ROOM, LabelInstance, hasInlineMath, inlineMathTex, isReferenceMarker, isShapeKind, parseLabelRuns, plotLegendCurves, referenceMarkerInfo, stripMathDelimiters } = __require("src/core/model.js")); });
 let TIMING_ARROWHEAD, arrowheadEnds, bentArrowheads, curvedArrowGeometry, defaultArrowhead, polylineArrowheads; __bind(() => { ({ TIMING_ARROWHEAD, arrowheadEnds, bentArrowheads, curvedArrowGeometry, defaultArrowhead, polylineArrowheads } = __require("src/core/line-style.js")); });
 let hiddenSupplyBarLabels, supplyBars; __bind(() => { ({ hiddenSupplyBarLabels, supplyBars } = __require("src/core/supply-bars.js")); });
 let VALUE_TYPES, replacedNameLabels; __bind(() => { ({ VALUE_TYPES, replacedNameLabels } = __require("src/core/part-value.js")); });
@@ -45186,7 +45227,7 @@ let BUS_COUNT_SIZE, busCountLabels, busMarkD, busTerminalMarks, busWidth; __bind
 let TRANSFER_FUNCTION_TYPES; __bind(() => { ({ TRANSFER_FUNCTION_TYPES } = __require("src/core/transfer-function.js")); });
 let normalizePageGuide, pageGuideFrame; __bind(() => { ({ normalizePageGuide, pageGuideFrame } = __require("src/core/page-guide.js")); });
 let bodeFigure; __bind(() => { ({ bodeFigure } = __require("src/core/bode-figure.js")); });
-let plotFigure; __bind(() => { ({ plotFigure } = __require("src/core/plot-figure.js")); });
+let FIGURE_PLOT_KINDS, plotFigure; __bind(() => { ({ FIGURE_PLOT_KINDS, plotFigure } = __require("src/core/plot-figure.js")); });
 let gridSize, hasPanes, paneLayout; __bind(() => { ({ gridSize, hasPanes, paneLayout } = __require("src/core/plot-panes.js")); });
 let cursorLayout; __bind(() => { ({ cursorLayout } = __require("src/core/plot-cursors.js")); });
 let mathItalic, mathRuns; __bind(() => { ({ mathItalic, mathRuns } = __require("src/core/math-text.js")); });
@@ -45351,13 +45392,13 @@ function graphicsToSvg(g, textTransform = '', objectStyle = null) {
       return `<rect x="${fmt(g.x)}" y="${fmt(g.y)}" width="${fmt(g.w)}" height="${fmt(g.h)}" fill="#fff" ${stroke}/>`;
     case 'polygon':
       if (g.fill === 'foreground') {
-        return `<polygon points="${polygonPoints(g)}" fill="${escapeSvg(resolveColor(objectStyle?.color || '#111'))}" stroke="none"/>`;
+        return `<polygon points="${polygonPoints(g)}" fill="${escapeSvg(resolveColor(objectStyle?.color || DEFAULT_INK))}" stroke="none"/>`;
       }
       return `<polygon points="${polygonPoints(g)}" fill="${escapeSvg(resolveColor(g.fill || 'none'))}" ${stroke}/>`;
     case 'text':
-      return `<text x="${fmt(g.x)}" y="${fmt(g.y)}" text-anchor="${g.anchor || 'middle'}" font-family="sans-serif" ${fontAttrs(g.font || 'label')} stroke="none"${g.keepUpright ? ` transform="${textTransform}"` : ''}>${escapeSvg(g.text)}</text>`;
+      return `<text x="${fmt(g.x)}" y="${fmt(g.y)}" text-anchor="${g.anchor || 'middle'}" font-family="${TEXT_FONT_FAMILY}" ${fontAttrs(g.font || 'label')} stroke="none"${g.keepUpright ? ` transform="${textTransform}"` : ''}>${escapeSvg(g.text)}</text>`;
     case 'dot':
-      return `<circle cx="${fmt(g.cx)}" cy="${fmt(g.cy)}" r="${fmt(g.r)}" fill="${escapeSvg(resolveColor(objectStyle?.color || g.fill || '#111'))}" stroke="none"/>`;
+      return `<circle cx="${fmt(g.cx)}" cy="${fmt(g.cy)}" r="${fmt(g.r)}" fill="${escapeSvg(resolveColor(objectStyle?.color || g.fill || DEFAULT_INK))}" stroke="none"/>`;
     default:
       return '';
   }
@@ -45380,10 +45421,10 @@ function drawnBusCounts(circuit) {
   return out;
 }
 
-function symbolTextSvg(g, t, color = '#111') {
+function symbolTextSvg(g, t, color = DEFAULT_INK) {
   const p = applyTransform(t, g.x, g.y);
   const font = fontAttrs(g.font || 'label').replace(/fill="[^"]+"/, `fill="${escapeSvg(resolveColor(color))}"`);
-  const attrs = `x="${fmt(p.x)}" y="${fmt(p.y)}" dominant-baseline="middle" text-anchor="${g.anchor || 'middle'}" font-family="sans-serif" ${font} stroke="none"`;
+  const attrs = `x="${fmt(p.x)}" y="${fmt(p.y)}" dominant-baseline="middle" text-anchor="${g.anchor || 'middle'}" font-family="${TEXT_FONT_FAMILY}" ${font} stroke="none"`;
   const lines = String(g.text ?? '').split('\n');
   if (lines.length === 1) return `<text ${attrs}>${escapeSvg(lines[0])}</text>`;
   const lineHeight = g.font === 'label' ? LABEL_FONT_SIZE : 16;
@@ -45393,14 +45434,14 @@ function symbolTextSvg(g, t, color = '#111') {
 }
 
 function textEl(x, y, text, anchor, size, fill) {
-  return `<text x="${fmt(x)}" y="${fmt(y)}" text-anchor="${anchor || 'middle'}" font-family="sans-serif" font-size="${size || 12}" fill="${escapeSvg(resolveColor(fill || '#111'))}" stroke="none">${escapeSvg(text)}</text>`;
+  return `<text x="${fmt(x)}" y="${fmt(y)}" text-anchor="${anchor || 'middle'}" font-family="${TEXT_FONT_FAMILY}" font-size="${size || 12}" fill="${escapeSvg(resolveColor(fill || DEFAULT_INK))}" stroke="none">${escapeSvg(text)}</text>`;
 }
 
 // Label-object text with one of the style.js font kinds ("instance" | "label").
 // Runs with `sub`/`super` render as tspans (baseline-shift + smaller size) so
 // instance labels like M1 render as M with a subscript 1, keeping the text's
 // alignment/anchor untouched (alignment is handled by the parent <text>).
-function labelTextEl(x, y, runs, anchor, kind, color = '#111', width = 'normal', textStyle = {}) {
+function labelTextEl(x, y, runs, anchor, kind, color = DEFAULT_INK, width = 'normal', textStyle = {}) {
   let font = fontAttrs(kind)
     .replace(/fill="[^"]+"/, `fill="${escapeSvg(resolveColor(color))}"`)
     .replace(/font-size="[^"]+"/, `font-size="${labelFontSize(width)}"`)
@@ -45409,7 +45450,7 @@ function labelTextEl(x, y, runs, anchor, kind, color = '#111', width = 'normal',
   // Spaces that line text up (an indent, a truth table's columns) are kept,
   // as the editor shows them; SVG would otherwise fold each run into one.
   const spaced = runs.some((run) => /^ | {2}|\t|\n /.test(run.text));
-  const attrs = `x="${fmt(x)}" y="${fmt(y)}" text-anchor="${anchor}" font-family="${textStyle.mono ? MONO_FONT_FAMILY : 'sans-serif'}" ${font} stroke="none"${spaced ? ' xml:space="preserve" style="white-space:pre"' : ''}`;
+  const attrs = `x="${fmt(x)}" y="${fmt(y)}" text-anchor="${anchor}" font-family="${textStyle.mono ? MONO_FONT_FAMILY : TEXT_FONT_FAMILY}" ${font} stroke="none"${spaced ? ' xml:space="preserve" style="white-space:pre"' : ''}`;
   if (runs.length === 1 && !runs[0].sub && !runs[0].super && !runs[0].text.includes('\n')) {
     return `<text ${attrs}>${escapeSvg(runs[0].text)}</text>`;
   }
@@ -45452,7 +45493,6 @@ const LABEL_SUPER_RISE_EM = 0.38;
 
 /** A label's monospace face (style.mono): columns line up, for truth
  *  tables and pin lists. */
-const MONO_FONT_FAMILY = "'DejaVu Sans Mono','Menlo','Consolas','Liberation Mono',monospace";
 
 /** The solid grays a beat draws with: what it dims, and (in the editor) what
  * it hides -- ink at about 30% and 12% over white paper. The editor and the
@@ -45472,7 +45512,6 @@ const MATH_RULE_EM = 0.09;
  *  band's); a rule lies between two bands, in the middle of its own room
  *  (style.js TABLE_RULE_ROOM_EM). */
 const TABLE_BAND_EM = 1.75;
-const MATH_FONT_FAMILY = "'Latin Modern Math','Computer Modern','CMU Serif','STIX Two Math','Cambria Math','DejaVu Serif',serif";
 
 function mathMlAtom(value, kind = 'mi', attrs = '') {
   return `<${kind}${attrs ? ` ${attrs}` : ''}>${escapeSvg(value)}</${kind}>`;
@@ -45935,12 +45974,12 @@ function tabularHtml(label) {
 
 function mathLabelSvg(label, opacity = '', ink = null) {
   const box = label.bbox();
-  const color = ink || resolveColor(label.style?.color || '#111');
+  const color = ink || resolveColor(label.style?.color || DEFAULT_INK);
   // Keep the default ink theme-aware.  Math labels live in an XHTML
   // foreignObject, so the SVG attribute recoloring rules used by ordinary
   // <text> labels do not reach their inline `color` declaration.  Explicit
   // user colors remain literal and therefore are not changed by dark mode.
-  const colorCss = color.toLowerCase() === '#111' ? 'var(--svg-ink, #111)' : color;
+  const colorCss = color.toLowerCase() === DEFAULT_INK ? `var(--svg-ink, ${DEFAULT_INK})` : color;
   const fontSize = labelFontSize(label.style?.width);
   // A table sits in the middle of its box (its edges' rounding shared).
   const align = label.tabular ? 'center' : label.textAlign();
@@ -45970,9 +46009,9 @@ function mathLabelSvg(label, opacity = '', ink = null) {
 
 /** Text with $math$ set as a math label sets it (mathLabelSvg), centered
  *  in `box` ({ x, y, w, h }) on the math axis: a block's caption. */
-function captionMathSvg(text, box, color = '#111', width = 'normal') {
+function captionMathSvg(text, box, color = DEFAULT_INK, width = 'normal') {
   const ink = resolveColor(color);
-  const colorCss = ['#111', '#333'].includes(ink.toLowerCase()) ? 'var(--svg-ink, #111)' : ink;
+  const colorCss = [DEFAULT_INK, '#333'].includes(ink.toLowerCase()) ? `var(--svg-ink, ${DEFAULT_INK})` : ink;
   const rows = String(text).split(/\r?\n/);
   const look = `color:${escapeSvg(colorCss)};font-family:${MATH_FONT_FAMILY};font-size:${labelFontSize(width)}px;line-height:1.2;font-weight:normal;-webkit-text-stroke:${MATH_LABEL_STROKE} currentColor;pointer-events:none;box-sizing:border-box;overflow:visible;white-space:nowrap;`;
   // One line sits on the math axis (the middle of + and = and of a fraction's
@@ -45993,7 +46032,7 @@ function polylineD(points) {
 }
 
 function arrowheadsSvg(heads, color, opacity = '') {
-  return heads.map((head) => `<polygon points="${pt(head.tip.x, head.tip.y)} ${pt(head.left.x, head.left.y)} ${pt(head.right.x, head.right.y)}" fill="${escapeSvg(resolveColor(color || '#111'))}" stroke="none"${opacity}/>`).join('');
+  return heads.map((head) => `<polygon points="${pt(head.tip.x, head.tip.y)} ${pt(head.left.x, head.left.y)} ${pt(head.right.x, head.right.y)}" fill="${escapeSvg(resolveColor(color || DEFAULT_INK))}" stroke="none"${opacity}/>`).join('');
 }
 
 function styledPolylineSvg(points, style, base, fallback = 'none', opacity = '', head = {}) {
@@ -46099,7 +46138,7 @@ function legendInBlack(label, circuit) {
 /** A plot's text size (world units) in a box `height` tall: it scales with
  *  the box, within label sizes. */
 function plotFontSize(plot, height) {
-  const response = ['response', 'swing', 'step', 'wave', 'locus', 'data'].includes(plot.kind);
+  const response = FIGURE_PLOT_KINDS.has(plot.kind);
   // Rows of panes (plot-panes.js) share the height.
   const rows = hasPanes(plot) ? gridSize(paneLayout(plot)).rows : 1;
   return Math.max(18, Math.min(38, height / rows / (response ? 10 : plot.phase ? 11 : 8)));
@@ -46116,7 +46155,7 @@ function plotAnnotationSvg(label, opacity = '') {
   const x = Math.min(a.x, b.x); const y = Math.min(a.y, b.y);
   const w = Math.abs(b.x - a.x); const h = Math.abs(b.y - a.y);
   const plot = label.plot;
-  const response = ['response', 'swing', 'step', 'wave', 'locus', 'data'].includes(plot.kind);
+  const response = FIGURE_PLOT_KINDS.has(plot.kind);
   // A report draws a plot's text at its legend's size (`textSize`, never saved).
   const fontSize = label.textSize || plotFontSize(plot, h);
   // Its pane ends half a cell inside the box: a legend beside the box has
@@ -46128,7 +46167,7 @@ function plotAnnotationSvg(label, opacity = '') {
   const figure = response
     ? plotFigure(plot, { width: w, height: h, fontSize, right })
     : bodeFigure(plot, { width: w, height: h, phase: plot.phase, numbers: false, corners: plot.corners, quantity: plot.quantity, fontSize });
-  const color = escapeSvg(resolveColor(label.style?.color || '#111'));
+  const color = escapeSvg(resolveColor(label.style?.color || DEFAULT_INK));
   const stroke = (role, ink = color) => {
     const part = PLOT_STROKES[role] || PLOT_STROKES.axis;
     return `stroke="${ink}" stroke-width="${part.width}" fill="none"${part.dash ? ` stroke-dasharray="${part.dash}"` : ''}${part.opacity ? ` stroke-opacity="${part.opacity}"` : ''}`;
@@ -46223,7 +46262,7 @@ function partsTableSvg(label, opacity = '') {
   const layout = label.syncTableBox();
   const { x, y } = label.anchor;
   const fontSize = labelFontSize(label.style?.width);
-  const color = escapeSvg(resolveColor(label.style?.color || '#111'));
+  const color = escapeSvg(resolveColor(label.style?.color || DEFAULT_INK));
   // Each letter italic, digits and signs upright, as TeX sets M_{1}.
   const letters = (text, math) => escapeSvg(math ? [...text].map(mathItalic).join('') : text);
   const runsSvg = (runs, math) => runs.map((run) => (run.sub || run.super
@@ -46288,7 +46327,7 @@ function busWaveSvg(label, opacity = '') {
   };
   const stroke = styleAttrs({ ...label.style, lineStyle: 'solid' }, 'annotation').replace(/stroke-linejoin="[^"]*"/, 'stroke-linejoin="round"');
   const baseline = (top + bottom) / 2 + 0.35 * labelFontSize(label.style?.width);
-  const words = texts.map(([x, text]) => labelTextEl(x0 + x, baseline, parseLabelRuns(texToLabelMarkup(text)), 'middle', 'label', label.style?.color || '#111', label.style?.width || 'normal', { bold: false, italic: false }));
+  const words = texts.map(([x, text]) => labelTextEl(x0 + x, baseline, parseLabelRuns(texToLabelMarkup(text)), 'middle', 'label', label.style?.color || DEFAULT_INK, label.style?.width || 'normal', { bold: false, italic: false }));
   return `<g class="timing-bus"${opacity}><path d="${line(top)} ${line(bottom)}" fill="none" ${stroke}/>${words.join('')}</g>`;
 }
 
@@ -46325,7 +46364,7 @@ function componentShapeSvg(c, def = c.def) {
     ? `<rect x="${fmt(-size.w / 2)}" y="${fmt(-size.h / 2)}" width="${fmt(size.w)}" height="${fmt(size.h)}" fill="#fff" ${styleAttrs(c.style, 'emph')}/>`
     : [...weightedGraphics(def.graphics, c.style?.width).filter((g) => g.kind !== 'text'), ...waveformGraphics(c)].map((g) => graphicsToSvg(g, '', c.style)).join('');
   // A sized body's text is its own (a block's caption, a transfer function's math label).
-  const text = size ? '' : def.graphics.filter((g) => g.kind === 'text').map((g) => symbolTextSvg(g, t, c.style?.color || '#111')).join('');
+  const text = size ? '' : def.graphics.filter((g) => g.kind === 'text').map((g) => symbolTextSvg(g, t, c.style?.color || DEFAULT_INK)).join('');
   return `<g transform="${transformToSvg(t)}">${body}</g>${text}`;
 }
 
@@ -46337,7 +46376,7 @@ function labelShapeSvg(label) {
   if (['box', 'arrow', 'line'].includes(label.kind)) return shapeAnnotationSvg(label);
   if (label.math) return null;
   const t = label.textPos();
-  return labelTextEl(t.x, t.y, label.runs(), t.anchor, label.owner ? 'instance' : 'label', resolveColor(label.style?.color || '#111'), label.style?.width, label.style);
+  return labelTextEl(t.x, t.y, label.runs(), t.anchor, label.owner ? 'instance' : 'label', resolveColor(label.style?.color || DEFAULT_INK), label.style?.width, label.style);
 }
 
 /**
@@ -46371,7 +46410,7 @@ function viewportGridPath(vp) {
 }
 
 function viewportGridSvg(vp) {
-  return `<path class="grid-line" d="${viewportGridPath(vp)}" fill="none" stroke="#e9e9e9" stroke-width="1"/>`;
+  return `<path class="grid-line" d="${viewportGridPath(vp)}" fill="none" stroke="${GRID_INK}" stroke-width="1"/>`;
 }
 
 /**
@@ -46468,7 +46507,7 @@ function svgString(circuit, opts = {}) {
   // Extents to draw (in world units). With a viewport the window is the exact
   // view (so free panning never rescales the drawing); without one, the view
   // auto-fits the circuit contents (exports / PNG).
-  const pad = o.padding ?? (o.grid && !vp ? 0 : 40);
+  const pad = o.padding ?? (o.grid && !vp ? 0 : GRID);
   const lo = o.grid ? floorGrid : Math.floor;
   const hi = o.grid ? ceilGrid : Math.ceil;
   let x0 = vp ? vp.x : lo(b.x) - pad;
@@ -46499,10 +46538,10 @@ function svgString(circuit, opts = {}) {
       parts.push(viewportGridSvg(vp));
     } else {
       for (let x = ceilGrid(x0); x <= x1; x += GRID) {
-        parts.push(`<line class="grid-line" x1="${fmt(x)}" y1="${fmt(y0)}" x2="${fmt(x)}" y2="${fmt(y1)}" stroke="#e9e9e9" stroke-width="1"/>`);
+        parts.push(`<line class="grid-line" x1="${fmt(x)}" y1="${fmt(y0)}" x2="${fmt(x)}" y2="${fmt(y1)}" stroke="${GRID_INK}" stroke-width="1"/>`);
       }
       for (let y = y0; y <= y1; y += GRID) {
-        parts.push(`<line class="grid-line" x1="${fmt(x0)}" y1="${fmt(y)}" x2="${fmt(x1)}" y2="${fmt(y)}" stroke="#e9e9e9" stroke-width="1"/>`);
+        parts.push(`<line class="grid-line" x1="${fmt(x0)}" y1="${fmt(y)}" x2="${fmt(x1)}" y2="${fmt(y)}" stroke="${GRID_INK}" stroke-width="1"/>`);
       }
     }
   }
@@ -46559,25 +46598,32 @@ function svgString(circuit, opts = {}) {
   // these together prevents annotation text from floating above the other
   // default layers when a box or arrow has a caption.
   const annotationShapes = labels
-    .filter((label) => ['arrow', 'box', 'line'].includes(label.kind))
+    .filter((label) => isShapeKind(label.kind))
     .sort((a, b) => byDrawOrder(a, b, (x, y) => x.id.localeCompare(y.id)));
+  // Each shape's labels, in drawing order, grouped once.
+  const childrenOf = new Map();
+  for (const label of labels) {
+    if (!label.parent) continue;
+    if (!childrenOf.has(label.parent)) childrenOf.set(label.parent, []);
+    childrenOf.get(label.parent).push(label);
+  }
   for (const label of annotationShapes) {
     if (label.id === o.editingLabel) continue;
     const opacity = shapeOpacity(label.id);
     parts.push(`<g${opacity} data-label-id="${escapeSvg(label.id)}" role="button" tabindex="0" aria-label="${escapeSvg(`${label.kind} annotation ${label.text || label.id}`)}">${shapeAnnotationSvg(label, '')}</g>`);
     if (label.kind !== 'line') {
       const mid = label.textAnchor || { x: (label.anchor.x + label.end.x) / 2, y: (label.anchor.y + label.end.y) / 2 };
-      parts.push(`<g${opacity}>${labelTextEl(mid.x, mid.y, label.runs(), 'middle', 'label', resolveColor(label.style?.color || '#111'), label.style?.width)}</g>`);
+      parts.push(`<g${opacity}>${labelTextEl(mid.x, mid.y, label.runs(), 'middle', 'label', resolveColor(label.style?.color || DEFAULT_INK), label.style?.width)}</g>`);
     }
-    for (const child of labels.filter((candidate) => candidate.parent === label.id)) {
+    for (const child of childrenOf.get(label.id) || []) {
       if (child.id === o.editingLabel) continue;
       const childOpacity = ghostLabels.has(label.id) ? GHOST : shapeOpacity(child.id);
       const t = child.textPos();
       // A black-and-white plot's legend takes the plot's ink.
-      const ink = legendInBlack(child, circuit) ? resolveColor(label.style?.color || '#111') : null;
+      const ink = legendInBlack(child, circuit) ? resolveColor(label.style?.color || DEFAULT_INK) : null;
       const childVisual = child.math
         ? mathLabelSvg(child, '', ink)
-        : labelTextEl(t.x, t.y, child.runs(), t.anchor, 'label', ink || resolveColor(child.style?.color || '#111'), child.style?.width, child.style);
+        : labelTextEl(t.x, t.y, child.runs(), t.anchor, 'label', ink || resolveColor(child.style?.color || DEFAULT_INK), child.style?.width, child.style);
       parts.push(`<g${childOpacity} data-label-id="${escapeSvg(child.id)}" role="button" tabindex="0" aria-label="${escapeSvg(`Annotation label ${child.text}`)}">${childVisual}</g>`);
     }
   }
@@ -46704,10 +46750,10 @@ function svgString(circuit, opts = {}) {
       }
       // Its bit count beside each slash, when shown, as small label text.
       const font = fontAttrs('label')
-        .replace(/fill="[^"]+"/, `fill="${escapeSvg(resolveColor(netStyle?.color || '#111'))}"`)
+        .replace(/fill="[^"]+"/, `fill="${escapeSvg(resolveColor(netStyle?.color || DEFAULT_INK))}"`)
         .replace(/font-size="[^"]+"/, `font-size="${BUS_COUNT_SIZE}"`);
       for (const count of busCountLabels(net, marks)) {
-        parts.push(`<text class="bus-count" x="${fmt(count.x)}" y="${fmt(count.y)}" text-anchor="middle" dominant-baseline="central" font-family="sans-serif" ${font} stroke="none"${opacity} data-bus-count="${escapeSvg(`${net.id}|${count.key}`)}">${escapeSvg(count.text)}</text>`);
+        parts.push(`<text class="bus-count" x="${fmt(count.x)}" y="${fmt(count.y)}" text-anchor="middle" dominant-baseline="central" font-family="${TEXT_FONT_FAMILY}" ${font} stroke="none"${opacity} data-bus-count="${escapeSvg(`${net.id}|${count.key}`)}">${escapeSvg(count.text)}</text>`);
       }
     }
   }
@@ -46747,7 +46793,7 @@ function svgString(circuit, opts = {}) {
       }
     }
     out.push('</g></g>');
-    for (const g of textGraphics) out.push(opacity ? `<g${opacity}>${symbolTextSvg(g, t, compStyle(c)?.color || '#111')}</g>` : symbolTextSvg(g, t, compStyle(c)?.color || '#111'));
+    for (const g of textGraphics) out.push(opacity ? `<g${opacity}>${symbolTextSvg(g, t, compStyle(c)?.color || DEFAULT_INK)}</g>` : symbolTextSvg(g, t, compStyle(c)?.color || DEFAULT_INK));
     if (o.includeBBox) {
       const r = c.bboxWorld();
       out.push(`<rect x="${fmt(r.x)}" y="${fmt(r.y)}" width="${fmt(r.w)}" height="${fmt(r.h)}" fill="none" stroke="#0a8" stroke-dasharray="4 4" stroke-width="1"/>`);
@@ -46762,7 +46808,7 @@ function svgString(circuit, opts = {}) {
     const from = circuit.components.get(bar.refs[0]);
     const ghost = bar.refs.some((ref) => ghostRefs.has(ref)) ? GHOST : '';
     const r = bar.rect;
-    parts.push(`<rect class="supply-bar-join" x="${fmt(r.x)}" y="${fmt(r.y)}" width="${fmt(r.w)}" height="${fmt(r.h)}" fill="${escapeSvg(resolveColor(compStyle(from)?.color || '#111'))}" stroke="none" pointer-events="none"${ghost}/>`);
+    parts.push(`<rect class="supply-bar-join" x="${fmt(r.x)}" y="${fmt(r.y)}" width="${fmt(r.w)}" height="${fmt(r.h)}" fill="${escapeSvg(resolveColor(compStyle(from)?.color || DEFAULT_INK))}" stroke="none" pointer-events="none"${ghost}/>`);
   }
 
   // Junction dots are placed by the routing algorithm as actual `solder`
@@ -46786,7 +46832,7 @@ function svgString(circuit, opts = {}) {
   if (o.terminals) {
     for (const c of comps) {
       for (const { x, y } of c.worldTerminals()) {
-        parts.push(`<circle cx="${fmt(x)}" cy="${fmt(y)}" r="3" fill="#111"/>`);
+        parts.push(`<circle cx="${fmt(x)}" cy="${fmt(y)}" r="3" fill="${DEFAULT_INK}"/>`);
       }
     }
   }
@@ -46804,7 +46850,7 @@ function svgString(circuit, opts = {}) {
       // Uniform component-id font (bold+italic, INSTANCE_FONT) across all symbols,
       // matching the dedicated instance labels used by transistors (e.g. nmos).
       parts.push(
-        `<text x="${fmt(p.x)}" y="${fmt(p.y)}" text-anchor="${def.refPos.anchor || 'middle'}" font-family="sans-serif" ${fontAttrs('instance')} stroke="none"${opacity}>${escapeSvg(c.refdes)}</text>`,
+        `<text x="${fmt(p.x)}" y="${fmt(p.y)}" text-anchor="${def.refPos.anchor || 'middle'}" font-family="${TEXT_FONT_FAMILY}" ${fontAttrs('instance')} stroke="none"${opacity}>${escapeSvg(c.refdes)}</text>`,
       );
     }
     const hasOwnedMarkerLabel = isReferenceMarker(c) && labelOwners.has(c.refdes);
@@ -46812,7 +46858,7 @@ function svgString(circuit, opts = {}) {
     // passive's or source's shows only as its value label (part-value.js).
     // A block's caption with $math$ is set as math, as a label is, in its body.
     if (c.type === 'block' && (isTexSource(String(c.value ?? '')) || hasInlineMath(String(c.value ?? '')))) {
-      const math = `<g${opacity} pointer-events="none">${captionMathSvg(String(c.value), c.bboxWorld(), c.style?.color || '#111')}</g>`;
+      const math = `<g${opacity} pointer-events="none">${captionMathSvg(String(c.value), c.bboxWorld(), c.style?.color || DEFAULT_INK)}</g>`;
       if (Array.isArray(o.mathSink)) o.mathSink.push(math);
       else parts.push(math);
     } else if (def.textPos && c.value !== undefined && c.value !== '' && !hasOwnedMarkerLabel && !switchState(c) && !VALUE_TYPES.has(c.type)) {
@@ -46845,7 +46891,7 @@ function svgString(circuit, opts = {}) {
     const roleName = label.owner ? `Instance label ${label.text}` : label.netId ? `Net label ${label.text}` : `Annotation ${label.text}`;
     const labelVisual = label.math
       ? mathLabelSvg(label, '', labelInk(label.id))
-      : labelTextEl(t.x, t.y, label.runs(), t.anchor, label.owner ? 'instance' : 'label', resolveColor(labelHighlight(label) || label.style?.color || '#111'), label.style?.width, label.style);
+      : labelTextEl(t.x, t.y, label.runs(), t.anchor, label.owner ? 'instance' : 'label', resolveColor(labelHighlight(label) || label.style?.color || DEFAULT_INK), label.style?.width, label.style);
     const group = label.selectable === false
       ? `<g${opacity} pointer-events="none">${labelVisual}</g>`
       : `<g${opacity} data-label-id="${escapeSvg(label.id)}" role="button" tabindex="0" aria-label="${escapeSvg(roleName)}">${labelVisual}</g>`;
@@ -47055,7 +47101,7 @@ function editorOverlay(circuit, opts = {}) {
     const r = target.rect;
     parts.push(`<g class="tutorial-target" pointer-events="none">`
       + `<rect x="${fmt(r.x)}" y="${fmt(r.y)}" width="${fmt(r.w)}" height="${fmt(r.h)}" rx="8" fill="#16a34a" fill-opacity="0.06" stroke="#16a34a" stroke-width="2" stroke-dasharray="8 6" vector-effect="non-scaling-stroke"/>`
-      + `<text x="${fmt(r.x + r.w / 2)}" y="${fmt(r.y - 12)}" text-anchor="middle" fill="#16a34a" font-size="22" font-family="system-ui, sans-serif">${escapeSvg(target.caption)}</text>`
+      + `<text x="${fmt(r.x + r.w / 2)}" y="${fmt(r.y - 12)}" text-anchor="middle" fill="#16a34a" font-size="22" font-family="${UI_FONT_FAMILY}">${escapeSvg(target.caption)}</text>`
       + '</g>');
   }
 
@@ -47084,12 +47130,12 @@ function editorOverlay(circuit, opts = {}) {
       parts.push(`<g class="page-guide-overflow" pointer-events="none">`
         + strips.map(([a, b]) => `<rect x="${fmt(a)}" y="${fmt(top)}" width="${fmt(b - a)}" height="${fmt(bottom - top)}" fill="#dc2626" fill-opacity="0.07"/>`).join('')
         + (edges ? `<path class="page-guide-target" d="${edges}" fill="none" stroke="#6b7a90" stroke-width="1.5" stroke-dasharray="10 6" stroke-opacity="0.9" vector-effect="non-scaling-stroke"/>` : '')
-        + strips.map(([a, b]) => `<text x="${fmt((a + b) / 2)}" y="${fmt(Math.max(top + size * 3.4, above - size * 0.8))}" text-anchor="middle" fill="#dc2626" font-size="${fmt(size)}" font-family="system-ui, sans-serif">−${trim} cells</text>`).join('')
+        + strips.map(([a, b]) => `<text x="${fmt((a + b) / 2)}" y="${fmt(Math.max(top + size * 3.4, above - size * 0.8))}" text-anchor="middle" fill="#dc2626" font-size="${fmt(size)}" font-family="${UI_FONT_FAMILY}">−${trim} cells</text>`).join('')
         + '</g>');
     }
     parts.push(`<g class="page-guide" pointer-events="none">`
       + `<path d="M ${fmt(left)} ${fmt(top)} V ${fmt(bottom)} M ${fmt(right)} ${fmt(top)} V ${fmt(bottom)}" fill="none" stroke="${ink}" stroke-width="1.5" stroke-dasharray="10 6" stroke-opacity="0.75" vector-effect="non-scaling-stroke"/>`
-      + `<text x="${fmt(Math.max(left, v.x) + size * 0.6)}" y="${fmt(top + size * 1.8)}" fill="${ink}" fill-opacity="0.85" font-size="${fmt(size)}" font-family="system-ui, sans-serif">${escapeSvg(note)}</text>`
+      + `<text x="${fmt(Math.max(left, v.x) + size * 0.6)}" y="${fmt(top + size * 1.8)}" fill="${ink}" fill-opacity="0.85" font-size="${fmt(size)}" font-family="${UI_FONT_FAMILY}">${escapeSvg(note)}</text>`
       + '</g>');
   }
 
@@ -47178,8 +47224,8 @@ function editorOverlay(circuit, opts = {}) {
         ? `M ${fmt(a.x)} ${fmt(base)} H ${fmt(b.x)} M ${fmt(a.x)} ${fmt(base - tick)} V ${fmt(base + tick)} M ${fmt(b.x)} ${fmt(base - tick)} V ${fmt(base + tick)}`
         : `M ${fmt(base)} ${fmt(a.y)} V ${fmt(b.y)} M ${fmt(base - tick)} ${fmt(a.y)} H ${fmt(base + tick)} M ${fmt(base - tick)} ${fmt(b.y)} H ${fmt(base + tick)}`);
       const label = (a, b) => (axis === 'x'
-        ? `<text x="${fmt((a.x + b.x) / 2)}" y="${fmt(base - GRID / 3)}" fill="${color}" stroke="none" text-anchor="middle" font-size="24" font-family="system-ui, sans-serif">${guide.cells} cells</text>`
-        : `<text x="${fmt(base - GRID / 3)}" y="${fmt((a.y + b.y) / 2 + 8)}" fill="${color}" stroke="none" text-anchor="end" font-size="24" font-family="system-ui, sans-serif">${guide.cells} cells</text>`);
+        ? `<text x="${fmt((a.x + b.x) / 2)}" y="${fmt(base - GRID / 3)}" fill="${color}" stroke="none" text-anchor="middle" font-size="24" font-family="${UI_FONT_FAMILY}">${guide.cells} cells</text>`
+        : `<text x="${fmt(base - GRID / 3)}" y="${fmt((a.y + b.y) / 2 + 8)}" fill="${color}" stroke="none" text-anchor="end" font-size="24" font-family="${UI_FONT_FAMILY}">${guide.cells} cells</text>`);
       for (let i = 0; i + 1 < guide.points.length; i += 1) {
         const a = guide.points[i];
         const b = guide.points[i + 1];
@@ -47193,8 +47239,8 @@ function editorOverlay(circuit, opts = {}) {
           ? `M ${fmt(at.x)} ${fmt(at.y)} V ${fmt(base)} M ${fmt(from.x)} ${fmt(halfBase)} H ${fmt(at.x)}`
           : `M ${fmt(at.x)} ${fmt(at.y)} H ${fmt(base)} M ${fmt(halfBase)} ${fmt(from.y)} V ${fmt(at.y)}`;
         const text = axis === 'x'
-          ? `<text x="${fmt((from.x + at.x) / 2)}" y="${fmt(halfBase + 20)}" fill="${color}" stroke="none" text-anchor="middle" font-size="20" font-family="system-ui, sans-serif">${cells} cells</text>`
-          : `<text x="${fmt(halfBase + 20)}" y="${fmt((from.y + at.y) / 2 + 7)}" fill="${color}" stroke="none" text-anchor="start" font-size="20" font-family="system-ui, sans-serif">${cells} cells</text>`;
+          ? `<text x="${fmt((from.x + at.x) / 2)}" y="${fmt(halfBase + 20)}" fill="${color}" stroke="none" text-anchor="middle" font-size="20" font-family="${UI_FONT_FAMILY}">${cells} cells</text>`
+          : `<text x="${fmt(halfBase + 20)}" y="${fmt((from.y + at.y) / 2 + 7)}" fill="${color}" stroke="none" text-anchor="start" font-size="20" font-family="${UI_FONT_FAMILY}">${cells} cells</text>`;
         parts.push(`<g class="placement-halfway-reference" stroke="${color}" stroke-opacity="0.4" stroke-width="1.25"><path d="${reference}"/></g>${text}`);
       }
       parts.push(guide.points.map((p) => dot(p, guide.exact, color)).join(''));
@@ -47450,8 +47496,8 @@ function editorOverlay(circuit, opts = {}) {
         ? `M ${fmt(a.x)} ${fmt(base)} H ${fmt(c.x)} M ${fmt(a.x)} ${fmt(base - tick)} V ${fmt(base + tick)} M ${fmt(c.x)} ${fmt(base - tick)} V ${fmt(base + tick)}`
         : `M ${fmt(base)} ${fmt(a.y)} V ${fmt(c.y)} M ${fmt(base - tick)} ${fmt(a.y)} H ${fmt(base + tick)} M ${fmt(base - tick)} ${fmt(c.y)} H ${fmt(base + tick)}`);
       const label = (a, c) => (axis === 'x'
-        ? `<text x="${fmt((a.x + c.x) / 2)}" y="${fmt(base + GRID * 0.8)}" fill="#0ea5e9" stroke="none" text-anchor="middle" font-size="24" font-family="system-ui, sans-serif">${text}</text>`
-        : `<text x="${fmt(base + GRID / 3)}" y="${fmt((a.y + c.y) / 2 + 8)}" fill="#0ea5e9" stroke="none" text-anchor="start" font-size="24" font-family="system-ui, sans-serif">${text}</text>`);
+        ? `<text x="${fmt((a.x + c.x) / 2)}" y="${fmt(base + GRID * 0.8)}" fill="#0ea5e9" stroke="none" text-anchor="middle" font-size="24" font-family="${UI_FONT_FAMILY}">${text}</text>`
+        : `<text x="${fmt(base + GRID / 3)}" y="${fmt((a.y + c.y) / 2 + 8)}" fill="#0ea5e9" stroke="none" text-anchor="start" font-size="24" font-family="${UI_FONT_FAMILY}">${text}</text>`);
       const at = (p) => ({ x: axis === 'x' ? p.x : base, y: axis === 'x' ? base : p.y });
       parts.push(`<g class="symmetry-offset" pointer-events="none" fill="none" stroke="#0ea5e9" stroke-width="2" vector-effect="non-scaling-stroke">` +
         `<path d="${[twin, pin, from].map(leader).join(' ')}" stroke-opacity="0.4" stroke-dasharray="4 4"/>` +
@@ -47629,6 +47675,7 @@ let partsTableBlocks; __bind(() => { ({ partsTableBlocks } = __require("src/core
 let texToMathML; __bind(() => { ({ texToMathML } = __require("src/core/render.js")); });
 let parseTabular, tableHtml; __bind(() => { ({ parseTabular, tableHtml } = __require("src/core/tabular.js")); });
 let breakTex, estimateTexWidth; __bind(() => { ({ breakTex, estimateTexWidth } = __require("src/core/tex-break.js")); });
+let escapeHtml; __bind(() => { ({ escapeHtml } = __require("src/core/style.js")); });
 /**
  * A table figure as a report sets it (`figureTable`, figures.js): an HTML
  * table in the report's own type, never a picture. A math table's cells
@@ -47644,7 +47691,7 @@ let breakTex, estimateTexWidth; __bind(() => { ({ breakTex, estimateTexWidth } =
 
 
 
-const escapeHtml = (text) => String(text).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
+
 
 const ALIGN = { l: 'left', c: 'center', r: 'right' };
 
@@ -47769,7 +47816,7 @@ __exports.reportPageTargets = reportPageTargets;
 __exports.reportWithPages = reportWithPages;
 __exports.notesOutline = notesOutline;
 let LABEL_FONT_SIZE, pictureName; __bind(() => { ({ LABEL_FONT_SIZE, pictureName } = __require("src/core/model.js")); });
-let labelFontSize; __bind(() => { ({ labelFontSize } = __require("src/core/style.js")); });
+let DEFAULT_INK, MATH_FONT_FAMILY, REPORT_FONT_FAMILY, REPORT_MONO_FAMILY, escapeHtml, labelFontSize; __bind(() => { ({ DEFAULT_INK, MATH_FONT_FAMILY, REPORT_FONT_FAMILY, REPORT_MONO_FAMILY, escapeHtml, labelFontSize } = __require("src/core/style.js")); });
 let tableFigureHtml; __bind(() => { ({ tableFigureHtml } = __require("src/core/report-tables.js")); });
 let listFigures, targetTable; __bind(() => { ({ listFigures, targetTable } = __require("src/core/figures.js")); });
 let plotSpec; __bind(() => { ({ plotSpec } = __require("src/core/plot-spec.js")); });
@@ -47836,7 +47883,6 @@ const FIGURE_HEIGHT_SHARE = 0.85;
 /** The report's text size, in pt (reportCss). */
 const REPORT_TEXT_PT = 10.5;
 
-const escapeHtml = (text) => String(text).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
 const pt = (value) => `${Math.round(value * 100) / 100}pt`;
 
 /** What a figure of the report can show: `[{ name, kind, detail, ... }]`. */
@@ -48312,15 +48358,15 @@ function reportCss(page) {
   // after the first, bold numbered sections. The page's own margin boxes
   // -- empty but the page number -- keep a print dialog's date, title, and
   // address out of the margins.
-  const serif = '"Latin Modern Roman", "LM Roman 10", "CMU Serif", "Computer Modern Serif", Georgia, "Times New Roman", serif';
+  const serif = REPORT_FONT_FAMILY;
   return `
 @page {
   size: A4; margin: ${pt(PAGE.marginPt)} ${pt(page.sidePt)};
   @top-left { content: ''; } @top-center { content: ''; } @top-right { content: ''; }
   @bottom-left { content: ''; } @bottom-right { content: ''; }
-  @bottom-center { content: counter(page); font: 10pt ${serif}; color: #111; }
+  @bottom-center { content: counter(page); font: 10pt ${serif}; color: ${DEFAULT_INK}; }
 }
-html { color: #111; background: #fff; font: 10.5pt/1.3 ${serif}; }
+html { color: ${DEFAULT_INK}; background: #fff; font: 10.5pt/1.3 ${serif}; }
 body { max-width: ${pt(page.textWidthPt)}; margin: 0 auto; hyphens: auto; font-kerning: normal; }
 @media screen { body { padding: 36pt 16pt; } }
 h1, h2, h3, h4, h5, h6 { line-height: 1.25; break-after: avoid; page-break-after: avoid; }
@@ -48348,13 +48394,13 @@ li > ul, li > ol { margin: 0; }
 .note-check { display: inline-block; width: 0.7em; height: 0.7em; margin-right: 0.4em; border: 0.6pt solid #333; vertical-align: -0.05em; }
 .note-task.done .note-check { background: #333; }
 blockquote { margin-left: 2em; margin-right: 2em; padding: 0; }
-code { font: 0.92em "Latin Modern Mono", ui-monospace, Menlo, Consolas, monospace; }
+code { font: 0.92em ${REPORT_MONO_FAMILY}; }
 pre { padding: 0; white-space: pre-wrap; break-inside: avoid; }
-table { border-collapse: collapse; break-inside: avoid; margin: 10pt auto; border-top: 0.8pt solid #111; border-bottom: 0.8pt solid #111; }
+table { border-collapse: collapse; break-inside: avoid; margin: 10pt auto; border-top: 0.8pt solid ${DEFAULT_INK}; border-bottom: 0.8pt solid ${DEFAULT_INK}; }
 th, td { padding: 2pt 8pt; text-align: left; vertical-align: top; }
-thead th { border-bottom: 0.5pt solid #111; }
-hr { border: 0; border-top: 0.5pt solid #111; margin: 12pt 0; }
-math { font-family: "Latin Modern Math", "STIX Two Math", "Cambria Math", serif; }
+thead th { border-bottom: 0.5pt solid ${DEFAULT_INK}; }
+hr { border: 0; border-top: 0.5pt solid ${DEFAULT_INK}; margin: 12pt 0; }
+math { font-family: ${MATH_FONT_FAMILY}; }
 .note-display-math { text-align: center; }
 a { color: #1d4e89; text-decoration: none; }
 @media print { a { color: inherit; } }
@@ -48393,10 +48439,10 @@ figcaption { width: fit-content; max-width: 100%; margin: 6pt auto 0; font-size:
 .report-table td, .report-table th { white-space: nowrap; vertical-align: baseline; }
 /* Fractions full size, as TeX's align and array set them in a display. */
 .report-table math { math-style: normal; }
-tr.rule-above > * { border-top: 0.5pt solid #111; }
+tr.rule-above > * { border-top: 0.5pt solid ${DEFAULT_INK}; }
 .report-table.equations td { padding: 3pt 8pt; }
 .report-table.parts td:first-child { padding-right: 14pt; }
-.report-table tr.parts-head > * { border-bottom: 0.5pt solid #111; }
+.report-table tr.parts-head > * { border-bottom: 0.5pt solid ${DEFAULT_INK}; }
 .figure-number { font-weight: bold; }
 figure.missing p { margin: 0 auto; padding: 18pt; border: 1pt dashed #b42318; color: #b42318; text-align: center; }
 `;
@@ -49465,7 +49511,7 @@ function clearanceScore(pts, env) {
  *  length, so among routes with as few bends the router takes a short
  *  detour for two cells of room -- wires do not hug the blocks they pass --
  *  but not a long one. Schematic parts keep their one cell. */
-const ROOM_COST = 3 * 40;
+const ROOM_COST = 3 * GRID;
 function roomScore(pts, env) {
   let n = 0;
   for (let i = 2; i < pts.length - 1; i++) {
@@ -50293,7 +50339,7 @@ __exports.resolveCopySelection = resolveCopySelection;
 __exports.netLabelPasteKind = netLabelPasteKind;
 __exports.partialVertexPicks = partialVertexPicks;
 __exports.selectAllNetIds = selectAllNetIds;
-let canonicalNetName, extractWireFragments; __bind(() => { ({ canonicalNetName, extractWireFragments } = __require("src/core/model.js")); });
+let canonicalNetName, extractWireFragments, isShapeKind; __bind(() => { ({ canonicalNetName, extractWireFragments, isShapeKind } = __require("src/core/model.js")); });
 let pointOnPath; __bind(() => { ({ pointOnPath } = __require("src/core/wiring.js")); });
 
 
@@ -50319,7 +50365,7 @@ function resolveCopySelection(circuit, { refs = [], labels = [], netIds = [], wi
   const comps = [...copy.refs].map((ref) => circuit.components.get(ref)).filter(Boolean);
   const compRefs = new Set(comps.map((comp) => comp.refdes));
   const labelIds = new Set(copy.labels.map((label) => label.id));
-  const parentIds = new Set(copy.labels.filter((label) => ['arrow', 'box', 'line'].includes(label.kind)).map((label) => label.id));
+  const parentIds = new Set(copy.labels.filter((label) => isShapeKind(label.kind)).map((label) => label.id));
   const freeLabels = [...circuit.labels.values()].filter((label) => !label.owner &&
     (labelIds.has(label.id) || (!label.isNetLabel?.() && parentIds.has(label.parent))));
   const wires = new Map();
@@ -51379,7 +51425,14 @@ const STROKES = {
   supply: { width: 7.2, cap: 'butt', join: 'miter' },
 };
 
+/** The drawing's ink: every stroke and text without a color of its own,
+ *  the report's text and rules (style.css --svg-ink, test/single-source.test.js). */
 const DEFAULT_INK = '#111';
+/** The drawing's grid lines (style.css --grid). */
+const GRID_INK = '#e9e9e9';
+/** The colors of an exported dark drawing, as style.css html.dark sets the
+ *  editor's (--paper, --svg-ink, --grid, --svg-dim). */
+const DARK_EXPORT = Object.freeze({ paper: '#161618', ink: '#e8e8ec', grid: '#2b2b30', dim: '#55555a' });
 
 /** Named semantic colors. Values are intentionally mutable so a theme can
  * update a token and already-loaded drawings immediately pick it up. */
@@ -51459,6 +51512,25 @@ function setColorToken(token, value) {
   return value;
 }
 
+// ----- fonts: every face and stack the drawing, the report, and the exports name -----
+
+/** The math font's name (fonts/latinmodern-math.woff2). */
+const MATH_FONT_NAME = 'Latin Modern Math';
+/** Math text: the math font, then its look-alikes. */
+const MATH_FONT_FAMILY = `'${MATH_FONT_NAME}','Computer Modern','CMU Serif','STIX Two Math','Cambria Math','DejaVu Serif',serif`;
+/** A label's text. */
+const TEXT_FONT_FAMILY = 'sans-serif';
+/** A label in a monospace face. */
+const MONO_FONT_FAMILY = "'DejaVu Sans Mono','Menlo','Consolas','Liberation Mono',monospace";
+/** The editor's own marks on the drawing (hints, measures, captions): the system's face. */
+const UI_FONT_FAMILY = "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
+/** The report's text font's name (fonts/lmroman10-*.woff2). */
+const REPORT_FONT_NAME = 'Latin Modern Roman';
+/** The report's code. */
+const REPORT_MONO_FAMILY = '"Latin Modern Mono", ui-monospace, Menlo, Consolas, monospace';
+/** The report's text: its font, then LaTeX's look-alikes. */
+const REPORT_FONT_FAMILY = `"${REPORT_FONT_NAME}", "LM Roman 10", "CMU Serif", "Computer Modern Serif", Georgia, "Times New Roman", serif`;
+
 const SVG_SPECIAL = /[&<>"']/;
 const SVG_ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' };
 
@@ -51468,6 +51540,9 @@ function escapeSvg(value) {
   const text = String(value);
   return SVG_SPECIAL.test(text) ? text.replace(/[&<>"']/g, (ch) => SVG_ESCAPES[ch]) : text;
 }
+
+/** The same escape for HTML text and attributes (the notes, a report). */
+const escapeHtml = escapeSvg;
 
 function strokeParts(styleName, miterLimit, color = DEFAULT_INK, width) {
   const s = STROKES[styleName] || STROKES.line;
@@ -51531,7 +51606,19 @@ function styleAttrs(style = {}, base = 'symbol', miterLimit) {
  *  the math tables' (render.js mathTableHtml). */
 const TABLE_RULE_ROOM_EM = 0.4;
 
+__exports.DEFAULT_INK = DEFAULT_INK;
+__exports.GRID_INK = GRID_INK;
+__exports.DARK_EXPORT = DARK_EXPORT;
 __exports.COLOR_PALETTE = COLOR_PALETTE;
+__exports.MATH_FONT_NAME = MATH_FONT_NAME;
+__exports.MATH_FONT_FAMILY = MATH_FONT_FAMILY;
+__exports.TEXT_FONT_FAMILY = TEXT_FONT_FAMILY;
+__exports.MONO_FONT_FAMILY = MONO_FONT_FAMILY;
+__exports.UI_FONT_FAMILY = UI_FONT_FAMILY;
+__exports.REPORT_FONT_NAME = REPORT_FONT_NAME;
+__exports.REPORT_MONO_FAMILY = REPORT_MONO_FAMILY;
+__exports.REPORT_FONT_FAMILY = REPORT_FONT_FAMILY;
+__exports.escapeHtml = escapeHtml;
 __exports.roleWidth = roleWidth;
 __exports.LABEL_FONT_SIZES = LABEL_FONT_SIZES;
 __exports.labelFontSize = labelFontSize;
@@ -53178,6 +53265,7 @@ let applyTransform, rectsOverlap; __bind(() => { ({ applyTransform, rectsOverlap
 let segThroughInterior; __bind(() => { ({ segThroughInterior } = __require("src/core/router.js")); });
 let hiddenSupplyBarLabels; __bind(() => { ({ hiddenSupplyBarLabels } = __require("src/core/supply-bars.js")); });
 let replacedNameLabels; __bind(() => { ({ replacedNameLabels } = __require("src/core/part-value.js")); });
+let isShapeKind; __bind(() => { ({ isShapeKind } = __require("src/core/model.js")); });
 /**
  * Tidying: the safe repairs Design Check can offer for an issue, and the same
  * repairs applied to a selection (tidySelection). A net is re-laid out fresh
@@ -53193,13 +53281,13 @@ let replacedNameLabels; __bind(() => { ({ replacedNameLabels } = __require("src/
 
 
 
-const SHAPES = new Set(['arrow', 'box', 'line']);
+
 
 /** Labels whose text can collide: not shapes, not hidden bar or name labels. */
 function textLabels(circuit) {
   const hidden = hiddenSupplyBarLabels(circuit);
   for (const id of replacedNameLabels(circuit)) hidden.add(id);
-  return [...circuit.labels.values()].filter((label) => !SHAPES.has(label.kind) && !hidden.has(label.id));
+  return [...circuit.labels.values()].filter((label) => !isShapeKind(label.kind) && !hidden.has(label.id));
 }
 
 /** 0: clear; 1: only crosses a wire; 2: on a part's strokes or another label. */
@@ -53267,7 +53355,7 @@ function labelCandidates(circuit, label, reach) {
  * moved; a label already clear stays put.
  */
 function placeLabelClear(circuit, label, { reach = null } = {}) {
-  if (!label || SHAPES.has(label.kind) || label.role || label.parent) return false;
+  if (!label || isShapeKind(label.kind) || label.role || label.parent) return false;
   const others = textLabels(circuit);
   const start = labelCrowding(circuit, label, others);
   if (start === 0) return false;
@@ -61938,6 +62026,7 @@ __exports.RIM_SWEEP_MS = RIM_SWEEP_MS;
 __modules["src/web/atlas-paint-2d.js"] = function (__require, __exports) {
 __exports.createCanvasDesk = createCanvasDesk;
 let textMeasure; __bind(() => { ({ textMeasure } = __require("src/web/gpu.js")); });
+let UI_FONT_FAMILY; __bind(() => { ({ UI_FONT_FAMILY } = __require("src/core/style.js")); });
 /**
  * The Atlas desk on a 2D canvas: the same drawing operations as the WebGL2
  * painter (atlas-paint-gpu.js), for a browser without a usable GPU.
@@ -61945,7 +62034,7 @@ let textMeasure; __bind(() => { ({ textMeasure } = __require("src/web/gpu.js"));
 
 
 
-const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+
 
 /** A CSS color at `alpha` (a hex color; anything else as it is). */
 function withAlpha(color, alpha) {
@@ -61959,7 +62048,7 @@ function withAlpha(color, alpha) {
 function createCanvasDesk(canvas) {
   const ctx = canvas.getContext('2d');
   const images = new Map();
-  const measured = textMeasure((weight, px) => `${weight} ${px}px ${FONT}`);
+  const measured = textMeasure((weight, px) => `${weight} ${px}px ${UI_FONT_FAMILY}`);
   let pane = { w: 1, h: 1, dpr: 1 };
 
   const roundRect = ({ x, y, w, h }, radius) => {
@@ -62086,7 +62175,7 @@ function createCanvasDesk(canvas) {
     text({ text, weight, size, color, alpha = 1, x, y, baseline = 'top' }) {
       ctx.save();
       ctx.globalAlpha = alpha;
-      ctx.font = `${weight} ${size}px ${FONT}`;
+      ctx.font = `${weight} ${size}px ${UI_FONT_FAMILY}`;
       ctx.fillStyle = color;
       ctx.textBaseline = baseline;
       ctx.fillText(text, x, y);
@@ -62156,6 +62245,7 @@ let DITHER, QUAD_VERTEX, ROUNDED_BOX, createQuad, createShapes, linkProgram, pre
 let CUTOFF, RADIUS, glyphAtlas; __bind(() => { ({ CUTOFF, RADIUS, glyphAtlas } = __require("src/web/atlas-glyphs.js")); });
 let INK_FLOATS, MITER_LIMIT; __bind(() => { ({ INK_FLOATS, MITER_LIMIT } = __require("src/web/atlas-ink.js")); });
 let GLYPH_FLOATS; __bind(() => { ({ GLYPH_FLOATS } = __require("src/web/atlas-text.js")); });
+let UI_FONT_FAMILY; __bind(() => { ({ UI_FONT_FAMILY } = __require("src/core/style.js")); });
 /**
  * The Atlas desk in WebGL2: the same drawing operations as the 2D painter
  * (atlas-paint-2d.js). Each design is a mipmapped texture, which zooms
@@ -62168,7 +62258,7 @@ let GLYPH_FLOATS; __bind(() => { ({ GLYPH_FLOATS } = __require("src/web/atlas-te
 
 
 
-const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+
 /** Pixels of design images uploaded in one frame: the rest wait, so a burst
  *  of arrivals costs no frames. */
 const UPLOAD_BYTES_PER_FRAME = 12 * 1024 * 1024;
@@ -62641,7 +62731,7 @@ function createGpuDesk(canvas, gl) {
     shapes.invalidate();
   }
 
-  const fontOf = (weight, px) => `${weight} ${px}px ${FONT}`;
+  const fontOf = (weight, px) => `${weight} ${px}px ${UI_FONT_FAMILY}`;
   const measured = textMeasure(fontOf);
 
   /** One line of text as a texture, kept until it has gone unused the longest. */
@@ -62998,7 +63088,7 @@ __modules["src/web/atlas-sheet.js"] = function (__require, __exports) {
 __exports.atlasSheetSvg = atlasSheetSvg;
 __exports.sheetCaption = sheetCaption;
 let GRID; __bind(() => { ({ GRID } = __require("src/core/grid.js")); });
-let escapeSvg; __bind(() => { ({ escapeSvg } = __require("src/core/style.js")); });
+let DEFAULT_INK, GRID_INK, UI_FONT_FAMILY, escapeSvg; __bind(() => { ({ DEFAULT_INK, GRID_INK, UI_FONT_FAMILY, escapeSvg } = __require("src/core/style.js")); });
 let ATLAS_CAPTION, ATLAS_GAP; __bind(() => { ({ ATLAS_CAPTION, ATLAS_GAP } = __require("src/web/atlas-layout.js")); });
 let nestedSvg; __bind(() => { ({ nestedSvg } = __require("src/core/link-bubble.js")); });
 /**
@@ -63065,13 +63155,13 @@ function atlasSheetSvg(items, { grid = false } = {}) {
     const lines = [];
     for (let x = x0; x <= x1; x += GRID) lines.push(`M ${x} ${y0} V ${y1}`);
     for (let y = y0; y <= y1; y += GRID) lines.push(`M ${x0} ${y} H ${x1}`);
-    parts.push(`<path class="grid-line" d="${lines.join(' ')}" fill="none" stroke="#e9e9e9" stroke-width="1"/>`);
+    parts.push(`<path class="grid-line" d="${lines.join(' ')}" fill="none" stroke="${GRID_INK}" stroke-width="1"/>`);
   }
   for (const item of items) {
     parts.push(nestedSvg(item.svg, item, item.box));
     if (item.caption) {
       const text = fitCaption(item.caption, item.w + ATLAS_GAP * 0.8);
-      parts.push(`<text x="${fmt(item.x)}" y="${fmt(item.y + item.h + CAPTION_SIZE * 0.6)}" dominant-baseline="hanging" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="${fmt(CAPTION_SIZE)}" font-weight="500" fill="var(--text, #111)" fill-opacity="0.6">${escapeSvg(text)}</text>`);
+      parts.push(`<text x="${fmt(item.x)}" y="${fmt(item.y + item.h + CAPTION_SIZE * 0.6)}" dominant-baseline="hanging" font-family="${UI_FONT_FAMILY}" font-size="${fmt(CAPTION_SIZE)}" font-weight="500" fill="var(--text, ${DEFAULT_INK})" fill-opacity="0.6">${escapeSvg(text)}</text>`);
     }
   }
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${fmt(w * scale)}" height="${fmt(h * scale)}" viewBox="${fmt(x0)} ${fmt(y0)} ${fmt(w)} ${fmt(h)}">\n${parts.join('\n')}\n</svg>`;
@@ -63091,6 +63181,7 @@ __exports.mathItalic = mathItalic;
 __exports.layoutText = layoutText;
 __exports.withRules = withRules;
 let BUTT, INK, INK_FLOATS, SEGMENT, createTags, parseColor; __bind(() => { ({ BUTT, INK, INK_FLOATS, SEGMENT, createTags, parseColor } = __require("src/web/atlas-ink.js")); });
+let TEXT_FONT_FAMILY; __bind(() => { ({ TEXT_FONT_FAMILY } = __require("src/core/style.js")); });
 /**
  * A design's text as the Atlas desk draws it on the GPU: laid out once by
  * the browser (SVG text and the math in foreignObject alike), then read
@@ -63104,6 +63195,7 @@ let BUTT, INK, INK_FLOATS, SEGMENT, createTags, parseColor; __bind(() => { ({ BU
  * stroke, half its width), its place in the atlas, its premultiplied color,
  * and what it belongs to (the drawing's tags, atlas-ink.js).
  */
+
 
 
 
@@ -63138,7 +63230,7 @@ function hostEl() {
   return host;
 }
 
-const fontOf = (style) => ({ style: style.fontStyle || 'normal', weight: style.fontWeight || '400', family: style.fontFamily || 'sans-serif' });
+const fontOf = (style) => ({ style: style.fontStyle || 'normal', weight: style.fontWeight || '400', family: style.fontFamily || TEXT_FONT_FAMILY });
 
 /**
  * Lay out `svg` (a design's text drawing) and read its glyphs from `atlas`.
@@ -63450,7 +63542,7 @@ let wheelIntent, lerpView; __bind(() => { ({ wheelIntent, lerpView } = __require
 let easeInOut, easeOut, easeSpring; __bind(() => { ({ easeInOut, easeOut, easeSpring } = __require("src/web/easing.js")); });
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
 let addDocumentFiles, allowFolderAccess, renameDesign, chooseWorkspaceFolder, hasUnsavedChanges, onDocumentListChange, openDocumentDialog, persistence, openDocumentPath, requestDocumentAction, saveCircuit, startNewDocument, deleteDocuments; __bind(() => { ({ addDocumentFiles, allowFolderAccess, renameDesign, chooseWorkspaceFolder, hasUnsavedChanges, onDocumentListChange, openDocumentDialog, persistence, openDocumentPath, requestDocumentAction, saveCircuit, startNewDocument, deleteDocuments } = __require("src/web/document-session.js")); });
-let fittedView, holdViewMoving; __bind(() => { ({ fittedView, holdViewMoving } = __require("src/web/canvas-view.js")); });
+let fittedView, holdViewMoving, maxViewW; __bind(() => { ({ fittedView, holdViewMoving, maxViewW } = __require("src/web/canvas-view.js")); });
 let closeToolbarMenu, scheduleToolbarFit, toggleTheme, toolbarMenus; __bind(() => { ({ closeToolbarMenu, scheduleToolbarFit, toggleTheme, toolbarMenus } = __require("src/web/toolbar-ui.js")); });
 let logLine; __bind(() => { ({ logLine } = __require("src/web/status-bar-ui.js")); });
 let canvasEl; __bind(() => { ({ canvasEl } = __require("src/web/elements.js")); });
@@ -63472,6 +63564,7 @@ let INK_FLOATS, parseColor, svgInk; __bind(() => { ({ INK_FLOATS, parseColor, sv
 let GLYPH_FLOATS, layoutText, withRules; __bind(() => { ({ GLYPH_FLOATS, layoutText, withRules } = __require("src/web/atlas-text.js")); });
 let glyphAtlas; __bind(() => { ({ glyphAtlas } = __require("src/web/atlas-glyphs.js")); });
 let createCanvasDesk; __bind(() => { ({ createCanvasDesk } = __require("src/web/atlas-paint-2d.js")); });
+let GRID_INK, MATH_FONT_NAME; __bind(() => { ({ GRID_INK, MATH_FONT_NAME } = __require("src/core/style.js")); });
 /**
  * The Atlas view: every design in the workspace laid out at its real
  * size on one zoomable desk. It is a viewing mode, not a file picker -- no
@@ -63484,6 +63577,7 @@ let createCanvasDesk; __bind(() => { ({ createCanvasDesk } = __require("src/web/
  * leaving fly a design between the editor, at the screen, and its place on
  * the desk behind it (drawFlight).
  */
+
 
 
 
@@ -63702,7 +63796,7 @@ function worldToScreen(rect) {
 function clampView(view) {
   const pane = paneSize();
   const minW = pane.w / ZOOM_IN_PX_PER_UNIT;
-  const maxW = Math.max(40 * 1000, (state.bounds.w + state.bounds.h) * 4);
+  const maxW = Math.max(maxViewW(), (state.bounds.w + state.bounds.h) * 4);
   const w = Math.min(Math.max(view.w, minW), maxW);
   const f = w / view.w;
   const cx = view.x + view.w / 2;
@@ -63982,8 +64076,8 @@ const INK_READ_MS_PER_FRAME = 8;
 let inkStamp = 0;
 let inkReadSpent = 0;
 
-const MATH_FONT = "16px 'Latin Modern Math'";
-const usesMathFont = (svg) => svg.includes('schematic-math-label') || svg.includes('Latin Modern Math');
+const MATH_FONT = `16px '${MATH_FONT_NAME}'`;
+const usesMathFont = (svg) => svg.includes('schematic-math-label') || svg.includes(MATH_FONT_NAME);
 let mathFontLoading = null;
 
 /** Whether the math font has loaded; if not, it is asked for, and the desk
@@ -64348,7 +64442,7 @@ function colors() {
   const read = (name, fallback) => style.getPropertyValue(name).trim() || fallback;
   return {
     paper: read('--paper', '#fff'),
-    grid: read('--grid', '#e9e9e9'),
+    grid: read('--grid', GRID_INK),
     faint: read('--svg-faint', '#7a7d85'),
     text: read('--text', '#17181c'),
     dim: read('--text-dim', '#5a6372'),
@@ -70354,7 +70448,7 @@ __exports.zoomToWorldRect = zoomToWorldRect;
 let linkBubbleFrames; __bind(() => { ({ linkBubbleFrames } = __require("src/web/hierarchy.js")); });
 let circuitPageGuideFrame, printPxPerUnit; __bind(() => { ({ circuitPageGuideFrame, printPxPerUnit } = __require("src/core/page-guide.js")); });
 let viewportFrame, viewportGridPath; __bind(() => { ({ viewportFrame, viewportGridPath } = __require("src/core/render.js")); });
-let snap, GRID; __bind(() => { ({ snap, GRID } = __require("src/core/grid.js")); });
+let ceilGrid, snap, GRID; __bind(() => { ({ ceilGrid, snap, GRID } = __require("src/core/grid.js")); });
 let viewFollowingCursor, worldAndCursorFromClient; __bind(() => { ({ viewFollowingCursor, worldAndCursorFromClient } = __require("src/web/interaction.js")); });
 let lerpView; __bind(() => { ({ lerpView } = __require("src/web/gestures.js")); });
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
@@ -70411,8 +70505,8 @@ function paneSize() {
 /** Build a view of the current pane size (grid-aligned) centered on (cx,cy). */
 function viewFromCenter(cx, cy) {
   const p = paneSize();
-  const w = p ? Math.ceil((p.w / editor.zoom) / 40) * 40 : 1280;
-  const h = p ? Math.ceil((p.h / editor.zoom) / 40) * 40 : 960;
+  const w = p ? ceilGrid(p.w / editor.zoom) : 32 * GRID;
+  const h = p ? ceilGrid(p.h / editor.zoom) : 24 * GRID;
   return { x: snap(cx - w / 2), y: snap(cy - h / 2), w, h };
 }
 
@@ -70436,18 +70530,18 @@ function syncViewToPane() {
   editor.viewPane = p;
 }
 
-/** Zoom limits: never zoom in so close that a grid cell (40 units) exceeds
+/** Zoom limits: never zoom in so close that a grid cell (GRID units) exceeds
  *  ~120px on screen — beyond that the grid-snapped cursor can sit a screen away
  *  from the mouse with no way to bring it back. And never zoom out so far that
  *  the drawn grid line count explodes (keeps the SVG light over a huge canvas). */
 function minViewW() {
   const p = paneSize();
   const cellPx = 120;
-  return Math.max(p ? (40 * p.w) / cellPx : 320, 320);
+  return Math.max(p ? (GRID * p.w) / cellPx : 8 * GRID, 8 * GRID);
 }
 
 function maxViewW() {
-  return 40 * 1000; // at most ~1000 grid cells across, ~1000 grid lines per axis
+  return GRID * 1000; // at most ~1000 grid cells across, ~1000 grid lines per axis
 }
 
 /** Clamp view.w/h into the zoom range, preserving the center (and aspect). */
@@ -72146,7 +72240,7 @@ __exports.openComponentContextMenu = openComponentContextMenu;
 __exports.selectContextTarget = selectContextTarget;
 __exports.openContextMenuAt = openContextMenuAt;
 __exports.installContextMenu = installContextMenu;
-let PLOT_LEGEND_ROLE, isReferenceMarker; __bind(() => { ({ PLOT_LEGEND_ROLE, isReferenceMarker } = __require("src/core/model.js")); });
+let PLOT_LEGEND_ROLE, isReferenceMarker, isShapeKind; __bind(() => { ({ PLOT_LEGEND_ROLE, isReferenceMarker, isShapeKind } = __require("src/core/model.js")); });
 let arrowheadEnds, defaultArrowhead; __bind(() => { ({ arrowheadEnds, defaultArrowhead } = __require("src/core/line-style.js")); });
 let supplyBarRow; __bind(() => { ({ supplyBarRow } = __require("src/core/supply-bars.js")); });
 let switchGroupKey, switchPhase, switchPhases, switchState, switchesOf; __bind(() => { ({ switchGroupKey, switchPhase, switchPhases, switchState, switchesOf } = __require("src/core/beats.js")); });
@@ -72265,7 +72359,7 @@ function contextMatches(target, candidate, criterion) {
 
 /** Whether a target draws a line with a dash of its own: a wire, or a
  *  line, arrow, or box. */
-const takesLineStyle = (target) => target.kind === 'wire' || (target.kind === 'label' && ['arrow', 'box', 'line'].includes(target.value.kind));
+const takesLineStyle = (target) => target.kind === 'wire' || (target.kind === 'label' && isShapeKind(target.value.kind));
 
 /** Whether a target can have arrowheads: a wire, a line, or an arrow. */
 const takesArrowheads = (target) => target.kind === 'wire' || (target.kind === 'label' && ['arrow', 'line'].includes(target.value.kind));
@@ -73448,7 +73542,7 @@ __exports.armObjectPaste = armObjectPaste;
 __exports.pasteClipboard = pasteClipboard;
 __exports.installCopyPaste = installCopyPaste;
 let noteTip; __bind(() => { ({ noteTip } = __require("src/web/onboarding.js")); });
-let Circuit, INTERFACE_PIN_TYPES, MAX_IMAGE_DATA, canonicalNetName, normalizeComponentRefdes, transformWorldPoints; __bind(() => { ({ Circuit, INTERFACE_PIN_TYPES, MAX_IMAGE_DATA, canonicalNetName, normalizeComponentRefdes, transformWorldPoints } = __require("src/core/model.js")); });
+let INTERFACE_PIN_TYPES, MAX_IMAGE_DATA, Circuit, canonicalNetName, isShapeKind, normalizeComponentRefdes, transformWorldPoints; __bind(() => { ({ INTERFACE_PIN_TYPES, MAX_IMAGE_DATA, Circuit, canonicalNetName, isShapeKind, normalizeComponentRefdes, transformWorldPoints } = __require("src/core/model.js")); });
 let GRID, snap; __bind(() => { ({ GRID, snap } = __require("src/core/grid.js")); });
 let newFigureId; __bind(() => { ({ newFigureId } = __require("src/core/figures.js")); });
 let resolveCopySelection; __bind(() => { ({ resolveCopySelection } = __require("src/core/selection.js")); });
@@ -73723,7 +73817,7 @@ function translateCopyGhost(ghost, dx, dy) {
     if (!label || label.owner) continue;
     label.anchor.x += dx;
     label.anchor.y += dy;
-    if (['arrow', 'box', 'line'].includes(label.kind)) {
+    if (isShapeKind(label.kind)) {
       label.end.x += dx;
       label.end.y += dy;
       if (label.points) label.points = label.points.map((point) => ({ x: point.x + dx, y: point.y + dy }));
@@ -74141,7 +74235,7 @@ function pasteClipboard({ recordHistory = true, connect = true } = {}) {
         addedComps.push(comp.refdes);
       }
       const labelMap = new Map();
-      for (const l of editor.clipboard.labels.filter((label) => ['arrow', 'box', 'line'].includes(label.kind))) {
+      for (const l of editor.clipboard.labels.filter((label) => isShapeKind(label.kind))) {
         const shape = editor.circuit.addAnnotation(l.kind, {
           x: l.x + dx, y: l.y + dy, end: l.end && { x: l.end.x + dx, y: l.end.y + dy },
           points: l.points?.map((point) => ({ x: point.x + dx, y: point.y + dy })), style: l.style,
@@ -74327,7 +74421,8 @@ let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); 
 let logLine; __bind(() => { ({ logLine } = __require("src/web/status-bar-ui.js")); });
 let canvasEl; __bind(() => { ({ canvasEl } = __require("src/web/elements.js")); });
 let clientToWorld; __bind(() => { ({ clientToWorld } = __require("src/web/canvas-view.js")); });
-let afterRender, alignLabelColumn, commit, onDocumentShown, render, setLabelSelection, setSelection; __bind(() => { ({ afterRender, alignLabelColumn, commit, onDocumentShown, render, setLabelSelection, setSelection } = __require("src/web/main.js")); });
+let labelsCorner; __bind(() => { ({ labelsCorner } = __require("src/core/label-column.js")); });
+let afterRender, alignLegendColumn, commit, onDocumentShown, render, setLabelSelection, setSelection; __bind(() => { ({ afterRender, alignLegendColumn, commit, onDocumentShown, render, setLabelSelection, setSelection } = __require("src/web/main.js")); });
 let PLACE, floatingWindow; __bind(() => { ({ PLACE, floatingWindow } = __require("src/web/floating-window.js")); });
 let sweepPlotEditor; __bind(() => { ({ sweepPlotEditor } = __require("src/web/sweep-plot.js")); });
 let updatablePlot, updatePlot; __bind(() => { ({ updatablePlot, updatePlot } = __require("src/web/signal-flow-ui.js")); });
@@ -74345,6 +74440,7 @@ let updatablePlot, updatePlot; __bind(() => { ({ updatablePlot, updatePlot } = _
  * dialog adds a file's traces to that plot (Add file…), the plot's own shown
  * with them, or replaces them (Replace file…).
  */
+
 
 
 
@@ -75341,8 +75437,7 @@ function openDataPlotDialog(text, name, target = null, { mode = 'replace', more 
     // The legend's sizes are estimates until the browser measures them;
     // a plot's own column keeps its place.
     const legend = placed.legend;
-    const column = old.length ? old : legend.map((l) => l.bbox());
-    if (legend.length) alignLabelColumn(legend.map((label) => label.id), { left: Math.min(...column.map((r) => r.x)), top: Math.min(...column.map((r) => r.y)), gap: 0 });
+    alignLegendColumn(legend, labelsCorner(old.length ? old : legend));
     setSelection([]);
     setLabelSelection([placed.box.id]);
     const fresh = draft.traces.filter((t) => t.index === undefined).length;
@@ -75438,7 +75533,7 @@ function openPlotSettings(box) {
     });
     // Renamed entries are measured again: the column keeps its left edge and top.
     const legend = editor.circuit.plotLegend(box);
-    if (legend.length && old.length) alignLabelColumn(legend.map((label) => label.id), { left: Math.min(...old.map((r) => r.x)), top: Math.min(...old.map((r) => r.y)), gap: 0 });
+    alignLegendColumn(legend, labelsCorner(old));
     logLine(fresh ? 'swept the plot again' : 'updated the plot');
     render();
   };
@@ -75623,7 +75718,7 @@ function installDataPlotUi() {
 function placeWaveformPlot() {
   let placed = null;
   commit(() => { placed = placeDataPlot(editor.circuit, expressionPlot([expressionTrace({ text: 'sin(2pi x)', from: 0, to: 2 })])); });
-  alignLabelColumn(placed.legend.map((label) => label.id), { left: Math.min(...placed.legend.map((l) => l.bbox().x)), top: Math.min(...placed.legend.map((l) => l.bbox().y)), gap: 0 });
+  alignLegendColumn(placed.legend);
   setSelection([]);
   setLabelSelection([placed.box.id]);
   render();
@@ -77820,9 +77915,11 @@ __exports.embeddedMathFontFace = embeddedMathFontFace;
 __exports.embeddedReportFontFaces = embeddedReportFontFaces;
 __exports.withEmbeddedMathFont = withEmbeddedMathFont;
 __exports.designPicture = designPicture;
-let svgPixelSize, svgString; __bind(() => { ({ svgPixelSize, svgString } = __require("src/core/render.js")); });
+let BEAT_DIM_INK, svgPixelSize, svgString; __bind(() => { ({ BEAT_DIM_INK, svgPixelSize, svgString } = __require("src/core/render.js")); });
 let DRAWING_EXPORT_OPTIONS; __bind(() => { ({ DRAWING_EXPORT_OPTIONS } = __require("src/core/selection-drawing.js")); });
 let withPngDensity; __bind(() => { ({ withPngDensity } = __require("src/core/png-export.js")); });
+let DARK_EXPORT, DEFAULT_INK, GRID_INK, MATH_FONT_NAME, REPORT_FONT_NAME; __bind(() => { ({ DARK_EXPORT, DEFAULT_INK, GRID_INK, MATH_FONT_NAME, REPORT_FONT_NAME } = __require("src/core/style.js")); });
+
 
 
 
@@ -77857,26 +77954,39 @@ function pngDataUrlWithDensity(url, dpi) {
   const prefix = 'data:image/png;base64,';
   if (!url.startsWith(prefix)) return url;
   const bytes = withPngDensity(Uint8Array.from(atob(url.slice(prefix.length)), (char) => char.charCodeAt(0)), dpi);
+  return prefix + bytesToBase64(bytes);
+}
+
+/** Bytes as base64, in chunks small enough to spread into an argument list. */
+function bytesToBase64(bytes) {
   let binary = '';
   for (let at = 0; at < bytes.length; at += 0x8000) binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
-  return prefix + btoa(binary);
+  return btoa(binary);
 }
+
+/** A woff2 font fetched from `url` as a data URL. */
+async function fontDataUrl(url) {
+  return `data:font/woff2;base64,${bytesToBase64(new Uint8Array(await (await fetch(url)).arrayBuffer()))}`;
+}
+
+/** An @font-face rule for `family` from `url`. */
+const fontFace = (family, url, weight = 'normal', style = 'normal') => `@font-face{font-family:"${family}";src:url(${url}) format("woff2");font-weight:${weight};font-style:${style}}`;
 
 function applyExportDarkTheme(svg) {
   // The editor's dark theme normally recolors the inline SVG with CSS. An
   // exported SVG is standalone, so bake the same palette into its attributes
   // without touching the live document or its theme state.
+  const hex = (color) => new RegExp(`${color}\\b`, 'gi');
   return String(svg)
-    .replace(/var\(--paper,\s*#fff\)/gi, '#161618')
-    .replace(/var\(--grid,\s*#ddd\)/gi, '#2b2b30')
-    .replace(/var\(--text,\s*#111\)/gi, '#e8e8ec')
-    .replace(/var\(--svg-ink,\s*#111\)/gi, '#e8e8ec')
-    .replace(/#e9e9e9\b/gi, '#2b2b30')
-    .replace(/#eee\b/gi, '#2b2b30')
-    .replace(/#fff\b/gi, '#161618')
-    .replace(/#111\b/gi, '#e8e8ec')
+    .replace(/var\(--paper,\s*#fff\)/gi, DARK_EXPORT.paper)
+    .replace(/var\(--grid,\s*#ddd\)/gi, DARK_EXPORT.grid)
+    .replace(new RegExp(`var\\(--(?:text|svg-ink),\\s*${DEFAULT_INK}\\)`, 'gi'), DARK_EXPORT.ink)
+    .replace(hex(GRID_INK), DARK_EXPORT.grid)
+    .replace(/#eee\b/gi, DARK_EXPORT.grid)
+    .replace(/#fff\b/gi, DARK_EXPORT.paper)
+    .replace(hex(DEFAULT_INK), DARK_EXPORT.ink)
     // A beat's dimmed gray, re-mixed over the dark paper.
-    .replace(/#b8b8b8\b/gi, '#55555a');
+    .replace(hex(BEAT_DIM_INK), DARK_EXPORT.dim);
 }
 
 // An exported drawing leaves this page: a standalone SVG, a PNG rasterized
@@ -77889,11 +77999,7 @@ let mathFontFaceCss = null;
 async function embeddedMathFontFace() {
   if (mathFontFaceCss !== null) return mathFontFaceCss;
   try {
-    const fontUrl = globalThis.__MOSFETEER_FONT_URL || 'fonts/latinmodern-math.woff2';
-    const bytes = new Uint8Array(await (await fetch(fontUrl)).arrayBuffer());
-    let binary = '';
-    for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
-    mathFontFaceCss = `@font-face{font-family:"Latin Modern Math";src:url(data:font/woff2;base64,${btoa(binary)}) format("woff2");font-weight:normal;font-style:normal}`;
+    mathFontFaceCss = fontFace(MATH_FONT_NAME, await fontDataUrl(globalThis.__MOSFETEER_FONT_URL || 'fonts/latinmodern-math.woff2'));
   } catch {
     mathFontFaceCss = ''; // an export without the face still renders, in the fallback face
   }
@@ -77918,14 +78024,8 @@ async function embeddedReportFontFaces() {
   if (reportFontFaceCss !== null) return reportFontFaceCss;
   try {
     const faces = await Promise.all(REPORT_FACES.map(async (face) => {
-      let url = globalThis.__MOSFETEER_REPORT_FONTS?.[face.file];
-      if (!url) {
-        const bytes = new Uint8Array(await (await fetch(`fonts/lmroman10-${face.file}.woff2`)).arrayBuffer());
-        let binary = '';
-        for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
-        url = `data:font/woff2;base64,${btoa(binary)}`;
-      }
-      return `@font-face{font-family:"Latin Modern Roman";src:url(${url}) format("woff2");font-weight:${face.weight};font-style:${face.style}}`;
+      const url = globalThis.__MOSFETEER_REPORT_FONTS?.[face.file] || await fontDataUrl(`fonts/lmroman10-${face.file}.woff2`);
+      return fontFace(REPORT_FONT_NAME, url, face.weight, face.style);
     }));
     reportFontFaceCss = faces.join('');
   } catch {
@@ -77935,7 +78035,7 @@ async function embeddedReportFontFaces() {
 }
 
 async function withEmbeddedMathFont(svg) {
-  if (!svg.includes('schematic-math-label') && !svg.includes('Latin Modern Math')) return svg;
+  if (!svg.includes('schematic-math-label') && !svg.includes(MATH_FONT_NAME)) return svg;
   const face = await embeddedMathFontFace();
   return face ? svg.replace(/(<svg\b[^>]*>)/, `$1<style>${face}</style>`) : svg;
 }
@@ -78584,6 +78684,7 @@ let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); 
 let copySelectionSource; __bind(() => { ({ copySelectionSource } = __require("src/web/copy-paste.js")); });
 let linkBubbleExtras, workspaceDesigns; __bind(() => { ({ linkBubbleExtras, workspaceDesigns } = __require("src/web/hierarchy.js")); });
 let render, syncRenderedLabelMetrics; __bind(() => { ({ render, syncRenderedLabelMetrics } = __require("src/web/main.js")); });
+let MATH_FONT_NAME; __bind(() => { ({ MATH_FONT_NAME } = __require("src/core/style.js")); });
 /**
  * Exporting the drawing: the export dialog (formats, folder, beat, selection,
  * page guide), writing the files, and copying the drawing as an image. The
@@ -78591,6 +78692,7 @@ let render, syncRenderedLabelMetrics; __bind(() => { ({ render, syncRenderedLabe
  * dialog also exports the report, the notes with their figures
  * (core/report.js), as HTML and PDF.
  */
+
 
 
 
@@ -78856,7 +78958,7 @@ async function reportDesigns() {
  *  size), in em: measured in the page, once a formula, once the math face
  *  has loaded (measured in a fallback face, the lines come out too long). */
 async function reportMathMeasure() {
-  await document.fonts?.load('100px "Latin Modern Math"').catch(() => {});
+  await document.fonts?.load(`100px "${MATH_FONT_NAME}"`).catch(() => {});
   const host = document.createElement('div');
   host.setAttribute('aria-hidden', 'true');
   host.style.cssText = 'position:fixed;left:-100000px;top:0;visibility:hidden;font-size:100px;white-space:nowrap;';
@@ -80815,6 +80917,7 @@ __exports.pinHandleRadius = pinHandleRadius;
 __exports.wheelIntent = wheelIntent;
 __exports.lerpView = lerpView;
 __exports.pinJoinPoints = pinJoinPoints;
+let GRID; __bind(() => { ({ GRID } = __require("src/core/grid.js")); });
 let applyTransform; __bind(() => { ({ applyTransform } = __require("src/core/geometry.js")); });
 let pointOnPath; __bind(() => { ({ pointOnPath } = __require("src/core/wiring.js")); });
 let easeOut; __bind(() => { ({ easeOut } = __require("src/web/easing.js")); });
@@ -80826,6 +80929,7 @@ let easeOut; __bind(() => { ({ easeOut } = __require("src/web/easing.js")); });
  * the wire? which radial sector is the pointer in? which wire segments did a
  * knife stroke cross?) without touching the DOM or the model.
  */
+
 
 
 
@@ -81043,7 +81147,7 @@ function upstreamEnd(target, paths, drivers) {
       // Whole-cell steps, so a pin or junction mid-way along a segment joins it.
       const a = pts[i - 1];
       const b = pts[i];
-      const n = Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y)) / 40;
+      const n = Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y)) / GRID;
       if (!Number.isInteger(n) || n < 1) { link(a, b); continue; }
       for (let k = 0; k < n; k++) link({ x: a.x + ((b.x - a.x) * k) / n, y: a.y + ((b.y - a.y) * k) / n }, { x: a.x + ((b.x - a.x) * (k + 1)) / n, y: a.y + ((b.y - a.y) * (k + 1)) / n });
     }
@@ -87017,6 +87121,7 @@ __exports.afterRender = afterRender;
 __exports.render = render;
 __exports.draftRoutePath = draftRoutePath;
 __exports.alignLabelColumn = alignLabelColumn;
+__exports.alignLegendColumn = alignLegendColumn;
 __exports.syncRenderedLabelMetrics = syncRenderedLabelMetrics;
 __exports.renderCanvas = renderCanvas;
 __exports.beginMarqueeSelection = beginMarqueeSelection;
@@ -87066,7 +87171,7 @@ let installLogicUi; __bind(() => { ({ installLogicUi } = __require("src/web/logi
 let installLogicSynthesisUi; __bind(() => { ({ installLogicSynthesisUi } = __require("src/web/logic-synthesis-ui.js")); });
 let bodeSettingsRestored; __bind(() => { ({ bodeSettingsRestored } = __require("src/web/bode-ui.js")); });
 let captureComponentTerminalPositions, captureNetTerminalPositions, componentTerminalMoves, netsTouchingIn, rerouteTouchedNetsIn; __bind(() => { ({ captureComponentTerminalPositions, captureNetTerminalPositions, componentTerminalMoves, netsTouching: netsTouchingIn, rerouteTouchedNets: rerouteTouchedNetsIn } = __require("src/core/part-moves.js")); });
-let Circuit, INTERFACE_PIN_TYPES, LABEL_FONT_SIZE, PLOT_LEGEND_ROLE, containedWireSegments, diagonalDraftPath, extractWireFragments, isReferenceMarker, netTerminalPositionKey, transformComponentWorld, transformNetLabelPlacement, transformWorldPoints; __bind(() => { ({ Circuit, INTERFACE_PIN_TYPES, LABEL_FONT_SIZE, PLOT_LEGEND_ROLE, containedWireSegments, diagonalDraftPath, extractWireFragments, isReferenceMarker, netTerminalPositionKey, transformComponentWorld, transformNetLabelPlacement, transformWorldPoints } = __require("src/core/model.js")); });
+let INTERFACE_PIN_TYPES, LABEL_FONT_SIZE, PLOT_LEGEND_ROLE, Circuit, containedWireSegments, diagonalDraftPath, extractWireFragments, isReferenceMarker, isShapeKind, netTerminalPositionKey, transformComponentWorld, transformNetLabelPlacement, transformWorldPoints; __bind(() => { ({ INTERFACE_PIN_TYPES, LABEL_FONT_SIZE, PLOT_LEGEND_ROLE, Circuit, containedWireSegments, diagonalDraftPath, extractWireFragments, isReferenceMarker, isShapeKind, netTerminalPositionKey, transformComponentWorld, transformNetLabelPlacement, transformWorldPoints } = __require("src/core/model.js")); });
 let getSymbol, seriesTerminalNames; __bind(() => { ({ getSymbol, seriesTerminalNames } = __require("src/core/components/index.js")); });
 let pinJoinPoints; __bind(() => { ({ pinJoinPoints } = __require("src/web/gestures.js")); });
 let runCommand, evaluate; __bind(() => { ({ runCommand, evaluate } = __require("src/core/commands.js")); });
@@ -87080,7 +87185,7 @@ let busBits, busWidth, isBusName, netNameMembers, netNamesConnect; __bind(() => 
 let circuitPageGuideFrame, normalizePageGuide, pageGuideCaption; __bind(() => { ({ circuitPageGuideFrame, normalizePageGuide, pageGuideCaption } = __require("src/core/page-guide.js")); });
 let drawnBusCounts, editorOverlay, svgString; __bind(() => { ({ drawnBusCounts, editorOverlay, svgString } = __require("src/core/render.js")); });
 let timingBeatBands; __bind(() => { ({ timingBeatBands } = __require("src/core/timing-diagram.js")); });
-let themeInkSvg; __bind(() => { ({ themeInkSvg } = __require("src/core/style.js")); });
+let MATH_FONT_NAME, themeInkSvg; __bind(() => { ({ MATH_FONT_NAME, themeInkSvg } = __require("src/core/style.js")); });
 let loadDocument; __bind(() => { ({ loadDocument } = __require("src/core/document.js")); });
 let snap, GRID; __bind(() => { ({ snap, GRID } = __require("src/core/grid.js")); });
 let applyTransform, distanceToSegment, fmt; __bind(() => { ({ applyTransform, distanceToSegment, fmt } = __require("src/core/geometry.js")); });
@@ -87140,6 +87245,7 @@ let installRenumberUi; __bind(() => { ({ installRenumberUi } = __require("src/we
 let installDataPlotUi, openPlotSettings; __bind(() => { ({ installDataPlotUi, openPlotSettings } = __require("src/web/data-plot-ui.js")); });
 let openPictureOptions; __bind(() => { ({ openPictureOptions } = __require("src/web/picture-options.js")); });
 let plotLegendStack, stackPlotLegend, takesFileTraces; __bind(() => { ({ plotLegendStack, stackPlotLegend, takesFileTraces } = __require("src/core/data-plot.js")); });
+let labelsCorner, stackLabels; __bind(() => { ({ labelsCorner, stackLabels } = __require("src/core/label-column.js")); });
 let hasPanes; __bind(() => { ({ hasPanes } = __require("src/core/plot-panes.js")); });
 let installArrangeFigures; __bind(() => { ({ installArrangeFigures } = __require("src/web/figure-annotate.js")); });
 let installCalculator, toggleCalculator; __bind(() => { ({ installCalculator, toggleCalculator } = __require("src/web/calculator-window.js")); });
@@ -87170,6 +87276,7 @@ let setHidden; __bind(() => { ({ setHidden } = __require("src/web/dom.js")); });
  *   VISUAL   arrows grow a selection box, Enter commits it (like a marquee).
  *   WIRE     terminal letters pick/complete connections.
  */
+
 
 
 
@@ -88754,7 +88861,7 @@ function selectedDrawTargets() {
       const parent = label.parent ? circuit.labels.get(label.parent) : label;
       return [parent?.id, parent];
     }).filter(([, label]) => label)).values()];
-    const isAnnotation = (label) => ['arrow', 'box', 'line'].includes(label.kind);
+    const isAnnotation = (label) => isShapeKind(label.kind);
     const allLabels = [...circuit.labels.values()];
     groups.push(...[
       {
@@ -89029,7 +89136,7 @@ function transformMixedSelection(operation, { recordHistory = true, center: pivo
     if (savedSelection.selectedWire && !selectedWire) syncSelectedWire();
   };
   try {
-    const selectedAnnotationIds = new Set(selectedLabels().filter((l) => ['arrow', 'box', 'line'].includes(l.kind)).map((l) => l.id));
+    const selectedAnnotationIds = new Set(selectedLabels().filter((l) => isShapeKind(l.kind)).map((l) => l.id));
     const deferredNetLabels = [];
     const turnedStubLabels = [];
     for (const c of selectedComps()) {
@@ -89058,7 +89165,7 @@ function transformMixedSelection(operation, { recordHistory = true, center: pivo
           if (!delta && geometryNetIds.has(l.netId)) Object.assign(l, transformNetLabelPlacement(l, operation));
           if (!delta && operation.startsWith('rotate')) turnedStubLabels.push(l);
         }
-      } else if (['arrow', 'box', 'line'].includes(l.kind)) {
+      } else if (isShapeKind(l.kind)) {
         l.anchor = p;
         l.end = mapPoints([l.end])[0];
         if (l.points) l.points = mapPoints(l.points);
@@ -89250,9 +89357,12 @@ function stubSelection() {
   logLine(`${added}${out.skipped.length ? `; skipped ${out.skipped.join(', ')} (would short)` : ''}`);
   render();
 }
+/** How far a stroke catches a pin on screen, zoomed out, in pixels. */
+const STROKE_REACH_PX = 40;
+
 function moveCursor(cellsX, cellsY) {
   cursorPlaced = true;
-  const next = { x: snap(cursor.x + cellsX * 40), y: snap(cursor.y + cellsY * 40) };
+  const next = { x: snap(cursor.x + cellsX * GRID), y: snap(cursor.y + cellsY * GRID) };
   cursor = wire && terminalSnap ? terminalSnapWorld(next) : next;
   followCursor();
 }
@@ -90012,6 +90122,12 @@ function restackPlotRows(label) {
   if (hasPanes(label.plot)) stackPlotLegend(circuit, label);
 }
 
+/** A plot's legend `labels` stacked once the browser has measured them,
+ *  from `corner` (where they cover now when not given). */
+function alignLegendColumn(labels, corner = labelsCorner(labels)) {
+  if (labels.length && corner) alignLabelColumn(labels.map((label) => label.id), { left: corner.x, top: corner.y });
+}
+
 function reflowLabelColumns() {
   if (!labelColumns.length) return false;
   let moved = false;
@@ -90024,24 +90140,13 @@ function reflowLabelColumns() {
     const shifted = parent ? { x: parent.anchor.x - column.from.x, y: parent.anchor.y - column.from.y } : { x: 0, y: 0 };
     const corner = column.place?.(labels) || { x: column.left + shifted.x, y: column.top + shifted.y };
     if (column.place) moved = true;
-    let top = corner.y;
     // A plot's whole legend: each row of panes' entries by that row.
     const stack = parent?.plot && labels.length === circuit.plotLegend(parent).length
       ? plotLegendStack(circuit, parent, labels)
-      : labels.map((label) => ({ label, offset: 0 }));
-    for (const { label, offset } of stack) {
-      top = Math.max(top, corner.y + offset);
-      const box = label.bbox();
-      // `shift`: a label set off from the column's edge (a plot's note).
-      const x = snap(corner.x + (column.shift[label.id] || 0) + box.w / 2);
-      const y = snap(top + box.h / 2);
-      const anchor = label.anchorWorld();
-      if (anchor.x !== x || anchor.y !== y) {
-        label.moveTo(x, y);
-        moved = true;
-      }
-      top = label.bbox().y + label.bbox().h + column.gap;
-    }
+      : labels.map((label) => ({ label }));
+    // `shift`: a label set off from the column's edge (a plot's note).
+    const placed = stackLabels(stack.map((entry) => ({ ...entry, shift: column.shift[entry.label.id] || 0 })), corner, { gap: column.gap });
+    if (placed.moved) moved = true;
     column.settled?.();
     return false;
   });
@@ -90057,7 +90162,7 @@ function reflowLabelColumns() {
 // period), which then clips the glyphs for the rest of the session. Hold math
 // measurement until the face is ready, then let every math label measure
 // again. Without the Font Loading API, measure as before.
-const MATH_FONT_PROBE = `${LABEL_FONT_SIZE}px "Latin Modern Math"`;
+const MATH_FONT_PROBE = `${LABEL_FONT_SIZE}px "${MATH_FONT_NAME}"`;
 let mathFontReady = !document.fonts || document.fonts.check(MATH_FONT_PROBE);
 
 if (!mathFontReady) {
@@ -91937,10 +92042,10 @@ function canvasMouseDown(ev) {
   if (wire && ev.altKey && !wire.source) {
     // Alt-drag draws a stroke that wires the pins it passes (stroke-wiring.js);
     // Alt-click without a drag stays the snapped click.
-    // Pins are caught within 1.75 cells, or 40 pixels zoomed out where pins
-    // have room; each point's time tells where the stroke slowed down.
+    // Pins are caught within 1.75 cells, or STROKE_REACH_PX zoomed out where
+    // pins have room; each point's time tells where the stroke slowed down.
     const pane = paneSize();
-    const stroke = new StrokeWiring(circuit, { radius: Math.max(1.75 * GRID, 40 * (pane ? view.w / pane.w : 1)) });
+    const stroke = new StrokeWiring(circuit, { radius: Math.max(1.75 * GRID, STROKE_REACH_PX * (pane ? view.w / pane.w : 1)) });
     stroke.add({ ...rawStartWorld, t: ev.timeStamp });
     drag = { mode: 'wirestroke', startClient, startWorld, rubber: null, terminalHit: nearestTerminal(startWorld), stroke, moved: false };
     return;
@@ -102146,6 +102251,8 @@ __exports.nextStackedSelection = nextStackedSelection;
 __exports.componentPressSelection = componentPressSelection;
 __exports.labelsUnderPoint = labelsUnderPoint;
 let snap; __bind(() => { ({ snap } = __require("src/core/grid.js")); });
+let isShapeKind; __bind(() => { ({ isShapeKind } = __require("src/core/model.js")); });
+
 
 
 
@@ -102297,7 +102404,7 @@ function labelsUnderPoint(labels, w, { tolerance = 0, hidden = new Set() } = {})
   const inBox = [];
   for (const label of labels) {
     if (label.selectable === false || hidden.has(label.id)) continue;
-    if (['arrow', 'box', 'line'].includes(label.kind)) continue;
+    if (isShapeKind(label.kind)) continue;
     const r = label.bbox();
     if (!(x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h)) continue;
     const ink = label.inkRect();
@@ -103178,6 +103285,7 @@ let annotateMathFigure, writeMathFigure; __bind(() => { ({ annotateMathFigure, w
 let registerAnnotations, setAnnotationMode; __bind(() => { ({ registerAnnotations, setAnnotationMode } = __require("src/web/annotate-menu.js")); });
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
 let analysisDialog; __bind(() => { ({ analysisDialog } = __require("src/web/elements.js")); });
+let labelsCorner; __bind(() => { ({ labelsCorner } = __require("src/core/label-column.js")); });
 let alignLabelColumn, commit, markSettingsChanged, onDocumentShown, render, revisionCurrent, selectedLabels, setLabelSelection, setSelection; __bind(() => { ({ alignLabelColumn, commit, markSettingsChanged, onDocumentShown, render, revisionCurrent, selectedLabels, setLabelSelection, setSelection } = __require("src/web/main.js")); });
 let logLine; __bind(() => { ({ logLine } = __require("src/web/status-bar-ui.js")); });
 let buttonIcon; __bind(() => { ({ buttonIcon } = __require("src/web/icons.js")); });
@@ -103211,6 +103319,7 @@ let simulatedSpectrum; __bind(() => { ({ simulatedSpectrum } = __require("src/co
  * drawing with its legend, Annotate equations the equations, and Annotate
  * coefficients the coefficients' numbers as a table.
  */
+
 
 
 
@@ -104658,7 +104767,7 @@ function placePlot(plot, shown, { source = 'signal-flow', view = null } = {}) {
   if (!written?.box) return;
   // Their sizes are estimates until the browser measures them: stack them
   // then, edge to edge (each box is rounded to the grid already).
-  alignLabelColumn(written.ids, { left: written.left, top: written.top, gap: 0 });
+  alignLabelColumn(written.ids, { left: written.left, top: written.top });
   setSelection([]);
   setLabelSelection([written.box.id]);
   logLine(target ? 'updated the plot on the drawing in place' : 'placed the graph on the drawing; drag to move it, its corners to resize');
@@ -104867,7 +104976,8 @@ function writeUpdates(boxes, results, { table }) {
         if (update.traces) {
           // A sweep plot keeps its axes too; its sweep's entries are TeX.
           const entries = replaceDataPlotTraces(circuit, box, { traces: update.traces, ...(update.y ? { y: update.y } : {}) }, { math: box.plot.sweep.count });
-          if (entries.length) written.push({ ids: entries.map((label) => label.id), left: Math.min(...entries.map((l) => l.bbox().x)), top: Math.min(...entries.map((l) => l.bbox().y)) });
+          const corner = labelsCorner(entries);
+          if (corner) written.push({ ids: entries.map((label) => label.id), left: corner.x, top: corner.y });
           continue;
         }
         written.push(writePlot(box, box.plot.view ? { ...update.plot, view: box.plot.view } : update.plot, update.shown));
@@ -104877,7 +104987,7 @@ function writeUpdates(boxes, results, { table }) {
       if (rows.length) coefficients = writeMathFigure({ ...COEFFICIENTS, text: rows.join('\n'), create: hadValues });
     });
   }
-  for (const item of written) alignLabelColumn(item.ids, { left: item.left, top: item.top, gap: 0 });
+  for (const item of written) alignLabelColumn(item.ids, { left: item.left, top: item.top });
   coefficients?.settle();
   render();
   const reasons = [...new Set(skipped.map((box) => (results.get(box)?.stopped ? 'stopped' : results.get(box)?.error || 'nothing to draw it from')))];
@@ -106949,8 +107059,8 @@ __exports.handleStyleControlClick = handleStyleControlClick;
 __exports.updateStyleControls = updateStyleControls;
 __exports.installStyleControls = installStyleControls;
 let defaultArrowhead, polylineArrowheadStyles, polylineArrowheadValue, arrowheadEnds; __bind(() => { ({ defaultArrowhead, polylineArrowheadStyles, polylineArrowheadValue, arrowheadEnds } = __require("src/core/line-style.js")); });
-let colorToken; __bind(() => { ({ colorToken } = __require("src/core/style.js")); });
-let Net; __bind(() => { ({ Net } = __require("src/core/model.js")); });
+let DEFAULT_INK, colorToken; __bind(() => { ({ DEFAULT_INK, colorToken } = __require("src/core/style.js")); });
+let Net, isShapeKind; __bind(() => { ({ Net, isShapeKind } = __require("src/core/model.js")); });
 let componentContextMenuEl; __bind(() => { ({ componentContextMenuEl } = __require("src/web/elements.js")); });
 let ICON_PATHS; __bind(() => { ({ ICON_PATHS } = __require("src/web/icons.js")); });
 let logLine; __bind(() => { ({ logLine } = __require("src/web/status-bar-ui.js")); });
@@ -106980,7 +107090,7 @@ function selectedTextTargets() {
   const labels = new Map();
   for (const label of selectedLabels()) {
     if (label.kind === 'label') labels.set(label.id, label);
-    if (['arrow', 'box', 'line'].includes(label.kind)) {
+    if (isShapeKind(label.kind)) {
       for (const child of editor.circuit.labels.values()) {
         if (child.parent === label.id) labels.set(child.id, child);
       }
@@ -107032,7 +107142,7 @@ function selectedWireTargets() {
 }
 
 function styleDefaults(field) {
-  return field === 'color' ? '#111' : field === 'lineStyle' ? 'solid' : field === 'arrowhead' ? 'none' : 'normal';
+  return field === 'color' ? DEFAULT_INK : field === 'lineStyle' ? 'solid' : field === 'arrowhead' ? 'none' : 'normal';
 }
 
 function arrowheadKind(object) {
@@ -107180,7 +107290,7 @@ function pasteStyleChoices() {
   const takes = (field) => {
     if (TEXT_FIELDS.includes(field)) return text;
     if (wires) return true;
-    if (field === 'lineStyle') return objects.some((obj) => ['arrow', 'box', 'line'].includes(obj.kind) || obj instanceof Net);
+    if (field === 'lineStyle') return objects.some((obj) => isShapeKind(obj.kind) || obj instanceof Net);
     if (field === 'arrowhead') return objects.some((obj) => supportsArrowhead(obj));
     return objects.length > 0;
   };
@@ -107218,7 +107328,7 @@ function applyStyleToSelected(style) {
     for (const obj of objects) {
       const next = { ...(obj.style || {}) };
       for (const field of LINE_FIELDS) {
-        if (style[field] !== undefined && (field !== 'lineStyle' || ['arrow', 'box', 'line'].includes(obj.kind) || obj instanceof Net) &&
+        if (style[field] !== undefined && (field !== 'lineStyle' || isShapeKind(obj.kind) || obj instanceof Net) &&
             (field !== 'arrowhead' || supportsArrowhead(obj))) {
           next[field] = style[field];
         }
@@ -107267,7 +107377,7 @@ function applySelectedStyle(field, value) {
   const next = value || styleDefaults(field);
   commit(() => {
     for (const obj of objects) {
-      if (field === 'lineStyle' && !['arrow', 'box', 'line'].includes(obj.kind) && !(obj instanceof Net)) continue;
+      if (field === 'lineStyle' && !isShapeKind(obj.kind) && !(obj instanceof Net)) continue;
       if (field === 'arrowhead' && !supportsArrowhead(obj)) continue;
       if (field === 'color' && typeof obj.setColor === 'function') obj.setColor(next);
       else if (obj instanceof Net) applyNetStyle(obj, { [field]: next });
@@ -107302,7 +107412,7 @@ function selectionStyleState() {
     lineStyle: pick('lineStyle'),
     arrowhead: pick('arrowhead'),
     width: pick('width'),
-    supportsLine: hasWireSelection || objects.some((o) => ['arrow', 'box', 'line'].includes(o.kind)),
+    supportsLine: hasWireSelection || objects.some((o) => isShapeKind(o.kind)),
     supportsArrowhead: hasWireSelection || objects.some(supportsArrowhead),
     text: labels.length ? {
       align: labels.every((label) => label.align === labels[0].align) ? labels[0].align : null,
@@ -107488,7 +107598,7 @@ let startWorker; __bind(() => { ({ startWorker } = __require("src/web/worker-thr
 let controlPair, el, onFieldCommit; __bind(() => { ({ controlPair, element: el, onFieldCommit } = __require("src/web/dom.js")); });
 let netPicker; __bind(() => { ({ netPicker } = __require("src/web/net-picker.js")); });
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
-let alignLabelColumn, commit, markSettingsChanged, onDocumentShown, render, setLabelSelection, setSelection; __bind(() => { ({ alignLabelColumn, commit, markSettingsChanged, onDocumentShown, render, setLabelSelection, setSelection } = __require("src/web/main.js")); });
+let alignLegendColumn, commit, markSettingsChanged, onDocumentShown, render, setLabelSelection, setSelection; __bind(() => { ({ alignLegendColumn, commit, markSettingsChanged, onDocumentShown, render, setLabelSelection, setSelection } = __require("src/web/main.js")); });
 let logLine; __bind(() => { ({ logLine } = __require("src/web/status-bar-ui.js")); });
 let createPlotView; __bind(() => { ({ createPlotView } = __require("src/web/plot-view.js")); });
 /**
@@ -108043,7 +108153,7 @@ function annotate() {
   commit(() => { placed = placeDataPlot(editor.circuit, plot, { math: true }); });
   if (!placed) return;
   const legend = placed.legend;
-  if (legend.length) alignLabelColumn(legend.map((label) => label.id), { left: Math.min(...legend.map((l) => l.bbox().x)), top: Math.min(...legend.map((l) => l.bbox().y)), gap: 0 });
+  alignLegendColumn(legend);
   setSelection([]);
   setLabelSelection([placed.box.id]);
   logLine('Added the sweep to the drawing. Drag it to move it. Drag its corners to change its size.');

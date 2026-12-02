@@ -12,7 +12,7 @@
  * must reproduce the source schematic's equations.
  */
 import { Circuit, LABEL_ALIGN_INSET, MATH_LABEL_PAD, MATH_WIDTH_DRAWN } from '../model.js';
-import { GRID, floorGrid } from '../grid.js';
+import { GRID, ceilGrid, floorGrid, snap } from '../grid.js';
 import { rectsOverlap } from '../geometry.js';
 import { chooseFigure, figureBounds, newFigureId, packed, placeFigure, removeFigure, repackFigures, settlePlaced } from '../figures.js';
 import { createRationalOps } from './algebra-ops.js';
@@ -271,7 +271,7 @@ function wireRuns(net) {
 
 /** Grid points along a run, from its middle outward. */
 function alongRun({ from, to }) {
-  const middle = snapTo((from + to) / 2);
+  const middle = snap((from + to) / 2);
   const points = [middle];
   for (let step = 40; middle - step >= from || middle + step <= to; step += 40) points.push(middle - step, middle + step);
   return points.filter((value) => value >= from && value <= to);
@@ -304,9 +304,6 @@ function placeNetName(circuit, net, boxes) {
   return null;
 }
 
-function snapTo(value) {
-  return Math.round(value / 40) * 40;
-}
 
 /** Every wire segment of every net, as thin boxes a label must not cover. */
 function wireBoxes(circuit, except = null) {
@@ -461,12 +458,12 @@ export function smallSignalSchematic(report, options = {}) {
     // Each unit's branches left to right, then the units of a stack shifted
     // so their first branches line up: one straight wire through the stack.
     const rows = column.units.map((unit) => {
-      if (unit.flat) return [40 * Math.ceil((cursor + 80 + ELEMENT_GAP) / 40)];
+      if (unit.flat) return [ceilGrid(cursor + 2 * GRID + ELEMENT_GAP)];
       const xs = [];
       let at = cursor;
       for (const element of unit.elements) {
-        xs.push(40 * Math.ceil((at + leftRoom(element)) / 40));
-        at = xs[xs.length - 1] + 40 + ELEMENT_GAP;
+        xs.push(ceilGrid(at + leftRoom(element)));
+        at = xs[xs.length - 1] + GRID + ELEMENT_GAP;
       }
       return xs;
     });
@@ -485,7 +482,7 @@ export function smallSignalSchematic(report, options = {}) {
       unit.elements.forEach((element, at) => {
         // A ladder's rungs share one x, stacked up from the row.
         const x = (unit.flat ? rows[index][0] : rows[index][at]) + shift;
-        placed.set(element, { x, y: unit.flat ? rowY(unit.hi) - at * FLAT_PITCH : snapTo((rowY(unit.hi) + rowY(unit.lo)) / 2) });
+        placed.set(element, { x, y: unit.flat ? rowY(unit.hi) - at * FLAT_PITCH : snap((rowY(unit.hi) + rowY(unit.lo)) / 2) });
         right = Math.max(right, x + (unit.flat ? 80 : 40) + ELEMENT_GAP);
       });
     });
@@ -568,8 +565,8 @@ export function smallSignalSchematic(report, options = {}) {
   const portNodes = new Set();
   const stubs = new Map();
   const drawn = [...circuit.components.values()].map((component) => component.bboxWorld());
-  const leftEdge = snapTo(Math.min(0, ...drawn.map((box) => box.x)) - PORT_GAP);
-  const rightEdge = snapTo(Math.max(cursor, ...drawn.map((box) => box.x + box.w)) + PORT_GAP);
+  const leftEdge = snap(Math.min(0, ...drawn.map((box) => box.x)) - PORT_GAP);
+  const rightEdge = snap(Math.max(cursor, ...drawn.map((box) => box.x + box.w)) + PORT_GAP);
   const portFor = (node, type, side) => {
     if (!withPorts || !node || !attachments.has(node)) return;
     const x = side === 'left' ? leftEdge : rightEdge;
@@ -618,7 +615,7 @@ export function smallSignalSchematic(report, options = {}) {
     const { x, y } = component.transform;
     const dx = Math.sign(pin.x - x);
     const dy = dx ? 0 : Math.sign(pin.y - y);
-    return { x: pin.x + dx * 2 * 40, y: pin.y + dy * 2 * 40 };
+    return { x: pin.x + dx * 2 * GRID, y: pin.y + dy * 2 * GRID };
   };
   const wired = new Map();
   for (const node of nodes) {
@@ -756,8 +753,8 @@ export function placeSmallSignalModel(circuit, model, { selected = [] } = {}) {
     corner = placeFigure(circuit, 'model', { size: own });
   }
   const figure = { id: existing?.id || newFigureId(circuit, identity.kind), ...identity };
-  const dx = snapTo(corner.x - own.x);
-  const dy = snapTo(corner.y - own.y);
+  const dx = snap(corner.x - own.x);
+  const dy = snap(corner.y - own.y);
   const at = (point) => ({ x: point.x + dx, y: point.y + dy });
 
   const used = new Set([...circuit.components.keys(), ...circuit.labels.keys()]);

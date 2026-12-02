@@ -1,4 +1,5 @@
 import { symbolTypes } from './components/index.js';
+import { isShapeKind } from './model.js';
 
 // Copied objects travel between editors (tabs, windows, other workspaces) as
 // tagged JSON text on the system clipboard. The editor's in-memory copy buffer
@@ -62,7 +63,7 @@ function componentProblem(comp) {
 
 function labelProblem(label) {
   if (!isObject(label)) return 'a label is not an object';
-  if (!['label', 'arrow', 'box', 'line'].includes(label.kind)) return `unknown label kind ${JSON.stringify(label.kind)}`;
+  if (label.kind !== 'label' && !isShapeKind(label.kind)) return `unknown label kind ${JSON.stringify(label.kind)}`;
   if (!finite(label.x) || !finite(label.y)) return 'a label has no position';
   if (label.kind === 'label' && !text(label.text)) return 'a text label has no text';
   if (label.kind !== 'label' && !point(label.end)) return `a ${label.kind} has no end`;

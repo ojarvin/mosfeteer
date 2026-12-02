@@ -3,9 +3,9 @@ import { sketchBounds, sketchSvg } from './sketch.js';
 import { weightedGraphics } from './stroke-weight.js';
 import { ceilGrid, floorGrid, GRID } from './grid.js';
 import { autoRoute } from './router.js';
-import { TABLE_RULE_ROOM_EM, escapeSvg, fontAttrs, labelFontSize, resolveColor, roleWidth, strokeAttrs, strokeWidth, styleAttrs, themeInkSvg } from './style.js';
+import { DEFAULT_INK, GRID_INK, MATH_FONT_FAMILY, MONO_FONT_FAMILY, TABLE_RULE_ROOM_EM, TEXT_FONT_FAMILY, UI_FONT_FAMILY, escapeSvg, fontAttrs, labelFontSize, resolveColor, roleWidth, strokeAttrs, strokeWidth, styleAttrs, themeInkSvg } from './style.js';
 import { GREEK_LOWER, GREEK_UPPER, TEX_SPACE_WIDTHS, TEX_SYMBOLS, plainTexText, plotTextMarkup, texToLabelMarkup } from './tex-markup.js';
-import { INTERFACE_PIN_TYPES, LABEL_ALIGN_INSET, LABEL_FONT_SIZE, LabelInstance, MATH_LABEL_PAD, PLOT_LEGEND_ROLE, PLOT_LEGEND_SAMPLE_ROOM, hasInlineMath, inlineMathTex, plotLegendCurves, isReferenceMarker, parseLabelRuns, referenceMarkerInfo, stripMathDelimiters } from './model.js';
+import { INTERFACE_PIN_TYPES, LABEL_ALIGN_INSET, LABEL_FONT_SIZE, MATH_LABEL_PAD, PLOT_LEGEND_ROLE, PLOT_LEGEND_SAMPLE_ROOM, LabelInstance, hasInlineMath, inlineMathTex, isReferenceMarker, isShapeKind, parseLabelRuns, plotLegendCurves, referenceMarkerInfo, stripMathDelimiters } from './model.js';
 import { TIMING_ARROWHEAD, arrowheadEnds, bentArrowheads, curvedArrowGeometry, defaultArrowhead, polylineArrowheads } from './line-style.js';
 import { hiddenSupplyBarLabels, supplyBars } from './supply-bars.js';
 import { VALUE_TYPES, replacedNameLabels } from './part-value.js';
@@ -15,7 +15,7 @@ import { BUS_COUNT_SIZE, busCountLabels, busMarkD, busTerminalMarks, busWidth } 
 import { TRANSFER_FUNCTION_TYPES } from './transfer-function.js';
 import { normalizePageGuide, pageGuideFrame } from './page-guide.js';
 import { bodeFigure } from './bode-figure.js';
-import { plotFigure } from './plot-figure.js';
+import { FIGURE_PLOT_KINDS, plotFigure } from './plot-figure.js';
 import { gridSize, hasPanes, paneLayout } from './plot-panes.js';
 import { cursorLayout } from './plot-cursors.js';
 import { mathItalic, mathRuns } from './math-text.js';
@@ -156,13 +156,13 @@ function graphicsToSvg(g, textTransform = '', objectStyle = null) {
       return `<rect x="${fmt(g.x)}" y="${fmt(g.y)}" width="${fmt(g.w)}" height="${fmt(g.h)}" fill="#fff" ${stroke}/>`;
     case 'polygon':
       if (g.fill === 'foreground') {
-        return `<polygon points="${polygonPoints(g)}" fill="${escapeSvg(resolveColor(objectStyle?.color || '#111'))}" stroke="none"/>`;
+        return `<polygon points="${polygonPoints(g)}" fill="${escapeSvg(resolveColor(objectStyle?.color || DEFAULT_INK))}" stroke="none"/>`;
       }
       return `<polygon points="${polygonPoints(g)}" fill="${escapeSvg(resolveColor(g.fill || 'none'))}" ${stroke}/>`;
     case 'text':
-      return `<text x="${fmt(g.x)}" y="${fmt(g.y)}" text-anchor="${g.anchor || 'middle'}" font-family="sans-serif" ${fontAttrs(g.font || 'label')} stroke="none"${g.keepUpright ? ` transform="${textTransform}"` : ''}>${escapeSvg(g.text)}</text>`;
+      return `<text x="${fmt(g.x)}" y="${fmt(g.y)}" text-anchor="${g.anchor || 'middle'}" font-family="${TEXT_FONT_FAMILY}" ${fontAttrs(g.font || 'label')} stroke="none"${g.keepUpright ? ` transform="${textTransform}"` : ''}>${escapeSvg(g.text)}</text>`;
     case 'dot':
-      return `<circle cx="${fmt(g.cx)}" cy="${fmt(g.cy)}" r="${fmt(g.r)}" fill="${escapeSvg(resolveColor(objectStyle?.color || g.fill || '#111'))}" stroke="none"/>`;
+      return `<circle cx="${fmt(g.cx)}" cy="${fmt(g.cy)}" r="${fmt(g.r)}" fill="${escapeSvg(resolveColor(objectStyle?.color || g.fill || DEFAULT_INK))}" stroke="none"/>`;
     default:
       return '';
   }
@@ -185,10 +185,10 @@ export function drawnBusCounts(circuit) {
   return out;
 }
 
-function symbolTextSvg(g, t, color = '#111') {
+function symbolTextSvg(g, t, color = DEFAULT_INK) {
   const p = applyTransform(t, g.x, g.y);
   const font = fontAttrs(g.font || 'label').replace(/fill="[^"]+"/, `fill="${escapeSvg(resolveColor(color))}"`);
-  const attrs = `x="${fmt(p.x)}" y="${fmt(p.y)}" dominant-baseline="middle" text-anchor="${g.anchor || 'middle'}" font-family="sans-serif" ${font} stroke="none"`;
+  const attrs = `x="${fmt(p.x)}" y="${fmt(p.y)}" dominant-baseline="middle" text-anchor="${g.anchor || 'middle'}" font-family="${TEXT_FONT_FAMILY}" ${font} stroke="none"`;
   const lines = String(g.text ?? '').split('\n');
   if (lines.length === 1) return `<text ${attrs}>${escapeSvg(lines[0])}</text>`;
   const lineHeight = g.font === 'label' ? LABEL_FONT_SIZE : 16;
@@ -198,14 +198,14 @@ function symbolTextSvg(g, t, color = '#111') {
 }
 
 function textEl(x, y, text, anchor, size, fill) {
-  return `<text x="${fmt(x)}" y="${fmt(y)}" text-anchor="${anchor || 'middle'}" font-family="sans-serif" font-size="${size || 12}" fill="${escapeSvg(resolveColor(fill || '#111'))}" stroke="none">${escapeSvg(text)}</text>`;
+  return `<text x="${fmt(x)}" y="${fmt(y)}" text-anchor="${anchor || 'middle'}" font-family="${TEXT_FONT_FAMILY}" font-size="${size || 12}" fill="${escapeSvg(resolveColor(fill || DEFAULT_INK))}" stroke="none">${escapeSvg(text)}</text>`;
 }
 
 // Label-object text with one of the style.js font kinds ("instance" | "label").
 // Runs with `sub`/`super` render as tspans (baseline-shift + smaller size) so
 // instance labels like M1 render as M with a subscript 1, keeping the text's
 // alignment/anchor untouched (alignment is handled by the parent <text>).
-function labelTextEl(x, y, runs, anchor, kind, color = '#111', width = 'normal', textStyle = {}) {
+function labelTextEl(x, y, runs, anchor, kind, color = DEFAULT_INK, width = 'normal', textStyle = {}) {
   let font = fontAttrs(kind)
     .replace(/fill="[^"]+"/, `fill="${escapeSvg(resolveColor(color))}"`)
     .replace(/font-size="[^"]+"/, `font-size="${labelFontSize(width)}"`)
@@ -214,7 +214,7 @@ function labelTextEl(x, y, runs, anchor, kind, color = '#111', width = 'normal',
   // Spaces that line text up (an indent, a truth table's columns) are kept,
   // as the editor shows them; SVG would otherwise fold each run into one.
   const spaced = runs.some((run) => /^ | {2}|\t|\n /.test(run.text));
-  const attrs = `x="${fmt(x)}" y="${fmt(y)}" text-anchor="${anchor}" font-family="${textStyle.mono ? MONO_FONT_FAMILY : 'sans-serif'}" ${font} stroke="none"${spaced ? ' xml:space="preserve" style="white-space:pre"' : ''}`;
+  const attrs = `x="${fmt(x)}" y="${fmt(y)}" text-anchor="${anchor}" font-family="${textStyle.mono ? MONO_FONT_FAMILY : TEXT_FONT_FAMILY}" ${font} stroke="none"${spaced ? ' xml:space="preserve" style="white-space:pre"' : ''}`;
   if (runs.length === 1 && !runs[0].sub && !runs[0].super && !runs[0].text.includes('\n')) {
     return `<text ${attrs}>${escapeSvg(runs[0].text)}</text>`;
   }
@@ -257,7 +257,6 @@ const LABEL_SUPER_RISE_EM = 0.38;
 
 /** A label's monospace face (style.mono): columns line up, for truth
  *  tables and pin lists. */
-const MONO_FONT_FAMILY = "'DejaVu Sans Mono','Menlo','Consolas','Liberation Mono',monospace";
 
 /** The solid grays a beat draws with: what it dims, and (in the editor) what
  * it hides -- ink at about 30% and 12% over white paper. The editor and the
@@ -277,7 +276,6 @@ const MATH_RULE_EM = 0.09;
  *  band's); a rule lies between two bands, in the middle of its own room
  *  (style.js TABLE_RULE_ROOM_EM). */
 const TABLE_BAND_EM = 1.75;
-const MATH_FONT_FAMILY = "'Latin Modern Math','Computer Modern','CMU Serif','STIX Two Math','Cambria Math','DejaVu Serif',serif";
 
 function mathMlAtom(value, kind = 'mi', attrs = '') {
   return `<${kind}${attrs ? ` ${attrs}` : ''}>${escapeSvg(value)}</${kind}>`;
@@ -740,12 +738,12 @@ function tabularHtml(label) {
 
 function mathLabelSvg(label, opacity = '', ink = null) {
   const box = label.bbox();
-  const color = ink || resolveColor(label.style?.color || '#111');
+  const color = ink || resolveColor(label.style?.color || DEFAULT_INK);
   // Keep the default ink theme-aware.  Math labels live in an XHTML
   // foreignObject, so the SVG attribute recoloring rules used by ordinary
   // <text> labels do not reach their inline `color` declaration.  Explicit
   // user colors remain literal and therefore are not changed by dark mode.
-  const colorCss = color.toLowerCase() === '#111' ? 'var(--svg-ink, #111)' : color;
+  const colorCss = color.toLowerCase() === DEFAULT_INK ? `var(--svg-ink, ${DEFAULT_INK})` : color;
   const fontSize = labelFontSize(label.style?.width);
   // A table sits in the middle of its box (its edges' rounding shared).
   const align = label.tabular ? 'center' : label.textAlign();
@@ -775,9 +773,9 @@ function mathLabelSvg(label, opacity = '', ink = null) {
 
 /** Text with $math$ set as a math label sets it (mathLabelSvg), centered
  *  in `box` ({ x, y, w, h }) on the math axis: a block's caption. */
-function captionMathSvg(text, box, color = '#111', width = 'normal') {
+function captionMathSvg(text, box, color = DEFAULT_INK, width = 'normal') {
   const ink = resolveColor(color);
-  const colorCss = ['#111', '#333'].includes(ink.toLowerCase()) ? 'var(--svg-ink, #111)' : ink;
+  const colorCss = [DEFAULT_INK, '#333'].includes(ink.toLowerCase()) ? `var(--svg-ink, ${DEFAULT_INK})` : ink;
   const rows = String(text).split(/\r?\n/);
   const look = `color:${escapeSvg(colorCss)};font-family:${MATH_FONT_FAMILY};font-size:${labelFontSize(width)}px;line-height:1.2;font-weight:normal;-webkit-text-stroke:${MATH_LABEL_STROKE} currentColor;pointer-events:none;box-sizing:border-box;overflow:visible;white-space:nowrap;`;
   // One line sits on the math axis (the middle of + and = and of a fraction's
@@ -798,7 +796,7 @@ function polylineD(points) {
 }
 
 function arrowheadsSvg(heads, color, opacity = '') {
-  return heads.map((head) => `<polygon points="${pt(head.tip.x, head.tip.y)} ${pt(head.left.x, head.left.y)} ${pt(head.right.x, head.right.y)}" fill="${escapeSvg(resolveColor(color || '#111'))}" stroke="none"${opacity}/>`).join('');
+  return heads.map((head) => `<polygon points="${pt(head.tip.x, head.tip.y)} ${pt(head.left.x, head.left.y)} ${pt(head.right.x, head.right.y)}" fill="${escapeSvg(resolveColor(color || DEFAULT_INK))}" stroke="none"${opacity}/>`).join('');
 }
 
 function styledPolylineSvg(points, style, base, fallback = 'none', opacity = '', head = {}) {
@@ -904,7 +902,7 @@ function legendInBlack(label, circuit) {
 /** A plot's text size (world units) in a box `height` tall: it scales with
  *  the box, within label sizes. */
 export function plotFontSize(plot, height) {
-  const response = ['response', 'swing', 'step', 'wave', 'locus', 'data'].includes(plot.kind);
+  const response = FIGURE_PLOT_KINDS.has(plot.kind);
   // Rows of panes (plot-panes.js) share the height.
   const rows = hasPanes(plot) ? gridSize(paneLayout(plot)).rows : 1;
   return Math.max(18, Math.min(38, height / rows / (response ? 10 : plot.phase ? 11 : 8)));
@@ -921,7 +919,7 @@ function plotAnnotationSvg(label, opacity = '') {
   const x = Math.min(a.x, b.x); const y = Math.min(a.y, b.y);
   const w = Math.abs(b.x - a.x); const h = Math.abs(b.y - a.y);
   const plot = label.plot;
-  const response = ['response', 'swing', 'step', 'wave', 'locus', 'data'].includes(plot.kind);
+  const response = FIGURE_PLOT_KINDS.has(plot.kind);
   // A report draws a plot's text at its legend's size (`textSize`, never saved).
   const fontSize = label.textSize || plotFontSize(plot, h);
   // Its pane ends half a cell inside the box: a legend beside the box has
@@ -933,7 +931,7 @@ function plotAnnotationSvg(label, opacity = '') {
   const figure = response
     ? plotFigure(plot, { width: w, height: h, fontSize, right })
     : bodeFigure(plot, { width: w, height: h, phase: plot.phase, numbers: false, corners: plot.corners, quantity: plot.quantity, fontSize });
-  const color = escapeSvg(resolveColor(label.style?.color || '#111'));
+  const color = escapeSvg(resolveColor(label.style?.color || DEFAULT_INK));
   const stroke = (role, ink = color) => {
     const part = PLOT_STROKES[role] || PLOT_STROKES.axis;
     return `stroke="${ink}" stroke-width="${part.width}" fill="none"${part.dash ? ` stroke-dasharray="${part.dash}"` : ''}${part.opacity ? ` stroke-opacity="${part.opacity}"` : ''}`;
@@ -1028,7 +1026,7 @@ function partsTableSvg(label, opacity = '') {
   const layout = label.syncTableBox();
   const { x, y } = label.anchor;
   const fontSize = labelFontSize(label.style?.width);
-  const color = escapeSvg(resolveColor(label.style?.color || '#111'));
+  const color = escapeSvg(resolveColor(label.style?.color || DEFAULT_INK));
   // Each letter italic, digits and signs upright, as TeX sets M_{1}.
   const letters = (text, math) => escapeSvg(math ? [...text].map(mathItalic).join('') : text);
   const runsSvg = (runs, math) => runs.map((run) => (run.sub || run.super
@@ -1093,7 +1091,7 @@ function busWaveSvg(label, opacity = '') {
   };
   const stroke = styleAttrs({ ...label.style, lineStyle: 'solid' }, 'annotation').replace(/stroke-linejoin="[^"]*"/, 'stroke-linejoin="round"');
   const baseline = (top + bottom) / 2 + 0.35 * labelFontSize(label.style?.width);
-  const words = texts.map(([x, text]) => labelTextEl(x0 + x, baseline, parseLabelRuns(texToLabelMarkup(text)), 'middle', 'label', label.style?.color || '#111', label.style?.width || 'normal', { bold: false, italic: false }));
+  const words = texts.map(([x, text]) => labelTextEl(x0 + x, baseline, parseLabelRuns(texToLabelMarkup(text)), 'middle', 'label', label.style?.color || DEFAULT_INK, label.style?.width || 'normal', { bold: false, italic: false }));
   return `<g class="timing-bus"${opacity}><path d="${line(top)} ${line(bottom)}" fill="none" ${stroke}/>${words.join('')}</g>`;
 }
 
@@ -1130,7 +1128,7 @@ export function componentShapeSvg(c, def = c.def) {
     ? `<rect x="${fmt(-size.w / 2)}" y="${fmt(-size.h / 2)}" width="${fmt(size.w)}" height="${fmt(size.h)}" fill="#fff" ${styleAttrs(c.style, 'emph')}/>`
     : [...weightedGraphics(def.graphics, c.style?.width).filter((g) => g.kind !== 'text'), ...waveformGraphics(c)].map((g) => graphicsToSvg(g, '', c.style)).join('');
   // A sized body's text is its own (a block's caption, a transfer function's math label).
-  const text = size ? '' : def.graphics.filter((g) => g.kind === 'text').map((g) => symbolTextSvg(g, t, c.style?.color || '#111')).join('');
+  const text = size ? '' : def.graphics.filter((g) => g.kind === 'text').map((g) => symbolTextSvg(g, t, c.style?.color || DEFAULT_INK)).join('');
   return `<g transform="${transformToSvg(t)}">${body}</g>${text}`;
 }
 
@@ -1142,7 +1140,7 @@ export function labelShapeSvg(label) {
   if (['box', 'arrow', 'line'].includes(label.kind)) return shapeAnnotationSvg(label);
   if (label.math) return null;
   const t = label.textPos();
-  return labelTextEl(t.x, t.y, label.runs(), t.anchor, label.owner ? 'instance' : 'label', resolveColor(label.style?.color || '#111'), label.style?.width, label.style);
+  return labelTextEl(t.x, t.y, label.runs(), t.anchor, label.owner ? 'instance' : 'label', resolveColor(label.style?.color || DEFAULT_INK), label.style?.width, label.style);
 }
 
 /**
@@ -1176,7 +1174,7 @@ export function viewportGridPath(vp) {
 }
 
 function viewportGridSvg(vp) {
-  return `<path class="grid-line" d="${viewportGridPath(vp)}" fill="none" stroke="#e9e9e9" stroke-width="1"/>`;
+  return `<path class="grid-line" d="${viewportGridPath(vp)}" fill="none" stroke="${GRID_INK}" stroke-width="1"/>`;
 }
 
 /**
@@ -1273,7 +1271,7 @@ export function svgString(circuit, opts = {}) {
   // Extents to draw (in world units). With a viewport the window is the exact
   // view (so free panning never rescales the drawing); without one, the view
   // auto-fits the circuit contents (exports / PNG).
-  const pad = o.padding ?? (o.grid && !vp ? 0 : 40);
+  const pad = o.padding ?? (o.grid && !vp ? 0 : GRID);
   const lo = o.grid ? floorGrid : Math.floor;
   const hi = o.grid ? ceilGrid : Math.ceil;
   let x0 = vp ? vp.x : lo(b.x) - pad;
@@ -1304,10 +1302,10 @@ export function svgString(circuit, opts = {}) {
       parts.push(viewportGridSvg(vp));
     } else {
       for (let x = ceilGrid(x0); x <= x1; x += GRID) {
-        parts.push(`<line class="grid-line" x1="${fmt(x)}" y1="${fmt(y0)}" x2="${fmt(x)}" y2="${fmt(y1)}" stroke="#e9e9e9" stroke-width="1"/>`);
+        parts.push(`<line class="grid-line" x1="${fmt(x)}" y1="${fmt(y0)}" x2="${fmt(x)}" y2="${fmt(y1)}" stroke="${GRID_INK}" stroke-width="1"/>`);
       }
       for (let y = y0; y <= y1; y += GRID) {
-        parts.push(`<line class="grid-line" x1="${fmt(x0)}" y1="${fmt(y)}" x2="${fmt(x1)}" y2="${fmt(y)}" stroke="#e9e9e9" stroke-width="1"/>`);
+        parts.push(`<line class="grid-line" x1="${fmt(x0)}" y1="${fmt(y)}" x2="${fmt(x1)}" y2="${fmt(y)}" stroke="${GRID_INK}" stroke-width="1"/>`);
       }
     }
   }
@@ -1364,25 +1362,32 @@ export function svgString(circuit, opts = {}) {
   // these together prevents annotation text from floating above the other
   // default layers when a box or arrow has a caption.
   const annotationShapes = labels
-    .filter((label) => ['arrow', 'box', 'line'].includes(label.kind))
+    .filter((label) => isShapeKind(label.kind))
     .sort((a, b) => byDrawOrder(a, b, (x, y) => x.id.localeCompare(y.id)));
+  // Each shape's labels, in drawing order, grouped once.
+  const childrenOf = new Map();
+  for (const label of labels) {
+    if (!label.parent) continue;
+    if (!childrenOf.has(label.parent)) childrenOf.set(label.parent, []);
+    childrenOf.get(label.parent).push(label);
+  }
   for (const label of annotationShapes) {
     if (label.id === o.editingLabel) continue;
     const opacity = shapeOpacity(label.id);
     parts.push(`<g${opacity} data-label-id="${escapeSvg(label.id)}" role="button" tabindex="0" aria-label="${escapeSvg(`${label.kind} annotation ${label.text || label.id}`)}">${shapeAnnotationSvg(label, '')}</g>`);
     if (label.kind !== 'line') {
       const mid = label.textAnchor || { x: (label.anchor.x + label.end.x) / 2, y: (label.anchor.y + label.end.y) / 2 };
-      parts.push(`<g${opacity}>${labelTextEl(mid.x, mid.y, label.runs(), 'middle', 'label', resolveColor(label.style?.color || '#111'), label.style?.width)}</g>`);
+      parts.push(`<g${opacity}>${labelTextEl(mid.x, mid.y, label.runs(), 'middle', 'label', resolveColor(label.style?.color || DEFAULT_INK), label.style?.width)}</g>`);
     }
-    for (const child of labels.filter((candidate) => candidate.parent === label.id)) {
+    for (const child of childrenOf.get(label.id) || []) {
       if (child.id === o.editingLabel) continue;
       const childOpacity = ghostLabels.has(label.id) ? GHOST : shapeOpacity(child.id);
       const t = child.textPos();
       // A black-and-white plot's legend takes the plot's ink.
-      const ink = legendInBlack(child, circuit) ? resolveColor(label.style?.color || '#111') : null;
+      const ink = legendInBlack(child, circuit) ? resolveColor(label.style?.color || DEFAULT_INK) : null;
       const childVisual = child.math
         ? mathLabelSvg(child, '', ink)
-        : labelTextEl(t.x, t.y, child.runs(), t.anchor, 'label', ink || resolveColor(child.style?.color || '#111'), child.style?.width, child.style);
+        : labelTextEl(t.x, t.y, child.runs(), t.anchor, 'label', ink || resolveColor(child.style?.color || DEFAULT_INK), child.style?.width, child.style);
       parts.push(`<g${childOpacity} data-label-id="${escapeSvg(child.id)}" role="button" tabindex="0" aria-label="${escapeSvg(`Annotation label ${child.text}`)}">${childVisual}</g>`);
     }
   }
@@ -1509,10 +1514,10 @@ export function svgString(circuit, opts = {}) {
       }
       // Its bit count beside each slash, when shown, as small label text.
       const font = fontAttrs('label')
-        .replace(/fill="[^"]+"/, `fill="${escapeSvg(resolveColor(netStyle?.color || '#111'))}"`)
+        .replace(/fill="[^"]+"/, `fill="${escapeSvg(resolveColor(netStyle?.color || DEFAULT_INK))}"`)
         .replace(/font-size="[^"]+"/, `font-size="${BUS_COUNT_SIZE}"`);
       for (const count of busCountLabels(net, marks)) {
-        parts.push(`<text class="bus-count" x="${fmt(count.x)}" y="${fmt(count.y)}" text-anchor="middle" dominant-baseline="central" font-family="sans-serif" ${font} stroke="none"${opacity} data-bus-count="${escapeSvg(`${net.id}|${count.key}`)}">${escapeSvg(count.text)}</text>`);
+        parts.push(`<text class="bus-count" x="${fmt(count.x)}" y="${fmt(count.y)}" text-anchor="middle" dominant-baseline="central" font-family="${TEXT_FONT_FAMILY}" ${font} stroke="none"${opacity} data-bus-count="${escapeSvg(`${net.id}|${count.key}`)}">${escapeSvg(count.text)}</text>`);
       }
     }
   }
@@ -1552,7 +1557,7 @@ export function svgString(circuit, opts = {}) {
       }
     }
     out.push('</g></g>');
-    for (const g of textGraphics) out.push(opacity ? `<g${opacity}>${symbolTextSvg(g, t, compStyle(c)?.color || '#111')}</g>` : symbolTextSvg(g, t, compStyle(c)?.color || '#111'));
+    for (const g of textGraphics) out.push(opacity ? `<g${opacity}>${symbolTextSvg(g, t, compStyle(c)?.color || DEFAULT_INK)}</g>` : symbolTextSvg(g, t, compStyle(c)?.color || DEFAULT_INK));
     if (o.includeBBox) {
       const r = c.bboxWorld();
       out.push(`<rect x="${fmt(r.x)}" y="${fmt(r.y)}" width="${fmt(r.w)}" height="${fmt(r.h)}" fill="none" stroke="#0a8" stroke-dasharray="4 4" stroke-width="1"/>`);
@@ -1567,7 +1572,7 @@ export function svgString(circuit, opts = {}) {
     const from = circuit.components.get(bar.refs[0]);
     const ghost = bar.refs.some((ref) => ghostRefs.has(ref)) ? GHOST : '';
     const r = bar.rect;
-    parts.push(`<rect class="supply-bar-join" x="${fmt(r.x)}" y="${fmt(r.y)}" width="${fmt(r.w)}" height="${fmt(r.h)}" fill="${escapeSvg(resolveColor(compStyle(from)?.color || '#111'))}" stroke="none" pointer-events="none"${ghost}/>`);
+    parts.push(`<rect class="supply-bar-join" x="${fmt(r.x)}" y="${fmt(r.y)}" width="${fmt(r.w)}" height="${fmt(r.h)}" fill="${escapeSvg(resolveColor(compStyle(from)?.color || DEFAULT_INK))}" stroke="none" pointer-events="none"${ghost}/>`);
   }
 
   // Junction dots are placed by the routing algorithm as actual `solder`
@@ -1591,7 +1596,7 @@ export function svgString(circuit, opts = {}) {
   if (o.terminals) {
     for (const c of comps) {
       for (const { x, y } of c.worldTerminals()) {
-        parts.push(`<circle cx="${fmt(x)}" cy="${fmt(y)}" r="3" fill="#111"/>`);
+        parts.push(`<circle cx="${fmt(x)}" cy="${fmt(y)}" r="3" fill="${DEFAULT_INK}"/>`);
       }
     }
   }
@@ -1609,7 +1614,7 @@ export function svgString(circuit, opts = {}) {
       // Uniform component-id font (bold+italic, INSTANCE_FONT) across all symbols,
       // matching the dedicated instance labels used by transistors (e.g. nmos).
       parts.push(
-        `<text x="${fmt(p.x)}" y="${fmt(p.y)}" text-anchor="${def.refPos.anchor || 'middle'}" font-family="sans-serif" ${fontAttrs('instance')} stroke="none"${opacity}>${escapeSvg(c.refdes)}</text>`,
+        `<text x="${fmt(p.x)}" y="${fmt(p.y)}" text-anchor="${def.refPos.anchor || 'middle'}" font-family="${TEXT_FONT_FAMILY}" ${fontAttrs('instance')} stroke="none"${opacity}>${escapeSvg(c.refdes)}</text>`,
       );
     }
     const hasOwnedMarkerLabel = isReferenceMarker(c) && labelOwners.has(c.refdes);
@@ -1617,7 +1622,7 @@ export function svgString(circuit, opts = {}) {
     // passive's or source's shows only as its value label (part-value.js).
     // A block's caption with $math$ is set as math, as a label is, in its body.
     if (c.type === 'block' && (isTexSource(String(c.value ?? '')) || hasInlineMath(String(c.value ?? '')))) {
-      const math = `<g${opacity} pointer-events="none">${captionMathSvg(String(c.value), c.bboxWorld(), c.style?.color || '#111')}</g>`;
+      const math = `<g${opacity} pointer-events="none">${captionMathSvg(String(c.value), c.bboxWorld(), c.style?.color || DEFAULT_INK)}</g>`;
       if (Array.isArray(o.mathSink)) o.mathSink.push(math);
       else parts.push(math);
     } else if (def.textPos && c.value !== undefined && c.value !== '' && !hasOwnedMarkerLabel && !switchState(c) && !VALUE_TYPES.has(c.type)) {
@@ -1650,7 +1655,7 @@ export function svgString(circuit, opts = {}) {
     const roleName = label.owner ? `Instance label ${label.text}` : label.netId ? `Net label ${label.text}` : `Annotation ${label.text}`;
     const labelVisual = label.math
       ? mathLabelSvg(label, '', labelInk(label.id))
-      : labelTextEl(t.x, t.y, label.runs(), t.anchor, label.owner ? 'instance' : 'label', resolveColor(labelHighlight(label) || label.style?.color || '#111'), label.style?.width, label.style);
+      : labelTextEl(t.x, t.y, label.runs(), t.anchor, label.owner ? 'instance' : 'label', resolveColor(labelHighlight(label) || label.style?.color || DEFAULT_INK), label.style?.width, label.style);
     const group = label.selectable === false
       ? `<g${opacity} pointer-events="none">${labelVisual}</g>`
       : `<g${opacity} data-label-id="${escapeSvg(label.id)}" role="button" tabindex="0" aria-label="${escapeSvg(roleName)}">${labelVisual}</g>`;
@@ -1860,7 +1865,7 @@ export function editorOverlay(circuit, opts = {}) {
     const r = target.rect;
     parts.push(`<g class="tutorial-target" pointer-events="none">`
       + `<rect x="${fmt(r.x)}" y="${fmt(r.y)}" width="${fmt(r.w)}" height="${fmt(r.h)}" rx="8" fill="#16a34a" fill-opacity="0.06" stroke="#16a34a" stroke-width="2" stroke-dasharray="8 6" vector-effect="non-scaling-stroke"/>`
-      + `<text x="${fmt(r.x + r.w / 2)}" y="${fmt(r.y - 12)}" text-anchor="middle" fill="#16a34a" font-size="22" font-family="system-ui, sans-serif">${escapeSvg(target.caption)}</text>`
+      + `<text x="${fmt(r.x + r.w / 2)}" y="${fmt(r.y - 12)}" text-anchor="middle" fill="#16a34a" font-size="22" font-family="${UI_FONT_FAMILY}">${escapeSvg(target.caption)}</text>`
       + '</g>');
   }
 
@@ -1889,12 +1894,12 @@ export function editorOverlay(circuit, opts = {}) {
       parts.push(`<g class="page-guide-overflow" pointer-events="none">`
         + strips.map(([a, b]) => `<rect x="${fmt(a)}" y="${fmt(top)}" width="${fmt(b - a)}" height="${fmt(bottom - top)}" fill="#dc2626" fill-opacity="0.07"/>`).join('')
         + (edges ? `<path class="page-guide-target" d="${edges}" fill="none" stroke="#6b7a90" stroke-width="1.5" stroke-dasharray="10 6" stroke-opacity="0.9" vector-effect="non-scaling-stroke"/>` : '')
-        + strips.map(([a, b]) => `<text x="${fmt((a + b) / 2)}" y="${fmt(Math.max(top + size * 3.4, above - size * 0.8))}" text-anchor="middle" fill="#dc2626" font-size="${fmt(size)}" font-family="system-ui, sans-serif">−${trim} cells</text>`).join('')
+        + strips.map(([a, b]) => `<text x="${fmt((a + b) / 2)}" y="${fmt(Math.max(top + size * 3.4, above - size * 0.8))}" text-anchor="middle" fill="#dc2626" font-size="${fmt(size)}" font-family="${UI_FONT_FAMILY}">−${trim} cells</text>`).join('')
         + '</g>');
     }
     parts.push(`<g class="page-guide" pointer-events="none">`
       + `<path d="M ${fmt(left)} ${fmt(top)} V ${fmt(bottom)} M ${fmt(right)} ${fmt(top)} V ${fmt(bottom)}" fill="none" stroke="${ink}" stroke-width="1.5" stroke-dasharray="10 6" stroke-opacity="0.75" vector-effect="non-scaling-stroke"/>`
-      + `<text x="${fmt(Math.max(left, v.x) + size * 0.6)}" y="${fmt(top + size * 1.8)}" fill="${ink}" fill-opacity="0.85" font-size="${fmt(size)}" font-family="system-ui, sans-serif">${escapeSvg(note)}</text>`
+      + `<text x="${fmt(Math.max(left, v.x) + size * 0.6)}" y="${fmt(top + size * 1.8)}" fill="${ink}" fill-opacity="0.85" font-size="${fmt(size)}" font-family="${UI_FONT_FAMILY}">${escapeSvg(note)}</text>`
       + '</g>');
   }
 
@@ -1983,8 +1988,8 @@ export function editorOverlay(circuit, opts = {}) {
         ? `M ${fmt(a.x)} ${fmt(base)} H ${fmt(b.x)} M ${fmt(a.x)} ${fmt(base - tick)} V ${fmt(base + tick)} M ${fmt(b.x)} ${fmt(base - tick)} V ${fmt(base + tick)}`
         : `M ${fmt(base)} ${fmt(a.y)} V ${fmt(b.y)} M ${fmt(base - tick)} ${fmt(a.y)} H ${fmt(base + tick)} M ${fmt(base - tick)} ${fmt(b.y)} H ${fmt(base + tick)}`);
       const label = (a, b) => (axis === 'x'
-        ? `<text x="${fmt((a.x + b.x) / 2)}" y="${fmt(base - GRID / 3)}" fill="${color}" stroke="none" text-anchor="middle" font-size="24" font-family="system-ui, sans-serif">${guide.cells} cells</text>`
-        : `<text x="${fmt(base - GRID / 3)}" y="${fmt((a.y + b.y) / 2 + 8)}" fill="${color}" stroke="none" text-anchor="end" font-size="24" font-family="system-ui, sans-serif">${guide.cells} cells</text>`);
+        ? `<text x="${fmt((a.x + b.x) / 2)}" y="${fmt(base - GRID / 3)}" fill="${color}" stroke="none" text-anchor="middle" font-size="24" font-family="${UI_FONT_FAMILY}">${guide.cells} cells</text>`
+        : `<text x="${fmt(base - GRID / 3)}" y="${fmt((a.y + b.y) / 2 + 8)}" fill="${color}" stroke="none" text-anchor="end" font-size="24" font-family="${UI_FONT_FAMILY}">${guide.cells} cells</text>`);
       for (let i = 0; i + 1 < guide.points.length; i += 1) {
         const a = guide.points[i];
         const b = guide.points[i + 1];
@@ -1998,8 +2003,8 @@ export function editorOverlay(circuit, opts = {}) {
           ? `M ${fmt(at.x)} ${fmt(at.y)} V ${fmt(base)} M ${fmt(from.x)} ${fmt(halfBase)} H ${fmt(at.x)}`
           : `M ${fmt(at.x)} ${fmt(at.y)} H ${fmt(base)} M ${fmt(halfBase)} ${fmt(from.y)} V ${fmt(at.y)}`;
         const text = axis === 'x'
-          ? `<text x="${fmt((from.x + at.x) / 2)}" y="${fmt(halfBase + 20)}" fill="${color}" stroke="none" text-anchor="middle" font-size="20" font-family="system-ui, sans-serif">${cells} cells</text>`
-          : `<text x="${fmt(halfBase + 20)}" y="${fmt((from.y + at.y) / 2 + 7)}" fill="${color}" stroke="none" text-anchor="start" font-size="20" font-family="system-ui, sans-serif">${cells} cells</text>`;
+          ? `<text x="${fmt((from.x + at.x) / 2)}" y="${fmt(halfBase + 20)}" fill="${color}" stroke="none" text-anchor="middle" font-size="20" font-family="${UI_FONT_FAMILY}">${cells} cells</text>`
+          : `<text x="${fmt(halfBase + 20)}" y="${fmt((from.y + at.y) / 2 + 7)}" fill="${color}" stroke="none" text-anchor="start" font-size="20" font-family="${UI_FONT_FAMILY}">${cells} cells</text>`;
         parts.push(`<g class="placement-halfway-reference" stroke="${color}" stroke-opacity="0.4" stroke-width="1.25"><path d="${reference}"/></g>${text}`);
       }
       parts.push(guide.points.map((p) => dot(p, guide.exact, color)).join(''));
@@ -2255,8 +2260,8 @@ export function editorOverlay(circuit, opts = {}) {
         ? `M ${fmt(a.x)} ${fmt(base)} H ${fmt(c.x)} M ${fmt(a.x)} ${fmt(base - tick)} V ${fmt(base + tick)} M ${fmt(c.x)} ${fmt(base - tick)} V ${fmt(base + tick)}`
         : `M ${fmt(base)} ${fmt(a.y)} V ${fmt(c.y)} M ${fmt(base - tick)} ${fmt(a.y)} H ${fmt(base + tick)} M ${fmt(base - tick)} ${fmt(c.y)} H ${fmt(base + tick)}`);
       const label = (a, c) => (axis === 'x'
-        ? `<text x="${fmt((a.x + c.x) / 2)}" y="${fmt(base + GRID * 0.8)}" fill="#0ea5e9" stroke="none" text-anchor="middle" font-size="24" font-family="system-ui, sans-serif">${text}</text>`
-        : `<text x="${fmt(base + GRID / 3)}" y="${fmt((a.y + c.y) / 2 + 8)}" fill="#0ea5e9" stroke="none" text-anchor="start" font-size="24" font-family="system-ui, sans-serif">${text}</text>`);
+        ? `<text x="${fmt((a.x + c.x) / 2)}" y="${fmt(base + GRID * 0.8)}" fill="#0ea5e9" stroke="none" text-anchor="middle" font-size="24" font-family="${UI_FONT_FAMILY}">${text}</text>`
+        : `<text x="${fmt(base + GRID / 3)}" y="${fmt((a.y + c.y) / 2 + 8)}" fill="#0ea5e9" stroke="none" text-anchor="start" font-size="24" font-family="${UI_FONT_FAMILY}">${text}</text>`);
       const at = (p) => ({ x: axis === 'x' ? p.x : base, y: axis === 'x' ? base : p.y });
       parts.push(`<g class="symmetry-offset" pointer-events="none" fill="none" stroke="#0ea5e9" stroke-width="2" vector-effect="non-scaling-stroke">` +
         `<path d="${[twin, pin, from].map(leader).join(' ')}" stroke-opacity="0.4" stroke-dasharray="4 4"/>` +

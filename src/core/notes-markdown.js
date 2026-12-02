@@ -14,8 +14,8 @@ import { texToMathML } from './render.js';
 import { targetTable } from './figures.js';
 import { CITATION, FIGURE_EMBED, FIGURE_EMBED_LINE, FIGURE_REFERENCE, MENTION, PICTURE, PICTURE_LINE, citationOf, figureAnchor, figureKey, figureWord, normalizeNotes, noteAuthor, noteCitations, noteFigures, notesTableCaptions, tokenName } from './notes.js';
 import { isTableStart, parseTabular, tableHtml } from './tabular.js';
+import { escapeHtml } from './style.js';
 
-const escapeHtml = (text) => String(text).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
 
 /** Label markup (`V_{out}`) as HTML: subscripts and superscripts. */
 function markupHtml(text) {

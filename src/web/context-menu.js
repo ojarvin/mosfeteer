@@ -4,7 +4,7 @@
  * panel rows' renames it offers.
  */
 
-import { PLOT_LEGEND_ROLE, isReferenceMarker } from '../core/model.js';
+import { PLOT_LEGEND_ROLE, isReferenceMarker, isShapeKind } from '../core/model.js';
 import { arrowheadEnds, defaultArrowhead } from '../core/line-style.js';
 import { supplyBarRow } from '../core/supply-bars.js';
 import { switchGroupKey, switchPhase, switchPhases, switchState, switchesOf } from '../core/beats.js';
@@ -77,7 +77,7 @@ function contextMatches(target, candidate, criterion) {
 
 /** Whether a target draws a line with a dash of its own: a wire, or a
  *  line, arrow, or box. */
-const takesLineStyle = (target) => target.kind === 'wire' || (target.kind === 'label' && ['arrow', 'box', 'line'].includes(target.value.kind));
+const takesLineStyle = (target) => target.kind === 'wire' || (target.kind === 'label' && isShapeKind(target.value.kind));
 
 /** Whether a target can have arrowheads: a wire, a line, or an arrow. */
 const takesArrowheads = (target) => target.kind === 'wire' || (target.kind === 'label' && ['arrow', 'line'].includes(target.value.kind));

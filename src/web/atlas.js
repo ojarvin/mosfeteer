@@ -36,7 +36,7 @@ import {
   addDocumentFiles, allowFolderAccess, renameDesign, chooseWorkspaceFolder, hasUnsavedChanges, onDocumentListChange, openDocumentDialog, persistence, openDocumentPath, requestDocumentAction, saveCircuit, startNewDocument,
   deleteDocuments,
 } from './document-session.js';
-import { fittedView, holdViewMoving } from './canvas-view.js';
+import { fittedView, holdViewMoving, maxViewW } from './canvas-view.js';
 import { closeToolbarMenu, scheduleToolbarFit, toggleTheme, toolbarMenus } from './toolbar-ui.js';
 import { logLine } from './status-bar-ui.js';
 import { canvasEl } from './elements.js';
@@ -58,6 +58,7 @@ import { INK_FLOATS, parseColor, svgInk } from './atlas-ink.js';
 import { GLYPH_FLOATS, layoutText, withRules } from './atlas-text.js';
 import { glyphAtlas } from './atlas-glyphs.js';
 import { createCanvasDesk } from './atlas-paint-2d.js';
+import { GRID_INK, MATH_FONT_NAME } from '../core/style.js';
 
 const rootEl = document.getElementById('atlas');
 const deskEl = document.getElementById('atlas-desk');
@@ -231,7 +232,7 @@ function worldToScreen(rect) {
 function clampView(view) {
   const pane = paneSize();
   const minW = pane.w / ZOOM_IN_PX_PER_UNIT;
-  const maxW = Math.max(40 * 1000, (state.bounds.w + state.bounds.h) * 4);
+  const maxW = Math.max(maxViewW(), (state.bounds.w + state.bounds.h) * 4);
   const w = Math.min(Math.max(view.w, minW), maxW);
   const f = w / view.w;
   const cx = view.x + view.w / 2;
@@ -511,8 +512,8 @@ const INK_READ_MS_PER_FRAME = 8;
 let inkStamp = 0;
 let inkReadSpent = 0;
 
-const MATH_FONT = "16px 'Latin Modern Math'";
-const usesMathFont = (svg) => svg.includes('schematic-math-label') || svg.includes('Latin Modern Math');
+const MATH_FONT = `16px '${MATH_FONT_NAME}'`;
+const usesMathFont = (svg) => svg.includes('schematic-math-label') || svg.includes(MATH_FONT_NAME);
 let mathFontLoading = null;
 
 /** Whether the math font has loaded; if not, it is asked for, and the desk
@@ -877,7 +878,7 @@ function colors() {
   const read = (name, fallback) => style.getPropertyValue(name).trim() || fallback;
   return {
     paper: read('--paper', '#fff'),
-    grid: read('--grid', '#e9e9e9'),
+    grid: read('--grid', GRID_INK),
     faint: read('--svg-faint', '#7a7d85'),
     text: read('--text', '#17181c'),
     dim: read('--text-dim', '#5a6372'),

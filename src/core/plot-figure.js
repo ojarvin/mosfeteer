@@ -93,6 +93,9 @@ export function plotFigure(plot, { width = 480, height = 260, fontSize = 11, rig
   return { width, height, items, panes, pane: panes[0].pane, ranges: panes[0].ranges, toPx: panes[0].toPx };
 }
 
+/** The plot kinds plotFigure lays out; the others are Bode sketches (bode-figure.js). */
+export const FIGURE_PLOT_KINDS = Object.freeze(new Set(['response', 'swing', 'step', 'wave', 'locus', 'data']));
+
 const sum = (list, n = list.length) => list.slice(0, n).reduce((a, b) => a + b, 0);
 
 /** The room over and under each of `rows` rows of panes in a box `height`

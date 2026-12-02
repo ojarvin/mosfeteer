@@ -7,6 +7,7 @@
 
 import { GRID, snap } from './grid.js';
 import { segThroughInterior } from './router.js';
+import { UI_FONT_FAMILY, escapeSvg } from './style.js';
 
 const BUBBLE_GAP = 3 * GRID;
 const BUBBLE_PAD = GRID;
@@ -136,13 +137,17 @@ function segmentsRunTogether(a, b, c, d) {
 }
 
 /** How poorly a connector reads: lower is better. */
+/** What a connector along an axis costs over a diagonal one, in cells:
+ *  a bubble's connectors leave it at a slant. */
+const AXIS_COST = 40;
+
 function connectorCost(from, to, rects, segments, connectors, frames) {
   const dx = to.x - from.x;
   const dy = to.y - from.y;
   const length = Math.hypot(dx, dy);
   // 1 at 45 degrees, 0 along an axis.
   const diagonal = length ? Math.abs(Math.sin(2 * Math.atan2(dy, dx))) : 0;
-  let cost = length / GRID + 40 * (1 - diagonal);
+  let cost = length / GRID + AXIS_COST * (1 - diagonal);
   for (const r of rects) if (segThroughInterior(from, to, r)) cost += 25;
   for (const [a, b] of segments) {
     if (segmentsRunTogether(from, to, a, b)) cost += 200;
@@ -182,7 +187,6 @@ export function captionAnchor(frame) {
 }
 
 const fmt = (value) => String(Math.round(value * 100) / 100);
-const escapeText = (text) => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 /** A bubble's connectors as one path's data: a line from each part. */
 export function connectorPath(connectors) {
@@ -212,7 +216,7 @@ export function bubbleExtras(bubbles) {
       + `<path d="${connectorPath(connectors)}" ${stroke}/>`
       + `<rect x="${fmt(frame.x)}" y="${fmt(frame.y)}" width="${fmt(frame.w)}" height="${fmt(frame.h)}" rx="${BUBBLE_RADIUS}" ${stroke}/>`
       + connectors.map(([from]) => `<circle cx="${fmt(from.x)}" cy="${fmt(from.y)}" r="${BUBBLE_DOT}" fill="${BUBBLE_COLOR}"/>`).join('')
-      + `<text x="${fmt(captionAnchor(frame).x)}" y="${fmt(captionAnchor(frame).y)}" font-family="system-ui, sans-serif" font-size="${BUBBLE_CAPTION_SIZE}" font-weight="600" fill="${BUBBLE_COLOR}">${escapeText(name)}</text>`
+      + `<text x="${fmt(captionAnchor(frame).x)}" y="${fmt(captionAnchor(frame).y)}" font-family="${UI_FONT_FAMILY}" font-size="${BUBBLE_CAPTION_SIZE}" font-weight="600" fill="${BUBBLE_COLOR}">${escapeSvg(name)}</text>`
       + nestedSvg(svg, image, box)
       + `</g>`);
   }

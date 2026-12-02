@@ -9,8 +9,8 @@ import { DITHER, QUAD_VERTEX, ROUNDED_BOX, createQuad, createShapes, linkProgram
 import { CUTOFF, RADIUS, glyphAtlas } from './atlas-glyphs.js';
 import { INK_FLOATS, MITER_LIMIT } from './atlas-ink.js';
 import { GLYPH_FLOATS } from './atlas-text.js';
+import { UI_FONT_FAMILY } from '../core/style.js';
 
-const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 /** Pixels of design images uploaded in one frame: the rest wait, so a burst
  *  of arrivals costs no frames. */
 const UPLOAD_BYTES_PER_FRAME = 12 * 1024 * 1024;
@@ -483,7 +483,7 @@ export function createGpuDesk(canvas, gl) {
     shapes.invalidate();
   }
 
-  const fontOf = (weight, px) => `${weight} ${px}px ${FONT}`;
+  const fontOf = (weight, px) => `${weight} ${px}px ${UI_FONT_FAMILY}`;
   const measured = textMeasure(fontOf);
 
   /** One line of text as a texture, kept until it has gone unused the longest. */

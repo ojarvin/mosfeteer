@@ -44,6 +44,16 @@ function segmentBox(a, b, pad = 10) {
  */
 export function designIndex(circuit) {
   const items = [];
+  // The labels by the part that owns them and the net they name, grouped once.
+  const owned = new Map();
+  const named = new Map();
+  for (const label of circuit.labels.values()) {
+    for (const [map, key] of [[owned, label.owner], [named, label.netId]]) {
+      if (!key) continue;
+      if (!map.has(key)) map.set(key, []);
+      map.get(key).push(label);
+    }
+  }
   for (const component of circuit.components.values()) {
     if (component.type === 'solder') continue;
     const label = circuit.labelOf(component.refdes);
@@ -54,7 +64,7 @@ export function designIndex(circuit) {
       text: words.filter(Boolean).join(' '),
       type: component.type,
       boxes: [box(component.bboxWorld())],
-      labels: [...circuit.labels.values()].filter((l) => l.owner === component.refdes).map((l) => l.id),
+      labels: (owned.get(component.refdes) || []).map((l) => l.id),
       // The design it links to: the Atlas draws the link from this part.
       ...(component.link ? { link: component.link } : {}),
     });
@@ -63,7 +73,7 @@ export function designIndex(circuit) {
     if (!net.name) continue;
     const boxes = [];
     for (const path of net.paths()) for (let i = 1; i < path.length; i++) boxes.push(segmentBox(path[i - 1], path[i]));
-    const labels = circuit.netLabels(net);
+    const labels = named.get(net.id) || [];
     for (const label of labels) boxes.push(box(label.inkRect()));
     items.push({ kind: 'net', id: net.id, text: net.name, boxes, labels: labels.map((label) => label.id) });
   }

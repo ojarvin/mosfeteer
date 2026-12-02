@@ -1,4 +1,4 @@
-import { canonicalNetName, extractWireFragments } from './model.js';
+import { canonicalNetName, extractWireFragments, isShapeKind } from './model.js';
 import { pointOnPath } from './wiring.js';
 
 /** Owned labels bring their component; other labels remain visual selections. */
@@ -22,7 +22,7 @@ export function resolveCopySelection(circuit, { refs = [], labels = [], netIds =
   const comps = [...copy.refs].map((ref) => circuit.components.get(ref)).filter(Boolean);
   const compRefs = new Set(comps.map((comp) => comp.refdes));
   const labelIds = new Set(copy.labels.map((label) => label.id));
-  const parentIds = new Set(copy.labels.filter((label) => ['arrow', 'box', 'line'].includes(label.kind)).map((label) => label.id));
+  const parentIds = new Set(copy.labels.filter((label) => isShapeKind(label.kind)).map((label) => label.id));
   const freeLabels = [...circuit.labels.values()].filter((label) => !label.owner &&
     (labelIds.has(label.id) || (!label.isNetLabel?.() && parentIds.has(label.parent))));
   const wires = new Map();

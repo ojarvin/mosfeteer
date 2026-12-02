@@ -7,6 +7,7 @@
  * knife stroke cross?) without touching the DOM or the model.
  */
 
+import { GRID } from '../core/grid.js';
 import { applyTransform } from '../core/geometry.js';
 import { pointOnPath } from '../core/wiring.js';
 import { easeOut } from './easing.js';
@@ -223,7 +224,7 @@ export function upstreamEnd(target, paths, drivers) {
       // Whole-cell steps, so a pin or junction mid-way along a segment joins it.
       const a = pts[i - 1];
       const b = pts[i];
-      const n = Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y)) / 40;
+      const n = Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y)) / GRID;
       if (!Number.isInteger(n) || n < 1) { link(a, b); continue; }
       for (let k = 0; k < n; k++) link({ x: a.x + ((b.x - a.x) * k) / n, y: a.y + ((b.y - a.y) * k) / n }, { x: a.x + ((b.x - a.x) * (k + 1)) / n, y: a.y + ((b.y - a.y) * (k + 1)) / n });
     }

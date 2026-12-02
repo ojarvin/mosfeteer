@@ -12,14 +12,14 @@ import { applyTransform, rectsOverlap } from './geometry.js';
 import { segThroughInterior } from './router.js';
 import { hiddenSupplyBarLabels } from './supply-bars.js';
 import { replacedNameLabels } from './part-value.js';
+import { isShapeKind } from './model.js';
 
-const SHAPES = new Set(['arrow', 'box', 'line']);
 
 /** Labels whose text can collide: not shapes, not hidden bar or name labels. */
 function textLabels(circuit) {
   const hidden = hiddenSupplyBarLabels(circuit);
   for (const id of replacedNameLabels(circuit)) hidden.add(id);
-  return [...circuit.labels.values()].filter((label) => !SHAPES.has(label.kind) && !hidden.has(label.id));
+  return [...circuit.labels.values()].filter((label) => !isShapeKind(label.kind) && !hidden.has(label.id));
 }
 
 /** 0: clear; 1: only crosses a wire; 2: on a part's strokes or another label. */
@@ -87,7 +87,7 @@ function labelCandidates(circuit, label, reach) {
  * moved; a label already clear stays put.
  */
 export function placeLabelClear(circuit, label, { reach = null } = {}) {
-  if (!label || SHAPES.has(label.kind) || label.role || label.parent) return false;
+  if (!label || isShapeKind(label.kind) || label.role || label.parent) return false;
   const others = textLabels(circuit);
   const start = labelCrowding(circuit, label, others);
   if (start === 0) return false;

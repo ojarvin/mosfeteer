@@ -56,8 +56,9 @@ src/
 │   │   ├── transformer.js Two inductor coils, the secondary mirrored.
 │   │   └── variable.js Composed symbols (variable_resistor/cap/inductor).
 │   ├── grid.js         GRID = 40; snap/ceilGrid.
+│   ├── label-column.js Labels set by their corner, stacked in a column (legends).
 │   ├── geometry.js     bbox/transform helpers.
-│   └── style.js        Stroke roles (symbol/wire/emph/ground/supply) and font attrs.
+│   └── style.js        Stroke roles, the ink and palette, every font stack, escapes.
 ├── server/
 │   ├── app.js          Static files + HTTP API (documents, workspace, commands, export).
 │   ├── serve.js        Development entry (`npm run serve`).

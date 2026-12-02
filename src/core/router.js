@@ -975,7 +975,7 @@ function clearanceScore(pts, env) {
  *  length, so among routes with as few bends the router takes a short
  *  detour for two cells of room -- wires do not hug the blocks they pass --
  *  but not a long one. Schematic parts keep their one cell. */
-const ROOM_COST = 3 * 40;
+const ROOM_COST = 3 * GRID;
 function roomScore(pts, env) {
   let n = 0;
   for (let i = 2; i < pts.length - 1; i++) {

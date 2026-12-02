@@ -26,7 +26,7 @@
  */
 
 import { LABEL_FONT_SIZE, pictureName } from './model.js';
-import { labelFontSize } from './style.js';
+import { DEFAULT_INK, MATH_FONT_FAMILY, REPORT_FONT_FAMILY, REPORT_MONO_FAMILY, escapeHtml, labelFontSize } from './style.js';
 import { tableFigureHtml } from './report-tables.js';
 import { listFigures, targetTable } from './figures.js';
 import { plotSpec } from './plot-spec.js';
@@ -51,7 +51,6 @@ const FIGURE_HEIGHT_SHARE = 0.85;
 /** The report's text size, in pt (reportCss). */
 const REPORT_TEXT_PT = 10.5;
 
-const escapeHtml = (text) => String(text).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
 const pt = (value) => `${Math.round(value * 100) / 100}pt`;
 
 /** What a figure of the report can show: `[{ name, kind, detail, ... }]`. */
@@ -527,15 +526,15 @@ function reportCss(page) {
   // after the first, bold numbered sections. The page's own margin boxes
   // -- empty but the page number -- keep a print dialog's date, title, and
   // address out of the margins.
-  const serif = '"Latin Modern Roman", "LM Roman 10", "CMU Serif", "Computer Modern Serif", Georgia, "Times New Roman", serif';
+  const serif = REPORT_FONT_FAMILY;
   return `
 @page {
   size: A4; margin: ${pt(PAGE.marginPt)} ${pt(page.sidePt)};
   @top-left { content: ''; } @top-center { content: ''; } @top-right { content: ''; }
   @bottom-left { content: ''; } @bottom-right { content: ''; }
-  @bottom-center { content: counter(page); font: 10pt ${serif}; color: #111; }
+  @bottom-center { content: counter(page); font: 10pt ${serif}; color: ${DEFAULT_INK}; }
 }
-html { color: #111; background: #fff; font: 10.5pt/1.3 ${serif}; }
+html { color: ${DEFAULT_INK}; background: #fff; font: 10.5pt/1.3 ${serif}; }
 body { max-width: ${pt(page.textWidthPt)}; margin: 0 auto; hyphens: auto; font-kerning: normal; }
 @media screen { body { padding: 36pt 16pt; } }
 h1, h2, h3, h4, h5, h6 { line-height: 1.25; break-after: avoid; page-break-after: avoid; }
@@ -563,13 +562,13 @@ li > ul, li > ol { margin: 0; }
 .note-check { display: inline-block; width: 0.7em; height: 0.7em; margin-right: 0.4em; border: 0.6pt solid #333; vertical-align: -0.05em; }
 .note-task.done .note-check { background: #333; }
 blockquote { margin-left: 2em; margin-right: 2em; padding: 0; }
-code { font: 0.92em "Latin Modern Mono", ui-monospace, Menlo, Consolas, monospace; }
+code { font: 0.92em ${REPORT_MONO_FAMILY}; }
 pre { padding: 0; white-space: pre-wrap; break-inside: avoid; }
-table { border-collapse: collapse; break-inside: avoid; margin: 10pt auto; border-top: 0.8pt solid #111; border-bottom: 0.8pt solid #111; }
+table { border-collapse: collapse; break-inside: avoid; margin: 10pt auto; border-top: 0.8pt solid ${DEFAULT_INK}; border-bottom: 0.8pt solid ${DEFAULT_INK}; }
 th, td { padding: 2pt 8pt; text-align: left; vertical-align: top; }
-thead th { border-bottom: 0.5pt solid #111; }
-hr { border: 0; border-top: 0.5pt solid #111; margin: 12pt 0; }
-math { font-family: "Latin Modern Math", "STIX Two Math", "Cambria Math", serif; }
+thead th { border-bottom: 0.5pt solid ${DEFAULT_INK}; }
+hr { border: 0; border-top: 0.5pt solid ${DEFAULT_INK}; margin: 12pt 0; }
+math { font-family: ${MATH_FONT_FAMILY}; }
 .note-display-math { text-align: center; }
 a { color: #1d4e89; text-decoration: none; }
 @media print { a { color: inherit; } }
@@ -608,10 +607,10 @@ figcaption { width: fit-content; max-width: 100%; margin: 6pt auto 0; font-size:
 .report-table td, .report-table th { white-space: nowrap; vertical-align: baseline; }
 /* Fractions full size, as TeX's align and array set them in a display. */
 .report-table math { math-style: normal; }
-tr.rule-above > * { border-top: 0.5pt solid #111; }
+tr.rule-above > * { border-top: 0.5pt solid ${DEFAULT_INK}; }
 .report-table.equations td { padding: 3pt 8pt; }
 .report-table.parts td:first-child { padding-right: 14pt; }
-.report-table tr.parts-head > * { border-bottom: 0.5pt solid #111; }
+.report-table tr.parts-head > * { border-bottom: 0.5pt solid ${DEFAULT_INK}; }
 .figure-number { font-weight: bold; }
 figure.missing p { margin: 0 auto; padding: 18pt; border: 1pt dashed #b42318; color: #b42318; text-align: center; }
 `;

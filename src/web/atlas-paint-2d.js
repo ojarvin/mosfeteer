@@ -4,8 +4,8 @@
  */
 
 import { textMeasure } from './gpu.js';
+import { UI_FONT_FAMILY } from '../core/style.js';
 
-const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 
 /** A CSS color at `alpha` (a hex color; anything else as it is). */
 function withAlpha(color, alpha) {
@@ -19,7 +19,7 @@ function withAlpha(color, alpha) {
 export function createCanvasDesk(canvas) {
   const ctx = canvas.getContext('2d');
   const images = new Map();
-  const measured = textMeasure((weight, px) => `${weight} ${px}px ${FONT}`);
+  const measured = textMeasure((weight, px) => `${weight} ${px}px ${UI_FONT_FAMILY}`);
   let pane = { w: 1, h: 1, dpr: 1 };
 
   const roundRect = ({ x, y, w, h }, radius) => {
@@ -146,7 +146,7 @@ export function createCanvasDesk(canvas) {
     text({ text, weight, size, color, alpha = 1, x, y, baseline = 'top' }) {
       ctx.save();
       ctx.globalAlpha = alpha;
-      ctx.font = `${weight} ${size}px ${FONT}`;
+      ctx.font = `${weight} ${size}px ${UI_FONT_FAMILY}`;
       ctx.fillStyle = color;
       ctx.textBaseline = baseline;
       ctx.fillText(text, x, y);

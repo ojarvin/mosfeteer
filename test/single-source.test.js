@@ -1,0 +1,87 @@
+/**
+ * One source for each shared value: the grid, the ink and palette, the
+ * fonts, the shape kinds, the escapes, the label columns. A value written
+ * out again elsewhere drifts from its source; these scans fail on one,
+ * naming the file and line. Add a new shared value to its source module
+ * and to this list.
+ */
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { DARK_EXPORT, DEFAULT_INK, GRID_INK } from '../src/core/style.js';
+
+const ROOT = new URL('..', import.meta.url).pathname;
+
+/** Every source file under src/, but the symbols' own geometry and the example designs. */
+function sources() {
+  const out = [];
+  const walk = (dir) => {
+    for (const name of readdirSync(dir)) {
+      const path = join(dir, name);
+      if (statSync(path).isDirectory()) {
+        if (!['components', 'examples', 'fonts'].includes(name)) walk(path);
+      } else if (name.endsWith('.js')) out.push(path);
+    }
+  };
+  walk(join(ROOT, 'src'));
+  return out;
+}
+
+/** The code lines of a file (comment lines left out), with their numbers. */
+function codeLines(path) {
+  return readFileSync(path, 'utf8').split('\n').map((text, i) => ({ text, line: i + 1 }))
+    .filter(({ text }) => !/^\s*(\/\/|\*|\/\*\*)/.test(text));
+}
+
+/** The places `pattern` is written outside its `home` files. */
+function strays(pattern, home) {
+  const found = [];
+  for (const path of sources()) {
+    const file = relative(ROOT, path);
+    if (home.includes(file)) continue;
+    for (const { text, line } of codeLines(path)) if (pattern.test(text)) found.push(`${file}:${line}: ${text.trim().slice(0, 100)}`);
+  }
+  return found;
+}
+
+const RULES = [
+  { what: 'the grid (40): use GRID, snap, ceilGrid, floorGrid', pattern: /[*/] ?40\b|\b40 ?\*|grid: 40\b/, home: ['src/core/grid.js'] },
+  { what: 'the ink (#111): use DEFAULT_INK', pattern: /#111\b/, home: ['src/core/style.js'] },
+  { what: 'the grid lines\' ink: use GRID_INK', pattern: /#e9e9e9\b/i, home: ['src/core/style.js'] },
+  { what: 'the dark export\'s palette: use DARK_EXPORT', pattern: /#161618|#e8e8ec|#2b2b30|#55555a/i, home: ['src/core/style.js'] },
+  { what: 'a font name or stack: use the *_FONT_* constants', pattern: /Latin Modern|sans-serif|monospace|system-ui/, home: ['src/core/style.js'] },
+  { what: 'the shape kinds: use SHAPE_KINDS, isShapeKind', pattern: /'arrow', 'box', 'line'|kind === 'arrow' \|\| \w+\.kind === 'box'/, home: ['src/core/model.js'] },
+  { what: 'an HTML or SVG escape: use escapeSvg, escapeHtml', pattern: /'&amp;'|&lt;'/, home: ['src/core/style.js'] },
+  { what: 'base64 of bytes: use bytesToBase64', pattern: /btoa\(/, home: ['src/web/drawing-export.js'] },
+  { what: 'a label set by its top-left corner: use placeTopLeft, stackLabels', pattern: /\.w \/ 2\), snap\(.*\.h \/ 2\)/, home: ['src/core/label-column.js'] },
+  { what: 'the plot kinds plotFigure draws: use FIGURE_PLOT_KINDS', pattern: /'swing', 'step', 'wave'|'step', 'wave', 'swing'/, home: ['src/core/plot-figure.js'] },
+];
+
+for (const rule of RULES) {
+  test(`one source: ${rule.what}`, () => {
+    const found = strays(rule.pattern, rule.home);
+    assert.equal(found.length, 0, `written out again; ${rule.what}:\n${found.join('\n')}`);
+  });
+}
+
+/** A custom property's value in one block of style.css. */
+function cssVar(block, name) {
+  return block.match(new RegExp(`--${name}:\\s*([^;]+);`))?.[1].trim().toLowerCase();
+}
+
+/** `#abc` as `#aabbcc`. */
+const long = (hex) => (hex.length === 4 ? `#${[...hex.slice(1)].map((c) => c + c).join('')}` : hex).toLowerCase();
+
+test('one source: style.css sets the drawing\'s colors as style.js names them', () => {
+  const css = readFileSync(join(ROOT, 'src/web/style.css'), 'utf8');
+  const light = css.slice(css.indexOf(':root {'), css.indexOf('}', css.indexOf(':root {')));
+  const dark = css.slice(css.indexOf('html.dark {'), css.indexOf('}', css.indexOf('html.dark {')));
+  assert.equal(long(cssVar(light, 'svg-ink')), long(DEFAULT_INK));
+  assert.equal(long(cssVar(light, 'grid')), long(GRID_INK));
+  assert.equal(cssVar(dark, 'paper'), DARK_EXPORT.paper);
+  assert.equal(cssVar(dark, 'svg-ink'), DARK_EXPORT.ink);
+  assert.equal(cssVar(dark, 'grid'), DARK_EXPORT.grid);
+  assert.equal(cssVar(dark, 'svg-dim'), DARK_EXPORT.dim);
+});

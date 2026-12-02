@@ -35,7 +35,7 @@ import { startWorker } from './worker-thread.js';
 import { controlPair, element as el, onFieldCommit } from './dom.js';
 import { netPicker } from './net-picker.js';
 import { editor } from './editor-state.js';
-import { alignLabelColumn, commit, markSettingsChanged, onDocumentShown, render, setLabelSelection, setSelection } from './main.js';
+import { alignLegendColumn, commit, markSettingsChanged, onDocumentShown, render, setLabelSelection, setSelection } from './main.js';
 import { logLine } from './status-bar-ui.js';
 import { createPlotView } from './plot-view.js';
 
@@ -550,7 +550,7 @@ function annotate() {
   commit(() => { placed = placeDataPlot(editor.circuit, plot, { math: true }); });
   if (!placed) return;
   const legend = placed.legend;
-  if (legend.length) alignLabelColumn(legend.map((label) => label.id), { left: Math.min(...legend.map((l) => l.bbox().x)), top: Math.min(...legend.map((l) => l.bbox().y)), gap: 0 });
+  alignLegendColumn(legend);
   setSelection([]);
   setLabelSelection([placed.box.id]);
   logLine('Added the sweep to the drawing. Drag it to move it. Drag its corners to change its size.');

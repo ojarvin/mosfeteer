@@ -10,7 +10,7 @@
  */
 
 import { GRID } from '../core/grid.js';
-import { escapeSvg } from '../core/style.js';
+import { DEFAULT_INK, GRID_INK, UI_FONT_FAMILY, escapeSvg } from '../core/style.js';
 import { ATLAS_CAPTION, ATLAS_GAP } from './atlas-layout.js';
 import { nestedSvg } from '../core/link-bubble.js';
 
@@ -62,13 +62,13 @@ export function atlasSheetSvg(items, { grid = false } = {}) {
     const lines = [];
     for (let x = x0; x <= x1; x += GRID) lines.push(`M ${x} ${y0} V ${y1}`);
     for (let y = y0; y <= y1; y += GRID) lines.push(`M ${x0} ${y} H ${x1}`);
-    parts.push(`<path class="grid-line" d="${lines.join(' ')}" fill="none" stroke="#e9e9e9" stroke-width="1"/>`);
+    parts.push(`<path class="grid-line" d="${lines.join(' ')}" fill="none" stroke="${GRID_INK}" stroke-width="1"/>`);
   }
   for (const item of items) {
     parts.push(nestedSvg(item.svg, item, item.box));
     if (item.caption) {
       const text = fitCaption(item.caption, item.w + ATLAS_GAP * 0.8);
-      parts.push(`<text x="${fmt(item.x)}" y="${fmt(item.y + item.h + CAPTION_SIZE * 0.6)}" dominant-baseline="hanging" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="${fmt(CAPTION_SIZE)}" font-weight="500" fill="var(--text, #111)" fill-opacity="0.6">${escapeSvg(text)}</text>`);
+      parts.push(`<text x="${fmt(item.x)}" y="${fmt(item.y + item.h + CAPTION_SIZE * 0.6)}" dominant-baseline="hanging" font-family="${UI_FONT_FAMILY}" font-size="${fmt(CAPTION_SIZE)}" font-weight="500" fill="var(--text, ${DEFAULT_INK})" fill-opacity="0.6">${escapeSvg(text)}</text>`);
     }
   }
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${fmt(w * scale)}" height="${fmt(h * scale)}" viewBox="${fmt(x0)} ${fmt(y0)} ${fmt(w)} ${fmt(h)}">\n${parts.join('\n')}\n</svg>`;

@@ -12,8 +12,8 @@ import { partsTableBlocks } from './parts-table.js';
 import { texToMathML } from './render.js';
 import { parseTabular, tableHtml } from './tabular.js';
 import { breakTex, estimateTexWidth } from './tex-break.js';
+import { escapeHtml } from './style.js';
 
-const escapeHtml = (text) => String(text).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
 
 const ALIGN = { l: 'left', c: 'center', r: 'right' };
 

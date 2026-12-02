@@ -31,6 +31,7 @@ import { editor } from './editor-state.js';
 import { copySelectionSource } from './copy-paste.js';
 import { linkBubbleExtras, workspaceDesigns } from './hierarchy.js';
 import { render, syncRenderedLabelMetrics } from './main.js';
+import { MATH_FONT_NAME } from '../core/style.js';
 
 const exportGridInput = exportForm?.querySelector('input[name="grid"]');
 // The sketch (sketch-ui.js) goes in only when asked for, and is offered
@@ -270,7 +271,7 @@ async function reportDesigns() {
  *  size), in em: measured in the page, once a formula, once the math face
  *  has loaded (measured in a fallback face, the lines come out too long). */
 export async function reportMathMeasure() {
-  await document.fonts?.load('100px "Latin Modern Math"').catch(() => {});
+  await document.fonts?.load(`100px "${MATH_FONT_NAME}"`).catch(() => {});
   const host = document.createElement('div');
   host.setAttribute('aria-hidden', 'true');
   host.style.cssText = 'position:fixed;left:-100000px;top:0;visibility:hidden;font-size:100px;white-space:nowrap;';

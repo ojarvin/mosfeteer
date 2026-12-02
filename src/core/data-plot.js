@@ -14,9 +14,10 @@ import { MAX_PLOT_EXTRA, MAX_PLOT_POINTS, PLOT_LEGEND_ROLE, PLOT_LEGEND_SAMPLE_R
 import { COLOR_PALETTE, colorToken } from './style.js';
 import { MAX_DATA_TRACES, columnX, readTable, tableTraces } from './csv-data.js';
 import { remapCursorTraces } from './plot-cursors.js';
+import { labelsCorner, stackLabels } from './label-column.js';
 import { TRACE_DRAWS, expressionPoints, normalizeExpr } from './expression-trace.js';
 import { ownTraceCount } from './plot-spec.js';
-import { paneRowTops } from './plot-figure.js';
+import { FIGURE_PLOT_KINDS, paneRowTops } from './plot-figure.js';
 import { plotFontSize } from './render.js';
 import { gridSize, hasPanes, paneLayout, paneOfTrace, placeTrace, remapPaneTraces, swapPanes, traceIdCount, withPaneLayout } from './plot-panes.js';
 
@@ -141,10 +142,8 @@ export function writePlot(circuit, target, plot, shown, { identity = null } = {}
     // The column is where its curves' entries are (notes may sit apart).
     const entries = circuit.plotLegend(target);
     const named = entries.slice(0, circuit.plotLegendCurves(target).length);
-    const old = (named.length ? named : entries).map((label) => label.bbox());
     const frame = target.bbox();
-    left = old.length ? Math.min(...old.map((r) => r.x)) : frame.x + frame.w;
-    top = old.length ? Math.min(...old.map((r) => r.y)) : frame.y;
+    ({ x: left, y: top } = labelsCorner(named.length ? named : entries) || { x: frame.x + frame.w, y: frame.y });
     // A column beside the plot never starts inside it, nor in black over
     // its line samples' room: one that slid there goes back beside it.
     const room = target.style.blackTraces ? PLOT_LEGEND_SAMPLE_ROOM : 0;
@@ -183,12 +182,10 @@ export function writePlot(circuit, target, plot, shown, { identity = null } = {}
     box = circuit.addAnnotation('box', { x, y: top, end: { x: x + size.w * GRID, y: top + size.h * GRID }, plot, style: { lineStyle: 'solid' }, ...(figure ? { figure } : {}) });
     if (figure) settlePlaced(circuit, figure.id);
   }
-  let y = top;
+  const added = [];
   const add = (text, style, math = true) => {
     const label = circuit.addLabel({ text, math, parent: box.id, role: PLOT_LEGEND_ROLE, align: 'left', x: 0, y: 0, ...(style ? { style } : {}) });
-    const size = label.bbox();
-    label.moveTo(snap(left + size.w / 2), snap(y + size.h / 2));
-    y = label.bbox().y + label.bbox().h;
+    added.push(label);
     ids.push(label.id);
   };
   // The analysis's curves, then a simulated spectrum behind them, then the
@@ -199,26 +196,28 @@ export function writePlot(circuit, target, plot, shown, { identity = null } = {}
   shown.forEach((trace, i) => { if (!front[i]?.hidden) add(`$${trace.label}$`, { color: trace.color }); });
   behind.forEach((trace) => add(`$${trace.label}$`, { color: trace.color }));
   for (const trace of box.plot.extra || []) add(trace.label || ' ', { color: trace.color }, false);
+  stackLabels(added, { x: left, y: top });
   restackRows(circuit, box);
   return { box, ids, left, top };
+}
+
+/** Where a plot's legend starts: right of its box, past the room its line
+ *  samples take when it is in black, level with its top. */
+export function legendHome(box) {
+  const frame = box.bbox();
+  return { x: frame.x + frame.w + (box.style?.blackTraces ? PLOT_LEGEND_SAMPLE_ROOM : 0), y: frame.y };
 }
 
 /** A legend for `traces` beside `box`, one label under another, past the
  *  room the line samples take when it is in black. `math`: whether the labels are
  *  TeX, or how many of the first ones are. */
 function writeLegend(circuit, box, traces, at = null, { math = false } = {}) {
-  const frame = box.bbox();
-  const left = at?.x ?? frame.x + frame.w + (box.style?.blackTraces ? PLOT_LEGEND_SAMPLE_ROOM : 0);
-  let top = at?.y ?? frame.y;
   const labels = traces.map((trace, i) => {
     // A label of TeX (`math`: a sweep's) in the math font, as an analysis plot's.
     const tex = math === true || i < math;
-    const label = circuit.addLabel({ text: tex ? `$${trace.label}$` : trace.label || ' ', ...(tex ? { math: true } : {}), parent: box.id, role: PLOT_LEGEND_ROLE, align: 'left', x: 0, y: 0, style: { color: trace.color } });
-    const size = label.bbox();
-    label.moveTo(snap(left + size.w / 2), snap(top + size.h / 2));
-    top = label.bbox().y + label.bbox().h;
-    return label;
+    return circuit.addLabel({ text: tex ? `$${trace.label}$` : trace.label || ' ', ...(tex ? { math: true } : {}), parent: box.id, role: PLOT_LEGEND_ROLE, align: 'left', x: 0, y: 0, style: { color: trace.color } });
   });
+  stackLabels(labels, { ...legendHome(box), ...(at || {}) });
   return labels;
 }
 
@@ -258,24 +257,7 @@ export function plotLegendStack(circuit, box, labels = circuit.plotLegend(box)) 
 export function stackPlotLegend(circuit, box, corner = null) {
   const legend = circuit.plotLegend(box);
   if (!legend.length) return false;
-  const boxes = legend.map((label) => label.bbox());
-  const left = corner?.x ?? Math.min(...boxes.map((r) => r.x));
-  const top = corner?.y ?? Math.min(...boxes.map((r) => r.y));
-  let y = top;
-  let moved = false;
-  for (const { label, offset } of plotLegendStack(circuit, box, legend)) {
-    y = Math.max(y, top + offset);
-    const size = label.bbox();
-    const x = snap(left + size.w / 2);
-    const cy = snap(y + size.h / 2);
-    const anchor = label.anchorWorld();
-    if (anchor.x !== x || anchor.y !== cy) {
-      label.moveTo(x, cy);
-      moved = true;
-    }
-    y = label.bbox().y + label.bbox().h;
-  }
-  return moved;
+  return stackLabels(plotLegendStack(circuit, box, legend), corner || labelsCorner(legend)).moved;
 }
 
 function dataPlotOf(box) {
@@ -396,7 +378,7 @@ export function setPlotLayout(box, layout) {
 }
 
 /** Kinds of analysis plot a file's traces can be added to (`plot.extra`). */
-const EXTRA_KINDS = new Set(['response', 'step', 'wave', 'swing', 'locus']);
+const EXTRA_KINDS = new Set([...FIGURE_PLOT_KINDS].filter((kind) => kind !== 'data'));
 
 /**
  * The traces a plot's editor changes: a data plot's own, or those added to
@@ -499,15 +481,10 @@ export function movePlotTrace(circuit, box, from, to) {
   const entries = ownEntries(circuit, box, own);
   box.plot = normalizePlot({ ...remapPaneTraces(remapCursorTraces(box.plot, ownBase(box.plot, own), order), ownBase(box.plot, own), order), [own.key]: order.map((i) => own.traces[i]) });
   if (entries.length === count) {
-    const left = Math.min(...entries.map((l) => l.bbox().x));
-    let top = Math.min(...entries.map((l) => l.bbox().y));
+    const corner = labelsCorner(entries);
     const moved = order.map((i) => entries[i]);
     putLast(circuit, [...moved, ...legend.slice(own.offset + count)]);
-    for (const label of moved) {
-      const size = label.bbox();
-      label.moveTo(snap(left + size.w / 2), snap(top + size.h / 2));
-      top = label.bbox().y + label.bbox().h;
-    }
+    stackLabels(moved, corner);
     restackRows(circuit, box);
   }
   return true;
@@ -533,27 +510,14 @@ export function setPlotTracesShown(circuit, box, shown) {
   const own = circuit.plotLegendCurves(box).filter((curve) => curve.trace < plot.traces.length);
   const entries = legend.slice(0, own.length);
   const rest = legend.slice(own.length);
-  const frame = box.bbox();
-  const at = legend.length
-    ? { x: Math.min(...legend.map((l) => l.bbox().x)), y: Math.min(...legend.map((l) => l.bbox().y)) }
-    : { x: frame.x + frame.w + (box.style?.blackTraces ? PLOT_LEGEND_SAMPLE_ROOM : 0), y: frame.y };
+  const at = labelsCorner(legend) || legendHome(box);
   for (const label of entries) circuit.removeLabel(label.id);
   box.plot = normalizePlot({ ...plot, traces: next });
   // In the legend's order: the curves, then the spectra behind them.
   const order = plotLegendCurves(box.plot).filter((curve) => curve.trace < next.length).map((curve) => next[curve.trace]);
-  let top = at.y;
-  for (const trace of order) {
-    const label = circuit.addLabel({ text: `$${trace.label}$`, math: true, parent: box.id, role: PLOT_LEGEND_ROLE, align: 'left', x: 0, y: 0, style: { color: trace.color } });
-    const size = label.bbox();
-    label.moveTo(snap(at.x + size.w / 2), snap(top + size.h / 2));
-    top = label.bbox().y + label.bbox().h;
-  }
+  const written = order.map((trace) => circuit.addLabel({ text: `$${trace.label}$`, math: true, parent: box.id, role: PLOT_LEGEND_ROLE, align: 'left', x: 0, y: 0, style: { color: trace.color } }));
   putLast(circuit, rest);
-  for (const label of rest) {
-    const size = label.bbox();
-    label.moveTo(snap(at.x + size.w / 2), snap(top + size.h / 2));
-    top = label.bbox().y + label.bbox().h;
-  }
+  stackLabels([...written, ...rest], at);
   restackRows(circuit, box);
   return true;
 }
@@ -631,7 +595,7 @@ export function appendPlotTraces(circuit, box, traces, { file = '' } = {}) {
   const next = normalizePlot({ ...plot, ...(own.key === 'traces' ? { file: joinFiles(plot.file, file) } : {}), [own.key]: [...own.traces, ...added] });
   if (!next || (next[own.key] || []).length !== own.traces.length + added.length) throw new Error('a trace to add has no two points to plot');
   const legend = circuit.plotLegend(box);
-  const below = legend.length ? { x: Math.min(...legend.map((l) => l.bbox().x)), y: Math.max(...legend.map((l) => l.bbox().y + l.bbox().h)) } : null;
+  const below = legend.length ? { x: labelsCorner(legend).x, y: Math.max(...legend.map((l) => l.bbox().y + l.bbox().h)) } : null;
   box.plot = next;
   const entries = writeLegend(circuit, box, next[own.key].slice(own.traces.length), below);
   // Notes (an analysis plot's SNDR) stay after the curves' entries.
@@ -647,7 +611,7 @@ export function appendPlotTraces(circuit, box, traces, { file = '' } = {}) {
 export function replaceDataPlotTraces(circuit, box, plot, { math = false } = {}) {
   const old = dataPlotOf(box);
   const legend = circuit.plotLegend(box);
-  const at = legend.length ? { x: Math.min(...legend.map((l) => l.bbox().x)), y: Math.min(...legend.map((l) => l.bbox().y)) } : null;
+  const at = labelsCorner(legend);
   for (const label of legend) circuit.removeLabel(label.id);
   const had = hasPanes(old);
   box.plot = normalizePlot({ ...old, file: plot.file || old.file, every: plot.every, ...(plot.y ? { y: plot.y } : {}), traces: plot.traces });

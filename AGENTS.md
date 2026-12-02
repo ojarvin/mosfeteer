@@ -123,6 +123,21 @@ document data. Feature
 modules reach editor state through `editor` (`editor-state.js`) and import
 `main.js` only as `./main.js`.
 
+**One source for each shared value.** A value or rule used in more than one
+place is defined once and imported: the grid (`GRID`, `snap`, `ceilGrid`,
+`src/core/grid.js`); the ink, the grid's ink, the dark export's palette,
+every font name and stack, and the HTML/SVG escape (`src/core/style.js`,
+which `src/web/style.css`'s `--svg-ink`, `--grid`, and dark palette
+match); the shape kinds (`SHAPE_KINDS`, `isShapeKind`, model.js); a label
+set by its corner or stacked in a column (`placeTopLeft`, `stackLabels`,
+`labelsCorner`, `src/core/label-column.js`). Before writing a helper, a
+literal color, font, or a multiple of 40, search for the existing one;
+give a new shared value a named constant in its module.
+`test/single-source.test.js` fails on one written out again and names the
+line; add each new shared value to it. A lookup in a loop over the
+drawing groups its labels once (by `parent`, `owner`, `netId`) rather
+than scanning them per item.
+
 **Persistence.** The server serializes load/run/save per document and writes
 atomically; `src/server/documents.js` and `src/web/persistence.js` are the
 boundary. A window never overwrites a file changed since the version it is

@@ -6,7 +6,7 @@
 import { linkBubbleFrames } from './hierarchy.js';
 import { circuitPageGuideFrame, printPxPerUnit } from '../core/page-guide.js';
 import { viewportFrame, viewportGridPath } from '../core/render.js';
-import { snap, GRID } from '../core/grid.js';
+import { ceilGrid, snap, GRID } from '../core/grid.js';
 import { viewFollowingCursor, worldAndCursorFromClient } from './interaction.js';
 import { lerpView } from './gestures.js';
 import { editor } from './editor-state.js';
@@ -46,8 +46,8 @@ export function paneSize() {
 /** Build a view of the current pane size (grid-aligned) centered on (cx,cy). */
 export function viewFromCenter(cx, cy) {
   const p = paneSize();
-  const w = p ? Math.ceil((p.w / editor.zoom) / 40) * 40 : 1280;
-  const h = p ? Math.ceil((p.h / editor.zoom) / 40) * 40 : 960;
+  const w = p ? ceilGrid(p.w / editor.zoom) : 32 * GRID;
+  const h = p ? ceilGrid(p.h / editor.zoom) : 24 * GRID;
   return { x: snap(cx - w / 2), y: snap(cy - h / 2), w, h };
 }
 
@@ -71,18 +71,18 @@ export function syncViewToPane() {
   editor.viewPane = p;
 }
 
-/** Zoom limits: never zoom in so close that a grid cell (40 units) exceeds
+/** Zoom limits: never zoom in so close that a grid cell (GRID units) exceeds
  *  ~120px on screen — beyond that the grid-snapped cursor can sit a screen away
  *  from the mouse with no way to bring it back. And never zoom out so far that
  *  the drawn grid line count explodes (keeps the SVG light over a huge canvas). */
 export function minViewW() {
   const p = paneSize();
   const cellPx = 120;
-  return Math.max(p ? (40 * p.w) / cellPx : 320, 320);
+  return Math.max(p ? (GRID * p.w) / cellPx : 8 * GRID, 8 * GRID);
 }
 
 export function maxViewW() {
-  return 40 * 1000; // at most ~1000 grid cells across, ~1000 grid lines per axis
+  return GRID * 1000; // at most ~1000 grid cells across, ~1000 grid lines per axis
 }
 
 /** Clamp view.w/h into the zoom range, preserving the center (and aspect). */

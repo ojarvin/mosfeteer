@@ -1,6 +1,7 @@
-import { svgPixelSize, svgString } from '../core/render.js';
+import { BEAT_DIM_INK, svgPixelSize, svgString } from '../core/render.js';
 import { DRAWING_EXPORT_OPTIONS } from '../core/selection-drawing.js';
 import { withPngDensity } from '../core/png-export.js';
+import { DARK_EXPORT, DEFAULT_INK, GRID_INK, MATH_FONT_NAME, REPORT_FONT_NAME } from '../core/style.js';
 
 /** Rasterize `svg` at `scale` pixels per SVG unit; `dpi`, when given, is
  *  recorded in the PNG so apps place it at its intended physical size. */
@@ -32,26 +33,39 @@ function pngDataUrlWithDensity(url, dpi) {
   const prefix = 'data:image/png;base64,';
   if (!url.startsWith(prefix)) return url;
   const bytes = withPngDensity(Uint8Array.from(atob(url.slice(prefix.length)), (char) => char.charCodeAt(0)), dpi);
+  return prefix + bytesToBase64(bytes);
+}
+
+/** Bytes as base64, in chunks small enough to spread into an argument list. */
+function bytesToBase64(bytes) {
   let binary = '';
   for (let at = 0; at < bytes.length; at += 0x8000) binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
-  return prefix + btoa(binary);
+  return btoa(binary);
 }
+
+/** A woff2 font fetched from `url` as a data URL. */
+async function fontDataUrl(url) {
+  return `data:font/woff2;base64,${bytesToBase64(new Uint8Array(await (await fetch(url)).arrayBuffer()))}`;
+}
+
+/** An @font-face rule for `family` from `url`. */
+const fontFace = (family, url, weight = 'normal', style = 'normal') => `@font-face{font-family:"${family}";src:url(${url}) format("woff2");font-weight:${weight};font-style:${style}}`;
 
 export function applyExportDarkTheme(svg) {
   // The editor's dark theme normally recolors the inline SVG with CSS. An
   // exported SVG is standalone, so bake the same palette into its attributes
   // without touching the live document or its theme state.
+  const hex = (color) => new RegExp(`${color}\\b`, 'gi');
   return String(svg)
-    .replace(/var\(--paper,\s*#fff\)/gi, '#161618')
-    .replace(/var\(--grid,\s*#ddd\)/gi, '#2b2b30')
-    .replace(/var\(--text,\s*#111\)/gi, '#e8e8ec')
-    .replace(/var\(--svg-ink,\s*#111\)/gi, '#e8e8ec')
-    .replace(/#e9e9e9\b/gi, '#2b2b30')
-    .replace(/#eee\b/gi, '#2b2b30')
-    .replace(/#fff\b/gi, '#161618')
-    .replace(/#111\b/gi, '#e8e8ec')
+    .replace(/var\(--paper,\s*#fff\)/gi, DARK_EXPORT.paper)
+    .replace(/var\(--grid,\s*#ddd\)/gi, DARK_EXPORT.grid)
+    .replace(new RegExp(`var\\(--(?:text|svg-ink),\\s*${DEFAULT_INK}\\)`, 'gi'), DARK_EXPORT.ink)
+    .replace(hex(GRID_INK), DARK_EXPORT.grid)
+    .replace(/#eee\b/gi, DARK_EXPORT.grid)
+    .replace(/#fff\b/gi, DARK_EXPORT.paper)
+    .replace(hex(DEFAULT_INK), DARK_EXPORT.ink)
     // A beat's dimmed gray, re-mixed over the dark paper.
-    .replace(/#b8b8b8\b/gi, '#55555a');
+    .replace(hex(BEAT_DIM_INK), DARK_EXPORT.dim);
 }
 
 // An exported drawing leaves this page: a standalone SVG, a PNG rasterized
@@ -64,11 +78,7 @@ let mathFontFaceCss = null;
 export async function embeddedMathFontFace() {
   if (mathFontFaceCss !== null) return mathFontFaceCss;
   try {
-    const fontUrl = globalThis.__MOSFETEER_FONT_URL || 'fonts/latinmodern-math.woff2';
-    const bytes = new Uint8Array(await (await fetch(fontUrl)).arrayBuffer());
-    let binary = '';
-    for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
-    mathFontFaceCss = `@font-face{font-family:"Latin Modern Math";src:url(data:font/woff2;base64,${btoa(binary)}) format("woff2");font-weight:normal;font-style:normal}`;
+    mathFontFaceCss = fontFace(MATH_FONT_NAME, await fontDataUrl(globalThis.__MOSFETEER_FONT_URL || 'fonts/latinmodern-math.woff2'));
   } catch {
     mathFontFaceCss = ''; // an export without the face still renders, in the fallback face
   }
@@ -93,14 +103,8 @@ export async function embeddedReportFontFaces() {
   if (reportFontFaceCss !== null) return reportFontFaceCss;
   try {
     const faces = await Promise.all(REPORT_FACES.map(async (face) => {
-      let url = globalThis.__MOSFETEER_REPORT_FONTS?.[face.file];
-      if (!url) {
-        const bytes = new Uint8Array(await (await fetch(`fonts/lmroman10-${face.file}.woff2`)).arrayBuffer());
-        let binary = '';
-        for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
-        url = `data:font/woff2;base64,${btoa(binary)}`;
-      }
-      return `@font-face{font-family:"Latin Modern Roman";src:url(${url}) format("woff2");font-weight:${face.weight};font-style:${face.style}}`;
+      const url = globalThis.__MOSFETEER_REPORT_FONTS?.[face.file] || await fontDataUrl(`fonts/lmroman10-${face.file}.woff2`);
+      return fontFace(REPORT_FONT_NAME, url, face.weight, face.style);
     }));
     reportFontFaceCss = faces.join('');
   } catch {
@@ -110,7 +114,7 @@ export async function embeddedReportFontFaces() {
 }
 
 export async function withEmbeddedMathFont(svg) {
-  if (!svg.includes('schematic-math-label') && !svg.includes('Latin Modern Math')) return svg;
+  if (!svg.includes('schematic-math-label') && !svg.includes(MATH_FONT_NAME)) return svg;
   const face = await embeddedMathFontFace();
   return face ? svg.replace(/(<svg\b[^>]*>)/, `$1<style>${face}</style>`) : svg;
 }

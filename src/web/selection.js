@@ -1,4 +1,5 @@
 import { snap } from '../core/grid.js';
+import { isShapeKind } from '../core/model.js';
 export { copySelectionParts } from '../core/selection.js';
 
 /** Convert any standalone visual label, including a net label, to the
@@ -149,7 +150,7 @@ export function labelsUnderPoint(labels, w, { tolerance = 0, hidden = new Set() 
   const inBox = [];
   for (const label of labels) {
     if (label.selectable === false || hidden.has(label.id)) continue;
-    if (['arrow', 'box', 'line'].includes(label.kind)) continue;
+    if (isShapeKind(label.kind)) continue;
     const r = label.bbox();
     if (!(x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h)) continue;
     const ink = label.inkRect();

@@ -26,7 +26,14 @@ const STROKES = {
   supply: { width: 7.2, cap: 'butt', join: 'miter' },
 };
 
-const DEFAULT_INK = '#111';
+/** The drawing's ink: every stroke and text without a color of its own,
+ *  the report's text and rules (style.css --svg-ink, test/single-source.test.js). */
+export const DEFAULT_INK = '#111';
+/** The drawing's grid lines (style.css --grid). */
+export const GRID_INK = '#e9e9e9';
+/** The colors of an exported dark drawing, as style.css html.dark sets the
+ *  editor's (--paper, --svg-ink, --grid, --svg-dim). */
+export const DARK_EXPORT = Object.freeze({ paper: '#161618', ink: '#e8e8ec', grid: '#2b2b30', dim: '#55555a' });
 
 /** Named semantic colors. Values are intentionally mutable so a theme can
  * update a token and already-loaded drawings immediately pick it up. */
@@ -106,6 +113,25 @@ export function setColorToken(token, value) {
   return value;
 }
 
+// ----- fonts: every face and stack the drawing, the report, and the exports name -----
+
+/** The math font's name (fonts/latinmodern-math.woff2). */
+export const MATH_FONT_NAME = 'Latin Modern Math';
+/** Math text: the math font, then its look-alikes. */
+export const MATH_FONT_FAMILY = `'${MATH_FONT_NAME}','Computer Modern','CMU Serif','STIX Two Math','Cambria Math','DejaVu Serif',serif`;
+/** A label's text. */
+export const TEXT_FONT_FAMILY = 'sans-serif';
+/** A label in a monospace face. */
+export const MONO_FONT_FAMILY = "'DejaVu Sans Mono','Menlo','Consolas','Liberation Mono',monospace";
+/** The editor's own marks on the drawing (hints, measures, captions): the system's face. */
+export const UI_FONT_FAMILY = "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
+/** The report's text font's name (fonts/lmroman10-*.woff2). */
+export const REPORT_FONT_NAME = 'Latin Modern Roman';
+/** The report's code. */
+export const REPORT_MONO_FAMILY = '"Latin Modern Mono", ui-monospace, Menlo, Consolas, monospace';
+/** The report's text: its font, then LaTeX's look-alikes. */
+export const REPORT_FONT_FAMILY = `"${REPORT_FONT_NAME}", "LM Roman 10", "CMU Serif", "Computer Modern Serif", Georgia, "Times New Roman", serif`;
+
 const SVG_SPECIAL = /[&<>"']/;
 const SVG_ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' };
 
@@ -115,6 +141,9 @@ export function escapeSvg(value) {
   const text = String(value);
   return SVG_SPECIAL.test(text) ? text.replace(/[&<>"']/g, (ch) => SVG_ESCAPES[ch]) : text;
 }
+
+/** The same escape for HTML text and attributes (the notes, a report). */
+export const escapeHtml = escapeSvg;
 
 function strokeParts(styleName, miterLimit, color = DEFAULT_INK, width) {
   const s = STROKES[styleName] || STROKES.line;

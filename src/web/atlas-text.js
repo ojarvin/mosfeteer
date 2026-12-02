@@ -13,6 +13,7 @@
  */
 
 import { BUTT, INK, INK_FLOATS, SEGMENT, createTags, parseColor } from './atlas-ink.js';
+import { TEXT_FONT_FAMILY } from '../core/style.js';
 
 export const GLYPH_FLOATS = 20;
 
@@ -45,7 +46,7 @@ function hostEl() {
   return host;
 }
 
-const fontOf = (style) => ({ style: style.fontStyle || 'normal', weight: style.fontWeight || '400', family: style.fontFamily || 'sans-serif' });
+const fontOf = (style) => ({ style: style.fontStyle || 'normal', weight: style.fontWeight || '400', family: style.fontFamily || TEXT_FONT_FAMILY });
 
 /**
  * Lay out `svg` (a design's text drawing) and read its glyphs from `atlas`.
