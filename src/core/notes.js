@@ -423,7 +423,7 @@ export const TABLE_CAPTION = /^\s*Table:\s*(.*?)\s*(?:\{#([^{}\s]+)\})?\s*$/i;
 
 /**
  * The notes' tables that have a caption: a caption line right under a
- * table (a blank line between allowed), else right over it, never inside
+ * table, else right over it, with no blank line between; never inside
  * fenced code; each caption line serves one table. `{ tables, lines }`:
  * `tables` by the line a table starts on, `{ text, id, line }`; `lines`
  * the caption lines so used.
@@ -442,8 +442,8 @@ export function notesTableCaptions(lines) {
     if (fence || !isTableStart(lines, i)) continue;
     let end = i + 2;
     while (end < lines.length && /^\s*\|/.test(lines[end])) end += 1;
-    const below = caption(end) || (!lines[end]?.trim() && caption(end + 1));
-    const above = below ? null : caption(i - 1) || (!lines[i - 1]?.trim() && caption(i - 2));
+    const below = caption(end);
+    const above = below ? null : caption(i - 1);
     const found = below || above;
     if (found) {
       tables.set(i, found);

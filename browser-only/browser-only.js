@@ -29427,6 +29427,8 @@ __exports.leastEveryFor = leastEveryFor;
 __exports.dataPlotFromText = dataPlotFromText;
 __exports.placeDataPlot = placeDataPlot;
 __exports.writePlot = writePlot;
+__exports.plotLegendStack = plotLegendStack;
+__exports.stackPlotLegend = stackPlotLegend;
 __exports.setDataPlotAxis = setDataPlotAxis;
 __exports.setDataPlotView = setDataPlotView;
 __exports.placePlotTrace = placePlotTrace;
@@ -29454,7 +29456,9 @@ let MAX_DATA_TRACES, columnX, readTable, tableTraces; __bind(() => { ({ MAX_DATA
 let remapCursorTraces; __bind(() => { ({ remapCursorTraces } = __require("src/core/plot-cursors.js")); });
 let TRACE_DRAWS, expressionPoints, normalizeExpr; __bind(() => { ({ TRACE_DRAWS, expressionPoints, normalizeExpr } = __require("src/core/expression-trace.js")); });
 let ownTraceCount; __bind(() => { ({ ownTraceCount } = __require("src/core/plot-spec.js")); });
-let gridSize, hasPanes, paneLayout, placeTrace, remapPaneTraces, swapPanes, traceIdCount, withPaneLayout; __bind(() => { ({ gridSize, hasPanes, paneLayout, placeTrace, remapPaneTraces, swapPanes, traceIdCount, withPaneLayout } = __require("src/core/plot-panes.js")); });
+let paneRowTops; __bind(() => { ({ paneRowTops } = __require("src/core/plot-figure.js")); });
+let plotFontSize; __bind(() => { ({ plotFontSize } = __require("src/core/render.js")); });
+let gridSize, hasPanes, paneLayout, paneOfTrace, placeTrace, remapPaneTraces, swapPanes, traceIdCount, withPaneLayout; __bind(() => { ({ gridSize, hasPanes, paneLayout, paneOfTrace, placeTrace, remapPaneTraces, swapPanes, traceIdCount, withPaneLayout } = __require("src/core/plot-panes.js")); });
 /**
  * Data plots on the drawing: a plot box (`plot.kind` 'data', model.js
  * normalizeDataPlot) built from a text file's columns (csv-data.js), its
@@ -29463,6 +29467,8 @@ let gridSize, hasPanes, paneLayout, placeTrace, remapPaneTraces, swapPanes, trac
  * zoom, and its traces are edited here, for the commands and the plot's
  * settings window alike.
  */
+
+
 
 
 
@@ -29654,6 +29660,7 @@ function writePlot(circuit, target, plot, shown, { identity = null } = {}) {
   shown.forEach((trace, i) => { if (!front[i]?.hidden) add(`$${trace.label}$`, { color: trace.color }); });
   behind.forEach((trace) => add(`$${trace.label}$`, { color: trace.color }));
   for (const trace of box.plot.extra || []) add(trace.label || ' ', { color: trace.color }, false);
+  restackRows(circuit, box);
   return { box, ids, left, top };
 }
 
@@ -29664,7 +29671,7 @@ function writeLegend(circuit, box, traces, at = null, { math = false } = {}) {
   const frame = box.bbox();
   const left = at?.x ?? frame.x + frame.w + (box.style?.blackTraces ? PLOT_LEGEND_SAMPLE_ROOM : 0);
   let top = at?.y ?? frame.y;
-  return traces.map((trace, i) => {
+  const labels = traces.map((trace, i) => {
     // A label of TeX (`math`: a sweep's) in the math font, as an analysis plot's.
     const tex = math === true || i < math;
     const label = circuit.addLabel({ text: tex ? `$${trace.label}$` : trace.label || ' ', ...(tex ? { math: true } : {}), parent: box.id, role: PLOT_LEGEND_ROLE, align: 'left', x: 0, y: 0, style: { color: trace.color } });
@@ -29673,6 +29680,63 @@ function writeLegend(circuit, box, traces, at = null, { math = false } = {}) {
     top = label.bbox().y + label.bbox().h;
     return label;
   });
+  return labels;
+}
+
+/** Stack a plot's legend again (stackPlotLegend) when it has rows of
+ *  panes, or had them (`had`) before an edit. */
+function restackRows(circuit, box, had) {
+  if (circuit && (had || hasPanes(box.plot))) stackPlotLegend(circuit, box);
+}
+
+/**
+ * The order a plot's legend entries (`labels`, its legend in order) stack
+ * in, each with the least it starts below the legend's top: `[{ label,
+ * offset }]`. An entry stands by the row of panes its trace is in
+ * (plot-panes.js), a note by the first trace's; a row's entries start as
+ * far below the first row's as the row's panes start below that row's.
+ * One row: the legend's order, every offset 0.
+ */
+function plotLegendStack(circuit, box, labels = circuit.plotLegend(box)) {
+  const plot = box?.plot;
+  if (!hasPanes(plot)) return labels.map((label) => ({ label, offset: 0 }));
+  const layout = paneLayout(plot);
+  const curves = circuit.plotLegendCurves(box);
+  const rowOf = (n) => layout.panes[paneOfTrace(layout, curves[n]?.trace ?? 0)].row;
+  const frame = box.bbox();
+  const tops = paneRowTops(plot, { height: frame.h, fontSize: box.textSize || plotFontSize(plot, frame.h) });
+  const entries = labels.map((label, n) => ({ label, row: rowOf(n), n }));
+  const first = Math.min(...entries.map((entry) => entry.row));
+  return entries.sort((a, b) => a.row - b.row || a.n - b.n).map(({ label, row }) => ({ label, offset: tops[row] - tops[first] }));
+}
+
+/**
+ * Stack a plot's legend in a column beside it, its left edge and top at
+ * `corner` (where the legend is now when not given): each row of panes'
+ * entries from that row's top (plotLegendStack), under the row before's
+ * when those reach lower. Returns whether an entry moved.
+ */
+function stackPlotLegend(circuit, box, corner = null) {
+  const legend = circuit.plotLegend(box);
+  if (!legend.length) return false;
+  const boxes = legend.map((label) => label.bbox());
+  const left = corner?.x ?? Math.min(...boxes.map((r) => r.x));
+  const top = corner?.y ?? Math.min(...boxes.map((r) => r.y));
+  let y = top;
+  let moved = false;
+  for (const { label, offset } of plotLegendStack(circuit, box, legend)) {
+    y = Math.max(y, top + offset);
+    const size = label.bbox();
+    const x = snap(left + size.w / 2);
+    const cy = snap(y + size.h / 2);
+    const anchor = label.anchorWorld();
+    if (anchor.x !== x || anchor.y !== cy) {
+      label.moveTo(x, cy);
+      moved = true;
+    }
+    y = label.bbox().y + label.bbox().h;
+  }
+  return moved;
 }
 
 function dataPlotOf(box) {
@@ -29741,7 +29805,9 @@ function placePlotTrace(box, id, target, side = 'into') {
   const label = plot.kind === 'data' ? trace?.label || '' : null;
   const next = normalizePlot(withPaneLayout(plot, placeTrace(layout, id, target, side, { yLabel: label }).layout));
   if (JSON.stringify(next) === JSON.stringify(plot)) return false;
+  const had = hasPanes(box.plot);
   box.plot = next;
+  restackRows(box.circuit, box, had);
   return true;
 }
 
@@ -29755,7 +29821,9 @@ function swapPlotPanes(box, a, b) {
   if (layout.panes.length < 2) throw new Error('the plot has one pane: move a trace to a pane of its own first');
   const next = normalizePlot(withPaneLayout(plot, swapPanes(layout, a, b).layout));
   if (JSON.stringify(next) === JSON.stringify(plot)) return false;
+  const had = hasPanes(box.plot);
   box.plot = next;
+  restackRows(box.circuit, box, had);
   return true;
 }
 
@@ -29769,7 +29837,9 @@ function setPlotShare(box, { x, y } = {}) {
   layout.share = { x: x ?? layout.share.x, y: y ?? layout.share.y };
   const next = normalizePlot(withPaneLayout(plot, layout));
   if (JSON.stringify(next) === JSON.stringify(plot)) return false;
+  const had = hasPanes(box.plot);
   box.plot = next;
+  restackRows(box.circuit, box, had);
   return true;
 }
 
@@ -29780,7 +29850,9 @@ function setPlotLayout(box, layout) {
   if (!takesFileTraces(box)) throw new Error(`"${box?.id}" has no panes`);
   const next = normalizePlot(withPaneLayout(plot, layout));
   if (!next || JSON.stringify(next) === JSON.stringify(plot)) return false;
+  const had = hasPanes(box.plot);
   box.plot = next;
+  restackRows(box.circuit, box, had);
   return true;
 }
 
@@ -29897,6 +29969,7 @@ function movePlotTrace(circuit, box, from, to) {
       label.moveTo(snap(left + size.w / 2), snap(top + size.h / 2));
       top = label.bbox().y + label.bbox().h;
     }
+    restackRows(circuit, box);
   }
   return true;
 }
@@ -29942,6 +30015,7 @@ function setPlotTracesShown(circuit, box, shown) {
     label.moveTo(snap(at.x + size.w / 2), snap(top + size.h / 2));
     top = label.bbox().y + label.bbox().h;
   }
+  restackRows(circuit, box);
   return true;
 }
 
@@ -29970,7 +30044,9 @@ function removePlotTrace(circuit, box, index) {
   const entry = ownEntries(circuit, box, own)[index];
   if (entry) circuit.removeLabel(entry.id);
   const order = own.traces.map((_, i) => i).filter((i) => i !== index);
+  const had = hasPanes(box.plot);
   box.plot = normalizePlot({ ...remapPaneTraces(remapCursorTraces(box.plot, ownBase(box.plot, own), order), ownBase(box.plot, own), order), [own.key]: own.traces.filter((_, i) => i !== index) });
+  restackRows(circuit, box, had);
 }
 
 /** The trace id (plot-spec.js) of a plot's first editable trace. */
@@ -30021,6 +30097,7 @@ function appendPlotTraces(circuit, box, traces, { file = '' } = {}) {
   const entries = writeLegend(circuit, box, next[own.key].slice(own.traces.length), below);
   // Notes (an analysis plot's SNDR) stay after the curves' entries.
   putLast(circuit, legend.slice(own.offset + own.traces.length));
+  restackRows(circuit, box);
   return entries;
 }
 
@@ -30033,8 +30110,11 @@ function replaceDataPlotTraces(circuit, box, plot, { math = false } = {}) {
   const legend = circuit.plotLegend(box);
   const at = legend.length ? { x: Math.min(...legend.map((l) => l.bbox().x)), y: Math.min(...legend.map((l) => l.bbox().y)) } : null;
   for (const label of legend) circuit.removeLabel(label.id);
+  const had = hasPanes(old);
   box.plot = normalizePlot({ ...old, file: plot.file || old.file, every: plot.every, ...(plot.y ? { y: plot.y } : {}), traces: plot.traces });
-  return writeLegend(circuit, box, box.plot.traces, at, { math });
+  const entries = writeLegend(circuit, box, box.plot.traces, at, { math });
+  restackRows(circuit, box, had);
+  return entries;
 }
 
 /**
@@ -42134,7 +42214,7 @@ const TABLE_CAPTION = /^\s*Table:\s*(.*?)\s*(?:\{#([^{}\s]+)\})?\s*$/i;
 
 /**
  * The notes' tables that have a caption: a caption line right under a
- * table (a blank line between allowed), else right over it, never inside
+ * table, else right over it, with no blank line between; never inside
  * fenced code; each caption line serves one table. `{ tables, lines }`:
  * `tables` by the line a table starts on, `{ text, id, line }`; `lines`
  * the caption lines so used.
@@ -42153,8 +42233,8 @@ function notesTableCaptions(lines) {
     if (fence || !isTableStart(lines, i)) continue;
     let end = i + 2;
     while (end < lines.length && /^\s*\|/.test(lines[end])) end += 1;
-    const below = caption(end) || (!lines[end]?.trim() && caption(end + 1));
-    const above = below ? null : caption(i - 1) || (!lines[i - 1]?.trim() && caption(i - 2));
+    const below = caption(end);
+    const above = below ? null : caption(i - 1);
     const found = below || above;
     if (found) {
       tables.set(i, found);
@@ -43710,8 +43790,10 @@ function plotCsv(plot, { traces = null, separator = ',', decimal = '.' } = {}) {
 __modules["src/core/plot-figure.js"] = function (__require, __exports) {
 __exports.numberWidthEm = numberWidthEm;
 __exports.plotFigure = plotFigure;
+__exports.paneRowTops = paneRowTops;
 let axisTitles, clipToPane, frameAxes, framePane; __bind(() => { ({ axisTitles, clipToPane, frameAxes, framePane } = __require("src/core/bode-figure.js")); });
 let mathRuns; __bind(() => { ({ mathRuns } = __require("src/core/math-text.js")); });
+let gridSize, hasPanes, paneLayout; __bind(() => { ({ gridSize, hasPanes, paneLayout } = __require("src/core/plot-panes.js")); });
 let paneSpecs; __bind(() => { ({ paneSpecs } = __require("src/core/plot-spec.js")); });
 let cursorTitleRow; __bind(() => { ({ cursorTitleRow } = __require("src/core/plot-cursors.js")); });
 let axisTicks, cornerPruned, logMinorGrid, niceStep, seriesPoints, siTicks, specView, tickText, toU, toUY; __bind(() => { ({ axisTicks, cornerPruned, logMinorGrid, niceStep, seriesPoints, siTicks, specView, tickText, toU, toUY } = __require("src/core/plot-scale.js")); });
@@ -43730,6 +43812,7 @@ let axisTicks, cornerPruned, logMinorGrid, niceStep, seriesPoints, siTicks, spec
  * asymptote. A curve's path or dot also carries `color` and `trace`, the
  * index of its series' trace.
  */
+
 
 
 
@@ -43809,6 +43892,28 @@ function plotFigure(plot, { width = 480, height = 260, fontSize = 11, right } = 
   return { width, height, items, panes, pane: panes[0].pane, ranges: panes[0].ranges, toPx: panes[0].toPx };
 }
 
+const sum = (list, n = list.length) => list.slice(0, n).reduce((a, b) => a + b, 0);
+
+/** The room over and under each of `rows` rows of panes in a box `height`
+ *  tall, and each row's height. */
+function rowRoom(plot, rows, share, height, em) {
+  // A vertical marker's label takes a row above the top panes.
+  const tops = Array.from({ length: rows }, (_, r) => (r === 0 ? (cursorTitleRow(plot.cursors) ? 2.1 : 0.9) : share.x ? 0 : GAP_EM) * em);
+  const bottoms = Array.from({ length: rows }, (_, r) => (share.x && r < rows - 1 ? GAP_EM : BOTTOM_EM) * em);
+  return { tops, bottoms, h: Math.max(10, (height - sum(tops) - sum(bottoms)) / rows) };
+}
+
+/** Where each row of a plot's panes (plot-panes.js) starts, down from the
+ *  top of its box `height` tall, its text `fontSize` tall, as plotFigure
+ *  lays it out. One row: [0]. */
+function paneRowTops(plot, { height, fontSize }) {
+  if (!hasPanes(plot)) return [0];
+  const layout = paneLayout(plot);
+  const { rows } = gridSize(layout);
+  const { tops, bottoms, h } = rowRoom(plot, rows, layout.share, height, fontSize);
+  return Array.from({ length: rows }, (_, r) => sum(tops, r + 1) + sum(bottoms, r) + r * h);
+}
+
 /** `plot` laid out (plotFigure's), each column's room left of its panes
  *  `lefts` (px) or the usual. Returns `{ items, panes, used, lefts }`:
  *  the room each column had, and the room its y numbers need. */
@@ -43828,12 +43933,8 @@ function layOut(plot, { width, height, em, right, lefts: given = null }) {
   const edge = right ?? 0.9 * em;
   const lefts = Array.from({ length: cols }, (_, c) => (share.y && c > 0 ? GAP_EM * em : given ? given[c] : LEFT_EM * em));
   const rights = Array.from({ length: cols }, (_, c) => (c === cols - 1 ? edge : share.y ? 0 : GAP_EM * em));
-  // A vertical marker's label takes a row above the top panes.
-  const tops = Array.from({ length: rows }, (_, r) => (r === 0 ? (cursorTitleRow(plot.cursors) ? 2.1 : 0.9) : share.x ? 0 : GAP_EM) * em);
-  const bottoms = Array.from({ length: rows }, (_, r) => (share.x && r < rows - 1 ? GAP_EM : BOTTOM_EM) * em);
-  const sum = (list, n = list.length) => list.slice(0, n).reduce((a, b) => a + b, 0);
+  const { tops, bottoms, h } = rowRoom(plot, rows, share, height, em);
   const w = Math.max(10, (width - sum(lefts) - sum(rights)) / cols);
-  const h = Math.max(10, (height - sum(tops) - sum(bottoms)) / rows);
   const zoomOf = (k) => {
     const own = layout.panes[k].view || {};
     const firstView = layout.panes[0].view || {};
@@ -47672,6 +47773,8 @@ let labelFontSize; __bind(() => { ({ labelFontSize } = __require("src/core/style
 let tableFigureHtml; __bind(() => { ({ tableFigureHtml } = __require("src/core/report-tables.js")); });
 let listFigures, targetTable; __bind(() => { ({ listFigures, targetTable } = __require("src/core/figures.js")); });
 let plotSpec; __bind(() => { ({ plotSpec } = __require("src/core/plot-spec.js")); });
+let hasPanes; __bind(() => { ({ hasPanes } = __require("src/core/plot-panes.js")); });
+let stackPlotLegend; __bind(() => { ({ stackPlotLegend } = __require("src/core/data-plot.js")); });
 let plainTexText; __bind(() => { ({ plainTexText } = __require("src/core/tex-markup.js")); });
 let beatTitle, resolveBeat; __bind(() => { ({ beatTitle, resolveBeat } = __require("src/core/beats.js")); });
 let timingBeatBands; __bind(() => { ({ timingBeatBands } = __require("src/core/timing-diagram.js")); });
@@ -47706,6 +47809,8 @@ let FIGURE_EMBED_LINE, authorNames, figureAnchor, figureKey, figureWord, noteAut
  *
  * The report is HTML; the server prints it to PDF (`printHtmlToPdf`).
  */
+
+
 
 
 
@@ -47892,6 +47997,7 @@ function reportPlot(circuit, figure, guide) {
   // Ticks and axis names at the legend's size, as the guide's text.
   const textUnits = labelFontSize(legend[0]?.style?.width);
   box.textSize = textUnits;
+  if (hasPanes(box.plot)) stackPlotLegend(copy, box);
   const ptPerUnit = guide.textPt / textUnits;
   const selection = targetSelection(copy, { kind: 'figure', figure: own });
   const draw = (options) => selectionDrawing(copy, selection, options);
@@ -47913,6 +48019,8 @@ function reportPlot(circuit, figure, guide) {
     // The legend stays beside the box, in its place from the top.
     const moved = Math.max(box.anchor.x, box.end.x) - right;
     for (const label of legend) label.anchor = { x: label.anchor.x + moved, y: label.anchor.y };
+    // Rows of panes moved down as the box grew: each row's entries by it.
+    if (hasPanes(box.plot)) stackPlotLegend(copy, box);
     svg = draw();
   }
   // The guide's width, the box as near its middle as what is drawn allows.
@@ -81813,7 +81921,7 @@ const GUIDES = Object.freeze([
           ['- [ ] task   - [x] done', 'A task list.'],
           ['> text', 'A quote.'],
           ['| a | b |\n|---|---|\n| 1 | 2 |', 'A table. Write a header row, then a line of dashes, then one row on each line. A colon in the dashes aligns the column: :-- left, :-: center, --: right. Write \\| for a bar in a cell. A line of dashes between rows draws a rule. A row with one cell goes across the table.'],
-          ['| a | b |\n|---|---|\n| 1 | 2 |\nTable: Caption. {#gains}', 'A table with a caption on the line below or above it. The report gives it a number, "Table N", in the same sequence as the tables of the drawing. Write [[#gains]] to refer to it.'],
+          ['| a | b |\n|---|---|\n| 1 | 2 |\nTable: Caption. {#gains}', 'A table with a caption on the line below or above it. An empty line between them separates the caption from the table. The report gives it a number, "Table N", in the same sequence as the tables of the drawing. Write [[#gains]] to refer to it.'],
           ['---', 'A line across the page.'],
           ['[text](https://...)', 'A link to a web page.'],
           ['$V_{out} = g_m R$', 'Math in a line of text. Write the math in TeX, as in the labels.'],
@@ -82053,6 +82161,7 @@ const GUIDES = Object.freeze([
           'To swap two subplots, drag the number of a subplot onto a different subplot. Each subplot keeps its traces, axes, and zoom.',
           'To swap with the keyboard, press Alt+Shift and an arrow key. The subplot of the selected trace changes places with the subplot on that side.',
           'You can divide all plots into subplots in this way, also analysis plots. A Bode plot shows the magnitude above the phase, with one x axis.',
+          'With subplots in rows, the legend entries of each row start level with the top of that row. A long list moves the next list down.',
         ],
       },
     ],
@@ -87030,7 +87139,8 @@ let shortNetsAtPlacedSolder, askNameForNewNetNameConflict; __bind(() => { ({ sho
 let installRenumberUi; __bind(() => { ({ installRenumberUi } = __require("src/web/renumber-ui.js")); });
 let installDataPlotUi, openPlotSettings; __bind(() => { ({ installDataPlotUi, openPlotSettings } = __require("src/web/data-plot-ui.js")); });
 let openPictureOptions; __bind(() => { ({ openPictureOptions } = __require("src/web/picture-options.js")); });
-let takesFileTraces; __bind(() => { ({ takesFileTraces } = __require("src/core/data-plot.js")); });
+let plotLegendStack, stackPlotLegend, takesFileTraces; __bind(() => { ({ plotLegendStack, stackPlotLegend, takesFileTraces } = __require("src/core/data-plot.js")); });
+let hasPanes; __bind(() => { ({ hasPanes } = __require("src/core/plot-panes.js")); });
 let installArrangeFigures; __bind(() => { ({ installArrangeFigures } = __require("src/web/figure-annotate.js")); });
 let installCalculator, toggleCalculator; __bind(() => { ({ installCalculator, toggleCalculator } = __require("src/web/calculator-window.js")); });
 let installNotes, notesDocumentShown, renderNotesWindow, toggleNotes; __bind(() => { ({ installNotes, notesDocumentShown, renderNotesWindow, toggleNotes } = __require("src/web/notes-window.js")); });
@@ -87060,6 +87170,7 @@ let setHidden; __bind(() => { ({ setHidden } = __require("src/web/dom.js")); });
  *   VISUAL   arrows grow a selection box, Enter commits it (like a marquee).
  *   WIRE     terminal letters pick/complete connections.
  */
+
 
 
 
@@ -89896,6 +90007,11 @@ function alignLabelColumn(ids, { left, top, gap = 0, place = null, settled = nul
   labelColumns.push({ ids: [...ids], left, top, gap, place, settled, shift, from });
 }
 
+/** A plot with rows of panes resized: its legend by its rows again. */
+function restackPlotRows(label) {
+  if (hasPanes(label.plot)) stackPlotLegend(circuit, label);
+}
+
 function reflowLabelColumns() {
   if (!labelColumns.length) return false;
   let moved = false;
@@ -89909,7 +90025,12 @@ function reflowLabelColumns() {
     const corner = column.place?.(labels) || { x: column.left + shifted.x, y: column.top + shifted.y };
     if (column.place) moved = true;
     let top = corner.y;
-    for (const label of labels) {
+    // A plot's whole legend: each row of panes' entries by that row.
+    const stack = parent?.plot && labels.length === circuit.plotLegend(parent).length
+      ? plotLegendStack(circuit, parent, labels)
+      : labels.map((label) => ({ label, offset: 0 }));
+    for (const { label, offset } of stack) {
+      top = Math.max(top, corner.y + offset);
       const box = label.bbox();
       // `shift`: a label set off from the column's edge (a plot's note).
       const x = snap(corner.x + (column.shift[label.id] || 0) + box.w / 2);
@@ -92825,6 +92946,7 @@ function canvasMouseMove(ev) {
     restoreBoxState(drag.label, drag.startBox);
     const rect = resizeRect(drag.origin, drag.handle, movedWorld, { symmetric: ev.ctrlKey || ev.metaKey, min: GRID });
     drag.label.resizeBox(rect);
+    restackPlotRows(drag.label);
     // The others' edges move as this one's did; a box below (or right of)
     // another selected one moves on by its growth, so a column (or row) of
     // plots keeps its spacing. The dragged box stays where it is.
@@ -92848,6 +92970,7 @@ function canvasMouseMove(ev) {
       // Shift it (and its legend) first, then size it from there.
       if (sx || sy) shiftBoxGroup(other.label, sx, sy);
       other.label.resizeBox({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
+      restackPlotRows(other.label);
     }
     markModelChanged(false);
     scheduleInteractionRender();

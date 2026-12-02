@@ -16,7 +16,9 @@ import { MAX_DATA_TRACES, columnX, readTable, tableTraces } from './csv-data.js'
 import { remapCursorTraces } from './plot-cursors.js';
 import { TRACE_DRAWS, expressionPoints, normalizeExpr } from './expression-trace.js';
 import { ownTraceCount } from './plot-spec.js';
-import { gridSize, hasPanes, paneLayout, placeTrace, remapPaneTraces, swapPanes, traceIdCount, withPaneLayout } from './plot-panes.js';
+import { paneRowTops } from './plot-figure.js';
+import { plotFontSize } from './render.js';
+import { gridSize, hasPanes, paneLayout, paneOfTrace, placeTrace, remapPaneTraces, swapPanes, traceIdCount, withPaneLayout } from './plot-panes.js';
 
 /** The colors a plot's traces take in turn: the analyses' eight, then
  *  eight more of the palette, one for each trace a plot draws. */
@@ -197,6 +199,7 @@ export function writePlot(circuit, target, plot, shown, { identity = null } = {}
   shown.forEach((trace, i) => { if (!front[i]?.hidden) add(`$${trace.label}$`, { color: trace.color }); });
   behind.forEach((trace) => add(`$${trace.label}$`, { color: trace.color }));
   for (const trace of box.plot.extra || []) add(trace.label || ' ', { color: trace.color }, false);
+  restackRows(circuit, box);
   return { box, ids, left, top };
 }
 
@@ -207,7 +210,7 @@ function writeLegend(circuit, box, traces, at = null, { math = false } = {}) {
   const frame = box.bbox();
   const left = at?.x ?? frame.x + frame.w + (box.style?.blackTraces ? PLOT_LEGEND_SAMPLE_ROOM : 0);
   let top = at?.y ?? frame.y;
-  return traces.map((trace, i) => {
+  const labels = traces.map((trace, i) => {
     // A label of TeX (`math`: a sweep's) in the math font, as an analysis plot's.
     const tex = math === true || i < math;
     const label = circuit.addLabel({ text: tex ? `$${trace.label}$` : trace.label || ' ', ...(tex ? { math: true } : {}), parent: box.id, role: PLOT_LEGEND_ROLE, align: 'left', x: 0, y: 0, style: { color: trace.color } });
@@ -216,6 +219,63 @@ function writeLegend(circuit, box, traces, at = null, { math = false } = {}) {
     top = label.bbox().y + label.bbox().h;
     return label;
   });
+  return labels;
+}
+
+/** Stack a plot's legend again (stackPlotLegend) when it has rows of
+ *  panes, or had them (`had`) before an edit. */
+function restackRows(circuit, box, had) {
+  if (circuit && (had || hasPanes(box.plot))) stackPlotLegend(circuit, box);
+}
+
+/**
+ * The order a plot's legend entries (`labels`, its legend in order) stack
+ * in, each with the least it starts below the legend's top: `[{ label,
+ * offset }]`. An entry stands by the row of panes its trace is in
+ * (plot-panes.js), a note by the first trace's; a row's entries start as
+ * far below the first row's as the row's panes start below that row's.
+ * One row: the legend's order, every offset 0.
+ */
+export function plotLegendStack(circuit, box, labels = circuit.plotLegend(box)) {
+  const plot = box?.plot;
+  if (!hasPanes(plot)) return labels.map((label) => ({ label, offset: 0 }));
+  const layout = paneLayout(plot);
+  const curves = circuit.plotLegendCurves(box);
+  const rowOf = (n) => layout.panes[paneOfTrace(layout, curves[n]?.trace ?? 0)].row;
+  const frame = box.bbox();
+  const tops = paneRowTops(plot, { height: frame.h, fontSize: box.textSize || plotFontSize(plot, frame.h) });
+  const entries = labels.map((label, n) => ({ label, row: rowOf(n), n }));
+  const first = Math.min(...entries.map((entry) => entry.row));
+  return entries.sort((a, b) => a.row - b.row || a.n - b.n).map(({ label, row }) => ({ label, offset: tops[row] - tops[first] }));
+}
+
+/**
+ * Stack a plot's legend in a column beside it, its left edge and top at
+ * `corner` (where the legend is now when not given): each row of panes'
+ * entries from that row's top (plotLegendStack), under the row before's
+ * when those reach lower. Returns whether an entry moved.
+ */
+export function stackPlotLegend(circuit, box, corner = null) {
+  const legend = circuit.plotLegend(box);
+  if (!legend.length) return false;
+  const boxes = legend.map((label) => label.bbox());
+  const left = corner?.x ?? Math.min(...boxes.map((r) => r.x));
+  const top = corner?.y ?? Math.min(...boxes.map((r) => r.y));
+  let y = top;
+  let moved = false;
+  for (const { label, offset } of plotLegendStack(circuit, box, legend)) {
+    y = Math.max(y, top + offset);
+    const size = label.bbox();
+    const x = snap(left + size.w / 2);
+    const cy = snap(y + size.h / 2);
+    const anchor = label.anchorWorld();
+    if (anchor.x !== x || anchor.y !== cy) {
+      label.moveTo(x, cy);
+      moved = true;
+    }
+    y = label.bbox().y + label.bbox().h;
+  }
+  return moved;
 }
 
 function dataPlotOf(box) {
@@ -284,7 +344,9 @@ export function placePlotTrace(box, id, target, side = 'into') {
   const label = plot.kind === 'data' ? trace?.label || '' : null;
   const next = normalizePlot(withPaneLayout(plot, placeTrace(layout, id, target, side, { yLabel: label }).layout));
   if (JSON.stringify(next) === JSON.stringify(plot)) return false;
+  const had = hasPanes(box.plot);
   box.plot = next;
+  restackRows(box.circuit, box, had);
   return true;
 }
 
@@ -298,7 +360,9 @@ export function swapPlotPanes(box, a, b) {
   if (layout.panes.length < 2) throw new Error('the plot has one pane: move a trace to a pane of its own first');
   const next = normalizePlot(withPaneLayout(plot, swapPanes(layout, a, b).layout));
   if (JSON.stringify(next) === JSON.stringify(plot)) return false;
+  const had = hasPanes(box.plot);
   box.plot = next;
+  restackRows(box.circuit, box, had);
   return true;
 }
 
@@ -312,7 +376,9 @@ export function setPlotShare(box, { x, y } = {}) {
   layout.share = { x: x ?? layout.share.x, y: y ?? layout.share.y };
   const next = normalizePlot(withPaneLayout(plot, layout));
   if (JSON.stringify(next) === JSON.stringify(plot)) return false;
+  const had = hasPanes(box.plot);
   box.plot = next;
+  restackRows(box.circuit, box, had);
   return true;
 }
 
@@ -323,7 +389,9 @@ export function setPlotLayout(box, layout) {
   if (!takesFileTraces(box)) throw new Error(`"${box?.id}" has no panes`);
   const next = normalizePlot(withPaneLayout(plot, layout));
   if (!next || JSON.stringify(next) === JSON.stringify(plot)) return false;
+  const had = hasPanes(box.plot);
   box.plot = next;
+  restackRows(box.circuit, box, had);
   return true;
 }
 
@@ -440,6 +508,7 @@ export function movePlotTrace(circuit, box, from, to) {
       label.moveTo(snap(left + size.w / 2), snap(top + size.h / 2));
       top = label.bbox().y + label.bbox().h;
     }
+    restackRows(circuit, box);
   }
   return true;
 }
@@ -485,6 +554,7 @@ export function setPlotTracesShown(circuit, box, shown) {
     label.moveTo(snap(at.x + size.w / 2), snap(top + size.h / 2));
     top = label.bbox().y + label.bbox().h;
   }
+  restackRows(circuit, box);
   return true;
 }
 
@@ -513,7 +583,9 @@ export function removePlotTrace(circuit, box, index) {
   const entry = ownEntries(circuit, box, own)[index];
   if (entry) circuit.removeLabel(entry.id);
   const order = own.traces.map((_, i) => i).filter((i) => i !== index);
+  const had = hasPanes(box.plot);
   box.plot = normalizePlot({ ...remapPaneTraces(remapCursorTraces(box.plot, ownBase(box.plot, own), order), ownBase(box.plot, own), order), [own.key]: own.traces.filter((_, i) => i !== index) });
+  restackRows(circuit, box, had);
 }
 
 /** The trace id (plot-spec.js) of a plot's first editable trace. */
@@ -564,6 +636,7 @@ export function appendPlotTraces(circuit, box, traces, { file = '' } = {}) {
   const entries = writeLegend(circuit, box, next[own.key].slice(own.traces.length), below);
   // Notes (an analysis plot's SNDR) stay after the curves' entries.
   putLast(circuit, legend.slice(own.offset + own.traces.length));
+  restackRows(circuit, box);
   return entries;
 }
 
@@ -576,8 +649,11 @@ export function replaceDataPlotTraces(circuit, box, plot, { math = false } = {})
   const legend = circuit.plotLegend(box);
   const at = legend.length ? { x: Math.min(...legend.map((l) => l.bbox().x)), y: Math.min(...legend.map((l) => l.bbox().y)) } : null;
   for (const label of legend) circuit.removeLabel(label.id);
+  const had = hasPanes(old);
   box.plot = normalizePlot({ ...old, file: plot.file || old.file, every: plot.every, ...(plot.y ? { y: plot.y } : {}), traces: plot.traces });
-  return writeLegend(circuit, box, box.plot.traces, at, { math });
+  const entries = writeLegend(circuit, box, box.plot.traces, at, { math });
+  restackRows(circuit, box, had);
+  return entries;
 }
 
 /**

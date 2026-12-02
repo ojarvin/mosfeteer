@@ -63,6 +63,15 @@ describe('plot panes', { skip: browserSkip() }, () => {
     assert.deepEqual(after.panes.map(({ row, col, traces }) => [row, col, traces]), [[0, 0, undefined], [1, 0, [1]]]);
     assert.deepEqual(after.share, { x: true });
     assert.deepEqual(after.legend, ['clk', 'out']);
+    // Measured, the second row's entry starts level with its row, not under clk.
+    const rowTop = `Promise.all([${h.module('editor-state.js')}, ${h.module('../core/plot-figure.js')}, ${h.module('../core/render.js')}]).then(([s, f, r]) => {
+      const box = [...s.editor.circuit.labels.values()].find((l) => l.plot);
+      const frame = box.bbox();
+      const tops = f.paneRowTops(box.plot, { height: frame.h, fontSize: r.plotFontSize(box.plot, frame.h) });
+      const [clk, out] = s.editor.circuit.plotLegend(box).map((l) => l.bbox());
+      return out.w > 0 && Math.abs(out.y - (clk.y + tops[1] - tops[0])) < 40 && out.y > clk.y + clk.h;
+    })`;
+    await h.until(rowTop);
     await h.key('z', { ctrlKey: true });
     assert.deepEqual(await plot(), { panes: null, share: null, legend: ['clk', 'out'] });
   });

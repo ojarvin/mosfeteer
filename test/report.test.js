@@ -8,7 +8,7 @@ import { addBeat } from '../src/core/beats.js';
 import { normalizePageGuide, parsePageGuide, pageGuideWidth } from '../src/core/page-guide.js';
 import { buildReport, notesOutline, reportFigureSize, reportPage, reportPageTargets, reportTargets, reportWithPages, resolveReportTarget } from '../src/core/report.js';
 import { pdfDestinationPages, withoutStrokeAdjustment } from '../src/server/pdf-pages.js';
-import { DESIGN_LINK, noteAuthor, noteCompletion, noteDesignLinks, noteFigures } from '../src/core/notes.js';
+import { DESIGN_LINK, noteAuthor, noteCompletion, noteDesignLinks, noteFigures, notesTableCaptions } from '../src/core/notes.js';
 import { renderNotes } from '../src/core/notes-markdown.js';
 import { svgString } from '../src/core/render.js';
 
@@ -561,7 +561,6 @@ test('a table in the notes with a caption is a numbered table, with the table fi
     '| Corner | Gain |',
     '| --- | --: |',
     '| TT | 0.5 |',
-    '',
     'Table: Gain at the corners. {#corners}',
     '',
     '![[F1|The gain.]]',
@@ -594,4 +593,25 @@ test('a table in the notes with a caption is a numbered table, with the table fi
   assert.match(html, /<figure id="table-2" class="table-figure"><figcaption><span class="figure-number">Table 2\.<\/span> The gain\.<\/figcaption>/);
   assert.match(html, /<figure id="table-3" class="table-figure"><figcaption><span class="figure-number">Table 3\.<\/span> Over its table, no name\./);
   assert.match(html, /<a href="#table-1" class="note-figure-ref" data-figure="corners">Table 1<\/a>/);
+});
+
+test('a table caption is the line right under or over the table; a blank line separates them', () => {
+  const lines = [
+    'Table: First, over it.',
+    '| a | b |',
+    '| --- | --- |',
+    '| 1 | 2 |',
+    '',
+    'Table: Second, over it.',
+    '| c | d |',
+    '| --- | --- |',
+    '',
+    '| e | f |',
+    '| --- | --- |',
+    '',
+    'Table: Apart from any table.',
+  ];
+  const { tables, lines: used } = notesTableCaptions(lines);
+  assert.deepEqual([...tables].map(([start, caption]) => [start, caption.text]), [[1, 'First, over it.'], [6, 'Second, over it.']]);
+  assert.deepEqual([...used].sort((a, b) => a - b), [0, 5]);
 });

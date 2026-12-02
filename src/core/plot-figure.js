@@ -16,6 +16,7 @@
 
 import { axisTitles, clipToPane, frameAxes, framePane } from './bode-figure.js';
 import { mathRuns } from './math-text.js';
+import { gridSize, hasPanes, paneLayout } from './plot-panes.js';
 import { paneSpecs } from './plot-spec.js';
 import { cursorTitleRow } from './plot-cursors.js';
 import { axisTicks, cornerPruned, logMinorGrid, niceStep, seriesPoints, siTicks, specView, tickText, toU, toUY } from './plot-scale.js';
@@ -92,6 +93,28 @@ export function plotFigure(plot, { width = 480, height = 260, fontSize = 11, rig
   return { width, height, items, panes, pane: panes[0].pane, ranges: panes[0].ranges, toPx: panes[0].toPx };
 }
 
+const sum = (list, n = list.length) => list.slice(0, n).reduce((a, b) => a + b, 0);
+
+/** The room over and under each of `rows` rows of panes in a box `height`
+ *  tall, and each row's height. */
+function rowRoom(plot, rows, share, height, em) {
+  // A vertical marker's label takes a row above the top panes.
+  const tops = Array.from({ length: rows }, (_, r) => (r === 0 ? (cursorTitleRow(plot.cursors) ? 2.1 : 0.9) : share.x ? 0 : GAP_EM) * em);
+  const bottoms = Array.from({ length: rows }, (_, r) => (share.x && r < rows - 1 ? GAP_EM : BOTTOM_EM) * em);
+  return { tops, bottoms, h: Math.max(10, (height - sum(tops) - sum(bottoms)) / rows) };
+}
+
+/** Where each row of a plot's panes (plot-panes.js) starts, down from the
+ *  top of its box `height` tall, its text `fontSize` tall, as plotFigure
+ *  lays it out. One row: [0]. */
+export function paneRowTops(plot, { height, fontSize }) {
+  if (!hasPanes(plot)) return [0];
+  const layout = paneLayout(plot);
+  const { rows } = gridSize(layout);
+  const { tops, bottoms, h } = rowRoom(plot, rows, layout.share, height, fontSize);
+  return Array.from({ length: rows }, (_, r) => sum(tops, r + 1) + sum(bottoms, r) + r * h);
+}
+
 /** `plot` laid out (plotFigure's), each column's room left of its panes
  *  `lefts` (px) or the usual. Returns `{ items, panes, used, lefts }`:
  *  the room each column had, and the room its y numbers need. */
@@ -111,12 +134,8 @@ function layOut(plot, { width, height, em, right, lefts: given = null }) {
   const edge = right ?? 0.9 * em;
   const lefts = Array.from({ length: cols }, (_, c) => (share.y && c > 0 ? GAP_EM * em : given ? given[c] : LEFT_EM * em));
   const rights = Array.from({ length: cols }, (_, c) => (c === cols - 1 ? edge : share.y ? 0 : GAP_EM * em));
-  // A vertical marker's label takes a row above the top panes.
-  const tops = Array.from({ length: rows }, (_, r) => (r === 0 ? (cursorTitleRow(plot.cursors) ? 2.1 : 0.9) : share.x ? 0 : GAP_EM) * em);
-  const bottoms = Array.from({ length: rows }, (_, r) => (share.x && r < rows - 1 ? GAP_EM : BOTTOM_EM) * em);
-  const sum = (list, n = list.length) => list.slice(0, n).reduce((a, b) => a + b, 0);
+  const { tops, bottoms, h } = rowRoom(plot, rows, share, height, em);
   const w = Math.max(10, (width - sum(lefts) - sum(rights)) / cols);
-  const h = Math.max(10, (height - sum(tops) - sum(bottoms)) / rows);
   const zoomOf = (k) => {
     const own = layout.panes[k].view || {};
     const firstView = layout.panes[0].view || {};

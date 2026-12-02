@@ -30,6 +30,8 @@ import { labelFontSize } from './style.js';
 import { tableFigureHtml } from './report-tables.js';
 import { listFigures, targetTable } from './figures.js';
 import { plotSpec } from './plot-spec.js';
+import { hasPanes } from './plot-panes.js';
+import { stackPlotLegend } from './data-plot.js';
 import { plainTexText } from './tex-markup.js';
 import { beatTitle, resolveBeat } from './beats.js';
 import { timingBeatBands } from './timing-diagram.js';
@@ -210,6 +212,7 @@ function reportPlot(circuit, figure, guide) {
   // Ticks and axis names at the legend's size, as the guide's text.
   const textUnits = labelFontSize(legend[0]?.style?.width);
   box.textSize = textUnits;
+  if (hasPanes(box.plot)) stackPlotLegend(copy, box);
   const ptPerUnit = guide.textPt / textUnits;
   const selection = targetSelection(copy, { kind: 'figure', figure: own });
   const draw = (options) => selectionDrawing(copy, selection, options);
@@ -231,6 +234,8 @@ function reportPlot(circuit, figure, guide) {
     // The legend stays beside the box, in its place from the top.
     const moved = Math.max(box.anchor.x, box.end.x) - right;
     for (const label of legend) label.anchor = { x: label.anchor.x + moved, y: label.anchor.y };
+    // Rows of panes moved down as the box grew: each row's entries by it.
+    if (hasPanes(box.plot)) stackPlotLegend(copy, box);
     svg = draw();
   }
   // The guide's width, the box as near its middle as what is drawn allows.

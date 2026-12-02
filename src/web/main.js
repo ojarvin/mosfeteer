@@ -97,7 +97,8 @@ import { shortNetsAtPlacedSolder, askNameForNewNetNameConflict } from './net-nam
 import { installRenumberUi } from './renumber-ui.js';
 import { installDataPlotUi, openPlotSettings } from './data-plot-ui.js';
 import { openPictureOptions } from './picture-options.js';
-import { takesFileTraces } from '../core/data-plot.js';
+import { plotLegendStack, stackPlotLegend, takesFileTraces } from '../core/data-plot.js';
+import { hasPanes } from '../core/plot-panes.js';
 import { installArrangeFigures } from './figure-annotate.js';
 import { installCalculator, toggleCalculator } from './calculator-window.js';
 import { installNotes, notesDocumentShown, renderNotesWindow, toggleNotes } from './notes-window.js';
@@ -2853,6 +2854,11 @@ export function alignLabelColumn(ids, { left, top, gap = 0, place = null, settle
   labelColumns.push({ ids: [...ids], left, top, gap, place, settled, shift, from });
 }
 
+/** A plot with rows of panes resized: its legend by its rows again. */
+function restackPlotRows(label) {
+  if (hasPanes(label.plot)) stackPlotLegend(circuit, label);
+}
+
 function reflowLabelColumns() {
   if (!labelColumns.length) return false;
   let moved = false;
@@ -2866,7 +2872,12 @@ function reflowLabelColumns() {
     const corner = column.place?.(labels) || { x: column.left + shifted.x, y: column.top + shifted.y };
     if (column.place) moved = true;
     let top = corner.y;
-    for (const label of labels) {
+    // A plot's whole legend: each row of panes' entries by that row.
+    const stack = parent?.plot && labels.length === circuit.plotLegend(parent).length
+      ? plotLegendStack(circuit, parent, labels)
+      : labels.map((label) => ({ label, offset: 0 }));
+    for (const { label, offset } of stack) {
+      top = Math.max(top, corner.y + offset);
       const box = label.bbox();
       // `shift`: a label set off from the column's edge (a plot's note).
       const x = snap(corner.x + (column.shift[label.id] || 0) + box.w / 2);
@@ -5782,6 +5793,7 @@ export function canvasMouseMove(ev) {
     restoreBoxState(drag.label, drag.startBox);
     const rect = resizeRect(drag.origin, drag.handle, movedWorld, { symmetric: ev.ctrlKey || ev.metaKey, min: GRID });
     drag.label.resizeBox(rect);
+    restackPlotRows(drag.label);
     // The others' edges move as this one's did; a box below (or right of)
     // another selected one moves on by its growth, so a column (or row) of
     // plots keeps its spacing. The dragged box stays where it is.
@@ -5805,6 +5817,7 @@ export function canvasMouseMove(ev) {
       // Shift it (and its legend) first, then size it from there.
       if (sx || sy) shiftBoxGroup(other.label, sx, sy);
       other.label.resizeBox({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
+      restackPlotRows(other.label);
     }
     markModelChanged(false);
     scheduleInteractionRender();

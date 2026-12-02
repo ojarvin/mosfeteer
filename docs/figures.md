@@ -304,7 +304,15 @@ tests `test/plot-panes.test.js`, `test/browser/plot-panes.test.js`).
   0.5m), on the drawing and in the windows alike. A log axis numbers each decade as a power of ten, 1 and 10 too
   (`10^{0}`, `10^{1}`). The text size follows one row's height. A new plot's box grows
   half a plot taller for each row past the first (`plotBoxSize`). The
-  legend stays one column beside the box.
+  legend stays one column beside the box; with rows of panes each row's
+  entries (a note with the first trace's) start level with that row's
+  top, as far below the first row's as the rows are apart
+  (`plotLegendStack`, `stackPlotLegend`, data-plot.js; `paneRowTops`,
+  plot-figure.js). A row's list that reaches past the next row's top
+  pushes the next list down under it. The legend's order is kept. It is
+  stacked so again when the panes change (by command, or the settings'
+  Apply), when the box is resized, once the browser has measured it, and
+  in a report.
 - A legend's column is lined up again once the browser has measured its
   text (`alignLabelColumn`, `src/web/main.js`); until then it keeps its
   place against its plot, so a plot moved first (Arrange) takes it along.

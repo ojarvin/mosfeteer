@@ -6,8 +6,9 @@ import { loadDocument } from '../src/core/document.js';
 import { normalizePlot } from '../src/core/model.js';
 import { compactLayout, magnitudeOverPhase, paneBeside, paneLayout, placeTrace, swapPanes, withPaneLayout } from '../src/core/plot-panes.js';
 import { paneSpecs } from '../src/core/plot-spec.js';
-import { plotFigure } from '../src/core/plot-figure.js';
-import { svgString } from '../src/core/render.js';
+import { paneRowTops, plotFigure } from '../src/core/plot-figure.js';
+import { plotFontSize, svgString } from '../src/core/render.js';
+import { snap } from '../src/core/grid.js';
 import { plotCsv } from '../src/core/plot-export.js';
 
 const CSV = 't,a,b,c\n0,0,10,-1\n1,1,20,-2\n2,0,30,-3\n';
@@ -182,4 +183,35 @@ test('a Bode plot of loop gains alone names its axes T; with another quantity, H
   assert.deepEqual(titles(mixed), ['Magnitude |H| (dB)']);
   // Saved and read back, it keeps it.
   assert.equal(normalizePlot(JSON.parse(JSON.stringify(normalizePlot(loop)))).symbol, 'T');
+});
+
+test('a plot of rows of panes stacks each row\'s legend entries from that row\'s top; a long list pushes the next one down', () => {
+  const { circuit, box, run } = plotted();
+  const legend = () => circuit.plotLegend(box);
+  const top = (name) => legend().find((label) => label.text === name).bbox().y;
+  // One row: one column from the box's top.
+  assert.deepEqual(legend().map((label) => label.bbox().y), [box.bbox().y, top('a') + legend()[0].bbox().h, top('b') + legend()[1].bbox().h]);
+  run(`annotation plotpane ${box.id} 3 below`);
+  const frame = box.bbox();
+  const rows = paneRowTops(box.plot, { height: frame.h, fontSize: plotFontSize(box.plot, frame.h) });
+  assert.equal(rows.length, 2);
+  // Row 2's entry starts by its row (to the grid), not under b.
+  assert.equal(top('a'), frame.y);
+  assert.equal(top('c'), snap(frame.y + rows[1] - rows[0] + legend()[2].bbox().h / 2) - legend()[2].bbox().h / 2);
+  assert.ok(top('c') > top('b') + legend()[1].bbox().h);
+  // The legend's order stays the traces': c last.
+  assert.deepEqual(legend().map((label) => label.text), ['a', 'b', 'c']);
+  // A first row whose list runs past the next row's top: the next list starts under it.
+  const tall = runCommand(circuit, 'annotation plotexpr "x" --label d --into ' + box.id);
+  assert.equal(tall.mutated, true);
+  for (const name of ['e', 'f', 'g', 'h']) run(`annotation plotexpr "x" --label ${name} --into ${box.id}`);
+  const first = legend().filter((label) => label.text !== 'c');
+  const bottom = Math.max(...first.map((label) => label.bbox().y + label.bbox().h));
+  assert.ok(bottom > frame.y + rows[1] - rows[0]);
+  assert.equal(top('c'), bottom);
+  // Back to one row: one column again.
+  run(`annotation plotpane ${box.id} 3 into 1`);
+  const ys = legend().map((label) => label.bbox().y);
+  assert.deepEqual(ys, [...ys].sort((p, q) => p - q));
+  assert.equal(top('c'), top('b') + legend()[1].bbox().h);
 });
