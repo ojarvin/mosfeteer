@@ -10292,6 +10292,7 @@ let POLE_MEASURES, normalizeOptimizeSetup; __bind(() => { ({ POLE_MEASURES, norm
 let cfinite; __bind(() => { ({ cfinite } = __require("src/core/analysis/complex.js")); });
 let SILENT_DB, amplitudeDb, dbfs, powerDb; __bind(() => { ({ SILENT_DB, amplitudeDb, dbfs, powerDb } = __require("src/core/analysis/frequency.js")); });
 let poleGrowth, poleSettles; __bind(() => { ({ poleGrowth, poleSettles } = __require("src/core/analysis/tolerance.js")); });
+let analysisFailure; __bind(() => { ({ analysisFailure } = __require("src/core/analysis/shared.js")); });
 /**
  * Coefficient optimization for a signal-flow diagram: the free
  * coefficients searched (CMA-ES, cmaes.js) for the best goal that meets
@@ -10331,6 +10332,7 @@ let poleGrowth, poleSettles; __bind(() => { ({ poleGrowth, poleSettles } = __req
 
 
 
+
 const LOWEST_F = 1e-4;
 const NYQUIST = 0.5;
 // A miss of the stability or the analysis outweighs any spec's.
@@ -10344,9 +10346,8 @@ const INFEASIBLE_SCORE = INFEASIBLE;
 const SLACK = 0.01;
 const miss = (excess) => (excess > SLACK ? excess : 0);
 
-function failure(error) {
-  return { ok: false, error };
-}
+/** A problem that cannot be optimized as set up. */
+const failure = (error) => analysisFailure('setup', error);
 
 /**
  * The coefficients the search moves: every one the diagram names that is
@@ -15959,10 +15960,17 @@ function cancelCommonRoots(num, den) {
 };
 
 __modules["src/core/analysis/shared.js"] = function (__require, __exports) {
+__exports.analysisFailure = analysisFailure;
 __exports.firstDefined = firstDefined;
 __exports.asList = asList;
 __exports.chopperShortedNets = chopperShortedNets;
 /** Leaf helpers and vocabulary shared across the small-signal analysis modules. */
+
+/** An analysis that refuses: `{ ok: false, code, error, ...details }`, the
+ *  one shape every analysis returns its refusals in. */
+function analysisFailure(code, error, details = {}) {
+  return { ok: false, code, error, ...details };
+}
 
 /** First value that is neither undefined nor null. */
 function firstDefined(...values) {
@@ -16053,7 +16061,7 @@ let samplePath; __bind(() => { ({ samplePath } = __require("src/core/analysis/sa
 let c, cadd, cdiv, cexpi, cmul, cpow, polyAt; __bind(() => { ({ c, cadd, cdiv, cexpi, cmul, cpow, polyAt } = __require("src/core/analysis/complex.js")); });
 let LOWEST_NORMALIZED_F, POINTS_PER_DECADE, RIPPLE_POINTS_PER_DECADE, logBinCenters, logFrequencies, powerDb, responsePoint, responsePoints; __bind(() => { ({ LOWEST_NORMALIZED_F, POINTS_PER_DECADE, RIPPLE_POINTS_PER_DECADE, logBinCenters, logFrequencies, powerDb, responsePoint, responsePoints } = __require("src/core/analysis/frequency.js")); });
 let sameFrequency; __bind(() => { ({ sameFrequency } = __require("src/core/analysis/tolerance.js")); });
-let chopperShortedNets; __bind(() => { ({ chopperShortedNets } = __require("src/core/analysis/shared.js")); });
+let analysisFailure, chopperShortedNets; __bind(() => { ({ analysisFailure, chopperShortedNets } = __require("src/core/analysis/shared.js")); });
 let numberTex, numberText; __bind(() => { ({ numberTex, numberText } = __require("src/core/number-text.js")); });
 /**
  * Signal-flow analysis: transfer functions of a block diagram drawn from
@@ -16315,9 +16323,8 @@ function blockTransferFunction(component) {
 
 // ----- solving ------------------------------------------------------------------------
 
-function failure(code, error, issues = []) {
-  return { ok: false, code, error, issues };
-}
+/** A refusal with the issues that caused it. */
+const failure = (code, error, issues = []) => analysisFailure(code, error, { issues });
 
 /**
  * Analyze the drawing. `options`: `output` (a signal key, a net name or id,
@@ -17955,6 +17962,7 @@ let seededRandom; __bind(() => { ({ seededRandom } = __require("src/core/analysi
 let rationalMultiply; __bind(() => { ({ rationalMultiply } = __require("src/core/analysis/rational.js")); });
 let solveReal; __bind(() => { ({ solveReal } = __require("src/core/analysis/linear.js")); });
 let SAME_INSTANT, trimPolynomial; __bind(() => { ({ SAME_INSTANT, trimPolynomial } = __require("src/core/analysis/tolerance.js")); });
+let analysisFailure; __bind(() => { ({ analysisFailure } = __require("src/core/analysis/shared.js")); });
 /**
  * Time-domain simulation of a signal-flow diagram (the swing analysis): a
  * sine of a given amplitude into one source, every net's peak recorded --
@@ -17998,6 +18006,7 @@ let SAME_INSTANT, trimPolynomial; __bind(() => { ({ SAME_INSTANT, trimPolynomial
 
 
 
+
 const JUNCTION_INPUTS = ['n', 's', 'w'];
 
 /** Schreier's quantizer (ds_quantize): odd levels for even N, even levels
@@ -18008,9 +18017,7 @@ function quantize(y, levels) {
   return Math.max(-limit, Math.min(limit, v));
 }
 
-function failure(code, error) {
-  return { ok: false, code, error };
-}
+const failure = analysisFailure;
 
 /** num/den (low power first) in controllable canonical form `{ A, B, C, D, n }`
  *  (B the last unit vector); throws when not proper. */
@@ -18711,6 +18718,7 @@ __modules["src/core/analysis/solve.js"] = function (__require, __exports) {
 __exports.solveLinearSystem = solveLinearSystem;
 __exports.solveMNA = solveMNA;
 let numberOps, validateMnaOps; __bind(() => { ({ numberOps, validateMnaOps } = __require("src/core/analysis/mna.js")); });
+let analysisFailure; __bind(() => { ({ analysisFailure } = __require("src/core/analysis/shared.js")); });
 /**
  * Exact multi-RHS linear solver for the matrix produced by mna.js.
  *
@@ -18721,6 +18729,7 @@ let numberOps, validateMnaOps; __bind(() => { ({ numberOps, validateMnaOps } = _
  * algebra supports exact division; set `fractionFree: false` for a plain
  * normalized elimination pass.
  */
+
 
 
 
@@ -18758,9 +18767,7 @@ function normalizeRhs(rhs, rowCount, ops) {
   return cloneMatrix(rhs);
 }
 
-function failure(code, message, details = {}) {
-  return { ok: false, code, error: message, ...details };
-}
+const failure = analysisFailure;
 
 function finiteLimit(value, fallback, name) {
   const limit = value ?? fallback;
@@ -19882,6 +19889,7 @@ let samePhase, switchGroupKey, switchState, switchStateAt; __bind(() => { ({ sam
 let analyzedCircuit, isReferenceMarker; __bind(() => { ({ analyzedCircuit, isReferenceMarker } = __require("src/core/model.js")); });
 let opampModel; __bind(() => { ({ opampModel } = __require("src/core/analysis/devices.js")); });
 let switchedCapNoise; __bind(() => { ({ switchedCapNoise } = __require("src/core/analysis/switched-cap-noise.js")); });
+let analysisFailure; __bind(() => { ({ analysisFailure } = __require("src/core/analysis/shared.js")); });
 /**
  * Switched-capacitor analysis: a drawn SC circuit's exact z-domain transfer
  * function, by charge conservation from phase to phase.
@@ -19939,6 +19947,7 @@ let switchedCapNoise; __bind(() => { ({ switchedCapNoise } = __require("src/core
 
 
 
+
 const VARIABLE = 'z';
 /** One slot's delay, the variable of an every-slot result (z = w^S). */
 const SLOT_VARIABLE = 'w';
@@ -19947,9 +19956,7 @@ const SLOT_VARIABLE = 'w';
 const PORTS = new Set(['input', 'output', 'inputoutput', 'port', 'solder']);
 const OPAMPS = new Set(['opamp', 'opamp_diff', 'opamp_diff_cmfb']);
 
-function failure(code, error, extra = {}) {
-  return { ok: false, code, error, ...extra };
-}
+const failure = analysisFailure;
 
 /**
  * The clock's states, each with the switches closed in it: from the timing
@@ -103405,7 +103412,7 @@ let poleGrows; __bind(() => { ({ poleGrows } = __require("src/core/analysis/tole
 let MUTED_TRACE_COLOR, TRACE_COLORS, ditherSymbols, outputChoices, analyzeSignalFlow, bandEdges, bandSqnr, complexText, diagramSymbols, hasSignalFlow, loopBreakSignals, loopGain, loopMargins, responseCurve, transferTex, numericRootsOf, responsePlot, resultSymbols, sampledEquation, signalFlowGraph, withCoefficients; __bind(() => { ({ MUTED_TRACE_COLOR, TRACE_COLORS, ditherSymbols, outputChoices, analyzeSignalFlow, bandEdges, bandSqnr, complexText, diagramSymbols, hasSignalFlow, loopBreakSignals, loopGain, loopMargins, responseCurve, transferTex, numericRootsOf, responsePlot, resultSymbols, sampledEquation, signalFlowGraph, withCoefficients } = __require("src/core/analysis/signal-flow.js")); });
 let symbolText; __bind(() => { ({ symbolText } = __require("src/core/analysis/present.js")); });
 let linkMakesCycle, parseCoefficientLink, parseCoefficientNumber, parseCoefficientVectors, resolveCoefficients; __bind(() => { ({ linkMakesCycle, parseCoefficientLink, parseCoefficientNumber, parseCoefficientVectors, resolveCoefficients } = __require("src/core/analysis/coefficient-links.js")); });
-let PER_DECADE, indexE24, stepE24; __bind(() => { ({ PER_DECADE, indexE24, stepE24 } = __require("src/web/e-series.js")); });
+let PER_DECADE, indexE24; __bind(() => { ({ PER_DECADE, indexE24 } = __require("src/web/e-series.js")); });
 let locusSpec, plotSpec, responseSpec, stepSpec, swingSpec; __bind(() => { ({ locusSpec, plotSpec, responseSpec, stepSpec, swingSpec } = __require("src/core/plot-spec.js")); });
 let createPlotView, linkPlots; __bind(() => { ({ createPlotView, linkPlots } = __require("src/web/plot-view.js")); });
 let arriving; __bind(() => { ({ arriving } = __require("src/web/motion.js")); });
@@ -103442,6 +103449,7 @@ let installSweepPlot, progressText, showSweep, sweepPlotPoints, sweepPlotProblem
 let openRunWindow; __bind(() => { ({ openRunWindow } = __require("src/web/optimize-window.js")); });
 let simulatedSpectrum; __bind(() => { ({ simulatedSpectrum } = __require("src/core/analysis/spectrum-run.js")); });
 let numberText; __bind(() => { ({ numberText } = __require("src/core/number-text.js")); });
+let valueRow; __bind(() => { ({ valueRow } = __require("src/web/value-row.js")); });
 /**
  * The analysis window's signal-flow mode (core/analysis/signal-flow.js): for a
  * block diagram rather than a circuit. A switch at the top of the window
@@ -103460,6 +103468,7 @@ let numberText; __bind(() => { ({ numberText } = __require("src/core/number-text
  * drawing with its legend, Annotate equations the equations, and Annotate
  * coefficients the coefficients' numbers as a table.
  */
+
 
 
 
@@ -104280,59 +104289,49 @@ function renderCoefficients({ force = false } = {}) {
   for (const name of names) {
     const linked = Object.hasOwn(links(), name);
     const value = coefficients()[name] ?? 1;
-    const label = el('span', { class: 'signal-flow-coefficient-name' });
-    label.innerHTML = texToMathML(symbolText(name));
-    const slider = el('input', { type: 'range', min: String(-3 * PER_DECADE), max: String(3 * PER_DECADE), step: '1', 'aria-label': `${name}: slide to change` });
-    slider.value = String(indexE24(Math.abs(value) || 1));
-    const field = el('input', { type: 'text', class: 'signal-flow-coefficient-value', 'aria-label': `${name}: value`, title: 'Value, m/n, or = coefficient', value: linked ? `= ${links()[name]}` : coefficientText(name, value) });
-    const row = el('div', { class: 'signal-flow-coefficient', 'data-name': name }, [label, slider, field]);
-    slider.addEventListener('input', () => {
+    rows.append(valueRow({
+      name,
+      tex: symbolText(name),
+      value,
+      min: -3 * PER_DECADE,
+      max: 3 * PER_DECADE,
       // The slider sets the size; a value typed negative keeps its sign.
-      const sign = (coefficients()[name] ?? 1) < 0 ? -1 : 1;
-      coefficients()[name] = sign * stepE24(Number(slider.value));
-      delete fractions()[name];
-      field.value = String(coefficients()[name]);
-      refreshLinkedRows();
-      coefficientsChanged();
-    });
-    slider.addEventListener('change', () => coefficientsSettled());
-    onFieldCommit(field, () => {
-      const text = field.value.trim();
-      field.classList.remove('invalid');
-      field.title = '';
-      // `= b_1` follows b_1; a number is the coefficient's own again.
-      if (text.startsWith('=')) {
-        let link;
-        try {
-          link = parseCoefficientLink(text);
-          if (linkMakesCycle(name, link.text, links())) throw new Error(`${name} would follow itself`);
-        } catch (err) {
-          field.classList.add('invalid');
-          field.title = err.message;
-          return;
-        }
-        links()[name] = link.text;
-      } else {
-        let typed;
-        try {
-          typed = parseCoefficientNumber(text);
-        } catch (err) {
-          field.classList.add('invalid');
-          field.title = err.message;
-          return;
-        }
-        delete links()[name];
-        coefficients()[name] = typed.value;
-        // A ratio (5/32, 2^-5) stays written as typed.
-        if (typed.text) fractions()[name] = typed.text;
-        else delete fractions()[name];
-        if (typed.value) slider.value = String(indexE24(Math.abs(typed.value)));
-      }
-      refreshLinkedRows();
-      coefficientsChanged();
-      coefficientsSettled();
-    });
-    rows.append(row);
+      onValue: (size) => {
+        const sign = (coefficients()[name] ?? 1) < 0 ? -1 : 1;
+        coefficients()[name] = sign * size;
+        delete fractions()[name];
+        refreshLinkedRows();
+        coefficientsChanged();
+        return String(coefficients()[name]);
+      },
+      onSlide: (sliding) => { if (!sliding) coefficientsSettled(); },
+      field: {
+        text: linked ? `= ${links()[name]}` : coefficientText(name, value),
+        title: 'Value, m/n, or = coefficient',
+        // `= b_1` follows b_1; a number is the coefficient's own again.
+        commit: (typed) => {
+          const text = typed.trim();
+          let size = null;
+          if (text.startsWith('=')) {
+            const link = parseCoefficientLink(text);
+            if (linkMakesCycle(name, link.text, links())) throw new Error(`${name} would follow itself`);
+            links()[name] = link.text;
+          } else {
+            const number = parseCoefficientNumber(text);
+            delete links()[name];
+            coefficients()[name] = number.value;
+            // A ratio (5/32, 2^-5) stays written as typed.
+            if (number.text) fractions()[name] = number.text;
+            else delete fractions()[name];
+            size = number.value;
+          }
+          refreshLinkedRows();
+          coefficientsChanged();
+          coefficientsSettled();
+          return size;
+        },
+      },
+    }));
   }
   refreshLinkedRows();
 }
@@ -112141,50 +112140,74 @@ async function editValues() {
 __modules["src/web/value-row.js"] = function (__require, __exports) {
 __exports.valueRow = valueRow;
 let texToMathML; __bind(() => { ({ texToMathML } = __require("src/core/render.js")); });
+let numberText; __bind(() => { ({ numberText } = __require("src/core/number-text.js")); });
 let indexE24, stepE24; __bind(() => { ({ indexE24, stepE24 } = __require("src/web/e-series.js")); });
 let el, onFieldCommit; __bind(() => { ({ element: el, onFieldCommit } = __require("src/web/dom.js")); });
-let numberText; __bind(() => { ({ numberText } = __require("src/core/number-text.js")); });
 /**
  * A value as the analysis windows set one: its symbol, a slider stepping
- * through E24 values (log scale), and a field to type any positive number.
- * The small-signal analysis's Values (bode-ui.js) and the switched-capacitor
- * mode's capacitances (switched-cap-ui.js) are rows of these; the
- * signal-flow coefficients are the same row with links and fractions.
+ * through E24 values (log scale), and a field to type a value. The
+ * small-signal analysis's Values (bode-ui.js), the switched-capacitor
+ * mode's capacitances (switched-cap-ui.js), and the signal-flow
+ * coefficients (signal-flow-ui.js, with links and fractions in the field)
+ * are rows of these.
  */
 
 
 
 
 
+
+/** A positive number typed, its slider position that number. */
+function positive(text) {
+  const number = Number(text.trim());
+  if (!(text.trim() !== '' && Number.isFinite(number) && number > 0)) throw new Error('A positive number');
+  return number;
+}
 
 /**
- * `onValue(number)` hears every change: the slider as it slides, a typed
- * value once entered (Enter, or leaving the field). `onSlide(true)` and
+ * `onValue(number)` hears the slider as it slides (an E24 value) and a
+ * value typed in, once entered (Enter, or leaving the field); for the
+ * slider it may return the text the field shows then. `onSlide(true)` and
  * `onSlide(false)` the slider taken and let go. `min`/`max` are the
- * slider's E24 steps (e-series.js PER_DECADE a decade).
+ * slider's E24 steps (e-series.js PER_DECADE a decade). `field`: the
+ * field's own `text`, `title`, and `commit(text)` -- it takes the typed
+ * text and returns the magnitude the slider moves to (null: it stays),
+ * or throws, its message the field's title; by default a positive number
+ * is the value.
  */
-function valueRow({ name, tex, value, min, max, onValue, onSlide = () => {}, title = '', className = '' }) {
+function valueRow({ name, tex, value, min, max, onValue, onSlide = () => {}, title = '', className = '', field: own = {} }) {
   const label = el('span', { class: 'signal-flow-coefficient-name' });
   label.innerHTML = texToMathML(tex);
   const slider = el('input', { type: 'range', min: String(min), max: String(max), step: '1', 'aria-label': `${name}: slide to change` });
-  slider.value = String(indexE24(value));
-  const field = el('input', { type: 'text', class: 'signal-flow-coefficient-value', 'aria-label': `${name}: value`, title: 'A positive number', value: numberText(value) });
+  slider.value = String(indexE24(Math.abs(value) || 1));
+  const fieldTitle = own.title ?? 'A positive number';
+  const field = el('input', { type: 'text', class: 'signal-flow-coefficient-value', 'aria-label': `${name}: value`, title: fieldTitle, value: own.text ?? numberText(value) });
   const row = el('div', { class: `signal-flow-coefficient${className ? ` ${className}` : ''}`, 'data-name': name, ...(title ? { title } : {}) }, [label, slider, field]);
   slider.addEventListener('input', () => {
     onSlide(true);
     const next = stepE24(Number(slider.value));
-    field.value = String(next);
     field.classList.remove('invalid');
-    onValue(next);
+    field.title = fieldTitle;
+    field.value = onValue(next) ?? String(next);
   });
   slider.addEventListener('change', () => onSlide(false));
-  onFieldCommit(field, (text) => {
-    const number = Number(text.trim());
-    const valid = text.trim() !== '' && Number.isFinite(number) && number > 0;
-    field.classList.toggle('invalid', !valid);
-    if (!valid) return;
-    slider.value = String(indexE24(number));
+  const commit = own.commit || ((text) => {
+    const number = positive(text);
     onValue(number);
+    return number;
+  });
+  onFieldCommit(field, (text) => {
+    field.classList.remove('invalid');
+    field.title = fieldTitle;
+    let magnitude;
+    try {
+      magnitude = commit(text);
+    } catch (err) {
+      field.classList.add('invalid');
+      field.title = err.message;
+      return;
+    }
+    if (magnitude) slider.value = String(indexE24(Math.abs(magnitude)));
   });
   return row;
 }

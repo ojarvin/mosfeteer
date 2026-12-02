@@ -36,6 +36,7 @@ import { POLE_MEASURES, normalizeOptimizeSetup } from './optimize-setup.js';
 import { cfinite } from './complex.js';
 import { SILENT_DB, amplitudeDb, dbfs, powerDb } from './frequency.js';
 import { poleGrowth, poleSettles } from './tolerance.js';
+import { analysisFailure } from './shared.js';
 
 const LOWEST_F = 1e-4;
 const NYQUIST = 0.5;
@@ -50,9 +51,8 @@ export const INFEASIBLE_SCORE = INFEASIBLE;
 const SLACK = 0.01;
 const miss = (excess) => (excess > SLACK ? excess : 0);
 
-function failure(error) {
-  return { ok: false, error };
-}
+/** A problem that cannot be optimized as set up. */
+const failure = (error) => analysisFailure('setup', error);
 
 /**
  * The coefficients the search moves: every one the diagram names that is

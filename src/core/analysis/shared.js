@@ -1,5 +1,11 @@
 /** Leaf helpers and vocabulary shared across the small-signal analysis modules. */
 
+/** An analysis that refuses: `{ ok: false, code, error, ...details }`, the
+ *  one shape every analysis returns its refusals in. */
+export function analysisFailure(code, error, details = {}) {
+  return { ok: false, code, error, ...details };
+}
+
 /** First value that is neither undefined nor null. */
 export function firstDefined(...values) {
   return values.find((value) => value !== undefined && value !== null);

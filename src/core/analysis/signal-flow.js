@@ -28,7 +28,7 @@ import { samplePath } from './sampling.js';
 import { c, cadd, cdiv, cexpi, cmul, cpow, polyAt } from './complex.js';
 import { LOWEST_NORMALIZED_F, POINTS_PER_DECADE, RIPPLE_POINTS_PER_DECADE, logBinCenters, logFrequencies, powerDb, responsePoint, responsePoints } from './frequency.js';
 import { sameFrequency } from './tolerance.js';
-import { chopperShortedNets } from './shared.js';
+import { analysisFailure, chopperShortedNets } from './shared.js';
 import { numberTex, numberText } from '../number-text.js';
 
 const JUNCTIONS = new Set(['signal_sum', 'signal_multiply', 'gain']);
@@ -258,9 +258,8 @@ export function blockTransferFunction(component) {
 
 // ----- solving ------------------------------------------------------------------------
 
-function failure(code, error, issues = []) {
-  return { ok: false, code, error, issues };
-}
+/** A refusal with the issues that caused it. */
+const failure = (code, error, issues = []) => analysisFailure(code, error, { issues });
 
 /**
  * Analyze the drawing. `options`: `output` (a signal key, a net name or id,

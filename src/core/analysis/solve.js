@@ -10,6 +10,7 @@
  */
 
 import { numberOps, validateMnaOps } from './mna.js';
+import { analysisFailure } from './shared.js';
 
 const DEFAULT_MAX_MATRIX_SIZE = 256;
 const DEFAULT_MAX_WORK = 1_000_000;
@@ -45,9 +46,7 @@ function normalizeRhs(rhs, rowCount, ops) {
   return cloneMatrix(rhs);
 }
 
-function failure(code, message, details = {}) {
-  return { ok: false, code, error: message, ...details };
-}
+const failure = analysisFailure;
 
 function finiteLimit(value, fallback, name) {
   const limit = value ?? fallback;

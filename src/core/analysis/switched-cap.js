@@ -54,6 +54,7 @@ import { samePhase, switchGroupKey, switchState, switchStateAt } from '../beats.
 import { analyzedCircuit, isReferenceMarker } from '../model.js';
 import { opampModel } from './devices.js';
 import { switchedCapNoise } from './switched-cap-noise.js';
+import { analysisFailure } from './shared.js';
 
 const VARIABLE = 'z';
 /** One slot's delay, the variable of an every-slot result (z = w^S). */
@@ -63,9 +64,7 @@ const SLOT_VARIABLE = 'w';
 const PORTS = new Set(['input', 'output', 'inputoutput', 'port', 'solder']);
 const OPAMPS = new Set(['opamp', 'opamp_diff', 'opamp_diff_cmfb']);
 
-function failure(code, error, extra = {}) {
-  return { ok: false, code, error, ...extra };
-}
+const failure = analysisFailure;
 
 /**
  * The clock's states, each with the switches closed in it: from the timing

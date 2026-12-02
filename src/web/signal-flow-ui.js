@@ -22,7 +22,7 @@ import { poleGrows } from '../core/analysis/tolerance.js';
 import { MUTED_TRACE_COLOR, TRACE_COLORS, ditherSymbols, outputChoices, analyzeSignalFlow, bandEdges, bandSqnr, complexText, diagramSymbols, hasSignalFlow, loopBreakSignals, loopGain, loopMargins, responseCurve, transferTex, numericRootsOf, responsePlot, resultSymbols, sampledEquation, signalFlowGraph, withCoefficients } from '../core/analysis/signal-flow.js';
 import { symbolText } from '../core/analysis/present.js';
 import { linkMakesCycle, parseCoefficientLink, parseCoefficientNumber, parseCoefficientVectors, resolveCoefficients } from '../core/analysis/coefficient-links.js';
-import { PER_DECADE, indexE24, stepE24 } from './e-series.js';
+import { PER_DECADE, indexE24 } from './e-series.js';
 import { locusSpec, plotSpec, responseSpec, stepSpec, swingSpec } from '../core/plot-spec.js';
 import { createPlotView, linkPlots } from './plot-view.js';
 import { arriving } from './motion.js';
@@ -59,6 +59,7 @@ import { installSweepPlot, progressText, showSweep, sweepPlotPoints, sweepPlotPr
 import { openRunWindow } from './optimize-window.js';
 import { simulatedSpectrum } from '../core/analysis/spectrum-run.js';
 import { numberText } from '../core/number-text.js';
+import { valueRow } from './value-row.js';
 
 // Devices the small-signal analysis models: a drawing with any opens in it.
 const CIRCUIT_TYPES = /^(nmos|pmos|nmosb|pmosb|npn|pnp|resistor|capacitor|inductor|current_source|voltage_source|vccs|vcvs|impedance|opamp|opamp_diff|opamp_diff_cmfb|gm|gm_cmfb|diode)$/;
@@ -836,59 +837,49 @@ function renderCoefficients({ force = false } = {}) {
   for (const name of names) {
     const linked = Object.hasOwn(links(), name);
     const value = coefficients()[name] ?? 1;
-    const label = el('span', { class: 'signal-flow-coefficient-name' });
-    label.innerHTML = texToMathML(symbolText(name));
-    const slider = el('input', { type: 'range', min: String(-3 * PER_DECADE), max: String(3 * PER_DECADE), step: '1', 'aria-label': `${name}: slide to change` });
-    slider.value = String(indexE24(Math.abs(value) || 1));
-    const field = el('input', { type: 'text', class: 'signal-flow-coefficient-value', 'aria-label': `${name}: value`, title: 'Value, m/n, or = coefficient', value: linked ? `= ${links()[name]}` : coefficientText(name, value) });
-    const row = el('div', { class: 'signal-flow-coefficient', 'data-name': name }, [label, slider, field]);
-    slider.addEventListener('input', () => {
+    rows.append(valueRow({
+      name,
+      tex: symbolText(name),
+      value,
+      min: -3 * PER_DECADE,
+      max: 3 * PER_DECADE,
       // The slider sets the size; a value typed negative keeps its sign.
-      const sign = (coefficients()[name] ?? 1) < 0 ? -1 : 1;
-      coefficients()[name] = sign * stepE24(Number(slider.value));
-      delete fractions()[name];
-      field.value = String(coefficients()[name]);
-      refreshLinkedRows();
-      coefficientsChanged();
-    });
-    slider.addEventListener('change', () => coefficientsSettled());
-    onFieldCommit(field, () => {
-      const text = field.value.trim();
-      field.classList.remove('invalid');
-      field.title = '';
-      // `= b_1` follows b_1; a number is the coefficient's own again.
-      if (text.startsWith('=')) {
-        let link;
-        try {
-          link = parseCoefficientLink(text);
-          if (linkMakesCycle(name, link.text, links())) throw new Error(`${name} would follow itself`);
-        } catch (err) {
-          field.classList.add('invalid');
-          field.title = err.message;
-          return;
-        }
-        links()[name] = link.text;
-      } else {
-        let typed;
-        try {
-          typed = parseCoefficientNumber(text);
-        } catch (err) {
-          field.classList.add('invalid');
-          field.title = err.message;
-          return;
-        }
-        delete links()[name];
-        coefficients()[name] = typed.value;
-        // A ratio (5/32, 2^-5) stays written as typed.
-        if (typed.text) fractions()[name] = typed.text;
-        else delete fractions()[name];
-        if (typed.value) slider.value = String(indexE24(Math.abs(typed.value)));
-      }
-      refreshLinkedRows();
-      coefficientsChanged();
-      coefficientsSettled();
-    });
-    rows.append(row);
+      onValue: (size) => {
+        const sign = (coefficients()[name] ?? 1) < 0 ? -1 : 1;
+        coefficients()[name] = sign * size;
+        delete fractions()[name];
+        refreshLinkedRows();
+        coefficientsChanged();
+        return String(coefficients()[name]);
+      },
+      onSlide: (sliding) => { if (!sliding) coefficientsSettled(); },
+      field: {
+        text: linked ? `= ${links()[name]}` : coefficientText(name, value),
+        title: 'Value, m/n, or = coefficient',
+        // `= b_1` follows b_1; a number is the coefficient's own again.
+        commit: (typed) => {
+          const text = typed.trim();
+          let size = null;
+          if (text.startsWith('=')) {
+            const link = parseCoefficientLink(text);
+            if (linkMakesCycle(name, link.text, links())) throw new Error(`${name} would follow itself`);
+            links()[name] = link.text;
+          } else {
+            const number = parseCoefficientNumber(text);
+            delete links()[name];
+            coefficients()[name] = number.value;
+            // A ratio (5/32, 2^-5) stays written as typed.
+            if (number.text) fractions()[name] = number.text;
+            else delete fractions()[name];
+            size = number.value;
+          }
+          refreshLinkedRows();
+          coefficientsChanged();
+          coefficientsSettled();
+          return size;
+        },
+      },
+    }));
   }
   refreshLinkedRows();
 }

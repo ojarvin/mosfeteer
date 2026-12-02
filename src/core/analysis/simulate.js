@@ -40,6 +40,7 @@ import { seededRandom } from './cmaes.js';
 import { rationalMultiply } from './rational.js';
 import { solveReal } from './linear.js';
 import { SAME_INSTANT, trimPolynomial } from './tolerance.js';
+import { analysisFailure } from './shared.js';
 
 const JUNCTION_INPUTS = ['n', 's', 'w'];
 
@@ -51,9 +52,7 @@ export function quantize(y, levels) {
   return Math.max(-limit, Math.min(limit, v));
 }
 
-function failure(code, error) {
-  return { ok: false, code, error };
-}
+const failure = analysisFailure;
 
 /** num/den (low power first) in controllable canonical form `{ A, B, C, D, n }`
  *  (B the last unit vector); throws when not proper. */
