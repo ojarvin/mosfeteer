@@ -1107,3 +1107,45 @@ test('a digital biquad\'s feedback: T = -(a_1 z^-1 + a_2 z^-2), and its poles ar
     assert.ok(complex.near(responseOf(closed.entries[0].value, f, values), complex.div([1, 0], complex.add([1, 0], T))), `Y/X at ${f}`);
   }
 });
+
+import { numericResponseAt, numericTransferFunction } from '../src/core/analysis/signal-flow.js';
+import { polynomialRoots } from '../src/core/analysis/bode.js';
+
+test('a sampled loop made into numbers once gives each input\'s result as the exact solve at the same values', () => {
+  const values = { T: 1, T_d: 0.3, k_1: 1, k_2: 1.5 };
+  const result = analyzeSignalFlow(ctModulator(2), { output: 'V', sources: { U: 'input', q: 'input' }, values });
+  assert.equal(result.ok, true, result.error);
+  const near = (a, b) => Math.hypot(a.re - b.re, a.im - b.im) <= 1e-9 * Math.max(1, Math.hypot(a.re, a.im));
+  for (const entry of result.entries) {
+    const fast = numericTransferFunction(entry.value, values);
+    assert.ok(fast, `${entry.input} is made into numbers`);
+    for (const at of [values, { ...values, k_1: 0.8, k_2: 1.9 }, { ...values, T_d: 0.1 }]) {
+      const exact = withCoefficients(entry.value, at);
+      const numbers = fast.at(at);
+      assert.ok(numbers, `${entry.input} at ${JSON.stringify(at)}`);
+      assert.equal(!!numbers.mixed, exact.kind === 'mixed', 'a continuous input is mixed, a sampled one a rational');
+      for (const f of [1e-3, 0.05, 0.3, 0.49]) assert.ok(near(responseAt(exact, 'z', f), numericResponseAt(numbers, f)), `${entry.input} at f ${f}`);
+      // The poles the optimizer tests: the loop's, the first term's z part for a continuous input.
+      const loop = (value) => (value.kind === 'mixed' ? value.terms[0].z : value);
+      const radii = (poles) => poles.map((p) => Math.hypot(p.re, p.im)).sort((x, y) => x - y);
+      const want = radii(numericRootsOf(loop(exact)).poles);
+      const got = radii(polynomialRoots((numbers.mixed ? numbers.terms[0].z : numbers).den));
+      assert.equal(got.length, want.length, `${entry.input} poles`);
+      got.forEach((r, i) => assert.ok(Math.abs(r - want[i]) < 1e-7, `${entry.input} pole ${i}: ${r} vs ${want[i]}`));
+    }
+  }
+});
+
+test('a transfer function zero at its values (a MASH stage canceled by its links) is made into numbers as 0 / 1', () => {
+  // V = k_1 U - k_2 U: zero when k_2 follows k_1.
+  const circuit = diagram(['add input U --at -800 0', 'add gain K1 --at -400 -200 --value k_1', 'add gain K2 --at -400 200 --value k_2', 'add signal_sum S1 --at 0 0', 'add output V --at 400 0',
+    'connect U.p K1.in', 'connect U.p K2.in', 'connect K1.out S1.n', 'connect K2.out S1.s', 'connect S1.e V.p'], [['S1', 's']]);
+  const entry = analyzeSignalFlow(circuit, { output: 'V', sources: { U: 'input' } }).entries[0];
+  const fast = numericTransferFunction(entry.value, { k_1: 0.5, k_2: 0.5 }, { k_2: 'k_1' });
+  assert.ok(fast);
+  assert.deepEqual(fast.at({ k_1: 0.7, k_2: 0.7 }), { num: [0], den: [1], variable: entry.value.variable });
+  // Unlinked, it is k_1 - k_2.
+  const free = numericTransferFunction(entry.value, { k_1: 0.5, k_2: 0.5 });
+  assert.ok(free);
+  assert.ok(Math.abs(numericResponseAt(free.at({ k_1: 0.7, k_2: 0.4 }), 0.1).re - 0.3) < 1e-12);
+});

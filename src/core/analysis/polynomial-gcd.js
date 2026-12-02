@@ -414,7 +414,9 @@ function divideRoot(coefficients, r) {
  *  in), or null when it is not one. */
 export function denseExpressions(expression, variable) {
   const list = polynomialCoefficients(expression, variable);
-  if (!list?.length || list.some((term) => term.power < 0)) return null;
+  if (!list || list.some((term) => term.power < 0)) return null;
+  // Zero: no terms.
+  if (!list.length) return [integer(0)];
   const out = Array(Math.max(...list.map((term) => term.power)) + 1).fill(integer(0));
   for (const { power: p, coefficient } of list) out[p] = coefficient;
   return out;

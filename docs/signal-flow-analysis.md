@@ -605,8 +605,17 @@ of z (or s) as an expression in the coefficients, the factors at 0, 1, and
 which the full cancellation finds only at the cost of a remainder sequence
 on long coefficients. A candidate is then a sum per coefficient, its
 response by Horner and its poles by the root finder, as withCoefficients
-would give them (checked at two sample values; where they differ, and for
-delays or mixed s and z, each candidate goes through withCoefficients).
+would give them (checked at two sample values; where they differ, each
+candidate goes through withCoefficients). The coefficient links go in
+first (`linkReplacements`): a factor they make common (b_1 = c_1) cancels
+once. A sampled loop (a continuous-time modulator) is solved in z once
+with each sampled path's z^-1 coefficients as symbols; a candidate then
+samples its paths (the matrix exponential, exact substitution in each
+path) and sums the rest. Its paths stay exact: a factor their numerator
+and denominator share through the delays (a resonator's) is beyond the
+symbolic cancellation, and sampling it uncanceled moves the result by
+about 1e-5. A zero result at the values (a MASH stage) is 0 / 1, as the
+exact solve gives it.
 
 The criteria:
 

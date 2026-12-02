@@ -10650,7 +10650,7 @@ function prepareObjective(circuit, problem = {}) {
   // Each transfer function made once into numbers per coefficient, where it
   // can be: a candidate then costs a sum per coefficient, not an exact
   // substitution and cancellation (withCoefficients, the fallback).
-  const fast = new Map([...entries].map(([input, entry]) => [input, numericTransferFunction(entry.value, problem.values || {})]));
+  const fast = new Map([...entries].map(([input, entry]) => [input, numericTransferFunction(entry.value, problem.values || {}, problem.links || null)]));
   const grids = [];
   for (const spec of specs) {
     if (POLE_MEASURES.includes(spec.measure)) {
@@ -10754,7 +10754,10 @@ function prepareObjective(circuit, problem = {}) {
       const compiled = fast.get(input)?.at(values);
       if (compiled) {
         numeric = (f) => numericResponseAt(compiled, f);
-        roots = { zeros: polynomialRoots(compiled.num), poles: polynomialRoots(compiled.den) };
+        // A continuous input's: the sampled loop's poles, its first term's z part.
+        const rational = compiled.mixed ? compiled.terms[0]?.z : compiled;
+        roots = rational ? { zeros: polynomialRoots(rational.num), poles: polynomialRoots(rational.den) } : { zeros: null, poles: null };
+        if (compiled.mixed) numeric.mixed = true;
       } else {
         let exact = null;
         try { exact = withCoefficients(entries.get(input).value, values); } catch { exact = null; }
@@ -12414,7 +12417,9 @@ function divideRoot(coefficients, r) {
  *  in), or null when it is not one. */
 function denseExpressions(expression, variable) {
   const list = polynomialCoefficients(expression, variable);
-  if (!list?.length || list.some((term) => term.power < 0)) return null;
+  if (!list || list.some((term) => term.power < 0)) return null;
+  // Zero: no terms.
+  if (!list.length) return [integer(0)];
   const out = Array(Math.max(...list.map((term) => term.power)) + 1).fill(integer(0));
   for (const { power: p, coefficient } of list) out[p] = coefficient;
   return out;
@@ -16126,6 +16131,7 @@ __exports.resultSymbols = resultSymbols;
 __exports.ditherSymbols = ditherSymbols;
 __exports.diagramSymbols = diagramSymbols;
 __exports.withCoefficients = withCoefficients;
+__exports.linkReplacements = linkReplacements;
 __exports.numericTransferFunction = numericTransferFunction;
 __exports.numericResponseAt = numericResponseAt;
 __exports.numericRootsOf = numericRootsOf;
@@ -16133,6 +16139,7 @@ __exports.timingSymbols = timingSymbols;
 __exports.responseAt = responseAt;
 let ONE, add, integer, keyOf, multiply, negate, polynomialCoefficients, power, rational, rationalAdd, rationalDivide, rationalFunction, rationalMultiply, substitute, substituteRational, symbol; __bind(() => { ({ ONE, add, integer, keyOf, multiply, negate, polynomialCoefficients, power, rational, rationalAdd, rationalDivide, rationalFunction, rationalMultiply, substitute, substituteRational, symbol } = __require("src/core/analysis/rational.js")); });
 let createRationalOps; __bind(() => { ({ createRationalOps } = __require("src/core/analysis/algebra-ops.js")); });
+let parseCoefficientLink, resolveCoefficients; __bind(() => { ({ parseCoefficientLink, resolveCoefficients } = __require("src/core/analysis/coefficient-links.js")); });
 let cancelCommonPolynomialFactor, denseExpressions, divideCommonSmallRoots; __bind(() => { ({ cancelCommonPolynomialFactor, denseExpressions, divideCommonSmallRoots } = __require("src/core/analysis/polynomial-gcd.js")); });
 let renderExpression; __bind(() => { ({ renderExpression } = __require("src/core/analysis/present.js")); });
 let bodeSketch, evaluateExpression, expressionSymbols, polynomialRoots; __bind(() => { ({ bodeSketch, evaluateExpression, expressionSymbols, polynomialRoots } = __require("src/core/analysis/bode.js")); });
@@ -16162,6 +16169,7 @@ let numberTex, numberText; __bind(() => { ({ numberTex, numberText } = __require
  * are a loop mixing s and z, a doubly driven signal, and any other part on a
  * signal wire. Nothing is guessed.
  */
+
 
 
 
@@ -17101,7 +17109,9 @@ function analyzeSampled(context, output, inputs, initialValues) {
     memo = { key, result };
     return result;
   };
-  const solveSampledAt = (given) => {
+  /** Each path to a sampler sampled at these numbers: its z^-1 coefficients
+   *  `{ num, den }` (null for a path that is zero), and the periods. */
+  const samplePaths = (given) => {
     const T = periods.map((period) => evaluateExpression(period, given));
     if (T.some((t) => !(t > 0))) return failure('bad-period', 'a sampler\'s period must be positive');
     const sampled = [];
@@ -17113,13 +17123,20 @@ function analyzeSampled(context, output, inputs, initialValues) {
         const split = delayTermsOf(numericF);
         if (!split.ok) return failure('unsampleable', `${path.component.refdes}: ${split.error}`);
         try {
-          fd.push(sampledRational(samplePath(split, T[i])));
+          fd.push(samplePath(split, T[i]));
         } catch (err) {
           return failure('unsampleable', `${path.component.refdes}: ${err.message}`);
         }
       }
       sampled.push(fd);
     }
+    return { ok: true, T, sampled };
+  };
+  const solveSampledAt = (given) => {
+    const sampling = samplePaths(given);
+    if (!sampling.ok) return sampling;
+    const { T } = sampling;
+    const sampled = sampling.sampled.map((fd) => fd.map((part) => part && sampledRational(part)));
     const sampler = new Map(samplers.map((component, i) => [component.refdes, i]));
     const zSystem = linearSystem(context, discrete, [...zInputs.map((s) => s.key), ...pseudo], 'z', (signal, row, feed) => {
       const i = sampler.get(signal.driver.comp);
@@ -17153,8 +17170,86 @@ function analyzeSampled(context, output, inputs, initialValues) {
 
   const first = at(initialValues);
   if (!first.ok) return first;
+
+  // For a search (the optimizer): the sampled side solved once with each
+  // sampled path's z^-1 coefficients as symbols, each column made into
+  // numbers (numericTransferFunction); a candidate then samples its paths
+  // and sums. Null where it cannot be (a path's shape changes, a delay in
+  // a continuous source's path, the solve too large): the caller falls
+  // back to `at`.
+  const pathSymbol = (i, k, part, j) => `\u0001${i}:${k}:${part}${j}`;
+  const pathNumbers = (sampled) => {
+    const out = {};
+    sampled.forEach((fd, i) => fd.forEach((part, k) => {
+      if (!part) return;
+      part.num.forEach((v, j) => { out[pathSymbol(i, k, 'n', j)] = v; });
+      part.den.forEach((v, j) => { out[pathSymbol(i, k, 'd', j)] = v; });
+    }));
+    return out;
+  };
+  const shapeOf = (sampled) => sampled.map((fd) => fd.map((part) => (part ? `${part.num.length}/${part.den.length}` : '-')).join(',')).join(';');
+  // The work a cancellation may take while the sampled side is compiled.
+  const COMPILE_WORK = 20_000;
+  const compiledFor = new Map();
+  const compile = (links) => {
+    const given = Object.fromEntries(symbolList.map((name) => [name, Number.isFinite(initialValues?.[name]) ? initialValues[name] : 1]));
+    const start = samplePaths(given);
+    if (!start.ok) return null;
+    const z = symbol('z');
+    const template = start.sampled.map((fd, i) => fd.map((part, k) => {
+      if (!part) return null;
+      const m = Math.max(part.num.length, part.den.length) - 1;
+      const polynomial = (list, kind) => add(...list.map((_, j) => multiply(symbol(pathSymbol(i, k, kind, j)), power(z, m - j))));
+      return rationalFunction(polynomial(part.num, 'n'), polynomial(part.den, 'd'), { variable: 'z' });
+    }));
+    const sampler = new Map(samplers.map((component, i) => [component.refdes, i]));
+    const zSystem = linearSystem(context, discrete, [...zInputs.map((s) => s.key), ...pseudo], 'z', (signal, row, feed) => {
+      const i = sampler.get(signal.driver.comp);
+      if (i === undefined) return { ok: true };
+      template[i].forEach((fd, k) => { if (fd) feed(row, fd, dacInputs[k]); });
+      feed(row, integer(1), { key: pseudo[i] });
+      return { ok: true };
+    });
+    if (!zSystem.ok || !zSystem.index.has(output.key)) return null;
+    // Its cancellations kept short: a factor left in shows at the check
+    // against the exact solve (numericTransferFunction), which then refuses.
+    const solved = eliminateSignals(zSystem.A, zSystem.B, zSystem.index.get(output.key), zSystem.ops, 'z', { maxWork: COMPILE_WORK });
+    if (!solved.ok) return null;
+    const sample = { ...given, ...pathNumbers(start.sampled) };
+    const columns = inputs.map((source) => {
+      const c = zInputs.findIndex((s) => s.key === source.key);
+      if (c >= 0) return { z: numericTransferFunction(solved.columns[c], sample, links) };
+      const j = sInputs.findIndex((s) => s.key === source.key);
+      return { terms: paths.map((path, i) => ({ z: numericTransferFunction(solved.columns[zInputs.length + i], sample, links), s: isZeroRational(path.g[j]) ? null : numericTransferFunction(path.g[j], given, links), zero: isZeroRational(path.g[j]) })) };
+    });
+    const ready = columns.every((column) => (column.terms ? column.terms.every((t) => t.zero || (t.z && t.s)) : column.z));
+    return ready ? { shape: shapeOf(start.sampled), columns } : null;
+  };
+  /** Column `column` in numbers at `values`, or null (then `at`). */
+  const numericColumn = (values, column, links = null) => {
+    const key = JSON.stringify(links || {});
+    if (!compiledFor.has(key)) compiledFor.set(key, compile(links));
+    const compiled = compiledFor.get(key);
+    if (!compiled) return null;
+    const given = Object.fromEntries(symbolList.map((name) => [name, Number.isFinite(values?.[name]) ? values[name] : 1]));
+    const now = samplePaths(given);
+    if (!now.ok || shapeOf(now.sampled) !== compiled.shape) return null;
+    const all = { ...given, ...pathNumbers(now.sampled) };
+    const spec = compiled.columns[column];
+    if (spec.z) return spec.z.at(all);
+    const terms = [];
+    for (const term of spec.terms) {
+      if (term.zero) continue;
+      const zPart = term.z.at(all);
+      const sPart = term.s.at(given);
+      if (!zPart || !sPart) return null;
+      terms.push({ z: zPart, s: sPart });
+    }
+    return { mixed: true, terms, period: now.T[0], variable: 'z' };
+  };
+
   const entries = inputs.map((source, column) => {
-    const value = sampledResult({ at: (values) => { const r = at(values); return r.ok ? r.columns[column] : null; }, symbols: symbolList, continuous: domain.get(source.key) === 's', paths: paths.map((path) => path.g[sInputs.findIndex((s) => s.key === source.key)]) });
+    const value = sampledResult({ at: (values) => { const r = at(values); return r.ok ? r.columns[column] : null; }, numeric: (values, links) => numericColumn(values, column, links), symbols: symbolList, continuous: domain.get(source.key) === 's', paths: paths.map((path) => path.g[sInputs.findIndex((s) => s.key === source.key)]) });
     return presentSampled(value, initialValues, source, output);
   });
   return { ok: true, variable: 'z', sampled: true, output: outputOf(output, rates.rate.get(output.key) || 1), entries, issues: [] };
@@ -17216,10 +17311,10 @@ function sampledEquation(entry, values) {
  * algebra explode. Returns `{ ok, columns }`, a transfer function per column
  * of B, or `{ ok: false, code, error }`.
  */
-function eliminateSignals(A, B, outputIndex, ops, variable) {
+function eliminateSignals(A, B, outputIndex, ops, variable, { maxWork = 400_000 } = {}) {
   const n = A.length;
   const width = B[0]?.length ?? 0;
-  const cancel = (value) => cancelCommonPolynomialFactor(value, { variable, maxWork: 400_000 });
+  const cancel = (value) => cancelCommonPolynomialFactor(value, { variable, maxWork });
   // A row is x_y - sum G x: off the diagonal G = -a; on it, a signal feeding
   // itself (a block wired back to its own input, a sampler's loop) is 1 - a.
   const G = A.map((row, y) => new Map(row.flatMap((a, x) => {
@@ -17983,6 +18078,41 @@ function withCoefficients(value, values) {
 }
 
 /**
+ * Coefficient links (`{ b_1: 'c_1', ... }`, coefficient-links.js) as exact
+ * expressions to substitute, each through its chain: what a search that
+ * keeps them holds true for every candidate, so a factor they make common
+ * cancels once, in symbols. A link that does not read is left out.
+ */
+function linkReplacements(links = {}) {
+  const parsed = new Map();
+  for (const [name, text] of Object.entries(links || {})) {
+    try { parsed.set(name, parseCoefficientLink(text).ast); } catch { /* left out */ }
+  }
+  const out = new Map();
+  const build = (node, seen) => {
+    switch (node.t) {
+      case 'num': return coefficientValue(String(node.v));
+      case 'sym': return parsed.has(node.name) && !seen.has(node.name) ? resolve(node.name, seen) : symbol(node.name);
+      case 'add': return add(...node.terms.map(({ sign, node: term }) => (sign < 0 ? negate(build(term, seen)) : build(term, seen))));
+      case 'mul': return multiply(...node.factors.map((factor) => build(factor, seen)));
+      case 'div': return multiply(build(node.num, seen), power(build(node.den, seen), -1));
+      case 'pow': return power(build(node.base, seen), node.n);
+      default: throw new Error('not a link');
+    }
+  };
+  const resolve = (name, seen = new Set()) => {
+    if (out.has(name)) return out.get(name);
+    const value = build(parsed.get(name), new Set(seen).add(name));
+    out.set(name, value);
+    return value;
+  };
+  for (const name of parsed.keys()) {
+    try { resolve(name); } catch { out.delete(name); }
+  }
+  return out;
+}
+
+/**
  * A rational made once for a search that tries many values of its
  * coefficients (the optimizer): `at(values)` gives its numerator and
  * denominator as dense numbers, low power first -- each coefficient a
@@ -17993,10 +18123,15 @@ function withCoefficients(value, values) {
  * cancellation at sample values), and for a value with delays or of mixed
  * s and z: the caller then takes withCoefficients.
  */
-function numericTransferFunction(value, sample) {
+function numericTransferFunction(value, sample, links = null) {
+  if (value?.kind === 'sampled') return value.numeric ? { variable: 'z', at: (values) => value.numeric(values, links) } : null;
   if (value?.kind !== 'rational' || hasDelays(value)) return null;
   const variable = value.variable;
-  const reduced = divideCommonSmallRoots(value);
+  // The links in, and what they make common canceled, once.
+  const replacements = linkReplacements(links);
+  // Short: a factor left in shows at the check below, which then refuses.
+  const linked = replacements.size ? cancelCommonPolynomialFactor(substituteRational(value, replacements), { variable, maxWork: 20_000 }) : value;
+  const reduced = divideCommonSmallRoots(linked);
   const top = denseExpressions(reduced.numerator, variable);
   const bottom = denseExpressions(reduced.denominator, variable);
   if (!top || !bottom) return null;
@@ -18009,27 +18144,38 @@ function numericTransferFunction(value, sample) {
     let num = evaluate(top, given);
     let den = evaluate(bottom, given);
     if (!num || !den) return null;
+    // Zero at these values (a MASH stage's cancellation): 0 / 1, as the exact
+    // result is, with no poles to test.
+    if (num.every((v) => v === 0)) return { num: [0], den: [1], variable };
     // A factor at the origin these values give both sides (a coefficient at 0).
     while (num.length > 1 && den.length > 1 && num[0] === 0 && den[0] === 0) { num = num.slice(1); den = den.slice(1); }
     return { num: trimPolynomial(num, { relative: false }), den: trimPolynomial(den, { relative: false }), variable };
   };
   // Nothing else in common: the exact cancellation at sample values leaves the same degrees.
-  for (const values of [sample, Object.fromEntries(Object.keys(sample || {}).map((k, i) => [k, (sample[k] || 1) * (1 + 0.013 * (i + 1))]))]) {
+  // Two samples, the second moved off the first, both keeping the links.
+  const moved = Object.fromEntries(Object.keys(sample || {}).map((k, i) => [k, (sample[k] || 1) * (1 + 0.013 * (i + 1))]));
+  for (const values of [sample, links ? resolveCoefficients(moved, links) : moved]) {
     const exact = withCoefficients(value, values);
     const fast = at(values);
     const degree = (expr) => (denseCoefficients(expr, variable)?.length ?? -1) - 1;
-    if (!fast || degree(exact.numerator) !== fast.num.length - 1 || degree(exact.denominator) !== fast.den.length - 1) return null;
+    if (!fast) return null;
+    const zero = (expr) => expr?.kind === 'number' && expr.numerator === 0n;
+    if (zero(exact.numerator) ? fast.num.some((v) => v !== 0) : degree(exact.numerator) !== fast.num.length - 1 || degree(exact.denominator) !== fast.den.length - 1) return null;
   }
   return { variable, at };
 }
 
 /** The value of numbers `num` / `den` (numericTransferFunction's) at f/fs
  *  `f`: z = e^{j 2 pi f}, or s = j 2 pi f. */
-function numericResponseAt({ num, den, variable }, f) {
+function numericResponseAt(numbers, f) {
   const theta = 2 * Math.PI * f;
-  const point = variable === 'z' ? cexpi(theta) : c(0, theta);
-  return cdiv(polyAt(num, point), polyAt(den, point));
+  // A continuous input through a sampled loop: each term's z part at
+  // z = e^{j 2 pi f} times its s part at s = j 2 pi f / T.
+  if (numbers.mixed) return numbers.terms.reduce((sum, { z, s }) => cadd(sum, cmul(ratioAt(z, cexpi(theta)), ratioAt(s, c(0, theta / numbers.period)))), c(0));
+  return ratioAt(numbers, numbers.variable === 'z' ? cexpi(theta) : c(0, theta));
 }
+
+const ratioAt = ({ num, den }, point) => cdiv(polyAt(num, point), polyAt(den, point));
 
 /** The zeros and poles of a result, numeric once its symbols have values;
  *  null with a delay, which has infinitely many. */
@@ -18076,6 +18222,7 @@ function responseAt(value, variable, f) {
   if (value.kind === 'mixed') return mixedAt(value, f);
   return variable === 'z' ? rationalAt(value, cexpi(theta), 'z', 0) : rationalAt(value, c(0, theta), 's', theta);
 }
+
 
 __exports.TRACE_COLORS = TRACE_COLORS;
 __exports.MUTED_TRACE_COLOR = MUTED_TRACE_COLOR;
@@ -98652,7 +98799,7 @@ async function startRun({ title, button: buttonSelector, status: statusSelector,
     here.classList.toggle('analysis-error', error);
   };
   if (!parameters.free.length) { say('No coefficient is free: set one to Free.', true); return; }
-  const problem = { output: api.flow().output, sources: api.flow().sources, band: api.band(), values: api.resolved(), setup: current };
+  const problem = { output: api.flow().output, sources: api.flow().sources, band: api.band(), values: api.resolved(), links: api.links(), setup: current };
   let stopped = false;
   running = { stop: () => { stopped = true; } };
   // The run in its own window: its plot, its progress, its status, Stop.

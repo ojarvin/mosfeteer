@@ -354,7 +354,7 @@ export function prepareObjective(circuit, problem = {}) {
   // Each transfer function made once into numbers per coefficient, where it
   // can be: a candidate then costs a sum per coefficient, not an exact
   // substitution and cancellation (withCoefficients, the fallback).
-  const fast = new Map([...entries].map(([input, entry]) => [input, numericTransferFunction(entry.value, problem.values || {})]));
+  const fast = new Map([...entries].map(([input, entry]) => [input, numericTransferFunction(entry.value, problem.values || {}, problem.links || null)]));
   const grids = [];
   for (const spec of specs) {
     if (POLE_MEASURES.includes(spec.measure)) {
@@ -458,7 +458,10 @@ export function prepareObjective(circuit, problem = {}) {
       const compiled = fast.get(input)?.at(values);
       if (compiled) {
         numeric = (f) => numericResponseAt(compiled, f);
-        roots = { zeros: polynomialRoots(compiled.num), poles: polynomialRoots(compiled.den) };
+        // A continuous input's: the sampled loop's poles, its first term's z part.
+        const rational = compiled.mixed ? compiled.terms[0]?.z : compiled;
+        roots = rational ? { zeros: polynomialRoots(rational.num), poles: polynomialRoots(rational.den) } : { zeros: null, poles: null };
+        if (compiled.mixed) numeric.mixed = true;
       } else {
         let exact = null;
         try { exact = withCoefficients(entries.get(input).value, values); } catch { exact = null; }

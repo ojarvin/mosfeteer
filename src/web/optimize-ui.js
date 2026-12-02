@@ -714,7 +714,7 @@ async function startRun({ title, button: buttonSelector, status: statusSelector,
     here.classList.toggle('analysis-error', error);
   };
   if (!parameters.free.length) { say('No coefficient is free: set one to Free.', true); return; }
-  const problem = { output: api.flow().output, sources: api.flow().sources, band: api.band(), values: api.resolved(), setup: current };
+  const problem = { output: api.flow().output, sources: api.flow().sources, band: api.band(), values: api.resolved(), links: api.links(), setup: current };
   let stopped = false;
   running = { stop: () => { stopped = true; } };
   // The run in its own window: its plot, its progress, its status, Stop.
