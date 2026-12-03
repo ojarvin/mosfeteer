@@ -83,6 +83,7 @@ describe('wiring', { skip: browserSkip() }, () => {
       glow: !!document.querySelector('#canvas .landing-wire'),
     }))`);
     assert.deepEqual(now, { draft: false, selected: 0, reveal: moving ? 1 : 0, masked: false, glow: false });
+    await h.runTimers(2000);
     await h.until(`!document.querySelector('#canvas svg.landing-layer')`);
     assert.ok(await netOf('R2.a'), 'wired');
     await h.key('Escape');

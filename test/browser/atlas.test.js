@@ -38,21 +38,26 @@ describe('Atlas and linked designs', { skip: browserSkip() }, () => {
     return false;
   })`);
 
-  // Animations on, the page's clock slowed: a flight then lasts seconds
-  // however slowly a machine draws its frames (CI's headless Chromium can
-  // take as long for one frame as a whole flight takes), so a test watching
-  // it sees it on its way. Undone by stillness().
-  const SLOWER = 0.2;
+  // Animations on, and the page's clock moves on by one step at each frame
+  // drawn, not with the real time. A flight then takes the same frames on
+  // each machine (CI's headless Chromium can take as long for one frame as
+  // a whole flight takes), so a test watching it sees it on its way, and a
+  // fast machine does not wait. Undone by stillness().
+  const FRAME_MS = 16;
   const motion = async () => {
     await h.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
     await h.evaluate(`(() => {
       if (window.__realTime) return;
       const now = performance.now.bind(performance);
       const frame = window.requestAnimationFrame.bind(window);
-      const t0 = now();
+      let t = now();
+      let drawn = null;
       window.__realTime = { now, frame };
-      performance.now = () => t0 + (now() - t0) * ${SLOWER};
-      window.requestAnimationFrame = (callback) => frame(() => callback(performance.now()));
+      performance.now = () => t;
+      window.requestAnimationFrame = (callback) => frame((at) => {
+        if (at !== drawn) { drawn = at; t += ${FRAME_MS}; }
+        callback(t);
+      });
     })()`);
   };
   const stillness = async () => {
@@ -241,7 +246,8 @@ describe('Atlas and linked designs', { skip: browserSkip() }, () => {
     assert.ok(await pick('beta'));
     await atlasKey('C', { ctrlKey: true, shiftKey: true });
     await h.until(`/^Copied/.test(document.getElementById('atlas-status').textContent)`);
-    await h.until(`/^\\d+ designs$/.test(document.getElementById('atlas-status').textContent)`, 8000);
+    await h.runTimers(5000);
+    assert.match(await h.evaluate(`document.getElementById('atlas-status').textContent`), /^\d+ designs$/);
     await atlasKey('Escape');
   });
 

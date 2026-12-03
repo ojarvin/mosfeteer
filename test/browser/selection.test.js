@@ -3,7 +3,7 @@
 
 import { describe, before, after, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { start, sleep, browserSkip } from './harness.js';
+import { start, browserSkip } from './harness.js';
 import { editing } from './fixtures.js';
 import { Circuit } from '../../src/core/model.js';
 import { runCommand } from '../../src/core/commands.js';
@@ -91,21 +91,20 @@ describe('selection and editing', { skip: browserSkip() }, () => {
 
   test('a still click on a selected object picks the next one stacked under it, and a press drags the selected one', async () => {
     // Clicks apart, as a hand makes them: two quick ones are a double-click.
-    // (These waits are only ever too long, never too short: a busy machine
-    // lengthens the gap, which keeps the clicks apart all the more.)
+    // passTime moves the page's clock past the double-click time.
     await press(0, 0);
     const first = await selected();
-    await sleep(600);
+    await h.passTime(600);
     await press(0, 0);
     const second = await selected();
     assert.notDeepEqual(first, second, 'the second click picks the other object');
     const picked = [first, second].map((s) => (s.parts.includes('R1') ? 'R1' : s.labels.includes('note') ? 'note' : '?'));
     assert.deepEqual(picked.sort(), ['R1', 'note']);
-    await sleep(600);
+    await h.passTime(600);
     await press(0, 0);
     assert.deepEqual(await selected(), first, 'and round again');
     // Pressed again and dragged, the selected object moves, the other stays.
-    await sleep(600);
+    await h.passTime(600);
     const r1 = await ed(`c.components.get('R1').transform.y`);
     const note = await ed(`c.labels.get(${JSON.stringify(await noteId())}).anchorWorld().y`);
     await press(0, 0, { to: { x: 0, y: 160 } });
@@ -182,7 +181,7 @@ describe('selection and editing', { skip: browserSkip() }, () => {
     // A part goes with its own name; the rest stays.
     await press(400, 0, { modifiers: ctrl });
     assert.deepEqual(await state(), { parts: ['R1', 'R3'], labels: ['R_{1}', 'R_{3}', 'note'], wires: 1, nets: 1 });
-    await sleep(600);
+    await h.passTime(600);
     await press(400, 0, { modifiers: ctrl });
     assert.deepEqual((await state()).parts, ['R1', 'R2', 'R3'], 'and comes back');
     // A wire goes on its own, and its net is no longer selected whole.
@@ -469,8 +468,8 @@ describe('selection and editing', { skip: browserSkip() }, () => {
   test('a double-click on a part edits its name in place', async () => {
     const p = await at(600, 0); // R2's body, nothing over it
     await h.mouse('mouseMoved', p.x, p.y, { button: 'none', buttons: 0 });
-    // Apart from the last test's clicks (a wait only ever too long, never too short).
-    await sleep(700);
+    // Apart from the last test's clicks.
+    await h.passTime(700);
     await h.mouse('mousePressed', p.x, p.y, { clickCount: 1 });
     await h.mouse('mouseReleased', p.x, p.y, { clickCount: 1 });
     await h.mouse('mousePressed', p.x, p.y, { clickCount: 2 });

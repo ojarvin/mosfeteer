@@ -415,7 +415,8 @@ describe('the sweep along a design\'s wires', { skip: browserSkip() }, () => {
       await h.until(`!document.querySelector('svg.wire-sweep')`, 5000);
       await h.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
       await h.evaluate(`window.__load(${JSON.stringify(amplifier())})`);
-      await new Promise((resolve) => setTimeout(resolve, 600));
+      await h.runTimers(1000);
+      await h.settle();
       assert.equal(await h.evaluate(`!!document.querySelector('svg.wire-sweep')`), false);
       assert.deepEqual(h.exceptions(), []);
     } finally {

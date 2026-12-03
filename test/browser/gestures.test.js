@@ -73,6 +73,7 @@ describe('gestures', { skip: browserSkip() }, () => {
     await h.until(`!document.querySelector('.component-context-menu').hidden`);
     await h.key('Escape');
     await h.mouse('mousePressed', p.x, p.y, { button: 'right' });
+    await h.runTimers(1000);
     await h.until(`document.querySelectorAll('.radial-item').length > 0`);
     await h.mouse('mouseReleased', p.x, p.y, { button: 'right' });
     await h.key('Escape');
@@ -102,6 +103,7 @@ describe('gestures', { skip: browserSkip() }, () => {
       const p = await at(x, y);
       await h.mouse('mouseMoved', p.x, p.y, { button: 'none', buttons: 0 });
       await h.mouse('mousePressed', p.x, p.y, { button: 'right' });
+      await h.runTimers(1000);
       await h.until(`document.querySelectorAll('.radial-item').length > 0`);
       const labels = await h.evaluate(`[...document.querySelectorAll('.radial-item')].map((i) => i.textContent.trim())`);
       await h.key('Escape');
@@ -124,9 +126,11 @@ describe('gestures', { skip: browserSkip() }, () => {
       const p = await at(paper.x, paper.y);
       await h.mouse('mouseMoved', p.x, p.y, { button: 'none', buttons: 0 });
       await h.mouse('mousePressed', p.x, p.y, { button: 'right' });
+      await h.runTimers(1000);
       await h.until(`document.querySelectorAll('.radial-item').length === 8`);
       const angle = (sector * Math.PI) / 4;
       await h.mouse('mouseMoved', p.x + 60 * Math.sin(angle), p.y - 60 * Math.cos(angle), { button: 'right', buttons: 2 });
+      await h.runTimers(1000);
       await h.until(`document.querySelector('.radial-hub')?.textContent !== 'Insert'`);
       const labels = await h.evaluate(`[...document.querySelectorAll('.radial-item .radial-label')].map((i) => i.textContent)`);
       await h.key('Escape');

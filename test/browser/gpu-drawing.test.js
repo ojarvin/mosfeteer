@@ -140,31 +140,55 @@ describe('the Atlas desk on the GPU', { skip: browserSkip() }, () => {
     assert.deepEqual(await painted(h), { gpu: true, canvas: false });
     assert.ok((await pixels(h, rect)).ink > 0.002, 'redrawn on the GPU');
   });
-});
 
-describe('hardware acceleration', { skip: browserSkip() }, () => {
   test('turned off in Settings, the desk draws without the GPU; turned on, it is back on it', async () => {
-    const h = await start({ docs: docs(), gpu: true });
-    try {
-      await openDesk(h, 4);
-      assert.deepEqual(await painted(h), { gpu: true, canvas: false });
-      const button = '#btn-hardware-acceleration';
-      assert.equal(await h.evaluate(`document.querySelector('${button}').getAttribute('aria-checked')`), 'true');
-      await h.evaluate(`document.querySelector('${button}').click()`);
-      await h.until(`!document.getElementById('atlas-desk').hidden && !document.getElementById('atlas-desk-gpu')`);
-      await stillDesk(h);
-      assert.equal(await h.evaluate(`document.querySelector('${button}').getAttribute('aria-checked')`), 'false');
-      assert.equal(await h.evaluate(`localStorage.getItem('mosfeteer.gpu')`), 'off');
-      assert.ok((await pixels(h, await tileRect(h, 'amp'))).ink > 0.002, 'drawn on the 2D canvas');
-      // The harness's software renderer counts as a GPU only with 'on'.
-      await h.evaluate(`localStorage.setItem('mosfeteer.gpu', 'on'); ${h.module('gpu.js')}.then((m) => m.setHardwareAcceleration(true))`);
-      await h.until(`document.getElementById('atlas-desk').hidden && !!document.getElementById('atlas-desk-gpu')`);
-      await stillDesk(h);
-      assert.ok((await pixels(h, await tileRect(h, 'amp'))).ink > 0.002, 'drawn on the GPU again');
-      assert.deepEqual(h.exceptions(), []);
-    } finally {
-      await h.stop();
+    assert.deepEqual(await painted(h), { gpu: true, canvas: false });
+    const button = '#btn-hardware-acceleration';
+    assert.equal(await h.evaluate(`document.querySelector('${button}').getAttribute('aria-checked')`), 'true');
+    await h.evaluate(`document.querySelector('${button}').click()`);
+    await h.until(`!document.getElementById('atlas-desk').hidden && !document.getElementById('atlas-desk-gpu')`);
+    await stillDesk(h);
+    assert.equal(await h.evaluate(`document.querySelector('${button}').getAttribute('aria-checked')`), 'false');
+    assert.equal(await h.evaluate(`localStorage.getItem('mosfeteer.gpu')`), 'off');
+    assert.ok((await pixels(h, await tileRect(h, 'amp'))).ink > 0.002, 'drawn on the 2D canvas');
+    // The harness's software renderer counts as a GPU only with 'on'.
+    await h.evaluate(`localStorage.setItem('mosfeteer.gpu', 'on'); ${h.module('gpu.js')}.then((m) => m.setHardwareAcceleration(true))`);
+    await h.until(`document.getElementById('atlas-desk').hidden && !!document.getElementById('atlas-desk-gpu')`);
+    await stillDesk(h);
+    assert.ok((await pixels(h, await tileRect(h, 'amp'))).ink > 0.002, 'drawn on the GPU again');
+  });
+
+  test('a design flies off and back on the GPU, with every effect running', async () => {
+    // Motion on for this (the harness reduces it); put back after.
+    await h.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
+    await pick(h, 'top');
+    await h.click('#app-mark');
+    await h.until(`${h.module('atlas.js')}.then((m) => !m.atlasSnapshot())`, 15000);
+    await h.click('#app-mark');
+    await h.until(`${h.module('atlas.js')}.then((m) => { const s = m.atlasSnapshot(); return !!s && !s.busy; })`, 15000);
+    await stillDesk(h);
+    assert.deepEqual(await painted(h), { gpu: true, canvas: false });
+    assert.ok((await pixels(h, await tileRect(h, 'amp'))).ink > 0.002);
+    await h.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+  });
+
+  test('the zoom box follows the pointer at once, with no repaint of the desk', async () => {
+    const before = (await snapshot(h)).view;
+    await h.evaluate(`window.__clears = 0; (() => { const gl = document.getElementById('atlas-desk-gpu').getContext('webgl2'); const clear = gl.clear; gl.clear = function (...args) { window.__clears += 1; return clear.apply(this, args); }; })()`);
+    await h.mouse('mouseMoved', 300, 300, { button: 'none', buttons: 0 });
+    await h.settle();
+    await h.evaluate(`window.__clears = 0`);
+    await h.mouse('mousePressed', 300, 300, { button: 'right', buttons: 2, clickCount: 1 });
+    for (const [x, y] of [[360, 340], [480, 420], [600, 520]]) {
+      await h.mouse('mouseMoved', x, y, { button: 'right', buttons: 2 });
+      const box = await h.evaluate(`(() => { const r = document.getElementById('atlas-zoom-box').getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; })()`);
+      assert.deepEqual(box, [300, 300, x, y]);
     }
+    assert.equal(await h.evaluate(`window.__clears`), 0, 'the desk was not repainted');
+    await h.mouse('mouseReleased', 600, 520, { button: 'right', buttons: 0, clickCount: 1 });
+    await h.until(`document.getElementById('atlas-zoom-box').getAttribute('display') === 'none'`);
+    await stillDesk(h);
+    assert.notDeepEqual((await snapshot(h)).view, before, 'and zooms to it');
   });
 });
 
@@ -347,55 +371,6 @@ describe('the desk\'s effects, drawn directly', { skip: browserSkip() }, () => {
       return [at(100, 50), at(100, 150)];`);
     assert.ok(r[0] < 60, `at the top: ${r}`);
     assert.ok(r[1] > 245, `not at the bottom: ${r}`);
-  });
-});
-
-describe('the zoom box', { skip: browserSkip() }, () => {
-  test('follows the pointer at once, with no repaint of the desk', async () => {
-    const h = await start({ docs: docs(), gpu: true });
-    try {
-      await openDesk(h, 4);
-      const before = (await snapshot(h)).view;
-      await h.evaluate(`window.__clears = 0; (() => { const gl = document.getElementById('atlas-desk-gpu').getContext('webgl2'); const clear = gl.clear; gl.clear = function (...args) { window.__clears += 1; return clear.apply(this, args); }; })()`);
-      await h.mouse('mouseMoved', 300, 300, { button: 'none', buttons: 0 });
-      await h.settle();
-      await h.evaluate(`window.__clears = 0`);
-      await h.mouse('mousePressed', 300, 300, { button: 'right', buttons: 2, clickCount: 1 });
-      for (const [x, y] of [[360, 340], [480, 420], [600, 520]]) {
-        await h.mouse('mouseMoved', x, y, { button: 'right', buttons: 2 });
-        const box = await h.evaluate(`(() => { const r = document.getElementById('atlas-zoom-box').getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; })()`);
-        assert.deepEqual(box, [300, 300, x, y]);
-      }
-      assert.equal(await h.evaluate(`window.__clears`), 0, 'the desk was not repainted');
-      await h.mouse('mouseReleased', 600, 520, { button: 'right', buttons: 0, clickCount: 1 });
-      await h.until(`document.getElementById('atlas-zoom-box').getAttribute('display') === 'none'`);
-      await stillDesk(h);
-      assert.notDeepEqual((await snapshot(h)).view, before, 'and zooms to it');
-      assert.deepEqual(h.exceptions(), []);
-    } finally {
-      await h.stop();
-    }
-  });
-});
-
-describe('the desk in motion', { skip: browserSkip() }, () => {
-  test('a design flies off and back on the GPU, with every effect running', async () => {
-    const h = await start({ docs: docs(), gpu: true });
-    try {
-      await h.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
-      await openDesk(h, 4);
-      await pick(h, 'top');
-      await h.click('#app-mark');
-      await h.until(`${h.module('atlas.js')}.then((m) => !m.atlasSnapshot())`, 15000);
-      await h.click('#app-mark');
-      await h.until(`${h.module('atlas.js')}.then((m) => { const s = m.atlasSnapshot(); return !!s && !s.busy; })`, 15000);
-      await stillDesk(h);
-      assert.deepEqual(await painted(h), { gpu: true, canvas: false });
-      assert.ok((await pixels(h, await tileRect(h, 'amp'))).ink > 0.002);
-      assert.deepEqual(h.exceptions(), []);
-    } finally {
-      await h.stop();
-    }
   });
 });
 

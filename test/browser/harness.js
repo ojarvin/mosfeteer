@@ -62,17 +62,43 @@ async function end(child, ms = 5000) {
 // waiting ones run, unless the gesture's own events cleared them. A right
 // press and release are then a tap, not a hold, even when the release reaches
 // the page later than the hold's 320 ms.
+//
+// The gate also keeps each pending timer, so a test can run the ones that
+// come due within a time now (runTimers), and not wait for them.
 const TIMER_GATE = `(() => {
   const set = window.setTimeout.bind(window);
   const clear = window.clearTimeout.bind(window);
   const waiting = new Map();
+  const pending = new Map();
   let held = 0;
+  let early = null;
   window.setTimeout = (fn, ms, ...args) => {
     const run = typeof fn === 'function' ? () => fn(...args) : () => (0, eval)(fn);
-    const id = set(() => { if (held) waiting.set(id, run); else run(); }, ms);
+    const id = set(() => { pending.delete(id); if (held) waiting.set(id, run); else run(); }, ms);
+    pending.set(id, { due: (early ?? performance.now()) + (Number(ms) || 0), run });
     return id;
   };
-  window.clearTimeout = (id) => { waiting.delete(id); clear(id); };
+  window.clearTimeout = (id) => { pending.delete(id); waiting.delete(id); clear(id); };
+  // The page's Date.now() runs ahead by what passTime() adds: the
+  // editor times a double-click and a "dd" by it, never an animation.
+  const dateNow = Date.now.bind(Date);
+  let ahead = 0;
+  Date.now = () => dateNow() + ahead;
+  window.__passTime = (ms) => { ahead += ms; window.__runTimers(ms); };
+  window.__runTimers = (ms) => {
+    const limit = performance.now() + ms;
+    for (;;) {
+      let next = null;
+      for (const entry of pending) if (entry[1].due <= limit && (!next || entry[1].due < next[1].due)) next = entry;
+      if (!next) return;
+      pending.delete(next[0]);
+      clear(next[0]);
+      // A timer run early runs at the time it was due: the timers it sets
+      // come due from then, so one that sets itself again runs a set number of times.
+      early = next[1].due;
+      try { next[1].run(); } finally { early = null; }
+    }
+  };
   window.__holdTimers = () => { held += 1; };
   window.__releaseTimers = () => {
     held = Math.max(0, held - 1);
@@ -302,6 +328,14 @@ export async function start({ docs = {}, width = 1400, height = 900, folder = 'w
    *  now, so a render, resize, or layout queued before has happened. Its
    *  speed sets how long that takes; the test never guesses. (A message
    *  port, not a timer, so it works while gesture() holds the timers.) */
+  /** Run now each page timer that comes due within `ms`, in the order they
+   *  come due, and the timers they set in that time. A test uses it in
+   *  place of a wait for a delay (a hold, a dwell, a message's time). */
+  const runTimers = (ms) => evaluate(`window.__runTimers(${ms})`);
+  /** Let `ms` pass for the page at once: its Date.now() moves on by `ms`,
+   *  and the timers due in that time run. Two clicks with this between them
+   *  are two clicks, never a double-click. */
+  const passTime = (ms) => evaluate(`window.__passTime(${ms})`);
   const settle = () => evaluate(`new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => {
     const channel = new MessageChannel();
     channel.port1.onmessage = () => done(true);
@@ -328,7 +362,7 @@ export async function start({ docs = {}, width = 1400, height = 900, folder = 'w
     await Promise.all([end(chrome), end(server)]);
     await rm(root, { recursive: true, force: true, maxRetries: 10 });
   };
-  return { send, evaluate, until, untilDiscarding, module, open, key, click, mouse, gesture, tap, settle, screenshot, exceptions, stop, logs, workspace, home, port };
+  return { send, evaluate, until, untilDiscarding, module, open, key, click, mouse, gesture, tap, settle, runTimers, passTime, screenshot, exceptions, stop, logs, workspace, home, port };
 }
 
 /** The desk at rest: its snapshot the same over two frames in a row, however

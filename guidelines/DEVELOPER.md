@@ -278,17 +278,23 @@ machine it runs on: it waits for what a step needs, never for a time.
   `h.tap(x, y, { button: 'right' })`, or `h.gesture(steps)` around the
   events, which holds the page's timers until they are all handled. A hold
   waits for its menu with `h.until`.
+- A delay the editor sets with `setTimeout` (a hold, a dwell, a message
+  that goes after a time): `h.runTimers(ms)` runs now the timers due within
+  `ms`, in their order.
+- Clicks kept apart so they are not a double-click (the editor times them
+  by `Date.now()`): `h.passTime(ms)` moves the page's `Date.now()` on by
+  `ms` and runs the timers due in that time.
 
-A fixed `sleep` stays only where a longer wait is always as good: clicks
-kept apart so they are not a double-click, a file on disk polled from Node.
+A fixed `sleep` stays only where a longer wait is always as good: a file on
+disk polled from Node, or work in a worker that the page cannot run sooner.
 Headless Chromium **never fires a native `dblclick`**: send
 `h.mouse('mousePressed', x, y, { clickCount: 2 })`. Each file's `after` stops
 the browser before it checks `h.exceptions()`.
 
 A test that watches an animation on its way must not depend on the frame
 rate: CI's headless Chromium draws on the CPU, and one frame can take as long
-as a whole animation. Slow the page's clock instead (atlas.test.js's
-`motion()`), and try the test against a slow machine with `THROTTLE=8` (the
+as a whole animation. Step the page's clock instead (atlas.test.js's
+`motion()`: 16 ms at each frame drawn, whatever the real time), and try the test against a slow machine with `THROTTLE=8` (the
 page's CPU slowed that many times) before pushing. CI runs `npm run test:ci`:
 `npm test`, then the browser tests. Logic a browser test checks that needs no
 page (a layout, a table edit) belongs in a unit test.
