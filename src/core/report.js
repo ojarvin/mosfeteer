@@ -165,13 +165,13 @@ function beatSelection(circuit) {
 /** The target drawn with the guide, as SVG. A beat is the circuit as that
  *  beat shows it, with the timing diagram (beatSelection), without the
  *  other figures. */
-function targetSvg(circuit, target, guide) {
+function targetSvg(circuit, target, guide, measureLabels) {
   if (target.kind === 'beat') {
     const view = resolveBeat(circuit, target.beat);
     return { svg: selectionDrawing(circuit, beatSelection(circuit), { pageGuide: guide, beat: { view, timing: timingBeatBands(circuit, view.index) } }) };
   }
   if (target.kind === 'figure' && target.figure.kind === 'plot') {
-    const plot = reportPlot(circuit, target.figure, guide);
+    const plot = reportPlot(circuit, target.figure, guide, measureLabels);
     if (plot) return plot;
   }
   const selection = targetSelection(circuit, target);
@@ -197,11 +197,13 @@ const viewBox = (svg) => {
  * guide's width, the box centered in it: ticks and legend reach past the
  * box's share as far as the guide's edges, the picture moved off center
  * only as far as its legend needs. A legend wider than that narrows the
- * box instead. Labels keep the editor's measured text widths. The drawing
+ * box instead. Labels keep the editor's measured text widths; with
+ * `measureLabels(svg, ptPerUnit)` (id -> `{ w, h }`), the legend is
+ * measured again as the report prints it, its left edge kept. The drawing
  * itself is left as it is (a copy is drawn). Null when the figure has no
  * plot box.
  */
-function reportPlot(circuit, figure, guide) {
+function reportPlot(circuit, figure, guide, measureLabels = null) {
   const copy = loadDocument(circuit.toJSON());
   copy.adoptTextMetrics(circuit);
   const own = listFigures(copy).find((entry) => entry.id === figure.id);
@@ -215,6 +217,17 @@ function reportPlot(circuit, figure, guide) {
   const ptPerUnit = guide.textPt / textUnits;
   const selection = targetSelection(copy, { kind: 'figure', figure: own });
   const draw = (options) => selectionDrawing(copy, selection, options);
+  if (measureLabels) {
+    const measured = measureLabels(draw(), ptPerUnit);
+    for (const label of legend) {
+      const bounds = measured.get(label.id);
+      if (!bounds) continue;
+      const left = label.bbox().x;
+      label.setRenderedTextBounds(bounds.w, bounds.h);
+      label.anchor = { x: label.anchor.x + left - label.bbox().x, y: label.anchor.y };
+    }
+    if (hasPanes(box.plot)) stackPlotLegend(copy, box);
+  }
   let svg = draw();
   // The ticks and legend beside the box change as it grows: settle in a few steps.
   for (let step = 0; step < 4; step += 1) {
@@ -305,7 +318,9 @@ const sectionId = (name) => `design-${figureKey(name).replace(/[^a-z0-9]+/g, '-'
  * design of the workspace, `{ name, circuit }` or null, for the sections
  * its notes embed (`![[amp]]`); `measureMath(tex)` measures TeX set as the
  * report sets it, in em, to break long equations to the page (an estimate
- * without it).
+ * without it); `measureLabels(svg, ptPerUnit)` measures a drawing's labels
+ * at the size the report prints it, id -> `{ w, h }` in world units, for
+ * its plots' legends (the measures the designs hold without it).
  *
  * A section is the embedded design's notes, a level below the heading the
  * embed stands under (the title's, under none), with its
@@ -319,7 +334,7 @@ const sectionId = (name) => `design-${figureKey(name).replace(/[^a-z0-9]+/g, '-'
  * to look at: a missing figure, small text (against a chosen guide), a
  * reference to no figure.
  */
-export function buildReport(circuit, { name = 'Design', guide = null, fontCss = '', design = () => null, measureMath = null } = {}) {
+export function buildReport(circuit, { name = 'Design', guide = null, fontCss = '', design = () => null, measureMath = null, measureLabels = null } = {}) {
   // Without a guide the A4 one sizes the figures, and their text size is
   // nothing to warn about.
   const chosenGuide = normalizePageGuide(guide);
@@ -408,7 +423,7 @@ export function buildReport(circuit, { name = 'Design', guide = null, fontCss = 
         drawn.set(figure, { svg: tableFigureHtml(owner, table, { widthEm: page.textWidthPt / REPORT_TEXT_PT, measure: measureMath || undefined }) });
         continue;
       }
-      const { svg, ...sizing } = targetSvg(owner, figure.target, pageGuide);
+      const { svg, ...sizing } = targetSvg(owner, figure.target, pageGuide, measureLabels);
       const [, , width, height] = svg.match(/viewBox="([^"]+)"/)[1].split(/\s+/).map(Number);
       const size = reportFigureSize(pageGuide, page, width, height, sizing);
       if (chosenGuide && size.textPt < pageGuide.textPt - 0.05) warnings.push(`${label(figure)} (${figure.name}${depth ? ` of ${ownerName}` : ''}): its text is ${size.textPt.toFixed(1)} pt, below the guide's ${pageGuide.textPt} pt.`);

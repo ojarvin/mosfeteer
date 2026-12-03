@@ -259,7 +259,10 @@ warnings, and writes the HTML.
   one is a justified paragraph as wide as the text, as IEEE papers set
   them. A plot
   is drawn again for the report (a copy keeping the editor's measured text
-  widths; the drawing is left as it is), its box resized in its own
+  widths; the drawing is left as it is), its legend measured again in the
+  page at the size the report prints it (`measureLabels`, the editor's
+  export; an embedded design was never measured, and glyph widths do not
+  scale exactly with the zoom), its box resized in its own
   proportions to four fifths of the guide's width, its legend beside it,
   with its own text -- ticks, axis names, legend -- at the guide's size,
   the ticks and axis names drawn at the legend's size (`textSize` on the

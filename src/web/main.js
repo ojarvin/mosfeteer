@@ -108,7 +108,7 @@ import { installAccent } from './accent.js';
 import { installSizing, renderSizingWindow, showSizing, sizingDocumentShown, toggleSizing } from './sizing-window.js';
 import { partsTableRowAt } from '../core/parts-table.js';
 import { togglePlots } from './plots-window.js';
-import { paddedLineBounds } from './label-measure.js';
+import { renderedLabelTextBounds } from './label-measure.js';
 import { syncChromeQuiet } from './chrome-quiet.js';
 import { captureNetGeometry, captureRunNetGeometry, cloneWireStyles, translateNetGeometry } from './net-geometry.js';
 import { copyHoveredReference, fitHoveredReference, installReferenceWindows, toggleReferenceWindows } from './reference-window.js';
@@ -2773,72 +2773,6 @@ function draftWirePreview(draft) {
   return { from: pts[0], to: pts[pts.length - 1], pts };
 }
 
-function clientRectToSvgBounds(svg, rect) {
-  if (!svg || !rect || !(rect.width > 0) || !(rect.height > 0)) return null;
-  const inverse = svg.getScreenCTM?.()?.inverse?.();
-  const point = svg.createSVGPoint?.();
-  if (!inverse || !point) return null;
-  const map = (x, y) => {
-    point.x = x;
-    point.y = y;
-    return point.matrixTransform(inverse);
-  };
-  const corners = [
-    map(rect.left, rect.top),
-    map(rect.right, rect.top),
-    map(rect.left, rect.bottom),
-    map(rect.right, rect.bottom),
-  ];
-  const x = Math.min(...corners.map((p) => p.x));
-  const y = Math.min(...corners.map((p) => p.y));
-  const x1 = Math.max(...corners.map((p) => p.x));
-  const y1 = Math.max(...corners.map((p) => p.y));
-  return { x, y, w: x1 - x, h: y1 - y };
-}
-
-/** Measure the tight glyph rectangle emitted by the live SVG. SVG <text>
- * exposes getBBox() directly; MathML lives in a foreignObject, so use a Range
- * around its rendered contents and map the screen rectangle back into the
- * SVG's world coordinates. */
-function renderedLabelTextBounds(group) {
-  if (!group || !canvasSvgEl) return null;
-  const text = group.querySelector('text');
-  if (text?.getBBox) {
-    try {
-      const box = text.getBBox();
-      if (box.width > 0 && box.height > 0) return { x: box.x, y: box.y, w: box.width, h: box.height };
-    } catch { /* an unfitted/hidden SVG text node can reject getBBox */ }
-  }
-  const math = group.querySelector('.schematic-math-label');
-  if (!math) return null;
-  try {
-    // A table on the drawing is measured whole, its rules and cells' room
-    // in it; math, by its formulas.
-    const table = math.querySelector('.schematic-table');
-    const mathNodes = table ? [table] : [...math.querySelectorAll('math')];
-    const rects = mathNodes.map((node) => {
-      const client = node.getBoundingClientRect?.();
-      if (client?.width > 0 && client.height > 0) return client;
-      const range = document.createRange();
-      range.selectNodeContents(node);
-      return range.getBoundingClientRect();
-    });
-    // The foreignObject reserves six CSS pixels of padding around the math,
-    // in world units: converted at the zoom, so zooming never changes the box.
-    const css = getComputedStyle(math);
-    const matrix = canvasSvgEl.getScreenCTM();
-    const padding = {
-      left: Number.parseFloat(css.paddingLeft) || 0,
-      top: Number.parseFloat(css.paddingTop) || 0,
-      right: Number.parseFloat(css.paddingRight) || 0,
-      bottom: Number.parseFloat(css.paddingBottom) || 0,
-    };
-    const expanded = paddedLineBounds(rects, padding, { x: Math.hypot(matrix.a, matrix.b), y: Math.hypot(matrix.c, matrix.d) });
-    if (!expanded) return null;
-    return clientRectToSvgBounds(canvasSvgEl, expanded);
-  } catch { return null; }
-}
-
 
 // Columns of left-aligned math labels placed from the model's estimate (a
 // graph's legend): once every label is measured, each is moved so their left
@@ -3017,7 +2951,7 @@ export function syncRenderedLabelMetrics({ beforeChange = null } = {}) {
     // layout that measuring costs on every rebuild.
     if (label._renderedTextBounds) continue;
     const group = groups.get(label.id);
-    const bounds = renderedLabelTextBounds(group);
+    const bounds = renderedLabelTextBounds(group, canvasSvgEl);
     if (!bounds) continue;
     // A caption's edge against its parent was set by the box it had before
     // this text: the placement estimate for new text, the last measurement

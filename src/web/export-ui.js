@@ -32,6 +32,7 @@ import { copySelectionSource } from './copy-paste.js';
 import { linkBubbleExtras, workspaceDesigns } from './hierarchy.js';
 import { render, syncRenderedLabelMetrics } from './main.js';
 import { MATH_FONT_NAME } from '../core/style.js';
+import { measureDrawnLabels } from './label-measure.js';
 
 const exportGridInput = exportForm?.querySelector('input[name="grid"]');
 // The sketch (sketch-ui.js) goes in only when asked for, and is offered
@@ -292,13 +293,14 @@ export async function reportMathMeasure() {
 }
 
 /** The report of the design on screen (core/report.js), with the math face
- *  when `fontCss` is given; long equations broken as measured here. */
+ *  when `fontCss` is given; long equations broken and plot legends framed
+ *  as measured here. */
 async function currentReport(fontCss = '') {
   const designs = await reportDesigns();
   const math = await reportMathMeasure();
   try {
     return buildReport(editor.circuit, {
-      name: editor.currentCircuitName || 'Design', guide: editor.pageGuide, fontCss, measureMath: math.measure,
+      name: editor.currentCircuitName || 'Design', guide: editor.pageGuide, fontCss, measureMath: math.measure, measureLabels: measureDrawnLabels,
       design: (name) => designs.get(name.trim().toLowerCase()) || null,
     });
   } finally {

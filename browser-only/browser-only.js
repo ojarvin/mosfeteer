@@ -48379,13 +48379,13 @@ function beatSelection(circuit) {
 /** The target drawn with the guide, as SVG. A beat is the circuit as that
  *  beat shows it, with the timing diagram (beatSelection), without the
  *  other figures. */
-function targetSvg(circuit, target, guide) {
+function targetSvg(circuit, target, guide, measureLabels) {
   if (target.kind === 'beat') {
     const view = resolveBeat(circuit, target.beat);
     return { svg: selectionDrawing(circuit, beatSelection(circuit), { pageGuide: guide, beat: { view, timing: timingBeatBands(circuit, view.index) } }) };
   }
   if (target.kind === 'figure' && target.figure.kind === 'plot') {
-    const plot = reportPlot(circuit, target.figure, guide);
+    const plot = reportPlot(circuit, target.figure, guide, measureLabels);
     if (plot) return plot;
   }
   const selection = targetSelection(circuit, target);
@@ -48411,11 +48411,13 @@ const viewBox = (svg) => {
  * guide's width, the box centered in it: ticks and legend reach past the
  * box's share as far as the guide's edges, the picture moved off center
  * only as far as its legend needs. A legend wider than that narrows the
- * box instead. Labels keep the editor's measured text widths. The drawing
+ * box instead. Labels keep the editor's measured text widths; with
+ * `measureLabels(svg, ptPerUnit)` (id -> `{ w, h }`), the legend is
+ * measured again as the report prints it, its left edge kept. The drawing
  * itself is left as it is (a copy is drawn). Null when the figure has no
  * plot box.
  */
-function reportPlot(circuit, figure, guide) {
+function reportPlot(circuit, figure, guide, measureLabels = null) {
   const copy = loadDocument(circuit.toJSON());
   copy.adoptTextMetrics(circuit);
   const own = listFigures(copy).find((entry) => entry.id === figure.id);
@@ -48429,6 +48431,17 @@ function reportPlot(circuit, figure, guide) {
   const ptPerUnit = guide.textPt / textUnits;
   const selection = targetSelection(copy, { kind: 'figure', figure: own });
   const draw = (options) => selectionDrawing(copy, selection, options);
+  if (measureLabels) {
+    const measured = measureLabels(draw(), ptPerUnit);
+    for (const label of legend) {
+      const bounds = measured.get(label.id);
+      if (!bounds) continue;
+      const left = label.bbox().x;
+      label.setRenderedTextBounds(bounds.w, bounds.h);
+      label.anchor = { x: label.anchor.x + left - label.bbox().x, y: label.anchor.y };
+    }
+    if (hasPanes(box.plot)) stackPlotLegend(copy, box);
+  }
   let svg = draw();
   // The ticks and legend beside the box change as it grows: settle in a few steps.
   for (let step = 0; step < 4; step += 1) {
@@ -48519,7 +48532,9 @@ const sectionId = (name) => `design-${figureKey(name).replace(/[^a-z0-9]+/g, '-'
  * design of the workspace, `{ name, circuit }` or null, for the sections
  * its notes embed (`![[amp]]`); `measureMath(tex)` measures TeX set as the
  * report sets it, in em, to break long equations to the page (an estimate
- * without it).
+ * without it); `measureLabels(svg, ptPerUnit)` measures a drawing's labels
+ * at the size the report prints it, id -> `{ w, h }` in world units, for
+ * its plots' legends (the measures the designs hold without it).
  *
  * A section is the embedded design's notes, a level below the heading the
  * embed stands under (the title's, under none), with its
@@ -48533,7 +48548,7 @@ const sectionId = (name) => `design-${figureKey(name).replace(/[^a-z0-9]+/g, '-'
  * to look at: a missing figure, small text (against a chosen guide), a
  * reference to no figure.
  */
-function buildReport(circuit, { name = 'Design', guide = null, fontCss = '', design = () => null, measureMath = null } = {}) {
+function buildReport(circuit, { name = 'Design', guide = null, fontCss = '', design = () => null, measureMath = null, measureLabels = null } = {}) {
   // Without a guide the A4 one sizes the figures, and their text size is
   // nothing to warn about.
   const chosenGuide = normalizePageGuide(guide);
@@ -48622,7 +48637,7 @@ function buildReport(circuit, { name = 'Design', guide = null, fontCss = '', des
         drawn.set(figure, { svg: tableFigureHtml(owner, table, { widthEm: page.textWidthPt / REPORT_TEXT_PT, measure: measureMath || undefined }) });
         continue;
       }
-      const { svg, ...sizing } = targetSvg(owner, figure.target, pageGuide);
+      const { svg, ...sizing } = targetSvg(owner, figure.target, pageGuide, measureLabels);
       const [, , width, height] = svg.match(/viewBox="([^"]+)"/)[1].split(/\s+/).map(Number);
       const size = reportFigureSize(pageGuide, page, width, height, sizing);
       if (chosenGuide && size.textPt < pageGuide.textPt - 0.05) warnings.push(`${label(figure)} (${figure.name}${depth ? ` of ${ownerName}` : ''}): its text is ${size.textPt.toFixed(1)} pt, below the guide's ${pageGuide.textPt} pt.`);
@@ -79109,6 +79124,7 @@ let copySelectionSource; __bind(() => { ({ copySelectionSource } = __require("sr
 let linkBubbleExtras, workspaceDesigns; __bind(() => { ({ linkBubbleExtras, workspaceDesigns } = __require("src/web/hierarchy.js")); });
 let render, syncRenderedLabelMetrics; __bind(() => { ({ render, syncRenderedLabelMetrics } = __require("src/web/main.js")); });
 let MATH_FONT_NAME; __bind(() => { ({ MATH_FONT_NAME } = __require("src/core/style.js")); });
+let measureDrawnLabels; __bind(() => { ({ measureDrawnLabels } = __require("src/web/label-measure.js")); });
 /**
  * Exporting the drawing: the export dialog (formats, folder, beat, selection,
  * page guide), writing the files, and copying the drawing as an image. The
@@ -79116,6 +79132,7 @@ let MATH_FONT_NAME; __bind(() => { ({ MATH_FONT_NAME } = __require("src/core/sty
  * dialog also exports the report, the notes with their figures
  * (core/report.js), as HTML and PDF.
  */
+
 
 
 
@@ -79403,13 +79420,14 @@ async function reportMathMeasure() {
 }
 
 /** The report of the design on screen (core/report.js), with the math face
- *  when `fontCss` is given; long equations broken as measured here. */
+ *  when `fontCss` is given; long equations broken and plot legends framed
+ *  as measured here. */
 async function currentReport(fontCss = '') {
   const designs = await reportDesigns();
   const math = await reportMathMeasure();
   try {
     return buildReport(editor.circuit, {
-      name: editor.currentCircuitName || 'Design', guide: editor.pageGuide, fontCss, measureMath: math.measure,
+      name: editor.currentCircuitName || 'Design', guide: editor.pageGuide, fontCss, measureMath: math.measure, measureLabels: measureDrawnLabels,
       design: (name) => designs.get(name.trim().toLowerCase()) || null,
     });
   } finally {
@@ -86342,9 +86360,12 @@ function inlineEditLabel(label, options = {}) {
 
 __modules["src/web/label-measure.js"] = function (__require, __exports) {
 __exports.paddedLineBounds = paddedLineBounds;
+__exports.renderedLabelTextBounds = renderedLabelTextBounds;
+__exports.measureDrawnLabels = measureDrawnLabels;
 /**
- * A math label's measured box from its rendered lines: plain geometry, so
- * it can be checked without a page (main.js measures the lines).
+ * A label's text measured as a page draws it: the editor's canvas
+ * (main.js), and a report's plots at the size the report prints them.
+ * `paddedLineBounds` is plain geometry, checked without a page.
  */
 
 /**
@@ -86362,6 +86383,99 @@ function paddedLineBounds(rects, padding, scale) {
   const right = Math.max(...lines.map((rect) => rect.right)) + padding.right * scale.x;
   const bottom = Math.max(...lines.map((rect) => rect.bottom)) + padding.bottom * scale.y;
   return { left, top, right, bottom, width: right - left, height: bottom - top };
+}
+
+function clientRectToSvgBounds(svg, rect) {
+  if (!svg || !rect || !(rect.width > 0) || !(rect.height > 0)) return null;
+  const inverse = svg.getScreenCTM?.()?.inverse?.();
+  const point = svg.createSVGPoint?.();
+  if (!inverse || !point) return null;
+  const map = (x, y) => {
+    point.x = x;
+    point.y = y;
+    return point.matrixTransform(inverse);
+  };
+  const corners = [
+    map(rect.left, rect.top),
+    map(rect.right, rect.top),
+    map(rect.left, rect.bottom),
+    map(rect.right, rect.bottom),
+  ];
+  const x = Math.min(...corners.map((p) => p.x));
+  const y = Math.min(...corners.map((p) => p.y));
+  const x1 = Math.max(...corners.map((p) => p.x));
+  const y1 = Math.max(...corners.map((p) => p.y));
+  return { x, y, w: x1 - x, h: y1 - y };
+}
+
+/** Measure the tight glyph rectangle emitted by the live SVG. SVG <text>
+ * exposes getBBox() directly; MathML lives in a foreignObject, so use a Range
+ * around its rendered contents and map the screen rectangle back into the
+ * SVG's world coordinates. `svg` is the drawing the group is in. */
+function renderedLabelTextBounds(group, svg) {
+  if (!group || !svg) return null;
+  const text = group.querySelector('text');
+  if (text?.getBBox) {
+    try {
+      const box = text.getBBox();
+      if (box.width > 0 && box.height > 0) return { x: box.x, y: box.y, w: box.width, h: box.height };
+    } catch { /* an unfitted/hidden SVG text node can reject getBBox */ }
+  }
+  const math = group.querySelector('.schematic-math-label');
+  if (!math) return null;
+  try {
+    // A table on the drawing is measured whole, its rules and cells' room
+    // in it; math, by its formulas.
+    const table = math.querySelector('.schematic-table');
+    const mathNodes = table ? [table] : [...math.querySelectorAll('math')];
+    const rects = mathNodes.map((node) => {
+      const client = node.getBoundingClientRect?.();
+      if (client?.width > 0 && client.height > 0) return client;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      return range.getBoundingClientRect();
+    });
+    // The foreignObject reserves six CSS pixels of padding around the math,
+    // in world units: converted at the zoom, so zooming never changes the box.
+    const css = getComputedStyle(math);
+    const matrix = svg.getScreenCTM();
+    const padding = {
+      left: Number.parseFloat(css.paddingLeft) || 0,
+      top: Number.parseFloat(css.paddingTop) || 0,
+      right: Number.parseFloat(css.paddingRight) || 0,
+      bottom: Number.parseFloat(css.paddingBottom) || 0,
+    };
+    const expanded = paddedLineBounds(rects, padding, { x: Math.hypot(matrix.a, matrix.b), y: Math.hypot(matrix.c, matrix.d) });
+    if (!expanded) return null;
+    return clientRectToSvgBounds(svg, expanded);
+  } catch { return null; }
+}
+
+/**
+ * The text of each label in `svg` (a drawing's markup), measured drawn at
+ * `ptPerUnit` points a world unit, the size a report prints it: id ->
+ * `{ w, h }` in world units. Glyph widths do not scale exactly with the
+ * text size, so a width measured at the canvas's zoom can fall short in
+ * print.
+ */
+function measureDrawnLabels(svg, ptPerUnit) {
+  const host = document.createElement('div');
+  host.setAttribute('aria-hidden', 'true');
+  host.style.cssText = 'position:fixed;left:-100000px;top:0;visibility:hidden;';
+  host.innerHTML = svg;
+  document.body.append(host);
+  try {
+    const root = host.querySelector('svg');
+    const [, , w, h] = (root?.getAttribute('viewBox') || '').split(/[\s,]+/).map(Number);
+    if (!(w > 0) || !(h > 0)) return new Map();
+    root.setAttribute('width', `${w * ptPerUnit}pt`);
+    root.setAttribute('height', `${h * ptPerUnit}pt`);
+    return new Map([...root.querySelectorAll('[data-label-id]')]
+      .map((group) => [group.getAttribute('data-label-id'), renderedLabelTextBounds(group, root)])
+      .filter(([, bounds]) => bounds));
+  } finally {
+    host.remove();
+  }
 }
 
 };
@@ -87679,7 +87793,7 @@ let installAccent; __bind(() => { ({ installAccent } = __require("src/web/accent
 let installSizing, renderSizingWindow, showSizing, sizingDocumentShown, toggleSizing; __bind(() => { ({ installSizing, renderSizingWindow, showSizing, sizingDocumentShown, toggleSizing } = __require("src/web/sizing-window.js")); });
 let partsTableRowAt; __bind(() => { ({ partsTableRowAt } = __require("src/core/parts-table.js")); });
 let togglePlots; __bind(() => { ({ togglePlots } = __require("src/web/plots-window.js")); });
-let paddedLineBounds; __bind(() => { ({ paddedLineBounds } = __require("src/web/label-measure.js")); });
+let renderedLabelTextBounds; __bind(() => { ({ renderedLabelTextBounds } = __require("src/web/label-measure.js")); });
 let syncChromeQuiet; __bind(() => { ({ syncChromeQuiet } = __require("src/web/chrome-quiet.js")); });
 let captureNetGeometry, captureRunNetGeometry, cloneWireStyles, translateNetGeometry; __bind(() => { ({ captureNetGeometry, captureRunNetGeometry, cloneWireStyles, translateNetGeometry } = __require("src/web/net-geometry.js")); });
 let copyHoveredReference, fitHoveredReference, installReferenceWindows, toggleReferenceWindows; __bind(() => { ({ copyHoveredReference, fitHoveredReference, installReferenceWindows, toggleReferenceWindows } = __require("src/web/reference-window.js")); });
@@ -90456,72 +90570,6 @@ function draftWirePreview(draft) {
   return { from: pts[0], to: pts[pts.length - 1], pts };
 }
 
-function clientRectToSvgBounds(svg, rect) {
-  if (!svg || !rect || !(rect.width > 0) || !(rect.height > 0)) return null;
-  const inverse = svg.getScreenCTM?.()?.inverse?.();
-  const point = svg.createSVGPoint?.();
-  if (!inverse || !point) return null;
-  const map = (x, y) => {
-    point.x = x;
-    point.y = y;
-    return point.matrixTransform(inverse);
-  };
-  const corners = [
-    map(rect.left, rect.top),
-    map(rect.right, rect.top),
-    map(rect.left, rect.bottom),
-    map(rect.right, rect.bottom),
-  ];
-  const x = Math.min(...corners.map((p) => p.x));
-  const y = Math.min(...corners.map((p) => p.y));
-  const x1 = Math.max(...corners.map((p) => p.x));
-  const y1 = Math.max(...corners.map((p) => p.y));
-  return { x, y, w: x1 - x, h: y1 - y };
-}
-
-/** Measure the tight glyph rectangle emitted by the live SVG. SVG <text>
- * exposes getBBox() directly; MathML lives in a foreignObject, so use a Range
- * around its rendered contents and map the screen rectangle back into the
- * SVG's world coordinates. */
-function renderedLabelTextBounds(group) {
-  if (!group || !canvasSvgEl) return null;
-  const text = group.querySelector('text');
-  if (text?.getBBox) {
-    try {
-      const box = text.getBBox();
-      if (box.width > 0 && box.height > 0) return { x: box.x, y: box.y, w: box.width, h: box.height };
-    } catch { /* an unfitted/hidden SVG text node can reject getBBox */ }
-  }
-  const math = group.querySelector('.schematic-math-label');
-  if (!math) return null;
-  try {
-    // A table on the drawing is measured whole, its rules and cells' room
-    // in it; math, by its formulas.
-    const table = math.querySelector('.schematic-table');
-    const mathNodes = table ? [table] : [...math.querySelectorAll('math')];
-    const rects = mathNodes.map((node) => {
-      const client = node.getBoundingClientRect?.();
-      if (client?.width > 0 && client.height > 0) return client;
-      const range = document.createRange();
-      range.selectNodeContents(node);
-      return range.getBoundingClientRect();
-    });
-    // The foreignObject reserves six CSS pixels of padding around the math,
-    // in world units: converted at the zoom, so zooming never changes the box.
-    const css = getComputedStyle(math);
-    const matrix = canvasSvgEl.getScreenCTM();
-    const padding = {
-      left: Number.parseFloat(css.paddingLeft) || 0,
-      top: Number.parseFloat(css.paddingTop) || 0,
-      right: Number.parseFloat(css.paddingRight) || 0,
-      bottom: Number.parseFloat(css.paddingBottom) || 0,
-    };
-    const expanded = paddedLineBounds(rects, padding, { x: Math.hypot(matrix.a, matrix.b), y: Math.hypot(matrix.c, matrix.d) });
-    if (!expanded) return null;
-    return clientRectToSvgBounds(canvasSvgEl, expanded);
-  } catch { return null; }
-}
-
 
 // Columns of left-aligned math labels placed from the model's estimate (a
 // graph's legend): once every label is measured, each is moved so their left
@@ -90700,7 +90748,7 @@ function syncRenderedLabelMetrics({ beforeChange = null } = {}) {
     // layout that measuring costs on every rebuild.
     if (label._renderedTextBounds) continue;
     const group = groups.get(label.id);
-    const bounds = renderedLabelTextBounds(group);
+    const bounds = renderedLabelTextBounds(group, canvasSvgEl);
     if (!bounds) continue;
     // A caption's edge against its parent was set by the box it had before
     // this text: the placement estimate for new text, the last measurement

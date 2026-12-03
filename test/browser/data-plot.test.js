@@ -298,6 +298,33 @@ describe('data plot', { skip: browserSkip() }, () => {
     await h.evaluate(`document.querySelector('.plot-settings-window .data-plot-marker-add').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`);
     await h.until(`!document.querySelector('.plot-settings-window')`);
   });
+  test('a report measures each plot\'s legend as it prints it: an embedded design never drawn here keeps its legend inside the picture', async () => {
+    // The embedded design is not on the canvas: no label of it was measured.
+    const other = new Circuit();
+    placeDataPlot(other, dataPlotFromText('f,PSR before sampling of the second stage input,PSR after sampling of the second stage input\n1,1,2\n10,2,3\n100,3,4', { file: 'psr.csv', y: '2,3' }));
+    other.notes = `# PSR\n\n![[${listFigures(other).find((figure) => figure.kind === 'plot').id}]]\n`;
+    const circuit = new Circuit();
+    runCommand(circuit, 'add resistor R1 --at 0 0');
+    circuit.notes = '# Report\n\n![[psr]]\n';
+    await h.evaluate(`window.__load(${JSON.stringify(JSON.stringify(circuit.toJSON()))})`);
+    const overflow = (measured) => h.evaluate(`Promise.all([import('./editor-state.js'), import('../core/report.js'), import('../core/document.js'), import('./label-measure.js')]).then(([{ editor }, { buildReport }, { loadDocument }, { measureDrawnLabels }]) => {
+      const psr = loadDocument(${JSON.stringify(other.toJSON())});
+      const { html } = buildReport(editor.circuit, { name: 'Report', design: (name) => (name === 'psr' ? { name, circuit: psr } : null), ${measured ? 'measureLabels: measureDrawnLabels' : ''} });
+      const host = document.createElement('div');
+      document.body.append(host);
+      host.innerHTML = html.match(/<figure id="fig-\\d+">(<svg[\\s\\S]*?<\\/svg>)/)[1];
+      const root = host.querySelector('svg');
+      const right = Math.max(...[...root.querySelectorAll('text')].map((text) => text.getBoundingClientRect().right));
+      const over = right - root.getBoundingClientRect().right;
+      host.remove();
+      return over;
+    })`);
+    // The estimate alone runs short of the text.
+    assert.ok(await overflow(false) > 0, 'the estimated legend reaches past the picture');
+    const over = await overflow(true);
+    assert.ok(over <= 0, `the measured legend ends ${over} px past the picture`);
+  });
+
   test('a report frames each plot as its text measures: a long legend inside the picture, a short one\'s box centered on the page', async () => {
     const circuit = new Circuit();
     runCommand(circuit, 'add resistor R1 --at 0 0');
