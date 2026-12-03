@@ -70,12 +70,17 @@ export function setClassName(el, name) {
   if (el && el.className !== name) el.className = name;
 }
 
-/** One named setting in a settings grid (.signal-flow-swing-controls): its
- *  name in the names' column, then its control and, as text, its unit. An
- *  empty name lines a button up under the controls. */
+/** One named setting in a settings list (.signal-flow-swing-controls): its
+ *  name in the names' column, then its controls in the field column (one
+ *  width for every field) and, as text, its unit in the unit slot (empty
+ *  without one). An empty name lines a button up under the fields. */
 export function controlPair(name, ...controls) {
+  const unit = controls.filter((control) => typeof control === 'string').join(' ');
   return element('div', { class: 'control-pair' }, [
     element('label', { text: name }),
-    element('div', { class: 'control-value' }, controls.map((control) => (typeof control === 'string' ? element('span', { class: 'control-unit', text: control }) : control))),
+    element('div', { class: 'control-value' }, [
+      element('div', { class: 'control-field' }, controls.filter((control) => typeof control !== 'string')),
+      element('span', { class: 'control-unit', text: unit }),
+    ]),
   ]);
 }

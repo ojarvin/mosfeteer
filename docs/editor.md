@@ -68,10 +68,17 @@ menu, or their keys. Docked (the button, or a drag to the pane's right
 edge), a window becomes a section of the side panel that its title bar
 folds and its top edge resizes; dragging the title bar out floats it
 again. No window covers the tool rail itself (the paper below it is free).
-A window's settings stand in columns, left-aligned: a name column of 5.5rem,
-the controls after it at one left edge, a settings grid (`controlPair`,
-`dom.js`) in as many such columns as fit. Equations and table text start at
-the left; only columns of numbers are right-aligned.
+A window's settings are a list, one setting a row, left-aligned: the name
+in a column of `--name-w`, the field after it at one left edge, then the
+unit in a slot of `--unit-w` that is there without a unit too (`controlPair`,
+`dom.js`; the analysis rows, the dialogs, and the data-plot dialog set the
+same columns in CSS). A field for one value (a number, a name, a choice) is
+`--field-w` wide at most, a text field and a select alike; a field for an
+expression or a list fills the row (`.wide-field`). A row of fields set as
+a sentence (an optimizer spec) puts each part in a slot of its own, every
+row the same slots, so the rows stand in columns; narrow, the slots go to
+two lines at the same places. Equations and table text start at the left;
+only columns of numbers are right-aligned.
 While a window works, busy dots sit right after its title
 (`src/web/busy-indicator.js`): the Plots window's while it simulates (the
 spectrum, in a worker thread, `worker-thread.js`; the swing; the time view), the analysis window's while it

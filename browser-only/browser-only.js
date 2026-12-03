@@ -78335,13 +78335,18 @@ function setClassName(el, name) {
   if (el && el.className !== name) el.className = name;
 }
 
-/** One named setting in a settings grid (.signal-flow-swing-controls): its
- *  name in the names' column, then its control and, as text, its unit. An
- *  empty name lines a button up under the controls. */
+/** One named setting in a settings list (.signal-flow-swing-controls): its
+ *  name in the names' column, then its controls in the field column (one
+ *  width for every field) and, as text, its unit in the unit slot (empty
+ *  without one). An empty name lines a button up under the fields. */
 function controlPair(name, ...controls) {
+  const unit = controls.filter((control) => typeof control === 'string').join(' ');
   return element('div', { class: 'control-pair' }, [
     element('label', { text: name }),
-    element('div', { class: 'control-value' }, controls.map((control) => (typeof control === 'string' ? element('span', { class: 'control-unit', text: control }) : control))),
+    element('div', { class: 'control-value' }, [
+      element('div', { class: 'control-field' }, controls.filter((control) => typeof control !== 'string')),
+      element('span', { class: 'control-unit', text: unit }),
+    ]),
   ]);
 }
 
@@ -87316,7 +87321,8 @@ function refresh() {
 }
 
 function installLogicSynthesisUi() {
-  const row = (label, id, control) => el('div', { class: 'signal-flow-source' }, [el('label', { for: id, class: 'signal-flow-source-name', text: label }), control]);
+  // A list of names, or of gates, fills the row; a choice is one field wide.
+  const row = (label, id, control, wide = false) => el('div', { class: `signal-flow-source${wide ? ' wide-field' : ''}` }, [el('label', { for: id, class: 'signal-flow-source-name', text: label }), control]);
   const inputs = el('input', { type: 'text', id: 'synthesis-inputs', placeholder: 'A B C, or D[3:0]', spellcheck: 'false', autocomplete: 'off' });
   const outputs = el('input', { type: 'text', id: 'synthesis-outputs', placeholder: 'Y, or Q[1:0]', spellcheck: 'false', autocomplete: 'off' });
   onFieldCommit(inputs, setInputs);
@@ -87335,15 +87341,15 @@ function installLogicSynthesisUi() {
     el('p', { class: 'analysis-intro', text: 'Give names to the inputs and the outputs. Then set each output in each row to 0, 1, Z (not driven), or – (either). Draw puts the gates on the drawing.' }),
     el('fieldset', { class: 'analysis-approximations' }, [
       el('legend', { text: 'Signals' }),
-      row('Inputs', 'synthesis-inputs', inputs),
-      row('Outputs', 'synthesis-outputs', outputs),
+      row('Inputs', 'synthesis-inputs', inputs, true),
+      row('Outputs', 'synthesis-outputs', outputs, true),
       el('p', { class: 'field-hint', text: `Put spaces between the names. A bus name with a range, for example D[3:0] or D<3:0>, gives one port for each bit. The maximum is ${MAX_SYNTHESIS_INPUTS} inputs. The first input is the most significant.` }),
     ]),
     el('fieldset', { class: 'analysis-approximations' }, [
       el('legend', { text: 'Gates' }),
       row('Style', 'synthesis-style', style),
       row('Most inputs', 'synthesis-fan-in', fanIn),
-      el('div', { class: 'signal-flow-source' }, [el('span', { class: 'signal-flow-source-name', text: 'Allowed' }), gates]),
+      el('div', { class: 'signal-flow-source wide-field' }, [el('span', { class: 'signal-flow-source-name', text: 'Allowed' }), gates]),
       el('p', { class: 'field-hint', text: 'If an output is equal to an input or to a constant, a buffer drives it. If an output is Z in some rows, a tri-state buffer drives it.' }),
     ]),
     el('h3', { class: 'logic-title', text: 'Truth table' }),
@@ -98128,7 +98134,7 @@ let SENSITIVE_DB, isSensitive, pruneCandidates, pruneSearch, sensitivitySearch; 
 let prepareSimulation; __bind(() => { ({ prepareSimulation } = __require("src/core/analysis/simulate.js")); });
 let symbolText; __bind(() => { ({ symbolText } = __require("src/core/analysis/present.js")); });
 let texToMathML; __bind(() => { ({ texToMathML } = __require("src/core/render.js")); });
-let el; __bind(() => { ({ element: el } = __require("src/web/dom.js")); });
+let controlPair, el; __bind(() => { ({ controlPair, element: el } = __require("src/web/dom.js")); });
 let startWorker; __bind(() => { ({ startWorker } = __require("src/web/worker-thread.js")); });
 let numberText, rounded; __bind(() => { ({ numberText, rounded } = __require("src/core/number-text.js")); });
 /**
@@ -98306,15 +98312,20 @@ function specList(current, sources) {
     if (spec.input && !sources.some((s) => s.id === spec.input)) inputs.push([spec.input, `${spec.input} (gone)`]);
     const limit = spec.action === 'below' || spec.action === 'above';
     const poles = POLE_MEASURES.includes(spec.measure);
+    // Each part in a slot of its own, so the specs line up in columns; a
+    // part a spec does not have leaves its slot empty.
+    const slot = (name, children) => el('div', { class: `signal-flow-optimize-slot spec-${name}` }, children);
     return el('div', { class: 'signal-flow-optimize-spec' }, [
-      select('action', [['minimize', 'Minimize'], ['maximize', 'Maximize'], ['below', 'Keep below'], ['above', 'Keep above']], 'Goal or limit'),
-      select('measure', [['average', 'average'], ['peak', 'peak'], ['lowest', 'lowest'], ['q', 'pole Q'], ['radius', 'pole radius']], 'Measure: |H| over a band, or the poles (highest pair Q, largest |z|)'),
-      el('span', { class: 'signal-flow-optimize-word', text: poles ? 'of H from' : '|H| from' }),
-      select('input', inputs.length ? inputs : [['', '(no source)']], 'Source'),
-      ...(poles ? [] : [select('band', [['signal', 'in the signal band'], ['outside', 'outside the band'], ['all', 'at all frequencies'], ['custom', 'from f1 to f2']], 'Band')]),
-      ...(!poles && spec.band === 'custom' ? [field('f1', 'f1/fs', 'Band start, f/fs'), field('f2', 'f2/fs', 'Band end, f/fs')] : []),
-      ...(limit ? [field('value', poles ? (spec.measure === 'q' ? 'Q' : '|z|') : 'dB', poles ? 'Limit' : 'Limit, dB'), ...(poles ? [] : [el('span', { class: 'signal-flow-optimize-word', text: 'dB' })])] : []),
-      el('button', { type: 'button', class: 'signal-flow-legend-remove', text: '×', title: 'Remove this spec', 'aria-label': 'Remove this spec', onclick: () => { current.specs.splice(index, 1); changed(); renderOptimize(); } }),
+      slot('goal', [select('action', [['minimize', 'Minimize'], ['maximize', 'Maximize'], ['below', 'Keep below'], ['above', 'Keep above']], 'Goal or limit')]),
+      slot('measure', [select('measure', [['average', 'average'], ['peak', 'peak'], ['lowest', 'lowest'], ['q', 'pole Q'], ['radius', 'pole radius']], 'Measure: |H| over a band, or the poles (highest pair Q, largest |z|)')]),
+      slot('word', [el('span', { class: 'signal-flow-optimize-word', text: poles ? 'of H from' : '|H| from' })]),
+      slot('source', [select('input', inputs.length ? inputs : [['', '(no source)']], 'Source')]),
+      slot('band', [
+        ...(poles ? [] : [select('band', [['signal', 'in the signal band'], ['outside', 'outside the band'], ['all', 'at all frequencies'], ['custom', 'from f1 to f2']], 'Band')]),
+        ...(!poles && spec.band === 'custom' ? [field('f1', 'f1/fs', 'Band start, f/fs'), field('f2', 'f2/fs', 'Band end, f/fs')] : []),
+      ]),
+      slot('limit', limit ? [field('value', poles ? (spec.measure === 'q' ? 'Q' : '|z|') : 'dB', poles ? 'Limit' : 'Limit, dB'), el('span', { class: 'control-unit', text: poles ? '' : 'dB' })] : []),
+      slot('remove', [el('button', { type: 'button', class: 'signal-flow-legend-remove', text: '×', title: 'Remove this spec', 'aria-label': 'Remove this spec', onclick: () => { current.specs.splice(index, 1); changed(); renderOptimize(); } })]),
     ]);
   });
   const add = () => {
@@ -98351,12 +98362,16 @@ function swingBlock(circuit, current, sources) {
   ]);
   measure.value = swing.measure;
   const frequency = el('input', { type: 'text', class: 'signal-flow-optimize-field', placeholder: `${numberText(swingTestFrequency({ frequency: '' }, api.band()))}`, 'aria-label': 'Sine frequency, f/fs', title: 'Test tone, f/fs', value: swing.frequency, onchange: (ev) => { swing.frequency = ev.target.value.trim(); changed(); } });
+  // The sine's settings as the plots' swing and time views set theirs.
   const children = [
     el('div', { class: 'signal-flow-optimize-heading', text: 'Swing test' }),
+    el('label', { class: 'signal-flow-spectrum-toggle' }, [toggle, el('span', { text: 'Run the swing test' })]),
     el('div', { class: 'signal-flow-swing-controls' }, [
-      el('label', { class: 'signal-flow-spectrum-toggle' }, [toggle, el('span', { text: 'Stable at' })]), amplitude, el('label', { text: 'dBFS into' }), source, el('label', { text: 'at f/fs' }), frequency,
+      controlPair('Sine into', source),
+      controlPair('Amplitude', amplitude, 'dBFS'),
+      controlPair('Frequency', frequency, 'f/fs'),
+      ...(swing.on ? [controlPair('Measure', measure)] : []),
     ]),
-    ...(swing.on ? [el('div', { class: 'signal-flow-swing-controls' }, [el('label', { text: 'Limits on each net\'s' }), measure])] : []),
   ];
   if (swing.on) {
     // The nets to limit: the integrators' outputs and the quantizers'
@@ -98391,7 +98406,7 @@ function swingBlock(circuit, current, sources) {
         const level = levels && Number.isFinite(levels[signal.key]) ? levels[signal.key].toFixed(1) : '';
         const peak = peaks && Number.isFinite(peaks[signal.key]) ? peaks[signal.key].toFixed(1) : '';
         const text = level && swing.measure !== 'peak' ? `${level} (${peak})` : peak;
-        return el('div', { class: 'signal-flow-optimize-limit' }, [math(signal.name), input, el('span', { class: 'signal-flow-optimize-word', text: 'dBFS' }),
+        return el('div', { class: 'signal-flow-optimize-limit' }, [math(signal.name), input, el('span', { class: 'control-unit', text: 'dBFS' }),
           el('label', { class: 'signal-flow-optimize-aim', title: 'Aim at the limit' }, [aim, el('span', { text: 'aim' })]),
           el('span', { class: 'signal-flow-optimize-number', text, title: text ? `Best found, verified: ${level && swing.measure !== 'peak' ? `${MEASURE_TEXT[swing.measure]} (highest peak)` : 'highest peak'}, dBFS` : '' })]);
       })));
@@ -98442,8 +98457,8 @@ function runBlock(current) {
   return el('div', { class: 'signal-flow-optimize-group' }, [
     el('label', { class: 'signal-flow-spectrum-toggle', title: 'Try small coefficients at zero' }, [prune, el('span', { text: 'Zero coefficients that barely matter' })]),
     el('div', { class: 'signal-flow-swing-controls' }, [
-      el('label', { text: 'Budget' }), budget, el('label', { text: 'candidates' }),
-      el('button', { type: 'button', class: 'signal-flow-optimize-run', text: 'Run', onclick: () => (running ? running.stop() : run()) }),
+      controlPair('Candidates', budget),
+      controlPair('', el('button', { type: 'button', class: 'signal-flow-optimize-run', text: 'Run', onclick: () => (running ? running.stop() : run()) })),
     ]),
     el('progress', { class: 'signal-flow-optimize-progress', max: '1', value: '0', hidden: true }),
     el('p', { class: 'field-hint signal-flow-optimize-status', 'aria-live': 'polite' }),
@@ -98678,11 +98693,9 @@ function fractionsBlock(current) {
     };
     const setCount = free.filter((name) => current.coefficients[name]?.denominator).length;
     children.push(
-      el('div', { class: 'signal-flow-swing-controls' }, [
-        el('span', { class: 'signal-flow-optimize-fractions-n' }, [el('label', { text: 'n' }), kind, field]),
-        check('powersOfTwo', 'powers of two', 'n = 1, 2, 4, 8, …: shifts, or binary-weighted unit arrays (with ≤)'),
-        check('shared', 'one n per block', 'Gains into the same block (through sums) share one n; off, each coefficient has its own'),
-      ]),
+      el('div', { class: 'signal-flow-swing-controls' }, [controlPair('n', kind, field)]),
+      check('powersOfTwo', 'powers of two', 'n = 1, 2, 4, 8, …: shifts, or binary-weighted unit arrays (with ≤)'),
+      check('shared', 'one n per block', 'Gains into the same block (through sums) share one n; off, each coefficient has its own'),
       ...(free.length ? [el('details', { class: 'signal-flow-paste-box signal-flow-round-limits', ...(setCount ? { open: '' } : {}) }, [
         el('summary', { text: `n per coefficient (${setCount} set)` }),
         el('table', { class: 'analysis-table' }, [

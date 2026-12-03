@@ -24,7 +24,7 @@ import { SENSITIVE_DB, isSensitive, pruneCandidates, pruneSearch, sensitivitySea
 import { prepareSimulation } from '../core/analysis/simulate.js';
 import { symbolText } from '../core/analysis/present.js';
 import { texToMathML } from '../core/render.js';
-import { element as el } from './dom.js';
+import { controlPair, element as el } from './dom.js';
 import { startWorker } from './worker-thread.js';
 import { numberText, rounded } from '../core/number-text.js';
 
@@ -173,15 +173,20 @@ function specList(current, sources) {
     if (spec.input && !sources.some((s) => s.id === spec.input)) inputs.push([spec.input, `${spec.input} (gone)`]);
     const limit = spec.action === 'below' || spec.action === 'above';
     const poles = POLE_MEASURES.includes(spec.measure);
+    // Each part in a slot of its own, so the specs line up in columns; a
+    // part a spec does not have leaves its slot empty.
+    const slot = (name, children) => el('div', { class: `signal-flow-optimize-slot spec-${name}` }, children);
     return el('div', { class: 'signal-flow-optimize-spec' }, [
-      select('action', [['minimize', 'Minimize'], ['maximize', 'Maximize'], ['below', 'Keep below'], ['above', 'Keep above']], 'Goal or limit'),
-      select('measure', [['average', 'average'], ['peak', 'peak'], ['lowest', 'lowest'], ['q', 'pole Q'], ['radius', 'pole radius']], 'Measure: |H| over a band, or the poles (highest pair Q, largest |z|)'),
-      el('span', { class: 'signal-flow-optimize-word', text: poles ? 'of H from' : '|H| from' }),
-      select('input', inputs.length ? inputs : [['', '(no source)']], 'Source'),
-      ...(poles ? [] : [select('band', [['signal', 'in the signal band'], ['outside', 'outside the band'], ['all', 'at all frequencies'], ['custom', 'from f1 to f2']], 'Band')]),
-      ...(!poles && spec.band === 'custom' ? [field('f1', 'f1/fs', 'Band start, f/fs'), field('f2', 'f2/fs', 'Band end, f/fs')] : []),
-      ...(limit ? [field('value', poles ? (spec.measure === 'q' ? 'Q' : '|z|') : 'dB', poles ? 'Limit' : 'Limit, dB'), ...(poles ? [] : [el('span', { class: 'signal-flow-optimize-word', text: 'dB' })])] : []),
-      el('button', { type: 'button', class: 'signal-flow-legend-remove', text: '×', title: 'Remove this spec', 'aria-label': 'Remove this spec', onclick: () => { current.specs.splice(index, 1); changed(); renderOptimize(); } }),
+      slot('goal', [select('action', [['minimize', 'Minimize'], ['maximize', 'Maximize'], ['below', 'Keep below'], ['above', 'Keep above']], 'Goal or limit')]),
+      slot('measure', [select('measure', [['average', 'average'], ['peak', 'peak'], ['lowest', 'lowest'], ['q', 'pole Q'], ['radius', 'pole radius']], 'Measure: |H| over a band, or the poles (highest pair Q, largest |z|)')]),
+      slot('word', [el('span', { class: 'signal-flow-optimize-word', text: poles ? 'of H from' : '|H| from' })]),
+      slot('source', [select('input', inputs.length ? inputs : [['', '(no source)']], 'Source')]),
+      slot('band', [
+        ...(poles ? [] : [select('band', [['signal', 'in the signal band'], ['outside', 'outside the band'], ['all', 'at all frequencies'], ['custom', 'from f1 to f2']], 'Band')]),
+        ...(!poles && spec.band === 'custom' ? [field('f1', 'f1/fs', 'Band start, f/fs'), field('f2', 'f2/fs', 'Band end, f/fs')] : []),
+      ]),
+      slot('limit', limit ? [field('value', poles ? (spec.measure === 'q' ? 'Q' : '|z|') : 'dB', poles ? 'Limit' : 'Limit, dB'), el('span', { class: 'control-unit', text: poles ? '' : 'dB' })] : []),
+      slot('remove', [el('button', { type: 'button', class: 'signal-flow-legend-remove', text: '×', title: 'Remove this spec', 'aria-label': 'Remove this spec', onclick: () => { current.specs.splice(index, 1); changed(); renderOptimize(); } })]),
     ]);
   });
   const add = () => {
@@ -218,12 +223,16 @@ function swingBlock(circuit, current, sources) {
   ]);
   measure.value = swing.measure;
   const frequency = el('input', { type: 'text', class: 'signal-flow-optimize-field', placeholder: `${numberText(swingTestFrequency({ frequency: '' }, api.band()))}`, 'aria-label': 'Sine frequency, f/fs', title: 'Test tone, f/fs', value: swing.frequency, onchange: (ev) => { swing.frequency = ev.target.value.trim(); changed(); } });
+  // The sine's settings as the plots' swing and time views set theirs.
   const children = [
     el('div', { class: 'signal-flow-optimize-heading', text: 'Swing test' }),
+    el('label', { class: 'signal-flow-spectrum-toggle' }, [toggle, el('span', { text: 'Run the swing test' })]),
     el('div', { class: 'signal-flow-swing-controls' }, [
-      el('label', { class: 'signal-flow-spectrum-toggle' }, [toggle, el('span', { text: 'Stable at' })]), amplitude, el('label', { text: 'dBFS into' }), source, el('label', { text: 'at f/fs' }), frequency,
+      controlPair('Sine into', source),
+      controlPair('Amplitude', amplitude, 'dBFS'),
+      controlPair('Frequency', frequency, 'f/fs'),
+      ...(swing.on ? [controlPair('Measure', measure)] : []),
     ]),
-    ...(swing.on ? [el('div', { class: 'signal-flow-swing-controls' }, [el('label', { text: 'Limits on each net\'s' }), measure])] : []),
   ];
   if (swing.on) {
     // The nets to limit: the integrators' outputs and the quantizers'
@@ -258,7 +267,7 @@ function swingBlock(circuit, current, sources) {
         const level = levels && Number.isFinite(levels[signal.key]) ? levels[signal.key].toFixed(1) : '';
         const peak = peaks && Number.isFinite(peaks[signal.key]) ? peaks[signal.key].toFixed(1) : '';
         const text = level && swing.measure !== 'peak' ? `${level} (${peak})` : peak;
-        return el('div', { class: 'signal-flow-optimize-limit' }, [math(signal.name), input, el('span', { class: 'signal-flow-optimize-word', text: 'dBFS' }),
+        return el('div', { class: 'signal-flow-optimize-limit' }, [math(signal.name), input, el('span', { class: 'control-unit', text: 'dBFS' }),
           el('label', { class: 'signal-flow-optimize-aim', title: 'Aim at the limit' }, [aim, el('span', { text: 'aim' })]),
           el('span', { class: 'signal-flow-optimize-number', text, title: text ? `Best found, verified: ${level && swing.measure !== 'peak' ? `${MEASURE_TEXT[swing.measure]} (highest peak)` : 'highest peak'}, dBFS` : '' })]);
       })));
@@ -309,8 +318,8 @@ function runBlock(current) {
   return el('div', { class: 'signal-flow-optimize-group' }, [
     el('label', { class: 'signal-flow-spectrum-toggle', title: 'Try small coefficients at zero' }, [prune, el('span', { text: 'Zero coefficients that barely matter' })]),
     el('div', { class: 'signal-flow-swing-controls' }, [
-      el('label', { text: 'Budget' }), budget, el('label', { text: 'candidates' }),
-      el('button', { type: 'button', class: 'signal-flow-optimize-run', text: 'Run', onclick: () => (running ? running.stop() : run()) }),
+      controlPair('Candidates', budget),
+      controlPair('', el('button', { type: 'button', class: 'signal-flow-optimize-run', text: 'Run', onclick: () => (running ? running.stop() : run()) })),
     ]),
     el('progress', { class: 'signal-flow-optimize-progress', max: '1', value: '0', hidden: true }),
     el('p', { class: 'field-hint signal-flow-optimize-status', 'aria-live': 'polite' }),
@@ -545,11 +554,9 @@ function fractionsBlock(current) {
     };
     const setCount = free.filter((name) => current.coefficients[name]?.denominator).length;
     children.push(
-      el('div', { class: 'signal-flow-swing-controls' }, [
-        el('span', { class: 'signal-flow-optimize-fractions-n' }, [el('label', { text: 'n' }), kind, field]),
-        check('powersOfTwo', 'powers of two', 'n = 1, 2, 4, 8, …: shifts, or binary-weighted unit arrays (with ≤)'),
-        check('shared', 'one n per block', 'Gains into the same block (through sums) share one n; off, each coefficient has its own'),
-      ]),
+      el('div', { class: 'signal-flow-swing-controls' }, [controlPair('n', kind, field)]),
+      check('powersOfTwo', 'powers of two', 'n = 1, 2, 4, 8, …: shifts, or binary-weighted unit arrays (with ≤)'),
+      check('shared', 'one n per block', 'Gains into the same block (through sums) share one n; off, each coefficient has its own'),
       ...(free.length ? [el('details', { class: 'signal-flow-paste-box signal-flow-round-limits', ...(setCount ? { open: '' } : {}) }, [
         el('summary', { text: `n per coefficient (${setCount} set)` }),
         el('table', { class: 'analysis-table' }, [

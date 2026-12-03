@@ -106,6 +106,14 @@
   --field-h: var(--control-h);
   --field-pad-x: 8px;
   --field-font: inherit;
+  /* A settings row: its name in a column this wide, then its field. A
+     field for one value (a number, a name, a choice) is --field-w wide
+     at most, whether text or a select; its unit follows in a slot of
+     --unit-w, there with no unit too, so fields end at one edge. A field
+     for an expression or a list fills the row (.wide-field). */
+  --name-w: 5.5rem;
+  --field-w: 16rem;
+  --unit-w: 3em;
   --focus-ring: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent);
   --shadow-window: 0 12px 40px rgba(0, 0, 0, 0.14), 0 2px 6px rgba(0, 0, 0, 0.06);
   /* Small raised things (a chip, a banner), and a drawer sliding over. */
@@ -1689,12 +1697,28 @@ html.dark.invert-pictures .light-picture {
   display: none;
 }
 
-.export-folder-row,
-.export-name-row {
+.export-folder-row {
   display: flex;
   align-items: center;
   gap: 8px;
   min-width: 0;
+}
+
+/* A dialog's settings rows, as the windows' (.control-pair): the name in
+   the names' column, the field one value's width, then its unit. */
+:is(.export-dialog, .page-guide-dialog) :is(.export-name-row, .export-page-guide-row, .export-beat-row, .page-guide-field) {
+  display: grid;
+  grid-template-columns: var(--name-w) minmax(0, var(--field-w)) auto;
+  justify-content: start;
+  align-items: center;
+  column-gap: 12px;
+  min-width: 0;
+}
+
+:is(.export-dialog, .page-guide-dialog) :is(.export-name-row, .export-page-guide-row, .export-beat-row, .page-guide-field) :is(input, select) {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
 }
 
 .export-folder {
@@ -1707,10 +1731,6 @@ html.dark.invert-pictures .light-picture {
   font-size: var(--text-md);
 }
 
-.export-name-row input {
-  flex: 1 1 auto;
-  min-width: 0;
-}
 
 .export-selection-count {
   color: var(--text-dim);
@@ -1727,14 +1747,10 @@ html.dark.invert-pictures .light-picture {
   width: min(24rem, calc(100vw - 32px));
 }
 
-.page-guide-field input {
-  width: 6rem;
-  margin-left: auto;
-}
-
-.page-guide-field select,
-.page-guide-field span {
-  width: 3.5rem;
+/* Width's unit is a select: the unit slot fits it, so both fields end at
+   one edge. */
+.page-guide-dialog .page-guide-field {
+  grid-template-columns: var(--name-w) minmax(0, var(--field-w)) 4.5rem;
 }
 
 .confirm-dialog .page-guide-error {
@@ -2669,10 +2685,11 @@ html.dark.invert-pictures .light-picture {
 }
 
 /* A field row in the analysis window: its name, then its control, as the
-   signal-flow and switched-cap rows (.signal-flow-source) set them. */
+   signal-flow and switched-cap rows (.signal-flow-source) set them. The
+   field is one value's width, its pick button in the unit's slot. */
 .analysis-node {
   display: grid;
-  grid-template-columns: minmax(5.5rem, max-content) minmax(0, 1fr);
+  grid-template-columns: minmax(var(--name-w), max-content) minmax(0, 1fr);
   align-items: center;
   column-gap: 12px;
   row-gap: 4px;
@@ -2683,12 +2700,18 @@ html.dark.invert-pictures .light-picture {
 }
 
 .analysis-node-control {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, var(--field-w)) auto;
+  justify-content: start;
   gap: 4px;
 }
 
-.analysis-node-control select {
-  flex: 1 1 auto;
+.wide-field .analysis-node-control {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.analysis-node-control :is(select, input) {
+  width: 100%;
   min-width: 0;
 }
 
@@ -6468,13 +6491,6 @@ html.dark .net-beam-mid { stop-opacity: 0.26; }
   line-height: 1.3;
 }
 
-.export-beat-row,
-.export-page-guide-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
 .export-beat-row[hidden] {
   display: none;
 }
@@ -7364,24 +7380,52 @@ dialog.data-plot-dialog {
   padding: 8px 16px 14px;
 }
 
-.data-plot-form,
 .data-plot-columns {
   display: flex;
   flex-wrap: wrap;
-  align-items: end;
+  align-items: start;
   gap: 8px 16px;
   margin-bottom: 12px;
 }
 
+/* How the file is read: a settings list, as the analysis windows set
+   theirs: one name column (the longest name sets it), then each field,
+   one width, a box or a hint under its field. */
+.data-plot-form,
+.data-plot-axis {
+  display: grid;
+  grid-template-columns: minmax(var(--name-w), max-content) minmax(0, var(--field-w));
+  justify-content: start;
+  align-items: center;
+  gap: 6px 12px;
+  margin-bottom: 12px;
+}
+
+.data-plot-every {
+  display: contents;
+}
+
 .data-plot-field {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
   font-size: var(--text-sm);
   color: var(--text-dim);
 }
 
-.data-plot-field input[type="number"] { width: 6em; }
+.data-plot-field > span {
+  white-space: nowrap;
+}
+
+.data-plot-field :is(input, select) {
+  width: 100%;
+  min-width: 0;
+}
+
+.data-plot-form > :is(.data-plot-check, .field-hint) {
+  grid-column: 2;
+}
 
 .data-plot-check {
   display: flex;
@@ -7437,8 +7481,6 @@ dialog.data-plot-dialog {
 .data-plot-table .data-plot-skipped { color: var(--text-dim); }
 
 .data-plot-axis {
-  display: flex;
-  gap: 8px;
   margin: 0;
   padding: 4px 8px 8px;
   border: 1px solid var(--border);
@@ -8351,7 +8393,14 @@ body.chrome-away [data-editor-edge="right"] {
 .signal-flow-source {
   display: grid;
   align-items: center;
-  grid-template-columns: minmax(calc(5.5rem + 12px), max-content) minmax(0, 1fr) auto;
+  grid-template-columns: minmax(calc(var(--name-w) + 12px), max-content) minmax(0, var(--field-w)) auto;
+  justify-content: start;
+}
+
+/* A list (names, gates) fills the row. */
+.signal-flow-source.wide-field {
+  grid-template-columns: minmax(calc(var(--name-w) + 12px), max-content) minmax(0, 1fr);
+  justify-content: stretch;
 }
 
 /* The gaps belong to the name and the constant: an empty third column
@@ -8366,7 +8415,8 @@ body.chrome-away [data-editor-edge="right"] {
 
 /* One name column for all the sources, the longest setting its width. */
 .signal-flow-sources {
-  grid-template-columns: minmax(calc(5.5rem + 12px), max-content) minmax(0, 1fr) auto;
+  grid-template-columns: minmax(calc(var(--name-w) + 12px), max-content) minmax(0, var(--field-w)) auto;
+  justify-content: start;
   column-gap: 0;
 }
 
@@ -8598,15 +8648,13 @@ body.chrome-away [data-editor-edge="right"] {
 }
 
 /* n's kind and its number side by side, the number short. */
-.signal-flow-round-limits td,
-.signal-flow-optimize-fractions-n {
+.signal-flow-round-limits td {
   display: flex;
   align-items: center;
   gap: 4px;
 }
 
-:is(.analysis-dock, .plots-window) .signal-flow-round-limits .signal-flow-optimize-bound,
-:is(.analysis-dock, .plots-window) .signal-flow-optimize-fractions-n .signal-flow-optimize-bound {
+:is(.analysis-dock, .plots-window) .signal-flow-round-limits .signal-flow-optimize-bound {
   flex: none;
   width: 4.5em;
 }
@@ -9002,10 +9050,13 @@ body.chrome-away [data-editor-edge="right"] {
   text-transform: none;
 }
 
+/* The coefficients' table: each field a number's width, the columns
+   from the left edge, not stretched across a wide window. */
 .signal-flow-optimize-coefficient {
   display: grid;
   align-items: center;
-  grid-template-columns: minmax(2.25rem, auto) 4.75rem minmax(0, 1fr) minmax(0, 1fr) 3.75rem 3.75rem;
+  grid-template-columns: minmax(2.25rem, auto) 5.5rem minmax(0, 7rem) minmax(0, 7rem) 4.5rem 4.5rem;
+  justify-content: start;
   gap: 4px;
 }
 
@@ -9034,13 +9085,18 @@ body.chrome-away [data-editor-edge="right"] {
   font-weight: 600;
 }
 
-:is(.analysis-dock, .plots-window) .signal-flow-optimize-bound,
+:is(.analysis-dock, .plots-window) .signal-flow-optimize-coefficient .signal-flow-optimize-bound {
+  width: 100%;
+  min-width: 0;
+}
+
 /* Narrow, each coefficient takes two lines: its name, Free or Fixed, its
    number now and found; under them its range and its n. The head row
    follows the same places. */
 @container optimize (max-width: 420px) {
   .signal-flow-optimize-coefficient {
     grid-template-columns: minmax(2rem, auto) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr);
+    justify-content: stretch;
     row-gap: 4px;
   }
   .signal-flow-optimize-coefficient > :nth-child(1) { grid-area: 1 / 1 / 3 / 2; }
@@ -9060,22 +9116,61 @@ body.chrome-away [data-editor-edge="right"] {
   min-width: 0;
 }
 
+/* A spec: its parts in slots, every spec the same slots, so the specs
+   stand in columns. Wide, one line: goal, measure, "|H| from", source,
+   band, limit. Narrow, two lines at the same places in each spec. */
 .signal-flow-optimize-spec {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: minmax(0, 7.5rem) minmax(0, 7rem) 4.5rem minmax(0, 13rem) minmax(0, 10.5rem) minmax(0, 6.5rem) 1.5rem;
+  grid-template-areas: "goal measure word source band limit remove";
+  justify-content: start;
   align-items: center;
   gap: 4px 6px;
 }
 
-:is(.analysis-dock, .plots-window) .signal-flow-optimize-spec select {
-  width: auto;
-  flex: 0 1 auto;
+@container optimize (max-width: 720px) {
+  .signal-flow-optimize-spec {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 4.5rem 1.5rem;
+    grid-template-areas: "goal measure word remove" "source band limit limit";
+    justify-content: stretch;
+    padding-bottom: 6px;
+    border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+  }
+}
+
+.spec-goal { grid-area: goal; }
+.spec-measure { grid-area: measure; }
+.spec-word { grid-area: word; }
+.spec-source { grid-area: source; }
+.spec-band { grid-area: band; }
+.spec-limit { grid-area: limit; }
+.spec-remove { grid-area: remove; }
+
+/* A slot's fields fill it: a select whole, a band's f1 and f2 half each
+   under its select, a limit beside its unit. */
+.signal-flow-optimize-slot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
   min-width: 0;
 }
 
-:is(.analysis-dock, .plots-window) .signal-flow-optimize-field {
-  width: 4.5rem;
-  flex: 0 0 4.5rem;
+:is(.analysis-dock, .plots-window) .signal-flow-optimize-slot select {
+  flex: 1 1 100%;
+  width: 100%;
+  min-width: 0;
+}
+
+:is(.analysis-dock, .plots-window) .signal-flow-optimize-slot .signal-flow-optimize-field {
+  flex: 1 1 0;
+  width: 0;
+  min-width: 0;
+}
+
+.signal-flow-optimize-slot .control-unit {
+  flex: none;
+  width: 1.5em;
 }
 
 .signal-flow-optimize-word {
@@ -9089,12 +9184,22 @@ body.chrome-away [data-editor-edge="right"] {
   gap: 4px;
 }
 
+/* A net's swing limit: its name in the names' column, its field and
+   unit as a settings row's (.control-pair), then aim and the level found. */
 .signal-flow-optimize-limit {
   display: grid;
-  grid-template-columns: minmax(3rem, auto) 4.5rem auto auto 4rem;
+  grid-template-columns: calc(var(--name-w) + 6px) minmax(0, var(--field-w)) var(--unit-w) auto 4rem;
   align-items: center;
-  justify-content: start;
   gap: 6px;
+}
+
+.signal-flow-optimize-limit > :first-child {
+  justify-self: start;
+}
+
+:is(.analysis-dock, .plots-window) .signal-flow-optimize-limit .signal-flow-optimize-field {
+  width: 100%;
+  min-width: 0;
 }
 
 .signal-flow-optimize-progress {
@@ -9164,14 +9269,14 @@ body.chrome-away [data-editor-edge="right"] {
   padding-inline: 6px;
 }
 
-/* A settings grid: as many columns as fit, each setting its name in the
-   names' column (as wide as the analysis fields'), then its control. */
+/* A settings list: one setting a row, its name in the names' column,
+   then its field (controlPair, dom.js). */
 .signal-flow-swing-controls,
 .signal-flow-band {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   align-items: center;
-  gap: 6px 16px;
+  gap: 6px;
   font-size: var(--text-sm);
 }
 
@@ -9181,7 +9286,7 @@ body.chrome-away [data-editor-edge="right"] {
 
 .control-pair {
   display: grid;
-  grid-template-columns: 5.5rem minmax(0, 1fr);
+  grid-template-columns: var(--name-w) minmax(0, 1fr);
   align-items: center;
   column-gap: 12px;
   min-width: 0;
@@ -9194,6 +9299,14 @@ body.chrome-away [data-editor-edge="right"] {
 }
 
 .control-value {
+  display: grid;
+  grid-template-columns: minmax(0, var(--field-w)) var(--unit-w);
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.control-field {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -9201,9 +9314,8 @@ body.chrome-away [data-editor-edge="right"] {
 }
 
 .control-unit {
-  flex: none;
-  width: 3em;
   color: var(--text-dim);
+  white-space: nowrap;
 }
 
 :is(.analysis-dock, .plots-window, .sweep-figure) .control-value :is(input[type="text"], select) {
@@ -9213,7 +9325,9 @@ body.chrome-away [data-editor-edge="right"] {
   max-width: none;
 }
 
+/* A button in the field column keeps its own width, at the fields' edge. */
 :is(.analysis-dock, .plots-window, .sweep-figure) .control-value button {
+  flex: none;
   height: var(--field-h);
   min-height: 0;
   padding: 0 10px;
@@ -10028,14 +10142,8 @@ html.dark[data-accent] {
   margin: 0 0 4px;
 }
 
-.data-plot-every {
-  display: flex;
-  align-items: flex-end;
-  gap: 10px;
-}
-
 .data-plot-every .data-plot-every-hint {
-  min-height: var(--control-h);
+  grid-column: 2;
   margin: 0;
 }
 

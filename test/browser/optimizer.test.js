@@ -32,6 +32,22 @@ describe('optimizer', { skip: browserSkip() }, () => {
     assert.deepEqual(kinds, ['max:≤', 'fixed:=']);
   });
 
+  test('the specs stand in columns, a slot each part; the swing test\'s settings and the run share one field edge', async () => {
+    for (let i = 0; i < 2; i++) await h.evaluate(`[...document.querySelectorAll('.signal-flow-optimize button')].find((b) => b.textContent === 'Add spec').click()`);
+    await h.evaluate(`(() => { const box = [...document.querySelectorAll('.signal-flow-optimize label')].find((l) => l.textContent === 'Run the swing test').querySelector('input'); if (!box.checked) box.click(); })()`);
+    const shape = await h.evaluate(`(() => {
+      const specs = [...document.querySelectorAll('.signal-flow-optimize-spec')];
+      const slots = ['goal', 'measure', 'word', 'source', 'remove'].map((name) => new Set(specs.map((spec) => Math.round(spec.querySelector('.spec-' + name).getBoundingClientRect().left))).size);
+      const pairs = [...document.querySelectorAll('.signal-flow-optimize .control-pair')].filter((e) => e.offsetParent);
+      const fields = new Set(pairs.map((e) => Math.round(e.querySelector('.control-field').getBoundingClientRect().left)));
+      return { specs: specs.length, slots, names: pairs.map((e) => e.querySelector('label').textContent), fields: fields.size };
+    })()`);
+    assert.ok(shape.specs >= 2, JSON.stringify(shape));
+    assert.deepEqual(shape.slots, [1, 1, 1, 1, 1]);
+    for (const name of ['Sine into', 'Amplitude', 'Frequency', 'Measure', 'Candidates', '']) assert.ok(shape.names.includes(name), JSON.stringify(shape));
+    assert.equal(shape.fields, 1, JSON.stringify(shape));
+  });
+
   test('a run opens its own window with the start and progress; the explanations stay open while it searches; Stop leaves Close', async () => {
     await h.evaluate(`(() => { const f = document.querySelector('.signal-flow-optimize [aria-label="Evaluations"]'); f.value = '2000'; f.dispatchEvent(new Event('change', { bubbles: true })); })()`);
     await h.click('.signal-flow-optimize-run');

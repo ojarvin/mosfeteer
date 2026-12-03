@@ -110,12 +110,24 @@ describe('signal-flow analysis and plots', { skip: browserSkip() }, () => {
     assert.deepEqual([...new Set(sizes)], [24]);
   });
 
-  test('the plots\' settings stand in columns: every name at one left edge per column, every unit field one width', async () => {
+  test('the plots\' settings stand in one column: every name at one left edge, every field, text or select, one width, the units at one edge', async () => {
     await tab('Time');
-    const shape = await h.evaluate(`(() => { const shown = [...document.querySelectorAll('.plots-window .signal-flow-swing-controls .control-pair')].filter((e) => e.offsetParent); return { lefts: [...new Set(shown.map((e) => Math.round(e.querySelector('label').getBoundingClientRect().left)))], controls: [...new Set(shown.map((e) => Math.round(e.querySelector('.control-value').getBoundingClientRect().left)))], widths: [...new Set(shown.filter((e) => e.querySelector('.control-unit')).map((e) => Math.round(e.querySelector('input').getBoundingClientRect().width)))] }; })()`);
-    assert.ok(shape.lefts.length <= 2, JSON.stringify(shape));
-    assert.equal(shape.controls.length, shape.lefts.length, JSON.stringify(shape));
+    const shape = await h.evaluate(`(() => {
+      const shown = [...document.querySelectorAll('.plots-window .signal-flow-swing-controls .control-pair')].filter((e) => e.offsetParent);
+      const set = (f) => [...new Set(shown.map(f))];
+      return {
+        count: shown.length,
+        lefts: set((e) => Math.round(e.querySelector('label').getBoundingClientRect().left)),
+        fields: set((e) => Math.round(e.querySelector('input[type=text], select').getBoundingClientRect().left)),
+        widths: set((e) => Math.round(e.querySelector('input[type=text], select').getBoundingClientRect().width)),
+        units: set((e) => Math.round(e.querySelector('.control-unit').getBoundingClientRect().left)),
+      };
+    })()`);
+    assert.ok(shape.count >= 3, JSON.stringify(shape));
+    assert.equal(shape.lefts.length, 1, JSON.stringify(shape));
+    assert.equal(shape.fields.length, 1, JSON.stringify(shape));
     assert.equal(shape.widths.length, 1, JSON.stringify(shape));
+    assert.equal(shape.units.length, 1, JSON.stringify(shape));
   });
 
   test('closed, the plots stay closed on the next Derive; Shift+W brings them back', async () => {

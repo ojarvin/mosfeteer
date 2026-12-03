@@ -276,7 +276,8 @@ function refresh() {
 }
 
 export function installLogicSynthesisUi() {
-  const row = (label, id, control) => el('div', { class: 'signal-flow-source' }, [el('label', { for: id, class: 'signal-flow-source-name', text: label }), control]);
+  // A list of names, or of gates, fills the row; a choice is one field wide.
+  const row = (label, id, control, wide = false) => el('div', { class: `signal-flow-source${wide ? ' wide-field' : ''}` }, [el('label', { for: id, class: 'signal-flow-source-name', text: label }), control]);
   const inputs = el('input', { type: 'text', id: 'synthesis-inputs', placeholder: 'A B C, or D[3:0]', spellcheck: 'false', autocomplete: 'off' });
   const outputs = el('input', { type: 'text', id: 'synthesis-outputs', placeholder: 'Y, or Q[1:0]', spellcheck: 'false', autocomplete: 'off' });
   onFieldCommit(inputs, setInputs);
@@ -295,15 +296,15 @@ export function installLogicSynthesisUi() {
     el('p', { class: 'analysis-intro', text: 'Give names to the inputs and the outputs. Then set each output in each row to 0, 1, Z (not driven), or – (either). Draw puts the gates on the drawing.' }),
     el('fieldset', { class: 'analysis-approximations' }, [
       el('legend', { text: 'Signals' }),
-      row('Inputs', 'synthesis-inputs', inputs),
-      row('Outputs', 'synthesis-outputs', outputs),
+      row('Inputs', 'synthesis-inputs', inputs, true),
+      row('Outputs', 'synthesis-outputs', outputs, true),
       el('p', { class: 'field-hint', text: `Put spaces between the names. A bus name with a range, for example D[3:0] or D<3:0>, gives one port for each bit. The maximum is ${MAX_SYNTHESIS_INPUTS} inputs. The first input is the most significant.` }),
     ]),
     el('fieldset', { class: 'analysis-approximations' }, [
       el('legend', { text: 'Gates' }),
       row('Style', 'synthesis-style', style),
       row('Most inputs', 'synthesis-fan-in', fanIn),
-      el('div', { class: 'signal-flow-source' }, [el('span', { class: 'signal-flow-source-name', text: 'Allowed' }), gates]),
+      el('div', { class: 'signal-flow-source wide-field' }, [el('span', { class: 'signal-flow-source-name', text: 'Allowed' }), gates]),
       el('p', { class: 'field-hint', text: 'If an output is equal to an input or to a constant, a buffer drives it. If an output is Z in some rows, a tri-state buffer drives it.' }),
     ]),
     el('h3', { class: 'logic-title', text: 'Truth table' }),
