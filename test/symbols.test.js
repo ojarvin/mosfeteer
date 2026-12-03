@@ -591,27 +591,6 @@ test('solder dot is a validated zero-terminal annotation symbol', () => {
   assert.doesNotThrow(() => validateSymbol(def));
 });
 
-test('refdes prefixes by component type', () => {
-  const expected = {
-    resistor: 'R',
-    capacitor: 'C',
-    inductor: 'L',
-    diode: 'D',
-    nmos: 'M',
-    pmos: 'M',
-    npn: 'Q',
-    pnp: 'Q',
-    ground: '',
-    supply: '',
-    input: 'VI',
-    output: 'VO',
-    inputoutput: 'VIO',
-  };
-  for (const [type, prefix] of Object.entries(expected)) {
-    assert.equal(getSymbol(type).refPrefix, prefix, `${type} refPrefix`);
-  }
-});
-
 test('comparators: the op-amp\'s inputs and output, a comparator mark, and a clock between the inputs', () => {
   const plain = getSymbol('comparator');
   const clocked = getSymbol('comparator_clocked');

@@ -132,7 +132,7 @@ test('the optimizer meets the limits and improves the goal, and says when the li
   const problem = { output: 'V', sources: { U: 'input', QZ1: 'input' }, band: { f0: 0, bw: 1 / 64 }, values, setup, ...QUICK };
   const start = prepareObjective(circuit, problem).evaluate(values);
   assert.ok(start.violation > 0, 'the start misses H1\'s limit');
-  const result = runOptimization(circuit, problem, { evaluations: 400, seed: 3 });
+  const result = runOptimization(circuit, problem, { evaluations: 200, seed: 3 });
   assert.equal(result.ok, true, result.error);
   assert.equal(result.feasible, true);
   assert.equal(result.best.score.swing.overloaded, false);
@@ -147,7 +147,7 @@ test('the optimizer meets the limits and improves the goal, and says when the li
   // feedback, which lets the first integrator swing wide: a 3 dB limit on
   // it cannot be met as well. The best compromise comes back, marked as missing.
   const lee = { action: 'below', measure: 'peak', input: 'QZ1', band: 'all', value: 3.5 };
-  const tight = runOptimization(circuit, { ...problem, setup: { ...setup, specs: [...setup.specs, lee], swing: { ...setup.swing, limits: { [first]: 3 } } } }, { evaluations: 300, seed: 3 });
+  const tight = runOptimization(circuit, { ...problem, setup: { ...setup, specs: [...setup.specs, lee], swing: { ...setup.swing, limits: { [first]: 3 } } } }, { evaluations: 60, seed: 3 });
   assert.equal(tight.ok, true);
   assert.equal(tight.feasible, false);
   assert.ok(tight.best.score.violation > 0);

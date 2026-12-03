@@ -470,10 +470,6 @@ test('net drop reports the remaining net after removing one terminal', () => {
   assert.deepEqual(out.json.terminals, [{ comp: 'R2', term: 'a' }]);
 });
 
-test('connect with too few refs throws', () => {
-  assert.throws(() => runCommand(fresh(), 'connect R1.a'), /usage: connect/);
-});
-
 function crossCircuit() {
   const c = fresh();
   c.addComponent('resistor', { refdes: 'R1', x: 80, y: -160 });

@@ -1,15 +1,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { analyzeSmallSignalV2, numericLoopGain } from '../src/core/analysis/engine.js';
-import { numericCoefficients, polynomialRoots } from '../src/core/analysis/bode.js';
+import { expressionSymbols, numericCoefficients, polynomialRoots } from '../src/core/analysis/bode.js';
 import { millerOta } from './helpers/miller-ota.js';
 
-// Apart from loop-break.test.js: each Miller OTA loop takes seconds to
-// solve, and a file of its own runs beside the others.
+// The port quantities of the Miller OTA take seconds to solve. A small
+// budget makes them fail fast. The loop gain gets its own solve.
+const PORT_BUDGET = 3000;
+
 test('a loop too large for its symbols is solved at the same numbers wherever it breaks: the design\'s loads stay loads', () => {
   const circuit = millerOta();
   // A budget too small for the symbols: T solved at the sketch's values.
-  const loop = (loopGain) => analyzeSmallSignalV2(circuit, { input: 'VINP', output: 'VOUT', loopGain, ignoreBodyEffect: true, loopGainOperations: 2000 }).loop;
+  const loop = (loopGain) => analyzeSmallSignalV2(circuit, { input: 'VINP', output: 'VOUT', loopGain, ignoreBodyEffect: true, maxOperations: PORT_BUDGET, loopGainOperations: 2000 }).loop;
   const [element, gate] = [loop({ element: 'M5' }), loop({ at: 'M5.g' })];
   for (const result of [element, gate]) {
     assert.equal(result.ok, true, result.error);
@@ -34,4 +36,16 @@ test('a loop too large for its symbols is solved at the same numbers wherever it
   const model = numericLoopGain(circuit, { input: 'VINP', output: 'VOUT', ignoreBodyEffect: true, loopGain: { at: 'M5.g' } });
   assert.equal(model.ok, true, model.error);
   assert.ok(model.outputComponents.has('CL') && !model.outputComponents.has('RM'));
+});
+
+test('a loop open at an input port breaks there though the port is held at AC ground for the gain', () => {
+  // VINN is quiet for VINP -> VOUT; for the loop it is the open input.
+  // Port quantities past their budget leave the loop gain to its own.
+  const report = analyzeSmallSignalV2(millerOta(), { input: 'VINP', output: 'VOUT', acGrounds: ['VINN'], loopGain: { at: 'VOUT to VINN' }, ignoreBodyEffect: true, maxOperations: 200 });
+  assert.equal(report.ok, false);
+  const open = report.loop;
+  assert.equal(open?.ok, true, open?.error);
+  const values = Object.fromEntries([...open.exact.numeratorCoefficients, ...open.exact.denominatorCoefficients].flatMap(({ coefficient }) => [...expressionSymbols(coefficient)]).map((name) => [name, /^r/.test(name) ? 100 : 1]));
+  const dc = (list) => numericCoefficients(list, values)[0];
+  assert.ok(dc(open.exact.numeratorCoefficients) / dc(open.exact.denominatorCoefficients) > 1, 'negative feedback through the inverting input: T(0) > 0');
 });
