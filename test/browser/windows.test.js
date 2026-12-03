@@ -46,12 +46,14 @@ describe('floating windows', { skip: browserSkip() }, () => {
 
   test('the toolbar groups the windows, and More lists them too, even when the toolbar folds them away', async () => {
     const group = await h.evaluate(`[...document.querySelectorAll('.window-cluster > button')].map((b) => b.id)`);
-    assert.deepEqual(group, ['btn-window-beats', 'btn-window-timing', 'btn-analysis', 'btn-window-plots', 'btn-window-reference', 'btn-window-calculator', 'btn-window-notes', 'btn-window-sizing', 'btn-window-history']);
+    assert.deepEqual(group, ['btn-window-beats', 'btn-window-timing', 'btn-analysis', 'btn-window-plots', 'btn-window-sizing', 'btn-window-calculator', 'btn-window-reference', 'btn-window-notes', 'btn-window-history']);
+    // Dividers make three groups: the clock, the analysis tools, the documents.
+    assert.deepEqual(await h.evaluate(`[...document.querySelectorAll('.window-cluster > .toolbar-divider')].map((d) => d.previousElementSibling.id)`), ['btn-window-timing', 'btn-window-calculator']);
     const more = await h.evaluate(`[...document.querySelectorAll('#document-menu [data-proxy-for]')].map((b) => b.dataset.proxyFor)`);
     for (const id of ['btn-analysis', 'btn-window-plots', 'btn-window-reference', 'btn-window-calculator', 'btn-window-notes', 'btn-window-sizing']) assert.ok(more.includes(id), id);
     // Each tool's tooltip is its name and its key.
     const titles = await h.evaluate(`[...document.querySelectorAll('.window-cluster > button')].map((b) => b.title)`);
-    assert.deepEqual(titles, ['Beats (Shift+B)', 'Timing diagram (Shift+K)', 'Analysis (Shift+S)', 'Plots (Shift+W)', 'Reference windows (Shift+V)', 'Calculator (Shift+E)', 'Notes (Shift+N)', 'Sizing (Shift+Z)', 'History (Shift+Y)']);
+    assert.deepEqual(titles, ['Beats (Shift+B)', 'Timing diagram (Shift+K)', 'Analysis (Shift+S)', 'Plots (Shift+W)', 'Sizing (Shift+Z)', 'Calculator (Shift+E)', 'Reference windows (Shift+V)', 'Notes (Shift+N)', 'History (Shift+Y)']);
     // Plots and History open from the toolbar and from their keys, and the
     // button shows the window open.
     for (const [id, key, selector] of [['btn-window-plots', 'W', '.plots-window'], ['btn-window-history', 'Y', '.history-window']]) {

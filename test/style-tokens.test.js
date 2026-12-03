@@ -59,3 +59,20 @@ test('a menu entrance never fades the glass or what holds it: the frame and blur
   assert.match(css, /\.component-context-menu \.context-submenu\.context-submenu-scroll \{\s*animation: menu-in /);
   assert.match(css, /> :not\(\.context-menu-group, \.context-submenu\) \{\s*animation: menu-item-in var\(--motion-fast\) var\(--ease-out\) backwards;\s*\}/);
 });
+
+test('spacing comes from the scale: no gap, padding, or margin of 2 to 24 px written out', () => {
+  const own = css.split('\n')
+    .map((line, i) => ({ line: line.trim(), at: i + 1 }))
+    .filter(({ line }) => !line.startsWith('--') && !line.startsWith('/*') && !line.startsWith('*'))
+    .filter(({ line }) => [...line.matchAll(/(?<![\w-])(?:(?:row-|column-)?gap|padding(?:-[a-z]+)*|margin(?:-[a-z]+)*)\s*:\s*([^;{}]+)/g)]
+      .some((m) => [...m[1].matchAll(/(?<![-\w.])(\d+)px\b/g)].some(([, n]) => Number(n) >= 2 && Number(n) <= 24)));
+  assert.deepEqual(own, []);
+});
+
+test('a signal color over a surface is one of its three strengths, not a percentage of its own', () => {
+  const own = css.split('\n')
+    .map((line, i) => ({ line: line.trim(), at: i + 1 }))
+    .filter(({ line }) => !line.startsWith('--'))
+    .filter(({ line }) => [...line.matchAll(/color-mix\(in srgb, var\(--(accent|danger|warn)\) (\d+)%, transparent\)/g)].some(([, , n]) => Number(n) <= 55));
+  assert.deepEqual(own, []);
+});

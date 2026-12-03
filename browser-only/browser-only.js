@@ -57747,13 +57747,22 @@ __exports.ALIGN_SOURCE_HINT = ALIGN_SOURCE_HINT;
 
 __modules["src/web/analysis-busy.js"] = function (__require, __exports) {
 __exports.deriving = deriving;
+__exports.deriveRunning = deriveRunning;
+__exports.deriveInThread = deriveInThread;
+__exports.stopDerive = stopDerive;
 let afterPaint, busyIndicator; __bind(() => { ({ afterPaint, busyIndicator } = __require("src/web/busy-indicator.js")); });
+let startWorker; __bind(() => { ({ startWorker } = __require("src/web/worker-thread.js")); });
 /**
  * The analysis window's busy dots (busy-indicator.js), beside its title
  * when a Derive runs, whichever mode's: `deriving(work)` shows them, runs
  * `work` after they are on screen, and leaves them up a moment past a quick
  * one, so a Derive reads as one even when it is fast.
+ *
+ * `deriveInThread(circuit, form)` derives the small-signal report in a
+ * worker thread (optimize-worker.js). The page stays responsive, and
+ * `stopDerive()` stops the solve. Where no worker starts, it derives here.
  */
+
 
 
 
@@ -57762,20 +57771,77 @@ const SHOWN_AT_LEAST = 250; // ms
 const busy = busyIndicator({ label: 'Deriving' });
 let pending = 0;
 
-/** Run a Derive's `work` with the dots shown. */
-function deriving(work) {
+function showDots() {
   if (!busy.el.isConnected) document.getElementById('analysis-dialog-title')?.after(busy.el);
   const run = ++pending;
   busy.set('derive', true);
   const shown = performance.now();
+  // A newer Derive keeps them up until it is done.
+  return () => setTimeout(() => { if (run === pending) busy.set('derive', false); }, Math.max(0, SHOWN_AT_LEAST - (performance.now() - shown)));
+}
+
+/** Run a Derive's `work` with the dots shown. */
+function deriving(work) {
+  const hide = showDots();
   afterPaint(() => {
     try {
       work();
     } finally {
-      // A newer Derive keeps them up until it is done.
-      setTimeout(() => { if (run === pending) busy.set('derive', false); }, Math.max(0, SHOWN_AT_LEAST - (performance.now() - shown)));
+      hide();
     }
   });
+}
+
+let thread = null;
+let threadJob = null;
+let nextJob = 0;
+
+/** A derive runs in the worker thread now. */
+function deriveRunning() {
+  return !!threadJob;
+}
+
+/**
+ * Derive in the worker thread, with the dots shown. Resolves to
+ * `{ report }`, `{ error }`, `{ here: true }` when the page must derive it
+ * itself, or `{ stopped: true }` after `stopDerive()`.
+ */
+function deriveInThread(circuitJson, form) {
+  stopDerive();
+  thread ||= startWorker();
+  if (!thread) return Promise.resolve({ here: true });
+  const hide = showDots();
+  const id = ++nextJob;
+  return new Promise((resolve) => {
+    const finish = (result) => {
+      if (threadJob?.id !== id) return;
+      threadJob = null;
+      thread?.removeEventListener('message', onMessage);
+      thread?.removeEventListener('error', onError);
+      hide();
+      resolve(result);
+    };
+    const onMessage = ({ data }) => {
+      if (data?.type !== 'derived' || data.id !== id) return;
+      finish(data.here ? { here: true } : data.error ? { error: data.error } : { report: data.report });
+    };
+    const onError = () => finish({ here: true });
+    threadJob = { id, finish };
+    thread.addEventListener('message', onMessage);
+    thread.addEventListener('error', onError);
+    thread.postMessage({ type: 'derive', id, circuit: circuitJson, form });
+  });
+}
+
+/** Stop the derive that runs: the thread ends, and a new one starts for
+ *  the next Derive. Returns false when no derive runs. */
+function stopDerive() {
+  if (!threadJob) return false;
+  const { finish } = threadJob;
+  thread?.terminate();
+  thread = null;
+  finish({ stopped: true });
+  return true;
 }
 
 };
@@ -57787,10 +57853,13 @@ __exports.analysisFormStorageKey = analysisFormStorageKey;
 __exports.pruneAnalysisNetValues = pruneAnalysisNetValues;
 __exports.pruneAnalysisDeviceRegions = pruneAnalysisDeviceRegions;
 __exports.formatAnalysisDeviceRegions = formatAnalysisDeviceRegions;
+__exports.analysisNetOrder = analysisNetOrder;
 __exports.analysisFormDefaults = analysisFormDefaults;
 __exports.restoredAnalysisInput = restoredAnalysisInput;
 let parseLabelRuns; __bind(() => { ({ parseLabelRuns } = __require("src/core/model.js")); });
 let nameList; __bind(() => { ({ nameList } = __require("src/core/bus.js")); });
+let plainTexText; __bind(() => { ({ plainTexText } = __require("src/core/tex-markup.js")); });
+let naturalCompare; __bind(() => { ({ naturalCompare } = __require("src/web/toolbar.js")); });
 /**
  * Pure helpers for the small-signal analysis form.
  *
@@ -57798,6 +57867,8 @@ let nameList; __bind(() => { ({ nameList } = __require("src/core/bus.js")); });
  * Keep its persistence scoped to the visible document and keep references
  * conservative when a schematic has been edited after the last analysis.
  */
+
+
 
 
 
@@ -57878,6 +57949,19 @@ function formatAnalysisDeviceRegions(value = {}) {
   return Object.keys(value).sort().map((refdes) => `${refdes}=triode`).join(' ');
 }
 
+/** The name without a leading V: `V_{BN}` and `VBN` read `BN`. */
+const nameCore = (net) => plainTexText(String(net.name || '')).trim().replace(/^V_?/i, '');
+const biasName = (net) => /^(?:b|bias|ref|cm)/i.test(nameCore(net));
+const inputName = (net) => /^in/i.test(nameCore(net));
+
+/** The order the net selects list: the named nets by name, then the
+ *  unnamed nets by ID. */
+function analysisNetOrder(nets = []) {
+  const named = nets.filter((net) => net.name).sort((a, b) => naturalCompare(plainTexText(a.name), plainTexText(b.name)) || naturalCompare(a.id, b.id));
+  const unnamed = nets.filter((net) => !net.name).sort((a, b) => naturalCompare(a.id, b.id));
+  return [...named, ...unnamed];
+}
+
 function firstMatching(nets, predicate, excludedId = '') {
   return nets.find((net) => net?.id !== excludedId && predicate(net));
 }
@@ -57901,7 +57985,12 @@ function analysisFormDefaults(nets = [], { targetNetId = '', componentInputNetId
   const markedInputs = usable.filter((net) => net.id !== target?.id && net.analysis?.role === 'input');
   const markedInput = markedInputs.find(nonInverting) || markedInputs[0];
   const componentInputIds = new Set(componentInputNetIds);
-  const componentInput = firstMatching(usable, (net) => componentInputIds.has(net.id) && nonInverting(net), target?.id)
+  // A bias or reference port (VBN, VB1, VREF, VCM) is the last choice.
+  const signalPort = (net) => componentInputIds.has(net.id) && !biasName(net);
+  const componentInput = firstMatching(usable, (net) => signalPort(net) && inputName(net) && nonInverting(net), target?.id)
+    || firstMatching(usable, (net) => signalPort(net) && inputName(net), target?.id)
+    || firstMatching(usable, (net) => signalPort(net) && nonInverting(net), target?.id)
+    || firstMatching(usable, signalPort, target?.id)
     || firstMatching(usable, (net) => componentInputIds.has(net.id), target?.id);
   const namedInput = firstMatching(usable, (net) => /^(?:v_?\{?in\}?|input|in)$/i.test(String(net.name || '').trim()), target?.id);
   const firstAlternative = firstMatching(usable, () => true, target?.id);
@@ -57952,7 +58041,7 @@ let installBodeUi, renderBode; __bind(() => { ({ installBodeUi, renderBode } = _
 let analysisOptionDefaults, normalizeAnalysisOptions, readAnalysisFormState; __bind(() => { ({ analysisOptionDefaults, normalizeAnalysisOptions, readAnalysisFormState } = __require("src/core/analysis/options.js")); });
 let smallSignalAnnotationEntries, smallSignalTable; __bind(() => { ({ smallSignalAnnotationEntries, smallSignalTable } = __require("src/core/analysis/annotation-tables.js")); });
 let deriveSmallSignal, smallSignalRequest; __bind(() => { ({ deriveSmallSignal, smallSignalRequest } = __require("src/core/analysis/derive.js")); });
-let analysisFormDefaults, analysisFormStorageKey, restoredAnalysisInput, analysisNetOptionText, sharedNetNames, formatAnalysisDeviceRegions, pruneAnalysisDeviceRegions, pruneAnalysisNetValues; __bind(() => { ({ analysisFormDefaults, analysisFormStorageKey, restoredAnalysisInput, analysisNetOptionText, sharedNetNames, formatAnalysisDeviceRegions, pruneAnalysisDeviceRegions, pruneAnalysisNetValues } = __require("src/web/analysis-state.js")); });
+let analysisFormDefaults, analysisFormStorageKey, analysisNetOrder, restoredAnalysisInput, analysisNetOptionText, sharedNetNames, formatAnalysisDeviceRegions, pruneAnalysisDeviceRegions, pruneAnalysisNetValues; __bind(() => { ({ analysisFormDefaults, analysisFormStorageKey, analysisNetOrder, restoredAnalysisInput, analysisNetOptionText, sharedNetNames, formatAnalysisDeviceRegions, pruneAnalysisDeviceRegions, pruneAnalysisNetValues } = __require("src/web/analysis-state.js")); });
 let installHintFolding; __bind(() => { ({ installHintFolding } = __require("src/web/hints.js")); });
 let canvasEl, analysisButton, analysisDialog, analysisForm, analysisTarget, analysisInput, analysisAcGrounds, analysisDeviceRegions, analysisApproxRo, analysisApproxBody, analysisApproxMiller, analysisParasitics, analysisApproxGmRo, analysisApproxDominantPole, analysisTimeConstants, analysisNameSubexpressions, analysisNoiseThermal, analysisNoiseFlicker, analysisNoiseOutput, analysisNoiseSources, analysisResult, analysisEquation, analysisDetails, analysisNetlistPanel, analysisNetlist, analysisModelPanel, analysisModelEl, analysisCancel, analysisAnnotate; __bind(() => { ({ canvasEl, analysisButton, analysisDialog, analysisForm, analysisTarget, analysisInput, analysisAcGrounds, analysisDeviceRegions, analysisApproxRo, analysisApproxBody, analysisApproxMiller, analysisParasitics, analysisApproxGmRo, analysisApproxDominantPole, analysisTimeConstants, analysisNameSubexpressions, analysisNoiseThermal, analysisNoiseFlicker, analysisNoiseOutput, analysisNoiseSources, analysisResult, analysisEquation, analysisDetails, analysisNetlistPanel, analysisNetlist, analysisModelPanel, analysisModelEl, analysisCancel, analysisAnnotate } = __require("src/web/elements.js")); });
 let logLine, renderStatus; __bind(() => { ({ logLine, renderStatus } = __require("src/web/status-bar-ui.js")); });
@@ -57965,7 +58054,7 @@ let floatingWindow; __bind(() => { ({ floatingWindow } = __require("src/web/floa
 let refreshModelWindow, showModelWindow; __bind(() => { ({ refreshModelWindow, showModelWindow } = __require("src/web/reference-window.js")); });
 let showPlots; __bind(() => { ({ showPlots } = __require("src/web/plots-window.js")); });
 let arriving; __bind(() => { ({ arriving } = __require("src/web/motion.js")); });
-let deriving; __bind(() => { ({ deriving } = __require("src/web/analysis-busy.js")); });
+let deriveInThread, deriving, stopDerive; __bind(() => { ({ deriveInThread, deriving, stopDerive } = __require("src/web/analysis-busy.js")); });
 /**
  * The small-signal analysis dock: its form and remembered settings, running
  * the analysis, the equations, log, netlist, and model tabs, picking a
@@ -58078,7 +58167,8 @@ function fillAnalysisDialog(targetNetId) {
   });
   analysisTarget.replaceChildren();
   const shared = sharedNetNames(nets);
-  for (const net of nets) {
+  const ordered = analysisNetOrder(nets);
+  for (const net of ordered) {
     const option = document.createElement('option');
     option.value = net.id;
     option.textContent = analysisNetOptionText(net, { shared: shared.has(net.name) });
@@ -58088,7 +58178,7 @@ function fillAnalysisDialog(targetNetId) {
 
   if (analysisInput) {
     analysisInput.replaceChildren();
-    for (const net of nets) {
+    for (const net of ordered) {
       const option = document.createElement('option');
       option.value = net.id;
       option.textContent = analysisNetOptionText(net, { shared: shared.has(net.name) });
@@ -58864,6 +58954,7 @@ function isAnalysisDockOpen() {
 
 function closeAnalysisDock() {
   if (!isAnalysisDockOpen()) return;
+  stopDerive();
   setAnalysisPick(null);
   // The equation-to-schematic highlight belongs to the dock: leaving it drawn
   // over the canvas with nothing to explain it is just a stuck selection.
@@ -59116,6 +59207,91 @@ function showDocumentAnalysis() {
   analysisDockRevision = editor.modelRevision;
 }
 
+
+/** The Derive button's label: Stop when a derive runs. */
+function setDeriveBusy(on) {
+  const button = document.getElementById('analysis-submit');
+  if (!button) return;
+  const text = [...button.childNodes].find((node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim());
+  if (text) text.textContent = on ? 'Stop' : 'Derive';
+  button.title = on ? 'Stop the derivation (Enter)' : 'Derive (Enter)';
+  button.classList.toggle('is-busy', on);
+  analysisForm?.setAttribute('aria-busy', String(on));
+}
+
+/** Derive `form` (in the worker thread, where one starts) and show it. */
+async function deriveAndShow(form) {
+  const circuit = editor.circuit;
+  const signature = analysisSignature(circuit);
+  setDeriveBusy(true);
+  let outcome;
+  try {
+    outcome = await deriveInThread(circuit.toJSON(), form);
+  } finally {
+    setDeriveBusy(false);
+  }
+  if (outcome.stopped) {
+    logLine('Stopped the derivation.', 'status');
+    return;
+  }
+  // The circuit changed during the solve: the result is for a circuit that is gone.
+  if (editor.circuit !== circuit || analysisSignature(circuit) !== signature) {
+    logLine('The drawing changed during the derivation. Derive again.', 'status');
+    return;
+  }
+  if (outcome.here) {
+    deriving(() => showDerived(form, deriveHere(form)));
+    return;
+  }
+  showDerived(form, outcome.report || adaptCombinedReport({ ok: false, error: `analysis failed: ${outcome.error}` }));
+}
+
+function deriveHere(form) {
+  try {
+    return deriveSmallSignal(editor.circuit, form);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return adaptCombinedReport({ ok: false, error: `analysis failed: ${message}` });
+  }
+}
+
+/** Show a derived report: the numeric models for the plots, then the
+ *  equations and the log lines. */
+function showDerived(form, report) {
+  // The same request runs the numeric model below.
+  const { request } = smallSignalRequest(editor.circuit, form);
+  // The Bode tab's curves: the same model in numbers, from a copy of the
+  // drawing as it is now (the sliders re-solve it; later edits wait for the
+  // next Analyze, as the equations do). It plots even when the equations
+  // are too large to derive.
+  try {
+    report.numericModel = numericSmallSignal(Circuit.fromJSON(editor.circuit.toJSON()), request);
+  } catch (error) {
+    report.numericModel = { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
+  // A loop gain too large to keep its symbols, which breaks at a terminal or a
+  // net: in numbers too, so its curve follows the sliders.
+  if (report.reports?.loop?.numeric && request.loopGain?.at) {
+    try {
+      report.loopNumericModel = numericLoopGain(Circuit.fromJSON(editor.circuit.toJSON()), request);
+    } catch (error) {
+      report.loopNumericModel = { ok: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  }
+  latestAnalysisReport = report;
+  analysisReportRevision = editor.modelRevision;
+  analysisReportSignature = analysisSignature(editor.circuit);
+  signatureChecked = { revision: null, current: false };
+  const stale = document.getElementById('analysis-stale');
+  if (stale) stale.hidden = true;
+  renderAnalysisResult(report);
+  arriving(analysisEquation);
+  requestAnimationFrame(() => analysisResult?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
+  logLine(report.complete ? 'derived the selected transfer functions and the input and output impedances' : 'some requested analyses are unavailable', report.complete ? 'status' : 'error');
+  for (const { title, result } of report.equationEntries || []) logLine(`${title}: ${result.equation}`, 'status');
+  for (const assumption of report.assumptions || []) logLine(`Assumption: ${assumption}`, 'status');
+}
+
 function installAnalysisUi() {
   onDocumentShown(showDocumentAnalysis);
   installBodeUi();
@@ -59174,6 +59350,8 @@ function installAnalysisUi() {
 
   analysisForm?.addEventListener('submit', (ev) => {
     ev.preventDefault();
+    // When a derive runs, the Derive button is Stop.
+    if (stopDerive()) return;
     const output = analysisTarget?.value;
     const input = analysisInput?.value;
     if (!output || !input) {
@@ -59187,56 +59365,15 @@ function installAnalysisUi() {
     }
     releaseUnlistedGroundMarks(parseAnalysisList(analysisAcGrounds?.value));
     persistAnalysisForm();
-    // The dots beside the title, then the solve.
-    deriving(() => {
-      const form = {
-        input,
-        output,
-        acGrounds: parseAnalysisList(analysisAcGrounds?.value),
-        loopElement: analysisLoopElement?.value.trim(),
-        options: analysisFormOptions(),
-        sketchRatios: editor.circuit.analysisValues?.bode || {},
-      };
-      // The same request runs the numeric model below.
-      const { request } = smallSignalRequest(editor.circuit, form);
-      let report;
-      try {
-        report = deriveSmallSignal(editor.circuit, form);
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        report = adaptCombinedReport({ ok: false, error: `analysis failed: ${message}` });
-      }
-      // The Bode tab's curves: the same model in numbers, from a copy of the
-      // drawing as it is now (the sliders re-solve it; later edits wait for the
-      // next Analyze, as the equations do). It plots even when the equations
-      // are too large to derive.
-      try {
-        report.numericModel = numericSmallSignal(Circuit.fromJSON(editor.circuit.toJSON()), request);
-      } catch (error) {
-        report.numericModel = { ok: false, error: error instanceof Error ? error.message : String(error) };
-      }
-      // A loop gain too large to keep its symbols, which breaks at a terminal or a
-      // net: in numbers too, so its curve follows the sliders.
-      if (report.reports?.loop?.numeric && request.loopGain?.at) {
-        try {
-          report.loopNumericModel = numericLoopGain(Circuit.fromJSON(editor.circuit.toJSON()), request);
-        } catch (error) {
-          report.loopNumericModel = { ok: false, error: error instanceof Error ? error.message : String(error) };
-        }
-      }
-      latestAnalysisReport = report;
-      analysisReportRevision = editor.modelRevision;
-      analysisReportSignature = analysisSignature(editor.circuit);
-      signatureChecked = { revision: null, current: false };
-      const stale = document.getElementById('analysis-stale');
-      if (stale) stale.hidden = true;
-      renderAnalysisResult(report);
-      arriving(analysisEquation);
-      requestAnimationFrame(() => analysisResult?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
-      logLine(report.complete ? 'derived the selected transfer functions and the input and output impedances' : 'some requested analyses are unavailable', report.complete ? 'status' : 'error');
-      for (const { title, result } of report.equationEntries || []) logLine(`${title}: ${result.equation}`, 'status');
-      for (const assumption of report.assumptions || []) logLine(`Assumption: ${assumption}`, 'status');
-    });
+    const form = {
+      input,
+      output,
+      acGrounds: parseAnalysisList(analysisAcGrounds?.value),
+      loopElement: analysisLoopElement?.value.trim(),
+      options: analysisFormOptions(),
+      sketchRatios: editor.circuit.analysisValues?.bode || {},
+    };
+    void deriveAndShow(form);
   });
 
   analysisInput?.addEventListener('change', () => {
@@ -68518,7 +68655,7 @@ function openBeatMenu(index, x, y) {
   const group = document.createElement('div');
   group.className = 'context-menu-group';
   const chip = () => beatListEl.querySelector(`[data-beat-index="${index}"]`);
-  appendContextItem(group, 'Rename…', () => setTimeout(() => { if (chip()) startBeatRename(index, chip()); }, 0), { shortcut: 'dbl-click' });
+  appendContextItem(group, 'Rename…', () => setTimeout(() => { if (chip()) startBeatRename(index, chip()); }, 0), { shortcut: 'Double-click' });
   appendContextItem(group, 'Add beat after', () => { setActiveBeat(index); addBeatHere(); }, { shortcut: '+' });
   appendContextItem(group, 'Move earlier', () => moveBeatBy(index, -1), { disabled: index === 0 });
   appendContextItem(group, 'Move later', () => moveBeatBy(index, 1), { disabled: index === editor.circuit.beats.length - 1 });
@@ -72679,6 +72816,7 @@ __exports.openComponentContextMenu = openComponentContextMenu;
 __exports.selectContextTarget = selectContextTarget;
 __exports.openContextMenuAt = openContextMenuAt;
 __exports.installContextMenu = installContextMenu;
+let platformKeys; __bind(() => { ({ platformKeys } = __require("src/web/key-text.js")); });
 let PLOT_LEGEND_ROLE, isReferenceMarker, isShapeKind; __bind(() => { ({ PLOT_LEGEND_ROLE, isReferenceMarker, isShapeKind } = __require("src/core/model.js")); });
 let arrowheadEnds, defaultArrowhead; __bind(() => { ({ arrowheadEnds, defaultArrowhead } = __require("src/core/line-style.js")); });
 let supplyBarRow; __bind(() => { ({ supplyBarRow } = __require("src/core/supply-bars.js")); });
@@ -72724,6 +72862,7 @@ let noteTip; __bind(() => { ({ noteTip } = __require("src/web/onboarding.js")); 
  * selection, style, switch, signal-flow, and small-signal submenus, and the
  * panel rows' renames it offers.
  */
+
 
 
 
@@ -72923,7 +73062,7 @@ function appendContextItem(parent, label, action, { disabled = false, active = f
   if (shortcut) {
     const hint = document.createElement('kbd');
     hint.className = 'context-item-shortcut';
-    hint.textContent = shortcut;
+    hint.textContent = platformKeys(shortcut);
     item.appendChild(hint);
   }
   item.setAttribute('role', active || mixed ? 'menuitemradio' : 'menuitem');
@@ -73083,7 +73222,7 @@ function appendSwitchPhaseMenu(menu, target) {
     appendContextItem(submenu, 'New phase…', () => setTimeout(() => {
       const label = editor.circuit.labelOf(target.value.refdes);
       if (label) inlineEditLabel(label);
-    }, 0), { shortcut: 'dbl-click label' });
+    }, 0), { shortcut: 'Double-click label' });
   });
 }
 
@@ -73531,12 +73670,22 @@ let menuAbove = null;
 function fitContextMenu() {
   const menu = componentContextMenuEl;
   if (!menu || menu.hidden) return;
-  const rect = menu.getBoundingClientRect();
+  const rect = menuLayoutRect(menu);
   if (rect.bottom > window.innerHeight - 4) {
     const top = menuAbove !== null && menuAbove - rect.height >= 4 ? menuAbove - rect.height : window.innerHeight - 4 - rect.height;
     menu.style.top = `${Math.max(4, top)}px`;
   }
   if (rect.right > window.innerWidth - 4) menu.style.left = `${Math.max(4, window.innerWidth - 4 - rect.width)}px`;
+}
+
+/** The menu's box without its opening animation: the scale-in makes the
+ *  drawn box smaller than the box the menu fills at its end. */
+function menuLayoutRect(menu) {
+  const top = parseFloat(menu.style.top) || 0;
+  const left = parseFloat(menu.style.left) || 0;
+  const height = menu.offsetHeight;
+  const width = menu.offsetWidth;
+  return { top, left, height, width, bottom: top + height, right: left + width };
 }
 
 if (componentContextMenuEl && typeof ResizeObserver === 'function') new ResizeObserver(fitContextMenu).observe(componentContextMenuEl);
@@ -73598,8 +73747,7 @@ function openComponentContextMenu(target, x, y) {
   appendContextSmallSignalMenu(menu, target);
   // No Close item: Escape or a click elsewhere closes the menu, as menus do.
   appendContextDelete(menu);
-  const rect = menu.getBoundingClientRect();
-  if (rect.bottom > window.innerHeight - 4) menu.style.top = `${Math.max(4, window.innerHeight - 4 - rect.height)}px`;
+  fitContextMenu();
   menu.querySelector('button:not(:disabled)')?.focus();
 }
 
@@ -73669,7 +73817,7 @@ function appendContextActions(menu, target) {
     const comp = target.value;
     const renamable = !isReferenceMarker(comp) && comp.type !== 'block' && comp.type !== 'solder';
     if (renamable) {
-      appendContextItem(group, 'Rename…', later(() => renameFromPanel(componentsListEl, `[data-refdes="${CSS.escape(comp.refdes)}"]`, (ref) => startComponentRename(comp, ref))), { shortcut: 'dbl-click' });
+      appendContextItem(group, 'Rename…', later(() => renameFromPanel(componentsListEl, `[data-refdes="${CSS.escape(comp.refdes)}"]`, (ref) => startComponentRename(comp, ref))), { shortcut: 'Double-click' });
     }
     appendContextItem(group, 'Rotate', () => selectedTransform('rotate'), { shortcut: 'r' });
     appendContextItem(group, 'Mirror horizontally', () => selectedTransform('mirror-x'), { shortcut: 'Shift+R' });
@@ -85786,6 +85934,58 @@ function constrainAxis(start, current, enabled = true) {
 
 };
 
+__modules["src/web/key-text.js"] = function (__require, __exports) {
+__exports.platformKeys = platformKeys;
+__exports.localizeKeys = localizeKeys;
+__exports.installKeyText = installKeyText;
+/**
+ * Key names as this computer writes them. The guides and the keymap write
+ * Ctrl/Cmd for both platforms. The key chips and the tooltips show the one
+ * key that this computer has: Ctrl, or Cmd on a Mac.
+ */
+
+const MAC = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform || globalThis.navigator?.userAgent || '');
+
+/** `Ctrl/Cmd+S` reads `Ctrl+S`, or `Cmd+S` on a Mac. */
+function platformKeys(text, mac = MAC) {
+  return String(text ?? '').replace(/Ctrl\/Cmd/g, mac ? 'Cmd' : 'Ctrl');
+}
+
+/** Write the key chips and the tooltips under `root` for this computer. */
+function localizeKeys(root = globalThis.document) {
+  if (!root?.querySelectorAll) return;
+  for (const el of root.querySelectorAll('[title*="Ctrl/Cmd"]')) el.title = platformKeys(el.title);
+  for (const el of root.querySelectorAll('kbd')) if (el.textContent.includes('Ctrl/Cmd')) el.textContent = platformKeys(el.textContent);
+}
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const KEYS_IN = 'Ctrl/Cmd';
+
+function localizeElement(el) {
+  if (el.namespaceURI === SVG_NS) return;
+  if (el.title?.includes(KEYS_IN)) el.title = platformKeys(el.title);
+  if (el.tagName === 'KBD' && el.textContent.includes(KEYS_IN)) el.textContent = platformKeys(el.textContent);
+  localizeKeys(el);
+}
+
+/** Localize the page now, and each tooltip or key chip added later. The
+ *  drawing (SVG) is not read. */
+function installKeyText(doc = globalThis.document) {
+  if (!doc?.documentElement || typeof MutationObserver !== 'function') return;
+  localizeKeys(doc);
+  new MutationObserver((records) => {
+    for (const record of records) {
+      if (record.type === 'attributes') {
+        if (record.target.title?.includes(KEYS_IN)) record.target.title = platformKeys(record.target.title);
+        continue;
+      }
+      for (const node of record.addedNodes) if (node.nodeType === 1) localizeElement(node);
+    }
+  }).observe(doc.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['title'] });
+}
+
+};
+
 __modules["src/web/label-editor.js"] = function (__require, __exports) {
 __exports.bindInlineEditorKeys = bindInlineEditorKeys;
 __exports.boxState = boxState;
@@ -87744,7 +87944,8 @@ let buildWireHitIndex, queryWireHitIndex; __bind(() => { ({ buildWireHitIndex, q
 let EDITOR_KEYS, layerActionForKey, layoutAlignKey, naturalCompare; __bind(() => { ({ EDITOR_KEYS, layerActionForKey, layoutAlignKey, naturalCompare } = __require("src/web/toolbar.js")); });
 let alignedAnchorShift, attachedEdgeShift, compatibilityMoveFilter, constrainAxis, isKeyboardSurfaceTarget, isPrimaryPointerEvent, isSelectionModifier, moveAnnotationEndpoint, nearestPoint, resizeRect, shouldForwardCanvasMove, shouldPanTouch, symmetryOperation, worldAndCursorFromClient; __bind(() => { ({ alignedAnchorShift, attachedEdgeShift, compatibilityMoveFilter, constrainAxis, isKeyboardSurfaceTarget, isPrimaryPointerEvent, isSelectionModifier, moveAnnotationEndpoint, nearestPoint, resizeRect, shouldForwardCanvasMove, shouldPanTouch, symmetryOperation, worldAndCursorFromClient } = __require("src/web/interaction.js")); });
 let isPinDragCandidate, signalSpliceRotation, spliceCandidate, upstreamEnd, wheelIntent; __bind(() => { ({ isPinDragCandidate, signalSpliceRotation, spliceCandidate, upstreamEnd, wheelIntent } = __require("src/web/gestures.js")); });
-let LOG_DRAWER_CLOSED; __bind(() => { ({ LOG_DRAWER_CLOSED } = __require("src/web/status-bar.js")); });
+let LOG_DRAWER_CLOSED, netSummary; __bind(() => { ({ LOG_DRAWER_CLOSED, netSummary } = __require("src/web/status-bar.js")); });
+let installKeyText; __bind(() => { ({ installKeyText } = __require("src/web/key-text.js")); });
 let alignmentPlan, componentLayoutItem, distributionPlan, ghostLayoutItem, labelLayoutItem, placementGuides; __bind(() => { ({ alignmentPlan, componentLayoutItem, distributionPlan, ghostLayoutItem, labelLayoutItem, placementGuides } = __require("src/web/layout.js")); });
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
 let canvasEl, cmdInput, statusZoomEl, clearCheckButtonEl, helpDialog, helpSearch, paneEl; __bind(() => { ({ canvasEl, cmdInput, statusZoomEl, clearCheckButtonEl, helpDialog, helpSearch, paneEl } = __require("src/web/elements.js")); });
@@ -87753,7 +87954,7 @@ let noteTip, tutorialTargetRects, syncTutorial, installOnboarding; __bind(() => 
 let ALIGN_SOURCE_HINT, worldPerPixel, alignOverlay, keptAlignSelection, alignMouseDown, installAlignPanel; __bind(() => { ({ ALIGN_SOURCE_HINT, worldPerPixel, alignOverlay, keptAlignSelection, alignMouseDown, installAlignPanel } = __require("src/web/align-tool.js")); });
 let renderHelpSearch, showHelp, installHelp; __bind(() => { ({ renderHelpSearch, showHelp, installHelp } = __require("src/web/help.js")); });
 let openRadialMenu, highlightRadial, closeRadialMenu, finishRadialMenu; __bind(() => { ({ openRadialMenu, highlightRadial, closeRadialMenu, finishRadialMenu } = __require("src/web/radial-menu.js")); });
-let logLine, hintLine, applyLogDrawerEvent, openCommandLine, logCommand, announce, noteActionPrevented, renderStatus, installStatusBar; __bind(() => { ({ logLine, hintLine, applyLogDrawerEvent, openCommandLine, logCommand, announce, noteActionPrevented, renderStatus, installStatusBar } = __require("src/web/status-bar-ui.js")); });
+let logLine, hintLine, clearHint, applyLogDrawerEvent, openCommandLine, logCommand, announce, noteActionPrevented, renderStatus, installStatusBar; __bind(() => { ({ logLine, hintLine, clearHint, applyLogDrawerEvent, openCommandLine, logCommand, announce, noteActionPrevented, renderStatus, installStatusBar } = __require("src/web/status-bar-ui.js")); });
 let resetCheckState, clearCheckReport, clearDiagnosticFocus, renderCheckSummary, runCheck, installDesignCheckUi; __bind(() => { ({ resetCheckState, clearCheckReport, clearDiagnosticFocus, renderCheckSummary, runCheck, installDesignCheckUi } = __require("src/web/design-check-ui.js")); });
 let partialVertexPicks, selectAllNetIds; __bind(() => { ({ partialVertexPicks, selectAllNetIds } = __require("src/core/selection.js")); });
 let paneSize, viewFromCenter, resizeView, syncViewToPane, minViewW, maxViewW, followCursor, cancelViewAnimation, finishViewAnimation, holdViewMoving, fitView, fitSelection, zoomToPercent, refitIfFitted, applyCanvasViewport, clientToWorld, worldToClient, worldRect, rectContained, zoomToWorldRect, PAN_MARGIN, frameLike, paintMarginNow, paintedFrame, placeLayer, setPaintMargin, slideLayers; __bind(() => { ({ paneSize, viewFromCenter, resizeView, syncViewToPane, minViewW, maxViewW, followCursor, cancelViewAnimation, finishViewAnimation, holdViewMoving, fitView, fitSelection, zoomToPercent, refitIfFitted, applyCanvasViewport, clientToWorld, worldToClient, worldRect, rectContained, zoomToWorldRect, PAN_MARGIN, frameLike, paintMarginNow, paintedFrame, placeLayer, setPaintMargin, slideLayers } = __require("src/web/canvas-view.js")); });
@@ -87820,6 +88021,7 @@ let setHidden; __bind(() => { ({ setHidden } = __require("src/web/dom.js")); });
  *   VISUAL   arrows grow a selection box, Enter commits it (like a marquee).
  *   WIRE     terminal letters pick/complete connections.
  */
+
 
 
 
@@ -88283,6 +88485,7 @@ let viewPane = null;
 
 let logDrawerState = LOG_DRAWER_CLOSED;
 installStatusBar();
+installKeyText();
 
 // ----- history --------------------------------------------------------
 
@@ -91657,7 +91860,7 @@ function connectTwo(src, dst, points, before = snapshot()) {
   // draws itself in (commit-flash.js) with nothing over it.
   setSelection([]);
   selectedNets = new Set();
-  logLine(`net ${net.id}: ${net.terminals.map((t) => `${t.comp}.${t.term}`).join('  ')}; len=${net.length()}`);
+  logLine(netSummary(net));
 }
 
 /** Wire the nets a finished stroke planned, as one undo entry. */
@@ -91688,7 +91891,7 @@ function finishWireStroke(stroke) {
   wire = newWireDraft();
   setSelection([]);
   selectedNets = new Set();
-  for (const net of nets) logLine(`net ${net.id}: ${net.terminals.map((t) => `${t.comp}.${t.term}`).join('  ')}`);
+  for (const net of nets) logLine(netSummary(net));
   for (const link of shorts) logLine(`The stroke did not connect ${link.from.comp}.${link.from.term} and ${link.to.comp}.${link.to.term}, because this connection shorts two nets.`);
 }
 
@@ -95279,7 +95482,10 @@ function runLine(line) {
     output += JSON.stringify(result.json, (key, value) => (typeof value === 'bigint' ? String(value) : value));
   }
 
-  if (output) logLine(output);
+  // A wire command's line is for scripts: the status bar names the net.
+  const net = result?.json;
+  const status = net && net.netId && Array.isArray(net.terminals) ? netSummary(net) : null;
+  if (output) logLine(output, undefined, { status });
 
   if (result && result.mutated) {
     if (trimmed.split(/\s+/)[0].toLowerCase() === 'clear') resetCheckState();
@@ -95803,6 +96009,7 @@ window.addEventListener('keydown', (ev) => {
       return;
     }
   }
+  if (ev.key === 'Escape') clearHint();
   if (ev.key === 'Escape' && logDrawerState.open) applyLogDrawerEvent({ type: 'dismiss' });
   if (analysisPick && ev.key === 'Escape') {
     ev.preventDefault();
@@ -99113,6 +99320,7 @@ __modules["src/web/optimize-worker.js"] = function (__require, __exports) {
 let Circuit; __bind(() => { ({ Circuit } = __require("src/core/model.js")); });
 let prepareObjective, scoreRequest; __bind(() => { ({ prepareObjective, scoreRequest } = __require("src/core/analysis/optimize.js")); });
 let simulatedMeasures, simulatedSpectrum; __bind(() => { ({ simulatedMeasures, simulatedSpectrum } = __require("src/core/analysis/spectrum-run.js")); });
+let deriveSmallSignal; __bind(() => { ({ deriveSmallSignal } = __require("src/core/analysis/derive.js")); });
 /**
  * A worker thread for the coefficient optimizer (optimize-ui.js) and the
  * simulated spectrum (signal-flow-ui.js), so the editor stays responsive
@@ -99121,8 +99329,10 @@ let simulatedMeasures, simulatedSpectrum; __bind(() => { ({ simulatedMeasures, s
  * batch of coefficient numbers it is sent (the quick test, or the long one
  * for `{ verify }`). For `spectrum` it simulates the diagram after and takes
  * its output's spectrum, and `measures` measures one point of a sweep
- * (core/analysis/spectrum-run.js).
+ * (core/analysis/spectrum-run.js). For `derive` it derives the small-signal
+ * report (core/analysis/derive.js) for the analysis window.
  */
+
 
 
 
@@ -99150,6 +99360,22 @@ self.addEventListener('message', ({ data }) => {
     self.postMessage({ type: 'scores', id: data.id, scores });
   } else if (data.type === 'spectrum') {
     self.postMessage({ type: 'spectrum', id: data.id, ...simulatedSpectrum(data) });
+  } else if (data.type === 'derive') {
+    let report;
+    try {
+      report = deriveSmallSignal(Circuit.fromJSON(data.circuit), data.form);
+    } catch (error) {
+      self.postMessage({ type: 'derived', id: data.id, error: error.message });
+      return;
+    }
+    // The solve's arithmetic (functions) stays here: the window does not read it.
+    if (report.details?.pipeline?.system) delete report.details.pipeline.system.ops;
+    try {
+      self.postMessage({ type: 'derived', id: data.id, report });
+    } catch {
+      // A report that cannot be copied: the page derives it again itself.
+      self.postMessage({ type: 'derived', id: data.id, here: true });
+    }
   } else if (data.type === 'measures') {
     self.postMessage({ type: 'measures', id: data.id, index: data.index, ...simulatedMeasures(data) });
   }
@@ -102919,7 +103145,7 @@ __exports.sidePanelVisible = sidePanelVisible;
 __exports.setSidePanelVisible = setSidePanelVisible;
 __exports.toggleSidePanel = toggleSidePanel;
 __exports.installSidePanel = installSidePanel;
-let INTERFACE_PIN_TYPES, componentLabelText, isReferenceMarker, componentNameIdentity, parseLabelRuns, applyMarkup; __bind(() => { ({ INTERFACE_PIN_TYPES, componentLabelText, isReferenceMarker, componentNameIdentity, parseLabelRuns, applyMarkup } = __require("src/core/model.js")); });
+let INTERFACE_PIN_TYPES, REFERENCE_MARKER_TYPES, componentLabelText, isReferenceMarker, componentNameIdentity, parseLabelRuns, applyMarkup; __bind(() => { ({ INTERFACE_PIN_TYPES, REFERENCE_MARKER_TYPES, componentLabelText, isReferenceMarker, componentNameIdentity, parseLabelRuns, applyMarkup } = __require("src/core/model.js")); });
 let isTexSource, switchPhase; __bind(() => { ({ isTexSource, switchPhase } = __require("src/core/beats.js")); });
 let resolveColor; __bind(() => { ({ resolveColor } = __require("src/core/style.js")); });
 let texToLabelMarkup; __bind(() => { ({ texToLabelMarkup } = __require("src/core/render.js")); });
@@ -103026,6 +103252,11 @@ function bindListboxRowKeys(listEl, row) {
   });
 }
 
+/** A rail marker, a port, or a solder dot: a connection, not a part. */
+function isConnectorSymbol(comp) {
+  return REFERENCE_MARKER_TYPES.includes(comp.type) || INTERFACE_PIN_TYPES.has(comp.type) || comp.type === 'solder';
+}
+
 function renderComponents() {
   componentsListEl.innerHTML = '';
   componentsListEl.setAttribute('role', 'listbox');
@@ -103033,7 +103264,11 @@ function renderComponents() {
   componentsListEl.setAttribute('aria-multiselectable', 'true');
   const allComps = componentPaletteItems(sortedComps())
     .filter((comp) => !isTransientCopyGhostRef(comp.refdes));
-  const comps = allComps.filter((comp) => panelFilterMatches(componentDisplayName(comp), comp.refdes, comp.type));
+  const matches = allComps.filter((comp) => panelFilterMatches(componentDisplayName(comp), comp.refdes, comp.type));
+  // The rails and ports come after the parts, under their own heading.
+  const parts = matches.filter((comp) => !isConnectorSymbol(comp));
+  const connectors = matches.filter(isConnectorSymbol);
+  const comps = [...parts, ...connectors];
   setPanelCount('components-count', comps.length, allComps.length);
   if (comps.length === 0) {
     componentsListEl.innerHTML = `<div class="no-items">${allComps.length ? 'No matching components' : 'No components'}</div>`;
@@ -103041,6 +103276,13 @@ function renderComponents() {
   }
   const primaryRef = editor.selected && editor.multi.has(editor.selected) ? editor.selected : [...editor.multi][0];
   for (const comp of comps) {
+    if (comp === connectors[0] && parts.length) {
+      const heading = document.createElement('div');
+      heading.className = 'list-subhead';
+      heading.setAttribute('role', 'presentation');
+      heading.textContent = 'Rails and ports';
+      componentsListEl.appendChild(heading);
+    }
     const row = document.createElement('div');
     row.className = 'row' + (editor.multi.has(comp.refdes) ? ' selected' : '');
     row.dataset.ref = comp.refdes;
@@ -107115,6 +107357,7 @@ function opensOnAtlas({ openPath = '', documents = [], browserOnly = false }) {
 __modules["src/web/status-bar-ui.js"] = function (__require, __exports) {
 __exports.logLine = logLine;
 __exports.hintLine = hintLine;
+__exports.clearHint = clearHint;
 __exports.applyLogDrawerEvent = applyLogDrawerEvent;
 __exports.openCommandLine = openCommandLine;
 __exports.logCommand = logCommand;
@@ -107155,8 +107398,19 @@ let logHoverTimer = 0;
 
 let pointerInConsole = false;
 
+/** The message chip shows a hint (hintLine), not a log line. */
+let hintShown = false;
+/** The hint was on screen at an earlier status sync: it is older than a
+ *  mode change found now. */
+let hintSynced = false;
+/** The mode at the last status sync: a new mode clears an older hint. */
+let lastModeKey = '';
+const MESSAGE_TITLE = statusMessageEl?.title || '';
+
 function setStatusMessage(text, cls, full = text) {
   if (!statusMessageEl) return;
+  hintShown = cls === 'hint';
+  hintSynced = false;
   const lines = String(text).split('\n');
   statusMessageEl.textContent = lines.length > 1 ? `${lines[0]} …` : lines[0];
   statusMessageEl.dataset.kind = cls || 'info';
@@ -107183,6 +107437,16 @@ function logLine(text, cls, { peek = true, status = null } = {}) {
 /** Transient guidance: shown in the message chip, never appended to the log. */
 function hintLine(text) {
   setStatusMessage(text, 'hint');
+}
+
+/** Escape or a new mode: the hint goes. A log line stays. */
+function clearHint() {
+  if (!hintShown || !statusMessageEl) return;
+  hintShown = false;
+  statusMessageEl.textContent = '';
+  statusMessageEl.title = MESSAGE_TITLE;
+  statusMessageEl.dataset.kind = 'info';
+  statusMessageEl.classList.remove('fresh');
 }
 
 function applyLogDrawerEvent(event) {
@@ -107284,6 +107548,9 @@ function renderStatus() {
   setText(statusEl, fields.hint);
   renderKeyHints(!fields.hint);
   const modeClass = `${interaction.key}${editor.wire ? ' wire' : editor.mode === 'insert' ? ' insert' : ''}`;
+  if (modeClass !== lastModeKey && hintSynced) clearHint();
+  lastModeKey = modeClass;
+  hintSynced = hintShown;
   setClassName(statusEl, `status ${modeClass}`);
   setText(statusModeEl, fields.mode);
   setClassName(statusModeEl, `status-mode ${modeClass}`);
@@ -107357,6 +107624,7 @@ function installStatusBar() {
 };
 
 __modules["src/web/status-bar.js"] = function (__require, __exports) {
+__exports.netSummary = netSummary;
 __exports.labelSummary = labelSummary;
 __exports.logDrawerTransition = logDrawerTransition;
 __exports.zoomPercent = zoomPercent;
@@ -107374,6 +107642,14 @@ let plainTexText; __bind(() => { ({ plainTexText } = __require("src/core/render.
  */
 
 
+
+/** A net as the status bar names it: its name as plain text (or its ID
+ *  when it has no name) and its pins. `id` or `netId` give the ID. */
+function netSummary({ id, netId, name, terminals = [] }) {
+  const title = name ? plainTexText(name) : `Net ${id ?? netId}`;
+  const pins = terminals.map((t) => `${t.comp}.${t.term}`).join(', ');
+  return pins ? `${title}: ${pins}` : title;
+}
 
 /** The longest label text the selection chip shows before it ellipsizes. */
 const LABEL_SUMMARY_CHARS = 32;

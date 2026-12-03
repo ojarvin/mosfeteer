@@ -4,6 +4,7 @@
  * panel rows' renames it offers.
  */
 
+import { platformKeys } from './key-text.js';
 import { PLOT_LEGEND_ROLE, isReferenceMarker, isShapeKind } from '../core/model.js';
 import { arrowheadEnds, defaultArrowhead } from '../core/line-style.js';
 import { supplyBarRow } from '../core/supply-bars.js';
@@ -202,7 +203,7 @@ export function appendContextItem(parent, label, action, { disabled = false, act
   if (shortcut) {
     const hint = document.createElement('kbd');
     hint.className = 'context-item-shortcut';
-    hint.textContent = shortcut;
+    hint.textContent = platformKeys(shortcut);
     item.appendChild(hint);
   }
   item.setAttribute('role', active || mixed ? 'menuitemradio' : 'menuitem');
@@ -362,7 +363,7 @@ function appendSwitchPhaseMenu(menu, target) {
     appendContextItem(submenu, 'New phase…', () => setTimeout(() => {
       const label = editor.circuit.labelOf(target.value.refdes);
       if (label) inlineEditLabel(label);
-    }, 0), { shortcut: 'dbl-click label' });
+    }, 0), { shortcut: 'Double-click label' });
   });
 }
 
@@ -810,12 +811,22 @@ let menuAbove = null;
 function fitContextMenu() {
   const menu = componentContextMenuEl;
   if (!menu || menu.hidden) return;
-  const rect = menu.getBoundingClientRect();
+  const rect = menuLayoutRect(menu);
   if (rect.bottom > window.innerHeight - 4) {
     const top = menuAbove !== null && menuAbove - rect.height >= 4 ? menuAbove - rect.height : window.innerHeight - 4 - rect.height;
     menu.style.top = `${Math.max(4, top)}px`;
   }
   if (rect.right > window.innerWidth - 4) menu.style.left = `${Math.max(4, window.innerWidth - 4 - rect.width)}px`;
+}
+
+/** The menu's box without its opening animation: the scale-in makes the
+ *  drawn box smaller than the box the menu fills at its end. */
+function menuLayoutRect(menu) {
+  const top = parseFloat(menu.style.top) || 0;
+  const left = parseFloat(menu.style.left) || 0;
+  const height = menu.offsetHeight;
+  const width = menu.offsetWidth;
+  return { top, left, height, width, bottom: top + height, right: left + width };
 }
 
 if (componentContextMenuEl && typeof ResizeObserver === 'function') new ResizeObserver(fitContextMenu).observe(componentContextMenuEl);
@@ -877,8 +888,7 @@ export function openComponentContextMenu(target, x, y) {
   appendContextSmallSignalMenu(menu, target);
   // No Close item: Escape or a click elsewhere closes the menu, as menus do.
   appendContextDelete(menu);
-  const rect = menu.getBoundingClientRect();
-  if (rect.bottom > window.innerHeight - 4) menu.style.top = `${Math.max(4, window.innerHeight - 4 - rect.height)}px`;
+  fitContextMenu();
   menu.querySelector('button:not(:disabled)')?.focus();
 }
 
@@ -948,7 +958,7 @@ function appendContextActions(menu, target) {
     const comp = target.value;
     const renamable = !isReferenceMarker(comp) && comp.type !== 'block' && comp.type !== 'solder';
     if (renamable) {
-      appendContextItem(group, 'Rename…', later(() => renameFromPanel(componentsListEl, `[data-refdes="${CSS.escape(comp.refdes)}"]`, (ref) => startComponentRename(comp, ref))), { shortcut: 'dbl-click' });
+      appendContextItem(group, 'Rename…', later(() => renameFromPanel(componentsListEl, `[data-refdes="${CSS.escape(comp.refdes)}"]`, (ref) => startComponentRename(comp, ref))), { shortcut: 'Double-click' });
     }
     appendContextItem(group, 'Rotate', () => selectedTransform('rotate'), { shortcut: 'r' });
     appendContextItem(group, 'Mirror horizontally', () => selectedTransform('mirror-x'), { shortcut: 'Shift+R' });

@@ -35,6 +35,38 @@ describe('editor chrome', { skip: browserSkip() }, () => {
     await h.key('Escape');
   });
 
+  test('a context menu opened low in the window moves up to fit, and its keys read one way', async () => {
+    await h.open('amplifier');
+    // Opened near the bottom: the menu is taller than the room under it.
+    await h.evaluate(`Promise.all([${h.module('context-menu.js')}, ${h.module('editor-state.js')}]).then(([menu, { editor }]) => { const comp = [...editor.circuit.components.values()].find((c) => c.type === 'nmos'); menu.openComponentContextMenu({ kind: 'component', value: comp }, 300, innerHeight - 60); })`);
+    await h.until(`!document.querySelector('.component-context-menu').hidden`);
+    await h.runTimers(1000);
+    const box = await h.evaluate(`(() => { const m = document.querySelector('.component-context-menu'); return { top: parseFloat(m.style.top), height: m.offsetHeight, room: innerHeight }; })()`);
+    assert.ok(box.top + box.height <= box.room - 4, JSON.stringify(box));
+    const keys = await h.evaluate(`[...document.querySelectorAll('.component-context-menu kbd')].map((k) => k.textContent)`);
+    assert.ok(keys.includes('Double-click') && keys.includes('Ctrl+R'), keys.join('|'));
+    assert.ok(!keys.some((key) => /dbl|Ctrl\/Cmd/.test(key)), keys.join('|'));
+    await h.key('Escape');
+  });
+
+  test('the components list puts the rails and ports after the parts, under their own heading', async () => {
+    await h.open('amplifier');
+    const list = await h.evaluate(`[...document.getElementById('components-list').children].map((n) => n.classList.contains('list-subhead') ? '|' + n.textContent : n.dataset.type)`);
+    const at = list.indexOf('|Rails and ports');
+    assert.ok(at > 0, list.join(','));
+    assert.ok(list.slice(0, at).every((type) => !['ground', 'supply', 'input', 'output'].includes(type)), list.join(','));
+    assert.ok(list.slice(at + 1).every((type) => ['ground', 'supply', 'vcm', 'input', 'output', 'inputoutput', 'port', 'solder'].includes(type)), list.join(','));
+  });
+
+  test('a hint goes at Escape: the switch key with no switch selected says how, then Escape clears it', async () => {
+    await h.open('amplifier');
+    await h.key('Escape');
+    await h.key('s');
+    await h.until(`document.getElementById('status-message').textContent.startsWith('SWITCH:')`);
+    await h.key('Escape');
+    await h.until(`document.getElementById('status-message').textContent === ''`);
+  });
+
   test('a menu entrance plays and lets go, so the glass behind its items blurs the drawing', async () => {
     await h.open('amplifier');
     await h.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
@@ -388,7 +420,9 @@ describe('editor chrome', { skip: browserSkip() }, () => {
     const titled = await h.evaluate(`[...document.querySelectorAll('#document-menu button')].filter((b) => b.textContent.trim() && b.title && !['The file stays on disk'].includes(b.title)).map((b) => b.textContent.trim())`);
     assert.deepEqual(titled, []);
     const open = await h.evaluate(`document.getElementById('btn-open-file').querySelector('kbd')?.textContent`);
-    assert.equal(open, 'Ctrl/Cmd+O');
+    // A key chip shows the one key this computer has (Ctrl here, Cmd on a Mac).
+    assert.equal(open, 'Ctrl+O');
+    assert.deepEqual(await h.evaluate(`[...document.querySelectorAll('[title*="Ctrl/Cmd"], kbd')].filter((el) => /Ctrl\\/Cmd/.test(el.title || el.textContent)).length`), 0);
     // A search field's placeholder fits it; its key is in the title.
     for (const id of ['panel-filter', 'atlas-search']) {
       const field = await h.evaluate(`(() => { const f = document.getElementById(${JSON.stringify(id)}); return { placeholder: f.placeholder, title: f.title }; })()`);

@@ -4,7 +4,7 @@
  * showing or hiding the panel (a drawer on narrow windows).
  */
 
-import { INTERFACE_PIN_TYPES, componentLabelText, isReferenceMarker, componentNameIdentity, parseLabelRuns, applyMarkup } from '../core/model.js';
+import { INTERFACE_PIN_TYPES, REFERENCE_MARKER_TYPES, componentLabelText, isReferenceMarker, componentNameIdentity, parseLabelRuns, applyMarkup } from '../core/model.js';
 import { isTexSource, switchPhase } from '../core/beats.js';
 import { resolveColor } from '../core/style.js';
 import { texToLabelMarkup } from '../core/render.js';
@@ -84,6 +84,11 @@ function bindListboxRowKeys(listEl, row) {
   });
 }
 
+/** A rail marker, a port, or a solder dot: a connection, not a part. */
+function isConnectorSymbol(comp) {
+  return REFERENCE_MARKER_TYPES.includes(comp.type) || INTERFACE_PIN_TYPES.has(comp.type) || comp.type === 'solder';
+}
+
 export function renderComponents() {
   componentsListEl.innerHTML = '';
   componentsListEl.setAttribute('role', 'listbox');
@@ -91,7 +96,11 @@ export function renderComponents() {
   componentsListEl.setAttribute('aria-multiselectable', 'true');
   const allComps = componentPaletteItems(sortedComps())
     .filter((comp) => !isTransientCopyGhostRef(comp.refdes));
-  const comps = allComps.filter((comp) => panelFilterMatches(componentDisplayName(comp), comp.refdes, comp.type));
+  const matches = allComps.filter((comp) => panelFilterMatches(componentDisplayName(comp), comp.refdes, comp.type));
+  // The rails and ports come after the parts, under their own heading.
+  const parts = matches.filter((comp) => !isConnectorSymbol(comp));
+  const connectors = matches.filter(isConnectorSymbol);
+  const comps = [...parts, ...connectors];
   setPanelCount('components-count', comps.length, allComps.length);
   if (comps.length === 0) {
     componentsListEl.innerHTML = `<div class="no-items">${allComps.length ? 'No matching components' : 'No components'}</div>`;
@@ -99,6 +108,13 @@ export function renderComponents() {
   }
   const primaryRef = editor.selected && editor.multi.has(editor.selected) ? editor.selected : [...editor.multi][0];
   for (const comp of comps) {
+    if (comp === connectors[0] && parts.length) {
+      const heading = document.createElement('div');
+      heading.className = 'list-subhead';
+      heading.setAttribute('role', 'presentation');
+      heading.textContent = 'Rails and ports';
+      componentsListEl.appendChild(heading);
+    }
     const row = document.createElement('div');
     row.className = 'row' + (editor.multi.has(comp.refdes) ? ' selected' : '');
     row.dataset.ref = comp.refdes;

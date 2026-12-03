@@ -16,7 +16,12 @@ describe('loop gain where the drawing says', { skip: browserSkip() }, () => {
   const breakAt = (text) => h.evaluate(`(() => { const f = document.getElementById('analysis-loop-element'); f.value = ${JSON.stringify(text)}; f.dispatchEvent(new Event('input', { bubbles: true })); f.dispatchEvent(new Event('change', { bubbles: true })); })()`);
   const rows = () => h.evaluate(`document.getElementById('analysis-equation').textContent`);
   // The button itself: the rows above it re-render as each result lands.
-  const derive = async () => { await h.evaluate(`document.getElementById('analysis-submit').click()`); await h.settle(); };
+  // Derive runs in a worker thread: the form is busy until it is done.
+  const derive = async () => {
+    await h.evaluate(`document.getElementById('analysis-submit').click()`);
+    await h.until(`document.getElementById('analysis-form').getAttribute('aria-busy') !== 'true'`, 60000);
+    await h.settle();
+  };
 
   test('the field offers the opamps, gates, and named nets, and a terminal gives T', async () => {
     await h.open('ota');

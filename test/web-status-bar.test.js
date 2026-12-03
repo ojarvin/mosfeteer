@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { LABEL_SUMMARY_CHARS, LOG_DRAWER_CLOSED, contextKeyHints, labelSummary, logDrawerTransition, statusFields, zoomPercent } from '../src/web/status-bar.js';
+import { LABEL_SUMMARY_CHARS, LOG_DRAWER_CLOSED, contextKeyHints, netSummary, labelSummary, logDrawerTransition, statusFields, zoomPercent } from '../src/web/status-bar.js';
 
 const run = (events, start = LOG_DRAWER_CLOSED) => events.reduce((state, event) => logDrawerTransition(state, event), start);
 
@@ -88,4 +88,11 @@ test('a selected label is summed up in a few plain words, never its whole source
   assert.doesNotMatch(chip, /\\/, 'no TeX left');
   assert.equal(labelSummary({ kind: 'net', text: 'V_{OUT}', more: 2 }), 'net “VOUT” +2');
   assert.equal(labelSummary({ kind: 'annotation', text: 'Assumptions:' }), 'annotation “Assumptions:”');
+});
+
+test('the status bar names a net by its plain name and its pins, with no coordinates', () => {
+  const terminals = [{ comp: 'CL', term: 'b' }, { comp: 'GROUND2', term: 'gnd' }];
+  assert.equal(netSummary({ id: 'N9', name: 'V_{SS}', terminals }), 'VSS: CL.b, GROUND2.gnd');
+  // A command's result gives netId; an unnamed net reads by its ID.
+  assert.equal(netSummary({ netId: 'N3', terminals }), 'Net N3: CL.b, GROUND2.gnd');
 });

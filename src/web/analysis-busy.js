@@ -3,27 +3,89 @@
  * when a Derive runs, whichever mode's: `deriving(work)` shows them, runs
  * `work` after they are on screen, and leaves them up a moment past a quick
  * one, so a Derive reads as one even when it is fast.
+ *
+ * `deriveInThread(circuit, form)` derives the small-signal report in a
+ * worker thread (optimize-worker.js). The page stays responsive, and
+ * `stopDerive()` stops the solve. Where no worker starts, it derives here.
  */
 
 import { afterPaint, busyIndicator } from './busy-indicator.js';
+import { startWorker } from './worker-thread.js';
 
 const SHOWN_AT_LEAST = 250; // ms
 
 const busy = busyIndicator({ label: 'Deriving' });
 let pending = 0;
 
-/** Run a Derive's `work` with the dots shown. */
-export function deriving(work) {
+function showDots() {
   if (!busy.el.isConnected) document.getElementById('analysis-dialog-title')?.after(busy.el);
   const run = ++pending;
   busy.set('derive', true);
   const shown = performance.now();
+  // A newer Derive keeps them up until it is done.
+  return () => setTimeout(() => { if (run === pending) busy.set('derive', false); }, Math.max(0, SHOWN_AT_LEAST - (performance.now() - shown)));
+}
+
+/** Run a Derive's `work` with the dots shown. */
+export function deriving(work) {
+  const hide = showDots();
   afterPaint(() => {
     try {
       work();
     } finally {
-      // A newer Derive keeps them up until it is done.
-      setTimeout(() => { if (run === pending) busy.set('derive', false); }, Math.max(0, SHOWN_AT_LEAST - (performance.now() - shown)));
+      hide();
     }
   });
+}
+
+let thread = null;
+let threadJob = null;
+let nextJob = 0;
+
+/** A derive runs in the worker thread now. */
+export function deriveRunning() {
+  return !!threadJob;
+}
+
+/**
+ * Derive in the worker thread, with the dots shown. Resolves to
+ * `{ report }`, `{ error }`, `{ here: true }` when the page must derive it
+ * itself, or `{ stopped: true }` after `stopDerive()`.
+ */
+export function deriveInThread(circuitJson, form) {
+  stopDerive();
+  thread ||= startWorker();
+  if (!thread) return Promise.resolve({ here: true });
+  const hide = showDots();
+  const id = ++nextJob;
+  return new Promise((resolve) => {
+    const finish = (result) => {
+      if (threadJob?.id !== id) return;
+      threadJob = null;
+      thread?.removeEventListener('message', onMessage);
+      thread?.removeEventListener('error', onError);
+      hide();
+      resolve(result);
+    };
+    const onMessage = ({ data }) => {
+      if (data?.type !== 'derived' || data.id !== id) return;
+      finish(data.here ? { here: true } : data.error ? { error: data.error } : { report: data.report });
+    };
+    const onError = () => finish({ here: true });
+    threadJob = { id, finish };
+    thread.addEventListener('message', onMessage);
+    thread.addEventListener('error', onError);
+    thread.postMessage({ type: 'derive', id, circuit: circuitJson, form });
+  });
+}
+
+/** Stop the derive that runs: the thread ends, and a new one starts for
+ *  the next Derive. Returns false when no derive runs. */
+export function stopDerive() {
+  if (!threadJob) return false;
+  const { finish } = threadJob;
+  thread?.terminate();
+  thread = null;
+  finish({ stopped: true });
+  return true;
 }

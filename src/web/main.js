@@ -45,7 +45,8 @@ import { buildWireHitIndex, queryWireHitIndex } from './wire-index.js';
 import { EDITOR_KEYS, layerActionForKey, layoutAlignKey, naturalCompare } from './toolbar.js';
 import { alignedAnchorShift, attachedEdgeShift, compatibilityMoveFilter, constrainAxis, isKeyboardSurfaceTarget, isPrimaryPointerEvent, isSelectionModifier, moveAnnotationEndpoint, nearestPoint, resizeRect, shouldForwardCanvasMove, shouldPanTouch, symmetryOperation, worldAndCursorFromClient } from './interaction.js';
 import { isPinDragCandidate, signalSpliceRotation, spliceCandidate, upstreamEnd, wheelIntent } from './gestures.js';
-import { LOG_DRAWER_CLOSED } from './status-bar.js';
+import { LOG_DRAWER_CLOSED, netSummary } from './status-bar.js';
+import { installKeyText } from './key-text.js';
 import { alignmentPlan, componentLayoutItem, distributionPlan, ghostLayoutItem, labelLayoutItem, placementGuides } from './layout.js';
 import { editor } from './editor-state.js';
 import {
@@ -62,7 +63,7 @@ import { noteTip, tutorialTargetRects, syncTutorial, installOnboarding } from '.
 import { ALIGN_SOURCE_HINT, worldPerPixel, alignOverlay, keptAlignSelection, alignMouseDown, installAlignPanel } from './align-tool.js';
 import { renderHelpSearch, showHelp, installHelp } from './help.js';
 import { openRadialMenu, highlightRadial, closeRadialMenu, finishRadialMenu } from './radial-menu.js';
-import { logLine, hintLine, applyLogDrawerEvent, openCommandLine, logCommand, announce, noteActionPrevented, renderStatus, installStatusBar } from './status-bar-ui.js';
+import { logLine, hintLine, clearHint, applyLogDrawerEvent, openCommandLine, logCommand, announce, noteActionPrevented, renderStatus, installStatusBar } from './status-bar-ui.js';
 import { resetCheckState, clearCheckReport, clearDiagnosticFocus, renderCheckSummary, runCheck, installDesignCheckUi } from './design-check-ui.js';
 import { partialVertexPicks, selectAllNetIds } from '../core/selection.js';
 import { paneSize, viewFromCenter, resizeView, syncViewToPane, minViewW, maxViewW, followCursor, cancelViewAnimation, finishViewAnimation, holdViewMoving, fitView, fitSelection, zoomToPercent, refitIfFitted, applyCanvasViewport, clientToWorld, worldToClient, worldRect, rectContained, zoomToWorldRect, PAN_MARGIN, frameLike, paintMarginNow, paintedFrame, placeLayer, setPaintMargin, slideLayers } from './canvas-view.js';
@@ -480,6 +481,7 @@ let viewPane = null;
 
 let logDrawerState = LOG_DRAWER_CLOSED;
 installStatusBar();
+installKeyText();
 
 // ----- history --------------------------------------------------------
 
@@ -3854,7 +3856,7 @@ function connectTwo(src, dst, points, before = snapshot()) {
   // draws itself in (commit-flash.js) with nothing over it.
   setSelection([]);
   selectedNets = new Set();
-  logLine(`net ${net.id}: ${net.terminals.map((t) => `${t.comp}.${t.term}`).join('  ')}; len=${net.length()}`);
+  logLine(netSummary(net));
 }
 
 /** Wire the nets a finished stroke planned, as one undo entry. */
@@ -3885,7 +3887,7 @@ function finishWireStroke(stroke) {
   wire = newWireDraft();
   setSelection([]);
   selectedNets = new Set();
-  for (const net of nets) logLine(`net ${net.id}: ${net.terminals.map((t) => `${t.comp}.${t.term}`).join('  ')}`);
+  for (const net of nets) logLine(netSummary(net));
   for (const link of shorts) logLine(`The stroke did not connect ${link.from.comp}.${link.from.term} and ${link.to.comp}.${link.to.term}, because this connection shorts two nets.`);
 }
 
@@ -7476,7 +7478,10 @@ export function runLine(line) {
     output += JSON.stringify(result.json, (key, value) => (typeof value === 'bigint' ? String(value) : value));
   }
 
-  if (output) logLine(output);
+  // A wire command's line is for scripts: the status bar names the net.
+  const net = result?.json;
+  const status = net && net.netId && Array.isArray(net.terminals) ? netSummary(net) : null;
+  if (output) logLine(output, undefined, { status });
 
   if (result && result.mutated) {
     if (trimmed.split(/\s+/)[0].toLowerCase() === 'clear') resetCheckState();
@@ -8000,6 +8005,7 @@ window.addEventListener('keydown', (ev) => {
       return;
     }
   }
+  if (ev.key === 'Escape') clearHint();
   if (ev.key === 'Escape' && logDrawerState.open) applyLogDrawerEvent({ type: 'dismiss' });
   if (analysisPick && ev.key === 'Escape') {
     ev.preventDefault();

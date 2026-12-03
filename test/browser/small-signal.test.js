@@ -57,8 +57,9 @@ describe('small-signal analysis', { skip: browserSkip() }, () => {
   const value = (id) => h.evaluate(`document.getElementById(${JSON.stringify(id)}).value`);
   const checked = (id) => h.evaluate(`document.getElementById(${JSON.stringify(id)}).checked`);
   const select = (id, text) => h.evaluate(`(() => { const s = document.getElementById(${JSON.stringify(id)}); const o = [...s.options].find((o) => o.textContent.startsWith(${JSON.stringify(text)})); s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
-  // Derive works as the click runs; what it draws follows in a frame or two.
-  const derive = async () => { await h.click('#analysis-submit'); await h.settle(); };
+  // Derive runs in a worker thread: the form is busy until it is done.
+  const derived = () => h.until(`document.getElementById('analysis-form').getAttribute('aria-busy') !== 'true'`, 60000);
+  const derive = async () => { await h.click('#analysis-submit'); await derived(); await h.settle(); };
   const status = () => h.evaluate(`[...document.querySelectorAll('#log > *')].map((n) => n.textContent).slice(-3).join(' | ')`);
 
   test('Analyze opens the window with the canonical controls and their defaults', async () => {
@@ -92,6 +93,18 @@ describe('small-signal analysis', { skip: browserSkip() }, () => {
     await h.click('#analysis-tab-netlist');
     assert.match(await h.evaluate(`document.getElementById('analysis-netlist').textContent`), /M1/);
     await h.click('#analysis-tab-equations');
+  });
+
+  test('Derive is Stop while it runs: a second press stops it, and the result stays as it was', async () => {
+    const before = await h.evaluate(`document.getElementById('analysis-equation').textContent`);
+    // Both presses in one task: the solve cannot end between them.
+    const during = await h.evaluate(`(() => { const b = document.getElementById('analysis-submit'); b.click(); const label = b.textContent.trim(); b.click(); return label; })()`);
+    assert.equal(during, 'Stop', await status());
+    await h.until(`document.getElementById('analysis-submit').textContent.trim() === 'Derive' && [...document.querySelectorAll('#log > *')].some((n) => n.textContent === 'Stopped the derivation.')`);
+    assert.equal(await h.evaluate(`document.getElementById('analysis-equation').textContent`), before);
+    // The next Derive starts a new thread and finishes.
+    await derive();
+    await h.until(`document.querySelectorAll('#analysis-equation .analysis-equation-row').length > 0`);
   });
 
   test('annotating writes the equations as a table right of the circuit, its assumptions under a rule; again, it is rewritten in place', async () => {
@@ -310,6 +323,7 @@ describe('small-signal analysis', { skip: browserSkip() }, () => {
     await h.evaluate(`document.getElementById('analysis-options').open = true`);
     if (!await checked('analysis-parasitics')) await h.click('#analysis-parasitics');
     await h.click('#analysis-submit');
+    await derived();
     await h.until(`!document.getElementById('analysis-result').hidden && !document.querySelector('.plots-window')?.hidden`, 60000);
     // The equations are out of reach; the plot is not.
     assert.match(await h.evaluate(`document.getElementById('analysis-equation').textContent`), /budget|too large/i);
@@ -345,12 +359,14 @@ describe('small-signal analysis', { skip: browserSkip() }, () => {
   test('each Derive adds its gain beside the others; the graph shows phase, takes other quantities, and goes on the drawing', async () => {
     // The same quantity again replaces itself; another input is another trace.
     await h.click('#analysis-submit');
+    await derived();
     await h.until(`!document.getElementById('analysis-result').hidden`, 60000);
     assert.equal((await bode()).traces.length, 1);
     await h.evaluate(`document.getElementById('analysis-options').open = true`);
     if (await checked('analysis-parasitics')) await h.click('#analysis-parasitics');
     await pick('analysis-input', 'VINP');
     await h.click('#analysis-submit');
+    await derived();
     await h.until(`${h.module('bode-ui.js')}.then((m) => m.bodeSnapshot().traces.length === 2)`, 60000);
     const [first, second] = (await bode()).traces;
     assert.notEqual(first.color, second.color);
@@ -406,6 +422,7 @@ describe('small-signal analysis', { skip: browserSkip() }, () => {
     await tick('analysis-tf-zm', true);
     await tick('analysis-tf-av', false);
     await h.click('#analysis-submit');
+    await derived();
     await h.until(`${h.module('bode-ui.js')}.then((m) => m.bodeSnapshot().traces[0]?.key === 'transimpedance')`, 60000);
     const pressed = (text) => h.evaluate(`[...document.querySelectorAll('.plots-window .bode-add button')].find((b) => b.textContent.trim() === ${JSON.stringify(text)})?.getAttribute('aria-pressed') ?? null`);
     assert.equal(await pressed('Transimpedance'), 'true');
@@ -423,6 +440,7 @@ describe('small-signal analysis', { skip: browserSkip() }, () => {
 
   test('a value slider dragged stays under the pointer while the plots follow, and the form is not rebuilt', async () => {
     await h.click('#analysis-submit');
+    await derived();
     await h.until(`${h.module('bode-ui.js')}.then((m) => m.bodeSnapshot().traces.length === 1)`, 60000);
     // The plots aside: the analysis window is in reach.
     if (await shown('.plots-window')) await h.key('W', { shiftKey: true });

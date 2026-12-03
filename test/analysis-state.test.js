@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { analysisFormDefaults, analysisFormStorageKey, restoredAnalysisInput, analysisNetOptionText, sharedNetNames, formatAnalysisDeviceRegions, pruneAnalysisDeviceRegions, pruneAnalysisNetValues } from '../src/web/analysis-state.js';
+import { analysisFormDefaults, analysisFormStorageKey, analysisNetOrder, restoredAnalysisInput, analysisNetOptionText, sharedNetNames, formatAnalysisDeviceRegions, pruneAnalysisDeviceRegions, pruneAnalysisNetValues } from '../src/web/analysis-state.js';
 
 const nets = [
   { id: 'N1', name: 'VIN', terminals: [{ comp: 'P1', term: 'p' }], analysis: { role: 'input' } },
@@ -51,6 +51,26 @@ test('analysis defaults prefer output ports and the non-inverting input port ove
   assert.equal(defaults.target, 'N4');
   assert.equal(defaults.input, 'N3');
   assert.equal(analysisFormDefaults(ports.slice(0, 1).concat({ id: 'N9', name: 'Vout', analysis: {} })).target, 'N9');
+});
+
+test('the input defaults to a signal port: a bias or reference port (VBN, VREF, VCM) comes last', () => {
+  const nets = [
+    { id: 'N1', name: 'VBN' },
+    { id: 'N2', name: 'VIN' },
+    { id: 'N3', name: 'VOUT' },
+    { id: 'N4', name: 'V_{REF}' },
+  ];
+  const ports = { componentInputNetIds: ['N1', 'N2', 'N4'], componentOutputNetIds: ['N3'] };
+  assert.equal(analysisFormDefaults(nets, ports).input, 'N2');
+  // A signal port without an input name still wins over the bias.
+  assert.equal(analysisFormDefaults([{ id: 'N1', name: 'VB1' }, { id: 'N2', name: 'SIG' }, { id: 'N3', name: 'VOUT' }], ports).input, 'N2');
+  // With only bias ports, one of them is the input.
+  assert.equal(analysisFormDefaults([{ id: 'N1', name: 'VBN' }, { id: 'N3', name: 'VOUT' }], { componentInputNetIds: ['N1'], componentOutputNetIds: ['N3'] }).input, 'N1');
+});
+
+test('the net selects list the named nets by name, then the unnamed nets by ID', () => {
+  const nets = [{ id: 'N10' }, { id: 'N4', name: 'VOUT' }, { id: 'N3' }, { id: 'N2', name: 'V_{CM}' }, { id: 'N1', name: 'VBN' }];
+  assert.deepEqual(analysisNetOrder(nets).map((net) => net.id), ['N1', 'N2', 'N4', 'N3', 'N10']);
 });
 
 test('analysis node options show net names without label markup', () => {

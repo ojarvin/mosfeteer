@@ -18,7 +18,7 @@ import { installBodeUi, renderBode } from './bode-ui.js';
 import { analysisOptionDefaults, normalizeAnalysisOptions, readAnalysisFormState } from '../core/analysis/options.js';
 import { smallSignalAnnotationEntries, smallSignalTable } from '../core/analysis/annotation-tables.js';
 import { deriveSmallSignal, smallSignalRequest } from '../core/analysis/derive.js';
-import { analysisFormDefaults, analysisFormStorageKey, restoredAnalysisInput, analysisNetOptionText, sharedNetNames, formatAnalysisDeviceRegions, pruneAnalysisDeviceRegions, pruneAnalysisNetValues } from './analysis-state.js';
+import { analysisFormDefaults, analysisFormStorageKey, analysisNetOrder, restoredAnalysisInput, analysisNetOptionText, sharedNetNames, formatAnalysisDeviceRegions, pruneAnalysisDeviceRegions, pruneAnalysisNetValues } from './analysis-state.js';
 import { installHintFolding } from './hints.js';
 import { canvasEl, analysisButton, analysisDialog, analysisForm, analysisTarget, analysisInput, analysisAcGrounds, analysisDeviceRegions, analysisApproxRo, analysisApproxBody, analysisApproxMiller, analysisParasitics, analysisApproxGmRo, analysisApproxDominantPole, analysisTimeConstants, analysisNameSubexpressions, analysisNoiseThermal, analysisNoiseFlicker, analysisNoiseOutput, analysisNoiseSources, analysisResult, analysisEquation, analysisDetails, analysisNetlistPanel, analysisNetlist, analysisModelPanel, analysisModelEl, analysisCancel, analysisAnnotate } from './elements.js';
 import { logLine, renderStatus } from './status-bar-ui.js';
@@ -31,7 +31,7 @@ import { floatingWindow } from './floating-window.js';
 import { refreshModelWindow, showModelWindow } from './reference-window.js';
 import { showPlots } from './plots-window.js';
 import { arriving } from './motion.js';
-import { deriving } from './analysis-busy.js';
+import { deriveInThread, deriving, stopDerive } from './analysis-busy.js';
 
 const analysisTransferInputs = [...document.querySelectorAll('[data-transfer-function]')];
 const analysisLoopElement = document.getElementById('analysis-loop-element');
@@ -110,7 +110,8 @@ function fillAnalysisDialog(targetNetId) {
   });
   analysisTarget.replaceChildren();
   const shared = sharedNetNames(nets);
-  for (const net of nets) {
+  const ordered = analysisNetOrder(nets);
+  for (const net of ordered) {
     const option = document.createElement('option');
     option.value = net.id;
     option.textContent = analysisNetOptionText(net, { shared: shared.has(net.name) });
@@ -120,7 +121,7 @@ function fillAnalysisDialog(targetNetId) {
 
   if (analysisInput) {
     analysisInput.replaceChildren();
-    for (const net of nets) {
+    for (const net of ordered) {
       const option = document.createElement('option');
       option.value = net.id;
       option.textContent = analysisNetOptionText(net, { shared: shared.has(net.name) });
@@ -896,6 +897,7 @@ function isAnalysisDockOpen() {
 
 function closeAnalysisDock() {
   if (!isAnalysisDockOpen()) return;
+  stopDerive();
   setAnalysisPick(null);
   // The equation-to-schematic highlight belongs to the dock: leaving it drawn
   // over the canvas with nothing to explain it is just a stuck selection.
@@ -1148,6 +1150,91 @@ function showDocumentAnalysis() {
   analysisDockRevision = editor.modelRevision;
 }
 
+
+/** The Derive button's label: Stop when a derive runs. */
+function setDeriveBusy(on) {
+  const button = document.getElementById('analysis-submit');
+  if (!button) return;
+  const text = [...button.childNodes].find((node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim());
+  if (text) text.textContent = on ? 'Stop' : 'Derive';
+  button.title = on ? 'Stop the derivation (Enter)' : 'Derive (Enter)';
+  button.classList.toggle('is-busy', on);
+  analysisForm?.setAttribute('aria-busy', String(on));
+}
+
+/** Derive `form` (in the worker thread, where one starts) and show it. */
+async function deriveAndShow(form) {
+  const circuit = editor.circuit;
+  const signature = analysisSignature(circuit);
+  setDeriveBusy(true);
+  let outcome;
+  try {
+    outcome = await deriveInThread(circuit.toJSON(), form);
+  } finally {
+    setDeriveBusy(false);
+  }
+  if (outcome.stopped) {
+    logLine('Stopped the derivation.', 'status');
+    return;
+  }
+  // The circuit changed during the solve: the result is for a circuit that is gone.
+  if (editor.circuit !== circuit || analysisSignature(circuit) !== signature) {
+    logLine('The drawing changed during the derivation. Derive again.', 'status');
+    return;
+  }
+  if (outcome.here) {
+    deriving(() => showDerived(form, deriveHere(form)));
+    return;
+  }
+  showDerived(form, outcome.report || adaptCombinedReport({ ok: false, error: `analysis failed: ${outcome.error}` }));
+}
+
+function deriveHere(form) {
+  try {
+    return deriveSmallSignal(editor.circuit, form);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return adaptCombinedReport({ ok: false, error: `analysis failed: ${message}` });
+  }
+}
+
+/** Show a derived report: the numeric models for the plots, then the
+ *  equations and the log lines. */
+function showDerived(form, report) {
+  // The same request runs the numeric model below.
+  const { request } = smallSignalRequest(editor.circuit, form);
+  // The Bode tab's curves: the same model in numbers, from a copy of the
+  // drawing as it is now (the sliders re-solve it; later edits wait for the
+  // next Analyze, as the equations do). It plots even when the equations
+  // are too large to derive.
+  try {
+    report.numericModel = numericSmallSignal(Circuit.fromJSON(editor.circuit.toJSON()), request);
+  } catch (error) {
+    report.numericModel = { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
+  // A loop gain too large to keep its symbols, which breaks at a terminal or a
+  // net: in numbers too, so its curve follows the sliders.
+  if (report.reports?.loop?.numeric && request.loopGain?.at) {
+    try {
+      report.loopNumericModel = numericLoopGain(Circuit.fromJSON(editor.circuit.toJSON()), request);
+    } catch (error) {
+      report.loopNumericModel = { ok: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  }
+  latestAnalysisReport = report;
+  analysisReportRevision = editor.modelRevision;
+  analysisReportSignature = analysisSignature(editor.circuit);
+  signatureChecked = { revision: null, current: false };
+  const stale = document.getElementById('analysis-stale');
+  if (stale) stale.hidden = true;
+  renderAnalysisResult(report);
+  arriving(analysisEquation);
+  requestAnimationFrame(() => analysisResult?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
+  logLine(report.complete ? 'derived the selected transfer functions and the input and output impedances' : 'some requested analyses are unavailable', report.complete ? 'status' : 'error');
+  for (const { title, result } of report.equationEntries || []) logLine(`${title}: ${result.equation}`, 'status');
+  for (const assumption of report.assumptions || []) logLine(`Assumption: ${assumption}`, 'status');
+}
+
 export function installAnalysisUi() {
   onDocumentShown(showDocumentAnalysis);
   installBodeUi();
@@ -1206,6 +1293,8 @@ export function installAnalysisUi() {
 
   analysisForm?.addEventListener('submit', (ev) => {
     ev.preventDefault();
+    // When a derive runs, the Derive button is Stop.
+    if (stopDerive()) return;
     const output = analysisTarget?.value;
     const input = analysisInput?.value;
     if (!output || !input) {
@@ -1219,56 +1308,15 @@ export function installAnalysisUi() {
     }
     releaseUnlistedGroundMarks(parseAnalysisList(analysisAcGrounds?.value));
     persistAnalysisForm();
-    // The dots beside the title, then the solve.
-    deriving(() => {
-      const form = {
-        input,
-        output,
-        acGrounds: parseAnalysisList(analysisAcGrounds?.value),
-        loopElement: analysisLoopElement?.value.trim(),
-        options: analysisFormOptions(),
-        sketchRatios: editor.circuit.analysisValues?.bode || {},
-      };
-      // The same request runs the numeric model below.
-      const { request } = smallSignalRequest(editor.circuit, form);
-      let report;
-      try {
-        report = deriveSmallSignal(editor.circuit, form);
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        report = adaptCombinedReport({ ok: false, error: `analysis failed: ${message}` });
-      }
-      // The Bode tab's curves: the same model in numbers, from a copy of the
-      // drawing as it is now (the sliders re-solve it; later edits wait for the
-      // next Analyze, as the equations do). It plots even when the equations
-      // are too large to derive.
-      try {
-        report.numericModel = numericSmallSignal(Circuit.fromJSON(editor.circuit.toJSON()), request);
-      } catch (error) {
-        report.numericModel = { ok: false, error: error instanceof Error ? error.message : String(error) };
-      }
-      // A loop gain too large to keep its symbols, which breaks at a terminal or a
-      // net: in numbers too, so its curve follows the sliders.
-      if (report.reports?.loop?.numeric && request.loopGain?.at) {
-        try {
-          report.loopNumericModel = numericLoopGain(Circuit.fromJSON(editor.circuit.toJSON()), request);
-        } catch (error) {
-          report.loopNumericModel = { ok: false, error: error instanceof Error ? error.message : String(error) };
-        }
-      }
-      latestAnalysisReport = report;
-      analysisReportRevision = editor.modelRevision;
-      analysisReportSignature = analysisSignature(editor.circuit);
-      signatureChecked = { revision: null, current: false };
-      const stale = document.getElementById('analysis-stale');
-      if (stale) stale.hidden = true;
-      renderAnalysisResult(report);
-      arriving(analysisEquation);
-      requestAnimationFrame(() => analysisResult?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
-      logLine(report.complete ? 'derived the selected transfer functions and the input and output impedances' : 'some requested analyses are unavailable', report.complete ? 'status' : 'error');
-      for (const { title, result } of report.equationEntries || []) logLine(`${title}: ${result.equation}`, 'status');
-      for (const assumption of report.assumptions || []) logLine(`Assumption: ${assumption}`, 'status');
-    });
+    const form = {
+      input,
+      output,
+      acGrounds: parseAnalysisList(analysisAcGrounds?.value),
+      loopElement: analysisLoopElement?.value.trim(),
+      options: analysisFormOptions(),
+      sketchRatios: editor.circuit.analysisValues?.bode || {},
+    };
+    void deriveAndShow(form);
   });
 
   analysisInput?.addEventListener('change', () => {

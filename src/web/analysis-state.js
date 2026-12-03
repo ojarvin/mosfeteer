@@ -8,6 +8,8 @@
 
 import { parseLabelRuns } from '../core/model.js';
 import { nameList } from '../core/bus.js';
+import { plainTexText } from '../core/tex-markup.js';
+import { naturalCompare } from './toolbar.js';
 
 /** Native <option> text cannot render sub/superscripts, so node choices show
  * the net name without `_{…}`/`^{…}` markup, and then its physical id. */
@@ -85,6 +87,19 @@ export function formatAnalysisDeviceRegions(value = {}) {
   return Object.keys(value).sort().map((refdes) => `${refdes}=triode`).join(' ');
 }
 
+/** The name without a leading V: `V_{BN}` and `VBN` read `BN`. */
+const nameCore = (net) => plainTexText(String(net.name || '')).trim().replace(/^V_?/i, '');
+const biasName = (net) => /^(?:b|bias|ref|cm)/i.test(nameCore(net));
+const inputName = (net) => /^in/i.test(nameCore(net));
+
+/** The order the net selects list: the named nets by name, then the
+ *  unnamed nets by ID. */
+export function analysisNetOrder(nets = []) {
+  const named = nets.filter((net) => net.name).sort((a, b) => naturalCompare(plainTexText(a.name), plainTexText(b.name)) || naturalCompare(a.id, b.id));
+  const unnamed = nets.filter((net) => !net.name).sort((a, b) => naturalCompare(a.id, b.id));
+  return [...named, ...unnamed];
+}
+
 function firstMatching(nets, predicate, excludedId = '') {
   return nets.find((net) => net?.id !== excludedId && predicate(net));
 }
@@ -108,7 +123,12 @@ export function analysisFormDefaults(nets = [], { targetNetId = '', componentInp
   const markedInputs = usable.filter((net) => net.id !== target?.id && net.analysis?.role === 'input');
   const markedInput = markedInputs.find(nonInverting) || markedInputs[0];
   const componentInputIds = new Set(componentInputNetIds);
-  const componentInput = firstMatching(usable, (net) => componentInputIds.has(net.id) && nonInverting(net), target?.id)
+  // A bias or reference port (VBN, VB1, VREF, VCM) is the last choice.
+  const signalPort = (net) => componentInputIds.has(net.id) && !biasName(net);
+  const componentInput = firstMatching(usable, (net) => signalPort(net) && inputName(net) && nonInverting(net), target?.id)
+    || firstMatching(usable, (net) => signalPort(net) && inputName(net), target?.id)
+    || firstMatching(usable, (net) => signalPort(net) && nonInverting(net), target?.id)
+    || firstMatching(usable, signalPort, target?.id)
     || firstMatching(usable, (net) => componentInputIds.has(net.id), target?.id);
   const namedInput = firstMatching(usable, (net) => /^(?:v_?\{?in\}?|input|in)$/i.test(String(net.name || '').trim()), target?.id);
   const firstAlternative = firstMatching(usable, () => true, target?.id);

@@ -21,8 +21,19 @@ let logHoverTimer = 0;
 
 let pointerInConsole = false;
 
+/** The message chip shows a hint (hintLine), not a log line. */
+let hintShown = false;
+/** The hint was on screen at an earlier status sync: it is older than a
+ *  mode change found now. */
+let hintSynced = false;
+/** The mode at the last status sync: a new mode clears an older hint. */
+let lastModeKey = '';
+const MESSAGE_TITLE = statusMessageEl?.title || '';
+
 function setStatusMessage(text, cls, full = text) {
   if (!statusMessageEl) return;
+  hintShown = cls === 'hint';
+  hintSynced = false;
   const lines = String(text).split('\n');
   statusMessageEl.textContent = lines.length > 1 ? `${lines[0]} …` : lines[0];
   statusMessageEl.dataset.kind = cls || 'info';
@@ -49,6 +60,16 @@ export function logLine(text, cls, { peek = true, status = null } = {}) {
 /** Transient guidance: shown in the message chip, never appended to the log. */
 export function hintLine(text) {
   setStatusMessage(text, 'hint');
+}
+
+/** Escape or a new mode: the hint goes. A log line stays. */
+export function clearHint() {
+  if (!hintShown || !statusMessageEl) return;
+  hintShown = false;
+  statusMessageEl.textContent = '';
+  statusMessageEl.title = MESSAGE_TITLE;
+  statusMessageEl.dataset.kind = 'info';
+  statusMessageEl.classList.remove('fresh');
 }
 
 export function applyLogDrawerEvent(event) {
@@ -150,6 +171,9 @@ export function renderStatus() {
   setText(statusEl, fields.hint);
   renderKeyHints(!fields.hint);
   const modeClass = `${interaction.key}${editor.wire ? ' wire' : editor.mode === 'insert' ? ' insert' : ''}`;
+  if (modeClass !== lastModeKey && hintSynced) clearHint();
+  lastModeKey = modeClass;
+  hintSynced = hintShown;
   setClassName(statusEl, `status ${modeClass}`);
   setText(statusModeEl, fields.mode);
   setClassName(statusModeEl, `status-mode ${modeClass}`);

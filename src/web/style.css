@@ -105,12 +105,32 @@
   --radius-lg: 12px;
   --radius-pill: 999px;
   --control-h: 28px;
+  /* One spacing scale for each gap, padding, and margin: --space-N is N
+     times 2 px. A hairline (1px) and a size bound to a control stay as
+     they are. */
+  --space-1: 2px;
+  --space-2: 4px;
+  --space-3: 6px;
+  --space-4: 8px;
+  --space-5: 10px;
+  --space-6: 12px;
+  --space-8: 16px;
+  --space-10: 20px;
+  --space-12: 24px;
   --segment-selected: #ffffff;
   --segment-shadow: 0 1px 2px rgba(0, 0, 0, 0.14), 0 0 0 0.5px rgba(0, 0, 0, 0.06);
   /* A card: one group of settings or one result, on this faint fill. */
   --card-bg: color-mix(in srgb, var(--bg-elevated) 55%, transparent);
-  /* A toggle or chip that is on: accent text on this tint. */
+  /* Three strengths of each signal color over a surface: a tint (a
+     toggle or chip that is on, a soft fill), a mid tone (a hover over a
+     tint, a ring), and a strong one (a drop target, a marked edge). */
   --accent-tint: color-mix(in srgb, var(--accent) 14%, transparent);
+  --accent-mid: color-mix(in srgb, var(--accent) 30%, transparent);
+  --accent-strong: color-mix(in srgb, var(--accent) 55%, transparent);
+  --danger-tint: color-mix(in srgb, var(--danger) 12%, transparent);
+  --danger-mid: color-mix(in srgb, var(--danger) 24%, transparent);
+  --danger-strong: color-mix(in srgb, var(--danger) 50%, transparent);
+  --warn-tint: color-mix(in srgb, var(--warn) 12%, transparent);
   --control-h-sm: 24px;
   /* The on/off switch that ends a checkable menu item. */
   --menu-switch-w: 26px;
@@ -232,7 +252,7 @@ body {
   right: 16px;
   top: 8px;
   z-index: 100;
-  padding: 10px 14px;
+  padding: var(--space-5) var(--space-8);
   --banner: var(--warn);
   background: color-mix(in srgb, var(--banner) 9%, var(--bg-panel));
   border: 1px solid color-mix(in srgb, var(--banner) 40%, var(--bg-panel));
@@ -244,7 +264,7 @@ body {
 
 .boot-banner code {
   background: color-mix(in srgb, var(--banner) 16%, var(--bg-panel));
-  padding: 1px 5px;
+  padding: 1px var(--space-2);
   border-radius: var(--radius-sm);
   font-size: var(--text-sm);
 }
@@ -260,7 +280,7 @@ button {
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   min-height: var(--control-h);
-  padding: 0 12px;
+  padding: 0 var(--space-6);
   cursor: pointer;
   white-space: nowrap;
   transition: background-color 120ms var(--ease-out), border-color 120ms var(--ease-out), color 120ms var(--ease-out);
@@ -273,7 +293,7 @@ button:hover {
 button[data-icon] {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-3);
 }
 
 .button-icon {
@@ -322,7 +342,7 @@ textarea {
   background: var(--bg-panel);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  padding: 6px 8px;
+  padding: var(--space-3) var(--space-4);
 }
 
 /* What is typed shows as typed: a font's ligatures (>= drawn as one
@@ -362,8 +382,8 @@ button:focus-visible {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px 14px;
-  padding: 6px 10px;
+  gap: var(--space-3) var(--space-8);
+  padding: var(--space-3) var(--space-5);
   background: var(--bg-panel);
   border-bottom: 1px solid var(--border);
 }
@@ -371,12 +391,21 @@ button:focus-visible {
 .toolbar-cluster {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-2);
   min-width: 0;
 }
 
 .toolbar-spacer {
   flex: 1 1 0;
+}
+
+/* A thin line between two groups of buttons in one cluster. */
+.toolbar-divider {
+  flex: none;
+  width: 1px;
+  height: 18px;
+  margin: 0 var(--space-2);
+  background: var(--border);
 }
 
 /* The toolbar is always one row. As its space runs out, main.js adds stages
@@ -400,7 +429,7 @@ button:focus-visible {
 }
 
 .toolbar button {
-  padding: 0 10px;
+  padding: 0 var(--space-5);
 }
 
 .icon-button {
@@ -454,7 +483,7 @@ button:focus-visible {
   align-items: center;
   justify-self: start;
   gap: 0;
-  padding: 2px;
+  padding: var(--space-1);
   background: var(--bg-elevated);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
@@ -469,7 +498,7 @@ button:focus-visible {
 .segmented > button {
   min-height: var(--control-h-sm);
   height: var(--control-h-sm);
-  padding: 0 10px;
+  padding: 0 var(--space-5);
   color: var(--text-dim);
   background: transparent;
   border: 0;
@@ -510,12 +539,12 @@ button:focus-visible {
    there is something to save, a plain disabled button otherwise. */
 .save-action:not(:disabled) {
   color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
-  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+  background: var(--accent-tint);
+  border-color: var(--accent-mid);
 }
 
 .save-action:not(:disabled):hover {
-  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  background: var(--accent-tint);
 }
 
 .primary-action:not(:disabled),
@@ -541,10 +570,10 @@ button:focus-visible {
   left: 0;
   z-index: 500;
   min-width: 170px;
-  padding: 4px;
+  padding: var(--space-2);
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-1);
   background: var(--glass-bg);
   -webkit-backdrop-filter: var(--glass-filter);
   backdrop-filter: var(--glass-filter);
@@ -571,7 +600,7 @@ button:focus-visible {
 .zoom-menu button {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: var(--space-8);
 }
 
 .toolbar-menu.zoom-menu [role="menuitem"]:has(kbd)::after {
@@ -581,8 +610,8 @@ button:focus-visible {
 .zoom-field {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 2px 8px;
+  gap: var(--space-3);
+  padding: var(--space-1) var(--space-4);
 }
 
 .zoom-field input {
@@ -597,7 +626,7 @@ button:focus-visible {
 .toolbar-menu button {
   width: 100%;
   height: var(--control-h);
-  padding: 0 8px;
+  padding: 0 var(--space-4);
   background: transparent;
   border: 0;
   border-radius: var(--radius-sm);
@@ -628,16 +657,16 @@ button:focus-visible {
 .mode-control {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding-left: 8px;
-  padding-right: 8px;
+  gap: var(--space-3);
+  padding-left: var(--space-4);
+  padding-right: var(--space-4);
 }
 
 .mode-control[aria-pressed="true"] {
   color: var(--accent);
   background: var(--accent-dim);
   border-color: var(--accent);
-  outline: 2px solid color-mix(in srgb, var(--accent) 34%, transparent);
+  outline: 2px solid var(--accent-mid);
   outline-offset: 1px;
   font-weight: 700;
 }
@@ -668,8 +697,8 @@ button:focus-visible {
 }
 
 .mode-control[data-action="delete"][aria-pressed="true"] {
-  outline-color: color-mix(in srgb, var(--danger) 42%, transparent);
-  box-shadow: 0 0 0 1px var(--danger), 0 2px 6px color-mix(in srgb, var(--danger) 24%, transparent);
+  outline-color: var(--danger-strong);
+  box-shadow: 0 0 0 1px var(--danger), 0 2px 6px var(--danger-mid);
 }
 
 .mode-control[data-action="delete"][aria-pressed="true"] kbd {
@@ -700,10 +729,10 @@ button:focus-visible {
 .circuit-picker {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--space-1);
   min-width: 0;
   height: 30px;
-  padding: 0 2px 0 0;
+  padding: 0 var(--space-1) 0 0;
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
   transition: border-color 140ms var(--ease-out), background-color 140ms var(--ease-out);
@@ -714,7 +743,7 @@ button:focus-visible {
 .tags-button {
   height: 28px;
   min-width: 28px;
-  padding: 0 7px;
+  padding: 0 var(--space-4);
   color: var(--text-dim);
   background: transparent;
   border-color: transparent;
@@ -733,13 +762,13 @@ button:focus-visible {
 
 .tags-menu {
   width: 18rem;
-  padding: 10px 12px;
+  padding: var(--space-5) var(--space-6);
 }
 
 .tags-menu input {
   width: 100%;
   box-sizing: border-box;
-  margin: 2px 0 6px;
+  margin: var(--space-1) 0 var(--space-3);
 }
 
 .atlas-button {
@@ -779,7 +808,7 @@ button:focus-visible {
 }
 
 @keyframes needs-name-pulse {
-  50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 45%, transparent); }
+  50% { box-shadow: 0 0 0 4px var(--accent-strong); }
 }
 
 :root[data-reduce-motion] .toolbar .circuit-picker:has(#circuit-name.needs-name) { animation: none; }
@@ -793,7 +822,7 @@ button:focus-visible {
     flex: 0 1 auto;
     width: auto;
     min-width: 6rem;
-    padding-right: 4px;
+    padding-right: var(--space-2);
   }
 }
 
@@ -828,7 +857,7 @@ button:focus-visible {
   flex: none;
   width: var(--menu-switch-w);
   height: 16px;
-  margin-left: 8px;
+  margin-left: var(--space-4);
   border-radius: var(--radius-pill);
   background: color-mix(in srgb, var(--text-dim) 32%, transparent) radial-gradient(circle, var(--on-accent) 5.5px, transparent 6px) no-repeat left center / 16px 16px;
   transition: background-color var(--motion) var(--ease-out), background-position var(--motion) var(--ease-out);
@@ -853,12 +882,12 @@ button:focus-visible {
   content: '';
   flex: none;
   width: var(--menu-switch-w);
-  margin-left: 8px;
+  margin-left: var(--space-4);
 }
 
 .toolbar[data-compact~="fold"] {
-  gap: 6px;
-  padding: 6px 8px;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
 }
 
 .toolbar[data-compact~="fold"] :is(.window-cluster, #btn-new-document, #btn-export) {
@@ -890,7 +919,7 @@ button:focus-visible {
   flex: 0 0 auto;
   width: 7px;
   height: 7px;
-  margin: 0 4px;
+  margin: 0 var(--space-2);
   border-radius: 50%;
   background: var(--warn);
   animation: dirty-dot-in 180ms var(--ease-spring);
@@ -947,7 +976,7 @@ button:disabled {
 
 .confirm-dialog {
   width: min(28rem, calc(100vw - 32px));
-  padding: 20px;
+  padding: var(--space-10);
   color: var(--text);
   background: var(--glass-bg);
   -webkit-backdrop-filter: var(--glass-filter);
@@ -965,17 +994,17 @@ button:disabled {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--space-4);
 }
 
 .confirm-dialog h2 {
-  margin: 0 0 8px;
+  margin: 0 0 var(--space-4);
   font-size: var(--text-lg);
   font-weight: 600;
 }
 
 .export-dialog-head {
-  margin: 0 0 8px;
+  margin: 0 0 var(--space-4);
 }
 
 .confirm-dialog .export-dialog-head h2 {
@@ -983,7 +1012,7 @@ button:disabled {
 }
 
 .confirm-dialog p {
-  margin: 0 0 18px;
+  margin: 0 0 var(--space-8);
   color: var(--text-dim);
   line-height: 1.5;
 }
@@ -991,7 +1020,7 @@ button:disabled {
 .dialog-actions {
   display: flex;
   justify-content: flex-end;
-  gap: 8px;
+  gap: var(--space-4);
 }
 
 /* A folded explanation's "More": a quiet link at the end of its first sentence. */
@@ -1027,9 +1056,9 @@ button:disabled {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-4);
   min-height: 0;
-  padding: 12px 16px 4px;
+  padding: var(--space-6) var(--space-8) var(--space-2);
 }
 
 .run-window-plot {
@@ -1047,7 +1076,7 @@ button:disabled {
 }
 
 .run-window-actions {
-  padding: 8px 16px 14px;
+  padding: var(--space-4) var(--space-8) var(--space-8);
 }
 
 /* The Plots window (plots-window.js): a signal-flow diagram's plots, a tab
@@ -1064,7 +1093,7 @@ button:disabled {
   flex: 1 1 auto;
   flex-direction: column;
   min-height: 0;
-  padding: 10px 12px 12px;
+  padding: var(--space-5) var(--space-6) var(--space-6);
   overflow-y: auto;
 }
 
@@ -1072,7 +1101,7 @@ button:disabled {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-4);
   min-height: 0;
 }
 
@@ -1085,7 +1114,7 @@ button:disabled {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-4);
   min-height: 16rem;
 }
 
@@ -1099,7 +1128,7 @@ button:disabled {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-4);
   min-height: 0;
 }
 
@@ -1114,7 +1143,7 @@ button:disabled {
 .sweep-figure {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-3);
 }
 
 :is(.time-plot, .sweep-plot) {
@@ -1131,7 +1160,7 @@ button:disabled {
 .net-picker {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr));
-  gap: 2px 10px;
+  gap: var(--space-1) var(--space-5);
   font-size: var(--text-sm);
 }
 
@@ -1139,7 +1168,7 @@ button:disabled {
   display: flex;
   flex-direction: row;
   align-items: center;
-  gap: 5px;
+  gap: var(--space-2);
   min-height: 22px;
   min-width: 0;
   color: var(--text);
@@ -1167,7 +1196,7 @@ button:disabled {
 .time-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-4);
 }
 
 .time-annotate {
@@ -1185,7 +1214,7 @@ button:disabled {
 .window-action {
   flex: none;
   height: var(--control-h-sm);
-  padding: 0 8px;
+  padding: 0 var(--space-4);
   font-size: var(--text-xs);
 }
 
@@ -1197,8 +1226,8 @@ button:disabled {
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
-  gap: 6px;
-  padding: 8px 12px;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-6);
   border-top: 1px solid var(--border);
 }
 
@@ -1210,9 +1239,9 @@ button:disabled {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-4);
   min-height: 0;
-  padding: 10px 12px 12px;
+  padding: var(--space-5) var(--space-6) var(--space-6);
 }
 
 .calculator-list {
@@ -1234,8 +1263,8 @@ button:disabled {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
-  gap: 0 12px;
-  padding: 3px 6px;
+  gap: 0 var(--space-6);
+  padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-sm);
   cursor: pointer;
 }
@@ -1282,7 +1311,7 @@ button:disabled {
   flex: 1 1 auto;
   flex-direction: column;
   min-height: 0;
-  padding: 10px 12px 12px;
+  padding: var(--space-5) var(--space-6) var(--space-6);
 }
 
 .notes-view {
@@ -1304,9 +1333,9 @@ button:disabled {
 
 .notes-view > :first-child { margin-top: 0; }
 .notes-view > :last-child { margin-bottom: 0; }
-.notes-view :is(h3, h4, h5, h6) { margin: 14px 0 6px; font-size: var(--text-lg); line-height: 1.3; }
+.notes-view :is(h3, h4, h5, h6) { margin: var(--space-8) 0 var(--space-3); font-size: var(--text-lg); line-height: 1.3; }
 .notes-view :is(h4, h5, h6) { font-size: var(--text-md); }
-.notes-view :is(p, ul, ol, blockquote, pre, table) { margin: 0 0 8px; }
+.notes-view :is(p, ul, ol, blockquote, pre, table) { margin: 0 0 var(--space-4); }
 .notes-view :is(ul, ol) { padding-left: 1.4em; }
 .notes-view .note-task { list-style: none; margin-left: -1.3em; }
 .notes-view .note-task.done { color: var(--text-dim); }
@@ -1323,22 +1352,22 @@ button:disabled {
   border-color: var(--accent);
   background: var(--accent) no-repeat center / 90% url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2 5 8.6l4.5-5' fill='none' stroke='white' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
-.notes-view blockquote { padding-left: 10px; border-left: 3px solid var(--border); color: var(--text-dim); }
-.notes-view code { padding: 0 3px; border-radius: var(--radius-xs); background: var(--bg-elevated); font: 0.92em var(--font-mono); }
-.notes-view pre { padding: 8px; overflow-x: auto; border-radius: var(--radius-sm); background: var(--bg-elevated); }
+.notes-view blockquote { padding-left: var(--space-5); border-left: 3px solid var(--border); color: var(--text-dim); }
+.notes-view code { padding: 0 var(--space-2); border-radius: var(--radius-xs); background: var(--bg-elevated); font: 0.92em var(--font-mono); }
+.notes-view pre { padding: var(--space-4); overflow-x: auto; border-radius: var(--radius-sm); background: var(--bg-elevated); }
 .notes-view pre code { padding: 0; background: none; }
 .notes-view .note-author { margin-top: -4px; color: var(--text-dim); font-style: italic; }
-.notes-view hr { border: 0; border-top: 1px solid var(--border); margin: 12px 0; }
+.notes-view hr { border: 0; border-top: 1px solid var(--border); margin: var(--space-6) 0; }
 .notes-view table { border-collapse: collapse; }
-.notes-view :is(th, td) { padding: 3px 8px; border: 1px solid var(--border); text-align: left; vertical-align: top; }
+.notes-view :is(th, td) { padding: var(--space-2) var(--space-4); border: 1px solid var(--border); text-align: left; vertical-align: top; }
 /* A rule line among a table's rows: a rule across it there. */
 .notes-view tr.rule-above > * { border-top: 2px solid var(--text-dim); }
-.notes-view .note-display-math { margin: 0 0 8px; overflow-x: auto; }
+.notes-view .note-display-math { margin: 0 0 var(--space-4); overflow-x: auto; }
 .notes-view a { color: var(--accent); }
 
 .notes-view .note-mention,
 .notes-view .note-design {
-  padding: 0 3px;
+  padding: 0 var(--space-2);
   border-radius: var(--radius-xs);
   background: var(--accent-dim);
   text-decoration: none;
@@ -1373,8 +1402,8 @@ html.dark.invert-pictures .light-picture {
 
 /* A figure of the report, as the notes show it: its number and what it draws. */
 .notes-view .note-figure {
-  margin: 0 0 8px;
-  padding: 6px 10px;
+  margin: 0 0 var(--space-4);
+  padding: var(--space-3) var(--space-5);
   border: 1px dashed var(--border);
   border-radius: var(--radius-sm);
   color: var(--text-dim);
@@ -1382,21 +1411,21 @@ html.dark.invert-pictures .light-picture {
 
 /* A picture placed as a figure: itself, its number and caption under it. */
 .notes-view .note-picture-figure {
-  margin: 0 0 8px;
+  margin: 0 0 var(--space-4);
 }
 
 .notes-view .note-picture-figure figcaption {
-  margin-top: 4px;
+  margin-top: var(--space-2);
   color: var(--text-dim);
 }
 
 /* A table with a caption: its number and caption over it. */
 .notes-view .note-table-figure {
-  margin: 0 0 8px;
+  margin: 0 0 var(--space-4);
 }
 
 .notes-view .note-table-figure figcaption {
-  margin-bottom: 4px;
+  margin-bottom: var(--space-2);
   color: var(--text-dim);
 }
 
@@ -1428,7 +1457,7 @@ html.dark.invert-pictures .light-picture {
   padding-left: 0;
 }
 
-.notes-view .note-toc li { margin: 2px 0; }
+.notes-view .note-toc li { margin: var(--space-1) 0; }
 .notes-view .note-toc .toc-level-1 { padding-left: 1.4em; }
 .notes-view .note-toc .toc-level-2 { padding-left: 2.8em; }
 .notes-view .note-toc :is(.toc-level-3, .toc-level-4) { padding-left: 4.2em; }
@@ -1457,8 +1486,8 @@ html.dark.invert-pictures .light-picture {
   z-index: 2;
   min-width: 12rem;
   max-width: calc(100% - 24px);
-  margin: 2px 0 0;
-  padding: 4px;
+  margin: var(--space-1) 0 0;
+  padding: var(--space-2);
   list-style: none;
   background: var(--glass-bg);
   -webkit-backdrop-filter: var(--glass-filter);
@@ -1475,10 +1504,10 @@ html.dark.invert-pictures .light-picture {
 
 .notes-suggestions li {
   display: flex;
-  gap: 12px;
+  gap: var(--space-6);
   align-items: baseline;
   justify-content: space-between;
-  padding: 2px 6px;
+  padding: var(--space-1) var(--space-3);
   border-radius: var(--radius-sm);
   cursor: pointer;
 }
@@ -1527,7 +1556,7 @@ html.dark.invert-pictures .light-picture {
   flex: 1 1 auto;
   flex-direction: column;
   min-height: 0;
-  padding: 8px 12px 12px;
+  padding: var(--space-4) var(--space-6) var(--space-6);
 }
 
 .history-message:empty { display: none; }
@@ -1545,7 +1574,7 @@ html.dark.invert-pictures .light-picture {
 .history-window[style*="height"] .history-list { max-height: none; }
 
 .history-group {
-  margin: 8px 0 2px;
+  margin: var(--space-4) 0 var(--space-1);
   color: var(--text-dim);
   font-size: var(--text-xs);
   font-weight: 600;
@@ -1556,7 +1585,7 @@ html.dark.invert-pictures .light-picture {
 .history-group:first-child { margin-top: 0; }
 
 .history-entry {
-  padding: 6px 6px 7px;
+  padding: var(--space-3) var(--space-3) var(--space-4);
   border-radius: var(--radius-sm);
 }
 
@@ -1565,7 +1594,7 @@ html.dark.invert-pictures .light-picture {
 .history-heading {
   display: flex;
   align-items: baseline;
-  gap: 8px;
+  gap: var(--space-4);
   font-size: var(--text-md);
 }
 
@@ -1575,7 +1604,7 @@ html.dark.invert-pictures .light-picture {
 
 .history-current {
   margin-left: auto;
-  padding: 0 5px;
+  padding: 0 var(--space-2);
   border-radius: var(--radius-xs);
   background: var(--accent-dim);
   color: var(--accent);
@@ -1583,7 +1612,7 @@ html.dark.invert-pictures .light-picture {
 }
 
 .history-entry-comment {
-  margin: 2px 0 0;
+  margin: var(--space-1) 0 0;
   color: var(--text-dim);
   font-size: var(--text-sm);
   overflow-wrap: anywhere;
@@ -1591,13 +1620,13 @@ html.dark.invert-pictures .light-picture {
 
 .history-actions {
   display: flex;
-  gap: 4px;
-  margin-top: 4px;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
 }
 
 .history-actions button {
   height: var(--control-h-sm);
-  padding: 0 8px;
+  padding: 0 var(--space-4);
   font-size: var(--text-xs);
 }
 
@@ -1606,14 +1635,14 @@ html.dark.invert-pictures .light-picture {
 .history-form {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  margin: 6px 0;
+  gap: var(--space-3);
+  margin: var(--space-3) 0;
 }
 
 .history-form-actions {
   display: flex;
   justify-content: flex-end;
-  gap: 6px;
+  gap: var(--space-3);
 }
 
 /* A row of actions ends a dialog or a window: plain words, the default
@@ -1635,19 +1664,19 @@ html.dark.invert-pictures .light-picture {
 .export-dialog fieldset,
 .page-guide-dialog fieldset {
   display: grid;
-  gap: 8px;
-  margin: 0 0 18px;
+  gap: var(--space-4);
+  margin: 0 0 var(--space-8);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--card-bg);
-  padding: 10px 12px;
+  padding: var(--space-5) var(--space-6);
 }
 
 .export-dialog legend,
 .page-guide-dialog legend {
   float: left;
   width: 100%;
-  margin: 0 0 2px;
+  margin: 0 0 var(--space-1);
   padding: 0;
   color: var(--text-dim);
   font-size: var(--text-xs);
@@ -1660,7 +1689,7 @@ html.dark.invert-pictures .light-picture {
 .page-guide-dialog label {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-4);
 }
 
 .export-dialog {
@@ -1670,7 +1699,7 @@ html.dark.invert-pictures .light-picture {
 .export-dialog .export-formats {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 18px;
+  gap: var(--space-4) var(--space-8);
 }
 
 /* The DPI choice reads as part of the PNG option before it. */
@@ -1701,7 +1730,7 @@ html.dark.invert-pictures .light-picture {
 
 .export-dialog .export-report-warning {
   display: block;
-  margin-top: 4px;
+  margin-top: var(--space-2);
   color: var(--danger);
 }
 
@@ -1714,7 +1743,7 @@ html.dark.invert-pictures .light-picture {
 .export-folder-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-4);
   min-width: 0;
 }
 
@@ -1725,7 +1754,7 @@ html.dark.invert-pictures .light-picture {
   grid-template-columns: var(--name-w) minmax(0, var(--field-w)) auto;
   justify-content: start;
   align-items: center;
-  column-gap: 12px;
+  column-gap: var(--space-6);
   min-width: 0;
 }
 
@@ -1769,14 +1798,14 @@ html.dark.invert-pictures .light-picture {
 
 .confirm-dialog .page-guide-error {
   min-height: 1.2em;
-  margin: -8px 0 10px;
+  margin: -8px 0 var(--space-5);
   color: var(--danger);
   font-size: var(--text-md);
 }
 
 .toolbar-menu-separator {
   height: 1px;
-  margin: 3px 4px;
+  margin: var(--space-2) var(--space-2);
   background: var(--glass-rule);
 }
 
@@ -1789,17 +1818,17 @@ html.dark.invert-pictures .light-picture {
 .file-dialog-form {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--space-5);
   min-width: 0;
 }
 
 .file-dialog-form h2 {
-  margin-bottom: 2px;
+  margin-bottom: var(--space-1);
 }
 
 .file-dialog-nav {
   display: flex;
-  gap: 6px;
+  gap: var(--space-3);
   min-width: 0;
 }
 
@@ -1824,7 +1853,7 @@ html.dark.invert-pictures .light-picture {
 .file-dialog-list {
   height: min(22rem, 50vh);
   margin: 0;
-  padding: 4px;
+  padding: var(--space-2);
   overflow: auto;
   list-style: none;
   border: 1px solid var(--border);
@@ -1840,10 +1869,10 @@ html.dark.invert-pictures .light-picture {
 .file-dialog-entry {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-4);
   min-width: 0;
   height: 30px;
-  padding: 0 8px;
+  padding: 0 var(--space-4);
   border-radius: var(--radius-sm);
   cursor: default;
   user-select: none;
@@ -1896,7 +1925,7 @@ html.dark.invert-pictures .light-picture {
 .file-dialog-name-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-4);
   min-width: 0;
 }
 
@@ -1919,7 +1948,7 @@ html.dark.invert-pictures .light-picture {
 .file-dialog .dialog-actions button {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-3);
 }
 
 .dialog-actions-spacer {
@@ -1929,7 +1958,7 @@ html.dark.invert-pictures .light-picture {
 .help-dialog {
   width: min(64rem, calc(100vw - 32px));
   height: min(86vh, 56rem);
-  padding: 20px;
+  padding: var(--space-10);
   overflow: hidden;
   box-sizing: border-box;
   color: var(--text);
@@ -1957,8 +1986,8 @@ html.dark.invert-pictures .light-picture {
   display: flex;
   flex: 0 0 auto;
   align-items: center;
-  gap: 16px;
-  margin: 0 0 14px;
+  gap: var(--space-8);
+  margin: 0 0 var(--space-8);
 }
 
 .help-dialog h2 {
@@ -1974,7 +2003,7 @@ html.dark.invert-pictures .light-picture {
 .help-tabs button {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-3);
 }
 
 .help-tabs .button-icon {
@@ -1995,17 +2024,17 @@ html.dark.invert-pictures .light-picture {
 
 .help-panel-text {
   max-width: 34rem;
-  gap: 10px;
+  gap: var(--space-5);
 }
 
 .help-panel-text h3 {
-  margin: 8px 0 0;
+  margin: var(--space-4) 0 0;
   font-size: var(--text-lg);
 }
 
 .help-panel-text p,
 .help-panel-lead {
-  margin: 0 0 12px;
+  margin: 0 0 var(--space-6);
   color: var(--text-dim);
   line-height: 1.5;
 }
@@ -2018,14 +2047,14 @@ html.dark.invert-pictures .light-picture {
 .help-tutorials {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--space-8);
 }
 
 .help-tutorial {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  padding-top: 12px;
+  padding-top: var(--space-6);
   border-top: 1px solid var(--border);
 }
 
@@ -2035,7 +2064,7 @@ html.dark.invert-pictures .light-picture {
 }
 
 .help-tutorial p {
-  margin: 0 0 10px;
+  margin: 0 0 var(--space-5);
 }
 
 .help-link {
@@ -2053,20 +2082,20 @@ html.dark.invert-pictures .light-picture {
   display: grid;
   flex: 1 1 auto;
   grid-template-columns: minmax(12rem, 17rem) minmax(0, 1fr);
-  gap: 24px;
+  gap: var(--space-12);
   min-height: 0;
 }
 
 .help-guide-list {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-1);
   min-height: 0;
   overflow: auto;
 }
 
 .help-guide-item {
-  padding: 5px 8px;
+  padding: var(--space-2) var(--space-4);
   border: 0;
   border-radius: var(--radius-sm);
   color: var(--text);
@@ -2090,33 +2119,33 @@ html.dark.invert-pictures .light-picture {
   min-height: 0;
   max-width: 40rem;
   overflow: auto;
-  padding-right: 4px;
+  padding-right: var(--space-2);
   line-height: 1.5;
 }
 
 .help-guide h3 {
-  margin: 0 0 6px;
+  margin: 0 0 var(--space-3);
   font-size: var(--text-lg);
 }
 
 .help-guide-intro {
-  margin: 0 0 12px;
+  margin: 0 0 var(--space-6);
   color: var(--text-dim);
 }
 
 .help-guide-steps {
-  margin: 0 0 14px;
+  margin: 0 0 var(--space-8);
   padding-left: 1.6em;
 }
 
 .help-guide-steps li {
-  margin: 0 0 6px;
+  margin: 0 0 var(--space-3);
 }
 
 .help-guide kbd {
   display: inline-block;
   min-width: 1.4em;
-  padding: 0 5px;
+  padding: 0 var(--space-2);
   color: var(--text);
   font: 600 var(--text-xs)/1.5 var(--font-mono);
   text-align: center;
@@ -2127,18 +2156,18 @@ html.dark.invert-pictures .light-picture {
 }
 
 .help-guide-section h4 {
-  margin: 14px 0 6px;
+  margin: var(--space-8) 0 var(--space-3);
   font-size: var(--text-md);
 }
 
 .help-guide-table {
   width: 100%;
-  margin: 0 0 8px;
+  margin: 0 0 var(--space-4);
   border-collapse: collapse;
 }
 
 .help-guide-table td {
-  padding: 4px 8px 4px 0;
+  padding: var(--space-2) var(--space-4) var(--space-2) 0;
   vertical-align: top;
   border-top: 1px solid var(--border);
 }
@@ -2158,16 +2187,16 @@ html.dark.invert-pictures .light-picture {
 }
 
 .help-guide-items {
-  margin: 0 0 8px;
+  margin: 0 0 var(--space-4);
   padding-left: 1.2em;
 }
 
 .help-guide-items li {
-  margin: 0 0 4px;
+  margin: 0 0 var(--space-2);
 }
 
 .help-guide-related {
-  margin: 12px 0 6px;
+  margin: var(--space-6) 0 var(--space-3);
   color: var(--text-dim);
 }
 
@@ -2177,12 +2206,12 @@ html.dark.invert-pictures .light-picture {
 }
 
 .help-guide-matches {
-  margin-bottom: 18px;
+  margin-bottom: var(--space-8);
 }
 
 .help-guide-match {
   display: block;
-  padding: 2px 0;
+  padding: var(--space-1) 0;
 }
 
 .help-guide-match .help-link {
@@ -2190,8 +2219,8 @@ html.dark.invert-pictures .light-picture {
 }
 
 .help-symbol-group h3 {
-  margin: 0 0 6px;
-  padding-bottom: 4px;
+  margin: 0 0 var(--space-3);
+  padding-bottom: var(--space-2);
   border-bottom: 1px solid var(--border);
   color: var(--text-dim);
   font-size: var(--text-xs);
@@ -2203,16 +2232,16 @@ html.dark.invert-pictures .light-picture {
 .help-symbol-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr));
-  gap: 6px;
-  margin-bottom: 16px;
+  gap: var(--space-3);
+  margin-bottom: var(--space-8);
 }
 
 .help-symbol {
   display: grid;
   justify-items: center;
-  gap: 4px;
+  gap: var(--space-2);
   height: auto;
-  padding: 8px 4px 6px;
+  padding: var(--space-4) var(--space-2) var(--space-3);
   color: var(--text);
   background: var(--bg-elevated);
   border: 1px solid var(--border);
@@ -2235,7 +2264,7 @@ html.dark.invert-pictures .light-picture {
 }
 
 .help-math-rules {
-  margin: 0 0 14px;
+  margin: 0 0 var(--space-8);
   padding-left: 1.2em;
   color: var(--text-dim);
   font-size: var(--text-sm);
@@ -2244,7 +2273,7 @@ html.dark.invert-pictures .light-picture {
 
 .help-panel-lead code,
 .help-math-rules code {
-  padding: 1px 5px;
+  padding: 1px var(--space-2);
   color: var(--text);
   background: var(--bg-elevated);
   border: 1px solid var(--border);
@@ -2254,13 +2283,13 @@ html.dark.invert-pictures .light-picture {
 }
 
 .help-math-table {
-  margin-bottom: 16px;
+  margin-bottom: var(--space-8);
   border-collapse: collapse;
   font-size: var(--text-sm);
 }
 
 .help-math-table td {
-  padding: 4px 16px 4px 0;
+  padding: var(--space-2) var(--space-8) var(--space-2) 0;
   text-align: left;
   vertical-align: middle;
   border-bottom: 1px solid var(--border);
@@ -2292,8 +2321,8 @@ html.dark.invert-pictures .light-picture {
 .help-tip {
   display: flex;
   align-items: baseline;
-  gap: 12px;
-  padding: 8px 0;
+  gap: var(--space-6);
+  padding: var(--space-4) 0;
   border-bottom: 1px solid var(--border);
   font-size: var(--text-md);
   line-height: 1.4;
@@ -2316,14 +2345,14 @@ html.dark.invert-pictures .light-picture {
 }
 
 .help-tip-off {
-  padding: 8px 0;
+  padding: var(--space-4) 0;
   color: var(--text-dim);
 }
 
 .help-dialog input {
   flex: 0 0 auto;
   width: 100%;
-  margin: 0 0 12px;
+  margin: 0 0 var(--space-6);
   box-sizing: border-box;
 }
 
@@ -2331,7 +2360,7 @@ html.dark.invert-pictures .light-picture {
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
-  padding-right: 4px;
+  padding-right: var(--space-2);
 }
 
 .help-sections {
@@ -2341,12 +2370,12 @@ html.dark.invert-pictures .light-picture {
 
 .help-section {
   break-inside: avoid;
-  margin: 0 0 16px;
+  margin: 0 0 var(--space-8);
 }
 
 .help-section h3 {
-  margin: 0 0 6px;
-  padding-bottom: 4px;
+  margin: 0 0 var(--space-3);
+  padding-bottom: var(--space-2);
   border-bottom: 1px solid var(--border);
   color: var(--text-dim);
   font-size: var(--text-xs);
@@ -2358,9 +2387,9 @@ html.dark.invert-pictures .light-picture {
 .help-row {
   display: grid;
   grid-template-columns: minmax(8.5rem, 42%) minmax(0, 1fr);
-  gap: 10px;
+  gap: var(--space-5);
   align-items: baseline;
-  padding: 3px 0;
+  padding: var(--space-2) 0;
   font-size: var(--text-md);
 }
 
@@ -2372,7 +2401,7 @@ html.dark.invert-pictures .light-picture {
 .help-keys kbd,
 .help-keys code {
   display: inline-block;
-  padding: 0 5px;
+  padding: 0 var(--space-2);
   color: var(--text);
   font: 600 var(--text-xs)/1.5 var(--font-mono);
 }
@@ -2406,7 +2435,7 @@ html.dark.invert-pictures .light-picture {
 }
 
 .help-commands pre {
-  margin: 8px 0 0;
+  margin: var(--space-4) 0 0;
   color: var(--text-dim);
   font: var(--text-sm)/1.45 var(--font-mono);
   white-space: pre-wrap;
@@ -2419,7 +2448,7 @@ html.dark.invert-pictures .light-picture {
 
 .help-dialog .dialog-actions {
   flex: 0 0 auto;
-  margin-top: 12px;
+  margin-top: var(--space-6);
 }
 
 /* ----- floating windows (floating-window.js) -----------------------------
@@ -2503,8 +2532,8 @@ html.dark.invert-pictures .light-picture {
   display: flex;
   flex: none;
   align-items: center;
-  gap: 6px;
-  padding: 4px 6px 4px 12px;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3) var(--space-2) var(--space-6);
   border-bottom: 1px solid var(--glass-rule);
   cursor: grab;
   touch-action: none;
@@ -2549,7 +2578,7 @@ html.dark.invert-pictures .light-picture {
   flex: none;
   width: 12px;
   height: 12px;
-  margin: 0 2px;
+  margin: 0 var(--space-1);
   margin-right: auto;
 }
 
@@ -2679,10 +2708,10 @@ html.dark.invert-pictures .light-picture {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-6);
   min-height: 0;
   overflow: auto;
-  padding: 12px 14px;
+  padding: var(--space-6) var(--space-8);
   scrollbar-gutter: stable;
 }
 
@@ -2690,7 +2719,7 @@ html.dark.invert-pictures .light-picture {
   flex: 0 0 auto;
   flex-wrap: wrap;
   margin: 0;
-  padding: 10px 14px;
+  padding: var(--space-5) var(--space-8);
   border-top: 1px solid var(--border);
 }
 
@@ -2705,8 +2734,8 @@ html.dark.invert-pictures .light-picture {
   display: grid;
   grid-template-columns: minmax(var(--name-w), max-content) minmax(0, 1fr);
   align-items: center;
-  column-gap: 12px;
-  row-gap: 4px;
+  column-gap: var(--space-6);
+  row-gap: var(--space-2);
 }
 
 .analysis-node > .field-hint {
@@ -2717,7 +2746,7 @@ html.dark.invert-pictures .light-picture {
   display: grid;
   grid-template-columns: minmax(0, var(--field-w)) auto;
   justify-content: start;
-  gap: 4px;
+  gap: var(--space-2);
 }
 
 .wide-field .analysis-node-control {
@@ -2754,14 +2783,14 @@ html.dark.invert-pictures .light-picture {
 
 .analysis-context[open] {
   display: grid;
-  gap: 6px;
+  gap: var(--space-3);
 }
 
 .analysis-stale {
   margin: 0;
-  padding: 6px 8px;
+  padding: var(--space-3) var(--space-4);
   color: var(--warn);
-  background: color-mix(in srgb, var(--warn) 12%, transparent);
+  background: var(--warn-tint);
   border-radius: var(--radius-sm);
   font-size: var(--text-sm);
 }
@@ -2780,7 +2809,7 @@ html.dark.invert-pictures .light-picture {
 .analysis-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 8px;
+  gap: var(--space-4);
 }
 
 :is(.analysis-dock, .plots-window) label {
@@ -2791,7 +2820,7 @@ html.dark.invert-pictures .light-picture {
 :is(.analysis-dock, .plots-window) label {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-2);
 }
 
 :is(.analysis-dock, .plots-window) input,
@@ -2826,13 +2855,13 @@ html.dark.invert-pictures .light-picture {
 :is(.analysis-dock, .plots-window) textarea {
   resize: vertical;
   min-height: 64px;
-  padding: 6px;
+  padding: var(--space-3);
 }
 
 :is(.analysis-dock, .plots-window) legend {
   float: left;
   width: 100%;
-  margin: 0 0 2px;
+  margin: 0 0 var(--space-1);
   padding: 0;
   color: var(--text-dim);
   font-size: var(--text-xs);
@@ -2843,12 +2872,12 @@ html.dark.invert-pictures .light-picture {
 
 :is(.analysis-dock, .plots-window) fieldset {
   display: grid;
-  gap: 8px;
+  gap: var(--space-4);
   margin: 0;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--card-bg);
-  padding: 10px 12px;
+  padding: var(--space-5) var(--space-6);
 }
 
 :is(.analysis-dock, .plots-window) fieldset label {
@@ -2858,7 +2887,7 @@ html.dark.invert-pictures .light-picture {
 :is(.analysis-dock, .plots-window) .analysis-approximations label {
   flex-direction: row;
   align-items: center;
-  gap: 7px;
+  gap: var(--space-4);
 }
 
 :is(.analysis-dock, .plots-window) .analysis-approximations input[type="checkbox"] {
@@ -2869,7 +2898,7 @@ html.dark.invert-pictures .light-picture {
 :is(.analysis-dock, .plots-window) .analysis-noise-sources {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 12px;
+  gap: var(--space-2) var(--space-6);
 }
 
 :is(.analysis-dock, .plots-window) .analysis-noise-sources[hidden] {
@@ -2882,7 +2911,7 @@ html.dark.invert-pictures .light-picture {
 }
 
 :is(.analysis-dock, .plots-window) .field-hint {
-  margin-top: 4px;
+  margin-top: var(--space-2);
   font-size: var(--text-xs);
 }
 
@@ -2897,7 +2926,7 @@ html.dark.invert-pictures .light-picture {
   max-height: 70vh;
   min-height: 12rem;
   margin: 0;
-  padding: 10px;
+  padding: var(--space-5);
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
@@ -2905,13 +2934,13 @@ html.dark.invert-pictures .light-picture {
   color: var(--text);
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-4);
 }
 
 .analysis-tabs {
   display: flex;
   flex: 0 0 auto;
-  gap: 4px;
+  gap: var(--space-2);
   border-bottom: 1px solid var(--border);
 }
 
@@ -2919,7 +2948,7 @@ html.dark.invert-pictures .light-picture {
   border: 0;
   border-bottom: 2px solid transparent;
   border-radius: 4px 4px 0 0;
-  padding: 6px 9px;
+  padding: var(--space-3) var(--space-4);
   color: var(--text-dim);
   background: transparent;
   cursor: pointer;
@@ -2929,7 +2958,7 @@ html.dark.invert-pictures .light-picture {
 .analysis-tabs button:hover,
 .analysis-tabs button:focus-visible {
   color: var(--text);
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  background: var(--accent-tint);
 }
 
 .analysis-tabs button.active {
@@ -2957,7 +2986,7 @@ html.dark.invert-pictures .light-picture {
 }
 
 .analysis-equation {
-  padding: 4px 2px;
+  padding: var(--space-2) var(--space-1);
   color: var(--text);
   font-family: "Latin Modern Math", "Computer Modern", "CMU Serif", "STIX Two Math", "Cambria Math", "DejaVu Serif", serif;
   font-size: var(--text-xl);
@@ -2967,7 +2996,7 @@ html.dark.invert-pictures .light-picture {
 }
 
 .analysis-equation-group {
-  border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+  border-top: 1px solid var(--glass-rule);
 }
 
 .analysis-equation-group:first-child {
@@ -2978,9 +3007,9 @@ html.dark.invert-pictures .light-picture {
   display: flex;
   list-style: none;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-4);
   min-height: 32px;
-  padding: 4px 6px;
+  padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-sm);
   color: var(--text);
   font: 700 var(--text-sm)/1.2 var(--font-ui);
@@ -3002,7 +3031,7 @@ html.dark.invert-pictures .light-picture {
   box-sizing: border-box;
   width: 9px;
   height: 9px;
-  margin: 0 5px 0 3px;
+  margin: 0 var(--space-2) 0 var(--space-2);
   border-right: 2px solid var(--text-dim);
   border-bottom: 2px solid var(--text-dim);
   transform: rotate(-45deg);
@@ -3018,7 +3047,7 @@ html.dark.invert-pictures .light-picture {
 }
 
 .analysis-equation-label-note {
-  margin-left: 8px;
+  margin-left: var(--space-4);
   font-weight: 400;
   letter-spacing: 0;
   text-transform: none;
@@ -3039,13 +3068,13 @@ html.dark.invert-pictures .light-picture {
 }
 
 :is(.analysis-dock, .plots-window) .analysis-equation-label .analysis-annotate-toggle {
-  margin-right: 6px;
+  margin-right: var(--space-3);
   vertical-align: -2px;
 }
 
 .analysis-noise-referral {
   display: inline-flex;
-  margin: 2px 0 6px;
+  margin: var(--space-1) 0 var(--space-3);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   overflow: hidden;
@@ -3053,7 +3082,7 @@ html.dark.invert-pictures .light-picture {
 }
 
 .analysis-noise-referral button {
-  padding: 4px 10px;
+  padding: var(--space-2) var(--space-5);
   color: var(--text-dim);
   background: transparent;
   border: 0;
@@ -3083,8 +3112,8 @@ html.dark.invert-pictures .light-picture {
 
 .analysis-noise-table th,
 .analysis-noise-table td {
-  padding: 4px 8px;
-  border-bottom: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+  padding: var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--glass-rule);
   text-align: left;
   vertical-align: middle;
 }
@@ -3113,8 +3142,8 @@ html.dark.invert-pictures .light-picture {
 }
 
 .analysis-equation-row {
-  padding: 7px 0;
-  border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+  padding: var(--space-4) 0;
+  border-top: 1px solid var(--glass-rule);
 }
 
 .analysis-equation-row:first-child {
@@ -3122,7 +3151,7 @@ html.dark.invert-pictures .light-picture {
 }
 
 .analysis-equation-label {
-  margin-bottom: 2px;
+  margin-bottom: var(--space-1);
   text-align: left;
   color: var(--text-dim);
   font-size: var(--text-xs);
@@ -3137,13 +3166,13 @@ html.dark.invert-pictures .light-picture {
   min-width: 0;
   text-align: left;
   overflow-x: auto;
-  padding-block: 4px;
+  padding-block: var(--space-2);
 }
 
 .analysis-equation-value math {
   width: max-content;
   margin-inline: 0;
-  padding-block: 4px;
+  padding-block: var(--space-2);
 }
 
 .analysis-equation-unavailable {
@@ -3153,9 +3182,9 @@ html.dark.invert-pictures .light-picture {
 }
 
 .analysis-error {
-  padding: 8px 10px;
+  padding: var(--space-4) var(--space-5);
   color: var(--danger);
-  background: color-mix(in srgb, var(--danger) 10%, transparent);
+  background: var(--danger-tint);
   border-radius: var(--radius-sm);
   font: var(--text-sm)/1.45 var(--font-ui);
 }
@@ -3188,14 +3217,14 @@ html.dark.invert-pictures .light-picture {
 .analysis-equation-lines {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-1);
   align-items: flex-start;
 }
 
 .analysis-model {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-4);
   overflow: auto;
 }
 
@@ -3203,7 +3232,7 @@ html.dark.invert-pictures .light-picture {
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--bg);
-  padding: 6px;
+  padding: var(--space-3);
 }
 
 .analysis-model-figure svg {
@@ -3216,7 +3245,7 @@ html.dark.invert-pictures .light-picture {
 
 .analysis-model-notes {
   margin: 0;
-  padding-left: 18px;
+  padding-left: var(--space-8);
   color: var(--text-dim);
   font-size: var(--text-sm);
 }
@@ -3265,7 +3294,7 @@ body:not(.atlas-mode) .toolbar {
   top: 0;
   box-sizing: border-box;
   border: 1.4px dashed var(--accent);
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  background: var(--accent-tint);
   pointer-events: none;
   /* A layer of its own: moving it paints nothing of the drawing again. */
   will-change: transform;
@@ -3344,7 +3373,7 @@ body:not(.atlas-mode) .toolbar {
 /* Keyboard focus on the drawing area is a quiet hairline: the canvas fills the
    window, so a heavy ring reads as an alert rather than as focus. */
 .canvas:focus-visible {
-  outline: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  outline: 1px solid var(--accent-strong);
   outline-offset: -1px;
 }
 
@@ -3397,9 +3426,9 @@ body:not(.atlas-mode) .toolbar {
   left: 50%;
   transform: translate(-50%, -50%);
   display: grid;
-  gap: 2px;
+  gap: var(--space-1);
   min-width: 15rem;
-  padding: 14px;
+  padding: var(--space-8);
   background: color-mix(in srgb, var(--bg-panel) 94%, transparent);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
@@ -3416,7 +3445,7 @@ body:not(.atlas-mode) .toolbar {
 /* The toolbar's mark opens the Atlas, and the Atlas's mark returns. */
 button.app-mark-button {
   height: auto;
-  padding: 2px;
+  padding: var(--space-1);
   margin: -2px;
   border: 0;
   background: transparent;
@@ -3452,14 +3481,14 @@ button.app-mark-button:active {
 }
 
 .document-cluster > .app-mark {
-  margin-right: 4px;
+  margin-right: var(--space-2);
 }
 
 .empty-state-head {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin: 0 0 6px 6px;
+  gap: var(--space-4);
+  margin: 0 0 var(--space-3) var(--space-3);
 }
 
 .empty-state-mark .app-mark-art {
@@ -3472,7 +3501,7 @@ button.app-mark-button:active {
 }
 
 .empty-state-title {
-  margin: 0 0 6px 6px;
+  margin: 0 0 var(--space-3) var(--space-3);
   color: var(--text-dim);
   font-size: var(--text-xs);
   font-weight: 600;
@@ -3484,9 +3513,9 @@ button.app-mark-button:active {
   display: grid;
   grid-template-columns: 5.6rem minmax(0, 1fr);
   align-items: center;
-  gap: 10px;
+  gap: var(--space-5);
   height: 32px;
-  padding: 0 8px;
+  padding: 0 var(--space-4);
   text-align: left;
   background: transparent;
   border-color: transparent;
@@ -3499,7 +3528,7 @@ button.app-mark-button:active {
 
 .empty-state kbd {
   justify-self: start;
-  padding: 1px 6px;
+  padding: 1px var(--space-3);
   color: var(--text-dim);
   background: var(--bg-elevated);
   border: 1px solid var(--border);
@@ -3512,9 +3541,9 @@ button.app-mark-button:active {
    was last saved. */
 .empty-state-recent {
   display: grid;
-  gap: 2px;
-  margin-top: 8px;
-  padding-top: 8px;
+  gap: var(--space-1);
+  margin-top: var(--space-4);
+  padding-top: var(--space-4);
   border-top: 1px solid var(--border);
 }
 
@@ -3523,7 +3552,7 @@ button.app-mark-button:active {
 }
 
 .empty-state-heading {
-  margin: 0 0 4px 6px;
+  margin: 0 0 var(--space-2) var(--space-3);
   color: var(--text-dim);
   font-size: var(--text-xs);
   font-weight: 600;
@@ -3554,7 +3583,7 @@ button.app-mark-button:active {
   flex: none;
   width: 8px;
   height: 8px;
-  margin-right: 6px;
+  margin-right: var(--space-3);
   border-radius: 50%;
   background: var(--net-highlight);
   vertical-align: 0.05em;
@@ -3563,16 +3592,16 @@ button.app-mark-button:active {
 /* Align sits in the Selection inspector under Style; it shares the Style
    block's separator and heading. */
 .align-count {
-  margin-left: 4px;
+  margin-left: var(--space-2);
   font-weight: 500;
   letter-spacing: 0;
   text-transform: none;
 }
 
-.align-controls { display: grid; gap: 7px; }
-.align-button-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
-.align-distribute-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
-.align-controls button { min-width: 0; padding: 4px 3px; font-size: var(--text-sm); }
+.align-controls { display: grid; gap: var(--space-4); }
+.align-button-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2); }
+.align-distribute-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
+.align-controls button { min-width: 0; padding: var(--space-2) var(--space-2); font-size: var(--text-sm); }
 .align-controls select {
   width: 100%;
   min-width: 0;
@@ -3584,9 +3613,9 @@ button.app-mark-button:active {
    object they apply to. */
 .style-panel {
   display: grid;
-  gap: 6px;
-  margin: 8px 0 2px;
-  padding-top: 8px;
+  gap: var(--space-3);
+  margin: var(--space-4) 0 var(--space-1);
+  padding-top: var(--space-4);
   border-top: 1px dashed var(--border);
 }
 
@@ -3602,7 +3631,7 @@ button.app-mark-button:active {
   display: grid;
   grid-template-columns: 3.2rem minmax(0, 1fr);
   align-items: center;
-  gap: 6px;
+  gap: var(--space-3);
 }
 
 .style-row-swatches {
@@ -3617,14 +3646,14 @@ button.app-mark-button:active {
 .style-line-menu {
   flex-direction: row;
   min-width: 0;
-  padding: 3px;
-  gap: 2px;
+  padding: var(--space-2);
+  gap: var(--space-1);
 }
 
 .style-text-controls {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--space-3);
 }
 
 .style-panel .segmented .icon-button,
@@ -3678,7 +3707,7 @@ button.app-mark-button:active {
 .swatches {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: var(--space-2);
 }
 
 .swatch {
@@ -3734,7 +3763,7 @@ button.app-mark-button:active {
 .side-panel-resizer:hover,
 .side-panel-resizer:focus-visible,
 .side-panel.resizing .side-panel-resizer {
-  background: color-mix(in srgb, var(--accent) 45%, transparent);
+  background: var(--accent-strong);
   outline: none;
 }
 
@@ -3744,7 +3773,7 @@ button.app-mark-button:active {
 
 .panel-filter {
   flex: none;
-  padding: 8px 8px 4px;
+  padding: var(--space-4) var(--space-4) var(--space-2);
 }
 
 .panel-filter input {
@@ -3759,7 +3788,7 @@ button.app-mark-button:active {
   flex-direction: column;
   flex: 0 1 auto;
   min-height: 0;
-  padding: 2px 8px 6px;
+  padding: var(--space-1) var(--space-4) var(--space-3);
   border-bottom: 1px solid var(--border);
 }
 
@@ -3780,7 +3809,7 @@ button.app-mark-button:active {
 
 .panel-group.collapsed {
   flex: none;
-  padding-bottom: 2px;
+  padding-bottom: var(--space-1);
 }
 
 .panel-group.collapsed > :not(.panel-heading) {
@@ -3798,7 +3827,7 @@ button.app-mark-button:active {
 .panel-heading {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-3);
   min-height: 26px;
   margin: 0;
   color: var(--text-dim);
@@ -3812,10 +3841,10 @@ button.app-mark-button:active {
   display: flex;
   flex: 1;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-3);
   min-width: 0;
   margin-left: -4px;
-  padding: 3px 4px;
+  padding: var(--space-2) var(--space-2);
   color: inherit;
   background: transparent;
   border: 0;
@@ -3846,7 +3875,7 @@ button.app-mark-button:active {
 }
 
 .panel-count {
-  padding: 0 6px;
+  padding: 0 var(--space-3);
   color: var(--text-dim);
   background: var(--bg-elevated);
   border-radius: var(--radius-pill);
@@ -3875,7 +3904,7 @@ button.app-mark-button:active {
 
 .check-clear {
   height: 22px;
-  padding: 0 6px;
+  padding: 0 var(--space-3);
   font-size: var(--text-xs);
   font-weight: 500;
   letter-spacing: 0;
@@ -3892,9 +3921,9 @@ button.app-mark-button:active {
 .row {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-3);
   min-height: 24px;
-  padding: 1px 4px 1px 6px;
+  padding: 1px var(--space-2) 1px var(--space-3);
   border-radius: var(--radius-sm);
   border: 1px solid transparent;
   cursor: pointer;
@@ -3937,7 +3966,7 @@ button.app-mark-button:active {
   background: var(--bg);
   border: 1px solid var(--accent);
   border-radius: var(--radius-sm);
-  padding: 1px 4px;
+  padding: 1px var(--space-2);
   min-width: 80px;
   outline: none;
 }
@@ -3953,6 +3982,13 @@ button.app-mark-button:active {
   white-space: nowrap;
 }
 
+.list-subhead {
+  margin: var(--space-3) 0 1px;
+  padding: 0 var(--space-3);
+  color: var(--text-dim);
+  font-size: var(--text-xs);
+}
+
 .no-items {
   color: var(--text-dim);
   font-size: var(--text-md);
@@ -3966,8 +4002,8 @@ button.app-mark-button:active {
 .detail-header {
   display: flex;
   align-items: baseline;
-  gap: 8px;
-  margin: 0 0 4px;
+  gap: var(--space-4);
+  margin: 0 0 var(--space-2);
 }
 
 .detail-name {
@@ -3990,7 +4026,7 @@ button.app-mark-button:active {
 .detail-props {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  gap: 2px 10px;
+  gap: var(--space-1) var(--space-5);
   margin: 0;
   font-size: var(--text-sm);
 }
@@ -4007,8 +4043,8 @@ button.app-mark-button:active {
 /* The selected part's size, value, and attributes, edited in place. */
 .detail-properties {
   align-items: center;
-  margin: 6px 0 8px;
-  gap: 4px 10px;
+  margin: var(--space-3) 0 var(--space-4);
+  gap: var(--space-2) var(--space-5);
 }
 
 .detail-properties .detail-field {
@@ -4019,7 +4055,7 @@ button.app-mark-button:active {
 .detail-properties .detail-attributes {
   min-height: 26px;
   max-width: 100%;
-  padding: 0 8px;
+  padding: 0 var(--space-4);
   overflow: hidden;
   text-overflow: ellipsis;
   color: var(--text);
@@ -4037,7 +4073,7 @@ button.app-mark-button:active {
 .detail th,
 .detail td {
   text-align: left;
-  padding: 2px 4px;
+  padding: var(--space-1) var(--space-2);
   border-bottom: 1px solid var(--border);
   font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
@@ -4068,15 +4104,15 @@ button.app-mark-button:active {
 }
 
 .check-summary-empty {
-  padding: 2px 4px;
+  padding: var(--space-1) var(--space-2);
   font-style: italic;
 }
 
 /* The check renderer replaces the empty state with these compact rows. Keep
    the result prominent without making the side panel feel like a dialog. */
 .check-pass {
-  margin-bottom: 4px;
-  padding: 4px 6px;
+  margin-bottom: var(--space-2);
+  padding: var(--space-2) var(--space-3);
   border-left: 3px solid var(--ok);
   border-radius: var(--radius-xs);
   background: color-mix(in srgb, var(--ok) 9%, var(--bg-panel));
@@ -4088,9 +4124,9 @@ button.app-mark-button:active {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 8px;
-  padding: 2px 4px;
-  border-bottom: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
+  gap: var(--space-4);
+  padding: var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--glass-rule);
   color: var(--text-dim);
   line-height: 1.35;
 }
@@ -4098,14 +4134,14 @@ button.app-mark-button:active {
 .check-category.issue {
   color: var(--danger);
   font-weight: 600;
-  background: color-mix(in srgb, var(--danger) 5%, transparent);
+  background: var(--danger-tint);
 }
 
 .check-issue {
   display: block;
   width: 100%;
-  margin-top: 3px;
-  padding: 3px 6px;
+  margin-top: var(--space-2);
+  padding: var(--space-2) var(--space-3);
   overflow: hidden;
   color: var(--danger);
   background: transparent;
@@ -4121,7 +4157,7 @@ button.app-mark-button:active {
 
 .check-issue-row {
   display: flex;
-  gap: 4px;
+  gap: var(--space-2);
   align-items: stretch;
 }
 
@@ -4133,8 +4169,8 @@ button.app-mark-button:active {
 .check-fix,
 .check-fix-all {
   flex: 0 0 auto;
-  margin-top: 3px;
-  padding: 2px 8px;
+  margin-top: var(--space-2);
+  padding: var(--space-1) var(--space-4);
   border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
   border-radius: var(--radius-sm);
   background: color-mix(in srgb, var(--accent) 10%, var(--bg-panel));
@@ -4146,8 +4182,8 @@ button.app-mark-button:active {
 .check-fix-all {
   display: block;
   width: 100%;
-  margin: 0 0 6px;
-  padding: 4px 8px;
+  margin: 0 0 var(--space-3);
+  padding: var(--space-2) var(--space-4);
   font-weight: 600;
 }
 
@@ -4163,7 +4199,7 @@ button.app-mark-button:active {
 }
 
 .check-issue:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--danger) 45%, transparent);
+  outline: 2px solid var(--danger-strong);
   outline-offset: 1px;
 }
 
@@ -4177,9 +4213,9 @@ button.app-mark-button:active {
   flex: 0 0 auto;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-5);
   height: 26px;
-  padding: 0 6px 0 8px;
+  padding: 0 var(--space-3) 0 var(--space-4);
   /* Clear: the drawing's sheet draws the line (.canvas). */
   border-top: 1px solid transparent;
   background: var(--bg-panel);
@@ -4189,7 +4225,7 @@ button.app-mark-button:active {
 
 .status-mode {
   flex: 0 0 auto;
-  padding: 1px 7px;
+  padding: 1px var(--space-4);
   border-radius: var(--radius-pill);
   font: 600 var(--text-xs)/16px var(--font-mono);
   letter-spacing: 0.04em;
@@ -4230,7 +4266,7 @@ button.app-mark-button:active {
   flex: 1 1 auto;
   min-width: 0;
   display: flex;
-  gap: 12px;
+  gap: var(--space-6);
   overflow: hidden;
   white-space: nowrap;
   color: var(--text-dim);
@@ -4241,7 +4277,7 @@ button.app-mark-button:active {
 }
 
 .status-key kbd {
-  padding: 0 4px;
+  padding: 0 var(--space-2);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--bg-elevated);
@@ -4254,14 +4290,14 @@ button.app-mark-button:active {
   margin-left: auto;
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--space-1);
   min-width: 0;
 }
 
 .status-chip {
   flex: 0 0 auto;
   height: 20px;
-  padding: 0 7px;
+  padding: 0 var(--space-4);
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -4306,7 +4342,7 @@ button.status-chip:hover {
   flex: 0 1 auto;
   min-width: 0;
   /* A rule after it: what comes and goes, apart from what stays. */
-  margin-right: 6px;
+  margin-right: var(--space-3);
   border-right: 1px solid var(--border);
   border-radius: var(--radius-sm) 0 0 var(--radius-sm);
   max-width: min(34vw, 420px);
@@ -4341,7 +4377,7 @@ button.status-chip:hover {
 }
 
 @keyframes status-message-error {
-  0%, 60% { background: color-mix(in srgb, var(--danger) 14%, transparent); }
+  0%, 60% { background: var(--danger-tint); }
 }
 
 .status-help {
@@ -4378,8 +4414,8 @@ button.status-chip:hover {
 .log-drawer-head {
   display: flex;
   align-items: center;
-  gap: 2px;
-  padding: 4px 6px 0 12px;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-3) 0 var(--space-6);
 }
 
 .log-drawer-title {
@@ -4409,14 +4445,14 @@ button.status-chip:hover {
 .console-row {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 8px 8px 12px;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4) var(--space-4) var(--space-6);
   border-top: 1px solid var(--glass-border);
 }
 
 .cmd-suggestions {
   margin: 0;
-  padding: 4px 6px;
+  padding: var(--space-2) var(--space-3);
   list-style: none;
   border-top: 1px solid var(--glass-border);
   font: var(--text-sm) var(--font-mono);
@@ -4424,9 +4460,9 @@ button.status-chip:hover {
 
 .cmd-suggestions li {
   display: flex;
-  gap: 12px;
+  gap: var(--space-6);
   align-items: baseline;
-  padding: 2px 6px;
+  padding: var(--space-1) var(--space-3);
   border-radius: var(--radius-sm);
   cursor: pointer;
 }
@@ -4470,7 +4506,7 @@ button.status-chip:hover {
   color: var(--text);
   background: transparent;
   border: 0;
-  padding: 0 4px;
+  padding: 0 var(--space-2);
 }
 
 #cmd-input:focus {
@@ -4482,7 +4518,7 @@ button.status-chip:hover {
   flex: 1 1 auto;
   min-height: 48px;
   margin: 0;
-  padding: 4px 12px 8px;
+  padding: var(--space-2) var(--space-6) var(--space-4);
   overflow-y: auto;
   font-family: var(--font-mono);
   font-size: var(--text-sm);
@@ -4513,7 +4549,7 @@ button.status-chip:hover {
   border: 1px solid var(--glass-border);
   border-radius: var(--radius-md);
   box-shadow: var(--glass-shadow);
-  padding: 4px;
+  padding: var(--space-2);
   font-size: var(--text-md);
   user-select: none;
 }
@@ -4529,7 +4565,7 @@ button.status-chip:hover {
 }
 
 .insert-menu-group {
-  padding-bottom: 4px;
+  padding-bottom: var(--space-2);
 }
 
 .insert-menu-preview {
@@ -4565,7 +4601,7 @@ button.status-chip:hover {
 .insert-menu-item kbd {
   display: none;
   margin-left: auto;
-  padding: 0 5px;
+  padding: 0 var(--space-2);
   color: var(--accent);
   border: 1px solid color-mix(in srgb, var(--accent) 50%, var(--border));
   border-radius: var(--radius-sm);
@@ -4575,15 +4611,15 @@ button.status-chip:hover {
 .insert-menu-item {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 2px 8px 2px 4px;
+  gap: var(--space-4);
+  padding: var(--space-1) var(--space-4) var(--space-1) var(--space-2);
   border-radius: var(--radius-sm);
   white-space: nowrap;
   cursor: pointer;
 }
 
 .insert-menu-category {
-  padding: 7px 8px 3px;
+  padding: var(--space-4) var(--space-4) var(--space-2);
   line-height: 1.2;
   color: var(--text-dim);
   font-size: var(--text-xs);
@@ -4599,8 +4635,8 @@ button.status-chip:hover {
 .insert-menu-query {
   color: var(--text);
   border-bottom: 1px solid var(--glass-rule);
-  margin-bottom: 2px;
-  padding: 2px 6px 6px;
+  margin-bottom: var(--space-1);
+  padding: var(--space-1) var(--space-3) var(--space-3);
   white-space: nowrap;
 }
 
@@ -4610,7 +4646,7 @@ button.status-chip:hover {
 
 .insert-menu-none {
   color: var(--text-dim);
-  padding: 4px 8px;
+  padding: var(--space-2) var(--space-4);
   font-style: italic;
 }
 
@@ -4639,10 +4675,10 @@ button.status-chip:hover {
   /* Never squeezed by the viewport edge: the opener shifts it left instead. */
   width: max-content;
   min-width: 190px;
-  padding: 4px;
+  padding: var(--space-2);
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-1);
   color: var(--text);
   border: 1px solid var(--glass-border);
   border-radius: var(--radius-md);
@@ -4673,7 +4709,7 @@ button.status-chip:hover {
   justify-content: space-between;
   width: 100%;
   min-height: var(--control-h);
-  padding: 4px 8px;
+  padding: var(--space-2) var(--space-4);
   color: inherit;
   background: transparent;
   border: 0;
@@ -4706,16 +4742,16 @@ button.status-chip:hover {
 .context-menu-group {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding-bottom: 4px;
-  margin-bottom: 2px;
+  gap: var(--space-1);
+  padding-bottom: var(--space-2);
+  margin-bottom: var(--space-1);
   border-bottom: 1px solid var(--glass-rule);
 }
 
 /* The last group (Delete) is set off above, not below. */
 .context-menu-group.context-menu-end {
-  padding: 4px 0 0;
-  margin: 2px 0 0;
+  padding: var(--space-2) 0 0;
+  margin: var(--space-1) 0 0;
   border-bottom: 0;
   border-top: 1px solid var(--glass-rule);
 }
@@ -4731,9 +4767,9 @@ button.status-chip:hover {
 .context-style-strip {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 6px 6px 8px;
-  margin-bottom: 2px;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-3) var(--space-4);
+  margin-bottom: var(--space-1);
   border-bottom: 1px solid var(--border);
 }
 
@@ -4744,7 +4780,7 @@ button.status-chip:hover {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-3);
 }
 
 /* Two rows keep the menu narrow now that the palette has 19 swatches. */
@@ -4819,7 +4855,7 @@ button.status-chip:hover {
 }
 
 .context-item-shortcut {
-  margin-left: 18px;
+  margin-left: var(--space-8);
   color: var(--text-dim);
   font: var(--text-xs)/1 var(--font-mono);
 }
@@ -4837,7 +4873,7 @@ button.status-chip:hover {
 
 .context-item-state {
   min-width: 1.2em;
-  margin-left: 10px;
+  margin-left: var(--space-5);
   color: var(--accent);
   font-weight: 700;
   text-align: center;
@@ -4850,7 +4886,7 @@ button.status-chip:hover {
 }
 
 .context-menu-heading {
-  padding: 5px 8px;
+  padding: var(--space-2) var(--space-4);
   color: var(--text-dim);
   font-size: var(--text-xs);
 }
@@ -4871,7 +4907,7 @@ button.status-chip:hover {
   left: calc(100% - 2px);
   z-index: 0;
   min-width: 175px;
-  padding: 4px;
+  padding: var(--space-2);
   display: none;
   border: 1px solid var(--glass-border);
   border-radius: var(--radius-md);
@@ -4883,7 +4919,7 @@ button.status-chip:hover {
 
 .label-inline-editor {
   box-sizing: border-box;
-  padding: 0 4px;
+  padding: 0 var(--space-2);
   border: 1px solid var(--accent);
   border-radius: var(--radius-sm);
   color: var(--text);
@@ -4893,14 +4929,14 @@ button.status-chip:hover {
   font-style: italic;
   line-height: 1.2;
   caret-color: var(--accent);
-  outline: 2px solid color-mix(in srgb, var(--accent) 18%, transparent);
+  outline: 2px solid var(--accent-tint);
 }
 
 .label-inline-editor-measure {
   position: fixed;
   visibility: hidden;
   white-space: pre;
-  padding: 0 4px;
+  padding: 0 var(--space-2);
   font-family: sans-serif;
   font-weight: 700;
   font-style: italic;
@@ -4915,7 +4951,7 @@ button.status-chip:hover {
 
 .label-inline-editor:focus {
   background: var(--bg-panel);
-  outline: 2px solid color-mix(in srgb, var(--accent) 38%, transparent);
+  outline: 2px solid var(--accent-mid);
 }
 
 /* ----- dark mode --------------------------------------------------- */
@@ -4985,13 +5021,13 @@ button.off {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 2px;
+  gap: var(--space-1);
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: auto;
   scrollbar-width: none;
-  padding: 4px;
+  padding: var(--space-2);
   background: var(--glass-bg);
   -webkit-backdrop-filter: var(--glass-filter);
   backdrop-filter: var(--glass-filter);
@@ -5047,8 +5083,8 @@ button.off {
   position: absolute;
   z-index: 6;
   display: flex;
-  gap: 2px;
-  padding: 4px;
+  gap: var(--space-1);
+  padding: var(--space-2);
   border-radius: var(--radius-md);
   animation: rail-flyout-in 120ms var(--ease-out);
   transform-origin: left center;
@@ -5083,8 +5119,8 @@ button.off {
   transform: translateX(-50%);
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 4px 6px 4px 12px;
+  gap: var(--space-4);
+  padding: var(--space-2) var(--space-3) var(--space-2) var(--space-6);
   border-radius: var(--radius-lg);
 }
 
@@ -5100,13 +5136,13 @@ button.off {
 
 .sketch-colors {
   display: flex;
-  gap: 6px;
-  padding: 0 4px;
+  gap: var(--space-3);
+  padding: 0 var(--space-2);
 }
 
 .sketch-bar button:not(.swatch) {
   min-height: var(--control-h-sm);
-  padding: 0 10px;
+  padding: 0 var(--space-5);
   background: transparent;
   border-color: transparent;
 }
@@ -5128,7 +5164,7 @@ button.off {
   flex: none;
   width: 24px;
   height: 1px;
-  margin: 3px auto;
+  margin: var(--space-2) auto;
   background: var(--glass-rule);
 }
 
@@ -5146,13 +5182,13 @@ button.off {
   background: var(--accent-dim);
   border-color: transparent;
   outline: none;
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent);
+  box-shadow: inset 0 0 0 1px var(--accent-strong);
 }
 
 :is(.mode-toolbar, .rail-flyout) .mode-control[data-action="delete"][aria-pressed="true"] {
   color: var(--danger);
-  background: color-mix(in srgb, var(--danger) 12%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger) 55%, transparent);
+  background: var(--danger-tint);
+  box-shadow: inset 0 0 0 1px var(--danger-strong);
 }
 
 /* Tool selection feedback: colors ease in, a press dips, and the newly
@@ -5199,7 +5235,7 @@ button.off {
 }
 
 :is(.mode-toolbar, .rail-flyout) .mode-control:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  outline: 2px solid var(--accent-strong);
   outline-offset: 1px;
 }
 
@@ -5241,7 +5277,7 @@ button.off {
   .mode-separator {
     width: 1px;
     height: 20px;
-    margin: auto 2px;
+    margin: auto var(--space-1);
   }
 }
 
@@ -5497,13 +5533,13 @@ button.off {
 
 .analysis-equation-value [data-node].equation-term-hover,
 .analysis-noise-table .equation-term-hover {
-  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  background: var(--accent-tint);
 }
 
 .analysis-equation-value [data-node].equation-term-locked,
 .analysis-noise-table .equation-term-locked {
-  background: color-mix(in srgb, var(--accent) 30%, transparent);
-  outline: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  background: var(--accent-mid);
+  outline: 1px solid var(--accent-strong);
 }
 
 /* Reduced motion: the system preference or Settings (motion.js). */
@@ -5517,7 +5553,7 @@ button.off {
   position: fixed;
   z-index: 320;
   width: 232px;
-  padding: 6px;
+  padding: var(--space-3);
   border-radius: var(--radius-lg);
   font-size: var(--text-md);
   animation: quick-add-in 120ms var(--ease-out);
@@ -5530,7 +5566,7 @@ button.off {
 
 .quick-add-input {
   width: 100%;
-  margin-bottom: 4px;
+  margin-bottom: var(--space-2);
 }
 
 .quick-add-list {
@@ -5542,9 +5578,9 @@ button.off {
   display: grid;
   grid-template-columns: 28px minmax(0, 1fr);
   align-items: center;
-  gap: 8px;
+  gap: var(--space-4);
   height: 28px;
-  padding: 0 6px;
+  padding: 0 var(--space-3);
   border-radius: var(--radius-sm);
   cursor: pointer;
   white-space: nowrap;
@@ -5576,7 +5612,7 @@ button.off {
 }
 
 .quick-add-none {
-  padding: 6px;
+  padding: var(--space-3);
   color: var(--text-dim);
 }
 
@@ -5586,7 +5622,7 @@ button.off {
   position: fixed;
   z-index: 320;
   width: 248px;
-  padding: 6px;
+  padding: var(--space-3);
   border-radius: var(--radius-lg);
   font-size: var(--text-md);
   animation: quick-add-in 120ms var(--ease-out);
@@ -5595,7 +5631,7 @@ button.off {
 }
 
 .arrange-picker-heading {
-  margin: 4px 6px 6px;
+  margin: var(--space-2) var(--space-3) var(--space-3);
   color: var(--text-dim);
   font-size: var(--text-xs);
   font-weight: 600;
@@ -5605,7 +5641,7 @@ button.off {
 
 .arrange-picker-list {
   display: grid;
-  gap: 4px;
+  gap: var(--space-2);
   max-height: min(60vh, 520px);
   overflow-y: auto;
 }
@@ -5614,8 +5650,8 @@ button.off {
   display: grid;
   grid-template-columns: 14px minmax(0, 1fr);
   grid-template-rows: auto auto;
-  column-gap: 6px;
-  padding: 6px;
+  column-gap: var(--space-3);
+  padding: var(--space-3);
   border-radius: var(--radius-sm);
   cursor: pointer;
 }
@@ -5636,10 +5672,10 @@ button.off {
 
 .arrange-picker-caption {
   display: flex;
-  gap: 6px;
+  gap: var(--space-3);
   align-items: baseline;
   min-width: 0;
-  margin-top: 4px;
+  margin-top: var(--space-2);
   white-space: nowrap;
 }
 
@@ -5677,7 +5713,7 @@ button.off {
 }
 
 .arrange-picker-note {
-  margin: 6px 6px 2px;
+  margin: var(--space-3) var(--space-3) var(--space-1);
   color: var(--text-dim);
   font-size: var(--text-sm);
 }
@@ -5744,7 +5780,7 @@ button.off {
   place-items: center;
   min-width: 36px;
   height: 24px;
-  padding: 0 7px;
+  padding: 0 var(--space-4);
   border-radius: var(--radius-pill);
   font: 600 var(--text-xs)/1 var(--font-mono);
   color: var(--text-dim);
@@ -5764,9 +5800,9 @@ button.off {
   align-content: start;
   justify-content: center;
   justify-items: center;
-  gap: 2px;
+  gap: var(--space-1);
   /* Icons share one height; a two-line label grows downward. */
-  padding: 16px 4px 0;
+  padding: var(--space-8) var(--space-2) 0;
   border-radius: 50%;
   color: var(--text);
   font-size: var(--text-2xs);
@@ -6125,9 +6161,9 @@ html.dark .net-beam-mid { stop-opacity: 0.26; }
   bottom: 12px;
   display: grid;
   grid-template-columns: auto 1fr;
-  gap: 4px 10px;
+  gap: var(--space-2) var(--space-5);
   max-width: min(22rem, calc(100% - 24px));
-  padding: 10px 12px;
+  padding: var(--space-5) var(--space-6);
   border-radius: var(--radius-lg);
   color: var(--text);
   font-size: var(--text-md);
@@ -6158,11 +6194,11 @@ html.dark .net-beam-mid { stop-opacity: 0.26; }
   grid-column: 2;
   display: flex;
   justify-content: flex-end;
-  gap: 6px;
+  gap: var(--space-3);
 }
 
 .tip-card-actions button {
-  padding: 2px 8px;
+  padding: var(--space-1) var(--space-4);
   font-size: var(--text-sm);
 }
 
@@ -6188,7 +6224,7 @@ html.dark .net-beam-mid { stop-opacity: 0.26; }
 }
 
 .toolbar-menu-heading {
-  margin: 6px 9px 2px;
+  margin: var(--space-3) var(--space-4) var(--space-1);
   color: var(--text-dim);
   font-size: var(--text-xs);
   font-weight: 600;
@@ -6197,7 +6233,7 @@ html.dark .net-beam-mid { stop-opacity: 0.26; }
 }
 
 .toolbar-menu-note {
-  margin: 4px 9px 6px;
+  margin: var(--space-2) var(--space-4) var(--space-3);
   color: var(--text-dim);
   font-size: var(--text-sm);
   line-height: 1.4;
@@ -6223,7 +6259,7 @@ html.dark .net-beam-mid { stop-opacity: 0.26; }
   width: min(21rem, calc(100% - 84px));
   max-height: calc(100% - 24px);
   overflow: auto;
-  padding: 10px 12px 12px;
+  padding: var(--space-5) var(--space-6) var(--space-6);
   border-radius: var(--radius-lg);
   color: var(--text);
   font-size: var(--text-md);
@@ -6237,7 +6273,7 @@ html.dark .net-beam-mid { stop-opacity: 0.26; }
 .tutorial-head {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-4);
 }
 
 .tutorial-title {
@@ -6264,9 +6300,9 @@ html.dark .net-beam-mid { stop-opacity: 0.26; }
 
 .tutorial-bar {
   height: 4px;
-  margin: 8px 0 10px;
+  margin: var(--space-4) 0 var(--space-5);
   border-radius: var(--radius-xs);
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  background: var(--accent-tint);
   overflow: hidden;
 }
 
@@ -6279,7 +6315,7 @@ html.dark .net-beam-mid { stop-opacity: 0.26; }
 }
 
 .tutorial-step h3 {
-  margin: 0 0 4px;
+  margin: 0 0 var(--space-2);
   font-size: var(--text-md);
 }
 
@@ -6288,21 +6324,21 @@ html.dark .net-beam-mid { stop-opacity: 0.26; }
 }
 
 .tutorial-step kbd {
-  padding: 0 4px;
+  padding: 0 var(--space-2);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   font-size: var(--text-sm);
 }
 
 .tutorial-cheer {
-  margin-bottom: 6px;
+  margin-bottom: var(--space-3);
   font-weight: 600;
   animation: tutorial-cheer 900ms var(--ease-out);
   color: var(--ok);
 }
 
 .tutorial-steps {
-  margin: 10px 0 0;
+  margin: var(--space-5) 0 0;
   padding: 0;
   list-style: none;
   display: grid;
@@ -6342,8 +6378,8 @@ html.dark .net-beam-mid { stop-opacity: 0.26; }
 .tutorial-actions {
   display: flex;
   justify-content: flex-end;
-  gap: 6px;
-  margin-top: 8px;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
 }
 
 .tutorial-steps[hidden] {
@@ -6358,7 +6394,7 @@ html.dark .net-beam-mid { stop-opacity: 0.26; }
 }
 
 .tutorial-actions button {
-  padding: 2px 10px;
+  padding: var(--space-1) var(--space-5);
   font-size: var(--text-sm);
 }
 
@@ -6380,15 +6416,15 @@ html.dark .net-beam-mid { stop-opacity: 0.26; }
 .beat-strip-row {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-3);
   min-width: 0;
-  padding: 5px 8px 6px;
+  padding: var(--space-2) var(--space-4) var(--space-3);
 }
 
 .beat-list {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-2);
   min-width: 0;
   overflow-x: auto;
   scrollbar-width: thin;
@@ -6402,7 +6438,7 @@ html.dark .net-beam-mid { stop-opacity: 0.26; }
 
 .beat-chip {
   display: inline-flex;
-  gap: 5px;
+  gap: var(--space-2);
   flex: none;
   max-width: 14rem;
   border: 1px solid var(--border);
@@ -6413,7 +6449,7 @@ html.dark .net-beam-mid { stop-opacity: 0.26; }
   cursor: pointer;
   align-items: center;
   height: var(--control-h);
-  padding: 0 12px;
+  padding: 0 var(--space-6);
 }
 
 .beat-chip[aria-pressed="true"] {
@@ -6484,7 +6520,7 @@ html.dark .net-beam-mid { stop-opacity: 0.26; }
 
 .beat-rename {
   width: 9rem;
-  padding: 3px 8px;
+  padding: var(--space-2) var(--space-4);
   border: 1px solid var(--accent);
   border-radius: var(--radius-pill);
   font: inherit;
@@ -6499,7 +6535,7 @@ html.dark .net-beam-mid { stop-opacity: 0.26; }
 .beat-hint {
   width: 0;
   min-width: calc(100% - 20px);
-  margin: 6px 10px 0;
+  margin: var(--space-3) var(--space-5) 0;
   color: var(--text-dim);
   font-size: var(--text-sm);
   line-height: 1.3;
@@ -6608,7 +6644,7 @@ html.dark .net-beam-mid { stop-opacity: 0.26; }
 .toolbar .atlas-check-menu button {
   height: auto;
   min-height: 30px;
-  padding: 5px 9px;
+  padding: var(--space-2) var(--space-4);
   white-space: normal;
   line-height: 1.35;
 }
@@ -6628,7 +6664,7 @@ html.dark .net-beam-mid { stop-opacity: 0.26; }
   /* Room for the vertical scrollbar beside the table, not taken from it:
      no sideways scrolling when the table fits the window. */
   scrollbar-gutter: stable;
-  padding: 0 4px 6px;
+  padding: 0 var(--space-2) var(--space-3);
   /* Solid: the desk's drawings must not show through rows being read. */
   background: var(--bg-panel);
   -webkit-backdrop-filter: none;
@@ -6642,7 +6678,7 @@ html.dark .net-beam-mid { stop-opacity: 0.26; }
 
 .atlas-list-table th,
 .atlas-list-table td {
-  padding: 5px 12px;
+  padding: var(--space-2) var(--space-6);
   text-align: left;
   white-space: nowrap;
 }
@@ -6651,7 +6687,7 @@ html.dark .net-beam-mid { stop-opacity: 0.26; }
   position: sticky;
   top: 0;
   z-index: 1;
-  padding-top: 8px;
+  padding-top: var(--space-4);
   background: var(--bg-panel);
   color: var(--text-dim);
   font-size: var(--text-xs);
@@ -6662,7 +6698,7 @@ html.dark .net-beam-mid { stop-opacity: 0.26; }
 
 /* The checks and counts: narrow columns, as wide as their headings. */
 .atlas-list-table .atlas-list-flag {
-  padding-inline: 6px;
+  padding-inline: var(--space-3);
   text-align: center;
 }
 
@@ -6697,7 +6733,7 @@ html.dark .net-beam-mid { stop-opacity: 0.26; }
   height: auto;
   min-height: 0;
   margin: -3px -6px;
-  padding: 3px 6px;
+  padding: var(--space-2) var(--space-3);
   border: 0;
   border-radius: var(--radius-sm);
   background: none;
@@ -6725,8 +6761,8 @@ th[aria-sort="descending"] .atlas-list-sort {
 }
 
 .atlas-list-open {
-  margin-left: 8px;
-  padding: 0 5px;
+  margin-left: var(--space-4);
+  padding: 0 var(--space-2);
   border-radius: var(--radius-xs);
   background: var(--accent-tint);
   color: var(--accent);
@@ -6749,7 +6785,7 @@ th[aria-sort="descending"] .atlas-list-sort {
   box-sizing: border-box;
   min-width: 14em;
   height: 24px;
-  padding: 0 6px;
+  padding: 0 var(--space-3);
   border: 1px solid var(--accent);
   border-radius: var(--radius-sm);
   background: var(--bg-elevated);
@@ -6807,7 +6843,7 @@ body.atlas-mode .toolbar::after {
 }
 
 .atlas-title {
-  padding: 0 6px;
+  padding: 0 var(--space-3);
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -6819,7 +6855,7 @@ body.atlas-mode .toolbar::after {
   width: 18em;
   max-width: 40vw;
   height: 30px;
-  padding: 0 8px;
+  padding: 0 var(--space-4);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--bg-elevated);
@@ -6828,7 +6864,7 @@ body.atlas-mode .toolbar::after {
 }
 
 .atlas-search:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--accent) 50%, transparent);
+  outline: 2px solid var(--accent-strong);
   outline-offset: 1px;
 }
 
@@ -6836,7 +6872,7 @@ body.atlas-mode .toolbar::after {
   position: absolute;
   z-index: 3;
   width: 260px;
-  padding: 4px 8px;
+  padding: var(--space-2) var(--space-4);
   border: 1px solid var(--accent);
   border-radius: var(--radius-sm);
   color: var(--text);
@@ -6864,7 +6900,7 @@ body.atlas-mode .toolbar::after {
   left: 50%;
   transform: translateX(-50%);
   margin: 0;
-  padding: 6px 14px;
+  padding: var(--space-3) var(--space-8);
   border-radius: var(--radius-lg);
   color: var(--text-dim);
   font-size: var(--text-sm);
@@ -6891,18 +6927,18 @@ body.atlas-mode .toolbar::after {
   transform: translate(-50%, -50%);
   width: min(440px, calc(100% - 32px));
   box-sizing: border-box;
-  padding: 20px 22px;
+  padding: var(--space-10) var(--space-12);
   border-radius: var(--radius-lg);
   text-align: center;
 }
 
 .atlas-empty h2 {
-  margin: 0 0 6px;
+  margin: 0 0 var(--space-3);
   font-size: var(--text-lg);
 }
 
 .atlas-empty p {
-  margin: 0 0 14px;
+  margin: 0 0 var(--space-8);
   color: var(--text-dim);
   font-size: var(--text-md);
 }
@@ -6911,17 +6947,17 @@ body.atlas-mode .toolbar::after {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 8px;
+  gap: var(--space-4);
 }
 
 .atlas-empty-actions button,
 .atlas-empty-back button {
   height: 32px;
-  padding: 0 14px;
+  padding: 0 var(--space-8);
 }
 
 .atlas-empty .atlas-empty-back {
-  margin: 14px 0 0;
+  margin: var(--space-8) 0 0;
 }
 
 /* Reduced motion (motion.js): no zooms; the Atlas and the editor
@@ -7001,13 +7037,13 @@ html.dark .presenter svg [stroke="#fff"] { stroke: var(--paper); }
 .panel-filter {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-2);
 }
 
 .panel-filter-row {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-2);
 }
 
 .panel-filter-row[hidden] { display: none; }
@@ -7054,7 +7090,7 @@ html.dark .presenter svg [stroke="#fff"] { stroke: var(--paper); }
 }
 
 .bode-corners li + li {
-  margin-top: 2px;
+  margin-top: var(--space-1);
 }
 
 .bode-math math {
@@ -7066,7 +7102,7 @@ html.dark .presenter svg [stroke="#fff"] { stroke: var(--paper); }
 /* A details' grid gap falls only between its summary and the rest: the
    cards inside are spaced by margins, as the column spaces its sections. */
 details.analysis-options > * + * {
-  margin-top: 12px;
+  margin-top: var(--space-6);
 }
 
 .analysis-options > summary {
@@ -7087,7 +7123,7 @@ details.analysis-options > * + * {
 /* The Bode values, as signal flow's coefficients. */
 .bode-value-rows {
   display: grid;
-  gap: 6px;
+  gap: var(--space-3);
 }
 
 .bode-value .signal-flow-coefficient-name {
@@ -7105,7 +7141,7 @@ details.analysis-options > * + * {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-4);
   min-height: 0;
 }
 
@@ -7122,7 +7158,7 @@ details.analysis-options > * + * {
 .bode-add {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--space-3);
 }
 
 /* Above the windows' stacked field labels: the box beside its text. */
@@ -7130,12 +7166,12 @@ details.analysis-options > * + * {
   display: inline-flex;
   flex-direction: row;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-3);
   color: var(--text);
 }
 
 .bode-plots-view .bode-corners-trace {
-  margin-top: 6px;
+  margin-top: var(--space-3);
   list-style: none;
   margin-left: -1.2em;
 }
@@ -7152,7 +7188,7 @@ details.analysis-options > * + * {
   display: inline-flex;
   align-items: center;
   flex: none;
-  gap: 2px;
+  gap: var(--space-1);
   min-width: 0;
 }
 
@@ -7162,7 +7198,7 @@ details.analysis-options > * + * {
 
 .hierarchy-step {
   max-width: 10rem;
-  padding: 2px 6px;
+  padding: var(--space-1) var(--space-3);
   overflow: hidden;
   border: 0;
   border-radius: var(--radius-sm);
@@ -7270,7 +7306,7 @@ details.analysis-options > * + * {
   display: inline-block;
   width: 7px;
   height: 7px;
-  margin-left: 6px;
+  margin-left: var(--space-3);
   border-radius: 50%;
   background: var(--accent);
   vertical-align: middle;
@@ -7285,8 +7321,8 @@ details.analysis-options > * + * {
 .component-context-menu .context-submenu-search {
   flex: none;
   width: 100%;
-  margin-bottom: 4px;
-  padding: 4px 8px;
+  margin-bottom: var(--space-2);
+  padding: var(--space-2) var(--space-4);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--bg);
@@ -7295,7 +7331,7 @@ details.analysis-options > * + * {
 }
 
 .component-context-menu .context-submenu-empty {
-  padding: 4px 8px;
+  padding: var(--space-2) var(--space-4);
   color: var(--text-dim);
   font-style: italic;
 }
@@ -7333,15 +7369,15 @@ dialog.data-plot-dialog {
 }
 
 /* The columns to plot: X and Y boxes before each column's name. */
-.data-plot-pick { margin-bottom: 12px; }
+.data-plot-pick { margin-bottom: var(--space-6); }
 .data-plot-pick-bar {
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin-bottom: 4px;
+  gap: var(--space-3);
+  margin-bottom: var(--space-2);
 }
 .data-plot-pick-heading {
-  margin-right: 6px;
+  margin-right: var(--space-3);
   font-size: var(--text-sm);
   color: var(--text-dim);
 }
@@ -7349,10 +7385,10 @@ dialog.data-plot-dialog {
   display: grid;
   grid-template-columns: 1.6em 1.6em minmax(0, 1fr);
   align-items: center;
-  gap: 0 6px;
+  gap: 0 var(--space-3);
   max-height: 14rem;
   overflow: auto;
-  padding: 4px 8px;
+  padding: var(--space-2) var(--space-4);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   font-size: var(--text-sm);
@@ -7360,7 +7396,7 @@ dialog.data-plot-dialog {
 .data-plot-column-head {
   position: sticky;
   top: -4px;
-  padding: 2px 0;
+  padding: var(--space-1) 0;
   background: var(--bg);
   color: var(--text-dim);
 }
@@ -7368,7 +7404,7 @@ dialog.data-plot-dialog {
 .data-plot-column-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .data-plot-column-text,
 .data-plot-column-note { color: var(--text-dim); }
-.data-plot-pick-hint { margin: 4px 0 0; }
+.data-plot-pick-hint { margin: var(--space-2) 0 0; }
 
 /* A plot's settings (data-plot-ui.js openPlotSettings): a floating window,
    its editor scrolling between the title bar and the actions. */
@@ -7385,21 +7421,21 @@ dialog.data-plot-dialog {
 .plot-settings-body {
   flex: 1 1 auto;
   min-height: 0;
-  padding: 12px 16px 4px;
+  padding: var(--space-6) var(--space-8) var(--space-2);
   overflow-y: auto;
 }
 
 .plot-settings-actions {
   flex: none;
-  padding: 8px 16px 14px;
+  padding: var(--space-4) var(--space-8) var(--space-8);
 }
 
 .data-plot-columns {
   display: flex;
   flex-wrap: wrap;
   align-items: start;
-  gap: 8px 16px;
-  margin-bottom: 12px;
+  gap: var(--space-4) var(--space-8);
+  margin-bottom: var(--space-6);
 }
 
 /* How the file is read: a settings list, as the analysis windows set
@@ -7411,8 +7447,8 @@ dialog.data-plot-dialog {
   grid-template-columns: minmax(var(--name-w), max-content) minmax(0, var(--field-w));
   justify-content: start;
   align-items: center;
-  gap: 6px 12px;
-  margin-bottom: 12px;
+  gap: var(--space-3) var(--space-6);
+  margin-bottom: var(--space-6);
 }
 
 .data-plot-every {
@@ -7444,30 +7480,30 @@ dialog.data-plot-dialog {
 .data-plot-check {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-3);
   font-size: var(--text-sm);
 }
 
 .data-plot-y {
   display: flex;
   flex-wrap: wrap;
-  gap: 2px 12px;
+  gap: var(--space-1) var(--space-6);
   margin: 0;
-  padding: 4px 8px;
+  padding: var(--space-2) var(--space-4);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   font-size: var(--text-sm);
 }
 
 .data-plot-y legend {
-  padding: 0 4px;
+  padding: 0 var(--space-2);
   color: var(--text-dim);
 }
 
 .data-plot-table {
   max-height: 12rem;
   overflow: auto;
-  margin-bottom: 12px;
+  margin-bottom: var(--space-6);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
 }
@@ -7481,7 +7517,7 @@ dialog.data-plot-dialog {
 
 .data-plot-table th,
 .data-plot-table td {
-  padding: 2px 8px;
+  padding: var(--space-1) var(--space-4);
   text-align: left;
 }
 
@@ -7496,13 +7532,13 @@ dialog.data-plot-dialog {
 
 .data-plot-axis {
   margin: 0;
-  padding: 4px 8px 8px;
+  padding: var(--space-2) var(--space-4) var(--space-4);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
 }
 
 .data-plot-axis legend {
-  padding: 0 4px;
+  padding: 0 var(--space-2);
   font-size: var(--text-sm);
   color: var(--text-dim);
 }
@@ -7510,14 +7546,14 @@ dialog.data-plot-dialog {
 .data-plot-traces {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  margin-bottom: 12px;
+  gap: var(--space-2);
+  margin-bottom: var(--space-6);
 }
 
 .data-plot-trace {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-3);
 }
 
 .data-plot-trace input[type="text"] { flex: 1; min-width: 4em; }
@@ -7527,12 +7563,12 @@ dialog.data-plot-dialog {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  margin-bottom: 6px;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
 }
 
 .data-plot-marker-heading {
-  margin-right: 4px;
+  margin-right: var(--space-2);
   font-size: var(--text-xs);
   font-weight: 600;
   letter-spacing: 0.04em;
@@ -7546,7 +7582,7 @@ dialog.data-plot-dialog {
 .data-plot-trace input.data-plot-marker-label { flex: 0 1 8em; min-width: 4em; }
 .data-plot-marker-trace { max-width: 12em; }
 .data-plot-marker-reads { flex: 1; overflow: hidden; color: var(--text-dim); font: var(--text-sm) var(--font-mono); text-overflow: ellipsis; white-space: nowrap; }
-.data-plot-trace-move { min-width: 24px; padding: 0 4px; }
+.data-plot-trace-move { min-width: 24px; padding: 0 var(--space-2); }
 .data-plot-trace > .swatch { flex: none; }
 
 /* A trace's palette: a popover over its color, the current swatch on it. */
@@ -7556,8 +7592,8 @@ dialog.data-plot-dialog {
   margin: 0;
   display: grid;
   grid-template-columns: repeat(var(--palette-columns), 18px);
-  gap: 6px;
-  padding: 8px;
+  gap: var(--space-3);
+  padding: var(--space-4);
   color: var(--text);
   background: var(--glass-bg);
   -webkit-backdrop-filter: var(--glass-filter);
@@ -7570,12 +7606,12 @@ dialog.data-plot-dialog {
 .data-plot-swatches:not(:popover-open) { display: none; }
 
 .data-plot-heading {
-  margin: 4px 0 8px;
+  margin: var(--space-2) 0 var(--space-4);
   font-size: var(--text-md);
   font-weight: 600;
 }
 
-.data-plot-dialog .plot-view { margin-bottom: 4px; }
+.data-plot-dialog .plot-view { margin-bottom: var(--space-2); }
 
 .dialog-actions-gap { flex: 1; }
 
@@ -7587,16 +7623,16 @@ dialog.data-plot-dialog {
 .renumber-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  margin: 0 0 18px;
+  gap: var(--space-4);
+  margin: 0 0 var(--space-8);
 }
 
 .renumber-grid button {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-4);
   min-width: 0;
-  padding: 10px 12px;
+  padding: var(--space-5) var(--space-6);
   text-align: left;
   white-space: normal;
 }
@@ -7611,7 +7647,7 @@ dialog.data-plot-dialog {
 .timing-dialog .timing-dialog-body {
   min-height: 0;
   overflow: auto;
-  padding: 12px 16px 14px;
+  padding: var(--space-6) var(--space-8) var(--space-8);
 }
 
 .timing-dialog .dialog-actions {
@@ -7630,11 +7666,11 @@ dialog.data-plot-dialog {
   display: grid;
   grid-template-columns: max-content max-content max-content;
   align-items: center;
-  column-gap: 10px;
-  row-gap: 6px;
+  column-gap: var(--space-5);
+  row-gap: var(--space-3);
   justify-content: start;
-  margin: 10px 0;
-  padding: 8px;
+  margin: var(--space-5) 0;
+  padding: var(--space-4);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   overflow-x: auto;
@@ -7656,7 +7692,7 @@ dialog.data-plot-dialog {
 
 .timing-grid-row {
   display: flex;
-  gap: 2px;
+  gap: var(--space-1);
 }
 
 /* A slot: filled high, outlined low. */
@@ -7702,8 +7738,8 @@ dialog.data-plot-dialog {
   display: grid;
   grid-template-columns: 5.5rem minmax(0, 1fr);
   align-items: center;
-  gap: 8px 12px;
-  margin-top: 10px;
+  gap: var(--space-4) var(--space-6);
+  margin-top: var(--space-5);
 }
 
 /* A title level with its section's first line of controls, however many
@@ -7717,7 +7753,7 @@ dialog.data-plot-dialog {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 8px;
+  gap: var(--space-3) var(--space-4);
   min-width: 0;
 }
 
@@ -7744,7 +7780,7 @@ dialog.data-plot-dialog {
 .timing-width {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-3);
   color: var(--text-dim);
   font-size: var(--text-sm);
 }
@@ -7795,7 +7831,7 @@ dialog.data-plot-dialog {
   white-space: nowrap;
   height: var(--control-h);
   border-radius: var(--radius-pill);
-  padding: 0 12px;
+  padding: 0 var(--space-6);
 }
 
 .timing-chip[aria-pressed="true"] {
@@ -7815,7 +7851,7 @@ dialog.data-plot-dialog {
 }
 
 .timing-keys {
-  margin-top: 6px;
+  margin-top: var(--space-3);
   color: var(--text-dim);
   font-size: var(--text-sm);
 }
@@ -7825,25 +7861,25 @@ dialog.data-plot-dialog {
 }
 
 .timing-keys p {
-  margin: 0 0 4px;
+  margin: 0 0 var(--space-2);
 }
 
 .timing-key-list {
-  margin: 4px 0;
+  margin: var(--space-2) 0;
   padding-left: 1.2em;
 }
 
-.timing-key-list li { margin-bottom: 2px; }
+.timing-key-list li { margin-bottom: var(--space-1); }
 
 /* The way to and from the beats closes the window. */
 .timing-beats {
-  margin-top: 12px;
-  padding-top: 12px;
+  margin-top: var(--space-6);
+  padding-top: var(--space-6);
   border-top: 1px solid var(--border);
 }
 
 .timing-beats-note {
-  margin: 0 0 10px;
+  margin: 0 0 var(--space-5);
   color: var(--text-dim);
   font-size: var(--text-sm);
 }
@@ -7852,11 +7888,11 @@ dialog.data-plot-dialog {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-4);
 }
 
 .timing-draw-actions {
-  margin-bottom: 12px;
+  margin-bottom: var(--space-6);
 }
 
 .timing-beats-spacer {
@@ -7926,14 +7962,14 @@ dialog.data-plot-dialog {
 .timing-note-list {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-2);
   width: 100%;
 }
 
 .timing-note {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-4);
   font-size: var(--text-sm);
   min-width: 0;
 }
@@ -7974,8 +8010,8 @@ dialog.data-plot-dialog {
   z-index: 60;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 8px 10px;
+  gap: var(--space-2);
+  padding: var(--space-4) var(--space-5);
   border-radius: var(--radius-md);
   min-width: 260px;
   box-shadow: var(--glass-shadow);
@@ -8066,14 +8102,14 @@ body.chrome-away [data-editor-edge="right"] {
 }
 
 .reference-window .floating-window-header {
-  gap: 2px;
+  gap: var(--space-1);
 }
 
 .reference-window .reference-title {
   /* As wide as the name, so the rest of the bar drags the window. */
   flex: 0 1 auto;
   margin-right: auto;
-  padding: 3px 6px;
+  padding: var(--space-2) var(--space-3);
   border: 0;
   border-radius: var(--radius-sm);
   background: none;
@@ -8149,7 +8185,7 @@ body.chrome-away [data-editor-edge="right"] {
   display: grid;
   place-items: center;
   margin: 0;
-  padding: 16px;
+  padding: var(--space-8);
   color: var(--text-dim);
   font-size: var(--text-md);
   text-align: center;
@@ -8297,7 +8333,7 @@ body.chrome-away [data-editor-edge="right"] {
 
 .side-panel > .floating-window.docked .floating-window-dock-resizer:hover,
 .side-panel.resizing .floating-window-dock-resizer:active {
-  background: color-mix(in srgb, var(--accent) 45%, transparent);
+  background: var(--accent-strong);
 }
 
 .side-panel > .floating-window.docked.folded {
@@ -8386,7 +8422,7 @@ body.chrome-away [data-editor-edge="right"] {
 .signal-flow-section {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-6);
 }
 
 .signal-flow-section[hidden] {
@@ -8401,7 +8437,7 @@ body.chrome-away [data-editor-edge="right"] {
 
 .signal-flow-sources {
   display: grid;
-  gap: 6px;
+  gap: var(--space-3);
 }
 
 .signal-flow-source {
@@ -8420,11 +8456,11 @@ body.chrome-away [data-editor-edge="right"] {
 /* The gaps belong to the name and the constant: an empty third column
    leaves the select at the card's edge, as each other field. */
 .signal-flow-source > :first-child {
-  margin-right: 12px;
+  margin-right: var(--space-6);
 }
 
 .signal-flow-source .signal-flow-constant {
-  margin-left: 8px;
+  margin-left: var(--space-4);
 }
 
 /* One name column for all the sources, the longest setting its width. */
@@ -8448,7 +8484,7 @@ body.chrome-away [data-editor-edge="right"] {
   display: grid;
   /* A long equation scrolls in its row instead of widening the cards. */
   grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
+  gap: var(--space-6);
 }
 
 .signal-flow-results:empty {
@@ -8460,7 +8496,7 @@ body.chrome-away [data-editor-edge="right"] {
   display: grid;
   grid-template-columns: 5.5rem minmax(0, 1fr);
   align-items: center;
-  gap: 12px;
+  gap: var(--space-6);
   white-space: nowrap;
 }
 
@@ -8475,8 +8511,8 @@ body.chrome-away [data-editor-edge="right"] {
 
 .analysis-table th,
 .analysis-table td {
-  padding: 4px 6px;
-  border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--glass-rule);
   text-align: right;
   vertical-align: middle;
 }
@@ -8514,7 +8550,7 @@ body.chrome-away [data-editor-edge="right"] {
 
 /* A group's heading row in a table (a block and its n). */
 .analysis-table .table-group th {
-  padding-top: 8px;
+  padding-top: var(--space-4);
   color: var(--text);
   font-size: var(--text-xs);
   font-weight: 600;
@@ -8563,7 +8599,7 @@ body.chrome-away [data-editor-edge="right"] {
 
 .signal-flow-issues {
   display: grid;
-  gap: 6px;
+  gap: var(--space-3);
 }
 
 .signal-flow-issues[hidden] {
@@ -8574,7 +8610,7 @@ body.chrome-away [data-editor-edge="right"] {
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--card-bg);
-  padding: 10px 12px;
+  padding: var(--space-5) var(--space-6);
 }
 
 .signal-flow-entry .field-hint,
@@ -8647,7 +8683,7 @@ body.chrome-away [data-editor-edge="right"] {
 .signal-flow-optimize-aim {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: var(--space-2);
   color: var(--text-dim);
   font-size: var(--text-xs);
   cursor: pointer;
@@ -8658,14 +8694,14 @@ body.chrome-away [data-editor-edge="right"] {
   flex: none;
   width: 3.4em;
   min-width: 0;
-  padding-right: 2px;
+  padding-right: var(--space-1);
 }
 
 /* n's kind and its number side by side, the number short. */
 .signal-flow-round-limits td {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-2);
 }
 
 :is(.analysis-dock, .plots-window) .signal-flow-round-limits .signal-flow-optimize-bound {
@@ -8821,7 +8857,7 @@ body.chrome-away [data-editor-edge="right"] {
   top: 14px;
   right: 16px;
   height: var(--control-h-sm);
-  padding: 0 8px;
+  padding: 0 var(--space-4);
   font-size: var(--text-xs);
 }
 
@@ -8830,7 +8866,7 @@ body.chrome-away [data-editor-edge="right"] {
   top: 14px;
   right: 16px;
   max-width: 60%;
-  padding: 4px 8px;
+  padding: var(--space-2) var(--space-4);
   border: 1px solid var(--glass-border);
   border-radius: var(--radius-sm);
   color: var(--text);
@@ -8859,11 +8895,11 @@ body.chrome-away [data-editor-edge="right"] {
   display: grid;
   /* A long equation scrolls in its row instead of widening the plots. */
   grid-template-columns: minmax(0, 1fr);
-  gap: 8px;
+  gap: var(--space-4);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--card-bg);
-  padding: 10px 12px;
+  padding: var(--space-5) var(--space-6);
 }
 
 .signal-flow-plots > *,
@@ -8887,7 +8923,7 @@ body.chrome-away [data-editor-edge="right"] {
 .signal-flow-loop,
 .signal-flow-loop-body {
   display: grid;
-  gap: 6px;
+  gap: var(--space-3);
 }
 
 .signal-flow-graph[hidden],
@@ -8899,14 +8935,14 @@ body.chrome-away [data-editor-edge="right"] {
 
 .signal-flow-legend {
   display: grid;
-  gap: 2px;
+  gap: var(--space-1);
 }
 
 .signal-flow-legend-row {
   display: grid;
   grid-template-columns: auto 18px minmax(0, 1fr) auto;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-4);
 }
 
 .signal-flow-legend-row input[type="checkbox"] {
@@ -8922,7 +8958,7 @@ body.chrome-away [data-editor-edge="right"] {
 
 .signal-flow-legend-math {
   min-width: 0;
-  padding: 3px 0;
+  padding: var(--space-2) 0;
   font-family: "Latin Modern Math", "STIX Two Math", "Cambria Math", serif;
   font-size: var(--text-lg);
   text-align: left;
@@ -8953,12 +8989,12 @@ body.chrome-away [data-editor-edge="right"] {
 .signal-flow-legend-actions {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--space-1);
 }
 
 .signal-flow-legend-hold {
   height: 24px;
-  padding: 0 8px;
+  padding: 0 var(--space-4);
   border: 0;
   border-radius: var(--radius-sm);
   color: var(--text-dim);
@@ -8975,11 +9011,11 @@ body.chrome-away [data-editor-edge="right"] {
 .signal-flow-entry-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--space-3);
 }
 
 .signal-flow-entry-actions {
-  padding: 4px 0 0;
+  padding: var(--space-2) 0 0;
 }
 
 .signal-flow-graph-actions button,
@@ -8994,14 +9030,14 @@ body.chrome-away [data-editor-edge="right"] {
 
 .signal-flow-coefficient-rows {
   display: grid;
-  gap: 6px;
+  gap: var(--space-3);
 }
 
 .signal-flow-coefficient {
   display: grid;
   grid-template-columns: minmax(2.5rem, auto) minmax(0, 1fr) 5.5rem;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-4);
 }
 
 .signal-flow-coefficient-name {
@@ -9026,14 +9062,14 @@ body.chrome-away [data-editor-edge="right"] {
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--card-bg);
-  padding: 10px 12px;
+  padding: var(--space-5) var(--space-6);
 }
 
 :is(.analysis-dock, .plots-window) .signal-flow-optimize .signal-flow-spectrum-toggle {
   display: inline-flex;
   flex-direction: row;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-3);
 }
 
 .signal-flow-optimize > summary {
@@ -9047,13 +9083,13 @@ body.chrome-away [data-editor-edge="right"] {
 
 .signal-flow-optimize-body {
   display: grid;
-  gap: 12px;
-  margin-top: 8px;
+  gap: var(--space-6);
+  margin-top: var(--space-4);
 }
 
 .signal-flow-optimize-group {
   display: grid;
-  gap: 6px;
+  gap: var(--space-3);
 }
 
 .signal-flow-optimize-heading {
@@ -9071,7 +9107,7 @@ body.chrome-away [data-editor-edge="right"] {
   align-items: center;
   grid-template-columns: minmax(2.25rem, auto) 5.5rem minmax(0, 7rem) minmax(0, 7rem) 4.5rem 4.5rem;
   justify-content: start;
-  gap: 4px;
+  gap: var(--space-2);
 }
 
 .signal-flow-optimize-head {
@@ -9111,7 +9147,7 @@ body.chrome-away [data-editor-edge="right"] {
   .signal-flow-optimize-coefficient {
     grid-template-columns: minmax(2rem, auto) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr);
     justify-content: stretch;
-    row-gap: 4px;
+    row-gap: var(--space-2);
   }
   .signal-flow-optimize-coefficient > :nth-child(1) { grid-area: 1 / 1 / 3 / 2; }
   .signal-flow-optimize-coefficient > :nth-child(2) { grid-area: 1 / 2; }
@@ -9120,8 +9156,8 @@ body.chrome-away [data-editor-edge="right"] {
   .signal-flow-optimize-coefficient > :nth-child(3) { grid-area: 2 / 2; }
   .signal-flow-optimize-coefficient > :nth-child(4) { grid-area: 2 / 3; }
   .signal-flow-optimize-coefficient:not(.signal-flow-optimize-head) {
-    padding-bottom: 6px;
-    border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+    padding-bottom: var(--space-3);
+    border-bottom: 1px solid var(--glass-rule);
   }
 }
 
@@ -9139,7 +9175,7 @@ body.chrome-away [data-editor-edge="right"] {
   grid-template-areas: "goal measure word source band limit remove";
   justify-content: start;
   align-items: center;
-  gap: 4px 6px;
+  gap: var(--space-2) var(--space-3);
 }
 
 @container optimize (max-width: 720px) {
@@ -9147,8 +9183,8 @@ body.chrome-away [data-editor-edge="right"] {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 4.5rem 1.5rem;
     grid-template-areas: "goal measure word remove" "source band limit limit";
     justify-content: stretch;
-    padding-bottom: 6px;
-    border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+    padding-bottom: var(--space-3);
+    border-bottom: 1px solid var(--glass-rule);
   }
 }
 
@@ -9166,7 +9202,7 @@ body.chrome-away [data-editor-edge="right"] {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-2);
   min-width: 0;
 }
 
@@ -9195,7 +9231,7 @@ body.chrome-away [data-editor-edge="right"] {
 
 .signal-flow-optimize-limits {
   display: grid;
-  gap: 4px;
+  gap: var(--space-2);
 }
 
 /* A net's swing limit: its name in the names' column, its field and
@@ -9204,7 +9240,7 @@ body.chrome-away [data-editor-edge="right"] {
   display: grid;
   grid-template-columns: calc(var(--name-w) + 6px) minmax(0, var(--field-w)) var(--unit-w) auto 4rem;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-3);
 }
 
 .signal-flow-optimize-limit > :first-child {
@@ -9226,7 +9262,7 @@ body.chrome-away [data-editor-edge="right"] {
 
 .signal-flow-optimize-result {
   display: grid;
-  gap: 4px;
+  gap: var(--space-2);
 }
 
 .signal-flow-optimize-result:empty {
@@ -9236,8 +9272,8 @@ body.chrome-away [data-editor-edge="right"] {
 /* Each coefficient's sensitivity: its name, then dB per 1%. */
 .signal-flow-optimize-sensitivity {
   display: grid;
-  gap: 4px;
-  margin-top: 10px;
+  gap: var(--space-2);
+  margin-top: var(--space-5);
 }
 
 .signal-flow-optimize-sensitivity .signal-flow-optimize-metric {
@@ -9253,12 +9289,12 @@ body.chrome-away [data-editor-edge="right"] {
   display: grid;
   grid-template-columns: minmax(2.5rem, auto) 5rem 4rem 4rem 4rem;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-3);
   font-size: var(--text-md);
 }
 
 .signal-flow-optimize-subhead {
-  margin-top: 4px;
+  margin-top: var(--space-2);
   color: var(--text-dim);
   font-size: var(--text-sm);
 }
@@ -9266,7 +9302,7 @@ body.chrome-away [data-editor-edge="right"] {
 .signal-flow-optimize-metric {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 6rem 6rem;
-  gap: 6px;
+  gap: var(--space-3);
   font-size: var(--text-md);
 }
 
@@ -9280,7 +9316,7 @@ body.chrome-away [data-editor-edge="right"] {
 }
 
 .signal-flow-view > button {
-  padding-inline: 6px;
+  padding-inline: var(--space-3);
 }
 
 /* A settings list: one setting a row, its name in the names' column,
@@ -9290,7 +9326,7 @@ body.chrome-away [data-editor-edge="right"] {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-items: center;
-  gap: 6px;
+  gap: var(--space-3);
   font-size: var(--text-sm);
 }
 
@@ -9302,7 +9338,7 @@ body.chrome-away [data-editor-edge="right"] {
   display: grid;
   grid-template-columns: var(--name-w) minmax(0, 1fr);
   align-items: center;
-  column-gap: 12px;
+  column-gap: var(--space-6);
   min-width: 0;
 }
 
@@ -9316,14 +9352,14 @@ body.chrome-away [data-editor-edge="right"] {
   display: grid;
   grid-template-columns: minmax(0, var(--field-w)) var(--unit-w);
   align-items: center;
-  gap: 6px;
+  gap: var(--space-3);
   min-width: 0;
 }
 
 .control-field {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-3);
   min-width: 0;
 }
 
@@ -9344,13 +9380,13 @@ body.chrome-away [data-editor-edge="right"] {
   flex: none;
   height: var(--field-h);
   min-height: 0;
-  padding: 0 10px;
+  padding: 0 var(--space-5);
   font-size: var(--field-font);
 }
 
 
 .signal-flow-swing-plot .signal-flow-plot {
-  margin-top: 6px;
+  margin-top: var(--space-3);
 }
 
 .signal-flow-paste-box summary {
@@ -9366,7 +9402,7 @@ body.chrome-away [data-editor-edge="right"] {
 }
 
 .signal-flow-guide-head {
-  margin-top: 8px;
+  margin-top: var(--space-4);
   color: var(--text-dim);
   font-size: var(--text-xs);
   font-weight: 600;
@@ -9375,7 +9411,7 @@ body.chrome-away [data-editor-edge="right"] {
 }
 
 .signal-flow-guide .field-hint {
-  margin: 3px 0;
+  margin: var(--space-2) 0;
 }
 
 .signal-flow-guide-math math {
@@ -9385,7 +9421,7 @@ body.chrome-away [data-editor-edge="right"] {
 
 .signal-flow-guide-math.display {
   display: block;
-  margin: 2px 0 4px 1.5em;
+  margin: var(--space-1) 0 var(--space-2) 1.5em;
 }
 
 .signal-flow-guide-math.display math {
@@ -9398,7 +9434,7 @@ body.chrome-away [data-editor-edge="right"] {
 
 .signal-flow-paste {
   width: 100%;
-  margin-top: 6px;
+  margin-top: var(--space-3);
   font: var(--text-sm)/1.4 var(--font-mono);
 }
 
@@ -9419,7 +9455,7 @@ body.chrome-away [data-editor-edge="right"] {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--space-4);
 }
 
 .signal-flow-plots-head {
@@ -9551,7 +9587,7 @@ body.chrome-away [data-editor-edge="right"] {
 }
 
 .sc-phase-table td {
-  padding: 3px 10px 3px 0;
+  padding: var(--space-2) var(--space-5) var(--space-2) 0;
   vertical-align: middle;
 }
 
@@ -9565,7 +9601,7 @@ body.chrome-away [data-editor-edge="right"] {
 }
 
 .sc-equation {
-  margin: 4px 0;
+  margin: var(--space-2) 0;
   overflow-x: auto;
   overflow-y: hidden;
   font-size: 1.15em;
@@ -9597,7 +9633,7 @@ body.chrome-away [data-editor-edge="right"] {
 .sc-noise-toggle {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-3);
 }
 
 /* The calculator's fields in one grid: names, fields, and units aligned. */
@@ -9605,7 +9641,7 @@ body.chrome-away [data-editor-edge="right"] {
   display: grid;
   grid-template-columns: minmax(3rem, max-content) minmax(0, 1fr) 3.5em;
   align-items: center;
-  gap: 6px 12px;
+  gap: var(--space-3) var(--space-6);
 }
 
 .sc-calc-row {
@@ -9621,7 +9657,7 @@ body.chrome-away [data-editor-edge="right"] {
 }
 
 .sc-root-line {
-  margin: 2px 0;
+  margin: var(--space-1) 0;
   font-size: var(--text-sm);
   color: var(--text-dim);
 }
@@ -9631,14 +9667,14 @@ body.chrome-away [data-editor-edge="right"] {
    and the left, the diagonal blocked. */
 .timing-pairs-matrix {
   border-collapse: collapse;
-  margin-top: 6px;
+  margin-top: var(--space-3);
   font-size: var(--text-sm);
 }
 
 .timing-pairs-matrix th {
   color: var(--text-dim);
   font-weight: normal;
-  padding: 2px 8px;
+  padding: var(--space-1) var(--space-4);
   white-space: nowrap;
 }
 
@@ -9679,15 +9715,15 @@ body.chrome-away [data-editor-edge="right"] {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-4);
   min-height: 0;
-  padding: 10px 12px 12px;
+  padding: var(--space-5) var(--space-6) var(--space-6);
 }
 
 .sizing-tools {
   display: flex;
   flex: none;
-  gap: 6px;
+  gap: var(--space-3);
 }
 
 .sizing-filter {
@@ -9699,7 +9735,7 @@ body.chrome-away [data-editor-edge="right"] {
 .sizing-group-toggle {
   flex: none;
   min-height: var(--control-h-sm);
-  padding: 0 10px;
+  padding: 0 var(--space-5);
   color: var(--text-dim);
   font-size: var(--text-sm);
 }
@@ -9737,7 +9773,7 @@ body.chrome-away [data-editor-edge="right"] {
   position: sticky;
   top: 0;
   z-index: 1;
-  padding: 4px 8px;
+  padding: var(--space-2) var(--space-4);
   color: var(--text-dim);
   background: var(--bg-elevated);
   border-bottom: 1px solid var(--border);
@@ -9754,7 +9790,7 @@ body.chrome-away [data-editor-edge="right"] {
 .sizing-sort {
   min-height: 0;
   margin: -2px -5px;
-  padding: 2px 5px;
+  padding: var(--space-1) var(--space-2);
   border: 0;
   border-radius: var(--radius-sm);
   background: none;
@@ -9773,23 +9809,23 @@ th[aria-sort="ascending"] .sizing-sort,
 th[aria-sort="descending"] .sizing-sort { color: var(--text); }
 
 .sizing-arrow:not(:empty) {
-  margin-left: 3px;
+  margin-left: var(--space-2);
   font-size: var(--text-2xs);
 }
 
 /* By type: a heading row above each type's parts. */
 .sizing-table tr.sizing-group th {
-  padding: 6px 8px 2px;
+  padding: var(--space-3) var(--space-4) var(--space-1);
   color: var(--text-dim);
   font-size: var(--text-xs);
   font-weight: 600;
   text-align: left;
 }
 
-.sizing-table tbody tr + tr :is(th, td) { border-top: 1px solid color-mix(in srgb, var(--border) 55%, transparent); }
+.sizing-table tbody tr + tr :is(th, td) { border-top: 1px solid var(--glass-rule); }
 
 .sizing-name {
-  padding: 3px 8px;
+  padding: var(--space-2) var(--space-4);
   font-style: italic;
   font-weight: 600;
   text-align: left;
@@ -9804,7 +9840,7 @@ th[aria-sort="descending"] .sizing-sort { color: var(--text); }
 
 .sizing-cell {
   height: var(--control-h-sm);
-  padding: 0 8px;
+  padding: 0 var(--space-4);
   text-align: right;
   white-space: nowrap;
   cursor: cell;
@@ -9899,8 +9935,8 @@ html.dark[data-accent] {
 .settings-accent {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  padding: 4px 10px 6px;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-5) var(--space-3);
 }
 
 /* Swatches, not menu rows: the menu's own button look undone. */
@@ -9967,7 +10003,7 @@ html.dark[data-accent] {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
   align-items: start;
-  gap: 6px 10px;
+  gap: var(--space-3) var(--space-5);
   min-width: 0;
 }
 
@@ -9978,14 +10014,14 @@ html.dark[data-accent] {
 .timing-words-row {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(7.5rem, 1fr));
-  gap: 6px 10px;
+  gap: var(--space-3) var(--space-5);
 }
 
 .timing-words-row label {
   display: grid;
   grid-template-columns: 1ch minmax(0, 1fr);
   align-items: center;
-  gap: 6px;
+  gap: var(--space-3);
 }
 
 .timing-words-row input {
@@ -10001,13 +10037,13 @@ html.dark[data-accent] {
 /* The logic mode: its signals, the table, the equations. */
 .logic-signal-row {
   display: flex;
-  gap: 8px;
+  gap: var(--space-4);
   align-items: baseline;
-  padding: 2px 0;
+  padding: var(--space-1) 0;
 }
 
 .logic-title {
-  margin: 12px 0 6px;
+  margin: var(--space-6) 0 var(--space-3);
   font: 700 var(--text-sm)/1.2 var(--font-ui);
 }
 
@@ -10035,7 +10071,7 @@ html.dark[data-accent] {
 }
 
 .logic-expression {
-  padding: 4px 0;
+  padding: var(--space-2) 0;
   overflow-x: auto;
   overflow-y: hidden;
 }
@@ -10046,7 +10082,7 @@ html.dark[data-accent] {
   min-width: 2.2em;
   /* Its text under the column's heading, the hover outline around it. */
   margin-left: -6px;
-  padding: 0 6px;
+  padding: 0 var(--space-3);
   border: 1px solid transparent;
   border-radius: var(--radius-xs);
   background: none;
@@ -10078,7 +10114,7 @@ html.dark[data-accent] {
 .synthesis-allowed {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 12px;
+  gap: var(--space-2) var(--space-6);
 }
 
 /* The window's labels stack a field under its name: an equation sits
@@ -10086,7 +10122,7 @@ html.dark[data-accent] {
 .synthesis-results label.synthesis-expression {
   flex-direction: row;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-4);
   color: var(--text);
   font-size: inherit;
 }
@@ -10100,8 +10136,8 @@ html.dark[data-accent] {
 .notes-table-grid {
   display: grid;
   grid-template-columns: repeat(8, 18px);
-  gap: 3px;
-  padding: 8px;
+  gap: var(--space-2);
+  padding: var(--space-4);
 }
 
 .component-context-menu .notes-table-cell {
@@ -10122,7 +10158,7 @@ html.dark[data-accent] {
 
 .component-context-menu .notes-table-cell.chosen {
   border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 30%, transparent);
+  background: var(--accent-mid);
 }
 
 .picture-dialog {
@@ -10133,7 +10169,7 @@ html.dark[data-accent] {
   display: grid;
   grid-template-columns: 4rem 1fr;
   align-items: center;
-  margin-bottom: 6px;
+  margin-bottom: var(--space-3);
 }
 
 .picture-field input {
@@ -10141,7 +10177,7 @@ html.dark[data-accent] {
 }
 
 .picture-dialog .field-hint {
-  margin: 0 0 12px 4rem;
+  margin: 0 0 var(--space-6) 4rem;
 }
 
 .picture-dialog #picture-embed {
@@ -10152,8 +10188,8 @@ html.dark[data-accent] {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  margin: 0 0 4px;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-2);
 }
 
 .data-plot-every .data-plot-every-hint {
@@ -10167,21 +10203,21 @@ html.dark[data-accent] {
 .plot-pane-grid {
   position: relative;
   display: grid;
-  gap: 2px;
-  margin-bottom: 4px;
+  gap: var(--space-1);
+  margin-bottom: var(--space-2);
 }
 .plot-pane-grid > .plot-view { min-height: 0; }
 .plot-pane-drop {
   position: absolute;
   border: 2px dashed var(--accent);
   border-radius: var(--radius-md, 8px);
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  background: var(--accent-tint);
   pointer-events: none;
 }
 .plot-pane-ghost {
   position: fixed;
   z-index: 1000;
-  padding: 2px 8px;
+  padding: var(--space-1) var(--space-4);
   border: 1px solid var(--border);
   border-radius: 4px;
   background: var(--panel-bg, var(--card-bg));
@@ -10190,17 +10226,17 @@ html.dark[data-accent] {
 }
 .data-plot-trace-grip {
   min-width: 22px;
-  padding: 0 4px;
+  padding: 0 var(--space-2);
   cursor: grab;
   touch-action: none;
 }
 .data-plot-trace-grip:active { cursor: grabbing; }
-.data-plot-share { display: flex; gap: 12px; }
+.data-plot-share { display: flex; gap: var(--space-6); }
 .data-plot-share[hidden] { display: none; }
 .data-plot-pane-axes {
   display: grid;
   grid-template-columns: max-content minmax(3em, 1fr) minmax(0, max-content) minmax(3em, 1fr) minmax(0, max-content);
-  gap: 4px 8px;
+  gap: var(--space-2) var(--space-4);
   align-items: center;
 }
 .data-plot-pane-head { color: var(--text-dim); font-size: var(--text-sm); }
@@ -10217,8 +10253,8 @@ html.dark[data-accent] {
   font: 600 var(--text-sm) var(--font-mono);
   pointer-events: none;
 }
-.plot-pane-number[title] { padding: 0 4px; border-radius: 4px; pointer-events: auto; cursor: grab; touch-action: none; }
-.plot-pane-number[title]:hover { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--text); }
+.plot-pane-number[title] { padding: 0 var(--space-2); border-radius: 4px; pointer-events: auto; cursor: grab; touch-action: none; }
+.plot-pane-number[title]:hover { background: var(--accent-tint); color: var(--text); }
 .plot-pane-number[title]:active { cursor: grabbing; }
 .plot-pane-grid > .plot-view.plot-pane-lit { outline: 2px solid var(--accent); outline-offset: -1px; border-radius: var(--radius-md); }
 .data-plot-trace-pane {
@@ -10228,9 +10264,9 @@ html.dark[data-accent] {
   text-align: center;
 }
 .data-plot-trace-pane:empty { display: none; }
-.data-plot-trace.picked, .data-plot-trace-group.picked { border-radius: 4px; background: color-mix(in srgb, var(--accent) 12%, transparent); }
-.data-plot-trace-group { display: flex; flex-direction: column; gap: 2px; }
-.data-plot-expr { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding-left: 30px; font-size: var(--text-sm); }
+.data-plot-trace.picked, .data-plot-trace-group.picked { border-radius: 4px; background: var(--accent-tint); }
+.data-plot-trace-group { display: flex; flex-direction: column; gap: var(--space-1); }
+.data-plot-expr { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); padding-left: 30px; font-size: var(--text-sm); }
 .data-plot-expr-text { flex: 1 1 10em; min-width: 8em; font-family: var(--font-mono); }
 .data-plot-expr-number { width: 5em; font-family: var(--font-mono); }
 .data-plot-expr-status { flex-basis: 100%; color: var(--danger); }
@@ -10239,16 +10275,16 @@ html.dark[data-accent] {
 
 /* The notes' find bar (Ctrl+F in the notes): over the notes, its matches
    highlighted in them. */
-.notes-find { display: flex; align-items: center; gap: 4px; margin-bottom: 8px; }
+.notes-find { display: flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-4); }
 .notes-find[hidden] { display: none; }
 .notes-find-input { flex: 1 1 auto; min-width: 6em; }
 .notes-find-count { min-width: 6em; color: var(--text-dim); font-size: var(--text-sm); text-align: right; white-space: nowrap; }
-.notes-find-step, .notes-find-close { min-width: 24px; padding: 0 4px; }
-::highlight(notes-find) { background-color: color-mix(in srgb, var(--accent) 25%, transparent); }
-::highlight(notes-find-current) { background-color: color-mix(in srgb, var(--accent) 55%, transparent); color: var(--text); }
+.notes-find-step, .notes-find-close { min-width: 24px; padding: 0 var(--space-2); }
+::highlight(notes-find) { background-color: var(--accent-mid); }
+::highlight(notes-find-current) { background-color: var(--accent-strong); color: var(--text); }
 
 /* The Values' units: what one g and one C stand for, for a hertz axis. */
-.bode-units { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 6px; }
+.bode-units { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-6); margin-top: var(--space-3); }
 .bode-units-name { min-width: 6em; }
 .bode-unit-value { width: 6em; font-family: var(--font-mono); }
 .bode-units label { white-space: nowrap; }
@@ -10266,6 +10302,6 @@ html.dark[data-accent] {
   overflow-wrap: break-word;
   pointer-events: none;
 }
-.notes-source-marks mark { color: transparent; background: color-mix(in srgb, var(--accent) 25%, transparent); border-radius: 2px; }
-.notes-source-marks mark.current { background: color-mix(in srgb, var(--accent) 55%, transparent); }
+.notes-source-marks mark { color: transparent; background: var(--accent-mid); border-radius: 2px; }
+.notes-source-marks mark.current { background: var(--accent-strong); }
 .notes-source.finding { position: relative; z-index: 1; background: transparent; }

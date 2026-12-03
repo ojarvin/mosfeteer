@@ -6,12 +6,14 @@
  * batch of coefficient numbers it is sent (the quick test, or the long one
  * for `{ verify }`). For `spectrum` it simulates the diagram after and takes
  * its output's spectrum, and `measures` measures one point of a sweep
- * (core/analysis/spectrum-run.js).
+ * (core/analysis/spectrum-run.js). For `derive` it derives the small-signal
+ * report (core/analysis/derive.js) for the analysis window.
  */
 
 import { Circuit } from '../core/model.js';
 import { prepareObjective, scoreRequest } from '../core/analysis/optimize.js';
 import { simulatedMeasures, simulatedSpectrum } from '../core/analysis/spectrum-run.js';
+import { deriveSmallSignal } from '../core/analysis/derive.js';
 
 let objective = null;
 
@@ -35,6 +37,22 @@ self.addEventListener('message', ({ data }) => {
     self.postMessage({ type: 'scores', id: data.id, scores });
   } else if (data.type === 'spectrum') {
     self.postMessage({ type: 'spectrum', id: data.id, ...simulatedSpectrum(data) });
+  } else if (data.type === 'derive') {
+    let report;
+    try {
+      report = deriveSmallSignal(Circuit.fromJSON(data.circuit), data.form);
+    } catch (error) {
+      self.postMessage({ type: 'derived', id: data.id, error: error.message });
+      return;
+    }
+    // The solve's arithmetic (functions) stays here: the window does not read it.
+    if (report.details?.pipeline?.system) delete report.details.pipeline.system.ops;
+    try {
+      self.postMessage({ type: 'derived', id: data.id, report });
+    } catch {
+      // A report that cannot be copied: the page derives it again itself.
+      self.postMessage({ type: 'derived', id: data.id, here: true });
+    }
   } else if (data.type === 'measures') {
     self.postMessage({ type: 'measures', id: data.id, index: data.index, ...simulatedMeasures(data) });
   }

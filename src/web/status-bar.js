@@ -10,6 +10,14 @@
 
 import { plainTexText } from '../core/render.js';
 
+/** A net as the status bar names it: its name as plain text (or its ID
+ *  when it has no name) and its pins. `id` or `netId` give the ID. */
+export function netSummary({ id, netId, name, terminals = [] }) {
+  const title = name ? plainTexText(name) : `Net ${id ?? netId}`;
+  const pins = terminals.map((t) => `${t.comp}.${t.term}`).join(', ');
+  return pins ? `${title}: ${pins}` : title;
+}
+
 /** The longest label text the selection chip shows before it ellipsizes. */
 export const LABEL_SUMMARY_CHARS = 32;
 

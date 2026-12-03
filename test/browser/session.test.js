@@ -457,7 +457,7 @@ describe('documents and sessions', { skip: browserSkip() }, () => {
     const save = () => h.evaluate(`(() => { const b = document.getElementById('btn-save'); return { disabled: b.disabled, title: b.title }; })()`);
     assert.equal((await save()).disabled, true, 'nothing to save');
     await h.evaluate(`(() => { const field = document.getElementById('circuit-name'); field.value = 'amp-copy'; field.dispatchEvent(new Event('input', { bubbles: true })); })()`);
-    assert.deepEqual(await save(), { disabled: false, title: 'Save as a copy named “amp-copy” (Ctrl/Cmd+S)' });
+    assert.deepEqual(await save(), { disabled: false, title: 'Save as a copy named “amp-copy” (Ctrl+S)' });
     await h.click('#btn-save');
     await h.until(`${h.module('editor-state.js')}.then((m) => m.editor.currentCircuitName === 'amp-copy')`);
     assert.ok(existsSync(join(h.workspace, 'amp-copy.json')) && existsSync(join(h.workspace, 'amp.json')), 'a copy beside the original');
