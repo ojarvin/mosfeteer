@@ -6,9 +6,9 @@
  * uncovered, so the stack needs no fill.
  *
  * A wire between two stacks of the same step and copy count is drawn
- * repeated too, once per copy, shifted by the step and cut where a nearer
+ * repeated too, one time per copy. Each copy moves by the step, and is cut where a nearer
  * copy covers it; so is a wire from a stack to a free wire end. A wire into
- * a stack may fan (`Net#fans`, the stacked boxes it fans into), on any
+ * a stack can fan (`Net#fans`, the stacked boxes it fans into), on any
  * side: a diagonal along the step a cell clear of the stack, and from it one
  * short wire into each copy, up to where a nearer copy covers that one.
  */
@@ -68,7 +68,7 @@ function insideInterval(a, b, r) {
 /** Whether segment a-b runs through the inside of rectangle `r`. */
 export const segmentEnters = (a, b, r) => !!insideInterval(a, b, r);
 
-/** The parameter intervals of segment a-b outside every open rectangle in
+/** The parameter intervals of segment a-b outside each open rectangle in
  *  `rects`, in order. */
 function outsideIntervals(a, b, rects) {
   let kept = [[0, 1]];
@@ -160,7 +160,7 @@ const boxRect = (box) => ({
   h: Math.abs(box.end.y - box.anchor.y),
 });
 
-/** Every stacked box of `circuit`: [{ box, rect, stack, rects }]. */
+/** Each stacked box of `circuit`: [{ box, rect, stack, rects }]. */
 export function stackedBoxes(circuit) {
   const out = [];
   for (const label of circuit.labels.values()) {
@@ -247,8 +247,8 @@ export function fanStacks(circuit, paths, stacks = stackedBoxes(circuit)) {
 
 /**
  * The repeated wires of one net's drawn `paths` (net.paths()): its pieces
- * outside every stacked box that run from a stack to a stack of the same
- * step and copy count, or from a stack to a free wire end, each shifted once
+ * outside each stacked box that run from a stack to a stack of the same
+ * step and copy count, or from a stack to a free wire end, each shifted after
  * per copy and cut where a nearer copy of either end's stack covers it; and
  * the fans into the stacks named in `fans` (box ids, `Net#fans`). Returns
  * [{ branch, points, start, end, fan, shift, origin }], `start`/`end` true

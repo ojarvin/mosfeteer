@@ -125,7 +125,7 @@ export function splitBranchAt(path = [], p, allowDiagonal = false) {
 }
 
 /** Normalize a set of branches so no branch passes through a point shared with
- *  another branch or a terminal: every such point is split into a vertex, and
+ *  another branch or a terminal: each such point is split into a vertex, and
  *  duplicate branches are removed. Used to repair stale/overlapping geometry. */
 export function normalizeBranches(paths = [], terminalPoints = [], allowDiagonal = false) {
   const cut = new Map();
@@ -298,7 +298,7 @@ export function samePolylineSet(a = [], b = []) {
   return true;
 }
 
-/** Endpoints of every strictly-positive collinear overlap between two segments
+/** Endpoints of each strictly-positive collinear overlap between two segments
  *  of DIFFERENT branches. Splitting both branches at these points turns an
  *  overlapped span into a parallel edge the MST can drop, so a wire dragged on
  *  top of a same-net wire merges into it instead of hiding beneath it. */
@@ -337,7 +337,7 @@ export function hasPositiveBranchOverlap(paths = [], allowDiagonal = false) {
  * KiCad's RN_NET::kruskalMST, EAGLE RATSNEST). Terminals and junctions
  * (T/cross points) become graph vertices; each polyline run between two
  * vertices is an edge weighted by its Manhattan length. Parallel edges (the
- * same two points wired more than once, or two runs lying on top of each
+ * same two points wired more than one time, or two runs lying on top of each
  * other along a shared span) and cycle edges (loops) are removed, keeping
  * only the cheapest connected structure; ties are broken by insertion order
  * (older branches win), so the result is deterministic and idempotent: an
@@ -348,7 +348,7 @@ export function hasPositiveBranchOverlap(paths = [], allowDiagonal = false) {
 export function reduceBranches(paths = [], terminalPoints = [], allowDiagonal = false) {
   const terminals = terminalPoints.map((p) => ({ x: snap(p.x), y: snap(p.y) }));
   const overlapPoints = overlapEndpoints(paths, allowDiagonal);
-  // Split every branch at every shared vertex, terminal, junction, and
+  // Split each branch at each shared vertex, terminal, junction, and
   // collinear-overlap boundary so all intersections become real vertices
   // before the graph is built.
   const split = normalizeBranches(
@@ -453,7 +453,7 @@ export function reduceBranches(paths = [], terminalPoints = [], allowDiagonal = 
     if (list.length === 2 && !terminalKeys.has(v)) continue; // interior of a run
     for (const first of list) {
       if (seen.has(tag(first.e))) continue;
-      const poly = [...orient(first.e, v)]; // starts at v, carries every bend
+      const poly = [...orient(first.e, v)]; // starts at v, carries each bend
       let prev = v;
       let cur = first.to;
       seen.add(tag(first.e));
@@ -467,7 +467,7 @@ export function reduceBranches(paths = [], terminalPoints = [], allowDiagonal = 
         poly.push(...orient(next.e, shared).slice(1)); // next.pts starts at `shared`
       }
       // Keep the stored direction of the run's first edge, so an unmerged
-      // branch comes back exactly as authored (e.g. pin-first escape legs).
+      // branch comes back exactly as authored (for example pin-first escape legs).
       const reversed = key(first.e.pts[0]) !== v;
       out.push({ poly: normalizePath(reversed ? poly.reverse() : poly, allowDiagonal), bi: first.e.bi, si: first.e.si });
     }

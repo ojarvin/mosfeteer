@@ -318,7 +318,7 @@ export function renderNets() {
 /** Ctrl/Cmd+, and Ctrl/Cmd+. toggle sub/superscript markup in any text
  * field or text area, wherever a name or label is typed: one handler for the
  * page, so a field added later has it too. It listens before the field
- * does, as a field may keep its keys from the editor; one that handles them
+ * does, as a field can keep its keys from the editor; one that handles them
  * itself (the label editor, `data-markup-keys="own"`) is left to. */
 export function installMarkupShortcuts() {
   document.addEventListener('keydown', (ev) => {
@@ -381,7 +381,7 @@ export function startComponentRename(comp, ref) {
     closed = true;
     editor.inlineInput = null;
     input.replaceWith(ref);
-    // A descriptive name may change its text but keep its identity
+    // A descriptive name can change its text but keep its identity
     // (`2-stage opamp`, `2 stage opamp`); that is a rename too.
     const relabel = next === comp.refdes && value !== editor.circuit.labelOf(comp.refdes)?.text;
     if (applyText && next && (next !== comp.refdes || relabel) &&
@@ -456,7 +456,7 @@ export function startNetRename(net, ref) {
       }
       commit(() => {
         // The row stands for the whole name group (equally named nets, or
-        // every net on one rail), so all of them follow and the virtual
+        // each net on one rail), so all of them follow and the virtual
         // connection stays whole. Rail markers take no child labels.
         editor.circuit.renameNetGroup(net.id, v);
       });
@@ -566,7 +566,7 @@ export function attributeSummary(analysis = {}) {
 
 /** The selected part's properties to edit in place: a transistor's size, a
  *  passive's or source's value (each applied on Enter, one undo step), and
- *  its small-signal attributes (the context menu's, opened from here). */
+ *  its small-signal attributes (the context menu's, which opens from here). */
 function detailProperties(comp) {
   const rows = [];
   const field = (name, value, placeholder, apply) => {
@@ -582,10 +582,10 @@ function detailProperties(comp) {
     rows.push([name, input]);
   };
   if (MOS_SIZE_TYPES.has(comp.type)) {
-    field('Size', formatMosSize(comp.size), 'W/L, e.g. 2u/180n x4', (text) => editor.circuit.setComponentSize(comp.refdes, text || null));
+    field('Size', formatMosSize(comp.size), 'W/L, for example 2u/180n x4', (text) => editor.circuit.setComponentSize(comp.refdes, text || null));
   }
   if (VALUE_TYPES.has(comp.type)) {
-    field('Value', String(comp.value ?? ''), 'e.g. 10k, 1p', (text) => setPartValue(editor.circuit, comp.refdes, text));
+    field('Value', String(comp.value ?? ''), 'for example 10k, 1p', (text) => setPartValue(editor.circuit, comp.refdes, text));
   }
   if (hasComponentAttributes(comp)) {
     const summary = attributeSummary(comp.analysis);
@@ -686,7 +686,7 @@ function bindPanelResizer(panel, handle, storageKey, cssVar, minWidth) {
   });
 }
 
-// One toggle (button or P) at every size. A wide window docks the panel and the
+// One toggle (button or P) at each size. A wide window docks the panel and the
 // toggle collapses it, remembered per browser. A narrow window (see style.css)
 // slides it over the canvas as a drawer that starts closed and closes on a
 // canvas press or Escape.

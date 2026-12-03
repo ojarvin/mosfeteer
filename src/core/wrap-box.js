@@ -3,7 +3,7 @@
  * labels), labels and annotations, and nets (their wires and net labels).
  * It frames what is drawn -- symbol strokes, wires, and label text, as an
  * export does -- not the grid-rounded boxes, and stays on the grid at least
- * half a cell clear of it on every side.
+ * half a cell clear of it on each side.
  */
 
 import { GRID } from './grid.js';

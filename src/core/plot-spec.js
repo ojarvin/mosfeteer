@@ -270,10 +270,10 @@ export function plotSpec(plot) {
  * x: { numbers }, y: { numbers }, marks }] }`. Each pane's spec has its
  * traces' series (a series without a trace is the first trace's), the
  * plot's lines across it, and its markers: a point on its trace, a line
- * in it -- a vertical one on a shared x in every pane. `cursors[i]` is
+ * in it -- a vertical one on a shared x in each pane. `cursors[i]` is
  * the index in the plot's markers of the spec's marker i. A data plot's
  * pane has its own axes; a Bode plot's phase pane the phase's. A shared
- * axis is the first pane's, fitted to every pane's data together, and is
+ * axis is the first pane's. It fits the data of all panes together, and is
  * numbered and named only on the outside: x under each column's lowest
  * pane, y left of each row's first. A shared x names its marked lines in
  * each column's highest pane. One pane is the plot's own spec.
@@ -308,7 +308,7 @@ export function paneSpecs(plot) {
     const mine = all.filter(({ cursor }) => (cursor.kind === 'point' ? paneOfTrace(layout, cursor.trace) === k : cursor.kind === 'vertical' && share.x ? true : (cursor.pane || 0) === k));
     return { spec: { ...spec, ...(mine.length ? { cursors: mine.map(({ cursor }) => cursor) } : { cursors: undefined }) }, cursors: mine.map(({ index }) => index) };
   });
-  // Shared axes: fitted to every pane's data together.
+  // Shared axes: fitted to each pane's data together.
   if (!base.equal && (share.x || share.y)) {
     const together = specView({ ...specs[0].spec, x: { ...specs[0].spec.x, range: specs[0].spec.x.range }, y: { ...specs[0].spec.y, range: undefined }, series: specs.flatMap(({ spec }) => spec.series) }, { w: 1, h: 1 });
     const xs = specs[0].spec.x.scale || 'linear';

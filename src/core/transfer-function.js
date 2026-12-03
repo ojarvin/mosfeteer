@@ -19,7 +19,7 @@
  * the definition; it imports nothing, so the model can size the box from it.
  */
 
-// Every transfer-function block and its variable: the general H(s) and H(z)
+// Each transfer-function block and its variable: the general H(s) and H(z)
 // blocks, and presets of them -- a DAC's NRZ and RZ pulses, a delay in s,
 // a delay in z -- whose definitions are as editable as any block's.
 export const TRANSFER_FUNCTION_TYPES = Object.freeze({ tf_s: 's', tf_z: 'z', tf_dac: 's', tf_dac_rz: 's', tf_delay: 's', tf_zdelay: 'z' });
@@ -46,7 +46,7 @@ export function isCoefficientBlock(component) {
   return component?.type === 'gain' || component?.type === 'sampler' || component?.type === 'quantizer' || component?.type === 'dither' || component?.type === 'tone' || isRateChanger(component);
 }
 
-/** The rate changers: a downsampler keeps every M-th sample (`downsample`,
+/** The rate changers: a downsampler keeps each M-th sample (`downsample`,
  *  its value M), an upsampler puts L - 1 zeros after each (`upsample`, L). */
 export const RATE_CHANGER_TYPES = Object.freeze({ downsample: 'down', upsample: 'up' });
 export const isRateChanger = (component) => Object.hasOwn(RATE_CHANGER_TYPES, component?.type || '');
@@ -54,7 +54,7 @@ export const isRateChanger = (component) => Object.hasOwn(RATE_CHANGER_TYPES, co
 /** A rate changer's factor: a whole number of at least 2 (`8`, `M = 8`, `↓8`). */
 export function parseRate(text) {
   const source = String(text ?? '').trim().replace(/^[A-Za-z]\s*=\s*/, '').replace(/^[↓↑]\s*/, '');
-  if (!/^\d+$/.test(source) || Number(source) < 2) throw new Error('a rate changer\'s factor is a whole number of at least 2 (8 keeps every 8th sample)');
+  if (!/^\d+$/.test(source) || Number(source) < 2) throw new Error('a rate changer\'s factor is a whole number of at least 2 (8 keeps one sample in 8)');
   return Number(source);
 }
 
@@ -166,7 +166,7 @@ export function parseGain(text) {
  * (`k`, `b_1`, `-g_1`, `K_p`, `a_12`), a positive number of up to three
  * characters (`2`, `10`, `0.5`), or a negative digit (`-2`). Anything else
  * -- a product, a quotient, a longer number -- goes beside the triangle, so
- * every gain in a diagram follows one rule.
+ * each gain in a diagram follows one rule.
  */
 export function gainFitsInside(text) {
   let token;
@@ -243,7 +243,7 @@ export function parseTransferFunction(text, variable = 's') {
  * An expression in s, as an AST: `{ t: 'num', v }`, `{ t: 'sym', name }`,
  * `{ t: 'var' }` (s), `{ t: 'exp', delay }` (e^{-s delay}, `delay` an AST
  * free of s), `{ t: 'add', terms: [{ sign, node }] }`, `{ t: 'mul', factors }`,
- * `{ t: 'div', num, den }`, `{ t: 'pow', base, n }`. Multiplication may be
+ * `{ t: 'div', num, den }`, `{ t: 'pow', base, n }`. Multiplication can be
  * implicit (`2s`, `k(s + 1)`). `exp()` takes only a delay, `-s*T` (T a
  * number, a symbol, or a product or quotient of them), so the expression
  * stays a ratio of polynomials in s and its delays.

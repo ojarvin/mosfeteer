@@ -1,8 +1,8 @@
 /**
- * Shift+T in the Atlas: the desk arranged by kinship, the same every time.
+ * Shift+T in the Atlas: the desk arranged by kinship, the same each time.
  *
- * Every design gets a target place from the kinship between designs alone
- * (stress majorization over graph distances, started from classical MDS:
+ * Each design gets a target place from the kinship between designs alone
+ * (stress majorization over graph distances. It starts from classical MDS:
  * no randomness, no dependence on earlier arrangements), so the same
  * designs with the same tags always come out the same, whatever the
  * window. Related designs sit near each other; a design with no close kin
@@ -47,7 +47,7 @@ export function arrangeAtlas(items, { related, previous = null, aspect = DESK_AS
   const radius = sizes.map(({ w, h }) => Math.sqrt(w * h) / 2);
   const affinity = list.map((a, i) => list.map((b, j) => (i === j ? 0 : related(a.id, b.id))));
 
-  // How far apart two designs should be: as far as the two side by side,
+  // How far apart two designs must be: as far as the two side by side,
   // longer the weaker their kinship -- much longer below kinship, where
   // only the faint likeness of designs not related orders them -- or
   // through designs between, if that is shorter.
@@ -98,7 +98,7 @@ export function arrangeAtlas(items, { related, previous = null, aspect = DESK_AS
 
 /**
  * Stress majorization (Gansner, Koren & North): 2-D places whose distances
- * match `dist`, each pair weighted by 1/d^2, started from classical MDS.
+ * match `dist`, each pair with the weight 1/d^2. It starts from classical MDS.
  */
 function stressLayout(dist, n) {
   const d = dist.map((row) => Array.from(row));

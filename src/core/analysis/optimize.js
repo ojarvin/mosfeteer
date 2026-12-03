@@ -1,11 +1,11 @@
 /**
  * Coefficient optimization for a signal-flow diagram: the free
  * coefficients searched (CMA-ES, cmaes.js) for the best goal that meets
- * every limit. Topology-free -- any diagram the analysis solves -- so the
+ * each limit. Topology-free -- any diagram the analysis solves -- so the
  * same specs serve a delta-sigma loop filter and an ordinary filter:
  *
  * - band specs: a transfer function's magnitude over a band (the signal
- *   band, outside it, every frequency, or f1 to f2 in f/fs), measured as
+ *   band, outside it, each frequency, or f1 to f2 in f/fs). The measure is
  *   its average power, its peak, or its lowest point, in dB, either as a
  *   goal (minimize, maximize) or a limit (keep below, keep above);
  * - the swing test: the diagram simulated (simulate.js) with a sine of a
@@ -14,15 +14,15 @@
  *   is a goal as well: the net brought up to it, each dB under it a dB of
  *   goal lost.
  *
- * Every transfer function a spec reads must be stable (poles inside the
+ * Each transfer function a spec reads must be stable (poles inside the
  * unit circle, or in the left half plane). Candidates are ranked by
- * feasibility first: one that meets every limit beats any that misses one,
+ * feasibility first: one that meets each limit beats any that misses one,
  * among those that miss the smaller total miss wins, and only feasible ones
  * are ranked by their goals (the sum of each goal in dB, signed). Fixed
  * coefficients keep their numbers and linked ones follow their links.
  *
  * `prepareObjective` scores a set of numbers and runs anywhere (the editor
- * hands it to worker threads); `createOptimizer` is the search, asked for
+ * hands it to worker threads); `createOptimizer` is the search. The caller asks it for
  * candidates and told their scores; `runOptimization` puts the two together
  * in one thread.
  */
@@ -56,7 +56,7 @@ const miss = (excess) => (excess > SLACK ? excess : 0);
 const failure = (error) => analysisFailure('setup', error);
 
 /**
- * The coefficients the search moves: every one the diagram names that is
+ * The coefficients the search moves: each one the diagram names that is
  * neither linked nor fixed (the timing -- samplers' periods, delays -- and
  * a dither or tone source's amplitude and f/fs are fixed unless set free). Each is `{ name, start, log, min, max, scale }`:
  * a coefficient that is not zero moves on a log scale, keeping its sign
@@ -319,7 +319,7 @@ export function swingTestFrequency(swing, band) {
 
 /**
  * Prepare to score sets of numbers. `problem`: `output`, `sources` (the
- * analysis's settings), `band` (`{ f0, bw }`), `values` (every coefficient's
+ * analysis's settings), `band` (`{ f0, bw }`), `values` (each coefficient's
  * number, for the sampled analysis to start from), `setup` (optimize-setup.js),
  * and for the swing
  * test `swingRuns` (frequencies, 2), `swingPhases` (phases of the sine at
@@ -351,7 +351,7 @@ export function prepareObjective(circuit, problem = {}) {
     const missing = inputs.find((input) => !entries.has(input));
     if (missing) return failure(`no transfer function from ${missing} to the output`);
   }
-  // Each transfer function made once into numbers per coefficient, where it
+  // Each transfer function made after into numbers per coefficient, where it
   // can be: a candidate then costs a sum per coefficient, not an exact
   // substitution and cancellation (withCoefficients, the fallback).
   const fast = new Map([...entries].map(([input, entry]) => [input, numericTransferFunction(entry.value, problem.values || {}, problem.links || null)]));
@@ -529,14 +529,14 @@ export function prepareObjective(circuit, problem = {}) {
  * next candidates `[{ y, own, values, penalty, request }]` (the start point
  * first), `tell(scores)` takes the scores of their `request`s in order -- a
  * request is the numbers, for the quick test, or `{ verify: numbers }`, for
- * the long one. CMA-ES, restarted from the best point with twice the
+ * the long one. CMA-ES starts again from the best point with twice the
  * population whenever a run settles, until `evaluations` are spent; with
- * `verify`, each candidate that beats every one before it in the quick test
+ * `verify`, each candidate that beats each one before it in the quick test
  * is verified before it can be the best, so `best` is always verified (a
  * short run's luck cannot win). `stopEarly` (a run with no goals) ends it at
- * the first best that meets every limit. `best`: `{ y, own, values, score,
+ * the first best that meets each limit. `best`: `{ y, own, values, score,
  * fitness, quick (its quick score) }`; `start` the start's score. With
- * `snap` (rounding.js fractionSnapper) every candidate is snapped to
+ * `snap` (rounding.js fractionSnapper) each candidate is snapped to
  * fractions before it is scored, so the search weighs only those.
  */
 export function createOptimizer(parameters, { values = {}, links = {}, evaluations = 3000, seed = 1, sigma = 0.4, stopEarly = false, verify = false, snap = null } = {}) {
@@ -606,7 +606,7 @@ export function createOptimizer(parameters, { values = {}, links = {}, evaluatio
     pending = null;
     // Without verifying, the best by the quick test; with it, the start is
     // verified (it is what a result is compared with), and the generation's
-    // leader when it beats every candidate before it.
+    // leader when it beats each candidate before it.
     let leading = null;
     for (const entry of entrants) {
       const f = entry.fitness ?? fitnessOf(entry.score, entry.candidate.penalty);
@@ -651,7 +651,7 @@ export function createOptimizer(parameters, { values = {}, links = {}, evaluatio
 export const scoreRequest = (objective, request) => (request && request.verify ? objective.verify(request.verify)
   : request && request.specsOnly ? objective.measure(request.specsOnly) : objective.evaluate(request));
 
-/** Whether a best candidate meets every limit. */
+/** Whether a best candidate meets each limit. */
 export const isFeasible = (best) => !!best && best.fitness < INFEASIBLE;
 
 /**

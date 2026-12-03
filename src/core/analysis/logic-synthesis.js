@@ -1,6 +1,6 @@
 /**
  * Logic synthesis, the reverse of the logic analysis (logic.js): named
- * inputs and outputs, each output's value in every row of the truth table
+ * inputs and outputs, each output's value in each row of the truth table
  * (0, 1, Z for not driven, - for either), as minimized equations, mapped
  * onto the logic parts a style and a list of allowed gates leave, and drawn:
  * input ports, the gates, output ports, all wired.
@@ -8,7 +8,7 @@
  * - `synthesizeLogic(spec, options)` minimizes and maps. An output that is
  *   Z in some rows is a tri-state buffer: its enable is 1 in the rows that
  *   are not Z, its data free there. The mapped gates are simulated over
- *   every row and checked against the table before anything is drawn.
+ *   each row and checked against the table before anything is drawn.
  * - `drawSynthesis(circuit, result, { at })` draws them into a drawing.
  */
 
@@ -30,7 +30,7 @@ export const SYNTHESIS_GATES = ['inverter', 'and', 'nand', 'or', 'nor'];
 const NAME = /^[A-Za-z][A-Za-z0-9_]*(?:\[\d+\]|<\d+>)?$/;
 
 /**
- * Signal names typed as a list, separated by spaces or commas; a bus range
+ * Signal names typed as a list, with spaces or commas between them; a bus range
  * (`D[3:0]`, `D<3:0>`) is its bits, first to last (`D[3]` ... `D[0]`).
  */
 export function signalNames(text) {
@@ -145,7 +145,7 @@ function minimized(ones, zeros, n, pos, inputs) {
   return { terms, pos, tex: formTex(terms, pos, inputs) };
 }
 
-/** The gate network: hash-consed nodes, each built once. */
+/** The gate network: hash-consed nodes, each built after. */
 class Network {
   constructor(inputs, { gates, maxInputs }) {
     this.allowed = new Set(gates);
@@ -245,7 +245,7 @@ class Network {
   }
 }
 
-/** Every node's value in row `row` (inputs most significant first). */
+/** Each node's value in row `row` (inputs most significant first). */
 function simulate(network, row, n) {
   const values = [];
   for (const node of network.nodes) {
@@ -302,7 +302,7 @@ export function synthesizeLogic(rawSpec, rawOptions = {}) {
   } catch (err) {
     return { ok: false, error: err.message };
   }
-  // Each output port has a net of its own, named by it: an output that is
+  // Each output port has a net of its own, with the name of the port: an output that is
   // an input, its complement, a constant, or another output's signal is
   // buffered.
   const driven = new Set();
@@ -333,7 +333,7 @@ export function synthesizeLogic(rawSpec, rawOptions = {}) {
     for (const arg of node.args || []) visit(arg);
   };
   for (const output of outputs) visit(output.node);
-  // Every input has its port, used or not.
+  // Each input has its port, used or not.
   const used = network.nodes.filter((node) => reached.has(node) || node.kind === 'input');
   const gateCount = used.filter((node) => node.kind === 'gate').length;
   return { ok: true, inputs, outputs, style: options.style, nodes: used, gateCount };
@@ -402,10 +402,10 @@ const complementOf = (node) => node.kind === 'gate' && node.inverts?.kind === 'i
 /**
  * Draw `result` (synthesizeLogic) into `circuit`, its top left at `at`
  * (default: right of what is drawn). Up to WIRED_INPUTS inputs, each input
- * and its complement is a rail the gates tap; past that, every gate input
+ * and its complement is a rail the gates tap; past that, each gate input
  * that reads one is a stub named for it. A gate the router cannot reach is
  * joined by name; where even that finds no room, the inputs are joined by
- * name, then every connection. Returns `{ refs, mode }`: the parts added,
+ * name, then each connection. Returns `{ refs, mode }`: the parts added,
  * and 'rails', 'inputs', or 'names'. All or nothing: a name already in the
  * drawing leaves the drawing as it was and throws.
  */
@@ -425,7 +425,7 @@ export function drawSynthesis(circuit, result, { at = null, wired = null, modes 
   const netsBefore = new Set(circuit.nets.keys());
   const labelsBefore = new Set(circuit.labels.keys());
   // Wired where the router finds room; else joined by name, the inputs
-  // first, then every connection.
+  // first, then each connection.
   const tried = modes || [...(useRails ? ['rails'] : []), 'inputs', 'names'];
   for (const [i, mode] of tried.entries()) {
     const added = [];
@@ -508,7 +508,7 @@ function layOut(circuit, result, origin, mode, added) {
   const headerBottom = headerY.at(-1) ?? origin.y;
   const top = header ? (useRails ? headerBottom + ROW : origin.y) : origin.y + 3 * GRID;
 
-  // Down: rows, shared by every column. A gate of the first column starts a
+  // Down: rows. All columns share them. A gate of the first column starts a
   // row; a later gate stands in the row of what it reads from the nearest
   // column, level with it by the pin it takes (rails first, then gates top
   // to bottom, as the pins are given out below), so that wire runs straight.
@@ -556,7 +556,7 @@ function layOut(circuit, result, origin, mode, added) {
   for (const output of result.outputs) visit(output.node);
 
   // The rows' heights: a gap that a wire runs along between gates is two
-  // cells taller, in every column. The gaps: above row k is gap k.
+  // cells taller, in each column. The gaps: above row k is gap k.
   const extra = new Array(rows + 1).fill(0);
   const levels = (gaps) => {
     const rowY = [];
@@ -580,14 +580,14 @@ function layOut(circuit, result, origin, mode, added) {
     }
     // Output ports level with their gates, three cells apart at least; on
     // a tie, the gate further right keeps the row: its wire is the short one.
-    // Back the other way: a gate fed by rails alone may stand anywhere, so
+    // Back the other way: a gate fed by rails alone can stand anywhere, so
     // it moves level with a pin of a gate that reads it, one no other gate
     // already feeds straight, nearest where it stands, keeping its column
     // apart.
     const first = order.filter((node) => depth.get(node.id) === 1 && node.args.every((arg) => isRail(arg) || arg.kind === 'const'))
       .sort((p, q) => want.get(p.id) - want.get(q.id));
     const firstColumn = order.filter((node) => depth.get(node.id) === 1);
-    // Twice: a gate that moved may make room for one handled before it.
+    // Twice: a gate that moved can make room for one handled before it.
     for (const node of [...first, ...first]) {
       const others = firstColumn.filter((other) => other !== node).map((other) => want.get(other.id));
       const options = [];
@@ -615,7 +615,7 @@ function layOut(circuit, result, origin, mode, added) {
       if (free(level)) ports.set(output.name, level);
       else pushed.push(output);
     }
-    // A level is clear when its wire passes every gate right of the driver
+    // A level is clear when its wire passes each gate right of the driver
     // a cell from its box and from the name above it.
     for (const output of pushed.sort((p, q) => want.get(p.node.id) - want.get(q.node.id))) {
       const level = want.get(output.node.id);
@@ -802,7 +802,7 @@ function layOut(circuit, result, origin, mode, added) {
   // Constants: a ground or a supply on the pin.
   for (const node of order) for (const [i, arg] of argsOf.get(node.id).entries()) if (arg.kind === 'const') addRail(circuit, `${ref.get(node.id)}.${pinsOf(node)[i]}`, arg.value, added);
 
-  // Gate to gate, and gate to port (every output is a gate's:
+  // Gate to gate, and gate to port (each output is a gate's:
   // synthesizeLogic buffers the rest), drawn; a tri-state's enable, from
   // below, and what cannot be drawn, by the router.
   const gateNets = new Map();
@@ -925,10 +925,10 @@ function nearBox(s, r, margin) {
 /**
  * Wires drawn rather than routed, each from its net to a pin: from a rail
  * (extended up or down) along a free row; or from a gate's output straight
- * across when level, else turning once in a free channel before the pin's
+ * across when level, else turning after in a free channel before the pin's
  * column, else down a channel after the gate to a free row and along it;
  * into the pin. A row and a channel are free when the wire keeps a cell
- * from every part and clear of the labels, and neither runs along another
+ * from each part and clear of the labels, and neither runs along another
  * net's wire nor ends on one. Each net is { paths, terms, x (a rail's) };
  * each connection { net, from (an output pin; none for a rail), pin, term,
  * target }. Returns the connections drawn.
@@ -1026,7 +1026,7 @@ function drawWires(circuit, nets, conns, { above }) {
       const path = trimmed(net, candidate.path);
       if (path.length < 2) continue;
       // A trimmed path no longer starts at its gate; a rail's extension
-      // passes by every part.
+      // passes by each part.
       const ends = { first: path[0] === candidate.path[0] ? skip.first : null, last: skip.last };
       if (!clear(net, segmentsOf([path]), ends) || !clear(net, segmentsOf(candidate.extension), {})) continue;
       net.paths.push(...candidate.extension, path);
@@ -1054,7 +1054,7 @@ function railPaths(paths, terms, x, y, taps, ref, pinPoint) {
 function installNet(circuit, terms, paths) {
   const net = circuit.createWireNet({ branches: paths, route: paths[0] });
   for (const term of terms) circuit.connectTo(net.id, term);
-  if (!circuit.installNetPaths(net, paths)) throw new Error(`could not draw the wires of ${terms[0]}`);
+  if (!circuit.installNetPaths(net, paths)) throw new Error(`cannot draw the wires of ${terms[0]}`);
   return net;
 }
 
@@ -1063,7 +1063,7 @@ function namedStub(circuit, term, name) {
   const part = circuit.getComponent(term.split('.')[0]);
   const pin = term.split('.')[1];
   const side = part.terminalDefs.length === 4 ? { b: 'end', c: 'below' }[pin] : null;
-  // A cell long where two would run into a wire.
+  // A cell long where two can run into a wire.
   for (const cells of [2, 1]) {
     const { stubs } = addTerminalStubs(circuit, [part.refdes], { terms: [term], names: { [term]: name }, sides: side ? { [term]: side } : null, cells });
     if (stubs.length) return;

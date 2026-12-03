@@ -146,10 +146,10 @@ describe('switched-capacitor analysis', { skip: browserSkip() }, () => {
     const sampling = (value) => h.evaluate(`(() => { const s = document.getElementById('sc-sampling'); s.value = ${JSON.stringify(value)}; s.dispatchEvent(new Event('change', { bubbles: true })); document.querySelector('.sc-derive').click(); })()`);
     await sampling('slot');
     await h.until(`/w/.test(document.querySelector('.sc-equation')?.textContent || '')`);
-    assert.match(await h.evaluate(`document.querySelector('.sc-results .field-hint').textContent`), /sampled every slot/);
+    assert.match(await h.evaluate(`document.querySelector('.sc-results .field-hint').textContent`), /sampled at each slot/);
     await sampling('');
     await h.until(`!/w/.test(document.querySelector('.sc-equation')?.textContent || '') && /z/.test(document.querySelector('.sc-equation')?.textContent || '')`);
-    assert.match(await h.evaluate(`document.querySelector('.sc-results .field-hint').textContent`), /once a period/);
+    assert.match(await h.evaluate(`document.querySelector('.sc-results .field-hint').textContent`), /one time each period/);
   });
 
   test('kT/C noise: off until asked, then a row per sampling, and the calculator\'s numbers, saved with the design', async () => {

@@ -39,7 +39,7 @@ export const SYMBOL_SHEET_ROWS = {
   Sequential: [/^dff(?!.*rstb)/, /^dff.*rstb/, /^latch(?!.*rstb)/, /^latch.*rstb/],
 };
 
-/** Every placeable symbol (not the solder annotation), by category:
+/** Each placeable symbol (not the solder annotation), by category:
  *  [{ title, types }] in browse order, registry order within each. */
 export function symbolCategories(types = symbolTypeNames) {
   const placeable = types.filter((type) => type !== 'solder');

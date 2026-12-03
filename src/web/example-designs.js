@@ -2,7 +2,7 @@
  * Designs bundled with the editor (Learn's report example,
  * examples/report-example.js). Opening the example writes no file: its
  * first design opens unsaved, and the others are known -- to links, peeks,
- * notes, and reports -- from the bundle while the workspace has no design
+ * notes, and reports -- from the bundle when the workspace has no design
  * of their name. Saving a design that names one (a part's link, a design
  * link or section in its notes) saves that one beside it, so the links
  * keep working from the files.

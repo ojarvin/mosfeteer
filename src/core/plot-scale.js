@@ -37,7 +37,7 @@ export function tickText(value, step = 0) {
 
 
 /**
- * A linear axis's ticks whose numbers would need powers of ten (2.5·10^{-5}),
+ * A linear axis's ticks whose numbers can need powers of ten (2.5·10^{-5}),
  * numbered with an SI prefix instead, as Plotly does (25µ): one prefix for
  * the axis, the largest tick's thousands. A log axis, or one whose numbers
  * are plain, is as it was; so is one past the prefixes.
@@ -58,7 +58,7 @@ export function siTicks(ticks, scale) {
 
 /**
  * Ticks for the range [u0, u1] of an axis: `[{ u, text, major }]`. A log
- * axis over several decades ticks whole decades (every second one, or
+ * axis over several decades ticks whole decades (each second one, or
  * fifth, when there are many); over about a decade or two it adds 2 and 5;
  * zoomed in further it ticks plain numbers. A linear axis ticks 1-2-5 steps.
  * `step` forces a linear step (20 dB, 45 degrees); `target` is roughly how
@@ -89,7 +89,7 @@ export function axisTicks(scale, u0, u1, { target = 6, step = null } = {}) {
       }
       return ticks;
     }
-    // Zoomed in: plain numbers in steps, placed on the log axis.
+    // Zoomed in: plain numbers in steps, on the log axis.
     const a = 10 ** low;
     const b = 10 ** high;
     const linearStep = niceStep((b - a) / target);
@@ -111,7 +111,7 @@ export function axisTicks(scale, u0, u1, { target = 6, step = null } = {}) {
  * decade, those not already ticked (`ticks`, u values), for lines without
  * numbers. None zoomed in under most of a decade, where the ticks are plain
  * numbers, nor where a decade is narrower than `minDecade` (in the units
- * of `length`, the axis's length) and the lines would crowd.
+ * of `length`, the axis's length) and the lines can crowd.
  */
 export function logMinorGrid(u0, u1, { ticks = [], length = Infinity, minDecade = 0 } = {}) {
   const low = Math.min(u0, u1);

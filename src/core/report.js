@@ -1,13 +1,13 @@
 /**
  * A design's report: its notes set as a printable document, with figures of
  * the drawing where the notes embed them (`![[circuit|caption]]`, notes.js).
- * Every figure is drawn at the page guide's width, centered: one narrower
- * than the guide is padded to it, so every figure's text is the guide's
+ * Each figure is drawn at the page guide's width, centered: one narrower
+ * than the guide is padded to it, so each figure's text is the guide's
  * size; one wider is fitted to it, its text smaller, and the report says so
  * when a guide is chosen. A caption that fits on one line is centered; a
  * longer one is a justified paragraph, as IEEE papers set them.
  * A plot is drawn again, its box four fifths of the guide's width (less
- * where its legend would reach past the guide), its own text at the
+ * where its legend can reach past the guide), its own text at the
  * guide's size.
  * Without a guide the report uses the A4 one. The page is A4, its text as
  * wide as the guide where that fits on the sheet.
@@ -17,7 +17,7 @@
  * circuit as beat N shows it), or one
  * annotated figure by its id (`F2`, the `figures` command lists them). A
  * mention (`@M1`) links to the first figure that shows it, and `[[#F2]]`
- * reads `Fig. N`. A citation (`[^https://...|title]`) reads `[N]`, linked to
+ * reads `Fig. N`. A citation (`[^https://...|title]`) reads `[N]`, and links to
  * the References list the report ends with. A `[TOC]` line in the notes
  * lists the report's sections there, numbered, the included designs' too. Notes that embed nothing get
  * the whole drawing on top.
@@ -190,7 +190,7 @@ const viewBox = (svg) => {
 /**
  * A plot figure as a report draws it, `{ svg, widthPt, textUnits }`: drawn
  * again in a box of its own proportions, PLOT_SHARE of the guide's width
- * -- every plot's box one size, whatever its legend -- with its text --
+ * -- each plot's box one size, whatever its legend -- with its text --
  * ticks, axis names, the legend beside it -- at the guide's size; on the
  * canvas a plot's text is smaller than the labels', so the report draws
  * its ticks and axis names at the legend's size. The picture spans the
@@ -290,7 +290,7 @@ function sizedSvg(svg, { widthPt, heightPt }) {
 
 /**
  * The names a design's notes embed that are no figure of its own: the
- * designs whose notes would be its sections, for a caller to load
+ * designs whose notes are its sections, for a caller to load
  * (`buildReport`'s `design`).
  */
 export function embeddedDesignNames(circuit) {
@@ -345,7 +345,7 @@ export function buildReport(circuit, { name = 'Design', guide = null, fontCss = 
   let figureCount = 0;
   let tableCount = 0;
 
-  // The sections, each design once in reading order, and the notes read in
+  // The sections, each design after in reading order, and the notes read in
   // that order, for the citations' numbers.
   const sections = new Map([[figureKey(name), { name, circuit, id: sectionId(name) }]]);
   const lookup = (embed) => {
@@ -594,8 +594,8 @@ a { color: #1d4e89; text-decoration: none; }
 .note-toc ol { list-style: none; padding: 0; margin: 0; }
 .note-toc li { display: flex; align-items: baseline; margin: 1pt 0; }
 .note-toc li > a { flex: 0 1 auto; }
-/* LaTeX's leaders: a period every 0.78 em (its own width, and 4.5 mu each
-   side), set from the right, so the dots of every line stand in columns. */
+/* LaTeX's leaders: a period each 0.78 em (its own width, and 4.5 mu each
+   side), set from the right, so the dots of each line stand in columns. */
 .note-toc .toc-leader { flex: 1 1 0; min-width: 1em; margin: 0 0.25em 0 0.5em; overflow: hidden; white-space: nowrap; direction: rtl; }
 .note-toc .toc-leader::after { content: "${'.'.repeat(240)}"; letter-spacing: 0.5em; }
 .note-toc .toc-level-0 > .toc-leader::after { content: none; }
@@ -677,9 +677,9 @@ const outlineKind = (figure, kind) => {
  * for the circuit (Circuit), the beats and timing (Operation), the
  * annotated equations, models, plots, noise and truth tables (Analysis),
  * the parts tables (Sizing), one's own tables (Tables), and the designs its
- * parts link to, each embedded once as a section (Blocks) -- only what the
+ * parts link to, each embedded after as a section (Blocks) -- only what the
  * drawing has, each with a caption and a line to replace with text.
- * Nothing is computed: an analysis appears once it is annotated.
+ * Nothing is computed: an analysis appears after it is annotated.
  */
 export function notesOutline(circuit, { name = 'Design' } = {}) {
   const figures = listFigures(circuit);
@@ -696,7 +696,7 @@ export function notesOutline(circuit, { name = 'Design' } = {}) {
     const lead = `Text about the ${section.title.toLowerCase()}.`;
     blocks.push(`## ${section.title}`, lead, ...embeds);
   }
-  // The designs its parts link to, each once: their notes as sections.
+  // The designs its parts link to, each after: their notes as sections.
   const linked = [...new Set([...circuit.components.values()].filter((part) => part.link && !part.figure)
     .sort((a, b) => a.refdes.localeCompare(b.refdes, undefined, { numeric: true })).map((part) => part.link))];
   if (linked.length) blocks.push('## Blocks', 'Text about the blocks.', ...linked.map((name) => `![[${name}]]`));

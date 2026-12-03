@@ -85,7 +85,7 @@ const wireBodyIssues = (evaluate, circuit, netId) => evaluate(circuit).issues
 /**
  * Move the straight run of `net` through `point` sideways to the line `to`
  * (a y for a horizontal run, an x for a vertical one), its ends kept joined.
- * Refuses, changing nothing, a move that would overlap another net or run
+ * Refuses, changing nothing, a move that can overlap another net or run
  * through a body it did not before. `evaluate` is commands.js's Design Check.
  * Returns { orient, from, to }.
  */
@@ -124,12 +124,12 @@ export function moveWireSegment(circuit, net, point, to, { evaluate }) {
     .find((pair) => pair.includes(net.id) && !overlapsBefore.has([...pair].sort().join('|')));
   if (collision) {
     restore();
-    throw new Error(`the wire would overlap net ${collision.find((id) => id !== net.id) || net.id}`);
+    throw new Error(`the wire overlaps net ${collision.find((id) => id !== net.id) || net.id}`);
   }
   const body = wireBodyIssues(evaluate, circuit, net.id).find((key) => !bodyBefore.has(key));
   if (body) {
     restore();
-    throw new Error(`the wire would run through a part: ${JSON.parse(body)[1].join(', ')}`);
+    throw new Error(`the wire runs through a part: ${JSON.parse(body)[1].join(', ')}`);
   }
   return { orient: run.orient, from: run.val, to: reached };
 }

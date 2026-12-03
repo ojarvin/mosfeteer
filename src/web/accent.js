@@ -1,8 +1,8 @@
 /**
  * The accent color of the editor's own interface (selection, the active
  * tool, focus, a toggle that is on): the default teal, or one of the
- * drawing's palette colors (core/style.js), chosen under Settings → Display.
- * A UI preference, kept in this browser like the theme; the drawing and
+ * drawing's palette colors (core/style.js). Settings → Display has the choice.
+ * A UI preference. This browser keeps it, as it keeps the theme; the drawing and
  * its exports never change with it.
  *
  * A swatch is shaded for each theme: darker in the light one, so accent
@@ -16,7 +16,7 @@ import { COLOR_PALETTE } from '../core/style.js';
 const KEY = 'mosfeteer.accent';
 const listeners = [];
 
-/** Hear every change of accent (what draws with it on a canvas redraws). */
+/** Hear each change of accent (what draws with it on a canvas redraws). */
 export function onAccentChange(listener) {
   listeners.push(listener);
 }

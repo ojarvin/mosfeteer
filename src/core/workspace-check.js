@@ -14,7 +14,7 @@
  * Returns the broken links, one entry per design and missing name:
  * `{ design, name, link, parts: [refdes], notes?, to, candidates }` --
  * `notes` true when its notes link there too, `to` the design it most
- * likely meant (null when none or several remember it), `candidates` every
+ * likely meant (null when none or several remember it), `candidates` each
  * design that remembers the name.
  */
 export function brokenLinks(designs) {

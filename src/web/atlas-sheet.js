@@ -1,5 +1,5 @@
 /**
- * The Atlas as one exported sheet: every design shown on the desk, at its
+ * The Atlas as one exported sheet: each design shown on the desk, at its
  * real size and place, each under its name, on one page of vector drawing.
  * A PDF of it zooms like the Atlas itself.
  *

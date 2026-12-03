@@ -6,10 +6,10 @@
  * browser preference, like the theme: the picture stored in the design and
  * its exports are unchanged.
  *
- * A picture is judged once per source by its edge: light when most of the
+ * A picture is judged one time per source by its edge: light when most of the
  * opaque pixels along it are near white, or, with a transparent edge, when
  * its ink is dark. The pictures on the drawing, in the notes, and in a
- * reference window carry `light-picture` once judged; the stylesheet
+ * reference window carry `light-picture` after judged; the stylesheet
  * inverts them only in the dark theme with this setting on.
  */
 

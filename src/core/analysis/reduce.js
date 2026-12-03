@@ -3,9 +3,9 @@
  * (resistor/capacitor/inductor/conductance/admittance). A human reduces a
  * feedback or load network this way before ever writing KCL; this is the
  * same operation. Used both to collapse an isolated Miller bridge to one
- * equivalent impedance (`miller.js`, via `reduceTwoTerminalNetwork`) and,
+ * equivalent impedance (`miller.js`, through `reduceTwoTerminalNetwork`) and,
  * more generally, to simplify series/parallel branches anywhere in the
- * coupled graph before the exact MNA solve (`pipeline.js`, via
+ * coupled graph before the exact MNA solve (`pipeline.js`, through
  * `reduceNetwork`), recording each parallel merge so the result can render
  * as `Z1 \| Z2` instead of the expanded fraction.
  *
@@ -39,7 +39,7 @@ function nodeKey(a, b) {
   return a < b ? `${a}|${b}` : `${b}|${a}`;
 }
 
-/** Merge every group of 2+ edges sharing a node pair into one, via `Z1*Z2/(Z1+Z2)`. */
+/** Merge each group of 2+ edges sharing a node pair into one, through `Z1*Z2/(Z1+Z2)`. */
 function mergeParallel(edges, ops, proofs) {
   const groups = new Map();
   for (const edge of edges) {
@@ -67,7 +67,7 @@ function mergeParallel(edges, ops, proofs) {
   return { edges: merged, changed };
 }
 
-/** Eliminate one private (boundary-excluded, degree-2) node via `Z1+Z2`. */
+/** Eliminate one private (boundary-excluded, degree-2) node through `Z1+Z2`. */
 function mergeOneSeriesNode(edges, boundary, ops) {
   const degree = new Map();
   for (const edge of edges) {
@@ -145,8 +145,8 @@ export function reduceTwoTerminalNetwork(primitives, nodeA, nodeB, ops) {
 
 /**
  * Reduce as much of `primitives` as textbook series/parallel merging allows,
- * never eliminating a node in `boundaryNodes` (the caller must include every
- * node any non-passive primitive — e.g. a VCCS terminal or control — touches,
+ * never eliminating a node in `boundaryNodes` (the caller must include each
+ * node any non-passive primitive — for example a VCCS terminal or control — touches,
  * plus whichever query/excitation nodes must stay addressable). Non-passive
  * or otherwise unreducible primitives pass through untouched; merged edges
  * become `admittance`-kind primitives. Returns the (possibly smaller)
@@ -183,9 +183,9 @@ export function reduceNetwork(primitives, boundaryNodes, ops) {
 
   // An edge that traces back to exactly one original primitive and was never
   // touched by a merge is returned exactly as it came in — preserving its
-  // kind, id, and metadata (e.g. a triode `resistor`'s model, or a plain
+  // kind, id, and metadata (for example a triode `resistor`'s model, or a plain
   // `R1` for netlist/report labeling) matters to callers, and rebuilding it
-  // as a generic `admittance` would silently lose that.
+  // as a generic `admittance` can silently lose that.
   const reducedPrimitives = edges.map((edge, index) => (
     edge.sources.length === 1 ? edge.sources[0] : {
       kind: 'admittance',

@@ -18,7 +18,7 @@ function setting() {
 
 const accelerationListeners = new Set();
 
-/** Whether drawing may use the GPU (Settings -> Hardware acceleration). */
+/** Whether drawing can use the GPU (Settings -> Hardware acceleration). */
 export function hardwareAcceleration() {
   return setting() !== 'off';
 }
@@ -103,8 +103,8 @@ export function premultiplied(color, alpha = 1) {
   return [r * total, g * total, b * total, total];
 }
 
-/** Text widths, remembered: measured once at one size and scaled, since
- *  the desk asks for the same ones every frame. `read(text, font)` measures. */
+/** Text widths, remembered: measured one time at one size and scaled, because
+ *  the desk asks for the same ones each frame. `read(text, font)` measures. */
 export function textMeasure(fontOf) {
   const REFERENCE = 100;
   const widths = new Map();
@@ -181,7 +181,7 @@ void main() {
   if (u_width > 0.0) {
     vec4 stroke = u_stroke * band(d, u_width);
     if (u_sweep > 0.0) {
-      // Only near one angle round the box, measured as if it were square.
+      // Only near one angle round the box. It is measured as if the box is square.
       vec2 at = (v_p - u_box.xy - u_box.zw * 0.5) / (u_box.zw * 0.5);
       float off = mod(atan(at.y, at.x) - u_sweepAt + 3.14159265, 6.2831853) - 3.14159265;
       stroke *= exp(-(off * off) / (u_sweep * u_sweep));

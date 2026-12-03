@@ -67,8 +67,8 @@ export function createCanvasDesk(canvas) {
 
     grid({ x, y, k, spacing, color, alpha = 1, clip = null }) {
       const { dpr, w, h } = pane;
-      // Whole device pixels: a line straddling two pixels would antialias
-      // into a fainter, wider one, and the grid would shimmer unevenly.
+      // Whole device pixels: a line straddling two pixels can antialias
+      // into a fainter, wider one, and the grid can shimmer unevenly.
       const width = Math.max(1, Math.round(k * dpr));
       const offset = width % 2 ? 0.5 : 0;
       const crisp = (value) => (Math.round(value * dpr) + offset) / dpr;

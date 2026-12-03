@@ -79,7 +79,7 @@ function strokeWidthOf(style, base = 'symbol') {
 /** These terminals land on the centerline of a stroked body outline. Pull a
  * filled arrowhead out by half that outline so its tip meets the visible edge
  * rather than disappearing into the body. The insets by pin ("x,y"), built
- * once per drawing, and only for a wire that has an arrowhead at all. */
+ * one time per drawing, and only for a wire that has an arrowhead at all. */
 const BODY_EDGE_PIN_TYPES = new Set(['block', 'signal_sum', 'signal_multiply', 'quantizer', 'downsample', 'upsample', ...Object.keys(TRANSFER_FUNCTION_TYPES)]);
 
 /** Signal-flow inputs whose wires carry an arrowhead into them without
@@ -134,7 +134,7 @@ function wireArrowheadOptions(insets, points, arrowhead) {
 }
 
 // One shared miter limit keeps merged wires and sharp resistor leads in one
-// group, and every ink subpath uses the wires' projecting square cap.
+// group, and each ink subpath uses the wires' projecting square cap.
 const INK_MITER_LIMIT = 5;
 function inkAttrs(style) {
   return styleAttrs(style, 'wire', INK_MITER_LIMIT);
@@ -174,7 +174,7 @@ function netBusMarks(circuit, net, paths = drawnNetPaths(net)) {
   return busTerminalMarks(circuit, net, paths, anchors);
 }
 
-/** Every bit count the drawing shows, as the editor picks and drags them:
+/** Each bit count the drawing shows, as the editor picks and drags them:
  *  [{ netId, key, text, x, y, slash, box }]. */
 export function drawnBusCounts(circuit) {
   const out = [];
@@ -212,7 +212,7 @@ function labelTextEl(x, y, runs, anchor, kind, color = DEFAULT_INK, width = 'nor
     .replace(/font-weight="[^"]+"/, `font-weight="${textStyle.bold === false ? 'normal' : 'bold'}"`);
   if (textStyle.italic === false) font = font.replace(/ font-style="italic"/, '');
   // Spaces that line text up (an indent, a truth table's columns) are kept,
-  // as the editor shows them; SVG would otherwise fold each run into one.
+  // as the editor shows them; SVG can otherwise fold each run into one.
   const spaced = runs.some((run) => /^ | {2}|\t|\n /.test(run.text));
   const attrs = `x="${fmt(x)}" y="${fmt(y)}" text-anchor="${anchor}" font-family="${textStyle.mono ? MONO_FONT_FAMILY : TEXT_FONT_FAMILY}" ${font} stroke="none"${spaced ? ' xml:space="preserve" style="white-space:pre"' : ''}`;
   if (runs.length === 1 && !runs[0].sub && !runs[0].super && !runs[0].text.includes('\n')) {
@@ -288,7 +288,7 @@ function mathMlDelimiter(value, stretchy = true) {
   return mathMlAtom(value, 'mo', `fence="true" stretchy="${stretchy}" lspace="0em" rspace="0em"`);
 }
 
-// TeX typesets a leading sign as a prefix: `-g_m` is tight, while the `-` of
+// TeX typesets a leading sign as a prefix: `-g_m` is tight, but the `-` of
 // `a - b` keeps binary spacing. It also draws U+2212, which is wider and sits
 // higher than the ASCII hyphen.
 const MATH_SIGNS = { '-': '\u2212', '+': '+' };
@@ -426,7 +426,7 @@ export function texToMathML(source) {
   };
   // A fenced group is its own <mrow>, so its delimiters stretch to that group
   // and nothing else — what LaTeX's \left…\right does. Without the wrapper
-  // every parenthesis stretches to the tallest thing on the line, so `A_v(s)`
+  // each parenthesis stretches to the tallest thing on the line, so `A_v(s)`
   // next to a fraction grows parentheses several lines tall.
   const parseFenced = (open, close) => {
     const body = parseSequence(close);
@@ -476,7 +476,7 @@ export function texToMathML(source) {
     // them as visible word spaces in <mtext> so prose such as "Miller
     // approximation used for" does not collapse together.
     const prose = raw
-      // Accept the editor's escaped colon while converting other spacing
+      // Accept the editor's escaped colon when converting other spacing
       // commands to ordinary word spaces.
       .replace(/\\:/g, ':')
       .replace(/\\qquad/g, '  ')
@@ -515,11 +515,11 @@ export function texToMathML(source) {
     }
     // \left is transparent: the delimiter after it starts a fenced group like
     // any other. \right and \middle are dropped without consuming their
-    // delimiter, so the enclosing group closes on it exactly once.
+    // delimiter, so the enclosing group closes on it exactly one time.
     if (name === 'left') {
       skipSpaces();
       if (text[index] !== '.') return parseAtom();
-      // `\left.`: no delimiter, but a group as a fence's, closed by the
+      // `\left.`: no delimiter, but a group as a fence's. The group is closed by the
       // delimiter of its own \right (a broken line's continuation,
       // `\left. + c \right)`); a `\right.` closes with none.
       index += 1;
@@ -590,7 +590,7 @@ export function texToMathML(source) {
     skipSpaces();
     if (index >= text.length) return '';
     // Be forgiving for hand-authored labels that use plain `||` rather than
-    // the TeX-safe `\|\|` spelling.  Both forms render identically, while
+    // the TeX-safe `\|\|` spelling.  Both forms render identically, and
     // the stored label source remains untouched for editing.
     if (text[index] === '|' && text[index + 1] === '|') {
       index += 2;
@@ -634,10 +634,10 @@ export const isMathTable = (rows) => rows.some((line) => line.trim() === '\\hlin
  * line's cells (split at `&`) in columns as wide as their widest cell,
  * aligned as `columns` says (l, c, r each; without it right then left in
  * turn, so `A_v &= ...` lines up at its equals signs), `\hline` a rule,
- * and a line without `&` across every column. Spaced columns (`columns`
+ * and a line without `&` across each column. Spaced columns (`columns`
  * given) are a table's, apart, its rows half an em apart so tall fractions
  * never touch; aligned ones touch. The cells of a row share a baseline, as
- * in TeX: centered, a heading with a descender would sit higher than one
+ * in TeX: centered, a heading with a descender can sit higher than one
  * without.
  */
 function mathTableHtml(rows, columns, justify) {
@@ -651,7 +651,7 @@ function mathTableHtml(rows, columns, justify) {
   // A table's cells share their row's baseline, as TeX's do. A strut in
   // each row (as TeX's, 1 em above the baseline and 0.3 below, with the
   // band's room shared above and below it) puts a row of plain text's caps
-  // in the middle of its band; every cell keeps that room above and below
+  // in the middle of its band; each cell keeps that room above and below
   // it, so a taller row (a fraction) grows with as much air.
   const air = columns ? (TABLE_BAND_EM - 1.3) / 2 : 0;
   const strut = (row) => (columns
@@ -694,7 +694,7 @@ function tabularCell(text) {
   return String(text).split(/(\$[^$]+\$)/).map((part) => {
     if (/^\$[^$]+\$$/.test(part)) {
       try {
-        // Into its own style: a second style attribute would be dropped, and
+        // Into its own style: a second style attribute is dropped, and
         // the math font with it.
         return texToMathML(part).replace('display="block"', 'display="inline"').replace(' style="', ' style="math-style:normal;');
       } catch {
@@ -754,13 +754,13 @@ function mathLabelSvg(label, opacity = '', ink = null) {
   // how much room is left for it; unmeasured (drawn from a file, as the
   // Atlas does), the TeX estimate of the width can be far off, but the box
   // was made to hold the content with its inset (sized at the last save, or
-  // with a cell to spare each side): every label keeps the whole inset, as
-  // the editor shows it once measured.
+  // with a cell to spare each side): each label keeps the whole inset, as
+  // the editor shows it after measured.
   const content = label.textMeasured() ? label.textWidth() : 0;
   const sidePadding = Math.max(pad, Math.min(LABEL_ALIGN_INSET, box.w - content - pad));
   const padding = `${pad}px ${align === 'right' ? sidePadding : pad}px ${pad}px ${align === 'left' ? sidePadding : pad}px`;
   // Latin Modern Math has one weight, too light beside the drawing's strokes
-  // and bold labels; a thin outline in the text color thickens every glyph.
+  // and bold labels; a thin outline in the text color thickens each glyph.
   const style = `width:100%;height:100%;display:flex;flex-direction:column;align-items:stretch;justify-content:center;box-sizing:border-box;padding:${padding};overflow:visible;white-space:nowrap;color:${escapeSvg(colorCss)};font-family:${MATH_FONT_FAMILY};font-size:${fontSize}px;line-height:1.2;font-weight:normal;-webkit-text-stroke:${MATH_LABEL_STROKE} currentColor;pointer-events:none;`;
   const lineStyle = `display:flex;flex-shrink:0;align-items:center;justify-content:${justify};width:100%;min-height:1.2em;`;
   const rows = label.mathSource().split(/\r?\n/);
@@ -1117,7 +1117,7 @@ function waveformGraphics(c) {
 /**
  * Bare drawable geometry of one component (body graphics plus symbol text),
  * without ids, labels, or accessibility wrappers. Editor effects restyle it
- * with CSS, e.g. the commit-feedback glow that traces the symbol itself.
+ * with CSS, for example the commit-feedback glow that traces the symbol itself.
  */
 /** `def` draws another symbol in the part's place, such as a switch in the
  * position a beat gives it. */
@@ -1195,7 +1195,7 @@ function viewportGridSvg(vp) {
  * is drawn faint; what it hides is left out, or with `fade` drawn fainter
  * still so the editor can reach it. `timing` (timing-diagram.js
  * timingBeatBands) shades where the timing diagram shows the beat.
- * The frame stays the whole drawing's, so every beat lines up, unless the
+ * The frame stays the whole drawing's, so each beat lines up, unless the
  * beat has a frame of its own (beats.js frameAt): then that is framed.
  */
 export function svgString(circuit, opts = {}) {
@@ -1215,7 +1215,7 @@ export function svgString(circuit, opts = {}) {
   const DIMMED = ' opacity="0.3"';
   const FADED = ' opacity="0.12"';
   // A beat draws what it dims -- and, in the editor, what it hides -- in a
-  // solid gray between ink and paper. Opacity would paint every place two
+  // solid gray between ink and paper. Opacity can paint each place two
   // faint strokes overlap (a lead under a wire, a dot on a joint) twice.
   const DIM_INK = o.themeInk ? `var(--svg-dim, ${BEAT_DIM_INK})` : BEAT_DIM_INK;
   const FADE_INK = o.themeInk ? `var(--svg-faded, ${BEAT_FADE_INK})` : BEAT_FADE_INK;
@@ -1309,7 +1309,7 @@ export function svgString(circuit, opts = {}) {
       }
     }
   }
-  // Editor-only slot for transient effects that should glow behind the drawing.
+  // Editor-only slot for transient effects that must glow behind the drawing.
   if (o.underlay) parts.push('<g class="editor-underlay"></g>');
   // The crosshair is a navigation aid, not an object highlight. Render it
   // before components, wires, and labels so those objects remain readable.
@@ -1344,7 +1344,7 @@ export function svgString(circuit, opts = {}) {
       const component = circuit.components.get(comp);
       if (isReferenceMarker(component) || INTERFACE_PIN_TYPES.has(component?.type)) markerHighlights.set(comp, color);
     }
-    // Solder dots on the net's wires belong to it too: every dot sits on a
+    // Solder dots on the net's wires belong to it too: each dot sits on a
     // junction or a branch vertex of the net it joins.
     for (const point of [...(net.junctions || []), ...net.paths().flat()]) {
       const solder = solderAt.get(`${point.x},${point.y}`);
@@ -1364,7 +1364,7 @@ export function svgString(circuit, opts = {}) {
   const annotationShapes = labels
     .filter((label) => isShapeKind(label.kind))
     .sort((a, b) => byDrawOrder(a, b, (x, y) => x.id.localeCompare(y.id)));
-  // Each shape's labels, in drawing order, grouped once.
+  // Each shape's labels, in drawing order. They are grouped after.
   const childrenOf = new Map();
   for (const label of labels) {
     if (!label.parent) continue;
@@ -1403,7 +1403,7 @@ export function svgString(circuit, opts = {}) {
   // Where a wire meets a pin lead (or another wire), two separately drawn
   // strokes overlap and their anti-aliased edges add up into a visibly
   // thicker joint. Solid wires and terminal leads of one stroke style are
-  // therefore drawn together as a single path ("ink"), rasterized once.
+  // therefore drawn together as a single path ("ink"), which is rasterized after.
   // Per-segment wire elements stay in place, unpainted, for hit targets and
   // keyboard access; ghosts and dashed strokes keep their own elements.
   const ink = new Map();
@@ -1501,7 +1501,7 @@ export function svgString(circuit, opts = {}) {
         parts.push(arrowheadsSvg(geometry.heads, segmentStyle.color, opacity));
       }
     }
-    // Between stacked boxes the wire is repeated, once per copy, or fans
+    // Between stacked boxes the wire is repeated, one time per copy, or fans
     // into a stack (box-stack.js).
     if (typeof shown !== 'object') for (const echo of wireEchoes(circuit, paths, stacks, net.fans)) echoSvg(echo, netStyle, opacity);
     // A bus (D[7:0], D<7:0>) carries a slash at each pin on it (bus.js), solid
@@ -1532,7 +1532,7 @@ export function svgString(circuit, opts = {}) {
   }
 
   // A joined supply bar is drawn as one shape (below), so the slabs it covers
-  // are left out: two coincident fills would double their anti-aliased edges.
+  // are left out: two coincident fills can double their anti-aliased edges.
   const bars = supplyBars(circuit).filter((bar) => !bar.refs.some(beatHiddenRef));
   const barred = new Set(bars.flatMap((bar) => bar.refs));
   // Top layer: components and their body/value graphics sit above wires.
@@ -1604,7 +1604,7 @@ export function svgString(circuit, opts = {}) {
   const labelOwners = new Set(labels.map((label) => label.owner).filter(Boolean));
   // Top layer: components, instance labels, free labels, and net labels draw
   // above the middle wires. Component drawOrder only changes stacking within
-  // this layer, so a pushed-back component remains above every wire.
+  // this layer, so a pushed-back component remains above each wire.
   // Labels (drawn upright, never mirrored). Symbols with a dedicated instance
   for (const c of comps) {
     const def = c.def;
@@ -1612,7 +1612,7 @@ export function svgString(circuit, opts = {}) {
     if (def.refPrefix && def.refPos && !def.labelOffset) {
       const p = applyTransform(c.transform, def.refPos.x, def.refPos.y);
       // Uniform component-id font (bold+italic, INSTANCE_FONT) across all symbols,
-      // matching the dedicated instance labels used by transistors (e.g. nmos).
+      // matching the dedicated instance labels used by transistors (for example nmos).
       parts.push(
         `<text x="${fmt(p.x)}" y="${fmt(p.y)}" text-anchor="${def.refPos.anchor || 'middle'}" font-family="${TEXT_FONT_FAMILY}" ${fontAttrs('instance')} stroke="none"${opacity}>${escapeSvg(c.refdes)}</text>`,
       );
@@ -1682,14 +1682,14 @@ export function svgString(circuit, opts = {}) {
  * on those nets. (The marquee and zoom box are the editor's own: drawRubber.)
  * opts.centerGuides {x,y,w,h}: sky-blue dashed centerlines for the combined
  * selection bounds, with small edge ticks and a center marker.
- * opts.wireMode: show all component terminals, colored by net membership.
+ * opts.wireMode: show all component terminals. Each terminal has the color of its net.
  * opts.terminalSnapTarget {x,y}: Alt-held terminal snap target, emphasized
  * with an accent halo and ring.
  * opts.wirePreview {from:{x,y},to:{x,y}}: dashed routed preview line.
  */
 // Editor overlay colors are semantic and theme-aware (style.css tokens):
 // SELECT (the accent teal) = selection, focus, and previews of pending edits;
-// WARN (amber) = needs attention, e.g. an unconnected pin while wiring;
+// WARN (amber) = needs attention, for example an unconnected pin when wiring;
 // DANGER (red) = errors such as cross-net overlaps and focused check issues.
 // Sky-blue center guides are measurement aids and deliberately separate from
 // the accent teal used for selection and pending edits.
@@ -1728,7 +1728,7 @@ const NEUTRAL = 'var(--svg-faint, #7a7d85)';
 const ALIGN = 'var(--align, #c026d3)';
 
 /** Align to: the selection's outline with its pickable points, the matching
- * features of the object under the pointer, and where the set would land. */
+ * features of the object under the pointer, and where the set can land. */
 function alignToolSvg({ outline, source, hover, features, focus, preview, target }, unit) {
   const same = (a, b) => !!a && !!b && a.kind === b.kind && a.name === b.name && a.owner === b.owner;
   const rect = (r, attrs) => `<rect x="${fmt(r.x)}" y="${fmt(r.y)}" width="${fmt(r.w)}" height="${fmt(r.h)}" ${attrs} vector-effect="non-scaling-stroke"/>`;
@@ -1758,7 +1758,7 @@ function alignToolSvg({ outline, source, hover, features, focus, preview, target
 
 export function editorOverlay(circuit, opts = {}) {
   const parts = [];
-  // A framed beat: what its figure shows, padded as an export pads it.
+  // A framed beat: what its figure shows. The padding is that of an export.
   const beatFrame = opts.beatView?.frame;
   if (beatFrame) {
     parts.push(`<rect class="beat-frame" x="${fmt(beatFrame.x - GRID)}" y="${fmt(beatFrame.y - GRID)}" width="${fmt(beatFrame.w + 2 * GRID)}" height="${fmt(beatFrame.h + 2 * GRID)}" fill="none" vector-effect="non-scaling-stroke" pointer-events="none"/>`);
@@ -1784,7 +1784,7 @@ export function editorOverlay(circuit, opts = {}) {
     parts.push(`<rect class="selection-outline" x="${fmt(r.x)}" y="${fmt(r.y)}" width="${fmt(r.w)}" height="${fmt(r.h)}" fill="none" stroke="${SELECT}" stroke-width="1.5" stroke-opacity="0.6" stroke-dasharray="5 4" vector-effect="non-scaling-stroke" pointer-events="none"/>`);
   }
 
-  // Which way a signal-flow part's signals go, while it is hovered or
+  // Which way a signal-flow part's signals go, when it is hovered or
   // selected: an arrow out of each output pin and into each input pin.
   for (const ref of opts.signalDirections || []) {
     const c = circuit.components.get(ref);
@@ -1792,7 +1792,7 @@ export function editorOverlay(circuit, opts = {}) {
   }
 
   // A copied net label on its way to a wire: its name, just above the point
-  // it would attach to, faint until the cursor is on a wire it can name.
+  // it can attach to, faint until the cursor is on a wire it can name.
   if (opts.netLabelPaste) {
     const { text, x, y, onWire } = opts.netLabelPaste;
     parts.push(`<g class="net-label-paste-preview" opacity="${onWire ? 0.8 : 0.35}" pointer-events="none">${labelTextEl(x, y - 16, parseLabelRuns(text), 'middle', 'label', 'var(--accent)')}</g>`);
@@ -1880,7 +1880,7 @@ export function editorOverlay(circuit, opts = {}) {
     const top = v.y;
     const bottom = v.y + v.h;
     const trim = frame.trimCells !== undefined ? Math.round(frame.trimCells * 10) / 10 : 0;
-    const note = frame.fits ? caption : `${caption} · ${trim} cells too wide on each side: text would be ${frame.textPt.toFixed(1)} pt`;
+    const note = frame.fits ? caption : `${caption} · ${trim} cells too wide on each side: the text is then ${frame.textPt.toFixed(1)} pt`;
     const size = Math.max(10, v.w / 110);
     // Too wide: shade what falls outside the column and draw the column's own
     // edges above and below the figure, so the trim is visible at a glance.
@@ -1906,7 +1906,7 @@ export function editorOverlay(circuit, opts = {}) {
   // Placement guides: the spacing and alignment relationships the object being
   // placed or moved already stands in. Sky blue, like the selection
   // centerlines, because both are measurement aids rather than circuit or
-  // selection state. Every measurement is drawn between the two anchors it
+  // selection state. Each measurement is drawn between the two anchors it
   // measures, with a leader from each anchor to the dimension line, so what
   // is being compared is never in doubt; two equal intervals carry the same
   // number side by side. Only the blue anchor/alignment family is rendered.
@@ -1927,7 +1927,7 @@ export function editorOverlay(circuit, opts = {}) {
       const axis = guide.axis;
       const along = axis === 'x' ? 'y' : 'x';
       const pt = (p, a) => (a === 'x' ? p.x : p.y);
-      // One shared dash rhythm for every "not yet real" stroke (a suggestion,
+      // One shared dash rhythm for each "not yet real" stroke (a suggestion,
       // an alignment reference, a target crossing) keeps the state signal to a
       // single visual cue instead of several competing rhythms.
       const SUGGESTION_DASH = '7 5';
@@ -1955,7 +1955,7 @@ export function editorOverlay(circuit, opts = {}) {
         close();
         continue;
       }
-      // One dimension line clear of every anchor and of the moving symbol. A
+      // One dimension line clear of each anchor and of the moving symbol. A
       // guide still being offered is drawn dashed, and its own point stands on
       // the target rather than on the object, so the two intervals stay the
       // ones being labeled. Direct one-peer distances use the opposite lane
@@ -2052,11 +2052,11 @@ export function editorOverlay(circuit, opts = {}) {
   }
 
   // Arrow and line vertices are drag points: solid when the annotation is
-  // selected, hollow while the pointer rests on an unselected one.
-  // A bent one's middle point is its bend, drawn as the bend handle.
+  // selected, hollow when the pointer rests on an unselected one.
+  // A bent one's middle point is its bend. It is drawn as the bend handle.
   const vertexHandles = (label, solid) => label.points.map((p, i) => (label.isBent?.() && i === 1 ? '' : `<circle class="annotation-vertex-handle" cx="${fmt(p.x)}" cy="${fmt(p.y)}" r="${fmt(5 * unit)}" fill="${solid ? SELECT : 'var(--paper, #fff)'}" stroke="${solid ? 'var(--paper, #fff)' : SELECT}" stroke-width="2" vector-effect="non-scaling-stroke" pointer-events="none"/>`)).join('');
   // A selected straight two-point arrow or line, or a bent one, has a
-  // square bend handle at its middle: hollow while straight, solid bent.
+  // square bend handle at its middle: hollow when straight, solid bent.
   const bendHandle = (label) => {
     const p = label.bendHandle?.();
     if (!p) return '';
@@ -2075,7 +2075,7 @@ export function editorOverlay(circuit, opts = {}) {
       const b = label.bbox();
       const a = label.anchorWorld();
       parts.push(`<rect x="${fmt(b.x)}" y="${fmt(b.y)}" width="${fmt(b.w)}" height="${fmt(b.h)}" fill="none" stroke="${SELECT}" stroke-width="2" rx="2"/>`);
-      // Align to draws its own picks; vertex drag points would compete.
+      // Align to draws its own picks; vertex drag points can compete.
       if (label.points && !opts.alignTool) {
         parts.push(vertexHandles(label, true));
         parts.push(bendHandle(label));
@@ -2221,7 +2221,7 @@ export function editorOverlay(circuit, opts = {}) {
   }
 
   // Symmetric placement: the axis a mirrored pair is being placed about. A
-  // construction line, drawn in the measurement sky blue and never geometry.
+  // construction line. It is drawn in the measurement sky blue and is never geometry.
   if (opts.symmetryAxis?.operation && opts.ghost?.def) {
     const { operation, pin } = opts.symmetryAxis;
     const g = opts.ghost;
@@ -2238,7 +2238,7 @@ export function editorOverlay(circuit, opts = {}) {
       `<circle cx="${fmt(pin.x)}" cy="${fmt(pin.y)}" r="4.5" fill="var(--paper, #fff)" stroke="#0ea5e9" stroke-width="2"/>` +
       `</g>`);
     // How far apart the pair is being pulled. Two equal intervals either side
-    // of the axis, dimensioned like a spacing guide, because the number that
+    // of the axis. It has dimensions like a spacing guide, because the number that
     // decides a differential pair's pitch is the one the gesture is setting.
     // It sits on the far side of the symbol from the placement guides, which
     // measure off the top/left edge, so the two readouts never collide.
@@ -2273,7 +2273,7 @@ export function editorOverlay(circuit, opts = {}) {
   }
 
   // Placement ghost: a faded preview of the component (or label) that will be
-  // placed at the snapped cursor once the user clicks or presses Enter. A
+  // placed at the snapped cursor after the user clicks or presses Enter. A
   // symmetric placement previews its mirrored twin the same way.
   for (const g of [opts.ghost, opts.ghostTwin].filter(Boolean)) {
     if (g.label) {

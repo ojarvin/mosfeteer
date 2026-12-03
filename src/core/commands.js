@@ -51,15 +51,15 @@ import { checkpointHistory, historyEntries, historyEntryState, historyText, pinH
 import { numberText, siText } from './number-text.js';
 
 /** Materialize a net's route with the pin-escaped outside bends: two-terminal
-  *  nets route via smartRoute; larger nets get the balanced T-junction; nets
- *  with mid-wire junctions are walked through every anchor in order.
+  *  nets route through smartRoute; larger nets get the balanced T-junction; nets
+ *  with mid-wire junctions are walked through each anchor in order.
  *  Delegates to the model's fresh-layout path so 3+ terminal nets get the
  *  multi-branch T-junction geometry (steinerBranches), not a single polyline. */
 function routeNet(circuit, net) {
   if (circuit.rerouteNet(net, 'refresh') === false) throw new Error('unable to route wire safely');
 }
 
-/** Reroute every net touching `refs` (part-moves.js rerouteTouchedNets),
+/** Reroute each net touching `refs` (part-moves.js rerouteTouchedNets),
  *  refusing the edit when one cannot follow. */
 function rerouteNetsFor(circuit, refs, moved, options = {}) {
   if (rerouteTouchedNets(circuit, refs, moved, options) !== null) throw new Error('unable to route wire safely');
@@ -228,10 +228,10 @@ const ISSUE_HINTS = {
   'component-overlap': 'Move one component at least one grid cell clear of the other component body.',
   'label-component-overlap': 'Move the label into open space; keep its anchor attached if it is an electrical net label.',
   'label-overlap': 'Separate the labels or adjust their alignment so their text does not overlap.',
-  'wire-through-body': 'Reroute the net around the component body; only a shared MOS gate bus may use the documented exception.',
+  'wire-through-body': 'Reroute the net around the component body; only a shared MOS gate bus can use the documented exception.',
   'managed-diagonal': 'Redraw this net with F3 set to orthogonal; keep diagonal geometry for deliberately drawn diagonals.',
   'grid-violation': `Move or edit the object onto the ${GRID}-unit grid.`,
-  'cross-net-overlap': 'Choose one physical net and move the other collinear span; crossings may cross transversely but must not overlap.',
+  'cross-net-overlap': 'Choose one physical net and move the other collinear span; crossings can cross transversely but must not overlap.',
   'malformed-net-label': 'Retarget the label to a drawable point on a named physical net, or convert it to a free annotation.',
 };
 
@@ -429,7 +429,7 @@ export function evaluate(circuit) {
   }
   // `Net.paths()` normalizes managed geometry for rendering.  Evaluation must
   // also inspect explicitly stored paths as-is, otherwise malformed persisted
-  // managed geometry (notably a diagonal route) would be silently repaired and
+  // managed geometry (notably a diagonal route) is silently repaired and
   // reported as clean.
   const evaluationPaths = (net) => {
     if (net.branches?.length) return net.branches;
@@ -453,7 +453,7 @@ export function evaluate(circuit) {
     return passages.length >= 2 ? passages : [];
   };
   // Wires running through the strict interior of a component's bounding box.
-  // A shared MOS gate bus is the intentional exception: it may enter the body
+  // A shared MOS gate bus is the intentional exception: it can enter the body
   // on a gate axis when at least two MOS gates belong to that same physical net.
   const boxViolations = [];
   const diagonalViolations = [];
@@ -605,7 +605,7 @@ export function commandHelp() {
     '  rail REF.TERM ground|supply|vcm - Connect a ground, a supply, or VCM one cell from a pin that is not connected.',
     '  box ID... [--text TEXT] [--shape circle] - Draw a dashed box one cell around parts, nets, and labels. --shape circle draws a circle.',
     '  stubs <refdes> ...             - Add a wire stub with a label (net1, net2, ...) to each terminal that is not connected.',
-    '                                   The command skips a stub that would make a short circuit.',
+    '                                   The command skips a stub that makes a short circuit.',
     '  find TEXT [--case] [--regex]   - List the labels, block captions, and net names that contain TEXT.',
     '                                   Without markup, TEXT also finds text with markup (M1 finds M_{1}). --regex matches the text as written.',
     '  replace FIND WITH [--case] [--regex] - Replace FIND in all of these texts, with the correct rename for each item.',
@@ -687,7 +687,7 @@ export function commandHelp() {
     '                                   --clock sets the clock input if the drawing does not show it (a gated clock).',
     '                                   --annotate writes the table and the equations on the drawing.',
     '  analyze switched-cap --input NET --output NET [--readout PHASE] [--sampling period|slot] [--noise ktc] [--annotate]',
-    '                                 - Show H(z) from the phases of the timing diagram, read at the end of PHASE.',
+    '                                 - Show H(z) from the phases of the timing diagram. The output is read at the end of PHASE.',
     '                                   --noise ktc adds the kT/C noise. --annotate writes the equation table on the drawing.',
     '  synthesize logic IN ... OUT=VALUES ... [--style S] [--gates G,...] [--max-inputs 2|3] [--at X Y] [--print] [--annotate]',
     '                                 - Make gates from a truth table. Write the inputs by name (A B), or as a bus (D[3:0], one port for each bit).',
@@ -905,7 +905,7 @@ function dispatch(circuit, cmd, pos, flags, io) {
   if (cmd === 'synthesize' || cmd === 'synthesise' || cmd === 'synth') {
     if (pos[0] !== 'logic' || pos.length < 3) throw new Error(SYNTHESIZE_USAGE);
     // Inputs are the names, outputs NAME=VALUES; a bus output (Q[1:0])
-    // takes a value string per bit, separated by commas.
+    // takes a value string per bit, with commas between them.
     const words = pos.slice(1);
     const inputs = signalNames(words.filter((word) => !word.includes('=')).join(' '));
     const outputs = words.filter((word) => word.includes('=')).flatMap((entry) => {
@@ -913,7 +913,7 @@ function dispatch(circuit, cmd, pos, flags, io) {
       const bits = signalNames(name);
       const strings = values.split(',');
       if (!name || !bits.length) throw new Error(`${entry}: an output is NAME=VALUES (one of 0, 1, Z, - per row)\n${SYNTHESIZE_USAGE}`);
-      if (strings.length !== bits.length) throw new Error(`${entry}: ${bits.length} bits take ${bits.length} value strings, separated by commas`);
+      if (strings.length !== bits.length) throw new Error(`${entry}: ${bits.length} bits take ${bits.length} value strings. Put a comma between two strings`);
       return bits.map((bit, i) => ({ name: bit, values: strings[i] }));
     });
     if (!outputs.length) throw new Error(`no output: an output is NAME=VALUES (one of 0, 1, Z, - per row)\n${SYNTHESIZE_USAGE}`);
@@ -1062,7 +1062,7 @@ function dispatch(circuit, cmd, pos, flags, io) {
       y,
       rotation: flags.rot ? Number(flags.rot[0]) : 0,
       // Omit the mirror flags when not given so the symbol's own defaults apply
-      // (e.g. output ports default to mirrorX, pmos to mirrorY).
+      // (for example output ports default to mirrorX, pmos to mirrorY).
       mirrorX: flags.mirrorX ? true : undefined,
       mirrorY: flags.mirrorY ? true : undefined,
       value: flags.value ? flags.value[0] : undefined,
@@ -1136,7 +1136,7 @@ function dispatch(circuit, cmd, pos, flags, io) {
   }
   if (cmd === 'value' || cmd === 'setvalue') {
     const c = circuit.getComponent(pos[0]);
-    // A transfer function's definition may span words: tf([1], [1 2 1]).
+    // A transfer function's definition can span words: tf([1], [1 2 1]).
     const v = isTransferFunction(c) ? pos.slice(1).join(' ') : pos[1];
     const mode = flags.label?.[0];
     if (mode !== undefined) {
@@ -1159,7 +1159,7 @@ function dispatch(circuit, cmd, pos, flags, io) {
   }
   if (cmd === 'drawing-only') {
     if (!pos[0] || (pos[1] && !['on', 'off'].includes(pos[1]))) throw new Error('usage: drawing-only <refdes>[,refdes...] [on|off]');
-    // Every part is found before any is changed.
+    // Each part is found before any is changed.
     const parts = pos[0].split(',').filter(Boolean).map((ref) => circuit.getComponent(ref));
     const state = (c) => `${c.refdes} is ${c.drawingOnly ? 'drawing only' : 'analyzed'}`;
     if (!pos[1]) return result(parts.map(state).join('\n'), parts.map((c) => ({ refdes: c.refdes, drawingOnly: c.drawingOnly })));
@@ -1184,7 +1184,7 @@ function dispatch(circuit, cmd, pos, flags, io) {
   }
   if (cmd === 'size') {
     if (!pos[0]) throw new Error('usage: size <refdes>[,refdes...] [W/L] [xM] [replace|beside|hide] ; size <refdes> off');
-    // Every part is checked, and the size read, before any is changed.
+    // Each part is checked, and the size read, before any is changed.
     const parts = pos[0].split(',').filter(Boolean).map((ref) => circuit.getComponent(ref));
     const words = pos.slice(1);
     const mode = String(words.at(-1) || '').toLowerCase();
@@ -1229,7 +1229,7 @@ function dispatch(circuit, cmd, pos, flags, io) {
   if (cmd === 'supplybar') {
     const mode = String(pos[0] || '').toLowerCase();
     if (!['on', 'off'].includes(mode) || pos.length < 2) throw new Error('usage: supplybar on|off <refdes> [refdes...]');
-    // Validate every name first so a bad one leaves the circuit untouched.
+    // Validate each name first so a bad one leaves the circuit untouched.
     const refs = pos.slice(1).map((ref) => circuit.getComponent(ref));
     const other = refs.find((c) => c.type !== 'supply');
     if (other) throw new Error(`component ${other.refdes} is not a supply. Only supply bars can join.`);
@@ -1240,7 +1240,7 @@ function dispatch(circuit, cmd, pos, flags, io) {
   if (cmd === 'rename') {
     const c = circuit.getComponent(pos[0]);
     const newName = pos[1];
-    if (!newName || pos.length > 2) throw new Error('usage: rename REFDES NEW (NEW may carry markup: I_{BIAS})');
+    if (!newName || pos.length > 2) throw new Error('usage: rename REFDES NEW (NEW can carry markup: I_{BIAS})');
     // A name with markup is the label; its plain form the refdes.
     const renamed = circuit.renameComponent(c.refdes, newName, hasNameMarkup(newName) ? { displayLabel: newName } : {});
     const label = circuit.labelOf(renamed.refdes)?.text;
@@ -1268,7 +1268,7 @@ function dispatch(circuit, cmd, pos, flags, io) {
     }) : [];
     if (!Number.isFinite(at.x) || !Number.isFinite(at.y)) throw new Error(usage);
     const net = circuit.wireTo(pos[0], at, via);
-    if (!net) throw new Error(`could not draw a wire from ${pos[0]} to (${snap(at.x)},${snap(at.y)}): nothing to join there, or no legal route`);
+    if (!net) throw new Error(`cannot draw a wire from ${pos[0]} to (${snap(at.x)},${snap(at.y)}): nothing to join there, or no legal route`);
     if (flags.name && flags.name[0]) circuit.renameNet(net, flags.name[0]);
     const terms = net.terminals.map((t) => termInfo(circuit, t.comp, t.term));
     return result(`net ${net.id}${net.name ? ` "${net.name}"` : ''}: ${terms.join('  ')}; len=${net.length()}`, { netId: net.id, name: net.name, terminals: net.terminals.map((t) => ({ ...t })), length: net.length() }, true);
@@ -1464,7 +1464,7 @@ function dispatch(circuit, cmd, pos, flags, io) {
     if (!pos.length) throw new Error('usage: stubs <refdes> ...');
     const { stubs, skipped } = addTerminalStubs(circuit, pos);
     const added = stubs.map((stub) => `${stub.ref} ${stub.name}`).join(', ');
-    const message = `${stubs.length} stub${stubs.length === 1 ? '' : 's'}${added ? `: ${added}` : ''}${skipped.length ? `; skipped (would short) ${skipped.join(', ')}` : ''}`;
+    const message = `${stubs.length} stub${stubs.length === 1 ? '' : 's'}${added ? `: ${added}` : ''}${skipped.length ? `; skipped (short circuit) ${skipped.join(', ')}` : ''}`;
     return result(message, { stubs, skipped }, stubs.length > 0);
   }
   if (cmd === 'renumber') {
@@ -1576,7 +1576,7 @@ function dispatch(circuit, cmd, pos, flags, io) {
     const clearText = flags.clear ? String(flags.clear[0]).split(',').map((kind) => kind.trim()).filter(Boolean) : [];
     for (const kind of clearText) if (!['arrows', 'marks', 'spans', 'breaks', 'all'].includes(kind)) throw new Error(`--clear takes arrows, marks, spans, breaks or all, not "${kind}"`);
     const cleared = (kind) => clearText.includes(kind) || clearText.includes('all');
-    // A break: N (slot N, through every row) or N:rows (through each row).
+    // A break: N (slot N, through each row) or N:rows (through each row).
     const cut = (text) => {
       const [slotText, how, ...rest] = text.split(':').map((part) => part.trim());
       const slotNumber = Number(slotText);
@@ -1618,7 +1618,7 @@ function dispatch(circuit, cmd, pos, flags, io) {
     for (const item of flags.word ? String(flags.word[0]).split(';').map((text) => text.trim()).filter(Boolean) : []) {
       const equals = item.indexOf('=');
       const colon = item.lastIndexOf(':', equals);
-      if (equals <= 0 || colon <= 0 || equals - colon !== 2) throw new Error(`--word takes ROW:VALUE=TEXT, parted by ;, not "${item}"`);
+      if (equals <= 0 || colon <= 0 || equals - colon !== 2) throw new Error(`--word takes ROW:VALUE=TEXT, with ; between two words, not "${item}"`);
       const row = item.slice(0, colon);
       words[row] = { ...(words[row] || {}), [item[colon + 1]]: item.slice(equals + 1).trim() };
     }
@@ -1706,12 +1706,12 @@ const SET_OPTIONS = Object.fromEntries(Object.keys(ANALYSIS_OPTION_DEFAULTS)
 /**
  * `analyze equations OUTPUT --input NET`: the small-signal analysis as the
  * analysis window derives it (analysis/derive.js), from the window's
- * defaults and these flags; every row it shows. --annotate writes its table
+ * defaults and these flags; each row it shows. --annotate writes its table
  * on the drawing and keeps the form with the design, so the window opens
  * on the same analysis.
  */
 /** The analysis window's form from a command's OUTPUT and flags: the
- *  window's defaults, changed by the flags. */
+ *  window's defaults. The flags change them. */
 function smallSignalForm(pos, flags, usage) {
   const output = pos[0];
   const input = flags.input?.[0];
@@ -1759,7 +1759,7 @@ function smallSignalEquationsCommand(circuit, pos, flags, result) {
   if (flags.annotate) {
     const excluded = new Set(list(flags.exclude));
     const table = smallSignalTable(report, { excluded });
-    if (!table) throw new Error('nothing to annotate: every row is excluded');
+    if (!table) throw new Error('nothing to annotate: all rows are excluded');
     lines.push(...annotateTables(circuit, [table]));
     // The form as the window keeps it, by net id, so the window opens on
     // this analysis and annotating from it again rewrites the same table.
@@ -1822,7 +1822,7 @@ function bodeCommand(circuit, pos, flags, result) {
   const sketch = bodeSketchOf(circuit, { report, key }, bodeRatios(circuit));
   if (!sketch) {
     const why = (NUMERIC_KEYS.has(key) ? report.numericModel?.error : report.reports?.[key]?.error) || report.error;
-    throw new Error(why ? `no Bode plot of ${BODE_QUANTITIES[key].name.toLowerCase()}: ${why}` : `${BODE_QUANTITIES[key].name} has nothing to plot: zero, or the same at every frequency`);
+    throw new Error(why ? `no Bode plot of ${BODE_QUANTITIES[key].name.toLowerCase()}: ${why}` : `${BODE_QUANTITIES[key].name} has nothing to plot: zero, or the same at all frequencies`);
   }
   const trace = { label: bodeTraceLabel(report, key), color: TRACE_COLORS[0] };
   // What one unit of g and of C stand for: the plot then reads in hertz.
@@ -1846,8 +1846,8 @@ function bodeCommand(circuit, pos, flags, result) {
   const frequency = (w) => (gOverC ? `f = ${siText((w * gOverC) / (2 * Math.PI), 'Hz', { space: '' })}` : `ω = ${numberText(w)}`);
   const quantities = flags.magnitude && !flags.phase ? ['magnitude'] : flags.phase && !flags.magnitude ? ['phase'] : ['magnitude', 'phase'];
   const lines = [
-    ...(valuesSet ? [`set ${valuesSet} value${valuesSet === 1 ? '' : 's'} (saved with the design, as the window's sliders)`] : []),
-    ...(unitsSet ? ['set the units (saved with the design, as the window\'s Values)'] : []),
+    ...(valuesSet ? [`set ${valuesSet} value${valuesSet === 1 ? '' : 's'} (the design keeps them, as it keeps the window's sliders)`] : []),
+    ...(unitsSet ? ['set the units (the design keeps them, as it keeps the window\'s Values)'] : []),
     `${BODE_QUANTITIES[key].name}: ${trace.label}, at the Values (${gOverC ? `g = ${flagG ? flags['unit-g'][0] : siResult(unitG) || unitG}S, C = ${flagC ? flags['unit-c'][0] : siResult(unitC) || unitC}F` : 'ω in g/C'})`,
     ...sketch.corners.map((corner) => `  ${corner.kind} at ${frequency(corner.w)}${corner.tex ? `: ${corner.tex}` : ''}`),
   ];
@@ -1908,7 +1908,7 @@ function switchedCapCommand(circuit, pos, flags, result) {
     noise: !!noise,
   });
   if (!report.ok) throw new Error(report.error);
-  const lines = [report.equation, `read at the end of ${plainTexText(report.states[report.readout].name.replace(/^\$+|\$+$/g, ''))}`];
+  const lines = [report.equation, `the output is read at the end of ${plainTexText(report.states[report.readout].name.replace(/^\$+|\$+$/g, ''))}`];
   if (report.noise?.ok) lines.push(`kT/C noise: v_{n,in}^2/kT = ${transferTex(report.noise.total.input, 'z', { symbolicLead: true })}`);
   else if (report.noise && !report.noise.ok) lines.push(`kT/C noise: ${report.noise.error}`);
   const annotated = flags.annotate ? annotateTables(circuit, [switchedCapTable(report)]) : [];
@@ -2140,7 +2140,7 @@ function annotationCommand(circuit, pos, result, flags = {}, io) {
     const state = pos[2];
     if (!box?.plot || !['on', 'off'].includes(state)) throw new Error('usage: annotation plotcolors PLOT on|off');
     circuit.setPlotTraceColors(box, state === 'on');
-    return result(state === 'on' ? `${box.id}: traces in their colors` : `${box.id}: traces in black, told apart by dash`, box.toJSON(), true);
+    return result(state === 'on' ? `${box.id}: traces in their colors` : `${box.id}: traces in black, each with its own dash`, box.toJSON(), true);
   }
   if (op === 'dataplot') {
     const file = pos[1];
@@ -2496,7 +2496,7 @@ function netCommand(circuit, pos, result, flags = {}) {
     // The straight run through X Y, slid sideways to TO (a y for a
     // horizontal run, an x for a vertical one), as a segment drag does.
     const [x, y, to] = pos.slice(2).map(Number);
-    if (pos.length !== 5 || ![x, y, to].every(Number.isFinite)) throw new Error('usage: net <id> segment-move X Y TO (the run through X Y, moved to the line TO)');
+    if (pos.length !== 5 || ![x, y, to].every(Number.isFinite)) throw new Error('usage: net <id> segment-move X Y TO (moves the run through X Y to the line TO)');
     const moved = moveWireSegment(circuit, net, { x, y }, to, { evaluate });
     const short = moved.to !== snap(to) ? ` (as far as it goes toward ${snap(to)}: a neighboring run or pin stops it)` : '';
     return result(`moved the ${moved.orient === 'h' ? 'horizontal' : 'vertical'} run of ${net.id} from ${moved.orient === 'h' ? 'y' : 'x'}=${moved.from} to ${moved.to}${short}`, { net: net.id, ...moved }, true);

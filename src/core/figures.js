@@ -2,7 +2,7 @@
  * Figures: what the tools put on the drawing -- an analysis's plots, its
  * equations as a table, the kT/C noise table, the small-signal model, the
  * timing diagram, the parts table. Each is one object however many labels
- * and parts draw it, known by its identity (`figure`, saved on every
+ * and parts draw it. Its identity is `figure` (saved on each
  * member): { id, kind, source, key }. `kind` is what it is, `source` the
  * tool that made it (small-signal, signal-flow, switched-cap, sizing,
  * timing), and `key` what tells two of one tool's apart (a plot's quantity).
@@ -11,7 +11,7 @@
  * one (chooseFigure): the selected one of that identity, else the only one,
  * else a new one. A new one is packed with the figures packing placed
  * before (placeFigure): the layout of them all whose drawing is smallest,
- * clear of the circuit and of every figure, tables and equations by
+ * clear of the circuit and of each figure, tables and equations by
  * preference right of the circuit, the timing diagram, plots and models
  * under it. A figure moved by hand stays where it was put; an updated one
  * keeps its place. Figures drawn before they
@@ -27,7 +27,7 @@ export const FIGURE_KINDS = Object.freeze(['plot', 'equations', 'coefficients', 
  *  ruled under a heading. */
 const TABLE_STYLES = { equations: 'equations', coefficients: 'ruled', noise: 'ruled', table: 'ruled' };
 
-/** Where each kind would rather go: right of the circuit, or under it. */
+/** Where each kind can rather go: right of the circuit, or under it. */
 const ZONES = { table: 'right', equations: 'right', coefficients: 'right', noise: 'right', timing: 'below', plot: 'below', model: 'below' };
 
 /** In a zone, figures go in this order (arrangeFigures). */
@@ -79,7 +79,7 @@ export function plotKey(plot) {
 }
 
 /**
- * Every figure on the drawing: [{ id, kind, source, key, labels: [label],
+ * Each figure on the drawing: [{ id, kind, source, key, labels: [label],
  * components: [component] }]. A label belonging to another (a plot's
  * legend, `parent`) is in its figure.
  */
@@ -192,7 +192,7 @@ function standOf(circuit, figure) {
 }
 
 /** Whether packing placed a figure where it is: moved by hand, it stays.
- *  A table's corner is measured, so it may differ by a fraction of a unit
+ *  A table's corner is measured, so it can differ by a fraction of a unit
  *  from one browser to the next; a hand moves it whole cells. */
 export function packed(circuit, figure) {
   const at = figure.placed;
@@ -230,7 +230,7 @@ function anchorFor(kind, base, w, rects = []) {
  * The best spot for one figure among `rects` (figures already placed) and
  * the circuit `core`: clear of the circuit by CLEARANCE and of each figure
  * by GAP, never left of or above the circuit; of the kind's own place and
- * every edge of what is there, the cheapest (layoutCost).
+ * each edge of what is there, the cheapest (layoutCost).
  */
 function bestSpot(core, rects, kind, size) {
   const w = Math.max(GRID, size.w || 0);
@@ -265,12 +265,12 @@ function bestSpot(core, rects, kind, size) {
   return best || { x: anchor.x, y: before ? ceilGrid(before.y + before.h) + GAP : anchor.y, w, h };
 }
 
-/** The longest a drawing may be for its width (or height) before its
+/** The longest a drawing can be for its width (or height) before its
  *  shape costs as much as its size: a page, a screen. */
 const MAX_ASPECT = 3;
 
 /**
- * What a layout costs: the drawing's area, scaled by its aspect ratio past
+ * What a layout costs: the drawing's area. Its aspect ratio scales the area past
  * MAX_ASPECT (a 9:1 strip counts three times its area), and a little more
  * for each figure away from its kind's own place
  * (anchorFor) -- a sixth more for one a circuit's size away -- so each
@@ -281,7 +281,7 @@ function layoutCost(box, distance, base) {
   return box.w * box.h * Math.max(1, aspect / MAX_ASPECT) * (1 + (0.15 * distance) / Math.max(4 * GRID, base.w + base.h));
 }
 
-/** The orders to try packing `items` in: every one for a few, else some
+/** The orders to try packing `items` in: each one for a few, else some
  *  that tend to pack well (the kinds' own order, largest first, tallest,
  *  widest). */
 function packingOrders(items) {
@@ -309,7 +309,7 @@ function packingOrders(items) {
  * never leaves the next nowhere good to go. The figures packing moves are
  * moved here; returns the new one's top-left corner (or null without one).
  * `except` names a figure to leave out (the new one, drawn already);
- * `all` packs every figure, those moved by hand too (Arrange).
+ * `all` packs each figure, those moved by hand too (Arrange).
  */
 export function placeFigure(circuit, kind = null, { size = { w: 0, h: 0 }, except = null, all = false } = {}) {
   const figures = listFigures(circuit).filter((figure) => figure.id !== except);
@@ -359,7 +359,7 @@ export function removeFigure(circuit, figure) {
   for (const label of figure.labels) if (circuit.labels.has(label.id)) circuit.removeLabel(label.id);
 }
 
-/** Move a figure's every member by (dx, dy), to the nearest whole cells:
+/** Move a figure's each member by (dx, dy), to the nearest whole cells:
  *  labels, parts, and the wires between its parts alone. */
 export function moveFigure(circuit, figure, dx, dy) {
   // Whole cells: parts and anchors stay on the grid, whatever the ink.
@@ -392,7 +392,7 @@ export function moveFigure(circuit, figure, dx, dy) {
 }
 
 /**
- * Every figure packed again as if placed now -- those moved by hand too --
+ * Each figure packed again as if placed now -- those moved by hand too --
  * as one: the layout of them all whose drawing is smallest (placeFigure).
  * Returns how many moved.
  */

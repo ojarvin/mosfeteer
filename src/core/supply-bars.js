@@ -1,11 +1,11 @@
 import { transformRect } from './geometry.js';
 import { canonicalNetName, referenceMarkerInfo, referenceMarkerName } from './model.js';
 
-// Joined supply bars. Supplies that share one bar line may draw their
+// Joined supply bars. Supplies that share one bar line can draw their
 // horizontal slabs as one continuous bar. The bar is purely visual: the
 // markers are already one rail by name, so it adds no connectivity, and it is
 // never drawn between supplies of different names, across another part, or
-// across a wire, where it would read as a connection that does not exist.
+// across a wire, where it can read as a connection that does not exist.
 
 const EPS = 1e-6;
 
@@ -36,7 +36,7 @@ function slabOf(component) {
   return { component, rect, axis, line };
 }
 
-/** Every supply sharing a bar line with any other supply, ordered along it. */
+/** Each supply sharing a bar line with any other supply, ordered along it. */
 function barLines(circuit) {
   const lines = new Map();
   for (const component of circuit.components.values()) {
@@ -117,7 +117,7 @@ export function supplyBars(circuit) {
   }));
 }
 
-/** Owned labels that a joined bar keeps out of sight. Every supply on a bar
+/** Owned labels that a joined bar keeps out of sight. Each supply on a bar
  *  carries the rail name in its own label, so electrical naming never depends
  *  on the drawing; the bar shows one of them (its first labeled supply's)
  *  and hides the rest. Splitting the bar shows them all again. */

@@ -71,7 +71,7 @@ function fitToolbar() {
     });
   });
   toolbarEl.dataset.compact = toolbarStageTokens(stage);
-  // The menus hanging from the bar may have moved with its buttons.
+  // The menus hanging from the bar can have moved with its buttons.
   toolbarEl.dispatchEvent(new Event('toolbarfit'));
 }
 
@@ -119,7 +119,7 @@ const TOOLBAR_IDS = {
 };
 
 /** Elements matched by `selectors`, cached: the toolbars are static markup and
- * every repaint syncs them, so re-query only once a cached node was removed. */
+ * each repaint syncs them, so re-query only one time a cached node was removed. */
 const staticElementCache = new Map();
 
 function staticElements(key, selectors) {
@@ -292,7 +292,7 @@ export function syncInteractionUI() {
     }
   }
   for (const kind of ['orthogonal', 'diagonal']) {
-    // Like the annotation strip, a shape reads as pressed only while it is the
+    // Like the annotation strip, a shape reads as pressed only when it is the
     // tool in use.
     const active = editor.routeMode === kind && state.toolbar === 'wire';
     for (const el of routeModeElements(kind)) {
@@ -307,7 +307,7 @@ export function syncInteractionUI() {
     if (select?.tagName === 'SELECT') select.value = editor.routeMode;
   }
   // Toggle only real changes: rewriting the canvas class invalidates style
-  // for the whole drawing, and this runs on every repaint.
+  // for the whole drawing, and this runs on each repaint.
   for (const name of ['mode-normal', 'mode-place', 'mode-insert', 'mode-wire', 'mode-move', 'mode-detached-move', 'mode-copy', 'mode-delete', 'mode-net-label', 'mode-highlight', 'mode-sketch', 'mode-annotation']) {
     canvasEl.classList.toggle(name, name === state.canvasClass);
   }
@@ -359,7 +359,7 @@ function setRouteMode(next, announce = true) {
   editor.routeMode = wanted;
   if (editor.wire) {
     // Route choice is latched on the persistent wire command.  Changing F3 or
-    // the selector while a draft is active therefore changes the exact model
+    // the selector when a draft is active therefore changes the exact model
     // options that the next commit will use, rather than merely changing the
     // status text or a preview.
     editor.wire.routeStyle = wanted;
@@ -453,7 +453,7 @@ function bindInteractionControls() {
     el.dataset.routeBound = 'true';
     el.addEventListener('click', (ev) => { ev.preventDefault(); toggleRouteMode(); });
   }
-  // Normalize every route control after reading the initial choice so the
+  // Normalize each route control after reading the initial choice so the
   // selector, radio/button affordances, and the persistent draft state start
   // from one value.
   setRouteMode(editor.routeMode, false);
@@ -496,7 +496,7 @@ function syncScrollSchemeButton() {
 
 const THEME_KEY = 'mosfeteer:theme';
 
-// The system's light or dark, followed while no theme is chosen here.
+// The system's light or dark, followed when no theme is chosen here.
 const systemDark = typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-color-scheme: dark)') : null;
 
 function followsSystem() {
@@ -566,7 +566,7 @@ export function setGrid(on) {
 }
 
 // Crosshair visibility is independent from pointer presence: the pointer
-// leaving the canvas hides it, while this toggle controls whether it may
+// leaving the canvas hides it, and this toggle controls whether it can
 // render when the pointer is inside.
 export function setCrosshair(on, announce = true) {
   editor.crosshairVisible = !!on;
@@ -709,7 +709,7 @@ export function installToolbarUi() {
   bindInteractionControls();
 
   // A pointer click on a rail tool hands the keyboard back to the canvas, so
-  // Escape and the tool keys work at once. (A focused button swallows canvas
+  // Escape and the tool keys work immediately. (A focused button swallows canvas
   // keys; keyboard activation keeps focus on the rail for further tabbing.)
   for (const rail of document.querySelectorAll('.mode-toolbar, .rail-flyout')) {
     rail.addEventListener('click', (ev) => {
@@ -793,7 +793,7 @@ export function installToolbarUi() {
   });
   hardwareAccelerationButton?.setAttribute('aria-checked', String(hardwareAcceleration()));
 
-  // The theme chosen here, kept across reloads; with none, the system's,
+  // The theme chosen here. It stays across reloads; with none, the system's,
   // followed as it changes.
   try {
     const saved = localStorage.getItem(THEME_KEY);

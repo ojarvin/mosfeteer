@@ -309,7 +309,7 @@ function uniqueName(base, primitives) {
 }
 
 /**
- * Create the two compatible RHS excitations used by every port query, plus
+ * Create the two compatible RHS excitations used by each port query, plus
  * one column per noise generator (`noise.js`). A noise column zeroes both
  * port sources: the input is shorted to AC ground and the output left open.
  */
@@ -358,7 +358,7 @@ function solutionValue(solution, variable, column) {
 }
 
 /**
- * The transfer functions a request may ask for, in report order. `Av` is
+ * The transfer functions a request can ask for, in report order. `Av` is
  * always solved (stage factoring and its proofs build on it); the other three
  * follow from the same two columns, which are the port's hybrid (g) parameters
  * with both port currents flowing into the circuit:
@@ -446,7 +446,7 @@ function queryValues(solution, system, context, excitations, ops, requested = ['
 /**
  * The requested noise generators, split by whether they can reach the ports
  * at all. One outside the coupled subgraph contributes nothing, and adding its
- * column would only leave its own node floating.
+ * column can only leave its own node floating.
  */
 function coupledNoiseSources(primitives, coupled, context, options, ops) {
   const request = noiseRequest(options.noise);
@@ -477,8 +477,8 @@ function noiseQueries(solution, context, excitations, uncoupled) {
  * (see `splitAtNode`), the impedance looking into it is provably the
  * parallel combination of each independent branch's own impedance, solved
  * on a much smaller system. `zeroedVoltageSourceNode` treats the other
- * port's zeroed *voltage* source as an AC-ground boundary in every branch;
- * a zeroed *current* source needs no replica since an absent branch already
+ * port's zeroed *voltage* source as an AC-ground boundary in each branch;
+ * a zeroed *current* source needs no replica because an absent branch already
  * behaves as the open circuit it represents. Returns `null` (never throws)
  * whenever the graph isn't separable or any sub-solve fails. Direct shunts
  * are solved alongside the branches; raw exact query values stay unchanged.
@@ -641,7 +641,7 @@ export function buildExactAnalysisPipeline(circuit, options = {}) {
     context, conversion: converted, primitives: exactPrimitives, mnaPrimitives, coupled, diagnostics: coupled.diagnostics,
   });
 
-  // A part with no small-signal model on a node of the solved circuit would
+  // A part with no small-signal model on a node of the solved circuit can
   // be an open circuit there by omission: refuse rather than guess. One on
   // circuitry the ports never reach (logic, a separate block) changes nothing.
   const solvedNodes = new Set(coupled.nodeOrder);

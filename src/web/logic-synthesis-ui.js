@@ -1,6 +1,6 @@
 /**
  * The analysis window's synthesis mode, the reverse of the logic mode: the
- * inputs and outputs named here, each output's value set in every row of
+ * inputs and outputs named here, each output's value set in each row of
  * the truth table (0, 1, Z for not driven, - for either), and each output
  * as a minimized equation, in the style and the gates chosen
  * (core/analysis/logic-synthesis.js). Draw puts the gates of the checked
@@ -241,13 +241,13 @@ function draw() {
     }
   });
   if (error) {
-    logLine(`Could not draw: ${error.message}`, 'error');
+    logLine(`Cannot draw: ${error.message}`, 'error');
     return;
   }
   setSelection(drawing.refs.filter((ref) => editor.circuit.components.get(ref)?.type !== 'solder'));
   render();
   fitView({ animate: true });
-  const joined = { rails: '', inputs: '; the inputs joined by name', names: '; joined by name, the wires found no room' }[drawing.mode];
+  const joined = { rails: '', inputs: '; names join the inputs', names: '; the wires found no room, so names join the nets' }[drawing.mode];
   logLine(`drew ${result.outputs.map((output) => output.name).join(', ')}: ${gateSummary(result)}${joined}`);
 }
 

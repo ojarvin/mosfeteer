@@ -16,8 +16,8 @@ import { editor } from './editor-state.js';
 import { deleteSelection, nearestTerminal, wireSegmentAt, placementJoinPoints, setLabelSelection, setSelection, splicePreviewTarget, syncSelectedWire } from './main.js';
 
 /** A wire end that lands on a pin gets one small ripple at that pin; so does
- *  every pin of a part being placed, moved, or copied that will join a pin or
- *  a free wire end, with a ring that stays while it would. */
+ *  each pin of a part being placed, moved, or copied that will join a pin or
+ *  a free wire end, with a ring that stays when it can. */
 export function syncSnapPulse() {
   if (!editor.snapLayerEl) return;
   const source = editor.wire?.source;
@@ -38,7 +38,7 @@ export function syncSnapPulse() {
     before.has(`${x},${y}`) ? '' : `<circle class="snap-pulse" cx="${x}" cy="${y}" r="10"/>`}`).join('');
 }
 
-/** Every drawn wire path, fixed and managed, for knife hit tests. */
+/** Each drawn wire path, fixed and managed, for knife hit tests. */
 function allWirePaths() {
   return [...editor.circuit.nets.values()].flatMap((net) => net.paths().map((pts, branch) => ({ netId: net.id, branch, pts })));
 }
@@ -95,7 +95,7 @@ export function cutAlong(stroke) {
     return;
   }
   setSelection(refs);
-  // Keeping the parts: a label selection alone would drop them.
+  // Keeping the parts: a label selection alone can drop them.
   setLabelSelection(labelIds, labelIds[0], true);
   editor.selectedNets.clear();
   editor.selectedWires = new Set(wires);

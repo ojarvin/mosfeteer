@@ -95,7 +95,7 @@ let componentContextTarget = null;
 let componentContextSubmenu = null;
 
 export function closeComponentContextMenu() {
-  // A menu that is a pending question (e.g. the solder net-name choice)
+  // A menu that is a pending question (for example the solder net-name choice)
   // treats any close without a pick as a cancellation.
   const dismiss = editor.contextMenuDismiss;
   editor.contextMenuDismiss = null;
@@ -133,7 +133,7 @@ function contextCandidates(target, criterion) {
   return wireCandidates();
 }
 
-/** Every drawn wire segment as a context-menu candidate. */
+/** Each drawn wire segment as a context-menu candidate. */
 function wireCandidates() {
   const candidates = [];
   for (const net of editor.circuit.nets.values()) {
@@ -395,7 +395,7 @@ function appendMuxInputsMenu(menu, target) {
   });
 }
 
-/** Where a size or value label stands, for every part it applies to: the
+/** Where a size or value label stands, for each part it applies to: the
  *  right-clicked part, or all of the selection's parts of its kind. */
 function appendLabelPlacement(submenu, parts, read, write, disabled) {
   const modes = new Set(parts.map(read));
@@ -443,7 +443,7 @@ function appendSizingMenu(menu, target) {
       copyText(formatMosSize(size));
       logLine(`Copied ${refdes}'s size ${formatMosSize(size)}`);
     }, { disabled: !size });
-    // Onto every selected transistor; one without a size takes the copied
+    // Onto each selected transistor; one without a size takes the copied
     // one's label placement too.
     const targets = partsLike(component, (c) => MOS_SIZE_TYPES.has(c.type));
     const pasted = copiedSize;
@@ -475,7 +475,7 @@ function appendValueMenu(menu, target) {
       copyText(copiedValue.value);
       logLine(`Copied ${component.refdes}'s value ${valueText(copiedValue.value, component.type)}`);
     }, { disabled: !valued(component) });
-    // Onto every selected part whose value is in the same unit (Ω, F, ...).
+    // Onto each selected part whose value is in the same unit (Ω, F, ...).
     const pasted = copiedValue;
     const fits = (c) => VALUE_TYPES.has(c.type) && !!pasted && valueUnit(c.type) === valueUnit(pasted.type);
     const targets = partsLike(component, fits);
@@ -512,7 +512,7 @@ function appendSignalFlowPolarityMenu(menu, target) {
   });
 }
 
-/** A dither source's shape, for every selected dither; its amplitude stays. */
+/** A dither source's shape, for each selected dither; its amplitude stays. */
 function appendDitherShapeMenu(menu, target) {
   const component = target.kind === 'component' ? target.value : null;
   if (component?.type !== 'dither') return;
@@ -804,7 +804,7 @@ let contextPoint = null;
  *  (`openMenuAt`'s `above`), or null. */
 let menuAbove = null;
 
-/** Keep the shared menu on screen as it fills: one that would run past the
+/** Keep the shared menu on screen as it fills: one that can run past the
  *  window's bottom opens above its button (`menuAbove`) when that has room,
  *  else moves up; one past the right edge moves left. */
 function fitContextMenu() {
@@ -895,7 +895,7 @@ export function selectContextTarget(target) {
     setLabelSelection([target.value.id]);
   } else if (target.kind === 'wire' && editor.selectedWires?.has(`${target.value.net.id}:${target.value.branch}:${target.value.segment}`)) {
     // A segment of a wire selection keeps it: its menu acts on all of them
-    // (arrowheads on every Shift-selected segment, say).
+    // (arrowheads on each Shift-selected segment, say).
     return;
   } else if (target.kind === 'net' || target.kind === 'wire') {
     const net = contextNet(target);
@@ -922,7 +922,7 @@ function renameFromPanel(listEl, selector, start) {
 }
 
 /** Join a supply's bar with its aligned same-rail neighbors. A selection of
- *  several supplies is the scope; a single supply joins its whole row, since a
+ *  several supplies is the scope; a single supply joins its whole row, because a
  *  bar needs two ends. The join is visual only (see core/supply-bars.js). */
 function appendSupplyBarItem(group, comp) {
   const selectedSupplies = [...editor.multi].filter((ref) => editor.circuit.components.get(ref)?.type === 'supply');
@@ -1041,7 +1041,7 @@ function appendPlotColorsItem(group, box) {
     const next = on < plots.length;
     commit(() => { for (const plot of plots) editor.circuit.setPlotTraceColors(plot, next); });
     const which = plots.length === 1 ? 'the plot\'s' : `${plots.length} plots'`;
-    logLine(next ? `${which} traces in their colors` : `${which} traces in black, told apart by dash`, 'status');
+    logLine(next ? `${which} traces in their colors` : `${which} traces in black, each with its own dash`, 'status');
   }, { active: on === plots.length, mixed: on > 0 && on < plots.length });
 }
 
@@ -1078,7 +1078,7 @@ function appendBoxStackMenu(group, box) {
 }
 
 /** Fan in/out: for each stacked box the wire enters, a short wire into
- *  every copy. */
+ *  each copy. */
 function appendFanItems(group, net) {
   const boxes = fanStacks(editor.circuit, net.paths());
   for (const box of boxes) {
@@ -1145,9 +1145,9 @@ function closeStrayContextSubmenus(button) {
   }
 }
 
-/** The highlight follows the pointer at once, as in a native menu: only
+/** The highlight follows the pointer immediately, as in a native menu: only
  *  the hovered row and the triggers of the submenus it sits in stay lit,
- *  while a submenu being left stays open for the hover delay. */
+ *  when a submenu being left stays open for the hover delay. */
 function relightContextTriggers(button) {
   for (const trigger of componentContextMenuEl.querySelectorAll('button.context-item-open')) {
     if (trigger !== button && !trigger.nextElementSibling?.contains(button)) trigger.classList.remove('context-item-open');
@@ -1166,7 +1166,7 @@ function releaseContextHover() {
 }
 
 /** Up and down step through the menu's items (those of the open submenu
- *  while focus is in it), wrapping; Home and End jump to either end. */
+ *  when focus is in it), wrapping; Home and End jump to either end. */
 function moveMenuFocus(key) {
   const menu = componentContextMenuEl;
   const active = menu.contains(document.activeElement) ? document.activeElement : null;
@@ -1208,7 +1208,7 @@ export function installContextMenu() {
     contextHoverButton = button;
     relightContextTriggers(button);
     // The keyboard's place follows the pointer, as in a native menu: an
-    // item left focused by the arrows would stay lit beside the hovered one.
+    // item left focused by the arrows can stay lit beside the hovered one.
     if (!button.disabled && document.activeElement !== button && componentContextMenuEl.contains(document.activeElement)) {
       button.focus({ preventScroll: true });
     }

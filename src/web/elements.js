@@ -1,5 +1,5 @@
 /**
- * The editor page's fixed elements, looked up once. Every id here is in
+ * The editor page's fixed elements. The module looks them up after. Each id here is in
  * index.html; elements the editor creates at run time are not listed.
  */
 

@@ -47,7 +47,7 @@ export function resolveCopySelection(circuit, { refs = [], labels = [], netIds =
       const all = paths.flatMap((path, branch) => path.slice(1).map((_, i) => ({ branch, segment: i + 1 })));
       const islands = extractWireFragments(paths, all, net.junctions)
         .map((island) => ({ net, ...island, whole: true, netLabels: [] }));
-      // Each net label rides the island it sits on; one off every path, the first.
+      // Each net label rides the island it sits on; one off each path, the first.
       for (const label of circuit.netLabels(net)) {
         const home = islands.find((island) => island.paths.some((path) => pointOnPath(label.anchorWorld(), path))) || islands[0];
         home?.netLabels.push(label);
@@ -78,7 +78,7 @@ export function resolveCopySelection(circuit, { refs = [], labels = [], netIds =
 
 /** What pasting a copied net label named `name` onto `net` does: 'same' adds
  * another label of the net's own name, 'name' gives an unnamed net the name
- * (joining it by name to every net called that), and 'rename' would rename a
+ * (joining it by name to each net called that), and 'rename' can rename a
  * differently named net, which the editor confirms first. */
 export function netLabelPasteKind(net, name) {
   if (!net.name) return 'name';
@@ -87,7 +87,7 @@ export function netLabelPasteKind(net, name) {
 
 /** The vertices of lines and arrows that a selection box (`{ x0, y0, x1,
  *  y1 }`) catches only some of: a Map of label id to the indices inside. A
- *  line with every vertex inside is a whole object for the box instead. */
+ *  line with each vertex inside is a whole object for the box instead. */
 export function partialVertexPicks(labels, box) {
   const picks = new Map();
   for (const label of labels) {
@@ -98,7 +98,7 @@ export function partialVertexPicks(labels, box) {
   return picks;
 }
 
-/** The nets Select all takes: every one with a drawn wire, or joining two
+/** The nets Select all takes: each one with a drawn wire, or joining two
  *  pins that touch with no wire between them. */
 export function selectAllNetIds(model) {
   return [...model.nets.values()]

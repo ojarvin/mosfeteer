@@ -1,7 +1,7 @@
 /**
  * Where a linked design's peek bubble goes beside the drawing: on a ring
  * outside the drawing's extent, at the angle whose connector to its part
- * reads best, framed by a box with the design's name. Pure geometry in drawing units; the editor draws it
+ * reads best. A box with the design's name frames it. Pure geometry in drawing units; the editor draws it
  * (web/hierarchy.js). Bubbles never enter the document or an export.
  */
 
@@ -33,7 +33,7 @@ const overlaps = (a, b, gap) => a.x < b.x + b.w + gap && b.x < a.x + a.w + gap &
  * crossing as little of the drawing as they can (`obstacles`: parts' and
  * labels' `rects`, wire `segments`; running along a wire is worst). It never
  * overlaps another bubble, and `previous` (id -> angle) keeps a bubble where
- * it was while that spot is about as good.
+ * it was when that spot is about as good.
  */
 export function layoutBubbles(drawing, requests, {
   gap = BUBBLE_GAP, pad = BUBBLE_PAD, caption = BUBBLE_CAPTION,

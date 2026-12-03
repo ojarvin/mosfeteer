@@ -157,12 +157,12 @@ export function renderStatus() {
   setHidden(statusSelectionEl, !fields.selection);
   setText(statusCursorEl, fields.cursor);
   // render() measured the pane before writing the DOM; measuring again here
-  // would force a synchronous layout on every frame.
+  // can force a synchronous layout on each frame.
   setText(statusZoomEl, `${zoomPercent(editor.view, (editor.viewPane || paneSize())?.w, printPxPerUnit(editor.pageGuide))}%`);
 }
 
-/** The footer's key strip: the few keys that matter now, while no mode hint
- *  has the space. Kept out of the live status region, which it would flood. */
+/** The footer's key strip: the few keys that matter now, when no mode hint
+ *  has the space. Kept out of the live status region, which it can flood. */
 function renderKeyHints(show) {
   if (!statusKeysEl) return;
   const busy = editor.mode !== 'normal' || editor.wire || editor.labelMode

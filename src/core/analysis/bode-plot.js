@@ -4,7 +4,7 @@
  * response plot the Plots window shows and an annotation draws. The window
  * (web/bode-ui.js) and `analyze bode` both build their plots here.
  *
- * Every g_m starts at one unit g, every r_o and resistor at g_m r_o units,
+ * Each g_m starts at one unit g, each r_o and resistor at g_m r_o units,
  * capacitors at one unit C (loads on the output at ten); a value scales any
  * of them. A_v, Z_in, and Z_out are drawn from the full model solved in
  * numbers at those values (a report's `numericModel`, engine.js
@@ -76,7 +76,7 @@ function outputComponents(circuit, report) {
   return new Set(net ? net.terminals.map((terminal) => terminal.comp) : []);
 }
 
-/** A trace's parameters: every one its model stamps (each needs a value),
+/** A trace's parameters: each one its model stamps (each needs a value),
  *  and those the ports reach (the ones worth a slider). */
 export function bodeParameters(circuit, { report, key }) {
   if (NUMERIC_KEYS.has(key) || numericModelOf(report, key)) {
@@ -101,7 +101,7 @@ export function bodeParameters(circuit, { report, key }) {
 }
 
 const solved = new WeakMap(); // numericModel -> { key, result }
-/** A report's numeric quantities at `values`: solved once per set of
+/** A report's numeric quantities at `values`: solved one time per set of
  *  values, however often the plots redraw. */
 export function numericAt(model, values) {
   const key = JSON.stringify(values);
@@ -114,7 +114,7 @@ export function numericAt(model, values) {
 
 /** A trace ({ report, key }) at the Values `ratios`: { sketch, corners,
  *  values, response }, or null when it has nothing to plot (zero, or the
- *  same at every frequency). */
+ *  same at each frequency). */
 export function bodeSketchOf(circuit, trace, ratios) {
   const parameters = bodeParameters(circuit, trace);
   if (!parameters) return null;
@@ -170,7 +170,7 @@ function asymptoteOf(sketch, quantity, points, low, high) {
 }
 
 /** The graph as a response plot (signal-flow.js `responsePlot`'s shape):
- *  what the Plots window and an annotation draw. Every sketch ({ trace:
+ *  what the Plots window and an annotation draw. Each sketch ({ trace:
  *  { label, color }, sketch, corners, response }) over the range they span
  *  together, each from its own exact response, and with `asymptotes` its
  *  straight-line asymptote run on over that range. */
@@ -179,8 +179,8 @@ export function bodeResponsePlot(sketches, quantity = 'magnitude', { asymptotes 
   const low = Math.min(...sketches.map(({ sketch }) => sketch.range.low));
   const high = Math.max(low + 1, ...sketches.map(({ sketch }) => sketch.range.high));
   const grid = logFrequencies(low, high);
-  // One trace: its corners marked, named as the window names them (four at
-  // most, as a plot keeps); several traces' corners would be anyone's.
+  // One trace: it marks its corners, and gives them the window's names (four at
+  // most, as a plot keeps); several traces' corners are anyone's.
   const markers = sketches.length === 1
     ? sketches[0].corners.filter((corner) => corner.w >= 10 ** low && corner.w <= 10 ** high).slice(0, 4).map((corner) => ({ f: corner.w, label: corner.text }))
     : [];
@@ -216,7 +216,7 @@ export function bodeTraceLabel(report, key) {
 
 /**
  * A trace's sketch and corners (bodeSketchOf's) with ω in g/C read as
- * frequency in hertz: every `w` becomes ω·gOverC/2π, the range the
+ * frequency in hertz: each `w` becomes ω·gOverC/2π, the range the
  * curve's own span, for the window's own plots (plot-spec.js bodeSpecs).
  */
 export function sketchInHz(entry, gOverC) {
@@ -228,7 +228,7 @@ export function sketchInHz(entry, gOverC) {
     ...entry,
     sketch: {
       ...sketch,
-      // Exactly the curve's span, shifted: whole decades would leave up to a
+      // Exactly the curve's span, shifted: whole decades can leave up to a
       // decade empty at each end (the shift is no whole number of them).
       range: { low: sketch.range.low + shift, high: sketch.range.high + shift },
       points: scaled(sketch.points),
@@ -249,7 +249,7 @@ export function bodePlotInHz(plot, gOverC) {
   const hz = (w) => (w * gOverC) / (2 * Math.PI);
   const shift = Math.log10(gOverC / (2 * Math.PI));
   // The curves' own span, shifted (not rounded out to whole decades: the
-  // shift is no whole number of them, so that would leave the ends empty).
+  // shift is no whole number of them, so that can leave the ends empty).
   const low = plot.range.low + shift;
   const high = plot.range.high + shift;
   const scaled = (points) => points.map((p) => ({ ...p, f: hz(p.f) }));

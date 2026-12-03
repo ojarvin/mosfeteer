@@ -11,9 +11,9 @@
  * alone.
  *
  * Annotate puts the waveforms on the drawing over the time in view (a
- * `wave` plot, drawn as step plots are; Update plots runs it again).
+ * `wave` plot. It is drawn as step plots are; Update plots runs it again).
  *
- * It runs again as the coefficients move and as its settings change, while
+ * It runs again as the coefficients move and as its settings change, and
  * it is on screen. What it shows and how it drives the diagram are saved
  * with the design (`Circuit#windows.scope`).
  */
@@ -34,7 +34,7 @@ let api = null; // { flow(), resolved(), placePlot(), visible() } from signal-fl
 let parts = null; // the section's elements
 let timer = 0;
 let last = null; // the last run shown: { sim, result, samples, amplitude, series }
-const colors = new Map(); // net key -> its color while shown
+const colors = new Map(); // net key -> its color when shown
 
 const state = () => editor.circuit.windows.scope || { nets: [] };
 
@@ -162,7 +162,7 @@ function simulateTime(keys = null) {
 }
 
 /** Run the diagram and draw what it gives (the view on screen); the busy
- *  dots go once it has. */
+ *  dots go after it has. */
 export function runTime() {
   try { drawTime(); } finally { plotsBusy.set('time', false); }
 }

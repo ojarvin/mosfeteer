@@ -31,7 +31,7 @@ function alignOutline() {
   return outlineOf([...selectedComps().map(componentLayoutItem), ...labels.map(labelLayoutItem)]);
 }
 
-/** Objects the selection can align to: every part and label outside it. A
+/** Objects the selection can align to: each part and label outside it. A
  * selected part's own labels and a selected shape's captions move with it. */
 function alignTargets() {
   const out = [];

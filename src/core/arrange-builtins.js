@@ -1,8 +1,8 @@
 /**
  * The built-in drawings `arrange` offers when no design draws a topology:
  * the common cells drawn as the style guide has them. They are drawings
- * like any other, searched after the workspace's own, so a cell the user
- * has drawn once is offered their way first.
+ * like any other. The search reads them after the workspace's own, so a cell the user
+ * has drawn after is offered their way first.
  */
 
 import { Circuit } from './model.js';
@@ -14,7 +14,7 @@ const p = (x, y) => ({ x, y });
  *  the parts that make the cell (what is looked for in a larger selection;
  *  rails and a tail source go with it when there; none for the cascode, two
  *  stacked parts being too common to be a cell of their own), and wires drawn as given
- *  where the router would draw them otherwise (a net named by a pin on it).
+ *  where the router can draw them otherwise (a net named by a pin on it).
  *  Rails stand one cell out from their pins, as g and v place them. A tail
  *  stands two cells below its pair's sources, as a cascode's parts do, the
  *  tail node's bend in the middle. */

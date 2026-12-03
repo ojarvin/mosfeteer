@@ -6,7 +6,7 @@
  * numbers they are drawn at under **Values** in the analysis window, a
  * slider and a field for each.
  *
- * Every g_m starts at one unit g, every r_o and resistor at g_m r_o units,
+ * Each g_m starts at one unit g, each r_o and resistor at g_m r_o units,
  * capacitors at one unit C (loads on the output at ten); a value scales any
  * of them. A_v, Z_in, and Z_out are drawn from the full model solved in
  * numbers at those values (a report's `numericModel`, engine.js
@@ -49,7 +49,7 @@ function requestedKeys(report) {
 const KIND_ORDER = ['transconductance', 'resistance', 'capacitance', 'inductance', 'other'];
 
 /**
- * The graph's traces, kept across derives: { id, key (a QUANTITIES key),
+ * The graph's traces. They stay across derives: { id, key (a QUANTITIES key),
  * label (TeX), color, report (the derive it came from), on }. The latest
  * report is the one the Add buttons offer quantities from.
  */
@@ -67,7 +67,7 @@ function loadRatios() {
 }
 
 let saveFrame = 0;
-/** Keep the values with the document, once a frame while a slider moves. */
+/** Keep the values with the document, one time a frame when a slider moves. */
 function saveRatios() {
   if (saveFrame) return;
   saveFrame = requestAnimationFrame(() => {
@@ -78,7 +78,7 @@ function saveRatios() {
 }
 
 /** The values and `units` into the design (`analysisValues.bode`): none
- *  when every one is its default. */
+ *  when each one is its default. */
 function writeValues(units) {
   const defaults = ratios.intrinsicGain === DEFAULT_INTRINSIC_GAIN && ratios.parasiticRatio === DEFAULT_PARASITIC_RATIO && !Object.keys(ratios.multipliers).length && !units;
   editor.circuit.analysisValues.bode = defaults ? null : { intrinsicGain: ratios.intrinsicGain, parasiticRatio: ratios.parasiticRatio, multipliers: { ...ratios.multipliers }, ...(units ? { units } : {}) };
@@ -128,7 +128,7 @@ function plottable(report, key) {
 }
 
 /** Why a derive's gain is not on the graph: it is zero, or the same at
- *  every frequency. */
+ *  each frequency. */
 function notPlottedText(report) {
   const key = [...requestedKeys(report), 'transfer'][0];
   const { name } = QUANTITIES[key] || QUANTITIES.transfer;
@@ -142,7 +142,7 @@ function notPlottedText(report) {
   }
   return zero
     ? `${name} is zero: nothing reaches the output. Check the input and the AC grounds.`
-    : `${name} is the same at every frequency: nothing to plot.`;
+    : `${name} is the same at all frequencies: nothing to plot.`;
 }
 
 // ----- traces -------------------------------------------------------------------------
@@ -171,7 +171,7 @@ function addTrace(report, key) {
   }
   fresh.color = freeTraceColor(new Set(traces.map((trace) => trace.color)), traces.length);
   traces.push(fresh);
-  // Its held copies, saved with the design, come back with it.
+  // The design keeps its held copies, and they come back with it.
   restoreHolds();
 }
 
@@ -208,7 +208,7 @@ function liveLabel(trace) {
 }
 
 // Held traces are saved with the design (trace-hold.js): a record each, by
-// the trace it was held from, made into a trace as a Derive brings it back;
+// the trace it was held from. It becomes a trace as a Derive brings it back;
 // the traces drawn, each held one named by the Values it was held at.
 const { holds, holdsChanged, label: traceLabel, shown: shownTraces, restore: restoreHolds } = heldTraces('small-signal', {
   traces: () => traces, heldLabel, liveLabel, heldFrom, liveOf: (trace) => trace.id, skip: (record) => !record.ratios,
@@ -296,7 +296,7 @@ function renderPlots() {
   if (sliding) list.style.minHeight = `${Math.max(parseFloat(list.style.minHeight) || 0, list.offsetHeight)}px`;
   list.replaceChildren();
   const sketches = shownSketches();
-  // The plots stay in place while they redraw (a zoomed view stays too).
+  // The plots stay in place when they redraw (a zoomed view stays too).
   showBodeGraphs(host, stackedGraphs(), sketches.length ? { magnitude: graphSpec(sketches, 'magnitude'), phase: graphSpec(sketches, 'phase') } : null, traces.length > 0);
   bodeGraphFooter({
     legend: plotsEl.querySelector('.bode-legend'),
@@ -315,7 +315,7 @@ function renderPlots() {
   for (const entry of sketches) appendCorners(list, entry, sketches.length > 1);
 }
 
-/** The latest derive's quantities, each a switch: pressed while its trace
+/** The latest derive's quantities, each a switch: pressed when its trace
  *  is on the graph, pressed again to take it off. */
 function addButtons() {
   const row = el('div', { class: 'bode-add', role: 'group', 'aria-label': 'On the graph' });
@@ -378,7 +378,7 @@ function appendCorners(list, { trace, sketch, corners }, named) {
       item.textContent = 'No crossover: |T| does not pass 1 at these values.';
     }
     list.append(item);
-    // Too large for every symbol, the loop was solved at these values' numbers.
+    // Too large for each symbol, the loop was solved at these values' numbers.
     if (trace.report.reports?.loop?.numeric) {
       list.append(el('li', { class: 'bode-canceled', text: trace.report.loopNumericModel?.ok
         ? 'Too large to solve symbolically: the equations are at the values of its Derive; the curve follows the values.'
@@ -436,7 +436,7 @@ let shownRows = '';
 
 /** One value's row, as a signal-flow coefficient's: its name, a slider
  *  through the E24 steps, and a field for any positive number. */
-/** A Values row (value-row.js), its components emphasized while hovered. */
+/** A Values row (value-row.js), its components emphasized when hovered. */
 function valueRow({ components = [], ...options }) {
   const row = sharedValueRow({
     ...options,
@@ -462,7 +462,7 @@ function emphasize(components) {
   render();
 }
 
-/** Every parameter the graph's traces reach, each once. */
+/** Each parameter the graph's traces reach, each after. */
 function graphParameters() {
   const byName = new Map();
   for (const trace of traces) for (const parameter of parametersOf(trace)?.reached || []) if (!byName.has(parameter.name)) byName.set(parameter.name, parameter);
@@ -512,7 +512,7 @@ function renderValues({ force = false } = {}) {
   );
 }
 
-/** What one unit of g and of C stand for (`100u`, `1p`; S and F may
+/** What one unit of g and of C stand for (`100u`, `1p`; S and F can
  *  follow): both given, the plots read in hertz; both empty, in g/C. */
 function unitFields() {
   const field = (key, name, unit) => el('input', { type: 'text', class: 'bode-unit-value', 'data-unit': key, size: '7', spellcheck: 'false', 'aria-label': name, title: `${name}, in ${unit}`, placeholder: key === 'g' ? '100µ' : '1p' });
@@ -557,7 +557,7 @@ let unitsRow = null;
 /**
  * A new report: its gain (and its loop gain, if asked for) joins the graph,
  * beside what is there, and the Plots window opens unless it was closed
- * since. Returns whether anything of it can be plotted.
+ * because. Returns whether anything of it can be plotted.
  */
 export function renderBode(report) {
   if (report && report !== latest) {

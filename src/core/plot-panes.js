@@ -7,14 +7,14 @@
  *   plot.share = { x?: true, y?: true }
  *
  * in reading order (by row, then column). The first pane is the plot's own
- * axes (`plot.x`, `plot.y`, `plot.view`) and holds every trace no other
+ * axes (`plot.x`, `plot.y`, `plot.view`) and holds each trace no other
  * pane names; the others name their traces by id (plot-spec.js: the plot's
  * own traces from 0, then those added from files) and, on a data plot,
  * keep their own axes. A shared x is one x axis (the first pane's) for
- * every pane, numbered under the lowest pane of each column; a shared y is
- * one y axis for every pane, numbered left of each row's first.
+ * each pane. Its number is under the lowest pane of each column; a shared y is
+ * one y axis for each pane, numbered left of each row's first.
  *
- * Edits go through the working layout (`paneLayout`): every pane with its
+ * Edits go through the working layout (`paneLayout`): each pane with its
  * traces, axes, and zoom. `compactLayout` drops panes without traces,
  * closes up empty rows and columns, and puts the panes in reading order;
  * `withPaneLayout` writes a layout back onto a plot. Markers (plot-cursors.js)
@@ -135,7 +135,7 @@ export function placeTrace(layout, id, target, side, { yLabel = null } = {}) {
   const vertical = side === 'above' || side === 'below';
   const step = side === 'below' || side === 'right' ? 1 : -1;
   const at = { row: to.row + (vertical ? step : 0), col: to.col + (vertical ? 0 : step) };
-  // A pane of the target's own trace alone is gone once it moves: its cell is free.
+  // A pane of the target's own trace alone is gone after it moves: its cell is free.
   const taken = (cell) => panes.some((pane) => pane.traces.length && pane.row === cell.row && pane.col === cell.col);
   if (at.row < 0 || at.col < 0 || taken(at)) {
     // A new row (or column) at the drop: the panes from there on move along.
@@ -218,7 +218,7 @@ export function readPanes(plot, count, { axis = null, view = () => ({}) } = {}) 
  * A Bode plot: the response plots `magnitude` and `phase` of the same
  * traces as one plot, the magnitude over the phase on one shared
  * frequency axis. Each phase is its trace's (`phaseOf`): named by its
- * legend entry, drawn in its color and dash. Its marked frequencies are
+ * legend entry. It is drawn in its color and dash. Its marked frequencies are
  * the magnitude's. Not normalized.
  */
 export function magnitudeOverPhase(magnitude, phase) {

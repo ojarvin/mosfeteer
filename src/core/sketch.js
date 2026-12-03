@@ -1,5 +1,5 @@
 /**
- * The sketch: marker strokes drawn over a design while it is discussed. Its
+ * The sketch: marker strokes drawn over a design when it is discussed. Its
  * own layer in world coordinates, above the drawing; nothing reads it but
  * the renderer -- no connectivity, checks, analyses, or arrange. It is
  * saved with the design (`sketch` in the file) but is no drawing edit: it

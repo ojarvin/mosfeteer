@@ -216,7 +216,7 @@ function solveBareiss(a, b, ops, variables, guard) {
 
 /**
  * Solve `A * X = B`, returning values in the original variable order.
- * `B` is row-major (`B[row][rhsColumn]`); a single RHS may also be a vector.
+ * `B` is row-major (`B[row][rhsColumn]`); a single RHS can also be a vector.
  * Row swaps affect equations only, so no source-row metadata is used when
  * mapping the resulting rows back to variables.
  */

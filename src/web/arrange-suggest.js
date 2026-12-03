@@ -6,7 +6,7 @@
  * it (one undo step), Escape or any other edit lets it go. Only cells the
  * last edit completed are offered, only from the open design and the
  * workspace's other designs (never the built-in drawings), and a cell let go
- * is not offered again while the design is open. A browser preference.
+ * is not offered again when the design is open. A browser preference.
  */
 
 import { noteTip } from './onboarding.js';
@@ -21,7 +21,7 @@ import { markModelChanged, onDocumentShown, recordHistoryEntry, render, setSelec
 import { hintLine, logLine } from './status-bar-ui.js';
 
 const SETTING_KEY = 'mosfeteer.arrangeSuggestions';
-/** Quiet time after an edit before looking: a burst of edits looks once. */
+/** Quiet time after an edit before looking: a burst of edits looks after. */
 const SETTLE_MS = 400;
 
 let on = (() => {
@@ -29,7 +29,7 @@ let on = (() => {
 })();
 /** The cells there were at the last look (null before the first). */
 let seen = null;
-/** Cells offered and let go, while this design is open. */
+/** Cells offered and let go, when this design is open. */
 let dismissed = new Set();
 let timer = 0;
 let looking = 0;
@@ -62,7 +62,7 @@ function rememberCells() {
   seen = on && circuit ? new Set(cellsIn(circuit, arrangeableRefs(circuit, [...circuit.components.keys()]), cellPatterns()).map(cellKey)) : null;
 }
 
-/** The suggestion standing, while the drawing is as it was found on. */
+/** The suggestion standing, when the drawing is as it was found on. */
 export function arrangeSuggestion() {
   if (suggestion && (suggestion.revision !== editor.modelRevision || suggestion.circuit !== editor.circuit)) clearSuggestion({ quiet: true });
   return suggestion;
@@ -75,7 +75,7 @@ function clearSuggestion({ quiet = false } = {}) {
   if (!quiet) render();
 }
 
-/** After an edit is committed: look again once the edits settle. Any
+/** After an edit is committed: look again after the edits settle. Any
  *  suggestion standing is let go. */
 export function noteDrawingEdit() {
   if (!on) return;
@@ -93,7 +93,7 @@ async function look() {
   seen = new Set(cells.map(cellKey));
   if (!fresh.length) return;
   const sources = [{ circuit, name: 'this design' }, ...await workspaceDesigns()];
-  // The drawing changed while the workspace was read: that edit looks again.
+  // The drawing changed when the workspace was read: that edit looks again.
   if (ticket !== looking || circuit !== editor.circuit || revision !== editor.modelRevision) return;
   for (const cell of fresh) {
     const best = cellDrawing(circuit, cell, sources, { exact: true });
@@ -120,7 +120,7 @@ async function look() {
 }
 
 /** After an undo or a redo: what is there now is not new, and a suggestion
- *  standing goes (it is not let go: an edit may complete the cell again). */
+ *  standing goes (it is not let go: an edit can complete the cell again). */
 export function noteDrawingReplaced() {
   suggestion = null;
   rememberCells();
@@ -135,7 +135,7 @@ export function acceptArrangeSuggestion() {
   try {
     applyArrangement(editor.circuit, standing.refs, standing.candidate);
   } catch (error) {
-    logLine(`Could not arrange ${standing.refs.join(', ')}: ${error.message}`, 'error');
+    logLine(`Cannot arrange ${standing.refs.join(', ')}: ${error.message}`, 'error');
     render();
     return true;
   }

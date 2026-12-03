@@ -242,8 +242,8 @@ function defaultMessage(item, code, detail) {
     case 'contradictory-voltage-constraints': return 'Ideal voltage sources impose contradictory voltages.';
     case 'inconsistent-system': return 'The small-signal equations are inconsistent.';
     case 'singular-system': return 'The small-signal equations are singular.';
-    case 'mna-error': return 'The small-signal matrix could not be built.';
-    case 'analysis-error': return 'Small-signal analysis could not be completed.';
+    case 'mna-error': return 'The small-signal matrix cannot be built.';
+    case 'analysis-error': return 'Small-signal analysis cannot be completed.';
     default: return asText(item.message || item.error) || 'Small-signal analysis reported an error.';
   }
 }

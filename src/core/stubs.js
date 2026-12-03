@@ -1,5 +1,5 @@
 /**
- * Wire stubs: a short wire out of every unconnected terminal of the chosen
+ * Wire stubs: a short wire out of each unconnected terminal of the chosen
  * parts, each ending its own new net and carrying a net label with a fresh
  * generated name (net1, net2, ...). Like Virtuoso's "create wire stubs and
  * labels", it turns a placed part into one that is wired up by name.
@@ -31,7 +31,7 @@ function takenNames(circuit) {
 
 /**
  * Whether a stub from terminal point `from` to `to` (grid points `points`
- * along it) would join something: another terminal or a solder dot anywhere on
+ * along it) can join something: another terminal or a solder dot anywhere on
  * it, a wire touching either end, or a wire running along it or ending,
  * bending, or branching on it. A wire crossing it straight through is fine.
  */
@@ -110,9 +110,9 @@ export function stubLabelPlacement(circuit, ref, end = null) {
 }
 
 /**
- * Add a stub and a named net label to every unconnected terminal of the parts
+ * Add a stub and a named net label to each unconnected terminal of the parts
  * `refdes`. A stub leaves its terminal along the terminal's outward direction,
- * STUB_CELLS long, with its label at stubLabelPlacement. A stub that would
+ * STUB_CELLS long, with its label at stubLabelPlacement. A stub that can
  * join anything else is skipped. `terms` ("R1.a", ...) limits it to those
  * terminals; `names` ({ "R1.a": "OUT" }) names a stub instead of a fresh name;
  * `sides` ({ "U1.b": "end" }) puts a horizontal stub's label past its far
@@ -123,7 +123,7 @@ export function addTerminalStubs(circuit, refdes, { terms = null, names = null, 
   const stubs = [];
   const skipped = [];
   const taken = takenNames(circuit);
-  // Resolve every part first, so an unknown one leaves the drawing untouched.
+  // Resolve each part first, so an unknown one leaves the drawing untouched.
   const components = refdes.map((ref) => circuit.getComponent(ref));
   for (const component of components) {
     if (component.type === 'solder' || REFERENCE_MARKER_TYPES.includes(component.type) || INTERFACE_PIN_TYPES.has(component.type)) continue;

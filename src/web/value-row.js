@@ -21,8 +21,8 @@ function positive(text) {
 
 /**
  * `onValue(number)` hears the slider as it slides (an E24 value) and a
- * value typed in, once entered (Enter, or leaving the field); for the
- * slider it may return the text the field shows then. `onSlide(true)` and
+ * value typed in, after entered (Enter, or leaving the field); for the
+ * slider it can return the text the field shows then. `onSlide(true)` and
  * `onSlide(false)` the slider taken and let go. `min`/`max` are the
  * slider's E24 steps (e-series.js PER_DECADE a decade). `field`: the
  * field's own `text`, `title`, and `commit(text)` -- it takes the typed

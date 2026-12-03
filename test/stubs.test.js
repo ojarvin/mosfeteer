@@ -107,7 +107,7 @@ test('the stubs command adds stubs and rejects an unknown part without changing 
   run(circuit, 'add resistor R1 --at 0 0', 'add resistor R2 --at 320 0');
   const out = runCommand(circuit, 'stubs R1 R2');
   assert.equal(out.mutated, true);
-  assert.match(out.text, /^3 stubs: R1\.a net1, R1\.b net2, R2\.b net3; skipped \(would short\) R2\.a$/);
+  assert.match(out.text, /^3 stubs: R1\.a net1, R1\.b net2, R2\.b net3; skipped \(short circuit\) R2\.a$/);
 
   const untouched = new Circuit();
   run(untouched, 'add resistor R1 --at 0 0');

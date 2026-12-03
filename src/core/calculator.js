@@ -1,6 +1,6 @@
 /**
  * The calculator's arithmetic: one line typed the way a search bar takes it
- * (`20*log(123)`, `123e-12`, `2pi*1k`, `sqrt(2)/2`), evaluated to a number.
+ * (`20*log(123)`, `123e-12`, `2pi*1k`, `sqrt(2)/2`). It gives a number.
  *
  * - Numbers: `12`, `1.5`, `.5`, `123e-12`, with an SI suffix straight after
  *   (`4.7k`, `10u` or `10µ`, `1.5meg`, `2p`): f p n u m k meg M G T.
@@ -104,7 +104,7 @@ function evaluateTokens(tokens, names) {
     const token = next();
     if (token?.type !== type) throw new Error(token ? `expected "${type}" before "${token.value ?? token.type}"` : `expected "${type}" at the end`);
   };
-  // A factor may follow with no operator: a number, a name, or "(".
+  // A factor can follow with no operator: a number, a name, or "(".
   const startsFactor = (token) => token && (token.type === 'number' || token.type === 'name' || token.type === '(');
 
   function sum() {
@@ -210,7 +210,7 @@ export function calculate(line, names = {}) {
 }
 
 /**
- * `text` read once, to evaluate at many values of its names (an
+ * `text` read after, to evaluate at many values of its names (an
  * expression trace, expression-trace.js): returns `(names) => number`.
  * Throws an Error that says what is wrong with the text.
  */

@@ -127,7 +127,7 @@ export function showFileDialog(persistence, { mode = 'open', dir = '', name = ''
     visible.forEach((entry, index) => { list.children[index].querySelector('.file-dialog-entry-name').textContent = entry.name; });
     const documents = visible.filter((entry) => entry.type !== 'folder').length;
     setStatus(listing.missing
-      ? `"${listing.missing}" no longer exists (renamed or moved?); showing the nearest folder above it.`
+      ? `"${listing.missing}" no longer exists (renamed or moved?). The dialog shows the nearest folder above it.`
       : mode === 'folder'
         ? `${visible.length} folder${visible.length === 1 ? '' : 's'}`
         : visible.length ? `${documents} document file${documents === 1 ? '' : 's'}` : 'This folder is empty.');
@@ -206,7 +206,7 @@ export function showFileDialog(persistence, { mode = 'open', dir = '', name = ''
   document.body.append(dialog);
   updateAction();
   dialog.showModal();
-  // The folder it starts in may have been renamed or moved since: start in
+  // The folder it starts in can have been renamed or moved because: start in
   // the nearest one above it that still exists, so there is somewhere to go.
   navigate(dir, { nearest: true }).then(() => (mode === 'save' ? nameInput : list).focus());
   return new Promise((resolve) => {

@@ -4,18 +4,18 @@
  * techniques):
  *
  *   D(s) = 1 + b1 s + b2 s^2 + ...
- *   b1 = sum_i tau_i,            tau_i = C_i R_i      (every other C open)
+ *   b1 = sum_i tau_i,            tau_i = C_i R_i      (each other C open)
  *   b2 = sum_{i<j} tau_i tau_j^i, tau_j^i = C_j R_j^i (C_i shorted, the rest open)
  *
- * R_i is the resistance C_i sees with the input at zero, found as a
+ * R_i is the resistance C_i sees with the input at zero. It is found as a
  * driving-point solve with a unit test current in C_i's place. Each term
  * belongs to one capacitor, so the sum says which sets the pole: the
  * dominant pole is near -1/b1, and a second one well apart near -b1/b2.
- * Exact in the model it is given: D is the denominator of every response
- * of the circuit before any cancellation, normalized to D(0) = 1.
+ * Exact in the model it is given: D is the denominator of each response
+ * of the circuit before any cancellation. It is normalized to D(0) = 1.
  *
  * The short-circuit time constants are the other end of D: each
- * capacitor's tau_i^s = C_i R_i^s with every other capacitor shorted, and
+ * capacitor's tau_i^s = C_i R_i^s with each other capacitor shorted, and
  *
  *   sum_i 1/tau_i^s = b_{n-1}/b_n = sum of the poles' magnitudes,
  *
@@ -24,7 +24,7 @@
  * sum: omega_L ~ sum 1/tau_i^s, its largest term naming the capacitor that
  * sets the corner.
  *
- * Only capacitors may carry s: an inductor, a one-pole opamp, or a Miller
+ * Only capacitors can carry s: an inductor, a one-pole opamp, or a Miller
  * shunt is refused rather than left out of the sum.
  */
 
@@ -86,7 +86,7 @@ export function poleTimeConstants(pipeline, ops, s, { pairs: wantPairs = true } 
   if (open) return { ok: false, error: `${open.component} has no resistance when the other capacitors are open. The cause is a pole at the origin, or a node that only this capacitor holds.` };
   // A capacitor across a source (a gate driven straight from the input)
   // sees no resistance: its time constant is zero, and it adds nothing to
-  // any coefficient. Shorting it again would only short the source.
+  // any coefficient. Shorting it again can only short the source.
   const live = named.map((cap, index) => ({ cap, index })).filter(({ cap }) => !ops.isZero(cap.resistance));
   if (!live.length) return { ok: false, error: 'all capacitors sit across a source: the response has no poles' };
   const tau = (cap, r = cap.resistance) => ops.mul(cap.capacitance, r);
@@ -94,7 +94,7 @@ export function poleTimeConstants(pipeline, ops, s, { pairs: wantPairs = true } 
   const dropped = named.filter((cap) => !capacitorsLeft.includes(cap));
   const b1 = capacitorsLeft.reduce((sum, cap) => ops.add(sum, tau(cap)), ops.zero);
   const result = { ok: true, capacitors: capacitorsLeft, dropped, b1, pairs: null, b2: null };
-  // Each with every other capacitor shorted: the short-circuit time constants.
+  // Each with each other capacitor shorted: the short-circuit time constants.
   if (live.length >= 1) {
     const shorted = live.map(({ cap, index }) => ({ cap, resistance: resistance(index, live.filter((other) => other.index !== index).map((other) => other.index)) }));
     result.shorted = shorted.every(({ resistance: r }) => r && !ops.isZero(r)) ? shorted : null;

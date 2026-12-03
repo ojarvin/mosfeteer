@@ -1,5 +1,5 @@
 /**
- * Chromium-family browser discovery, shared by the launcher (app-style window)
+ * Chromium-family browser discovery. The launcher shares it (app-style window)
  * and export (headless vector PDF printing).
  */
 
@@ -26,7 +26,7 @@ function onPath(names, env) {
 
 /**
  * Path of an installed Chromium-family browser, or null. MOSFETEER_BROWSER
- * may name an executable; the value "default" is a launcher preference only.
+ * can name an executable; the value "default" is a launcher preference only.
  */
 export function findChromium({ platform = process.platform, env = process.env } = {}) {
   const configured = env.MOSFETEER_BROWSER;
@@ -93,11 +93,11 @@ export async function printHtmlToPdf(html, { browser = findChromium(), timeoutMs
 
 /**
  * A report (core/report.js) printed to PDF with its contents' page numbers:
- * printed once to see where each section landed (pdf-pages.js), the numbers
+ * printed after to see where each section landed (pdf-pages.js), the numbers
  * put in their slots -- which keep their width, so nothing moves -- and
  * printed again, until the numbers hold (at most three prints). Returns
  * `{ pdf, html }`, the HTML with the numbers in it. A report without
- * contents prints once.
+ * contents prints after.
  */
 export async function printReportToPdf(html, options = {}) {
   if (!reportPageTargets(html).length) return { pdf: await printHtmlToPdf(html, options), html };

@@ -54,7 +54,7 @@ const REFERENCE_MARKER_INFO = Object.freeze({
 const REFERENCE_MARKER_LEGACY_GLOBAL_NAMES = Object.freeze({ ground: Object.freeze(['GND']) });
 
 // A schematic block's origin is its center. An even number of cells per side
-// keeps that center, and so every perimeter terminal after a snapped move or
+// keeps that center, and so each perimeter terminal after a snapped move or
 // rotation, on the grid.
 function blockSpan(value) {
   return Math.max(2 * GRID, Math.ceil(snap(Number(value)) / (2 * GRID)) * 2 * GRID);
@@ -104,7 +104,7 @@ export function normalizeDesignLink(value) {
 const SAVED_NAMES_KEPT = 8;
 
 /** A document's saved names, normalized: its name now first, then the names
- *  it was saved under before (most recent first), each once. */
+ *  it was saved under before (most recent first), each after. */
 export function normalizeSavedNames(names) {
   const out = [];
   for (const raw of Array.isArray(names) ? names : []) {
@@ -242,7 +242,7 @@ export const NET_HIGHLIGHT_COLORS = Object.freeze([
 ]);
 
 /** Unnamed (global) reference markers attached to a net that carries a
- * different given name, e.g. a ground on `OUT`. The net keeps its name, but
+ * different given name, for example a ground on `OUT`. The net keeps its name, but
  * the marker still ties it into the shared rail, so the join shorts two names.
  * Each entry is { netId, refdes, name, railName }. */
 export function referenceMarkerNameConflicts(circuit) {
@@ -270,14 +270,14 @@ export function referenceMarkerIsLocal(component) {
 }
 
 // Component moves are automatic edits: unlike an explicit authored waypoint
-// path, every candidate produced while re-anchoring or translating a moved net
+// path, each candidate produced when re-anchoring or translating a moved net
 // must satisfy the router's one-cell body-clearance policy. Endpoint re-anchors
 // intentionally use the move-specific pin-rectangle exception.
 /**
- * The wire from a moved pin, kept in shape: `path` starts at the pin's old
+ * The wire from a moved pin keeps its shape: `path` starts at the pin's old
  * point and `cur` is where the pin is now. The leg at the pin slides along
  * itself, and moves sideways only by stretching the segment after it; no
- * segment may flip or vanish. Returns the new path, or null when the move
+ * segment can flip or vanish. Returns the new path, or null when the move
  * cannot be taken up that way.
  */
 function stretchedLeg(path, cur) {
@@ -540,8 +540,8 @@ const INDENT = '    ';
 
 /**
  * Tab in a text field: indent (or with `outdent`, unindent) by INDENT. A
- * caret alone indents where it is, by spaces up to the next tab stop; a
- * selection indents every line it touches. Returns { text, selStart, selEnd }.
+ * text cursor alone indents where it is, by spaces up to the next tab stop; a
+ * selection indents each line it touches. Returns { text, selStart, selEnd }.
  */
 export function indentText(text, s, e, outdent = false) {
   const lineStart = text.lastIndexOf('\n', s - 1) + 1;
@@ -572,12 +572,12 @@ export function indentText(text, s, e, outdent = false) {
  * Toggle subscript ('_') or superscript ('^') markup on the selected range of a
  * raw label string (used by the inline label editor's Ctrl+, / Ctrl+. ).
  * Returns {text, selStart, selEnd}.
- *  - With no selection, a caret inside a group of that mark steps out past
+ *  - With no selection, a text cursor inside a group of that mark steps out past
  *    its `}` (an empty group is removed); elsewhere an empty group opens at
- *    the caret, which goes inside it: type `V`, Ctrl+, `OUT` for `V_{OUT}`.
+ *    the text cursor, which goes inside it: type `V`, Ctrl+, `OUT` for `V_{OUT}`.
  *  - A selection fully inside one `_{...}`/`^{...}` group unwraps that group
  *    (pressing the hotkey again reverts the subscript).
- *  - A selection that overlaps any markup unwraps every group it touches
+ *  - A selection that overlaps any markup unwraps each group it touches
  *    (mixed sub/super + plain text reverts to plain).
  *  - Otherwise (plain text) the selection is wrapped in the markup.
  */
@@ -615,7 +615,7 @@ export function applyMarkup(text, s, e, mark) {
   }
   const overlapping = groups.filter((g) => g.open < e && g.close >= s);
   if (overlapping.length) {
-    // Mixed selection: revert every touched group to plain text.
+    // Mixed selection: revert each touched group to plain text.
     let t = text;
     for (const g of [...overlapping].sort((a, b) => b.open - a.open)) {
       t = t.slice(0, g.open) + t.slice(g.contentStart, g.contentEnd) + t.slice(g.close + 1);
@@ -650,7 +650,7 @@ export function containedWireSegments(paths = [], box) {
 }
 
 /** Extract contiguous selected runs as standalone polylines.  Endpoints are
- * deliberately unanchored: callers may paste these as floating wire islands.
+ * deliberately unanchored: callers can paste these as floating wire islands.
  * `selected` accepts {branch,segment} records or `branch:segment` strings. */
 export function extractWireIslands(paths = [], selected = []) {
   const wanted = new Set(selected.map((s) => typeof s === 'string' ? s : `${s.branch}:${s.segment}`));
@@ -671,7 +671,7 @@ export function extractWireIslands(paths = [], selected = []) {
   return out;
 }
 
-/** Extract selected runs while retaining explicitly declared common junctions.
+/** Extract selected runs when retaining explicitly declared common junctions.
  * Each returned island is suitable for one terminal-less net.  Runs only join
  * when they meet at a supplied junction; ordinary disconnected runs remain
  * independent islands even if their bboxes happen to touch. */
@@ -788,7 +788,7 @@ export function transformComponentWorld(transform, center, operation = 'rotate')
   const origin = transformWorldPoints([{ x: transform.x, y: transform.y }], center, operation)[0];
   const basis = (x, y) => applyTransform(transform, x, y);
   // Do not use transformWorldPoints for the unit basis: its grid snap is
-  // correct for wire points but would collapse a one-unit orientation probe.
+  // correct for wire points but can collapse a one-unit orientation probe.
   const worldOp = (p) => {
     let x = p.x - center.x; let y = p.y - center.y;
     if (operation === 'rotate' || operation === 'rotateCCW' || operation === 'rotate180' || operation === 'rotate270') {
@@ -821,7 +821,7 @@ export function transformComponentWorld(transform, center, operation = 'rotate')
 }
 
 /** Stable snapshot of the world positions that anchor a physical net. A
- * component transform may change its body or an unrelated terminal without
+ * component transform can change its body or an unrelated terminal without
  * moving any terminal on a particular net; that net's authored geometry must
  * then remain untouched. */
 export function netTerminalPositionKey(circuit, net) {
@@ -873,14 +873,14 @@ export function inlineMathTex(line) {
   return parts.map((part, i) => {
     if (i % 2) return part;
     if (!part) return '';
-    // Braces would end the \text early: kept as their escaped forms' glyphs.
+    // Braces can end the \text early: kept as their escaped forms' glyphs.
     const words = part.replace(/\\\$/g, '$').replace(/[{}]/g, (brace) => (brace === '{' ? '\u2774' : '\u2775')).replace(/ /g, '\u00a0');
     return `\\text{${words}}`;
   }).join('');
 }
 
 /** A compact source approximation used for grid-snapped math label bounds.
- * TeX command names should not make an equation's box wider than the glyphs
+ * TeX command names must not make an equation's box wider than the glyphs
  * they produce in MathML. This is deliberately a metric helper, not a TeX
  * evaluator; rendering remains the authoritative MathML representation. */
 function mathTextForMetrics(value) {
@@ -910,7 +910,7 @@ function mathTextForMetrics(value) {
 
 /** Keep parallel-resistance bars unambiguous in persisted math-label source.
  * A bare `||` is convenient to type, but TeX parses it as two independent
- * delimiters (and browsers may add operator spacing).  Store the escaped
+ * delimiters (and browsers can add operator spacing).  Store the escaped
  * spelling so editing, JSON, and SVG export all agree on `\|\|`. */
 function normalizeMathSource(value) {
   return String(value ?? '')
@@ -921,7 +921,7 @@ function normalizeMathSource(value) {
 /**
  * Component identifiers remain compact and unambiguous in connectivity refs
  * (`M1.g`), but the editor also accepts textbook-style numeric subscripts in
- * rename fields (`M_{1}`). Keep the identifier canonical while letting the
+ * rename fields (`M_{1}`). Keep the identifier canonical when letting the
  * label renderer provide the subscript typography.
  */
 /** Interface pins: an owned name label that also names the pin's net. */
@@ -935,7 +935,7 @@ export function normalizeComponentRefdes(value) {
   if (!raw) return '';
   // Component identity is stored without TeX punctuation. Flattening the
   // explicit script runs means `M_{2}` and `M2` address the same connectivity
-  // id, while still allowing a label such as `R_{D}` to be used as the
+  // id, but still allows a label such as `R_{D}` to be used as the
   // presentation source for the canonical id `RD`.
   const runs = parseLabelRuns(raw);
   // Superscript is presentation-only and must not silently become part of a
@@ -965,7 +965,7 @@ export function componentNameIdentity(value) {
 }
 
 /** Return the persisted display source for a component name. Numeric default
- * names use textbook subscript notation (`M_{1}`), while an explicitly
+ * names use textbook subscript notation (`M_{1}`), when an explicitly
  * formatted source such as `R_{D}` is preserved when it denotes the same
  * canonical component id. */
 export function componentLabelText(refdes, source = null) {
@@ -975,7 +975,7 @@ export function componentLabelText(refdes, source = null) {
   // A descriptive name is its own display source.
   if (supplied && supplied !== canonical && componentNameIdentity(supplied) === canonical) return supplied;
   // Interface voltage ports use a two-part textbook name: the voltage
-  // marker stays on the baseline while the direction/index is subscripted
+  // marker stays on the baseline when the direction/index is subscripted
   // (VI1 -> V_{I1}, VO2 -> V_{O2}, VIO3 -> V_{IO3}).
   const voltagePort = canonical.match(/^V(IO|I|O)(\d+)$/);
   if (voltagePort) return `V_{${voltagePort[1]}${voltagePort[2]}}`;
@@ -996,9 +996,9 @@ function labelMatchesRefdes(text, refdes) {
  * expanded so BOTH dimensions are even multiples of a grid square (2, 4, 6
  * ... cells). Free and owned labels are centered on the anchor; net labels use
  * the anchor as their electrical attachment point and place one box edge on it.
- * Changing text resizes the box while retaining that attachment relationship.
- * Owned labels ("instance labels", e.g. M1 on a transistor) live in local
- * component space via `offset` and follow the owner's transform.
+ * Changing text resizes the box when retaining that attachment relationship.
+ * Owned labels ("instance labels", for example M1 on a transistor) live in local
+ * component space through `offset` and follow the owner's transform.
  */
 const finite = (value) => Number.isFinite(value);
 const round = (value, digits = 4) => Number(value.toPrecision(digits));
@@ -1007,7 +1007,7 @@ const round = (value, digits = 4) => Number(value.toPrecision(digits));
 export const MAX_IMAGE_DATA = 4 * 1024 * 1024;
 
 /** A pasted picture as saved: a PNG, JPEG, or WebP data URL (raster only --
- *  an SVG could carry script) and its width over height; null otherwise. */
+ *  an SVG can carry script) and its width over height; null otherwise. */
 export function normalizeImage(image) {
   const src = typeof image?.src === 'string' ? image.src : '';
   const aspect = Number(image?.aspect);
@@ -1043,7 +1043,7 @@ export function normalizePictures(value) {
 /**
  * The timing diagram as the design keeps it (`Circuit#timing`,
  * timing-diagram.js): the settings a drawn diagram's labels carry (slot,
- * gaps, arrows, marks, spans, breaks), once, and its rows in order, each a
+ * gaps, arrows, marks, spans, breaks), after, and its rows in order, each a
  * drawn name label's `timing` with its name (`source`). No rows: the design
  * has none. Null when it is not kept (a design from before: the drawn
  * diagram is read instead).
@@ -1085,7 +1085,7 @@ function normalizeTiming(timing) {
     const [from, to] = [edge(value?.from), edge(value?.to)];
     return from && to ? { from, to } : null;
   };
-  // Arrows and spans may carry text.
+  // Arrows and spans can carry text.
   const withText = (value) => {
     const ends = pair(value);
     return ends ? { ...ends, text: typeof value.text === 'string' ? value.text.slice(0, 200) : '' } : null;
@@ -1093,7 +1093,7 @@ function normalizeTiming(timing) {
   const arrows = list(timing.arrows, withText).map(({ text, ...arrow }) => (text ? { ...arrow, text } : arrow));
   const marks = list(timing.marks, edge);
   const spans = list(timing.spans, withText);
-  // Breaks: the slot each leaves time out of, through every row at once or
+  // Breaks: the slot each leaves time out of, through each row immediately or
   // through each row (`rows`).
   const breaks = list(timing.breaks, (value) => (Number.isInteger(value?.at) && value.at >= 0 && value.at <= 1024
     ? { at: value.at, ...(value.rows === true ? { rows: true } : {}) } : null));
@@ -1172,8 +1172,8 @@ export function normalizePlot(plot) {
   const points = (Array.isArray(plot.points) ? plot.points : [])
     .filter((p) => finite(p?.w) && p.w > 0 && finite(p?.db) && finite(p?.phase))
     .map((p) => ({ w: round(p.w, 6), db: round(p.db), phase: round(p.phase) }));
-  // The range is in decades (log10 ω), drawn a tick per decade: a span far
-  // past any circuit's (a corrupt document) would draw without end.
+  // The range is in decades (log10 ω), with a tick per decade: a span far
+  // past any circuit's (a corrupt document) can draw without end.
   if (!finite(low) || !finite(high) || high <= low || high - low > MAX_PLOT_DECADES || points.length < 2) return null;
   const asymptote = (Array.isArray(plot.asymptote) ? plot.asymptote : [])
     .filter((p) => finite(p?.w) && p.w > 0 && finite(p?.db))
@@ -1219,7 +1219,7 @@ function normalizeAnalysisValues(value) {
     if (/^[A-Za-z][\w]{0,40}$/.test(name) && typeof text === 'string' && text.trim() && text.length <= 120) links[name] = text.trim();
   }
   // Coefficients written as fractions (rounded to m/n units): the text, kept
-  // only while it is still the coefficient's number.
+  // only when it is still the coefficient's number.
   const fractions = {};
   for (const [name, text] of Object.entries(value?.fractions || {})) {
     const match = typeof text === 'string' && text.match(/^(-?\d{1,7})\/(\d{1,7})$/);
@@ -1365,7 +1365,7 @@ function normalizeResponsePlot(plot) {
     points: (Array.isArray(trace?.points) ? trace.points : [])
       .filter((p) => finite(p?.f) && p.f > 0 && finite(p?.db))
       .map((p) => ({ f: round(p.f, 6), db: round(p.db) })),
-    // Its straight-line asymptote (a Bode plot's), drawn under it.
+    // Its straight-line asymptote (a Bode plot's). It is drawn under it.
     ...asymptoteOf(trace),
   })).filter((trace) => trace.points.length > 1);
   // A phase whose trace went goes too; the rest renumbered.
@@ -1386,7 +1386,7 @@ function sourceOf(plot) {
 
 /** A plot's own axis limits, `view: { x: [low, high], y: [low, high] }` in
  *  its data's units (an x range of frequencies is positive): the zoom it
- *  was annotated at, kept through updates. Either axis may be left out. */
+ *  was annotated at. It stays through updates. Either axis can be left out. */
 function viewOf(plot, { positiveX = false, positiveY = false } = {}) {
   const pair = (v, positive) => (Array.isArray(v) && v.length === 2 && v.every(finite) && v[0] < v[1] && (!positive || v[0] > 0) ? [round(v[0], 9), round(v[1], 9)] : null);
   const x = pair(plot.view?.x, positiveX);
@@ -1472,11 +1472,11 @@ function normalizeStepPlot(plot) {
 }
 
 /** The most points a plot keeps of its traces from files, all of them
- *  together: one trace may have them all, or many share them. A file with
- *  more rows is read every Nth row (`plot.every`), as its reader chooses. */
+ *  together: one trace can have them all, or many share them. A file with
+ *  more rows is read each Nth row (`plot.every`), as its reader chooses. */
 export const MAX_PLOT_POINTS = 160000;
 
-/** The least N whose every Nth point of each of traces `lengths` long
+/** The least N whose each Nth point of each of traces `lengths` long
  *  keeps `max` points in all; 1 when they fit. */
 export function leastEvery(lengths, max = MAX_PLOT_POINTS) {
   let every = Math.max(1, Math.ceil(lengths.reduce((sum, n) => sum + n, 0) / max));
@@ -1486,7 +1486,7 @@ export function leastEvery(lengths, max = MAX_PLOT_POINTS) {
 
 /**
  * Each of `lists` (a trace's points) as it is, but past `max` points in
- * all (a design file written by hand): every Nth point of each, N the
+ * all (a design file written by hand): each Nth point of each, N the
  * least that fits (leastEvery), so traces of the same length keep the
  * same rows. Nothing is otherwise thinned or smoothed.
  */
@@ -1504,7 +1504,7 @@ function traceLook(trace) {
 
 /** A data plot (columns read from a file, csv-data.js): its traces as
  *  [x, y] points to six digits, its axes' names and scales, the file's name
- *  to read it again from, and `every`: the file read every Nth row. */
+ *  to read it again from, and `every`: the file read each Nth row. */
 function normalizeDataPlot(plot) {
   const text = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '');
   const axis = (a) => ({ label: text(a?.label, 200), scale: a?.scale === 'log' ? 'log' : 'linear' });
@@ -1562,7 +1562,7 @@ function sweepOf(sweep, traces = []) {
 
 /**
  * The held runs of a sweep plot annotated before a held run kept only the
- * coefficients it differs in: those kept every coefficient, the swept one
+ * coefficients it differs in: those kept each coefficient, the swept one
  * too. Each keeps the ones its traces' names give as `name = number` at
  * its number (`k_2 = 2`, sweep-plot.js heldNotes). The traces are the
  * runs' in turn, `perRun` each, where there are as many; else any trace
@@ -1607,7 +1607,7 @@ export class LabelInstance {
     this.connectorId = opts.connectorId !== undefined && opts.connectorId !== null && opts.connectorId !== '' ? String(opts.connectorId) : null;
     this.connectorT = Number.isFinite(opts.connectorT) ? opts.connectorT : null;
     this.parent = opts.parent || null;
-    // Owned labels may carry a symbol-specific role. Signal input signs use
+    // Owned labels can carry a symbol-specific role. Signal input signs use
     // this subtype so they remain ordinary component children for transforms,
     // copying, styling, and deletion without masquerading as the refdes label.
     this.role = opts.role || null;
@@ -1619,21 +1619,21 @@ export class LabelInstance {
     if (this.parent && (this.netId || opts.owner || this.connectorId)) throw new Error('child labels cannot have owners, nets, or connectors');
     if (this.connectorId && this.netId) throw new Error('label cannot have both connectorId and netId');
     // Math as made (an equation); a free label whose text mixes words and
-    // `$...$` is math too while it does (`math`).
+    // `$...$` is math too when it does (`math`).
     // A table on the drawing (tabular.js): its text a Markdown table, drawn
     // and measured as math is, its cells' `$...$` math.
     this.tabular = this.kind === 'label' && !this.netId && !opts.owner && opts.tabular === true;
     this._math = !!opts.math || this.tabular;
     // Browser-rendered text metrics are runtime-only. The deterministic
     // character-width estimate remains the fallback for headless/CLI use,
-    // while the web renderer can replace it with actual SVG/MathML bounds.
+    // when the web renderer can replace it with actual SVG/MathML bounds.
     this._renderedTextBounds = null;
-    // Persist the grid-sized measured footprint (`mathBox`, named for the
+    // Persist the grid-sized measured footprint (`mathBox`, with its name for the
     // math labels it began with), rather than browser glyph metrics, so
-    // loading does not temporarily move aligned text while the live renderer
+    // loading does not temporarily move aligned text when the live renderer
     // prepares its fresh measurement. Plain text keeps one too where its
     // place hangs on its width (keepsMeasuredBox): measured again against
-    // the estimate instead, it would step a cell on every reopen.
+    // the estimate instead, it can step a cell on each reopen.
     const mathBox = opts.mathBox;
     this._mathBox = mathBox
       && [mathBox.w, mathBox.h].every((size) => Number.isFinite(size) && size >= 2 * GRID && size % (2 * GRID) === 0)
@@ -1673,25 +1673,25 @@ export class LabelInstance {
     const e = points.at(-1) || (opts.end ? snapPoint(opts.end.x, opts.end.y) : p);
     this.end = { x: e.x, y: e.y };
     this.points = ['arrow', 'line'].includes(this.kind) ? (points.length ? points : [{ ...p }, { ...e }]) : null;
-    // A two-point arrow may be drawn as a curve between its ends
+    // A two-point arrow can be drawn as a curve between its ends
     // (curvedArrowGeometry), as a timing diagram's arrows are.
     this.curve = this.kind === 'arrow' && opts.curve === true && this.points.length === 2;
-    // A bent arrow or line (bendTo): three points, drawn as one smooth bow
+    // A bent arrow or line (bendTo): three points. It is drawn as one smooth bow
     // from the first to the last through the middle one (bentCurve).
     this.bent = ['arrow', 'line'].includes(this.kind) && opts.bent === true && this.points.length === 3 && !this.curve;
     const textPoint = opts.textAnchor ? snapPoint(opts.textAnchor.x, opts.textAnchor.y) : { x: snap((p.x + e.x) / 2), y: snap((p.y + e.y) / 2) };
     this.textAnchor = { x: textPoint.x, y: textPoint.y };
-    // A box may carry a Bode sketch (bode-figure.js) drawn in its place.
+    // A box can carry a Bode sketch (bode-figure.js) drawn in its place.
     this.plot = this.kind === 'box' && opts.plot ? normalizePlot(opts.plot) : null;
-    // A box may carry a pasted picture drawn in its place, at its own aspect.
+    // A box can carry a pasted picture drawn in its place, at its own aspect.
     this.image = this.kind === 'box' && opts.image ? normalizeImage(opts.image) : null;
-    // A box may carry a parts table (parts-table.js), drawn from the parts
+    // A box can carry a parts table (parts-table.js). The table is drawn from the parts
     // it lists; its box is then the table's size (syncTableBox).
     this.table = this.kind === 'box' && opts.table ? normalizePartsTable(opts.table) : null;
-    // A plain box may be drawn as a circle (an ellipse in its box, a circle
-    // when it is square); it is a box in every other way.
+    // A plain box can be drawn as a circle (an ellipse in its box, a circle
+    // when it is square); it is a box in each other way.
     this.shape = this.kind === 'box' && !this.plot && !this.image && !this.table && opts.shape === 'circle' ? 'circle' : null;
-    // A plain box may be stacked (box-stack.js): copies of its outline behind it.
+    // A plain box can be stacked (box-stack.js): copies of its outline behind it.
     this.stack = this.kind === 'box' && !this.plot && !this.image && !this.table && !this.shape ? normalizeStack(opts.stack) : null;
     // A timing diagram's name or wave (timing-diagram.js) remembers its row.
     this.timing = normalizeTiming(opts.timing);
@@ -1708,7 +1708,7 @@ export class LabelInstance {
   /** Drawn as math: made so (an equation), or a free label's text (a box's
    *  caption too) wholly in `$...$`, or mixing words and inline `$...$`. */
   get math() {
-    // A net's name may be math as any label's text: wholly in TeX
+    // A net's name can be math as any label's text: wholly in TeX
     // ($V_{\mathrm{out}}$), or words and inline TeX mixed.
     if (this.netId) return isTexSource(this.text) || hasInlineMath(this.text);
     return this._math || (!this.owner && this.kind === 'label' && (isTexSource(this._text) || hasInlineMath(this._text)));
@@ -1844,7 +1844,7 @@ export class LabelInstance {
       // A simple fraction needs a four-cell content box before the outer
       // two-cell math margin. Nodal-analysis equations can contain several
       // nested fractions; reserve additional rows based on the fraction count
-      // so the foreignObject never clips a denominator. Math labels may also
+      // so the foreignObject never clips a denominator. Math labels can also
       // contain explicit newlines (used by the compact assumptions annotation).
       const lineHeight = (line) => {
         const fractions = (line.match(/\\frac/g) || []).length;
@@ -1874,11 +1874,11 @@ export class LabelInstance {
   /** Even number of grid cells >= 2 needed to hold the text horizontally. */
   colWidth() {
     if (!this._renderedTextBounds && this._mathBox) return this._mathBox.w / GRID;
-    // Screen-to-world transforms may return 320.00001 for a 320-unit box.
+    // Screen-to-world transforms can return 320.00001 for a 320-unit box.
     // Avoid adding two whole cells for sub-pixel measurement noise.
     const tolerance = this._renderedTextBounds ? 0.001 : 0;
     // Aligned text keeps its full inset from the aligned edge: the box grows
-    // rather than squeezing the gap, so the gap looks the same on every label.
+    // rather than squeezing the gap, so the gap looks the same on each label.
     // Measured math also keeps its padding on the far side; unmeasured math
     // reserves whole cells below instead.
     // A table is centered in its box, the box's rounding shared by both
@@ -1893,7 +1893,7 @@ export class LabelInstance {
     // delimiters, and browser-specific font shaping do not hit the box edge.
     if (this.math && !this._renderedTextBounds) n += 2;
     // Round outward to the nearest even number of grid cells. This keeps the
-    // anchor centered while allowing measured browser glyphs to define the
+    // anchor centered when allowing measured browser glyphs to define the
     // tight content size instead of relying on a font heuristic.
     return Math.max(2, Math.ceil(n / 2) * 2);
   }
@@ -1907,7 +1907,7 @@ export class LabelInstance {
     return Math.max(2, Math.ceil(n / 2) * 2);
   }
 
-  /** Whether the measured box is saved with the label: every math label,
+  /** Whether the measured box is saved with the label: each math label,
    *  and plain text the editor keeps an edge of when it is measured (a free
    *  annotation aligned left or right, or captioning an arrow or box). */
   keepsMeasuredBox() {
@@ -1951,10 +1951,10 @@ export class LabelInstance {
     return true;
   }
 
-  /** Drop every measurement, for new text or a new face. `restyle` (the
+  /** Drop each measurement, for new text or a new face. `restyle` (the
    *  same text in another face) makes the last measured box, not the
    *  placement estimate, the one whose aligned edge the new measurement
-   *  keeps: the estimate differs from it, so the label would creep a step
+   *  keeps: the estimate differs from it, so the label can creep a step
    *  each time the face is toggled. */
   clearRenderedTextBounds({ restyle = false } = {}) {
     if (!this._renderedTextBounds && !this._mathBox) return false;
@@ -1969,7 +1969,7 @@ export class LabelInstance {
   }
 
   /** A timing diagram's break drawn by this box (timingBreakGeometry):
-   *  down its middle, a cell past the waves when it runs through every
+   *  down its middle, a cell past the waves when it runs through each
    *  row, a little past its row when through each. */
   timingBreak() {
     const box = rectFromPoints([this.anchor, this.end]);
@@ -1991,7 +1991,7 @@ export class LabelInstance {
    *  from the parts, so its size follows theirs, from its top-left corner. */
   syncTableBox() {
     if (!this.table) return null;
-    // bbox() asks on every hit test: laid out again only when what it shows changed.
+    // bbox() asks on each hit test: laid out again only when what it shows changed.
     const key = partsTableKey(this.circuit, this.table, this.style?.width);
     if (this._tableLayout?.key !== key) this._tableLayout = { key, layout: partsTableLayout(this.circuit, this.table, { width: this.style?.width }) };
     const { layout } = this._tableLayout;
@@ -2031,7 +2031,7 @@ export class LabelInstance {
     if (this.netId) {
       if (this.netSide === 'below' || this.netSide === 'above' || !this.netSide) {
         // Along a wire, left- or right-aligned text keeps the edge a two-cell
-        // box would have and grows away from it: a stub's label edge stays on
+        // box can have and grows away from it: a stub's label edge stays on
         // its terminal (core/stubs.js).
         const y = this.netSide === 'below' ? a.y : a.y - h;
         if (this.align === 'right') return { x: a.x + GRID - w, y, w, h };
@@ -2042,7 +2042,7 @@ export class LabelInstance {
       if (this.netSide === 'right') return { x: a.x, y: a.y - h / 2, w, h };
       return { x: a.x - w / 2, y: a.y - h, w, h };
     }
-    // Beside its part, a 'parent' label keeps the edge a two-cell box would
+    // Beside its part, a 'parent' label keeps the edge a two-cell box can
     // have against the part, and grows away from it.
     const side = this.align === 'parent' ? this.besideOwner() : null;
     if (side === 'left') return { x: a.x + GRID - w, y: a.y - h / 2, w, h };
@@ -2496,7 +2496,7 @@ export class ComponentInstance {
     // that shows what this part is (an amplifier's transistors, say). It
     // carries no connectivity; a missing design is simply a broken link.
     this.link = normalizeDesignLink(opts.link);
-    // A transistor's optional W/L and multiplier (mos-size.js), drawn as an
+    // A transistor's optional W/L and multiplier (mos-size.js). They are drawn as an
     // owned math label.
     this.size = MOS_SIZE_TYPES.has(type) ? normalizeMosSize(opts.size) : null;
     // Whether a passive's or source's value draws a label (part-value.js):
@@ -2506,9 +2506,9 @@ export class ComponentInstance {
     this.waveform = WAVEFORM_TYPES.has(type) && Object.hasOwn(SOURCE_WAVEFORMS, opts.waveform) ? opts.waveform : null;
     // Schematic blocks are the one resizable symbol. Keep their geometry and
     // perimeter terminal slots on the instance rather than mutating the shared
-    // symbol definition (which would resize every block in the document).
+    // symbol definition (which can resize each block in the document).
     // A saved size is kept as authored: widening a legacy odd-sized block on
-    // load would move its edges off the grid. Its next resize evens it.
+    // load can move its edges off the grid. Its next resize evens it.
     const span = opts.blockTerminals ? (v) => Math.max(2 * GRID, snap(v)) : blockSpan;
     this.blockSize = this.type === 'block'
       ? {
@@ -2555,7 +2555,7 @@ export class ComponentInstance {
     this.drawingOnly = opts.drawingOnly === true;
     // A part of a figure a tool drew (figures.js): a placed model's.
     this.figure = normalizeFigure(opts.figure);
-    // A supply may draw its bar joined to aligned same-rail neighbors
+    // A supply can draw its bar joined to aligned same-rail neighbors
     // (see supply-bars.js). Visual only: it never adds connectivity.
     this.joinBar = this.type === 'supply' && opts.joinBar === true;
   }
@@ -2595,7 +2595,7 @@ export class ComponentInstance {
   }
 
   /** Whether the part draws under the wires: a chopper sent to the back, so
-   *  a wire may run across its box. */
+   *  a wire can run across its box. */
   get behindWires() {
     return this.type === 'chopper' && this.drawOrder < 0;
   }
@@ -2629,7 +2629,7 @@ export class ComponentInstance {
     const sideMax = (side) => side === 'top' || side === 'bottom' ? next.w : next.h;
     const preserveSlots = options.preserveSlots instanceof Map ? options.preserveSlots : new Map();
     const slots = [];
-    // Keep perimeter behavior consistent: every grid slot one cell away
+    // Keep perimeter behavior consistent: each grid slot one cell away
     // from a corner is a valid attachment, including the exact edge midpoint.
     for (let offset = GRID; offset <= next.w - GRID; offset += GRID) slots.push({ side: 'top', offset });
     for (let offset = GRID; offset <= next.h - GRID; offset += GRID) slots.push({ side: 'right', offset });
@@ -2669,8 +2669,8 @@ export class ComponentInstance {
       }
     }
     let nextGenerated = 1;
-    // Every remaining non-corner grid slot receives a generated terminal.
-    // Growing a block therefore creates new wireable T<n> terminals, while
+    // Each remaining non-corner grid slot receives a generated terminal.
+    // Growing a block therefore creates new wireable T<n> terminals, and
     // shrinking removes only the unconnected generated affordances.
     for (const slot of slots) {
       const key = `${slot.side}:${slot.offset}`;
@@ -2769,7 +2769,7 @@ export class Net {
     this.circuit = circuit;
     this.id = opts.id || uid();
     this.name = canonicalNetName(opts.name);
-    // Preserve public wire islands; ordinary connect() nets may be pruned when
+    // Preserve public wire islands; ordinary connect() nets can be pruned when
     // they no longer have an electrical anchor.
     this.style = {
       color: opts.style?.color || DEFAULT_INK,
@@ -2800,7 +2800,7 @@ export class Net {
     /** Grid points where other wires join this net (mid-wire junctions). */
     this.junctions = opts.junctions ? opts.junctions.map((p) => ({ x: snap(p.x), y: snap(p.y) })) : [];
     /** Optional list of wire branches (each a polyline) for multi-way joined
-     *  nets; when present the renderer draws every branch. */
+     *  nets; when present the renderer draws each branch. */
     this.branches = opts.branches ? opts.branches.map((p) => clonePath(p, this.allowDiagonal)) : null;
   }
 
@@ -2840,7 +2840,7 @@ export class Net {
     if (anchors.length === 0) return [];
     // A marker standing on its pin: the anchors coincide and there is no wire
     // to draw. Say so before building a routing environment (rebuilt after
-    // every edit, and paths() is asked for many times a frame).
+    // each edit, and paths() is asked for many times a frame).
     if (anchors.every((point) => point.x === anchors[0].x && point.y === anchors[0].y)) return [];
     const env = this.circuit._netEnv(this.id);
     if (anchors.length === 2) {
@@ -2850,7 +2850,7 @@ export class Net {
     }
     // Multi-terminal managed geometry must be materialized by a successful
     // balanced layout.  Do not silently synthesize an obstacle-free fallback
-    // here: that would make an unrouted net appear connected through bodies.
+    // here: that can make an unrouted net appear connected through bodies.
     return [];
   }
 
@@ -2868,7 +2868,7 @@ export class Net {
     });
   }
 
-  /** Every drawn polyline of the net (all branches), for bounds and evaluation. */
+  /** Each drawn polyline of the net (all branches), for bounds and evaluation. */
   pathPoints() {
     return this.paths().flatMap((b) => b);
   }
@@ -2922,7 +2922,7 @@ function pathHasDiagonal(path = []) {
 
 /**
  * The geometry of a diagonal-mode wire draft through `endpoints` (source,
- * clicked points, target). Legs between clicked points are literal and may be
+ * clicked points, target). Legs between clicked points are literal and can be
  * diagonal; a leg that starts or ends on a component pin is auto-routed so it
  * leaves and enters the pin like any managed wire. Returns null when a pin leg
  * cannot be routed safely.
@@ -3142,7 +3142,7 @@ export class Circuit {
     // The names the document was saved under, its own first (set where it
     // is written: the server, or the browser's persistence).
     this.savedNames = [];
-    // Numbers the analysis plots with, kept with the drawing: the
+    // Numbers the analysis plots with. The drawing keeps them: the
     // signal-flow coefficients (a_1 -> 0.5) and the Bode sketch's ratios.
     this.analysisValues = { coefficients: {}, bode: null, links: {} };
     // What the editor's windows show for this design (window-state.js).
@@ -3203,12 +3203,12 @@ export class Circuit {
       throw new Error(`label id "${inst.refdes}" already in use`);
     }
     this.components.set(inst.refdes, inst);
-    // Every symbol with a label offset carries its instance label from the
+    // Each symbol with a label offset carries its instance label from the
     // start, but one that waits to be named (a chopper). Default numeric names persist explicit textbook markup (M_{1}),
-    // while the connectivity id remains compact (M1).
+    // when the connectivity id remains compact (M1).
     if (!opts.noLabel && inst.def.labelByDefault !== false) this._ensureComponentInstanceLabel(inst);
     // A normal insertion can materialize its optional signal signs now. A
-    // JSON load defers this until its authored labels have been read, while a
+    // JSON load defers this until its authored labels have been read, but a
     // paste keeps the option in the component payload and reaches this path
     // with noLabel omitted.
     if (!this._loading || !opts.noLabel) {
@@ -3218,13 +3218,13 @@ export class Circuit {
       this._syncTransferFunctionLabel(inst);
     }
     // Touching pins connect: a newly placed component whose terminal lands on
-    // another component's terminal joins that net immediately. Skipped while a
+    // another component's terminal joins that net immediately. Skipped when a
     // state is being loaded (fromJSON) so explicit nets are not pre-empted.
     if (!this._loading) this.connectCoincident(inst.refdes);
     return inst;
   }
 
-  /** Draw a switch -- and every switch on its phase -- open or closed.
+  /** Draw a switch -- and each switch on its phase -- open or closed.
    * Takes a refdes or a phase. Both symbols share one footprint and
    * terminals, so connectivity and routing are untouched. Returns the
    * switches drawn. */
@@ -3287,7 +3287,7 @@ export class Circuit {
     return c;
   }
   /**
-   * Rename a component while preserving its identity throughout the circuit.
+   * Rename a component when preserving its identity throughout the circuit.
    * Refdes values are intentionally conservative: they must begin with a
    * letter and contain only letters, digits, or underscores so terminal refs
    * (`REFDES.TERM`) remain unambiguous.
@@ -3341,7 +3341,7 @@ export class Circuit {
       label.owner = next;
       // Reference-marker labels can be local rail names, so preserve those
       // custom values. Interface pins participate in the same component
-      // name/label contract as every other symbol; their connected net is
+      // name/label contract as each other symbol; their connected net is
       // renamed below when it has a single interface owner.
       const isRefdesLabel = labelMatchesRefdes(label._text, current);
       if (referenceMarker) {
@@ -3352,7 +3352,7 @@ export class Circuit {
       } else {
         // Normal component-owned labels are instance labels by default. Keep
         // the refdes-derived occurrences synchronized, including explicit
-        // `_{...}` source text, while preserving a deliberately customized
+        // `_{...}` source text, but keeps a deliberately customized
         // child label (owned-label edits are otherwise independent).
         if (isRefdesLabel || interfacePin) {
           label._text = componentLabelText(next, displayLabel ?? label._text);
@@ -3468,10 +3468,10 @@ export class Circuit {
     return component;
   }
 
-  /** Name every supply of a joined bar at once, so the bar stays one rail.
+  /** Name each supply of a joined bar immediately, so the bar stays one rail.
    *  Each supply keeps the name in its own owned label (a bar shows only
    *  one); an empty name clears them all back to the global supply rail.
-   *  `offsets` optionally places a supply's new label, keyed by refdes. */
+   *  `offsets` optionally places a supply's new label. Its key is the refdes. */
   nameSupplyBar(refs, text, offsets = {}) {
     const supplies = refs.map((ref) => this.getComponent(ref));
     const other = supplies.find((component) => component.type !== 'supply');
@@ -3581,7 +3581,7 @@ export class Circuit {
   }
 
   /** Keep a value label an idempotent projection of the value: one label
-   *  while the part shows its value and has one, its TeX from the value. A new one stands in the name's place, or a step past
+   *  when the part shows its value and has one, its TeX from the value. A new one stands in the name's place, or a step past
    *  the name, away from the part. */
   _syncValueLabel(component) {
     if (!component || !VALUE_TYPES.has(component.type)) return null;
@@ -3654,10 +3654,10 @@ export class Circuit {
     // A gain's short coefficient sits inside its triangle (centered on its
     // centroid, the part's origin); a longer one beside it, by one rule in
     // world terms: above a triangle the signal crosses horizontally, to the
-    // right of one it runs up or down through. Re-placed on every transform.
+    // right of one it runs up or down through. Re-placed on each transform.
     let offset = { x: 0, y: 0 };
     let align = 'center';
-    // Inside a triangle, every coefficient is set a size smaller, so a signed
+    // Inside a triangle, each coefficient is set a size smaller, so a signed
     // name (-g_1) clears the edges as a plain one (b_1) does.
     // A sampler's period and a quantizer's levels always go beside it.
     const sampler = component.type === 'sampler' || quantizer || dither || tone;
@@ -3774,7 +3774,7 @@ export class Circuit {
   }
 
   /** Resize a schematic block (or a chopper) from a world-space rectangle. The block's
-   * origin follows the rectangle center, while occupied perimeter positions
+   * origin follows the rectangle center, and occupied perimeter positions
    * stay fixed whenever the new rectangle can contain them. */
   resizeBlock(refdes, rect = {}) {
     const component = this.getComponent(refdes);
@@ -3804,10 +3804,10 @@ export class Circuit {
     let h = Math.max(2 * GRID, snap(Number(rect.h)));
     if (![x, y, w, h].every(Number.isFinite)) throw new Error('block rectangle must contain finite coordinates');
 
-    // A shrinking edge may not pass an occupied terminal. Top/bottom
+    // A shrinking edge possibly does not pass an occupied terminal. Top/bottom
     // terminals constrain horizontal edges with one-cell corner clearance;
     // left/right terminals constrain the corresponding side directly. This
-    // lets growing a block preserve connected terminals while preventing a
+    // lets growing a block preserve connected terminals when preventing a
     // shrink from silently relocating a wire endpoint.
     const limits = {
       left: Infinity,
@@ -3885,7 +3885,7 @@ export class Circuit {
 
   /** Give a multiplexer `count` inputs (2 to 8). The output stays put and
    * the inputs spread two cells apart around it; the select moves with the
-   * body's bottom. An input that would go away while wired refuses the
+   * body's bottom. An input that can go away when wired refuses the
    * change, which then leaves the part as it was. */
   setMuxInputs(refdes, count) {
     const component = this.getComponent(refdes);
@@ -3925,7 +3925,7 @@ export class Circuit {
   }
 
   /** Resize a chopper from a world-space rectangle, turned or mirrored as it
-   * may be. On each axis the edge that did not move holds; its pins move with
+   * can be. On each axis the edge that did not move holds; its pins move with
    * the edges. */
   _resizeChopper(component, rect) {
     const refdes = component.refdes;
@@ -4011,9 +4011,9 @@ export class Circuit {
   }
 
   /**
-   * Connect any terminal of `refdes` (or of every component when omitted) that
+   * Connect any terminal of `refdes` (or of each component when omitted) that
    * sits EXACTLY on another component's terminal — touching pins connect, like
-   * dropping a ground symbol onto a transistor source. Once connected the two
+   * dropping a ground symbol onto a transistor source. After connected the two
    * terminals share a net, so dragging either component apart simply routes a
    * wire that keeps them joined. Returns the number of connections made.
    */
@@ -4025,7 +4025,7 @@ export class Circuit {
       comps = refdes ? [this.components.get(refdes)].filter(Boolean) : [...this.components.values()];
     }
     if (comps.length === 0) return 0;
-    // Position -> every component terminal sitting there (a point may be shared
+    // Position -> each component terminal sitting there (a point can be shared
     // by more than two pins).
     const at = new Map();
     for (const other of this.components.values()) {
@@ -4330,7 +4330,7 @@ export class Circuit {
     const previousGroup = this.netGroupKey(net);
     const previousName = net.name;
     const canonical = canonicalNetName(name);
-    if (!canonical && this.netLabels(net).length > 0) throw new Error(`cannot clear name of net ${net.id} while net labels are attached`);
+    if (!canonical && this.netLabels(net).length > 0) throw new Error(`cannot clear the name of net ${net.id} when net labels are attached`);
     // A comma only separates the nets a name lists (bus.js).
     if (netNameParts(canonical).some((part) => !part)) throw new Error(`net name "${canonical}" lists an empty name: a comma separates parallel nets`);
     net.name = canonical;
@@ -4367,7 +4367,7 @@ export class Circuit {
   }
 
   /** The notes' mentions of a net renamed from `from` follow it to `to`,
-   *  once nothing else answers to the old name: a net of an equally named
+   *  after nothing else answers to the old name: a net of an equally named
    *  group renamed alone leaves it to the others, and a part of the name
    *  keeps it (mentions find parts first). */
   _renameNetMentions(from, to) {
@@ -4378,8 +4378,8 @@ export class Circuit {
     this.notes = renameMentions(this.notes, from, to);
   }
 
-  /** Rename a net together with every net in its electrical group (equally
-   *  named nets, or every net on one unnamed rail), so a virtual connection
+  /** Rename a net together with each net in its electrical group (equally
+   *  named nets, or each net on one unnamed rail), so a virtual connection
    *  survives the rename. A bus keeps its bit nets' names: only nets in the
    *  same group follow. A batch rename never gives rail markers child labels;
    *  only renaming a marker itself detaches it from its rail. Returns the
@@ -4472,7 +4472,7 @@ export class Circuit {
     return color;
   }
 
-  /** Remove every net highlight. Returns how many groups were highlighted. */
+  /** Remove each net highlight. Returns how many groups were highlighted. */
   clearNetHighlights() {
     const count = [...this.netHighlights.keys()].filter((key) => this._liveNetGroups().has(key)).length;
     this.netHighlights.clear();
@@ -4493,9 +4493,9 @@ export class Circuit {
     this.netHighlights.delete(from);
   }
 
-  /** A port's owned label is its identity, exactly like every other
+  /** A port's owned label is its identity, exactly like each other
    * component's, so two ports can never carry one name.  A port additionally
-   * NAMES its physical net: while it is the only interface pin on that net,
+   * NAMES its physical net: when it is the only interface pin on that net,
    * the net name and the port identity are one thing and renaming either
    * renames both.  Several ports on one net keep their own identities and the
    * net keeps a single name, and a net name that cannot be a component
@@ -4534,7 +4534,7 @@ export class Circuit {
     if (enforceName || !net.name) {
       // Keep authored subscript markup on the physical name. Connectivity
       // still uses the component's compact refdes; net names are display
-      // sources and may carry the same textbook markup as their pin label.
+      // sources and can carry the same textbook markup as their pin label.
       const preferred = canonicalNetName(label?._text || pin.refdes);
       if (preferred && net.name !== preferred) net.name = preferred;
     } else if (normalizeComponentRefdes(net.name) !== pin.refdes
@@ -4700,7 +4700,7 @@ export class Circuit {
     return label;
   }
 
-  /** Whether `label` would sit validly on `net` (its own by default) with
+  /** Whether `label` can sit validly on `net` (its own by default) with
    *  its anchor at `anchor` on side `side` (netLabelBoxTouches). */
   netLabelFits(label, anchor = label.anchorWorld(), side = label.netSide, net = this.nets.get(label.netId)) {
     if (!net) return false;
@@ -4717,7 +4717,7 @@ export class Circuit {
 
   /**
    * Where a net label dragged to anchor `point` goes: { anchor, side }. It
-   * keeps its side and goes where it is put while its box still touches the
+   * keeps its side and goes where it is put when its box still touches the
    * wire (a corner at a wire end is enough); pulled out past a wire end, it
    * sits beyond that end on the far side -- beside a horizontal wire's end,
    * vertically centered on it and aligned toward it; otherwise it lands on the
@@ -5015,7 +5015,7 @@ export class Circuit {
   }
 
   /** Take over the browser's text measurements from `previous` (the
-   *  circuit this one replaces: an undo, a redo, a reload) for every label
+   *  circuit this one replaces: an undo, a redo, a reload) for each label
    *  with the same id whose text and face are unchanged, so they need not
    *  all be measured again. Returns how many were kept. */
   adoptTextMetrics(previous) {
@@ -5031,8 +5031,8 @@ export class Circuit {
   }
 
   /** The instance label owned by a component, if any. Looked up in an index
-   *  of owners, rebuilt when the labels change; a hit whose label has since
-   *  changed hands rebuilds it too. Scanning every label here made grouping
+   *  of owners, rebuilt when the labels change; a hit whose label
+   *  changed hands after that rebuilds it too. Scanning each label here made grouping
    *  the nets quadratic in the labels. */
   labelOf(refdes) {
     let index = this._ownerIndex;
@@ -5042,7 +5042,7 @@ export class Circuit {
     return label || null;
   }
 
-  /** Index the labels by owner (the first one, as a scan would find it). */
+  /** Index the labels by owner (the first one, as a scan can find it). */
   _indexLabelOwners() {
     const owners = new Map();
     for (const label of this._labels.values()) if (label.owner && !label.role && !owners.has(label.owner)) owners.set(label.owner, label);
@@ -5052,7 +5052,7 @@ export class Circuit {
 
   // ----- connectivity -------------------------------------------------
 
-  /** Outward pin direction honoring the terminal's explicit `dir` (via the
+  /** Outward pin direction honoring the terminal's explicit `dir` (through the
    *  transform), falling back to the bbox-center heuristic — matches the editor. */
   _pinDir(c, t, wx, wy) {
     if (t.dir) {
@@ -5074,7 +5074,7 @@ export class Circuit {
    *  gates participate, allowing the intentional shared-gate body crossing.
    *  `excludeNetId` (or a Set of ids being re-laid-out) is NOT included in
    *  `wires` — its old branches are about to be replaced and must not act as
-   *  obstacles — but every OTHER net's explicit wire geometry is, so a fresh
+   *  obstacles — but each OTHER net's explicit wire geometry is, so a fresh
    *  layout never lies collinearly on top of another net's wire (crossing
    *  stays legal). */
   _netEnv(excludeNetId = null) {
@@ -5092,7 +5092,7 @@ export class Circuit {
     const roomPins = new Set();
     const gateCandidates = [];
     const gateCounts = new Map();
-    // Each pin's net, looked up once rather than a scan of every net per gate.
+    // Each pin's net. The function looks it up after, and does not scan each net per gate.
     const netOfPin = new Map();
     for (const n of this.nets.values()) {
       for (const t of n.terminals) if (!netOfPin.has(`${t.comp}.${t.term}`)) netOfPin.set(`${t.comp}.${t.term}`, n);
@@ -5133,7 +5133,7 @@ export class Circuit {
     for (const l of this.labels.values()) {
       // Shape annotations are visual-only and must not influence routing.
       if (isShapeKind(l.kind)) continue;
-      // The net being re-laid-out may pass through its own label. Other net
+      // The net being re-laid-out can pass through its own label. Other net
       // labels remain soft obstacles just like free annotations.
       if (l.isNetLabel() && excluded.has(l.netId)) continue;
       labelRects.push(l.inkRect());
@@ -5143,7 +5143,7 @@ export class Circuit {
     return env;
   }
 
-  /** Routing environment that also treats every existing wire as an obstacle
+  /** Routing environment that also treats each existing wire as an obstacle
    *  (collinear overlap is forbidden, crossing is allowed). Used when routing a
    *  new branch so it never runs along an existing wire. */
   _routingEnv(excludeNetId = null) {
@@ -5161,7 +5161,7 @@ export class Circuit {
 
   /** Re-route a net, preserving hand-drawn wire shapes. `moved` (optional) is a
    *  Map of refdes -> {dx,dy} for components that just moved. Transform-aware
-   *  callers may also supply `terminals: Map<name, {before,after}>` for a
+   *  callers can also supply `terminals: Map<name, {before,after}>` for a
    *  component whose pins changed by rotation or mirroring. Polylines whose
    *  endpoint terminals share one move delta slide with it (manual loops are
    *  kept), one-end-moved legs get re-anchored at the new pin with their drawn
@@ -5177,13 +5177,13 @@ export class Circuit {
     // A non-translation transform (rotate/mirror) relocates terminals in a way
     // the drawn body cannot follow; lay the net out fresh from its terminals.
     if (moved === 'refresh') {
-      // A refresh may fail, but it never erases a route that was valid
+      // A refresh can fail, but it never erases a route that was valid
       // merely because the new layout is unroutable.
       return this._layoutNetFresh(net, env, previousPaths, { resync: false }) || this._rerouteFailure(net, moved);
     }
     // A complete same-delta set move is a rigid translation, including
     // junction-ending branches whose second endpoint cannot be classified as
-    // a component terminal. Its clearance from every moved component is
+    // a component terminal. Its clearance from each moved component is
     // invariant, so validate only against stationary component bodies before
     // installing; failures retain the existing component-edit rollback.
     if (moved instanceof Map && moved.size > 0 && net.terminals.length > 0) {
@@ -5249,11 +5249,11 @@ export class Circuit {
     if (net.branches && net.branches.length) {
       // A junction is where the arms happen to meet, not a place the net is
       // pinned to. Carrying the pre-move coordinates through a re-anchor makes
-      // every branch bend back to the old meeting point -- which is what
+      // each branch bend back to the old meeting point -- which is what
       // strands a solder dot and the wire reaching it at the device's old
       // position. Drop them and let the reroute find where the arms meet now;
       // `_resyncJunctions` records that below. A branch whose endpoints both
-      // ride the moved component can then translate with it, as it should.
+      // ride the moved component can then translate with it, as it must.
       if (moved && moved !== 'refresh' && moved.size > 0) net.junctions = [];
       const rerouted = net.branches.map((b) => this._reroutePolyline(net, b, moved, env, following));
       // Carrying the old bodies across can still double an arm back along a
@@ -5280,7 +5280,7 @@ export class Circuit {
       this._resyncJunctions(net);
       return this._rerouted(net, previousPaths);
     }
-    // A one-terminal net may own a deliberate wire stub. Never erase that
+    // A one-terminal net can own a deliberate wire stub. Never erase that
     // geometry merely because it has no second electrical endpoint yet.
     if (anchors.length < 2) {
       this._repairNetLabels(net);
@@ -5332,7 +5332,7 @@ export class Circuit {
   _layoutFresh(net, anchors, env) {
     // Coincident terminals are electrically connected at the shared point;
     // they need no drawn branch (and cannot be routed through overlapping
-    // bodies). Keep the membership while recording the degenerate anchor.
+    // bodies). Keep the membership when recording the degenerate anchor.
     if (anchors.length > 1 && anchors.every((p) => p.x === anchors[0].x && p.y === anchors[0].y)) {
       net.route = [{ ...anchors[0] }];
       net.branches = null;
@@ -5360,7 +5360,7 @@ export class Circuit {
       // 3+ terminal net with no explicit junction: store the balanced T-junction
       // as multiple branches (external → junction → each pair terminal) so the
       // renderer draws a clean centered T and the junction solder lands at the
-      // shared point. One polyline instead would wind through all three arms.
+      // shared point. One polyline instead can wind through all three arms.
       const paths = steinerBranches(anchors, env);
       if (!paths || paths.length === 0) return false;
       net.branches = paths.map((p) => clonePath(p, net.allowDiagonal));
@@ -5382,7 +5382,7 @@ export class Circuit {
     this.invalidateRoutingCache();
   }
 
-  /** Tidy a managed net that carries authored diagonal wire: every branch
+  /** Tidy a managed net that carries authored diagonal wire: each branch
    *  with a diagonal segment keeps its drawing, and each purely orthogonal
    *  branch is laid out fresh between its own ends, so the topology and the
    *  diagonals stay as drawn. Returns null for a net with no diagonal (lay it
@@ -5457,7 +5457,7 @@ export class Circuit {
     };
     const a0 = classify(poly[0]);
     const a1 = classify(poly[n - 1]);
-    // Re-anchoring one end of an explicitly authored path may retain its
+    // Re-anchoring one end of an explicitly authored path can retain its
     // pre-existing clearance choices.  Keep the long-standing body-drill
     // guard for that case; complete one-cell validation is reserved for paths
     // translated as an automatic set-move candidate below.
@@ -5509,7 +5509,7 @@ export class Circuit {
       // body point can preserve a stale detour when the terminal is moved
       // back, producing a loop or an extra junction.  Re-route to the
       // branch's other endpoint instead; smartRoute then minimizes the
-      // bends for the current geometry while leaving sibling branches alone.
+      // bends for the current geometry when leaving sibling branches alone.
       if (a0 && a1) return smartRoute(a0.cur, a1.cur, routeEnv);
       if (a0) return smartRoute(a0.cur, poly[n - 1], routeEnv);
       return smartRoute(poly[0], a1.cur, routeEnv);
@@ -5532,12 +5532,12 @@ export class Circuit {
       }
       const leg = smartRoute({ x: a0.cur.x, y: a0.cur.y }, { x: a1.cur.x, y: a1.cur.y }, routeEnv);
       // A failed route must not be replaced with a straight segment: that
-      // segment may pass through a component body. Signal failure without
+      // segment can pass through a component body. Signal failure without
       // changing the caller's copy of the last valid wire shape.
       return leg && leg.length >= 1 ? leg : null;
     }
     // A connector joined to the old body can fold back over that body -- a
-    // part dragged back where it came from would retrace the detour its
+    // part dragged back where it came from can retrace the detour its
     // first move made. A fresh route between the same two ends replaces it
     // when that fails, or when the fresh one is no longer and bends no more:
     // the move has just straightened the wire.
@@ -5584,7 +5584,7 @@ export class Circuit {
   }
 
   /** Defensive prune of wire geometry that floats free at one end. After a set
-   *  drag / partial re-anchor a branch may end at a stale grid point that is
+   *  drag / partial re-anchor a branch can end at a stale grid point that is
    *  neither a terminal, a mid-wire junction anchor, nor a shared vertex; such
    *  a stub leads nowhere and must be dropped. A branch endpoint is "attached"
    *  when it is a terminal world point, a net junction anchor, or a point
@@ -5646,7 +5646,7 @@ export class Circuit {
 
   /** The junctions a move carries along, as "x,y" -> delta. Each branch
    * meeting a junction is one arm; follow it to its far end and ask which
-   * terminal stood there *before* the move, since the components have already
+   * terminal stood there *before* the move, because the components have already
    * been relocated by the time a net is rerouted. A junction follows when more
    * than half of its arms lead to terminals that moved by one delta and at
    * least one of those arms cannot take the move up in its own legs
@@ -5695,7 +5695,7 @@ export class Circuit {
         if (move.fresh || !stretchedLeg(fromTerminal, after)) rigid = false;
       }
       // A junction on wire selected with the moved parts goes with them, even
-      // where its arms could have stretched (`moved.carry`: "x,y" keys).
+      // where its arms can have stretched (`moved.carry`: "x,y" keys).
       const carried = moved.carry?.has(`${junction.x},${junction.y}`);
       if (arms >= 2 && consistent && delta && (carried ? movedArms > 0 : movedArms * 2 > arms && !rigid)) {
         following.set(`${junction.x},${junction.y}`, { dx: delta.dx, dy: delta.dy });
@@ -5705,7 +5705,7 @@ export class Circuit {
   }
 
   /** Lay a net out again from its terminals: after a rotate or mirror, or
-   * when carrying its junctions along a move could not keep its drawn shape
+   * when carrying its junctions along a move cannot keep its drawn shape
    * (then, `resync`, its junctions are read again from the new paths).
    * Returns false, the net as it was, when that is unroutable too. */
   _layoutNetFresh(net, env, previousPaths, { resync = true } = {}) {
@@ -5933,7 +5933,7 @@ export class Circuit {
 
   /** Snapshot net topology before a compound operation.  Net
    * objects are retained so callers holding a net reference see the rollback,
-   * while the map snapshot also restores deleted/created nets. */
+   * when the map snapshot also restores deleted/created nets. */
   _snapshotNetTopology() {
     return {
       netId: this._netId,
@@ -6023,7 +6023,7 @@ export class Circuit {
 
   /** A net just joined or made: its name as its reference markers give it,
    *  its analysis attributes, its interface pins' labels; then (`settle`)
-   *  the cross-coupling it may make and the solder dots. */
+   *  the cross-coupling it can make and the solder dots. */
   _syncJoinedNet(net, { settle = true } = {}) {
     this._syncReferenceMarkerNetName(net);
     this._syncAnalysisAttributes(net);
@@ -6135,7 +6135,7 @@ export class Circuit {
     const topology = this._snapshotNetTopology();
     // Copying a complete set onto its source can make many pins coincide.
     // Merge those physical nets directly; routing a zero-length bridge for
-    // every pin is both redundant and needlessly expensive.
+    // each pin is both redundant and needlessly expensive.
     const coincident = involvedNets.length > 1 && okRefs.length >= 2 && (() => {
       const points = okRefs.map((r) => this.getComponent(r.comp).terminalWorld(r.term));
       return points.every((p) => p.x === points[0].x && p.y === points[0].y);
@@ -6395,7 +6395,7 @@ export class Circuit {
    *  and endpoint) back to `point` on that path: the stretch beyond it goes.
    *  Changes nothing and returns false when `point` is not on the path short
    *  of its other end, or a pin, a junction, or another wire meets the
-   *  stretch that would go. */
+   *  stretch that can go. */
   trimWireEnd(netId, pathIndex, endpointIndex, point) {
     const net = this.nets.get(netId);
     const paths = net?.paths() || [];
@@ -6532,7 +6532,7 @@ export class Circuit {
 
   /** Split managed branches without letting segment-indexed styles follow the
    * new branch numbers.  A style belongs to its original geometric segment;
-   * when that segment is cut, ordinary paint is copied to both pieces while
+   * when that segment is cut, ordinary paint is copied to both pieces when
    * an arrowhead stays on the corresponding original endpoint. */
   _splitBranchesPreservingStyles(net, paths, splitPoints = []) {
     const sourceStyles = { ...(net.wireStyles || {}) };
@@ -6589,7 +6589,7 @@ export class Circuit {
    * `options.name`, nothing changes and an error with
    * `code === 'net-name-choice'` and `names` is thrown so the caller can ask.
    * Returns the surviving net, or null when fewer than three wire arms meet at
-   * the point (nothing to short, e.g. a dot on a plain straight wire).
+   * the point (nothing to short, for example a dot on a plain straight wire).
    */
   shortNetsAt(point, options = {}) {
     const p = snapPoint(point.x, point.y);
@@ -6824,9 +6824,9 @@ export class Circuit {
       } catch {
         return null;
       }
-      // A protected diagonal may not drill any component body. The pin map is
+      // A protected diagonal possibly does not drill any component body. The pin map is
       // deliberately supplied as well: it keeps this safety check aligned with
-      // the same outward-pin environment used by managed routing, while still
+      // the same outward-pin environment used by managed routing, but still
       // allowing a diagonal to leave a corner pin through its clear side.
       const env = this._netEnv();
       for (const path of paths) {
@@ -6859,7 +6859,7 @@ export class Circuit {
 
   /**
    * Commit one literal direct wire. `startRef` and `endRef` are terminal refs
-   * (or `{x,y}` free points); `points` are intermediate points. Every point is
+   * (or `{x,y}` free points); `points` are intermediate points. Each point is
    * snapped and only consecutive duplicates are dropped. The path is installed
    * as managed geometry whose diagonal segments are protected; existing paths
    * of either joined net are kept as drawn.
@@ -6897,7 +6897,7 @@ export class Circuit {
     const junctions = involved.flatMap((n) => n.junctions || []);
 
     // A free endpoint on existing geometry is a splice; record it as a
-    // junction while preserving the existing path.
+    // junction when preserving the existing path.
     const pathAt = (p, candidate) => candidate && this._explicitBranches(candidate)
       .some((path) => pointOnPath(p, path));
     for (const endpointInfo of [start, end]) {
@@ -6968,8 +6968,8 @@ export class Circuit {
     const waypoints = points.map((p) => ({ x: snap(p.x), y: snap(p.y) }));
 
     // Compute an automatic branch before changing any net membership or
-    // geometry.  `smartRoute` returns null when every candidate is unsafe;
-    // falling back to [srcPos, P] would let that branch drill a body and would
+    // geometry.  `smartRoute` returns null when each candidate is unsafe;
+    // falling back to [srcPos, P] can let that branch drill a body and can
     // also leave a partially merged net behind if the operation failed later.
     const mergingExisting = srcNet && targetNet && srcNet !== targetNet;
     let env = mergingExisting
@@ -6977,7 +6977,7 @@ export class Circuit {
       : this._routingEnv(srcNet?.id || null);
     let routed = allowDiagonal ? null : waypoints.length ? null : smartRoute(srcPos, P, env);
     if (!routed && targetNet && !mergingExisting && !waypoints.length && !allowDiagonal) {
-      // Prefer a branch that clears every committed wire. If no safe corridor
+      // Prefer a branch that clears each committed wire. If no safe corridor
       // exists, fall back to the target-net-excluded environment so the new
       // branch can still reach its requested attachment without rewriting the
       // existing net.
@@ -7114,9 +7114,9 @@ export class Circuit {
   }
 
   /**
-   * Route a wire from a free grid point (or a point on an existing wire via
+   * Route a wire from a free grid point (or a point on an existing wire through
    * `netId`) to `meet`, splicing into the target net. `meet` and the origin
-   * point may each touch a component terminal; those terminals are retained
+   * point can each touch a component terminal; those terminals are retained
    * as net members. `points` are optional hand-drawn waypoints between the
    * terminal and `meet`. Junction solder dots are derived from the resulting
    * geometry.
@@ -7218,7 +7218,7 @@ export class Circuit {
     return this.deleteWireSegments(netId, [{ branch, segment }]);
   }
 
-  /** Delete several visual segments at once (shift-selected across branches
+  /** Delete several visual segments immediately (shift-selected across branches
    *  and/or nets). Segments are cut from their branch polylines simultaneously,
    *  so indices never shift under one another; the affected nets are then split
    *  into the connected components of the remaining geometry. */
@@ -7260,7 +7260,7 @@ export class Circuit {
     net.junctions = this._netJunctions(net, next);
     // Cut apart, the pieces are separate signals: the name stays with the
     // piece its label, port, or rail gives it to, and the rest are unnamed
-    // (as a part spliced in leaves them), not joined by name.
+    // (as a part spliced in leaves them). A name does not join them.
     this._keepSplitNameAtSource(this._splitDisconnectedNet(net));
     this.syncJunctionSolders();
     return net;
@@ -7337,7 +7337,7 @@ export class Circuit {
 
   /** The nearest point on `net`'s wire to `point` and the side of it the
    *  point is on. A point on the wire itself has no side of its own: it keeps
-   *  `keepSide` (a label's current side) while that fits the segment, so a
+   *  `keepSide` (a label's current side) when that fits the segment, so a
    *  label carried along with its wire stays on the side it was put. */
   _nearestNetPathAttachment(net, point, keepSide = null) {
     let best = null;
@@ -7556,7 +7556,7 @@ export class Circuit {
    * Tee the unconnected pins of `refs` into the managed wire they rest on:
    * a pin dropped on the interior of one net's wire (a port on a rail, a gate
    * on a bias line) joins that net there, with a junction. Pins already on a
-   * net never join another this way (that would short two nets from a drop),
+   * net never join another this way (that can short two nets from a drop),
    * and a point where two nets' wires meet is ambiguous and left alone. Wire
    * ends are reconnectCoincidentNets' business. Returns the pins joined.
    */
@@ -7614,7 +7614,7 @@ export class Circuit {
     }
     const same = (a, b) => a.x === b.x && a.y === b.y;
     const isEnd = (point, path) => path.length >= 2 && (same(path[0], point) || same(path.at(-1), point));
-    // Every end is found against the drawing as it landed, before any joins.
+    // Each end is found against the drawing as it landed, before any joins.
     const ends = [];
     for (const id of carried) {
       const net = this.nets.get(id);
@@ -7635,7 +7635,7 @@ export class Circuit {
       }
     }
     for (const end of ends) {
-      // The nets there now: an earlier join may have merged either.
+      // The nets there now: an earlier join can have merged either.
       const nets = [...this.nets.values()];
       const target = nets.find((net) => this._explicitBranches(net).some((p) => pointOnPath(end, p) && !isEnd(end, p)));
       const source = nets.find((net) => this._explicitBranches(net).some((p) => isEnd(end, p)));
@@ -7705,11 +7705,11 @@ export class Circuit {
   }
 
   /**
-   * The routing algorithm places an ACTUAL `solder` component at every junction
+   * The routing algorithm places an ACTUAL `solder` component at each junction
    * where >=3 branches of a net meet (the shared point of the balanced path
    * layout). Idempotent: a point already carrying a solder (manual or prior) is
    * left alone. Auto-placed solders are tagged with value "junction" so a later
-   * pass can drop the ones whose junction no longer exists (e.g. after moving
+   * pass can drop the ones whose junction no longer exists (for example after moving
    * or deleting a device); manually placed dots (empty value) are preserved.
    * Returns the newly added solders.
    */
@@ -7781,7 +7781,7 @@ export class Circuit {
       const [x, y] = key.split(',').map(Number);
       added.push(this.addComponent('solder', { x, y, value: netIds.size === 1 ? 'junction' : `junction:${[...netIds].sort().join('|')}` }));
     }
-    // Prune every dot that is not on a current same-net junction. This keeps
+    // Prune each dot that is not on a current same-net junction. This keeps
     // both auto and manually inserted solder annotations from floating.
     for (const [key, comp] of solders) {
       if (!junctions.has(key)) {
@@ -7959,7 +7959,7 @@ export class Circuit {
       const num = parseInt(String(n.id).replace(/\D/g, ''), 10) || 0;
       if (num > maxNetId) maxNetId = num;
     }
-    // Keep the id counter ahead of every loaded net so new nets never collide
+    // Keep the id counter ahead of each loaded net so new nets never collide
     // with (and silently overwrite) a loaded one.
     circuit._netId = maxNetId;
     circuit.netNameWarnings = (data.netNameWarnings || [])
@@ -8030,7 +8030,7 @@ export class Circuit {
       circuit._syncValueLabel(component);
       circuit._syncTransferFunctionLabel(component);
     }
-    // A switch's value is its phase, shown as its label.
+    // A switch's value is its phase. Its label shows the phase.
     for (const component of circuit.components.values()) {
       if (switchState(component) && component.value) circuit._syncSwitchLabel(component.refdes, component.value);
     }
@@ -8045,7 +8045,7 @@ export class Circuit {
       circuit._syncAnalysisAttributes(net);
       circuit._syncInterfacePinLabels(net, { enforceName: !net.name, preserveSource: true });
     }
-    // every junction is a real vertex, drop duplicate branches, and reduce each
+    // each junction is a real vertex, drop duplicate branches, and reduce each
     // net to a minimal connected structure (no parallel wires, no loops).
     for (const net of circuit.nets.values()) circuit._reduceNet(net);
     circuit.syncJunctionSolders();
@@ -8077,7 +8077,7 @@ export function analysisSignature(circuit) {
 }
 
 /**
- * The circuit every analysis reads: this one, or, when it has drawing-only
+ * The circuit each analysis reads: this one, or, when it has drawing-only
  * parts, a copy without them and without the wires and labels that only
  * they had. Physical net ids and refdes are kept, so a report still names
  * the drawing's own nets and parts.

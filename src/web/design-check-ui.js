@@ -236,7 +236,7 @@ function focusCheckIssue(issue) {
 let renderedCheckReport;
 
 /** One collapsible group per issue category; rows show only the location,
- * since the group header already names the problem. */
+ * because the group header already names the problem. */
 export function renderCheckSummary() {
   if (!checkSummaryBodyEl || renderedCheckReport === editor.lastCheckReport) return;
   renderedCheckReport = editor.lastCheckReport;
@@ -261,7 +261,7 @@ export function renderCheckSummary() {
     checkSummaryBodyEl.appendChild(pass);
     return;
   }
-  // Every repair that needs no decision, in one undo entry.
+  // Each repair that needs no decision, in one undo entry.
   const fixable = issues.filter((issue) => issueFix(editor.circuit, issue.detail)).length;
   if (fixable) {
     const all = document.createElement('button');
@@ -271,7 +271,7 @@ export function renderCheckSummary() {
     all.title = 'Fix the safe issues';
     all.addEventListener('click', () => {
       const fixed = commit(() => fixAllIssues(editor.circuit, evaluate));
-      logLine(fixed ? `fixed ${fixed} issue${fixed === 1 ? '' : 's'}` : 'nothing could be fixed safely');
+      logLine(fixed ? `fixed ${fixed} issue${fixed === 1 ? '' : 's'}` : 'nothing can be fixed safely');
       runCheck();
       render();
     });
@@ -341,7 +341,7 @@ function checkIssueLocation(issue) {
 
 /** Design check has one control in the status bar whether or not the side
  * panel is showing: "Check" runs it; after a run the chip shows the result
- * and opens the report. The panel's own button reads Re-check once a report
+ * and opens the report. The panel's own button reads Re-check one time a report
  * exists, and Clear appears beside it. */
 function syncCheckChip(count) {
   const pending = count === null || count === undefined;

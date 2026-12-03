@@ -1,5 +1,5 @@
 /**
- * A Bode graph -- magnitude over phase -- in the Plots window, as every
+ * A Bode graph -- magnitude over phase -- in the Plots window, as each
  * mode that draws one has it (the small-signal and the
  * switched-capacitor modes): the two plots, the legend under them, and the
  * actions row: Clear graph, Annotate graph, and with phase, which puts the
@@ -22,8 +22,8 @@ export function bodeGraphPair() {
 }
 
 /** Draw `specs` ({ magnitude, phase }) in `host`, the plots staying in
- *  place while they redraw (a zoomed view stays too); with none, a hint to
- *  check a trace, while there are traces. */
+ *  place when they redraw (a zoomed view stays too); with none, a hint to
+ *  check a trace, when there are traces. */
 export function showBodeGraphs(host, pair, specs, hasTraces) {
   if (!specs) {
     host.replaceChildren(el('p', { class: 'field-hint', text: hasTraces ? 'Check a trace below to plot it.' : '' }));
@@ -60,7 +60,7 @@ function bodeGraphActions({ clear, annotate, ready, state }) {
 /**
  * Under the graph: a legend row per trace of `traces` (named by
  * `label(trace)`; `hold(trace)` holds one; `redraw()` after one is shown or
- * hidden), then the actions, hidden with no traces. `setTraces(list)` takes
+ * hidden), then the actions, which hide when there are no traces. `setTraces(list)` takes
  * the mode's traces to `list` and redraws; Clear graph also drops the held
  * records (`holds`, `holdsChanged`).
  */

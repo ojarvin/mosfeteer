@@ -44,7 +44,7 @@ function segmentBox(a, b, pad = 10) {
  */
 export function designIndex(circuit) {
   const items = [];
-  // The labels by the part that owns them and the net they name, grouped once.
+  // The labels by the part that owns them and the net they name. The index groups them after.
   const owned = new Map();
   const named = new Map();
   for (const label of circuit.labels.values()) {
@@ -95,7 +95,7 @@ export function designIndex(circuit) {
 }
 
 /**
- * Search one design. Every word of `query` must be found -- in the design's
+ * Search one design. Each word of `query` must be found -- in the design's
  * name, its tags, its notes, or one of its items (a part's type counts: `pmos`,
  * `current source`); `#word` looks only at tags. Returns null when the design
  * does not match, else `{ hits }`: the items that matched a word.

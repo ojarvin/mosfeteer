@@ -41,7 +41,7 @@ function autoNumber(component) {
 const SAME_LINE = 2 * GRID;
 
 /**
- * The renames that number `refs` (default: every automatically named part)
+ * The renames that number `refs` (default: each automatically named part)
  * in `order` (RENUMBER_ORDERS key), as [{ from, to }] for the parts whose
  * name changes. A part's place is its body's center. Parts are gathered
  * into rows (or columns) across `then`, nearly level ones together; the

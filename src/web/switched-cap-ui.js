@@ -5,7 +5,7 @@
  * the input and output (a port of any kind, or any net) and the phase whose
  * end the output is read at, shows each phase's closed switches, and Derive
  * gives the equation. It works as the other modes do: the capacitances are
- * Values rows (value-row.js, saved with the design as `analysisValues.sc`),
+ * Values rows (value-row.js; the design keeps them as `analysisValues.sc`),
  * and each Derive adds its result to the Plots window's graph -- magnitude
  * or phase over f/f_s, a legend to show or take off each, Annotate graph to
  * put it on the drawing.
@@ -84,7 +84,7 @@ const phaseName = (name) => (/^\$.*\$$/.test(name) ? math(name.replace(/^\$+|\$+
 const PORT_TYPES = { input: ['input', 'inputoutput', 'port'], output: ['output', 'inputoutput', 'port'] };
 
 /** What a select offers: the drawing's ports of that role (input, output,
- *  in/out, or plain ports), then every other net -- named ones by name,
+ *  in/out, or plain ports), then each other net -- named ones by name,
  *  the rest by id. Each as { value, text }. */
 function netChoices(role) {
   const circuit = editor.circuit;
@@ -162,7 +162,7 @@ function gainSymbols() {
 /** A value's number: as set, else its kind's default. */
 const capacitance = (name) => settings().values[name] ?? (gainSymbols().has(name) ? DEFAULT_GAIN : 1);
 
-/** Every capacitance the latest result and the graph's traces reach. */
+/** Each capacitance the latest result and the graph's traces reach. */
 function shownSymbols() {
   const names = new Set();
   const add = (value) => { for (const name of resultSymbols(value, value?.variable || 'z')) names.add(name); };
@@ -176,7 +176,7 @@ function numbered(value) {
   return withCoefficients(value, Object.fromEntries(resultSymbols(value, value?.variable || 'z').map((name) => [name, capacitance(name)])));
 }
 
-/** Saved once a frame while a slider moves: one undo step a finished
+/** Saved one time a frame when a slider moves: one undo step a finished
  *  adjustment (changed), as the Bode graph's Values. */
 function saveValues() {
   if (saveFrame) return;
@@ -216,7 +216,7 @@ function renderValues({ force = false } = {}) {
 
 // ----- deriving --------------------------------------------------------------------------
 
-/** Derive, with the analysis window's busy dots up while it runs. */
+/** Derive, with the analysis window's busy dots up when it runs. */
 function derive() {
   deriving(deriveNow);
 }
@@ -240,7 +240,7 @@ function deriveNow() {
  *  (V_OUT/V_IN), as the signal-flow graph's; the equation is its identity. */
 function addTrace(result) {
   const existing = traces.find((trace) => !trace.held && trace.equation === result.equation);
-  // In w (sampled every slot) a step is a slot: S a period on the graph's axis.
+  // In w (sampled each slot) a step is a slot: S a period on the graph's axis.
   const stepping = { variable: result.variable, steps: result.sampling === 'slot' ? result.slots : 1 };
   if (existing) {
     Object.assign(existing, { value: result.value, gains: result.gains, on: true }, stepping);
@@ -248,7 +248,7 @@ function addTrace(result) {
   }
   const color = freeTraceColor(new Set(traces.map((trace) => trace.color)), traces.length);
   traces.push({ id: `sc-${traces.length}-${result.equation}`, label: result.label, equation: result.equation, color, value: result.value, gains: result.gains, on: true, ...stepping });
-  // Its held copies, saved with the design, come back with it.
+  // The design keeps its held copies, and they come back with it.
   restoreHolds();
 }
 
@@ -269,8 +269,8 @@ function renderResult() {
   host.replaceChildren(
     el('div', { class: 'sc-equation' }, [math(result.equation, true)]),
     el('p', { class: 'field-hint' }, result.sampling === 'slot'
-      ? ['Read at the end of ', phaseName(result.states[result.readout].name), '. The input is sampled every slot, as it is at each phase\'s end: ', math(`w = z^{1/${result.slots}}`), ', one slot of the timing diagram.']
-      : ['Read at the end of ', phaseName(result.states[result.readout].name), '. The input is sampled once a period and held through every phase: ', math('z'), ', one period.']),
+      ? ['Read at the end of ', phaseName(result.states[result.readout].name), '. The input is sampled at each slot, as it is at each phase\'s end: ', math(`w = z^{1/${result.slots}}`), ', one slot of the timing diagram.']
+      : ['Read at the end of ', phaseName(result.states[result.readout].name), '. The input is sampled one time each period and held through all phases: ', math('z'), ', one period.']),
     el('div', { class: 'sc-roots' }),
   );
   renderRoots();
@@ -292,7 +292,7 @@ function renderRoots() {
  *  noise table's devices do). */
 const partsOf = (row) => [...row.switches, ...row.capacitors];
 
-/** Light up `parts` on the drawing while a row is pointed at. */
+/** Light up `parts` on the drawing when a row is pointed at. */
 function emphasize(parts) {
   const next = parts || [];
   if (next.length === editor.equationEmphasis.length && next.every((ref, i) => ref === editor.equationEmphasis[i])) return;
@@ -395,7 +395,7 @@ function renderCalculatorFields() {
   const gains = new Set(result?.gains || []);
   const field = (label, value, placeholder, onInput, unit) => {
     const input = el('input', { type: 'text', class: 'sc-calc-field', value: value ?? '', placeholder, 'aria-label': plainTexText(label) });
-    // Applied once entered; the fields stay as they are, focus too.
+    // Applied after entered; the fields stay as they are, focus too.
     onFieldCommit(input, (text) => { onInput(text.trim()); changed(); calculatorResult(); });
     return el('div', { class: 'sc-calc-row' }, [el('span', { class: 'signal-flow-source-name' }, [math(label)]), input, el('span', { class: 'sc-calc-unit', text: unit })]);
   };
@@ -451,7 +451,7 @@ function writeSizing() {
   const bad = values.find(({ farads }) => !(farads > 0));
   if (bad) { logLine(`${bad.name}: ${calc().values[bad.name]} is not a capacitance`, 'error'); return; }
   if (!values.length) return;
-  // A bare number would read as a coefficient; a unit keeps it a value.
+  // A bare number can read as a coefficient; a unit keeps it a value.
   const done = commit(() => {
     for (const { name, farads } of values) setPartValue(editor.circuit, name, siResult(farads) || `${farads}F`);
     return true;
@@ -539,7 +539,7 @@ function heldLabel(trace) {
 }
 
 // Held traces are saved with the design (trace-hold.js): a record each, by
-// the equation it was held from, made into a trace as that one comes back;
+// the equation it was held from. It becomes a trace as that one comes back;
 // the traces drawn, each held one named by the values it was held at.
 const { holds, holdsChanged, label: traceLabel, shown: shownTraces, restore: restoreHolds } = heldTraces('switched-cap', {
   traces: () => traces, heldLabel, liveLabel, heldFrom, liveOf: (trace) => trace.equation,
@@ -646,11 +646,11 @@ export function installSwitchedCapUi() {
       row('Read at', 'sc-readout', select('sc-readout', 'readout')),
       el('p', { class: 'field-hint', text: 'A port of any kind, or any net.' }),
       row('Input sampled', 'sc-sampling', el('select', { id: 'sc-sampling', onchange: (ev) => { settings().sampling = ev.target.value; changed(); } }, [
-        el('option', { value: '', text: 'once a period' }),
-        el('option', { value: 'slot', text: 'every slot' }),
+        el('option', { value: '', text: 'one time each period' }),
+        el('option', { value: 'slot', text: 'at each slot' }),
       ])),
-      el('p', { class: 'field-hint', text: 'Once a period: one sample in each clock period, held during all phases. This is the same as a sample-and-hold at the input. The result is H(z), with z one period.' }),
-      el('p', { class: 'field-hint', text: 'Every slot: the input at the end of each phase, which can change during the period. The result is H(w), with w one slot of the timing diagram. If the circuit samples at several phases, the result is an average, with notches at multiples of the clock.' }),
+      el('p', { class: 'field-hint', text: 'One time each period: one sample in each clock period, held during all phases. This is the same as a sample-and-hold at the input. The result is H(z), with z one period.' }),
+      el('p', { class: 'field-hint', text: 'At each slot: the input at the end of each phase, which can change during the period. The result is H(w), with w one slot of the timing diagram. If the circuit samples at several phases, the result is an average, with notches at multiples of the clock.' }),
     ]),
     el('fieldset', { class: 'analysis-approximations' }, [el('legend', { text: 'Phases' }), el('div', { class: 'sc-phases' })]),
     el('p', { class: 'analysis-stale sc-stale', hidden: true, text: 'The circuit changed after the analysis derived this result.' }),
@@ -662,7 +662,7 @@ export function installSwitchedCapUi() {
         ' kT/C noise with each Derive',
       ]),
       el('div', { class: 'sc-noise-result' }),
-      el('p', { class: 'field-hint', text: 'The switch noise, kT/C for each phase, referred to the input. The op-amp noise is not included.' }),
+      el('p', { class: 'field-hint', text: 'The switch noise is kT/C for each phase. The table refers it to the input. The table does not include the op-amp noise.' }),
     ]),
     el('fieldset', { class: 'analysis-approximations sc-strays' }, [
       el('legend', { text: 'Plate parasitics' }),
@@ -696,7 +696,7 @@ export function installSwitchedCapUi() {
     { label: 'kT/C noise table', identity: { kind: 'noise', source: 'switched-cap' }, available: !!calculatorNumbers()?.figures.ok, run: annotateNoise },
     { label: 'Bode plot', identity: { kind: 'plot', source: 'switched-cap', key: /^response::/ }, available: !!graphPlot(), run: () => annotateGraph({ phase: true }) },
   ]);
-  // The drawing may have changed while the window was open.
+  // The drawing can have changed when the window was open.
   const actions = [modeDerive(section, { className: 'sc-derive', derive, refill: () => {
     fillForm();
     if (latest) section.querySelector('.sc-stale').hidden = latest.revision === editor.modelRevision;

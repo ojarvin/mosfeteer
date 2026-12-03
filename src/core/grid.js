@@ -1,5 +1,5 @@
 /**
- * Coarse placement grid. Every world coordinate of a terminal, a component
+ * Coarse placement grid. Each world coordinate of a terminal, a component
  * origin, or a wire point must be an integer multiple of GRID.
  */
 export const GRID = 40;

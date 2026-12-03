@@ -5,11 +5,11 @@
  */
 
 /**
- * The union of a label's line rectangles (client pixels), widened by the
+ * The union of a label's line rectangles (client pixels). It is made wider by the
  * label's padding (`{ left, top, right, bottom }` in world units, each
  * `scale.x`/`scale.y` pixels on screen). Each line is measured on its own:
  * a wrapper around several lines is as wide as the box it was given, which
- * would feed the last measurement back into the next. Null without lines.
+ * can feed the last measurement back into the next. Null without lines.
  */
 export function paddedLineBounds(rects, padding, scale) {
   const lines = rects.filter((rect) => rect.width > 0 && rect.height > 0);

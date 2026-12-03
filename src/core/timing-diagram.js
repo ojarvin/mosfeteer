@@ -1,6 +1,6 @@
 /**
  * Timing diagram: one clock waveform per switch phase, and signal rows of
- * the diagram's own (`timing.signal`), drawn under the drawing as
+ * the diagram's own (`timing.signal`). It is drawn under the drawing as
  * annotations. The contract (waves as slots, lead-in, non-overlap gaps,
  * analog and bus rows, breaks, arrows, marks, spans) is docs/beats.md.
  *
@@ -98,7 +98,7 @@ export function beatTimingBits(circuit, key) {
   return (circuit.beats || []).map((_, index) => (switchStateAt(circuit, first.refdes, index) === 'closed' ? '1' : '0')).join('');
 }
 
-/** The rows a diagram has, in drawing order: every switch phase, then the
+/** The rows a diagram has, in drawing order: each switch phase, then the
  *  diagram's own signals (`signal: true`) -- those drawn already, plus
  *  `add`, minus `remove` (names as typed). A signal named like a switch
  *  phase is that phase. `drawing` reads the drawn diagram's rows rather
@@ -143,7 +143,7 @@ export function defaultTimingPairs(waves, skip = new Set()) {
 }
 
 /**
- * The columns every row shares, and each row's level in each: [{ w, kind:
+ * The columns each row shares, and each row's level in each: [{ w, kind:
  * 'lead'|'slot'|'gap', at }] and, per row, ['0'|'1', ...]. A column's `at`
  * is the slot boundary a change of level there belongs to: 0 before the
  * first slot, `count` after the last (-1 for the lead-in). `waves` are the
@@ -180,7 +180,7 @@ export function timingColumns(waves, { slotCells = DEFAULT_SLOT_CELLS, pairs = [
   return { columns, levels: drawn, count };
 }
 
-/** How far an edge may shift, in cells, either way. */
+/** How far an edge can shift, in cells, either way. */
 export const MAX_EDGE_SHIFT = 8;
 
 /**
@@ -401,7 +401,7 @@ function stateName(sources) {
 /**
  * The states a drawn diagram steps through, for beats: each run of slots in
  * which the same phases are high is one state, [{ name, closed: Set of phase
- * keys }], named after the phases high in it. Null without a diagram.
+ * keys }]. Each has the name of the phases that are high in it. Null without a diagram.
  */
 export function timingStates(circuit) {
   return stateRuns(circuit)?.map(({ name, closed }) => ({ name, closed })) ?? null;
@@ -410,7 +410,7 @@ export function timingStates(circuit) {
 /**
  * Where in the period each of timingStates ends, in slots: `{ ends, slots }`,
  * `ends[k]` the slot state k ends at (its last slot + 1; the period's first
- * state may wrap round from its end), `slots` the slots in a period. Null
+ * state can wrap round from its end), `slots` the slots in a period. Null
  * without a diagram.
  */
 export function timingStateEnds(circuit) {
@@ -451,7 +451,7 @@ function stateRuns(circuit, { drawing = false } = {}) {
 
 /**
  * The state of the drawn diagram each beat shows, where the beats and the
- * diagram are in step: a Map of beat index to state index, for every run of
+ * diagram are in step: a Map of beat index to state index, for each run of
  * consecutive beats that goes through all the diagram's states in order
  * (as Make beats makes them), each beat closing exactly the switches of the
  * phases high in its state. Beats outside such a run are not in it.
@@ -492,7 +492,7 @@ export function timingBeatBands(circuit, index) {
   });
   const runs = stateRuns(circuit, { drawing });
   const slots = new Set(runs[state].slots);
-  // A signal may run longer than the phases, which hold their last level.
+  // A signal can run longer than the phases, which hold their last level.
   const last = Math.max(...runs.flatMap((run) => run.slots));
   const slotOf = (column) => (column.kind === 'gap' ? null : Math.min(last, column.at < 0 ? count - 1 : column.at >= count ? 0 : column.at));
   const top = before.y - GRID / 2;
@@ -608,7 +608,7 @@ export function drawnTimingDiagram(circuit) {
   const waves = parts.filter((label) => (label.kind === 'line' || label.kind === 'box') && !label.timing.part);
   const names = parts.filter((label) => label.kind === 'label' && !label.timing.part);
   // Where it stands, from its names: they keep one place beside the waves,
-  // while a wave's own extent moves with its edges (one shifted early at
+  // when a wave's own extent moves with its edges (one shifted early at
   // the start reaches left) and its levels (a top row low throughout).
   const x = names.length ? Math.max(...names.map((label) => label.bbox().x + label.bbox().w)) + LABEL_GAP : Math.min(...waves.map((label) => label.bbox().x));
   const y = names.length ? Math.min(...names.map((label) => label.anchorWorld().y - rowHeight(label.timing.height) / 2)) : Math.min(...waves.map((label) => label.bbox().y));
@@ -616,7 +616,7 @@ export function drawnTimingDiagram(circuit) {
   // The rows' order, top to bottom, as the names stand.
   const sorted = [...names].sort((a, b) => a.anchorWorld().y - b.anchorWorld().y);
   const order = sorted.map((label) => label.timing.phase);
-  // The diagram's own signals, spelled as their names are.
+  // The diagram's own signals. Their spelling is that of their names.
   const signals = sorted.filter((label) => label.timing.signal).map((label) => ({ key: label.timing.phase, source: label.text }));
   const { arrows = [], marks = [], spans = [], breaks = [] } = first.timing;
   // The arrows, marks and spans not drawn: their edges have gone.
@@ -635,7 +635,7 @@ function arranged(phases, order) {
   return [...new Set([...listed, ...phases])];
 }
 
-/** The pairs of rows kept from overlapping under `setting`: 'auto' (every
+/** The pairs of rows kept from overlapping under `setting`: 'auto' (each
  *  two phases never high together, defaultTimingPairs), 'none', or pairs
  *  of phase keys. Returns [a, b] row indices. */
 export function timingPairs(rows, setting = 'auto') {
@@ -651,7 +651,7 @@ export function timingPairs(rows, setting = 'auto') {
   return defaultTimingPairs(rows.map((row) => row.bits), skip);
 }
 
-/** Every row's wave as the diagram would draw it now (see the header):
+/** Each row's wave as the diagram can draw it now (see the header):
  *  [{ key, source, bits, values, hold, bus, words, height, from, complementOf, signal }]
  *  (an analog row's `values` or a bus row's `bus`, its `bits` all low, one
  *  per value, so it counts its slots as the others do), `from` one of
@@ -686,7 +686,7 @@ export function timingRowSources(circuit, { fromBeats = false, typed = new Map()
 const sameEdge = (a, b) => samePhase(a.row, b.row) && a.at === b.at;
 
 /** The diagram's arrows, marks, spans and breaks as given (edge references
- *  by row key), each once -- one break a slot, the last given -- a span's
+ *  by row key), each after -- one break a slot, the last given -- a span's
  *  text trimmed. */
 function timingNotes({ arrows = [], marks = [], spans = [], breaks = [] }) {
   const edge = (ref) => ({ row: String(ref.row), at: Math.round(Number(ref.at)) });
@@ -707,10 +707,10 @@ function timingNotes({ arrows = [], marks = [], spans = [], breaks = [] }) {
  * corner: `edgeOf(ref)` finds a drawn edge ({ x, row }) or null; `textAt`
  * where a span's text goes, placed one way or another (spanText). An arrow
  * runs from the middle of one edge to the middle of the other. A mark is a
- * dashed line through every row at its edge, a cell past the waves above
+ * dashed line through each row at its edge, a cell past the waves above
  * and below; a span is a dashed line
  * at each of its two edges, reaching below the waves to an arrow between
- * them -- in a lane of its own where spans or their texts would overlap --
+ * them -- in a lane of its own where spans or their texts can overlap --
  * with its text under that, or a narrow span's beside it. Returns the pieces, the guides ({ kind, index, x, bottom }), the items whose
  * edges are not drawn ({ kind, index }), and the height they all reach.
  */
@@ -747,7 +747,7 @@ function notesLayout(notes, edgeOf, rows, textAt = () => null) {
   // ends no later than it starts, so spans meeting at an edge read as one
   // line, |--|--|. A wide span's text goes under its arrow. A narrow span's
   // goes after its right arrow -- or, when the next span starts where that
-  // text would be, before its left one, else under it, whichever lets the
+  // text is, before its left one, else under it, whichever lets the
   // two share the lane -- and where no other span's dashed line crosses it.
   const lanes = [];
   const sorted = [...placed].sort((a, b) => spanArrows(a).left - spanArrows(b).left || a.x1 - b.x1);
@@ -932,7 +932,7 @@ function timingDiagram(circuit, { bits: given = {}, fromBeats = false, slot = nu
     if (wave.bus && !phase.signal) throw new Error(`${plainTexText(phase.source)} is a switch phase, and its row is digital (1 and 0). For a bus row, add a signal (timing --add).`);
     typed.set(phase.key, wave);
   }
-  // A bus row's words, added to those it has (an empty one is taken away).
+  // A bus row's words. They are added to those it has (an empty one is taken away).
   for (const [name, entries] of Object.entries(givenWords)) {
     const phase = named(name);
     const known = existingTimingDiagram(circuit);
@@ -979,7 +979,7 @@ function timingDiagram(circuit, { bits: given = {}, fromBeats = false, slot = nu
   const analog = rows.map((row) => (row.values ? analogRowGeometry(row.values, columns, { hold: row.hold }) : null));
   const bars = rows.map((row) => (row.bus ? busRowGeometry(row.bus, columns) : null));
   const edges = rows.map((row, r) => (bars[r] ? bars[r].edges : analog[r] ? [] : timingRowEdges(levels[r], columns, 0, 0, drawnShift[r], geometry.heights[r])));
-  // An analog row's every slot start is a point to attach to.
+  // An analog row's each slot start is a point to attach to.
   const edgeOf = (ref) => {
     const r = rows.findIndex((row) => samePhase(row.key, ref.row));
     if (r >= 0 && analog[r]) {
@@ -1030,7 +1030,7 @@ function timingDiagram(circuit, { bits: given = {}, fromBeats = false, slot = nu
   };
   const missing = [...layout.missing, ...notes.breaks.flatMap((_, index) => (cuts.some((cut) => cut.index === index) ? [] : [{ kind: 'break', index }]))];
   if (draw === 'plan') return { missing };
-  // The design keeps it as its name labels carry it, the settings once.
+  // The design keeps it as its name labels carry it, the settings after.
   circuit.timing = normalizeTimingSpec({ ...settings, rows: rows.map((row) => ({ source: row.source, ...rowTiming(row, own(row.key)) })) });
   if (!draw) return { missing };
 
@@ -1042,7 +1042,7 @@ function timingDiagram(circuit, { bits: given = {}, fromBeats = false, slot = nu
     text: row.source,
     math: isTexSource(row.source),
     align: 'right',
-    // Placed below, once the diagram's spot is known.
+    // Placed below, after the diagram's spot is known.
     x: 0,
     y: geometry.tops[index],
     timing: { ...rowTiming(row, own(row.key)), ...settings },

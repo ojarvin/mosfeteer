@@ -11,7 +11,7 @@ import { GRID } from '../core/grid.js';
 import { componentShapeSvg, labelShapeSvg } from '../core/render.js';
 import { EASE_OUT } from './easing.js';
 
-// A huge edit (select-all move, loading a template through a command) should
+// A huge edit (select-all move, loading a template through a command) must
 // still acknowledge the commit without building thousands of SVG nodes.
 const MAX_RECTS = 80;
 const MAX_PIECES = 1500;
@@ -70,8 +70,8 @@ function labelKey(label) {
   try { anchor = label.anchorWorld(); } catch { /* no anchor */ }
   // Owned labels store a local offset, so compare the world anchor as well.
   // Not the box: the committed `before` document is rebuilt from JSON without
-  // the browser's text measurements, so every box would differ and every
-  // label on the sheet would flash on each commit.
+  // the browser's text measurements, so each box can differ and each
+  // label on the sheet can flash on each commit.
   return JSON.stringify([label.toJSON ? label.toJSON() : label, anchor]);
 }
 
@@ -256,7 +256,7 @@ export function revealTime(share) {
 }
 
 /** When each point of a run is reached, by its share of the run's length:
- *  `pointKey -> ms`, the earliest over every run through it. */
+ *  `pointKey -> ms`, the earliest over each run through it. */
 function arrivals(runs) {
   const at = new Map();
   for (const run of runs) {
@@ -274,7 +274,7 @@ function arrivals(runs) {
 }
 
 /** SVG markup for one feedback burst: `under` glows behind the drawing (the
- * objects' own shapes, restyled by CSS), `over` sits on top (connection
+ * objects' own shapes, which CSS styles again), `over` sits on top (connection
  * ripples, and the trailing red halo of deleted objects), and `reveal` is
  * mask content that hides each run of new wire and uncovers it from one
  * end to the other (from `from`, where the wire was begun), so the wire's

@@ -78,7 +78,7 @@ export function persistDraft() {
   editor.draftTimer = setTimeout(flushDraft, 150);
 }
 
-// A failed draft write is reported once, until a write succeeds again.
+// A failed draft write is reported after, until a write succeeds again.
 let draftFailureShown = false;
 
 export function flushDraft() {
@@ -89,7 +89,7 @@ export function flushDraft() {
     // document, never the disposable preview clone.
     const committed = editor.previewTransaction?.baseCircuit || editor.circuit;
     const state = committed.toJSON();
-    // A draft that matches its saved file stores the drawing once.
+    // A draft that matches its saved file stores the drawing after.
     const clean = JSON.stringify(state) === editor.lastSavedSnapshot;
     windowSession.writeDraft({
       name: editor.currentCircuitName,
@@ -104,7 +104,7 @@ export function flushDraft() {
   } catch (err) {
     if (draftFailureShown) return;
     draftFailureShown = true;
-    logLine(`Could not preserve local draft: ${err.message}`, 'error');
+    logLine(`Cannot preserve local draft: ${err.message}`, 'error');
   }
 }
 
@@ -129,7 +129,7 @@ export function restoreDraft() {
     editor.restoredDraftPath = editor.currentDocumentPath;
     editor.activeSyncSuspended = !editor.currentDocumentPath;
   } catch (err) {
-    logLine(`Could not restore local draft: ${err.message}`, 'error');
+    logLine(`Cannot restore local draft: ${err.message}`, 'error');
     editor.lastSavedSnapshot = snapshot();
   }
 }
@@ -178,7 +178,7 @@ async function refreshCircuitList() {
   try {
     editor.workspaceState = await persistence.workspace();
   } catch (err) {
-    logLine(`Could not list documents: ${err.message}`, 'error');
+    logLine(`Cannot list documents: ${err.message}`, 'error');
     return;
   }
   const { documents = [], recent = [], folder = null } = editor.workspaceState;
@@ -193,7 +193,7 @@ async function refreshCircuitList() {
   const groups = [[workspaceGroup, documents], [elsewhereGroup, recentEntries]];
   const lockedFolder = folder?.locked ? folder.name : '';
   // Browser-only: files opened on their own (not the open one) can all be
-  // taken off the list at once.
+  // taken off the list immediately.
   const clearable = persistence.browserOnly ? (folder ? recent : documents).filter((doc) => doc.path !== editor.currentDocumentPath).length : 0;
   const signature = JSON.stringify([groups.map(([name, items]) => [name, items.map((item) => [label(item), item.path])]), lockedFolder, clearable]);
   if (circuitSelectEl.dataset.signature !== signature) {
@@ -230,7 +230,7 @@ async function refreshCircuitList() {
 
 /**
  * Run a browser-only file operation, and when the browser needs permission
- * for the file or folder again (after a reload), explain and ask for it once.
+ * for the file or folder again (after a reload), explain and ask for it after.
  * The explanation's button click is what lets the browser show its prompt.
  */
 async function withFileAccess(action) {
@@ -250,7 +250,7 @@ async function withFileAccess(action) {
   }
 }
 
-/** Take every file opened on its own off the document list, but the open one. */
+/** Take each file opened on its own off the document list, but the open one. */
 async function clearOpenedFiles() {
   const { documents = [], recent = [], folder = null } = editor.workspaceState || {};
   const count = (folder ? recent : documents).filter((doc) => doc.path !== editor.currentDocumentPath).length;
@@ -269,7 +269,7 @@ async function clearOpenedFiles() {
     await documentListChanged();
     logLine(`Removed ${removed} file${removed === 1 ? '' : 's'} from the document list. The files stay on disk.`);
   } catch (err) {
-    logLine(`Could not clear the document list: ${err.message}`, 'error');
+    logLine(`Cannot clear the document list: ${err.message}`, 'error');
   }
 }
 
@@ -306,7 +306,7 @@ export async function restoreStartup() {
 
 const FOLDER_TIP_KEY = 'mosfeteer:folder-tip';
 
-/** Once per browser, after a design is saved to a file of its own rather
+/** After per browser, after a design is saved to a file of its own rather
  *  than into a folder: a folder keeps the designs together, and saves
  *  into it ask nothing. */
 function folderTipOnce() {
@@ -333,7 +333,7 @@ function askForName() {
 // keeps its history. Null when unknown: the writer reads the file instead.
 let historyBase = null;
 // A newer file the live sync left alone because this window has unsaved
-// changes: not fetched again while it stays the newest.
+// changes: not fetched again when it stays the newest.
 let skippedRevision = null;
 
 /** The history a write stored, and the drawing it is now read against. */
@@ -345,7 +345,7 @@ function adoptWrittenHistory(sent, data) {
 }
 
 /** Save the open design. `overwriteNewer`: over a file changed on disk
- *  since, without asking again (the user chose to). */
+ *  because, without asking again (the user chose to). */
 export async function saveCircuit({ saveAs = false, overwriteNewer = false } = {}) {
   let name = circuitNameEl.value.trim();
   let target;
@@ -358,7 +358,7 @@ export async function saveCircuit({ saveAs = false, overwriteNewer = false } = {
         name: validDocumentName(name) || editor.currentCircuitName || '',
       });
     } catch (err) {
-      logLine(`Could not choose a save file: ${err.message}`, 'error');
+      logLine(`Cannot choose a save file: ${err.message}`, 'error');
       return false;
     }
     if (!choice) return false;
@@ -392,7 +392,7 @@ export async function saveCircuit({ saveAs = false, overwriteNewer = false } = {
   try {
     const state = editor.circuit.toJSON();
     // Saving over the open file sends the revision this window last saw: a
-    // file changed since is refused (code `changed`) and asked about below.
+    // file changed because is refused (code `changed`) and asked about below.
     const baseRevision = !overwriteNewer && target.path && target.path === editor.currentDocumentPath ? editor.lastSeenRevision : null;
     const saveWith = (options) => withFileAccess(() => persistence.save(target, state, { ...options, savePoint: true, historyBase, baseRevision }));
     let data;
@@ -441,7 +441,7 @@ export async function saveCircuit({ saveAs = false, overwriteNewer = false } = {
     return true;
   } catch (err) {
     if (err.code === 'canceled') logLine(`Save canceled${err.message === 'save canceled' ? '' : `: ${err.message}`}.`);
-    else logLine(`Could not save document: ${err.message}`, 'error');
+    else logLine(`Cannot save document: ${err.message}`, 'error');
     return false;
   } finally {
     editor.saveInFlight -= 1;
@@ -454,9 +454,9 @@ async function loadCircuit(path, quiet = false, options = {}) {
   if (!path) return false;
   const { syncGeneration: expectedGeneration, gate, ...loadOptions } = options;
   try {
-    // Only an interactive open may ask the browser for file access again.
+    // Only an interactive open can ask the browser for file access again.
     const data = await (loadOptions.open ? withFileAccess(() => persistence.load(path, loadOptions)) : persistence.load(path, loadOptions));
-    // The Atlas fetches while it flies, and lets the document in once it
+    // The Atlas fetches when it flies, and lets the document in after it
     // lands -- or not at all, when the flight turns back (the gate gives false).
     if (gate && (await gate) === false) return false;
     if (expectedGeneration !== undefined && (editor.saveInFlight || expectedGeneration !== editor.syncGeneration)) return false;
@@ -497,7 +497,7 @@ async function loadCircuit(path, quiet = false, options = {}) {
     // A transient load failure (active circuit whose file does not exist yet)
     // is retried by syncActiveCircuit on the next poll — log only the first.
     if (err.code === 'canceled') logLine(`Open canceled: ${err.message}.`);
-    else if (!quiet) logLine(`Could not open document: ${err.message}`, 'error');
+    else if (!quiet) logLine(`Cannot open document: ${err.message}`, 'error');
     return false;
   }
 }
@@ -582,7 +582,7 @@ export async function saveWindowState() {
   try {
     editor.syncGeneration += 1;
     const sent = JSON.parse(text);
-    // Never over a file changed since: the windows' state waits for the
+    // Never over a file changed because: the windows' state waits for the
     // reload or the next save (a refusal lands in the catch below).
     const data = await persistence.save({ path }, sent, { overwrite: true, historyBase, baseRevision: editor.lastSeenRevision });
     if (path !== editor.currentDocumentPath) return;
@@ -645,7 +645,7 @@ export async function writeDrawingAsSaved({ history = null, base = historyBase }
     persistDraft();
     return true;
   } catch (err) {
-    logLine(`Could not write ${displayPath(path)}: ${err.message}`, 'error');
+    logLine(`Cannot write ${displayPath(path)}: ${err.message}`, 'error');
     return false;
   } finally {
     editor.saveInFlight -= 1;
@@ -654,14 +654,14 @@ export async function writeDrawingAsSaved({ history = null, base = historyBase }
   }
 }
 
-// The toolbar's dirty dot asks on every frame; serializing the document each
+// The toolbar's dirty dot asks on each frame; serializing the document each
 // time cost most of a frame on a large drawing. The answer only changes with
 // the model (its revision, or a preview's), the document, or a save.
 let changedCache = null;
 
 /** Whether the document differs from what was last saved. `cached` reuses
- *  the answer while nothing it depends on changed: for the per-frame dirty
- *  dot, not for deciding whether work would be lost. */
+ *  the answer when nothing it depends on changed: for the per-frame dirty
+ *  dot, not for deciding whether work is lost. */
 /** Whether the open design matches its file (nothing unsaved). */
 export const documentIsClean = () => !!editor.lastSavedSnapshot && !documentChanged({ cached: true });
 
@@ -698,7 +698,7 @@ async function saveNamedExamples(dir) {
       await persistence.save({ ...(dir ? { dir } : {}), name: doc.name }, (await loadDesign(doc)).state, { overwrite: false });
       saved.push(doc.name);
     } catch (err) {
-      if (err.code !== 'exists') logLine(`Could not save ${doc.name} beside it: ${err.message}`, 'error');
+      if (err.code !== 'exists') logLine(`Cannot save ${doc.name} beside it: ${err.message}`, 'error');
     }
   }
   if (!saved.length) return;
@@ -713,7 +713,7 @@ async function openExampleDesign(path) {
   return openStateAsNewDesign(state, name, `Opened the example ${name}, unsaved. Save (Ctrl/Cmd+S) to keep it in your workspace.`);
 }
 
-/** Run an action that replaces the open document, asking first when that would discard unsaved changes. */
+/** Run an action that replaces the open document, asking first when that can discard unsaved changes. */
 export function requestDocumentAction(description, run, cancel = null) {
   if (!hasUnsavedChanges()) {
     // Nothing to lose but what the windows show: that goes to the file first.
@@ -735,8 +735,8 @@ function requestCircuitLoad(path) {
 }
 
 /** Open a document by path, after the unsaved-changes check. Resolves true
- *  once it is open, false when the load fails or the user keeps editing.
- *  With `gate`, the file is read at once but applied only once it settles
+ *  after it is open, false when the load fails or the user keeps editing.
+ *  With `gate`, the file is read immediately but applied only one time it settles
  *  -- not at all when it settles false (resolving false). */
 export function openDocumentPath(path, { gate = null } = {}) {
   if (isExamplePath(path)) return openExampleDesign(path);
@@ -758,17 +758,17 @@ export async function openDocumentDialog() {
     }
     requestCircuitLoad(choice.path);
   } catch (err) {
-    logLine(`Could not choose an open file: ${err.message}`, 'error');
+    logLine(`Cannot choose an open file: ${err.message}`, 'error');
   }
 }
 
-/** Pick another workspace folder; resolves true once it is the workspace. */
+/** Pick another workspace folder; resolves true after it is the workspace. */
 export async function chooseWorkspaceFolder() {
   let choice;
   try {
     choice = await showFileDialog(persistence, { mode: 'folder', dir: editor.workspaceState?.workspace || '' });
   } catch (err) {
-    logLine(`Could not choose a folder: ${err.message}`, 'error');
+    logLine(`Cannot choose a folder: ${err.message}`, 'error');
     return false;
   }
   if (!choice) return false;
@@ -778,7 +778,7 @@ export async function chooseWorkspaceFolder() {
     await refreshCircuitList();
     logLine(workspaceFolderMessage());
   } catch (err) {
-    logLine(`Could not change the workspace folder: ${err.message}`, 'error');
+    logLine(`Cannot change the workspace folder: ${err.message}`, 'error');
     return false;
   }
   await documentListChanged();
@@ -792,7 +792,7 @@ export async function addDocumentFiles() {
   try {
     choice = await showFileDialog(persistence, { mode: 'open' });
   } catch (err) {
-    logLine(`Could not choose files: ${err.message}`, 'error');
+    logLine(`Cannot choose files: ${err.message}`, 'error');
     return false;
   }
   if (!choice) return false;
@@ -823,7 +823,7 @@ async function revealCurrentDocument() {
   try {
     await persistence.reveal(editor.currentDocumentPath);
   } catch (err) {
-    logLine(`Could not show the document folder: ${err.message}`, 'error');
+    logLine(`Cannot show the document folder: ${err.message}`, 'error');
   }
 }
 
@@ -844,8 +844,8 @@ function newDocumentDestination() {
   return typeof window.showSaveFilePicker === 'function' ? 'to a file you choose' : 'as a browser download';
 }
 
-/** The name a save would copy the open design to: the name field's, when
- *  it differs from the design's own (not while renaming), else null. */
+/** The name a save can copy the open design to: the name field's, when
+ *  it differs from the design's own (not when renaming), else null. */
 function savesAsCopy() {
   const typed = circuitNameEl.value.trim();
   return editor.currentDocumentPath && !renaming && typed && typed !== editor.currentCircuitName ? typed : null;
@@ -888,7 +888,7 @@ let editedRevision = null;
 let editedAt = null;
 let modifiedTimer = 0;
 
-/** When the document last changed: the latest edit while there are unsaved
+/** When the document last changed: the latest edit when there are unsaved
  *  ones, else the file's own time (the last save, from here or elsewhere). */
 function documentModifiedAt(dirty) {
   if (!dirty) {
@@ -968,7 +968,7 @@ async function renameDocument(name) {
 
 /**
  * Rename a design's file: saved under `name` beside it (in `dir`), the old
- * file removed, its place on the Atlas carried over, and every other design
+ * file removed, its place on the Atlas carried over, and each other design
  * linking to it relinked (relinkWorkspace). The open design's own state
  * follows when it is the one renamed; its unsaved changes stay unsaved.
  * The editor's rename and the Atlas's listing both rename this way.
@@ -1016,7 +1016,7 @@ export async function renameDesign(oldPath, name, { dir = null } = {}) {
     return data;
   } catch (err) {
     if (err.code === 'canceled') logLine('Rename canceled.');
-    else logLine(`Could not rename the document: ${err.message}`, 'error');
+    else logLine(`Cannot rename the document: ${err.message}`, 'error');
     return null;
   } finally {
     editor.saveInFlight -= 1;
@@ -1025,7 +1025,7 @@ export async function renameDesign(oldPath, name, { dir = null } = {}) {
   }
 }
 
-/** A design renamed from `from` to `to`: every other known document whose
+/** A design renamed from `from` to `to`: each other known document whose
  *  parts link to `from` is saved linking to `to`, unless another design is
  *  still called `from` (the links then still find one). */
 async function relinkWorkspace(from, to, renamedPath) {
@@ -1041,7 +1041,7 @@ async function relinkWorkspace(from, to, renamedPath) {
       await persistence.save({ path: doc.path }, loaded.state, { overwrite: true, force: true });
       relinked.push(doc.name);
     } catch (err) {
-      logLine(`Could not update the links in ${doc.name}: ${err.message}`, 'error');
+      logLine(`Cannot update the links in ${doc.name}: ${err.message}`, 'error');
     }
   }
   if (relinked.length) {
@@ -1130,7 +1130,7 @@ async function runDelete(paths, forget) {
         done.push(path);
         if (path === editor.currentDocumentPath) await clearDeletedCurrent();
       } catch (err) {
-        logLine(`Could not delete ${documentNameForPath(path)}: ${err.message}`, 'error');
+        logLine(`Cannot delete ${documentNameForPath(path)}: ${err.message}`, 'error');
       }
     }
     await refreshCircuitList();
@@ -1157,7 +1157,7 @@ async function syncActiveCircuitOnce() {
   const generation = editor.syncGeneration;
   // First, follow the server's "active circuit" — the CLI drives it, the
   // browser mirrors it. Only auto-load on a CHANGE of the server's active
-  // circuit (lastSeenActive), not on every poll where it merely differs from
+  // circuit (lastSeenActive), not on each poll where it merely differs from
   // the open document — otherwise a manual open gets clobbered by the next tick.
   let active = null;
   let activeRevision = null;
@@ -1176,7 +1176,7 @@ async function syncActiveCircuitOnce() {
   if (editor.saveInFlight || generation !== editor.syncGeneration) return;
 
   if (editor.activeSyncSuspended) {
-    // Consume the current active identity while the explicit blank/dropped
+    // Consume the current active identity when the explicit blank/dropped
     // document owns the editor. This prevents the next poll from treating an
     // already-active file as a change and replacing the unsaved document.
     if (activeResponseSucceeded) {
@@ -1209,11 +1209,11 @@ async function syncActiveCircuitOnce() {
   if (active !== lastSeenActive) {
     // The server only sends a revision for an active circuit whose file exists.
     // Wait silently for a missing one (not yet written, or deleted) instead of
-    // requesting it and reporting a load error on every poll.
+    // requesting it and reporting a load error on each poll.
     if (active && active !== editor.currentDocumentPath && activeResponseSucceeded && !activeRevision) return;
     if (active && active !== editor.currentDocumentPath) {
       // A failed load must NOT advance lastSeenActive — otherwise the poll
-      // would never retry once the file appears.
+      // can never retry after the file appears.
       const quietRetry = active === lastFailedActive;
       await loadCircuit(active, quietRetry, { syncGeneration: generation });
       if (editor.currentDocumentPath === active) {
@@ -1231,7 +1231,7 @@ async function syncActiveCircuitOnce() {
   if (active === editor.currentDocumentPath && activeRevision && (activeRevision === editor.lastSeenRevision || activeRevision === skippedRevision)) return;
   try {
     // The answer is for the design asked about: dropped when another was
-    // opened while it came (applying it would put that drawing under the
+    // opened when it came (applying it can put that drawing under the
     // other's path, for its next save to write there).
     const asked = editor.currentDocumentPath;
     const data = await persistence.load(asked, { ifNoneMatch: editor.lastCircuitTag });
@@ -1251,7 +1251,7 @@ async function syncActiveCircuitOnce() {
     const currentSnapshot = snapshot();
     // The version this window's design is based on, kept when the newer one
     // is not taken: a save then sends it, and the server asks before
-    // overwriting what changed since (Save's 'changed').
+    // overwriting what changed after it (Save's 'changed').
     const basedOn = editor.lastSeenRevision;
     editor.lastSeenRevision = remoteRevision || null;
     editor.lastCircuitTag = remoteTag || null;
@@ -1282,7 +1282,7 @@ async function syncActiveCircuitOnce() {
         logLine(`${editor.currentCircuitName} changed on disk, but this window has unsaved changes.`, 'error');
         editor.remoteConflictLogged = true;
       }
-      // Each newer version is offered once: take it, or keep this one.
+      // Each newer version is offered after: take it, or keep this one.
       if (fresh) void offerDiskVersion(asked, remoteSnapshot, data, remoteRevision, remoteTag);
       return;
     }
@@ -1293,7 +1293,7 @@ async function syncActiveCircuitOnce() {
     fitView();
     logLine(`Loaded ${editor.currentCircuitName} again, because the file changed on disk.`);
   } catch {
-    // A missing file or a server restart should not interrupt editing.
+    // A missing file or a server restart must not interrupt editing.
   }
 }
 
@@ -1326,7 +1326,7 @@ export function startNewDocument() {
   editor.lastSavedSnapshot = snapshot();
   // A new document leaves the server's active one as it was, and so what
   // the sync last saw of it: forgotten, a document saved before the next
-  // poll would see the active one as newly chosen and be replaced by it.
+  // poll can see the active one as newly chosen and be replaced by it.
   editor.lastSeenRevision = null;
   editor.lastCircuitTag = null;
   editor.remoteConflictLogged = false;
@@ -1348,7 +1348,7 @@ async function openDroppedDocuments(dropped) {
   try {
     result = await dropped;
   } catch (err) {
-    logLine(`Could not open the dropped files: ${err.message}`, 'error');
+    logLine(`Cannot open the dropped files: ${err.message}`, 'error');
     return;
   }
   circuitSelectEl.dataset.signature = '';
@@ -1371,7 +1371,7 @@ async function openDroppedDocuments(dropped) {
 let diskOfferOpen = false;
 
 /**
- * The open design changed on disk while this window has unsaved changes:
+ * The open design changed on disk when this window has unsaved changes:
  * offer to reload the file (dropping this window's changes) or to
  * overwrite it with this window's version. Deciding later leaves both as
  * they are; Save then asks again.
@@ -1454,7 +1454,7 @@ export function startSessionHeartbeat() {
     windowSession.touch({ path: editor.currentDocumentPath, hidden: document.hidden });
   };
   beat();
-  // Runs while hidden too; browsers throttle background timers to about once a minute.
+  // Runs when hidden too; browsers throttle background timers to about one time a minute.
   window.setInterval(beat, 20_000);
   window.addEventListener('pageshow', (ev) => {
     if (!ev.persisted) return;
@@ -1588,7 +1588,7 @@ export function installDocumentSession() {
       state = JSON.parse(await file.text());
       loadDocument(state);
     } catch (err) {
-      logLine(`Could not open ${file.name}: ${err.message}`, 'error');
+      logLine(`Cannot open ${file.name}: ${err.message}`, 'error');
       return;
     }
     const name = file.name.replace(/\.json$/i, '');

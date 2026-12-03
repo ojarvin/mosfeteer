@@ -159,7 +159,7 @@ function runCommandLine(line) {
   if (!command) {
     const canonical = canonicalDocumentLine(line);
     const error = runLine(canonical);
-    // An unknown word gets a pointer at what it might have meant.
+    // An unknown word gets a pointer at what it can have meant.
     const hint = /^unknown command/.test(error || '') && didYouMean(commandWord(canonical).word);
     if (hint) logLine(hint);
     return;
@@ -209,7 +209,7 @@ function renderSuggestions() {
     help.className = 'cmd-suggestion-help';
     help.textContent = entry.help;
     item.append(help);
-    // Keep focus in the input: a press there would blur it and close the drawer.
+    // Keep focus in the input: a press there can blur it and close the drawer.
     item.addEventListener('pointerdown', (ev) => ev.preventDefault());
     item.addEventListener('click', () => {
       completion = { word, candidates, index: index - 1 };

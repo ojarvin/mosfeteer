@@ -20,6 +20,6 @@ try {
   console.log(`Mosfeteer running at ${app.url}`);
   console.log(`Workspace: ${app.workspace()}`);
 } catch (error) {
-  console.error(`Could not start Mosfeteer: ${error.message}`);
+  console.error(`Cannot start Mosfeteer: ${error.message}`);
   process.exitCode = 1;
 }

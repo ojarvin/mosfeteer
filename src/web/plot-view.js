@@ -1,5 +1,5 @@
 /**
- * The one interactive plot every analysis view uses (responses, steps,
+ * The one interactive plot each analysis view uses (responses, steps,
  * swing, root locus, loop gain, Bode, the optimizer's run, the
  * time view). It draws a spec (core/plot-spec.js) as SVG at its own
  * size and lets it be looked into:
@@ -10,7 +10,7 @@
  *   out, one zoom at a time;
  * - Ctrl+wheel (or a pinch) zooms about the pointer, Shift only along x,
  *   Alt only along y; with `wheel: 'always'` the plain wheel does too;
- * - double-click, or the Fit button that shows once zoomed, fits it all;
+ * - double-click, or the Fit button that shows after zoomed, fits it all;
  * - hovering reads each curve at the pointer.
  *
  * A spec's markers (core/plot-cursors.js) are drawn with their numbers;
@@ -183,7 +183,7 @@ export function createPlotView({ height = 230, fill = false, aspect = null, maxH
     for (const tick of xTicks) grid.append(svg('line', { x1: X(tick.u), y1: p.y, x2: X(tick.u), y2: p.y + p.h, class: tick.major ? 'role-grid' : 'role-grid minor' }));
     for (const tick of yTicks) grid.append(svg('line', { x1: p.x, y1: Y(tick.u), x2: p.x + p.w, y2: Y(tick.u), class: 'role-grid' }));
     // The numbers; the lowest y one left out when both axes number the corner.
-    // Numbers that would need powers of ten take an SI prefix (25µ).
+    // Numbers that can need powers of ten take an SI prefix (25µ).
     const xNumbers = siTicks(xTicks, scaleX());
     const yNumbers = siTicks(yTicks, scaleY());
     const xNumbered = xAxis ? xNumbers.filter((tick) => tick.major || xTicks.length <= 12) : [];
@@ -351,7 +351,7 @@ export function createPlotView({ height = 230, fill = false, aspect = null, maxH
       const curves = cursorCurves(spec);
       let near = nearestCurve(curves, atX(at.x), at.y, toPx);
       let u = atX(at.x);
-      // Off every trace there: the middle of the first trace in view.
+      // Off each trace there: the middle of the first trace in view.
       if (!near && curves.length) {
         const shown = curves[0].points.filter(([pu, pv]) => pv !== null && pu >= view.x[0] && pu <= view.x[1]);
         const pick = (shown.length ? shown : curves[0].points)[Math.floor((shown.length || curves[0].points.length) / 2)];

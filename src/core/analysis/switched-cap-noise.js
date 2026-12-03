@@ -8,7 +8,7 @@
  * - **Sampling** (equipartition): with the op-amps' terminals held, the other
  *   nodes that touch a capacitor move as their closed switches let them --
  *   those switched to something held freely, a group switched to nothing
- *   held keeping its charge. Every independent way the capacitor voltages can
+ *   held keeping its charge. Each independent way the capacitor voltages can
  *   move holds kT of energy: their covariance is kT B (B^T D B)^-1 B^T, B a
  *   basis of the moves and D the capacitances. Nodes that interact neither
  *   by a capacitor nor by a switch are independent contributors.
@@ -23,7 +23,7 @@
  *
  * Op-amps are taken as ideal for the sampling (their inputs held still);
  * their own noise is not modeled. The result is the noise table's rows:
- * one per contributor, named by its phase and the switches it samples
+ * one per contributor. Its name comes from its phase and the switches it samples
  * through, and their total.
  */
 
@@ -133,7 +133,7 @@ export function switchedCapNoise(context) {
   // of phase m, the output is c (M_(m-1) ... M_0) s_(n-1) + c (M_(m-1) ...
   // M_(j+1)) e for what phase j < m left this period, and s around the period
   // is L^-1 (M_(K-1) ... M_(j+1)) e, L = I - z^-1 Phi -- so one row,
-  // y = z^-1 c (M_(m-1) ... M_0) L^-1, solved once, serves every phase.
+  // y = z^-1 c (M_(m-1) ... M_0) L^-1 is solved after and serves each phase.
   const K = phaseMaps.length;
   const rowTimes = (row, M) => M[0].map((_, c) => row.reduce((sum, value, i) => ops.add(sum, ops.mul(value, M[i][c])), ops.zero));
   const outputRow = phaseMaps[readout].output.slice(1);
@@ -182,7 +182,7 @@ export function switchedCapNoise(context) {
       if (!blocks.has(root)) blocks.set(root, []);
       blocks.get(root).push(node);
     }
-    // The op-amps' answer (stage B), the same for every block: the full
+    // The op-amps' answer (stage B), the same for each block: the full
     // capacitor voltages from the sampled ones, delta = (I + E R) u.
     const stageB = opampResponse({ layout, capacitors, opamps, held, opampNodes, ops, lift, values });
     if (!stageB) return { ok: false, error: `In ${layout.state.name} the op-amps' answer to the sampled noise has no single solution.` };
@@ -223,13 +223,13 @@ export function switchedCapNoise(context) {
       const gram = multiply(multiply(transpose(B), D, ops), B, ops);
       const inverse = solveLinearSystem(gram, gram.map((_, i) => gram.map((__, j) => (i === j ? ops.one : ops.zero))), { ops });
       if (!inverse.ok) return { ok: false, error: `In ${layout.state.name} the sampled noise has no single covariance.` };
-      // Sampled covariance over kT, B G^-1 B^T, moved on by the op-amps:
+      // Sampled covariance over kT, B G^-1 B^T. The op-amps move it on:
       // V = stageB B. Output noise per sample over kT: N(z) Sigma N(1/z)^T
       // = Q G^-1 Q(1/z)^T, Q = N V.
       // Input-referred: each path over H(z) first -- they share H's
       // denominator, which cancels -- then R G^-1 R(1/z)^T, R = Q / H.
       const R = rowTimes(path, multiply(stageB, B, ops)).map((value) => (ops.isZero(value) ? value : tidy(ops.div(value, transfer))));
-      // Past reading in symbols (unmatched halves): refused, at once.
+      // Past reading in symbols (unmatched halves): refused, immediately.
       if (context.maxTerms && R.some((value) => sizeOf(value, context.maxTerms) > context.maxTerms)) return { ok: false, tooLarge: true, error: 'The noise is too large to show in symbols.' };
       const back = R.map(mirror);
       let input = ops.zero;

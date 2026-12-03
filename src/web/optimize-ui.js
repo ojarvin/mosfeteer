@@ -90,7 +90,7 @@ export function optimizeSection(hooks) {
   return root;
 }
 
-/** Rebuild the section's rows (not while a run is going: its numbers would jump). */
+/** Rebuild the section's rows (not when a run is going: its numbers can jump). */
 export function renderOptimize() {
   if (!root?.open || running) return;
   const body = root.querySelector('.signal-flow-optimize-body');
@@ -274,7 +274,7 @@ function swingBlock(circuit, current, sources) {
     }
     const sources = [...api.circuit().components.values()].filter((c) => c.type === 'dither').map((c) => c.refdes);
     const ditherText = sources.length ? ` Dither sources (${sources.join(', ')}) draw new numbers in each run.` : ' No dither: add a dither source with a gain after it for some.';
-    children.push(el('p', { class: 'field-hint', text: `The optimizer simulates each candidate with a sine wave of this amplitude, with rounding at each quantizer. The candidate must stay stable at this amplitude and 1 dB above it. Each net with a limit must stay below its limit, measured as its ${MEASURE_TEXT[swing.measure]}. The limit is in dBFS of the quantizer full scale. An empty field means no limit. The optimizer ranks the candidates on four runs of 4096 samples. It verifies each new best candidate on eight runs of 16384 samples and two runs 1 dB above. All of these runs must pass. The numbers shown are from the verification. A 3-sigma level is exceeded 0.27% of the time (4 sigma: 0.006%). Sigma only shows how rare a level is, because the swing is not Gaussian. The highest peak is strict, but near overload it can change by several dB.${ditherText}` }));
+    children.push(el('p', { class: 'field-hint', text: `The optimizer simulates each candidate with a sine wave of this amplitude, with rounding at each quantizer. The candidate must stay stable at this amplitude and 1 dB above it. Each net with a limit must stay below its limit. The optimizer measures the net as its ${MEASURE_TEXT[swing.measure]}. The limit is in dBFS of the quantizer full scale. An empty field means no limit. The optimizer ranks the candidates on four runs of 4096 samples. It verifies each new best candidate on eight runs of 16384 samples and two runs 1 dB above. All of these runs must pass. The numbers shown are from the verification. A 3-sigma level is exceeded 0.27% of the time (4 sigma: 0.006%). Sigma only shows how rare a level is, because the swing is not Gaussian. The highest peak is strict, but near overload it can change by several dB.${ditherText}` }));
   }
   return el('div', { class: 'signal-flow-optimize-group' }, children);
 }
@@ -287,7 +287,7 @@ function constraintsBlock(current) {
     try {
       const parsed = parseConstraints(field.value);
       field.classList.remove('invalid');
-      note.textContent = parsed.length ? `${parsed.length} constraint${parsed.length === 1 ? '' : 's'}, kept like limits: a candidate that breaks one misses by how far it falls short.` : 'Relations kept like limits: a >= b, a <= b, > or <, each side any expression (2*g_1), separated by commas.';
+      note.textContent = parsed.length ? `${parsed.length} constraint${parsed.length === 1 ? '' : 's'}. The optimizer treats a constraint as a limit. A candidate that breaks a constraint misses by the distance to it.` : 'Type relations: a >= b, a <= b, >, or <. Each side is an expression, for example 2*g_1. Put a comma between two relations. The optimizer treats each relation as a limit.';
       note.classList.remove('analysis-error');
       return true;
     } catch (error) {
@@ -675,7 +675,7 @@ function localPool(circuit, problem) {
 /**
  * The run window's plot: each spec's transfer function at the numbers the
  * run started from (gray) and at its best so far (in color). The diagram
- * is solved once a run (`solved`); each set of numbers only evaluates it.
+ * is solved one time a run (`solved`); each set of numbers only evaluates it.
  */
 function runPlotter() {
   let solved;
@@ -725,7 +725,7 @@ async function startRun({ title, button: buttonSelector, status: statusSelector,
   let stopped = false;
   running = { stop: () => { stopped = true; } };
   // The run in its own window: its plot, its progress, its status, Stop.
-  // While the window is open they show there alone; closed, the run goes
+  // When the window is open they show there alone; closed, the run goes
   // on and they are back here.
   let latest = { text: 'Preparing...', error: false };
   const runWindow = openRunWindow({
@@ -775,7 +775,7 @@ function run() {
   const circuit = api.circuit();
   const current = setup();
   const links = api.links();
-  // Own numbers for every coefficient the diagram names (1 until set).
+  // Own numbers for each coefficient the diagram names (1 until set).
   const own = Object.fromEntries(diagramSymbols(circuit).map((name) => [name, api.coefficients()[name] ?? 1]));
   const parameters = optimizationParameters(circuit, { values: own, links, setup: current });
   return startRun({
@@ -788,7 +788,7 @@ function run() {
       const objectiveSpecs = normalizeOptimizeSetup(current).specs.filter((spec) => spec.input);
       const goals = objectiveSpecs.some((spec) => spec.action === 'minimize' || spec.action === 'maximize') || Object.keys(normalizeOptimizeSetup(current).swing.targets).length > 0;
       const swingOn = normalizeOptimizeSetup(current).swing.on;
-      // Kept to fractions, every candidate is snapped to them before it is
+      // Kept to fractions, each candidate is snapped to them before it is
       // scored: the search weighs only numbers that can be built.
       const snap = current.rounding.on ? fractionsFor(circuit, parameters, current) : null;
       const optimizer = createOptimizer(parameters, { values: own, links, evaluations: current.evaluations, seed: Math.floor(Math.random() * 2 ** 31), stopEarly: !goals, verify: swingOn, snap });
@@ -806,13 +806,13 @@ function run() {
         const best = optimizer.best;
         const goalText = objectiveSpecs.map((spec, i) => (spec.action === 'minimize' || spec.action === 'maximize') && Number.isFinite(best?.score?.specs?.[i]) ? `${best.score.specs[i].toFixed(1)} dB` : null).filter(Boolean).join(', ');
         const verifying = batch.some((c) => c.request?.verify);
-        say(`${optimizer.evaluations} of ${optimizer.budget} candidates${pool.count ? ` on ${pool.count} threads` : ''}${optimizer.restarts ? `, restart ${optimizer.restarts}` : ''}${optimizer.verified ? `, ${optimizer.verified} verified at length` : ''}${verifying ? ' (verifying a new best)' : ''} -- best: ${!best ? 'none verified yet' : isFeasible(best) ? `all limits met${goalText ? `, goal ${goalText}` : ''}` : 'still missing a limit'}`);
+        say(`${optimizer.evaluations} of ${optimizer.budget} candidates${pool.count ? ` on ${pool.count} threads` : ''}${optimizer.restarts ? `, restart ${optimizer.restarts}` : ''}${optimizer.verified ? `, ${optimizer.verified} verified at length` : ''}${verifying ? ' (the optimizer verifies a new best)' : ''} -- best: ${!best ? 'none verified yet' : isFeasible(best) ? `all limits met${goalText ? `, goal ${goalText}` : ''}` : 'still missing a limit'}`);
       }
       const best = optimizer.best;
       if (!best) return { text: 'Stopped before any candidate was verified.', error: true };
       const names = parameters.free.map((p) => p.name);
       let final = { own: best.own, score: best.score, zeroed: [] };
-      // The coefficients that barely matter, tried at zero.
+      // The coefficients that barely matter. The search tries them at zero.
       if (current.prune !== false && isFeasible(best) && !stopped()) {
         const groups = coefficientGroups(circuit, names).map((group) => group.names);
         const candidates = pruneCandidates(names, best.own, groups);
@@ -821,7 +821,7 @@ function run() {
           final = await driveSearch(pruneSearch(candidates, { own: best.own, start: best.score, links }), pool);
         }
       }
-      // On fractions: each moved a unit at a time while that helps.
+      // On fractions: each moved a unit at a time when that helps.
       let fractioned = null;
       if (snap && !stopped()) {
         say('Fractions: fine-tuning each by one unit...');

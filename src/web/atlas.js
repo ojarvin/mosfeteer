@@ -1,10 +1,10 @@
 /**
- * The Atlas view: every design in the workspace laid out at its real
+ * The Atlas view: each design in the workspace laid out at its real
  * size on one zoomable desk. It is a viewing mode, not a file picker -- no
  * tools, only looking: pan and zoom as in the editor, pick a design, open it.
  *
- * Drawing follows a map viewer. One canvas paints every tile from baked
- * images (a small one and a large one per design, kept in IndexedDB by file
+ * Drawing follows a map viewer. One canvas paints each tile from baked
+ * images (a small one and a large one per design; IndexedDB keeps them by file
  * revision), so a hundred designs pan as smoothly as one. The few tiles that
  * fill the screen get their live SVG on top, crisp at any zoom. Entering and
  * leaving fly a design between the editor, at the screen, and its place on
@@ -125,10 +125,10 @@ const HINTS = {
  *  built-in drawings of core/arrange-builtins.js. */
 const isSheet = (source) => source === 'symbols' || source === 'drawings';
 
-/** Live SVGs at most at once; the rest stay on their large images. */
+/** Live SVGs at most immediately; the rest stay on their large images. */
 const MAX_VECTOR_TILES = 6;
-/** Large images decoded at once (each is up to ~6 MB of pixels). */
-/** The most images of each level above the small kept at once: past it,
+/** Large images decoded immediately (each is up to ~6 MB of pixels). */
+/** The most images of each level above the small kept immediately: past it,
  *  those nearest the middle of the screen have theirs. A screen at rest
  *  holds no more medium ones than this (each covers over 320 device px). */
 const MAX_BITMAPS = { medium: 128 };
@@ -145,7 +145,7 @@ const WHEEL_SETTLE_MS = 150;
 const ARRIVE_MS = 160;
 /** The desk's fade into the editor (style.css .atlas.leaving). */
 const LEAVE_MS = 180;
-/** A search packs the designs it found together once typing pauses this
+/** A search packs the designs it found together after typing pauses this
  *  long; each keystroke only marks and fades. */
 const ARRANGE_DELAY_MS = 400;
 const ARRANGE_MS = 300;
@@ -158,7 +158,7 @@ export function atlasOpen() {
 
 /** What the desk shows, read-only, for tests and tools (it is drawn on a
  *  canvas): each design's name and place, whether it is the open one, the
- *  pick, matched by the search, how far it is lifted, and how far it has
+ *  pick, if the search matches it, how far it is lifted, and how far it has
  *  floated clear of the pick (drawing units); the view; a design in
  *  flight between the desk and the screen (its depth, 1 at the screen);
  *  and where the last frame's
@@ -176,7 +176,7 @@ export function atlasSnapshot() {
     flight: state.flight ? { id: state.flight.id, depth: state.flight.depth } : null,
     beams: state.beams || [],
     baked: state.baked || 0,
-    // Designs read for the GPU so far (once each, whatever the theme).
+    // Designs read for the GPU so far (one time each, whatever the theme).
     reads: inkStamp,
     // M held: the loupe is shown.
     loupe: !!state.loupe,
@@ -197,8 +197,8 @@ export function atlasSnapshot() {
 
 // ----- geometry ---------------------------------------------------------------
 
-/** The Atlas's size, measured once per open and on resize: reading it from
- *  the DOM in every frame forces a layout each time. */
+/** The Atlas's size, measured one time per open and on resize: reading it from
+ *  the DOM in each frame forces a layout each time. */
 function paneSize() {
   if (state?.pane) return state.pane;
   const pane = { w: rootEl.clientWidth || window.innerWidth, h: rootEl.clientHeight || window.innerHeight };
@@ -344,7 +344,7 @@ function viewBoxOf(svg) {
  *  the whole workspace. */
 function drawingSvg(circuit) {
   // An empty design is blank paper with its caption (the renderer's
-  // "empty schematic" card would be a white box on the desk).
+  // "empty schematic" card is a white box on the desk).
   if (!circuit.components.size && !circuit.labels.size) return EMPTY_SVG;
   return svgString(circuit, { ...DRAWING_EXPORT_OPTIONS, background: false, emptyHint: false });
 }
@@ -355,9 +355,9 @@ const EMPTY_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="${8 * GRID}" h
  *  all; the others from their files, through the cache. */
 /**
  * The open design as the desk draws it: through its saved form, as its file
- * would be drawn. The browser measures an open design's math labels tighter
- * than the boxes a file keeps for them, so drawn live a design would take
- * another size on the desk while open -- and a design whose size changes
+ * is drawn. The browser measures an open design's math labels tighter
+ * than the boxes a file keeps for them, so drawn live a design can take
+ * another size on the desk when open -- and a design whose size changes
  * gives up its place, moving the desk around it.
  */
 function openDesignAsSaved() {
@@ -443,7 +443,7 @@ async function loadWorkspace(generation) {
       if (box) entries.push({ id: doc.path, name: doc.name, names: doc.names || [], path: doc.path, dir: doc.dir, revision, modified: revisionTime(doc.revision), current, svg, box, index });
     } catch (err) {
       unreadable.push(doc.name);
-      logLine(`Atlas: could not draw ${doc.name}: ${err.message}`, 'error');
+      logLine(`Atlas: cannot draw ${doc.name}: ${err.message}`, 'error');
     }
     if (!state || state.generation !== generation) return false;
     if (index % 4 === 3) {
@@ -457,7 +457,7 @@ async function loadWorkspace(generation) {
   state.unreadable = unreadable;
   applySearch(lastQuery, { arrange: 'instant' });
   const { tiles, bounds } = state;
-  // The open design stayed on screen while the rest loaded: move the view
+  // The open design stayed on screen when the rest loaded: move the view
   // with it to its place in the layout, so it does not jump. Without one
   // (an unsaved or empty design) the view is bare paper and grid, so it can
   // move by whole cells to the middle of the desk unseen.
@@ -477,7 +477,7 @@ async function loadWorkspace(generation) {
 
 // ----- baked images --------------------------------------------------------------
 
-// Read once a frame: a frame asks many times.
+// Read one time a frame: a frame asks many times.
 let frameTheme = null;
 
 function theme() {
@@ -517,7 +517,7 @@ const usesMathFont = (svg) => svg.includes('schematic-math-label') || svg.includ
 let mathFontLoading = null;
 
 /** Whether the math font has loaded; if not, it is asked for, and the desk
- *  drawn again once it has. */
+ *  drawn again after it has. */
 function mathFontReady() {
   if (document.fonts.check(MATH_FONT)) return true;
   mathFontLoading ||= document.fonts.load(MATH_FONT).catch(() => null).then(() => requestDraw());
@@ -531,7 +531,7 @@ function readDesign(entry) {
   const atlas = glyphAtlas();
   // Its text in the colors of the export itself, not of the page.
   const text = textSvg ? textSvg.replace(/var\(--[\w-]+,\s*([^()]+)\)/g, '$1') : null;
-  // The glyph atlas full, it starts again: laid out once more into the new one.
+  // The glyph atlas full, it starts again: laid out after more into the new one.
   const laid = text ? layoutText(text, entry.box, atlas, tags) || layoutText(text, entry.box, atlas, tags) : null;
   const rules = laid?.rules || [];
   return {
@@ -546,7 +546,7 @@ const MAX_READ_DESIGNS = 800;
 
 /**
  * A design as the GPU draws it (atlas-ink.js, atlas-text.js), read from its
- * export SVG once: `{ key, textSvg, picturesSvg, mesh }`, `key` naming it in
+ * export SVG after: `{ key, textSvg, picturesSvg, mesh }`, `key` naming it in
  * the theme now. Null when this frame has read its share already, or its
  * math waits for its font (unless `now`).
  */
@@ -556,7 +556,7 @@ function inkOf(entry, now = false) {
   let ink = entry.ink || readDesigns.get(entry.id);
   if (!(ink?.svg === entry.svg && ink.generation === generation && !(ink.withoutFont && mathFontReady()))) {
     if (!now && inkReadSpent > INK_READ_MS_PER_FRAME) return null;
-    // Math laid out before its font has loaded would take another size.
+    // Math laid out before its font has loaded can take another size.
     const withoutFont = usesMathFont(entry.svg) && !mathFontReady();
     if (withoutFont && !now) return null;
     const started = performance.now();
@@ -636,7 +636,7 @@ async function drawSvg(svg, width, height) {
   const image = new Image();
   await new Promise((resolve, reject) => {
     image.onload = resolve;
-    image.onerror = () => reject(new Error('could not draw the design'));
+    image.onerror = () => reject(new Error('cannot draw the design'));
     image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(source)}`;
   });
   const canvas = document.createElement('canvas');
@@ -671,7 +671,7 @@ async function bake(entry, level) {
   return createImageBitmap(canvas, BITMAP_OPTIONS);
 }
 
-/** Load every cached small image, for at most `budget` ms. */
+/** Load each cached small image, for at most `budget` ms. */
 async function warmSmallImages(generation, budget) {
   // The open design's images are never cached: bake them now, so the
   // flight back can show them.
@@ -680,7 +680,7 @@ async function warmSmallImages(generation, budget) {
     const key = bitmapKey(current, level);
     if (!state.bitmaps.has(key)) state.bitmaps.set(key, await bake(current, level));
   }) : [];
-  // Every design's small image, from the cache or drawn now: the desk is
+  // Each design's small image, from the cache or drawn now: the desk is
   // still, so drawing costs no frames, and the flight shows them all.
   const loads = state.tiles.map(async (tile) => {
     const entry = state.entries.get(tile.id);
@@ -732,7 +732,7 @@ async function pump() {
         if (!state || state.generation !== generation) return;
         state.baked = (state.baked || 0) + 1;
         state.bitmaps.set(key, bitmap);
-        // An image that arrives once the desk shows fades in (see draw); the
+        // An image that arrives after the desk shows fades in (see draw); the
         // open design is on it from the start, as the editor showed it.
         if (!entry.current && !rootEl.classList.contains('preparing')) state.arrived.set(key, performance.now());
         if (level !== 'small') evictBitmaps(level, key);
@@ -846,7 +846,7 @@ function painter() {
   return gpuDesk || canvasDesk;
 }
 
-/** Let go of every image the desk holds. */
+/** Let go of each image the desk holds. */
 function releaseImages() {
   for (const bitmap of state.bitmaps.values()) bitmap.close?.();
   gpuDesk?.clearImages();
@@ -900,7 +900,7 @@ function syncHint() {
   const ids = state.source === 'workspace' ? pickedIds() : [];
   const names = ids.map((id) => state.entries.get(id)).filter(Boolean);
   // The design under the pointer, when it is not the pick, has the bar
-  // while the pointer is on it: named as a pick is, with what a click does.
+  // when the pointer is on it: named as a pick is, with what a click does.
   const hovered = state.source === 'workspace' && state.hover && !ids.includes(state.hover) ? state.entries.get(state.hover) : null;
   const describe = (entry) => `${entry.name}:${entry.index?.tags?.join(',') || ''}`;
   const key = `${state.source}|${hovered ? `hover:${describe(hovered)}` : names.map(describe).join('|')}`;
@@ -970,7 +970,7 @@ function drawDesk() {
   }
   const palette = state.colors;
   const moving = !!state.animation || !!state.motion || performance.now() - (state.wheelAt || 0) < WHEEL_SETTLE_MS;
-  // The bars hold still while the view moves, unless the pick or hover changes.
+  // The bars hold still when the view moves, unless the pick or hover changes.
   const barsKey = `${state.selected}|${state.hover}|${state.picked ? [...state.picked].join() : ''}`;
   if (!moving || barsKey !== state.barsKey) {
     state.barsKey = barsKey;
@@ -1002,9 +1002,9 @@ function drawDesk() {
     const px = Math.max(rect.w, rect.h) * dpr;
     return { tile, alpha, rect, detail: tileDetail(px), imageDetail: tileDetail(px * paint.imageScale) };
   });
-  // The tiles that fill the screen are drawn live; their images would only
-  // blur the vector lines through the transparent paper. Not while the view
-  // animates, though: a live SVG changing size is redrawn whole every frame.
+  // The tiles that fill the screen are drawn live; their images can only
+  // blur the vector lines through the transparent paper. Not when the view
+  // animates, though: a live SVG changing size is redrawn whole each frame.
   // On the GPU the text is vectors too: nothing is laid over it.
   const vector = moving || paint.vector ? [] : placed.filter((item) => item.detail === 'vector')
     .sort((a, b) => b.rect.w * b.rect.h - a.rect.w * a.rect.h)
@@ -1030,8 +1030,8 @@ function drawDesk() {
     if (lift > 0.004 && !flying) drawCard(paint, tile, placedRect, lift, palette);
     const entry = state.entries.get(tile.id);
     const found = state.matches?.get(tile.id);
-    // A search fades every design it does not find; what it finds in one is
-    // marked under the drawing, like a highlighter, while the search box has
+    // A search fades each design it does not find; what it finds in one is
+    // marked under the drawing, like a highlighter, when the search box has
     // focus -- away from it, the marks step aside and the drawings read clean.
     const fade = (state.matches && !found ? 0.18 : 1) * alpha * (1 - DIMMED * dim);
     // On the 2D canvas; on the GPU what it found glows instead (litBy).
@@ -1039,14 +1039,14 @@ function drawDesk() {
     let imageAlpha = fade;
     const effects = { reveal: entry.current ? 1 : reveal, seed: tile.x * 0.013 + tile.y * 0.007, blur: state.flight ? deskBlur(state.flight.depth) : 0 };
     // On the GPU the ink and text are drawn as vectors, sharp at any size;
-    // its images carry only its pictures. A design read since the desk showed fades in.
+    // its images carry only its pictures. A design read after the desk showed fades in.
     const ink = paint.vector ? inkOf(entry) : null;
     if (paint.vector && !ink) requestDraw();
     if (ink && !flying) {
       if (paint.inkReady(ink.key, () => inkMesh(entry))) {
         // What a search found glows from behind it.
         if (found?.hits.length && searchLight > 0) drawHitGlow(paint, entry, rect, found.hits, palette, fade * searchLight);
-        // Fades in once, when first read: in another theme it is at once.
+        // Fades in after, when first read: in another theme it is immediately.
         if (!ink.shown && !entry.current && !rootEl.classList.contains('preparing')) state.arrived.set(ink.key, performance.now());
         ink.shown = true;
         const since = state.arrived.get(ink.key);
@@ -1072,13 +1072,13 @@ function drawDesk() {
       const arriving = since === undefined ? 1 : Math.min(1, (performance.now() - since) / ARRIVE_MS);
       if (arriving < 1) requestDraw();
       imageAlpha *= arriving;
-      // While a design flies at the glass, the desk behind it goes out of focus.
+      // When a design flies at the glass, the desk behind it goes out of focus.
       (state.shownImage ||= new Map()).set(tile.id, imageKey.split('\n').pop());
       paint.image(imageKey, rect, imageAlpha, effects);
     }
     const distance = Math.hypot(tile.x + tile.w / 2 - center.x, tile.y + tile.h / 2 - center.y);
     // Mid-animation only small images are fetched: decoding a larger one
-    // would drop frames, and the view does not rest here anyway.
+    // can drop frames, and the view does not rest here anyway.
     for (const need of !withImages ? [] : moving ? ['small'] : imageLevels(imageDetail)) {
       const key = bitmapKey(entry, need);
       // In motion only what is missing matters: nothing is being kept.
@@ -1093,11 +1093,11 @@ function drawDesk() {
   // The ink of designs no longer on the desk (or read again) goes.
   if (paint.vector) paint.sweepInk(new Set([...state.entries.values()].map((entry) => entry.ink?.key).filter(Boolean)));
   if (paint.end()) requestDraw();
-  // Every small image first (the whole desk becomes recognizable), then
+  // Each small image first (the whole desk becomes recognizable), then
   // the rest, nearest the middle first.
   wanted.sort((a, b) => ((a.level === 'small') === (b.level === 'small') ? a.distance - b.distance : a.level === 'small' ? -1 : 1));
   // Only as many of a level as are kept: the nearest the middle. Asking
-  // for more would have each new one evict another still on screen, which
+  // for more can have each new one evict another still on screen, which
   // is asked for again, round and round.
   // In motion none is asked for; those in use stay so.
   if (!moving) state.inUse = new Set(['medium', 'large'].flatMap((level) => wanted.filter((need) => need.level === level).slice(0, maxBitmaps(level)).map((need) => need.key)));
@@ -1108,7 +1108,7 @@ function drawDesk() {
 
 // ----- lifting the picked designs ------------------------------------------------
 //
-// With nothing picked every design lies flat, at its true size, for
+// With nothing picked each design lies flat, at its true size, for
 // comparison. A picked design lifts off the desk as a card -- a touch
 // larger, brighter, on a soft shadow, an accent rim and glow -- the designs
 // it links to and those using it lift only part way and dim a little, and
@@ -1126,8 +1126,8 @@ const LEVEL_DIM = [0, 0.2, 0.35, 0.5];
  *  legible beside the pick. */
 const DIMMED = 0.45;
 
-/** Every design's lift (0 flat .. 1 picked) and dim (0 .. 1), eased toward
- *  what the pick asks for; asks for frames while any is on its way. */
+/** Each design's lift (0 flat .. 1 picked) and dim (0 .. 1), eased toward
+ *  what the pick asks for; asks for frames when any is on its way. */
 function updateLifts() {
   const now = performance.now();
   const dt = Math.min(100, now - (state.liftAt || now));
@@ -1154,7 +1154,7 @@ function updateLifts() {
     }
     next.target = target.lift;
     // The height its card turns solid at: the lowest it rests at on the
-    // way up, kept on the way down so a card fades as it lands.
+    // way up, and stays on the way down so a card fades as it lands.
     next.solidAt = target.lift ? Math.min(RELATED_LIFT, target.lift) : now.solidAt ?? RELATED_LIFT;
     state.lifts.set(tile.id, next);
   }
@@ -1169,9 +1169,9 @@ function hierarchyOf(focus) {
 }
 
 /** Where the designs lifted with the pick float to (id -> { dx, dy }, in
- *  drawing units): grown on their cards they would overlap the picked one
+ *  drawing units): grown on their cards they can overlap the picked one
  *  or each other, so each steps clear (floatClear), a level at a time down
- *  the hierarchy. Kept while the pick and the desk stay the same. */
+ *  the hierarchy. Kept when the pick and the desk stay the same. */
 function floatTargets(depths) {
   const key = [...depths].map(([id, level]) => `${id}:${level}`).sort().join('|');
   if (state.floats?.key === key && state.floats.tiles === state.tiles) return state.floats.offsets;
@@ -1262,7 +1262,7 @@ function drawCard(paint, tile, rect, lift, palette) {
   if (picked) {
     const strokeWidth = Math.max(1, Math.min(3, 6 * k));
     paint.box({ rect: frame, radius, stroke: palette.accent, strokeAlpha: lift, strokeWidth });
-    // As it lifts, a light goes once round its rim.
+    // As it lifts, a light goes after round its rim.
     state.rimAt ||= new Map();
     if (!state.rimAt.has(tile.id)) state.rimAt.set(tile.id, performance.now());
     const sweep = reducedMotion() ? null : rimSweep(performance.now() - state.rimAt.get(tile.id));
@@ -1279,7 +1279,7 @@ function drawCard(paint, tile, rect, lift, palette) {
 /** How long a search's light takes to come up, or go. */
 const SEARCH_LIGHT_MS = 160;
 
-/** How strongly a search lights what it found now (0 to 1): while the
+/** How strongly a search lights what it found now (0 to 1): when the
  *  search box has focus, as its marks show on the 2D canvas. */
 function searchLightNow() {
   const target = state.matches && document.activeElement === searchEl ? 1 : 0;
@@ -1422,7 +1422,7 @@ function deskLinks() {
 }
 
 /**
- * The picked designs' links, drawn the way a reader follows them: a beam
+ * The picked designs' links. They are drawn the way a reader follows them: a beam
  * of light (drawBeam) from the part that links to the design it names,
  * which is lifted (drawCard),
  * the curve arriving square to the side facing the part with a clear head.
@@ -1430,7 +1430,7 @@ function deskLinks() {
  * Below them the hierarchy goes on (hierarchyOf): each child's own links
  * to its children, fainter a level at a time, as lifted as they are.
  * Each curve runs over a halo of the paper, so it reads cleanly across
- * drawings. Nothing is drawn with no design picked, nor while the desk is
+ * drawings. Nothing is drawn with no design picked, nor when the desk is
  * in a transition (its names and picks are gone then too).
  */
 function drawLinks(paint, palette, shown) {
@@ -1440,7 +1440,7 @@ function drawLinks(paint, palette, shown) {
     state.beamsFor = null;
     return;
   }
-  // A new pick's beams grow out from it, once.
+  // A new pick's beams grow out from it, after.
   const beamsFor = [...focus].sort().join('\n');
   if (state.beamsFor !== beamsFor) {
     state.beamsFor = beamsFor;
@@ -1512,7 +1512,7 @@ function drawBeam(paint, start, frame, palette, alpha, depth) {
   const k = scale();
   const narrow = Math.max(0.8, 0.12 * GRID * k);
   const wide = Math.max(4, Math.min(1.6 * GRID * k, (Math.abs(curve.direction.x) > 0 ? frame.h : frame.w) * 0.2));
-  // It comes in straight for a while, longer as it is wider, so its sides
+  // It comes in straight for a when, longer as it is wider, so its sides
   // do not fold over each other where it turns to meet the card.
   const { start: p0, c1, end: p3, direction } = curve;
   const length = Math.hypot(p3.x - p0.x, p3.y - p0.y);
@@ -1601,8 +1601,8 @@ function drawHits(paint, tile, entry, hits, palette, alpha) {
 // What in the workspace needs a hand: links naming a design no file is
 // called (core/workspace-check.js finds the design one most likely meant:
 // the one saved under that name, renamed outside the editor), the editor's
-// unsaved changes, and files the desk could not read. The Check button
-// turns amber while there is any; its menu (a toolbar menu, toolbar-ui.js) relinks, opens a
+// unsaved changes, and files the desk cannot read. The Check button
+// turns amber when there is any; its menu (a toolbar menu, toolbar-ui.js) relinks, opens a
 // design at the parts concerned, or saves.
 
 /** What the check finds on the desk now. */
@@ -1671,7 +1671,7 @@ function checkMenuItems({ links, unsaved, unreadable }) {
     else items.push(note(`The drawing in the editor has not been saved as a design yet${unsaved.name ? ` (${unsaved.name})` : ''}.`));
   }
   if (unreadable.length) {
-    items.push(heading('Could not be read'));
+    items.push(heading('Not readable'));
     items.push(note(`${unreadable.join(', ')}: not a drawing this version can open (the log says why).`));
   }
   if (!items.length) items.push(note('No broken links, no unsupported files, no unsaved changes.'));
@@ -1680,7 +1680,7 @@ function checkMenuItems({ links, unsaved, unreadable }) {
 
 /** Relink each finding's parts to the design saved under its name: in the
  *  editor when the design is open there (one undo step, then unsaved),
- *  else in its file. The desk's own index follows at once. */
+ *  else in its file. The desk's own index follows immediately. */
 async function relinkOnDesk(findings) {
   const done = [];
   for (const broken of findings) {
@@ -1698,7 +1698,7 @@ async function relinkOnDesk(findings) {
         if (relinkDocumentState(loaded.state, broken.link, broken.to)) await persistence.save({ path: entry.path }, loaded.state, { overwrite: true, force: true });
       }
     } catch (err) {
-      logLine(`Could not relink ${entry.name}: ${err.message}`, 'error');
+      logLine(`Cannot relink ${entry.name}: ${err.message}`, 'error');
       continue;
     }
     if (!state) return;
@@ -1732,7 +1732,7 @@ async function saveFromDesk() {
 
 // ----- the listing ------------------------------------------------------------------
 //
-// Every design on the desk in one table, to keep a workspace's names and
+// Each design on the desk in one table, to keep a workspace's names and
 // tags in order: its name, when it was last saved, its tags, and whether it
 // holds beats, a timing diagram, links, or notes, and how many checkpoints
 // it has and designs use it. Sorted by name or by date, either
@@ -1844,7 +1844,7 @@ function syncList() {
   ]);
   listPanelEl.replaceChildren(table);
   markListRows();
-  // Once it shows (toolbar-ui.js opens it after this), it moves left as far
+  // After it shows (toolbar-ui.js opens it after this), it moves left as far
   // as it takes to stay inside the window.
   requestAnimationFrame(placeListPanel);
 }
@@ -1854,7 +1854,7 @@ function placeListPanel() {
   // A row scrolled to stops below the header that stays on top, not under it.
   listPanelEl.style.scrollPaddingTop = `${listPanelEl.querySelector('thead')?.offsetHeight || 0}px`;
   listPanelEl.style.left = '0px';
-  // The layout width: while the panel scales in from its top left corner,
+  // The layout width: when the panel scales in from its top left corner,
   // its box is narrower than where it settles.
   const box = listPanelEl.getBoundingClientRect();
   const margin = 12;
@@ -1926,7 +1926,7 @@ function startTagEdit(cell, entry, many = null) {
   });
 }
 
-/** Add tags to several designs at once: each keeps its own, and gains the
+/** Add tags to several designs immediately: each keeps its own, and gains the
  *  new ones it does not already have (never a tag twice). */
 async function addTags(entries, text) {
   const added = parseTags(text);
@@ -1937,7 +1937,7 @@ async function addTags(entries, text) {
   }
 }
 
-/** The listing's rows marked from the pick: every picked design, and the
+/** The listing's rows marked from the pick: each picked design, and the
  *  last one picked (where the keys go on from) as the cursor. */
 function markListRows() {
   const picked = new Set(pickedIds());
@@ -1974,7 +1974,7 @@ function toggleListRow(row) {
   requestDraw();
 }
 
-/** Shift+click or Shift+arrow: every design from the anchor row to `row`
+/** Shift+click or Shift+arrow: each design from the anchor row to `row`
  *  picked, `row` the cursor; shown on the desk. */
 function pickListRange(row) {
   const rows = [...listPanelEl.querySelectorAll('tbody tr')];
@@ -2035,7 +2035,7 @@ function onListKey(ev) {
     return;
   }
   // A key the listing takes goes no further: closed by it, the listing
-  // would otherwise hand the same key on to the desk.
+  // can otherwise hand the same key on to the desk.
   const take = () => { ev.preventDefault(); ev.stopPropagation(); };
   if (ev.key === 'L') {
     take();
@@ -2064,9 +2064,9 @@ function onListKey(ev) {
 // ----- search ---------------------------------------------------------------
 
 /** Search the designs for `query` (core/design-index.js); an empty query
- *  shows every design again. What it finds is marked at once and the rest
+ *  shows each design again. What it finds is marked immediately and the rest
  *  fade; `arrange` says when the desk is packed again with only the designs
- *  found: 'soon' (once typing pauses), 'now' (animated), or 'instant'. */
+ *  found: 'soon' (after typing pauses), 'now' (animated), or 'instant'. */
 function applySearch(query, { arrange = 'soon' } = {}) {
   if (!state || state.source !== 'workspace') return;
   lastQuery = query;
@@ -2101,7 +2101,7 @@ function applySearch(query, { arrange = 'soon' } = {}) {
 
 /** Pack the desk with the designs the search found (all, with no search).
  *  A search that finds nothing leaves the desk as it was, faded. The
- *  designs glide to their new places while the view fits them. */
+ *  designs glide to their new places when the view fits them. */
 function arrangeDesk({ animate = true } = {}) {
   if (!state) return;
   clearTimeout(state.arrangeTimer);
@@ -2142,7 +2142,7 @@ function arrangeDesk({ animate = true } = {}) {
 }
 
 /** Shift+T: arrange the whole desk by kinship (atlas-arrange.js): the same
- *  designs always the same way, mirrored as the desk lay. */
+ *  designs always the same way, as a mirror of the desk. */
 function arrangeWholeDesk() {
   if (!state) return;
   if (state.matches) clearSearch();
@@ -2226,7 +2226,7 @@ function pickedIds() {
 
 /** Ctrl+Shift+C: the picked designs as one image on the clipboard, packed
  *  together at their real sizes with their captions, as the sheet export
- *  draws them -- to share a few designs at once. */
+ *  draws them -- to share a few designs immediately. */
 async function copyPickedAsImage() {
   if (!state || state.source !== 'workspace') return;
   const ids = pickedIds();
@@ -2254,7 +2254,7 @@ async function copyPickedAsImage() {
     await writeDrawingToClipboard(svg, { scale, dpi: got });
     flashStatus(`Copied ${ids.length} design${ids.length === 1 ? '' : 's'} at ${got} dpi`);
   } catch (err) {
-    flashStatus(`Could not copy the image: ${err.message}`);
+    flashStatus(`Cannot copy the image: ${err.message}`);
   }
 }
 
@@ -2314,7 +2314,7 @@ function openTagEditor(tile) {
   const adding = many.length > 1;
   openCaptionField(tile, {
     value: adding ? '' : tagsText(entry.index?.tags),
-    placeholder: adding ? `tags to add to ${many.length} designs · Enter adds` : 'tags, separated by spaces · Enter saves',
+    placeholder: adding ? `tags to add to ${many.length} designs · Enter adds` : 'tags with spaces between them · Enter saves',
     label: adding ? `Tags to add to ${many.length} designs` : `Tags of ${entry.name}`,
     commit: (text) => (adding ? addTags(many, text) : saveTags(entry, text)),
   });
@@ -2383,7 +2383,7 @@ async function saveTags(entry, text) {
   if (tagsText(tags) === tagsText(entry.index?.tags)) return;
   try {
     if (entry.current) {
-      // The open design is saved with its new tags as any other would be:
+      // The open design is saved with its new tags as any other is:
       // whole when nothing else is unsaved, else only its tags go to the file.
       const clean = !hasUnsavedChanges();
       setDocumentTags(text);
@@ -2400,7 +2400,7 @@ async function saveTags(entry, text) {
         editor.lastSeenRevision = saved?.revision || null;
         editor.lastCircuitTag = saved?.etag || null;
         editor.syncGeneration += 1;
-        logLine(`${entry.name}: ${tags.length ? tags.map((tag) => `#${tag}`).join(' ') : 'tags cleared'} (saved to the file; the design's other changes are still unsaved)`);
+        logLine(`${entry.name}: ${tags.length ? tags.map((tag) => `#${tag}`).join(' ') : 'tags cleared'} (the file has the tags now; the other changes of the design are still unsaved)`);
       }
     } else {
       const data = await persistence.load(entry.path);
@@ -2427,7 +2427,7 @@ async function saveTags(entry, text) {
       logLine(`${entry.name}: ${tags.length ? tags.map((tag) => `#${tag}`).join(' ') : 'tags cleared'} (saved)`);
     }
   } catch (err) {
-    logLine(`Could not tag ${entry.name}: ${err.message || err}`, 'error');
+    logLine(`Cannot tag ${entry.name}: ${err.message || err}`, 'error');
     return;
   }
   if (!state) return;
@@ -2473,7 +2473,7 @@ function focusSearch() {
   searchEl.select();
 }
 
-/** The editor's grid: one-unit lines every cell, fading out as the cells
+/** The editor's grid: one-unit lines each cell, fading out as the cells
  *  shrink to a few pixels instead of turning into a gray wash. */
 function drawGrid(paint, palette, { x, y } = state.view, k = scale(), options = {}) {
   if (!editor.showGrid) return;
@@ -2503,11 +2503,11 @@ function drawCaption(paint, tile, entry, rect, palette, alpha, moving) {
   const selected = state.selected === tile.id || !!state.picked?.has(tile.id);
   const hovered = state.hover === tile.id;
   // The pick lifts the design on a card (drawCard); the hover is a faint
-  // frame in the gap around a design lying flat, measured in drawing units,
+  // frame in the gap around a design lying flat, in drawing units,
   // so it scales with the zoom and never reaches a neighbor.
   const k = scale();
   const inset = ATLAS_GAP * 0.35 * k;
-  // The caption may run on into the gap after its tile; its size follows
+  // The caption can run on into the gap after its tile; its size follows
   // the caption band, so zoomed far out it gives way instead of crowding.
   const size = Math.min(13, ATLAS_CAPTION * k * 0.45);
   const captioned = size >= 7;
@@ -2577,7 +2577,7 @@ function syncVectorOverlays(list, moving = false) {
       svg?.removeAttribute('height');
       overlayEl.appendChild(el);
       state.overlays.set(tile.id, el);
-      // Until the SVG has painted once, its image stands in for it.
+      // Until the SVG has painted after, its image stands in for it.
       requestAnimationFrame(() => {
         el.dataset.ready = '1';
         requestDraw();
@@ -2668,15 +2668,15 @@ function stopAnimation() {
 }
 
 /** In a transition -- a design flying back from the editor, up into it, or
- *  up to another -- the desk takes no input: a key or a scroll then would
+ *  up to another -- the desk takes no input: a key or a scroll then can
  *  cut the flight short and leave a design in flight. */
 const inTransition = () => !!(state?.entering || state?.closing || state?.opening);
 
 /**
  * Input never waits for a transition. A key, scroll, or click in one hurries
  * it: what is left of its flight (and the slides and warm-ups around it)
- * happens at once. The keys are kept and replayed where the transition
- * arrives -- on the desk once a design has landed, in the editor once one
+ * happens immediately. The keys are kept and replayed where the transition
+ * arrives -- on the desk one time a design has landed, in the editor after one
  * has opened -- so typing ahead works as if there were no animation.
  */
 function hurry() {
@@ -2701,7 +2701,7 @@ function settle() {
 
 const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'AltGraph', 'CapsLock']);
 
-/** Whether a key pressed in a transition finishes it at once: Esc, or a
+/** Whether a key pressed in a transition finishes it immediately: Esc, or a
  *  key that starts an animation of its own where the transition is going
  *  -- on the desk opening, leaving, fitting, zooming, stepping, or packing
  *  it; in the editor fitting, or diving through a linked part. */
@@ -2730,8 +2730,8 @@ const isAtlasToggle = (ev) => (ev.key === 'Backspace' || ev.key === 'Escape') &&
  * than finishing it and starting the way back: the design in flight
  * reverses (steer), or, not yet set off, does not go. The editor-to-Atlas
  * flight returns to the editor; a flight up to the editor returns to the
- * desk, a design being opened never let in. Pressed again, it turns once
- * more. Returns whether it turned (not with reduced motion, nor once a
+ * desk, a design being opened never let in. Pressed again, it turns after
+ * more. Returns whether it turned (not with reduced motion, nor one time a
  * design is already open behind the desk).
  */
 function turnBack() {
@@ -2831,10 +2831,10 @@ function focusTile(tile, { zoom = false } = {}) {
 // design's card as it goes -- and lands on its place on the desk, picked
 // (floating a little above it). Opening a design
 // carries its card on up to the glass, where the editor takes over. The desk
-// itself hardly moves: it sinks into shadow and draws back a little while a
+// itself hardly moves: it sinks into shadow and draws back a little when a
 // design is near the eye (state.flight; throughDepth projects the path).
 
-/** How far the desk draws back while a design is at the glass. */
+/** How far the desk draws back when a design is at the glass. */
 const FLIGHT_PUSH = 0.1;
 /** The desk view left last in this page, per workspace: coming back from the
  *  editor, the design lands on the desk as it was left. */
@@ -2857,7 +2857,7 @@ function rectInView(rect, view) {
 }
 
 /** The view the desk rests at for a design landing on it: as it was left in
- *  this workspace (else the whole desk), moved as little as it takes to show
+ *  this workspace (else the whole desk). It moves as little as it must to show
  *  the design's card. */
 function restingView(tile) {
   const { w, h } = paneSize();
@@ -2982,7 +2982,7 @@ function drawFlight(paint, palette, w, h) {
   const radius = cardRadius() * (1 - near);
   const alpha = tile ? 1 : smoothstep(near * 1.4);
   paint.raised({ rect: sheet, radius, fill: palette.card, alpha, blur: 30 + 150 * near, drop: 10 + 80 * near, color: palette.shadow });
-  // The editor's grid rides on the sheet, fixed to the drawing.
+  // The editor's grid rides on the sheet and stays on the drawing.
   let grid = null;
   if (design) {
     const k = design.w / tile.w;
@@ -3036,7 +3036,7 @@ async function reloadDesk({ quiet = false, pick = null } = {}) {
   try {
     ready = await loadWorkspace(generation);
   } catch (err) {
-    logLine(`Could not show the workspace: ${err.message}`, 'error');
+    logLine(`Cannot show the workspace: ${err.message}`, 'error');
   }
   if (!ready || !state || state.generation !== generation) return true;
   state.selected = (pick && tileById(pick)?.id) || state.tiles.find((tile) => state.entries.get(tile.id).current)?.id || null;
@@ -3054,11 +3054,11 @@ async function reloadDesk({ quiet = false, pick = null } = {}) {
 
 /**
  * An empty desk asks what to do, rather than showing nothing. Browser-only
- * with no folder yet, it leads with the folder -- one folder for every
+ * with no folder yet, it leads with the folder -- one folder for each
  * design is what makes saving quiet and the desk whole next time -- and
  * says up front when this browser cannot save in place. Else a new design,
  * a design file, or another folder (and the browser's permission again for
- * a folder it no longer may read), and back to the drawing on screen when it
+ * a folder it no longer can read), and back to the drawing on screen when it
  * has anything in it. The top bar's export and way back and the hint bar,
  * which have nothing to act on yet, step aside. Gone as soon as the desk has
  * a design.
@@ -3190,8 +3190,8 @@ export async function openAtlas({ source = 'workspace', animate = true, startup 
   // With reduced motion the design does not fly back: the desk is laid
   // out unseen, then fades in over the editor (style.css .atlas.preparing).
   // Startup keeps its own cover and reveal. The class goes on before the
-  // desk shows: focusing it restyles at once, and a visible first style
-  // would fade out and back in.
+  // desk shows: focusing it restyles immediately, and a visible first style
+  // can fade out and back in.
   const reduced = reducedMotion();
   // A transition the user starts runs in three steps: the editor's toolbars
   // slide away, the design flies, the Atlas's slide in (chrome-slide.js).
@@ -3210,8 +3210,8 @@ export async function openAtlas({ source = 'workspace', animate = true, startup 
   void slideChrome(rootEl, choreographed, { animate: false });
   state.quiet = choreographed;
   if (reduced && !startup) rootEl.classList.add('preparing');
-  // Flying the open design back, the desk shows only once it has drawn
-  // that design: fading in over the editor without it, the design would
+  // Flying the open design back, the desk shows only one time it has drawn
+  // that design: fading in over the editor without it, the design can
   // blink out for a moment (see openDesk).
   const bridging = !reduced && !startup && animate && source === 'workspace';
   if (bridging) {
@@ -3219,7 +3219,7 @@ export async function openAtlas({ source = 'workspace', animate = true, startup 
     rootEl.classList.add('preparing');
   }
   // On startup the cover's fade is the reveal: a fade of the desk's own
-  // under it would let the editor's drawing show through both.
+  // under it can let the editor's drawing show through both.
   if (startup) rootEl.style.animation = 'none';
   rootEl.hidden = false;
   rootEl.classList.remove('leaving', 'passing');
@@ -3243,7 +3243,7 @@ export async function openAtlas({ source = 'workspace', animate = true, startup 
     if (state?.generation !== generation) return;
     focusNamed(generation, focus);
     // Landed: the names and the pick come back with the toolbars, and the
-    // desk takes input at once -- first the keys typed on the way.
+    // desk takes input immediately -- first the keys typed on the way.
     state.quiet = false;
     requestDraw();
     state.entering = false;
@@ -3286,7 +3286,7 @@ async function openDesk(generation, source, animate, startup) {
   try {
     ready = source === 'symbols' ? loadSymbols() : source === 'drawings' ? loadDrawings() : await loadWorkspace(generation);
   } catch (err) {
-    logLine(`Could not show the workspace: ${err.message}`, 'error');
+    logLine(`Cannot show the workspace: ${err.message}`, 'error');
   }
   if (!ready || !state) {
     closeAtlas({ animate: false });
@@ -3326,7 +3326,7 @@ async function openDesk(generation, source, animate, startup) {
     const openTile = state.tiles.find((tile) => state.entries.get(tile.id)?.current) || null;
     const flight = state.flight;
     flight.id = openTile?.id ?? null;
-    // Drawn from its file now, its box may differ from the editor's copy
+    // Drawn from its file now, its box can differ from the editor's copy
     // the desk first showed: it still starts exactly where the editor has it.
     const openEntry = openTile && state.entries.get(openTile.id);
     const exact = openEntry && editorEquivalentView(openTile, openEntry);
@@ -3335,9 +3335,9 @@ async function openDesk(generation, source, animate, startup) {
     flight.about = openTile ? { x: openTile.x + openTile.w / 2, y: openTile.y + openTile.h / 2 } : { x: flight.rest.x + flight.rest.w / 2, y: flight.rest.y + flight.rest.h / 2 };
     state.view = pushedView(flight.rest, 1, flight.about);
     draw();
-    // Decode the small images first, while the page still covers the desk:
-    // decoding in the middle of the flight would stall its frames. The
-    // editor's toolbars slide on while it flies.
+    // Decode the small images first, when the page still covers the desk:
+    // decoding in the middle of the flight can stall its frames. The
+    // editor's toolbars slide on when it flies.
     await Promise.race([warmSmallImages(generation, 160), hurried()]);
     if (!state || state.generation !== generation) return;
     state.revealFrom = flight.about;
@@ -3369,7 +3369,7 @@ async function bakeOpenDesign(budget) {
   await Promise.race([Promise.allSettled(jobs), new Promise((resolve) => setTimeout(resolve, budget))]);
 }
 
-/** Put the open design on the desk at once, exactly where the editor shows
+/** Put the open design on the desk immediately, exactly where the editor shows
  *  it, before the rest of the workspace has loaded. */
 function showOpenDesign() {
   const path = editor.currentDocumentPath;
@@ -3408,7 +3408,7 @@ export async function closeAtlas({ animate = true } = {}) {
   if (back) {
     state.quiet = true;
     requestDraw();
-    // The toolbars slide while the design flies.
+    // The toolbars slide when the design flies.
     void slideChrome(rootEl, true);
     if (!state) return;
     if (state.turnBack) {
@@ -3427,7 +3427,7 @@ export async function closeAtlas({ animate = true } = {}) {
   finishClose({ animate: !!back });
 }
 
-/** Hand back to the editor; its toolbars slide in (at once without
+/** Hand back to the editor; its toolbars slide in (immediately without
  *  `animate`). */
 function finishClose({ animate = true } = {}) {
   if (!state) return;
@@ -3435,8 +3435,8 @@ function finishClose({ animate = true } = {}) {
   stopAnimation();
   clearTimeout(state.arrangeTimer);
   releaseImages();
-  // The keys typed on the way go to the editor (an Enter would only open
-  // what has just opened), once whatever follows the close has run.
+  // The keys typed on the way go to the editor (an Enter can only open
+  // what has just opened), after whatever follows the close has run.
   const keys = (state.queued || []).filter((init) => init.key !== 'Enter');
   state = null;
   syncZoomBox();
@@ -3466,7 +3466,7 @@ function finishClose({ animate = true } = {}) {
   });
 }
 
-/** Leave the desk at once, for something that starts in the editor (a
+/** Leave the desk immediately, for something that starts in the editor (a
  *  tutorial from Learn): no flight back, as New does. */
 export function leaveAtlasNow() {
   if (state) finishClose();
@@ -3477,7 +3477,7 @@ export function toggleAtlas() {
   else void openAtlas();
 }
 
-/** Learn → Symbols → full sheet (and `:symbols`): every symbol, in the Atlas viewer. */
+/** Learn → Symbols → full sheet (and `:symbols`): each symbol, in the Atlas viewer. */
 export function toggleSymbolSheet() {
   if (state) void closeAtlas();
   else void openAtlas({ source: 'symbols' });
@@ -3517,7 +3517,7 @@ async function openTile(tile, { select = null } = {}) {
     // No flight: the design opens behind the desk, and the desk fades away.
     opened = await openDocumentPath(entry.path);
   } else if (hasUnsavedChanges()) {
-    // The discard prompt comes first; the flight follows the answer. Once
+    // The discard prompt comes first; the flight follows the answer. After
     // the design is open, there is no turning back to the desk.
     opened = await openDocumentPath(entry.path);
     if (landed()) state.committed = !!opened;
@@ -3527,16 +3527,16 @@ async function openTile(tile, { select = null } = {}) {
       if (exact) {
         state.quiet = true;
         requestDraw();
-        // The toolbars slide while the design flies.
+        // The toolbars slide when the design flies.
         void slideChrome(rootEl, true);
         startFlight(tile, rectInView(tile, exact));
         await flyTo(1);
       }
     }
   } else {
-    // Read the file while the design flies up to where the editor will fit
+    // Read the file when the design flies up to where the editor will fit
     // it -- the tile is that drawing with one cell of export padding -- and
-    // let it in only once the flight lands, so loading never costs the
+    // let it in only one time the flight lands, so loading never costs the
     // flight a frame. A page guide can widen the fit: then the last stretch
     // glides to the real place.
     let land;
@@ -3550,7 +3550,7 @@ async function openTile(tile, { select = null } = {}) {
     if (predicted) {
       state.quiet = true;
       requestDraw();
-      // The toolbars slide while the design flies.
+      // The toolbars slide when the design flies.
       void slideChrome(rootEl, true);
       if (landed() && !state.turnBack) {
         startFlight(tile, rectInView(tile, predicted));
@@ -3626,7 +3626,7 @@ export function onAtlasKey(ev) {
     ev.preventDefault();
     if (MODIFIER_KEYS.has(ev.key)) return;
     // The Atlas's own key turns a transition around; Esc, or a key that
-    // starts another animation where it is going, finishes it at once; any
+    // starts another animation where it is going, finishes it immediately; any
     // other key waits for it. Each acts where it arrives (keepKey).
     if (isAtlasToggle(ev) && !ev.repeat && turnBack()) return;
     if (hurries(ev)) hurry();
@@ -3668,7 +3668,7 @@ export function onAtlasKey(ev) {
   // Enter opens the picked design; with none picked, back to the editor.
   else if (key === 'Enter') void (selected ? openTile(selected) : closeAtlas());
   else if (arrows[key]) {
-    // While a search is on, the arrows and Tab move among what it found.
+    // When a search is on, the arrows and Tab move among what it found.
     const tiles = navigableTiles();
     const next = selected && tiles.includes(selected) ? neighborTile(tiles, selected, arrows[key]) : tiles[0];
     if (next) focusTile(next);
@@ -3708,7 +3708,7 @@ function onWheel(ev) {
     setView({ ...state.view, x: state.view.x + (ev.deltaX * unit) / k, y: state.view.y + (ev.deltaY * unit) / k });
     return;
   }
-  // Zooming rescales every frame: images only, until the wheel rests.
+  // Zooming rescales each frame: images only, until the wheel rests.
   state.wheelAt = performance.now();
   clearTimeout(state.wheelSettle);
   state.wheelSettle = setTimeout(requestDraw, WHEEL_SETTLE_MS + 10);
@@ -3856,7 +3856,7 @@ function onDoubleClick(ev) {
 }
 
 export function installAtlas() {
-  // A new accent shows on the desk at once (the pick's rim, the link beams).
+  // A new accent shows on the desk immediately (the pick's rim, the link beams).
   onAccentChange(() => { if (state) requestDraw(); });
   if (!rootEl) return;
   // The check runs afresh each time its menu opens (before the menu does:
@@ -3911,7 +3911,7 @@ export function installAtlas() {
   onDocumentListChange(reloadDesk);
   newCircuitEl?.addEventListener('click', newDesign);
   searchEl?.addEventListener('input', () => applySearch(searchEl.value));
-  // The highlighter marks show only while the search box has focus.
+  // The highlighter marks show only when the search box has focus.
   searchEl?.addEventListener('focus', () => requestDraw());
   searchEl?.addEventListener('blur', () => requestDraw());
   searchEl?.addEventListener('keydown', (ev) => {

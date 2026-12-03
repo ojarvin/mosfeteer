@@ -25,18 +25,18 @@
  * - a terminal of a net this stroke already left does not link a net of two
  *   or more terminals to it: the stroke returns to that net instead.
  *
- * A run's first link is deliberate: it may also be a diode connection (MOS
+ * A run's first link is deliberate: it can also be a diode connection (MOS
  * drain–gate, BJT collector–base) or join two wired nets whose names do not
  * conflict. A visit that does not link starts the next net from that
  * terminal. `planStroke` decides the links; `applyStrokePlan` wires them as
- * clicks from pin to pin would.
+ * clicks from pin to pin can.
  */
 
 import { GRID } from './grid.js';
 
 const DIODE_PAIRS = [['drain', 'gate'], ['collector', 'base']];
 
-// The path is examined every eighth of a cell.
+// The path is examined each eighth of a cell.
 const STEP = GRID / 8;
 // Costs of the run's explanation: keeping a candidate costs its distance as
 // a share of its reach; leaving out a deliberate one costs SKIP_DELIBERATE,
@@ -57,7 +57,7 @@ function diodePair(a, b) {
 }
 
 /**
- * Every component terminal in world space, with its direction. Terminals at
+ * Each component terminal in world space, with its direction. Terminals at
  * one point are one stop: the first stands for them all.
  */
 function strokeTerminals(circuit) {
@@ -84,7 +84,7 @@ function heading(a, b) {
 
 /**
  * Collects a stroke's path. `add(point)` extends the current run (a point
- * may carry its time `t` in milliseconds), `lift()` ends it (the next `add`
+ * can carry its time `t` in milliseconds), `lift()` ends it (the next `add`
  * starts a new run). `visits` are the terminals the stroke means, in order.
  */
 export class StrokeWiring {
@@ -384,7 +384,7 @@ export function planStroke(circuit, visits) {
 
 /**
  * Wire a plan's links in stroke order, each from its first pin to its
- * second, as a click on one pin and then the other would. `wireLink(from,
+ * second, as a click on one pin and then the other can. `wireLink(from,
  * to)` does one; by default `Circuit#wireTo` routes it. Returns the nets.
  */
 export function applyStrokePlan(circuit, plan, wireLink = (from, to) => circuit.wireTo(refOf(from), { x: to.x, y: to.y })) {

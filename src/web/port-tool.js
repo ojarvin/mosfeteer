@@ -1,8 +1,8 @@
 /**
  * p: ports by name, as l places net labels. The names first -- several,
  * separated by spaces or commas -- then each click places the next port,
- * named. While placing, p steps the port's kind: input, output, inout.
- * Once the names are used, it asks for the next; Esc leaves the tool.
+ * named. When placing, p steps the port's kind: input, output, inout.
+ * After the names are used, it asks for the next; Esc leaves the tool.
  */
 
 import { componentNameIdentity } from '../core/model.js';
@@ -50,7 +50,7 @@ export function beginPorts() {
   });
 }
 
-/** p while placing a port: the next kind, keeping its turn and mirror. */
+/** p when placing a port: the next kind, keeping its turn and mirror. */
 export function cyclePortKind() {
   if (!placingPort()) return false;
   kind = PORT_KINDS[(PORT_KINDS.indexOf(editor.pendingPlace.type) + 1) % PORT_KINDS.length];

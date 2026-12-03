@@ -4,7 +4,7 @@
  * reasons stay one click away instead of always filling the window.
  *
  * Only plain hints fold (`p.field-hint` with no other class: a status line
- * carries its own class and always shows in full), and only when what would
+ * carries its own class and always shows in full), and only when what can
  * be hidden is worth hiding.
  */
 
@@ -28,7 +28,7 @@ function firstSentenceEnd(paragraph) {
   return null;
 }
 
-/** Fold one hint paragraph (once). */
+/** Fold one hint paragraph (after). */
 function foldHint(paragraph) {
   if (paragraph.dataset.folded !== undefined) return;
   paragraph.dataset.folded = '';
@@ -70,7 +70,7 @@ function foldHint(paragraph) {
 
 const isPlainHint = (node) => node instanceof HTMLElement && node.matches('p.field-hint') && node.classList.length === 1;
 
-/** Fold every plain hint under `root`, now and as it is rebuilt. */
+/** Fold each plain hint under `root`, now and as it is rebuilt. */
 export function installHintFolding(root) {
   if (!root) return;
   const foldAll = (scope) => {

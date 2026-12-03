@@ -54,7 +54,7 @@ test('damaged or foreign-version copied objects are refused before any paste', (
   for (const damage of cases) {
     const data = JSON.parse(encodeObjectClipboard(buffer()));
     damage(data);
-    assert.throws(() => decodeObjectClipboard(JSON.stringify(data)), /could not be read/, damage.toString());
+    assert.throws(() => decodeObjectClipboard(JSON.stringify(data)), /cannot be read/, damage.toString());
   }
 });
 

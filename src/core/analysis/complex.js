@@ -1,4 +1,4 @@
-/** Complex numbers as { re, im }: the one arithmetic every numeric response,
+/** Complex numbers as { re, im }: the one arithmetic each numeric response,
  *  root finder, and solver uses. */
 
 export const c = (re, im = 0) => ({ re, im });

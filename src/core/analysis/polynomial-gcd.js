@@ -5,11 +5,11 @@
  * block-wise solve inflates the apparent order (and the reported poles).
  *
  * Both sides are expanded into sparse integer polynomials. A cheap modular
- * check (random values for every symbol except the frequency variable, then a
+ * check (random values for each symbol except the frequency variable, then a
  * univariate GCD over GF(p)) screens out the common case of no shared
  * frequency-dependent factor. Only then does an exact multivariate GCD
  * (recursive primitive PRS) run, and the result is verified by exact
- * division. Every stage is bounded; on any limit the value is returned
+ * division. Each stage is bounded; on any limit the value is returned
  * unchanged, so this is purely an exact simplification.
  */
 import { add, integer, isZero, multiply, polynomialCoefficients, power, rationalFunction, symbol } from './rational.js';
@@ -46,7 +46,7 @@ function makeContext(vars, work) {
   const zeroKey = new Array(n).fill(0).join(',');
   const limit = work.limit || MAX_WORK;
   const maxTerms = MAX_TERMS * 4 * Math.max(1, limit / MAX_WORK);
-  // Keys recur throughout the arithmetic: parse each once. Callers that
+  // Keys recur throughout the arithmetic: parse each after. Callers that
   // change an exponent vector copy it first.
   const parsed = new Map();
   const parse = (key) => {
@@ -361,8 +361,8 @@ function mentions(node, name) {
 
 /** A product's factors that do not mention `variable`, and the rest. Only
  *  the rest can share a factor in `variable`, and only it needs expanding:
- *  the free factors (symbols, a parallel pair's sum) would otherwise
- *  multiply every term of the expansion for nothing. */
+ *  the free factors (symbols, a parallel pair's sum) can otherwise
+ *  multiply each term of the expansion for nothing. */
 function splitFree(node, variable) {
   const factors = node.kind === 'multiply' ? node.factors : [node];
   return {
@@ -377,7 +377,7 @@ const productOf = (factors) => (factors.length === 0 ? integer(1) : factors.leng
  * The common factor of `n` and `d` when the modular screen says it has
  * degree `k` in the variable: pseudo-remainders only down to degree `k` --
  * whatever remains there is that factor times something free of the
- * variable -- then its primitive part, confirmed by exact division. Far
+ * variable -- then its primitive part. Exact division confirms it. Far
  * cheaper than running the remainder sequence out, whose coefficients swell.
  * Null when it does not come out that way (the caller falls back).
  */
@@ -424,7 +424,7 @@ export function denseExpressions(expression, variable) {
 
 /**
  * A rational with each factor (x - r), r = 0, 1, -1, common to both sides
- * divided out, exactly -- for every value of its other symbols: the
+ * divided out, exactly -- for each value of its other symbols: the
  * structural factors a loop leaves (z - 1, z) that the full cancellation
  * finds only at the cost of a remainder sequence on long coefficients, or
  * not within its work limit. `value` itself when none is common.
@@ -436,7 +436,7 @@ export function divideCommonSmallRoots(value) {
   let bottom = denseExpressions(value.denominator, variable);
   if (!top || !bottom) return value;
   // Zero as a polynomial in the other symbols, expanded: a sum that cancels
-  // only once multiplied out is zero too.
+  // only one time multiplied out is zero too.
   const work = { used: 0, limit: MAX_WORK };
   const vanishes = (coefficients, r) => {
     const at = valueAt(coefficients, r);

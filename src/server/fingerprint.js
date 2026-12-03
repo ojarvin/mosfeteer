@@ -1,7 +1,7 @@
 /**
  * Identifies the app code a server was started from. The launcher compares it
  * with the checkout on disk so relaunching after an update (for example a
- * `git pull` while the app is open) replaces an outdated server instead of
+ * `git pull` when the app is open) replaces an outdated server instead of
  * reusing it.
  */
 

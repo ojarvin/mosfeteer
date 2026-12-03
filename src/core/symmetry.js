@@ -1,5 +1,5 @@
 /**
- * The symmetry axis: while one is held, an edit on one side of it is made
+ * The symmetry axis: when one is held, an edit on one side of it is made
  * on the other side too, mirrored. Nothing remembers which part is whose
  * twin: two parts are twins when one is drawn where the other's mirror
  * image is (same type, mirrored place and turn), so an edit is mirrored by
@@ -109,7 +109,7 @@ function drawnRuns(before, after, skipNets) {
   return runsOf([...wireSteps(after)].filter(([k, step]) => !old.has(k) && !skipNets.has(step.net)).map(([, step]) => step));
 }
 
-/** Grid steps joined into polylines, cut at every end, joint, and
+/** Grid steps joined into polylines, cut at each end, joint, and
  *  corner-free run between. */
 function runsOf(added) {
   const next = new Map();
@@ -335,7 +335,7 @@ export function mirrorEdit(before, circuit, axis) {
     for (const net of circuit.nets.values()) if (net.terminals.some((t) => t.comp === ref)) skip.add(net.id);
   }
   // Wire deleted (or moved off) is deleted there too: each segment there
-  // whose every step is the mirror image of a step gone.
+  // whose each step is the mirror image of a step gone.
   const skipBefore = new Set(removedAny ? before.nets.keys() : []);
   for (const ref of changed) {
     for (const net of before.nets.values()) if (net.terminals.some((t) => t.comp === ref)) skipBefore.add(net.id);

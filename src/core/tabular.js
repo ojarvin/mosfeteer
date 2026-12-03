@@ -46,7 +46,7 @@ function ruleAlign(cell) {
  * A table's lines read: `{ columns, align, rows }`, `rows` the heading
  * first, then each row's cells (as many as the table has columns; a row
  * of one cell that spans them stays one), a rule `null`. `lines` start at
- * the heading; the rows run while lines start with `|`.
+ * the heading; the rows run when lines start with `|`.
  */
 function readTable(lines) {
   const rule = tableLineCells(lines[1]);
@@ -62,7 +62,7 @@ function readTable(lines) {
 }
 
 /** A whole text as one table (a table on the drawing): `readTable`'s, or
- *  null when the text is no table (a heading and its rule first, every
+ *  null when the text is no table (a heading and its rule first, each
  *  line after a row). */
 export function parseTabular(text) {
   const lines = String(text ?? '').split(/\r?\n/).filter((line) => line.trim());
@@ -137,8 +137,8 @@ export function formatNotesTable({ rows, align = [], indent = '' }) {
  * The Markdown table the source's `caret` stands in (never inside fenced
  * code): `{ from, to, indent, rows, align, row, column }` -- `from`..`to`
  * its lines' span, `rows` its cells (`readTable`'s), `align` each column's
- * alignment, and the caret's row (the rule under the heading counts as the
- * heading's) and column. Null when the caret is in no table.
+ * alignment, and the text cursor's row (the rule under the heading counts as the
+ * heading's) and column. Null when the text cursor is in no table.
  */
 export function notesTableAt(text, caret) {
   const lines = String(text ?? '').split('\n');
@@ -160,7 +160,7 @@ export function notesTableAt(text, caret) {
   while (last + 1 < lines.length && TABLE_LINE.test(lines[last + 1])) last += 1;
   const { align, rows } = readTable(lines.slice(first, last + 1));
   const row = line <= first + 1 ? 0 : line - first - 1;
-  // The caret's cell: the bars before it on its line, an escaped one aside.
+  // The text cursor's cell: the bars before it on its line, an escaped one aside.
   const before = lines[line].slice(0, caret - starts[line]).replace(/\\\|/g, '');
   const bars = (before.match(/\|/g) || []).length;
   const cells = rows[row] ? rows[row].length : align.length;
@@ -173,7 +173,7 @@ export function notesTableAt(text, caret) {
 export const TABLE_KEYS = Object.freeze({ F: 'format', ArrowLeft: 'move-column-left', ArrowRight: 'move-column-right', ArrowUp: 'move-row-up', ArrowDown: 'move-row-down' });
 
 /** What a table edit can do (`editNotesTable`), with whether it applies to
- *  `table` at its caret's cell. */
+ *  `table` at its text cursor's cell. */
 export function notesTableActions(table) {
   const columns = table.rows[0].length;
   const rows = table.rows.length;
@@ -208,10 +208,10 @@ function nextBar(line, start) {
 }
 
 /**
- * The source after a table edit at the caret's cell: `action` one of
- * `notesTableActions`' (`format` lines the columns up; every edit does).
- * `{ text, caret, from, to, block }`, the caret at the start of the cell it
- * was in, as the edit moved it; null when the caret is in no table or the
+ * The source after a table edit at the text cursor's cell: `action` one of
+ * `notesTableActions`' (`format` lines the columns up; each edit does).
+ * `{ text, caret, from, to, block }`, the text cursor at the start of the cell it
+ * was in, as the edit moved it; null when the text cursor is in no table or the
  * action does not apply there.
  */
 export function editNotesTable(text, caret, action) {
@@ -271,7 +271,7 @@ export function editNotesTable(text, caret, action) {
     default:
   }
   const block = formatNotesTable({ rows, align, indent: table.indent });
-  // The caret's cell: its line (the rule after the heading), past its bar.
+  // The text cursor's cell: its line (the rule after the heading), past its bar.
   const lines = block.split('\n');
   const lineIndex = row === 0 ? 0 : row + 1;
   const offset = lines.slice(0, lineIndex).reduce((sum, line) => sum + line.length + 1, 0);
@@ -337,7 +337,7 @@ export function texTableMarkdown(text, columns = '') {
 
 /** Where a cell starts in a table's text (a table on the drawing): `row`
  *  counts the rows with cells (the heading 0, rule lines skipped, as a
- *  drawn table's rows are), `column` the cells in it. The caret an edit at
+ *  drawn table's rows are), `column` the cells in it. The text cursor an edit at
  *  that cell takes (`editNotesTable`); null past the table. */
 export function tableCellCaret(text, row, column) {
   const lines = String(text ?? '').split('\n');

@@ -54,7 +54,7 @@ function categoryOf(type) {
   return SYMBOL_CATEGORY_RULES.find(([, rule]) => rule.test(type))?.[0] || 'Other';
 }
 
-/** Old terminal name -> new terminal name, for every terminal that survives. */
+/** Old terminal name -> new terminal name, for each terminal that survives. */
 export function swapTerminalMap(fromType, toType) {
   const from = getSymbol(fromType).terminals.map((t) => t.name);
   const to = new Set(getSymbol(toType).terminals.map((t) => t.name));
@@ -75,7 +75,7 @@ export function swapTerminalMap(fromType, toType) {
 /**
  * The types a part of `type` can become, best first: its own category ahead
  * of others, then the types whose surviving pins stay where they are. A type
- * from another category qualifies only when every pin carries over and none
+ * from another category qualifies only when each pin carries over and none
  * is added (a resistor can become a switch, not a ground).
  */
 export function swapCandidates(type) {

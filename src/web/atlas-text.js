@@ -1,7 +1,7 @@
 /**
- * A design's text as the Atlas desk draws it on the GPU: laid out once by
+ * A design's text as the Atlas desk draws it on the GPU: laid out after by
  * the browser (SVG text and the math in foreignObject alike), then read
- * back as glyphs placed in the drawing's units, drawn from the glyph atlas
+ * back as glyphs placed in the drawing's units. They are drawn from the glyph atlas
  * (atlas-glyphs.js). Rules the layout draws itself (fraction bars, radical
  * bars, table lines) come back as segments of ink.
  *
@@ -149,7 +149,7 @@ export function layoutText(svg, box, atlas, tags = createTags()) {
     rules.push(x0, y0, x1, y1, width / 2, BUTT, BUTT, SEGMENT, ...color, tag, INK, 0, 0);
   };
 
-  // SVG text: each character where the layout put it, turned with it.
+  // SVG text: each character where the layout put it. It turns with the layout.
   for (const text of drawing.querySelectorAll('text')) {
     const matrix = text.getScreenCTM();
     if (!matrix) continue;

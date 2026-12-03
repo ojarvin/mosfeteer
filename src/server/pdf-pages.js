@@ -4,7 +4,7 @@
  * `/id [page 0 R /XYZ ...]` entry each), and the page tree lists the pages
  * in order. Read from the PDF's own text -- Chromium writes these objects
  * uncompressed -- with no PDF library. Used to put page numbers in a
- * report's contents (browser.js printReportToPdf). And every PDF printed
+ * report's contents (browser.js printReportToPdf). And each PDF printed
  * has its stroke adjustment turned off (`withoutStrokeAdjustment`).
  */
 
@@ -48,9 +48,9 @@ export function pdfDestinationPages(pdf) {
 }
 
 /**
- * A PDF with its stroke adjustment off: Chromium writes `/SA true` in every
+ * A PDF with its stroke adjustment off: Chromium writes `/SA true` in each
  * graphics state, which asks a viewer to round each line's width and place
- * to whole pixels while fills (a transistor's bars, an arrowhead, a dot)
+ * to whole pixels when fills (a transistor's bars, an arrowhead, a dot)
  * keep their true size, so at some zooms lines thin or thicken against
  * the fills and a lead's end parts from the bar it overlaps. Each `/SA
  * true` in an object without a stream is blanked to spaces (the PDF's

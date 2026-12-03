@@ -20,12 +20,12 @@ export function element(tag, props = {}, children = []) {
 
 /**
  * Apply a text field when it is done with: Enter, or focus leaving it
- * changed -- never while it is being typed in. `apply(text)` hears each
- * new value once; Enter applies the field only, so it stops there.
+ * changed -- never when it is being typed in. `apply(text)` hears each
+ * new value after; Enter applies the field only, so it stops there.
  */
 export function onFieldCommit(input, apply) {
   let applied = input.value;
-  // Typed since the last commit: a value set from elsewhere since (by a
+  // Typed after the last commit: a value set from elsewhere after it (by a
   // slider) and typed back to the one last applied applies too.
   let edited = false;
   const commit = () => {
@@ -52,7 +52,7 @@ export function mathSpan(tex, className, display = false) {
   return span;
 }
 
-// Writes for what render() keeps up to date: it runs on every pointer
+// Writes for what render() keeps up to date: it runs on each pointer
 // frame, and a write of the same value still restyles or wakes observers.
 export function setAttr(el, name, value) {
   if (el && el.getAttribute(name) !== value) el.setAttribute(name, value);
@@ -72,7 +72,7 @@ export function setClassName(el, name) {
 
 /** One named setting in a settings list (.signal-flow-swing-controls): its
  *  name in the names' column, then its controls in the field column (one
- *  width for every field) and, as text, its unit in the unit slot (empty
+ *  width for each field) and, as text, its unit in the unit slot (empty
  *  without one). An empty name lines a button up under the fields. */
 export function controlPair(name, ...controls) {
   const unit = controls.filter((control) => typeof control === 'string').join(' ');

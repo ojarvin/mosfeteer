@@ -12,7 +12,7 @@
  *
  * Sector 0 is up and indices run clockwise, so a practiced flick needs no
  * reading; release in the center cancels. Pointing only lights a sector:
- * the drawing changes once, on release, so sweeping the ring costs nothing.
+ * the drawing changes after, on release, so sweeping the ring costs nothing.
  * The ring geometry is in gestures.js.
  */
 
@@ -64,7 +64,7 @@ const part = (type, label = shortPlacementLabel(type)) => ({
   run: () => beginPlacing(type),
 });
 
-// The palette keeps its places, so a flick learned once stays right. Its
+// The palette keeps its places, so a flick learned after stays right. Its
 // sectors follow the symbol categories (categories.js); a flick places
 // the first part, a dwell opens the rest.
 const PALETTE = [
@@ -125,7 +125,7 @@ const PIN_RING = [
     run: (radial) => {
       const out = edit(() => addTerminalStubs(editor.circuit, [radial.refdes], { terms: [`${radial.refdes}.${radial.term}`] }));
       if (out?.stubs.length) logLine(`${out.stubs[0].ref}: stub labeled ${out.stubs[0].name}`);
-      else if (out) logLine(`Cannot add a stub at ${radial.refdes}.${radial.term}, because it would make a short circuit.`, 'error');
+      else if (out) logLine(`Cannot add a stub at ${radial.refdes}.${radial.term}, because it makes a short circuit.`, 'error');
     } },
   { ...pinPort('output', 'Port'), children: [pinPort('input', 'In'), pinPort('output', 'Out'), pinPort('inputoutput', 'In/out'), pinPort('port', 'Port')] },
   pinRail('vcm', 'VCM'),

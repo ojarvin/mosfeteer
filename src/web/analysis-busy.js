@@ -1,7 +1,7 @@
 /**
  * The analysis window's busy dots (busy-indicator.js), beside its title
- * while a Derive runs, whichever mode's: `deriving(work)` shows them, runs
- * `work` once they are on screen, and leaves them up a moment past a quick
+ * when a Derive runs, whichever mode's: `deriving(work)` shows them, runs
+ * `work` after they are on screen, and leaves them up a moment past a quick
  * one, so a Derive reads as one even when it is fast.
  */
 

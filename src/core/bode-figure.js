@@ -11,7 +11,7 @@
  * corner, label, number. `zero` also marks the phase's multiples of 180°.
  *
  * Its frame -- the pane, its axes, the axis titles, cutting to the pane --
- * is every plot's on the drawing (plot-figure.js lays out the rest from
+ * is each plot's on the drawing (plot-figure.js lays out the rest from
  * their specs); what a swing or a root locus marks is here too.
  */
 
@@ -135,13 +135,13 @@ export function bodeFigure(sketch, {
   fontSize = 11,
 } = {}) {
   const items = [];
-  // Every margin and offset is in text heights, so the figure reads the
+  // Each margin and offset is in text heights, so the figure reads the
   // same in the panel (11 px text) and on the drawing (label-sized text).
   const em = fontSize;
   const { low, high } = sketch.range;
-  // The sketch (no numbers) keeps every word off the plot: the quantity above
+  // The sketch (no numbers) keeps each word off the plot: the quantity above
   // each axis, ω after the frequency axis, and the marked frequencies under
-  // it -- in a second row where two would crowd each other.
+  // it -- in a second row where two can crowd each other.
   const marks = [];
   for (const corner of corners) if (corner.w > 0) marks.push({ w: corner.w, text: corner.text });
   // A loop gain's unity crossing is its crossover, ω_c.
@@ -175,7 +175,7 @@ export function bodeFigure(sketch, {
   if (dbHigh - dbLow > maxSpanDb) dbLow = dbHigh - maxSpanDb;
   const yDb = (db) => mag.y + ((dbHigh - clamp(db, dbLow, dbHigh)) / (dbHigh - dbLow)) * mag.h;
   let [phLow, phHigh] = niceRange(sketch.points.map((p) => p.phase), 90, 5);
-  // A reference level (a multiple of 180°) on the frequency axis would hide
+  // A reference level (a multiple of 180°) on the frequency axis can hide
   // under it: give it room.
   if (phLow % 180 === 0) phLow -= 90;
   const yPh = (deg) => ph.y + ((phHigh - clamp(deg, phLow, phHigh)) / (phHigh - phLow)) * ph.h;
@@ -186,7 +186,7 @@ export function bodeFigure(sketch, {
     items.push({ type: 'line', x1: pane.x, y1: pane.y + pane.h, x2: pane.x + pane.w, y2: pane.y + pane.h, role: 'axis' });
   }
   if (dbLow < 0 && dbHigh > 0) items.push({ type: 'line', x1: mag.x, y1: yDb(0), x2: mag.x + mag.w, y2: yDb(0), role: 'zero' });
-  // The phase's reference levels (0°, ±180°, ...), dotted like 0 dB.
+  // The phase's reference levels (0°, ±180°, ...). They are dotted, as 0 dB is.
   if (phase) {
     for (let deg = Math.ceil(phLow / 180) * 180; deg <= phHigh; deg += 180) {
       items.push({ type: 'line', x1: ph.x, y1: yPh(deg), x2: ph.x + ph.w, y2: yPh(deg), role: 'zero' });
@@ -296,8 +296,8 @@ export function plainTex(tex) {
 
 /**
  * The lowest input amplitude (dBFS) at which the simulated system overloaded
- * -- its run ran away, so every trace has no value there (null, or not
- * finite). Null when every run stayed bounded.
+ * -- its run ran away, so each trace has no value there (null, or not
+ * finite). Null when each run stayed bounded.
  */
 export function swingOverload(traces) {
   let best = null;

@@ -1,8 +1,8 @@
 /**
  * The symmetry axis (`k`, `:symmetry-axis`): an axis held until released,
- * about which every edit is mirrored (core/symmetry.js mirrorEdit). It goes
+ * about which each edit is mirrored (core/symmetry.js mirrorEdit). It goes
  * through the middle of the selection, or the cursor, on a grid or a
- * half-grid line, so mirror images stay on the grid. While it is held a
+ * half-grid line, so mirror images stay on the grid. When it is held a
  * part being placed shows its twin, as with Alt, and each finished edit is
  * made on the other side too, in the same undo step. The axis is view
  * state: never saved, never an edit.
@@ -26,7 +26,7 @@ export function symmetryAxis() {
   return axis;
 }
 
-/** The axis in the drawing's own terms, e.g. `x=400`. */
+/** The axis in the drawing's own terms, for example `x=400`. */
 export function symmetryAxisLabel(held = axis) {
   if (!held) return '';
   return held.operation === 'mirrorX' ? `x=${held.pin.x}` : `y=${held.pin.y}`;
@@ -96,7 +96,7 @@ export function mirrorRecordedEdit(startSnapshot) {
   });
 }
 
-/** The status bar's line while an axis is held, or null. */
+/** The status bar's line when an axis is held, or null. */
 export function symmetryAxisHint() {
   return axis ? `AXIS ${symmetryAxisLabel()}: edits are mirrored · k ${axis.operation === 'mirrorX' ? 'turns it' : 'releases'}` : null;
 }

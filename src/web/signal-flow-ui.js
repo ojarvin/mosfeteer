@@ -5,12 +5,12 @@
  * it -- and this mode has its own fields, results, and actions, so the
  * small-signal form is untouched by it.
  *
- * The user picks the output signal and sets every source -- an input port or
+ * The user picks the output signal and sets each source -- an input port or
  * any wire nothing drives -- to input, zero, or a constant. Derive shows each
  * input's transfer function to the output and its poles and zeros. The plots
  * are in a window of their own (plots-window.js), a view per tab: numeric
  * results go onto one graph of magnitude, phase, or step responses, a color
- * per trace, kept across derives so responses can be compared; then the root
+ * per trace. They stay across derives so responses can be compared; then the root
  * locus, the swing, the loop gain (offered only for a diagram with feedback),
  * and the nets in time (time-plot.js). Annotate graph puts a graph on the
  * drawing with its legend, Annotate equations the equations, and Annotate
@@ -66,14 +66,14 @@ const CIRCUIT_TYPES = /^(nmos|pmos|nmosb|pmosb|npn|pnp|resistor|capacitor|induct
 
 let mode = null; // 'circuit' | 'signal-flow' | a registered mode; chosen per opening unless switched
 let chosenThisSession = false;
-// The mode's settings, kept in the document so it reopens as it was left:
+// The mode's settings. The document keeps them so it reopens as it was left:
 // the output, each source's mode (source id -> 'input' | 'zero' |
 // { constant }), and the swing's source and frequency.
 const flow = () => (editor.circuit.analysisValues.flow ||= { output: '', sources: {}, swingInput: '', swingFrequency: '' });
 let latest = null;
-// The graph's traces, kept across derives: { id, label (TeX), color, value, variable, on }.
+// The graph's traces. They stay across derives: { id, label (TeX), color, value, variable, on }.
 // A held one (`held: { values, base, key }`) is a copy worked out at the
-// numbers it was held at; it stays while the sliders move the live one.
+// numbers it was held at; it stays when the sliders move the live one.
 let traces = [];
 // Held traces and spectra are saved with the design (trace-hold.js): a
 // held spectrum is its record, { key, kind: 'spectrum', points, values,
@@ -92,9 +92,9 @@ let liveSpectrumOn = true;
 // the numeric poles and zeros use them. Kept in the document, so a drawing
 // opens with the numbers it was left at.
 const coefficients = () => editor.circuit.analysisValues.coefficients;
-// Linked coefficients (c_1 = b_1) and every coefficient's number through them.
+// Linked coefficients (c_1 = b_1) and each coefficient's number through them.
 const links = () => (editor.circuit.analysisValues.links ||= {});
-// Every symbol the diagram reads has a number: one never set shows 1 on its
+// Each symbol the diagram reads has a number: one never set shows 1 on its
 // slider, so it is 1 here too (a fresh diagram simulates and optimizes as shown).
 let symbolDefaults = { circuit: null, revision: -1, values: {} };
 function defaultCoefficients() {
@@ -115,8 +115,8 @@ let actions = null; // this mode's buttons, in the window's own footer
 let derivedRevision = -1;
 
 
-// The window's plots (plot-view.js), kept across redraws so a zoomed view
-// stays zoomed while the numbers change.
+// The window's plots (plot-view.js). They stay across redraws so a zoomed view
+// stays zoomed when the numbers change.
 const plotViews = {};
 function plotView(name) {
   if (!plotViews[name]) {
@@ -197,7 +197,7 @@ function setMode(next, { user = false } = {}) {
   const extra = extraModes.find((spec) => spec.mode === mode) || null;
   const circuit = !flow && !extra;
   for (const child of circuitChildren()) child.classList.toggle('analysis-mode-hidden', !circuit);
-  // One footer: Plots, every mode's, then the circuit's buttons there, or
+  // One footer: Plots, each mode's, then the circuit's buttons there, or
   // this mode's.
   for (const id of ['analysis-submit']) document.getElementById(id)?.classList.toggle('analysis-mode-hidden', !circuit);
   for (const button of actions) button.classList.toggle('analysis-mode-hidden', !flow);
@@ -220,8 +220,8 @@ function setMode(next, { user = false } = {}) {
 // ----- the form -------------------------------------------------------------------------
 
 /**
- * Every way between continuous time (s) and sampled time (z) the diagram
- * offers, folded under the intro: what the sampler is (no hold), what makes
+ * Each way between continuous time (s) and sampled time (z) the diagram
+ * offers. They fold under the intro: what the sampler is (no hold), what makes
  * a DAC (any H(s) block reading a sampled signal, its H(s) the pulse), the
  * presets, and that nothing is converted by a transform.
  */
@@ -245,8 +245,8 @@ function domainsGuide() {
     line(['An ideal sampler reads the signal just before each ', tex('t = nT'), ' and passes on ', tex('x[n]'), '. It has no hold and no anti-aliasing (not a sample-and-hold or ZOH). Its value is the period ', tex('T'), '; put an H(s) block before it to filter.']),
     el('div', { class: 'signal-flow-guide-head', text: 'z to s: any H(s) block reading a sampled signal is a DAC' }),
     line(['Each sample enters as an impulse ', tex('x[n]\\,\\delta(t - nT)'), ', so the H(s) is the DAC pulse. Presets:']),
-    line(['DAC (NRZ), held a whole period:', shown('\\frac{1 - e^{-sT}}{s}')]),
-    line(['DAC (RZ), held half a period:', shown('\\frac{1 - e^{-sT/2}}{s}')]),
+    line(['DAC (NRZ), which holds the value for one period:', shown('\\frac{1 - e^{-sT}}{s}')]),
+    line(['DAC (RZ), which holds the value for half a period:', shown('\\frac{1 - e^{-sT/2}}{s}')]),
     line(['Type any other pulse into an H(s) block. With excess loop delay (or a delay block before the DAC):', shown('e^{-sT_d}\\,\\frac{1 - e^{-sT}}{s}')]),
     line(['A hold into an integrator, in one block:', shown('\\frac{1 - e^{-sT}}{s^2}')]),
     line(['A sample-and-hold is a sampler, then an NRZ DAC.']),
@@ -273,7 +273,7 @@ function fillForm() {
   const table = section.querySelector('.signal-flow-sources');
   table.replaceChildren();
   if (!sources.length) table.append(el('p', { class: 'field-hint', text: 'There are no sources. A source is an input port, or a named wire that nothing drives.' }));
-  // Every source starts as an input: each gets its own transfer function
+  // Each source starts as an input: each gets its own transfer function
   // (superposition holds the others at zero for it).
   for (const source of sources) {
     // A dither or tone source is an aggressor, not the signal: zero unless set to input.
@@ -314,7 +314,7 @@ function fillForm() {
  * shown (onDocumentShown; not an undo, which keeps the windows' state)
  * starts with none -- no traces, results, locus, loop, spectrum, swing, or
  * optimizer results. Traces of two diagrams are often named alike
- * (OUT/E_QZ1), so another's kept would be drawn at this one's numbers.
+ * (OUT/E_QZ1), so another's kept is drawn at this one's numbers.
  */
 function clearResults() {
   for (const view of Object.values(plotViews)) view.set(null);
@@ -443,7 +443,7 @@ function locusEvaluator(entry, name) {
   };
 }
 
-/** The whole locus at once (updating a plot on the drawing). */
+/** The whole locus immediately (updating a plot on the drawing). */
 function computeLocus(entry, name, from, to) {
   const ks = locusSteps(from, to);
   if (!ks.length) return null;
@@ -684,7 +684,7 @@ function sweepSwing(done) {
   step();
 }
 
-/** The sliders moved: run the sweep again once they settle. */
+/** The sliders moved: run the sweep again after they settle. */
 function swingCoefficientsChanged() {
   if (!swing) return;
   clearTimeout(swingTimer);
@@ -765,7 +765,7 @@ function mathRow(label, tex) {
 
 // ----- coefficients ---------------------------------------------------------------------
 
-/** Every coefficient the diagram names, and any a result or trace still
+/** Each coefficient the diagram names, and any a result or trace still
  *  holds: the sliders show them all from the start, derived or not. */
 function currentSymbols() {
   const names = new Set(diagramSymbols(editor.circuit));
@@ -774,7 +774,7 @@ function currentSymbols() {
   return [...names].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
 }
 
-/** Every symbol of a result with its number (1 until set). */
+/** Each symbol of a result with its number (1 until set). */
 function valuesFor(value, variable) {
   const values = {};
   const numbers = resolved();
@@ -782,13 +782,13 @@ function valuesFor(value, variable) {
   return values;
 }
 
-/** A result with every symbol given its number. */
+/** A result with each symbol given its number. */
 function numeric(value, variable) {
   return withCoefficients(value, valuesFor(value, variable));
 }
 
 let redrawFrame = 0;
-/** Redraw what the coefficients feed, once a frame while a slider moves. */
+/** Redraw what the coefficients feed, one time a frame when a slider moves. */
 /** The settings came back from undo or redo: the form, the sliders, and
  *  the plots show them again (what was derived still holds). */
 export function signalFlowSettingsRestored() {
@@ -815,7 +815,7 @@ function coefficientsChanged() {
 
 let settleTimer = 0;
 /** The numbers settled (a slider let go, a value typed, numbers pasted):
- *  what simulates long -- the spectrum -- runs again, not on every tick. */
+ *  what simulates long -- the spectrum -- runs again, not on each tick. */
 function coefficientsSettled() {
   clearTimeout(settleTimer);
   settleTimer = setTimeout(() => { if (flow().spectrum?.on) runSpectrum(); });
@@ -862,7 +862,7 @@ function renderCoefficients({ force = false } = {}) {
           let size = null;
           if (text.startsWith('=')) {
             const link = parseCoefficientLink(text);
-            if (linkMakesCycle(name, link.text, links())) throw new Error(`${name} would follow itself`);
+            if (linkMakesCycle(name, link.text, links())) throw new Error(`${name} follows itself`);
             links()[name] = link.text;
           } else {
             const number = parseCoefficientNumber(text);
@@ -930,7 +930,7 @@ function refreshLinkedRows() {
 // ----- the graph ------------------------------------------------------------------------
 
 // The axis s results plot on: ω in the coefficients' units, or f/fs with s
-// in units of 1/Ts (saved with the document). A z result puts every trace on f/fs.
+// in units of 1/Ts (saved with the document). A z result puts each trace on f/fs.
 const sAxisSetting = () => editor.circuit.analysisValues.sAxis || 'omega';
 // What the graph shows (saved with the document): magnitude, phase, or the step response.
 const graphView = () => flow().graphView || 'magnitude';
@@ -942,7 +942,7 @@ const measuredValue = (trace) => (spectrumShown() && spectrum.linear?.ok && spec
   ? spectrum.linear.entries.find((entry) => entry.input === trace.input)?.value : null);
 // With a simulated spectrum, one plot in its dBFS: the spectrum, each NTF
 // as the noise it predicts (its error at the variance measured), each STF
-// as where the tone would sit.
+// as where the tone can sit.
 const dbfsOffsetOf = (trace) => {
   const fit = trace.noise && measuredValue(trace) ? spectrum.quantizers?.find((q) => q.refdes === trace.input) : null;
   const error = powerDb(fit?.errorVariance * 3, 0);
@@ -961,7 +961,7 @@ const ditherNoise = (trace) => (trace.noise && measuredValue(trace) && spectrum.
 
 const graphPlot = (list, view = graphView(), detail = null) => {
   const shown = view === 'magnitude' && spectrumShown();
-  // Held spectra behind the live one, while it is shown.
+  // Held spectra behind the live one, when it is shown.
   const background = shown
     ? [...heldSpectraList().filter((held) => held.on !== false).map((held) => ({ label: heldLabel(held), color: held.color, points: held.points, hold: held.key })),
       ...(liveSpectrumOn ? [{ label: liveSpectrumLabel(), color: MUTED_TRACE_COLOR, points: spectrum.points }] : [])]
@@ -1116,7 +1116,7 @@ let spectrumWorker = null; // a worker thread (worker-thread.js), kept between r
 let spectrumWorkerBusy = false;
 
 /** Simulate the spectrum in a worker thread, the windows free meanwhile;
- *  where none can start, in this one once the busy dots are on screen.
+ *  where none can start, in this one after the busy dots are on screen.
  *  The latest ask wins: a run still going for an older one is stopped. */
 function runSpectrum() {
   const settings = flow().spectrum || {};
@@ -1285,7 +1285,7 @@ function addTrace(entry, variable, output) {
   const color = freeTraceColor(new Set(traces.map((trace) => trace.color)), traces.length);
   // A trace is named by its ratio (OUT/IN); the equation can be annotated on its own.
   traces.push({ id, label: entry.label, equation: entry.equation, color, value: entry.value, variable, on: true, noise: !!entry.quantizer, input: entry.input, output: output.key, ...(output.decimation > 1 ? { decimation: output.decimation } : {}) });
-  // Its held copies, saved with the design, come back with it.
+  // The design keeps its held copies, and they come back with it.
   restoreHolds();
 }
 
@@ -1301,7 +1301,7 @@ function plotTabs() {
     ['locus', 'Locus', 'Poles as one coefficient sweeps'],
     ['swing', 'Swing', 'Net peaks as a sine\'s amplitude sweeps'],
     ...(loopSignals().length ? [['loop', 'Loop', 'Loop gain T: crossover and margins']] : []),
-    ['time', 'Time', 'Nets in time, simulated with a sine'],
+    ['time', 'Time', 'Nets in time, in a simulation with a sine input'],
     ['sweep', 'Sweep', 'A coefficient swept: what each simulation measures'],
   ];
 }
@@ -1471,9 +1471,9 @@ const legendOf = (box) => editor.circuit.plotLegend(box);
 /** Write a plot into `target`, or a new box (core/data-plot.js); inside a commit. */
 const writePlot = (target, plot, shown, options = {}) => writeCorePlot(editor.circuit, target, plot, shown, options);
 
-/** Every coefficient a plot or simulation is drawn at, sorted by name
+/** Each coefficient a plot or simulation is drawn at, sorted by name
  *  (a_1, a_2, b_1, ...): the diagram's, its results', and the dither's
- *  gains (no transfer function shows them, yet they set what every
+ *  gains (no transfer function shows them, yet they set what each
  *  simulation draws). */
 const tableSymbols = () => [...new Set([...currentSymbols(), ...ditherSymbols(editor.circuit)])]
   .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
@@ -1484,7 +1484,7 @@ const tableSymbols = () => [...new Set([...currentSymbols(), ...ditherSymbols(ed
 function coefficientRows() {
   const numbers = resolved();
   // A coefficient written as a fraction (rounded to m/n) shows as one.
-  // A linked one too, once the coefficients are rounded: it follows
+  // A linked one too, after the coefficients are rounded: it follows
   // fractions, so its number is one (c_1 = b_1 = 7/32), never 0.2188.
   const rounded = Object.keys(fractions()).length > 0;
   const numberOf = (name, seen = new Set()) => {
@@ -1524,7 +1524,7 @@ export function registerPlotUpdater(source, update) {
 /**
  * A response plot's curves among `current` (traces named as the graph
  * names them, `{ label, held?, ... }`): a held one by its key, the others by
- * name (past its comma, a name is its numbers then, which may have moved).
+ * name (past its comma, a name is its numbers then, which can have moved).
  * Each in the color it has on the plot; null when one is no longer there.
  */
 export function matchPlotTraces(plot, current) {
@@ -1560,7 +1560,7 @@ let updating = null;
 /** What Update all plots (and a plot's Update plot) calls each plot. */
 const plotKind = (box) => (box.plot.role === 'loop' ? 'loop' : box.plot.kind === 'response' ? (box.plot.traces.some((t) => t.phaseOf !== undefined) ? 'Bode' : box.plot.quantity === 'phase' ? 'phase' : 'magnitude') : box.plot.kind === 'data' ? 'sweep' : box.plot.kind);
 
-/** Not a figure of its own: every plot on the drawing at the numbers now. */
+/** Not a figure of its own: each plot on the drawing at the numbers now. */
 const updateAllItem = () => ({ label: 'Update all plots', identity: null, available: [...editor.circuit.labels.values()].some(updatablePlot), run: () => updatePlots() });
 
 /** One plot on the drawing at the numbers now (its right-click Update plot,
@@ -1570,7 +1570,7 @@ export function updatePlot(box) {
 }
 
 /**
- * The plots `boxes` (by default every one Update plot draws again) at the
+ * The plots `boxes` (by default each one Update plot draws again) at the
  * numbers now, as one edit, each keeping its place, size, colors, zoom,
  * and the traces added from files: a graph or step plot from the traces of
  * the same names, a loop plot at its signal, a root locus over its
@@ -1701,7 +1701,7 @@ function plotUpdate(plot) {
     const stored = plot.traces.filter((trace) => !trace.background);
     // A held one by its key, its name naming the numbers it was held at.
     const matched = stored.map((trace) => {
-      // A live one's name may carry its numbers then (`OUT/IN,\\ a = 1`).
+      // A live one's name can carry its numbers then (`OUT/IN,\\ a = 1`).
       const current = trace.hold ? traces.find((t) => t.held?.key === trace.hold) : traces.find((t) => !t.held && (t.label === trace.label || trace.label.startsWith(`${t.label},`)));
       return current ? { ...current, label: traceLabel(current), color: trace.color } : null;
     });
@@ -1797,7 +1797,7 @@ function appendSqnr(block, entry, ntf) {
   ]));
 }
 
-/** A result's switch: pressed while its response is on the graph, pressed
+/** A result's switch: pressed when its response is on the graph, pressed
  *  again to take it off. */
 function appendTraceButton(block, entry) {
   const id = `${latest.output.key}\n${entry.input}\n${entry.equation}`;
@@ -1828,7 +1828,7 @@ function rootRow(label, roots, variable, at = '') {
   ]);
 }
 
-/** Derive, with the analysis window's busy dots up while it runs. */
+/** Derive, with the analysis window's busy dots up when it runs. */
 function derive() {
   deriving(deriveNow);
 }
@@ -1873,7 +1873,7 @@ export function installSignalFlowUi() {
   section = el('div', { id: 'analysis-signal-flow', class: 'signal-flow-section', hidden: true }, [
     el('p', { class: 'analysis-intro', text: 'Select the output. Set each source to input, zero, or a constant. Derive gives the transfer function from each input to the output.' }),
     domainsGuide(),
-    // One card for the signals: the output, then every source, row by row.
+    // One card for the signals: the output, then each source, row by row.
     el('fieldset', { class: 'analysis-approximations' }, [
       el('legend', { text: 'Signals' }),
       el('div', { class: 'signal-flow-source signal-flow-output-row' }, [el('label', { for: 'signal-flow-output', class: 'signal-flow-source-name', text: 'Output' }), output]),
@@ -1884,7 +1884,7 @@ export function installSignalFlowUi() {
     el('p', { class: 'analysis-stale signal-flow-stale', hidden: true, text: 'The diagram changed after the analysis derived these equations.' }),
     // The results first: what Derive found, then its plots.
     el('div', { class: 'signal-flow-results', 'aria-live': 'polite' }),
-    // The signal band, one setting for every plot and spec: the response's
+    // The signal band, one setting for each plot and spec: the response's
     // band lines and SQNR, the specs, and where each test's sine sits unless
     // it is set. The plots themselves are in their own window.
     el('div', { class: 'signal-flow-plots' }, [
@@ -1939,9 +1939,9 @@ export function installSignalFlowUi() {
     { label: 'Coefficients', identity: { kind: 'coefficients', source: 'signal-flow' }, available: tableSymbols().length > 0, run: annotateCoefficients },
     updateAllItem(),
   ]);
-  // Every analysis's plots, from whichever mode the window is in.
+  // Each analysis's plots, from whichever mode the window is in.
   for (const other of ['circuit', 'switched-cap']) registerAnnotations(other, () => [updateAllItem()]);
-  // The diagram may have changed while the window was open: the signals
+  // The diagram can have changed when the window was open: the signals
   // and sources are read again when the pointer comes back to it.
   actions = [modeDerive(section, { className: 'signal-flow-derive', derive, refill: fillForm })];
   for (const button of actions) if (button.dataset.icon && !button.querySelector('.button-icon')) button.prepend(buttonIcon(button.dataset.icon));

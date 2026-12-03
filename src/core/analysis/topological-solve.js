@@ -43,7 +43,7 @@ function solvePartitioned(system, ops, partitions) {
     const solved = solvePartitioned(local, ops, partitions);
     if (!solved.ok) {
       if (solved.code === 'operation-budget') return solved;
-      // An ideal branch may have a singular open-port admittance despite
+      // An ideal branch can have a singular open-port admittance despite
       // a uniquely solvable combined system. Keep the exact coupled solve.
       return solveMNA(system, { ops });
     }

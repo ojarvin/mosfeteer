@@ -1,7 +1,7 @@
 /**
  * The open document's tags, in a popover from the # by its name: a text
  * field of space-separated words. Enter or leaving the field sets them (one
- * undo entry, saved with the document); Escape puts the field back. The #
+ * undo entry; the document keeps the tags); Escape puts the field back. The #
  * shows how many there are. The Atlas finds designs by them (`#tag`);
  * docs/atlas.md.
  */

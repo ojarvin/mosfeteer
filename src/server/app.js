@@ -89,8 +89,8 @@ function matchesEtag(req, revision) {
 }
 
 async function requestBody(req, limit = 10_000_000) {
-  // Decode once at the end: a multi-byte character split across two chunks
-  // would be mangled by concatenating each chunk's own string conversion.
+  // Decode after at the end: a multi-byte character split across two chunks
+  // is mangled by concatenating each chunk's own string conversion.
   // An oversized body is read to its end all the same: answering before the
   // client has sent it all resets the connection, and the browser then sees
   // only "Failed to fetch" instead of the reason.
@@ -132,14 +132,14 @@ export async function startApp({
   codeVersion = () => codeFingerprint(APP_ROOT),
 } = {}) {
   const version = codeVersion();
-  // Documents pass through this process's model on every write. Once the code
+  // Documents pass through this process's model on each write. After the code
   // on disk changes, the browser runs the new code but this process still
   // writes with the old model, which drops what it does not know (a format
   // marker, say) and corrupts the next load. Refuse instead; the editor keeps
   // the edit as its local draft until the app is relaunched.
   const assertCurrentCode = () => {
     if (codeVersion() !== version) {
-      throw httpError('Mosfeteer was updated since this server started; relaunch it (close all editor windows, then start it again) and save again', 409, 'server-outdated');
+      throw httpError('Mosfeteer was updated after this server started. Close all editor windows, start Mosfeteer again, and save again', 409, 'server-outdated');
     }
   };
   const settings = createSettingsStore(join(dataRoot, 'settings.json'));
@@ -185,7 +185,7 @@ export async function startApp({
       await writeFile(`${activeFile}.tmp`, JSON.stringify({ active: name, ts: Date.now() }));
       await rename(`${activeFile}.tmp`, activeFile);
     } catch (error) {
-      log(`warning: could not persist active circuit: ${error.message}`);
+      log(`warning: cannot persist active circuit: ${error.message}`);
     }
   }
 
@@ -193,7 +193,7 @@ export async function startApp({
   const sessions = new Map();
   let everConnected = false;
   let idleSince = Date.now();
-  const SESSION_TIMEOUT = 3 * 60_000; // background tabs may only tick once a minute
+  const SESSION_TIMEOUT = 3 * 60_000; // background tabs can only tick one time each minute
   const CLOSE_GRACE = 15_000; // survive a reload
   const NEVER_CONNECTED_TIMEOUT = 5 * 60_000;
   let idleTimer = null;
@@ -232,7 +232,7 @@ export async function startApp({
     const { pathname } = url;
     const method = req.method;
 
-    // Every symbol, drawn from the live registry: the reference sheet the
+    // Each symbol, as the live registry draws it: the reference sheet the
     // editor shows under Settings, for scripted visual checks.
     if (pathname === '/api/symbols.svg' && method === 'GET') {
       res.writeHead(200, { 'Content-Type': 'image/svg+xml; charset=utf-8', 'Cache-Control': 'no-store, max-age=0' });
@@ -273,7 +273,7 @@ export async function startApp({
 
     if (pathname === '/api/browse' && method === 'GET') {
       const dir = absolutePath(url.searchParams.get('dir') || workspace());
-      // Opening the browser on a folder that has since gone shows its nearest parent.
+      // Opening the browser on a folder that has because gone shows its nearest parent.
       const listing = url.searchParams.get('nearest') === '1' ? await browseNearestFolder(dir) : await browseFolder(dir);
       json(res, 200, { ...listing, home: homedir(), workspace: workspace(), sep });
       return;
@@ -327,16 +327,16 @@ export async function startApp({
           document = loadDocument({ ...body.state, names: nextSavedNames(body.state?.names, documentNameFromPath(path)) });
         } catch (error) {
           const hint = error.message.includes('unknown component type') ? '; restart the server after changing the symbol registry' : '';
-          throw httpError(`could not save document: ${error.message}${hint}`);
+          throw httpError(`cannot save document: ${error.message}${hint}`);
         }
         const revision = await withLock(path, async () => {
-          // A window saves over the version it last saw. A file changed since
+          // A window saves over the version it last saw. A file changed after that
           // (by a command, another window, a program) is not overwritten
           // unasked: the editor asks, then saves again with `force`.
           if (typeof body.baseRevision === 'string' && body.force !== true) {
             const current = await fileRevision(path);
             if (current && current !== body.baseRevision) {
-              throw httpError(`"${documentNameFromPath(path)}" changed on disk since this window last loaded it`, 409, 'changed');
+              throw httpError(`"${documentNameFromPath(path)}" changed on disk after this window last loaded it`, 409, 'changed');
             }
           }
           // The save history follows the drawing (core/save-history.js):
@@ -430,12 +430,12 @@ export async function startApp({
       return match ? Buffer.from(match[1], 'base64') : null;
     };
     const png = pngData(body.png);
-    // The PDF fallback raster may be finer than the PNG export's resolution.
+    // The PDF fallback raster can be finer than the PNG export's resolution.
     const pdfPng = pngData(body.pdfPng) || png;
-    // A drawing's beats may go into one PDF, a page each (their SVGs, and a
+    // A drawing's beats can go into one PDF, a page each (their SVGs, and a
     // raster of each for the fallback); the single SVG is then the first.
     const pdfPages = Array.isArray(body.pdfPages) ? body.pdfPages : null;
-    if (pdfPages && (!pdfPages.length || !pdfPages.every((page) => typeof page === 'string' && /^\s*<svg\b/i.test(page)))) throw httpError('every PDF page must be an SVG rendering');
+    if (pdfPages && (!pdfPages.length || !pdfPages.every((page) => typeof page === 'string' && /^\s*<svg\b/i.test(page)))) throw httpError('each PDF page must be an SVG rendering');
     const pdfPngPages = Array.isArray(body.pdfPngPages) ? body.pdfPngPages.map(pngData) : null;
     if (pdfPngPages && (pdfPngPages.length !== pdfPages?.length || pdfPngPages.some((page) => !page))) throw httpError('each PDF page needs its PNG rendering');
     if (formats.includes('png') && !png) throw httpError('export is missing its PNG rendering');
@@ -453,7 +453,7 @@ export async function startApp({
         contents.pdf = await printSvgToPdf(pdfPages || svg, { browser: pdfBrowser });
       } catch (error) {
         const rasters = pdfPages ? pdfPngPages : pdfPng && [pdfPng];
-        if (!rasters) throw httpError(`could not create PDF: ${error.message}`, 500);
+        if (!rasters) throw httpError(`cannot create PDF: ${error.message}`, 500);
         // Each page its own drawing's size, as the vector PDF has it.
         const sizes = (pdfPages || [svg]).map((page) => {
           const { width, height } = svgPixelSize(page);
@@ -496,7 +496,7 @@ export async function startApp({
       } catch (error) {
         throw httpError(error.code === 'no-browser'
           ? 'a report\'s PDF needs Chrome, Chromium, Edge, or Brave; export it as HTML and print that from a browser'
-          : `could not create the report's PDF: ${error.message}`, 500);
+          : `cannot create the report's PDF: ${error.message}`, 500);
       }
     }
     await mkdir(dir, { recursive: true });

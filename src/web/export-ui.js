@@ -52,7 +52,7 @@ let imageCopyInFlight = false;
 
 // A PDF that falls back to an image keeps this fine raster whatever the PNG DPI.
 const PDF_FALLBACK_PNG_SCALE = 3;
-// ...but no side longer than this, which a whole Atlas sheet would pass.
+// ...but no side longer than this, which a whole Atlas sheet can pass.
 const PDF_FALLBACK_MAX_PX = 4096;
 
 // What the document's export writes: the drawing, or the report.
@@ -83,10 +83,10 @@ function rememberExportSettings(changes, folder = null) {
 /** Whether `format` exports here (browser-only has no server PDF). */
 const formatSupported = (format) => persistence.supportedExportFormats?.has(format) ?? true;
 
-/** Whether every one of `formats` exports here; if not, the log says which. */
+/** Whether each one of `formats` exports here; if not, the log says which. */
 function formatsSupported(formats) {
   const unsupported = formats.filter((format) => !formatSupported(format));
-  if (unsupported.length) logLine(`Could not export: ${unsupported.join(', ')} export is unavailable in this mode.`, 'error');
+  if (unsupported.length) logLine(`Cannot export: ${unsupported.join(', ')} export is unavailable in this mode.`, 'error');
   return !unsupported.length;
 }
 
@@ -126,7 +126,7 @@ export async function copyAsImage() {
     await write;
     reportImageCopy(`Copied image at ${dpi} dpi`);
   } catch (err) {
-    reportImageCopy(`Could not copy image: ${err.message}`, true);
+    reportImageCopy(`Cannot copy image: ${err.message}`, true);
   } finally {
     imageCopyInFlight = false;
   }
@@ -134,14 +134,14 @@ export async function copyAsImage() {
 
 /**
  * `beat` is null for the whole drawing, a beat index for that beat, or 'all'
- * for every beat: numbered SVG and PNG files (`name-1`, `name-2`, ...) and
+ * for each beat: numbered SVG and PNG files (`name-1`, `name-2`, ...) and
  * one PDF (`name.pdf`) with a page per beat. Beats share the whole drawing's
  * frame, so the files and pages line up when stepped through.
  */
 async function runExport({ dir, name, formats, grid = false, dark = false, sketch = false, pngDpi = normalizePngDpi(null), selection = null, beat = null }) {
   if (!formatsSupported(formats)) return;
   const allBeats = beat === 'all';
-  // Browser-only, the PDF is printed (print-pdf.js), every beat on a page of
+  // Browser-only, the PDF is printed (print-pdf.js), each beat on a page of
   // its own, after the files are written.
   const printing = !!persistence.printsPdf && formats.includes('pdf');
   const fileFormats = printing ? formats.filter((format) => format !== 'pdf') : formats;
@@ -153,8 +153,8 @@ async function runExport({ dir, name, formats, grid = false, dark = false, sketc
   try {
     const files = [...jobs.flatMap((job) => job.formats.map((format) => `${job.name}.${format}`)), ...(onePdf || printing ? [`${name}.pdf`] : [])];
     logLine(`Exporting ${files.join(', ')}…`);
-    // Reserve a native PNG save target while the submit event still carries
-    // user activation. Rasterization below is asynchronous and may otherwise
+    // Reserve a native PNG save target when the submit event still carries
+    // user activation. Rasterization below is asynchronous and can otherwise
     // make a later download click get blocked by the browser. A set of beat
     // files is downloaded instead of asking for each one.
     const prepared = persistence.prepareExport
@@ -212,7 +212,7 @@ async function runExport({ dir, name, formats, grid = false, dark = false, sketc
       if (job.formats.includes('pdf')) request.pdfPng = await svgToPngDataUrl(svg, PDF_FALLBACK_PNG_SCALE);
       if (!await write(request)) return;
     }
-    // Every beat: one PDF, a page per beat, for presenting or handing out.
+    // Each beat: one PDF, a page per beat, for presenting or handing out.
     if (onePdf) {
       const pdfPngPages = [];
       for (const page of pages) pdfPngPages.push(await svgToPngDataUrl(page, PDF_FALLBACK_PNG_SCALE));
@@ -222,7 +222,7 @@ async function runExport({ dir, name, formats, grid = false, dark = false, sketc
     for (const note of notes) logLine(note);
     if (printing) await printPdf(printPagesHtml(printed, { title: name }), name);
   } catch (err) {
-    logLine(`Could not export: ${err.message}`, 'error');
+    logLine(`Cannot export: ${err.message}`, 'error');
   }
 }
 
@@ -233,7 +233,7 @@ async function printPdf(html, name) {
   try {
     await printHtml(html, { name });
   } catch (err) {
-    logLine(`Could not open the print dialog: ${err.message}`, 'error');
+    logLine(`Cannot open the print dialog: ${err.message}`, 'error');
   }
 }
 
@@ -262,14 +262,14 @@ async function reportDesigns() {
       found.set(name.toLowerCase(), { name: doc.name, circuit });
       queue.push(...embeddedDesignNames(circuit));
     } catch (err) {
-      logLine(`Could not read ${doc.name} for the report: ${err.message}`, 'error');
+      logLine(`Cannot read ${doc.name} for the report: ${err.message}`, 'error');
     }
   }
   return found;
 }
 
 /** TeX's width as a report sets it (MathML in the math face, fractions full
- *  size), in em: measured in the page, once a formula, once the math face
+ *  size), in em: measured in the page, one time a formula, after the math face
  *  has loaded (measured in a fallback face, the lines come out too long). */
 export async function reportMathMeasure() {
   await document.fonts?.load(`100px "${MATH_FONT_NAME}"`).catch(() => {});
@@ -332,7 +332,7 @@ async function runReportExport({ dir, name, formats }) {
     for (const warning of report.warnings) logLine(warning, 'error');
     if (printing) await printPdf(report.html, name);
   } catch (err) {
-    logLine(`Could not export: ${err.message}`, 'error');
+    logLine(`Cannot export: ${err.message}`, 'error');
   }
 }
 
@@ -356,7 +356,7 @@ async function writeExportFiles(request, { prepared = null, overwrite = false, o
   }
 }
 
-/** The Atlas sheet: every design on the desk on one vector page. */
+/** The Atlas sheet: each design on the desk on one vector page. */
 async function runAtlasExport({ dir, name, formats, grid = false, dark = false, target }) {
   if (!formatsSupported(formats)) return;
   const report = (text, kind) => {
@@ -396,7 +396,7 @@ async function runAtlasExport({ dir, name, formats, grid = false, dark = false, 
     if (scale < 1) report(`The sheet is larger than a PDF page can be, so its page is ${Math.round(scale * 100)}% of real size.`);
     for (const note of result.notes || []) logLine(note);
   } catch (err) {
-    report(`Could not export: ${err.message}`, 'error');
+    report(`Cannot export: ${err.message}`, 'error');
   }
 }
 
@@ -474,7 +474,7 @@ async function renderReportSummary() {
   const sections = new Set(report.figures.map((figure) => figure.design).filter(Boolean)).size;
   const what = !editor.circuit.notes ? 'The drawing alone: the design has no notes yet'
     : `The notes with ${count} figure${count === 1 ? '' : 's'}${sections ? ` and ${sections === 1 ? 'a section from another design' : `${sections} sections from other designs`}` : ''}`;
-  summary.replaceChildren(`${what}, sized for ${guide}.`, ...report.warnings.map((warning) => Object.assign(document.createElement('span'), { className: 'export-report-warning', textContent: warning })));
+  summary.replaceChildren(`${what}. The size is for ${guide}.`, ...report.warnings.map((warning) => Object.assign(document.createElement('span'), { className: 'export-report-warning', textContent: warning })));
 }
 
 let exportFolder = '';
@@ -529,7 +529,7 @@ export function exportCircuit({ content = 'drawing' } = {}) {
     const count = exportSelection ? exportSelection.refs.size + exportSelection.labels.length + exportSelection.netIds.size + exportSelection.wireKeys.size : 0;
     selectionCount.textContent = exportSelection ? `${count} selected` : 'nothing selected';
   }
-  // The Atlas's export shares these boxes: set every one.
+  // The Atlas's export shares these boxes: set each one.
   for (const input of exportForm.querySelectorAll('input[name="format"]')) {
     input.checked = formatSupported(input.value) && (Array.isArray(saved.formats) ? saved.formats.includes(input.value) : input.defaultChecked);
   }
@@ -562,7 +562,7 @@ function setExportDialogTarget() {
 }
 
 /**
- * The Atlas's Export: the same dialog, for one sheet of every design on the
+ * The Atlas's Export: the same dialog, for one sheet of each design on the
  * desk. SVG and PDF only; the grid and dark choices are the document
  * export's, the formats and folder its own.
  */
@@ -611,7 +611,7 @@ export function installExportUi() {
         ? await persistence.pickFile({ mode: 'export-folder', dir: exportFolder })
         : await showFileDialog(persistence, { mode: 'folder', dir: exportFolder, title: 'Choose export folder' });
     } catch (err) {
-      logLine(`Could not choose the export folder: ${err.message}`, 'error');
+      logLine(`Cannot choose the export folder: ${err.message}`, 'error');
       return;
     }
     if (!choice) return;

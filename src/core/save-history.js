@@ -1,5 +1,5 @@
 /**
- * A design's save history, kept in its own file so it travels with it:
+ * A design's save history. It is in its own file, so it travels with it:
  * the state at each of the last few saves (save points), any of which can
  * be pinned as a named checkpoint that is never rotated out.
  *
@@ -9,7 +9,7 @@
  * Entries are stored newest first, each as a line patch from the text of
  * the entry before it (the newest from the document's own drawing), so a
  * save that moved one part costs a few lines, not a copy of the design.
- * Every entry carries its text's hash, and the history the hash of the text
+ * Each entry carries its text's hash, and the history the hash of the text
  * its newest patch starts from (`base`): a chain that does not fit the
  * text it is read against is never applied, rather than guessed at.
  *
@@ -27,7 +27,7 @@
  * one drops them, a list of strings puts those lines in; the rest of the
  * lines are kept.
  *
- * Every writer of a document file passes the state it writes through
+ * Each writer of a document file passes the state it writes through
  * `settledHistory` with the file's previous contents, so the chain follows
  * the drawing whoever changed it (server/app.js, web/persistence.js); only
  * the editor's Save adds a save point.
@@ -37,7 +37,7 @@ import { packText, unpackText } from './deflate.js';
 
 /** Save points kept besides the pinned checkpoints. */
 export const SAVE_POINTS_KEPT = 10;
-/** Entries a history may hold at most (pinned ones included). */
+/** Entries a history can hold at most (pinned ones included). */
 const MAX_ENTRIES = 200;
 /** Above this many differing lines a patch replaces the changed stretch whole. */
 const MAX_EDIT_DISTANCE = 1500;
@@ -185,7 +185,7 @@ const textValue = (value, max) => (typeof value === 'string' ? value.slice(0, ma
 const validPatch = (patch) => Array.isArray(patch) && patch.every((op) => (Number.isInteger(op) && op !== 0) || (Array.isArray(op) && op.every((line) => typeof line === 'string')));
 
 /** A history as stored, checked: `{ base, entries }`, or null for none. An
- *  empty list is kept (every entry removed), unlike no history at all. */
+ *  empty list is kept (each entry removed), unlike no history at all. */
 export function normalizeHistory(value) {
   if (!value || typeof value !== 'object' || typeof value.base !== 'string' || !Array.isArray(value.entries)) return null;
   const entries = [];
@@ -282,7 +282,7 @@ function encodeHistory(entries, baseText, { now = new Date(), anchor = null } = 
   return { base, anchor: kept, entries: stored };
 }
 
-/** The newest SAVE_POINTS_KEPT unpinned entries and every pinned one. */
+/** The newest SAVE_POINTS_KEPT unpinned entries and each pinned one. */
 function rotate(entries, keep = SAVE_POINTS_KEPT) {
   let unpinned = 0;
   return entries.filter((entry) => entry.pinned || ++unpinned <= keep);
@@ -296,7 +296,7 @@ function newId() {
  * The history to write with `next` (the state about to be written; its own
  * `history` is the writer's). `previous` is the file's state before this
  * write, `sent` the state as a client sent it (when the writer normalized
- * it), and `baseText` any other text the writer's history may be stored
+ * it), and `baseText` any other text the writer's history can be stored
  * against (a design saved under a new name: the file it was opened from).
  * With `savePoint` (the editor's Save) the written drawing becomes the
  * newest save point unless the history holds it already; the oldest unpinned ones beyond

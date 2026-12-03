@@ -1,6 +1,6 @@
 /**
  * What each analysis puts on the drawing as its table (math-figure.js): the
- * TeX rows and column alignment, built from a result. The analysis window
+ * TeX rows and column alignment. The function builds them from a result. The analysis window
  * and the analyze commands' --annotate share these, so a table annotated
  * from either reads the same.
  */
@@ -57,7 +57,7 @@ function neededDefinitionLines(lines, equations) {
 }
 
 /**
- * The rows a small-signal report puts on the drawing: every row whose title
+ * The rows a small-signal report puts on the drawing: each row whose title
  * `excluded` does not hold, and after them the definitions those rows use
  * (and the ones those use), whatever their own rows say -- a named symbol
  * must never reach the drawing undefined.
@@ -171,7 +171,7 @@ export function switchedCapTable(result) {
   const rows = [
     `${text('Transfer function')} & ${result.equation}`,
     `${text('Read at the end of')} & ${tex(result.states[result.readout].name)}`,
-    result.sampling === 'slot' ? `${text('Input sampled')} & \\text{every slot, } w = z^{1/${result.slots}}` : `${text('Input sampled')} & ${text('once a period')}`,
+    result.sampling === 'slot' ? `${text('Input sampled')} & \\text{each slot, } w = z^{1/${result.slots}}` : `${text('Input sampled')} & ${text('one time each period')}`,
   ];
   if (result.noise?.ok) rows.push(`${text('kT/C noise')} & \\frac{\\overline{v^2_{n,in}}}{kT} = ${transferTex(result.noise.total.input, 'z', { symbolicLead: true })}`);
   return { kind: 'equations', source: 'switched-cap', text: rows.join('\n'), columns: 'll' };

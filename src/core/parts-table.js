@@ -6,7 +6,7 @@
  * on the drawing, laid out here.
  *
  * A table is a view, never a copy: the annotation keeps only which parts it
- * lists (`parts`, or null for every sized or valued part) and is drawn again
+ * lists (`parts`, or null for each sized or valued part) and is drawn again
  * from them, so it never goes stale. Its box is the size of what it draws
  * (`partsTableLayout`), not a size of its own.
  */
@@ -37,7 +37,7 @@ export function comparePartRows(a, b) {
   return rank(a) - rank(b) || natural.compare(a.refdes, b.refdes);
 }
 
-/** Every part the table can show, in table order. */
+/** Each part the table can show, in table order. */
 export function tableParts(circuit) {
   return [...circuit.components.values()].filter((component) => !component.drawingOnly && partKind(component)).sort(comparePartRows);
 }
@@ -119,7 +119,7 @@ export function groupPartRows(parts) {
 }
 
 /** A table annotation's data as saved: the parts it lists, by name, or null
- *  for every part with a size or value. */
+ *  for each part with a size or value. */
 export function normalizePartsTable(table) {
   if (!table || typeof table !== 'object') return null;
   const parts = Array.isArray(table.parts)
@@ -134,7 +134,7 @@ function filled(component) {
 }
 
 /** The parts a table draws, in table order: the listed ones that still
- *  exist (empty or not), else every part with a size or value. */
+ *  exist (empty or not), else each part with a size or value. */
 export function partsTableParts(circuit, table) {
   if (table?.parts) {
     return table.parts.map((refdes) => circuit.components.get(refdes)).filter((component) => partKind(component)).sort(comparePartRows);
@@ -179,8 +179,8 @@ function nameMarkup(text) {
   return source.length >= 2 && source.startsWith('$') && source.endsWith('$') ? source.slice(1, -1) : source;
 }
 
-// Text widths without a DOM, in em, measured in Chromium in Latin Modern
-// (the math font), in which the whole table is set. Every column is as wide
+// Text widths without a DOM, in em. They were measured in Chromium in Latin Modern
+// (the math font), in which the whole table is set. Each column is as wide
 // as its widest text, so the gaps between columns are equal where the text
 // is.
 const FACE = { digit: 0.5, narrow: 0.278, lower: 0.52, wide: 0.833, upper: 0.74, M: 0.917, W: 1.028, space: 0.333, thin: 0.2 };
@@ -308,10 +308,10 @@ export function partsTableLayout(circuit, table, { width = 'normal' } = {}) {
 export const partsTableFigure = (parts) => ({ kind: 'table', source: 'sizing', ...(parts?.length ? { key: [...parts].sort().join(',') } : {}) });
 
 /**
- * Put a parts table on the drawing: `parts` (names; null or empty for every
+ * Put a parts table on the drawing: `parts` (names; null or empty for each
  * sized or valued part) at `at` ({ x, y }, its top-left corner), or where a
  * table goes (figures.js: right of the circuit, under the tables there).
- * Every listed name must be a part the table shows; a bad one changes
+ * Each listed name must be a part the table shows; a bad one changes
  * nothing. Returns the table's box annotation.
  */
 export function addPartsTable(circuit, { parts = null, at = null } = {}) {

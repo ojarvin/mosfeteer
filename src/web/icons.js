@@ -22,12 +22,12 @@ let appliedToolCursor = null;
 export function syncToolCursor(state = interactionState()) {
   const dark = document.documentElement.classList.contains('dark');
   const value = toolCursorValue(cursorIconFor(state), { dark, danger: state.key === 'delete' });
-  if (value === appliedToolCursor) return; // every render calls this; only real changes touch style
+  if (value === appliedToolCursor) return; // each render calls this; only real changes touch style
   appliedToolCursor = value;
   canvasEl?.style.setProperty('--tool-cursor', value);
 }
 
-// Chromium paints an image cursor only once its bitmap has loaded, so every
+// Chromium paints an image cursor only one time its bitmap has loaded, so each
 // variant is fetched up front and its Image kept alive to hold the decoded
 // bitmap in the memory cache: a swap never waits on a fetch. This does not
 // make a tool change visible under a parked pointer — the compositor repaints

@@ -1,29 +1,29 @@
 /**
- * The sizing window: every transistor's W, L and multiplier, the label its
- * size draws, and every passive's or source's value, in one grid to fill
+ * The sizing window: each transistor's W, L and multiplier, the label its
+ * size draws, and each passive's or source's value, in one grid to fill
  * like a spreadsheet (core/parts-table.js lists the parts). `Shift+Z` (or
  * the toolbar's Sizing) shows or hides it.
  *
  * Cells are picked with the mouse (drag or Shift+click for a range) or the
  * arrows (Shift extends); the range's parts are selected on the canvas too.
  * Typing replaces the cells, Enter or F2 edits the one in focus, and the
- * text goes to every cell of the range that takes it: one undo step,
+ * text goes to each cell of the range that takes it: one undo step,
  * whatever it set. Delete clears them. Ctrl/Cmd+C copies the range as tab-
- * separated text; Ctrl/Cmd+V pastes one value into every cell of the range,
+ * separated text; Ctrl/Cmd+V pastes one value into each cell of the range,
  * or a block (a column from a spreadsheet) from its top-left cell down.
  * A W or L typed as a whole size (`2u/400n x4`) sets all three.
  *
  * A W without an L (or the other way) has no size yet: the window keeps it,
  * marked, until the other is given. Nothing else is kept here; the grid is
- * drawn from the design on every change, so undo, a script, or the canvas
- * show at once. "Annotate" puts a parts table on the drawing.
+ * drawn from the design on each change, so undo, a script, or the canvas
+ * show immediately. "Annotate" puts a parts table on the drawing.
  *
  * A double-click on a name renames the part as the canvas does.
  *
  * A heading sorts the rows by its column, again the other way, a third
  * time back to the table's order; By type groups them under their type.
  * Both are saved with the design (`Circuit#windows`). The order is taken
- * when it is chosen and kept while cells are edited, so a row never moves
+ * when it is chosen and kept when cells are edited, so a row never moves
  * out from under the range; parts added, removed, or filtered take it again.
  */
 
@@ -53,7 +53,7 @@ function parseLabelMode(text) {
   throw new Error('a size label is below (the name), name (in its place), or hidden');
 }
 
-/** Whether a part has a size or value a label could show. */
+/** Whether a part has a size or value a label can show. */
 const labeled = (c) => partLabelMode(c) !== null;
 
 /** Where a part's size or value label stands: hidden, below, or name. */
@@ -265,7 +265,7 @@ function paintHeadings() {
 
 function buildRows() {
   const shown = tableParts(editor.circuit).filter(matches);
-  // The order taken stays while the same parts are shown: an edit never
+  // The order taken stays when the same parts are shown: an edit never
   // moves a row.
   const byName = new Map(shown.map((c) => [c.refdes, c]));
   if (order && order.length === shown.length && order.every((refdes) => byName.has(refdes))) {
@@ -277,7 +277,7 @@ function buildRows() {
     order = rows.map((c) => c.refdes);
   }
   paintHeadings();
-  // Drafts of parts gone, or sized since by other means, are dropped.
+  // Drafts of parts gone, or sized because by other means, are dropped.
   for (const refdes of drafts.keys()) {
     const c = editor.circuit.components.get(refdes);
     if (!c || !MOS_SIZE_TYPES.has(c.type) || c.size) drafts.delete(refdes);
@@ -310,7 +310,7 @@ function buildRows() {
 }
 
 /** A size label's placement, chosen from the editor's menu under its
- *  cell. Chosen in a cell of the range, it goes to every sized part of it. */
+ *  cell. Chosen in a cell of the range, it goes to each sized part of it. */
 function openLabelMenu(cell) {
   const part = rows[rowIndex(cell.refdes)];
   const td = win.body.querySelector(`tr[data-refdes="${CSS.escape(cell.refdes)}"] td[data-key="label"]`);
@@ -441,7 +441,7 @@ function startEditing(initial = null) {
   input.addEventListener('blur', () => { if (editing?.input === input) finishEditing({ keep: true }); });
 }
 
-/** End the edit: with `apply`, the text goes to every cell of the range
+/** End the edit: with `apply`, the text goes to each cell of the range
  *  its column's check accepts; a text no cell accepts keeps the editor
  *  open with the reason. `keep` (a blur) drops a bad text instead. */
 function finishEditing({ apply = true, keep = false } = {}) {
@@ -468,7 +468,7 @@ function finishEditing({ apply = true, keep = false } = {}) {
   editing = null;
   td.classList.remove('editing');
   if (changed) {
-    // Every cell of the range in a column that takes this text.
+    // Each cell of the range in a column that takes this text.
     const edits = rangeCells().filter(({ column: other }) => {
       if (!text) return true;
       return accepts(other, text);
@@ -584,7 +584,7 @@ function onGridKey(ev) {
     return;
   }
   // What the grid does with a key, the canvas must not do too (Delete
-  // would delete the parts the range selects).
+  // can delete the parts the range selects).
   if (gridKey(ev)) {
     ev.preventDefault();
     ev.stopPropagation();
@@ -670,7 +670,7 @@ function accepts(column, text) {
 
 /** Pasted text, a line a row and tabs between columns, repeated over the
  *  range as a spreadsheet does: one cell fills it all, one row (copied from
- *  M1, say) fills every row of it. A block larger than the range goes from
+ *  M1, say) fills each row of it. A block larger than the range goes from
  *  its top-left cell, down and right. */
 export function pasteText(text) {
   const r = range();
@@ -780,7 +780,7 @@ function saveWidths() {
   try { localStorage.setItem(WIDTHS_KEY, JSON.stringify(widths)); } catch { /* this visit only */ }
 }
 
-/** Every column at its width; the table as wide as they are together. */
+/** Each column at its width; the table as wide as they are together. */
 function applyWidths() {
   for (const [key, col] of Object.entries(win.cols)) col.style.width = `${widths[key]}px`;
   win.table.style.width = `${Object.values(widths).reduce((sum, px) => sum + px, 0)}px`;
@@ -816,7 +816,7 @@ function fittedWidth(key) {
 }
 
 /** Two presses on one edge this close in time and place fit its column:
- *  read from the presses themselves, since a first press that starts a drag
+ *  read from the presses themselves, because a first press that starts a drag
  *  (and captures the pointer) keeps some browsers from a dblclick. */
 const DOUBLE_PRESS_MS = 450;
 const DOUBLE_PRESS_PX = 6;
@@ -868,7 +868,7 @@ function resizeHandle(key) {
 
 // ----- the window --------------------------------------------------------------------
 
-/** "Annotate": a parts table of the range's parts (of every sized or
+/** "Annotate": a parts table of the range's parts (of each sized or
  *  valued part, with one row or none picked) right of the drawing. */
 function annotate() {
   const parts = rangeParts();
@@ -997,7 +997,7 @@ export function editInSizing(refdes, key) {
 }
 
 /** Open the window, on a part's row when `refdes` names one (a table
- *  annotation's row double-clicked): its first cell picked, not typed in. */
+ *  annotation's row double-clicked): it picks its first cell, and does not type in it. */
 export function showSizing(refdes = null) {
   if (!sizingShown()) show();
   if (!refdes) return;

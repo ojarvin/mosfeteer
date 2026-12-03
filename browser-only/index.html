@@ -11,7 +11,7 @@
 <body>
   <div id="startup-cover" class="startup-cover" role="status" aria-label="Loading Mosfeteer">
   <div id="boot-banner" class="boot-banner">
-    Loading Mosfeteer&hellip; If this stays visible, the app could not start. Start it with
+    Loading Mosfeteer&hellip; If this stays visible, the app cannot start. Start it with
     <code>node launch.mjs</code> instead of opening the HTML file directly.
   </div>
   </div>
@@ -19,7 +19,7 @@
   <header class="toolbar">
     <div class="toolbar-cluster document-cluster" role="group" aria-label="Document">
       <button type="button" id="app-mark" class="app-mark app-mark-button" aria-label="Atlas: all designs in the workspace" aria-keyshortcuts="Shift+Backspace" title="Atlas (Shift+Backspace)"><svg class="app-mark-art" viewBox="20 20 216 216" aria-hidden="true" focusable="false"><g transform="translate(128 128) rotate(-45) scale(.8) translate(-12 0)"><path d="M -56 -7.15 L 150 -5.53 L 184 0 L 150 5.53 L -56 7.15 Z" fill="var(--logo-blade)"/><path d="M -56 -7.15 L 150 -5.53 L 184 0 L -56 0 Z" fill="var(--logo-sheen)"/><path d="M -128 0 L -76.88 0 M -56.98 -27.91 L 0 -27.91 L 0 -80 M -56.98 27.91 L 0 27.91 L 0 80" fill="none" stroke="currentColor" stroke-width="8" stroke-linecap="butt" stroke-linejoin="miter"/><path d="M -87.21 -38.37 H -75.58 V 38.37 H -87.21 Z M -66.28 -50 H -54.64 V 50 H -66.28 Z M 0 27.91 L -34.88 11.63 L -34.88 44.19 Z" fill="currentColor"/><circle cx="-138" cy="0" r="10" fill="none" stroke="currentColor" stroke-width="8"/></g></svg></button>
-      <!-- The Atlas's own (atlas-only) take the editor's places while it is open. -->
+      <!-- The Atlas's own (atlas-only) take the editor's places when it is open. -->
       <span id="atlas-title" class="atlas-only atlas-title">Workspace</span>
       <div class="circuit-picker editor-only" title="">
         <nav id="hierarchy-trail" class="hierarchy-trail" aria-label="Designs this one was opened from" hidden></nav>
@@ -34,7 +34,7 @@
         <button id="btn-tags" type="button" class="tags-button" aria-haspopup="dialog" aria-expanded="false" aria-controls="tags-pop" title="Tags">#</button>
         <div id="tags-pop" class="toolbar-menu tags-menu" role="dialog" aria-label="Tags" hidden>
           <label for="panel-tags" class="toolbar-menu-heading">Tags</label>
-          <input id="panel-tags" type="text" placeholder="ota bias …" aria-label="This document's tags, separated by spaces" autocomplete="off" spellcheck="false" />
+          <input id="panel-tags" type="text" placeholder="ota bias …" aria-label="The tags of this document, with spaces between them" autocomplete="off" spellcheck="false" />
           <p class="toolbar-menu-note">Put spaces between the tags. Search for #tag to find them in the Atlas.</p>
         </div>
       </div>
@@ -121,7 +121,7 @@
       <button id="btn-side-panel" type="button" class="icon-button" data-icon="sidebar" aria-controls="side-panel" aria-expanded="false" aria-pressed="false" aria-label="Side panel" title="Side panel (Shift+P)">Panel</button>
     </div>
 
-    <!-- Settings: choices that are set once rather than toggled while drawing.
+    <!-- Settings: choices that are set one time and not toggled during drawing.
          Toolbar buttons are one-click toggles; More holds document actions.
          A folded toolbar keeps it. -->
     <div class="toolbar-cluster settings-cluster" role="group" aria-label="Settings">
@@ -130,7 +130,7 @@
         <div id="settings-menu" class="toolbar-menu settings-menu" role="menu" aria-label="Settings" hidden>
           <p class="toolbar-menu-heading">Display</p>
           <button id="btn-grid" title="Shows the grid that parts and wires snap to." type="button" role="menuitemcheckbox" aria-checked="true" data-icon="grid">Grid <kbd>#</kbd></button>
-          <button id="btn-guides" title="Shows alignment and spacing lines while you place or move a part." type="button" role="menuitemcheckbox" aria-checked="true" data-icon="guides">Placement guides <kbd>Shift+G</kbd></button>
+          <button id="btn-guides" title="Shows alignment and spacing lines when you place or move a part." type="button" role="menuitemcheckbox" aria-checked="true" data-icon="guides">Placement guides <kbd>Shift+G</kbd></button>
           <button id="btn-crosshair" title="Draws a horizontal and a vertical line through the pointer." type="button" role="menuitemcheckbox" aria-checked="false" data-icon="crosshair">Crosshair <kbd>Shift+C</kbd></button>
           <button id="btn-theme" title="Shows the editor and the drawing in dark colors." type="button" role="menuitemcheckbox" aria-checked="false" data-icon="moon">Dark theme <kbd>Shift+D</kbd></button>
           <button id="btn-theme-system" title="Uses the light or dark theme of your system." type="button" role="menuitemcheckbox" aria-checked="false" data-icon="sun">Theme follows the system</button>
@@ -282,7 +282,7 @@
   </dialog>
 
   <!-- Learn (?): the one place to learn the editor -- its keys, the
-       guides, the tutorial, the symbols, and every tip. Settings holds preferences only. -->
+       guides, the tutorial, the symbols, and all tips. Settings holds preferences only. -->
   <dialog id="help-dialog" class="help-dialog" aria-labelledby="help-dialog-title">
     <form method="dialog">
       <header class="help-head">
@@ -391,7 +391,7 @@
       </div>
       <div class="canvas" id="canvas" tabindex="0" role="application" aria-label="Editor canvas. Press Tab to focus objects. Press Enter or Space to select the focused object. Press the arrow keys to move the selection."></div>
       <div id="component-context-menu" class="component-context-menu" hidden role="menu" aria-label="Context actions"></div>
-      <!-- The Sketch tool's bar (sketch-ui.js): shown while the tool is armed. -->
+      <!-- The Sketch tool's bar (sketch-ui.js): shown when the tool is armed. -->
       <div id="sketch-bar" class="sketch-bar glass" data-editor-edge="top" role="toolbar" aria-label="Sketch" hidden>
         <span class="sketch-bar-title">Sketch</span>
         <div class="sketch-colors" role="radiogroup" aria-label="Marker color"></div>
@@ -737,7 +737,7 @@
   </footer>
 
   <!-- Modules split out of main.js import it as ./main.js, so the page must
-       load it by that exact URL (a query string would load a second copy). -->
+       load it by that exact URL (a query string loads a second copy). -->
   <script src="browser-only.js"></script>
 </body>
 </html>

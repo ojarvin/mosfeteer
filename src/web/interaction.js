@@ -27,7 +27,7 @@ export function moveAnnotationEndpoint(label, endpoint, p) {
  * edges (`n`, `ne`, `e`, ... `nw`); the others stay put, or, with `symmetric`
  * (Ctrl held), mirror the moved edges about the rectangle's center. Edges snap
  * to the grid, a one-sided drag keeps the size a multiple of `step`, and no
- * side closes below `min`. The center may sit on a half cell, but twice it is
+ * side closes below `min`. The center can sit on a half cell, but twice it is
  * always on the grid, so mirrored edges stay grid-aligned. */
 export function resizeRect(rect, handle, world, { symmetric = false, min = 2 * GRID, step = GRID } = {}) {
   const p = { x: snap(world.x), y: snap(world.y) };
@@ -101,7 +101,7 @@ export function viewFollowingCursor(view, cursor, margin = 0) {
   return dx || dy ? { x: view.x + dx, y: view.y + dy } : null;
 }
 
-/** Platform-neutral modifier policy shared by every selectable editor role. */
+/** Platform-neutral modifier policy shared by each selectable editor role. */
 export function isSelectionModifier({ shiftKey = false, ctrlKey = false, metaKey = false } = {}) {
   return !!(shiftKey || ctrlKey || metaKey);
 }
@@ -112,10 +112,10 @@ export function isPrimaryPointerEvent({ pointerType = '', button = 0 } = {}) {
   return button === 0 && (pointerType === 'mouse' || pointerType === 'pen' || pointerType === 'touch');
 }
 
-/** Whether a window-level pointer move should be forwarded to the canvas.
+/** Whether a window-level pointer move must be forwarded to the canvas.
  * Overlay controls which sit above the canvas own their pointer events; in
- * particular, the insert menu must not cause a canvas repaint while it is
- * being browsed, since repainting rebuilds its scrolling contents. */
+ * particular, the insert menu must not cause a canvas repaint when it is
+ * being browsed, because repainting rebuilds its scrolling contents. */
 export function shouldForwardCanvasMove(target, canvasElement) {
   if (canvasElement?.contains?.(target)) return false;
   // A floating window or a menu over the drawing is not the drawing: the
@@ -125,7 +125,7 @@ export function shouldForwardCanvasMove(target, canvasElement) {
 }
 
 /** Browsers follow each mouse `pointermove` with a compatibility `mousemove`
- * for the same motion. Both are listened to (automation may send either), so
+ * for the same motion. Both are listened to (automation can send either), so
  * the returned predicate flags the second of such a pair — same position and
  * buttons right after a pointermove — letting one motion do one update. */
 export function compatibilityMoveFilter() {

@@ -7,7 +7,7 @@
 
 import { netTerminalPositionKey } from './model.js';
 
-/** Ids of every net touching any of `refs`, in the parts' and their pins'
+/** Ids of each net touching any of `refs`, in the parts' and their pins'
  *  order (reroutes run in it). Each pin's net comes from one pass over the
  *  nets: a scan per pin was quadratic when everything moves. */
 export function netsTouching(circuit, refs) {
@@ -47,8 +47,8 @@ export function captureComponentTerminalPositions(circuit, refs) {
   }));
 }
 
-/** How each part moved since `before` (captureComponentTerminalPositions):
- *  its origin's { dx, dy } and every pin's { before, after }, the form
+/** How each part moved because `before` (captureComponentTerminalPositions):
+ *  its origin's { dx, dy } and each pin's { before, after }, the form
  *  Circuit#rerouteNet takes. */
 export function componentTerminalMoves(circuit, refs, before) {
   return new Map(refs.map((refdes) => {
@@ -67,11 +67,11 @@ export function componentTerminalMoves(circuit, refs, before) {
 }
 
 /**
- * Reroute every net touching `refs`. `moved` (refdes -> { dx, dy }) keeps
+ * Reroute each net touching `refs`. `moved` (refdes -> { dx, dy }) keeps
  * drawn shapes, slid or re-anchored; `fresh` lays a transformed part's nets
  * out again, except those whose pins `beforeTerminals` shows unmoved, and
  * `terminalMoves` (componentTerminalMoves) lets a managed net follow its
- * pins instead. Returns the id of a net that could not follow, else null.
+ * pins instead. Returns the id of a net that cannot follow, else null.
  */
 export function rerouteTouchedNets(circuit, refs, moved, { fresh = false, beforeTerminals = null, terminalMoves = null } = {}) {
   for (const id of netsTouching(circuit, refs)) {

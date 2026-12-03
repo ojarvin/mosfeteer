@@ -4,8 +4,8 @@
 @property --glass-saturate { syntax: '<number>'; inherits: true; initial-value: 1.4; }
 @property --glass-tint { syntax: '<percentage>'; inherits: true; initial-value: 88%; }
 
-/* While a pan is held (canvas-view.js holdViewMoving), the glass drops its
-   blur: redrawing a blur of what moves behind it every frame is what makes a
+/* When a pan is held (canvas-view.js holdViewMoving), the glass drops its
+   blur: redrawing a blur of what moves behind it each frame is what makes a
    pan lag. A little more tint keeps it looking the same, and the pan dims
    the chrome too; at the release the blur fades back in with it. */
 :root[data-view-moving] {
@@ -28,7 +28,7 @@
   --border: #d9d9de;
   --text: #1d1d1f;
   --text-dim: #6e6e73;
-  /* A darker teal: every highlight of the interface (selection, focus,
+  /* A darker teal: each highlight of the interface (selection, focus,
      the active tool, toggles that are on, the Atlas's picks and link
      beams). Never a probe's or a plot's colors, which are their own. */
   --accent: #0e7c7b;
@@ -73,7 +73,7 @@
   /* The window with the keyboard: an accent hairline and a soft ring. */
   --focus-window-border: color-mix(in srgb, var(--accent) 85%, transparent);
   --focus-window-ring: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
-  /* One type scale, one radius scale, one control height: every window,
+  /* One type scale, one radius scale, one control height: each window,
      view, and control draws from these. */
   --font-ui: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -102,7 +102,7 @@
   --menu-switch-w: 26px;
   /* A field's size: the normal one, or the dense one inside a row of
      fields set among words (.signal-flow-swing-controls and the rest
-     below). Every text field and select reads these. */
+     below). Each text field and select reads these. */
   --field-h: var(--control-h);
   --field-pad-x: 8px;
   --field-font: inherit;
@@ -146,7 +146,7 @@
 }
 
 /* One slim, theme-neutral scrollbar everywhere. Chromium/Electron use the
-   ::-webkit-scrollbar rules (setting the standard properties there would
+   ::-webkit-scrollbar rules (setting the standard properties there can
    disable them); other engines get the standard thin scrollbar. */
 ::-webkit-scrollbar {
   width: 6px;
@@ -313,7 +313,7 @@ textarea {
 
 /* What is typed shows as typed: a font's ligatures (>= drawn as one
    glyph, which some fonts leave half-blank) never join characters in a field.
-   Important: a later `font` shorthand on a field would reset them. */
+   Important: a later `font` shorthand on a field can reset them. */
 input,
 textarea {
   font-variant-ligatures: none !important;
@@ -422,7 +422,7 @@ button:focus-visible {
   background: var(--bg-hover);
 }
 
-/* One shared "on" look for every toggle button: the window and panel
+/* One shared "on" look for each toggle button: the window and panel
    toggles -- an accent icon on a light accent tint. (A segmented control's
    choice is raised instead.) */
 .window-cluster .icon-button[aria-pressed="true"],
@@ -450,7 +450,7 @@ button:focus-visible {
 }
 
 /* A segmented control is one choice among its segments: the chosen one
-   is raised out of the track, the rest sit flat and dim. The same in every
+   is raised out of the track, the rest sit flat and dim. The same in each
    window: analysis modes and plot views, Learn's tabs, the style panel. */
 .segmented > button {
   min-height: var(--control-h-sm);
@@ -492,7 +492,7 @@ button:focus-visible {
   border-radius: var(--radius-sm);
 }
 
-/* Save carries the unsaved state quietly: accent text on a light tint while
+/* Save carries the unsaved state quietly: accent text on a light tint when
    there is something to save, a plain disabled button otherwise. */
 .save-action:not(:disabled) {
   color: var(--accent);
@@ -662,7 +662,7 @@ button:focus-visible {
   color: var(--danger);
 }
 
-/* Label tools stay in the same quiet button family, while their small
+/* Label tools stay in the same quiet button family, but their small
    semantic accents make the electrical/free-text distinction readable at a
    glance. */
 .label-control {
@@ -772,7 +772,7 @@ button:focus-visible {
 
 /* The title hugs its full text so the unsaved dot and chevron sit right after
    it. On one toolbar row it is the only item that gives way: it shows the
-   whole name while there is room and ellipsizes when there is not. */
+   whole name when there is room and ellipsizes when there is not. */
 @supports (field-sizing: content) {
   .toolbar .circuit-picker #circuit-name {
     field-sizing: content;
@@ -833,7 +833,7 @@ button:focus-visible {
   transition: none;
 }
 
-/* Plain items keep an empty slot as wide as the switch, so every key hint
+/* Plain items keep an empty slot as wide as the switch, so each key hint
    in a menu lines up with the switches. */
 .toolbar-menu [role="menuitem"]:has(kbd)::after {
   content: '';
@@ -1437,7 +1437,7 @@ html.dark.invert-pictures .light-picture {
   position: relative;
 }
 
-/* Completion at the caret (notes-completion.js). */
+/* Completion at the text cursor (notes-completion.js). */
 .notes-suggestions {
   position: absolute;
   z-index: 2;
@@ -1665,7 +1665,7 @@ html.dark.invert-pictures .light-picture {
 }
 
 /* The Atlas sheet exports as vectors only (one image of a whole workspace
-   would outgrow a canvas) and always holds the designs on the desk. */
+   can outgrow a canvas) and always holds the designs on the desk. */
 .export-dialog[data-target="atlas"] .export-png,
 .export-dialog[data-target="atlas"] .export-dpi,
 .export-dialog[data-target="atlas"] .export-selection-row,
@@ -1938,7 +1938,7 @@ html.dark.invert-pictures .light-picture {
   min-height: 0;
 }
 
-/* Learn's head: the title, its tabs, and the close × of every window. */
+/* Learn's head: the title, its tabs, and the close × of each window. */
 .help-head {
   display: flex;
   flex: 0 0 auto;
@@ -2437,7 +2437,7 @@ html.dark.invert-pictures .light-picture {
   display: none;
 }
 
-/* Every floating window resizes from any of its corners (floating-window.js
+/* Each floating window resizes from any of its corners (floating-window.js
    grips, which keep the size), as it moves by its title bar. Docked, the
    column sizes it. */
 .floating-window:not(.docked) {
@@ -2502,7 +2502,7 @@ html.dark.invert-pictures .light-picture {
   cursor: grabbing;
 }
 
-/* Moved by a transform while dragged: its own layer, nothing laid out again. */
+/* Moved by a transform when dragged: its own layer, nothing laid out again. */
 .floating-window.dragging {
   will-change: transform;
 }
@@ -2528,7 +2528,7 @@ html.dark.invert-pictures .light-picture {
 /* Three dots at a triangle's corners; in turn each crosses the line through
    the other two, its mirror image there, so the triangle flips about its
    center and seems to turn (six flips, then it repeats). By transform alone:
-   the browser keeps it going while a simulation holds the page. */
+   the browser keeps it going when a simulation holds the page. */
 .busy-dots {
   position: relative;
   display: inline-block;
@@ -2628,7 +2628,7 @@ html.dark.invert-pictures .light-picture {
 }
 
 /* ----- the chrome steps back (chrome-quiet.js) -------------------------
-   While a part, label, or wire moves, or a wire is drawn, the chrome dims
+   When a part, label, or wire moves, or a wire is drawn, the chrome dims
    so the drawing has the eye; it comes back quicker than it went. */
 :is(.toolbar, .mode-toolbar) {
   transition: opacity var(--motion) var(--ease-out);
@@ -3364,7 +3364,7 @@ body:not(.atlas-mode) .toolbar {
 .canvas svg .hover-move-area { cursor: move; }
 
 /* Placement/move target: intentionally lighter than selection and wire
-   overlays, while still using the editor's accent. */
+   overlays, but still use the editor's accent. */
 .editor-cursor-crosshair {
   stroke: var(--svg-faint);
   stroke-width: 1px;
@@ -4211,7 +4211,7 @@ button.app-mark-button:active {
   flex: 0 1 0;
 }
 
-/* The key strip stands in for the hint while no mode hint is showing. */
+/* The key strip stands in for the hint when no mode hint is showing. */
 .status-keys {
   flex: 1 1 auto;
   min-width: 0;
@@ -4504,7 +4504,7 @@ button.status-chip:hover {
   user-select: none;
 }
 
-/* One scrolling column: the whole registry is too long to lay out at once, and
+/* One scrolling column: the whole registry is too long to lay out immediately, and
    columns spread the list sideways over the drawing. The Recent group keeps
    the entries actually in use within reach of the top. */
 .insert-menu-body {
@@ -4547,7 +4547,7 @@ button.status-chip:hover {
   overflow: visible;
 }
 
-/* The Enter hint marks the entry Enter would pick, so it follows the highlight. */
+/* The Enter hint marks the entry Enter can pick, so it follows the highlight. */
 .insert-menu-item kbd {
   display: none;
   margin-left: auto;
@@ -4637,7 +4637,7 @@ button.status-chip:hover {
 }
 
 /* The glass sits on a layer under the items rather than on the menu itself:
-   a backdrop filter on the menu would be the backdrop its submenus blur,
+   a backdrop filter on the menu is the backdrop its submenus blur,
    leaving them clear of the drawing outside it. */
 .component-context-menu::before,
 .component-context-menu .context-submenu:not(.context-submenu-scroll)::before {
@@ -4937,7 +4937,7 @@ html.dark {
 }
 
 /* Editor renders default ink as currentColor (themeInk), so symbols, wires,
-   and text follow --svg-ink in every theme without per-color overrides. Paper
+   and text follow --svg-ink in each theme without per-color overrides. Paper
    fills and grid lines are the remaining semantic hooks. */
 html.dark .canvas svg [fill="#fff"] { fill: var(--paper); }
 html.dark .canvas svg [stroke="#fff"] { stroke: var(--paper); }
@@ -5168,7 +5168,7 @@ button.off {
   animation: none;
 }
 
-/* A tool change (or a wire-shape change) pulses the active rail button once,
+/* A tool change (or a wire-shape change) pulses the active rail button after,
    so a keyboard switch is confirmed in peripheral vision. */
 :is(.mode-toolbar, .rail-flyout) .mode-control.tool-flash {
   --tool-flash: var(--accent);
@@ -5193,8 +5193,8 @@ button.off {
   min-height: 0;
 }
 
-/* The tool rail follows the canvas, not the window: it stays vertical while
-   the canvas is tall enough for every tool and lies along the top edge when it
+/* The tool rail follows the canvas, not the window: it stays vertical when
+   the canvas is tall enough for each tool and lies along the top edge when it
    is not. The horizontal strip hugs its tools, leaves room for the panel
    toggle, and scrolls only when the canvas is narrower than the tools. */
 .canvas-pane {
@@ -5305,7 +5305,7 @@ button.off {
    repainted as a thick green outline behind the drawing, a new wire's own
    ink draws itself in from end to end (a stroke of the paper over it pulling
    back, on a layer of its own over the drawing), each new
-   connection gets a small ripple, and a new solder dot pops in. Deleted objects vanish at once and leave a
+   connection gets a small ripple, and a new solder dot pops in. Deleted objects vanish immediately and leave a
    brief red halo of their shape. */
 
 .landing-layer,
@@ -5389,7 +5389,7 @@ button.off {
   animation: landing-trail 260ms var(--ease-out);
 }
 
-/* Deleted objects vanish at once; a soft red halo of their shape trails off. */
+/* Deleted objects vanish immediately; a soft red halo of their shape trails off. */
 .landing-removed * {
   stroke: var(--danger) !important;
   stroke-width: 14px !important;
@@ -5668,7 +5668,7 @@ button.off {
   font-size: var(--text-sm);
 }
 
-/* The cell an arrange suggestion would draw (arrange-suggest.js), faint. */
+/* The cell an arrange suggestion can draw (arrange-suggest.js), faint. */
 .arrange-suggestion {
   opacity: 0.5;
 }
@@ -5708,7 +5708,7 @@ button.off {
 }
 
 /* One animated progress value (--radial-t, 0 -> 1) drives each item: it
-   sweeps a quarter turn around the hub while traveling out from the center
+   sweeps a quarter turn around the hub when traveling out from the center
    and eases onto the ring. The final rotate() cancels the sweep, so labels
    stay upright the whole way. Registered so the value interpolates. */
 @property --radial-t {
@@ -5867,7 +5867,7 @@ button.off {
   opacity: 0.7;
 }
 
-/* The tile picked pulses once as the menu goes. */
+/* The tile picked pulses after as the menu goes. */
 .radial-chosen .radial-item {
   animation: radial-chosen 260ms var(--ease-out) both;
 }
@@ -5919,7 +5919,7 @@ button.off {
 }
 
 /* The Wire tool's Alt stroke: the path, the pins it picked up, the joins
-   it will wire, and a pin it would short. */
+   it will wire, and a pin it can short. */
 .gesture-stroke {
   fill: none;
   stroke: var(--accent);
@@ -5982,7 +5982,7 @@ button.off {
   cursor: grab !important;
 }
 
-/* A framed beat's figure, outlined while the beat is on screen. */
+/* A framed beat's figure, outlined when the beat is on screen. */
 .beat-frame {
   stroke: var(--accent);
   stroke-width: 1.5;
@@ -6028,7 +6028,7 @@ html.dark .net-beam-mid { stop-opacity: 0.26; }
 }
 
 /* Pin handles: a hovered part shows where a drag starts a wire. */
-/* The overlay is rebuilt every frame, so these stay static (no entry animation). */
+/* The overlay is rebuilt each frame, so these stay static (no entry animation). */
 .gesture-pin {
   fill: var(--paper);
   stroke: var(--accent);
@@ -6414,7 +6414,7 @@ html.dark .net-beam-mid { stop-opacity: 0.26; }
   box-shadow: inset 0 0 0 1px var(--accent);
 }
 
-/* Dragging a chip to move its beat: the slot it would land in. */
+/* Dragging a chip to move its beat: the slot it can land in. */
 .beat-chip-group.dragging {
   opacity: 0.5;
 }
@@ -6481,7 +6481,7 @@ html.dark .net-beam-mid { stop-opacity: 0.26; }
 }
 
 /* Above the chips and never wider than them: the chips stay where they are
-   while the hint changes with the beat on screen. */
+   when the hint changes with the beat on screen. */
 .beat-hint {
   width: 0;
   min-width: calc(100% - 20px);
@@ -6521,7 +6521,7 @@ html.dark .net-beam-mid { stop-opacity: 0.26; }
   pointer-events: none;
 }
 
-/* Handed back: the desk still shows while the editor's toolbars return,
+/* Handed back: the desk still shows when the editor's toolbars return,
    but the editor beneath already takes the pointer (atlas.js finishClose). */
 .atlas.passing {
   pointer-events: none;
@@ -6574,8 +6574,8 @@ html.dark .net-beam-mid { stop-opacity: 0.26; }
   height: 100%;
 }
 
-/* The workspace check: its button amber while something needs a look
-   (its icon too, drawn in the text color), and a menu whose items may wrap
+/* The workspace check: its button amber when something needs a look
+   (its icon too, drawn in the text color), and a menu whose items can wrap
    (a design, its parts, and the link). */
 .atlas-check[hidden] {
   display: none;
@@ -6599,7 +6599,7 @@ html.dark .net-beam-mid { stop-opacity: 0.26; }
   line-height: 1.35;
 }
 
-/* The listing: every design in one table, its columns aligned, no rules
+/* The listing: each design in one table, its columns aligned, no rules
    between cells; the header stays in view as the rows scroll. */
 .atlas-list[hidden] {
   display: none;
@@ -6612,7 +6612,7 @@ html.dark .net-beam-mid { stop-opacity: 0.26; }
   max-height: min(70vh, 40rem);
   overflow: auto;
   /* Room for the vertical scrollbar beside the table, not taken from it:
-     no sideways scrolling while the table fits the window. */
+     no sideways scrolling when the table fits the window. */
   scrollbar-gutter: stable;
   padding: 0 4px 6px;
   /* Solid: the desk's drawings must not show through rows being read. */
@@ -6957,7 +6957,7 @@ html.dark .presenter svg [stroke="#fff"] { stroke: var(--paper); }
   animation: presenter-in 220ms var(--ease-out);
 }
 
-/* Drawn but not shown while the camera moves to its frame. */
+/* Drawn but not shown when the camera moves to its frame. */
 .presenter-frame.waiting {
   opacity: 0;
 }
@@ -7289,7 +7289,7 @@ details.analysis-options > * + * {
 .component-context-menu .context-submenu.context-submenu-scroll {
   max-height: min(60vh, 420px);
   overflow-y: auto;
-  /* A layer would scroll away with the list; it opens no submenu of its own. */
+  /* A layer can scroll away with the list; it opens no submenu of its own. */
   background: var(--glass-bg);
   -webkit-backdrop-filter: var(--glass-filter);
   backdrop-filter: var(--glass-filter);
@@ -7611,7 +7611,7 @@ dialog.data-plot-dialog {
 }
 
 .timing-grid {
-  /* One grid for every row: the names one column, as wide as the longest,
+  /* One grid for each row: the names one column, as wide as the longest,
      so each row's slots start in the same place. */
   display: grid;
   grid-template-columns: max-content max-content max-content;
@@ -8300,7 +8300,7 @@ body.chrome-away [data-editor-edge="right"] {
   border-bottom: 0;
 }
 
-/* A dragged window over the right edge: the panel it would dock into. */
+/* A dragged window over the right edge: the panel it can dock into. */
 .side-panel.dock-target {
   box-shadow: inset 0 0 0 2px var(--accent);
 }
@@ -8360,7 +8360,7 @@ body.chrome-away [data-editor-edge="right"] {
 
 /* ----- signal-flow analysis (signal-flow-ui.js) ---------------------------
    The analysis window's second mode: its own fields and results, the
-   circuit form hidden while it shows. */
+   circuit form hidden when it shows. */
 .analysis-mode-hidden {
   display: none !important;
 }
@@ -8380,7 +8380,7 @@ body.chrome-away [data-editor-edge="right"] {
 }
 
 /* A holder with nothing in it yet (no result, no issues) takes no room:
-   in the column's gap it would double the space between its neighbors. */
+   in the column's gap it can double the space between its neighbors. */
 .signal-flow-section > div:empty {
   display: none;
 }
@@ -8404,7 +8404,7 @@ body.chrome-away [data-editor-edge="right"] {
 }
 
 /* The gaps belong to the name and the constant: an empty third column
-   leaves the select at the card's edge, as every other field. */
+   leaves the select at the card's edge, as each other field. */
 .signal-flow-source > :first-child {
   margin-right: 12px;
 }
@@ -8429,7 +8429,7 @@ body.chrome-away [data-editor-edge="right"] {
   width: 100%;
 }
 
-/* Result cards stand apart like every other card. */
+/* Result cards stand apart like each other card. */
 .signal-flow-results {
   display: grid;
   /* A long equation scrolls in its row instead of widening the cards. */
@@ -8659,7 +8659,7 @@ body.chrome-away [data-editor-edge="right"] {
   width: 4.5em;
 }
 
-/* The interactive plot every analysis view uses (plot-view.js). */
+/* The interactive plot each analysis view uses (plot-view.js). */
 .plot-view {
   position: relative;
   min-width: 0;
@@ -9116,7 +9116,7 @@ body.chrome-away [data-editor-edge="right"] {
   min-width: 0;
 }
 
-/* A spec: its parts in slots, every spec the same slots, so the specs
+/* A spec: its parts in slots, each spec the same slots, so the specs
    stand in columns. Wide, one line: goal, measure, "|H| from", source,
    band, limit. Narrow, two lines at the same places in each spec. */
 .signal-flow-optimize-spec {
@@ -9259,7 +9259,7 @@ body.chrome-away [data-editor-edge="right"] {
 /* An inline row of fields -- the swing's, the locus's, the loop's, the time
    view's, the sweep's (in a sweep plot's settings too), the signal band, the
    spectrum: words and small fields on one line,
-   wrapping as a sentence does. Every such field has one size. */
+   wrapping as a sentence does. Each such field has one size. */
 /* All the plots' names in view, however many: tight, and wrapping when narrow. */
 .signal-flow-view {
   flex-wrap: wrap;
@@ -9345,7 +9345,7 @@ body.chrome-away [data-editor-edge="right"] {
   font-size: var(--text-md);
 }
 
-/* Between s and z: a short guide folded under the intro, spaced as every
+/* Between s and z: a short guide folded under the intro, spaced as each
    other section (the column's gap). */
 .signal-flow-guide {
   margin: 0;
@@ -9497,7 +9497,7 @@ body.chrome-away [data-editor-edge="right"] {
   animation: menu-item-in var(--motion-fast) var(--ease-out) backwards;
 }
 
-/* Derived results: each card rises in after the one before -- once, as
+/* Derived results: each card rises in after the one before -- after, as
    they arrive (motion.js arriving), not each time a slider redraws them. */
 .signal-flow-results.arriving > *,
 #analysis-equation.arriving > .analysis-equation-group,
@@ -9803,7 +9803,7 @@ th[aria-sort="descending"] .sizing-sort { color: var(--text); }
 .sizing-table { min-width: 100%; }
 .sizing-table .sizing-fill { padding: 0; }
 
-/* Inside its heading: the next heading, drawn later, would cover any of it
+/* Inside its heading: the next heading, drawn later, can cover any of it
    that stood out. */
 .sizing-resize {
   position: absolute;
@@ -9948,7 +9948,7 @@ html.dark[data-accent] {
 }
 
 /* A bus row's values, under the section's own columns: the rows' names
-   one column, their fields a grid the same in every row. */
+   one column, their fields a grid the same in each row. */
 .timing-words-body {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
@@ -10148,7 +10148,7 @@ html.dark[data-accent] {
 }
 
 /* A plot's subplots in its settings (plot-pane-grid.js): one plot each in
-   the plot's grid; a trace dragged over them shades where it would go. */
+   the plot's grid; a trace dragged over them shades where it can go. */
 .data-plot-pane-axes, .data-plot-share { flex-basis: 100%; }
 .plot-pane-grid {
   position: relative;

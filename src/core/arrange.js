@@ -22,7 +22,7 @@ import { captureComponentTerminalPositions, componentTerminalMoves } from './par
 import { isReferenceMarker, transformComponentWorld } from './model.js';
 import { findTopology, wiresJoining } from './topology-match.js';
 
-/** How far (in cells) an arrangement may shift from where the parts are to
+/** How far (in cells) an arrangement can shift from where the parts are to
  *  keep clear of the rest of the drawing. */
 const CLEAR_REACH = 16;
 
@@ -62,7 +62,7 @@ function pinNets(circuit) {
  * `circuit` the parts touch with its pins among them and the wires joining
  * those pins there (null when the wires there do not join them). All in the
  * source's coordinates; `offset` moves them onto the parts where they are,
- * and `cost` is how far the parts would then move.
+ * and `cost` is how far the parts can then move.
  */
 function drawingOf(circuit, refs, source, match, context) {
   const parts = new Map();
@@ -161,7 +161,7 @@ function searchContext(circuit, refs) {
   };
 }
 
-/** The parts of `refs` that arrange: every part but solder dots, in name order. */
+/** The parts of `refs` that arrange: each part but solder dots, in name order. */
 export function arrangeableRefs(circuit, refs) {
   return [...new Set(refs)].filter((ref) => {
     const c = circuit.components.get(ref);
@@ -225,7 +225,7 @@ export function arrangementCandidates(circuit, refs, sources, { limit = 9, patte
   return { candidates, alike };
 }
 
-/** Every grid point along a set of polylines. */
+/** Each grid point along a set of polylines. */
 function gridPoints(paths) {
   const out = new Map();
   for (const path of paths) {
@@ -359,7 +359,7 @@ function drawingFlaws(circuit) {
 }
 
 /** What arranging `parts` can change, saved: a function that puts it back
- *  (their places, their labels' places, every net, the solder dots). */
+ *  (their places, their labels' places, each net, the solder dots). */
 function checkpoint(circuit, parts) {
   const saved = {
     transforms: new Map(parts.map((ref) => [ref, { ...circuit.components.get(ref).transform }])),
@@ -382,7 +382,7 @@ function checkpoint(circuit, parts) {
  * does: their places and turns, their own labels' places, and the wires
  * among them. Each net to the rest of the drawing keeps its wires there and
  * joins the parts by a fresh leg; one that cannot is routed as a move
- * would. Throws, leaving the circuit as it was, when the drawing finds no
+ * can. Throws, leaving the circuit as it was, when the drawing finds no
  * clear place or a net cannot be routed.
  */
 export function applyArrangement(circuit, refs, candidate) {
@@ -390,7 +390,7 @@ export function applyArrangement(circuit, refs, candidate) {
   const parts = arrangeableRefs(circuit, refs);
   const { drawing } = candidate;
   if (parts.length !== drawing.parts.size || parts.some((ref) => !drawing.parts.has(ref))) {
-    throw new Error('the parts changed since the drawing was found');
+    throw new Error('the parts changed after the drawing was found');
   }
   const far = new Map(drawing.nets.filter((n) => n.external).map((n) => [n.id, farSide(circuit, circuit.nets.get(n.id), parts)]));
   const reach = drawing.nets.filter((n) => far.get(n.id)).map((n) => {
@@ -435,7 +435,7 @@ export function applyArrangement(circuit, refs, candidate) {
         throw new Error(`unable to route ${net.name || net.id} to the arranged parts`);
       }
     };
-    // A net as it was, routed after the parts as a move routes it; laid out
+    // A net as it was. It is routed after the parts, as a move routes it; laid out
     // afresh when that leaves a pin off its wires.
     const followMove = (net) => {
       const original = topology.nets.find((n) => n.id === net.id);
@@ -485,9 +485,9 @@ export function applyArrangement(circuit, refs, candidate) {
     circuit.syncJunctionSolders();
     circuit.invalidateRoutingCache();
     const after = flaws();
-    if (after.overlaps > flawsBefore.overlaps) throw new Error('a wire would run along another net\'s');
-    if (after.looseEnds > flawsBefore.looseEnds) throw new Error('a wire would be left ending in space');
-    if (after.throughBodies > flawsBefore.throughBodies) throw new Error('a wire would run through a part');
+    if (after.overlaps > flawsBefore.overlaps) throw new Error('a wire runs along another net\'s');
+    if (after.looseEnds > flawsBefore.looseEnds) throw new Error('a wire ends in space');
+    if (after.throughBodies > flawsBefore.throughBodies) throw new Error('a wire runs through a part');
   } catch (error) {
     restore();
     throw error;

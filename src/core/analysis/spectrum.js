@@ -97,7 +97,7 @@ export function dbfsOffset(spectrum, fullScale, { noise, amplitude }) {
 
 /**
  * The simulated SNDR in band: the tone's bins (the input frequency's alias, a Hann
- * window spreading it over three either side) against every other bin of
+ * window spreading it over three either side) against each other bin of
  * the band (a tone at DC, f/fs 0, its power the DC's square). `band`
  * `{ f0, bw }` as bandEdges reads it; returns `{ sndr, enob, noiseDb }`
  * (`noiseDb` the band's noise, the tone left out, in dBFS of a sine of

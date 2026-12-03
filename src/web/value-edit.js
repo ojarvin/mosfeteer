@@ -1,11 +1,11 @@
 /**
  * q: one field for the value of what is selected, else of what the cursor
- * points at, applied to all of it as one undo step. A part's value is its
+ * points at. It applies to all of it as one undo step. A part's value is its
  * value (10k, a gain's coefficient, a block's transfer function), a
  * transistor's its size (2u/180n x4), and a port's, rail's, or switch's its
  * name or phase; a label's is its text: a net label's names its net, a
  * part's name label renames the part, a value or size label sets the
- * part's. A name that joins nets asks first, saying what it would short.
+ * part's. A name that joins nets asks first, saying what it can short.
  */
 
 import { INTERFACE_PIN_TYPES, componentNameIdentity, isReferenceMarker } from '../core/model.js';
@@ -123,7 +123,7 @@ async function confirmJoins(items, v) {
   });
 }
 
-/** q: ask for the value, then set it on every item as one undo step. */
+/** q: ask for the value, then set it on each item as one undo step. */
 export async function editValues() {
   const items = editItems();
   if (!items.length) {
@@ -146,7 +146,7 @@ export async function editValues() {
   try {
     for (const item of items) if (item.text !== v) item.apply(v);
   } catch (err) {
-    // All or none: one that does not take it leaves every item as it was.
+    // All or none: one that does not take it leaves each item as it was.
     applyJson(before);
     logLine(`${v}: ${err.message || err}`, 'error');
     render();

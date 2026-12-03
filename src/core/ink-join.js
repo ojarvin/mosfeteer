@@ -4,13 +4,13 @@
  * a wire into the next. Two pieces whose square caps overlap there draw the
  * same ink as one line through the point, but a viewer that smooths each
  * piece's edges on its own (some PDF viewers) paints the overlap's edge
- * twice, a bump at every pin. Joined, there is no overlap.
+ * twice, a bump at each pin. Joined, there is no overlap.
  *
  * Pieces join only where the ink is unchanged: end to end at one point, or
  * a lead stopped half a stroke short of the point the other starts at (its
  * cap reaching it), the two running straight on or turning a right angle
  * (a mitre there covers what the two caps did); and only where exactly two
- * ends meet -- three or more are a junction, left as they are.
+ * ends meet -- three or more are a junction, and stay as they are.
  */
 
 const round = (v) => Math.round(v * 100) / 100;
@@ -44,7 +44,7 @@ function lineEnd(line, index, atStart, half) {
   return { index, atStart, p, out, reach: { x: p.x + out.x * half, y: p.y + out.y * half } };
 }
 
-/** Whether ends `a` and `b` meet as one line would pass through: where
+/** Whether ends `a` and `b` meet as one line can pass through: where
  *  they meet, and that their directions are straight on or a right angle. */
 function meeting(a, b) {
   const dot = a.out.x * b.out.x + a.out.y * b.out.y;
@@ -71,11 +71,11 @@ export function joinInkPaths(ds, width) {
     else kept.push(d);
   }
   if (!(half > 0)) return [...kept, ...lines.map(lineD)].join(' ');
-  // Every end, found by its point and by where its cap reaches.
+  // Each end. Its point and the reach of its cap find it.
   const ends = lines.flatMap((line, index) => [lineEnd(line, index, true, half), lineEnd(line, index, false, half)]);
   const byPoint = new Map();
   for (const end of ends) for (const k of new Set([key(end.p), key(end.reach)])) byPoint.set(k, [...(byPoint.get(k) || []), end]);
-  // The one other end an end could join, if there is exactly one.
+  // The one other end an end can join, if there is exactly one.
   const partner = (end) => {
     const near = new Set([...(byPoint.get(key(end.p)) || []), ...(byPoint.get(key(end.reach)) || [])]);
     near.delete(end);

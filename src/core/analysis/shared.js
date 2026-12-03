@@ -1,7 +1,7 @@
 /** Leaf helpers and vocabulary shared across the small-signal analysis modules. */
 
 /** An analysis that refuses: `{ ok: false, code, error, ...details }`, the
- *  one shape every analysis returns its refusals in. */
+ *  one shape each analysis returns its refusals in. */
 export function analysisFailure(code, error, details = {}) {
   return { ok: false, code, error, ...details };
 }
@@ -26,7 +26,7 @@ export const MOS_TYPES = new Set(['nmos', 'pmos', 'nmosb', 'pmosb']);
 /** Primitive kinds that are plain two-terminal passives. */
 export const PASSIVE_KINDS = new Set(['resistor', 'capacitor', 'inductor', 'conductance', 'admittance']);
 
-/** The pin pairs a chopper shorts: every analysis takes it as two straight
+/** The pin pairs a chopper shorts: each analysis takes it as two straight
  *  wires, in to out on each side. */
 export const CHOPPER_SHORTS = [['ip', 'op'], ['im', 'om']];
 

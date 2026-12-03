@@ -27,7 +27,7 @@ export function loadDocument(data) {
 export function renderDocument(document, options = {}) { return svgString(document, options); }
 
 /**
- * Point every link in a document's saved state that names design `from` at
+ * Point each link in a document's saved state that names design `from` at
  * `to` instead (a design renamed): its parts' links and its notes' `[[design]]`
  * links. The state is changed in place; returns how many links were changed.
  */

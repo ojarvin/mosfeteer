@@ -50,7 +50,7 @@ function isGround(node) {
   return node === undefined || node === null || AC_GROUND_NAMES.has(String(node));
 }
 
-/** Accept every primitive shape the pipeline hands out: branches carry `a`/`b`
+/** Accept each primitive shape the pipeline hands out: branches carry `a`/`b`
  * or `terminals`, controlled sources carry `outPlus`/`outMinus`. */
 function normalize(primitive) {
   if (!primitive || typeof primitive !== 'object') return null;
@@ -305,7 +305,7 @@ function placeNetName(circuit, net, boxes) {
 }
 
 
-/** Every wire segment of every net, as thin boxes a label must not cover. */
+/** Each wire segment of each net, as thin boxes a label must not cover. */
 function wireBoxes(circuit, except = null) {
   const boxes = [];
   for (const net of circuit.nets.values()) {
@@ -340,7 +340,7 @@ function mathFootprint(text) {
 /**
  * Build the drawn model.
  *
- * `ports: false` leaves out the interface ports and names every node with a
+ * `ports: false` leaves out the interface ports and names each node with a
  * net label instead: the form placed into a design, whose own ports already
  * carry those names.
  *
@@ -368,7 +368,7 @@ export function smallSignalSchematic(report, options = {}) {
 
   // Rows: the AC ground at the bottom, and a transconductance's drain end
   // above its source end, so a transistor stacked on another stands on it in
-  // the figure as it does in the schematic. Every other node stands on the
+  // the figure as it does in the schematic. Each other node stands on the
   // first row; a resistor or capacitor spans whatever rows its ends are on.
   const level = new Map([[AC_GROUND_NODE, 0]]);
   for (const element of branches) {
@@ -378,7 +378,7 @@ export function smallSignalSchematic(report, options = {}) {
   for (let pass = 0, changed = true; changed; pass += 1) {
     changed = false;
     // Drains feeding back on their own sources leave no order to keep:
-    // every node then stands on the first row.
+    // each node then stands on the first row.
     if (pass > level.size) {
       for (const node of level.keys()) if (node !== AC_GROUND_NODE) level.set(node, 1);
       break;
@@ -480,7 +480,7 @@ export function smallSignalSchematic(report, options = {}) {
       const lineUp = !unit.flat && !sourced(unit) && passiveAt !== null && passiveAt >= rows[index][0];
       const shift = (lineUp ? passiveAt : anchor) - rows[index][0];
       unit.elements.forEach((element, at) => {
-        // A ladder's rungs share one x, stacked up from the row.
+        // A ladder's rungs share one x. They stack up from the row.
         const x = (unit.flat ? rows[index][0] : rows[index][at]) + shift;
         placed.set(element, { x, y: unit.flat ? rowY(unit.hi) - at * FLAT_PITCH : snap((rowY(unit.hi) + rowY(unit.lo)) / 2) });
         right = Math.max(right, x + (unit.flat ? 80 : 40) + ELEMENT_GAP);
@@ -527,13 +527,13 @@ export function smallSignalSchematic(report, options = {}) {
     return component;
   };
 
-  // Every unit's branches upright between its two rows. A source symbol is
+  // Each unit's branches upright between its two rows. A source symbol is
   // already vertical; a passive is turned upright. The current of a
   // controlled source flows from `a` into `b`, so a source whose lower end is
   // `a` is turned around rather than redrawn.
   for (const unit of units.values()) {
     if (unit.flat) {
-      // Lying along its row, every rung the same way round: the node drawn
+      // Lying along its row, each rung the same way round: the node drawn
       // further left (by the other branches on it) on the left.
       const [first] = unit.elements;
       const at = placed.get(first);
@@ -632,7 +632,7 @@ export function smallSignalSchematic(report, options = {}) {
 
   // Name the nodes on the drawing. A node with a port already reads its name
   // off that port, and the AC-ground rail is what the ground symbol says.
-  // Clear of every symbol *and* every label already placed: a node name that
+  // Clear of each symbol *and* each label already placed: a node name that
   // lands on a branch's own label is as unreadable as one over a symbol.
   const boxes = [
     ...[...circuit.components.values()].map((component) => component.bboxWorld()),
@@ -641,14 +641,14 @@ export function smallSignalSchematic(report, options = {}) {
   for (const node of nodes) {
     const net = wired.get(node);
     if (!net?.name || portNodes.has(node)) continue;
-    // Its own wire it sits on; every other wire it keeps clear of.
+    // Its own wire it sits on; each other wire it keeps clear of.
     const others = wireBoxes(circuit, net);
     placeNetName(circuit, net, [...boxes, ...others]);
     const placed = [...circuit.labels.values()].find((label) => label.netId === net.id);
     if (placed) boxes.push(placed.bbox());
   }
 
-  if (failures.length) notes.push(`${failures.length} connection${failures.length === 1 ? '' : 's'} could not be routed automatically`);
+  if (failures.length) notes.push(`${failures.length} connection${failures.length === 1 ? '' : 's'} cannot be routed automatically`);
 
   const miller = (report?.details?.pipeline?.millerSubstitutions || []).map(({ device }) => device).filter(Boolean);
   if (miller.length) notes.push(`Miller approximation applied to ${miller.join(', ')}`);
@@ -743,7 +743,7 @@ export function placeSmallSignalModel(circuit, model, { selected = [] } = {}) {
   // By its ink, as the figures it is packed with are measured.
   const own = source.inkBounds();
   let corner;
-  // Placed by packing, it is packed again with the rest once replaced.
+  // Placed by packing, it is packed again with the rest after replaced.
   const repack = !existing || packed(circuit, existing);
   if (existing) {
     const box = figureBounds(circuit, existing);
@@ -764,7 +764,7 @@ export function placeSmallSignalModel(circuit, model, { selected = [] } = {}) {
   circuit._loading = true;
   try {
     for (const component of source.components.values()) {
-      // Junction dots are derived from the wires once they are in.
+      // Junction dots are derived from the wires after they are in.
       if (component.type === 'solder') continue;
       const refdes = uniqueRefdes(component.refdes, used);
       refs.set(component.refdes, refdes);

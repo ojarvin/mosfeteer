@@ -1,6 +1,6 @@
 /**
  * A plot on the drawing laid out from the spec its window shows
- * (plot-spec.js `plotSpec`): one layout for every kind -- responses,
+ * (plot-spec.js `plotSpec`): one layout for each kind -- responses,
  * steps and waveforms, swing, root locus, data -- as plain drawing items
  * (bode-figure.js's: lines, paths, dots, texts with `_{}`/`^{}` markup),
  * set as a journal figure: the axes left and below, numbered, their titles
@@ -85,7 +85,7 @@ function leftRoom(items, em) {
  */
 export function plotFigure(plot, { width = 480, height = 260, fontSize = 11, right } = {}) {
   const em = fontSize;
-  // Laid out once with the usual room left of each pane, then again with
+  // Laid out after with the usual room left of each pane, then again with
   // room for numbers wider than that (-40000), clear of the y title.
   const first = layOut(plot, { width, height, em, right });
   const wider = first.lefts.some((left, c) => left > first.used[c] + 1e-9);
@@ -162,7 +162,7 @@ function layOut(plot, { width, height, em, right, lefts: given = null }) {
 
 /**
  * One pane's axes, grid, lines, and curves into `items`: `spec` in the box
- * `pane`, zoomed to `zoom` ({ x?, y? } in its data's units) or fitted; `show`
+ * `pane`. The pane is zoomed to `zoom` ({ x?, y? } in its data's units) or fitted; `show`
  * says whether its x and y numbers and its marked lines' names are drawn,
  * and `under` that a pane sits right under it (its lowest y number left out).
  * Returns { pane, ranges, toPx }.
@@ -197,7 +197,7 @@ function drawPane(items, spec, pane, em, zoom, show) {
   const yTicks = figureTicks(ys, view.y, yTarget, zoom.y ? null : spec.y.step);
   if (xs === 'log') for (const u of logMinorGrid(view.x[0], view.x[1], { ticks: xTicks.map((t) => t.u), length: pane.w, minDecade: 4 * em })) vertical(u, 'minor');
   if (ys === 'log') for (const u of logMinorGrid(view.y[0], view.y[1], { ticks: yTicks.map((t) => t.u), length: pane.h, minDecade: 3 * em })) horizontal(u, 'minor');
-  // Numbers that would need powers of ten take an SI prefix (25µ).
+  // Numbers that can need powers of ten take an SI prefix (25µ).
   const xNumbers = siTicks(xTicks, xs);
   const yNumbers = siTicks(yTicks, ys);
   const xNumbered = show.x ? xNumbers.filter((tick) => tick.major || xTicks.length <= 12) : [];
@@ -214,7 +214,7 @@ function drawPane(items, spec, pane, em, zoom, show) {
     const u = toUY(ys, line.y);
     if (Number.isFinite(u) && inY(u)) horizontal(u, line.role || 'zero');
   }
-  // Marked lines, named at the top inside the pane: left of the line in the
+  // Marked lines. Their names are at the top inside the pane: left of the line in the
   // right half, else right of it; a name close to the one before a line lower.
   let previous = null;
   let row = 0;

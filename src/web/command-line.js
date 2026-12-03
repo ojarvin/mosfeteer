@@ -1,6 +1,6 @@
 /**
  * The `:` command line's vocabulary. Document commands go to `runCommand`
- * (src/core/commands.js), the one command language every entry point shares.
+ * (src/core/commands.js), the one command language each entry point shares.
  * Editor commands work the editor itself -- panels, view toggles, menus,
  * dialogs -- so they exist only here, and the editor binds each name to its
  * action. Both kinds complete with Tab, matching names and synonyms.
@@ -43,7 +43,7 @@ export const EDITOR_COMMANDS = [
   { name: 'trackpad', aliases: ['scrolling', 'scroll', 'touchpad'], toggle: true, help: 'two-finger scroll pans and pinch zooms; off: the wheel zooms' },
   { name: 'page-guide', aliases: ['pageguide', 'column', 'ieee'], choices: ['none', 'ieee-1col', 'ieee-2col', 'a4', 'custom'], help: 'frame the drawing for a page: none, ieee-1col, ieee-2col, a4, or custom' },
   { name: 'atlas', aliases: ['atlas-view', 'collage', 'overview', 'gallery', 'all-designs'], help: 'all designs in the workspace, at their real size (Shift+Backspace)' },
-  { name: 'symbols', aliases: ['symbol-sheet', 'symbol-reference', 'library', 'legend'], help: 'all symbols, drawn from the registry (Learn → Symbols)' },
+  { name: 'symbols', aliases: ['symbol-sheet', 'symbol-reference', 'library', 'legend'], help: 'all symbols as the registry draws them (Learn → Symbols)' },
   { name: 'built-in-drawings', aliases: ['drawings', 'cells', 'built-in-cells'], help: 'the built-in drawings Shift+Q arranges parts like (Learn → Symbols)' },
   { name: 'fit', aliases: ['zoom-fit', 'zoom', 'fit-view'], help: 'fit the view to the drawing (f)' },
   { name: 'fit-selection', aliases: ['zoom-selection', 'zoom-to-selection'], help: 'zoom to the selection (Shift+F)' },
@@ -67,7 +67,7 @@ export const EDITOR_COMMANDS = [
   { name: 'rename-document', aliases: ['rename-file', 'rename-design'], help: 'rename the current document\'s file: type the new name in the name field' },
   { name: 'delete-document', help: 'permanently delete the current document file (asks first)' },
   // Canvas actions: what a key does to the selection or the tools. `canvas`
-  // hands the keyboard back to the drawing once they run. A line with
+  // hands the keyboard back to the drawing after they run. A line with
   // arguments still goes to the document command of the same name
   // (`rotate R1 180`, `swap M1 pmos`).
   { name: 'insert', aliases: ['part', 'component', 'symbol'], canvas: true, help: 'insert a part, fuzzy-searching the symbols (i)' },
@@ -103,7 +103,7 @@ export const EDITOR_COMMANDS = [
   { name: 'highlight', aliases: ['color-net', 'net-color', 'colour'], canvas: true, help: 'color whole nets, click by click (9)' },
   { name: 'clear-highlights', aliases: ['uncolor', 'remove-highlights'], canvas: true, help: 'remove all net highlights (8)' },
   { name: 'stubs', aliases: ['wire-stubs'], canvas: true, help: 'labeled wire stubs on the selected parts\' unconnected pins (Space)' },
-  { name: 'swap', aliases: ['change-type', 'replace-part'], canvas: true, help: 'change the selected parts\' type, keeping their wiring (z)' },
+  { name: 'swap', aliases: ['change-type', 'replace-part'], canvas: true, help: 'change the type of the selected parts and keep their wiring (z)' },
   { name: 'symmetry-axis', aliases: ['axis', 'mirror-axis', 'symmetric'], canvas: true, help: 'symmetry-axis [vertical|horizontal|off]: hold an axis through the selection; what is drawn on one side is drawn on the other (k)' },
   { name: 'arrange-like', aliases: ['arrange-as', 'draw-like', 'redraw-like'], canvas: true, help: 'draw the selected parts as another drawing of them does (Shift+Q)' },
   { name: 'tidy', aliases: ['clean-up', 'cleanup', 'neaten', 'straighten'], canvas: true, help: 're-lay the selection\'s nets and move its crowded labels clear (Shift+T)' },
@@ -131,18 +131,18 @@ export const DOCUMENT_COMMANDS = [
   { name: 'rename', help: 'rename <refdes> <new>' },
   { name: 'inputs', help: 'inputs <refdes> [2..8] (a multiplexer\'s data inputs; past 2 its select is a bus, S[1:0])' },
   { name: 'waveform', aliases: ['sine', 'pulse-source', 'noise-source'], help: 'waveform <refdes> [sine|pulse|noise|none] (what a voltage source shows in its circle)' },
-  { name: 'drawing-only', aliases: ['drawingonly', 'no-analysis'], help: 'drawing-only <refdes>[,refdes...] [on|off] (drawn and checked, read by no analysis)' },
+  { name: 'drawing-only', aliases: ['drawingonly', 'no-analysis'], help: 'drawing-only <refdes>[,refdes...] [on|off] (the editor draws and checks the part; no analysis reads it)' },
   { name: 'size', aliases: ['wl', 'transistor-size'], help: 'size <refdes>[,refdes...] [W/L] [xM] [replace|beside|hide] (a transistor\'s W/L and its label; off removes it)' },
-  { name: 'partstable', aliases: ['parts-table', 'size-table', 'sizing-table'], help: 'partstable [refdes ...] [--at X Y] (a table of sizes and values on the drawing, kept up to date)' },
+  { name: 'partstable', aliases: ['parts-table', 'size-table', 'sizing-table'], help: 'partstable [refdes ...] [--at X Y] (a table of sizes and values on the drawing; the table stays up to date)' },
   { name: 'renumber', aliases: ['number', 'renumber-parts'], help: 'renumber [--order right-down|up-right|...] [refdes ...] (along each row or column, then row by row)' },
   { name: 'rm', aliases: ['remove', 'delete'], help: 'rm <refdes>' },
   { name: 'cross', help: 'cross A1 A2 B1 B2 (cross-coupled routes)' },
   { name: 'stubs', aliases: ['stub'], help: 'stubs <refdes> ... (labeled wire stubs)' },
-  { name: 'swap', help: 'swap <refdes> [type] (change a part\'s type, keeping its wiring)' },
+  { name: 'swap', help: 'swap <refdes> [type] (change the type of a part and keep its wiring)' },
   { name: 'synthesize', aliases: ['synthesise', 'synth', 'logic-synthesis'], help: 'synthesize logic A B Y=0110 ... [--style nand] [--gates ...] [--max-inputs 2|3] (gates for a truth table: 0, 1, Z, - per row)' },
   { name: 'arrange', help: 'arrange <refdes> ... [--list] [--pick N] (draw the parts as another drawing of them does)' },
   { name: 'notes', help: 'notes set|append TEXT, notes clear (the design\'s notes, Markdown)' },
-  { name: 'tag', aliases: ['tags', 'label-design'], help: 'tag add|rm|set NAME ... (the document\'s tags, searched in the Atlas)' },
+  { name: 'tag', aliases: ['tags', 'label-design'], help: 'tag add|rm|set NAME ... (the document\'s tags; the Atlas search finds them)' },
   { name: 'fix', aliases: ['autofix', 'repair'], help: 'fix (apply the safe Design Check repairs)' },
   { name: 'figures', aliases: ['annotations'], help: 'figures [--arrange] (what the tools annotated; --arrange puts each where a new one goes)' },
   { name: 'pictures', aliases: ['picture'], help: 'pictures | picture ID NAME | picture ID --unnamed (name a picture on the drawing, for the notes)' },
@@ -209,7 +209,7 @@ export function resolveEditorCommand(line, catalog = EDITOR_COMMANDS) {
  * Ranked completions for the command word being typed: exact names, then
  * exact synonyms, then name and synonym prefixes, then (from two letters)
  * words that merely contain it; failing all of those, near misses (typos).
- * Each entry appears once, as its canonical
+ * Each entry appears after, as its canonical
  * name, with the synonym that matched when that is how it was found.
  * Editor commands sort before document commands of the same rank; a document
  * command whose name an editor command already answers to is left out.
@@ -217,7 +217,7 @@ export function resolveEditorCommand(line, catalog = EDITOR_COMMANDS) {
 export function commandCompletions(word, { editor = EDITOR_COMMANDS, document = DOCUMENT_COMMANDS } = {}) {
   const query = String(word || '').toLowerCase().trim();
   if (!query) return [];
-  // Several words search what the commands do: every word must appear in a
+  // Several words search what the commands do: each word must appear in a
   // name, a synonym, or the description ("mirror hor", "beats phase").
   const tokens = query.split(/\s+/);
   const key = tokens.length > 1 ? '' : query;
@@ -278,7 +278,7 @@ function editDistance(a, b) {
 /**
  * The line after one Tab (or Shift+Tab, `step` -1) press. `session` carries
  * the typed word and its completions across presses; pass the returned one
- * back while the user keeps tabbing, and null once they type. Completes only
+ * back when the user keeps tabbing, and null after they type. Completes only
  * the command word; returns null when nothing matches.
  */
 export function tabComplete(line, session = null, step = 1) {
@@ -316,7 +316,7 @@ function knownCommandWord(word) {
 
 /**
  * The suggestions for a whole line. Until its first word names a command,
- * every word searches. After that the rest are arguments, unless every word
+ * each word searches. After that the rest are arguments, unless each word
  * describes a different editor action that runs bare ("mirror hor" is
  * mirror-horizontal, "move R1 40 40" stays a move).
  */

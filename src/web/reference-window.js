@@ -1,8 +1,8 @@
 /**
  * Reference windows: another design of the workspace shown beside the
- * drawing, to keep its context in view while editing this one -- the bias
+ * drawing, to keep its context in view when editing this one -- the bias
  * generator next to the amplifier it feeds. Each is a floating window
- * (floating-window.js), moved by its title bar and resized from its corner,
+ * (floating-window.js). Its title bar moves it and its corner resizes it,
  * holding a read-only picture of the design that zooms (wheel, or pinch)
  * and pans (drag) on its own, right-drag zooming to a box. Its title picks
  * another design, and its swap button trades places with the editor: the
@@ -124,7 +124,7 @@ async function loadInto(win, { force = false } = {}) {
   } catch (err) {
     if (win.doc !== doc) return;
     win.picture = null;
-    showMessage(win, err.status === 404 ? `${doc.name} is no longer in the workspace` : `${doc.name} could not be read: ${err.message}`);
+    showMessage(win, err.status === 404 ? `${doc.name} is no longer in the workspace` : `${doc.name} cannot be read: ${err.message}`);
   }
 }
 
@@ -146,7 +146,7 @@ function fit(win) {
 }
 
 /** Lay the picture out at the view: sized to the screen, so the vector
- *  image is drawn crisp at every zoom. */
+ *  image is drawn crisp at each zoom. */
 function draw(win) {
   const picture = win.picture;
   if (!picture || !win.view) return;
@@ -433,7 +433,7 @@ async function setState(win, title, state) {
     showMessage(win, '');
     fit(win);
   } catch (err) {
-    showMessage(win, `${title} could not be drawn: ${err.message}`);
+    showMessage(win, `${title} cannot be drawn: ${err.message}`);
   }
 }
 
@@ -534,7 +534,7 @@ async function swapWithEditor(win) {
   if (path === shown.path) return;
   const current = { path, name: editor.currentCircuitName };
   // The windows come along: the same ones, this one now showing the design
-  // that was open (opening another design would show its own windows).
+  // that was open (opening another design can show its own windows).
   const index = windows.indexOf(win);
   const carried = windows.map((other, i) => (i === index ? { ...current }
     : other.doc ? { path: other.doc.path, name: other.doc.name }
@@ -556,7 +556,7 @@ async function pngOf(src) {
   canvas.width = image.naturalWidth;
   canvas.height = image.naturalHeight;
   canvas.getContext('2d').drawImage(image, 0, 0);
-  return new Promise((resolve, reject) => canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('could not encode the picture'))), 'image/png'));
+  return new Promise((resolve, reject) => canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('cannot encode the picture'))), 'image/png'));
 }
 
 /** Put what the window shows on the clipboard: its design as the drawing's
@@ -578,10 +578,10 @@ function copyPicture(win) {
       write = writeDrawingToClipboard(win.picture.svg);
     }
   } catch (err) {
-    logLine(`Could not copy ${what}: ${err.message}`, 'error');
+    logLine(`Cannot copy ${what}: ${err.message}`, 'error');
     return;
   }
-  write.then(() => logLine(`Copied ${what} as a picture`), (err) => logLine(`Could not copy ${what}: ${err.message}`, 'error'));
+  write.then(() => logLine(`Copied ${what} as a picture`), (err) => logLine(`Cannot copy ${what}: ${err.message}`, 'error'));
 }
 
 /** Ctrl+C over a reference window copies its picture. Returns whether it did. */
@@ -706,11 +706,11 @@ export function installReferenceWindows() {
       logLine('Picture pasted into the reference window');
     }, (err) => {
       if (windows.includes(win)) showMessage(win, win.picture ? '' : 'Pick a design from the title, or paste a picture');
-      logLine(`Could not paste the picture: ${err.message}`, 'error');
+      logLine(`Cannot paste the picture: ${err.message}`, 'error');
     });
     return true;
   });
-  // A theme change swaps every picture for its other theme.
+  // A theme change swaps each picture for its other theme.
   new MutationObserver(() => windows.forEach(draw)).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
   // Before window state was saved with designs, it was this browser's.
   try { localStorage.removeItem('mosfeteer.references'); } catch { /* storage unavailable */ }

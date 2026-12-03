@@ -2,7 +2,7 @@
  * Joining line annotations: several polylines that touch -- end to end, or
  * along a shared stretch, as copies of one clock cycle laid side by side --
  * become one continuous line. Their segments are split at each other's
- * vertices, shared pieces are kept once, and the result is walked from one
+ * vertices, shared pieces are kept after, and the result is walked from one
  * end to the other with the straight-through vertices dropped.
  */
 
@@ -41,7 +41,7 @@ export function joinPolylines(lists) {
   if (polylines.length < 2) return null;
   const vertices = new Map();
   for (const points of polylines) for (const p of points) vertices.set(key(p), p);
-  // Every segment, split at any vertex lying on it; shared pieces once.
+  // Each segment, split at any vertex lying on it; shared pieces after.
   const edges = new Map();
   for (const points of polylines) {
     for (let i = 1; i < points.length; i++) {

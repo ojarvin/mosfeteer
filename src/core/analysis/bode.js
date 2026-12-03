@@ -2,8 +2,8 @@
  * Relative Bode sketches of an exact transfer function.
  *
  * A linear small-signal circuit's response depends only on dimensionless
- * ratios once units are chosen. Here every transconductance starts at one
- * unit g, every capacitance at one unit C, and every output resistance at
+ * ratios after units are chosen. Here each transconductance starts at one
+ * unit g, each capacitance at one unit C, and each output resistance at
  * A0/g, where A0 = g_m r_o is the one intrinsic ratio a design has. Frequency
  * is then in units of g/C and impedance in units of 1/g: absolute values only
  * slide the plot along its axis, so the shape -- pole spacing, phase, DC gain
@@ -54,7 +54,7 @@ export function sketchParameters(symbols, provenance = {}, { outputComponents = 
   });
 }
 
-/** Every parameter's value: its starting value times its multiplier. */
+/** Each parameter's value: its starting value times its multiplier. */
 export function sketchValues(parameters, { intrinsicGain = DEFAULT_INTRINSIC_GAIN, parasiticRatio = DEFAULT_PARASITIC_RATIO, multipliers = {} } = {}) {
   const values = {};
   for (const parameter of parameters) {
@@ -80,7 +80,7 @@ export function expressionSymbols(value, variable = 's', out = new Set()) {
   return out;
 }
 
-/** An expression's value with every symbol given a number. */
+/** An expression's value with each symbol given a number. */
 export function evaluateExpression(value, values) {
   switch (value?.kind) {
     case 'number': return Number(value.numerator) / Number(value.denominator);
@@ -131,7 +131,7 @@ export function numericCoefficients(list, values) {
 
 
 /**
- * Every root of a real polynomial (coefficients low power first), by the
+ * Each root of a real polynomial (coefficients low power first), by the
  * Aberth-Ehrlich iteration. Roots at the origin are split off exactly first;
  * the rest are found on a variable scaled to their geometric mean, so roots
  * decades apart converge alike.
@@ -191,7 +191,7 @@ const log10 = Math.log10;
  * crossing.
  * Frequencies are in the units the coefficients were evaluated in. A
  * numeric solve (numeric-response.js) passes its own `roots` ({zeros,
- * poles}, found as eigenvalues rather than from the coefficients) and its
+ * poles}, which are eigenvalues, not roots of the coefficients) and its
  * exact `response(ω)` for the curve.
  */
 export function bodeSketch(numerator, denominator, { pointsPerDecade = POINTS_PER_DECADE, roots = null, response = null } = {}) {
@@ -200,7 +200,7 @@ export function bodeSketch(numerator, denominator, { pointsPerDecade = POINTS_PE
   // The exact solve can leave a factor common to both sides (a symmetric
   // half-circuit's, say): a pole standing exactly on a zero cancels in the
   // function itself. Leave such pairs out of the corners and the asymptote;
-  // the curve, evaluated from the coefficients, is the same either way.
+  // the curve, which comes from the coefficients, is the same either way.
   // Eigenvalues meet only to about a part in 10^6.
   const left = roots
     ? cancelCommonRoots(roots.zeros, roots.poles, EIGEN_ROOT_MATCH)
@@ -247,7 +247,7 @@ export function bodeSketch(numerator, denominator, { pointsPerDecade = POINTS_PE
   };
 }
 
-/** Pair every zero with a pole at the same point (to a part in 10^7 of its
+/** Pair each zero with a pole at the same point (to a part in 10^7 of its
  *  size) and drop both; returns what is left and how many pairs went. */
 export function cancelCommonRoots(zeros, poles, tolerance = ROOT_MATCH) {
   const leftPoles = [...poles];
@@ -267,7 +267,7 @@ export function cancelCommonRoots(zeros, poles, tolerance = ROOT_MATCH) {
 }
 
 /** The textbook straight-line magnitude: the low-frequency behavior k ω^m,
- *  bending ±20 dB/decade at every zero and pole (a complex pair bends twice). */
+ *  bending ±20 dB/decade at each zero and pole (a complex pair bends twice). */
 function magnitudeAsymptote(num, den, zeros, poles, low, high) {
   const valuation = (a) => a.findIndex((value) => value !== 0);
   const vn = valuation(num);

@@ -1,7 +1,7 @@
 /**
  * Text labels set by their top-left corner, and stacked one under another
  * in a column: a plot's legend, a tool's table, a column the editor lines
- * up once it has measured the text (main.js alignLabelColumn). The one
+ * up after it has measured the text (main.js alignLabelColumn). The one
  * place a label is set so; on the grid, as `moveTo` puts its anchor.
  */
 

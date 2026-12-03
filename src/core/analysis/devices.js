@@ -153,7 +153,7 @@ function normalizeModel(value) {
   return String(value).trim().toLowerCase().replace(/_/g, '-');
 }
 
-/** Convert legacy context options once at the device boundary. */
+/** Convert legacy context options after at the device boundary. */
 function normalizeDeviceContext(context = {}) {
   if (context.deviceRegions) return context;
   const legacy = context.modelOverrides || context.models || context.overrides;
@@ -301,7 +301,7 @@ function convertMos(circuit, component, context) {
       `${component.refdes} uses the removed MOS current-source override`,
       component,
       'error',
-      'Remove the override. Use the exact MOS model; a zero-controlled device naturally contributes no gm/gmb current, while r_o -> infinity is the channel-length-modulation approximation.',
+      'Remove the override. Use the exact MOS model; a zero-controlled device contributes no gm/gmb current, and r_o -> infinity is the channel-length-modulation approximation.',
     ));
     return { primitives: [], diagnostics, nodes: [] };
   }
@@ -350,7 +350,7 @@ function convertMos(circuit, component, context) {
 // gain-bandwidth omega_t (A = omega_t / s); a fully differential one adds
 // its outputs' common mode held at AC ground. A Gm cell is a VCCS. A CMFB
 // input is drawn only: the outputs' common mode stays held, so it takes no
-// part (and may be left open).
+// part (and can be left open).
 const OPAMP_TYPES = new Set(['opamp', 'opamp_diff', 'opamp_diff_cmfb']);
 const GM_TYPES = new Set(['gm', 'gm_cmfb']);
 
@@ -482,7 +482,7 @@ export function componentToPrimitives(circuit, component, context = {}) {
   return convertOneComponent(circuit, component, normalizeDeviceContext(context || {}));
 }
 
-/** Convert every supported electrical component in a Circuit. */
+/** Convert each supported electrical component in a Circuit. */
 export function convertCircuitToPrimitives(circuit, context = {}) {
   if (!circuit?.components?.values) throw new TypeError('primitive conversion requires a Circuit');
   context = normalizeDeviceContext(context || {});

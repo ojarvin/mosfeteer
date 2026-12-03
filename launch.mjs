@@ -177,9 +177,9 @@ async function main() {
       if (existing.version !== codeFingerprint(ROOT)) {
         // Started from older code: replace it on the same port, so open editor
         // windows reconnect and per-origin browser storage is kept.
-        log(`${APP_NAME} was updated since the running server started; restarting it.`);
+        log(`${APP_NAME} was updated after the running server started. Restarting the server.`);
         try { process.kill(existing.pid, 'SIGTERM'); } catch { /* already gone */ }
-        if (!await waitUntilStopped(port)) throw new Error(`could not stop the outdated server (pid ${existing.pid}); close it and try again`);
+        if (!await waitUntilStopped(port)) throw new Error(`cannot stop the outdated server (pid ${existing.pid}); close it and try again`);
         port -= 1; // retry this port
         continue;
       }
@@ -207,6 +207,6 @@ async function main() {
 }
 
 main().catch((error) => {
-  log(`${APP_NAME} could not start: ${error.message}`);
+  log(`${APP_NAME} cannot start: ${error.message}`);
   process.exitCode = 1;
 });

@@ -19,7 +19,7 @@ function schematicSubset(circuit, selection) {
   drawing.components = new Map(comps.map((comp) => [comp.refdes, comp]));
   drawing.nets = new Map(nets.map((net) => [net.id, net]));
   // Net highlights are keyed by the source document's electrical groups, and
-  // a partial wire becomes a new fragment net below. Every drawn net therefore
+  // a partial wire becomes a new fragment net below. Each drawn net therefore
   // takes its color from the source net it came from.
   const sourceOf = new Map(nets.map((net) => [net.id, net]));
   drawing.netHighlight = (net) => circuit.netHighlight(sourceOf.get(net?.id) || net);
@@ -32,7 +32,7 @@ function schematicSubset(circuit, selection) {
       style: fragment.net.style, drawOrder: fragment.net.drawOrder,
       allowDiagonal: true, junctions: fragment.junctions,
     });
-    // Drawn as cut, every point kept: segment indices match `fragment.paths`.
+    // Drawn as cut, each point kept: segment indices match `fragment.paths`.
     net.branches = fragment.paths.map((points) => cloneLiteralPath(points));
     net.route = net.branches[0] || null;
     // Fragment branch indices differ from the source. Carry each authored
@@ -107,7 +107,7 @@ export function selectionDrawing(document, selection = {}, options = {}) {
     x: bounds.x - padding, y: bounds.y - padding,
     w: Math.max(1, bounds.w + padding * 2), h: Math.max(1, bounds.h + padding * 2),
   };
-  // A page guide pads the picture to the guide's width, centered on what was
+  // A page guide pads the picture to the guide's width. The picture is centered on what was
   // drawn, wherever that sat on the canvas (as the export dialog's file does).
   const guide = normalizePageGuide(options.pageGuide);
   if (options.span) {

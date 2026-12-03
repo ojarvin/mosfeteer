@@ -1,6 +1,6 @@
 /**
  * A rail marker on a pin in one step: a ground, supply, or VCM one cell out
- * along the pin's escape direction, wired to it by a straight lead, and
+ * along the pin's escape direction; a straight lead wires it to the pin, and
  * turned to hang that way too -- a ground on a drain points up, off the top
  * of the transistor, as one on a source points down. The same rule turns a
  * marker placed onto a pin, and one swapped for another kind.

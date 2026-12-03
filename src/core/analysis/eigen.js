@@ -200,7 +200,7 @@ function hessenbergEigenvalues(a, n) {
   return Array.from({ length: n }, (_, i) => ({ re: wr[i + 1], im: wi[i + 1] }));
 }
 
-/** Every eigenvalue {re, im} of a real square matrix; null if the QR
+/** Each eigenvalue {re, im} of a real square matrix; null if the QR
  *  iteration does not converge. */
 export function eigenvalues(matrix) {
   const n = matrix.length;
@@ -221,7 +221,7 @@ const norm = (matrix) => Math.max(0, ...matrix.map((row) => row.reduce((sum, val
  * - 1/λ; λ = 0 is a root at infinity (A1 is singular for any resistive
  * node). σ is a positive real a few times off the matrices' own scale,
  * clear of the left-half plane where poles live; another is tried if A(σ)
- * is singular. Null when det(A(s)) vanishes for every s tried, or the
+ * is singular. Null when det(A(s)) vanishes for each s tried, or the
  * eigenvalues do not converge.
  */
 export function pencilRoots(A0, A1) {

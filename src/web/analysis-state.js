@@ -3,14 +3,14 @@
  *
  * The form is a user preference surface, not part of the schematic model.
  * Keep its persistence scoped to the visible document and keep references
- * conservative when a schematic has been edited since the last analysis.
+ * conservative when a schematic has been edited after the last analysis.
  */
 
 import { parseLabelRuns } from '../core/model.js';
 import { nameList } from '../core/bus.js';
 
 /** Native <option> text cannot render sub/superscripts, so node choices show
- * the net name without `_{…}`/`^{…}` markup, followed by its physical id. */
+ * the net name without `_{…}`/`^{…}` markup, and then its physical id. */
 /** A net as the analysis menus list it: its name as read (V_{IN} as VIN);
  *  its id only where the name does not tell it apart -- no name, or a name
  *  `shared` with another net listed. */

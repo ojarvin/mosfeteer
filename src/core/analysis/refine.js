@@ -14,7 +14,7 @@
  * Pruning: a free coefficient that is small beside the others into its
  * block (coefficientGroups; a lone one beside the largest free one) costs a
  * part for little. Smallest first, each is tried at zero with the long
- * test; it stays zero if every limit still holds and the goals lose at
+ * test; it stays zero if each limit still holds and the goals lose at
  * most `cost` dB. Zero is another diagram -- one path fewer -- so it is
  * offered, never forced: the editor applies it and fixes it at zero.
  *
@@ -31,12 +31,12 @@ const SENSITIVITY_STEP = 0.01;
 export const SENSITIVE_DB = 1;
 // A coefficient under this fraction of its block's largest is a candidate for zero.
 const PRUNE_RATIO = 0.05;
-// The most the goals may lose (dB, summed) to a coefficient set to zero.
+// The most the goals can lose (dB, summed) to a coefficient set to zero.
 const PRUNE_COST = 0.5;
 
 
 /**
- * Each free coefficient's sensitivity at `own` (every coefficient's own
+ * Each free coefficient's sensitivity at `own` (each coefficient's own
  * number). `specs`: the objective's. Yields one batch: the specs at `own`,
  * then at each nudge. Returns `[{ name, value, perPercent (dB per 1%, the
  * worst spec), spec (its index), breaks (a nudge misses a limit the start
@@ -100,7 +100,7 @@ export function pruneCandidates(names, own, groups = [], ratio = PRUNE_RATIO) {
 /**
  * Try the candidates at zero, one at a time, from `own` whose verified
  * score is `start`. Yields `{ batch: [{ verify }] }` per candidate. Returns
- * `{ own, score, zeroed: [names] }` -- the start's when nothing could go.
+ * `{ own, score, zeroed: [names] }` -- the start's when nothing can go.
  * A start that misses a limit is left as it is.
  */
 export function* pruneSearch(candidates, { own, start, links = {}, cost = PRUNE_COST } = {}) {

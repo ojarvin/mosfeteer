@@ -8,7 +8,7 @@
  * the design unsaved (`markSettingsChanged`), and each finished edit -- a
  * pause or leaving the field -- is one undo step.
  *
- * A mention (`@M1`, `@V_{out}`) glows its part or net on the canvas while
+ * A mention (`@M1`, `@V_{out}`) glows its part or net on the canvas when
  * the pointer is over it and selects it on a click; a `[[design]]` link
  * opens that design, and its right-click menu also shows it in a
  * reference window. Copy puts them on the clipboard as plain Markdown
@@ -140,7 +140,7 @@ function onInput() {
 }
 
 /** A picture pasted into the source: kept in the design under the next
- *  number, placed at the caret as `![](picture:N)`. Text that reads as a
+ *  number. It goes at the text cursor as `![](picture:N)`. Text that reads as a
  *  table (a spreadsheet's range, CSV lines: `pastedTableRows`) asks how it
  *  goes in: as a Markdown table, or as the text it is. */
 function onSourcePaste(ev) {
@@ -164,7 +164,7 @@ function onSourcePaste(ev) {
     field.setSelectionRange(start, end);
     field.setRangeText(`![](picture:${id})`, start, end, 'end');
     field.dispatchEvent(new Event('input', { bubbles: true }));
-  }).catch((err) => logLine(`Could not paste the picture: ${err.message}`, 'error'));
+  }).catch((err) => logLine(`Cannot paste the picture: ${err.message}`, 'error'));
 }
 
 function startEditing({ focus = true } = {}) {
@@ -195,7 +195,7 @@ function stopEditing() {
   renderView();
 }
 
-/** Tab indents the lines the caret or selection is on by two spaces (a
+/** Tab indents the lines the text cursor or selection is on by two spaces (a
  *  list item becomes a sublist item); Shift+Tab takes up to two away. */
 function indentLines(field, outdent) {
   const { value } = field;
@@ -251,8 +251,8 @@ function onSourceKey(ev) {
 /** The most columns and rows the Table grid offers. */
 const TABLE_GRID = { columns: 8, rows: 8 };
 
-/** Edit the table the caret is in (`editNotesTable`): the table's lines
- *  replaced as typing does, so the field's Ctrl+Z undoes it, the caret
+/** Edit the table the text cursor is in (`editNotesTable`): the table's lines
+ *  replaced as typing does, so the field's Ctrl+Z undoes it, the text cursor
  *  left in its cell. */
 function editTable(action) {
   if (!win || !editing) return;
@@ -264,7 +264,7 @@ function editTable(action) {
   field.setSelectionRange(result.caret, result.caret);
 }
 
-/** Table: with the caret in a table, what to do with it; else a grid to
+/** Table: with the text cursor in a table, what to do with it; else a grid to
  *  pick a new table's size from. */
 function openTable() {
   if (!win || !editing) return;
@@ -282,7 +282,7 @@ function openTableMenu(table) {
 }
 
 /** A grid to pick the columns and rows (the heading row among them)
- *  from; the table goes in at the caret, on lines of its own. */
+ *  from; the table goes in at the text cursor, on lines of its own. */
 function openTableGrid() {
   const field = win.source;
   const [start, end] = [field.selectionStart, field.selectionEnd];
@@ -314,7 +314,7 @@ function openTableGrid() {
   cells[0].focus();
 }
 
-/** Ask at the caret how pasted table text goes in: Table (the default,
+/** Ask at the text cursor how pasted table text goes in: Table (the default,
  *  Enter) or Text; closing the menu any other way pastes the text. */
 function askPasteAsTable(text, rows) {
   const field = win.source;
@@ -351,7 +351,7 @@ function insertTable(field, start, end, columns, rows) {
 }
 
 /** Put a block (a table) in for the field's start..end, on lines of its
- *  own, the caret `caret` characters into it. */
+ *  own, the text cursor `caret` characters into it. */
 function insertBlock(field, start, end, block, caret) {
   if (!win || field !== win.source) return;
   const { value } = field;
@@ -361,7 +361,7 @@ function insertBlock(field, start, end, block, caret) {
   const lead = !before ? '' : before.endsWith('\n\n') ? '' : before.endsWith('\n') ? '\n' : '\n\n';
   const trail = !after ? '\n' : after.startsWith('\n\n') ? '' : after.startsWith('\n') ? '\n' : '\n\n';
   insertText(field, start, end, `${lead}${block}${trail}`);
-  // The caret in the first heading cell.
+  // The text cursor in the first heading cell.
   const first = start + lead.length + caret;
   field.setSelectionRange(first, first);
 }
@@ -470,7 +470,7 @@ function build() {
   copy.addEventListener('click', copyMarkdown);
   report.addEventListener('click', () => exportCircuit({ content: 'report' }));
   outline.addEventListener('click', writeOutline);
-  // Pressed, the field keeps its caret (and the editing its focus).
+  // Pressed, the field keeps its text cursor (and the editing its focus).
   table.addEventListener('pointerdown', (ev) => ev.preventDefault());
   table.addEventListener('click', openTable);
   source.addEventListener('input', onInput);
@@ -547,8 +547,8 @@ function clearFindMarks() {
 }
 
 /**
- * The matches in the source while editing: a field draws no marks of its
- * own (nor its selection while the find bar has the focus), so a copy of
+ * The matches in the source when editing: a field draws no marks of its
+ * own (nor its selection when the find bar has the focus), so a copy of
  * its text lies behind it -- the same box, font, and wrapping, scrolled
  * with it -- the matches marked in it, the field clear over it.
  */
@@ -591,8 +591,8 @@ function stepFind(step) {
   runFind();
 }
 
-/** Mark every match of the find bar's text and show the current one: in
- *  the notes as shown, highlighted; while editing, marked behind the source
+/** Mark each match of the find bar's text and show the current one: in
+ *  the notes as shown, highlighted; when editing, marked behind the source
  *  (markSource) and selected. `move: false` marks them without moving to
  *  the current one (text typed in the source). */
 function runFind({ move = true } = {}) {
@@ -603,7 +603,7 @@ function runFind({ move = true } = {}) {
     const offsets = findOffsets(win.source.value, query);
     showCount(offsets.length);
     markSource(offsets, query.length);
-    // Typed in, or the field resized: the marks follow, the caret stays.
+    // Typed in, or the field resized: the marks follow, the text cursor stays.
     if (!offsets.length || !move) return;
     const start = offsets[findAt];
     // Selected, for Escape to leave it so in the field.
@@ -665,7 +665,7 @@ async function copyMarkdown() {
     await navigator.clipboard.writeText(notesMarkdown(notes(), editor.circuit.pictures));
     logLine('Notes copied as Markdown');
   } catch (err) {
-    logLine(`Could not copy the notes: ${err.message || err}`, 'error');
+    logLine(`Cannot copy the notes: ${err.message || err}`, 'error');
   }
 }
 

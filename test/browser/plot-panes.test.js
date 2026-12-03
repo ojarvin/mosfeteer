@@ -132,7 +132,7 @@ describe('plot panes', { skip: browserSkip() }, () => {
     // The new one sampled every 0.125: drawn as stems.
     await h.evaluate(`(() => {
       const group = document.querySelectorAll('.plot-settings-window .data-plot-trace-group')[1];
-      const every = group.querySelector('[aria-label="Sample every"]');
+      const every = group.querySelector('[aria-label="Sample period"]');
       every.value = '0.125';
       every.dispatchEvent(new Event('change'));
       const draw = group.querySelector('.data-plot-trace-draw');

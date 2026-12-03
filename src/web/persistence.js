@@ -111,7 +111,7 @@ function dataUrlBlob(dataUrl) {
   return new Blob([bytes], { type: match[1] || 'application/octet-stream' });
 }
 
-/** Ask for files with a plain file input: every chosen file, or [] when canceled. */
+/** Ask for files with a plain file input: each chosen file, or [] when canceled. */
 function fileInput({ documentImpl = globalThis.document, accept = '.json,application/json', multiple = false, folder = false } = {}) {
   if (!documentImpl) throw new Error('browser file input is unavailable');
   return new Promise((resolve) => {
@@ -127,7 +127,7 @@ function fileInput({ documentImpl = globalThis.document, accept = '.json,applica
 }
 
 /**
- * Remembered file and folder handles, kept in IndexedDB so a reload can reach
+ * Remembered file and folder handles. IndexedDB keeps them, so a reload can reach
  * the same files again (after the browser's permission prompt). Each value is
  * `{ key, kind: 'file'|'folder', path?, name, handle }`.
  */
@@ -164,7 +164,7 @@ function needsAccess(path, name, mode) {
 }
 
 /**
- * Whether the page may use a handle. Without `prompt` this only asks the
+ * Whether the page can use a handle. Without `prompt` this only asks the
  * browser what is already granted; with it, it also shows the browser's
  * permission prompt, which needs a recent click or key press.
  */
@@ -188,14 +188,14 @@ function missingFile(error, name) {
 
 /**
  * Browser-only persistence. Where the browser has the File System Access API
- * (Chromium), every document stays linked to its file on disk: Save writes
+ * (Chromium), each document stays linked to its file on disk: Save writes
  * that file in place, and the links survive a reload. One folder can be the
  * workspace, as in Node mode; single files opened from elsewhere are listed
  * beside it. Nothing is copied into browser storage, so no second version of
  * a document can drift away from its file.
  *
  * Without file handles (Firefox, Safari), opened files and an imported folder
- * are read once for this page only, and Save downloads the document.
+ * are read one time for this page only, and Save downloads the document.
  *
  * `pickOpenFile`, `pickSaveFile`, `pickFolder`, `download`, and
  * `handleStore` are injectable for tests and for embedders that want to
@@ -212,11 +212,11 @@ export function createBrowserPersistenceAdapter({
   download = null,
 } = {}) {
   // The workspace folder: { name, handle, locked } with a directory handle,
-  // or { name, handle: null } for a folder read once through a file input.
+  // or { name, handle: null } for a folder read after through a file input.
   let folder = null;
   const folderDocs = new Map(); // path -> record, for files in the folder
   const opened = new Map(); // path -> record, for files opened from elsewhere
-  const kinds = new Map(); // path -> { revision, valid }, so a listing parses each file once
+  const kinds = new Map(); // path -> { revision, valid }, so a listing parses each file one time
   // The file last opened or saved: file pickers start in its folder.
   let location = null;
   // Export folders by their displayed path (the folder's name). They are
@@ -226,7 +226,7 @@ export function createBrowserPersistenceAdapter({
   // with a handle the file is read and written in place; without one, `state`
   // holds the contents read this session.
 
-  // Earlier releases cached every document in localStorage. Those copies stay
+  // Earlier releases cached each document in localStorage. Those copies stay
   // listed (and savable to a real file) until forgotten, but nothing new is
   // cached there.
   const legacy = readBrowserDocuments(storage);
@@ -277,7 +277,7 @@ export function createBrowserPersistenceAdapter({
     return path;
   }
 
-  /** Whether a document file holds a drawing, parsed once per revision,
+  /** Whether a document file holds a drawing, parsed one time per revision,
    *  and the names it was saved under. */
   async function validDocument(path, file) {
     const revision = fileRevision(file);
@@ -344,7 +344,7 @@ export function createBrowserPersistenceAdapter({
     return { workspace: folder.name, home: '', sep: '/', documents, recent: files, folder: folderState };
   }
 
-  /** Use a directory handle (or a folder read once) as the workspace. */
+  /** Use a directory handle (or a folder read after) as the workspace. */
   async function useFolder(handle, docs = null) {
     await ready;
     folderDocs.clear();
@@ -453,7 +453,7 @@ export function createBrowserPersistenceAdapter({
         if (error?.name !== 'NotSupportedError' && error?.name !== 'SecurityError') throw error;
       }
     }
-    // A folder input yields every file below the folder; like Node mode,
+    // A folder input yields each file below the folder; like Node mode,
     // the workspace is the folder's own documents only.
     const files = await fileInput({ documentImpl, accept: '', folder: true });
     if (!files.length) return null;
@@ -549,13 +549,13 @@ export function createBrowserPersistenceAdapter({
 
   async function writeRecord(record, content, { force = false } = {}) {
     await requireAccess(record, 'readwrite', true);
-    // Another window or program may have saved the file since this window
+    // Another window or program can have saved the file after this window
     // read it; overwriting it then needs the user's say-so.
     if (!force && record.lastModified !== undefined) {
       let current = null;
       try { current = await record.handle.getFile(); } catch { /* removed: write it again */ }
       if (current && current.lastModified !== record.lastModified) {
-        throw Object.assign(new Error(`"${record.name}" changed on disk since this window opened it`), { code: 'changed' });
+        throw Object.assign(new Error(`"${record.name}" changed on disk after this window opened it`), { code: 'changed' });
       }
     }
     await writeFileHandle(record.handle, content);
@@ -674,7 +674,7 @@ export function createBrowserPersistenceAdapter({
   }
 
   /** Documents dropped on the window. Call it from the drop event itself:
-   *  the browser hands out file handles only while the event runs. */
+   *  the browser hands out file handles only when the event runs. */
   function openDropped(dataTransfer) {
     const items = [...(dataTransfer?.items || [])].filter((item) => item.kind === 'file');
     const pending = items.map((item) => (typeof item.getAsFileSystemHandle === 'function' ? item.getAsFileSystemHandle() : null));
@@ -702,7 +702,7 @@ export function createBrowserPersistenceAdapter({
     supportedExportFormats: new Set(['svg', 'png', 'html', 'pdf']),
     printsPdf: true,
     get canChooseExportFolder() { return canChooseExportFolder(); },
-    /** While the submit still carries user activation: ask for access to a
+    /** When the submit still carries user activation: ask for access to a
      *  chosen export folder, or reserve a native PNG save target before
      *  rasterization loses the activation. */
     prepareExport: async ({ name, formats = [], dir = '' } = {}) => {
@@ -745,7 +745,7 @@ export function createBrowserPersistenceAdapter({
     revision,
     requestAccess,
     save,
-    /** Take every file opened on its own off the list, except `keep` (the
+    /** Take each file opened on its own off the list, except `keep` (the
      *  open document); the files stay on disk. Resolves how many went. */
     forgetOpened: async ({ keep = null } = {}) => {
       await ready;
@@ -804,7 +804,7 @@ export function createBrowserPersistenceAdapter({
         for (const { fileName, contents } of files) await writeFileHandle(await exportFolder.getFileHandle(fileName, { create: true }), contents);
         return { dir, paths: files.map(({ fileName }) => `${dir}/${fileName}`) };
       }
-      // A folder this browser no longer knows (or never could) downloads.
+      // A folder this browser no longer knows (or never can) downloads.
       dir = BROWSER_DOWNLOADS;
       const paths = [];
       if (supported.includes('svg')) {
@@ -842,11 +842,11 @@ function withResponseMeta(data, response, notModified = false) {
   return data;
 }
 
-/** Waits between tries while the server cannot be reached: a `--watch`
+/** Waits between tries when the server cannot be reached: a `--watch`
  *  server restarting after a source change is back within a second or two. */
 const UNREACHABLE_RETRY_MS = [250, 500, 1000, 1500, 2000, 3000];
 
-/** `fetch`, tried again while the server cannot be reached at all (the
+/** `fetch`, tried again when the server cannot be reached at all (the
  *  browser's bare "Failed to fetch"), then failing with an error that says so. */
 async function fetchRetrying(fetchImpl, url, options, waits, sleep) {
   for (let attempt = 0; ; attempt += 1) {
@@ -905,7 +905,7 @@ export function createPersistenceAdapter({ fetchImpl = globalThis.fetch, retry }
     /** `savePoint`: the editor's Save, kept in the save history; `historyBase`:
      *  the text the state's history was read against (core/save-history.js);
      *  `baseRevision`: the file's revision this window last saw -- a file
-     *  changed since is refused (code `changed`) unless `force`. */
+     *  changed because is refused (code `changed`) unless `force`. */
     save: (target, state, { overwrite = false, savePoint = false, historyBase = null, baseRevision = null, force = false } = {}) => httpJson(fetchImpl, '/api/document', jsonBody('PUT', {
       ...target, state, overwrite, ...(savePoint ? { savePoint: true } : {}), ...(typeof historyBase === 'string' ? { historyBase } : {}),
       ...(typeof baseRevision === 'string' ? { baseRevision } : {}), ...(force ? { force: true } : {}),

@@ -183,7 +183,7 @@ test('a gated clock clocks through its gate; flip-flops on both edges of one clo
     'connect CLK.p U2.a', 'connect EN.p U2.b', 'connect U2.y U1.CLK', 'connect D.p U1.D']);
   // Either input could be the clock: it asks rather than guesses.
   const open = analyzeLogic(gatedDrawing);
-  assert.match(open.error, /clock could be CLK or EN: pick it/);
+  assert.match(open.error, /clock can be CLK or EN: pick it/);
   assert.deepEqual(open.clockChoices, ['CLK', 'EN']);
   const gated = analyzeLogic(gatedDrawing, { clock: 'CLK' });
   assert.equal(gated.ok, true, gated.error);

@@ -8,7 +8,7 @@
  * look into -- drag pans, right-drag zooms to a box, the wheel zooms
  * (web/plot-view.js) -- each axis's name and scale, and each trace's name
  * and color or its removal. The plot keeps the zoom shown. The file is read
- * once: the design keeps the traces, never the file. Given a data plot, the
+ * after: the design keeps the traces, never the file. Given a data plot, the
  * dialog adds a file's traces to that plot (Add file…), the plot's own shown
  * with them, or replaces them (Replace file…).
  */
@@ -154,7 +154,7 @@ function select(label, id, choices, value, onchange) {
  * removed); `onAxis(axis)` hears an axis edited by hand; `onMove()` hears
  * the traces reordered (by default only the draft is). A later trace draws
  * over an earlier one. `base`, an analysis plot, makes the draft's traces
- * those added to it from files: its axes are its own then, and it may keep
+ * those added to it from files: its axes are its own then, and it can keep
  * none; its own traces are `draft.curves` (`{ id, label, color, on, pane }`),
  * and the traces it does not list `draft.fixed` (`{ id, pane, phase }`, a
  * Bode plot's phase with `phase`), which stay in their panes. A trace's handle
@@ -178,7 +178,7 @@ function plotEditor(draft, { onRemove = null, onAxis = () => {}, onMove = null, 
   const firstId = () => (base ? ownTraceCount(base) : 0);
   const traceKey = (t) => (t.index !== undefined ? `o${t.index}` : `c${t.column}`);
   const traceIds = () => new Map(shown().map((t, i) => [traceKey(t), firstId() + i]));
-  // Every trace with its id now: the plot's own, a Bode plot's phases, the draft's.
+  // Each trace with its id now: the plot's own, a Bode plot's phases, the draft's.
   const members = () => [...(draft.curves || []).map((c) => [c, c.id]), ...draft.fixed.map((t) => [t, t.id]), ...shown().map((t, i) => [t, firstId() + i])];
   // The panes as the draft has them, each with its traces' ids.
   const layoutNow = () => ({ panes: draft.panes.map((pane, k) => ({ ...pane, traces: members().filter(([t]) => (t.pane || 0) === k).map(([, id]) => id) })), share: { ...draft.share } });
@@ -270,7 +270,7 @@ function plotEditor(draft, { onRemove = null, onAxis = () => {}, onMove = null, 
     if (picked && ![...rowOf.values(), grid.el].some((part) => part.contains(ev.target)) && !ev.target.closest?.('.data-plot-swatches')) unpick();
   };
   document.addEventListener('pointerdown', away, true);
-  // The control focused in a row, found again once the rows are drawn anew
+  // The control focused in a row, found again after the rows are drawn anew
   // (a move, a reorder): the same one of the same trace, or its row.
   const controlsOf = (row) => [...row.querySelectorAll('button, input, select')];
   const keepFocus = () => {
@@ -381,7 +381,7 @@ function plotEditor(draft, { onRemove = null, onAxis = () => {}, onMove = null, 
     refocus();
   };
   /** An expression's fields under its trace's row: y = EXPR from A to B,
-   *  every TS when sampled; each change draws it again (or says why not). */
+   *  each TS when sampled; each change draws it again (or says why not). */
   function expressionFields(trace) {
     const status = el('span', { class: 'data-plot-expr-status', 'aria-live': 'polite' });
     const redraw = (change) => {
@@ -409,7 +409,7 @@ function plotEditor(draft, { onRemove = null, onAxis = () => {}, onMove = null, 
       el('input', { type: 'text', class: 'data-plot-expr-text', value: trace.expr.text, 'aria-label': `${trace.label}: expression`, spellcheck: 'false', onchange: (ev) => redraw({ text: ev.target.value }) }),
       el('span', { text: 'x from' }), numberField('from', 'From'),
       el('span', { text: 'to' }), numberField('to', 'To'),
-      el('span', { text: 'every' }), numberField('every', 'Sample every', '5'),
+      el('span', { text: 'period' }), numberField('every', 'Sample period', '5'),
       status,
     ]);
   }
@@ -462,7 +462,7 @@ function plotEditor(draft, { onRemove = null, onAxis = () => {}, onMove = null, 
     else swap(k, there);
     return true;
   }
-  /** A trace dragged by its handle: shaded where it would go, moved there when let go. */
+  /** A trace dragged by its handle: shaded where it can go, moved there when let go. */
   function dragTrace(ev, trace, name) {
     if (ev.button !== 0) return;
     ev.preventDefault();
@@ -501,7 +501,7 @@ function plotEditor(draft, { onRemove = null, onAxis = () => {}, onMove = null, 
     handle.addEventListener('pointerup', end);
     handle.addEventListener('pointercancel', end);
   }
-  // The markers: added by their buttons or keys, dragged on the plot, a
+  // The markers: their buttons or keys add them, the user drags them on the plot, a
   // line's place typed.
   const cursorList = el('div', { class: 'data-plot-traces data-plot-markers', role: 'group', 'aria-label': 'Markers' });
   const addButtons = MARKERS.map(([kind, text, key]) => el('button', { type: 'button', class: 'data-plot-marker-add', 'data-kind': kind, text, title: `${text} marker (${key.toUpperCase()})`, onclick: () => add(kind) }));
@@ -692,10 +692,10 @@ export function openDataPlotDialog(text, name, target = null, { mode = 'replace'
   const own = adding ? editedTraces(target.plot) : [];
   const most = analysis ? MAX_PLOT_EXTRA : MAX_DATA_TRACES;
   const room = () => most - own.filter((t) => !t.removed).length;
-  // The other files read the same way, while there is room for a trace of each.
+  // The other files read the same way, when there is room for a trace of each.
   let together = more.length > 0 && more.length + 1 <= room();
   const files = () => (together ? more.length + 1 : 1);
-  // The traces one file may have.
+  // The traces one file can have.
   const perFile = () => Math.floor(room() / files());
   let options = {};
   let table = readTable(text);
@@ -729,7 +729,7 @@ export function openDataPlotDialog(text, name, target = null, { mode = 'replace'
   // The plot's own points, kept beside the file's.
   const keptPoints = () => own.filter((t) => !t.removed).reduce((sum, t) => sum + t.points.length, 0);
   const leastEvery = () => leastEveryFor([dataRows(), ...others().map((file) => file.table.rows.length - file.table.skip)], y.length, keptPoints());
-  // One row in `asked`: every row unless asked (read again, as the plot
+  // One row in `asked`: each row unless asked (read again, as the plot
   // was read), but at least the N that keeps the points a plot keeps.
   let asked = target?.plot?.kind === 'data' && !adding ? target.plot.every || 1 : 1;
   const every = () => Math.max(asked, leastEvery());
@@ -743,7 +743,7 @@ export function openDataPlotDialog(text, name, target = null, { mode = 'replace'
   const status = el('p', { class: 'field-hint', 'aria-live': 'polite' });
   const place = el('button', { type: 'button', class: 'primary-action', text: adding ? 'Add to plot' : target ? 'Read into plot' : 'Place' });
   const heading = el('h2');
-  // The next file's dialog, opened once this one has closed.
+  // The next file's dialog. It opens after this one closes.
   let next = null;
   // Read into a plot, it starts from that plot's axes, panes, and zoom.
   if (target?.plot?.kind === 'data') {
@@ -884,7 +884,7 @@ export function openDataPlotDialog(text, name, target = null, { mode = 'replace'
     ]));
   }
 
-  /** Every Nth row: 1 reads them all. A file past the points a plot
+  /** Each Nth row: 1 reads them all. A file past the points a plot
    *  keeps takes one N at least; a large one is offered the N that keeps
    *  about SUGGESTED_POINTS. */
   function everyField() {
@@ -900,7 +900,7 @@ export function openDataPlotDialog(text, name, target = null, { mode = 'replace'
       : dataRows() > SUGGESTED_POINTS ? `${dataRows()} rows.` : '';
     return [
       el('label', { class: 'data-plot-field', for: 'data-plot-every' }, [
-        el('span', { text: 'Every Nth row' }),
+        el('span', { text: 'One row in N' }),
         el('input', { id: 'data-plot-every', type: 'number', min: String(least), step: '1', value: String(now), onchange: (ev) => setEvery(ev.target.value) }),
       ]),
       ...(hint ? [el('p', { class: 'field-hint data-plot-every-hint' }, [
@@ -1016,7 +1016,7 @@ export function openDataPlotDialog(text, name, target = null, { mode = 'replace'
     const from = together ? `${files()} files` : name;
     logLine(adding ? `added ${fresh} trace${fresh === 1 ? '' : 's'} from ${from} to the plot` : target ? `read ${from} into the plot` : `plotted ${plot.traces.length} trace${plot.traces.length === 1 ? '' : 's'} from ${from}. Drag it to move it. Drag its corners to change its size.`);
     render();
-    // The next file, added to this plot.
+    // The next file. It is added to this plot.
     if (!together && more.length) next = () => openDataPlotDialog(more[0].text, more[0].name, placed.box, { mode: 'add', more: more.slice(1), count, at: at + 1 });
   });
 
@@ -1057,7 +1057,7 @@ let settingsOpen = null;
  * time: another plot's replaces it): a sweep plot's sweep, then the plot
  * editor, Add file… (and a data plot's Replace file…, an analysis plot's
  * Update plot), Cancel, and Apply -- one undo step. The drawing stays in
- * reach while it is open; the window closes when its plot goes (deleted,
+ * reach when it is open; the window closes when its plot goes (deleted,
  * undone, another design), and follows the plot when undo or redo gives
  * it back.
  */
@@ -1078,7 +1078,7 @@ export function openPlotSettings(box) {
   // The edits onto the plot, one undo step; the window closes but with `keepOpen`.
   const apply = ({ keepOpen = false } = {}) => {
     if (sweep?.running()) return;
-    // Changed sweep fields sweep first; Apply follows once it is done.
+    // Changed sweep fields sweep first; Apply follows after it is done.
     if (sweep?.editor.changed()) { sweep.applyAfter(apply); return; }
     const zoom = plotEdit.zoom();
     const layout = plotEdit.layout();
@@ -1196,11 +1196,11 @@ export function openPlotSettings(box) {
 /**
  * A sweep plot's settings (`target()` the plot's box): the sweep's editor
  * (sweep-plot.js) on what the plot ran, its traces in `draft` (the first of them, marked `sweep`)
- * replaced as a sweep runs -- colored as they were, while as many -- and put
+ * replaced as a sweep runs -- colored as they were, if as many -- and put
  * back when one is stopped. Returns `{ editor, running(), fresh(),
  * applyAfter(fn), bind(applyButton), write(circuit), dispose() }`: `fresh()` whether
  * the draft's sweep traces are a new sweep's, `write` puts them on the plot
- * (inside a commit), `applyAfter(fn)` sweeps, then calls `fn` once it is done.
+ * (inside a commit), `applyAfter(fn)` sweeps, then calls `fn` after it is done.
  */
 function sweepSettings(target, draft, plotEdit) {
   const box = target();
@@ -1251,7 +1251,7 @@ function sweepSettings(target, draft, plotEdit) {
     fresh: () => fresh,
     bind(button) {
       applyButton = button;
-      // While a sweep runs, Apply waits for it.
+      // When a sweep runs, Apply waits for it.
       new MutationObserver(() => { button.disabled = sweepEdit.running(); }).observe(sweepEdit.el, { subtree: true, attributes: true, attributeFilter: ['data-running'] });
     },
     /** The dialog closed: a sweep running stops, unheard. */

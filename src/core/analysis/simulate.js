@@ -1,6 +1,6 @@
 /**
  * Time-domain simulation of a signal-flow diagram (the swing analysis): a
- * sine of a given amplitude into one source, every net's peak recorded --
+ * sine of a given amplitude into one source, each net's peak recorded --
  * how far each integrator swings, and where the loop overloads, as the
  * amplitude is swept. Unlike the transfer functions it rounds: a quantizer
  * takes Schreier's levels (`quantize`), full scale N - 1.
@@ -18,7 +18,7 @@
  * end -- share it and it stays bounded), each edge at its delay (excess
  * loop delay included), the sampler reads just before
  * t = nT, and peaks are taken on a few sub-steps a period as well as at
- * every impulse. A multiply junction of two sampled signals (a reference's
+ * each impulse. A multiply junction of two sampled signals (a reference's
  * ripple times the DAC's code, say) is no transfer function, so it is
  * worked out a sample at a time, as a quantizer is, in the order its
  * inputs need it.
@@ -45,7 +45,7 @@ import { analysisFailure } from './shared.js';
 const JUNCTION_INPUTS = ['n', 's', 'w'];
 
 /** Schreier's quantizer (ds_quantize): odd levels for even N, even levels
- *  (with 0) for odd N, limited to +-(N - 1). */
+ *  (with 0) for odd N. The limit is +-(N - 1). */
 export function quantize(y, levels) {
   const v = levels % 2 === 0 ? 2 * Math.floor(0.5 * y) + 1 : 2 * Math.floor(0.5 * (y + 1));
   const limit = levels - 1;
@@ -90,7 +90,7 @@ function matVec(M, x, out) {
 }
 
 /**
- * Prepare a diagram for simulation. `options`: `values` (every coefficient's
+ * Prepare a diagram for simulation. `options`: `values` (each coefficient's
  * number), `sources` (the analysis's source settings: a source set to a
  * constant holds it, the rest are zero), `input` (the source the sine
  * drives), `output` (a signal key for the output tone), `frequency` (f/fs
@@ -100,7 +100,7 @@ function matVec(M, x, out) {
  * `segment` (a whole number of cycles of each tone source in each run of
  * this many samples: the spectrum's segment; the window by default),
  * `warmup`, `subSteps`. Dither is a dither source in the diagram: each
- * draws its own sequence, the same every run.
+ * draws its own sequence, the same each run.
  * Returns `{ ok, fullScale, frequency, decimation?, signals, run }`:
  * `signals` `[{ key, name, domain, role, ticks? }]` (`ticks` a slower
  * signal's period), `run(amplitude)` (dBFS) gives
@@ -266,7 +266,7 @@ export function prepareSimulation(circuit, options = {}) {
         const dac = { component, out: signal.key, n: base.n, A: base.A.map((row, r) => row.map((_, c) => base.A[c][r])), offset: m };
         for (const term of split.terms) {
           const model = realize(term.num, split.den);
-          if (model.D || !base.n) throw new Error(`${component.refdes}: impulses would reach its output. A DAC block needs a pulse, for example (1 - exp(-s*T))/s.`);
+          if (model.D || !base.n) throw new Error(`${component.refdes}: impulses reach its output. A DAC block needs a pulse, for example (1 - exp(-s*T))/s.`);
           terms.push({ dac, input: input.key, delay: term.delay, B: model.C });
         }
         dacs.push(dac);
@@ -421,10 +421,10 @@ export function prepareSimulation(circuit, options = {}) {
     }
     return { ok: true, Md, order };
   };
-  // Every pattern a run meets: one per tick of the rates' common period.
+  // Each pattern a run meets: one per tick of the rates' common period.
   const distinct = [...new Set(period)].sort((a, b) => a - b);
   const cycle = distinct.reduce((l, p) => (l * p) / gcd(l, p), 1);
-  if (cycle > 65536) return failure('unsimulatable', 'the rates repeat only every ' + cycle + ' ticks: too many to simulate');
+  if (cycle > 65536) return failure('unsimulatable', 'the rates repeat only after ' + cycle + ' ticks: too many to simulate');
   const maps = new Map();
   const patternAt = new Array(cycle);
   try {
@@ -441,7 +441,7 @@ export function prepareSimulation(circuit, options = {}) {
     return failure('unsimulatable', err.message);
   }
   const mapAt = (n) => patternAt[n % cycle];
-  // At tick 0 every rate has a sample: every quantizer rounds.
+  // At tick 0 each rate has a sample: each quantizer rounds.
   const rounding = mapAt(0).order.filter((node) => !node.product);
 
   // ----- the continuous dynamics, F, and the period's segments.
@@ -545,10 +545,10 @@ export function prepareSimulation(circuit, options = {}) {
    *  `phase` (radians) where the sine starts; `waves` (signal indices)
    *  those nets' values over the window for the time-domain plot (`waves`, one
    *  `{ index, t, v }` each, t in sample periods from the window's start: a
-   *  sampled net once a sample, a continuous one at the sub-steps too). */
+   *  sampled net one time a sample, a continuous one at the sub-steps too). */
   const run = (amplitudeDb, { record = false, levels = false, phase = 0, waves = [] } = {}) => {
     const traced = waves.filter((i) => i >= 0 && i < signalList.length).map((index) => ({ index, continuous: index < cont.length, ticks: index < cont.length ? 1 : period[index - cont.length], t: [], v: [] }));
-    // A slower net once a sample of its own.
+    // A slower net one time a sample of its own.
     const traceSample = (n) => {
       for (const wave of traced) {
         if (n % wave.ticks) continue;
@@ -596,7 +596,7 @@ export function prepareSimulation(circuit, options = {}) {
     let re = 0;
     let im = 0;
     const total = warmupTicks + windowTicks;
-    // Each dither source its own sequence, the same every run: amplitudes
+    // Each dither source its own sequence, the same each run: amplitudes
     // compare like for like.
     const sourceDither = new Map([...pSource.keys()].filter((key) => sourceValue.get(key).dither).map((key, i) => {
       // A in full scale: rect 1 is +-FS (N - 1 of the largest quantizer).
@@ -604,7 +604,7 @@ export function prepareSimulation(circuit, options = {}) {
       const a = sourceValue.get(key).dither.amplitude * fullScale;
       const draw = seededRandom(0xd17e + 7919 * i);
       // rect and tri continuous; bin a coin (+-A), tern two coins halved (-A, 0, +A);
-      // a tone's sine at its f/fs, made a whole number of cycles in the window.
+      // a tone's sine at its f/fs. The f/fs changes to give a whole number of cycles in the window.
       const coin = () => (draw() < 0.5 ? -1 : 1);
       if (shape === 'sine') {
         // At f/fs 0 it holds its amplitude: a constant (an offset).

@@ -1,5 +1,5 @@
 /**
- * Net beams (Settings → Display → Net beams): while the pointer is over a
+ * Net beams (Settings → Display → Net beams): when the pointer is over a
  * net, or a port, supply, ground, or VCM on it, a beam from the cursor
  * (snapped to the grid, as wires are drawn; a supply, ground, or VCM's own
  * terminal) to each other net its name connects it to
@@ -81,7 +81,7 @@ function beamsSvg(drawn) {
 }
 
 // The same beams in a shader, on a canvas of their own over the drawing;
-// the context is only asked for once there is a beam to draw. Without one
+// the context is only asked for after there is a beam to draw. Without one
 // the SVG layer draws them.
 let gpu = null;
 let gpuTried = false;
@@ -128,7 +128,7 @@ function startGpu() {
   canvasEl.appendChild(canvas);
 }
 
-/** How far the beams have grown since the pointer reached this net. */
+/** How far the beams have grown after the pointer reached this net. */
 function growthNow(drawn) {
   const net = drawn ? editor.hoverTarget?.source : null;
   if (net !== gpu.net) {
@@ -185,7 +185,7 @@ function drawGpu(drawn) {
       pulse: growth.pulse,
     });
     const r = drawn.dot * k;
-    // The landing shows once the beam has got there.
+    // The landing shows after the beam has got there.
     if (growth.reach > 0.95) shapes.box({ rect: { x: at.x - r, y: at.y - r, w: 2 * r, h: 2 * r }, radius: r, fill: color, fillAlpha: 0.45 });
   }
 }

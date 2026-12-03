@@ -3,12 +3,12 @@
  * over it (the tool rail, open windows), that shows the drawing largest.
  * With no window open the drawing stays on the pane's middle line, beside the
  * rail or reaching under it where its ink clears it; with a window open a
- * wide drawing may go under the rail, and goes beside the window. Pure:
+ * wide drawing can go under the rail, and goes beside the window. Pure:
  * rectangles in, rectangle out.
  */
 
 /**
- * The free rectangle of a `paneW`×`paneH` pane, clear of every obstacle
+ * The free rectangle of a `paneW`×`paneH` pane, clear of each obstacle
  * `{ x0, y0, x1, y1 }` (pane pixels), in which a drawing `rangeW`×`rangeH`
  * fits largest with `margin` pixels on each side. Of the rectangles that fit
  * it equally large, the biggest wins. With no free room at all, the pane.
@@ -50,7 +50,7 @@ export function fitArea(paneW, paneH, obstacles, rangeW, rangeH, margin = 0) {
  * Where to fit a drawing in a `paneW`×`paneH` pane: `bounds` is its extent
  * and `rects` its ink, piece by piece, in world units. The drawing is as
  * large as it can be with its extent `margin` pixels inside the pane and no
- * ink within `margin` of an obstacle, so the rail may float over an empty
+ * ink within `margin` of an obstacle, so the rail can float over an empty
  * corner of it; at that size, as near the pane's middle as it can be. Never
  * smaller than the fit in the best free area (`fitArea`), which keeps the
  * whole extent clear and is the answer when nothing larger is.
@@ -102,8 +102,8 @@ export function fitPlacement(paneW, paneH, obstacles, bounds, rects, margin = 0,
     }
     return out;
   };
-  // Every size from the whole pane's down to `floor`, that one too: at its
-  // own size a drawing may still sit nearer the middle than the area.
+  // Each size from the whole pane's down to `floor`, that one too: at its
+  // own size a drawing can still sit nearer the middle than the area.
   const search = (floor, sideways, extra = []) => {
     const scales = [];
     for (let scale = fullScale; scale > floor; scale *= 0.985) scales.push(scale);
@@ -135,7 +135,7 @@ export function fitPlacement(paneW, paneH, obstacles, bounds, rects, margin = 0,
 /**
  * Where along a pane `paneSpan` pixels long to centre a drawing `size`
  * pixels long fitted in the free stretch `lo`..`hi`: the pane's middle, so a
- * drawing under the rail sits where it would with no rail, moved only as far
+ * drawing under the rail sits where it can with no rail, moved only as far
  * as it takes to stay `margin` clear of the stretch's ends.
  */
 export function paneCentre(paneSpan, lo, hi, size, margin = 0) {

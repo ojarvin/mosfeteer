@@ -198,7 +198,7 @@ function monomial(value) {
 }
 
 function monomialTerms(value) {
-  // A factored positive sum, e.g. ro2*(gm1+gm2), can dominate 1 just
+  // A factored positive sum, for example ro2*(gm1+gm2), can dominate 1 just
   // like either summand. Inspect a bounded expansion for comparison only;
   // preserve the useful original factors in the resulting expression.
   function expand(node) {
@@ -229,7 +229,7 @@ function frequencyPowers(value, variable) {
 
 /** Dropping subleading terms inside a difference can annihilate one whole
  * coefficient of `s` — two products that differed only by the dropped terms
- * become equal and cancel. The reduced expression would then claim a pole or
+ * become equal and cancel. The reduced expression can then claim a pole or
  * zero at the origin the circuit does not have, so a reduction that loses a
  * power of `s` is not a valid approximation of this expression. */
 function retainsFrequencyPowers(before, after, variable) {
@@ -239,7 +239,7 @@ function retainsFrequencyPowers(before, after, variable) {
   return [...original].every((power) => reduced.has(power));
 }
 
-/** The devices whose `g_m r_o` the current selection licenses, and every
+/** The devices whose `g_m r_o` the current selection licenses, and each
  * product of one device's `g_m` with another's `r_o` that follows from it. */
 function intrinsicPairs(records, global, options) {
   const selectedDevices = records.filter((device) => device.intrinsicProduct
@@ -248,7 +248,7 @@ function intrinsicPairs(records, global, options) {
     && !booleanOption(device, global, ['roInfinity', 'ignoreChannelLengthModulation', 'go0']))
     .map((device) => ({ device: device.id, gm: deviceParameter(device, 'gm', ['gmSymbol', 'gm']), ro: deviceParameter(device, 'ro', ['roSymbol', 'ro']) }));
   // The textbook gm*ro assumption covers interactions between the selected
-  // devices as well (e.g. a cascode's gm2*ro1). External resistances are not
+  // devices as well (for example a cascode's gm2*ro1). External resistances are not
   // output-resistance symbols, so gm*RS and gm*RD remain independent.
   return selectedDevices.flatMap((transistor) => selectedDevices.map((load) => ({
     device: transistor.device, gm: transistor.gm, ro: load.ro,
@@ -257,7 +257,7 @@ function intrinsicPairs(records, global, options) {
 
 /**
  * Whether `large` exceeds `small` by a product of those pairs -- the one test
- * behind every `g_m r_o >> 1` simplification. It drops a subleading term from
+ * behind each `g_m r_o >> 1` simplification. It drops a subleading term from
  * a sum here, and in `topology.js` it drops the branch of a parallel
  * combination that the smallest branch swamps.
  */
@@ -354,7 +354,7 @@ function intrinsicScales(options, records, global) {
 
 /**
  * `r_o -> infinity` (ignore channel-length modulation) is the same
- * leading-term limit as the intrinsic-gain reduction above, scoped to just
+ * leading-term limit as the intrinsic-gain reduction above. Its scope is only
  * the flagged devices' own `r_o` symbol: declaring it the sole growing
  * quantity and keeping only the dominant additive term wherever it appears.
  */

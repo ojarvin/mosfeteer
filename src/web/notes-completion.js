@@ -2,8 +2,8 @@
  * Completion in the notes' source (notes-window.js): after `[[` the
  * workspace's designs and the figures, after `![[` and `[[#` the figures,
  * after `@` the design's parts and nets (`noteCompletion`, core/notes.js),
- * listed at the caret; the list scrolls. Up/Down choose, Enter or Tab puts
- * the choice in, Esc closes the list; typing on narrows it. While a figure
+ * listed at the text cursor; the list scrolls. Up/Down choose, Enter or Tab puts
+ * the choice in, Esc closes the list; typing on narrows it. When a figure
  * is being completed, the next click on the drawing puts in the figure it
  * lands on (`figureAt`).
  */
@@ -11,8 +11,8 @@
 import { noteCompletion } from '../core/notes.js';
 import { element as el } from './dom.js';
 
-/** Where the caret of `field` is, in pixels from the field's top-left
- *  (scrolling included): a hidden copy of the text up to the caret. */
+/** Where the text cursor of `field` is, in pixels from the field's top-left
+ *  (scrolling included): a hidden copy of the text up to the text cursor. */
 export function caretPoint(field, index) {
   const style = getComputedStyle(field);
   const mirror = el('div');
@@ -57,7 +57,7 @@ export function attachNoteCompletion(field, names, { canvas = null, figureAt = n
         el('span', { class: 'notes-suggestion-name', text: item.name }),
         el('span', { class: 'notes-suggestion-detail', text: item.detail }),
       ]);
-      // A press would leave the field and close the list first.
+      // A press can leave the field and close the list first.
       row.addEventListener('pointerdown', (ev) => ev.preventDefault());
       row.addEventListener('click', () => accept(index));
       return row;
@@ -67,7 +67,7 @@ export function attachNoteCompletion(field, names, { canvas = null, figureAt = n
     list.style.left = `${Math.max(0, Math.min(field.offsetLeft + at.x, field.offsetLeft + field.clientWidth - list.offsetWidth))}px`;
     const top = field.offsetTop + Math.min(at.y, field.clientHeight);
     list.style.top = `${top}px`;
-    // As tall as the room under the caret, six rows at the least; it scrolls.
+    // As tall as the room under the text cursor, six rows at the least; it scrolls.
     list.style.maxHeight = `min(16rem, ${Math.max(120, field.offsetTop + field.clientHeight - top)}px)`;
     list.children[active]?.scrollIntoView({ block: 'nearest' });
     field.setAttribute('aria-expanded', 'true');
@@ -124,7 +124,7 @@ export function attachNoteCompletion(field, names, { canvas = null, figureAt = n
     if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(ev.key)) update();
   });
   field.addEventListener('scroll', () => { if (found) show(); });
-  // The completion open now, as a click on the drawing would finish it.
+  // The completion open now, as a click on the drawing can finish it.
   const pending = () => (found && picksFigure(found.kind)
     ? { start: found.start, end: found.end, value: field.value, embed: field.value.startsWith('![[', found.start) }
     : null);

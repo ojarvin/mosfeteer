@@ -4,7 +4,7 @@ import { isShapeKind } from './model.js';
 // Copied objects travel between editors (tabs, windows, other workspaces) as
 // tagged JSON text on the system clipboard. The editor's in-memory copy buffer
 // is the payload itself; this module only frames and checks it. Anything read
-// back is untrusted: another app, an older editor, or a hand-edited paste may
+// back is untrusted: another app, an older editor, or a hand-edited paste can
 // have put it there, so a payload that is not wholly well-formed is refused
 // before any of it reaches the model.
 
@@ -30,7 +30,7 @@ export function decodeObjectClipboard(text) {
     throw new Error(`copied objects are from a different Mosfeteer version (format ${data.version})`);
   }
   const problem = bufferProblem(data);
-  if (problem) throw new Error(`copied objects could not be read: ${problem}`);
+  if (problem) throw new Error(`copied objects cannot be read: ${problem}`);
   const { format, version, ...buffer } = data;
   return buffer;
 }

@@ -1,7 +1,7 @@
 /**
  * Loop gain of a circuit as a return ratio (Bode, Rosenstark): break the
  * loop at its active element -- an opamp, or a transistor's g_m -- by
- * driving the element's output from a unit test source, every independent
+ * driving the element's output from a unit test source, each independent
  * source at zero (the input shorted), and read what returns to the
  * element's control:
  *
@@ -16,7 +16,7 @@
  * Or the loop is broken where the drawing says (`resolveLoopBreak`): at a
  * terminal lifted off its net, at a net whose inputs are lifted off it, or
  * between two nets when the loop is not drawn closed. Then a test voltage
- * drives the lifted side (the drive net), every input at zero, and T =
+ * drives the lifted side (the drive net), each input at zero, and T =
  * -v(return)/v(drive).
  */
 
@@ -55,7 +55,7 @@ export function returnRatio(pipeline, element, ops) {
     return { ok: false, code: 'loop-solve', error: `the loop broken at ${element} does not solve: ${error.message}` };
   }
   if (!solution.ok) {
-    // A node left with no conduction once the element's own branch is gone.
+    // A node left with no conduction after the element's own branch is gone.
     if (/singular|pivot/i.test(solution.error || '')) {
       return { ok: false, code: 'loop-floating', error: `breaking the loop at ${element} leaves a node with no path to AC ground, because ${element} was its only path. Break the loop at a different device, or keep r_o finite.` };
     }
@@ -140,7 +140,7 @@ function drawsNoCurrent(component, terminal, parasitics) {
   return AMPLIFIER_TYPES.has(component.type) && (terminal === 'ip' || terminal === 'im');
 }
 
-/** The physical nets `name` is: by id, or every net of that name (a
+/** The physical nets `name` is: by id, or each net of that name (a
  *  virtual connection is one node). */
 function netsNamed(circuit, name) {
   const byId = circuit.nets.get(name);
@@ -149,7 +149,7 @@ function netsNamed(circuit, name) {
   return key ? [...circuit.nets.values()].filter((net) => canonicalNetName(net.name) === key) : [];
 }
 
-/** The parts on the design's output net (and every net of its name): the
+/** The parts on the design's output net (and each net of its name): the
  *  loads the Bode sketch's values make ten units. A broken loop is solved
  *  to its return net, but its loads are still the design's. */
 export function outputParts(circuit, output) {
@@ -165,7 +165,7 @@ export const LOOP_BREAK_HINT = 'an opamp (U1), a terminal (M2.g), the net that c
  * - an opamp: `{ ok, kind: 'element', element }` (returnRatio);
  * - a terminal: lifted off its net onto a drive net of its own; the net
  *   it was on is the return;
- * - a net: the inputs it feeds (MOS gates, amplifier inputs; every net of
+ * - a net: the inputs it feeds (MOS gates, amplifier inputs; each net of
  *   its name) lifted onto the drive net; it is the return;
  * - two nets, `return to drive` (the loop not drawn): as they are.
  *
@@ -183,7 +183,7 @@ export function resolveLoopBreak(circuit, text, { parasitics = false } = {}) {
     const [ret, drive] = [pair[1], pair[2]].map((name) => netsNamed(circuit, name.trim()));
     if (!ret.length) return fail(`no net named ${pair[1].trim()}`);
     if (!drive.length) return fail(`no net named ${pair[2].trim()}`);
-    if (ret.some((net) => drive.includes(net))) return fail(`${pair[1].trim()} and ${pair[2].trim()} are one net: name the net once to break the loop there`);
+    if (ret.some((net) => drive.includes(net))) return fail(`${pair[1].trim()} and ${pair[2].trim()} are one net: name the net one time to break the loop there`);
     const loading = [];
     for (const net of drive) {
       for (const t of net.terminals) {
@@ -194,7 +194,7 @@ export function resolveLoopBreak(circuit, text, { parasitics = false } = {}) {
       }
     }
     // Nothing else drives it (gates and amplifier inputs only): the loop's
-    // open input, held at AC ground in the open-loop analysis.
+    // open input. The open-loop analysis holds it at AC ground.
     return { ok: true, kind: 'break', circuit, drive: drive[0].id, ret: ret[0].id, label, loading, openInput: loading.length ? null : pair[2].trim() };
   }
   const component = circuit.components.get(label);
@@ -206,7 +206,7 @@ export function resolveLoopBreak(circuit, text, { parasitics = false } = {}) {
     if (!terminalPart.def?.terminals?.some((t) => t.name === dot[2])) return fail(`${dot[1]} has no terminal ${dot[2]}`);
     const net = circuit.netOfTerminal({ comp: dot[1], term: dot[2] });
     if (!net) return fail(`${label} is not connected`);
-    // Its net and every net of the same name: one node.
+    // Its net and each net of the same name: one node.
     const group = net.name ? netsNamed(circuit, net.name) : [net];
     return lift(circuit, group, [{ comp: dot[1], term: dot[2] }], label, parasitics);
   }

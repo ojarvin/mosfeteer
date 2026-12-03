@@ -1,5 +1,5 @@
 /**
- * A loose design hierarchy in the editor (docs/hierarchy.md). A part may link
+ * A loose design hierarchy in the editor (docs/hierarchy.md). A part can link
  * to another design of the workspace (ComponentInstance#link) to show what
  * it is -- an amplifier's transistors inside a system drawing. It carries no
  * connectivity. The linked design can be:
@@ -49,17 +49,17 @@ const angles = new Map(); // refdes -> the angle its bubble last took
 const spots = new Map(); // refdes -> { dx, dy }: a dragged bubble's corner from its part's center
 let layerEl = null;
 const nodes = new Map(); // design name -> its drawn bubble
-const pictures = new Map(); // path -> { revision, box, href }: drawn once per revision
+const pictures = new Map(); // path -> { revision, box, href }: drawn one time for each revision
 
 // The way back up: [{ path, name, view, refdes, childPath }], outermost first.
 let trail = [];
-// While a dive or climb opens its document, the trail is not yet updated for
-// it; checking it then would take the move for leaving the hierarchy.
+// When a dive or climb opens its document, the trail is not yet updated for
+// it; checking it then can take the move for leaving the hierarchy.
 let navigating = false;
 
 // ----- finding a linked design -----------------------------------------------------
 
-/** Every design the editor knows of: the workspace's, then recent ones,
+/** Each design the editor knows of: the workspace's, then recent ones,
  *  then the bundled examples the open design names that the workspace has
  *  none of (example-designs.js). */
 function knownDesigns(state = editor.workspaceState || {}) {
@@ -75,7 +75,7 @@ function linkedDocument(name, state = editor.workspaceState || {}) {
   return matches.find((doc) => doc.dir && doc.dir === editor.currentDocumentDir) || matches[0] || null;
 }
 
-/** Designs a part may link to: every known one but the open document. */
+/** Designs a part can link to: each known one but the open document. */
 function linkableDesigns() {
   const seen = new Set();
   return knownDesigns()
@@ -120,7 +120,7 @@ async function loadBubble(refdes, name) {
       ? { name, path: doc.path, status: 'ready', svg: picture.svg, box: picture.box, href: picture.href }
       : { name, status: 'error', message: `“${name}” is empty` });
   } catch (err) {
-    settle({ name, status: 'error', message: `“${name}” could not be read: ${err.message}` });
+    settle({ name, status: 'error', message: `“${name}” cannot be read: ${err.message}` });
   }
 }
 
@@ -185,7 +185,7 @@ function linkTargets() {
   return bubble ? bubble.ids.map((refdes) => editor.circuit.components.get(refdes)).filter(Boolean) : [];
 }
 
-/** Shift+O: show every linked part's design, or hide them all when they
+/** Shift+O: show each linked part's design, or hide them all when they
  *  all show. */
 export function toggleAllLinkBubbles() {
   const linked = [...editor.circuit.components.values()].filter((c) => c.link);
@@ -244,7 +244,7 @@ function refitAfterClosing(before) {
 }
 
 /** The parts whose bubble is at a world point: { refdes, refdeses } (the
- *  first, and every part sharing it) or null. */
+ *  first, and each part sharing it) or null. */
 export function linkBubbleAt(point) {
   const hit = bubbleAt(currentLayout(), point);
   return hit ? { refdes: hit.id, refdeses: hit.ids } : null;
@@ -254,7 +254,7 @@ export function linkBubbleAt(point) {
 const layoutEntry = (refdes) => currentLayout().find((entry) => entry.ids.includes(refdes));
 
 /** Layout requests for `entries` ([refdes, bubble]) of `circuit`: one per
- *  design, shared by the parts linked to it. A dragged spot is kept from
+ *  design. The parts linked to it share it. A dragged spot is kept from
  *  the part it was dragged beside, which then goes first. */
 function bubbleRequests(circuit, entries, size = (bubble) => bubble.box) {
   const groups = new Map();
@@ -296,7 +296,7 @@ export function linkBubbleExtras(drawing = editor.circuit) {
 
 /** Drag a bubble: its frame's top-left corner goes to `at` (a world point),
  *  and stays there beside its part until put back. `remember` saves the
- *  spot, once the drag ends. */
+ *  spot, after the drag ends. */
 export function moveLinkBubble(refdes, at, { remember = true } = {}) {
   const component = editor.circuit.components.get(refdes);
   if (!component || !bubbles.has(refdes)) return;
@@ -312,7 +312,7 @@ export function linkBubbleFrame(refdes) {
   return layoutEntry(refdes)?.frame || null;
 }
 
-/** Put a dragged bubble back where the layout would place it. */
+/** Put a dragged bubble back where the layout can place it. */
 function resetLinkBubble(refdes) {
   const ids = layoutEntry(refdes)?.ids || [refdes];
   if (!ids.map((id) => spots.delete(id)).some(Boolean)) return;
@@ -335,7 +335,7 @@ function revealBubbles() {
 
 // ----- laying them out -----------------------------------------------------------------
 
-/** What a connector should keep clear of: parts, labels, and wires. */
+/** What a connector must keep clear of: parts, labels, and wires. */
 function obstacles(circuit) {
   const rects = [];
   for (const component of circuit.components.values()) if (component.type !== 'solder') rects.push(component.bboxWorld());
@@ -348,7 +348,7 @@ function obstacles(circuit) {
 }
 
 /** The bubbles with a picture (or a broken link) to show, laid out; kept
- *  while neither the drawing nor the bubbles change. */
+ *  when neither the drawing nor the bubbles change. */
 function currentLayout() {
   followDocument();
   const circuit = editor.circuit;
@@ -390,7 +390,7 @@ function setAttrs(el, attrs) {
 
 /** Put the bubble layer into a freshly built canvas drawing, under `before`
  *  (the per-frame overlay). The layer and its pictures are kept across
- *  rebuilds, so a picture is decoded once and never flickers. */
+ *  rebuilds, so a picture is decoded after and never flickers. */
 export function mountLinkBubbles(svgRoot, before) {
   if (!layerEl) layerEl = svgEl('g', { class: 'link-bubbles' });
   svgRoot.insertBefore(layerEl, before || null);
@@ -400,8 +400,8 @@ export function mountLinkBubbles(svgRoot, before) {
 const messageText = (bubble) => `${bubble.message} · right-click to link another`;
 
 
-/** Bring the drawn bubbles up to date: called on every render. A bubble
- *  appears only once its picture is ready, growing out of its part; a
+/** Bring the drawn bubbles up to date: called on each render. A bubble
+ *  appears only one time its picture is ready, growing out of its part; a
  *  closed one shrinks back into it. */
 export function syncLinkBubbles() {
   checkTrail();
@@ -435,7 +435,7 @@ export function syncLinkBubbles() {
       group.append(node.connector, node.frame, node.dots, node.caption, node.image, node.message);
       nodes.set(key, node);
       if (!reducedMotion()) {
-        // Grow out of the part. The class goes once it has played, so the
+        // Grow out of the part. The class goes after it has played, so the
         // canvas redrawing under it never plays it again.
         group.style.transformOrigin = `${from.x}px ${from.y}px`;
         group.classList.add('entering');
@@ -486,7 +486,7 @@ export function syncLinkBubbles() {
 
 // ----- entering and leaving ------------------------------------------------------------
 
-/** The trail is only good while the documents it passed through are the
+/** The trail is only good when the documents it passed through are the
  *  ones open: opening another design any other way leaves the hierarchy. */
 function checkTrail() {
   if (navigating) return;
@@ -593,7 +593,7 @@ export async function enterLinkedDesign(component = linkTargets()[0]) {
   // where it was seen.
   const bubble = layoutEntry(component.refdes);
   const pane = paneRect();
-  // The file is read while the view zooms in, and let in once it lands.
+  // The file is read when the view zooms in, and let in after it lands.
   let gate = null;
   if (bubble && bubbles.get(component.refdes)?.status === 'ready' && pane && !reducedMotion()) {
     animateViewTo(viewFitting(bubble.image, pane.width, pane.height, 0.05), 140);
@@ -609,7 +609,7 @@ export async function enterLinkedDesign(component = linkTargets()[0]) {
   }
   trail = [...trail, entry];
   renderTrail();
-  logLine(`This is ${doc.name}, linked from ${entry.name} · ${component.refdes}. Press Alt+↑ to go back.`);
+  logLine(`This is ${doc.name}. The link to it is ${entry.name} · ${component.refdes}. Press Alt+↑ to go back.`);
   return true;
 }
 
@@ -640,7 +640,7 @@ export async function leaveLinkedDesign(levels = 1) {
     pictures.set(childPath, { ...picture, revision: null });
     followDocument();
     // The child shrinks back into a bubble as the view pulls out; a bubble
-    // that was closed when the child was opened closes again once it lands.
+    // that was closed when the child was opened closes again after it lands.
     bubbles.set(target.refdes, { name: component.link, path: childPath, status: 'ready', svg: picture.svg, box: picture.box, href: picture.href });
     if (target.peeking) rememberOpen();
     const bubble = layoutEntry(target.refdes);
@@ -826,13 +826,13 @@ export function openDesignBrokenLinks() {
   const designs = knownDesigns().filter((doc) => !doc.missing && doc.path !== editor.currentDocumentPath)
     .map((doc) => ({ id: doc.path, name: doc.name, names: doc.names || [] }));
   const parts = [...editor.circuit.components.values()].filter((c) => c.link).map((c) => ({ id: c.refdes, link: c.link }));
-  // The open design under its own name, so a part may still link to it.
+  // The open design under its own name, so a part can still link to it.
   const self = editor.currentCircuitName ? [{ id: editor.currentDocumentPath || open, name: editor.currentCircuitName }] : [];
   const noteLinks = noteDesignLinks(editor.circuit.notes);
   return brokenLinks([...designs, ...self, { id: open, name: open, parts, noteLinks }]).filter((broken) => broken.design === open);
 }
 
-/** Every design of the workspace (and recent ones), each name once. */
+/** Each design of the workspace (and recent ones), each name after. */
 export function workspaceDesigns() {
   const seen = new Set();
   return knownDesigns()
@@ -844,7 +844,7 @@ export function workspaceDesigns() {
 export function openLinkBubbleMenu(refdes, x, y) {
   const component = editor.circuit.components.get(refdes);
   if (!component) return;
-  // A shared bubble is every part linked to its design.
+  // A shared bubble is each part linked to its design.
   const ids = layoutEntry(refdes)?.ids || [refdes];
   const parts = ids.map((id) => editor.circuit.components.get(id)).filter(Boolean);
   const menu = openMenuAt(x, y, `${component.link} · linked from ${ids.join(', ')}`);

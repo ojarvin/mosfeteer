@@ -1,7 +1,7 @@
 /**
  * A design's export SVG as the Atlas desk draws it on the GPU: its ink
  * (strokes and fills) as shapes the desk's shaders draw at any scale, and
- * its text (text, math, and pictures) as an SVG of its own, drawn to images.
+ * its text (text, math, and pictures) as an SVG of its own. The SVG is drawn to images.
  *
  * Pure: no DOM. The export SVG is the renderer's own regular output (no CSS,
  * no clipping, no gradients), so a small reader of its elements suffices.
@@ -163,7 +163,7 @@ export function flattenPath(d, tolerance = TOLERANCE) {
   let i = 0;
   const number = () => Number(tokens[i++]);
   const flag = () => {
-    // Arc flags may be written without separators ("a5 5 0 105 5").
+    // Arc flags can be written without separators ("a5 5 0 105 5").
     const token = tokens[i];
     if (token.length > 1 && /^[01]/.test(token)) {
       tokens[i] = token.slice(1);
@@ -460,7 +460,7 @@ const CAPS = { butt: BUTT, square: SQUARE, round: ROUND };
 /**
  * One path's straight runs that lie along one horizontal or vertical line
  * and touch or overlap (a wire and the pin lead it runs into, both with
- * square ends) as one run: a path's strokes cover a pixel once, as the
+ * square ends) as one run: a path's strokes cover a pixel after, as the
  * browser draws them, never twice where they overlap (which shows wherever
  * they are drawn faint, thinner than a pixel). A square end is that much
  * more length; a cut (JOINT) or round end stays as it is.
@@ -550,8 +550,8 @@ export function svgInk(svg, tags = createTags()) {
   // The text drawing: everything but the ink, as written.
   const kept = [];
   let keptFrom = 0;
-  let removing = null; // { depth } while inside an ink element being left out
-  let opaque = null; // { name, depth } while inside text-like content
+  let removing = null; // { depth } when inside an ink element being left out
+  let opaque = null; // { name, depth } when inside text-like content
   let hasText = false;
   /** The nets' own straight runs, by line (as mergeRuns keys them): [lo, hi, tag]. */
   const netRuns = new Map();

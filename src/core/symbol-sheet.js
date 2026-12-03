@@ -1,5 +1,5 @@
 /**
- * The symbol reference sheet: every placeable symbol, drawn from the live
+ * The symbol reference sheet: each placeable symbol. The sheet draws it from the live
  * registry, one row per category (longer categories wrap). It is built on
  * demand, never saved, so it can never go stale; the editor shows it from
  * Settings (and `:symbols`), and `GET /api/symbols.svg` serves it for
@@ -52,7 +52,7 @@ export function symbolSheet(categories = symbolCategories()) {
   const circuit = new Circuit();
   const rows = symbolSheetRows(categories);
   const boxes = (types) => types.map((type) => getSymbol(type).bbox);
-  // Every column is as wide as the widest symbol anywhere, so the columns
+  // Each column is as wide as the widest symbol anywhere, so the columns
   // line up down the whole sheet.
   const pitch = snapUp(Math.max(...rows.flatMap((row) => boxes(row.types).map((box) => box.w))) + COLUMN_GAP);
   const left = Math.min(...rows.flatMap((row) => boxes(row.types).map((box) => box.x)));

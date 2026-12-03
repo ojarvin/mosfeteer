@@ -237,7 +237,7 @@ const banner = () => document.getElementById('boot-banner');
 window.addEventListener('error', (ev) => {
   const b = banner();
   if (b) {
-    b.textContent = `The app could not start: ${ev.message || 'unknown error'}. Use the browser-only release, or start the local server.`;
+    b.textContent = `The app cannot start: ${ev.message || 'unknown error'}. Use the browser-only release, or start the local server.`;
     b.classList.add('error');
   }
 });
@@ -258,7 +258,7 @@ let latestSmallSignalModel = null;
 
 let analysisPick = null;
 // Windows that show something of the design (window-state.js) follow it:
-// each is told once another document (or another version of it) is shown.
+// each is told after another document (or another version of it) is shown.
 // A load counts (applyJson with `document: true`); undo, redo, and the
 // working copies a drag makes do not.
 const documentShownHandlers = [];
@@ -272,7 +272,7 @@ installLogicUi();
 installLogicSynthesisUi();
 
 installIcons();
-// The first-drawing tutorial while it runs: { startedAt, skipped, cheered, finishedAt }.
+// The first-drawing tutorial when it runs: { startedAt, skipped, cheered, finishedAt }.
 let tutorial = null;
 installOnboarding();
 // ----- editor state ----------------------------------------------
@@ -288,7 +288,7 @@ let annotationPoints = [];
 let moveMode = null; // null | 'connected' | 'detached' (armed one-shot move)
 let copyMode = false; // armed one-shot copy placement
 let deleteMode = false; // persistent one-shot delete tool
-let alignTool = null; // Align to: { source, hover } while the tool is active
+let alignTool = null; // Align to: { source, hover } when the tool is active
 let movePending = false;
 let copyPending = false;
 let routeMode = 'orthogonal'; // 'orthogonal' | 'diagonal'; applies when w starts
@@ -297,18 +297,18 @@ let lastCheckReport = null;
 let diagnosticSelection = { components: new Set(), nets: new Set(), labels: new Set() };
 
 installDesignCheckUi();
-// Symmetric placement. While Alt is held with a component ghost armed, its
+// Symmetric placement. When Alt is held with a component ghost armed, its
 // origin becomes a mirror axis and a second, mirrored ghost follows on the
 // far side of it, so a differential pair or any other mirrored structure is
 // placed in one gesture. Releasing Alt drops the twin; nothing about the
-// primary ghost changes while it is held.
+// primary ghost changes when it is held.
 let symmetry = null; // { pin:{x,y}, operation:'mirrorX'|'mirrorY'|null, settled }
 // An axis a pair was actually placed about is an axis of the drawing, so it
 // outlives the Alt press and is resumed by the next one. Dropping the ghost
 // forgets it. Without this, stepping off Ctrl for one transform -- the only
-// way to reach the vertical mirror while Alt is the hold key -- would lose
+// way to reach the vertical mirror when Alt is the hold key -- can lose
 // the axis the structure is being built about.
-let symmetryMemory = null; // { pin, operation } while the same ghost is armed
+let symmetryMemory = null; // { pin, operation } when the same ghost is armed
 let pendingPlace = null; // insert-mode ghost: { kind:'component', type, rotation, mirrorX, mirrorY } | { kind:'label' }
 let selected = null; // primary refdes
 let multi = new Set(); // all selected component refdes (always includes selected)
@@ -321,7 +321,7 @@ let componentRangeAnchor = null; // last component row used as a range anchor
 let netRangeAnchor = null; // last net row used as a range anchor
 let selectedNetSolders = new Set(); // solder components selected through net selection
 let selectedWire = null; // primary {netId, branch, segment} of the selected wire segment(s)
-let selectedWires = new Set(); // every selected wire segment, as "netId:branch:segment" keys (always includes selectedWire)
+let selectedWires = new Set(); // each selected wire segment, as "netId:branch:segment" keys (always includes selectedWire)
 let layoutPreviewRects = [];
 // The guides the last canvas paint drew, so the status line can name in words
 // what the dimension lines measure. Set by renderCanvas, read by renderStatus.
@@ -332,7 +332,7 @@ let activeSymmetryCells = null;
 let cursor = { x: 0, y: 0 };
 let cursorInCanvas = false;
 // Whether the cursor has been put anywhere yet (by the pointer or a key): till
-// then its ring would stand at the origin, where nothing put it.
+// then its ring can stand at the origin, where nothing put it.
 let cursorPlaced = false;
 // The grid, guides, and crosshair are kept between visits, as the other
 // Settings are (toolbar-ui.js setGrid and the rest write them).
@@ -395,7 +395,7 @@ let syncInFlight = null;
 let syncGeneration = 0;
 // An explicitly created/dropped unsaved document is a user-owned editing
 // session. Do not let the server's CLI active-document mirror replace it;
-// resume active syncing once it is saved or another document is opened.
+// resume active syncing after it is saved or another document is opened.
 let activeSyncSuspended = false;
 let saveInFlight = false;
 let draftTimer = null;
@@ -420,17 +420,17 @@ let overlayEl = null;
 let labelMetricsRenderPending = false;
 // Cross-net collinear wire overlaps (B4): highlighted spans + status warning.
 let netWarnings = []; // [{ key, otherKey, x0, y0, x1, y1 }]
-let wiresDirty = true; // set when wire geometry may have changed; recomputes netWarnings
+let wiresDirty = true; // set when wire geometry can have changed; recomputes netWarnings
 // Beats (see core/beats.js and the beats section below). The beat on screen
 // is editor state, never saved: the document holds only the beats.
 let activeBeatId = null;
 let beatStripOpen = false; // closed at start; Shift+B, More → Beats, or picking a beat opens it
 let beatViewCache = null; // { circuit, key, view }
-let beatViewsCache = null; // every beat, for the strip's visibility dots
+let beatViewsCache = null; // each beat, for the strip's visibility dots
 let beatKnown = { circuit: null, objects: new WeakSet(), ids: new Set() };
 let beatStripKey = '';
 // Beats picked in the strip (ids), for Delete; the anchor for Shift-ranges.
-// Delete acts on them while the strip was the last thing clicked.
+// Delete acts on them when the strip was the last thing clicked.
 let selectedBeatIds = new Set();
 let beatAnchorId = null;
 let beatStripActive = false;
@@ -442,7 +442,7 @@ let presenter = null; // { index, blank, fullscreen }
  * by alternate (Virtuoso-style) control surfaces without duplicating mode
  * precedence rules.
  */
-/** Nets Ctrl+A selects: every net with drawn wire, and every net that joins
+/** Nets Ctrl+A selects: each net with drawn wire, and each net that joins
  * pins directly (touching terminals have a connection but no wire length). */
 export function deriveInteractionState({ mode = 'normal', labelMode = null, wire = null, moveMode = null, copyMode = false, deleteMode = false, alignMode = false, movePending = false, copyPending = false, routeMode = 'orthogonal' } = {}) {
   if (wire) return {
@@ -517,7 +517,7 @@ function drawingOf(text) {
   return JSON.stringify(data);
 }
 
-/** A settings adjustment may start: remember the document as it is. */
+/** A settings adjustment can start: remember the document as it is. */
 export function beginSettingsEdit() {
   if (!settingsBefore) settingsBefore = snapshot();
 }
@@ -538,7 +538,7 @@ function settingsOnly(a, b) {
   return a !== b && drawingOf(a) === drawingOf(b);
 }
 
-/** Whether `revision` still describes the drawing: no edit since it but
+/** Whether `revision` still describes the drawing: no edit after it but
  *  settings changes. */
 export function revisionCurrent(revision) {
   if (revision === null || revision === undefined) return false;
@@ -617,7 +617,7 @@ export function cancelPreviewTransaction() {
   circuit = tx.baseCircuit;
   // Preview diagnostics are computed against the clone. Recompute them for
   // the restored document even when the committed document was previously
-  // clean, otherwise a canceled drag could leave stale overlap warnings.
+  // clean, otherwise a canceled drag can leave stale overlap warnings.
   wiresDirty = true;
   previewTransaction = null;
   previewRevision += 1;
@@ -639,7 +639,7 @@ function rememberHistory(state, trim = true) {
  */
 // A pending "which net name survives" question (see askNetNameChoice).
 let pendingNetNameChoice = null;
-/** Set while scripted commands run, so an agent or CLI edit never waits on a
+/** Set when scripted commands run, so an agent or CLI edit never waits on a
  * menu; their merges keep the model's name and report the conflict in Check. */
 let suppressNetNameChoice = false;
 
@@ -662,12 +662,12 @@ export function recordHistoryEntry(startSnapshot, trim = true, feedback = 'now')
 
 let pendingFeedbackSnapshot = null;
 // ----- a pan slides what is painted ------------------------------------------------
-// While the view pans, the drawing is painted a margin beyond the pane
+// When the view pans, the drawing is painted a margin beyond the pane
 // (canvas-view.js PAN_MARGIN) and only slid as the pointer moves: no part of
 // it painted again until the view nears the margin's edge, or zooms. Then it
 // is painted round the view again, and the pan's end paints it as usual.
 
-/** The view the drawing was last painted round, while a pan slides it. */
+/** The view the drawing was last painted round, when a pan slides it. */
 let paintedPan = null;
 
 function beginPaintedPan() {
@@ -716,8 +716,8 @@ function endPaintedPan() {
 }
 
 export function scheduleInteractionRender() {
-  // Routing the draft is the costly part of a wire-mode repaint; do it once
-  // per painted frame rather than once per input event.
+  // Routing the draft is the costly part of a wire-mode repaint; do it after
+  // per painted frame rather than one time per input event.
   wirePreviewStale = true;
   if (renderFrame !== null) return;
   renderFrame = requestAnimationFrame(() => { renderFrame = null; render(); });
@@ -760,11 +760,11 @@ export function applyJson(blob, { document: replacesDocument = false } = {}) {
   }
   if (replacesDocument) documentGeneration += 1;
   // Labels whose text is unchanged keep their measured size, instead of
-  // every label being measured again (a forced layout each).
+  // each label being measured again (a forced layout each).
   circuit.adoptTextMetrics(previous);
   // Loads, undo, and redo bring objects back; none of them is newly drawn.
   rememberBeatObjects();
-  markModelChanged(); // wire geometry may have changed under any wholesale load
+  markModelChanged(); // wire geometry can have changed under any wholesale load
   // A wholesale replacement has no compatible editor selection.
   selected = null;
   multi.clear();
@@ -911,12 +911,12 @@ function busAtom(groups, net) {
 }
 
 /** The nets that go with `net` when it is hovered or picked: its group, and
- *  for a bus, a bit, or a name a bus lists every net it reaches by name -- a
+ *  for a bus, a bit, or a name a bus lists each net it reaches by name -- a
  *  bus all its bits and names, a bit or name the bus (not the others). */
 export function namedGroupNets(net) {
   if (!net?.id) return referenceGroupNets(net);
   let groups = netGroupIndex();
-  // A net made since the index was built (within one revision) rebuilds it.
+  // A net made after the index was built (within one revision) rebuilds it.
   if (!groups.keyOf.has(net)) {
     netGroupCache = null;
     groups = netGroupIndex();
@@ -926,8 +926,8 @@ export function namedGroupNets(net) {
   return [...circuit.nets.values()].filter((candidate) => members.includes(candidate) || netNamesConnect(candidate.name, net.name));
 }
 
-// Every net's group, built once per model (or preview) revision: the net
-// list asks for each net's group, and keying every net for every row was
+// Each net's group, built one time per model (or preview) revision: the net
+// list asks for each net's group, and keying each net for each row was
 // quadratic in the nets (and a label scan per key on top). The buses join
 // what they reach (by member name, `net:D<1>`, and by base, `base:D`).
 let netGroupCache = null;
@@ -1106,7 +1106,7 @@ export function setLabelSelection(ids, primary = ids[0], preserveMixed = false) 
     : null;
 }
 
-/** The picked vertices, while their lines and arrows are the whole
+/** The picked vertices, when their lines and arrows are the whole
  *  selection: [{ label, indices }] with indices in path order, or null. */
 function vertexSelection() {
   if (!selectedVertices || multi.size || selectedNets.size || selectedWires.size) return null;
@@ -1132,7 +1132,7 @@ function setVertexSelection(picks) {
 }
 
 /** Pick vertex `index` of `label` alone, or toggle it into the picks, which
- *  may span several lines. A line whose last pick goes stays selected. */
+ *  can span several lines. A line whose last pick goes stays selected. */
 function pickVertex(label, index, toggle = false) {
   const picks = new Map(toggle ? (vertexSelection() || []).map((pick) => [pick.label.id, new Set(pick.indices)]) : []);
   const set = picks.get(label.id) || new Set();
@@ -1150,7 +1150,7 @@ export function keyToWire(key) {
   return { netId, branch: Number(branch), segment: Number(segment) };
 }
 
-/** The selection keys of every segment of a net. */
+/** The selection keys of each segment of a net. */
 function netWireKeys(netId) {
   const keys = [];
   (circuit.nets.get(netId)?.paths() || []).forEach((path, branch) => {
@@ -1185,9 +1185,9 @@ export function syncSelectedWire() {
   selectedWire = first ? keyToWire(first) : null;
 }
 
-/** One selection gesture for every document kind and selectable role.
+/** One selection gesture for each document kind and selectable role.
  * A plain click replaces the complete mixed selection. Shift/Ctrl/Cmd toggles
- * only the clicked identity and preserves every other selected role. */
+ * only the clicked identity and preserves each other selected role. */
 export function applyEditorSelection(target, extend = false) {
   clearDiagnosticFocus();
   if (!extend) {
@@ -1285,7 +1285,7 @@ function finishDiagonalSegmentDrag() {
   const collision = newCrossNetOverlap(drag.startSnapshot, new Set([drag.netId]));
   if (collision) {
     cancelPreviewTransaction();
-    logLine(`Canceled the wire drag, because the wire would overlap net ${collision}.`, 'error');
+    logLine(`Canceled the wire drag, because the wire overlaps net ${collision}.`, 'error');
   } else if (snapshot() !== drag.startSnapshot) {
     recordHistoryEntry(drag.startSnapshot, true, 'none');
     commitPreviewTransaction();
@@ -1366,7 +1366,7 @@ export function pickLabel(w) {
   return labelsAt(w)[0] || null;
 }
 
-/** Every text label whose box holds a point. A label whose visible text is
+/** Each text label whose box holds a point. A label whose visible text is
  * under the pointer comes first: an aligned label's box reaches past its text,
  * over a neighbor's text, and the text is what the user aims at. */
 function labelsAt(w) {
@@ -1524,10 +1524,10 @@ export function applyLayoutPlan(plan) {
   try {
     const refs = moves.filter(({ id }) => circuit.components.has(id)).map(({ id }) => id);
     const touched = netsTouching(refs);
-    // Every target is relative to where the object started. Moving a box or
+    // Each target is relative to where the object started. Moving a box or
     // arrow carries its child labels along, so place selected children after
     // their parents, from their original anchors -- including children that
-    // should not move at all -- or a child would follow its parent.
+    // must not move at all -- or a child can follow its parent.
     const isChild = ({ id }) => !!circuit.labels.get(id)?.parent;
     const children = plan.deltas.filter(isChild);
     const origins = new Map([...moves, ...children].map(({ id }) => [id, circuit.labels.get(id)?.anchorWorld()]));
@@ -1573,7 +1573,7 @@ export function applyLayoutPlan(plan) {
   }
 }
 
-/** Ctrl/Cmd+Shift+arrow: align the selected set's edges. Once the set is
+/** Ctrl/Cmd+Shift+arrow: align the selected set's edges. After the set is
  * already aligned that way, the same key centers it on that axis instead. */
 function alignSelectionByKey({ align, repeat }) {
   if (layoutSelection().count < 2) {
@@ -1736,7 +1736,7 @@ function singletonOrigin() {
 
 /**
  * Rotate a singleton component about its own origin, or about the copy point
- * while a copy ghost is active. Multi-component and mixed selections are
+ * when a copy ghost is active. Multi-component and mixed selections are
  * transformed as one world-space set by transformMixedSelection.
  */
 function rotateSelectionAbout(deg) {
@@ -1758,7 +1758,7 @@ function mirrorSelectionAbout(axis) {
 
 /** Rotate or mirror the selection: a copy ghost, several parts, or a mixed
  *  set as one world-space `operation`; parts alone each by `transformPart`
- *  (c, pivot), their nets following. A pivot is the cursor while a copy or
+ *  (c, pivot), their nets following. A pivot is the cursor when a copy or
  *  move ghost is out. */
 function transformSelectionAbout(operation, transformPart) {
   const inCopyGhost = drag?.mode === 'copyghost';
@@ -1796,7 +1796,7 @@ function transformSelectionAbout(operation, transformPart) {
 
 /** World-space transform for a mixed component/label/wire selection. Attached
  * nets must be wholly selected (and all their terminals selected); otherwise a
- * transform would need unsafe detach/rubber-band semantics and is rejected. */
+ * transform can need unsafe detach/rubber-band semantics and is rejected. */
 export function transformMixedSelection(operation, { recordHistory = true, center: pivot = null, translation = null } = {}) {
   const delta = translation && Number.isFinite(translation.dx) && Number.isFinite(translation.dy)
     ? { dx: snap(translation.dx), dy: snap(translation.dy) }
@@ -1888,7 +1888,7 @@ export function transformMixedSelection(operation, { recordHistory = true, cente
     const mapPoints = (points) => delta
       ? points.map((point) => ({ x: point.x + delta.dx, y: point.y + delta.dy }))
       : transformWorldPoints(points, center, operation);
-    // A net label rides on its wire: every label of a net carried whole
+    // A net label rides on its wire: each label of a net carried whole
     // goes with it, selected or not.
     const carriedLabels = new Set(selectedLabels());
     for (const l of circuit.labels.values()) if (l.netId && geometryNetIds.has(l.netId)) carriedLabels.add(l);
@@ -1963,7 +1963,7 @@ export function transformMixedSelection(operation, { recordHistory = true, cente
       }
     }
     for (const { label, point, side } of deferredNetLabels) {
-      // The reroute above may have repaired the label onto the other side.
+      // The reroute above can have repaired the label onto the other side.
       if (side) label.netSide = side;
       if (!moveLabelSafely(label, point.x, point.y)) throw new Error(`unable to move net label ${label.id} safely`);
     }
@@ -1982,7 +1982,7 @@ export function transformMixedSelection(operation, { recordHistory = true, cente
     } else {
       applyJson(before);
       restoreSelection();
-      // No half-completed drag or draft may retain references to the discarded
+      // No half-completed drag or draft can retain references to the discarded
       // circuit instance. The normal key handler will render this restored state.
       drag = null;
     }
@@ -1992,7 +1992,7 @@ export function transformMixedSelection(operation, { recordHistory = true, cente
   }
 }
 
-/** Reroute every net touching `refs` (part-moves.js), refusing the edit
+/** Reroute each net touching `refs` (part-moves.js), refusing the edit
  *  when one cannot follow. */
 function rerouteTouchedNets(refs, moved, options = {}) {
   const id = rerouteTouchedNetsIn(circuit, refs, moved, options);
@@ -2048,9 +2048,9 @@ export function deleteSelection() {
   commit(() => {
     // Remove whole nets first. This is important when Ctrl+A (or a mixed
     // selection) includes both a net and one of its wire segments: cutting
-    // first would create split fragment nets that survive the whole-net delete.
+    // first can create split fragment nets that survive the whole-net delete.
     for (const id of netIds) if (circuit.nets.has(id)) circuit.removeNet(id);
-    // Group cuts by net so every segment is applied against the same original
+    // Group cuts by net so each segment is applied against the same original
     // branch snapshot — indices never shift under one another.
     const byNet = new Map();
     for (const key of keys) {
@@ -2062,7 +2062,7 @@ export function deleteSelection() {
       if (circuit.nets.get(netId)) circuit.deleteWireSegments(netId, segs);
     }
     for (const lab of labels) circuit.removeLabel(lab.id);
-    // Net deletion may also remove captured junction solder components.
+    // Net deletion can also remove captured junction solder components.
     for (const c of comps) {
       if (circuit.components.has(c.refdes)) circuit.removeComponent(c.refdes);
     }
@@ -2083,8 +2083,8 @@ export function deleteSelection() {
   return true;
 }
 
-/** A tap of Space: a labeled wire stub on every unconnected terminal of the
- * selected parts, skipping any that would short (core/stubs.js). */
+/** A tap of Space: a labeled wire stub on each unconnected terminal of the
+ * selected parts, skipping any that can short (core/stubs.js). */
 export function stubSelection() {
   if (mode !== 'normal' || drag || hasWireDraft() || labelMode || moveMode || copyMode || deleteMode) return;
   const refs = selectedComps().map((c) => c.refdes);
@@ -2095,7 +2095,7 @@ export function stubSelection() {
   const out = commit(() => addTerminalStubs(circuit, refs));
   if (!out) return;
   const added = out.stubs.length ? `added ${out.stubs.length} wire stub${out.stubs.length === 1 ? '' : 's'}` : 'no unconnected terminals to stub';
-  logLine(`${added}${out.skipped.length ? `; skipped ${out.skipped.join(', ')} (would short)` : ''}`);
+  logLine(`${added}${out.skipped.length ? `; skipped ${out.skipped.join(', ')} (short circuit)` : ''}`);
   render();
 }
 /** How far a stroke catches a pin on screen, zoomed out, in pixels. */
@@ -2143,7 +2143,7 @@ export function cycleLabelSelection(dir, fromId = selectedLabel()?.id) {
 // ----- beats ---------------------------------------------------------------------
 // A beat is a view of the one drawing (core/beats.js). The editor shows one
 // beat at a time: what it hides is faded but still selectable, and drawing
-// edits still change the drawing, in every beat. View changes made on a beat
+// edits still change the drawing, in each beat. View changes made on a beat
 // -- h (show/hide), Shift+H (dim), s (switch position), the highlight tool --
 // belong to that beat and carry on to the following beats that looked the same.
 
@@ -2158,7 +2158,7 @@ installSketchUi();
 const placementDefs = new Map();
 
 /**
- * The symbol a new part of `type` will have once placed: its registry
+ * The symbol a new part of `type` will have after placed: its registry
  * definition, or for a part sized per instance (a transfer-function box
  * fitted to its default equation) that size, so the ghost, its splice, and
  * its pin joins are where the placed part's pins will be.
@@ -2282,8 +2282,8 @@ export function placementJoinPoints() {
 
 /** The mirrored twin of one ghost transform, or null when symmetry is not
  *  armed, has no direction yet, or the ghost sits on the axis itself -- there
- *  is no pair to place when both halves would land on the same square. */
-/** The axis in the drawing's own terms, e.g. `x=0`. */
+ *  is no pair to place when both halves can land on the same square. */
+/** The axis in the drawing's own terms, for example `x=0`. */
 export function symmetryAxisText() {
   if (!symmetry?.operation) return '';
   return symmetry.operation === 'mirrorX' ? `x=${symmetry.pin.x}` : `y=${symmetry.pin.y}`;
@@ -2295,8 +2295,8 @@ export function symmetryTwin(base = pendingTransform()) {
   return twin.x === base.x && twin.y === base.y ? null : twin;
 }
 
-/** Copy ghosts preserve the pointer as their drag anchor, but symmetry should
- *  read from the copied component set: a single device uses its origin, while
+/** Copy ghosts preserve the pointer as their drag anchor, but symmetry must
+ *  read from the copied component set: a single device uses its origin, and
  *  a multi-device copy uses the midpoint of its component origins. For a
  *  non-component selection there is no symbol origin, so keep the pointer
  *  anchor as the sensible fallback. */
@@ -2317,13 +2317,13 @@ function copyGhostSymmetryPin() {
   return { ...cursor };
 }
 
-/** Point the mirror at whichever way the cursor has traveled since Alt went
+/** Point the mirror at whichever way the cursor has traveled because Alt went
  *  down. Called from the render path, so it follows the cursor however it
  *  moved -- pointer, arrow keys, or a view change.
  *
  *  Placing a pair settles it: a symmetric circuit has one axis, and the next
  *  pair of a differential stage goes above or below the first -- which is
- *  movement along the axis, and would otherwise turn the mirror ninety
+ *  movement along the axis, and can otherwise turn the mirror ninety
  *  degrees just as the second pair is being positioned. Until a pair is
  *  committed it still follows the cursor, so a first move in the wrong
  *  direction costs nothing. */
@@ -2376,7 +2376,7 @@ export function setSymmetry(on) {
   return true;
 }
 
-/** While Alt is held in managed Wire mode, the pointer cursor follows the
+/** When Alt is held in managed Wire mode, the pointer cursor follows the
  * nearest component terminal. It is a hold-only aid and never changes the
  * committed document. */
 function setTerminalSnap(on) {
@@ -2406,7 +2406,7 @@ function seriesPinPoints(def, transform, terminals = def.terminals) {
   return terminals.filter((t) => names.includes(t.name)).map((t) => applyTransform(transform, t.x, t.y));
 }
 
-/** The segment a part's free series pins would splice into. For a placed part
+/** The segment a part's free series pins can splice into. For a placed part
  * (`refdes`), a series pin that is already connected rules the splice out. */
 function spliceTargetFor(points, refdes = null) {
   if (points?.length !== 2) return null;
@@ -2428,7 +2428,7 @@ export function spliceIfOnWire(comp) {
   return true;
 }
 
-/** Highlight for the wire a ghost or a dragged part would splice into. */
+/** Highlight for the wire a ghost or a dragged part can splice into. */
 export function splicePreviewTarget(ghost) {
   if (ghost?.def) {
     const t = { x: ghost.x, y: ghost.y, rotation: ghost.rotation, mirrorX: ghost.mirrorX, mirrorY: ghost.mirrorY };
@@ -2464,7 +2464,7 @@ export function placePending() {
     logLine(`Added a label.`);
     rememberInsertType('label');
   } else {
-    // One placement, or a mirrored pair while symmetry is armed. Both halves
+    // One placement, or a mirrored pair when symmetry is armed. Both halves
     // land in the same commit, so the pair is one undo.
     const twin = symmetryTwin();
     const placements = [pendingTransform(), ...(twin ? [twin] : [])].filter(Boolean);
@@ -2481,7 +2481,7 @@ export function placePending() {
     if (placed.length === 1) spliceIfOnWire(placed[0]);
     // Treat a committed insertion exactly like a component move/copy that
     // lands on existing connectivity. `addComponent` joins coincident pins,
-    // while the follow-up pass also attaches a new terminal to a wire endpoint
+    // when the follow-up pass also attaches a new terminal to a wire endpoint
     // and repairs any split net pieces at the landing point.
     for (const comp of placed) circuit.connectCoincident(comp.refdes);
     circuit.reconnectCoincidentNets();
@@ -2507,7 +2507,7 @@ export function placePending() {
       ? `placed ${placed.map((comp) => comp.refdes).join(' and ')} (${pendingPlace.type}) mirrored about ${symmetryAxisText()}`
       : `placed ${placed[0].refdes} (${pendingPlace.type}) @ (${cursor.x},${cursor.y})`);
     rememberInsertType(pendingPlace.type);
-    // A second part of a kind is where a mirrored twin would have helped.
+    // A second part of a kind is where a mirrored twin can have helped.
     if (repeatType && !isReferenceMarker(placed[0]) && !INTERFACE_PIN_TYPES.has(pendingPlace.type)
       && !['solder', 'block'].includes(pendingPlace.type)) noteTip('place-repeat');
   }
@@ -2517,7 +2517,7 @@ export function placePending() {
 // ----- render -----------------------------------------------------------
 
 /** Recompute collinear overlaps between different nets' wires (B4). Runs only
- *  when `wiresDirty` says the wire geometry changed since the last frame. */
+ *  when `wiresDirty` says the wire geometry changed after the last frame. */
 function updateNetWarnings() {
   const nets = [...circuit.nets.values()].map((n) => ({ id: n.id, paths: n.paths() }));
   netWarnings = crossNetOverlaps(nets);
@@ -2526,8 +2526,8 @@ function updateNetWarnings() {
 let documentSurfaceShown = false;
 
 function syncDocumentSurface() {
-  // Reveal the schematic surface once. Later visibility belongs to each
-  // control's owner: unhiding here on every repaint flip-flopped the align
+  // Reveal the schematic surface after. Later visibility belongs to each
+  // control's owner: unhiding here on each repaint flip-flopped the align
   // panel against updateAlignControls, re-laying out the side panel per frame.
   if (!documentSurfaceShown) {
     documentSurfaceShown = true;
@@ -2535,7 +2535,7 @@ function syncDocumentSurface() {
       element.hidden = false;
     }
   }
-  // Every repaint calls this. Write only real changes: rewriting the toolbar
+  // Each repaint calls this. Write only real changes: rewriting the toolbar
   // heading's text is a DOM mutation, and the toolbar's overflow observer
   // answers each one with a forced layout.
   const heading = document.getElementById('mode-heading');
@@ -2652,7 +2652,7 @@ function syncShownDocument() {
 // What follows the drawing after each render: afterRender.
 const renderWatchers = new Set();
 
-/** Run `watcher()` after every render (a floating window that follows the
+/** Run `watcher()` after each render (a floating window that follows the
  *  drawing: its plot undone or deleted). Returns a function that stops it. */
 export function afterRender(watcher) {
   renderWatchers.add(watcher);
@@ -2715,7 +2715,7 @@ export function draftRoutePath(draft, to = cursor) {
   const allowDiagonal = draft.routeStyle === 'diagonal';
   const sourceNetId = draft.source.netId ||
     (draft.source.refdes ? circuit.netOfTerminal(`${draft.source.refdes}.${draft.source.term}`)?.id : null);
-  // The destination may already belong to a net while the source terminal is
+  // The destination can already belong to a net when the source terminal is
   // still unconnected. Exclude both sides from the preview environment: a
   // same-net branch is allowed to meet its existing geometry, and the commit
   // path will splice it at the selected terminal/wire target. Without this,
@@ -2775,12 +2775,12 @@ function draftWirePreview(draft) {
 
 
 // Columns of left-aligned math labels placed from the model's estimate (a
-// graph's legend): once every label is measured, each is moved so their left
+// graph's legend): one time each label is measured, each is moved so their left
 // edges line up at `left` and they stack down from `top`, a `gap` apart. A
-// column settles once and is forgotten, so moving its labels later sticks.
+// column settles after and is forgotten, so moving its labels later sticks.
 let labelColumns = [];
 
-/** Line up `ids` (math labels) at `left`, stacking down from `top`, once
+/** Line up `ids` (math labels) at `left`, stacking down from `top`, after
  *  measured -- or where `place(labels)` says then ({ x, y }: a figure
  *  packed again at its measured size). */
 export function alignLabelColumn(ids, { left, top, gap = 0, place = null, settled = null, shift = {} }) {
@@ -2797,7 +2797,7 @@ function restackPlotRows(label) {
   if (hasPanes(label.plot)) stackPlotLegend(circuit, label);
 }
 
-/** A plot's legend `labels` stacked once the browser has measured them,
+/** A plot's legend `labels` stacked after the browser has measured them,
  *  from `corner` (where they cover now when not given). */
 export function alignLegendColumn(labels, corner = labelsCorner(labels)) {
   if (labels.length && corner) alignLabelColumn(labels.map((label) => label.id), { left: corner.x, top: corner.y });
@@ -2810,7 +2810,7 @@ function reflowLabelColumns() {
     const labels = column.ids.map((id) => circuit.labels.get(id));
     if (labels.some((label) => !label)) return false;
     if (!labels.every((label) => label._renderedTextBounds?.w > 0)) return true;
-    // Placing it may move other figures to make room (figures.js).
+    // Placing it can move other figures to make room (figures.js).
     const parent = column.from && circuit.labels.get(column.from.id);
     const shifted = parent ? { x: parent.anchor.x - column.from.x, y: parent.anchor.y - column.from.y } : { x: 0, y: 0 };
     const corner = column.place?.(labels) || { x: column.left + shifted.x, y: column.top + shifted.y };
@@ -2831,11 +2831,11 @@ function reflowLabelColumns() {
 }
 
 
-// A math label is measured once per text, and its size comes from the math
+// A math label is measured one time per text, and its size comes from the math
 // font's metrics — so measuring before that webfont arrives locks in a box
 // built from the fallback (or from the invisible `font-display: block`
 // period), which then clips the glyphs for the rest of the session. Hold math
-// measurement until the face is ready, then let every math label measure
+// measurement until the face is ready, then let each math label measure
 // again. Without the Font Loading API, measure as before.
 const MATH_FONT_PROBE = `${LABEL_FONT_SIZE}px "${MATH_FONT_NAME}"`;
 let mathFontReady = !document.fonts || document.fonts.check(MATH_FONT_PROBE);
@@ -2894,13 +2894,13 @@ function keepAlignedEdge(label, before) {
 
 // Math labels are MathML in foreignObjects: slow to create and lay out. They
 // live in their own SVG over the drawing, rebuilt only when their markup
-// changes -- dragging a part redraws the drawing on every move, and without
-// this every equation on the sheet was laid out again with it.
+// changes -- dragging a part redraws the drawing on each move, and without
+// this each equation on the sheet was laid out again with it.
 let mathLayerEl = null;
 let mathLayerMarkup = null;
 
 // A move cursor on a layer of its own under the overlay: set on the drawing's
-// root, the cursor (inherited) made every element of a large drawing restyle.
+// root, the cursor (inherited) made each element of a large drawing restyle.
 const HOVER_MOVE_AREA = '<rect class="hover-move-area" x="-1e7" y="-1e7" width="2e7" height="2e7" fill="none" pointer-events="all"/>';
 
 function syncMathLayer(parts) {
@@ -2928,7 +2928,7 @@ function syncMathLayer(parts) {
 }
 
 /** Measure the labels whose text this browser has not measured yet, each
- *  label's box set to its glyphs once. `beforeChange()` runs once, before the
+ *  label's box set to its glyphs after. `beforeChange()` runs after, before the
  *  first label's geometry changes. */
 export function syncRenderedLabelMetrics({ beforeChange = null } = {}) {
   if (!canvasSvgEl) return false;
@@ -2940,15 +2940,15 @@ export function syncRenderedLabelMetrics({ beforeChange = null } = {}) {
     if (label.kind !== 'label') continue;
     // Generated symbol-sheet category labels are already placed against a
     // shared grid right edge. Their fallback boxes intentionally stay stable;
-    // replacing them with browser glyph metrics would make labels whose text
-    // crosses a cell boundary jump one square left on every reload.
+    // replacing them with browser glyph metrics can make labels whose text
+    // crosses a cell boundary jump one square left on each reload.
     if (label.id.startsWith('category_')) continue;
     if (label.math && !mathFontReady) continue;
     // A measured bbox is a one-time model resize for the current text. Do not
     // feed a later container-size measurement back into the model or a
     // foreignObject can resize itself forever. Text edits clear this runtime
     // metric and allow one fresh pass. Checking first also spares the forced
-    // layout that measuring costs on every rebuild.
+    // layout that measuring costs on each rebuild.
     if (label._renderedTextBounds) continue;
     const group = groups.get(label.id);
     const bounds = renderedLabelTextBounds(group, canvasSvgEl);
@@ -3078,7 +3078,7 @@ export function renderCanvas(modelKey) {
     mountArrangeSuggestion(canvasSvgEl);
     mountNetBeams(canvasSvgEl);
     // The snap pulse lives outside the per-frame overlay so its animation
-    // plays once per new target instead of restarting on every repaint.
+    // plays one time per new target instead of restarting on each repaint.
     snapLayerEl = document.createElementNS('http://www.w3.org/2000/svg', 'g');
     snapLayerEl.setAttribute('class', 'snap-layer');
     snapLayerEl.setAttribute('pointer-events', 'none');
@@ -3133,7 +3133,7 @@ export function renderCanvas(modelKey) {
         })()
       : null;
   // The axis carries the point it is measuring away from, so the overlay can
-  // dimension the pair while it is being pulled apart: a ghost measures from
+  // dimension the pair when it is being pulled apart: a ghost measures from
   // its layout anchor (a device's conduction column, not its bbox), a wire
   // draft from the cursor, which is the end being mirrored.
   const symmetryAxis = symmetry && ghost?.def
@@ -3206,7 +3206,7 @@ export function renderCanvas(modelKey) {
     netSolder,
     netMarkers,
     previewSelection,
-    // Keep the committed clicks visible while a line is being drafted.
+    // Keep the committed clicks visible when a line is being drafted.
     annotationPreview: labelMode === 'line' && (annotationPoints.length || drag?.mode === 'annotationlineplace')
       ? { kind: 'line', points: [...annotationPoints, ...(drag?.previewEnd ? [drag.previewEnd] : [cursor])] }
       : (drag?.mode === 'annotationplace' && (annotationStart || drag.previewEnd))
@@ -3226,7 +3226,7 @@ export function renderCanvas(modelKey) {
   // Ghosts and previews use the same theme-aware ink as the committed drawing.
   // Only what changed is written (the cursor's ring, as the pointer moves):
   // rewritten whole, the overlay's whole area of the drawing -- under a
-  // selection's glow, most of it -- would be painted again every frame.
+  // selection's glow, most of it -- is painted again each frame.
   const overlayMarkup = themeInkSvg((hoverMoves() ? HOVER_MOVE_AREA : '') + withGestureOverlay(overlay, ghost));
   if (overlayMarkup !== overlayWritten || !overlayEl.dataset.written) {
     if (!overlayEl.dataset.written) overlayEl.innerHTML = overlayMarkup;
@@ -3278,8 +3278,8 @@ let rubberKey = '';
 let overlayWritten = null;
 
 /** Draw the marquee or zoom box where the drag has it now, or hide it. It
- *  follows the pointer on its own, drawn from the pointer event itself, not
- *  from the next frame's overlay (which works out what the box would
+ *  follows the pointer on its own. It is drawn from the pointer event itself, not
+ *  from the next frame's overlay (which works out what the box can
  *  select); and on a layer of its own over the drawing, so moving it paints
  *  nothing of the drawing again. */
 function drawRubber() {
@@ -3328,7 +3328,7 @@ let lastNetClick = null; // { netId, x, y, at } of the previous nets-list click 
 let lastComponentClick = null; // { refdes, x, y, at } of the previous component-list click
 let lastSchematicComponentClick = null; // { refdes, x, y, at } for canvas double-click fallback
 
-/** A press becomes a drag once the pointer has moved BOTH more than the pixel
+/** A press becomes a drag after the pointer has moved BOTH more than the pixel
  *  threshold (a few px of click jitter is never a drag) AND more than half a
  *  grid cell in world units (zoom-independent — at any zoom a click that stays
  *  within a cell is a plain click, never a drag). */
@@ -3503,7 +3503,7 @@ function applyBoxSelection(x0, y0, x1, y1, mode = 'replace') {
   selectedNets = new Set(result.nets);
 }
 
-/** Purely compute the objects a contained marquee box would select. */
+/** Purely compute the objects a contained marquee box can select. */
 function boxSelectionContents(x0, y0, x1, y1) {
   const box = worldRect({ x: x0, y: y0 }, { x: x1, y: y1 });
   const refs = [];
@@ -3568,7 +3568,7 @@ export function supplyBarHit(w) {
   return bar ? { refdes: bar.refs[0] } : null;
 }
 
-/** Every wire segment within the screen-sized hit area of a point. */
+/** Each wire segment within the screen-sized hit area of a point. */
 function wireHitsAt(w) {
   const p = paneSize();
   const tol = 12 / (p ? view.w / p.w : 1);
@@ -3647,7 +3647,7 @@ function selectStackedKey(key) {
 }
 
 /** Pick the nearest net route within a forgiving screen-sized hit area.
- *  Considers EVERY drawn branch of a multi-way net, so a joined/connected wire
+ *  Considers EACH drawn branch of a multi-way net, so a joined/connected wire
  *  is selectable and draggable anywhere along it. */
 export function pickWire(w) {
   return chooseWireHitCandidate({
@@ -3659,7 +3659,7 @@ export function pickWire(w) {
 
 /** Arm a rigid drag for complete branches of floating (zero-terminal) nets.
  * Detached moves split selected islands from attached nets first, then use
- * this path so every selected orthogonal or diagonal segment retains shape. */
+ * this path so each selected orthogonal or diagonal segment retains shape. */
 function floatingWireDragAt(hit, startWorld, startClient, ev, moveKeys) {
   const startSnapshot = snapshot();
   beginPreviewTransaction(startSnapshot);
@@ -3703,7 +3703,7 @@ function floatingWireDragAt(hit, startWorld, startClient, ev, moveKeys) {
 }
 
 /** Does the net's ENTIRE route lie inside the box? (Marquee selection only
- *  captures nets whose every drawn branch point is inside.) */
+ *  captures nets whose each drawn branch point is inside.) */
 function netInBox(net, box) {
   const inside = (x, y) => x >= box.x0 && x <= box.x1 && y >= box.y0 && y <= box.y1;
   const paths = net.paths();
@@ -3726,7 +3726,7 @@ function rerouteNet(net, moved) {
 }
 
 /** The junctions a move carries, per net id: those at an end of a selected
- *  wire segment, or every one of a selected whole net. */
+ *  wire segment, or each one of a selected whole net. */
 function carriedJunctions(netIds) {
   const carry = new Map();
   for (const id of netIds) {
@@ -3746,7 +3746,7 @@ function carriedJunctions(netIds) {
   return carry;
 }
 
-/** Ids of every net that touches any of the given components. */
+/** Ids of each net that touches any of the given components. */
 function netsTouching(refs) {
   return netsTouchingIn(circuit, refs);
 }
@@ -3783,7 +3783,7 @@ function moveManagedWireRun(run, target) {
   return coreMoveManagedWireRun(circuit, run, target);
 }
 
-/** Restore every managed net touched by a wire drag, including branches and
+/** Restore each managed net touched by a wire drag, including branches and
  * junction metadata. Run-level restoration is insufficient when a moved
  * junction is shared by branches that were not directly selected. */
 function restoreManagedNetSnapshots(snapshots) {
@@ -3803,7 +3803,7 @@ function syncManagedRoute(net) {
 }
 
 /** Connect two terminals, route only their new connection branch, and commit
- *  history once. Hand-drawn orthogonal or diagonal waypoints are preserved by
+ *  history after. Hand-drawn orthogonal or diagonal waypoints are preserved by
  *  Circuit#wireTo; topology growth never refreshes the existing net. */
 function wireRouteOptions(targetIdentity = null) {
   // A pin joining a net the router drew lays it out fresh (Circuit#wireTo).
@@ -3850,7 +3850,7 @@ function connectTwo(src, dst, points, before = snapshot()) {
   recordHistoryEntry(before, false);
   // Stay in wiring mode so the next click can start another connection.
   wire = newWireDraft();
-  // Like every wire commit, nothing is selected after it: the new wire
+  // Like each wire commit, nothing is selected after it: the new wire
   // draws itself in (commit-flash.js) with nothing over it.
   setSelection([]);
   selectedNets = new Set();
@@ -3862,13 +3862,13 @@ function finishWireStroke(stroke) {
   const plan = stroke.plan();
   const shorts = plan.links.filter((link) => link.reason === 'short');
   if (!plan.wires.length) {
-    logLine(shorts.length ? 'stroke: no wires (they would short nets)' : 'stroke: no pins joined');
+    logLine(shorts.length ? 'stroke: no wires (they short nets)' : 'stroke: no pins joined');
     return;
   }
   const before = snapshot();
   let nets;
   try {
-    // Each link commits the route a click on one pin and then the other would.
+    // Each link commits the route a click on one pin and then the other can.
     nets = applyStrokePlan(circuit, plan, (from, to) => {
       const end = { x: to.x, y: to.y };
       const path = draftRoutePath({ ...newWireDraft(), source: { refdes: from.comp, term: from.term } }, end);
@@ -3876,7 +3876,7 @@ function finishWireStroke(stroke) {
     });
   } catch (err) {
     circuit = loadDocument(JSON.parse(before));
-    logLine(`Could not connect the stroke: ${err.message || err}`);
+    logLine(`Cannot connect the stroke: ${err.message || err}`);
     return;
   }
   markModelChanged();
@@ -3886,7 +3886,7 @@ function finishWireStroke(stroke) {
   setSelection([]);
   selectedNets = new Set();
   for (const net of nets) logLine(`net ${net.id}: ${net.terminals.map((t) => `${t.comp}.${t.term}`).join('  ')}`);
-  for (const link of shorts) logLine(`The stroke did not connect ${link.from.comp}.${link.from.term} and ${link.to.comp}.${link.to.term}, because this would short two nets.`);
+  for (const link of shorts) logLine(`The stroke did not connect ${link.from.comp}.${link.from.term} and ${link.to.comp}.${link.to.term}, because this connection shorts two nets.`);
 }
 
 /** World point of a wire source: a component terminal or a free point. */
@@ -4106,7 +4106,7 @@ export function connectWireToTerminal(dst, before = null) {
   const src = wire.source;
   const end = circuit.components.get(dst.refdes).terminalWorld(dst.term);
   // Commit the same centered route shown in the preview, even when the user
-  // did not click an explicit waypoint. Passing no waypoints would make
+  // did not click an explicit waypoint. Passing no waypoints can make
   // Circuit#wireTo autoroute the connection a second time with its defaults.
   const draftPath = draftRoutePath(wire, end);
   if (!draftPath || draftPath.length < 2) {
@@ -4193,7 +4193,7 @@ function joinWireToNet(wireHit, selectedTarget = null) {
 
 /**
  * The runs a wire segment drag moves: each selected segment's bounded run,
- * once, with what its ends are joined to. The pressed segment's run is read
+ * after, with what its ends are joined to. The pressed segment's run is read
  * from `hit` ({ netId, branch, pts }) when given (the preview's path).
  */
 function collectWireRuns(moveKeys, hit = null) {
@@ -4386,7 +4386,7 @@ function beginBranchWire(segDrag, w) {
   drag = { mode: 'pinwire', startWorld: segDrag.startWorld, startClient: segDrag.startClient, fromEnd, ...(fromEnd ? { end: { ...segDrag.endGrab, path: circuit.nets.get(segDrag.endGrab.netId).paths()[segDrag.endGrab.pathIndex] }, startSnapshot: snapshot() } : {}) };
   noteTip('pin-drag');
   cursor = pinWireCursor(w);
-  hintLine(fromEnd ? 'WIRE: from its free end · drop on a pin, a wire, or a free end to join it, back along it to shorten it, or in space to end there' : 'WIRE: branch · drop on a pin or wire, or in space to add a part');
+  hintLine(fromEnd ? 'WIRE: from its free end · drop on a pin, a wire, or a free end to join · drag back along it to shorten · drop in space to end there' : 'WIRE: branch · drop on a pin or wire, or in space to add a part');
   render();
 }
 
@@ -4422,11 +4422,11 @@ function beginCopyDrag(grab, ev) {
     return;
   }
   // Selected wires go with the copy as the copy tool's ghost carries them:
-  // a moved duplicate of the parts alone would leave the wire pieces behind.
+  // a moved duplicate of the parts alone can leave the wire pieces behind.
   if (multi.has(hit.refdes) && (selectedWires.size || selectedWire || selectedNets.size)) {
     const savedClipboard = clipboard;
     if (copySelection({ quiet: true }) && startCopyGhost(startWorld, startClient)) {
-      // The user's own copy buffer comes back once the copy is dropped.
+      // The user's own copy buffer comes back after the copy is dropped.
       drag.releaseCommits = { clipboard: savedClipboard };
       canvasMouseMove(ev);
       return;
@@ -4548,7 +4548,7 @@ function canvasMouseDown(ev) {
       }, 320);
       return;
     }
-    // Anywhere else (a label, or while a wire or placement is pending) a right
+    // Anywhere else (a label, or when a wire or placement is pending) a right
     // press is a tap or a zoom box: like the radial targets, the context menu
     // waits for a release that did not drag.
     drag = { mode: 'zoom', startClient, startWorld, moved: false, rubber: null, contextOnRelease: true };
@@ -4686,7 +4686,7 @@ function canvasMouseDown(ev) {
     return;
   }
 
-  // The placing tools stay armed while what they placed is being typed into:
+  // The placing tools stay armed when what they placed is being typed into:
   // a press then closes that editor, and places nothing.
   if (inlineInput && ['net', 'annotation', 'equation', 'table', 'line', 'arrow', 'box'].includes(labelMode)) return;
   if (labelMode === 'line') {
@@ -4876,7 +4876,7 @@ function canvasMouseDown(ev) {
   const pickedLine = endpointHit?.label || annotationSegment?.label;
   const vertexIndex = endpointHit?.endpoint.startsWith('vertex:') ? Number(endpointHit.endpoint.slice(7)) : -1;
   // Shift or Ctrl/Cmd on a vertex of the line already selected, or of any
-  // line while vertices are picked, picks that vertex too (or lets it go),
+  // line when vertices are picked, picks that vertex too (or lets it go),
   // for a group drag or Delete.
   const picked = vertexSelection();
   if (vertexIndex >= 0 && isSelectionModifier(ev) && (picked || (selLabels.size === 1 && selLabels.has(endpointHit.label.id) && !multi.size))) {
@@ -5118,12 +5118,12 @@ function canvasMouseDown(ev) {
       if (floatingWireDragAt(wireHit, startWorld, startClient, ev, floatingKeys)) return;
     }
     // The run is found from the drawn polyline (a specific branch for joined
-    // nets), materialized into a local array so a plain click never mutates the
+    // nets). They go into a local array so a plain click never mutates the
     // net — only an actual drag attaches a route (and Escape restores `orig`).
     const key = `${net.id}:${wireHit.branch}:${wireHit.seg}`;
     // Double-click a wire selects its NET. Defer that selection until mouseup
     // so a second click can still become a real drag when the pointer moves.
-    // Headless CDP never fires a native `dblclick`, hence the timing fallback.
+    // Headless CDP never fires a native `dblclick`, for this reason the timing fallback.
     const now = Date.now();
     const prevWireClick = lastWireClick;
     lastWireClick = { key, x: startWorld.x, y: startWorld.y, at: now };
@@ -5133,7 +5133,7 @@ function canvasMouseDown(ev) {
         now - prevWireClick.at < 500 &&
         Math.abs(startWorld.x - prevWireClick.x) <= GRID &&
         Math.abs(startWorld.y - prevWireClick.y) <= GRID);
-    // Shift+click (or clicking a segment already in the selection) drags every
+    // Shift+click (or clicking a segment already in the selection) drags each
     // selected segment's run together; a plain click on an unselected segment
     // drags only that run (the selection resets on mouseup).
     if (!isSelectionModifier(ev) && diagonalSegmentDragAt(wireHit, startWorld, startClient, ev, { doubleWireClick })) return;
@@ -5192,7 +5192,7 @@ export function beginObjectMove(refs, labelIds, startWorld, startClient, options
   const labelOrigins = new Map(labels.map((id) => {
     const l = circuit.labels.get(id);
     // A net label keeps the side it had when the drag began: rerouting its
-    // wire each frame may repair it onto whichever side its last frame's
+    // wire each frame can repair it onto whichever side its last frame's
     // anchor lay, which flips it when the drag turns back.
     return [id, { x: l.anchorWorld().x, y: l.anchorWorld().y, side: l.netSide }];
   }));
@@ -5397,7 +5397,7 @@ export function armModalMove(hit, startWorld, startClient) {
 function finishMoveMutation(moveDrag) {
   if (!moveDrag.moved) return;
   const refs = [...moveDrag.origins.keys()];
-  // The nets carried with the parts, whose wire ends may land on a wire.
+  // The nets carried with the parts, whose wire ends can land on a wire.
   const landed = netsTouching(refs);
   const previewed = moveDrag.netRoutes instanceof Map;
   // A lone part lands in series on a wire, detached or not: a part with its
@@ -5475,7 +5475,7 @@ function commitModalMove() {
     movePending = false;
     return true;
   }
-  // A modal source click may be followed by a destination click or Enter
+  // A modal source click can be followed by a destination click or Enter
   // without an intermediate mousemove event. Run the same preview mutation as
   // a real drag before committing, using the cursor when Enter supplied no
   // mousedown commit point.
@@ -5509,7 +5509,7 @@ export function beginCopySource(startWorld, startClient) {
   // This matters for mixed Ctrl+A/marquee selections and makes the source
   // click a confirmation gesture rather than an accidental selection change.
   // A part picked by this click is copied alone: not the wires it holds
-  // whole, which a selection made first would carry.
+  // whole, which a selection made first can carry.
   let alone = false;
   if (!copySelectionExists()) {
     const label = pickLabel(startWorld);
@@ -5721,7 +5721,7 @@ export function canvasMouseMove(ev) {
   if (drag.mode === 'boxresize') {
     if (!movedOut && !drag.moved) return;
     drag.moved = true;
-    // Resize from the pointer-down state every frame, so child labels follow
+    // Resize from the pointer-down state each frame, so child labels follow
     // the box without accumulating grid rounding.
     restoreBoxState(drag.label, drag.startBox);
     const rect = resizeRect(drag.origin, drag.handle, movedWorld, { symmetric: ev.ctrlKey || ev.metaKey, min: GRID });
@@ -5904,7 +5904,7 @@ export function canvasMouseMove(ev) {
     const r = worldRect(drag.startWorld, w);
     drag.rubber = { x0: r.x0, y0: r.y0, x1: r.x1, y1: r.y1, color: drag.mode === 'zoom' ? 'neutral' : undefined };
     if (!movedOut) drag.rubber = null;
-    // The box at once; what it would select with the next frame.
+    // The box immediately; what it can select with the next frame.
     drawRubber();
     scheduleInteractionRender();
     return;
@@ -5932,7 +5932,7 @@ export function canvasMouseMove(ev) {
         return;
       }
       drag.appliedDelta = snap(delta);
-      // Rebuild from the drag-start topology before every frame. Without this,
+      // Rebuild from the drag-start topology before each frame. Without this,
       // moving a run onto an adjacent run collapses the two terminal legs into
       // one straight segment, making the original run impossible to drag back.
       restoreManagedNetSnapshots(drag.netSnapshots);
@@ -5949,7 +5949,7 @@ export function canvasMouseMove(ev) {
         const target = r.startLine + delta;
         moveManagedWireRun(r, target);
       }
-      markModelChanged(); // live re-route changes wire geometry every frame
+      markModelChanged(); // live re-route changes wire geometry each frame
       scheduleInteractionRender();
     }
     return;
@@ -6034,7 +6034,7 @@ export function canvasMouseMove(ev) {
           );
         }
         // Capture the touched and explicitly selected complete nets' wire
-        // geometry once. Every subsequent frame re-anchors from this snapshot
+        // geometry after. Each subsequent frame re-anchors from this snapshot
         // with the cumulative drag delta, so a long, circular drag can never
         // accumulate new segments.
         drag.netRoutes = new Map();
@@ -6050,11 +6050,11 @@ export function canvasMouseMove(ev) {
           if (net) drag.netRoutes.set(id, captureNetGeometry(net));
         }
         // Junctions on wire selected with the parts go with them (a diode
-        // loop boxed with its transistor), where on their own they would
+        // loop boxed with its transistor), where on their own they can
         // stay and let the arms stretch: per net, their "x,y" keys.
         drag.carry = carriedJunctions(capturedNetIds);
-        // A net whose every pin moves goes along rigidly, and so do its
-        // labels, selected or not: left to themselves they would be put
+        // A net whose each pin moves goes along rigidly, and so do its
+        // labels, selected or not: left to themselves they are put
         // back on the wire wherever is nearest.
         const movingRefs = new Set(drag.origins.keys());
         drag.riderLabelOrigins = new Map();
@@ -6074,7 +6074,7 @@ export function canvasMouseMove(ev) {
       }
       const delta = snappedDragDelta(drag.startWorld, movedWorld);
       // Most pointer events land in the same grid cell as the last one; the
-      // re-anchored preview would be identical, so skip the reroute. A rebase
+      // re-anchored preview is identical, so skip the reroute. A rebase
       // (rotate/mirror mid-drag) installs new origins and invalidates this.
       if (drag.appliedDelta?.origins === drag.origins &&
           drag.appliedDelta.dx === delta.dx && drag.appliedDelta.dy === delta.dy) return;
@@ -6096,7 +6096,7 @@ export function canvasMouseMove(ev) {
           c.transform.y = ny;
           moved.set(r, { dx: nx - o.x, dy: ny - o.y });
         }
-        // Labels share the same drag delta as every other selected object.
+        // Labels share the same drag delta as each other selected object.
         // Owned labels follow their component; net labels wait until their net
         // has been re-anchored below so the new attachment remains valid.
         if (drag.labelOrigins) {
@@ -6262,9 +6262,9 @@ function finishCanvasMouseUp(ev) {
     finishDiagonalSegmentDrag();
     return;
   }
-  // Repaints replace the SVG beneath the pointer while a wire is being
+  // Repaints replace the SVG beneath the pointer when a wire is being
   // dragged, so the final mousemove can be missed. Apply the release point
-  // once more before validating; otherwise a legal drop beyond an obstacle
+  // after more before validating; otherwise a legal drop beyond an obstacle
   // can be rejected using the last intermediate overlap instead.
   if (drag.mode === 'wireseg' && !drag.modal && movedOut) canvasMouseMove(ev);
   if (drag.mode === 'zoom') {
@@ -6304,12 +6304,12 @@ function finishCanvasMouseUp(ev) {
         render();
         return;
       }
-      drag = null; // a click never leaves a drag armed (a bare mousemove would re-drag the run)
+      drag = null; // a click never leaves a drag armed (a bare mousemove then drags the run again)
       render();
       return;
     }
     try {
-      // The drag edited local run arrays live. Persist every run back to its
+      // The drag edited local run arrays live. Persist each run back to its
       // net before validating/reducing; incident branches were already kept in
       // sync by moveManagedJunction.
       for (const r of drag.runs) {
@@ -6369,7 +6369,7 @@ function finishCanvasMouseUp(ev) {
           const point = expected.point;
           const moved = point.x !== expected.from.x || point.y !== expected.from.y;
           if (!moved) continue;
-          // moveManagedJunction may insert a conformity elbow, so the edited
+          // moveManagedJunction can insert a conformity elbow, so the edited
           // endpoint is not necessarily the final junction coordinate. The
           // helper owns that topology update; only reject a pin collision.
           if ([...circuit.components.values()].some((c) => c.worldTerminals().some((t) => t.x === point.x && t.y === point.y))) {
@@ -6381,7 +6381,7 @@ function finishCanvasMouseUp(ev) {
       // Cross-net collinear overlap is an electrical violation that is never
       // merged: a drop that creates one is rejected, not committed.
       const collision = newCrossNetOverlap(drag.startSnapshot, touchedNets);
-      if (collision) throw new Error(`the wire would overlap net ${collision}`);
+      if (collision) throw new Error(`the wire overlaps net ${collision}`);
       const bodyViolation = newWireBodyViolation(drag.startSnapshot, touchedNets);
       if (bodyViolation) throw new Error(bodyViolation);
       if (snapshot() !== drag.startSnapshot) {
@@ -6393,7 +6393,7 @@ function finishCanvasMouseUp(ev) {
       }
     } catch (err) {
       // Plain wire drags edit the live document (no preview clone), so
-      // discarding a preview alone would keep the rejected geometry.
+      // discarding a preview alone can keep the rejected geometry.
       if (previewTransaction) cancelPreviewTransaction();
       else {
         circuit = Circuit.fromJSON(JSON.parse(drag.startSnapshot));
@@ -6419,7 +6419,7 @@ function finishCanvasMouseUp(ev) {
         syncSelectedWire();
       }
     } else {
-      // Attach every landed endpoint.  A detached island can reconnect both
+      // Attach each landed endpoint.  A detached island can reconnect both
       // ends in one drop; stopping after the first endpoint leaves the second
       // terminal electrically dangling.
       const attachments = (drag.fragments || []).map((f) => ({
@@ -6664,7 +6664,7 @@ canvasEl.addEventListener('mouseleave', () => {
 });
 // A right press on a component is either a tap (context menu on release), a
 // hold or a drag (radial menu). Linux browsers send `contextmenu` on press, so
-// the menu waits for the release while that press is still undecided; the
+// the menu waits for the release when that press is still undecided; the
 // release after a radial choice swallows a late (Windows-order) event.
 let suppressContextMenuUntil = 0;
 installContextMenu();
@@ -6684,8 +6684,8 @@ installDataPlotUi();
 installArrangeFigures();
 canvasEl.addEventListener('dragstart', (ev) => ev.preventDefault());
 window.addEventListener('mouseup', canvasMouseUp);
-// Releasing Alt drops the mirrored ghost or terminal-snap aid; so does losing the window, since no
-// keyup arrives then and the twin would otherwise be stuck on screen.
+// Releasing Alt drops the mirrored ghost or terminal-snap aid; so does losing the window, because no
+// keyup arrives then and the twin can otherwise be stuck on screen.
 window.addEventListener('keyup', (ev) => {
   if (ev.key === ' ') {
     spaceHeld = false;
@@ -6804,7 +6804,7 @@ function onWireKey(key) {
   } else if (key === 'Enter') {
     commitWireAtCursor();
   } else if (key === 'u' || key === 'U') {
-    // Undo and redo keep the Wire tool, as every tool keeps itself.
+    // Undo and redo keep the Wire tool, as each tool keeps itself.
     if (key === 'u') undo();
     else redo();
     return;
@@ -6866,10 +6866,10 @@ export function transformPendingComponent(operation) {
 /** Arrow keys grow the selection box; Enter commits it and Escape cancels. */
 /** Looking at the drawing is not a mode. The grid, guides, crosshair, theme,
  *  fit and help change what is on screen rather than what is in the document,
- *  so they answer while a ghost is armed, a wire is half drawn, or a marquee
- *  is open -- the editor should never make someone finish an edit to turn a
+ *  so they answer when a ghost is armed, a wire is half drawn, or a marquee
+ *  is open -- the editor must never make someone finish an edit to turn a
  *  toggle. The one place they must not is insert mode before a ghost exists,
- *  where every printable key is search text. Returns true when handled. */
+ *  where each printable key is search text. Returns true when handled. */
 function viewKey(key, shiftKey = false) {
   if (mode === 'insert' && !pendingPlace) return false;
   // Over a reference window, f fits its design instead.
@@ -6935,7 +6935,7 @@ export function tidyNow() {
 
 /** Select the whole drawing (Ctrl/Cmd+A). */
 export function selectAll() {
-  // Preserve the component selection while adding labels: the selection
+  // Preserve the component selection when adding labels: the selection
   // setters are exclusive by default, so Ctrl+A must explicitly request a
   // mixed selection. Wire segments are not separately selected here;
   // non-empty nets cover the complete drawing for delete/copy operations.
@@ -6943,7 +6943,7 @@ export function selectAll() {
   setLabelSelection([...circuit.labels.keys()], undefined, true);
   selectedWire = null;
   selectedWires.clear();
-  // Select every non-empty net too, so Ctrl+A grabs the whole drawing.
+  // Select each non-empty net too, so Ctrl+A grabs the whole drawing.
   selectedNets = new Set(selectAllNetIds(circuit));
   render();
 }
@@ -6996,7 +6996,7 @@ function railAtPointedPin(type) {
     logLine(`${marker.refdes} (${type}) on ${hit.refdes}.${hit.term}`);
   } catch (err) {
     applyJson(before);
-    logLine(`Could not wire a ${type} to ${hit.refdes}.${hit.term}: ${err.message || err}`, 'error');
+    logLine(`Cannot wire a ${type} to ${hit.refdes}.${hit.term}: ${err.message || err}`, 'error');
   }
   render();
 }
@@ -7039,7 +7039,7 @@ function onNormalKey(key, shiftKey = false) {
     commitModalMove();
     return;
   }
-  // 9 arms net highlighting and 8 removes every highlight.
+  // 9 arms net highlighting and 8 removes each highlight.
   if (key === '9') {
     activateHighlight();
     return;
@@ -7082,7 +7082,7 @@ function onNormalKey(key, shiftKey = false) {
     return;
   }
   if (key === 'b') {
-    // b again while drawing boxes draws circles, and back.
+    // b again when drawing boxes draws circles, and back.
     activateShapeAnnotation(labelMode === 'box' && !annotationStart && !boxShape ? 'circle' : 'box');
     return;
   }
@@ -7205,7 +7205,7 @@ function onNormalKey(key, shiftKey = false) {
     return;
   }
 
-  // / searches, as Ctrl/Cmd+F does, here and in the Atlas. (While wiring it
+  // / searches, as Ctrl/Cmd+F does, here and in the Atlas. (When wiring it
   // flips the draft corner instead; see onWireKey.)
   if (key === '/') {
     openFind();
@@ -7433,7 +7433,7 @@ function onNormalKey(key, shiftKey = false) {
     render();
     return;
   }
-  // Every bound key has returned by now: say so rather than doing nothing.
+  // Each bound key has returned by now: say so rather than doing nothing.
   if (key.length === 1 && key !== ' ') hintLine(`${key} does nothing here; ? lists the keys`);
 }
 
@@ -7451,7 +7451,7 @@ export function runLine(line) {
   // The sketch is no drawing edit: its commands change it alone.
   if (/^sketch\b/i.test(trimmed)) return runSketchLine(trimmed);
 
-  // The history lives in the file, and the drawing here may be ahead of it:
+  // The history lives in the file, and the drawing here can be ahead of it:
   // the History window changes it in the file.
   if (/^history\s+\S/i.test(trimmed)) {
     const message = 'The history commands work in the CLI. In the editor, use the History window (:history).';
@@ -7519,7 +7519,7 @@ function hasModalPlacement() {
 }
 
 /** Drop whatever the current tool has not committed -- a half-drawn wire, a
- *  placement ghost, a pending move or copy, a box selection -- as Escape would,
+ *  placement ghost, a pending move or copy, a box selection -- as Escape can,
  *  so any tool can be picked straight from any other. */
 function leaveActiveInteraction() {
   if (quickAdd) closeQuickAdd();
@@ -7549,7 +7549,7 @@ function wireTerminalLetter(key) {
 
 /** The tool a key picks from inside another tool's interaction, or null.
  *  Idle normal mode handles tool keys in onNormalKey. The insert search keeps
- *  every letter as query text, and in Wire mode a letter naming a terminal of
+ *  each letter as query text, and in Wire mode a letter naming a terminal of
  *  the part being pointed at still picks that terminal. */
 function toolSwitchForKey(key, shiftKey = false) {
   const inside = wire || (mode === 'insert' && pendingPlace);
@@ -7884,7 +7884,7 @@ window.addEventListener('keydown', (ev) => {
   if (!name || !EDITOR_KEY_ACTIONS[name] || ev.defaultPrevented) return;
   if (presenter || atlasOpen() || inlineInput || typingTarget(ev.target)) return;
   if (document.querySelector(':modal')) return;
-  // The insert search takes every printable key as text.
+  // The insert search takes each printable key as text.
   if (mode === 'insert' && !pendingPlace && name !== 'Shift+Backspace') return;
   ev.preventDefault();
   ev.stopPropagation();
@@ -8016,12 +8016,12 @@ window.addEventListener('keydown', (ev) => {
     return;
   }
   // Toolbar buttons, listbox options, menus, and inline editors own their
-  // keystrokes.  Without this guard a focused control could also trigger a
+  // keystrokes.  Without this guard a focused control can also trigger a
   // canvas command such as Delete, Wire, or a transform.
   if (isKeyboardSurfaceTarget(ev.target)) return;
 
   // Holding Space turns a left drag into a pan (insert-menu queries keep their
-  // spaces while no ghost is armed).
+  // spaces when no ghost is armed).
   if (ev.key === ' ' && !ev.ctrlKey && !ev.metaKey && !ev.altKey && !(mode === 'insert' && !pendingPlace)) {
     if (!spaceHeld) {
       spaceHeld = true;
@@ -8035,7 +8035,7 @@ window.addEventListener('keydown', (ev) => {
   // Alt is a hold-only modifier. In managed Wire mode it turns on terminal
   // snapping; with a placement or copy ghost it arms the mirrored preview.
   // Track the physical hold separately so a ghost created by a mouse click
-  // while Alt is already down receives the same behavior.
+  // when Alt is already down receives the same behavior.
   if (ev.key === 'Alt') {
     altHeld = true;
     // Alt held again puts the stroke's pen down where the pointer is.
@@ -8063,12 +8063,12 @@ window.addEventListener('keydown', (ev) => {
   // Symmetric placement is held down, so the keys that drive and commit the
   // ghost have to survive the modifier branch below, which otherwise swallows
   // everything it does not itself bind. Neither is bound with Ctrl.
-  // r/Shift+r would otherwise read as Ctrl+r and Ctrl+Shift+r here, so the
-  // ghost could not be rotated or flipped without letting go of the modifier.
-  // While symmetry is armed they mean what they mean in insert mode.
+  // r/Shift+r can otherwise read as Ctrl+r and Ctrl+Shift+r here, so the
+  // ghost cannot be rotated or flipped without letting go of the modifier.
+  // When symmetry is armed they mean what they mean in insert mode.
   const drivingSymmetry = symmetry
     && (ev.key === 'Enter' || ev.key === 'Escape' || ev.key.startsWith('Arrow') || ev.key.toLowerCase() === 'r');
-  // Ctrl+r (vertical mirror) remains available while Alt symmetry is held.
+  // Ctrl+r (vertical mirror) remains available when Alt symmetry is held.
   if (drivingSymmetry && (ev.metaKey || ev.ctrlKey) && !ev.shiftKey && ev.key.toLowerCase() === 'r') {
     ev.preventDefault();
     if (mode === 'insert' && pendingPlace?.kind === 'component') {
@@ -8080,7 +8080,7 @@ window.addEventListener('keydown', (ev) => {
     return;
   }
   // Ctrl/Cmd+Shift+arrows align the selected set, in the idle normal editor
-  // only. Checked before the Ctrl/Cmd shortcuts below, which claim every
+  // only. Checked before the Ctrl/Cmd shortcuts below, which claim each
   // Ctrl/Cmd key.
   const alignKey = layoutAlignKey({
     key: ev.key, shiftKey: ev.shiftKey, ctrlKey: ev.ctrlKey, metaKey: ev.metaKey, altKey: ev.altKey,
@@ -8151,7 +8151,7 @@ window.addEventListener('keydown', (ev) => {
   }
   if (key.startsWith('F') && /^F\d+$/.test(key)) return;
 
-  // Escape cancels an in-progress mouse drag (e.g. a stuck wire re-route).
+  // Escape cancels an in-progress mouse drag (for example a stuck wire re-route).
   if (key === 'Escape' && drag) {
     ev.preventDefault();
     const wasCopyGhost = drag.mode === 'copyghost';
@@ -8187,7 +8187,7 @@ window.addEventListener('keydown', (ev) => {
     return;
   }
 
-  // Shift+Left/Right set every selected label's alignment. A set already at
+  // Shift+Left/Right set each selected label's alignment. A set already at
   // that alignment cycles back to each label's default: toward its part for
   // a part's label, center otherwise.
   if (ev.shiftKey && !wire && mode === 'normal' && (key === 'ArrowLeft' || key === 'ArrowRight')) {
@@ -8249,12 +8249,12 @@ window.__app ||= { renders: [] };
 try {
   restoreDraft();
   draftReady = true;
-  // Lay out the editor under the startup cover while storage and drawings load.
+  // Lay out the editor under the startup cover when storage and drawings load.
   fitView();
   restoreStartup().then(async (showAtlas) => {
     await syncActiveCircuit();
     if (showAtlas) await openAtlas({ startup: true });
-  }).catch((err) => logLine(`Could not restore the last document: ${err.message}`, 'error'))
+  }).catch((err) => logLine(`Cannot restore the last document: ${err.message}`, 'error'))
     .finally(revealStartup);
   startSessionHeartbeat();
   syncActiveCircuit(); // pick up the agent's active circuit immediately

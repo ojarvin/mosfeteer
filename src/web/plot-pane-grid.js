@@ -1,11 +1,11 @@
 /**
  * A plot's panes (core/plot-panes.js) in a window: one interactive plot
  * (plot-view.js) per pane, in the plot's grid. A shared axis pans and
- * zooms every pane together and is numbered only on the outside, as on
+ * zooms each pane together and is numbered only on the outside, as on
  * the drawing. The markers are the plot's: each pane shows its own
  * (core/plot-spec.js paneSpecs), and one dragged or added there is the
- * plot's again. While a trace is dragged over it, `dropAt` says where it
- * would go -- into a pane, or into a new pane on a side of it -- and
+ * plot's again. When a trace is dragged over it, `dropAt` says where it
+ * can go -- into a pane, or into a new pane on a side of it -- and
  * `showDrop` shades that part of the pane. A pane's number, dragged onto
  * another pane, swaps the two (`onSwap`).
  */
@@ -57,7 +57,7 @@ export function createPaneGrid({ height = 260, rowHeight = 190, wheel = 'always'
         onCursors: onCursors && ((next) => {
           const mine = grid.panes[k].cursors;
           const all = cursors.map((c, i) => (mine.includes(i) && next[mine.indexOf(i)] ? moved(c, next[mine.indexOf(i)]) : c));
-          // One added here: in this pane (a vertical line on a shared x is every pane's).
+          // One added here: in this pane (a vertical line on a shared x is each pane's).
           for (const added of next.slice(mine.length)) all.push(added.kind === 'point' || k === 0 || (added.kind === 'vertical' && grid.share.x) ? added : { ...added, pane: k });
           onCursors(all);
         }),

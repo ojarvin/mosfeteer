@@ -97,7 +97,7 @@ function pruneRoute(points, protectedPoints = []) {
 // Multi-terminal net routing: rectilinear Steiner minimum tree (RSMT) over the
 // coarse 40-grid with obstacle avoidance. This is the exact version of the
 // "rat nest" router: Dreyfus–Wagner subset DP on a grid graph whose vertices
-// are every cell of the terminals' padded bounding box; edge cost is one cell
+// are each cell of the terminals' padded bounding box; edge cost is one cell
 // plus tiny tie-break penalties that prefer pin-conformity and label clearance.
 // The DP minimizes total length; visible candidate routes prioritize fewer bends
 // before comparing lengths. Nets too large for the exponential DP fall back to
@@ -185,7 +185,7 @@ function gridDijkstra(initDist, adj, V, canceled = () => false) {
   return { dist, par };
 }
 
-/** Weight of a one-cell grid step, or null when the step is illegal: it would
+/** Weight of a one-cell grid step, or null when the step is illegal: it can
  *  run through a body interior, pass within a grid cell of a body (unless it is
  *  the valid one-cell pin leg), or lie on top of an existing wire. Legal steps cost
  *  one cell, plus tiny penalties that break length-ties toward pin-conformity
@@ -201,7 +201,7 @@ function pointOnSegment(point, a, b) {
     point.y >= Math.min(a.y, b.y) && point.y <= Math.max(a.y, b.y);
 }
 
-/** A shared MOS gate bus may cross its own transistor bodies, but only along
+/** A shared MOS gate bus can cross its own transistor bodies, but only along
  * the gate axis and only when the segment touches that component's gate pin. */
 export function gateBodyCrossingAllowed(a, b, r, env = {}) {
   const passages = env.gatePassages || [];
@@ -283,7 +283,7 @@ function edgeWeight(a, b, env) {
 }
 
 /** Build the coarse-grid graph over cell rows y0..y1 × cols x0..x1 (inclusive).
- *  Terminals are grid points; the graph's vertices are every grid cell in the
+ *  Terminals are grid points; the graph's vertices are each grid cell in the
  *  rectangle, edges are the legal one-cell steps. */
 function buildGridGraph(x0, y0, x1, y1, terminals, env, canceled = () => false) {
   const W = x1 - x0 + 1;
@@ -371,7 +371,7 @@ function steinerDP(graph, terminals, canceled = () => false) {
     const h = new Float64Array(V).fill(Infinity);
     const sa = new Int32Array(V).fill(-1);
     const low = mask & -mask;
-    // Every unordered pair of proper subsets {A, mask\A} is visited once by only
+    // Each unordered pair of proper subsets {A, mask\A} is visited after by only
     // iterating the submasks that contain the lowest set bit.
     for (let sub = (mask - 1) & mask; sub; sub = (sub - 1) & mask) {
       if (!(sub & low)) continue;
@@ -460,7 +460,7 @@ function simplifyBranch(path, env) {
   return path;
 }
 /** Turn a Steiner tree's segment set into renderable branches. Branch points are
- *  the terminals plus every vertex whose degree differs from 2; each maximal
+ *  the terminals plus each vertex whose degree differs from 2; each maximal
  *  chain between two branch points becomes one polyline (collinear cells
  *  compressed away). */
 function branchesFromSegments(segs, graph, allTerminalPts, env) {
@@ -543,7 +543,7 @@ export function steinerBranches(terminals, env = { rects: [], pins: new Map(), w
       return reduceBranches(paths, unique);
     }
     // Exact DP out of budget or the region never connected: 2-approximation
-    // via the MST of all pairwise shortest paths (reduceBranches does Kruskal).
+    // through the MST of all pairwise shortest paths (reduceBranches does Kruskal).
     const paths = [];
     for (let i = 0; i < k; i++) {
       for (let j = i + 1; j < k; j++) {
@@ -561,7 +561,7 @@ export function steinerBranches(terminals, env = { rects: [], pins: new Map(), w
  * straight run whose two ends turn into legs, with legs off both of its sides
  * and no terminal on it, each leg running straight to a terminal; it moves to
  * halfway between the nearest terminals on either side, so a tail node under a pair is a centred tee rather than the
- * shortest tree's bar hugging the pair's pins. A bar moves only where every
+ * shortest tree's bar hugging the pair's pins. A bar moves only where each
  * new edge is routable and the tree stays a tree. Returns the segment set.
  */
 function centreBars(segs, graph, env) {
@@ -681,7 +681,7 @@ function centreBars(segs, graph, env) {
 }
 
 /** Compute the Steiner tree's segment set, growing the routing region until all
- *  terminals are connected (a big body next to the net may need several cells of
+ *  terminals are connected (a big body next to the net can need several cells of
  *  padding to route around). Returns {segs, graph} or null for the fallback. */
 const MAX_EXACT_VERTICES = 25_000;
 const MAX_EXACT_WORK = 120e6;
@@ -732,7 +732,7 @@ function steinerTree(terminals, env) {
 }
 
 /** Single-polyline form of the Steiner tree: a depth-first walk of the branch
- *  tree from the first terminal, visiting every terminal (route reversals at
+ *  tree from the first terminal, visiting each terminal (route reversals at
  *  junctions/terminals are preserved by pruneRoute). */
 export function steinerRoute(terminals, env) {
   const branches = steinerBranches(terminals, env);
@@ -779,8 +779,8 @@ export function steinerRoute(terminals, env) {
  * the four corners of one non-degenerate, grid-aligned rectangle and the pairs
  * must be its opposite diagonals. The returned value is `[pathA, pathB]`,
  * preserving each input pair's endpoint order. These are protected direct
- * paths: introducing elbows here would change the authored diagonal geometry
- * and would make a crossing look electrically ambiguous.
+ * paths: introducing elbows here can change the authored diagonal geometry
+ * and can make a crossing look electrically ambiguous.
  */
 export function balancedCrossCoupling(pairA, pairB) {
   const asPair = (pair) => {
@@ -837,7 +837,7 @@ export function segmentsCross(a, b, c, d) {
 
 /**
  * True if a segment a->b ENTERS the strict interior of rect r. Managed routes
- * are axis-aligned, while protected direct paths may be diagonal, so this uses
+ * are axis-aligned, but protected direct paths can be diagonal, so this uses
  * open-rectangle clipping rather than an axis-only span test. A segment that
  * merely touches an edge or corner remains legal; any positive-length portion
  * in the interior is a body drill.
@@ -871,7 +871,7 @@ export function segThroughInterior(a, b, r) {
 //   wires   [[{x,y},...]]          existing net polylines (avoid overlap)
 // }
 // Preference order (lexicographic): fewest bbox interiors crossed, fewest
-// collinear overlaps, most clearance (>= 1 grid cell from every body, barring
+// collinear overlaps, most clearance (>= 1 grid cell from each body, barring
 // the pin legs), best straight-on pin access, fewest bends, shortest route
 // (each segment within 2 grid cells of a block-diagram or signal-flow body
 // counting 3 cells more, roomScore),
@@ -1009,7 +1009,7 @@ function labelScore(pts, env) {
   return n;
 }
 
-// Clearance is a hard invariant for committed routes. A segment may touch a
+// Clearance is a hard invariant for committed routes. A segment can touch a
 // component body only at a terminal pin on that body; otherwise it must stay at
 // least one grid cell clear.
 function onBodyBoundary(p, r) {
@@ -1024,7 +1024,7 @@ function pointAt(a, b, distance) {
 }
 
 /**
- * Check body clearance while allowing only the first/last one-cell leg at a
+ * Check body clearance when allowing only the first/last one-cell leg at a
  * valid terminal. A turned, interior obstacle-edge segment is also retained
  * for tightly packed multi-terminal layouts. Shared MOS gate passages are
  * handled before this generic clearance policy.
@@ -1032,7 +1032,7 @@ function pointAt(a, b, distance) {
 export function bodyClearanceSafe(a, b, index, points, rect, env, options = {}) {
   const distance = segRectDist(a, b, rect);
   // Component moves use pin rectangles rather than pin direction: a retained
-  // authored connector may be re-anchored on either axis, but still only at a
+  // authored connector can be re-anchored on either axis, but still only at a
   // real terminal/body boundary.
   if (options.pinRects) {
     if (distance === 0 && index > 1 && index < points.length - 1) return true;
@@ -1045,7 +1045,7 @@ export function bodyClearanceSafe(a, b, index, points, rect, env, options = {}) 
       (index === 1 && reachesPin(b)) ||
       (index === points.length - 1 && reachesPin(a));
   }
-  // A route may follow an obstacle edge only after it has turned away from a
+  // A route can follow an obstacle edge only after it has turned away from a
   // terminal leg. Keep this exception limited to edge-touching geometry;
   // clearance violations in open space are still rejected.
   if (distance === 0 && index > 1 && index < points.length - 1) return true;
@@ -1163,7 +1163,7 @@ function scoreCandidate(pts, env) {
   return [bboxCrossings(pts, env), overlap, clearanceScore(pts, env), labelScore(pts, env), conformScore(pts, env), bendCount(pts), routeLength(pts) + ROOM_COST * roomScore(pts, env), midpoint, cross];
 }
 
-/** Enumerate straight / L / Z candidates (Z via channel rows and columns). */
+/** Enumerate straight / L / Z candidates (Z through channel rows and columns). */
 function routeCandidates(from, to) {
   const out = [];
   const add = (pts) => {
@@ -1193,7 +1193,7 @@ function routeCandidates(from, to) {
  * (a clean outside bend, never drilling
  * the body) are generated alongside the plain straight/L/Z ones; the conform
  * score prefers them, except when a constrained shared MOS gate passage makes
- * the direct gate bus intentional. When every candidate fails the hard-safety
+ * the direct gate bus intentional. When each candidate fails the hard-safety
  * checks the answer is null — no safe route — and the caller decides what to do.
  */
 export function smartRoute(from, to, env = { rects: [], pins: new Map(), wires: [] }) {

@@ -1,5 +1,5 @@
 /**
- * Miller approximation, applied as a pre-solve modeling transform.
+ * Miller approximation. It applies as a pre-solve modeling transform.
  *
  * A feedback network (any series/parallel combination of R/L/C — most
  * commonly a single `C_gd`) bridging a gain device's gate and drain makes
@@ -10,7 +10,7 @@
  * with two decoupled shunt impedances: `Z_fb/(1-A_v)` at the gate and
  * `Z_fb/(1-1/A_v)` at the drain. This module finds that bridge from the
  * primitive graph and performs exactly that substitution before anything
- * reaches `buildMNA`, provided the bridge opens at DC. Conducting feedback
+ * reaches `buildMNA`, if the bridge opens at DC. Conducting feedback
  * remains in MNA to preserve DC loading and feedthrough.
  */
 import { AC_GROUND } from './context.js';
@@ -68,7 +68,7 @@ function collectBridgeCandidates(primitives, gate, drain) {
   return bridge.length ? bridge : null;
 }
 
-/** Every internal node of `bridge` must be touched only by primitives inside it. */
+/** Each internal node of `bridge` must be touched only by primitives inside it. */
 function bridgeIsPrivate(bridge, allPrimitives, gate, drain) {
   const internalNodes = new Set();
   for (const primitive of bridge) {
@@ -166,7 +166,7 @@ function mentions(value, name) {
  * symbol the model figure names it by, with its value kept beside it
  * (`metadata.millerCapacitance`): the equations then read in the figure's
  * terms, and substituting the value back gives the same result exactly,
- * since the shunt is linear in it. Any other shunt keeps its admittance.
+ * because the shunt is linear in it. Any other shunt keeps its admittance.
  */
 function millerShunt(id, node, admittance, metadata, ops) {
   const shunt = { kind: 'admittance', id, terminals: { a: node, b: AC_GROUND }, value: admittance, metadata };
@@ -183,7 +183,7 @@ function millerShunt(id, node, admittance, metadata, ops) {
 }
 
 /**
- * Detect and substitute every gate/drain Miller bridge in `primitives`.
+ * Detect and substitute each gate/drain Miller bridge in `primitives`.
  * Returns `{ primitives, applied, retained }`: a (possibly unchanged) primitive list
  * and the list of `{ device, gate, drain }` bridges actually replaced.
  * Never throws — any device whose bridge doesn't cleanly reduce, or whose

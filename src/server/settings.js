@@ -1,5 +1,5 @@
 /**
- * Per-installation settings, kept with the app (`data/settings.json`, which
+ * Per-installation settings. The app keeps them (`data/settings.json`, which
  * is gitignored) rather than in a hidden per-user directory. Documents never
  * live here; they live in the workspace folder or wherever the user saved them.
  */
@@ -41,7 +41,7 @@ export function createSettingsStore(file) {
           recent: Array.isArray(data.recent) ? data.recent.filter((path) => typeof path === 'string').slice(0, MAX_RECENT) : [],
         };
       } catch (error) {
-        if (error.code !== 'ENOENT') console.error(`warning: could not read ${file}: ${error.message}`);
+        if (error.code !== 'ENOENT') console.error(`warning: cannot read ${file}: ${error.message}`);
       }
       return settings;
     },

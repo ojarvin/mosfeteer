@@ -1,5 +1,5 @@
 /**
- * Net beams: while the pointer is over a net, a curved beam of light from the
+ * Net beams: when the pointer is over a net, a curved beam of light from the
  * pointer to each other physical net its name connects it to (the virtual
  * connections of equal names), the way Virtuoso shows them. Geometry only;
  * the editor draws it (src/web/net-beams.js) and nothing of it is saved.

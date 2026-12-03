@@ -170,11 +170,13 @@ history follows the drawing; only the editor's Save adds a save point.
   there. A change to a window's controls, keys, or syntax updates its
   guide; `test/guides.test.js` fails on a control, key, figure target, or
   example the program no longer has, and on a window without a guide.
-- GUI text (guides, keymap, tips, tutorials, hints, messages) follows
-  ASD-STE100 Simplified Technical English: one instruction per sentence,
-  at most 20 words in a step and 25 in a description, active voice, the
-  articles kept, no "since", "may", "should", "while", or "every".
-  `test/guides.test.js` holds the guides to it.
+- GUI text (guides, keymap, tips, tutorials, hints, messages), code
+  comments, and commit messages follow ASD-STE100 Simplified Technical
+  English: one instruction per sentence, at most 20 words in a step and 25
+  in a description, active voice, the articles kept, no "since", "may",
+  "should", "while", "would", "once", or "every". `test/guides.test.js`
+  holds the guides to it; `test/ste-language.test.js` holds the words of
+  the comments, messages, and HTML in `src/` and `launch.mjs`.
 - Update this file only for durable cross-cutting invariants; put feature
   contracts in the focused docs and implementation facts in source and
   tests. Remove stale prose instead of appending.

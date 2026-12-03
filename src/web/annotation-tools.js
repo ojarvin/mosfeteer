@@ -23,7 +23,7 @@ import { editor } from './editor-state.js';
 import { enterNetLabelMode, activateSelect, commit, markModelChanged, nearestTerminal, pickAt, pickLabel, pickWire, render, selectedLabels, setLabelSelection, setSelection, snappedWorld, snapshot } from './main.js';
 
 /** Return the drawable wire candidates under a label-placement click.  A
- * snapped crossing may belong to several physical nets; keep those identities
+ * snapped crossing can belong to several physical nets; keep those identities
  * separate so the selected/highlighted-net rule below can resolve it without
  * relying on render order. */
 function netLabelCandidatesAt(world) {
@@ -122,7 +122,7 @@ export function promptText({ title, placeholder = '', value = '' }) {
   box.style.left = `${Math.max(8, Math.min(window.innerWidth - 300, at.x + 12))}px`;
   box.style.top = `${Math.max(8, Math.min(window.innerHeight - 90, at.y + 12))}px`;
   document.body.append(box);
-  // Focus once the key that opened it is done: the editor puts focus back on
+  // Focus after the key that opened it is done: the editor puts focus back on
   // the canvas as it handles that key.
   setTimeout(() => { input.focus(); input.select(); }, 0);
   return new Promise((resolve) => {
@@ -178,7 +178,7 @@ export function askNetLabelNames() {
   });
 }
 
-/** Place a math-capable ordinary label and open its editor with the caret
+/** Place a math-capable ordinary label and open its editor with the text cursor
  * between the two dollar delimiters. The persisted object remains a normal
  * LabelInstance, with only `math:true` changing its renderer. */
 export function placeEquationAt(world) {
@@ -234,7 +234,7 @@ export function commitLineAnnotation(includeCursor = true) {
   logLine(`Added a line with ${points.length} points.`);
   editor.annotationPoints = [];
   editor.lastLineClick = null;
-  // Like every tool, the line tool stays armed until Esc.
+  // Like each tool, the line tool stays armed until Esc.
   render();
   return true;
 }
@@ -345,7 +345,7 @@ export function highlightNetAt(world) {
     });
     noteTip('net-highlight');
   } catch (err) {
-    logLine(`Could not highlight the net: ${err.message}`, 'error');
+    logLine(`Cannot highlight the net: ${err.message}`, 'error');
     return false;
   }
   const name = net.name || net.id;
@@ -372,9 +372,9 @@ export function removeAllNetHighlights() {
   render();
 }
 
-// The name a pasted net label carries while the net label tool places it.
+// The name a pasted net label carries when the net label tool places it.
 // Cleared whenever a tool is picked, so a plain l never inherits it.
-// The names the net label tool carries: { names, index, once, repeat }. A
+// The names the net label tool carries: { names, index, after, repeat }. A
 // pasted label repeats its one name until Esc; typed names are placed one
 // after another, the tool ending with the last.
 let pastedNetName = null;
@@ -412,7 +412,7 @@ function pastingNetName() {
   return editor.labelMode === 'net' && pastedNetName ? pastedNetName.names[pastedNetName.index] || null : null;
 }
 
-/** Where the pasted name would land under `world`, for the overlay preview;
+/** Where the pasted name can land under `world`, for the overlay preview;
  *  free text typed first follows the cursor too. */
 export function netLabelPastePreview(world) {
   if (editor.labelMode === 'annotation' && pendingAnnotationText) {
@@ -427,7 +427,7 @@ export function netLabelPastePreview(world) {
 
 /** Attach the pasted name to the wire at `world`: an unnamed net takes it, a
  * net of that name gains another label, and a differently named net is
- * renamed only once the user confirms. */
+ * renamed only one time the user confirms. */
 async function pasteNetLabelAt(world, name) {
   const target = netLabelTargetAt(world);
   if (!target) {
@@ -465,7 +465,7 @@ async function pasteNetLabelAt(world, name) {
 export function placeNetLabelAt(world, placement = null) {
   const name = pastingNetName();
   if (name) {
-    // A dragged label places once, hit or miss, then hands back to Select;
+    // A dragged label places after, hit or miss, then hands back to Select;
     // typed names step on to the next, and the last hands back too.
     const queue = pastedNetName;
     pasteNetLabelAt(world, name).then((placed) => {
@@ -513,7 +513,7 @@ export function placeNetLabelAt(world, placement = null) {
       commit(() => { label = editor.circuit.addNetLabel(net.id, { anchor: point, ...look }); });
     }
   } catch (err) {
-    logLine(`Could not add the net label: ${err.message}`, 'error');
+    logLine(`Cannot add the net label: ${err.message}`, 'error');
     return false;
   }
   setSelection([]);

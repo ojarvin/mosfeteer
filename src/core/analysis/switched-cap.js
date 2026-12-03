@@ -3,9 +3,9 @@
  * function, by charge conservation from phase to phase.
  *
  * The clock is the timing diagram's (or, without one, the beats'): one
- * period steps through its states, and in each a switch is closed while its
+ * period steps through its states, and in each a switch is closed when its
  * phase is high (timing-diagram.js timingStates). Within a state, closed
- * switches join nodes into one; every joined node is then one of:
+ * switches join nodes into one; each joined node is then one of:
  *
  * - **held**: on the AC ground (a rail, ground, or an input port not under
  *   test) at 0, or on the input under test at its sample u;
@@ -20,10 +20,10 @@
  * ground (an ideal common-mode feedback). The input is sampled one of two
  * ways (`sampling`):
  *
- * - **once a period** ('period', the default): a sample held for a whole
- *   period, u[n], as a sample-and-hold drives it; every state sees the same
+ * - **one time a period** ('period', the default): a sample held for a whole
+ *   period, u[n], as a sample-and-hold drives it; each state sees the same
  *   value. H(z), z one period's delay.
- * - **every slot** ('slot'): the input moves within the period, and each
+ * - **each slot** ('slot'): the input moves within the period, and each
  *   state takes it as it is at that state's end. For a tone that is u
  *   delayed by the state's place in the period, w^(end) with w one slot's
  *   delay (z = w^S, S slots a period); the output is read against the input
@@ -32,7 +32,7 @@
  *   and its notches show (at multiples of the period's rate).
  *
  * The output is read at the end of one state of that period, and H solves
- * every state's equations at once.
+ * each state's equations immediately.
  *
  * A capacitor is its value when that is a coefficient (C_S, 2*C_u), else
  * the symbol the small-signal analysis gives it (its refdes: CS, C1). Anything an SC circuit is not made of -- a resistor, a
@@ -57,7 +57,7 @@ import { switchedCapNoise } from './switched-cap-noise.js';
 import { analysisFailure } from './shared.js';
 
 const VARIABLE = 'z';
-/** One slot's delay, the variable of an every-slot result (z = w^S). */
+/** One slot's delay, the variable of an each-slot result (z = w^S). */
 const SLOT_VARIABLE = 'w';
 // Drawn parts that carry no charge and no current of their own: ports and
 // solder dots (rails and ground are reference markers, isReferenceMarker).
@@ -124,7 +124,7 @@ function joiner() {
  * small-signal analysis takes them; one of each is found when the drawing
  * has only one), `readout` (the state whose end the output is read at: its
  * index, or its name; the last by default), `sampling` ('period' or 'slot',
- * above). Returns `{ ok, variable ('z', or 'w' sampled every slot), slots,
+ * above). Returns `{ ok, variable ('z', or 'w' sampled each slot), slots,
  * sampling, value (H, exact), tex, equation, states, readout, zeros, poles,
  * capacitors }` or a failure `{ ok: false, code, error }`.
  */
@@ -226,7 +226,7 @@ export function analyzeSwitchedCap(circuit, options = {}) {
 
   const power = (base, count) => Array.from({ length: count }, () => base).reduce((product, factor) => ops.mul(product, factor), ops.one);
   const phaseMaps = [];
-  // Sampled every slot, a state takes the input as it is at its end: u
+  // Sampled each slot, a state takes the input as it is at its end: u
   // ahead by w^end (the state's place in the period).
   const ahead = (index) => (perSlot ? power(lift(symbol(SLOT_VARIABLE)), states[index].end) : ops.one);
   for (const layout of layouts) {
@@ -332,7 +332,7 @@ export function analyzeSwitchedCap(circuit, options = {}) {
     Phi = matrixTimes(map.M, Phi);
     gamma = plus(times(map.M, gamma), map.gain);
   }
-  // One period back: z^-1, or w^-S sampled every slot.
+  // One period back: z^-1, or w^-S sampled each slot.
   const zInverse = ops.div(ops.one, perSlot ? power(lift(symbol(SLOT_VARIABLE)), phases.slots) : lift(symbol(VARIABLE)));
   const loop = identity.map((row, i) => row.map((value, j) => ops.sub(value, ops.mul(zInverse, Phi[i][j]))));
   const settled = n ? solveLinearSystem(loop, gamma.map((value) => [value]), { ops }) : { ok: true, values: [] };
@@ -343,11 +343,11 @@ export function analyzeSwitchedCap(circuit, options = {}) {
   let before = last.map((value) => ops.mul(zInverse, value));
   for (let k = 0; k < readout; k += 1) before = plus(times(phaseMaps[k].M, before), phaseMaps[k].gain);
   const out = phaseMaps[readout].output;
-  // Every slot, the output is read against the input as it is then.
+  // Each slot, the output is read against the input as it is then.
   const sampled = out.slice(1).reduce((sum, coefficient, j) => ops.add(sum, ops.mul(coefficient, before[j])), out[0]);
   const raw = perSlot ? ops.div(sampled, ahead(readout)) : sampled;
   if (raw?.budgetExceeded) return failure('budget', 'The circuit is too large to solve exactly.');
-  // A capacitor reset every period is a state the input never reaches: its
+  // A capacitor reset each period is a state the input never reaches: its
   // pole and zero cancel, and the result is as low an order as it really is.
   // A factor in the capacitances alone ((C_S + C_F)^2 over and under) goes
   // too: each capacitance in turn taken as the variable.
@@ -358,9 +358,9 @@ export function analyzeSwitchedCap(circuit, options = {}) {
   let noise = null;
   // kT/C noise is worked out per period: it is the circuit's own, whatever
   // the input does within the period.
-  if (options.noise && perSlot) noise = { ok: false, error: 'The kT/C noise is worked out with the input sampled once a period: choose that to see it.' };
+  if (options.noise && perSlot) noise = { ok: false, error: 'The kT/C noise is worked out with the input sampled one time each period. Choose that sampling to see it.' };
   else if (options.noise) try {
-    // Its own budget: the transfer function's may be spent.
+    // Its own budget: the transfer function's can be spent.
     // In symbols it can grow past reading (unmatched halves): then it is
     // refused, quickly, and the calculator's numbers still come.
     const noiseOps = createRationalOps({ variable: VARIABLE, maxOperations: options.noiseMaxOperations ?? (numbers ? 2_000_000 : 300_000) });
@@ -392,7 +392,7 @@ export function analyzeSwitchedCap(circuit, options = {}) {
     capacitors: capacitors.filter((cap) => !cap.stray).map((cap) => cap.refdes),
     // The op-amps' finite gains' symbols (A1), apart from the capacitances.
     gains: opamps.filter((opamp) => opamp.gain).map((opamp) => opamp.gain),
-    // Every symbol a number can be given for: the capacitances, the gains.
+    // Each symbol a number can be given for: the capacitances, the gains.
     symbols: [...new Set([...capacitors.flatMap((cap) => [...expressionSymbols(cap.value, variable)]), ...opamps.map((opamp) => opamp.gain).filter(Boolean)])].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })),
     value,
     tex,
@@ -412,11 +412,11 @@ export const STRAY = 'C_{p}';
  * C_p from that node to ground. A node that is always held -- by the
  * input, ground, an ideal op-amp's virtual ground, or its output -- gives
  * the same H(z): its strays are harmless (the stray-insensitive
- * integrator's every plate). One that floats in some phase gives an H(z)
+ * integrator's each plate). One that floats in some phase gives an H(z)
  * in C_p. `options` as analyzeSwitchedCap's. Returns `{ ok, nodes: [{
  * node, name, plates: [refdes.terminal], parts, sensitive, value, tex,
  * error }] }` or a failure; `name` the net's name, or null for an unnamed
- * one; `parts` every part with a terminal there, to tell it by.
+ * one; `parts` each part with a terminal there, to tell it by.
  */
 export function switchedCapStrays(circuit, options = {}) {
   const base = analyzeSwitchedCap(circuit, { ...options, noise: false });

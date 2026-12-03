@@ -1,7 +1,7 @@
 /**
- * Find and replace in the side panel. The Ctrl+F filter also lists every
+ * Find and replace in the side panel. The Ctrl+F filter also lists each
  * label and block caption containing its text under "Text"; the replace row
- * (Ctrl+H) rewrites all of them at once; its toggles match case and take
+ * (Ctrl+H) rewrites all of them immediately; its toggles match case and take
  * the text as a regular expression. What counts as a match and how each
  * text is renamed is core/label-search.js.
  */
@@ -55,7 +55,7 @@ function selectMatch(entry) {
   render();
 }
 
-/** List the matching texts, each with what it becomes while replacing. */
+/** List the matching texts, each with what it becomes when replacing. */
 export function renderTextMatches() {
   if (!sectionEl || !listEl) return;
   const find = findText();
@@ -134,7 +134,7 @@ function closeReplace() {
   refresh();
 }
 
-/** Escape while replacing ends the whole find: both fields clear, the replace
+/** Escape when replacing ends the whole find: both fields clear, the replace
  *  row closes, and the keyboard goes back to the drawing. */
 function endFindReplace() {
   replaceEl.value = '';

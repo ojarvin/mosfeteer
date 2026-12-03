@@ -28,7 +28,7 @@ function selectedTextTargets() {
   }
   // Keep the result shape used by the shared text-style controls.  Schematic
   // block text is no longer a separate selection role, but the panel still
-  // asks for this collection while deciding whether its row is visible.
+  // asks for this collection when deciding whether its row is visible.
   return { labels: [...labels.values()], blocks: [] };
 }
 
@@ -125,7 +125,7 @@ function setSinglePathArrowhead(net, value) {
   if (!path || path.length < 2) return false;
   net.wireStyles = polylineArrowheadStyles(net.wireStyles, 0, path, value);
   // Segment styles now carry the endpoint-only placement. Leaving a net-wide
-  // value here would make the renderer inherit it at every segment.
+  // value here can make the renderer inherit it at each segment.
   delete net.style.arrowhead;
   return true;
 }
@@ -398,7 +398,7 @@ export function handleStyleControlClick(root, ev) {
   return true;
 }
 
-/** The panel only exists while something is styleable; an open context menu's
+/** The panel only exists when something is styleable; an open context menu's
  * strip follows the same selection. */
 export function updateStyleControls() {
   const state = selectionStyleState();

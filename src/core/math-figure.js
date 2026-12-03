@@ -1,6 +1,6 @@
 /**
  * A tool's table on the drawing: one math label, a table in TeX (`&`
- * between columns, `\hline` a rule: render.js mathTableHtml), known by its
+ * between columns, `\hline` a rule: render.js mathTableHtml). Its identity is its
  * figure identity (figures.js). Writing it again rewrites the table there --
  * the selected one of that identity, else the only one -- keeping its
  * top-left corner; with none, a new one goes where its kind goes, packed

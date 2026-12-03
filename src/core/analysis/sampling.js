@@ -2,7 +2,7 @@
  * Sampling a continuous path: the z-domain transfer function a sampler sees
  * through an H(s) path driven by a sampled signal (a DAC and a loop filter,
  * say). Each sample x[k] enters the path as an impulse at t = kT -- the
- * path's H(s) includes the DAC's pulse, e.g. (1 - e^{-sT})/s -- and the
+ * path's H(s) includes the DAC's pulse, for example (1 - e^{-sT})/s -- and the
  * sampler reads the response just before each t = nT, so a pulse edge
  * landing on a sample counts from the next one (an NRZ DAC with no excess
  * delay gives its natural z^-1). This is exact, not a transform choice:
@@ -13,7 +13,7 @@
  * Each R_tau is put in controllable canonical form (A, B, C_tau); its
  * samples are C_tau e^{A delta} (e^{AT})^j B after the first sample past
  * tau, so the sum is a rational in z with the denominator det(zI - e^{AT})
- * shared by every delay -- repeated poles (integrators) need no special
+ * shared by each delay -- repeated poles (integrators) need no special
  * case. Numbers only: the path's coefficients must have values.
  */
 

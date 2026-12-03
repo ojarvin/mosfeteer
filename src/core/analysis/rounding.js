@@ -3,17 +3,17 @@
  * simple fraction m/n, n at most a chosen denominator (or a power of two),
  * or exactly a chosen n. Whatever realizes the coefficient -- a ratio of
  * unit elements of any kind, or a digital multiplier -- it reads as "m
- * units over n": the larger n may be, the finer the steps and the more
+ * units over n": the larger n can be, the finer the steps and the more
  * units it costs.
  *
- * The fractions are kept during the search, not made after it: every
+ * The fractions are kept during the search, not made after it: each
  * candidate the search proposes is snapped to the nearest fractions
  * (`fractionSnapper`) before it is scored, so the search only ever weighs
  * numbers that can be built, and the best it finds is one. The gains into
  * one block share its n (coefficientGroups), so a block's coefficients read
  * m_1/n, m_2/n, ...; a block's n is the one (up to its largest) that its
  * gains snap to most accurately, or the n set for it exactly. After the
- * search, `polishSearch` moves each by one unit while that helps.
+ * search, `polishSearch` moves each by one unit when that helps.
  */
 
 import { fitnessOf } from './optimize.js';
@@ -170,7 +170,7 @@ export function fractionSnapper(parameters, { denominator = 32, fixed = false, d
 
 /**
  * After a search on fractions: each coefficient moved by one unit (1/n)
- * up or down while that helps, never to zero nor across it. A generator of
+ * up or down when that helps, never to zero nor across it. A generator of
  * batches to score, as the optimizer's: it yields `{ batch, phase, step,
  * steps }` and takes the scores back -- a batch item is the numbers (the
  * quick test) or `{ verify: numbers }` (the long one: the start and the

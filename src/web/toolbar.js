@@ -1,6 +1,6 @@
 /** Display names and extra search words for the insert menu, keyed by symbol type. */
 /** A part's name short enough for a radial tile: the parenthetical and the
- *  words every sibling shares go (the full name stays in the tooltip). */
+ *  words each sibling shares go (the full name stays in the tooltip). */
 export function shortPlacementLabel(type) {
   const label = PLACEMENT_LABELS[type] || String(type).replace(/_/g, ' ');
   const sequential = label.match(/^(D flip-flop|L latch) \((.*)\)$/);
@@ -160,7 +160,7 @@ export function placementSearchScore(query, type) {
 export const INSERT_RECENT_LIMIT = 5;
 
 /** Most-recently-used ordering: `type` moves to the front of `list`, appearing
- *  once, and the list is trimmed to `limit`. */
+ *  after, and the list is trimmed to `limit`. */
 export function withRecentType(list, type, limit = INSERT_RECENT_LIMIT) {
   if (!type) return [...list];
   return [type, ...list.filter((entry) => entry !== type)].slice(0, limit);
@@ -330,7 +330,7 @@ const EDITOR_KEYMAP = Object.freeze([
     ['Up / Down', 'Go through the matches. Left and Right go to the next category.'],
     ['Enter / click', 'Put the ghost at the cursor.'],
     ['Arrow keys (ghost)', 'Move the cursor and the placement ghost.'],
-    ['Shift while moving', 'Keep a drag or a ghost on a horizontal or vertical line.'],
+    ['Shift during a move', 'Keep a drag or a ghost on a horizontal or vertical line.'],
     ['r / Shift+R', 'Turn or mirror the component ghost.'],
     ['Ctrl/Cmd+R', 'Mirror the component ghost vertically.'],
     ['hold Alt', 'Put or copy symmetrically. Set a mirror axis, move away from it, and put the two halves.'],

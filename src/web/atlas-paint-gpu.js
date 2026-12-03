@@ -2,7 +2,7 @@
  * The Atlas desk in WebGL2: the same drawing operations as the 2D painter
  * (atlas-paint-2d.js). Each design is a mipmapped texture, which zooms
  * smoothly at any scale; the grid, shadows, glows, and beams are shaders.
- * Once uploaded, a design's bitmap is closed: the texture is its one copy.
+ * After uploaded, a design's bitmap is closed: the texture is its one copy.
  */
 
 import { DITHER, QUAD_VERTEX, ROUNDED_BOX, createQuad, createShapes, linkProgram, premultiplied, textMeasure } from './gpu.js';
@@ -135,7 +135,7 @@ uniform vec2 u_device;
 uniform vec3 u_under, u_light;
 uniform float u_soft, u_fade, u_reveal, u_seed;
 ${LIGHT}
-// This pixel's middle, from the window itself: the same in every shape, so
+// This pixel's middle, from the window itself: the same in each shape, so
 // two shapes cut along one line agree on which side each pixel is.
 vec2 v_p;
 out vec4 color;
@@ -391,7 +391,7 @@ export function createGpuDesk(canvas, gl) {
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   gl.activeTexture(gl.TEXTURE0);
-  // The atlas as uploaded: its generation (every row is sent on a new one).
+  // The atlas as uploaded: its generation (each row is sent on a new one).
   let glyphsSent = 0;
   // The hit mask of the design being drawn (u_hits), and which one it holds.
   const hitTexture = gl.createTexture();
@@ -454,7 +454,7 @@ export function createGpuDesk(canvas, gl) {
     setImage('bias', image.u.u_bias, bias);
     setImage('blur', image.u.u_blur, blur);
     setImage('reveal', image.u.u_reveal, reveal);
-    // The edge's shape only matters while it is coming up.
+    // The edge's shape only matters when it is coming up.
     if (reveal < 1) setImage('seed', image.u.u_seed, seed);
     shapes.paintQuad();
   };

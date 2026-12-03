@@ -68,7 +68,7 @@ export function texTokens(tex) {
   return tokens;
 }
 
-/** Where a line may break: before a sign between two terms, or a relation
+/** Where a line can break: before a sign between two terms, or a relation
  *  after the first. */
 function breakable(tokens, index, firstRelation) {
   const token = tokens[index];

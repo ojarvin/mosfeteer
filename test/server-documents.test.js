@@ -421,7 +421,7 @@ serverTest('a server whose code changed on disk refuses to write documents', asy
   code = 'v2';
   const refused = await put('stale');
   assert.equal(refused.status, 409);
-  assert.match((await refused.json()).error, /relaunch/);
+  assert.match((await refused.json()).error, /start Mosfeteer again/);
   const cmd = await fetch(`${app.url}api/circuits/stale/cmd`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cmd: 'add resistor R1' }),
   });

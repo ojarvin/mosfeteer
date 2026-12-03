@@ -17,7 +17,7 @@ const SIGNAL_COMMON = {
   refPos: null,
   labelOffset: null,
   defaultValue: '',
-  // Signal-flow operators are useful while a drawing is being composed. An
+  // Signal-flow operators are useful when a drawing is being composed. An
   // unconnected arm is intentional until the surrounding signal path exists.
   allowFloatingTerminals: true,
 };
@@ -191,7 +191,7 @@ export const sampler = defineSymbol({
     // one mitred corner of the wire's width.
     { kind: 'path', d: 'M -80 0 L -40 0 L 21.3 -51.4', style: 'symbol', terminalLead: true },
     { kind: 'path', d: 'M 40 0 L 80 0', style: 'symbol', terminalLead: true },
-    // The arrow round the pivot, across the arm: it closes once a period.
+    // The arrow round the pivot, across the arm: it closes one time a period.
     { kind: 'path', d: 'M -30.3 -55.1 A 56 56 0 0 1 9.9 -25.4', style: 'symbol', fill: 'none' },
     { kind: 'polygon', points: [{ x: 0.4, y: -24.4 }, { x: 15.7, y: -5.9 }, { x: 17.6, y: -29.9 }], fill: 'foreground' },
   ],
@@ -203,7 +203,7 @@ export const sampler = defineSymbol({
 });
 
 /**
- * Rate changers on the sampled side: a downsampler keeps every M-th sample
+ * Rate changers on the sampled side: a downsampler keeps each M-th sample
  * (a decimator's rate change, `↓M`), an upsampler puts L - 1 zeros after
  * each sample (an interpolator's, `↑L`). The factor is the value, drawn
  * inside the box as math. Neither filters: draw the decimation or
@@ -230,7 +230,7 @@ function rateChanger(type, description, refPrefix) {
   });
 }
 
-export const downsample = rateChanger('downsample', 'Downsampler (keeps every M-th sample)', 'DEC');
+export const downsample = rateChanger('downsample', 'Downsampler (keeps one sample in M)', 'DEC');
 export const upsample = rateChanger('upsample', 'Upsampler (L - 1 zeros after each sample)', 'INT');
 
 /**

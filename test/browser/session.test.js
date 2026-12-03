@@ -390,7 +390,7 @@ describe('documents and sessions', { skip: browserSkip() }, () => {
         const shown = (selector) => getComputedStyle(document.querySelector(selector)).display !== 'none';
         return { svg: shown('.export-svg'), png: shown('.export-png'), html: shown('.export-html'), beats: shown('.export-selection-row'), guide: document.getElementById('export-page-guide').value, summary: document.getElementById('export-report-summary').textContent };
       })()`);
-      assert.deepEqual(dialog, { svg: false, png: false, html: true, beats: false, guide: 'custom', summary: 'The notes with 1 figure, sized for Custom (12 cm, 9 pt).' });
+      assert.deepEqual(dialog, { svg: false, png: false, html: true, beats: false, guide: 'custom', summary: 'The notes with 1 figure. The size is for Custom (12 cm, 9 pt).' });
       await h.evaluate(`(() => { for (const box of document.querySelectorAll('#export-form [name=format]')) box.checked = box.value === 'html'; document.getElementById('export-name').value = 'amp-report'; })()`);
       await h.click('#export-submit');
       await h.until(`window.__exported >= 1`, 90000);

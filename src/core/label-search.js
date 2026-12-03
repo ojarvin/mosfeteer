@@ -3,7 +3,7 @@ import { switchState } from './beats.js';
 import { MOS_SIZE_ROLE } from './mos-size.js';
 import { PART_VALUE_ROLE } from './part-value.js';
 
-// Search and replace over the drawing's text: every label role (net names,
+// Search and replace over the drawing's text: each label role (net names,
 // part names, switch phases, rail names, annotations, equations, captions),
 // block captions, and net names no label shows. A search without markup
 // looks through it (`M1` finds `M_{1}`, `phi1` finds `$\phi_1$`); one with
@@ -40,7 +40,7 @@ function netNameShown(circuit, net, labelled) {
   return false;
 }
 
-/** Every searchable text in the drawing, as { key, role, text, label?,
+/** Each searchable text in the drawing, as { key, role, text, label?,
  * refdes?, netId? }. A label's key is `label:<id>`, a block caption's
  * `block:<refdes>`, and a net name no label shows `net:<id>`. */
 function searchableTexts(circuit) {
@@ -55,7 +55,7 @@ function searchableTexts(circuit) {
       texts.push({ key: `block:${component.refdes}`, role: 'block', text: String(component.value), refdes: component.refdes });
     }
   }
-  // The nets a net label names, found once.
+  // The nets a net label names. The search finds them after.
   const labelled = new Set([...circuit.labels.values()].map((label) => label.netId).filter(Boolean));
   for (const net of circuit.nets.values()) {
     if (net.name && !netNameShown(circuit, net, labelled)) texts.push({ key: `net:${net.id}`, role: 'net', text: net.name, netId: net.id });
@@ -68,7 +68,7 @@ const MARKUP = /[$\\_^{}]/;
 /**
  * How `find` is matched: `regex` compiles it as a regular expression over
  * the authored text; otherwise it is literal, and looks through markup
- * unless it carries markup itself. A pattern that matches empty text would
+ * unless it carries markup itself. A pattern that matches empty text can
  * match everywhere and is refused.
  */
 function matcher(find, { matchCase = false, regex = false } = {}) {
@@ -85,7 +85,7 @@ function matcher(find, { matchCase = false, regex = false } = {}) {
 
 /**
  * `text` as read without markup, and how its markup nests: `plain` keeps
- * every character but `$ \ _ ^ { }`, `at[i]` is where plain character i
+ * each character but `$ \ _ ^ { }`, `at[i]` is where plain character i
  * stands in `text`, `pairs` are the `{...}` groups (taking in a `_` or `^`
  * before one) and the `$...$` spans, each as { start, end, inner: [from,
  * to) }, and `commands` the `\name` runs as { start, end }.
@@ -128,9 +128,9 @@ function readThroughMarkup(text) {
 /**
  * The stretches of `text` that `find` matches, as [start, end, match].
  * Through markup, a match takes in the markup it covers whole -- a group or
- * `$...$` whose every character it spans, a command whose whole name it
- * spans -- and one that would cut markup in two is no match: its
- * replacement could not be placed without breaking the text.
+ * `$...$` whose each character it spans, a command whose whole name it
+ * spans -- and one that can cut markup in two is no match: its
+ * replacement cannot be placed without breaking the text.
  */
 function matchSpans(text, { re, throughMarkup }) {
   if (!throughMarkup) return [...text.matchAll(re)].filter((m) => m[0]).map((m) => [m.index, m.index + m[0].length, m]);
@@ -160,7 +160,7 @@ function matchSpans(text, { re, throughMarkup }) {
   return spans;
 }
 
-/** `text` with each span replaced; a regular expression's replacement may
+/** `text` with each span replaced; a regular expression's replacement can
  * use its groups (`$1`, `$&`). */
 function replaceSpans(text, spans, replacement, { regex }) {
   let out = '';
@@ -183,7 +183,7 @@ function expandReplacement(replacement, m) {
 }
 
 /** The texts containing `find`, each with its match count and, when
- * `replacement` is given, the text it would become. */
+ * `replacement` is given, the text it can become. */
 export function findInLabels(circuit, find, { matchCase = false, regex = false, replacement = null } = {}) {
   const match = matcher(find, { matchCase, regex });
   const found = [];
@@ -196,7 +196,7 @@ export function findInLabels(circuit, find, { matchCase = false, regex = false, 
 }
 
 function applyReplacements(circuit, find, replacement, { matchCase, regex, keys }) {
-  // Every target is fixed before any change. Renaming one net label renames
+  // Each target is fixed before any change. Renaming one net label renames
   // its net, so its other labels then already read the new name; a text that
   // no longer reads as found is skipped, never searched again.
   for (const { key, text, next: replaced } of findInLabels(circuit, find, { matchCase, regex, replacement })) {
@@ -210,19 +210,19 @@ function applyReplacements(circuit, find, replacement, { matchCase, regex, keys 
     if (kind === 'net') {
       const net = circuit.nets.get(id);
       if (!net || net.name !== text) continue;
-      if (!next) throw new Error(`net name "${text}" would become empty`);
+      if (!next) throw new Error(`net name "${text}" becomes empty`);
       circuit.renameNet(net, next);
       continue;
     }
     const label = circuit.labels.get(id);
     if (!label || label.text !== text) continue;
-    if (!next) throw new Error(`"${text}" would become empty`);
+    if (!next) throw new Error(`"${text}" becomes empty`);
     label.setText(next);
   }
 }
 
 /**
- * Replace every occurrence of `find` with `replacement` in the drawing's
+ * Replace each occurrence of `find` with `replacement` in the drawing's
  * texts (or only those whose keys are listed). Returns { changed, joins }:
  * the texts that changed, as { key, role, from, to }, and the names by which
  * a renamed net now joins another net (a virtual electrical connection).

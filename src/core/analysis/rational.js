@@ -559,7 +559,7 @@ export function rationalFunction(numerator, denominator = ONE, options = {}) {
       ]);
       const reducedNumeratorMap = cancelPolynomialContent(numeratorMap, content, budget);
       const reducedDenominatorMap = cancelPolynomialContent(denominatorMap, content, budget);
-      // A content factor that does not divide every coefficient exactly is a
+      // A content factor that does not divide each coefficient exactly is a
       // structural outcome, not exhaustion: keep the uncanceled coefficients
       // rather than failing the whole analysis as over budget.
       const canceled = reducedNumeratorMap && reducedDenominatorMap;

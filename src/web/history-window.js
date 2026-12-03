@@ -1,13 +1,13 @@
 /**
  * The history window: the open design's save points and checkpoints, kept
- * in its file (core/save-history.js). Every Save adds a save point (the
+ * in its file (core/save-history.js). Each Save adds a save point (the
  * last ten are kept); a pinned one is a named checkpoint that is never
  * rotated out. Each can be viewed in a reference window, restored (the
  * drawing and its file both, one undo step), or started afresh as a new
  * design; save points and checkpoints are removed with their ×.
  *
  * The history is the file's, read from it whenever the window shows it,
- * and every change to it is written at once -- pinning or removing never
+ * and each change to it is written immediately -- pinning or removing never
  * makes the design unsaved, and leaves unsaved drawing edits as they are.
  * The toolbar's History, More → History, Shift+Y, or `:history` shows or
  * hides it.
@@ -84,7 +84,7 @@ async function writeHistory(history, done) {
     if (done) logLine(done);
     return true;
   } catch (err) {
-    logLine(`Could not change the history: ${err.message}`, 'error');
+    logLine(`Cannot change the history: ${err.message}`, 'error');
     return false;
   } finally {
     busy = false;
@@ -121,7 +121,7 @@ async function restore(entry) {
   if (snapshot() !== before) recordHistoryEntry(before, true, 'none');
   render();
   // The drawing the file had stays in its history: a save point, when it
-  // is none yet (written by a script since the last Save).
+  // is none yet (written by a script after the last Save).
   const history = settledHistory(file.state, { previous: file.state, savePoint: true });
   busy = true;
   let written = false;
@@ -211,7 +211,7 @@ function openMenu(entry, ev) {
 // ----- the list ---------------------------------------------------------------------
 
 function pinForm(entry) {
-  const name = el('input', { type: 'text', class: 'history-name', 'aria-label': 'Checkpoint name', placeholder: 'Name, e.g. before cascoding', value: entry?.name || '' });
+  const name = el('input', { type: 'text', class: 'history-name', 'aria-label': 'Checkpoint name', placeholder: 'Name, for example before cascoding', value: entry?.name || '' });
   const comment = el('input', { type: 'text', class: 'history-comment', 'aria-label': 'Comment', placeholder: 'Comment (optional)', value: entry?.comment || '' });
   const pin = el('button', { type: 'submit', class: 'primary-action', text: entry?.pinned ? 'Rename' : 'Pin' });
   const cancel = el('button', { type: 'button', text: 'Cancel', onclick: () => { form = null; renderList(); } });
@@ -267,7 +267,7 @@ function renderList() {
   }
   if (file.error) {
     win.list.replaceChildren();
-    message(`Could not read the history: ${file.error}`);
+    message(`Cannot read the history: ${file.error}`);
     return;
   }
   if (!file.entries) {

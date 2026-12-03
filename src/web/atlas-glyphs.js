@@ -1,6 +1,6 @@
 /**
  * The Atlas desk's glyphs as signed distance fields: each glyph (a font and
- * a character) drawn once, with the page's own fonts, into one shared
+ * a character) drawn after, with the page's own fonts, into one shared
  * one-channel image the desk's shaders read text from at any size.
  *
  * A texel holds 1 - (distance / RADIUS + CUTOFF), the distance in reference
@@ -167,7 +167,7 @@ export function createGlyphAtlas(size = 2048) {
       glyphs.set(key, glyph);
       return glyph;
     },
-    /** The rows drawn since the last call: { y0, y1 }, or null. */
+    /** The rows drawn after the last call: { y0, y1 }, or null. */
     takeDirty() {
       const rows = dirty;
       dirty = null;

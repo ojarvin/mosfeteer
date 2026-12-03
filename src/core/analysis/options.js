@@ -19,11 +19,11 @@ export const ANALYSIS_OPTION_DEFAULTS = Object.freeze({
   // Which transfer functions to derive, in report order; zero or more.
   transferFunctions: Object.freeze(['Av']),
   // Noise densities: each generator adds one solve column, so both are off
-  // until asked for. `noiseSources` null means every noisy device.
+  // until asked for. `noiseSources` null means each noisy device.
   noiseThermal: false,
   noiseFlicker: false,
   // The input-referred densities are the ones compared against a signal;
-  // the output-referred ones are extra rows, shown on request.
+  // the output-referred ones are extra rows. They show on request.
   noiseOutput: false,
   noiseSources: null,
 });

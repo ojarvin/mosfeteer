@@ -1,8 +1,8 @@
 /**
  * Where each symbol in a displayed equation came from.
  *
- * `devices.js` mints every symbolic parameter name through one chokepoint,
- * `parameterName(prefix, refdes)`, and tags every primitive it emits with
+ * `devices.js` mints each symbolic parameter name through one chokepoint,
+ * `parameterName(prefix, refdes)`, and tags each primitive it emits with
  * `metadata.component` and an `id` of the form `<refdes>.<role>`. That makes
  * the inversion below exact: it reads the table devices.js already built
  * rather than guessing at the spelling of a rendered name. Nothing here parses
@@ -30,10 +30,10 @@ function roleOf(primitive) {
  *
  *  - A Miller capacitance (`C_{M1,in}`) is a symbol the engine adds itself
  *    (`analysis.derivedSymbols`, from its feedback part); its definition
- *    under "Where" still contains the feedback capacitor's `C_{GD}`, while
+ *    under "Where" still contains the feedback capacitor's `C_{GD}`, but
  *    the capacitor's primitive is gone.
  *  - `r_o -> infinity` drops a device's output resistance before the solve, yet
- *    the engine puts `r_o` back when removing it would make the solve singular.
+ *    the engine puts `r_o` back when removing it can make the solve singular.
  *
  * A symbol the table cannot resolve simply does not highlight, which is why
  * these gaps are invisible until someone points at the term and nothing

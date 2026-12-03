@@ -40,7 +40,7 @@ export function copyableLabelPayload(label) {
 }
 
 /**
- * Return the selected component that should own a move gesture, or null when
+ * Return the selected component that must own a move gesture, or null when
  * the hit is not a member of a preselected component set. Wire and label hits
  * are source confirmation for the set rather than standalone edit requests.
  */
@@ -87,7 +87,7 @@ export function completeSelectedNetIds({ selectedNetIds = new Set(), nets = new 
  *
  * The first (nearest) candidate remains the default.  Only candidates at
  * effectively the same distance participate in preference resolution:
- * explicit selected nets take precedence, while diagnostic focus is useful
+ * explicit selected nets take precedence, but diagnostic focus is useful
  * only when it names exactly one tied net.  Candidate order is the
  * deterministic final fallback, and unknown preference IDs are ignored.
  */

@@ -49,7 +49,7 @@ function restorePlace(circuit, label, place) {
   circuit.invalidateRoutingCache();
 }
 
-/** Where a label may go, nearest first: along its own wire (both sides) for
+/** Where a label can go, nearest first: along its own wire (both sides) for
  *  a net label; around its part's own label slot for a part's label, so it
  *  never wanders off to label a neighbor; around where it is otherwise. */
 function labelCandidates(circuit, label, reach) {
@@ -187,7 +187,7 @@ export function issueFix(circuit, issue) {
   }
 }
 
-/** Apply every safe repair, re-checking after each (one repair can resolve
+/** Apply each safe repair, re-checking after each (one repair can resolve
  *  or move others). Returns how many were applied. `evaluate` is passed in
  *  to keep this module free of the command language. */
 export function fixAllIssues(circuit, evaluate) {

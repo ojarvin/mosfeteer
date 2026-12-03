@@ -2,7 +2,7 @@
  * Small-signal noise: thermal and flicker spectral densities referred to the
  * output and to the input.
  *
- * Every selected noise generator is an independent current source between the
+ * Each selected noise generator is an independent current source between the
  * terminals of its own element, and gets its own RHS column in the one MNA
  * solve (`pipeline.js`). A column has the input test source at 0 V and the
  * output open, so its output voltage is the generator's transimpedance
@@ -25,7 +25,7 @@ const RESISTOR_TYPES = new Set(['resistor', 'variable_resistor']);
 
 /**
  * The normalized noise request, or null when noise is not requested. `true`
- * asks for every generator; an object may name `sources` (refdes list, null
+ * asks for each generator; an object can name `sources` (refdes list, null
  * for all), turn `thermal` or `flicker` off, and set `output: false` to
  * report only the input-referred densities.
  */
@@ -135,7 +135,7 @@ function referralsOf(request) {
 /**
  * Low-frequency noise rows from the solved noise columns. `transfer` is the
  * exact `A_v(s)`; `helpers` supplies the engine's DC limit, approximation, and
- * compaction so the terms follow the same presentation rules as every other
+ * compaction so the terms follow the same presentation rules as each other
  * row. A generator whose transfer has no finite DC limit (an AC-coupled
  * path) is listed in `unreferred` rather than guessed.
  */

@@ -90,7 +90,7 @@ function shortCircuitTransadmittance(pipeline, index, previous, graph, ops) {
 
 /**
  * Whether an expression carries a sum. A product is worth showing factored
- * while one of its factors is a combination -- `g_m (r_o || R_D)` reads far
+ * when one of its factors is a combination -- `g_m (r_o || R_D)` reads far
  * better than the ratio it expands to -- but two monomials multiplied are
  * always shorter multiplied out: `g_{m1} (1/g_{m2})` is `g_{m1}/g_{m2}`, and
  * `g_m (1/g_m)` is 1.
@@ -150,8 +150,8 @@ export function approximateTopology(topology, queries, options) {
         }
       }
       const gain = compactRational(ops.mul(gm.selected, load.selected), ops);
-      // Keep the proven product only while the factored form is the shorter
-      // read. Once the load has collapsed to 1/g_m, `g_m (1/g_m)` says less
+      // Keep the proven product only when the factored form is the shorter
+      // read. After the load has collapsed to 1/g_m, `g_m (1/g_m)` says less
       // than the 1 it multiplies out to.
       if (stage.active !== false && (carriesSum(gm.selected) || carriesSum(load.selected))) {
         identities.push({ kind: 'product', equivalent: gain, operands: [gm.selected, load.selected] });

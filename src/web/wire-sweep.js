@@ -1,6 +1,6 @@
 /**
  * A design shown in the editor greets with one sweep of light along its
- * wires, left to right: its wires (the drawing's own wire ink) drawn again in
+ * wires, left to right: its wires (the drawing's own wire ink). They are drawn again in
  * the accent, soft, seen only through a band that runs across the drawing.
  * Its own layer over the drawing, following its frame, gone when it is done
  * or when anything is pressed, typed, or scrolled. Reduced motion skips it.

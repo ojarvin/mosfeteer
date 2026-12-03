@@ -6,7 +6,7 @@
  * to the part or net, and `[[design]]` as links to another design. An
  * embed (`![[circuit|caption]]`) on a line of its own is a numbered figure,
  * and `[[#circuit]]` its number. A citation (`[^https://...|title]`) reads
- * `[N]`, and the notes end with the sources cited. Every other character is
+ * `[N]`, and the notes end with the sources cited. Each other character is
  * escaped: notes never carry raw HTML into the page.
  */
 
@@ -184,7 +184,7 @@ function sectionPlaceholder(entry, context) {
 }
 
 /**
- * The notes as HTML. `context` (every field optional):
+ * The notes as HTML. `context` (each field optional):
  * - `picture(id)`: a pasted picture's data URL (null: none).
  * - `mention(name)`: what a mention resolves to; `design(name)`: whether a
  *   linked design exists; `figure(name)`: what an embed draws (null: nothing).
@@ -208,7 +208,7 @@ function sectionPlaceholder(entry, context) {
 export function renderNotes(source, context = {}) {
   const top = !context.figureAt;
   if (top) {
-    // Numbered once for the whole notes: a quote's figures count in order.
+    // Numbered one time for the whole notes: a quote's figures count in order.
     context = {
       ...context,
       figures: context.figures ?? noteFigures(source, { isDesign: context.isDesign, isTable: (name) => !!targetTable(context.figure?.(name)) }),
@@ -367,7 +367,7 @@ export function numberSections(html, { titleLevel = 1, pages = false } = {}) {
     return `<h${level} id="${id}"><span class="section-number">${number}</span> ${text}</h${level}>`;
   });
   // With `pages` (a report), each entry keeps a slot for the page its
-  // section starts on, a dotted leader before it: filled once the report is
+  // section starts on, a dotted leader before it: filled after the report is
   // printed (report.js reportWithPages), the slot the same width either way.
   const page = (entry) => (pages ? `<span class="toc-leader"></span><span class="toc-page" data-toc-page="${entry.id}"></span>` : '');
   const list = entries.map((entry) => `<li class="toc-level-${entry.depth}"><a href="#${entry.id}"><span class="section-number">${entry.number}</span> ${entry.text}</a>${page(entry)}</li>`).join('');

@@ -11,7 +11,7 @@
  * id: the plot's own traces from 0, then those added from files),
  * `{ kind: 'vertical', x }`, `{ kind: 'horizontal', y }`, in the data's
  * own units, a line with `pane` when it is in a pane past the first
- * (plot-panes.js; a vertical line on a shared x crosses every pane), each with `values: false` when its numbers stay off and a
+ * (plot-panes.js; a vertical line on a shared x crosses each pane), each with `values: false` when its numbers stay off and a
  * `label` when it has one: a vertical line's above the plot, a horizontal
  * one's at its right end, a point's before its numbers.
  */
@@ -77,7 +77,7 @@ export function cursorCurves(spec) {
 }
 
 /** A curve's value (u) at `u`, straight between its points (held, for
- *  stairs); the first where it passes `u` more than once; null off it. */
+ *  stairs); the first where it passes `u` more than one time; null off it. */
 export function curveAt(curve, u) {
   const { points, stairs } = curve;
   for (let i = 1; i < points.length; i++) {

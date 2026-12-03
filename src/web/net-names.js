@@ -44,15 +44,15 @@ export function partsBetween(a, b) {
   return [...new Set(b.terminals.map((terminal) => terminal.comp).filter((comp) => onA.has(comp)))];
 }
 
-/** The sentence a naming prompt adds when the join would short parts. */
+/** The sentence a naming prompt adds when the join can short parts. */
 export function shortedPartsWarning(conflicts) {
   const parts = [...new Set(conflicts.flatMap((conflict) => conflict.shorts || []))];
   if (!parts.length) return '';
   return ` This shorts ${parts.join(', ')}: ${parts.length === 1 ? 'it has' : 'each has'} a terminal on both nets.`;
 }
 
-/** Find named nets or interface ports that a new name would virtually join,
- *  each with the parts (`shorts`) that would then sit across one name. */
+/** Find named nets or interface ports that a new name can virtually join,
+ *  each with the parts (`shorts`) that can then sit across one name. */
 export function namedConnectionConflicts(name, { netId = null, ownerRefdes = null } = {}) {
   const wanted = String(name ?? '').trim();
   if (!wanted) return [];
@@ -82,7 +82,7 @@ export function namedConnectionConflicts(name, { netId = null, ownerRefdes = nul
   return conflicts;
 }
 
-/** A port's label is its identity, exactly like every other component's, so a
+/** A port's label is its identity, exactly like each other component's, so a
  * name another port already carries is a collision rather than a connection.
  * Nets are joined virtually by naming the NET, not by repeating a port name. */
 export function portNameConflict(conflicts, ownerRefdes) {
@@ -112,7 +112,7 @@ export function restoreProvisionalLabel(label, initialName = '') {
   if (label && editor.circuit.labels.has(label.id)) editor.circuit.removeLabel(label.id);
   if (net && net.name !== initialName) {
     try { editor.circuit.renameNet(net.id, initialName); }
-    catch (err) { logLine(`could not restore provisional net: ${err.message}`, 'error'); }
+    catch (err) { logLine(`cannot restore provisional net: ${err.message}`, 'error'); }
   }
 }
 
@@ -153,7 +153,7 @@ export function shortNetsAtPlacedSolder(comp) {
   }
 }
 
-/** Every edit that shorts nets carrying different given names (a solder dot
+/** Each edit that shorts nets carrying different given names (a solder dot
  * on a crossing, a wire or pin drag onto another named net, a splice, a move
  * onto a pin) asks which name the merged net keeps. The question is one menu
  * at the short: a pick applies the name, Escape or an outside click cancels
@@ -274,7 +274,7 @@ function openNetNameChoiceMenu() {
       try {
         choice.pick(name);
       } catch (err) {
-        logLine(`Could not set the net name: ${err.message}`, 'error');
+        logLine(`Cannot set the net name: ${err.message}`, 'error');
         choice.cancel();
       }
       render();

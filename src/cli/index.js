@@ -28,7 +28,7 @@ function usage() {
     '',
     'Usage:',
     `  node src/cli/index.js <circuit> "<command>" [<command> ...]`,
-    `  node src/cli/index.js <circuit> -f <script>   # one command a line, sent as one batch`,
+    `  node src/cli/index.js <circuit> -f <script>   # one command a line; the CLI sends the lines as one batch`,
     `  node src/cli/index.js <circuit> -             # the same, the script on stdin`,
     `  node src/cli/index.js <circuit>               # REPL bound to <circuit>`,
     '',
@@ -40,8 +40,8 @@ function usage() {
     `  node src/cli/index.js 5t-ota "connect M1.s M2.s --name TAIL" "eval"`,
     `  node src/cli/index.js 5t-ota "svg review.svg"   # writes review.svg here`,
     '',
-    'Each argument is one command, sent on its own; a script is one batch: the server',
-    'runs its lines in order and writes the file once; it stops at the first error, the',
+    'Each argument is one command, and the CLI sends each one alone. A script is one batch: the server',
+    'runs its lines in order and writes the file one time; it stops at the first error, the',
     'lines before it kept, and the CLI exits 1. Blank',
     'lines and lines starting with # are skipped (an empty notes line: "notes append").',
     'Files a command reads (annotation dataplot FILE, notes load FILE) are read here and',
@@ -66,7 +66,7 @@ function commandFiles(cmd) {
     try {
       files[file] = readFileSync(file, 'utf8');
     } catch (err) {
-      throw new Error(`could not read ${file}: ${err.message}`);
+      throw new Error(`cannot read ${file}: ${err.message}`);
     }
   }
   return files;
@@ -83,7 +83,7 @@ async function postCommand(circuit, cmd) {
       body: JSON.stringify({ cmd, ...(Object.keys(files).length ? { files } : {}) }),
     });
   } catch (err) {
-    throw new Error(`could not reach server at ${SERVER}: ${err.message}`);
+    throw new Error(`cannot reach server at ${SERVER}: ${err.message}`);
   }
   let data;
   try {

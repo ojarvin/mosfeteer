@@ -9,7 +9,7 @@
  * Records live in localStorage under one key per window, so windows never
  * rewrite each other's entries. The window id lives in sessionStorage, which
  * survives a reload of the same tab but not a new window. A duplicated tab
- * inherits the id while its original is still open; it then takes a new id
+ * inherits the id when its original is still open; it then takes a new id
  * and a copy of the draft.
  */
 
@@ -17,11 +17,11 @@ export const LEGACY_DRAFT_KEY = 'mosfeteer:draft';
 const DRAFT_PREFIX = 'mosfeteer:draft:';
 const STATUS_PREFIX = 'mosfeteer:window:';
 const WINDOW_ID_KEY = 'mosfeteer:window-id';
-// Background tabs run timers about once a minute, so a window that has not
+// Background tabs run timers about one time a minute, so a window that has not
 // checked in for this long without saying it closed has crashed or been killed.
 export const WINDOW_STALE_MS = 3 * 60_000;
-// A closed window's draft is dropped at startup once nobody has touched it for
-// this long, or at once when it holds no unsaved changes (`clean`).
+// A closed window's draft is dropped at startup after nobody has touched it for
+// this long, or immediately when it holds no unsaved changes (`clean`).
 export const ORPHAN_DRAFT_MS = 30 * 24 * 60 * 60_000;
 // An unchanged status is rewritten at most this often.
 const TOUCH_MS = 10_000;
@@ -55,9 +55,9 @@ function parse(text) {
 }
 
 /**
- * Claim this window's identity and pick the draft it should restore.
+ * Claim this window's identity and pick the draft it must restore.
  *
- * `local`/`session` are Storage-like objects (either may be missing or
+ * `local`/`session` are Storage-like objects (either can be missing or
  * throw). Returns the session; `session.draft` is the draft text to restore,
  * or null.
  */
@@ -132,7 +132,7 @@ export function createWindowSession({ local, session, now = () => Date.now(), ra
     }
   }
 
-  /** Drop every draft whose window is gone, to make room for this one's. */
+  /** Drop each draft whose window is gone, to make room for this one's. */
   function dropOrphanDrafts() {
     const at = now();
     for (const key of keys(local)) {
@@ -179,7 +179,7 @@ export function createWindowSession({ local, session, now = () => Date.now(), ra
     clearDraft: () => remove(local, draftKey),
     /**
      * Record what this window shows. Cheap to call often: an unchanged status
-     * is rewritten every few seconds only. A closed window stays closed (the
+     * is rewritten each few seconds only. A closed window stays closed (the
      * page fires visibilitychange after pagehide) until `reopen`.
      */
     touch({ path = status.path, hidden = status.hidden, focused = false } = {}) {
@@ -204,7 +204,7 @@ export function createWindowSession({ local, session, now = () => Date.now(), ra
     /** Whether another open window already shows the document at `path`. */
     otherWindowShows: (path) => !!path && others().some((other) => other.path === path),
     /**
-     * Whether this window should follow the CLI's active document: the most
+     * Whether this window must follow the CLI's active document: the most
      * recently focused of the visible windows, or of all of them when none is
      * visible.
      */

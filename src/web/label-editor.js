@@ -23,7 +23,7 @@ import { noteTip } from './onboarding.js';
 
 /** Standard inline-editor keys: Enter or blur commits, Escape cancels, and
  *  Shift+Enter inserts a line break where the field accepts one. Extra keys
- *  are handled first and may claim the event by returning true. */
+ *  are handled first and can claim the event by returning true. */
 export function bindInlineEditorKeys(input, done, { multiline = true, extraKeys = null } = {}) {
   input.addEventListener('keydown', (ev) => {
     ev.stopPropagation();
@@ -63,11 +63,11 @@ export function inlineEditSchematicBlock(component) {
   if (transfer) input.title = component.type === 'quantizer'
     ? 'The number of levels N (2 is single-bit; levels at the odd or even integers up to N - 1). Enter applies, Esc cancels.'
     : component.type === 'dither'
-    ? 'The shape and the amplitude A in full scale: rect 1 (uniform over +-FS), tri 0.5 (triangular over +-FS/2), bin 1 (two levels, +-FS: an LFSR bit), or tern 1 (three levels, -FS, 0, +FS); A may be a coefficient (tri a_d). Scale it into the loop with a gain after it. Enter applies, Esc cancels.'
+    ? 'The shape and the amplitude A in full scale: rect 1 (uniform over +-FS), tri 0.5 (triangular over +-FS/2), bin 1 (two levels, +-FS: an LFSR bit), or tern 1 (three levels, -FS, 0, +FS); A can be a coefficient (tri a_d). Scale it into the loop with a gain after it. Enter applies, Esc cancels.'
     : component.type === 'tone'
     ? 'The amplitude A in full scale and the f/fs: 0.01 0.37 (+-FS/100 at f/fs 0.37; f/fs 0 is an offset), each a number or a coefficient (a_r f_r). Enter applies, Esc cancels.'
     : isRateChanger(component)
-    ? 'The factor, a whole number of at least 2 (8: every 8th sample kept, or 7 zeros after each). Enter applies, Esc cancels.'
+    ? 'The factor, a whole number of at least 2 (8: the editor keeps one sample in 8, or adds 7 zeros after each). Enter applies, Esc cancels.'
     : component.type === 'sampler'
     ? 'The sampling period: a number or a symbol (T, T_s, 1). Enter applies, Esc cancels.'
     : component.type === 'gain'
@@ -77,7 +77,7 @@ export function inlineEditSchematicBlock(component) {
     : 'tf([num], [den]) or a gain, coefficients highest power of s first. Enter applies, Esc cancels.';
   input.style.position = 'fixed';
   input.style.zIndex = '30';
-  // Covers the block at the current zoom and pan, repositioned on every
+  // Covers the block at the current zoom and pan. It moves again on each
   // repaint. A one-line value (a gain's, a source's) is never narrower than
   // its text: the box grows about the part's center as it is typed.
   const oneLine = isCoefficientBlock(component);
@@ -186,7 +186,7 @@ export function editComponentSize(component) {
 }
 
 /** A joined supply bar has one label, shown over its first supply and
- *  centered on the bar; its name goes to every supply on the bar. */
+ *  centered on the bar; its name goes to each supply on the bar. */
 function openSupplyBarLabelEditor(refs) {
   const lead = editor.circuit.components.get(refs[0]);
   const existing = editor.circuit.labelOf(lead.refdes);
@@ -241,8 +241,8 @@ export function inlineEditLabel(label, options = {}) {
   const equationDraft = !!options.equationDraft;
   const initialSnapshot = options.initialSnapshot || null;
   const initialName = options.initialName || '';
-  // A joined supply bar is one rail: whatever this edit names, every supply on
-  // the bar takes. Captured now, since the edit itself may break the bar.
+  // A joined supply bar is one rail: whatever this edit names, each supply on
+  // the bar takes. Captured now, because the edit itself can break the bar.
   const barRefs = label.owner ? supplyBarGroup(label.owner) : [];
   const nameBar = (text) => {
     if (barRefs.length > 1) editor.circuit.nameSupplyBar(barRefs, text);
@@ -264,15 +264,15 @@ export function inlineEditLabel(label, options = {}) {
   const align = label.textAlign();
   const editorPad = 4;
   // Ordinary Enter commits. Shift+Enter is reserved for inserting a newline
-  // and is shared by every LabelInstance editor, including connector labels.
+  // and is shared by each LabelInstance editor, including connector labels.
   const input = document.createElement('textarea');
   input.value = label.text;
   input.spellcheck = false;
   input.className = 'label-inline-editor';
   input.dataset.labelId = label.id;
   // Fixed, in viewport coordinates, and focused without scrolling: a long
-  // label's editor may run past the window, and an absolute element there
-  // would widen the page and scroll the whole editor sideways on focus.
+  // label's editor can run past the window, and an absolute element there
+  // can widen the page and scroll the whole editor sideways on focus.
   input.style.position = 'fixed';
   input.style.zIndex = '30';
   input.style.textAlign = align;
@@ -291,7 +291,7 @@ export function inlineEditLabel(label, options = {}) {
   const valueOwner = label.role === PART_VALUE_ROLE ? editor.circuit.components.get(label.owner) : null;
   if (valueOwner) input.value = valueOwner.value;
   // Measure the live editor text in the same face as the rendered label. The
-  // The box grows from the actual text anchor while keeping alignment stable.
+  // The box grows from the actual text anchor when keeping alignment stable.
   const measure = document.createElement('span');
   measure.className = 'label-inline-editor-measure';
   input.classList.toggle('mono', !!label.style?.mono);
@@ -300,7 +300,7 @@ export function inlineEditLabel(label, options = {}) {
   // The editor covers the text, not the label's grid box: the label's own
   // font at the current zoom, one line tall per line, centered where the text
   // is drawn, and growing from the text's aligned edge (or its center) just
-  // as the drawn text does. Laid out again on every repaint, so it follows
+  // as the drawn text does. Laid out again on each repaint, so it follows
   // zooming and panning like the drawing.
   const resize = () => {
     const b = label.bbox();
@@ -316,7 +316,7 @@ export function inlineEditLabel(label, options = {}) {
     measure.textContent = input.value || ' ';
     measure.style.fontSize = input.style.fontSize;
     // Long text wraps inside the visible canvas instead of running off it,
-    // and scrolls within the editor once even that is taller than the pane.
+    // and scrolls within the editor after even that is taller than the pane.
     const margin = 8;
     const width = Math.min(r.width - 2 * margin, Math.max(2 * fontPx, measure.getBoundingClientRect().width + 4));
     const wanted = align === 'left' ? alignedEdge : align === 'right' ? alignedEdge - width : alignedEdge - width / 2;
@@ -451,13 +451,13 @@ export function inlineEditLabel(label, options = {}) {
       markModelChanged(false);
     } else if (equationDraft) {
       // A fresh equation starts as `$$`; Escape, blur without content, or an
-      // untouched draft should not leave a literal delimiter label behind.
+      // untouched draft must not leave a literal delimiter label behind.
       if (applyText && stripMathDelimiters(v)) {
         if (v !== label.text) commit(() => renameLabelThroughModel(label, v));
       } else if (editor.circuit.labels.has(label.id)) commit(() => editor.circuit.removeLabel(label.id));
     } else if (applyText && v && (v !== label.text || peers.length)) {
       const owner = label.owner ? editor.circuit.components.get(label.owner) : null;
-      // Interface pins validate exactly like every other instance label: the
+      // Interface pins validate exactly like each other instance label: the
       // label is the component's identity, and a port additionally names its
       // net through the same rename. A switch's label is its phase instead.
       const ordinaryOwner = owner && !isReferenceMarker(owner) && !switchState(owner) && !label.math;
@@ -492,7 +492,7 @@ export function inlineEditLabel(label, options = {}) {
   // superscript markup `_{...}` / `^{...}`. Toggle off (un-wrap) by pressing
   // again on the same selection; a selection that mixes plain and sub/super
   // text reverts everything in it to normal. The canvas re-renders the markup
-  // live so the effect is visible while editing.
+  // live so the effect is visible when editing.
   // Ctrl+, / Ctrl+. are handled here, live (side-panel.js installMarkupShortcuts).
   input.dataset.markupKeys = 'own';
   const toggleMarkup = (mark) => {
@@ -510,7 +510,7 @@ export function inlineEditLabel(label, options = {}) {
   bindInlineEditorKeys(input, done, {
     extraKeys: (ev) => {
       // A table takes the notes' table keys: Alt+Shift+F lines it up,
-      // Alt+Shift+arrows move the caret's column or row.
+      // Alt+Shift+arrows move the text cursor's column or row.
       const tableKey = label.tabular && ev.altKey && ev.shiftKey && !ev.ctrlKey && !ev.metaKey
         && TABLE_KEYS[ev.key.length === 1 ? ev.key.toUpperCase() : ev.key];
       if (tableKey) {

@@ -11,13 +11,13 @@
  *                without a phase
  *   highlights   { netGroupKey: color | null }
  *
- * An object nobody mentions is shown in every beat, so an edit to the
+ * An object nobody mentions is shown in each beat, so an edit to the
  * drawing shows up everywhere without touching the beats. An object whose
  * first change is a `show` is hidden before it. A dimmed object stays in
  * place, faint. Wires, owned labels, and junction dots are never listed: they
  * follow what they connect or belong to.
  *
- * Every edit decodes the per-beat states of an object (its "track"), changes
+ * Each edit decodes the per-beat states of an object (its "track"), changes
  * the track, and encodes it back. Inserting, deleting, or moving a beat
  * therefore never changes how any other beat looks.
  */
@@ -142,7 +142,7 @@ export function isComplementPhase(key) {
   return isTexSource(key) && OVERBAR.test(String(key).replace(/^\$+|\$+$/g, '').trim());
 }
 
-/** Whether phase `key`'s switches are closed while phase `active` is: its
+/** Whether phase `key`'s switches are closed when phase `active` is: its
  * own phase closes them, and a barred phase is closed whenever the phase it
  * complements is open -- the active one's complement is open with it. */
 export function phaseClosedIn(key, active) {
@@ -156,7 +156,7 @@ export function switchGroupKey(component) {
   return phaseKey(switchPhase(component)) || component.refdes;
 }
 
-/** Every switch sharing `key` (a phase or a lone switch's refdes). */
+/** Each switch sharing `key` (a phase or a lone switch's refdes). */
 export function switchesOf(circuit, key) {
   return [...circuit.components.values()].filter((c) => switchState(c) && switchGroupKey(c) === key);
 }
@@ -270,7 +270,7 @@ export function beatTargetId(circuit, id) {
 // ----- frames -----------------------------------------------------------------
 
 /** A beat's frame: a world rectangle `{x, y, w, h}` with some width and
- *  height, rounded to hundredths; undefined when `value` is not one. */
+ *  height to hundredths; undefined when `value` is not one. */
 export function normalizeFrame(value) {
   if (!value || typeof value !== 'object') return undefined;
   const [x, y, w, h] = ['x', 'y', 'w', 'h'].map((key) => Number(value[key]));
@@ -354,7 +354,7 @@ function carryForward(track, index, value) {
   for (let i = index; i < track.length && track[i] === old; i += 1) track[i] = value;
 }
 
-/** Apply a structural edit to every track, then store the result. */
+/** Apply a structural edit to each track, then store the result. */
 function editAllTracks(circuit, edit) {
   const beats = circuit.beats;
   const ids = mentionedIds(beats);
@@ -403,7 +403,7 @@ export function addBeat(circuit, { index = circuit.beats.length, name = '' } = {
   return index;
 }
 
-/** Remove one beat; every other beat keeps its look. */
+/** Remove one beat; each other beat keeps its look. */
 export function removeBeat(circuit, index) {
   checkIndex(circuit, index);
   editAllTracks(circuit, (tracks) => {
@@ -412,7 +412,7 @@ export function removeBeat(circuit, index) {
   });
 }
 
-/** Move a beat to a new position; every beat keeps its look. */
+/** Move a beat to a new position; each beat keeps its look. */
 export function moveBeat(circuit, from, to) {
   checkIndex(circuit, from);
   checkIndex(circuit, to);
@@ -436,8 +436,8 @@ function mergedBeatName(names) {
 /**
  * Merge beats (indices) into one, at the first of them: an object is as
  * visible as in the most visible of them, a switch is closed when any of them
- * closes it (two switch phases active at once), and a net takes the first
- * highlight any of them gives it. Every other beat keeps its look. Returns
+ * closes it (two switch phases active immediately), and a net takes the first
+ * highlight any of them gives it. Each other beat keeps its look. Returns
  * the merged beat's index.
  */
 export function mergeBeats(circuit, indices) {
@@ -538,7 +538,7 @@ export function setPresenceAt(circuit, index, ids, presence) {
   return targets;
 }
 
-/** New objects drawn while a beat is shown appear from that beat on. */
+/** New objects drawn when a beat is shown appear from that beat on. */
 export function introduceAt(circuit, index, ids) {
   checkIndex(circuit, index);
   const mentioned = mentionedIds(circuit.beats);
@@ -649,8 +649,8 @@ function railGroups(circuit) {
 }
 
 /**
- * What still works while the phases `isClosed(phaseKey)` says are closed --
- * any set of them at once, as a timing diagram's state has. The open
+ * What still works when the phases `isClosed(phaseKey)` says are closed --
+ * any set of them immediately, as a timing diagram's state has. The open
  * switches drop out and the rest splits into islands joined through anything
  * but a rail. The ends of an island are the rails, pins, and named nets (a
  * virtual connection) it touches. An island keeps working when it has a
@@ -704,7 +704,7 @@ function liveWhen(circuit, isClosed) {
   const seen = new Set();
   for (const start of parts) {
     if (seen.has(start.refdes)) continue;
-    // One island: every closed part reachable over non-rail nets.
+    // One island: each closed part reachable over non-rail nets.
     const island = [start];
     seen.add(start.refdes);
     const nets = new Set();
@@ -779,11 +779,11 @@ function setSwitchAt(circuit, index, key, state) {
 }
 
 /**
- * Insert one beat per switch phase at `index`, named after the phase: its
- * switches closed and every other phase's open (a barred phase closed
+ * Insert one beat per switch phase at `index`. Each beat has the name of its phase: its
+ * switches closed and each other phase's open (a barred phase closed
  * wherever the phase it complements is open), what still works in that phase
  * shown and the rest -- open switches included -- dimmed (liveWhen). Only
- * phases some switch is on make beats. With `replace`, they replace every
+ * phases some switch is on make beats. With `replace`, they replace each
  * existing beat instead. Returns how many beats.
  */
 export function phaseBeats(circuit, { index = circuit.beats.length, states = null, replace = false } = {}) {
@@ -815,7 +815,7 @@ export function phaseBeats(circuit, { index = circuit.beats.length, states = nul
 
 // ----- model maintenance -----------------------------------------------------
 
-/** A renamed component keeps its place in every beat. */
+/** A renamed component keeps its place in each beat. */
 export function renameBeatObject(circuit, from, to) {
   for (const beat of circuit.beats || []) {
     for (const presence of PRESENCES) beat[presence] = beat[presence].map((id) => (id === from ? to : id));
@@ -828,7 +828,7 @@ export function renameBeatObject(circuit, from, to) {
 
 /** A switch starting a new phase brings its old phase's per-beat positions,
  * so relabeling a phase one switch at a time keeps its beats. `move` drops
- * them from the old phase, once no switch is left on it. */
+ * them from the old phase, after no switch is left on it. */
 export function carryBeatSwitchKey(circuit, from, to, { move = false } = {}) {
   for (const beat of circuit.beats || []) {
     if (!Object.hasOwn(beat.switches, from) || Object.hasOwn(beat.switches, to)) continue;
@@ -837,7 +837,7 @@ export function carryBeatSwitchKey(circuit, from, to, { move = false } = {}) {
   }
 }
 
-/** Set phase `to`'s position in every beat opposite phase `from`'s: a
+/** Set phase `to`'s position in each beat opposite phase `from`'s: a
  * complement in beats. Its drawn position is left alone. */
 export function invertBeatSwitchKey(circuit, from, to) {
   if (!circuit.beats?.length) return;
@@ -876,7 +876,7 @@ function strictlyInside(p, a, b) {
   return dot > 1e-6 && dot < len - 1e-6;
 }
 
-/** Wire segments cut at every point that matters, keeping their origin
+/** Wire segments cut at each point that matters, keeping their origin
  * (branch index and 1-based segment index, as wireStyles key them). */
 function cutSegments(paths, cuts) {
   const edges = [];
@@ -953,9 +953,9 @@ const otherEnd = (edge, key) => (pointKey(edge.a) === key ? pointKey(edge.b) : p
 /**
  * Indices of the wire a beat keeps for a set of shown anchors:
  *
- * 1. the wire joining the anchors -- every dangling end that is not an
+ * 1. the wire joining the anchors -- each dangling end that is not an
  *    anchor is trimmed back, so a lone anchor keeps no wire of its own; and
- * 2. every stub the drawing leaves open-ended, whole, while it hangs from
+ * 2. each stub the drawing leaves open-ended, whole, when it hangs from
  *    that wire or from an anchor. A stub stops at a junction and is dropped
  *    where it passes something not shown (`blocked`), such as the
  *    placeholder label it carried.
@@ -1090,7 +1090,7 @@ export function resolveBeat(circuit, index) {
     }
   }
   // A junction dot marks three or more arms on the page; it goes with
-  // fewer. It keeps full ink while a shown wire runs through it (two shown
+  // fewer. It keeps full ink when a shown wire runs through it (two shown
   // arms), even when its third arm is dimmed.
   for (const solder of solders) {
     const key = pointKey(solder.transform);

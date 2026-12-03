@@ -6,7 +6,7 @@
  * name lists parallel nets the same way: `A,B,C` stands for A, B, and C, and
  * `D<1>,D<0>` is the bus `D<1:0>`; a comma is that separator and nothing
  * else (inside braces, `V_{a,b}`, it belongs to the name). The bus is still
- * drawn and listed as one net, marked with a short slash across its wire; it
+ * is drawn and listed as one net. A short slash across its wire marks it; it
  * belongs to the net, not to the parts on it (the ADC and DAC draw none of
  * their own), and it is drawn in world space: a `/` whichever way the wire
  * runs or the parts are turned.
@@ -105,7 +105,7 @@ export function netNameMembers(name) {
   const text = String(name ?? '').trim();
   let members = memberCache.get(text);
   if (!members) {
-    // Every net is keyed on every redraw, from a handful of distinct names.
+    // Each net is keyed on each redraw, from a handful of distinct names.
     if (memberCache.size >= 4096) memberCache.clear();
     members = text ? netNameParts(text).flatMap((part) => {
       const bus = busBits(part);

@@ -68,7 +68,7 @@ export function playCommitFeedback(beforeSnapshot) {
   mountCommitFeedback(true);
 }
 
-/** Where the wire being committed was begun (it is still the draft while
+/** Where the wire being committed was begun (it is still the draft when
  *  its commit is recorded): its pin, or its free point. */
 function wireStart() {
   const source = editor.wire?.source;

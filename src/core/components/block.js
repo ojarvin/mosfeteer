@@ -1,9 +1,9 @@
 import { defineSymbol } from './defineSymbol.js';
 
 // A schematic block is the default footprint for a resizable abstraction node.
-// Its generic terminals sit on every non-corner grid slot of the perimeter so
+// Its generic terminals sit on each non-corner grid slot of the perimeter so
 // ordinary schematic wires can enter from any side (including each edge
-// midpoint); per-instance size is managed by ComponentInstance, while the
+// midpoint); per-instance size is managed by ComponentInstance, and the
 // shared symbol supplies the initial geometry and caption style.
 export const block = defineSymbol({
   type: 'block',

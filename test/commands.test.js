@@ -566,7 +566,7 @@ test('netlabel commands add, rename, list, and remove physical net labels', () =
   assert.equal(c.labels.get('SIG_LABEL').text, 'SIG');
   runCommand(c, `netlabel rename SIG_LABEL OUT`);
   assert.equal(c.nets.get(netId).name, 'OUT');
-  assert.throws(() => runCommand(c, `net ${netId} name "   "`), /cannot clear name/);
+  assert.throws(() => runCommand(c, `net ${netId} name "   "`), /cannot clear the name/);
   assert.match(runCommand(c, `netlabel list ${netId}`).text, /SIG_LABEL.*OUT/);
   runCommand(c, 'netlabel rm SIG_LABEL');
   assert.equal(c.labels.has('SIG_LABEL'), false);
@@ -1139,7 +1139,7 @@ test('net segment-move slides a run sideways, carrying its junction; refuses an 
   const moved = JSON.stringify(c.nets.get(x.id).branches);
   assert.equal(moved, JSON.stringify([[{ x: 0, y: -400 }, { x: 0, y: -320 }], [{ x: 0, y: -320 }, { x: 0, y: -240 }], [{ x: 240, y: 160 }, { x: 160, y: 160 }, { x: 160, y: -320 }, { x: 0, y: -320 }]]));
   // Onto the other net: refused, nothing changed.
-  assert.throws(() => runCommand(c, `net ${x.id} segment-move 160 0 -40`), /would overlap net/);
+  assert.throws(() => runCommand(c, `net ${x.id} segment-move 160 0 -40`), /overlaps net/);
   assert.equal(JSON.stringify(c.nets.get(x.id).branches), moved);
   assert.match(runCommand(c, `net ${x.id} segment-move 160 0 400`).text, /to 240 \(as far as it goes toward 400/);
   assert.throws(() => runCommand(c, `net ${x.id} segment-move 1000 1000 0`), /no straight segment/);

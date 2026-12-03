@@ -70,7 +70,7 @@ function noiseSourceInputs() {
   return analysisNoiseSources ? [...analysisNoiseSources.querySelectorAll('[data-noise-source]')] : [];
 }
 
-/** Null while every device is checked, so devices drawn later join in. */
+/** Null when each device is checked, so devices drawn later join in. */
 function checkedNoiseSources() {
   const inputs = noiseSourceInputs();
   return inputs.every((input) => input.checked) ? null : inputs.filter((input) => input.checked).map((input) => input.dataset.noiseSource);
@@ -241,13 +241,13 @@ function persistAnalysisForm() {
   markSettingsChanged();
 }
 
-// The saved form the window last showed or wrote: one written since by a
+// The saved form the window last showed or wrote: one written because by a
 // command (analyze equations --annotate) is shown when the window syncs.
 let formShown = null;
 const savedFormKey = () => JSON.stringify(editor.circuit.windows.analysis || null);
 
 /** The design's saved form. A design saved before the form was kept in it
- *  has it in this browser, by its file: taken from there once. */
+ *  has it in this browser, by its file: taken from there after. */
 function savedAnalysisForm() {
   if (editor.circuit.windows.analysis) return editor.circuit.windows.analysis;
   try {
@@ -329,7 +329,7 @@ function markedGroundNames() {
 }
 
 /** The marks the field last reflected, to follow a mark set or cleared on
- *  the drawing while the panel is open. */
+ *  the drawing when the panel is open. */
 let reflectedMarks = new Set();
 
 /** Whether a field entry (a name, a net id, or a pin) names `net`'s group. */
@@ -345,7 +345,7 @@ function fieldNamesNet(token, net) {
   }
 }
 
-/** Clear the AC-ground mark of every net the field no longer lists. */
+/** Clear the AC-ground mark of each net the field no longer lists. */
 function releaseUnlistedGroundMarks(tokens) {
   const released = [...editor.circuit.nets.values()]
     .filter((net) => isMarkedGround(net) && !tokens.some((token) => fieldNamesNet(token, net)));
@@ -358,7 +358,7 @@ function releaseUnlistedGroundMarks(tokens) {
   reflectedMarks = markedGroundNames();
 }
 
-/** Follow marks set or cleared on the drawing since the field last looked. */
+/** Follow marks set or cleared on the drawing after the field last looked. */
 function followGroundMarks() {
   if (!analysisAcGrounds) return;
   const current = markedGroundNames();
@@ -490,7 +490,7 @@ function placeModelInDrawing() {
   if (!report?.ok) return;
   const model = smallSignalSchematic(report, { circuit: editor.circuit, ports: false });
   if (!model.ok) {
-    logLine(`Could not place the model: ${model.error}`, 'error');
+    logLine(`Cannot place the model: ${model.error}`, 'error');
     return;
   }
   const before = snapshot();
@@ -504,7 +504,7 @@ function placeModelInDrawing() {
     }
   });
   if (failure || !added) {
-    logLine(`Could not place the model: ${failure?.message || 'nothing to place'}`, 'error');
+    logLine(`Cannot place the model: ${failure?.message || 'nothing to place'}`, 'error');
     render();
     return;
   }
@@ -672,7 +672,7 @@ function analysisEquationRow({ title, group, result: child }, report) {
   } else if (child?.ok && child.equation) {
     const equation = document.createElement('div');
     equation.className = 'analysis-equation-value';
-    // A definition row states several things at once; stack them so the
+    // A definition row states several things immediately; stack them so the
     // row reads down instead of scrolling sideways.
     if (child.definition && Array.isArray(child.lines) && child.lines.length > 1) {
       equation.classList.add('analysis-equation-lines');
@@ -866,9 +866,9 @@ let analysisInputPrevious = '';
 let analysisWindow = null;
 
 /**
- * A stage is driven from one port; every other input port is held at AC
+ * A stage is driven from one port; each other input port is held at AC
  * ground. That covers a differential pair, and it covers taking the input
- * somewhere else entirely -- a supply rail, say -- where every signal input
+ * somewhere else entirely -- a supply rail, say -- where each signal input
  * has to be quiet for the answer to mean anything.
  */
 function groundUnusedInputPorts(previousInput, nextInput) {
@@ -909,11 +909,11 @@ let analysisDockRevision = null;
 
 let analysisReportRevision = null;
 // What the analysis read when it was derived (model.js analysisSignature),
-// and whether the drawing still reads the same, checked once a revision.
+// and whether the drawing still reads the same, checked one time a revision.
 let analysisReportSignature = null;
 let signatureChecked = { revision: null, current: false };
 
-/** Whether the equations shown still describe the drawing: no edit since
+/** Whether the equations shown still describe the drawing: no edit after
  *  but settings changes, or none an analysis reads (a table or the model
  *  annotated, a label or a part moved). */
 function analysisCurrent() {
@@ -925,11 +925,11 @@ function analysisCurrent() {
   return signatureChecked.current;
 }
 
-/** Keep dock selects in step with model edits while it stays open. */
+/** Keep dock selects in step with model edits when it stays open. */
 export function syncAnalysisDock() {
   if (!isAnalysisDockOpen() || analysisDockRevision === editor.modelRevision) return;
   // A settings change alone (a Bode slider moving) changes no net: rebuilding
-  // the form on every tick would shift the window under the slider.
+  // the form on each tick can shift the window under the slider.
   const settingsOnly = revisionCurrent(analysisDockRevision);
   analysisDockRevision = editor.modelRevision;
   if (settingsOnly) return;
@@ -975,7 +975,7 @@ export function completeAnalysisPick(world) {
   if (select.tagName === 'SELECT') {
     select.value = optionNet.id;
   } else {
-    // A list field (the AC grounds) gains the net, once, by name if it has one.
+    // A list field (the AC grounds) gains the net, after, by name if it has one.
     const token = optionNet.name || optionNet.id;
     const tokens = parseAnalysisList(select.value);
     if (!tokens.includes(token)) select.value = [...tokens, token].join(' ');
@@ -1041,7 +1041,7 @@ export const SMALL_SIGNAL_PORT_TYPES = INTERFACE_PIN_TYPES;
 
 /**
  * Resolve the component scope for a side-panel analysis menu. A context menu
- * opened on a selected component applies to every selected component of the
+ * opened on a selected component applies to each selected component of the
  * requested kind; opening it on an unselected row intentionally scopes the
  * action to that row so an old multi-selection cannot be changed by accident.
  */
@@ -1081,7 +1081,7 @@ export function applyNetAnalysis(target, attrs) {
 }
 
 /**
- * Every control in the window brackets its adjustment for undo: pressing,
+ * Each control in the window brackets its adjustment for undo: pressing,
  * focusing, or keying a control opens one, its change (a slider let go, a
  * field committed) or a button's click closes it, after the control's own
  * handler ran. A whole slider drag is then one undo step (main.js
@@ -1102,7 +1102,7 @@ function installSettingsUndo(root) {
 /**
  * The Options fold under the signals, as signal flow keeps only its signals
  * in view: its summary says what is chosen that is not the default, so
- * nothing changes the result unseen while it is folded.
+ * nothing changes the result unseen when it is folded.
  */
 function installOptionsSummary() {
   const details = document.getElementById('analysis-options');
@@ -1247,7 +1247,7 @@ export function installAnalysisUi() {
       } catch (error) {
         report.numericModel = { ok: false, error: error instanceof Error ? error.message : String(error) };
       }
-      // A loop gain too large to keep its symbols, broken at a terminal or a
+      // A loop gain too large to keep its symbols, which breaks at a terminal or a
       // net: in numbers too, so its curve follows the sliders.
       if (report.reports?.loop?.numeric && request.loopGain?.at) {
         try {
@@ -1291,7 +1291,7 @@ export function installAnalysisUi() {
     { label: 'Equations', identity: { kind: 'equations', source: 'small-signal' }, available: !!latestAnalysisReport?.ok && smallSignalAnnotationEntries(latestAnalysisReport, annotationExcluded).length > 0, run: annotateAnalysisResult },
     { label: 'Small-signal model', identity: { kind: 'model', source: 'small-signal' }, available: !!latestModelReport?.ok, run: placeModelInDrawing },
   ]);
-  // Plots is every mode's: the window shows the current mode's view.
+  // Plots is each mode's: the window shows the current mode's view.
   document.getElementById('analysis-show-plots')?.addEventListener('click', () => showPlots());
 
   if (analysisDialog) analysisWindow = floatingWindow(analysisDialog, { key: 'analysis', resizable: true, toggleKey: 'S', help: analysisGuide });

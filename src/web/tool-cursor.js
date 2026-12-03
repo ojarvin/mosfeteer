@@ -5,7 +5,7 @@
 
 import { ICON_PATHS } from './icon-paths.js';
 
-// The canvas pointer is the select arrow, badged with the active tool's rail
+// The canvas pointer is the select arrow, with a badge of the active tool's rail
 // icon so the current mode reads where the eye already is. Cursors are data
 // URIs built from the same ICON_PATHS the rail draws, cached per icon/theme.
 const CURSOR_ARROW = 'M1.5 1 1.5 18.5 6.1 14.3 9 20.6 11.9 19.2 9.1 13.2 15 12.7Z';
@@ -54,7 +54,7 @@ export function toolCursorValue(icon, { dark = false, danger = false } = {}) {
   return value;
 }
 
-/** Every cursor the editor can switch to, in both themes: the bare arrow,
+/** Each cursor the editor can switch to, in both themes: the bare arrow,
  *  each tool's badge, both wire shapes, and Delete's danger badge. */
 export function allToolCursors() {
   const icons = new Set([...Object.values(TOOL_CURSOR_ICONS), 'wire', 'wire-diagonal']);

@@ -2197,8 +2197,8 @@ test('net-label anchors must be drawable, IDs are unique, and foreign labels rem
   assert.throws(() => c.addNetLabel(a, { id: 'OFF_PATH', x: 200, y: 40 }), /anchor must lie/);
   assert.throws(() => c.addNetLabel(a, { id: la.id, text: 'RENAMED', x: 200, y: 0 }), /label id/);
   assert.equal(a.name, 'A', 'duplicate add does not rename the net');
-  assert.throws(() => c.renameNet(a, '   '), /cannot clear name/);
-  assert.throws(() => la.setText(''), /cannot clear name/);
+  assert.throws(() => c.renameNet(a, '   '), /cannot clear the name/);
+  assert.throws(() => la.setText(''), /cannot clear the name/);
   assert.equal(a.name, 'A');
   assert.throws(() => c.addLabel({ id: la.id, text: 'duplicate', x: 0, y: 0 }), /label id/);
   assert.throws(() => Circuit.fromJSON({

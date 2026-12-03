@@ -2,7 +2,7 @@
  * Arrange like (Shift+Q): the selected parts drawn as an earlier drawing of
  * the same topology draws them (core/arrange.js). The picker lists each way
  * they are drawn, with the drawing it comes from; the one highlighted is
- * shown on the canvas as it would be, and Enter (or a click) keeps it as
+ * shown on the canvas as it is, and Enter (or a click) keeps it as
  * one undo step. The open design is searched first, then the workspace's
  * other designs by when they were saved, then the built-in drawings.
  */
@@ -223,7 +223,7 @@ function buildPicker(refs, before, candidates) {
     }
   });
   document.body.appendChild(el);
-  // In the drawing's top right corner: beside the selection it would cover
+  // In the drawing's top right corner: beside the selection it can cover
   // the parts it moves.
   const pane = canvasEl.getBoundingClientRect();
   const rect = el.getBoundingClientRect();
@@ -234,7 +234,7 @@ function buildPicker(refs, before, candidates) {
 
 /**
  * Open the picker for the selected parts (two or more). Says so on the
- * status bar instead when no other drawing has their topology, or every
+ * status bar instead when no other drawing has their topology, or each
  * one draws them as they are.
  */
 export async function openArrangePicker() {
@@ -249,7 +249,7 @@ export async function openArrangePicker() {
   try {
     const circuit = editor.circuit;
     const sources = [{ circuit, name: editor.currentCircuitName || 'this design' }, ...await workspaceDesigns(), ...builtInDrawings()];
-    // The drawing may have changed while the workspace was read.
+    // The drawing can have changed when the workspace was read.
     if (circuit !== editor.circuit || refs.some((ref) => !circuit.components.has(ref))) return false;
     found = arrangementCandidates(circuit, refs, sources, { patterns: cellPatterns() });
   } finally {
@@ -260,7 +260,7 @@ export async function openArrangePicker() {
     try { applyArrangement(loadDocument(editor.circuit.toJSON()), refs, candidate); return true; } catch { return false; }
   });
   if (!drawable.length && found.candidates.length) {
-    hintLine(`${refs.join(', ')} cannot be drawn here like the other drawings of them: no clear place, or a wire would be left off`);
+    hintLine(`${refs.join(', ')} cannot be drawn here like the other drawings of them: no clear place, or a wire is left off`);
     return false;
   }
   found = { ...found, candidates: drawable };
@@ -294,7 +294,7 @@ export function arrangePickerState() {
 
 /** A selection of two or more parts that make a cell (a mirror, a pair, the
  *  OTA): the moment to say Shift+Q draws it as the user's drawings do.
- *  Looked at only while that tip waits, and not while the picker is open. */
+ *  Looked at only when that tip waits, and not when the picker is open. */
 let selectionSeen = '';
 export function noteSelectionForTips() {
   if (!tipWaiting('arrange-like')) return;

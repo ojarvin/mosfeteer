@@ -44,7 +44,7 @@ export const voltage_source = source('voltage_source', 'Voltage Source', 'V', [
 ]);
 
 /**
- * What a voltage source may show inside its circle (ComponentInstance#waveform):
+ * What a voltage source can show inside its circle (ComponentInstance#waveform):
  * a period of a sine, a pulse, or a noise squiggle -- drawn only, it changes
  * nothing the analysis reads. None leaves the circle empty.
  */

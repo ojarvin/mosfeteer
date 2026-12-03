@@ -2,7 +2,7 @@
  * A trace drawn from an expression in x (or t): the calculator's
  * arithmetic (calculator.js, with its waveforms `square`, `tri`, `saw`,
  * `step`, `ramp`) evaluated from `from` to `to` at `points` evenly spaced
- * values, or with `every` only at from, from + every, ... -- a sampled
+ * values, or with `every` only at from, from + each, ... -- a sampled
  * signal, to draw as stems or held as stairs. For illustrating a waveform
  * rather than plotting one measured.
  *

@@ -19,7 +19,7 @@ import { roleWidth, widthFactor } from './style.js';
 const BAR_FACTOR = { thin: 0.5, thick: 1.25 };
 const arrowFactor = (width) => Math.sqrt(widthFactor(width));
 
-/** Every point a symbol's strokes reach: their paths' vertices and ends. */
+/** Each point a symbol's strokes reach: their paths' vertices and ends. */
 function strokePoints(graphics) {
   const points = [];
   for (const g of graphics) {

@@ -183,7 +183,7 @@ export function deflateRaw(data) {
     }
   }
   litFreq[256] = 1;
-  // At least two distance codes keep every decoder happy.
+  // At least two distance codes keep each decoder happy.
   if (distFreq.filter(Boolean).length < 2) { distFreq[0] ||= 1; distFreq[1] ||= 1; }
   const litLengths = codeLengths(litFreq, 15);
   const distLengths = codeLengths(distFreq, 15);

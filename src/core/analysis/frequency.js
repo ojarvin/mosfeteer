@@ -1,5 +1,5 @@
 /**
- * Frequency grids, decibels, and response points: how every analysis
+ * Frequency grids, decibels, and response points: how each analysis
  * samples and plots a response. One grid density, one floor for a silent
  * signal, one unwrapping of phase.
  */
@@ -15,7 +15,7 @@ export const LOWEST_NORMALIZED_F = 1e-4;
 /** A magnitude plot's floor (dB): a level under it is drawn but does not
  *  stretch the axis. */
 export const PLOT_FLOOR_DB = -400;
-/** A level of nothing, in dB, where nothing says otherwise: under every plot's floor. */
+/** A level of nothing, in dB, where nothing says otherwise: under each plot's floor. */
 const ZERO_DB = -6000;
 /** A peak of nothing, in dBFS: under any limit, still a number to plot. */
 export const SILENT_DB = -300;

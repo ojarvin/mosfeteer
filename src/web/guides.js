@@ -263,7 +263,7 @@ export const GUIDES = Object.freeze([
           ['# Title', 'A heading. Use ## and ### for the sections below it.'],
           ['Author: Ada Lovelace', 'The authors of the notes, on the line below the # title. Put commas between the names.'],
           ['**bold**  *italic*  ~~struck~~', 'Bold text, italic text, and text with a line through it.'],
-          ['`code`', 'Code, shown as you type it. To make a block of code, put three backticks on a line before and after the block.'],
+          ['`code`', 'Code. The notes show it as you type it. To make a block of code, put three backticks on a line before and after the block.'],
           ['- item   1. item', 'A list. To make a sublist, indent a line with two spaces.'],
           ['- [ ] task   - [x] done', 'A task list.'],
           ['> text', 'A quote.'],
@@ -475,8 +475,8 @@ export const GUIDES = Object.freeze([
           'If you cannot tick a box, put the pointer on the box to see the reason. For example, the column contains text, or the plot is full.',
           '**Markers** show numbered points on a trace, with their values.',
           'The plot keeps the zoom that the settings show when you apply them.',
-          'The editor plots all rows of the file. For a large file, set **Every Nth row** to plot one row in N. All traces use the same rows.',
-          'A plot has a maximum of 16 traces and 160000 points. If a file has more points, the editor reads one row in N, as **Every Nth row** shows.',
+          'The editor plots all rows of the file. For a large file, set **One row in N** to plot one row in N. All traces use the same rows.',
+          'A plot has a maximum of 16 traces and 160000 points. If a file has more points, the editor reads one row in N, as **One row in N** shows.',
           'To plot several files together, select or drop them at the same time. The editor reads all files in the same way as the first file. Each trace has the name of its file.',
           'To see one dialog for each file, untick the box below the columns.',
           'Very large or very small axis numbers show an SI prefix, for example 25µ for 2.5·10⁻⁵. All numbers on an axis use the same prefix.',
@@ -523,7 +523,7 @@ export const GUIDES = Object.freeze([
     steps: [
       'Choose **Waveform plot** in the **More** menu. A plot of ``sin(2pi x)`` from 0 to 2 opens with its settings.',
       'Below a trace, type its expression after **y =**. Type the range of x after **x from** and **to**.',
-      'To add a trace, click **Add expression**. To draw the expression only at sample points, type the sample period after **every**.',
+      'To add a trace, click **Add expression**. To draw the expression only at sample points, type the sample period in **period**.',
       'Select how to draw each trace. **Line** connects the points. **Stairs** holds each value until the next one. **Stems** shows samples.',
       'Click **Apply** to draw the plot.',
     ],
@@ -531,9 +531,9 @@ export const GUIDES = Object.freeze([
       {
         title: 'Example: a sampled and held sine wave',
         items: [
-          'Keep the first trace, ``sin(2pi x)`` from 0 to 2, drawn as **Line**. Give it the name ``input``.',
-          'Add the expression ``sin(2pi x)``. Type ``0.125`` after **every**, and draw it as **Stems**. Give it the name ``samples``. This shows eight samples in each period.',
-          'Add the same expression with ``0.125`` after **every**. Draw it as **Stairs**, and give it the name ``held``. This is the output of the sample and hold.',
+          'Keep the first trace, ``sin(2pi x)`` from 0 to 2. Draw it as **Line**. Give it the name ``input``.',
+          'Add the expression ``sin(2pi x)``. Type ``0.125`` in **period**, and draw it as **Stems**. Give it the name ``samples``. This shows eight samples in each period.',
+          'Add the same expression with ``0.125`` in **period**. Draw it as **Stairs**, and give it the name ``held``. This is the output of the sample and hold.',
           'Click the held trace and press Alt with the down arrow key. The trace moves to its own subplot. Tick **Share x** to give the two subplots one time axis.',
         ],
       },
@@ -638,8 +638,8 @@ function searchable(guide) {
   return [guide.title, guide.intro, ...guide.steps, ...sectionTexts(guide), guide.keywords || ''].map(plainGuideText).join(' ').toLowerCase();
 }
 
-/** The guides matching every word of the query, those with all the words
- *  in their titles first; an empty query matches every guide, in order. */
+/** The guides matching each word of the query, those with all the words
+ *  in their titles first; an empty query matches each guide, in order. */
 export function searchGuides(query, guides = GUIDES) {
   const words = String(query || '').toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return [...guides];

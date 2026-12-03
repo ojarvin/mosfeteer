@@ -2,12 +2,12 @@ import { GRID } from '../grid.js';
 
 /**
  * Symbol definition factory. Enforces the contract:
- *  - every terminal position is on the GRID (multiple of 40)
+ *  - each terminal position is on the GRID (multiple of 40)
  *  - the bounding box corners/extents are on the GRID (unless the symbol has
- *    no terminals — pure annotations like solder may use a dot-sized bbox)
+ *    no terminals — pure annotations like solder can use a dot-sized bbox)
  *  - terminal names are unique
- * The terminal list may be empty for pure annotations (e.g. solder dots).
- * Symbol body graphics may use arbitrary coordinates.
+ * The terminal list can be empty for pure annotations (for example solder dots).
+ * Symbol body graphics can use arbitrary coordinates.
  */
 export function defineSymbol(def) {
   validateSymbol(def);
@@ -21,7 +21,7 @@ export function defineSymbol(def) {
 /**
  * An open absolute path that starts or ends on a terminal is a pin lead. The
  * renderer draws leads in the same single ink path as wires, so a lead and
- * the wire meeting it at the terminal are rasterized once, without a seam or
+ * the wire meeting it at the terminal are rasterized after, without a seam or
  * doubled anti-aliased edges.
  */
 function markTerminalLeads(graphics, terminals) {
@@ -55,8 +55,8 @@ export function validateSymbol(def) {
       );
     }
   }
-  // Pure annotations (no terminals, e.g. solder dots) are placed directly on a
-  // grid point and never routed through, so their bbox may be the drawn size
+  // Pure annotations (no terminals, for example solder dots) are placed directly on a
+  // grid point and never routed through, so their bbox can be the drawn size
   // rather than an aligned grid cell.
   if (terms.length > 0) {
     const r = def.bbox;

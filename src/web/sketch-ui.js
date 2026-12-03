@@ -1,5 +1,5 @@
 /**
- * The Sketch tool (j): marker strokes over the design while it is
+ * The Sketch tool (j): marker strokes over the design when it is
  * discussed (core/sketch.js). Arming it shows the sketch layer; Esc (or
  * another tool) leaves it and hides the layer again, and arming it again
  * brings the strokes back. A drag draws in the chosen color; Shift-drag,
@@ -77,7 +77,7 @@ export function undoSketch() {
   sketchChanged();
 }
 
-/** Remove every stroke (one step undoes it). */
+/** Remove each stroke (one step undoes it). */
 export function clearSketch() {
   const count = sketch().strokes.length;
   if (!count) {
@@ -130,8 +130,8 @@ export function sketchDown(world, { shiftKey = false, radius = null } = {}) {
   scheduleInteractionRender();
 }
 
-/** The pointer moved while pressed. Returns how many strokes the eraser
- *  took on the way (0 while drawing). */
+/** The pointer moved when pressed. Returns how many strokes the eraser
+ *  took on the way (0 when drawing). */
 export function sketchMove(world) {
   if (!live) return 0;
   if (live.erase) {
@@ -151,7 +151,7 @@ export function sketchMove(world) {
   return 0;
 }
 
-/** The points of the stroke being drawn (none while erasing). */
+/** The points of the stroke being drawn (none when erasing). */
 export const liveSketchPoints = () => (live && !live.erase ? live.points : null);
 /** The marker's color now. */
 export const sketchColor = () => color;
@@ -176,7 +176,7 @@ export function liveSketchSvg() {
   return `<g class="sketch-live" opacity="0.8" pointer-events="none">${strokeSvg({ color, width: SKETCH_WIDTH, points: live.points })}</g>`;
 }
 
-/** The bar over the drawing while the tool is armed: colors, eraser, clear. */
+/** The bar over the drawing when the tool is armed: colors, eraser, clear. */
 export function syncSketchBar() {
   const bar = barEl();
   if (!bar) return;

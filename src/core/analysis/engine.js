@@ -143,7 +143,7 @@ function normalizeOptions(options, circuit, symbolic, ops) {
   for (const component of circuit.components.values()) {
     if (!MOS_TYPES.has(component.type)) continue;
     const suffix = String(component.refdes).replace(/^M(?=[A-Za-z0-9_])/, '').replace(/[^A-Za-z0-9]/g, '_');
-    // Per-device overrides may use the canonical request names
+    // Per-device overrides can use the canonical request names
     // (neglectBodyEffect, highIntrinsicGain, neglectChannelLengthModulation);
     // resolve them here so the engine's own flags never shadow them.
     const override = devices[component.refdes] || {};
@@ -222,9 +222,9 @@ function dcLimitOf(value, variable) {
 
 /**
  * Turn each `reduce.js` parallel-merge proof into `present.js` equivalences
- * for every form that might actually get displayed: the exact AC value (as
+ * for each form that can actually get displayed: the exact AC value (as
  * solved), the same branches reduced under whichever assumptions are
- * selected (e.g. `g_m r_o >> 1`) and recombined — the textbook default `A_v`/
+ * selected (for example `g_m r_o >> 1`) and recombined — the textbook default `A_v`/
  * `Z_in`/`Z_out` equation comes from one leading-term reduction of the
  * *whole* expression, which generally does not preserve this factored
  * structure, so without this the `\|` only ever showed up on the exact row
@@ -270,8 +270,8 @@ function buildTopologyProofs(topology, queries, approximations, approximationOpt
     const product = identity.kind === 'product';
     if (product) operands = operands.filter((value) => !ops.isZero(ops.sub(value, ops.one)));
     if (operands.length < 2) return;
-    // A product is worth showing factored only while the factors are the
-    // shorter read: once a load has collapsed to 1/g_m, `g_m (1/g_m)` says
+    // A product is worth showing factored only when the factors are the
+    // shorter read: one time a load has collapsed to 1/g_m, `g_m (1/g_m)` says
     // less than the 1 it multiplies out to.
     if (product && !operands.some(carriesSum)) return;
     const combined = product ? multiply(operands) : combineParallel(operands, ops);
@@ -350,7 +350,7 @@ function buildMillerEquivalenceProofs(pipeline, topology, approximations, approx
         && stage.gate === pipeline.context.input.node && stage.drain === pipeline.context.output.node) {
         // Resistive feedback: Zin = (Zfb + Ro)/(1 - Aopen), provided
         // the actual input query proves this identity (additional gate
-        // loading or another feedback path may invalidate it).
+        // loading or another feedback path can invalidate it).
         const numerator = ops.add(feedback, load);
         const denominator = ops.add(ops.one, positiveGain);
         const zin = pipeline.queries.inputImpedance.value;
@@ -371,7 +371,7 @@ function buildMillerEquivalenceProofs(pipeline, topology, approximations, approx
 /**
  * A first-order root location with the selected post-solve assumptions
  * (for example `g_m r_o >> 1`) applied to it as a quantity of its own: the
- * root of an approximated response still carries every subdominant term.
+ * root of an approximated response still carries each subdominant term.
  */
 function approximatedRoot(root, approximationOptions) {
   if (!approximationOptions || root.kind !== 'root' || !root.root?.kind || root.root.kind === 'number') return root;
@@ -389,7 +389,7 @@ function approximatedRoot(root, approximationOptions) {
 }
 
 /** The exact responses get this much more room to cancel a common factor
- *  than the cheap checks elsewhere: it runs once per response and saves the
+ *  than the cheap checks elsewhere: it runs one time per response and saves the
  *  rest of the analysis from carrying the factor. */
 const EXACT_CANCELLATION_WORK = 8_000_000;
 
@@ -411,10 +411,10 @@ function withCanceledRoots(response, value, options, approximationOptions) {
 
 /**
  * The loop gain asked for (`request`: `{ element }`, or `{ at }` where the
- * drawing says, loop-gain.js resolveLoopBreak), presented as the port
+ * drawing says, loop-gain.js resolveLoopBreak). It is presented as the port
  * quantities are: T(s) and its DC value, or for an ideal opamp its feedback
  * factor beta (T = A beta, A infinite). Solved without Miller splitting,
- * which would remove the feedback being measured.
+ * which can remove the feedback being measured.
  */
 function analyzeLoopGain(circuit, pipeline, pipelineOptions, request, mainOps, mainOptions, mainApproximationOptions, rawOptions = {}) {
   let target = { kind: 'element', element: request.element };
@@ -422,7 +422,7 @@ function analyzeLoopGain(circuit, pipeline, pipelineOptions, request, mainOps, m
     const parasitics = pipelineOptions.parasitics === true || pipelineOptions.deviceCapacitances === true || pipelineOptions.includeParasitics === true;
     target = resolveLoopBreak(circuit, request.at, { parasitics });
     if (!target.ok) return { ok: false, at: String(request.at), error: target.error };
-    // A rail is no part of a loop: naming it as a port would lift it off AC ground.
+    // A rail is no part of a loop: naming it as a port can lift it off AC ground.
     const grounds = pipeline?.context?.acGroundIds;
     // (The open input of a loop not drawn closed is held there on purpose.)
     const rail = target.kind === 'break' && [target.ret, ...(target.openInput ? [] : [target.drive])].find((id) => grounds?.has(id));
@@ -452,15 +452,15 @@ function analyzeLoopGain(circuit, pipeline, pipelineOptions, request, mainOps, m
   } catch (error) {
     exact = { ok: false, element, tooLarge: /budget/i.test(error.message), error: `the loop gain at ${where} did not solve: ${error.message}` };
   }
-  // Nothing coming back with nets held at AC ground: they may be what cuts
+  // Nothing coming back with nets held at AC ground: they can be what cuts
   // the loop (a half-circuit's tail or mirror node), so name them.
   if (!exact.ok && /loop gain is zero/.test(exact.error || '')) {
     const own = new Set(target.kind === 'break' ? [target.drive, target.ret].map((id) => canonicalNetName(circuit.nets.get(id)?.name || id)) : []);
     const held = asList(pipelineOptions.acGrounds).filter((name) => !own.has(canonicalNetName(name)));
-    if (held.length) exact.error += `; ${held.join(', ')} ${held.length === 1 ? 'is' : 'are'} at AC ground and may cut it`;
+    if (held.length) exact.error += `; ${held.join(', ')} ${held.length === 1 ? 'is' : 'are'} at AC ground and can cut it`;
   }
   if (exact.ok || !exact.tooLarge) return exact;
-  // Too large to keep every symbol: solve it again with numbers for them --
+  // Too large to keep each symbol: solve it again with numbers for them --
   // the Bode sketch's relative values (each g_m one unit, each r_o and
   // resistor g_m r_o units, each capacitor one, loads ten), at the ratios
   // the sketch was left at -- so only s is left: T(s) with numeric
@@ -503,7 +503,7 @@ const LOOP_GAIN_OPERATIONS = 400000;
  * The poles' coefficients as time constants (time-constants.js): each
  * capacitor's tau = C R, b1 their sum, and with few enough capacitors b2
  * from the pairs; the dominant pole near -1/b1, the next near -b1/b2. In
- * the model without Miller splitting (it would hide the bridging C_gd that
+ * the model without Miller splitting (it can hide the bridging C_gd that
  * sets a pole) or series/parallel merging (which folds capacitors into
  * other branches), with a budget of its own: rows to read, or why not.
  */
@@ -574,7 +574,7 @@ function analyzeTimeConstants(circuit, pipelineOptions, options, rawOptions = {}
 const TIME_CONSTANT_OPERATIONS = 400000;
 
 /** T solved from the loop broken where the drawing says: -v(return) /
- *  v(drive), the drive net driven and every input at zero. */
+ *  v(drive), the drive net driven and each input at zero. */
 function brokenLoopReport(target, pipelineOptions, ops, options, approximationOptions) {
   const at = target.label;
   const tooLarge = () => ({ ok: false, at, tooLarge: true, error: `the loop gain at ${at} is too large to solve exactly. Simplify the model (r_o -> infinity on bias devices, fewer capacitances).` });
@@ -758,7 +758,7 @@ function rootRows(transfer, options) {
 /**
  * Noise rows (`noise.js`) under the report's own presentation rules. They get
  * a budget of their own: a model too large to refer its noise to the input
- * still reports every port quantity, with the noise failure in its place.
+ * still reports each port quantity, with the noise failure in its place.
  */
 function analyzeNoise(queries, transfer, request, approximationOptions) {
   if (!queries.noise || !request) return null;
@@ -781,7 +781,7 @@ function analyzeNoise(queries, transfer, request, approximationOptions) {
         return { selected, assumptions };
       },
     });
-    if (ops.budget.exceeded) throw new Error('symbolic operation budget exhausted while referring noise');
+    if (ops.budget.exceeded) throw new Error('symbolic operation budget exhausted during the noise referral');
     return { ok: true, ...report };
   } catch (error) {
     return { ok: false, request, error: error?.message || String(error), rows: [], assumptions: [] };
@@ -918,9 +918,9 @@ function portDefinitions(context, transferFunctions = ['Av']) {
   const from = portSymbols(input.name || input.netId);
   const to = portSymbols(output.name || output.netId);
   // Each quantity states the condition it was measured under, the way a
-  // textbook writes it: the output port carries no external current while the
+  // textbook writes it: the output port carries no external current when the
   // input drives, the output is shorted for a current output, and the input is
-  // zeroed while the output port is driven. Both port currents flow into the
+  // zeroed when the output port is driven. Both port currents flow into the
   // circuit, so the output current is the one Z_out is measured with.
   const transfers = {
     Av: `A_v = \\frac{${to.voltage}}{${from.voltage}}`,
@@ -982,12 +982,12 @@ function floatValue(value, primitive, values) {
 /**
  * The small-signal model in numbers, for the Bode tab (numeric-response.js):
  * the plot is the deliverable, so it never waits on, or fails with, the
- * symbolic solve. Built once from the same options as the analysis, exact
+ * symbolic solve. Built after from the same options as the analysis, exact
  * (no Miller splitting, no approximations). Returns `{ ok, provenance,
- * reached, outputComponents, at(values) }`: `provenance` names every
+ * reached, outputComponents, at(values) }`: `provenance` names each
  * parameter, `reached` those of the part of the circuit the ports reach
  * (the ones worth a slider), and `at(values)`
- * gives `{ ok, quantities: { transfer, input, output } }` with every
+ * gives `{ ok, quantities: { transfer, input, output } }` with each
  * parameter at its value in `values`, by name.
  */
 export function numericSmallSignal(circuit, options = {}) {
@@ -1013,7 +1013,7 @@ export function numericSmallSignal(circuit, options = {}) {
     return { ok: false, error: error.message };
   }
   if (!structure.ok) return { ok: false, error: structure.error, stage: structure.stage };
-  // Every parameter needs a value (the model stamps the whole circuit); the
+  // Each parameter needs a value (the model stamps the whole circuit); the
   // ones the ports reach are the ones worth a slider.
   const provenance = symbolProvenance(structure.primitives);
   const reached = new Set(Object.keys(symbolProvenance(structure.coupled.primitiveIndices.map((index) => structure.primitives[index]))));
@@ -1033,14 +1033,14 @@ export function numericSmallSignal(circuit, options = {}) {
   };
   const at = (values) => {
     try {
-      // Built away from s = 0, where a one-pole opamp's s/omega_t would make
+      // Built away from s = 0, where a one-pole opamp's s/omega_t can make
       // it ideal and fold it out of the system.
       const [one, two, three] = [1, 2, 3].map((s) => systemAt(s, values));
       const size = one.system.A.length;
       if ([two, three].some((model) => model.system.A.length !== size)) return { ok: false, error: 'the model is not linear in s' };
       const A1 = two.system.A.map((row, i) => row.map((value, j) => value - one.system.A[i][j]));
       const A0 = one.system.A.map((row, i) => row.map((value, j) => value - A1[i][j]));
-      // Affine in s, or the curve would be wrong: A(3) must be A0 + 3 A1.
+      // Affine in s, or the curve is wrong: A(3) must be A0 + 3 A1.
       const scale = Math.max(1e-300, ...three.system.A.flat().map(Math.abs));
       const affine = three.system.A.every((row, i) => row.every((value, j) => Math.abs(value - (A0[i][j] + 3 * A1[i][j])) <= 1e-9 * scale));
       if (!affine) return { ok: false, error: 'the model is not linear in s' };
@@ -1137,7 +1137,7 @@ function derivedDefinitions(pipeline, equivalences, renderOptions, approximation
           prove([provenProduct(product, feedback, factor), provenSum(factor, ops.one, term)]);
           shown = product;
           // Shown under the equations' own approximations (g_m r_o >> 1
-          // drops the same terms here as there), applied to the gain term
+          // drops the same terms here as there). It applies to the gain term
           // so the form stays C_fb (1 + term); the exact value stays for
           // exact results.
           const approximated = applyApproximations(term, approximationOptions);
@@ -1202,7 +1202,7 @@ export function analyzeSmallSignalV2(circuit, options = {}) {
     }
   }
   // A loop gain asked for still gets its own solve when the port quantities
-  // fail: the closed loop may be too large where the broken one is not.
+  // fail: the closed loop can be too large where the broken one is not.
   const withLoop = (report) => {
     if (options.loopGain?.at || (options.loopGain?.element && pipeline.selectedMna)) {
       const loopOptions = { ...analysisOptions, parameters: analysisOptions.parameters || {}, rational: { maxOperations: options.maxOperations } };
@@ -1249,7 +1249,7 @@ export function analyzeSmallSignalV2(circuit, options = {}) {
     const compact = compactRational(value, cleanupOps);
     // A block-wise solve can leave a frequency-dependent factor on both sides
     // (a two-stage OTA's comes out degree 4 over 5 with two capacitors).
-    // Cancel it once here, so every later step -- approximations, displayed
+    // Cancel it after here, so each later step -- approximations, displayed
     // equations, poles and zeros -- works on the reduced function.
     const reduced = cancelCommonPolynomialFactor(cleanupOps.budget.exceeded ? value : compact, {
       variable: analysisOptions.variable || 's',
@@ -1318,7 +1318,7 @@ export function analyzeSmallSignalV2(circuit, options = {}) {
   if (ops.budget?.exceeded) return withLoop(budgetFailureReport('report formatting', ops.budget, analysisOptions));
   const millerAssumptions = (pipeline.millerSubstitutions || []).map(({ device }) => `Miller approximation${device ? ` (${device})` : ''}`);
   const outputResistanceAssumptions = (pipeline.omittedOutputResistances || []).map((device) => `r_o -> infinity (${device})`);
-  // One global statement when the option is global: the model dropped every
+  // One global statement when the option is global: the model dropped each
   // device's body-effect branch, and four identical per-device lines say
   // nothing the single rule does not.
   const omittedBody = pipeline.omittedBodyEffect || [];
@@ -1431,7 +1431,7 @@ export function analyzeSmallSignalV2(circuit, options = {}) {
     log: [
       diagnostics.logText,
       ...(retainedOutputResistance
-        ? ['r_o -> infinity: removing r_o leaves a node with no conducting path (for example an output driven only by current sources), so r_o was kept and only its large-r_o limit applied.']
+        ? ['r_o -> infinity: without r_o, a node has no conducting path (for example, an output driven only by current sources). The analysis kept r_o and applied only its large-r_o limit.']
         : []),
       ...topologyLog,
       ...noiseLog(noise),

@@ -1,12 +1,12 @@
 /**
  * Where the Atlas view puts each design, and how much detail a tile needs.
  *
- * Every design keeps its real size: one world unit is one drawing unit, so a
+ * Each design keeps its real size: one world unit is one drawing unit, so a
  * small cell sits beside a large system at their true proportions and a zoom
  * level means what it does in the editor. The designs are packed into one
  * loose ball -- the largest in the middle, each next one in the free spot
  * nearest the center -- so the desk reads as one crowded sheet rather than a
- * grid of cards. Slots are whole grid cells, so every design's own grid lines
+ * grid of cards. Slots are whole grid cells, so each design's own grid lines
  * continue the desk's. The same designs always pack the same way, and a desk
  * packed before keeps its designs where they were (`previous`).
  */
@@ -25,7 +25,7 @@ export const ATLAS_CAPTION = 2 * GRID;
  * holds a caption band below its design.
  *
  * `previous` (id -> { x, y, w, h }, a slot from an earlier packing) keeps
- * the desk steady: a design stays where it was while its slot there is still
+ * the desk steady: a design stays where it was when its slot there is still
  * free. A design that changed size yields to those that did not: it keeps its
  * top-left, else its center, else moves to the free spot nearest its old one.
  * Only new designs and those are placed again.
@@ -91,7 +91,7 @@ export function layoutAtlas(items, { aspect = 1.6, gap = ATLAS_GAP, caption = AT
     // is related to, the closer the kin the harder the pull.
     const cost = (x, y) => distance2(x, y, w, h, target)
       + (pull ? 4 * strongest * mates.reduce((sum, [slot, a]) => sum + a * distance2(x, y, w, h, center(slot)), 0) / pull : 0);
-    // Spots touching a placed slot on one side, lined up with an edge of a
+    // Spots touching a placed slot on one side. They line up with an edge of a
     // slot nearby (or centered on the one it touches).
     const candidates = [];
     for (const p of placed) {
@@ -116,7 +116,7 @@ export function layoutAtlas(items, { aspect = 1.6, gap = ATLAS_GAP, caption = AT
     const spot = candidates.find(([, x, y]) => free(x, y, w, h));
     placed.push({ id: item.id, x: spot[1], y: spot[2], w, h });
   }
-  // Each design, nearest the middle first, slides toward the middle while it
+  // Each design, nearest the middle first, slides toward the middle when it
   // can, so the gaps a design that shrank, moved, or went leaves behind close
   // up. A settled desk does not move: only a gap moves anything.
   // Tidying, a design far out moves into a hole much nearer the middle
@@ -136,7 +136,7 @@ export function layoutAtlas(items, { aspect = 1.6, gap = ATLAS_GAP, caption = AT
 }
 
 /** Slide slots toward the middle of the desk (the origin, where packing
- *  starts), a grid cell at a time along each axis, while the way is free. */
+ *  starts), a grid cell at a time along each axis, when the way is free. */
 function settle(placed, gap) {
   if (placed.length < 2) return;
   const middle = { x: 0, y: 0 };
@@ -149,7 +149,7 @@ function settle(placed, gap) {
       for (const axis of ['x', 'y']) {
         const size = axis === 'x' ? slot.w : slot.h;
         const toward = Math.sign(middle[axis] - (slot[axis] + size / 2));
-        // Only while the step brings it nearer, never past the middle.
+        // Only when the step brings it nearer, never past the middle.
         while (toward && Math.abs(middle[axis] - (slot[axis] + toward * GRID + size / 2)) < Math.abs(middle[axis] - (slot[axis] + size / 2))
           && free(slot, axis === 'x' ? slot.x + toward * GRID : slot.x, axis === 'y' ? slot.y + toward * GRID : slot.y)) {
           slot[axis] += toward * GRID;
@@ -213,8 +213,8 @@ export const IMAGE_LEVELS = ['small', 'medium', 'large'];
 
 /**
  * How to draw a tile whose longest side covers `px` device pixels: the
- * small, medium or large rendering, and live vector drawing once even the
- * large one would be blurred.
+ * small, medium or large rendering, and live vector drawing after even the
+ * large one is blurred.
  */
 export function tileDetail(px) {
   if (px <= SMALL_PX * 1.25) return 'small';
@@ -232,7 +232,7 @@ export function rectsIntersect(a, b) {
  * ({ id, x, y, w, h, fixed }) are the lifted cards in world units, `gap`
  * the space kept between them. Fixed cards (the picked designs) stay put;
  * the others, nearest first, each step out along the shorter way clear of
- * every card already placed, never doubling back on an axis; cards with a
+ * each card already placed, never doubling back on an axis; cards with a
  * lower `rank` (nearer the pick in the hierarchy) go before higher ones.
  * Returns id -> { dx, dy } for each card that floats.
  */
@@ -300,7 +300,7 @@ export function neighborTile(tiles, from, direction) {
 }
 
 /** A view ({ x, y, w, h }) of aspect `paneW`:`paneH` that shows `rect` with a
- *  margin of `margin` of the pane on every side. */
+ *  margin of `margin` of the pane on each side. */
 export function viewFitting(rect, paneW, paneH, margin = 0.08) {
   const scale = Math.max(rect.w / (paneW * (1 - 2 * margin)), rect.h / (paneH * (1 - 2 * margin)), 1e-6);
   const w = paneW * scale;
@@ -329,7 +329,7 @@ export function viewFittingIn(rect, paneW, paneH, { top = 0, bottom = 0 } = {}, 
  * of the miss first) and the one that will show largest when fitted is kept.
  * How many depends only on how many designs there are (a packing's cost
  * grows with their square), never on time: the same desk packs the same
- * way every time, so packing afresh with nothing changed changes nothing.
+ * way each time, so packing afresh with nothing changed changes nothing.
  */
 export function extraShapeTries(count) {
   return count <= 80 ? 3 : count <= 160 ? 1 : 0;
@@ -340,7 +340,7 @@ export function layoutAtlasShaped(items, options = {}) {
   const first = layoutAtlas(items, options);
   const shape = (layout) => layout.bounds.w / Math.max(1, layout.bounds.h);
   if (items.length < 3 || Math.abs(Math.log(shape(first) / aspect)) < 0.08) return first;
-  // How big the whole desk is, fitted to the area: smaller shows larger.
+  // How big the whole desk is when it fits the area: smaller shows larger.
   const span = (layout) => Math.max(layout.bounds.w / aspect, layout.bounds.h);
   const factors = (shape(first) > aspect ? [0.85, 0.7, 1.15] : [1.18, 1.4, 0.87]).slice(0, extraShapeTries(items.length));
   let best = first;
@@ -352,11 +352,11 @@ export function layoutAtlasShaped(items, options = {}) {
 }
 
 /**
- * A rect on its way between the desk and the screen, seen in perspective:
+ * A rect on its way between the desk and the screen, in perspective:
  * the screen is depth 1, the desk lies behind it at depth 0, and something
  * `ratio` times larger at the screen than on the desk is that much nearer
  * the eye there. In between, `desk` and `screen` (screen rects) are blended
- * as a straight path in space projects: its size changes slowly while it
+ * as a straight path in space projects: its size changes slowly when it
  * is far and quickly as it comes near. Depths a little past either end
  * carry on along the same path.
  */
@@ -369,7 +369,7 @@ export function throughDepth(desk, screen, depth, ratio) {
 }
 
 /**
- * The view, moved as little as it takes to show `rect` whole with `margin`
+ * The view. It moves as little as it must to show `rect` whole with `margin`
  * (a share of the view) to spare, at the same zoom. A rect already in full
  * view leaves it as it is, so picking a design near the edge of a fitted
  * desk does not pan; one larger than the view is centered on that axis.
@@ -392,7 +392,7 @@ export function viewShowing(view, rect, margin = 0.05) {
 // kept in this browser (atlas.js).
 export const DESK_KEY = 'mosfeteer.atlas.desk:';
 
-/** A renamed design keeps its place on every remembered desk. */
+/** A renamed design keeps its place on each remembered desk. */
 export function carryDeskPlace(from, to, storage = globalThis.localStorage) {
   try {
     for (let i = 0; i < storage.length; i++) {
@@ -438,9 +438,9 @@ export function beamGrowth(since, depth = 1) {
 
 export const RIM_SWEEP_MS = 760;
 
-/** The light going once right round a picked card's rim, at a steady pace
+/** The light going after right round a picked card's rim, at a steady pace
  *  from the top back to the top, `since` ms after the pick: its angle and
- *  strength, or null once it has gone by. */
+ *  strength, or null after it has gone by. */
 export function rimSweep(since) {
   const t = since / RIM_SWEEP_MS;
   if (t < 0 || t >= 1) return null;

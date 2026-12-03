@@ -4,7 +4,7 @@
  * pins share a net; a drawing of it in another circuit (or elsewhere
  * in the same one) is a one-to-one map of the parts onto parts there of the
  * same shape, under which two pins share a net exactly when their images
- * do. The parts there may connect to more than the parts mapped (a mirror
+ * do. The parts there can connect to more than the parts mapped (a mirror
  * inside a larger amplifier is still a mirror); the map never joins or
  * splits a net among the parts it maps.
  *
@@ -16,7 +16,7 @@
  * over.
  *
  * A two-pin part drawn the same turned half round (a resistor, a capacitor)
- * may map its pins either way, so a resistor wired the other way round still
+ * can map its pins either way, so a resistor wired the other way round still
  * matches. Solder dots are drawing, not parts, and are never mapped.
  */
 
@@ -26,14 +26,14 @@ import { isReferenceMarker } from './model.js';
 const REVERSIBLE = new Set(['resistor', 'capacitor']);
 
 /** The most drawings one search reports, and the most partial maps it tries:
- *  enough for any real workspace, bounded for a selection of many like parts. */
+ *  enough for any real workspace. It has a limit for a selection of many like parts. */
 const MATCH_LIMIT = 400;
 /** What an unconnected pin holds a net there with. */
 const FREE = Symbol('free');
 const STEP_LIMIT = 200000;
 
 /** A part's shape: its type and where its pins are (a block's or a transfer
- *  function's size moves them), so a map keeps every pin's place. */
+ *  function's size moves them), so a map keeps each pin's place. */
 function shapeKey(component) {
   const pins = component.terminalDefs.map((t) => {
     const p = component.localTerminal(t.name);
@@ -42,7 +42,7 @@ function shapeKey(component) {
   return `${component.type}|${pins.join(';')}`;
 }
 
-/** The ways a part's pins may map onto a part of its shape: identity, and
+/** The ways a part's pins can map onto a part of its shape: identity, and
  *  for a reversible part the two pins swapped. */
 function pinMaps(component) {
   const names = component.terminalDefs.map((t) => t.name);
@@ -51,7 +51,7 @@ function pinMaps(component) {
   return [{ pins: identity, swapped: false }, { pins: new Map([[names[0], names[1]], [names[1], names[0]]]), swapped: true }];
 }
 
-/** A circuit's parts by shape and every pin's electrical net, for searching
+/** A circuit's parts by shape and each pin's electrical net, for searching
  *  it. A pin on no net gets a net of its own (`~ref.pin`), which no other
  *  pin shares. */
 export function topologyIndex(circuit) {
@@ -100,7 +100,7 @@ function searchOrder(target, refs, source) {
 }
 
 /**
- * Every drawing in `sourceCircuit` of the topology the parts `refs` of
+ * Each drawing in `sourceCircuit` of the topology the parts `refs` of
  * `targetCircuit` have: a list of `{ parts }`, each a Map from a part of
  * `refs` to `{ refdes, swapped }` there (`swapped`: a reversible part's pins
  * map the other way round). `exclude` lists parts there never mapped onto
@@ -127,7 +127,7 @@ export function findTopology(targetCircuit, refs, sourceCircuit, { exclude = [],
   let steps = 0;
 
   // Parts there of the shape that have a pin on a net already mapped onto,
-  // else every part of the shape.
+  // else each part of the shape.
   const candidatesFor = (ref) => {
     const shaped = source.byShape.get(target.shapes.get(ref)) || [];
     for (const term of pins.get(ref)) {
@@ -172,7 +172,7 @@ export function findTopology(targetCircuit, refs, sourceCircuit, { exclude = [],
         for (const term of pins.get(ref)) {
           const from = target.netOf(ref, term);
           const to = source.netOf(candidate, map.pins.get(term));
-          // An unconnected pin says nothing of its net: it may share one
+          // An unconnected pin says nothing of its net: it can share one
           // with other unconnected pins there, never with a wired one's.
           if (from.startsWith('~')) {
             if (netBack.has(to) && netBack.get(to) !== FREE) { fits = false; break; }
@@ -222,15 +222,15 @@ function onSegment(p, a, b) {
 
 /**
  * The part of a net's drawn wires that joins the points `keep` (pins): the
- * wires pruned back from every end that reaches none of them, as polylines.
- * Null when the wires do not join every kept point, else a list (empty when
+ * wires pruned back from each end that reaches none of them, as polylines.
+ * Null when the wires do not join each kept point, else a list (empty when
  * the points coincide or there is just one).
  */
 export function wiresJoining(paths, keep) {
   const kept = new Map(keep.map((p) => [pointKey(p), p]));
   if (kept.size <= 1) return [];
-  // Split every segment where a vertex of another path, or a kept point, lies
-  // on it: branches meet mid-segment, and a pin may sit on a straight run.
+  // Split each segment where a vertex of another path, or a kept point, lies
+  // on it: branches meet mid-segment, and a pin can sit on a straight run.
   const marks = [...kept.values(), ...paths.flat()];
   const adjacency = new Map();
   const node = (p) => {
@@ -268,7 +268,7 @@ export function wiresJoining(paths, keep) {
     }
     adjacency.delete(key);
   }
-  // Every kept point reached from the first.
+  // Each kept point reached from the first.
   const start = kept.keys().next().value;
   const seen = new Set([start]);
   const queue = [start];

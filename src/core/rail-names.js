@@ -19,7 +19,7 @@ export function railNameKey(name) {
   const text = String(name ?? '').trim();
   let key = railKeys.get(text);
   if (key === undefined) {
-    // Every net is keyed on every redraw, from a handful of distinct names.
+    // Each net is keyed on each redraw, from a handful of distinct names.
     if (railKeys.size >= 4096) railKeys.clear();
     key = ALIASES.get(plainName(text)) || text;
     railKeys.set(text, key);

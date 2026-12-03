@@ -217,7 +217,7 @@ function sortProductFactors(factors, context) {
   return sorted;
 }
 
-// Algebra may factor ro*(gm*ro + 1) for cancellation. For presentation,
+// Algebra can factor ro*(gm*ro + 1) for cancellation. For presentation,
 // flatten small resistive sums without expanding frequency polynomials or
 // topology-proven gain/load products. This never changes the solver's AST.
 function flatResistiveSum(value) {
@@ -275,7 +275,7 @@ function markedBody(text) {
   return unmark(text)?.body ?? text;
 }
 
-/** Rewrite a child's rendered text while preserving its provenance wrapper. */
+/** Rewrite a child's rendered text when preserving its provenance wrapper. */
 function mapMarked(text, fn) {
   const marked = unmark(text);
   return marked ? `\\pv{${marked.id}}{${fn(marked.body)}}` : fn(text);
@@ -333,8 +333,8 @@ function createProvenanceCollector() {
 }
 
 /**
- * Strip every provenance marker, leaving exactly the TeX an ordinary render
- * would have produced. A balanced scan, because a marker's body contains
+ * Strip each provenance marker, leaving exactly the TeX an ordinary render
+ * can have produced. A balanced scan, because a marker's body contains
  * arbitrary nested braces.
  */
 export function stripProvenanceMarkers(tex) {
@@ -436,11 +436,11 @@ function operandsOf(metadata) {
 
 /**
  * `options.equivalence`/`options.parallel` proves parallel notation for one
- * specific value (checked at every recursive `render` call, so it can match
+ * specific value (checked at each recursive `render` call, so it can match
  * a nested sub-expression, not just the top-level one). `options.equivalences`
- * additionally carries a whole table of such proofs — e.g. from a network's
+ * additionally carries a whole table of such proofs — for example from a network's
  * general series/parallel pre-reduction (`reduce.js`), which can prove many
- * unrelated sub-networks at once — keyed by `structuralKey` of the value each
+ * unrelated sub-networks immediately — keyed by `structuralKey` of the value each
  * one proves, for the same reason `equivalent()` below reduces to that key.
  */
 function explicitParallel(value, options) {
@@ -501,7 +501,7 @@ function renderNode(value, parentPrecedence, context, options = {}) {
     return parentPrecedence > PRECEDENCE.sum ? parenthesize(body) : body;
   }
   if (proof?.proven === true && proof.kind === 'product') {
-    // Remove this identity while visiting its factors: a unit factor must
+    // Remove this identity when visiting its factors: a unit factor must
     // never make a display proof recurse back into itself.
     const equivalences = new Map(options.equivalences);
     equivalences.delete(structuralKey(value));
@@ -556,7 +556,7 @@ export function renderExpression(value, options = {}) {
 }
 
 /**
- * Render as `renderExpression` does, but with every sub-expression wrapped in a
+ * Render as `renderExpression` does, but with each sub-expression wrapped in a
  * provenance marker, and return the node table alongside the TeX. Each entry is
  * `{id, symbols}`; resolving those symbol names to circuit objects is
  * `provenance.js`'s job, and turning the markers into `data-node` attributes is
@@ -584,7 +584,7 @@ export function renderRootEquationWithProvenance(kind, index, value, options = {
  * Join several provenance renders into one, renumbering so node ids stay
  * unique across the result. A pole or zero row is several root equations shown
  * together, each rendered on its own; without renumbering the second root's
- * nodes would collide with the first's and highlight the wrong devices.
+ * nodes can collide with the first's and highlight the wrong devices.
  */
 export function joinProvenanceRenders(parts, separator = '') {
   const pieces = [];
@@ -638,7 +638,7 @@ export function renderQuantityEquation(quantity, argument, value, options = {}) 
 /**
  * A rational in `variable` whose coefficients are all numbers (a loop gain
  * solved at numbers), in decimals: its denominator's lowest power's
- * coefficient made 1 -- the DC gain reads off a pole-type loop at once --
+ * coefficient made 1 -- the DC gain reads off a pole-type loop immediately --
  * each coefficient to four significant digits before its power of s.
  * Null when it is not one.
  */
@@ -667,15 +667,15 @@ export function renderRootEquation(kind, index, value, options = {}) {
 }
 
 /**
- * Build the `options.equivalences` table `render` checks at every recursive
+ * Build the `options.equivalences` table `render` checks at each recursive
  * call (see `explicitParallel`) from a list of `provenParallel(...)` results
- * (or equivalent `{ equivalent, operands }` records) — e.g. one per parallel
+ * (or equivalent `{ equivalent, operands }` records) — for example one per parallel
  * merge a network's series/parallel pre-reduction (`reduce.js`) performed.
  */
 export function equivalenceTable(proofs) {
   const table = new Map();
   // A plain number is never drawn as something else: a stage whose gain is
-  // 1 at DC must not turn every 1 into its product (1/R_1 R_1).
+  // 1 at DC must not turn each 1 into its product (1/R_1 R_1).
   for (const proof of proofs) if (symbolNames(proof.equivalent).length) table.set(structuralKey(proof.equivalent), proof);
   return table;
 }

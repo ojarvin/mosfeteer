@@ -1,6 +1,6 @@
 /**
  * Labels that carry a shared value rather than an identity: a switch's phase
- * and a rail marker's local rail name. Several parts may hold the same one, so
+ * and a rail marker's local rail name. Several parts can hold the same one, so
  * one edit can set it on a whole selection. Part names, which must be unique,
  * never go through here.
  */
@@ -17,7 +17,7 @@ export function sharedLabelKind(component) {
 }
 
 /** The parts among `refs` whose label holds the same kind of value as
- *  `owner`'s: every switch for a switch, the same rail type for a marker. */
+ *  `owner`'s: each switch for a switch, the same rail type for a marker. */
 export function sharedLabelPeers(circuit, owner, refs = []) {
   const kind = sharedLabelKind(owner);
   if (!kind) return [];

@@ -3,11 +3,11 @@
  *
  * The algebra interface is intentionally small. `ops` must provide values
  * `zero` and `one`, plus the functions `add`, `sub`, `mul`, `div`, `neg`, and
- * `isZero`. Values may be numbers, exact rationals, or symbolic expressions;
+ * `isZero`. Values can be numbers, exact rationals, or symbolic expressions;
  * this module never inspects or evaluates them.
  *
  * Element terminal convention:
- * - every branch carries current from `terminals.a` to `terminals.b`;
+ * - each branch carries current from `terminals.a` to `terminals.b`;
  * - VCCS controls use `control.a` and `control.b`;
  * - voltage sources impose `V(a) - V(b) = value`;
  * - current sources inject `value` from `a` to `b`;
@@ -178,7 +178,7 @@ function matrixShape(value, name, rows, columns) {
  * Build one MNA matrix and any number of RHS columns.
  *
  * `options.rhsCount` fixes the number of excitations. Otherwise it is inferred
- * from vector-valued source values and defaults to one. `options.rhs` may add
+ * from vector-valued source values and defaults to one. `options.rhs` can add
  * an already prepared row-major RHS matrix after source stamps.
  */
 export function buildMNA(inputElements = [], options = {}) {
@@ -349,9 +349,9 @@ export function buildMNA(inputElements = [], options = {}) {
 /**
  * Fold ideal opamps out of a built system: each is a nullor. Its inputs, a
  * nullator, hold V(minus) = V(plus), so V(minus) stops being an unknown (its
- * column joins plus's, or goes when plus is AC ground) while its KCL row
+ * column joins plus's, or goes when plus is AC ground), and its KCL row
  * stays; its output, a norator, carries whatever current it must, so the
- * output's KCL row goes (added into its reference's row) while V(out) stays.
+ * output's KCL row goes (added into its reference's row), and V(out) stays.
  * With its branch row and current gone too, each opamp takes one row and one
  * column away instead of adding them -- an opamp-RC filter's summing nodes
  * become virtual grounds and its system shrinks to the opamp outputs. The

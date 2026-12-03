@@ -1,14 +1,14 @@
 /**
  * Named sub-expressions for the displayed equations: the textbook's
  * "where Z_1 = ...". A large parameter-only sum that recurs, or that sits in
- * an equation too long to read at once, is shown as one symbol, and its
- * definition is shown once below.
+ * an equation too long to read immediately, is shown as one symbol, and its
+ * definition is shown after below.
  *
  * This is presentation only. The renderer (`present.js`) swaps a named node
  * for its symbol wherever the node occurs; nothing here changes a value.
  * Sums that carry the frequency variable stay inline, so a denominator's
  * structure in `s` is never hidden behind a name, although its coefficients
- * may be named.
+ * can be named.
  */
 import { structuralKey, symbolText } from './present.js';
 
@@ -167,7 +167,7 @@ function expand(node) {
   }
 }
 
-/** A key equal for every spelling of one polynomial, else the structural key. */
+/** A key equal for each spelling of one polynomial, else the structural key. */
 function valueKey(node) {
   const expanded = expand(node);
   if (!expanded) return `s:${structuralKey(node)}`;
@@ -178,7 +178,7 @@ function valueKey(node) {
  * Choose sub-expressions to name from the rows about to be displayed. Each
  * row is a list of expressions (a noise row has one per generator). Returns
  * `[{ value, keys }]`: the shortest spelling of each chosen quantity and the
- * structural keys of every spelling that occurs, those shared by the most
+ * structural keys of each spelling that occurs, those shared by the most
  * rows first. A sum inside a chosen one counts only where it also occurs on
  * its own.
  */
@@ -220,7 +220,7 @@ export function chooseDefinitions(rows, options = {}) {
         visit(expression);
       }
     });
-    // A sum shared by several rows says the most once named; then size.
+    // A sum shared by several rows says the most after named; then size.
     let best = null;
     for (const [key, entry] of candidates) {
       if (entry.count < 2 && !entry.long) continue;
@@ -240,7 +240,7 @@ export function chooseDefinitions(rows, options = {}) {
 }
 
 /**
- * Give each chosen quantity a symbol by its dimension, numbered in order and
+ * Give each chosen quantity a symbol by its dimension. The numbers are in order and
  * skipping any spelling already displayed (an impedance component `Z1`
  * renders as `Z_{1}` too). Returns `[{ keys, value, name }]`.
  */
@@ -262,7 +262,7 @@ export function nameDefinitions(chosen, options = {}) {
   });
 }
 
-/** Every symbol name in a set of expressions, for `takenSymbols`. */
+/** Each symbol name in a set of expressions, for `takenSymbols`. */
 export function symbolsIn(values) {
   const names = new Set();
   const visit = (node) => {

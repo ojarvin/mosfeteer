@@ -69,13 +69,13 @@ function rootsFrom(value, canonicalNode) {
  * primitives whose non-ground, non-`node` nodes are mutually reachable
  * without passing through `node`; a VCCS's control nodes count toward its
  * reach exactly as they do for the relevance walk above, so a primitive
- * that couples two would-be components (directly, or through a control
+ * that couples two can-be components (directly, or through a control
  * terminal) forces them into one component instead of a false split.
  * Returns `null` when `node` is not an articulation point (fewer than two
  * components result), so the caller's single combined solve remains the
  * only correct option. `shunts` lists primitives touching only `node` and
  * ground (a direct node-to-ground branch, no other real node); callers
- * that cannot fold those in separately should treat their presence as a
+ * that cannot fold those in separately must treat their presence as a
  * reason not to split.
  */
 export function splitAtNode(primitives = [], node, options = {}) {

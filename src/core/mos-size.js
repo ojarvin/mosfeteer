@@ -1,10 +1,10 @@
 /**
- * Transistor sizing: a MOS part's optional W/L and multiplier, drawn as an
+ * Transistor sizing: a MOS part's optional W/L and multiplier. The editor draws them as an
  * owned math label, the size alone: (4 · 2 µm) / 400 nm. The size is
  * authored compactly (`2u/400n x4`) and kept on the part
  * (`ComponentInstance#size`); the label is a projection of it
  * (`Circuit#_syncSizeLabel`). It stands below the name label, or in its
- * place (`replacesName`), the name then hidden. A size may also draw no
+ * place (`replacesName`), the name then hidden. A size can also draw no
  * label (`hidden`), when a parts table (parts-table.js) shows it instead.
  */
 
@@ -23,7 +23,7 @@ const LENGTH = /^(\d+(?:\.\d*)?|\.\d+)(?:e([+-]?\d+))?\s*([fpnuµμm]?)m?$/i;
  *  its prefix letter. Throws on anything else. */
 export function parseLength(text, what = 'length') {
   const match = String(text).trim().match(LENGTH);
-  if (!match) throw new Error(`bad ${what} "${text}" (e.g. 2u, 400n, 0.18um)`);
+  if (!match) throw new Error(`bad ${what} "${text}" (for example 2u, 400n, 0.18um)`);
   const number = match[2] ? String(Number(`${match[1]}e${match[2]}`)) : match[1].replace(/\.$/, '');
   if (!(Number(number) > 0)) throw new Error(`${what} must be positive`);
   return `${number}${match[3] ? SI_LETTER[prefixExponent(match[3])] : 'u'}`;
@@ -47,7 +47,7 @@ export function parseMultiplier(text) {
  * also reads. Throws on anything else. */
 export function parseMosSize(text) {
   let source = String(text ?? '').trim().replace(/\s+/g, ' ');
-  if (!source) throw new Error('a size is W/L, e.g. 2u/400n x4');
+  if (!source) throw new Error('a size is W/L, for example 2u/400n x4');
   let m = 1;
   const keyed = source.match(/^w\s*=\s*(\S+)\s+l\s*=\s*(\S+)(?:\s+m\s*=\s*(\S+))?$/i);
   if (keyed) {
@@ -65,7 +65,7 @@ export function parseMosSize(text) {
     }
   }
   const parts = source.split('/');
-  if (parts.length !== 2) throw new Error(`a size is W/L, e.g. 2u/400n x4 (got "${text}")`);
+  if (parts.length !== 2) throw new Error(`a size is W/L, for example 2u/400n x4 (got "${text}")`);
   return { w: parseLength(parts[0], 'W'), l: parseLength(parts[1], 'L'), m };
 }
 

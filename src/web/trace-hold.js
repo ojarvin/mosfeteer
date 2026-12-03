@@ -1,8 +1,8 @@
 /**
- * Held traces, as every analysis graph keeps them (the signal-flow, the
+ * Held traces, as each analysis graph keeps them (the signal-flow, the
  * switched-cap, and the small-signal Bode graphs): a legend row's Hold puts
  * a copy of its trace on the graph at the numbers now, which the sliders
- * leave as it is. Each graph keeps its own copies, saved with the design;
+ * leave as it is. Each graph keeps its own copies, and the design keeps them;
  * this is where they are kept, their name, and their button.
  */
 
@@ -37,7 +37,7 @@ function saveHolds(mode, records) {
  * is not a trace of this list. Returns { holds, holdsChanged, label(trace),
  * shown(), restore() }: `shown()` the traces checked, each named, and
  * `restore()` the held traces whose live one is on the graph again (a
- * Derive brought it back), made from their records.
+ * Derive brought it back). They are made from their records.
  */
 export function heldTraces(mode, { traces, heldLabel, liveLabel, liveOf, heldFrom, skip = () => false }) {
   const holds = () => savedHolds(mode);
@@ -92,7 +92,7 @@ export function liveName(base, names, current, { tex = (name) => name, format = 
 }
 
 /** A held trace's name: its own (TeX), then what differs (`a_r = 0.01`),
- *  or "held" while nothing does. */
+ *  or "held" when nothing does. */
 export function heldName(base, notes) {
   return notes.length ? `${base},\\ ${notes.join(',\\ ')}` : `${base}\\ \\text{(held)}`;
 }

@@ -46,7 +46,7 @@ function ownSeries(plot) {
     const y = plot.quantity === 'phase' ? 'phase (°)' : plot.units === 'dBFS' ? 'dBFS' : 'dB';
     return plot.traces.map((trace, i) => {
       const name = trace.background ? (plainName(trace.label) || 'Spectrum') : named(trace, i);
-      // A Bode plot's phase is in degrees, named as its trace.
+      // A Bode plot's phase is in degrees and has the name of its trace.
       if (trace.phaseOf !== undefined) return { name: `${name} phase`, columns: [x, `${name} (phase (°))`], rows: trace.points.map((p) => [p.f, p.db]) };
       return { name, columns: [x, `${name} (${y})`], rows: trace.points.map((p) => [p.f, p.db]) };
     });
@@ -103,8 +103,8 @@ function cell(value, { separator, decimal }) {
 
 /**
  * `plot` as CSV text: the curves `traces` (indices into plotSeries, all by
- * default), separated by `separator` (',' ';' or tab) with `decimal` '.'
- * or ','. A comma separator with decimal commas is refused: they would read
+ * default), with `separator` between them (',' ';' or tab) with `decimal` '.'
+ * or ','. A comma separator with decimal commas is refused: they can read
  * as cells.
  */
 export function plotCsv(plot, { traces = null, separator = ',', decimal = '.' } = {}) {

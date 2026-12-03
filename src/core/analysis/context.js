@@ -160,11 +160,11 @@ export function collectAcGrounds(circuit, values = []) {
 /** Physical nets that share a canonical name are one electrical node: a
  * deliberate virtual connection drawn without a wire (a repeated net label, or
  * a port and a label carrying the same name). Their drawable geometry stays
- * separate, so the solve maps every member onto the first one it meets. The
+ * separate, so the solve maps each member onto the first one it meets. The
  * returned map holds only the members that are not the representative. */
 function virtualNetAliases(circuit) {
-  // Nets joined by name, or through a chopper (a short in every analysis),
-  // are one node, named by its net with a port, else a named one, else the
+  // Nets joined by name, or through a chopper (a short in each analysis),
+  // are one node. Its name is that of its net with a port, else a named one, else the
   // first of the group.
   const ported = new Set();
   for (const component of circuit.components.values()) {
@@ -210,7 +210,7 @@ function virtualNetAliases(circuit) {
   return aliases;
 }
 
-/** A virtual connection to an AC-reference rail grounds every member of the
+/** A virtual connection to an AC-reference rail grounds each member of the
  * group, so the alias never points at a node the solve has removed. */
 function expandGroundsThroughAliases(acGroundIds, aliases) {
   for (const [member, representative] of aliases) {
@@ -352,8 +352,8 @@ export function resolveAnalysisContext(circuit, options = {}, legacyOptions = {}
   if (released && !groundResult.ids.size) {
     diagnostics.push(diagnostic('missing-reference', 'the selected ports are the only AC reference: mark another net as AC ground'));
   }
-  // A stage is driven from one port: every other input port is quiet, held at
-  // AC ground (a differential pair's other half, or every signal input when
+  // A stage is driven from one port: each other input port is quiet and held at
+  // AC ground (a differential pair's other half, or each signal input when
   // the supply is the input), as the analysis window fills them in. A quiet
   // input is no reference of its own, so a drawing with none still says so.
   if (groundResult.ids.size) {

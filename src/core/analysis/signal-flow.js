@@ -3,7 +3,7 @@
  * transfer-function blocks (`tf_s`, `tf_z`), sum and multiply junctions, and
  * ports. Each wire is one signal, driven by at most one output: a block's
  * `out` or a junction's `e`. A signal nothing drives -- a named wire, or an
- * input port's -- is a source. Every source is set to `input` (a transfer
+ * input port's -- is a source. Each source is set to `input` (a transfer
  * function is derived from it), `zero`, or a `constant`; one exact symbolic
  * solve then gives each input's transfer function to the chosen output.
  *
@@ -36,7 +36,7 @@ const JUNCTIONS = new Set(['signal_sum', 'signal_multiply', 'gain']);
 const JUNCTION_INPUTS = ['n', 's', 'w'];
 // Parts that drive a signal from outside the diagram: an input port, a dither or tone source.
 const SOURCE_TYPES = new Set(['input', 'dither', 'tone']);
-// Parts that may sit on a signal wire without taking part in it.
+// Parts that can sit on a signal wire without taking part in it.
 // A chopper is a short: the wires through it are one signal (signalFlowGraph).
 const PASSIVE_TYPES = new Set(['solder', 'output', 'port', 'inputoutput', 'chopper']);
 
@@ -162,10 +162,10 @@ export function coefficientValue(token) {
 }
 
 /**
- * One rate is supported: every sampler must run at the same period, written
+ * One rate is supported: each sampler must run at the same period, written
  * the same way (`T` and `T`, or `2*T` and `T*2`). Periods written
  * differently are refused whatever their values -- `T1` and `T2` are two
- * clocks even while both are 1, as every unset coefficient is. A failure
+ * clocks even when both are 1, as each unset coefficient is. A failure
  * naming the samplers' periods, or null for one rate.
  */
 export function mixedPeriods(samplers, periods) {
@@ -177,7 +177,7 @@ export function mixedPeriods(samplers, periods) {
 
 // ----- delays -------------------------------------------------------------------------
 
-// A delay e^{-sT} is a symbol of its own in the exact algebra, named by its
+// A delay e^{-sT} is a symbol of its own in the exact algebra. Its name comes from its
 // TeX so equations draw it as written; this registry keeps each name's delay
 // T (an exact expression free of s) for evaluating it numerically. A name
 // always means the same delay, so the registry only grows.
@@ -272,7 +272,7 @@ const failure = (code, error, issues = []) => analysisFailure(code, error, { iss
  * variable, output, entries, issues }`, an entry per input:
  * `{ input, value (exact rational), tex, equation, poles, zeros }`. With a
  * sampler the result is in z and each `value` is a sampled result
- * (`sampledResult`), worked out again for each set of numbers.
+ * (`sampledResult`). It is worked out again for each set of numbers.
  */
 export function analyzeSignalFlow(circuit, options = {}, graph = signalFlowGraph(circuit)) {
   circuit = analyzedCircuit(circuit);
@@ -294,7 +294,7 @@ export function analyzeSignalFlow(circuit, options = {}, graph = signalFlowGraph
   if (!inputs.length) return failure('no-input', 'set at least one source to input');
   const sourceBySignal = new Map(sources.map((source) => [source.key, { ...source, mode: modeOf(source) }]));
   // A quantizer's gain in the linear model: 1, or as given (its effective
-  // gain, measured by the simulation).
+  // gain, which the simulation measures).
   const quantizerGains = options.quantizerGains || {};
   const context = { circuit, signals, sourceBySignal, quantizerGains };
 
@@ -317,7 +317,7 @@ export function analyzeSignalFlow(circuit, options = {}, graph = signalFlowGraph
     decimation = rates.rate.get(output.key) || 1;
   }
 
-  // Unknowns: every signal a block or junction drives.
+  // Unknowns: each signal a block or junction drives.
   const unknowns = [...signals.values()].filter((signal) => signal.driver && !signal.driver.source);
   const system = linearSystem(context, unknowns, inputs.map((source) => source.key), variable);
   if (!system.ok) return system;
@@ -383,7 +383,7 @@ export function loopBreakSignals(circuit) {
 
 /**
  * The loop gain at a signal: the loop broken there, 1 injected into what
- * reads it (every source at zero), and T = -(what its driver returns), the
+ * reads it (each source at zero), and T = -(what its driver returns), the
  * negative-feedback convention, so a quantizer's NTF is 1/(1 + T). `breakAt`
  * names the signal (a key, a net name, a port); `values` as for
  * analyzeSignalFlow. Returns `{ ok, variable, signal, value }` -- `value`
@@ -511,7 +511,7 @@ function linearSystem({ circuit, signals, sourceBySignal, quantizerGains = {}, r
       } catch (err) {
         return failure('bad-transfer-function', `${component.refdes}: ${err.message}`);
       }
-      // An H(z) running at M ticks a sample, referred to the tick: H(z^M).
+      // An H(z) running at M ticks a sample. Referred to the tick, it is H(z^M).
       const ticks = variable === 'z' ? rates?.get(signal.key) || 1 : 1;
       if (ticks > 1) h = atTicks(h, ticks);
       feed(row, h, signalAt(component, 'in'));
@@ -576,7 +576,7 @@ function linearSystem({ circuit, signals, sourceBySignal, quantizerGains = {}, r
 export function signalDomains({ circuit, signals }) {
   const domain = new Map();
   // Why each signal has its domain: the part that set it (`{ comp, kind }`,
-  // kind 'drives' or 'reads'), carried through junctions, for the message
+  // kind 'drives' or 'reads'). They go through junctions. They are for the message
   // when two domains meet.
   const origin = new Map();
   const readersOf = (signal) => signal.readers.map((reader) => ({ reader, component: circuit.components.get(reader.comp) }));
@@ -641,7 +641,7 @@ export function signalDomains({ circuit, signals }) {
       : `${why.comp}, ${partKind(why.comp)}, reads it`;
     return `${nameOf(signal)} is ${sampled ? 'sampled' : 'continuous'} (${reason})`;
   };
-  // Where the domains meet, only a sampler (s to z) or an H(s) block (z to s) may stand.
+  // Where the domains meet, only a sampler (s to z) or an H(s) block (z to s) can stand.
   for (const component of circuit.components.values()) {
     if (component.type === 'sampler' || isBlockIn(component, 'z') || isRateChanger(component)) {
       const input = [...signals.values()].find((signal) => signal.readers.some((reader) => reader.comp === component.refdes));
@@ -671,13 +671,13 @@ const gcd = (a, b) => (b ? gcd(b, a % b) : Math.abs(a));
 /**
  * Each sampled signal's period, in ticks of the fastest rate: 1 for a
  * diagram of one rate. A downsampler's output is M times its input's
- * period, an upsampler's 1/L of it; every other part's signals share one
+ * period, an upsampler's 1/L of it; each other part's signals share one
  * rate. With a sampler, its outputs and the signals a DAC (an H(s) block)
  * reads run at its period, the tick, and nothing runs faster. A part
  * joining signals of two rates, a rate changer on a feedback loop, or an
  * upsampler after a downsampler is refused: a chain of rates is solved by
- * referring every block to the fastest rate (an H(z) at M ticks a sample
- * is H(z^M)), which holds only there. `domain` is signalDomains's (every
+ * referring each block to the fastest rate (an H(z) at M ticks a sample
+ * is H(z^M)), which holds only there. `domain` is signalDomains's (each
  * signal sampled when left out). Returns `{ ok, rate: Map key -> ticks,
  * multirate }` or a failure.
  */
@@ -781,7 +781,7 @@ export function signalRates({ circuit, signals }, domain = null) {
         const [n, d] = fraction.get(key);
         const ticks = (n * ad) / (d * an);
         if (!(Number.isInteger(Math.round(ticks * 1e9) / 1e9) && Math.round(ticks) >= 1)) {
-          return failure('faster-than-sampler', `${nameOf(key)} would run faster than the sampler (or between its ticks): with a sampler, the sampled side runs at its rate or slower`, []);
+          return failure('faster-than-sampler', `${nameOf(key)} runs faster than the sampler (or between its ticks): with a sampler, the sampled side runs at its rate or slower`, []);
         }
         if (anchors.has(key) && Math.round(ticks) !== 1) {
           return failure('dac-rate', `${nameOf(key)} meets the continuous side (a sampler or a DAC) at another rate than the sampler's: samplers and DACs run at one rate`, []);
@@ -877,7 +877,7 @@ function sampledRational({ num, den }) {
 /**
  * A diagram with samplers: a continuous-time loop sampled into a discrete
  * one (a CT sigma-delta modulator). The continuous side is solved exactly,
- * once, for every sampler's input: a transfer function from each
+ * after, for each sampler's input: a transfer function from each
  * continuous source and from each sampled signal an H(s) block reads (the
  * DAC's input). For a set of coefficient values those paths are sampled
  * (sampling.js) and the sampled side solved in z: a sampled source's result
@@ -933,7 +933,7 @@ function analyzeSampled(context, output, inputs, initialValues) {
     paths.push({ component, g: columns.slice(0, sInputs.length), f: columns.slice(sInputs.length) });
   }
 
-  // The sampled side, built once with each sampler's row filled per values.
+  // The sampled side. It is built after, with each sampler's row filled per values.
   const discrete = [...signals.values()].filter((signal) => domain.get(signal.key) === 'z' && signal.driver && !signal.driver.source);
   const zInputs = inputs.filter((source) => domain.get(source.key) === 'z');
   const pseudo = samplers.map((component) => `\u0000sampler:${component.refdes}`);
@@ -946,7 +946,7 @@ function analyzeSampled(context, output, inputs, initialValues) {
   const symbolList = [...symbols].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
 
   let memo = null;
-  /** Every input's result at these numbers: `{ ok, columns }` or a failure. */
+  /** Each input's result at these numbers: `{ ok, columns }` or a failure. */
   const at = (values) => {
     const given = Object.fromEntries(symbolList.map((name) => [name, Number.isFinite(values?.[name]) ? values[name] : 1]));
     const key = JSON.stringify(given);
@@ -1017,7 +1017,7 @@ function analyzeSampled(context, output, inputs, initialValues) {
   const first = at(initialValues);
   if (!first.ok) return first;
 
-  // For a search (the optimizer): the sampled side solved once with each
+  // For a search (the optimizer): the sampled side solved after with each
   // sampled path's z^-1 coefficients as symbols, each column made into
   // numbers (numericTransferFunction); a candidate then samples its paths
   // and sums. Null where it cannot be (a path's shape changes, a delay in
@@ -1034,7 +1034,7 @@ function analyzeSampled(context, output, inputs, initialValues) {
     return out;
   };
   const shapeOf = (sampled) => sampled.map((fd) => fd.map((part) => (part ? `${part.num.length}/${part.den.length}` : '-')).join(',')).join(';');
-  // The work a cancellation may take while the sampled side is compiled.
+  // The work a cancellation can take when the sampled side is compiled.
   const COMPILE_WORK = 20_000;
   const compiledFor = new Map();
   const compile = (links) => {
@@ -1137,7 +1137,7 @@ export function sampledEquation(entry, values) {
     const wrap = (t) => (/^\\frac|^[^+-]*$/.test(t.replace(/^-/, '')) && !/ [+-] /.test(t) ? t : `\\left(${t}\\right)`);
     return pathTex === '1' ? zTex : `${wrap(zTex)} \\cdot ${wrap(pathTex)}`;
   }).join(' + ') || '0';
-  // Every term shares the sampled loop's poles; the zeros are the z part's
+  // Each term shares the sampled loop's poles; the zeros are the z part's
   // when the path to the sampler is a plain number (a source added there).
   const [first] = numericValue.terms;
   const roots = first ? numericRootsOf(first.z) : { zeros: null, poles: null };
@@ -1149,7 +1149,7 @@ export function sampledEquation(entry, values) {
  * Solve `A x = B` for one unknown by eliminating the others one at a time,
  * the way a signal-flow graph is reduced by hand: each signal is a weighted
  * sum of others (A's rows are `x_y - sum G x = sum S u`). A node's self-loop
- * folds into `1 / (1 - loop)`, then the node is substituted into every
+ * folds into `1 / (1 - loop)`, then the node is substituted into each
  * equation that reads it. The next node to go is always the cheapest
  * (fewest inputs times readers), and each new coefficient has its common
  * factors canceled, so the expressions stay as small as the diagram allows
@@ -1350,7 +1350,7 @@ export function transferTex(value, variable, { digits = 0, symbolicLead = false,
   const norm = (list) => list.map(({ power: p, coefficient }) => ({ power: p, coefficient: scale ? multiply(coefficient, inverse) : coefficient }));
   const num = norm(numerator);
   const den = norm(denominator);
-  // In z, every power is taken relative to the denominator's highest, so the
+  // In z, each power is taken relative to the denominator's highest, so the
   // denominator runs 1, z^-1, z^-2 ... and the numerator keeps whatever
   // powers it has (a z^1 stays a z, rather than 1 over z^-1).
   const shift = delays ? (den[0]?.power ?? 0) : 0;
@@ -1431,13 +1431,13 @@ export function denseCoefficients(value, variable) {
  * or -- `sAxis: 'normalized'`, s taken in units of 1/Ts -- over f/fs like a
  * z result, s = j 2 pi f; in z over normalized frequency f/fs from 10^-4 to
  * 1/2, z = e^{j 2 pi f}. Null when a coefficient is symbolic. `steps`: in z,
- * its steps a period of the axis's f_s (an SC circuit's input sampled every
+ * its steps a period of the axis's f_s (an SC circuit's input sampled each
  * slot: w, S a period): the curve then runs to S/2.
  */
 export function responseCurve(value, variable, { pointsPerDecade = POINTS_PER_DECADE, sAxis = 'omega', at: extra = [], steps = 1 } = {}) {
   if (!value) return null;
   // `at`: frequencies on the curve's own axis to land on exactly (a band's
-  // edges and center), where a grid would step past a peak or a notch.
+  // edges and center), where a grid can step past a peak or a notch.
   if (value.kind === 'mixed') return withPointsAt(mixedCurve(value, { pointsPerDecade }), extra, (f) => mixedAt(value, f));
   if (variable === 's' && hasDelays(value)) {
     const normalized = sAxis === 'normalized';
@@ -1504,7 +1504,7 @@ function numericDelays(value) {
  * The response of a result with delays, evaluated directly at s = j w: on
  * ω, from a decade under its slowest corner or longest delay to two over
  * its fastest (a delay T notches at multiples of 2 pi/T); on f/fs, delays
- * counted in sample periods. Null while a symbol has no value.
+ * counted in sample periods. Null when a symbol has no value.
  */
 function delayedCurve(value, { pointsPerDecade, sAxis }) {
   const delays = numericDelays(value);
@@ -1626,7 +1626,7 @@ export const MUTED_TRACE_COLOR = COLOR_PALETTE.gray;
  * `{ label (TeX), color, value (exact rational), variable? }` (`variable`
  * the default). On f/fs (`sAxis: 'normalized'`, or any z trace) s and z
  * results share the axis; on ω only s results plot. The frequency range
- * covers every trace. Null when none can be plotted.
+ * covers each trace. Null when none can be plotted.
  */
 function plotAxis(traces, sAxis = 'omega') {
   return traces.some((trace) => trace.variable === 'z') || sAxis === 'normalized' ? 'normalized' : 'omega';
@@ -1695,7 +1695,7 @@ export function bandEdges(band) {
  * the output through `ntf` (a number-valued rational in z), over the signal
  * band: a full-scale sine (amplitude N - 1, Schreier's levels) against the
  * error taken as white, of variance Delta^2/12 = 1/3 (levels 2 apart)
- * spread over f/fs in (-1/2, 1/2), shaped by |NTF(e^{j 2 pi f})|^2 in band.
+ * spread over f/fs NTF(e^{j 2 pi f})|^2 in band.|in (-1/2, 1/2). |NTF(e^{j 2 pi f})|^2 shapes it in band.|NTF(e^{j 2 pi f})|^2 in band.
  * Null without a band or a number-valued z result.
  */
 export function bandSqnr(ntf, levels, band) {
@@ -1809,14 +1809,14 @@ export function responsePlot(traces, variable, { sAxis = 'omega', band = null, q
       ...curves.map(({ trace, curve }) => {
         const inDbfs = dbfs && quantity !== 'phase' && curveAxis === 'normalized';
         const offset = inDbfs ? dbfs.offset(trace) : 0;
-        // Noise of other sources, added to this one's as powers.
+        // Noise of other sources. It adds to this one's as powers.
         const added = inDbfs ? (trace.addedNoise || []).flatMap(({ value, offset: level }) => {
           const other = responseCurve(value, trace.variable, { sAxis: axis, at: bandPoints(trace.variable) });
           return other?.points.length ? [{ points: other.points, level }] : [];
         }) : [];
         const dbAt = (f, db) => (added.length ? powerSumDb(db + offset, added.map(({ points, level }) => curveDbAt(points, f) + level)) : db + offset);
         // A downsampled output's noise over its spectrum: what it has at
-        // every frequency folding onto f, (1/M) times the sum of the M.
+        // each frequency folding onto f, (1/M) times the sum of the M.
         const fold = inDbfs && trace.noise && trace.decimation > 1 ? trace.decimation : 1;
         const points = fold > 1
           ? foldedPoints(trace, curve.points.filter(({ f }) => f <= 0.5 / fold), fold, dbAt)
@@ -1853,8 +1853,8 @@ export function resultSymbols(value, variable) {
 /**
  * The coefficients that set how much dither reaches the loop: those of the
  * gains a dither source's signal passes through (gain after gain) before
- * it meets anything else. They appear in no transfer function while the
- * dither is a zero source, yet they shape every simulation.
+ * it meets anything else. They appear in no transfer function when the
+ * dither is a zero source, yet they shape each simulation.
  */
 export function ditherSymbols(circuit) {
   const { signals } = signalFlowGraph(circuit);
@@ -1879,7 +1879,7 @@ export function ditherSymbols(circuit) {
   return [...out].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
 }
 
-/** Every coefficient a diagram's parts name: its blocks' (a delay's T
+/** Each coefficient a diagram's parts name: its blocks' (a delay's T
  *  included), its gains', its samplers' periods, its dither and tone sources'. */
 export function diagramSymbols(circuit) {
   const out = new Set();
@@ -1918,7 +1918,7 @@ export function withCoefficients(value, values) {
     else if (keyOf(given) !== keyOf(delay)) replacements.set(name, delaySymbol(given));
   }
   // A factor at z (or s) = 0, 1, -1 -- a structural one, as a loop's z - 1
-  // -- divides out exactly and at once; the full cancellation then finds
+  // -- divides out exactly and immediately; the full cancellation then finds
   // any other at its modular screen's cost.
   return cancelCommonPolynomialFactor(divideCommonSmallRoots(substituteRational(value, replacements)), { variable: value.variable });
 }
@@ -1926,8 +1926,8 @@ export function withCoefficients(value, values) {
 /**
  * Coefficient links (`{ b_1: 'c_1', ... }`, coefficient-links.js) as exact
  * expressions to substitute, each through its chain: what a search that
- * keeps them holds true for every candidate, so a factor they make common
- * cancels once, in symbols. A link that does not read is left out.
+ * keeps them holds true for each candidate, so a factor they make common
+ * cancels after, in symbols. A link that does not read is left out.
  */
 export function linkReplacements(links = {}) {
   const parsed = new Map();
@@ -1959,12 +1959,12 @@ export function linkReplacements(links = {}) {
 }
 
 /**
- * A rational made once for a search that tries many values of its
+ * A rational made one time for a search that tries many values of its
  * coefficients (the optimizer): `at(values)` gives its numerator and
  * denominator as dense numbers, low power first -- each coefficient a
  * float sum of its terms, the values rounded as withCoefficients rounds
- * them -- with what withCoefficients would cancel already gone: the
- * factors at 0, 1, -1 common to both sides for every value, divided out
+ * them -- with what withCoefficients can cancel already gone: the
+ * factors at 0, 1, -1 common to both sides for each value. They are divided out
  * here exactly. Null where that is not all (checked against the exact
  * cancellation at sample values), and for a value with delays or of mixed
  * s and z: the caller then takes withCoefficients.
@@ -1973,7 +1973,7 @@ export function numericTransferFunction(value, sample, links = null) {
   if (value?.kind === 'sampled') return value.numeric ? { variable: 'z', at: (values) => value.numeric(values, links) } : null;
   if (value?.kind !== 'rational' || hasDelays(value)) return null;
   const variable = value.variable;
-  // The links in, and what they make common canceled, once.
+  // The links in, and what they make common canceled, after.
   const replacements = linkReplacements(links);
   // Short: a factor left in shows at the check below, which then refuses.
   const linked = replacements.size ? cancelCommonPolynomialFactor(substituteRational(value, replacements), { variable, maxWork: 20_000 }) : value;
@@ -2023,7 +2023,7 @@ export function numericResponseAt(numbers, f) {
 
 const ratioAt = ({ num, den }, point) => cdiv(polyAt(num, point), polyAt(den, point));
 
-/** The zeros and poles of a result, numeric once its symbols have values;
+/** The zeros and poles of a result, numeric after its symbols have values;
  *  null with a delay, which has infinitely many. */
 export function numericRootsOf(value) {
   if (!value || value.kind === 'mixed') return { zeros: null, poles: null, delayed: false };
@@ -2037,7 +2037,7 @@ export function numericRootsOf(value) {
 }
 
 /** The coefficients that set a diagram's timing rather than its gains: its
- *  samplers' periods and the T of every delay e^{-sT} (an optimizer keeps
+ *  samplers' periods and the T of each delay e^{-sT} (an optimizer keeps
  *  them as they are). */
 export function timingSymbols(circuit) {
   const out = new Set();
@@ -2060,7 +2060,7 @@ export function timingSymbols(circuit) {
  * A number-valued result's value at f/fs, as { re, im }: z = e^{j 2 pi f}, s =
  * j 2 pi f (s in units of 1/Ts, its delays included), or a continuous input
  * through a sampled loop (its z part times its s part, s = j 2 pi f / T).
- * Null while a symbol has no number.
+ * Null when a symbol has no number.
  */
 export function responseAt(value, variable, f) {
   const theta = 2 * Math.PI * f;

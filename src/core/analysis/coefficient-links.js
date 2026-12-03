@@ -1,5 +1,5 @@
 /**
- * Linked coefficients (signal-flow analysis): a coefficient may follow
+ * Linked coefficients (signal-flow analysis): a coefficient can follow
  * others instead of holding its own number -- `c_1 = b_1`, `c_2 = 2*b_1`,
  * `T_d = T/2` -- so dragging b_1 moves c_1 with it. A link is an expression
  * in other coefficients (+ - * / ^, numbers, names); saved with the
@@ -68,7 +68,7 @@ function evaluate(node, lookup) {
 }
 
 /**
- * Whether linking `name` to `text` would make a coefficient follow itself,
+ * Whether linking `name` to `text` can make a coefficient follow itself,
  * through any chain of the other links.
  */
 export function linkMakesCycle(name, text, links) {
@@ -87,7 +87,7 @@ export function linkMakesCycle(name, text, links) {
 }
 
 /**
- * Every coefficient's number: its own (`values`, 1 when unset) or, when
+ * Each coefficient's number: its own (`values`, 1 when unset) or, when
  * linked, its link's value through any chain. A link that does not read,
  * or runs in a circle, falls back to the coefficient's own number.
  */

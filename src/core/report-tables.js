@@ -54,7 +54,7 @@ function mathTableHtml(label, style, { widthEm = Infinity, measure = estimateTex
   const firstRule = lines.indexOf(null);
   const headed = style !== 'equations' && firstRule > 0 && lines.slice(firstRule + 1).some(Boolean);
   // The room the last column has: the page's, less the other columns' widest
-  // cells and every cell's padding.
+  // cells and each cell's padding.
   const full = lines.filter((cells) => cells && cells.length === count);
   const others = Array.from({ length: count - 1 }, (_, k) => Math.max(0, ...full.map((cells) => measure(cells[k] || ''))));
   const room = widthEm - others.reduce((sum, w) => sum + w, 0) - 2 * CELL_PAD_EM * count;

@@ -23,7 +23,7 @@ import { activatePlace, applyJson, clearSymmetry, commit, setSelection, commitWi
 import { cyclePortKind, endPortSequence } from './port-tool.js';
 
 // Human-facing names keep the picker useful at a glance. Aliases stay out of
-// the menu while the underlying type remains the stable placement value.
+// the menu when the underlying type remains the stable placement value.
 // The registry is the single source of truth for insertable components.
 // Grouping is derived from the type name, so adding a symbol to symbolTypes
 // automatically adds it to the appropriate menu section.
@@ -91,7 +91,7 @@ export function onInsertKey(key, shiftKey = false) {
     else redo();
     return;
   }
-  // Arrow keys browse the picker; once a ghost exists they move the cursor and ghost.
+  // Arrow keys browse the picker; one time a ghost exists they move the cursor and ghost.
   const arrow = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[key];
   if (arrow && !editor.pendingPlace) {
     moveInsertHighlight(key);
@@ -125,7 +125,7 @@ export function onInsertKey(key, shiftKey = false) {
     return;
   }
 
-  // p steps a port's kind while placing ports (port-tool.js).
+  // p steps a port's kind when placing ports (port-tool.js).
   if (key === 'p' && cyclePortKind()) return;
 
   // A placement ghost is pending: Enter/click commits it; Esc drops it back to
@@ -168,7 +168,7 @@ export function onInsertKey(key, shiftKey = false) {
   }
 }
 
-// A dropdown listing every placable component, shown in insert mode until a
+// A dropdown that lists each placable component. It shows in insert mode until a
 // ghost is armed. It is anchored where insert mode opened rather than dragged
 // along by the pointer, so the mouse can reach it: hovering highlights an
 // entry and clicking arms it, exactly like the keyboard highlight and Enter.
@@ -186,8 +186,8 @@ export function rememberInsertType(type) {
   insertRecentTypes = withRecentType(insertRecentTypes, type, INSERT_RECENT_LIMIT);
 }
 
-// Every registered symbol type appears in the menu automatically; the list is
-// fuzzy-filtered by the live `insertQuery` while typing.
+// Each registered symbol type appears in the menu automatically; the list is
+// fuzzy-filtered by the live `insertQuery` when typing.
 function insertMenuEntries() {
   return insertMenuGroups().flatMap((group) => group.entries);
 }
@@ -242,7 +242,7 @@ export function symbolPreviewSvg(type) {
 
 export function updateInsertMenu() {
   // The picker only needs to be visible when insert mode has no ghost selected;
-  // once a placement (component/label) is pending it would just be in the way.
+  // one time a placement (component/label) is pending it can just be in the way.
   if (editor.mode !== 'insert' || editor.pendingPlace) {
     if (insertMenu) insertMenu.remove();
     insertMenu = null;
@@ -256,7 +256,7 @@ export function updateInsertMenu() {
     insertMenu.className = 'insert-menu';
     document.body.appendChild(insertMenu);
   }
-  // Rebuild the entries every render so the live query filter is reflected.
+  // Rebuild the entries each render so the live query filter is reflected.
   insertMenu.textContent = '';
   const query = document.createElement('div');
   query.className = 'insert-menu-query';
@@ -296,7 +296,7 @@ export function updateInsertMenu() {
       hint.textContent = 'Enter';
       item.append(preview, name, hint);
       // Hovering moves the same highlight the arrow keys move, in place: a
-      // rebuild under the pointer would restart hover on every mouse move.
+      // rebuild under the pointer can restart hover on each mouse move.
       item.addEventListener('mousemove', () => {
         if (insertNav.query === editor.insertQuery && insertNav.index === index) return;
         insertNav = { query: editor.insertQuery, index };
@@ -331,7 +331,7 @@ export function updateInsertMenu() {
 // Dropping a pin-drag wire in empty space offers the parts that usually end a
 // wire there. The chosen part is placed so one of its pins lands exactly on the
 // drop point, turned so its body continues the wire, and wired in the same
-// undo entry. Typing filters every placeable type.
+// undo entry. Typing filters each placeable type.
 const QUICK_ADD_DEFAULTS = ['ground', 'supply', 'input', 'output', 'port', 'resistor', 'capacitor', 'nmos', 'pmos', 'current_source'];
 
 const QUICK_ADD_SPECIAL = {
@@ -501,7 +501,7 @@ function pickQuickAdd(type) {
     logLine(`placed ${comp.refdes} (${type}) at the wire end`);
   } catch (err) {
     applyJson(before);
-    logLine(`Could not add ${PLACEMENT_LABELS[type] || type}: ${err.message || err}`, 'error');
+    logLine(`Cannot add ${PLACEMENT_LABELS[type] || type}: ${err.message || err}`, 'error');
   }
   endGestureWire();
   render();
@@ -509,7 +509,7 @@ function pickQuickAdd(type) {
 
 /**
  * Change the type of parts in place (z): a picker of the types each can
- * become, the complementary part first. Every listed part that shares a
+ * become, the complementary part first. Each listed part that shares a
  * terminal with the chosen type swaps, as one undo entry.
  */
 export function openSwapPicker(components) {
@@ -525,7 +525,7 @@ export function openSwapPicker(components) {
   return true;
 }
 
-/** Swap every part in `refs` that can become `type`; returns the new refs. */
+/** Swap each part in `refs` that can become `type`; returns the new refs. */
 export function swapParts(refs, type) {
   const before = snapshot();
   const swapped = [];
@@ -541,7 +541,7 @@ export function swapParts(refs, type) {
     }
   } catch (err) {
     applyJson(before);
-    logLine(`Could not swap to ${PLACEMENT_LABELS[type] || type}: ${err.message || err}`, 'error');
+    logLine(`Cannot swap to ${PLACEMENT_LABELS[type] || type}: ${err.message || err}`, 'error');
     render();
     return null;
   }

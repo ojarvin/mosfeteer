@@ -1,5 +1,5 @@
 /**
- * The chrome steps back while the hand is on the drawing: while a part, a
+ * The chrome steps back when the hand is on the drawing: when a part, a
  * label, or a wire is being moved, a wire is being drawn, or the view is
  * being panned, the root element carries `data-chrome-quiet` and the
  * stylesheet dims the toolbar, the tool rail, and the floating windows. A

@@ -2,7 +2,7 @@ import { defineSymbol } from './defineSymbol.js';
 
 /**
  * Ground symbol (textbook style): vertical stub down to three tiered bars of
- * decreasing width, drawn with the heavy "ground" stroke.
+ * decreasing width. They are drawn with the heavy "ground" stroke.
  */
 export const ground = defineSymbol({
   type: 'ground',

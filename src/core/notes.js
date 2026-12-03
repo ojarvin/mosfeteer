@@ -14,12 +14,12 @@
  *
  * Two more make the notes a report (report.js): `![[circuit]]` or
  * `![[circuit|caption]]` on a line of its own embeds a figure of the
- * drawing there, numbered in the order the notes embed them, and
+ * drawing there. Their numbers follow the order the notes embed them in, and
  * `[[#circuit]]` refers to that figure by its number. `![[amp]]`, naming
  * another design, embeds that design's notes as a section.
  *
  * A citation, `[^https://doi.org/...]` or `[^https://...|Author, Title]`,
- * reads `[N]`, numbered in the order the notes first cite each source,
+ * reads `[N]`. Its number follows the order the notes first cite each source in,
  * and the notes end with the list of them (`noteCitations`).
  *
  * A picture pasted into the notes is kept in the design beside them
@@ -41,7 +41,7 @@ export const PICTURE_LINE = /^\s*!\[([^\]\n]*)\]\(picture:(\d+)\)\s*$/;
 /** The figure target a picture is: `picture 2`. */
 export const pictureTarget = (id) => `picture ${id}`;
 
-/** The pictures the notes place, by number, each once, in order. */
+/** The pictures the notes place, by number, each after, in order. */
 export function notePictureIds(text) {
   return [...new Set([...String(text ?? '').matchAll(PICTURE)].map((match) => match[2]))];
 }
@@ -61,7 +61,7 @@ export function normalizeNotes(value) {
 const AUTHOR_LINE = /^\s*authors?:\s*(\S.*?)\s*$/i;
 
 /** A Markdown table of `columns` by `rows` (its heading row among them),
- *  its cells empty, lined up: the notes window's Table. */
+ *  its cells empty and lined up: the notes window's Table. */
 export function notesTable(columns, rows) {
   const row = () => Array.from({ length: columns }, () => '');
   return formatNotesTable({ rows: Array.from({ length: Math.max(1, rows) }, row) });
@@ -115,7 +115,7 @@ export function markdownTable(rows) {
   return formatNotesTable({ rows: rows.map((row) => row.map((cell) => cell.replace(/\|/g, '\\|'))) });
 }
 
-// ----- tables in the source: tabular.js, one syntax for every table ---------------
+// ----- tables in the source: tabular.js, one syntax for each table ---------------
 
 export { editNotesTable, formatNotesTable, isTableStart, notesTableActions, notesTableAt, tableLineCells } from './tabular.js';
 
@@ -168,7 +168,7 @@ export function mentionToken(name) {
   return BARE.test(text) ? `@${text}` : `@{${text}}`;
 }
 
-/** Every mention in `text`: `{ name, index, length }`, `index` at the `@`. */
+/** Each mention in `text`: `{ name, index, length }`, `index` at the `@`. */
 export function findMentions(text) {
   const found = [];
   const source = String(text ?? '');
@@ -180,7 +180,7 @@ export function findMentions(text) {
 }
 
 /** What `name` mentions in `circuit`: `{ kind: 'component', refdes }`,
- *  `{ kind: 'net', ids, name }` (every net of that name), or null. */
+ *  `{ kind: 'net', ids, name }` (each net of that name), or null. */
 export function resolveMention(circuit, name) {
   const key = searchKey(name);
   if (!key) return null;
@@ -196,7 +196,7 @@ export function resolveMention(circuit, name) {
   return nets.length ? { kind: 'net', ids: nets.map((net) => net.id), name: nets[0].name } : null;
 }
 
-/** `text` with every mention of `from` (compared through markup) written as
+/** `text` with each mention of `from` (compared through markup) written as
  *  a mention of `to`. Mentions inside code are left as they are. */
 export function renameMentions(text, from, to) {
   const source = String(text ?? '');
@@ -267,15 +267,15 @@ function matchRank(name, typed) {
 }
 
 /**
- * What to offer while `text` is typed with the caret at `caret`: after
+ * What to offer when `text` is typed with the text cursor at `caret`: after
  * `[[`, the designs, then the figures to refer to (put in as `[[#F2]]`);
  * after `![[` and `[[#`, what a figure can show, also found by the words
  * of its detail (`data`, `bode`); after
- * `@`, the parts and nets (those a mention of that name would find: a net
+ * `@`, the parts and nets (those a mention of that name can find: a net
  * is left out when a part of its name wins).
  * `names`: `{ designs: [name], parts: [{ name, type }], nets: [name],
  * figures: [{ name, detail, section, reference }] }` (`reference`: a
- * table of the notes, offered after `[[#` and `[[` only; `section`: a design, offered
+ * table of the notes, which the completion offers after `[[#` and `[[` only; `section`: a design, which it offers
  * after `![[` only).
  * Returns `{ kind: 'design'|'figure'|'mention', start, end, items: [{ name, kind,
  * detail, insert }] }`, the text from `start` to `end` replaced by an
@@ -284,7 +284,7 @@ function matchRank(name, typed) {
 export function noteCompletion(text, caret, { designs = [], parts = [], nets = [], figures = [] } = {}) {
   const source = String(text ?? '');
   const before = source.slice(0, caret);
-  // A sentinel after the text: code left open runs past the caret.
+  // A sentinel after the text: code left open runs past the text cursor.
   if (codeRanges(`${source}\n\u0000`).some(([a, b]) => caret > a && caret < b)) return null;
   const ranked = (candidates, typed) => candidates
     .map((item) => ({ item, rank: matchRank(item.name, typed) ?? (item.kind === 'figure' && typed.trim() && searchKey(item.detail).includes(searchKey(typed)) ? 2 : null) }))
@@ -304,7 +304,7 @@ export function noteCompletion(text, caret, { designs = [], parts = [], nets = [
   }
   const link = before.match(/\[\[([^[\]\n|]*)$/);
   if (link) {
-    // A link already closed after the caret is replaced with its close.
+    // A link already closed after the text cursor is replaced with its close.
     const close = source.slice(caret).match(/^[^[\]\n|]*\]\]/);
     const end = close ? caret + close[0].length : caret;
     const items = [
@@ -339,7 +339,7 @@ export function noteCompletion(text, caret, { designs = [], parts = [], nets = [
 // Neither an embed (`![[...]]`) nor a figure reference (`[[#...]]`).
 export const DESIGN_LINK = /(?<!!)\[\[(?!#)([^[\]\n|]+)\]\]/g;
 
-/** The designs `text` links to, by name, each once. */
+/** The designs `text` links to, by name, each after. */
 export function noteDesignLinks(text) {
   return [...new Set([...String(text ?? '').matchAll(DESIGN_LINK)].map((match) => match[1].trim()).filter(Boolean))];
 }
@@ -380,7 +380,7 @@ export const figureKey = (name) => String(name ?? '').trim().replace(/\s+/g, ' '
  * each on a line of its own outside code -- a picture so placed
  * (`![caption](picture:2)`) too, as the target `picture 2`. An embed that `isDesign` says
  * names another design is that design's section (`design: true`, no
- * number); the rest are figures, numbered from `first`. A target embedded
+ * number); the rest are figures, and their numbers start at `first`. A target embedded
  * twice is two figures; a reference finds the first.
  */
 export function noteFigures(text, { isDesign = () => false, isTable = () => false, first = 1, firstTable = 1 } = {}) {

@@ -65,13 +65,13 @@ export function updateCanvasHover(w) {
   const hit = selecting ? pickAt(w) : null;
   const hitComponent = hit?.refdes ? editor.circuit.components.get(hit.refdes) : null;
   // A selected block or chopper shows resize handles on its outline; pin
-  // handles there would sit on top of them.
+  // handles there can sit on top of them.
   const pinsRef = hitComponent && isPinDragCandidate(hitComponent.def) &&
     !(['block', 'chopper'].includes(hitComponent.type) && editor.multi.has(hitComponent.refdes)) ? hitComponent.refdes : null;
   // Mirror canvasMouseDown's order: annotation drag points and outlines are
   // picked before labels and components.
   const annotation = selecting ? annotationEndpointAt(w)?.label || annotationGeometryAt(w) : null;
-  // Delete shows a line's vertices while the pointer rests on one it can
+  // Delete shows a line's vertices when the pointer rests on one it can
   // remove alone.
   const deleteVertex = editor.deleteMode && !quiet ? removableVertexAt(w)?.label : null;
   const annotationId = deleteVertex?.id || (annotation && ['arrow', 'line'].includes(annotation.kind) ? annotation.id : null);

@@ -3,7 +3,7 @@
  * tri-states, flip-flops, and latches as its truth table -- a state
  * transition table with flip-flops or latches -- and each output and next
  * state as a minimized sum of products (core/analysis/logic.js). The
- * inputs and outputs are found in the drawing, listed before Derive; only
+ * inputs and outputs are found in the drawing. The window lists them before Derive; only
  * a clock the drawing leaves open (a gated clock) is chosen here, and
  * saved with the design. Annotate puts the table, or the equations, on the
  * drawing.
@@ -27,7 +27,7 @@ let section = null;
 let latest = null; // { revision, result }
 
 // The clock input, where the drawing leaves it open: saved with the design
-// (analysisValues.logic) once chosen.
+// (analysisValues.logic) after chosen.
 const chosenClock = () => editor.circuit.analysisValues.logic?.clock || undefined;
 function chooseClock(name) {
   editor.circuit.analysisValues.logic = name ? { clock: name } : undefined;
@@ -84,7 +84,7 @@ function renderSignals() {
   );
 }
 
-/** Derive, with the analysis window's busy dots up while it runs. */
+/** Derive, with the analysis window's busy dots up when it runs. */
 function derive() {
   deriving(deriveNow);
 }
@@ -159,7 +159,7 @@ export function installLogicUi() {
     { label: 'Table', identity: { kind: 'table', source: 'logic' }, available: !!latest?.result.ok && logicTableFits(latest.result), run: annotateTable },
     { label: 'Equations', identity: { kind: 'equations', source: 'logic' }, available: !!latest?.result.ok && latest.result.expressions.some((expression) => expression.tex), run: annotateEquations },
   ]);
-  // The drawing may have changed while the window was open.
+  // The drawing can have changed when the window was open.
   const actions = [modeDerive(section, { className: 'logic-derive', derive, refill: () => {
     renderSignals();
     if (latest) section.querySelector('.logic-stale').hidden = latest.revision === editor.modelRevision;

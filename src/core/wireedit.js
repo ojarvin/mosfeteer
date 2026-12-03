@@ -3,7 +3,7 @@ import { GRID, snap } from './grid.js';
 /**
  * Interactive re-routing of an explicit wire polyline by dragging a segment.
  * A route is an ordered list of grid points. By default a "run" is a maximal
- * run of consecutive collinear segments; callers may provide topology breaks
+ * run of consecutive collinear segments; callers can provide topology breaks
  * to treat aligned segments on either side of a terminal or junction
  * independently. Dragging a segment moves its bounded run perpendicularly.
  * `endpointMeta` identifies path endpoints as `{ type: 'terminal'|'junction' }`;
@@ -12,11 +12,11 @@ import { GRID, snap } from './grid.js';
  * later legal drop is reachable; the caller must validate before committing.
  *
  * Key behaviors:
- *  - By default the run may slide as far as an adjacent run; reaching it
+ *  - By default the run can slide as far as an adjacent run; reaching it
  *    collapses the shared corner, and the now-invisible collinear vertex is
  *    removed.
  *  - By default the run never slides past a neighbor (no inverted folds);
- *    reversible previews may opt out until their final geometry is validated.
+ *    reversible previews can opt out until their final geometry is validated.
  *  - A run touching a terminal endpoint keeps that pin fixed and EXTENDS the
  *    wire with an added connector segment so the pin stays connected.
  *  - A standalone two-point bridge between two junctions moves both junction
@@ -131,19 +131,19 @@ export function moveJunctionEndpoint(paths, junctions, oldPoint, newPoint, endpo
 /**
  * Move the collinear run of orientation `orient` presently at perpendicular
  * line `line` to `target` (grid-snapped along the perpendicular axis).
- * `endpointMeta.runBounds` and `endpointMeta.breaks` may bound the run at
- * electrical topology points; otherwise the maximal run is used. The run may
+ * `endpointMeta.runBounds` and `endpointMeta.breaks` can bound the run at
+ * electrical topology points; otherwise the maximal run is used. The run can
  * slide as far as an adjacent run (reaching it collapses the shared corner)
- * but, by default, never past it (no inverted folds). Reversible previews may
+ * but, by default, never past it (no inverted folds). Reversible previews can
  * set `allowPastNeighbors` and validate the resulting geometry on drop. Runs touching a terminal endpoint
  * keep that pin fixed and extend the wire with a connector segment.
  * `preserveDiagonalNeighbors` keeps a diagonal segment immediately before or
  * after an interior run fixed, adding a perpendicular connector at the old
- * corner instead of stretching the diagonal while the run moves.
+ * corner instead of stretching the diagonal when the run moves.
  * `endpointMeta` is optional for compatibility with callers whose paths are
  * known to be terminal-ended: `{ start: { type }, end: { type } }`.
  * Returns the perpendicular line value the run actually ended on (== `line`
- * when nothing could move).
+ * when nothing can move).
  */
 export function moveWireRun(pts, orient, line, target, endpointMeta = null) {
   const si = Number.isInteger(endpointMeta?.segment)
@@ -197,7 +197,7 @@ export function moveWireRun(pts, orient, line, target, endpointMeta = null) {
     }
     // Keep a mixed route's diagonal geometry literal. The inserted old corner
     // is connected to the moved run by the perpendicular lead that a normal
-    // orthogonal bend would have stretched into the diagonal otherwise.
+    // orthogonal bend can have stretched into the diagonal otherwise.
     if (diagonalStart) pts.splice(lo, 0, diagonalStart);
     if (diagonalEnd) pts.splice(hi + (diagonalStart ? 2 : 1), 0, diagonalEnd);
     collapseCollinear(pts);

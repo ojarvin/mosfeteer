@@ -5,7 +5,7 @@ const nearGrid = (value, grid = GRID) => Math.abs(value / grid - Math.round(valu
 const center = (rect, axis) => rect[axis] + rect[axis === 'x' ? 'w' : 'h'] / 2;
 const end = (rect, axis) => rect[axis] + rect[axis === 'x' ? 'w' : 'h'];
 
-/** A symbol may identify the terminals defining its useful placement center.
+/** A symbol can identify the terminals defining its useful placement center.
  * The default origin is already the electrical midpoint for most symbols. */
 export function layoutAnchor(def, transform) {
   const names = def?.layoutAnchorTerminals || [];
@@ -49,7 +49,7 @@ export function labelLayoutItem(label) {
 }
 
 /** Align each bbox to the outer edge or center of the selected-set bbox.
- * Objects only move by whole cells, so a target between grid points (e.g. the
+ * Objects only move by whole cells, so a target between grid points (for example the
  * center of an odd-width box) rounds to the nearest one and the plan reports
  * `exact: false` instead of claiming a perfect alignment. */
 export function alignmentPlan(items, direction, grid = GRID) {
@@ -181,7 +181,7 @@ export function alignToDelta(source, target, grid = GRID) {
 }
 
 // Live placement guides. They are advisory only: the grid stays authoritative
-// and nothing ever snaps. Every number drawn is measured between two real
+// and nothing ever snaps. Each number drawn is measured between two real
 // anchors and the position the guide points at, never between an anchor and
 // wherever the object happens to be sitting -- so a guide that is still a
 // suggestion says the same thing as the one that confirms the landing.
@@ -190,7 +190,7 @@ const MAX_INTERVAL_CELLS = 24; // a pitch longer than this is rarely a pattern (
 const NEAR_ALIGN_CELLS = 24; // alignment tries peers this near before the far reach
 const MIN_INTERVAL_CELLS = 3; // a shorter interval is judged by eye without help
 const ALIGN_REACH_CELLS = 256; // far alignment is exactly what the eye cannot judge: a bias part or rail lined up across a whole drawing
-const MAX_HINT_CELLS = 10; // how far off a target may be and still be offered
+const MAX_HINT_CELLS = 10; // how far off a target can be and still be offered
 const SPACING_POOL = 8; // nearest peers considered as run-defining pairs
 const LOCAL_CELLS = 16; // keep a nearby branch in view even when the ghost is beside it
 const MAX_REPEAT_GAPS = 4; // enough repeated pitches to reach a deliberate double gap
@@ -198,7 +198,7 @@ const MIN_WEIGHT = 0.4; // emphasis of a suggestion at the edge of its reach
 
 const overlaps = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
-/** Every position at which the moving object would be evenly spaced against
+/** Each position at which the moving object is evenly spaced against
  *  one pair of peers: continuing their run in either direction, or centered
  *  between them. Pairs are enumerated rather than walked in from the nearest
  *  neighbor, so an unrelated part standing between two of a row does not hide
@@ -219,7 +219,7 @@ function spacingCandidates(peers, moving, axis, grid) {
       if (pair <= 0 || pair > MAX_SPACING_CELLS * grid) continue;
       // The two are one run only if they stand near each other off the axis,
       // and the moving object only belongs to it if it stands near the run --
-      // loosely, since a port centered between two devices sits well to a side.
+      // loosely, because a port centered between two devices sits well to a side.
       const local = LOCAL_CELLS * grid;
       if (Math.abs(a.anchor[other] - b.anchor[other]) > local) continue;
       // The branch being placed can be a full pitch away from its defining
@@ -233,7 +233,7 @@ function spacingCandidates(peers, moving, axis, grid) {
       // to name the one being worked next to, not its mirror image.
       const aside = Math.max(...[a, b].map((peer) => Math.abs(peer.anchor[other] - moving.anchor[other])));
       // Continuing a run needs the pitch itself to be a plausible spacing, and
-      // the repeats may not walk further than a spacing reaches.
+      // the repeats possibly does not walk further than a spacing reaches.
       const continues = pair <= MAX_INTERVAL_CELLS * grid;
       for (let repeat = 1; continues && repeat <= MAX_REPEAT_GAPS && pair * repeat <= MAX_SPACING_CELLS * grid; repeat += 1) {
         candidates.push(
@@ -249,8 +249,8 @@ function spacingCandidates(peers, moving, axis, grid) {
   return candidates;
 }
 
-/** The even spacing the moving object stands in, or the nearest one it could
- *  reach: no target further away than half the interval it would create, so
+/** The even spacing the moving object stands in, or the nearest one it can
+ *  reach: no target further away than half the interval it can create, so
  *  crossing the midpoint hands over to the next position along.
  *
  *  A target off the grid is reported rather than hidden. Only a center can be
@@ -258,12 +258,12 @@ function spacingCandidates(peers, moving, axis, grid) {
  *  grid -- and it means the pair's own gap is an odd number of cells, so there
  *  is no center to place anything on. Saying so where it is being attempted is
  *  what steers a layout toward even gaps; the guide states the half-cell
- *  intervals it would take, and the remedy (move the pair one cell apart or
+ *  intervals it can take, and the remedy (move the pair one cell apart or
  *  together) follows from that. */
 function spacingGuide(peers, moving, axis, grid) {
   const m = moving.anchor[axis];
   const reach = (span) => Math.min(span / 2, MAX_HINT_CELLS * grid);
-  // A target the object could not occupy is not worth pointing at: in a
+  // A target the object cannot occupy is not worth pointing at: in a
   // dense array it is usually the next device's own slot.
   const occupied = (target) => {
     const box = { ...moving.bbox, [axis]: moving.bbox[axis] + target - m };
@@ -290,7 +290,7 @@ function spacingGuide(peers, moving, axis, grid) {
   if (!best) return null;
   // The moving object's own point is placed ON the target: a suggestion and a
   // confirmation then measure the same two intervals, and no label ever states
-  // a distance to a position nothing would occupy.
+  // a distance to a position nothing can occupy.
   const realPoint = (item) => item && { id: item.id, x: item.anchor.x, y: item.anchor.y, moving: false };
   let points;
   if (best.side === 1) {
@@ -336,7 +336,7 @@ function spacingGuide(peers, moving, axis, grid) {
   // halfway to its target. Mark that position on the existing ruler so the
   // user can read the current six-cell progress against the twelve-cell pitch.
   // This is a reference only: the moving point in `points` remains the target
-  // the guide offers, while `at` records where the ghost actually is.
+  // the guide offers, when `at` records where the ghost actually is.
   let halfway;
   if (best.repeat === 1 && best.side !== 0 && nearGrid(best.span / 2, grid)) {
     const anchor = best.run[1];
@@ -394,7 +394,7 @@ function alignGuide(peers, moving, axis, grid, reachCells) {
 
 /** When alignment has only one peer, there is no pair from which to infer an
  * even-spacing target yet. Still show the measured anchor distance beside the
- * alignment line while the object is being placed. */
+ * alignment line when the object is being placed. */
 function directSpacingGuide(alignment, moving, grid) {
   const peers = alignment.points.filter((point) => !point.moving && !point.synthetic);
   if (peers.length !== 1) return null;
@@ -402,7 +402,7 @@ function directSpacingGuide(alignment, moving, grid) {
   const axis = alignment.axis === 'x' ? 'y' : 'x';
   const distance = Math.abs(moving.anchor[axis] - peer[axis]);
   // A far alignment is worth drawing; its length is not a spacing anyone is
-  // matching, so the dimension would only add a long ruler across the drawing.
+  // matching, so the dimension can only add a long ruler across the drawing.
   if (distance < MIN_INTERVAL_CELLS * grid || !nearGrid(distance, grid) || distance > MAX_INTERVAL_CELLS * grid) return null;
   const points = [peer, {
     id: moving.id,
@@ -426,7 +426,7 @@ function directSpacingGuide(alignment, moving, grid) {
 
 /** Advisory guides for an inserted or moving object. They never alter its
  *  coordinates: the existing placement grid remains authoritative. At most one
- *  spacing and one alignment guide per axis, and since an object cannot both
+ *  spacing and one alignment guide per axis, and because an object cannot both
  *  share a column and be evenly spaced along it, two is the usual number. */
 export function placementGuides(items, moving, grid = GRID) {
   if (!moving || moving.kind !== 'component') return [];

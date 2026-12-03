@@ -162,7 +162,7 @@ export function copySelection({ quiet = false, alone = false } = {}) {
     id: net.id,
     name: net.name,
     // A net drawn with diagonal legs keeps them: without the flag its copy
-    // would read them as broken orthogonal wire.
+    // can read them as broken orthogonal wire.
     allowDiagonal: net.allowDiagonal,
     drawOrder: net.drawOrder,
     terminals: net.terminals.map((t) => ({ comp: t.comp, term: t.term })),
@@ -292,7 +292,7 @@ export function startCopyGhost(startWorld, startClient, anchorShift = null) {
   ghost.netIds = ghost.netIds.filter((id) => !existingNetIds.has(id));
   // The source click is the placement anchor, not the clipboard set center.
   // Translate the freshly pasted set back by the same offset so the clicked
-  // source point remains under the cursor while all relative geometry stays
+  // source point remains under the cursor when all relative geometry stays
   // unchanged.
   const shift = anchorShift || {
     x: editor.clipboard.anchor.x - start.x,
@@ -328,7 +328,7 @@ export function moveCopyGhost(w) {
     editor.circuit = Circuit.fromJSON(JSON.parse(ghost.baseSnapshot));
   }
   // Aim the axis from the new cursor and, the first time it has a direction,
-  // arm the mirror while the primary is still sitting at its base.
+  // arm the mirror when the primary is still sitting at its base.
   if (editor.symmetry && !editor.symmetry.settled) {
     editor.cursor = { x: snap(w.x), y: snap(w.y) };
     if (editor.symmetry.waitingForMotion) {
@@ -357,8 +357,8 @@ export function moveCopyGhost(w) {
 /** Arm the mirrored half of a copy ghost. Duplicate the primary ghost's
  *  current state first, so an explicit rotate/mirror performed before Alt is
  *  preserved, then reflect that duplicate about the drag-selected axis.
- *  Keeping its own base geometry means every later pointer move is only a
- *  translation, since reflecting a translated set is the same as translating
+ *  Keeping its own base geometry means each later pointer move is only a
+ *  translation, because reflecting a translated set is the same as translating
  *  the reflected one by the reflected delta. */
 function armCopyGhostMirror() {
   const ghost = editor.drag?.ghost;
@@ -413,7 +413,7 @@ function armCopyGhostMirror() {
   return true;
 }
 
-/** Drop the mirrored half while preserving the primary ghost's current offset. */
+/** Drop the mirrored half when preserving the primary ghost's current offset. */
 export function dropCopyGhostMirror() {
   const ghost = editor.drag?.ghost;
   if (!ghost?.mirror) return;
@@ -461,7 +461,7 @@ export function commitCopyGhost({ again = true } = {}) {
 
 // ----- pasted pictures -------------------------------------------------------------
 
-// Raster pictures only: an SVG could carry script into the document.
+// Raster pictures only: an SVG can carry script into the document.
 export const PASTED_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/bmp'];
 // A picture larger than this, on its longer side, is scaled down as pasted.
 const MAX_IMAGE_PX = 1600;
@@ -472,7 +472,7 @@ function readDataUrl(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(reader.error || new Error('could not read the picture'));
+    reader.onerror = () => reject(reader.error || new Error('cannot read the picture'));
     reader.readAsDataURL(file);
   });
 }
@@ -481,7 +481,7 @@ function decodedImage(src) {
   return new Promise((resolve, reject) => {
     const image = new Image();
     image.onload = () => resolve(image);
-    image.onerror = () => reject(new Error('the clipboard picture could not be read'));
+    image.onerror = () => reject(new Error('the clipboard picture cannot be read'));
     image.src = src;
   });
 }
@@ -541,7 +541,7 @@ export async function storedImage(file) {
   return { src, aspect, width: canvas.width };
 }
 
-// Surfaces over the drawing that may take a pasted picture first: a
+// Surfaces over the drawing that can take a pasted picture first: a
 // reference window under the pointer shows it instead.
 const pictureTakers = [];
 
@@ -558,7 +558,7 @@ async function pasteImage(file) {
   try {
     image = await storedImage(file);
   } catch (err) {
-    logLine(`Could not paste the picture: ${err.message}`, 'error');
+    logLine(`Cannot paste the picture: ${err.message}`, 'error');
     return;
   }
   if (image.src.length > MAX_IMAGE_DATA) {
@@ -728,7 +728,7 @@ export function pasteClipboard({ recordHistory = true, connect = true } = {}) {
       for (const fragment of editor.clipboard.fragments || []) {
       // A piece of a larger net: where a branch left out of the copy met it
       // is a plain corner now. Its two wires join into one there, and only
-      // the junctions it still makes stay; else a drag of that corner would
+      // the junctions it still makes stay; else a drag of that corner can
       // leave a stub behind.
       const pins = addedComps.flatMap((ref) => editor.circuit.components.get(ref)?.worldTerminals() || []);
       const moved = fragment.paths.map((path) => path.map((p) => ({ x: p.x + dx, y: p.y + dy })));
@@ -752,7 +752,7 @@ export function pasteClipboard({ recordHistory = true, connect = true } = {}) {
         }
       }
       editor.circuit._loading = wasLoading;
-      // Coincidence is resolved once, against the complete copied topology.
+      // Coincidence is resolved after, against the complete copied topology.
       if (connect) {
         // A lone part pasted onto a wire is spliced into it.
         if (addedComps.length === 1) spliceIfOnWire(editor.circuit.components.get(addedComps[0]));
@@ -776,7 +776,7 @@ export function pasteClipboard({ recordHistory = true, connect = true } = {}) {
   };
   // A paste is all or nothing: one that fails part way leaves the document
   // as it was, never half a copy in it.
-  // The failure is caught here, inside the commit, which would otherwise
+  // The failure is caught here, inside the commit, which can otherwise
   // swallow it and keep the half: restored, the commit records nothing.
   const before = snapshot();
   let failure = null;
@@ -794,7 +794,7 @@ export function pasteClipboard({ recordHistory = true, connect = true } = {}) {
     addedComps.length = 0;
     addedLabels.length = 0;
     addedNetLabels.length = 0;
-    logLine(`Could not paste: ${failure.message}`, 'error');
+    logLine(`Cannot paste: ${failure.message}`, 'error');
     render();
     return false;
   }

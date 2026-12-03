@@ -54,7 +54,7 @@ export function noteTip(event) {
   tipHideTimer = window.setTimeout(hideTip, TIP_VISIBLE_MS);
 }
 
-/** Every tip with where it stands for this user: retired (used or
+/** Each tip with where it stands for this user: retired (used or
  *  dismissed) or still waiting, and how often it has been shown. */
 export function tipStates() {
   return TIPS.map((tip) => ({
@@ -65,7 +65,7 @@ export function tipStates() {
   }));
 }
 
-/** Whether a tip may still be shown: tips on, it not retired, not yet shown
+/** Whether a tip can still be shown: tips on, it not retired, not yet shown
  *  its most. For a trigger that costs something to notice. */
 export function tipWaiting(id) {
   const state = tipBook.state;
@@ -91,7 +91,7 @@ let tutorialState = null;
 let tutorialCheerTimer = 0;
 let tutorialWatch = 0;
 
-/** What the editor shows that a step may ask about: the beat on screen, the
+/** What the editor shows that a step can ask about: the beat on screen, the
  *  switched-cap equation, how many signal-flow results there are, and the
  *  Plots window's tab. Read from the page, so no window needs to tell. */
 function tutorialUi() {
@@ -151,7 +151,7 @@ export function syncTutorial() {
   const tutorial = currentTutorial();
   const titleEl = document.getElementById('tutorial-title');
   if (titleEl) titleEl.textContent = `Tutorial · ${tutorial.card}`;
-  // A step finished since the last look earns a short cheer.
+  // A step finished after the last look earns a short cheer.
   const fresh = progress.steps.filter((step) => step.done && !editor.tutorial.cheered.has(step.id));
   for (const step of fresh) editor.tutorial.cheered.add(step.id);
   if (fresh.length) {
@@ -228,7 +228,7 @@ function startTutorial(tutorial) {
   renderSaveState();
   editor.tutorial = { id: tutorial.id, startedAt: Date.now(), skipped: new Set(), cheered: new Set(), cheer: null, finishedAt: null };
   tutorialKey = '';
-  // A step about a window finishes without an edit: look again while it runs.
+  // A step about a window finishes without an edit: look again when it runs.
   window.clearInterval(tutorialWatch);
   tutorialWatch = window.setInterval(() => {
     if (!editor.tutorial) { window.clearInterval(tutorialWatch); return; }
@@ -284,7 +284,7 @@ export function installOnboarding() {
     syncTipsButton();
     logLine('Tips are off. To show them again, use Settings. Learn (?) shows all tips.', 'status');
   });
-  // Hovering keeps a tip up while it is being read.
+  // Hovering keeps a tip up when it is being read.
   tipCardEl?.addEventListener('mouseenter', () => window.clearTimeout(tipHideTimer));
   tipCardEl?.addEventListener('mouseleave', () => {
     if (shownTip) tipHideTimer = window.setTimeout(hideTip, TIP_VISIBLE_MS / 2);

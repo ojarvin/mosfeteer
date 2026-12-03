@@ -1,5 +1,5 @@
 /**
- * What the editor's windows show for one design, saved with it
+ * What the editor's windows show for one design. The design keeps it.
  * (`Circuit#windows`), so another design opens with its own and this one
  * comes back as it was left: the reference windows (designs by path and
  * name, or pasted pictures), the calculator's past results, the time-domain

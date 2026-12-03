@@ -13,8 +13,8 @@
  * runs on Sweep only (each point is a full simulation), with a progress bar
  * and Stop.
  *
- * In the window, Hold keeps a copy of the sweep shown, drawn with the next
- * ones of the same coefficient and named by what differs since (the
+ * In the window, Hold keeps a copy of the sweep shown. The copy is drawn with the next
+ * ones of the same coefficient and named by what changed after that (the
  * window's, not saved). Annotate puts the measures shown on the drawing as
  * a data plot, with what each sweep drawn ran at (`plot.sweep`), so the
  * plot runs them again later (sweepPlotUpdate): each at the coefficients
@@ -59,7 +59,7 @@ const sweepable = () => diagramSymbols(editor.circuit).filter((name) => !Object.
 /** The sources a sine can drive: the diagram's, but quantizers and dither. */
 const realSources = () => signalFlowGraph(editor.circuit).sources.filter((s) => !s.quantizer && !s.dither);
 
-/** The measures every run gives, before the nets' peaks. */
+/** The measures each run gives, before the nets' peaks. */
 const MEASURES = [['sndr', 'SNDR in band', 'dB'], ['noise', 'Noise in band', 'dBFS'], ['tone', 'Output tone', 'dBFS']];
 
 /** The measures `settings` show: those picked, else the SNDR (with a band)
@@ -70,7 +70,7 @@ function shownMeasures(settings) {
   return [bandEdges(editor.circuit.analysisValues.band).length ? 'sndr' : 'tone'];
 }
 
-/** Every measure a sweep's runs give: the three, then the peaks of the
+/** Each measure a sweep's runs give: the three, then the peaks of the
  *  nets that swing (of `signals`). Each `[key, label, { name, unit }]`, the
  *  label its name with its unit (TeX). */
 function measureList(signals) {
@@ -82,7 +82,7 @@ function measureList(signals) {
 /**
  * Sweep `live` as a data plot, with `held` (sweeps of its coefficient, each
  * a result as `live` is): each of the measures `keys` a trace over the
- * values. `signals` names the nets' peaks. Null while nothing has a value.
+ * values. `signals` names the nets' peaks. Null when nothing has a value.
  */
 function sweepPlotOf(live, held, keys, signals = live.signals) {
   const runs = [...held.filter((h) => h.name === live.name), live];
@@ -191,8 +191,8 @@ function request(values, { input, amplitude, frequency, samples: segment }) {
   };
 }
 
-/** The signals `settings`' sweep would measure the peaks of, worked out
- *  without a run (kept while the design and the sine's source stay). */
+/** The signals `settings`' sweep can measure the peaks of, worked out
+ *  without a run (kept when the design and the sine's source stay). */
 let signalsCache = { key: '', signals: [] };
 function signalsOf(settings) {
   if (!api || !hasSignalFlow(editor.circuit)) return [];
@@ -288,10 +288,10 @@ export function progressText(runs, done) {
 }
 
 /**
- * Sweep `name` as drawn while `runs` (results) of the `scheduled` kept
- * ones come: the last scheduled one the live sweep, named by its numbers
+ * Sweep `name` as drawn when `runs` (results) of the `scheduled` kept
+ * ones come: the last scheduled one the live sweep, with its numbers as its name
  * (`run`'s amplitude, the coefficients now) even before it starts. Its
- * own traces `{ traces, y, count }` for `measures`, or null while none has
+ * own traces `{ traces, y, count }` for `measures`, or null when none has
  * two values.
  */
 function drawnSweep(name, run, runs, scheduled, measures) {
@@ -313,7 +313,7 @@ function doneText({ runs, error, stopped }, total) {
 /**
  * The sweep's controls: what it sweeps and its stimulus, `plot` (an element)
  * under them, the measures to show, and the progress bar with the status
- * and Sweep -- Stop while it runs -- beside `actions` (buttons).
+ * and Sweep -- Stop when it runs -- beside `actions` (buttons).
  *
  * `settings()` gives the fields (as typed: `{ name, from, to, points,
  * scale, input, amplitude, frequency, samples, measures, chosen }`) and
@@ -583,14 +583,14 @@ export function sweepPlotProblem(plot) {
 /**
  * Sweep `results` (runSweeps's, of a sweep plot's runs: the held ones,
  * then the live one) as the plot's new traces: `{ traces, y?, count }` --
- * the sweep's, colored as `plot`'s were where they are as many, then the
- * plot's traces added since -- or `{ error }`. `measures` the measures to
+ * the sweep's. They have the colors of `plot`'s where they are as many, then the
+ * plot's traces added because -- or `{ error }`. `measures` the measures to
  * show (the plot's by default).
  */
 function sweepTraces(plot, results, measures = plot.sweep.measures) {
   const spec = plot.sweep;
   const live = results.at(-1);
-  // Every measure it shows is there to show.
+  // Each measure it shows is there to show.
   const keys = new Set(measureList(results.find((r) => r.signals)?.signals).map(([key]) => key));
   if (measures.some((key) => !keys.has(key))) return { error: 'a net it showed the peak of is gone' };
   const next = sweepPlotOf(live, results.slice(0, -1), measures);
@@ -625,7 +625,7 @@ export function sweepPlotUpdate(plot, { onPoint = () => {} } = {}) {
       if (outcome.stopped) return { stopped: true };
       if (outcome.error) return { error: outcome.error };
       const traces = sweepTraces(plot, outcome.runs);
-      return traces.error || traces.count === spec.count ? traces : { error: 'its sweep no longer gives every trace it drew' };
+      return traces.error || traces.count === spec.count ? traces : { error: 'its sweep no longer gives all the traces it drew' };
     }),
   };
 }
@@ -645,7 +645,7 @@ const runFields = ({ measures: _measures, chosen: _chosen, ...rest }) => JSON.st
  * The sweep of a plot on the drawing, in its Plot settings: the sweep's
  * editor on what the plot ran, its held sweeps run again first as they
  * were (another coefficient drops them). `onPlot(next, { partial })` hears
- * the sweep's own traces as a sweep runs and once it is done (`{ traces,
+ * the sweep's own traces as a sweep runs and after it is done (`{ traces,
  * y, count }`, null while there are none), and `onPlot(null, { stopped })`
  * a sweep stopped, the plot's own to show again. Returns `{ el, changed(),
  * spec(), run(), stop(), running() }`: `changed()` whether the fields
@@ -677,7 +677,7 @@ export function sweepPlotEditor(plot, { onPlot = () => {}, onDone = () => {} } =
       onDone(outcome);
     },
     onMeasures: () => {
-      // Measures the last sweep here measured show at once; others need a sweep.
+      // Measures the last sweep here measured show immediately; others need a sweep.
       if (lastRuns && runFields(fields) === runFields(JSON.parse(ran.fields))) {
         const measures = shownMeasures(fields);
         const next = drawnSweep(ran.spec.name, ran.spec.runs.at(-1), lastRuns, lastRuns.length, measures);

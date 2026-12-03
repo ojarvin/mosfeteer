@@ -5,7 +5,7 @@
  * root locus, swing, loop gain, and the time domain: signal-flow-ui.js's,
  * the time domain time-plot.js's) or a circuit's Bode plots (bode-ui.js's);
  * this module is the window around them. It belongs to the analysis window:
- * its footer's Plots opens it, and Derive does unless it was closed since;
+ * its footer's Plots opens it, and Derive does unless it was closed because;
  * `Shift+W` shows or hides it.
  */
 
@@ -15,7 +15,7 @@ import { floatingWindow, takeKeyboard } from './floating-window.js';
 import { busyIndicator } from './busy-indicator.js';
 
 let win = null; // { el, body, chrome }
-// The dots beside the title while a view simulates: `plotsBusy.set(key, on)`.
+// The dots beside the title when a view simulates: `plotsBusy.set(key, on)`.
 export const plotsBusy = busyIndicator();
 // The views, by analysis mode ('signal-flow', 'circuit'), and the mode shown.
 const views = new Map();
@@ -80,7 +80,7 @@ export function togglePlots() {
   }
 }
 
-/** Derive's: show the plots, unless they were closed since last shown. */
+/** Derive's: show the plots, unless they were closed after they were last shown. */
 export function offerPlots() {
   if (wanted && !plotsShown()) showPlots();
 }

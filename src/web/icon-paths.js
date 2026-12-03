@@ -88,7 +88,7 @@ export const ICON_PATHS = {
   'x-circle': '<circle cx="12" cy="12" r="8"/><path d="m9 9 6 6m0-6-6 6"/>',
   help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 4 2c-1.2.8-1.5 1.3-1.5 2.5M12 17h.01"/>',
   // Line-style choices are shown as the pattern itself, using the same
-  // dash ratios as styleAttrs() in core/style.js, scaled to the icon grid.
+  // dash ratios as styleAttrs() in core/style.js. They are scaled to the icon grid.
   'line-solid': '<path d="M2 12h20"/>',
   'line-dashed': '<path d="M2 12h20" stroke-dasharray="5 4"/>',
   'line-dash-dot': '<path d="M2 12h20" stroke-dasharray="6 3 1 3"/>',

@@ -4,7 +4,7 @@
  * small-signal model, its graph, the kT/C noise table. Each mode
  * registers what it offers (`registerAnnotations`); an item marked ✓ is on
  * the drawing already, and choosing it updates that figure in place
- * (figures.js). Everything puts every one there at once, packed as one.
+ * (figures.js). Everything puts each one there immediately, and packs them as one.
  */
 
 import { listFigures } from '../core/figures.js';

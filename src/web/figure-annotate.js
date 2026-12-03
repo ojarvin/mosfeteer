@@ -1,6 +1,6 @@
 /**
  * Annotating a tool's table on the drawing (core/math-figure.js), then
- * placing it again once the browser has measured it. The analyses' equation
+ * placing it again after the browser has measured it. The analyses' equation
  * tables, the signal-flow coefficients table, and the kT/C noise table are
  * these.
  */
@@ -18,7 +18,7 @@ export const selectedFigureMembers = () => [...selectedLabels().map((label) => l
  * Write the table `text` (TeX lines, `columns` their alignment) as the
  * figure `{ kind, source, key }`, or rewrite the one there; inside a
  * commit. `create: false` only rewrites one there. Returns { label,
- * updated, settle }: `settle()`, after the commit, places it once the
+ * updated, settle }: `settle()`, after the commit, places it after the
  * browser has measured it.
  */
 export function writeMathFigure({ kind, source, key = null, text, columns = null, create = true }) {
@@ -52,7 +52,7 @@ export function annotateMathFigure(spec) {
   return { label: written.label, updated: written.updated };
 }
 
-/** More → Arrange figures: every figure where a new one goes
+/** More → Arrange figures: each figure where a new one goes
  *  (figures.js arrangeFigures), one undo step. */
 export function installArrangeFigures() {
   document.getElementById('btn-arrange-figures')?.addEventListener('click', () => {

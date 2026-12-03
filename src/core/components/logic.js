@@ -21,7 +21,7 @@ const opamp = defineSymbol({
     { kind: 'path', d: 'M -200 -40 L -107.19 -40', style: 'symbol' },
     { kind: 'path', d: 'M 92.81 0 L 160 0', style: 'symbol' },
     { kind: 'path', d: 'M -107.19 99.99 L -107.19 -100 L 92.81 0 Z', style: 'emph' },
-    // Input polarity (ip + top, im - bottom), centered on the input rows y=+-40
+    // Input polarity (ip + top, im - bottom). They are centered on the input rows y=+-40
     // to match the opamp_diff's output marks.
     { kind: 'path', d: 'M -76 -54 L -76 -26', style: 'symbol' },
     { kind: 'path', d: 'M -90 -40 L -62 -40', style: 'symbol' },
@@ -52,7 +52,7 @@ const opampDiff = defineSymbol({
     { kind: 'path', d: 'M 12.8 40 L 160 40', style: 'symbol' },
     { kind: 'path', d: 'M 12.81 -40 L 160 -40', style: 'symbol' },
     { kind: 'path', d: 'M -107.19 99.99 L -107.19 -100 L 92.81 0 Z', style: 'emph' },
-    // Polarity marks: all four the same 28-unit size, centered on the input/
+    // Polarity marks: all four the same 28-unit size. They are centered on the input/
     // output rows (y=+-40) so the pairs line up. They sit clear of the body's
     // slanted edges (inputs at x=-76, outputs at x=-38, away from the apex).
     // The outputs are FLIPPED relative to the inputs: ip (+) top / im (-)

@@ -14,7 +14,7 @@ export async function svgToPngDataUrl(svg, scale = 4, { dpi = null } = {}) {
   const url = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
   await new Promise((resolve, reject) => {
     image.onload = resolve;
-    image.onerror = () => reject(new Error('could not rasterize SVG for PNG export'));
+    image.onerror = () => reject(new Error('cannot rasterize SVG for PNG export'));
     image.src = url;
   });
   const canvas = document.createElement('canvas');

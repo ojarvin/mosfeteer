@@ -36,7 +36,7 @@ export function openRunWindow({ title, plotAt, onStop, onClose = () => {}, legen
   const plotView = createPlotView({ height: 220, fill: true });
   const plot = el('div', { class: 'run-window-plot' }, [plotView.el]);
   const legend = el('p', { class: 'field-hint run-window-legend', text: legendText });
-  // The dots beside the title while the search runs.
+  // The dots beside the title when the search runs.
   const busy = busyIndicator({ label: 'Running' });
   busy.set('run', true);
   const stop = el('button', { type: 'button', class: 'run-window-stop', text: 'Stop', onclick: () => (finished ? dispose() : onStop()) });

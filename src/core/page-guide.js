@@ -15,14 +15,14 @@ import { LABEL_FONT_SIZE } from './model.js';
 const PAGE_GUIDES = Object.freeze({
   // IEEEtran journal: 3.5 in columns and 7.16 in text width. Figure text at
   // 8 pt matches the captions and leaves a usable width (10 pt body-size text
-  // would allow only about 24 grid cells across a column).
+  // can allow only about 24 grid cells across a column).
   'ieee-1col': { name: 'IEEE single column', widthPt: 252, widthLabel: '3.5 in', textPt: 8, latexWidth: '\\columnwidth' },
   'ieee-2col': { name: 'IEEE double column', widthPt: 516, widthLabel: '7.16 in', textPt: 8, latexWidth: '\\textwidth' },
   // An A4 page with 25 mm margins (16 cm of text), at the same 8 pt.
   a4: { name: 'A4 page', widthPt: 453.54, widthLabel: '16 cm', textPt: 8, latexWidth: '\\textwidth' },
 });
 
-/** Points per unit a custom guide's width may be given in. */
+/** Points per unit a custom guide's width can be given in. */
 export const PAGE_GUIDE_UNITS = Object.freeze({ in: 72, cm: 72 / 2.54, mm: 72 / 25.4, pt: 1 });
 
 // A custom guide's bounds: from a narrow column to a poster, and text from
@@ -104,7 +104,7 @@ export function pageGuideTextSize(guide, width) {
 /** The horizontal frame for a figure whose natural export extends x0..x1:
  *  centered on it and exactly the guide's width. When the drawing is wider it
  *  cannot be padded to fit; the frame keeps the natural extent and `fits` is
- *  false, with the text size the figure would get instead, the guide's own
+ *  false, with the text size the figure can get instead, the guide's own
  *  width centered on the drawing as `target`, and how many grid cells to trim
  *  from each side to fit (`trimCells`). */
 export function pageGuideFrame(guide, x0, x1) {
@@ -123,17 +123,17 @@ export function pageGuideFrame(guide, x0, x1) {
   return { x: (x0 + x1) / 2 - width / 2, width, fits: true, textPt: guide.textPt };
 }
 
-/** One line naming what the guide is for, e.g. for the canvas caption. */
+/** One line naming what the guide is for, for example for the canvas caption. */
 export function pageGuideCaption(guide) {
   return `${guide.name} (${guide.widthLabel}) · ${guide.textPt} pt text with \\includegraphics[width=${guide.latexWidth}]`;
 }
 
-/** The guide's name in a list with its width and text size, e.g. `A4 page (16 cm, 8 pt)`. */
+/** The guide's name in a list with its width and text size, for example `A4 page (16 cm, 8 pt)`. */
 export function pageGuideTitle(guide) {
   return `${guide.name} (${guide.widthLabel}, ${guide.textPt} pt)`;
 }
 
-/** The frame an export of `circuit` would get, with the same bounds and
+/** The frame an export of `circuit` can get, with the same bounds and
  *  padding the drawing export uses; an empty drawing centers it on the origin. */
 export function circuitPageGuideFrame(circuit, guide, padding = GRID) {
   // The same visible extent the export frames (render.js svgString).

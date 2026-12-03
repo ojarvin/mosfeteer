@@ -1,8 +1,8 @@
 /**
- * Worker threads (optimize-worker.js) for work that would hold the page:
+ * Worker threads (optimize-worker.js) for work that can hold the page:
  * the optimizer's scoring, the simulated spectrum. From the module beside
- * the page, or -- opened from a file, where no worker script may load --
- * from the browser-only bundle's own source, run with the worker as its
+ * the page, or -- opened from a file, where no worker script can load --
+ * from the browser-only bundle's own source. It runs with the worker as its
  * entry (a blob).
  */
 

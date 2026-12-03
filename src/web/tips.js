@@ -1,7 +1,7 @@
 // Contextual tips: one short line in a corner of the canvas, offered when the
 // user is doing something a faster way exists for. They are deliberately
 // scarce. A tip waits until its situation has come up a few times, is retired
-// for good once the user uses the feature (or dismisses it), is shown at most
+// for good after the user uses the feature (or dismisses it), is shown at most
 // twice ever, and at most one an hour.
 // Everything here is pure; the editor supplies the clock and the storage.
 

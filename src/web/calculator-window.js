@@ -8,7 +8,7 @@
  * the design (`Circuit#windows.calculator`), names given in them included,
  * so another design has its own and this one keeps them when it is closed
  * and opened again. `clear` typed in the line, or the Clear button, empties
- * the results and forgets `ans` and every name. `Shift+E` shows or hides it.
+ * the results and forgets `ans` and each name. `Shift+E` shows or hides it.
  */
 
 import { calculate, formatResult, replayNames, siResult } from '../core/calculator.js';
@@ -50,7 +50,7 @@ function renderList() {
   win.list.scrollTop = win.list.scrollHeight;
 }
 
-/** Put text into the line at the caret. */
+/** Put text into the line at the text cursor. */
 function insert(text) {
   const { input } = win;
   const start = input.selectionStart ?? input.value.length;
@@ -60,7 +60,7 @@ function insert(text) {
   input.setSelectionRange(start + text.length, start + text.length);
 }
 
-/** Empty the results and forget ans and every name given. */
+/** Empty the results and forget ans and each name given. */
 function clearCalculator() {
   names = {};
   recall = -1;
@@ -124,7 +124,7 @@ function build() {
   const clear = el('button', { type: 'button', class: 'window-clear window-action', text: 'Clear', onclick: clearCalculator });
   const list = el('ol', { class: 'calculator-list', 'aria-live': 'polite' });
   const empty = el('p', { class: 'field-hint calculator-empty', text: 'Type a calculation and press Enter. Examples: 20*log(123), 1/(2pi*10k*1n), R = 4.7k, ans/2.' });
-  const input = el('input', { type: 'text', class: 'calculator-line', 'aria-label': 'Calculation', placeholder: 'e.g. 20*log(123)', spellcheck: 'false', autocomplete: 'off' });
+  const input = el('input', { type: 'text', class: 'calculator-line', 'aria-label': 'Calculation', placeholder: 'for example 20*log(123)', spellcheck: 'false', autocomplete: 'off' });
   const node = el('section', { class: 'floating-window calculator-window', 'aria-labelledby': 'calculator-title', hidden: true }, [
     el('header', { class: 'floating-window-header' }, [el('h2', { id: 'calculator-title', class: 'floating-window-title', text: 'Calculator' }), close]),
     el('div', { class: 'calculator-body' }, [empty, list, input]),

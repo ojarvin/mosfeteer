@@ -49,12 +49,12 @@ function cosine(a, b) {
   return na && nb ? dot / Math.sqrt(na * nb) : 0;
 }
 
-// Parts every design has, which say nothing about kinship.
+// Parts each design has, which say nothing about kinship.
 const COMMON_TYPES = new Set(['ground', 'supply', 'vcm', 'solder', 'port', 'input', 'output', 'inputoutput']);
 
 /**
  * What relatedness looks at in one design ({ id, name, dir, tags, index,
- * links }): computed once per design.
+ * links }): computed one time per design.
  */
 export function relatednessProfile({ id, name = '', dir = '', tags = [], index = null, links = [] }) {
   const types = new Map();

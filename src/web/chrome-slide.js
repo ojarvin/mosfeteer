@@ -3,7 +3,7 @@
  * toward their own edge of the window, the camera moves, and the next view's
  * toolbars slide in. Each set is marked in the page by its edge
  * (`data-editor-edge` for the editor's, `data-atlas-edge` for the Atlas's)
- * and is away while its root carries `chrome-away` (style.css). With reduced
+ * and is away when its root carries `chrome-away` (style.css). With reduced
  * motion they simply go and come.
  */
 
@@ -13,7 +13,7 @@ const CHROME_SLIDE_MS = 180;
 
 
 /** Slide the toolbars under `root` away (`away` true) or back. Resolves when
- *  they have arrived; at once when `animate` is false, with reduced motion,
+ *  they have arrived; immediately when `animate` is false, with reduced motion,
  *  or when they are already there. */
 export function slideChrome(root, away, { animate = true } = {}) {
   if (!root || root.classList.contains('chrome-away') === away) return Promise.resolve();

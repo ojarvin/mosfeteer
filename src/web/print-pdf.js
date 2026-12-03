@@ -6,7 +6,7 @@
  * or the report's pages (core/report.js). The suggested file name is `name`.
  */
 
-/** Open the print dialog on `html`. Resolves once the dialog has closed. */
+/** Open the print dialog on `html`. Resolves after the dialog has closed. */
 export function printHtml(html, { name = '' } = {}) {
   return new Promise((resolve, reject) => {
     const frame = document.createElement('iframe');
@@ -48,7 +48,7 @@ export function printHtml(html, { name = '' } = {}) {
           return;
         }
         // A browser that returns before the dialog closes still fires
-        // afterprint; one that never does is let go after a while.
+        // afterprint; one that never does is let go after a when.
         setTimeout(done, 60_000);
       }, 0);
     }, { once: true });

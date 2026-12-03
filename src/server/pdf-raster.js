@@ -78,7 +78,7 @@ export function pngToPdf(png, size) {
 }
 
 /** One page per PNG: a set of beats as one document when no browser can
- *  print them as vectors. `size` is every page's `{ widthPt, heightPt }`, or
+ *  print them as vectors. `size` is each page's `{ widthPt, heightPt }`, or
  *  a list of them, one per page (a framed beat is a picture of its own size). */
 export function pngsToPdf(pngs, size) {
   if (!pngs.length) throw new Error('a PDF needs at least one page');

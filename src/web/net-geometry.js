@@ -1,7 +1,7 @@
 /**
  * Snapshots of a net's drawn geometry for a drag or a paste to restore or
  * move: its route, branches, and junctions, and the segment styles keyed by
- * their place on that route. Plain data, detached from the live model.
+ * their place on that route. Plain data, with no link to the live model.
  */
 
 const clonePoint = (p) => ({ ...p });

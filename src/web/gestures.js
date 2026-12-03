@@ -38,7 +38,7 @@ export function arrivalDirection(path) {
  * Multi-terminal parts score each rotation, mirror, and terminal by how well
  * the body continues the wire. Ties keep the `source` part's pose: its
  * rotation first, then its mirror deviation from its own symbol default, so a
- * part added from a mirrored transistor inherits that mirror while a gate still
+ * part added from a mirrored transistor inherits that mirror when a gate still
  * lands gate-to-gate. Interface ports turn so their body lies beyond the drop
  * point, preferring a mirror over a rotation. Other single-terminal markers
  * (ground, supply, VCM) turn the same way, so their pin faces back along the
@@ -58,7 +58,7 @@ export function quickAddPlacement(def, point, direction = null, source = null) {
     const transform = { rotation: 0, ...defaults };
     return result(transform, terminals[0].name, applyTransform({ x: 0, y: 0, ...transform }, terminals[0].x, terminals[0].y));
   }
-  // The pose the new part should echo when the wire leaves room for a choice.
+  // The pose the new part must echo when the wire leaves room for a choice.
   const preferred = {
     rotation: ((source?.rotation || 0) % 360 + 360) % 360,
     mirrorX: defaults.mirrorX !== (!!source?.mirrorX !== !!source?.defaultMirrorX),
@@ -277,7 +277,7 @@ export function pinHandleRadius(unitsPerPx, { world = 6, minPx = 2, maxPx = 4.5 
   return Math.min(Math.max(world, minPx * scale), maxPx * scale);
 }
 
-/** What a wheel event means. `mouse` zooms on every wheel (the historical
+/** What a wheel event means. `mouse` zooms on each wheel (the historical
  * behavior); `trackpad` pans two-finger scrolls and zooms on pinch, which
  * browsers report as a ctrl-modified wheel. */
 export function wheelIntent(ev, scheme = 'mouse') {
@@ -286,7 +286,7 @@ export function wheelIntent(ev, scheme = 'mouse') {
 }
 
 /** The view `t` (0..1) of the way from `from` to `to`, eased out: it moves
- *  most of the way at once, so a short animation still reads, and lands
+ *  most of the way immediately, so a short animation still reads, and lands
  *  without a bump. */
 export function lerpView(from, to, t) {
   const k = easeOut(t);

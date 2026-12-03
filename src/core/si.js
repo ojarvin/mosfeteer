@@ -5,7 +5,7 @@
  * and `u` are read as micro too.
  */
 
-/** The micro sign, as every prefix shows it. */
+/** The micro sign, as each prefix shows it. */
 export const MICRO = 'µ';
 
 /** Each typed prefix's power of ten (SPICE letters: m milli, M and meg mega). */

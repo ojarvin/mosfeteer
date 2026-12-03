@@ -7,7 +7,7 @@
 
 /**
  * `designs`: [{ id, name, links: [name] }]. Returns `{ edges, children,
- * parents }`: edges `{ from, to }` by id, parent to child, each pair once;
+ * parents }`: edges `{ from, to }` by id, parent to child, each pair after;
  * children and parents map an id to the ids on the other end. A name shared
  * by several designs resolves to the first, as a link does.
  */

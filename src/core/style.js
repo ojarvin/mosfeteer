@@ -1,7 +1,7 @@
 /**
  * Centralized schematic line styles.
  *
- * Symbols and wires select a stroke role via `style`. Roles differ only in
+ * Symbols and wires select a stroke role through `style`. Roles differ only in
  * width, cap, and join; filled body shapes use polygon fill instead.
  *
  *   line       legacy/default fallback (flat caps, miter joins)
@@ -26,7 +26,7 @@ const STROKES = {
   supply: { width: 7.2, cap: 'butt', join: 'miter' },
 };
 
-/** The drawing's ink: every stroke and text without a color of its own,
+/** The drawing's ink: each stroke and text without a color of its own,
  *  the report's text and rules (style.css --svg-ink, test/single-source.test.js). */
 export const DEFAULT_INK = '#111';
 /** The drawing's grid lines (style.css --grid). */
@@ -113,7 +113,7 @@ export function setColorToken(token, value) {
   return value;
 }
 
-// ----- fonts: every face and stack the drawing, the report, and the exports name -----
+// ----- fonts: each face and stack the drawing, the report, and the exports name -----
 
 /** The math font's name (fonts/latinmodern-math.woff2). */
 export const MATH_FONT_NAME = 'Latin Modern Math';
@@ -167,7 +167,7 @@ export function widthFactor(width) {
 
 /** Resolve the painted stroke width for a style role, including explicit
  * thin/thick overrides. Consumers that position filled geometry next to a
- * stroked body should use this instead of duplicating the role table. */
+ * stroked body must use this instead of duplicating the role table. */
 export function strokeWidth(style = {}, base = 'line') {
   return (STROKES[base]?.width ?? STROKES.line.width) * widthFactor(style.width);
 }

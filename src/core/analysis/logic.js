@@ -5,20 +5,20 @@
  *
  * Inputs are the input ports and the logic pins nothing drives; outputs the
  * output ports and the logic outputs that drive nothing. A pin wired to
- * nothing is a signal of its own, named by the pin (`U1.a`); ground and a
- * supply are 0 and 1. Signals are 0 and 1, `Z` where every tri-state driver
+ * nothing is a signal of its own, with the name of the pin (`U1.a`); ground and a
+ * supply are 0 and 1. Signals are 0 and 1, `Z` where each tri-state driver
  * is off, and `X` where drivers disagree or an input is unknown.
  *
  * Flip-flops and latches make it sequential: a state transition table, its
  * present state (each element's Q) and inputs on the left, the next state
  * (Q⁺) and outputs on the right, with each next state as an equation. One
  * input clocks the flip-flops, takes no column, and reaches only clock pins
- * (through gates, if gated); the others may be clocked from it through
+ * (through gates, if gated); the others can be clocked from it through
  * logic, as a ripple counter's stages are. A row is one period of it: it
- * rises, then falls, and after each edge every flip-flop whose clock just
+ * rises, then falls, and after each edge each flip-flop whose clock just
  * had its edge takes its D, all together, until no more edges ripple
  * through (zero delays: clocks are taken as glitch-free). A latch's next
- * state is what it holds once its enable has been and gone
+ * state is what it holds after its enable has been and gone
  * (Q⁺ = EN·L + EN̄·Q). A reset forces the state to 0.
  *
  * It refuses rather than guesses: a loop through gates with no flip-flop or
@@ -99,12 +99,12 @@ export function logicNameTex(name) {
 }
 
 /**
- * Analyze the logic of `circuit`, clocked from `options.clock` (a signal's
+ * Analyze the logic of `circuit`. The clock is `options.clock` (a signal's
  * name) where the drawing leaves the clock open. Returns `{ ok: false,
  * error, clockChoices? }`, or
  * `{ ok: true, sequential, inputs, outputs, states, clock, clockChoices,
  * rows, expressions }`: `clock` is `{ name, edges, ripple, gated, text }`, and
- * `clockChoices` the inputs it could be; `inputs`, `outputs`, `states` are
+ * `clockChoices` the inputs it can be; `inputs`, `outputs`, `states` are
  * `{ key, name }` (a
  * state's `next` is its Q⁺ name), `rows` each `{ inputs, states, next,
  * outputs }` of 0, 1, 'Z', 'X' in that order, and `expressions` one
@@ -270,7 +270,7 @@ export function analyzeLogic(source, options = {}) {
       clock = [...signals.values()].find((signal) => signal.name === options.clock && !signal.drivers.length && signal.constant === null) || null;
       if (!clock) return { ok: false, error: `${options.clock} is not an input to clock from.`, clockChoices: clockChoices.map((signal) => signal.name) };
     } else if (clockChoices.length > 1) {
-      return { ok: false, error: `The clock could be ${clockChoices.map((signal) => signal.name).join(' or ')}: pick it.`, clockChoices: clockChoices.map((signal) => signal.name) };
+      return { ok: false, error: `The clock can be ${clockChoices.map((signal) => signal.name).join(' or ')}: pick it.`, clockChoices: clockChoices.map((signal) => signal.name) };
     } else clock = clockChoices[0] || null;
   }
 
@@ -280,7 +280,7 @@ export function analyzeLogic(source, options = {}) {
   const portOut = (s) => s.ports.has('output') || s.ports.has('inputoutput') || s.ports.has('port');
   const inputs = [...signals.values()].filter((s) => s !== clock && !s.drivers.length && s.constant === null && (s.readers.length || portIn(s)))
     .sort((a, b) => natural(a.name, b.name));
-  // A flip-flop's or latch's Q is its state, shown as such, not an output
+  // A flip-flop's or latch's Q is its state. It shows as a state, not an output
   // too; its own pin wired to nothing is not one either.
   const stateSignals = new Set(sequential.map((e) => e.signals.Q));
   const unwiredState = (s) => s.key.startsWith('pin:') && s.drivers.some((d) => sequentialPins(d.component));
@@ -319,7 +319,7 @@ export function analyzeLogic(source, options = {}) {
   if (!outputs.length && !states.length) return { ok: false, error: 'The logic has no output: add an output port, or leave a gate\'s output unwired.' };
 
   // The clock reaches clock pins only, through gates if it is gated: an
-  // output or a data pin it reached would have no value between periods.
+  // output or a data pin it reached can have no value between periods.
   if (flipFlops.length) {
     if (!clock) return { ok: false, error: 'No flip-flop gets its clock from an input. Clock one flip-flop from an input, and the others from it or from each other.' };
     const reached = new Set([clock]);
@@ -333,7 +333,7 @@ export function analyzeLogic(source, options = {}) {
       }
     }
     // Who clocks whom: a flip-flop whose clock depends on its own output
-    // (directly or through others) would race.
+    // (directly or through others) can race.
     const depends = new Map();
     for (const e of flipFlops) for (const pin of ['Q', 'QB']) if (e.signals[pin]) depends.set(e.signals[pin], new Set([e]));
     for (const gate of order) {
@@ -359,13 +359,13 @@ export function analyzeLogic(source, options = {}) {
       const loop = race(e, []);
       if (loop) {
         const names = loop.map((x) => x.component.refdes);
-        return { ok: false, error: names.length === 1 ? `${names[0]} clocks itself: it would race.` : `${names.join(', ')} clock each other: they would race.` };
+        return { ok: false, error: names.length === 1 ? `${names[0]} clocks itself: it races.` : `${names.join(', ')} clock each other: they race.` };
       }
     }
   }
 
-  // Every signal's value with the inputs and the states set, and the clock
-  // at `clockValue`, worked out gate by gate.
+  // Each signal's value with the inputs and the states set, and the clock
+  // at `clockValue`. The function works it out gate by gate.
   const settle = (inputValues, stateValues, clockValue = 0) => {
     const value = new Map();
     for (const signal of signals.values()) if (signal.constant !== null) value.set(signal, signal.constant);
@@ -377,7 +377,7 @@ export function analyzeLogic(source, options = {}) {
       const v = r === undefined ? 0 : r;
       return e.resetLow ? not(v) : known(v);
     };
-    // A sequential part's outputs: its state, or 0 while reset (which can
+    // A sequential part's outputs: its state, or 0 when reset (which can
     // depend on logic, so settled after the gates below).
     const setStates = () => states.forEach(({ element }, i) => {
       const r = resetOf(element);
@@ -402,7 +402,7 @@ export function analyzeLogic(source, options = {}) {
       if (GATES[gate.type]) out = GATES[gate.type]([...gate.inputs.keys()].map(at));
       else if (TRISTATE[gate.type]) out = at('en') === 1 ? TRISTATE[gate.type](at('a')) : at('en') === 0 ? 'Z' : 'X';
       else {
-        // Every input the select could pick, an unknown bit either way; one
+        // Each input the select can pick, an unknown bit either way; one
         // past the last input picks nothing known.
         const data = [...gate.inputs.keys()].filter((pin) => pin !== 's' && !pin.startsWith('s:'));
         const select = [...gate.inputs.keys()].filter((pin) => pin === 's' || pin.startsWith('s:'));
@@ -419,8 +419,8 @@ export function analyzeLogic(source, options = {}) {
   };
 
   // A row: the outputs in the present state; a latch's next state what it
-  // holds once its enable has gone; the flip-flops' after one period of the
-  // clock -- it rises, then falls, and after each edge every flip-flop
+  // holds after its enable has gone; the flip-flops' after one period of the
+  // clock -- it rises, then falls, and after each edge each flip-flop
   // whose clock just had its edge takes its D, together, until no more
   // edges ripple through.
   const evaluate = (inputValues, stateValues) => {
@@ -500,7 +500,7 @@ export function analyzeLogic(source, options = {}) {
 }
 
 /** The clock as the table names it: its edges (the flip-flops on it
- *  directly; one through gates may see either), whether others are
+ *  directly; one through gates can see either), whether others are
  *  clocked from flip-flops (a ripple) or through any logic (gated), and
  *  the sentence that says what a row is. */
 function clockOf(clock, flipFlops, ripple) {
@@ -516,7 +516,7 @@ function clockOf(clock, flipFlops, ripple) {
 }
 
 /**
- * A column of values over every combination of `variables` (most
+ * A column of values over each combination of `variables` (most
  * significant first) as a minimized sum of products (Quine–McCluskey: the
  * prime implicants, the essential ones, then the fewest more that cover the
  * rest, the larger first). Returns `{ tex, sop }`: `sop` the products as

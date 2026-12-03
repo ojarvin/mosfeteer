@@ -18,6 +18,6 @@ export function printPagesHtml(pages, { title = '' } = {}) {
   const pageRules = sizes.map(({ width, height }, index) =>
     `@page p${index}{size:${width}px ${height}px;margin:0}.p${index}{page:p${index};width:${width}px;height:${height}px}.p${index} svg{width:${width}px;height:${height}px}`).join('');
   // The SVG is rendered by a real browser, so the page denies scripts and
-  // every external load; only the inline drawing and its inline styles run.
+  // each external load; only the inline drawing and its inline styles run.
   return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:">${title ? `<title>${escapeSvg(title)}</title>` : ''}<style>@page{size:${sizes[0].width}px ${sizes[0].height}px;margin:0}html,body{margin:0;padding:0;background:#fff}svg{display:block}.page{break-after:page;overflow:hidden}.page:last-child{break-after:auto}${pageRules}</style></head><body>${pages.map((svg, index) => `<div class="page p${index}">${svg}</div>`).join('')}</body></html>`;
 }

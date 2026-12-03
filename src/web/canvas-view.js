@@ -16,9 +16,9 @@ import { fitPlacement } from './fit-area.js';
 import { copySelectionSource } from './copy-paste.js';
 import { hasDrawableSelection, selectionSubset } from '../core/selection-drawing.js';
 
-// The pane's size, measured once and kept until the pane resizes. Reading
+// The pane's size. It is measured after and kept until the pane resizes. Reading
 // layout after the render has written the canvas forces the browser to lay
-// the page out again on the spot, every frame of a drag; a ResizeObserver says
+// the page out again on the spot, each frame of a drag; a ResizeObserver says
 // when the measurement is stale instead. (It is created on the first
 // measurement, before main.js's own observer, so it always runs first.)
 let paneMeasured = null;
@@ -63,7 +63,7 @@ export function resizeView() {
   editor.viewPane = p;
 }
 
-/** Called by render(): a pane that changed since the last layout re-fits first. */
+/** Called by render(): a pane that changed after the last layout re-fits first. */
 export function syncViewToPane() {
   const p = paneSize();
   if (!p) return;
@@ -114,12 +114,12 @@ export function followCursor() {
 
 // Fit, zoom-to-box, and jump-to-issue ease the view over a few frames so the
 // eye can follow where the drawing went. Any direct pan/zoom cancels it.
-// While a pan is held, press to release, the root carries
+// When a pan is held, press to release, the root carries
 // data-view-moving and the glass over the drawing drops its blur
-// (style.css): blurring what moves behind it every frame is what makes a
+// (style.css): blurring what moves behind it each frame is what makes a
 // pan lag. The pan dims that chrome too (chrome-quiet.js), which hides the
 // change, and at the release both come back over one transition. A wheel
-// or a view animation leaves the blur alone: undimmed, its return would
+// or a view animation leaves the blur alone: undimmed, its return can
 // show.
 let viewHeld = false;
 
@@ -144,7 +144,7 @@ export function cancelViewAnimation() {
   viewLanding = null;
 }
 
-/** A press or a key never waits for the view: it lands at once. */
+/** A press or a key never waits for the view: it lands immediately. */
 export function finishViewAnimation() {
   if (!viewAnimation || !viewLanding) return;
   const { to, landed } = viewLanding;
@@ -176,7 +176,7 @@ export function animateViewTo(target, ms = 120, landed = () => {}) {
   viewAnimation = requestAnimationFrame(step);
 }
 
-// The view fitView last left, while nothing else has moved it. A drawing
+// The view fitView last left, when nothing else has moved it. A drawing
 // that is fitted stays fitted: when the pane resizes (the side panel shown or
 // hidden, the beat strip coming up) or labels are measured and change the
 // drawing's extent, it fits again instead of keeping its old corner.
@@ -200,7 +200,7 @@ export function fitView({ animate = false } = {}) {
   const target = fitTarget();
   editor.viewPane = paneSize();
   if (animate) {
-    // Fitted once it lands: a view still on its way is not yet the fit.
+    // Fitted after it lands: a view still on its way is not yet the fit.
     fittedSnapshot = null;
     animateViewTo(target, undefined, () => { fittedSnapshot = { ...editor.view }; });
     return;
@@ -244,7 +244,7 @@ export function fitTarget() {
     x1 = Math.max(x1, x);
     y1 = Math.max(y1, y);
   };
-  // The ink piece by piece, so the rail may float over an empty corner.
+  // The ink piece by piece, so the rail can float over an empty corner.
   const rects = editor.circuit.inkRects();
   const b = editor.circuit.inkBounds();
   if (b.w > 0 || b.h > 0) {
@@ -283,7 +283,7 @@ export function fitTarget() {
 // Pixels kept between a fitted drawing and the pane's edges, the rail, and windows.
 const FIT_MARGIN = 24;
 
-/** What floats over the canvas and would cover a fitted drawing: the tool
+/** What floats over the canvas and can cover a fitted drawing: the tool
  *  rail and the open floating windows, as rectangles in pane pixels. */
 function paneObstacles(paneRect, floating) {
   const obstacles = [];
@@ -335,14 +335,14 @@ export function fittedView(bounds, rects = []) {
 
 // ----- the painted frame ------------------------------------------------------------
 //
-// While the view pans, the drawing is painted beyond the pane by a margin on
-// every side (PAN_MARGIN of the view), and moving the view only slides what
+// When the view pans, the drawing is painted beyond the pane by a margin on
+// each side (PAN_MARGIN of the view), and moving the view only slides what
 // is painted (a compositor move, nothing painted again) until the view nears
-// the margin's edge: then it is painted again round the view. Every layer of
+// the margin's edge: then it is painted again round the view. Each layer of
 // the drawing (the drawing, its math labels, the commit feedback, the wire
 // sweep: each an svg in the canvas) takes the same frame and the same slide.
 
-/** How far beyond the pane the drawing is painted while it pans, as a part of the view. */
+/** How far beyond the pane the drawing is painted when it pans, as a part of the view. */
 export const PAN_MARGIN = 0.25;
 let paintMargin = 0;
 
@@ -361,7 +361,7 @@ export function paintedFrame(view = editor.view) {
   return { x: view.x - m * view.w, y: view.y - m * view.h, w: view.w * (1 + 2 * m), h: view.h * (1 + 2 * m) };
 }
 
-/** The drawing's layers: every svg in the canvas. */
+/** The drawing's layers: each svg in the canvas. */
 export function drawingLayers() {
   return editor.canvasSvgEl?.parentNode ? [...editor.canvasSvgEl.parentNode.querySelectorAll(':scope > svg')] : [];
 }
@@ -376,7 +376,7 @@ export function placeLayer(layer) {
   layer.style.height = m ? `${(1 + 2 * m) * 100}%` : '';
 }
 
-/** Slide every layer by `dx`, `dy` (CSS pixels), or put them back (null). */
+/** Slide each layer by `dx`, `dy` (CSS pixels), or put them back (null). */
 export function slideLayers(offset) {
   for (const layer of drawingLayers()) {
     layer.style.willChange = offset ? 'transform' : '';

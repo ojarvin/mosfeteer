@@ -44,9 +44,9 @@ const overlap = (a, b) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(
 
 /** Where a window of `size` opening at `at` goes so that it covers none of
  *  the windows already open (`others`, rects): `at` when it is clear, else
- *  beside the window it would cover (left of it, then right of it), else a
+ *  beside the window it can cover (left of it, then right of it), else a
  *  step down and left at a time; with no clear place, the least covered.
- *  Every candidate stays in `pane`. */
+ *  Each candidate stays in `pane`. */
 export function clearOfOthers(pane, size, at, others) {
   const fits = (p) => p.x >= MARGIN && p.y >= MARGIN && p.x + size.w <= pane.w - MARGIN && p.y + size.h <= pane.h - MARGIN;
   const covered = (p) => others.reduce((sum, other) => sum + overlap({ ...p, ...size }, other), 0);
@@ -63,7 +63,7 @@ export function clearOfOthers(pane, size, at, others) {
   return inside.reduce((best, p) => (covered(p) < covered(best) ? p : best), at);
 }
 
-/** A window opens docked when floating it would cover more than this share
+/** A window opens docked when floating it can cover more than this share
  *  of the drawing's width. */
 const DOCK_SHARE = 0.5;
 /** Each cascaded window steps this far down and left of the one before. */
@@ -108,14 +108,14 @@ const DOCK_ICON = '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d=
 /**
  * Make `el` a floating window. `onClose` runs for its ×; `place` gives its
  * default position; `resizable` keeps the size the user drags its corner to.
- * Every window can also dock: its dock button (or a drag against the pane's
+ * Each window can also dock: its dock button (or a drag against the pane's
  * right edge) puts it in the side panel as a section, full width and sharing
  * the column's height; the button again, or dragging its title bar out,
  * floats it where it was. A click on a docked window's title bar folds it
  * to that bar. Where a window is, docked or not, is kept per window in this
  * browser. `toggleKey` (with Shift: 'S' for Shift+S) is the key that opens
  * and closes it, which closes it from inside it too, where the drawing's
- * keys do not reach (not while typing in a field). `help` is the id of the
+ * keys do not reach (not when typing in a field). `help` is the id of the
  * window's guide in Learn (guides.js), or a function giving it (a window
  * whose guide follows its mode): its ? button, before the dock button,
  * opens that guide. Returns { place() }, to call after showing it (it also comes to
@@ -331,9 +331,9 @@ export function floatingWindow(el, { key, onClose, place = PLACE.topRight, resiz
     const press = { x: ev.clientX, y: ev.clientY };
     // Floating, the title bar drags the window; docked, a click folds it and
     // a drag pulls it out, under the pointer, to go on dragging.
-    // A drag moves the window by a transform, at most once a frame, from
-    // geometry read once: moving it by left/top would lay its content out
-    // again on every pointer move. Its place is committed on release.
+    // A drag moves the window by a transform, at most one time a frame, from
+    // geometry read after: moving it by left/top can lay its content out
+    // again on each pointer move. Its place is committed on release.
     const begin = (x, y) => ({
       x, y, left: el.offsetLeft, top: el.offsetTop,
       size: { w: el.offsetWidth, h: el.offsetHeight }, pane: paneSize(), rail: railRect(),
@@ -436,7 +436,7 @@ export function floatingWindow(el, { key, onClose, place = PLACE.topRight, resiz
           let top = north ? start.top + start.h - h : start.top;
           // Within the pane: a corner stops at its edge, and beside the tool
           // rail at the rail (the window is never placed over it: past it,
-          // it would be put back and its other side move instead).
+          // it is put back and its other side move instead).
           if (top < MARGIN) { h -= MARGIN - top; top = MARGIN; }
           const rail = railRect();
           const besideRail = rail && top < rail.y + rail.h + MARGIN && top + h > rail.y - MARGIN;
@@ -449,8 +449,8 @@ export function floatingWindow(el, { key, onClose, place = PLACE.topRight, resiz
           el.style.height = `${h}px`;
           el.style.left = `${left}px`;
           el.style.top = `${top}px`;
-          // Its place too, at once: the window's own resize observer places
-          // it from there, and would put a west or north edge back.
+          // Its place too, immediately: the window's own resize observer places
+          // it from there, and can put a west or north edge back.
           stored = { ...stored, x: left, y: top };
         };
         const end = () => {
@@ -478,8 +478,8 @@ export function floatingWindow(el, { key, onClose, place = PLACE.topRight, resiz
   });
 
   // A smaller pane (a docked side panel, a narrower window) pulls it back in;
-  // its own new size (content, or the corner grip) may push it out too.
-  // A size dragged from the corner is saved once it rests, not every frame.
+  // its own new size (content, or the corner grip) can push it out too.
+  // A size dragged from the corner is saved after it rests, not each frame.
   let saveTimer = 0;
   const observers = typeof ResizeObserver === 'function'
     ? [new ResizeObserver(apply), new ResizeObserver(() => {
@@ -539,12 +539,12 @@ export function floatingWindow(el, { key, onClose, place = PLACE.topRight, resiz
 /**
  * A tool window shown and hidden by its toolbar button: `get()` its window
  * ({ el }, null until `build()` makes it on first show); `onShow()` runs
- * once it is unhidden (to draw it, place it, focus it), `onHide()` before
+ * after it is unhidden (to draw it, place it, focus it), `onHide()` before
  * it is hidden. `buttons` are [id, attribute] pairs (the attribute
  * 'aria-pressed' unless given) that show whether it is open. Hiding it
  * gives the drawing the keys again. Returns { shown, show, hide, toggle }.
  */
-/** A window opened by hand takes the keyboard, as pressing it would: the
+/** A window opened by hand takes the keyboard, as pressing it can: the
  *  window itself, unless what it opened with already has it (a field
  *  ready to type in). */
 export function takeKeyboard(el) {

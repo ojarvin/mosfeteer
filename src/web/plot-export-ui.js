@@ -96,7 +96,7 @@ export function openPlotExport(box) {
       const saved = await saveText(text, suggestedName(box.plot));
       if (saved) logLine(`saved the plot's data as ${saved}`);
     } catch (error) {
-      logLine(`could not save the plot's data: ${error.message}`, 'error');
+      logLine(`cannot save the plot's data: ${error.message}`, 'error');
     }
   });
   copy.addEventListener('click', async () => {
@@ -104,7 +104,7 @@ export function openPlotExport(box) {
       await navigator.clipboard.writeText(csv());
       logLine('copied the plot\'s data as CSV');
     } catch (error) {
-      logLine(`could not copy the plot's data: ${error.message}`, 'error');
+      logLine(`cannot copy the plot's data: ${error.message}`, 'error');
     }
   });
 

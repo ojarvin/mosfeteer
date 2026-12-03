@@ -1,9 +1,9 @@
 /**
  * Learn (?): the one place to learn the editor. Its tabs are the keymap and
  * command reference (searchable, with the guides that match), the guides
- * (src/web/guides.js), the tutorials, every symbol (to look at:
+ * (src/web/guides.js), the tutorials, each symbol (to look at:
  * hovering one names its type and pins), the TeX the labels take, and
- * every tip. Settings holds preferences only.
+ * each tip. Settings holds preferences only.
  */
 
 import { addFindScope } from './find-scope.js';
@@ -116,7 +116,7 @@ export function renderHelpSearch() {
   }
 }
 
-/** Every placeable symbol by category: a tile each, to look at -- no click
+/** Each placeable symbol by category: a tile each, to look at -- no click
  *  action; hovering one tells what it is, the type to search for when
  *  inserting it, and its pins. */
 function renderSymbols() {

@@ -1,6 +1,6 @@
 /**
  * The small-signal port quantities in numbers, for the Bode tab: the same
- * model the equations come from, every parameter a number, only s free.
+ * model the equations come from, each parameter a number, only s free.
  *
  * The MNA matrix of an R, L, C, controlled-source, and opamp model is affine
  * in s, A(s) = A0 + s A1 (a capacitor stamps sC, an inductor sL, a one-pole
@@ -18,7 +18,7 @@ import { EIGEN_ROOT_MATCH, ZERO_ROOT } from './tolerance.js';
 import { cancelCommonRoots } from './bode.js';
 
 
-/** X with (A0 + s A1) X = B at a complex s, every column; null if singular. */
+/** X with (A0 + s A1) X = B at a complex s, each column; null if singular. */
 export function solveAt(A0, A1, B, s) {
   return solveComplex(A0.map((row, i) => row.map((value, j) => cadd(c(value), cmul(s, c(A1[i][j]))))), B);
 }
@@ -84,7 +84,7 @@ function quantityOf(system, { num, den = null, sign = 1 }) {
   const found = [rootsOf(num), rootsOf(den)];
   if (!found[0] || !found[1]) return null;
   const [zeros, poles] = atOrigin(...found);
-  // The gain: the exact value at a frequency clear of every root, divided
+  // The gain: the exact value at a frequency clear of each root, divided
   // by the roots' product there.
   const corners = [...zeros, ...poles].map(cabs).filter((w) => w > 0);
   const probe = c(0, corners.length ? Math.sqrt(Math.min(...corners) * Math.max(...corners)) * 1.37 : 1);

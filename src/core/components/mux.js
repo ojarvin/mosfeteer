@@ -10,10 +10,10 @@ export const MUX_INPUT_NAMES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
 const shapes = new Map();
 
 /**
- * A multiplexer with `inputs` data inputs two cells apart, numbered from 0
+ * A multiplexer with `inputs` data inputs two cells apart. Their numbers start at 0
  * at the top, and one select `s` below (a bus of enough bits past two
  * inputs). The output stays centered; more inputs make the body taller, never
- * wider. Built once per count, so every mux of one count shares one
+ * wider. Built one time per count, so each mux of one count shares one
  * definition.
  */
 export function muxSymbol(inputs = MUX_MIN_INPUTS) {

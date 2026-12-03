@@ -2,7 +2,7 @@
  * Data plots on the drawing: a plot box (`plot.kind` 'data', model.js
  * normalizeDataPlot) built from a text file's columns (csv-data.js), its
  * legend a column of labels beside it as the analysis plots have. The file
- * is read once; the design keeps the traces, never the file. Its axes, its
+ * is read after; the design keeps the traces, never the file. Its axes, its
  * zoom, and its traces are edited here, for the commands and the plot's
  * settings window alike.
  */
@@ -83,7 +83,7 @@ export function columnIndex(table, name) {
   throw new Error(`no column "${text}" (columns: ${table.names.map((n, i) => `${i + 1} ${n}`).join(', ')})`);
 }
 
-/** The least N whose every Nth row of a file of `rows` data rows (or of
+/** The least N whose each Nth row of a file of `rows` data rows (or of
  *  files of these, a list) keeps `traces` traces of each in a plot's
  *  points (model.js MAX_PLOT_POINTS), beside the `kept` points the plot
  *  has already. */
@@ -116,7 +116,7 @@ export function dataPlotFromText(text, { file = '', x, y, xscale, yscale, every 
  * (figures.js) or at `at` (its top-left corner), its traces in their
  * colors as a new plot's are, its legend beside it (its labels TeX in the math font with
  * `math`). Returns `{ box, legend }`; the browser
- * stacks the legend again once it has measured it.
+ * stacks the legend again after it has measured it.
  */
 export function placeDataPlot(circuit, plot, { at = null, math = false } = {}) {
   const figure = { kind: 'plot', source: 'data', key: 'data', id: newFigureId(circuit) };
@@ -140,7 +140,7 @@ export function writePlot(circuit, target, plot, shown, { identity = null } = {}
   let left;
   let top;
   if (target) {
-    // The column is where its curves' entries are (notes may sit apart).
+    // The column is where its curves' entries are (notes can sit apart).
     const entries = circuit.plotLegend(target);
     const named = entries.slice(0, circuit.plotLegendCurves(target).length);
     const frame = target.bbox();
@@ -165,13 +165,13 @@ export function writePlot(circuit, target, plot, shown, { identity = null } = {}
     // A trace hidden in the plot's settings stays hidden through an update
     // (a held one by its key, the others by name).
     const before = target.plot?.traces || [];
-    // A name past its comma is its numbers then, which may have moved since.
+    // A name past its comma is its numbers then, which can have moved because.
     const base = (label) => String(label).split(',\\ ')[0];
     const wasHidden = (trace) => before.some((old) => old.hidden && (old.hold ? old.hold === trace.hold : !trace.hold && base(old.label) === base(trace.label) && !!old.background === !!trace.background));
     if (Array.isArray(plot.traces) && before.some((old) => old.hidden)) plot = { ...plot, traces: plot.traces.map((trace) => (wasHidden(trace) ? { ...trace, hidden: true } : trace)) };
     // Traces added from files, the markers, and the panes stay through an
     // update (a plot drawn with panes of its own, a Bode plot's, keeps the
-    // way it was split since).
+    // way it was split because).
     const { extra, cursors, panes, share } = target.plot || {};
     target.plot = normalizePlot({ ...plot, ...(extra ? { extra } : {}), ...(cursors ? { cursors } : {}), ...(panes && traceIdCount({ ...plot, extra }) === traceIdCount(target.plot) ? { panes, share } : {}) });
     // A plot from before figures is this tool's from now on.
@@ -234,7 +234,7 @@ function restackRows(circuit, box, had) {
  * offset }]`. An entry stands by the row of panes its trace is in
  * (plot-panes.js), a note by the first trace's; a row's entries start as
  * far below the first row's as the row's panes start below that row's.
- * One row: the legend's order, every offset 0.
+ * One row: the legend's order, each offset 0.
  */
 export function plotLegendStack(circuit, box, labels = circuit.plotLegend(box)) {
   const plot = box?.plot;
@@ -383,8 +383,8 @@ const EXTRA_KINDS = new Set([...FIGURE_PLOT_KINDS].filter((kind) => kind !== 'da
 
 /**
  * The traces a plot's editor changes: a data plot's own, or those added to
- * an analysis plot from files (`extra`, drawn over the analysis's), with
- * the index of the first one's legend entry and how many there may be.
+ * an analysis plot from files (`extra`, which are drawn over the analysis's), with
+ * the index of the first one's legend entry and how many there can be.
  */
 function editableTraces(box, circuit) {
   const plot = box?.plot;
@@ -494,7 +494,7 @@ export function movePlotTrace(circuit, box, from, to) {
 /**
  * Show or hide a response plot's own traces (its curves and spectra),
  * `shown[i]` for trace i: a hidden one stays in the plot's data, drawn
- * again once shown, but is not drawn and has no legend entry. The entries
+ * again after shown, but is not drawn and has no legend entry. The entries
  * are written again in the legend's order where its column starts, the
  * traces added from files and the notes stacked after them. Returns
  * whether anything changed.
@@ -568,7 +568,7 @@ export function setPlotCursors(box, cursors) {
   return true;
 }
 
-/** The names of the files a plot's traces came from, each once. */
+/** The names of the files a plot's traces came from, each after. */
 function joinFiles(...names) {
   const files = [...new Set(names.flatMap((name) => String(name || '').split(', ')).filter(Boolean))];
   return files.join(', ').slice(0, 200);

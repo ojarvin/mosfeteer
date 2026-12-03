@@ -162,7 +162,7 @@ function equation(label, expression, approximate = false, options) {
  * clicked sub-expression back to the devices it came from.
  *
  * This is built here, beside the string it mirrors, for the reason AGENTS.md
- * gives about `equivalenceOptions`: a row rendered anywhere else would have to
+ * gives about `equivalenceOptions`: a row rendered anywhere else can have to
  * reproduce this function's label, approximation flag, and equivalence options,
  * and getting any of them wrong fails silently on that row alone.
  */
@@ -201,7 +201,7 @@ function dcResult(label, selected, exact, source, presentation = {}) {
   if (selectedValue === undefined) {
     return {
       ok: false,
-      error: selectedLimit?.kind === 'unknown' ? 'DC limit is unavailable' : 'DC analysis could not be solved',
+      error: selectedLimit?.kind === 'unknown' ? 'DC limit is unavailable' : 'DC analysis cannot be solved',
     };
   }
   const changed = !sameValue(selectedValue, exactValue);
@@ -223,7 +223,7 @@ function rootValue(root) {
 /**
  * The provenance render of one pole or zero. It must mirror the
  * `renderRootEquation` call beside it exactly, options included — a pole row
- * rendered under different options would highlight terms the displayed row
+ * rendered under different options can highlight terms the displayed row
  * does not contain.
  */
 function rootProvenance(kind, index, value, presentation = {}) {
@@ -405,7 +405,7 @@ const ROOT_SEPARATOR = ',\\quad ';
 
 /**
  * One Poles or Zeros row: the roots' own equations shown together. The joined
- * provenance render is kept only when every root has one, so the row's markers
+ * provenance render is kept only when each root has one, so the row's markers
  * can never describe a different string than the one displayed.
  */
 function rootRow(roots) {
@@ -457,7 +457,7 @@ function quotient(pairs, variable) {
 }
 
 /**
- * Split what every term of a noise row shares -- the same load in each
+ * Split what each term of a noise row shares -- the same load in each
  * denominator, the same gain in each numerator -- out in front of the sum.
  * A sum shown under one name (`definitions.js`) is one factor however each
  * term happens to spell it. Returns null when nothing is shared.
@@ -534,7 +534,7 @@ function noiseRow(row, presentation = {}) {
     factored.common = rationalFunction(factored.common.numerator,
       multiply([factored.common.denominator, symbol('f')]), { variable: factored.common.variable });
   }
-  // A lone term after the fractional 1/f prefix would read as one fraction.
+  // A lone term after the fractional 1/f prefix can read as one fraction.
   const joiner = row.kind === 'flicker' ? ' \\cdot ' : ' ';
   const prefix = (common) => {
     if (common === null) return row.prefix;
@@ -661,7 +661,7 @@ function equationEntries(reports, report, presentation = {}) {
   }
   // Each transfer function has its own poles and zeros: a current input or a
   // shorted output terminates the circuit differently. Name whose they are
-  // once there is more than one.
+  // after there is more than one.
   for (const [, key, name] of transfers) {
     const frequency = reports[key]?.frequencyResponse;
     const suffix = transfers.length > 1 ? ` (${name})` : '';
@@ -670,10 +670,10 @@ function equationEntries(reports, report, presentation = {}) {
   }
   // The loop gain where it was broken (loop-gain.js): T, its DC value, an
   // opamp's feedback factor, what the break leaves out; or why the loop
-  // would not break there.
+  // does not break there.
   const loop = report.loop;
   if (loop?.ok) {
-    // Too large for every symbol: at the Bode sketch's relative values.
+    // Too large for each symbol: at the Bode sketch's relative values.
     const at = ` at ${loop.element || loop.at}${loop.numeric ? ' (numeric, at the Bode sketch\'s ratios)' : ''}`;
     if (loop.ac?.equation) add(`AC ${loop.infinite ? 'feedback factor' : 'loop gain'}${at}`, { ok: true, equation: loop.ac.equation }, 'loop');
     if (loop.dc?.equation) add(`DC ${loop.infinite ? 'feedback factor' : 'loop gain'}${at}`, { ok: true, equation: loop.dc.equation }, 'loop');
@@ -696,7 +696,7 @@ function equationEntries(reports, report, presentation = {}) {
     add('Loop gain', { ok: true, equation: `\\text{${String(loop.error).replace(/[{}\\]/g, '')}}` }, 'loop');
   }
   // The poles' coefficients as time constants (time-constants.js), or why
-  // they could not be had.
+  // they cannot be had.
   const constants = report.timeConstants;
   if (constants?.ok) {
     for (const row of constants.rows) add(row.title, { ok: true, equation: row.equation }, 'timeConstants');
@@ -716,7 +716,7 @@ function equationEntries(reports, report, presentation = {}) {
 /**
  * The "where" block: the model's derived symbols (a Miller capacitance,
  * `C_{M1,in}`, as the model figure draws it), then each named sub-expression
- * once, rendered with the other names (never its own), so a definition may
+ * after. It is rendered with the other names (never its own), so a definition can
  * use a smaller one.
  */
 function definitionEntry(presentation, report = {}) {
@@ -769,7 +769,7 @@ function renderedText(adapted) {
 /**
  * Name large or recurring sub-expressions (`definitions.js`). A first pass
  * with placeholder names finds which candidates actually render -- a proven
- * product or parallel form may show different operands than the solved
+ * product or parallel form can show different operands than the solved
  * expression holds -- then the survivors are numbered in reading order.
  */
 function presentationWithDefinitions(report, plain) {

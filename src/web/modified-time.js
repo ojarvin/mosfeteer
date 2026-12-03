@@ -43,7 +43,7 @@ export function formatModifiedTime(then, now = Date.now(), locale = undefined) {
   return `${date} ${clock}`;
 }
 
-/** How soon to read formatModifiedTime(then) again: each second while it
+/** How soon to read formatModifiedTime(then) again: each second when it
  *  counts seconds, then a few times a minute. */
 export function modifiedRefreshMs(then, now = Date.now()) {
   return now - then < 60_000 ? 1_000 : 15_000;

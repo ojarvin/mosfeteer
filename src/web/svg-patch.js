@@ -2,7 +2,7 @@
  * The drawing brought up to date in place: its new markup, parsed, is laid
  * over the mounted drawing and only the subtrees that differ are replaced.
  * A preview that moves one part of a large drawing then restyles and lays
- * out that part, not every element of the drawing again. The equal-subtree
+ * out that part, not each element of the drawing again. The equal-subtree
  * test is the browser's own (`isEqualNode`), so unchanged branches cost a
  * native walk, no script.
  */

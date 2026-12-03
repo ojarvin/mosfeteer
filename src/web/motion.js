@@ -1,6 +1,6 @@
 /**
  * Reduced motion: the system's preference, or the app's own setting
- * (Settings → Reduce motion). While either asks for it the root element
+ * (Settings → Reduce motion). When either asks for it the root element
  * carries `data-reduce-motion`, which the stylesheet's reduced-motion rules
  * key on, and reducedMotion() is what scripted animations ask.
  */
@@ -37,7 +37,7 @@ query?.addEventListener?.('change', syncReducedMotion);
 syncReducedMotion();
 
 /** Mark `el` as arriving for `ms`: the stylesheet staggers its children in
- *  while it is (`.arriving`), so content redrawn later -- by a slider, say --
+ *  when it is (`.arriving`), so content redrawn later -- by a slider, say --
  *  does not play its entrance again. */
 export function arriving(el, ms = 700) {
   if (!el || reducedMotion()) return;

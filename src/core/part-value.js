@@ -1,7 +1,7 @@
 /**
  * A part's value -- a resistance, a capacitance, a source's level -- read
  * with its unit (`valueText`: 8p is 8 pF, 1M is 1 MΩ), and the label that
- * may show it on the drawing. The label is an owned math label
+ * can show it on the drawing. The label is an owned math label
  * (`PART_VALUE_ROLE`), a projection of the value as a transistor's size
  * label is of its size (mos-size.js): `8 pF`, below the name (`beside`) or
  * in its place (`replace`). With neither

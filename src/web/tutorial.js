@@ -323,7 +323,7 @@ const SDM_STEPS = Object.freeze([
   },
 ]);
 
-/** Every tutorial, as Learn lists them. `start` is the drawing it begins
+/** Each tutorial, as Learn lists them. `start` is the drawing it begins
  *  from (none: a blank page); `targets` its marked spots; `roles` what its
  *  steps find in the drawing; `finish(skipped)` the card's last words. */
 export const TUTORIALS = Object.freeze([
@@ -387,7 +387,7 @@ export function tutorialProgress(circuit, skipped = new Set(), { tutorial = TUTO
   };
 }
 
-/** The suggested spots still open for a step: a spot counts as taken once a
+/** The suggested spots still open for a step: a spot counts as taken one time a
  *  part of the same kind stands on it. */
 export function openTutorialTargets(circuit, step, tutorial = TUTORIALS[0]) {
   const targets = tutorial.targets?.[step?.targets] || [];

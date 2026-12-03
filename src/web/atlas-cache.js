@@ -1,7 +1,7 @@
 /**
  * The Atlas view's rendering cache: each design's drawing (SVG and size) and its
- * baked images, kept in IndexedDB so a second visit shows the workspace at
- * once. Entries are keyed by document path and file revision, so an edited
+ * baked images. IndexedDB keeps them, so a second visit shows the workspace at
+ * after. Entries are keyed by document path and file revision, so an edited
  * design is simply a miss. Without IndexedDB (a private window, blocked
  * storage) the cache lives in memory for the session and everything still
  * works, only slower to appear.
@@ -10,7 +10,7 @@
 const DB_NAME = 'mosfeteer-atlas';
 const STORE = 'renderings';
 const VERSION = 1;
-/** Old revisions of every design pile up otherwise; trim past this many. */
+/** Old revisions of each design pile up otherwise; trim past this many. */
 const MAX_ENTRIES = 600;
 
 let opening = null;

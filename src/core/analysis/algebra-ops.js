@@ -3,7 +3,7 @@
  *
  * MNA values are always rational-function nodes. Keeping quotients inside the
  * adapter avoids mixing raw expression nodes with rational nodes during a
- * solve, while rational.js remains responsible for canonicalization.
+ * solve, and rational.js remains responsible for canonicalization.
  */
 
 import {

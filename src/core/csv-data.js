@@ -134,7 +134,7 @@ export function suggestScale(values) {
  * against one): the first numeric column, and with it those named as it
  * is (`time,a,time,b`) or a simulator's x,y pairs' x columns (xyPairs);
  * `x` is the first of them. `y` suggests the other numeric columns, but
- * those that repeat an x column. Every guess can be given in `options`
+ * those that repeat an x column. Each guess can be given in `options`
  * instead.
  */
 export function readTable(text, options = {}) {
@@ -197,11 +197,11 @@ function xyPairs(names) {
   return pairs;
 }
 
-/** Past this many rows a file is offered every Nth row (suggestedEvery). */
+/** Past this many rows a file is offered each Nth row (suggestedEvery). */
 export const SUGGESTED_POINTS = 2000;
 
-/** The N whose every Nth row keeps a file of `rows` data rows near
- *  SUGGESTED_POINTS a trace: 1 (every row) for a file that small. */
+/** The N whose each Nth row keeps a file of `rows` data rows near
+ *  SUGGESTED_POINTS a trace: 1 (each row) for a file that small. */
 export function suggestedEvery(rows, most = SUGGESTED_POINTS) {
   return rows > most ? Math.ceil(rows / most) : 1;
 }
@@ -210,7 +210,7 @@ export function suggestedEvery(rows, most = SUGGESTED_POINTS) {
  *  list, or null for the row number; columnX picks each one's):
  *  `[{ label, points: [[x, y]] }]`, points in file order, the rows missing
  *  either number left out. `every` N reads the data's rows 1, N+1, 2N+1,
- *  ... only (the same rows for every trace); 1 reads them all. */
+ *  ... only (the same rows for each trace); 1 reads them all. */
 export function tableTraces(table, xs, y, { every = 1 } = {}) {
   const step = Number.isInteger(every) && every > 1 ? every : 1;
   return y.slice(0, MAX_DATA_TRACES).map((c) => {

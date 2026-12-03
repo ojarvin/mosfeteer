@@ -110,7 +110,7 @@ function integerSquareRoot(value) {
   return x * x === value ? x : null;
 }
 
-/** Exact square root of a monomial with even exponents (e.g. `4 C_M^2 g_m^2`), or null. */
+/** Exact square root of a monomial with even exponents (for example `4 C_M^2 g_m^2`), or null. */
 function monomialSquareRoot(value) {
   if (value.kind === 'number') {
     const numerator = integerSquareRoot(value.numerator);

@@ -60,7 +60,7 @@ export function rememberBeatObjects() {
   editor.beatKnown = { circuit: editor.circuit, objects, ids };
 }
 
-/** Parts and labels drawn while a beat is shown appear from that beat on.
+/** Parts and labels drawn when a beat is shown appear from that beat on.
  * An object is new when both its id and its instance are: a rename keeps
  * the instance, and a document reload (undo, sync) keeps the ids. */
 export function introduceNewBeatObjects() {
@@ -117,7 +117,7 @@ function frameBeatToSelection(index) {
   const source = copySelectionSource();
   const bounds = hasDrawableSelection(source) ? selectionSubset(editor.circuit, source).inkBounds() : null;
   if (!bounds || bounds.w <= 0 || bounds.h <= 0) {
-    hintLine('BEATS: select what the beat should frame first');
+    hintLine('BEATS: first select what the beat must frame');
     return;
   }
   const before = activeBeatIndex();
@@ -334,7 +334,7 @@ export function toggleSelectionInBeat(target = 'hide') {
   render();
 }
 
-/** The selected switches' groups: each phase once, or a lone switch. */
+/** The selected switches' groups: each phase after, or a lone switch. */
 function selectedSwitchGroups({ onBeat = false } = {}) {
   const groups = [...new Map(selectedComps().filter((c) => switchState(c)).map((c) => [switchGroupKey(c), c])).values()];
   if (!onBeat) return groups;
@@ -389,7 +389,7 @@ export function renderBeatStrip() {
   if (editor.activeBeatId && index === null) editor.activeBeatId = null;
   const ids = visible ? beatSelectionIds() : [];
   // Stepping between beats only moves the pressed chip: rebuilding the chips
-  // under a click would swallow a double-click on the same chip.
+  // under a click can swallow a double-click on the same chip.
   for (const id of [...editor.selectedBeatIds]) if (!editor.circuit.beats.some((beat) => beat.id === id)) editor.selectedBeatIds.delete(id);
   const syncPressed = () => {
     beatListEl.querySelector('.beat-chip-all')?.setAttribute('aria-pressed', String(index === null));
@@ -565,11 +565,11 @@ async function addPhaseBeats() {
 
 /** The timing diagram editor: a grid of slots, one row per phase, beside
  * the drawing. A cursor moves over it: 1, 0 and x set a slot, Space flips
- * one, + repeats the cursor's slot in every row (a state held one slot
- * longer), * the whole sequence, Delete removes it. Every change is the
- * design's timing at once, the whole session one undo entry
+ * one, + repeats the cursor's slot in each row (a state held one slot
+ * longer), * the whole sequence, Delete removes it. Each change is the
+ * design's timing immediately, the whole session one undo entry
  * (core/timing-diagram.js). Annotate diagram draws it on the drawing, as a
- * plot is annotated; once drawn, every change redraws it in place. */
+ * plot is annotated; after drawn, each change redraws it in place. */
 let timingEditor = null;
 // Slots a first signal starts with, in a diagram with no rows yet.
 const EMPTY_SIGNAL_SLOTS = 4;
@@ -666,7 +666,7 @@ function openTimingDialog() {
   const at = (row, slot) => (row.wave.length ? row.wave[Math.min(slot, row.wave.length - 1)] : '0');
   const baseOf = (row) => rows.find((other) => other.key === row.baseKey);
   const shown = (row, slot) => (row.follows ? { 0: '1', 1: '0' }[at(baseOf(row), slot)] : at(row, slot));
-  // Give every row a full-length wave before an edit, so columns line up.
+  // Give each row a full-length wave before an edit, so columns line up.
   const settle = () => {
     const n = length();
     for (const row of rows) if (!row.follows) row.wave = Array.from({ length: n }, (_, i) => at(row, i));
@@ -685,7 +685,7 @@ function openTimingDialog() {
     const n = length();
     return [shown(row, (at + n - 1) % n), shown(row, at % n)];
   };
-  // An analog row's every slot start from its first value set to its last
+  // An analog row's each slot start from its first value set to its last
   // (the end of the last slot too, when that is set) is a point arrows,
   // marks and spans take. Without the lead-in and lead-out, a digital row
   // has no edge at the start or the end.
@@ -716,7 +716,7 @@ function openTimingDialog() {
   const pairsBox = element('div', { class: 'timing-section timing-pairs' });
   const status = element('p', { class: 'timing-dialog-status', role: 'status' });
 
-  // The design's timing as the editor has it: set at every change, and
+  // The design's timing as the editor has it: set at each change, and
   // redrawn when it is on the drawing (Annotate puts it there).
   const timingOptions = () => {
     const bits = {};
@@ -729,7 +729,7 @@ function openTimingDialog() {
     }
     const shifts = Object.fromEntries(rows.map((row) => [row.key, row.shift]));
     const order = rows.map((row) => row.key);
-    // Signals added or removed here since the design's rows were read.
+    // Signals added or removed here after the design's rows were read.
     const known = timingPhases(editor.circuit);
     const add = rows.filter((row) => row.signal && !known.some((phase) => samePhase(phase.key, row.key))).map((row) => row.source);
     const remove = known.filter((phase) => phase.signal && !rows.some((row) => samePhase(row.key, phase.key))).map((phase) => phase.source);
@@ -750,7 +750,7 @@ function openTimingDialog() {
     renderNotes();
     syncAnnotate();
     if (snapshot() === start) return;
-    // One undo entry for the session, unless something else was edited since.
+    // One undo entry for the session, unless something else was edited because.
     if (!state.session || state.session.revision !== editor.modelRevision) recordHistoryEntry(start, true, 'none');
     markModelChanged();
     if (!state.session) noteTip('timing-drawn');
@@ -842,7 +842,7 @@ function openTimingDialog() {
 
   const renderGrid = () => {
     grid.replaceChildren();
-    // Analog values need wider slots; every row's, so the columns line up.
+    // Analog values need wider slots; each row's, so the columns line up.
     grid.classList.toggle('has-analog', rows.some((row) => row.analog));
     const n = length();
     state.cursor.slot = Math.min(state.cursor.slot, n);
@@ -918,7 +918,7 @@ function openTimingDialog() {
   };
 
   // Each bus row's values, a field per letter for what it stands for. The
-  // fields stay in place while the letters do, so typing in one survives a
+  // fields stay in place when the letters do, so typing in one survives a
   // redraw and Tab reaches the next.
   const wordsBox = element('div', { class: 'timing-section timing-words' });
   let wordsShown = null;
@@ -978,7 +978,7 @@ function openTimingDialog() {
   const change = () => { renderGrid(); renderPairs(); redraw(); };
 
   // Arrows, marks and spans: `kind` at the edge under the cursor. A mark
-  // goes on (or comes off) at once; an arrow or a span begins there and
+  // goes on (or comes off) immediately; an arrow or a span begins there and
   // ends at the next edge picked the same way.
   const noteAt = (kind) => {
     const { row: r, slot } = state.cursor;
@@ -1019,7 +1019,7 @@ function openTimingDialog() {
     // A new span asks for its text.
     if (kind === 'span') notesBox.querySelector('.timing-note:last-of-type input')?.focus();
   };
-  // A break in the cursor's slot: through every row, then through each row,
+  // A break in the cursor's slot: through each row, then through each row,
   // then none.
   const breakAt = (slot) => {
     if (slot >= length()) {
@@ -1073,7 +1073,7 @@ function openTimingDialog() {
         remove,
       ]));
     };
-    // An arrow's and a span's text, typed in place.
+    // The text of an arrow or a span. The user types it in place.
     const textField = (note, placeholder, label) => {
       const input = element('input', { type: 'text', value: note.text || '', placeholder, 'aria-label': label, spellcheck: 'false' });
       input.addEventListener('change', () => { note.text = input.value.trim(); redraw(); });
@@ -1087,7 +1087,7 @@ function openTimingDialog() {
     };
     state.notes.arrows.forEach((arrow, index) => item('arrow', index, `${edgeName(arrow.from)} → ${edgeName(arrow.to)}`, [textField(arrow, 'text (optional)', 'Arrow text')]));
     state.notes.marks.forEach((mark, index) => item('mark', index, edgeName(mark)));
-    state.notes.spans.forEach((span, index) => item('span', index, `${edgeName(span.from)} ↔ ${edgeName(span.to)}`, [textField(span, 'text, e.g. $t_{su}$', 'Span text')]));
+    state.notes.spans.forEach((span, index) => item('span', index, `${edgeName(span.from)} ↔ ${edgeName(span.to)}`, [textField(span, 'text, for example $t_{su}$', 'Span text')]));
     state.notes.breaks.forEach((cut, index) => {
       const each = element('button', { type: 'button', text: 'Each row', 'aria-pressed': String(!!cut.rows) });
       each.addEventListener('click', () => {
@@ -1134,7 +1134,7 @@ function openTimingDialog() {
     }
     detach(row);
     settle();
-    // The empty cell after the last slot adds a slot: every other row holds
+    // The empty cell after the last slot adds a slot: each other row holds
     // its last level into it, an analog row leaves it unset.
     if (state.cursor.slot >= length()) for (const r of rows) if (!r.follows) r.wave.push(r.analog ? '' : r.wave.at(-1) ?? '0');
     row.wave[state.cursor.slot] = level;
@@ -1148,7 +1148,7 @@ function openTimingDialog() {
     row.analog = true;
     if (row.wave.every((value) => value === '0')) row.wave = row.wave.map(() => '');
   };
-  // A signal of the diagram's own, not tied to a switch: low throughout to
+  // A signal of the diagram's own, with no switch: low throughout to
   // start with, as long as the other rows.
   const addSignal = (name) => {
     const source = name.trim();
@@ -1212,7 +1212,7 @@ function openTimingDialog() {
     state.cursor.slot = slot + 1;
     change();
   };
-  // Repeat the whole sequence once, every row's wave copied after itself,
+  // Repeat the whole sequence after, each row's wave copied after itself,
   // for a second period to edit afterwards.
   const repeatSequence = () => {
     settle();
@@ -1341,7 +1341,7 @@ function openTimingDialog() {
     change();
   });
   if (!editor.circuit.beats.length) fromBeats.disabled = true;
-  // Annotate draws the diagram; once drawn it follows every change where it
+  // Annotate draws the diagram; after drawn it follows each change where it
   // stands, and Move under drawing puts it where the drawing has room again
   // (after the drawing grew into it, say).
   const annotateButton = button('Annotate', 'Put the timing diagram on the drawing', () => annotate(), { className: 'timing-annotate' });
@@ -1510,7 +1510,7 @@ function openTimingDialog() {
       notesBox,
       status,
       // The diagram on the drawing, then the two ways between the timing
-      // and the beats, each said once.
+      // and the beats, each said after.
       element('div', { class: 'timing-beats' }, [
         element('div', { class: 'timing-beats-actions timing-draw-actions' }, [annotateButton, replace]),
         element('p', { class: 'timing-beats-note', text: 'Each beat closes the switches whose phase is high.' }),
@@ -1528,7 +1528,7 @@ function openTimingDialog() {
       else undo();
       return;
     }
-    // Shift+K closes it again, except while typing a number.
+    // Shift+K closes it again, except when typing a number.
     if (event.key === 'Escape' && cancelPending()) {
       event.preventDefault();
     } else if (event.key === 'Escape' || (event.key === 'K' && !event.ctrlKey && !event.metaKey && !event.altKey && event.target.tagName !== 'INPUT')) {
@@ -1620,7 +1620,7 @@ const viewBoxOf = (svg) => {
 const setViewBox = (svg, box) => svg.setAttribute('viewBox', `${box.x} ${box.y} ${box.w} ${box.h}`);
 
 /** The view `t` (0..1) of the way between two frames: the middle moves
- *  evenly and the size changes by a constant ratio, eased in and out, so a
+ *  evenly and the size changes by a constant ratio, with ease in and out, so a
  *  zoom reads as one camera move. */
 export function presenterFrameAt(from, to, t) {
   const k = easeInOut(t);
@@ -1631,8 +1631,8 @@ export function presenterFrameAt(from, to, t) {
   return { x: cx - w / 2, y: cy - h / 2, w, h };
 }
 
-/** Move the presenter's camera: every drawing on the stage shows the view
- *  going from `from` to `to`; `landed` runs once it is there. */
+/** Move the presenter's camera: each drawing on the stage shows the view
+ *  going from `from` to `to`; `landed` runs after it is there. */
 function movePresenterFrame(svgs, from, to, landed) {
   const start = performance.now();
   const move = ++presenterMove;
@@ -1670,7 +1670,7 @@ function showPresenterFrame(animate = true) {
   // The new frame fades in over the old one, which then goes; unframed beats
   // share the drawing's frame, so only what changed appears to move. Between
   // beats framed differently the camera first moves, showing the old beat,
-  // and the new one fades in once it is there: what it adds appears in the
+  // and the new one fades in after it is there: what it adds appears in the
   // new frame rather than seeming to have been outside the old one.
   const previous = [...presenterStageEl.children];
   const still = !animate || reducedMotion();
@@ -1709,7 +1709,7 @@ function presenterStep(delta) {
   showPresenterFrame();
 }
 
-// ----- sketching while presenting ---------------------------------------------
+// ----- sketching when presenting ---------------------------------------------
 // j shows the sketch over the beat and draws on it as the Sketch tool does
 // (sketch-ui.js): a drag draws, Shift-drag erases, Ctrl/Cmd+Z steps back. A
 // click then draws instead of stepping; the keys still step. Esc, or j
@@ -1837,8 +1837,8 @@ export function installBeatsUi() {
   document.getElementById('btn-phase-beats')?.addEventListener('click', addPhaseBeats);
   document.getElementById('btn-timing-diagram')?.addEventListener('click', toggleTimingDialog);
   document.getElementById('beat-strip-close')?.addEventListener('click', closeBeatStrip);
-  // Escape in the window closes it, as in the other windows -- once it has
-  // let go of beats picked there, and not while a beat's name is typed.
+  // Escape in the window closes it, as in the other windows -- after it has
+  // let go of beats picked there, and not when a beat's name is typed.
   beatStripEl?.addEventListener('keydown', (ev) => {
     if (ev.key !== 'Escape' || ev.defaultPrevented || ['INPUT', 'TEXTAREA', 'SELECT'].includes(ev.target.tagName)) return;
     if (editor.selectedBeatIds.size > 1) return;

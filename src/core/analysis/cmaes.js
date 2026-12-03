@@ -79,7 +79,7 @@ export function symmetricEigen(matrix) {
 /**
  * A CMA-ES run from `mean` with step size `sigma`: `ask()` gives a
  * generation's points, `tell(points, scores)` (lower is better) updates
- * the distribution, `stopReason()` is null while the run is worth going on.
+ * the distribution, `stopReason()` is null when the run is worth going on.
  * `lambda` the population (default 4 + 3 ln n), `random` a uniform
  * generator (seededRandom).
  */

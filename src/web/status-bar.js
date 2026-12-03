@@ -94,7 +94,7 @@ export function contextKeyHints({ tool = null, selection = {}, hover = {}, empty
   const add = (keys, action) => { if (hints.length < 3) hints.push([keys, action]); };
   if (tool === 'move') {
     add('click', 'pick up / drop');
-    add('r', 'rotate while moving');
+    add('r', 'rotate during the move');
     add('Esc', 'exit');
     return hints;
   }
