@@ -11,6 +11,7 @@
 
 import { numberOps, validateMnaOps } from './mna.js';
 import { analysisFailure } from './shared.js';
+import { cancelKnownFactors } from './polynomial-gcd.js';
 
 const DEFAULT_MAX_MATRIX_SIZE = 256;
 const DEFAULT_MAX_WORK = 1_000_000;
@@ -150,6 +151,147 @@ function solveNormalized(a, b, ops, variables, guard) {
   return b;
 }
 
+/** A symbolic entry's denominator, or null when it has none (a polynomial, a number). */
+function denominatorOf(value) {
+  if (value?.kind !== 'rational' || !value.denominator) return null;
+  const d = value.denominator;
+  return d.kind === 'number' && d.numerator === d.denominator ? null : d;
+}
+
+/**
+ * Each row of a symbolic system times what clears its denominators, so each
+ * entry is a polynomial. The solution is the same. The fraction-free
+ * elimination then divides polynomials exactly: on fractions, their
+ * denominators multiply up and never cancel, and a two-pole loop comes out
+ * of degree ten. Numbers are left as they are.
+ */
+function clearedRows(a, b, ops) {
+  const factors = [];
+  if (![...a.flat(), ...b.flat()].some((value) => denominatorOf(value))) return [a, b, factors];
+  for (let row = 0; row < a.length; row++) {
+    let factor = ops.one;
+    // Grow the factor until it clears each entry of the row: their least common multiple in practice.
+    for (const value of [...a[row], ...b[row]]) {
+      if (ops.isZero(value)) continue;
+      const left = denominatorOf(ops.mul(value, factor));
+      if (left) factor = ops.mul(factor, left);
+    }
+    if (factor === ops.one) continue;
+    a[row] = a[row].map((value) => (ops.isZero(value) ? value : ops.mul(value, factor)));
+    b[row] = b[row].map((value) => (ops.isZero(value) ? value : ops.mul(value, factor)));
+    factors.push(...sumsIn(factor));
+  }
+  return [a, b, factors];
+}
+
+/** The sums in a product: the factors that can stay uncanceled. The rational
+ *  form takes out a common monomial itself. */
+function sumsIn(value) {
+  const polynomial = value?.kind === 'rational' ? value.numerator : value;
+  const parts = polynomial?.kind === 'multiply' ? polynomial.factors : [polynomial];
+  return parts.flatMap((part) => (part?.kind === 'add' ? [part] : part?.kind === 'power' && part.base?.kind === 'add' ? Array(part.exponent).fill(part.base) : []));
+}
+
+// The largest symbolic system that Cramer's rule solves, each determinant by
+// cofactors over column subsets: 2^n minors of each size.
+const MINORS_LIMIT = 6;
+
+/** Whether a system is symbolic and small enough to solve by minors. */
+function symbolicMinors(a, b, ops) {
+  if (typeof ops.s !== 'function' || a.length < 2 || a.length > MINORS_LIMIT) return false;
+  return [...a.flat(), ...b.flat()].some((value) => value?.kind && value.kind !== 'number');
+}
+
+/**
+ * The inverse as adj(A) / det(A), without a division until the end. Each
+ * cofactor is a sum of products of the cleared polynomial rows, and each
+ * unknown is a sum of cofactors times its right side, over the one
+ * determinant. A fraction-free elimination divides symbolic entries, and
+ * the algebra keeps such a quotient as a fraction whose common factors do
+ * not cancel. Then each step multiplies the denominators up. Here the
+ * order of each unknown is the order of the network.
+ */
+function solveByMinors(a, b, rowFactors, ops, variables, guard) {
+  const n = a.length;
+  const full = (1 << n) - 1;
+  const step = () => {
+    if (!guard.step()) throw new MinorsLimit(workFailure(guard));
+    const budgetError = budgetFailure(ops, 'determinant');
+    if (budgetError) throw new MinorsLimit(budgetError);
+  };
+  // The minors of the rows other than `skipped`, on each set of n-1 columns.
+  const minorsWithout = (skipped) => {
+    const rows = [...Array(n).keys()].filter((row) => row !== skipped);
+    const minors = new Map([[0, ops.one]]);
+    for (let size = 1; size <= rows.length; size++) {
+      const row = rows[rows.length - size];
+      for (let mask = 1; mask < full; mask++) {
+        if (popCount(mask) !== size) continue;
+        let sum = ops.zero;
+        let sign = 1;
+        for (let j = 0; j < n; j++) {
+          if (!(mask & (1 << j))) continue;
+          step();
+          const minor = minors.get(mask & ~(1 << j));
+          if (!ops.isZero(a[row][j]) && !ops.isZero(minor)) {
+            const term = ops.mul(a[row][j], minor);
+            sum = sign > 0 ? ops.add(sum, term) : ops.sub(sum, term);
+          }
+          sign = -sign;
+        }
+        minors.set(mask, sum);
+      }
+    }
+    return minors;
+  };
+  try {
+    // cofactors[row][column] = (-1)^(row + column) det(A without that row and column).
+    const cofactors = [...Array(n).keys()].map((row) => {
+      const minors = minorsWithout(row);
+      return [...Array(n).keys()].map((column) => {
+        const minor = minors.get(full & ~(1 << column));
+        return (row + column) % 2 ? ops.neg(minor) : minor;
+      });
+    });
+    let det = ops.zero;
+    for (let column = 0; column < n; column++) {
+      step();
+      if (!ops.isZero(a[0][column])) det = ops.add(det, ops.mul(a[0][column], cofactors[0][column]));
+    }
+    if (ops.isZero(det)) return solveBareiss(a, b, ops, variables, guard);
+    const rhsCount = b[0]?.length || 0;
+    const solution = Array.from({ length: n }, () => Array(rhsCount).fill(ops.zero));
+    for (let rhs = 0; rhs < rhsCount; rhs++) {
+      for (let i = 0; i < n; i++) {
+        let sum = ops.zero;
+        for (let row = 0; row < n; row++) {
+          step();
+          if (!ops.isZero(b[row][rhs]) && !ops.isZero(cofactors[row][i])) sum = ops.add(sum, ops.mul(cofactors[row][i], b[row][rhs]));
+        }
+        // Each row factor multiplies det(A) and det(A_i) both: divide it out again.
+        solution[i][rhs] = ops.isZero(sum) ? ops.zero : cancelKnownFactors(ops.div(sum, det), rowFactors);
+      }
+    }
+    return solution;
+  } catch (error) {
+    if (error instanceof MinorsLimit) return error.result;
+    throw error;
+  }
+}
+
+class MinorsLimit extends Error {
+  constructor(result) {
+    super(result.error);
+    this.result = result;
+  }
+}
+
+function popCount(mask) {
+  let count = 0;
+  for (let rest = mask; rest; rest &= rest - 1) count++;
+  return count;
+}
+
 function solveBareiss(a, b, ops, variables, guard) {
   const n = a.length;
   const rhsCount = b[0]?.length || 0;
@@ -243,7 +385,7 @@ export function solveLinearSystem(A, B, options = {}) {
 
   const solved = options.fractionFree === false
     ? solveNormalized(cloneMatrix(A), b, ops, variables, guard)
-    : solveBareiss(cloneMatrix(A), b, ops, variables, guard);
+    : (symbolicMinors(A, b, ops) ? solveByMinors(...clearedRows(cloneMatrix(A), cloneMatrix(b), ops), ops, variables, guard) : solveBareiss(cloneMatrix(A), b, ops, variables, guard));
   if (!Array.isArray(solved)) return solved;
   const values = cloneMatrix(solved);
   const columns = Array.from({ length: values[0]?.length || 0 }, (_, column) => values.map((row) => row[column]));

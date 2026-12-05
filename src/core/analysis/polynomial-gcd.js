@@ -504,3 +504,47 @@ export function cancelCommonPolynomialFactor(value, options = {}) {
     throw error;
   }
 }
+
+/**
+ * Return `value` with each of the `factors` (polynomials) divided out of its
+ * numerator and its denominator, where both divide exactly. A caller that
+ * multiplied both sides by a known factor (a solve that clears the
+ * denominators of its rows) uses this to take that factor out again: the
+ * rational form removes only common monomials. `value` itself on a work limit.
+ */
+export function cancelKnownFactors(value, factors, options = {}) {
+  if (value?.kind !== 'rational' || value.budgetExceeded || value.infinite || !factors.length) return value;
+  const work = { used: 0, limit: options.maxWork || MAX_WORK };
+  try {
+    const numerator = expand(value.numerator, work);
+    const denominator = expand(value.denominator, work);
+    const expanded = factors.map((factor) => expand(factor, work));
+    const vars = symbolsOf(numerator, denominator, ...expanded);
+    const context = makeContext(vars, work);
+    const n = toInteger(numerator, vars);
+    const d = toInteger(denominator, vars);
+    let [top, bottom] = [n.map, d.map];
+    let divided = false;
+    for (const factor of expanded) {
+      const f = toInteger(factor, vars).map;
+      if (f.size < 2) continue;
+      // A factor can divide more than one time: a row factor shared by rows.
+      for (;;) {
+        const q = context.divide(top, f);
+        const r = q && context.divide(bottom, f);
+        if (!q || !r) break;
+        [top, bottom] = [q, r];
+        divided = true;
+      }
+    }
+    if (!divided) return value;
+    return rationalFunction(
+      fromInteger(top, vars, 1n),
+      multiply(fromInteger(bottom, vars, 1n), { kind: 'number', numerator: n.scale, denominator: d.scale }),
+      { variable: value.variable },
+    );
+  } catch (error) {
+    if (error instanceof WorkLimit) return value;
+    throw error;
+  }
+}

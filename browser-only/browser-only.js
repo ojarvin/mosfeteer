@@ -4387,7 +4387,8 @@ function analyzeLoopGain(circuit, pipeline, pipelineOptions, request, mainOps, m
   let exact;
   try {
     // Its own algebra too: the model rebuilt with it, symbols and all.
-    const loopPipelineOptions = { ...pipelineOptions, ops, s: ops.s(), valueOf: (value, primitive) => symbolicValue(value, primitive, rawOptions, ops) };
+    // No noise columns: the loop gain needs only its drive, and each noise source is one more column to solve.
+    const loopPipelineOptions = { ...pipelineOptions, noise: null, ops, s: ops.s(), valueOf: (value, primitive) => symbolicValue(value, primitive, rawOptions, ops) };
     exact = loopGainReport(loopPipelineOptions, ops, options, approximationOptions);
   } catch (error) {
     exact = { ok: false, element, tooLarge: /budget/i.test(error.message), error: `the loop gain at ${where} did not solve: ${error.message}` };
@@ -4407,7 +4408,7 @@ function analyzeLoopGain(circuit, pipeline, pipelineOptions, request, mainOps, m
   // coefficients, its poles, and a sketch with its phase margin.
   try {
     const numericOps = createRationalOps({ variable: mainApproximationOptions.variable || 's', maxOperations: LOOP_GAIN_OPERATIONS });
-    const symbolicOptions = { ...pipelineOptions, ops: numericOps, s: numericOps.s(), valueOf: (value, primitive) => symbolicValue(value, primitive, rawOptions, numericOps) };
+    const symbolicOptions = { ...pipelineOptions, noise: null, ops: numericOps, s: numericOps.s(), valueOf: (value, primitive) => symbolicValue(value, primitive, rawOptions, numericOps) };
     const model = buildExactAnalysisPipeline(solved, { ...symbolicOptions, ...ports, millerApproximation: false, solve: false });
     if (!model.ok) return exact;
     const provenance = symbolProvenance(model.primitives, model.conversion?.primitives, []);
@@ -5179,7 +5180,7 @@ function loopStageDetails(circuit, pipelineOptions, request, approximationOption
   const ops = createRationalOps({ variable: analysisOptions.variable || 's', maxOperations: LOOP_GAIN_OPERATIONS });
   try {
     const model = buildExactAnalysisPipeline(target.circuit, {
-      ...pipelineOptions, ops, s: ops.s(),
+      ...pipelineOptions, noise: null, ops, s: ops.s(),
       valueOf: (value, primitive) => symbolicValue(value, primitive, rawOptions, ops),
       input: target.drive, output: target.ret,
       acGrounds: [...asList(pipelineOptions.acGrounds), ...(pipelineOptions.input ? [pipelineOptions.input] : [])],
@@ -5236,7 +5237,8 @@ function analyzeSmallSignalV2(circuit, options = {}) {
   // A loop gain asked for still gets its own solve when the port quantities
   // fail: the closed loop can be too large where the broken one is not.
   const withLoop = (report) => {
-    if (options.loopGain?.at || (options.loopGain?.element && pipeline.selectedMna)) {
+    // An element loop builds its own model with its own budget: a main model out of budget does not stop it.
+    if (options.loopGain?.at || (options.loopGain?.element && (pipeline.selectedMna || pipeline.stage === 'budget'))) {
       const loopOptions = { ...analysisOptions, parameters: analysisOptions.parameters || {}, rational: { maxOperations: options.maxOperations } };
       report.loop = analyzeLoopGain(circuit, pipeline, pipelineOptions, options.loopGain, ops, responseOptions(loopOptions), loopOptions, options);
     }
@@ -12855,6 +12857,7 @@ __modules["src/core/analysis/polynomial-gcd.js"] = function (__require, __export
 __exports.denseExpressions = denseExpressions;
 __exports.divideCommonSmallRoots = divideCommonSmallRoots;
 __exports.cancelCommonPolynomialFactor = cancelCommonPolynomialFactor;
+__exports.cancelKnownFactors = cancelKnownFactors;
 let add, integer, isZero, multiply, polynomialCoefficients, power, rationalFunction, symbol; __bind(() => { ({ add, integer, isZero, multiply, polynomialCoefficients, power, rationalFunction, symbol } = __require("src/core/analysis/rational.js")); });
 /**
  * Cancel a common polynomial factor from a rational function's numerator and
@@ -13355,6 +13358,50 @@ function cancelCommonPolynomialFactor(value, options = {}) {
     return rationalFunction(
       productOf([...top.free, fromInteger(reducedNumerator, ordered, 1n)]),
       multiply(productOf([...bottom.free, fromInteger(reducedDenominator, ordered, 1n)]), { kind: 'number', numerator: n.scale, denominator: d.scale }),
+      { variable: value.variable },
+    );
+  } catch (error) {
+    if (error instanceof WorkLimit) return value;
+    throw error;
+  }
+}
+
+/**
+ * Return `value` with each of the `factors` (polynomials) divided out of its
+ * numerator and its denominator, where both divide exactly. A caller that
+ * multiplied both sides by a known factor (a solve that clears the
+ * denominators of its rows) uses this to take that factor out again: the
+ * rational form removes only common monomials. `value` itself on a work limit.
+ */
+function cancelKnownFactors(value, factors, options = {}) {
+  if (value?.kind !== 'rational' || value.budgetExceeded || value.infinite || !factors.length) return value;
+  const work = { used: 0, limit: options.maxWork || MAX_WORK };
+  try {
+    const numerator = expand(value.numerator, work);
+    const denominator = expand(value.denominator, work);
+    const expanded = factors.map((factor) => expand(factor, work));
+    const vars = symbolsOf(numerator, denominator, ...expanded);
+    const context = makeContext(vars, work);
+    const n = toInteger(numerator, vars);
+    const d = toInteger(denominator, vars);
+    let [top, bottom] = [n.map, d.map];
+    let divided = false;
+    for (const factor of expanded) {
+      const f = toInteger(factor, vars).map;
+      if (f.size < 2) continue;
+      // A factor can divide more than one time: a row factor shared by rows.
+      for (;;) {
+        const q = context.divide(top, f);
+        const r = q && context.divide(bottom, f);
+        if (!q || !r) break;
+        [top, bottom] = [q, r];
+        divided = true;
+      }
+    }
+    if (!divided) return value;
+    return rationalFunction(
+      fromInteger(top, vars, 1n),
+      multiply(fromInteger(bottom, vars, 1n), { kind: 'number', numerator: n.scale, denominator: d.scale }),
       { variable: value.variable },
     );
   } catch (error) {
@@ -14314,7 +14361,21 @@ function argumentList(values) {
   return values.length === 1 && Array.isArray(values[0]) ? values[0] : values;
 }
 
+// Each node's key, kept: the expressions are frozen, and a key is asked for
+// again and again as terms are compared, sorted, and combined.
+const KEYS = new WeakMap();
+
 function expressionKey(value) {
+  if (typeof value !== 'object' || value === null) return keyOfNode(value);
+  let key = KEYS.get(value);
+  if (key === undefined) {
+    key = keyOfNode(value);
+    KEYS.set(value, key);
+  }
+  return key;
+}
+
+function keyOfNode(value) {
   switch (value.kind) {
     case 'number': return `n:${value.numerator}/${value.denominator}`;
     case 'symbol': return `s:${value.name}`;
@@ -20199,6 +20260,7 @@ __exports.solveLinearSystem = solveLinearSystem;
 __exports.solveMNA = solveMNA;
 let numberOps, validateMnaOps; __bind(() => { ({ numberOps, validateMnaOps } = __require("src/core/analysis/mna.js")); });
 let analysisFailure; __bind(() => { ({ analysisFailure } = __require("src/core/analysis/shared.js")); });
+let cancelKnownFactors; __bind(() => { ({ cancelKnownFactors } = __require("src/core/analysis/polynomial-gcd.js")); });
 /**
  * Exact multi-RHS linear solver for the matrix produced by mna.js.
  *
@@ -20209,6 +20271,7 @@ let analysisFailure; __bind(() => { ({ analysisFailure } = __require("src/core/a
  * algebra supports exact division; set `fractionFree: false` for a plain
  * normalized elimination pass.
  */
+
 
 
 
@@ -20351,6 +20414,147 @@ function solveNormalized(a, b, ops, variables, guard) {
   return b;
 }
 
+/** A symbolic entry's denominator, or null when it has none (a polynomial, a number). */
+function denominatorOf(value) {
+  if (value?.kind !== 'rational' || !value.denominator) return null;
+  const d = value.denominator;
+  return d.kind === 'number' && d.numerator === d.denominator ? null : d;
+}
+
+/**
+ * Each row of a symbolic system times what clears its denominators, so each
+ * entry is a polynomial. The solution is the same. The fraction-free
+ * elimination then divides polynomials exactly: on fractions, their
+ * denominators multiply up and never cancel, and a two-pole loop comes out
+ * of degree ten. Numbers are left as they are.
+ */
+function clearedRows(a, b, ops) {
+  const factors = [];
+  if (![...a.flat(), ...b.flat()].some((value) => denominatorOf(value))) return [a, b, factors];
+  for (let row = 0; row < a.length; row++) {
+    let factor = ops.one;
+    // Grow the factor until it clears each entry of the row: their least common multiple in practice.
+    for (const value of [...a[row], ...b[row]]) {
+      if (ops.isZero(value)) continue;
+      const left = denominatorOf(ops.mul(value, factor));
+      if (left) factor = ops.mul(factor, left);
+    }
+    if (factor === ops.one) continue;
+    a[row] = a[row].map((value) => (ops.isZero(value) ? value : ops.mul(value, factor)));
+    b[row] = b[row].map((value) => (ops.isZero(value) ? value : ops.mul(value, factor)));
+    factors.push(...sumsIn(factor));
+  }
+  return [a, b, factors];
+}
+
+/** The sums in a product: the factors that can stay uncanceled. The rational
+ *  form takes out a common monomial itself. */
+function sumsIn(value) {
+  const polynomial = value?.kind === 'rational' ? value.numerator : value;
+  const parts = polynomial?.kind === 'multiply' ? polynomial.factors : [polynomial];
+  return parts.flatMap((part) => (part?.kind === 'add' ? [part] : part?.kind === 'power' && part.base?.kind === 'add' ? Array(part.exponent).fill(part.base) : []));
+}
+
+// The largest symbolic system that Cramer's rule solves, each determinant by
+// cofactors over column subsets: 2^n minors of each size.
+const MINORS_LIMIT = 6;
+
+/** Whether a system is symbolic and small enough to solve by minors. */
+function symbolicMinors(a, b, ops) {
+  if (typeof ops.s !== 'function' || a.length < 2 || a.length > MINORS_LIMIT) return false;
+  return [...a.flat(), ...b.flat()].some((value) => value?.kind && value.kind !== 'number');
+}
+
+/**
+ * The inverse as adj(A) / det(A), without a division until the end. Each
+ * cofactor is a sum of products of the cleared polynomial rows, and each
+ * unknown is a sum of cofactors times its right side, over the one
+ * determinant. A fraction-free elimination divides symbolic entries, and
+ * the algebra keeps such a quotient as a fraction whose common factors do
+ * not cancel. Then each step multiplies the denominators up. Here the
+ * order of each unknown is the order of the network.
+ */
+function solveByMinors(a, b, rowFactors, ops, variables, guard) {
+  const n = a.length;
+  const full = (1 << n) - 1;
+  const step = () => {
+    if (!guard.step()) throw new MinorsLimit(workFailure(guard));
+    const budgetError = budgetFailure(ops, 'determinant');
+    if (budgetError) throw new MinorsLimit(budgetError);
+  };
+  // The minors of the rows other than `skipped`, on each set of n-1 columns.
+  const minorsWithout = (skipped) => {
+    const rows = [...Array(n).keys()].filter((row) => row !== skipped);
+    const minors = new Map([[0, ops.one]]);
+    for (let size = 1; size <= rows.length; size++) {
+      const row = rows[rows.length - size];
+      for (let mask = 1; mask < full; mask++) {
+        if (popCount(mask) !== size) continue;
+        let sum = ops.zero;
+        let sign = 1;
+        for (let j = 0; j < n; j++) {
+          if (!(mask & (1 << j))) continue;
+          step();
+          const minor = minors.get(mask & ~(1 << j));
+          if (!ops.isZero(a[row][j]) && !ops.isZero(minor)) {
+            const term = ops.mul(a[row][j], minor);
+            sum = sign > 0 ? ops.add(sum, term) : ops.sub(sum, term);
+          }
+          sign = -sign;
+        }
+        minors.set(mask, sum);
+      }
+    }
+    return minors;
+  };
+  try {
+    // cofactors[row][column] = (-1)^(row + column) det(A without that row and column).
+    const cofactors = [...Array(n).keys()].map((row) => {
+      const minors = minorsWithout(row);
+      return [...Array(n).keys()].map((column) => {
+        const minor = minors.get(full & ~(1 << column));
+        return (row + column) % 2 ? ops.neg(minor) : minor;
+      });
+    });
+    let det = ops.zero;
+    for (let column = 0; column < n; column++) {
+      step();
+      if (!ops.isZero(a[0][column])) det = ops.add(det, ops.mul(a[0][column], cofactors[0][column]));
+    }
+    if (ops.isZero(det)) return solveBareiss(a, b, ops, variables, guard);
+    const rhsCount = b[0]?.length || 0;
+    const solution = Array.from({ length: n }, () => Array(rhsCount).fill(ops.zero));
+    for (let rhs = 0; rhs < rhsCount; rhs++) {
+      for (let i = 0; i < n; i++) {
+        let sum = ops.zero;
+        for (let row = 0; row < n; row++) {
+          step();
+          if (!ops.isZero(b[row][rhs]) && !ops.isZero(cofactors[row][i])) sum = ops.add(sum, ops.mul(cofactors[row][i], b[row][rhs]));
+        }
+        // Each row factor multiplies det(A) and det(A_i) both: divide it out again.
+        solution[i][rhs] = ops.isZero(sum) ? ops.zero : cancelKnownFactors(ops.div(sum, det), rowFactors);
+      }
+    }
+    return solution;
+  } catch (error) {
+    if (error instanceof MinorsLimit) return error.result;
+    throw error;
+  }
+}
+
+class MinorsLimit extends Error {
+  constructor(result) {
+    super(result.error);
+    this.result = result;
+  }
+}
+
+function popCount(mask) {
+  let count = 0;
+  for (let rest = mask; rest; rest &= rest - 1) count++;
+  return count;
+}
+
 function solveBareiss(a, b, ops, variables, guard) {
   const n = a.length;
   const rhsCount = b[0]?.length || 0;
@@ -20444,7 +20648,7 @@ function solveLinearSystem(A, B, options = {}) {
 
   const solved = options.fractionFree === false
     ? solveNormalized(cloneMatrix(A), b, ops, variables, guard)
-    : solveBareiss(cloneMatrix(A), b, ops, variables, guard);
+    : (symbolicMinors(A, b, ops) ? solveByMinors(...clearedRows(cloneMatrix(A), cloneMatrix(b), ops), ops, variables, guard) : solveBareiss(cloneMatrix(A), b, ops, variables, guard));
   if (!Array.isArray(solved)) return solved;
   const values = cloneMatrix(solved);
   const columns = Array.from({ length: values[0]?.length || 0 }, (_, column) => values.map((row) => row[column]));
@@ -22391,11 +22595,12 @@ function drivingImpedance(pipeline, index, graph, ops) {
   return solved.ok ? compactRational(solved.columns[0][local], ops) : null;
 }
 
-function shortCircuitTransadmittance(pipeline, index, previous, graph, ops) {
+/** The block of the node of unknown `index`, and the current that the nodes
+ *  outside it drive into a row, per volt at unknown `previous`. */
+function stageBlock(pipeline, index, previous, graph, ops) {
   const forward = reachable(graph.edges, index);
   const backward = reachable(graph.reverse, index);
   const block = [...forward].filter((node) => backward.has(node));
-  const internal = block.filter((node) => node !== index);
   const upstream = pipeline.solution.columns[0][previous];
   const rhs = (row) => pipeline.system.A[row].reduce((sum, coefficient, column) => {
     if (block.includes(column) || ops.isZero(coefficient)) return sum;
@@ -22404,6 +22609,29 @@ function shortCircuitTransadmittance(pipeline, index, previous, graph, ops) {
     const normalized = column === previous ? ops.one : compactRational(ops.div(voltage, upstream), ops);
     return ops.sub(sum, ops.mul(coefficient, normalized));
   }, ops.zero);
+  return { block, rhs };
+}
+
+/**
+ * The stage's gain from one solve of its block, driven from the stage
+ * before. g_m times Z gives the same value, but the inner determinant of a
+ * coupled block is in the denominator of g_m and in the numerator of Z, and
+ * the product keeps both: it shows too many poles and zeros.
+ */
+function blockGain(pipeline, index, previous, graph, ops) {
+  const { block, rhs } = stageBlock(pipeline, index, previous, graph, ops);
+  const system = {
+    A: block.map((row) => block.map((column) => pipeline.system.A[row][column])),
+    B: block.map((row) => [rhs(row)]),
+    unknowns: block.map((row) => pipeline.system.unknowns[row]),
+  };
+  const solved = solveMNA(system, { ops });
+  return solved.ok ? compactRational(solved.columns[0][block.indexOf(index)], ops) : null;
+}
+
+function shortCircuitTransadmittance(pipeline, index, previous, graph, ops) {
+  const { block, rhs } = stageBlock(pipeline, index, previous, graph, ops);
+  const internal = block.filter((node) => node !== index);
   const system = {
     A: internal.map((row) => internal.map((column) => pipeline.system.A[row][column])),
     B: internal.map((row) => [rhs(row)]),
@@ -22538,12 +22766,13 @@ function buildTopologyIdentities(pipeline, options = {}) {
       if (!impedance || ops.isZero(impedance) || impedance.kind === 'infinity') return empty;
       const transadmittance = shortCircuitTransadmittance(pipeline, index, previous, graph, ops);
       if (!transadmittance) return empty;
-      const gain = ops.mul(transadmittance, impedance);
+      const product = ops.mul(transadmittance, impedance);
+      const gain = blockGain(pipeline, index, previous, graph, ops) || product;
       // g_m times what it drives reads as a textbook stage; a passive one
       // (a series input resistor, 1/R_1 times R_1/(1 + s C R_1)) reads
       // better as its gain.
       const active = namesAny(transadmittance, transconductances);
-      if (active) identities.push({ kind: 'product', equivalent: gain, operands: [transadmittance, impedance] });
+      if (active) identities.push({ kind: 'product', equivalent: product, operands: [transadmittance, impedance] });
       gains.push(gain);
       // The node voltages of the stage's coupled block: one, or several coupled
       // through a branch between them (C_M between V_O1 and V_OUT).
@@ -22664,6 +22893,14 @@ function stageDetails(pipeline, topology, options) {
         impedance = load.selected;
       }
       impedance = compactRational(impedance, ops);
+      // A coupled block's gain from its exact gain: g_m and Z approximated
+      // apart no longer share the inner determinant exactly, and it does not cancel.
+      let gain;
+      if ((stage.blockNodes || []).length > 1 && stage.gain) {
+        const whole = approximate(stage.gain);
+        assumptions.push(...whole.assumptions);
+        gain = whole.selected;
+      } else gain = compactRational(ops.mul(gm.selected, impedance), ops);
       return {
         from: stage.from,
         to: stage.to,
@@ -22672,7 +22909,7 @@ function stageDetails(pipeline, topology, options) {
         transadmittance: gm.selected,
         impedance,
         branches,
-        gain: compactRational(ops.mul(gm.selected, impedance), ops),
+        gain,
         assumptions: [...new Set(assumptions)],
       };
     });

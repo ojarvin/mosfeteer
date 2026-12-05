@@ -133,7 +133,7 @@ test('without the Miller split, a stage coupled through C_M shows the poles and 
   // No pole is placed at one node of the coupled block alone.
   assert.equal(titles.some((title) => title === 'Poles at VOUT, in the loop'), false);
   // The one zero: the current through R_M and C_M against g_m5.
-  assert.equal(gui.equationEntries.find((entry) => entry.title === zeros).result.equation, 'z_{0} = -\\frac{g_{m5}}{C_{M} \\, \\left(g_{m5} \\, R_{M} - 1\\right)}');
+  assert.equal(gui.equationEntries.find((entry) => entry.title === zeros).result.equation, 'z_{0} = \\frac{g_{m5}}{C_{M} \\, \\left(-g_{m5} \\, R_{M} + 1\\right)}');
 });
 
 test('a node named with a bare _ keeps it as a character in its impedance symbol', () => {
@@ -155,4 +155,30 @@ test('a transfer function of two poles reads N(s)/D(s), its numerator and denomi
   // Highest power first, each coefficient in parentheses when it is a sum.
   assert.match(rows['Denominator of A_v'], /^D_\{A_v\}\(s\) = (.*\\left\()?s\^\{2\} \\, .* \+ s \\, .* \+ /);
   assert.match(rows['Numerator of A_v'], /^N_\{A_v\}\(s\) = .*s \\, C_\{M\}/);
+});
+
+/** A stage over three coupled nodes, as a class-AB output: M2 drives V_A, R_AB floats from V_A to
+ *  V_B, M3 and M4 from V_A and V_B drive VOUT, C_C1 and C_C2 from V_A and V_B to VOUT. */
+function coupledOutput() {
+  const circuit = new Circuit();
+  for (const line of [
+    'add nmos M1 --at 0 0', 'add resistor R1 --at 0 -200 --rot 90',
+    'add nmos M2 --at 400 0', 'add resistor RAB --at 600 -320', 'add resistor RA --at 400 -200 --rot 90', 'add resistor RB --at 800 -200 --rot 90',
+    'add nmos M3 --at 1200 0', 'add nmos M4 --at 1200 400', 'add resistor R3 --at 1400 -200 --rot 90', 'add capacitor CL --at 1600 160 --rot 90',
+    'add capacitor CC1 --at 900 -480', 'add capacitor CC2 --at 900 -640',
+    'add supply VDD --at 600 -800', 'add ground GND --at 600 800', 'add input VIN --at -280 0', 'add output VOUT --at 1800 -80',
+    'connect VIN.p M1.g', 'connect M1.d R1.b M2.g --name V_{X}', 'connect M2.d RA.b RAB.a M3.g CC1.a --name V_{A}', 'connect RAB.b RB.b M4.g CC2.a --name V_{B}',
+    'connect M3.d M4.d R3.b CC1.b CC2.b CL.a VOUT.p', 'connect M1.s M2.s M3.s M4.s CL.b GND.gnd', 'connect R1.a RA.a RB.a R3.a VDD.p',
+  ]) runCommand(circuit, line);
+  return circuit;
+}
+
+test('a stage over three coupled nodes has the poles and zeros of its block: three capacitors, three poles', () => {
+  const report = analyzeSmallSignalV2(coupledOutput(), { input: 'VIN', output: 'VOUT', ignoreBodyEffect: true, millerApproximation: false });
+  assert.equal(report.ok, true, report.error || '');
+  const rows = Object.fromEntries(adaptCombinedReport(report).equationEntries.map((entry) => [entry.title, entry.result.equation]));
+  const roots = (title) => [...new Set(rows[title].match(/[pz]_\{\d\}/g))];
+  // Two feedforward paths through C_C1 and C_C2: two zeros, not the four of g_m Z multiplied out.
+  assert.deepEqual(roots('Zeros of stage 2, at V_{A}, V_{B} and VOUT'), ['z_{0}', 'z_{1}']);
+  assert.deepEqual(roots('Poles of stage 2, at V_{A}, V_{B} and VOUT'), ['p_{0}', 'p_{1}', 'p_{2}']);
 });

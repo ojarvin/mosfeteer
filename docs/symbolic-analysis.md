@@ -218,7 +218,16 @@ tab shows the read-only model, including each controlled current and its actual
 control-voltage difference.
 
 The symbolic solver partitions unilateral stages and recursively combines
-independent branches at internal junctions before solving. Presentation keeps
+independent branches at internal junctions before solving. A symbolic block
+of two to six unknowns (`MINORS_LIMIT`, `solve.js`) is solved as
+adj(A) b / det(A): each row is first multiplied by what clears its
+denominators, the cofactors are sums of products, and the row factors are
+divided out again (`cancelKnownFactors`, `polynomial-gcd.js`). The algebra
+keeps a quotient of symbolic entries as a fraction whose common factors do
+not cancel, so a fraction-free elimination multiplies the pivots up: a class-AB
+output of three coupled nodes came out of degree 10 over 11. Solved by
+minors, each unknown is of the order of the network. A larger block keeps
+the fraction-free elimination. Presentation keeps
 each stage's effective transconductance and parallel loaded output impedance,
 and combines stages as a product. Feedback remains coupled. See
 [Topological small-signal analysis](topological-small-signal.md) for the rules,
@@ -338,7 +347,10 @@ group, two stages or more (`stageDetails`, `stageEntries` in
   differential pair's tail) has one coupled block: its impedance is the
   block's driving-point impedance, never the node's own branches, and its
   poles and zeros are those of the whole stage gain, titled "Poles of
-  stage k, at V_{O1} and V_{OUT}".
+  stage k, at V_{O1} and V_{OUT}". The stage gain is one solve of the block
+  driven from the stage before (`blockGain`, topology.js): the product
+  G_m Z has the block's inner determinant in both of its parts, and the
+  product keeps it.
 - With the Miller split, each shunt has the zero of its bridge Z_f, a zero
   of no real node: it is left out. The stage the bridge spans gets the
   bridge's own zero instead, where the current through the bridge cancels

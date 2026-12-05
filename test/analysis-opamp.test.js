@@ -81,7 +81,7 @@ test('a fully differential opamp holds its outputs\' common mode; a Gm cell is a
       ['VOUT', 'U1.op', 'R3.b', 'VOUT.p'], ['OM', 'U1.om', 'R4.b'], ['VSS', 'R2.a', 'GND.gnd']],
   );
   // -R3 (R2 + R4) / (2 R1 R2 + R1 R4 + R2 R3), by hand.
-  assert.equal(analyze(differential).transfer.equations[0], 'A_v(0) = -\\frac{2 \\, R_{3} \\, \\left(R_{2} + R_{4}\\right)}{2 \\, R_{1} \\, R_{4} + 2 \\, R_{2} \\, R_{3} + 4 \\, R_{1} \\, R_{2}}');
+  assert.equal(analyze(differential).transfer.equations[0], 'A_v(0) = -\\frac{2 \\, R_{3} \\, \\left(R_{2} + R_{4}\\right)}{2 \\, R_{1} \\, \\left(R_{2} + R_{4}\\right) + 2 \\, R_{2} \\, \\left(R_{1} + R_{3}\\right)}');
   const gmC = build(
     [['input', 'VIN'], ['output', 'VOUT'], ['gm', 'G1'], ['capacitor', 'C1'], ['ground', 'GND']],
     [['VIN', 'VIN.p', 'G1.ip'], ['VOUT', 'G1.op', 'C1.a', 'VOUT.p'], ['VSS', 'G1.im', 'G1.om', 'C1.b', 'GND.gnd']],

@@ -235,14 +235,21 @@ test('kT/C noise of matched differential halves: each half samples twice, every 
   assert.equal(noiseAt(result.noise.total.input, { C_S: 2 }), 2);
 });
 
-test('kT/C noise past reading in symbols is refused quickly, and the calculator still gives its numbers', () => {
+test('kT/C noise of unmatched halves reads in symbols, as the calculator gives it in numbers', () => {
   const circuit = differentialIntegrator();
   const started = Date.now();
   const result = analyzeSwitchedCap(circuit, { input: 'VINP', output: 'VOUTP', readout: 0, noise: true });
   assert.equal(result.ok, true, result.error);
-  assert.equal(result.noise.ok, false);
-  assert.match(result.noise.error, /too large to show in symbols/);
-  assert.ok(Date.now() - started < 10_000, 'refused, not ground through');
+  assert.equal(result.noise.ok, true, result.noise.error);
+  assert.ok(Date.now() - started < 5_000);
+  // The same total at numbers as the numeric solve gives, at two values of z.
+  const numbers = { CSP: 2, CSM: 3, CFP: 5, CFM: 7 };
+  const numeric = analyzeSwitchedCap(circuit, { input: 'VINP', output: 'VOUTP', readout: 0, noise: true, numbers });
+  for (const z of [2, 3]) assert.ok(Math.abs(noiseAt(result.noise.total.input, numbers, z) - noiseAt(numeric.noise.total.input, {}, z)) < 1e-12);
+  // Past its budget it is refused, and the calculator still gives its numbers.
+  const refused = analyzeSwitchedCap(circuit, { input: 'VINP', output: 'VOUTP', readout: 0, noise: true, noiseMaxOperations: 1000 });
+  assert.equal(refused.noise.ok, false);
+  assert.match(refused.noise.error, /too large to show in symbols/);
   const values = Object.fromEntries(result.symbols.map((name) => [name, 1e-12]));
   const figures = switchedCapNoiseFigures(circuit, { input: 'VINP', output: 'VOUTP', readout: 0, values, celsius: 27, fs: 1e6 });
   assert.equal(figures.ok, true, figures.error);

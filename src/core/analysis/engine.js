@@ -450,7 +450,8 @@ function analyzeLoopGain(circuit, pipeline, pipelineOptions, request, mainOps, m
   let exact;
   try {
     // Its own algebra too: the model rebuilt with it, symbols and all.
-    const loopPipelineOptions = { ...pipelineOptions, ops, s: ops.s(), valueOf: (value, primitive) => symbolicValue(value, primitive, rawOptions, ops) };
+    // No noise columns: the loop gain needs only its drive, and each noise source is one more column to solve.
+    const loopPipelineOptions = { ...pipelineOptions, noise: null, ops, s: ops.s(), valueOf: (value, primitive) => symbolicValue(value, primitive, rawOptions, ops) };
     exact = loopGainReport(loopPipelineOptions, ops, options, approximationOptions);
   } catch (error) {
     exact = { ok: false, element, tooLarge: /budget/i.test(error.message), error: `the loop gain at ${where} did not solve: ${error.message}` };
@@ -470,7 +471,7 @@ function analyzeLoopGain(circuit, pipeline, pipelineOptions, request, mainOps, m
   // coefficients, its poles, and a sketch with its phase margin.
   try {
     const numericOps = createRationalOps({ variable: mainApproximationOptions.variable || 's', maxOperations: LOOP_GAIN_OPERATIONS });
-    const symbolicOptions = { ...pipelineOptions, ops: numericOps, s: numericOps.s(), valueOf: (value, primitive) => symbolicValue(value, primitive, rawOptions, numericOps) };
+    const symbolicOptions = { ...pipelineOptions, noise: null, ops: numericOps, s: numericOps.s(), valueOf: (value, primitive) => symbolicValue(value, primitive, rawOptions, numericOps) };
     const model = buildExactAnalysisPipeline(solved, { ...symbolicOptions, ...ports, millerApproximation: false, solve: false });
     if (!model.ok) return exact;
     const provenance = symbolProvenance(model.primitives, model.conversion?.primitives, []);
@@ -1242,7 +1243,7 @@ function loopStageDetails(circuit, pipelineOptions, request, approximationOption
   const ops = createRationalOps({ variable: analysisOptions.variable || 's', maxOperations: LOOP_GAIN_OPERATIONS });
   try {
     const model = buildExactAnalysisPipeline(target.circuit, {
-      ...pipelineOptions, ops, s: ops.s(),
+      ...pipelineOptions, noise: null, ops, s: ops.s(),
       valueOf: (value, primitive) => symbolicValue(value, primitive, rawOptions, ops),
       input: target.drive, output: target.ret,
       acGrounds: [...asList(pipelineOptions.acGrounds), ...(pipelineOptions.input ? [pipelineOptions.input] : [])],
@@ -1299,7 +1300,8 @@ export function analyzeSmallSignalV2(circuit, options = {}) {
   // A loop gain asked for still gets its own solve when the port quantities
   // fail: the closed loop can be too large where the broken one is not.
   const withLoop = (report) => {
-    if (options.loopGain?.at || (options.loopGain?.element && pipeline.selectedMna)) {
+    // An element loop builds its own model with its own budget: a main model out of budget does not stop it.
+    if (options.loopGain?.at || (options.loopGain?.element && (pipeline.selectedMna || pipeline.stage === 'budget'))) {
       const loopOptions = { ...analysisOptions, parameters: analysisOptions.parameters || {}, rational: { maxOperations: options.maxOperations } };
       report.loop = analyzeLoopGain(circuit, pipeline, pipelineOptions, options.loopGain, ops, responseOptions(loopOptions), loopOptions, options);
     }

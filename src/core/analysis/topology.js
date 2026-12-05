@@ -68,11 +68,12 @@ function drivingImpedance(pipeline, index, graph, ops) {
   return solved.ok ? compactRational(solved.columns[0][local], ops) : null;
 }
 
-function shortCircuitTransadmittance(pipeline, index, previous, graph, ops) {
+/** The block of the node of unknown `index`, and the current that the nodes
+ *  outside it drive into a row, per volt at unknown `previous`. */
+function stageBlock(pipeline, index, previous, graph, ops) {
   const forward = reachable(graph.edges, index);
   const backward = reachable(graph.reverse, index);
   const block = [...forward].filter((node) => backward.has(node));
-  const internal = block.filter((node) => node !== index);
   const upstream = pipeline.solution.columns[0][previous];
   const rhs = (row) => pipeline.system.A[row].reduce((sum, coefficient, column) => {
     if (block.includes(column) || ops.isZero(coefficient)) return sum;
@@ -81,6 +82,29 @@ function shortCircuitTransadmittance(pipeline, index, previous, graph, ops) {
     const normalized = column === previous ? ops.one : compactRational(ops.div(voltage, upstream), ops);
     return ops.sub(sum, ops.mul(coefficient, normalized));
   }, ops.zero);
+  return { block, rhs };
+}
+
+/**
+ * The stage's gain from one solve of its block, driven from the stage
+ * before. g_m times Z gives the same value, but the inner determinant of a
+ * coupled block is in the denominator of g_m and in the numerator of Z, and
+ * the product keeps both: it shows too many poles and zeros.
+ */
+function blockGain(pipeline, index, previous, graph, ops) {
+  const { block, rhs } = stageBlock(pipeline, index, previous, graph, ops);
+  const system = {
+    A: block.map((row) => block.map((column) => pipeline.system.A[row][column])),
+    B: block.map((row) => [rhs(row)]),
+    unknowns: block.map((row) => pipeline.system.unknowns[row]),
+  };
+  const solved = solveMNA(system, { ops });
+  return solved.ok ? compactRational(solved.columns[0][block.indexOf(index)], ops) : null;
+}
+
+function shortCircuitTransadmittance(pipeline, index, previous, graph, ops) {
+  const { block, rhs } = stageBlock(pipeline, index, previous, graph, ops);
+  const internal = block.filter((node) => node !== index);
   const system = {
     A: internal.map((row) => internal.map((column) => pipeline.system.A[row][column])),
     B: internal.map((row) => [rhs(row)]),
@@ -215,12 +239,13 @@ export function buildTopologyIdentities(pipeline, options = {}) {
       if (!impedance || ops.isZero(impedance) || impedance.kind === 'infinity') return empty;
       const transadmittance = shortCircuitTransadmittance(pipeline, index, previous, graph, ops);
       if (!transadmittance) return empty;
-      const gain = ops.mul(transadmittance, impedance);
+      const product = ops.mul(transadmittance, impedance);
+      const gain = blockGain(pipeline, index, previous, graph, ops) || product;
       // g_m times what it drives reads as a textbook stage; a passive one
       // (a series input resistor, 1/R_1 times R_1/(1 + s C R_1)) reads
       // better as its gain.
       const active = namesAny(transadmittance, transconductances);
-      if (active) identities.push({ kind: 'product', equivalent: gain, operands: [transadmittance, impedance] });
+      if (active) identities.push({ kind: 'product', equivalent: product, operands: [transadmittance, impedance] });
       gains.push(gain);
       // The node voltages of the stage's coupled block: one, or several coupled
       // through a branch between them (C_M between V_O1 and V_OUT).
@@ -341,6 +366,14 @@ export function stageDetails(pipeline, topology, options) {
         impedance = load.selected;
       }
       impedance = compactRational(impedance, ops);
+      // A coupled block's gain from its exact gain: g_m and Z approximated
+      // apart no longer share the inner determinant exactly, and it does not cancel.
+      let gain;
+      if ((stage.blockNodes || []).length > 1 && stage.gain) {
+        const whole = approximate(stage.gain);
+        assumptions.push(...whole.assumptions);
+        gain = whole.selected;
+      } else gain = compactRational(ops.mul(gm.selected, impedance), ops);
       return {
         from: stage.from,
         to: stage.to,
@@ -349,7 +382,7 @@ export function stageDetails(pipeline, topology, options) {
         transadmittance: gm.selected,
         impedance,
         branches,
-        gain: compactRational(ops.mul(gm.selected, impedance), ops),
+        gain,
         assumptions: [...new Set(assumptions)],
       };
     });

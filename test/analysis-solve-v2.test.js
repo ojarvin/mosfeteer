@@ -131,3 +131,22 @@ test('returns one structured diagnostic when the shared algebra budget is exhaus
   assert.equal(result.code, 'operation-budget');
   assert.equal(result.budget.limit, 0);
 });
+
+test('a symbolic system solves to the order of the network: each unknown over the one determinant', async () => {
+  const { analyzeResponse } = await import('../src/core/analysis/response.js');
+  const exact = createRationalOps({ variable: 's', maxOperations: 200000 });
+  const s = exact.s();
+  const g = (name) => exact.div(exact.one, exact.symbol(name));
+  const node = (k) => exact.add(exact.add(g(`R${k}`), g(`R${k + 1}`)), exact.mul(s, exact.symbol(`C${k}`)));
+  // A three-section RC ladder driven by a current into the first node, the last R to ground.
+  const A = [
+    [node(1), exact.neg(g('R2')), exact.zero],
+    [exact.neg(g('R2')), node(2), exact.neg(g('R3'))],
+    [exact.zero, exact.neg(g('R3')), exact.add(g('R3'), exact.mul(s, exact.symbol('C3')))],
+  ];
+  const solved = solveLinearSystem(A, [[exact.one], [exact.zero], [exact.zero]], { ops: exact });
+  assert.equal(solved.ok, true, solved.error);
+  // Three capacitors: three poles at each node, no more.
+  for (const value of solved.columns[0]) assert.equal(analyzeResponse(value).denominatorDegree, 3);
+  assert.equal(analyzeResponse(solved.columns[0][2]).numeratorDegree, 0);
+});

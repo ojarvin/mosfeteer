@@ -61,7 +61,21 @@ function argumentList(values) {
   return values.length === 1 && Array.isArray(values[0]) ? values[0] : values;
 }
 
+// Each node's key, kept: the expressions are frozen, and a key is asked for
+// again and again as terms are compared, sorted, and combined.
+const KEYS = new WeakMap();
+
 function expressionKey(value) {
+  if (typeof value !== 'object' || value === null) return keyOfNode(value);
+  let key = KEYS.get(value);
+  if (key === undefined) {
+    key = keyOfNode(value);
+    KEYS.set(value, key);
+  }
+  return key;
+}
+
+function keyOfNode(value) {
   switch (value.kind) {
     case 'number': return `n:${value.numerator}/${value.denominator}`;
     case 'symbol': return `s:${value.name}`;
