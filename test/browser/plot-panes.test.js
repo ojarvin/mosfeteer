@@ -40,15 +40,16 @@ describe('plot panes', { skip: browserSkip() }, () => {
     await h.open('panes');
     await h.evaluate(`${h.module('editor-state.js')}.then((s) => ${h.module('data-plot-ui.js')}.then((m) => m.openPlotSettings([...s.editor.circuit.labels.values()].find((l) => l.plot))))`);
     await h.until(`!!document.querySelector('.plot-settings-window .plot-view svg path')`);
-    const at = (selector) => h.evaluate(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; })()`);
+    // The settings scroll: with larger fonts the grip and the plot do not both show.
+    // Each one is scrolled into view before the pointer goes to it.
+    const at = (selector) => h.evaluate(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); e.scrollIntoView({ block: 'nearest' }); const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; })()`);
     const grip = await at('.plot-settings-window .data-plot-traces .data-plot-trace:nth-child(2) .data-plot-trace-grip');
-    const pane = await at('.plot-settings-window .plot-pane-grid .plot-view');
     // Drag the second trace's handle to the bottom edge of the plot.
     await h.mouse('mousePressed', grip.x + grip.w / 2, grip.y + grip.h / 2);
+    const pane = await at('.plot-settings-window .plot-pane-grid .plot-view');
     await h.mouse('mouseMoved', pane.x + pane.w / 2, pane.y + pane.h / 2, { buttons: 1 });
     await h.mouse('mouseMoved', pane.x + pane.w / 2, pane.y + pane.h - 8, { buttons: 1 });
-    // Chromium hands a move to the page at its next frame: wait for the shade.
-    await h.until(`document.querySelector('.plot-pane-drop:not([hidden])')?.dataset.side === 'below'`);
+    assert.equal(await h.evaluate(`document.querySelector('.plot-pane-drop:not([hidden])')?.dataset.side`), 'below');
     await h.mouse('mouseReleased', pane.x + pane.w / 2, pane.y + pane.h - 8);
     await h.until(`document.querySelectorAll('.plot-settings-window .plot-pane-grid .plot-view').length === 2`);
     assert.equal(await h.evaluate(`document.querySelector('.plot-pane-drop').hidden`), true);
@@ -191,7 +192,7 @@ describe('plot panes', { skip: browserSkip() }, () => {
     const first = await at('.plot-settings-window .plot-pane-grid .plot-view', 0);
     await h.mouse('mousePressed', number.x, number.y);
     await h.mouse('mouseMoved', first.x, first.y, { buttons: 1 });
-    await h.until(`!document.querySelector('.plot-settings-window .plot-pane-drop').hidden`);
+    assert.equal(await h.evaluate(`!document.querySelector('.plot-settings-window .plot-pane-drop').hidden`), true);
     await h.mouse('mouseReleased', first.x, first.y);
     await h.until(`document.querySelector('.plot-settings-window [data-axis-label="y"][data-pane="0"]').value === 'Out (V)'`);
     assert.deepEqual(await h.evaluate(`[...document.querySelectorAll('.plot-settings-window .data-plot-trace-pane')].map((b) => b.textContent)`), ['2', '1']);
