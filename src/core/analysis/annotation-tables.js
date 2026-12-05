@@ -104,10 +104,8 @@ export function smallSignalTable(report, { excluded = new Set() } = {}) {
     else rows.push(`${text(entry.title)} & ${equationForLabel(entry.equation)}`);
   }
   const assumptions = annotationAssumptions(report);
-  if (assumptions.length) {
-    rows.push('\\hline');
-    assumptions.forEach((line, index) => rows.push(`${index ? '' : text('Assumptions')} & ${line}`));
-  }
+  // The assumptions on one line, separated by commas.
+  if (assumptions.length) rows.push('\\hline', `${text('Assumptions')} & ${assumptions.join(',\\; ')}`);
   // What the equations were taken under: the AC grounds, the loop's break.
   const conditions = annotationConditions(report);
   if (conditions.length) {

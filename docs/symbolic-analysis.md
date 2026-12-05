@@ -300,6 +300,17 @@ The report order is:
 8. definitions of named sub-expressions ("Where")
 9. assumptions
 
+A transfer function with four or more powers of s, numerator and
+denominator together (two poles, or a pole and a zero), reads
+`A_v(s) = N_{A_v}(s)/D_{A_v}(s)` (T for the loop gain), and two more
+rows give the numerator and the denominator (`fractionRows`,
+report-adapter.js): K (s^n (a_n) + ... + (a_0)), highest power first. K
+holds the factors with no s, factor by factor. The coefficients keep
+their products, with their shared factor and pair sums of resistances
+taken out (`withCommonFactor`, group.js). A shorter one (1/(s C),
+g_m R/(1 + s R C)) keeps its one-line form. The report breaks a long N or
+D row at its + signs; the table on the drawing does not.
+
 Rows that add no information are omitted. The Equations tab groups the rows
 into collapsible sections (`EQUATION_GROUPS` in `report-adapter.js`): ports,
 impedances, transfer functions, poles and zeros, noise, and definitions.
@@ -554,7 +565,8 @@ analysis's table ([`figures.md`](figures.md)), right of the circuit: a row
 each, its name then its equation, the definitions under their heading, and
 the assumptions under a rule (`smallSignalTable`,
 `src/core/analysis/annotation-tables.js`). Annotating again rewrites that
-table where it stands. Under the assumptions, **Conditions** says what the
+table where it stands. The assumptions are on one line, separated by commas. Under them,
+**Conditions** says what the
 equations were taken under (`annotationConditions`, options.js): the nets
 held at AC ground for the gains and impedances (the named AC grounds and
 the other input ports), where the loop was broken and which net drives it

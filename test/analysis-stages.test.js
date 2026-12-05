@@ -146,3 +146,13 @@ test('a node named with a bare _ keeps it as a character in its impedance symbol
   assert.ok(row, gui.equationEntries.map((entry) => entry.title).join(' | '));
   assert.match(row.result.equation, /^Z_\{MID\\_NODE\} /);
 });
+
+test('a transfer function of two poles reads N(s)/D(s), its numerator and denominator rows by powers of s', () => {
+  const report = analyzeSmallSignalV2(twoStage(), { input: 'VIN', output: 'VOUT', millerApproximation: false });
+  assert.equal(report.ok, true, report.error || '');
+  const rows = Object.fromEntries(adaptCombinedReport(report).equationEntries.map((entry) => [entry.title, entry.result.equation]));
+  assert.match(rows['AC voltage gain'], /^A_v\(s\) \\(approx|=) \\frac\{N_\{A_v\}\(s\)\}\{D_\{A_v\}\(s\)\}$/);
+  // Highest power first, each coefficient in parentheses when it is a sum.
+  assert.match(rows['Denominator of A_v'], /^D_\{A_v\}\(s\) = (.*\\left\()?s\^\{2\} \\, .* \+ s \\, .* \+ /);
+  assert.match(rows['Numerator of A_v'], /^N_\{A_v\}\(s\) = .*s \\, C_\{M\}/);
+});

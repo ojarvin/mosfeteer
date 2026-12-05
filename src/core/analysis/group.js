@@ -640,3 +640,35 @@ export function groupForDisplay(value) {
   cache.set(value, result);
   return result;
 }
+
+/**
+ * A sum with the monomial factor that all its terms share taken out:
+ * C_M g_m5 R_M - C_M is C_M (g_m5 R_M - 1). Any other value, or a sum with
+ * no shared factor, is returned as it is.
+ */
+export function withCommonFactor(value) {
+  if (value?.kind !== 'add') return value;
+  const poly = expand(value);
+  if (!poly || poly.size < 2) return value;
+  const terms = [...poly.values()];
+  const shared = new Map();
+  for (const [name, e] of terms[0].vars) {
+    const least = Math.min(...terms.map(({ vars }) => vars.get(name) || 0));
+    if (least > 0) shared.set(name, least);
+  }
+  let rest = new Map(terms.map(({ c, vars }) => {
+    const left = new Map(vars);
+    for (const [name, e] of shared) { const k = left.get(name) - e; if (k) left.set(name, k); else left.delete(name); }
+    return [monomialKey(left), { c, vars: left }];
+  }));
+  // Then each pair sum of resistances that divides what is left: (r_2 + r_4) (r_5 + r_10).
+  const sums = [];
+  for (const pair of pairsIn(value)) {
+    if (rest.size < 2) break;
+    const quotient = divideExactly(rest, expand(add(...pair)));
+    if (quotient) { sums.push(add(...pair)); rest = quotient; }
+  }
+  if (!shared.size && !sums.length) return value;
+  const factor = [...shared].sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true })).map(([name, e]) => power(symbol(name), e));
+  return multiply(...factor, ...sums, collapse(rest));
+}

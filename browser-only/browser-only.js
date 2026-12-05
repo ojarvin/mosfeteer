@@ -273,10 +273,8 @@ function smallSignalTable(report, { excluded = new Set() } = {}) {
     else rows.push(`${text(entry.title)} & ${equationForLabel(entry.equation)}`);
   }
   const assumptions = annotationAssumptions(report);
-  if (assumptions.length) {
-    rows.push('\\hline');
-    assumptions.forEach((line, index) => rows.push(`${index ? '' : text('Assumptions')} & ${line}`));
-  }
+  // The assumptions on one line, separated by commas.
+  if (assumptions.length) rows.push('\\hline', `${text('Assumptions')} & ${assumptions.join(',\\; ')}`);
   // What the equations were taken under: the AC grounds, the loop's break.
   const conditions = annotationConditions(report);
   if (conditions.length) {
@@ -5798,6 +5796,7 @@ function coupledSubgraph(primitives = [], roots = [], options = {}) {
 
 __modules["src/core/analysis/group.js"] = function (__require, __exports) {
 __exports.groupForDisplay = groupForDisplay;
+__exports.withCommonFactor = withCommonFactor;
 let add, multiply, power, rational, rationalFunction, symbol, isNumber, keyOf; __bind(() => { ({ add, multiply, power, rational, rationalFunction, symbol, isNumber, keyOf } = __require("src/core/analysis/rational.js")); });
 let dimensionOf; __bind(() => { ({ dimensionOf } = __require("src/core/analysis/definitions.js")); });
 /**
@@ -6441,6 +6440,38 @@ function groupForDisplay(value) {
   }
   cache.set(value, result);
   return result;
+}
+
+/**
+ * A sum with the monomial factor that all its terms share taken out:
+ * C_M g_m5 R_M - C_M is C_M (g_m5 R_M - 1). Any other value, or a sum with
+ * no shared factor, is returned as it is.
+ */
+function withCommonFactor(value) {
+  if (value?.kind !== 'add') return value;
+  const poly = expand(value);
+  if (!poly || poly.size < 2) return value;
+  const terms = [...poly.values()];
+  const shared = new Map();
+  for (const [name, e] of terms[0].vars) {
+    const least = Math.min(...terms.map(({ vars }) => vars.get(name) || 0));
+    if (least > 0) shared.set(name, least);
+  }
+  let rest = new Map(terms.map(({ c, vars }) => {
+    const left = new Map(vars);
+    for (const [name, e] of shared) { const k = left.get(name) - e; if (k) left.set(name, k); else left.delete(name); }
+    return [monomialKey(left), { c, vars: left }];
+  }));
+  // Then each pair sum of resistances that divides what is left: (r_2 + r_4) (r_5 + r_10).
+  const sums = [];
+  for (const pair of pairsIn(value)) {
+    if (rest.size < 2) break;
+    const quotient = divideExactly(rest, expand(add(...pair)));
+    if (quotient) { sums.push(add(...pair)); rest = quotient; }
+  }
+  if (!shared.size && !sums.length) return value;
+  const factor = [...shared].sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true })).map(([name, e]) => power(symbol(name), e));
+  return multiply(...factor, ...sums, collapse(rest));
 }
 
 };
@@ -15346,10 +15377,12 @@ __modules["src/core/analysis/report-adapter.js"] = function (__require, __export
 __exports.adaptCombinedReport = adaptCombinedReport;
 let OWN, firstDefined; __bind(() => { ({ OWN, firstDefined } = __require("src/core/analysis/shared.js")); });
 let labelMarkupTex; __bind(() => { ({ labelMarkupTex } = __require("src/core/tex-markup.js")); });
+let withCommonFactor; __bind(() => { ({ withCommonFactor } = __require("src/core/analysis/group.js")); });
 let analyzeResponse, splitPoles; __bind(() => { ({ analyzeResponse, splitPoles } = __require("src/core/analysis/response.js")); });
 let joinProvenanceRenders, renderExpression, renderExpressionWithProvenance, renderRootEquation, renderRootEquationWithProvenance, stripProvenanceMarkers, structuralKey; __bind(() => { ({ joinProvenanceRenders, renderExpression, renderExpressionWithProvenance, renderRootEquation, renderRootEquationWithProvenance, stripProvenanceMarkers, structuralKey } = __require("src/core/analysis/present.js")); });
-let infinity, integer, multiply, power, rationalFunction, rationalMultiply, symbol; __bind(() => { ({ infinity, integer, multiply, power, rationalFunction, rationalMultiply, symbol } = __require("src/core/analysis/rational.js")); });
+let add, infinity, integer, multiply, polynomialCoefficients, power, rationalFunction, rationalMultiply, symbol; __bind(() => { ({ add, infinity, integer, multiply, polynomialCoefficients, power, rationalFunction, rationalMultiply, symbol } = __require("src/core/analysis/rational.js")); });
 let chooseDefinitions, nameDefinitions, symbolsIn; __bind(() => { ({ chooseDefinitions, nameDefinitions, symbolsIn } = __require("src/core/analysis/definitions.js")); });
+
 
 
 
@@ -16023,7 +16056,12 @@ function equationEntries(reports, report, presentation = {}) {
   for (const [, key, name] of transfers) {
     const child = reports[key];
     if (!child) continue;
-    if (child.frequencyResponse?.hasFrequency) add(`AC ${name}`, child, 'transfers');
+    if (child.frequencyResponse?.hasFrequency) {
+      const label = QUANTITIES.find(([role]) => role === key)?.[3] || 'H';
+      const rows = fractionRows(label, name, responseExpression(child._selected) || child.expression, /\\approx/.test(child.equation || ''), presentation);
+      if (rows) for (const row of rows) add(row.title, row.result, 'transfers');
+      else add(`AC ${name}`, child, 'transfers');
+    }
     add(`DC ${name}`, child.dcValue, 'transfers');
   }
   // Each transfer function has its own poles and zeros: a current input or a
@@ -16048,7 +16086,12 @@ function equationEntries(reports, report, presentation = {}) {
   if (loop?.ok) {
     // Too large for each symbol: at the Bode sketch's relative values.
     const at = ` at ${loop.element || loop.at}${loop.numeric ? ' (numeric, at the Bode sketch\'s ratios)' : ''}`;
-    if (loop.ac?.equation) add(`AC ${loop.infinite ? 'feedback factor' : 'loop gain'}${at}`, { ok: true, equation: loop.ac.equation }, 'loop');
+    if (loop.ac?.equation) {
+      const name = `${loop.infinite ? 'feedback factor' : 'loop gain'}${at}`;
+      const rows = !loop.numeric && !loop.infinite ? fractionRows('T', name, loop.ac.expression, /\\approx/.test(loop.ac.equation), presentation) : null;
+      if (rows) for (const row of rows) add(row.title, row.result, 'loop');
+      else add(`AC ${name}`, { ok: true, equation: loop.ac.equation }, 'loop');
+    }
     // With loop stages, T(0) is minus the product of their DC gains, so it reads as the stage rows do.
     const loopStages = loop.stages || [];
     if (loop.dc?.equation && !loop.infinite && loopStages.length >= 2 && loopStages.every((stage) => stage.gainDc)) {
@@ -16132,6 +16175,102 @@ function definitionEntry(presentation, report = {}) {
 }
 
 /** The expressions a displayed row renders. */
+/** Whether an expression reads with a minus in front. */
+function readsNegative(value) {
+  if (value?.kind === 'number') return value.numerator < 0n;
+  if (value?.kind === 'multiply') return readsNegative(value.factors[0]);
+  return false;
+}
+
+/** The factors of a product, or the value as one factor. */
+const factorList = (value) => (value?.kind === 'multiply' ? value.factors : [value]);
+
+/** A rational over one as its numerator. */
+function plainValue(value) {
+  return value?.kind === 'rational' && value.denominator?.kind === 'number' && value.denominator.numerator === value.denominator.denominator ? value.numerator : value;
+}
+
+/**
+ * A polynomial in s as one row: K (s^n (a_n) + s^{n-1} (a_{n-1}) + ... + (a_0)),
+ * highest power first. K holds the factors with no s. The factors with s
+ * are multiplied out by powers of s only, so each coefficient a_k keeps its
+ * products, with its shared factor taken out (group.js withCommonFactor).
+ * The pieces of `pieceRow`.
+ */
+function powerPieces(polynomial, variable = 's') {
+  const factors = factorList(plainValue(polynomial));
+  const constant = factors.filter((factor) => !carriesVariable(factor, variable));
+  let byPower = new Map([[0, integer(1)]]);
+  for (const factor of factors.filter((f) => carriesVariable(f, variable))) {
+    const coefficients = polynomialCoefficients(factor, variable);
+    if (!coefficients?.length) return null;
+    const next = new Map();
+    for (const [p, a] of byPower) {
+      for (const { power: q, coefficient } of coefficients) {
+        const term = multiply(a, coefficient);
+        next.set(p + q, next.has(p + q) ? add(next.get(p + q), term) : term);
+      }
+    }
+    byPower = next;
+  }
+  const powers = [...byPower].filter(([, c]) => !(c?.kind === 'number' && c.numerator === 0n)).sort((a, b) => b[0] - a[0]);
+  if (!powers.length) return null;
+  const pieces = [];
+  const values = [];
+  // K factor by factor, each sum in parentheses: never multiplied out.
+  const k = constant.filter((factor) => !(factor?.kind === 'number' && factor.numerator === factor.denominator));
+  const wrap = k.length > 0 && powers.length > 1;
+  for (const factor of k) { pieces.push({ value: factor, paren: true }, ' \\, '); values.push(factor); }
+  if (wrap) pieces.push('\\left(');
+  powers.forEach(([exponent, raw], index) => {
+    const coefficient = withCommonFactor(plainValue(raw));
+    const negative = readsNegative(coefficient);
+    let value = negative ? multiply(integer(-1), coefficient) : coefficient;
+    pieces.push(index ? (negative ? ' - ' : ' + ') : (negative ? '-' : ''));
+    // A number goes before the s: 2 s C_M R_M.
+    const lead = value?.kind === 'multiply' && value.factors[0]?.kind === 'number' && value.factors[0].denominator === 1n ? value.factors[0] : null;
+    if (lead && exponent > 0) {
+      pieces.push(`${lead.numerator} \\, `);
+      value = value.factors.length === 2 ? value.factors[1] : { ...value, factors: value.factors.slice(1) };
+    }
+    if (exponent > 0) pieces.push(exponent === 1 ? `${variable} \\, ` : `${variable}^{${exponent}} \\, `);
+    const one = value?.kind === 'number' && value.numerator === value.denominator;
+    if (!(one && exponent > 0)) pieces.push({ value, paren: exponent > 0 });
+    else pieces.push(''); // s alone
+    values.push(value);
+  });
+  if (wrap) pieces.push('\\right)');
+  // An s with coefficient 1 leaves its thin space hanging: drop it.
+  return { pieces: pieces.map((piece, i) => (typeof piece === 'string' && pieces[i + 1] === '' ? piece.replace(/ \\, $/, '') : piece)), values, count: powers.length };
+}
+
+/** The powers of s, numerator and denominator together, from which a transfer function shows as N(s)/D(s). */
+const FRACTION_ROW_POWERS = 4;
+
+/**
+ * A transfer function as N(s)/D(s), then its numerator and its denominator as
+ * rows of their own, each by powers of s (powerPieces): `label`(s) =
+ * N_label(s)/D_label(s). Null when the value is no ratio of polynomials in s.
+ */
+function fractionRows(label, name, value, approximate, presentation = {}) {
+  if (value?.kind !== 'rational' || !value.denominator) return null;
+  const variable = value.variable || 's';
+  const top = powerPieces(value.numerator, variable);
+  const bottom = powerPieces(value.denominator, variable);
+  if (!top || !bottom || !carriesVariable(value, variable)) return null;
+  // A short one (1/(s C), g_m R/(1 + s R C)) reads best as it is: N and D
+  // only from two poles, or a pole and a zero, on (four powers of s in all).
+  if (top.count + bottom.count < FRACTION_ROW_POWERS) return null;
+  const withOptions = (pieces) => pieces.map((piece) => (typeof piece === 'string' ? piece : { ...piece, options: presentation }));
+  const n = `N_{${label}}(${variable})`;
+  const d = `D_{${label}}(${variable})`;
+  return [
+    { title: `AC ${name}`, result: { ok: true, definition: true, equation: `${label}(${variable}) ${approximate ? '\\approx' : '='} \\frac{${n}}{${d}}` } },
+    { title: `Numerator of ${label}`, result: pieceRow([`${n} = `, ...withOptions(top.pieces)], top.values) },
+    { title: `Denominator of ${label}`, result: pieceRow([`${d} = `, ...withOptions(bottom.pieces)], bottom.values) },
+  ];
+}
+
 /** Split poles (response.js splitPoles) as one row: p_k approximately each value, then the condition. */
 function splitPoleRow(values, presentation, first = 0) {
   const pieces = values.flatMap((value, n) => [`${n ? ',\\quad ' : ''}p_{${first + n}} \\approx `, { value, options: presentation }]);
@@ -16152,6 +16291,18 @@ function nodeImpedanceSymbol(name) {
   return `Z_{${labelMarkupTex(String(inner).replace(/[{}]/g, ''))}}`;
 }
 
+/** Whether TeX has a + or - outside its braces and parentheses: a sum, not one named symbol. */
+function sumAtTop(tex) {
+  let depth = 0;
+  for (let i = 0; i < tex.length; i++) {
+    const c = tex[i];
+    if (c === '{' || c === '(') depth += 1;
+    else if (c === '}' || c === ')') depth -= 1;
+    else if (depth === 0 && i > 0 && (c === '+' || c === '-')) return true;
+  }
+  return false;
+}
+
 /**
  * A row built from pieces: TeX text, or `{ value, options, paren }` for a
  * value. Each value is rendered with provenance, so the shown equation and
@@ -16161,7 +16312,7 @@ function pieceRow(pieces, expressions) {
   const parts = pieces.map((piece) => {
     if (typeof piece === 'string') return { tex: piece, nodes: [] };
     const rendered = renderExpressionWithProvenance(piece.value, piece.options);
-    const paren = piece.paren && piece.value?.kind === 'add';
+    const paren = piece.paren && piece.value?.kind === 'add' && sumAtTop(stripProvenanceMarkers(rendered.tex));
     return paren ? { tex: `\\left(${rendered.tex}\\right)`, nodes: rendered.nodes } : rendered;
   });
   const joined = joinProvenanceRenders(parts, '');

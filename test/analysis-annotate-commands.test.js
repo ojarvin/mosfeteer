@@ -46,7 +46,7 @@ test('analyze equations --annotate writes the table once, in place again, and ke
   assert.match(label.text, /\\text\{DC voltage gain\} & A_\{v\}\(0\) = -g_\{m1\}/);
   assert.match(label.text, /\\text\{Input-referred thermal noise\}/);
   assert.doesNotMatch(label.text, /\\text\{Ports\}/);
-  assert.match(label.text, /\\hline\n\\text\{Assumptions\} & g_\{m\}r_\{o\} \\gg 1\n & g_\{mb\} = 0$/);
+  assert.match(label.text, /\\hline\n\\text\{Assumptions\} & g_\{m\}r_\{o\} \\gg 1,\\; g_\{mb\} = 0$/);
   // The form, as the window reads it: net ids, the options, the rows left out.
   const form = readAnalysisFormState(circuit.windows.analysis);
   assert.equal(form.input, circuit.netOfTerminal('VIN.p').id);
