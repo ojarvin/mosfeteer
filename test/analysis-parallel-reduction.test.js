@@ -35,7 +35,7 @@ test('an external resistance is never swamped by that assumption', () => {
   // g_m r_o >> 1 says nothing about g_m R_S, so a follower keeps its R_S
   // branch while its r_o branch goes.
   const { report, text } = rows('nmos-common-drain');
-  assert.match(text, /Z_\{out\}\(0\) = \\frac\{R_\{S\}\}\{g_\{m1\} \\, R_\{S\} \+ 1\}/);
+  assert.match(text, /Z_\{out\}\(0\) = R_\{S\} \\parallel \\frac\{1\}\{g_\{m1\}\}/);
   assert.doesNotMatch(text, /r_\{o1\}/);
   assert.ok(report.assumptions.some((entry) => entry.startsWith('g_m r_o >> 1')));
 });

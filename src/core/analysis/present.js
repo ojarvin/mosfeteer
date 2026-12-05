@@ -1,3 +1,4 @@
+import { groupForDisplay } from './group.js';
 import { INFINITY_NAMES, ONE, isNumber, isZero, keyOf, polynomialCoefficients } from './rational.js';
 import { numberTex } from '../number-text.js';
 
@@ -36,41 +37,6 @@ function displayProduct(factors) {
   });
   if (coefficient !== 1n || !visible.length) visible.unshift({ ...ONE, numerator: coefficient });
   return visible.length === 1 ? visible[0] : { kind: 'multiply', factors: visible };
-}
-
-/** The factors of a product, or the value as one factor. */
-const factorList = (value) => (value?.kind === 'multiply' ? value.factors : [value]);
-
-/**
- * Take each proven parallel `a b / (a + b)` out of the factors `n` over `d`
- * when all its numerator factors are in `n` and its sum is in `d`. A
- * fraction that only holds such a parallel spread over its factors then
- * shows it as one factor, r_{o2} \parallel r_{o4}. The value is the same.
- */
-function pullParallels(n, d, options) {
-  const table = options.equivalences instanceof Map ? options.equivalences : null;
-  if (!table || !d.length) return { n, d, pulled: [] };
-  const pulled = [];
-  let [top, bottom] = [n, d];
-  const take = (pool, wanted) => {
-    const rest = [...pool];
-    for (const factor of wanted) {
-      const at = rest.findIndex((item) => structuralKey(item) === structuralKey(factor));
-      if (at < 0) return null;
-      rest.splice(at, 1);
-    }
-    return rest;
-  };
-  for (const proof of table.values()) {
-    const parallel = proof?.equivalent;
-    if (!operandsOf(proof) || parallel?.kind !== 'rational' || parallel.denominator?.kind !== 'add') continue;
-    const restTop = take(top, factorList(parallel.numerator));
-    const restBottom = restTop && take(bottom, factorList(parallel.denominator));
-    if (!restBottom) continue;
-    [top, bottom] = [restTop, restBottom];
-    pulled.push(parallel);
-  }
-  return { n: top, d: bottom, pulled };
 }
 
 /** Display-only fraction composition. Parallel identities remain indivisible
@@ -139,16 +105,9 @@ function composedFraction(value, context, options) {
     return { n: [node], d: [] };
   }
   try {
-    const split = parts(value);
-    const { n: rest, d, pulled } = pullParallels(split.n, split.d, options);
-    const n = [...rest, ...pulled];
+    const { n, d } = parts(value);
     const denominator = displayProduct(d);
-    if (isNumber(denominator) && denominator.numerator === 1n) {
-      // Only parallels were over the bar: the product of the factors and the parallels.
-      if (!pulled.length) return null;
-      const product = displayProduct(n);
-      return render(product, PRECEDENCE.product, context, options);
-    }
+    if (isNumber(denominator) && denominator.numerator === 1n) return null;
     const numerator = displayProduct(n);
     const negative = isNegative(numerator) !== isNegative(denominator);
     const equivalences = new Map(options.equivalences instanceof Map
@@ -242,7 +201,8 @@ function isVariablePower(value, context) {
 function factorRank(value, context) {
   if (isVariablePower(value, context)) return 0;
   if (isNumber(value)) return 1;
-  if (value?.kind === 'symbol' || value?.kind === 'power') return 2;
+  // A power of a compound (a parallel squared) sorts with the compounds, after the symbols.
+  if (value?.kind === 'symbol' || (value?.kind === 'power' && value.base?.kind === 'symbol')) return 2;
   return 3;
 }
 
@@ -506,7 +466,11 @@ function renderParallel(value, context, options) {
     return nested.flatMap((branch) => flatten(branch, new Set([...seen, key])));
   }
   const flat = operands.flatMap((operand) => flatten(operand, new Set([structuralKey(value)])));
-  const body = flat.map((operand) => render(operand, PRECEDENCE.product, context, options)).join(' \\parallel ');
+  // Each branch is grouped as a value of its own (group.js).
+  const body = flat.map((operand) => {
+    const [shown, shownOptions] = grouped(operand, options);
+    return render(shown, PRECEDENCE.product, context, shownOptions);
+  }).join(' \\parallel ');
   return body;
 }
 
@@ -549,7 +513,9 @@ function renderNode(value, parentPrecedence, context, options = {}) {
     equivalences.delete(structuralKey(value));
     const negative = proof.operands.filter(isNegative).length % 2 === 1;
     const factors = proof.operands.map((factor) => {
-      const text = render(factor, PRECEDENCE.product, context, { ...options, equivalences });
+      // Each factor is grouped as a value of its own (group.js).
+      const [shown, shownOptions] = grouped(factor, { ...options, equivalences });
+      const text = render(shown, PRECEDENCE.product, context, shownOptions);
       return isNegative(factor)
         ? mapMarked(text, (body) => (body.startsWith('-') ? body.slice(1) : body))
         : text;
@@ -592,9 +558,23 @@ function render(value, parentPrecedence, context, options = {}) {
   return options.provenance ? options.provenance.wrap(value, text) : text;
 }
 
+/**
+ * The value and options as the grouper (`group.js`) sets them: the value as
+ * a display tree, its parallels added to `equivalences`.
+ */
+function grouped(value, options) {
+  if (options.grouping === false) return [value, options];
+  const { value: shown, proofs } = groupForDisplay(value);
+  if (!proofs.length) return [value, options];
+  const equivalences = new Map(options.equivalences instanceof Map ? options.equivalences : Object.entries(options.equivalences || {}));
+  for (const proof of proofs) equivalences.set(structuralKey(proof.equivalent), proof);
+  return [shown, { ...options, equivalences }];
+}
+
 /** Render an immutable rational AST as deterministic textbook TeX. */
 export function renderExpression(value, options = {}) {
-  return render(value, 0, { variable: options.variable || 's' }, options);
+  const [shown, shownOptions] = grouped(value, options);
+  return render(shown, 0, { variable: options.variable || 's' }, shownOptions);
 }
 
 /**
@@ -606,7 +586,8 @@ export function renderExpression(value, options = {}) {
  */
 export function renderExpressionWithProvenance(value, options = {}) {
   const provenance = createProvenanceCollector();
-  const tex = render(value, 0, { variable: options.variable || 's' }, { ...options, provenance });
+  const [shown, shownOptions] = grouped(value, options);
+  const tex = render(shown, 0, { variable: options.variable || 's' }, { ...shownOptions, provenance });
   return { tex, nodes: provenance.resolve(tex) };
 }
 

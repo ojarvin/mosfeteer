@@ -175,7 +175,7 @@ test('loaded Miller stage GUI equations have no stacked fractions and its pole h
     assert.equal(depth, 0);
   }
   const pole = gui.equationEntries.find(({ result }) => result.equation.startsWith('p_{0}')).result.equation;
-  assert.match(pole, /^p_\{0\} = -\\frac\{R_\{D\} \+ r_\{o1\}\}\{C_\{M1,out\}/);
+  assert.equal(pole, 'p_{0} = -\\frac{1}{\\left(C_{M1,out} + C_{LOAD}\\right) \\, \\left(r_{o1} \\parallel R_{D}\\right)}');
   assert.match(gui.reports.transfer.equation, /\\parallel/);
 });
 
@@ -318,7 +318,7 @@ test('a gate driven through a resistor is still Miller-split, its definitions an
   assert.ok(text.includes('Z_{in}(s) = \\\\frac{s \\\\, C_{M1,in} \\\\, R_{1} + 1}{s \\\\, C_{M1,in}}'));
   // The two poles, input and output, each its own first-order term.
   assert.ok(text.includes('p_{1} = -\\\\frac{1}{C_{M1,in} \\\\, R_{1}}'), 'the input pole');
-  assert.ok(text.includes('p_{0} = -\\\\frac{r_{o1} + r_{o2}}{C_{M1,out} \\\\, r_{o1} \\\\, r_{o2}}'), 'the output pole');
+  assert.ok(text.includes('p_{0} = -\\\\frac{1}{C_{M1,out} \\\\, \\\\left(r_{o1} \\\\parallel r_{o2}\\\\right)}'), 'the output pole');
   assert.ok(!text.includes('\\\\sqrt'), 'no quadratic formula for a quadratic that factors');
 });
 

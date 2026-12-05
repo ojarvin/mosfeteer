@@ -12,12 +12,13 @@ import { buildExactAnalysisPipeline, transferFunctionList } from './pipeline.js'
 import { presentDiagnostics } from './diagnostics.js';
 import { describeSmallSignalNetlist } from './netlist.js';
 import { analyzeResponse } from './response.js';
-import { approximateTopology, buildTopologyIdentities, carriesSum } from './topology.js';
+import { approximateTopology, buildTopologyIdentities, carriesSum, stageDetails } from './topology.js';
 import { compactRational } from './compact.js';
 import { buildNoiseReport, noiseProvenancePrimitives, noiseRequest } from './noise.js';
 import {
   infinity,
   integer,
+  multiply,
   rational,
   rationalFunction,
   substituteRational,
@@ -1365,6 +1366,29 @@ export function analyzeSmallSignalV2(circuit, options = {}) {
     const node = variable.slice(2, -1);
     return names.get(node) || node;
   };
+  // The stages of a cascade: each one's gain, the impedance at its node, and
+  // the poles and zeros there.
+  const stages = (stageDetails(pipeline, topology, approximationOptions) || []).map((stage, index) => {
+    const response = withCanceledRoots(canonicalResponseValue(stage.impedance, responseOptions(analysisOptions)), stage.impedance, responseOptions(analysisOptions), null);
+    // Two or more poles at one node: p_k is about -a_k/a_{k+1}. A textbook
+    // uses this form when the poles are far apart.
+    const degree = response.denominatorDegree || 0;
+    const coefficient = (k) => (response.denominatorCoefficients || []).find(({ power: exponent }) => exponent === k)?.coefficient;
+    const split = degree >= 2 && Array.from({ length: degree + 1 }, (_, k) => coefficient(k)).every(Boolean)
+      ? Array.from({ length: degree }, (_, k) => rationalFunction(multiply(integer(-1), coefficient(k)), coefficient(k + 1), { variable: analysisOptions.variable || 's' }))
+      : null;
+    return {
+      ...stage,
+      index,
+      ...(split ? { splitPoles: split } : {}),
+      fromName: portName(stage.from),
+      toName: portName(stage.to),
+      impedanceDc: response.dc?.value ?? null,
+      gainDc: dcLimitOf(stage.gain, analysisOptions.variable || 's'),
+      poles: response.poles,
+      zeros: response.zeros,
+    };
+  });
   const topologyLog = topology.stages.map((stage, index) => (
     `Stage ${index + 1}: ${portName(stage.from)} -> ${portName(stage.to)}; gain = signed transadmittance times loaded output impedance.`
   ));
@@ -1396,6 +1420,7 @@ export function analyzeSmallSignalV2(circuit, options = {}) {
     poles: transfer.poles,
     zeros: transfer.zeros,
     roots,
+    ...(stages.length ? { stages } : {}),
     assumptions,
     portDefinitions: portDefinitions(pipeline.context, transferFunctions),
     equations: [

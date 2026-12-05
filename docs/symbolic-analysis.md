@@ -304,6 +304,30 @@ Rows that add no information are omitted. The Equations tab groups the rows
 into collapsible sections (`EQUATION_GROUPS` in `report-adapter.js`): ports,
 impedances, transfer functions, poles and zeros, noise, and definitions.
 
+## Stages
+
+A cascade of unilateral stages (`topology.js`: signal cuts that every
+input-to-output dependency passes, with no return path) gets a **Stages**
+group, two stages or more (`stageDetails`, `stageEntries` in
+`report-adapter.js`). For each stage:
+
+- **Stage k, IN to OUT:** `A_k(s) = G_{m,k} Z_{OUT}(s)` and `A_k(0)`. The
+  transadmittance is the stage's signed short-circuit transadmittance.
+- **Impedance at OUT:** the impedance at the stage's node, as the branches
+  at that node in parallel when the node is alone in its coupled block (its
+  resistors, capacitors, a diode-connected g_m, a Miller shunt). The
+  branches must add up to the node's own MNA admittance; else the row shows
+  the driving-point impedance as one value. A branch that g_m r_o >> 1 says
+  is far larger than another drops out.
+- **Poles at OUT** and **Zeros at OUT:** the roots of that impedance. One
+  pole is exact. Two or more are split, p_k ≈ -a_k/a_{k+1}, with the
+  condition |p_0| << |p_1| shown.
+
+The last row is A_v(s) = A_1(s) A_2(s) ... Since A_v is the product of the
+stage gains, its poles are the node poles together: each pole has a node.
+The rows follow the model: the Miller split makes a Miller-compensated
+amplifier a cascade, its dominant pole at the first stage's node.
+
 ## Time constants
 
 **List the poles' time constants** (with Loop gain; `timeConstants: true`)
@@ -540,10 +564,24 @@ markup. Parallel groups render with `||`, products follow textbook factor
 order with adjacent transistor `g_m r_o` pairs, and small resistive branch sums
 are flattened to avoid nested parentheses. Nested quotient and reciprocal
 identities compose into one fraction; multiplying factors in poles and zeros
-are collected in its numerator, while proven parallel branches remain visible. A
-proven parallel spread over a fraction is taken out as one factor: `g_m2 r_o2
-g_m5 r_o4 / (r_o2 + r_o4)` shows as `g_m2 g_m5 (r_o2 || r_o4)`
-(`pullParallels`, present.js). The value does not change. Fraction spacing is measured in
+are collected in its numerator, while proven parallel branches remain visible.
+
+Each value goes through the grouper (`group.js`) before it is written. The
+grouper reads only the final expression, so the same quantity reads the
+same way from each path (A_v(0) and T(0) alike). Its rules keep the value:
+
+- x_1 x_2 / (x_1 + x_2) of resistances is x_1 || x_2 (three or four
+  resistances too); a sum (x_1 + x_2) over x_1 x_2 is 1/(x_1 || x_2).
+  Conductances are never written with parallel bars.
+- A sum with no factors is divided by a pair sum of resistances that makes
+  a parallel with the other side, when the division is exact.
+- A sum over pair sums is distributed: each term over them becomes a
+  product with parallels, so a pole reads -1/(C_M (g_m5 (r_o2 || r_o4)
+  (r_o5 || r_o10) + R_M)).
+- A parallel squared is a power; terms that share a parallel are collected.
+
+`grouping: false` in the render options leaves the value as solved.
+Fraction spacing is measured in
 consistent units before final label placement and remains stable across zoom
 and reload.
 

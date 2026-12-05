@@ -230,3 +230,103 @@ export function buildTopologyIdentities(pipeline, options = {}) {
     return empty;
   }
 }
+
+/**
+ * The branches at the node of unknown `index`, as impedances to AC ground,
+ * when the node is alone in its block: its driving-point impedance is then
+ * the branches in parallel. A merged parallel branch (`reduce.js`) gives its
+ * own branches back. Returns null when the branches do not add up to the
+ * node's own admittance (an inductor or a source on the node, say).
+ */
+function nodeBranches(pipeline, index, ops) {
+  const unknown = pipeline.system.unknowns[index];
+  const at = (id) => id !== undefined && `V(${id})` === unknown;
+  const proofs = pipeline.networkReductionProofs || [];
+  const branches = [];
+  let sum = ops.zero;
+  for (const element of pipeline.selectedMna) {
+    const { a, b } = element.terminals || {};
+    if (!at(a) && !at(b)) continue;
+    let admittance;
+    if (['resistor', 'admittance', 'conductance', 'capacitor'].includes(element.kind)) {
+      if (at(a) && at(b)) continue;
+      admittance = element.kind === 'resistor' ? ops.div(ops.one, element.value) : element.value;
+    } else if (element.kind === 'vccs') {
+      // A transconductance loads its own output node only through its control (a diode).
+      const control = element.control || {};
+      const out = (at(a) ? 1 : 0) - (at(b) ? 1 : 0);
+      const sense = (at(control.a) ? 1 : 0) - (at(control.b) ? 1 : 0);
+      if (!out || !sense) continue;
+      admittance = out * sense > 0 ? element.value : ops.neg(element.value);
+    } else if (element.kind === 'current-source') {
+      continue;
+    } else {
+      return null;
+    }
+    sum = ops.add(sum, admittance);
+    const impedance = ops.div(ops.one, admittance);
+    const merged = proofs.find((proof) => ops.isZero(ops.sub(proof.impedance, impedance)));
+    branches.push(...(merged ? merged.operands : [impedance]));
+  }
+  if (!branches.length || !ops.isZero(ops.sub(sum, pipeline.system.A[index][index]))) return null;
+  return branches;
+}
+
+/**
+ * The stages of a unilateral cascade for the report: each stage's signed
+ * transadmittance, the impedance at its output node (as branches in
+ * parallel when the node is alone in its block), and the poles and zeros of
+ * that impedance. A_v is the product of the stage gains, so the poles of
+ * A_v are the poles of the node impedances together: each pole has a node.
+ * The selected approximations apply to each part. Null with fewer than two
+ * stages (one stage is A_v itself).
+ */
+export function stageDetails(pipeline, topology, options) {
+  if ((topology?.stages || []).length < 2) return null;
+  const ops = createRationalOps({ variable: options.variable || 's', maxOperations: 20000 });
+  const localOptions = { ...options, budget: ops.budget, rational: { budget: ops.budget } };
+  const approximate = (value) => applyApproximations(value, localOptions);
+  try {
+    const unknowns = pipeline.system.unknowns;
+    const stages = topology.stages.map((stage) => {
+      const index = unknowns.indexOf(stage.to);
+      const gm = approximate(stage.transadmittance);
+      const raw = index >= 0 ? nodeBranches(pipeline, index, ops) : null;
+      let branches = null;
+      let impedance;
+      let assumptions = [...gm.assumptions];
+      if (raw && raw.length > 1) {
+        const reduced = raw.map((branch) => approximate(branch));
+        assumptions.push(...reduced.flatMap((branch) => branch.assumptions));
+        // A branch that g_m r_o >> 1 says is far larger than another drops out.
+        const kept = reduced.filter((branch, i) => !reduced.some((other, j) => {
+          if (i === j) return false;
+          const verdict = intrinsicallyDominates(branch.selected, other.selected, localOptions);
+          if (verdict.dominated) assumptions.push(...verdict.devices.map((id) => `g_m r_o >> 1 (${id})`));
+          return verdict.dominated;
+        })).map((branch) => branch.selected);
+        branches = kept.length ? kept : reduced.map((branch) => branch.selected);
+        impedance = branches.reduce((a, b) => (a === null ? b : ops.div(ops.mul(a, b), ops.add(a, b))), null);
+      } else {
+        const load = approximate(stage.impedance);
+        assumptions.push(...load.assumptions);
+        impedance = load.selected;
+      }
+      impedance = compactRational(impedance, ops);
+      return {
+        from: stage.from,
+        to: stage.to,
+        active: stage.active !== false,
+        transadmittance: gm.selected,
+        impedance,
+        branches,
+        gain: compactRational(ops.mul(gm.selected, impedance), ops),
+        assumptions: [...new Set(assumptions)],
+      };
+    });
+    if (ops.budget.exceeded) return null;
+    return stages;
+  } catch {
+    return null;
+  }
+}

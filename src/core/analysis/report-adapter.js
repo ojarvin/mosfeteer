@@ -6,6 +6,7 @@ import {
   renderExpressionWithProvenance,
   renderRootEquation,
   renderRootEquationWithProvenance,
+  stripProvenanceMarkers,
   structuralKey,
 } from './present.js';
 import { infinity, multiply, power, rationalFunction, symbol } from './rational.js';
@@ -644,6 +645,7 @@ export const EQUATION_GROUPS = Object.freeze([
   ['ports', 'Ports'],
   ['impedances', 'Impedances'],
   ['transfers', 'Transfer functions'],
+  ['stages', 'Stages'],
   ['loop', 'Loop gain'],
   ['roots', 'Poles and zeros'],
   ['timeConstants', 'Time constants'],
@@ -678,6 +680,7 @@ function equationEntries(reports, report, presentation = {}) {
     if (frequency?.poles?.length) add(`Poles${suffix}`, rootRow(frequency.poles), 'roots');
     if (frequency?.zeros?.length) add(`Zeros${suffix}`, rootRow(frequency.zeros), 'roots');
   }
+  for (const entry of stageEntries(report, presentation)) add(entry.title, entry.result, 'stages');
   // The loop gain where it was broken (loop-gain.js): T, its DC value, an
   // opamp's feedback factor, what the break leaves out; or why the loop
   // does not break there.
@@ -762,6 +765,67 @@ function definitionEntry(presentation, report = {}) {
 }
 
 /** The expressions a displayed row renders. */
+/** The symbol of the impedance at a node: Z_{O1} at V_{O1}, Z_{N13} at N13. */
+function nodeImpedanceSymbol(name) {
+  const inner = /^V_\{(.+)\}$/.exec(name)?.[1] ?? /^V_(.+)$/.exec(name)?.[1] ?? name;
+  return `Z_{${String(inner).replace(/[{}]/g, '')}}`;
+}
+
+/**
+ * A row built from pieces: TeX text, or `{ value, options, paren }` for a
+ * value. Each value is rendered with provenance, so the shown equation and
+ * its provenance render are one string.
+ */
+function pieceRow(pieces, expressions) {
+  const parts = pieces.map((piece) => {
+    if (typeof piece === 'string') return { tex: piece, nodes: [] };
+    const rendered = renderExpressionWithProvenance(piece.value, piece.options);
+    const paren = piece.paren && piece.value?.kind === 'add';
+    return paren ? { tex: `\\left(${rendered.tex}\\right)`, nodes: rendered.nodes } : rendered;
+  });
+  const joined = joinProvenanceRenders(parts, '');
+  return { ok: true, equation: stripProvenanceMarkers(joined.tex), equationProvenance: joined, expressions };
+}
+
+/**
+ * The rows of a cascade's stages (`report.stages`, topology.js): each
+ * stage's gain as its transadmittance times the impedance at its node, the
+ * impedance as the branches at the node in parallel, and the poles and
+ * zeros at that node; then A_v as the product of the stage gains.
+ */
+function stageEntries(report, presentation = {}) {
+  const stages = report.stages || [];
+  if (stages.length < 2) return [];
+  const entries = [];
+  stages.forEach((stage, index) => {
+    const k = index + 1;
+    const z = nodeImpedanceSymbol(stage.toName);
+    const relation = stage.assumptions?.length ? '\\approx' : '=';
+    const gain = [`A_{${k}}(s) ${relation} `, { value: stage.transadmittance, options: presentation, paren: true }, ` \\, ${z}(s)`];
+    if (stage.gainDc) gain.push(`,\\quad A_{${k}}(0) ${relation} `, { value: stage.gainDc, options: presentation });
+    entries.push({ title: `Stage ${k}, ${stage.fromName} to ${stage.toName}`,
+      result: pieceRow(gain, [stage.transadmittance, ...(stage.gainDc ? [stage.gainDc] : [])]) });
+    const options = stage.branches?.length > 1
+      ? { ...presentation, equivalences: new Map([[structuralKey(stage.impedance), { kind: 'parallel-resistance', proven: true, equivalent: stage.impedance, operands: stage.branches }]]) }
+      : presentation;
+    entries.push({ title: `Impedance at ${stage.toName}`,
+      result: pieceRow([`${z}(s) ${relation} `, { value: stage.impedance, options }], stage.branches || [stage.impedance]) });
+    if (stage.splitPoles?.length) {
+      // When the poles are far apart, each pole is a ratio of two coefficients. The row shows this condition.
+      const pieces = stage.splitPoles.flatMap((value, n) => [`${n ? ',\\quad ' : ''}p_{${n}} \\approx `, { value, options: presentation }]);
+      pieces.push(` \\quad (${stage.splitPoles.map((_, n) => `|p_{${n}}|`).join(' \\ll ')})`);
+      entries.push({ title: `Poles at ${stage.toName}`, result: pieceRow(pieces, stage.splitPoles) });
+    } else if (stage.poles?.length) {
+      entries.push({ title: `Poles at ${stage.toName}`, result: rootRow(rootsOf({ poles: stage.poles }, 'poles', presentation)) });
+    }
+    if (stage.zeros?.length) entries.push({ title: `Zeros at ${stage.toName}`, result: rootRow(rootsOf({ zeros: stage.zeros }, 'zeros', presentation)) });
+  });
+  entries.push({ title: 'Voltage gain, from the stages', result: {
+    ok: true, definition: true, equation: `A_v(s) = ${stages.map((_, index) => `A_{${index + 1}}(s)`).join(' \\, ')}`,
+  } });
+  return entries;
+}
+
 function displayedExpressions(result) {
   if (result?.definition) return [];
   if (Array.isArray(result?.terms)) return result.terms.map(({ expression }) => expression);

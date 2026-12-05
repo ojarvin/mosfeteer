@@ -46,8 +46,8 @@ test('a common-source stage refers its channel and load noise to the gate', () =
   });
   assert.deepEqual(terms(report, 'input-flicker'), { M1: '\\frac{K_{f,n}}{C_{ox} \\, L_{1} \\, W_{1}}' });
   assert.deepEqual(terms(report, 'output-thermal'), {
-    M1: '\\frac{R_{D}^{2} \\, r_{o1}^{2} \\, \\gamma \\, g_{m1}}{\\left(R_{D} + r_{o1}\\right)^{2}}',
-    RD: '\\frac{r_{o1}^{2} \\, R_{D}}{\\left(R_{D} + r_{o1}\\right)^{2}}',
+    M1: '\\gamma \\, g_{m1} \\, \\left(r_{o1} \\parallel R_{D}\\right)^{2}',
+    RD: '\\frac{\\left(r_{o1} \\parallel R_{D}\\right)^{2}}{R_{D}}',
   });
   // The flicker weight's own symbols trace back to the device.
   assert.equal(report.symbolProvenance['W_{1}'].component, 'M1');

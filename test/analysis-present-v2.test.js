@@ -61,12 +61,16 @@ test('renders concise fractions, exact zero, and infinity', () => {
   assert.equal(renderExpression(infinity()), '\\infty');
 });
 
-test('uses parallel notation only with explicit proven equivalence metadata', () => {
+test('uses parallel notation for resistances (group.js) or proven equivalence metadata, never for conductances', () => {
   const r1 = symbol('R1');
   const r2 = symbol('R2');
   const equivalent = rationalFunction(multiply(r1, r2), add(r1, r2));
-  assert.notEqual(renderExpression(equivalent), 'R_{1} \\parallel R_{2}');
-  assert.equal(renderExpression(equivalent, { equivalence: provenParallel(equivalent, r1, r2) }), 'R_{1} \\parallel R_{2}');
+  assert.equal(renderExpression(equivalent), 'R_{1} \\parallel R_{2}');
+  assert.notEqual(renderExpression(equivalent, { grouping: false }), 'R_{1} \\parallel R_{2}');
+  assert.equal(renderExpression(equivalent, { grouping: false, equivalence: provenParallel(equivalent, r1, r2) }), 'R_{1} \\parallel R_{2}');
+  // g_1 g_2 / (g_1 + g_2) is two conductances in series: no parallel bars.
+  const [g1, g2] = [symbol('gm1'), symbol('gm2')];
+  assert.match(renderExpression(rationalFunction(multiply(g1, g2), add(g1, g2))), /^\\frac/);
 });
 
 test('finds a nested proof in an equivalences table by structural key, not just a top-level match', () => {
@@ -80,9 +84,11 @@ test('finds a nested proof in an equivalences table by structural key, not just 
   // the very top).
   const parallelAsFactor = multiply(r1, r2, power(add(r1, r2), -1));
   const whole = add(r3, parallelAsFactor);
-  assert.notEqual(renderExpression(parallelAsFactor), 'R_{1} \\parallel R_{2}');
+  assert.notEqual(renderExpression(parallelAsFactor, { grouping: false }), 'R_{1} \\parallel R_{2}');
   const equivalences = equivalenceTable([provenParallel(parallelAsFactor, r1, r2)]);
-  assert.equal(renderExpression(whole, { equivalences }), '\\left(R_{1} \\parallel R_{2}\\right) + R_{3}');
+  assert.equal(renderExpression(whole, { equivalences, grouping: false }), '\\left(R_{1} \\parallel R_{2}\\right) + R_{3}');
+  // The grouper finds the same parallel with no proof.
+  assert.equal(renderExpression(whole), '\\left(R_{1} \\parallel R_{2}\\right) + R_{3}');
 });
 
 test('renders standard quantity and zero-based root labels', () => {
@@ -135,7 +141,7 @@ test('a proven parallel spread over a fraction\'s factors is shown as one parall
   // g_m2 r_o2 g_m5 r_o4 / (r_o2 + r_o4): the parallel's factors among the others.
   const gain = rationalFunction(multiply(gm2, ro2, gm5, ro4), add(ro2, ro4));
   assert.equal(renderExpression(gain, { equivalences }), 'g_{m2} \\, g_{m5} \\, \\left(r_{o2} \\parallel r_{o4}\\right)');
-  // Without the proof it stays a fraction; with a sum that is not the parallel's, too.
-  assert.match(renderExpression(gain), /^\\frac/);
+  // Without the proof and without the grouper it stays a fraction; with a sum that is not the parallel's, too.
+  assert.match(renderExpression(gain, { grouping: false }), /^\\frac/);
   assert.match(renderExpression(rationalFunction(multiply(gm2, ro2, ro4), add(ro2, gm5)), { equivalences }), /^\\frac/);
 });

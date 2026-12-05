@@ -646,18 +646,31 @@ function syncGroupAnnotateToggle(group) {
   toggle.indeterminate = checked > 0 && checked < rows.length;
 }
 
+/** A row title in label markup (V_{OUT}) as text with its subscripts. */
+function appendTitle(el, title) {
+  for (const run of parseLabelRuns(String(title))) {
+    if (!run.sub && !run.super) { el.append(run.text); continue; }
+    const node = document.createElement(run.sub ? 'sub' : 'sup');
+    node.textContent = run.text;
+    el.append(node);
+  }
+}
+
+/** A row title as plain text, for a label read aloud. */
+const plainTitle = (title) => parseLabelRuns(String(title)).map((run) => run.text).join('');
+
 function analysisEquationRow({ title, group, result: child }, report) {
   const row = document.createElement('div');
   row.className = 'analysis-equation-row';
   const heading = document.createElement('div');
   heading.className = 'analysis-equation-label';
   if (group !== 'definitions' && child?.ok && child.equation) {
-    const toggle = annotateToggle(`Annotate ${title.toLowerCase()}`);
+    const toggle = annotateToggle(`Annotate ${plainTitle(title).toLowerCase()}`);
     toggle.dataset.annotateRow = title;
     toggle.checked = !annotationExcluded.has(title);
     heading.append(toggle);
   }
-  heading.append(title);
+  appendTitle(heading, title);
   if (child?.table) {
     const note = document.createElement('span');
     note.className = 'analysis-equation-label-note';
