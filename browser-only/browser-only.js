@@ -13483,12 +13483,33 @@ function renderPower(value, context, options) {
   return `${baseText}^{${value.exponent}}`;
 }
 
+/** Factors with a symbol that is in them two or more times as one power: r_{o10}^{2}, never r_{o10} r_{o10}. */
+function mergedSymbolPowers(factors) {
+  const exponents = new Map();
+  for (const factor of factors) {
+    const base = factor?.kind === 'symbol' ? factor : factor?.kind === 'power' && factor.base?.kind === 'symbol' && factor.exponent > 0 ? factor.base : null;
+    if (base) exponents.set(base.name, (exponents.get(base.name) || 0) + (factor.kind === 'power' ? factor.exponent : 1));
+  }
+  if (![...exponents.values()].some((e, i) => e > 1) || exponents.size === factors.filter((f) => f?.kind === 'symbol' || (f?.kind === 'power' && f.base?.kind === 'symbol' && f.exponent > 0)).length) return factors;
+  const done = new Set();
+  const out = [];
+  for (const factor of factors) {
+    const base = factor?.kind === 'symbol' ? factor : factor?.kind === 'power' && factor.base?.kind === 'symbol' && factor.exponent > 0 ? factor.base : null;
+    if (!base) { out.push(factor); continue; }
+    if (done.has(base.name)) continue;
+    done.add(base.name);
+    const exponent = exponents.get(base.name);
+    out.push(exponent === 1 ? base : { kind: 'power', base, exponent });
+  }
+  return out;
+}
+
 function renderProduct(value, context, options) {
   const fraction = composedFraction(value, context, options);
   if (fraction) return fraction;
   const negative = isNegative(value);
   const positive = unsigned(value);
-  const visible = sortProductFactors(positive.kind === 'multiply' ? positive.factors : [positive], context);
+  const visible = sortProductFactors(mergedSymbolPowers(positive.kind === 'multiply' ? positive.factors : [positive]), context);
   const body = visible.length
     ? visible.map((factor) => render(factor, PRECEDENCE.product, context, options)).join(' \\, ')
     : '1';

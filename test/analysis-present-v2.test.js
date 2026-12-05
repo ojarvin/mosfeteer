@@ -145,3 +145,9 @@ test('a proven parallel spread over a fraction\'s factors is shown as one parall
   assert.match(renderExpression(gain, { grouping: false }), /^\\frac/);
   assert.match(renderExpression(rationalFunction(multiply(gm2, ro2, ro4), add(ro2, gm5)), { equivalences }), /^\\frac/);
 });
+
+test('a symbol that is in a product two times is written as a power', () => {
+  const [c, r] = [symbol('CL'), symbol('ro10')];
+  const twice = { kind: 'multiply', factors: [c, r, r] };
+  assert.equal(renderExpression(twice), 'r_{o10}^{2} \\, C_{L}');
+});
