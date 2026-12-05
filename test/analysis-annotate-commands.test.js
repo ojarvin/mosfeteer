@@ -53,6 +53,8 @@ test('analyze equations --annotate writes the table once, in place again, and ke
   assert.equal(form.output, circuit.netOfTerminal('VOUT.p').id);
   assert.equal(form.options.noiseThermal, true);
   assert.deepEqual(form.annotationExcluded, ['Ports']);
+  // What the table was taken under is no window option.
+  assert.equal('conditions' in circuit.windows.analysis.options, false);
   // Again: the same figure rewritten, never a second.
   const again = runCommand(circuit, 'analyze equations VOUT --input VIN --annotate');
   assert.match(again.text, /updated the small-signal equations table/);
@@ -254,5 +256,18 @@ test('the table states its conditions: the nets at AC ground, the loop\'s break,
     '\\text{Conditions} & V_{TAIL}\\text{ and }V_{INN}\\text{ at AC ground for the gains and impedances}',
     ' & \\text{Loop gain from }V_{INN}\\text{ around to }V_{OUT}\\text{; }V_{INN}\\text{ is driven, not held}',
     ' & \\text{T(s) without the Miller split; the loop stages with it}',
+  ]);
+});
+
+test('a row of roots goes on the drawing one root a line, cut only between roots', async () => {
+  const { smallSignalTable } = await import('../src/core/analysis/annotation-tables.js');
+  const report = { ok: true, equationEntries: [
+    { group: 'roots', title: 'Poles', result: { ok: true, roots: true, equation: 'p_{0} = -a,\\quad p_{1} \\approx -\\frac{b}{c_{1,\\quad 2}}' } },
+    { group: 'transfers', title: 'Gain', result: { ok: true, equation: 'A = x,\\quad y' } },
+  ] };
+  assert.deepEqual(smallSignalTable(report).text.split('\n'), [
+    '\\text{Poles} & p_{0} = -a',
+    ' & p_{1} \\approx -\\frac{b}{c_{1,\\quad 2}}',
+    '\\text{Gain} & A = x,\\quad y',
   ]);
 });

@@ -1769,6 +1769,7 @@ function smallSignalEquationsCommand(circuit, pos, flags, result) {
     const { deviceRegions: regions = {}, ...formOptions } = report.analysisOptions;
     delete formOptions.devices;
     delete formOptions.dominantPoleApplied;
+    delete formOptions.conditions;
     circuit.windows.analysis = {
       input: report.input?.netId || input,
       output: report.output?.netId || output,

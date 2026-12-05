@@ -456,7 +456,8 @@ function cleanChild(child) {
   return result;
 }
 
-const ROOT_SEPARATOR = ',\\quad ';
+/** Between the roots of one Poles or Zeros row. */
+export const ROOT_SEPARATOR = ',\\quad ';
 
 /**
  * One Poles or Zeros row: the roots' own equations shown together. The joined
@@ -471,6 +472,7 @@ function rootRow(roots) {
   return {
     ok: true,
     equation,
+    roots: true,
     expressions: roots.map((root) => root.root || root.expression).filter((value) => value?.kind),
     ...(parts.every(Boolean) ? { equationProvenance: joinProvenanceRenders(parts, ROOT_SEPARATOR) } : {}),
   };
@@ -931,9 +933,9 @@ function fractionRows(label, title, value, approximate, presentation = {}) {
 
 /** Split poles (response.js splitPoles) as one row: p_k approximately each value, then the condition. */
 function splitPoleRow(values, presentation, first = 0) {
-  const pieces = values.flatMap((value, n) => [`${n ? ',\\quad ' : ''}p_{${first + n}} \\approx `, { value, options: presentation }]);
+  const pieces = values.flatMap((value, n) => [`${n ? ROOT_SEPARATOR : ''}p_{${first + n}} \\approx `, { value, options: presentation }]);
   pieces.push(` \\quad (${values.map((_, n) => `|p_{${first + n}}|`).join(' \\ll ')})`);
-  return { ...pieceRow(pieces, values), separated: true };
+  return { ...pieceRow(pieces, values), roots: true, separated: true };
 }
 
 /** Whether a value depends on the frequency variable. */

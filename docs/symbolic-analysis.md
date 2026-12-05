@@ -322,7 +322,9 @@ taken out (`withCommonFactor`, group.js). A monomial alone in common
 is divided out of each term as written, so the nesting stays; a term that
 holds it only multiplied out keeps the sum as written. A shorter one (1/(s C),
 g_m R/(1 + s R C)) keeps its one-line form. The report breaks a long N or
-D row at its + signs; the table on the drawing does not.
+D row at its + signs; the table on the drawing does not. The table on
+the drawing puts each root of a Poles or Zeros row on its own line
+(`result.roots`, `smallSignalAnnotationEntries`).
 
 Rows that add no information are omitted. The Equations tab groups the rows
 into collapsible sections (`EQUATION_GROUPS` in `report-adapter.js`): ports,

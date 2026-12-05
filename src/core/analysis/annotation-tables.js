@@ -6,6 +6,7 @@
  */
 
 import { annotationAssumptions, annotationConditions } from './options.js';
+import { ROOT_SEPARATOR } from './report-adapter.js';
 import { labelMarkupTex } from '../tex-markup.js';
 import { logicNameTex } from './logic.js';
 import { rowCount } from './logic-synthesis.js';
@@ -72,6 +73,24 @@ function neededDefinitionLines(lines, equations) {
   return lines.filter((line) => needed.has(line));
 }
 
+/** `tex` cut at each `separator` outside braces. */
+function topLevelParts(tex, separator) {
+  const parts = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < tex.length; i++) {
+    if (tex[i] === '{') depth++;
+    else if (tex[i] === '}') depth--;
+    else if (depth === 0 && tex.startsWith(separator, i)) {
+      parts.push(tex.slice(start, i));
+      start = i + separator.length;
+      i = start - 1;
+    }
+  }
+  parts.push(tex.slice(start));
+  return parts;
+}
+
 /**
  * The rows a small-signal report puts on the drawing: each row whose title
  * `excluded` does not hold, and after them the definitions those rows use
@@ -84,7 +103,11 @@ export function smallSignalAnnotationEntries(report, excluded = new Set()) {
   const where = entries.find(({ group }) => group === 'definitions');
   const lines = where ? neededDefinitionLines(where.result.lines, chosen.map(({ result }) => result.equation)) : [];
   return [
-    ...chosen.map(({ title, result }) => ({ title, equation: result.equation })),
+    // A row of roots has one root a line: three long poles side by side make the table too wide.
+    ...chosen.map(({ title, result }) => {
+      const parts = result.roots ? topLevelParts(result.equation, ROOT_SEPARATOR) : [result.equation];
+      return parts.length > 1 ? { title, lines: parts } : { title, equation: result.equation };
+    }),
     ...(lines.length ? [{ title: where.title, lines }] : []),
   ];
 }

@@ -163,6 +163,7 @@ __exports.synthesisEquations = synthesisEquations;
 __exports.switchedCapTable = switchedCapTable;
 __exports.signalFlowTable = signalFlowTable;
 let annotationAssumptions, annotationConditions; __bind(() => { ({ annotationAssumptions, annotationConditions } = __require("src/core/analysis/options.js")); });
+let ROOT_SEPARATOR; __bind(() => { ({ ROOT_SEPARATOR } = __require("src/core/analysis/report-adapter.js")); });
 let labelMarkupTex; __bind(() => { ({ labelMarkupTex } = __require("src/core/tex-markup.js")); });
 let logicNameTex; __bind(() => { ({ logicNameTex } = __require("src/core/analysis/logic.js")); });
 let rowCount; __bind(() => { ({ rowCount } = __require("src/core/analysis/logic-synthesis.js")); });
@@ -173,6 +174,7 @@ let transferTex; __bind(() => { ({ transferTex } = __require("src/core/analysis/
  * and the analyze commands' --annotate share these, so a table annotated
  * from either reads the same.
  */
+
 
 
 
@@ -241,6 +243,24 @@ function neededDefinitionLines(lines, equations) {
   return lines.filter((line) => needed.has(line));
 }
 
+/** `tex` cut at each `separator` outside braces. */
+function topLevelParts(tex, separator) {
+  const parts = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < tex.length; i++) {
+    if (tex[i] === '{') depth++;
+    else if (tex[i] === '}') depth--;
+    else if (depth === 0 && tex.startsWith(separator, i)) {
+      parts.push(tex.slice(start, i));
+      start = i + separator.length;
+      i = start - 1;
+    }
+  }
+  parts.push(tex.slice(start));
+  return parts;
+}
+
 /**
  * The rows a small-signal report puts on the drawing: each row whose title
  * `excluded` does not hold, and after them the definitions those rows use
@@ -253,7 +273,11 @@ function smallSignalAnnotationEntries(report, excluded = new Set()) {
   const where = entries.find(({ group }) => group === 'definitions');
   const lines = where ? neededDefinitionLines(where.result.lines, chosen.map(({ result }) => result.equation)) : [];
   return [
-    ...chosen.map(({ title, result }) => ({ title, equation: result.equation })),
+    // A row of roots has one root a line: three long poles side by side make the table too wide.
+    ...chosen.map(({ title, result }) => {
+      const parts = result.roots ? topLevelParts(result.equation, ROOT_SEPARATOR) : [result.equation];
+      return parts.length > 1 ? { title, lines: parts } : { title, equation: result.equation };
+    }),
     ...(lines.length ? [{ title: where.title, lines }] : []),
   ];
 }
@@ -15954,6 +15978,7 @@ function cleanChild(child) {
   return result;
 }
 
+/** Between the roots of one Poles or Zeros row. */
 const ROOT_SEPARATOR = ',\\quad ';
 
 /**
@@ -15969,6 +15994,7 @@ function rootRow(roots) {
   return {
     ok: true,
     equation,
+    roots: true,
     expressions: roots.map((root) => root.root || root.expression).filter((value) => value?.kind),
     ...(parts.every(Boolean) ? { equationProvenance: joinProvenanceRenders(parts, ROOT_SEPARATOR) } : {}),
   };
@@ -16429,9 +16455,9 @@ function fractionRows(label, title, value, approximate, presentation = {}) {
 
 /** Split poles (response.js splitPoles) as one row: p_k approximately each value, then the condition. */
 function splitPoleRow(values, presentation, first = 0) {
-  const pieces = values.flatMap((value, n) => [`${n ? ',\\quad ' : ''}p_{${first + n}} \\approx `, { value, options: presentation }]);
+  const pieces = values.flatMap((value, n) => [`${n ? ROOT_SEPARATOR : ''}p_{${first + n}} \\approx `, { value, options: presentation }]);
   pieces.push(` \\quad (${values.map((_, n) => `|p_{${first + n}}|`).join(' \\ll ')})`);
-  return { ...pieceRow(pieces, values), separated: true };
+  return { ...pieceRow(pieces, values), roots: true, separated: true };
 }
 
 /** Whether a value depends on the frequency variable. */
@@ -16711,6 +16737,7 @@ function buildAdapted(report, presentation = {}) {
   return base;
 }
 
+__exports.ROOT_SEPARATOR = ROOT_SEPARATOR;
 __exports.EQUATION_GROUPS = EQUATION_GROUPS;
 };
 
@@ -28229,6 +28256,7 @@ function smallSignalEquationsCommand(circuit, pos, flags, result) {
     const { deviceRegions: regions = {}, ...formOptions } = report.analysisOptions;
     delete formOptions.devices;
     delete formOptions.dominantPoleApplied;
+    delete formOptions.conditions;
     circuit.windows.analysis = {
       input: report.input?.netId || input,
       output: report.output?.netId || output,
