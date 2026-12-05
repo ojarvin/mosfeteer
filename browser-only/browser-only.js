@@ -12587,6 +12587,41 @@ function displayProduct(factors) {
   return visible.length === 1 ? visible[0] : { kind: 'multiply', factors: visible };
 }
 
+/** The factors of a product, or the value as one factor. */
+const factorList = (value) => (value?.kind === 'multiply' ? value.factors : [value]);
+
+/**
+ * Take each proven parallel `a b / (a + b)` out of the factors `n` over `d`
+ * when all its numerator factors are in `n` and its sum is in `d`. A
+ * fraction that only holds such a parallel spread over its factors then
+ * shows it as one factor, r_{o2} \parallel r_{o4}. The value is the same.
+ */
+function pullParallels(n, d, options) {
+  const table = options.equivalences instanceof Map ? options.equivalences : null;
+  if (!table || !d.length) return { n, d, pulled: [] };
+  const pulled = [];
+  let [top, bottom] = [n, d];
+  const take = (pool, wanted) => {
+    const rest = [...pool];
+    for (const factor of wanted) {
+      const at = rest.findIndex((item) => structuralKey(item) === structuralKey(factor));
+      if (at < 0) return null;
+      rest.splice(at, 1);
+    }
+    return rest;
+  };
+  for (const proof of table.values()) {
+    const parallel = proof?.equivalent;
+    if (!operandsOf(proof) || parallel?.kind !== 'rational' || parallel.denominator?.kind !== 'add') continue;
+    const restTop = take(top, factorList(parallel.numerator));
+    const restBottom = restTop && take(bottom, factorList(parallel.denominator));
+    if (!restBottom) continue;
+    [top, bottom] = [restTop, restBottom];
+    pulled.push(parallel);
+  }
+  return { n: top, d: bottom, pulled };
+}
+
 /** Display-only fraction composition. Parallel identities remain indivisible
  * factors; no circuit polynomial is expanded or approximated here. */
 function composedFraction(value, context, options) {
@@ -12653,9 +12688,16 @@ function composedFraction(value, context, options) {
     return { n: [node], d: [] };
   }
   try {
-    const { n, d } = parts(value);
+    const split = parts(value);
+    const { n: rest, d, pulled } = pullParallels(split.n, split.d, options);
+    const n = [...rest, ...pulled];
     const denominator = displayProduct(d);
-    if (isNumber(denominator) && denominator.numerator === 1n) return null;
+    if (isNumber(denominator) && denominator.numerator === 1n) {
+      // Only parallels were over the bar: the product of the factors and the parallels.
+      if (!pulled.length) return null;
+      const product = displayProduct(n);
+      return render(product, PRECEDENCE.product, context, options);
+    }
     const numerator = displayProduct(n);
     const negative = isNegative(numerator) !== isNegative(denominator);
     const equivalences = new Map(options.equivalences instanceof Map
@@ -14722,19 +14764,29 @@ function rootProvenance(kind, index, value, presentation = {}) {
 
 function rootsOf(response, kind, presentation = {}) {
   const roots = response?.[kind] || [];
-  return roots.map((root, index) => {
+  const letter = kind === 'poles' ? 'p' : 'z';
+  // A root group with no closed form (a cubic or higher) takes one index per root.
+  let next = 0;
+  return roots.map((root) => {
     const value = rootValue(root);
-    return {
-      ...root,
-      index,
-      ...(value !== undefined
-        ? {
-          root: value,
-          equation: renderRootEquation(kind === 'poles' ? 'pole' : 'zero', index, value, presentation),
-          equationProvenance: rootProvenance(kind, index, value, presentation),
-        }
-        : { ...(root.equation ? { equation: root.equation.replace(/([pz])_\{?\d+\}?/i, `$1_{${index}}`) } : {}) }),
-    };
+    const index = next;
+    next += value === undefined && root.polynomial?.kind ? Math.max(1, root.order || 1) : 1;
+    if (value !== undefined) {
+      return {
+        ...root,
+        index,
+        root: value,
+        equation: renderRootEquation(kind === 'poles' ? 'pole' : 'zero', index, value, presentation),
+        equationProvenance: rootProvenance(kind, index, value, presentation),
+      };
+    }
+    // The roots of a polynomial in s: shown as the equation that they solve.
+    if (root.polynomial?.kind) {
+      const last = next - 1;
+      const names = last > index ? `${letter}_{${index}}, \\ldots, ${letter}_{${last}}` : `${letter}_{${index}}`;
+      return { ...root, index, equation: `${names}: \\; ${renderExpression(root.polynomial, presentation)} = 0`, expression: root.polynomial };
+    }
+    return { ...root, index, ...(root.equation ? { equation: root.equation.replace(/([pz])_\{?\d+\}?/i, `$1_{${index}}`) } : {}) };
   });
 }
 
@@ -14902,7 +14954,7 @@ function rootRow(roots) {
   return {
     ok: true,
     equation,
-    expressions: roots.map((root) => root.root).filter((value) => value?.kind),
+    expressions: roots.map((root) => root.root || root.expression).filter((value) => value?.kind),
     ...(parts.every(Boolean) ? { equationProvenance: joinProvenanceRenders(parts, ROOT_SEPARATOR) } : {}),
   };
 }

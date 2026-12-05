@@ -321,3 +321,22 @@ test('a gate driven through a resistor is still Miller-split, its definitions an
   assert.ok(text.includes('p_{0} = -\\\\frac{r_{o1} + r_{o2}}{C_{M1,out} \\\\, r_{o1} \\\\, r_{o2}}'), 'the output pole');
   assert.ok(!text.includes('\\\\sqrt'), 'no quadratic formula for a quadratic that factors');
 });
+
+test('poles with no closed form (a cubic) get a row: the polynomial in s that they solve', async () => {
+  const { runCommand } = await import('../src/core/commands.js');
+  // Two stages, R_M and C_M split by Miller: a shunt at each side and C_L give three poles.
+  const circuit = new Circuit();
+  for (const line of ['add nmos M1 --at 0 0', 'add resistor R1 --at 0 -200 --rot 90', 'add nmos M2 --at 600 0', 'add resistor R2 --at 600 -200 --rot 90',
+    'add resistor RM --at 280 -400', 'add capacitor CM --at 440 -400', 'add capacitor CL --at 800 160 --rot 90', 'add supply VDD --at 300 -480', 'add ground GND --at 300 320',
+    'add input VIN --at -280 0', 'add output VOUT --at 960 -80',
+    'connect VIN.p M1.g', 'connect M1.d R1.b M2.g RM.a', 'connect RM.b CM.a', 'connect M2.d R2.b CM.b CL.a VOUT.p', 'connect M1.s M2.s CL.b GND.gnd', 'connect R1.a R2.a VDD.p']) runCommand(circuit, line);
+  const report = analyzeSmallSignalV2(circuit, { input: 'VIN', output: 'VOUT' });
+  assert.equal(report.ok, true, report.error || '');
+  assert.ok(report.assumptions.includes('Miller approximation (M2)'));
+  const gui = adaptCombinedReport(report);
+  const poles = gui.equationEntries.find((entry) => entry.title === 'Poles')?.result.equation;
+  assert.match(poles, /^p_\{0\}, \\ldots, p_\{2\}: \\; s\^\{3\} .* = 0$/);
+  assert.doesNotThrow(() => texToMathML(poles));
+  // The zeros follow the split model: the branch's own zero at each side.
+  assert.equal(gui.equationEntries.find((entry) => entry.title === 'Zeros')?.result.equation, 'z_{0} = -\\frac{1}{C_{M} \\, R_{M}},\\quad z_{1} = -\\frac{1}{C_{M} \\, R_{M}}');
+});

@@ -280,8 +280,10 @@ A_v(0)   = lim s→0 A_v(s)
 This makes capacitors open and inductors short without rebuilding a separate
 DC circuit. AC rows are shown only when `s` remains after cancellation. Poles
 and zeros are taken from the canceled denominator and numerator; indexing
-starts at zero (`p_0`, `z_0`). First- and second-order roots are explicit, while
-higher-order results may remain polynomial. A second-order one that
+starts at zero (`p_0`, `z_0`). First- and second-order roots are explicit.
+Roots of a higher-order polynomial get a row that shows the polynomial,
+for example `p_0, \ldots, p_2: \; s^3 ... = 0`. The row is never left out.
+A second-order one that
 factors into first-order terms over the symbols (a Miller-split stage's
 input and output poles) is two first-order roots, never the quadratic
 formula (`splitQuadraticRoots`, `response.js`).
@@ -538,7 +540,10 @@ markup. Parallel groups render with `||`, products follow textbook factor
 order with adjacent transistor `g_m r_o` pairs, and small resistive branch sums
 are flattened to avoid nested parentheses. Nested quotient and reciprocal
 identities compose into one fraction; multiplying factors in poles and zeros
-are collected in its numerator, while proven parallel branches remain visible. Fraction spacing is measured in
+are collected in its numerator, while proven parallel branches remain visible. A
+proven parallel spread over a fraction is taken out as one factor: `g_m2 r_o2
+g_m5 r_o4 / (r_o2 + r_o4)` shows as `g_m2 g_m5 (r_o2 || r_o4)`
+(`pullParallels`, present.js). The value does not change. Fraction spacing is measured in
 consistent units before final label placement and remains stable across zoom
 and reload.
 

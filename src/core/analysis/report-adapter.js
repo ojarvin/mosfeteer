@@ -234,19 +234,29 @@ function rootProvenance(kind, index, value, presentation = {}) {
 
 function rootsOf(response, kind, presentation = {}) {
   const roots = response?.[kind] || [];
-  return roots.map((root, index) => {
+  const letter = kind === 'poles' ? 'p' : 'z';
+  // A root group with no closed form (a cubic or higher) takes one index per root.
+  let next = 0;
+  return roots.map((root) => {
     const value = rootValue(root);
-    return {
-      ...root,
-      index,
-      ...(value !== undefined
-        ? {
-          root: value,
-          equation: renderRootEquation(kind === 'poles' ? 'pole' : 'zero', index, value, presentation),
-          equationProvenance: rootProvenance(kind, index, value, presentation),
-        }
-        : { ...(root.equation ? { equation: root.equation.replace(/([pz])_\{?\d+\}?/i, `$1_{${index}}`) } : {}) }),
-    };
+    const index = next;
+    next += value === undefined && root.polynomial?.kind ? Math.max(1, root.order || 1) : 1;
+    if (value !== undefined) {
+      return {
+        ...root,
+        index,
+        root: value,
+        equation: renderRootEquation(kind === 'poles' ? 'pole' : 'zero', index, value, presentation),
+        equationProvenance: rootProvenance(kind, index, value, presentation),
+      };
+    }
+    // The roots of a polynomial in s: shown as the equation that they solve.
+    if (root.polynomial?.kind) {
+      const last = next - 1;
+      const names = last > index ? `${letter}_{${index}}, \\ldots, ${letter}_{${last}}` : `${letter}_{${index}}`;
+      return { ...root, index, equation: `${names}: \\; ${renderExpression(root.polynomial, presentation)} = 0`, expression: root.polynomial };
+    }
+    return { ...root, index, ...(root.equation ? { equation: root.equation.replace(/([pz])_\{?\d+\}?/i, `$1_{${index}}`) } : {}) };
   });
 }
 
@@ -414,7 +424,7 @@ function rootRow(roots) {
   return {
     ok: true,
     equation,
-    expressions: roots.map((root) => root.root).filter((value) => value?.kind),
+    expressions: roots.map((root) => root.root || root.expression).filter((value) => value?.kind),
     ...(parts.every(Boolean) ? { equationProvenance: joinProvenanceRenders(parts, ROOT_SEPARATOR) } : {}),
   };
 }

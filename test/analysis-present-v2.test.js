@@ -127,3 +127,15 @@ test('a rational of numbers in s reads as decimals: the denominator\'s constant 
   assert.equal(numericRationalTex(big), '\\frac{-3}{2 \\cdot 10^{6} \\, s + 1}');
   assert.equal(numericRationalTex(numericRational(numericSymbol('g_m'), numericInteger(1), { variable: 's' })), null);
 });
+
+test('a proven parallel spread over a fraction\'s factors is shown as one parallel factor', () => {
+  const [ro2, ro4, gm5] = ['ro2', 'ro4', 'gm5'].map(symbol);
+  const parallel = rationalFunction(multiply(ro2, ro4), add(ro2, ro4));
+  const equivalences = equivalenceTable([provenParallel(parallel, ro2, ro4)]);
+  // g_m2 r_o2 g_m5 r_o4 / (r_o2 + r_o4): the parallel's factors among the others.
+  const gain = rationalFunction(multiply(gm2, ro2, gm5, ro4), add(ro2, ro4));
+  assert.equal(renderExpression(gain, { equivalences }), 'g_{m2} \\, g_{m5} \\, \\left(r_{o2} \\parallel r_{o4}\\right)');
+  // Without the proof it stays a fraction; with a sum that is not the parallel's, too.
+  assert.match(renderExpression(gain), /^\\frac/);
+  assert.match(renderExpression(rationalFunction(multiply(gm2, ro2, ro4), add(ro2, gm5)), { equivalences }), /^\\frac/);
+});
