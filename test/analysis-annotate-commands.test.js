@@ -227,3 +227,15 @@ test('a parallel bar in the equation table has no fixed size: it stretches to it
   assert.equal(row, 'Z_{out}(s) = r_{o5} \\Vert \\frac{1}{s \\, C_{L}} \\Vert \\frac{1}{C \\, \\left(r_{o2} \\Vert r_{o4}\\right)}');
   assert.doesNotMatch(row, /\\Big/);
 });
+
+test('in a row title only _{...} is a subscript: a bare _ in a net name stays a character', async () => {
+  const { smallSignalTable } = await import('../src/core/analysis/annotation-tables.js');
+  const report = { ok: true, equationEntries: [
+    { title: 'Poles of stage 2, at MILLER_SERIES, V_{O1} and V_{OUT}', group: 'loop', result: { ok: true, equation: 'p_{0} = 1' } },
+    { title: 'Poles at A_B_{C}', group: 'loop', result: { ok: true, equation: 'p_{1} = 1' } },
+  ] };
+  assert.deepEqual(smallSignalTable(report).text.split('\n'), [
+    '\\text{Poles of stage 2, at MILLER_SERIES, }V_{O1}\\text{ and }V_{OUT} & p_{0} = 1',
+    '\\text{Poles at }A\\_B_{C} & p_{1} = 1',
+  ]);
+});

@@ -11,6 +11,7 @@
  * any other document, which is what makes it checkable -- analyzing the model
  * must reproduce the source schematic's equations.
  */
+import { labelMarkupTex } from '../tex-markup.js';
 import { Circuit, LABEL_ALIGN_INSET, MATH_LABEL_PAD, MATH_WIDTH_DRAWN } from '../model.js';
 import { GRID, ceilGrid, floorGrid, snap } from '../grid.js';
 import { rectsOverlap } from '../geometry.js';
@@ -95,7 +96,8 @@ function textbookSymbol(raw) {
 /** A node's name as math: a textbook name (`V_{OUT}`) as it is, a plain
  * one (`VIN`, `N4`) upright. */
 function mathNode(name) {
-  return /[_^\\]/.test(name) ? name : `\\mathrm{${name}}`;
+  // Only _{...} and ^{...} are scripts: MILLER_SERIES is a plain name, upright.
+  return /[_^]\{|\\/.test(name) ? labelMarkupTex(name) : `\\mathrm{${name}}`;
 }
 
 /**

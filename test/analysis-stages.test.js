@@ -135,3 +135,14 @@ test('without the Miller split, a stage coupled through C_M shows the poles and 
   // The one zero: the current through R_M and C_M against g_m5.
   assert.equal(gui.equationEntries.find((entry) => entry.title === zeros).result.equation, 'z_{0} = -\\frac{g_{m5}}{C_{M} \\, \\left(g_{m5} \\, R_{M} - 1\\right)}');
 });
+
+test('a node named with a bare _ keeps it as a character in its impedance symbol', () => {
+  const circuit = new Circuit();
+  for (const line of ['add nmos M1 --at 0 0', 'add resistor R1 --at 0 -200 --rot 90', 'add nmos M2 --at 600 0', 'add resistor R2 --at 600 -200 --rot 90',
+    'add supply VDD --at 300 -480', 'add ground GND --at 300 320', 'add input VIN --at -280 0', 'add output VOUT --at 960 -80',
+    'connect VIN.p M1.g', 'connect M1.d R1.b M2.g --name MID_NODE', 'connect M2.d R2.b VOUT.p', 'connect M1.s M2.s GND.gnd', 'connect R1.a R2.a VDD.p']) runCommand(circuit, line);
+  const gui = adaptCombinedReport(analyzeSmallSignalV2(circuit, { input: 'VIN', output: 'VOUT' }));
+  const row = gui.equationEntries.find((entry) => entry.title === 'Impedance at MID_NODE');
+  assert.ok(row, gui.equationEntries.map((entry) => entry.title).join(' | '));
+  assert.match(row.result.equation, /^Z_\{MID\\_NODE\} /);
+});

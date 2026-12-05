@@ -1,4 +1,5 @@
 import { MOS_TYPES, asList, firstDefined } from './shared.js';
+import { labelMarkupTex } from '../tex-markup.js';
 import { analyzedCircuit, canonicalNetName } from '../model.js';
 import { feedbackParts, outputParts, resolveLoopBreak, returnRatio } from './loop-gain.js';
 import { poleTimeConstants } from './time-constants.js';
@@ -907,11 +908,12 @@ function portSymbols(name) {
   // A node already named as a voltage lends its subscript to the current, so
   // the pair reads as one: V_{DD} with I_{DD}. A name written without markup
   // is given the same textbook spelling rather than one of each.
+  // A bare _ is a plain character (tex-markup.js labelMarkupTex).
   if (/^V.+/.test(flat)) {
-    const subscript = flat.slice(1);
-    return { voltage: /[_^]\{/.test(raw) ? raw : `V_{${subscript}}`, current: `I_{${subscript}}` };
+    const subscript = labelMarkupTex(flat.slice(1));
+    return { voltage: /[_^]\{/.test(raw) ? labelMarkupTex(raw) : `V_{${subscript}}`, current: `I_{${subscript}}` };
   }
-  return { voltage: `v_{${flat}}`, current: `i_{${flat}}` };
+  return { voltage: `v_{${labelMarkupTex(flat)}}`, current: `i_{${labelMarkupTex(flat)}}` };
 }
 
 function portDefinitions(context, transferFunctions = ['Av']) {

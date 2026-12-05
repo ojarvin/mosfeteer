@@ -304,7 +304,13 @@ hover glows) in that color without changing their own styles.
   custom guide (Settings → Custom page guide…) takes a width in in, cm, mm,
   or pt and a text size, kept beside the choice. A report sizes every
   figure with it ([`notes-and-history.md`](notes-and-history.md)).
-- Labels support `_{...}` and `^{...}`. TeX in labels is a subset: the
+- Labels support `_{...}` and `^{...}`. Only these are scripts: a bare `_`
+  is a plain character (`MILLER_SERIES`) in labels and net names. Where a
+  net name goes into TeX (an equation, a table title, the model figure),
+  `labelMarkupTex` (`src/core/tex-markup.js`) escapes a bare `_`. Between
+  `$` signs, TeX's own rules apply. A part's symbol in an equation has its
+  textbook form (`symbolText`, present.js): `CLOAD` and `C_LOAD` both read
+  C_{LOAD}. TeX in labels is a subset: the
   structures `TEX_STRUCTURES` lists, Greek, and the symbols `TEX_SYMBOLS`
   (`src/core/tex-markup.js`), one table for the drawing's math
   (`texToMathML`) and the plots' markup (`texToLabelMarkup`); Learn → Math

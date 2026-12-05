@@ -111,3 +111,13 @@ export function plotTextMarkup(text) {
   if (!source.includes('$')) return source;
   return source.replace(/(?<!\\)\$\$?((?:[^$\\]|\\.)+?)\$\$?/g, (_, tex) => texToLabelMarkup(`$${tex}$`)).replace(/\\\$/g, '$');
 }
+
+/**
+ * Label markup as TeX math. In label markup only `_{...}` and `^{...}` are
+ * scripts; a bare `_` is a plain character (MILLER_SERIES), as the drawing
+ * shows it (model.js parseLabelRuns). Here it is escaped, so TeX shows it
+ * as it is.
+ */
+export function labelMarkupTex(text) {
+  return String(text ?? '').replace(/(?<!\\)_(?!\{)/g, '\\_');
+}

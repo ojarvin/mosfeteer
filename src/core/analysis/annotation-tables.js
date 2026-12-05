@@ -6,6 +6,7 @@
  */
 
 import { annotationAssumptions } from './options.js';
+import { labelMarkupTex } from '../tex-markup.js';
 import { logicNameTex } from './logic.js';
 import { rowCount } from './logic-synthesis.js';
 import { transferTex } from './signal-flow.js';
@@ -16,7 +17,8 @@ export const ANNOTATED_ROWS = 64;
 export const ANNOTATED_COLUMNS = 16;
 
 // A name in label markup with a subscript or a superscript, for example V_{OUT}.
-const MARKUP_NAME = /[A-Za-z][A-Za-z0-9]*(?:[_^](?:\{[^{}]*\}|[A-Za-z0-9]))+/g;
+// Only _{...} and ^{...} are scripts: MILLER_SERIES is plain text.
+const MARKUP_NAME = /[A-Za-z][A-Za-z0-9_]*(?:[_^]\{[^{}]*\})+/g;
 
 /** Words as TeX text. A name in label markup in the words is math, so
  *  V_{OUT} shows as in the equations. */
@@ -26,7 +28,7 @@ function text(words) {
   let at = 0;
   for (const match of source.matchAll(MARKUP_NAME)) {
     if (match.index > at) parts.push(`\\text{${source.slice(at, match.index)}}`);
-    parts.push(match[0]);
+    parts.push(labelMarkupTex(match[0]));
     at = match.index + match[0].length;
   }
   if (at < source.length || !parts.length) parts.push(`\\text{${source.slice(at)}}`);

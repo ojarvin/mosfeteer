@@ -163,6 +163,7 @@ __exports.synthesisEquations = synthesisEquations;
 __exports.switchedCapTable = switchedCapTable;
 __exports.signalFlowTable = signalFlowTable;
 let annotationAssumptions; __bind(() => { ({ annotationAssumptions } = __require("src/core/analysis/options.js")); });
+let labelMarkupTex; __bind(() => { ({ labelMarkupTex } = __require("src/core/tex-markup.js")); });
 let logicNameTex; __bind(() => { ({ logicNameTex } = __require("src/core/analysis/logic.js")); });
 let rowCount; __bind(() => { ({ rowCount } = __require("src/core/analysis/logic-synthesis.js")); });
 let transferTex; __bind(() => { ({ transferTex } = __require("src/core/analysis/signal-flow.js")); });
@@ -178,13 +179,15 @@ let transferTex; __bind(() => { ({ transferTex } = __require("src/core/analysis/
 
 
 
+
 /** Rows and columns a truth table on the drawing holds (render.js), one
  *  column the gap between inputs and outputs. */
 const ANNOTATED_ROWS = 64;
 const ANNOTATED_COLUMNS = 16;
 
 // A name in label markup with a subscript or a superscript, for example V_{OUT}.
-const MARKUP_NAME = /[A-Za-z][A-Za-z0-9]*(?:[_^](?:\{[^{}]*\}|[A-Za-z0-9]))+/g;
+// Only _{...} and ^{...} are scripts: MILLER_SERIES is plain text.
+const MARKUP_NAME = /[A-Za-z][A-Za-z0-9_]*(?:[_^]\{[^{}]*\})+/g;
 
 /** Words as TeX text. A name in label markup in the words is math, so
  *  V_{OUT} shows as in the equations. */
@@ -194,7 +197,7 @@ function text(words) {
   let at = 0;
   for (const match of source.matchAll(MARKUP_NAME)) {
     if (match.index > at) parts.push(`\\text{${source.slice(at, match.index)}}`);
-    parts.push(match[0]);
+    parts.push(labelMarkupTex(match[0]));
     at = match.index + match[0].length;
   }
   if (at < source.length || !parts.length) parts.push(`\\text{${source.slice(at)}}`);
@@ -3917,6 +3920,7 @@ __exports.numericSmallSignal = numericSmallSignal;
 __exports.numericLoopGain = numericLoopGain;
 __exports.analyzeSmallSignalV2 = analyzeSmallSignalV2;
 let MOS_TYPES, asList, firstDefined; __bind(() => { ({ MOS_TYPES, asList, firstDefined } = __require("src/core/analysis/shared.js")); });
+let labelMarkupTex; __bind(() => { ({ labelMarkupTex } = __require("src/core/tex-markup.js")); });
 let analyzedCircuit, canonicalNetName; __bind(() => { ({ analyzedCircuit, canonicalNetName } = __require("src/core/model.js")); });
 let feedbackParts, outputParts, resolveLoopBreak, returnRatio; __bind(() => { ({ feedbackParts, outputParts, resolveLoopBreak, returnRatio } = __require("src/core/analysis/loop-gain.js")); });
 let poleTimeConstants; __bind(() => { ({ poleTimeConstants } = __require("src/core/analysis/time-constants.js")); });
@@ -3935,6 +3939,7 @@ let compactRational; __bind(() => { ({ compactRational } = __require("src/core/a
 let buildNoiseReport, noiseProvenancePrimitives, noiseRequest; __bind(() => { ({ buildNoiseReport, noiseProvenancePrimitives, noiseRequest } = __require("src/core/analysis/noise.js")); });
 let infinity, integer, multiply, rational, rationalFunction, substituteRational; __bind(() => { ({ infinity, integer, multiply, rational, rationalFunction, substituteRational } = __require("src/core/analysis/rational.js")); });
 let equivalenceTable, provenParallel, provenProduct, provenQuotient, provenSum, renderEquation, renderExpression, renderQuantityEquation, renderRootEquation; __bind(() => { ({ equivalenceTable, provenParallel, provenProduct, provenQuotient, provenSum, renderEquation, renderExpression, renderQuantityEquation, renderRootEquation } = __require("src/core/analysis/present.js")); });
+
 
 
 
@@ -4827,11 +4832,12 @@ function portSymbols(name) {
   // A node already named as a voltage lends its subscript to the current, so
   // the pair reads as one: V_{DD} with I_{DD}. A name written without markup
   // is given the same textbook spelling rather than one of each.
+  // A bare _ is a plain character (tex-markup.js labelMarkupTex).
   if (/^V.+/.test(flat)) {
-    const subscript = flat.slice(1);
-    return { voltage: /[_^]\{/.test(raw) ? raw : `V_{${subscript}}`, current: `I_{${subscript}}` };
+    const subscript = labelMarkupTex(flat.slice(1));
+    return { voltage: /[_^]\{/.test(raw) ? labelMarkupTex(raw) : `V_{${subscript}}`, current: `I_{${subscript}}` };
   }
-  return { voltage: `v_{${flat}}`, current: `i_{${flat}}` };
+  return { voltage: `v_{${labelMarkupTex(flat)}}`, current: `i_{${labelMarkupTex(flat)}}` };
 }
 
 function portDefinitions(context, transferFunctions = ['Av']) {
@@ -9354,6 +9360,7 @@ function reduceNullors(system, opamps) {
 __modules["src/core/analysis/model-schematic.js"] = function (__require, __exports) {
 __exports.smallSignalSchematic = smallSignalSchematic;
 __exports.placeSmallSignalModel = placeSmallSignalModel;
+let labelMarkupTex; __bind(() => { ({ labelMarkupTex } = __require("src/core/tex-markup.js")); });
 let Circuit, LABEL_ALIGN_INSET, MATH_LABEL_PAD, MATH_WIDTH_DRAWN; __bind(() => { ({ Circuit, LABEL_ALIGN_INSET, MATH_LABEL_PAD, MATH_WIDTH_DRAWN } = __require("src/core/model.js")); });
 let GRID, ceilGrid, floorGrid, snap; __bind(() => { ({ GRID, ceilGrid, floorGrid, snap } = __require("src/core/grid.js")); });
 let rectsOverlap; __bind(() => { ({ rectsOverlap } = __require("src/core/geometry.js")); });
@@ -9373,6 +9380,7 @@ let renderExpression; __bind(() => { ({ renderExpression } = __require("src/core
  * any other document, which is what makes it checkable -- analyzing the model
  * must reproduce the source schematic's equations.
  */
+
 
 
 
@@ -9457,7 +9465,8 @@ function textbookSymbol(raw) {
 /** A node's name as math: a textbook name (`V_{OUT}`) as it is, a plain
  * one (`VIN`, `N4`) upright. */
 function mathNode(name) {
-  return /[_^\\]/.test(name) ? name : `\\mathrm{${name}}`;
+  // Only _{...} and ^{...} are scripts: MILLER_SERIES is a plain name, upright.
+  return /[_^]\{|\\/.test(name) ? labelMarkupTex(name) : `\\mathrm{${name}}`;
 }
 
 /**
@@ -15292,10 +15301,12 @@ __exports.isSensitive = isSensitive;
 __modules["src/core/analysis/report-adapter.js"] = function (__require, __exports) {
 __exports.adaptCombinedReport = adaptCombinedReport;
 let OWN, firstDefined; __bind(() => { ({ OWN, firstDefined } = __require("src/core/analysis/shared.js")); });
+let labelMarkupTex; __bind(() => { ({ labelMarkupTex } = __require("src/core/tex-markup.js")); });
 let analyzeResponse, splitPoles; __bind(() => { ({ analyzeResponse, splitPoles } = __require("src/core/analysis/response.js")); });
 let joinProvenanceRenders, renderExpression, renderExpressionWithProvenance, renderRootEquation, renderRootEquationWithProvenance, stripProvenanceMarkers, structuralKey; __bind(() => { ({ joinProvenanceRenders, renderExpression, renderExpressionWithProvenance, renderRootEquation, renderRootEquationWithProvenance, stripProvenanceMarkers, structuralKey } = __require("src/core/analysis/present.js")); });
 let infinity, integer, multiply, power, rationalFunction, rationalMultiply, symbol; __bind(() => { ({ infinity, integer, multiply, power, rationalFunction, rationalMultiply, symbol } = __require("src/core/analysis/rational.js")); });
 let chooseDefinitions, nameDefinitions, symbolsIn; __bind(() => { ({ chooseDefinitions, nameDefinitions, symbolsIn } = __require("src/core/analysis/definitions.js")); });
+
 
 
 
@@ -16093,8 +16104,8 @@ function carriesVariable(value, variable = 's') {
 
 /** The symbol of the impedance at a node: Z_{O1} at V_{O1}, Z_{N13} at N13. */
 function nodeImpedanceSymbol(name) {
-  const inner = /^V_\{(.+)\}$/.exec(name)?.[1] ?? /^V_(.+)$/.exec(name)?.[1] ?? name;
-  return `Z_{${String(inner).replace(/[{}]/g, '')}}`;
+  const inner = /^V_\{(.+)\}$/.exec(name)?.[1] ?? name;
+  return `Z_{${labelMarkupTex(String(inner).replace(/[{}]/g, ''))}}`;
 }
 
 /**
@@ -54756,6 +54767,7 @@ __exports.stripMathDelimiters = stripMathDelimiters;
 __exports.texToLabelMarkup = texToLabelMarkup;
 __exports.plainTexText = plainTexText;
 __exports.plotTextMarkup = plotTextMarkup;
+__exports.labelMarkupTex = labelMarkupTex;
 /**
  * Short TeX as plot and label markup (`_{}`, `^{}`, letters and symbols as
  * characters), for the texts drawn without a math typesetter: a plot's axis
@@ -54868,6 +54880,16 @@ function plotTextMarkup(text) {
   const source = String(text ?? '');
   if (!source.includes('$')) return source;
   return source.replace(/(?<!\\)\$\$?((?:[^$\\]|\\.)+?)\$\$?/g, (_, tex) => texToLabelMarkup(`$${tex}$`)).replace(/\\\$/g, '$');
+}
+
+/**
+ * Label markup as TeX math. In label markup only `_{...}` and `^{...}` are
+ * scripts; a bare `_` is a plain character (MILLER_SERIES), as the drawing
+ * shows it (model.js parseLabelRuns). Here it is escaped, so TeX shows it
+ * as it is.
+ */
+function labelMarkupTex(text) {
+  return String(text ?? '').replace(/(?<!\\)_(?!\{)/g, '\\_');
 }
 
 __exports.GREEK_LOWER = GREEK_LOWER;

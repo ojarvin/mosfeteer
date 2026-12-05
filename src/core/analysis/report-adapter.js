@@ -1,4 +1,5 @@
 import { OWN, firstDefined } from './shared.js';
+import { labelMarkupTex } from '../tex-markup.js';
 import { analyzeResponse, splitPoles } from './response.js';
 import {
   joinProvenanceRenders,
@@ -803,8 +804,8 @@ function carriesVariable(value, variable = 's') {
 
 /** The symbol of the impedance at a node: Z_{O1} at V_{O1}, Z_{N13} at N13. */
 function nodeImpedanceSymbol(name) {
-  const inner = /^V_\{(.+)\}$/.exec(name)?.[1] ?? /^V_(.+)$/.exec(name)?.[1] ?? name;
-  return `Z_{${String(inner).replace(/[{}]/g, '')}}`;
+  const inner = /^V_\{(.+)\}$/.exec(name)?.[1] ?? name;
+  return `Z_{${labelMarkupTex(String(inner).replace(/[{}]/g, ''))}}`;
 }
 
 /**
