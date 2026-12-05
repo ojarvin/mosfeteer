@@ -473,7 +473,9 @@ noise. `H_k` and `A_v` share the system determinant, so the input-referred
 ratio has the circuit's poles canceled.
 
 Each row is the DC limit of every transfer, so the result is the density
-below the first pole. Rows are power spectral densities in V²/Hz, labeled
+below the first pole. With A_v(0) finite and not zero, the input referral is
+H_k(0)/A_v(0): the limits are taken before the division, so a design with
+its capacitors solves its noise as cheaply as without them. Rows are power spectral densities in V²/Hz, labeled
 `S_{v,in,th}`, `S_{v,in,1/f}`, `S_{v,out,th}`, and `S_{v,out,1/f}`. A row shows
 the `4kT` or `1/f` prefix times one term per generator, e.g.
 `4kT(γ/g_{m1} + 1/(g_{m1}^2 R_D))`. A factor every term shares moves in front

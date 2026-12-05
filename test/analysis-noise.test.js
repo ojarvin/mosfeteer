@@ -156,3 +156,28 @@ test('the per-device table sets each generator term beside the others, for the p
   assert.equal(rs.cells['input-flicker'], undefined);
   assert.equal(stripProvenanceMarkers(rs.cells['input-thermal'].provenance.tex), 'R_{S}');
 });
+
+test('a capacitor changes no noise density: the input referral is the ratio of the two low-frequency limits', async () => {
+  const { Circuit } = await import('../src/core/model.js');
+  const { runCommand } = await import('../src/core/commands.js');
+  const build = (drawingOnly) => {
+    const circuit = new Circuit();
+    [['nmos', 'M1'], ['pmos', 'M2'], ['capacitor', 'CL'], ['capacitor', 'CC'], ['supply', 'VDD'], ['ground', 'GND'], ['input', 'VIN'], ['input', 'VB'], ['output', 'VOUT']]
+      .forEach(([type, refdes], i) => circuit.addComponent(type, { refdes, x: i * 400, y: 0 }));
+    const net = (name, ...refs) => { circuit._createNet(name).terminals = refs.map((ref) => circuit.resolveTerm(ref)); };
+    net('VIN', 'VIN.p', 'M1.g', 'CC.a');
+    net('VB', 'VB.p', 'M2.g');
+    net('VOUT', 'M1.d', 'M2.d', 'CL.a', 'CC.b', 'VOUT.p');
+    net('GND', 'M1.s', 'CL.b', 'GND.gnd');
+    net('VDD', 'M2.s', 'VDD.p');
+    if (drawingOnly) runCommand(circuit, 'drawing-only CL,CC on');
+    return circuit;
+  };
+  const rows = (circuit) => {
+    const report = analyzeSmallSignalV2(circuit, { input: 'VIN', output: 'VOUT', acGrounds: ['VB'], noise: true, ignoreBodyEffect: true });
+    assert.equal(report.noise.ok, true, report.noise.error);
+    return report.noise.rows.map((row) => [row.key, row.terms.map(({ component, exactExpression }) => [component, renderExpression(exactExpression)])]);
+  };
+  // C_C feeds the input through to the output: the gain has a zero, and the referral divides by it only at s = 0.
+  assert.deepEqual(rows(build(false)), rows(build(true)));
+});
