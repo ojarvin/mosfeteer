@@ -376,7 +376,16 @@ export function smallSignalSchematic(report, options = {}) {
   for (const element of branches) {
     for (const node of [element.a, element.b]) if (!level.has(node)) level.set(node, 1);
   }
-  const above = branches.filter((element) => element.kind === 'vccs' && element.a !== AC_GROUND_NODE).map((element) => [element.a, element.b]);
+  // An NMOS's drain stands above its source, a PMOS's source above its drain,
+  // as in the schematic. Without the polarity, a floating pair of the two
+  // (M9 and M10 between V_A and V_B) asks for each node above the other.
+  const pmos = (element) => {
+    try { return /^pmos/.test(options.circuit?.getComponent(element.metadata?.component)?.type || ''); }
+    catch { return false; }
+  };
+  const above = branches.filter((element) => element.kind === 'vccs')
+    .map((element) => (pmos(element) ? [element.b, element.a] : [element.a, element.b]))
+    .filter(([upper]) => upper !== AC_GROUND_NODE);
   for (let pass = 0, changed = true; changed; pass += 1) {
     changed = false;
     // Drains feeding back on their own sources leave no order to keep:

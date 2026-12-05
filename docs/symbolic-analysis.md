@@ -667,14 +667,17 @@ The Model tab draws the small-signal circuit the solve used
 transforms, so Miller shunts and omitted `r_o` show as the equations treat
 them: a Miller capacitance carries the equations' symbol, and the legend
 under the figure states its definition as "Where" does. It is an ordinary schematic on the grid, built from the editor's own
-symbols. The AC ground is the bottom row, and each transconductance's drain
-end stands a row above its source end, so a cascode stacks as it does in the
-schematic; every other node stands on the first row. A device's branches
+symbols. The AC ground is the bottom row. An NMOS's drain end stands a row
+above its source end, and a PMOS's source end a row above its drain end, so a
+cascode stacks as it does in the schematic, and a floating PMOS-NMOS pair
+(Monticelli's class-AB control) stands upright between its two nodes' rows.
+Every other node stands on the first row. Drains that still feed back on
+their own sources leave no order: then each node stands on the first row. A device's branches
 between the same two nodes (`g_m`, `g_mb`, `r_o`) stand side by side, sources
 first. Columns follow the schematic's left-to-right order, and a unit that
 hangs from the node a column's stack ends at continues that stack (M1 over
 its source resistor). A branch whose ends share a row lies along it; the branches between the
-same two such nodes (a floating pair's `g_m` and `r_o`, several devices)
+same two such nodes (several devices on one row)
 form one ladder, rungs a row apart, each oriented the same way. One AC
 ground sits a cell under the first branch that reaches it, and the input and
 output ports sit on their node's row, outside the drawing; a node without a

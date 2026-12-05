@@ -423,7 +423,7 @@ test('a branch lying along a row wears its label on its top edge, as a part\'s o
   if (drawn) assert.equal(drawn.bbox().y + drawn.bbox().h, circuit.components.get('R1').bboxWorld().y);
 });
 
-test('branches lying along a row between the same two nodes stack as a ladder of parallel rungs', () => {
+test('a floating PMOS-NMOS pair stands upright between its two rows: the PMOS source and the NMOS drain on the upper', () => {
   // A floating PMOS-NMOS pair between nodes A and B (the Monticelli
   // class-AB control): its g_m and r_o branches all run from A to B.
   const circuit = new Circuit();
@@ -446,10 +446,15 @@ test('branches lying along a row between the same two nodes stack as a ladder of
   assert.equal(model.ok, true, model.error);
   const rungs = [...model.circuit.components.values()].filter((c) => /^(gm|ro)[PN]$/.test(c.refdes));
   assert.equal(rungs.length, 4, [...model.circuit.components.keys()].join(' '));
-  // One column, one rung a level, each lying along its row.
-  assert.equal(new Set(rungs.map((c) => c.transform.x)).size, 1);
-  assert.equal(new Set(rungs.map((c) => c.transform.y)).size, 4);
-  assert.ok(rungs.every((c) => c.transform.rotation % 180 === (c.type === 'resistor' ? 0 : 90)));
+  // Side by side at one height, each upright: A is a row above B, as MP's
+  // source and MN's drain stand above MP's drain and MN's source.
+  assert.equal(new Set(rungs.map((c) => c.transform.y)).size, 1);
+  assert.equal(new Set(rungs.map((c) => c.transform.x)).size, 4);
+  assert.ok(rungs.every((c) => c.transform.rotation % 180 === (c.type === 'resistor' ? 90 : 0)));
+  const pin = (ref) => { const [comp, term] = ref.split('.'); return model.circuit.components.get(comp).terminalWorld(term); };
+  const netOf = (name) => [...model.circuit.nets.values()].find((net) => net.name === name);
+  const height = (name) => Math.min(...netOf(name).terminals.map((t) => pin(`${t.comp}.${t.term}`).y));
+  assert.ok(height('A') < height('B'), 'A above B');
   assert.deepEqual(model.failures, []);
   assert.deepEqual(evaluate(model.circuit).crossNetOverlaps, []);
 });

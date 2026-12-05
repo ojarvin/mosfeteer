@@ -540,7 +540,7 @@ export function steinerBranches(terminals, env = { rects: [], pins: new Map(), w
         const path = smartRoute(unique[i - 1], unique[i], env);
         if (path && path.length >= 2) paths.push(path);
       }
-      return reduceBranches(paths, unique);
+      return reduceBranches(paths, unique, false, { prune: true });
     }
     // Exact DP out of budget or the region never connected: 2-approximation
     // through the MST of all pairwise shortest paths (reduceBranches does Kruskal).
@@ -551,7 +551,7 @@ export function steinerBranches(terminals, env = { rects: [], pins: new Map(), w
         if (path && path.length >= 2) paths.push(path);
       }
     }
-    return reduceBranches(paths, unique);
+    return reduceBranches(paths, unique, false, { prune: true });
   }
   return branchesFromSegments(centreBars(tree.segs, tree.graph, env), tree.graph, pts, env);
 }

@@ -345,7 +345,7 @@ export function hasPositiveBranchOverlap(paths = [], allowDiagonal = false) {
  * two points) are never removed; terminals are never moved or dropped, and
  * always stay branch endpoints (never collapsed into a run).
  */
-export function reduceBranches(paths = [], terminalPoints = [], allowDiagonal = false) {
+export function reduceBranches(paths = [], terminalPoints = [], allowDiagonal = false, { prune = false } = {}) {
   const terminals = terminalPoints.map((p) => ({ x: snap(p.x), y: snap(p.y) }));
   const overlapPoints = overlapEndpoints(paths, allowDiagonal);
   // Split each branch at each shared vertex, terminal, junction, and
@@ -423,8 +423,21 @@ export function reduceBranches(paths = [], terminalPoints = [], allowDiagonal = 
     return true;
   };
   const sorted = [...edges].sort((e1, e2) => e1.cost - e2.cost || e1.bi - e2.bi || e1.si - e2.si);
-  const kept = [];
+  let kept = [];
   for (const e of sorted) if (union(e.a, e.b)) kept.push(e);
+  // With `prune`, each run to a leaf that is no terminal goes, until none is
+  // left. The spanning tree covers each point of the paths, so a piece of a
+  // path between two terminals can stay as a spur to nowhere. A router that
+  // gives only paths between terminals asks for this. A drawn wire can end
+  // free on purpose, so the others do not.
+  while (prune) {
+    const degree = new Map();
+    for (const e of kept) for (const v of [e.a, e.b]) degree.set(v, (degree.get(v) || 0) + 1);
+    const spur = (v) => degree.get(v) === 1 && !terminalKeys.has(v);
+    const next = kept.filter((e) => !spur(e.a) && !spur(e.b));
+    if (next.length === kept.length) break;
+    kept = next;
+  }
 
   // Reassemble the kept forest — even when nothing was dropped: runs meeting
   // at a non-terminal degree-2 vertex (a point that ceased to branch, a stale
