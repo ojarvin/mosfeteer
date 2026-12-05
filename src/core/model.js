@@ -1860,8 +1860,10 @@ export class LabelInstance {
       // apart, its rules thin.
       if (rows && (this.columns || this.tabular)) {
         const em = labelFontSize(this.style?.width);
-        // A table on the drawing has a rule above and below it too.
-        const edges = this.tabular ? 2 * TABLE_RULE_ROOM_EM * em : 0;
+        // A table on the drawing also has a rule above it and below it. A
+        // table with columns adds these rules as rows, if its text has no rule there.
+        const edges = this.tabular ? 2 * TABLE_RULE_ROOM_EM * em
+          : ((rows[0] === null ? 0 : 1) + (rows.at(-1) === null ? 0 : 1)) * TABLE_RULE_ROOM_EM * em;
         return edges + rows.reduce((height, cells) => height + (cells ? Math.max(1.75 * em, lineHeight(cells.join(' '))) : TABLE_RULE_ROOM_EM * em), 0);
       }
       if (rows) return rows.reduce((height, cells) => height + (cells ? lineHeight(cells.join(' ')) : LABEL_CAP_H * 0.6), 0)

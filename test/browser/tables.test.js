@@ -77,8 +77,10 @@ describe('tables on the drawing', { skip: browserSkip() }, () => {
     const rule = layout.items.find((item) => item.type === 'rule' && item.y > head).y;
     const next = layout.items.find((item) => item.role === 'name').y;
     const close = (a, b, what) => assert.ok(Math.abs(a - b) < 2, `${what}: ${a} against the parts table's ${b}`);
-    close(measured.rules[0] - measured.head, rule - head, 'heading to rule');
-    close(measured.total - measured.rules[1], next - rule, 'rule to the row under it');
+    // The first rule is the rule above the table.
+    assert.equal(measured.rules[0] < measured.head, true, 'a rule above the table');
+    close(measured.rules[1] - measured.head, rule - head, 'heading to rule');
+    close(measured.total - measured.rules[2], next - rule, 'rule to the row under it');
     close((measured.total - measured.head) / 2, next - head, 'row pitch');
   });
 

@@ -35222,8 +35222,10 @@ class LabelInstance {
       // apart, its rules thin.
       if (rows && (this.columns || this.tabular)) {
         const em = labelFontSize(this.style?.width);
-        // A table on the drawing has a rule above and below it too.
-        const edges = this.tabular ? 2 * TABLE_RULE_ROOM_EM * em : 0;
+        // A table on the drawing also has a rule above it and below it. A
+        // table with columns adds these rules as rows, if its text has no rule there.
+        const edges = this.tabular ? 2 * TABLE_RULE_ROOM_EM * em
+          : ((rows[0] === null ? 0 : 1) + (rows.at(-1) === null ? 0 : 1)) * TABLE_RULE_ROOM_EM * em;
         return edges + rows.reduce((height, cells) => height + (cells ? Math.max(1.75 * em, lineHeight(cells.join(' '))) : TABLE_RULE_ROOM_EM * em), 0);
       }
       if (rows) return rows.reduce((height, cells) => height + (cells ? lineHeight(cells.join(' ')) : LABEL_CAP_H * 0.6), 0)
@@ -46260,6 +46262,12 @@ const isMathTable = (rows) => rows.some((line) => line.trim() === '\\hline' || m
  */
 function mathTableHtml(rows, columns, justify) {
   const lines = rows.map((line) => (line.trim() === '\\hline' ? null : mathCells(line)));
+  // A table has a rule above it and a rule below it, like a table in the
+  // report. An aligned equation has no rules there.
+  if (columns) {
+    if (lines[0] !== null) lines.unshift(null);
+    if (lines.at(-1) !== null) lines.push(null);
+  }
   const count = Math.max(1, ...lines.map((row) => row?.length || 0));
   const alignOf = (index) => ({ l: 'flex-start', c: 'center', r: 'flex-end' }[(columns || 'rl'.repeat(count))[index]] || 'flex-start');
   // A table's rows are bands (TABLE_BAND_EM), a rule between two of them in

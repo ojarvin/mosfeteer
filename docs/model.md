@@ -193,7 +193,11 @@ a thin space between), and rules as thick as a table's `\hline`. All
 tables space alike: each row a band 1.75 em tall (two grid cells at the
 normal label size; the parts table's `ROW_PITCH`), its text's caps centered
 in it, a rule between two bands in the middle of a little room of its
-own (0.4 em, `TABLE_RULE_ROOM_EM`). A
+own (0.4 em, `TABLE_RULE_ROOM_EM`). Each table on the drawing has a
+rule above it and a rule below it, like a table in the report. A math
+label with `columns` (the equations that the tools write) gets these
+rules as extra rows. If the text starts or ends with `\hline`, no rule
+is added there. A
 math table's cells share their row's baseline, as TeX's do; a row taller
 than its band (a fraction) grows. A passive's or
 source's value takes its unit (`valueText`: Ω, F, H, A, V; the number as

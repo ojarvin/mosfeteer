@@ -642,6 +642,12 @@ export const isMathTable = (rows) => rows.some((line) => line.trim() === '\\hlin
  */
 function mathTableHtml(rows, columns, justify) {
   const lines = rows.map((line) => (line.trim() === '\\hline' ? null : mathCells(line)));
+  // A table has a rule above it and a rule below it, like a table in the
+  // report. An aligned equation has no rules there.
+  if (columns) {
+    if (lines[0] !== null) lines.unshift(null);
+    if (lines.at(-1) !== null) lines.push(null);
+  }
   const count = Math.max(1, ...lines.map((row) => row?.length || 0));
   const alignOf = (index) => ({ l: 'flex-start', c: 'center', r: 'flex-end' }[(columns || 'rl'.repeat(count))[index]] || 'flex-start');
   // A table's rows are bands (TABLE_BAND_EM), a rule between two of them in

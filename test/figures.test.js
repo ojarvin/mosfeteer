@@ -195,8 +195,24 @@ test('a math label with & is drawn as a table: columns, rules, and lines across 
   const svg = svgString(circuit);
   assert.equal((svg.match(/schematic-math-table/g) || []).length, 1);
   assert.match(svg, /grid-template-columns:repeat\(2,max-content\)/);
-  assert.match(svg, /schematic-math-rule/);
+  // The \hline rule, and the rules above and below the table, like in the report.
+  assert.equal((svg.match(/schematic-math-rule/g) || []).length, 3);
   assert.match(svg, /grid-column:1 \/ -1/);
+});
+
+test('a math table given columns has a rule above and below it; an aligned equation has none', () => {
+  const text = '\\text{A} & x = 1\n\\text{B} & y = 2';
+  const drawn = (options) => {
+    const circuit = new Circuit();
+    const label = circuit.addLabel({ math: true, align: 'left', x: 0, y: 0, ...options });
+    return { label, rules: (svgString(circuit).match(/schematic-math-rule/g) || []).length };
+  };
+  const table = drawn({ text, columns: 'll' });
+  const ruled = drawn({ text: `\\hline\n${text}\n\\hline`, columns: 'll' });
+  assert.equal(table.rules, 2);
+  assert.equal(ruled.rules, 2, 'no second rule where the text has one');
+  assert.equal(drawn({ text }).rules, 0);
+  assert.equal(table.label.textHeight(), ruled.label.textHeight());
 });
 
 test('a math label given columns is a table though no line has two cells: its fraction rows a band apart', () => {
