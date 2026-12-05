@@ -322,7 +322,7 @@ test('a gate driven through a resistor is still Miller-split, its definitions an
   assert.ok(!text.includes('\\\\sqrt'), 'no quadratic formula for a quadratic that factors');
 });
 
-test('poles with no closed form (a cubic) get a row: the polynomial in s that they solve', async () => {
+test('poles of a cubic get a row: each split from the next, with the condition', async () => {
   const { runCommand } = await import('../src/core/commands.js');
   // Two stages, R_M and C_M split by Miller: a shunt at each side and C_L give three poles.
   const circuit = new Circuit();
@@ -336,7 +336,8 @@ test('poles with no closed form (a cubic) get a row: the polynomial in s that th
   assert.ok(report.assumptions.includes('Miller approximation (M2)'));
   const gui = adaptCombinedReport(report);
   const poles = gui.equationEntries.find((entry) => entry.title === 'Poles')?.result.equation;
-  assert.match(poles, /^p_\{0\}, p_\{1\}, p_\{2\}\\text\{ are the roots of \}s\^\{3\} .* = 0$/);
+  // Split, each pole the ratio of two coefficients, with the condition that makes it so.
+  assert.match(poles, /^p_\{0\} \\approx .*,\\quad p_\{1\} \\approx .*,\\quad p_\{2\} \\approx .* \\quad \(\|p_\{0\}\| \\ll \|p_\{1\}\| \\ll \|p_\{2\}\|\)$/);
   assert.doesNotThrow(() => texToMathML(poles));
   // The zeros follow the split model: the branch's own zero at each side.
   assert.equal(gui.equationEntries.find((entry) => entry.title === 'Zeros')?.result.equation, 'z_{0} = -\\frac{1}{C_{M} \\, R_{M}},\\quad z_{1} = -\\frac{1}{C_{M} \\, R_{M}}');

@@ -279,3 +279,16 @@ export function processResponses(responses = {}, options = {}) {
   }
   return Object.freeze(result);
 }
+
+/**
+ * The poles of a response split one from the next: p_k is about
+ * -a_k/a_{k+1} for a denominator a_0 + a_1 s + a_2 s^2 + .... A textbook
+ * uses this form when the poles are far apart (|p_0| << |p_1| << ...).
+ * Null below second order, or when a coefficient is missing (a pole at 0).
+ */
+export function splitPoles(response, variable = DEFAULT_VARIABLE) {
+  const degree = response?.denominatorDegree || 0;
+  const coefficient = (k) => (response?.denominatorCoefficients || []).find(({ power: exponent }) => exponent === k)?.coefficient;
+  if (degree < 2 || !Array.from({ length: degree + 1 }, (_, k) => coefficient(k)).every(Boolean)) return null;
+  return Array.from({ length: degree }, (_, k) => rationalFunction(multiply(integer(-1), coefficient(k)), coefficient(k + 1), { variable }));
+}

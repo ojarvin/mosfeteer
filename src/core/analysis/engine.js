@@ -11,7 +11,7 @@ import { numericQuantities } from './numeric-response.js';
 import { buildExactAnalysisPipeline, transferFunctionList } from './pipeline.js';
 import { presentDiagnostics } from './diagnostics.js';
 import { describeSmallSignalNetlist } from './netlist.js';
-import { analyzeResponse } from './response.js';
+import { analyzeResponse, splitPoles } from './response.js';
 import { approximateTopology, buildTopologyIdentities, carriesSum, stageDetails } from './topology.js';
 import { compactRational } from './compact.js';
 import { buildNoiseReport, noiseProvenancePrimitives, noiseRequest } from './noise.js';
@@ -1170,29 +1170,58 @@ function withDerivedProvenance(table, derived) {
  *  at AC ground for the open-loop analysis, as the loop's open input. */
 /**
  * Each stage (topology.js stageDetails) with what the report shows of it:
- * the node's poles and zeros, two or more poles split (p_k is about
+ * the poles and zeros at its node, two or more poles split (p_k is about
  * -a_k/a_{k+1}, the textbook form when the poles are far apart), the DC
  * gain, and the names of its nodes.
+ *
+ * A stage whose node is coupled to others (`blockNodes`, C_M between V_O1
+ * and V_OUT) has its poles and zeros from the whole stage gain: the node's
+ * impedance alone does not hold them.
+ *
+ * With the Miller split (`millerSubstitutions`), each shunt has the zero of
+ * its bridge Z_f, and that zero is in no real node. The zeros of the bridges
+ * are left out, and the stage the bridge spans (from its gate to its drain)
+ * gets the bridge's own zero: where the current through the bridge cancels
+ * the stage's, 1/Z_f + G_m = 0.
  */
-function describeStages(stages, portName, analysisOptions) {
+function describeStages(stages, portName, analysisOptions, millerSubstitutions = []) {
   const variable = analysisOptions.variable || 's';
+  const options = responseOptions(analysisOptions);
+  const ops = createRationalOps({ variable, maxOperations: 20000 });
+  const same = (a, b) => {
+    try { return ops.isZero(ops.sub(a, b)); } catch { return false; }
+  };
+  const bridgeZeros = millerSubstitutions.flatMap((entry) => {
+    try { return analyzeResponse(entry.feedbackImpedance, options).zeros.map((root) => root.root).filter((value) => value?.kind); } catch { return []; }
+  });
   return (stages || []).map((stage, index) => {
-    const response = withCanceledRoots(canonicalResponseValue(stage.impedance, responseOptions(analysisOptions)), stage.impedance, responseOptions(analysisOptions), null);
-    const degree = response.denominatorDegree || 0;
-    const coefficient = (k) => (response.denominatorCoefficients || []).find(({ power: exponent }) => exponent === k)?.coefficient;
-    const split = degree >= 2 && Array.from({ length: degree + 1 }, (_, k) => coefficient(k)).every(Boolean)
-      ? Array.from({ length: degree }, (_, k) => rationalFunction(multiply(integer(-1), coefficient(k)), coefficient(k + 1), { variable }))
-      : null;
+    const coupled = (stage.blockNodes || []).length > 1;
+    const source = coupled ? stage.gain : stage.impedance;
+    const response = withCanceledRoots(canonicalResponseValue(source, options), source, options, null);
+    const split = splitPoles(response, variable);
+    let zeros = response.zeros.filter((root) => !(root.root?.kind && bridgeZeros.some((zero) => same(root.root, zero))));
+    let bridged = false;
+    for (const entry of millerSubstitutions) {
+      if (stage.from !== `V(${entry.gate})` || stage.to !== `V(${entry.drain})`) continue;
+      try {
+        const feedforward = ops.add(ops.div(ops.one, entry.feedbackImpedance), stage.transadmittance);
+        zeros = [...zeros, ...withCanceledRoots(canonicalResponseValue(feedforward, options), feedforward, options, null).zeros];
+        bridged = true;
+      } catch { /* a bridge with no zero of its own adds none */ }
+    }
     return {
       ...stage,
       index,
       ...(split ? { splitPoles: split } : {}),
+      // The stage's output node last.
+      ...(coupled ? { coupledNames: [...stage.blockNodes.filter((node) => node !== stage.to), stage.to].map(portName) } : {}),
+      ...(bridged ? { bridgeZero: true } : {}),
       fromName: portName(stage.from),
       toName: portName(stage.to),
       impedanceDc: response.dc?.value ?? null,
       gainDc: dcLimitOf(stage.gain, variable),
       poles: response.poles,
-      zeros: response.zeros,
+      zeros,
     };
   });
 }
@@ -1223,7 +1252,7 @@ function loopStageDetails(circuit, pipelineOptions, request, approximationOption
       const node = variable.slice(2, -1);
       return names.get(node) || node;
     };
-    return describeStages(stageDetails(model, topology, approximationOptions), portName, analysisOptions);
+    return describeStages(stageDetails(model, topology, approximationOptions), portName, analysisOptions, model.millerSubstitutions || []);
   } catch {
     return null;
   }
@@ -1431,7 +1460,7 @@ export function analyzeSmallSignalV2(circuit, options = {}) {
   };
   // The stages of a cascade: each one's gain, the impedance at its node, and
   // the poles and zeros there.
-  const stages = describeStages(stageDetails(pipeline, topology, approximationOptions), portName, analysisOptions);
+  const stages = describeStages(stageDetails(pipeline, topology, approximationOptions), portName, analysisOptions, pipeline.millerSubstitutions || []);
   // The loop's stages, from the broken loop solved with the same model.
   if (loop?.ok && options.loopGain?.at !== undefined) {
     const loopStages = loopStageDetails(circuit, pipelineOptions, options.loopGain, approximationOptions, analysisOptions, options);

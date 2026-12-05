@@ -222,9 +222,14 @@ export function buildTopologyIdentities(pipeline, options = {}) {
       const active = namesAny(transadmittance, transconductances);
       if (active) identities.push({ kind: 'product', equivalent: gain, operands: [transadmittance, impedance] });
       gains.push(gain);
+      // The node voltages of the stage's coupled block: one, or several coupled
+      // through a branch between them (C_M between V_O1 and V_OUT).
+      const forward = reachable(graph.edges, index);
+      const backward = reachable(graph.reverse, index);
+      const blockNodes = [...forward].filter((node) => backward.has(node)).map((node) => pipeline.system.unknowns[node]).filter((name) => name.startsWith('V('));
       stages.push({
         from: pipeline.system.unknowns[previous], to: pipeline.system.unknowns[index],
-        gain, transadmittance, impedance, active,
+        gain, transadmittance, impedance, active, blockNodes,
       });
       previous = index;
     }
@@ -305,7 +310,9 @@ export function stageDetails(pipeline, topology, options) {
     const stages = topology.stages.map((stage) => {
       const index = unknowns.indexOf(stage.to);
       const gm = approximate(stage.transadmittance);
-      const raw = index >= 0 ? nodeBranches(pipeline, index, ops) : null;
+      // Branches in parallel only at a node alone in its block: in a coupled
+      // block the other nodes move too, and the node's own branches are not its impedance.
+      const raw = index >= 0 && (stage.blockNodes || []).length <= 1 ? nodeBranches(pipeline, index, ops) : null;
       let branches = null;
       let impedance;
       let assumptions = [...gm.assumptions];
@@ -337,6 +344,7 @@ export function stageDetails(pipeline, topology, options) {
       return {
         from: stage.from,
         to: stage.to,
+        blockNodes: stage.blockNodes || [stage.to],
         active: stage.active !== false,
         transadmittance: gm.selected,
         impedance,

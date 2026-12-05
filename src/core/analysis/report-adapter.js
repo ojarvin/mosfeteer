@@ -1,5 +1,5 @@
 import { OWN, firstDefined } from './shared.js';
-import { analyzeResponse } from './response.js';
+import { analyzeResponse, splitPoles } from './response.js';
 import {
   joinProvenanceRenders,
   renderExpression,
@@ -689,7 +689,10 @@ function equationEntries(reports, report, presentation = {}) {
     const suffix = transfers.length > 1 ? ` (${name})` : '';
     // With stages, the poles and zeros of A_v are those of the stage rows, each at its node.
     if (key === 'transfer' && (report.stages || []).length >= 2) continue;
-    if (frequency?.poles?.length) add(`Poles${suffix}`, rootRow(frequency.poles), 'roots');
+    // Two or more poles: split, with their condition, as in the stage rows.
+    const split = frequency?.expression ? splitPoles(analyzeResponse(frequency.expression), frequency.expression.variable || 's') : null;
+    if (split) add(`Poles${suffix}`, splitPoleRow(split, presentation), 'roots');
+    else if (frequency?.poles?.length) add(`Poles${suffix}`, rootRow(frequency.poles), 'roots');
     if (frequency?.zeros?.length) add(`Zeros${suffix}`, rootRow(frequency.zeros), 'roots');
   }
   for (const entry of stageEntries(report, presentation)) add(entry.title, entry.result, 'stages');
@@ -784,6 +787,13 @@ function definitionEntry(presentation, report = {}) {
 }
 
 /** The expressions a displayed row renders. */
+/** Split poles (response.js splitPoles) as one row: p_k approximately each value, then the condition. */
+function splitPoleRow(values, presentation, first = 0) {
+  const pieces = values.flatMap((value, n) => [`${n ? ',\\quad ' : ''}p_{${first + n}} \\approx `, { value, options: presentation }]);
+  pieces.push(` \\quad (${values.map((_, n) => `|p_{${first + n}}|`).join(' \\ll ')})`);
+  return pieceRow(pieces, values);
+}
+
 /** Whether a value depends on the frequency variable. */
 function carriesVariable(value, variable = 's') {
   if (!value || typeof value !== 'object') return false;
@@ -871,6 +881,10 @@ function cascadeEntries(stages, presentation, { gain: letter, stageTitle, nodeSu
     entries.push({ title: stageTitle(k, stage), result: pieceRow(gain, [stage.transadmittance, ...(stage.gainDc ? [stage.gainDc] : [])]) });
     if (shown.has(stage.toName) && sameValue(shown.get(stage.toName), stage.impedance)) return;
     const node = `${stage.toName}${nodeSuffix}`;
+    // A coupled stage's poles and zeros belong to its nodes together, not to its output node.
+    const place = stage.coupledNames?.length > 1
+      ? `of stage ${k}, at ${stage.coupledNames.slice(0, -1).join(', ')} and ${stage.coupledNames.at(-1)}${nodeSuffix}`
+      : `at ${node}`;
     const options = stage.branches?.length > 1
       ? { ...presentation, equivalences: new Map([[structuralKey(stage.impedance), { kind: 'parallel-resistance', proven: true, equivalent: stage.impedance, operands: stage.branches }]]) }
       : presentation;
@@ -878,16 +892,15 @@ function cascadeEntries(stages, presentation, { gain: letter, stageTitle, nodeSu
       result: pieceRow([`${z}${at} ${relation} `, { value: stage.impedance, options }], stage.branches || [stage.impedance]) });
     if (stage.splitPoles?.length) {
       // When the poles are far apart, each pole is a ratio of two coefficients. The row shows this condition.
-      const pieces = stage.splitPoles.flatMap((value, n) => [`${n ? ',\\quad ' : ''}p_{${pole + n}} \\approx `, { value, options: presentation }]);
-      pieces.push(` \\quad (${stage.splitPoles.map((_, n) => `|p_{${pole + n}}|`).join(' \\ll ')})`);
-      entries.push({ title: `Poles at ${node}`, result: pieceRow(pieces, stage.splitPoles) });
+      entries.push({ title: `Poles ${place}`, result: splitPoleRow(stage.splitPoles, presentation, pole) });
       pole += stage.splitPoles.length;
     } else if (stage.poles?.length) {
-      entries.push({ title: `Poles at ${node}`, result: rootRow(rootsOf({ poles: stage.poles }, 'poles', presentation, pole)) });
+      entries.push({ title: `Poles ${place}`, result: rootRow(rootsOf({ poles: stage.poles }, 'poles', presentation, pole)) });
       pole += count(stage.poles);
     }
     if (stage.zeros?.length) {
-      entries.push({ title: `Zeros at ${node}`, result: rootRow(rootsOf({ zeros: stage.zeros }, 'zeros', presentation, zero)) });
+      // A zero of the current through a Miller bridge belongs to the stage, at no node.
+      entries.push({ title: stage.bridgeZero ? `Zeros of stage ${k}${nodeSuffix}` : `Zeros ${place}`, result: rootRow(rootsOf({ zeros: stage.zeros }, 'zeros', presentation, zero)) });
       zero += count(stage.zeros);
     }
   });

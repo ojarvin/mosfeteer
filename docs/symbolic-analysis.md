@@ -320,12 +320,27 @@ group, two stages or more (`stageDetails`, `stageEntries` in
   the driving-point impedance as one value. A branch that g_m r_o >> 1 says
   is far larger than another drops out.
 - **Poles at OUT** and **Zeros at OUT:** the roots of that impedance. One
-  pole is exact. Two or more are split, p_k ≈ -a_k/a_{k+1}, with the
-  condition |p_0| << |p_1| shown.
+  pole is exact. Two or more are split, p_k ≈ -a_k/a_{k+1} (`splitPoles`,
+  response.js), with the condition |p_0| << |p_1| shown. The poles and
+  zeros are numbered on from stage to stage.
+- A stage whose node is coupled to others (C_M between V_O1 and V_OUT, a
+  differential pair's tail) has one coupled block: its impedance is the
+  block's driving-point impedance, never the node's own branches, and its
+  poles and zeros are those of the whole stage gain, titled "Poles of
+  stage k, at V_{O1} and V_{OUT}".
+- With the Miller split, each shunt has the zero of its bridge Z_f, a zero
+  of no real node: it is left out. The stage the bridge spans gets the
+  bridge's own zero instead, where the current through the bridge cancels
+  the stage's, 1/Z_f + G_m = 0: z = 1/(C_M (1/g_m - R_M)), "Zeros of
+  stage k".
 
 The last row is A_v(s) = A_1(s) A_2(s) ... Since A_v is the product of the
 stage gains, its poles are the node poles together: each pole has a node.
-With stages, the DC voltage gain row is the product of the stage DC gains,
+With stages, A_v has no overall Poles and Zeros rows: the stage rows give
+them, each at its node. Elsewhere the Poles row of two or more poles is
+split as the stage rows are; a polynomial that does not split (a pole at
+0) is shown as the equation its roots solve. With stages, the DC voltage
+gain row is the product of the stage DC gains,
 so it reads as the stage rows do. A stage with no s (a DC circuit) is one
 equation, A_1 = G_m Z_1 = ..., with no (s) and (0).
 

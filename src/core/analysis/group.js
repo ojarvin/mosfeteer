@@ -499,8 +499,15 @@ function groupFraction(top, bottom, variable, proofs) {
     const patterns = patternSide.filter((factor) => parallelPattern(factor));
     const sums = sumSide.filter((factor) => factor?.kind === 'add' && !parallelPattern(factor));
     if (!patterns.length || sums.length !== 1) return null;
+    const terms = termwise(patterns, sums[0]) || expanded(patterns, sums[0]);
+    if (!terms) return null;
+    changed = true;
+    return [without(patternSide, patterns), [...without(sumSide, sums), collect(terms)]];
+  };
+  // Each term of the sum over the pattern sums, as it is written.
+  const termwise = (patterns, sum) => {
     const terms = [];
-    for (const term of sums[0].terms) {
+    for (const term of sum.terms) {
       let factors = factorsOf(term);
       for (const pattern of patterns) {
         const cancelled = without(factors, [pattern]);
@@ -516,8 +523,58 @@ function groupFraction(top, bottom, variable, proofs) {
       }
       terms.push(product(factors));
     }
-    changed = true;
-    return [without(patternSide, patterns), [...without(sumSide, sums), collect(terms)]];
+    return terms;
+  };
+  // The sum expanded, over pair sums (x_1 + x_2): a term with x_1 x_2 is a
+  // product with x_1 || x_2, and a term with x_1 pairs with the same term with
+  // x_2, the two being that term over x_1 times (x_1 + x_2).
+  // C r_1 r_5 + C r_2 r_5 over (r_1 + r_2) is C r_5.
+  const expanded = (patterns, sum) => {
+    const pairs = patterns.map(parallelPattern);
+    if (pairs.some((operands) => operands.length !== 2)) return null;
+    let poly = expand(sum);
+    if (!poly) return null;
+    const marks = pairs.map((_, j) => `\u0001P${j}`);
+    for (const [j, [a, b]] of pairs.entries()) {
+      const next = new Map();
+      const used = new Set();
+      for (const [key, term] of poly) {
+        if (used.has(key)) continue;
+        const ea = term.vars.get(a.name) || 0;
+        const eb = term.vars.get(b.name) || 0;
+        const vars = new Map(term.vars);
+        if (ea && eb) {
+          // x_1 x_2 / (x_1 + x_2) is the parallel.
+          if (ea > 1) vars.set(a.name, ea - 1); else vars.delete(a.name);
+          if (eb > 1) vars.set(b.name, eb - 1); else vars.delete(b.name);
+          vars.set(marks[j], (vars.get(marks[j]) || 0) + 1);
+        } else if (ea || eb) {
+          // The term with x_1 and its partner with x_2 in its place (or the other way).
+          const [own, other, e] = ea ? [a, b, ea] : [b, a, eb];
+          const partner = new Map(term.vars);
+          if (e > 1) partner.set(own.name, e - 1); else partner.delete(own.name);
+          partner.set(other.name, 1);
+          const partnerKey = monomialKey(partner);
+          const found = poly.get(partnerKey);
+          if (!found || used.has(partnerKey) || found.c[0] !== term.c[0] || found.c[1] !== term.c[1]) return null;
+          used.add(partnerKey);
+          if (e > 1) vars.set(own.name, e - 1); else vars.delete(own.name);
+        } else {
+          return null;
+        }
+        used.add(key);
+        next.set(monomialKey(vars), { c: term.c, vars });
+      }
+      poly = next;
+    }
+    const nodes = pairs.map((operands, j) => parallelOf(operands, patterns[j]));
+    return [...poly.values()].map(({ c, vars }) => product([
+      ...(c[0] === c[1] ? [] : [rational(c[0], c[1])]),
+      ...[...vars].sort(([x], [y]) => (x < y ? -1 : 1)).flatMap(([name, e]) => {
+        const j = marks.indexOf(name);
+        return Array.from({ length: e }, () => (j >= 0 ? nodes[j] : symbol(name)));
+      }),
+    ]));
   };
   const fromBottom = distribute(top, bottom);
   if (fromBottom) [top, bottom] = fromBottom;

@@ -3929,7 +3929,7 @@ let numericQuantities; __bind(() => { ({ numericQuantities } = __require("src/co
 let buildExactAnalysisPipeline, transferFunctionList; __bind(() => { ({ buildExactAnalysisPipeline, transferFunctionList } = __require("src/core/analysis/pipeline.js")); });
 let presentDiagnostics; __bind(() => { ({ presentDiagnostics } = __require("src/core/analysis/diagnostics.js")); });
 let describeSmallSignalNetlist; __bind(() => { ({ describeSmallSignalNetlist } = __require("src/core/analysis/netlist.js")); });
-let analyzeResponse; __bind(() => { ({ analyzeResponse } = __require("src/core/analysis/response.js")); });
+let analyzeResponse, splitPoles; __bind(() => { ({ analyzeResponse, splitPoles } = __require("src/core/analysis/response.js")); });
 let approximateTopology, buildTopologyIdentities, carriesSum, stageDetails; __bind(() => { ({ approximateTopology, buildTopologyIdentities, carriesSum, stageDetails } = __require("src/core/analysis/topology.js")); });
 let compactRational; __bind(() => { ({ compactRational } = __require("src/core/analysis/compact.js")); });
 let buildNoiseReport, noiseProvenancePrimitives, noiseRequest; __bind(() => { ({ buildNoiseReport, noiseProvenancePrimitives, noiseRequest } = __require("src/core/analysis/noise.js")); });
@@ -5090,29 +5090,58 @@ function withDerivedProvenance(table, derived) {
  *  at AC ground for the open-loop analysis, as the loop's open input. */
 /**
  * Each stage (topology.js stageDetails) with what the report shows of it:
- * the node's poles and zeros, two or more poles split (p_k is about
+ * the poles and zeros at its node, two or more poles split (p_k is about
  * -a_k/a_{k+1}, the textbook form when the poles are far apart), the DC
  * gain, and the names of its nodes.
+ *
+ * A stage whose node is coupled to others (`blockNodes`, C_M between V_O1
+ * and V_OUT) has its poles and zeros from the whole stage gain: the node's
+ * impedance alone does not hold them.
+ *
+ * With the Miller split (`millerSubstitutions`), each shunt has the zero of
+ * its bridge Z_f, and that zero is in no real node. The zeros of the bridges
+ * are left out, and the stage the bridge spans (from its gate to its drain)
+ * gets the bridge's own zero: where the current through the bridge cancels
+ * the stage's, 1/Z_f + G_m = 0.
  */
-function describeStages(stages, portName, analysisOptions) {
+function describeStages(stages, portName, analysisOptions, millerSubstitutions = []) {
   const variable = analysisOptions.variable || 's';
+  const options = responseOptions(analysisOptions);
+  const ops = createRationalOps({ variable, maxOperations: 20000 });
+  const same = (a, b) => {
+    try { return ops.isZero(ops.sub(a, b)); } catch { return false; }
+  };
+  const bridgeZeros = millerSubstitutions.flatMap((entry) => {
+    try { return analyzeResponse(entry.feedbackImpedance, options).zeros.map((root) => root.root).filter((value) => value?.kind); } catch { return []; }
+  });
   return (stages || []).map((stage, index) => {
-    const response = withCanceledRoots(canonicalResponseValue(stage.impedance, responseOptions(analysisOptions)), stage.impedance, responseOptions(analysisOptions), null);
-    const degree = response.denominatorDegree || 0;
-    const coefficient = (k) => (response.denominatorCoefficients || []).find(({ power: exponent }) => exponent === k)?.coefficient;
-    const split = degree >= 2 && Array.from({ length: degree + 1 }, (_, k) => coefficient(k)).every(Boolean)
-      ? Array.from({ length: degree }, (_, k) => rationalFunction(multiply(integer(-1), coefficient(k)), coefficient(k + 1), { variable }))
-      : null;
+    const coupled = (stage.blockNodes || []).length > 1;
+    const source = coupled ? stage.gain : stage.impedance;
+    const response = withCanceledRoots(canonicalResponseValue(source, options), source, options, null);
+    const split = splitPoles(response, variable);
+    let zeros = response.zeros.filter((root) => !(root.root?.kind && bridgeZeros.some((zero) => same(root.root, zero))));
+    let bridged = false;
+    for (const entry of millerSubstitutions) {
+      if (stage.from !== `V(${entry.gate})` || stage.to !== `V(${entry.drain})`) continue;
+      try {
+        const feedforward = ops.add(ops.div(ops.one, entry.feedbackImpedance), stage.transadmittance);
+        zeros = [...zeros, ...withCanceledRoots(canonicalResponseValue(feedforward, options), feedforward, options, null).zeros];
+        bridged = true;
+      } catch { /* a bridge with no zero of its own adds none */ }
+    }
     return {
       ...stage,
       index,
       ...(split ? { splitPoles: split } : {}),
+      // The stage's output node last.
+      ...(coupled ? { coupledNames: [...stage.blockNodes.filter((node) => node !== stage.to), stage.to].map(portName) } : {}),
+      ...(bridged ? { bridgeZero: true } : {}),
       fromName: portName(stage.from),
       toName: portName(stage.to),
       impedanceDc: response.dc?.value ?? null,
       gainDc: dcLimitOf(stage.gain, variable),
       poles: response.poles,
-      zeros: response.zeros,
+      zeros,
     };
   });
 }
@@ -5143,7 +5172,7 @@ function loopStageDetails(circuit, pipelineOptions, request, approximationOption
       const node = variable.slice(2, -1);
       return names.get(node) || node;
     };
-    return describeStages(stageDetails(model, topology, approximationOptions), portName, analysisOptions);
+    return describeStages(stageDetails(model, topology, approximationOptions), portName, analysisOptions, model.millerSubstitutions || []);
   } catch {
     return null;
   }
@@ -5351,7 +5380,7 @@ function analyzeSmallSignalV2(circuit, options = {}) {
   };
   // The stages of a cascade: each one's gain, the impedance at its node, and
   // the poles and zeros there.
-  const stages = describeStages(stageDetails(pipeline, topology, approximationOptions), portName, analysisOptions);
+  const stages = describeStages(stageDetails(pipeline, topology, approximationOptions), portName, analysisOptions, pipeline.millerSubstitutions || []);
   // The loop's stages, from the broken loop solved with the same model.
   if (loop?.ok && options.loopGain?.at !== undefined) {
     const loopStages = loopStageDetails(circuit, pipelineOptions, options.loopGain, approximationOptions, analysisOptions, options);
@@ -6251,8 +6280,15 @@ function groupFraction(top, bottom, variable, proofs) {
     const patterns = patternSide.filter((factor) => parallelPattern(factor));
     const sums = sumSide.filter((factor) => factor?.kind === 'add' && !parallelPattern(factor));
     if (!patterns.length || sums.length !== 1) return null;
+    const terms = termwise(patterns, sums[0]) || expanded(patterns, sums[0]);
+    if (!terms) return null;
+    changed = true;
+    return [without(patternSide, patterns), [...without(sumSide, sums), collect(terms)]];
+  };
+  // Each term of the sum over the pattern sums, as it is written.
+  const termwise = (patterns, sum) => {
     const terms = [];
-    for (const term of sums[0].terms) {
+    for (const term of sum.terms) {
       let factors = factorsOf(term);
       for (const pattern of patterns) {
         const cancelled = without(factors, [pattern]);
@@ -6268,8 +6304,58 @@ function groupFraction(top, bottom, variable, proofs) {
       }
       terms.push(product(factors));
     }
-    changed = true;
-    return [without(patternSide, patterns), [...without(sumSide, sums), collect(terms)]];
+    return terms;
+  };
+  // The sum expanded, over pair sums (x_1 + x_2): a term with x_1 x_2 is a
+  // product with x_1 || x_2, and a term with x_1 pairs with the same term with
+  // x_2, the two being that term over x_1 times (x_1 + x_2).
+  // C r_1 r_5 + C r_2 r_5 over (r_1 + r_2) is C r_5.
+  const expanded = (patterns, sum) => {
+    const pairs = patterns.map(parallelPattern);
+    if (pairs.some((operands) => operands.length !== 2)) return null;
+    let poly = expand(sum);
+    if (!poly) return null;
+    const marks = pairs.map((_, j) => `\u0001P${j}`);
+    for (const [j, [a, b]] of pairs.entries()) {
+      const next = new Map();
+      const used = new Set();
+      for (const [key, term] of poly) {
+        if (used.has(key)) continue;
+        const ea = term.vars.get(a.name) || 0;
+        const eb = term.vars.get(b.name) || 0;
+        const vars = new Map(term.vars);
+        if (ea && eb) {
+          // x_1 x_2 / (x_1 + x_2) is the parallel.
+          if (ea > 1) vars.set(a.name, ea - 1); else vars.delete(a.name);
+          if (eb > 1) vars.set(b.name, eb - 1); else vars.delete(b.name);
+          vars.set(marks[j], (vars.get(marks[j]) || 0) + 1);
+        } else if (ea || eb) {
+          // The term with x_1 and its partner with x_2 in its place (or the other way).
+          const [own, other, e] = ea ? [a, b, ea] : [b, a, eb];
+          const partner = new Map(term.vars);
+          if (e > 1) partner.set(own.name, e - 1); else partner.delete(own.name);
+          partner.set(other.name, 1);
+          const partnerKey = monomialKey(partner);
+          const found = poly.get(partnerKey);
+          if (!found || used.has(partnerKey) || found.c[0] !== term.c[0] || found.c[1] !== term.c[1]) return null;
+          used.add(partnerKey);
+          if (e > 1) vars.set(own.name, e - 1); else vars.delete(own.name);
+        } else {
+          return null;
+        }
+        used.add(key);
+        next.set(monomialKey(vars), { c: term.c, vars });
+      }
+      poly = next;
+    }
+    const nodes = pairs.map((operands, j) => parallelOf(operands, patterns[j]));
+    return [...poly.values()].map(({ c, vars }) => product([
+      ...(c[0] === c[1] ? [] : [rational(c[0], c[1])]),
+      ...[...vars].sort(([x], [y]) => (x < y ? -1 : 1)).flatMap(([name, e]) => {
+        const j = marks.indexOf(name);
+        return Array.from({ length: e }, () => (j >= 0 ? nodes[j] : symbol(name)));
+      }),
+    ]));
   };
   const fromBottom = distribute(top, bottom);
   if (fromBottom) [top, bottom] = fromBottom;
@@ -15206,7 +15292,7 @@ __exports.isSensitive = isSensitive;
 __modules["src/core/analysis/report-adapter.js"] = function (__require, __exports) {
 __exports.adaptCombinedReport = adaptCombinedReport;
 let OWN, firstDefined; __bind(() => { ({ OWN, firstDefined } = __require("src/core/analysis/shared.js")); });
-let analyzeResponse; __bind(() => { ({ analyzeResponse } = __require("src/core/analysis/response.js")); });
+let analyzeResponse, splitPoles; __bind(() => { ({ analyzeResponse, splitPoles } = __require("src/core/analysis/response.js")); });
 let joinProvenanceRenders, renderExpression, renderExpressionWithProvenance, renderRootEquation, renderRootEquationWithProvenance, stripProvenanceMarkers, structuralKey; __bind(() => { ({ joinProvenanceRenders, renderExpression, renderExpressionWithProvenance, renderRootEquation, renderRootEquationWithProvenance, stripProvenanceMarkers, structuralKey } = __require("src/core/analysis/present.js")); });
 let infinity, integer, multiply, power, rationalFunction, rationalMultiply, symbol; __bind(() => { ({ infinity, integer, multiply, power, rationalFunction, rationalMultiply, symbol } = __require("src/core/analysis/rational.js")); });
 let chooseDefinitions, nameDefinitions, symbolsIn; __bind(() => { ({ chooseDefinitions, nameDefinitions, symbolsIn } = __require("src/core/analysis/definitions.js")); });
@@ -15893,7 +15979,10 @@ function equationEntries(reports, report, presentation = {}) {
     const suffix = transfers.length > 1 ? ` (${name})` : '';
     // With stages, the poles and zeros of A_v are those of the stage rows, each at its node.
     if (key === 'transfer' && (report.stages || []).length >= 2) continue;
-    if (frequency?.poles?.length) add(`Poles${suffix}`, rootRow(frequency.poles), 'roots');
+    // Two or more poles: split, with their condition, as in the stage rows.
+    const split = frequency?.expression ? splitPoles(analyzeResponse(frequency.expression), frequency.expression.variable || 's') : null;
+    if (split) add(`Poles${suffix}`, splitPoleRow(split, presentation), 'roots');
+    else if (frequency?.poles?.length) add(`Poles${suffix}`, rootRow(frequency.poles), 'roots');
     if (frequency?.zeros?.length) add(`Zeros${suffix}`, rootRow(frequency.zeros), 'roots');
   }
   for (const entry of stageEntries(report, presentation)) add(entry.title, entry.result, 'stages');
@@ -15988,6 +16077,13 @@ function definitionEntry(presentation, report = {}) {
 }
 
 /** The expressions a displayed row renders. */
+/** Split poles (response.js splitPoles) as one row: p_k approximately each value, then the condition. */
+function splitPoleRow(values, presentation, first = 0) {
+  const pieces = values.flatMap((value, n) => [`${n ? ',\\quad ' : ''}p_{${first + n}} \\approx `, { value, options: presentation }]);
+  pieces.push(` \\quad (${values.map((_, n) => `|p_{${first + n}}|`).join(' \\ll ')})`);
+  return pieceRow(pieces, values);
+}
+
 /** Whether a value depends on the frequency variable. */
 function carriesVariable(value, variable = 's') {
   if (!value || typeof value !== 'object') return false;
@@ -16075,6 +16171,10 @@ function cascadeEntries(stages, presentation, { gain: letter, stageTitle, nodeSu
     entries.push({ title: stageTitle(k, stage), result: pieceRow(gain, [stage.transadmittance, ...(stage.gainDc ? [stage.gainDc] : [])]) });
     if (shown.has(stage.toName) && sameValue(shown.get(stage.toName), stage.impedance)) return;
     const node = `${stage.toName}${nodeSuffix}`;
+    // A coupled stage's poles and zeros belong to its nodes together, not to its output node.
+    const place = stage.coupledNames?.length > 1
+      ? `of stage ${k}, at ${stage.coupledNames.slice(0, -1).join(', ')} and ${stage.coupledNames.at(-1)}${nodeSuffix}`
+      : `at ${node}`;
     const options = stage.branches?.length > 1
       ? { ...presentation, equivalences: new Map([[structuralKey(stage.impedance), { kind: 'parallel-resistance', proven: true, equivalent: stage.impedance, operands: stage.branches }]]) }
       : presentation;
@@ -16082,16 +16182,15 @@ function cascadeEntries(stages, presentation, { gain: letter, stageTitle, nodeSu
       result: pieceRow([`${z}${at} ${relation} `, { value: stage.impedance, options }], stage.branches || [stage.impedance]) });
     if (stage.splitPoles?.length) {
       // When the poles are far apart, each pole is a ratio of two coefficients. The row shows this condition.
-      const pieces = stage.splitPoles.flatMap((value, n) => [`${n ? ',\\quad ' : ''}p_{${pole + n}} \\approx `, { value, options: presentation }]);
-      pieces.push(` \\quad (${stage.splitPoles.map((_, n) => `|p_{${pole + n}}|`).join(' \\ll ')})`);
-      entries.push({ title: `Poles at ${node}`, result: pieceRow(pieces, stage.splitPoles) });
+      entries.push({ title: `Poles ${place}`, result: splitPoleRow(stage.splitPoles, presentation, pole) });
       pole += stage.splitPoles.length;
     } else if (stage.poles?.length) {
-      entries.push({ title: `Poles at ${node}`, result: rootRow(rootsOf({ poles: stage.poles }, 'poles', presentation, pole)) });
+      entries.push({ title: `Poles ${place}`, result: rootRow(rootsOf({ poles: stage.poles }, 'poles', presentation, pole)) });
       pole += count(stage.poles);
     }
     if (stage.zeros?.length) {
-      entries.push({ title: `Zeros at ${node}`, result: rootRow(rootsOf({ zeros: stage.zeros }, 'zeros', presentation, zero)) });
+      // A zero of the current through a Miller bridge belongs to the stage, at no node.
+      entries.push({ title: stage.bridgeZero ? `Zeros of stage ${k}${nodeSuffix}` : `Zeros ${place}`, result: rootRow(rootsOf({ zeros: stage.zeros }, 'zeros', presentation, zero)) });
       zero += count(stage.zeros);
     }
   });
@@ -16251,6 +16350,7 @@ __exports.EQUATION_GROUPS = EQUATION_GROUPS;
 __modules["src/core/analysis/response.js"] = function (__require, __exports) {
 __exports.analyzeResponse = analyzeResponse;
 __exports.processResponses = processResponses;
+__exports.splitPoles = splitPoles;
 let add, integer, multiply, negate, polynomialCoefficients, power, rational, rationalFunction, symbol; __bind(() => { ({ add, integer, multiply, negate, polynomialCoefficients, power, rational, rationalFunction, symbol } = __require("src/core/analysis/rational.js")); });
 
 
@@ -16522,6 +16622,19 @@ function processResponses(responses = {}, options = {}) {
     }
   }
   return Object.freeze(result);
+}
+
+/**
+ * The poles of a response split one from the next: p_k is about
+ * -a_k/a_{k+1} for a denominator a_0 + a_1 s + a_2 s^2 + .... A textbook
+ * uses this form when the poles are far apart (|p_0| << |p_1| << ...).
+ * Null below second order, or when a coefficient is missing (a pole at 0).
+ */
+function splitPoles(response, variable = DEFAULT_VARIABLE) {
+  const degree = response?.denominatorDegree || 0;
+  const coefficient = (k) => (response?.denominatorCoefficients || []).find(({ power: exponent }) => exponent === k)?.coefficient;
+  if (degree < 2 || !Array.from({ length: degree + 1 }, (_, k) => coefficient(k)).every(Boolean)) return null;
+  return Array.from({ length: degree }, (_, k) => rationalFunction(multiply(integer(-1), coefficient(k)), coefficient(k + 1), { variable }));
 }
 
 };
@@ -22223,9 +22336,14 @@ function buildTopologyIdentities(pipeline, options = {}) {
       const active = namesAny(transadmittance, transconductances);
       if (active) identities.push({ kind: 'product', equivalent: gain, operands: [transadmittance, impedance] });
       gains.push(gain);
+      // The node voltages of the stage's coupled block: one, or several coupled
+      // through a branch between them (C_M between V_O1 and V_OUT).
+      const forward = reachable(graph.edges, index);
+      const backward = reachable(graph.reverse, index);
+      const blockNodes = [...forward].filter((node) => backward.has(node)).map((node) => pipeline.system.unknowns[node]).filter((name) => name.startsWith('V('));
       stages.push({
         from: pipeline.system.unknowns[previous], to: pipeline.system.unknowns[index],
-        gain, transadmittance, impedance, active,
+        gain, transadmittance, impedance, active, blockNodes,
       });
       previous = index;
     }
@@ -22306,7 +22424,9 @@ function stageDetails(pipeline, topology, options) {
     const stages = topology.stages.map((stage) => {
       const index = unknowns.indexOf(stage.to);
       const gm = approximate(stage.transadmittance);
-      const raw = index >= 0 ? nodeBranches(pipeline, index, ops) : null;
+      // Branches in parallel only at a node alone in its block: in a coupled
+      // block the other nodes move too, and the node's own branches are not its impedance.
+      const raw = index >= 0 && (stage.blockNodes || []).length <= 1 ? nodeBranches(pipeline, index, ops) : null;
       let branches = null;
       let impedance;
       let assumptions = [...gm.assumptions];
@@ -22338,6 +22458,7 @@ function stageDetails(pipeline, topology, options) {
       return {
         from: stage.from,
         to: stage.to,
+        blockNodes: stage.blockNodes || [stage.to],
         active: stage.active !== false,
         transadmittance: gm.selected,
         impedance,
