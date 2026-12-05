@@ -401,6 +401,9 @@ export function texToMathML(source) {
     const atoms = [];
     while (index < text.length) {
       if (stop && text[index] === stop) { index += 1; break; }
+      // `\right.` closes the group it is in with no delimiter (a broken line's end).
+      const unseen = /^\s*\\right\s*\./.exec(text.slice(index, index + 10));
+      if (unseen) { index += unseen[0].length; if (stop) break; continue; }
       const token = text[index];
       if (token === '_' || token === '^') {
         index += 1;

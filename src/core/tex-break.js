@@ -6,8 +6,13 @@
  * next with `\left.`, so each line's delimiters stretch to that line. Each
  * line after the first starts with `{}` and its sign, keeping the sign's
  * binary spacing. Widths are in em: `measure(tex)` gives one (the browser
- * measures the MathML; `estimateTexWidth` stands in without one). A term
- * wider than the room alone is left whole: it runs over.
+ * measures the MathML; `estimateTexWidth` stands in without one).
+ *
+ * A break between two equations of one row (`,\quad`) comes first, then a
+ * break at the outermost level: inside a parenthesis only when no break
+ * outside it fits. Text (`\text{...}`) breaks between its words. A term
+ * wider than the room alone is left whole, and `breakTex` says how much
+ * smaller it must be set to fit (`scales`).
  */
 
 const RELATIONS = new Set(['=', '<', '>', '\\approx', '\\le', '\\ge', '\\leq', '\\geq', '\\equiv', '\\sim', '\\simeq', '\\propto', '\\ne', '\\neq']);
@@ -52,6 +57,16 @@ export function texTokens(tex) {
     }
     if (ch === '\\') {
       const name = text.slice(at).match(/^\\(?:[A-Za-z]+|.)/)[0];
+      // Text breaks between its words: one token for each word.
+      let after = at + name.length;
+      while (text[after] === ' ') after += 1;
+      if (name === '\\text' && text[after] === '{') {
+        const end = groupEnd(text, after);
+        const words = text.slice(after + 1, end - 1).match(/[^ ]*(?: +|$)/g).filter(Boolean);
+        for (const word of words) tokens.push({ text: `\\text{${word}}`, kind: 'word', start: at });
+        at = end;
+        continue;
+      }
       if (name === '\\left' || name === '\\right') {
         const delimiter = delimiterAt(text, at + name.length);
         tokens.push({ text: `${name}${delimiter.source.startsWith('\\') ? ' ' : ''}${delimiter.source}`, kind: name === '\\left' ? 'open' : 'close', start: at });
@@ -68,12 +83,37 @@ export function texTokens(tex) {
   return tokens;
 }
 
+/**
+ * A fraction too wide for the line whose denominator is a sum and whose
+ * numerator is one term, written as the numerator times the sum to the
+ * power -1: -\frac{1}{a + b} is -\left(a + b\right)^{-1}. A fraction cannot
+ * break; the parenthesis can, between the sum's terms, as a paper writes it.
+ */
+function openWideFractions(source, width, measure) {
+  const tokens = texTokens(source);
+  for (let i = tokens.length - 3; i >= 0; i--) {
+    if (tokens[i].text !== '\\frac' || !tokens[i + 1].text.startsWith('{') || !tokens[i + 2].text.startsWith('{')) continue;
+    const top = tokens[i + 1].text.slice(1, -1).trim();
+    const bottom = tokens[i + 2].text.slice(1, -1).trim();
+    const end = tokens[i + 2].start + tokens[i + 2].text.length;
+    if (measure(source.slice(tokens[i].start, end)) <= width * 0.8) continue;
+    if (!texTokens(bottom).some((token) => token.kind === 'sign') || texTokens(top).some((token) => token.kind === 'sign')) continue;
+    const opened = `${top === '1' ? '' : `${top} \\, `}\\left(${bottom}\\right)^{-1}`;
+    source = `${source.slice(0, tokens[i].start)}${opened}${source.slice(end)}`;
+  }
+  return source;
+}
+
 /** Where a line can break: before a sign between two terms, or a relation
  *  after the first. */
 function breakable(tokens, index, firstRelation) {
   const token = tokens[index];
   const before = tokens[index - 1];
-  if (!before || ['sign', 'rel', 'open'].includes(before.kind) || ['^', '_'].includes(before.text)) return false;
+  if (!before) return false;
+  if (token.kind === 'word' && before.kind === 'word') return true;
+  // Between two equations of one row: `a = b,\quad c = d`.
+  if (token.text === '\\quad' && before.text === ',') return true;
+  if (['sign', 'rel', 'open'].includes(before.kind) || ['^', '_'].includes(before.text)) return false;
   return token.kind === 'sign' || (token.kind === 'rel' && index > firstRelation);
 }
 
@@ -84,8 +124,9 @@ function breakable(tokens, index, firstRelation) {
  * start (0 without a relation). One line when it fits.
  */
 export function breakTex(tex, { width, measure = estimateTexWidth, indent = null } = {}) {
-  const source = String(tex).trim();
-  if (!(width > 0) || measure(source) <= width) return { lines: [source], lead: 0 };
+  const written = String(tex).trim();
+  if (!(width > 0) || measure(written) <= width) return { lines: [written], lead: 0 };
+  const source = openWideFractions(written, width, measure);
   const tokens = texTokens(source);
   const relationAt = tokens.findIndex((token) => token.kind === 'rel');
   const lead = relationAt > 0 ? measure(source.slice(0, tokens[relationAt + 1]?.start ?? source.length)) : 0;
@@ -100,31 +141,59 @@ export function breakTex(tex, { width, measure = estimateTexWidth, indent = null
     if (token.kind === 'open') depth += 1;
     else if (token.kind === 'close') depth = Math.max(0, depth - 1);
   }
-  // A line is the source as written, from one token to another.
+  // A line is its tokens, from one to another; one after a `,\quad` starts its own equation.
+  // Each token as the source writes it (a word of a split \text as its own \text).
+  const piece = (index) => (tokens[index].kind === 'word' ? tokens[index].text
+    : source.slice(tokens[index].start, index + 1 < tokens.length ? tokens[index + 1].start : source.length));
+  // A line that ends inside a parenthesis closes it unseen (\right.), as the next opens it unseen.
   const line = (from, to) => {
-    const body = source.slice(tokens[from].start, to < tokens.length ? tokens[to].start : source.length).trim();
-    return from === 0 ? body : `${'\\left. '.repeat(open[from])}{} ${body}`;
+    const body = Array.from({ length: to - from }, (_, k) => piece(from + k)).join('').trim();
+    const closed = to < tokens.length ? `${body}${' \\right.'.repeat(open[to])}` : body;
+    if (from === 0) return closed;
+    if (tokens[from].text === '\\quad') return `${'\\left. '.repeat(open[from])}${closed.replace(/^\\quad\s*/, '')}`;
+    return `${'\\left. '.repeat(open[from])}{} ${closed}`;
   };
   const candidates = tokens.map((_, index) => index).filter((index) => breakable(tokens, index, relationAt));
   const lines = [];
+  // Each line's indent: a new equation (after `,\quad`) starts at the left, with the whole width.
+  const indents = [];
   let from = 0;
   while (from < tokens.length) {
-    const room = lines.length ? width - start : width;
+    const indent = from === 0 || tokens[from].text === '\\quad' ? 0 : start;
+    indents.push(indent);
+    const room = width - indent;
     if (measure(line(from, tokens.length)) <= room) { lines.push(line(from, tokens.length)); break; }
     const ahead = candidates.filter((index) => index > from);
-    // The latest break that fits; else the first (a term too wide runs over).
-    let to = null;
+    // Of the breaks that fit, one between equations first, then the
+    // outermost, then the latest; else the first (a term too wide runs over).
+    const fitting = [];
     for (const index of ahead) {
-      if (measure(line(from, index)) <= room) to = index;
+      if (measure(line(from, index)) <= room) fitting.push(index);
       else break;
+    }
+    const rank = (index) => (tokens[index].text === '\\quad' ? -1 : open[index]);
+    let to = fitting.length ? fitting.reduce((best, index) => (rank(index) < rank(best) || (rank(index) === rank(best) && index > best) ? index : best)) : null;
+    // The outermost break must still fill the line well: not under half of it.
+    if (to !== null && fitting.length) {
+      const latest = fitting.at(-1);
+      if (rank(to) >= 0 && measure(line(from, to)) < room * 0.5) to = latest;
     }
     to ??= ahead[0];
     if (to === undefined) { lines.push(line(from, tokens.length)); break; }
     lines.push(line(from, to));
     from = to;
   }
-  return { lines, lead: lines.length > 1 ? start : 0 };
+  // A line still too wide is set smaller, just enough to fit: its scale (1 when it fits).
+  const scales = lines.map((text, index) => {
+    const room = width - indents[index];
+    const wide = measure(text);
+    return wide > room ? Math.max(MIN_SCALE, room / wide) : 1;
+  });
+  return { lines, lead: lines.length > 1 ? start : 0, indents, scales };
 }
+
+/** The smallest a line is set to fit: below this it runs over. */
+const MIN_SCALE = 0.55;
 
 // ----- a width estimate, in em of the math font -------------------------------------
 

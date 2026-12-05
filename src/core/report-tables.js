@@ -58,19 +58,23 @@ function mathTableHtml(label, style, { widthEm = Infinity, measure = estimateTex
   const full = lines.filter((cells) => cells && cells.length === count);
   const others = Array.from({ length: count - 1 }, (_, k) => Math.max(0, ...full.map((cells) => measure(cells[k] || ''))));
   const room = widthEm - others.reduce((sum, w) => sum + w, 0) - 2 * CELL_PAD_EM * count;
+  // A line's indent: under the right-hand side, or none for a new equation of the row.
+  const indentOf = (broken, n) => broken.indents?.[n] ?? broken.lead;
+  // A line too wide to break is set smaller, just enough to fit (tex-break.js scales).
+  const sized = (scales, n) => (scales?.[n] < 1 ? `;font-size:${(scales[n] * 100).toFixed(1)}%` : '');
   const row = (cells, tag, ruled) => {
     const cls = ruled ? ' class="rule-above"' : '';
     const td = (k, tex, css = '') => `<${tag} style="${alignCss(k)}${css}">${mathCell(tex)}</${tag}>`;
     if (cells.length === 1 && count > 1) {
       const broken = tag === 'td' ? breakTex(cells[0], { width: widthEm - 2 * CELL_PAD_EM, measure }) : { lines: [cells[0]], lead: 0 };
-      return broken.lines.map((tex, n) => `<tr${n ? '' : cls}><${tag} colspan="${count}" style="${alignCss(0)}${n ? `;padding-left:calc(8pt + ${broken.lead.toFixed(2)}em)` : ''}">${mathCell(tex)}</${tag}></tr>`).join('');
+      return broken.lines.map((tex, n) => `<tr${n ? '' : cls}><${tag} colspan="${count}" style="${alignCss(0)}${n ? `;padding-left:calc(8pt + ${indentOf(broken, n).toFixed(2)}em)` : ''}${sized(broken.scales, n)}">${mathCell(tex)}</${tag}></tr>`).join('');
     }
     const last = cells[count - 1] ?? '';
     const broken = tag === 'td' ? breakTex(last, { width: room, measure }) : { lines: [last], lead: 0 };
     const head = Array.from({ length: count - 1 }, (_, k) => td(k, cells[k] ?? '')).join('');
-    const first = `<tr${cls}>${head}${td(count - 1, broken.lines[0])}</tr>`;
+    const first = `<tr${cls}>${head}${td(count - 1, broken.lines[0], sized(broken.scales, 0))}</tr>`;
     // A broken line's rest: under its right-hand side, the other cells empty.
-    const rest = broken.lines.slice(1).map((tex) => `<tr class="continued">${`<${tag}></${tag}>`.repeat(count - 1)}<${tag} style="text-align:left;padding-left:calc(8pt + ${broken.lead.toFixed(2)}em)">${mathCell(tex)}</${tag}></tr>`).join('');
+    const rest = broken.lines.slice(1).map((tex, n) => `<tr class="continued">${`<${tag}></${tag}>`.repeat(count - 1)}<${tag} style="text-align:left;padding-left:calc(8pt + ${indentOf(broken, n + 1).toFixed(2)}em)${sized(broken.scales, n + 1)}">${mathCell(tex)}</${tag}></tr>`).join('');
     return first + rest;
   };
   const rows = [];

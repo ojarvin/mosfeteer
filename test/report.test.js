@@ -548,7 +548,10 @@ test('a TeX line breaks only between terms: never in a fraction, a script, or a 
   const { lines } = breakTex(String.raw`y = \frac{a + b}{c} + x^{-1} + \left( d + e \right)`, { width: 6, measure });
   assert.equal(lines[0].startsWith(String.raw`y = \frac{a + b}{c}`), true, lines[0]);
   for (const line of lines.slice(1)) assert.match(line, /^(\\left\. )*\{\} [+=]/, line);
-  assert.ok(lines.some((line) => line.startsWith('\\left. {}')), JSON.stringify(lines));
+  // Outside the parenthesis first; inside it only when it alone is too wide.
+  assert.ok(!lines.some((line) => line.startsWith('\\left. {}')), JSON.stringify(lines));
+  const inside = breakTex(String.raw`y = \left( a + b + c + d + e + f + g \right)`, { width: 6, measure }).lines;
+  assert.ok(inside.some((line) => line.startsWith('\\left. {}')), JSON.stringify(inside));
   assert.ok(!lines.some((line) => /\^\{?$/.test(line)), 'no break after a script');
   assert.deepEqual(breakTex('a + b', { width: 100 }).lines, ['a + b']);
 });
@@ -638,4 +641,29 @@ test('the notes\' Insert list shows groups of figures with placeholder captions,
   assert.deepEqual(designs.map(({ insert, detail, caption }) => [insert, detail, caption]), [['![[ota]]', 'sub-design of U1, U2', ''], ['![[bias]]', 'design, as a section', '']]);
   // A bare drawing offers the circuit and the drawing only.
   assert.deepEqual(notesInsertChoices(new Circuit()).map((group) => group.title), ['Drawing']);
+});
+
+test('a row of two equations breaks between them first; text breaks between words; a line that cannot break is set smaller to fit', async () => {
+  const { breakTex, estimateTexWidth } = await import('../src/core/tex-break.js');
+  const measure = (tex) => estimateTexWidth(tex);
+  const two = breakTex(String.raw`A_{1}(s) = g \, \left(a + b\right),\quad A_{1}(0) = g \, c`, { width: 9, measure });
+  assert.deepEqual(two.lines, [String.raw`A_{1}(s) = g \, \left(a + b\right),`, String.raw`A_{1}(0) = g \, c`]);
+  // The second equation starts at the left: it has the whole width.
+  assert.deepEqual(two.indents, [0, 0]);
+  const words = breakTex(String.raw`\text{the nets at AC ground for the gains and impedances}`, { width: 10, measure });
+  assert.ok(words.lines.length > 2 && words.lines.every((line) => /^\\text\{/.test(line) || /\{\} /.test(line) || line.startsWith('\\text')), JSON.stringify(words.lines));
+  assert.ok(words.scales.every((scale) => scale === 1));
+  const wide = breakTex(String.raw`Z = \frac{a b c d e f g h i j k l m n o p}{q}`, { width: 5, measure });
+  assert.equal(wide.lines.length, 1);
+  assert.ok(wide.scales[0] < 1 && wide.scales[0] >= 0.55, String(wide.scales[0]));
+});
+
+test('a fraction too wide whose denominator is a sum is written to the power -1, so it breaks inside its parenthesis', async () => {
+  const { breakTex, estimateTexWidth } = await import('../src/core/tex-break.js');
+  const { lines, scales } = breakTex(String.raw`p_{0} = -\frac{1}{a \, b + c \, d + e \, f + g \, h + i \, j + k \, l}`, { width: 9, measure: estimateTexWidth });
+  assert.ok(lines.length > 1 && lines[0].startsWith(String.raw`p_{0} = -\left(`), JSON.stringify(lines));
+  assert.ok(lines.at(-1).endsWith(String.raw`\right)^{-1}`), JSON.stringify(lines));
+  assert.ok(scales.every((scale) => scale === 1));
+  // A short one stays a fraction.
+  assert.deepEqual(breakTex(String.raw`p_{0} = -\frac{1}{a + b}`, { width: 30, measure: estimateTexWidth }).lines, [String.raw`p_{0} = -\frac{1}{a + b}`]);
 });

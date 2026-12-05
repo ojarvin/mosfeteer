@@ -682,7 +682,7 @@ function equationEntries(reports, report, presentation = {}) {
     if (!child) continue;
     if (child.frequencyResponse?.hasFrequency) {
       const label = QUANTITIES.find(([role]) => role === key)?.[3] || 'H';
-      const rows = fractionRows(label, name, responseExpression(child._selected) || child.expression, /\\approx/.test(child.equation || ''), presentation);
+      const rows = fractionRows(label, `AC ${name}`, responseExpression(child._selected) || child.expression, /\\approx/.test(child.equation || ''), presentation);
       if (rows) for (const row of rows) add(row.title, row.result, 'transfers');
       else add(`AC ${name}`, child, 'transfers');
     }
@@ -712,7 +712,7 @@ function equationEntries(reports, report, presentation = {}) {
     const at = ` at ${loop.element || loop.at}${loop.numeric ? ' (numeric, at the Bode sketch\'s ratios)' : ''}`;
     if (loop.ac?.equation) {
       const name = `${loop.infinite ? 'feedback factor' : 'loop gain'}${at}`;
-      const rows = !loop.numeric && !loop.infinite ? fractionRows('T', name, loop.ac.expression, /\\approx/.test(loop.ac.equation), presentation) : null;
+      const rows = !loop.numeric && !loop.infinite ? fractionRows('T', `AC ${name}`, loop.ac.expression, /\\approx/.test(loop.ac.equation), presentation) : null;
       if (rows) for (const row of rows) add(row.title, row.result, 'loop');
       else add(`AC ${name}`, { ok: true, equation: loop.ac.equation }, 'loop');
     }
@@ -876,7 +876,7 @@ const FRACTION_ROW_POWERS = 4;
  * rows of their own, each by powers of s (powerPieces): `label`(s) =
  * N_label(s)/D_label(s). Null when the value is no ratio of polynomials in s.
  */
-function fractionRows(label, name, value, approximate, presentation = {}) {
+function fractionRows(label, title, value, approximate, presentation = {}) {
   if (value?.kind !== 'rational' || !value.denominator) return null;
   const variable = value.variable || 's';
   const top = powerPieces(value.numerator, variable);
@@ -889,7 +889,7 @@ function fractionRows(label, name, value, approximate, presentation = {}) {
   const n = `N_{${label}}(${variable})`;
   const d = `D_{${label}}(${variable})`;
   return [
-    { title: `AC ${name}`, result: { ok: true, definition: true, equation: `${label}(${variable}) ${approximate ? '\\approx' : '='} \\frac{${n}}{${d}}` } },
+    { title, result: { ok: true, definition: true, equation: `${label}(${variable}) ${approximate ? '\\approx' : '='} \\frac{${n}}{${d}}` } },
     { title: `Numerator of ${label}`, result: pieceRow([`${n} = `, ...withOptions(top.pieces)], top.values) },
     { title: `Denominator of ${label}`, result: pieceRow([`${d} = `, ...withOptions(bottom.pieces)], bottom.values) },
   ];
@@ -1008,7 +1008,10 @@ function cascadeEntries(stages, presentation, { gain: letter, stageTitle, nodeSu
     const options = stage.branches?.length > 1
       ? { ...presentation, equivalences: new Map([[structuralKey(stage.impedance), { kind: 'parallel-resistance', proven: true, equivalent: stage.impedance, operands: stage.branches }]]) }
       : presentation;
-    entries.push({ title: `Impedance at ${node}`,
+    // An impedance with no branches to show (a coupled block's) and two poles or more: N(s)/D(s).
+    const fraction = !(stage.branches?.length > 1) && dynamic ? fractionRows(z, `Impedance at ${node}`, stage.impedance, relation !== '=', presentation) : null;
+    if (fraction) entries.push(...fraction);
+    else entries.push({ title: `Impedance at ${node}`,
       result: pieceRow([`${z}${at} ${relation} `, { value: stage.impedance, options }], stage.branches || [stage.impedance]) });
     if (stage.splitPoles?.length) {
       // When the poles are far apart, each pole is a ratio of two coefficients. The row shows this condition.

@@ -616,8 +616,12 @@ a { color: #1d4e89; text-decoration: none; }
 figure { margin: 14pt 0; break-inside: avoid; page-break-inside: avoid; }
 figure svg { display: block; margin: 0 auto; overflow: visible; }
 figcaption { width: fit-content; max-width: 100%; margin: 6pt auto 0; font-size: 9pt; text-align: justify; hyphens: auto; }
-/* A table figure: its caption above it, a ruled table's rules as the notes' tables have them. */
-.table-figure figcaption { margin: 0 auto 4pt; }
+/* A table figure: its caption above it, a ruled table's rules as the notes' tables have them.
+   A table longer than the page breaks between its rows; its caption stays with the first ones. */
+.table-figure { break-inside: auto; page-break-inside: auto; }
+.table-figure figcaption { margin: 0 auto 4pt; break-after: avoid; page-break-after: avoid; }
+.report-table tr { break-inside: avoid; page-break-inside: avoid; }
+.report-table tr.continued { break-before: avoid; page-break-before: avoid; }
 .table-figure table { margin: 0 auto; }
 .report-table td, .report-table th { white-space: nowrap; vertical-align: baseline; }
 /* Fractions full size, as TeX's align and array set them in a display. */

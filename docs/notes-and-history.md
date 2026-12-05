@@ -168,7 +168,14 @@ warnings, and writes the HTML.
   (a quote's lines too, never code) places a figure, numbered `Fig. N` in
   the order the notes place them (`noteFigures`); a table (`targetTable`:
   an annotated figure of a table kind holding one math table or a parts
-  table) is numbered `Table N` apart, its anchor `table-N`. A target is `circuit`
+  table) is numbered `Table N` apart, its anchor `table-N`. A table
+  longer than a page breaks between its rows, its caption kept with the
+  first ones. Each equation fits the page (`breakTex`, tex-break.js): a
+  row of two equations breaks between them, a sum at its outermost + or -
+  first, text between words, and a fraction too wide whose denominator is
+  a sum is written to the power -1 so it breaks inside its parenthesis
+  (`openWideFractions`). A line that still does not fit is set smaller,
+  to 55 % at the least. A target is `circuit`
   (the drawing without the figures the tools annotated, as `coreBounds`
   counts it), `drawing` (all of it), `beat N` (the circuit as that beat
   shows it, with the timing diagram when one is drawn: its band marks

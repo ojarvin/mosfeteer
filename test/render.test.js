@@ -1110,3 +1110,11 @@ test('TeX spaces in math are drawn: a word space between a number and its unit (
   assert.match(markup, /<mi>a<\/mi><mspace width="0.2778em"\/><mi>b<\/mi>/);
   assert.doesNotMatch(markup, /<mi> <\/mi>/);
 });
+
+test('\\right. closes its group with no delimiter, as a broken line ends inside a parenthesis', async () => {
+  const { texToMathML } = await import('../src/core/render.js');
+  const ml = texToMathML(String.raw`p = -\left(\left(a + b\right. \right.`);
+  assert.doesNotMatch(ml, /<mo[^>]*>\.<\/mo>/);
+  assert.doesNotMatch(ml, /<mo[^>]*>\)<\/mo>/);
+  assert.equal((ml.match(/<mo[^>]*>\(<\/mo>/g) || []).length, 2);
+});
