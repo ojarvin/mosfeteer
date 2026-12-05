@@ -367,6 +367,15 @@ function onePlusOf(sum, operands, parallel) {
   return { value: { kind: 'add', terms: [rational(1n), ...others], ordered: true }, parallel };
 }
 
+/** The symbols an expression shows, counted each time: its length to read.
+ *  A parallel (a node in `parallels`) shows only its operands. */
+function leafCount(node, parallels = new Map()) {
+  if (node?.kind === 'symbol') return 1;
+  const operands = parallels.get(node);
+  const children = operands || [node?.base, node?.numerator, node?.denominator, ...(node?.terms || []), ...(node?.factors || [])];
+  return children.reduce((sum, child) => sum + (child ? leafCount(child, parallels) : 0), 0);
+}
+
 function groupFraction(top, bottom, variable, proofs) {
   let changed = false;
   const parallelOf = (operands, sum) => {
@@ -587,10 +596,24 @@ function groupFraction(top, bottom, variable, proofs) {
   return bottom.length ? { kind: 'rational', numerator: product(top), denominator: product(bottom), variable } : product(top);
 }
 
+/**
+ * The grouped fraction, or null when it reads longer than `node` as written:
+ * a quotient multiplied out (eighty monomials beside a parallel) says less
+ * than the nested sum it came from. The proofs it added are taken back.
+ */
+function notLonger(node, proofs, group) {
+  const before = proofs.length;
+  const grouped = group();
+  const parallels = new Map(proofs.slice(before).map((proof) => [proof.equivalent, proof.operands]));
+  if (grouped && leafCount(grouped, parallels) <= leafCount(node)) return grouped;
+  proofs.length = before;
+  return null;
+}
+
 function groupNode(node, proofs) {
   if (!node || typeof node !== 'object') return node;
   if (node.kind === 'rational') {
-    const grouped = groupFraction(factorsOf(node.numerator), factorsOf(node.denominator), node.variable, proofs);
+    const grouped = notLonger(node, proofs, () => groupFraction(factorsOf(node.numerator), factorsOf(node.denominator), node.variable, proofs));
     if (grouped) return grouped;
     const numerator = groupNode(node.numerator, proofs);
     return numerator === node.numerator ? node : { ...node, numerator };
@@ -615,7 +638,7 @@ function groupNode(node, proofs) {
         top.push(...factorsOf(factor));
       }
     }
-    const grouped = groupFraction(top, bottom, variable, proofs);
+    const grouped = notLonger(node, proofs, () => groupFraction(top, bottom, variable, proofs));
     if (grouped) return grouped;
   }
   if (node.kind === 'multiply') {
@@ -670,5 +693,41 @@ export function withCommonFactor(value) {
   }
   if (!shared.size && !sums.length) return value;
   const factor = [...shared].sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true })).map(([name, e]) => power(symbol(name), e));
-  return multiply(...factor, ...sums, collapse(rest));
+  if (sums.length) return multiply(...factor, ...sums, collapse(rest));
+  // Only a monomial in common: divide it out of each term as written, so the
+  // sum keeps its nesting. Expanded, a coefficient of a three-node block
+  // (r_o10 r_o9 times four short terms) is eighty monomials. When a term holds
+  // the monomial only multiplied out, the sum stays as written.
+  const kept = withoutMonomial(value, shared);
+  return kept ? multiply(...factor, kept) : value;
+}
+
+/** `node` over the monomial `shared` (name -> exponent), divided through its
+ *  own factors and terms, or null where a term does not carry it as a factor. */
+function withoutMonomial(node, shared) {
+  if (!shared.size) return node;
+  if (node?.kind === 'add') {
+    const terms = node.terms.map((term) => withoutMonomial(term, shared));
+    return terms.every(Boolean) ? add(...terms) : null;
+  }
+  const factors = node?.kind === 'multiply' ? [...node.factors] : [node];
+  const left = new Map(shared);
+  for (let i = 0; i < factors.length && left.size; i++) {
+    const factor = factors[i];
+    const base = factor?.kind === 'power' ? factor.base : factor;
+    const exponent = factor?.kind === 'power' ? factor.exponent : 1;
+    if (base?.kind === 'symbol' && left.has(base.name)) {
+      const take = Math.min(exponent, left.get(base.name));
+      const rest = exponent - take;
+      factors[i] = rest ? power(base, rest) : null;
+      if (left.get(base.name) === take) left.delete(base.name); else left.set(base.name, left.get(base.name) - take);
+    } else if (base?.kind === 'add' && exponent === 1) {
+      // A sum factor that carries the rest of the monomial in each of its terms.
+      const divided = withoutMonomial(base, left);
+      if (divided) { factors[i] = divided; left.clear(); }
+    }
+  }
+  if (left.size) return null;
+  const remaining = factors.filter((factor) => factor !== null);
+  return remaining.length ? multiply(...remaining) : rational(1n);
 }

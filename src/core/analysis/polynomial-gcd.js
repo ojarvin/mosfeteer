@@ -340,17 +340,30 @@ function modularGcdDegree(a, b, vars, variableIndex) {
 }
 
 function fromInteger(map, vars, scale) {
-  const terms = [];
-  for (const [key, c] of map) {
-    const exponents = key.split(',').map(Number);
-    const factors = [integer(c)];
-    exponents.forEach((exponent, i) => {
-      if (exponent) factors.push(exponent === 1 ? symbol(vars[i]) : power(symbol(vars[i]), exponent));
-    });
-    terms.push(multiply(factors));
-  }
-  const polynomial = terms.length ? add(terms) : integer(0);
+  const polynomial = map.size ? nestedSum([...map].map(([key, c]) => ({ c, e: key.split(',').map(Number) })), vars) : integer(0);
   return scale === 1n ? polynomial : multiply(polynomial, { kind: 'number', numerator: 1n, denominator: scale });
+}
+
+/**
+ * A sum of monomials ({c, e}: coefficient and exponents over `vars`) written
+ * nested: the symbol in the most terms is taken out of them, and the same is
+ * done inside and in the rest. The value is the same. Flat, a reduced
+ * denominator of a three-node block is a hundred monomials.
+ */
+function nestedSum(terms, vars) {
+  const monomial = ({ c, e }) => multiply([integer(c), ...e.flatMap((exponent, i) => (exponent ? [exponent === 1 ? symbol(vars[i]) : power(symbol(vars[i]), exponent)] : []))]);
+  if (terms.length < 2) return terms.length ? monomial(terms[0]) : integer(0);
+  let best = -1;
+  let count = 1;
+  for (let i = 0; i < vars.length; i++) {
+    const n = terms.filter(({ e }) => e[i] > 0).length;
+    if (n > count) { best = i; count = n; }
+  }
+  if (best < 0) return add(terms.map(monomial));
+  const holding = terms.filter(({ e }) => e[best] > 0).map(({ c, e }) => ({ c, e: e.map((exponent, i) => (i === best ? exponent - 1 : exponent)) }));
+  const rest = terms.filter(({ e }) => !(e[best] > 0));
+  const taken = multiply(symbol(vars[best]), nestedSum(holding, vars));
+  return rest.length ? add(taken, nestedSum(rest, vars)) : taken;
 }
 
 function mentions(node, name) {

@@ -316,7 +316,9 @@ rows give the numerator and the denominator (`fractionRows`,
 report-adapter.js): K (s^n (a_n) + ... + (a_0)), highest power first. K
 holds the factors with no s, factor by factor. The coefficients keep
 their products, with their shared factor and pair sums of resistances
-taken out (`withCommonFactor`, group.js). A shorter one (1/(s C),
+taken out (`withCommonFactor`, group.js). A monomial alone in common
+is divided out of each term as written, so the nesting stays; a term that
+holds it only multiplied out keeps the sum as written. A shorter one (1/(s C),
 g_m R/(1 + s R C)) keeps its one-line form. The report breaks a long N or
 D row at its + signs; the table on the drawing does not.
 
@@ -654,6 +656,14 @@ same way from each path (A_v(0) and T(0) alike). Its rules keep the value:
 - A parallel squared is a power; terms that share a parallel are collected.
 - A value with a proof of its own (a Miller identity, a stage product)
   keeps that structure.
+- A grouped fraction that reads longer than the value as written (counted
+  in symbols, a parallel as its operands) is dropped: a quotient multiplied
+  out says less than the nested sum it came from.
+
+A sum that an exact division rebuilds from its monomials
+(`cancelCommonPolynomialFactor`, `cancelKnownFactors`) is written nested:
+the symbol in the most terms is taken out of them, again inside and in the
+rest (`nestedSum`, polynomial-gcd.js).
 
 `grouping: false` in the render options leaves the value as solved.
 Fraction spacing is measured in

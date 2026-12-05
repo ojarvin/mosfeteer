@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { renderExpression } from '../src/core/analysis/present.js';
 import { add, integer, multiply, power, rationalFunction, symbol } from '../src/core/analysis/rational.js';
-import { groupForDisplay } from '../src/core/analysis/group.js';
+import { groupForDisplay, withCommonFactor } from '../src/core/analysis/group.js';
+import { cancelKnownFactors } from '../src/core/analysis/polynomial-gcd.js';
 
 const [s, gm, gm5, ro2, ro4, ro5, ro10, R, RM, CM, CL] = ['s', 'gm1', 'gm5', 'ro2', 'ro4', 'ro5', 'ro10', 'RD', 'RM', 'CM', 'CL'].map(symbol);
 const frac = (n, d) => rationalFunction(n, d, { variable: 's' });
@@ -49,4 +50,35 @@ test('a pair sum over itself plus more is one plus a product with the parallel',
   // (1 + s C_M R_M)(R_2 + r_o2) / (s C_M (R_2 + r_o2 + g_m2 r_o2 R_2))
   const value = frac(multiply(add(multiply(s, CM, RM), integer(1)), add(R2, r2)), multiply(s, CM, add(R2, r2, multiply(gm2, r2, R2))));
   assert.equal(renderExpression(value), '\\frac{s \\, C_{M} \\, R_{M} + 1}{s \\, C_{M} \\, \\left(1 + g_{m2} \\, \\left(r_{o2} \\parallel R_{2}\\right)\\right)}');
+});
+
+const leaves = (node) => (node?.kind === 'symbol' ? 1
+  : [node?.base, node?.numerator, node?.denominator, ...(node?.terms || []), ...(node?.factors || [])].reduce((sum, child) => sum + (child ? leaves(child) : 0), 0));
+
+test('a common monomial comes out of a nested sum term by term, never multiplied out', () => {
+  const [a, b, c, d] = ['ra', 'rb', 'rc', 'rd'].map(symbol);
+  // As the solver builds it: r_o5 r_o10 in each term, beside sums.
+  const nested = { kind: 'add', terms: [multiply(ro5, ro10, add(a, multiply(gm, b, c)), add(c, d)), multiply(ro5, ro10, c, add(a, d))] };
+  assert.equal(renderExpression(withCommonFactor(nested)),
+    'r_{o10} \\, r_{o5} \\, \\left(\\left(g_{m1} \\, r_{b} \\, r_{c} + r_{a}\\right) \\, \\left(r_{c} + r_{d}\\right) + r_{c} \\, \\left(r_{a} + r_{d}\\right)\\right)');
+});
+
+test('a fraction is grouped only when the grouped form does not read longer', () => {
+  // r_o2 r_o4 over (r_o2 + r_o4) times a product of sums: the parallel beside
+  // the quotient multiplied out reads longer than the fraction as written.
+  const [a, b, c, d] = ['ra', 'rb', 'rc', 'rd'].map(symbol);
+  const inner = multiply(add(a, b), add(c, d), add(gm, b), add(a, c));
+  const bottom = { kind: 'add', terms: [multiply(ro2, inner), multiply(ro4, inner)] };
+  const value = { kind: 'multiply', factors: [ro2, ro4, { kind: 'power', base: bottom, exponent: -1 }] };
+  const { value: grouped } = groupForDisplay(value);
+  assert.ok(leaves(grouped) <= leaves(value), renderExpression(grouped));
+});
+
+test('a sum rebuilt from its monomials after an exact division is written nested', () => {
+  const [a, b, c, d, e, f, g, h, i, j] = 'abcdefghij'.split('').map((x) => symbol(`r${x}`));
+  const rest = multiply(add(multiply(a, b), multiply(c, d), e), add(multiply(a, f), multiply(g, h), multiply(b, i)), add(multiply(c, j), multiply(d, e), f));
+  const value = { kind: 'rational', variable: 's', numerator: multiply(add(a, b), rest), denominator: multiply(add(a, b), c) };
+  const reduced = cancelKnownFactors(value, [add(a, b)]);
+  // Flat, the quotient shows 109 symbols.
+  assert.ok(leaves(reduced.numerator) < 80, String(leaves(reduced.numerator)));
 });
