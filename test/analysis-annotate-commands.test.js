@@ -208,3 +208,15 @@ test('the Bode units are kept only whole: both positive', () => {
   assert.equal(read({ g: 1e-4 }), undefined);
   assert.equal(read({ g: -1, c: 1e-12 }), undefined);
 });
+
+test('a row title with a net name in label markup shows the name as math, not as raw markup', async () => {
+  const { smallSignalTable } = await import('../src/core/analysis/annotation-tables.js');
+  const report = { ok: true, equationEntries: [
+    { title: 'DC loop gain at V_{OUT} to V_{INN}', group: 'loop', result: { ok: true, equation: 'T(0) = 1' } },
+    { title: 'DC voltage gain', group: 'gain', result: { ok: true, equation: 'A_v(0) = 1' } },
+  ] };
+  assert.deepEqual(smallSignalTable(report).text.split('\n'), [
+    '\\text{DC loop gain at }V_{OUT}\\text{ to }V_{INN} & T(0) = 1',
+    '\\text{DC voltage gain} & A_{v}(0) = 1',
+  ]);
+});

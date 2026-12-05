@@ -15,7 +15,23 @@ import { transferTex } from './signal-flow.js';
 export const ANNOTATED_ROWS = 64;
 export const ANNOTATED_COLUMNS = 16;
 
-const text = (words) => `\\text{${words}}`;
+// A name in label markup with a subscript or a superscript, for example V_{OUT}.
+const MARKUP_NAME = /[A-Za-z][A-Za-z0-9]*(?:[_^](?:\{[^{}]*\}|[A-Za-z0-9]))+/g;
+
+/** Words as TeX text. A name in label markup in the words is math, so
+ *  V_{OUT} shows as in the equations. */
+function text(words) {
+  const source = String(words);
+  const parts = [];
+  let at = 0;
+  for (const match of source.matchAll(MARKUP_NAME)) {
+    if (match.index > at) parts.push(`\\text{${source.slice(at, match.index)}}`);
+    parts.push(match[0]);
+    at = match.index + match[0].length;
+  }
+  if (at < source.length || !parts.length) parts.push(`\\text{${source.slice(at)}}`);
+  return parts.join('');
+}
 
 // ----- small-signal ------------------------------------------------------------
 
