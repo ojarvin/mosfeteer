@@ -216,11 +216,9 @@ function equationForLabel(equation) {
     .replace(/\b([AGZ])_([imv])\b/g, '$1_{$2}')
     .replace(/\s+/g, ' ')
     .trim();
-  // A parallel operator sharing a line with a fraction needs the larger
-  // delimiter form to reach the fraction's numerator/denominator height.
-  return /\\frac\b/.test(normalized)
-    ? normalized.replace(/(?<!\\Big)\\Vert/g, '\\Big\\Vert')
-    : normalized;
+  // A parallel bar stretches to its own row (render.js), as in the analysis
+  // window: no fixed size from a fraction elsewhere in the equation.
+  return normalized;
 }
 
 /** The "where" lines the equations use, directly or through another one. */

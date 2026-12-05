@@ -220,3 +220,10 @@ test('a row title with a net name in label markup shows the name as math, not as
     '\\text{DC voltage gain} & A_{v}(0) = 1',
   ]);
 });
+
+test('a parallel bar in the equation table has no fixed size: it stretches to its row, as in the analysis window', async () => {
+  const { equationForLabel } = await import('../src/core/analysis/annotation-tables.js');
+  const row = equationForLabel('Z_{out}(s) = r_{o5} \\parallel \\frac{1}{s \\, C_{L}} \\parallel \\frac{1}{C \\, \\left(r_{o2} \\parallel r_{o4}\\right)}');
+  assert.equal(row, 'Z_{out}(s) = r_{o5} \\Vert \\frac{1}{s \\, C_{L}} \\Vert \\frac{1}{C \\, \\left(r_{o2} \\Vert r_{o4}\\right)}');
+  assert.doesNotMatch(row, /\\Big/);
+});
