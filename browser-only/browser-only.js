@@ -48204,6 +48204,7 @@ __exports.embeddedDesignNames = embeddedDesignNames;
 __exports.buildReport = buildReport;
 __exports.reportPageTargets = reportPageTargets;
 __exports.reportWithPages = reportWithPages;
+__exports.notesInsertChoices = notesInsertChoices;
 __exports.notesOutline = notesOutline;
 let LABEL_FONT_SIZE, pictureName; __bind(() => { ({ LABEL_FONT_SIZE, pictureName } = __require("src/core/model.js")); });
 let DEFAULT_INK, MATH_FONT_FAMILY, REPORT_FONT_FAMILY, REPORT_MONO_FAMILY, escapeHtml, labelFontSize; __bind(() => { ({ DEFAULT_INK, MATH_FONT_FAMILY, REPORT_FONT_FAMILY, REPORT_MONO_FAMILY, escapeHtml, labelFontSize } = __require("src/core/style.js")); });
@@ -48875,6 +48876,45 @@ function figureCaption(figure) {
     equations: `Equations${of}.`, coefficients: 'Coefficients.', noise: 'kT/C noise.', model: 'Small-signal model.',
     timing: 'Clock phases.', table: { sizing: 'Parts.', logic: 'Truth table.', synthesis: 'Truth table.', user: 'Table.' }[figure.source] || 'Table.',
   }[figure.kind] || 'Figure.';
+}
+
+// The Insert group of each kind of annotated figure. Other kinds go in Diagrams.
+const INSERT_GROUPS = { plot: 'Plots', equations: 'Tables', coefficients: 'Tables', noise: 'Tables', table: 'Tables' };
+
+/**
+ * The choices of the notes window's Insert… menu, in groups:
+ * `[{ title, items }]`. Each item is `{ name, detail, insert, caption }`.
+ * `insert` is the embed line. `caption` is the placeholder caption. A
+ * design is a section, so its caption is ''.
+ *
+ * The groups are Drawing (the circuit and the drawing), Beats, Plots,
+ * Tables, Diagrams (the other annotated figures), Pictures (the named
+ * pictures on the drawing), and Designs. `designs` are the other designs
+ * of the workspace. The designs that parts link to come first. A group
+ * with no items is left out.
+ */
+function notesInsertChoices(circuit, { designs = [] } = {}) {
+  const item = (name, detail, caption) => ({ name, detail, caption, insert: caption ? `![[${name}|${caption}]]` : `![[${name}]]` });
+  const groups = new Map(['Drawing', 'Beats', 'Plots', 'Tables', 'Diagrams', 'Pictures', 'Designs'].map((title) => [title, []]));
+  groups.get('Drawing').push(item('circuit', 'the drawing without its figures', 'The circuit.'), item('drawing', 'the whole drawing', 'The drawing.'));
+  (circuit.beats || []).forEach((beat, index) => groups.get('Beats').push(item(`beat ${index + 1}`, `the circuit at ${beatTitle(circuit, index)}`, `Beat ${index + 1}${beat.name ? `: ${beat.name}` : ''}.`)));
+  const figures = listFigures(circuit).sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
+  for (const figure of figures) groups.get(INSERT_GROUPS[figure.kind] || 'Diagrams').push(item(figure.id, figureDescription(figure), figureCaption(figure)));
+  for (const label of namedPictures(circuit)) groups.get('Pictures').push(item(label.image.name, 'a picture on the drawing', 'Picture.'));
+  // Designs that parts link to come first. The other designs follow.
+  const users = new Map();
+  for (const part of circuit.components.values()) {
+    if (!part.link || part.figure) continue;
+    const key = part.link.toLowerCase();
+    users.set(key, [...(users.get(key) || []), part.refdes]);
+  }
+  const named = (refdes) => refdes.sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).join(', ');
+  const ordered = [...designs].sort((a, b) => Number(!users.has(a.toLowerCase())) - Number(!users.has(b.toLowerCase())) || a.localeCompare(b, undefined, { numeric: true }));
+  for (const name of ordered) {
+    const parts = users.get(name.toLowerCase());
+    groups.get('Designs').push(item(name, parts ? `sub-design of ${named(parts)}` : 'design, as a section', ''));
+  }
+  return [...groups].filter(([, items]) => items.length).map(([title, items]) => ({ title, items }));
 }
 
 // Where each annotated figure goes in an outline, in this order within its
@@ -82676,6 +82716,8 @@ const GUIDES = Object.freeze([
       'In empty notes, click **Outline**. This adds a heading, an author line, a list of contents, and a figure for each part of the drawing.',
       'To add a figure, put it on a separate line, for example ``![[circuit|The amplifier.]]``. Type ``![[`` to see the figures that you can add.',
       'When the list of figures is open, you can also click a figure on the drawing to add it.',
+      'To add a figure, a table, or a design from a list, click **Insert…** when you write. Then select it.',
+      'Insert puts the figure on a separate line and selects its caption. Type to replace the caption.',
       'To include the notes of a design as a section, put its name on a separate line, for example ``![[amp]]``.',
       'To make the PDF and the HTML, click **Report…** in the notes window. You can also choose **Report** in the export dialog.',
     ],
@@ -97267,9 +97309,9 @@ let logLine; __bind(() => { ({ logLine } = __require("src/web/status-bar-ui.js")
 let beginSettingsEdit, endSettingsEdit, markSettingsChanged, render, setSelection; __bind(() => { ({ beginSettingsEdit, endSettingsEdit, markSettingsChanged, render, setSelection } = __require("src/web/main.js")); });
 let el; __bind(() => { ({ element: el } = __require("src/web/dom.js")); });
 let attachNoteCompletion, caretPoint; __bind(() => { ({ attachNoteCompletion, caretPoint } = __require("src/web/notes-completion.js")); });
-let appendContextItem, appendTableItems, closeComponentContextMenu, openMenuAt; __bind(() => { ({ appendContextItem, appendTableItems, closeComponentContextMenu, openMenuAt } = __require("src/web/context-menu.js")); });
+let appendContextItem, appendContextSubmenu, appendTableItems, closeComponentContextMenu, openMenuAt; __bind(() => { ({ appendContextItem, appendContextSubmenu, appendTableItems, closeComponentContextMenu, openMenuAt } = __require("src/web/context-menu.js")); });
 let showDesignInReference; __bind(() => { ({ showDesignInReference } = __require("src/web/reference-window.js")); });
-let notesOutline, reportTargets, resolveReportTarget; __bind(() => { ({ notesOutline, reportTargets, resolveReportTarget } = __require("src/core/report.js")); });
+let notesInsertChoices, notesOutline, reportTargets, resolveReportTarget; __bind(() => { ({ notesInsertChoices, notesOutline, reportTargets, resolveReportTarget } = __require("src/core/report.js")); });
 let exportCircuit; __bind(() => { ({ exportCircuit } = __require("src/web/export-ui.js")); });
 let PASTED_IMAGE_TYPES, storedImage; __bind(() => { ({ PASTED_IMAGE_TYPES, storedImage } = __require("src/web/copy-paste.js")); });
 /**
@@ -97451,6 +97493,7 @@ function startEditing({ focus = true } = {}) {
   win.edit.textContent = 'Done';
   win.edit.title = 'Done (Esc)';
   win.table.hidden = false;
+  win.insert.hidden = false;
   win.source.value = notes();
   if (focus) win.source.focus();
   runFind();
@@ -97465,6 +97508,7 @@ function stopEditing() {
   win.edit.textContent = 'Edit';
   win.edit.title = 'Edit (double-click)';
   win.table.hidden = true;
+  win.insert.hidden = true;
   shownKey = null;
   renderView();
 }
@@ -97547,6 +97591,52 @@ function openTable() {
   else openTableGrid();
 }
 
+/** A submenu with more items than this scrolls. */
+const INSERT_SCROLL_ITEMS = 10;
+
+/** Open the Insert menu. It shows the figures, tables, and designs in
+ *  groups (notesInsertChoices). A choice goes in at the text cursor. */
+function openInsert() {
+  if (!win || !editing) return;
+  const field = win.source;
+  const [start, end] = [field.selectionStart, field.selectionEnd];
+  const box = win.insert.getBoundingClientRect();
+  const menu = openMenuAt(box.left, box.bottom + 4, 'Insert', { above: box.top - 4 });
+  if (!menu) return;
+  const current = String(editor.currentCircuitName || '').toLowerCase();
+  const designs = workspaceDesigns().map((doc) => doc.name).filter((name) => name.toLowerCase() !== current);
+  const choice = (parent, item) => {
+    const button = appendContextItem(parent, item.name, () => insertEmbed(field, start, end, item));
+    button.title = `${item.name}: ${item.detail}`;
+    button.append(el('small', { class: 'notes-insert-detail', text: item.detail }));
+    return button;
+  };
+  for (const group of notesInsertChoices(editor.circuit, { designs })) {
+    // The circuit and the drawing are items in the menu. The other groups are submenus.
+    if (group.title === 'Drawing') {
+      const own = el('div', { class: 'context-menu-group' });
+      group.items.forEach((item) => choice(own, item));
+      menu.append(own);
+      continue;
+    }
+    appendContextSubmenu(menu, group.title, (list) => {
+      if (group.items.length > INSERT_SCROLL_ITEMS) list.classList.add('context-submenu-scroll');
+      group.items.forEach((item) => choice(list, item));
+    });
+  }
+  menu.querySelector('button')?.focus();
+}
+
+/** Put an Insert choice in for the field's start..end, on a separate line.
+ *  Then select the placeholder caption. If there is no caption, the text
+ *  cursor goes after the line. */
+function insertEmbed(field, start, end, item) {
+  const at = insertBlock(field, start, end, item.insert, item.insert.length);
+  if (at === null || !item.caption) return;
+  const from = at + item.insert.lastIndexOf(item.caption);
+  field.setSelectionRange(from, from + item.caption.length);
+}
+
 function openTableMenu(table) {
   const box = win.table.getBoundingClientRect();
   const menu = openMenuAt(box.left, box.bottom + 4, `Table ${table.rows[0].length} × ${table.rows.length}`, { above: box.top - 4 });
@@ -97625,9 +97715,10 @@ function insertTable(field, start, end, columns, rows) {
 }
 
 /** Put a block (a table) in for the field's start..end, on lines of its
- *  own, the text cursor `caret` characters into it. */
+ *  own, the text cursor `caret` characters into it. Returns where the
+ *  block starts, or null if nothing went in. */
 function insertBlock(field, start, end, block, caret) {
-  if (!win || field !== win.source) return;
+  if (!win || field !== win.source) return null;
   const { value } = field;
   // A blank line on each side: a table is a block of its own.
   const before = value.slice(0, start);
@@ -97638,6 +97729,7 @@ function insertBlock(field, start, end, block, caret) {
   // The text cursor in the first heading cell.
   const first = start + lead.length + caret;
   field.setSelectionRange(first, first);
+  return start + lead.length;
 }
 
 // ----- mentions and links -----------------------------------------------------------
@@ -97723,6 +97815,7 @@ function build() {
   const report = el('button', { type: 'button', class: 'notes-report window-action', title: 'Export the notes and their figures', text: 'Report…' });
   const outline = el('button', { type: 'button', class: 'notes-outline window-action', title: 'Start the notes with every figure of the drawing', text: 'Outline' });
   const table = el('button', { type: 'button', class: 'notes-table window-action', title: 'Table', text: 'Table…', 'aria-haspopup': 'menu', hidden: true });
+  const insert = el('button', { type: 'button', class: 'notes-insert window-action', title: 'Insert a figure or a design', text: 'Insert…', 'aria-haspopup': 'menu', hidden: true });
   const view = el('div', { class: 'notes-view', tabindex: '0', 'aria-label': 'Notes' });
   const empty = el('p', { class: 'field-hint notes-empty', text: 'Double-click to write. The notes use Markdown, with $math$. @M1 refers to a part or a net. [[amp]] is a link to a design. ![[circuit]] adds a figure.' });
   const sourceMarks = el('div', { class: 'notes-source-marks', 'aria-hidden': 'true', hidden: true });
@@ -97738,7 +97831,7 @@ function build() {
   const node = el('section', { class: 'floating-window notes-window', 'aria-labelledby': 'notes-title', hidden: true }, [
     el('header', { class: 'floating-window-header' }, [el('h2', { id: 'notes-title', class: 'floating-window-title', text: 'Notes' }), close]),
     el('div', { class: 'notes-body' }, [find, empty, view, sourceMarks, source]),
-    el('footer', { class: 'window-footer' }, [outline, table, report, copy, edit]),
+    el('footer', { class: 'window-footer' }, [outline, insert, table, report, copy, edit]),
   ]);
   edit.addEventListener('click', () => (editing ? stopEditing() : startEditing()));
   copy.addEventListener('click', copyMarkdown);
@@ -97747,6 +97840,8 @@ function build() {
   // Pressed, the field keeps its text cursor (and the editing its focus).
   table.addEventListener('pointerdown', (ev) => ev.preventDefault());
   table.addEventListener('click', openTable);
+  insert.addEventListener('pointerdown', (ev) => ev.preventDefault());
+  insert.addEventListener('click', openInsert);
   source.addEventListener('input', onInput);
   source.addEventListener('paste', onSourcePaste);
   // Before the field's own keys: an open list takes Tab and Esc.
@@ -97766,7 +97861,7 @@ function build() {
   });
   canvasEl.closest('.canvas-pane').append(node);
   const chrome = floatingWindow(node, { key: 'notes', onClose: hide, resizable: true, toggleKey: 'N', help: 'notes', typeInto: () => (editing ? win.source : null) });
-  win = { el: node, view, source, sourceMarks, edit, copy, outline, table, empty, chrome, find, findInput, findCount };
+  win = { el: node, view, source, sourceMarks, edit, copy, outline, table, insert, empty, chrome, find, findInput, findCount };
   // The marks behind the field scroll with it, and follow what is typed.
   source.addEventListener('scroll', () => { sourceMarks.scrollTop = source.scrollTop; });
   source.addEventListener('input', () => { if (!find.hidden) runFind({ move: false }); });
@@ -97985,6 +98080,7 @@ function notesDocumentShown() {
     win.source.hidden = true;
     win.edit.textContent = 'Edit';
     win.table.hidden = true;
+    win.insert.hidden = true;
   }
   shownKey = null;
   renderNotesWindow();

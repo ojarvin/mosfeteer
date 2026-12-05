@@ -28,6 +28,22 @@ clipboard as plain Markdown (`notesMarkdown`): a mention as its name, in
 `$...$` when it has a subscript or superscript, a design link as the
 design's name; code is left as written.
 
+**Insert…** shows while you write. It lists the targets that `![[` can
+place, in groups (`notesInsertChoices`, report.js):
+
+- The circuit and the drawing are items in the menu.
+- Beats, Plots, Tables, Diagrams, Pictures, and Designs are submenus. A
+  group with no items is left out.
+- Tables include the annotated equations. The report sets them as a table.
+- Diagrams are the other annotated figures. Pictures are the named
+  pictures on the drawing.
+- Designs lists the designs that parts link to first. The detail of such a
+  design names those parts.
+
+A choice goes in at the caret on a separate line. The line is the same
+line that Outline writes, for example `![[T1|Table.]]`. The placeholder
+caption is selected. A design is a section and has no caption.
+
 With the caret in a table (`notesTableAt`: a `|` heading line and its
 rule, never in fenced code), Table… opens what to do with it instead of
 the size grid (`editNotesTable`, `src/core/notes.js`): Format lines the

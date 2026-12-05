@@ -515,4 +515,40 @@ describe('design notes', { skip: browserSkip() }, () => {
     await escape();
     await h.until(`document.querySelector('.notes-window').hidden`);
   });
+
+  test('Insert shows the drawing, the tables, and the other designs in groups. A choice goes in on a separate line with the caption selected', async () => {
+    await h.open('amp');
+    await h.evaluate(`window.__run('table 1200 0 | A | B | \\\\\\\\ | --- | --- | \\\\\\\\ | 1 | 2 |')`);
+    await editor(`(editor.circuit.notes = 'Intro', true)`);
+    await h.key('N', { shiftKey: true });
+    await h.until(`!!document.querySelector('.notes-window:not([hidden])')`);
+    await h.click('.notes-edit');
+    assert.equal(await h.evaluate(`document.querySelector('.notes-insert').hidden`), false, 'shown while writing');
+    await h.evaluate(`(() => { const f = document.querySelector('.notes-source'); f.focus(); f.setSelectionRange(5, 5); })()`);
+    await h.click('.notes-insert');
+    await h.until(`document.querySelector('.context-menu-heading')?.textContent === 'Insert'`);
+    const menu = () => h.evaluate(`[...document.querySelectorAll('#component-context-menu > button, #component-context-menu > .context-menu-group > button')].map((b) => b.firstChild.textContent)`);
+    assert.deepEqual(await menu(), ['circuit', 'drawing', 'Tables', 'Designs']);
+    const submenu = (title) => h.evaluate(`(() => { const trigger = [...document.querySelectorAll('#component-context-menu > button')].find((b) => b.firstChild.textContent === ${JSON.stringify(title)}); trigger.click(); return [...trigger.nextElementSibling.querySelectorAll('button')].map((b) => [b.firstChild.textContent, b.querySelector('small').textContent]); })()`);
+    // The earlier tests save more designs to the workspace.
+    assert.deepEqual((await submenu('Designs')).find(([name]) => name === 'child'), ['child', 'design, as a section']);
+    const tables = await submenu('Tables');
+    assert.equal(tables.length, 1);
+    assert.equal(tables[0][1], 'table');
+    await h.evaluate(`[...document.querySelectorAll('#component-context-menu .context-submenu.open button')][0].click()`);
+    const id = tables[0][0];
+    assert.equal(await h.evaluate(`document.querySelector('.notes-source').value`), `Intro\n\n![[${id}|Table.]]\n`);
+    assert.equal(await h.evaluate(`(() => { const f = document.querySelector('.notes-source'); return f.value.slice(f.selectionStart, f.selectionEnd); })()`), 'Table.', 'the caption selected');
+    assert.equal(await editor('editor.circuit.notes'), `Intro\n\n![[${id}|Table.]]\n`);
+    // A design is a section. It has no caption, and the text cursor goes after it.
+    await h.evaluate(`(() => { const f = document.querySelector('.notes-source'); f.focus(); f.setSelectionRange(f.value.length, f.value.length); })()`);
+    await h.click('.notes-insert');
+    await h.until(`document.querySelector('.context-menu-heading')?.textContent === 'Insert'`);
+    await submenu('Designs');
+    await h.evaluate(`[...document.querySelectorAll('#component-context-menu .context-submenu.open button')].find((b) => b.firstChild.textContent === 'child').click()`);
+    const field = await h.evaluate(`(() => { const f = document.querySelector('.notes-source'); return [f.value, f.selectionStart === f.selectionEnd && f.value.slice(0, f.selectionStart).endsWith('![[child]]')]; })()`);
+    assert.deepEqual(field, [`Intro\n\n![[${id}|Table.]]\n\n![[child]]\n`, true]);
+    await finish();
+    await h.key('N', { shiftKey: true });
+  });
 });

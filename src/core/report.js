@@ -655,6 +655,45 @@ function figureCaption(figure) {
   }[figure.kind] || 'Figure.';
 }
 
+// The Insert group of each kind of annotated figure. Other kinds go in Diagrams.
+const INSERT_GROUPS = { plot: 'Plots', equations: 'Tables', coefficients: 'Tables', noise: 'Tables', table: 'Tables' };
+
+/**
+ * The choices of the notes window's Insert… menu, in groups:
+ * `[{ title, items }]`. Each item is `{ name, detail, insert, caption }`.
+ * `insert` is the embed line. `caption` is the placeholder caption. A
+ * design is a section, so its caption is ''.
+ *
+ * The groups are Drawing (the circuit and the drawing), Beats, Plots,
+ * Tables, Diagrams (the other annotated figures), Pictures (the named
+ * pictures on the drawing), and Designs. `designs` are the other designs
+ * of the workspace. The designs that parts link to come first. A group
+ * with no items is left out.
+ */
+export function notesInsertChoices(circuit, { designs = [] } = {}) {
+  const item = (name, detail, caption) => ({ name, detail, caption, insert: caption ? `![[${name}|${caption}]]` : `![[${name}]]` });
+  const groups = new Map(['Drawing', 'Beats', 'Plots', 'Tables', 'Diagrams', 'Pictures', 'Designs'].map((title) => [title, []]));
+  groups.get('Drawing').push(item('circuit', 'the drawing without its figures', 'The circuit.'), item('drawing', 'the whole drawing', 'The drawing.'));
+  (circuit.beats || []).forEach((beat, index) => groups.get('Beats').push(item(`beat ${index + 1}`, `the circuit at ${beatTitle(circuit, index)}`, `Beat ${index + 1}${beat.name ? `: ${beat.name}` : ''}.`)));
+  const figures = listFigures(circuit).sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
+  for (const figure of figures) groups.get(INSERT_GROUPS[figure.kind] || 'Diagrams').push(item(figure.id, figureDescription(figure), figureCaption(figure)));
+  for (const label of namedPictures(circuit)) groups.get('Pictures').push(item(label.image.name, 'a picture on the drawing', 'Picture.'));
+  // Designs that parts link to come first. The other designs follow.
+  const users = new Map();
+  for (const part of circuit.components.values()) {
+    if (!part.link || part.figure) continue;
+    const key = part.link.toLowerCase();
+    users.set(key, [...(users.get(key) || []), part.refdes]);
+  }
+  const named = (refdes) => refdes.sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).join(', ');
+  const ordered = [...designs].sort((a, b) => Number(!users.has(a.toLowerCase())) - Number(!users.has(b.toLowerCase())) || a.localeCompare(b, undefined, { numeric: true }));
+  for (const name of ordered) {
+    const parts = users.get(name.toLowerCase());
+    groups.get('Designs').push(item(name, parts ? `sub-design of ${named(parts)}` : 'design, as a section', ''));
+  }
+  return [...groups].filter(([, items]) => items.length).map(([title, items]) => ({ title, items }));
+}
+
 // Where each annotated figure goes in an outline, in this order within its
 // section: by kind, and for a table by who made it (a parts table is
 // sizing, a truth table analysis, one's own a table of its own section).

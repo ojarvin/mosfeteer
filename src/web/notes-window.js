@@ -32,9 +32,9 @@ import { logLine } from './status-bar-ui.js';
 import { beginSettingsEdit, endSettingsEdit, markSettingsChanged, render, setSelection } from './main.js';
 import { element as el } from './dom.js';
 import { attachNoteCompletion, caretPoint } from './notes-completion.js';
-import { appendContextItem, appendTableItems, closeComponentContextMenu, openMenuAt } from './context-menu.js';
+import { appendContextItem, appendContextSubmenu, appendTableItems, closeComponentContextMenu, openMenuAt } from './context-menu.js';
 import { showDesignInReference } from './reference-window.js';
-import { notesOutline, reportTargets, resolveReportTarget } from '../core/report.js';
+import { notesInsertChoices, notesOutline, reportTargets, resolveReportTarget } from '../core/report.js';
 import { exportCircuit } from './export-ui.js';
 import { PASTED_IMAGE_TYPES, storedImage } from './copy-paste.js';
 
@@ -177,6 +177,7 @@ function startEditing({ focus = true } = {}) {
   win.edit.textContent = 'Done';
   win.edit.title = 'Done (Esc)';
   win.table.hidden = false;
+  win.insert.hidden = false;
   win.source.value = notes();
   if (focus) win.source.focus();
   runFind();
@@ -191,6 +192,7 @@ function stopEditing() {
   win.edit.textContent = 'Edit';
   win.edit.title = 'Edit (double-click)';
   win.table.hidden = true;
+  win.insert.hidden = true;
   shownKey = null;
   renderView();
 }
@@ -273,6 +275,52 @@ function openTable() {
   else openTableGrid();
 }
 
+/** A submenu with more items than this scrolls. */
+const INSERT_SCROLL_ITEMS = 10;
+
+/** Open the Insert menu. It shows the figures, tables, and designs in
+ *  groups (notesInsertChoices). A choice goes in at the text cursor. */
+function openInsert() {
+  if (!win || !editing) return;
+  const field = win.source;
+  const [start, end] = [field.selectionStart, field.selectionEnd];
+  const box = win.insert.getBoundingClientRect();
+  const menu = openMenuAt(box.left, box.bottom + 4, 'Insert', { above: box.top - 4 });
+  if (!menu) return;
+  const current = String(editor.currentCircuitName || '').toLowerCase();
+  const designs = workspaceDesigns().map((doc) => doc.name).filter((name) => name.toLowerCase() !== current);
+  const choice = (parent, item) => {
+    const button = appendContextItem(parent, item.name, () => insertEmbed(field, start, end, item));
+    button.title = `${item.name}: ${item.detail}`;
+    button.append(el('small', { class: 'notes-insert-detail', text: item.detail }));
+    return button;
+  };
+  for (const group of notesInsertChoices(editor.circuit, { designs })) {
+    // The circuit and the drawing are items in the menu. The other groups are submenus.
+    if (group.title === 'Drawing') {
+      const own = el('div', { class: 'context-menu-group' });
+      group.items.forEach((item) => choice(own, item));
+      menu.append(own);
+      continue;
+    }
+    appendContextSubmenu(menu, group.title, (list) => {
+      if (group.items.length > INSERT_SCROLL_ITEMS) list.classList.add('context-submenu-scroll');
+      group.items.forEach((item) => choice(list, item));
+    });
+  }
+  menu.querySelector('button')?.focus();
+}
+
+/** Put an Insert choice in for the field's start..end, on a separate line.
+ *  Then select the placeholder caption. If there is no caption, the text
+ *  cursor goes after the line. */
+function insertEmbed(field, start, end, item) {
+  const at = insertBlock(field, start, end, item.insert, item.insert.length);
+  if (at === null || !item.caption) return;
+  const from = at + item.insert.lastIndexOf(item.caption);
+  field.setSelectionRange(from, from + item.caption.length);
+}
+
 function openTableMenu(table) {
   const box = win.table.getBoundingClientRect();
   const menu = openMenuAt(box.left, box.bottom + 4, `Table ${table.rows[0].length} × ${table.rows.length}`, { above: box.top - 4 });
@@ -351,9 +399,10 @@ function insertTable(field, start, end, columns, rows) {
 }
 
 /** Put a block (a table) in for the field's start..end, on lines of its
- *  own, the text cursor `caret` characters into it. */
+ *  own, the text cursor `caret` characters into it. Returns where the
+ *  block starts, or null if nothing went in. */
 function insertBlock(field, start, end, block, caret) {
-  if (!win || field !== win.source) return;
+  if (!win || field !== win.source) return null;
   const { value } = field;
   // A blank line on each side: a table is a block of its own.
   const before = value.slice(0, start);
@@ -364,6 +413,7 @@ function insertBlock(field, start, end, block, caret) {
   // The text cursor in the first heading cell.
   const first = start + lead.length + caret;
   field.setSelectionRange(first, first);
+  return start + lead.length;
 }
 
 // ----- mentions and links -----------------------------------------------------------
@@ -449,6 +499,7 @@ function build() {
   const report = el('button', { type: 'button', class: 'notes-report window-action', title: 'Export the notes and their figures', text: 'Report…' });
   const outline = el('button', { type: 'button', class: 'notes-outline window-action', title: 'Start the notes with every figure of the drawing', text: 'Outline' });
   const table = el('button', { type: 'button', class: 'notes-table window-action', title: 'Table', text: 'Table…', 'aria-haspopup': 'menu', hidden: true });
+  const insert = el('button', { type: 'button', class: 'notes-insert window-action', title: 'Insert a figure or a design', text: 'Insert…', 'aria-haspopup': 'menu', hidden: true });
   const view = el('div', { class: 'notes-view', tabindex: '0', 'aria-label': 'Notes' });
   const empty = el('p', { class: 'field-hint notes-empty', text: 'Double-click to write. The notes use Markdown, with $math$. @M1 refers to a part or a net. [[amp]] is a link to a design. ![[circuit]] adds a figure.' });
   const sourceMarks = el('div', { class: 'notes-source-marks', 'aria-hidden': 'true', hidden: true });
@@ -464,7 +515,7 @@ function build() {
   const node = el('section', { class: 'floating-window notes-window', 'aria-labelledby': 'notes-title', hidden: true }, [
     el('header', { class: 'floating-window-header' }, [el('h2', { id: 'notes-title', class: 'floating-window-title', text: 'Notes' }), close]),
     el('div', { class: 'notes-body' }, [find, empty, view, sourceMarks, source]),
-    el('footer', { class: 'window-footer' }, [outline, table, report, copy, edit]),
+    el('footer', { class: 'window-footer' }, [outline, insert, table, report, copy, edit]),
   ]);
   edit.addEventListener('click', () => (editing ? stopEditing() : startEditing()));
   copy.addEventListener('click', copyMarkdown);
@@ -473,6 +524,8 @@ function build() {
   // Pressed, the field keeps its text cursor (and the editing its focus).
   table.addEventListener('pointerdown', (ev) => ev.preventDefault());
   table.addEventListener('click', openTable);
+  insert.addEventListener('pointerdown', (ev) => ev.preventDefault());
+  insert.addEventListener('click', openInsert);
   source.addEventListener('input', onInput);
   source.addEventListener('paste', onSourcePaste);
   // Before the field's own keys: an open list takes Tab and Esc.
@@ -492,7 +545,7 @@ function build() {
   });
   canvasEl.closest('.canvas-pane').append(node);
   const chrome = floatingWindow(node, { key: 'notes', onClose: hide, resizable: true, toggleKey: 'N', help: 'notes', typeInto: () => (editing ? win.source : null) });
-  win = { el: node, view, source, sourceMarks, edit, copy, outline, table, empty, chrome, find, findInput, findCount };
+  win = { el: node, view, source, sourceMarks, edit, copy, outline, table, insert, empty, chrome, find, findInput, findCount };
   // The marks behind the field scroll with it, and follow what is typed.
   source.addEventListener('scroll', () => { sourceMarks.scrollTop = source.scrollTop; });
   source.addEventListener('input', () => { if (!find.hidden) runFind({ move: false }); });
@@ -711,6 +764,7 @@ export function notesDocumentShown() {
     win.source.hidden = true;
     win.edit.textContent = 'Edit';
     win.table.hidden = true;
+    win.insert.hidden = true;
   }
   shownKey = null;
   renderNotesWindow();

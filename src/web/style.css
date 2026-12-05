@@ -10133,6 +10133,13 @@ html.dark[data-accent] {
 }
 
 /* The notes window's Table: a grid of columns by rows to pick from. */
+/* The detail of an Insert choice (notes-window.js openInsert) is dimmed. */
+.notes-insert-detail {
+  margin-left: var(--space-8);
+  color: var(--text-dim);
+  font-size: var(--text-xs);
+}
+
 .notes-table-grid {
   display: grid;
   grid-template-columns: repeat(8, 18px);

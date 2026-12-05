@@ -6,7 +6,7 @@ import { listFigures, newFigureId } from '../src/core/figures.js';
 import { dataPlotFromText, placeDataPlot } from '../src/core/data-plot.js';
 import { addBeat } from '../src/core/beats.js';
 import { normalizePageGuide, parsePageGuide, pageGuideWidth } from '../src/core/page-guide.js';
-import { buildReport, notesOutline, reportFigureSize, reportPage, reportPageTargets, reportTargets, reportWithPages, resolveReportTarget } from '../src/core/report.js';
+import { buildReport, notesInsertChoices, notesOutline, reportFigureSize, reportPage, reportPageTargets, reportTargets, reportWithPages, resolveReportTarget } from '../src/core/report.js';
 import { pdfDestinationPages, withoutStrokeAdjustment } from '../src/server/pdf-pages.js';
 import { DESIGN_LINK, noteAuthor, noteCompletion, noteDesignLinks, noteFigures, notesTableCaptions } from '../src/core/notes.js';
 import { renderNotes } from '../src/core/notes-markdown.js';
@@ -614,4 +614,28 @@ test('a table caption is the line right under or over the table; a blank line se
   const { tables, lines: used } = notesTableCaptions(lines);
   assert.deepEqual([...tables].map(([start, caption]) => [start, caption.text]), [[1, 'First, over it.'], [6, 'Second, over it.']]);
   assert.deepEqual([...used].sort((a, b) => a - b), [0, 5]);
+});
+
+test('the notes\' Insert list shows groups of figures with placeholder captions, then the designs', () => {
+  const circuit = divider();
+  addBeat(circuit, { name: 'reset' });
+  runCommand(circuit, 'table 1200 1600 | Corner | Gain | \\\\ | --- | --- | \\\\ | TT | 0.5 |');
+  run(circuit, 'add block U2 --at 0 800', 'add block U1 --at 800 800');
+  circuit.components.get('U1').link = 'ota';
+  circuit.components.get('U2').link = 'ota';
+  runCommand(circuit, 'annotation dataplot runs.csv', { readDataFile: () => 't,out\n0,0\n1,0.5\n2,0.9\n' });
+  const groups = notesInsertChoices(circuit, { designs: ['bias', 'ota'] });
+  const shown = Object.fromEntries(groups.map(({ title, items }) => [title, items.map((item) => item.insert)]));
+  const id = (kind) => listFigures(circuit).find((figure) => figure.kind === kind).id;
+  assert.deepEqual(Object.keys(shown), ['Drawing', 'Beats', 'Plots', 'Tables', 'Designs']);
+  assert.deepEqual(shown.Drawing, ['![[circuit|The circuit.]]', '![[drawing|The drawing.]]']);
+  assert.deepEqual(shown.Beats, ['![[beat 1|Beat 1: reset.]]']);
+  assert.deepEqual(shown.Plots, [`![[${id('plot')}|Data from runs.csv.]]`]);
+  // The equations are in Tables. The report sets them as a table.
+  assert.deepEqual(shown.Tables, [`![[${id('equations')}|Equations (small-signal analysis).]]`, `![[${id('table')}|Table.]]`]);
+  // The sub-design comes first. Its detail names the parts that link to it. A section has no caption.
+  const designs = groups.find((group) => group.title === 'Designs').items;
+  assert.deepEqual(designs.map(({ insert, detail, caption }) => [insert, detail, caption]), [['![[ota]]', 'sub-design of U1, U2', ''], ['![[bias]]', 'design, as a section', '']]);
+  // A bare drawing offers the circuit and the drawing only.
+  assert.deepEqual(notesInsertChoices(new Circuit()).map((group) => group.title), ['Drawing']);
 });

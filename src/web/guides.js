@@ -316,6 +316,8 @@ export const GUIDES = Object.freeze([
       'In empty notes, click **Outline**. This adds a heading, an author line, a list of contents, and a figure for each part of the drawing.',
       'To add a figure, put it on a separate line, for example ``![[circuit|The amplifier.]]``. Type ``![[`` to see the figures that you can add.',
       'When the list of figures is open, you can also click a figure on the drawing to add it.',
+      'To add a figure, a table, or a design from a list, click **Insert…** when you write. Then select it.',
+      'Insert puts the figure on a separate line and selects its caption. Type to replace the caption.',
       'To include the notes of a design as a section, put its name on a separate line, for example ``![[amp]]``.',
       'To make the PDF and the HTML, click **Report…** in the notes window. You can also choose **Report** in the export dialog.',
     ],
