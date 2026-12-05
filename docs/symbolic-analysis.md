@@ -295,7 +295,9 @@ for example `p_0, \ldots, p_2: \; s^3 ... = 0`. The row is never left out.
 A second-order one that
 factors into first-order terms over the symbols (a Miller-split stage's
 input and output poles) is two first-order roots, never the quadratic
-formula (`splitQuadraticRoots`, `response.js`).
+formula (`splitQuadraticRoots`, `response.js`). The two roots of one
+quadratic formula show as one equation with ±, `z_{0,1} = (-B ± √D)/(2A)`
+(`withQuadraticPairs`, report-adapter.js); each root keeps its own record.
 
 The report order is:
 

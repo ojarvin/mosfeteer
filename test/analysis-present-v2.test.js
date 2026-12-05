@@ -151,3 +151,12 @@ test('a symbol that is in a product two times is written as a power', () => {
   const twice = { kind: 'multiply', factors: [c, r, r] };
   assert.equal(renderExpression(twice), 'r_{o10}^{2} \\, C_{L}');
 });
+
+test('a quadratic formula with sign 0 is the root pair, written with plus-minus', async () => {
+  const { renderExpression: render } = await import('../src/core/analysis/present.js');
+  const [a, c, b] = ['C_1', 'g_m', 'B'].map((name) => numericSymbol(name));
+  const formula = (sign, linear) => ({ kind: 'quadratic-formula', sign, numerator: { kind: 'quadratic-numerator', linear, discriminant: numericMultiply(a, c) }, denominator: numericMultiply(numericInteger(2), a), discriminant: numericMultiply(a, c) });
+  assert.match(render(formula(0, b)), /^\\frac\{B \\pm \\sqrt\{/);
+  assert.match(render(formula(0, numericInteger(0))), /^\\frac\{\\pm \\sqrt\{/);
+  assert.match(render(formula(-1, numericInteger(0))), /^\\frac\{-\\sqrt\{/);
+});

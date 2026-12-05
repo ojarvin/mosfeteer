@@ -4,6 +4,8 @@ import { withCommonFactor } from './group.js';
 import { analyzeResponse, splitPoles } from './response.js';
 import {
   joinProvenanceRenders,
+  renderEquation,
+  renderEquationWithProvenance,
   renderExpression,
   renderExpressionWithProvenance,
   renderRootEquation,
@@ -240,7 +242,7 @@ function rootsOf(response, kind, presentation = {}, first = 0) {
   const letter = kind === 'poles' ? 'p' : 'z';
   // A root group with no closed form (a cubic or higher) takes one index per root.
   let next = first;
-  return roots.map((root) => {
+  const listed = roots.map((root) => {
     const value = rootValue(root);
     const index = next;
     next += value === undefined && root.polynomial?.kind ? Math.max(1, root.order || 1) : 1;
@@ -263,6 +265,36 @@ function rootsOf(response, kind, presentation = {}, first = 0) {
     }
     return { ...root, index, ...(root.equation ? { equation: root.equation.replace(/([pz])_\{?\d+\}?/i, `$1_{${index}}`) } : {}) };
   });
+  return withQuadraticPairs(listed, letter, presentation);
+}
+
+/**
+ * The two roots of one quadratic formula, - then +, get one equation with a
+ * plus-minus sign: p_{0,1} = (-B +- sqrt(D)) / (2 A). Each root keeps its
+ * own record; the row shows the pair equation one time.
+ */
+function withQuadraticPairs(roots, letter, presentation) {
+  const out = [...roots];
+  for (let i = 0; i + 1 < out.length; i++) {
+    const [low, high] = [out[i], out[i + 1]];
+    if (low.root?.kind !== 'quadratic-formula' || high.root?.kind !== 'quadratic-formula') continue;
+    if (low.root.sign >= 0 || high.root.sign <= 0) continue;
+    const { sign: _low, ...lowRest } = low.root;
+    const { sign: _high, ...highRest } = high.root;
+    if (structuralKey(lowRest.numerator?.linear) !== structuralKey(highRest.numerator?.linear)
+      || structuralKey(lowRest.discriminant) !== structuralKey(highRest.discriminant)
+      || structuralKey(lowRest.denominator) !== structuralKey(highRest.denominator)) continue;
+    const both = { ...low.root, sign: 0 };
+    const label = `${letter}_{${low.index},${high.index}}`;
+    const pair = {
+      equation: renderEquation(label, both, presentation),
+      equationProvenance: renderEquationWithProvenance(label, both, presentation),
+    };
+    out[i] = { ...low, pair };
+    out[i + 1] = { ...high, pairedWithPrevious: true };
+    i++;
+  }
+  return out;
 }
 
 function frequencyResponse(selected, exact, source, presentation = {}) {
@@ -432,8 +464,10 @@ const ROOT_SEPARATOR = ',\\quad ';
  * can never describe a different string than the one displayed.
  */
 function rootRow(roots) {
-  const equation = roots.map((root) => root.equation).join(ROOT_SEPARATOR);
-  const parts = roots.map((root) => root.equationProvenance);
+  // A quadratic pair shows its one plus-minus equation.
+  const shown = roots.filter((root) => !root.pairedWithPrevious).map((root) => root.pair || root);
+  const equation = shown.map((root) => root.equation).join(ROOT_SEPARATOR);
+  const parts = shown.map((root) => root.equationProvenance);
   return {
     ok: true,
     equation,

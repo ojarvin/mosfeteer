@@ -505,9 +505,10 @@ function precedence(value) {
 function renderQuadraticFormula(value, context, options) {
   const linear = value.numerator?.linear;
   const root = `\\sqrt{${render(value.discriminant, 0, context, options)}}`;
-  const sign = value.sign < 0 ? '-' : '+';
+  // Sign 0 is the pair of roots: plus-minus.
+  const sign = value.sign === 0 ? '\\pm' : value.sign < 0 ? '-' : '+';
   const numerator = isZero(linear)
-    ? `${sign === '-' ? '-' : ''}${root}`
+    ? `${{ '+': '', '-': '-' }[sign] ?? `${sign} `}${root}`
     : `${render(linear, PRECEDENCE.sum, context, options)} ${sign} ${root}`;
   return `\\frac{${numerator}}{${render(value.denominator, 0, context, options)}}`;
 }

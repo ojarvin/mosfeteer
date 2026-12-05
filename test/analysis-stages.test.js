@@ -177,8 +177,11 @@ test('a stage over three coupled nodes has the poles and zeros of its block: thr
   const report = analyzeSmallSignalV2(coupledOutput(), { input: 'VIN', output: 'VOUT', ignoreBodyEffect: true, millerApproximation: false });
   assert.equal(report.ok, true, report.error || '');
   const rows = Object.fromEntries(adaptCombinedReport(report).equationEntries.map((entry) => [entry.title, entry.result.equation]));
-  const roots = (title) => [...new Set(rows[title].match(/[pz]_\{\d\}/g))];
+  const roots = (title) => [...new Set(rows[title].match(/[pz]_\{[\d,]+\}/g))];
   // Two feedforward paths through C_C1 and C_C2: two zeros, not the four of g_m Z multiplied out.
-  assert.deepEqual(roots('Zeros of stage 2, at V_{A}, V_{B} and VOUT'), ['z_{0}', 'z_{1}']);
+  // The pair of one quadratic formula is one equation with a plus-minus sign.
+  assert.deepEqual(roots('Zeros of stage 2, at V_{A}, V_{B} and VOUT'), ['z_{0,1}']);
+  assert.match(rows['Zeros of stage 2, at V_{A}, V_{B} and VOUT'], /^z_\{0,1\} = \\frac\{[^]*\\pm \\sqrt\{/);
+  assert.doesNotMatch(rows['Zeros of stage 2, at V_{A}, V_{B} and VOUT'], /\\quad/);
   assert.deepEqual(roots('Poles of stage 2, at V_{A}, V_{B} and VOUT'), ['p_{0}', 'p_{1}', 'p_{2}']);
 });
