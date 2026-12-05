@@ -54,7 +54,8 @@ test('a single stage has no stage rows: the stage is A_v itself', () => {
   assert.equal(adaptCombinedReport(report).equationEntries.some((entry) => entry.group === 'stages'), false);
 });
 
-test('a differential pair with a mirror load is a stage: its transadmittance, and A_v(0) as the product of the stages', () => {
+/** A 5T OTA and a common-source second stage, with no capacitors. */
+function twoStageOta() {
   const circuit = new Circuit();
   for (const line of ['add pmos M8 --at 800 0', 'add pmos M10 --at 1600 0', 'add pmos M1 --at 400 400', 'add pmos M2 --at 1200 400',
     'add nmos M3 --at 400 1000', 'add nmos M4 --at 1200 1000', 'add nmos M5 --at 1600 1000',
@@ -62,8 +63,14 @@ test('a differential pair with a mirror load is a stage: its transadmittance, an
     'add input VINN --at 0 400', 'add input VINP --at 2000 400', 'add output VOUT --at 3200 600',
     'connect M8.s M10.s VDD.p', 'connect M8.g M10.g VB.p', 'connect M8.d M1.s M2.s --name V_{T}', 'connect VINN.p M1.g', 'connect VINP.p M2.g',
     'connect M1.d M3.d M3.g M4.g --name V_{M}', 'connect M2.d M4.d M5.g --name V_{O1}', 'connect M10.d M5.d VOUT.p', 'connect M3.s M4.s M5.s GND.gnd']) runCommand(circuit, line);
-  // The tail, M1, and the diode with r_o -> infinity, as a textbook takes them for G_m.
-  const report = analyzeSmallSignalV2(circuit, { input: 'VINP', output: 'VOUT', devices: { M8: { roInfinity: true }, M1: { roInfinity: true }, M3: { roInfinity: true } } });
+  return circuit;
+}
+
+// The tail, M1, and the diode with r_o -> infinity, as a textbook takes them for G_m.
+const OTA_DEVICES = { M8: { roInfinity: true }, M1: { roInfinity: true }, M3: { roInfinity: true } };
+
+test('a differential pair with a mirror load is a stage: its transadmittance, and A_v(0) as the product of the stages', () => {
+  const report = analyzeSmallSignalV2(twoStageOta(), { input: 'VINP', output: 'VOUT', devices: OTA_DEVICES });
   assert.equal(report.ok, true, report.error || '');
   const gui = adaptCombinedReport(report);
   const rows = Object.fromEntries(gui.equationEntries.map((entry) => [entry.title, entry.result.equation]));
@@ -72,4 +79,19 @@ test('a differential pair with a mirror load is a stage: its transadmittance, an
   assert.equal(rows['Impedance at V_{O1}'], 'Z_{O1} \\approx r_{o2} \\parallel r_{o4}');
   assert.equal(rows['Voltage gain, from the stages'], 'A_v = A_{1} \\, A_{2}');
   assert.equal(rows['DC voltage gain'], 'A_v(0) \\approx \\frac{g_{m1} \\, g_{m2} \\, g_{m5} \\, \\left(g_{m3} + g_{m4}\\right) \\, \\left(r_{o2} \\parallel r_{o4}\\right) \\, \\left(r_{o5} \\parallel r_{o10}\\right)}{g_{m3} \\, \\left(g_{m1} + g_{m2}\\right)}');
+});
+
+test('a broken loop shows its stages: each gain T_k, T = -T_1 T_2, and T(0) as minus the product of their DC gains', () => {
+  const report = analyzeSmallSignalV2(twoStageOta(), { input: 'VINP', output: 'VOUT', devices: OTA_DEVICES, loopGain: { at: 'VOUT to VINN' } });
+  assert.equal(report.ok, true, report.error || '');
+  assert.equal(report.loop.stages.length, 2);
+  const gui = adaptCombinedReport(report);
+  const rows = Object.fromEntries(gui.equationEntries.map((entry) => [entry.title, entry.result.equation]));
+  assert.match(rows['Loop stage 1, VINN to V_{O1}'], /^T_\{1\} \\approx \\frac\{g_\{m1\} \\, g_\{m2\}/);
+  assert.equal(rows['Loop stage 2, V_{O1} to VOUT'], 'T_{2} = -g_{m5} \\, Z_{VOUT} = -g_{m5} \\, \\left(r_{o5} \\parallel r_{o10}\\right)');
+  assert.equal(rows['Loop gain, from the stages'], 'T = -T_{1} \\, T_{2}');
+  // The forward stages show these nodes already: no second impedance row.
+  assert.equal(Object.keys(rows).some((title) => title.endsWith(', in the loop')), false);
+  // From V_INN, the pair's gain has the same size as from V_INP: T(0) reads as A_v(0).
+  assert.equal(rows['DC loop gain at VOUT to VINN'].replace(/^T\(0\)/, ''), rows['DC voltage gain'].replace(/^A_v\(0\)/, ''));
 });

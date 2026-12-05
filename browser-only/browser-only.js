@@ -582,6 +582,12 @@ function monomialTerms(value) {
     }
     return terms;
   }
+  // A ratio over one product (1/g_m, r_o/1) compares as that product to the power -1.
+  if (value?.kind === 'rational') {
+    const bottom = value.denominator?.kind === 'multiply' ? value.denominator.factors : [value.denominator];
+    if (!bottom.every((factor) => factor?.kind === 'symbol' || factor?.kind === 'number' || (factor?.kind === 'power' && factor.base?.kind === 'symbol'))) return null;
+    value = multiply(value.numerator, ...bottom.map((factor) => power(factor, -1)));
+  }
   try {
     const terms = expand(value);
     if (terms.length > 64) return null;
@@ -638,7 +644,8 @@ function dominates(largeTerms, smallTerms, pairs) {
     const ratio = new Map(higher);
     for (const [name, exponent] of lower) {
       if ((ratio.get(name) || 0) < exponent) return false;
-      ratio.set(name, ratio.get(name) - exponent);
+      // A reciprocal (exponent -1) is not in the larger term: its count starts at 0.
+      ratio.set(name, (ratio.get(name) || 0) - exponent);
     }
     const devices = [];
     for (const pair of pairs) {
@@ -5083,6 +5090,67 @@ function withDerivedProvenance(table, derived) {
 
 /** A loop not drawn closed (`V_fb to V_inn`) leaves its input open: held
  *  at AC ground for the open-loop analysis, as the loop's open input. */
+/**
+ * Each stage (topology.js stageDetails) with what the report shows of it:
+ * the node's poles and zeros, two or more poles split (p_k is about
+ * -a_k/a_{k+1}, the textbook form when the poles are far apart), the DC
+ * gain, and the names of its nodes.
+ */
+function describeStages(stages, portName, analysisOptions) {
+  const variable = analysisOptions.variable || 's';
+  return (stages || []).map((stage, index) => {
+    const response = withCanceledRoots(canonicalResponseValue(stage.impedance, responseOptions(analysisOptions)), stage.impedance, responseOptions(analysisOptions), null);
+    const degree = response.denominatorDegree || 0;
+    const coefficient = (k) => (response.denominatorCoefficients || []).find(({ power: exponent }) => exponent === k)?.coefficient;
+    const split = degree >= 2 && Array.from({ length: degree + 1 }, (_, k) => coefficient(k)).every(Boolean)
+      ? Array.from({ length: degree }, (_, k) => rationalFunction(multiply(integer(-1), coefficient(k)), coefficient(k + 1), { variable }))
+      : null;
+    return {
+      ...stage,
+      index,
+      ...(split ? { splitPoles: split } : {}),
+      fromName: portName(stage.from),
+      toName: portName(stage.to),
+      impedanceDc: response.dc?.value ?? null,
+      gainDc: dcLimitOf(stage.gain, variable),
+      poles: response.poles,
+      zeros: response.zeros,
+    };
+  });
+}
+
+/**
+ * The stages around a loop broken between two nets: the lifted copy
+ * (loop-gain.js) solved from its drive net to its return net with the main
+ * model's options, the Miller split included. The loop gain rows stay
+ * exact; these rows show where its gain and poles come from. Null when the
+ * loop is no cascade or the solve is too large.
+ */
+function loopStageDetails(circuit, pipelineOptions, request, approximationOptions, analysisOptions, rawOptions) {
+  const parasitics = pipelineOptions.parasitics === true || pipelineOptions.deviceCapacitances === true || pipelineOptions.includeParasitics === true;
+  const target = resolveLoopBreak(circuit, request.at, { parasitics });
+  if (!target.ok || target.kind !== 'break') return null;
+  const ops = createRationalOps({ variable: analysisOptions.variable || 's', maxOperations: LOOP_GAIN_OPERATIONS });
+  try {
+    const model = buildExactAnalysisPipeline(target.circuit, {
+      ...pipelineOptions, ops, s: ops.s(),
+      valueOf: (value, primitive) => symbolicValue(value, primitive, rawOptions, ops),
+      input: target.drive, output: target.ret,
+      acGrounds: [...asList(pipelineOptions.acGrounds), ...(pipelineOptions.input ? [pipelineOptions.input] : [])],
+    });
+    if (!model.ok || ops.budget.exceeded) return null;
+    const topology = buildTopologyIdentities(model, analysisOptions);
+    const names = nodeNames(target.circuit);
+    const portName = (variable) => {
+      const node = variable.slice(2, -1);
+      return names.get(node) || node;
+    };
+    return describeStages(stageDetails(model, topology, approximationOptions), portName, analysisOptions);
+  } catch {
+    return null;
+  }
+}
+
 function openLoopInput(circuit, options) {
   return options.loopGain?.at ? resolveLoopBreak(circuit, options.loopGain.at).openInput || null : null;
 }
@@ -5285,27 +5353,12 @@ function analyzeSmallSignalV2(circuit, options = {}) {
   };
   // The stages of a cascade: each one's gain, the impedance at its node, and
   // the poles and zeros there.
-  const stages = (stageDetails(pipeline, topology, approximationOptions) || []).map((stage, index) => {
-    const response = withCanceledRoots(canonicalResponseValue(stage.impedance, responseOptions(analysisOptions)), stage.impedance, responseOptions(analysisOptions), null);
-    // Two or more poles at one node: p_k is about -a_k/a_{k+1}. A textbook
-    // uses this form when the poles are far apart.
-    const degree = response.denominatorDegree || 0;
-    const coefficient = (k) => (response.denominatorCoefficients || []).find(({ power: exponent }) => exponent === k)?.coefficient;
-    const split = degree >= 2 && Array.from({ length: degree + 1 }, (_, k) => coefficient(k)).every(Boolean)
-      ? Array.from({ length: degree }, (_, k) => rationalFunction(multiply(integer(-1), coefficient(k)), coefficient(k + 1), { variable: analysisOptions.variable || 's' }))
-      : null;
-    return {
-      ...stage,
-      index,
-      ...(split ? { splitPoles: split } : {}),
-      fromName: portName(stage.from),
-      toName: portName(stage.to),
-      impedanceDc: response.dc?.value ?? null,
-      gainDc: dcLimitOf(stage.gain, analysisOptions.variable || 's'),
-      poles: response.poles,
-      zeros: response.zeros,
-    };
-  });
+  const stages = describeStages(stageDetails(pipeline, topology, approximationOptions), portName, analysisOptions);
+  // The loop's stages, from the broken loop solved with the same model.
+  if (loop?.ok && options.loopGain?.at !== undefined) {
+    const loopStages = loopStageDetails(circuit, pipelineOptions, options.loopGain, approximationOptions, analysisOptions, options);
+    if (loopStages?.length) loop.stages = loopStages;
+  }
   const topologyLog = topology.stages.map((stage, index) => (
     `Stage ${index + 1}: ${portName(stage.from)} -> ${portName(stage.to)}; gain = signed transadmittance times loaded output impedance.`
   ));
@@ -15157,7 +15210,7 @@ __exports.adaptCombinedReport = adaptCombinedReport;
 let OWN, firstDefined; __bind(() => { ({ OWN, firstDefined } = __require("src/core/analysis/shared.js")); });
 let analyzeResponse; __bind(() => { ({ analyzeResponse } = __require("src/core/analysis/response.js")); });
 let joinProvenanceRenders, renderExpression, renderExpressionWithProvenance, renderRootEquation, renderRootEquationWithProvenance, stripProvenanceMarkers, structuralKey; __bind(() => { ({ joinProvenanceRenders, renderExpression, renderExpressionWithProvenance, renderRootEquation, renderRootEquationWithProvenance, stripProvenanceMarkers, structuralKey } = __require("src/core/analysis/present.js")); });
-let infinity, multiply, power, rationalFunction, rationalMultiply, symbol; __bind(() => { ({ infinity, multiply, power, rationalFunction, rationalMultiply, symbol } = __require("src/core/analysis/rational.js")); });
+let infinity, integer, multiply, power, rationalFunction, rationalMultiply, symbol; __bind(() => { ({ infinity, integer, multiply, power, rationalFunction, rationalMultiply, symbol } = __require("src/core/analysis/rational.js")); });
 let chooseDefinitions, nameDefinitions, symbolsIn; __bind(() => { ({ chooseDefinitions, nameDefinitions, symbolsIn } = __require("src/core/analysis/definitions.js")); });
 
 
@@ -15850,9 +15903,16 @@ function equationEntries(reports, report, presentation = {}) {
     // Too large for each symbol: at the Bode sketch's relative values.
     const at = ` at ${loop.element || loop.at}${loop.numeric ? ' (numeric, at the Bode sketch\'s ratios)' : ''}`;
     if (loop.ac?.equation) add(`AC ${loop.infinite ? 'feedback factor' : 'loop gain'}${at}`, { ok: true, equation: loop.ac.equation }, 'loop');
-    if (loop.dc?.equation) add(`DC ${loop.infinite ? 'feedback factor' : 'loop gain'}${at}`, { ok: true, equation: loop.dc.equation }, 'loop');
+    // With loop stages, T(0) is minus the product of their DC gains, so it reads as the stage rows do.
+    const loopStages = loop.stages || [];
+    if (loop.dc?.equation && !loop.infinite && loopStages.length >= 2 && loopStages.every((stage) => stage.gainDc)) {
+      const product = loopStages.map((stage) => stage.gainDc).reduce((a, b) => rationalMultiply(a, b), rationalFunction(integer(-1)));
+      const relation = loopStages.some((stage) => stage.assumptions?.length) ? '\\approx' : '=';
+      add(`DC loop gain${at}`, pieceRow([`T(0) ${relation} `, { value: product, options: presentation }], [product]), 'loop');
+    } else if (loop.dc?.equation) add(`DC ${loop.infinite ? 'feedback factor' : 'loop gain'}${at}`, { ok: true, equation: loop.dc.equation }, 'loop');
     if (loop.infinite) add('Loop gain', { ok: true, equation: 'T = A \\beta \\to \\infty' }, 'loop');
     if (loop.beta) add(`Feedback factor${at}`, { ok: true, equation: loop.beta.equation }, 'loop');
+    for (const entry of loopStageEntries(report, presentation)) add(entry.title, entry.result, 'loop');
     if (loop.loading?.length) add('Left out of T', { ok: true, equation: `\\text{the loading of ${loop.loading.join(', ')}: ${loop.loading.length === 1 ? 'it draws' : 'they draw'} current}` }, 'loop');
     // The closed loop split at the same element (the asymptotic gain model):
     // its ideal gain, with the element's control nulled, and what gets
@@ -15962,9 +16022,41 @@ function pieceRow(pieces, expressions) {
  * zeros at that node; then A_v as the product of the stage gains.
  */
 function stageEntries(report, presentation = {}) {
-  const stages = report.stages || [];
+  return cascadeEntries(report.stages || [], presentation, {
+    gain: 'A',
+    stageTitle: (k, stage) => `Stage ${k}, ${stage.fromName} to ${stage.toName}`,
+    total: (at, gains) => ({ title: 'Voltage gain, from the stages', equation: `A_v${at} = ${gains.join(' \\, ')}` }),
+  });
+}
+
+/**
+ * The rows of a loop's stages (`report.loop.stages`): each stage's gain T_k
+ * and T = -T_1 T_2 .... The minus sign is there because T = -v_return /
+ * v_drive. A node the forward stages show with the same impedance gets no
+ * second impedance row.
+ */
+function loopStageEntries(report, presentation = {}) {
+  const shown = new Map((report.stages || []).map((stage) => [stage.toName, stage.impedance]));
+  return cascadeEntries(report.loop?.stages || [], presentation, {
+    gain: 'T',
+    stageTitle: (k, stage) => `Loop stage ${k}, ${stage.fromName} to ${stage.toName}`,
+    nodeSuffix: ', in the loop',
+    shown,
+    total: (at, gains) => ({ title: 'Loop gain, from the stages', equation: `T${at} = -${gains.join(' \\, ')}` }),
+  });
+}
+
+/**
+ * The rows of a cascade: each stage's gain (`gain`_k) as its
+ * transadmittance times the impedance at its node, the impedance as the
+ * branches at the node in parallel, the poles and zeros at that node, and
+ * the total from `total`. A node in `shown` with the same impedance has
+ * its rows already.
+ */
+function cascadeEntries(stages, presentation, { gain: letter, stageTitle, nodeSuffix = '', shown = new Map(), total }) {
   if (stages.length < 2) return [];
   const entries = [];
+  const dynamicAll = stages.some((stage) => carriesVariable(stage.impedance) || carriesVariable(stage.transadmittance));
   stages.forEach((stage, index) => {
     const k = index + 1;
     const z = nodeImpedanceSymbol(stage.toName);
@@ -15972,29 +16064,29 @@ function stageEntries(report, presentation = {}) {
     // A stage with no s (a DC circuit) is one equation, with no (s) and (0).
     const dynamic = carriesVariable(stage.impedance) || carriesVariable(stage.transadmittance);
     const at = dynamic ? '(s)' : '';
-    const gain = [`A_{${k}}${at} ${relation} `, { value: stage.transadmittance, options: presentation, paren: true }, ` \\, ${z}${at}`];
-    if (stage.gainDc) gain.push(dynamic ? `,\\quad A_{${k}}(0) ${relation} ` : ` ${relation} `, { value: stage.gainDc, options: presentation });
-    entries.push({ title: `Stage ${k}, ${stage.fromName} to ${stage.toName}`,
-      result: pieceRow(gain, [stage.transadmittance, ...(stage.gainDc ? [stage.gainDc] : [])]) });
+    const gain = [`${letter}_{${k}}${at} ${relation} `, { value: stage.transadmittance, options: presentation, paren: true }, ` \\, ${z}${at}`];
+    if (stage.gainDc) gain.push(dynamic ? `,\\quad ${letter}_{${k}}(0) ${relation} ` : ` ${relation} `, { value: stage.gainDc, options: presentation });
+    entries.push({ title: stageTitle(k, stage), result: pieceRow(gain, [stage.transadmittance, ...(stage.gainDc ? [stage.gainDc] : [])]) });
+    if (shown.has(stage.toName) && sameValue(shown.get(stage.toName), stage.impedance)) return;
+    const node = `${stage.toName}${nodeSuffix}`;
     const options = stage.branches?.length > 1
       ? { ...presentation, equivalences: new Map([[structuralKey(stage.impedance), { kind: 'parallel-resistance', proven: true, equivalent: stage.impedance, operands: stage.branches }]]) }
       : presentation;
-    entries.push({ title: `Impedance at ${stage.toName}`,
+    entries.push({ title: `Impedance at ${node}`,
       result: pieceRow([`${z}${at} ${relation} `, { value: stage.impedance, options }], stage.branches || [stage.impedance]) });
     if (stage.splitPoles?.length) {
       // When the poles are far apart, each pole is a ratio of two coefficients. The row shows this condition.
       const pieces = stage.splitPoles.flatMap((value, n) => [`${n ? ',\\quad ' : ''}p_{${n}} \\approx `, { value, options: presentation }]);
       pieces.push(` \\quad (${stage.splitPoles.map((_, n) => `|p_{${n}}|`).join(' \\ll ')})`);
-      entries.push({ title: `Poles at ${stage.toName}`, result: pieceRow(pieces, stage.splitPoles) });
+      entries.push({ title: `Poles at ${node}`, result: pieceRow(pieces, stage.splitPoles) });
     } else if (stage.poles?.length) {
-      entries.push({ title: `Poles at ${stage.toName}`, result: rootRow(rootsOf({ poles: stage.poles }, 'poles', presentation)) });
+      entries.push({ title: `Poles at ${node}`, result: rootRow(rootsOf({ poles: stage.poles }, 'poles', presentation)) });
     }
-    if (stage.zeros?.length) entries.push({ title: `Zeros at ${stage.toName}`, result: rootRow(rootsOf({ zeros: stage.zeros }, 'zeros', presentation)) });
+    if (stage.zeros?.length) entries.push({ title: `Zeros at ${node}`, result: rootRow(rootsOf({ zeros: stage.zeros }, 'zeros', presentation)) });
   });
-  const at = stages.some((stage) => carriesVariable(stage.impedance) || carriesVariable(stage.transadmittance)) ? '(s)' : '';
-  entries.push({ title: 'Voltage gain, from the stages', result: {
-    ok: true, definition: true, equation: `A_v${at} = ${stages.map((_, index) => `A_{${index + 1}}${at}`).join(' \\, ')}`,
-  } });
+  const at = dynamicAll ? '(s)' : '';
+  const row = total(at, stages.map((stage, index) => `${letter}_{${index + 1}}${carriesVariable(stage.impedance) || carriesVariable(stage.transadmittance) ? '(s)' : ''}`));
+  entries.push({ title: row.title, result: { ok: true, definition: true, equation: row.equation } });
   return entries;
 }
 

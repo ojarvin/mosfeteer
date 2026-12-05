@@ -212,6 +212,12 @@ function monomialTerms(value) {
     }
     return terms;
   }
+  // A ratio over one product (1/g_m, r_o/1) compares as that product to the power -1.
+  if (value?.kind === 'rational') {
+    const bottom = value.denominator?.kind === 'multiply' ? value.denominator.factors : [value.denominator];
+    if (!bottom.every((factor) => factor?.kind === 'symbol' || factor?.kind === 'number' || (factor?.kind === 'power' && factor.base?.kind === 'symbol'))) return null;
+    value = multiply(value.numerator, ...bottom.map((factor) => power(factor, -1)));
+  }
   try {
     const terms = expand(value);
     if (terms.length > 64) return null;
@@ -268,7 +274,8 @@ function dominates(largeTerms, smallTerms, pairs) {
     const ratio = new Map(higher);
     for (const [name, exponent] of lower) {
       if ((ratio.get(name) || 0) < exponent) return false;
-      ratio.set(name, ratio.get(name) - exponent);
+      // A reciprocal (exponent -1) is not in the larger term: its count starts at 0.
+      ratio.set(name, (ratio.get(name) || 0) - exponent);
     }
     const devices = [];
     for (const pair of pairs) {

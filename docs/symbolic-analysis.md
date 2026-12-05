@@ -329,6 +329,16 @@ With stages, the DC voltage gain row is the product of the stage DC gains,
 so it reads as the stage rows do. A stage with no s (a DC circuit) is one
 equation, A_1 = G_m Z_1 = ..., with no (s) and (0).
 
+A loop broken between two nets (`V_{OUT} to V_{INN}`) gets its stages
+too, under Loop gain (`loopStageDetails`, `loopStageEntries`): the lifted
+copy solved from its drive net to its return net with the main model's
+options, the Miller split included. Each loop stage's gain is T_k, the
+last row is T = -T_1 T_2 ... (T = -v_return/v_drive), and the DC loop
+gain row is minus the product of their DC gains. The T(s) row stays the
+exact, unsplit solve. A node that the forward stages show with the same
+impedance gets no second row; a node only in the loop (a mirror's diode)
+is "Impedance at V_{M}, in the loop".
+
 A differential pair with a mirror load is one stage: its transadmittance
 is the pair's G_m, -g_{m1} g_{m2} (g_{m3} + g_{m4}) / (g_{m3} (g_{m1} +
 g_{m2})), which is -g_m when the pair and the mirror match. The stage

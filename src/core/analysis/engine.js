@@ -1168,6 +1168,67 @@ function withDerivedProvenance(table, derived) {
 
 /** A loop not drawn closed (`V_fb to V_inn`) leaves its input open: held
  *  at AC ground for the open-loop analysis, as the loop's open input. */
+/**
+ * Each stage (topology.js stageDetails) with what the report shows of it:
+ * the node's poles and zeros, two or more poles split (p_k is about
+ * -a_k/a_{k+1}, the textbook form when the poles are far apart), the DC
+ * gain, and the names of its nodes.
+ */
+function describeStages(stages, portName, analysisOptions) {
+  const variable = analysisOptions.variable || 's';
+  return (stages || []).map((stage, index) => {
+    const response = withCanceledRoots(canonicalResponseValue(stage.impedance, responseOptions(analysisOptions)), stage.impedance, responseOptions(analysisOptions), null);
+    const degree = response.denominatorDegree || 0;
+    const coefficient = (k) => (response.denominatorCoefficients || []).find(({ power: exponent }) => exponent === k)?.coefficient;
+    const split = degree >= 2 && Array.from({ length: degree + 1 }, (_, k) => coefficient(k)).every(Boolean)
+      ? Array.from({ length: degree }, (_, k) => rationalFunction(multiply(integer(-1), coefficient(k)), coefficient(k + 1), { variable }))
+      : null;
+    return {
+      ...stage,
+      index,
+      ...(split ? { splitPoles: split } : {}),
+      fromName: portName(stage.from),
+      toName: portName(stage.to),
+      impedanceDc: response.dc?.value ?? null,
+      gainDc: dcLimitOf(stage.gain, variable),
+      poles: response.poles,
+      zeros: response.zeros,
+    };
+  });
+}
+
+/**
+ * The stages around a loop broken between two nets: the lifted copy
+ * (loop-gain.js) solved from its drive net to its return net with the main
+ * model's options, the Miller split included. The loop gain rows stay
+ * exact; these rows show where its gain and poles come from. Null when the
+ * loop is no cascade or the solve is too large.
+ */
+function loopStageDetails(circuit, pipelineOptions, request, approximationOptions, analysisOptions, rawOptions) {
+  const parasitics = pipelineOptions.parasitics === true || pipelineOptions.deviceCapacitances === true || pipelineOptions.includeParasitics === true;
+  const target = resolveLoopBreak(circuit, request.at, { parasitics });
+  if (!target.ok || target.kind !== 'break') return null;
+  const ops = createRationalOps({ variable: analysisOptions.variable || 's', maxOperations: LOOP_GAIN_OPERATIONS });
+  try {
+    const model = buildExactAnalysisPipeline(target.circuit, {
+      ...pipelineOptions, ops, s: ops.s(),
+      valueOf: (value, primitive) => symbolicValue(value, primitive, rawOptions, ops),
+      input: target.drive, output: target.ret,
+      acGrounds: [...asList(pipelineOptions.acGrounds), ...(pipelineOptions.input ? [pipelineOptions.input] : [])],
+    });
+    if (!model.ok || ops.budget.exceeded) return null;
+    const topology = buildTopologyIdentities(model, analysisOptions);
+    const names = nodeNames(target.circuit);
+    const portName = (variable) => {
+      const node = variable.slice(2, -1);
+      return names.get(node) || node;
+    };
+    return describeStages(stageDetails(model, topology, approximationOptions), portName, analysisOptions);
+  } catch {
+    return null;
+  }
+}
+
 function openLoopInput(circuit, options) {
   return options.loopGain?.at ? resolveLoopBreak(circuit, options.loopGain.at).openInput || null : null;
 }
@@ -1370,27 +1431,12 @@ export function analyzeSmallSignalV2(circuit, options = {}) {
   };
   // The stages of a cascade: each one's gain, the impedance at its node, and
   // the poles and zeros there.
-  const stages = (stageDetails(pipeline, topology, approximationOptions) || []).map((stage, index) => {
-    const response = withCanceledRoots(canonicalResponseValue(stage.impedance, responseOptions(analysisOptions)), stage.impedance, responseOptions(analysisOptions), null);
-    // Two or more poles at one node: p_k is about -a_k/a_{k+1}. A textbook
-    // uses this form when the poles are far apart.
-    const degree = response.denominatorDegree || 0;
-    const coefficient = (k) => (response.denominatorCoefficients || []).find(({ power: exponent }) => exponent === k)?.coefficient;
-    const split = degree >= 2 && Array.from({ length: degree + 1 }, (_, k) => coefficient(k)).every(Boolean)
-      ? Array.from({ length: degree }, (_, k) => rationalFunction(multiply(integer(-1), coefficient(k)), coefficient(k + 1), { variable: analysisOptions.variable || 's' }))
-      : null;
-    return {
-      ...stage,
-      index,
-      ...(split ? { splitPoles: split } : {}),
-      fromName: portName(stage.from),
-      toName: portName(stage.to),
-      impedanceDc: response.dc?.value ?? null,
-      gainDc: dcLimitOf(stage.gain, analysisOptions.variable || 's'),
-      poles: response.poles,
-      zeros: response.zeros,
-    };
-  });
+  const stages = describeStages(stageDetails(pipeline, topology, approximationOptions), portName, analysisOptions);
+  // The loop's stages, from the broken loop solved with the same model.
+  if (loop?.ok && options.loopGain?.at !== undefined) {
+    const loopStages = loopStageDetails(circuit, pipelineOptions, options.loopGain, approximationOptions, analysisOptions, options);
+    if (loopStages?.length) loop.stages = loopStages;
+  }
   const topologyLog = topology.stages.map((stage, index) => (
     `Stage ${index + 1}: ${portName(stage.from)} -> ${portName(stage.to)}; gain = signed transadmittance times loaded output impedance.`
   ));

@@ -103,3 +103,13 @@ test('dominant-pole reduction is opt-in and keeps constant and s terms', () => {
   assert.equal(text(result), 's + 3 / 3*s + 2');
   assert.deepEqual(result.assumptions, ['dominant-pole approximation']);
 });
+
+test('an r_o dominates the 1/g_m beside it: a reciprocal counts in the g_m r_o >> 1 comparison', async () => {
+  const { intrinsicallyDominates } = await import('../src/core/analysis/approximation.js');
+  const { power, symbol } = await import('../src/core/analysis/rational.js');
+  const devices = { M3: { id: 'M3', gm: 'gm3', ro: 'ro3', highIntrinsicGain: true, intrinsicProduct: true } };
+  const verdict = intrinsicallyDominates(symbol('ro3'), power(symbol('gm3'), -1), { devices, gmroLarge: true });
+  assert.deepEqual(verdict, { dominated: true, devices: ['M3'] });
+  // A resistor is not an r_o: g_m R_D >> 1 does not follow.
+  assert.equal(intrinsicallyDominates(symbol('RD'), power(symbol('gm3'), -1), { devices, gmroLarge: true }).dominated, false);
+});
