@@ -47,7 +47,8 @@ describe('plot panes', { skip: browserSkip() }, () => {
     await h.mouse('mousePressed', grip.x + grip.w / 2, grip.y + grip.h / 2);
     await h.mouse('mouseMoved', pane.x + pane.w / 2, pane.y + pane.h / 2, { buttons: 1 });
     await h.mouse('mouseMoved', pane.x + pane.w / 2, pane.y + pane.h - 8, { buttons: 1 });
-    assert.equal(await h.evaluate(`document.querySelector('.plot-pane-drop:not([hidden])')?.dataset.side`), 'below');
+    // Chromium hands a move to the page at its next frame: wait for the shade.
+    await h.until(`document.querySelector('.plot-pane-drop:not([hidden])')?.dataset.side === 'below'`);
     await h.mouse('mouseReleased', pane.x + pane.w / 2, pane.y + pane.h - 8);
     await h.until(`document.querySelectorAll('.plot-settings-window .plot-pane-grid .plot-view').length === 2`);
     assert.equal(await h.evaluate(`document.querySelector('.plot-pane-drop').hidden`), true);
@@ -190,7 +191,7 @@ describe('plot panes', { skip: browserSkip() }, () => {
     const first = await at('.plot-settings-window .plot-pane-grid .plot-view', 0);
     await h.mouse('mousePressed', number.x, number.y);
     await h.mouse('mouseMoved', first.x, first.y, { buttons: 1 });
-    assert.equal(await h.evaluate(`!document.querySelector('.plot-settings-window .plot-pane-drop').hidden`), true);
+    await h.until(`!document.querySelector('.plot-settings-window .plot-pane-drop').hidden`);
     await h.mouse('mouseReleased', first.x, first.y);
     await h.until(`document.querySelector('.plot-settings-window [data-axis-label="y"][data-pane="0"]').value === 'Out (V)'`);
     assert.deepEqual(await h.evaluate(`[...document.querySelectorAll('.plot-settings-window .data-plot-trace-pane')].map((b) => b.textContent)`), ['2', '1']);
