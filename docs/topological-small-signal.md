@@ -61,8 +61,8 @@ high intrinsic gain for exact results with arbitrary parameter ratios. It
 does not declare `gm RS` or `gm RD` large.
 
 Selected assumptions act on each stage and physical load branch before
-recombination. The dominant-pole option continues to act on the complete
-transfer function. Product and parallel proofs survive the GUI report adapter
+recombination. The dominant-pole option changes only how the poles show
+(separated or exact), never a transfer function. Product and parallel proofs survive the GUI report adapter
 and the `s -> 0` rows; capacitive parallel branches disappear at DC.
 
 Local algebra cleanup expands at most 128 terms to cancel distributive

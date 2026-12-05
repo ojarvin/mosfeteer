@@ -103,6 +103,19 @@ test('analyze loop-gain: the rows, or why not', () => {
   assert.throws(() => runCommand(circuit, 'analyze loop-gain M2 --output VOUT --input VIN'), /M2 is a transistor/);
 });
 
+test('analyze equations --loop AT: the loop rows with the port rows; the table and the window form keep the break', () => {
+  const circuit = ota('wire');
+  const done = runCommand(circuit, 'analyze equations VOUT --input VIN --loop M2.g --annotate');
+  assert.match(done.text, /^AC loop gain at M2\.g: |^DC loop gain at M2\.g: /m);
+  assert.match(done.text, /^DC voltage gain: /m);
+  const table = [...circuit.labels.values()].find((label) => label.figure?.source === 'small-signal' && label.math);
+  assert.match(table.text, /\\text\{(AC|DC) loop gain at M2\.g\}/);
+  assert.equal(circuit.windows.analysis.loopElement, 'M2.g');
+  // A break the analysis refuses is an error, and nothing changes.
+  assert.throws(() => runCommand(circuit, 'analyze equations VOUT --input VIN --loop M2 --annotate'), /no loop gain at M2: M2 is a transistor/);
+  assert.equal(circuit.windows.analysis.loopElement, 'M2.g');
+});
+
 test('in numbers, a broken loop gives the same T, at any size, and an open loop\'s gain plots too', () => {
   const values = { gm1: 1, gm2: 1, gm3: 1, gm4: 1, ro1: 100, ro2: 100, ro3: 100, ro4: 100, CL: 10 };
   const withLoad = (closing) => {

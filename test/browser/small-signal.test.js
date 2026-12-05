@@ -73,7 +73,7 @@ describe('small-signal analysis', { skip: browserSkip() }, () => {
     // Each node can be picked on the drawing; every AC ground is one list, with no separate reference.
     for (const field of ['analysis-input', 'analysis-target', 'analysis-ac-grounds']) assert.ok(await h.evaluate(`!!document.querySelector('[data-analysis-pick="${field}"]')`), field);
     assert.equal(await h.evaluate(`!!document.getElementById('analysis-reference')`), false);
-    assert.deepEqual(await Promise.all(['analysis-approx-body', 'analysis-approx-ro', 'analysis-approx-miller', 'analysis-approx-gmro', 'analysis-approx-dominant-pole', 'analysis-tf-av'].map(checked)), [true, false, true, true, false, true]);
+    assert.deepEqual(await Promise.all(['analysis-approx-body', 'analysis-approx-ro', 'analysis-approx-miller', 'analysis-approx-gmro', 'analysis-approx-dominant-pole', 'analysis-tf-av'].map(checked)), [true, false, true, true, true, true]);
     // The two groups say what they change: the model, or the equation shown.
     const groups = await h.evaluate(`Object.fromEntries([...document.querySelectorAll('#analysis-dialog fieldset')].map((f) => [f.querySelector('legend')?.textContent, [...f.querySelectorAll('input[type=checkbox]')].map((i) => i.id)]))`);
     assert.ok(groups['Model simplifications'].includes('analysis-approx-miller'));

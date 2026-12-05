@@ -475,8 +475,7 @@ function assumptionName(kind, device = null) {
   const suffix = device ? ` (${device})` : '';
   if (kind === 'body') return `g_mb = 0${suffix}`;
   if (kind === 'output') return `r_o -> infinity${suffix}`;
-  if (kind === 'intrinsic') return `g_m r_o >> 1${suffix}`;
-  return 'dominant-pole approximation';
+  return `g_m r_o >> 1${suffix}`;
 }
 
 function scalingEntries(value) {
@@ -778,20 +777,6 @@ function outputScales(options, records, global) {
   return { scales, hasProof };
 }
 
-function firstOrderDenominator(input, options) {
-  // Truncate the true denominator, not one inflated by a shared factor.
-  const current = cancelCommonPolynomialFactor(input, { variable: input.variable });
-  const coefficients = polynomialCoefficients(current.denominator, current.variable, options.rational || {});
-  if (!coefficients || coefficients.length === 0 || coefficients[0].power <= 1) return current === input ? null : current;
-  const kept = coefficients.filter(({ power: exponent }) => exponent <= 1);
-  if (!kept.length) return null;
-  const denominator = add(kept.map(({ power: exponent, coefficient }) => (
-    exponent === 0 ? coefficient : multiply(coefficient, power(symbol(current.variable), exponent))
-  )));
-  if (equals(denominator, current.denominator)) return current === input ? null : current;
-  return rationalFunction(current.numerator, denominator, { variable: current.variable });
-}
-
 /**
  * Apply selected post-solve assumptions to a canonical rational expression.
  * `parameters` names device symbols; `devices` supplies per-device flags.
@@ -868,14 +853,6 @@ function applyApproximations(input, options = {}) {
         const local = localScales.size ? leadingRational(before, localScales) : null;
         if (local && !rationalEqual(local, before)) assumptions.push(assumptionName('intrinsic', device.id));
       }
-    }
-  }
-
-  if (booleanOption({}, global, ['dominantPole', 'dominantPoleApproximation'])) {
-    const next = firstOrderDenominator(selected, options);
-    if (next && !rationalEqual(next, selected)) {
-      selected = next;
-      assumptions.push(assumptionName('pole'));
     }
   }
 
@@ -3980,7 +3957,7 @@ const DEFAULTS = Object.freeze({
   ignoreBodyEffect: true,
   gmroLarge: true,
   ignoreChannelLengthModulation: false,
-  dominantPoleApproximation: false,
+  dominantPoleApproximation: true,
 });
 
 function lookup(values, key) {
@@ -4316,7 +4293,7 @@ function buildMillerEquivalenceProofs(pipeline, topology, approximations, approx
 function approximatedRoot(root, approximationOptions) {
   if (!approximationOptions || root.kind !== 'root' || !root.root?.kind || root.root.kind === 'number') return root;
   try {
-    const approximated = applyApproximations(root.root, { ...approximationOptions, dominantPoleApproximation: false, dominantPole: false });
+    const approximated = applyApproximations(root.root, approximationOptions);
     const { selected, changed } = approximated;
     if (!changed || selected.budgetExceeded) return root;
     const value = selected.denominator.kind === 'number' && selected.denominator.numerator === selected.denominator.denominator
@@ -5138,7 +5115,8 @@ function describeStages(stages, portName, analysisOptions, millerSubstitutions =
     const coupled = (stage.blockNodes || []).length > 1;
     const source = coupled ? stage.gain : stage.impedance;
     const response = withCanceledRoots(canonicalResponseValue(source, options), source, options, null);
-    const split = splitPoles(response, variable);
+    // The dominant-pole approximation: poles far apart, each a ratio of two coefficients.
+    const split = analysisOptions.dominantPoleApproximation ? splitPoles(response, variable) : null;
     let zeros = response.zeros.filter((root) => !(root.root?.kind && bridgeZeros.some((zero) => same(root.root, zero))));
     let bridged = false;
     for (const entry of millerSubstitutions) {
@@ -5301,10 +5279,7 @@ function analyzeSmallSignalV2(circuit, options = {}) {
     if (ops.budget?.exceeded) return withLoop(budgetFailureReport(`${name} approximation`, ops.budget, analysisOptions));
   }
   const topology = buildTopologyIdentities(pipeline, analysisOptions);
-  // A dominant-pole reduction acts on the whole transfer function; stage
-  // factoring must not silently replace that explicitly selected reduction.
-  const topologicalApproximation = analysisOptions.dominantPoleApproximation ? null
-    : approximateTopology(topology, queries, approximationOptions);
+  const topologicalApproximation = approximateTopology(topology, queries, approximationOptions);
   if (topologicalApproximation) {
     for (const [name, composed, stageAssumptions] of [
       ['Av', topologicalApproximation.selected, topologicalApproximation.assumptions],
@@ -5439,6 +5414,7 @@ function analyzeSmallSignalV2(circuit, options = {}) {
     zeros: transfer.zeros,
     roots,
     ...(stages.length ? { stages } : {}),
+    separatedPoles: Boolean(analysisOptions.dominantPoleApproximation),
     assumptions,
     portDefinitions: portDefinitions(pipeline.context, transferFunctions),
     equations: [
@@ -11903,7 +11879,7 @@ const ANALYSIS_OPTION_DEFAULTS = Object.freeze({
   parasitics: false,
   // Equation approximations: they change only the displayed expression.
   highIntrinsicGain: true,
-  dominantPole: false,
+  dominantPole: true,
   // The poles' coefficients as capacitor time constants: one more solve per
   // capacitor (and per pair, for b2), so off until asked for.
   timeConstants: false,
@@ -16249,8 +16225,8 @@ function equationEntries(reports, report, presentation = {}) {
     const suffix = transfers.length > 1 ? ` (${name})` : '';
     // With stages, the poles and zeros of A_v are those of the stage rows, each at its node.
     if (key === 'transfer' && (report.stages || []).length >= 2) continue;
-    // Two or more poles: split, with their condition, as in the stage rows.
-    const split = frequency?.expression ? splitPoles(analyzeResponse(frequency.expression), frequency.expression.variable || 's') : null;
+    // Two or more poles under the dominant-pole approximation: split, with their condition, as in the stage rows.
+    const split = report.separatedPoles && frequency?.expression ? splitPoles(analyzeResponse(frequency.expression), frequency.expression.variable || 's') : null;
     if (split) add(`Poles${suffix}`, splitPoleRow(split, presentation), 'roots');
     else if (frequency?.poles?.length) add(`Poles${suffix}`, rootRow(frequency.poles), 'roots');
     if (frequency?.zeros?.length) add(`Zeros${suffix}`, rootRow(frequency.zeros), 'roots');
@@ -16452,7 +16428,7 @@ function fractionRows(label, title, value, approximate, presentation = {}) {
 function splitPoleRow(values, presentation, first = 0) {
   const pieces = values.flatMap((value, n) => [`${n ? ',\\quad ' : ''}p_{${first + n}} \\approx `, { value, options: presentation }]);
   pieces.push(` \\quad (${values.map((_, n) => `|p_{${first + n}}|`).join(' \\ll ')})`);
-  return pieceRow(pieces, values);
+  return { ...pieceRow(pieces, values), separated: true };
 }
 
 /** Whether a value depends on the frequency variable. */
@@ -16707,7 +16683,9 @@ function buildAdapted(report, presentation = {}) {
     voltageTransfer: reports.transfer,
     target: firstDefined(report.target, outputPort, reports.output.target, reports.transfer.target),
     ...companions,
-    assumptions: unique([report.assumptions, ...Object.values(reports).map((child) => child.assumptions)]),
+    assumptions: unique([report.assumptions, ...Object.values(reports).map((child) => child.assumptions),
+      // A row of separated poles is the dominant-pole approximation.
+      entries.some((entry) => entry.result?.separated) ? ['dominant-pole approximation'] : []]),
     approximations: unique([report.approximations, ...Object.values(reports).map((child) => child.approximations)]),
     dependencies: unique([report.dependencies, ...Object.values(reports).map((child) => child.dependencies)]),
     ...details,
@@ -27145,10 +27123,11 @@ function commandHelp() {
     '  analyze <input-impedance|output-impedance|transfer-function|transimpedance|transconductance|current-gain> NET [options]',
     '  analyze model NET [options]    - Put the small-signal model, with its output at NET, below the drawing as drawing-only parts.',
     '  analyze equations OUT --input NET [--ac-ground NET,...] [--transfer Av,Zm,Gm,Ai] [--noise thermal,flicker,output]',
-    '                    [--noise-sources REF,...] [--set OPTION=on|off,...] [--exclude TITLE,...] [--annotate]',
+    '                    [--noise-sources REF,...] [--loop AT] [--set OPTION=on|off,...] [--exclude TITLE,...] [--annotate]',
     '                                 - Show all rows that the analysis window derives: impedances, transfer functions, poles and zeros, and noise.',
     '                                   The defaults are the same as in the window: Miller on, g_m r_o >> 1, g_mb = 0, and named subexpressions.',
     '                                   --set sets a window option (millerApproximation, parasitics, timeConstants, nameSubexpressions, ...).',
+    '                                   --loop AT adds the loop gain rows with the loop broken at AT, as analyze loop-gain does.',
     '                                   --annotate writes the equation table on the drawing, or changes it where it is. --exclude removes rows by title.',
     '                                   The design keeps the settings, and the analysis window opens with them.',
     '  analyze loop-gain AT [options] - Show the loop gain with the loop broken at AT. AT is an opamp (U1), a terminal (M2.g),',
@@ -28175,7 +28154,7 @@ function annotateTables(circuit, tables, missing = []) {
 
 const list = (values) => (values || []).flatMap((value) => value.split(',')).map((value) => value.trim()).filter(Boolean);
 
-const EQUATIONS_USAGE = 'usage: analyze equations OUTPUT --input NET [--ac-ground NET,...] [--device-region REF=triode,...] [--transfer Av,Zm,Gm,Ai] [--noise thermal,flicker,output] [--noise-sources REF,...] [--set OPTION=on|off,...] [--ignore-channel-length-modulation] [--ignore-body-effect] [--gmro-large] [--dominant-pole] [--exclude TITLE,...] [--annotate]';
+const EQUATIONS_USAGE = 'usage: analyze equations OUTPUT --input NET [--ac-ground NET,...] [--device-region REF=triode,...] [--transfer Av,Zm,Gm,Ai] [--noise thermal,flicker,output] [--noise-sources REF,...] [--loop AT] [--set OPTION=on|off,...] [--ignore-channel-length-modulation] [--ignore-body-effect] [--gmro-large] [--dominant-pole] [--exclude TITLE,...] [--annotate]';
 
 /** The window's boolean options by their --set names. */
 const SET_OPTIONS = Object.fromEntries(Object.keys(ANALYSIS_OPTION_DEFAULTS)
@@ -28230,7 +28209,9 @@ function smallSignalForm(pos, flags, usage) {
 
 function smallSignalEquationsCommand(circuit, pos, flags, result) {
   const { input, output, acGrounds, options } = smallSignalForm(pos, flags, EQUATIONS_USAGE);
-  const report = deriveSmallSignal(circuit, { input, output, acGrounds, options });
+  const loopElement = flags.loop?.[0] || '';
+  const report = deriveSmallSignal(circuit, { input, output, acGrounds, options, loopElement });
+  if (loopElement && !report.loop?.ok) throw new Error(`no loop gain at ${loopElement}: ${report.loop?.error || report.loopError || 'the loop did not solve'}`);
   if (!report.ok) throw new Error(report.diagnostics?.errors?.[0]?.detail || report.error || 'the small-signal analysis failed');
   const rows = (report.equationEntries || []).filter((entry) => entry.result?.ok && (entry.result.equation || entry.result.lines));
   const lines = rows.map(({ title, result: row }) => (row.lines ? `${title}:\n${row.lines.map((line) => `  ${line}`).join('\n')}` : `${title}: ${row.equation}`));
@@ -28249,7 +28230,7 @@ function smallSignalEquationsCommand(circuit, pos, flags, result) {
       input: report.input?.netId || input,
       output: report.output?.netId || output,
       acGrounds: acGrounds.join(' '),
-      loopElement: '',
+      loopElement,
       deviceRegions: regions,
       options: formOptions,
       annotationExcluded: [...excluded],

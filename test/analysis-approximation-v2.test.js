@@ -87,21 +87,11 @@ test('high-gain attribution stays limited to devices that affect the result', ()
   assert.deepEqual(result.assumptions, ['g_m r_o >> 1 (M2)']);
 });
 
-test('dominant-pole reduction truncates the denominator after canceling a common factor', () => {
-  // (s + 1) / ((s + 1)(s + 2)) is first order; truncating the uncanceled
-  // second-order denominator would invent a pole.
-  const exact = rationalFunction(add(s, integer(1)), add(power(s, 2), multiply(integer(3), s), integer(2)));
-  assert.equal(text(applyApproximations(exact, { dominantPole: true })), '1 / s + 2');
-});
-
-test('dominant-pole reduction is opt-in and keeps constant and s terms', () => {
-  const denominator = add(power(s, 2), multiply(integer(3), s), integer(2));
-  const exact = rationalFunction(add(s, integer(3)), denominator);
-  const unchanged = applyApproximations(exact);
-  assert.equal(unchanged.changed, false);
+test('the dominant-pole approximation keeps the denominator whole: it is a form of the poles only', () => {
+  const exact = rationalFunction(add(s, integer(3)), add(power(s, 2), multiply(integer(3), s), integer(2)));
   const result = applyApproximations(exact, { dominantPole: true });
-  assert.equal(text(result), 's + 3 / 3*s + 2');
-  assert.deepEqual(result.assumptions, ['dominant-pole approximation']);
+  assert.equal(result.changed, false);
+  assert.deepEqual(result.assumptions, []);
 });
 
 test('an r_o dominates the 1/g_m beside it: a reciprocal counts in the g_m r_o >> 1 comparison', async () => {

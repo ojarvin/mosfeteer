@@ -331,14 +331,19 @@ test('poles of a cubic get a row: each split from the next, with the condition',
     'add input VIN --at -280 0', 'add output VOUT --at 960 -80',
     'connect VIN.p M1.g', 'connect M1.d R1.b M2.g RM.a', 'connect RM.b CM.a', 'connect M2.d R2.b CM.b CL.a VOUT.p', 'connect M1.s M2.s CL.b GND.gnd', 'connect R1.a R2.a VDD.p']) runCommand(circuit, line);
   // Without the stage rows (which give the poles at each node), the overall Poles row shows.
-  const report = analyzeSmallSignalV2(circuit, { input: 'VIN', output: 'VOUT', topologicalPresentation: false });
+  const report = analyzeSmallSignalV2(circuit, { input: 'VIN', output: 'VOUT', topologicalPresentation: false, dominantPole: true });
   assert.equal(report.ok, true, report.error || '');
   assert.ok(report.assumptions.includes('Miller approximation (M2)'));
   const gui = adaptCombinedReport(report);
+  assert.ok(gui.assumptions.includes('dominant-pole approximation'));
   const poles = gui.equationEntries.find((entry) => entry.title === 'Poles')?.result.equation;
   // Split, each pole the ratio of two coefficients, with the condition that makes it so.
   assert.match(poles, /^p_\{0\} \\approx .*,\\quad p_\{1\} \\approx .*,\\quad p_\{2\} \\approx .* \\quad \(\|p_\{0\}\| \\ll \|p_\{1\}\| \\ll \|p_\{2\}\|\)$/);
   assert.doesNotThrow(() => texToMathML(poles));
   // The zeros follow the split model: the branch's own zero at each side.
   assert.equal(gui.equationEntries.find((entry) => entry.title === 'Zeros')?.result.equation, 'z_{0} = -\\frac{1}{C_{M} \\, R_{M}},\\quad z_{1} = -\\frac{1}{C_{M} \\, R_{M}}');
+  // Without the approximation: the exact roots, here the cubic they solve, and no assumption.
+  const exact = adaptCombinedReport(analyzeSmallSignalV2(circuit, { input: 'VIN', output: 'VOUT', topologicalPresentation: false, dominantPole: false }));
+  assert.match(exact.equationEntries.find((entry) => entry.title === 'Poles')?.result.equation, /^p_\{0\}, p_\{1\}, p_\{2\}\\text\{ are the roots of \}.*s\^\{3\}/);
+  assert.ok(!exact.assumptions.includes('dominant-pole approximation'));
 });

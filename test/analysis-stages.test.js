@@ -17,7 +17,7 @@ function twoStage() {
 }
 
 test('a cascade shows each stage: its gain, the impedance at its node as parallel branches, and the poles there', () => {
-  const report = analyzeSmallSignalV2(twoStage(), { input: 'VIN', output: 'VOUT' });
+  const report = analyzeSmallSignalV2(twoStage(), { input: 'VIN', output: 'VOUT', dominantPole: true });
   assert.equal(report.ok, true, report.error || '');
   assert.equal(report.stages.length, 2);
   const gui = adaptCombinedReport(report);
@@ -184,4 +184,11 @@ test('a stage over three coupled nodes has the poles and zeros of its block: thr
   assert.match(rows['Zeros of stage 2, at V_{A}, V_{B} and VOUT'], /^z_\{0,1\} = \\frac\{[^]*\\pm \\sqrt\{/);
   assert.doesNotMatch(rows['Zeros of stage 2, at V_{A}, V_{B} and VOUT'], /\\quad/);
   assert.deepEqual(roots('Poles of stage 2, at V_{A}, V_{B} and VOUT'), ['p_{0}', 'p_{1}', 'p_{2}']);
+});
+
+test('without the dominant-pole approximation a stage shows its exact poles: two at a node are one pair with plus-minus', () => {
+  const gui = adaptCombinedReport(analyzeSmallSignalV2(twoStage(), { input: 'VIN', output: 'VOUT', dominantPole: false }));
+  const rows = Object.fromEntries(gui.equationEntries.map((entry) => [entry.title, entry.result.equation]));
+  assert.match(rows['Poles at VOUT'], /^p_\{1,2\} = \\frac\{.*\\pm \\sqrt\{/);
+  assert.ok(!gui.assumptions.includes('dominant-pole approximation'));
 });

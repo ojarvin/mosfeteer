@@ -666,10 +666,11 @@ export function commandHelp() {
     '  analyze <input-impedance|output-impedance|transfer-function|transimpedance|transconductance|current-gain> NET [options]',
     '  analyze model NET [options]    - Put the small-signal model, with its output at NET, below the drawing as drawing-only parts.',
     '  analyze equations OUT --input NET [--ac-ground NET,...] [--transfer Av,Zm,Gm,Ai] [--noise thermal,flicker,output]',
-    '                    [--noise-sources REF,...] [--set OPTION=on|off,...] [--exclude TITLE,...] [--annotate]',
+    '                    [--noise-sources REF,...] [--loop AT] [--set OPTION=on|off,...] [--exclude TITLE,...] [--annotate]',
     '                                 - Show all rows that the analysis window derives: impedances, transfer functions, poles and zeros, and noise.',
     '                                   The defaults are the same as in the window: Miller on, g_m r_o >> 1, g_mb = 0, and named subexpressions.',
     '                                   --set sets a window option (millerApproximation, parasitics, timeConstants, nameSubexpressions, ...).',
+    '                                   --loop AT adds the loop gain rows with the loop broken at AT, as analyze loop-gain does.',
     '                                   --annotate writes the equation table on the drawing, or changes it where it is. --exclude removes rows by title.',
     '                                   The design keeps the settings, and the analysis window opens with them.',
     '  analyze loop-gain AT [options] - Show the loop gain with the loop broken at AT. AT is an opamp (U1), a terminal (M2.g),',
@@ -1696,7 +1697,7 @@ function annotateTables(circuit, tables, missing = []) {
 
 const list = (values) => (values || []).flatMap((value) => value.split(',')).map((value) => value.trim()).filter(Boolean);
 
-const EQUATIONS_USAGE = 'usage: analyze equations OUTPUT --input NET [--ac-ground NET,...] [--device-region REF=triode,...] [--transfer Av,Zm,Gm,Ai] [--noise thermal,flicker,output] [--noise-sources REF,...] [--set OPTION=on|off,...] [--ignore-channel-length-modulation] [--ignore-body-effect] [--gmro-large] [--dominant-pole] [--exclude TITLE,...] [--annotate]';
+const EQUATIONS_USAGE = 'usage: analyze equations OUTPUT --input NET [--ac-ground NET,...] [--device-region REF=triode,...] [--transfer Av,Zm,Gm,Ai] [--noise thermal,flicker,output] [--noise-sources REF,...] [--loop AT] [--set OPTION=on|off,...] [--ignore-channel-length-modulation] [--ignore-body-effect] [--gmro-large] [--dominant-pole] [--exclude TITLE,...] [--annotate]';
 
 /** The window's boolean options by their --set names. */
 const SET_OPTIONS = Object.fromEntries(Object.keys(ANALYSIS_OPTION_DEFAULTS)
@@ -1751,7 +1752,9 @@ function smallSignalForm(pos, flags, usage) {
 
 function smallSignalEquationsCommand(circuit, pos, flags, result) {
   const { input, output, acGrounds, options } = smallSignalForm(pos, flags, EQUATIONS_USAGE);
-  const report = deriveSmallSignal(circuit, { input, output, acGrounds, options });
+  const loopElement = flags.loop?.[0] || '';
+  const report = deriveSmallSignal(circuit, { input, output, acGrounds, options, loopElement });
+  if (loopElement && !report.loop?.ok) throw new Error(`no loop gain at ${loopElement}: ${report.loop?.error || report.loopError || 'the loop did not solve'}`);
   if (!report.ok) throw new Error(report.diagnostics?.errors?.[0]?.detail || report.error || 'the small-signal analysis failed');
   const rows = (report.equationEntries || []).filter((entry) => entry.result?.ok && (entry.result.equation || entry.result.lines));
   const lines = rows.map(({ title, result: row }) => (row.lines ? `${title}:\n${row.lines.map((line) => `  ${line}`).join('\n')}` : `${title}: ${row.equation}`));
@@ -1770,7 +1773,7 @@ function smallSignalEquationsCommand(circuit, pos, flags, result) {
       input: report.input?.netId || input,
       output: report.output?.netId || output,
       acGrounds: acGrounds.join(' '),
-      loopElement: '',
+      loopElement,
       deviceRegions: regions,
       options: formOptions,
       annotationExcluded: [...excluded],

@@ -243,7 +243,7 @@ result:
 | Ignore body effect (`g_{mb}=0`) | On | Removes body transconductance. |
 | Assume high intrinsic gain (`g_m r_o \gg 1`) | On | Drops terms dominated by the selected devices' `g_m r_o` products, including cross-device interactions at comparable output-resistance scales; preserves independent load and degeneration dependencies. |
 | Ignore channel-length modulation (`r_o \to \infty`) | Off | Sets output conductance to zero. |
-| Use dominant-pole approximation | Off | Reduces a multi-pole AC denominator after cancellation. |
+| Assume \|p_0\| ≪ \|p_1\| ≪ … (dominant pole) | On | Two or more poles show separated, p_k ≈ -a_k/a_{k+1}, with the condition. Off: the exact roots (the quadratic formula; above second order, the polynomial they solve). The denominator is never cut. |
 
 An assumption is listed only when it changes a displayed expression. If
 `r_o \to \infty` applies to a device, its high-intrinsic-gain assumption is
@@ -344,8 +344,9 @@ group, two stages or more (`stageDetails`, `stageEntries` in
   the driving-point impedance as one value. A branch that g_m r_o >> 1 says
   is far larger than another drops out.
 - **Poles at OUT** and **Zeros at OUT:** the roots of that impedance. One
-  pole is exact. Two or more are split, p_k ≈ -a_k/a_{k+1} (`splitPoles`,
-  response.js), with the condition |p_0| << |p_1| shown. The poles and
+  pole is exact. Under the dominant-pole approximation two or more are
+  split, p_k ≈ -a_k/a_{k+1} (`splitPoles`, response.js), with the
+  condition |p_0| << |p_1| shown; without it they are the exact roots. The poles and
   zeros are numbered on from stage to stage.
 - A stage whose node is coupled to others (C_M between V_O1 and V_OUT, a
   differential pair's tail) has one coupled block: its impedance is the
@@ -365,7 +366,7 @@ The last row is A_v(s) = A_1(s) A_2(s) ... Since A_v is the product of the
 stage gains, its poles are the node poles together: each pole has a node.
 With stages, A_v has no overall Poles and Zeros rows: the stage rows give
 them, each at its node. Elsewhere the Poles row of two or more poles is
-split as the stage rows are; a polynomial that does not split (a pole at
+split as the stage rows are, under the same option; a polynomial that does not split (a pole at
 0) is shown as the equation its roots solve. With stages, the DC voltage
 gain row is the product of the stage DC gains,
 so it reads as the stage rows do. A stage with no s (a DC circuit) is one
@@ -597,8 +598,9 @@ language: it derives through the window's own path
 (`deriveSmallSignal`, `src/core/analysis/derive.js`: the form's options,
 each transistor's overrides, the noise request) from the window's defaults,
 changed by flags (`--noise thermal,flicker,output`, `--transfer`,
-`--set OPTION=on|off` for any form option, the approximation flags), and
-prints every row the window shows. `--annotate` writes the same table
+`--set OPTION=on|off` for any form option, the approximation flags,
+`--loop AT` for the window's loop break: a break that does not solve is an
+error), and prints every row the window shows. `--annotate` writes the same table
 (`--exclude TITLE,...` leaves rows out) and saves the form with the design
 (`Circuit#windows.analysis`, by net id), so the window opens on that
 analysis; an open window takes up a form a command wrote. The per-quantity
@@ -746,7 +748,8 @@ selected generator to that same solve. The main implementation is in
   before solving when safe; triode uses its separate `r_{ds}` model.
 - Model simplifications affect conversion/solving: body effect, channel-length
   modulation, Miller reduction, and MOS parasitics. Equation approximations
-  affect presentation only: high intrinsic gain and dominant pole. The
+  affect presentation only: high intrinsic gain and dominant pole (the
+  form of the poles: separated or exact; `report.separatedPoles`). The
   normalized option defaults and labels are in `src/core/analysis/options.js`.
 - `reduceNetwork` pre-reduces parallel branches only. It records equivalence
   proofs used by presentation; do not add series pre-reduction to the solver.

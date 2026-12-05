@@ -100,8 +100,7 @@ function assumptionName(kind, device = null) {
   const suffix = device ? ` (${device})` : '';
   if (kind === 'body') return `g_mb = 0${suffix}`;
   if (kind === 'output') return `r_o -> infinity${suffix}`;
-  if (kind === 'intrinsic') return `g_m r_o >> 1${suffix}`;
-  return 'dominant-pole approximation';
+  return `g_m r_o >> 1${suffix}`;
 }
 
 function scalingEntries(value) {
@@ -403,20 +402,6 @@ function outputScales(options, records, global) {
   return { scales, hasProof };
 }
 
-function firstOrderDenominator(input, options) {
-  // Truncate the true denominator, not one inflated by a shared factor.
-  const current = cancelCommonPolynomialFactor(input, { variable: input.variable });
-  const coefficients = polynomialCoefficients(current.denominator, current.variable, options.rational || {});
-  if (!coefficients || coefficients.length === 0 || coefficients[0].power <= 1) return current === input ? null : current;
-  const kept = coefficients.filter(({ power: exponent }) => exponent <= 1);
-  if (!kept.length) return null;
-  const denominator = add(kept.map(({ power: exponent, coefficient }) => (
-    exponent === 0 ? coefficient : multiply(coefficient, power(symbol(current.variable), exponent))
-  )));
-  if (equals(denominator, current.denominator)) return current === input ? null : current;
-  return rationalFunction(current.numerator, denominator, { variable: current.variable });
-}
-
 /**
  * Apply selected post-solve assumptions to a canonical rational expression.
  * `parameters` names device symbols; `devices` supplies per-device flags.
@@ -493,14 +478,6 @@ export function applyApproximations(input, options = {}) {
         const local = localScales.size ? leadingRational(before, localScales) : null;
         if (local && !rationalEqual(local, before)) assumptions.push(assumptionName('intrinsic', device.id));
       }
-    }
-  }
-
-  if (booleanOption({}, global, ['dominantPole', 'dominantPoleApproximation'])) {
-    const next = firstOrderDenominator(selected, options);
-    if (next && !rationalEqual(next, selected)) {
-      selected = next;
-      assumptions.push(assumptionName('pole'));
     }
   }
 

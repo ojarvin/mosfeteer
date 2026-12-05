@@ -730,8 +730,8 @@ function equationEntries(reports, report, presentation = {}) {
     const suffix = transfers.length > 1 ? ` (${name})` : '';
     // With stages, the poles and zeros of A_v are those of the stage rows, each at its node.
     if (key === 'transfer' && (report.stages || []).length >= 2) continue;
-    // Two or more poles: split, with their condition, as in the stage rows.
-    const split = frequency?.expression ? splitPoles(analyzeResponse(frequency.expression), frequency.expression.variable || 's') : null;
+    // Two or more poles under the dominant-pole approximation: split, with their condition, as in the stage rows.
+    const split = report.separatedPoles && frequency?.expression ? splitPoles(analyzeResponse(frequency.expression), frequency.expression.variable || 's') : null;
     if (split) add(`Poles${suffix}`, splitPoleRow(split, presentation), 'roots');
     else if (frequency?.poles?.length) add(`Poles${suffix}`, rootRow(frequency.poles), 'roots');
     if (frequency?.zeros?.length) add(`Zeros${suffix}`, rootRow(frequency.zeros), 'roots');
@@ -933,7 +933,7 @@ function fractionRows(label, title, value, approximate, presentation = {}) {
 function splitPoleRow(values, presentation, first = 0) {
   const pieces = values.flatMap((value, n) => [`${n ? ',\\quad ' : ''}p_{${first + n}} \\approx `, { value, options: presentation }]);
   pieces.push(` \\quad (${values.map((_, n) => `|p_{${first + n}}|`).join(' \\ll ')})`);
-  return pieceRow(pieces, values);
+  return { ...pieceRow(pieces, values), separated: true };
 }
 
 /** Whether a value depends on the frequency variable. */
@@ -1188,7 +1188,9 @@ function buildAdapted(report, presentation = {}) {
     voltageTransfer: reports.transfer,
     target: firstDefined(report.target, outputPort, reports.output.target, reports.transfer.target),
     ...companions,
-    assumptions: unique([report.assumptions, ...Object.values(reports).map((child) => child.assumptions)]),
+    assumptions: unique([report.assumptions, ...Object.values(reports).map((child) => child.assumptions),
+      // A row of separated poles is the dominant-pole approximation.
+      entries.some((entry) => entry.result?.separated) ? ['dominant-pole approximation'] : []]),
     approximations: unique([report.approximations, ...Object.values(reports).map((child) => child.approximations)]),
     dependencies: unique([report.dependencies, ...Object.values(reports).map((child) => child.dependencies)]),
     ...details,

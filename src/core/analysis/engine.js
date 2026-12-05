@@ -43,7 +43,7 @@ const DEFAULTS = Object.freeze({
   ignoreBodyEffect: true,
   gmroLarge: true,
   ignoreChannelLengthModulation: false,
-  dominantPoleApproximation: false,
+  dominantPoleApproximation: true,
 });
 
 function lookup(values, key) {
@@ -379,7 +379,7 @@ function buildMillerEquivalenceProofs(pipeline, topology, approximations, approx
 function approximatedRoot(root, approximationOptions) {
   if (!approximationOptions || root.kind !== 'root' || !root.root?.kind || root.root.kind === 'number') return root;
   try {
-    const approximated = applyApproximations(root.root, { ...approximationOptions, dominantPoleApproximation: false, dominantPole: false });
+    const approximated = applyApproximations(root.root, approximationOptions);
     const { selected, changed } = approximated;
     if (!changed || selected.budgetExceeded) return root;
     const value = selected.denominator.kind === 'number' && selected.denominator.numerator === selected.denominator.denominator
@@ -1201,7 +1201,8 @@ function describeStages(stages, portName, analysisOptions, millerSubstitutions =
     const coupled = (stage.blockNodes || []).length > 1;
     const source = coupled ? stage.gain : stage.impedance;
     const response = withCanceledRoots(canonicalResponseValue(source, options), source, options, null);
-    const split = splitPoles(response, variable);
+    // The dominant-pole approximation: poles far apart, each a ratio of two coefficients.
+    const split = analysisOptions.dominantPoleApproximation ? splitPoles(response, variable) : null;
     let zeros = response.zeros.filter((root) => !(root.root?.kind && bridgeZeros.some((zero) => same(root.root, zero))));
     let bridged = false;
     for (const entry of millerSubstitutions) {
@@ -1364,10 +1365,7 @@ export function analyzeSmallSignalV2(circuit, options = {}) {
     if (ops.budget?.exceeded) return withLoop(budgetFailureReport(`${name} approximation`, ops.budget, analysisOptions));
   }
   const topology = buildTopologyIdentities(pipeline, analysisOptions);
-  // A dominant-pole reduction acts on the whole transfer function; stage
-  // factoring must not silently replace that explicitly selected reduction.
-  const topologicalApproximation = analysisOptions.dominantPoleApproximation ? null
-    : approximateTopology(topology, queries, approximationOptions);
+  const topologicalApproximation = approximateTopology(topology, queries, approximationOptions);
   if (topologicalApproximation) {
     for (const [name, composed, stageAssumptions] of [
       ['Av', topologicalApproximation.selected, topologicalApproximation.assumptions],
@@ -1502,6 +1500,7 @@ export function analyzeSmallSignalV2(circuit, options = {}) {
     zeros: transfer.zeros,
     roots,
     ...(stages.length ? { stages } : {}),
+    separatedPoles: Boolean(analysisOptions.dominantPoleApproximation),
     assumptions,
     portDefinitions: portDefinitions(pipeline.context, transferFunctions),
     equations: [

@@ -10,7 +10,7 @@ export const ANALYSIS_OPTION_DEFAULTS = Object.freeze({
   parasitics: false,
   // Equation approximations: they change only the displayed expression.
   highIntrinsicGain: true,
-  dominantPole: false,
+  dominantPole: true,
   // The poles' coefficients as capacitor time constants: one more solve per
   // capacitor (and per pair, for b2), so off until asked for.
   timeConstants: false,

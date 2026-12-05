@@ -186,7 +186,8 @@ Sizes and analysis when the request asks for them; notes and tags always.
   (rails already are). `--annotate` puts the equation table on the drawing
   and saves the form, so the window opens on the same analysis; run it
   again to rewrite the table in place. `--exclude Ports` leaves a row out;
-  `--set millerApproximation=off` changes any window option.
+  `--set millerApproximation=off` changes any window option; `--loop M1.g`
+  adds the loop gain rows (an op amp's), as the window's loop break.
 - **The model**: `analyze model OUT --input IN [--ac-ground ...]` places the
   small-signal model as drawing-only parts (no analysis reads them).
 - **Other analyses**: `analyze logic --annotate`, `synthesize logic ...
@@ -298,7 +299,7 @@ annotation add [ID] TEXT X Y | box ID... [--text T]
 annotation plotpane PLOT N into|above|below|left|right [M] | plotshare PLOT x|y|xy|none
 annotation plotexpr EXPR [--range FROM TO] [--every TS] [--draw line|stairs|stems] [--into PLOT]
 size REF[,REF] W/L [xM] [hide|beside|replace] | value REF V | partstable
-analyze equations OUT --input IN [--ac-ground ...] [--noise ...] [--annotate]
+analyze equations OUT --input IN [--ac-ground ...] [--noise ...] [--loop AT] [--annotate]
 analyze bode OUT --input IN [--quantity Q] [--loop AT] [--unit-g G --unit-c C] [--annotate]
 analyze model OUT --input IN | analyze transfer-function|output-impedance|... NET
 analyze logic|signal-flow|switched-cap ... [--annotate] | synthesize logic ...
