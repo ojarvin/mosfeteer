@@ -59,4 +59,21 @@ describe('analysis window spacing', { skip: browserSkip() }, () => {
       }
     }
   });
+
+  test('an equation group\'s fold arrow is on the left edge of its content, not in from it', async () => {
+    await h.open('amp');
+    if (await h.evaluate(`document.getElementById('analysis-dialog').hidden`)) await h.key('S');
+    await h.evaluate(`document.querySelector('.analysis-mode [data-mode="circuit"]').click()`);
+    await h.evaluate(`[...document.querySelectorAll('#analysis-dialog .dialog-actions .primary-action')].find((b) => b.offsetParent)?.click()`);
+    await h.until(`!!document.querySelector('#analysis-result:not([hidden]) .analysis-equation-group[open] > summary + *')`, 20000);
+    if (process.env.SHOT) await h.screenshot(process.env.SHOT);
+    const edges = await h.evaluate(`(() => {
+      const group = document.querySelector('.analysis-equation-group[open]');
+      const summary = group.querySelector(':scope > summary');
+      const arrow = summary.getBoundingClientRect().left + parseFloat(getComputedStyle(summary).paddingLeft);
+      const content = Math.min(...[...group.children].filter((e) => e !== summary && e.getClientRects().length).map((e) => e.getBoundingClientRect().left));
+      return { arrow, content };
+    })()`);
+    assert.ok(Math.abs(edges.arrow - edges.content) <= 1, JSON.stringify(edges));
+  });
 });

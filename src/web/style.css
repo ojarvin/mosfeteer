@@ -3009,6 +3009,9 @@ html.dark.invert-pictures .light-picture {
   align-items: center;
   gap: var(--space-4);
   min-height: 32px;
+  /* The fold arrow on the left edge of the content, as each fold in the
+     program: the hover background reaches out past it. */
+  margin-inline: calc(-1 * var(--space-3));
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-sm);
   color: var(--text);
@@ -3031,7 +3034,7 @@ html.dark.invert-pictures .light-picture {
   box-sizing: border-box;
   width: 9px;
   height: 9px;
-  margin: 0 var(--space-2) 0 var(--space-2);
+  margin: 0 var(--space-2) 0 1px;
   border-right: 2px solid var(--text-dim);
   border-bottom: 2px solid var(--text-dim);
   transform: rotate(-45deg);
