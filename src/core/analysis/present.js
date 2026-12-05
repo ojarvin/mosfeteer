@@ -585,6 +585,9 @@ function render(value, parentPrecedence, context, options = {}) {
  */
 function grouped(value, options) {
   if (options.grouping === false) return [value, options];
+  // A value with a proof of its own (a Miller identity, a stage product) keeps that structure.
+  const table = options.equivalences;
+  if (value && typeof value === 'object' && (table instanceof Map ? table.has(structuralKey(value)) : table?.[structuralKey(value)])) return [value, options];
   const { value: shown, proofs } = groupForDisplay(value);
   if (!proofs.length) return [value, options];
   const equivalences = new Map(options.equivalences instanceof Map ? options.equivalences : Object.entries(options.equivalences || {}));

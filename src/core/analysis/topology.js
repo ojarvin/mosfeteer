@@ -2,6 +2,7 @@ import { createRationalOps } from './algebra-ops.js';
 import { solveMNA } from './solve.js';
 import { compactRational } from './compact.js';
 import { applyApproximations, intrinsicallyDominates } from './approximation.js';
+import { renderExpression } from './present.js';
 
 function reachable(edges, start, excluded = -1) {
   const seen = new Set();
@@ -296,7 +297,14 @@ export function stageDetails(pipeline, topology, options) {
       let impedance;
       let assumptions = [...gm.assumptions];
       if (raw && raw.length > 1) {
-        const reduced = raw.map((branch) => approximate(branch));
+        // A branch keeps its exact form when the approximation does not read
+        // shorter: r_o (1 + g_m R) beside 1 + g_m (r_o || R) says less.
+        const reduced = raw.map((branch) => {
+          const approximated = approximate(branch);
+          if (approximated.selected === branch || !approximated.assumptions.length) return approximated;
+          return renderExpression(branch).length <= renderExpression(approximated.selected).length
+            ? { selected: branch, assumptions: [] } : approximated;
+        });
         assumptions.push(...reduced.flatMap((branch) => branch.assumptions));
         // A branch that g_m r_o >> 1 says is far larger than another drops out.
         const kept = reduced.filter((branch, i) => !reduced.some((other, j) => {

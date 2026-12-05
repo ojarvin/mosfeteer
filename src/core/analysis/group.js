@@ -337,6 +337,36 @@ function admittanceBranches(sum, candidates, variable) {
   return null;
 }
 
+/** The resistance pairs of a sum's symbols, in textbook order (at most 15). */
+function pairsIn(sum) {
+  const names = [...symbolNames(sum)].map((name) => symbol(name)).filter(isResistance).sort(byName).slice(0, 6);
+  const pairs = [];
+  for (let i = 0; i < names.length; i++) for (let j = i + 1; j < names.length; j++) pairs.push([names[i], names[j]]);
+  return pairs;
+}
+
+/**
+ * A sum T = x_1 + x_2 + U, each term of U holding x_1 x_2, over x_1 + x_2:
+ * `{ value: 1 + U' P, parallel: P }` with U' = U / (x_1 x_2) and P the given
+ * parallel x_1 || x_2. Null when T is no such sum.
+ */
+function onePlusOf(sum, operands, parallel) {
+  const tPoly = expand(sum);
+  const sPoly = expand(add(...operands));
+  const rest = sPoly && tPoly && polyAdd(tPoly, sPoly, -1n);
+  if (!rest?.size || rest.size >= tPoly.size) return null;
+  if (![...rest.values()].every(({ vars }) => operands.every((x) => (vars.get(x.name) || 0) >= 1))) return null;
+  const terms = [...rest.values()].map(({ c, vars }) => {
+    const left = new Map(vars);
+    for (const x of operands) { const e = left.get(x.name) - 1; if (e) left.set(x.name, e); else left.delete(x.name); }
+    return product([...factorsOf(collapse(new Map([[monomialKey(left), { c, vars: left }]]))), parallel]);
+  });
+  // 1 first, then the rest with their shared parallel collected.
+  const collected = collect(terms);
+  const others = collected?.kind === 'add' ? collected.terms : [collected];
+  return { value: { kind: 'add', terms: [rational(1n), ...others], ordered: true }, parallel };
+}
+
 function groupFraction(top, bottom, variable, proofs) {
   let changed = false;
   const parallelOf = (operands, sum) => {
@@ -348,7 +378,8 @@ function groupFraction(top, bottom, variable, proofs) {
 
   // Factor: a sum on one side divided by a pair sum whose product is on the other side.
   const factorSums = (side, other) => {
-    const names = symbolsIn(other).filter(isResistance);
+    const deep = new Set(other.flatMap((factor) => [...symbolNames(factor)]));
+    const names = [...deep].map((name) => symbol(name)).filter(isResistance).sort(byName);
     const pairs = [];
     for (let i = 0; i < names.length; i++) {
       for (let j = i + 1; j < names.length; j++) {
@@ -396,6 +427,29 @@ function groupFraction(top, bottom, variable, proofs) {
   [bottom, top] = pair(bottom, top);
   [top, bottom] = pair(top, bottom);
 
+  // One plus: (x_1 + x_2) over (x_1 + x_2 + U), each term of U holding x_1 x_2,
+  // is 1 / (1 + U' (x_1 || x_2)) with U' = U / (x_1 x_2): (r + R) / (r + R + g_m r R)
+  // is 1 / (1 + g_m (r || R)). The product x_1 x_2 over that sum is
+  // (x_1 || x_2) / (1 + U' (x_1 || x_2)).
+  const onePlus = (sSide, tSide) => {
+    for (let j = 0; j < tSide.length; j++) {
+      if (tSide[j]?.kind !== 'add') continue;
+      for (const operands of pairsIn(tSide[j])) {
+        const sum = add(...operands);
+        const at = sSide.findIndex((factor) => keyOfNode(factor) === keyOfNode(sum) || (parallelPattern(factor) && keyOfNode(add(...parallelPattern(factor))) === keyOfNode(sum)));
+        const restOfProduct = at < 0 ? without(sSide, operands) : null;
+        if (at < 0 && !restOfProduct) continue;
+        const sumNode = at >= 0 ? sSide[at] : sum;
+        const opened = onePlusOf(tSide[j], operands, parallelOf(operands, sumNode));
+        if (!opened) continue;
+        changed = true;
+        const newS = at >= 0 ? [...sSide.slice(0, at), ...sSide.slice(at + 1)] : [...restOfProduct, opened.parallel];
+        return [newS, [...tSide.slice(0, j), opened.value, ...tSide.slice(j + 1)]];
+      }
+    }
+    return null;
+  };
+
   // Branches: x_1 ... x_k over a sum that is x_1 ... x_k times a sum of
   // admittances (1/x_i, s C, g_m) is those branches in parallel:
   // R r / (s C R r + R + r) is r || R || 1/(s C).
@@ -415,6 +469,14 @@ function groupFraction(top, bottom, variable, proofs) {
     bottom = [...bottom.slice(0, i), ...bottom.slice(i + 1)];
     changed = true;
     i = -1;
+  }
+
+  for (let guard = 0; guard < 4; guard++) {
+    const down = onePlus(top, bottom);
+    if (down) { [top, bottom] = down; continue; }
+    const up = onePlus(bottom, top);
+    if (up) { [bottom, top] = up; continue; }
+    break;
   }
 
   // Divider: x_1 / (x_1 + x_2) beside the parallel x_1 || x_2 is (x_1 || x_2) / x_2,
@@ -445,8 +507,12 @@ function groupFraction(top, bottom, variable, proofs) {
         if (cancelled) { factors = cancelled; continue; }
         const operands = parallelPattern(pattern);
         const rest = without(factors, operands);
-        if (!rest) return null;
-        factors = [...rest, parallelOf(operands, pattern)];
+        if (rest) { factors = [...rest, parallelOf(operands, pattern)]; continue; }
+        // A sum in the term that is the pattern plus more: one plus a product.
+        const at = operands.length === 2 ? factors.findIndex((f) => f?.kind === 'add' && onePlusOf(f, operands, null)) : -1;
+        if (at < 0) return null;
+        const opened = onePlusOf(factors[at], operands, parallelOf(operands, pattern));
+        factors = [...factors.slice(0, at), opened.value, ...factors.slice(at + 1)];
       }
       terms.push(product(factors));
     }

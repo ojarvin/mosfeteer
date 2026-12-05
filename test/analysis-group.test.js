@@ -43,3 +43,10 @@ test('the grouper keeps a value it cannot improve, and never groups conductances
   const conductances = frac(multiply(gm, gm5), add(gm, gm5));
   assert.equal(groupForDisplay(conductances).value, conductances);
 });
+
+test('a pair sum over itself plus more is one plus a product with the parallel', () => {
+  const [r2, R2, gm2] = ['ro2', 'R2', 'gm2'].map(symbol);
+  // (1 + s C_M R_M)(R_2 + r_o2) / (s C_M (R_2 + r_o2 + g_m2 r_o2 R_2))
+  const value = frac(multiply(add(multiply(s, CM, RM), integer(1)), add(R2, r2)), multiply(s, CM, add(R2, r2, multiply(gm2, r2, R2))));
+  assert.equal(renderExpression(value), '\\frac{s \\, C_{M} \\, R_{M} + 1}{s \\, C_{M} \\, \\left(1 + g_{m2} \\, \\left(r_{o2} \\parallel R_{2}\\right)\\right)}');
+});

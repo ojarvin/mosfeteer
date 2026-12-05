@@ -27,12 +27,14 @@ test('a cascade shows each stage: its gain, the impedance at its node as paralle
     'Stage 2, V_{X} to VOUT', 'Impedance at VOUT', 'Poles at VOUT', 'Zeros at VOUT',
     'Voltage gain, from the stages',
   ]);
-  assert.equal(rows['Stage 1, VIN to V_{X}'], 'A_{1}(s) \\approx -g_{m1} \\, Z_{X}(s),\\quad A_{1}(0) \\approx -g_{m1} \\, \\left(r_{o1} \\parallel R_{1}\\right)');
+  assert.equal(rows['Stage 1, VIN to V_{X}'], 'A_{1}(s) = -g_{m1} \\, Z_{X}(s),\\quad A_{1}(0) = -g_{m1} \\, \\left(r_{o1} \\parallel R_{1}\\right)');
   assert.equal(rows['Stage 2, V_{X} to VOUT'], 'A_{2}(s) \\approx -g_{m2} \\, Z_{VOUT}(s),\\quad A_{2}(0) \\approx -g_{m2} \\, \\left(r_{o2} \\parallel R_{2}\\right)');
   // The node's branches: its own resistors, the load capacitor, and the Miller shunt.
   assert.match(rows['Impedance at VOUT'], /^Z_\{VOUT\}\(s\) \\approx r_\{o2\} \\parallel R_\{2\} \\parallel \\frac\{1\}\{s \\, C_\{L\}\} \\parallel /);
-  // One pole at the gate node; two at the output, split, with their condition.
-  assert.match(rows['Poles at V_{X}'], /^p_\{0\} = /);
+  // The Miller shunt at the gate node, and its pole, in textbook form.
+  assert.equal(rows['Impedance at V_{X}'], 'Z_{X}(s) = r_{o1} \\parallel R_{1} \\parallel \\frac{s \\, C_{M} \\, R_{M} + 1}{s \\, C_{M} \\, \\left(1 + g_{m2} \\, \\left(r_{o2} \\parallel R_{2}\\right)\\right)}');
+  assert.equal(rows['Poles at V_{X}'], 'p_{0} = -\\frac{1}{C_{M} \\, \\left(\\left(1 + g_{m2} \\, \\left(r_{o2} \\parallel R_{2}\\right)\\right) \\, \\left(r_{o1} \\parallel R_{1}\\right) + R_{M}\\right)}');
+  // Two poles at the output, split, with their condition.
   assert.match(rows['Poles at VOUT'], /^p_\{0\} \\approx .*,\\quad p_\{1\} \\approx .* \\quad \(\|p_\{0\}\| \\ll \|p_\{1\}\|\)$/);
   assert.equal(rows['Voltage gain, from the stages'], 'A_v(s) = A_{1}(s) \\, A_{2}(s)');
   // The stage gains multiply to A_v(0).
