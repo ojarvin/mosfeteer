@@ -277,7 +277,8 @@ function buildTopologyProofs(topology, queries, approximations, approximationOpt
     if (product && !operands.some(carriesSum)) return;
     const combined = product ? multiply(operands) : combineParallel(operands, ops);
     if (!ops.isZero(compactRational(ops.sub(combined, equivalent), ops)) || ops.budget.exceeded) return;
-    const response = canonicalResponseValue(equivalent, { variable: ops.variable });
+    // A proof compares its DC value by subtraction: no costly cancellation first.
+    const response = canonicalResponseValue(equivalent, { variable: ops.variable, cancelDc: false });
     const prove = product ? provenProduct : provenParallel;
     proofs.push(prove(response.expression, ...operands));
     const dcOperands = operands.map((value) => dcLimitOf(value, ops.variable));
@@ -736,6 +737,7 @@ function canonicalResponseValue(value, options) {
     };
   }
   const response = analyzeResponse(canonical ?? value, options);
+  if (options.cancelDc === false) return response;
   if (response.dc.kind !== 'finite' || !response.numeratorCoefficients || !response.denominatorCoefficients) return response;
   const numerator = response.numeratorCoefficients.find(({ power }) => power === 0)?.coefficient;
   const denominator = response.denominatorCoefficients.find(({ power }) => power === 0)?.coefficient;

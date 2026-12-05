@@ -4,6 +4,10 @@ import { compactRational } from './compact.js';
 import { applyApproximations, intrinsicallyDominates } from './approximation.js';
 import { renderExpression } from './present.js';
 
+/** The work limit of the stage factoring. A differential pair with its tail and mirror needs this much. */
+const STAGE_OPERATIONS = 30000;
+
+
 function reachable(edges, start, excluded = -1) {
   const seen = new Set();
   const queue = start === excluded ? [] : [start];
@@ -107,7 +111,7 @@ export function carriesSum(value) {
 
 export function approximateTopology(topology, queries, options) {
   if (!topology.stages.length) return null;
-  const ops = createRationalOps({ variable: options.variable || 's', maxOperations: 12000 });
+  const ops = createRationalOps({ variable: options.variable || 's', maxOperations: STAGE_OPERATIONS });
   const localOptions = { ...options, budget: ops.budget, rational: { budget: ops.budget } };
   try {
     const identities = [];
@@ -194,7 +198,7 @@ export function buildTopologyIdentities(pipeline, options = {}) {
   if (options.topologicalPresentation === false || pipeline.queries.transfer.value?.kind !== 'rational'
       || pipeline.system?.nullorReduced
       || !pipeline.selectedMna.some((primitive) => primitive.kind === 'vccs')) return empty;
-  const ops = createRationalOps({ variable: options.variable || 's', maxOperations: 12000 });
+  const ops = createRationalOps({ variable: options.variable || 's', maxOperations: STAGE_OPERATIONS });
   try {
     const graph = findSignalCuts(pipeline, ops);
     const transconductances = new Set();
@@ -273,6 +277,15 @@ function nodeBranches(pipeline, index, ops) {
   return branches;
 }
 
+/** Branches in textbook order: a device's r_o, then resistors R (r_{o5} before r_{o10}), then the rest. */
+function branchOrder(a, b) {
+  // A symbol over one is a symbol.
+  const name = (x) => (x?.kind === 'symbol' ? x.name
+    : x?.kind === 'rational' && x.numerator?.kind === 'symbol' && x.denominator?.kind === 'number' && x.denominator.numerator === x.denominator.denominator ? x.numerator.name : null);
+  const rank = (x) => (name(x) === null ? 2 : /^[a-z]/.test(name(x)) ? 0 : 1);
+  return rank(a) - rank(b) || (name(a) !== null && name(b) !== null ? name(a).localeCompare(name(b), undefined, { numeric: true }) : 0);
+}
+
 /**
  * The stages of a unilateral cascade for the report: each stage's signed
  * transadmittance, the impedance at its output node (as branches in
@@ -313,7 +326,7 @@ export function stageDetails(pipeline, topology, options) {
           if (verdict.dominated) assumptions.push(...verdict.devices.map((id) => `g_m r_o >> 1 (${id})`));
           return verdict.dominated;
         })).map((branch) => branch.selected);
-        branches = kept.length ? kept : reduced.map((branch) => branch.selected);
+        branches = (kept.length ? kept : reduced.map((branch) => branch.selected)).sort(branchOrder);
         impedance = branches.reduce((a, b) => (a === null ? b : ops.div(ops.mul(a, b), ops.add(a, b))), null);
       } else {
         const load = approximate(stage.impedance);

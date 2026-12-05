@@ -325,6 +325,17 @@ group, two stages or more (`stageDetails`, `stageEntries` in
 
 The last row is A_v(s) = A_1(s) A_2(s) ... Since A_v is the product of the
 stage gains, its poles are the node poles together: each pole has a node.
+With stages, the DC voltage gain row is the product of the stage DC gains,
+so it reads as the stage rows do. A stage with no s (a DC circuit) is one
+equation, A_1 = G_m Z_1 = ..., with no (s) and (0).
+
+A differential pair with a mirror load is one stage: its transadmittance
+is the pair's G_m, -g_{m1} g_{m2} (g_{m3} + g_{m4}) / (g_{m3} (g_{m1} +
+g_{m2})), which is -g_m when the pair and the mirror match. The stage
+factoring has a work limit of its own (`STAGE_OPERATIONS`, topology.js).
+A node branch keeps its exact form when the selected approximation does
+not read shorter, so a Miller shunt at a gate reads (1 + s C_M R_M) /
+(s C_M (1 + g_m2 (r_o2 || R_2))).
 The rows follow the model: the Miller split makes a Miller-compensated
 amplifier a cascade, its dominant pole at the first stage's node.
 
@@ -578,7 +589,16 @@ same way from each path (A_v(0) and T(0) alike). Its rules keep the value:
 - A sum over pair sums is distributed: each term over them becomes a
   product with parallels, so a pole reads -1/(C_M (g_m5 (r_o2 || r_o4)
   (r_o5 || r_o10) + R_M)).
+- One plus: (x_1 + x_2) over (x_1 + x_2 + U), each term of U holding
+  x_1 x_2, is 1/(1 + U' (x_1 || x_2)); x_1 x_2 over that sum is
+  (x_1 || x_2)/(1 + U' (x_1 || x_2)).
+- Branches: x_1 ... x_k over a sum that is x_1 ... x_k times a sum of
+  branch admittances (1/x_i, s C, g_m) is those branches in parallel,
+  r || R || 1/(s C). A branch made of a factor outside the parallel keeps
+  the fraction (g_m R/(1 + g_m R), never g_m (1/g_m || R)).
 - A parallel squared is a power; terms that share a parallel are collected.
+- A value with a proof of its own (a Miller identity, a stage product)
+  keeps that structure.
 
 `grouping: false` in the render options leaves the value as solved.
 Fraction spacing is measured in

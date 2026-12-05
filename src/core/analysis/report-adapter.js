@@ -9,7 +9,7 @@ import {
   stripProvenanceMarkers,
   structuralKey,
 } from './present.js';
-import { infinity, multiply, power, rationalFunction, symbol } from './rational.js';
+import { infinity, multiply, power, rationalFunction, rationalMultiply, symbol } from './rational.js';
 import { chooseDefinitions, nameDefinitions, symbolsIn } from './definitions.js';
 
 const QUANTITIES = Object.freeze([
@@ -387,7 +387,15 @@ function transferCompanions(combined, children, presentation = {}) {
   const transfer = children.transfer;
   const input = children.input;
   const output = children.output;
-  const dcGain = dcResult('A_v(0)', transfer._selected, transfer._exact, transfer._source, presentation);
+  let dcGain = dcResult('A_v(0)', transfer._selected, transfer._exact, transfer._source, presentation);
+  // With stages, A_v(0) is the product of their DC gains, so it reads as the stage rows do.
+  const stages = combined.stages || [];
+  if (dcGain.ok && stages.length >= 2 && stages.every((stage) => stage.gainDc)) {
+    const product = stages.map((stage) => stage.gainDc).reduce((a, b) => rationalMultiply(a, b));
+    const changed = !sameValue(product, dcGain.exactExpression);
+    const options = equivalenceOptions(transfer._source, presentation);
+    dcGain = { ...dcGain, equation: equation('A_v(0)', product, changed, options), equationProvenance: equationProvenance('A_v(0)', product, changed, options), expression: product };
+  }
   const dcInput = dcResult('Z_{in}(0)', input._selected, input._exact, input._source, presentation);
   const dcOutput = dcResult('Z_{out}(0)', output._selected, output._exact, output._source, presentation);
   for (const [child, value] of [[input, dcInput], [output, dcOutput]]) {
@@ -765,6 +773,13 @@ function definitionEntry(presentation, report = {}) {
 }
 
 /** The expressions a displayed row renders. */
+/** Whether a value depends on the frequency variable. */
+function carriesVariable(value, variable = 's') {
+  if (!value || typeof value !== 'object') return false;
+  if (value.kind === 'symbol') return value.name === variable;
+  return [...(value.terms || []), ...(value.factors || []), value.base, value.numerator, value.denominator].some((child) => carriesVariable(child, variable));
+}
+
 /** The symbol of the impedance at a node: Z_{O1} at V_{O1}, Z_{N13} at N13. */
 function nodeImpedanceSymbol(name) {
   const inner = /^V_\{(.+)\}$/.exec(name)?.[1] ?? /^V_(.+)$/.exec(name)?.[1] ?? name;
@@ -801,15 +816,18 @@ function stageEntries(report, presentation = {}) {
     const k = index + 1;
     const z = nodeImpedanceSymbol(stage.toName);
     const relation = stage.assumptions?.length ? '\\approx' : '=';
-    const gain = [`A_{${k}}(s) ${relation} `, { value: stage.transadmittance, options: presentation, paren: true }, ` \\, ${z}(s)`];
-    if (stage.gainDc) gain.push(`,\\quad A_{${k}}(0) ${relation} `, { value: stage.gainDc, options: presentation });
+    // A stage with no s (a DC circuit) is one equation, with no (s) and (0).
+    const dynamic = carriesVariable(stage.impedance) || carriesVariable(stage.transadmittance);
+    const at = dynamic ? '(s)' : '';
+    const gain = [`A_{${k}}${at} ${relation} `, { value: stage.transadmittance, options: presentation, paren: true }, ` \\, ${z}${at}`];
+    if (stage.gainDc) gain.push(dynamic ? `,\\quad A_{${k}}(0) ${relation} ` : ` ${relation} `, { value: stage.gainDc, options: presentation });
     entries.push({ title: `Stage ${k}, ${stage.fromName} to ${stage.toName}`,
       result: pieceRow(gain, [stage.transadmittance, ...(stage.gainDc ? [stage.gainDc] : [])]) });
     const options = stage.branches?.length > 1
       ? { ...presentation, equivalences: new Map([[structuralKey(stage.impedance), { kind: 'parallel-resistance', proven: true, equivalent: stage.impedance, operands: stage.branches }]]) }
       : presentation;
     entries.push({ title: `Impedance at ${stage.toName}`,
-      result: pieceRow([`${z}(s) ${relation} `, { value: stage.impedance, options }], stage.branches || [stage.impedance]) });
+      result: pieceRow([`${z}${at} ${relation} `, { value: stage.impedance, options }], stage.branches || [stage.impedance]) });
     if (stage.splitPoles?.length) {
       // When the poles are far apart, each pole is a ratio of two coefficients. The row shows this condition.
       const pieces = stage.splitPoles.flatMap((value, n) => [`${n ? ',\\quad ' : ''}p_{${n}} \\approx `, { value, options: presentation }]);
@@ -820,8 +838,9 @@ function stageEntries(report, presentation = {}) {
     }
     if (stage.zeros?.length) entries.push({ title: `Zeros at ${stage.toName}`, result: rootRow(rootsOf({ zeros: stage.zeros }, 'zeros', presentation)) });
   });
+  const at = stages.some((stage) => carriesVariable(stage.impedance) || carriesVariable(stage.transadmittance)) ? '(s)' : '';
   entries.push({ title: 'Voltage gain, from the stages', result: {
-    ok: true, definition: true, equation: `A_v(s) = ${stages.map((_, index) => `A_{${index + 1}}(s)`).join(' \\, ')}`,
+    ok: true, definition: true, equation: `A_v${at} = ${stages.map((_, index) => `A_{${index + 1}}${at}`).join(' \\, ')}`,
   } });
   return entries;
 }
