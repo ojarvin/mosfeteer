@@ -455,6 +455,12 @@ test('a floating PMOS-NMOS pair stands upright between its two rows: the PMOS so
   const netOf = (name) => [...model.circuit.nets.values()].find((net) => net.name === name);
   const height = (name) => Math.min(...netOf(name).terminals.map((t) => pin(`${t.comp}.${t.term}`).y));
   assert.ok(height('A') < height('B'), 'A above B');
+  // R_A, from A on the second row down to the AC ground, stands on the first
+  // row, as the pair's resistors to ground do: its wire rises to A.
+  const ra = model.circuit.components.get('RA');
+  const rb = model.circuit.components.get('RB');
+  assert.ok(ra && rb, [...model.circuit.components.keys()].join(' '));
+  assert.equal(ra.transform.y, rb.transform.y);
   assert.deepEqual(model.failures, []);
   assert.deepEqual(evaluate(model.circuit).crossNetOverlaps, []);
 });

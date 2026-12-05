@@ -493,7 +493,9 @@ export function smallSignalSchematic(report, options = {}) {
       unit.elements.forEach((element, at) => {
         // A ladder's rungs share one x. They stack up from the row.
         const x = (unit.flat ? rows[index][0] : rows[index][at]) + shift;
-        placed.set(element, { x, y: unit.flat ? rowY(unit.hi) - at * FLAT_PITCH : snap((rowY(unit.hi) + rowY(unit.lo)) / 2) });
+        // A branch stands on its lower row, as a transistor stands on its
+        // rail. Its wire then rises to an upper row further up.
+        placed.set(element, { x, y: unit.flat ? rowY(unit.hi) - at * FLAT_PITCH : snap((rowY(unit.lo + 1) + rowY(unit.lo)) / 2) });
         right = Math.max(right, x + (unit.flat ? 80 : 40) + ELEMENT_GAP);
       });
     });

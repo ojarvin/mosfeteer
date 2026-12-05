@@ -672,7 +672,9 @@ above its source end, and a PMOS's source end a row above its drain end, so a
 cascode stacks as it does in the schematic, and a floating PMOS-NMOS pair
 (Monticelli's class-AB control) stands upright between its two nodes' rows.
 Every other node stands on the first row. Drains that still feed back on
-their own sources leave no order: then each node stands on the first row. A device's branches
+their own sources leave no order: then each node stands on the first row.
+A branch stands on its lower row, and its wire rises to an upper row
+further up (r_o11 from V_A to the AC ground stands on the first row). A device's branches
 between the same two nodes (`g_m`, `g_mb`, `r_o`) stand side by side, sources
 first. Columns follow the schematic's left-to-right order, and a unit that
 hangs from the node a column's stack ends at continues that stack (M1 over
