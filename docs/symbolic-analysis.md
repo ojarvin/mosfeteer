@@ -554,7 +554,13 @@ analysis's table ([`figures.md`](figures.md)), right of the circuit: a row
 each, its name then its equation, the definitions under their heading, and
 the assumptions under a rule (`smallSignalTable`,
 `src/core/analysis/annotation-tables.js`). Annotating again rewrites that
-table where it stands. Each row, and
+table where it stands. Under the assumptions, **Conditions** says what the
+equations were taken under (`annotationConditions`, options.js): the nets
+held at AC ground for the gains and impedances (the named AC grounds and
+the other input ports), where the loop was broken and which net drives it
+(a net held for A_v can be the loop's drive net, and the line says so),
+and, with the Miller split, that T(s) is solved without it while the loop
+stages use it. Each row, and
 each group, has a checkbox that keeps it out of the annotation; the choice is
 remembered with the form.
 

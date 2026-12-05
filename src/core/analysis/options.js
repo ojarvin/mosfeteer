@@ -190,6 +190,34 @@ export function annotationAssumptions(report) {
   return lines;
 }
 
+/**
+ * What the equations were taken under, as plain lines in label markup for
+ * the table's Conditions: the nets held at AC ground for the port
+ * quantities, where the loop was broken, and that the loop gain is solved
+ * without the Miller split. A net held at AC ground for A_v can be the
+ * loop's drive net: the line says so.
+ */
+export function annotationConditions(report) {
+  const { grounds = [], otherInputs = [], loopAt = null } = report?.analysisOptions?.conditions || {};
+  const lines = [];
+  const list = (names) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]);
+  const held = [...grounds, ...otherInputs];
+  if (held.length) lines.push(`${list(held)} at AC ground for the gains and impedances`);
+  if (loopAt && report?.loop?.ok) {
+    const [from, to] = String(loopAt).split(/\s+(?:to|->)\s+/);
+    if (to) {
+      const drive = grounds.includes(to.trim()) ? `; ${to.trim()} is driven, not held` : '';
+      lines.push(`Loop gain from ${to.trim()} around to ${from.trim()}${drive}`);
+    } else {
+      lines.push(`Loop gain broken at ${loopAt}`);
+    }
+    if ((report?.assumptions || []).some((entry) => entry.startsWith('Miller approximation'))) {
+      lines.push('T(s) without the Miller split; the loop stages with it');
+    }
+  }
+  return lines;
+}
+
 const ANALYZED_TRANSISTORS = new Set(['nmos', 'pmos', 'nmosb', 'pmosb']);
 
 /** Per-transistor overrides of the form's approximations, from each part's

@@ -37,10 +37,19 @@ export function smallSignalRequest(circuit, { input, output, acGrounds = [], loo
 export function deriveSmallSignal(circuit, form = {}) {
   const { request, formOptions, devices } = smallSignalRequest(circuit, form);
   const report = adaptCombinedReport(analyzeSmallSignalV2(circuit, request), { nameSubexpressions: formOptions.nameSubexpressions });
+  // What the equations were taken under, by net name, for the table's Conditions.
+  const netName = (entry) => circuit.nets?.get(entry)?.name || entry;
+  const inputNet = netName(form.input);
+  const grounds = (Array.isArray(form.acGrounds) ? form.acGrounds : String(form.acGrounds || '').split(/[\s,]+/)).filter(Boolean).map(netName);
+  const otherInputs = [...(circuit.components?.values() || [])]
+    .filter((component) => component.type === 'input' && !component.drawingOnly)
+    .map((component) => circuit.netOfTerminal?.(`${component.refdes}.p`)?.name)
+    .filter((name) => name && name !== inputNet && !grounds.includes(name));
   report.analysisOptions = {
     ...formOptions,
     devices,
     dominantPoleApplied: formOptions.dominantPole && report.assumptions?.includes('dominant-pole approximation'),
+    conditions: { grounds, otherInputs, loopAt: form.loopElement || null },
   };
   return report;
 }

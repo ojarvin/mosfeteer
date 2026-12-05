@@ -162,7 +162,7 @@ __exports.synthesisTable = synthesisTable;
 __exports.synthesisEquations = synthesisEquations;
 __exports.switchedCapTable = switchedCapTable;
 __exports.signalFlowTable = signalFlowTable;
-let annotationAssumptions; __bind(() => { ({ annotationAssumptions } = __require("src/core/analysis/options.js")); });
+let annotationAssumptions, annotationConditions; __bind(() => { ({ annotationAssumptions, annotationConditions } = __require("src/core/analysis/options.js")); });
 let labelMarkupTex; __bind(() => { ({ labelMarkupTex } = __require("src/core/tex-markup.js")); });
 let logicNameTex; __bind(() => { ({ logicNameTex } = __require("src/core/analysis/logic.js")); });
 let rowCount; __bind(() => { ({ rowCount } = __require("src/core/analysis/logic-synthesis.js")); });
@@ -276,6 +276,12 @@ function smallSignalTable(report, { excluded = new Set() } = {}) {
   if (assumptions.length) {
     rows.push('\\hline');
     assumptions.forEach((line, index) => rows.push(`${index ? '' : text('Assumptions')} & ${line}`));
+  }
+  // What the equations were taken under: the AC grounds, the loop's break.
+  const conditions = annotationConditions(report);
+  if (conditions.length) {
+    if (!assumptions.length) rows.push('\\hline');
+    conditions.forEach((line, index) => rows.push(`${index ? '' : text('Conditions')} & ${text(line)}`));
   }
   return { kind: 'equations', source: 'small-signal', text: rows.join('\n'), columns: 'll', count: entries.length, assumptions: assumptions.length };
 }
@@ -2772,10 +2778,19 @@ function smallSignalRequest(circuit, { input, output, acGrounds = [], loopElemen
 function deriveSmallSignal(circuit, form = {}) {
   const { request, formOptions, devices } = smallSignalRequest(circuit, form);
   const report = adaptCombinedReport(analyzeSmallSignalV2(circuit, request), { nameSubexpressions: formOptions.nameSubexpressions });
+  // What the equations were taken under, by net name, for the table's Conditions.
+  const netName = (entry) => circuit.nets?.get(entry)?.name || entry;
+  const inputNet = netName(form.input);
+  const grounds = (Array.isArray(form.acGrounds) ? form.acGrounds : String(form.acGrounds || '').split(/[\s,]+/)).filter(Boolean).map(netName);
+  const otherInputs = [...(circuit.components?.values() || [])]
+    .filter((component) => component.type === 'input' && !component.drawingOnly)
+    .map((component) => circuit.netOfTerminal?.(`${component.refdes}.p`)?.name)
+    .filter((name) => name && name !== inputNet && !grounds.includes(name));
   report.analysisOptions = {
     ...formOptions,
     devices,
     dominantPoleApplied: formOptions.dominantPole && report.assumptions?.includes('dominant-pole approximation'),
+    conditions: { grounds, otherInputs, loopAt: form.loopElement || null },
   };
   return report;
 }
@@ -11770,6 +11785,7 @@ __exports.analysisOptionDefaults = analysisOptionDefaults;
 __exports.normalizeAnalysisOptions = normalizeAnalysisOptions;
 __exports.readAnalysisFormState = readAnalysisFormState;
 __exports.annotationAssumptions = annotationAssumptions;
+__exports.annotationConditions = annotationConditions;
 __exports.analysisDeviceOptions = analysisDeviceOptions;
 let nameList; __bind(() => { ({ nameList } = __require("src/core/bus.js")); });
 /** Canonical small-signal form options and the form as saved with a design. */
@@ -11960,6 +11976,34 @@ function annotationAssumptions(report) {
   if (options.dominantPoleApplied) lines.push('\\text{Dominant-pole approximation}');
   for (const assumption of report?.assumptions || []) {
     if (assumption.startsWith('Miller approximation')) lines.push(`\\text{${assumption}}`);
+  }
+  return lines;
+}
+
+/**
+ * What the equations were taken under, as plain lines in label markup for
+ * the table's Conditions: the nets held at AC ground for the port
+ * quantities, where the loop was broken, and that the loop gain is solved
+ * without the Miller split. A net held at AC ground for A_v can be the
+ * loop's drive net: the line says so.
+ */
+function annotationConditions(report) {
+  const { grounds = [], otherInputs = [], loopAt = null } = report?.analysisOptions?.conditions || {};
+  const lines = [];
+  const list = (names) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]);
+  const held = [...grounds, ...otherInputs];
+  if (held.length) lines.push(`${list(held)} at AC ground for the gains and impedances`);
+  if (loopAt && report?.loop?.ok) {
+    const [from, to] = String(loopAt).split(/\s+(?:to|->)\s+/);
+    if (to) {
+      const drive = grounds.includes(to.trim()) ? `; ${to.trim()} is driven, not held` : '';
+      lines.push(`Loop gain from ${to.trim()} around to ${from.trim()}${drive}`);
+    } else {
+      lines.push(`Loop gain broken at ${loopAt}`);
+    }
+    if ((report?.assumptions || []).some((entry) => entry.startsWith('Miller approximation'))) {
+      lines.push('T(s) without the Miller split; the loop stages with it');
+    }
   }
   return lines;
 }

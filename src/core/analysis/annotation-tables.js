@@ -5,7 +5,7 @@
  * from either reads the same.
  */
 
-import { annotationAssumptions } from './options.js';
+import { annotationAssumptions, annotationConditions } from './options.js';
 import { labelMarkupTex } from '../tex-markup.js';
 import { logicNameTex } from './logic.js';
 import { rowCount } from './logic-synthesis.js';
@@ -107,6 +107,12 @@ export function smallSignalTable(report, { excluded = new Set() } = {}) {
   if (assumptions.length) {
     rows.push('\\hline');
     assumptions.forEach((line, index) => rows.push(`${index ? '' : text('Assumptions')} & ${line}`));
+  }
+  // What the equations were taken under: the AC grounds, the loop's break.
+  const conditions = annotationConditions(report);
+  if (conditions.length) {
+    if (!assumptions.length) rows.push('\\hline');
+    conditions.forEach((line, index) => rows.push(`${index ? '' : text('Conditions')} & ${text(line)}`));
   }
   return { kind: 'equations', source: 'small-signal', text: rows.join('\n'), columns: 'll', count: entries.length, assumptions: assumptions.length };
 }

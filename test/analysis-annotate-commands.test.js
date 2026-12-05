@@ -239,3 +239,20 @@ test('in a row title only _{...} is a subscript: a bare _ in a net name stays a 
     '\\text{Poles at }A\\_B_{C} & p_{1} = 1',
   ]);
 });
+
+test('the table states its conditions: the nets at AC ground, the loop\'s break, and the loop gain without the Miller split', async () => {
+  const { smallSignalTable } = await import('../src/core/analysis/annotation-tables.js');
+  const report = {
+    ok: true,
+    equationEntries: [{ title: 'DC voltage gain', group: 'gain', result: { ok: true, equation: 'A_v(0) = 1' } }],
+    assumptions: ['Miller approximation (M5)'],
+    loop: { ok: true },
+    analysisOptions: { conditions: { grounds: ['V_{TAIL}', 'V_{INN}'], otherInputs: [], loopAt: 'V_{OUT} to V_{INN}' } },
+  };
+  const lines = smallSignalTable(report).text.split('\n');
+  assert.deepEqual(lines.slice(-3), [
+    '\\text{Conditions} & V_{TAIL}\\text{ and }V_{INN}\\text{ at AC ground for the gains and impedances}',
+    ' & \\text{Loop gain from }V_{INN}\\text{ around to }V_{OUT}\\text{; }V_{INN}\\text{ is driven, not held}',
+    ' & \\text{T(s) without the Miller split; the loop stages with it}',
+  ]);
+});
