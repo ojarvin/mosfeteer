@@ -233,11 +233,11 @@ function rootProvenance(kind, index, value, presentation = {}) {
   return renderRootEquationWithProvenance(kind === 'poles' ? 'pole' : 'zero', index, value, presentation);
 }
 
-function rootsOf(response, kind, presentation = {}) {
+function rootsOf(response, kind, presentation = {}, first = 0) {
   const roots = response?.[kind] || [];
   const letter = kind === 'poles' ? 'p' : 'z';
   // A root group with no closed form (a cubic or higher) takes one index per root.
-  let next = 0;
+  let next = first;
   return roots.map((root) => {
     const value = rootValue(root);
     const index = next;
@@ -254,8 +254,10 @@ function rootsOf(response, kind, presentation = {}) {
     // The roots of a polynomial in s: shown as the equation that they solve.
     if (root.polynomial?.kind) {
       const last = next - 1;
-      const names = last > index ? `${letter}_{${index}}, \\ldots, ${letter}_{${last}}` : `${letter}_{${index}}`;
-      return { ...root, index, equation: `${names}: \\; ${renderExpression(root.polynomial, presentation)} = 0`, expression: root.polynomial };
+      // The roots of the polynomial, each named: p_0, p_1, p_2 are the roots of ... = 0.
+      const names = Array.from({ length: last - index + 1 }, (_, n) => `${letter}_{${index + n}}`).join(', ');
+      const are = last > index ? '\\text{ are the roots of }' : '\\text{ is the root of }';
+      return { ...root, index, equation: `${names}${are}${renderExpression(root.polynomial, presentation)} = 0`, expression: root.polynomial };
     }
     return { ...root, index, ...(root.equation ? { equation: root.equation.replace(/([pz])_\{?\d+\}?/i, `$1_{${index}}`) } : {}) };
   });
@@ -685,6 +687,8 @@ function equationEntries(reports, report, presentation = {}) {
   for (const [, key, name] of transfers) {
     const frequency = reports[key]?.frequencyResponse;
     const suffix = transfers.length > 1 ? ` (${name})` : '';
+    // With stages, the poles and zeros of A_v are those of the stage rows, each at its node.
+    if (key === 'transfer' && (report.stages || []).length >= 2) continue;
     if (frequency?.poles?.length) add(`Poles${suffix}`, rootRow(frequency.poles), 'roots');
     if (frequency?.zeros?.length) add(`Zeros${suffix}`, rootRow(frequency.zeros), 'roots');
   }
@@ -851,6 +855,10 @@ function cascadeEntries(stages, presentation, { gain: letter, stageTitle, nodeSu
   if (stages.length < 2) return [];
   const entries = [];
   const dynamicAll = stages.some((stage) => carriesVariable(stage.impedance) || carriesVariable(stage.transadmittance));
+  // Poles and zeros are numbered on from stage to stage: p_0 at the first node, p_1 at the next.
+  let pole = 0;
+  let zero = 0;
+  const count = (roots) => roots.reduce((sum, root) => sum + (root.root === undefined && root.polynomial?.kind ? Math.max(1, root.order || 1) : 1), 0);
   stages.forEach((stage, index) => {
     const k = index + 1;
     const z = nodeImpedanceSymbol(stage.toName);
@@ -870,13 +878,18 @@ function cascadeEntries(stages, presentation, { gain: letter, stageTitle, nodeSu
       result: pieceRow([`${z}${at} ${relation} `, { value: stage.impedance, options }], stage.branches || [stage.impedance]) });
     if (stage.splitPoles?.length) {
       // When the poles are far apart, each pole is a ratio of two coefficients. The row shows this condition.
-      const pieces = stage.splitPoles.flatMap((value, n) => [`${n ? ',\\quad ' : ''}p_{${n}} \\approx `, { value, options: presentation }]);
-      pieces.push(` \\quad (${stage.splitPoles.map((_, n) => `|p_{${n}}|`).join(' \\ll ')})`);
+      const pieces = stage.splitPoles.flatMap((value, n) => [`${n ? ',\\quad ' : ''}p_{${pole + n}} \\approx `, { value, options: presentation }]);
+      pieces.push(` \\quad (${stage.splitPoles.map((_, n) => `|p_{${pole + n}}|`).join(' \\ll ')})`);
       entries.push({ title: `Poles at ${node}`, result: pieceRow(pieces, stage.splitPoles) });
+      pole += stage.splitPoles.length;
     } else if (stage.poles?.length) {
-      entries.push({ title: `Poles at ${node}`, result: rootRow(rootsOf({ poles: stage.poles }, 'poles', presentation)) });
+      entries.push({ title: `Poles at ${node}`, result: rootRow(rootsOf({ poles: stage.poles }, 'poles', presentation, pole)) });
+      pole += count(stage.poles);
     }
-    if (stage.zeros?.length) entries.push({ title: `Zeros at ${node}`, result: rootRow(rootsOf({ zeros: stage.zeros }, 'zeros', presentation)) });
+    if (stage.zeros?.length) {
+      entries.push({ title: `Zeros at ${node}`, result: rootRow(rootsOf({ zeros: stage.zeros }, 'zeros', presentation, zero)) });
+      zero += count(stage.zeros);
+    }
   });
   const at = dynamicAll ? '(s)' : '';
   const row = total(at, stages.map((stage, index) => `${letter}_{${index + 1}}${carriesVariable(stage.impedance) || carriesVariable(stage.transadmittance) ? '(s)' : ''}`));

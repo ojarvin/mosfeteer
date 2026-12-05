@@ -35,7 +35,12 @@ test('a cascade shows each stage: its gain, the impedance at its node as paralle
   assert.equal(rows['Impedance at V_{X}'], 'Z_{X}(s) = r_{o1} \\parallel R_{1} \\parallel \\frac{s \\, C_{M} \\, R_{M} + 1}{s \\, C_{M} \\, \\left(1 + g_{m2} \\, \\left(r_{o2} \\parallel R_{2}\\right)\\right)}');
   assert.equal(rows['Poles at V_{X}'], 'p_{0} = -\\frac{1}{C_{M} \\, \\left(\\left(1 + g_{m2} \\, \\left(r_{o2} \\parallel R_{2}\\right)\\right) \\, \\left(r_{o1} \\parallel R_{1}\\right) + R_{M}\\right)}');
   // Two poles at the output, split, with their condition.
-  assert.match(rows['Poles at VOUT'], /^p_\{0\} \\approx .*,\\quad p_\{1\} \\approx .* \\quad \(\|p_\{0\}\| \\ll \|p_\{1\}\|\)$/);
+  // Numbered on from the gate node's p_0.
+  assert.match(rows['Poles at VOUT'], /^p_\{1\} \\approx .*,\\quad p_\{2\} \\approx .* \\quad \(\|p_\{1\}\| \\ll \|p_\{2\}\|\)$/);
+  // The stage rows give the poles and zeros of A_v, each at its node: no overall rows.
+  const titles = gui.equationEntries.map((entry) => entry.title);
+  assert.equal(titles.includes('Poles'), false);
+  assert.equal(titles.includes('Zeros'), false);
   assert.equal(rows['Voltage gain, from the stages'], 'A_v(s) = A_{1}(s) \\, A_{2}(s)');
   // The stage gains multiply to A_v(0).
   const [first, second] = report.stages.map((stage) => stage.gainDc);

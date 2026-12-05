@@ -369,9 +369,10 @@ const BAR_SCRIPT_DEPTH = '0.6em';
 function mathMlParallel(tall = false, requestedSize = null) {
   // Use the same single double-bar operator as LaTeX `\Vert`, rather than
   // two independent bars whose MathML operator spacing creates a large gap.
-  // Explicit Big/Bigg commands win; a fraction on the line gets the compact
-  // `\Big\Vert` treatment automatically.
-  const attrs = `fence="false" stretchy="true" ${fenceSize(tall, requestedSize)} lspace="0.15em" rspace="0.15em"`;
+  // Explicit Big/Bigg commands win. Otherwise the bar stretches to its own
+  // row: tall beside a fraction, the height of the text in a denominator,
+  // whatever else the equation holds.
+  const attrs = `fence="false" stretchy="true" ${fenceSize(false, requestedSize)} lspace="0.15em" rspace="0.15em"`;
   return mathMlAtom('∥', 'mo', attrs);
 }
 
