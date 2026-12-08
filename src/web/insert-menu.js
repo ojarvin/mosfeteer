@@ -337,14 +337,18 @@ const QUICK_ADD_DEFAULTS = ['ground', 'supply', 'input', 'output', 'port', 'resi
 const QUICK_ADD_SPECIAL = {
   '@netlabel': { label: 'Net label', icon: 'tag', words: ['net', 'label', 'name'] },
   '@open': { label: 'Leave an open end', icon: 'wire', words: ['open', 'end', 'wire', 'leave'] },
+  '@box': { label: 'Box', icon: 'rectangle', words: ['box', 'rectangle', 'square'], shape: null },
+  '@circle': { label: 'Circle', icon: 'circle', words: ['circle', 'ellipse', 'round'], shape: 'circle' },
 };
+
+const specialScore = (query, key) => Math.max(...[QUICK_ADD_SPECIAL[key].label, ...QUICK_ADD_SPECIAL[key].words].map((word) => fuzzyScore(query, word)));
 
 function quickAddEntries(query) {
   const swap = editor.quickAdd?.swap;
   if (swap) {
     if (!query) return swap.candidates;
     return swap.candidates
-      .map((type, order) => [type, placementSearchScore(query, type), order])
+      .map((type, order) => [type, QUICK_ADD_SPECIAL[type] ? specialScore(query, type) : placementSearchScore(query, type), order])
       .filter(([, score]) => score >= 0)
       .sort((a, b) => b[1] - a[1] || a[2] - b[2])
       .map(([type]) => type);
@@ -356,7 +360,7 @@ function quickAddEntries(query) {
     .map((type) => [type, placementSearchScore(query, type)])
     .filter(([, score]) => score >= 0);
   for (const key of specials) {
-    const score = Math.max(...[QUICK_ADD_SPECIAL[key].label, ...QUICK_ADD_SPECIAL[key].words].map((word) => fuzzyScore(query, word)));
+    const score = specialScore(query, key);
     if (score >= 0) scored.push([key, score]);
   }
   return scored.sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 10).map(([type]) => type);
@@ -367,11 +371,11 @@ export function openQuickAdd({ clientX, clientY, point, fromWire = false, swap =
   const el = document.createElement('div');
   el.className = 'quick-add glass';
   el.setAttribute('role', 'dialog');
-  el.setAttribute('aria-label', swap ? 'Change the part type' : 'Add a part at the wire end');
+  el.setAttribute('aria-label', swap?.shapes ? 'Change the shape' : swap ? 'Change the part type' : 'Add a part at the wire end');
   const input = document.createElement('input');
   input.type = 'text';
   input.className = 'quick-add-input';
-  input.placeholder = swap ? `${swap.refs.length > 1 ? `${swap.refs.length} parts` : swap.refs[0]} becomes…` : 'Add part…';
+  input.placeholder = swap ? `${swap.refs.length > 1 ? `${swap.refs.length} ${swap.shapes ? 'shapes' : 'parts'}` : swap.refs[0]} becomes…` : 'Add part…';
   input.setAttribute('aria-label', 'Filter parts');
   input.autocomplete = 'off';
   input.spellcheck = false;
@@ -465,6 +469,10 @@ function pickQuickAdd(type) {
   if (!editor.quickAdd) return;
   const { point, fromWire, swap } = editor.quickAdd;
   closeQuickAdd({ cancel: false });
+  if (swap?.shapes) {
+    setBoxShapes(swap.refs, QUICK_ADD_SPECIAL[type].shape);
+    return;
+  }
   if (swap) {
     swapParts(swap.refs, type);
     return;
@@ -523,6 +531,28 @@ export function openSwapPicker(components) {
   const p = worldToClient(origin.x, origin.y);
   openQuickAdd({ clientX: p.x, clientY: p.y, point: origin, swap: { refs: components.map((c) => c.refdes), candidates } });
   return true;
+}
+
+/**
+ * Draw plain boxes as boxes or circles (z): a picker of the two shapes, the
+ * other shape first. The change is one undo entry.
+ */
+export function openShapeSwapPicker(boxes) {
+  const primary = boxes[0];
+  const candidates = primary?.shape === 'circle' ? ['@box', '@circle'] : ['@circle', '@box'];
+  const shown = boxes.length > 1 ? candidates : candidates.slice(0, 1);
+  const origin = { x: Math.min(primary.anchor.x, primary.end.x), y: Math.min(primary.anchor.y, primary.end.y) };
+  const p = worldToClient(origin.x, origin.y);
+  openQuickAdd({ clientX: p.x, clientY: p.y, point: origin, swap: { refs: boxes.map((box) => box.id), candidates: shown, shapes: true } });
+  return true;
+}
+
+/** Draw each box in `ids` as `shape` (null for a box, 'circle'). */
+export function setBoxShapes(ids, shape) {
+  const boxes = ids.map((id) => editor.circuit.labels.get(id)).filter(Boolean);
+  const changed = commit(() => boxes.reduce((any, box) => editor.circuit.setBoxShape(box, shape) || any, false));
+  logLine(changed ? boxes.length > 1 ? `${boxes.length} shapes drawn as ${shape ? 'circles' : 'boxes'}` : `${boxes[0].id} drawn as ${shape ? 'a circle' : 'a box'}` : 'no change', 'status');
+  render();
 }
 
 /** Swap each part in `refs` that can become `type`; returns the new refs. */

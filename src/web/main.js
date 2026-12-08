@@ -84,7 +84,7 @@ import { installCommandLine } from './command-line-ui.js';
 import { atlasOpen, installAtlas, onAtlasKey, openAtlas } from './atlas.js';
 import { revealStartup } from './startup.js';
 import { toggleSelectedLabelFont, updateStyleControls, installStyleControls } from './style-controls.js';
-import { onInsertKey, rememberInsertType, updateInsertMenu, openQuickAdd, closeQuickAdd, openSwapPicker } from './insert-menu.js';
+import { onInsertKey, rememberInsertType, updateInsertMenu, openQuickAdd, closeQuickAdd, openShapeSwapPicker, openSwapPicker } from './insert-menu.js';
 import { editValues } from './value-edit.js';
 import { beginPorts, installPortTool } from './port-tool.js';
 import { noteSelectionForTips, openArrangePicker } from './arrange-ui.js';
@@ -6270,8 +6270,11 @@ function finishCanvasMouseUp(ev) {
   // can be rejected using the last intermediate overlap instead.
   if (drag.mode === 'wireseg' && !drag.modal && movedOut) canvasMouseMove(ev);
   if (drag.mode === 'zoom') {
-    if (drag.moved) zoomToWorldRect(worldRect(drag.startWorld, w));
-    else if (drag.contextOnRelease) {
+    if (drag.moved) {
+      // Some systems send the context menu event after the release. The zoom box swallows it.
+      suppressContextMenuUntil = Date.now() + 400;
+      zoomToWorldRect(worldRect(drag.startWorld, w));
+    } else if (drag.contextOnRelease) {
       drag = null;
       suppressContextMenuUntil = Date.now() + 400;
       openContextMenuAt(ev.clientX, ev.clientY);
@@ -6950,12 +6953,26 @@ export function selectAll() {
   render();
 }
 
-/** The parts z swaps: the selected ones, else the one under the cursor. */
+/** A plain box or circle that z can draw as the other shape. */
+const isPlainBox = (label) => label?.kind === 'box' && !label.plot && !label.image && !label.table && !label.timing;
+
+/** What z changes: the selected parts, else the selected plain boxes and
+ *  circles, else the part or the plain box under the cursor. */
 export function swapTargets() {
   const comps = selectedComps();
-  if (comps.length) return comps;
+  if (comps.length) return { parts: comps, shapes: [] };
+  const shapes = [...selLabels].map((id) => circuit.labels.get(id)).filter(isPlainBox);
+  if (shapes.length) return { parts: [], shapes };
   const hovered = compUnderCursor();
-  return hovered ? [hovered] : [];
+  if (hovered) return { parts: [hovered], shapes: [] };
+  const box = annotationGeometryAt(cursor);
+  return { parts: [], shapes: isPlainBox(box) ? [box] : [] };
+}
+
+/** z: the type picker for parts, or the shape picker for boxes and circles. */
+export function openSwap() {
+  const { parts, shapes } = swapTargets();
+  return shapes.length ? openShapeSwapPicker(shapes) : openSwapPicker(parts);
 }
 
 function pinUnderCursor() {
@@ -7133,7 +7150,7 @@ function onNormalKey(key, shiftKey = false) {
     return;
   }
   if (key === 'z') {
-    openSwapPicker(swapTargets());
+    openSwap();
     return;
   }
 

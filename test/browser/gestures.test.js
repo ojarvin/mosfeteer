@@ -79,8 +79,14 @@ describe('gestures', { skip: browserSkip() }, () => {
     await h.key('Escape');
     await h.until(`!document.querySelector('.radial-item')`);
     const before = await ed('e.view.w');
+    await ed('(e.suppressContextMenuUntil = 0)'); // the radial menu's own pause is over
     await drag({ x: -200, y: -500 }, { x: 200, y: -100 }, { button: 'right' });
     assert.ok(await ed('e.view.w') < before * 0.8, 'zoomed into the box');
+    // A context menu event after the release (as on Windows) opens no menu in the zoomed view.
+    const end = await at(0, -320); // a part, in the zoomed view
+    await h.evaluate(`document.getElementById('canvas').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: ${end.x}, clientY: ${end.y}, button: 2 }))`);
+    await h.settle();
+    assert.equal(await h.evaluate(`document.querySelector('.component-context-menu').hidden`), true, 'no menu after the zoom box');
   });
 
   test('the pointer on an open menu is not over the drawing: what lies under the menu is not hovered', async () => {

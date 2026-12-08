@@ -73493,12 +73493,11 @@ let showHelp; __bind(() => { ({ showHelp } = __require("src/web/help.js")); });
 let runCheck; __bind(() => { ({ runCheck } = __require("src/web/design-check-ui.js")); });
 let openFind, openReplace; __bind(() => { ({ openFind, openReplace } = __require("src/web/find-replace-ui.js")); });
 let toggleAtlas, toggleBuiltInDrawings, toggleSymbolSheet; __bind(() => { ({ toggleAtlas, toggleBuiltInDrawings, toggleSymbolSheet } = __require("src/web/atlas.js")); });
-let activateAlign, activateAnnotation, activateCopy, activateEquation, activateTable, activateHighlight, activateSketch, activateMove, activateNetLabel, activatePlace, activateShapeAnnotation, activateWire, applyLayoutPlan, deleteSelection, editSelectionText, layoutPlan, redo, render, restackSelected, runLine, selectAll, selectedTransform, stubSelection, swapTargets, tidyNow, undo; __bind(() => { ({ activateAlign, activateAnnotation, activateCopy, activateEquation, activateTable, activateHighlight, activateSketch, activateMove, activateNetLabel, activatePlace, activateShapeAnnotation, activateWire, applyLayoutPlan, deleteSelection, editSelectionText, layoutPlan, redo, render, restackSelected, runLine, selectAll, selectedTransform, stubSelection, swapTargets, tidyNow, undo } = __require("src/web/main.js")); });
+let activateAlign, activateAnnotation, activateCopy, activateEquation, activateTable, activateHighlight, activateSketch, activateMove, activateNetLabel, activatePlace, activateShapeAnnotation, activateWire, applyLayoutPlan, deleteSelection, editSelectionText, layoutPlan, redo, render, restackSelected, runLine, selectAll, selectedTransform, stubSelection, openSwap, tidyNow, undo; __bind(() => { ({ activateAlign, activateAnnotation, activateCopy, activateEquation, activateTable, activateHighlight, activateSketch, activateMove, activateNetLabel, activatePlace, activateShapeAnnotation, activateWire, applyLayoutPlan, deleteSelection, editSelectionText, layoutPlan, redo, render, restackSelected, runLine, selectAll, selectedTransform, stubSelection, openSwap, tidyNow, undo } = __require("src/web/main.js")); });
 let joinSelectedLines, removeAllNetHighlights; __bind(() => { ({ joinSelectedLines, removeAllNetHighlights } = __require("src/web/annotation-tools.js")); });
 let enterLinkedDesign, leaveLinkedDesign, toggleAllLinkBubbles, toggleLinkBubbles; __bind(() => { ({ enterLinkedDesign, leaveLinkedDesign, toggleAllLinkBubbles, toggleLinkBubbles } = __require("src/web/hierarchy.js")); });
 let copyAsImage; __bind(() => { ({ copyAsImage } = __require("src/web/export-ui.js")); });
 let pasteClipboard; __bind(() => { ({ pasteClipboard } = __require("src/web/copy-paste.js")); });
-let openSwapPicker; __bind(() => { ({ openSwapPicker } = __require("src/web/insert-menu.js")); });
 let openArrangePicker; __bind(() => { ({ openArrangePicker } = __require("src/web/arrange-ui.js")); });
 let referenceWindowsShown, toggleReferenceWindows; __bind(() => { ({ referenceWindowsShown, toggleReferenceWindows } = __require("src/web/reference-window.js")); });
 let calculatorShown, toggleCalculator; __bind(() => { ({ calculatorShown, toggleCalculator } = __require("src/web/calculator-window.js")); });
@@ -73513,7 +73512,6 @@ let offerTutorial; __bind(() => { ({ offerTutorial } = __require("src/web/onboar
  * goes to the shared document command language through runLine. The
  * vocabulary and completion rules are command-line.js.
  */
-
 
 
 
@@ -73645,7 +73643,7 @@ const ACTIONS = {
   highlight: () => activateHighlight(),
   'clear-highlights': () => removeAllNetHighlights(),
   stubs: () => stubSelection(),
-  swap: () => openSwapPicker(swapTargets()),
+  swap: () => openSwap(),
   'arrange-like': () => void openArrangePicker(),
   'symmetry-axis': (direction) => setSymmetryAxis(/^off/i.test(direction || '') || (!direction && symmetryAxis()) ? null : /^h/i.test(direction || '') ? 'mirrorY' : 'mirrorX'),
   tidy: () => tidyNow(),
@@ -73938,7 +73936,7 @@ const EDITOR_COMMANDS = [
   { name: 'highlight', aliases: ['color-net', 'net-color', 'colour'], canvas: true, help: 'color whole nets, click by click (9)' },
   { name: 'clear-highlights', aliases: ['uncolor', 'remove-highlights'], canvas: true, help: 'remove all net highlights (8)' },
   { name: 'stubs', aliases: ['wire-stubs'], canvas: true, help: 'labeled wire stubs on the selected parts\' unconnected pins (Space)' },
-  { name: 'swap', aliases: ['change-type', 'replace-part'], canvas: true, help: 'change the type of the selected parts and keep their wiring (z)' },
+  { name: 'swap', aliases: ['change-type', 'replace-part'], canvas: true, help: 'change the type of the selected parts and keep their wiring, or draw a box as a circle (z)' },
   { name: 'symmetry-axis', aliases: ['axis', 'mirror-axis', 'symmetric'], canvas: true, help: 'symmetry-axis [vertical|horizontal|off]: hold an axis through the selection; what is drawn on one side is drawn on the other (k)' },
   { name: 'arrange-like', aliases: ['arrange-as', 'draw-like', 'redraw-like'], canvas: true, help: 'draw the selected parts as another drawing of them does (Shift+Q)' },
   { name: 'tidy', aliases: ['clean-up', 'cleanup', 'neaten', 'straighten'], canvas: true, help: 're-lay the selection\'s nets and move its crowded labels clear (Shift+T)' },
@@ -75782,7 +75780,7 @@ function appendBoxShapeItem(group, box) {
   appendContextItem(group, 'Circle', () => {
     commit(() => editor.circuit.setBoxShape(box, circle ? null : 'circle'));
     logLine(circle ? 'drawn as a box' : 'drawn as a circle', 'status');
-  }, { active: circle });
+  }, { active: circle, shortcut: 'z' });
 }
 
 /** Stack: copies of a plain box's outline behind it (box-stack.js), and
@@ -86990,6 +86988,8 @@ __exports.updateInsertMenu = updateInsertMenu;
 __exports.openQuickAdd = openQuickAdd;
 __exports.closeQuickAdd = closeQuickAdd;
 __exports.openSwapPicker = openSwapPicker;
+__exports.openShapeSwapPicker = openShapeSwapPicker;
+__exports.setBoxShapes = setBoxShapes;
 __exports.swapParts = swapParts;
 let symmetryAxis; __bind(() => { ({ symmetryAxis } = __require("src/web/symmetry-axis.js")); });
 let Circuit; __bind(() => { ({ Circuit } = __require("src/core/model.js")); });
@@ -87347,14 +87347,18 @@ const QUICK_ADD_DEFAULTS = ['ground', 'supply', 'input', 'output', 'port', 'resi
 const QUICK_ADD_SPECIAL = {
   '@netlabel': { label: 'Net label', icon: 'tag', words: ['net', 'label', 'name'] },
   '@open': { label: 'Leave an open end', icon: 'wire', words: ['open', 'end', 'wire', 'leave'] },
+  '@box': { label: 'Box', icon: 'rectangle', words: ['box', 'rectangle', 'square'], shape: null },
+  '@circle': { label: 'Circle', icon: 'circle', words: ['circle', 'ellipse', 'round'], shape: 'circle' },
 };
+
+const specialScore = (query, key) => Math.max(...[QUICK_ADD_SPECIAL[key].label, ...QUICK_ADD_SPECIAL[key].words].map((word) => fuzzyScore(query, word)));
 
 function quickAddEntries(query) {
   const swap = editor.quickAdd?.swap;
   if (swap) {
     if (!query) return swap.candidates;
     return swap.candidates
-      .map((type, order) => [type, placementSearchScore(query, type), order])
+      .map((type, order) => [type, QUICK_ADD_SPECIAL[type] ? specialScore(query, type) : placementSearchScore(query, type), order])
       .filter(([, score]) => score >= 0)
       .sort((a, b) => b[1] - a[1] || a[2] - b[2])
       .map(([type]) => type);
@@ -87366,7 +87370,7 @@ function quickAddEntries(query) {
     .map((type) => [type, placementSearchScore(query, type)])
     .filter(([, score]) => score >= 0);
   for (const key of specials) {
-    const score = Math.max(...[QUICK_ADD_SPECIAL[key].label, ...QUICK_ADD_SPECIAL[key].words].map((word) => fuzzyScore(query, word)));
+    const score = specialScore(query, key);
     if (score >= 0) scored.push([key, score]);
   }
   return scored.sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 10).map(([type]) => type);
@@ -87377,11 +87381,11 @@ function openQuickAdd({ clientX, clientY, point, fromWire = false, swap = null }
   const el = document.createElement('div');
   el.className = 'quick-add glass';
   el.setAttribute('role', 'dialog');
-  el.setAttribute('aria-label', swap ? 'Change the part type' : 'Add a part at the wire end');
+  el.setAttribute('aria-label', swap?.shapes ? 'Change the shape' : swap ? 'Change the part type' : 'Add a part at the wire end');
   const input = document.createElement('input');
   input.type = 'text';
   input.className = 'quick-add-input';
-  input.placeholder = swap ? `${swap.refs.length > 1 ? `${swap.refs.length} parts` : swap.refs[0]} becomes…` : 'Add part…';
+  input.placeholder = swap ? `${swap.refs.length > 1 ? `${swap.refs.length} ${swap.shapes ? 'shapes' : 'parts'}` : swap.refs[0]} becomes…` : 'Add part…';
   input.setAttribute('aria-label', 'Filter parts');
   input.autocomplete = 'off';
   input.spellcheck = false;
@@ -87475,6 +87479,10 @@ function pickQuickAdd(type) {
   if (!editor.quickAdd) return;
   const { point, fromWire, swap } = editor.quickAdd;
   closeQuickAdd({ cancel: false });
+  if (swap?.shapes) {
+    setBoxShapes(swap.refs, QUICK_ADD_SPECIAL[type].shape);
+    return;
+  }
   if (swap) {
     swapParts(swap.refs, type);
     return;
@@ -87533,6 +87541,28 @@ function openSwapPicker(components) {
   const p = worldToClient(origin.x, origin.y);
   openQuickAdd({ clientX: p.x, clientY: p.y, point: origin, swap: { refs: components.map((c) => c.refdes), candidates } });
   return true;
+}
+
+/**
+ * Draw plain boxes as boxes or circles (z): a picker of the two shapes, the
+ * other shape first. The change is one undo entry.
+ */
+function openShapeSwapPicker(boxes) {
+  const primary = boxes[0];
+  const candidates = primary?.shape === 'circle' ? ['@box', '@circle'] : ['@circle', '@box'];
+  const shown = boxes.length > 1 ? candidates : candidates.slice(0, 1);
+  const origin = { x: Math.min(primary.anchor.x, primary.end.x), y: Math.min(primary.anchor.y, primary.end.y) };
+  const p = worldToClient(origin.x, origin.y);
+  openQuickAdd({ clientX: p.x, clientY: p.y, point: origin, swap: { refs: boxes.map((box) => box.id), candidates: shown, shapes: true } });
+  return true;
+}
+
+/** Draw each box in `ids` as `shape` (null for a box, 'circle'). */
+function setBoxShapes(ids, shape) {
+  const boxes = ids.map((id) => editor.circuit.labels.get(id)).filter(Boolean);
+  const changed = commit(() => boxes.reduce((any, box) => editor.circuit.setBoxShape(box, shape) || any, false));
+  logLine(changed ? boxes.length > 1 ? `${boxes.length} shapes drawn as ${shape ? 'circles' : 'boxes'}` : `${boxes[0].id} drawn as ${shape ? 'a circle' : 'a box'}` : 'no change', 'status');
+  render();
 }
 
 /** Swap each part in `refs` that can become `type`; returns the new refs. */
@@ -89752,6 +89782,7 @@ __exports.editSelectionText = editSelectionText;
 __exports.tidyNow = tidyNow;
 __exports.selectAll = selectAll;
 __exports.swapTargets = swapTargets;
+__exports.openSwap = openSwap;
 __exports.keyHintContext = keyHintContext;
 __exports.runLine = runLine;
 __exports.interactionState = interactionState;
@@ -89838,7 +89869,7 @@ let installCommandLine; __bind(() => { ({ installCommandLine } = __require("src/
 let atlasOpen, installAtlas, onAtlasKey, openAtlas; __bind(() => { ({ atlasOpen, installAtlas, onAtlasKey, openAtlas } = __require("src/web/atlas.js")); });
 let revealStartup; __bind(() => { ({ revealStartup } = __require("src/web/startup.js")); });
 let toggleSelectedLabelFont, updateStyleControls, installStyleControls; __bind(() => { ({ toggleSelectedLabelFont, updateStyleControls, installStyleControls } = __require("src/web/style-controls.js")); });
-let onInsertKey, rememberInsertType, updateInsertMenu, openQuickAdd, closeQuickAdd, openSwapPicker; __bind(() => { ({ onInsertKey, rememberInsertType, updateInsertMenu, openQuickAdd, closeQuickAdd, openSwapPicker } = __require("src/web/insert-menu.js")); });
+let onInsertKey, rememberInsertType, updateInsertMenu, openQuickAdd, closeQuickAdd, openShapeSwapPicker, openSwapPicker; __bind(() => { ({ onInsertKey, rememberInsertType, updateInsertMenu, openQuickAdd, closeQuickAdd, openShapeSwapPicker, openSwapPicker } = __require("src/web/insert-menu.js")); });
 let editValues; __bind(() => { ({ editValues } = __require("src/web/value-edit.js")); });
 let beginPorts, installPortTool; __bind(() => { ({ beginPorts, installPortTool } = __require("src/web/port-tool.js")); });
 let noteSelectionForTips, openArrangePicker; __bind(() => { ({ noteSelectionForTips, openArrangePicker } = __require("src/web/arrange-ui.js")); });
@@ -96137,8 +96168,11 @@ function finishCanvasMouseUp(ev) {
   // can be rejected using the last intermediate overlap instead.
   if (drag.mode === 'wireseg' && !drag.modal && movedOut) canvasMouseMove(ev);
   if (drag.mode === 'zoom') {
-    if (drag.moved) zoomToWorldRect(worldRect(drag.startWorld, w));
-    else if (drag.contextOnRelease) {
+    if (drag.moved) {
+      // Some systems send the context menu event after the release. The zoom box swallows it.
+      suppressContextMenuUntil = Date.now() + 400;
+      zoomToWorldRect(worldRect(drag.startWorld, w));
+    } else if (drag.contextOnRelease) {
       drag = null;
       suppressContextMenuUntil = Date.now() + 400;
       openContextMenuAt(ev.clientX, ev.clientY);
@@ -96817,12 +96851,26 @@ function selectAll() {
   render();
 }
 
-/** The parts z swaps: the selected ones, else the one under the cursor. */
+/** A plain box or circle that z can draw as the other shape. */
+const isPlainBox = (label) => label?.kind === 'box' && !label.plot && !label.image && !label.table && !label.timing;
+
+/** What z changes: the selected parts, else the selected plain boxes and
+ *  circles, else the part or the plain box under the cursor. */
 function swapTargets() {
   const comps = selectedComps();
-  if (comps.length) return comps;
+  if (comps.length) return { parts: comps, shapes: [] };
+  const shapes = [...selLabels].map((id) => circuit.labels.get(id)).filter(isPlainBox);
+  if (shapes.length) return { parts: [], shapes };
   const hovered = compUnderCursor();
-  return hovered ? [hovered] : [];
+  if (hovered) return { parts: [hovered], shapes: [] };
+  const box = annotationGeometryAt(cursor);
+  return { parts: [], shapes: isPlainBox(box) ? [box] : [] };
+}
+
+/** z: the type picker for parts, or the shape picker for boxes and circles. */
+function openSwap() {
+  const { parts, shapes } = swapTargets();
+  return shapes.length ? openShapeSwapPicker(shapes) : openSwapPicker(parts);
 }
 
 function pinUnderCursor() {
@@ -97000,7 +97048,7 @@ function onNormalKey(key, shiftKey = false) {
     return;
   }
   if (key === 'z') {
-    openSwapPicker(swapTargets());
+    openSwap();
     return;
   }
 
@@ -113727,7 +113775,7 @@ const EDITOR_KEYMAP = Object.freeze([
     ['Delete', 'Start the delete tool. Click the objects to delete. The tool stays on until Esc.'],
     ['dd', 'Delete the selected objects.'],
     ['q', 'Type a value for the selected parts and labels, or for the item at the cursor. The value can be a value, a size, a name, or text.'],
-    ['z', 'Change the type of the selected parts, for example nmos to pmos or R to C. The wires stay.'],
+    ['z', 'Change the type of the selected parts, for example nmos to pmos or R to C. The wires stay. On a box or a circle, z changes the shape.'],
     ['- (on a sum input)', 'Change the sign of the sum or multiply input at the cursor.'],
     ['g / v (on a pin)', 'Connect a ground or a supply to the pin at the cursor.'],
     ['j', 'Draw on the design with a marker. Shift-drag erases. Press Esc to hide the sketch.'],

@@ -1062,7 +1062,7 @@ function appendBoxShapeItem(group, box) {
   appendContextItem(group, 'Circle', () => {
     commit(() => editor.circuit.setBoxShape(box, circle ? null : 'circle'));
     logLine(circle ? 'drawn as a box' : 'drawn as a circle', 'status');
-  }, { active: circle });
+  }, { active: circle, shortcut: 'z' });
 }
 
 /** Stack: copies of a plain box's outline behind it (box-stack.js), and

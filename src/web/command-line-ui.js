@@ -24,12 +24,11 @@ import { openFind, openReplace } from './find-replace-ui.js';
 import { toggleAtlas, toggleBuiltInDrawings, toggleSymbolSheet } from './atlas.js';
 import { activateAlign, activateAnnotation, activateCopy, activateEquation, activateTable, activateHighlight, activateSketch, activateMove, activateNetLabel, activatePlace,
   activateShapeAnnotation, activateWire, applyLayoutPlan, deleteSelection, editSelectionText, layoutPlan, redo, render,
-  restackSelected, runLine, selectAll, selectedTransform, stubSelection, swapTargets, tidyNow, undo } from './main.js';
+  restackSelected, runLine, selectAll, selectedTransform, stubSelection, openSwap, tidyNow, undo } from './main.js';
 import { joinSelectedLines, removeAllNetHighlights } from './annotation-tools.js';
 import { enterLinkedDesign, leaveLinkedDesign, toggleAllLinkBubbles, toggleLinkBubbles } from './hierarchy.js';
 import { copyAsImage } from './export-ui.js';
 import { pasteClipboard } from './copy-paste.js';
-import { openSwapPicker } from './insert-menu.js';
 import { openArrangePicker } from './arrange-ui.js';
 import { referenceWindowsShown, toggleReferenceWindows } from './reference-window.js';
 import { calculatorShown, toggleCalculator } from './calculator-window.js';
@@ -138,7 +137,7 @@ export const ACTIONS = {
   highlight: () => activateHighlight(),
   'clear-highlights': () => removeAllNetHighlights(),
   stubs: () => stubSelection(),
-  swap: () => openSwapPicker(swapTargets()),
+  swap: () => openSwap(),
   'arrange-like': () => void openArrangePicker(),
   'symmetry-axis': (direction) => setSymmetryAxis(/^off/i.test(direction || '') || (!direction && symmetryAxis()) ? null : /^h/i.test(direction || '') ? 'mirrorY' : 'mirrorX'),
   tidy: () => tidyNow(),

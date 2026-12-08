@@ -246,7 +246,7 @@ const EDITOR_KEYMAP = Object.freeze([
     ['Delete', 'Start the delete tool. Click the objects to delete. The tool stays on until Esc.'],
     ['dd', 'Delete the selected objects.'],
     ['q', 'Type a value for the selected parts and labels, or for the item at the cursor. The value can be a value, a size, a name, or text.'],
-    ['z', 'Change the type of the selected parts, for example nmos to pmos or R to C. The wires stay.'],
+    ['z', 'Change the type of the selected parts, for example nmos to pmos or R to C. The wires stay. On a box or a circle, z changes the shape.'],
     ['- (on a sum input)', 'Change the sign of the sum or multiply input at the cursor.'],
     ['g / v (on a pin)', 'Connect a ground or a supply to the pin at the cursor.'],
     ['j', 'Draw on the design with a marker. Shift-drag erases. Press Esc to hide the sketch.'],

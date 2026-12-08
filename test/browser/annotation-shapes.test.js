@@ -1,5 +1,5 @@
 /** Circles and math captions in a browser: b twice draws circles, a box's
- *  right-click Circle turns it into one and back, a caption or a block's
+ *  right-click Circle turns it into one and back, z swaps the two, a caption or a block's
  *  value wholly in $...$ is set as math. */
 
 import { describe, before, after, test } from 'node:test';
@@ -68,6 +68,21 @@ describe('annotation shapes', { skip: browserSkip() }, () => {
     assert.ok(await h.evaluate(`!!${item}`), 'the box\'s menu has Circle');
     await h.evaluate(`${item}.click()`);
     await h.until(`${h.module('editor-state.js')}.then((m) => !m.editor.circuit.labels.get(${JSON.stringify(circle.id)}).shape)`);
+    await h.key('z', { ctrlKey: true });
+    await h.until(`${h.module('editor-state.js')}.then((m) => m.editor.circuit.labels.get(${JSON.stringify(circle.id)}).shape === 'circle')`);
+  });
+  test('z on a circle offers Box; the pick draws it as a box, one undo step', async () => {
+    const [circle] = await boxes();
+    await h.key('Escape');
+    await h.evaluate(`${h.module('main.js')}.then((m) => { m.setSelection([]); m.setLabelSelection([]); m.render(); })`);
+    const edge = await at(400, 520);
+    await h.mouse('mouseMoved', edge.x, edge.y, { button: 'none', buttons: 0 });
+    await h.evaluate(`document.getElementById('canvas').focus()`);
+    await h.key('z');
+    await h.until(`!!document.querySelector('.quick-add')`);
+    assert.deepEqual(await h.evaluate(`[...document.querySelectorAll('.quick-add-item')].map((i) => i.textContent.trim())`), ['Box']);
+    await h.evaluate(`document.querySelector('.quick-add-input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`);
+    await h.until(`${h.module('editor-state.js')}.then((m) => m.editor.circuit.labels.get(${JSON.stringify(circle.id)}).shape === null)`);
     await h.key('z', { ctrlKey: true });
     await h.until(`${h.module('editor-state.js')}.then((m) => m.editor.circuit.labels.get(${JSON.stringify(circle.id)}).shape === 'circle')`);
   });
