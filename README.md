@@ -22,15 +22,16 @@
   <img src="docs/images/editor.webp" alt="A two-stage Miller OTA in the editor, with its loop-gain Bode plot below the schematic. On the right, the small-signal analysis window shows the impedances and the voltage gain as equations.">
 </p>
 
-Mosfeteer is a schematic editor for analog designers. It derives the
-equations of the circuit you draw and keeps them on the page with the
-plots and your notes. Figures are ready for a paper or a slide. Each
-design is one `.json` file.
+Mosfeteer is a schematic editor for analog circuits. You draw a circuit,
+it works out the small-signal equations, and you can put the results on
+the drawing next to the schematic. The drawings are made to go straight
+into a paper, a slide, or your design notes. A design is a single JSON
+file.
 
 ## Start
 
-Mosfeteer needs [Node.js](https://nodejs.org/) 18 or newer, and nothing
-else.
+You need [Node.js](https://nodejs.org/) 18 or newer. There is nothing
+else to install.
 
 ```sh
 git clone https://github.com/ojarvin/mosfeteer.git
@@ -38,60 +39,72 @@ cd mosfeteer
 node launch.mjs
 ```
 
-The editor opens in its own window. `?` lists the keys and the tutorials.
+The editor opens in its own window. Press `?` there for the list of keys
+and the tutorials.
 
-- **Windows:** double-click `Mosfeteer.cmd`.
-- **Linux or macOS:** `node launch.mjs --install` adds Mosfeteer to the
-  application menu.
-- **No Node.js:** open [`browser-only/index.html`](browser-only/index.html)
-  in a browser and pick a folder for your designs. Chrome and Edge save to
-  the folder; Firefox and Safari download a copy.
+On Windows you can double-click `Mosfeteer.cmd` instead. On Linux and
+macOS, `node launch.mjs --install` adds Mosfeteer to the application
+menu. Without Node.js, open
+[`browser-only/index.html`](browser-only/index.html) in Chrome or Edge
+and pick a folder for your designs. Firefox and Safari also work, but
+they save each design as a download.
 
-Designs go to `~/Documents/Schematics` unless you pick another folder.
+New designs go in `~/Documents/Schematics` unless you choose another
+folder.
 
 ## Draw
 
-- `i` inserts a part by name, `w` draws a wire.
-- A move reroutes only the wires that must change.
-- Transistors, passives, op-amps, switches, gates, and blocks share one
-  grid and one style.
-- `Shift+Z` opens the sizing table: the sizes and values of all parts.
+Most drawing is done from the keyboard. `i` opens a search for parts and
+`w` starts a wire. When you move a part, only the wires that have to
+change are rerouted. The rest stay as you drew them.
+
+Transistors, passive parts, op-amps, switches, logic gates, and
+block-diagram blocks all use the same grid and the same drawing style.
+You can set transistor sizes and part values on each part, or for all
+parts together in the sizing table (`Shift+Z`).
 
 ## Analyze
 
-Press `Shift+S`, pick an input and an output, and click **Derive**.
+The analysis window (`Shift+S`) has five modes. In each of them you pick
+an input and an output and click **Derive**.
 
-| Mode | Result |
+| Mode | What you get |
 | --- | --- |
-| **Circuit** | Gain, impedances, poles and zeros, loop gain, and noise of a transistor circuit, as readable equations |
-| **Signal flow** | Transfer functions, step response, root locus, and swing of a block diagram, and a coefficient optimizer |
-| **Switched-cap** | Exact z-domain response, and the kT/C noise of each switch |
-| **Logic** | Truth table, and a minimized sum of products for each output |
-| **Synthesis** | Minimized gates for a truth table you type |
+| Circuit | Gain, impedances, poles and zeros, loop gain, and noise of a transistor circuit, as equations close to what you write by hand |
+| Signal flow | Transfer functions, step response, root locus, and signal swing of a block diagram, with an optimizer for its coefficients |
+| Switched-cap | The exact z-domain response of a switched-capacitor circuit and the kT/C noise of each switch |
+| Logic | The truth table of a gate circuit and a minimized sum of products for each output |
+| Synthesis | Minimized gates for a truth table that you type in |
 
-Each symbol in an equation points to its part on the drawing. **Annotate**
-puts a plot, an equation table, or the small-signal model on the drawing.
-Plots can also show simulation or measurement data from CSV files.
+The symbols in the equations are linked to the parts they come from. When
+a result is worth keeping, **Annotate** puts it on the drawing as a plot,
+an equation table, or the small-signal model. A plot can also show data
+from a CSV file, for example a simulation or a lab measurement, on top of
+the analysis.
 
 ## Document
 
-- **Notes:** Markdown with math. `@M1` links to a part, `[[amp]]` to
-  another design.
-- **Timing and beats:** draw the clock, then step through its phases. Each
-  phase shows its switch states and dims the disconnected parts.
-- **Export:** SVG, PDF, or PNG, framed to the drawing. With an IEEE column
-  as the page guide, the text comes out at the right size.
-- **Reports:** a PDF from your notes, with numbered figures, equations,
-  tables, and citations. Notes of other designs can be sections.
-- **History:** each design keeps its saves, and you can go back to any of
-  them.
+Each design has its own notes, written in Markdown with math. In the
+notes, `@M1` refers to a part on the drawing and `[[amp]]` links to
+another design. You can turn the notes of one or more designs into a PDF
+report with numbered figures, equations, tables, and citations.
+
+For clocked circuits there is a timing diagram editor. After you draw the
+clock phases, you can go through them one at a time on the drawing. The
+switches open and close with the phase, and the parts that are cut off
+are dimmed.
+
+Drawings export to SVG, PDF, and PNG, cropped to what is drawn. If you set
+the page guide to an IEEE column, the text in the export has the right
+size for the paper. Each design also keeps a history of its saves, so you
+can go back to an earlier version.
 
 <p align="center">
   <img src="docs/images/beats.webp" alt="A switched-capacitor integrator in the dark theme, at its second phase. The open switches show as open, and the parts that they disconnect are dim. A noise table, a timing diagram, and a frequency response are next to the circuit. On the right, the timing diagram window shows each phase as a row of slots, and which phases must not overlap.">
 </p>
 
-[The sample report](docs/report-example.pdf) is the report example from
-Learn, made in Mosfeteer. Its authors and references are placeholders.
+The [sample report](docs/report-example.pdf) was made in Mosfeteer from
+the report example in Learn. Its authors and references are placeholders.
 
 <p align="center">
   <a href="docs/report-example.pdf"><img src="docs/images/report-example.webp" width="420" alt="The first page of the sample report, about a first-order delta-sigma modulator. The author is Claude, and the page shows that it is a sample document. It has numbered contents, an introduction with a list, and the start of the section on the loop."></a>
@@ -99,10 +112,11 @@ Learn, made in Mosfeteer. Its authors and references are placeholders.
 
 ## Organize
 
-The Atlas (`Shift+Backspace`) shows a folder of designs on one sheet.
-Search it by part, net, text, or `#tag`. Select a design to see which
-designs use it. A part can stand for another design, for example an
-op-amp symbol for its transistor circuit.
+The Atlas (`Shift+Backspace`) shows all the designs in a folder on one
+sheet. You can search it for a part, a net, some text, or a `#tag`. When
+you select a design, lines show which other designs use it. A part can
+stand for another design, for example an op-amp symbol for its
+transistor-level circuit.
 
 <p align="center">
   <img src="docs/images/atlas.webp" alt="The Atlas in the dark theme. It shows a folder of 44 designs on one sheet. A folded-cascode OTA is selected. Lines go from it to the designs that use it.">
@@ -117,8 +131,9 @@ npm run test:browser   # the editor, driven in headless Chromium
 npm run cli -- amp "add nmos M1 --at 120 120"   # script a design
 ```
 
-The editor, the CLI, and the HTTP API use the same command language. The
-[`docs/`](docs/) folder describes the model, the editor, and each analysis.
+The editor, the CLI, and the HTTP API all use the same command language.
+The [`docs/`](docs/) folder describes the model, the editor, and each
+analysis in detail.
 
 ## License
 
