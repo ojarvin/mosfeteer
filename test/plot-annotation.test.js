@@ -306,7 +306,7 @@ test('a spectrum plot annotated before the spectrum had an entry keeps its SNDR 
   const samples = [...svgString(circuit).matchAll(/<line class="plot-legend-sample"[^>]*>/g)];
   assert.equal(samples.length, 2);
   // Its added trace is still the entry after the curve's.
-  runCommand(circuit, `annotation plottrace ${box.id} 1 --label Simulated`);
+  runCommand(circuit, `annotation plottrace ${box.id} 3 --label Simulated`);
   assert.deepEqual(circuit.plotLegend(box).map((l) => l.text), ['$NTF$', 'Simulated', '$\\text{SNDR 80 dB}$']);
 });
 

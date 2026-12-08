@@ -8,7 +8,7 @@ import { describe, before, after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Circuit } from '../../src/core/model.js';
 import { runCommand } from '../../src/core/commands.js';
-import { dataPlotFromText, placeDataPlot } from '../../src/core/data-plot.js';
+import { appendPlotTraces, dataPlotFromText, placeDataPlot, writePlot } from '../../src/core/data-plot.js';
 import { listFigures } from '../../src/core/figures.js';
 import { start, browserSkip } from './harness.js';
 
@@ -20,9 +20,23 @@ function parts() {
   return circuit.toJSON();
 }
 
+/** A step plot of two traces its analysis drew, and one added from a file. */
+function stepPlot() {
+  const circuit = new Circuit();
+  runCommand(circuit, 'add resistor R1 --at 0 0');
+  const points = (k) => [{ t: 0, y: 0 }, { t: 0.5, y: k / 2 }, { t: 1, y: k }];
+  const plot = { kind: 'step', unit: 't', range: { low: 0, high: 1 }, traces: [
+    { label: 'y_{1}', color: '#3b74e0', points: points(1) },
+    { label: 'y_{2}', color: '#df4d59', points: points(2) },
+  ] };
+  const { box } = writePlot(circuit, null, plot, plot.traces.map(({ label, color }) => ({ label, color })));
+  appendPlotTraces(circuit, box, [{ label: 'measured', points: [[0, 0], [1, 0.9]] }], { file: 'scope.csv' });
+  return circuit.toJSON();
+}
+
 describe('data plot', { skip: browserSkip() }, () => {
   let h;
-  before(async () => { h = await start({ docs: { data: parts() } }); });
+  before(async () => { h = await start({ docs: { data: parts(), step: stepPlot() } }); });
   after(async () => { const errors = h.exceptions(); await h.stop(); assert.deepEqual(errors, []); });
 
   const editor = (expression) => h.evaluate(`${h.module('editor-state.js')}.then((m) => { const editor = m.editor; return ${expression}; })`);
@@ -451,5 +465,35 @@ describe('data plot', { skip: browserSkip() }, () => {
     assert.deepEqual(second, { file: 'tt.csv, ff.csv', traces: ['v(out)', 'v(in)', 'v(out)', 'v(in)'] });
     assert.equal(await h.evaluate(boxes), count + 2);
   });
-});
 
+  test('Plot settings… names, colors, and hides the traces an analysis draws in the rows the file\'s traces have, as one undo step', async () => {
+    await h.open('step');
+    await editor(`import('./data-plot-ui.js').then((ui) => ui.openPlotSettings([...editor.circuit.labels.values()].find((l) => l.plot)))`);
+    await h.until(`document.querySelectorAll('.data-plot-dialog .data-plot-trace-row').length === 3`);
+    // The same columns: the name field of each row starts at the same x.
+    const lefts = await h.evaluate(`[...document.querySelectorAll('.data-plot-dialog .data-plot-trace-row input[type=text]')].map((i) => Math.round(i.getBoundingClientRect().left))`);
+    assert.equal(new Set(lefts).size, 1, `${lefts}`);
+    assert.deepEqual(await h.evaluate(`[...document.querySelectorAll('.data-plot-dialog .data-plot-trace-row input[type=text]')].map((i) => i.value)`), ['$y_{1}$', '$y_{2}$', 'measured']);
+    await h.evaluate(`(() => {
+      const rows = document.querySelectorAll('.data-plot-dialog .data-plot-trace-row');
+      const name = rows[0].querySelector('input[type=text]');
+      name.value = 'Out $v_o$';
+      name.dispatchEvent(new Event('input'));
+      rows[1].querySelector('.data-plot-trace-shown').click();
+      rows[1].querySelector('.swatch').click();
+    })()`);
+    await h.until(`!!document.querySelector('.data-plot-swatches')`);
+    await h.evaluate(`document.querySelector('.data-plot-swatches .swatch[data-value="purple"]').click()`);
+    await h.evaluate(`${button('.data-plot-dialog', 'Apply')}.click()`);
+    await h.until(`!document.querySelector('.data-plot-dialog')`);
+    const after = await plot();
+    const purple = await h.evaluate(`import('/src/core/style.js').then((m) => m.COLOR_PALETTE.purple)`);
+    assert.deepEqual(after.plot.traces.map((t) => [t.name, t.hidden, t.keepColor]), [['Out $v_o$', undefined, undefined], [undefined, true, true]]);
+    assert.equal(after.plot.traces[1].color, purple);
+    assert.deepEqual(after.legend, ['Out $v_o$', 'measured']);
+    await h.key('z', { ctrlKey: true });
+    const undone = await plot();
+    assert.deepEqual(undone.plot.traces.map((t) => [t.name, t.hidden]), [[undefined, undefined], [undefined, undefined]]);
+    assert.deepEqual(undone.legend, ['$y_{1}$', '$y_{2}$', 'measured']);
+  });
+});

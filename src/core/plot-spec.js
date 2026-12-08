@@ -19,6 +19,7 @@ import { locusNotes, swingLimit, swingLimitText } from './bode-figure.js';
 import { firstInRow, gridSize, hasPanes, highestInColumn, lowestInColumn, paneLayout, paneOfTrace } from './plot-panes.js';
 import { fromU, specView } from './plot-scale.js';
 import { PLOT_FLOOR_DB } from './analysis/frequency.js';
+import { textWithMathTex } from './tex-markup.js';
 
 /** 10^x, exact at whole powers (V8 before 12 gives 10 ** -4 as 0.00009999999999999999). */
 const pow10 = (x) => (Number.isInteger(x) ? Number(`1e${x}`) : 10 ** x);
@@ -37,6 +38,10 @@ export function axisName(tex) {
 
 /** A response trace's color: a phase's its trace's. */
 const colorOf = (plot, trace) => (trace.phaseOf !== undefined ? plot.traces[trace.phaseOf]?.color || trace.color : trace.color);
+
+/** The name a trace's curve goes by, as TeX: the name its settings gave it
+ *  (`name`, text with $...$ math), else the analysis's own. */
+export const traceName = (trace) => (trace.name ? textWithMathTex(trace.name) : trace.label);
 
 /** A response's y axis: its magnitude's, or with `phase` its phase's. */
 function responseY(plot, phase) {
@@ -71,7 +76,7 @@ export function responseSpec(plot) {
       ...(trace.asymptote?.length ? [{ trace: index, color: colorOf(plot, trace), role: 'asymptote', points: trace.asymptote.map((p) => [p.f, p.db]), ...(trace.phaseOf !== undefined ? { phase: true } : {}) }] : []),
       {
         trace: index,
-        label: trace.label,
+        label: traceName(trace),
         color: colorOf(plot, trace),
         ...(trace.phaseOf !== undefined ? { phase: true } : {}),
         role: trace.background ? 'background' : trace.start ? 'start' : 'curve',
@@ -93,9 +98,9 @@ export function stepSpec(plot) {
     title: 'Step responses',
     x: { scale: 'linear', label: plot.unit === 'n' ? 'n (t/T_{s})' : 't', title: plot.unit === 'n' ? 'Sample n (t/T_{s})' : 'Time (s)', range: [plot.range.low, plot.range.high] },
     y: { scale: 'linear', label: 'step response', title: plot.kind === 'wave' ? 'Value (arb. units)' : 'Step response (arb. units)', include: [0] },
-    series: plot.traces.map((trace, index) => ({
+    series: plot.traces.map((trace, index) => ({ trace, index })).filter(({ trace }) => !trace.hidden).map(({ trace, index }) => ({
       trace: index,
-      label: trace.label,
+      label: traceName(trace),
       color: trace.color,
       role: 'curve',
       ...(trace.stairs ? { stairs: true } : {}),
@@ -143,9 +148,9 @@ export function swingSpec(plot) {
     x: { scale: 'linear', label: 'input (dBFS)', title: 'Input amplitude (dBFS)', range: [plot.range.low, plot.range.high], step: 10 },
     y: { scale: 'linear', label: 'peak (dBFS)', title: 'Peak swing (dBFS)', step: 10, include: [-10, 10], ceiling: 40, floor: -200 },
     // A run that blew up (no value) runs off the top.
-    series: plot.traces.map((trace, index) => ({
+    series: plot.traces.map((trace, index) => ({ trace, index })).filter(({ trace }) => !trace.hidden).map(({ trace, index }) => ({
       trace: index,
-      label: trace.label,
+      label: traceName(trace),
       color: trace.color,
       role: 'curve',
       points: trace.points.map((p) => [p.a, Number.isFinite(p.db) ? p.db : Infinity]),
@@ -170,7 +175,7 @@ export function locusSpec(plot) {
     y: { scale: 'linear', label: z ? 'Im z' : 'Im s', title: z ? 'Imaginary part (Im z)' : 'Imaginary part (Im s)', include: z ? [-1.1, 1.1] : [], symmetric: true },
     series: [
       ...(z ? [{ role: 'band', points: Array.from({ length: 97 }, (_, i) => [Math.cos((i * Math.PI) / 48), Math.sin((i * Math.PI) / 48)]), parametric: true }] : []),
-      { trace: 0, label: plot.label, color: plot.color, role: 'curve', dots: shown.map((p) => p.t), points: shown.map((p) => [p.re, p.im]) },
+      { trace: 0, label: traceName(plot), color: plot.color, role: 'curve', dots: shown.map((p) => p.t), points: shown.map((p) => [p.re, p.im]) },
     ],
     vlines: z ? [] : [{ x: 0, role: 'band' }],
     hlines: [{ y: 0, role: 'zero' }],

@@ -26435,7 +26435,7 @@ __exports.evaluate = evaluate;
 __exports.commandHelp = commandHelp;
 __exports.runCommand = runCommand;
 let plotCsv, plotSeries; __bind(() => { ({ plotCsv, plotSeries } = __require("src/core/plot-export.js")); });
-let appendPlotTraces, dataPlotFromText, fileUnits, inPlotUnits, takesFileTraces, movePlotTrace, placeDataPlot, removePlotTrace, setDataPlotAxis, setPlotTrace, setDataPlotView, placePlotTrace, setPlotShare, swapPlotPanes, writeAnalysisPlot, expressionPlot, expressionTrace; __bind(() => { ({ appendPlotTraces, dataPlotFromText, fileUnits, inPlotUnits, takesFileTraces, movePlotTrace, placeDataPlot, removePlotTrace, setDataPlotAxis, setPlotTrace, setDataPlotView, placePlotTrace, setPlotShare, swapPlotPanes, writeAnalysisPlot, expressionPlot, expressionTrace } = __require("src/core/data-plot.js")); });
+let appendPlotTraces, plotTraceList, dataPlotFromText, fileUnits, inPlotUnits, takesFileTraces, movePlotTrace, placeDataPlot, removePlotTrace, setDataPlotAxis, setPlotTrace, setDataPlotView, placePlotTrace, setPlotShare, swapPlotPanes, writeAnalysisPlot, expressionPlot, expressionTrace; __bind(() => { ({ appendPlotTraces, plotTraceList, dataPlotFromText, fileUnits, inPlotUnits, takesFileTraces, movePlotTrace, placeDataPlot, removePlotTrace, setDataPlotAxis, setPlotTrace, setDataPlotView, placePlotTrace, setPlotShare, swapPlotPanes, writeAnalysisPlot, expressionPlot, expressionTrace } = __require("src/core/data-plot.js")); });
 let TRACE_COLORS, analyzeSignalFlow, complexText, transferTex; __bind(() => { ({ TRACE_COLORS, analyzeSignalFlow, complexText, transferTex } = __require("src/core/analysis/signal-flow.js")); });
 let analyzeLogic; __bind(() => { ({ analyzeLogic } = __require("src/core/analysis/logic.js")); });
 let analyzeSwitchedCap; __bind(() => { ({ analyzeSwitchedCap } = __require("src/core/analysis/switched-cap.js")); });
@@ -26587,6 +26587,8 @@ const FLAG_ARITY = {
   align: 1,
   'right-edge': 1,
   mirrorX: 0,
+  hide: 0,
+  show: 0,
   mirrorY: 0,
   json: 0,
   explain: 0,
@@ -27135,7 +27137,7 @@ function commandHelp() {
     '  annotation plotswap PLOT A B   - Swap panes A and B (from 1, in reading order). Each pane keeps its traces, axes, and zoom.',
     '  annotation plotshare PLOT x|y|xy|none - Share the x axis, the y axis, both, or neither between the panes of a plot.',
     '                                   A shared axis has one scale, with numbers only on the outside.',
-    '  annotation plottrace PLOT N rm|[--label TEXT] [--color COLOR] [--draw line|stairs|stems] [--position M] - Change trace N (from 1)',
+    '  annotation plottrace PLOT N rm|[--label TEXT] [--color COLOR] [--hide|--show] [--draw line|stairs|stems] [--position M] - Change trace N (from 1: the analysis\'s traces, then those from files)',
     '                                   of a data plot, or a trace that was added to an analysis plot. rm removes it. --label renames it.',
     '                                   --color sets a palette color (red, blue, ...). --draw sets lines, stairs, or stems.',
     '                                   --position moves it to position M. A later trace is drawn on top.',
@@ -28765,21 +28767,25 @@ function annotationCommand(circuit, pos, result, flags = {}, io) {
   }
   if (op === 'plottrace') {
     const box = circuit.labels.get(pos[1]);
-    const usage = 'usage: annotation plottrace PLOT N rm|[--label TEXT] [--color COLOR] [--draw line|stairs|stems] [--position M]';
-    if (!box || !/^\d+$/.test(pos[2] || '')) throw new Error(usage);
+    const usage = 'usage: annotation plottrace PLOT N rm|[--label TEXT] [--color COLOR] [--hide|--show] [--draw line|stairs|stems] [--position M]';
+    if (!box?.plot || !/^\d+$/.test(pos[2] || '')) throw new Error(usage);
+    const id = Number(pos[2]) - 1;
     if (pos[3] === 'rm' && pos.length === 4) {
-      removePlotTrace(circuit, box, Number(pos[2]) - 1);
+      removePlotTrace(circuit, box, id);
       return result(`${box.id}: took off trace ${pos[2]}`, box.toJSON(), true);
     }
-    if (pos.length !== 3 || (!flags.label && !flags.color && !flags.position && !flags.draw)) throw new Error(usage);
+    if (pos.length !== 3 || (!flags.label && !flags.color && !flags.position && !flags.draw && !flags.hide && !flags.show) || (flags.hide && flags.show)) throw new Error(usage);
     if (flags.position && !/^\d+$/.test(flags.position[0])) throw new Error(usage);
     let changed = false;
-    if (flags.label || flags.color || flags.draw) changed = setPlotTrace(circuit, box, Number(pos[2]) - 1, { label: flags.label?.[0], color: flags.color?.[0], draw: flags.draw?.[0] });
+    if (flags.label || flags.color || flags.draw || flags.hide || flags.show) {
+      changed = setPlotTrace(circuit, box, id, { label: flags.label?.[0], color: flags.color?.[0], draw: flags.draw?.[0], ...(flags.hide || flags.show ? { hidden: !!flags.hide } : {}) });
+    }
     if (flags.position) {
-      changed = movePlotTrace(circuit, box, Number(pos[2]) - 1, Number(flags.position[0]) - 1) || changed;
+      changed = movePlotTrace(circuit, box, id, Number(flags.position[0]) - 1) || changed;
       return result(`${box.id}: trace ${pos[2]} moved to ${flags.position[0]}`, box.toJSON(), changed);
     }
-    return result(`${box.id}: trace ${pos[2]} "${box.plot.traces[Number(pos[2]) - 1].label}" ${box.plot.traces[Number(pos[2]) - 1].color}`, box.toJSON(), changed);
+    const trace = plotTraceList(box.plot)[id];
+    return result(`${box.id}: trace ${pos[2]} "${trace.name || trace.label}" ${trace.color}${trace.hidden ? ' (hidden)' : ''}`, box.toJSON(), changed);
   }
   if (op === 'shape') {
     const box = circuit.labels.get(pos[1]);
@@ -31440,6 +31446,7 @@ __exports.columnIndex = columnIndex;
 __exports.leastEveryFor = leastEveryFor;
 __exports.dataPlotFromText = dataPlotFromText;
 __exports.placeDataPlot = placeDataPlot;
+__exports.legendEntry = legendEntry;
 __exports.writePlot = writePlot;
 __exports.legendHome = legendHome;
 __exports.plotLegendStack = plotLegendStack;
@@ -31450,13 +31457,12 @@ __exports.placePlotTrace = placePlotTrace;
 __exports.swapPlotPanes = swapPlotPanes;
 __exports.setPlotShare = setPlotShare;
 __exports.setPlotLayout = setPlotLayout;
+__exports.plotTraceList = plotTraceList;
 __exports.fileUnits = fileUnits;
 __exports.inPlotUnits = inPlotUnits;
 __exports.takesFileTraces = takesFileTraces;
 __exports.setPlotTrace = setPlotTrace;
 __exports.movePlotTrace = movePlotTrace;
-__exports.setPlotTracesShown = setPlotTracesShown;
-__exports.setPlotCurveColors = setPlotCurveColors;
 __exports.removePlotTrace = removePlotTrace;
 __exports.setPlotCursors = setPlotCursors;
 __exports.appendPlotTraces = appendPlotTraces;
@@ -31613,6 +31619,12 @@ function placeDataPlot(circuit, plot, { at = null, math = false } = {}) {
  * and style kept) or a new box under the drawing; inside a commit. Returns
  * `{ box, ids, left, top }` for the legend's column.
  */
+/** The legend entry of a trace an analysis draws: the name its settings
+ *  gave it (text, $...$ math in it), else the analysis's TeX. */
+function legendEntry(trace) {
+  return trace.name ? { text: trace.name, math: false } : { text: `$${trace.label}$`, math: true };
+}
+
 function writePlot(circuit, target, plot, shown, { identity = null } = {}) {
   let box = target;
   let left;
@@ -31640,13 +31652,19 @@ function writePlot(circuit, target, plot, shown, { identity = null } = {}) {
   const ids = [];
   const figure = identity && { ...identity, id: target?.figure?.id || newFigureId(circuit) };
   if (target) {
-    // A trace hidden in the plot's settings stays hidden through an update
-    // (a held one by its key, the others by name).
-    const before = target.plot?.traces || [];
+    // What the plot's settings changed on a trace stays through an update
+    // (a held one found by its key, the others by name): its name, its
+    // color, and hidden.
+    const before = target.plot?.kind === 'locus' ? [target.plot] : target.plot?.traces || [];
     // A name past its comma is its numbers then, which can have moved because.
     const base = (label) => String(label).split(',\\ ')[0];
-    const wasHidden = (trace) => before.some((old) => old.hidden && (old.hold ? old.hold === trace.hold : !trace.hold && base(old.label) === base(trace.label) && !!old.background === !!trace.background));
-    if (Array.isArray(plot.traces) && before.some((old) => old.hidden)) plot = { ...plot, traces: plot.traces.map((trace) => (wasHidden(trace) ? { ...trace, hidden: true } : trace)) };
+    const earlier = (trace) => before.find((old) => (old.hold ? old.hold === trace.hold : !trace.hold && base(old.label) === base(trace.label) && !!old.background === !!trace.background));
+    const keep = (trace) => {
+      const old = earlier(trace);
+      return old ? { ...trace, ...(old.name ? { name: old.name } : {}), ...(old.keepColor ? { color: old.color, keepColor: true } : {}), ...(old.hidden ? { hidden: true } : {}) } : trace;
+    };
+    if (plot.kind === 'locus') plot = keep(plot);
+    else if (Array.isArray(plot.traces)) plot = { ...plot, traces: plot.traces.map(keep) };
     // Traces added from files, the markers, and the panes stay through an
     // update (a plot drawn with panes of its own, a Bode plot's, keeps the
     // way it was split because).
@@ -31670,10 +31688,18 @@ function writePlot(circuit, target, plot, shown, { identity = null } = {}) {
   // The analysis's curves, then a simulated spectrum behind them, then the
   // traces added from files.
   // A hidden trace has no entry: `shown` names the front traces in order.
-  const front = (box.plot.traces || []).filter((trace) => !trace.background && trace.phaseOf === undefined);
+  const front = box.plot.kind === 'locus' ? [box.plot] : (box.plot.traces || []).filter((trace) => !trace.background && trace.phaseOf === undefined);
   const behind = (box.plot.traces || []).filter((trace) => trace.background && !trace.hidden);
-  shown.forEach((trace, i) => { if (!front[i]?.hidden) add(`$${trace.label}$`, { color: trace.color }); });
-  behind.forEach((trace) => add(`$${trace.label}$`, { color: trace.color }));
+  shown.forEach((trace, i) => {
+    const own = front[i];
+    if (own?.hidden) return;
+    const entry = legendEntry(own?.name ? own : trace);
+    add(entry.text, { color: own?.keepColor ? own.color : trace.color }, entry.math);
+  });
+  for (const trace of behind) {
+    const entry = legendEntry(trace);
+    add(entry.text, { color: trace.color }, entry.math);
+  }
   for (const trace of box.plot.extra || []) add(trace.label || ' ', { color: trace.color }, false);
   stackLabels(added, { x: left, y: top });
   restackRows(circuit, box);
@@ -31856,6 +31882,46 @@ function setPlotLayout(box, layout) {
   return true;
 }
 
+/**
+ * Where trace `id` of a plot is (its id as the markers and the panes count:
+ * a plot's own traces from 0, then those added from files). `{ analysis }`
+ * for a trace an analysis draws (its index), else `{ own, index }`: the
+ * editable traces (editableTraces) and its index among them.
+ */
+function traceSlot(box, circuit, id) {
+  const plot = box?.plot;
+  if (!plot) throw new Error(`"${box?.id}" is not a plot`);
+  const count = traceIdCount(plot);
+  if (!Number.isInteger(id) || id < 0 || id >= count) throw new Error(`no trace ${id + 1} (the plot has ${count})`);
+  if (plot.kind !== 'data' && id < ownTraceCount(plot)) return { analysis: id };
+  return { own: editableTraces(box, circuit), index: plot.kind === 'data' ? id : id - ownTraceCount(plot) };
+}
+
+/**
+ * Each trace of a plot in id order (traceSlot), in one form for each kind
+ * of plot: `{ id, analysis, label, name?, color, hidden, phase?,
+ * background?, draw?, expr?, points? }`. `analysis` marks a trace an
+ * analysis draws (a root locus's one curve too): it is named, colored, and
+ * hidden. The others came from a file or an expression (a data plot's
+ * traces all did): they are named, colored, drawn as line, stairs, or
+ * stems, moved, and removed.
+ */
+function plotTraceList(plot) {
+  const data = plot.kind === 'data';
+  const own = data ? [] : plot.kind === 'locus' ? [plot] : plot.traces || [];
+  const added = data ? plot.traces : plot.extra || [];
+  return [
+    ...own.map((trace, id) => ({
+      id, analysis: true, label: trace.label, ...(trace.name ? { name: trace.name } : {}), color: trace.color, hidden: !!trace.hidden,
+      ...(trace.phaseOf !== undefined ? { phase: true } : {}), ...(trace.background ? { background: true } : {}),
+    })),
+    ...added.map((trace, k) => ({
+      id: own.length + k, analysis: false, label: trace.label, color: trace.color, hidden: false,
+      ...(trace.draw ? { draw: trace.draw } : {}), ...(trace.expr ? { expr: trace.expr } : {}), points: trace.points,
+    })),
+  ];
+}
+
 /** Kinds of analysis plot a file's traces can be added to (`plot.extra`). */
 const EXTRA_KINDS = new Set([...FIGURE_PLOT_KINDS].filter((kind) => kind !== 'data'));
 
@@ -31912,15 +31978,29 @@ function putLast(circuit, labels) {
   }
 }
 
-/** Rename or recolor trace `index` (from 0) of a plot (a data plot's, or
- *  one added to an analysis plot), its legend entry with it; a color is one
- *  of the palette's (its name or value). `draw` (line, stairs, stems) sets
- *  how it is drawn; `expr` draws it again from an expression
- *  (expression-trace.js). Returns whether anything changed. */
-function setPlotTrace(circuit, box, index, { label, color, draw, expr } = {}) {
-  const own = editableTraces(box, circuit);
+/**
+ * Change trace `id` of any plot (traceSlot: its own traces from 0, then
+ * those added from files), its legend entry with it. One function for each
+ * kind of plot and trace:
+ *
+ * - `label` names it, `color` colors it (a palette color, its name or value).
+ * - A trace an analysis draws takes `hidden` too. Its name and color stay
+ *   through an update; an empty name, or its own, gives back the analysis's.
+ * - A trace from a file or an expression takes `draw` (line, stairs, stems)
+ *   and `expr` (drawn again from it, expression-trace.js); it is removed,
+ *   not hidden.
+ *
+ * Returns whether anything changed.
+ */
+function setPlotTrace(circuit, box, id, { label, color, draw, expr, hidden } = {}) {
+  const slot = traceSlot(box, circuit, id);
+  if (slot.analysis !== undefined) {
+    if (draw !== undefined || expr !== undefined) throw new Error('the analysis draws this trace: change its name, its color, or hide it');
+    return setAnalysisTrace(circuit, box, slot.analysis, { label, color, hidden });
+  }
+  if (hidden !== undefined) throw new Error('a trace from a file or an expression is removed, not hidden');
+  const { own, index } = slot;
   const trace = own.traces[index];
-  if (!trace) throw new Error(`no trace ${index + 1} (the plot has ${own.traces.length})`);
   const token = color === undefined ? null : colorToken(color);
   if (color !== undefined && !token) throw new Error(`a color is one of ${Object.keys(COLOR_PALETTE).join(', ')}`);
   if (draw !== undefined && !TRACE_DRAWS.includes(draw)) throw new Error(`a trace is drawn as ${TRACE_DRAWS.join(', ')}`);
@@ -31945,12 +32025,17 @@ function setPlotTrace(circuit, box, index, { label, color, draw, expr } = {}) {
   return true;
 }
 
-/** Move trace `from` (from 0) of a plot to position `to`: a later trace
- *  draws over an earlier one. Its legend entry moves with it, those
- *  entries stacked again in the new order from where they start. Returns
- *  whether it moved. */
-function movePlotTrace(circuit, box, from, to) {
-  const own = editableTraces(box, circuit);
+/** Move trace `fromId` (traceSlot) of a plot to the place of trace
+ *  `toId`: a later trace draws over an earlier one. Its legend entry moves
+ *  with it, those entries stacked again in the new order from where they
+ *  start. The traces an analysis draws keep their places. Returns whether
+ *  it moved. */
+function movePlotTrace(circuit, box, fromId, toId) {
+  const slot = traceSlot(box, circuit, fromId);
+  const first = fromId - (slot.index ?? 0);
+  if (slot.analysis !== undefined || toId < first) throw new Error('the traces an analysis draws keep their places');
+  const { own } = slot;
+  const [from, to] = [slot.index, toId - first];
   const count = own.traces.length;
   for (const [n, i] of [['trace', from], ['position', to]]) if (!Number.isInteger(i) || i < 0 || i >= count) throw new Error(`no ${n} ${i + 1} (the plot has ${count})`);
   if (from === to) return false;
@@ -31970,57 +32055,68 @@ function movePlotTrace(circuit, box, from, to) {
 }
 
 /**
- * Show or hide a response plot's own traces (its curves and spectra),
- * `shown[i]` for trace i: a hidden one stays in the plot's data, drawn
- * again after shown, but is not drawn and has no legend entry. The entries
- * are written again in the legend's order where its column starts, the
- * traces added from files and the notes stacked after them. Returns
+ * Change trace `index` of the traces an analysis draws on `box` (a root
+ * locus's one curve is index 0): its name (`label`; empty, or its own as
+ * the legend shows it, gives back the analysis's), its color (kept through
+ * an update), and `hidden` (kept in its data, neither drawn nor in the
+ * legend). A Bode plot's phase follows its magnitude trace. The analysis's
+ * legend entries are written again where the column starts. Returns
  * whether anything changed.
  */
-function setPlotTracesShown(circuit, box, shown) {
-  const plot = box?.plot;
-  if (plot?.kind !== 'response') throw new Error(`"${box?.id}" is not a response plot`);
-  const next = plot.traces.map((trace, i) => {
-    const { hidden: _hidden, ...rest } = trace;
-    return shown[i] === false ? { ...rest, hidden: true } : shown[i] === true ? rest : trace;
-  });
-  if (next.every((trace, i) => !!trace.hidden === !!plot.traces[i].hidden)) return false;
+function setAnalysisTrace(circuit, box, index, { label, color, hidden }) {
+  const plot = box.plot;
+  const locus = plot.kind === 'locus';
+  const trace = locus ? plot : plot.traces[index];
+  if (!locus && trace.phaseOf !== undefined) throw new Error('a phase trace follows its magnitude trace');
+  if (locus && hidden) throw new Error('a root locus has one curve: it is not hidden');
+  const { name: _name, keepColor: _keep, hidden: _hidden, ...rest } = trace;
+  const text = label === undefined ? trace.name || '' : String(label).trim().slice(0, 400);
+  const name = text && text !== `$${trace.label}$` ? text : '';
+  let next = { ...rest, ...(name ? { name } : {}) };
+  const token = color === undefined || color === trace.color ? null : colorToken(color);
+  if (color !== undefined && color !== trace.color && !token) throw new Error(`a color is one of ${Object.keys(COLOR_PALETTE).join(', ')}`);
+  next = token ? { ...next, color: COLOR_PALETTE[token], keepColor: true } : { ...next, ...(trace.keepColor ? { keepColor: true } : {}) };
+  if (hidden === undefined ? trace.hidden : hidden) next = { ...next, hidden: true };
+  const edits = (t) => [t.name || '', t.color, !!t.keepColor, !!t.hidden].join('\n');
+  if (edits(next) === edits(trace)) return false;
+  const entries = analysisEntries(circuit, box);
+  box.plot = normalizePlot(locus ? next : { ...plot, traces: plot.traces.map((t, i) => (i === index ? next : t)) });
+  writeAnalysisEntries(circuit, box, entries);
+  return true;
+}
+
+/** The legend entries of the traces an analysis draws on `box`: the first ones. */
+function analysisEntries(circuit, box) {
+  const base = ownTraceCount(box.plot);
+  const count = circuit.plotLegendCurves(box).filter((curve) => curve.trace < base).length;
+  return circuit.plotLegend(box).slice(0, count);
+}
+
+/** Write the analysis's legend entries (`entries` those there were) again
+ *  in the legend's order where its column starts: the curves, then the
+ *  spectra behind them, then the traces added from files and the notes. */
+function writeAnalysisEntries(circuit, box, entries) {
   const legend = circuit.plotLegend(box);
-  const own = circuit.plotLegendCurves(box).filter((curve) => curve.trace < plot.traces.length);
-  const entries = legend.slice(0, own.length);
-  const rest = legend.slice(own.length);
+  const rest = legend.filter((label) => !entries.includes(label));
   const at = labelsCorner(legend) || legendHome(box);
   for (const label of entries) circuit.removeLabel(label.id);
-  box.plot = normalizePlot({ ...plot, traces: next });
-  // In the legend's order: the curves, then the spectra behind them.
-  const order = plotLegendCurves(box.plot).filter((curve) => curve.trace < next.length).map((curve) => next[curve.trace]);
-  const written = order.map((trace) => circuit.addLabel({ text: `$${trace.label}$`, math: true, parent: box.id, role: PLOT_LEGEND_ROLE, align: 'left', x: 0, y: 0, style: { color: trace.color } }));
+  const base = ownTraceCount(box.plot);
+  const written = plotLegendCurves(box.plot).filter((curve) => curve.trace < base).map((curve) => {
+    const trace = box.plot.kind === 'locus' ? box.plot : box.plot.traces[curve.trace];
+    const entry = legendEntry(trace);
+    return circuit.addLabel({ text: entry.text, math: entry.math, parent: box.id, role: PLOT_LEGEND_ROLE, align: 'left', x: 0, y: 0, style: { color: trace.color } });
+  });
   putLast(circuit, rest);
   stackLabels([...written, ...rest], at);
   restackRows(circuit, box);
-  return true;
 }
 
-/** Recolor a response plot's own traces, `colors[i]` for trace i (a
- *  palette value), and their legend entries. Returns whether anything
- *  changed. */
-function setPlotCurveColors(circuit, box, colors) {
-  const plot = box?.plot;
-  if (plot?.kind !== 'response') throw new Error(`"${box?.id}" is not a response plot`);
-  const next = plot.traces.map((trace, i) => (colors[i] && colors[i] !== trace.color ? { ...trace, color: colors[i] } : trace));
-  if (next.every((trace, i) => trace === plot.traces[i])) return false;
-  box.plot = normalizePlot({ ...plot, traces: next });
-  const legend = circuit.plotLegend(box);
-  circuit.plotLegendCurves(box).forEach((curve, n) => {
-    if (curve.trace < next.length && legend[n]) legend[n].style = { ...legend[n].style, color: next[curve.trace].color };
-  });
-  return true;
-}
-
-/** Take trace `index` (from 0) off a plot, and its legend entry. A data
+/** Take trace `id` (traceSlot) off a plot, and its legend entry. A data
  *  plot keeps one. */
-function removePlotTrace(circuit, box, index) {
-  const own = editableTraces(box, circuit);
+function removePlotTrace(circuit, box, id) {
+  const slot = traceSlot(box, circuit, id);
+  if (slot.analysis !== undefined) throw new Error('the analysis draws this trace: hide it instead');
+  const { own, index } = slot;
   if (!Number.isInteger(index) || index < 0 || index >= own.traces.length) throw new Error(`no trace ${index + 1} (the plot has ${own.traces.length})`);
   if (own.traces.length <= own.min) throw new Error('a plot keeps one trace at least');
   const entry = ownEntries(circuit, box, own)[index];
@@ -36417,8 +36513,7 @@ function normalizeResponsePlot(plot) {
     ...(trace?.background ? { background: true } : {}),
     // A held curve or spectrum, by its key: an update finds it again.
     ...(typeof trace?.hold === 'string' && trace.hold ? { hold: trace.hold.slice(0, 40) } : {}),
-    // Hidden (its settings): kept, but neither drawn nor in the legend.
-    ...(trace?.hidden ? { hidden: true } : {}),
+    ...traceEdits(trace),
     points: (Array.isArray(trace?.points) ? trace.points : [])
       .filter((p) => finite(p?.f) && p.f > 0 && finite(p?.db))
       .map((p) => ({ f: round(p.f, 6), db: round(p.db) })),
@@ -36433,6 +36528,21 @@ function normalizeResponsePlot(plot) {
   if (!traces.length || traces.every((t) => t.phaseOf !== undefined)) return null;
   const band = (Array.isArray(plot.band) ? plot.band : []).filter((f) => finite(f) && f > 0).slice(0, 2).map((f) => round(f, 6));
   return panedPlot({ kind: 'response', axis: plot.axis === 'normalized' || plot.axis === 'hz' ? plot.axis : 'relative', range: { low, high }, traces, ...(band.length ? { band } : {}), ...(plot.quantity === 'phase' ? { quantity: 'phase' } : {}), ...(plot.units === 'dBFS' ? { units: 'dBFS' } : {}), ...markersOf(plot), ...(plot.role === 'loop' ? { role: 'loop' } : {}), ...(plot.symbol === 'T' ? { symbol: 'T' } : {}), ...sourceOf(plot), ...viewOf(plot, { positiveX: true }), ...extraOf(plot, { positiveX: true }), ...cursorsOf(plot) }, plot, { positiveX: true });
+}
+
+/**
+ * What the plot settings changed on a trace an analysis draws, kept through
+ * an update (data-plot.js writePlot): the name the legend shows instead of
+ * the analysis's (`name`, plain text, $...$ math in it), a color chosen
+ * (`keepColor`), and `hidden` (kept, but neither drawn nor in the legend).
+ */
+function traceEdits(trace) {
+  const name = typeof trace?.name === 'string' ? trace.name.trim().slice(0, 400) : '';
+  return {
+    ...(name ? { name } : {}),
+    ...(trace?.keepColor ? { keepColor: true } : {}),
+    ...(trace?.hidden ? { hidden: true } : {}),
+  };
 }
 
 /** What a plot was drawn from, so it can be drawn again at new numbers:
@@ -36500,6 +36610,8 @@ function normalizeLocusPlot(plot) {
     parameter: text(plot.parameter, 60) || 'k',
     label: text(plot.label, 400),
     color: /^#[0-9a-f]{6}$/i.test(plot.color || '') ? plot.color : '#3b74e0',
+    // Its one curve's edits (traceEdits): a locus is never hidden.
+    ...(({ hidden: _hidden, ...edits }) => edits)(traceEdits(plot)),
     from: finite(plot.from) ? plot.from : 1,
     to: finite(plot.to) ? plot.to : 1,
     points,
@@ -36521,6 +36633,7 @@ function normalizeStepPlot(plot) {
     label: typeof trace?.label === 'string' ? trace.label.slice(0, 400) : '',
     color: /^#[0-9a-f]{6}$/i.test(trace?.color || '') ? trace.color : '#3b74e0',
     ...(trace?.stairs ? { stairs: true } : {}),
+    ...traceEdits(trace),
     points: (Array.isArray(trace?.points) ? trace.points : []).filter((p) => finite(p?.t) && finite(p?.y)).slice(0, 4000).map((p) => ({ t: round(p.t, 6), y: round(p.y, 6) })),
   })).filter((trace) => trace.points.length > 1);
   if (!traces.length) return null;
@@ -36650,6 +36763,7 @@ function normalizeSwingPlot(plot) {
       .map((p) => ({ a: round(p.a), db: p.db === null ? null : round(p.db) })),
     ...(trace?.stepped ? { stepped: true } : {}),
     ...(trace?.tone ? { tone: true } : {}),
+    ...traceEdits(trace),
   })).filter((trace) => trace.points.length > 1);
   if (!traces.length) return null;
   return panedPlot({ kind: 'swing', range: { low, high }, traces, ...viewOf(plot), ...extraOf(plot), ...cursorsOf(plot) }, plot);
@@ -39932,15 +40046,28 @@ class Circuit {
     return removed;
   }
 
-  /** A trace a file gave a plot takes the name its legend entry is given. */
+  /** A plot's trace takes the name its legend entry is given: a file's
+   *  trace as its label, a trace an analysis draws as its `name`
+   *  (traceEdits; its own TeX again gives the analysis's back). */
   _syncPlotLegendText(entry) {
     const box = this.labels.get(entry.parent);
     const plot = box?.plot;
+    const curve = plot ? this.plotLegendCurves(box)[this.plotLegend(box).indexOf(entry)] : null;
+    if (!curve) return;
+    const base = plot.kind === 'data' ? 0 : plot.kind === 'locus' ? 1 : plot.traces?.length || 0;
+    if (curve.trace < base) {
+      const trace = plot.kind === 'locus' ? plot : plot.traces[curve.trace];
+      const text = String(entry.text).trim().slice(0, 400);
+      const { name: _name, ...rest } = trace;
+      const next = text && text !== `$${trace.label}$` ? { ...rest, name: text } : rest;
+      if ((trace.name || '') === (next.name || '')) return;
+      box.plot = plot.kind === 'locus' ? next : { ...plot, traces: plot.traces.map((t, i) => (i === curve.trace ? next : t)) };
+      return;
+    }
     // A data plot's traces, or those added to an analysis plot from files.
-    const key = plot?.kind === 'data' ? 'traces' : plot?.extra ? 'extra' : null;
-    if (!key) return;
-    const index = this.plotLegend(box).indexOf(entry) - (key === 'extra' ? this.plotLegendCurves(box).length - plot.extra.length : 0);
-    const trace = plot[key][index];
+    const key = plot.kind === 'data' ? 'traces' : 'extra';
+    const index = curve.trace - base;
+    const trace = plot[key]?.[index];
     if (!trace || trace.label === entry.text) return;
     box.plot = { ...plot, [key]: plot[key].map((t, i) => (i === index ? { ...t, label: entry.text.slice(0, 400) } : t)) };
   }
@@ -46795,6 +46922,7 @@ let locusNotes, swingLimit, swingLimitText; __bind(() => { ({ locusNotes, swingL
 let firstInRow, gridSize, hasPanes, highestInColumn, lowestInColumn, paneLayout, paneOfTrace; __bind(() => { ({ firstInRow, gridSize, hasPanes, highestInColumn, lowestInColumn, paneLayout, paneOfTrace } = __require("src/core/plot-panes.js")); });
 let fromU, specView; __bind(() => { ({ fromU, specView } = __require("src/core/plot-scale.js")); });
 let PLOT_FLOOR_DB; __bind(() => { ({ PLOT_FLOOR_DB } = __require("src/core/analysis/frequency.js")); });
+let textWithMathTex; __bind(() => { ({ textWithMathTex } = __require("src/core/tex-markup.js")); });
 /**
  * The plots the analysis windows show, as one kind of interactive plot
  * (web/plot-view.js) describes them: the data in its own units, the axes'
@@ -46811,6 +46939,7 @@ let PLOT_FLOOR_DB; __bind(() => { ({ PLOT_FLOOR_DB } = __require("src/core/analy
  * name a figure on the drawing sets under or beside it (bode-figure.js's
  * plotFigure), the quantity and its unit.
  */
+
 
 
 
@@ -46834,6 +46963,10 @@ function axisName(tex) {
 
 /** A response trace's color: a phase's its trace's. */
 const colorOf = (plot, trace) => (trace.phaseOf !== undefined ? plot.traces[trace.phaseOf]?.color || trace.color : trace.color);
+
+/** The name a trace's curve goes by, as TeX: the name its settings gave it
+ *  (`name`, text with $...$ math), else the analysis's own. */
+const traceName = (trace) => (trace.name ? textWithMathTex(trace.name) : trace.label);
 
 /** A response's y axis: its magnitude's, or with `phase` its phase's. */
 function responseY(plot, phase) {
@@ -46868,7 +47001,7 @@ function responseSpec(plot) {
       ...(trace.asymptote?.length ? [{ trace: index, color: colorOf(plot, trace), role: 'asymptote', points: trace.asymptote.map((p) => [p.f, p.db]), ...(trace.phaseOf !== undefined ? { phase: true } : {}) }] : []),
       {
         trace: index,
-        label: trace.label,
+        label: traceName(trace),
         color: colorOf(plot, trace),
         ...(trace.phaseOf !== undefined ? { phase: true } : {}),
         role: trace.background ? 'background' : trace.start ? 'start' : 'curve',
@@ -46890,9 +47023,9 @@ function stepSpec(plot) {
     title: 'Step responses',
     x: { scale: 'linear', label: plot.unit === 'n' ? 'n (t/T_{s})' : 't', title: plot.unit === 'n' ? 'Sample n (t/T_{s})' : 'Time (s)', range: [plot.range.low, plot.range.high] },
     y: { scale: 'linear', label: 'step response', title: plot.kind === 'wave' ? 'Value (arb. units)' : 'Step response (arb. units)', include: [0] },
-    series: plot.traces.map((trace, index) => ({
+    series: plot.traces.map((trace, index) => ({ trace, index })).filter(({ trace }) => !trace.hidden).map(({ trace, index }) => ({
       trace: index,
-      label: trace.label,
+      label: traceName(trace),
       color: trace.color,
       role: 'curve',
       ...(trace.stairs ? { stairs: true } : {}),
@@ -46940,9 +47073,9 @@ function swingSpec(plot) {
     x: { scale: 'linear', label: 'input (dBFS)', title: 'Input amplitude (dBFS)', range: [plot.range.low, plot.range.high], step: 10 },
     y: { scale: 'linear', label: 'peak (dBFS)', title: 'Peak swing (dBFS)', step: 10, include: [-10, 10], ceiling: 40, floor: -200 },
     // A run that blew up (no value) runs off the top.
-    series: plot.traces.map((trace, index) => ({
+    series: plot.traces.map((trace, index) => ({ trace, index })).filter(({ trace }) => !trace.hidden).map(({ trace, index }) => ({
       trace: index,
-      label: trace.label,
+      label: traceName(trace),
       color: trace.color,
       role: 'curve',
       points: trace.points.map((p) => [p.a, Number.isFinite(p.db) ? p.db : Infinity]),
@@ -46967,7 +47100,7 @@ function locusSpec(plot) {
     y: { scale: 'linear', label: z ? 'Im z' : 'Im s', title: z ? 'Imaginary part (Im z)' : 'Imaginary part (Im s)', include: z ? [-1.1, 1.1] : [], symmetric: true },
     series: [
       ...(z ? [{ role: 'band', points: Array.from({ length: 97 }, (_, i) => [Math.cos((i * Math.PI) / 48), Math.sin((i * Math.PI) / 48)]), parametric: true }] : []),
-      { trace: 0, label: plot.label, color: plot.color, role: 'curve', dots: shown.map((p) => p.t), points: shown.map((p) => [p.re, p.im]) },
+      { trace: 0, label: traceName(plot), color: plot.color, role: 'curve', dots: shown.map((p) => p.t), points: shown.map((p) => [p.re, p.im]) },
     ],
     vlines: z ? [] : [{ x: 0, role: 'band' }],
     hlines: [{ y: 0, role: 'zero' }],
@@ -47129,6 +47262,7 @@ function paneSpecs(plot) {
   };
 }
 
+__exports.traceName = traceName;
 __exports.ownTraceCount = ownTraceCount;
 };
 
@@ -55410,6 +55544,7 @@ __exports.stripMathDelimiters = stripMathDelimiters;
 __exports.texToLabelMarkup = texToLabelMarkup;
 __exports.plainTexText = plainTexText;
 __exports.plotTextMarkup = plotTextMarkup;
+__exports.textWithMathTex = textWithMathTex;
 __exports.labelMarkupTex = labelMarkupTex;
 /**
  * Short TeX as plot and label markup (`_{}`, `^{}`, letters and symbols as
@@ -55523,6 +55658,13 @@ function plotTextMarkup(text) {
   const source = String(text ?? '');
   if (!source.includes('$')) return source;
   return source.replace(/(?<!\\)\$\$?((?:[^$\\]|\\.)+?)\$\$?/g, (_, tex) => texToLabelMarkup(`$${tex}$`)).replace(/\\\$/g, '$');
+}
+
+/** A plain text with `$...$` math in it (a trace's name) as one TeX
+ *  string: the text in \text{...}, the math as written. */
+function textWithMathTex(text) {
+  const parts = String(text ?? '').split(/(?<!\\)\$/);
+  return parts.map((part, i) => (i % 2 ? part : part ? `\\text{${part.replace(/\\\$/g, '$').replace(/[\\{}%#&_^]/g, (ch) => `\\${ch}`)}}` : '')).join('');
 }
 
 /**
@@ -76851,8 +76993,7 @@ __exports.installDataPlotUi = installDataPlotUi;
 __exports.placeWaveformPlot = placeWaveformPlot;
 let el; __bind(() => { ({ element: el } = __require("src/web/dom.js")); });
 let MAX_DATA_TRACES, SUGGESTED_POINTS, columnX, readTable, suggestedEvery, tableTraces; __bind(() => { ({ MAX_DATA_TRACES, SUGGESTED_POINTS, columnX, readTable, suggestedEvery, tableTraces } = __require("src/core/csv-data.js")); });
-let DATA_TRACE_COLORS, appendPlotTraces, expressionPlot, expressionTrace, fileUnits, inPlotUnits, movePlotTrace, placeDataPlot, removePlotTrace, replaceDataPlotTraces, setDataPlotAxis, setPlotCurveColors, setPlotCursors, setPlotLayout, setPlotTrace, setPlotTracesShown, setDataPlotView, takesFileTraces, leastEveryFor; __bind(() => { ({ DATA_TRACE_COLORS, appendPlotTraces, expressionPlot, expressionTrace, fileUnits, inPlotUnits, movePlotTrace, placeDataPlot, removePlotTrace, replaceDataPlotTraces, setDataPlotAxis, setPlotCurveColors, setPlotCursors, setPlotLayout, setPlotTrace, setPlotTracesShown, setDataPlotView, takesFileTraces, leastEveryFor } = __require("src/core/data-plot.js")); });
-let texToMathML; __bind(() => { ({ texToMathML } = __require("src/core/render.js")); });
+let DATA_TRACE_COLORS, appendPlotTraces, expressionPlot, expressionTrace, fileUnits, inPlotUnits, movePlotTrace, placeDataPlot, plotTraceList, removePlotTrace, replaceDataPlotTraces, setDataPlotAxis, setPlotCursors, setPlotLayout, setPlotTrace, setDataPlotView, takesFileTraces, leastEveryFor; __bind(() => { ({ DATA_TRACE_COLORS, appendPlotTraces, expressionPlot, expressionTrace, fileUnits, inPlotUnits, movePlotTrace, placeDataPlot, plotTraceList, removePlotTrace, replaceDataPlotTraces, setDataPlotAxis, setPlotCursors, setPlotLayout, setPlotTrace, setDataPlotView, takesFileTraces, leastEveryFor } = __require("src/core/data-plot.js")); });
 let MAX_PLOT_EXTRA, MAX_PLOT_POINTS, normalizePlot; __bind(() => { ({ MAX_PLOT_EXTRA, MAX_PLOT_POINTS, normalizePlot } = __require("src/core/model.js")); });
 let COLOR_PALETTE; __bind(() => { ({ COLOR_PALETTE } = __require("src/core/style.js")); });
 let ownTraceCount, paneSpecs, plotSpec; __bind(() => { ({ ownTraceCount, paneSpecs, plotSpec } = __require("src/core/plot-spec.js")); });
@@ -76885,7 +77026,6 @@ let updatablePlot, updatePlot; __bind(() => { ({ updatablePlot, updatePlot } = _
  * dialog adds a file's traces to that plot (Add file…), the plot's own shown
  * with them, or replaces them (Replace file…).
  */
-
 
 
 
@@ -77077,12 +77217,15 @@ function plotEditor(draft, { onRemove = null, onAxis = () => {}, onMove = null, 
     show();
     refreshCursors();
   };
-  // A response plot's own curves as the draft shows or hides them.
-  const responseCurves = () => base?.kind === 'response' && draft.curves;
-  const withShown = (plot) => (responseCurves() ? { ...plot, traces: plot.traces.map(({ hidden: _hidden, ...trace }, i) => {
-    const curve = draft.curves.find((c) => c.id === i);
-    return { ...trace, color: curve?.color || trace.color, ...(curve?.on === false ? { hidden: true } : {}) };
-  }) } : plot);
+  // The analysis's own traces as the draft names, colors, shows, or hides them.
+  const edited = (trace, curve) => {
+    if (!curve) return trace;
+    const { name: _name, hidden: _hidden, ...rest } = trace;
+    const name = curveName(curve);
+    return { ...rest, color: curve.color, ...(name ? { name } : {}), ...(curve.on === false ? { hidden: true } : {}) };
+  };
+  const withShown = (plot) => (!draft.curves ? plot : plot.kind === 'locus' ? edited(plot, draft.curves[0])
+    : { ...plot, traces: plot.traces.map((trace, i) => edited(trace, draft.curves.find((c) => c.id === i))) });
   const marked = () => ({ cursors: draft.cursors });
   const raw = () => (base ? { ...withShown(base), extra: traces(), ...marked() } : { kind: 'data', x: draft.x, y: draft.y, traces: traces(), ...marked() });
   const bare = () => normalizePlot(withPaneLayout(raw(), layoutNow()));
@@ -77157,24 +77300,35 @@ function plotEditor(draft, { onRemove = null, onAxis = () => {}, onMove = null, 
       (control && !control.disabled ? control : row).focus();
     };
   };
-  const curveList = draft.curves ? el('div', { class: 'data-plot-traces data-plot-curves', role: 'group', 'aria-label': 'Curves' }) : null;
-  const drawCurves = () => {
-    if (!curveList) return;
-    const respond = !!responseCurves();
-    curveList.replaceChildren(...draft.curves.map((curve) => {
-      const name = el('span', { class: 'data-plot-curve-name' });
-      name.innerHTML = texToMathML(curve.label);
-      name.style.color = curve.color;
-      if (!respond) return pickable(curve, el('div', { class: 'data-plot-trace data-plot-curve', tabindex: '-1' }, [grip(curve, plainTex(curve.label)), badge(curve), name]));
-      // The box shows or hides; the swatch picks the color, as a file trace's does.
-      const check = el('input', { type: 'checkbox', 'aria-label': 'Show this curve', onchange: (ev) => { curve.on = ev.target.checked; show(); } });
-      check.checked = curve.on;
-      const swatch = el('button', { type: 'button', class: 'swatch', style: `--swatch:${curve.color}`, title: 'Color', 'aria-label': 'Curve color', 'aria-haspopup': 'true', 'aria-expanded': 'false',
-        onclick: () => openPalette(swatch, curve.color, (value) => { curve.color = value; name.style.color = value; swatch.style.setProperty('--swatch', value); show(); }) });
-      return pickable(curve, el('div', { class: 'data-plot-trace data-plot-curve', tabindex: '-1' }, [grip(curve, plainTex(curve.label)), badge(curve), check, swatch, name]));
-    }));
-  };
   const traceList = el('div', { class: 'data-plot-traces', role: 'group', 'aria-label': 'Traces' });
+  /**
+   * One row for each trace of each kind of plot, in the same columns: the
+   * handle, the subplot, shown, the color, the name, how it is drawn, the
+   * moves, and remove. A trace the analysis draws is shown or hidden (a
+   * root locus's one curve is always shown); a trace from a file or an
+   * expression is drawn as line, stairs, or stems, moved, and removed.
+   * `actions` are the moves and remove, or null for an analysis trace.
+   */
+  const traceRow = (trace, { analysis, actions = null }) => {
+    const text = analysis ? curveName(trace) || `$${trace.label}$` : trace.label;
+    const named = plainTex(text) || 'Trace';
+    const slot = () => el('span', { class: 'data-plot-slot' });
+    const shownBox = analysis && trace.on !== undefined
+      ? el('input', { type: 'checkbox', class: 'data-plot-trace-shown', title: 'Show', 'aria-label': `${named}: show`, checked: trace.on, onchange: (ev) => { trace.on = ev.target.checked; show(); } })
+      : slot();
+    return el('div', { class: `data-plot-trace data-plot-trace-row${analysis ? ' data-plot-curve' : ''}` }, [
+      grip(trace, named),
+      badge(trace),
+      shownBox,
+      el('button', { type: 'button', class: 'swatch', style: `--swatch:${trace.color}`, title: 'Color', 'aria-label': `${named}: color`, 'aria-haspopup': 'true', 'aria-expanded': 'false',
+        onclick: (ev) => openPalette(ev.currentTarget, trace.color, (value) => { trace.color = value; refresh(); show(); }) }),
+      el('input', { type: 'text', value: text, 'aria-label': 'Trace name', title: analysis ? 'Name. Text with $...$ for math. Empty gives back the name of the analysis.' : 'Name', spellcheck: 'false',
+        oninput: (ev) => { if (analysis) trace.name = ev.target.value; else trace.label = ev.target.value; show(); } }),
+      analysis ? slot() : el('select', { class: 'data-plot-trace-draw', 'aria-label': `${named}: draw as`, title: 'Draw as', onchange: (ev) => { trace.draw = ev.target.value; show(); } },
+        DRAWS.map(([v, t]) => el('option', { value: v, text: t, selected: (trace.draw || 'line') === v }))),
+      ...(actions || [slot(), slot(), slot()]),
+    ]);
+  };
   const axisFields = (axis) => el('fieldset', { class: 'data-plot-axis' }, [
     el('legend', { text: axis === 'x' ? 'X axis' : 'Y axis' }),
     el('label', { class: 'data-plot-field' }, [el('span', { text: 'Name' }),
@@ -77214,7 +77368,6 @@ function plotEditor(draft, { onRemove = null, onAxis = () => {}, onMove = null, 
     rowOf.clear();
     relayout(layoutNow());
     drawAxes();
-    drawCurves();
     const left = shown().length + (base ? 1 : 0);
     const visible = shown();
     // Swap with the next visible trace up or down the list.
@@ -77228,26 +77381,14 @@ function plotEditor(draft, { onRemove = null, onAxis = () => {}, onMove = null, 
         else { refresh(); show(); }
       });
     };
-    if (base && !visible.length) {
-      traceList.replaceChildren(el('p', { class: 'field-hint', text: 'No traces from files. Add file… adds them.' }));
-      badges();
-      refocus();
-      return;
-    }
-    traceList.replaceChildren(...visible.map((trace, i) => {
-      const row = el('div', { class: 'data-plot-trace' }, [
-        grip(trace, trace.label),
-        badge(trace),
+    const curveRows = (draft.curves || []).map((curve) => pickable(curve, traceRow(curve, { analysis: true })));
+    traceList.replaceChildren(...curveRows, ...visible.map((trace, i) => {
+      const row = traceRow(trace, { analysis: false, actions: [
         el('button', { type: 'button', class: 'data-plot-trace-move', text: '↑', title: 'Move up', 'aria-label': `Move ${trace.label} up`, disabled: i === 0, onclick: () => move(trace, -1) }),
         el('button', { type: 'button', class: 'data-plot-trace-move', text: '↓', title: 'Move down', 'aria-label': `Move ${trace.label} down`, disabled: i === visible.length - 1, onclick: () => move(trace, 1) }),
-        el('button', { type: 'button', class: 'swatch', style: `--swatch:${trace.color}`, title: 'Color', 'aria-label': `${trace.label}: color`, 'aria-haspopup': 'true', 'aria-expanded': 'false',
-          onclick: (ev) => openPalette(ev.currentTarget, trace.color, (value) => { trace.color = value; refresh(); show(); }) }),
-        el('input', { type: 'text', value: trace.label, 'aria-label': 'Trace name', spellcheck: 'false', oninput: (ev) => { trace.label = ev.target.value; show(); } }),
-        el('select', { class: 'data-plot-trace-draw', 'aria-label': `${trace.label}: draw as`, title: 'Draw as', onchange: (ev) => { trace.draw = ev.target.value; show(); } },
-          DRAWS.map(([v, t]) => el('option', { value: v, text: t, selected: (trace.draw || 'line') === v }))),
         el('button', { type: 'button', class: 'data-plot-trace-remove', text: '×', title: 'Remove', 'aria-label': `Remove ${trace.label}`, disabled: left < 2,
           onclick: () => keepCursors(() => { if (onRemove) onRemove(trace); else { trace.removed = true; refresh(); show(); } }) }),
-      ]);
+      ] });
       return pickable(trace, trace.expr ? el('div', { class: 'data-plot-trace-group' }, [row, expressionFields(trace)]) : row);
     }));
     badges();
@@ -77445,7 +77586,7 @@ function plotEditor(draft, { onRemove = null, onAxis = () => {}, onMove = null, 
   };
   refresh();
   return {
-    parts: [grid.el, shareRow, el('p', { class: 'field-hint', text: 'Drag to move the view. Right-drag to zoom to a box. Use the wheel to zoom. Double-click to see the full plot. The plot on the drawing keeps this zoom. A trace lower in the list is drawn on top. To give a trace its own subplot, drag its handle ⠿ to a side of a subplot. To move a trace into a subplot, drop it on the subplot. You can also click a trace and press Alt+arrows. To swap two subplots, drag the number of a subplot onto the other subplot (Alt+Shift+arrows).' }), axes, ...(curveList ? [curveList] : []), traceList, markerBar, cursorList],
+    parts: [grid.el, shareRow, el('p', { class: 'field-hint', text: 'Drag to move the view. Right-drag to zoom to a box. Use the wheel to zoom. Double-click to see the full plot. The plot on the drawing keeps this zoom. A trace lower in the list is drawn on top. To give a trace its own subplot, drag its handle ⠿ to a side of a subplot. To move a trace into a subplot, drop it on the subplot. You can also click a trace and press Alt+arrows. To swap two subplots, drag the number of a subplot onto the other subplot (Alt+Shift+arrows).' }), axes, traceList, markerBar, cursorList],
     show: (options) => { show(options); refreshCursors(); },
     refresh,
     key,
@@ -77492,22 +77633,36 @@ function draftPanes(draft, plot, members) {
   for (const [item, id] of [...members, ...draft.fixed.map((t) => [t, t.id])]) item.pane = paneOfTrace(layout, id);
 }
 
-/** The analysis plot's own traces the editor lists, to move between
- *  panes (a response's also shown or hidden and colored): all but a Bode
- *  plot's phases and a root locus's curve. */
-const ownCurves = (plot) => (plot.kind === 'data' || plot.kind === 'locus' ? null
-  : plot.traces.map((trace, id) => ({ id, label: trace.label, color: trace.color, on: !trace.hidden, phase: trace.phaseOf !== undefined })).filter((c) => !c.phase).map(({ phase: _phase, ...c }) => c));
+/** The traces an analysis draws, as the editor lists them (plotTraceList):
+ *  each named, colored, moved between panes, and shown or hidden (a root
+ *  locus's one curve is always shown). A Bode plot's phases follow their
+ *  magnitudes and are not listed. */
+const ownCurves = (plot) => (plot.kind === 'data' ? null
+  : plotTraceList(plot).filter((t) => t.analysis && !t.phase).map(({ id, label, name, color, hidden }) => ({
+    id, label, name: name || '', color, ...(plot.kind === 'locus' ? {} : { on: !hidden }),
+  })));
+
+/** The name a curve's row gives it, or '' for the analysis's own (its TeX in $...$). */
+const curveName = (curve) => {
+  const text = String(curve.name ?? '').trim();
+  return text && text !== `$${curve.label}$` ? text : '';
+};
 
 /** The edits the plot editor made to `box`'s own traces (`draft.traces`
  *  with an `index`) and axes, inside a commit. */
 function applyDraft(circuit, box, draft) {
   // An analysis plot's axes are its own.
   if (box.plot.kind === 'data') for (const axis of ['x', 'y']) setDataPlotAxis(box, axis, { label: draft[axis].label, scale: draft[axis].scale });
+  // The draft counts the traces from files from 0; the plot after its own.
+  const first = addedFirst(box.plot);
   const own = draft.traces.filter((trace) => trace.index !== undefined);
-  for (const trace of own) if (!trace.removed) setPlotTrace(circuit, box, trace.index, { label: trace.label, color: trace.color, draw: trace.draw || 'line', ...(trace.expr ? { expr: trace.expr } : {}) });
+  for (const trace of own) if (!trace.removed) setPlotTrace(circuit, box, first + trace.index, { label: trace.label, color: trace.color, draw: trace.draw || 'line', ...(trace.expr ? { expr: trace.expr } : {}) });
   // Last first, so the indices still hold.
-  for (const trace of [...own].sort((a, b) => b.index - a.index)) if (trace.removed) removePlotTrace(circuit, box, trace.index);
+  for (const trace of [...own].sort((a, b) => b.index - a.index)) if (trace.removed) removePlotTrace(circuit, box, first + trace.index);
 }
+
+/** The id of a plot's first trace from a file (plotTraceList). */
+const addedFirst = (plot) => (plot.kind === 'data' ? 0 : ownTraceCount(plot));
 
 /** Put `box`'s traces in the draft's order. `current` is the draft traces
  *  in the plot's order now: its own (by index), then those just added. */
@@ -77516,7 +77671,7 @@ function applyOrder(circuit, box, draft, current) {
   draft.traces.filter((t) => !t.removed).forEach((trace, place) => {
     const at = now.indexOf(trace);
     if (at === place) return;
-    movePlotTrace(circuit, box, at, place);
+    movePlotTrace(circuit, box, addedFirst(box.plot) + at, addedFirst(box.plot) + place);
     now.splice(place, 0, now.splice(at, 1)[0]);
   });
 }
@@ -77959,10 +78114,8 @@ function openPlotSettings(box) {
     const fresh = sweep?.fresh();
     if (!keepOpen) close();
     commit(() => {
-      if (draft.curves && box.plot.kind === 'response') {
-        const byId = (fn) => box.plot.traces.map((_, id) => { const curve = draft.curves.find((c) => c.id === id); return curve ? fn(curve) : undefined; });
-        setPlotCurveColors(editor.circuit, box, byId((curve) => curve.color));
-        setPlotTracesShown(editor.circuit, box, byId((curve) => curve.on));
+      for (const curve of draft.curves || []) {
+        setPlotTrace(editor.circuit, box, curve.id, { label: curveName(curve), color: curve.color, ...(curve.on === undefined ? {} : { hidden: !curve.on }) });
       }
       if (fresh) sweep.write(editor.circuit);
       else {
@@ -84657,7 +84810,7 @@ const GUIDES = Object.freeze([
         items: [
           'For a circuit, set the numbers for the Bode plot under **Values** in the analysis window.',
           'To change a plot on the drawing, double-click it. You can also right-click it and choose **Plot settings…**.',
-          'In the plot settings, you can add traces from files, show or hide curves, and add markers.',
+          'In the plot settings, you can rename, recolor, show, or hide the curves. You can also add traces from files and add markers.',
         ],
       },
     ],
@@ -84695,6 +84848,8 @@ const GUIDES = Object.freeze([
           '**Add expression** adds a trace from an expression in x, as in a waveform plot.',
           'The arrows next to a trace move it up or down the list. A trace lower in the list is drawn on top. Its legend entry moves with it.',
           'To hide a trace, untick it. The plot keeps the trace, but does not draw it or show it in the legend.',
+          'Each trace of an analysis plot has a name and a color. You can change them. An update from the analysis keeps them.',
+          'A name can contain math between $ signs. To get the name of the analysis back, clear the name.',
         ],
       },
       {

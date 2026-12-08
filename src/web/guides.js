@@ -447,7 +447,7 @@ export const GUIDES = Object.freeze([
         items: [
           'For a circuit, set the numbers for the Bode plot under **Values** in the analysis window.',
           'To change a plot on the drawing, double-click it. You can also right-click it and choose **Plot settings…**.',
-          'In the plot settings, you can add traces from files, show or hide curves, and add markers.',
+          'In the plot settings, you can rename, recolor, show, or hide the curves. You can also add traces from files and add markers.',
         ],
       },
     ],
@@ -485,6 +485,8 @@ export const GUIDES = Object.freeze([
           '**Add expression** adds a trace from an expression in x, as in a waveform plot.',
           'The arrows next to a trace move it up or down the list. A trace lower in the list is drawn on top. Its legend entry moves with it.',
           'To hide a trace, untick it. The plot keeps the trace, but does not draw it or show it in the legend.',
+          'Each trace of an analysis plot has a name and a color. You can change them. An update from the analysis keeps them.',
+          'A name can contain math between $ signs. To get the name of the analysis back, clear the name.',
         ],
       },
       {

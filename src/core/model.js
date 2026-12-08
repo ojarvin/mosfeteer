@@ -1360,8 +1360,7 @@ function normalizeResponsePlot(plot) {
     ...(trace?.background ? { background: true } : {}),
     // A held curve or spectrum, by its key: an update finds it again.
     ...(typeof trace?.hold === 'string' && trace.hold ? { hold: trace.hold.slice(0, 40) } : {}),
-    // Hidden (its settings): kept, but neither drawn nor in the legend.
-    ...(trace?.hidden ? { hidden: true } : {}),
+    ...traceEdits(trace),
     points: (Array.isArray(trace?.points) ? trace.points : [])
       .filter((p) => finite(p?.f) && p.f > 0 && finite(p?.db))
       .map((p) => ({ f: round(p.f, 6), db: round(p.db) })),
@@ -1376,6 +1375,21 @@ function normalizeResponsePlot(plot) {
   if (!traces.length || traces.every((t) => t.phaseOf !== undefined)) return null;
   const band = (Array.isArray(plot.band) ? plot.band : []).filter((f) => finite(f) && f > 0).slice(0, 2).map((f) => round(f, 6));
   return panedPlot({ kind: 'response', axis: plot.axis === 'normalized' || plot.axis === 'hz' ? plot.axis : 'relative', range: { low, high }, traces, ...(band.length ? { band } : {}), ...(plot.quantity === 'phase' ? { quantity: 'phase' } : {}), ...(plot.units === 'dBFS' ? { units: 'dBFS' } : {}), ...markersOf(plot), ...(plot.role === 'loop' ? { role: 'loop' } : {}), ...(plot.symbol === 'T' ? { symbol: 'T' } : {}), ...sourceOf(plot), ...viewOf(plot, { positiveX: true }), ...extraOf(plot, { positiveX: true }), ...cursorsOf(plot) }, plot, { positiveX: true });
+}
+
+/**
+ * What the plot settings changed on a trace an analysis draws, kept through
+ * an update (data-plot.js writePlot): the name the legend shows instead of
+ * the analysis's (`name`, plain text, $...$ math in it), a color chosen
+ * (`keepColor`), and `hidden` (kept, but neither drawn nor in the legend).
+ */
+function traceEdits(trace) {
+  const name = typeof trace?.name === 'string' ? trace.name.trim().slice(0, 400) : '';
+  return {
+    ...(name ? { name } : {}),
+    ...(trace?.keepColor ? { keepColor: true } : {}),
+    ...(trace?.hidden ? { hidden: true } : {}),
+  };
 }
 
 /** What a plot was drawn from, so it can be drawn again at new numbers:
@@ -1443,6 +1457,8 @@ function normalizeLocusPlot(plot) {
     parameter: text(plot.parameter, 60) || 'k',
     label: text(plot.label, 400),
     color: /^#[0-9a-f]{6}$/i.test(plot.color || '') ? plot.color : '#3b74e0',
+    // Its one curve's edits (traceEdits): a locus is never hidden.
+    ...(({ hidden: _hidden, ...edits }) => edits)(traceEdits(plot)),
     from: finite(plot.from) ? plot.from : 1,
     to: finite(plot.to) ? plot.to : 1,
     points,
@@ -1464,6 +1480,7 @@ function normalizeStepPlot(plot) {
     label: typeof trace?.label === 'string' ? trace.label.slice(0, 400) : '',
     color: /^#[0-9a-f]{6}$/i.test(trace?.color || '') ? trace.color : '#3b74e0',
     ...(trace?.stairs ? { stairs: true } : {}),
+    ...traceEdits(trace),
     points: (Array.isArray(trace?.points) ? trace.points : []).filter((p) => finite(p?.t) && finite(p?.y)).slice(0, 4000).map((p) => ({ t: round(p.t, 6), y: round(p.y, 6) })),
   })).filter((trace) => trace.points.length > 1);
   if (!traces.length) return null;
@@ -1593,6 +1610,7 @@ function normalizeSwingPlot(plot) {
       .map((p) => ({ a: round(p.a), db: p.db === null ? null : round(p.db) })),
     ...(trace?.stepped ? { stepped: true } : {}),
     ...(trace?.tone ? { tone: true } : {}),
+    ...traceEdits(trace),
   })).filter((trace) => trace.points.length > 1);
   if (!traces.length) return null;
   return panedPlot({ kind: 'swing', range: { low, high }, traces, ...viewOf(plot), ...extraOf(plot), ...cursorsOf(plot) }, plot);
@@ -4875,15 +4893,28 @@ export class Circuit {
     return removed;
   }
 
-  /** A trace a file gave a plot takes the name its legend entry is given. */
+  /** A plot's trace takes the name its legend entry is given: a file's
+   *  trace as its label, a trace an analysis draws as its `name`
+   *  (traceEdits; its own TeX again gives the analysis's back). */
   _syncPlotLegendText(entry) {
     const box = this.labels.get(entry.parent);
     const plot = box?.plot;
+    const curve = plot ? this.plotLegendCurves(box)[this.plotLegend(box).indexOf(entry)] : null;
+    if (!curve) return;
+    const base = plot.kind === 'data' ? 0 : plot.kind === 'locus' ? 1 : plot.traces?.length || 0;
+    if (curve.trace < base) {
+      const trace = plot.kind === 'locus' ? plot : plot.traces[curve.trace];
+      const text = String(entry.text).trim().slice(0, 400);
+      const { name: _name, ...rest } = trace;
+      const next = text && text !== `$${trace.label}$` ? { ...rest, name: text } : rest;
+      if ((trace.name || '') === (next.name || '')) return;
+      box.plot = plot.kind === 'locus' ? next : { ...plot, traces: plot.traces.map((t, i) => (i === curve.trace ? next : t)) };
+      return;
+    }
     // A data plot's traces, or those added to an analysis plot from files.
-    const key = plot?.kind === 'data' ? 'traces' : plot?.extra ? 'extra' : null;
-    if (!key) return;
-    const index = this.plotLegend(box).indexOf(entry) - (key === 'extra' ? this.plotLegendCurves(box).length - plot.extra.length : 0);
-    const trace = plot[key][index];
+    const key = plot.kind === 'data' ? 'traces' : 'extra';
+    const index = curve.trace - base;
+    const trace = plot[key]?.[index];
     if (!trace || trace.label === entry.text) return;
     box.plot = { ...plot, [key]: plot[key].map((t, i) => (i === index ? { ...t, label: entry.text.slice(0, 400) } : t)) };
   }

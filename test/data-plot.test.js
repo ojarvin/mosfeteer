@@ -5,7 +5,8 @@ import { runCommand } from '../src/core/commands.js';
 import { loadDocument } from '../src/core/document.js';
 import { svgString } from '../src/core/render.js';
 import { listFigures } from '../src/core/figures.js';
-import { dataPlotFromText, replaceDataPlotTraces, setPlotTracesShown } from '../src/core/data-plot.js';
+import { dataPlotFromText, plotTraceList, replaceDataPlotTraces, setPlotTrace, writePlot } from '../src/core/data-plot.js';
+import { plotSpec } from '../src/core/plot-spec.js';
 import { plotFigure } from '../src/core/plot-figure.js';
 
 const SCOPE = 'Scope export\nTime (s),CH1 (V),CH2 (V)\n0,0.1,1\n1e-6,0.2,2\n2e-6,0.3,3\n';
@@ -183,13 +184,14 @@ test('a file\'s traces go on an analysis plot too, in its units, and stay throug
   assert.deepEqual(sim.points.map(([x, y]) => [Number(x.toFixed(4)), y]), [[6.2832, 0], [628.319, -20]]);
   const legend = circuit.plotLegend(box);
   assert.deepEqual(legend.map((l) => l.text), ['$H$', '|H|']);
-  // Its trace is the plot's first added one: renamed, recolored, moved, removed as a data plot's are.
-  runCommand(circuit, `annotation plottrace ${box.id} 1 --label Sim --color red`);
+  // Its trace is the plot's second, after the analysis's: renamed, recolored, moved, removed as a data plot's are.
+  runCommand(circuit, `annotation plottrace ${box.id} 2 --label Sim --color red`);
   assert.deepEqual([box.plot.extra[0].label, box.plot.extra[0].color], ['Sim', '#df4d59']);
   assert.equal(circuit.plotLegend(box)[1].text, 'Sim');
   circuit.plotLegend(box)[1].setText('Simulated');
   assert.equal(box.plot.extra[0].label, 'Simulated');
-  runCommand(circuit, `annotation plottrace ${box.id} 1 rm`);
+  assert.throws(() => runCommand(circuit, `annotation plottrace ${box.id} 1 rm`), /hide it instead/);
+  runCommand(circuit, `annotation plottrace ${box.id} 2 rm`);
   assert.equal(box.plot.extra, undefined);
   assert.deepEqual(circuit.plotLegend(box).map((l) => l.text), ['$H$']);
   assert.throws(() => runCommand(circuit, `annotation dataplot sim.csv --into ${box.id} --hz`, io({ 'sim.csv': 'f\n1\n2\n' })), /no column of numbers|no two/);
@@ -211,7 +213,7 @@ test('a response plot\'s own curves and spectra are each shown or hidden: kept i
   for (const [i, text] of ['$A$', '$B$', '$S$'].entries()) circuit.addLabel({ text, math: true, parent: box.id, role: 'plot-legend', align: 'left', x: 800, y: 40 + 40 * i });
   const drawn = () => plotFigure(box.plot).items.filter((item) => item.type === 'path').map((item) => item.trace);
   assert.deepEqual([...new Set(drawn())].sort(), [0, 1, 2]);
-  assert.equal(setPlotTracesShown(circuit, box, [true, false, true]), true);
+  assert.equal(setPlotTrace(circuit, box, 1, { hidden: true }), true);
   assert.equal(box.plot.traces[1].hidden, true);
   assert.equal(box.plot.traces[1].hold, 'hold1');
   assert.deepEqual(circuit.plotLegend(box).map((l) => l.text), ['$A$', '$S$']);
@@ -220,8 +222,9 @@ test('a response plot\'s own curves and spectra are each shown or hidden: kept i
   // Saved and loaded, still hidden; shown again, its entry is back in order.
   const loaded = loadDocument(JSON.parse(JSON.stringify(circuit.toJSON())));
   assert.equal(loaded.labels.get(box.id).plot.traces[1].hidden, true);
-  assert.equal(setPlotTracesShown(circuit, box, [true, false, true]), false);
-  setPlotTracesShown(circuit, box, [true, true, false]);
+  assert.equal(setPlotTrace(circuit, box, 1, { hidden: true }), false);
+  setPlotTrace(circuit, box, 1, { hidden: false });
+  setPlotTrace(circuit, box, 2, { hidden: true });
   assert.deepEqual(circuit.plotLegend(box).map((l) => l.text), ['$A$', '$B$']);
   assert.equal(box.plot.traces[2].hidden, true);
   assert.doesNotMatch(svgString(circuit), /NaN/);
@@ -285,4 +288,65 @@ test('a sweep plot from before keeps, for a held sweep, only the coefficients it
   // One its legend names nothing for ("(held)") keeps none.
   box.plot = { ...box.plot, traces: [{ ...traces[0], label: '\\text{SNDR}\\ \\text{(held)}' }, traces[2]], sweep: { name: 'k_1', measures: ['sndr'], count: 2, runs: [{ ...run, values: { k_1: 1, k_2: 2 } }, run] } };
   assert.deepEqual(load().runs[0].values, {});
+});
+
+/** A step plot of two traces an analysis drew, `y_{1}` and `y_{2}`, with its legend. */
+function stepPlot() {
+  const circuit = new Circuit();
+  const points = (k) => [{ t: 0, y: 0 }, { t: 1, y: k }];
+  const plot = { kind: 'step', unit: 't', range: { low: 0, high: 1 }, traces: [
+    { label: 'y_{1}', color: '#3b74e0', points: points(1) },
+    { label: 'y_{2}', color: '#df4d59', points: points(2) },
+  ] };
+  const { box } = writePlot(circuit, null, plot, plot.traces.map(({ label, color }) => ({ label, color })));
+  return { circuit, box, plot };
+}
+
+test('a trace an analysis draws is named, colored, and hidden as any other: one function, the same trace numbers', () => {
+  const { circuit, box } = stepPlot();
+  assert.deepEqual(plotTraceList(box.plot).map((t) => [t.id, t.analysis, t.label]), [[0, true, 'y_{1}'], [1, true, 'y_{2}']]);
+  assert.equal(setPlotTrace(circuit, box, 0, { label: 'Out $v_o$', color: 'green' }), true);
+  assert.equal(box.plot.traces[0].name, 'Out $v_o$');
+  assert.equal(box.plot.traces[0].keepColor, true);
+  assert.deepEqual(circuit.plotLegend(box).map((l) => l.text), ['Out $v_o$', '$y_{2}$']);
+  assert.equal(plotSpec(box.plot).series[0].label, '\\text{Out }v_o');
+  // Hidden: kept, neither drawn nor in the legend.
+  setPlotTrace(circuit, box, 1, { hidden: true });
+  assert.deepEqual(plotSpec(box.plot).series.map((s) => s.trace), [0]);
+  assert.deepEqual(circuit.plotLegend(box).map((l) => l.text), ['Out $v_o$']);
+  // Its own TeX, or nothing, gives the analysis's name back.
+  setPlotTrace(circuit, box, 0, { label: '$y_{1}$' });
+  assert.equal(box.plot.traces[0].name, undefined);
+  assert.throws(() => setPlotTrace(circuit, box, 0, { draw: 'stems' }), /the analysis draws this trace/);
+  assert.throws(() => runCommand(circuit, `annotation plottrace ${box.id} 1 rm`), /hide it instead/);
+  runCommand(circuit, `annotation plottrace ${box.id} 2 --show`);
+  assert.equal(box.plot.traces[1].hidden, undefined);
+  // Saved and loaded, the edits stay.
+  setPlotTrace(circuit, box, 1, { label: 'Ref' });
+  const loaded = loadDocument(JSON.parse(JSON.stringify(circuit.toJSON())));
+  assert.deepEqual(loaded.labels.get(box.id).plot.traces.map((t) => [t.name, t.keepColor]), [[undefined, true], ['Ref', undefined]]);
+});
+
+test('an update from the analysis keeps the names, colors, and hidden traces the settings gave', () => {
+  const { circuit, box, plot } = stepPlot();
+  setPlotTrace(circuit, box, 0, { label: 'Out', color: 'green' });
+  setPlotTrace(circuit, box, 1, { hidden: true });
+  const fresh = { ...plot, traces: plot.traces.map((t) => ({ ...t, points: [{ t: 0, y: 0 }, { t: 1, y: 5 }] })) };
+  writePlot(circuit, box, fresh, fresh.traces.map(({ label, color }) => ({ label, color })));
+  assert.deepEqual(box.plot.traces.map((t) => [t.name, t.color, !!t.hidden]), [['Out', '#2f9e5b', false], [undefined, '#df4d59', true]].map(([n, c, h], i) => [n, i ? c : box.plot.traces[0].color, h]));
+  assert.equal(box.plot.traces[0].keepColor, true);
+  assert.equal(box.plot.traces[0].points[1].y, 5);
+  assert.deepEqual(circuit.plotLegend(box).map((l) => [l.text, l.style.color]), [['Out', box.plot.traces[0].color]]);
+});
+
+test('a legend entry renamed on the drawing names its analysis trace, and a root locus\'s curve is named too', () => {
+  const { circuit, box } = stepPlot();
+  circuit.plotLegend(box)[1].setText('Ref');
+  assert.equal(box.plot.traces[1].name, 'Ref');
+  const locus = { kind: 'locus', variable: 's', parameter: 'k', label: 'p(k)', color: '#3b74e0', points: [{ re: -1, im: 0, t: 0 }, { re: -2, im: 1, t: 1 }], current: [] };
+  const { box: lbox } = writePlot(circuit, null, locus, [{ label: 'p(k)', color: '#3b74e0' }]);
+  assert.equal(setPlotTrace(circuit, lbox, 0, { label: 'Poles' }), true);
+  assert.equal(lbox.plot.name, 'Poles');
+  assert.deepEqual(circuit.plotLegend(lbox).map((l) => l.text), ['Poles']);
+  assert.throws(() => setPlotTrace(circuit, lbox, 0, { hidden: true }), /one curve/);
 });

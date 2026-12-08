@@ -1,5 +1,5 @@
 import { plotCsv, plotSeries } from './plot-export.js';
-import { appendPlotTraces, dataPlotFromText, fileUnits, inPlotUnits, takesFileTraces, movePlotTrace, placeDataPlot, removePlotTrace, setDataPlotAxis, setPlotTrace, setDataPlotView, placePlotTrace, setPlotShare, swapPlotPanes, writeAnalysisPlot, expressionPlot, expressionTrace } from './data-plot.js';
+import { appendPlotTraces, plotTraceList, dataPlotFromText, fileUnits, inPlotUnits, takesFileTraces, movePlotTrace, placeDataPlot, removePlotTrace, setDataPlotAxis, setPlotTrace, setDataPlotView, placePlotTrace, setPlotShare, swapPlotPanes, writeAnalysisPlot, expressionPlot, expressionTrace } from './data-plot.js';
 import { TRACE_COLORS, analyzeSignalFlow, complexText, transferTex } from './analysis/signal-flow.js';
 import { analyzeLogic } from './analysis/logic.js';
 import { analyzeSwitchedCap } from './analysis/switched-cap.js';
@@ -100,6 +100,8 @@ const FLAG_ARITY = {
   align: 1,
   'right-edge': 1,
   mirrorX: 0,
+  hide: 0,
+  show: 0,
   mirrorY: 0,
   json: 0,
   explain: 0,
@@ -648,7 +650,7 @@ export function commandHelp() {
     '  annotation plotswap PLOT A B   - Swap panes A and B (from 1, in reading order). Each pane keeps its traces, axes, and zoom.',
     '  annotation plotshare PLOT x|y|xy|none - Share the x axis, the y axis, both, or neither between the panes of a plot.',
     '                                   A shared axis has one scale, with numbers only on the outside.',
-    '  annotation plottrace PLOT N rm|[--label TEXT] [--color COLOR] [--draw line|stairs|stems] [--position M] - Change trace N (from 1)',
+    '  annotation plottrace PLOT N rm|[--label TEXT] [--color COLOR] [--hide|--show] [--draw line|stairs|stems] [--position M] - Change trace N (from 1: the analysis\'s traces, then those from files)',
     '                                   of a data plot, or a trace that was added to an analysis plot. rm removes it. --label renames it.',
     '                                   --color sets a palette color (red, blue, ...). --draw sets lines, stairs, or stems.',
     '                                   --position moves it to position M. A later trace is drawn on top.',
@@ -2278,21 +2280,25 @@ function annotationCommand(circuit, pos, result, flags = {}, io) {
   }
   if (op === 'plottrace') {
     const box = circuit.labels.get(pos[1]);
-    const usage = 'usage: annotation plottrace PLOT N rm|[--label TEXT] [--color COLOR] [--draw line|stairs|stems] [--position M]';
-    if (!box || !/^\d+$/.test(pos[2] || '')) throw new Error(usage);
+    const usage = 'usage: annotation plottrace PLOT N rm|[--label TEXT] [--color COLOR] [--hide|--show] [--draw line|stairs|stems] [--position M]';
+    if (!box?.plot || !/^\d+$/.test(pos[2] || '')) throw new Error(usage);
+    const id = Number(pos[2]) - 1;
     if (pos[3] === 'rm' && pos.length === 4) {
-      removePlotTrace(circuit, box, Number(pos[2]) - 1);
+      removePlotTrace(circuit, box, id);
       return result(`${box.id}: took off trace ${pos[2]}`, box.toJSON(), true);
     }
-    if (pos.length !== 3 || (!flags.label && !flags.color && !flags.position && !flags.draw)) throw new Error(usage);
+    if (pos.length !== 3 || (!flags.label && !flags.color && !flags.position && !flags.draw && !flags.hide && !flags.show) || (flags.hide && flags.show)) throw new Error(usage);
     if (flags.position && !/^\d+$/.test(flags.position[0])) throw new Error(usage);
     let changed = false;
-    if (flags.label || flags.color || flags.draw) changed = setPlotTrace(circuit, box, Number(pos[2]) - 1, { label: flags.label?.[0], color: flags.color?.[0], draw: flags.draw?.[0] });
+    if (flags.label || flags.color || flags.draw || flags.hide || flags.show) {
+      changed = setPlotTrace(circuit, box, id, { label: flags.label?.[0], color: flags.color?.[0], draw: flags.draw?.[0], ...(flags.hide || flags.show ? { hidden: !!flags.hide } : {}) });
+    }
     if (flags.position) {
-      changed = movePlotTrace(circuit, box, Number(pos[2]) - 1, Number(flags.position[0]) - 1) || changed;
+      changed = movePlotTrace(circuit, box, id, Number(flags.position[0]) - 1) || changed;
       return result(`${box.id}: trace ${pos[2]} moved to ${flags.position[0]}`, box.toJSON(), changed);
     }
-    return result(`${box.id}: trace ${pos[2]} "${box.plot.traces[Number(pos[2]) - 1].label}" ${box.plot.traces[Number(pos[2]) - 1].color}`, box.toJSON(), changed);
+    const trace = plotTraceList(box.plot)[id];
+    return result(`${box.id}: trace ${pos[2]} "${trace.name || trace.label}" ${trace.color}${trace.hidden ? ' (hidden)' : ''}`, box.toJSON(), changed);
   }
   if (op === 'shape') {
     const box = circuit.labels.get(pos[1]);

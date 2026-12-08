@@ -213,10 +213,16 @@ columns separated by spaces (`src/core/csv-data.js`, `src/core/data-plot.js`,
   legend entries after its curves' (and after a simulated spectrum's,
   which has its own entry, gray in black). The plot's range holds them. Its **Plot settings…** (right-click,
   or a double-click anywhere on it) edits those traces and its zoom, and
-  on a response plot shows or hides each of its own curves and spectra
-  (`hidden`: kept in its data, drawn again once shown, with no legend
-  entry while hidden; an update keeps it hidden, `setPlotTracesShown`); its
-  axes are the analysis's. Adding to a response reads x in rad/s or Hz
+  its own curves and spectra in the same rows (`plotTraceList`): each
+  named (`name`, text with `$...$` math; empty gives back the analysis's
+  TeX), colored (`keepColor`), and shown or hidden (`hidden`: kept in its
+  data, with no legend entry while hidden; a root locus's one curve is
+  always shown). A Bode plot's phase follows its magnitude. An update from
+  the analysis keeps all three (`writePlot`, the trace found by its hold
+  key or its name before the comma). One function, `setPlotTrace(circuit,
+  box, id, ...)`, edits each trace of each kind by its id; a trace from a
+  file is moved and removed, an analysis's is not. Its axes are the
+  analysis's. Adding to a response reads x in rad/s or Hz
   (×2π) and a magnitude in dB or as a ratio (20 log10). Updating the plot
   from its analysis keeps them. A Bode sketch takes none, and a
   double-click on it opens nothing.
@@ -243,8 +249,9 @@ columns separated by spaces (`src/core/csv-data.js`, `src/core/data-plot.js`,
 - `annotation dataplot FILE` places a plot from the CLI, which reads the
   file and sends it with the command (`--x A,B` its x columns, `--into
   PLOT` adds it to a plot, `--hz` and `--ratio` for a response's units);
-  `annotation plotaxis`, `plotview`, and `plottrace` (`--color` a palette
-  name, `--position M` a place in the list) edit it.
+  `annotation plotaxis`, `plotview`, and `plottrace` (N the trace id from
+  1, the analysis's traces first; `--color` a palette name, `--hide` and
+  `--show`, `--position M` a place in the list) edit it.
 - Annotating and Update plots never touch a data plot of a file. A sweep
   plot (`plot.sweep`) is drawn again by its sweep, and its Plot settings
   show the sweep's editor over the plot editor

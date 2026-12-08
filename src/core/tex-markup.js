@@ -112,6 +112,13 @@ export function plotTextMarkup(text) {
   return source.replace(/(?<!\\)\$\$?((?:[^$\\]|\\.)+?)\$\$?/g, (_, tex) => texToLabelMarkup(`$${tex}$`)).replace(/\\\$/g, '$');
 }
 
+/** A plain text with `$...$` math in it (a trace's name) as one TeX
+ *  string: the text in \text{...}, the math as written. */
+export function textWithMathTex(text) {
+  const parts = String(text ?? '').split(/(?<!\\)\$/);
+  return parts.map((part, i) => (i % 2 ? part : part ? `\\text{${part.replace(/\\\$/g, '$').replace(/[\\{}%#&_^]/g, (ch) => `\\${ch}`)}}` : '')).join('');
+}
+
 /**
  * Label markup as TeX math. In label markup only `_{...}` and `^{...}` are
  * scripts; a bare `_` is a plain character (MILLER_SERIES), as the drawing

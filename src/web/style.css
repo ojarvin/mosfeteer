@@ -10282,6 +10282,30 @@ html.dark[data-accent] {
 .data-plot-expr-status { flex-basis: 100%; color: var(--danger); }
 .data-plot-expr-status:empty { display: none; }
 .data-plot-trace-draw { flex: none; }
+/* Each trace's row has the same columns, whatever the trace can do: the
+   handle, the subplot, shown, the color, the name, draw as, up, down, remove.
+   A slot a trace does not use stays empty. */
+.data-plot-trace-row {
+  display: grid;
+  grid-template-columns: 22px 1.4em 1.4em auto minmax(4em, 1fr) 6.5em 26px 26px 26px;
+}
+.data-plot-trace-row > .data-plot-trace-move,
+.data-plot-trace-row > .data-plot-trace-remove { min-width: 0; width: 100%; padding: 0; }
+.data-plot-trace-row > .data-plot-trace-pane:empty { display: block; }
+.data-plot-trace-row > .data-plot-trace-draw { width: 100%; }
+/* Narrow (the window docked), the rows wrap, and an empty slot takes no room. */
+.data-plot-traces { container-type: inline-size; }
+@container (max-width: 360px) {
+  .data-plot-trace-row { display: flex; flex-wrap: wrap; }
+  .data-plot-trace-row > .data-plot-slot,
+  .data-plot-trace-row > .data-plot-trace-pane:empty { display: none; }
+  .data-plot-trace-row > input[type="text"] { flex: 1 1 6em; min-width: 0; }
+  .data-plot-trace-row > .data-plot-trace-draw,
+  .data-plot-trace-row > .data-plot-trace-move,
+  .data-plot-trace-row > .data-plot-trace-remove { width: auto; }
+  .data-plot-trace-row > .data-plot-trace-move,
+  .data-plot-trace-row > .data-plot-trace-remove { min-width: 24px; }
+}
 
 /* The notes' find bar (Ctrl+F in the notes): over the notes, its matches
    highlighted in them. */
