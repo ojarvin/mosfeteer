@@ -40,10 +40,8 @@ cd mosfeteer
 node launch.mjs
 ```
 
-The editor opens in its own window. In the editor, press `?` to see the
-keys and the tutorials.
-
-On Windows, you can also double-click `Mosfeteer.cmd`. On Linux and
+The editor opens in its own window. On Windows, you can also start it
+with a double-click on `Mosfeteer.cmd`. On Linux and
 macOS, `node launch.mjs --install` adds Mosfeteer to the application
 menu. If you do not have Node.js, open
 [`browser-only/index.html`](browser-only/index.html) in Chrome or Edge
@@ -54,6 +52,8 @@ Each design is one JSON file. By default, new designs go in
 `~/Documents/Schematics`, but you can choose another folder.
 
 ## Draw
+
+To learn the editor, press `?`. It shows the keys and the tutorials.
 
 You place parts from a list that you can search (`i`), and you connect
 them with the wire tool (`w`). The wires stay connected when you move a
