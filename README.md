@@ -19,12 +19,12 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/editor.webp" alt="A two-stage Miller OTA in the editor, with its loop-gain Bode plot below the schematic. On the right, the small-signal analysis window shows the impedances and the voltage gain as equations.">
+  <img src="docs/images/editor.webp" alt="The editor shows a two-stage Miller OTA with its loop-gain Bode plot below it. On the right, the small-signal analysis window shows the impedances and the voltage gain as equations.">
 </p>
 
-Mosfeteer is a schematic editor for analog circuits. You draw a circuit,
-it works out the small-signal equations, and you can put the results on
-the drawing next to the schematic. The drawings are made to go straight
+Mosfeteer is a drawing tool for analog circuits and block diagrams. You
+draw a circuit, it works out the small-signal equations, and you can put
+the results on the drawing next to the circuit. The drawings are made to go straight
 into a paper, a slide, or your design notes. A design is a single JSON
 file.
 
@@ -94,20 +94,20 @@ clock phases, you can go through them one at a time on the drawing. The
 switches open and close with the phase, and the parts that are cut off
 are dimmed.
 
-Drawings export to SVG, PDF, and PNG, cropped to what is drawn. If you set
-the page guide to an IEEE column, the text in the export has the right
-size for the paper. Each design also keeps a history of its saves, so you
-can go back to an earlier version.
+You can export a drawing as SVG, PDF, or PNG, and the export is cropped
+to the drawing. If you set the page guide to an IEEE column, the text in
+the export has the right size for the paper. Each design also keeps a
+history of its saves, so you can go back to an earlier version.
 
 <p align="center">
-  <img src="docs/images/beats.webp" alt="A switched-capacitor integrator in the dark theme, at its second phase. The open switches show as open, and the parts that they disconnect are dim. A noise table, a timing diagram, and a frequency response are next to the circuit. On the right, the timing diagram window shows each phase as a row of slots, and which phases must not overlap.">
+  <img src="docs/images/beats.webp" alt="The editor is in the dark theme and shows a switched-capacitor integrator at its second clock phase. The open switches are drawn open, and the parts that they disconnect are dimmed. A noise table, a timing diagram, and a frequency response are next to the circuit. On the right, the timing diagram window shows each phase as a row of slots and shows which phases must not overlap.">
 </p>
 
 The [sample report](docs/report-example.pdf) was made in Mosfeteer from
 the report example in Learn. Its authors and references are placeholders.
 
 <p align="center">
-  <a href="docs/report-example.pdf"><img src="docs/images/report-example.webp" width="420" alt="The first page of the sample report, about a first-order delta-sigma modulator. The author is Claude, and the page shows that it is a sample document. It has numbered contents, an introduction with a list, and the start of the section on the loop."></a>
+  <a href="docs/report-example.pdf"><img src="docs/images/report-example.webp" width="420" alt="This is the first page of the sample report, which is about a first-order delta-sigma modulator. The author is Claude, and the page marks the report as a sample document. The page has numbered contents, an introduction with a list, and the start of the section about the loop."></a>
 </p>
 
 ## Organize
@@ -119,7 +119,7 @@ stand for another design, for example an op-amp symbol for its
 transistor-level circuit.
 
 <p align="center">
-  <img src="docs/images/atlas.webp" alt="The Atlas in the dark theme. It shows a folder of 44 designs on one sheet. A folded-cascode OTA is selected. Lines go from it to the designs that use it.">
+  <img src="docs/images/atlas.webp" alt="The Atlas is in the dark theme and shows a folder of 44 designs on one sheet. A folded-cascode OTA is selected, and lines go from it to the designs that use it.">
 </p>
 
 ## Development
@@ -137,5 +137,6 @@ analysis in detail.
 
 ## License
 
-[MIT](LICENSE). The Latin Modern Math font in `src/web/fonts/` has its own
-license, the [GUST Font License](src/web/fonts/GUST-FONT-LICENSE.txt).
+Mosfeteer is released under the [MIT license](LICENSE). The Latin Modern
+Math font in `src/web/fonts/` has its own license, the
+[GUST Font License](src/web/fonts/GUST-FONT-LICENSE.txt).
