@@ -276,6 +276,11 @@ identifies each transformed feedback network, both `Y` admittance shunts, and
 each Miller capacitance's value; applied Miller assumptions are included in
 annotations.
 
+The form is saved with the design (`Circuit#windows.analysis`,
+`readAnalysisFormState`, options.js): input, output, AC grounds, device
+regions (triode overrides only), the options, and which rows the
+annotation leaves out. Loading normalizes it and drops unknown fields.
+
 ## DC, poles, and zeros
 
 DC values are limits of the full result:

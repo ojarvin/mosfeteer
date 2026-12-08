@@ -21,7 +21,7 @@ read the one for the area you change before changing it.
 | --- | --- |
 | Symbols, labels, nets, rendering, routing | [`docs/model.md`](docs/model.md) |
 | Editor, persistence, keys, windows | [`docs/editor.md`](docs/editor.md) |
-| Small-signal analysis | [`docs/symbolic-analysis.md`](docs/symbolic-analysis.md) |
+| Small-signal analysis | [`docs/symbolic-analysis.md`](docs/symbolic-analysis.md), [`docs/topological-small-signal.md`](docs/topological-small-signal.md); the open engine plan [`docs/small-signal-engine-plan.md`](docs/small-signal-engine-plan.md) |
 | Signal-flow analysis, swing, optimizer | [`docs/signal-flow-analysis.md`](docs/signal-flow-analysis.md) |
 | Switched-capacitor analysis | [`docs/switched-cap-analysis.md`](docs/switched-cap-analysis.md) |
 | Logic analysis and synthesis | [`docs/logic-analysis.md`](docs/logic-analysis.md) |

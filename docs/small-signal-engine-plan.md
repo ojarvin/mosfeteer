@@ -1,8 +1,9 @@
 # Small-signal engine: plan for one simple pipeline
 
-Status: in progress on the branch `small-signal-stages` (2026-12-05).
+Status: in progress on `main` (stages merged 2026-12-05). Phase 2 is in
+part done; the decisions below are open.
 
-Done on the branch:
+Done:
 
 - **Stages** rows (`stageDetails`, `stageEntries`): each stage's gain, the
   impedance at its node as parallel branches, and the poles and zeros at
