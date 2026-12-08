@@ -19,6 +19,14 @@ function stubBesideRail() {
   return circuit.toJSON();
 }
 
+/** A wire along y = 0 from R1.b to R2.a, and a label whose box ends on it. */
+function labelOnWire() {
+  const circuit = new Circuit();
+  for (const line of ['add resistor R1 --at 0 0', 'add resistor R2 --at 640 0', 'connect R1.b R2.a']) runCommand(circuit, line);
+  circuit.addLabel({ text: 'note', x: 320, y: -40 });
+  return circuit.toJSON();
+}
+
 /** Lines and arrows of every kind of heads, a box, a note, and a part. */
 function strokes() {
   const circuit = new Circuit();
@@ -110,6 +118,30 @@ describe('selection and editing', { skip: browserSkip() }, () => {
     await press(0, 0, { to: { x: 0, y: 160 } });
     const moved = { r1: await ed(`c.components.get('R1').transform.y`) - r1, note: await ed(`c.labels.get(${JSON.stringify(await noteId())}).anchorWorld().y`) - note };
     assert.deepEqual(Object.values(moved).sort((a, b) => a - b), [0, 160], JSON.stringify(moved));
+  });
+
+  test("a click on a wire along a label's box picks the wire; a click on the text picks the label", async () => {
+    await h.evaluate(`window.__load(${JSON.stringify(labelOnWire())})`);
+    await h.evaluate(`${h.module('canvas-view.js')}.then((m) => m.fitView())`);
+    await h.settle();
+    const id = await noteId();
+    assert.equal(await ed(`(() => { const r = c.labels.get(${JSON.stringify(id)}).bbox(); return r.y + r.h; })()`), 0, 'the box ends on the wire');
+    await press(300, 2);
+    assert.deepEqual(await selected(), { parts: [], labels: [] });
+    assert.ok(await ed('!!e.selectedWire || e.selectedWires.size > 0'), 'the wire is picked');
+    await h.passTime(600);
+    await press(320, -30);
+    assert.deepEqual((await selected()).labels, ['note']);
+    // A right click there opens the wire's menu, and a double-click edits no label.
+    const p = await at(300, 2);
+    await h.mouse('mouseMoved', p.x, p.y, { button: 'none', buttons: 0 });
+    await h.tap(p.x, p.y, { button: 'right' });
+    await h.until(`!document.querySelector('.component-context-menu').hidden`);
+    assert.deepEqual((await selected()).labels, [], 'the menu is the wire\'s');
+    await h.key('Escape');
+    await h.passTime(600);
+    await press(300, 2, { detail: 2 });
+    assert.equal(await h.evaluate(`!!document.querySelector('.label-inline-editor')`), false);
   });
 
   test("the inline editor covers the label's text, stays on it when zoomed, and never scrolls the page", async () => {

@@ -40,7 +40,7 @@ import { wireRunAt } from '../core/wireedit.js';
 import { managedEndpointMeta as coreManagedEndpointMeta, managedWireBreaks, moveManagedJunction as coreMoveManagedJunction, moveManagedWireRun as coreMoveManagedWireRun } from '../core/wire-move.js';
 import { crossNetOverlaps, pointOnPath } from '../core/wiring.js';
 import { StrokeWiring, applyStrokePlan } from '../core/stroke-wiring.js';
-import { selectedSetMoveSource, completeSelectedNetIds as selectedCompleteNetIds, chooseWireHitCandidate, labelsUnderPoint, nextStackedSelection, componentPressSelection } from './selection.js';
+import { selectedSetMoveSource, completeSelectedNetIds as selectedCompleteNetIds, chooseWireHitCandidate, labelTextHolds, labelsUnderPoint, nextStackedSelection, componentPressSelection } from './selection.js';
 import { buildWireHitIndex, queryWireHitIndex } from './wire-index.js';
 import { EDITOR_KEYS, layerActionForKey, layoutAlignKey, naturalCompare } from './toolbar.js';
 import { alignedAnchorShift, attachedEdgeShift, compatibilityMoveFilter, constrainAxis, isKeyboardSurfaceTarget, isPrimaryPointerEvent, isSelectionModifier, moveAnnotationEndpoint, nearestPoint, resizeRect, shouldForwardCanvasMove, shouldPanTouch, symmetryOperation, worldAndCursorFromClient } from './interaction.js';
@@ -1372,10 +1372,28 @@ export function pickLabel(w) {
  * under the pointer comes first: an aligned label's box reaches past its text,
  * over a neighbor's text, and the text is what the user aims at. */
 function labelsAt(w) {
-  const p = paneSize();
   const hidden = hiddenSupplyBarLabels(circuit);
   for (const id of replacedNameLabels(circuit)) hidden.add(id);
-  return labelsUnderPoint(labels(), w, { tolerance: 4 / (p ? view.w / p.w : 1), hidden });
+  return labelsUnderPoint(labels(), w, { tolerance: labelTextTolerance(), hidden });
+}
+
+/** Four screen pixels in world units: the reach around a label's text. */
+function labelTextTolerance() {
+  const p = paneSize();
+  return 4 / (p ? view.w / p.w : 1);
+}
+
+/** A label under a point, where a wire there goes first: a wire next to a
+ *  label's box, but not on its text, is what the click aims at. */
+function labelBeforeWire(label, w) {
+  return !label || labelTextHolds(label, w, labelTextTolerance()) || !pickWire(w);
+}
+
+/** The label a pointer click picks: the top label, but a wire next to its
+ *  text goes first. */
+export function pickPointedLabel(w) {
+  const label = pickLabel(w);
+  return labelBeforeWire(label, w) ? label : null;
 }
 
 export function annotationTextAt(world) {
@@ -3593,7 +3611,8 @@ function wireHitsAt(w) {
 function stackedSelectionCandidates(w) {
   const keys = [];
   const add = (key) => { if (!keys.includes(key)) keys.push(key); };
-  for (const label of labelsAt(w)) add(`label:${label.id}`);
+  const under = labelsAt(w);
+  for (const label of under) if (labelBeforeWire(label, w)) add(`label:${label.id}`);
   const p = { x: snap(w.x), y: snap(w.y) };
   for (const c of sortedComps()) {
     if (c.worldTerminals().some((t) => t.x === p.x && t.y === p.y)) add(`component:${c.refdes}`);
@@ -3609,6 +3628,7 @@ function stackedSelectionCandidates(w) {
   for (const c of sortedComps()) {
     if (c.type === 'solder' && c.transform.x === p.x && c.transform.y === p.y) add(`component:${c.refdes}`);
   }
+  for (const label of under) add(`label:${label.id}`);
   for (const c of sortedComps()) {
     const r = c.bboxWorld();
     if (p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h) add(`component:${c.refdes}`);
@@ -4996,7 +5016,7 @@ function canvasMouseDown(ev) {
     : null;
 
   // Labels draw on top of everything: picking one selects/drags it first.
-  const labelHit = preferredWire ? null : pickLabel(startWorld);
+  const labelHit = preferredWire ? null : pickPointedLabel(startWorld);
   if (labelHit) {
     const a = labelHit.anchorWorld();
     cursor = { x: snap(a.x), y: snap(a.y) };
@@ -6733,7 +6753,7 @@ canvasEl.addEventListener('dblclick', (ev) => {
   if (performance.now() - bubbleDoubleClickAt < 1000) return;
   if (linkBubbleAt(clientToWorld(ev.clientX, ev.clientY))) return;
   const w = clientToWorld(ev.clientX, ev.clientY);
-  const label = pickLabel(w);
+  const label = pickPointedLabel(w);
   if (label) editLabelOpened(label, w);
   else {
     const wire = pickWire(w);

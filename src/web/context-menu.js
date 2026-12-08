@@ -43,7 +43,7 @@ import { openPlotExport } from './plot-export-ui.js';
 import { busWidth, netNamesConnect } from '../core/bus.js';
 import { STACK_DEFAULT, fanStacks } from '../core/box-stack.js';
 import { handleStyleControlClick, pasteStyle, pasteStyleChoices, pasteStyleFields, selectionStyleState, styleDefaults, syncStyleControls, wireStyleValue } from './style-controls.js';
-import { activateCopy, activateMove, annotationGeometryAt, commit, deleteSelection, namedGroupNets, pickAt, pickLabel, pickWire, render, restackSelected, selectedComps, selectedLabels, selectedTransform, setLabelSelection, setSelection, supplyBarGroup, supplyBarHit, syncSelectedWire } from './main.js';
+import { activateCopy, activateMove, annotationGeometryAt, commit, deleteSelection, namedGroupNets, pickAt, pickPointedLabel, pickWire, render, restackSelected, selectedComps, selectedLabels, selectedTransform, setLabelSelection, setSelection, supplyBarGroup, supplyBarHit, syncSelectedWire } from './main.js';
 import { noteTip } from './onboarding.js';
 
 function contextStyleValue(target, field) {
@@ -1113,7 +1113,7 @@ function appendContextDelete(menu) {
 /** Open the context menu for whatever is under a client point. */
 export function openContextMenuAt(clientX, clientY) {
   const world = clientToWorld(clientX, clientY);
-  const label = pickLabel(world);
+  const label = pickPointedLabel(world);
   const annotation = annotationGeometryAt(world);
   const wire = pickWire(world);
   const hit = pickAt(world) || (wire ? null : supplyBarHit(world));

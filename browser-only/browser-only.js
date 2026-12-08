@@ -74714,7 +74714,7 @@ let openPlotExport; __bind(() => { ({ openPlotExport } = __require("src/web/plot
 let busWidth, netNamesConnect; __bind(() => { ({ busWidth, netNamesConnect } = __require("src/core/bus.js")); });
 let STACK_DEFAULT, fanStacks; __bind(() => { ({ STACK_DEFAULT, fanStacks } = __require("src/core/box-stack.js")); });
 let handleStyleControlClick, pasteStyle, pasteStyleChoices, pasteStyleFields, selectionStyleState, styleDefaults, syncStyleControls, wireStyleValue; __bind(() => { ({ handleStyleControlClick, pasteStyle, pasteStyleChoices, pasteStyleFields, selectionStyleState, styleDefaults, syncStyleControls, wireStyleValue } = __require("src/web/style-controls.js")); });
-let activateCopy, activateMove, annotationGeometryAt, commit, deleteSelection, namedGroupNets, pickAt, pickLabel, pickWire, render, restackSelected, selectedComps, selectedLabels, selectedTransform, setLabelSelection, setSelection, supplyBarGroup, supplyBarHit, syncSelectedWire; __bind(() => { ({ activateCopy, activateMove, annotationGeometryAt, commit, deleteSelection, namedGroupNets, pickAt, pickLabel, pickWire, render, restackSelected, selectedComps, selectedLabels, selectedTransform, setLabelSelection, setSelection, supplyBarGroup, supplyBarHit, syncSelectedWire } = __require("src/web/main.js")); });
+let activateCopy, activateMove, annotationGeometryAt, commit, deleteSelection, namedGroupNets, pickAt, pickPointedLabel, pickWire, render, restackSelected, selectedComps, selectedLabels, selectedTransform, setLabelSelection, setSelection, supplyBarGroup, supplyBarHit, syncSelectedWire; __bind(() => { ({ activateCopy, activateMove, annotationGeometryAt, commit, deleteSelection, namedGroupNets, pickAt, pickPointedLabel, pickWire, render, restackSelected, selectedComps, selectedLabels, selectedTransform, setLabelSelection, setSelection, supplyBarGroup, supplyBarHit, syncSelectedWire } = __require("src/web/main.js")); });
 let noteTip; __bind(() => { ({ noteTip } = __require("src/web/onboarding.js")); });
 /**
  * The right-click context menu on parts, wires, labels, and nets: its
@@ -75831,7 +75831,7 @@ function appendContextDelete(menu) {
 /** Open the context menu for whatever is under a client point. */
 function openContextMenuAt(clientX, clientY) {
   const world = clientToWorld(clientX, clientY);
-  const label = pickLabel(world);
+  const label = pickPointedLabel(world);
   const annotation = annotationGeometryAt(world);
   const wire = pickWire(world);
   const hit = pickAt(world) || (wire ? null : supplyBarHit(world));
@@ -89728,6 +89728,7 @@ __exports.validateSelectedWires = validateSelectedWires;
 __exports.selectedLabels = selectedLabels;
 __exports.selectedLabel = selectedLabel;
 __exports.pickLabel = pickLabel;
+__exports.pickPointedLabel = pickPointedLabel;
 __exports.annotationTextAt = annotationTextAt;
 __exports.annotationGeometryAt = annotationGeometryAt;
 __exports.annotationEndpointAt = annotationEndpointAt;
@@ -89833,7 +89834,7 @@ let wireRunAt; __bind(() => { ({ wireRunAt } = __require("src/core/wireedit.js")
 let coreManagedEndpointMeta, managedWireBreaks, coreMoveManagedJunction, coreMoveManagedWireRun; __bind(() => { ({ managedEndpointMeta: coreManagedEndpointMeta, managedWireBreaks, moveManagedJunction: coreMoveManagedJunction, moveManagedWireRun: coreMoveManagedWireRun } = __require("src/core/wire-move.js")); });
 let crossNetOverlaps, pointOnPath; __bind(() => { ({ crossNetOverlaps, pointOnPath } = __require("src/core/wiring.js")); });
 let StrokeWiring, applyStrokePlan; __bind(() => { ({ StrokeWiring, applyStrokePlan } = __require("src/core/stroke-wiring.js")); });
-let selectedSetMoveSource, selectedCompleteNetIds, chooseWireHitCandidate, labelsUnderPoint, nextStackedSelection, componentPressSelection; __bind(() => { ({ selectedSetMoveSource, completeSelectedNetIds: selectedCompleteNetIds, chooseWireHitCandidate, labelsUnderPoint, nextStackedSelection, componentPressSelection } = __require("src/web/selection.js")); });
+let selectedSetMoveSource, selectedCompleteNetIds, chooseWireHitCandidate, labelTextHolds, labelsUnderPoint, nextStackedSelection, componentPressSelection; __bind(() => { ({ selectedSetMoveSource, completeSelectedNetIds: selectedCompleteNetIds, chooseWireHitCandidate, labelTextHolds, labelsUnderPoint, nextStackedSelection, componentPressSelection } = __require("src/web/selection.js")); });
 let buildWireHitIndex, queryWireHitIndex; __bind(() => { ({ buildWireHitIndex, queryWireHitIndex } = __require("src/web/wire-index.js")); });
 let EDITOR_KEYS, layerActionForKey, layoutAlignKey, naturalCompare; __bind(() => { ({ EDITOR_KEYS, layerActionForKey, layoutAlignKey, naturalCompare } = __require("src/web/toolbar.js")); });
 let alignedAnchorShift, attachedEdgeShift, compatibilityMoveFilter, constrainAxis, isKeyboardSurfaceTarget, isPrimaryPointerEvent, isSelectionModifier, moveAnnotationEndpoint, nearestPoint, resizeRect, shouldForwardCanvasMove, shouldPanTouch, symmetryOperation, worldAndCursorFromClient; __bind(() => { ({ alignedAnchorShift, attachedEdgeShift, compatibilityMoveFilter, constrainAxis, isKeyboardSurfaceTarget, isPrimaryPointerEvent, isSelectionModifier, moveAnnotationEndpoint, nearestPoint, resizeRect, shouldForwardCanvasMove, shouldPanTouch, symmetryOperation, worldAndCursorFromClient } = __require("src/web/interaction.js")); });
@@ -91270,10 +91271,28 @@ function pickLabel(w) {
  * under the pointer comes first: an aligned label's box reaches past its text,
  * over a neighbor's text, and the text is what the user aims at. */
 function labelsAt(w) {
-  const p = paneSize();
   const hidden = hiddenSupplyBarLabels(circuit);
   for (const id of replacedNameLabels(circuit)) hidden.add(id);
-  return labelsUnderPoint(labels(), w, { tolerance: 4 / (p ? view.w / p.w : 1), hidden });
+  return labelsUnderPoint(labels(), w, { tolerance: labelTextTolerance(), hidden });
+}
+
+/** Four screen pixels in world units: the reach around a label's text. */
+function labelTextTolerance() {
+  const p = paneSize();
+  return 4 / (p ? view.w / p.w : 1);
+}
+
+/** A label under a point, where a wire there goes first: a wire next to a
+ *  label's box, but not on its text, is what the click aims at. */
+function labelBeforeWire(label, w) {
+  return !label || labelTextHolds(label, w, labelTextTolerance()) || !pickWire(w);
+}
+
+/** The label a pointer click picks: the top label, but a wire next to its
+ *  text goes first. */
+function pickPointedLabel(w) {
+  const label = pickLabel(w);
+  return labelBeforeWire(label, w) ? label : null;
 }
 
 function annotationTextAt(world) {
@@ -93491,7 +93510,8 @@ function wireHitsAt(w) {
 function stackedSelectionCandidates(w) {
   const keys = [];
   const add = (key) => { if (!keys.includes(key)) keys.push(key); };
-  for (const label of labelsAt(w)) add(`label:${label.id}`);
+  const under = labelsAt(w);
+  for (const label of under) if (labelBeforeWire(label, w)) add(`label:${label.id}`);
   const p = { x: snap(w.x), y: snap(w.y) };
   for (const c of sortedComps()) {
     if (c.worldTerminals().some((t) => t.x === p.x && t.y === p.y)) add(`component:${c.refdes}`);
@@ -93507,6 +93527,7 @@ function stackedSelectionCandidates(w) {
   for (const c of sortedComps()) {
     if (c.type === 'solder' && c.transform.x === p.x && c.transform.y === p.y) add(`component:${c.refdes}`);
   }
+  for (const label of under) add(`label:${label.id}`);
   for (const c of sortedComps()) {
     const r = c.bboxWorld();
     if (p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h) add(`component:${c.refdes}`);
@@ -94894,7 +94915,7 @@ function canvasMouseDown(ev) {
     : null;
 
   // Labels draw on top of everything: picking one selects/drags it first.
-  const labelHit = preferredWire ? null : pickLabel(startWorld);
+  const labelHit = preferredWire ? null : pickPointedLabel(startWorld);
   if (labelHit) {
     const a = labelHit.anchorWorld();
     cursor = { x: snap(a.x), y: snap(a.y) };
@@ -96631,7 +96652,7 @@ canvasEl.addEventListener('dblclick', (ev) => {
   if (performance.now() - bubbleDoubleClickAt < 1000) return;
   if (linkBubbleAt(clientToWorld(ev.clientX, ev.clientY))) return;
   const w = clientToWorld(ev.clientX, ev.clientY);
-  const label = pickLabel(w);
+  const label = pickPointedLabel(w);
   if (label) editLabelOpened(label, w);
   else {
     const wire = pickWire(w);
@@ -104927,6 +104948,7 @@ __exports.completeSelectedNetIds = completeSelectedNetIds;
 __exports.chooseWireHitCandidate = chooseWireHitCandidate;
 __exports.nextStackedSelection = nextStackedSelection;
 __exports.componentPressSelection = componentPressSelection;
+__exports.labelTextHolds = labelTextHolds;
 __exports.labelsUnderPoint = labelsUnderPoint;
 let snap; __bind(() => { ({ snap } = __require("src/core/grid.js")); });
 let isShapeKind; __bind(() => { ({ isShapeKind } = __require("src/core/model.js")); });
@@ -105075,6 +105097,12 @@ function componentPressSelection({ refdes, selectedRefs = new Set(), selectedLab
  * so a click picks the text it is on, and clicking again goes through the
  * rest. Shapes and labels `hidden` (or not selectable) are left out.
  */
+/** Whether the visible text of a label holds a point, `tolerance` around it. */
+function labelTextHolds(label, w, tolerance = 0) {
+  const ink = label.inkRect();
+  return w.x >= ink.x - tolerance && w.x <= ink.x + ink.w + tolerance && w.y >= ink.y - tolerance && w.y <= ink.y + ink.h + tolerance;
+}
+
 function labelsUnderPoint(labels, w, { tolerance = 0, hidden = new Set() } = {}) {
   const x = snap(w.x);
   const y = snap(w.y);
@@ -105085,9 +105113,7 @@ function labelsUnderPoint(labels, w, { tolerance = 0, hidden = new Set() } = {})
     if (isShapeKind(label.kind)) continue;
     const r = label.bbox();
     if (!(x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h)) continue;
-    const ink = label.inkRect();
-    const inked = w.x >= ink.x - tolerance && w.x <= ink.x + ink.w + tolerance && w.y >= ink.y - tolerance && w.y <= ink.y + ink.h + tolerance;
-    (inked ? onText : inBox).push(label);
+    (labelTextHolds(label, w, tolerance) ? onText : inBox).push(label);
   }
   return [...onText, ...inBox];
 }
