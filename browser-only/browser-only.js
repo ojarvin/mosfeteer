@@ -75912,17 +75912,15 @@ function moveMenuFocus(key) {
 }
 
 function installContextMenu() {
+  // A right press stops its own contextmenu event (right-press.js). The ones
+  // that come here are from the keyboard: the menu key or Shift+F10.
   canvasEl.addEventListener('contextmenu', (ev) => {
     ev.preventDefault();
-    if (editor.drag?.mode === 'radialpending' || editor.drag?.mode === 'radial' || editor.drag?.contextOnRelease) return;
-    if (Date.now() < editor.suppressContextMenuUntil) return;
     openContextMenuAt(ev.clientX, ev.clientY);
   });
-  // The late Windows event lands on whatever the release opened under the
-  // cursor (the context or radial menu), not the canvas: keep the browser's own
-  // menu from opening over ours.
+  // The browser's own menu never opens over the editor's menus.
   window.addEventListener('contextmenu', (ev) => {
-    if (Date.now() < editor.suppressContextMenuUntil || componentContextMenuEl?.contains(ev.target) || editor.radialMenuEl?.contains(ev.target)) ev.preventDefault();
+    if (componentContextMenuEl?.contains(ev.target) || editor.radialMenuEl?.contains(ev.target)) ev.preventDefault();
   }, true);
   // A pointer press, not a mouse one: the Atlas desk prevents the default of
   // its pointer presses, and with it the mouse events that follow them.
@@ -89858,6 +89856,7 @@ let paneSize, viewFromCenter, resizeView, syncViewToPane, minViewW, maxViewW, fo
 let adoptDrawing, patchChildren, patchDrawing; __bind(() => { ({ adoptDrawing, patchChildren, patchDrawing } = __require("src/web/svg-patch.js")); });
 let syncAnalysisDock, setAnalysisPick, completeAnalysisPick, installAnalysisUi, toggleAnalysisDock; __bind(() => { ({ syncAnalysisDock, setAnalysisPick, completeAnalysisPick, installAnalysisUi, toggleAnalysisDock } = __require("src/web/analysis-ui.js")); });
 let closeComponentContextMenu, openContextMenuAt, installContextMenu; __bind(() => { ({ closeComponentContextMenu, openContextMenuAt, installContextMenu } = __require("src/web/context-menu.js")); });
+let installRightPress, noteRightPress; __bind(() => { ({ installRightPress, noteRightPress } = __require("src/web/right-press.js")); });
 let boxState, restoreBoxState, openComponentChildLabelEditor, inlineEditLabel; __bind(() => { ({ boxState, restoreBoxState, openComponentChildLabelEditor, inlineEditLabel } = __require("src/web/label-editor.js")); });
 let installSketchUi, runSketchLine, setSketchVisible, sketchDown, sketchMove, sketchRevision, sketchShown, sketchUp, undoSketch; __bind(() => { ({ installSketchUi, runSketchLine, setSketchVisible, sketchDown, sketchMove, sketchRevision, sketchShown, sketchUp, undoSketch } = __require("src/web/sketch-ui.js")); });
 let activeBeatIndex, activeBeatView, rememberBeatObjects, introduceNewBeatObjects, stepBeat, toggleBeatStrip, closeBeatStrip, addBeatHere, deleteBeats, selectedBeatIndices, toggleSelectionInBeat, flipSelectedSwitches, renderBeatStrip, openPresenter, toggleTimingDialog, onPresenterKey, installBeatsUi, syncTimingEditor; __bind(() => { ({ activeBeatIndex, activeBeatView, rememberBeatObjects, introduceNewBeatObjects, stepBeat, toggleBeatStrip, closeBeatStrip, addBeatHere, deleteBeats, selectedBeatIndices, toggleSelectionInBeat, flipSelectedSwitches, renderBeatStrip, openPresenter, toggleTimingDialog, onPresenterKey, installBeatsUi, syncTimingEditor } = __require("src/web/beats-ui.js")); });
@@ -89918,6 +89917,7 @@ let setHidden; __bind(() => { ({ setHidden } = __require("src/web/dom.js")); });
  *   VISUAL   arrows grow a selection box, Enter commits it (like a marquee).
  *   WIRE     terminal letters pick/complete connections.
  */
+
 
 
 
@@ -90116,7 +90116,6 @@ Object.defineProperties(editor, {
   showGrid: { get: () => showGrid, set: (value) => { showGrid = value; } },
   snapLayerEl: { get: () => snapLayerEl, set: (value) => { snapLayerEl = value; } },
   snapPulseKey: { get: () => snapPulseKey, set: (value) => { snapPulseKey = value; } },
-  suppressContextMenuUntil: { get: () => suppressContextMenuUntil, set: (value) => { suppressContextMenuUntil = value; } },
   suppressNetNameChoice: { get: () => suppressNetNameChoice, set: (value) => { suppressNetNameChoice = value; } },
   symmetry: { get: () => symmetry, set: (value) => { symmetry = value; } },
   syncGeneration: { get: () => syncGeneration, set: (value) => { syncGeneration = value; } },
@@ -94507,6 +94506,7 @@ function canvasMouseDown(ev) {
   }
   if (b === 2) {
     ev.preventDefault();
+    noteRightPress();
     // A right press on a pin, part, wire, or the paper is a tap (the context
     // menu, on release), a hold (that target's radial menu), or a drag before
     // the hold (zoom to the box).
@@ -96199,14 +96199,12 @@ function finishCanvasMouseUp(ev) {
   if (drag.mode === 'radialpending') {
     window.clearTimeout(drag.holdTimer);
     drag = null;
-    suppressContextMenuUntil = Date.now() + 400;
     openContextMenuAt(ev.clientX, ev.clientY);
     return;
   }
   if (drag.mode === 'radial') {
     const radial = drag;
     drag = null;
-    suppressContextMenuUntil = Date.now() + 400;
     finishRadialMenu(radial, { x: ev.clientX, y: ev.clientY });
     return;
   }
@@ -96243,13 +96241,9 @@ function finishCanvasMouseUp(ev) {
   // can be rejected using the last intermediate overlap instead.
   if (drag.mode === 'wireseg' && !drag.modal && movedOut) canvasMouseMove(ev);
   if (drag.mode === 'zoom') {
-    if (drag.moved) {
-      // Some systems send the context menu event after the release. The zoom box swallows it.
-      suppressContextMenuUntil = Date.now() + 400;
-      zoomToWorldRect(worldRect(drag.startWorld, w));
-    } else if (drag.contextOnRelease) {
+    if (drag.moved) zoomToWorldRect(worldRect(drag.startWorld, w));
+    else if (drag.contextOnRelease) {
       drag = null;
-      suppressContextMenuUntil = Date.now() + 400;
       openContextMenuAt(ev.clientX, ev.clientY);
       return;
     }
@@ -96640,11 +96634,9 @@ canvasEl.addEventListener('mouseleave', () => {
   if (!hoverFromPanel) setHoverTarget(null);
   scheduleInteractionRender();
 });
-// A right press on a component is either a tap (context menu on release), a
-// hold or a drag (radial menu). Linux browsers send `contextmenu` on press, so
-// the menu waits for the release when that press is still undecided; the
-// release after a radial choice swallows a late (Windows-order) event.
-let suppressContextMenuUntil = 0;
+// A right press is a tap, a hold, or a drag (right-press.js); its menus open
+// on release.
+installRightPress();
 installContextMenu();
 installHierarchy();
 installReferenceWindows();
@@ -104992,6 +104984,49 @@ function openRenumberDialog() {
 
 function installRenumberUi() {
   document.getElementById('btn-renumber')?.addEventListener('click', openRenumberDialog);
+}
+
+};
+
+__modules["src/web/right-press.js"] = function (__require, __exports) {
+__exports.noteRightPress = noteRightPress;
+__exports.installRightPress = installRightPress;
+/**
+ * One right press on the drawing: a tap opens the context menu on release,
+ * a hold opens the radial menu, and a drag zooms to a box (main.js). The
+ * editor opens its menus itself, at the release.
+ *
+ * The browser also sends a `contextmenu` event for the press. Linux sends it
+ * before the release, Windows after it. That event belongs to the press, and
+ * this module stops it. A `contextmenu` event with no right press (the menu
+ * key, Shift+F10) opens the menu as before.
+ */
+
+let pressEvent = false; // a right press whose own contextmenu event has not come yet
+
+/** Note a right press on the drawing: its contextmenu event comes next. */
+function noteRightPress() {
+  pressEvent = true;
+}
+
+/**
+ * Stop the browser's contextmenu event of a right press, wherever it lands
+ * (after the release, on the menu that the release opened). Other presses
+ * and keys clear the note, so a press with no event leaves nothing behind.
+ */
+function installRightPress() {
+  window.addEventListener('contextmenu', (ev) => {
+    if (!pressEvent) return;
+    pressEvent = false;
+    ev.preventDefault();
+    ev.stopPropagation();
+  }, true);
+  window.addEventListener('pointerdown', (ev) => {
+    if (ev.button !== 2) pressEvent = false;
+  }, true);
+  window.addEventListener('keydown', () => {
+    pressEvent = false;
+  }, true);
 }
 
 };

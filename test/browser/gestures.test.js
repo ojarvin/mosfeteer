@@ -79,14 +79,29 @@ describe('gestures', { skip: browserSkip() }, () => {
     await h.key('Escape');
     await h.until(`!document.querySelector('.radial-item')`);
     const before = await ed('e.view.w');
-    await ed('(e.suppressContextMenuUntil = 0)'); // the radial menu's own pause is over
     await drag({ x: -200, y: -500 }, { x: 200, y: -100 }, { button: 'right' });
     assert.ok(await ed('e.view.w') < before * 0.8, 'zoomed into the box');
-    // A context menu event after the release (as on Windows) opens no menu in the zoomed view.
-    const end = await at(0, -320); // a part, in the zoomed view
+    assert.equal(await h.evaluate(`document.querySelector('.component-context-menu').hidden`), true, 'no menu after the zoom box');
+    // Windows order: the press, the drag, the release, then the contextmenu
+    // event. The event belongs to the press and opens no menu in the zoomed view.
+    const from = await at(-150, -450);
+    const to = await at(0, -320); // a part
+    await h.evaluate(`(() => {
+      const canvas = document.getElementById('canvas');
+      const send = (type, p, buttons) => canvas.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, clientX: p.x, clientY: p.y, button: 2, buttons, view: window }));
+      send('mousedown', ${JSON.stringify(from)}, 2);
+      for (let k = 1; k <= 6; k++) send('mousemove', { x: ${from.x} + (${to.x} - ${from.x}) * k / 6, y: ${from.y} + (${to.y} - ${from.y}) * k / 6 }, 2);
+      send('mouseup', ${JSON.stringify(to)}, 0);
+    })()`);
+    await h.settle();
+    const end = await at(0, -320);
     await h.evaluate(`document.getElementById('canvas').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: ${end.x}, clientY: ${end.y}, button: 2 }))`);
     await h.settle();
-    assert.equal(await h.evaluate(`document.querySelector('.component-context-menu').hidden`), true, 'no menu after the zoom box');
+    assert.equal(await h.evaluate(`document.querySelector('.component-context-menu').hidden`), true, 'no menu after the Windows-order release');
+    // A contextmenu event with no right press (the menu key) opens the menu.
+    await h.evaluate(`document.getElementById('canvas').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: ${end.x}, clientY: ${end.y} }))`);
+    await h.until(`!document.querySelector('.component-context-menu').hidden`);
+    await h.key('Escape');
   });
 
   test('the pointer on an open menu is not over the drawing: what lies under the menu is not hovered', async () => {

@@ -1194,17 +1194,15 @@ function moveMenuFocus(key) {
 }
 
 export function installContextMenu() {
+  // A right press stops its own contextmenu event (right-press.js). The ones
+  // that come here are from the keyboard: the menu key or Shift+F10.
   canvasEl.addEventListener('contextmenu', (ev) => {
     ev.preventDefault();
-    if (editor.drag?.mode === 'radialpending' || editor.drag?.mode === 'radial' || editor.drag?.contextOnRelease) return;
-    if (Date.now() < editor.suppressContextMenuUntil) return;
     openContextMenuAt(ev.clientX, ev.clientY);
   });
-  // The late Windows event lands on whatever the release opened under the
-  // cursor (the context or radial menu), not the canvas: keep the browser's own
-  // menu from opening over ours.
+  // The browser's own menu never opens over the editor's menus.
   window.addEventListener('contextmenu', (ev) => {
-    if (Date.now() < editor.suppressContextMenuUntil || componentContextMenuEl?.contains(ev.target) || editor.radialMenuEl?.contains(ev.target)) ev.preventDefault();
+    if (componentContextMenuEl?.contains(ev.target) || editor.radialMenuEl?.contains(ev.target)) ev.preventDefault();
   }, true);
   // A pointer press, not a mouse one: the Atlas desk prevents the default of
   // its pointer presses, and with it the mouse events that follow them.

@@ -156,6 +156,11 @@ a pin; the wires; a label beside a wire; a part's body. A click, a
 double-click, the context menu, the radial menu, the hover, and the stacked
 click all read it; a new pointer action reads it too. The Move tool keeps
 its own source rule (`selectedSetMoveSource`).
+A right press is a tap (the context menu on release), a hold (the radial
+menu), or a drag (a zoom box). The browser's `contextmenu` event of a right
+press never acts: `src/web/right-press.js` stops it, whether it comes before
+the release (Linux) or after it (Windows). A `contextmenu` event with no
+right press (the menu key, Shift+F10) opens the menu.
 Shift/Ctrl/Cmd+click toggles one object in the selection; a part toggled out
 takes its own labels, and a wire segment toggled out leaves its net no longer
 selected whole. A box replaces the selection, Shift+box adds to it, and

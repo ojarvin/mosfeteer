@@ -70,6 +70,7 @@ import { paneSize, viewFromCenter, resizeView, syncViewToPane, minViewW, maxView
 import { adoptDrawing, patchChildren, patchDrawing } from './svg-patch.js';
 import { syncAnalysisDock, setAnalysisPick, completeAnalysisPick, installAnalysisUi, toggleAnalysisDock } from './analysis-ui.js';
 import { closeComponentContextMenu, openContextMenuAt, installContextMenu } from './context-menu.js';
+import { installRightPress, noteRightPress } from './right-press.js';
 import { boxState, restoreBoxState, openComponentChildLabelEditor, inlineEditLabel } from './label-editor.js';
 import { installSketchUi, runSketchLine, setSketchVisible, sketchDown, sketchMove, sketchRevision, sketchShown, sketchUp, undoSketch } from './sketch-ui.js';
 import { activeBeatIndex, activeBeatView, rememberBeatObjects, introduceNewBeatObjects, stepBeat, toggleBeatStrip, closeBeatStrip, addBeatHere, deleteBeats, selectedBeatIndices, toggleSelectionInBeat, flipSelectedSwitches, renderBeatStrip, openPresenter, toggleTimingDialog, onPresenterKey, installBeatsUi, syncTimingEditor } from './beats-ui.js';
@@ -215,7 +216,6 @@ Object.defineProperties(editor, {
   showGrid: { get: () => showGrid, set: (value) => { showGrid = value; } },
   snapLayerEl: { get: () => snapLayerEl, set: (value) => { snapLayerEl = value; } },
   snapPulseKey: { get: () => snapPulseKey, set: (value) => { snapPulseKey = value; } },
-  suppressContextMenuUntil: { get: () => suppressContextMenuUntil, set: (value) => { suppressContextMenuUntil = value; } },
   suppressNetNameChoice: { get: () => suppressNetNameChoice, set: (value) => { suppressNetNameChoice = value; } },
   symmetry: { get: () => symmetry, set: (value) => { symmetry = value; } },
   syncGeneration: { get: () => syncGeneration, set: (value) => { syncGeneration = value; } },
@@ -4606,6 +4606,7 @@ function canvasMouseDown(ev) {
   }
   if (b === 2) {
     ev.preventDefault();
+    noteRightPress();
     // A right press on a pin, part, wire, or the paper is a tap (the context
     // menu, on release), a hold (that target's radial menu), or a drag before
     // the hold (zoom to the box).
@@ -6298,14 +6299,12 @@ function finishCanvasMouseUp(ev) {
   if (drag.mode === 'radialpending') {
     window.clearTimeout(drag.holdTimer);
     drag = null;
-    suppressContextMenuUntil = Date.now() + 400;
     openContextMenuAt(ev.clientX, ev.clientY);
     return;
   }
   if (drag.mode === 'radial') {
     const radial = drag;
     drag = null;
-    suppressContextMenuUntil = Date.now() + 400;
     finishRadialMenu(radial, { x: ev.clientX, y: ev.clientY });
     return;
   }
@@ -6342,13 +6341,9 @@ function finishCanvasMouseUp(ev) {
   // can be rejected using the last intermediate overlap instead.
   if (drag.mode === 'wireseg' && !drag.modal && movedOut) canvasMouseMove(ev);
   if (drag.mode === 'zoom') {
-    if (drag.moved) {
-      // Some systems send the context menu event after the release. The zoom box swallows it.
-      suppressContextMenuUntil = Date.now() + 400;
-      zoomToWorldRect(worldRect(drag.startWorld, w));
-    } else if (drag.contextOnRelease) {
+    if (drag.moved) zoomToWorldRect(worldRect(drag.startWorld, w));
+    else if (drag.contextOnRelease) {
       drag = null;
-      suppressContextMenuUntil = Date.now() + 400;
       openContextMenuAt(ev.clientX, ev.clientY);
       return;
     }
@@ -6739,11 +6734,9 @@ canvasEl.addEventListener('mouseleave', () => {
   if (!hoverFromPanel) setHoverTarget(null);
   scheduleInteractionRender();
 });
-// A right press on a component is either a tap (context menu on release), a
-// hold or a drag (radial menu). Linux browsers send `contextmenu` on press, so
-// the menu waits for the release when that press is still undecided; the
-// release after a radial choice swallows a late (Windows-order) event.
-let suppressContextMenuUntil = 0;
+// A right press is a tap, a hold, or a drag (right-press.js); its menus open
+// on release.
+installRightPress();
 installContextMenu();
 installHierarchy();
 installReferenceWindows();
