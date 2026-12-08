@@ -22,14 +22,15 @@
   <img src="docs/images/editor.webp" alt="A two-stage Miller OTA in the editor, with its loop-gain Bode plot below the schematic. On the right, the small-signal analysis window shows the impedances and the voltage gain as equations.">
 </p>
 
-Mosfeteer is a drawing tool for analog designers. You draw a schematic or
-a block diagram, and the editor derives its equations. The drawing is
-ready for a paper or a slide. Each design is one small `.json` file.
+Mosfeteer is a schematic editor for analog designers. It derives the
+equations of the circuit you draw and keeps them on the page with the
+plots and your notes. Figures are ready for a paper or a slide. Each
+design is one `.json` file.
 
 ## Start
 
-You need [Node.js](https://nodejs.org/) 18 or newer. Mosfeteer has no
-other dependencies.
+Mosfeteer needs [Node.js](https://nodejs.org/) 18 or newer, and nothing
+else.
 
 ```sh
 git clone https://github.com/ojarvin/mosfeteer.git
@@ -37,66 +38,59 @@ cd mosfeteer
 node launch.mjs
 ```
 
-The editor opens in its own window. Press `?` to see all keys and the
-tutorials.
+The editor opens in its own window. `?` lists the keys and the tutorials.
 
-- **Windows:** Double-click `Mosfeteer.cmd`.
-- **Linux or macOS:** Run `node launch.mjs --install` to add Mosfeteer to
-  the application menu.
-- **No Node.js:** Open [`browser-only/index.html`](browser-only/index.html)
-  in a browser, and select a folder for your designs. Chrome and Edge save
-  into the folder. Firefox and Safari download a copy.
+- **Windows:** double-click `Mosfeteer.cmd`.
+- **Linux or macOS:** `node launch.mjs --install` adds Mosfeteer to the
+  application menu.
+- **No Node.js:** open [`browser-only/index.html`](browser-only/index.html)
+  in a browser and pick a folder for your designs. Chrome and Edge save to
+  the folder; Firefox and Safari download a copy.
 
-The editor saves designs in `~/Documents/Schematics`. You can select a
-different folder.
+Designs go to `~/Documents/Schematics` unless you pick another folder.
 
 ## Draw
 
-- Press `i` and type the name of a part to put it on the drawing.
-- Press `w` to draw a wire.
-- When you move a part, the editor routes only the wires that must change.
-- Transistors, passive parts, op-amps, switches, logic gates, and blocks
-  use the same grid and the same style.
-- The sizing window (`Shift+Z`) shows the sizes and the values of all
-  parts in one table.
+- `i` inserts a part by name, `w` draws a wire.
+- A move reroutes only the wires that must change.
+- Transistors, passives, op-amps, switches, gates, and blocks share one
+  grid and one style.
+- `Shift+Z` opens the sizing table: the sizes and values of all parts.
 
 ## Analyze
 
-Press `Shift+S`, select an input and an output, and click **Derive**.
+Press `Shift+S`, pick an input and an output, and click **Derive**.
 
 | Mode | Result |
 | --- | --- |
-| **Circuit** | The gains, impedances, poles, zeros, loop gain, and noise of a transistor circuit, as equations that you can read |
-| **Signal flow** | The transfer functions of a block diagram, its step response, root locus, and swing, and a coefficient optimizer |
-| **Switched-cap** | The exact z-domain response of a switched-capacitor circuit, and the kT/C noise of each switch |
-| **Logic** | The truth table of a gate circuit, and each output as a minimized sum of products |
-| **Synthesis** | The minimized gates for a truth table that you type |
+| **Circuit** | Gain, impedances, poles and zeros, loop gain, and noise of a transistor circuit, as readable equations |
+| **Signal flow** | Transfer functions, step response, root locus, and swing of a block diagram, and a coefficient optimizer |
+| **Switched-cap** | Exact z-domain response, and the kT/C noise of each switch |
+| **Logic** | Truth table, and a minimized sum of products for each output |
+| **Synthesis** | Minimized gates for a truth table you type |
 
-Each symbol in an equation refers to the part that it comes from. With one
-click, a plot, an equation table, or the small-signal model goes on the
-drawing. A plot can also show the traces of a simulation or a measurement
-from a CSV file.
+Each symbol in an equation points to its part on the drawing. **Annotate**
+puts a plot, an equation table, or the small-signal model on the drawing.
+Plots can also show simulation or measurement data from CSV files.
 
 ## Document
 
-- **Notes:** Write notes in Markdown with math. `@M1` refers to a part,
-  and `[[amp]]` is a link to a different design.
-- **Timing and beats:** Draw the clock in the timing diagram. Then step
-  through its phases. Each phase shows its switches open or closed, and
-  dims the parts that are disconnected.
-- **Export:** Export SVG, PDF, or PNG. The frame fits the drawing. Set the
-  page guide to an IEEE column to get the correct text size.
-- **Reports:** Make a PDF from your notes, with numbered figures,
-  equations, tables, and citations. A report can include the notes of
-  other designs as sections.
-- **History:** Each design keeps its save history. You can go back to an
-  earlier save.
+- **Notes:** Markdown with math. `@M1` links to a part, `[[amp]]` to
+  another design.
+- **Timing and beats:** draw the clock, then step through its phases. Each
+  phase shows its switch states and dims the disconnected parts.
+- **Export:** SVG, PDF, or PNG, framed to the drawing. With an IEEE column
+  as the page guide, the text comes out at the right size.
+- **Reports:** a PDF from your notes, with numbered figures, equations,
+  tables, and citations. Notes of other designs can be sections.
+- **History:** each design keeps its saves, and you can go back to any of
+  them.
 
 <p align="center">
   <img src="docs/images/beats.webp" alt="A switched-capacitor integrator in the dark theme, at its second phase. The open switches show as open, and the parts that they disconnect are dim. A noise table, a timing diagram, and a frequency response are next to the circuit. On the right, the timing diagram window shows each phase as a row of slots, and which phases must not overlap.">
 </p>
 
-[The sample report](docs/report-example.pdf) is the report example in
+[The sample report](docs/report-example.pdf) is the report example from
 Learn, made in Mosfeteer. Its authors and references are placeholders.
 
 <p align="center">
@@ -105,10 +99,10 @@ Learn, made in Mosfeteer. Its authors and references are placeholders.
 
 ## Organize
 
-The Atlas (`Shift+Backspace`) shows all designs in a folder on one sheet.
-Search it for a part, a net, a text, or a `#tag`. Select a design to see
-the designs that use it. A part can represent a different design, for
-example an op-amp symbol for its transistor circuit.
+The Atlas (`Shift+Backspace`) shows a folder of designs on one sheet.
+Search it by part, net, text, or `#tag`. Select a design to see which
+designs use it. A part can stand for another design, for example an
+op-amp symbol for its transistor circuit.
 
 <p align="center">
   <img src="docs/images/atlas.webp" alt="The Atlas in the dark theme. It shows a folder of 44 designs on one sheet. A folded-cascode OTA is selected. Lines go from it to the designs that use it.">
