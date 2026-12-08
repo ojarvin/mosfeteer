@@ -43,7 +43,7 @@ import { openPlotExport } from './plot-export-ui.js';
 import { busWidth, netNamesConnect } from '../core/bus.js';
 import { STACK_DEFAULT, fanStacks } from '../core/box-stack.js';
 import { handleStyleControlClick, pasteStyle, pasteStyleChoices, pasteStyleFields, selectionStyleState, styleDefaults, syncStyleControls, wireStyleValue } from './style-controls.js';
-import { activateCopy, activateMove, annotationGeometryAt, commit, deleteSelection, namedGroupNets, pickAt, pickPointedLabel, pickWire, render, restackSelected, selectedComps, selectedLabels, selectedTransform, setLabelSelection, setSelection, supplyBarGroup, supplyBarHit, syncSelectedWire } from './main.js';
+import { activateCopy, activateMove, commit, deleteSelection, namedGroupNets, render, restackSelected, selectedComps, selectedLabels, selectedTransform, setLabelSelection, setSelection, supplyBarGroup, syncSelectedWire, targetAt } from './main.js';
 import { noteTip } from './onboarding.js';
 
 function contextStyleValue(target, field) {
@@ -1111,22 +1111,23 @@ function appendContextDelete(menu) {
 }
 
 /** Open the context menu for whatever is under a client point. */
+/** The menu's target for the topmost object under the pointer (targetsAt):
+ *  a net label opens its net's menu, an annotation its own. */
+function menuTarget(top) {
+  if (!top) return null;
+  if (top.label) {
+    const net = top.label.netId ? editor.circuit.nets.get(top.label.netId) : null;
+    return net ? { kind: 'net', value: net } : { kind: 'label', value: top.label };
+  }
+  const component = top.refdes ? editor.circuit.components.get(top.refdes) : null;
+  if (component) return { kind: 'component', value: component };
+  if (top.kind === 'wire') return { kind: 'wire', value: { net: top.hit.net, branch: top.hit.branch, segment: top.hit.seg } };
+  return null;
+}
+
 export function openContextMenuAt(clientX, clientY) {
   const world = clientToWorld(clientX, clientY);
-  const label = pickPointedLabel(world);
-  const annotation = annotationGeometryAt(world);
-  const wire = pickWire(world);
-  const hit = pickAt(world) || (wire ? null : supplyBarHit(world));
-  const labelNet = label?.netId ? editor.circuit.nets.get(label.netId) : null;
-  const target = label
-    ? labelNet ? { kind: 'net', value: labelNet } : { kind: 'label', value: label }
-    : annotation
-      ? { kind: 'label', value: annotation }
-      : hit?.refdes && editor.circuit.components.has(hit.refdes)
-        ? { kind: 'component', value: editor.circuit.components.get(hit.refdes) }
-        : wire
-          ? { kind: 'wire', value: { net: wire.net, branch: wire.branch, segment: wire.seg } }
-          : null;
+  const target = menuTarget(targetAt(world));
   const bubble = target ? null : linkBubbleAt(world);
   if (target) {
     selectContextTarget(target);

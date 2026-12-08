@@ -27,6 +27,15 @@ function labelOnWire() {
   return circuit.toJSON();
 }
 
+/** R1 at the origin, and a free wire down through its body at x = 0. */
+function wireThroughPart() {
+  const circuit = new Circuit();
+  runCommand(circuit, 'add resistor R1 --at 0 0');
+  const path = [{ x: 0, y: -200 }, { x: 0, y: 200 }];
+  circuit.createWireNet({ route: path, branches: [path] });
+  return circuit.toJSON();
+}
+
 /** Lines and arrows of every kind of heads, a box, a note, and a part. */
 function strokes() {
   const circuit = new Circuit();
@@ -142,6 +151,24 @@ describe('selection and editing', { skip: browserSkip() }, () => {
     await h.passTime(600);
     await press(300, 2, { detail: 2 });
     assert.equal(await h.evaluate(`!!document.querySelector('.label-inline-editor')`), false);
+  });
+
+  test('a click and a right click pick the same object: a wire through a part\'s body before the part', async () => {
+    await h.evaluate(`window.__load(${JSON.stringify(wireThroughPart())})`);
+    await h.evaluate(`${h.module('canvas-view.js')}.then((m) => m.fitView())`);
+    await h.settle();
+    await press(0, 20);
+    assert.ok(await ed('!!e.selectedWire || e.selectedWires.size > 0'), 'the click picks the wire');
+    assert.deepEqual((await selected()).parts, []);
+    await h.key('Escape');
+    await h.passTime(600);
+    const p = await at(0, 20);
+    await h.mouse('mouseMoved', p.x, p.y, { button: 'none', buttons: 0 });
+    await h.tap(p.x, p.y, { button: 'right' });
+    await h.until(`!document.querySelector('.component-context-menu').hidden`);
+    assert.ok(await ed('e.selectedNets.size === 1'), 'the menu is the wire\'s net');
+    assert.deepEqual((await selected()).parts, []);
+    await h.key('Escape');
   });
 
   test("the inline editor covers the label's text, stays on it when zoomed, and never scrolls the page", async () => {

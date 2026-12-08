@@ -1389,13 +1389,6 @@ function labelBeforeWire(label, w) {
   return !label || labelTextHolds(label, w, labelTextTolerance()) || !pickWire(w);
 }
 
-/** The label a pointer click picks: the top label, but a wire next to its
- *  text goes first. */
-export function pickPointedLabel(w) {
-  const label = pickLabel(w);
-  return labelBeforeWire(label, w) ? label : null;
-}
-
 export function annotationTextAt(world) {
   const p = { x: snap(world.x), y: snap(world.y) };
   for (const label of labels()) {
@@ -3562,8 +3555,7 @@ export function beginMarqueeSelection(startWorld, startClient, ev) {
 }
 
 function hasSelectableObjectAt(world) {
-  return !!(pickLabel(world) || annotationEndpointAt(world) ||
-    annotationTextAt(world) || annotationGeometryAt(world) || pickWire(world) || pickAt(world));
+  return !!targetAt(world);
 }
 
 /** `matchAt` for an unsnapped world point. */
@@ -3604,34 +3596,88 @@ function wireHitsAt(w) {
 // sits. The first click there picks the topmost object as always; clicking
 // the selected object again selects the next one under it.
 
-/** Selection keys under a point, topmost first, in the order a click picks:
- * the labels (text under the pointer first), a part with a pin there, the
- * wires (one per net), junction dots, then the parts whose box holds the
- * point. */
-function stackedSelectionCandidates(w) {
-  const keys = [];
-  const add = (key) => { if (!keys.includes(key)) keys.push(key); };
+/**
+ * What lies under a point, topmost first: the one order that a click, a
+ * double-click, a right-click, the radial menu, the hover, and the stacked
+ * click all read.
+ *
+ * 1. An annotation's vertex or end, a straight leg of a line or arrow, a
+ *    caption of an arrow or box, an outline (`annotation-*`, `annotation`).
+ * 2. The text labels. A label goes after the wires when the pointer is
+ *    in its box but not on its text, and a wire is there.
+ * 3. The parts with a pin at the point (`pin`).
+ * 4. The wires, one for each net, the nearest first (`wire`).
+ * 5. A junction dot at the point, the labels from step 2 that gave way,
+ *    the parts whose box holds the point, a supply bar (`part`, `label`).
+ */
+export function* targetsAt(w) {
+  const endpoint = annotationEndpointAt(w);
+  if (endpoint) yield { kind: 'annotation-point', label: endpoint.label, endpoint: endpoint.endpoint };
+  const segment = endpoint ? null : annotationSegmentAt(w);
+  if (segment) yield { kind: 'annotation-segment', label: segment.label, segment: segment.segment };
+  const text = annotationTextAt(w);
+  if (text) yield { kind: 'annotation-text', label: text };
+  const outline = annotationGeometryAt(w);
+  if (outline) yield { kind: 'annotation', label: outline };
   const under = labelsAt(w);
-  for (const label of under) if (labelBeforeWire(label, w)) add(`label:${label.id}`);
+  const yielded = [];
+  for (const label of under) {
+    if (!labelBeforeWire(label, w)) continue;
+    yielded.push(label);
+    yield { kind: 'label', label };
+  }
   const p = { x: snap(w.x), y: snap(w.y) };
   for (const c of sortedComps()) {
-    if (c.worldTerminals().some((t) => t.x === p.x && t.y === p.y)) add(`component:${c.refdes}`);
+    const t = c.worldTerminals().find((term) => term.x === p.x && term.y === p.y);
+    if (t) yield { kind: 'pin', refdes: c.refdes, term: t.name };
   }
   const first = pickWire(w);
-  const wires = first ? [first, ...wireHitsAt(w).sort((a, b) => a.distance - b.distance)] : [];
   const nets = new Set();
-  for (const hit of wires) {
+  for (const hit of first ? [first, ...wireHitsAt(w).sort((a, b) => a.distance - b.distance)] : []) {
     if (nets.has(hit.net.id)) continue;
     nets.add(hit.net.id);
-    add(`wire:${hit.net.id}:${hit.branch}:${hit.seg}`);
+    yield { kind: 'wire', hit };
   }
   for (const c of sortedComps()) {
-    if (c.type === 'solder' && c.transform.x === p.x && c.transform.y === p.y) add(`component:${c.refdes}`);
+    if (c.type === 'solder' && c.transform.x === p.x && c.transform.y === p.y) yield { kind: 'part', refdes: c.refdes };
   }
-  for (const label of under) add(`label:${label.id}`);
+  for (const label of under) if (!yielded.includes(label)) yield { kind: 'label', label };
+  let body = false;
   for (const c of sortedComps()) {
     const r = c.bboxWorld();
-    if (p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h) add(`component:${c.refdes}`);
+    if (p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h) {
+      body = true;
+      yield { kind: 'part', refdes: c.refdes };
+    }
+  }
+  const bar = body || first ? null : supplyBarHit(w);
+  if (bar) yield { kind: 'part', refdes: bar.refdes };
+}
+
+/** The topmost target under a point (targetsAt), or null. */
+export function targetAt(w) {
+  for (const target of targetsAt(w)) return target;
+  return null;
+}
+
+/** Whether a target is part of an annotation (a line, arrow, box, or circle). */
+export const isAnnotationTarget = (target) => !!target && target.kind.startsWith('annotation');
+
+/** A target's stacked-selection key: `label:`, `component:`, or `wire:`. */
+function targetKey(target) {
+  if (target.kind === 'label') return `label:${target.label.id}`;
+  if (target.kind === 'pin' || target.kind === 'part') return `component:${target.refdes}`;
+  if (target.kind === 'wire') return `wire:${target.hit.net.id}:${target.hit.branch}:${target.hit.seg}`;
+  return null;
+}
+
+/** Selection keys under a point in the order a click picks (targetsAt),
+ *  annotations left out: they take the press before the stacked click. */
+function stackedSelectionCandidates(w) {
+  const keys = [];
+  for (const target of targetsAt(w)) {
+    const key = targetKey(target);
+    if (key && !keys.includes(key)) keys.push(key);
   }
   return keys;
 }
@@ -4344,14 +4390,16 @@ let radialMenuEl = null;
 /** What a right press at `w` opens a radial menu for: a pin of a part with
  *  several, a part, a wire, or the empty paper. */
 function radialTarget(w) {
-  const hit = pickAt(w);
-  const component = hit?.refdes ? circuit.components.get(hit.refdes) : null;
-  if (component && hit.term && isPinDragCandidate(component.def)) return { kind: 'pin', refdes: hit.refdes, term: hit.term };
-  if (component) return { kind: 'part', refdes: hit.refdes };
-  const wireHit = pickWire(w);
-  if (wireHit) return { kind: 'wire', netId: wireHit.net.id, wireKey: `${wireHit.net.id}:${wireHit.branch}:${wireHit.seg}` };
-  if (circuit.labels.size && pickLabel(snappedWorld(w))) return null;
-  return { kind: 'paper' };
+  const target = targetAt(w);
+  if (!target) return { kind: 'paper' };
+  if (target.kind === 'pin') {
+    const component = circuit.components.get(target.refdes);
+    return isPinDragCandidate(component?.def) ? { kind: 'pin', refdes: target.refdes, term: target.term } : { kind: 'part', refdes: target.refdes };
+  }
+  if (target.kind === 'part') return { kind: 'part', refdes: target.refdes };
+  if (target.kind === 'wire') return { kind: 'wire', netId: target.hit.net.id, wireKey: `${target.hit.net.id}:${target.hit.branch}:${target.hit.seg}` };
+  // A label or an annotation: its context menu on release.
+  return null;
 }
 
 // ----- pin-drag wiring --------------------------------------------------------
@@ -4893,8 +4941,10 @@ function canvasMouseDown(ev) {
     drag = { mode: 'annotationbend', label: bendHit, startPoints: bendHit.points.map((point) => ({ ...point })), startBent: bendHit.bent, startClient, startWorld, startSnapshot: snapshot(), moved: false };
     return;
   }
-  const endpointHit = annotationEndpointAt(startWorld);
-  const annotationSegment = endpointHit ? null : annotationSegmentAt(startWorld);
+  // What the press lands on, in the one order (targetsAt).
+  const top = targetAt(startWorld);
+  const endpointHit = top?.kind === 'annotation-point' ? top : null;
+  const annotationSegment = top?.kind === 'annotation-segment' ? top : null;
   const pickedLine = endpointHit?.label || annotationSegment?.label;
   const vertexIndex = endpointHit?.endpoint.startsWith('vertex:') ? Number(endpointHit.endpoint.slice(7)) : -1;
   // Shift or Ctrl/Cmd on a vertex of the line already selected, or of any
@@ -4930,7 +4980,7 @@ function canvasMouseDown(ev) {
     drag = { mode: 'annotationendpoint', label: endpointHit.label, endpoint: endpointHit.endpoint, startClient, startWorld, startSnapshot: snapshot(), moved: false };
     return;
   }
-  const annotationText = annotationTextAt(startWorld);
+  const annotationText = top?.kind === 'annotation-text' ? top.label : null;
   if (annotationText) {
     if (armLabelCopyGrab(annotationText, startWorld, startClient, ev)) return;
     if (!isSelectionModifier(ev)) {
@@ -4966,7 +5016,7 @@ function canvasMouseDown(ev) {
     render();
     return;
   }
-  const annotationGeometry = annotationGeometryAt(startWorld);
+  const annotationGeometry = top?.kind === 'annotation' ? top.label : null;
   if (annotationGeometry) {
     if (armLabelCopyGrab(annotationGeometry, startWorld, startClient, ev)) return;
     if (isSelectionModifier(ev)) {
@@ -5015,8 +5065,11 @@ function canvasMouseDown(ev) {
     ? wireHitsAt(startWorld).find((hit) => `wire:${hit.net.id}:${hit.branch}:${hit.seg}` === preferred) || null
     : null;
 
-  // Labels draw on top of everything: picking one selects/drags it first.
-  const labelHit = preferredWire ? null : pickPointedLabel(startWorld);
+  // Past the annotations, the press picks what targetsAt puts first: a
+  // label, a pin, a wire, then a part's body. A stacked click can prefer a
+  // wire under it.
+  const pick = preferredWire ? { kind: 'wire', hit: preferredWire } : top;
+  const labelHit = pick?.kind === 'label' ? pick.label : null;
   if (labelHit) {
     const a = labelHit.anchorWorld();
     cursor = { x: snap(a.x), y: snap(a.y) };
@@ -5092,10 +5145,9 @@ function canvasMouseDown(ev) {
   lastLabelClick = null;
   lastWireClick = null;
 
-  // Wires render behind component bodies, but remain selectable inside or
-  // along them. Hit order: exact TERMINAL, then WIRE, then component bbox,
-  // then empty space.
-  const hit = preferredWire ? null : pickAt(startWorld) || (pickWire(startWorld) ? null : supplyBarHit(startWorld));
+  // Wires draw behind part bodies, but a wire inside or along a body is
+  // picked before the body.
+  const hit = pick?.kind === 'pin' ? { refdes: pick.refdes, term: pick.term } : pick?.kind === 'part' ? { refdes: pick.refdes } : null;
   const termHit = hit && hit.term ? hit : null;
   const componentHit = hit?.refdes ? circuit.components.get(hit.refdes) : null;
   if (componentHit && !termHit) {
@@ -5130,7 +5182,7 @@ function canvasMouseDown(ev) {
   }
 
   // Click/drag a wire: clicking selects its net, dragging edits a route run.
-  const wireHit = preferredWire || pickWire(startWorld);
+  const wireHit = pick?.kind === 'wire' ? pick.hit : null;
   if (wireHit) {
     const net = wireHit.net;
     if (net.terminals.length === 0) {
@@ -6753,17 +6805,17 @@ canvasEl.addEventListener('dblclick', (ev) => {
   if (performance.now() - bubbleDoubleClickAt < 1000) return;
   if (linkBubbleAt(clientToWorld(ev.clientX, ev.clientY))) return;
   const w = clientToWorld(ev.clientX, ev.clientY);
-  const label = pickPointedLabel(w);
-  if (label) editLabelOpened(label, w);
+  const target = targetAt(w);
+  // An annotation's double-click acts on the press (canvasMouseDown).
+  if (isAnnotationTarget(target)) return;
+  if (target?.kind === 'label') editLabelOpened(target.label, w);
   else {
-    const wire = pickWire(w);
-    const hit = pickAt(w) || (wire ? null : supplyBarHit(w));
-    const component = hit?.refdes ? circuit.components.get(hit.refdes) : null;
+    const component = target?.kind === 'pin' || target?.kind === 'part' ? circuit.components.get(target.refdes) : null;
     if (component) openComponentChildLabelEditor(component);
-    else if (wire) {
+    else if (target?.kind === 'wire') {
       selectedWire = null;
       selectedWires.clear();
-      selectedNets = new Set([wire.net.id]);
+      selectedNets = new Set([target.hit.net.id]);
       render();
     } else if (mode === 'normal' && !hasWireDraft() && !labelMode && !moveMode && !copyMode && !deleteMode
         && !hasSelectableObjectAt(w)) {

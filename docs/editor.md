@@ -150,6 +150,12 @@ terminal of the part being pointed at still picks that terminal.
 Selection is role-aware across components, labels, nets, annotations, and wire
 runs; clicking a selected object again selects the next object stacked at that
 point (`nextStackedSelection`), and a press there drags the selected one.
+What lies under the pointer has one order, `targetsAt` (main.js): an
+annotation's points, legs, caption, and outline; a text label on its text;
+a pin; the wires; a label beside a wire; a part's body. A click, a
+double-click, the context menu, the radial menu, the hover, and the stacked
+click all read it; a new pointer action reads it too. The Move tool keeps
+its own source rule (`selectedSetMoveSource`).
 Shift/Ctrl/Cmd+click toggles one object in the selection; a part toggled out
 takes its own labels, and a wire segment toggled out leaves its net no longer
 selected whole. A box replaces the selection, Shift+box adds to it, and

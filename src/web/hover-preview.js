@@ -9,7 +9,7 @@ import { componentsListEl, netsListEl } from './elements.js';
 import { updateAlignHover } from './align-tool.js';
 import { editor } from './editor-state.js';
 import { syncNetBeams } from './net-beams.js';
-import { annotationEndpointAt, annotationGeometryAt, annotationTextAt, namedGroupNets, nearestTerminal, pickAt, pickLabel, pickWire, removableVertexAt, scheduleInteractionRender } from './main.js';
+import { isAnnotationTarget, namedGroupNets, nearestTerminal, pickAt, pickLabel, pickWire, removableVertexAt, scheduleInteractionRender, targetAt } from './main.js';
 
 let hoverMove = false; // pointer rests where a press moves a block or box
 
@@ -68,9 +68,9 @@ export function updateCanvasHover(w) {
   // handles there can sit on top of them.
   const pinsRef = hitComponent && isPinDragCandidate(hitComponent.def) &&
     !(['block', 'chopper'].includes(hitComponent.type) && editor.multi.has(hitComponent.refdes)) ? hitComponent.refdes : null;
-  // Mirror canvasMouseDown's order: annotation drag points and outlines are
-  // picked before labels and components.
-  const annotation = selecting ? annotationEndpointAt(w)?.label || annotationGeometryAt(w) : null;
+  // The press's own order (targetsAt): an annotation on top is what a press takes.
+  const top = selecting ? targetAt(w) : null;
+  const annotation = isAnnotationTarget(top) ? top.label : null;
   // Delete shows a line's vertices when the pointer rests on one it can
   // remove alone.
   const deleteVertex = editor.deleteMode && !quiet ? removableVertexAt(w)?.label : null;
@@ -81,7 +81,7 @@ export function updateCanvasHover(w) {
     scheduleInteractionRender();
   }
   const move = annotation
-    ? annotation.kind === 'box' && !annotationTextAt(w)
+    ? annotation.kind === 'box' && top.kind === 'annotation'
     : !!(hitComponent?.type === 'block' && !hit.term && !pickLabel(w));
   if (move !== hoverMove) {
     hoverMove = move;
