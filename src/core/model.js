@@ -2,11 +2,11 @@ import { RAIL_NAMES, railNameKey } from './rail-names.js';
 import { stripMathDelimiters } from './tex-markup.js';
 import { normalizeWindows, windowsJSON } from './window-state.js';
 import { normalizeSketch, sketchJSON } from './sketch.js';
-import { normalizeNotes, notePictureIds, renameMentions } from './notes.js';
+import { normalizeNotes, notePictureIds, renameMentions, searchKey } from './notes.js';
 import { normalizeHistory } from './save-history.js';
 import { normalizeBand, normalizeOptimizeSetup } from './analysis/optimize-setup.js';
 import { applyTransform, applyDir, inverseTransform, rectFromPoints, rectsOverlap, rectUnion, transformRect } from './geometry.js';
-import { snap, snapPoint, GRID } from './grid.js';
+import { snap, snapPoint, GRID, floorGrid } from './grid.js';
 import { getSymbol, seriesTerminalNames } from './components/index.js';
 import { chopperSymbol } from './components/chopper.js';
 import { MUX_MAX_INPUTS, MUX_MIN_INPUTS, muxSymbol } from './components/mux.js';
@@ -652,28 +652,6 @@ export function containedWireSegments(paths = [], box) {
   return out;
 }
 
-/** Extract contiguous selected runs as standalone polylines.  Endpoints are
- * deliberately unanchored: callers can paste these as floating wire islands.
- * `selected` accepts {branch,segment} records or `branch:segment` strings. */
-export function extractWireIslands(paths = [], selected = []) {
-  const wanted = new Set(selected.map((s) => typeof s === 'string' ? s : `${s.branch}:${s.segment}`));
-  const out = [];
-  for (let branch = 0; branch < paths.length; branch++) {
-    const path = paths[branch] || [];
-    let start = null;
-    for (let segment = 1; segment <= path.length; segment++) {
-      const hit = segment < path.length && wanted.has(`${branch}:${segment}`);
-      if (hit && start === null) start = segment;
-      if ((!hit || segment === path.length) && start !== null) {
-        const end = hit && segment === path.length ? segment : segment - 1;
-        if (end >= start) out.push(path.slice(start - 1, end + 1).map((p) => ({ x: p.x, y: p.y })));
-        start = null;
-      }
-    }
-  }
-  return out;
-}
-
 /** Extract selected runs when retaining explicitly declared common junctions.
  * Each returned island is suitable for one terminal-less net.  Runs only join
  * when they meet at a supplied junction; ordinary disconnected runs remain
@@ -1302,11 +1280,6 @@ function normalizeSynthesisValues(raw) {
     gates: Array.isArray(raw.gates) ? gates.filter((gate) => raw.gates.includes(gate)) : gates,
     maxInputs: raw.maxInputs === 2 ? 2 : 3,
   };
-}
-
-/** Names as notes' mentions compare them (notes.js). */
-function searchMentionKey(text) {
-  return String(text ?? '').toLowerCase().replace(/[\s$\\_^{}]/g, '');
 }
 
 function analysisValuesJSON(values) {
@@ -4397,9 +4370,9 @@ export class Circuit {
    *  keeps it (mentions find parts first). */
   _renameNetMentions(from, to) {
     if (!this.notes || !from || !to || from === to) return;
-    const key = searchMentionKey(from);
-    if ([...this.nets.values()].some((other) => other.name && searchMentionKey(other.name) === key)) return;
-    if ([...this.components.values()].some((component) => searchMentionKey(component.refdes) === key)) return;
+    const key = searchKey(from);
+    if ([...this.nets.values()].some((other) => other.name && searchKey(other.name) === key)) return;
+    if ([...this.components.values()].some((component) => searchKey(component.refdes) === key)) return;
     this.notes = renameMentions(this.notes, from, to);
   }
 
@@ -4994,7 +4967,7 @@ export class Circuit {
     for (const child of captions) {
       const h = child.rowHeight() * GRID;
       // Its box's foot on or above the stack's top.
-      const y = Math.floor((reach.y - h / 2) / GRID) * GRID;
+      const y = floorGrid((reach.y - h / 2));
       const center = snap(reach.x + reach.w / 2);
       const tries = [0];
       for (let d = GRID; d <= reach.w / 2 + GRID * 4; d += GRID) tries.push(d, -d);

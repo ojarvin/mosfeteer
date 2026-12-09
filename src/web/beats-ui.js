@@ -5,8 +5,8 @@
  */
 
 import { element, setText } from './dom.js';
-import { DEFAULT_SLOT_CELLS, MAX_EDGE_SHIFT, MAX_ROW_CELLS, annotateTimingDiagram, parseTimingValue, timingStates, beatTimingBits, defaultTimingPairs, drawnTimingDiagram, existingTimingDiagram, removeTimingDiagram, renameTimingSignal, setTimingDiagram, timingBeatBands, timingMissing, timingPhases, timingRowSources } from '../core/timing-diagram.js';
-import { addBeat, beatTargetId, beatTitle, frameAt, introduceAt, setFrameFrom, mergeBeats, moveBeat, removeBeat, renameBeat, resolveBeat, setPresenceAt, setPresenceFrom, setSwitchFrom, switchGroupKey, switchPhase, switchState, switchStateAt, phaseBeats, samePhase, complementKey, phaseKey, switchPhases } from '../core/beats.js';
+import { DEFAULT_SLOT_CELLS, MAX_EDGE_SHIFT, MAX_ROW_CELLS, annotateTimingDiagram, parseTimingValue, timingStates, beatTimingBits, defaultTimingPairs, drawnTimingDiagram, existingTimingDiagram, removeTimingDiagram, renameTimingSignal, sameEdge, setTimingDiagram, timingBeatBands, timingMissing, timingPhases, timingRowSources } from '../core/timing-diagram.js';
+import { addBeat, beatTargetId, beatTitle, frameAt, introduceAt, setFrameFrom, mergeBeats, moveBeat, removeBeat, renameBeat, resolveBeat, setPresenceAt, setPresenceFrom, setSwitchFrom, switchGroupKey, switchPhase, switchState, switchStateAt, phaseBeats, sameFrame, samePhase, complementKey, phaseKey, switchPhases } from '../core/beats.js';
 import { svgString, texToLabelMarkup } from '../core/render.js';
 import { DRAWING_EXPORT_OPTIONS, hasDrawableSelection, selectionSubset } from '../core/selection-drawing.js';
 import { GRID } from '../core/grid.js';
@@ -84,7 +84,6 @@ function beatStripVisible() {
   return editor.beatStripOpen;
 }
 
-const sameFrame = (a, b) => (a === b) || (!!a && !!b && a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h);
 
 /** A frame padded as an export pads it: what the beat's figure shows. */
 export function paddedBeatFrame(frame) {
@@ -728,9 +727,8 @@ function openTimingDialog() {
     const [a, b] = levelAround(rows[r], at);
     return a !== b;
   };
-  const sameRef = (a, b) => samePhase(a.row, b.row) && a.at === b.at;
-  const usesEdge = (ref) => state.notes.marks.some((mark) => sameRef(mark, ref))
-    || [...state.notes.arrows, ...state.notes.spans].some((item) => sameRef(item.from, ref) || sameRef(item.to, ref));
+  const usesEdge = (ref) => state.notes.marks.some((mark) => sameEdge(mark, ref))
+    || [...state.notes.arrows, ...state.notes.spans].some((item) => sameEdge(item.from, ref) || sameEdge(item.to, ref));
   const edgeName = (ref) => {
     const r = rows.findIndex((row) => samePhase(row.key, ref.row));
     if (r < 0) return `${plainMarkup(ref.row)} ${ref.at + 1}`;
@@ -1051,7 +1049,7 @@ function openTimingDialog() {
   function edgeHandle(cell, r, at) {
     if (!hasEdge(r, at)) return;
     const ref = edgeRef(r, at);
-    const pending = state.pending && sameRef(state.pending.from, ref);
+    const pending = state.pending && sameEdge(state.pending.from, ref);
     const handle = element('span', {
       class: `timing-edge${usesEdge(ref) ? ' used' : ''}${pending ? ' pending' : ''}`,
       title: state.pending ? `${edgeName(ref)}: click to end the ${state.pending.kind} here` : `${edgeName(ref)}: click to pick this edge (a arrow, m mark, s span)`,
@@ -1086,7 +1084,7 @@ function openTimingDialog() {
     }
     status.textContent = '';
     if (kind === 'mark') {
-      const at = state.notes.marks.findIndex((mark) => sameRef(mark, ref));
+      const at = state.notes.marks.findIndex((mark) => sameEdge(mark, ref));
       if (at >= 0) state.notes.marks.splice(at, 1);
       else state.notes.marks.push(ref);
       state.pending = null;
@@ -1098,14 +1096,14 @@ function openTimingDialog() {
     } else {
       const { from } = state.pending;
       state.pending = null;
-      if (sameRef(from, ref)) {
+      if (sameEdge(from, ref)) {
         status.textContent = `${kind === 'arrow' ? 'An arrow' : 'A span'} must go between two different edges. Select a different edge.`;
         renderGrid();
         renderNotes();
         return;
       }
       const list = kind === 'arrow' ? state.notes.arrows : state.notes.spans;
-      if (!list.some((item) => sameRef(item.from, from) && sameRef(item.to, ref))) list.push(kind === 'arrow' ? { from, to: ref } : { from, to: ref, text: '' });
+      if (!list.some((item) => sameEdge(item.from, from) && sameEdge(item.to, ref))) list.push(kind === 'arrow' ? { from, to: ref } : { from, to: ref, text: '' });
     }
     change();
     // A new span asks for its text.

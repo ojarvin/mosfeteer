@@ -24,6 +24,16 @@ export function applyTransform(t, x, y) {
   return { x: t.x + px, y: t.y + py };
 }
 
+/** A transform's linear part as text: the images of the unit vectors. Two
+ *  transforms that turn a symbol the same way give the same text. */
+export function transformTurn(t) {
+  const at = { ...t, x: 0, y: 0 };
+  const o = applyTransform(at, 0, 0);
+  const a = applyTransform(at, 1, 0);
+  const b = applyTransform(at, 0, 1);
+  return `${a.x - o.x},${a.y - o.y},${b.x - o.x},${b.y - o.y}`;
+}
+
 /** Transform a unit DIRECTION vector (not a point) under a component transform:
  *  mirror (flip the affected axis) then rotate, same order as applyTransform.
  *  Translations do not affect a direction. */
@@ -140,13 +150,4 @@ export function fmt(n) {
 /** Point-free helper: format a point for SVG. */
 export function pt(p) {
   return `${p.x} ${p.y}`;
-}
-
-/**
- * Midpoint of two grid points snapped to grid, useful for wire bends.
- * (Two grid multiples average to a multiple of GRID/2; snap pulls it back
- * onto the full grid.)
- */
-export function midSnap(a, b) {
-  return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
 }

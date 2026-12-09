@@ -35,6 +35,7 @@ import { logLine } from './status-bar-ui.js';
 import { markSettingsChanged, onDocumentShown } from './main.js';
 import { MAX_WINDOW_PICTURE } from '../core/window-state.js';
 import { pngDataUrlBlob, writeDrawingToClipboard } from './clipboard.js';
+import { darkTheme } from './dom.js';
 
 /** How often a shown window asks whether its design's file changed. */
 const POLL_MS = 2000;
@@ -46,7 +47,6 @@ const windows = []; // { el, slot, doc | pasted, picture, view, fitted, etag, re
 let hidden = false;
 let pollTimer = null;
 
-const dark = () => document.documentElement.classList.contains('dark');
 
 // ----- remembering ------------------------------------------------------------------
 
@@ -151,7 +151,7 @@ function draw(win) {
   const picture = win.picture;
   if (!picture || !win.view) return;
   const { s, x, y } = win.view;
-  const href = picture.href[dark() ? 'dark' : 'light'];
+  const href = picture.href[darkTheme() ? 'dark' : 'light'];
   if (win.image.getAttribute('src') !== href) win.image.setAttribute('src', href);
   win.image.style.left = `${(picture.box.x - x) * s}px`;
   win.image.style.top = `${(picture.box.y - y) * s}px`;

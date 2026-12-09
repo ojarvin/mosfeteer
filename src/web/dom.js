@@ -1,5 +1,8 @@
 import { texToMathML } from '../core/render.js';
 
+/** Whether the page shows the dark theme. */
+export const darkTheme = () => document.documentElement.classList.contains('dark');
+
 /**
  * A DOM element in one call: `props` sets `class`, `text`, `html`, `on…`
  * listeners, and attributes (true as a bare attribute; false, null, and

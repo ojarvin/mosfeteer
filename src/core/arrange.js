@@ -14,7 +14,7 @@
  * were last saved, so a drawing changed by hand is the next one offered.
  */
 
-import { applyTransform, rectsOverlap, segmentCrossesRect } from './geometry.js';
+import { applyTransform, rectsOverlap, segmentCrossesRect, transformTurn } from './geometry.js';
 import { GRID, snap } from './grid.js';
 import { smartRoute } from './router.js';
 import { crossNetOverlaps } from './wiring.js';
@@ -27,14 +27,6 @@ import { findTopology, wiresJoining } from './topology-match.js';
 const CLEAR_REACH = 16;
 
 const pointKey = (p) => `${p.x},${p.y}`;
-
-/** A transform's linear part, as the images of the unit vectors. */
-function orientation(t) {
-  const o = applyTransform({ ...t, x: 0, y: 0 }, 0, 0);
-  const a = applyTransform({ ...t, x: 0, y: 0 }, 1, 0);
-  const b = applyTransform({ ...t, x: 0, y: 0 }, 0, 1);
-  return `${a.x - o.x},${a.y - o.y},${b.x - o.x},${b.y - o.y}`;
-}
 
 function ownedLabels(circuit) {
   const byOwner = new Map();
@@ -125,7 +117,7 @@ function drawingKey(refs, drawing) {
     const t = drawing.parts.get(ref);
     const labels = drawing.labels.get(ref)
       .map((l) => `${l.role || ''}:${l.offset ? pointKey(l.offset) : ''}:${l.align}`).sort().join('/');
-    return `${ref}@${rel(t)}#${orientation(t)}[${labels}]`;
+    return `${ref}@${rel(t)}#${transformTurn(t)}[${labels}]`;
   });
   const nets = drawing.nets.map((net) => {
     if (!net.paths) return '?';
@@ -543,7 +535,7 @@ function sameShape(refs, a, b) {
   const sign = (n) => Math.sign(n);
   const alike = (flip) => {
     const turned = (ref) => (flip ? transformComponentWorld(b(ref), { x: 0, y: 0 }, 'mirrorX') : b(ref));
-    for (const ref of refs) if (orientation(a(ref)) !== orientation(turned(ref))) return false;
+    for (const ref of refs) if (transformTurn(a(ref)) !== transformTurn(turned(ref))) return false;
     for (const u of refs) {
       for (const v of refs) {
         if (u >= v) continue;

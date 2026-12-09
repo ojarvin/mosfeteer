@@ -72,11 +72,6 @@ export function decodePngToRgb(png) {
   return { width, height, rgb };
 }
 
-/** One page, `widthPt` x `heightPt`, holding the PNG. */
-export function pngToPdf(png, size) {
-  return pngsToPdf([png], size);
-}
-
 /** One page per PNG: a set of beats as one document when no browser can
  *  print them as vectors. `size` is each page's `{ widthPt, heightPt }`, or
  *  a list of them, one per page (a framed beat is a picture of its own size). */

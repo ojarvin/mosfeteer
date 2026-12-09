@@ -10,7 +10,7 @@ import { Circuit } from './model.js';
 import { runCommand } from './commands.js';
 import { getSymbol } from './components/index.js';
 import { SYMBOL_SHEET_ROWS, symbolCategories } from './components/categories.js';
-import { GRID } from './grid.js';
+import { GRID, ceilGrid } from './grid.js';
 
 /** Symbols per row, and the space a symbol gets around its body. */
 const PER_ROW = 8;
@@ -21,7 +21,6 @@ const LABEL_ROOM = 2 * GRID;
 /** Category captions end this far left of the first column. */
 const CAPTION_GAP = 4 * GRID;
 
-const snapUp = (value) => Math.ceil(value / GRID) * GRID;
 
 /** The rows of the sheet: [{ title, types }], each at most PER_ROW long.
  *  A category's families take rows of their own (SYMBOL_SHEET_ROWS); only
@@ -54,14 +53,14 @@ export function symbolSheet(categories = symbolCategories()) {
   const boxes = (types) => types.map((type) => getSymbol(type).bbox);
   // Each column is as wide as the widest symbol anywhere, so the columns
   // line up down the whole sheet.
-  const pitch = snapUp(Math.max(...rows.flatMap((row) => boxes(row.types).map((box) => box.w))) + COLUMN_GAP);
+  const pitch = ceilGrid(Math.max(...rows.flatMap((row) => boxes(row.types).map((box) => box.w))) + COLUMN_GAP);
   const left = Math.min(...rows.flatMap((row) => boxes(row.types).map((box) => box.x)));
   let top = 0;
   for (const row of rows) {
     const rowBoxes = boxes(row.types);
     const above = -Math.min(...rowBoxes.map((box) => box.y));
     const below = Math.max(...rowBoxes.map((box) => box.y + box.h));
-    const y = snapUp(top + LABEL_ROOM + above);
+    const y = ceilGrid(top + LABEL_ROOM + above);
     row.types.forEach((type, column) => runCommand(circuit, `add ${type} --at ${column * pitch} ${y}`));
     if (row.title) {
       const id = `category_${row.title.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`;

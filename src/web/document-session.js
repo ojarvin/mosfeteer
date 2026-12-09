@@ -537,24 +537,35 @@ function openUnsavedDocument(state, name, message = null) {
   logLine(message || `Imported "${name}". Save (Ctrl/Cmd+S) to keep it in your workspace, or Save as to choose a folder.`);
 }
 
-/** A document as text, without what its windows show: window state is saved
- *  with the design but is no edit, so it never makes the design unsaved. */
+/** The parts of a document that are no edit. Neither what the windows
+ *  show, nor the names the file was saved under, nor the save history (the
+ *  file's, written as it changes: history-window.js), nor the sketch over it
+ *  (sketch-ui.js) ever make the design unsaved. A math label's measured size
+ *  (`mathBox`) is also no edit: a file saves it to read its size back. */
+const NO_EDIT_KEYS = ['windows', 'sketch', 'names', 'history'];
+
+/** A document's data as text, without the parts that are no edit. */
+function drawingTextOf(data) {
+  if (!data || typeof data !== 'object') return JSON.stringify(data);
+  const kept = { ...data };
+  for (const key of NO_EDIT_KEYS) delete kept[key];
+  if (Array.isArray(kept.labels)) kept.labels = kept.labels.map((label) => (label && 'mathBox' in label ? (({ mathBox, ...rest }) => rest)(label) : label));
+  return JSON.stringify(kept);
+}
+
+/** A document's text without the parts that are no edit (drawingTextOf). */
 function drawingText(text) {
   if (!text || !['"windows"', '"sketch"', '"names"', '"mathBox"', '"history"'].some((key) => text.includes(key))) return text;
-  try {
-    const data = JSON.parse(text);
-    // Neither what the windows show, nor the names the file was saved
-    // under, nor the size this browser measured a math label at (saved with
-    // it so a file reads its size back), nor the save history (the file's,
-    // written as it changes: history-window.js) ever make the design unsaved,
-    // nor the sketch over it (sketch-ui.js).
-    delete data.windows;
-    delete data.sketch;
-    delete data.names;
-    delete data.history;
-    for (const label of data.labels || []) delete label.mathBox;
-    return JSON.stringify(data);
-  } catch { return text; }
+  try { return drawingTextOf(JSON.parse(text)); } catch { return text; }
+}
+
+/** drawingText of the saved snapshot, kept until it changes: each change
+ *  of the design compares against it. */
+let savedDrawing = { text: null, value: null };
+function savedDrawingText() {
+  const text = editor.lastSavedSnapshot;
+  if (savedDrawing.text !== text) savedDrawing = { text, value: drawingText(text) };
+  return savedDrawing.value;
 }
 
 /** Whether the document differs from its file in its windows' state or its
@@ -676,7 +687,8 @@ export function adoptMeasuredBaseline() {
 function documentChanged({ cached = false } = {}) {
   const key = { revision: editor.modelRevision, preview: editor.previewRevision, circuit: editor.circuit, saved: editor.lastSavedSnapshot };
   if (cached && changedCache && Object.keys(key).every((field) => changedCache.key[field] === key[field])) return changedCache.changed;
-  changedCache = { key, changed: drawingText(snapshot()) !== drawingText(editor.lastSavedSnapshot) };
+  // The design's data straight to text, with no round trip through a snapshot.
+  changedCache = { key, changed: !editor.lastSavedSnapshot || drawingTextOf(editor.circuit.toJSON()) !== savedDrawingText() };
   return changedCache.changed;
 }
 

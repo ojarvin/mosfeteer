@@ -17,6 +17,7 @@ import { worldPerPixel } from './align-tool.js';
 import { editor } from './editor-state.js';
 import { beamGrowth } from './atlas-layout.js';
 import { reducedMotion } from './motion.js';
+import { darkTheme } from './dom.js';
 
 const SETTING_KEY = 'mosfeteer.netBeams';
 // A ground or supply net can have many names' worth of partners; past this
@@ -167,7 +168,7 @@ function drawGpu(drawn) {
   const k = w / vw;
   const screen = (p) => ({ x: (p.x - vx) * k, y: (p.y - vy) * k });
   const color = getComputedStyle(canvasEl).getPropertyValue('--accent').trim() || '#0e7c7b';
-  const dark = document.documentElement.classList.contains('dark');
+  const dark = darkTheme();
   const end = dark ? 0.55 : 0.4;
   const mid = dark ? 0.26 : 0.18;
   const from = screen(drawn.from);

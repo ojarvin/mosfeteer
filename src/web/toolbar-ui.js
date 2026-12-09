@@ -19,7 +19,7 @@ import { saveCircuit } from './document-session.js';
 import { editor } from './editor-state.js';
 import { removeAllNetHighlights } from './annotation-tools.js';
 import { activateAlign, activateAnnotation, activateCopy, activateDelete, activateHighlight, activateSketch, activateMove, activateNetLabel, activatePlace, activateSelect, activateShapeAnnotation, activateTable, activateWire, hasWireDraft, interactionState, render, restackSelected, selectedTransform } from './main.js';
-import { setAttr } from './dom.js';
+import { setAttr, darkTheme } from './dom.js';
 
 // The top toolbar drops button text in stages as its row runs out of space (see
 // toolbar-fit.js). Refit when the bar resizes or the document title changes.
@@ -534,13 +534,13 @@ function setFollowSystem(on) {
   if (on) {
     try { localStorage.removeItem(THEME_KEY); } catch { /* storage unavailable */ }
     applyTheme(!!systemDark?.matches, { store: false });
-  } else applyTheme(document.documentElement.classList.contains('dark'));
+  } else applyTheme(darkTheme());
   render();
   hintLine(on ? 'the theme follows the system' : 'the theme stays as it is');
 }
 
 export function toggleTheme() {
-  const next = !document.documentElement.classList.contains('dark');
+  const next = !darkTheme();
   // Redraw too: what is drawn per theme (a peek bubble's picture) follows.
   const apply = () => { applyTheme(next); render(); };
   // Crossfade the whole window where the browser supports view transitions.

@@ -109,11 +109,6 @@ function mathElement(tex, tag = 'span') {
 
 // ----- the model ---------------------------------------------------------------------
 
-function exactOf(report, key) {
-  const exact = report?.reports?.[key]?.exact;
-  return exact?.numeratorCoefficients && exact?.denominatorCoefficients ? exact : null;
-}
-
 /** A trace's parameters (core/analysis/bode-plot.js). */
 const parametersOf = (trace) => bodeParameters(editor.circuit, trace);
 

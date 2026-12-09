@@ -223,29 +223,6 @@ export function bodeSpecs(sketch, { corners = [], quantity = 'A_{v}', unityText 
   };
 }
 
-/**
- * Waveforms in time (the time-domain plot): each net's samples against the
- * sample index n, or time t in units of T_s. `traces`: `[{ label, color,
- * values, stairs }]`; `start` is the first sample's n.
- */
-export function waveSpec(traces, { start = 0, label = 'n' } = {}) {
-  return {
-    key: 'scope',
-    title: 'Waveforms',
-    x: { scale: 'linear', label },
-    y: { scale: 'linear', label: 'value' },
-    series: traces.map((trace) => ({
-      label: trace.label,
-      color: trace.color,
-      role: 'curve',
-      stairs: trace.stairs !== false,
-      points: Array.from(trace.values, (v, i) => [start + i, Number.isFinite(v) ? v : null]),
-    })),
-    vlines: [],
-    hlines: [{ y: 0, role: 'zero' }],
-  };
-}
-
 /** How many of a plot's traces are its own, before those added from
  *  files: a series' `trace` id counts on from there. */
 export const ownTraceCount = (plot) => (plot.kind === 'locus' ? 1 : plot.traces?.length || 0);

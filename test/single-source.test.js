@@ -48,6 +48,7 @@ function strays(pattern, home) {
 
 const RULES = [
   { what: 'the grid (40): use GRID, snap, ceilGrid, floorGrid', pattern: /[*/] ?40\b|\b40 ?\*|grid: 40\b/, home: ['src/core/grid.js'] },
+  { what: 'rounding to the grid: use snap, ceilGrid, floorGrid', pattern: /Math\.(floor|ceil|round)\(.*\/ ?GRID\) ?\* ?GRID/, home: ['src/core/grid.js'] },
   { what: 'the ink (#111): use DEFAULT_INK', pattern: /#111\b/, home: ['src/core/style.js'] },
   { what: 'the grid lines\' ink: use GRID_INK', pattern: /#e9e9e9\b/i, home: ['src/core/style.js'] },
   { what: 'the dark export\'s palette: use DARK_EXPORT', pattern: /#161618|#e8e8ec|#2b2b30|#55555a/i, home: ['src/core/style.js'] },

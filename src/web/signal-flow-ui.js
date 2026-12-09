@@ -47,7 +47,7 @@ import { alignLabelColumn, commit, markSettingsChanged, onDocumentShown, render,
 import { logLine } from './status-bar-ui.js';
 import { buttonIcon } from './icons.js';
 import { optimizeSection, renderOptimize, resetOptimize } from './optimize-ui.js';
-import { swingTestFrequency } from '../core/analysis/optimize.js';
+import { swingTestFrequency, typedFraction } from '../core/analysis/optimize.js';
 import { fractionText } from '../core/analysis/rounding.js';
 import { normalizeBand } from '../core/analysis/optimize-setup.js';
 import { controlPair, element as el, mathSpan, onFieldCommit } from './dom.js';
@@ -391,8 +391,8 @@ function runLocus() {
   const status = host.querySelector('.signal-flow-locus-status');
   const entry = latest?.entries?.[Number(host.querySelector('.signal-flow-locus-entry').value)];
   const name = host.querySelector('.signal-flow-locus-name').value;
-  const from = fraction(host.querySelector('.signal-flow-locus-from').value);
-  const to = fraction(host.querySelector('.signal-flow-locus-to').value);
+  const from = typedFraction(host.querySelector('.signal-flow-locus-from').value);
+  const to = typedFraction(host.querySelector('.signal-flow-locus-to').value);
   const ks = locusSteps(from, to);
   if (!entry || !name || !ks.length || Math.sign(from) !== Math.sign(to)) {
     status.textContent = 'Pick a result, a coefficient, and a range of one sign.';
@@ -1055,7 +1055,7 @@ const spectrumSegment = () => (SPECTRUM_SEGMENTS.includes(Number(flow().spectrum
 /** The input's f/fs for the spectrum: as typed, 0 a constant input (DC);
  *  blank, inside the band. */
 function spectrumFrequency(text) {
-  return String(text ?? '').trim() && fraction(text) === 0 ? 0 : testFrequency(text);
+  return String(text ?? '').trim() && typedFraction(text) === 0 ? 0 : testFrequency(text);
 }
 
 /** The spectrum's simulation, a section of its own: on or off, its input,
@@ -1241,12 +1241,6 @@ function redrawGraphPlot() {
   else renderGraph();
 }
 
-/** A number typed as f/fs: 0.004, 1/256. */
-function fraction(text) {
-  const match = String(text).trim().match(/^(\d*\.?\d+)\s*\/\s*(\d*\.?\d+)$/);
-  return match ? Number(match[1]) / Number(match[2]) : Number(String(text).trim());
-}
-
 /** The signal band, f0 and bw in f/fs: a line at bw, or two at f0 +- bw/2. */
 function bandControls() {
   const band = editor.circuit.analysisValues.band;
@@ -1254,9 +1248,9 @@ function bandControls() {
     // A fraction shows as typed (1/256), a number as its digits.
     const input = el('input', { type: 'text', class: 'signal-flow-band-field', value: band?.text?.[key] ?? (band?.[key] ? String(Number(band[key].toPrecision(6))) : ''), placeholder: key === 'f0' ? '0' : '-', 'aria-label': label, title });
     onFieldCommit(input, () => {
-      const f0 = fraction(row.querySelector('[data-key=f0]').value || '0');
+      const f0 = typedFraction(row.querySelector('[data-key=f0]').value || '0');
       const bwText = row.querySelector('[data-key=bw]').value.trim();
-      const bw = fraction(bwText);
+      const bw = typedFraction(bwText);
       if (bwText && !(bw > 0 && f0 >= 0)) return;
       const f0Text = row.querySelector('[data-key=f0]').value;
       editor.circuit.analysisValues.band = bwText ? normalizeBand({ f0: f0 || 0, bw, text: { f0: f0Text, bw: bwText } }) || undefined : undefined;

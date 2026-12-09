@@ -4,7 +4,7 @@ import { weightedGraphics } from './stroke-weight.js';
 import { ceilGrid, floorGrid, GRID } from './grid.js';
 import { autoRoute } from './router.js';
 import { DEFAULT_INK, GRID_INK, MATH_FONT_FAMILY, MONO_FONT_FAMILY, TABLE_RULE_ROOM_EM, TEXT_FONT_FAMILY, UI_FONT_FAMILY, escapeSvg, fontAttrs, labelFontSize, resolveColor, roleWidth, strokeAttrs, strokeWidth, styleAttrs, themeInkSvg } from './style.js';
-import { GREEK_LOWER, GREEK_UPPER, TEX_SPACE_WIDTHS, TEX_SYMBOLS, plainTexText, plotTextMarkup, texToLabelMarkup } from './tex-markup.js';
+import { GREEK_LOWER, GREEK_UPPER, TEX_SPACE_WIDTHS, TEX_SYMBOLS, plainTexText, texToLabelMarkup } from './tex-markup.js';
 import { INTERFACE_PIN_TYPES, LABEL_ALIGN_INSET, LABEL_FONT_SIZE, LABEL_LINE_ADVANCE, MATH_LABEL_PAD, PLOT_LEGEND_ROLE, PLOT_LEGEND_SAMPLE_ROOM, LabelInstance, hasInlineMath, inlineMathTex, isReferenceMarker, isShapeKind, parseLabelRuns, plotLegendCurves, referenceMarkerInfo, stripMathDelimiters } from './model.js';
 import { TIMING_ARROWHEAD, arrowheadEnds, bentArrowheads, curvedArrowGeometry, defaultArrowhead, polylineArrowheads } from './line-style.js';
 import { hiddenSupplyBarLabels, supplyBars } from './supply-bars.js';
@@ -388,10 +388,27 @@ export function svgPixelSize(svg) {
   };
 }
 
+/** How many converted TeX sources texToMathML keeps. A drawing repaints
+ *  its equations on each change, and most of them stay the same. */
+const MATHML_CACHE_SIZE = 2000;
+const mathMlCache = new Map();
+
 /** Convert the small TeX subset emitted by symbolic analysis into MathML.
  * MathML is rendered by the browser inside the live SVG through a
- * foreignObject; keeping this parser local avoids a runtime CDN dependency. */
+ * foreignObject; keeping this parser local avoids a runtime CDN dependency.
+ * The result depends on `source` alone, so it is kept (mathMlCache). */
 export function texToMathML(source) {
+  const key = String(source ?? '');
+  let markup = mathMlCache.get(key);
+  if (markup === undefined) {
+    if (mathMlCache.size >= MATHML_CACHE_SIZE) mathMlCache.clear();
+    markup = texToMathMLNow(key);
+    mathMlCache.set(key, markup);
+  }
+  return markup;
+}
+
+function texToMathMLNow(source) {
   const text = stripMathDelimiters(source).replace(/\s+/g, ' ').trim();
   const hasFraction = /\\frac\b/.test(text);
   let index = 0;

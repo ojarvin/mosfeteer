@@ -4,7 +4,7 @@ import { Circuit } from '../src/core/model.js';
 import { runCommand } from '../src/core/commands.js';
 import { createCmaes, seededRandom, symmetricEigen } from '../src/core/analysis/cmaes.js';
 import { normalizeOptimizeSetup } from '../src/core/analysis/optimize-setup.js';
-import { fitnessOf, optimizationParameters, pointValues, prepareObjective, runOptimization, specIntervals, swingTestFrequencies, swingTestFrequency } from '../src/core/analysis/optimize.js';
+import { fitnessOf, optimizationParameters, pointValues, prepareObjective, runOptimization, specIntervals, swingTestFrequencies, swingTestFrequency, typedFraction } from '../src/core/analysis/optimize.js';
 import { prepareSimulation } from '../src/core/analysis/simulate.js';
 
 // A short swing test, for the tests of the search itself.
@@ -900,4 +900,13 @@ test('a transfer function made into numbers once scores a candidate as the exact
       got.forEach((r, i) => assert.ok(Math.abs(r - want[i]) < 1e-9, `${entry.input} pole ${i}`));
     }
   }
+});
+
+test('typedFraction reads a fraction or digits, and NaN for other text', () => {
+  assert.equal(typedFraction(' 1/256 '), 1 / 256);
+  assert.equal(typedFraction('1. / .5'), 2);
+  assert.equal(typedFraction('0.004'), 0.004);
+  assert.equal(typedFraction('.5'), 0.5);
+  assert.ok(Number.isNaN(typedFraction('a/b')));
+  assert.equal(swingTestFrequency({ frequency: '1/8' }, null), 0.125);
 });

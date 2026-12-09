@@ -41,7 +41,9 @@ function lineEnd(line, index, atStart, half) {
   const q = atStart ? line[1] : line.at(-2);
   const length = Math.hypot(p.x - q.x, p.y - q.y) || 1;
   const out = { x: (p.x - q.x) / length, y: (p.y - q.y) / length };
-  return { index, atStart, p, out, reach: { x: p.x + out.x * half, y: p.y + out.y * half } };
+  const reach = { x: p.x + out.x * half, y: p.y + out.y * half };
+  // The keys of its point and its reach, made one time.
+  return { index, atStart, p, out, reach, pKey: key(p), reachKey: key(reach) };
 }
 
 /** Whether ends `a` and `b` meet as one line can pass through: where
@@ -51,10 +53,10 @@ function meeting(a, b) {
   // Straight on: the outward directions are opposite. A right angle: square.
   const straight = Math.abs(dot + 1) < 1e-6;
   const square = Math.abs(dot) < 1e-6;
-  if (key(a.p) === key(b.p)) return straight || square;
-  // One stops half a stroke short of the other's point, its cap reaching it.
-  if (key(a.reach) === key(b.p) || key(b.reach) === key(a.p)) return straight || square;
-  return false;
+  if (!straight && !square) return false;
+  // At one point, or one stops half a stroke short of the other's point,
+  // its cap reaching it.
+  return a.pKey === b.pKey || a.reachKey === b.pKey || b.reachKey === a.pKey;
 }
 
 /**
@@ -74,15 +76,26 @@ export function joinInkPaths(ds, width) {
   // Each end. Its point and the reach of its cap find it.
   const ends = lines.flatMap((line, index) => [lineEnd(line, index, true, half), lineEnd(line, index, false, half)]);
   const byPoint = new Map();
-  for (const end of ends) for (const k of new Set([key(end.p), key(end.reach)])) byPoint.set(k, [...(byPoint.get(k) || []), end]);
-  // The one other end an end can join, if there is exactly one.
+  const at = (k) => {
+    let list = byPoint.get(k);
+    if (!list) byPoint.set(k, (list = []));
+    return list;
+  };
+  for (const end of ends) {
+    at(end.pKey).push(end);
+    if (end.reachKey !== end.pKey) at(end.reachKey).push(end);
+  }
+  // The one other end an end can join, if there is exactly one. Any other
+  // end at the same point makes it a junction.
+  const partners = new Map();
   const partner = (end) => {
-    const near = new Set([...(byPoint.get(key(end.p)) || []), ...(byPoint.get(key(end.reach)) || [])]);
+    if (partners.has(end)) return partners.get(end);
+    const near = new Set([...(byPoint.get(end.pKey) || []), ...(byPoint.get(end.reachKey) || [])]);
     near.delete(end);
-    // Any other end at the same point makes it a junction.
-    const all = [...near].filter((other) => other.index !== end.index || other.atStart !== end.atStart);
-    if (all.length !== 1) return null;
-    return meeting(end, all[0]) ? all[0] : null;
+    const [only] = near;
+    const found = near.size === 1 && meeting(end, only) ? only : null;
+    partners.set(end, found);
+    return found;
   };
   const links = new Map();
   for (const end of ends) {

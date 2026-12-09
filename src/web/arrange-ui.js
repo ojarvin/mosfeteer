@@ -16,12 +16,13 @@ import { svgString } from '../core/render.js';
 import { DRAWING_EXPORT_OPTIONS } from '../core/selection-drawing.js';
 import { persistence } from './document-session.js';
 import { loadDesign } from './example-designs.js';
-import { applyExportDarkTheme, withEmbeddedMathFont } from './drawing-export.js';
+import { applyExportDarkTheme, svgDataUrl, withEmbeddedMathFont } from './drawing-export.js';
 import { editor } from './editor-state.js';
 import { canvasEl } from './elements.js';
 import { applyJson, recordHistoryEntry, render, selectedComps, setSelection, snapshot } from './main.js';
 import { revisionTime } from './modified-time.js';
 import { hintLine, logLine } from './status-bar-ui.js';
+import { darkTheme } from './dom.js';
 
 /** The workspace's designs as last read: path -> { revision, circuit }. */
 const designs = new Map();
@@ -50,8 +51,6 @@ export async function workspaceDesigns() {
   return out.sort((a, b) => b.time - a.time);
 }
 
-const dataUrl = (svg) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-const dark = () => document.documentElement.classList.contains('dark');
 
 /** The drawing a candidate comes from, around the parts it draws, the rest
  *  of that drawing faint: `{ light, dark }` picture URLs. Arranging by
@@ -79,7 +78,7 @@ async function candidatePicture(candidate, refs, before) {
   const ghostRefs = [...circuit.components.keys()].filter((ref) => !shown.has(ref));
   const svg = svgString(circuit, { ...DRAWING_EXPORT_OPTIONS, background: false, emptyHint: false, viewport, ghostRefs });
   const [light, darkSvg] = await Promise.all([withEmbeddedMathFont(svg), withEmbeddedMathFont(applyExportDarkTheme(svg))]);
-  return { light: dataUrl(light), dark: dataUrl(darkSvg) };
+  return { light: svgDataUrl(light), dark: svgDataUrl(darkSvg) };
 }
 
 function sourceName(candidate) {
@@ -198,7 +197,7 @@ function buildPicker(refs, before, candidates) {
       if (!urls) return;
       picture.dataset.light = urls.light;
       picture.dataset.dark = urls.dark;
-      picture.src = dark() ? urls.dark : urls.light;
+      picture.src = darkTheme() ? urls.dark : urls.light;
     });
     return item;
   });

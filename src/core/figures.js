@@ -222,7 +222,7 @@ function anchorFor(kind, base, w, rects = []) {
   const column = rects.filter((r) => r.x >= base.x + base.w);
   const next = column.length ? ceilGrid(Math.max(...column.map((r) => r.y + r.h))) + GAP : floorGrid(base.y);
   if (figureZone(kind) === 'right' || (kind !== 'timing' && column.length && next < base.y + base.h)) return { x: right, y: next };
-  const x = kind === 'timing' ? Math.max(floorGrid(base.x), Math.round((base.x + base.w / 2 - w / 2) / GRID) * GRID) : floorGrid(base.x);
+  const x = kind === 'timing' ? Math.max(floorGrid(base.x), snap((base.x + base.w / 2 - w / 2))) : floorGrid(base.x);
   return { x, y: ceilGrid(base.y + base.h) + CLEARANCE };
 }
 

@@ -22,7 +22,7 @@
  * when no rule applies.
  */
 
-import { add, multiply, power, rational, rationalFunction, symbol, isNumber, keyOf } from './rational.js';
+import { add, bigGcd, multiply, power, rational, rationalFunction, symbol, isNumber, keyOf } from './rational.js';
 import { dimensionOf } from './definitions.js';
 
 /** Expansions larger than this are left alone. */
@@ -33,13 +33,6 @@ const MAX_PARALLEL = 4;
 const cache = new WeakMap();
 
 // ----- sparse polynomials ----------------------------------------------------------
-
-function bigGcd(a, b) {
-  a = a < 0n ? -a : a;
-  b = b < 0n ? -b : b;
-  while (b) [a, b] = [b, a % b];
-  return a;
-}
 
 function fraction(n, d = 1n) {
   if (d < 0n) [n, d] = [-n, -d];

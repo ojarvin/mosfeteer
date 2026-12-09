@@ -20,7 +20,7 @@
 
 import { prepareSimulation } from '../core/analysis/simulate.js';
 import { TRACE_COLORS, diagramSymbols, hasSignalFlow, signalFlowGraph } from '../core/analysis/signal-flow.js';
-import { swingTestFrequency } from '../core/analysis/optimize.js';
+import { swingTestFrequency, typedFraction } from '../core/analysis/optimize.js';
 import { plotsBusy } from './plots-window.js';
 import { thinSeries } from '../core/plot-scale.js';
 import { controlPair, element as el } from './dom.js';
@@ -37,12 +37,6 @@ let last = null; // the last run shown: { sim, result, samples, amplitude, serie
 const colors = new Map(); // net key -> its color when shown
 
 const state = () => editor.circuit.windows.scope || { nets: [] };
-
-/** A frequency typed as f/fs: 0.004, 1/256. */
-function typedFraction(text) {
-  const match = String(text).trim().match(/^(\d*\.?\d+)\s*\/\s*(\d*\.?\d+)$/);
-  return match ? Number(match[1]) / Number(match[2]) : Number(String(text).trim());
-}
 
 function save(change) {
   editor.circuit.windows.scope = { ...state(), ...change };

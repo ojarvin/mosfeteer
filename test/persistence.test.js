@@ -8,7 +8,7 @@ import { Circuit } from '../src/core/model.js';
 import {
   browseFolder, browseNearestFolder, documentNameFromPath, fileRevision, documentPathFor, listDocuments, readDocumentFile, validDocumentName, writeFileAtomic,
 } from '../src/server/documents.js';
-import { decodePngToRgb, pngToPdf, pngsToPdf } from '../src/server/pdf-raster.js';
+import { decodePngToRgb, pngsToPdf } from '../src/server/pdf-raster.js';
 import { findChromium } from '../src/server/browser.js';
 import { allowedHosts, checkRequest } from '../src/server/request-guard.js';
 import { createSettingsStore, defaultWorkspace } from '../src/server/settings.js';
@@ -249,7 +249,7 @@ test('raster PDF fallback decodes every PNG filter and writes a valid one-page P
       assert.deepEqual([...rgb.subarray((y * 7 + x) * 3, (y * 7 + x) * 3 + 3)], expected, `${x},${y}`);
     }
   }
-  const pdf = pngToPdf(png, { widthPt: 450, heightPt: 225 }).toString('latin1');
+  const pdf = pngsToPdf([png], { widthPt: 450, heightPt: 225 }).toString('latin1');
   assert.match(pdf, /^%PDF-1\.4/);
   assert.match(pdf, /\/MediaBox \[0 0 450 225\]/);
   assert.match(pdf, /\/Width 7 \/Height 10/);

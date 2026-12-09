@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Circuit, componentNameIdentity, NET_HIGHLIGHT_COLORS, referenceMarkerNameConflicts, Net, parseTermRef, applyMarkup, containedWireSegments, extractWireIslands, extractWireFragments, transformWorldPoints, transformComponentWorld, parseLabelRuns } from '../src/core/model.js';
+import { Circuit, componentNameIdentity, NET_HIGHLIGHT_COLORS, referenceMarkerNameConflicts, Net, parseTermRef, applyMarkup, containedWireSegments, extractWireFragments, transformWorldPoints, transformComponentWorld, parseLabelRuns } from '../src/core/model.js';
 import { GRID, onGrid } from '../src/core/grid.js';
 import { segThroughInterior } from '../src/core/router.js';
 import { svgString } from '../src/core/render.js';
@@ -2499,13 +2499,10 @@ test('floating wire nets survive serialization and have drawable points', () => 
   assert.ok(copy.nets.get(diagonal.id).points().length >= 2);
 });
 
-test('wire segment containment and extraction keep independent contiguous islands', () => {
+test('wire segment containment finds the segments inside a box', () => {
   const paths = [[{ x: 0, y: 0 }, { x: 40, y: 0 }, { x: 40, y: 40 }, { x: 120, y: 40 }]];
   assert.deepEqual(containedWireSegments(paths, { x0: 0, y0: 0, x1: 40, y1: 40 }), [
     { branch: 0, segment: 1 }, { branch: 0, segment: 2 },
-  ]);
-  assert.deepEqual(extractWireIslands(paths, [{ branch: 0, segment: 1 }, { branch: 0, segment: 2 }]), [
-    [{ x: 0, y: 0 }, { x: 40, y: 0 }, { x: 40, y: 40 }],
   ]);
   assert.deepEqual(containedWireSegments([[{ x: 0, y: 0 }, { x: 0, y: 0 }]], { x0: -1, y0: -1, x1: 1, y1: 1 }), []);
 });

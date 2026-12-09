@@ -16,13 +16,13 @@ import { relinkNotes } from '../core/notes.js';
 import { showNotes } from './notes-window.js';
 import { noteTip } from './onboarding.js';
 import { brokenLinkPlaces, brokenLinks } from '../core/workspace-check.js';
-import { element as el } from './dom.js';
+import { element as el, darkTheme } from './dom.js';
 import { svgString } from '../core/render.js';
 import { designIndex, parseTags, searchDesign, tagsText } from '../core/design-index.js';
 import { DRAWING_EXPORT_OPTIONS } from '../core/selection-drawing.js';
 import { symbolSheet } from '../core/symbol-sheet.js';
 import { builtInDrawings } from '../core/arrange-builtins.js';
-import { GRID, snap } from '../core/grid.js';
+import { GRID, snap, ceilGrid, floorGrid } from '../core/grid.js';
 import { applyExportDarkTheme, withEmbeddedMathFont } from './drawing-export.js';
 import { relatednessOf } from '../core/design-related.js';
 import { linkArrow, linkCurve, linkDepths, linkGraph } from '../core/design-links.js';
@@ -273,8 +273,6 @@ function fitAllView() {
 
 // ----- the drawings -------------------------------------------------------------
 
-const cellFloor = (value) => Math.floor(value / GRID) * GRID;
-const cellCeil = (value) => Math.ceil(value / GRID) * GRID;
 
 /** Pack the designs by the whole grid cells they cover, then shift each
  *  drawing by whole cells into its slot: its grid lines continue the desk's.
@@ -286,9 +284,9 @@ const cellCeil = (value) => Math.ceil(value / GRID) * GRID;
  *  Anything else (what a search found, a sheet) packs to the window. */
 function placeDrawings(entries, previous = null, { desk = false, arrange = false } = {}) {
   const cells = new Map(entries.map((entry) => {
-    const x = cellFloor(entry.box.x);
-    const y = cellFloor(entry.box.y);
-    return [entry.id, { x, y, w: cellCeil(entry.box.x + entry.box.w) - x, h: cellCeil(entry.box.y + entry.box.h) - y }];
+    const x = floorGrid(entry.box.x);
+    const y = floorGrid(entry.box.y);
+    return [entry.id, { x, y, w: ceilGrid(entry.box.x + entry.box.w) - x, h: ceilGrid(entry.box.y + entry.box.h) - y }];
   }));
   const boxes = new Map(entries.map((entry) => [entry.id, entry.box]));
   // A part linking to another design links the two designs (by name).
@@ -481,7 +479,7 @@ async function loadWorkspace(generation) {
 let frameTheme = null;
 
 function theme() {
-  return frameTheme || (document.documentElement.classList.contains('dark') ? 'dark' : 'light');
+  return frameTheme || (darkTheme() ? 'dark' : 'light');
 }
 
 /** What the desk's colors are read for: the theme and the accent. */
@@ -887,7 +885,7 @@ function colors() {
     // what the drawing fills with paper (a plot, a block) blends in -- and
     // the shadow it casts.
     card: read('--paper', '#fff'),
-    shadow: document.documentElement.classList.contains('dark') ? 'rgba(0, 0, 0, 0.7)' : 'rgba(20, 24, 34, 0.28)',
+    shadow: darkTheme() ? 'rgba(0, 0, 0, 0.7)' : 'rgba(20, 24, 34, 0.28)',
     // The glow around the picked design's card: the accent, half seen.
     glow: translucent(read('--accent', '#0e7c7b'), 0.4),
   };

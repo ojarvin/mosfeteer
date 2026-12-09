@@ -25,7 +25,6 @@ export function tableLineCells(line) {
 
 export const TABLE_RULE = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
 const TABLE_LINE = /^\s*\|/;
-const RULE_CELL = /^:?-+:?$/;
 
 /** Whether `lines[i]` and the rule after it start a table. */
 export function isTableStart(lines, i) {

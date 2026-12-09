@@ -8,6 +8,7 @@ import { editor } from './editor-state.js';
 import { interactionState } from './main.js';
 import { ICON_PATHS } from './icon-paths.js';
 import { TOOL_CURSOR_ICONS, allToolCursors, toolCursorValue } from './tool-cursor.js';
+import { darkTheme } from './dom.js';
 
 export { ICON_PATHS } from './icon-paths.js';
 
@@ -20,7 +21,7 @@ let appliedToolCursor = null;
 
 /** Point `.canvas` at the cursor for the live tool; CSS inherits it into the SVG. */
 export function syncToolCursor(state = interactionState()) {
-  const dark = document.documentElement.classList.contains('dark');
+  const dark = darkTheme();
   const value = toolCursorValue(cursorIconFor(state), { dark, danger: state.key === 'delete' });
   if (value === appliedToolCursor) return; // each render calls this; only real changes touch style
   appliedToolCursor = value;

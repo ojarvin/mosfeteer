@@ -279,7 +279,7 @@ export function normalizeFrame(value) {
   return { x: round(x), y: round(y), w: round(w), h: round(h) };
 }
 
-const sameFrame = (a, b) => (a === b) || (!!a && !!b && a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h);
+export const sameFrame = (a, b) => (a === b) || (!!a && !!b && a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h);
 
 /** Per-beat frame (null: the whole drawing). */
 function frameTrack(beats) {

@@ -11,7 +11,7 @@
  * (`partsTableLayout`), not a size of its own.
  */
 
-import { GRID, ceilGrid } from './grid.js';
+import { GRID, ceilGrid, floorGrid } from './grid.js';
 import { MOS_SIZE_TYPES, lengthMeters } from './mos-size.js';
 import { parseLabelRuns } from './model.js';
 import { newFigureId, placeFigure, settlePlaced } from './figures.js';
@@ -322,7 +322,7 @@ export function addPartsTable(circuit, { parts = null, at = null } = {}) {
   }) : null;
   const corner = at || placeFigure(circuit, 'table', { size: partsTableLayout(circuit, { parts: list }) });
   const x = ceilGrid(corner.x);
-  const y = Math.floor(corner.y / GRID) * GRID;
+  const y = floorGrid(corner.y);
   const figure = { id: newFigureId(circuit, 'table'), ...partsTableFigure(list) };
   const box = circuit.addAnnotation('box', { x, y, end: { x: x + GRID, y: y + GRID }, table: { parts: list }, style: { lineStyle: 'solid' }, figure });
   box.syncTableBox();

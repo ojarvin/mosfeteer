@@ -305,11 +305,17 @@ export function swingTestFrequencies(first, band, count = SWING_RUNS) {
   return out;
 }
 
+/** A number typed as a fraction or as digits: 1/256, 0.004, .5, 3. NaN
+ *  for other text. */
+export function typedFraction(text) {
+  const value = String(text ?? '').trim();
+  const match = value.match(/^(\d+\.?\d*|\.\d+)\s*\/\s*(\d+\.?\d*|\.\d+)$/);
+  return match ? Number(match[1]) / Number(match[2]) : Number(value);
+}
+
 /** The swing test's sine frequency: the one set, else the band's middle. */
 export function swingTestFrequency(swing, band) {
-  const text = String(swing.frequency || '').trim();
-  const match = text.match(/^(\d+(?:\.\d*)?)\s*\/\s*(\d+(?:\.\d*)?)$/);
-  const set = match ? Number(match[1]) / Number(match[2]) : Number(text);
+  const set = typedFraction(swing.frequency || '');
   if (set > 0 && Number.isFinite(set)) return set;
   const edges = bandEdges(band);
   if (edges.length === 2) return (edges[0] + edges[1]) / 2;

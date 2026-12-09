@@ -154,6 +154,7 @@ __modules["src/core/analysis/annotation-tables.js"] = function (__require, __exp
 __exports.equationForLabel = equationForLabel;
 __exports.smallSignalAnnotationEntries = smallSignalAnnotationEntries;
 __exports.smallSignalTable = smallSignalTable;
+__exports.logicColumns = logicColumns;
 __exports.logicTableFits = logicTableFits;
 __exports.logicTable = logicTable;
 __exports.logicEquations = logicEquations;
@@ -310,6 +311,8 @@ function smallSignalTable(report, { excluded = new Set() } = {}) {
 
 // ----- logic -------------------------------------------------------------------
 
+/** The logic table's column names: the state then the inputs, the next
+ *  state then the outputs. The window's table and the drawing's share them. */
 function logicColumns(result) {
   return {
     left: [...result.states.map((state) => logicNameTex(state.name)), ...result.inputs.map((input) => logicNameTex(input.name))],
@@ -405,9 +408,7 @@ __modules["src/core/analysis/approximation.js"] = function (__require, __exports
 __exports.intrinsicallyDominates = intrinsicallyDominates;
 __exports.applyApproximations = applyApproximations;
 let OWN; __bind(() => { ({ OWN } = __require("src/core/analysis/shared.js")); });
-let cancelCommonPolynomialFactor; __bind(() => { ({ cancelCommonPolynomialFactor } = __require("src/core/analysis/polynomial-gcd.js")); });
 let add, equals, integer, multiply, polynomialCoefficients, power, rationalFunction, substituteRational, symbol; __bind(() => { ({ add, equals, integer, multiply, polynomialCoefficients, power, rationalFunction, substituteRational, symbol } = __require("src/core/analysis/rational.js")); });
-
 
 
 
@@ -2455,6 +2456,7 @@ __exports.chooseDefinitions = chooseDefinitions;
 __exports.nameDefinitions = nameDefinitions;
 __exports.symbolsIn = symbolsIn;
 let structuralKey, symbolText; __bind(() => { ({ structuralKey, symbolText } = __require("src/core/analysis/present.js")); });
+let bigGcd; __bind(() => { ({ bigGcd } = __require("src/core/analysis/rational.js")); });
 /**
  * Named sub-expressions for the displayed equations: the textbook's
  * "where Z_1 = ...". A large parameter-only sum that recurs, or that sits in
@@ -2467,6 +2469,7 @@ let structuralKey, symbolText; __bind(() => { ({ structuralKey, symbolText } = _
  * structure in `s` is never hidden behind a name, although its coefficients
  * can be named.
  */
+
 
 
 const MIN_LEAVES = 5;
@@ -2552,19 +2555,12 @@ function displayRoot(node) {
 
 const EXPANSION_LIMIT = 256;
 
-function gcd(a, b) {
-  a = a < 0n ? -a : a;
-  b = b < 0n ? -b : b;
-  while (b) [a, b] = [b, a % b];
-  return a;
-}
-
 function addCoefficient(map, key, [numerator, denominator]) {
   const [n, d] = map.get(key) || [0n, 1n];
   const sumNumerator = n * denominator + numerator * d;
   const sumDenominator = d * denominator;
   if (sumNumerator === 0n) { map.delete(key); return; }
-  const divisor = gcd(sumNumerator, sumDenominator);
+  const divisor = bigGcd(sumNumerator, sumDenominator);
   map.set(key, [sumNumerator / divisor, sumDenominator / divisor]);
 }
 
@@ -5799,7 +5795,7 @@ function coupledSubgraph(primitives = [], roots = [], options = {}) {
 __modules["src/core/analysis/group.js"] = function (__require, __exports) {
 __exports.groupForDisplay = groupForDisplay;
 __exports.withCommonFactor = withCommonFactor;
-let add, multiply, power, rational, rationalFunction, symbol, isNumber, keyOf; __bind(() => { ({ add, multiply, power, rational, rationalFunction, symbol, isNumber, keyOf } = __require("src/core/analysis/rational.js")); });
+let add, bigGcd, multiply, power, rational, rationalFunction, symbol, isNumber, keyOf; __bind(() => { ({ add, bigGcd, multiply, power, rational, rationalFunction, symbol, isNumber, keyOf } = __require("src/core/analysis/rational.js")); });
 let dimensionOf; __bind(() => { ({ dimensionOf } = __require("src/core/analysis/definitions.js")); });
 /**
  * The grouper: the final expression of a row, written in the forms a
@@ -5836,13 +5832,6 @@ const MAX_PARALLEL = 4;
 const cache = new WeakMap();
 
 // ----- sparse polynomials ----------------------------------------------------------
-
-function bigGcd(a, b) {
-  a = a < 0n ? -a : a;
-  b = b < 0n ? -b : b;
-  while (b) [a, b] = [b, a % b];
-  return a;
-}
 
 function fraction(n, d = 1n) {
   if (d < 0n) [n, d] = [-n, -d];
@@ -7784,9 +7773,9 @@ function drawWires(circuit, nets, conns, { above }) {
     // the middle of its channel out, so the turns spread evenly.
     const jogs = (lo, hi) => {
       const [from, to] = conn.channel || [lo, hi];
-      const mid = Math.round((Math.max(lo, from) + Math.min(hi, to)) / 2 / GRID) * GRID;
+      const mid = snap((Math.max(lo, from) + Math.min(hi, to)) / 2);
       const xs = [];
-      for (let x = Math.ceil(lo / GRID) * GRID; x <= hi; x += GRID) xs.push(x);
+      for (let x = ceilGrid(lo); x <= hi; x += GRID) xs.push(x);
       const reuse = new Set(wires.get(net).filter((seg) => seg.a.x === seg.b.x && seg.a.x !== net.x).map((seg) => seg.a.x));
       return xs.sort((p, q) => (reuse.has(q) - reuse.has(p)) || Math.abs(p - mid) - Math.abs(q - mid));
     };
@@ -11180,6 +11169,7 @@ __exports.specIntervals = specIntervals;
 __exports.specDb = specDb;
 __exports.poleMeasures = poleMeasures;
 __exports.swingTestFrequencies = swingTestFrequencies;
+__exports.typedFraction = typedFraction;
 __exports.swingTestFrequency = swingTestFrequency;
 __exports.prepareObjective = prepareObjective;
 __exports.createOptimizer = createOptimizer;
@@ -11502,11 +11492,17 @@ function swingTestFrequencies(first, band, count = SWING_RUNS) {
   return out;
 }
 
+/** A number typed as a fraction or as digits: 1/256, 0.004, .5, 3. NaN
+ *  for other text. */
+function typedFraction(text) {
+  const value = String(text ?? '').trim();
+  const match = value.match(/^(\d+\.?\d*|\.\d+)\s*\/\s*(\d+\.?\d*|\.\d+)$/);
+  return match ? Number(match[1]) / Number(match[2]) : Number(value);
+}
+
 /** The swing test's sine frequency: the one set, else the band's middle. */
 function swingTestFrequency(swing, band) {
-  const text = String(swing.frequency || '').trim();
-  const match = text.match(/^(\d+(?:\.\d*)?)\s*\/\s*(\d+(?:\.\d*)?)$/);
-  const set = match ? Number(match[1]) / Number(match[2]) : Number(text);
+  const set = typedFraction(swing.frequency || '');
   if (set > 0 && Number.isFinite(set)) return set;
   const edges = bandEdges(band);
   if (edges.length === 2) return (edges[0] + edges[1]) / 2;
@@ -14361,6 +14357,7 @@ function componentsOfSymbols(names, table) {
 };
 
 __modules["src/core/analysis/rational.js"] = function (__require, __exports) {
+__exports.bigGcd = bigGcd;
 __exports.isNumber = isNumber;
 __exports.isZero = isZero;
 __exports.rational = rational;
@@ -14390,12 +14387,16 @@ const ONE = Object.freeze({ kind: 'number', numerator: 1n, denominator: 1n });
 const MINUS_ONE = Object.freeze({ kind: 'number', numerator: -1n, denominator: 1n });
 const DEFAULT_MAX_OPERATIONS = 200000;
 
-function gcd(a, b) {
+/** The greatest common divisor of two BigInts, not negative: 0n for two zeros. */
+function bigGcd(a, b) {
   let x = a < 0n ? -a : a;
   let y = b < 0n ? -b : b;
   while (y !== 0n) [x, y] = [y, x % y];
-  return x || 1n;
+  return x;
 }
+
+/** A divisor for a fraction: bigGcd, and 1n for two zeros. */
+const gcd = (a, b) => bigGcd(a, b) || 1n;
 
 function integerValue(value) {
   if (typeof value === 'bigint') return value;
@@ -23159,7 +23160,7 @@ __exports.arrangementCandidates = arrangementCandidates;
 __exports.applyArrangement = applyArrangement;
 __exports.cellsIn = cellsIn;
 __exports.cellDrawing = cellDrawing;
-let applyTransform, rectsOverlap, segmentCrossesRect; __bind(() => { ({ applyTransform, rectsOverlap, segmentCrossesRect } = __require("src/core/geometry.js")); });
+let applyTransform, rectsOverlap, segmentCrossesRect, transformTurn; __bind(() => { ({ applyTransform, rectsOverlap, segmentCrossesRect, transformTurn } = __require("src/core/geometry.js")); });
 let GRID, snap; __bind(() => { ({ GRID, snap } = __require("src/core/grid.js")); });
 let smartRoute; __bind(() => { ({ smartRoute } = __require("src/core/router.js")); });
 let crossNetOverlaps; __bind(() => { ({ crossNetOverlaps } = __require("src/core/wiring.js")); });
@@ -23195,14 +23196,6 @@ let findTopology, wiresJoining; __bind(() => { ({ findTopology, wiresJoining } =
 const CLEAR_REACH = 16;
 
 const pointKey = (p) => `${p.x},${p.y}`;
-
-/** A transform's linear part, as the images of the unit vectors. */
-function orientation(t) {
-  const o = applyTransform({ ...t, x: 0, y: 0 }, 0, 0);
-  const a = applyTransform({ ...t, x: 0, y: 0 }, 1, 0);
-  const b = applyTransform({ ...t, x: 0, y: 0 }, 0, 1);
-  return `${a.x - o.x},${a.y - o.y},${b.x - o.x},${b.y - o.y}`;
-}
 
 function ownedLabels(circuit) {
   const byOwner = new Map();
@@ -23293,7 +23286,7 @@ function drawingKey(refs, drawing) {
     const t = drawing.parts.get(ref);
     const labels = drawing.labels.get(ref)
       .map((l) => `${l.role || ''}:${l.offset ? pointKey(l.offset) : ''}:${l.align}`).sort().join('/');
-    return `${ref}@${rel(t)}#${orientation(t)}[${labels}]`;
+    return `${ref}@${rel(t)}#${transformTurn(t)}[${labels}]`;
   });
   const nets = drawing.nets.map((net) => {
     if (!net.paths) return '?';
@@ -23711,7 +23704,7 @@ function sameShape(refs, a, b) {
   const sign = (n) => Math.sign(n);
   const alike = (flip) => {
     const turned = (ref) => (flip ? transformComponentWorld(b(ref), { x: 0, y: 0 }, 'mirrorX') : b(ref));
-    for (const ref of refs) if (orientation(a(ref)) !== orientation(turned(ref))) return false;
+    for (const ref of refs) if (transformTurn(a(ref)) !== transformTurn(turned(ref))) return false;
     for (const u of refs) {
       for (const v of refs) {
         if (u >= v) continue;
@@ -25066,6 +25059,7 @@ function resolveBeat(circuit, index) {
 }
 
 __exports.SWITCH_TYPES = SWITCH_TYPES;
+__exports.sameFrame = sameFrame;
 };
 
 __modules["src/core/bode-figure.js"] = function (__require, __exports) {
@@ -32678,11 +32672,10 @@ function unpackText(packed) {
 __modules["src/core/design-index.js"] = function (__require, __exports) {
 __exports.parseTags = parseTags;
 __exports.tagsText = tagsText;
-__exports.searchKey = searchKey;
 __exports.designIndex = designIndex;
 __exports.searchDesign = searchDesign;
 let isReferenceMarker, normalizeTags; __bind(() => { ({ isReferenceMarker, normalizeTags } = __require("src/core/model.js")); });
-let noteDesignLinks; __bind(() => { ({ noteDesignLinks } = __require("src/core/notes.js")); });
+let noteDesignLinks, searchKey; __bind(() => { ({ noteDesignLinks, searchKey } = __require("src/core/notes.js")); });
 /**
  * What a design contains, for searching a workspace: its tags, parts (name,
  * label, type), named nets, and texts, each with where it is drawn. It is
@@ -32708,10 +32701,8 @@ function tagsText(tags) {
   return normalizeTags(tags).join(' ');
 }
 
-/** Text as it is searched: lower case, markup and spacing gone. */
-function searchKey(text) {
-  return String(text ?? '').toLowerCase().replace(/[\s$\\_^{}]/g, '');
-}
+// Text as it is searched (notes.js searchKey).
+
 
 const box = (r) => ({ x: r.x, y: r.y, w: r.w, h: r.h });
 
@@ -32808,6 +32799,7 @@ function searchDesign(index, name, query) {
 }
 
 __exports.normalizeTags = normalizeTags;
+__exports.searchKey = searchKey;
 };
 
 __modules["src/core/design-links.js"] = function (__require, __exports) {
@@ -33449,7 +33441,7 @@ function anchorFor(kind, base, w, rects = []) {
   const column = rects.filter((r) => r.x >= base.x + base.w);
   const next = column.length ? ceilGrid(Math.max(...column.map((r) => r.y + r.h))) + GAP : floorGrid(base.y);
   if (figureZone(kind) === 'right' || (kind !== 'timing' && column.length && next < base.y + base.h)) return { x: right, y: next };
-  const x = kind === 'timing' ? Math.max(floorGrid(base.x), Math.round((base.x + base.w / 2 - w / 2) / GRID) * GRID) : floorGrid(base.x);
+  const x = kind === 'timing' ? Math.max(floorGrid(base.x), snap((base.x + base.w / 2 - w / 2))) : floorGrid(base.x);
   return { x, y: ceilGrid(base.y + base.h) + CLEARANCE };
 }
 
@@ -33657,6 +33649,7 @@ __exports.targetTable = targetTable;
 
 __modules["src/core/geometry.js"] = function (__require, __exports) {
 __exports.applyTransform = applyTransform;
+__exports.transformTurn = transformTurn;
 __exports.applyDir = applyDir;
 __exports.transformToSvg = transformToSvg;
 __exports.transformRect = transformRect;
@@ -33668,7 +33661,6 @@ __exports.segmentCrossesRect = segmentCrossesRect;
 __exports.distanceToSegment = distanceToSegment;
 __exports.fmt = fmt;
 __exports.pt = pt;
-__exports.midSnap = midSnap;
 
 /**
  * Component/wire transforming. A transform is:
@@ -33693,6 +33685,16 @@ function applyTransform(t, x, y) {
     [px, py] = [py, -px];
   }
   return { x: t.x + px, y: t.y + py };
+}
+
+/** A transform's linear part as text: the images of the unit vectors. Two
+ *  transforms that turn a symbol the same way give the same text. */
+function transformTurn(t) {
+  const at = { ...t, x: 0, y: 0 };
+  const o = applyTransform(at, 0, 0);
+  const a = applyTransform(at, 1, 0);
+  const b = applyTransform(at, 0, 1);
+  return `${a.x - o.x},${a.y - o.y},${b.x - o.x},${b.y - o.y}`;
 }
 
 /** Transform a unit DIRECTION vector (not a point) under a component transform:
@@ -33813,15 +33815,6 @@ function pt(p) {
   return `${p.x} ${p.y}`;
 }
 
-/**
- * Midpoint of two grid points snapped to grid, useful for wire bends.
- * (Two grid multiples average to a multiple of GRID/2; snap pulls it back
- * onto the full grid.)
- */
-function midSnap(a, b) {
-  return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-}
-
 };
 
 __modules["src/core/grid.js"] = function (__require, __exports) {
@@ -33847,7 +33840,7 @@ function snapPoint(x, y) {
   return { x: snap(x), y: snap(y) };
 }
 
-/** True if n is (lexact triangle) a grid multiple. */
+/** True if n is a grid multiple (within eps). */
 function onGrid(n, eps = 1e-9) {
   return Math.abs(n / GRID - Math.round(n / GRID)) < eps;
 }
@@ -33914,7 +33907,9 @@ function lineEnd(line, index, atStart, half) {
   const q = atStart ? line[1] : line.at(-2);
   const length = Math.hypot(p.x - q.x, p.y - q.y) || 1;
   const out = { x: (p.x - q.x) / length, y: (p.y - q.y) / length };
-  return { index, atStart, p, out, reach: { x: p.x + out.x * half, y: p.y + out.y * half } };
+  const reach = { x: p.x + out.x * half, y: p.y + out.y * half };
+  // The keys of its point and its reach, made one time.
+  return { index, atStart, p, out, reach, pKey: key(p), reachKey: key(reach) };
 }
 
 /** Whether ends `a` and `b` meet as one line can pass through: where
@@ -33924,10 +33919,10 @@ function meeting(a, b) {
   // Straight on: the outward directions are opposite. A right angle: square.
   const straight = Math.abs(dot + 1) < 1e-6;
   const square = Math.abs(dot) < 1e-6;
-  if (key(a.p) === key(b.p)) return straight || square;
-  // One stops half a stroke short of the other's point, its cap reaching it.
-  if (key(a.reach) === key(b.p) || key(b.reach) === key(a.p)) return straight || square;
-  return false;
+  if (!straight && !square) return false;
+  // At one point, or one stops half a stroke short of the other's point,
+  // its cap reaching it.
+  return a.pKey === b.pKey || a.reachKey === b.pKey || b.reachKey === a.pKey;
 }
 
 /**
@@ -33947,15 +33942,26 @@ function joinInkPaths(ds, width) {
   // Each end. Its point and the reach of its cap find it.
   const ends = lines.flatMap((line, index) => [lineEnd(line, index, true, half), lineEnd(line, index, false, half)]);
   const byPoint = new Map();
-  for (const end of ends) for (const k of new Set([key(end.p), key(end.reach)])) byPoint.set(k, [...(byPoint.get(k) || []), end]);
-  // The one other end an end can join, if there is exactly one.
+  const at = (k) => {
+    let list = byPoint.get(k);
+    if (!list) byPoint.set(k, (list = []));
+    return list;
+  };
+  for (const end of ends) {
+    at(end.pKey).push(end);
+    if (end.reachKey !== end.pKey) at(end.reachKey).push(end);
+  }
+  // The one other end an end can join, if there is exactly one. Any other
+  // end at the same point makes it a junction.
+  const partners = new Map();
   const partner = (end) => {
-    const near = new Set([...(byPoint.get(key(end.p)) || []), ...(byPoint.get(key(end.reach)) || [])]);
+    if (partners.has(end)) return partners.get(end);
+    const near = new Set([...(byPoint.get(end.pKey) || []), ...(byPoint.get(end.reachKey) || [])]);
     near.delete(end);
-    // Any other end at the same point makes it a junction.
-    const all = [...near].filter((other) => other.index !== end.index || other.atStart !== end.atStart);
-    if (all.length !== 1) return null;
-    return meeting(end, all[0]) ? all[0] : null;
+    const [only] = near;
+    const found = near.size === 1 && meeting(end, only) ? only : null;
+    partners.set(end, found);
+    return found;
   };
   const links = new Map();
   for (const end of ends) {
@@ -35134,7 +35140,6 @@ __exports.plotLegendCurves = plotLegendCurves;
 __exports.indentText = indentText;
 __exports.applyMarkup = applyMarkup;
 __exports.containedWireSegments = containedWireSegments;
-__exports.extractWireIslands = extractWireIslands;
 __exports.extractWireFragments = extractWireFragments;
 __exports.transformWorldPoints = transformWorldPoints;
 __exports.transformNetLabelPlacement = transformNetLabelPlacement;
@@ -35160,11 +35165,11 @@ let RAIL_NAMES, railNameKey; __bind(() => { ({ RAIL_NAMES, railNameKey } = __req
 let stripMathDelimiters; __bind(() => { ({ stripMathDelimiters } = __require("src/core/tex-markup.js")); });
 let normalizeWindows, windowsJSON; __bind(() => { ({ normalizeWindows, windowsJSON } = __require("src/core/window-state.js")); });
 let normalizeSketch, sketchJSON; __bind(() => { ({ normalizeSketch, sketchJSON } = __require("src/core/sketch.js")); });
-let normalizeNotes, notePictureIds, renameMentions; __bind(() => { ({ normalizeNotes, notePictureIds, renameMentions } = __require("src/core/notes.js")); });
+let normalizeNotes, notePictureIds, renameMentions, searchKey; __bind(() => { ({ normalizeNotes, notePictureIds, renameMentions, searchKey } = __require("src/core/notes.js")); });
 let normalizeHistory; __bind(() => { ({ normalizeHistory } = __require("src/core/save-history.js")); });
 let normalizeBand, normalizeOptimizeSetup; __bind(() => { ({ normalizeBand, normalizeOptimizeSetup } = __require("src/core/analysis/optimize-setup.js")); });
 let applyTransform, applyDir, inverseTransform, rectFromPoints, rectsOverlap, rectUnion, transformRect; __bind(() => { ({ applyTransform, applyDir, inverseTransform, rectFromPoints, rectsOverlap, rectUnion, transformRect } = __require("src/core/geometry.js")); });
-let snap, snapPoint, GRID; __bind(() => { ({ snap, snapPoint, GRID } = __require("src/core/grid.js")); });
+let snap, snapPoint, GRID, floorGrid; __bind(() => { ({ snap, snapPoint, GRID, floorGrid } = __require("src/core/grid.js")); });
 let getSymbol, seriesTerminalNames; __bind(() => { ({ getSymbol, seriesTerminalNames } = __require("src/core/components/index.js")); });
 let chopperSymbol; __bind(() => { ({ chopperSymbol } = __require("src/core/components/chopper.js")); });
 let MUX_MAX_INPUTS, MUX_MIN_INPUTS, muxSymbol; __bind(() => { ({ MUX_MAX_INPUTS, MUX_MIN_INPUTS, muxSymbol } = __require("src/core/components/mux.js")); });
@@ -35843,28 +35848,6 @@ function containedWireSegments(paths = [], box) {
   return out;
 }
 
-/** Extract contiguous selected runs as standalone polylines.  Endpoints are
- * deliberately unanchored: callers can paste these as floating wire islands.
- * `selected` accepts {branch,segment} records or `branch:segment` strings. */
-function extractWireIslands(paths = [], selected = []) {
-  const wanted = new Set(selected.map((s) => typeof s === 'string' ? s : `${s.branch}:${s.segment}`));
-  const out = [];
-  for (let branch = 0; branch < paths.length; branch++) {
-    const path = paths[branch] || [];
-    let start = null;
-    for (let segment = 1; segment <= path.length; segment++) {
-      const hit = segment < path.length && wanted.has(`${branch}:${segment}`);
-      if (hit && start === null) start = segment;
-      if ((!hit || segment === path.length) && start !== null) {
-        const end = hit && segment === path.length ? segment : segment - 1;
-        if (end >= start) out.push(path.slice(start - 1, end + 1).map((p) => ({ x: p.x, y: p.y })));
-        start = null;
-      }
-    }
-  }
-  return out;
-}
-
 /** Extract selected runs when retaining explicitly declared common junctions.
  * Each returned island is suitable for one terminal-less net.  Runs only join
  * when they meet at a supplied junction; ordinary disconnected runs remain
@@ -36493,11 +36476,6 @@ function normalizeSynthesisValues(raw) {
     gates: Array.isArray(raw.gates) ? gates.filter((gate) => raw.gates.includes(gate)) : gates,
     maxInputs: raw.maxInputs === 2 ? 2 : 3,
   };
-}
-
-/** Names as notes' mentions compare them (notes.js). */
-function searchMentionKey(text) {
-  return String(text ?? '').toLowerCase().replace(/[\s$\\_^{}]/g, '');
 }
 
 function analysisValuesJSON(values) {
@@ -39588,9 +39566,9 @@ class Circuit {
    *  keeps it (mentions find parts first). */
   _renameNetMentions(from, to) {
     if (!this.notes || !from || !to || from === to) return;
-    const key = searchMentionKey(from);
-    if ([...this.nets.values()].some((other) => other.name && searchMentionKey(other.name) === key)) return;
-    if ([...this.components.values()].some((component) => searchMentionKey(component.refdes) === key)) return;
+    const key = searchKey(from);
+    if ([...this.nets.values()].some((other) => other.name && searchKey(other.name) === key)) return;
+    if ([...this.components.values()].some((component) => searchKey(component.refdes) === key)) return;
     this.notes = renameMentions(this.notes, from, to);
   }
 
@@ -40185,7 +40163,7 @@ class Circuit {
     for (const child of captions) {
       const h = child.rowHeight() * GRID;
       // Its box's foot on or above the stack's top.
-      const y = Math.floor((reach.y - h / 2) / GRID) * GRID;
+      const y = floorGrid((reach.y - h / 2));
       const center = snap(reach.x + reach.w / 2);
       const tries = [0];
       for (let d = GRID; d <= reach.w / 2 + GRID * 4; d += GRID) tries.push(d, -d);
@@ -44049,8 +44027,9 @@ let formatNotesTable, isTableStart; __bind(() => { ({ formatNotesTable, isTableS
 
 
 
-/** Names as mentions compare them: the Atlas search's key (design-index.js
- *  `searchKey`), lower case with markup and spacing gone. */
+/** Text as it is searched and as mentions compare names: lower case,
+ *  markup and spacing gone. The one rule for the notes, the model, and the
+ *  design index. */
 const searchKey = (text) => String(text ?? '').toLowerCase().replace(/[\s$\\_^{}]/g, '');
 
 /** A picture placed in the notes: `![caption](picture:N)`. */
@@ -44529,6 +44508,7 @@ __exports.isTableStart = __require("src/core/tabular.js").isTableStart;
 __exports.notesTableActions = __require("src/core/tabular.js").notesTableActions;
 __exports.notesTableAt = __require("src/core/tabular.js").notesTableAt;
 __exports.tableLineCells = __require("src/core/tabular.js").tableLineCells;
+__exports.searchKey = searchKey;
 __exports.PICTURE = PICTURE;
 __exports.PICTURE_LINE = PICTURE_LINE;
 __exports.pictureTarget = pictureTarget;
@@ -45152,7 +45132,7 @@ __exports.partsTableBlocks = partsTableBlocks;
 __exports.partsTableLayout = partsTableLayout;
 __exports.addPartsTable = addPartsTable;
 __exports.partsTableRowAt = partsTableRowAt;
-let GRID, ceilGrid; __bind(() => { ({ GRID, ceilGrid } = __require("src/core/grid.js")); });
+let GRID, ceilGrid, floorGrid; __bind(() => { ({ GRID, ceilGrid, floorGrid } = __require("src/core/grid.js")); });
 let MOS_SIZE_TYPES, lengthMeters; __bind(() => { ({ MOS_SIZE_TYPES, lengthMeters } = __require("src/core/mos-size.js")); });
 let parseLabelRuns; __bind(() => { ({ parseLabelRuns } = __require("src/core/model.js")); });
 let newFigureId, placeFigure, settlePlaced; __bind(() => { ({ newFigureId, placeFigure, settlePlaced } = __require("src/core/figures.js")); });
@@ -45483,7 +45463,7 @@ function addPartsTable(circuit, { parts = null, at = null } = {}) {
   }) : null;
   const corner = at || placeFigure(circuit, 'table', { size: partsTableLayout(circuit, { parts: list }) });
   const x = ceilGrid(corner.x);
-  const y = Math.floor(corner.y / GRID) * GRID;
+  const y = floorGrid(corner.y);
   const figure = { id: newFigureId(circuit, 'table'), ...partsTableFigure(list) };
   const box = circuit.addAnnotation('box', { x, y, end: { x: x + GRID, y: y + GRID }, table: { parts: list }, style: { lineStyle: 'solid' }, figure });
   box.syncTableBox();
@@ -46959,7 +46939,6 @@ __exports.dataSpec = dataSpec;
 __exports.swingSpec = swingSpec;
 __exports.locusSpec = locusSpec;
 __exports.bodeSpecs = bodeSpecs;
-__exports.waveSpec = waveSpec;
 __exports.plotSpec = plotSpec;
 __exports.paneSpecs = paneSpecs;
 let locusNotes, swingLimit, swingLimitText; __bind(() => { ({ locusNotes, swingLimit, swingLimitText } = __require("src/core/bode-figure.js")); });
@@ -47189,29 +47168,6 @@ function bodeSpecs(sketch, { corners = [], quantity = 'A_{v}', unityText = 'ω_{
       vlines: marks.map((mark) => ({ ...mark, label: '' })),
       hlines: [-360, -180, 0, 180].map((y) => ({ y, role: 'zero' })),
     },
-  };
-}
-
-/**
- * Waveforms in time (the time-domain plot): each net's samples against the
- * sample index n, or time t in units of T_s. `traces`: `[{ label, color,
- * values, stairs }]`; `start` is the first sample's n.
- */
-function waveSpec(traces, { start = 0, label = 'n' } = {}) {
-  return {
-    key: 'scope',
-    title: 'Waveforms',
-    x: { scale: 'linear', label },
-    y: { scale: 'linear', label: 'value' },
-    series: traces.map((trace) => ({
-      label: trace.label,
-      color: trace.color,
-      role: 'curve',
-      stairs: trace.stairs !== false,
-      points: Array.from(trace.values, (v, i) => [start + i, Number.isFinite(v) ? v : null]),
-    })),
-    vlines: [],
-    hlines: [{ y: 0, role: 'zero' }],
   };
 }
 
@@ -47473,7 +47429,7 @@ let weightedGraphics; __bind(() => { ({ weightedGraphics } = __require("src/core
 let ceilGrid, floorGrid, GRID; __bind(() => { ({ ceilGrid, floorGrid, GRID } = __require("src/core/grid.js")); });
 let autoRoute; __bind(() => { ({ autoRoute } = __require("src/core/router.js")); });
 let DEFAULT_INK, GRID_INK, MATH_FONT_FAMILY, MONO_FONT_FAMILY, TABLE_RULE_ROOM_EM, TEXT_FONT_FAMILY, UI_FONT_FAMILY, escapeSvg, fontAttrs, labelFontSize, resolveColor, roleWidth, strokeAttrs, strokeWidth, styleAttrs, themeInkSvg; __bind(() => { ({ DEFAULT_INK, GRID_INK, MATH_FONT_FAMILY, MONO_FONT_FAMILY, TABLE_RULE_ROOM_EM, TEXT_FONT_FAMILY, UI_FONT_FAMILY, escapeSvg, fontAttrs, labelFontSize, resolveColor, roleWidth, strokeAttrs, strokeWidth, styleAttrs, themeInkSvg } = __require("src/core/style.js")); });
-let GREEK_LOWER, GREEK_UPPER, TEX_SPACE_WIDTHS, TEX_SYMBOLS, plainTexText, plotTextMarkup, texToLabelMarkup; __bind(() => { ({ GREEK_LOWER, GREEK_UPPER, TEX_SPACE_WIDTHS, TEX_SYMBOLS, plainTexText, plotTextMarkup, texToLabelMarkup } = __require("src/core/tex-markup.js")); });
+let GREEK_LOWER, GREEK_UPPER, TEX_SPACE_WIDTHS, TEX_SYMBOLS, plainTexText, texToLabelMarkup; __bind(() => { ({ GREEK_LOWER, GREEK_UPPER, TEX_SPACE_WIDTHS, TEX_SYMBOLS, plainTexText, texToLabelMarkup } = __require("src/core/tex-markup.js")); });
 let INTERFACE_PIN_TYPES, LABEL_ALIGN_INSET, LABEL_FONT_SIZE, LABEL_LINE_ADVANCE, MATH_LABEL_PAD, PLOT_LEGEND_ROLE, PLOT_LEGEND_SAMPLE_ROOM, LabelInstance, hasInlineMath, inlineMathTex, isReferenceMarker, isShapeKind, parseLabelRuns, plotLegendCurves, referenceMarkerInfo, stripMathDelimiters; __bind(() => { ({ INTERFACE_PIN_TYPES, LABEL_ALIGN_INSET, LABEL_FONT_SIZE, LABEL_LINE_ADVANCE, MATH_LABEL_PAD, PLOT_LEGEND_ROLE, PLOT_LEGEND_SAMPLE_ROOM, LabelInstance, hasInlineMath, inlineMathTex, isReferenceMarker, isShapeKind, parseLabelRuns, plotLegendCurves, referenceMarkerInfo, stripMathDelimiters } = __require("src/core/model.js")); });
 let TIMING_ARROWHEAD, arrowheadEnds, bentArrowheads, curvedArrowGeometry, defaultArrowhead, polylineArrowheads; __bind(() => { ({ TIMING_ARROWHEAD, arrowheadEnds, bentArrowheads, curvedArrowGeometry, defaultArrowhead, polylineArrowheads } = __require("src/core/line-style.js")); });
 let hiddenSupplyBarLabels, supplyBars; __bind(() => { ({ hiddenSupplyBarLabels, supplyBars } = __require("src/core/supply-bars.js")); });
@@ -47881,10 +47837,27 @@ function svgPixelSize(svg) {
   };
 }
 
+/** How many converted TeX sources texToMathML keeps. A drawing repaints
+ *  its equations on each change, and most of them stay the same. */
+const MATHML_CACHE_SIZE = 2000;
+const mathMlCache = new Map();
+
 /** Convert the small TeX subset emitted by symbolic analysis into MathML.
  * MathML is rendered by the browser inside the live SVG through a
- * foreignObject; keeping this parser local avoids a runtime CDN dependency. */
+ * foreignObject; keeping this parser local avoids a runtime CDN dependency.
+ * The result depends on `source` alone, so it is kept (mathMlCache). */
 function texToMathML(source) {
+  const key = String(source ?? '');
+  let markup = mathMlCache.get(key);
+  if (markup === undefined) {
+    if (mathMlCache.size >= MATHML_CACHE_SIZE) mathMlCache.clear();
+    markup = texToMathMLNow(key);
+    mathMlCache.set(key, markup);
+  }
+  return markup;
+}
+
+function texToMathMLNow(source) {
   const text = stripMathDelimiters(source).replace(/\s+/g, ' ').trim();
   const hasFraction = /\\frac\b/.test(text);
   let index = 0;
@@ -54450,7 +54423,7 @@ let Circuit; __bind(() => { ({ Circuit } = __require("src/core/model.js")); });
 let runCommand; __bind(() => { ({ runCommand } = __require("src/core/commands.js")); });
 let getSymbol; __bind(() => { ({ getSymbol } = __require("src/core/components/index.js")); });
 let SYMBOL_SHEET_ROWS, symbolCategories; __bind(() => { ({ SYMBOL_SHEET_ROWS, symbolCategories } = __require("src/core/components/categories.js")); });
-let GRID; __bind(() => { ({ GRID } = __require("src/core/grid.js")); });
+let GRID, ceilGrid; __bind(() => { ({ GRID, ceilGrid } = __require("src/core/grid.js")); });
 /**
  * The symbol reference sheet: each placeable symbol. The sheet draws it from the live
  * registry, one row per category (longer categories wrap). It is built on
@@ -54474,7 +54447,6 @@ const LABEL_ROOM = 2 * GRID;
 /** Category captions end this far left of the first column. */
 const CAPTION_GAP = 4 * GRID;
 
-const snapUp = (value) => Math.ceil(value / GRID) * GRID;
 
 /** The rows of the sheet: [{ title, types }], each at most PER_ROW long.
  *  A category's families take rows of their own (SYMBOL_SHEET_ROWS); only
@@ -54507,14 +54479,14 @@ function symbolSheet(categories = symbolCategories()) {
   const boxes = (types) => types.map((type) => getSymbol(type).bbox);
   // Each column is as wide as the widest symbol anywhere, so the columns
   // line up down the whole sheet.
-  const pitch = snapUp(Math.max(...rows.flatMap((row) => boxes(row.types).map((box) => box.w))) + COLUMN_GAP);
+  const pitch = ceilGrid(Math.max(...rows.flatMap((row) => boxes(row.types).map((box) => box.w))) + COLUMN_GAP);
   const left = Math.min(...rows.flatMap((row) => boxes(row.types).map((box) => box.x)));
   let top = 0;
   for (const row of rows) {
     const rowBoxes = boxes(row.types);
     const above = -Math.min(...rowBoxes.map((box) => box.y));
     const below = Math.max(...rowBoxes.map((box) => box.y + box.h));
-    const y = snapUp(top + LABEL_ROOM + above);
+    const y = ceilGrid(top + LABEL_ROOM + above);
     row.types.forEach((type, column) => runCommand(circuit, `add ${type} --at ${column * pitch} ${y}`));
     if (row.title) {
       const id = `category_${row.title.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`;
@@ -54533,7 +54505,7 @@ __exports.mirrorTransform = mirrorTransform;
 __exports.twins = twins;
 __exports.mirrorEdit = mirrorEdit;
 let GRID; __bind(() => { ({ GRID } = __require("src/core/grid.js")); });
-let applyTransform; __bind(() => { ({ applyTransform } = __require("src/core/geometry.js")); });
+let transformTurn; __bind(() => { ({ transformTurn } = __require("src/core/geometry.js")); });
 let netTerminalPositionKey, transformComponentWorld; __bind(() => { ({ netTerminalPositionKey, transformComponentWorld } = __require("src/core/model.js")); });
 let captureComponentTerminalPositions, captureNetTerminalPositions, componentTerminalMoves, netsTouching, setPartValue; __bind(() => { ({ captureComponentTerminalPositions, captureNetTerminalPositions, componentTerminalMoves, netsTouching, setPartValue } = __require("src/core/part-moves.js")); });
 /**
@@ -54576,16 +54548,7 @@ function mirrorTransform(t, axis) {
   return transformComponentWorld(t, axis.pin, axis.operation);
 }
 
-/** The images of the unit vectors under a transform: equal for two
- *  transforms that turn a symbol the same way. */
-function turn(t) {
-  const o = applyTransform({ ...t, x: 0, y: 0 }, 0, 0);
-  const a = applyTransform({ ...t, x: 0, y: 0 }, 1, 0);
-  const b = applyTransform({ ...t, x: 0, y: 0 }, 0, 1);
-  return `${a.x - o.x},${a.y - o.y},${b.x - o.x},${b.y - o.y}`;
-}
-
-const sameTransform = (a, b) => a.x === b.x && a.y === b.y && turn(a) === turn(b);
+const sameTransform = (a, b) => a.x === b.x && a.y === b.y && transformTurn(a) === transformTurn(b);
 
 /** Whether a part sits on the axis: its mirror image is in its own place. */
 function onAxis(component, axis) {
@@ -54971,7 +54934,6 @@ function tableLineCells(line) {
 
 const TABLE_RULE = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
 const TABLE_LINE = /^\s*\|/;
-const RULE_CELL = /^:?-+:?$/;
 
 /** Whether `lines[i]` and the rule after it start a table. */
 function isTableStart(lines, i) {
@@ -57246,6 +57208,7 @@ __exports.MAX_ROW_CELLS = MAX_ROW_CELLS;
 __exports.DEFAULT_SLOT_CELLS = DEFAULT_SLOT_CELLS;
 __exports.MAX_EDGE_SHIFT = MAX_EDGE_SHIFT;
 __exports.bipolar = bipolar;
+__exports.sameEdge = sameEdge;
 };
 
 __modules["src/core/topology-match.js"] = function (__require, __exports) {
@@ -59439,7 +59402,7 @@ function formerlyNamed(designs, link, { anyCase = false } = {}) {
 __modules["src/core/wrap-box.js"] = function (__require, __exports) {
 __exports.boxAroundRect = boxAroundRect;
 __exports.addBoxAround = addBoxAround;
-let GRID; __bind(() => { ({ GRID } = __require("src/core/grid.js")); });
+let GRID, ceilGrid, floorGrid; __bind(() => { ({ GRID, ceilGrid, floorGrid } = __require("src/core/grid.js")); });
 /**
  * A box annotation drawn around a set of objects: the parts (with their own
  * labels), labels and annotations, and nets (their wires and net labels).
@@ -59485,9 +59448,9 @@ function boxAroundRect(circuit, { refs = [], labelIds = [], netIds = [], wires =
   const x1 = Math.max(...rects.map((r) => r.x + r.w));
   const y1 = Math.max(...rects.map((r) => r.y + r.h));
   const clear = GRID / 2;
-  const x = Math.floor((x0 - clear) / GRID) * GRID;
-  const y = Math.floor((y0 - clear) / GRID) * GRID;
-  return { x, y, w: Math.ceil((x1 + clear) / GRID) * GRID - x, h: Math.ceil((y1 + clear) / GRID) * GRID - y };
+  const x = floorGrid((x0 - clear));
+  const y = floorGrid((y0 - clear));
+  return { x, y, w: ceilGrid((x1 + clear)) - x, h: ceilGrid((y1 + clear)) - y };
 }
 
 /** Add a box annotation around `selection` (see boxAroundRect), captioned
@@ -59497,7 +59460,7 @@ function addBoxAround(circuit, selection, { text = '', shape = null } = {}) {
   if (!rect) throw new Error('nothing to put a box around');
   if (shape === 'circle') {
     // The ellipse through the box's corners holds all it held: √2 as wide and tall.
-    const grow = (size) => Math.ceil((size * (Math.SQRT2 - 1)) / 2 / GRID) * GRID;
+    const grow = (size) => ceilGrid((size * (Math.SQRT2 - 1)) / 2);
     const [gx, gy] = [grow(rect.w), grow(rect.h)];
     return circuit.addAnnotation('box', { x: rect.x - gx, y: rect.y - gy, end: { x: rect.x + rect.w + gx, y: rect.y + rect.h + gy }, text, shape });
   }
@@ -59848,7 +59811,6 @@ __exports.ALIGN_SOURCE_HINT = ALIGN_SOURCE_HINT;
 
 __modules["src/web/analysis-busy.js"] = function (__require, __exports) {
 __exports.deriving = deriving;
-__exports.deriveRunning = deriveRunning;
 __exports.deriveInThread = deriveInThread;
 __exports.stopDerive = stopDerive;
 let afterPaint, busyIndicator; __bind(() => { ({ afterPaint, busyIndicator } = __require("src/web/busy-indicator.js")); });
@@ -59896,11 +59858,6 @@ function deriving(work) {
 let thread = null;
 let threadJob = null;
 let nextJob = 0;
-
-/** A derive runs in the worker thread now. */
-function deriveRunning() {
-  return !!threadJob;
-}
 
 /**
  * Derive in the worker thread, with the dots shown. Resolves to
@@ -62480,12 +62437,13 @@ let svgString; __bind(() => { ({ svgString } = __require("src/core/render.js"));
 let DRAWING_EXPORT_OPTIONS; __bind(() => { ({ DRAWING_EXPORT_OPTIONS } = __require("src/core/selection-drawing.js")); });
 let persistence; __bind(() => { ({ persistence } = __require("src/web/document-session.js")); });
 let loadDesign; __bind(() => { ({ loadDesign } = __require("src/web/example-designs.js")); });
-let applyExportDarkTheme, withEmbeddedMathFont; __bind(() => { ({ applyExportDarkTheme, withEmbeddedMathFont } = __require("src/web/drawing-export.js")); });
+let applyExportDarkTheme, svgDataUrl, withEmbeddedMathFont; __bind(() => { ({ applyExportDarkTheme, svgDataUrl, withEmbeddedMathFont } = __require("src/web/drawing-export.js")); });
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
 let canvasEl; __bind(() => { ({ canvasEl } = __require("src/web/elements.js")); });
 let applyJson, recordHistoryEntry, render, selectedComps, setSelection, snapshot; __bind(() => { ({ applyJson, recordHistoryEntry, render, selectedComps, setSelection, snapshot } = __require("src/web/main.js")); });
 let revisionTime; __bind(() => { ({ revisionTime } = __require("src/web/modified-time.js")); });
 let hintLine, logLine; __bind(() => { ({ hintLine, logLine } = __require("src/web/status-bar-ui.js")); });
+let darkTheme; __bind(() => { ({ darkTheme } = __require("src/web/dom.js")); });
 /**
  * Arrange like (Shift+Q): the selected parts drawn as an earlier drawing of
  * the same topology draws them (core/arrange.js). The picker lists each way
@@ -62494,6 +62452,7 @@ let hintLine, logLine; __bind(() => { ({ hintLine, logLine } = __require("src/we
  * one undo step. The open design is searched first, then the workspace's
  * other designs by when they were saved, then the built-in drawings.
  */
+
 
 
 
@@ -62538,8 +62497,6 @@ async function workspaceDesigns() {
   return out.sort((a, b) => b.time - a.time);
 }
 
-const dataUrl = (svg) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-const dark = () => document.documentElement.classList.contains('dark');
 
 /** The drawing a candidate comes from, around the parts it draws, the rest
  *  of that drawing faint: `{ light, dark }` picture URLs. Arranging by
@@ -62567,7 +62524,7 @@ async function candidatePicture(candidate, refs, before) {
   const ghostRefs = [...circuit.components.keys()].filter((ref) => !shown.has(ref));
   const svg = svgString(circuit, { ...DRAWING_EXPORT_OPTIONS, background: false, emptyHint: false, viewport, ghostRefs });
   const [light, darkSvg] = await Promise.all([withEmbeddedMathFont(svg), withEmbeddedMathFont(applyExportDarkTheme(svg))]);
-  return { light: dataUrl(light), dark: dataUrl(darkSvg) };
+  return { light: svgDataUrl(light), dark: svgDataUrl(darkSvg) };
 }
 
 function sourceName(candidate) {
@@ -62686,7 +62643,7 @@ function buildPicker(refs, before, candidates) {
       if (!urls) return;
       picture.dataset.light = urls.light;
       picture.dataset.dark = urls.dark;
-      picture.src = dark() ? urls.dark : urls.light;
+      picture.src = darkTheme() ? urls.dark : urls.light;
     });
     return item;
   });
@@ -65792,7 +65749,7 @@ function createGpuDesk(canvas, gl) {
 __modules["src/web/atlas-sheet.js"] = function (__require, __exports) {
 __exports.atlasSheetSvg = atlasSheetSvg;
 __exports.sheetCaption = sheetCaption;
-let GRID; __bind(() => { ({ GRID } = __require("src/core/grid.js")); });
+let GRID, ceilGrid, floorGrid; __bind(() => { ({ GRID, ceilGrid, floorGrid } = __require("src/core/grid.js")); });
 let DEFAULT_INK, GRID_INK, UI_FONT_FAMILY, escapeSvg; __bind(() => { ({ DEFAULT_INK, GRID_INK, UI_FONT_FAMILY, escapeSvg } = __require("src/core/style.js")); });
 let ATLAS_CAPTION, ATLAS_GAP; __bind(() => { ({ ATLAS_CAPTION, ATLAS_GAP } = __require("src/web/atlas-layout.js")); });
 let nestedSvg; __bind(() => { ({ nestedSvg } = __require("src/core/link-bubble.js")); });
@@ -65847,10 +65804,10 @@ function atlasSheetSvg(items, { grid = false } = {}) {
   }
   x0 -= pad; y0 -= pad; x1 += pad; y1 += pad;
   if (grid) {
-    x0 = Math.floor(x0 / GRID) * GRID;
-    y0 = Math.floor(y0 / GRID) * GRID;
-    x1 = Math.ceil(x1 / GRID) * GRID;
-    y1 = Math.ceil(y1 / GRID) * GRID;
+    x0 = floorGrid(x0);
+    y0 = floorGrid(y0);
+    x1 = ceilGrid(x1);
+    y1 = ceilGrid(y1);
   }
   const w = x1 - x0;
   const h = y1 - y0;
@@ -66230,13 +66187,13 @@ let relinkNotes; __bind(() => { ({ relinkNotes } = __require("src/core/notes.js"
 let showNotes; __bind(() => { ({ showNotes } = __require("src/web/notes-window.js")); });
 let noteTip; __bind(() => { ({ noteTip } = __require("src/web/onboarding.js")); });
 let brokenLinkPlaces, brokenLinks; __bind(() => { ({ brokenLinkPlaces, brokenLinks } = __require("src/core/workspace-check.js")); });
-let el; __bind(() => { ({ element: el } = __require("src/web/dom.js")); });
+let el, darkTheme; __bind(() => { ({ element: el, darkTheme } = __require("src/web/dom.js")); });
 let svgString; __bind(() => { ({ svgString } = __require("src/core/render.js")); });
 let designIndex, parseTags, searchDesign, tagsText; __bind(() => { ({ designIndex, parseTags, searchDesign, tagsText } = __require("src/core/design-index.js")); });
 let DRAWING_EXPORT_OPTIONS; __bind(() => { ({ DRAWING_EXPORT_OPTIONS } = __require("src/core/selection-drawing.js")); });
 let symbolSheet; __bind(() => { ({ symbolSheet } = __require("src/core/symbol-sheet.js")); });
 let builtInDrawings; __bind(() => { ({ builtInDrawings } = __require("src/core/arrange-builtins.js")); });
-let GRID, snap; __bind(() => { ({ GRID, snap } = __require("src/core/grid.js")); });
+let GRID, snap, ceilGrid, floorGrid; __bind(() => { ({ GRID, snap, ceilGrid, floorGrid } = __require("src/core/grid.js")); });
 let applyExportDarkTheme, withEmbeddedMathFont; __bind(() => { ({ applyExportDarkTheme, withEmbeddedMathFont } = __require("src/web/drawing-export.js")); });
 let relatednessOf; __bind(() => { ({ relatednessOf } = __require("src/core/design-related.js")); });
 let linkArrow, linkCurve, linkDepths, linkGraph; __bind(() => { ({ linkArrow, linkCurve, linkDepths, linkGraph } = __require("src/core/design-links.js")); });
@@ -66542,8 +66499,6 @@ function fitAllView() {
 
 // ----- the drawings -------------------------------------------------------------
 
-const cellFloor = (value) => Math.floor(value / GRID) * GRID;
-const cellCeil = (value) => Math.ceil(value / GRID) * GRID;
 
 /** Pack the designs by the whole grid cells they cover, then shift each
  *  drawing by whole cells into its slot: its grid lines continue the desk's.
@@ -66555,9 +66510,9 @@ const cellCeil = (value) => Math.ceil(value / GRID) * GRID;
  *  Anything else (what a search found, a sheet) packs to the window. */
 function placeDrawings(entries, previous = null, { desk = false, arrange = false } = {}) {
   const cells = new Map(entries.map((entry) => {
-    const x = cellFloor(entry.box.x);
-    const y = cellFloor(entry.box.y);
-    return [entry.id, { x, y, w: cellCeil(entry.box.x + entry.box.w) - x, h: cellCeil(entry.box.y + entry.box.h) - y }];
+    const x = floorGrid(entry.box.x);
+    const y = floorGrid(entry.box.y);
+    return [entry.id, { x, y, w: ceilGrid(entry.box.x + entry.box.w) - x, h: ceilGrid(entry.box.y + entry.box.h) - y }];
   }));
   const boxes = new Map(entries.map((entry) => [entry.id, entry.box]));
   // A part linking to another design links the two designs (by name).
@@ -66750,7 +66705,7 @@ async function loadWorkspace(generation) {
 let frameTheme = null;
 
 function theme() {
-  return frameTheme || (document.documentElement.classList.contains('dark') ? 'dark' : 'light');
+  return frameTheme || (darkTheme() ? 'dark' : 'light');
 }
 
 /** What the desk's colors are read for: the theme and the accent. */
@@ -67156,7 +67111,7 @@ function colors() {
     // what the drawing fills with paper (a plot, a block) blends in -- and
     // the shadow it casts.
     card: read('--paper', '#fff'),
-    shadow: document.documentElement.classList.contains('dark') ? 'rgba(0, 0, 0, 0.7)' : 'rgba(20, 24, 34, 0.28)',
+    shadow: darkTheme() ? 'rgba(0, 0, 0, 0.7)' : 'rgba(20, 24, 34, 0.28)',
     // The glow around the picked design's card: the accent, half seen.
     glow: translucent(read('--accent', '#0e7c7b'), 0.4),
   };
@@ -70232,8 +70187,8 @@ __exports.presenterFrameAt = presenterFrameAt;
 __exports.onPresenterKey = onPresenterKey;
 __exports.installBeatsUi = installBeatsUi;
 let element, setText; __bind(() => { ({ element, setText } = __require("src/web/dom.js")); });
-let DEFAULT_SLOT_CELLS, MAX_EDGE_SHIFT, MAX_ROW_CELLS, annotateTimingDiagram, parseTimingValue, timingStates, beatTimingBits, defaultTimingPairs, drawnTimingDiagram, existingTimingDiagram, removeTimingDiagram, renameTimingSignal, setTimingDiagram, timingBeatBands, timingMissing, timingPhases, timingRowSources; __bind(() => { ({ DEFAULT_SLOT_CELLS, MAX_EDGE_SHIFT, MAX_ROW_CELLS, annotateTimingDiagram, parseTimingValue, timingStates, beatTimingBits, defaultTimingPairs, drawnTimingDiagram, existingTimingDiagram, removeTimingDiagram, renameTimingSignal, setTimingDiagram, timingBeatBands, timingMissing, timingPhases, timingRowSources } = __require("src/core/timing-diagram.js")); });
-let addBeat, beatTargetId, beatTitle, frameAt, introduceAt, setFrameFrom, mergeBeats, moveBeat, removeBeat, renameBeat, resolveBeat, setPresenceAt, setPresenceFrom, setSwitchFrom, switchGroupKey, switchPhase, switchState, switchStateAt, phaseBeats, samePhase, complementKey, phaseKey, switchPhases; __bind(() => { ({ addBeat, beatTargetId, beatTitle, frameAt, introduceAt, setFrameFrom, mergeBeats, moveBeat, removeBeat, renameBeat, resolveBeat, setPresenceAt, setPresenceFrom, setSwitchFrom, switchGroupKey, switchPhase, switchState, switchStateAt, phaseBeats, samePhase, complementKey, phaseKey, switchPhases } = __require("src/core/beats.js")); });
+let DEFAULT_SLOT_CELLS, MAX_EDGE_SHIFT, MAX_ROW_CELLS, annotateTimingDiagram, parseTimingValue, timingStates, beatTimingBits, defaultTimingPairs, drawnTimingDiagram, existingTimingDiagram, removeTimingDiagram, renameTimingSignal, sameEdge, setTimingDiagram, timingBeatBands, timingMissing, timingPhases, timingRowSources; __bind(() => { ({ DEFAULT_SLOT_CELLS, MAX_EDGE_SHIFT, MAX_ROW_CELLS, annotateTimingDiagram, parseTimingValue, timingStates, beatTimingBits, defaultTimingPairs, drawnTimingDiagram, existingTimingDiagram, removeTimingDiagram, renameTimingSignal, sameEdge, setTimingDiagram, timingBeatBands, timingMissing, timingPhases, timingRowSources } = __require("src/core/timing-diagram.js")); });
+let addBeat, beatTargetId, beatTitle, frameAt, introduceAt, setFrameFrom, mergeBeats, moveBeat, removeBeat, renameBeat, resolveBeat, setPresenceAt, setPresenceFrom, setSwitchFrom, switchGroupKey, switchPhase, switchState, switchStateAt, phaseBeats, sameFrame, samePhase, complementKey, phaseKey, switchPhases; __bind(() => { ({ addBeat, beatTargetId, beatTitle, frameAt, introduceAt, setFrameFrom, mergeBeats, moveBeat, removeBeat, renameBeat, resolveBeat, setPresenceAt, setPresenceFrom, setSwitchFrom, switchGroupKey, switchPhase, switchState, switchStateAt, phaseBeats, sameFrame, samePhase, complementKey, phaseKey, switchPhases } = __require("src/core/beats.js")); });
 let svgString, texToLabelMarkup; __bind(() => { ({ svgString, texToLabelMarkup } = __require("src/core/render.js")); });
 let DRAWING_EXPORT_OPTIONS, hasDrawableSelection, selectionSubset; __bind(() => { ({ DRAWING_EXPORT_OPTIONS, hasDrawableSelection, selectionSubset } = __require("src/core/selection-drawing.js")); });
 let GRID; __bind(() => { ({ GRID } = __require("src/core/grid.js")); });
@@ -70343,7 +70298,6 @@ function beatStripVisible() {
   return editor.beatStripOpen;
 }
 
-const sameFrame = (a, b) => (a === b) || (!!a && !!b && a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h);
 
 /** A frame padded as an export pads it: what the beat's figure shows. */
 function paddedBeatFrame(frame) {
@@ -70987,9 +70941,8 @@ function openTimingDialog() {
     const [a, b] = levelAround(rows[r], at);
     return a !== b;
   };
-  const sameRef = (a, b) => samePhase(a.row, b.row) && a.at === b.at;
-  const usesEdge = (ref) => state.notes.marks.some((mark) => sameRef(mark, ref))
-    || [...state.notes.arrows, ...state.notes.spans].some((item) => sameRef(item.from, ref) || sameRef(item.to, ref));
+  const usesEdge = (ref) => state.notes.marks.some((mark) => sameEdge(mark, ref))
+    || [...state.notes.arrows, ...state.notes.spans].some((item) => sameEdge(item.from, ref) || sameEdge(item.to, ref));
   const edgeName = (ref) => {
     const r = rows.findIndex((row) => samePhase(row.key, ref.row));
     if (r < 0) return `${plainMarkup(ref.row)} ${ref.at + 1}`;
@@ -71310,7 +71263,7 @@ function openTimingDialog() {
   function edgeHandle(cell, r, at) {
     if (!hasEdge(r, at)) return;
     const ref = edgeRef(r, at);
-    const pending = state.pending && sameRef(state.pending.from, ref);
+    const pending = state.pending && sameEdge(state.pending.from, ref);
     const handle = element('span', {
       class: `timing-edge${usesEdge(ref) ? ' used' : ''}${pending ? ' pending' : ''}`,
       title: state.pending ? `${edgeName(ref)}: click to end the ${state.pending.kind} here` : `${edgeName(ref)}: click to pick this edge (a arrow, m mark, s span)`,
@@ -71345,7 +71298,7 @@ function openTimingDialog() {
     }
     status.textContent = '';
     if (kind === 'mark') {
-      const at = state.notes.marks.findIndex((mark) => sameRef(mark, ref));
+      const at = state.notes.marks.findIndex((mark) => sameEdge(mark, ref));
       if (at >= 0) state.notes.marks.splice(at, 1);
       else state.notes.marks.push(ref);
       state.pending = null;
@@ -71357,14 +71310,14 @@ function openTimingDialog() {
     } else {
       const { from } = state.pending;
       state.pending = null;
-      if (sameRef(from, ref)) {
+      if (sameEdge(from, ref)) {
         status.textContent = `${kind === 'arrow' ? 'An arrow' : 'A span'} must go between two different edges. Select a different edge.`;
         renderGrid();
         renderNotes();
         return;
       }
       const list = kind === 'arrow' ? state.notes.arrows : state.notes.spans;
-      if (!list.some((item) => sameRef(item.from, from) && sameRef(item.to, ref))) list.push(kind === 'arrow' ? { from, to: ref } : { from, to: ref, text: '' });
+      if (!list.some((item) => sameEdge(item.from, from) && sameEdge(item.to, ref))) list.push(kind === 'arrow' ? { from, to: ref } : { from, to: ref, text: '' });
     }
     change();
     // A new span asks for its text.
@@ -72422,11 +72375,6 @@ function mathElement(tex, tag = 'span') {
 }
 
 // ----- the model ---------------------------------------------------------------------
-
-function exactOf(report, key) {
-  const exact = report?.reports?.[key]?.exact;
-  return exact?.numeratorCoefficients && exact?.denominatorCoefficients ? exact : null;
-}
 
 /** A trace's parameters (core/analysis/bode-plot.js). */
 const parametersOf = (trace) => bodeParameters(editor.circuit, trace);
@@ -73904,12 +73852,14 @@ let historyShown, toggleHistory; __bind(() => { ({ historyShown, toggleHistory }
 let sizingShown, toggleSizing; __bind(() => { ({ sizingShown, toggleSizing } = __require("src/web/sizing-window.js")); });
 let plotsShown, togglePlots; __bind(() => { ({ plotsShown, togglePlots } = __require("src/web/plots-window.js")); });
 let offerTutorial; __bind(() => { ({ offerTutorial } = __require("src/web/onboarding.js")); });
+let darkTheme; __bind(() => { ({ darkTheme } = __require("src/web/dom.js")); });
 /**
  * The `:` command line: history, Tab completion with a suggestion list, and
  * the editor commands (panels, view toggles, menus, dialogs). Everything else
  * goes to the shared document command language through runLine. The
  * vocabulary and completion rules are command-line.js.
  */
+
 
 
 
@@ -73972,7 +73922,7 @@ const ACTIONS = {
   grid: (state) => setGrid(state ?? !editor.showGrid),
   guides: (state) => setGuides(state ?? !editor.guidesVisible),
   crosshair: (state) => setCrosshair(state ?? !editor.crosshairVisible),
-  dark: (state) => toggleTo(state, document.documentElement.classList.contains('dark'), toggleTheme),
+  dark: (state) => toggleTo(state, darkTheme(), toggleTheme),
   beats: (state) => toggleTo(state, editor.beatStripOpen, toggleBeatStrip),
   tips: (state) => toggleTo(state, checked(tipsButton), () => tipsButton?.click()),
   'reduce-motion': (state) => toggleTo(state, checked(reduceMotionButton), () => reduceMotionButton?.click()),
@@ -79547,24 +79497,35 @@ function openUnsavedDocument(state, name, message = null) {
   logLine(message || `Imported "${name}". Save (Ctrl/Cmd+S) to keep it in your workspace, or Save as to choose a folder.`);
 }
 
-/** A document as text, without what its windows show: window state is saved
- *  with the design but is no edit, so it never makes the design unsaved. */
+/** The parts of a document that are no edit. Neither what the windows
+ *  show, nor the names the file was saved under, nor the save history (the
+ *  file's, written as it changes: history-window.js), nor the sketch over it
+ *  (sketch-ui.js) ever make the design unsaved. A math label's measured size
+ *  (`mathBox`) is also no edit: a file saves it to read its size back. */
+const NO_EDIT_KEYS = ['windows', 'sketch', 'names', 'history'];
+
+/** A document's data as text, without the parts that are no edit. */
+function drawingTextOf(data) {
+  if (!data || typeof data !== 'object') return JSON.stringify(data);
+  const kept = { ...data };
+  for (const key of NO_EDIT_KEYS) delete kept[key];
+  if (Array.isArray(kept.labels)) kept.labels = kept.labels.map((label) => (label && 'mathBox' in label ? (({ mathBox, ...rest }) => rest)(label) : label));
+  return JSON.stringify(kept);
+}
+
+/** A document's text without the parts that are no edit (drawingTextOf). */
 function drawingText(text) {
   if (!text || !['"windows"', '"sketch"', '"names"', '"mathBox"', '"history"'].some((key) => text.includes(key))) return text;
-  try {
-    const data = JSON.parse(text);
-    // Neither what the windows show, nor the names the file was saved
-    // under, nor the size this browser measured a math label at (saved with
-    // it so a file reads its size back), nor the save history (the file's,
-    // written as it changes: history-window.js) ever make the design unsaved,
-    // nor the sketch over it (sketch-ui.js).
-    delete data.windows;
-    delete data.sketch;
-    delete data.names;
-    delete data.history;
-    for (const label of data.labels || []) delete label.mathBox;
-    return JSON.stringify(data);
-  } catch { return text; }
+  try { return drawingTextOf(JSON.parse(text)); } catch { return text; }
+}
+
+/** drawingText of the saved snapshot, kept until it changes: each change
+ *  of the design compares against it. */
+let savedDrawing = { text: null, value: null };
+function savedDrawingText() {
+  const text = editor.lastSavedSnapshot;
+  if (savedDrawing.text !== text) savedDrawing = { text, value: drawingText(text) };
+  return savedDrawing.value;
 }
 
 /** Whether the document differs from its file in its windows' state or its
@@ -79686,7 +79647,8 @@ function adoptMeasuredBaseline() {
 function documentChanged({ cached = false } = {}) {
   const key = { revision: editor.modelRevision, preview: editor.previewRevision, circuit: editor.circuit, saved: editor.lastSavedSnapshot };
   if (cached && changedCache && Object.keys(key).every((field) => changedCache.key[field] === key[field])) return changedCache.changed;
-  changedCache = { key, changed: drawingText(snapshot()) !== drawingText(editor.lastSavedSnapshot) };
+  // The design's data straight to text, with no round trip through a snapshot.
+  changedCache = { key, changed: !editor.lastSavedSnapshot || drawingTextOf(editor.circuit.toJSON()) !== savedDrawingText() };
   return changedCache.changed;
 }
 
@@ -80635,6 +80597,9 @@ __exports.controlPair = controlPair;
 let texToMathML; __bind(() => { ({ texToMathML } = __require("src/core/render.js")); });
 
 
+/** Whether the page shows the dark theme. */
+const darkTheme = () => document.documentElement.classList.contains('dark');
+
 /**
  * A DOM element in one call: `props` sets `class`, `text`, `html`, `on…`
  * listeners, and attributes (true as a bare attribute; false, null, and
@@ -80720,6 +80685,7 @@ function controlPair(name, ...controls) {
   ]);
 }
 
+__exports.darkTheme = darkTheme;
 };
 
 __modules["src/web/drawing-export.js"] = function (__require, __exports) {
@@ -80869,6 +80835,7 @@ async function designPicture(circuit) {
   return { svg, box: { x, y, w, h }, href: { light: svgDataUrl(light), dark: svgDataUrl(dark) } };
 }
 
+__exports.svgDataUrl = svgDataUrl;
 };
 
 __modules["src/web/e-series.js"] = function (__require, __exports) {
@@ -85693,6 +85660,7 @@ let persistence, openDocumentPath; __bind(() => { ({ persistence, openDocumentPa
 let commit, render, selectedComps, setSelection; __bind(() => { ({ commit, render, selectedComps, setSelection } = __require("src/web/main.js")); });
 let reducedMotion; __bind(() => { ({ reducedMotion } = __require("src/web/motion.js")); });
 let openAtlas; __bind(() => { ({ openAtlas } = __require("src/web/atlas.js")); });
+let darkTheme; __bind(() => { ({ darkTheme } = __require("src/web/dom.js")); });
 /**
  * A loose design hierarchy in the editor (docs/hierarchy.md). A part can link
  * to another design of the workspace (ComponentInstance#link) to show what
@@ -85710,6 +85678,7 @@ let openAtlas; __bind(() => { ({ openAtlas } = __require("src/web/atlas.js")); }
  * in this browser; they are never saved in the document or undone. Parts
  * linked to one design share one bubble, a connector to each.
  */
+
 
 
 
@@ -86102,7 +86071,7 @@ function syncLinkBubbles() {
   checkTrail();
   if (!layerEl) return;
   const layout = currentLayout();
-  const dark = document.documentElement.classList.contains('dark');
+  const dark = darkTheme();
   const live = new Set();
   for (const entry of layout) {
     const bubble = bubbles.get(entry.id);
@@ -87253,10 +87222,12 @@ let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); 
 let interactionState; __bind(() => { ({ interactionState } = __require("src/web/main.js")); });
 let ICON_PATHS; __bind(() => { ({ ICON_PATHS } = __require("src/web/icon-paths.js")); });
 let TOOL_CURSOR_ICONS, allToolCursors, toolCursorValue; __bind(() => { ({ TOOL_CURSOR_ICONS, allToolCursors, toolCursorValue } = __require("src/web/tool-cursor.js")); });
+let darkTheme; __bind(() => { ({ darkTheme } = __require("src/web/dom.js")); });
 /**
  * Toolbar icons and tool cursors in the page: the line icons (icon-paths.js)
  * put on buttons, and the canvas cursor for the live tool (tool-cursor.js).
  */
+
 
 
 
@@ -87275,7 +87246,7 @@ let appliedToolCursor = null;
 
 /** Point `.canvas` at the cursor for the live tool; CSS inherits it into the SVG. */
 function syncToolCursor(state = interactionState()) {
-  const dark = document.documentElement.classList.contains('dark');
+  const dark = darkTheme();
   const value = toolCursorValue(cursorIconFor(state), { dark, danger: state.key === 'delete' });
   if (value === appliedToolCursor) return; // each render calls this; only real changes touch style
   appliedToolCursor = value;
@@ -87962,7 +87933,7 @@ __exports.worldAndCursorFromClient = worldAndCursorFromClient;
 __exports.nearestPoint = nearestPoint;
 __exports.symmetryOperation = symmetryOperation;
 __exports.constrainAxis = constrainAxis;
-let snap, GRID; __bind(() => { ({ snap, GRID } = __require("src/core/grid.js")); });
+let snap, GRID, ceilGrid; __bind(() => { ({ snap, GRID, ceilGrid } = __require("src/core/grid.js")); });
 
 
 function moveAnnotationEndpoint(label, endpoint, p) {
@@ -88002,7 +87973,7 @@ function resizeRect(rect, handle, world, { symmetric = false, min = 2 * GRID, st
     // lands on the grid, so only the minimum-size clamp needs rounding.
     const mirrored = (moved, sum) => {
       const c = sum / 2;
-      const far = Math.max(c + Math.abs(moved - c), Math.ceil((c + min / 2) / GRID) * GRID);
+      const far = Math.max(c + Math.abs(moved - c), ceilGrid((c + min / 2)));
       return [sum - far, far];
     };
     if (/[we]/.test(handle)) [x0, x1] = mirrored(p.x, x0 + x1);
@@ -88965,7 +88936,6 @@ __exports.alignFeatureAt = alignFeatureAt;
 __exports.alignToDelta = alignToDelta;
 __exports.placementGuides = placementGuides;
 __exports.describeGuides = describeGuides;
-__exports.layoutSuggestions = layoutSuggestions;
 let applyTransform, transformRect; __bind(() => { ({ applyTransform, transformRect } = __require("src/core/geometry.js")); });
 let GRID; __bind(() => { ({ GRID } = __require("src/core/grid.js")); });
 
@@ -89452,50 +89422,6 @@ function describeGuides(guides = []) {
   }).join(' · ');
 }
 
-/** Gentle, opt-in-to-Check observations. A spacing mismatch needs a whole
- * three-item sequence; an off-row item needs three aligned peers. */
-function layoutSuggestions(items, grid = GRID) {
-  const groups = new Map();
-  for (const item of items.filter((item) => item.kind === 'component')) {
-    const key = `${item.type}:${item.rotation}`;
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(item);
-  }
-  const result = [];
-  for (const group of groups.values()) {
-    for (const axis of ['x', 'y']) {
-      const other = axis === 'x' ? 'y' : 'x';
-      const lines = new Map();
-      for (const item of group) {
-        const key = item.anchor[other];
-        if (!lines.has(key)) lines.set(key, []);
-        lines.get(key).push(item);
-      }
-      for (const [line, row] of lines) {
-        const ordered = [...row].sort((a, b) => a.anchor[axis] - b.anchor[axis]);
-        if (ordered.length >= 3) {
-          const intervals = ordered.slice(1).map((item, index) => item.anchor[axis] - ordered[index].anchor[axis]);
-          const min = Math.min(...intervals); const max = Math.max(...intervals);
-          if (min > 0 && max - min === grid && max <= 20 * grid) {
-            result.push({ kind: 'spacing', ids: ordered.map((item) => item.id),
-              message: `${ordered.map((item) => item.id).join(', ')}: ${axis === 'x' ? 'horizontal' : 'vertical'} spacing varies by 1 cell.` });
-          }
-        }
-        if (row.length < 3) continue;
-        const low = Math.min(...row.map((item) => item.anchor[axis]));
-        const high = Math.max(...row.map((item) => item.anchor[axis]));
-        for (const candidate of group) {
-          if (candidate.anchor[other] === line || Math.abs(candidate.anchor[other] - line) !== grid) continue;
-          if (candidate.anchor[axis] < low - 20 * grid || candidate.anchor[axis] > high + 20 * grid) continue;
-          result.push({ kind: 'alignment', ids: [...row.map((item) => item.id), candidate.id],
-            message: `${candidate.id} is 1 cell off a nearby ${axis === 'x' ? 'row' : 'column'} of ${row.length} similar components.` });
-        }
-      }
-    }
-  }
-  return result.slice(0, 12);
-}
-
 };
 
 __modules["src/web/logic-synthesis-ui.js"] = function (__require, __exports) {
@@ -89879,7 +89805,7 @@ let markSettingsChanged, onDocumentShown; __bind(() => { ({ markSettingsChanged,
 let logLine; __bind(() => { ({ logLine } = __require("src/web/status-bar-ui.js")); });
 let el, mathSpan; __bind(() => { ({ element: el, mathSpan } = __require("src/web/dom.js")); });
 let annotateMathFigure; __bind(() => { ({ annotateMathFigure } = __require("src/web/figure-annotate.js")); });
-let logicEquations, logicTable, logicTableFits; __bind(() => { ({ logicEquations, logicTable, logicTableFits } = __require("src/core/analysis/annotation-tables.js")); });
+let logicColumns, logicEquations, logicTable, logicTableFits; __bind(() => { ({ logicColumns, logicEquations, logicTable, logicTableFits } = __require("src/core/analysis/annotation-tables.js")); });
 let registerAnnotations; __bind(() => { ({ registerAnnotations } = __require("src/web/annotate-menu.js")); });
 let deriving; __bind(() => { ({ deriving } = __require("src/web/analysis-busy.js")); });
 /**
@@ -89929,14 +89855,6 @@ function suggested(circuit) {
 }
 
 const math = (tex, display = false) => mathSpan(tex, 'logic-math', display);
-
-/** The table's columns: the state then the inputs, the next state then the outputs. */
-function columnsOf(result) {
-  return {
-    left: [...result.states.map((state) => logicNameTex(state.name)), ...result.inputs.map((input) => logicNameTex(input.name))],
-    right: [...result.states.map((state) => state.next), ...result.outputs.map((output) => logicNameTex(output.name))],
-  };
-}
 
 /** What the drawing gives: its inputs, outputs, state, and clock. */
 function renderSignals() {
@@ -89990,7 +89908,7 @@ function renderResult() {
     host.replaceChildren(el('div', { class: 'analysis-error', role: 'status', text: result.error }));
     return;
   }
-  const { left, right } = columnsOf(result);
+  const { left, right } = logicColumns(result);
   const head = el('tr', {}, [
     ...left.map((tex) => el('th', { scope: 'col' }, [math(tex)])),
     ...right.map((tex, i) => el('th', { scope: 'col', class: i === 0 ? 'logic-first-out' : undefined }, [math(tex)])),
@@ -90201,7 +90119,7 @@ let timingBeatBands; __bind(() => { ({ timingBeatBands } = __require("src/core/t
 let MATH_FONT_NAME, themeInkSvg; __bind(() => { ({ MATH_FONT_NAME, themeInkSvg } = __require("src/core/style.js")); });
 let loadDocument; __bind(() => { ({ loadDocument } = __require("src/core/document.js")); });
 let snap, GRID; __bind(() => { ({ snap, GRID } = __require("src/core/grid.js")); });
-let applyTransform, distanceToSegment, fmt; __bind(() => { ({ applyTransform, distanceToSegment, fmt } = __require("src/core/geometry.js")); });
+let applyTransform, distanceToSegment; __bind(() => { ({ applyTransform, distanceToSegment } = __require("src/core/geometry.js")); });
 let TRANSFER_FUNCTION_TYPES; __bind(() => { ({ TRANSFER_FUNCTION_TYPES } = __require("src/core/transfer-function.js")); });
 let smartRoute; __bind(() => { ({ smartRoute } = __require("src/core/router.js")); });
 let wireRunAt; __bind(() => { ({ wireRunAt } = __require("src/core/wireedit.js")); });
@@ -91615,14 +91533,17 @@ installStyleControls();
 function syncSelectedNetSolders() {
   for (const ref of selectedNetSolders) multi.delete(ref);
   selectedNetSolders = new Set();
-  for (const id of selectedNets) {
-    const net = circuit.nets.get(id);
-    if (!net) continue;
-    for (const junction of net.junctions) {
-      for (const comp of circuit.components.values()) {
-        if (comp.type === 'solder' && comp.transform.x === junction.x && comp.transform.y === junction.y) {
-          selectedNetSolders.add(comp.refdes);
-        }
+  if (selectedNets.size) {
+    // The solder dots by where they stand, found one time.
+    const soldersAt = new Map();
+    for (const comp of circuit.components.values()) {
+      if (comp.type !== 'solder') continue;
+      const at = `${comp.transform.x},${comp.transform.y}`;
+      soldersAt.set(at, [...(soldersAt.get(at) || []), comp.refdes]);
+    }
+    for (const id of selectedNets) {
+      for (const junction of circuit.nets.get(id)?.junctions || []) {
+        for (const ref of soldersAt.get(`${junction.x},${junction.y}`) || []) selectedNetSolders.add(ref);
       }
     }
   }
@@ -91772,29 +91693,36 @@ function layoutSelection() {
   return { items, count, blocked };
 }
 
-function layoutPlan(action, measure = 'gaps') {
-  const selection = layoutSelection();
+function layoutPlan(action, measure = 'gaps', selection = layoutSelection()) {
   if (selection.blocked) return { ok: false, reason: 'Select only components or free annotations; wires and net labels cannot be aligned this way.' };
   return action === 'x' || action === 'y'
     ? { ...distributionPlan(selection.items, action, measure), kind: 'distribute' }
     : { ...alignmentPlan(selection.items, action), kind: 'align' };
 }
 
+// What the Align panel showed last: it changes only with the drawing, the
+// selection, or the measure, and each render asks.
+let alignControlsKey = null;
+
 function updateAlignControls() {
   const panel = document.getElementById('align-panel');
   if (!panel) return;
+  const measure = document.getElementById('align-measure')?.value || 'gaps';
+  const wireKey = selectedWire ? `${selectedWire.netId}:${selectedWire.branch}:${selectedWire.segment}` : '';
+  const key = { circuit, text: [modelRevision, previewRevision, selected, selLabel, [...multi], [...selLabels], [...selectedNets], [...selectedWires], wireKey, measure].join('|') };
+  if (alignControlsKey?.circuit === key.circuit && alignControlsKey.text === key.text) return;
+  alignControlsKey = key;
   const selection = layoutSelection();
   setHidden(panel, selection.count < 2);
   if (panel.hidden) { layoutPreviewRects = []; return; }
   document.getElementById('align-count').textContent = `${selection.count} selected`;
-  const measure = document.getElementById('align-measure')?.value || 'gaps';
   const note = document.getElementById('align-note');
   note.textContent = selection.blocked
     ? 'Wires, net labels, and owned labels cannot be moved by these controls.'
     : selection.items.length < 3 ? 'Select three or more objects to distribute.'
       : 'Outer objects stay fixed when distributing.';
   for (const button of panel.querySelectorAll('[data-layout-align], [data-layout-distribute]')) {
-    const plan = layoutPlan(button.dataset.layoutAlign || button.dataset.layoutDistribute, measure);
+    const plan = layoutPlan(button.dataset.layoutAlign || button.dataset.layoutDistribute, measure, selection);
     button.dataset.title ??= button.title;
     button.disabled = !plan.ok;
     button.title = plan.ok ? button.dataset.title : plan.reason;
@@ -98818,6 +98746,7 @@ let worldPerPixel; __bind(() => { ({ worldPerPixel } = __require("src/web/align-
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
 let beamGrowth; __bind(() => { ({ beamGrowth } = __require("src/web/atlas-layout.js")); });
 let reducedMotion; __bind(() => { ({ reducedMotion } = __require("src/web/motion.js")); });
+let darkTheme; __bind(() => { ({ darkTheme } = __require("src/web/dom.js")); });
 /**
  * Net beams (Settings → Display → Net beams): when the pointer is over a
  * net, or a port, supply, ground, or VCM on it, a beam from the cursor
@@ -98827,6 +98756,7 @@ let reducedMotion; __bind(() => { ({ reducedMotion } = __require("src/web/motion
  * drawn by a shader (gpu.js) on a canvas over the drawing, or, without a GPU,
  * in an SVG layer of their own; either only when they change.
  */
+
 
 
 
@@ -98987,7 +98917,7 @@ function drawGpu(drawn) {
   const k = w / vw;
   const screen = (p) => ({ x: (p.x - vx) * k, y: (p.y - vy) * k });
   const color = getComputedStyle(canvasEl).getPropertyValue('--accent').trim() || '#0e7c7b';
-  const dark = document.documentElement.classList.contains('dark');
+  const dark = darkTheme();
   const end = dark ? 0.55 : 0.4;
   const mid = dark ? 0.26 : 0.18;
   const from = screen(drawn.from);
@@ -104564,6 +104494,7 @@ let logLine; __bind(() => { ({ logLine } = __require("src/web/status-bar-ui.js")
 let markSettingsChanged, onDocumentShown; __bind(() => { ({ markSettingsChanged, onDocumentShown } = __require("src/web/main.js")); });
 let MAX_WINDOW_PICTURE; __bind(() => { ({ MAX_WINDOW_PICTURE } = __require("src/core/window-state.js")); });
 let pngDataUrlBlob, writeDrawingToClipboard; __bind(() => { ({ pngDataUrlBlob, writeDrawingToClipboard } = __require("src/web/clipboard.js")); });
+let darkTheme; __bind(() => { ({ darkTheme } = __require("src/web/dom.js")); });
 /**
  * Reference windows: another design of the workspace shown beside the
  * drawing, to keep its context in view when editing this one -- the bias
@@ -104602,6 +104533,7 @@ let pngDataUrlBlob, writeDrawingToClipboard; __bind(() => { ({ pngDataUrlBlob, w
 
 
 
+
 /** How often a shown window asks whether its design's file changed. */
 const POLL_MS = 2000;
 /** The closest zoom, in screen pixels per drawing unit (the editor's). */
@@ -104612,7 +104544,6 @@ const windows = []; // { el, slot, doc | pasted, picture, view, fitted, etag, re
 let hidden = false;
 let pollTimer = null;
 
-const dark = () => document.documentElement.classList.contains('dark');
 
 // ----- remembering ------------------------------------------------------------------
 
@@ -104717,7 +104648,7 @@ function draw(win) {
   const picture = win.picture;
   if (!picture || !win.view) return;
   const { s, x, y } = win.view;
-  const href = picture.href[dark() ? 'dark' : 'light'];
+  const href = picture.href[darkTheme() ? 'dark' : 'light'];
   if (win.image.getAttribute('src') !== href) win.image.setAttribute('src', href);
   win.image.style.left = `${(picture.box.x - x) * s}px`;
   win.image.style.top = `${(picture.box.y - y) * s}px`;
@@ -106476,7 +106407,7 @@ let alignLabelColumn, commit, markSettingsChanged, onDocumentShown, render, revi
 let logLine; __bind(() => { ({ logLine } = __require("src/web/status-bar-ui.js")); });
 let buttonIcon; __bind(() => { ({ buttonIcon } = __require("src/web/icons.js")); });
 let optimizeSection, renderOptimize, resetOptimize; __bind(() => { ({ optimizeSection, renderOptimize, resetOptimize } = __require("src/web/optimize-ui.js")); });
-let swingTestFrequency; __bind(() => { ({ swingTestFrequency } = __require("src/core/analysis/optimize.js")); });
+let swingTestFrequency, typedFraction; __bind(() => { ({ swingTestFrequency, typedFraction } = __require("src/core/analysis/optimize.js")); });
 let fractionText; __bind(() => { ({ fractionText } = __require("src/core/analysis/rounding.js")); });
 let normalizeBand; __bind(() => { ({ normalizeBand } = __require("src/core/analysis/optimize-setup.js")); });
 let controlPair, el, mathSpan, onFieldCommit; __bind(() => { ({ controlPair, element: el, mathSpan, onFieldCommit } = __require("src/web/dom.js")); });
@@ -106882,8 +106813,8 @@ function runLocus() {
   const status = host.querySelector('.signal-flow-locus-status');
   const entry = latest?.entries?.[Number(host.querySelector('.signal-flow-locus-entry').value)];
   const name = host.querySelector('.signal-flow-locus-name').value;
-  const from = fraction(host.querySelector('.signal-flow-locus-from').value);
-  const to = fraction(host.querySelector('.signal-flow-locus-to').value);
+  const from = typedFraction(host.querySelector('.signal-flow-locus-from').value);
+  const to = typedFraction(host.querySelector('.signal-flow-locus-to').value);
   const ks = locusSteps(from, to);
   if (!entry || !name || !ks.length || Math.sign(from) !== Math.sign(to)) {
     status.textContent = 'Pick a result, a coefficient, and a range of one sign.';
@@ -107546,7 +107477,7 @@ const spectrumSegment = () => (SPECTRUM_SEGMENTS.includes(Number(flow().spectrum
 /** The input's f/fs for the spectrum: as typed, 0 a constant input (DC);
  *  blank, inside the band. */
 function spectrumFrequency(text) {
-  return String(text ?? '').trim() && fraction(text) === 0 ? 0 : testFrequency(text);
+  return String(text ?? '').trim() && typedFraction(text) === 0 ? 0 : testFrequency(text);
 }
 
 /** The spectrum's simulation, a section of its own: on or off, its input,
@@ -107732,12 +107663,6 @@ function redrawGraphPlot() {
   else renderGraph();
 }
 
-/** A number typed as f/fs: 0.004, 1/256. */
-function fraction(text) {
-  const match = String(text).trim().match(/^(\d*\.?\d+)\s*\/\s*(\d*\.?\d+)$/);
-  return match ? Number(match[1]) / Number(match[2]) : Number(String(text).trim());
-}
-
 /** The signal band, f0 and bw in f/fs: a line at bw, or two at f0 +- bw/2. */
 function bandControls() {
   const band = editor.circuit.analysisValues.band;
@@ -107745,9 +107670,9 @@ function bandControls() {
     // A fraction shows as typed (1/256), a number as its digits.
     const input = el('input', { type: 'text', class: 'signal-flow-band-field', value: band?.text?.[key] ?? (band?.[key] ? String(Number(band[key].toPrecision(6))) : ''), placeholder: key === 'f0' ? '0' : '-', 'aria-label': label, title });
     onFieldCommit(input, () => {
-      const f0 = fraction(row.querySelector('[data-key=f0]').value || '0');
+      const f0 = typedFraction(row.querySelector('[data-key=f0]').value || '0');
       const bwText = row.querySelector('[data-key=bw]').value.trim();
-      const bw = fraction(bwText);
+      const bw = typedFraction(bwText);
       if (bwText && !(bw > 0 && f0 >= 0)) return;
       const f0Text = row.querySelector('[data-key=f0]').value;
       editor.circuit.analysisValues.band = bwText ? normalizeBand({ f0: f0 || 0, bw, text: { f0: f0Text, bw: bwText } }) || undefined : undefined;
@@ -112555,7 +112480,7 @@ __exports.timeChanged = timeChanged;
 __exports.installTimePlot = installTimePlot;
 let prepareSimulation; __bind(() => { ({ prepareSimulation } = __require("src/core/analysis/simulate.js")); });
 let TRACE_COLORS, diagramSymbols, hasSignalFlow, signalFlowGraph; __bind(() => { ({ TRACE_COLORS, diagramSymbols, hasSignalFlow, signalFlowGraph } = __require("src/core/analysis/signal-flow.js")); });
-let swingTestFrequency; __bind(() => { ({ swingTestFrequency } = __require("src/core/analysis/optimize.js")); });
+let swingTestFrequency, typedFraction; __bind(() => { ({ swingTestFrequency, typedFraction } = __require("src/core/analysis/optimize.js")); });
 let plotsBusy; __bind(() => { ({ plotsBusy } = __require("src/web/plots-window.js")); });
 let thinSeries; __bind(() => { ({ thinSeries } = __require("src/core/plot-scale.js")); });
 let controlPair, el; __bind(() => { ({ controlPair, element: el } = __require("src/web/dom.js")); });
@@ -112603,12 +112528,6 @@ let last = null; // the last run shown: { sim, result, samples, amplitude, serie
 const colors = new Map(); // net key -> its color when shown
 
 const state = () => editor.circuit.windows.scope || { nets: [] };
-
-/** A frequency typed as f/fs: 0.004, 1/256. */
-function typedFraction(text) {
-  const match = String(text).trim().match(/^(\d*\.?\d+)\s*\/\s*(\d*\.?\d+)$/);
-  return match ? Number(match[1]) / Number(match[2]) : Number(String(text).trim());
-}
 
 function save(change) {
   editor.circuit.windows.scope = { ...state(), ...change };
@@ -113149,7 +113068,7 @@ let saveCircuit; __bind(() => { ({ saveCircuit } = __require("src/web/document-s
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
 let removeAllNetHighlights; __bind(() => { ({ removeAllNetHighlights } = __require("src/web/annotation-tools.js")); });
 let activateAlign, activateAnnotation, activateCopy, activateDelete, activateHighlight, activateSketch, activateMove, activateNetLabel, activatePlace, activateSelect, activateShapeAnnotation, activateTable, activateWire, hasWireDraft, interactionState, render, restackSelected, selectedTransform; __bind(() => { ({ activateAlign, activateAnnotation, activateCopy, activateDelete, activateHighlight, activateSketch, activateMove, activateNetLabel, activatePlace, activateSelect, activateShapeAnnotation, activateTable, activateWire, hasWireDraft, interactionState, render, restackSelected, selectedTransform } = __require("src/web/main.js")); });
-let setAttr; __bind(() => { ({ setAttr } = __require("src/web/dom.js")); });
+let setAttr, darkTheme; __bind(() => { ({ setAttr, darkTheme } = __require("src/web/dom.js")); });
 /**
  * The toolbar and tool rail: fitting the toolbar to the window, the tool
  * buttons' pressed state and flyouts, the wire route mode, the document and
@@ -113686,13 +113605,13 @@ function setFollowSystem(on) {
   if (on) {
     try { localStorage.removeItem(THEME_KEY); } catch { /* storage unavailable */ }
     applyTheme(!!systemDark?.matches, { store: false });
-  } else applyTheme(document.documentElement.classList.contains('dark'));
+  } else applyTheme(darkTheme());
   render();
   hintLine(on ? 'the theme follows the system' : 'the theme stays as it is');
 }
 
 function toggleTheme() {
-  const next = !document.documentElement.classList.contains('dark');
+  const next = !darkTheme();
   // Redraw too: what is drawn per theme (a peek bubble's picture) follows.
   const apply = () => { applyTheme(next); render(); };
   // Crossfade the whole window where the browser supports view transitions.

@@ -14,7 +14,7 @@ export function snapPoint(x, y) {
   return { x: snap(x), y: snap(y) };
 }
 
-/** True if n is (lexact triangle) a grid multiple. */
+/** True if n is a grid multiple (within eps). */
 export function onGrid(n, eps = 1e-9) {
   return Math.abs(n / GRID - Math.round(n / GRID)) < eps;
 }

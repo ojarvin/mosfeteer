@@ -22,7 +22,7 @@
  */
 
 import { GRID } from './grid.js';
-import { applyTransform } from './geometry.js';
+import { transformTurn } from './geometry.js';
 import { netTerminalPositionKey, transformComponentWorld } from './model.js';
 import { captureComponentTerminalPositions, captureNetTerminalPositions, componentTerminalMoves, netsTouching, setPartValue } from './part-moves.js';
 
@@ -38,16 +38,7 @@ export function mirrorTransform(t, axis) {
   return transformComponentWorld(t, axis.pin, axis.operation);
 }
 
-/** The images of the unit vectors under a transform: equal for two
- *  transforms that turn a symbol the same way. */
-function turn(t) {
-  const o = applyTransform({ ...t, x: 0, y: 0 }, 0, 0);
-  const a = applyTransform({ ...t, x: 0, y: 0 }, 1, 0);
-  const b = applyTransform({ ...t, x: 0, y: 0 }, 0, 1);
-  return `${a.x - o.x},${a.y - o.y},${b.x - o.x},${b.y - o.y}`;
-}
-
-const sameTransform = (a, b) => a.x === b.x && a.y === b.y && turn(a) === turn(b);
+const sameTransform = (a, b) => a.x === b.x && a.y === b.y && transformTurn(a) === transformTurn(b);
 
 /** Whether a part sits on the axis: its mirror image is in its own place. */
 function onAxis(component, axis) {

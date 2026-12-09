@@ -3,12 +3,16 @@ export const ONE = Object.freeze({ kind: 'number', numerator: 1n, denominator: 1
 const MINUS_ONE = Object.freeze({ kind: 'number', numerator: -1n, denominator: 1n });
 export const DEFAULT_MAX_OPERATIONS = 200000;
 
-function gcd(a, b) {
+/** The greatest common divisor of two BigInts, not negative: 0n for two zeros. */
+export function bigGcd(a, b) {
   let x = a < 0n ? -a : a;
   let y = b < 0n ? -b : b;
   while (y !== 0n) [x, y] = [y, x % y];
-  return x || 1n;
+  return x;
 }
+
+/** A divisor for a fraction: bigGcd, and 1n for two zeros. */
+const gcd = (a, b) => bigGcd(a, b) || 1n;
 
 function integerValue(value) {
   if (typeof value === 'bigint') return value;

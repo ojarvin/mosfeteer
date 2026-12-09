@@ -1,5 +1,4 @@
 import { OWN } from './shared.js';
-import { cancelCommonPolynomialFactor } from './polynomial-gcd.js';
 import {
   add,
   equals,

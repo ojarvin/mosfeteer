@@ -34,6 +34,7 @@ import { persistence, openDocumentPath } from './document-session.js';
 import { commit, render, selectedComps, setSelection } from './main.js';
 import { reducedMotion } from './motion.js';
 import { openAtlas } from './atlas.js';
+import { darkTheme } from './dom.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const OPEN_KEY = 'mosfeteer.linkBubbles:';
@@ -407,7 +408,7 @@ export function syncLinkBubbles() {
   checkTrail();
   if (!layerEl) return;
   const layout = currentLayout();
-  const dark = document.documentElement.classList.contains('dark');
+  const dark = darkTheme();
   const live = new Set();
   for (const entry of layout) {
     const bubble = bubbles.get(entry.id);

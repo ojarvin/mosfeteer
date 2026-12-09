@@ -33,7 +33,7 @@ import { timingBeatBands } from '../core/timing-diagram.js';
 import { MATH_FONT_NAME, themeInkSvg } from '../core/style.js';
 import { loadDocument } from '../core/document.js';
 import { snap, GRID } from '../core/grid.js';
-import { applyTransform, distanceToSegment, fmt } from '../core/geometry.js';
+import { applyTransform, distanceToSegment } from '../core/geometry.js';
 import { TRANSFER_FUNCTION_TYPES } from '../core/transfer-function.js';
 import { smartRoute } from '../core/router.js';
 import { wireRunAt } from '../core/wireedit.js';
@@ -1341,14 +1341,17 @@ installStyleControls();
 function syncSelectedNetSolders() {
   for (const ref of selectedNetSolders) multi.delete(ref);
   selectedNetSolders = new Set();
-  for (const id of selectedNets) {
-    const net = circuit.nets.get(id);
-    if (!net) continue;
-    for (const junction of net.junctions) {
-      for (const comp of circuit.components.values()) {
-        if (comp.type === 'solder' && comp.transform.x === junction.x && comp.transform.y === junction.y) {
-          selectedNetSolders.add(comp.refdes);
-        }
+  if (selectedNets.size) {
+    // The solder dots by where they stand, found one time.
+    const soldersAt = new Map();
+    for (const comp of circuit.components.values()) {
+      if (comp.type !== 'solder') continue;
+      const at = `${comp.transform.x},${comp.transform.y}`;
+      soldersAt.set(at, [...(soldersAt.get(at) || []), comp.refdes]);
+    }
+    for (const id of selectedNets) {
+      for (const junction of circuit.nets.get(id)?.junctions || []) {
+        for (const ref of soldersAt.get(`${junction.x},${junction.y}`) || []) selectedNetSolders.add(ref);
       }
     }
   }
@@ -1498,29 +1501,36 @@ export function layoutSelection() {
   return { items, count, blocked };
 }
 
-export function layoutPlan(action, measure = 'gaps') {
-  const selection = layoutSelection();
+export function layoutPlan(action, measure = 'gaps', selection = layoutSelection()) {
   if (selection.blocked) return { ok: false, reason: 'Select only components or free annotations; wires and net labels cannot be aligned this way.' };
   return action === 'x' || action === 'y'
     ? { ...distributionPlan(selection.items, action, measure), kind: 'distribute' }
     : { ...alignmentPlan(selection.items, action), kind: 'align' };
 }
 
+// What the Align panel showed last: it changes only with the drawing, the
+// selection, or the measure, and each render asks.
+let alignControlsKey = null;
+
 export function updateAlignControls() {
   const panel = document.getElementById('align-panel');
   if (!panel) return;
+  const measure = document.getElementById('align-measure')?.value || 'gaps';
+  const wireKey = selectedWire ? `${selectedWire.netId}:${selectedWire.branch}:${selectedWire.segment}` : '';
+  const key = { circuit, text: [modelRevision, previewRevision, selected, selLabel, [...multi], [...selLabels], [...selectedNets], [...selectedWires], wireKey, measure].join('|') };
+  if (alignControlsKey?.circuit === key.circuit && alignControlsKey.text === key.text) return;
+  alignControlsKey = key;
   const selection = layoutSelection();
   setHidden(panel, selection.count < 2);
   if (panel.hidden) { layoutPreviewRects = []; return; }
   document.getElementById('align-count').textContent = `${selection.count} selected`;
-  const measure = document.getElementById('align-measure')?.value || 'gaps';
   const note = document.getElementById('align-note');
   note.textContent = selection.blocked
     ? 'Wires, net labels, and owned labels cannot be moved by these controls.'
     : selection.items.length < 3 ? 'Select three or more objects to distribute.'
       : 'Outer objects stay fixed when distributing.';
   for (const button of panel.querySelectorAll('[data-layout-align], [data-layout-distribute]')) {
-    const plan = layoutPlan(button.dataset.layoutAlign || button.dataset.layoutDistribute, measure);
+    const plan = layoutPlan(button.dataset.layoutAlign || button.dataset.layoutDistribute, measure, selection);
     button.dataset.title ??= button.title;
     button.disabled = !plan.ok;
     button.title = plan.ok ? button.dataset.title : plan.reason;

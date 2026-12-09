@@ -9,7 +9,7 @@
  */
 
 import { isReferenceMarker, normalizeTags } from './model.js';
-import { noteDesignLinks } from './notes.js';
+import { noteDesignLinks, searchKey } from './notes.js';
 
 export { normalizeTags };
 
@@ -23,10 +23,8 @@ export function tagsText(tags) {
   return normalizeTags(tags).join(' ');
 }
 
-/** Text as it is searched: lower case, markup and spacing gone. */
-export function searchKey(text) {
-  return String(text ?? '').toLowerCase().replace(/[\s$\\_^{}]/g, '');
-}
+// Text as it is searched (notes.js searchKey).
+export { searchKey };
 
 const box = (r) => ({ x: r.x, y: r.y, w: r.w, h: r.h });
 

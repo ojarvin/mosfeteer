@@ -11,7 +11,6 @@ import {
   fmt,
   segmentCrossesRect,
   pt,
-  midSnap,
 } from '../src/core/geometry.js';
 
 function T(x, y, rotation = 0, mirrorX = false, mirrorY = false) {
@@ -109,10 +108,6 @@ test('segmentCrossesRect detects horizontal/vertical pass-through only', () => {
 
 test('pt formats a point', () => {
   assert.equal(pt({ x: 40, y: 80 }), '40 80');
-});
-
-test('midSnap returns the unrounded midpoint', () => {
-  assert.deepEqual(midSnap({ x: 0, y: 0 }, { x: 80, y: 40 }), { x: 40, y: 20 });
 });
 
 test('distanceToSegment clamps to the segment endpoints', () => {

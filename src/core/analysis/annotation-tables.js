@@ -140,7 +140,9 @@ export function smallSignalTable(report, { excluded = new Set() } = {}) {
 
 // ----- logic -------------------------------------------------------------------
 
-function logicColumns(result) {
+/** The logic table's column names: the state then the inputs, the next
+ *  state then the outputs. The window's table and the drawing's share them. */
+export function logicColumns(result) {
   return {
     left: [...result.states.map((state) => logicNameTex(state.name)), ...result.inputs.map((input) => logicNameTex(input.name))],
     right: [...result.states.map((state) => state.next), ...result.outputs.map((output) => logicNameTex(output.name))],

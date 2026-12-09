@@ -6,7 +6,7 @@
  * half a cell clear of it on each side.
  */
 
-import { GRID } from './grid.js';
+import { GRID, ceilGrid, floorGrid } from './grid.js';
 
 /** The grid rectangle around what everything in `selection` draws
  *  ({ refs, labelIds, netIds, wires }), or null when it names nothing drawn.
@@ -43,9 +43,9 @@ export function boxAroundRect(circuit, { refs = [], labelIds = [], netIds = [], 
   const x1 = Math.max(...rects.map((r) => r.x + r.w));
   const y1 = Math.max(...rects.map((r) => r.y + r.h));
   const clear = GRID / 2;
-  const x = Math.floor((x0 - clear) / GRID) * GRID;
-  const y = Math.floor((y0 - clear) / GRID) * GRID;
-  return { x, y, w: Math.ceil((x1 + clear) / GRID) * GRID - x, h: Math.ceil((y1 + clear) / GRID) * GRID - y };
+  const x = floorGrid((x0 - clear));
+  const y = floorGrid((y0 - clear));
+  return { x, y, w: ceilGrid((x1 + clear)) - x, h: ceilGrid((y1 + clear)) - y };
 }
 
 /** Add a box annotation around `selection` (see boxAroundRect), captioned
@@ -55,7 +55,7 @@ export function addBoxAround(circuit, selection, { text = '', shape = null } = {
   if (!rect) throw new Error('nothing to put a box around');
   if (shape === 'circle') {
     // The ellipse through the box's corners holds all it held: √2 as wide and tall.
-    const grow = (size) => Math.ceil((size * (Math.SQRT2 - 1)) / 2 / GRID) * GRID;
+    const grow = (size) => ceilGrid((size * (Math.SQRT2 - 1)) / 2);
     const [gx, gy] = [grow(rect.w), grow(rect.h)];
     return circuit.addAnnotation('box', { x: rect.x - gx, y: rect.y - gy, end: { x: rect.x + rect.w + gx, y: rect.y + rect.h + gy }, text, shape });
   }

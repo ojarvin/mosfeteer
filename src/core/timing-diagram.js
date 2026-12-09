@@ -690,7 +690,7 @@ export function timingRowSources(circuit, { fromBeats = false, typed = new Map()
 }
 
 /** Two edge references ({ row, at }) the same edge. */
-const sameEdge = (a, b) => samePhase(a.row, b.row) && a.at === b.at;
+export const sameEdge = (a, b) => samePhase(a.row, b.row) && a.at === b.at;
 
 /** The diagram's arrows, marks, spans and breaks as given (edge references
  *  by row key), each after -- one break a slot, the last given -- a span's

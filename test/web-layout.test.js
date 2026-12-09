@@ -5,7 +5,7 @@ import { Circuit } from '../src/core/model.js';
 import { editorOverlay } from '../src/core/render.js';
 import {
   alignmentPlan, describeGuides, distributionPlan, ghostLayoutItem, layoutAnchor,
-  layoutSuggestions, placementGuides,
+  placementGuides,
 } from '../src/web/layout.js';
 import { alignCompatible, alignFeatureAt, alignFeatures, alignToDelta, outlineOf } from '../src/web/layout.js';
 
@@ -365,16 +365,6 @@ test('a continuation guide marks a grid midpoint against its full pitch', () => 
     .find((candidate) => candidate.kind === 'spacing' && candidate.axis === 'x')?.halfway, undefined);
   assert.equal(placementGuides([item('A', 0, 0), item('B', 360, 0)], item('__ghost__', 540, 0))
     .find((candidate) => candidate.kind === 'spacing' && candidate.axis === 'x')?.halfway, undefined);
-});
-
-test('layout suggestions are conservative and separate from electrical check', () => {
-  assert.deepEqual(layoutSuggestions([item('A', 0, 0), item('B', 320, 0)]), []);
-  const spacing = layoutSuggestions([item('A', 0, 0), item('B', 320, 0), item('C', 600, 0)]);
-  assert.ok(spacing.some((suggestion) => suggestion.kind === 'spacing' && suggestion.ids.length === 3));
-  const alignment = layoutSuggestions([
-    item('A', 0, 0), item('B', 320, 0), item('C', 640, 0), item('D', 960, 40),
-  ]);
-  assert.ok(alignment.some((suggestion) => suggestion.kind === 'alignment' && suggestion.ids.includes('D')));
 });
 
 test('a guide is drawn as a measurement: equal intervals read alike, in blue, the point filled only when standing there', () => {

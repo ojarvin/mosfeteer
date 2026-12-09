@@ -1,4 +1,4 @@
-import { snap, GRID } from '../core/grid.js';
+import { snap, GRID, ceilGrid } from '../core/grid.js';
 
 export function moveAnnotationEndpoint(label, endpoint, p) {
   const oldAnchor = { ...label.anchor };
@@ -37,7 +37,7 @@ export function resizeRect(rect, handle, world, { symmetric = false, min = 2 * G
     // lands on the grid, so only the minimum-size clamp needs rounding.
     const mirrored = (moved, sum) => {
       const c = sum / 2;
-      const far = Math.max(c + Math.abs(moved - c), Math.ceil((c + min / 2) / GRID) * GRID);
+      const far = Math.max(c + Math.abs(moved - c), ceilGrid((c + min / 2)));
       return [sum - far, far];
     };
     if (/[we]/.test(handle)) [x0, x1] = mirrored(p.x, x0 + x1);

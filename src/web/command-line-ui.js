@@ -37,6 +37,7 @@ import { historyShown, toggleHistory } from './history-window.js';
 import { sizingShown, toggleSizing } from './sizing-window.js';
 import { plotsShown, togglePlots } from './plots-window.js';
 import { offerTutorial } from './onboarding.js';
+import { darkTheme } from './dom.js';
 
 const click = (id) => document.getElementById(id)?.click();
 // What `tutorial` takes after it, for each tutorial's id.
@@ -68,7 +69,7 @@ export const ACTIONS = {
   grid: (state) => setGrid(state ?? !editor.showGrid),
   guides: (state) => setGuides(state ?? !editor.guidesVisible),
   crosshair: (state) => setCrosshair(state ?? !editor.crosshairVisible),
-  dark: (state) => toggleTo(state, document.documentElement.classList.contains('dark'), toggleTheme),
+  dark: (state) => toggleTo(state, darkTheme(), toggleTheme),
   beats: (state) => toggleTo(state, editor.beatStripOpen, toggleBeatStrip),
   tips: (state) => toggleTo(state, checked(tipsButton), () => tipsButton?.click()),
   'reduce-motion': (state) => toggleTo(state, checked(reduceMotionButton), () => reduceMotionButton?.click()),

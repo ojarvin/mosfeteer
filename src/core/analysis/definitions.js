@@ -11,6 +11,7 @@
  * can be named.
  */
 import { structuralKey, symbolText } from './present.js';
+import { bigGcd } from './rational.js';
 
 const MIN_LEAVES = 5;
 const LONG_ROW_LEAVES = 16;
@@ -95,19 +96,12 @@ function displayRoot(node) {
 
 const EXPANSION_LIMIT = 256;
 
-function gcd(a, b) {
-  a = a < 0n ? -a : a;
-  b = b < 0n ? -b : b;
-  while (b) [a, b] = [b, a % b];
-  return a;
-}
-
 function addCoefficient(map, key, [numerator, denominator]) {
   const [n, d] = map.get(key) || [0n, 1n];
   const sumNumerator = n * denominator + numerator * d;
   const sumDenominator = d * denominator;
   if (sumNumerator === 0n) { map.delete(key); return; }
-  const divisor = gcd(sumNumerator, sumDenominator);
+  const divisor = bigGcd(sumNumerator, sumDenominator);
   map.set(key, [sumNumerator / divisor, sumDenominator / divisor]);
 }
 

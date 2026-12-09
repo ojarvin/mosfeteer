@@ -48,7 +48,14 @@ export async function fileRevision(path) {
   }
 }
 
+/** A document file's parsed state, checked to load as a document. */
 export async function readDocumentFile(path) {
+  return (await loadDocumentFile(path)).state;
+}
+
+/** A document file's parsed state and the document it loads as: one load
+ *  for a caller that needs both. */
+export async function loadDocumentFile(path) {
   let text;
   try {
     text = await readFile(path, 'utf8');
@@ -63,12 +70,13 @@ export async function readDocumentFile(path) {
   } catch {
     throw Object.assign(new Error(`"${basename(path)}" is not valid JSON`), { status: 422 });
   }
+  let document;
   try {
-    loadDocument(state);
+    document = loadDocument(state);
   } catch (error) {
     throw Object.assign(new Error(`"${basename(path)}" is not a Mosfeteer document: ${error.message}`), { status: 422 });
   }
-  return state;
+  return { state, document };
 }
 
 /** What a file holds before it is written over: its parsed state, or null
@@ -137,12 +145,25 @@ async function documentKindOf(path) {
   }
 }
 
+/** How many files' kinds and names describeDocument keeps. */
+const KIND_CACHE_SIZE = 2000;
+/** path -> { revision, kind, names }: a file is read again only after it changes. */
+const kindCache = new Map();
+
 /** A document's listing entry. `revision` (the ETag of its content) lets a
  *  client keep derived data, such as the Atlas view's renderings, until the file
  *  changes; `names`, the names it was saved under, let a link to a former
- *  name find it (core/workspace-check.js). */
+ *  name find it (core/workspace-check.js). A file's kind and names are kept
+ *  until its revision changes: a listing loads only the files that changed. */
 export async function describeDocument(path) {
-  const [{ kind, names }, revision] = await Promise.all([documentKindOf(path), fileRevision(path)]);
+  const revision = await fileRevision(path);
+  let known = kindCache.get(path);
+  if (!known || known.revision !== revision) {
+    known = { revision, ...(await documentKindOf(path)) };
+    if (kindCache.size >= KIND_CACHE_SIZE) kindCache.clear();
+    if (revision) kindCache.set(path, known);
+  }
+  const { kind, names } = known;
   return { name: documentNameFromPath(path), path, dir: dirname(path), kind, revision, ...(names.length ? { names } : {}) };
 }
 
@@ -189,9 +210,8 @@ export async function browseFolder(dir) {
     if (error.code === 'EACCES' || error.code === 'EPERM') throw Object.assign(new Error(`no permission to read "${dir}"`), { status: 403 });
     throw error;
   }
-  const items = [];
-  for (const entry of entries) {
-    if (entry.name.startsWith('.')) continue;
+  // Each entry read at the same time; a broken link is left out.
+  const items = (await Promise.all(entries.filter((entry) => !entry.name.startsWith('.')).map(async (entry) => {
     const path = join(dir, entry.name);
     let isDirectory = entry.isDirectory();
     let isFile = entry.isFile();
@@ -200,16 +220,15 @@ export async function browseFolder(dir) {
         const info = await stat(path);
         isDirectory = info.isDirectory();
         isFile = info.isFile();
-      } catch { continue; }
+      } catch { return null; }
     }
-    if (isDirectory) items.push({ name: entry.name, path, type: 'folder' });
-    else if (isFile && isJsonFile(entry.name)) {
-      const document = await describeDocument(path);
-      items.push(document.kind
-        ? { ...document, type: 'document' }
-        : { name: entry.name, file: entry.name, path, type: 'json' });
-    }
-  }
+    if (isDirectory) return { name: entry.name, path, type: 'folder' };
+    if (!isFile || !isJsonFile(entry.name)) return null;
+    const document = await describeDocument(path);
+    return document.kind
+      ? { ...document, type: 'document' }
+      : { name: entry.name, file: entry.name, path, type: 'json' };
+  }))).filter(Boolean);
   const order = { folder: 0, document: 1, json: 2 };
   items.sort((a, b) => order[a.type] - order[b.type] || a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
   const parent = dirname(dir);

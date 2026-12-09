@@ -992,9 +992,9 @@ function drawWires(circuit, nets, conns, { above }) {
     // the middle of its channel out, so the turns spread evenly.
     const jogs = (lo, hi) => {
       const [from, to] = conn.channel || [lo, hi];
-      const mid = Math.round((Math.max(lo, from) + Math.min(hi, to)) / 2 / GRID) * GRID;
+      const mid = snap((Math.max(lo, from) + Math.min(hi, to)) / 2);
       const xs = [];
-      for (let x = Math.ceil(lo / GRID) * GRID; x <= hi; x += GRID) xs.push(x);
+      for (let x = ceilGrid(lo); x <= hi; x += GRID) xs.push(x);
       const reuse = new Set(wires.get(net).filter((seg) => seg.a.x === seg.b.x && seg.a.x !== net.x).map((seg) => seg.a.x));
       return xs.sort((p, q) => (reuse.has(q) - reuse.has(p)) || Math.abs(p - mid) - Math.abs(q - mid));
     };

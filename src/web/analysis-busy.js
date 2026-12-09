@@ -42,11 +42,6 @@ let thread = null;
 let threadJob = null;
 let nextJob = 0;
 
-/** A derive runs in the worker thread now. */
-export function deriveRunning() {
-  return !!threadJob;
-}
-
 /**
  * Derive in the worker thread, with the dots shown. Resolves to
  * `{ report }`, `{ error }`, `{ here: true }` when the page must derive it

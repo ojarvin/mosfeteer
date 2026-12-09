@@ -16,7 +16,7 @@ import { markSettingsChanged, onDocumentShown } from './main.js';
 import { logLine } from './status-bar-ui.js';
 import { element as el, mathSpan } from './dom.js';
 import { annotateMathFigure } from './figure-annotate.js';
-import { logicEquations, logicTable, logicTableFits } from '../core/analysis/annotation-tables.js';
+import { logicColumns, logicEquations, logicTable, logicTableFits } from '../core/analysis/annotation-tables.js';
 import { registerAnnotations } from './annotate-menu.js';
 import { deriving } from './analysis-busy.js';
 
@@ -45,14 +45,6 @@ function suggested(circuit) {
 }
 
 const math = (tex, display = false) => mathSpan(tex, 'logic-math', display);
-
-/** The table's columns: the state then the inputs, the next state then the outputs. */
-function columnsOf(result) {
-  return {
-    left: [...result.states.map((state) => logicNameTex(state.name)), ...result.inputs.map((input) => logicNameTex(input.name))],
-    right: [...result.states.map((state) => state.next), ...result.outputs.map((output) => logicNameTex(output.name))],
-  };
-}
 
 /** What the drawing gives: its inputs, outputs, state, and clock. */
 function renderSignals() {
@@ -106,7 +98,7 @@ function renderResult() {
     host.replaceChildren(el('div', { class: 'analysis-error', role: 'status', text: result.error }));
     return;
   }
-  const { left, right } = columnsOf(result);
+  const { left, right } = logicColumns(result);
   const head = el('tr', {}, [
     ...left.map((tex) => el('th', { scope: 'col' }, [math(tex)])),
     ...right.map((tex, i) => el('th', { scope: 'col', class: i === 0 ? 'logic-first-out' : undefined }, [math(tex)])),

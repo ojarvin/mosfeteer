@@ -119,7 +119,7 @@ export async function withEmbeddedMathFont(svg) {
   return face ? svg.replace(/(<svg\b[^>]*>)/, `$1<style>${face}</style>`) : svg;
 }
 
-const svgDataUrl = (svg) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+export const svgDataUrl = (svg) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 
 /** A whole design as its export draws it, in both themes (a link bubble's
  *  or the reference window's picture): `{ svg, box, href: { light, dark } }`,

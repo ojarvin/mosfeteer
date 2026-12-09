@@ -9,7 +9,7 @@
  * in, string out.
  */
 
-import { GRID } from '../core/grid.js';
+import { GRID, ceilGrid, floorGrid } from '../core/grid.js';
 import { DEFAULT_INK, GRID_INK, UI_FONT_FAMILY, escapeSvg } from '../core/style.js';
 import { ATLAS_CAPTION, ATLAS_GAP } from './atlas-layout.js';
 import { nestedSvg } from '../core/link-bubble.js';
@@ -49,10 +49,10 @@ export function atlasSheetSvg(items, { grid = false } = {}) {
   }
   x0 -= pad; y0 -= pad; x1 += pad; y1 += pad;
   if (grid) {
-    x0 = Math.floor(x0 / GRID) * GRID;
-    y0 = Math.floor(y0 / GRID) * GRID;
-    x1 = Math.ceil(x1 / GRID) * GRID;
-    y1 = Math.ceil(y1 / GRID) * GRID;
+    x0 = floorGrid(x0);
+    y0 = floorGrid(y0);
+    x1 = ceilGrid(x1);
+    y1 = ceilGrid(y1);
   }
   const w = x1 - x0;
   const h = y1 - y0;

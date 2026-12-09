@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { axisName, bodeSpecs, dataSpec, locusSpec, plotSpec, responseSpec, stepSpec, swingSpec, waveSpec } from '../src/core/plot-spec.js';
+import { axisName, bodeSpecs, dataSpec, locusSpec, plotSpec, responseSpec, stepSpec, swingSpec } from '../src/core/plot-spec.js';
 
 test('a response becomes a log-frequency plot with its band, markers, and a start trace', () => {
   const spec = responseSpec({
@@ -16,7 +16,7 @@ test('a response becomes a log-frequency plot with its band, markers, and a star
   assert.notEqual(responseSpec({ axis: 'normalized', range: { low: -4, high: 0 }, quantity: 'phase', traces: [] }).key, spec.key, 'phase is another view');
 });
 
-test('steps, swings, loci, Bode sketches, and waveforms all become specs', () => {
+test('steps, swings, loci, and Bode sketches all become specs', () => {
   const step = stepSpec({ unit: 'n', range: { low: 0, high: 10 }, traces: [{ label: 'a', color: '#111', stairs: true, points: [{ t: 0, y: 0 }, { t: 1, y: 1 }] }] });
   assert.equal(step.series[0].stairs, true);
   const swing = swingSpec({ range: { low: -60, high: 3 }, traces: [{ label: 'x', color: '#111', points: [{ a: -60, db: -50 }, { a: -10, db: -1 }, { a: 0, db: 2 }] }] });
@@ -29,8 +29,6 @@ test('steps, swings, loci, Bode sketches, and waveforms all become specs', () =>
   const bode = bodeSpecs({ range: { low: -2, high: 2 }, points: [{ w: 0.01, db: 20, phase: 0 }, { w: 100, db: -20, phase: -90 }], asymptote: [{ w: 0.01, db: 20 }, { w: 100, db: -20 }], unityGain: { w: 1, phase: -45 } }, { corners: [{ w: 0.1, text: 'ω_{p1}' }] });
   assert.deepEqual(bode.magnitude.vlines.map((v) => v.label), ['ω_{p1}', 'ω_{u}']);
   assert.deepEqual(bode.phase.vlines.map((v) => v.label), ['', '']);
-  const wave = waveSpec([{ label: 'V', color: '#111', values: [0, 1, NaN, 2] }], { start: 100 });
-  assert.deepEqual(wave.series[0].points, [[100, 0], [101, 1], [102, null], [103, 2]]);
 });
 
 test('a trace\'s TeX label reads as axis markup, subscripts and all', () => {

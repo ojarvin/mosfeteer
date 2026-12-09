@@ -30,9 +30,10 @@
 
 import { formatNotesTable, isTableStart } from './tabular.js';
 
-/** Names as mentions compare them: the Atlas search's key (design-index.js
- *  `searchKey`), lower case with markup and spacing gone. */
-const searchKey = (text) => String(text ?? '').toLowerCase().replace(/[\s$\\_^{}]/g, '');
+/** Text as it is searched and as mentions compare names: lower case,
+ *  markup and spacing gone. The one rule for the notes, the model, and the
+ *  design index. */
+export const searchKey = (text) => String(text ?? '').toLowerCase().replace(/[\s$\\_^{}]/g, '');
 
 /** A picture placed in the notes: `![caption](picture:N)`. */
 export const PICTURE = /!\[([^\]\n]*)\]\(picture:(\d+)\)/g;

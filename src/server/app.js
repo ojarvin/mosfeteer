@@ -20,9 +20,9 @@ import { settledHistory } from '../core/save-history.js';
 import { nextSavedNames } from '../core/model.js';
 import {
   absolutePath, browseFolder, browseNearestFolder, deleteDocumentFile, describeDocument, documentNameFromPath, documentPathFor,
-  fileRevision, isJsonFile, listDocuments, readDocumentFile, readPreviousState, serializeDocument, validDocumentName, writeFileAtomic,
+  fileRevision, isJsonFile, listDocuments, loadDocumentFile, readDocumentFile, readPreviousState, serializeDocument, validDocumentName, writeFileAtomic,
 } from './documents.js';
-import { findChromium, printHtmlToPdf, printReportToPdf, printSvgToPdf } from './browser.js';
+import { findChromium, printReportToPdf, printSvgToPdf } from './browser.js';
 import { svgPixelSize, svgString } from '../core/render.js';
 import { DRAWING_EXPORT_OPTIONS } from '../core/selection-drawing.js';
 import { symbolSheet } from '../core/symbol-sheet.js';
@@ -512,7 +512,7 @@ export async function startApp({
     for (const document of await listDocuments(workspace())) {
       if (document.path === path || document.kind !== 'circuit') continue;
       try {
-        const circuit = loadDocument(await readDocumentFile(document.path));
+        const { document: circuit } = await loadDocumentFile(document.path);
         designs.push({ circuit, name: document.name, path: document.path, time: (await stat(document.path)).mtimeMs });
       } catch { /* unreadable: not searched */ }
     }
@@ -530,8 +530,7 @@ export async function startApp({
       let circuit;
       let previous = null;
       try {
-        previous = await readDocumentFile(path);
-        circuit = loadDocument(previous);
+        ({ state: previous, document: circuit } = await loadDocumentFile(path));
       } catch (error) {
         if (error.status !== 404) throw error;
         circuit = createDocument();
@@ -592,8 +591,10 @@ export async function startApp({
       return;
     }
     const type = MIME[extname(filePath).toLowerCase()] || 'application/octet-stream';
+    // A charset only for text: a font or an image is bytes.
+    const text = /^text\/|\/(?:json|svg\+xml)$/.test(type);
     res.writeHead(200, {
-      'Content-Type': `${type}; charset=utf-8`,
+      'Content-Type': text ? `${type}; charset=utf-8` : type,
       'Content-Security-Policy': CONTENT_SECURITY_POLICY,
       'X-Content-Type-Options': 'nosniff',
       ...headers,

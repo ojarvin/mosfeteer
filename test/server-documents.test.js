@@ -592,3 +592,19 @@ serverTest('a save over a file changed since the window last saw it is refused, 
   assert.equal((await app.request('/api/document', { method: 'PUT', body: { path, state: empty, overwrite: true, baseRevision: seen, force: true } })).status, 200);
   assert.equal(JSON.parse(await readFile(path, 'utf8')).notes, undefined);
 });
+
+serverTest('a listing reads a file again after it changes: its kind follows the file', async () => {
+  const { describeDocument } = await import('../src/server/documents.js');
+  const dir = await mkdtemp(join(tmpdir(), 'mosfeteer-kind-'));
+  try {
+    const path = join(dir, 'a.json');
+    await writeFile(path, '{"not":"a design"');
+    assert.equal((await describeDocument(path)).kind, null);
+    await writeFile(path, JSON.stringify(new Circuit().toJSON()));
+    assert.equal((await describeDocument(path)).kind, 'circuit');
+    // Read again when unchanged: the same answer.
+    assert.equal((await describeDocument(path)).kind, 'circuit');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
