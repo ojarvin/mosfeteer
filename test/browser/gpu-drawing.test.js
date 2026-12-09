@@ -389,7 +389,6 @@ describe('net beams on the GPU', { skip: browserSkip() }, () => {
   before(async () => {
     h = await start({ docs: { outs: outs() }, gpu: true, width: 1400, height: 900 });
     await h.open('outs');
-    await h.evaluate(`document.getElementById('btn-net-beams').click()`);
   });
   after(async () => { const errors = h.exceptions(); await h.stop(); assert.deepEqual(errors, []); });
 

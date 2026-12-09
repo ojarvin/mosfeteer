@@ -26,8 +26,12 @@ const MOST = 48;
 /** How many times quicker than the Atlas's beams these grow and pulse. */
 const GROWTH_SPEED = 2.5;
 
+// On unless turned off: '0', or '' as an earlier version stored off.
 let on = (() => {
-  try { return globalThis.localStorage?.getItem(SETTING_KEY) === '1'; } catch { return false; }
+  try {
+    const stored = globalThis.localStorage?.getItem(SETTING_KEY);
+    return stored === null || stored === undefined || stored === '1';
+  } catch { return true; }
 })();
 let layerEl = null;
 let layerKey = '';
@@ -38,7 +42,7 @@ export function netBeamsShown() {
 
 export function setNetBeams(next) {
   on = !!next;
-  try { globalThis.localStorage?.setItem(SETTING_KEY, on ? '1' : ''); } catch { /* per-session only */ }
+  try { globalThis.localStorage?.setItem(SETTING_KEY, on ? '1' : '0'); } catch { /* per-session only */ }
   netBeamsButton?.setAttribute('aria-checked', String(on));
   hintLine(on ? 'net beams on' : 'net beams off');
   syncNetBeams();

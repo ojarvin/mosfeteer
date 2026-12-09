@@ -47,15 +47,12 @@ describe('net beams', { skip: browserSkip() }, () => {
   };
   const beams = () => h.evaluate(`document.querySelectorAll('.net-beams .net-beam').length`);
 
-  test('are off until Settings turns them on', async () => {
-    await hover(200, 0);
-    await h.until(`${h.module('editor-state.js')}.then((m) => m.editor.hoverTarget?.kind === 'net')`);
-    assert.equal(await beams(), 0);
-    assert.equal(await h.evaluate(`document.getElementById('btn-net-beams').getAttribute('aria-checked')`), 'false');
+  test('are on by default', async () => {
+    assert.equal(await h.evaluate(`localStorage.getItem('mosfeteer.netBeams')`), null);
+    assert.equal(await h.evaluate(`document.getElementById('btn-net-beams').getAttribute('aria-checked')`), 'true');
   });
 
   test('go from a hovered net to each other net of its name, and leave with the pointer', async () => {
-    await h.evaluate(`document.getElementById('btn-net-beams').click()`);
     await hover(200, 0);
     await h.until(`document.querySelectorAll('.net-beams .net-beam').length === 2`);
     // A net named alone has nothing to reach.
@@ -96,9 +93,17 @@ describe('net beams', { skip: browserSkip() }, () => {
 
   test('the command line turns them off, and the choice is kept', async () => {
     await h.evaluate(`${h.module('command-line-ui.js')}.then((m) => m.ACTIONS['net-beams']())`);
-    assert.equal(await h.evaluate(`localStorage.getItem('mosfeteer.netBeams')`), '');
+    assert.equal(await h.evaluate(`localStorage.getItem('mosfeteer.netBeams')`), '0');
     await hover(200, 0);
+    await h.until(`${h.module('editor-state.js')}.then((m) => m.editor.hoverTarget?.kind === 'net')`);
     assert.equal(await beams(), 0);
     assert.equal(await h.evaluate(`document.getElementById('btn-net-beams').getAttribute('aria-checked')`), 'false');
+  });
+
+  test('an off stored by an earlier version stays off after a reload', async () => {
+    await h.evaluate(`localStorage.setItem('mosfeteer.netBeams', ''); window.__beforeReload = true`);
+    await h.send('Page.reload', {});
+    await h.until(`!window.__beforeReload && typeof window.__circuit === 'function' && document.readyState === 'complete' && !document.getElementById('startup-cover')`, 15000);
+    assert.equal(await h.evaluate(`${h.module('net-beams.js')}.then((m) => m.netBeamsShown())`), false);
   });
 });

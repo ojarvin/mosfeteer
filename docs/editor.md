@@ -245,7 +245,7 @@ follow the theme (`invert-pictures`; in the dark theme, a pasted picture whose
 edge is near white, or whose edge is transparent and ink dark, is shown
 inverted with its hues kept, on the drawing, in the notes, and in a reference
 window; the stored picture and exports are unchanged), Net beams
-(`net-beams` on the command line), and Arrange suggestions (off by default;
+(`net-beams` on the command line; on by default), and Arrange suggestions (off by default;
 [`docs/arrange.md`](arrange.md)). Every Settings choice is a browser
 preference, kept between visits (`localStorage`). Hovering a Settings item shows
 one plain sentence that says what it does (its `title`). With net

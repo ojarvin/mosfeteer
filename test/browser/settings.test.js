@@ -27,14 +27,14 @@ describe('settings', { skip: browserSkip() }, () => {
   });
 
   test('the Display toggles are kept after a reload', async () => {
-    assert.deepEqual(await shown(), [true, true, false, false]);
+    assert.deepEqual(await shown(), [true, true, false, true]);
     for (const id of ids) await h.click(`#${id}`);
-    assert.deepEqual(await shown(), [false, false, true, true]);
+    assert.deepEqual(await shown(), [false, false, true, false]);
     // Marked, so the wait below is for the reloaded page, not this one.
     await h.evaluate(`window.__beforeReload = true`);
     await h.send('Page.reload', {});
     await h.until(`!window.__beforeReload && typeof window.__circuit === 'function' && document.readyState === 'complete' && !document.getElementById('startup-cover')`, 15000);
-    assert.deepEqual(await shown(), [false, false, true, true]);
-    assert.deepEqual(await checked(), ['false', 'false', 'true', 'true']);
+    assert.deepEqual(await shown(), [false, false, true, false]);
+    assert.deepEqual(await checked(), ['false', 'false', 'true', 'false']);
   });
 });
