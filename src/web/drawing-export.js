@@ -113,7 +113,8 @@ export async function embeddedReportFontFaces() {
   return reportFontFaceCss;
 }
 
-const usesMathFont = (svg) => svg.includes('schematic-math-label') || svg.includes(MATH_FONT_NAME);
+/** Whether a drawing's SVG uses the math font. */
+export const usesMathFont = (svg) => svg.includes('schematic-math-label') || svg.includes(MATH_FONT_NAME);
 
 /** `svg` with the math font face `face` in it, when it uses the font. */
 const embedMathFont = (svg, face) => (face && usesMathFont(svg) ? svg.replace(/(<svg\b[^>]*>)/, `$1<style>${face}</style>`) : svg);

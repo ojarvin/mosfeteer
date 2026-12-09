@@ -23,6 +23,23 @@ export const WINDOW_STALE_MS = 3 * 60_000;
 // A closed window's draft is dropped at startup after nobody has touched it for
 // this long, or immediately when it holds no unsaved changes (`clean`).
 export const ORPHAN_DRAFT_MS = 30 * 24 * 60 * 60_000;
+
+// The draft is written when the changes pause this long.
+export const DRAFT_DELAY_MS = 150;
+// Changes that do not pause (typing) hold the draft back for at most this long.
+const DRAFT_TYPING_MS = 2000;
+// A pointer gesture holds the draft back for at most this long.
+const DRAFT_GESTURE_MS = 5000;
+
+/**
+ * Whether a draft waits at `now`. The first change asked for it at `asked`,
+ * the last at `last`. A drag (a label moved, say) changes the drawing at
+ * each step, and each key typed changes the notes: one draft after them
+ * replaces a write of the whole document for each.
+ */
+export function draftWaits({ now, asked, last, dragging = false }) {
+  return dragging ? now - asked < DRAFT_GESTURE_MS : now - last < DRAFT_DELAY_MS && now - asked < DRAFT_TYPING_MS;
+}
 // An unchanged status is rewritten at most this often.
 const TOUCH_MS = 10_000;
 

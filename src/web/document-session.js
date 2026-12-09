@@ -9,7 +9,7 @@ import { Circuit, nextSavedNames } from '../core/model.js';
 import { createDocument, loadDocument, relinkDocumentState } from '../core/document.js';
 import { historyText, textHash } from '../core/save-history.js';
 import { createPersistenceAdapter, validDocumentName } from './persistence.js';
-import { createWindowSession } from './window-session.js';
+import { createWindowSession, DRAFT_DELAY_MS, draftWaits } from './window-session.js';
 import { chooseAction, confirmChoice, showFileDialog } from './file-dialog.js';
 import { analysisFormStorageKey } from './analysis-state.js';
 import { opensOnAtlas } from './startup.js';
@@ -77,19 +77,17 @@ const windowSession = (() => {
   return createWindowSession({ local, session });
 })();
 
-// The draft is written this long after a change.
-const DRAFT_DELAY_MS = 150;
-// A pointer gesture holds the draft back for at most this long.
-const DRAFT_GESTURE_MS = 5000;
+// When the last change asked for a draft.
+let draftAskedAt = 0;
 
 export function persistDraft() {
-  if (!editor.draftReady || editor.draftTimer || editor.previewTransaction) return;
-  const asked = Date.now();
+  if (!editor.draftReady || editor.previewTransaction) return;
+  draftAskedAt = Date.now();
+  if (editor.draftTimer) return;
+  const asked = draftAskedAt;
   const due = () => {
     editor.draftTimer = null;
-    // A drag (a label moved, say) changes the drawing at each step: one
-    // draft at its end replaces a write of the whole document for each step.
-    if (editor.drag && Date.now() - asked < DRAFT_GESTURE_MS) {
+    if (draftWaits({ now: Date.now(), asked, last: draftAskedAt, dragging: !!editor.drag })) {
       editor.draftTimer = setTimeout(due, DRAFT_DELAY_MS);
       return;
     }

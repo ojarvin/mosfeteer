@@ -12933,7 +12933,7 @@ __exports.denseExpressions = denseExpressions;
 __exports.divideCommonSmallRoots = divideCommonSmallRoots;
 __exports.cancelCommonPolynomialFactor = cancelCommonPolynomialFactor;
 __exports.cancelKnownFactors = cancelKnownFactors;
-let add, integer, isZero, multiply, polynomialCoefficients, power, rationalFunction, symbol; __bind(() => { ({ add, integer, isZero, multiply, polynomialCoefficients, power, rationalFunction, symbol } = __require("src/core/analysis/rational.js")); });
+let add, bigGcd, integer, isZero, multiply, polynomialCoefficients, power, rationalFunction, symbol; __bind(() => { ({ add, bigGcd, integer, isZero, multiply, polynomialCoefficients, power, rationalFunction, symbol } = __require("src/core/analysis/rational.js")); });
 /**
  * Cancel a common polynomial factor from a rational function's numerator and
  * denominator. `rationalFunction` removes only common monomial content, so a
@@ -12973,12 +12973,6 @@ function keyExponents(key) {
   return out;
 }
 
-function bigGcd(a, b) {
-  let x = a < 0n ? -a : a;
-  let y = b < 0n ? -b : b;
-  while (y !== 0n) [x, y] = [y, x % y];
-  return x;
-}
 
 function modInverse(value, prime) {
   let [a, m, x0, x1] = [((value % prime) + prime) % prime, prime, 0n, 1n];
@@ -66294,7 +66288,7 @@ let DRAWING_EXPORT_OPTIONS; __bind(() => { ({ DRAWING_EXPORT_OPTIONS } = __requi
 let symbolSheet; __bind(() => { ({ symbolSheet } = __require("src/core/symbol-sheet.js")); });
 let builtInDrawings; __bind(() => { ({ builtInDrawings } = __require("src/core/arrange-builtins.js")); });
 let GRID, snap, ceilGrid, floorGrid; __bind(() => { ({ GRID, snap, ceilGrid, floorGrid } = __require("src/core/grid.js")); });
-let applyExportDarkTheme, withEmbeddedMathFont; __bind(() => { ({ applyExportDarkTheme, withEmbeddedMathFont } = __require("src/web/drawing-export.js")); });
+let applyExportDarkTheme, usesMathFont, withEmbeddedMathFont; __bind(() => { ({ applyExportDarkTheme, usesMathFont, withEmbeddedMathFont } = __require("src/web/drawing-export.js")); });
 let relatednessOf; __bind(() => { ({ relatednessOf } = __require("src/core/design-related.js")); });
 let linkArrow, linkCurve, linkDepths, linkGraph; __bind(() => { ({ linkArrow, linkCurve, linkDepths, linkGraph } = __require("src/core/design-links.js")); });
 let ATLAS_CAPTION, ATLAS_GAP, DESK_KEY, IMAGE_LEVELS, LARGE_PX, MEDIUM_PX, SMALL_PX, beamGrowth, deskBlur, floatClear, rimSweep, layoutAtlas, layoutAtlasShaped, neighborTile, rectsIntersect, throughDepth, tileAt, tileDetail, viewFitting, viewFittingIn, viewShowing; __bind(() => { ({ ATLAS_CAPTION, ATLAS_GAP, DESK_KEY, IMAGE_LEVELS, LARGE_PX, MEDIUM_PX, SMALL_PX, beamGrowth, deskBlur, floatClear, rimSweep, layoutAtlas, layoutAtlasShaped, neighborTile, rectsIntersect, throughDepth, tileAt, tileDetail, viewFitting, viewFittingIn, viewShowing } = __require("src/web/atlas-layout.js")); });
@@ -66837,7 +66831,6 @@ let inkStamp = 0;
 let inkReadSpent = 0;
 
 const MATH_FONT = `16px '${MATH_FONT_NAME}'`;
-const usesMathFont = (svg) => svg.includes('schematic-math-label') || svg.includes(MATH_FONT_NAME);
 let mathFontLoading = null;
 
 /** Whether the math font has loaded; if not, it is asked for, and the desk
@@ -79041,7 +79034,7 @@ let Circuit, nextSavedNames; __bind(() => { ({ Circuit, nextSavedNames } = __req
 let createDocument, loadDocument, relinkDocumentState; __bind(() => { ({ createDocument, loadDocument, relinkDocumentState } = __require("src/core/document.js")); });
 let historyText, textHash; __bind(() => { ({ historyText, textHash } = __require("src/core/save-history.js")); });
 let createPersistenceAdapter, validDocumentName; __bind(() => { ({ createPersistenceAdapter, validDocumentName } = __require("src/web/persistence.js")); });
-let createWindowSession; __bind(() => { ({ createWindowSession } = __require("src/web/window-session.js")); });
+let createWindowSession, DRAFT_DELAY_MS, draftWaits; __bind(() => { ({ createWindowSession, DRAFT_DELAY_MS, draftWaits } = __require("src/web/window-session.js")); });
 let chooseAction, confirmChoice, showFileDialog; __bind(() => { ({ chooseAction, confirmChoice, showFileDialog } = __require("src/web/file-dialog.js")); });
 let analysisFormStorageKey; __bind(() => { ({ analysisFormStorageKey } = __require("src/web/analysis-state.js")); });
 let opensOnAtlas; __bind(() => { ({ opensOnAtlas } = __require("src/web/startup.js")); });
@@ -79137,19 +79130,17 @@ const windowSession = (() => {
   return createWindowSession({ local, session });
 })();
 
-// The draft is written this long after a change.
-const DRAFT_DELAY_MS = 150;
-// A pointer gesture holds the draft back for at most this long.
-const DRAFT_GESTURE_MS = 5000;
+// When the last change asked for a draft.
+let draftAskedAt = 0;
 
 function persistDraft() {
-  if (!editor.draftReady || editor.draftTimer || editor.previewTransaction) return;
-  const asked = Date.now();
+  if (!editor.draftReady || editor.previewTransaction) return;
+  draftAskedAt = Date.now();
+  if (editor.draftTimer) return;
+  const asked = draftAskedAt;
   const due = () => {
     editor.draftTimer = null;
-    // A drag (a label moved, say) changes the drawing at each step: one
-    // draft at its end replaces a write of the whole document for each step.
-    if (editor.drag && Date.now() - asked < DRAFT_GESTURE_MS) {
+    if (draftWaits({ now: Date.now(), asked, last: draftAskedAt, dragging: !!editor.drag })) {
       editor.draftTimer = setTimeout(due, DRAFT_DELAY_MS);
       return;
     }
@@ -80938,6 +80929,7 @@ async function embeddedReportFontFaces() {
   return reportFontFaceCss;
 }
 
+/** Whether a drawing's SVG uses the math font. */
 const usesMathFont = (svg) => svg.includes('schematic-math-label') || svg.includes(MATH_FONT_NAME);
 
 /** `svg` with the math font face `face` in it, when it uses the font. */
@@ -80971,6 +80963,7 @@ async function designPicture(circuit) {
   return { svg, box: { x, y, w, h }, href };
 }
 
+__exports.usesMathFont = usesMathFont;
 __exports.svgDataUrl = svgDataUrl;
 };
 
@@ -90814,6 +90807,8 @@ installKeyText();
 // Revisions that changed only a setting kept in the document (the analysis's
 // slider values), not the drawing: what was derived before them still holds.
 const settingsRevisions = new Set();
+// The last model revision that changed more than the settings (render).
+let drawingRevision = 0;
 
 /** A setting saved with the document changed (a coefficient, a Bode ratio):
  *  the document is edited -- saved, and marked unsaved until then -- but
@@ -93034,7 +93029,10 @@ function render() {
     updateNetWarnings();
     wiresDirty = false;
   }
-  const modelKey = modelRevision;
+  // A change of the settings alone (notes typed, a slider moved) leaves the
+  // drawing and the panel's lists as they were: they are not built again.
+  if (!revisionCurrent(drawingRevision)) drawingRevision = modelRevision;
+  const modelKey = drawingRevision;
   const canvasModelKey = previewTransaction ? `${modelKey}:preview:${previewRevision}` : modelKey;
   renderCanvas(canvasModelKey);
   const nextPanelStateKey = `${modelKey}|${selected || ''}|${selLabel || ''}|${[...multi].join(',')}|${[...selLabels].join(',')}|${[...selectedNets].join(',')}`;
@@ -115353,6 +115351,7 @@ function valueRow({ name, tex, value, min, max, onValue, onSlide = () => {}, tit
 };
 
 __modules["src/web/window-session.js"] = function (__require, __exports) {
+__exports.draftWaits = draftWaits;
 __exports.createWindowSession = createWindowSession;
 /**
  * One editor window among several open on the same origin.
@@ -115379,6 +115378,23 @@ const WINDOW_STALE_MS = 3 * 60_000;
 // A closed window's draft is dropped at startup after nobody has touched it for
 // this long, or immediately when it holds no unsaved changes (`clean`).
 const ORPHAN_DRAFT_MS = 30 * 24 * 60 * 60_000;
+
+// The draft is written when the changes pause this long.
+const DRAFT_DELAY_MS = 150;
+// Changes that do not pause (typing) hold the draft back for at most this long.
+const DRAFT_TYPING_MS = 2000;
+// A pointer gesture holds the draft back for at most this long.
+const DRAFT_GESTURE_MS = 5000;
+
+/**
+ * Whether a draft waits at `now`. The first change asked for it at `asked`,
+ * the last at `last`. A drag (a label moved, say) changes the drawing at
+ * each step, and each key typed changes the notes: one draft after them
+ * replaces a write of the whole document for each.
+ */
+function draftWaits({ now, asked, last, dragging = false }) {
+  return dragging ? now - asked < DRAFT_GESTURE_MS : now - last < DRAFT_DELAY_MS && now - asked < DRAFT_TYPING_MS;
+}
 // An unchanged status is rewritten at most this often.
 const TOUCH_MS = 10_000;
 
@@ -115580,6 +115596,7 @@ function defaultRandomId() {
 __exports.LEGACY_DRAFT_KEY = LEGACY_DRAFT_KEY;
 __exports.WINDOW_STALE_MS = WINDOW_STALE_MS;
 __exports.ORPHAN_DRAFT_MS = ORPHAN_DRAFT_MS;
+__exports.DRAFT_DELAY_MS = DRAFT_DELAY_MS;
 };
 
 __modules["src/web/wire-index.js"] = function (__require, __exports) {

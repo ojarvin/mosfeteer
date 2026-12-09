@@ -185,7 +185,7 @@ describe('gestures', { skip: browserSkip() }, () => {
     assert.equal(await ed('e.drag?.mode'), 'labelmove');
     assert.equal(await h.evaluate('window.__drafts'), 0, 'no draft during the drag');
     await h.mouse('mouseReleased', b.x, b.y);
-    await h.runTimers(1000);
+    await h.passTime(1000);
     assert.equal(await h.evaluate('window.__drafts'), 1, 'one draft after it');
     assert.ok(await ed(`c.labels.get('NOTE1').anchor.x`) > 400);
   });

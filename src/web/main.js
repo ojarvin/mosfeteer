@@ -488,6 +488,8 @@ installKeyText();
 // Revisions that changed only a setting kept in the document (the analysis's
 // slider values), not the drawing: what was derived before them still holds.
 const settingsRevisions = new Set();
+// The last model revision that changed more than the settings (render).
+let drawingRevision = 0;
 
 /** A setting saved with the document changed (a coefficient, a Bode ratio):
  *  the document is edited -- saved, and marked unsaved until then -- but
@@ -2708,7 +2710,10 @@ export function render() {
     updateNetWarnings();
     wiresDirty = false;
   }
-  const modelKey = modelRevision;
+  // A change of the settings alone (notes typed, a slider moved) leaves the
+  // drawing and the panel's lists as they were: they are not built again.
+  if (!revisionCurrent(drawingRevision)) drawingRevision = modelRevision;
+  const modelKey = drawingRevision;
   const canvasModelKey = previewTransaction ? `${modelKey}:preview:${previewRevision}` : modelKey;
   renderCanvas(canvasModelKey);
   const nextPanelStateKey = `${modelKey}|${selected || ''}|${selLabel || ''}|${[...multi].join(',')}|${[...selLabels].join(',')}|${[...selectedNets].join(',')}`;

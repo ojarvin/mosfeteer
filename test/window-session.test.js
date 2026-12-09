@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createWindowSession, LEGACY_DRAFT_KEY, ORPHAN_DRAFT_MS, WINDOW_STALE_MS } from '../src/web/window-session.js';
+import { createWindowSession, DRAFT_DELAY_MS, draftWaits, LEGACY_DRAFT_KEY, ORPHAN_DRAFT_MS, WINDOW_STALE_MS } from '../src/web/window-session.js';
 
 class MemoryStorage {
   constructor() { this.map = new Map(); }
@@ -176,4 +176,17 @@ test("a full storage gives up closed windows' drafts before this window's", () =
   b.window.writeDraft({ name: 'current' });
   assert.equal(h.local.getItem(`mosfeteer:draft:${a.window.id}`), null);
   assert.equal(JSON.parse(b.window.readDraft()).name, 'current');
+});
+
+test('a draft waits for the changes to pause, for a drag to end, and never for long', () => {
+  // Keys typed closer than the delay: it waits.
+  assert.equal(draftWaits({ now: 1000, asked: 900, last: 950 }), true);
+  // The keys paused: it is written.
+  assert.equal(draftWaits({ now: 1000, asked: 900, last: 1000 - DRAFT_DELAY_MS }), false);
+  // Typing that never pauses: written after two seconds all the same.
+  assert.equal(draftWaits({ now: 3000, asked: 999, last: 2990 }), false);
+  assert.equal(draftWaits({ now: 2990, asked: 999, last: 2980 }), true);
+  // A drag holds it whatever the pause, for five seconds at most.
+  assert.equal(draftWaits({ now: 4000, asked: 0, last: 0, dragging: true }), true);
+  assert.equal(draftWaits({ now: 5000, asked: 0, last: 0, dragging: true }), false);
 });

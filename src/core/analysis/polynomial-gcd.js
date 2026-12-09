@@ -12,7 +12,7 @@
  * division. Each stage is bounded; on any limit the value is returned
  * unchanged, so this is purely an exact simplification.
  */
-import { add, integer, isZero, multiply, polynomialCoefficients, power, rationalFunction, symbol } from './rational.js';
+import { add, bigGcd, integer, isZero, multiply, polynomialCoefficients, power, rationalFunction, symbol } from './rational.js';
 
 const MAX_TERMS = 3000;
 const MAX_WORK = 3_000_000;
@@ -37,12 +37,6 @@ function keyExponents(key) {
   return out;
 }
 
-function bigGcd(a, b) {
-  let x = a < 0n ? -a : a;
-  let y = b < 0n ? -b : b;
-  while (y !== 0n) [x, y] = [y, x % y];
-  return x;
-}
 
 function modInverse(value, prime) {
   let [a, m, x0, x1] = [((value % prime) + prime) % prime, prime, 0n, 1n];

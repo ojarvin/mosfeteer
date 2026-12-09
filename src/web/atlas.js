@@ -23,7 +23,7 @@ import { DRAWING_EXPORT_OPTIONS } from '../core/selection-drawing.js';
 import { symbolSheet } from '../core/symbol-sheet.js';
 import { builtInDrawings } from '../core/arrange-builtins.js';
 import { GRID, snap, ceilGrid, floorGrid } from '../core/grid.js';
-import { applyExportDarkTheme, withEmbeddedMathFont } from './drawing-export.js';
+import { applyExportDarkTheme, usesMathFont, withEmbeddedMathFont } from './drawing-export.js';
 import { relatednessOf } from '../core/design-related.js';
 import { linkArrow, linkCurve, linkDepths, linkGraph } from '../core/design-links.js';
 import { ATLAS_CAPTION, ATLAS_GAP, DESK_KEY, IMAGE_LEVELS, LARGE_PX, MEDIUM_PX, SMALL_PX, beamGrowth, deskBlur, floatClear, rimSweep, layoutAtlas, layoutAtlasShaped, neighborTile, rectsIntersect, throughDepth, tileAt, tileDetail, viewFitting, viewFittingIn, viewShowing } from './atlas-layout.js';
@@ -511,7 +511,6 @@ let inkStamp = 0;
 let inkReadSpent = 0;
 
 const MATH_FONT = `16px '${MATH_FONT_NAME}'`;
-const usesMathFont = (svg) => svg.includes('schematic-math-label') || svg.includes(MATH_FONT_NAME);
 let mathFontLoading = null;
 
 /** Whether the math font has loaded; if not, it is asked for, and the desk
