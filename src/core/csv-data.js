@@ -33,8 +33,9 @@ export function cellNumber(cell, decimal = '.') {
 }
 
 /** One line's cells, split at `separator` (' ' is any run of spaces or
- *  tabs); double quotes hold a separator, and "" is a quote. */
-export function splitLine(line, separator) {
+ *  tabs); double quotes hold a separator, and "" is a quote. With `strict`,
+ *  null when a quote is left open (a cell running over lines). */
+export function splitLine(line, separator, strict = false) {
   if (separator === ' ') return line.trim().split(/\s+/).filter((cell) => cell !== '');
   const cells = [];
   let cell = '';
@@ -47,6 +48,7 @@ export function splitLine(line, separator) {
     } else if (ch === '"' && !cell.trim()) quoted = true;
     else if (ch === separator) { cells.push(cell.trim()); cell = ''; } else cell += ch;
   }
+  if (quoted && strict) return null;
   cells.push(cell.trim());
   return cells;
 }

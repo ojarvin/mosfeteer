@@ -30634,6 +30634,32 @@ const SIGNAL_COMMON = {
   allowFloatingTerminals: true,
 };
 
+/** A signal block's footprint: a box four cells across, its input on the
+ *  left and its output on the right. */
+const SIGNAL_BLOCK = {
+  terminals: [
+    { name: 'in', x: -80, y: 0, direction: 'input', signalRole: 'input', dir: { x: -1, y: 0 } },
+    { name: 'out', x: 80, y: 0, direction: 'output', signalRole: 'output', dir: { x: 1, y: 0 } },
+  ],
+  bbox: { x: -80, y: -80, w: 160, h: 160 },
+  textPos: null,
+  refPos: null,
+  labelOffset: null,
+  allowFloatingTerminals: true,
+};
+
+/** A signal source's footprint: a circle two cells across, its output on the right. */
+const SIGNAL_SOURCE = {
+  terminals: [
+    { name: 'out', x: 40, y: 0, direction: 'output', signalRole: 'output', dir: { x: 1, y: 0 } },
+  ],
+  bbox: { x: -40, y: -40, w: 80, h: 80 },
+  textPos: null,
+  refPos: null,
+  labelOffset: null,
+  allowFloatingTerminals: true,
+};
+
 function signalOperator(type, description, refPrefix, mark) {
   return defineSymbol({
     ...SIGNAL_COMMON,
@@ -30724,23 +30750,15 @@ const filter_notch = filterBlock('notch');
  */
 function transferFunctionBlock(type, variable, description = `Transfer function H(${variable})`, refPrefix = 'H') {
   return defineSymbol({
+    ...SIGNAL_BLOCK,
     type,
     description,
     refPrefix,
-    terminals: [
-      { name: 'in', x: -80, y: 0, direction: 'input', signalRole: 'input', dir: { x: -1, y: 0 } },
-      { name: 'out', x: 80, y: 0, direction: 'output', signalRole: 'output', dir: { x: 1, y: 0 } },
-    ],
-    bbox: { x: -80, y: -80, w: 160, h: 160 },
-    graphics: [
+        graphics: [
       { kind: 'rect', x: -80, y: -80, w: 160, h: 160, style: 'emph' },
       { kind: 'text', x: 0, y: 14, text: `H(${variable})`, anchor: 'middle', font: 'label' },
     ],
-    textPos: null,
-    refPos: null,
-    labelOffset: null,
     defaultValue: defaultTransferFunction(type),
-    allowFloatingTerminals: true,
   });
 }
 
@@ -30761,23 +30779,15 @@ const tf_zdelay = transferFunctionBlock('tf_zdelay', 'z', 'Delay z^{-1}', 'DL');
  * already shows the direction, so its input wire takes no automatic arrowhead.
  */
 const gain = defineSymbol({
+  ...SIGNAL_BLOCK,
   type: 'gain',
   description: 'Gain',
   refPrefix: 'K',
-  terminals: [
-    { name: 'in', x: -80, y: 0, direction: 'input', signalRole: 'input', dir: { x: -1, y: 0 } },
-    { name: 'out', x: 80, y: 0, direction: 'output', signalRole: 'output', dir: { x: 1, y: 0 } },
-  ],
-  bbox: { x: -80, y: -80, w: 160, h: 160 },
   graphics: [
     { kind: 'path', d: 'M -80 0 L -40 0', style: 'symbol', terminalLead: true },
     { kind: 'path', d: 'M 80 0 L -40 -60 L -40 60 Z', style: 'emph' },
   ],
-  textPos: null,
-  refPos: null,
-  labelOffset: null,
   defaultValue: 'k',
-  allowFloatingTerminals: true,
 });
 
 /**
@@ -30790,14 +30800,10 @@ const gain = defineSymbol({
  * signal is the DAC, its H(s) the pulse each sample makes.
  */
 const sampler = defineSymbol({
+  ...SIGNAL_BLOCK,
   type: 'sampler',
   description: 'Sampler, s to z (ideal: no hold)',
   refPrefix: 'SMP',
-  terminals: [
-    { name: 'in', x: -80, y: 0, direction: 'input', signalRole: 'input', dir: { x: -1, y: 0 } },
-    { name: 'out', x: 80, y: 0, direction: 'output', signalRole: 'output', dir: { x: 1, y: 0 } },
-  ],
-  bbox: { x: -80, y: -80, w: 160, h: 160 },
   graphics: [
     // The lead and the arm are one stroke in the wire's ink, so the pivot is
     // one mitred corner of the wire's width.
@@ -30807,11 +30813,7 @@ const sampler = defineSymbol({
     { kind: 'path', d: 'M -30.3 -55.1 A 56 56 0 0 1 9.9 -25.4', style: 'symbol', fill: 'none' },
     { kind: 'polygon', points: [{ x: 0.4, y: -24.4 }, { x: 15.7, y: -5.9 }, { x: 17.6, y: -29.9 }], fill: 'foreground' },
   ],
-  textPos: null,
-  refPos: null,
-  labelOffset: null,
   defaultValue: 'T',
-  allowFloatingTerminals: true,
 });
 
 /**
@@ -30823,22 +30825,14 @@ const sampler = defineSymbol({
  */
 function rateChanger(type, description, refPrefix) {
   return defineSymbol({
+    ...SIGNAL_BLOCK,
     type,
     description,
     refPrefix,
-    terminals: [
-      { name: 'in', x: -80, y: 0, direction: 'input', signalRole: 'input', dir: { x: -1, y: 0 } },
-      { name: 'out', x: 80, y: 0, direction: 'output', signalRole: 'output', dir: { x: 1, y: 0 } },
-    ],
-    bbox: { x: -80, y: -80, w: 160, h: 160 },
-    graphics: [
+        graphics: [
       { kind: 'rect', x: -80, y: -80, w: 160, h: 160, style: 'emph' },
     ],
-    textPos: null,
-    refPos: null,
-    labelOffset: null,
     defaultValue: '2',
-    allowFloatingTerminals: true,
   });
 }
 
@@ -30856,22 +30850,15 @@ const upsample = rateChanger('upsample', 'Upsampler (L - 1 zeros after each samp
  * simulations draw its numbers.
  */
 const dither = defineSymbol({
+  ...SIGNAL_SOURCE,
   type: 'dither',
   description: 'Dither source (rectangular or triangular)',
   refPrefix: 'DTH',
-  terminals: [
-    { name: 'out', x: 40, y: 0, direction: 'output', signalRole: 'output', dir: { x: 1, y: 0 } },
-  ],
-  bbox: { x: -40, y: -40, w: 80, h: 80 },
   graphics: [
     { kind: 'circle', cx: 0, cy: 0, r: 40, style: 'emph' },
     { kind: 'path', d: 'M -24 4 L -16 -14 L -8 12 L 0 -18 L 8 10 L 16 -8 L 24 6', style: 'symbol', fill: 'none' },
   ],
-  textPos: null,
-  refPos: null,
-  labelOffset: null,
   defaultValue: 'rect 1',
-  allowFloatingTerminals: true,
 });
 
 /**
@@ -30882,22 +30869,15 @@ const dither = defineSymbol({
  * source and the simulations draw its values.
  */
 const tone = defineSymbol({
+  ...SIGNAL_SOURCE,
   type: 'tone',
   description: 'Tone source (a sine)',
   refPrefix: 'TONE',
-  terminals: [
-    { name: 'out', x: 40, y: 0, direction: 'output', signalRole: 'output', dir: { x: 1, y: 0 } },
-  ],
-  bbox: { x: -40, y: -40, w: 80, h: 80 },
   graphics: [
     { kind: 'circle', cx: 0, cy: 0, r: 40, style: 'emph' },
     { kind: 'path', d: 'M -24 0 C -16 -24 -8 -24 0 0 C 8 24 16 24 24 0', style: 'symbol', fill: 'none' },
   ],
-  textPos: null,
-  refPos: null,
-  labelOffset: null,
   defaultValue: '0.01 0.1',
-  allowFloatingTerminals: true,
 });
 
 /**
@@ -30909,23 +30889,15 @@ const tone = defineSymbol({
  * rounds.
  */
 const quantizer = defineSymbol({
+  ...SIGNAL_BLOCK,
   type: 'quantizer',
   description: 'Quantizer (N levels)',
   refPrefix: 'QZ',
-  terminals: [
-    { name: 'in', x: -80, y: 0, direction: 'input', signalRole: 'input', dir: { x: -1, y: 0 } },
-    { name: 'out', x: 80, y: 0, direction: 'output', signalRole: 'output', dir: { x: 1, y: 0 } },
-  ],
-  bbox: { x: -80, y: -80, w: 160, h: 160 },
   graphics: [
     { kind: 'rect', x: -80, y: -80, w: 160, h: 160, style: 'emph' },
     { kind: 'path', d: 'M -52 40 L -28 40 L -28 14 L -4 14 L -4 -12 L 20 -12 L 20 -38 L 44 -38', style: 'symbol', fill: 'none' },
   ],
-  textPos: null,
-  refPos: null,
-  labelOffset: null,
   defaultValue: '2',
-  allowFloatingTerminals: true,
 });
 
 __exports.signal_sum = signal_sum;
@@ -31295,8 +31267,9 @@ function cellNumber(cell, decimal = '.') {
 }
 
 /** One line's cells, split at `separator` (' ' is any run of spaces or
- *  tabs); double quotes hold a separator, and "" is a quote. */
-function splitLine(line, separator) {
+ *  tabs); double quotes hold a separator, and "" is a quote. With `strict`,
+ *  null when a quote is left open (a cell running over lines). */
+function splitLine(line, separator, strict = false) {
   if (separator === ' ') return line.trim().split(/\s+/).filter((cell) => cell !== '');
   const cells = [];
   let cell = '';
@@ -31309,6 +31282,7 @@ function splitLine(line, separator) {
     } else if (ch === '"' && !cell.trim()) quoted = true;
     else if (ch === separator) { cells.push(cell.trim()); cell = ''; } else cell += ch;
   }
+  if (quoted && strict) return null;
   cells.push(cell.trim());
   return cells;
 }
@@ -44025,6 +43999,7 @@ __exports.noteFigures = noteFigures;
 __exports.notesTableCaptions = notesTableCaptions;
 __exports.noteCitations = noteCitations;
 __exports.citationOf = citationOf;
+let splitLine; __bind(() => { ({ splitLine } = __require("src/core/csv-data.js")); });
 let formatNotesTable, isTableStart; __bind(() => { ({ formatNotesTable, isTableStart } = __require("src/core/tabular.js")); });
 /**
  * A design's notes (`Circuit#notes`): Markdown text with `$math$`, saved
@@ -44055,6 +44030,7 @@ let formatNotesTable, isTableStart; __bind(() => { ({ formatNotesTable, isTableS
  *
  * notes-markdown.js draws them.
  */
+
 
 
 
@@ -44096,26 +44072,6 @@ function notesTable(columns, rows) {
   return formatNotesTable({ rows: Array.from({ length: Math.max(1, rows) }, row) });
 }
 
-/** One line's cells at `separator`: double quotes hold a separator, and
- *  "" is a quote; null when a quote is left open (a cell running over
- *  lines, which a paste cannot be read as a table with). */
-function separatedCells(line, separator) {
-  const cells = [];
-  let cell = '';
-  let quoted = false;
-  for (let i = 0; i < line.length; i++) {
-    const ch = line[i];
-    if (quoted) {
-      if (ch === '"' && line[i + 1] === '"') { cell += '"'; i += 1; } else if (ch === '"') quoted = false;
-      else cell += ch;
-    } else if (ch === '"' && !cell.trim()) quoted = true;
-    else if (ch === separator) { cells.push(cell.trim()); cell = ''; } else cell += ch;
-  }
-  if (quoted) return null;
-  cells.push(cell.trim());
-  return cells;
-}
-
 /**
  * Pasted text as table rows, when it reads as one without guessing: two
  * lines or more (a spreadsheet's range, a CSV file's lines), each split
@@ -44131,7 +44087,8 @@ function pastedTableRows(text) {
   if (lines.length < 2 || lines.some((line) => !line.trim())) return null;
   for (const separator of ['\t', ',', ';']) {
     if (!lines.every((line) => line.includes(separator))) continue;
-    const rows = lines.map((line) => separatedCells(line, separator));
+    // A quote left open (a cell running over lines) cannot be read as a table.
+    const rows = lines.map((line) => splitLine(line, separator, true));
     if (rows.some((row) => !row) || rows.some((row) => row.length !== rows[0].length)) continue;
     return rows;
   }
@@ -56624,31 +56581,34 @@ function timingPhaseNamed(phases, name) {
  * (`missing`). `drawing` reads the drawn diagram alone. Null when there is
  * none.
  */
+/** Each row's wave by its phase: bits, edge shifts, an analog row's values
+ *  (and whether they hold), a bus row's words, a height, and a color. */
+function rowWaves(rows) {
+  const waves = {
+    bits: new Map(), shifts: new Map(), values: new Map(), holds: new Set(),
+    heights: new Map(), buses: new Map(), words: new Map(), colors: new Map(),
+  };
+  for (const row of rows) {
+    const key = row.phase;
+    if (row.color) waves.colors.set(key, row.color);
+    if (row.bus) { waves.buses.set(key, row.bus); waves.words.set(key, row.words || {}); }
+    if (typeof row.bits === 'string') waves.bits.set(key, row.bits);
+    if (row.shift) waves.shifts.set(key, normalizeEdgeShift(row.shift));
+    if (Array.isArray(row.values)) waves.values.set(key, row.values);
+    if (row.hold) waves.holds.add(key);
+    if (row.height) waves.heights.set(key, row.height);
+  }
+  return waves;
+}
+
 function existingTimingDiagram(circuit, { drawing = false } = {}) {
   const drawn = drawnTimingDiagram(circuit);
   const spec = drawing ? null : circuit.timing;
   if (!spec) return drawn;
   if (!spec.rows.length) return null;
-  const bits = new Map();
-  const shifts = new Map();
-  const values = new Map();
-  const holds = new Set();
-  const heights = new Map();
-  const buses = new Map();
-  const words = new Map();
-  const colors = new Map();
-  for (const row of spec.rows) {
-    if (row.color) colors.set(row.phase, row.color);
-    if (row.bus) { buses.set(row.phase, row.bus); words.set(row.phase, row.words || {}); }
-    if (typeof row.bits === 'string') bits.set(row.phase, row.bits);
-    if (row.shift) shifts.set(row.phase, normalizeEdgeShift(row.shift));
-    if (Array.isArray(row.values)) values.set(row.phase, row.values);
-    if (row.hold) holds.add(row.phase);
-    if (row.height) heights.set(row.phase, row.height);
-  }
   return {
     ids: drawn?.ids || [], drawn: !!drawn, x: drawn?.x, y: drawn?.y, missing: drawn?.missing || [],
-    bits, shifts, values, holds, heights, buses, words, colors,
+    ...rowWaves(spec.rows),
     order: spec.rows.map((row) => row.phase),
     signals: spec.rows.filter((row) => row.signal).map((row) => ({ key: row.phase, source: row.source })),
     slot: spec.slot, gaps: spec.gaps === false ? 'none' : spec.gaps ?? 'auto', lead: spec.lead !== false,
@@ -56665,25 +56625,8 @@ function existingTimingDiagram(circuit, { drawing = false } = {}) {
 function drawnTimingDiagram(circuit) {
   const parts = [...circuit.labels.values()].filter((label) => label.timing);
   if (!parts.length) return null;
-  const bits = new Map();
-  const shifts = new Map();
-  // Analog rows' values (and whether they hold), and rows drawn taller.
-  const values = new Map();
-  const holds = new Set();
-  const heights = new Map();
-  const buses = new Map();
-  const words = new Map();
-  const colors = new Map();
-  for (const label of parts) {
-    if (label.timing.part || label.kind !== 'label') continue;
-    if (label.timing.color) colors.set(label.timing.phase, label.timing.color);
-    if (label.timing.bus) { buses.set(label.timing.phase, label.timing.bus); words.set(label.timing.phase, label.timing.words || {}); }
-    if (typeof label.timing.bits === 'string') bits.set(label.timing.phase, label.timing.bits);
-    if (label.timing.shift) shifts.set(label.timing.phase, normalizeEdgeShift(label.timing.shift));
-    if (Array.isArray(label.timing.values)) values.set(label.timing.phase, label.timing.values);
-    if (label.timing.hold) holds.add(label.timing.phase);
-    if (label.timing.height) heights.set(label.timing.phase, label.timing.height);
-  }
+  // The rows are kept on their names.
+  const rows = rowWaves(parts.filter((label) => !label.timing.part && label.kind === 'label').map((label) => label.timing));
   // Its arrows, marks and spans (`timing.part`) are neither waves nor names.
   const waves = parts.filter((label) => (label.kind === 'line' || label.kind === 'box') && !label.timing.part);
   const names = parts.filter((label) => label.kind === 'label' && !label.timing.part);
@@ -56704,7 +56647,7 @@ function drawnTimingDiagram(circuit) {
   const drawn = new Set(parts.filter((label) => label.timing.part).map((label) => `${owner[label.timing.part] || label.timing.part}:${label.timing.item}`));
   const missing = Object.entries({ arrow: arrows, mark: marks, span: spans, break: breaks })
     .flatMap(([kind, list]) => list.flatMap((_, index) => (drawn.has(`${kind}:${index}`) ? [] : [{ kind, index }])));
-  return { ids: parts.map((label) => label.id), drawn: true, bits, shifts, values, holds, heights, buses, words, colors, order, signals, x, y, slot: first.timing.slot, gaps: first.timing.gaps === false ? 'none' : first.timing.gaps ?? 'auto', lead: first.timing.lead !== false, arrows, marks, spans, breaks, missing };
+  return { ids: parts.map((label) => label.id), drawn: true, ...rows, order, signals, x, y, slot: first.timing.slot, gaps: first.timing.gaps === false ? 'none' : first.timing.gaps ?? 'auto', lead: first.timing.lead !== false, arrows, marks, spans, breaks, missing };
 }
 
 /** `phases` in `order` (phase keys) where it names them; the rest after, in

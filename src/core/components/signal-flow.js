@@ -22,6 +22,32 @@ const SIGNAL_COMMON = {
   allowFloatingTerminals: true,
 };
 
+/** A signal block's footprint: a box four cells across, its input on the
+ *  left and its output on the right. */
+const SIGNAL_BLOCK = {
+  terminals: [
+    { name: 'in', x: -80, y: 0, direction: 'input', signalRole: 'input', dir: { x: -1, y: 0 } },
+    { name: 'out', x: 80, y: 0, direction: 'output', signalRole: 'output', dir: { x: 1, y: 0 } },
+  ],
+  bbox: { x: -80, y: -80, w: 160, h: 160 },
+  textPos: null,
+  refPos: null,
+  labelOffset: null,
+  allowFloatingTerminals: true,
+};
+
+/** A signal source's footprint: a circle two cells across, its output on the right. */
+const SIGNAL_SOURCE = {
+  terminals: [
+    { name: 'out', x: 40, y: 0, direction: 'output', signalRole: 'output', dir: { x: 1, y: 0 } },
+  ],
+  bbox: { x: -40, y: -40, w: 80, h: 80 },
+  textPos: null,
+  refPos: null,
+  labelOffset: null,
+  allowFloatingTerminals: true,
+};
+
 function signalOperator(type, description, refPrefix, mark) {
   return defineSymbol({
     ...SIGNAL_COMMON,
@@ -112,23 +138,15 @@ export const filter_notch = filterBlock('notch');
  */
 function transferFunctionBlock(type, variable, description = `Transfer function H(${variable})`, refPrefix = 'H') {
   return defineSymbol({
+    ...SIGNAL_BLOCK,
     type,
     description,
     refPrefix,
-    terminals: [
-      { name: 'in', x: -80, y: 0, direction: 'input', signalRole: 'input', dir: { x: -1, y: 0 } },
-      { name: 'out', x: 80, y: 0, direction: 'output', signalRole: 'output', dir: { x: 1, y: 0 } },
-    ],
-    bbox: { x: -80, y: -80, w: 160, h: 160 },
-    graphics: [
+        graphics: [
       { kind: 'rect', x: -80, y: -80, w: 160, h: 160, style: 'emph' },
       { kind: 'text', x: 0, y: 14, text: `H(${variable})`, anchor: 'middle', font: 'label' },
     ],
-    textPos: null,
-    refPos: null,
-    labelOffset: null,
     defaultValue: defaultTransferFunction(type),
-    allowFloatingTerminals: true,
   });
 }
 
@@ -149,23 +167,15 @@ export const tf_zdelay = transferFunctionBlock('tf_zdelay', 'z', 'Delay z^{-1}',
  * already shows the direction, so its input wire takes no automatic arrowhead.
  */
 export const gain = defineSymbol({
+  ...SIGNAL_BLOCK,
   type: 'gain',
   description: 'Gain',
   refPrefix: 'K',
-  terminals: [
-    { name: 'in', x: -80, y: 0, direction: 'input', signalRole: 'input', dir: { x: -1, y: 0 } },
-    { name: 'out', x: 80, y: 0, direction: 'output', signalRole: 'output', dir: { x: 1, y: 0 } },
-  ],
-  bbox: { x: -80, y: -80, w: 160, h: 160 },
   graphics: [
     { kind: 'path', d: 'M -80 0 L -40 0', style: 'symbol', terminalLead: true },
     { kind: 'path', d: 'M 80 0 L -40 -60 L -40 60 Z', style: 'emph' },
   ],
-  textPos: null,
-  refPos: null,
-  labelOffset: null,
   defaultValue: 'k',
-  allowFloatingTerminals: true,
 });
 
 /**
@@ -178,14 +188,10 @@ export const gain = defineSymbol({
  * signal is the DAC, its H(s) the pulse each sample makes.
  */
 export const sampler = defineSymbol({
+  ...SIGNAL_BLOCK,
   type: 'sampler',
   description: 'Sampler, s to z (ideal: no hold)',
   refPrefix: 'SMP',
-  terminals: [
-    { name: 'in', x: -80, y: 0, direction: 'input', signalRole: 'input', dir: { x: -1, y: 0 } },
-    { name: 'out', x: 80, y: 0, direction: 'output', signalRole: 'output', dir: { x: 1, y: 0 } },
-  ],
-  bbox: { x: -80, y: -80, w: 160, h: 160 },
   graphics: [
     // The lead and the arm are one stroke in the wire's ink, so the pivot is
     // one mitred corner of the wire's width.
@@ -195,11 +201,7 @@ export const sampler = defineSymbol({
     { kind: 'path', d: 'M -30.3 -55.1 A 56 56 0 0 1 9.9 -25.4', style: 'symbol', fill: 'none' },
     { kind: 'polygon', points: [{ x: 0.4, y: -24.4 }, { x: 15.7, y: -5.9 }, { x: 17.6, y: -29.9 }], fill: 'foreground' },
   ],
-  textPos: null,
-  refPos: null,
-  labelOffset: null,
   defaultValue: 'T',
-  allowFloatingTerminals: true,
 });
 
 /**
@@ -211,22 +213,14 @@ export const sampler = defineSymbol({
  */
 function rateChanger(type, description, refPrefix) {
   return defineSymbol({
+    ...SIGNAL_BLOCK,
     type,
     description,
     refPrefix,
-    terminals: [
-      { name: 'in', x: -80, y: 0, direction: 'input', signalRole: 'input', dir: { x: -1, y: 0 } },
-      { name: 'out', x: 80, y: 0, direction: 'output', signalRole: 'output', dir: { x: 1, y: 0 } },
-    ],
-    bbox: { x: -80, y: -80, w: 160, h: 160 },
-    graphics: [
+        graphics: [
       { kind: 'rect', x: -80, y: -80, w: 160, h: 160, style: 'emph' },
     ],
-    textPos: null,
-    refPos: null,
-    labelOffset: null,
     defaultValue: '2',
-    allowFloatingTerminals: true,
   });
 }
 
@@ -244,22 +238,15 @@ export const upsample = rateChanger('upsample', 'Upsampler (L - 1 zeros after ea
  * simulations draw its numbers.
  */
 export const dither = defineSymbol({
+  ...SIGNAL_SOURCE,
   type: 'dither',
   description: 'Dither source (rectangular or triangular)',
   refPrefix: 'DTH',
-  terminals: [
-    { name: 'out', x: 40, y: 0, direction: 'output', signalRole: 'output', dir: { x: 1, y: 0 } },
-  ],
-  bbox: { x: -40, y: -40, w: 80, h: 80 },
   graphics: [
     { kind: 'circle', cx: 0, cy: 0, r: 40, style: 'emph' },
     { kind: 'path', d: 'M -24 4 L -16 -14 L -8 12 L 0 -18 L 8 10 L 16 -8 L 24 6', style: 'symbol', fill: 'none' },
   ],
-  textPos: null,
-  refPos: null,
-  labelOffset: null,
   defaultValue: 'rect 1',
-  allowFloatingTerminals: true,
 });
 
 /**
@@ -270,22 +257,15 @@ export const dither = defineSymbol({
  * source and the simulations draw its values.
  */
 export const tone = defineSymbol({
+  ...SIGNAL_SOURCE,
   type: 'tone',
   description: 'Tone source (a sine)',
   refPrefix: 'TONE',
-  terminals: [
-    { name: 'out', x: 40, y: 0, direction: 'output', signalRole: 'output', dir: { x: 1, y: 0 } },
-  ],
-  bbox: { x: -40, y: -40, w: 80, h: 80 },
   graphics: [
     { kind: 'circle', cx: 0, cy: 0, r: 40, style: 'emph' },
     { kind: 'path', d: 'M -24 0 C -16 -24 -8 -24 0 0 C 8 24 16 24 24 0', style: 'symbol', fill: 'none' },
   ],
-  textPos: null,
-  refPos: null,
-  labelOffset: null,
   defaultValue: '0.01 0.1',
-  allowFloatingTerminals: true,
 });
 
 /**
@@ -297,21 +277,13 @@ export const tone = defineSymbol({
  * rounds.
  */
 export const quantizer = defineSymbol({
+  ...SIGNAL_BLOCK,
   type: 'quantizer',
   description: 'Quantizer (N levels)',
   refPrefix: 'QZ',
-  terminals: [
-    { name: 'in', x: -80, y: 0, direction: 'input', signalRole: 'input', dir: { x: -1, y: 0 } },
-    { name: 'out', x: 80, y: 0, direction: 'output', signalRole: 'output', dir: { x: 1, y: 0 } },
-  ],
-  bbox: { x: -80, y: -80, w: 160, h: 160 },
   graphics: [
     { kind: 'rect', x: -80, y: -80, w: 160, h: 160, style: 'emph' },
     { kind: 'path', d: 'M -52 40 L -28 40 L -28 14 L -4 14 L -4 -12 L 20 -12 L 20 -38 L 44 -38', style: 'symbol', fill: 'none' },
   ],
-  textPos: null,
-  refPos: null,
-  labelOffset: null,
   defaultValue: '2',
-  allowFloatingTerminals: true,
 });

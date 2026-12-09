@@ -28,6 +28,7 @@
  * notes-markdown.js draws them.
  */
 
+import { splitLine } from './csv-data.js';
 import { formatNotesTable, isTableStart } from './tabular.js';
 
 /** Text as it is searched and as mentions compare names: lower case,
@@ -68,26 +69,6 @@ export function notesTable(columns, rows) {
   return formatNotesTable({ rows: Array.from({ length: Math.max(1, rows) }, row) });
 }
 
-/** One line's cells at `separator`: double quotes hold a separator, and
- *  "" is a quote; null when a quote is left open (a cell running over
- *  lines, which a paste cannot be read as a table with). */
-function separatedCells(line, separator) {
-  const cells = [];
-  let cell = '';
-  let quoted = false;
-  for (let i = 0; i < line.length; i++) {
-    const ch = line[i];
-    if (quoted) {
-      if (ch === '"' && line[i + 1] === '"') { cell += '"'; i += 1; } else if (ch === '"') quoted = false;
-      else cell += ch;
-    } else if (ch === '"' && !cell.trim()) quoted = true;
-    else if (ch === separator) { cells.push(cell.trim()); cell = ''; } else cell += ch;
-  }
-  if (quoted) return null;
-  cells.push(cell.trim());
-  return cells;
-}
-
 /**
  * Pasted text as table rows, when it reads as one without guessing: two
  * lines or more (a spreadsheet's range, a CSV file's lines), each split
@@ -103,7 +84,8 @@ export function pastedTableRows(text) {
   if (lines.length < 2 || lines.some((line) => !line.trim())) return null;
   for (const separator of ['\t', ',', ';']) {
     if (!lines.every((line) => line.includes(separator))) continue;
-    const rows = lines.map((line) => separatedCells(line, separator));
+    // A quote left open (a cell running over lines) cannot be read as a table.
+    const rows = lines.map((line) => splitLine(line, separator, true));
     if (rows.some((row) => !row) || rows.some((row) => row.length !== rows[0].length)) continue;
     return rows;
   }

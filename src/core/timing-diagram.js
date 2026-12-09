@@ -550,31 +550,34 @@ export function timingPhaseNamed(phases, name) {
  * (`missing`). `drawing` reads the drawn diagram alone. Null when there is
  * none.
  */
+/** Each row's wave by its phase: bits, edge shifts, an analog row's values
+ *  (and whether they hold), a bus row's words, a height, and a color. */
+function rowWaves(rows) {
+  const waves = {
+    bits: new Map(), shifts: new Map(), values: new Map(), holds: new Set(),
+    heights: new Map(), buses: new Map(), words: new Map(), colors: new Map(),
+  };
+  for (const row of rows) {
+    const key = row.phase;
+    if (row.color) waves.colors.set(key, row.color);
+    if (row.bus) { waves.buses.set(key, row.bus); waves.words.set(key, row.words || {}); }
+    if (typeof row.bits === 'string') waves.bits.set(key, row.bits);
+    if (row.shift) waves.shifts.set(key, normalizeEdgeShift(row.shift));
+    if (Array.isArray(row.values)) waves.values.set(key, row.values);
+    if (row.hold) waves.holds.add(key);
+    if (row.height) waves.heights.set(key, row.height);
+  }
+  return waves;
+}
+
 export function existingTimingDiagram(circuit, { drawing = false } = {}) {
   const drawn = drawnTimingDiagram(circuit);
   const spec = drawing ? null : circuit.timing;
   if (!spec) return drawn;
   if (!spec.rows.length) return null;
-  const bits = new Map();
-  const shifts = new Map();
-  const values = new Map();
-  const holds = new Set();
-  const heights = new Map();
-  const buses = new Map();
-  const words = new Map();
-  const colors = new Map();
-  for (const row of spec.rows) {
-    if (row.color) colors.set(row.phase, row.color);
-    if (row.bus) { buses.set(row.phase, row.bus); words.set(row.phase, row.words || {}); }
-    if (typeof row.bits === 'string') bits.set(row.phase, row.bits);
-    if (row.shift) shifts.set(row.phase, normalizeEdgeShift(row.shift));
-    if (Array.isArray(row.values)) values.set(row.phase, row.values);
-    if (row.hold) holds.add(row.phase);
-    if (row.height) heights.set(row.phase, row.height);
-  }
   return {
     ids: drawn?.ids || [], drawn: !!drawn, x: drawn?.x, y: drawn?.y, missing: drawn?.missing || [],
-    bits, shifts, values, holds, heights, buses, words, colors,
+    ...rowWaves(spec.rows),
     order: spec.rows.map((row) => row.phase),
     signals: spec.rows.filter((row) => row.signal).map((row) => ({ key: row.phase, source: row.source })),
     slot: spec.slot, gaps: spec.gaps === false ? 'none' : spec.gaps ?? 'auto', lead: spec.lead !== false,
@@ -591,25 +594,8 @@ export function existingTimingDiagram(circuit, { drawing = false } = {}) {
 export function drawnTimingDiagram(circuit) {
   const parts = [...circuit.labels.values()].filter((label) => label.timing);
   if (!parts.length) return null;
-  const bits = new Map();
-  const shifts = new Map();
-  // Analog rows' values (and whether they hold), and rows drawn taller.
-  const values = new Map();
-  const holds = new Set();
-  const heights = new Map();
-  const buses = new Map();
-  const words = new Map();
-  const colors = new Map();
-  for (const label of parts) {
-    if (label.timing.part || label.kind !== 'label') continue;
-    if (label.timing.color) colors.set(label.timing.phase, label.timing.color);
-    if (label.timing.bus) { buses.set(label.timing.phase, label.timing.bus); words.set(label.timing.phase, label.timing.words || {}); }
-    if (typeof label.timing.bits === 'string') bits.set(label.timing.phase, label.timing.bits);
-    if (label.timing.shift) shifts.set(label.timing.phase, normalizeEdgeShift(label.timing.shift));
-    if (Array.isArray(label.timing.values)) values.set(label.timing.phase, label.timing.values);
-    if (label.timing.hold) holds.add(label.timing.phase);
-    if (label.timing.height) heights.set(label.timing.phase, label.timing.height);
-  }
+  // The rows are kept on their names.
+  const rows = rowWaves(parts.filter((label) => !label.timing.part && label.kind === 'label').map((label) => label.timing));
   // Its arrows, marks and spans (`timing.part`) are neither waves nor names.
   const waves = parts.filter((label) => (label.kind === 'line' || label.kind === 'box') && !label.timing.part);
   const names = parts.filter((label) => label.kind === 'label' && !label.timing.part);
@@ -630,7 +616,7 @@ export function drawnTimingDiagram(circuit) {
   const drawn = new Set(parts.filter((label) => label.timing.part).map((label) => `${owner[label.timing.part] || label.timing.part}:${label.timing.item}`));
   const missing = Object.entries({ arrow: arrows, mark: marks, span: spans, break: breaks })
     .flatMap(([kind, list]) => list.flatMap((_, index) => (drawn.has(`${kind}:${index}`) ? [] : [{ kind, index }])));
-  return { ids: parts.map((label) => label.id), drawn: true, bits, shifts, values, holds, heights, buses, words, colors, order, signals, x, y, slot: first.timing.slot, gaps: first.timing.gaps === false ? 'none' : first.timing.gaps ?? 'auto', lead: first.timing.lead !== false, arrows, marks, spans, breaks, missing };
+  return { ids: parts.map((label) => label.id), drawn: true, ...rows, order, signals, x, y, slot: first.timing.slot, gaps: first.timing.gaps === false ? 'none' : first.timing.gaps ?? 'auto', lead: first.timing.lead !== false, arrows, marks, spans, breaks, missing };
 }
 
 /** `phases` in `order` (phase keys) where it names them; the rest after, in
