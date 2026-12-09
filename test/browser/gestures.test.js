@@ -190,6 +190,31 @@ describe('gestures', { skip: browserSkip() }, () => {
     assert.ok(await ed(`c.labels.get('NOTE1').anchor.x`) > 400);
   });
 
+  test('a click on a part selects it without a preview copy; a drag makes one, and Esc puts the part back', async () => {
+    await h.evaluate(`window.__run('add resistor RCLICK --at 800 400')`);
+    // A moving part's place in the drawing is faded.
+    const faded = () => h.evaluate(`[...document.querySelectorAll('#canvas [data-ref="RCLICK"]')].some((n) => n.closest('[opacity="0.34"]'))`);
+    const before = await ed(`JSON.stringify(c.components.get('RCLICK').transform)`);
+    const a = await at(800, 400);
+    await h.mouse('mouseMoved', a.x, a.y, { button: 'none', buttons: 0 });
+    await h.mouse('mousePressed', a.x, a.y);
+    assert.deepEqual(await ed(`[e.drag?.mode, !!e.previewTransaction, e.selected]`), ['move', false, 'RCLICK']);
+    await h.settle();
+    assert.equal(await faded(), false, 'a press that has not moved leaves the part as it is');
+    await h.mouse('mouseReleased', a.x, a.y);
+    assert.deepEqual(await ed(`[e.drag, !!e.previewTransaction, e.selected]`), [null, false, 'RCLICK']);
+    await h.passTime(1000);
+    const b = await at(880, 480);
+    await h.mouse('mousePressed', a.x, a.y);
+    await h.mouse('mouseMoved', b.x, b.y, { buttons: 1 });
+    assert.deepEqual(await ed(`[e.drag?.moved, !!e.previewTransaction]`), [true, true]);
+    // The moving part is faded where it was.
+    await h.until(`[...document.querySelectorAll('#canvas [data-ref="RCLICK"]')].some((n) => n.closest('[opacity="0.34"]'))`);
+    await h.key('Escape');
+    await h.mouse('mouseReleased', b.x, b.y);
+    assert.deepEqual(await ed(`[e.drag, !!e.previewTransaction, JSON.stringify(c.components.get('RCLICK').transform)]`), [null, false, before]);
+  });
+
   test('a Ctrl-drag copies a part and leaves the clipboard as it was', async () => {
     await h.evaluate(`${h.module('main.js')}.then((m) => { m.setSelection(['VIN']); m.copySelection?.(); })`);
     const clipboard = await ed('JSON.stringify(e.clipboard)');

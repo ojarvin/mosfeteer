@@ -3032,13 +3032,15 @@ export function renderCanvas(modelKey) {
     for (const ref of drag.ghost.mirror?.refs || []) ghostRefs.add(ref);
     for (const id of drag.ghost.mirror?.labels || []) ghostLabels.add(id);
     for (const id of drag.ghost.mirror?.netIds || []) ghostNets.add(id);
-  } else if (drag?.mode === 'move') {
+  } else if (drag?.mode === 'move' && (drag.moved || drag.modal)) {
+    // A press that has not moved draws nothing apart: a click that selects
+    // does not build the drawing again.
     for (const ref of drag.origins?.keys?.() || []) ghostRefs.add(ref);
     for (const id of drag.labelOrigins?.keys?.() || []) ghostLabels.add(id);
     if (!drag.detached) {
       for (const id of netsTouching([...ghostRefs])) ghostNets.add(id);
     }
-  } else if (drag?.mode === 'labelmove') {
+  } else if (drag?.mode === 'labelmove' && (drag.moved || drag.modal)) {
     for (const id of drag.startAnchors?.keys?.() || []) ghostLabels.add(id);
   }
   const editingLabelId = inlineInput?.dataset.labelId || '';
@@ -3449,7 +3451,7 @@ function cancelDrag() {
     render();
     return;
   }
-  if (previewTransaction) {
+  if (previewTransaction || drag?.mode === 'move') {
     cancelPreviewTransaction();
     drag = null;
     movePending = false;
@@ -5274,10 +5276,11 @@ function canvasMouseDown(ev) {
  * the same relative-anchor and wire behavior. */
 export function beginObjectMove(refs, labelIds, startWorld, startClient, options = {}) {
   const startSnapshot = snapshot();
-  // Moves and Ctrl/Cmd-drag copies preview in an isolated document from the
-  // first pointer down, so a canceled drag leaves nothing behind and a drop
-  // is one undo entry.
-  beginPreviewTransaction(startSnapshot);
+  // Moves and Ctrl/Cmd-drag copies preview in an isolated document, so a
+  // canceled drag leaves nothing behind and a drop is one undo entry. A
+  // modal move starts it now; a mouse drag starts it when the pointer moves,
+  // so a click that only selects does not copy the document.
+  if (options.modal) beginPreviewTransaction(startSnapshot);
   const componentRefs = [...new Set(refs)].filter((refdes) => circuit.components.has(refdes));
   const labels = [...new Set(labelIds)].filter((id) => circuit.labels.has(id));
   setSelection(componentRefs, componentRefs[0], true);
@@ -6103,6 +6106,7 @@ export function canvasMouseMove(ev) {
   if (drag.mode === 'move') {
     if (movedOut) drag.moved = true;
     if (drag.moved) {
+      if (!previewTransaction) beginPreviewTransaction(drag.startSnapshot);
       const moved = new Map();
       if (!drag.committed) {
         if (drag.duplicate) {
