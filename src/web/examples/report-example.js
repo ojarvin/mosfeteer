@@ -171,6 +171,9 @@ $$\sqrt{\overline{v_n^2}} = \sqrt{\frac{kT}{C_S}} \approx 141\,\mu\text{V}$$
 ![[T2|The capacitors.]]
 `;
 
+/** The names of the example's designs, in the order of reportExampleDesigns. */
+export const reportExampleDesignNames = () => [REPORT_EXAMPLE_NAMES.modulator, REPORT_EXAMPLE_NAMES.integrator];
+
 /** The example's designs, `[{ name, state }]`, the one to open first. */
 export function reportExampleDesigns() {
   return [

@@ -43,6 +43,17 @@ test('a line patch turns one text into the other, whatever they are', () => {
   assert.deepEqual(diffLines(['a', 'b', 'c', 'd'], ['a', 'x', 'c', 'd']), [1, -1, ['x']]);
 });
 
+test('a change past the edit limit is one replacement of the changed lines', () => {
+  const a = ['head', ...Array.from({ length: 2000 }, (_, i) => `a${i}`), 'tail'];
+  const b = ['head', ...Array.from({ length: 1900 }, (_, i) => `b${i}`), 'tail'];
+  const patch = diffLines(a, b);
+  assert.deepEqual(patch, [1, -2000, b.slice(1, -1)]);
+  assert.deepEqual(applyPatch(a, patch), b);
+  // A moved block of the same lines is no replacement: each line is still there.
+  const moved = ['head', ...a.slice(1001, -1), ...a.slice(1, 1001), 'tail'];
+  assert.deepEqual(applyPatch(a, diffLines(a, moved)), moved);
+});
+
 test('what a save point keeps leaves out history, windows, names, and tags, but keeps measured math', () => {
   const plain = design();
   const state = { ...plain, tags: ['ota'], names: ['amp'], windows: { calculator: { history: [{ input: '1', result: '1' }] } }, history: { base: 'x', entries: [] } };

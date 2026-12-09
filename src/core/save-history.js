@@ -55,9 +55,27 @@ export function historyText(state) {
   return JSON.stringify(rest, null, 1);
 }
 
+/** Texts a cache of a text's value keeps: a save reads the entries of a
+ *  history again, and the same texts come back. */
+const TEXT_CACHE_SIZE = 32;
+
+/** `fn` of a text, kept for the last TEXT_CACHE_SIZE texts. */
+function perText(fn) {
+  const cache = new Map();
+  return (text) => {
+    let value = cache.get(text);
+    if (value === undefined) {
+      value = fn(text);
+      if (cache.size >= TEXT_CACHE_SIZE) cache.delete(cache.keys().next().value);
+      cache.set(text, value);
+    }
+    return value;
+  };
+}
+
 /** A save point's text as compared for a change: a math label measured
  *  again (another browser) is the same drawing. */
-function drawingKey(text) {
+const drawingKey = perText((text) => {
   try {
     const state = JSON.parse(text);
     for (const label of Array.isArray(state.labels) ? state.labels : []) if (label && typeof label === 'object') delete label.mathBox;
@@ -65,11 +83,16 @@ function drawingKey(text) {
   } catch {
     return text;
   }
-}
+});
 
 /** A short fingerprint of a text: two 32-bit FNV-1a hashes and its length. */
 export function textHash(text) {
-  const source = String(text ?? '');
+  return typeof text === 'string' ? cachedHash(text) : hashOf(String(text ?? ''));
+}
+
+const cachedHash = perText((text) => hashOf(text));
+
+function hashOf(source) {
   let a = 0x811c9dc5;
   let b = 0x01000193 ^ 0x5bd1e995;
   for (let i = 0; i < source.length; i++) {
@@ -83,9 +106,10 @@ export function textHash(text) {
 
 // ----- line patches --------------------------------------------------------------
 
-/** The edit script from `a` to `b` (lists of lines), as Myers finds it:
- *  [['=', n] | ['-', n] | ['+', lines]], or null past MAX_EDIT_DISTANCE. */
-function editScript(a, b) {
+/** The edit script from `a` to `b` (lines as numbers, `lines` the lines of
+ *  `b`), as Myers finds it: [['=', n] | ['-', n] | ['+', lines]], or null
+ *  past MAX_EDIT_DISTANCE. */
+function editScript(a, b, lines) {
   const n = a.length;
   const m = b.length;
   const trace = [];
@@ -120,13 +144,24 @@ function editScript(a, b) {
     const priorY = priorX - priorK;
     const startX = down ? priorX : priorX + 1;
     if (x > startX) ops.push(['=', x - startX]);
-    if (down) ops.push(['+', [b[priorY]]]);
+    if (down) ops.push(['+', [lines[priorY]]]);
     else ops.push(['-', 1]);
     x = priorX;
     y = priorY;
   }
   if (x > 0) ops.push(['=', x]);
   return ops.reverse();
+}
+
+/** Whether the edit script can be in MAX_EDIT_DISTANCE: each line that one
+ *  side has more times than the other is one edit at least. */
+function withinEditDistance(a, b, kinds) {
+  const counts = new Int32Array(kinds);
+  for (const id of a) counts[id] += 1;
+  for (const id of b) counts[id] -= 1;
+  let edits = 0;
+  for (const count of counts) edits += Math.abs(count);
+  return edits <= MAX_EDIT_DISTANCE;
 }
 
 /** The patch that turns the lines `a` into the lines `b`. */
@@ -138,8 +173,17 @@ export function diffLines(a, b) {
   while (endA > start && endB > start && a[endA - 1] === b[endB - 1]) { endA--; endB--; }
   const middleA = a.slice(start, endA);
   const middleB = b.slice(start, endB);
+  // Each distinct line as a number: the search compares numbers, not text.
+  const ids = new Map();
+  const idOf = (line) => {
+    let id = ids.get(line);
+    if (id === undefined) ids.set(line, id = ids.size);
+    return id;
+  };
+  const idsA = Int32Array.from(middleA, idOf);
+  const idsB = Int32Array.from(middleB, idOf);
   const ops = (start ? [['=', start]] : []).concat(
-    editScript(middleA, middleB) || [['-', middleA.length], ['+', middleB]],
+    (withinEditDistance(idsA, idsB, ids.size) && editScript(idsA, idsB, middleB)) || [['-', middleA.length], ['+', middleB]],
   );
   // Merge neighbors of one kind; the trailing keep is implied.
   const patch = [];
@@ -266,14 +310,32 @@ let lastAnchor = { hash: null, text: null };
 /** Entries with their texts stored against `baseText`, with the anchor
  *  (`anchor`, an existing one to keep when it holds that text). */
 function encodeHistory(entries, baseText, { now = new Date(), anchor = null } = {}) {
-  let lines = String(baseText).split('\n');
+  const base = textHash(baseText);
+  // The patches stored before, by the hashes of the texts they join: a
+  // link that is the same again keeps its patch, with no new diff.
+  const known = new Map();
+  let from = anchor?.base;
+  for (const entry of anchor?.entries || []) {
+    known.set(`${from}>${entry.hash}`, entry.patch);
+    from = entry.hash;
+  }
+  let lines = null;
+  let previous = String(baseText);
+  let previousHash = base;
   const stored = [];
   for (const entry of entries) {
-    const next = entry.text.split('\n');
-    stored.push({ ...meta(entry), hash: textHash(entry.text), patch: diffLines(lines, next) });
-    lines = next;
+    const hash = textHash(entry.text);
+    let patch = known.get(`${previousHash}>${hash}`);
+    if (!patch) {
+      lines ||= previous.split('\n');
+      const next = entry.text.split('\n');
+      patch = diffLines(lines, next);
+      lines = next;
+    } else lines = null;
+    stored.push({ ...meta(entry), hash, patch });
+    previous = entry.text;
+    previousHash = hash;
   }
-  const base = textHash(baseText);
   let kept = anchor?.base === base && anchor.anchor ? anchor.anchor : null;
   if (!kept) {
     if (lastAnchor.hash !== base) lastAnchor = { hash: base, text: packText(baseText) };
@@ -331,7 +393,8 @@ export function settledHistory(next, { previous = null, sent = null, baseText = 
   }
   // A drawing the history holds already (a restored save point) is that
   // entry, the file's now: no second one.
-  if (savePoint && !entries.some((entry) => drawingKey(entry.text) === drawingKey(nextText))) entries.unshift({ id: newId(), time: now.toISOString(), text: nextText });
+  const nextKey = savePoint ? drawingKey(nextText) : null;
+  if (savePoint && !entries.some((entry) => entry.text === nextText || drawingKey(entry.text) === nextKey)) entries.unshift({ id: newId(), time: now.toISOString(), text: nextText });
   entries = rotate(entries, keep);
   if (!entries.length && !own && !theirs) return null;
   return encodeHistory(entries, nextText, { now, anchor: own || theirs });

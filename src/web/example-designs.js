@@ -9,7 +9,7 @@
  */
 
 import { noteDesignLinks, noteFigures } from '../core/notes.js';
-import { reportExampleDesigns } from './examples/report-example.js';
+import { reportExampleDesignNames, reportExampleDesigns } from './examples/report-example.js';
 import { persistence } from './document-session.js';
 
 const PREFIX = 'example:';
@@ -18,9 +18,9 @@ const PREFIX = 'example:';
  *  records whose `path` reads from the bundle (`loadDesign`). */
 export function exampleDocuments(known = []) {
   const names = new Set(known.map((doc) => String(doc.name).toLowerCase()));
-  return reportExampleDesigns()
-    .filter((design) => !names.has(design.name.toLowerCase()))
-    .map((design) => ({ name: design.name, path: `${PREFIX}${design.name}`, kind: 'circuit', example: true }));
+  return reportExampleDesignNames()
+    .filter((name) => !names.has(name.toLowerCase()))
+    .map((name) => ({ name, path: `${PREFIX}${name}`, kind: 'circuit', example: true }));
 }
 
 /** Whether a document path reads from the bundle. */

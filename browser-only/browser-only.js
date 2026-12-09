@@ -41931,6 +41931,15 @@ class Circuit {
    *  other pin before the source pin. A tee where the tie meets the
    *  source's wire away from the pin is a real junction and keeps its dot. */
   _bulkSourceTies(net, paths, stops) {
+    // The bulk MOS parts with their bulk and source both on this net: only
+    // they can tie. Without one, the wire graph is not needed.
+    const pinsOf = new Map();
+    for (const t of net.terminals) {
+      if (!pinsOf.has(t.comp)) pinsOf.set(t.comp, new Set());
+      pinsOf.get(t.comp).add(t.term);
+    }
+    const tied = [...pinsOf].filter(([ref, terms]) => terms.has('b') && terms.has('s') && /^[np]mosb$/.test(this.components.get(ref)?.type || ''));
+    if (!tied.length) return [];
     const key = (p) => `${p.x},${p.y}`;
     const pins = new Set(net.terminals.map((t) => this.components.get(t.comp)?.terminalWorld(t.term)).filter(Boolean).map(key));
     // The wire as a graph of points, split wherever a pin or junction sits.
@@ -41964,10 +41973,8 @@ class Circuit {
       return null;
     };
     const out = [];
-    for (const c of this.components.values()) {
-      if (!/^[np]mosb$/.test(c.type)) continue;
-      const has = (term) => net.terminals.some((t) => t.comp === c.refdes && t.term === term);
-      if (!has('b') || !has('s')) continue;
+    for (const [ref] of tied) {
+      const c = this.components.get(ref);
       const source = c.terminalWorld('s');
       const tie = follow(c.terminalWorld('b'));
       if (!tie) continue;
@@ -52187,9 +52194,27 @@ function historyText(state) {
   return JSON.stringify(rest, null, 1);
 }
 
+/** Texts a cache of a text's value keeps: a save reads the entries of a
+ *  history again, and the same texts come back. */
+const TEXT_CACHE_SIZE = 32;
+
+/** `fn` of a text, kept for the last TEXT_CACHE_SIZE texts. */
+function perText(fn) {
+  const cache = new Map();
+  return (text) => {
+    let value = cache.get(text);
+    if (value === undefined) {
+      value = fn(text);
+      if (cache.size >= TEXT_CACHE_SIZE) cache.delete(cache.keys().next().value);
+      cache.set(text, value);
+    }
+    return value;
+  };
+}
+
 /** A save point's text as compared for a change: a math label measured
  *  again (another browser) is the same drawing. */
-function drawingKey(text) {
+const drawingKey = perText((text) => {
   try {
     const state = JSON.parse(text);
     for (const label of Array.isArray(state.labels) ? state.labels : []) if (label && typeof label === 'object') delete label.mathBox;
@@ -52197,11 +52222,16 @@ function drawingKey(text) {
   } catch {
     return text;
   }
-}
+});
 
 /** A short fingerprint of a text: two 32-bit FNV-1a hashes and its length. */
 function textHash(text) {
-  const source = String(text ?? '');
+  return typeof text === 'string' ? cachedHash(text) : hashOf(String(text ?? ''));
+}
+
+const cachedHash = perText((text) => hashOf(text));
+
+function hashOf(source) {
   let a = 0x811c9dc5;
   let b = 0x01000193 ^ 0x5bd1e995;
   for (let i = 0; i < source.length; i++) {
@@ -52215,9 +52245,10 @@ function textHash(text) {
 
 // ----- line patches --------------------------------------------------------------
 
-/** The edit script from `a` to `b` (lists of lines), as Myers finds it:
- *  [['=', n] | ['-', n] | ['+', lines]], or null past MAX_EDIT_DISTANCE. */
-function editScript(a, b) {
+/** The edit script from `a` to `b` (lines as numbers, `lines` the lines of
+ *  `b`), as Myers finds it: [['=', n] | ['-', n] | ['+', lines]], or null
+ *  past MAX_EDIT_DISTANCE. */
+function editScript(a, b, lines) {
   const n = a.length;
   const m = b.length;
   const trace = [];
@@ -52252,13 +52283,24 @@ function editScript(a, b) {
     const priorY = priorX - priorK;
     const startX = down ? priorX : priorX + 1;
     if (x > startX) ops.push(['=', x - startX]);
-    if (down) ops.push(['+', [b[priorY]]]);
+    if (down) ops.push(['+', [lines[priorY]]]);
     else ops.push(['-', 1]);
     x = priorX;
     y = priorY;
   }
   if (x > 0) ops.push(['=', x]);
   return ops.reverse();
+}
+
+/** Whether the edit script can be in MAX_EDIT_DISTANCE: each line that one
+ *  side has more times than the other is one edit at least. */
+function withinEditDistance(a, b, kinds) {
+  const counts = new Int32Array(kinds);
+  for (const id of a) counts[id] += 1;
+  for (const id of b) counts[id] -= 1;
+  let edits = 0;
+  for (const count of counts) edits += Math.abs(count);
+  return edits <= MAX_EDIT_DISTANCE;
 }
 
 /** The patch that turns the lines `a` into the lines `b`. */
@@ -52270,8 +52312,17 @@ function diffLines(a, b) {
   while (endA > start && endB > start && a[endA - 1] === b[endB - 1]) { endA--; endB--; }
   const middleA = a.slice(start, endA);
   const middleB = b.slice(start, endB);
+  // Each distinct line as a number: the search compares numbers, not text.
+  const ids = new Map();
+  const idOf = (line) => {
+    let id = ids.get(line);
+    if (id === undefined) ids.set(line, id = ids.size);
+    return id;
+  };
+  const idsA = Int32Array.from(middleA, idOf);
+  const idsB = Int32Array.from(middleB, idOf);
   const ops = (start ? [['=', start]] : []).concat(
-    editScript(middleA, middleB) || [['-', middleA.length], ['+', middleB]],
+    (withinEditDistance(idsA, idsB, ids.size) && editScript(idsA, idsB, middleB)) || [['-', middleA.length], ['+', middleB]],
   );
   // Merge neighbors of one kind; the trailing keep is implied.
   const patch = [];
@@ -52398,14 +52449,32 @@ let lastAnchor = { hash: null, text: null };
 /** Entries with their texts stored against `baseText`, with the anchor
  *  (`anchor`, an existing one to keep when it holds that text). */
 function encodeHistory(entries, baseText, { now = new Date(), anchor = null } = {}) {
-  let lines = String(baseText).split('\n');
+  const base = textHash(baseText);
+  // The patches stored before, by the hashes of the texts they join: a
+  // link that is the same again keeps its patch, with no new diff.
+  const known = new Map();
+  let from = anchor?.base;
+  for (const entry of anchor?.entries || []) {
+    known.set(`${from}>${entry.hash}`, entry.patch);
+    from = entry.hash;
+  }
+  let lines = null;
+  let previous = String(baseText);
+  let previousHash = base;
   const stored = [];
   for (const entry of entries) {
-    const next = entry.text.split('\n');
-    stored.push({ ...meta(entry), hash: textHash(entry.text), patch: diffLines(lines, next) });
-    lines = next;
+    const hash = textHash(entry.text);
+    let patch = known.get(`${previousHash}>${hash}`);
+    if (!patch) {
+      lines ||= previous.split('\n');
+      const next = entry.text.split('\n');
+      patch = diffLines(lines, next);
+      lines = next;
+    } else lines = null;
+    stored.push({ ...meta(entry), hash, patch });
+    previous = entry.text;
+    previousHash = hash;
   }
-  const base = textHash(baseText);
   let kept = anchor?.base === base && anchor.anchor ? anchor.anchor : null;
   if (!kept) {
     if (lastAnchor.hash !== base) lastAnchor = { hash: base, text: packText(baseText) };
@@ -52463,7 +52532,8 @@ function settledHistory(next, { previous = null, sent = null, baseText = null, s
   }
   // A drawing the history holds already (a restored save point) is that
   // entry, the file's now: no second one.
-  if (savePoint && !entries.some((entry) => drawingKey(entry.text) === drawingKey(nextText))) entries.unshift({ id: newId(), time: now.toISOString(), text: nextText });
+  const nextKey = savePoint ? drawingKey(nextText) : null;
+  if (savePoint && !entries.some((entry) => entry.text === nextText || drawingKey(entry.text) === nextKey)) entries.unshift({ id: newId(), time: now.toISOString(), text: nextText });
   entries = rotate(entries, keep);
   if (!entries.length && !own && !theirs) return null;
   return encodeHistory(entries, nextText, { now, anchor: own || theirs });
@@ -79695,10 +79765,14 @@ function adoptMeasuredBaseline() {
 }
 
 function documentChanged({ cached = false } = {}) {
-  const key = { revision: editor.modelRevision, preview: editor.previewRevision, circuit: editor.circuit, saved: editor.lastSavedSnapshot };
+  // The dirty dot (cached) shows the committed design: a drag's preview
+  // copy changes at each step, and it is committed or dropped at the end.
+  const committed = cached && editor.previewTransaction?.baseCircuit;
+  const circuit = committed || editor.circuit;
+  const key = { revision: editor.modelRevision, preview: committed ? null : editor.previewRevision, circuit, saved: editor.lastSavedSnapshot };
   if (cached && changedCache && Object.keys(key).every((field) => changedCache.key[field] === key[field])) return changedCache.changed;
   // The design's data straight to text, with no round trip through a snapshot.
-  changedCache = { key, changed: !editor.lastSavedSnapshot || drawingTextOf(editor.circuit.toJSON()) !== savedDrawingText() };
+  changedCache = { key, changed: !editor.lastSavedSnapshot || drawingTextOf(circuit.toJSON()) !== savedDrawingText() };
   return changedCache.changed;
 }
 
@@ -80864,10 +80938,14 @@ async function embeddedReportFontFaces() {
   return reportFontFaceCss;
 }
 
+const usesMathFont = (svg) => svg.includes('schematic-math-label') || svg.includes(MATH_FONT_NAME);
+
+/** `svg` with the math font face `face` in it, when it uses the font. */
+const embedMathFont = (svg, face) => (face && usesMathFont(svg) ? svg.replace(/(<svg\b[^>]*>)/, `$1<style>${face}</style>`) : svg);
+
 async function withEmbeddedMathFont(svg) {
-  if (!svg.includes('schematic-math-label') && !svg.includes(MATH_FONT_NAME)) return svg;
-  const face = await embeddedMathFontFace();
-  return face ? svg.replace(/(<svg\b[^>]*>)/, `$1<style>${face}</style>`) : svg;
+  if (!usesMathFont(svg)) return svg;
+  return embedMathFont(svg, await embeddedMathFontFace());
 }
 
 const svgDataUrl = (svg) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
@@ -80880,9 +80958,17 @@ async function designPicture(circuit) {
   const svg = svgString(circuit, { ...DRAWING_EXPORT_OPTIONS, background: false, emptyHint: false });
   const match = svg.match(/viewBox="([-\d.e]+)[ ,]+([-\d.e]+)[ ,]+([-\d.e]+)[ ,]+([-\d.e]+)"/);
   if (!match) return null;
-  const [light, dark] = await Promise.all([withEmbeddedMathFont(svg), withEmbeddedMathFont(applyExportDarkTheme(svg))]);
+  const face = usesMathFont(svg) ? await embeddedMathFontFace() : '';
   const [x, y, w, h] = match.slice(1).map(Number);
-  return { svg, box: { x, y, w, h }, href: { light: svgDataUrl(light), dark: svgDataUrl(dark) } };
+  // Each URL is made when it is first read: with the math font in it, each
+  // is more than half a megabyte, and a window shows one theme.
+  let light = null;
+  let dark = null;
+  const href = {
+    get light() { return (light ??= svgDataUrl(embedMathFont(svg, face))); },
+    get dark() { return (dark ??= svgDataUrl(embedMathFont(applyExportDarkTheme(svg), face))); },
+  };
+  return { svg, box: { x, y, w, h }, href };
 }
 
 __exports.svgDataUrl = svgDataUrl;
@@ -81220,7 +81306,7 @@ __exports.exampleDocuments = exampleDocuments;
 __exports.loadDesign = loadDesign;
 __exports.namedExamples = namedExamples;
 let noteDesignLinks, noteFigures; __bind(() => { ({ noteDesignLinks, noteFigures } = __require("src/core/notes.js")); });
-let reportExampleDesigns; __bind(() => { ({ reportExampleDesigns } = __require("src/web/examples/report-example.js")); });
+let reportExampleDesignNames, reportExampleDesigns; __bind(() => { ({ reportExampleDesignNames, reportExampleDesigns } = __require("src/web/examples/report-example.js")); });
 let persistence; __bind(() => { ({ persistence } = __require("src/web/document-session.js")); });
 /**
  * Designs bundled with the editor (Learn's report example,
@@ -81242,9 +81328,9 @@ const PREFIX = 'example:';
  *  records whose `path` reads from the bundle (`loadDesign`). */
 function exampleDocuments(known = []) {
   const names = new Set(known.map((doc) => String(doc.name).toLowerCase()));
-  return reportExampleDesigns()
-    .filter((design) => !names.has(design.name.toLowerCase()))
-    .map((design) => ({ name: design.name, path: `${PREFIX}${design.name}`, kind: 'circuit', example: true }));
+  return reportExampleDesignNames()
+    .filter((name) => !names.has(name.toLowerCase()))
+    .map((name) => ({ name, path: `${PREFIX}${name}`, kind: 'circuit', example: true }));
 }
 
 /** Whether a document path reads from the bundle. */
@@ -81450,6 +81536,9 @@ $$\sqrt{\overline{v_n^2}} = \sqrt{\frac{kT}{C_S}} \approx 141\,\mu\text{V}$$
 ![[T2|The capacitors.]]
 `;
 
+/** The names of the example's designs, in the order of reportExampleDesigns. */
+const reportExampleDesignNames = () => [REPORT_EXAMPLE_NAMES.modulator, REPORT_EXAMPLE_NAMES.integrator];
+
 /** The example's designs, `[{ name, state }]`, the one to open first. */
 function reportExampleDesigns() {
   return [
@@ -81459,6 +81548,7 @@ function reportExampleDesigns() {
 }
 
 __exports.REPORT_EXAMPLE_NAMES = REPORT_EXAMPLE_NAMES;
+__exports.reportExampleDesignNames = reportExampleDesignNames;
 };
 
 __modules["src/web/examples/report-integrator.js"] = function (__require, __exports) {
@@ -99719,7 +99809,8 @@ function renderView() {
 
 /** The window follows the document: undo, redo, another design, a script. */
 function renderNotesWindow() {
-  if (!win || win.el.hidden) return;
+  // A drag changes no note, name, or figure: the view follows after it.
+  if (!win || win.el.hidden || editor.drag) return;
   if (editing) {
     // Changed under the field (an undo, a rename's rewritten mention): take it.
     if (normalizeNotes(win.source.value) !== notes()) win.source.value = notes();

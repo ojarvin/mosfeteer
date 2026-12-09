@@ -6705,6 +6705,15 @@ export class Circuit {
    *  other pin before the source pin. A tee where the tie meets the
    *  source's wire away from the pin is a real junction and keeps its dot. */
   _bulkSourceTies(net, paths, stops) {
+    // The bulk MOS parts with their bulk and source both on this net: only
+    // they can tie. Without one, the wire graph is not needed.
+    const pinsOf = new Map();
+    for (const t of net.terminals) {
+      if (!pinsOf.has(t.comp)) pinsOf.set(t.comp, new Set());
+      pinsOf.get(t.comp).add(t.term);
+    }
+    const tied = [...pinsOf].filter(([ref, terms]) => terms.has('b') && terms.has('s') && /^[np]mosb$/.test(this.components.get(ref)?.type || ''));
+    if (!tied.length) return [];
     const key = (p) => `${p.x},${p.y}`;
     const pins = new Set(net.terminals.map((t) => this.components.get(t.comp)?.terminalWorld(t.term)).filter(Boolean).map(key));
     // The wire as a graph of points, split wherever a pin or junction sits.
@@ -6738,10 +6747,8 @@ export class Circuit {
       return null;
     };
     const out = [];
-    for (const c of this.components.values()) {
-      if (!/^[np]mosb$/.test(c.type)) continue;
-      const has = (term) => net.terminals.some((t) => t.comp === c.refdes && t.term === term);
-      if (!has('b') || !has('s')) continue;
+    for (const [ref] of tied) {
+      const c = this.components.get(ref);
       const source = c.terminalWorld('s');
       const tie = follow(c.terminalWorld('b'));
       if (!tie) continue;

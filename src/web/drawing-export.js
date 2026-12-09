@@ -113,10 +113,14 @@ export async function embeddedReportFontFaces() {
   return reportFontFaceCss;
 }
 
+const usesMathFont = (svg) => svg.includes('schematic-math-label') || svg.includes(MATH_FONT_NAME);
+
+/** `svg` with the math font face `face` in it, when it uses the font. */
+const embedMathFont = (svg, face) => (face && usesMathFont(svg) ? svg.replace(/(<svg\b[^>]*>)/, `$1<style>${face}</style>`) : svg);
+
 export async function withEmbeddedMathFont(svg) {
-  if (!svg.includes('schematic-math-label') && !svg.includes(MATH_FONT_NAME)) return svg;
-  const face = await embeddedMathFontFace();
-  return face ? svg.replace(/(<svg\b[^>]*>)/, `$1<style>${face}</style>`) : svg;
+  if (!usesMathFont(svg)) return svg;
+  return embedMathFont(svg, await embeddedMathFontFace());
 }
 
 export const svgDataUrl = (svg) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
@@ -129,7 +133,15 @@ export async function designPicture(circuit) {
   const svg = svgString(circuit, { ...DRAWING_EXPORT_OPTIONS, background: false, emptyHint: false });
   const match = svg.match(/viewBox="([-\d.e]+)[ ,]+([-\d.e]+)[ ,]+([-\d.e]+)[ ,]+([-\d.e]+)"/);
   if (!match) return null;
-  const [light, dark] = await Promise.all([withEmbeddedMathFont(svg), withEmbeddedMathFont(applyExportDarkTheme(svg))]);
+  const face = usesMathFont(svg) ? await embeddedMathFontFace() : '';
   const [x, y, w, h] = match.slice(1).map(Number);
-  return { svg, box: { x, y, w, h }, href: { light: svgDataUrl(light), dark: svgDataUrl(dark) } };
+  // Each URL is made when it is first read: with the math font in it, each
+  // is more than half a megabyte, and a window shows one theme.
+  let light = null;
+  let dark = null;
+  const href = {
+    get light() { return (light ??= svgDataUrl(embedMathFont(svg, face))); },
+    get dark() { return (dark ??= svgDataUrl(embedMathFont(applyExportDarkTheme(svg), face))); },
+  };
+  return { svg, box: { x, y, w, h }, href };
 }

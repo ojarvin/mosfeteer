@@ -705,10 +705,14 @@ export function adoptMeasuredBaseline() {
 }
 
 function documentChanged({ cached = false } = {}) {
-  const key = { revision: editor.modelRevision, preview: editor.previewRevision, circuit: editor.circuit, saved: editor.lastSavedSnapshot };
+  // The dirty dot (cached) shows the committed design: a drag's preview
+  // copy changes at each step, and it is committed or dropped at the end.
+  const committed = cached && editor.previewTransaction?.baseCircuit;
+  const circuit = committed || editor.circuit;
+  const key = { revision: editor.modelRevision, preview: committed ? null : editor.previewRevision, circuit, saved: editor.lastSavedSnapshot };
   if (cached && changedCache && Object.keys(key).every((field) => changedCache.key[field] === key[field])) return changedCache.changed;
   // The design's data straight to text, with no round trip through a snapshot.
-  changedCache = { key, changed: !editor.lastSavedSnapshot || drawingTextOf(editor.circuit.toJSON()) !== savedDrawingText() };
+  changedCache = { key, changed: !editor.lastSavedSnapshot || drawingTextOf(circuit.toJSON()) !== savedDrawingText() };
   return changedCache.changed;
 }
 

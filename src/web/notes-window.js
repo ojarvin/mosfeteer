@@ -109,7 +109,8 @@ function renderView() {
 
 /** The window follows the document: undo, redo, another design, a script. */
 export function renderNotesWindow() {
-  if (!win || win.el.hidden) return;
+  // A drag changes no note, name, or figure: the view follows after it.
+  if (!win || win.el.hidden || editor.drag) return;
   if (editing) {
     // Changed under the field (an undo, a rename's rewritten mention): take it.
     if (normalizeNotes(win.source.value) !== notes()) win.source.value = notes();
