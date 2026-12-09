@@ -52,7 +52,7 @@ function gappedAndMarked() {
 
 describe('timing diagram arrows, marks and spans', { skip: browserSkip() }, () => {
   let h;
-  before(async () => { h = await start({ docs: { clocked: clockAndQ(), phased: twoPhases(), undrawn: undrawn(), noted: clockAndQ(), beaten: beaten(), repeated: clockAndQ(), ramped: clockAndQ(), bused: clockAndQ(), broken: clockAndQ(), long: longSequence(), sparse: clockAndQ(), leadless: clockAndQ(), gapped: gappedAndMarked(), unphased: gappedAndMarked() }, width: 1500, height: 950 }); });
+  before(async () => { h = await start({ docs: { clocked: clockAndQ(), phased: twoPhases(), undrawn: undrawn(), noted: clockAndQ(), beaten: beaten(), repeated: clockAndQ(), ramped: clockAndQ(), bused: clockAndQ(), broken: clockAndQ(), long: longSequence(), sparse: clockAndQ(), leadless: clockAndQ(), gapped: gappedAndMarked(), unphased: gappedAndMarked(), renamed: clockAndQ(), colored: clockAndQ() }, width: 1500, height: 950 }); });
   after(async () => { const errors = h.exceptions(); await h.stop(); assert.deepEqual(errors, []); });
 
   const parts = () => h.evaluate(`window.__circuit().labels.filter((l) => l.timing?.part).map((l) => ({ part: l.timing.part, text: l.text, item: l.timing.item, curve: !!l.curve }))`);
@@ -446,6 +446,75 @@ describe('timing diagram arrows, marks and spans', { skip: browserSkip() }, () =
     await gridKey(' ');
     await h.until(specIs(`(t) => t.rows[0].bits === '0010'`));
     assert.equal(await h.evaluate(`document.querySelector('.timing-dialog-status').textContent`), '');
+    await h.key('K', { shiftKey: true });
+  });
+
+  test('a double-click on a signal\'s name edits it: Enter sets it, a name in use or a switch phase is refused', async () => {
+    await h.open('renamed');
+    await h.key('K', { shiftKey: true });
+    await h.until(`document.querySelectorAll('.timing-grid-line').length === 2`);
+    await h.evaluate(`window.__run('timing --arrow CLK:2>Q:3')`);
+    await h.until(specIs('(t) => t.arrows?.length === 1'));
+    await h.evaluate(`window.__run('timing --rename CLK=CLK_EN')`);
+    await h.until(`[...document.querySelectorAll('.timing-grid-name')].map((n) => n.textContent).join() === 'CLK_EN,Q'`);
+    // The annotation list keeps the underscore of a plain name.
+    await h.until(`document.querySelector('.timing-note-edges')?.textContent.startsWith('CLK_EN ')`);
+    const rename = (row, text, key = 'Enter') => h.evaluate(`(() => {
+      document.querySelectorAll('.timing-grid-name')[${row}].dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+      const input = document.querySelector('.timing-grid-name-input');
+      input.value = ${JSON.stringify(text)};
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(key)}, bubbles: true, cancelable: true }));
+    })()`);
+    await rename(0, 'EN_B');
+    await h.until(specIs(`(t) => t.rows[0].source === 'EN_B'`));
+    assert.deepEqual((await spec()).arrows, [{ from: { row: 'EN_B', at: 1 }, to: { row: 'Q', at: 2 } }]);
+    await h.until(`!document.querySelector('.timing-grid-name-input') && document.querySelector('.timing-grid-name').textContent === 'EN_B'`);
+    // One undo step takes the old name back.
+    await h.evaluate(`(() => { const g = document.querySelector('.timing-grid'); g.focus(); g.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true })); })()`);
+    await h.until(specIs(`(t) => t.rows[0].source === 'CLK_EN'`));
+    await h.until(`document.querySelector('.timing-grid-name').textContent === 'CLK_EN'`);
+    // A name in use: refused, with the reason.
+    await rename(0, 'Q');
+    await h.until(`document.querySelector('.timing-dialog-status').textContent === 'the diagram has Q already'`);
+    assert.equal((await spec()).rows[0].source, 'CLK_EN');
+    // Esc keeps the old name and the window open.
+    await rename(1, 'X', 'Escape');
+    await h.until(`!document.querySelector('.timing-grid-name-input')`);
+    assert.ok(await h.evaluate(`!!document.querySelector('.timing-dialog')`));
+    assert.equal((await spec()).rows[1].source, 'Q');
+    await h.key('K', { shiftKey: true });
+    // A switch phase: its name comes from its switches.
+    await h.open('gapped');
+    await h.key('K', { shiftKey: true });
+    await h.until(`document.querySelectorAll('.timing-grid-line').length === 3`);
+    await h.evaluate(`document.querySelector('.timing-grid-name').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`);
+    assert.equal(await h.evaluate(`!!document.querySelector('.timing-grid-name-input')`), false);
+    assert.match(await h.evaluate(`document.querySelector('.timing-dialog-status').textContent`), /P1 is a switch phase/);
+    await h.key('K', { shiftKey: true });
+  });
+
+  test('a row\'s swatch picks its color from the palette, the ink first; the keys show as key caps', async () => {
+    await h.open('colored');
+    await h.key('K', { shiftKey: true });
+    await h.until(`document.querySelectorAll('.timing-grid-swatch').length === 2`);
+    assert.ok(await h.evaluate(`document.querySelector('.timing-grid-swatch').classList.contains('swatch-ink')`));
+    await h.click('.timing-grid-swatch');
+    await h.until(`!!document.querySelector('.data-plot-swatches:popover-open')`);
+    assert.equal(await h.evaluate(`document.querySelector('.data-plot-swatches .swatch').dataset.value`), 'ink');
+    await h.click('.data-plot-swatches .swatch[data-value="red"]');
+    await h.until(specIs(`(t) => t.rows[0].color === 'red'`));
+    await annotate();
+    await h.until(`window.__circuit().labels.some((l) => l.kind === 'label' && l.timing?.phase === 'CLK' && l.style.color === 'red')`);
+    await h.until(`!document.querySelector('.timing-grid-swatch').classList.contains('swatch-ink')`);
+    // Back to the ink.
+    await h.click('.timing-grid-swatch');
+    await h.until(`!!document.querySelector('.data-plot-swatches:popover-open')`);
+    await h.click('.data-plot-swatches .swatch[data-value="ink"]');
+    await h.until(specIs(`(t) => t.rows[0].color === undefined`));
+    // The Keyboard section: one row a key, its keys as caps.
+    const keys = await h.evaluate(`[...document.querySelectorAll('.timing-key-list .help-row')].map((row) => [...row.querySelectorAll('.help-keys kbd, .help-keys code')].map((k) => k.textContent).join(' '))`);
+    assert.ok(keys.includes('Shift Delete'), keys.join(' | '));
+    assert.ok(keys.includes('Double-click a name'));
     await h.key('K', { shiftKey: true });
   });
 });

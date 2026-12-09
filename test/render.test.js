@@ -1014,7 +1014,7 @@ test('multiline text keeps its blank lines, its spacing, and a monospace face', 
   label.setText('A B | Y\n\n0 0 | 1\n  indented');
   let text = svgString(circuit).match(/<text[^>]*>.*?<\/text>/s)[0];
   // The blank line's height goes to the line after it: four lines tall.
-  assert.deepEqual([...text.matchAll(/dy="(\d+)"/g)].map((m) => Number(m[1])), [0, 92, 46]);
+  assert.deepEqual([...text.matchAll(/dy="(\d+)"/g)].map((m) => Number(m[1])), [0, 116, 58]);
   assert.match(text, /xml:space="preserve"/);
   assert.match(text, />  indented</);
   assert.match(text, /font-family="sans-serif"/);

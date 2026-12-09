@@ -18,34 +18,10 @@ import { TUTORIALS } from './tutorial.js';
 import { GUIDES, guideDocUrl, guideRuns, searchGuides } from './guides.js';
 import { GREEK_LOWER, GREEK_UPPER, TEX_SPACES, TEX_STRUCTURES, TEX_SYMBOLS } from '../core/tex-markup.js';
 import { texToMathML } from '../core/render.js';
+import { helpKeyNodes } from './key-text.js';
 
 let helpCommandText = '';
 let shownGuide = GUIDES[0].id;
-
-function helpKeyNodes(keys) {
-  const container = document.createElement('span');
-  container.className = 'help-keys';
-  keys.split(' / ').forEach((alternative, index) => {
-    if (index) container.append(document.createTextNode(' / '));
-    const note = alternative.match(/^(.*?)\s+(\([^)]*\))$/);
-    const combo = note ? note[1] : alternative;
-    // Named gestures and console commands read as text; key combinations get caps.
-    if (/\s/.test(combo) && !/^(Arrow keys)$/.test(combo)) {
-      const code = document.createElement('code');
-      code.textContent = combo;
-      container.append(code);
-    } else {
-      combo.split(/\+(?=.)/).forEach((part, partIndex) => {
-        if (partIndex) container.append(document.createTextNode('+'));
-        const kbd = document.createElement('kbd');
-        kbd.textContent = part;
-        container.append(kbd);
-      });
-    }
-    if (note) container.append(document.createTextNode(` ${note[2]}`));
-  });
-  return container;
-}
 
 export function renderHelpSearch() {
   if (!helpDialogContent) return;

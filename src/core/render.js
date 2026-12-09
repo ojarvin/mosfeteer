@@ -5,7 +5,7 @@ import { ceilGrid, floorGrid, GRID } from './grid.js';
 import { autoRoute } from './router.js';
 import { DEFAULT_INK, GRID_INK, MATH_FONT_FAMILY, MONO_FONT_FAMILY, TABLE_RULE_ROOM_EM, TEXT_FONT_FAMILY, UI_FONT_FAMILY, escapeSvg, fontAttrs, labelFontSize, resolveColor, roleWidth, strokeAttrs, strokeWidth, styleAttrs, themeInkSvg } from './style.js';
 import { GREEK_LOWER, GREEK_UPPER, TEX_SPACE_WIDTHS, TEX_SYMBOLS, plainTexText, plotTextMarkup, texToLabelMarkup } from './tex-markup.js';
-import { INTERFACE_PIN_TYPES, LABEL_ALIGN_INSET, LABEL_FONT_SIZE, MATH_LABEL_PAD, PLOT_LEGEND_ROLE, PLOT_LEGEND_SAMPLE_ROOM, LabelInstance, hasInlineMath, inlineMathTex, isReferenceMarker, isShapeKind, parseLabelRuns, plotLegendCurves, referenceMarkerInfo, stripMathDelimiters } from './model.js';
+import { INTERFACE_PIN_TYPES, LABEL_ALIGN_INSET, LABEL_FONT_SIZE, LABEL_LINE_ADVANCE, MATH_LABEL_PAD, PLOT_LEGEND_ROLE, PLOT_LEGEND_SAMPLE_ROOM, LabelInstance, hasInlineMath, inlineMathTex, isReferenceMarker, isShapeKind, parseLabelRuns, plotLegendCurves, referenceMarkerInfo, stripMathDelimiters } from './model.js';
 import { TIMING_ARROWHEAD, arrowheadEnds, bentArrowheads, curvedArrowGeometry, defaultArrowhead, polylineArrowheads } from './line-style.js';
 import { hiddenSupplyBarLabels, supplyBars } from './supply-bars.js';
 import { VALUE_TYPES, replacedNameLabels } from './part-value.js';
@@ -242,7 +242,7 @@ function labelTextEl(x, y, runs, anchor, kind, color = DEFAULT_INK, width = 'nor
     ? renderRuns(lineRuns[0])
     : lineRuns.map((line, lineIndex) => {
       if (!line.length) return '';
-      const dy = (lineIndex - drawn) * LABEL_FONT_SIZE;
+      const dy = (lineIndex - drawn) * LABEL_LINE_ADVANCE;
       drawn = lineIndex;
       return `<tspan x="${fmt(x)}" dy="${dy}">${renderRuns(line)}</tspan>`;
     }).join('');

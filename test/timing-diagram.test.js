@@ -661,3 +661,49 @@ test('--lead off leaves out the waves\' lead-in and lead-out; --lead on brings t
   assert.equal(circuit.timing.lead, undefined);
   assert.throws(() => runCommand(circuit, 'timing --lead maybe'), /--lead takes on or off/);
 });
+
+test('--rename gives a signal a new name: its wave, color and annotations go with it', () => {
+  const circuit = new Circuit();
+  run(circuit, 'timing --add CLK_EN,Q', 'timing CLK_EN=0101 Q=0011 --arrow CLK_EN:2>Q:3 --mark CLK_EN:3 --gaps CLK_EN:Q --color CLK_EN=red');
+  const result = runCommand(circuit, 'timing --rename CLK_EN=EN_B');
+  assert.match(result.text, /^CLK_EN is now EN_B; drew a timing diagram: EN_B 0101, Q 0011/);
+  const [row] = circuit.timing.rows;
+  assert.deepEqual([row.source, row.phase, row.bits, row.color], ['EN_B', 'EN_B', '0101', 'red']);
+  assert.deepEqual(circuit.timing.arrows, [{ from: { row: 'EN_B', at: 1 }, to: { row: 'Q', at: 2 } }]);
+  assert.deepEqual(circuit.timing.marks, [{ row: 'EN_B', at: 2 }]);
+  assert.deepEqual(circuit.timing.gaps, [['EN_B', 'Q']]);
+  // The drawn diagram follows: its name label has the new text.
+  assert.deepEqual([...circuit.labels.values()].filter((l) => l.kind === 'label' && l.timing && !l.timing.part).map((l) => l.text), ['EN_B', 'Q']);
+});
+
+test('--rename refuses a name in use, a switch phase, and leaves the design as it was when a different flag fails', () => {
+  const circuit = clocked();
+  run(circuit, 'timing --add CLK,Q', 'timing CLK=01 Q=10');
+  const before = JSON.stringify(circuit.timing);
+  assert.throws(() => runCommand(circuit, 'timing --rename CLK=Q'), /has Q already/);
+  assert.throws(() => runCommand(circuit, 'timing --rename 1=X'), /switch phase. Its name comes from its switches/);
+  assert.throws(() => runCommand(circuit, 'timing --rename CLK'), /--rename takes OLD=NEW/);
+  assert.throws(() => runCommand(circuit, 'timing --rename CLK=EN --color EN=nope'), /"nope" is not a palette color/);
+  assert.equal(JSON.stringify(circuit.timing), before);
+});
+
+test('--color draws a row\'s name and wave in a palette color; ink sets it back', () => {
+  const circuit = new Circuit();
+  run(circuit, 'timing --add CLK,Q', 'timing CLK=01 Q=10 --color CLK=blue');
+  const drawn = (phase) => [...circuit.labels.values()].filter((l) => l.timing?.phase === phase && !l.timing.part).map((l) => `${l.kind} ${l.style.color}`).sort();
+  assert.deepEqual(drawn('CLK'), ['label blue', 'line blue']);
+  assert.deepEqual(drawn('Q'), ['label #111', 'line #111']);
+  assert.equal(existingTimingDiagram(circuit).colors.get('CLK'), 'blue');
+  // Saved and loaded, it keeps the color.
+  assert.equal(Circuit.fromJSON(circuit.toJSON()).timing.rows[0].color, 'blue');
+  run(circuit, 'timing --color CLK=ink');
+  assert.deepEqual(drawn('CLK'), ['label #111', 'line #111']);
+  assert.equal(circuit.timing.rows[0].color, undefined);
+});
+
+test('a plain name keeps its underscores in a message; TeX and scripts read as plain text', async () => {
+  const { plainNameText } = await import('../src/core/tex-markup.js');
+  assert.equal(plainNameText('CLK_EN'), 'CLK_EN');
+  assert.equal(plainNameText('V_{BN}'), 'VBN');
+  assert.equal(plainNameText('$\\phi_1$'), 'ϕ1');
+});

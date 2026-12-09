@@ -5,9 +5,9 @@
  */
 
 import { element, setText } from './dom.js';
-import { DEFAULT_SLOT_CELLS, MAX_EDGE_SHIFT, MAX_ROW_CELLS, annotateTimingDiagram, parseTimingValue, timingStates, beatTimingBits, defaultTimingPairs, drawnTimingDiagram, existingTimingDiagram, removeTimingDiagram, setTimingDiagram, timingBeatBands, timingMissing, timingPhases, timingRowSources } from '../core/timing-diagram.js';
+import { DEFAULT_SLOT_CELLS, MAX_EDGE_SHIFT, MAX_ROW_CELLS, annotateTimingDiagram, parseTimingValue, timingStates, beatTimingBits, defaultTimingPairs, drawnTimingDiagram, existingTimingDiagram, removeTimingDiagram, renameTimingSignal, setTimingDiagram, timingBeatBands, timingMissing, timingPhases, timingRowSources } from '../core/timing-diagram.js';
 import { addBeat, beatTargetId, beatTitle, frameAt, introduceAt, setFrameFrom, mergeBeats, moveBeat, removeBeat, renameBeat, resolveBeat, setPresenceAt, setPresenceFrom, setSwitchFrom, switchGroupKey, switchPhase, switchState, switchStateAt, phaseBeats, samePhase, complementKey, phaseKey, switchPhases } from '../core/beats.js';
-import { plainTexText, svgString, texToLabelMarkup } from '../core/render.js';
+import { svgString, texToLabelMarkup } from '../core/render.js';
 import { DRAWING_EXPORT_OPTIONS, hasDrawableSelection, selectionSubset } from '../core/selection-drawing.js';
 import { GRID } from '../core/grid.js';
 import { copySelectionSource } from './copy-paste.js';
@@ -26,7 +26,10 @@ import { reducedMotion } from './motion.js';
 import { easeInOut } from './easing.js';
 import { SKETCH_OPACITY, SKETCH_WIDTH, strokePath } from '../core/sketch.js';
 import { liveSketchPoints, sketchColor, sketchDown, sketchMove, sketchUp, undoSketch } from './sketch-ui.js';
-import { resolveColor } from '../core/style.js';
+import { COLOR_PALETTE, colorToken, resolveColor } from '../core/style.js';
+import { plainNameText } from '../core/tex-markup.js';
+import { openPalette } from './color-palette.js';
+import { helpKeyNodes, platformKeys } from './key-text.js';
 
 export function activeBeatIndex() {
   if (!editor.activeBeatId) return null;
@@ -343,8 +346,8 @@ function selectedSwitchGroups({ onBeat = false } = {}) {
   return groups.filter((c, i) => !switchPhase(c) || !groups.slice(0, i).some((other) => switchPhase(other) && samePhase(switchGroupKey(other), complementKey(switchGroupKey(c)))));
 }
 
-// Plain text for messages: φ_{1} reads φ1, $\phi_1$ reads ϕ1.
-export const plainMarkup = plainTexText;
+// Plain text for messages: φ_{1} reads φ1, $\phi_1$ reads ϕ1, CLK_EN stays.
+export const plainMarkup = plainNameText;
 export const beatLabel = (index) => plainMarkup(beatTitle(editor.circuit, index));
 const switchGroupName = (c) => (switchPhase(c) ? `${plainMarkup(switchPhase(c))} switches` : c.refdes);
 
@@ -571,6 +574,29 @@ async function addPhaseBeats() {
  * (core/timing-diagram.js). Annotate diagram draws it on the drawing, as a
  * plot is annotated; after drawn, each change redraws it in place. */
 let timingEditor = null;
+// The editor's keys, as its Keyboard section shows them: [keys, what they do].
+const TIMING_KEYS = [
+  ['Arrow keys', 'Move the cursor.'],
+  ['1 / 0', 'Set the slot high or low, and move to the next slot.'],
+  ['Space', 'Change the slot between high and low.'],
+  ['+', 'Repeat the slot at the cursor in all rows. The state stays one slot longer.'],
+  ['*', 'Repeat the full sequence.'],
+  ['Shift+Delete', 'Remove the slot.'],
+  ['Delete', 'Clear the cell. An analog value becomes unset, and a slot becomes low.'],
+  ['Ctrl/Cmd+Z', 'Undo the last change.'],
+  ['a–z / 0–9', 'In a bus row, set the value of the slot.'],
+  ['. / -', 'In a signal row, start an analog value, for example .35 or -.5. The next key completes it.'],
+  ['F2', 'Edit the value of the slot. An empty value is unset. The line goes straight across unset slots.'],
+  ['[ / ]', 'Move the falling edges of the cursor row one cell earlier or later.'],
+  ['{ / }', 'Move the rising edges of the cursor row one cell earlier or later.'],
+  ['Alt+↑ / Alt+↓', 'Move the row up or down.'],
+  ['a', 'Start an arrow at the edge on the left side of the slot. Press a again at a different edge to complete it.'],
+  ['s', 'Start a span in the same way.'],
+  ['m', 'Mark the edge, or remove the mark.'],
+  ['Esc', 'Cancel the arrow or the span.'],
+  ['b', 'Break the slot through all rows. Press b again to break each row. Press b a third time to remove the break.'],
+  ['Double-click a name', 'Give a signal a new name.'],
+];
 // Slots a first signal starts with, in a diagram with no rows yet.
 const EMPTY_SIGNAL_SLOTS = 4;
 
@@ -646,6 +672,8 @@ function openTimingDialog() {
       bus: !!row.bus,
       words: { ...(row.words || {}) },
       height: row.height || 2,
+      // A palette token, or '' for the ink.
+      color: row.color || '',
       // An analog slot left unset is ''.
       wave: row.bus ? [...row.bus] : row.values ? row.values.map((value) => (value === null ? '' : String(value))) : row.from === 'complement' ? [] : [...row.bits].map((level) => (level === '1' ? '1' : '0')),
       shift: drawn?.shifts.get(row.key) || { fall: 0, rise: 0 },
@@ -728,12 +756,13 @@ function openTimingDialog() {
       heights[row.key] = row.height || 2;
     }
     const shifts = Object.fromEntries(rows.map((row) => [row.key, row.shift]));
+    const colors = Object.fromEntries(rows.map((row) => [row.key, row.color || '']));
     const order = rows.map((row) => row.key);
     // Signals added or removed here after the design's rows were read.
     const known = timingPhases(editor.circuit);
     const add = rows.filter((row) => row.signal && !known.some((phase) => samePhase(phase.key, row.key))).map((row) => row.source);
     const remove = known.filter((phase) => phase.signal && !rows.some((row) => samePhase(row.key, phase.key))).map((phase) => phase.source);
-    return { bits, hold, heights, slot: state.slot, gaps: rowPairs(state.gaps), lead: state.lead, shifts, order, fromBeats: true, add, remove, ...state.notes };
+    return { bits, hold, heights, colors, slot: state.slot, gaps: rowPairs(state.gaps), lead: state.lead, shifts, order, fromBeats: true, add, remove, ...state.notes };
   };
   const redraw = () => {
     const start = snapshot();
@@ -849,6 +878,17 @@ function openTimingDialog() {
     rows.forEach((row, r) => {
       const name = nameText(element('span', { class: 'timing-grid-name' }), row.source);
       if (row.follows) name.title = `${plainMarkup(baseOf(row).source)} inverted`;
+      else if (row.signal) name.title = 'Rename (double-click)';
+      name.addEventListener('dblclick', () => editName(r, name));
+      const ink = COLOR_PALETTE[row.color] || '';
+      const swatch = element('button', {
+        type: 'button', class: `swatch timing-grid-swatch${ink ? '' : ' swatch-ink'}`, title: 'Color', 'aria-label': `${plainMarkup(row.source)}: color`, 'aria-haspopup': 'true', 'aria-expanded': 'false',
+        ...(ink ? { style: `--swatch:${ink}` } : {}),
+      });
+      swatch.addEventListener('click', () => openPalette(swatch, ink, (value) => {
+        row.color = colorToken(value) || '';
+        change();
+      }, { ink: true }));
       const cells = element('span', { class: `timing-grid-row${row.follows ? ' follows' : ''}` });
       for (let slot = 0; slot < n; slot += 1) {
         const level = shown(row, slot);
@@ -897,7 +937,7 @@ function openTimingDialog() {
           ? `Falls ${Math.abs(row.shift.fall)} cell${Math.abs(row.shift.fall) === 1 ? '' : 's'} ${row.shift.fall < 0 ? 'early' : 'late'}, rises ${Math.abs(row.shift.rise)} ${row.shift.rise < 0 ? 'early' : 'late'} ([ ] and { } move them)`
           : 'Edges on the slot boundaries ([ ] move the falls, { } the rises)',
       });
-      grid.append(element('div', { class: 'timing-grid-line' }, [name, cells, shift]));
+      grid.append(element('div', { class: 'timing-grid-line' }, [element('span', { class: 'timing-grid-label' }, [swatch, name]), cells, shift]));
     });
     const count = element('div', { class: 'timing-grid-foot', text: !rows.length ? 'no rows yet: add a signal below'
       : state.cursor.slot < n ? `slot ${state.cursor.slot + 1} of ${n}${state.notes.breaks.some((item) => item.at === state.cursor.slot) ? ', broken' : ''}` : `after slot ${n}: type to add one` });
@@ -915,6 +955,58 @@ function openTimingDialog() {
     shorterButton.disabled = !cursorRow || (cursorRow.height || 2) <= 2;
     for (const button of edgeButtons) button.disabled = !cursorRow || !!cursorRow.analog || !!cursorRow.bus;
     renderWords();
+  };
+
+  // A double-click on a signal's name edits it in place. Enter or a click
+  // elsewhere sets the new name, and Esc keeps the old one. A switch
+  // phase takes its name from its switches.
+  function editName(r, name) {
+    const row = rows[r];
+    if (!row) return;
+    if (!row.signal) {
+      status.textContent = `${plainMarkup(row.source)} is a switch phase. Its name comes from its switches. Change the phase of the switches.`;
+      return;
+    }
+    const input = element('input', { type: 'text', class: 'timing-grid-name-input', value: row.source, spellcheck: 'false', 'aria-label': 'Signal name', size: String(Math.max(4, row.source.length + 1)) });
+    let done = false;
+    const finish = (keep) => {
+      if (done) return;
+      done = true;
+      if (keep || !renameRow(r, input.value)) renderGrid();
+      grid.focus();
+    };
+    input.addEventListener('keydown', (event) => {
+      event.stopPropagation();
+      if (event.key === 'Enter') { event.preventDefault(); finish(false); }
+      if (event.key === 'Escape') { event.preventDefault(); finish(true); }
+    });
+    input.addEventListener('blur', () => finish(false));
+    name.replaceWith(input);
+    input.focus();
+    input.select();
+  }
+  // A new name for a signal row (renameTimingSignal): its wave, its color,
+  // and the arrows, marks and spans on it go with it. One undo step.
+  // Returns whether the editor read the design again.
+  const renameRow = (r, text) => {
+    const row = rows[r];
+    const source = text.trim();
+    if (!row || source === row.source) return false;
+    const start = snapshot();
+    try {
+      renameTimingSignal(editor.circuit, row.source, source);
+    } catch (err) {
+      status.textContent = err.message;
+      return false;
+    }
+    status.textContent = '';
+    if (snapshot() === start) return false;
+    recordHistoryEntry(start, true, 'none');
+    markModelChanged();
+    state.session = null;
+    reread();
+    render();
+    return true;
   };
 
   // Each bus row's values, a field per letter for what it stands for. The
@@ -1457,24 +1549,10 @@ function openTimingDialog() {
       grid,
       element('details', { class: 'timing-keys' }, [
         element('summary', { text: 'Keyboard' }),
-        element('ul', { class: 'timing-key-list' }, [
-          element('li', { text: 'Arrow keys move the cursor.' }),
-          element('li', { text: '1 and 0 set a slot high or low, and move to the next slot. Space changes the slot.' }),
-          element('li', { text: '+ repeats the slot at the cursor in all rows. A state stays one slot longer.' }),
-          element('li', { text: 'Shift+Delete removes the slot. * repeats the full sequence.' }),
-          element('li', { text: 'Delete clears the cell. An analog value becomes unset, and a slot becomes low.' }),
-          element('li', { text: 'Ctrl+Z undoes the last change.' }),
-          element('li', { text: 'In a bus row, a letter or a digit sets the value of the slot.' }),
-          element('li', { text: 'In a signal row, . or - starts an analog value, for example .35 or -.5. The next key completes it.' }),
-          element('li', { text: 'F2 edits the value of the slot. An empty value is unset. The line goes straight across unset slots.' }),
-          element('li', { text: '[ and ] move the falling edges of the cursor row one cell earlier or later. { and } move its rising edges.' }),
-          element('li', { text: 'Alt+↑ and Alt+↓ move the row.' }),
-          element('li', { text: 'The edge at the cursor is the edge on the left side of its slot.' }),
-          element('li', { text: 'Press a at an edge to start an arrow. Press a again at a different edge to complete the arrow.' }),
-          element('li', { text: 'Press s in the same way to draw a span. Press m to mark the edge or to remove the mark.' }),
-          element('li', { text: 'Esc cancels the arrow or the span.' }),
-          element('li', { text: 'Press b to break the slot at the cursor through all rows. Press b again to break it in each row. Press b a third time to remove the break.' }),
-        ]),
+        element('div', { class: 'timing-key-list' }, TIMING_KEYS.map(([keys, text]) => element('div', { class: 'help-row' }, [
+          helpKeyNodes(platformKeys(keys)),
+          element('span', { class: 'help-description', text }),
+        ]))),
       ]),
       section('Slots', [
         segmented('Slots', [
@@ -1543,6 +1621,10 @@ function openTimingDialog() {
   /** The drawing changed, not by this editor: read it again. */
   const follow = () => {
     if (state.seen?.circuit === editor.circuit && state.seen.revision === editor.modelRevision) return;
+    reread();
+  };
+  /** Read the design's timing again, and show it. */
+  function reread() {
     try {
       readDesign();
     } catch (err) {
@@ -1555,7 +1637,7 @@ function openTimingDialog() {
     renderPairs();
     renderNotes();
     syncAnnotate();
-  };
+  }
   timingEditor = { dialog, grid, close, follow, window: floatingWindow(dialog, { key: 'timing', onClose: close, help: 'timing' }) };
   timingEditor.window.place();
   syncTimingToggle();

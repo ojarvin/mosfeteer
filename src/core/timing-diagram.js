@@ -19,8 +19,10 @@
 import { GRID, ceilGrid, floorGrid, snap } from './grid.js';
 import { complementKey, isComplementPhase, isTexSource, phaseKey, samePhase, switchPhases, switchStateAt, switchesOf } from './beats.js';
 import { plainTexText } from './render.js';
+import { plainNameText } from './tex-markup.js';
 import { LabelInstance, normalizeTimingSpec } from './model.js';
 import { coreBounds } from './figures.js';
+import { COLOR_PALETTE, colorToken } from './style.js';
 
 const WAVE_HEIGHT = 2 * GRID;
 /** Between one row and the next. */
@@ -560,7 +562,9 @@ export function existingTimingDiagram(circuit, { drawing = false } = {}) {
   const heights = new Map();
   const buses = new Map();
   const words = new Map();
+  const colors = new Map();
   for (const row of spec.rows) {
+    if (row.color) colors.set(row.phase, row.color);
     if (row.bus) { buses.set(row.phase, row.bus); words.set(row.phase, row.words || {}); }
     if (typeof row.bits === 'string') bits.set(row.phase, row.bits);
     if (row.shift) shifts.set(row.phase, normalizeEdgeShift(row.shift));
@@ -570,7 +574,7 @@ export function existingTimingDiagram(circuit, { drawing = false } = {}) {
   }
   return {
     ids: drawn?.ids || [], drawn: !!drawn, x: drawn?.x, y: drawn?.y, missing: drawn?.missing || [],
-    bits, shifts, values, holds, heights, buses, words,
+    bits, shifts, values, holds, heights, buses, words, colors,
     order: spec.rows.map((row) => row.phase),
     signals: spec.rows.filter((row) => row.signal).map((row) => ({ key: row.phase, source: row.source })),
     slot: spec.slot, gaps: spec.gaps === false ? 'none' : spec.gaps ?? 'auto', lead: spec.lead !== false,
@@ -595,8 +599,10 @@ export function drawnTimingDiagram(circuit) {
   const heights = new Map();
   const buses = new Map();
   const words = new Map();
+  const colors = new Map();
   for (const label of parts) {
     if (label.timing.part || label.kind !== 'label') continue;
+    if (label.timing.color) colors.set(label.timing.phase, label.timing.color);
     if (label.timing.bus) { buses.set(label.timing.phase, label.timing.bus); words.set(label.timing.phase, label.timing.words || {}); }
     if (typeof label.timing.bits === 'string') bits.set(label.timing.phase, label.timing.bits);
     if (label.timing.shift) shifts.set(label.timing.phase, normalizeEdgeShift(label.timing.shift));
@@ -624,7 +630,7 @@ export function drawnTimingDiagram(circuit) {
   const drawn = new Set(parts.filter((label) => label.timing.part).map((label) => `${owner[label.timing.part] || label.timing.part}:${label.timing.item}`));
   const missing = Object.entries({ arrow: arrows, mark: marks, span: spans, break: breaks })
     .flatMap(([kind, list]) => list.flatMap((_, index) => (drawn.has(`${kind}:${index}`) ? [] : [{ kind, index }])));
-  return { ids: parts.map((label) => label.id), drawn: true, bits, shifts, values, holds, heights, buses, words, order, signals, x, y, slot: first.timing.slot, gaps: first.timing.gaps === false ? 'none' : first.timing.gaps ?? 'auto', lead: first.timing.lead !== false, arrows, marks, spans, breaks, missing };
+  return { ids: parts.map((label) => label.id), drawn: true, bits, shifts, values, holds, heights, buses, words, colors, order, signals, x, y, slot: first.timing.slot, gaps: first.timing.gaps === false ? 'none' : first.timing.gaps ?? 'auto', lead: first.timing.lead !== false, arrows, marks, spans, breaks, missing };
 }
 
 /** `phases` in `order` (phase keys) where it names them; the rest after, in
@@ -652,7 +658,7 @@ export function timingPairs(rows, setting = 'auto') {
 }
 
 /** Each row's wave as the diagram can draw it now (see the header):
- *  [{ key, source, bits, values, hold, bus, words, height, from, complementOf, signal }]
+ *  [{ key, source, bits, values, hold, bus, words, height, color, from, complementOf, signal }]
  *  (an analog row's `values` or a bus row's `bus`, its `bits` all low, one
  *  per value, so it counts its slots as the others do), `from` one of
  *  'typed', 'diagram', 'complement' (drawn as row `complementOf` inverted),
@@ -666,7 +672,8 @@ export function timingRowSources(circuit, { fromBeats = false, typed = new Map()
   const bus = (wave, words) => ({ bits: '0'.repeat(wave.length), bus: wave, words: words ?? {} });
   return phases.map(({ key, source, signal }) => {
     const height = drawnBefore?.heights.get(key);
-    const own = { ...(signal ? { signal: true } : {}), ...(height ? { height } : {}) };
+    const color = drawnBefore?.colors?.get(key);
+    const own = { ...(signal ? { signal: true } : {}), ...(height ? { height } : {}), ...(color ? { color } : {}) };
     if (typed.has(key)) {
       const wave = typed.get(key);
       if (wave.bus) return { key, source, ...bus(wave.bus, wave.words ?? drawnBefore?.words.get(key)), from: 'typed', ...own };
@@ -678,7 +685,7 @@ export function timingRowSources(circuit, { fromBeats = false, typed = new Map()
     const base = isComplementPhase(key) ? phases.findIndex((other) => samePhase(other.key, complementKey(key))) : -1;
     if (base >= 0) return { key, source, bits: '', from: 'complement', complementOf: base, ...own };
     const beats = signal ? '' : beatTimingBits(circuit, key);
-    return beats ? { key, source, bits: beats, from: 'beats' } : { key, source, bits: '', from: 'low', ...own };
+    return beats ? { key, source, bits: beats, from: 'beats', ...own } : { key, source, bits: '', from: 'low', ...own };
   });
 }
 
@@ -867,6 +874,41 @@ export function setTimingDiagram(circuit, options = {}) {
   return timingDiagram(circuit, options, false);
 }
 
+/**
+ * Give one of the diagram's own signals a new name. Its wave, its settings,
+ * and the arrows, marks, spans and non-overlap pairs on it go with it. A
+ * switch phase takes its name from its switches, so it cannot get a new
+ * name here. A drawn diagram is drawn again where it is. Returns { from, to }:
+ * the old and the new spelling.
+ */
+export function renameTimingSignal(circuit, from, to) {
+  const phases = timingPhases(circuit);
+  const phase = timingPhaseNamed(phases, from);
+  if (!phase) throw new Error(`the diagram has no row "${from}"`);
+  if (!phase.signal) throw new Error(`${plainNameText(phase.source)} is a switch phase. Its name comes from its switches. Change the phase of the switches.`);
+  const source = String(to ?? '').trim();
+  if (!source) throw new Error('a signal needs a name');
+  const key = phaseKey(source);
+  const taken = phases.find((other) => other !== phase && samePhase(other.key, key));
+  if (taken) throw new Error(`the diagram has ${plainNameText(taken.source)} already`);
+  // A design from before keeps only the drawn diagram: set it first.
+  if (!circuit.timing) setTimingDiagram(circuit);
+  const spec = circuit.timing;
+  const ours = (row) => samePhase(row, phase.key);
+  const edge = (ref) => (ours(ref.row) ? { ...ref, row: key } : ref);
+  const ends = (item) => ({ ...item, from: edge(item.from), to: edge(item.to) });
+  circuit.timing = normalizeTimingSpec({
+    ...spec,
+    rows: spec.rows.map((row) => (ours(row.phase) ? { ...row, source, phase: key } : row)),
+    ...(Array.isArray(spec.gaps) ? { gaps: spec.gaps.map((pair) => pair.map((row) => (ours(row) ? key : row))) } : {}),
+    ...(spec.arrows ? { arrows: spec.arrows.map(ends) } : {}),
+    ...(spec.spans ? { spans: spec.spans.map(ends) } : {}),
+    ...(spec.marks ? { marks: spec.marks.map(edge) } : {}),
+  });
+  if (drawnTimingDiagram(circuit)) annotateTimingDiagram(circuit);
+  return { from: phase.source, to: source };
+}
+
 /** The design's arrows, marks, spans and breaks that wait for an edge that
  *  has gone ([{ kind, index }]), whether it is drawn or not. */
 export function timingMissing(circuit) {
@@ -892,27 +934,28 @@ export function addTimingDiagram(circuit, options = {}) {
 }
 
 /** A row's own part of its name label's `timing`, as the design keeps it. */
-function rowTiming({ key, bits, values, hold, bus, words, height, from, signal }, shift) {
+function rowTiming({ key, bits, values, hold, bus, words, height, color, from, signal }, shift) {
   return {
     phase: key,
     ...(bus ? { bus, words } : values ? { values, ...(hold ? { hold: true } : {}) } : from === 'complement' || from === 'low' ? {} : { bits }),
     ...(height ? { height } : {}),
+    ...(color ? { color } : {}),
     ...(shift.fall || shift.rise ? { shift } : {}),
     ...(signal ? { signal: true } : {}),
   };
 }
 
-function timingDiagram(circuit, { bits: given = {}, fromBeats = false, slot = null, gaps = null, lead = null, shifts: givenShifts = {}, order = null, place = false, add = [], remove = [], arrows = null, marks = null, spans = null, breaks = null, need = [], heights: givenHeights = {}, hold: givenHold = {}, words: givenWords = {} } = {}, draw = true) {
+function timingDiagram(circuit, { bits: given = {}, fromBeats = false, slot = null, gaps = null, lead = null, shifts: givenShifts = {}, order = null, place = false, add = [], remove = [], arrows = null, marks = null, spans = null, breaks = null, need = [], heights: givenHeights = {}, colors: givenColors = {}, hold: givenHold = {}, words: givenWords = {} } = {}, draw = true) {
   const current = timingPhases(circuit);
   for (const name of add) {
     if (!String(name).trim()) throw new Error('a signal needs a name');
     const taken = current.find((phase) => samePhase(phase.key, phaseKey(name)));
-    if (taken) throw new Error(`the diagram has ${plainTexText(taken.source)} already`);
+    if (taken) throw new Error(`the diagram has ${plainNameText(taken.source)} already`);
   }
   for (const name of remove) {
     const phase = timingPhaseNamed(current, name);
     if (!phase) throw new Error(`the diagram has no row "${name}"`);
-    if (!phase.signal) throw new Error(`${plainTexText(phase.source)} is a switch phase: its row comes from its switches`);
+    if (!phase.signal) throw new Error(`${plainNameText(phase.source)} is a switch phase: its row comes from its switches`);
   }
   const phases = timingPhases(circuit, { add, remove: remove.map((name) => timingPhaseNamed(current, name).source) });
   if (!phases.length) {
@@ -921,15 +964,15 @@ function timingDiagram(circuit, { bits: given = {}, fromBeats = false, slot = nu
   }
   const named = (name) => {
     const phase = timingPhaseNamed(phases, name);
-    if (!phase) throw new Error(`no row "${name}"; rows: ${phases.map((p, i) => `${i + 1} ${plainTexText(p.source)}`).join(', ')}`);
+    if (!phase) throw new Error(`no row "${name}"; rows: ${phases.map((p, i) => `${i + 1} ${plainNameText(p.source)}`).join(', ')}`);
     return phase;
   };
   const typed = new Map();
   for (const [name, text] of Object.entries(given)) {
     const phase = named(name);
     const wave = parseTimingWave(text);
-    if (wave.values && !phase.signal) throw new Error(`${plainTexText(phase.source)} is a switch phase, and its row is digital (1 and 0). For an analog row, add a signal (timing --add).`);
-    if (wave.bus && !phase.signal) throw new Error(`${plainTexText(phase.source)} is a switch phase, and its row is digital (1 and 0). For a bus row, add a signal (timing --add).`);
+    if (wave.values && !phase.signal) throw new Error(`${plainNameText(phase.source)} is a switch phase, and its row is digital (1 and 0). For an analog row, add a signal (timing --add).`);
+    if (wave.bus && !phase.signal) throw new Error(`${plainNameText(phase.source)} is a switch phase, and its row is digital (1 and 0). For a bus row, add a signal (timing --add).`);
     typed.set(phase.key, wave);
   }
   // A bus row's words. They are added to those it has (an empty one is taken away).
@@ -938,14 +981,14 @@ function timingDiagram(circuit, { bits: given = {}, fromBeats = false, slot = nu
     const known = existingTimingDiagram(circuit);
     const wave = typed.get(phase.key);
     const bus = wave?.bus ?? known?.buses.get(phase.key);
-    if (!bus) throw new Error(`${plainTexText(phase.source)} is not a bus row: only a bus row has words (timing --bus)`);
+    if (!bus) throw new Error(`${plainNameText(phase.source)} is not a bus row: only a bus row has words (timing --bus)`);
     typed.set(phase.key, { bus, words: { ...(wave?.words ?? known?.words.get(phase.key)), ...entries } });
   }
   // Holding analog values through their slots, or joining them straight.
   for (const [name, on] of Object.entries(givenHold)) {
     const phase = named(name);
     const current = typed.get(phase.key) || (existingTimingDiagram(circuit)?.values.has(phase.key) ? { values: existingTimingDiagram(circuit).values.get(phase.key) } : null);
-    if (!current?.values) throw new Error(`${plainTexText(phase.source)} is not analog: only an analog row holds its values`);
+    if (!current?.values) throw new Error(`${plainNameText(phase.source)} is not analog: only an analog row holds its values`);
     typed.set(phase.key, { ...current, hold: !!on });
   }
   const rows = timingRowSources(circuit, { fromBeats, typed, phases, order: order ? order.map((name) => named(name).key) : null });
@@ -954,6 +997,14 @@ function timingDiagram(circuit, { bits: given = {}, fromBeats = false, slot = nu
     const n = Number(cells);
     if (!Number.isInteger(n) || n < 2 || n % 2 || n > MAX_ROW_CELLS) throw new Error(`a row is 2, 4, 6 ... ${MAX_ROW_CELLS} cells tall, not ${cells}`);
     for (const row of rows) if (samePhase(row.key, key)) { if (n === 2) delete row.height; else row.height = n; }
+  }
+  // A row's color: a palette token, or none (empty) for the ink.
+  for (const [name, value] of Object.entries(givenColors)) {
+    const key = named(name).key;
+    const text = String(value ?? '').trim();
+    const token = text && text !== 'ink' ? colorToken(text) : null;
+    if (text && text !== 'ink' && !token) throw new Error(`"${text}" is not a palette color: use one of ${Object.keys(COLOR_PALETTE).join(', ')}, or ink`);
+    for (const row of rows) if (samePhase(row.key, key)) { if (token) row.color = token; else delete row.color; }
   }
   const before = existingTimingDiagram(circuit);
   const ownShift = new Map();
@@ -1000,7 +1051,7 @@ function timingDiagram(circuit, { bits: given = {}, fromBeats = false, slot = nu
   // has gone waits for it.
   const describe = (ref) => {
     const row = rows.find((candidate) => samePhase(candidate.key, ref.row));
-    return `${row ? plainTexText(row.source) : ref.row} at the start of slot ${ref.at + 1}`;
+    return `${row ? plainNameText(row.source) : ref.row} at the start of slot ${ref.at + 1}`;
   };
   for (const { kind, item } of need) {
     const list = notes[`${kind}s`];
@@ -1038,10 +1089,13 @@ function timingDiagram(circuit, { bits: given = {}, fromBeats = false, slot = nu
   for (const id of drawnBefore?.ids || []) circuit.removeLabel(id);
   // The circuit, not what was put under it: the diagram is centered on it.
   const drawn = coreBounds(circuit) || { x: 0, y: 0, w: 0, h: 0 };
+  // A row in a color draws its name and its wave in it.
+  const tint = (row) => (row.color ? { style: { color: row.color } } : {});
   const labels = rows.map((row, index) => circuit.addLabel({
     text: row.source,
     math: isTexSource(row.source),
     align: 'right',
+    ...tint(row),
     // Placed below, after the diagram's spot is known.
     x: 0,
     y: geometry.tops[index],
@@ -1056,7 +1110,7 @@ function timingDiagram(circuit, { bits: given = {}, fromBeats = false, slot = nu
   const widthOf = (text) => new LabelInstance(circuit, { text, math: isTexSource(text), align: 'center', x: 0, y: 0 }).textWidth();
   const busText = rows.map((row, r) => (bars[r] ? busRowText(bars[r].runs, row.words, widthOf) : null));
   const legends = rows.flatMap((row, r) => (busText[r]?.legend ? [{ row: r, label: circuit.addLabel({
-    text: busText[r].legend, math: isTexSource(busText[r].legend), align: 'left', x: 0, y: 0,
+    text: busText[r].legend, math: isTexSource(busText[r].legend), align: 'left', x: 0, y: 0, ...tint(row),
     timing: { phase: row.key, part: 'legend', item: 0, ...settings },
   }) }] : []));
   const legendRoom = legends.length ? GRID + Math.max(...legends.map(({ label }) => label.bbox().w)) : 0;
@@ -1081,7 +1135,7 @@ function timingDiagram(circuit, { bits: given = {}, fromBeats = false, slot = nu
       // A bar in a box of its own, as an analog curve: its X's and texts need not be on the grid.
       line = circuit.addAnnotation('box', {
         x: waveX, y: rowTop, end: { x: waveX + bars[row].width, y: rowTop + geometry.heights[row] },
-        style: { lineStyle: 'solid' },
+        style: { lineStyle: 'solid', ...tint(rows[row]).style },
         timing: { phase: key, busWave: { changes: bars[row].edges.map((edge) => edge.x), texts: busText[row].texts }, ...settings },
       }).id;
     } else if (analog[row]) {
@@ -1090,12 +1144,12 @@ function timingDiagram(circuit, { bits: given = {}, fromBeats = false, slot = nu
       const thresholds = layout.thresholds.filter((mark) => mark.row === row).map(({ x, v }) => [x, v]);
       line = circuit.addAnnotation('box', {
         x: waveX, y: rowTop, end: { x: waveX + box.width, y: rowTop + geometry.heights[row] },
-        style: { lineStyle: 'solid' },
+        style: { lineStyle: 'solid', ...tint(rows[row]).style },
         timing: { phase: key, analog: { trace: box.trace.map(({ x, v }) => [x, v]), ...(bipolar(values) ? { bipolar: true } : {}), ...(thresholds.length ? { thresholds } : {}) }, ...settings },
       }).id;
     } else {
       const points = timingRowGeometry(levels[row], columns, waveX, rowTop, drawnShift[row], geometry.heights[row]);
-      line = circuit.addAnnotation('line', { points, timing: { phase: key, ...settings } }).id;
+      line = circuit.addAnnotation('line', { points, ...tint(rows[row]), timing: { phase: key, ...settings } }).id;
     }
     return { phase: key, bits, ...(bus ? { bus } : {}), ...(values ? { values, ...(hold ? { hold: true } : {}) } : {}), from, shift: own(key), label: label.id, line, lines: [line], ...(signal ? { signal: true } : {}) };
   });

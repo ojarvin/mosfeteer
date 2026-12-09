@@ -26458,6 +26458,7 @@ let applyTransform, fmt, rectsOverlap; __bind(() => { ({ applyTransform, fmt, re
 let balancedCrossCoupling, gateBodyCrossingAllowed, segThroughInterior, smartRoute; __bind(() => { ({ balancedCrossCoupling, gateBodyCrossingAllowed, segThroughInterior, smartRoute } = __require("src/core/router.js")); });
 let crossNetOverlaps; __bind(() => { ({ crossNetOverlaps } = __require("src/core/wiring.js")); });
 let plainTexText, svgString; __bind(() => { ({ plainTexText, svgString } = __require("src/core/render.js")); });
+let plainNameText; __bind(() => { ({ plainNameText } = __require("src/core/tex-markup.js")); });
 let hiddenSupplyBarLabels; __bind(() => { ({ hiddenSupplyBarLabels } = __require("src/core/supply-bars.js")); });
 let MOS_SIZE_TYPES, formatMosSize, parseMosSize; __bind(() => { ({ MOS_SIZE_TYPES, formatMosSize, parseMosSize } = __require("src/core/mos-size.js")); });
 let VALUE_TYPES, replacedNameLabels, valueNumber; __bind(() => { ({ VALUE_TYPES, replacedNameLabels, valueNumber } = __require("src/core/part-value.js")); });
@@ -26466,7 +26467,7 @@ let placeSmallSignalModel, smallSignalSchematic; __bind(() => { ({ placeSmallSig
 let joinLineAnnotations; __bind(() => { ({ joinLineAnnotations } = __require("src/core/line-join.js")); });
 let addBeat, beatTitle, frameAt, mergeBeats, moveBeat, phaseBeats, removeBeat, renameBeat, resolveBeat, setFrameFrom, setPresenceFrom, setSwitchFrom; __bind(() => { ({ addBeat, beatTitle, frameAt, mergeBeats, moveBeat, phaseBeats, removeBeat, renameBeat, resolveBeat, setFrameFrom, setPresenceFrom, setSwitchFrom } = __require("src/core/beats.js")); });
 let selectionSubset; __bind(() => { ({ selectionSubset } = __require("src/core/selection-drawing.js")); });
-let addTimingDiagram, existingTimingDiagram, timingBeatBands, timingPhaseNamed, timingPhases, timingStates; __bind(() => { ({ addTimingDiagram, existingTimingDiagram, timingBeatBands, timingPhaseNamed, timingPhases, timingStates } = __require("src/core/timing-diagram.js")); });
+let addTimingDiagram, existingTimingDiagram, renameTimingSignal, timingBeatBands, timingPhaseNamed, timingPhases, timingStates; __bind(() => { ({ addTimingDiagram, existingTimingDiagram, renameTimingSignal, timingBeatBands, timingPhaseNamed, timingPhases, timingStates } = __require("src/core/timing-diagram.js")); });
 let addTerminalStubs; __bind(() => { ({ addTerminalStubs } = __require("src/core/stubs.js")); });
 let SYNTHESIS_GATES, SYNTHESIS_STYLES, drawSynthesis, gateSummary, signalNames, synthesizeLogic; __bind(() => { ({ SYNTHESIS_GATES, SYNTHESIS_STYLES, drawSynthesis, gateSummary, signalNames, synthesizeLogic } = __require("src/core/analysis/logic-synthesis.js")); });
 let addBoxAround; __bind(() => { ({ addBoxAround } = __require("src/core/wrap-box.js")); });
@@ -26485,6 +26486,7 @@ let findInLabels, replaceInLabels; __bind(() => { ({ findInLabels, replaceInLabe
 let normalizeNotes, notesMarkdown; __bind(() => { ({ normalizeNotes, notesMarkdown } = __require("src/core/notes.js")); });
 let checkpointHistory, historyEntries, historyEntryState, historyText, pinHistoryEntry, removeHistoryEntry, settledHistory, unpinHistoryEntry; __bind(() => { ({ checkpointHistory, historyEntries, historyEntryState, historyText, pinHistoryEntry, removeHistoryEntry, settledHistory, unpinHistoryEntry } = __require("src/core/save-history.js")); });
 let numberText, siText; __bind(() => { ({ numberText, siText } = __require("src/core/number-text.js")); });
+
 
 
 
@@ -26605,6 +26607,7 @@ const FLAG_ARITY = {
   linear: 1,
   bus: 1,
   word: 1,
+  rename: 1,
   beats: 0,
   gaps: 1,
   lead: 1,
@@ -27212,6 +27215,8 @@ function commandHelp() {
     '                                   Without a timing diagram, add one beat for each switch phase. The parts that work show, and the other parts are dim.',
     '  timing [ROW=WAVE ...] [--add NAME,...] [--rm NAME,...] [--slot N] [--lead on|off] [--beats] [--gaps auto|none|A:B,...] [--fall|--rise ROW=N,...] [--order A,B,...] [--place]',
     '                                  The rows are the switch phases and the signals that you add (--add CLK). --rm removes a signal.',
+    '                                   --rename OLD=NEW gives a signal a new name. The name of a switch phase comes from its switches.',
+    '                                   --color ROW=red,... draws the name and the wave of a row in a palette color. ROW=ink sets it back.',
     '                                   A diagram does not need switches.',
     '                                   --bus ROW=aabc,... makes a signal a bus row, with one letter or digit for each slot.',
     '                                   --word ROW:a=IDLE;ROW:b=$x_1$ sets the text for a value.',
@@ -27259,6 +27264,139 @@ function runCommand(circuit, line, io) {
   const { pos, flags } = parseArgs(splitArgs(line));
   const cmd = pos.shift() || 'help';
   return dispatch(circuit, cmd, pos, flags, io);
+}
+
+/** `timing`: the design's timing diagram set and drawn (addTimingDiagram).
+ *  `renamed` lists the signals that --rename gave a new name. */
+function timingCommand(circuit, pos, flags, renamed) {
+  const result = (text, data, mutated = false) => ({ text, json: data, mutated });
+  const bits = {};
+  for (const arg of pos) {
+    const at = arg.lastIndexOf('=');
+    if (at <= 0) throw new Error(`usage: timing [PHASE=WAVE ...] [--slot N] [--beats] [--gaps auto|none|A:B,...]; "${arg}" is not PHASE=WAVE`);
+    bits[arg.slice(0, at)] = arg.slice(at + 1);
+  }
+  const slot = flags.slot ? Number(flags.slot[0]) : null;
+  if (flags.slot && !(slot >= 1)) throw new Error('--slot is a width in cells, at least 1');
+  // --gaps auto | none | φ1:φ2,φ2:φ3 (the pairs kept from overlapping).
+  const gapText = flags['no-gaps'] ? 'none' : flags.gaps ? String(flags.gaps[0]).trim() : null;
+  const gaps = gapText === null ? null : gapText === 'auto' || gapText === 'none' ? gapText
+    : gapText.split(',').filter(Boolean).map((pair) => {
+      const names = pair.split(':');
+      if (names.length !== 2 || !names[0] || !names[1]) throw new Error(`--gaps takes auto, none, or pairs such as φ1:φ2,φ2:φ3, not "${pair}"`);
+      return names;
+    });
+  // --fall PHASE=N,... / --rise PHASE=N,...: edges moved N cells (negative earlier).
+  const shifts = {};
+  for (const edge of ['fall', 'rise']) {
+    if (!flags[edge]) continue;
+    for (const item of String(flags[edge][0]).split(',').filter(Boolean)) {
+      const at = item.lastIndexOf('=');
+      const cells = Number(item.slice(at + 1));
+      if (at <= 0 || !Number.isInteger(cells)) throw new Error(`--${edge} takes PHASE=N (whole cells, negative earlier), not "${item}"`);
+      const name = item.slice(0, at);
+      shifts[name] = { ...(shifts[name] || {}), [edge]: cells };
+    }
+  }
+  // --add NAME,... / --rm NAME,...: the diagram's own signals (rows not
+  // tied to switches).
+  const list = (flag) => (flags[flag] ? String(flags[flag][0]).split(',').map((name) => name.trim()).filter(Boolean) : []);
+  const signalsAdded = list('add');
+  const signalsRemoved = list('rm');
+  const current = existingTimingDiagram(circuit);
+  for (const [name, shift] of Object.entries(shifts)) {
+    // An edge not named keeps its shift.
+    const key = timingPhaseNamed(timingPhases(circuit, { add: signalsAdded }), name)?.key;
+    const kept = key ? current?.shifts.get(key) : null;
+    shifts[name] = { fall: shift.fall ?? kept?.fall ?? 0, rise: shift.rise ?? kept?.rise ?? 0 };
+  }
+  const order = flags.order ? String(flags.order[0]).split(',').map((name) => name.trim()).filter(Boolean) : null;
+  // Arrows, marks and spans on the edges: ROW:N is the row's edge at the
+  // start of slot N.
+  const phases = timingPhases(circuit, { add: signalsAdded });
+  const edge = (text, flag) => {
+    const at = text.lastIndexOf(':');
+    const slotNumber = Number(text.slice(at + 1));
+    if (at <= 0 || !Number.isInteger(slotNumber) || slotNumber < 1) throw new Error(`--${flag} takes edges as ROW:N (the row's edge at the start of slot N), not "${text}"`);
+    const phase = timingPhaseNamed(phases, text.slice(0, at).trim());
+    if (!phase) throw new Error(`no row "${text.slice(0, at).trim()}"; rows: ${phases.map((p, i) => `${i + 1} ${plainNameText(p.source)}`).join(', ')}`);
+    return { row: phase.key, at: slotNumber - 1 };
+  };
+  const ends = (text, flag) => {
+    const parts = text.split('>');
+    if (parts.length !== 2) throw new Error(`--${flag} runs from one edge to another, as CLK:2>Q:2, not "${text}"`);
+    return { from: edge(parts[0].trim(), flag), to: edge(parts[1].trim(), flag) };
+  };
+  const clearText = flags.clear ? String(flags.clear[0]).split(',').map((kind) => kind.trim()).filter(Boolean) : [];
+  for (const kind of clearText) if (!['arrows', 'marks', 'spans', 'breaks', 'all'].includes(kind)) throw new Error(`--clear takes arrows, marks, spans, breaks or all, not "${kind}"`);
+  const cleared = (kind) => clearText.includes(kind) || clearText.includes('all');
+  // A break: N (slot N, through each row) or N:rows (through each row).
+  const cut = (text) => {
+    const [slotText, how, ...rest] = text.split(':').map((part) => part.trim());
+    const slotNumber = Number(slotText);
+    if (!Number.isInteger(slotNumber) || slotNumber < 1 || rest.length || (how !== undefined && how !== 'rows')) throw new Error(`--break takes slots as N (through all rows) or N:rows (through each row), not "${text}"`);
+    return { at: slotNumber - 1, ...(how ? { rows: true } : {}) };
+  };
+  const need = [];
+  const notes = {};
+  // An arrow's or a span's text follows `=`; with text, items part at `;`.
+  const withText = (flag) => (text) => {
+    const at = text.indexOf('=');
+    return { ...ends(at < 0 ? text : text.slice(0, at), flag), text: at < 0 ? '' : text.slice(at + 1).trim() };
+  };
+  for (const [kind, flag, separator, parse] of [
+    ['arrows', 'arrow', /=|;/.test(String(flags.arrow?.[0] ?? '')) ? ';' : ',', withText('arrow')],
+    ['marks', 'mark', ',', (text) => edge(text, 'mark')],
+    ['spans', 'span', ';', withText('span')],
+    ['breaks', 'break', ',', cut],
+  ]) {
+    const added = flags[flag] ? String(flags[flag][0]).split(separator).map((item) => item.trim()).filter(Boolean).map(parse) : [];
+    need.push(...added.map((item) => ({ kind: flag, item })));
+    if (added.length || cleared(kind)) notes[kind] = [...(cleared(kind) ? [] : current?.[kind] || []), ...added];
+  }
+  // --height ROW=N,...: rows' heights in cells; --hold / --linear ROW,...: analog rows' shape.
+  const heights = {};
+  for (const item of flags.height ? String(flags.height[0]).split(',').filter(Boolean) : []) {
+    const at = item.lastIndexOf('=');
+    if (at <= 0) throw new Error(`--height takes ROW=N (cells), not "${item}"`);
+    heights[item.slice(0, at)] = item.slice(at + 1);
+  }
+  const hold = Object.fromEntries([...list('hold').map((name) => [name, true]), ...list('linear').map((name) => [name, false])]);
+  // --color ROW=red,...: a row's color, a palette token (ink: none).
+  const colors = {};
+  for (const item of list('color')) {
+    const at = item.lastIndexOf('=');
+    if (at <= 0) throw new Error(`--color takes ROW=COLOR (a palette color, or ink), not "${item}"`);
+    colors[item.slice(0, at)] = item.slice(at + 1).trim();
+  }
+  // --bus ROW=aabc,...: a bus row's slots; --word ROW:a=TEXT;...: what a value stands for.
+  for (const item of list('bus')) {
+    const at = item.lastIndexOf('=');
+    if (at <= 0) throw new Error(`--bus takes ROW=VALUES (a letter or digit per slot), not "${item}"`);
+    bits[item.slice(0, at)] = { bus: item.slice(at + 1) };
+  }
+  const words = {};
+  for (const item of flags.word ? String(flags.word[0]).split(';').map((text) => text.trim()).filter(Boolean) : []) {
+    const equals = item.indexOf('=');
+    const colon = item.lastIndexOf(':', equals);
+    if (equals <= 0 || colon <= 0 || equals - colon !== 2) throw new Error(`--word takes ROW:VALUE=TEXT, with ; between two words, not "${item}"`);
+    const row = item.slice(0, colon);
+    words[row] = { ...(words[row] || {}), [item[colon + 1]]: item.slice(equals + 1).trim() };
+  }
+  // --lead on|off: the waves' lead-in and lead-out (their repeat past both ends).
+  const leadText = flags.lead ? String(flags.lead[0]).trim() : null;
+  if (leadText !== null && !['on', 'off'].includes(leadText)) throw new Error(`--lead takes on or off, not "${leadText}"`);
+  const lead = leadText === null ? null : leadText === 'on';
+  const rows = addTimingDiagram(circuit, { bits, fromBeats: !!flags.beats, slot, gaps, lead, shifts, order, place: !!flags.place, add: signalsAdded, remove: signalsRemoved, ...notes, need, heights, colors, hold, words });
+  if (!rows.length) return result('removed the timing diagram: it had no rows left', [], true);
+  const wave = (row) => (row.bus ? row.bus : row.values ? `${row.values.map((v) => v ?? '_').join(',')}${row.hold ? ' (held)' : ''}` : row.from === 'complement' ? '(inverted)' : row.bits || '(low)');
+  const moved = (row) => [row.shift.fall ? ` fall ${row.shift.fall > 0 ? '+' : ''}${row.shift.fall}` : '', row.shift.rise ? ` rise ${row.shift.rise > 0 ? '+' : ''}${row.shift.rise}` : ''].join('');
+  const drawn = existingTimingDiagram(circuit);
+  const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  const extras = [[drawn.arrows.length, 'arrow'], [drawn.marks.length, 'mark'], [drawn.spans.length, 'span'], [drawn.breaks.length, 'break']].filter(([n]) => n).map(([n, word]) => count(n, word));
+  const waiting = drawn.missing.length ? `; ${count(drawn.missing.length, 'annotation')} wait${drawn.missing.length === 1 ? 's' : ''} for an edge that has gone` : '';
+  const names = renamed.map(({ from, to }) => `${plainNameText(from)} is now ${plainNameText(to)}; `).join('');
+  return result(`${names}drew a timing diagram: ${rows.map((row) => `${plainNameText(row.phase)} ${wave(row)}${moved(row)}`).join(', ')}${extras.length ? `; ${extras.join(', ')}` : ''}${waiting}`, rows, true);
 }
 
 /** `table X Y ROWS`: a table of one's own at X Y (its top-left corner),
@@ -28006,125 +28144,25 @@ function dispatch(circuit, cmd, pos, flags, io) {
     throw new Error(`unknown sketch command "${sub}". Use sketch list or sketch clear.`);
   }
   if (cmd === 'timing') {
-    const bits = {};
-    for (const arg of pos) {
-      const at = arg.lastIndexOf('=');
-      if (at <= 0) throw new Error(`usage: timing [PHASE=WAVE ...] [--slot N] [--beats] [--gaps auto|none|A:B,...]; "${arg}" is not PHASE=WAVE`);
-      bits[arg.slice(0, at)] = arg.slice(at + 1);
-    }
-    const slot = flags.slot ? Number(flags.slot[0]) : null;
-    if (flags.slot && !(slot >= 1)) throw new Error('--slot is a width in cells, at least 1');
-    // --gaps auto | none | φ1:φ2,φ2:φ3 (the pairs kept from overlapping).
-    const gapText = flags['no-gaps'] ? 'none' : flags.gaps ? String(flags.gaps[0]).trim() : null;
-    const gaps = gapText === null ? null : gapText === 'auto' || gapText === 'none' ? gapText
-      : gapText.split(',').filter(Boolean).map((pair) => {
-        const names = pair.split(':');
-        if (names.length !== 2 || !names[0] || !names[1]) throw new Error(`--gaps takes auto, none, or pairs such as φ1:φ2,φ2:φ3, not "${pair}"`);
-        return names;
-      });
-    // --fall PHASE=N,... / --rise PHASE=N,...: edges moved N cells (negative earlier).
-    const shifts = {};
-    for (const edge of ['fall', 'rise']) {
-      if (!flags[edge]) continue;
-      for (const item of String(flags[edge][0]).split(',').filter(Boolean)) {
-        const at = item.lastIndexOf('=');
-        const cells = Number(item.slice(at + 1));
-        if (at <= 0 || !Number.isInteger(cells)) throw new Error(`--${edge} takes PHASE=N (whole cells, negative earlier), not "${item}"`);
-        const name = item.slice(0, at);
-        shifts[name] = { ...(shifts[name] || {}), [edge]: cells };
+    // --rename OLD=NEW: first, so that the other flags can use the new name.
+    // If a different flag fails, the old name comes back.
+    const renamed = [];
+    for (const item of flags.rename ? String(flags.rename[0]).split(',').map((text) => text.trim()).filter(Boolean) : []) {
+      const at = item.indexOf('=');
+      if (at <= 0) throw new Error(`--rename takes OLD=NEW, not "${item}"`);
+      try {
+        renamed.push(renameTimingSignal(circuit, item.slice(0, at).trim(), item.slice(at + 1).trim()));
+      } catch (err) {
+        for (const { from, to } of renamed.reverse()) renameTimingSignal(circuit, to, from);
+        throw err;
       }
     }
-    // --add NAME,... / --rm NAME,...: the diagram's own signals (rows not
-    // tied to switches).
-    const list = (flag) => (flags[flag] ? String(flags[flag][0]).split(',').map((name) => name.trim()).filter(Boolean) : []);
-    const signalsAdded = list('add');
-    const signalsRemoved = list('rm');
-    const current = existingTimingDiagram(circuit);
-    for (const [name, shift] of Object.entries(shifts)) {
-      // An edge not named keeps its shift.
-      const key = timingPhaseNamed(timingPhases(circuit, { add: signalsAdded }), name)?.key;
-      const kept = key ? current?.shifts.get(key) : null;
-      shifts[name] = { fall: shift.fall ?? kept?.fall ?? 0, rise: shift.rise ?? kept?.rise ?? 0 };
+    try {
+      return timingCommand(circuit, pos, flags, renamed);
+    } catch (err) {
+      for (const { from, to } of renamed.reverse()) renameTimingSignal(circuit, to, from);
+      throw err;
     }
-    const order = flags.order ? String(flags.order[0]).split(',').map((name) => name.trim()).filter(Boolean) : null;
-    // Arrows, marks and spans on the edges: ROW:N is the row's edge at the
-    // start of slot N.
-    const phases = timingPhases(circuit, { add: signalsAdded });
-    const edge = (text, flag) => {
-      const at = text.lastIndexOf(':');
-      const slotNumber = Number(text.slice(at + 1));
-      if (at <= 0 || !Number.isInteger(slotNumber) || slotNumber < 1) throw new Error(`--${flag} takes edges as ROW:N (the row's edge at the start of slot N), not "${text}"`);
-      const phase = timingPhaseNamed(phases, text.slice(0, at).trim());
-      if (!phase) throw new Error(`no row "${text.slice(0, at).trim()}"; rows: ${phases.map((p, i) => `${i + 1} ${plainTexText(p.source)}`).join(', ')}`);
-      return { row: phase.key, at: slotNumber - 1 };
-    };
-    const ends = (text, flag) => {
-      const parts = text.split('>');
-      if (parts.length !== 2) throw new Error(`--${flag} runs from one edge to another, as CLK:2>Q:2, not "${text}"`);
-      return { from: edge(parts[0].trim(), flag), to: edge(parts[1].trim(), flag) };
-    };
-    const clearText = flags.clear ? String(flags.clear[0]).split(',').map((kind) => kind.trim()).filter(Boolean) : [];
-    for (const kind of clearText) if (!['arrows', 'marks', 'spans', 'breaks', 'all'].includes(kind)) throw new Error(`--clear takes arrows, marks, spans, breaks or all, not "${kind}"`);
-    const cleared = (kind) => clearText.includes(kind) || clearText.includes('all');
-    // A break: N (slot N, through each row) or N:rows (through each row).
-    const cut = (text) => {
-      const [slotText, how, ...rest] = text.split(':').map((part) => part.trim());
-      const slotNumber = Number(slotText);
-      if (!Number.isInteger(slotNumber) || slotNumber < 1 || rest.length || (how !== undefined && how !== 'rows')) throw new Error(`--break takes slots as N (through all rows) or N:rows (through each row), not "${text}"`);
-      return { at: slotNumber - 1, ...(how ? { rows: true } : {}) };
-    };
-    const need = [];
-    const notes = {};
-    // An arrow's or a span's text follows `=`; with text, items part at `;`.
-    const withText = (flag) => (text) => {
-      const at = text.indexOf('=');
-      return { ...ends(at < 0 ? text : text.slice(0, at), flag), text: at < 0 ? '' : text.slice(at + 1).trim() };
-    };
-    for (const [kind, flag, separator, parse] of [
-      ['arrows', 'arrow', /=|;/.test(String(flags.arrow?.[0] ?? '')) ? ';' : ',', withText('arrow')],
-      ['marks', 'mark', ',', (text) => edge(text, 'mark')],
-      ['spans', 'span', ';', withText('span')],
-      ['breaks', 'break', ',', cut],
-    ]) {
-      const added = flags[flag] ? String(flags[flag][0]).split(separator).map((item) => item.trim()).filter(Boolean).map(parse) : [];
-      need.push(...added.map((item) => ({ kind: flag, item })));
-      if (added.length || cleared(kind)) notes[kind] = [...(cleared(kind) ? [] : current?.[kind] || []), ...added];
-    }
-    // --height ROW=N,...: rows' heights in cells; --hold / --linear ROW,...: analog rows' shape.
-    const heights = {};
-    for (const item of flags.height ? String(flags.height[0]).split(',').filter(Boolean) : []) {
-      const at = item.lastIndexOf('=');
-      if (at <= 0) throw new Error(`--height takes ROW=N (cells), not "${item}"`);
-      heights[item.slice(0, at)] = item.slice(at + 1);
-    }
-    const hold = Object.fromEntries([...list('hold').map((name) => [name, true]), ...list('linear').map((name) => [name, false])]);
-    // --bus ROW=aabc,...: a bus row's slots; --word ROW:a=TEXT;...: what a value stands for.
-    for (const item of list('bus')) {
-      const at = item.lastIndexOf('=');
-      if (at <= 0) throw new Error(`--bus takes ROW=VALUES (a letter or digit per slot), not "${item}"`);
-      bits[item.slice(0, at)] = { bus: item.slice(at + 1) };
-    }
-    const words = {};
-    for (const item of flags.word ? String(flags.word[0]).split(';').map((text) => text.trim()).filter(Boolean) : []) {
-      const equals = item.indexOf('=');
-      const colon = item.lastIndexOf(':', equals);
-      if (equals <= 0 || colon <= 0 || equals - colon !== 2) throw new Error(`--word takes ROW:VALUE=TEXT, with ; between two words, not "${item}"`);
-      const row = item.slice(0, colon);
-      words[row] = { ...(words[row] || {}), [item[colon + 1]]: item.slice(equals + 1).trim() };
-    }
-    // --lead on|off: the waves' lead-in and lead-out (their repeat past both ends).
-    const leadText = flags.lead ? String(flags.lead[0]).trim() : null;
-    if (leadText !== null && !['on', 'off'].includes(leadText)) throw new Error(`--lead takes on or off, not "${leadText}"`);
-    const lead = leadText === null ? null : leadText === 'on';
-    const rows = addTimingDiagram(circuit, { bits, fromBeats: !!flags.beats, slot, gaps, lead, shifts, order, place: !!flags.place, add: signalsAdded, remove: signalsRemoved, ...notes, need, heights, hold, words });
-    if (!rows.length) return result('removed the timing diagram: it had no rows left', [], true);
-    const wave = (row) => (row.bus ? row.bus : row.values ? `${row.values.map((v) => v ?? '_').join(',')}${row.hold ? ' (held)' : ''}` : row.from === 'complement' ? '(inverted)' : row.bits || '(low)');
-    const moved = (row) => [row.shift.fall ? ` fall ${row.shift.fall > 0 ? '+' : ''}${row.shift.fall}` : '', row.shift.rise ? ` rise ${row.shift.rise > 0 ? '+' : ''}${row.shift.rise}` : ''].join('');
-    const drawn = existingTimingDiagram(circuit);
-    const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
-    const extras = [[drawn.arrows.length, 'arrow'], [drawn.marks.length, 'mark'], [drawn.spans.length, 'span'], [drawn.breaks.length, 'break']].filter(([n]) => n).map(([n, word]) => count(n, word));
-    const waiting = drawn.missing.length ? `; ${count(drawn.missing.length, 'annotation')} wait${drawn.missing.length === 1 ? 's' : ''} for an edge that has gone` : '';
-    return result(`drew a timing diagram: ${rows.map((row) => `${plainTexText(row.phase)} ${wave(row)}${moved(row)}`).join(', ')}${extras.length ? `; ${extras.join(', ')}` : ''}${waiting}`, rows, true);
   }
   if (cmd === 'switch') {
     const [ref, state] = pos;
@@ -35135,7 +35173,7 @@ let SOURCE_WAVEFORMS, WAVEFORM_TYPES; __bind(() => { ({ SOURCE_WAVEFORMS, WAVEFO
 let balancedCrossCoupling, steinerBranches, bodyClearanceSafe, gateBodyCrossingAllowed, segThroughInterior, smartRoute; __bind(() => { ({ balancedCrossCoupling, steinerBranches, bodyClearanceSafe, gateBodyCrossingAllowed, segThroughInterior, smartRoute } = __require("src/core/router.js")); });
 let collapseCollinear; __bind(() => { ({ collapseCollinear } = __require("src/core/wireedit.js")); });
 let busGroupName, busGroupsWithin, busWidth, isBusName, netNameParts, netNameSpelling, netNamesConnect; __bind(() => { ({ busGroupName, busGroupsWithin, busWidth, isBusName, netNameParts, netNameSpelling, netNamesConnect } = __require("src/core/bus.js")); });
-let DEFAULT_INK, LABEL_FONT_SIZES, TABLE_RULE_ROOM_EM, labelFontSize, strokeWidth; __bind(() => { ({ DEFAULT_INK, LABEL_FONT_SIZES, TABLE_RULE_ROOM_EM, labelFontSize, strokeWidth } = __require("src/core/style.js")); });
+let DEFAULT_INK, LABEL_FONT_SIZES, TABLE_RULE_ROOM_EM, colorToken, labelFontSize, strokeWidth; __bind(() => { ({ DEFAULT_INK, LABEL_FONT_SIZES, TABLE_RULE_ROOM_EM, colorToken, labelFontSize, strokeWidth } = __require("src/core/style.js")); });
 let cloneLiteralPath, clonePath, crossNetOverlaps, hasPositiveBranchOverlap, joinBranchEnds, junctionPoints, normalizePath, pathLength, pointOnPath, reduceBranches, samePolylineSet, splitBranchAt, splitByComponent, validateWiring, wireSegments; __bind(() => { ({ cloneLiteralPath, clonePath, crossNetOverlaps, hasPositiveBranchOverlap, joinBranchEnds, junctionPoints, normalizePath, pathLength, pointOnPath, reduceBranches, samePolylineSet, splitBranchAt, splitByComponent, validateWiring, wireSegments } = __require("src/core/wiring.js")); });
 let bentPolyline, curvedArrowGeometry, defaultArrowhead, normalizeArrowhead, polylineArrowheadStyles, polylineArrowheadValue, timingBreakGeometry; __bind(() => { ({ bentPolyline, curvedArrowGeometry, defaultArrowhead, normalizeArrowhead, polylineArrowheadStyles, polylineArrowheadValue, timingBreakGeometry } = __require("src/core/line-style.js")); });
 let SWITCH_TYPES, beatsFromJSON, beatsToJSON, renameBeatHighlightKey, renameBeatObject, carryBeatSwitchKey, isTexSource, switchGroupKey, switchKeyFor, switchState, switchesOf, complementSwitches, invertBeatSwitchKey; __bind(() => { ({ SWITCH_TYPES, beatsFromJSON, beatsToJSON, renameBeatHighlightKey, renameBeatObject, carryBeatSwitchKey, isTexSource, switchGroupKey, switchKeyFor, switchState, switchesOf, complementSwitches, invertBeatSwitchKey } = __require("src/core/beats.js")); });
@@ -35541,6 +35579,9 @@ function labelRunLines(text, opts = {}) {
 
 /** Tight height (world units) of a rendered label line (cap height). */
 const LABEL_CAP_H = Math.round(LABEL_FONT_SIZE * 0.7);
+
+/** The distance from one baseline to the next in a label of more than one line. */
+const LABEL_LINE_ADVANCE = Math.round(LABEL_FONT_SIZE * 1.25);
 
 /** Gap between left/right aligned text and its box edge: half a grid cell. */
 const LABEL_ALIGN_INSET = GRID / 2;
@@ -36203,7 +36244,7 @@ function normalizePictures(value) {
  */
 function normalizeTimingSpec(spec) {
   if (!spec || typeof spec !== 'object' || !Array.isArray(spec.rows)) return null;
-  const { phase, bits, values, hold, height, analog, shift, signal, part, item, ...settings } = normalizeTiming({ ...spec, phase: '-' });
+  const { phase, bits, values, hold, height, analog, shift, signal, color, part, item, ...settings } = normalizeTiming({ ...spec, phase: '-' });
   const rows = spec.rows.slice(0, 64).flatMap((row) => {
     const timing = normalizeTiming(row);
     if (!timing || typeof row.source !== 'string' || !row.source.trim()) return [];
@@ -36297,6 +36338,8 @@ function normalizeTiming(timing) {
     ...(timing.lead === false ? { lead: false } : {}),
     ...(shift && (shift.fall || shift.rise) ? { shift } : {}),
     ...(timing.signal === true ? { signal: true } : {}),
+    // A row's color: a palette token, the name and the wave drawn in it.
+    ...(colorToken(timing.color) ? { color: colorToken(timing.color) } : {}),
     ...(arrows.length ? { arrows } : {}),
     ...(marks.length ? { marks } : {}),
     ...(spans.length ? { spans } : {}),
@@ -37041,7 +37084,7 @@ class LabelInstance {
         + (rows.length - 1) * 0.3 * labelFontSize(this.style?.width);
       return source.split(/\r?\n/).reduce((height, line) => height + lineHeight(line), 0);
     }
-    return Math.max(1, this.text.split('\n').length) * LABEL_CAP_H;
+    return LABEL_CAP_H + (Math.max(1, this.text.split('\n').length) - 1) * LABEL_LINE_ADVANCE;
   }
 
   /** Even number of grid cells >= 2 needed to hold the text horizontally. */
@@ -37291,7 +37334,7 @@ class LabelInstance {
     // Capitals and superscripts above the baseline; descenders and the
     // shifted subscripts below it.
     const top = y - 0.75 * size;
-    const bottom = y + (lines - 1) * LABEL_FONT_SIZE + 0.3 * size;
+    const bottom = y + (lines - 1) * LABEL_LINE_ADVANCE + 0.3 * size;
     const left = anchor === 'start' ? x : anchor === 'end' ? x - w : x - w / 2;
     return { x: left, y: top, w, h: bottom - top };
   }
@@ -37316,7 +37359,7 @@ class LabelInstance {
     // Baseline sits below the box center so the cap height is vertically
     // centered on the label box, including side-attached net labels.
     const lineCount = Math.max(1, this.text.split('\n').length);
-    const y = centerY - ((lineCount - 1) * LABEL_FONT_SIZE) / 2 + LABEL_CAP_H / 2;
+    const y = centerY - ((lineCount - 1) * LABEL_LINE_ADVANCE) / 2 + LABEL_CAP_H / 2;
     return { x, y, anchor };
   }
 
@@ -43289,6 +43332,7 @@ __exports.stripMathDelimiters = stripMathDelimiters;
 __exports.REFERENCE_MARKER_TYPES = REFERENCE_MARKER_TYPES;
 __exports.NET_HIGHLIGHT_COLORS = NET_HIGHLIGHT_COLORS;
 __exports.LABEL_FONT_SIZE = LABEL_FONT_SIZE;
+__exports.LABEL_LINE_ADVANCE = LABEL_LINE_ADVANCE;
 __exports.LABEL_ALIGN_INSET = LABEL_ALIGN_INSET;
 __exports.MATH_LABEL_PAD = MATH_LABEL_PAD;
 __exports.SHAPE_KINDS = SHAPE_KINDS;
@@ -47430,7 +47474,7 @@ let ceilGrid, floorGrid, GRID; __bind(() => { ({ ceilGrid, floorGrid, GRID } = _
 let autoRoute; __bind(() => { ({ autoRoute } = __require("src/core/router.js")); });
 let DEFAULT_INK, GRID_INK, MATH_FONT_FAMILY, MONO_FONT_FAMILY, TABLE_RULE_ROOM_EM, TEXT_FONT_FAMILY, UI_FONT_FAMILY, escapeSvg, fontAttrs, labelFontSize, resolveColor, roleWidth, strokeAttrs, strokeWidth, styleAttrs, themeInkSvg; __bind(() => { ({ DEFAULT_INK, GRID_INK, MATH_FONT_FAMILY, MONO_FONT_FAMILY, TABLE_RULE_ROOM_EM, TEXT_FONT_FAMILY, UI_FONT_FAMILY, escapeSvg, fontAttrs, labelFontSize, resolveColor, roleWidth, strokeAttrs, strokeWidth, styleAttrs, themeInkSvg } = __require("src/core/style.js")); });
 let GREEK_LOWER, GREEK_UPPER, TEX_SPACE_WIDTHS, TEX_SYMBOLS, plainTexText, plotTextMarkup, texToLabelMarkup; __bind(() => { ({ GREEK_LOWER, GREEK_UPPER, TEX_SPACE_WIDTHS, TEX_SYMBOLS, plainTexText, plotTextMarkup, texToLabelMarkup } = __require("src/core/tex-markup.js")); });
-let INTERFACE_PIN_TYPES, LABEL_ALIGN_INSET, LABEL_FONT_SIZE, MATH_LABEL_PAD, PLOT_LEGEND_ROLE, PLOT_LEGEND_SAMPLE_ROOM, LabelInstance, hasInlineMath, inlineMathTex, isReferenceMarker, isShapeKind, parseLabelRuns, plotLegendCurves, referenceMarkerInfo, stripMathDelimiters; __bind(() => { ({ INTERFACE_PIN_TYPES, LABEL_ALIGN_INSET, LABEL_FONT_SIZE, MATH_LABEL_PAD, PLOT_LEGEND_ROLE, PLOT_LEGEND_SAMPLE_ROOM, LabelInstance, hasInlineMath, inlineMathTex, isReferenceMarker, isShapeKind, parseLabelRuns, plotLegendCurves, referenceMarkerInfo, stripMathDelimiters } = __require("src/core/model.js")); });
+let INTERFACE_PIN_TYPES, LABEL_ALIGN_INSET, LABEL_FONT_SIZE, LABEL_LINE_ADVANCE, MATH_LABEL_PAD, PLOT_LEGEND_ROLE, PLOT_LEGEND_SAMPLE_ROOM, LabelInstance, hasInlineMath, inlineMathTex, isReferenceMarker, isShapeKind, parseLabelRuns, plotLegendCurves, referenceMarkerInfo, stripMathDelimiters; __bind(() => { ({ INTERFACE_PIN_TYPES, LABEL_ALIGN_INSET, LABEL_FONT_SIZE, LABEL_LINE_ADVANCE, MATH_LABEL_PAD, PLOT_LEGEND_ROLE, PLOT_LEGEND_SAMPLE_ROOM, LabelInstance, hasInlineMath, inlineMathTex, isReferenceMarker, isShapeKind, parseLabelRuns, plotLegendCurves, referenceMarkerInfo, stripMathDelimiters } = __require("src/core/model.js")); });
 let TIMING_ARROWHEAD, arrowheadEnds, bentArrowheads, curvedArrowGeometry, defaultArrowhead, polylineArrowheads; __bind(() => { ({ TIMING_ARROWHEAD, arrowheadEnds, bentArrowheads, curvedArrowGeometry, defaultArrowhead, polylineArrowheads } = __require("src/core/line-style.js")); });
 let hiddenSupplyBarLabels, supplyBars; __bind(() => { ({ hiddenSupplyBarLabels, supplyBars } = __require("src/core/supply-bars.js")); });
 let VALUE_TYPES, replacedNameLabels; __bind(() => { ({ VALUE_TYPES, replacedNameLabels } = __require("src/core/part-value.js")); });
@@ -47691,7 +47735,7 @@ function labelTextEl(x, y, runs, anchor, kind, color = DEFAULT_INK, width = 'nor
     ? renderRuns(lineRuns[0])
     : lineRuns.map((line, lineIndex) => {
       if (!line.length) return '';
-      const dy = (lineIndex - drawn) * LABEL_FONT_SIZE;
+      const dy = (lineIndex - drawn) * LABEL_LINE_ADVANCE;
       drawn = lineIndex;
       return `<tspan x="${fmt(x)}" dy="${dy}">${renderRuns(line)}</tspan>`;
     }).join('');
@@ -55542,6 +55586,7 @@ function estimateTexWidth(tex) {
 __modules["src/core/tex-markup.js"] = function (__require, __exports) {
 __exports.stripMathDelimiters = stripMathDelimiters;
 __exports.texToLabelMarkup = texToLabelMarkup;
+__exports.plainNameText = plainNameText;
 __exports.plainTexText = plainTexText;
 __exports.plotTextMarkup = plotTextMarkup;
 __exports.textWithMathTex = textWithMathTex;
@@ -55636,6 +55681,15 @@ function texToLabelMarkup(source) {
     .replace(/\\([A-Za-z]+) ?/g, (_, name) => symbol(name))
     .replace(/\\([{}$%&#_])/g, '$1')
     .replace(/([_^])([^{])/g, '$1{$2}');
+}
+
+/** A name as plain text, for menus and messages: TeX in `$...$` as
+ * plainTexText reads it, and label markup without the braces of its scripts.
+ * In label markup a bare `_` is a character, and it stays: V_{BN} reads VBN,
+ * CLK_EN reads CLK_EN. */
+function plainNameText(source) {
+  const text = String(source ?? '');
+  return /^\s*\$[\s\S]*\$\s*$/.test(text) ? plainTexText(text) : text.replace(/[_^]\{([^{}]*)\}/g, '$1');
 }
 
 /** Short TeX or label markup as readable plain text, for menus and
@@ -55952,13 +56006,16 @@ __exports.timingRowSources = timingRowSources;
 __exports.removeTimingDiagram = removeTimingDiagram;
 __exports.annotateTimingDiagram = annotateTimingDiagram;
 __exports.setTimingDiagram = setTimingDiagram;
+__exports.renameTimingSignal = renameTimingSignal;
 __exports.timingMissing = timingMissing;
 __exports.addTimingDiagram = addTimingDiagram;
 let GRID, ceilGrid, floorGrid, snap; __bind(() => { ({ GRID, ceilGrid, floorGrid, snap } = __require("src/core/grid.js")); });
 let complementKey, isComplementPhase, isTexSource, phaseKey, samePhase, switchPhases, switchStateAt, switchesOf; __bind(() => { ({ complementKey, isComplementPhase, isTexSource, phaseKey, samePhase, switchPhases, switchStateAt, switchesOf } = __require("src/core/beats.js")); });
 let plainTexText; __bind(() => { ({ plainTexText } = __require("src/core/render.js")); });
+let plainNameText; __bind(() => { ({ plainNameText } = __require("src/core/tex-markup.js")); });
 let LabelInstance, normalizeTimingSpec; __bind(() => { ({ LabelInstance, normalizeTimingSpec } = __require("src/core/model.js")); });
 let coreBounds; __bind(() => { ({ coreBounds } = __require("src/core/figures.js")); });
+let COLOR_PALETTE, colorToken; __bind(() => { ({ COLOR_PALETTE, colorToken } = __require("src/core/style.js")); });
 /**
  * Timing diagram: one clock waveform per switch phase, and signal rows of
  * the diagram's own (`timing.signal`). It is drawn under the drawing as
@@ -55976,6 +56033,8 @@ let coreBounds; __bind(() => { ({ coreBounds } = __require("src/core/figures.js"
  * again replaces it in place. A design from before keeps only the drawn
  * diagram, read as its own until it is set.
  */
+
+
 
 
 
@@ -56521,7 +56580,9 @@ function existingTimingDiagram(circuit, { drawing = false } = {}) {
   const heights = new Map();
   const buses = new Map();
   const words = new Map();
+  const colors = new Map();
   for (const row of spec.rows) {
+    if (row.color) colors.set(row.phase, row.color);
     if (row.bus) { buses.set(row.phase, row.bus); words.set(row.phase, row.words || {}); }
     if (typeof row.bits === 'string') bits.set(row.phase, row.bits);
     if (row.shift) shifts.set(row.phase, normalizeEdgeShift(row.shift));
@@ -56531,7 +56592,7 @@ function existingTimingDiagram(circuit, { drawing = false } = {}) {
   }
   return {
     ids: drawn?.ids || [], drawn: !!drawn, x: drawn?.x, y: drawn?.y, missing: drawn?.missing || [],
-    bits, shifts, values, holds, heights, buses, words,
+    bits, shifts, values, holds, heights, buses, words, colors,
     order: spec.rows.map((row) => row.phase),
     signals: spec.rows.filter((row) => row.signal).map((row) => ({ key: row.phase, source: row.source })),
     slot: spec.slot, gaps: spec.gaps === false ? 'none' : spec.gaps ?? 'auto', lead: spec.lead !== false,
@@ -56556,8 +56617,10 @@ function drawnTimingDiagram(circuit) {
   const heights = new Map();
   const buses = new Map();
   const words = new Map();
+  const colors = new Map();
   for (const label of parts) {
     if (label.timing.part || label.kind !== 'label') continue;
+    if (label.timing.color) colors.set(label.timing.phase, label.timing.color);
     if (label.timing.bus) { buses.set(label.timing.phase, label.timing.bus); words.set(label.timing.phase, label.timing.words || {}); }
     if (typeof label.timing.bits === 'string') bits.set(label.timing.phase, label.timing.bits);
     if (label.timing.shift) shifts.set(label.timing.phase, normalizeEdgeShift(label.timing.shift));
@@ -56585,7 +56648,7 @@ function drawnTimingDiagram(circuit) {
   const drawn = new Set(parts.filter((label) => label.timing.part).map((label) => `${owner[label.timing.part] || label.timing.part}:${label.timing.item}`));
   const missing = Object.entries({ arrow: arrows, mark: marks, span: spans, break: breaks })
     .flatMap(([kind, list]) => list.flatMap((_, index) => (drawn.has(`${kind}:${index}`) ? [] : [{ kind, index }])));
-  return { ids: parts.map((label) => label.id), drawn: true, bits, shifts, values, holds, heights, buses, words, order, signals, x, y, slot: first.timing.slot, gaps: first.timing.gaps === false ? 'none' : first.timing.gaps ?? 'auto', lead: first.timing.lead !== false, arrows, marks, spans, breaks, missing };
+  return { ids: parts.map((label) => label.id), drawn: true, bits, shifts, values, holds, heights, buses, words, colors, order, signals, x, y, slot: first.timing.slot, gaps: first.timing.gaps === false ? 'none' : first.timing.gaps ?? 'auto', lead: first.timing.lead !== false, arrows, marks, spans, breaks, missing };
 }
 
 /** `phases` in `order` (phase keys) where it names them; the rest after, in
@@ -56613,7 +56676,7 @@ function timingPairs(rows, setting = 'auto') {
 }
 
 /** Each row's wave as the diagram can draw it now (see the header):
- *  [{ key, source, bits, values, hold, bus, words, height, from, complementOf, signal }]
+ *  [{ key, source, bits, values, hold, bus, words, height, color, from, complementOf, signal }]
  *  (an analog row's `values` or a bus row's `bus`, its `bits` all low, one
  *  per value, so it counts its slots as the others do), `from` one of
  *  'typed', 'diagram', 'complement' (drawn as row `complementOf` inverted),
@@ -56627,7 +56690,8 @@ function timingRowSources(circuit, { fromBeats = false, typed = new Map(), order
   const bus = (wave, words) => ({ bits: '0'.repeat(wave.length), bus: wave, words: words ?? {} });
   return phases.map(({ key, source, signal }) => {
     const height = drawnBefore?.heights.get(key);
-    const own = { ...(signal ? { signal: true } : {}), ...(height ? { height } : {}) };
+    const color = drawnBefore?.colors?.get(key);
+    const own = { ...(signal ? { signal: true } : {}), ...(height ? { height } : {}), ...(color ? { color } : {}) };
     if (typed.has(key)) {
       const wave = typed.get(key);
       if (wave.bus) return { key, source, ...bus(wave.bus, wave.words ?? drawnBefore?.words.get(key)), from: 'typed', ...own };
@@ -56639,7 +56703,7 @@ function timingRowSources(circuit, { fromBeats = false, typed = new Map(), order
     const base = isComplementPhase(key) ? phases.findIndex((other) => samePhase(other.key, complementKey(key))) : -1;
     if (base >= 0) return { key, source, bits: '', from: 'complement', complementOf: base, ...own };
     const beats = signal ? '' : beatTimingBits(circuit, key);
-    return beats ? { key, source, bits: beats, from: 'beats' } : { key, source, bits: '', from: 'low', ...own };
+    return beats ? { key, source, bits: beats, from: 'beats', ...own } : { key, source, bits: '', from: 'low', ...own };
   });
 }
 
@@ -56828,6 +56892,41 @@ function setTimingDiagram(circuit, options = {}) {
   return timingDiagram(circuit, options, false);
 }
 
+/**
+ * Give one of the diagram's own signals a new name. Its wave, its settings,
+ * and the arrows, marks, spans and non-overlap pairs on it go with it. A
+ * switch phase takes its name from its switches, so it cannot get a new
+ * name here. A drawn diagram is drawn again where it is. Returns { from, to }:
+ * the old and the new spelling.
+ */
+function renameTimingSignal(circuit, from, to) {
+  const phases = timingPhases(circuit);
+  const phase = timingPhaseNamed(phases, from);
+  if (!phase) throw new Error(`the diagram has no row "${from}"`);
+  if (!phase.signal) throw new Error(`${plainNameText(phase.source)} is a switch phase. Its name comes from its switches. Change the phase of the switches.`);
+  const source = String(to ?? '').trim();
+  if (!source) throw new Error('a signal needs a name');
+  const key = phaseKey(source);
+  const taken = phases.find((other) => other !== phase && samePhase(other.key, key));
+  if (taken) throw new Error(`the diagram has ${plainNameText(taken.source)} already`);
+  // A design from before keeps only the drawn diagram: set it first.
+  if (!circuit.timing) setTimingDiagram(circuit);
+  const spec = circuit.timing;
+  const ours = (row) => samePhase(row, phase.key);
+  const edge = (ref) => (ours(ref.row) ? { ...ref, row: key } : ref);
+  const ends = (item) => ({ ...item, from: edge(item.from), to: edge(item.to) });
+  circuit.timing = normalizeTimingSpec({
+    ...spec,
+    rows: spec.rows.map((row) => (ours(row.phase) ? { ...row, source, phase: key } : row)),
+    ...(Array.isArray(spec.gaps) ? { gaps: spec.gaps.map((pair) => pair.map((row) => (ours(row) ? key : row))) } : {}),
+    ...(spec.arrows ? { arrows: spec.arrows.map(ends) } : {}),
+    ...(spec.spans ? { spans: spec.spans.map(ends) } : {}),
+    ...(spec.marks ? { marks: spec.marks.map(edge) } : {}),
+  });
+  if (drawnTimingDiagram(circuit)) annotateTimingDiagram(circuit);
+  return { from: phase.source, to: source };
+}
+
 /** The design's arrows, marks, spans and breaks that wait for an edge that
  *  has gone ([{ kind, index }]), whether it is drawn or not. */
 function timingMissing(circuit) {
@@ -56853,27 +56952,28 @@ function addTimingDiagram(circuit, options = {}) {
 }
 
 /** A row's own part of its name label's `timing`, as the design keeps it. */
-function rowTiming({ key, bits, values, hold, bus, words, height, from, signal }, shift) {
+function rowTiming({ key, bits, values, hold, bus, words, height, color, from, signal }, shift) {
   return {
     phase: key,
     ...(bus ? { bus, words } : values ? { values, ...(hold ? { hold: true } : {}) } : from === 'complement' || from === 'low' ? {} : { bits }),
     ...(height ? { height } : {}),
+    ...(color ? { color } : {}),
     ...(shift.fall || shift.rise ? { shift } : {}),
     ...(signal ? { signal: true } : {}),
   };
 }
 
-function timingDiagram(circuit, { bits: given = {}, fromBeats = false, slot = null, gaps = null, lead = null, shifts: givenShifts = {}, order = null, place = false, add = [], remove = [], arrows = null, marks = null, spans = null, breaks = null, need = [], heights: givenHeights = {}, hold: givenHold = {}, words: givenWords = {} } = {}, draw = true) {
+function timingDiagram(circuit, { bits: given = {}, fromBeats = false, slot = null, gaps = null, lead = null, shifts: givenShifts = {}, order = null, place = false, add = [], remove = [], arrows = null, marks = null, spans = null, breaks = null, need = [], heights: givenHeights = {}, colors: givenColors = {}, hold: givenHold = {}, words: givenWords = {} } = {}, draw = true) {
   const current = timingPhases(circuit);
   for (const name of add) {
     if (!String(name).trim()) throw new Error('a signal needs a name');
     const taken = current.find((phase) => samePhase(phase.key, phaseKey(name)));
-    if (taken) throw new Error(`the diagram has ${plainTexText(taken.source)} already`);
+    if (taken) throw new Error(`the diagram has ${plainNameText(taken.source)} already`);
   }
   for (const name of remove) {
     const phase = timingPhaseNamed(current, name);
     if (!phase) throw new Error(`the diagram has no row "${name}"`);
-    if (!phase.signal) throw new Error(`${plainTexText(phase.source)} is a switch phase: its row comes from its switches`);
+    if (!phase.signal) throw new Error(`${plainNameText(phase.source)} is a switch phase: its row comes from its switches`);
   }
   const phases = timingPhases(circuit, { add, remove: remove.map((name) => timingPhaseNamed(current, name).source) });
   if (!phases.length) {
@@ -56882,15 +56982,15 @@ function timingDiagram(circuit, { bits: given = {}, fromBeats = false, slot = nu
   }
   const named = (name) => {
     const phase = timingPhaseNamed(phases, name);
-    if (!phase) throw new Error(`no row "${name}"; rows: ${phases.map((p, i) => `${i + 1} ${plainTexText(p.source)}`).join(', ')}`);
+    if (!phase) throw new Error(`no row "${name}"; rows: ${phases.map((p, i) => `${i + 1} ${plainNameText(p.source)}`).join(', ')}`);
     return phase;
   };
   const typed = new Map();
   for (const [name, text] of Object.entries(given)) {
     const phase = named(name);
     const wave = parseTimingWave(text);
-    if (wave.values && !phase.signal) throw new Error(`${plainTexText(phase.source)} is a switch phase, and its row is digital (1 and 0). For an analog row, add a signal (timing --add).`);
-    if (wave.bus && !phase.signal) throw new Error(`${plainTexText(phase.source)} is a switch phase, and its row is digital (1 and 0). For a bus row, add a signal (timing --add).`);
+    if (wave.values && !phase.signal) throw new Error(`${plainNameText(phase.source)} is a switch phase, and its row is digital (1 and 0). For an analog row, add a signal (timing --add).`);
+    if (wave.bus && !phase.signal) throw new Error(`${plainNameText(phase.source)} is a switch phase, and its row is digital (1 and 0). For a bus row, add a signal (timing --add).`);
     typed.set(phase.key, wave);
   }
   // A bus row's words. They are added to those it has (an empty one is taken away).
@@ -56899,14 +56999,14 @@ function timingDiagram(circuit, { bits: given = {}, fromBeats = false, slot = nu
     const known = existingTimingDiagram(circuit);
     const wave = typed.get(phase.key);
     const bus = wave?.bus ?? known?.buses.get(phase.key);
-    if (!bus) throw new Error(`${plainTexText(phase.source)} is not a bus row: only a bus row has words (timing --bus)`);
+    if (!bus) throw new Error(`${plainNameText(phase.source)} is not a bus row: only a bus row has words (timing --bus)`);
     typed.set(phase.key, { bus, words: { ...(wave?.words ?? known?.words.get(phase.key)), ...entries } });
   }
   // Holding analog values through their slots, or joining them straight.
   for (const [name, on] of Object.entries(givenHold)) {
     const phase = named(name);
     const current = typed.get(phase.key) || (existingTimingDiagram(circuit)?.values.has(phase.key) ? { values: existingTimingDiagram(circuit).values.get(phase.key) } : null);
-    if (!current?.values) throw new Error(`${plainTexText(phase.source)} is not analog: only an analog row holds its values`);
+    if (!current?.values) throw new Error(`${plainNameText(phase.source)} is not analog: only an analog row holds its values`);
     typed.set(phase.key, { ...current, hold: !!on });
   }
   const rows = timingRowSources(circuit, { fromBeats, typed, phases, order: order ? order.map((name) => named(name).key) : null });
@@ -56915,6 +57015,14 @@ function timingDiagram(circuit, { bits: given = {}, fromBeats = false, slot = nu
     const n = Number(cells);
     if (!Number.isInteger(n) || n < 2 || n % 2 || n > MAX_ROW_CELLS) throw new Error(`a row is 2, 4, 6 ... ${MAX_ROW_CELLS} cells tall, not ${cells}`);
     for (const row of rows) if (samePhase(row.key, key)) { if (n === 2) delete row.height; else row.height = n; }
+  }
+  // A row's color: a palette token, or none (empty) for the ink.
+  for (const [name, value] of Object.entries(givenColors)) {
+    const key = named(name).key;
+    const text = String(value ?? '').trim();
+    const token = text && text !== 'ink' ? colorToken(text) : null;
+    if (text && text !== 'ink' && !token) throw new Error(`"${text}" is not a palette color: use one of ${Object.keys(COLOR_PALETTE).join(', ')}, or ink`);
+    for (const row of rows) if (samePhase(row.key, key)) { if (token) row.color = token; else delete row.color; }
   }
   const before = existingTimingDiagram(circuit);
   const ownShift = new Map();
@@ -56961,7 +57069,7 @@ function timingDiagram(circuit, { bits: given = {}, fromBeats = false, slot = nu
   // has gone waits for it.
   const describe = (ref) => {
     const row = rows.find((candidate) => samePhase(candidate.key, ref.row));
-    return `${row ? plainTexText(row.source) : ref.row} at the start of slot ${ref.at + 1}`;
+    return `${row ? plainNameText(row.source) : ref.row} at the start of slot ${ref.at + 1}`;
   };
   for (const { kind, item } of need) {
     const list = notes[`${kind}s`];
@@ -56999,10 +57107,13 @@ function timingDiagram(circuit, { bits: given = {}, fromBeats = false, slot = nu
   for (const id of drawnBefore?.ids || []) circuit.removeLabel(id);
   // The circuit, not what was put under it: the diagram is centered on it.
   const drawn = coreBounds(circuit) || { x: 0, y: 0, w: 0, h: 0 };
+  // A row in a color draws its name and its wave in it.
+  const tint = (row) => (row.color ? { style: { color: row.color } } : {});
   const labels = rows.map((row, index) => circuit.addLabel({
     text: row.source,
     math: isTexSource(row.source),
     align: 'right',
+    ...tint(row),
     // Placed below, after the diagram's spot is known.
     x: 0,
     y: geometry.tops[index],
@@ -57017,7 +57128,7 @@ function timingDiagram(circuit, { bits: given = {}, fromBeats = false, slot = nu
   const widthOf = (text) => new LabelInstance(circuit, { text, math: isTexSource(text), align: 'center', x: 0, y: 0 }).textWidth();
   const busText = rows.map((row, r) => (bars[r] ? busRowText(bars[r].runs, row.words, widthOf) : null));
   const legends = rows.flatMap((row, r) => (busText[r]?.legend ? [{ row: r, label: circuit.addLabel({
-    text: busText[r].legend, math: isTexSource(busText[r].legend), align: 'left', x: 0, y: 0,
+    text: busText[r].legend, math: isTexSource(busText[r].legend), align: 'left', x: 0, y: 0, ...tint(row),
     timing: { phase: row.key, part: 'legend', item: 0, ...settings },
   }) }] : []));
   const legendRoom = legends.length ? GRID + Math.max(...legends.map(({ label }) => label.bbox().w)) : 0;
@@ -57042,7 +57153,7 @@ function timingDiagram(circuit, { bits: given = {}, fromBeats = false, slot = nu
       // A bar in a box of its own, as an analog curve: its X's and texts need not be on the grid.
       line = circuit.addAnnotation('box', {
         x: waveX, y: rowTop, end: { x: waveX + bars[row].width, y: rowTop + geometry.heights[row] },
-        style: { lineStyle: 'solid' },
+        style: { lineStyle: 'solid', ...tint(rows[row]).style },
         timing: { phase: key, busWave: { changes: bars[row].edges.map((edge) => edge.x), texts: busText[row].texts }, ...settings },
       }).id;
     } else if (analog[row]) {
@@ -57051,12 +57162,12 @@ function timingDiagram(circuit, { bits: given = {}, fromBeats = false, slot = nu
       const thresholds = layout.thresholds.filter((mark) => mark.row === row).map(({ x, v }) => [x, v]);
       line = circuit.addAnnotation('box', {
         x: waveX, y: rowTop, end: { x: waveX + box.width, y: rowTop + geometry.heights[row] },
-        style: { lineStyle: 'solid' },
+        style: { lineStyle: 'solid', ...tint(rows[row]).style },
         timing: { phase: key, analog: { trace: box.trace.map(({ x, v }) => [x, v]), ...(bipolar(values) ? { bipolar: true } : {}), ...(thresholds.length ? { thresholds } : {}) }, ...settings },
       }).id;
     } else {
       const points = timingRowGeometry(levels[row], columns, waveX, rowTop, drawnShift[row], geometry.heights[row]);
-      line = circuit.addAnnotation('line', { points, timing: { phase: key, ...settings } }).id;
+      line = circuit.addAnnotation('line', { points, ...tint(rows[row]), timing: { phase: key, ...settings } }).id;
     }
     return { phase: key, bits, ...(bus ? { bus } : {}), ...(values ? { values, ...(hold ? { hold: true } : {}) } : {}), from, shift: own(key), label: label.id, line, lines: [line], ...(signal ? { signal: true } : {}) };
   });
@@ -70121,9 +70232,9 @@ __exports.presenterFrameAt = presenterFrameAt;
 __exports.onPresenterKey = onPresenterKey;
 __exports.installBeatsUi = installBeatsUi;
 let element, setText; __bind(() => { ({ element, setText } = __require("src/web/dom.js")); });
-let DEFAULT_SLOT_CELLS, MAX_EDGE_SHIFT, MAX_ROW_CELLS, annotateTimingDiagram, parseTimingValue, timingStates, beatTimingBits, defaultTimingPairs, drawnTimingDiagram, existingTimingDiagram, removeTimingDiagram, setTimingDiagram, timingBeatBands, timingMissing, timingPhases, timingRowSources; __bind(() => { ({ DEFAULT_SLOT_CELLS, MAX_EDGE_SHIFT, MAX_ROW_CELLS, annotateTimingDiagram, parseTimingValue, timingStates, beatTimingBits, defaultTimingPairs, drawnTimingDiagram, existingTimingDiagram, removeTimingDiagram, setTimingDiagram, timingBeatBands, timingMissing, timingPhases, timingRowSources } = __require("src/core/timing-diagram.js")); });
+let DEFAULT_SLOT_CELLS, MAX_EDGE_SHIFT, MAX_ROW_CELLS, annotateTimingDiagram, parseTimingValue, timingStates, beatTimingBits, defaultTimingPairs, drawnTimingDiagram, existingTimingDiagram, removeTimingDiagram, renameTimingSignal, setTimingDiagram, timingBeatBands, timingMissing, timingPhases, timingRowSources; __bind(() => { ({ DEFAULT_SLOT_CELLS, MAX_EDGE_SHIFT, MAX_ROW_CELLS, annotateTimingDiagram, parseTimingValue, timingStates, beatTimingBits, defaultTimingPairs, drawnTimingDiagram, existingTimingDiagram, removeTimingDiagram, renameTimingSignal, setTimingDiagram, timingBeatBands, timingMissing, timingPhases, timingRowSources } = __require("src/core/timing-diagram.js")); });
 let addBeat, beatTargetId, beatTitle, frameAt, introduceAt, setFrameFrom, mergeBeats, moveBeat, removeBeat, renameBeat, resolveBeat, setPresenceAt, setPresenceFrom, setSwitchFrom, switchGroupKey, switchPhase, switchState, switchStateAt, phaseBeats, samePhase, complementKey, phaseKey, switchPhases; __bind(() => { ({ addBeat, beatTargetId, beatTitle, frameAt, introduceAt, setFrameFrom, mergeBeats, moveBeat, removeBeat, renameBeat, resolveBeat, setPresenceAt, setPresenceFrom, setSwitchFrom, switchGroupKey, switchPhase, switchState, switchStateAt, phaseBeats, samePhase, complementKey, phaseKey, switchPhases } = __require("src/core/beats.js")); });
-let plainTexText, svgString, texToLabelMarkup; __bind(() => { ({ plainTexText, svgString, texToLabelMarkup } = __require("src/core/render.js")); });
+let svgString, texToLabelMarkup; __bind(() => { ({ svgString, texToLabelMarkup } = __require("src/core/render.js")); });
 let DRAWING_EXPORT_OPTIONS, hasDrawableSelection, selectionSubset; __bind(() => { ({ DRAWING_EXPORT_OPTIONS, hasDrawableSelection, selectionSubset } = __require("src/core/selection-drawing.js")); });
 let GRID; __bind(() => { ({ GRID } = __require("src/core/grid.js")); });
 let copySelectionSource; __bind(() => { ({ copySelectionSource } = __require("src/web/copy-paste.js")); });
@@ -70142,12 +70253,18 @@ let reducedMotion; __bind(() => { ({ reducedMotion } = __require("src/web/motion
 let easeInOut; __bind(() => { ({ easeInOut } = __require("src/web/easing.js")); });
 let SKETCH_OPACITY, SKETCH_WIDTH, strokePath; __bind(() => { ({ SKETCH_OPACITY, SKETCH_WIDTH, strokePath } = __require("src/core/sketch.js")); });
 let liveSketchPoints, sketchColor, sketchDown, sketchMove, sketchUp, undoSketch; __bind(() => { ({ liveSketchPoints, sketchColor, sketchDown, sketchMove, sketchUp, undoSketch } = __require("src/web/sketch-ui.js")); });
-let resolveColor; __bind(() => { ({ resolveColor } = __require("src/core/style.js")); });
+let COLOR_PALETTE, colorToken, resolveColor; __bind(() => { ({ COLOR_PALETTE, colorToken, resolveColor } = __require("src/core/style.js")); });
+let plainNameText; __bind(() => { ({ plainNameText } = __require("src/core/tex-markup.js")); });
+let openPalette; __bind(() => { ({ openPalette } = __require("src/web/color-palette.js")); });
+let helpKeyNodes, platformKeys; __bind(() => { ({ helpKeyNodes, platformKeys } = __require("src/web/key-text.js")); });
 /**
  * Beats in the editor: the beat strip, stepping and editing beats, hiding
  * or dimming the selection from a beat on, switch flips, and the full-screen
  * presenter. The beat model is core/beats.js.
  */
+
+
+
 
 
 
@@ -70488,8 +70605,8 @@ function selectedSwitchGroups({ onBeat = false } = {}) {
   return groups.filter((c, i) => !switchPhase(c) || !groups.slice(0, i).some((other) => switchPhase(other) && samePhase(switchGroupKey(other), complementKey(switchGroupKey(c)))));
 }
 
-// Plain text for messages: φ_{1} reads φ1, $\phi_1$ reads ϕ1.
-const plainMarkup = plainTexText;
+// Plain text for messages: φ_{1} reads φ1, $\phi_1$ reads ϕ1, CLK_EN stays.
+const plainMarkup = plainNameText;
 const beatLabel = (index) => plainMarkup(beatTitle(editor.circuit, index));
 const switchGroupName = (c) => (switchPhase(c) ? `${plainMarkup(switchPhase(c))} switches` : c.refdes);
 
@@ -70716,6 +70833,29 @@ async function addPhaseBeats() {
  * (core/timing-diagram.js). Annotate diagram draws it on the drawing, as a
  * plot is annotated; after drawn, each change redraws it in place. */
 let timingEditor = null;
+// The editor's keys, as its Keyboard section shows them: [keys, what they do].
+const TIMING_KEYS = [
+  ['Arrow keys', 'Move the cursor.'],
+  ['1 / 0', 'Set the slot high or low, and move to the next slot.'],
+  ['Space', 'Change the slot between high and low.'],
+  ['+', 'Repeat the slot at the cursor in all rows. The state stays one slot longer.'],
+  ['*', 'Repeat the full sequence.'],
+  ['Shift+Delete', 'Remove the slot.'],
+  ['Delete', 'Clear the cell. An analog value becomes unset, and a slot becomes low.'],
+  ['Ctrl/Cmd+Z', 'Undo the last change.'],
+  ['a–z / 0–9', 'In a bus row, set the value of the slot.'],
+  ['. / -', 'In a signal row, start an analog value, for example .35 or -.5. The next key completes it.'],
+  ['F2', 'Edit the value of the slot. An empty value is unset. The line goes straight across unset slots.'],
+  ['[ / ]', 'Move the falling edges of the cursor row one cell earlier or later.'],
+  ['{ / }', 'Move the rising edges of the cursor row one cell earlier or later.'],
+  ['Alt+↑ / Alt+↓', 'Move the row up or down.'],
+  ['a', 'Start an arrow at the edge on the left side of the slot. Press a again at a different edge to complete it.'],
+  ['s', 'Start a span in the same way.'],
+  ['m', 'Mark the edge, or remove the mark.'],
+  ['Esc', 'Cancel the arrow or the span.'],
+  ['b', 'Break the slot through all rows. Press b again to break each row. Press b a third time to remove the break.'],
+  ['Double-click a name', 'Give a signal a new name.'],
+];
 // Slots a first signal starts with, in a diagram with no rows yet.
 const EMPTY_SIGNAL_SLOTS = 4;
 
@@ -70791,6 +70931,8 @@ function openTimingDialog() {
       bus: !!row.bus,
       words: { ...(row.words || {}) },
       height: row.height || 2,
+      // A palette token, or '' for the ink.
+      color: row.color || '',
       // An analog slot left unset is ''.
       wave: row.bus ? [...row.bus] : row.values ? row.values.map((value) => (value === null ? '' : String(value))) : row.from === 'complement' ? [] : [...row.bits].map((level) => (level === '1' ? '1' : '0')),
       shift: drawn?.shifts.get(row.key) || { fall: 0, rise: 0 },
@@ -70873,12 +71015,13 @@ function openTimingDialog() {
       heights[row.key] = row.height || 2;
     }
     const shifts = Object.fromEntries(rows.map((row) => [row.key, row.shift]));
+    const colors = Object.fromEntries(rows.map((row) => [row.key, row.color || '']));
     const order = rows.map((row) => row.key);
     // Signals added or removed here after the design's rows were read.
     const known = timingPhases(editor.circuit);
     const add = rows.filter((row) => row.signal && !known.some((phase) => samePhase(phase.key, row.key))).map((row) => row.source);
     const remove = known.filter((phase) => phase.signal && !rows.some((row) => samePhase(row.key, phase.key))).map((phase) => phase.source);
-    return { bits, hold, heights, slot: state.slot, gaps: rowPairs(state.gaps), lead: state.lead, shifts, order, fromBeats: true, add, remove, ...state.notes };
+    return { bits, hold, heights, colors, slot: state.slot, gaps: rowPairs(state.gaps), lead: state.lead, shifts, order, fromBeats: true, add, remove, ...state.notes };
   };
   const redraw = () => {
     const start = snapshot();
@@ -70994,6 +71137,17 @@ function openTimingDialog() {
     rows.forEach((row, r) => {
       const name = nameText(element('span', { class: 'timing-grid-name' }), row.source);
       if (row.follows) name.title = `${plainMarkup(baseOf(row).source)} inverted`;
+      else if (row.signal) name.title = 'Rename (double-click)';
+      name.addEventListener('dblclick', () => editName(r, name));
+      const ink = COLOR_PALETTE[row.color] || '';
+      const swatch = element('button', {
+        type: 'button', class: `swatch timing-grid-swatch${ink ? '' : ' swatch-ink'}`, title: 'Color', 'aria-label': `${plainMarkup(row.source)}: color`, 'aria-haspopup': 'true', 'aria-expanded': 'false',
+        ...(ink ? { style: `--swatch:${ink}` } : {}),
+      });
+      swatch.addEventListener('click', () => openPalette(swatch, ink, (value) => {
+        row.color = colorToken(value) || '';
+        change();
+      }, { ink: true }));
       const cells = element('span', { class: `timing-grid-row${row.follows ? ' follows' : ''}` });
       for (let slot = 0; slot < n; slot += 1) {
         const level = shown(row, slot);
@@ -71042,7 +71196,7 @@ function openTimingDialog() {
           ? `Falls ${Math.abs(row.shift.fall)} cell${Math.abs(row.shift.fall) === 1 ? '' : 's'} ${row.shift.fall < 0 ? 'early' : 'late'}, rises ${Math.abs(row.shift.rise)} ${row.shift.rise < 0 ? 'early' : 'late'} ([ ] and { } move them)`
           : 'Edges on the slot boundaries ([ ] move the falls, { } the rises)',
       });
-      grid.append(element('div', { class: 'timing-grid-line' }, [name, cells, shift]));
+      grid.append(element('div', { class: 'timing-grid-line' }, [element('span', { class: 'timing-grid-label' }, [swatch, name]), cells, shift]));
     });
     const count = element('div', { class: 'timing-grid-foot', text: !rows.length ? 'no rows yet: add a signal below'
       : state.cursor.slot < n ? `slot ${state.cursor.slot + 1} of ${n}${state.notes.breaks.some((item) => item.at === state.cursor.slot) ? ', broken' : ''}` : `after slot ${n}: type to add one` });
@@ -71060,6 +71214,58 @@ function openTimingDialog() {
     shorterButton.disabled = !cursorRow || (cursorRow.height || 2) <= 2;
     for (const button of edgeButtons) button.disabled = !cursorRow || !!cursorRow.analog || !!cursorRow.bus;
     renderWords();
+  };
+
+  // A double-click on a signal's name edits it in place. Enter or a click
+  // elsewhere sets the new name, and Esc keeps the old one. A switch
+  // phase takes its name from its switches.
+  function editName(r, name) {
+    const row = rows[r];
+    if (!row) return;
+    if (!row.signal) {
+      status.textContent = `${plainMarkup(row.source)} is a switch phase. Its name comes from its switches. Change the phase of the switches.`;
+      return;
+    }
+    const input = element('input', { type: 'text', class: 'timing-grid-name-input', value: row.source, spellcheck: 'false', 'aria-label': 'Signal name', size: String(Math.max(4, row.source.length + 1)) });
+    let done = false;
+    const finish = (keep) => {
+      if (done) return;
+      done = true;
+      if (keep || !renameRow(r, input.value)) renderGrid();
+      grid.focus();
+    };
+    input.addEventListener('keydown', (event) => {
+      event.stopPropagation();
+      if (event.key === 'Enter') { event.preventDefault(); finish(false); }
+      if (event.key === 'Escape') { event.preventDefault(); finish(true); }
+    });
+    input.addEventListener('blur', () => finish(false));
+    name.replaceWith(input);
+    input.focus();
+    input.select();
+  }
+  // A new name for a signal row (renameTimingSignal): its wave, its color,
+  // and the arrows, marks and spans on it go with it. One undo step.
+  // Returns whether the editor read the design again.
+  const renameRow = (r, text) => {
+    const row = rows[r];
+    const source = text.trim();
+    if (!row || source === row.source) return false;
+    const start = snapshot();
+    try {
+      renameTimingSignal(editor.circuit, row.source, source);
+    } catch (err) {
+      status.textContent = err.message;
+      return false;
+    }
+    status.textContent = '';
+    if (snapshot() === start) return false;
+    recordHistoryEntry(start, true, 'none');
+    markModelChanged();
+    state.session = null;
+    reread();
+    render();
+    return true;
   };
 
   // Each bus row's values, a field per letter for what it stands for. The
@@ -71602,24 +71808,10 @@ function openTimingDialog() {
       grid,
       element('details', { class: 'timing-keys' }, [
         element('summary', { text: 'Keyboard' }),
-        element('ul', { class: 'timing-key-list' }, [
-          element('li', { text: 'Arrow keys move the cursor.' }),
-          element('li', { text: '1 and 0 set a slot high or low, and move to the next slot. Space changes the slot.' }),
-          element('li', { text: '+ repeats the slot at the cursor in all rows. A state stays one slot longer.' }),
-          element('li', { text: 'Shift+Delete removes the slot. * repeats the full sequence.' }),
-          element('li', { text: 'Delete clears the cell. An analog value becomes unset, and a slot becomes low.' }),
-          element('li', { text: 'Ctrl+Z undoes the last change.' }),
-          element('li', { text: 'In a bus row, a letter or a digit sets the value of the slot.' }),
-          element('li', { text: 'In a signal row, . or - starts an analog value, for example .35 or -.5. The next key completes it.' }),
-          element('li', { text: 'F2 edits the value of the slot. An empty value is unset. The line goes straight across unset slots.' }),
-          element('li', { text: '[ and ] move the falling edges of the cursor row one cell earlier or later. { and } move its rising edges.' }),
-          element('li', { text: 'Alt+↑ and Alt+↓ move the row.' }),
-          element('li', { text: 'The edge at the cursor is the edge on the left side of its slot.' }),
-          element('li', { text: 'Press a at an edge to start an arrow. Press a again at a different edge to complete the arrow.' }),
-          element('li', { text: 'Press s in the same way to draw a span. Press m to mark the edge or to remove the mark.' }),
-          element('li', { text: 'Esc cancels the arrow or the span.' }),
-          element('li', { text: 'Press b to break the slot at the cursor through all rows. Press b again to break it in each row. Press b a third time to remove the break.' }),
-        ]),
+        element('div', { class: 'timing-key-list' }, TIMING_KEYS.map(([keys, text]) => element('div', { class: 'help-row' }, [
+          helpKeyNodes(platformKeys(keys)),
+          element('span', { class: 'help-description', text }),
+        ]))),
       ]),
       section('Slots', [
         segmented('Slots', [
@@ -71688,6 +71880,10 @@ function openTimingDialog() {
   /** The drawing changed, not by this editor: read it again. */
   const follow = () => {
     if (state.seen?.circuit === editor.circuit && state.seen.revision === editor.modelRevision) return;
+    reread();
+  };
+  /** Read the design's timing again, and show it. */
+  function reread() {
     try {
       readDesign();
     } catch (err) {
@@ -71700,7 +71896,7 @@ function openTimingDialog() {
     renderPairs();
     renderNotes();
     syncAnnotate();
-  };
+  }
   timingEditor = { dialog, grid, close, follow, window: floatingWindow(dialog, { key: 'timing', onClose: close, help: 'timing' }) };
   timingEditor.window.place();
   syncTimingToggle();
@@ -73612,6 +73808,66 @@ function writeDrawingToClipboard(svg, {
   // Keep a preparation error observed in that case as well.
   png.catch(() => {});
   return clipboard.write([new ClipboardItem({ 'image/png': png })]);
+}
+
+};
+
+__modules["src/web/color-palette.js"] = function (__require, __exports) {
+__exports.openPalette = openPalette;
+let el; __bind(() => { ({ element: el } = __require("src/web/dom.js")); });
+let COLOR_PALETTE; __bind(() => { ({ COLOR_PALETTE } = __require("src/core/style.js")); });
+/**
+ * The palette's swatches in a popover over a color button: the plot
+ * windows' trace colors and the timing diagram's row colors.
+ */
+
+
+
+
+const capitalized = (name) => name[0].toUpperCase() + name.slice(1);
+
+/** Swatches a row in the palette over a trace's color. */
+const PALETTE_COLUMNS = 6;
+
+/**
+ * The palette's swatches (the style panel's) over `button`, the current
+ * `color` right on top of it: a popover above the dialog that a click
+ * outside or Escape closes. `pick(value)` hears the one chosen.
+ */
+function openPalette(button, color, pick, { ink = false } = {}) {
+  // With `ink`, the first swatch is the ink: no color of its own ('').
+  const entries = [...(ink ? [['ink', '']] : []), ...Object.entries(COLOR_PALETTE)];
+  const palette = el('div', { class: 'swatches data-plot-swatches', popover: 'auto', role: 'radiogroup', 'aria-label': 'Color' }, entries.map(([name, value]) => el('button', {
+    type: 'button', class: `swatch${value ? '' : ' swatch-ink'}`, role: 'radio', 'data-value': name, 'aria-label': capitalized(name), title: capitalized(name),
+    'aria-checked': String(value.toLowerCase() === String(color || '').toLowerCase()), ...(value ? { style: `--swatch:${value}` } : {}),
+    onclick: () => { palette.hidePopover(); pick(value); },
+  })));
+  palette.style.setProperty('--palette-columns', String(PALETTE_COLUMNS));
+  // Escape closes the palette, not the dialog or window under it.
+  const dialog = button.closest('dialog, .floating-window');
+  const keepDialog = (ev) => { ev.preventDefault(); palette.hidePopover(); };
+  palette.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') keepDialog(ev); });
+  dialog.addEventListener('cancel', keepDialog);
+  palette.addEventListener('toggle', (ev) => {
+    if (ev.newState !== 'closed') return;
+    dialog.removeEventListener('cancel', keepDialog);
+    palette.remove();
+    button.setAttribute('aria-expanded', 'false');
+    button.focus({ preventScroll: true });
+  });
+  dialog.append(palette);
+  palette.showPopover();
+  button.setAttribute('aria-expanded', 'true');
+  // The current swatch over the button, the whole palette kept on screen.
+  const current = palette.querySelector('[aria-checked="true"]') || palette.querySelector('.swatch');
+  const at = button.getBoundingClientRect();
+  const own = current.getBoundingClientRect();
+  const box = palette.getBoundingClientRect();
+  const left = Math.max(8, Math.min(window.innerWidth - box.width - 8, at.left + at.width / 2 - (own.left - box.left) - own.width / 2));
+  const top = Math.max(8, Math.min(window.innerHeight - box.height - 8, at.top + at.height / 2 - (own.top - box.top) - own.height / 2));
+  palette.style.left = `${left}px`;
+  palette.style.top = `${top}px`;
+  current.focus({ preventScroll: true });
 }
 
 };
@@ -76995,7 +77251,6 @@ let el; __bind(() => { ({ element: el } = __require("src/web/dom.js")); });
 let MAX_DATA_TRACES, SUGGESTED_POINTS, columnX, readTable, suggestedEvery, tableTraces; __bind(() => { ({ MAX_DATA_TRACES, SUGGESTED_POINTS, columnX, readTable, suggestedEvery, tableTraces } = __require("src/core/csv-data.js")); });
 let DATA_TRACE_COLORS, appendPlotTraces, expressionPlot, expressionTrace, fileUnits, inPlotUnits, movePlotTrace, placeDataPlot, plotTraceList, removePlotTrace, replaceDataPlotTraces, setDataPlotAxis, setPlotCursors, setPlotLayout, setPlotTrace, setDataPlotView, takesFileTraces, leastEveryFor; __bind(() => { ({ DATA_TRACE_COLORS, appendPlotTraces, expressionPlot, expressionTrace, fileUnits, inPlotUnits, movePlotTrace, placeDataPlot, plotTraceList, removePlotTrace, replaceDataPlotTraces, setDataPlotAxis, setPlotCursors, setPlotLayout, setPlotTrace, setDataPlotView, takesFileTraces, leastEveryFor } = __require("src/core/data-plot.js")); });
 let MAX_PLOT_EXTRA, MAX_PLOT_POINTS, normalizePlot; __bind(() => { ({ MAX_PLOT_EXTRA, MAX_PLOT_POINTS, normalizePlot } = __require("src/core/model.js")); });
-let COLOR_PALETTE; __bind(() => { ({ COLOR_PALETTE } = __require("src/core/style.js")); });
 let ownTraceCount, paneSpecs, plotSpec; __bind(() => { ({ ownTraceCount, paneSpecs, plotSpec } = __require("src/core/plot-spec.js")); });
 let MAX_CURSOR_LABEL, MAX_PLOT_CURSORS, cursorCurves, cursorNumber, cursorReadings, cursorValue; __bind(() => { ({ MAX_CURSOR_LABEL, MAX_PLOT_CURSORS, cursorCurves, cursorNumber, cursorReadings, cursorValue } = __require("src/core/plot-cursors.js")); });
 let plainTex; __bind(() => { ({ plainTex } = __require("src/core/bode-figure.js")); });
@@ -77006,6 +77261,7 @@ let compactLayout, paneBeside, paneLayout, paneOfTrace, placeTrace, remapCursorP
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
 let logLine; __bind(() => { ({ logLine } = __require("src/web/status-bar-ui.js")); });
 let canvasEl; __bind(() => { ({ canvasEl } = __require("src/web/elements.js")); });
+let openPalette; __bind(() => { ({ openPalette } = __require("src/web/color-palette.js")); });
 let clientToWorld; __bind(() => { ({ clientToWorld } = __require("src/web/canvas-view.js")); });
 let labelsCorner; __bind(() => { ({ labelsCorner } = __require("src/core/label-column.js")); });
 let afterRender, alignLegendColumn, commit, onDocumentShown, render, setLabelSelection, setSelection; __bind(() => { ({ afterRender, alignLegendColumn, commit, onDocumentShown, render, setLabelSelection, setSelection } = __require("src/web/main.js")); });
@@ -77105,51 +77361,6 @@ const DRAWS = [['line', 'Line'], ['stairs', 'Stairs'], ['stems', 'Stems']];
 /** The markers' kinds: their button text and key. */
 const MARKERS = [['point', 'Point', 'm'], ['vertical', 'Vertical', 'v'], ['horizontal', 'Horizontal', 'h']];
 const MARKER_NAMES = { point: 'Point', vertical: 'Vertical', horizontal: 'Horizontal' };
-const capitalized = (name) => name[0].toUpperCase() + name.slice(1);
-
-/** Swatches a row in the palette over a trace's color. */
-const PALETTE_COLUMNS = 6;
-
-/**
- * The palette's swatches (the style panel's) over `button`, the current
- * `color` right on top of it: a popover above the dialog that a click
- * outside or Escape closes. `pick(value)` hears the one chosen.
- */
-function openPalette(button, color, pick) {
-  const entries = Object.entries(COLOR_PALETTE);
-  const palette = el('div', { class: 'swatches data-plot-swatches', popover: 'auto', role: 'radiogroup', 'aria-label': 'Color' }, entries.map(([name, value]) => el('button', {
-    type: 'button', class: 'swatch', role: 'radio', 'data-value': name, 'aria-label': capitalized(name), title: capitalized(name),
-    'aria-checked': String(value.toLowerCase() === String(color).toLowerCase()), style: `--swatch:${value}`,
-    onclick: () => { palette.hidePopover(); pick(value); },
-  })));
-  palette.style.setProperty('--palette-columns', String(PALETTE_COLUMNS));
-  // Escape closes the palette, not the dialog or window under it.
-  const dialog = button.closest('dialog, .floating-window');
-  const keepDialog = (ev) => { ev.preventDefault(); palette.hidePopover(); };
-  palette.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') keepDialog(ev); });
-  dialog.addEventListener('cancel', keepDialog);
-  palette.addEventListener('toggle', (ev) => {
-    if (ev.newState !== 'closed') return;
-    dialog.removeEventListener('cancel', keepDialog);
-    palette.remove();
-    button.setAttribute('aria-expanded', 'false');
-    button.focus({ preventScroll: true });
-  });
-  dialog.append(palette);
-  palette.showPopover();
-  button.setAttribute('aria-expanded', 'true');
-  // The current swatch over the button, the whole palette kept on screen.
-  const current = palette.querySelector('[aria-checked="true"]') || palette.querySelector('.swatch');
-  const at = button.getBoundingClientRect();
-  const own = current.getBoundingClientRect();
-  const box = palette.getBoundingClientRect();
-  const left = Math.max(8, Math.min(window.innerWidth - box.width - 8, at.left + at.width / 2 - (own.left - box.left) - own.width / 2));
-  const top = Math.max(8, Math.min(window.innerHeight - box.height - 8, at.top + at.height / 2 - (own.top - box.top) - own.height / 2));
-  palette.style.left = `${left}px`;
-  palette.style.top = `${top}px`;
-  current.focus({ preventScroll: true });
-}
-
 /** A labeled select: `choices` [value, text]. */
 function select(label, id, choices, value, onchange) {
   return el('label', { class: 'data-plot-field', for: id }, [
@@ -84510,9 +84721,11 @@ const GUIDES = Object.freeze([
       'Click a slot to make it high or low. To add a slot, click **+** next to **Slots**.',
       'To keep a gap between two phases, tick that pair under **Non-overlap**.',
       'To add a row that is not a switch phase, type its name in **Signals**. Then click the add button next to the field.',
+      'To give a signal a new name, double-click its name. A switch phase gets its name from its switches.',
+      'To draw a row in a color, click the swatch next to its name. The name and the wave get the color.',
       'Click **Annotate** to draw the diagram below the drawing. After this, each change also changes the diagram on the drawing.',
     ],
-    keywords: 'timing diagram clock waveform wave slot non-overlap phase signal',
+    keywords: 'timing diagram clock waveform wave slot non-overlap phase signal rename color',
     tutorial: 'switched-cap',
     doc: 'beats.md',
   },
@@ -85038,6 +85251,7 @@ let TUTORIALS; __bind(() => { ({ TUTORIALS } = __require("src/web/tutorial.js"))
 let GUIDES, guideDocUrl, guideRuns, searchGuides; __bind(() => { ({ GUIDES, guideDocUrl, guideRuns, searchGuides } = __require("src/web/guides.js")); });
 let GREEK_LOWER, GREEK_UPPER, TEX_SPACES, TEX_STRUCTURES, TEX_SYMBOLS; __bind(() => { ({ GREEK_LOWER, GREEK_UPPER, TEX_SPACES, TEX_STRUCTURES, TEX_SYMBOLS } = __require("src/core/tex-markup.js")); });
 let texToMathML; __bind(() => { ({ texToMathML } = __require("src/core/render.js")); });
+let helpKeyNodes; __bind(() => { ({ helpKeyNodes } = __require("src/web/key-text.js")); });
 /**
  * Learn (?): the one place to learn the editor. Its tabs are the keymap and
  * command reference (searchable, with the guides that match), the guides
@@ -85059,33 +85273,9 @@ let texToMathML; __bind(() => { ({ texToMathML } = __require("src/core/render.js
 
 
 
+
 let helpCommandText = '';
 let shownGuide = GUIDES[0].id;
-
-function helpKeyNodes(keys) {
-  const container = document.createElement('span');
-  container.className = 'help-keys';
-  keys.split(' / ').forEach((alternative, index) => {
-    if (index) container.append(document.createTextNode(' / '));
-    const note = alternative.match(/^(.*?)\s+(\([^)]*\))$/);
-    const combo = note ? note[1] : alternative;
-    // Named gestures and console commands read as text; key combinations get caps.
-    if (/\s/.test(combo) && !/^(Arrow keys)$/.test(combo)) {
-      const code = document.createElement('code');
-      code.textContent = combo;
-      container.append(code);
-    } else {
-      combo.split(/\+(?=.)/).forEach((part, partIndex) => {
-        if (partIndex) container.append(document.createTextNode('+'));
-        const kbd = document.createElement('kbd');
-        kbd.textContent = part;
-        container.append(kbd);
-      });
-    }
-    if (note) container.append(document.createTextNode(` ${note[2]}`));
-  });
-  return container;
-}
 
 function renderHelpSearch() {
   if (!helpDialogContent) return;
@@ -87985,6 +88175,7 @@ __modules["src/web/key-text.js"] = function (__require, __exports) {
 __exports.platformKeys = platformKeys;
 __exports.localizeKeys = localizeKeys;
 __exports.installKeyText = installKeyText;
+__exports.helpKeyNodes = helpKeyNodes;
 /**
  * Key names as this computer writes them. The guides and the keymap write
  * Ctrl/Cmd for both platforms. The key chips and the tooltips show the one
@@ -88029,6 +88220,34 @@ function installKeyText(doc = globalThis.document) {
       for (const node of record.addedNodes) if (node.nodeType === 1) localizeElement(node);
     }
   }).observe(doc.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['title'] });
+}
+
+/** Keys as key caps, as the keymap shows them: `Shift+Delete / [` reads as
+ *  caps joined by + and /. Named gestures and commands (text with spaces)
+ *  read as code. */
+function helpKeyNodes(keys) {
+  const container = document.createElement('span');
+  container.className = 'help-keys';
+  keys.split(' / ').forEach((alternative, index) => {
+    if (index) container.append(document.createTextNode(' / '));
+    const note = alternative.match(/^(.*?)\s+(\([^)]*\))$/);
+    const combo = note ? note[1] : alternative;
+    // Named gestures and console commands read as text; key combinations get caps.
+    if (/\s/.test(combo) && !/^(Arrow keys)$/.test(combo)) {
+      const code = document.createElement('code');
+      code.textContent = combo;
+      container.append(code);
+    } else {
+      combo.split(/\+(?=.)/).forEach((part, partIndex) => {
+        if (partIndex) container.append(document.createTextNode('+'));
+        const kbd = document.createElement('kbd');
+        kbd.textContent = part;
+        container.append(kbd);
+      });
+    }
+    if (note) container.append(document.createTextNode(` ${note[2]}`));
+  });
+  return container;
 }
 
 };

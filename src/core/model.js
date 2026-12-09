@@ -15,7 +15,7 @@ import { SOURCE_WAVEFORMS, WAVEFORM_TYPES } from './components/current.js';
 import { balancedCrossCoupling, steinerBranches, bodyClearanceSafe, gateBodyCrossingAllowed, segThroughInterior, smartRoute } from './router.js';
 import { collapseCollinear } from './wireedit.js';
 import { busGroupName, busGroupsWithin, busWidth, isBusName, netNameParts, netNameSpelling, netNamesConnect } from './bus.js';
-import { DEFAULT_INK, LABEL_FONT_SIZES, TABLE_RULE_ROOM_EM, labelFontSize, strokeWidth } from './style.js';
+import { DEFAULT_INK, LABEL_FONT_SIZES, TABLE_RULE_ROOM_EM, colorToken, labelFontSize, strokeWidth } from './style.js';
 import { cloneLiteralPath, clonePath, crossNetOverlaps, hasPositiveBranchOverlap, joinBranchEnds, junctionPoints, normalizePath, pathLength, pointOnPath, reduceBranches, samePolylineSet, splitBranchAt, splitByComponent, validateWiring, wireSegments } from './wiring.js';
 import { bentPolyline, curvedArrowGeometry, defaultArrowhead, normalizeArrowhead, polylineArrowheadStyles, polylineArrowheadValue, timingBreakGeometry } from './line-style.js';
 import { SWITCH_TYPES, beatsFromJSON, beatsToJSON, renameBeatHighlightKey, renameBeatObject, carryBeatSwitchKey, isTexSource, switchGroupKey, switchKeyFor, switchState, switchesOf, complementSwitches, invertBeatSwitchKey } from './beats.js';
@@ -388,6 +388,9 @@ function labelRunLines(text, opts = {}) {
 
 /** Tight height (world units) of a rendered label line (cap height). */
 const LABEL_CAP_H = Math.round(LABEL_FONT_SIZE * 0.7);
+
+/** The distance from one baseline to the next in a label of more than one line. */
+export const LABEL_LINE_ADVANCE = Math.round(LABEL_FONT_SIZE * 1.25);
 
 /** Gap between left/right aligned text and its box edge: half a grid cell. */
 export const LABEL_ALIGN_INSET = GRID / 2;
@@ -1050,7 +1053,7 @@ export function normalizePictures(value) {
  */
 export function normalizeTimingSpec(spec) {
   if (!spec || typeof spec !== 'object' || !Array.isArray(spec.rows)) return null;
-  const { phase, bits, values, hold, height, analog, shift, signal, part, item, ...settings } = normalizeTiming({ ...spec, phase: '-' });
+  const { phase, bits, values, hold, height, analog, shift, signal, color, part, item, ...settings } = normalizeTiming({ ...spec, phase: '-' });
   const rows = spec.rows.slice(0, 64).flatMap((row) => {
     const timing = normalizeTiming(row);
     if (!timing || typeof row.source !== 'string' || !row.source.trim()) return [];
@@ -1144,6 +1147,8 @@ function normalizeTiming(timing) {
     ...(timing.lead === false ? { lead: false } : {}),
     ...(shift && (shift.fall || shift.rise) ? { shift } : {}),
     ...(timing.signal === true ? { signal: true } : {}),
+    // A row's color: a palette token, the name and the wave drawn in it.
+    ...(colorToken(timing.color) ? { color: colorToken(timing.color) } : {}),
     ...(arrows.length ? { arrows } : {}),
     ...(marks.length ? { marks } : {}),
     ...(spans.length ? { spans } : {}),
@@ -1888,7 +1893,7 @@ export class LabelInstance {
         + (rows.length - 1) * 0.3 * labelFontSize(this.style?.width);
       return source.split(/\r?\n/).reduce((height, line) => height + lineHeight(line), 0);
     }
-    return Math.max(1, this.text.split('\n').length) * LABEL_CAP_H;
+    return LABEL_CAP_H + (Math.max(1, this.text.split('\n').length) - 1) * LABEL_LINE_ADVANCE;
   }
 
   /** Even number of grid cells >= 2 needed to hold the text horizontally. */
@@ -2138,7 +2143,7 @@ export class LabelInstance {
     // Capitals and superscripts above the baseline; descenders and the
     // shifted subscripts below it.
     const top = y - 0.75 * size;
-    const bottom = y + (lines - 1) * LABEL_FONT_SIZE + 0.3 * size;
+    const bottom = y + (lines - 1) * LABEL_LINE_ADVANCE + 0.3 * size;
     const left = anchor === 'start' ? x : anchor === 'end' ? x - w : x - w / 2;
     return { x: left, y: top, w, h: bottom - top };
   }
@@ -2163,7 +2168,7 @@ export class LabelInstance {
     // Baseline sits below the box center so the cap height is vertically
     // centered on the label box, including side-attached net labels.
     const lineCount = Math.max(1, this.text.split('\n').length);
-    const y = centerY - ((lineCount - 1) * LABEL_FONT_SIZE) / 2 + LABEL_CAP_H / 2;
+    const y = centerY - ((lineCount - 1) * LABEL_LINE_ADVANCE) / 2 + LABEL_CAP_H / 2;
     return { x, y, anchor };
   }
 

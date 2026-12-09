@@ -204,6 +204,18 @@ a phase, a barred one following it inverted, but it switches nothing: it
 makes no beats, and is kept apart from another row only when its pair is
 ticked.
 
+A double-click on a signal's name in the editor (or `timing --rename
+OLD=NEW`) renames it (`renameTimingSignal`): its wave, color, and the
+arrows, marks, spans and non-overlap pairs on it follow the new key. A
+switch phase is named by its switches and is refused. A name already in
+the diagram is refused. `--rename` runs before the other flags, and is
+undone if one of them fails.
+
+Each row may have a palette color (`timing.color`, a token): the swatch
+beside its name in the editor, or `timing --color ROW=red` (`ink` clears
+it). The name label, the wave, and a bus legend draw in it; the default is
+the ink.
+
 The command takes the same waves: `timing φ1=10 φ2=01 --slot 2`, a phase
 named by its text, TeX, row number, or `~φ1` for its complement; rows not
 named keep their waves, `--beats` retakes them from the beats,

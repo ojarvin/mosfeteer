@@ -17,7 +17,6 @@ import { element as el } from './dom.js';
 import { MAX_DATA_TRACES, SUGGESTED_POINTS, columnX, readTable, suggestedEvery, tableTraces } from '../core/csv-data.js';
 import { DATA_TRACE_COLORS, appendPlotTraces, expressionPlot, expressionTrace, fileUnits, inPlotUnits, movePlotTrace, placeDataPlot, plotTraceList, removePlotTrace, replaceDataPlotTraces, setDataPlotAxis, setPlotCursors, setPlotLayout, setPlotTrace, setDataPlotView, takesFileTraces, leastEveryFor } from '../core/data-plot.js';
 import { MAX_PLOT_EXTRA, MAX_PLOT_POINTS, normalizePlot } from '../core/model.js';
-import { COLOR_PALETTE } from '../core/style.js';
 import { ownTraceCount, paneSpecs, plotSpec } from '../core/plot-spec.js';
 import { MAX_CURSOR_LABEL, MAX_PLOT_CURSORS, cursorCurves, cursorNumber, cursorReadings, cursorValue } from '../core/plot-cursors.js';
 import { plainTex } from '../core/bode-figure.js';
@@ -28,6 +27,7 @@ import { compactLayout, paneBeside, paneLayout, paneOfTrace, placeTrace, remapCu
 import { editor } from './editor-state.js';
 import { logLine } from './status-bar-ui.js';
 import { canvasEl } from './elements.js';
+import { openPalette } from './color-palette.js';
 import { clientToWorld } from './canvas-view.js';
 import { labelsCorner } from '../core/label-column.js';
 import { afterRender, alignLegendColumn, commit, onDocumentShown, render, setLabelSelection, setSelection } from './main.js';
@@ -91,51 +91,6 @@ const DRAWS = [['line', 'Line'], ['stairs', 'Stairs'], ['stems', 'Stems']];
 /** The markers' kinds: their button text and key. */
 const MARKERS = [['point', 'Point', 'm'], ['vertical', 'Vertical', 'v'], ['horizontal', 'Horizontal', 'h']];
 const MARKER_NAMES = { point: 'Point', vertical: 'Vertical', horizontal: 'Horizontal' };
-const capitalized = (name) => name[0].toUpperCase() + name.slice(1);
-
-/** Swatches a row in the palette over a trace's color. */
-const PALETTE_COLUMNS = 6;
-
-/**
- * The palette's swatches (the style panel's) over `button`, the current
- * `color` right on top of it: a popover above the dialog that a click
- * outside or Escape closes. `pick(value)` hears the one chosen.
- */
-function openPalette(button, color, pick) {
-  const entries = Object.entries(COLOR_PALETTE);
-  const palette = el('div', { class: 'swatches data-plot-swatches', popover: 'auto', role: 'radiogroup', 'aria-label': 'Color' }, entries.map(([name, value]) => el('button', {
-    type: 'button', class: 'swatch', role: 'radio', 'data-value': name, 'aria-label': capitalized(name), title: capitalized(name),
-    'aria-checked': String(value.toLowerCase() === String(color).toLowerCase()), style: `--swatch:${value}`,
-    onclick: () => { palette.hidePopover(); pick(value); },
-  })));
-  palette.style.setProperty('--palette-columns', String(PALETTE_COLUMNS));
-  // Escape closes the palette, not the dialog or window under it.
-  const dialog = button.closest('dialog, .floating-window');
-  const keepDialog = (ev) => { ev.preventDefault(); palette.hidePopover(); };
-  palette.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') keepDialog(ev); });
-  dialog.addEventListener('cancel', keepDialog);
-  palette.addEventListener('toggle', (ev) => {
-    if (ev.newState !== 'closed') return;
-    dialog.removeEventListener('cancel', keepDialog);
-    palette.remove();
-    button.setAttribute('aria-expanded', 'false');
-    button.focus({ preventScroll: true });
-  });
-  dialog.append(palette);
-  palette.showPopover();
-  button.setAttribute('aria-expanded', 'true');
-  // The current swatch over the button, the whole palette kept on screen.
-  const current = palette.querySelector('[aria-checked="true"]') || palette.querySelector('.swatch');
-  const at = button.getBoundingClientRect();
-  const own = current.getBoundingClientRect();
-  const box = palette.getBoundingClientRect();
-  const left = Math.max(8, Math.min(window.innerWidth - box.width - 8, at.left + at.width / 2 - (own.left - box.left) - own.width / 2));
-  const top = Math.max(8, Math.min(window.innerHeight - box.height - 8, at.top + at.height / 2 - (own.top - box.top) - own.height / 2));
-  palette.style.left = `${left}px`;
-  palette.style.top = `${top}px`;
-  current.focus({ preventScroll: true });
-}
-
 /** A labeled select: `choices` [value, text]. */
 function select(label, id, choices, value, onchange) {
   return el('label', { class: 'data-plot-field', for: id }, [

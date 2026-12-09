@@ -43,3 +43,31 @@ export function installKeyText(doc = globalThis.document) {
     }
   }).observe(doc.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['title'] });
 }
+
+/** Keys as key caps, as the keymap shows them: `Shift+Delete / [` reads as
+ *  caps joined by + and /. Named gestures and commands (text with spaces)
+ *  read as code. */
+export function helpKeyNodes(keys) {
+  const container = document.createElement('span');
+  container.className = 'help-keys';
+  keys.split(' / ').forEach((alternative, index) => {
+    if (index) container.append(document.createTextNode(' / '));
+    const note = alternative.match(/^(.*?)\s+(\([^)]*\))$/);
+    const combo = note ? note[1] : alternative;
+    // Named gestures and console commands read as text; key combinations get caps.
+    if (/\s/.test(combo) && !/^(Arrow keys)$/.test(combo)) {
+      const code = document.createElement('code');
+      code.textContent = combo;
+      container.append(code);
+    } else {
+      combo.split(/\+(?=.)/).forEach((part, partIndex) => {
+        if (partIndex) container.append(document.createTextNode('+'));
+        const kbd = document.createElement('kbd');
+        kbd.textContent = part;
+        container.append(kbd);
+      });
+    }
+    if (note) container.append(document.createTextNode(` ${note[2]}`));
+  });
+  return container;
+}

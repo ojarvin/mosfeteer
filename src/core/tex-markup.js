@@ -90,6 +90,15 @@ export function texToLabelMarkup(source) {
     .replace(/([_^])([^{])/g, '$1{$2}');
 }
 
+/** A name as plain text, for menus and messages: TeX in `$...$` as
+ * plainTexText reads it, and label markup without the braces of its scripts.
+ * In label markup a bare `_` is a character, and it stays: V_{BN} reads VBN,
+ * CLK_EN reads CLK_EN. */
+export function plainNameText(source) {
+  const text = String(source ?? '');
+  return /^\s*\$[\s\S]*\$\s*$/.test(text) ? plainTexText(text) : text.replace(/[_^]\{([^{}]*)\}/g, '$1');
+}
+
 /** Short TeX or label markup as readable plain text, for menus and
  * messages: $\phi_{1}$ reads ϕ1, V_{BN} reads VBN. */
 export function plainTexText(source) {
