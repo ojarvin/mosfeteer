@@ -187,12 +187,12 @@ describe('editor chrome', { skip: browserSkip() }, () => {
     assert.equal(await style('#analysis-dialog input[type=text]', 'font-variant-ligatures'), 'none');
   });
 
-  test('every floating window can be resized from each corner', async () => {
+  test('every floating window can be resized from each corner and each edge', async () => {
     await h.key('E');
     await h.until(`!!document.querySelector('.calculator-window:not([hidden])')`);
-    const corners = await h.evaluate(`[...document.querySelectorAll('.floating-window')].filter((w) => !w.hidden).map((w) => w.querySelectorAll(':scope > .floating-window-grip').length)`);
-    assert.ok(corners.length >= 2);
-    assert.ok(corners.every((n) => n === 4), `${corners}`);
+    const grips = await h.evaluate(`[...document.querySelectorAll('.floating-window')].filter((w) => !w.hidden).map((w) => w.querySelectorAll(':scope > .floating-window-grip').length)`);
+    assert.ok(grips.length >= 2);
+    assert.ok(grips.every((n) => n === 8), `${grips}`);
   });
 
   test('a calculator expression selects with the mouse; a click on a result still inserts it', async () => {
