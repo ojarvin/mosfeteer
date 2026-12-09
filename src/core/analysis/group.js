@@ -49,24 +49,29 @@ function monomialKey(vars) {
   return [...vars.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([name, e]) => `${name}^${e}`).join('*');
 }
 
-function polyAdd(p, q, sign = 1n) {
-  const out = new Map(p);
-  for (const [key, term] of q) {
-    const before = out.get(key);
-    const c = before ? fracAdd(before.c, [sign * term.c[0], term.c[1]]) : [sign * term.c[0], term.c[1]];
-    if (c[0] === 0n) out.delete(key);
-    else out.set(key, { c, vars: term.vars });
-  }
+/** Add the term (coefficient `c`, variables `vars`) into `out`, in place. */
+function addTerm(out, key, c, vars) {
+  const before = out.get(key);
+  const next = before ? fracAdd(before.c, c) : c;
+  if (next[0] === 0n) out.delete(key);
+  else out.set(key, { c: next, vars });
+}
+
+/** Add `q` (times `sign`) into `out`, in place. */
+function polyAddInto(out, q, sign = 1n) {
+  for (const [key, term] of q) addTerm(out, key, [sign * term.c[0], term.c[1]], term.vars);
   return out;
 }
 
+const polyAdd = (p, q, sign = 1n) => polyAddInto(new Map(p), q, sign);
+
 function polyMul(p, q) {
-  let out = new Map();
+  const out = new Map();
   for (const a of p.values()) {
     for (const b of q.values()) {
       const vars = new Map(a.vars);
       for (const [name, e] of b.vars) vars.set(name, (vars.get(name) || 0) + e);
-      out = polyAdd(out, new Map([[monomialKey(vars), { c: fracMul(a.c, b.c), vars }]]));
+      addTerm(out, monomialKey(vars), fracMul(a.c, b.c), vars);
       if (out.size > MAX_TERMS) return null;
     }
   }
@@ -81,11 +86,11 @@ function expand(node) {
     case 'number': return node.numerator === 0n ? new Map() : constant(fraction(node.numerator, node.denominator));
     case 'symbol': return new Map([[`${node.name}^1`, { c: [1n, 1n], vars: new Map([[node.name, 1]]) }]]);
     case 'add': {
-      let out = new Map();
+      const out = new Map();
       for (const term of node.terms) {
         const p = expand(term);
         if (!p) return null;
-        out = polyAdd(out, p);
+        polyAddInto(out, p);
         if (out.size > MAX_TERMS) return null;
       }
       return out;
@@ -128,8 +133,9 @@ function leading(p, names) {
 function divideExactly(p, q) {
   const names = [...new Set([...p.values(), ...q.values()].flatMap((term) => [...term.vars.keys()]))].sort();
   const lq = leading(q, names);
-  let rest = p;
-  let quotient = new Map();
+  // Both are this function's own: changed in place.
+  const rest = new Map(p);
+  const quotient = new Map();
   for (let guard = 0; rest.size; guard++) {
     if (guard > MAX_TERMS) return null;
     const lr = leading(rest, names);
@@ -141,10 +147,10 @@ function divideExactly(p, q) {
       if (left) vars.set(name, left); else vars.delete(name);
     }
     const term = new Map([[monomialKey(vars), { c: fracDiv(lr.c, lq.c), vars }]]);
-    quotient = polyAdd(quotient, term);
+    polyAddInto(quotient, term);
     const product = polyMul(term, q);
     if (!product) return null;
-    rest = polyAdd(rest, product, -1n);
+    polyAddInto(rest, product, -1n);
   }
   return quotient;
 }

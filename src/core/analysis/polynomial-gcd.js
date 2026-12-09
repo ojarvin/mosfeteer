@@ -20,6 +20,23 @@ const PRIME = 2147483647n;
 
 class WorkLimit extends Error {}
 
+// A monomial's key is its exponents, one character code each: the key of a
+// product is made in one call, and no text is split to read it.
+const MAX_EXPONENT = 0xd7ff;
+
+/** The key of an exponent vector. A larger exponent is past the work limit. */
+function exponentKey(exponents) {
+  for (const e of exponents) if (e > MAX_EXPONENT) throw new WorkLimit();
+  return String.fromCharCode(...exponents);
+}
+
+/** The exponent vector of a key. */
+function keyExponents(key) {
+  const out = new Array(key.length);
+  for (let i = 0; i < key.length; i++) out[i] = key.charCodeAt(i);
+  return out;
+}
+
 function bigGcd(a, b) {
   let x = a < 0n ? -a : a;
   let y = b < 0n ? -b : b;
@@ -43,7 +60,7 @@ function modInverse(value, prime) {
 
 function makeContext(vars, work) {
   const n = vars.length;
-  const zeroKey = new Array(n).fill(0).join(',');
+  const zeroKey = '\0'.repeat(n);
   const limit = work.limit || MAX_WORK;
   const maxTerms = MAX_TERMS * 4 * Math.max(1, limit / MAX_WORK);
   // Keys recur throughout the arithmetic: parse each after. Callers that
@@ -52,7 +69,7 @@ function makeContext(vars, work) {
   const parse = (key) => {
     let exponents = parsed.get(key);
     if (!exponents) {
-      exponents = key.split(',').map(Number);
+      exponents = keyExponents(key);
       if (parsed.size < 200000) parsed.set(key, exponents);
     }
     return exponents;
@@ -66,6 +83,7 @@ function makeContext(vars, work) {
     if (next === 0n) map.delete(key);
     else map.set(key, next);
   };
+  const product = new Array(n);
   const mul = (a, b) => {
     tick(a.size * b.size);
     const out = new Map();
@@ -73,17 +91,18 @@ function makeContext(vars, work) {
       const ea = parse(ka);
       for (const [kb, cb] of b) {
         const eb = parse(kb);
-        addTerm(out, ea.map((e, i) => e + eb[i]).join(','), ca * cb);
+        for (let i = 0; i < n; i++) product[i] = ea[i] + eb[i];
+        addTerm(out, exponentKey(product), ca * cb);
       }
     }
     if (out.size > maxTerms) throw new WorkLimit();
     return out;
   };
-  const sum = (a, b, scale = 1n) => {
+  /** `a` + scale * `b`, added into `a` in place: `a` is the caller's own. */
+  const sumInto = (a, b, scale = 1n) => {
     tick(a.size + b.size);
-    const out = new Map(a);
-    for (const [k, c] of b) addTerm(out, k, c * scale);
-    return out;
+    for (const [k, c] of b) addTerm(a, k, c * scale);
+    return a;
   };
   const constant = (c) => (c === 0n ? new Map() : new Map([[zeroKey, c]]));
   const shiftVar = (a, index, amount) => {
@@ -91,7 +110,7 @@ function makeContext(vars, work) {
     for (const [k, c] of a) {
       const e = [...parse(k)];
       e[index] += amount;
-      out.set(e.join(','), c);
+      out.set(exponentKey(e), c);
     }
     return out;
   };
@@ -112,15 +131,15 @@ function makeContext(vars, work) {
   const divide = (a, b) => {
     if (!b.size) throw new RangeError('division by zero polynomial');
     const lb = leading(b);
-    let rest = new Map(a);
+    const rest = new Map(a);
     const quotient = new Map();
     while (rest.size) {
       tick(b.size);
       const la = leading(rest);
       if (la.e.some((e, i) => e < lb.e[i]) || la.c % lb.c !== 0n) return null;
-      const term = new Map([[la.e.map((e, i) => e - lb.e[i]).join(','), la.c / lb.c]]);
+      const term = new Map([[exponentKey(la.e.map((e, i) => e - lb.e[i])), la.c / lb.c]]);
       addTerm(quotient, [...term.keys()][0], [...term.values()][0]);
-      rest = sum(rest, mul(term, b), -1n);
+      sumInto(rest, mul(term, b), -1n);
     }
     return quotient;
   };
@@ -137,7 +156,7 @@ function makeContext(vars, work) {
       const d = e[index];
       e[index] = 0;
       if (!out.has(d)) out.set(d, new Map());
-      out.get(d).set(e.join(','), c);
+      out.get(d).set(exponentKey(e), c);
     }
     return out;
   };
@@ -203,7 +222,7 @@ function makeContext(vars, work) {
     let da = degreeIn(rest, index);
     while (rest.size && da >= db) {
       const lcA = coefficientsIn(rest, index).get(da);
-      rest = sum(mul(lcB, rest), mul(shiftVar(lcA, index, da - db), b), -1n);
+      rest = sumInto(mul(lcB, rest), mul(shiftVar(lcA, index, da - db), b), -1n);
       da = degreeIn(rest, index);
     }
     return rest;
@@ -293,7 +312,7 @@ function toInteger(expansion, vars) {
   for (const term of expansion.values()) lcm = lcm / bigGcd(lcm, term.den) * term.den;
   const map = new Map();
   for (const term of expansion.values()) {
-    map.set(vars.map((name) => term.powers.get(name) || 0).join(','), term.num * (lcm / term.den));
+    map.set(exponentKey(vars.map((name) => term.powers.get(name) || 0)), term.num * (lcm / term.den));
   }
   return { map, scale: lcm };
 }
@@ -309,7 +328,7 @@ function modularGcdDegree(a, b, vars, variableIndex) {
   const reduce = (map) => {
     const coefficients = [];
     for (const [key, c] of map) {
-      const e = key.split(',').map(Number);
+      const e = keyExponents(key);
       let term = ((c % PRIME) + PRIME) % PRIME;
       e.forEach((exponent, i) => {
         if (i !== variableIndex) for (let k = 0; k < exponent; k++) term = term * values[i] % PRIME;
@@ -340,7 +359,7 @@ function modularGcdDegree(a, b, vars, variableIndex) {
 }
 
 function fromInteger(map, vars, scale) {
-  const polynomial = map.size ? nestedSum([...map].map(([key, c]) => ({ c, e: key.split(',').map(Number) })), vars) : integer(0);
+  const polynomial = map.size ? nestedSum([...map].map(([key, c]) => ({ c, e: keyExponents(key) })), vars) : integer(0);
   return scale === 1n ? polynomial : multiply(polynomial, { kind: 'number', numerator: 1n, denominator: scale });
 }
 

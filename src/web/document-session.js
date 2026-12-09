@@ -24,8 +24,12 @@ import { viewFromCenter, fitView } from './canvas-view.js';
 import { clearLatestAnalysisResult, migrateAnalysisFormStorage, analysisFormScope } from './analysis-ui.js';
 import { editor } from './editor-state.js';
 import { closeToolbarMenu, scheduleToolbarFit, toolbarMenus } from './toolbar-ui.js';
-import { applyJson, cancelPreviewTransaction, clearSymmetry, markModelChanged, render, setSelection, snapshot } from './main.js';
+import { applyJson, cancelPreviewTransaction, clearSymmetry, markModelChanged, render, setSelection } from './main.js';
 import { setAttr } from './dom.js';
+
+/** The open design's whole text, its save history with it: what a save
+ *  writes and what the saved version is compared with. */
+const documentText = () => JSON.stringify(editor.circuit.toJSON());
 
 export const persistence = createPersistenceAdapter();
 
@@ -73,9 +77,25 @@ const windowSession = (() => {
   return createWindowSession({ local, session });
 })();
 
+// The draft is written this long after a change.
+const DRAFT_DELAY_MS = 150;
+// A pointer gesture holds the draft back for at most this long.
+const DRAFT_GESTURE_MS = 5000;
+
 export function persistDraft() {
   if (!editor.draftReady || editor.draftTimer || editor.previewTransaction) return;
-  editor.draftTimer = setTimeout(flushDraft, 150);
+  const asked = Date.now();
+  const due = () => {
+    editor.draftTimer = null;
+    // A drag (a label moved, say) changes the drawing at each step: one
+    // draft at its end replaces a write of the whole document for each step.
+    if (editor.drag && Date.now() - asked < DRAFT_GESTURE_MS) {
+      editor.draftTimer = setTimeout(due, DRAFT_DELAY_MS);
+      return;
+    }
+    flushDraft();
+  };
+  editor.draftTimer = setTimeout(due, DRAFT_DELAY_MS);
 }
 
 // A failed draft write is reported after, until a write succeeds again.
@@ -112,7 +132,7 @@ export function restoreDraft() {
   try {
     const draft = JSON.parse(windowSession.draft || 'null');
     if (!draft || !draft.state) {
-      editor.lastSavedSnapshot = snapshot();
+      editor.lastSavedSnapshot = documentText();
       return;
     }
     applyJson(JSON.stringify(draft.state), { document: true });
@@ -125,12 +145,12 @@ export function restoreDraft() {
     if (savedView && [savedView.x, savedView.y, savedView.w, savedView.h].every(Number.isFinite) && savedView.w > 0 && savedView.h > 0) {
       editor.view = { x: savedView.x, y: savedView.y, w: savedView.w, h: savedView.h };
     }
-    editor.lastSavedSnapshot = (!draft.clean && draft.savedSnapshot) || snapshot();
+    editor.lastSavedSnapshot = (!draft.clean && draft.savedSnapshot) || documentText();
     editor.restoredDraftPath = editor.currentDocumentPath;
     editor.activeSyncSuspended = !editor.currentDocumentPath;
   } catch (err) {
     logLine(`Cannot restore local draft: ${err.message}`, 'error');
-    editor.lastSavedSnapshot = snapshot();
+    editor.lastSavedSnapshot = documentText();
   }
 }
 
@@ -428,7 +448,7 @@ export async function saveCircuit({ saveAs = false, overwriteNewer = false } = {
     circuitNameEl.value = data.name;
     editor.lastSeenRevision = data.revision || null;
     editor.lastCircuitTag = data.etag || null;
-    editor.lastSavedSnapshot = snapshot();
+    editor.lastSavedSnapshot = documentText();
     persistDraft();
     await refreshCircuitList();
     logLine(data.downloaded
@@ -485,7 +505,7 @@ async function loadCircuit(path, quiet = false, options = {}) {
     editor.activeSyncSuspended = false;
     editor.remoteConflictLogged = false;
     circuitNameEl.value = data.name;
-    editor.lastSavedSnapshot = snapshot();
+    editor.lastSavedSnapshot = documentText();
     editor.lastSeenRevision = data.revision || null;
     editor.lastCircuitTag = data.etag || null;
     fitView();
@@ -530,7 +550,7 @@ function openUnsavedDocument(state, name, message = null) {
   editor.lastCircuitTag = null;
   circuitNameEl.value = validDocumentName(name) || '';
   circuitSelectEl.value = '';
-  editor.lastSavedSnapshot = snapshot();
+  editor.lastSavedSnapshot = documentText();
   fitView();
   renderSaveState();
   persistDraft();
@@ -578,7 +598,7 @@ function windowsChanged() {
   const windowsOf = (text) => {
     try { const data = JSON.parse(text); return JSON.stringify([data.windows ?? null, data.sketch ?? null]); } catch { return null; }
   };
-  return windowsOf(snapshot()) !== windowsOf(editor.lastSavedSnapshot);
+  return windowsOf(documentText()) !== windowsOf(editor.lastSavedSnapshot);
 }
 
 /**
@@ -589,7 +609,7 @@ function windowsChanged() {
 export async function saveWindowState() {
   const path = editor.currentDocumentPath;
   if (!path || editor.saveInFlight || !windowsChanged()) return;
-  const text = snapshot();
+  const text = documentText();
   try {
     editor.syncGeneration += 1;
     const sent = JSON.parse(text);
@@ -598,7 +618,7 @@ export async function saveWindowState() {
     const data = await persistence.save({ path }, sent, { overwrite: true, historyBase, baseRevision: editor.lastSeenRevision });
     if (path !== editor.currentDocumentPath) return;
     adoptWrittenHistory(sent, data);
-    editor.lastSavedSnapshot = snapshot();
+    editor.lastSavedSnapshot = documentText();
     editor.lastSeenRevision = data.revision || null;
     editor.lastCircuitTag = data.etag || null;
   } catch { /* the windows' state waits for the next save */ } finally {
@@ -618,7 +638,7 @@ async function keepWindowStateOnDiscard() {
   let now;
   try {
     saved = JSON.parse(editor.lastSavedSnapshot);
-    now = JSON.parse(snapshot());
+    now = JSON.parse(documentText());
   } catch { return; }
   if (JSON.stringify([saved.windows ?? null, saved.sketch ?? null]) === JSON.stringify([now.windows ?? null, now.sketch ?? null])) return;
   for (const key of ['windows', 'sketch']) {
@@ -642,7 +662,7 @@ async function keepWindowStateOnDiscard() {
 export async function writeDrawingAsSaved({ history = null, base = historyBase } = {}) {
   const path = editor.currentDocumentPath;
   if (!path || editor.saveInFlight) return false;
-  const text = snapshot();
+  const text = documentText();
   editor.syncGeneration += 1;
   editor.saveInFlight += 1;
   try {
@@ -679,7 +699,7 @@ export const documentIsClean = () => !!editor.lastSavedSnapshot && !documentChan
 /** The design as it is now is the saved version: a measurement of its
  *  labels in this browser settled their boxes, which is no edit. */
 export function adoptMeasuredBaseline() {
-  editor.lastSavedSnapshot = snapshot();
+  editor.lastSavedSnapshot = documentText();
   changedCache = null;
   renderSaveState();
 }
@@ -1096,7 +1116,7 @@ async function clearDeletedCurrent() {
   editor.activeSyncSuspended = true;
   circuitNameEl.value = '';
   circuitSelectEl.value = '';
-  editor.lastSavedSnapshot = snapshot();
+  editor.lastSavedSnapshot = documentText();
   lastSeenActive = null;
   lastFailedActive = null;
   editor.lastSeenRevision = null;
@@ -1260,7 +1280,7 @@ async function syncActiveCircuitOnce() {
     const remoteSnapshot = JSON.stringify(loadDocument(data.state).toJSON());
     const remoteRevision = data.revision || activeRevision;
     const remoteTag = data.etag || editor.lastCircuitTag;
-    const currentSnapshot = snapshot();
+    const currentSnapshot = documentText();
     // The version this window's design is based on, kept when the newer one
     // is not taken: a save then sends it, and the server asks before
     // overwriting what changed after it (Save's 'changed').
@@ -1300,7 +1320,7 @@ async function syncActiveCircuitOnce() {
     }
     applyJson(remoteSnapshot, { document: true });
     historyBase = historyText(data.state);
-    editor.lastSavedSnapshot = snapshot();
+    editor.lastSavedSnapshot = documentText();
     editor.remoteConflictLogged = false;
     fitView();
     logLine(`Loaded ${editor.currentCircuitName} again, because the file changed on disk.`);
@@ -1335,7 +1355,7 @@ export function startNewDocument() {
   applyJson(JSON.stringify(createDocument().toJSON()), { document: true });
   historyBase = null;
   clearLatestAnalysisResult();
-  editor.lastSavedSnapshot = snapshot();
+  editor.lastSavedSnapshot = documentText();
   // A new document leaves the server's active one as it was, and so what
   // the sync last saw of it: forgotten, a document saved before the next
   // poll can see the active one as newly chosen and be replaced by it.
@@ -1405,7 +1425,7 @@ async function offerDiskVersion(path, remoteSnapshot, data, remoteRevision, remo
     if (choice === 'reload') {
       applyJson(remoteSnapshot, { document: true });
       historyBase = historyText(data.state);
-      editor.lastSavedSnapshot = snapshot();
+      editor.lastSavedSnapshot = documentText();
       editor.lastSeenRevision = remoteRevision || null;
       editor.lastCircuitTag = remoteTag || null;
       editor.remoteConflictLogged = false;
@@ -1445,7 +1465,7 @@ async function checkOpenFileChanged() {
   if (path !== editor.currentDocumentPath || documentChanged()) return;
   applyJson(JSON.stringify(loadDocument(data.state).toJSON()), { document: true });
   historyBase = historyText(data.state);
-  editor.lastSavedSnapshot = snapshot();
+  editor.lastSavedSnapshot = documentText();
   editor.lastSeenRevision = data.revision || null;
   editor.remoteConflictLogged = false;
   render();

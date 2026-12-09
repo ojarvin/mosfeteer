@@ -507,16 +507,18 @@ export function markSettingsChanged() {
 
 let settingsBefore = null;
 
-/** The document with its settings left out: what a settings edit must not change. */
-function drawingOf(text) {
-  const data = JSON.parse(text);
-  delete data.analysisValues;
-  delete data.windows;
-  delete data.sketch;
-  delete data.notes;
-  delete data.pictures;
-  delete data.history;
-  return JSON.stringify(data);
+/** The parts of the document that are settings: a settings edit changes
+ *  nothing else. */
+const SETTINGS_KEYS = new Set(['analysisValues', 'windows', 'sketch', 'notes', 'pictures']);
+
+/** Whether two documents (their JSON data) differ in their settings alone.
+ *  The settings are compared first. The comparison stops at the first
+ *  part of the drawing that differs. */
+function settingsOnly(a, b) {
+  const same = (key) => JSON.stringify(a[key]) === JSON.stringify(b[key]);
+  const keys = [...new Set([...Object.keys(a), ...Object.keys(b)])];
+  if (keys.filter((key) => SETTINGS_KEYS.has(key)).every(same)) return false;
+  return keys.every((key) => SETTINGS_KEYS.has(key) || same(key));
 }
 
 /** A settings adjustment can start: remember the document as it is. */
@@ -530,14 +532,9 @@ export function endSettingsEdit() {
   settingsBefore = null;
   if (!before) return;
   const after = snapshot();
-  if (after === before || drawingOf(after) !== drawingOf(before)) return;
+  if (after === before || !settingsOnly(JSON.parse(after), JSON.parse(before))) return;
   rememberHistory(before, true);
   future.length = 0;
-}
-
-/** Whether two snapshots differ in their settings alone. */
-function settingsOnly(a, b) {
-  return a !== b && drawingOf(a) === drawingOf(b);
 }
 
 /** Whether `revision` still describes the drawing: no edit after it but
@@ -579,8 +576,17 @@ export function commit(fn) {
   return result;
 }
 
+/** The document's data as undo keeps it, without the save history: undo
+ *  never restores the history (applyJson keeps the open one), and the
+ *  history can be most of a design's text. Saves write circuit.toJSON(). */
+function undoData() {
+  const { history, ...data } = circuit.toJSON();
+  return data;
+}
+
+/** The document's text as undo keeps it (undoData). */
 export function snapshot() {
-  return JSON.stringify(circuit.toJSON());
+  return JSON.stringify(undoData());
 }
 
 function beginPreviewTransaction(startSnapshot = snapshot()) {
@@ -820,11 +826,11 @@ export function undo() {
     return;
   }
   const kept = alignTool && keptAlignSelection();
-  const current = snapshot();
-  future.push(current);
+  const currentData = undoData();
+  future.push(JSON.stringify(currentData));
   const target = history.pop();
   applyJson(target);
-  settingsRestored(current, target);
+  settingsRestored(currentData, target);
   restoreToolState(toolState);
   if (kept) kept();
   noteDrawingReplaced();
@@ -832,9 +838,10 @@ export function undo() {
 }
 
 /** An undo or redo that changed the settings alone (a slider's numbers)
- *  leaves what was derived current, and shows the numbers again. */
+ *  leaves what was derived current, and shows the numbers again. `from`
+ *  is the document's data before, `to` the snapshot text after. */
 function settingsRestored(from, to) {
-  if (!settingsOnly(from, to)) return;
+  if (!settingsOnly(from, JSON.parse(to))) return;
   settingsRevisions.add(modelRevision);
   signalFlowSettingsRestored();
   bodeSettingsRestored();
@@ -847,11 +854,11 @@ export function redo() {
     return;
   }
   const kept = alignTool && keptAlignSelection();
-  const current = snapshot();
-  rememberHistory(current, false);
+  const currentData = undoData();
+  rememberHistory(JSON.stringify(currentData), false);
   const target = future.pop();
   applyJson(target);
-  settingsRestored(current, target);
+  settingsRestored(currentData, target);
   restoreToolState(toolState);
   if (kept) kept();
   noteDrawingReplaced();

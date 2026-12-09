@@ -5848,24 +5848,29 @@ function monomialKey(vars) {
   return [...vars.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([name, e]) => `${name}^${e}`).join('*');
 }
 
-function polyAdd(p, q, sign = 1n) {
-  const out = new Map(p);
-  for (const [key, term] of q) {
-    const before = out.get(key);
-    const c = before ? fracAdd(before.c, [sign * term.c[0], term.c[1]]) : [sign * term.c[0], term.c[1]];
-    if (c[0] === 0n) out.delete(key);
-    else out.set(key, { c, vars: term.vars });
-  }
+/** Add the term (coefficient `c`, variables `vars`) into `out`, in place. */
+function addTerm(out, key, c, vars) {
+  const before = out.get(key);
+  const next = before ? fracAdd(before.c, c) : c;
+  if (next[0] === 0n) out.delete(key);
+  else out.set(key, { c: next, vars });
+}
+
+/** Add `q` (times `sign`) into `out`, in place. */
+function polyAddInto(out, q, sign = 1n) {
+  for (const [key, term] of q) addTerm(out, key, [sign * term.c[0], term.c[1]], term.vars);
   return out;
 }
 
+const polyAdd = (p, q, sign = 1n) => polyAddInto(new Map(p), q, sign);
+
 function polyMul(p, q) {
-  let out = new Map();
+  const out = new Map();
   for (const a of p.values()) {
     for (const b of q.values()) {
       const vars = new Map(a.vars);
       for (const [name, e] of b.vars) vars.set(name, (vars.get(name) || 0) + e);
-      out = polyAdd(out, new Map([[monomialKey(vars), { c: fracMul(a.c, b.c), vars }]]));
+      addTerm(out, monomialKey(vars), fracMul(a.c, b.c), vars);
       if (out.size > MAX_TERMS) return null;
     }
   }
@@ -5880,11 +5885,11 @@ function expand(node) {
     case 'number': return node.numerator === 0n ? new Map() : constant(fraction(node.numerator, node.denominator));
     case 'symbol': return new Map([[`${node.name}^1`, { c: [1n, 1n], vars: new Map([[node.name, 1]]) }]]);
     case 'add': {
-      let out = new Map();
+      const out = new Map();
       for (const term of node.terms) {
         const p = expand(term);
         if (!p) return null;
-        out = polyAdd(out, p);
+        polyAddInto(out, p);
         if (out.size > MAX_TERMS) return null;
       }
       return out;
@@ -5927,8 +5932,9 @@ function leading(p, names) {
 function divideExactly(p, q) {
   const names = [...new Set([...p.values(), ...q.values()].flatMap((term) => [...term.vars.keys()]))].sort();
   const lq = leading(q, names);
-  let rest = p;
-  let quotient = new Map();
+  // Both are this function's own: changed in place.
+  const rest = new Map(p);
+  const quotient = new Map();
   for (let guard = 0; rest.size; guard++) {
     if (guard > MAX_TERMS) return null;
     const lr = leading(rest, names);
@@ -5940,10 +5946,10 @@ function divideExactly(p, q) {
       if (left) vars.set(name, left); else vars.delete(name);
     }
     const term = new Map([[monomialKey(vars), { c: fracDiv(lr.c, lq.c), vars }]]);
-    quotient = polyAdd(quotient, term);
+    polyAddInto(quotient, term);
     const product = polyMul(term, q);
     if (!product) return null;
-    rest = polyAdd(rest, product, -1n);
+    polyAddInto(rest, product, -1n);
   }
   return quotient;
 }
@@ -12950,6 +12956,23 @@ const PRIME = 2147483647n;
 
 class WorkLimit extends Error {}
 
+// A monomial's key is its exponents, one character code each: the key of a
+// product is made in one call, and no text is split to read it.
+const MAX_EXPONENT = 0xd7ff;
+
+/** The key of an exponent vector. A larger exponent is past the work limit. */
+function exponentKey(exponents) {
+  for (const e of exponents) if (e > MAX_EXPONENT) throw new WorkLimit();
+  return String.fromCharCode(...exponents);
+}
+
+/** The exponent vector of a key. */
+function keyExponents(key) {
+  const out = new Array(key.length);
+  for (let i = 0; i < key.length; i++) out[i] = key.charCodeAt(i);
+  return out;
+}
+
 function bigGcd(a, b) {
   let x = a < 0n ? -a : a;
   let y = b < 0n ? -b : b;
@@ -12973,7 +12996,7 @@ function modInverse(value, prime) {
 
 function makeContext(vars, work) {
   const n = vars.length;
-  const zeroKey = new Array(n).fill(0).join(',');
+  const zeroKey = '\0'.repeat(n);
   const limit = work.limit || MAX_WORK;
   const maxTerms = MAX_TERMS * 4 * Math.max(1, limit / MAX_WORK);
   // Keys recur throughout the arithmetic: parse each after. Callers that
@@ -12982,7 +13005,7 @@ function makeContext(vars, work) {
   const parse = (key) => {
     let exponents = parsed.get(key);
     if (!exponents) {
-      exponents = key.split(',').map(Number);
+      exponents = keyExponents(key);
       if (parsed.size < 200000) parsed.set(key, exponents);
     }
     return exponents;
@@ -12996,6 +13019,7 @@ function makeContext(vars, work) {
     if (next === 0n) map.delete(key);
     else map.set(key, next);
   };
+  const product = new Array(n);
   const mul = (a, b) => {
     tick(a.size * b.size);
     const out = new Map();
@@ -13003,17 +13027,18 @@ function makeContext(vars, work) {
       const ea = parse(ka);
       for (const [kb, cb] of b) {
         const eb = parse(kb);
-        addTerm(out, ea.map((e, i) => e + eb[i]).join(','), ca * cb);
+        for (let i = 0; i < n; i++) product[i] = ea[i] + eb[i];
+        addTerm(out, exponentKey(product), ca * cb);
       }
     }
     if (out.size > maxTerms) throw new WorkLimit();
     return out;
   };
-  const sum = (a, b, scale = 1n) => {
+  /** `a` + scale * `b`, added into `a` in place: `a` is the caller's own. */
+  const sumInto = (a, b, scale = 1n) => {
     tick(a.size + b.size);
-    const out = new Map(a);
-    for (const [k, c] of b) addTerm(out, k, c * scale);
-    return out;
+    for (const [k, c] of b) addTerm(a, k, c * scale);
+    return a;
   };
   const constant = (c) => (c === 0n ? new Map() : new Map([[zeroKey, c]]));
   const shiftVar = (a, index, amount) => {
@@ -13021,7 +13046,7 @@ function makeContext(vars, work) {
     for (const [k, c] of a) {
       const e = [...parse(k)];
       e[index] += amount;
-      out.set(e.join(','), c);
+      out.set(exponentKey(e), c);
     }
     return out;
   };
@@ -13042,15 +13067,15 @@ function makeContext(vars, work) {
   const divide = (a, b) => {
     if (!b.size) throw new RangeError('division by zero polynomial');
     const lb = leading(b);
-    let rest = new Map(a);
+    const rest = new Map(a);
     const quotient = new Map();
     while (rest.size) {
       tick(b.size);
       const la = leading(rest);
       if (la.e.some((e, i) => e < lb.e[i]) || la.c % lb.c !== 0n) return null;
-      const term = new Map([[la.e.map((e, i) => e - lb.e[i]).join(','), la.c / lb.c]]);
+      const term = new Map([[exponentKey(la.e.map((e, i) => e - lb.e[i])), la.c / lb.c]]);
       addTerm(quotient, [...term.keys()][0], [...term.values()][0]);
-      rest = sum(rest, mul(term, b), -1n);
+      sumInto(rest, mul(term, b), -1n);
     }
     return quotient;
   };
@@ -13067,7 +13092,7 @@ function makeContext(vars, work) {
       const d = e[index];
       e[index] = 0;
       if (!out.has(d)) out.set(d, new Map());
-      out.get(d).set(e.join(','), c);
+      out.get(d).set(exponentKey(e), c);
     }
     return out;
   };
@@ -13133,7 +13158,7 @@ function makeContext(vars, work) {
     let da = degreeIn(rest, index);
     while (rest.size && da >= db) {
       const lcA = coefficientsIn(rest, index).get(da);
-      rest = sum(mul(lcB, rest), mul(shiftVar(lcA, index, da - db), b), -1n);
+      rest = sumInto(mul(lcB, rest), mul(shiftVar(lcA, index, da - db), b), -1n);
       da = degreeIn(rest, index);
     }
     return rest;
@@ -13223,7 +13248,7 @@ function toInteger(expansion, vars) {
   for (const term of expansion.values()) lcm = lcm / bigGcd(lcm, term.den) * term.den;
   const map = new Map();
   for (const term of expansion.values()) {
-    map.set(vars.map((name) => term.powers.get(name) || 0).join(','), term.num * (lcm / term.den));
+    map.set(exponentKey(vars.map((name) => term.powers.get(name) || 0)), term.num * (lcm / term.den));
   }
   return { map, scale: lcm };
 }
@@ -13239,7 +13264,7 @@ function modularGcdDegree(a, b, vars, variableIndex) {
   const reduce = (map) => {
     const coefficients = [];
     for (const [key, c] of map) {
-      const e = key.split(',').map(Number);
+      const e = keyExponents(key);
       let term = ((c % PRIME) + PRIME) % PRIME;
       e.forEach((exponent, i) => {
         if (i !== variableIndex) for (let k = 0; k < exponent; k++) term = term * values[i] % PRIME;
@@ -13270,7 +13295,7 @@ function modularGcdDegree(a, b, vars, variableIndex) {
 }
 
 function fromInteger(map, vars, scale) {
-  const polynomial = map.size ? nestedSum([...map].map(([key, c]) => ({ c, e: key.split(',').map(Number) })), vars) : integer(0);
+  const polynomial = map.size ? nestedSum([...map].map(([key, c]) => ({ c, e: keyExponents(key) })), vars) : integer(0);
   return scale === 1n ? polynomial : multiply(polynomial, { kind: 'number', numerator: 1n, denominator: scale });
 }
 
@@ -13538,6 +13563,11 @@ function structuralKey(value) {
     return `q:${value.variable}:${structuralKey(value.numerator)}/${structuralKey(value.denominator)}`;
   }
   if (value?.kind === 'infinity') return `i:${value.sign < 0 ? -1 : 1}`;
+  // Without a rational inside, the key is the expression's own key, which
+  // rational.js keeps for each node. The text is the same.
+  if (value?.kind === 'multiply' || value?.kind === 'add' || value?.kind === 'power') {
+    try { return keyOf(value); } catch { /* a rational inside: key it here */ }
+  }
   if (value?.kind === 'multiply') return `m:${value.factors.map(structuralKey).join(',')}`;
   if (value?.kind === 'add') return `a:${value.terms.map(structuralKey).join(',')}`;
   if (value?.kind === 'power') return `p:${structuralKey(value.base)}^${value.exponent}`;
@@ -78956,7 +78986,7 @@ let viewFromCenter, fitView; __bind(() => { ({ viewFromCenter, fitView } = __req
 let clearLatestAnalysisResult, migrateAnalysisFormStorage, analysisFormScope; __bind(() => { ({ clearLatestAnalysisResult, migrateAnalysisFormStorage, analysisFormScope } = __require("src/web/analysis-ui.js")); });
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
 let closeToolbarMenu, scheduleToolbarFit, toolbarMenus; __bind(() => { ({ closeToolbarMenu, scheduleToolbarFit, toolbarMenus } = __require("src/web/toolbar-ui.js")); });
-let applyJson, cancelPreviewTransaction, clearSymmetry, markModelChanged, render, setSelection, snapshot; __bind(() => { ({ applyJson, cancelPreviewTransaction, clearSymmetry, markModelChanged, render, setSelection, snapshot } = __require("src/web/main.js")); });
+let applyJson, cancelPreviewTransaction, clearSymmetry, markModelChanged, render, setSelection; __bind(() => { ({ applyJson, cancelPreviewTransaction, clearSymmetry, markModelChanged, render, setSelection } = __require("src/web/main.js")); });
 let setAttr; __bind(() => { ({ setAttr } = __require("src/web/dom.js")); });
 /**
  * The open document's life in the editor: new, open, save, save as, and
@@ -78986,6 +79016,10 @@ let setAttr; __bind(() => { ({ setAttr } = __require("src/web/dom.js")); });
 
 
 
+
+/** The open design's whole text, its save history with it: what a save
+ *  writes and what the saved version is compared with. */
+const documentText = () => JSON.stringify(editor.circuit.toJSON());
 
 const persistence = createPersistenceAdapter();
 
@@ -79033,9 +79067,25 @@ const windowSession = (() => {
   return createWindowSession({ local, session });
 })();
 
+// The draft is written this long after a change.
+const DRAFT_DELAY_MS = 150;
+// A pointer gesture holds the draft back for at most this long.
+const DRAFT_GESTURE_MS = 5000;
+
 function persistDraft() {
   if (!editor.draftReady || editor.draftTimer || editor.previewTransaction) return;
-  editor.draftTimer = setTimeout(flushDraft, 150);
+  const asked = Date.now();
+  const due = () => {
+    editor.draftTimer = null;
+    // A drag (a label moved, say) changes the drawing at each step: one
+    // draft at its end replaces a write of the whole document for each step.
+    if (editor.drag && Date.now() - asked < DRAFT_GESTURE_MS) {
+      editor.draftTimer = setTimeout(due, DRAFT_DELAY_MS);
+      return;
+    }
+    flushDraft();
+  };
+  editor.draftTimer = setTimeout(due, DRAFT_DELAY_MS);
 }
 
 // A failed draft write is reported after, until a write succeeds again.
@@ -79072,7 +79122,7 @@ function restoreDraft() {
   try {
     const draft = JSON.parse(windowSession.draft || 'null');
     if (!draft || !draft.state) {
-      editor.lastSavedSnapshot = snapshot();
+      editor.lastSavedSnapshot = documentText();
       return;
     }
     applyJson(JSON.stringify(draft.state), { document: true });
@@ -79085,12 +79135,12 @@ function restoreDraft() {
     if (savedView && [savedView.x, savedView.y, savedView.w, savedView.h].every(Number.isFinite) && savedView.w > 0 && savedView.h > 0) {
       editor.view = { x: savedView.x, y: savedView.y, w: savedView.w, h: savedView.h };
     }
-    editor.lastSavedSnapshot = (!draft.clean && draft.savedSnapshot) || snapshot();
+    editor.lastSavedSnapshot = (!draft.clean && draft.savedSnapshot) || documentText();
     editor.restoredDraftPath = editor.currentDocumentPath;
     editor.activeSyncSuspended = !editor.currentDocumentPath;
   } catch (err) {
     logLine(`Cannot restore local draft: ${err.message}`, 'error');
-    editor.lastSavedSnapshot = snapshot();
+    editor.lastSavedSnapshot = documentText();
   }
 }
 
@@ -79388,7 +79438,7 @@ async function saveCircuit({ saveAs = false, overwriteNewer = false } = {}) {
     circuitNameEl.value = data.name;
     editor.lastSeenRevision = data.revision || null;
     editor.lastCircuitTag = data.etag || null;
-    editor.lastSavedSnapshot = snapshot();
+    editor.lastSavedSnapshot = documentText();
     persistDraft();
     await refreshCircuitList();
     logLine(data.downloaded
@@ -79445,7 +79495,7 @@ async function loadCircuit(path, quiet = false, options = {}) {
     editor.activeSyncSuspended = false;
     editor.remoteConflictLogged = false;
     circuitNameEl.value = data.name;
-    editor.lastSavedSnapshot = snapshot();
+    editor.lastSavedSnapshot = documentText();
     editor.lastSeenRevision = data.revision || null;
     editor.lastCircuitTag = data.etag || null;
     fitView();
@@ -79490,7 +79540,7 @@ function openUnsavedDocument(state, name, message = null) {
   editor.lastCircuitTag = null;
   circuitNameEl.value = validDocumentName(name) || '';
   circuitSelectEl.value = '';
-  editor.lastSavedSnapshot = snapshot();
+  editor.lastSavedSnapshot = documentText();
   fitView();
   renderSaveState();
   persistDraft();
@@ -79538,7 +79588,7 @@ function windowsChanged() {
   const windowsOf = (text) => {
     try { const data = JSON.parse(text); return JSON.stringify([data.windows ?? null, data.sketch ?? null]); } catch { return null; }
   };
-  return windowsOf(snapshot()) !== windowsOf(editor.lastSavedSnapshot);
+  return windowsOf(documentText()) !== windowsOf(editor.lastSavedSnapshot);
 }
 
 /**
@@ -79549,7 +79599,7 @@ function windowsChanged() {
 async function saveWindowState() {
   const path = editor.currentDocumentPath;
   if (!path || editor.saveInFlight || !windowsChanged()) return;
-  const text = snapshot();
+  const text = documentText();
   try {
     editor.syncGeneration += 1;
     const sent = JSON.parse(text);
@@ -79558,7 +79608,7 @@ async function saveWindowState() {
     const data = await persistence.save({ path }, sent, { overwrite: true, historyBase, baseRevision: editor.lastSeenRevision });
     if (path !== editor.currentDocumentPath) return;
     adoptWrittenHistory(sent, data);
-    editor.lastSavedSnapshot = snapshot();
+    editor.lastSavedSnapshot = documentText();
     editor.lastSeenRevision = data.revision || null;
     editor.lastCircuitTag = data.etag || null;
   } catch { /* the windows' state waits for the next save */ } finally {
@@ -79578,7 +79628,7 @@ async function keepWindowStateOnDiscard() {
   let now;
   try {
     saved = JSON.parse(editor.lastSavedSnapshot);
-    now = JSON.parse(snapshot());
+    now = JSON.parse(documentText());
   } catch { return; }
   if (JSON.stringify([saved.windows ?? null, saved.sketch ?? null]) === JSON.stringify([now.windows ?? null, now.sketch ?? null])) return;
   for (const key of ['windows', 'sketch']) {
@@ -79602,7 +79652,7 @@ async function keepWindowStateOnDiscard() {
 async function writeDrawingAsSaved({ history = null, base = historyBase } = {}) {
   const path = editor.currentDocumentPath;
   if (!path || editor.saveInFlight) return false;
-  const text = snapshot();
+  const text = documentText();
   editor.syncGeneration += 1;
   editor.saveInFlight += 1;
   try {
@@ -79639,7 +79689,7 @@ const documentIsClean = () => !!editor.lastSavedSnapshot && !documentChanged({ c
 /** The design as it is now is the saved version: a measurement of its
  *  labels in this browser settled their boxes, which is no edit. */
 function adoptMeasuredBaseline() {
-  editor.lastSavedSnapshot = snapshot();
+  editor.lastSavedSnapshot = documentText();
   changedCache = null;
   renderSaveState();
 }
@@ -80056,7 +80106,7 @@ async function clearDeletedCurrent() {
   editor.activeSyncSuspended = true;
   circuitNameEl.value = '';
   circuitSelectEl.value = '';
-  editor.lastSavedSnapshot = snapshot();
+  editor.lastSavedSnapshot = documentText();
   lastSeenActive = null;
   lastFailedActive = null;
   editor.lastSeenRevision = null;
@@ -80220,7 +80270,7 @@ async function syncActiveCircuitOnce() {
     const remoteSnapshot = JSON.stringify(loadDocument(data.state).toJSON());
     const remoteRevision = data.revision || activeRevision;
     const remoteTag = data.etag || editor.lastCircuitTag;
-    const currentSnapshot = snapshot();
+    const currentSnapshot = documentText();
     // The version this window's design is based on, kept when the newer one
     // is not taken: a save then sends it, and the server asks before
     // overwriting what changed after it (Save's 'changed').
@@ -80260,7 +80310,7 @@ async function syncActiveCircuitOnce() {
     }
     applyJson(remoteSnapshot, { document: true });
     historyBase = historyText(data.state);
-    editor.lastSavedSnapshot = snapshot();
+    editor.lastSavedSnapshot = documentText();
     editor.remoteConflictLogged = false;
     fitView();
     logLine(`Loaded ${editor.currentCircuitName} again, because the file changed on disk.`);
@@ -80295,7 +80345,7 @@ function startNewDocument() {
   applyJson(JSON.stringify(createDocument().toJSON()), { document: true });
   historyBase = null;
   clearLatestAnalysisResult();
-  editor.lastSavedSnapshot = snapshot();
+  editor.lastSavedSnapshot = documentText();
   // A new document leaves the server's active one as it was, and so what
   // the sync last saw of it: forgotten, a document saved before the next
   // poll can see the active one as newly chosen and be replaced by it.
@@ -80365,7 +80415,7 @@ async function offerDiskVersion(path, remoteSnapshot, data, remoteRevision, remo
     if (choice === 'reload') {
       applyJson(remoteSnapshot, { document: true });
       historyBase = historyText(data.state);
-      editor.lastSavedSnapshot = snapshot();
+      editor.lastSavedSnapshot = documentText();
       editor.lastSeenRevision = remoteRevision || null;
       editor.lastCircuitTag = remoteTag || null;
       editor.remoteConflictLogged = false;
@@ -80405,7 +80455,7 @@ async function checkOpenFileChanged() {
   if (path !== editor.currentDocumentPath || documentChanged()) return;
   applyJson(JSON.stringify(loadDocument(data.state).toJSON()), { document: true });
   historyBase = historyText(data.state);
-  editor.lastSavedSnapshot = snapshot();
+  editor.lastSavedSnapshot = documentText();
   editor.lastSeenRevision = data.revision || null;
   editor.remoteConflictLogged = false;
   render();
@@ -90699,16 +90749,18 @@ function markSettingsChanged() {
 
 let settingsBefore = null;
 
-/** The document with its settings left out: what a settings edit must not change. */
-function drawingOf(text) {
-  const data = JSON.parse(text);
-  delete data.analysisValues;
-  delete data.windows;
-  delete data.sketch;
-  delete data.notes;
-  delete data.pictures;
-  delete data.history;
-  return JSON.stringify(data);
+/** The parts of the document that are settings: a settings edit changes
+ *  nothing else. */
+const SETTINGS_KEYS = new Set(['analysisValues', 'windows', 'sketch', 'notes', 'pictures']);
+
+/** Whether two documents (their JSON data) differ in their settings alone.
+ *  The settings are compared first. The comparison stops at the first
+ *  part of the drawing that differs. */
+function settingsOnly(a, b) {
+  const same = (key) => JSON.stringify(a[key]) === JSON.stringify(b[key]);
+  const keys = [...new Set([...Object.keys(a), ...Object.keys(b)])];
+  if (keys.filter((key) => SETTINGS_KEYS.has(key)).every(same)) return false;
+  return keys.every((key) => SETTINGS_KEYS.has(key) || same(key));
 }
 
 /** A settings adjustment can start: remember the document as it is. */
@@ -90722,14 +90774,9 @@ function endSettingsEdit() {
   settingsBefore = null;
   if (!before) return;
   const after = snapshot();
-  if (after === before || drawingOf(after) !== drawingOf(before)) return;
+  if (after === before || !settingsOnly(JSON.parse(after), JSON.parse(before))) return;
   rememberHistory(before, true);
   future.length = 0;
-}
-
-/** Whether two snapshots differ in their settings alone. */
-function settingsOnly(a, b) {
-  return a !== b && drawingOf(a) === drawingOf(b);
 }
 
 /** Whether `revision` still describes the drawing: no edit after it but
@@ -90771,8 +90818,17 @@ function commit(fn) {
   return result;
 }
 
+/** The document's data as undo keeps it, without the save history: undo
+ *  never restores the history (applyJson keeps the open one), and the
+ *  history can be most of a design's text. Saves write circuit.toJSON(). */
+function undoData() {
+  const { history, ...data } = circuit.toJSON();
+  return data;
+}
+
+/** The document's text as undo keeps it (undoData). */
 function snapshot() {
-  return JSON.stringify(circuit.toJSON());
+  return JSON.stringify(undoData());
 }
 
 function beginPreviewTransaction(startSnapshot = snapshot()) {
@@ -91012,11 +91068,11 @@ function undo() {
     return;
   }
   const kept = alignTool && keptAlignSelection();
-  const current = snapshot();
-  future.push(current);
+  const currentData = undoData();
+  future.push(JSON.stringify(currentData));
   const target = history.pop();
   applyJson(target);
-  settingsRestored(current, target);
+  settingsRestored(currentData, target);
   restoreToolState(toolState);
   if (kept) kept();
   noteDrawingReplaced();
@@ -91024,9 +91080,10 @@ function undo() {
 }
 
 /** An undo or redo that changed the settings alone (a slider's numbers)
- *  leaves what was derived current, and shows the numbers again. */
+ *  leaves what was derived current, and shows the numbers again. `from`
+ *  is the document's data before, `to` the snapshot text after. */
 function settingsRestored(from, to) {
-  if (!settingsOnly(from, to)) return;
+  if (!settingsOnly(from, JSON.parse(to))) return;
   settingsRevisions.add(modelRevision);
   signalFlowSettingsRestored();
   bodeSettingsRestored();
@@ -91039,11 +91096,11 @@ function redo() {
     return;
   }
   const kept = alignTool && keptAlignSelection();
-  const current = snapshot();
-  rememberHistory(current, false);
+  const currentData = undoData();
+  rememberHistory(JSON.stringify(currentData), false);
   const target = future.pop();
   applyJson(target);
-  settingsRestored(current, target);
+  settingsRestored(currentData, target);
   restoreToolState(toolState);
   if (kept) kept();
   noteDrawingReplaced();

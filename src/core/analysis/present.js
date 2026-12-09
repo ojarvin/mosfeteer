@@ -20,6 +20,11 @@ export function structuralKey(value) {
     return `q:${value.variable}:${structuralKey(value.numerator)}/${structuralKey(value.denominator)}`;
   }
   if (value?.kind === 'infinity') return `i:${value.sign < 0 ? -1 : 1}`;
+  // Without a rational inside, the key is the expression's own key, which
+  // rational.js keeps for each node. The text is the same.
+  if (value?.kind === 'multiply' || value?.kind === 'add' || value?.kind === 'power') {
+    try { return keyOf(value); } catch { /* a rational inside: key it here */ }
+  }
   if (value?.kind === 'multiply') return `m:${value.factors.map(structuralKey).join(',')}`;
   if (value?.kind === 'add') return `a:${value.terms.map(structuralKey).join(',')}`;
   if (value?.kind === 'power') return `p:${structuralKey(value.base)}^${value.exponent}`;

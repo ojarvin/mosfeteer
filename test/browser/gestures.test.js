@@ -165,6 +165,31 @@ describe('gestures', { skip: browserSkip() }, () => {
     assert.deepEqual(await ring(6), ['Op-amp', 'Diff', 'CMFB', 'Gm', 'Gm CMFB', 'Comp.', 'Clk. comp.', 'ADC', 'DAC']);
   });
 
+  test('a drag writes the draft one time, after the drag ends', async () => {
+    await h.evaluate(`window.__run('annotation add NOTE1 Moved 400 400')`);
+    const box = await ed(`c.labels.get('NOTE1').bbox()`);
+    const from = { x: box.x + box.w / 2, y: box.y + box.h / 2 };
+    await h.evaluate(`(() => {
+      window.__drafts = 0;
+      const set = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key, value) { if (String(key).startsWith('mosfeteer:draft:')) window.__drafts += 1; return set.call(this, key, value); };
+    })()`);
+    const a = await at(from.x, from.y);
+    const b = await at(from.x + 200, from.y + 120);
+    await h.mouse('mouseMoved', a.x, a.y, { button: 'none', buttons: 0 });
+    await h.mouse('mousePressed', a.x, a.y);
+    for (let k = 1; k <= 6; k++) {
+      await h.mouse('mouseMoved', a.x + (b.x - a.x) * k / 6, a.y + (b.y - a.y) * k / 6, { buttons: 1 });
+      await h.runTimers(200);
+    }
+    assert.equal(await ed('e.drag?.mode'), 'labelmove');
+    assert.equal(await h.evaluate('window.__drafts'), 0, 'no draft during the drag');
+    await h.mouse('mouseReleased', b.x, b.y);
+    await h.runTimers(1000);
+    assert.equal(await h.evaluate('window.__drafts'), 1, 'one draft after it');
+    assert.ok(await ed(`c.labels.get('NOTE1').anchor.x`) > 400);
+  });
+
   test('a Ctrl-drag copies a part and leaves the clipboard as it was', async () => {
     await h.evaluate(`${h.module('main.js')}.then((m) => { m.setSelection(['VIN']); m.copySelection?.(); })`);
     const clipboard = await ed('JSON.stringify(e.clipboard)');

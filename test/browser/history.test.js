@@ -165,4 +165,21 @@ describe('save history', { skip: browserSkip() }, () => {
     assert.ok(list.every((entry) => !entry.outside));
     await h.until(`!document.querySelector('.history-entry .history-outside')`);
   });
+
+  test('undo leaves the save history out of its steps and keeps the design\'s history', async () => {
+    await h.open('amp');
+    await h.evaluate(`window.__run('move M1 120 0')`);
+    await save();
+    const history = () => h.evaluate(`${h.module('editor-state.js')}.then((m) => JSON.stringify(m.editor.circuit.history))`);
+    const kept = await history();
+    assert.notEqual(kept, 'null');
+    assert.equal(await h.evaluate(`${h.module('main.js')}.then((m) => m.snapshot().includes('"history"'))`), false);
+    await h.evaluate(`window.__run('move M1 160 0')`);
+    await h.key('z', { ctrlKey: true });
+    await h.until(`window.__circuit().comps.find((c) => c.refdes === 'M1').x === 120`);
+    assert.equal(await history(), kept);
+    await h.key('z', { ctrlKey: true, shiftKey: true });
+    await h.until(`window.__circuit().comps.find((c) => c.refdes === 'M1').x === 160`);
+    assert.equal(await history(), kept);
+  });
 });
