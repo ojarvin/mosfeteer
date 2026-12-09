@@ -88,8 +88,6 @@ function writePlace(key, value) {
   try { localStorage.setItem(PLACE_KEY(key), JSON.stringify(value)); } catch { /* per-session only */ }
 }
 
-/** Within this many pixels of the pane's right edge, a dragged window docks. */
-const DOCK_EDGE = 28;
 /** A docked window's title bar dragged this far pulls it out to float. */
 const UNDOCK_DRAG = 8;
 
@@ -107,9 +105,8 @@ const DOCK_ICON = '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d=
 
 /**
  * Make `el` a floating window. `onClose` runs for its ×; `place` gives its
- * default position; `resizable` keeps the size the user drags its corner to.
- * Each window can also dock: its dock button (or a drag against the pane's
- * right edge) puts it in the side panel as a section, full width and sharing
+ * default position; `resizable` keeps the size the user drags an edge or a corner to.
+ * Each window can also dock: its dock button puts it in the side panel as a section, full width and sharing
  * the column's height; the button again, or dragging its title bar out,
  * floats it where it was. A click on a docked window's title bar folds it
  * to that bar. Where a window is, docked or not, is kept per window in this
@@ -184,7 +181,7 @@ export function floatingWindow(el, { key, onClose, place = PLACE.topRight, resiz
     const on = docked();
     dockButton.setAttribute('aria-pressed', String(on));
     dockButton.setAttribute('aria-label', on ? 'Float over the drawing' : 'Dock in the side panel');
-    dockButton.title = on ? 'Float this window over the drawing again (or drag its title bar out)' : 'Dock this window in the side panel (or drag it to the right edge)';
+    dockButton.title = on ? 'Float this window over the drawing again (or drag its title bar out)' : 'Dock this window in the side panel';
     header?.setAttribute('aria-expanded', String(!el.classList.contains('folded')));
   };
   // A docked window's height, when its top edge was dragged: a fixed share
@@ -344,14 +341,12 @@ export function floatingWindow(el, { key, onClose, place = PLACE.topRight, resiz
     let frame = 0;
     let pending = null;
     let at = null;
-    const atEdge = (e) => !!panel && e.clientX >= (start?.right ?? pane.getBoundingClientRect().right) - DOCK_EDGE;
     const follow = () => {
       frame = 0;
       const e = pending;
       stored = { ...stored, x: start.left + e.clientX - start.x, y: start.top + e.clientY - start.y };
       at = floatingWindowPosition(start.pane, start.size, stored, place, start.rail);
       el.style.transform = `translate(${at.x - start.left}px, ${at.y - start.top}px)`;
-      panel?.classList.toggle('dock-target', atEdge(e));
     };
     const settle = () => {
       if (frame) cancelAnimationFrame(frame);
@@ -388,15 +383,9 @@ export function floatingWindow(el, { key, onClose, place = PLACE.topRight, resiz
       header.removeEventListener('pointercancel', end);
       settle();
       el.classList.remove('dragging');
-      panel?.classList.remove('dock-target');
       if (!start) {
         // A click on a docked title bar folds the window to it, or unfolds it.
         if (e.type === 'pointerup') setFolded(!el.classList.contains('folded'));
-        return;
-      }
-      if (moved && e.type === 'pointerup' && atEdge(e)) {
-        stored = { ...stored, x: start.left, y: start.top };
-        setDocked(true);
         return;
       }
       if (at) stored = { ...stored, x: at.x, y: at.y };
@@ -406,13 +395,14 @@ export function floatingWindow(el, { key, onClose, place = PLACE.topRight, resiz
     header.addEventListener('pointerup', end);
     header.addEventListener('pointercancel', end);
   });
-  // ----- resizing from any corner -----
-  // A grip in each corner: dragged, that corner follows the pointer and the
-  // opposite one stays put, within the window's least size and the pane.
+  // ----- resizing from any edge or corner -----
+  // A grip on each edge and in each corner: dragged, that edge or corner
+  // follows the pointer and the opposite one stays put, within the
+  // window's least size and the pane. An edge changes one size alone.
   if (resizable) {
-    for (const corner of ['nw', 'ne', 'sw', 'se']) {
+    for (const side of ['n', 's', 'e', 'w', 'nw', 'ne', 'sw', 'se']) {
       const grip = document.createElement('div');
-      grip.className = `floating-window-grip grip-${corner}`;
+      grip.className = `floating-window-grip grip-${side}`;
       grip.setAttribute('aria-hidden', 'true');
       el.append(grip);
       grip.addEventListener('pointerdown', (ev) => {
@@ -424,14 +414,16 @@ export function floatingWindow(el, { key, onClose, place = PLACE.topRight, resiz
         const least = { w: parseFloat(style.minWidth) || 160, h: parseFloat(style.minHeight) || 100 };
         const start = { x: ev.clientX, y: ev.clientY, left: el.offsetLeft, top: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight };
         const room = paneSize();
-        const west = corner.includes('w');
-        const north = corner.includes('n');
+        const west = side.includes('w');
+        const north = side.includes('n');
+        const across = west || side.includes('e');
+        const down = north || side.includes('s');
         el.classList.add('resizing');
         const move = (e) => {
           const dx = e.clientX - start.x;
           const dy = e.clientY - start.y;
-          let w = Math.max(least.w, start.w + (west ? -dx : dx));
-          let h = Math.max(least.h, start.h + (north ? -dy : dy));
+          let w = across ? Math.max(least.w, start.w + (west ? -dx : dx)) : start.w;
+          let h = down ? Math.max(least.h, start.h + (north ? -dy : dy)) : start.h;
           let left = west ? start.left + start.w - w : start.left;
           let top = north ? start.top + start.h - h : start.top;
           // Within the pane: a corner stops at its edge, and beside the tool
@@ -444,9 +436,11 @@ export function floatingWindow(el, { key, onClose, place = PLACE.topRight, resiz
           if (left < leftmost) { w -= leftmost - left; left = leftmost; }
           w = Math.min(w, room.w - MARGIN - left);
           h = Math.min(h, room.h - MARGIN - top);
-          el.style.maxWidth = '';
-          el.style.width = `${w}px`;
-          el.style.height = `${h}px`;
+          if (across) {
+            el.style.maxWidth = '';
+            el.style.width = `${w}px`;
+          }
+          if (down) el.style.height = `${h}px`;
           el.style.left = `${left}px`;
           el.style.top = `${top}px`;
           // Its place too, immediately: the window's own resize observer places
@@ -478,8 +472,8 @@ export function floatingWindow(el, { key, onClose, place = PLACE.topRight, resiz
   });
 
   // A smaller pane (a docked side panel, a narrower window) pulls it back in;
-  // its own new size (content, or the corner grip) can push it out too.
-  // A size dragged from the corner is saved after it rests, not each frame.
+  // its own new size (content, or a grip) can push it out too.
+  // A size dragged from a grip is saved after it rests, not each frame.
   let saveTimer = 0;
   const observers = typeof ResizeObserver === 'function'
     ? [new ResizeObserver(apply), new ResizeObserver(() => {

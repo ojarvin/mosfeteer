@@ -1,6 +1,6 @@
 /** The editor's floating windows in a browser: their one title bar, the
- *  toolbar's window group and More, docking and folding, resizing from a
- *  corner, a pasted picture, and the timing editor's words. */
+ *  toolbar's window group and More, docking and folding, resizing from an
+ *  edge or a corner, a pasted picture, and the timing editor's words. */
 
 import { describe, before, after, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -152,7 +152,7 @@ describe('floating windows', { skip: browserSkip() }, () => {
     await closeAll();
   });
 
-  test('a west or north corner grip moves that edge, not the opposite one, and stops at the tool rail', async () => {
+  test('a west or north grip moves that edge, not the opposite one, and stops at the tool rail; an edge changes one size', async () => {
     await h.key('E', { shiftKey: true });
     await h.until(`!!document.querySelector('.calculator-window:not([hidden])')`);
     const rect = () => h.evaluate(`(() => { const r = document.querySelector('.calculator-window').getBoundingClientRect(); return { left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top), bottom: Math.round(r.bottom) }; })()`);
@@ -183,6 +183,35 @@ describe('floating windows', { skip: browserSkip() }, () => {
     const pushed = await rect();
     assert.ok(pushed.left > rail && pushed.left < beside.left, `stops at the rail: ${JSON.stringify({ rail, beside, pushed })}`);
     assert.ok(Math.abs(pushed.right - beside.right) <= 1, `the right edge stays: ${JSON.stringify({ beside, pushed })}`);
+    // An edge changes its one size: the east edge the width, the south edge the height.
+    const wide = await rect();
+    await drag('.grip-e', 50, 30);
+    const east = await rect();
+    assert.ok(Math.abs(east.right - (wide.right + 50)) <= 2, `east: the right edge follows ${JSON.stringify({ wide, east })}`);
+    assert.deepEqual([east.left, east.top, east.bottom], [wide.left, wide.top, wide.bottom], 'east: the other edges stay');
+    await drag('.grip-s', 40, 30);
+    const south = await rect();
+    assert.ok(Math.abs(south.bottom - (east.bottom + 30)) <= 2, `south: the bottom edge follows ${JSON.stringify({ east, south })}`);
+    assert.deepEqual([south.left, south.right, south.top], [east.left, east.right, east.top], 'south: the other edges stay');
+    await drag('.grip-n', 0, -20);
+    const north = await rect();
+    assert.ok(Math.abs(north.top - (south.top - 20)) <= 2, `north: the top edge follows ${JSON.stringify({ south, north })}`);
+    assert.equal(north.bottom, south.bottom, 'north: the bottom edge stays');
+    await closeAll();
+  });
+
+  test('a window dragged against the right edge of the pane stays floating: only its dock button docks it', async () => {
+    await h.key('E', { shiftKey: true });
+    await h.until(`!!document.querySelector('.calculator-window:not([hidden])')`);
+    const title = await h.evaluate(`(() => { const r = document.querySelector('.calculator-window .floating-window-title').getBoundingClientRect(); return { x: r.x + 10, y: r.y + r.height / 2 }; })()`);
+    const right = await h.evaluate(`Math.round(document.querySelector('.canvas-pane').getBoundingClientRect().right)`);
+    await h.mouse('mouseMoved', title.x, title.y, { button: 'none', buttons: 0 });
+    await h.mouse('mousePressed', title.x, title.y);
+    for (let k = 1; k <= 6; k++) await h.mouse('mouseMoved', title.x + (right - 4 - title.x) * k / 6, title.y, { buttons: 1 });
+    await h.mouse('mouseReleased', right - 4, title.y);
+    await h.settle();
+    assert.equal(await h.evaluate(`document.querySelector('.calculator-window').classList.contains('docked')`), false);
+    assert.equal(await h.evaluate(`!!document.querySelector('.calculator-window').closest('.canvas-pane')`), true);
     await closeAll();
   });
 

@@ -64,8 +64,7 @@ analysis, and reference windows are floating windows over it
 (`src/web/floating-window.js`): one title bar to drag, holding only its
 title, a dock button, and a close × at its right (its actions are in a
 footer), toggled from the toolbar's window group, the More
-menu, or their keys. Docked (the button, or a drag to the pane's right
-edge), a window becomes a section of the side panel that its title bar
+menu, or their keys. Docked (the button alone), a window becomes a section of the side panel that its title bar
 folds and its top edge resizes; dragging the title bar out floats it
 again. No window covers the tool rail itself (the paper below it is free).
 A window's settings are a list, one setting a row, left-aligned: the name
@@ -95,7 +94,8 @@ right, at the same margin from the right edge as from the top. A window not yet 
 open (`clearOfOthers`): beside the one its place would cover (the plots
 beside the analysis), else a step down and left; one wider than half the
 drawing opens docked instead, until there is room to float it (a window
-floated by hand stays floating). A window stays where it
+floated by hand stays floating). A resizable window resizes from each
+edge (that size alone) and each corner. A window stays where it
 is dragged (per window, in this browser); double-clicking its title bar
 puts it back in its default place, keeping its size. The window with the
 keyboard focus in it has an accent border and ring and its title at full
