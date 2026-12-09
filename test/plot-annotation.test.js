@@ -42,6 +42,23 @@ test('a box carrying a plot saves, loads, and draws the sketch instead of a fram
   assert.doesNotMatch(svgString(plain), /plot-annotation/);
 });
 
+test('a plot drawn again is the same; a new plot, a resized box, or another color draws anew', () => {
+  const circuit = new Circuit();
+  const box = circuit.addAnnotation('box', { x: 0, y: 0, end: { x: 640, y: 400 }, plot: plotData(), style: { lineStyle: 'solid' } });
+  const figure = () => svgString(circuit).match(/<g class="plot-annotation".*?<\/g>/s)[0];
+  const first = figure();
+  assert.equal(figure(), first);
+  box.plot = normalizePlot({ ...plotData(), quantity: 'G_{m}' });
+  const renamed = figure();
+  assert.notEqual(renamed, first);
+  assert.match(renamed, /𝐺<tspan[^>]*>𝑚<\/tspan>/);
+  box.end = { x: 800, y: 400 };
+  assert.match(figure(), /width="800"/);
+  assert.notEqual(figure().replace('width="800"', ''), renamed.replace('width="640"', ''));
+  box.style = { ...box.style, color: '#cc0000' };
+  assert.match(figure(), /stroke="#cc0000"/);
+});
+
 test('copying a plot copies its sketch', () => {
   const circuit = new Circuit();
   const box = circuit.addAnnotation('box', { x: 0, y: 0, end: { x: 640, y: 400 }, plot: plotData() });

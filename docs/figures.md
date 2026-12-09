@@ -137,6 +137,11 @@ A table is one math label whose lines are TeX rows: `&` between columns,
 them, an em apart; without it they align as TeX's `align` does (right, then
 left, touching). It measures and saves its size as any math label does.
 
+A box's `plot` is replaced, never edited in place (`box.plot = { ...plot, ... }`):
+the renderer keeps each plot object's drawn figure (`plotFigureSvgs`,
+`src/core/render.js`) and draws it again only for a new object, size, font
+size, color, or legend.
+
 ## Data plots
 
 A data plot is columns of numbers read from a text file: CSV, TSV, or

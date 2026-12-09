@@ -48372,30 +48372,17 @@ function plotFontSize(plot, height) {
   return Math.max(18, Math.min(38, height / rows / (response ? 10 : plot.phase ? 11 : 8)));
 }
 
+// Each plot's drawn figure, with the inputs it was drawn from. A changed
+// plot is a new object (model.js), so a drag or a redraw that leaves the
+// plot as it was does not lay it out again.
+const plotFigureSvgs = new WeakMap();
+
 /**
- * A plot annotation: the Bode sketch it carries (bode-figure.js), laid out
- * to fill its box in the drawing's ink -- axes, the straight-line sketch
- * dashed under the exact curve, and the marked frequencies by name. Its text
- * scales with the box, within label sizes.
+ * A plot's figure in a box `w` by `h`: its panes' lines, curves, dots, and
+ * text, and its markers. `curves` is its legend's curves (their dashes in
+ * black); `color` its ink.
  */
-function plotAnnotationSvg(label, opacity = '') {
-  const a = label.anchor; const b = label.end;
-  const x = Math.min(a.x, b.x); const y = Math.min(a.y, b.y);
-  const w = Math.abs(b.x - a.x); const h = Math.abs(b.y - a.y);
-  const plot = label.plot;
-  const response = FIGURE_PLOT_KINDS.has(plot.kind);
-  // A report draws a plot's text at its legend's size (`textSize`, never saved).
-  const fontSize = label.textSize || plotFontSize(plot, h);
-  // Its pane ends half a cell inside the box: a legend beside the box has
-  // its text (in colors) or its line samples (in black) a cell past it.
-  const right = LABEL_ALIGN_INSET;
-  // A response plot (signal-flow analysis) draws each trace in its color;
-  // its traces' names are math labels beside it, children of the box.
-  // An overloaded run (null) runs off the top.
-  const figure = response
-    ? plotFigure(plot, { width: w, height: h, fontSize, right })
-    : bodeFigure(plot, { width: w, height: h, phase: plot.phase, numbers: false, corners: plot.corners, quantity: plot.quantity, fontSize });
-  const color = escapeSvg(resolveColor(label.style?.color || DEFAULT_INK));
+function plotFigureSvg(plot, { w, h, fontSize, color, black, curves }) {
   const stroke = (role, ink = color) => {
     const part = PLOT_STROKES[role] || PLOT_STROKES.axis;
     return `stroke="${ink}" stroke-width="${part.width}" fill="none"${part.dash ? ` stroke-dasharray="${part.dash}"` : ''}${part.opacity ? ` stroke-opacity="${part.opacity}"` : ''}`;
@@ -48410,27 +48397,32 @@ function plotAnnotationSvg(label, opacity = '') {
     const turn = item.rotate ? ` transform="rotate(${item.rotate} ${fmt(item.x)} ${fmt(item.y)})"` : '';
     return `<text x="${fmt(item.x)}" y="${fmt(item.y)}"${turn} text-anchor="${item.anchor}" font-family="${escapeSvg(MATH_FONT_FAMILY)}" font-size="${fmt(size)}" fill="${color}" stroke="${color}" stroke-width="${fmt(size * 0.02)}">${runs}</text>`;
   };
+  // Its pane ends half a cell inside the box: a legend beside the box has
+  // its text (in colors) or its line samples (in black) a cell past it.
+  const right = LABEL_ALIGN_INSET;
+  // A response plot (signal-flow analysis) draws each trace in its color;
+  // its traces' names are math labels beside it, children of the box.
+  // An overloaded run (null) runs off the top.
+  const figure = FIGURE_PLOT_KINDS.has(plot.kind)
+    ? plotFigure(plot, { width: w, height: h, fontSize, right })
+    : bodeFigure(plot, { width: w, height: h, phase: plot.phase, numbers: false, corners: plot.corners, quantity: plot.quantity, fontSize });
   // In black (the default), each curve takes the next dash; a simulated
-  // spectrum behind them goes gray.
-  const black = plotInBlack(label);
+  // spectrum behind them goes gray, and a held one is dashed too, so it
+  // reads apart from the live one.
   const rank = new Map();
-  // Added traces dash on after the plot's own curves (a root locus's is one).
-  const legendCurves = label.circuit ? label.circuit.plotLegendCurves(label) : plotLegendCurves(plot);
-  // A held spectrum is gray too, dashed so it reads apart from the live one.
   const heldDash = new Map();
-  for (const curve of legendCurves) {
+  for (const curve of curves) {
     if (!curve.spectrum) rank.set(curve.trace, curve.rank);
     else if (curve.held !== undefined) heldDash.set(curve.trace, curve.held + 1);
   }
   // A Bode plot's phase dashes as its trace does.
   (plot.traces || []).forEach((trace, i) => { if (trace.phaseOf !== undefined && rank.has(trace.phaseOf)) rank.set(i, rank.get(trace.phaseOf)); });
-  const dashOf = (n) => PLOT_TRACE_DASHES[n % PLOT_TRACE_DASHES.length];
   const curve = (item) => {
     if (!black) return stroke(item.role, item.color ? escapeSvg(item.color) : color);
     const attrs = stroke(item.role);
-    if (item.role === 'spectrum') return `${stroke(item.role, SPECTRUM_GRAY)}${heldDash.has(item.trace) ? ` stroke-dasharray="${dashOf(heldDash.get(item.trace))}"` : ''}`;
+    if (item.role === 'spectrum') return `${stroke(item.role, SPECTRUM_GRAY)}${heldDash.has(item.trace) ? ` stroke-dasharray="${plotDash(heldDash.get(item.trace))}"` : ''}`;
     // A stem stays solid: its dot tells it apart.
-    const dash = item.role === 'curve' && !item.stem && rank.has(item.trace) ? dashOf(rank.get(item.trace)) : '';
+    const dash = item.role === 'curve' && !item.stem && rank.has(item.trace) ? plotDash(rank.get(item.trace)) : '';
     return dash ? `${attrs} stroke-dasharray="${dash}"` : attrs;
   };
   const parts = figure.items.map((item) => {
@@ -48452,6 +48444,36 @@ function plotAnnotationSvg(label, opacity = '') {
       ...layout.texts.map((t) => text({ ...t, size: 0.8 * fontSize })),
     ].join('');
   }).join('') : '';
+  return { parts: parts + markers, stroke };
+}
+
+/** The dash of a curve `n` places down a plot's legend, in black. */
+const plotDash = (n) => PLOT_TRACE_DASHES[n % PLOT_TRACE_DASHES.length];
+
+/**
+ * A plot annotation: the Bode sketch it carries (bode-figure.js), laid out
+ * to fill its box in the drawing's ink -- axes, the straight-line sketch
+ * dashed under the exact curve, and the marked frequencies by name. Its text
+ * scales with the box, within label sizes.
+ */
+function plotAnnotationSvg(label, opacity = '') {
+  const a = label.anchor; const b = label.end;
+  const x = Math.min(a.x, b.x); const y = Math.min(a.y, b.y);
+  const w = Math.abs(b.x - a.x); const h = Math.abs(b.y - a.y);
+  const plot = label.plot;
+  // A report draws a plot's text at its legend's size (`textSize`, never saved).
+  const fontSize = label.textSize || plotFontSize(plot, h);
+  const color = escapeSvg(resolveColor(label.style?.color || DEFAULT_INK));
+  const black = plotInBlack(label);
+  // Added traces dash on after the plot's own curves (a root locus's is one).
+  const legendCurves = label.circuit ? label.circuit.plotLegendCurves(label) : plotLegendCurves(plot);
+  const key = `${w},${h},${fontSize},${color},${black},${JSON.stringify(legendCurves)}`;
+  let drawn = plotFigureSvgs.get(plot);
+  if (drawn?.key !== key) {
+    drawn = { key, ...plotFigureSvg(plot, { w, h, fontSize, color, black, curves: legendCurves }) };
+    plotFigureSvgs.set(plot, drawn);
+  }
+  const { parts, stroke } = drawn;
   // In black, each curve's legend entry has its line before it, in the
   // room left for it there (a lone curve's too); notes after them none.
   // Beside the box, a line starts a cell past the pane, and ends half a
@@ -48467,14 +48489,14 @@ function plotAnnotationSvg(label, opacity = '') {
       // Stems: a solid sample with a dot, as they are drawn.
       const stems = !curve.spectrum && traceAt(plot, curve.trace)?.draw === 'stems';
       if (stems) return `<line class="plot-legend-sample" x1="${fmt(x1)}" y1="${fmt(cy)}" x2="${fmt(x2 - LABEL_ALIGN_INSET)}" y2="${fmt(cy)}" ${stroke('curve')} stroke-linecap="butt"/><circle class="plot-legend-sample" cx="${fmt(x2 - LABEL_ALIGN_INSET)}" cy="${fmt(cy)}" r="${fmt(0.22 * fontSize)}" fill="${color}" stroke="none"/>`;
-      const look = curve.spectrum ? `${stroke('curve', SPECTRUM_GRAY)}${curve.held !== undefined ? ` stroke-dasharray="${dashOf(curve.held + 1)}"` : ''}` : `${stroke('curve')}${dashOf(curve.rank) ? ` stroke-dasharray="${dashOf(curve.rank)}"` : ''}`;
+      const look = curve.spectrum ? `${stroke('curve', SPECTRUM_GRAY)}${curve.held !== undefined ? ` stroke-dasharray="${plotDash(curve.held + 1)}"` : ''}` : `${stroke('curve')}${plotDash(curve.rank) ? ` stroke-dasharray="${plotDash(curve.rank)}"` : ''}`;
       return `<line class="plot-legend-sample" x1="${fmt(x1)}" y1="${fmt(cy)}" x2="${fmt(x2)}" y2="${fmt(cy)}" ${look} stroke-linecap="butt"/>`;
     }).join('')
     : '';
   // On its own paper (#fff takes the theme's paper), so the canvas grid
   // does not run through the plot's own.
   const paper = `<rect class="plot-paper" x="0" y="0" width="${fmt(w)}" height="${fmt(h)}" fill="#fff" stroke="none"/>`;
-  return `<g class="plot-annotation" transform="translate(${fmt(x)} ${fmt(y)})"${opacity}>${paper}${parts}${markers}${samples}</g>`;
+  return `<g class="plot-annotation" transform="translate(${fmt(x)} ${fmt(y)})"${opacity}>${paper}${parts}${samples}</g>`;
 }
 
 /**
