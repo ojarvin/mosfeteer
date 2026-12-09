@@ -215,6 +215,30 @@ describe('gestures', { skip: browserSkip() }, () => {
     assert.deepEqual(await ed(`[e.drag, !!e.previewTransaction, JSON.stringify(c.components.get('RCLICK').transform)]`), [null, false, before]);
   });
 
+  test('a click on a wire, a supply, or a label leaves the focus on the drawing, and Space then adds wire stubs', async () => {
+    await h.open('amp');
+    await h.evaluate(`window.__run('add resistor RSPACE --at 1200 -400')`);
+    await h.key('f');
+    await h.settle();
+    const click = async (selector) => {
+      const p = await h.evaluate(`(() => { const r = document.querySelector('#canvas ${selector}').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+      await h.passTime(1000);
+      await h.mouse('mouseMoved', p.x, p.y, { button: 'none', buttons: 0 });
+      await h.mouse('mousePressed', p.x, p.y);
+      await h.mouse('mouseReleased', p.x, p.y);
+      await h.settle();
+      return h.evaluate(`document.activeElement?.id`);
+    };
+    // Each of these objects took the focus from the press: Space then selected it.
+    for (const selector of ['path[data-net-id][tabindex]', 'g[data-ref="VDD"][tabindex]', 'g[data-label-id][tabindex]']) {
+      assert.equal(await click(selector), 'canvas', selector);
+    }
+    await click('g[data-ref="RSPACE"][tabindex]');
+    await h.send('Input.dispatchKeyEvent', { type: 'keyDown', key: ' ', code: 'Space', text: ' ', windowsVirtualKeyCode: 32 });
+    await h.send('Input.dispatchKeyEvent', { type: 'keyUp', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
+    await h.until(`${h.module('editor-state.js')}.then((m) => !!m.editor.circuit.netOfTerminal({ comp: 'RSPACE', term: 'a' }) && !!m.editor.circuit.netOfTerminal({ comp: 'RSPACE', term: 'b' }))`);
+  });
+
   test('a Ctrl-drag copies a part and leaves the clipboard as it was', async () => {
     await h.evaluate(`${h.module('main.js')}.then((m) => { m.setSelection(['VIN']); m.copySelection?.(); })`);
     const clipboard = await ed('JSON.stringify(e.clipboard)');

@@ -4608,6 +4608,13 @@ function canvasMouseDown(ev) {
     return;
   }
   if (document.activeElement === cmdInput) cmdInput.blur();
+  // A press puts the focus on the drawing, not on the object under it. The
+  // object's own focus is for Tab, and Space on it selects it: the press
+  // keeps Space for wire stubs.
+  if (ev.target?.closest?.('[tabindex]') instanceof SVGElement) {
+    ev.preventDefault();
+    canvasEl.focus({ preventScroll: true });
+  }
   const b = ev.button;
   const rawStartWorld = clientToWorld(ev.clientX, ev.clientY);
   const startWorld = b === 0 && wire && terminalSnap ? terminalSnapWorld(rawStartWorld) : rawStartWorld;
