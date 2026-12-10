@@ -1742,16 +1742,8 @@ export class LabelInstance {
     }
   }
 
-  isOwned() {
-    return !!this.owner;
-  }
-
   isNetLabel() {
     return !!this.netId;
-  }
-
-  displayText() {
-    return this.text;
   }
 
   setNetId(netId) {
@@ -2800,17 +2792,6 @@ export class Net {
     /** Optional list of wire branches (each a polyline) for multi-way joined
      *  nets; when present the renderer draws each branch. */
     this.branches = opts.branches ? opts.branches.map((p) => clonePath(p, this.allowDiagonal)) : null;
-  }
-
-  static terminalAnchor(anchor) {
-    if (!anchor) return null;
-    if (typeof anchor === 'string') {
-      const idx = anchor.lastIndexOf('.');
-      if (idx <= 0 || idx === anchor.length - 1) return null;
-      return { comp: anchor.slice(0, idx), term: anchor.slice(idx + 1) };
-    }
-    if (anchor.comp && anchor.term) return { comp: anchor.comp, term: anchor.term };
-    return null;
   }
 
   terminalCount() {
@@ -4817,21 +4798,6 @@ export class Circuit {
     return names.map((name) => this.logicalNetGroup(name));
   }
 
-  namedNetGroups() {
-    return this.logicalNetGroups();
-  }
-
-  logicalNetOf(ref) {
-    const net = typeof ref === 'string' && this.nets.has(ref)
-      ? this.nets.get(ref)
-      : typeof ref === 'object' && ref?.id && this.nets.has(ref.id)
-        ? this.nets.get(ref.id)
-        : typeof ref === 'string' && ref.includes('.')
-          ? this.netOfTerminal(ref)
-          : null;
-    return net?.name ? this.logicalNetGroup(net.name) : null;
-  }
-
   logicallyConnected(a, b) {
     const resolve = (value) => {
       if (typeof value === 'string' && this.nets.has(value)) return this.nets.get(value);
@@ -4843,10 +4809,6 @@ export class Circuit {
     const right = resolve(b);
     if (!left || !right) return false;
     return left === right || netNamesConnect(canonicalNetName(left.name), canonicalNetName(right.name));
-  }
-
-  areLogicallyConnected(a, b) {
-    return this.logicallyConnected(a, b);
   }
 
   removeLabel(id) {
@@ -5791,8 +5753,6 @@ export class Circuit {
     return net;
   }
 
-  createNet(opts = {}) { return this.createWireNet(opts); }
-
   /** Collapse accidental duplicate terminal memberships without routing any
    * geometry. Used after batched imports where coincidence must be resolved
    * only after all copied nets have been installed. */
@@ -5925,9 +5885,6 @@ export class Circuit {
     this.syncJunctionSolders();
     return keep;
   }
-
-  attachFragmentEndpoint(...args) { return this.attachWireEndpoint(...args); }
-  attachNetEndpoint(...args) { return this.attachWireEndpoint(...args); }
 
   _replaceWireEndpoint(net, pathIndex, endpointIndex, point, terminal = null) {
     this.invalidateRoutingCache();
@@ -7384,10 +7341,6 @@ export class Circuit {
       }
     }
     return best;
-  }
-
-  _nearestNetPathPoint(net, point) {
-    return this._nearestNetPathAttachment(net, point)?.point || null;
   }
 
   _repairNetLabels(net) {
