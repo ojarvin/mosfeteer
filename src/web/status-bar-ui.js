@@ -46,11 +46,15 @@ function setStatusMessage(text, cls, full = text) {
 
 /** `status`: what the status bar says instead, shorter (a design's name
  *  where the log has its path); its tooltip is the log's line. */
+// The log keeps this many lines: the oldest go.
+const LOG_LINES = 1000;
+
 export function logLine(text, cls, { peek = true, status = null } = {}) {
   const line = document.createElement('div');
   if (cls) line.className = cls;
   line.textContent = text;
   logEl.appendChild(line);
+  while (logEl.childElementCount > LOG_LINES) logEl.firstElementChild.remove();
   logEl.scrollTop = logEl.scrollHeight;
   if (cls !== 'cmd') setStatusMessage(status ?? text, cls, text);
   if (cls === 'error' && peek) applyLogDrawerEvent({ type: 'error' });

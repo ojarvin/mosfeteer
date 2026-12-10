@@ -693,5 +693,14 @@ describe('editor chrome', { skip: browserSkip() }, () => {
     }
     assert.deepEqual([...found], []);
   });
+
+  test('the log keeps its last thousand lines', async () => {
+    const kept = await h.evaluate(`${h.module('status-bar-ui.js')}.then((m) => {
+      for (let i = 0; i < 1100; i++) m.logLine('line ' + i, 'status', { peek: false });
+      const log = document.getElementById('log');
+      return [log.childElementCount, log.lastElementChild.textContent, log.firstElementChild.textContent];
+    })`);
+    assert.deepEqual(kept, [1000, 'line 1099', 'line 100']);
+  });
 });
 
