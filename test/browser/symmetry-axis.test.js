@@ -97,6 +97,13 @@ describe('symmetry axis', { skip: browserSkip() }, () => {
     })()`);
     assert.deepEqual(drawn, { renders: 1, twin: true });
     assert.deepEqual(await ed(`c.components.get('CM2')?.transform.x`), 2400);
+    // Two edits in one task: each twin is drawn.
+    const both = await h.evaluate(`(() => {
+      window.__run('add capacitor CN1 --at 1600 800');
+      window.__run('add capacitor CP1 --at 1600 1200');
+      return new Promise((done) => requestAnimationFrame(() => done(['CN2', 'CP2'].map((ref) => !!document.querySelector('#canvas g[data-ref="' + ref + '"]')))));
+    })()`);
+    assert.deepEqual(both, [true, true]);
     await run('symmetry-axis off');
   });
 });

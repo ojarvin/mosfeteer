@@ -483,6 +483,7 @@ export function renderBeatStrip() {
 function startBeatRename(index, button) {
   const input = document.createElement('input');
   input.name = 'beat-name';
+  input.autocomplete = 'off';
   input.type = 'text';
   input.className = 'beat-rename';
   input.value = editor.circuit.beats[index]?.name || '';

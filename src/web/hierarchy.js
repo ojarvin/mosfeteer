@@ -780,6 +780,7 @@ export function appendDesignChoices(list, designs, { current = null, label = 'Fi
   list.classList.add('context-submenu-scroll');
   const search = document.createElement('input');
   search.name = 'design-search';
+  search.autocomplete = 'off';
   search.type = 'search';
   search.className = 'context-submenu-search';
   search.placeholder = 'Find a design…';

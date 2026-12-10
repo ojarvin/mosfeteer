@@ -80,9 +80,11 @@ export function axisPlacement() {
   return axis ? { pin: { ...axis.pin }, operation: axis.operation, settled: true } : null;
 }
 
-// Mirrors queued and not made yet, and whether a render waited for them.
+// Mirrors queued and not made yet, whether a render waited for them, and
+// whether one of them changed the drawing.
 let mirrorsPending = 0;
 let renderWaited = false;
+let mirrorChanged = false;
 
 /** Whether a render waits for a queued mirror: the mirror changes the
  *  drawing before the next frame, and renders it then. */
@@ -101,16 +103,23 @@ export function mirrorRecordedEdit(startSnapshot) {
   mirrorsPending += 1;
   // After the handler that recorded the edit has finished making it.
   queueMicrotask(() => {
-    mirrorsPending -= 1;
-    let changed = false;
-    if (axis === held && editor.circuit === circuit) {
-      const done = mirrorEdit(snapshotCircuit(startSnapshot), circuit, held);
-      changed = !!(done.added.length || done.moved.length || done.removed.length || done.changed.length || done.wires);
-    }
-    if (changed) markModelChanged();
-    if ((changed || renderWaited) && !mirrorsPending) {
-      renderWaited = false;
-      render();
+    try {
+      if (axis === held && editor.circuit === circuit) {
+        const done = mirrorEdit(snapshotCircuit(startSnapshot), circuit, held);
+        if (done.added.length || done.moved.length || done.removed.length || done.changed.length || done.wires) {
+          mirrorChanged = true;
+          markModelChanged();
+        }
+      }
+    } finally {
+      // The last mirror of the task draws the edit and each mirror, also
+      // after a mirror that failed.
+      mirrorsPending -= 1;
+      if (!mirrorsPending && (mirrorChanged || renderWaited)) {
+        mirrorChanged = false;
+        renderWaited = false;
+        render();
+      }
     }
   });
 }

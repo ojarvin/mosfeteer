@@ -383,6 +383,7 @@ export function startComponentRename(comp, ref) {
   if (!comp || editor.inlineInput) return;
   const input = document.createElement('input');
   input.name = 'rename';
+  input.autocomplete = 'off';
   input.type = 'text';
   input.className = 'rename-input';
   const ordinaryInstance = !isReferenceMarker(comp);
@@ -457,6 +458,7 @@ export function startNetRename(net, ref) {
   editor.componentRangeAnchor = null;
   const input = document.createElement('input');
   input.name = 'rename';
+  input.autocomplete = 'off';
   input.type = 'text';
   input.className = 'rename-input';
   input.value = net.name || '';

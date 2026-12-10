@@ -70642,6 +70642,7 @@ function renderBeatStrip() {
 function startBeatRename(index, button) {
   const input = document.createElement('input');
   input.name = 'beat-name';
+  input.autocomplete = 'off';
   input.type = 'text';
   input.className = 'beat-rename';
   input.value = editor.circuit.beats[index]?.name || '';
@@ -86432,6 +86433,7 @@ function appendDesignChoices(list, designs, { current = null, label = 'Find a de
   list.classList.add('context-submenu-scroll');
   const search = document.createElement('input');
   search.name = 'design-search';
+  search.autocomplete = 'off';
   search.type = 'search';
   search.className = 'context-submenu-search';
   search.placeholder = 'Find a design…';
@@ -88302,6 +88304,7 @@ function inlineEditSchematicBlock(component) {
   const pane = document.querySelector('.canvas-pane');
   const input = document.createElement('textarea');
   input.name = 'label-text';
+  input.autocomplete = 'off';
   input.value = component.value || '';
   input.spellcheck = false;
   input.className = `label-inline-editor block-inline-editor${transfer ? ' tf-inline-editor' : ''}`;
@@ -88512,6 +88515,7 @@ function inlineEditLabel(label, options = {}) {
   // and is shared by each LabelInstance editor, including connector labels.
   const input = document.createElement('textarea');
   input.name = 'label-text';
+  input.autocomplete = 'off';
   input.value = label.text;
   input.spellcheck = false;
   input.className = 'label-inline-editor';
@@ -105976,6 +105980,7 @@ function startComponentRename(comp, ref) {
   if (!comp || editor.inlineInput) return;
   const input = document.createElement('input');
   input.name = 'rename';
+  input.autocomplete = 'off';
   input.type = 'text';
   input.className = 'rename-input';
   const ordinaryInstance = !isReferenceMarker(comp);
@@ -106050,6 +106055,7 @@ function startNetRename(net, ref) {
   editor.componentRangeAnchor = null;
   const input = document.createElement('input');
   input.name = 'rename';
+  input.autocomplete = 'off';
   input.type = 'text';
   input.className = 'rename-input';
   input.value = net.name || '';
@@ -112424,9 +112430,11 @@ function axisPlacement() {
   return axis ? { pin: { ...axis.pin }, operation: axis.operation, settled: true } : null;
 }
 
-// Mirrors queued and not made yet, and whether a render waited for them.
+// Mirrors queued and not made yet, whether a render waited for them, and
+// whether one of them changed the drawing.
 let mirrorsPending = 0;
 let renderWaited = false;
+let mirrorChanged = false;
 
 /** Whether a render waits for a queued mirror: the mirror changes the
  *  drawing before the next frame, and renders it then. */
@@ -112445,16 +112453,23 @@ function mirrorRecordedEdit(startSnapshot) {
   mirrorsPending += 1;
   // After the handler that recorded the edit has finished making it.
   queueMicrotask(() => {
-    mirrorsPending -= 1;
-    let changed = false;
-    if (axis === held && editor.circuit === circuit) {
-      const done = mirrorEdit(snapshotCircuit(startSnapshot), circuit, held);
-      changed = !!(done.added.length || done.moved.length || done.removed.length || done.changed.length || done.wires);
-    }
-    if (changed) markModelChanged();
-    if ((changed || renderWaited) && !mirrorsPending) {
-      renderWaited = false;
-      render();
+    try {
+      if (axis === held && editor.circuit === circuit) {
+        const done = mirrorEdit(snapshotCircuit(startSnapshot), circuit, held);
+        if (done.added.length || done.moved.length || done.removed.length || done.changed.length || done.wires) {
+          mirrorChanged = true;
+          markModelChanged();
+        }
+      }
+    } finally {
+      // The last mirror of the task draws the edit and each mirror, also
+      // after a mirror that failed.
+      mirrorsPending -= 1;
+      if (!mirrorsPending && (mirrorChanged || renderWaited)) {
+        mirrorChanged = false;
+        renderWaited = false;
+        render();
+      }
     }
   });
 }
