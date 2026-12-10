@@ -21,7 +21,7 @@
  * 'mirrorY' about the horizontal one.
  */
 
-import { GRID } from './grid.js';
+import { gridSteps } from './wiring.js';
 import { transformTurn } from './geometry.js';
 import { netTerminalPositionKey, transformComponentWorld } from './model.js';
 import { captureComponentTerminalPositions, captureNetTerminalPositions, componentTerminalMoves, netsTouching, setPartValue } from './part-moves.js';
@@ -76,17 +76,7 @@ function wireSteps(circuit) {
   for (const net of circuit.nets.values()) {
     for (const path of net.paths()) {
       for (let i = 1; i < path.length; i++) {
-        const a = path[i - 1];
-        const b = path[i];
-        if (a.x !== b.x && a.y !== b.y) { steps.set([key(a), key(b)].sort().join('-'), { a, b, net: net.id }); continue; }
-        const n = Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y)) / GRID;
-        const sx = Math.sign(b.x - a.x) * GRID;
-        const sy = Math.sign(b.y - a.y) * GRID;
-        for (let k = 0; k < n; k++) {
-          const p = { x: a.x + k * sx, y: a.y + k * sy };
-          const q = { x: p.x + sx, y: p.y + sy };
-          steps.set([key(p), key(q)].sort().join('-'), { a: p, b: q, net: net.id });
-        }
+        for (const [p, q] of gridSteps(path[i - 1], path[i])) steps.set([key(p), key(q)].sort().join('-'), { a: p, b: q, net: net.id });
       }
     }
   }

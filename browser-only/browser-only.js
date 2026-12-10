@@ -23119,7 +23119,7 @@ __exports.cellDrawing = cellDrawing;
 let applyTransform, rectsOverlap, segmentCrossesRect, transformTurn; __bind(() => { ({ applyTransform, rectsOverlap, segmentCrossesRect, transformTurn } = __require("src/core/geometry.js")); });
 let GRID, snap; __bind(() => { ({ GRID, snap } = __require("src/core/grid.js")); });
 let smartRoute; __bind(() => { ({ smartRoute } = __require("src/core/router.js")); });
-let crossNetOverlaps; __bind(() => { ({ crossNetOverlaps } = __require("src/core/wiring.js")); });
+let crossNetOverlaps, gridSteps; __bind(() => { ({ crossNetOverlaps, gridSteps } = __require("src/core/wiring.js")); });
 let captureComponentTerminalPositions, componentTerminalMoves; __bind(() => { ({ captureComponentTerminalPositions, componentTerminalMoves } = __require("src/core/part-moves.js")); });
 let isReferenceMarker, transformComponentWorld; __bind(() => { ({ isReferenceMarker, transformComponentWorld } = __require("src/core/model.js")); });
 let findTopology, wiresJoining; __bind(() => { ({ findTopology, wiresJoining } = __require("src/core/topology-match.js")); });
@@ -23249,17 +23249,7 @@ function drawingKey(refs, drawing) {
     const steps = [];
     for (const path of net.paths) {
       for (let i = 1; i < path.length; i++) {
-        const a = path[i - 1];
-        const b = path[i];
-        if (a.x !== b.x && a.y !== b.y) { steps.push([rel(a), rel(b)].sort().join('-')); continue; }
-        const n = Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y)) / GRID;
-        const sx = Math.sign(b.x - a.x) * GRID;
-        const sy = Math.sign(b.y - a.y) * GRID;
-        for (let k = 0; k < n; k++) {
-          const p = { x: a.x + k * sx, y: a.y + k * sy };
-          const q = { x: p.x + sx, y: p.y + sy };
-          steps.push([rel(p), rel(q)].sort().join('-'));
-        }
+        for (const [p, q] of gridSteps(path[i - 1], path[i])) steps.push([rel(p), rel(q)].sort().join('-'));
       }
     }
     return [...new Set(steps)].sort().join(' ');
@@ -23348,14 +23338,7 @@ function gridPoints(paths) {
   for (const path of paths) {
     if (path.length === 1) out.set(pointKey(path[0]), path[0]);
     for (let i = 1; i < path.length; i++) {
-      const a = path[i - 1];
-      const b = path[i];
-      const n = Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y)) / GRID;
-      if (a.x !== b.x && a.y !== b.y) { out.set(pointKey(a), a); out.set(pointKey(b), b); continue; }
-      for (let k = 0; k <= n; k++) {
-        const p = { x: a.x + Math.sign(b.x - a.x) * GRID * k, y: a.y + Math.sign(b.y - a.y) * GRID * k };
-        out.set(pointKey(p), p);
-      }
+      for (const p of [path[i - 1], ...gridSteps(path[i - 1], path[i]).map(([, q]) => q)]) out.set(pointKey(p), p);
     }
   }
   return [...out.values()];
@@ -54462,7 +54445,7 @@ __exports.mirrorPoint = mirrorPoint;
 __exports.mirrorTransform = mirrorTransform;
 __exports.twins = twins;
 __exports.mirrorEdit = mirrorEdit;
-let GRID; __bind(() => { ({ GRID } = __require("src/core/grid.js")); });
+let gridSteps; __bind(() => { ({ gridSteps } = __require("src/core/wiring.js")); });
 let transformTurn; __bind(() => { ({ transformTurn } = __require("src/core/geometry.js")); });
 let netTerminalPositionKey, transformComponentWorld; __bind(() => { ({ netTerminalPositionKey, transformComponentWorld } = __require("src/core/model.js")); });
 let captureComponentTerminalPositions, captureNetTerminalPositions, componentTerminalMoves, netsTouching, setPartValue; __bind(() => { ({ captureComponentTerminalPositions, captureNetTerminalPositions, componentTerminalMoves, netsTouching, setPartValue } = __require("src/core/part-moves.js")); });
@@ -54544,17 +54527,7 @@ function wireSteps(circuit) {
   for (const net of circuit.nets.values()) {
     for (const path of net.paths()) {
       for (let i = 1; i < path.length; i++) {
-        const a = path[i - 1];
-        const b = path[i];
-        if (a.x !== b.x && a.y !== b.y) { steps.set([key(a), key(b)].sort().join('-'), { a, b, net: net.id }); continue; }
-        const n = Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y)) / GRID;
-        const sx = Math.sign(b.x - a.x) * GRID;
-        const sy = Math.sign(b.y - a.y) * GRID;
-        for (let k = 0; k < n; k++) {
-          const p = { x: a.x + k * sx, y: a.y + k * sy };
-          const q = { x: p.x + sx, y: p.y + sy };
-          steps.set([key(p), key(q)].sort().join('-'), { a: p, b: q, net: net.id });
-        }
+        for (const [p, q] of gridSteps(path[i - 1], path[i])) steps.set([key(p), key(q)].sort().join('-'), { a: p, b: q, net: net.id });
       }
     }
   }
@@ -58661,6 +58634,7 @@ __exports.pathSegments = pathSegments;
 __exports.compactPath = compactPath;
 __exports.normalizePath = normalizePath;
 __exports.wireSegments = wireSegments;
+__exports.gridSteps = gridSteps;
 __exports.pointOnPath = pointOnPath;
 __exports.splitBranchAt = splitBranchAt;
 __exports.normalizeBranches = normalizeBranches;
@@ -58768,6 +58742,19 @@ function between(n, a, b) {
 }
 
 /** True if grid point `p` lies on any segment of `path` (interior or vertex). */
+/** The grid steps of segment `a`-`b`, each `[p, q]` one cell long; a
+ *  diagonal segment is one step. */
+function gridSteps(a, b) {
+  if (a.x !== b.x && a.y !== b.y) return [[a, b]];
+  const n = Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y)) / GRID;
+  const sx = Math.sign(b.x - a.x) * GRID;
+  const sy = Math.sign(b.y - a.y) * GRID;
+  return Array.from({ length: n }, (_, k) => {
+    const p = { x: a.x + k * sx, y: a.y + k * sy };
+    return [p, { x: p.x + sx, y: p.y + sy }];
+  });
+}
+
 function pointOnPath(p, path = []) {
   const P = { x: snap(p.x), y: snap(p.y) };
   for (let i = 1; i < path.length; i++) {

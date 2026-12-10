@@ -17,7 +17,7 @@
 import { applyTransform, rectsOverlap, segmentCrossesRect, transformTurn } from './geometry.js';
 import { GRID, snap } from './grid.js';
 import { smartRoute } from './router.js';
-import { crossNetOverlaps } from './wiring.js';
+import { crossNetOverlaps, gridSteps } from './wiring.js';
 import { captureComponentTerminalPositions, componentTerminalMoves } from './part-moves.js';
 import { isReferenceMarker, transformComponentWorld } from './model.js';
 import { findTopology, wiresJoining } from './topology-match.js';
@@ -124,17 +124,7 @@ function drawingKey(refs, drawing) {
     const steps = [];
     for (const path of net.paths) {
       for (let i = 1; i < path.length; i++) {
-        const a = path[i - 1];
-        const b = path[i];
-        if (a.x !== b.x && a.y !== b.y) { steps.push([rel(a), rel(b)].sort().join('-')); continue; }
-        const n = Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y)) / GRID;
-        const sx = Math.sign(b.x - a.x) * GRID;
-        const sy = Math.sign(b.y - a.y) * GRID;
-        for (let k = 0; k < n; k++) {
-          const p = { x: a.x + k * sx, y: a.y + k * sy };
-          const q = { x: p.x + sx, y: p.y + sy };
-          steps.push([rel(p), rel(q)].sort().join('-'));
-        }
+        for (const [p, q] of gridSteps(path[i - 1], path[i])) steps.push([rel(p), rel(q)].sort().join('-'));
       }
     }
     return [...new Set(steps)].sort().join(' ');
@@ -223,14 +213,7 @@ function gridPoints(paths) {
   for (const path of paths) {
     if (path.length === 1) out.set(pointKey(path[0]), path[0]);
     for (let i = 1; i < path.length; i++) {
-      const a = path[i - 1];
-      const b = path[i];
-      const n = Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y)) / GRID;
-      if (a.x !== b.x && a.y !== b.y) { out.set(pointKey(a), a); out.set(pointKey(b), b); continue; }
-      for (let k = 0; k <= n; k++) {
-        const p = { x: a.x + Math.sign(b.x - a.x) * GRID * k, y: a.y + Math.sign(b.y - a.y) * GRID * k };
-        out.set(pointKey(p), p);
-      }
+      for (const p of [path[i - 1], ...gridSteps(path[i - 1], path[i]).map(([, q]) => q)]) out.set(pointKey(p), p);
     }
   }
   return [...out.values()];

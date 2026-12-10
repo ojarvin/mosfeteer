@@ -68,6 +68,7 @@ const RULES = [
   { what: 'a number shown to the reader: use numberText, numberTex, siText, rounded (number-text.js)', pattern: /toPrecision\((2|3|4|5)\)/, home: ['src/core/number-text.js', 'src/core/plot-scale.js', 'src/web/e-series.js'] },
   { what: 'an SI prefix table: use SI_INPUT, SI_SHOWN, shownPrefix (si.js)', pattern: /'-6': |\bu: '[µμ]'|\[1e-6, '|u: -6\b/, home: ['src/core/si.js'] },
   { what: 'the Greek μ for micro: show the micro sign µ (si.js MICRO)', pattern: /μ/, home: ['src/core/si.js', 'src/core/calculator.js', 'src/core/part-value.js', 'src/core/mos-size.js', 'src/core/tex-markup.js'] },
+  { what: 'a segment walked a grid cell at a time: use gridSteps (wiring.js)', pattern: /Math\.sign\(\w+\.x - \w+\.x\) \* GRID;/, home: ['src/core/wiring.js'] },
   { what: 'a circuit copied by a JSON round trip: Circuit.fromJSON(circuit.toJSON()) copies it', pattern: /fromJSON\(JSON\.parse\(JSON\.stringify/, home: [] },
 ];
 

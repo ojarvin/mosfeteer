@@ -91,6 +91,19 @@ function between(n, a, b) {
 }
 
 /** True if grid point `p` lies on any segment of `path` (interior or vertex). */
+/** The grid steps of segment `a`-`b`, each `[p, q]` one cell long; a
+ *  diagonal segment is one step. */
+export function gridSteps(a, b) {
+  if (a.x !== b.x && a.y !== b.y) return [[a, b]];
+  const n = Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y)) / GRID;
+  const sx = Math.sign(b.x - a.x) * GRID;
+  const sy = Math.sign(b.y - a.y) * GRID;
+  return Array.from({ length: n }, (_, k) => {
+    const p = { x: a.x + k * sx, y: a.y + k * sy };
+    return [p, { x: p.x + sx, y: p.y + sy }];
+  });
+}
+
 export function pointOnPath(p, path = []) {
   const P = { x: snap(p.x), y: snap(p.y) };
   for (let i = 1; i < path.length; i++) {

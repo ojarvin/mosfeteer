@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { autoRoute, balancedCrossCoupling, gateBodyCrossingAllowed, segmentsCross, smartRoute, segThroughInterior, steinerBranches, steinerRoute } from '../src/core/router.js';
 import { onGrid } from '../src/core/grid.js';
-import { junctionPoints } from '../src/core/wiring.js';
+import { gridSteps, junctionPoints } from '../src/core/wiring.js';
 import { Circuit } from '../src/core/model.js';
 import { runCommand } from '../src/core/commands.js';
 
@@ -798,4 +798,13 @@ test('a net past the exact Steiner limit routes with no spur: each wire end is a
   for (const path of paths) path.forEach((p, i) => ends.set(key(p), (ends.get(key(p)) || 0) + (i === 0 || i === path.length - 1 ? 1 : 2)));
   const loose = [...ends].filter(([point, arms]) => arms === 1 && !pins.some((pin) => key(pin) === point));
   assert.deepEqual(loose, []);
+});
+
+test('gridSteps walks an axis segment one grid cell at a time; a diagonal is one step', () => {
+  assert.deepEqual(gridSteps({ x: 0, y: 0 }, { x: 120, y: 0 }), [
+    [{ x: 0, y: 0 }, { x: 40, y: 0 }], [{ x: 40, y: 0 }, { x: 80, y: 0 }], [{ x: 80, y: 0 }, { x: 120, y: 0 }],
+  ]);
+  assert.deepEqual(gridSteps({ x: 0, y: 80 }, { x: 0, y: 0 }), [[{ x: 0, y: 80 }, { x: 0, y: 40 }], [{ x: 0, y: 40 }, { x: 0, y: 0 }]]);
+  assert.deepEqual(gridSteps({ x: 0, y: 0 }, { x: 40, y: 40 }), [[{ x: 0, y: 0 }, { x: 40, y: 40 }]]);
+  assert.deepEqual(gridSteps({ x: 40, y: 40 }, { x: 40, y: 40 }), []);
 });
