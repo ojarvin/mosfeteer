@@ -18,8 +18,17 @@ export function element(tag, props = {}, children = []) {
     else if (value !== undefined && value !== null && value !== false) node.setAttribute(key, value === true ? '' : value);
   }
   node.append(...children);
+  if (FORM_FIELDS.has(tag) && !node.id && !node.name) {
+    node.name = node.classList[0] || node.getAttribute('type') || tag;
+    // The name is not for the browser to suggest values it saved.
+    if (!node.hasAttribute('autocomplete')) node.setAttribute('autocomplete', 'off');
+  }
   return node;
 }
+
+/** The tags of the form fields. A field has an id or a name: the browser
+ *  reports one without. */
+const FORM_FIELDS = new Set(['input', 'select', 'textarea']);
 
 /**
  * Apply a text field when it is done with: Enter, or focus leaving it

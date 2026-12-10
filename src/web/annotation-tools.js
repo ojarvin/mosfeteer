@@ -111,6 +111,7 @@ export function promptText({ title, placeholder = '', value = '' }) {
   heading.className = 'label-prompt-title';
   heading.textContent = title;
   const input = document.createElement('input');
+  input.name = 'annotation-text';
   input.type = 'text';
   input.spellcheck = false;
   input.autocomplete = 'off';

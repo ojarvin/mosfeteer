@@ -57,6 +57,7 @@ export function inlineEditSchematicBlock(component) {
   const transfer = isSignalBlock(component);
   const pane = document.querySelector('.canvas-pane');
   const input = document.createElement('textarea');
+  input.name = 'label-text';
   input.value = component.value || '';
   input.spellcheck = false;
   input.className = `label-inline-editor block-inline-editor${transfer ? ' tf-inline-editor' : ''}`;
@@ -266,6 +267,7 @@ export function inlineEditLabel(label, options = {}) {
   // Ordinary Enter commits. Shift+Enter is reserved for inserting a newline
   // and is shared by each LabelInstance editor, including connector labels.
   const input = document.createElement('textarea');
+  input.name = 'label-text';
   input.value = label.text;
   input.spellcheck = false;
   input.className = 'label-inline-editor';

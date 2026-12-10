@@ -373,6 +373,7 @@ export function openQuickAdd({ clientX, clientY, point, fromWire = false, swap =
   el.setAttribute('role', 'dialog');
   el.setAttribute('aria-label', swap?.shapes ? 'Change the shape' : swap ? 'Change the part type' : 'Add a part at the wire end');
   const input = document.createElement('input');
+  input.name = 'quick-add';
   input.type = 'text';
   input.className = 'quick-add-input';
   input.placeholder = swap ? `${swap.refs.length > 1 ? `${swap.refs.length} ${swap.shapes ? 'shapes' : 'parts'}` : swap.refs[0]} becomes…` : 'Add part…';

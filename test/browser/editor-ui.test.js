@@ -680,5 +680,18 @@ describe('editor chrome', { skip: browserSkip() }, () => {
     assert.equal(await root(), wire);
     await h.key('Escape');
   });
+
+  test('each form field in the editor and its windows has an id or a name', async () => {
+    await h.open('modulator');
+    const nameless = () => h.evaluate(`[...document.querySelectorAll('input, select, textarea')].filter((field) => !field.id && !field.name).map((field) => field.className || field.outerHTML.slice(0, 60))`);
+    const found = new Set(await nameless());
+    for (const key of ['S', 'W', 'N', 'Z', 'Y', 'K', 'E']) {
+      await h.key(key, { shiftKey: true });
+      await h.settle();
+      for (const field of await nameless()) found.add(`Shift+${key}: ${field}`);
+      await h.key(key, { shiftKey: true });
+    }
+    assert.deepEqual([...found], []);
+  });
 });
 

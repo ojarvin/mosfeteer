@@ -116,6 +116,7 @@ function fileInput({ documentImpl = globalThis.document, accept = '.json,applica
   if (!documentImpl) throw new Error('browser file input is unavailable');
   return new Promise((resolve) => {
     const input = documentImpl.createElement('input');
+    input.name = 'files';
     input.type = 'file';
     input.accept = accept;
     input.multiple = multiple;

@@ -2264,6 +2264,7 @@ function openCaptionField(tile, { value, placeholder, label, commit }) {
   const rect = worldToScreen(tile);
   const pane = paneSize();
   const input = document.createElement('input');
+  input.name = 'tags';
   input.type = 'text';
   input.className = 'atlas-tags glass';
   input.value = value;

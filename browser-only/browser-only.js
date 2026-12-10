@@ -60104,6 +60104,7 @@ function fillNoiseSources() {
   analysisNoiseSources.replaceChildren(...noiseCandidates(editor.circuit).map((refdes) => {
     const label = document.createElement('label');
     const input = document.createElement('input');
+    input.name = 'analysis-option';
     input.type = 'checkbox';
     input.checked = true;
     input.dataset.noiseSource = refdes;
@@ -60676,6 +60677,7 @@ function analysisEquationGroup(id) {
 
 function annotateToggle(label) {
   const input = document.createElement('input');
+  input.name = 'annotate';
   input.type = 'checkbox';
   input.className = 'analysis-annotate-toggle';
   input.title = label;
@@ -61681,6 +61683,7 @@ function promptText({ title, placeholder = '', value = '' }) {
   heading.className = 'label-prompt-title';
   heading.textContent = title;
   const input = document.createElement('input');
+  input.name = 'annotation-text';
   input.type = 'text';
   input.spellcheck = false;
   input.autocomplete = 'off';
@@ -68421,6 +68424,7 @@ function openCaptionField(tile, { value, placeholder, label, commit }) {
   const rect = worldToScreen(tile);
   const pane = paneSize();
   const input = document.createElement('input');
+  input.name = 'tags';
   input.type = 'text';
   input.className = 'atlas-tags glass';
   input.value = value;
@@ -70626,6 +70630,7 @@ function renderBeatStrip() {
 
 function startBeatRename(index, button) {
   const input = document.createElement('input');
+  input.name = 'beat-name';
   input.type = 'text';
   input.className = 'beat-rename';
   input.value = editor.circuit.beats[index]?.name || '';
@@ -80567,8 +80572,17 @@ function element(tag, props = {}, children = []) {
     else if (value !== undefined && value !== null && value !== false) node.setAttribute(key, value === true ? '' : value);
   }
   node.append(...children);
+  if (FORM_FIELDS.has(tag) && !node.id && !node.name) {
+    node.name = node.classList[0] || node.getAttribute('type') || tag;
+    // The name is not for the browser to suggest values it saved.
+    if (!node.hasAttribute('autocomplete')) node.setAttribute('autocomplete', 'off');
+  }
   return node;
 }
+
+/** The tags of the form fields. A field has an id or a name: the browser
+ *  reports one without. */
+const FORM_FIELDS = new Set(['input', 'select', 'textarea']);
 
 /**
  * Apply a text field when it is done with: Enter, or focus leaving it
@@ -86406,6 +86420,7 @@ function appendDesignPicker(group, scope, current) {
 function appendDesignChoices(list, designs, { current = null, label = 'Find a design', empty = 'No designs in the workspace', pick }) {
   list.classList.add('context-submenu-scroll');
   const search = document.createElement('input');
+  search.name = 'design-search';
   search.type = 'search';
   search.className = 'context-submenu-search';
   search.placeholder = 'Find a design…';
@@ -87665,6 +87680,7 @@ function openQuickAdd({ clientX, clientY, point, fromWire = false, swap = null }
   el.setAttribute('role', 'dialog');
   el.setAttribute('aria-label', swap?.shapes ? 'Change the shape' : swap ? 'Change the part type' : 'Add a part at the wire end');
   const input = document.createElement('input');
+  input.name = 'quick-add';
   input.type = 'text';
   input.className = 'quick-add-input';
   input.placeholder = swap ? `${swap.refs.length > 1 ? `${swap.refs.length} ${swap.shapes ? 'shapes' : 'parts'}` : swap.refs[0]} becomes…` : 'Add part…';
@@ -88274,6 +88290,7 @@ function inlineEditSchematicBlock(component) {
   const transfer = isSignalBlock(component);
   const pane = document.querySelector('.canvas-pane');
   const input = document.createElement('textarea');
+  input.name = 'label-text';
   input.value = component.value || '';
   input.spellcheck = false;
   input.className = `label-inline-editor block-inline-editor${transfer ? ' tf-inline-editor' : ''}`;
@@ -88483,6 +88500,7 @@ function inlineEditLabel(label, options = {}) {
   // Ordinary Enter commits. Shift+Enter is reserved for inserting a newline
   // and is shared by each LabelInstance editor, including connector labels.
   const input = document.createElement('textarea');
+  input.name = 'label-text';
   input.value = label.text;
   input.spellcheck = false;
   input.className = 'label-inline-editor';
@@ -101849,6 +101867,7 @@ function fileInput({ documentImpl = globalThis.document, accept = '.json,applica
   if (!documentImpl) throw new Error('browser file input is unavailable');
   return new Promise((resolve) => {
     const input = documentImpl.createElement('input');
+    input.name = 'files';
     input.type = 'file';
     input.accept = accept;
     input.multiple = multiple;
@@ -105941,6 +105960,7 @@ function installMarkupShortcuts() {
 function startComponentRename(comp, ref) {
   if (!comp || editor.inlineInput) return;
   const input = document.createElement('input');
+  input.name = 'rename';
   input.type = 'text';
   input.className = 'rename-input';
   const ordinaryInstance = !isReferenceMarker(comp);
@@ -106014,6 +106034,7 @@ function startNetRename(net, ref) {
   editor.netRangeAnchor = net.id;
   editor.componentRangeAnchor = null;
   const input = document.createElement('input');
+  input.name = 'rename';
   input.type = 'text';
   input.className = 'rename-input';
   input.value = net.name || '';

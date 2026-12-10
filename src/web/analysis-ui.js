@@ -58,6 +58,7 @@ function fillNoiseSources() {
   analysisNoiseSources.replaceChildren(...noiseCandidates(editor.circuit).map((refdes) => {
     const label = document.createElement('label');
     const input = document.createElement('input');
+    input.name = 'analysis-option';
     input.type = 'checkbox';
     input.checked = true;
     input.dataset.noiseSource = refdes;
@@ -630,6 +631,7 @@ function analysisEquationGroup(id) {
 
 function annotateToggle(label) {
   const input = document.createElement('input');
+  input.name = 'annotate';
   input.type = 'checkbox';
   input.className = 'analysis-annotate-toggle';
   input.title = label;

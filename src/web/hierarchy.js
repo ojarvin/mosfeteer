@@ -779,6 +779,7 @@ function appendDesignPicker(group, scope, current) {
 export function appendDesignChoices(list, designs, { current = null, label = 'Find a design', empty = 'No designs in the workspace', pick }) {
   list.classList.add('context-submenu-scroll');
   const search = document.createElement('input');
+  search.name = 'design-search';
   search.type = 'search';
   search.className = 'context-submenu-search';
   search.placeholder = 'Find a design…';
