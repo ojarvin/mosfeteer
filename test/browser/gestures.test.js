@@ -215,6 +215,22 @@ describe('gestures', { skip: browserSkip() }, () => {
     assert.deepEqual(await ed(`[e.drag, !!e.previewTransaction, JSON.stringify(c.components.get('RCLICK').transform)]`), [null, false, before]);
   });
 
+  test('a zoom box fits clear of an open window, as F does', async () => {
+    await h.key('N', { shiftKey: true });
+    await h.until(`!!document.querySelector('.notes-window:not([hidden])')`);
+    await drag({ x: -200, y: -500 }, { x: 200, y: -100 }, { button: 'right' });
+    await h.passTime(2000);
+    await h.settle();
+    const clear = await h.evaluate(`${h.module('canvas-view.js')}.then((m) => {
+      const win = document.querySelector('.notes-window').getBoundingClientRect();
+      const a = m.worldToClient(-200, -500);
+      const b = m.worldToClient(200, -100);
+      return b.x <= win.left || a.x >= win.right || b.y <= win.top || a.y >= win.bottom;
+    })`);
+    assert.equal(clear, true);
+    await h.key('N', { shiftKey: true });
+  });
+
   test('a click on a wire, a supply, or a label leaves the focus on the drawing, and Space then adds wire stubs', async () => {
     await h.open('amp');
     await h.evaluate(`window.__run('add resistor RSPACE --at 1200 -400')`);

@@ -73609,16 +73609,10 @@ function zoomToPercent(percent, { animate = false } = {}) {
   }
 }
 
+/** The view on world rectangle `r` (x0, y0, x1, y1), as F fits the drawing:
+ *  clear of the tool rail and the open windows. */
 function zoomToWorldRect(r) {
-  const pad = 60;
-  const aspect = editor.view.w / editor.view.h;
-  let tw = r.x1 - r.x0 + pad * 2;
-  let th = r.y1 - r.y0 + pad * 2;
-  if (tw / th > aspect) th = tw / aspect;
-  else tw = th * aspect;
-  tw = Math.min(Math.max(tw, minViewW()), maxViewW());
-  th = tw / aspect;
-  animateViewTo({ x: (r.x0 + r.x1) / 2 - tw / 2, y: (r.y0 + r.y1) / 2 - th / 2, w: tw, h: th });
+  animateViewTo({ ...editor.view, ...fittedView({ x: r.x0, y: r.y0, w: r.x1 - r.x0, h: r.y1 - r.y0 }) });
 }
 
 __exports.PAN_MARGIN = PAN_MARGIN;
