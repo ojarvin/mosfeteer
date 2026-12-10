@@ -233,6 +233,17 @@ and combines stages as a product. Feedback remains coupled. See
 [Topological small-signal analysis](topological-small-signal.md) for the rules,
 examples, and textbook references.
 
+The exact results are checked against an independent numeric MNA solve
+(`test/helpers/numeric-mna-oracle.js`) over the one- and two-transistor
+circuits of Razavi's "Analog Design Experiments With AI--Part 1" (IEEE SSC
+Magazine, Fall 2025) and the textbook stages around them
+(`test/analysis-razavi-circuits.test.js`): A_v, Z_in, Z_out, G_m or Z_m and A_i
+at several frequencies, with and without the body effect, the Miller split
+off; his hand results under his assumptions; and each shown approximation
+tending to the exact result as g_m r_o grows. A sum shown inside a parallel
+combination or after a minus sign takes brackets, including a product shown
+as its flat sum (`r_o (1 + g_m R_S)` as `g_m r_o R_S + r_o`).
+
 ## Presentation options
 
 These options are applied after the exact solve and affect only the displayed

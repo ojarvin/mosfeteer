@@ -6,6 +6,7 @@ const PASSTHROUGH_OPTIONS = Object.freeze([
   'values', 'parameters', 'params', 's', 'variable', 'ops', 'maxOperations',
   'budget', 'valueOf', 'resolveValue',
   'topologicalSolve', 'topologicalPresentation', 'transferFunctions', 'loopGain',
+  'millerApproximation',
 ]);
 
 function engineOptions(options) {

@@ -160,3 +160,18 @@ test('a quadratic formula with sign 0 is the root pair, written with plus-minus'
   assert.match(render(formula(0, numericInteger(0))), /^\\frac\{\\pm \\sqrt\{/);
   assert.match(render(formula(-1, numericInteger(0))), /^\\frac\{-\\sqrt\{/);
 });
+
+test('a product shown as a flat sum is bracketed in a parallel and after a minus sign', async () => {
+  const { Circuit } = await import('../src/core/model.js');
+  const { runCommand } = await import('../src/core/commands.js');
+  const { analyzeSmallSignal } = await import('../src/core/analysis/index.js');
+  const circuit = new Circuit();
+  for (const line of ['add input VIN --at -400 0', 'add output VOUT --at 400 -200', 'add nmos M1 --at 0 0', 'add resistor RD --at 120 -400 --rot 90',
+    'add resistor RS --at 120 280 --rot 90', 'add ground GND --at 120 560', 'add supply VDD --at 120 -720',
+    'connect VIN.p M1.g', 'connect M1.d RD.b VOUT.p', 'connect M1.s RS.a', 'connect RS.b GND.gnd', 'connect RD.a VDD.p']) runCommand(circuit, line);
+  const report = analyzeSmallSignal(circuit, { input: 'VIN', output: 'VOUT' });
+  assert.equal(report.ok, true, report.error);
+  // r_o (1 + g_m R_S) is shown as g_m r_o R_S + r_o: the looking-in
+  // resistance of the drain, in parallel with R_D.
+  assert.match(report.reports.transfer.equation, /\\left\(\\left\(g_\{m1\} \\, r_\{o1\} \\, R_\{S\} \+ r_\{o1\}\\right\) \\parallel R_\{D\}\\right\)/);
+});

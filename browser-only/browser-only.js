@@ -6527,6 +6527,7 @@ const PASSTHROUGH_OPTIONS = Object.freeze([
   'values', 'parameters', 'params', 's', 'variable', 'ops', 'maxOperations',
   'budget', 'valueOf', 'resolveValue',
   'topologicalSolve', 'topologicalPresentation', 'transferFunctions', 'loopGain',
+  'millerApproximation',
 ]);
 
 function engineOptions(options) {
@@ -13922,7 +13923,7 @@ function renderRational(value, context, options) {
   const fraction = isNumber(denominator) && denominator.numerator === 1n && denominator.denominator === 1n
     ? numeratorText
     : `\\frac{${numeratorText}}{${denominatorText}}`;
-  return negative ? `-${markedBody(denominatorText) === '1' && numerator.kind === 'add' ? parenthesize(fraction) : fraction}` : fraction;
+  return negative ? `-${markedBody(denominatorText) === '1' && precedence(numerator) === PRECEDENCE.sum ? parenthesize(fraction) : fraction}` : fraction;
 }
 
 function operandsOf(metadata) {
@@ -13971,6 +13972,9 @@ function renderParallel(value, context, options) {
 
 function precedence(value) {
   if (value?.kind === 'add') return PRECEDENCE.sum;
+  // A product shown as its flat sum (flatResistiveSum) binds as a sum: in a
+  // parallel or after a minus sign it takes brackets.
+  if (value?.kind === 'multiply' && flatResistiveSum(value)) return PRECEDENCE.sum;
   if (value?.kind === 'multiply') return PRECEDENCE.product;
   if (value?.kind === 'power') return PRECEDENCE.power;
   return PRECEDENCE.atom;
