@@ -76,13 +76,8 @@ function mapObject(values) {
 }
 
 function modelRegions(options) {
-  const explicit = firstDefined(
-    options.deviceRegions,
-    options.modelOverrides,
-    options.models,
-  );
-  if (explicit !== undefined) return explicit;
-  const source = firstDefined(options.devices, options.deviceOverrides);
+  if (options.deviceRegions !== undefined) return options.deviceRegions;
+  const source = options.devices;
   if (!source || typeof source === 'string') return source;
   const entries = (source instanceof Map ? [...source.entries()] : Object.entries(source))
     .filter(([, value]) => typeof value === 'string'
@@ -141,7 +136,7 @@ function normalizeOptions(options, circuit, symbolic, ops) {
     DEFAULTS.dominantPoleApproximation,
   );
 
-  const devices = mapObject(options.devices || options.deviceOptions || options.deviceOverrides);
+  const devices = mapObject(options.devices);
   for (const component of circuit.components.values()) {
     if (!MOS_TYPES.has(component.type)) continue;
     const suffix = String(component.refdes).replace(/^M(?=[A-Za-z0-9_])/, '').replace(/[^A-Za-z0-9]/g, '_');

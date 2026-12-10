@@ -153,13 +153,6 @@ function normalizeModel(value) {
   return String(value).trim().toLowerCase().replace(/_/g, '-');
 }
 
-/** Convert legacy context options after at the device boundary. */
-function normalizeDeviceContext(context = {}) {
-  if (context.deviceRegions) return context;
-  const legacy = context.modelOverrides || context.models || context.overrides;
-  return legacy ? { ...context, deviceRegions: legacy } : context;
-}
-
 /** `ro` for M1 is `ro1`, `rd` for D1 `rd1`: the device's own letter
  *  (`letter`) leaves its name. */
 function parameterName(prefix, refdes, letter = 'M') {
@@ -479,13 +472,13 @@ function convertOneComponent(circuit, component, context) {
 /** Convert one circuit component into flat, exact MNA-ready primitive descriptors. */
 export function componentToPrimitives(circuit, component, context = {}) {
   if (!circuit || !component) throw new TypeError('component conversion requires a Circuit and component');
-  return convertOneComponent(circuit, component, normalizeDeviceContext(context || {}));
+  return convertOneComponent(circuit, component, context || {});
 }
 
 /** Convert each supported electrical component in a Circuit. */
 export function convertCircuitToPrimitives(circuit, context = {}) {
   if (!circuit?.components?.values) throw new TypeError('primitive conversion requires a Circuit');
-  context = normalizeDeviceContext(context || {});
+  context = context || {};
   const primitives = [];
   const diagnostics = [];
   const nodes = new Set();

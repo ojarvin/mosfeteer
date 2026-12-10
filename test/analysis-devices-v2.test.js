@@ -199,7 +199,7 @@ test('legacy MOS current-source override is rejected with a migration diagnostic
   attach(circuit, 'G', 'M1.g');
   const result = componentToPrimitives(circuit, mos, {
     ...contextFor(circuit),
-    modelOverrides: new Map([['M1', 'current-source']]),
+    deviceRegions: new Map([['M1', 'current-source']]),
   });
   assert.deepEqual(result.primitives, []);
   assert.equal(result.diagnostics[0].code, 'legacy-mos-current-source');
@@ -207,6 +207,6 @@ test('legacy MOS current-source override is rejected with a migration diagnostic
   assert.match(result.diagnostics[0].migration, /Remove the override/);
   assert.equal(convertCircuitToPrimitives(circuit, {
     ...contextFor(circuit),
-    modelOverrides: new Map([['M1', 'current-source']]),
+    deviceRegions: new Map([['M1', 'current-source']]),
   }).ok, false);
 });

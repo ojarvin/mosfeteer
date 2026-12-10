@@ -24,56 +24,9 @@ function engineOptions(options) {
   };
 }
 
-function triodeRegions(value) {
-  const entries = value instanceof Map ? [...value.entries()]
-    : Array.isArray(value) ? value.map((entry) => String(entry).split('='))
-      : value && typeof value === 'object' ? Object.entries(value) : [];
-  return Object.fromEntries(entries.flatMap(([refdes, model]) => {
-    const region = typeof model === 'object' ? model.region ?? model.model : model;
-    return String(region).toLowerCase() === 'triode' ? [[refdes, { region: 'triode' }]] : [];
-  }));
-}
-
-function compatibilityOptions(options) {
-  return {
-    ...options,
-    deviceRegions: options.deviceRegions ?? triodeRegions(options.models),
-    neglectBodyEffect: options.neglectBodyEffect ?? options.ignoreBodyEffect,
-    highIntrinsicGain: options.highIntrinsicGain ?? options.gmroLarge,
-    neglectChannelLengthModulation: options.neglectChannelLengthModulation
-      ?? options.ignoreChannelLengthModulation,
-    dominantPole: options.dominantPole ?? options.dominantPoleApproximation,
-  };
-}
-
 /** Run one exact symbolic solve and expose the stable combined report shape. */
 export function analyzeSmallSignal(circuit, options = {}) {
   return adaptCombinedReport(analyzeSmallSignalV2(circuit, engineOptions(options)));
-}
-
-function quantityReport(combined, key) {
-  const report = combined.reports[key];
-  return {
-    ...report,
-    dcGain: combined.dcGain,
-    dcInputImpedance: combined.dcInputImpedance,
-    dcOutputImpedance: combined.dcOutputImpedance,
-  };
-}
-
-/** Compatibility wrapper for callers that display only input impedance. */
-export function analyzeInputImpedance(circuit, input, options = {}) {
-  return quantityReport(analyzeSmallSignal(circuit, compatibilityOptions({ ...options, input })), 'input');
-}
-
-/** Compatibility wrapper for callers that display only output impedance. */
-export function analyzeOutputImpedance(circuit, output, options = {}) {
-  return quantityReport(analyzeSmallSignal(circuit, compatibilityOptions({ ...options, output })), 'output');
-}
-
-/** Compatibility wrapper for callers that display only voltage transfer. */
-export function analyzeTransferFunction(circuit, output, options = {}) {
-  return quantityReport(analyzeSmallSignal(circuit, compatibilityOptions({ ...options, output })), 'transfer');
 }
 
 /** Return true when an expression retains the Laplace variable. */

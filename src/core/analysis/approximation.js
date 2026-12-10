@@ -50,7 +50,7 @@ function deviceParameter(device, prefix, aliases) {
 
 function deviceRecords(options) {
   const parameterSource = options.parameters || options.deviceParameters || {};
-  const settingSource = options.devices || options.deviceOptions || options.deviceOverrides || {};
+  const settingSource = options.devices || {};
   const records = new Map();
   for (const [id, value] of [...entries(parameterSource), ...entries(settingSource)]) {
     const key = String(id);

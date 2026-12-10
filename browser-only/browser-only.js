@@ -451,7 +451,7 @@ function deviceParameter(device, prefix, aliases) {
 
 function deviceRecords(options) {
   const parameterSource = options.parameters || options.deviceParameters || {};
-  const settingSource = options.devices || options.deviceOptions || options.deviceOverrides || {};
+  const settingSource = options.devices || {};
   const records = new Map();
   for (const [id, value] of [...entries(parameterSource), ...entries(settingSource)]) {
     const key = String(id);
@@ -2302,15 +2302,11 @@ function normalizedPort(result, role, acGroundIds, aliases) {
 
 function optionValue(options, role) {
   const ports = options.ports || {};
-  if (role === 'input') return options.input ?? options.inputName ?? options.inputNet ?? ports.input;
-  return options.output ?? options.outputName ?? options.outputNet ?? options.target ?? options.targetName ?? ports.output;
+  return options[role] ?? ports[role];
 }
 
 function normalizeDeviceRegions(options) {
-  const source = options.deviceRegions
-    ?? options.modelOverrides
-    ?? options.models
-    ?? options.devices;
+  const source = options.deviceRegions ?? options.devices;
   if (!source) return new Map();
   const entries = source instanceof Map
     ? [...source.entries()]
@@ -2333,10 +2329,8 @@ function normalizeDeviceRegions(options) {
   return regions;
 }
 
-function resolveAnalysisContext(circuit, options = {}, legacyOptions = {}) {
-  const normalizedOptions = typeof options === 'string'
-    ? { ...legacyOptions, output: options }
-    : options || {};
+function resolveAnalysisContext(circuit, options = {}) {
+  const normalizedOptions = options || {};
   const diagnostics = [];
   const inputResult = resolveAnalysisPort(circuit, optionValue(normalizedOptions, 'input'), 'input');
   const outputResult = resolveAnalysisPort(circuit, optionValue(normalizedOptions, 'output'), 'output');
@@ -2953,13 +2947,6 @@ function normalizeModel(value) {
   return String(value).trim().toLowerCase().replace(/_/g, '-');
 }
 
-/** Convert legacy context options after at the device boundary. */
-function normalizeDeviceContext(context = {}) {
-  if (context.deviceRegions) return context;
-  const legacy = context.modelOverrides || context.models || context.overrides;
-  return legacy ? { ...context, deviceRegions: legacy } : context;
-}
-
 /** `ro` for M1 is `ro1`, `rd` for D1 `rd1`: the device's own letter
  *  (`letter`) leaves its name. */
 function parameterName(prefix, refdes, letter = 'M') {
@@ -3279,13 +3266,13 @@ function convertOneComponent(circuit, component, context) {
 /** Convert one circuit component into flat, exact MNA-ready primitive descriptors. */
 function componentToPrimitives(circuit, component, context = {}) {
   if (!circuit || !component) throw new TypeError('component conversion requires a Circuit and component');
-  return convertOneComponent(circuit, component, normalizeDeviceContext(context || {}));
+  return convertOneComponent(circuit, component, context || {});
 }
 
 /** Convert each supported electrical component in a Circuit. */
 function convertCircuitToPrimitives(circuit, context = {}) {
   if (!circuit?.components?.values) throw new TypeError('primitive conversion requires a Circuit');
-  context = normalizeDeviceContext(context || {});
+  context = context || {};
   const primitives = [];
   const diagnostics = [];
   const nodes = new Set();
@@ -4010,13 +3997,8 @@ function mapObject(values) {
 }
 
 function modelRegions(options) {
-  const explicit = firstDefined(
-    options.deviceRegions,
-    options.modelOverrides,
-    options.models,
-  );
-  if (explicit !== undefined) return explicit;
-  const source = firstDefined(options.devices, options.deviceOverrides);
+  if (options.deviceRegions !== undefined) return options.deviceRegions;
+  const source = options.devices;
   if (!source || typeof source === 'string') return source;
   const entries = (source instanceof Map ? [...source.entries()] : Object.entries(source))
     .filter(([, value]) => typeof value === 'string'
@@ -4075,7 +4057,7 @@ function normalizeOptions(options, circuit, symbolic, ops) {
     DEFAULTS.dominantPoleApproximation,
   );
 
-  const devices = mapObject(options.devices || options.deviceOptions || options.deviceOverrides);
+  const devices = mapObject(options.devices);
   for (const component of circuit.components.values()) {
     if (!MOS_TYPES.has(component.type)) continue;
     const suffix = String(component.refdes).replace(/^M(?=[A-Za-z0-9_])/, '').replace(/[^A-Za-z0-9]/g, '_');
@@ -6534,9 +6516,6 @@ function withoutMonomial(node, shared) {
 
 __modules["src/core/analysis/index.js"] = function (__require, __exports) {
 __exports.analyzeSmallSignal = analyzeSmallSignal;
-__exports.analyzeInputImpedance = analyzeInputImpedance;
-__exports.analyzeOutputImpedance = analyzeOutputImpedance;
-__exports.analyzeTransferFunction = analyzeTransferFunction;
 __exports.expressionHasFrequency = expressionHasFrequency;
 let analyzeSmallSignalV2; __bind(() => { ({ analyzeSmallSignalV2 } = __require("src/core/analysis/engine.js")); });
 let adaptCombinedReport; __bind(() => { ({ adaptCombinedReport } = __require("src/core/analysis/report-adapter.js")); });
@@ -6566,56 +6545,9 @@ function engineOptions(options) {
   };
 }
 
-function triodeRegions(value) {
-  const entries = value instanceof Map ? [...value.entries()]
-    : Array.isArray(value) ? value.map((entry) => String(entry).split('='))
-      : value && typeof value === 'object' ? Object.entries(value) : [];
-  return Object.fromEntries(entries.flatMap(([refdes, model]) => {
-    const region = typeof model === 'object' ? model.region ?? model.model : model;
-    return String(region).toLowerCase() === 'triode' ? [[refdes, { region: 'triode' }]] : [];
-  }));
-}
-
-function compatibilityOptions(options) {
-  return {
-    ...options,
-    deviceRegions: options.deviceRegions ?? triodeRegions(options.models),
-    neglectBodyEffect: options.neglectBodyEffect ?? options.ignoreBodyEffect,
-    highIntrinsicGain: options.highIntrinsicGain ?? options.gmroLarge,
-    neglectChannelLengthModulation: options.neglectChannelLengthModulation
-      ?? options.ignoreChannelLengthModulation,
-    dominantPole: options.dominantPole ?? options.dominantPoleApproximation,
-  };
-}
-
 /** Run one exact symbolic solve and expose the stable combined report shape. */
 function analyzeSmallSignal(circuit, options = {}) {
   return adaptCombinedReport(analyzeSmallSignalV2(circuit, engineOptions(options)));
-}
-
-function quantityReport(combined, key) {
-  const report = combined.reports[key];
-  return {
-    ...report,
-    dcGain: combined.dcGain,
-    dcInputImpedance: combined.dcInputImpedance,
-    dcOutputImpedance: combined.dcOutputImpedance,
-  };
-}
-
-/** Compatibility wrapper for callers that display only input impedance. */
-function analyzeInputImpedance(circuit, input, options = {}) {
-  return quantityReport(analyzeSmallSignal(circuit, compatibilityOptions({ ...options, input })), 'input');
-}
-
-/** Compatibility wrapper for callers that display only output impedance. */
-function analyzeOutputImpedance(circuit, output, options = {}) {
-  return quantityReport(analyzeSmallSignal(circuit, compatibilityOptions({ ...options, output })), 'output');
-}
-
-/** Compatibility wrapper for callers that display only voltage transfer. */
-function analyzeTransferFunction(circuit, output, options = {}) {
-  return quantityReport(analyzeSmallSignal(circuit, compatibilityOptions({ ...options, output })), 'transfer');
 }
 
 /** Return true when an expression retains the Laplace variable. */

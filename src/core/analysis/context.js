@@ -294,15 +294,11 @@ function normalizedPort(result, role, acGroundIds, aliases) {
 
 function optionValue(options, role) {
   const ports = options.ports || {};
-  if (role === 'input') return options.input ?? options.inputName ?? options.inputNet ?? ports.input;
-  return options.output ?? options.outputName ?? options.outputNet ?? options.target ?? options.targetName ?? ports.output;
+  return options[role] ?? ports[role];
 }
 
 function normalizeDeviceRegions(options) {
-  const source = options.deviceRegions
-    ?? options.modelOverrides
-    ?? options.models
-    ?? options.devices;
+  const source = options.deviceRegions ?? options.devices;
   if (!source) return new Map();
   const entries = source instanceof Map
     ? [...source.entries()]
@@ -325,10 +321,8 @@ function normalizeDeviceRegions(options) {
   return regions;
 }
 
-export function resolveAnalysisContext(circuit, options = {}, legacyOptions = {}) {
-  const normalizedOptions = typeof options === 'string'
-    ? { ...legacyOptions, output: options }
-    : options || {};
+export function resolveAnalysisContext(circuit, options = {}) {
+  const normalizedOptions = options || {};
   const diagnostics = [];
   const inputResult = resolveAnalysisPort(circuit, optionValue(normalizedOptions, 'input'), 'input');
   const outputResult = resolveAnalysisPort(circuit, optionValue(normalizedOptions, 'output'), 'output');

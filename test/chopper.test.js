@@ -4,7 +4,7 @@ import { Circuit } from '../src/core/model.js';
 import { evaluate, runCommand } from '../src/core/commands.js';
 import { svgString } from '../src/core/render.js';
 import { symbolCategories } from '../src/core/components/categories.js';
-import { analyzeTransferFunction } from '../src/core/analysis/index.js';
+import { analyzeSmallSignal } from '../src/core/analysis/index.js';
 import { analyzeSignalFlow } from '../src/core/analysis/signal-flow.js';
 
 const pins = (component) => component.worldTerminals().map(({ name, x, y }) => `${name} ${x},${y}`);
@@ -82,7 +82,7 @@ test('the small-signal analysis takes a chopper as a short from each input to th
     'add resistor R2 --at -120 320 --rot 90', 'add ground G1 --at -120 520', 'add output VOUT --at 400 200',
     'connect VIN.p R1.a', 'connect R1.b CH1.ip', 'connect CH1.op R2.a VOUT.p', 'connect R2.b G1.gnd',
   ]);
-  const transfer = analyzeTransferFunction(circuit, 'VOUT', { input: 'VIN' });
+  const transfer = analyzeSmallSignal(circuit, { input: 'VIN', output: 'VOUT' }).reports.transfer;
   assert.equal(transfer.ok, true, transfer.error);
   assert.equal(transfer.equation, 'A_v = \\frac{R_{2}}{R_{1} + R_{2}}');
 });

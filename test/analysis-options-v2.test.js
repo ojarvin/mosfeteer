@@ -40,7 +40,7 @@ test('normalization accepts only canonical option names and device regions', () 
     cascodeReduction: true,
     dcOnly: true,
     context: 'obsolete',
-    deviceOverrides: { M1: { model: 'triode', highIntrinsicGain: false } },
+    devices: { M1: { model: 'triode', highIntrinsicGain: false } },
     deviceRegions: { M2: { region: 'triode' }, M3: { region: 'saturation' } },
   }), {
     neglectBodyEffect: false,

@@ -2,10 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Circuit } from '../src/core/model.js';
 import {
-  analyzeInputImpedance,
-  analyzeOutputImpedance,
   analyzeSmallSignal,
-  analyzeTransferFunction,
   expressionHasFrequency,
 } from '../src/core/analysis/index.js';
 
@@ -157,21 +154,6 @@ test('removed legacy controls cannot alter the combined analysis', () => {
 
   assert.equal(legacy.reports.transfer.equation, baseline.reports.transfer.equation);
   assert.ok(legacy.reports.transfer.acTransfer);
-});
-
-test('single-quantity wrappers select rows from the combined report', () => {
-  const circuit = divider({ capacitor: true });
-  const options = { input: 'VIN', output: 'VOUT' };
-  const combined = analyzeSmallSignal(circuit, options);
-  const input = analyzeInputImpedance(circuit, 'VIN', { output: 'VOUT' });
-  const output = analyzeOutputImpedance(circuit, 'VOUT', { input: 'VIN' });
-  const transfer = analyzeTransferFunction(circuit, 'VOUT', { input: 'VIN' });
-
-  assert.equal(input.equation, combined.reports.input.equation);
-  assert.equal(output.equation, combined.reports.output.equation);
-  assert.equal(transfer.equation, combined.reports.transfer.equation);
-  assert.equal(transfer.dcGain.equation, combined.dcGain.equation);
-  assert.equal(transfer.frequencyResponse.poles[0].index, 0);
 });
 
 test('missing ports return structured failures', () => {
