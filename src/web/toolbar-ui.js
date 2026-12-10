@@ -668,6 +668,15 @@ function installCustomPageGuide() {
   });
 }
 
+let overflowFrame = 0;
+
+/** Measure the rail's overflow at the next frame, one time for the changes
+ *  before it. A measurement in a key's handler lays out the page an extra
+ *  time. */
+function scheduleModeToolbarOverflow() {
+  if (!overflowFrame) overflowFrame = requestAnimationFrame(() => { overflowFrame = 0; syncModeToolbarOverflow(); });
+}
+
 export function syncModeToolbarOverflow() {
   if (!modeToolbarEl) return;
   const styles = getComputedStyle(modeToolbarEl);
@@ -840,7 +849,7 @@ export function installToolbarUi() {
       new ResizeObserver(syncModeToolbarOverflow).observe(modeToolbarEl);
     }
     if (typeof MutationObserver !== 'undefined') {
-      new MutationObserver(syncModeToolbarOverflow).observe(modeToolbarEl, {
+      new MutationObserver(scheduleModeToolbarOverflow).observe(modeToolbarEl, {
         subtree: true,
         childList: true,
         attributes: true,

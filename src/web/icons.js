@@ -3,7 +3,6 @@
  * put on buttons, and the canvas cursor for the live tool (tool-cursor.js).
  */
 
-import { canvasEl } from './elements.js';
 import { editor } from './editor-state.js';
 import { interactionState } from './main.js';
 import { ICON_PATHS } from './icon-paths.js';
@@ -17,15 +16,20 @@ function cursorIconFor(state) {
   return TOOL_CURSOR_ICONS[state.key] ?? null;
 }
 
-let appliedToolCursor = null;
+// The cursor set on each drawing's root.
+const appliedToolCursors = new WeakMap();
 
-/** Point `.canvas` at the cursor for the live tool; CSS inherits it into the SVG. */
+/** Set the cursor for the live tool on the drawing's root, which its
+ *  elements inherit. A change restyles the drawing's elements: on an
+ *  element above the root, or as a custom property, it costs more. */
 export function syncToolCursor(state = interactionState()) {
-  const dark = darkTheme();
-  const value = toolCursorValue(cursorIconFor(state), { dark, danger: state.key === 'delete' });
-  if (value === appliedToolCursor) return; // each render calls this; only real changes touch style
-  appliedToolCursor = value;
-  canvasEl?.style.setProperty('--tool-cursor', value);
+  const svg = editor.canvasSvgEl;
+  if (!svg) return;
+  const value = toolCursorValue(cursorIconFor(state), { dark: darkTheme(), danger: state.key === 'delete' });
+  // Each render calls this: only a real change touches the style.
+  if (appliedToolCursors.get(svg) === value) return;
+  appliedToolCursors.set(svg, value);
+  svg.style.cursor = value;
 }
 
 // Chromium paints an image cursor only one time its bitmap has loaded, so each

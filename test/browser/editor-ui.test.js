@@ -651,5 +651,34 @@ describe('editor chrome', { skip: browserSkip() }, () => {
     for (let i = 0; i < 6; i++) { await h.key('b', { ctrlKey: true }); await h.settle(); }
     assert.deepEqual(await box(), before);
   });
+
+  test('the drawing shows the tool cursor of the mode, after a redraw and in another design too', async () => {
+    await h.open('amplifier');
+    await h.key('Escape');
+    await h.settle();
+    const cursor = () => h.evaluate(`getComputedStyle(document.querySelector('#canvas svg path[data-net-id]')).cursor`);
+    const select = await cursor();
+    assert.match(select, /^url\("data:image\/svg\+xml/);
+    await h.key('w');
+    await h.settle();
+    const wire = await cursor();
+    assert.notEqual(wire, select);
+    // A redraw brings the drawing up to date in place: the cursor stays.
+    await h.evaluate(`window.__run('add resistor RCURSOR --at 1600 1600')`);
+    await h.settle();
+    assert.equal(await cursor(), wire);
+    await h.key('Escape');
+    await h.settle();
+    assert.equal(await cursor(), select);
+    // Another design is a new drawing: it shows the cursors too.
+    await h.open('modulator');
+    await h.settle();
+    const root = () => h.evaluate(`getComputedStyle(document.querySelector('#canvas svg')).cursor`);
+    assert.equal(await root(), select);
+    await h.key('w');
+    await h.settle();
+    assert.equal(await root(), wire);
+    await h.key('Escape');
+  });
 });
 

@@ -78,7 +78,7 @@ import { formatModifiedTime, revisionTime } from './modified-time.js';
 import { adoptMeasuredBaseline, documentIsClean, persistDraft, flushDraft, restoreDraft, restoreStartup, saveCircuit, openDocumentDialog, openDocumentPath, renderSaveState, syncActiveCircuit, startSessionHeartbeat, installDocumentSession } from './document-session.js';
 import { copyAsImage, exportCircuit, installExportUi } from './export-ui.js';
 import { queueCommitFeedback, flushPendingCommitFeedback, mountCommitFeedback } from './commit-flash.js';
-import { renderComponents, renderNets, renderDetail, toggleSidePanel, installSidePanel, installMarkupShortcuts } from './side-panel.js';
+import { renderComponents, renderNets, renderDetail, syncPanelSelection, toggleSidePanel, installSidePanel, installMarkupShortcuts } from './side-panel.js';
 import { installFindReplace, openFind, openReplace, renderTextMatches } from './find-replace-ui.js';
 import { installTagsField, renderTagsField } from './tags-ui.js';
 import { installCommandLine } from './command-line-ui.js';
@@ -402,6 +402,7 @@ let saveInFlight = false;
 let draftTimer = null;
 let renderFrame = null;
 let panelStateKey = '';
+let panelSelectionKey = '';
 let modelRevision = 0;
 // Drag previews run against a disposable document clone. Keeping the
 // committed instance here means a canceled/no-op gesture never persists a
@@ -2716,12 +2717,20 @@ export function render() {
   const modelKey = drawingRevision;
   const canvasModelKey = previewTransaction ? `${modelKey}:preview:${previewRevision}` : modelKey;
   renderCanvas(canvasModelKey);
-  const nextPanelStateKey = `${modelKey}|${selected || ''}|${selLabel || ''}|${[...multi].join(',')}|${[...selLabels].join(',')}|${[...selectedNets].join(',')}`;
+  // The panel's lists are built for the drawing; a change of the selection
+  // alone marks their rows again.
+  const nextPanelStateKey = String(modelKey);
+  const nextPanelSelectionKey = `${selected || ''}|${selLabel || ''}|${[...multi].join(',')}|${[...selLabels].join(',')}|${[...selectedNets].join(',')}`;
   if (nextPanelStateKey !== panelStateKey) {
     panelStateKey = nextPanelStateKey;
+    panelSelectionKey = nextPanelSelectionKey;
     renderTextMatches();
     renderComponents();
     renderNets();
+    renderDetail();
+  } else if (nextPanelSelectionKey !== panelSelectionKey) {
+    panelSelectionKey = nextPanelSelectionKey;
+    syncPanelSelection();
     renderDetail();
   }
   renderTagsField();

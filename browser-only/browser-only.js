@@ -87241,7 +87241,6 @@ __modules["src/web/icons.js"] = function (__require, __exports) {
 __exports.syncToolCursor = syncToolCursor;
 __exports.buttonIcon = buttonIcon;
 __exports.installIcons = installIcons;
-let canvasEl; __bind(() => { ({ canvasEl } = __require("src/web/elements.js")); });
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
 let interactionState; __bind(() => { ({ interactionState } = __require("src/web/main.js")); });
 let ICON_PATHS; __bind(() => { ({ ICON_PATHS } = __require("src/web/icon-paths.js")); });
@@ -87260,21 +87259,25 @@ let darkTheme; __bind(() => { ({ darkTheme } = __require("src/web/dom.js")); });
 
 
 
-
 function cursorIconFor(state) {
   if (state.key === 'wire') return editor.routeMode === 'diagonal' ? 'wire-diagonal' : 'wire';
   return TOOL_CURSOR_ICONS[state.key] ?? null;
 }
 
-let appliedToolCursor = null;
+// The cursor set on each drawing's root.
+const appliedToolCursors = new WeakMap();
 
-/** Point `.canvas` at the cursor for the live tool; CSS inherits it into the SVG. */
+/** Set the cursor for the live tool on the drawing's root, which its
+ *  elements inherit. A change restyles the drawing's elements: on an
+ *  element above the root, or as a custom property, it costs more. */
 function syncToolCursor(state = interactionState()) {
-  const dark = darkTheme();
-  const value = toolCursorValue(cursorIconFor(state), { dark, danger: state.key === 'delete' });
-  if (value === appliedToolCursor) return; // each render calls this; only real changes touch style
-  appliedToolCursor = value;
-  canvasEl?.style.setProperty('--tool-cursor', value);
+  const svg = editor.canvasSvgEl;
+  if (!svg) return;
+  const value = toolCursorValue(cursorIconFor(state), { dark: darkTheme(), danger: state.key === 'delete' });
+  // Each render calls this: only a real change touches the style.
+  if (appliedToolCursors.get(svg) === value) return;
+  appliedToolCursors.set(svg, value);
+  svg.style.cursor = value;
 }
 
 // Chromium paints an image cursor only one time its bitmap has loaded, so each
@@ -90180,7 +90183,7 @@ let formatModifiedTime, revisionTime; __bind(() => { ({ formatModifiedTime, revi
 let adoptMeasuredBaseline, documentIsClean, persistDraft, flushDraft, restoreDraft, restoreStartup, saveCircuit, openDocumentDialog, openDocumentPath, renderSaveState, syncActiveCircuit, startSessionHeartbeat, installDocumentSession; __bind(() => { ({ adoptMeasuredBaseline, documentIsClean, persistDraft, flushDraft, restoreDraft, restoreStartup, saveCircuit, openDocumentDialog, openDocumentPath, renderSaveState, syncActiveCircuit, startSessionHeartbeat, installDocumentSession } = __require("src/web/document-session.js")); });
 let copyAsImage, exportCircuit, installExportUi; __bind(() => { ({ copyAsImage, exportCircuit, installExportUi } = __require("src/web/export-ui.js")); });
 let queueCommitFeedback, flushPendingCommitFeedback, mountCommitFeedback; __bind(() => { ({ queueCommitFeedback, flushPendingCommitFeedback, mountCommitFeedback } = __require("src/web/commit-flash.js")); });
-let renderComponents, renderNets, renderDetail, toggleSidePanel, installSidePanel, installMarkupShortcuts; __bind(() => { ({ renderComponents, renderNets, renderDetail, toggleSidePanel, installSidePanel, installMarkupShortcuts } = __require("src/web/side-panel.js")); });
+let renderComponents, renderNets, renderDetail, syncPanelSelection, toggleSidePanel, installSidePanel, installMarkupShortcuts; __bind(() => { ({ renderComponents, renderNets, renderDetail, syncPanelSelection, toggleSidePanel, installSidePanel, installMarkupShortcuts } = __require("src/web/side-panel.js")); });
 let installFindReplace, openFind, openReplace, renderTextMatches; __bind(() => { ({ installFindReplace, openFind, openReplace, renderTextMatches } = __require("src/web/find-replace-ui.js")); });
 let installTagsField, renderTagsField; __bind(() => { ({ installTagsField, renderTagsField } = __require("src/web/tags-ui.js")); });
 let installCommandLine; __bind(() => { ({ installCommandLine } = __require("src/web/command-line-ui.js")); });
@@ -90618,6 +90621,7 @@ let saveInFlight = false;
 let draftTimer = null;
 let renderFrame = null;
 let panelStateKey = '';
+let panelSelectionKey = '';
 let modelRevision = 0;
 // Drag previews run against a disposable document clone. Keeping the
 // committed instance here means a canceled/no-op gesture never persists a
@@ -92932,12 +92936,20 @@ function render() {
   const modelKey = drawingRevision;
   const canvasModelKey = previewTransaction ? `${modelKey}:preview:${previewRevision}` : modelKey;
   renderCanvas(canvasModelKey);
-  const nextPanelStateKey = `${modelKey}|${selected || ''}|${selLabel || ''}|${[...multi].join(',')}|${[...selLabels].join(',')}|${[...selectedNets].join(',')}`;
+  // The panel's lists are built for the drawing; a change of the selection
+  // alone marks their rows again.
+  const nextPanelStateKey = String(modelKey);
+  const nextPanelSelectionKey = `${selected || ''}|${selLabel || ''}|${[...multi].join(',')}|${[...selLabels].join(',')}|${[...selectedNets].join(',')}`;
   if (nextPanelStateKey !== panelStateKey) {
     panelStateKey = nextPanelStateKey;
+    panelSelectionKey = nextPanelSelectionKey;
     renderTextMatches();
     renderComponents();
     renderNets();
+    renderDetail();
+  } else if (nextPanelSelectionKey !== panelSelectionKey) {
+    panelSelectionKey = nextPanelSelectionKey;
+    syncPanelSelection();
     renderDetail();
   }
   renderTagsField();
@@ -105572,6 +105584,7 @@ __modules["src/web/side-panel.js"] = function (__require, __exports) {
 __exports.componentDisplayName = componentDisplayName;
 __exports.appendMarkupText = appendMarkupText;
 __exports.renderComponents = renderComponents;
+__exports.syncPanelSelection = syncPanelSelection;
 __exports.renderNets = renderNets;
 __exports.installMarkupShortcuts = installMarkupShortcuts;
 __exports.startComponentRename = startComponentRename;
@@ -105712,7 +105725,6 @@ function renderComponents() {
     componentsListEl.innerHTML = `<div class="no-items">${allComps.length ? 'No matching components' : 'No components'}</div>`;
     return;
   }
-  const primaryRef = editor.selected && editor.multi.has(editor.selected) ? editor.selected : [...editor.multi][0];
   for (const comp of comps) {
     if (comp === connectors[0] && parts.length) {
       const heading = document.createElement('div');
@@ -105722,15 +105734,13 @@ function renderComponents() {
       componentsListEl.appendChild(heading);
     }
     const row = document.createElement('div');
-    row.className = 'row' + (editor.multi.has(comp.refdes) ? ' selected' : '');
+    row.className = 'row';
     row.dataset.ref = comp.refdes;
     row.dataset.refdes = comp.refdes;
     bindHoverPreview(row, () => ({ kind: 'component', refdes: comp.refdes }));
     row.dataset.type = comp.type;
     row.setAttribute('role', 'option');
-    row.tabIndex = editor.multi.has(comp.refdes) || (!editor.multi.size && comp.refdes === comps[0]?.refdes) ? 0 : -1;
     row.id = `component-option-${CSS.escape(comp.refdes)}`;
-    row.setAttribute('aria-selected', String(editor.multi.has(comp.refdes)));
 
     const ref = document.createElement('span');
     ref.className = 'ref';
@@ -105814,8 +105824,41 @@ function renderComponents() {
     bindListboxRowKeys(componentsListEl, row);
 
     componentsListEl.appendChild(row);
-    if (comp.refdes === primaryRef) revealSelectedRow(row, `component:${primaryRef}`);
   }
+  syncComponentSelection();
+}
+
+/** Mark a list's rows selected (`isSelected`), the selected rows or else the
+ *  first one reached by Tab, and keep the row `primary` picks in view. */
+function markListSelection(listEl, isSelected, primary, revealKey) {
+  const rows = listEl.querySelectorAll('[role="option"]');
+  const any = [...rows].some(isSelected);
+  rows.forEach((row, index) => {
+    const on = isSelected(row);
+    row.classList.toggle('selected', on);
+    row.setAttribute('aria-selected', String(on));
+    row.tabIndex = on || (!any && index === 0) ? 0 : -1;
+  });
+  const shown = [...rows].find(primary);
+  if (shown) revealSelectedRow(shown, revealKey(shown));
+}
+
+function syncComponentSelection() {
+  const primaryRef = editor.selected && editor.multi.has(editor.selected) ? editor.selected : [...editor.multi][0];
+  markListSelection(componentsListEl, (row) => editor.multi.has(row.dataset.refdes),
+    (row) => row.dataset.refdes === primaryRef, (row) => `component:${row.dataset.refdes}`);
+}
+
+function syncNetSelection() {
+  const selectedRow = (row) => row.dataset.netIds.split(' ').some((id) => editor.selectedNets.has(id));
+  markListSelection(netsListEl, selectedRow, selectedRow, (row) => `net:${row.dataset.netIds.split(' ')[0]}`);
+}
+
+/** The selection changed and the drawing did not: the lists' rows are
+ *  marked again, not built again. */
+function syncPanelSelection() {
+  syncComponentSelection();
+  syncNetSelection();
 }
 
 function renderNets() {
@@ -105832,19 +105875,15 @@ function renderNets() {
     netsListEl.innerHTML = `<div class="no-items">${allNets.length ? 'No matching nets' : 'No nets'}</div>`;
     return;
   }
-  const primaryNet = nets.find((net) => visibleGroupNets(net).some((candidate) => editor.selectedNets.has(candidate.id)));
   for (const net of nets) {
     const groupedNets = visibleGroupNets(net);
     const groupedIds = groupedNets.map((candidate) => candidate.id);
-    const groupSelected = groupedIds.some((id) => editor.selectedNets.has(id));
     const row = document.createElement('div');
-    row.className = 'row' + (groupSelected ? ' selected' : '');
+    row.className = 'row';
     row.setAttribute('role', 'option');
-    row.tabIndex = groupSelected || (!editor.selectedNets.size && net.id === nets[0]?.id) ? 0 : -1;
     row.id = `net-option-${CSS.escape(net.id)}`;
     row.dataset.netIds = groupedIds.join(' ');
     bindHoverPreview(row, () => ({ kind: 'net', ids: groupedIds }));
-    row.setAttribute('aria-selected', String(groupSelected));
 
     const ref = document.createElement('span');
     ref.className = 'ref';
@@ -105910,7 +105949,7 @@ function renderNets() {
         editor.selectedNets = next;
       } else if (ev.ctrlKey || ev.metaKey) {
         const next = new Set(editor.selectedNets);
-        if (groupSelected) for (const id of groupedIds) next.delete(id);
+        if (groupedIds.some((id) => editor.selectedNets.has(id))) for (const id of groupedIds) next.delete(id);
         else for (const id of groupedIds) next.add(id);
         editor.selectedNets = next;
       } else {
@@ -105931,8 +105970,8 @@ function renderNets() {
     bindListboxRowKeys(netsListEl, row);
 
     netsListEl.appendChild(row);
-    if (net === primaryNet) revealSelectedRow(row, `net:${net.id}`);
   }
+  syncNetSelection();
 }
 
 /** Open the inline refdes editor for a component row. Invalid or occupied
@@ -110715,8 +110754,8 @@ function adoptDrawing(svg) {
   for (const node of svg.childNodes) own.add(node);
 }
 
-function syncAttributes(target, next) {
-  for (const { name } of [...target.attributes]) if (!next.hasAttribute(name)) target.removeAttribute(name);
+function syncAttributes(target, next, keep = '') {
+  for (const { name } of [...target.attributes]) if (name !== keep && !next.hasAttribute(name)) target.removeAttribute(name);
   for (const { name, value } of next.attributes) if (target.getAttribute(name) !== value) target.setAttribute(name, value);
 }
 
@@ -110744,9 +110783,10 @@ function patchChildren(target, next) {
 }
 
 /** Bring the mounted `svg` to `next` (its new markup, parsed): its root's
- *  attributes and its own children, the others' layers kept. */
+ *  attributes and its own children, the others' layers kept. The root's
+ *  style is the editor's (the tool cursor, icons.js), not the markup's. */
 function patchDrawing(svg, next) {
-  syncAttributes(svg, next);
+  syncAttributes(svg, next, 'style');
   const old = [...svg.childNodes].filter((node) => own.has(node));
   const fresh = [...next.childNodes];
   if (old.length === fresh.length) {
@@ -113791,6 +113831,15 @@ function installCustomPageGuide() {
   });
 }
 
+let overflowFrame = 0;
+
+/** Measure the rail's overflow at the next frame, one time for the changes
+ *  before it. A measurement in a key's handler lays out the page an extra
+ *  time. */
+function scheduleModeToolbarOverflow() {
+  if (!overflowFrame) overflowFrame = requestAnimationFrame(() => { overflowFrame = 0; syncModeToolbarOverflow(); });
+}
+
 function syncModeToolbarOverflow() {
   if (!modeToolbarEl) return;
   const styles = getComputedStyle(modeToolbarEl);
@@ -113963,7 +114012,7 @@ function installToolbarUi() {
       new ResizeObserver(syncModeToolbarOverflow).observe(modeToolbarEl);
     }
     if (typeof MutationObserver !== 'undefined') {
-      new MutationObserver(syncModeToolbarOverflow).observe(modeToolbarEl, {
+      new MutationObserver(scheduleModeToolbarOverflow).observe(modeToolbarEl, {
         subtree: true,
         childList: true,
         attributes: true,

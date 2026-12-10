@@ -17,8 +17,8 @@ export function adoptDrawing(svg) {
   for (const node of svg.childNodes) own.add(node);
 }
 
-function syncAttributes(target, next) {
-  for (const { name } of [...target.attributes]) if (!next.hasAttribute(name)) target.removeAttribute(name);
+function syncAttributes(target, next, keep = '') {
+  for (const { name } of [...target.attributes]) if (name !== keep && !next.hasAttribute(name)) target.removeAttribute(name);
   for (const { name, value } of next.attributes) if (target.getAttribute(name) !== value) target.setAttribute(name, value);
 }
 
@@ -46,9 +46,10 @@ export function patchChildren(target, next) {
 }
 
 /** Bring the mounted `svg` to `next` (its new markup, parsed): its root's
- *  attributes and its own children, the others' layers kept. */
+ *  attributes and its own children, the others' layers kept. The root's
+ *  style is the editor's (the tool cursor, icons.js), not the markup's. */
 export function patchDrawing(svg, next) {
-  syncAttributes(svg, next);
+  syncAttributes(svg, next, 'style');
   const old = [...svg.childNodes].filter((node) => own.has(node));
   const fresh = [...next.childNodes];
   if (old.length === fresh.length) {

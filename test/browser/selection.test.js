@@ -300,6 +300,32 @@ describe('selection and editing', { skip: browserSkip() }, () => {
     assert.deepEqual(await arrow('a.points[0]'), { x: 800, y: -80 });
   });
 
+  test('the side panel marks the selection on its rows, and Ctrl+click on a selected net row clears it', async () => {
+    const refs = await ed('[...c.components.keys()].slice(0, 2)');
+    const rows = () => h.evaluate(`[...document.querySelectorAll('#components-list [role=option]')].map((row) => [row.dataset.refdes, row.classList.contains('selected'), row.getAttribute('aria-selected'), row.tabIndex])`);
+    await h.evaluate(`window.__firstRow = document.querySelector('#components-list [role=option]')`);
+    await h.evaluate(`${h.module('main.js')}.then((m) => { m.setSelection(${JSON.stringify(refs)}); m.render(); })`);
+    const marked = await rows();
+    for (const [ref, selected, aria, tab] of marked) {
+      const on = refs.includes(ref);
+      assert.deepEqual([selected, aria, tab], [on, String(on), on ? 0 : -1], ref);
+    }
+    // The selection alone changed: the rows are the ones built for the drawing.
+    assert.equal(await h.evaluate(`window.__firstRow === document.querySelector('#components-list [role=option]')`), true);
+    await h.evaluate(`${h.module('main.js')}.then((m) => { m.setSelection([]); m.render(); })`);
+    const cleared = await rows();
+    assert.ok(cleared.every(([, selected, aria]) => !selected && aria === 'false'));
+    // With nothing selected, Tab reaches the first row.
+    assert.deepEqual(cleared.map(([, , , tab]) => tab), cleared.map((_, i) => (i === 0 ? 0 : -1)));
+    const net = await h.evaluate(`document.querySelector('#nets-list [role=option]').id`);
+    await h.evaluate(`document.getElementById('${net}').click()`);
+    await h.until(`document.getElementById('${net}').getAttribute('aria-selected') === 'true'`);
+    await h.passTime(1000);
+    await h.evaluate(`document.getElementById('${net}').dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }))`);
+    await h.until(`document.getElementById('${net}').getAttribute('aria-selected') === 'false'`);
+    assert.equal(await ed('e.selectedNets.size'), 0);
+  });
+
   test("renaming a net to another net's name asks first, offering to keep them separate", async () => {
     // A net sharing no part with OUT.
     for (const line of ['add resistor R4 --at 600 640', 'add resistor R5 --at 1000 640', 'connect R4.b R5.a']) await h.evaluate(`window.__run(${JSON.stringify(line)})`);

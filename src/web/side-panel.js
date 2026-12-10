@@ -106,7 +106,6 @@ export function renderComponents() {
     componentsListEl.innerHTML = `<div class="no-items">${allComps.length ? 'No matching components' : 'No components'}</div>`;
     return;
   }
-  const primaryRef = editor.selected && editor.multi.has(editor.selected) ? editor.selected : [...editor.multi][0];
   for (const comp of comps) {
     if (comp === connectors[0] && parts.length) {
       const heading = document.createElement('div');
@@ -116,15 +115,13 @@ export function renderComponents() {
       componentsListEl.appendChild(heading);
     }
     const row = document.createElement('div');
-    row.className = 'row' + (editor.multi.has(comp.refdes) ? ' selected' : '');
+    row.className = 'row';
     row.dataset.ref = comp.refdes;
     row.dataset.refdes = comp.refdes;
     bindHoverPreview(row, () => ({ kind: 'component', refdes: comp.refdes }));
     row.dataset.type = comp.type;
     row.setAttribute('role', 'option');
-    row.tabIndex = editor.multi.has(comp.refdes) || (!editor.multi.size && comp.refdes === comps[0]?.refdes) ? 0 : -1;
     row.id = `component-option-${CSS.escape(comp.refdes)}`;
-    row.setAttribute('aria-selected', String(editor.multi.has(comp.refdes)));
 
     const ref = document.createElement('span');
     ref.className = 'ref';
@@ -208,8 +205,41 @@ export function renderComponents() {
     bindListboxRowKeys(componentsListEl, row);
 
     componentsListEl.appendChild(row);
-    if (comp.refdes === primaryRef) revealSelectedRow(row, `component:${primaryRef}`);
   }
+  syncComponentSelection();
+}
+
+/** Mark a list's rows selected (`isSelected`), the selected rows or else the
+ *  first one reached by Tab, and keep the row `primary` picks in view. */
+function markListSelection(listEl, isSelected, primary, revealKey) {
+  const rows = listEl.querySelectorAll('[role="option"]');
+  const any = [...rows].some(isSelected);
+  rows.forEach((row, index) => {
+    const on = isSelected(row);
+    row.classList.toggle('selected', on);
+    row.setAttribute('aria-selected', String(on));
+    row.tabIndex = on || (!any && index === 0) ? 0 : -1;
+  });
+  const shown = [...rows].find(primary);
+  if (shown) revealSelectedRow(shown, revealKey(shown));
+}
+
+function syncComponentSelection() {
+  const primaryRef = editor.selected && editor.multi.has(editor.selected) ? editor.selected : [...editor.multi][0];
+  markListSelection(componentsListEl, (row) => editor.multi.has(row.dataset.refdes),
+    (row) => row.dataset.refdes === primaryRef, (row) => `component:${row.dataset.refdes}`);
+}
+
+function syncNetSelection() {
+  const selectedRow = (row) => row.dataset.netIds.split(' ').some((id) => editor.selectedNets.has(id));
+  markListSelection(netsListEl, selectedRow, selectedRow, (row) => `net:${row.dataset.netIds.split(' ')[0]}`);
+}
+
+/** The selection changed and the drawing did not: the lists' rows are
+ *  marked again, not built again. */
+export function syncPanelSelection() {
+  syncComponentSelection();
+  syncNetSelection();
 }
 
 export function renderNets() {
@@ -226,19 +256,15 @@ export function renderNets() {
     netsListEl.innerHTML = `<div class="no-items">${allNets.length ? 'No matching nets' : 'No nets'}</div>`;
     return;
   }
-  const primaryNet = nets.find((net) => visibleGroupNets(net).some((candidate) => editor.selectedNets.has(candidate.id)));
   for (const net of nets) {
     const groupedNets = visibleGroupNets(net);
     const groupedIds = groupedNets.map((candidate) => candidate.id);
-    const groupSelected = groupedIds.some((id) => editor.selectedNets.has(id));
     const row = document.createElement('div');
-    row.className = 'row' + (groupSelected ? ' selected' : '');
+    row.className = 'row';
     row.setAttribute('role', 'option');
-    row.tabIndex = groupSelected || (!editor.selectedNets.size && net.id === nets[0]?.id) ? 0 : -1;
     row.id = `net-option-${CSS.escape(net.id)}`;
     row.dataset.netIds = groupedIds.join(' ');
     bindHoverPreview(row, () => ({ kind: 'net', ids: groupedIds }));
-    row.setAttribute('aria-selected', String(groupSelected));
 
     const ref = document.createElement('span');
     ref.className = 'ref';
@@ -304,7 +330,7 @@ export function renderNets() {
         editor.selectedNets = next;
       } else if (ev.ctrlKey || ev.metaKey) {
         const next = new Set(editor.selectedNets);
-        if (groupSelected) for (const id of groupedIds) next.delete(id);
+        if (groupedIds.some((id) => editor.selectedNets.has(id))) for (const id of groupedIds) next.delete(id);
         else for (const id of groupedIds) next.add(id);
         editor.selectedNets = next;
       } else {
@@ -325,8 +351,8 @@ export function renderNets() {
     bindListboxRowKeys(netsListEl, row);
 
     netsListEl.appendChild(row);
-    if (net === primaryNet) revealSelectedRow(row, `net:${net.id}`);
   }
+  syncNetSelection();
 }
 
 /** Open the inline refdes editor for a component row. Invalid or occupied

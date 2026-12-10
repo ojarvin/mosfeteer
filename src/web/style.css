@@ -3364,8 +3364,8 @@ body:not(.atlas-mode) .toolbar {
   background: var(--paper);
   border: 1px solid var(--border);
   box-shadow: var(--shadow-sm);
-  /* The tool cursor (select arrow + tool badge) is built in main.js. */
-  cursor: var(--tool-cursor, default);
+  /* The tool cursor (select arrow + tool badge) is set on this root (icons.js). */
+  cursor: default;
   touch-action: none;
   /* Labels scale as outlines: no hinting snaps their widths or baselines
      from one zoom to the next, and pairs keep the font's kerning. */
