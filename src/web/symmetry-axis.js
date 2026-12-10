@@ -9,12 +9,12 @@
  */
 
 import { noteTip } from './onboarding.js';
-import { loadDocument } from '../core/document.js';
 import { GRID } from '../core/grid.js';
 import { mirrorEdit } from '../core/symmetry.js';
 import { worldPerPixel } from './align-tool.js';
 import { editor } from './editor-state.js';
 import { clearSymmetry, markModelChanged, render, selectedComps } from './main.js';
+import { snapshotCircuit } from './snapshot-circuit.js';
 import { hintLine, logLine } from './status-bar-ui.js';
 
 let axis = null;
@@ -80,19 +80,38 @@ export function axisPlacement() {
   return axis ? { pin: { ...axis.pin }, operation: axis.operation, settled: true } : null;
 }
 
+// Mirrors queued and not made yet, and whether a render waited for them.
+let mirrorsPending = 0;
+let renderWaited = false;
+
+/** Whether a render waits for a queued mirror: the mirror changes the
+ *  drawing before the next frame, and renders it then. */
+export function renderWaitsForMirror() {
+  if (!mirrorsPending) return false;
+  renderWaited = true;
+  return true;
+}
+
 /** After an edit is recorded (as of `startSnapshot`): make it on the other
  *  side of the axis too, in the same undo step. */
 export function mirrorRecordedEdit(startSnapshot) {
   if (!axis || !startSnapshot) return;
   const held = axis;
   const circuit = editor.circuit;
+  mirrorsPending += 1;
   // After the handler that recorded the edit has finished making it.
   queueMicrotask(() => {
-    if (axis !== held || editor.circuit !== circuit) return;
-    const done = mirrorEdit(loadDocument(JSON.parse(startSnapshot)), circuit, held);
-    if (!done.added.length && !done.moved.length && !done.removed.length && !done.changed.length && !done.wires) return;
-    markModelChanged();
-    render();
+    mirrorsPending -= 1;
+    let changed = false;
+    if (axis === held && editor.circuit === circuit) {
+      const done = mirrorEdit(snapshotCircuit(startSnapshot), circuit, held);
+      changed = !!(done.added.length || done.moved.length || done.removed.length || done.changed.length || done.wires);
+    }
+    if (changed) markModelChanged();
+    if ((changed || renderWaited) && !mirrorsPending) {
+      renderWaited = false;
+      render();
+    }
   });
 }
 

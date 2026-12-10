@@ -32,6 +32,7 @@ import { drawnBusCounts, editorOverlay, svgString } from '../core/render.js';
 import { timingBeatBands } from '../core/timing-diagram.js';
 import { MATH_FONT_NAME, themeInkSvg } from '../core/style.js';
 import { loadDocument } from '../core/document.js';
+import { snapshotCircuit } from './snapshot-circuit.js';
 import { snap, GRID } from '../core/grid.js';
 import { applyTransform, distanceToSegment } from '../core/geometry.js';
 import { TRANSFER_FUNCTION_TYPES } from '../core/transfer-function.js';
@@ -93,7 +94,7 @@ import { toggleRouteMode, toggleTheme, setGrid, setCrosshair, setGuides, syncMod
 import { installNetBeams, mountNetBeams, syncNetBeams } from './net-beams.js';
 import { installWireSweep } from './wire-sweep.js';
 import { installPictureTheme } from './picture-theme.js';
-import { axisPlacement, cycleSymmetryAxis, mirrorRecordedEdit, mountSymmetryAxis, syncSymmetryAxis } from './symmetry-axis.js';
+import { axisPlacement, cycleSymmetryAxis, mirrorRecordedEdit, mountSymmetryAxis, renderWaitsForMirror, syncSymmetryAxis } from './symmetry-axis.js';
 import { acceptArrangeSuggestion, dismissArrangeSuggestion, installArrangeSuggestions, mountArrangeSuggestion, noteDrawingEdit, noteDrawingReplaced, syncArrangeSuggestion } from './arrange-suggest.js';
 import { shortNetsAtPlacedSolder, askNameForNewNetNameConflict } from './net-names.js';
 import { installRenumberUi } from './renumber-ui.js';
@@ -2693,6 +2694,8 @@ export function afterRender(watcher) {
 }
 
 export function render() {
+  // An edit mirrored about the symmetry axis is drawn one time, after the mirror.
+  if (renderWaitsForMirror()) return;
   syncShownDocument();
   syncDocumentSurface();
   syncEmptyState();
@@ -3399,7 +3402,7 @@ function newCrossNetOverlap(beforeSnapshot, touchedNetIds) {
     }
     return out;
   };
-  const before = pairs(Circuit.fromJSON(JSON.parse(beforeSnapshot)));
+  const before = pairs(snapshotCircuit(beforeSnapshot));
   for (const [pair, other] of pairs(circuit)) {
     if (!before.has(pair)) {
       const net = circuit.nets.get(other);
@@ -3417,7 +3420,7 @@ function newWireBodyViolation(beforeSnapshot, touchedNetIds) {
   const bodyIssues = (doc) => evaluate(doc).issues
     .filter((issue) => issue.kind === 'wire-through-body' && touchedNetIds.has(issue.netId));
   const issueKey = (issue) => JSON.stringify([issue.netId, issue.refs || [], issue.points || []]);
-  const before = new Set(bodyIssues(Circuit.fromJSON(JSON.parse(beforeSnapshot))).map(issueKey));
+  const before = new Set(bodyIssues(snapshotCircuit(beforeSnapshot)).map(issueKey));
   return bodyIssues(circuit).find((issue) => !before.has(issueKey(issue)))?.message || null;
 }
 

@@ -8,9 +8,9 @@
  * painted again.
  */
 
-import { Circuit } from '../core/model.js';
 import { commitFeedbackDiff, commitFeedbackSvg, isEmptyFeedback } from './commit-feedback.js';
 import { editor } from './editor-state.js';
+import { snapshotCircuit } from './snapshot-circuit.js';
 import { frameLike } from './canvas-view.js';
 import { reducedMotion } from './motion.js';
 
@@ -47,7 +47,7 @@ export function flushPendingCommitFeedback() {
 export function playCommitFeedback(beforeSnapshot) {
   let diff;
   try {
-    diff = commitFeedbackDiff(Circuit.fromJSON(JSON.parse(beforeSnapshot)), editor.circuit);
+    diff = commitFeedbackDiff(snapshotCircuit(beforeSnapshot), editor.circuit);
   } catch {
     return; // feedback is decoration; never let it break a commit
   }

@@ -264,6 +264,13 @@ export function mirrorEdit(before, circuit, axis) {
   // Values, sizes, and own labels changed on a part change its twin's,
   // unless the edit changed the twin's too.
   const sameSize = (a, b) => JSON.stringify(a || null) === JSON.stringify(b || null);
+  // Each part's own labels, found one time.
+  const labelsOf = new Map();
+  for (const label of circuit.labels.values()) {
+    if (!label.owner) continue;
+    if (!labelsOf.has(label.owner)) labelsOf.set(label.owner, []);
+    labelsOf.get(label.owner).push(label);
+  }
   for (const c of [...circuit.components.values()]) {
     const old = before.components.get(c.refdes);
     const twin = was.get(c.refdes);
@@ -276,11 +283,11 @@ export function mirrorEdit(before, circuit, axis) {
     } catch {
       // A value or size its twin cannot take is left to the hand.
     }
-    for (const label of circuit.labels.values()) {
-      if (label.owner !== c.refdes || !label.offset) continue;
+    for (const label of labelsOf.get(c.refdes) || []) {
+      if (!label.offset) continue;
       const was0 = before.labels.get(label.id);
       if (!was0 || (was0.offset?.x === label.offset.x && was0.offset?.y === label.offset.y && was0.align === label.align)) continue;
-      const mate = [...circuit.labels.values()].find((l) => l.owner === twin && (l.role || null) === (label.role || null));
+      const mate = (labelsOf.get(twin) || []).find((l) => (l.role || null) === (label.role || null));
       const mateWas = mate && before.labels.get(mate.id);
       if (!mate || !mateWas || mateWas.offset?.x !== mate.offset?.x || mateWas.offset?.y !== mate.offset?.y || mateWas.align !== mate.align) continue;
       // The same place on the twin is the mirror image of this one.

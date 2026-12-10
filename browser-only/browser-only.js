@@ -54715,6 +54715,13 @@ function mirrorEdit(before, circuit, axis) {
   // Values, sizes, and own labels changed on a part change its twin's,
   // unless the edit changed the twin's too.
   const sameSize = (a, b) => JSON.stringify(a || null) === JSON.stringify(b || null);
+  // Each part's own labels, found one time.
+  const labelsOf = new Map();
+  for (const label of circuit.labels.values()) {
+    if (!label.owner) continue;
+    if (!labelsOf.has(label.owner)) labelsOf.set(label.owner, []);
+    labelsOf.get(label.owner).push(label);
+  }
   for (const c of [...circuit.components.values()]) {
     const old = before.components.get(c.refdes);
     const twin = was.get(c.refdes);
@@ -54727,11 +54734,11 @@ function mirrorEdit(before, circuit, axis) {
     } catch {
       // A value or size its twin cannot take is left to the hand.
     }
-    for (const label of circuit.labels.values()) {
-      if (label.owner !== c.refdes || !label.offset) continue;
+    for (const label of labelsOf.get(c.refdes) || []) {
+      if (!label.offset) continue;
       const was0 = before.labels.get(label.id);
       if (!was0 || (was0.offset?.x === label.offset.x && was0.offset?.y === label.offset.y && was0.align === label.align)) continue;
-      const mate = [...circuit.labels.values()].find((l) => l.owner === twin && (l.role || null) === (label.role || null));
+      const mate = (labelsOf.get(twin) || []).find((l) => (l.role || null) === (label.role || null));
       const mateWas = mate && before.labels.get(mate.id);
       if (!mate || !mateWas || mateWas.offset?.x !== mate.offset?.x || mateWas.offset?.y !== mate.offset?.y || mateWas.align !== mate.align) continue;
       // The same place on the twin is the mirror image of this one.
@@ -74802,9 +74809,9 @@ __exports.queueCommitFeedback = queueCommitFeedback;
 __exports.flushPendingCommitFeedback = flushPendingCommitFeedback;
 __exports.playCommitFeedback = playCommitFeedback;
 __exports.mountCommitFeedback = mountCommitFeedback;
-let Circuit; __bind(() => { ({ Circuit } = __require("src/core/model.js")); });
 let commitFeedbackDiff, commitFeedbackSvg, isEmptyFeedback; __bind(() => { ({ commitFeedbackDiff, commitFeedbackSvg, isEmptyFeedback } = __require("src/web/commit-feedback.js")); });
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
+let snapshotCircuit; __bind(() => { ({ snapshotCircuit } = __require("src/web/snapshot-circuit.js")); });
 let frameLike; __bind(() => { ({ frameLike } = __require("src/web/canvas-view.js")); });
 let reducedMotion; __bind(() => { ({ reducedMotion } = __require("src/web/motion.js")); });
 /**
@@ -74856,7 +74863,7 @@ function flushPendingCommitFeedback() {
 function playCommitFeedback(beforeSnapshot) {
   let diff;
   try {
-    diff = commitFeedbackDiff(Circuit.fromJSON(JSON.parse(beforeSnapshot)), editor.circuit);
+    diff = commitFeedbackDiff(snapshotCircuit(beforeSnapshot), editor.circuit);
   } catch {
     return; // feedback is decoration; never let it break a commit
   }
@@ -90103,6 +90110,7 @@ let drawnBusCounts, editorOverlay, svgString; __bind(() => { ({ drawnBusCounts, 
 let timingBeatBands; __bind(() => { ({ timingBeatBands } = __require("src/core/timing-diagram.js")); });
 let MATH_FONT_NAME, themeInkSvg; __bind(() => { ({ MATH_FONT_NAME, themeInkSvg } = __require("src/core/style.js")); });
 let loadDocument; __bind(() => { ({ loadDocument } = __require("src/core/document.js")); });
+let snapshotCircuit; __bind(() => { ({ snapshotCircuit } = __require("src/web/snapshot-circuit.js")); });
 let snap, GRID; __bind(() => { ({ snap, GRID } = __require("src/core/grid.js")); });
 let applyTransform, distanceToSegment; __bind(() => { ({ applyTransform, distanceToSegment } = __require("src/core/geometry.js")); });
 let TRANSFER_FUNCTION_TYPES; __bind(() => { ({ TRANSFER_FUNCTION_TYPES } = __require("src/core/transfer-function.js")); });
@@ -90156,7 +90164,7 @@ let toggleRouteMode, toggleTheme, setGrid, setCrosshair, setGuides, syncModeTool
 let installNetBeams, mountNetBeams, syncNetBeams; __bind(() => { ({ installNetBeams, mountNetBeams, syncNetBeams } = __require("src/web/net-beams.js")); });
 let installWireSweep; __bind(() => { ({ installWireSweep } = __require("src/web/wire-sweep.js")); });
 let installPictureTheme; __bind(() => { ({ installPictureTheme } = __require("src/web/picture-theme.js")); });
-let axisPlacement, cycleSymmetryAxis, mirrorRecordedEdit, mountSymmetryAxis, syncSymmetryAxis; __bind(() => { ({ axisPlacement, cycleSymmetryAxis, mirrorRecordedEdit, mountSymmetryAxis, syncSymmetryAxis } = __require("src/web/symmetry-axis.js")); });
+let axisPlacement, cycleSymmetryAxis, mirrorRecordedEdit, mountSymmetryAxis, renderWaitsForMirror, syncSymmetryAxis; __bind(() => { ({ axisPlacement, cycleSymmetryAxis, mirrorRecordedEdit, mountSymmetryAxis, renderWaitsForMirror, syncSymmetryAxis } = __require("src/web/symmetry-axis.js")); });
 let acceptArrangeSuggestion, dismissArrangeSuggestion, installArrangeSuggestions, mountArrangeSuggestion, noteDrawingEdit, noteDrawingReplaced, syncArrangeSuggestion; __bind(() => { ({ acceptArrangeSuggestion, dismissArrangeSuggestion, installArrangeSuggestions, mountArrangeSuggestion, noteDrawingEdit, noteDrawingReplaced, syncArrangeSuggestion } = __require("src/web/arrange-suggest.js")); });
 let shortNetsAtPlacedSolder, askNameForNewNetNameConflict; __bind(() => { ({ shortNetsAtPlacedSolder, askNameForNewNetNameConflict } = __require("src/web/net-names.js")); });
 let installRenumberUi; __bind(() => { ({ installRenumberUi } = __require("src/web/renumber-ui.js")); });
@@ -90194,6 +90202,7 @@ let setHidden; __bind(() => { ({ setHidden } = __require("src/web/dom.js")); });
  *   VISUAL   arrows grow a selection box, Enter commits it (like a marquee).
  *   WIRE     terminal letters pick/complete connections.
  */
+
 
 
 
@@ -92870,6 +92879,8 @@ function afterRender(watcher) {
 }
 
 function render() {
+  // An edit mirrored about the symmetry axis is drawn one time, after the mirror.
+  if (renderWaitsForMirror()) return;
   syncShownDocument();
   syncDocumentSurface();
   syncEmptyState();
@@ -93576,7 +93587,7 @@ function newCrossNetOverlap(beforeSnapshot, touchedNetIds) {
     }
     return out;
   };
-  const before = pairs(Circuit.fromJSON(JSON.parse(beforeSnapshot)));
+  const before = pairs(snapshotCircuit(beforeSnapshot));
   for (const [pair, other] of pairs(circuit)) {
     if (!before.has(pair)) {
       const net = circuit.nets.get(other);
@@ -93594,7 +93605,7 @@ function newWireBodyViolation(beforeSnapshot, touchedNetIds) {
   const bodyIssues = (doc) => evaluate(doc).issues
     .filter((issue) => issue.kind === 'wire-through-body' && touchedNetIds.has(issue.netId));
   const issueKey = (issue) => JSON.stringify([issue.netId, issue.refs || [], issue.points || []]);
-  const before = new Set(bodyIssues(Circuit.fromJSON(JSON.parse(beforeSnapshot))).map(issueKey));
+  const before = new Set(bodyIssues(snapshotCircuit(beforeSnapshot)).map(issueKey));
   return bodyIssues(circuit).find((issue) => !before.has(issueKey(issue)))?.message || null;
 }
 
@@ -99050,7 +99061,7 @@ __exports.shortNetsAtPlacedSolder = shortNetsAtPlacedSolder;
 __exports.askNameForNewNetNameConflict = askNameForNewNetNameConflict;
 let Circuit, INTERFACE_PIN_TYPES, normalizeComponentRefdes, referenceMarkerNameConflicts; __bind(() => { ({ Circuit, INTERFACE_PIN_TYPES, normalizeComponentRefdes, referenceMarkerNameConflicts } = __require("src/core/model.js")); });
 let netNamesConnect; __bind(() => { ({ netNamesConnect } = __require("src/core/bus.js")); });
-let loadDocument; __bind(() => { ({ loadDocument } = __require("src/core/document.js")); });
+let snapshotCircuit; __bind(() => { ({ snapshotCircuit } = __require("src/web/snapshot-circuit.js")); });
 let confirmChoice; __bind(() => { ({ confirmChoice } = __require("src/web/file-dialog.js")); });
 let componentContextMenuEl; __bind(() => { ({ componentContextMenuEl } = __require("src/web/elements.js")); });
 let logLine; __bind(() => { ({ logLine } = __require("src/web/status-bar-ui.js")); });
@@ -99285,7 +99296,7 @@ function askForNewReferenceShort(startSnapshot) {
   if (!conflicts.length) return false;
   let known;
   try {
-    known = new Set(referenceMarkerNameConflicts(loadDocument(JSON.parse(startSnapshot)))
+    known = new Set(referenceMarkerNameConflicts(snapshotCircuit(startSnapshot))
       .map((entry) => `${entry.railName}:${entry.name}`));
   } catch { return false; }
   // A rail already renamed as a whole (from the net list) is no short: a
@@ -109751,6 +109762,29 @@ __exports.liveSketchPoints = liveSketchPoints;
 __exports.sketchColor = sketchColor;
 };
 
+__modules["src/web/snapshot-circuit.js"] = function (__require, __exports) {
+__exports.snapshotCircuit = snapshotCircuit;
+let loadDocument; __bind(() => { ({ loadDocument } = __require("src/core/document.js")); });
+/**
+ * The design an undo snapshot holds, read from its text one time for each
+ * reader of it after an edit: the commit flash, the symmetry mirror, and
+ * the checks of a drop and of a rail joined. These read the copy and never
+ * change it. A copy that becomes the live design is made with its own
+ * loadDocument.
+ */
+
+
+
+let last = { text: null, circuit: null };
+
+/** A read-only copy of the design in snapshot `text`. */
+function snapshotCircuit(text) {
+  if (last.text !== text) last = { text, circuit: loadDocument(JSON.parse(text)) };
+  return last.circuit;
+}
+
+};
+
 __modules["src/web/startup.js"] = function (__require, __exports) {
 __exports.revealStartup = revealStartup;
 __exports.opensOnAtlas = opensOnAtlas;
@@ -112287,17 +112321,18 @@ __exports.symmetryAxisLabel = symmetryAxisLabel;
 __exports.cycleSymmetryAxis = cycleSymmetryAxis;
 __exports.setSymmetryAxis = setSymmetryAxis;
 __exports.axisPlacement = axisPlacement;
+__exports.renderWaitsForMirror = renderWaitsForMirror;
 __exports.mirrorRecordedEdit = mirrorRecordedEdit;
 __exports.symmetryAxisHint = symmetryAxisHint;
 __exports.mountSymmetryAxis = mountSymmetryAxis;
 __exports.syncSymmetryAxis = syncSymmetryAxis;
 let noteTip; __bind(() => { ({ noteTip } = __require("src/web/onboarding.js")); });
-let loadDocument; __bind(() => { ({ loadDocument } = __require("src/core/document.js")); });
 let GRID; __bind(() => { ({ GRID } = __require("src/core/grid.js")); });
 let mirrorEdit; __bind(() => { ({ mirrorEdit } = __require("src/core/symmetry.js")); });
 let worldPerPixel; __bind(() => { ({ worldPerPixel } = __require("src/web/align-tool.js")); });
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
 let clearSymmetry, markModelChanged, render, selectedComps; __bind(() => { ({ clearSymmetry, markModelChanged, render, selectedComps } = __require("src/web/main.js")); });
+let snapshotCircuit; __bind(() => { ({ snapshotCircuit } = __require("src/web/snapshot-circuit.js")); });
 let hintLine, logLine; __bind(() => { ({ hintLine, logLine } = __require("src/web/status-bar-ui.js")); });
 /**
  * The symmetry axis (`k`, `:symmetry-axis`): an axis held until released,
@@ -112381,19 +112416,38 @@ function axisPlacement() {
   return axis ? { pin: { ...axis.pin }, operation: axis.operation, settled: true } : null;
 }
 
+// Mirrors queued and not made yet, and whether a render waited for them.
+let mirrorsPending = 0;
+let renderWaited = false;
+
+/** Whether a render waits for a queued mirror: the mirror changes the
+ *  drawing before the next frame, and renders it then. */
+function renderWaitsForMirror() {
+  if (!mirrorsPending) return false;
+  renderWaited = true;
+  return true;
+}
+
 /** After an edit is recorded (as of `startSnapshot`): make it on the other
  *  side of the axis too, in the same undo step. */
 function mirrorRecordedEdit(startSnapshot) {
   if (!axis || !startSnapshot) return;
   const held = axis;
   const circuit = editor.circuit;
+  mirrorsPending += 1;
   // After the handler that recorded the edit has finished making it.
   queueMicrotask(() => {
-    if (axis !== held || editor.circuit !== circuit) return;
-    const done = mirrorEdit(loadDocument(JSON.parse(startSnapshot)), circuit, held);
-    if (!done.added.length && !done.moved.length && !done.removed.length && !done.changed.length && !done.wires) return;
-    markModelChanged();
-    render();
+    mirrorsPending -= 1;
+    let changed = false;
+    if (axis === held && editor.circuit === circuit) {
+      const done = mirrorEdit(snapshotCircuit(startSnapshot), circuit, held);
+      changed = !!(done.added.length || done.moved.length || done.removed.length || done.changed.length || done.wires);
+    }
+    if (changed) markModelChanged();
+    if ((changed || renderWaited) && !mirrorsPending) {
+      renderWaited = false;
+      render();
+    }
   });
 }
 

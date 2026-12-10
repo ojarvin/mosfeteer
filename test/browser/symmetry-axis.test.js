@@ -82,4 +82,21 @@ describe('symmetry axis', { skip: browserSkip() }, () => {
     await run('add resistor R9 --at -800 -200');
     assert.equal((await parts()).length, before + 1);
   });
+
+  test('an edit mirrored about the axis is drawn one time, with its twin', async () => {
+    await run('symmetry-axis off');
+    await h.evaluate(`${h.module('symmetry-axis.js')}.then((m) => m.setSymmetryAxis('mirrorX', { x: 2000, y: 0 }))`);
+    await h.settle();
+    const drawn = await h.evaluate(`(() => {
+      const before = window.__app.renders.length;
+      window.__run('add capacitor CM1 --at 1600 400');
+      return new Promise((done) => requestAnimationFrame(() => done({
+        renders: window.__app.renders.length - before,
+        twin: !!document.querySelector('#canvas g[data-ref="CM2"]'),
+      })));
+    })()`);
+    assert.deepEqual(drawn, { renders: 1, twin: true });
+    assert.deepEqual(await ed(`c.components.get('CM2')?.transform.x`), 2400);
+    await run('symmetry-axis off');
+  });
 });

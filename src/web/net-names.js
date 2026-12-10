@@ -7,7 +7,7 @@
 
 import { Circuit, INTERFACE_PIN_TYPES, normalizeComponentRefdes, referenceMarkerNameConflicts } from '../core/model.js';
 import { netNamesConnect } from '../core/bus.js';
-import { loadDocument } from '../core/document.js';
+import { snapshotCircuit } from './snapshot-circuit.js';
 import { confirmChoice } from './file-dialog.js';
 import { componentContextMenuEl } from './elements.js';
 import { logLine } from './status-bar-ui.js';
@@ -223,7 +223,7 @@ function askForNewReferenceShort(startSnapshot) {
   if (!conflicts.length) return false;
   let known;
   try {
-    known = new Set(referenceMarkerNameConflicts(loadDocument(JSON.parse(startSnapshot)))
+    known = new Set(referenceMarkerNameConflicts(snapshotCircuit(startSnapshot))
       .map((entry) => `${entry.railName}:${entry.name}`));
   } catch { return false; }
   // A rail already renamed as a whole (from the net list) is no short: a
