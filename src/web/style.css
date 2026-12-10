@@ -4096,10 +4096,6 @@ button.app-mark-button:active {
   font-weight: 500;
 }
 
-.detail .on-grid {
-  color: var(--ok);
-}
-
 .detail .off-grid {
   color: var(--danger);
 }
@@ -8658,59 +8654,6 @@ body.chrome-away [data-editor-edge="right"] {
   overflow-wrap: anywhere;
 }
 
-.signal-flow-plot {
-  display: block;
-  width: 100%;
-  height: auto;
-}
-
-.signal-flow-plot line,
-.signal-flow-plot path {
-  fill: none;
-  stroke: var(--text-dim);
-  stroke-width: 1;
-}
-
-.signal-flow-plot .role-grid {
-  stroke: color-mix(in srgb, var(--border) 80%, transparent);
-}
-
-.signal-flow-plot .role-zero {
-  stroke-dasharray: 2 4;
-}
-
-/* The signal band's edges, and the swing's first full-scale crossing. */
-.signal-flow-plot .role-band,
-.signal-flow-plot .role-marker {
-  stroke: var(--text);
-  stroke-dasharray: 6 3;
-}
-
-.signal-flow-plot text.role-marker {
-  fill: var(--text);
-  stroke: none;
-}
-
-/* A simulated spectrum: lighter than the analytic curves, behind them. */
-.signal-flow-plot .role-spectrum {
-  stroke-width: 1.25;
-  stroke-opacity: 0.8;
-}
-
-.signal-flow-plot .role-curve {
-  stroke: var(--accent);
-  stroke-width: 2;
-  stroke-linejoin: round;
-}
-
-.signal-flow-plot text {
-  fill: var(--text-dim);
-  font: 10px ui-sans-serif, system-ui, sans-serif;
-}
-
-.signal-flow-plot text.role-label {
-  font-style: italic;
-}
 
 /* The optimizer's per-limit aim, and an n's kind (≤ or =) before its field. */
 .signal-flow-optimize-aim {
@@ -9418,10 +9361,6 @@ body.chrome-away [data-editor-edge="right"] {
 }
 
 
-.signal-flow-swing-plot .signal-flow-plot {
-  margin-top: var(--space-3);
-}
-
 .signal-flow-paste-box summary {
   cursor: pointer;
   color: var(--text-dim);
@@ -9495,10 +9434,6 @@ body.chrome-away [data-editor-edge="right"] {
   flex-wrap: wrap;
 }
 
-.signal-flow-update-plots {
-  height: 28px;
-  font: var(--text-md) var(--font-ui);
-}
 
 .signal-flow-axis button:disabled {
   opacity: 0.45;
