@@ -214,7 +214,9 @@ undone if one of them fails.
 Each row may have a palette color (`timing.color`, a token): the swatch
 beside its name in the editor, or `timing --color ROW=red` (`ink` clears
 it). The name label, the wave, and a bus legend draw in it; the default is
-the ink.
+the ink. An arrow, a mark, or a span may have one too (its `color`, set by
+the swatch beside it in the editor's Annotations list): its lines, its
+guides, and its text draw in it.
 
 The command takes the same waves: `timing φ1=10 φ2=01 --slot 2`, a phase
 named by its text, TeX, row number, or `~φ1` for its complement; rows not

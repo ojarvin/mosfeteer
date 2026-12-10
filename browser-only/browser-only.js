@@ -36179,13 +36179,15 @@ function normalizeTiming(timing) {
     const [from, to] = [edge(value?.from), edge(value?.to)];
     return from && to ? { from, to } : null;
   };
+  // Arrows, marks and spans can carry a color, a palette token.
+  const tint = (value) => (colorToken(value?.color) ? { color: colorToken(value.color) } : {});
   // Arrows and spans can carry text.
   const withText = (value) => {
     const ends = pair(value);
-    return ends ? { ...ends, text: typeof value.text === 'string' ? value.text.slice(0, 200) : '' } : null;
+    return ends ? { ...ends, text: typeof value.text === 'string' ? value.text.slice(0, 200) : '', ...tint(value) } : null;
   };
   const arrows = list(timing.arrows, withText).map(({ text, ...arrow }) => (text ? { ...arrow, text } : arrow));
-  const marks = list(timing.marks, edge);
+  const marks = list(timing.marks, (value) => { const at = edge(value); return at && { ...at, ...tint(value) }; });
   const spans = list(timing.spans, withText);
   // Breaks: the slot each leaves time out of, through each row immediately or
   // through each row (`rows`).
@@ -56606,13 +56608,15 @@ const sameEdge = (a, b) => samePhase(a.row, b.row) && a.at === b.at;
 function timingNotes({ arrows = [], marks = [], spans = [], breaks = [] }) {
   const edge = (ref) => ({ row: String(ref.row), at: Math.round(Number(ref.at)) });
   const unique = (list, same) => list.filter((item, i) => list.findIndex((other) => same(item, other)) === i);
+  // An arrow's, a mark's or a span's color: a palette token, or none for the ink.
+  const tint = (item) => (colorToken(item.color) ? { color: colorToken(item.color) } : {});
   return {
     arrows: unique(arrows.map((a) => {
       const text = String(a.text ?? '').trim();
-      return { from: edge(a.from), to: edge(a.to), ...(text ? { text } : {}) };
+      return { from: edge(a.from), to: edge(a.to), ...(text ? { text } : {}), ...tint(a) };
     }), (a, b) => sameEdge(a.from, b.from) && sameEdge(a.to, b.to)),
-    marks: unique(marks.map(edge), sameEdge),
-    spans: unique(spans.map((span) => ({ from: edge(span.from), to: edge(span.to), text: String(span.text ?? '').trim() })), (a, b) => sameEdge(a.from, b.from) && sameEdge(a.to, b.to)),
+    marks: unique(marks.map((mark) => ({ ...edge(mark), ...tint(mark) })), sameEdge),
+    spans: unique(spans.map((span) => ({ from: edge(span.from), to: edge(span.to), text: String(span.text ?? '').trim(), ...tint(span) })), (a, b) => sameEdge(a.from, b.from) && sameEdge(a.to, b.to)),
     breaks: unique(breaks.map((item) => ({ at: Math.round(Number(item.at)), ...(item.rows ? { rows: true } : {}) })).reverse(), (a, b) => a.at === b.at).reverse(),
   };
 }
@@ -57091,43 +57095,47 @@ function breaksLayout(breaks, columns, rows) {
 }
 
 /** Draw the arrows, marks and spans laid out by notesLayout, the waves'
- *  top-left corner at `origin`: thin ink, each remembering what it is
- *  (`timing.part`, and `item`, its place in the diagram's list). */
+ *  top-left corner at `origin`: thin lines in each one's color (else the
+ *  ink), each remembering what it is (`timing.part`, and `item`, its place
+ *  in the diagram's list). */
 function drawNotes(circuit, notes, layout, origin, settings) {
   const at = (point) => ({ x: origin.x + point.x, y: origin.y + point.y });
   const timing = (part, ref, item) => ({ phase: ref.row, part, item, ...settings });
+  const ink = (note) => (note.color ? { color: note.color } : {});
   const shape = (kind, points, part, ref, item, style) => circuit.addLabel({
     kind, text: '', x: points[0].x, y: points[0].y, end: points.at(-1), points, timing: timing(part, ref, item), style: { width: 'thin', ...style },
     ...(kind === 'arrow' ? { curve: true } : {}),
   });
   for (const { index, from, to } of layout.arrows) {
     const ref = notes.arrows[index].from;
-    shape('arrow', [at(from), at(to)], 'arrow', ref, index, {});
+    shape('arrow', [at(from), at(to)], 'arrow', ref, index, ink(notes.arrows[index]));
     // Its text, if any, just after the edge it points at, in the middle of
     // that row: clear of the row's levels, and of the arrow, which comes in
     // from the left.
     const text = notes.arrows[index].text;
     if (!text) continue;
     const tip = at(to);
-    const label = circuit.addLabel({ text, math: isTexSource(text), align: 'left', x: tip.x, y: tip.y, timing: timing('arrow-note', ref, index) });
+    const label = circuit.addLabel({ text, math: isTexSource(text), align: 'left', x: tip.x, y: tip.y, timing: timing('arrow-note', ref, index), ...(notes.arrows[index].color ? { style: ink(notes.arrows[index]) } : {}) });
     label.moveTo(ceilGrid(tip.x + label.bbox().w / 2), tip.y);
   }
   // A dashed guide at each mark and span end, from a cell above the waves.
   for (const { kind, index, x, bottom } of layout.guides) {
-    shape('line', [at({ x, y: -GRID }), at({ x, y: bottom })], kind, kind === 'mark' ? notes.marks[index] : notes.spans[index].from, index, { lineStyle: 'dashed' });
+    const note = kind === 'mark' ? notes.marks[index] : notes.spans[index];
+    shape('line', [at({ x, y: -GRID }), at({ x, y: bottom })], kind, kind === 'mark' ? note : note.from, index, { lineStyle: 'dashed', ...ink(note) });
   }
   for (const { index, text, x0, x1, y, place } of layout.spans) {
     const ref = notes.spans[index].from;
     // A narrow span is pointed at from outside, an arrow at each end.
     const narrow = x1 - x0 < 3 * GRID;
-    if (!narrow) shape('line', [at({ x: x0, y }), at({ x: x1, y })], 'span', ref, index, { arrowhead: 'both' });
+    const color = ink(notes.spans[index]);
+    if (!narrow) shape('line', [at({ x: x0, y }), at({ x: x1, y })], 'span', ref, index, { arrowhead: 'both', ...color });
     else {
-      shape('line', [at({ x: x0 - 2 * GRID, y }), at({ x: x0, y })], 'span', ref, index, { arrowhead: 'end' });
-      shape('line', [at({ x: x1 + 2 * GRID, y }), at({ x: x1, y })], 'span', ref, index, { arrowhead: 'end' });
+      shape('line', [at({ x: x0 - 2 * GRID, y }), at({ x: x0, y })], 'span', ref, index, { arrowhead: 'end', ...color });
+      shape('line', [at({ x: x1 + 2 * GRID, y }), at({ x: x1, y })], 'span', ref, index, { arrowhead: 'end', ...color });
     }
     if (!text) continue;
     // Where the layout placed it (spanText), the size it took it to be.
-    const label = circuit.addLabel({ text, math: isTexSource(text), align: place.align, ...at({ x: place.x, y: place.under ? y + GRID : y }), timing: timing('note', ref, index) });
+    const label = circuit.addLabel({ text, math: isTexSource(text), align: place.align, ...at({ x: place.x, y: place.under ? y + GRID : y }), timing: timing('note', ref, index), ...(color.color ? { style: color } : {}) });
     if (place.bounds) label._renderedTextBounds = { ...place.bounds };
   }
 }
@@ -70769,6 +70777,19 @@ function syncTimingToggle() {
 let beatWindow = null;
 
 /** The editor follows the drawing: an undo or a script under it. */
+/** A timing row's or annotation's color button: the ink, or a palette
+ *  color (`color`, a token). `pick(token)` hears the one chosen, '' for the
+ *  ink. */
+function colorSwatch(color, label, pick) {
+  const ink = COLOR_PALETTE[color] || '';
+  const swatch = element('button', {
+    type: 'button', class: `swatch timing-grid-swatch${ink ? '' : ' swatch-ink'}`, title: 'Color', 'aria-label': label, 'aria-haspopup': 'true', 'aria-expanded': 'false',
+    ...(ink ? { style: `--swatch:${ink}` } : {}),
+  });
+  swatch.addEventListener('click', () => openPalette(swatch, ink, (value) => pick(colorToken(value) || ''), { ink: true }));
+  return swatch;
+}
+
 function syncTimingEditor() {
   timingEditor?.follow();
 }
@@ -71039,15 +71060,10 @@ function openTimingDialog() {
       if (row.follows) name.title = `${plainMarkup(baseOf(row).source)} inverted`;
       else if (row.signal) name.title = 'Rename (double-click)';
       name.addEventListener('dblclick', () => editName(r, name));
-      const ink = COLOR_PALETTE[row.color] || '';
-      const swatch = element('button', {
-        type: 'button', class: `swatch timing-grid-swatch${ink ? '' : ' swatch-ink'}`, title: 'Color', 'aria-label': `${plainMarkup(row.source)}: color`, 'aria-haspopup': 'true', 'aria-expanded': 'false',
-        ...(ink ? { style: `--swatch:${ink}` } : {}),
-      });
-      swatch.addEventListener('click', () => openPalette(swatch, ink, (value) => {
-        row.color = colorToken(value) || '';
+      const swatch = colorSwatch(row.color, `${plainMarkup(row.source)}: color`, (token) => {
+        row.color = token;
         change();
-      }, { ink: true }));
+      });
       const cells = element('span', { class: `timing-grid-row${row.follows ? ' follows' : ''}` });
       for (let slot = 0; slot < n; slot += 1) {
         const level = shown(row, slot);
@@ -71324,6 +71340,11 @@ function openTimingDialog() {
         remove,
       ]));
     };
+    // An arrow's, a mark's or a span's color, as a row's.
+    const swatchFor = (note, label) => colorSwatch(note.color, label, (token) => {
+      if (token) note.color = token; else delete note.color;
+      change();
+    });
     // The text of an arrow or a span. The user types it in place.
     const textField = (note, placeholder, label) => {
       const input = element('input', { type: 'text', value: note.text || '', placeholder, 'aria-label': label, spellcheck: 'false' });
@@ -71336,9 +71357,9 @@ function openTimingDialog() {
       });
       return input;
     };
-    state.notes.arrows.forEach((arrow, index) => item('arrow', index, `${edgeName(arrow.from)} → ${edgeName(arrow.to)}`, [textField(arrow, 'text (optional)', 'Arrow text')]));
-    state.notes.marks.forEach((mark, index) => item('mark', index, edgeName(mark)));
-    state.notes.spans.forEach((span, index) => item('span', index, `${edgeName(span.from)} ↔ ${edgeName(span.to)}`, [textField(span, 'text, for example $t_{su}$', 'Span text')]));
+    state.notes.arrows.forEach((arrow, index) => item('arrow', index, `${edgeName(arrow.from)} → ${edgeName(arrow.to)}`, [textField(arrow, 'text (optional)', 'Arrow text'), swatchFor(arrow, `Arrow ${index + 1}: color`)]));
+    state.notes.marks.forEach((mark, index) => item('mark', index, edgeName(mark), [swatchFor(mark, `Mark ${index + 1}: color`)]));
+    state.notes.spans.forEach((span, index) => item('span', index, `${edgeName(span.from)} ↔ ${edgeName(span.to)}`, [textField(span, 'text, for example $t_{su}$', 'Span text'), swatchFor(span, `Span ${index + 1}: color`)]));
     state.notes.breaks.forEach((cut, index) => {
       const each = element('button', { type: 'button', text: 'Each row', 'aria-pressed': String(!!cut.rows) });
       each.addEventListener('click', () => {
@@ -84680,6 +84701,7 @@ const GUIDES = Object.freeze([
       'To add a row that is not a switch phase, type its name in **Signals**. Then click the add button next to the field.',
       'To give a signal a new name, double-click its name. A switch phase gets its name from its switches.',
       'To draw a row in a color, click the swatch next to its name. The name and the wave get the color.',
+      'To draw an arrow, a mark, or a span in a color, click its swatch in the **Annotations** list. Its lines and its text get the color.',
       'Click **Annotate** to draw the diagram below the drawing. After this, each change also changes the diagram on the drawing.',
     ],
     keywords: 'timing diagram clock waveform wave slot non-overlap phase signal rename color',

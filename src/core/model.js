@@ -1066,13 +1066,15 @@ function normalizeTiming(timing) {
     const [from, to] = [edge(value?.from), edge(value?.to)];
     return from && to ? { from, to } : null;
   };
+  // Arrows, marks and spans can carry a color, a palette token.
+  const tint = (value) => (colorToken(value?.color) ? { color: colorToken(value.color) } : {});
   // Arrows and spans can carry text.
   const withText = (value) => {
     const ends = pair(value);
-    return ends ? { ...ends, text: typeof value.text === 'string' ? value.text.slice(0, 200) : '' } : null;
+    return ends ? { ...ends, text: typeof value.text === 'string' ? value.text.slice(0, 200) : '', ...tint(value) } : null;
   };
   const arrows = list(timing.arrows, withText).map(({ text, ...arrow }) => (text ? { ...arrow, text } : arrow));
-  const marks = list(timing.marks, edge);
+  const marks = list(timing.marks, (value) => { const at = edge(value); return at && { ...at, ...tint(value) }; });
   const spans = list(timing.spans, withText);
   // Breaks: the slot each leaves time out of, through each row immediately or
   // through each row (`rows`).

@@ -149,6 +149,7 @@ export const GUIDES = Object.freeze([
       'To add a row that is not a switch phase, type its name in **Signals**. Then click the add button next to the field.',
       'To give a signal a new name, double-click its name. A switch phase gets its name from its switches.',
       'To draw a row in a color, click the swatch next to its name. The name and the wave get the color.',
+      'To draw an arrow, a mark, or a span in a color, click its swatch in the **Annotations** list. Its lines and its text get the color.',
       'Click **Annotate** to draw the diagram below the drawing. After this, each change also changes the diagram on the drawing.',
     ],
     keywords: 'timing diagram clock waveform wave slot non-overlap phase signal rename color',

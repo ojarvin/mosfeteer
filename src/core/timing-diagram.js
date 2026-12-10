@@ -684,13 +684,15 @@ export const sameEdge = (a, b) => samePhase(a.row, b.row) && a.at === b.at;
 function timingNotes({ arrows = [], marks = [], spans = [], breaks = [] }) {
   const edge = (ref) => ({ row: String(ref.row), at: Math.round(Number(ref.at)) });
   const unique = (list, same) => list.filter((item, i) => list.findIndex((other) => same(item, other)) === i);
+  // An arrow's, a mark's or a span's color: a palette token, or none for the ink.
+  const tint = (item) => (colorToken(item.color) ? { color: colorToken(item.color) } : {});
   return {
     arrows: unique(arrows.map((a) => {
       const text = String(a.text ?? '').trim();
-      return { from: edge(a.from), to: edge(a.to), ...(text ? { text } : {}) };
+      return { from: edge(a.from), to: edge(a.to), ...(text ? { text } : {}), ...tint(a) };
     }), (a, b) => sameEdge(a.from, b.from) && sameEdge(a.to, b.to)),
-    marks: unique(marks.map(edge), sameEdge),
-    spans: unique(spans.map((span) => ({ from: edge(span.from), to: edge(span.to), text: String(span.text ?? '').trim() })), (a, b) => sameEdge(a.from, b.from) && sameEdge(a.to, b.to)),
+    marks: unique(marks.map((mark) => ({ ...edge(mark), ...tint(mark) })), sameEdge),
+    spans: unique(spans.map((span) => ({ from: edge(span.from), to: edge(span.to), text: String(span.text ?? '').trim(), ...tint(span) })), (a, b) => sameEdge(a.from, b.from) && sameEdge(a.to, b.to)),
     breaks: unique(breaks.map((item) => ({ at: Math.round(Number(item.at)), ...(item.rows ? { rows: true } : {}) })).reverse(), (a, b) => a.at === b.at).reverse(),
   };
 }
@@ -1169,43 +1171,47 @@ function breaksLayout(breaks, columns, rows) {
 }
 
 /** Draw the arrows, marks and spans laid out by notesLayout, the waves'
- *  top-left corner at `origin`: thin ink, each remembering what it is
- *  (`timing.part`, and `item`, its place in the diagram's list). */
+ *  top-left corner at `origin`: thin lines in each one's color (else the
+ *  ink), each remembering what it is (`timing.part`, and `item`, its place
+ *  in the diagram's list). */
 function drawNotes(circuit, notes, layout, origin, settings) {
   const at = (point) => ({ x: origin.x + point.x, y: origin.y + point.y });
   const timing = (part, ref, item) => ({ phase: ref.row, part, item, ...settings });
+  const ink = (note) => (note.color ? { color: note.color } : {});
   const shape = (kind, points, part, ref, item, style) => circuit.addLabel({
     kind, text: '', x: points[0].x, y: points[0].y, end: points.at(-1), points, timing: timing(part, ref, item), style: { width: 'thin', ...style },
     ...(kind === 'arrow' ? { curve: true } : {}),
   });
   for (const { index, from, to } of layout.arrows) {
     const ref = notes.arrows[index].from;
-    shape('arrow', [at(from), at(to)], 'arrow', ref, index, {});
+    shape('arrow', [at(from), at(to)], 'arrow', ref, index, ink(notes.arrows[index]));
     // Its text, if any, just after the edge it points at, in the middle of
     // that row: clear of the row's levels, and of the arrow, which comes in
     // from the left.
     const text = notes.arrows[index].text;
     if (!text) continue;
     const tip = at(to);
-    const label = circuit.addLabel({ text, math: isTexSource(text), align: 'left', x: tip.x, y: tip.y, timing: timing('arrow-note', ref, index) });
+    const label = circuit.addLabel({ text, math: isTexSource(text), align: 'left', x: tip.x, y: tip.y, timing: timing('arrow-note', ref, index), ...(notes.arrows[index].color ? { style: ink(notes.arrows[index]) } : {}) });
     label.moveTo(ceilGrid(tip.x + label.bbox().w / 2), tip.y);
   }
   // A dashed guide at each mark and span end, from a cell above the waves.
   for (const { kind, index, x, bottom } of layout.guides) {
-    shape('line', [at({ x, y: -GRID }), at({ x, y: bottom })], kind, kind === 'mark' ? notes.marks[index] : notes.spans[index].from, index, { lineStyle: 'dashed' });
+    const note = kind === 'mark' ? notes.marks[index] : notes.spans[index];
+    shape('line', [at({ x, y: -GRID }), at({ x, y: bottom })], kind, kind === 'mark' ? note : note.from, index, { lineStyle: 'dashed', ...ink(note) });
   }
   for (const { index, text, x0, x1, y, place } of layout.spans) {
     const ref = notes.spans[index].from;
     // A narrow span is pointed at from outside, an arrow at each end.
     const narrow = x1 - x0 < 3 * GRID;
-    if (!narrow) shape('line', [at({ x: x0, y }), at({ x: x1, y })], 'span', ref, index, { arrowhead: 'both' });
+    const color = ink(notes.spans[index]);
+    if (!narrow) shape('line', [at({ x: x0, y }), at({ x: x1, y })], 'span', ref, index, { arrowhead: 'both', ...color });
     else {
-      shape('line', [at({ x: x0 - 2 * GRID, y }), at({ x: x0, y })], 'span', ref, index, { arrowhead: 'end' });
-      shape('line', [at({ x: x1 + 2 * GRID, y }), at({ x: x1, y })], 'span', ref, index, { arrowhead: 'end' });
+      shape('line', [at({ x: x0 - 2 * GRID, y }), at({ x: x0, y })], 'span', ref, index, { arrowhead: 'end', ...color });
+      shape('line', [at({ x: x1 + 2 * GRID, y }), at({ x: x1, y })], 'span', ref, index, { arrowhead: 'end', ...color });
     }
     if (!text) continue;
     // Where the layout placed it (spanText), the size it took it to be.
-    const label = circuit.addLabel({ text, math: isTexSource(text), align: place.align, ...at({ x: place.x, y: place.under ? y + GRID : y }), timing: timing('note', ref, index) });
+    const label = circuit.addLabel({ text, math: isTexSource(text), align: place.align, ...at({ x: place.x, y: place.under ? y + GRID : y }), timing: timing('note', ref, index), ...(color.color ? { style: color } : {}) });
     if (place.bounds) label._renderedTextBounds = { ...place.bounds };
   }
 }

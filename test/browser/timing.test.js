@@ -52,7 +52,7 @@ function gappedAndMarked() {
 
 describe('timing diagram arrows, marks and spans', { skip: browserSkip() }, () => {
   let h;
-  before(async () => { h = await start({ docs: { clocked: clockAndQ(), phased: twoPhases(), undrawn: undrawn(), noted: clockAndQ(), beaten: beaten(), repeated: clockAndQ(), ramped: clockAndQ(), bused: clockAndQ(), broken: clockAndQ(), long: longSequence(), sparse: clockAndQ(), leadless: clockAndQ(), gapped: gappedAndMarked(), unphased: gappedAndMarked(), renamed: clockAndQ(), colored: clockAndQ() }, width: 1500, height: 950 }); });
+  before(async () => { h = await start({ docs: { clocked: clockAndQ(), phased: twoPhases(), undrawn: undrawn(), noted: clockAndQ(), beaten: beaten(), repeated: clockAndQ(), ramped: clockAndQ(), bused: clockAndQ(), broken: clockAndQ(), long: longSequence(), sparse: clockAndQ(), leadless: clockAndQ(), gapped: gappedAndMarked(), unphased: gappedAndMarked(), renamed: clockAndQ(), colored: clockAndQ(), markColored: gappedAndMarked() }, width: 1500, height: 950 }); });
   after(async () => { const errors = h.exceptions(); await h.stop(); assert.deepEqual(errors, []); });
 
   const parts = () => h.evaluate(`window.__circuit().labels.filter((l) => l.timing?.part).map((l) => ({ part: l.timing.part, text: l.text, item: l.timing.item, curve: !!l.curve }))`);
@@ -515,6 +515,25 @@ describe('timing diagram arrows, marks and spans', { skip: browserSkip() }, () =
     const keys = await h.evaluate(`[...document.querySelectorAll('.timing-key-list .help-row')].map((row) => [...row.querySelectorAll('.help-keys kbd, .help-keys code')].map((k) => k.textContent).join(' '))`);
     assert.ok(keys.includes('Shift Delete'), keys.join(' | '));
     assert.ok(keys.includes('Double-click a name'));
+    await h.key('K', { shiftKey: true });
+  });
+
+  test('an annotation\'s swatch colors its lines on the drawing; the ink clears it', async () => {
+    await h.open('markColored');
+    await h.key('K', { shiftKey: true });
+    await h.until(`document.querySelectorAll('.timing-note .timing-grid-swatch').length === 3`);
+    await h.click('.timing-note .timing-grid-swatch');
+    await h.until(`!!document.querySelector('.data-plot-swatches:popover-open')`);
+    await h.click('.data-plot-swatches .swatch[data-value="blue"]');
+    await h.until(specIs(`(t) => t.marks[0].color === 'blue' && !t.marks[1].color`));
+    await annotate();
+    await h.until(`window.__circuit().labels.some((l) => l.timing?.part === 'mark' && l.timing.item === 0 && l.style.color === 'blue')`);
+    assert.equal(await h.evaluate(`window.__circuit().labels.some((l) => l.timing?.part === 'mark' && l.timing.item === 1 && l.style.color === 'blue')`), false);
+    await h.until(`!document.querySelector('.timing-note .timing-grid-swatch').classList.contains('swatch-ink')`);
+    await h.click('.timing-note .timing-grid-swatch');
+    await h.until(`!!document.querySelector('.data-plot-swatches:popover-open')`);
+    await h.click('.data-plot-swatches .swatch[data-value="ink"]');
+    await h.until(specIs(`(t) => t.marks[0].color === undefined`));
     await h.key('K', { shiftKey: true });
   });
 });

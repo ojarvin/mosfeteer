@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Circuit } from '../src/core/model.js';
+import { COLOR_PALETTE, DEFAULT_INK } from '../src/core/style.js';
 import { runCommand } from '../src/core/commands.js';
 import { plainTexText, svgString } from '../src/core/render.js';
 import { addBeat, setSwitchFrom, switchStateAt } from '../src/core/beats.js';
@@ -706,4 +707,33 @@ test('a plain name keeps its underscores in a message; TeX and scripts read as p
   assert.equal(plainNameText('CLK_EN'), 'CLK_EN');
   assert.equal(plainNameText('V_{BN}'), 'VBN');
   assert.equal(plainNameText('$\\phi_1$'), 'ϕ1');
+});
+
+test('an arrow, a mark and a span take a palette color, as a row does: kept, saved, and drawn in it', async () => {
+  const { loadDocument } = await import('../src/core/document.js');
+  const circuit = new Circuit();
+  run(circuit, 'timing --add CLK,D,Q', 'timing CLK=0101 D=0011 Q=0001', 'timing --arrow CLK:4>Q:4 --mark CLK:2 --span "D:3>CLK:4=$t_{su}$"');
+  const spec = existingTimingDiagram(circuit);
+  // As the timing window sets them: the notes with their colors, and a
+  // color that is no palette token, which is dropped.
+  setTimingDiagram(circuit, {
+    arrows: spec.arrows.map((arrow) => ({ ...arrow, color: 'red' })),
+    marks: spec.marks.map((mark) => ({ ...mark, color: 'blue' })),
+    spans: spec.spans.map((span) => ({ ...span, color: '#123456' })),
+  });
+  annotateTimingDiagram(circuit);
+  const again = loadDocument(JSON.parse(JSON.stringify(circuit.toJSON())));
+  const kept = existingTimingDiagram(again);
+  assert.equal(kept.arrows[0].color, 'red');
+  assert.equal(kept.marks[0].color, 'blue');
+  assert.equal(kept.spans[0].color, undefined);
+  const parts = [...again.labels.values()].filter((l) => l.timing?.part);
+  const colorOf = (part) => parts.filter((l) => l.timing.part === part).map((l) => l.style?.color ?? null);
+  assert.deepEqual(colorOf('arrow'), ['red']);
+  assert.deepEqual(colorOf('mark'), ['blue']);
+  // No palette color: the span is in the ink.
+  assert.ok(colorOf('span').every((color) => color === null || color === DEFAULT_INK));
+  // Drawn in the palette's value of each.
+  const svg = svgString(again);
+  assert.ok(svg.includes(COLOR_PALETTE.red) && svg.includes(COLOR_PALETTE.blue));
 });

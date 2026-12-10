@@ -610,6 +610,19 @@ function syncTimingToggle() {
 let beatWindow = null;
 
 /** The editor follows the drawing: an undo or a script under it. */
+/** A timing row's or annotation's color button: the ink, or a palette
+ *  color (`color`, a token). `pick(token)` hears the one chosen, '' for the
+ *  ink. */
+function colorSwatch(color, label, pick) {
+  const ink = COLOR_PALETTE[color] || '';
+  const swatch = element('button', {
+    type: 'button', class: `swatch timing-grid-swatch${ink ? '' : ' swatch-ink'}`, title: 'Color', 'aria-label': label, 'aria-haspopup': 'true', 'aria-expanded': 'false',
+    ...(ink ? { style: `--swatch:${ink}` } : {}),
+  });
+  swatch.addEventListener('click', () => openPalette(swatch, ink, (value) => pick(colorToken(value) || ''), { ink: true }));
+  return swatch;
+}
+
 export function syncTimingEditor() {
   timingEditor?.follow();
 }
@@ -880,15 +893,10 @@ function openTimingDialog() {
       if (row.follows) name.title = `${plainMarkup(baseOf(row).source)} inverted`;
       else if (row.signal) name.title = 'Rename (double-click)';
       name.addEventListener('dblclick', () => editName(r, name));
-      const ink = COLOR_PALETTE[row.color] || '';
-      const swatch = element('button', {
-        type: 'button', class: `swatch timing-grid-swatch${ink ? '' : ' swatch-ink'}`, title: 'Color', 'aria-label': `${plainMarkup(row.source)}: color`, 'aria-haspopup': 'true', 'aria-expanded': 'false',
-        ...(ink ? { style: `--swatch:${ink}` } : {}),
-      });
-      swatch.addEventListener('click', () => openPalette(swatch, ink, (value) => {
-        row.color = colorToken(value) || '';
+      const swatch = colorSwatch(row.color, `${plainMarkup(row.source)}: color`, (token) => {
+        row.color = token;
         change();
-      }, { ink: true }));
+      });
       const cells = element('span', { class: `timing-grid-row${row.follows ? ' follows' : ''}` });
       for (let slot = 0; slot < n; slot += 1) {
         const level = shown(row, slot);
@@ -1165,6 +1173,11 @@ function openTimingDialog() {
         remove,
       ]));
     };
+    // An arrow's, a mark's or a span's color, as a row's.
+    const swatchFor = (note, label) => colorSwatch(note.color, label, (token) => {
+      if (token) note.color = token; else delete note.color;
+      change();
+    });
     // The text of an arrow or a span. The user types it in place.
     const textField = (note, placeholder, label) => {
       const input = element('input', { type: 'text', value: note.text || '', placeholder, 'aria-label': label, spellcheck: 'false' });
@@ -1177,9 +1190,9 @@ function openTimingDialog() {
       });
       return input;
     };
-    state.notes.arrows.forEach((arrow, index) => item('arrow', index, `${edgeName(arrow.from)} → ${edgeName(arrow.to)}`, [textField(arrow, 'text (optional)', 'Arrow text')]));
-    state.notes.marks.forEach((mark, index) => item('mark', index, edgeName(mark)));
-    state.notes.spans.forEach((span, index) => item('span', index, `${edgeName(span.from)} ↔ ${edgeName(span.to)}`, [textField(span, 'text, for example $t_{su}$', 'Span text')]));
+    state.notes.arrows.forEach((arrow, index) => item('arrow', index, `${edgeName(arrow.from)} → ${edgeName(arrow.to)}`, [textField(arrow, 'text (optional)', 'Arrow text'), swatchFor(arrow, `Arrow ${index + 1}: color`)]));
+    state.notes.marks.forEach((mark, index) => item('mark', index, edgeName(mark), [swatchFor(mark, `Mark ${index + 1}: color`)]));
+    state.notes.spans.forEach((span, index) => item('span', index, `${edgeName(span.from)} ↔ ${edgeName(span.to)}`, [textField(span, 'text, for example $t_{su}$', 'Span text'), swatchFor(span, `Span ${index + 1}: color`)]));
     state.notes.breaks.forEach((cut, index) => {
       const each = element('button', { type: 'button', text: 'Each row', 'aria-pressed': String(!!cut.rows) });
       each.addEventListener('click', () => {
