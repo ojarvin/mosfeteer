@@ -14,7 +14,7 @@
  * (`analysisValues.flow.optimize`).
  */
 
-import { MUTED_TRACE_COLOR, TRACE_COLORS, analyzeSignalFlow, diagramSymbols, isSignalInput, responsePlot, signalFlowGraph, withCoefficients } from '../core/analysis/signal-flow.js';
+import { MUTED_TRACE_COLOR, TRACE_COLORS, analyzeSignalFlow, diagramSymbols, isSignalInput, isSineSource, responsePlot, sineSourceText, signalFlowGraph, withCoefficients } from '../core/analysis/signal-flow.js';
 import { openRunWindow } from './optimize-window.js';
 import { arriving } from './motion.js';
 import { createOptimizer, isFeasible, optimizationParameters, parseConstraints, prepareObjective, scoreRequest, swingTestFrequency } from '../core/analysis/optimize.js';
@@ -213,16 +213,20 @@ function swingBlock(circuit, current, sources) {
   const toggle = el('input', { type: 'checkbox', 'aria-label': 'Run the swing test' });
   toggle.checked = swing.on;
   toggle.addEventListener('change', () => { swing.on = toggle.checked; changed(); renderOptimize(); });
-  const real = sources.filter(isSignalInput);
-  const source = el('select', { 'aria-label': 'Source the sine drives', onchange: (ev) => { swing.input = ev.target.value; changed(); renderOptimize(); } }, real.map((s) => el('option', { value: s.id, text: plainName(s.name) })));
+  const real = sources.filter(isSineSource);
+  const source = el('select', { 'aria-label': 'Source the sine drives', onchange: (ev) => { swing.input = ev.target.value; changed(); renderOptimize(); } }, real.map((s) => el('option', { value: s.id, text: s.tone ? sineSourceText(s) : plainName(s.name) })));
   if (real.some((s) => s.id === swing.input)) source.value = swing.input;
-  else if (real.length) { swing.input = real[0].id; }
+  else if (real.length) { swing.input = (real.find((s) => !s.tone) || real[0]).id; }
+  // A tone source's own sine sets the amplitude and the frequency.
+  const own = !!real.find((s) => s.id === swing.input)?.tone;
   const amplitude = el('input', { type: 'text', class: 'signal-flow-optimize-field', 'aria-label': 'Amplitude, dBFS', value: String(swing.amplitude), onchange: (ev) => { const v = Number(ev.target.value); if (Number.isFinite(v)) { swing.amplitude = v; changed(); } } });
   const measure = el('select', { 'aria-label': 'What a limit compares with', title: 'What each limit compares with', onchange: (ev) => { swing.measure = ev.target.value; changed(); renderOptimize(); } }, [
     el('option', { value: 'sigma3', text: '3σ level' }), el('option', { value: 'sigma4', text: '4σ level' }), el('option', { value: 'peak', text: 'highest peak' }),
   ]);
   measure.value = swing.measure;
   const frequency = el('input', { type: 'text', class: 'signal-flow-optimize-field', placeholder: `${numberText(swingTestFrequency({ frequency: '' }, api.band()))}`, 'aria-label': 'Sine frequency, f/fs', title: 'Test tone, f/fs', value: swing.frequency, onchange: (ev) => { swing.frequency = ev.target.value.trim(); changed(); } });
+  amplitude.disabled = own;
+  frequency.disabled = own;
   // The sine's settings as the plots' swing and time views set theirs.
   const children = [
     el('div', { class: 'signal-flow-optimize-heading', text: 'Swing test' }),

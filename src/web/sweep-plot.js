@@ -21,7 +21,7 @@
  * then, a held one but the coefficients it differed from the last in.
  */
 
-import { TRACE_COLORS, bandEdges, diagramSymbols, hasSignalFlow, isSignalInput, signalFlowGraph } from '../core/analysis/signal-flow.js';
+import { TRACE_COLORS, bandEdges, diagramSymbols, hasSignalFlow, isSineSource, signalFlowGraph, sineSourceText } from '../core/analysis/signal-flow.js';
 import { simulatedMeasures, simulationSignals, sweepLabels, sweepValues } from '../core/analysis/spectrum-run.js';
 import { swingTestFrequency } from '../core/analysis/optimize.js';
 import { normalizePlot } from '../core/model.js';
@@ -56,8 +56,8 @@ function typedNumber(text) {
  *  (it follows another). */
 const sweepable = () => diagramSymbols(editor.circuit).filter((name) => !Object.hasOwn(api?.links() || {}, name));
 
-/** The sources a sine can drive: the diagram's, but quantizers and dither. */
-const realSources = () => signalFlowGraph(editor.circuit).sources.filter(isSignalInput);
+/** The sources a run can take as its sine: a signal input, or a tone source's own sine. */
+const realSources = () => signalFlowGraph(editor.circuit).sources.filter(isSineSource);
 
 /** The measures each run gives, before the nets' peaks. */
 const MEASURES = [['sndr', 'SNDR in band', 'dB'], ['noise', 'Noise in band', 'dBFS'], ['tone', 'Output tone', 'dBFS']];
@@ -138,11 +138,13 @@ function liveNotes(live, names) {
   return [...new Set(names)].map((name) => (name === AMPLITUDE ? `${live.amplitude}\\ \\text{dBFS}` : `${name} = ${numberText(now[name] ?? 1)}`));
 }
 
-/** The source the sine drives: the one `settings` name, else the swing's,
- *  else the first. */
+/** The source the sine drives: the one `settings` name ('' is None: no
+ *  sine), else the swing's, else the first signal input. A tone source is
+ *  the input only when it is set. */
 function inputOf(settings) {
+  if (settings.input === '') return '';
   const real = realSources();
-  return (real.find((s) => s.id === settings.input) || real.find((s) => s.id === api?.flow().swingInput) || real[0])?.id || '';
+  return (real.find((s) => s.id === settings.input) || real.find((s) => s.id === api?.flow().swingInput) || real.find((s) => !s.tone))?.id || '';
 }
 
 /** The input f/fs a blank field means: in the band. */
@@ -184,7 +186,7 @@ function settingsOfRun(name, measures, run) {
 function request(values, { input, amplitude, frequency, samples: segment }) {
   const diagram = Object.fromEntries(diagramSymbols(editor.circuit).map((name) => [name, values[name] ?? 1]));
   return {
-    options: { values: diagram, sources: api.flow().sources, input, output: api.flow().output, frequency, samples: AVERAGES * segment, segment },
+    options: { values: diagram, sources: api.flow().sources, input, ...(input ? {} : { sine: false }), output: api.flow().output, frequency, samples: AVERAGES * segment, segment },
     amplitude,
     segment,
     edges: bandEdges(editor.circuit.analysisValues.band),
@@ -389,9 +391,12 @@ function sweepEditor({ settings, save, plot = null, actions = [], held = () => [
     points.value = now.points ? String(now.points) : '';
     scale.value = now.scale === 'log' ? 'log' : 'linear';
     const real = realSources();
-    input.replaceChildren(...real.map((s) => el('option', { value: s.id, text: s.name })));
-    const source = inputOf(now);
-    if (source) input.value = source;
+    input.replaceChildren(el('option', { value: '', text: 'None' }), ...real.map((s) => el('option', { value: s.id, text: sineSourceText(s) })));
+    input.value = inputOf(now);
+    // No sine, or a tone source's own: the fields do nothing.
+    const own = input.value === '' || !!real.find((s) => s.id === input.value)?.tone;
+    amplitude.disabled = own;
+    frequency.disabled = own;
     amplitude.value = now.amplitude || '';
     frequency.value = now.frequency || '';
     frequency.placeholder = numberText(bandFrequency());
@@ -575,7 +580,7 @@ export function sweepPlotProblem(plot) {
   if (!api || !hasSignalFlow(editor.circuit)) return 'the drawing has no signal-flow diagram';
   if (!diagramSymbols(editor.circuit).includes(spec.name)) return `the diagram has no ${spec.name}`;
   const sources = new Set(realSources().map((s) => s.id));
-  if (spec.runs.some((run) => !sources.has(run.input))) return 'the source its sine drove is gone';
+  if (spec.runs.some((run) => run.input !== '' && !sources.has(run.input))) return 'the source its sine drove is gone';
   if (spec.runs.some((run) => !sweepValues(run.from, run.to, run.points, run.log).length)) return 'its range is no longer a sweep';
   return null;
 }

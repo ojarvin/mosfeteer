@@ -19,7 +19,7 @@
 
 import { dbfs, powerDb } from '../core/analysis/frequency.js';
 import { poleGrows } from '../core/analysis/tolerance.js';
-import { MUTED_TRACE_COLOR, TRACE_COLORS, ditherSymbols, outputChoices, analyzeSignalFlow, bandEdges, bandSqnr, complexText, diagramSymbols, hasSignalFlow, isSignalInput, loopBreakSignals, loopGain, loopMargins, responseCurve, transferTex, numericRootsOf, responsePlot, resultSymbols, sampledEquation, signalFlowGraph, withCoefficients } from '../core/analysis/signal-flow.js';
+import { MUTED_TRACE_COLOR, TRACE_COLORS, ditherSymbols, outputChoices, analyzeSignalFlow, bandEdges, bandSqnr, complexText, diagramSymbols, hasSignalFlow, isSignalInput, isSineSource, loopBreakSignals, sineSourceText, loopGain, loopMargins, responseCurve, transferTex, numericRootsOf, responsePlot, resultSymbols, sampledEquation, signalFlowGraph, withCoefficients } from '../core/analysis/signal-flow.js';
 import { symbolText } from '../core/analysis/present.js';
 import { linkMakesCycle, parseCoefficientLink, parseCoefficientNumber, parseCoefficientVectors, resolveCoefficients } from '../core/analysis/coefficient-links.js';
 import { PER_DECADE, indexE24 } from './e-series.js';
@@ -571,7 +571,7 @@ const swingColors = new Map();
 const SWING_TONE = '\u0000tone';
 
 function swingSection() {
-  const source = el('select', { class: 'signal-flow-swing-source', 'aria-label': 'Source the sine drives', onchange: (ev) => { flow().swingInput = ev.target.value; markSettingsChanged(); } });
+  const source = el('select', { class: 'signal-flow-swing-source', 'aria-label': 'Source the sine drives', onchange: (ev) => { flow().swingInput = ev.target.value; markSettingsChanged(); fillSwingSources(signalFlowGraph(editor.circuit).sources); } });
   const frequency = el('input', { type: 'text', class: 'signal-flow-swing-frequency signal-flow-test-frequency', value: '', 'aria-label': 'Sine frequency, f/fs', title: 'The frequency of the sine wave as f/fs, for example 1/256 or 0.004. The editor adjusts it to a whole number of cycles. If empty, it is in the signal band above.' });
   onFieldCommit(frequency, (text) => { flow().swingFrequency = text.trim(); markSettingsChanged(); });
   return el('div', { class: 'signal-flow-swing', hidden: true }, [
@@ -589,11 +589,16 @@ function swingSection() {
 function fillSwingSources(sources) {
   const select = plots.querySelector('.signal-flow-swing-source');
   if (!select) return;
-  const real = sources.filter(isSignalInput);
-  select.replaceChildren(...real.map((s) => el('option', { value: s.id, text: s.name })));
-  if (real.some((s) => s.id === flow().swingInput)) select.value = flow().swingInput;
+  const real = sources.filter(isSineSource);
+  select.replaceChildren(...real.map((s) => el('option', { value: s.id, text: sineSourceText(s) })));
+  // A tone source is the input only when it is set.
+  select.value = (real.find((s) => s.id === flow().swingInput) || real.find((s) => !s.tone) || real[0])?.id || '';
   // The document's frequency; blank, the band's own (shown as the placeholder).
+  // A tone source's own sine has its own f/fs, and the spectrum its amplitude too.
+  const own = !!real.find((s) => s.id === select.value)?.tone;
   plots.querySelector('.signal-flow-swing-frequency').value = flow().swingFrequency || '';
+  plots.querySelector('.signal-flow-swing-frequency').disabled = own;
+  for (const field of document.querySelectorAll('.signal-flow-spectrum .signal-flow-band-field')) field.disabled = own;
   refreshTestFrequencies();
 }
 
@@ -1087,6 +1092,9 @@ function spectrumControls() {
   onFieldCommit(frequency, save);
   const fallback = testFrequency('');
   frequency.placeholder = `${numberText(fallback)}`;
+  // The Swing view's source a tone: its own sine sets these.
+  const input = plots?.querySelector('.signal-flow-swing-source')?.value || flow().swingInput;
+  amplitude.disabled = frequency.disabled = !!signalFlowGraph(editor.circuit).sources.find((s) => s.id === input)?.tone;
   return el('fieldset', { class: 'analysis-approximations signal-flow-spectrum' }, [
     el('legend', { text: 'Simulation' }),
     el('div', { class: 'signal-flow-band' }, [
@@ -1170,7 +1178,7 @@ function spectrumRequest() {
   const numbers = resolved();
   const values = Object.fromEntries(diagramSymbols(editor.circuit).map((name) => [name, numbers[name] ?? 1]));
   const { sources } = signalFlowGraph(editor.circuit);
-  const input = plots.querySelector('.signal-flow-swing-source')?.value || flow().swingInput || sources.find(isSignalInput)?.id;
+  const input = plots.querySelector('.signal-flow-swing-source')?.value || flow().swingInput || sources.find(isSignalInput)?.id || sources.find(isSineSource)?.id;
   // A whole number of cycles in each averaged segment, so the tone sits in its bins.
   const segment = spectrumSegment();
   const typed = spectrumFrequency(settings.frequency);
@@ -1311,7 +1319,10 @@ function renderPlots() {
   const view = views.some(([value]) => value === graphView()) ? graphView() : 'magnitude';
   const head = plots.querySelector('.signal-flow-plots-head');
   const viewButton = ([value, text, title]) => el('button', { type: 'button', text, title, 'aria-pressed': String(view === value), onclick: () => { flow().graphView = value; markSettingsChanged(); renderPlots(); } });
+  // The tabs are made again: the focus stays on the tab, so the window keeps it.
+  const focused = head.contains(document.activeElement);
   head.replaceChildren(el('div', { class: 'segmented signal-flow-view', role: 'group', 'aria-label': 'Plot' }, views.map(viewButton)));
+  if (focused) head.querySelector('button[aria-pressed="true"]')?.focus({ preventScroll: true });
   head.hidden = !diagram;
   plots.querySelector('.signal-flow-plots-empty').hidden = diagram;
   plots.querySelector('.signal-flow-graph').hidden = !diagram || !GRAPH_VIEWS.has(view);

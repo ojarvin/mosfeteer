@@ -748,7 +748,7 @@ describe('signal-flow analysis and plots', { skip: browserSkip() }, () => {
     await tab('Time');
     await h.until(`/No input sine/.test(document.querySelector('.time-status')?.textContent || '')`, 10000);
     const controls = await h.evaluate(`(() => { const q = (s) => document.querySelector('.plots-window .signal-flow-time ' + s); return { input: q('.time-input').value, options: [...q('.time-input').options].map((o) => o.textContent), amplitude: q('.time-field').disabled }; })()`);
-    assert.deepEqual(controls, { input: '', options: ['None'], amplitude: true });
+    assert.deepEqual(controls, { input: '', options: ['None', 'TONE1 (its own sine)'], amplitude: true });
     assert.doesNotMatch(await h.evaluate(`document.querySelector('.time-status').className`), /analysis-error/);
     // The output's waveform is drawn.
     assert.ok(await h.evaluate(`document.querySelectorAll('.plots-window .signal-flow-time .time-plot path').length`) > 0);
@@ -766,5 +766,30 @@ describe('signal-flow analysis and plots', { skip: browserSkip() }, () => {
     })`);
     // The ink is the drawn text and its padding: never the wide estimate.
     assert.ok(widths.ink >= widths.drawn && widths.ink < widths.drawn + 60, JSON.stringify(widths));
+  });
+
+  test('a tone source picked as the input gives the sine: its own amplitude and f/fs, the fields off', async () => {
+    await openAnalysis('offset');
+    if (!await shown('.plots-window')) await h.key('W');
+    await h.until(`!document.querySelector('.plots-window').hidden`);
+    await tab('Time');
+    await h.until(`!!document.querySelector('.plots-window .time-input option[value="TONE1"]')`, 10000);
+    assert.equal(await h.evaluate(`document.querySelector('.plots-window .time-input option[value="TONE1"]').textContent`), 'TONE1 (its own sine)');
+    await h.evaluate(`(() => { const s = document.querySelector('.plots-window .time-input'); s.value = 'TONE1'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await h.until(`/TONE1's own sine/.test(document.querySelector('.time-status')?.textContent || '')`, 10000);
+    // 0.5 FS is -6.021 dBFS, at its own f/fs of 1/16.
+    assert.match(await h.evaluate(`document.querySelector('.time-status').textContent`), /-6\.021 dBFS at f\/fs = 0\.0625/);
+    assert.equal(await h.evaluate(`document.querySelector('.plots-window .signal-flow-time .time-field').disabled`), true);
+  });
+
+  test('a click on a view tab keeps the focus in the Plots window', async () => {
+    await openAnalysis('offset');
+    if (!await shown('.plots-window')) await h.key('W');
+    await h.until(`!document.querySelector('.plots-window').hidden`);
+    const at = await h.evaluate(`(() => { const b = [...document.querySelectorAll('.plots-window .signal-flow-view button')].find((x) => x.textContent === 'Sweep').getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()`);
+    await h.tap(at.x, at.y);
+    await h.until(`document.querySelector('.plots-window .signal-flow-view button[aria-pressed="true"]')?.textContent === 'Sweep'`);
+    assert.equal(await h.evaluate(`document.activeElement?.textContent`), 'Sweep');
+    assert.equal(await h.evaluate(`document.querySelector('.plots-window').matches(':focus-within')`), true);
   });
 });

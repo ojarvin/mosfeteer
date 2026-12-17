@@ -179,7 +179,14 @@ sine of the amplitude (dBFS) and frequency (f/fs, blank for the band's
 middle) set there drives one source, or, with **Sine into** set to None
 (the start when the diagram has no input source), no sine at all
 (`prepareSimulation(..., { sine: false })`): the tone, dither, and
-constant sources drive it alone. The diagram runs as the swing does
+constant sources drive it alone. A tone source can be the input too
+(`isSineSource`, named `TONE1 (its own sine)`): its own A, f/fs, and
+phase are the sine (`prepareSimulation` reads them, and gives
+`toneInput.amplitudeDb`), and the view's amplitude and frequency fields
+are off. The Swing view (and the spectrum, which runs on its source), the
+Sweep, and the optimizer's swing test take one the same way; the Swing
+still sweeps the amplitude, and the swing test runs at the tone's one
+frequency. A tone is the input only where it is set. The diagram runs as the swing does
 (simulate.js, dither included) for 256 to 16384 samples after up to 1024
 to settle, and each checked net is a waveform -- a sampled one held
 through each period, a continuous one traced between samples too

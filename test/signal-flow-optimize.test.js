@@ -721,6 +721,27 @@ test('with no sine, the tone and constant sources drive the diagram alone', () =
   sim.run(0, { record: true }).samples.forEach((y, n) => assert.ok(Math.abs(y - (0.5 * Math.sin(2 * Math.PI * f * n) + 0.25)) < 1e-9, `${n}: ${y}`));
 });
 
+test('a tone source picked as the input is the sine: its own A, f/fs, and phase', () => {
+  const circuit = diagram(['add tone TONE1 --at 0 0 --value "0.5 1/16 90"', 'add gain K1 --at 400 0 --value 1', 'add output V --at 800 0',
+    'connect TONE1.out K1.in', 'connect K1.out V.p']);
+  // Its f/fs, not the one asked for; its A in dBFS for the caller.
+  const sim = prepareSimulation(circuit, { values: {}, sources: {}, input: 'TONE1', frequency: 0.3, output: 'name:V', samples: 512, warmup: 0 });
+  assert.ok(sim.ok, sim.error);
+  assert.equal(sim.frequency, 1 / 16);
+  assert.deepEqual(sim.toneInput, { id: 'TONE1', amplitudeDb: 20 * Math.log10(0.5) });
+  sim.run(sim.toneInput.amplitudeDb, { record: true }).samples.forEach((y, n) => assert.ok(Math.abs(y - 0.5 * Math.cos(2 * Math.PI * n / 16)) < 1e-9, `${n}: ${y}`));
+  // A sweep sets the amplitude itself: the tone's phase and f/fs stay.
+  sim.run(0, { record: true }).samples.forEach((y, n) => assert.ok(Math.abs(y - Math.cos(2 * Math.PI * n / 16)) < 1e-9, `${n}: ${y}`));
+  // On a continuous signal it is the input's oscillator, at its phase.
+  const cont = diagram(['add tone TONE1 --at -400 0 --value "0.5 0.1 60"', 'add tf_s H1 --at 0 0 --value "1/(1 + s)"', 'add sampler SMP1 --at 400 0', 'add output V --at 800 0',
+    'connect TONE1.out H1.in', 'connect H1.out SMP1.in', 'connect SMP1.out V.p']);
+  const csim = prepareSimulation(cont, { values: { T: 1 }, sources: {}, input: 'TONE1', output: 'name:V', samples: 1024, warmup: 0 });
+  assert.ok(csim.ok, csim.error);
+  const v = csim.run(csim.toneInput.amplitudeDb, { record: true }).samples;
+  const w = 2 * Math.PI * Math.round(0.1 * 1024) / 1024;
+  for (let n = 50; n < 1024; n++) assert.ok(Math.abs(v[n] - 0.5 / Math.hypot(1, w) * Math.sin(w * n - Math.atan(w) + Math.PI / 3)) < 1e-9, `${n}: ${v[n]}`);
+});
+
 test('a multiply junction of two sampled signals simulates their product', () => {
   const lines = ['add input U --at -400 0', 'add tone TONE1 --at -400 -400 --value "0.25 0.05"', 'add signal_multiply MUL1 --at 0 0', 'add output V --at 400 0',
     'connect U.p MUL1.w', 'connect TONE1.out MUL1.n', 'connect MUL1.e V.p'];

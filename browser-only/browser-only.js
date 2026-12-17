@@ -11524,16 +11524,19 @@ function prepareObjective(circuit, problem = {}) {
    * measure, the limited nets), runs, held, marginRuns, marginHeld }, error }`.
    */
   const swingTest = (values, { samples, phases, marginPhases, guard }) => {
-    const sims = swing.frequencies.map((frequency) => prepareSimulation(circuit, { values, sources: problem.sources, input: swing.input, output: problem.output, frequency, samples, warmup: samples / 4 }));
+    const first = prepareSimulation(circuit, { values, sources: problem.sources, input: swing.input, output: problem.output, frequency: swing.frequencies[0], samples, warmup: samples / 4 });
+    // A tone source as the input has one frequency and its own amplitude.
+    const sims = first.ok && first.toneInput ? [first] : [first, ...swing.frequencies.slice(1).map((frequency) => prepareSimulation(circuit, { values, sources: problem.sources, input: swing.input, output: problem.output, frequency, samples, warmup: samples / 4 }))];
     const broken = sims.find((sim) => !sim.ok);
     if (broken) return { error: broken.error };
     const [sim] = sims;
+    const amplitude = sim.toneInput?.amplitudeDb ?? swing.amplitude;
     const keys = Object.keys(swing.limits);
     const indices = keys.map((key) => sim.signals.findIndex((signal) => signal.key === key)).filter((i) => i >= 0);
     const runs = [];
     for (const each of sims) {
       for (const phase of phases) {
-        const run = each.run(swing.amplitude, { phase, levels: indices });
+        const run = each.run(amplitude, { phase, levels: indices });
         runs.push(run);
         // A run that runs away settles it: no need for the rest.
         if (run.overloaded) break;
@@ -11546,13 +11549,13 @@ function prepareObjective(circuit, problem = {}) {
       // How far below the target it holds: a slope toward stability.
       let stableAt = null;
       for (const drop of [3, 6, 12, 24, 48]) {
-        if (!sim.run(swing.amplitude - drop).overloaded) { stableAt = swing.amplitude - drop; break; }
+        if (!sim.run(amplitude - drop).overloaded) { stableAt = amplitude - drop; break; }
       }
-      return { violation: stableAt === null ? 70 : 10 + (swing.amplitude - stableAt), swing: { overloaded: true, stableAt, runs: total, held } };
+      return { violation: stableAt === null ? 70 : 10 + (amplitude - stableAt), swing: { overloaded: true, stableAt, runs: total, held } };
     }
     let violation = 0;
     let marginHeld = 0;
-    for (const phase of marginPhases) if (!sim.run(swing.amplitude + swing.margin, { phase }).overloaded) marginHeld += 1;
+    for (const phase of marginPhases) if (!sim.run(amplitude + swing.margin, { phase }).overloaded) marginHeld += 1;
     const margin = marginHeld === marginPhases.length;
     if (!margin) violation += 5;
     const db = (v) => dbfs(v, sim.fullScale);
@@ -17541,6 +17544,13 @@ const SOURCE_TYPES = new Set(['input', 'dither', 'tone', 'constant']);
  *  constant part are not. */
 const isSignalInput = (source) => !source.quantizer && !source.dither && source.constant === undefined;
 
+/** A source a simulation can take as its input sine: a signal input, which
+ *  the sine drives, or a tone source, which is a sine of its own. */
+const isSineSource = (source) => isSignalInput(source) || !!source.tone;
+
+/** How a picker names a sine source: a tone source by its part, as its own sine. */
+const sineSourceText = (source) => (source.tone ? `${source.id} (its own sine)` : source.name);
+
 /** The mode the analyses read for a source: a constant part's own value,
  *  else the setting given for it (`'input'`, `'zero'`, `{ constant }`). */
 const sourceSetting = (source, settings) => (source.constant !== undefined
@@ -19582,6 +19592,8 @@ function responseAt(value, variable, f) {
 
 
 __exports.isSignalInput = isSignalInput;
+__exports.isSineSource = isSineSource;
+__exports.sineSourceText = sineSourceText;
 __exports.sourceSetting = sourceSetting;
 __exports.TRACE_COLORS = TRACE_COLORS;
 __exports.MUTED_TRACE_COLOR = MUTED_TRACE_COLOR;
@@ -19603,6 +19615,7 @@ let rationalMultiply; __bind(() => { ({ rationalMultiply } = __require("src/core
 let solveReal; __bind(() => { ({ solveReal } = __require("src/core/analysis/linear.js")); });
 let SAME_INSTANT, trimPolynomial; __bind(() => { ({ SAME_INSTANT, trimPolynomial } = __require("src/core/analysis/tolerance.js")); });
 let analysisFailure; __bind(() => { ({ analysisFailure } = __require("src/core/analysis/shared.js")); });
+let amplitudeDb; __bind(() => { ({ amplitudeDb } = __require("src/core/analysis/frequency.js")); });
 /**
  * Time-domain simulation of a signal-flow diagram (the swing analysis): a
  * sine of a given amplitude into one source, each net's peak recorded --
@@ -19634,6 +19647,7 @@ let analysisFailure; __bind(() => { ({ analysisFailure } = __require("src/core/a
  * each pattern of rates with a sample at a tick; an upsampler gives its
  * input's sample, else zero.
  */
+
 
 
 
@@ -19698,7 +19712,9 @@ function matVec(M, x, out) {
  * Prepare a diagram for simulation. `options`: `values` (each coefficient's
  * number), `sources` (the analysis's source settings: a source set to a
  * constant holds it, the rest are zero), `input` (the source the sine
- * drives), `sine` (false: no sine, and no input is needed), `output` (a signal key for the output tone), `frequency` (f/fs
+ * drives; a tone source gives its own A, f/fs, and phase, and the result's
+ * `toneInput.amplitudeDb` is its A), `sine` (false: no sine, and no input
+ * is needed), `output` (a signal key for the output tone), `frequency` (f/fs
  * of the sine in the ticks, made coherent with the window), `samples` (the
  * window, in the output's samples: a downsampled output's take
  * `decimation` ticks each),
@@ -19764,7 +19780,10 @@ function prepareSimulation(circuit, options = {}) {
   // With `sine: false`, no sine runs: the tone, dither, and constant sources
   // drive the diagram alone.
   const noSine = options.sine === false;
-  const driven = noSine ? null : realSources.find((source) => source.id === options.input && source.constant === undefined) || null;
+  // A tone source as the input is the sine itself: its A, f/fs, and phase.
+  const driven = noSine ? null : sources.find((source) => source.id === options.input
+    && (source.tone || (realSources.includes(source) && source.constant === undefined))) || null;
+  let inputTone = null;
   if (!noSine && !driven) return failure('no-input', 'pick the source the sine drives');
   const sourceValue = new Map();
   for (const source of realSources) {
@@ -19787,6 +19806,11 @@ function prepareSimulation(circuit, options = {}) {
       if (!(set.amplitude >= 0 && Number.isFinite(set.amplitude))) throw new Error(`its amplitude ${dither.amplitude} is ${set.amplitude}: it must be 0 or more`);
       if (set.shape === 'sine' && !(set.frequency >= 0 && Number.isFinite(set.frequency))) throw new Error(`its f/fs ${dither.frequency} is ${set.frequency}: it must be 0 or more`);
       if (set.shape === 'sine' && !Number.isFinite(set.phase)) throw new Error(`its phase ${dither.phase} is ${set.phase}: it must be a number of degrees`);
+      if (source === driven) {
+        inputTone = set;
+        sourceValue.set(source.key, { driven: true, constant: 0 });
+        continue;
+      }
       sourceValue.set(source.key, { driven: false, constant: 0, dither: set });
     } catch (err) {
       return failure('bad-dither', `${source.id}: ${err.message}`);
@@ -20062,11 +20086,15 @@ function prepareSimulation(circuit, options = {}) {
   const warmup = Math.max(0, Math.round(options.warmup ?? window / 4));
   const windowTicks = window * decimation;
   const warmupTicks = warmup * decimation;
-  // f/fs 0 is a constant input (DC) of the amplitude; f/fs is of the ticks.
-  const cycles = options.frequency === 0 ? 0 : Math.max(1, Math.round((options.frequency || 1 / 256) * windowTicks));
-  const frequency = cycles / windowTicks;
   // A tone source's cycles are whole in each segment the spectrum averages.
   const coherent = Math.max(1, Math.round(options.segment || window)) * decimation;
+  // f/fs 0 is a constant input (DC) of the amplitude; f/fs is of the ticks.
+  // A tone source as the input keeps its own f/fs, made whole as a tone's.
+  const cycles = inputTone
+    ? (inputTone.frequency === 0 ? 0 : Math.max(1, Math.round(inputTone.frequency * coherent)) * (windowTicks / coherent))
+    : options.frequency === 0 ? 0 : Math.max(1, Math.round((options.frequency || 1 / 256) * windowTicks));
+  const frequency = cycles / windowTicks;
+  const inputPhase = inputTone ? (inputTone.phase * Math.PI) / 180 : 0;
   const omega = (2 * Math.PI * frequency) / T;
   const F = zero(size, size);
   for (const block of blocks) {
@@ -20179,7 +20207,9 @@ function prepareSimulation(circuit, options = {}) {
     const magnitudes = wanted.length ? signalList.map((_, i) => (wanted.includes(i) ? new Float64Array(windowTicks) : null)) : null;
     const leveled = magnitudes ? wanted.filter((i) => i >= 0 && i < signalList.length) : [];
     const amplitude = fullScale * 10 ** (amplitudeDb / 20);
-    // At DC the sine holds its peak: the amplitude itself.
+    // A tone source as the input starts at its own phase. At DC the sine
+    // holds its peak: the amplitude itself.
+    phase += inputPhase;
     if (frequency === 0) phase = Math.PI / 2;
     let X = new Float64Array(size);
     let next = new Float64Array(size);
@@ -20347,7 +20377,9 @@ function prepareSimulation(circuit, options = {}) {
     const set = sourceValue.get(source.key)?.dither;
     return set && set.shape !== 'sine' ? [{ id: source.id, variance: ditherVariance(set.shape, set.amplitude * fullScale) }] : [];
   });
-  return { ok: true, fullScale, frequency, period: T, ...(decimation > 1 ? { decimation } : {}), signals: signalList, dithers, run };
+  // A tone source as the input gives its amplitude in dBFS: a run at it is the tone as drawn.
+  const toneInput = inputTone ? { id: driven.id, amplitudeDb: amplitudeDb(inputTone.amplitude, -Infinity) } : null;
+  return { ok: true, fullScale, frequency, period: T, ...(decimation > 1 ? { decimation } : {}), ...(toneInput ? { toneInput } : {}), signals: signalList, dithers, run };
 }
 
 /** The amplitudes a sweep runs, in dBFS: coarse far below full scale, a
@@ -20834,7 +20866,8 @@ function simulatedSpectrum({ circuit, options, amplitude, segment }) {
   try {
     const sim = prepareSimulation(Circuit.fromJSON(circuit), options);
     if (!sim.ok) return { error: sim.error };
-    const run = sim.run(amplitude, { record: true });
+    // A tone source as the input runs at its own amplitude.
+    const run = sim.run(sim.toneInput?.amplitudeDb ?? amplitude, { record: true });
     if (run.overloaded || !run.samples) return { overloaded: !!run.overloaded, fullScale: sim.fullScale, frequency: sim.frequency };
     return { raw: outputSpectrum(run.samples, { segment, variance: 1 / 3, decimation: sim.decimation || 1 }), quantizers: run.quantizers, dithers: sim.dithers, fullScale: sim.fullScale, frequency: sim.frequency };
   } catch (error) {
@@ -20866,7 +20899,7 @@ function simulatedMeasures({ circuit, options, amplitude, segment, edges = [] })
     const sim = prepareSimulation(Circuit.fromJSON(circuit), options);
     if (!sim.ok) return { error: sim.error };
     const signals = sim.signals.map(({ key, name, role }) => ({ key, name, role }));
-    const run = sim.run(amplitude, { record: true });
+    const run = sim.run(sim.toneInput?.amplitudeDb ?? amplitude, { record: true });
     if (run.overloaded || !run.samples) return { overloaded: true, signals, fullScale: sim.fullScale };
     const db = (value) => dbfs(value, sim.fullScale, null);
     const raw = outputSpectrum(run.samples, { segment, variance: 1 / 3, decimation: sim.decimation || 1 });
@@ -100828,7 +100861,7 @@ __modules["src/web/optimize-ui.js"] = function (__require, __exports) {
 __exports.optimizeSection = optimizeSection;
 __exports.renderOptimize = renderOptimize;
 __exports.resetOptimize = resetOptimize;
-let MUTED_TRACE_COLOR, TRACE_COLORS, analyzeSignalFlow, diagramSymbols, isSignalInput, responsePlot, signalFlowGraph, withCoefficients; __bind(() => { ({ MUTED_TRACE_COLOR, TRACE_COLORS, analyzeSignalFlow, diagramSymbols, isSignalInput, responsePlot, signalFlowGraph, withCoefficients } = __require("src/core/analysis/signal-flow.js")); });
+let MUTED_TRACE_COLOR, TRACE_COLORS, analyzeSignalFlow, diagramSymbols, isSignalInput, isSineSource, responsePlot, sineSourceText, signalFlowGraph, withCoefficients; __bind(() => { ({ MUTED_TRACE_COLOR, TRACE_COLORS, analyzeSignalFlow, diagramSymbols, isSignalInput, isSineSource, responsePlot, sineSourceText, signalFlowGraph, withCoefficients } = __require("src/core/analysis/signal-flow.js")); });
 let openRunWindow; __bind(() => { ({ openRunWindow } = __require("src/web/optimize-window.js")); });
 let arriving; __bind(() => { ({ arriving } = __require("src/web/motion.js")); });
 let createOptimizer, isFeasible, optimizationParameters, parseConstraints, prepareObjective, scoreRequest, swingTestFrequency; __bind(() => { ({ createOptimizer, isFeasible, optimizationParameters, parseConstraints, prepareObjective, scoreRequest, swingTestFrequency } = __require("src/core/analysis/optimize.js")); });
@@ -101056,16 +101089,20 @@ function swingBlock(circuit, current, sources) {
   const toggle = el('input', { type: 'checkbox', 'aria-label': 'Run the swing test' });
   toggle.checked = swing.on;
   toggle.addEventListener('change', () => { swing.on = toggle.checked; changed(); renderOptimize(); });
-  const real = sources.filter(isSignalInput);
-  const source = el('select', { 'aria-label': 'Source the sine drives', onchange: (ev) => { swing.input = ev.target.value; changed(); renderOptimize(); } }, real.map((s) => el('option', { value: s.id, text: plainName(s.name) })));
+  const real = sources.filter(isSineSource);
+  const source = el('select', { 'aria-label': 'Source the sine drives', onchange: (ev) => { swing.input = ev.target.value; changed(); renderOptimize(); } }, real.map((s) => el('option', { value: s.id, text: s.tone ? sineSourceText(s) : plainName(s.name) })));
   if (real.some((s) => s.id === swing.input)) source.value = swing.input;
-  else if (real.length) { swing.input = real[0].id; }
+  else if (real.length) { swing.input = (real.find((s) => !s.tone) || real[0]).id; }
+  // A tone source's own sine sets the amplitude and the frequency.
+  const own = !!real.find((s) => s.id === swing.input)?.tone;
   const amplitude = el('input', { type: 'text', class: 'signal-flow-optimize-field', 'aria-label': 'Amplitude, dBFS', value: String(swing.amplitude), onchange: (ev) => { const v = Number(ev.target.value); if (Number.isFinite(v)) { swing.amplitude = v; changed(); } } });
   const measure = el('select', { 'aria-label': 'What a limit compares with', title: 'What each limit compares with', onchange: (ev) => { swing.measure = ev.target.value; changed(); renderOptimize(); } }, [
     el('option', { value: 'sigma3', text: '3σ level' }), el('option', { value: 'sigma4', text: '4σ level' }), el('option', { value: 'peak', text: 'highest peak' }),
   ]);
   measure.value = swing.measure;
   const frequency = el('input', { type: 'text', class: 'signal-flow-optimize-field', placeholder: `${numberText(swingTestFrequency({ frequency: '' }, api.band()))}`, 'aria-label': 'Sine frequency, f/fs', title: 'Test tone, f/fs', value: swing.frequency, onchange: (ev) => { swing.frequency = ev.target.value.trim(); changed(); } });
+  amplitude.disabled = own;
+  frequency.disabled = own;
   // The sine's settings as the plots' swing and time views set theirs.
   const children = [
     el('div', { class: 'signal-flow-optimize-heading', text: 'Swing test' }),
@@ -106571,7 +106608,7 @@ __exports.updatePlot = updatePlot;
 __exports.installSignalFlowUi = installSignalFlowUi;
 let dbfs, powerDb; __bind(() => { ({ dbfs, powerDb } = __require("src/core/analysis/frequency.js")); });
 let poleGrows; __bind(() => { ({ poleGrows } = __require("src/core/analysis/tolerance.js")); });
-let MUTED_TRACE_COLOR, TRACE_COLORS, ditherSymbols, outputChoices, analyzeSignalFlow, bandEdges, bandSqnr, complexText, diagramSymbols, hasSignalFlow, isSignalInput, loopBreakSignals, loopGain, loopMargins, responseCurve, transferTex, numericRootsOf, responsePlot, resultSymbols, sampledEquation, signalFlowGraph, withCoefficients; __bind(() => { ({ MUTED_TRACE_COLOR, TRACE_COLORS, ditherSymbols, outputChoices, analyzeSignalFlow, bandEdges, bandSqnr, complexText, diagramSymbols, hasSignalFlow, isSignalInput, loopBreakSignals, loopGain, loopMargins, responseCurve, transferTex, numericRootsOf, responsePlot, resultSymbols, sampledEquation, signalFlowGraph, withCoefficients } = __require("src/core/analysis/signal-flow.js")); });
+let MUTED_TRACE_COLOR, TRACE_COLORS, ditherSymbols, outputChoices, analyzeSignalFlow, bandEdges, bandSqnr, complexText, diagramSymbols, hasSignalFlow, isSignalInput, isSineSource, loopBreakSignals, sineSourceText, loopGain, loopMargins, responseCurve, transferTex, numericRootsOf, responsePlot, resultSymbols, sampledEquation, signalFlowGraph, withCoefficients; __bind(() => { ({ MUTED_TRACE_COLOR, TRACE_COLORS, ditherSymbols, outputChoices, analyzeSignalFlow, bandEdges, bandSqnr, complexText, diagramSymbols, hasSignalFlow, isSignalInput, isSineSource, loopBreakSignals, sineSourceText, loopGain, loopMargins, responseCurve, transferTex, numericRootsOf, responsePlot, resultSymbols, sampledEquation, signalFlowGraph, withCoefficients } = __require("src/core/analysis/signal-flow.js")); });
 let symbolText; __bind(() => { ({ symbolText } = __require("src/core/analysis/present.js")); });
 let linkMakesCycle, parseCoefficientLink, parseCoefficientNumber, parseCoefficientVectors, resolveCoefficients; __bind(() => { ({ linkMakesCycle, parseCoefficientLink, parseCoefficientNumber, parseCoefficientVectors, resolveCoefficients } = __require("src/core/analysis/coefficient-links.js")); });
 let PER_DECADE, indexE24; __bind(() => { ({ PER_DECADE, indexE24 } = __require("src/web/e-series.js")); });
@@ -107185,7 +107222,7 @@ const swingColors = new Map();
 const SWING_TONE = '\u0000tone';
 
 function swingSection() {
-  const source = el('select', { class: 'signal-flow-swing-source', 'aria-label': 'Source the sine drives', onchange: (ev) => { flow().swingInput = ev.target.value; markSettingsChanged(); } });
+  const source = el('select', { class: 'signal-flow-swing-source', 'aria-label': 'Source the sine drives', onchange: (ev) => { flow().swingInput = ev.target.value; markSettingsChanged(); fillSwingSources(signalFlowGraph(editor.circuit).sources); } });
   const frequency = el('input', { type: 'text', class: 'signal-flow-swing-frequency signal-flow-test-frequency', value: '', 'aria-label': 'Sine frequency, f/fs', title: 'The frequency of the sine wave as f/fs, for example 1/256 or 0.004. The editor adjusts it to a whole number of cycles. If empty, it is in the signal band above.' });
   onFieldCommit(frequency, (text) => { flow().swingFrequency = text.trim(); markSettingsChanged(); });
   return el('div', { class: 'signal-flow-swing', hidden: true }, [
@@ -107203,11 +107240,16 @@ function swingSection() {
 function fillSwingSources(sources) {
   const select = plots.querySelector('.signal-flow-swing-source');
   if (!select) return;
-  const real = sources.filter(isSignalInput);
-  select.replaceChildren(...real.map((s) => el('option', { value: s.id, text: s.name })));
-  if (real.some((s) => s.id === flow().swingInput)) select.value = flow().swingInput;
+  const real = sources.filter(isSineSource);
+  select.replaceChildren(...real.map((s) => el('option', { value: s.id, text: sineSourceText(s) })));
+  // A tone source is the input only when it is set.
+  select.value = (real.find((s) => s.id === flow().swingInput) || real.find((s) => !s.tone) || real[0])?.id || '';
   // The document's frequency; blank, the band's own (shown as the placeholder).
+  // A tone source's own sine has its own f/fs, and the spectrum its amplitude too.
+  const own = !!real.find((s) => s.id === select.value)?.tone;
   plots.querySelector('.signal-flow-swing-frequency').value = flow().swingFrequency || '';
+  plots.querySelector('.signal-flow-swing-frequency').disabled = own;
+  for (const field of document.querySelectorAll('.signal-flow-spectrum .signal-flow-band-field')) field.disabled = own;
   refreshTestFrequencies();
 }
 
@@ -107701,6 +107743,9 @@ function spectrumControls() {
   onFieldCommit(frequency, save);
   const fallback = testFrequency('');
   frequency.placeholder = `${numberText(fallback)}`;
+  // The Swing view's source a tone: its own sine sets these.
+  const input = plots?.querySelector('.signal-flow-swing-source')?.value || flow().swingInput;
+  amplitude.disabled = frequency.disabled = !!signalFlowGraph(editor.circuit).sources.find((s) => s.id === input)?.tone;
   return el('fieldset', { class: 'analysis-approximations signal-flow-spectrum' }, [
     el('legend', { text: 'Simulation' }),
     el('div', { class: 'signal-flow-band' }, [
@@ -107784,7 +107829,7 @@ function spectrumRequest() {
   const numbers = resolved();
   const values = Object.fromEntries(diagramSymbols(editor.circuit).map((name) => [name, numbers[name] ?? 1]));
   const { sources } = signalFlowGraph(editor.circuit);
-  const input = plots.querySelector('.signal-flow-swing-source')?.value || flow().swingInput || sources.find(isSignalInput)?.id;
+  const input = plots.querySelector('.signal-flow-swing-source')?.value || flow().swingInput || sources.find(isSignalInput)?.id || sources.find(isSineSource)?.id;
   // A whole number of cycles in each averaged segment, so the tone sits in its bins.
   const segment = spectrumSegment();
   const typed = spectrumFrequency(settings.frequency);
@@ -107925,7 +107970,10 @@ function renderPlots() {
   const view = views.some(([value]) => value === graphView()) ? graphView() : 'magnitude';
   const head = plots.querySelector('.signal-flow-plots-head');
   const viewButton = ([value, text, title]) => el('button', { type: 'button', text, title, 'aria-pressed': String(view === value), onclick: () => { flow().graphView = value; markSettingsChanged(); renderPlots(); } });
+  // The tabs are made again: the focus stays on the tab, so the window keeps it.
+  const focused = head.contains(document.activeElement);
   head.replaceChildren(el('div', { class: 'segmented signal-flow-view', role: 'group', 'aria-label': 'Plot' }, views.map(viewButton)));
+  if (focused) head.querySelector('button[aria-pressed="true"]')?.focus({ preventScroll: true });
   head.hidden = !diagram;
   plots.querySelector('.signal-flow-plots-empty').hidden = diagram;
   plots.querySelector('.signal-flow-graph').hidden = !diagram || !GRAPH_VIEWS.has(view);
@@ -110947,7 +110995,7 @@ __exports.sweepPlotProblem = sweepPlotProblem;
 __exports.sweepPlotUpdate = sweepPlotUpdate;
 __exports.sweepPlotEditor = sweepPlotEditor;
 __exports.installSweepPlot = installSweepPlot;
-let TRACE_COLORS, bandEdges, diagramSymbols, hasSignalFlow, isSignalInput, signalFlowGraph; __bind(() => { ({ TRACE_COLORS, bandEdges, diagramSymbols, hasSignalFlow, isSignalInput, signalFlowGraph } = __require("src/core/analysis/signal-flow.js")); });
+let TRACE_COLORS, bandEdges, diagramSymbols, hasSignalFlow, isSineSource, signalFlowGraph, sineSourceText; __bind(() => { ({ TRACE_COLORS, bandEdges, diagramSymbols, hasSignalFlow, isSineSource, signalFlowGraph, sineSourceText } = __require("src/core/analysis/signal-flow.js")); });
 let simulatedMeasures, simulationSignals, sweepLabels, sweepValues; __bind(() => { ({ simulatedMeasures, simulationSignals, sweepLabels, sweepValues } = __require("src/core/analysis/spectrum-run.js")); });
 let swingTestFrequency; __bind(() => { ({ swingTestFrequency } = __require("src/core/analysis/optimize.js")); });
 let normalizePlot; __bind(() => { ({ normalizePlot } = __require("src/core/model.js")); });
@@ -111023,8 +111071,8 @@ function typedNumber(text) {
  *  (it follows another). */
 const sweepable = () => diagramSymbols(editor.circuit).filter((name) => !Object.hasOwn(api?.links() || {}, name));
 
-/** The sources a sine can drive: the diagram's, but quantizers and dither. */
-const realSources = () => signalFlowGraph(editor.circuit).sources.filter(isSignalInput);
+/** The sources a run can take as its sine: a signal input, or a tone source's own sine. */
+const realSources = () => signalFlowGraph(editor.circuit).sources.filter(isSineSource);
 
 /** The measures each run gives, before the nets' peaks. */
 const MEASURES = [['sndr', 'SNDR in band', 'dB'], ['noise', 'Noise in band', 'dBFS'], ['tone', 'Output tone', 'dBFS']];
@@ -111105,11 +111153,13 @@ function liveNotes(live, names) {
   return [...new Set(names)].map((name) => (name === AMPLITUDE ? `${live.amplitude}\\ \\text{dBFS}` : `${name} = ${numberText(now[name] ?? 1)}`));
 }
 
-/** The source the sine drives: the one `settings` name, else the swing's,
- *  else the first. */
+/** The source the sine drives: the one `settings` name ('' is None: no
+ *  sine), else the swing's, else the first signal input. A tone source is
+ *  the input only when it is set. */
 function inputOf(settings) {
+  if (settings.input === '') return '';
   const real = realSources();
-  return (real.find((s) => s.id === settings.input) || real.find((s) => s.id === api?.flow().swingInput) || real[0])?.id || '';
+  return (real.find((s) => s.id === settings.input) || real.find((s) => s.id === api?.flow().swingInput) || real.find((s) => !s.tone))?.id || '';
 }
 
 /** The input f/fs a blank field means: in the band. */
@@ -111151,7 +111201,7 @@ function settingsOfRun(name, measures, run) {
 function request(values, { input, amplitude, frequency, samples: segment }) {
   const diagram = Object.fromEntries(diagramSymbols(editor.circuit).map((name) => [name, values[name] ?? 1]));
   return {
-    options: { values: diagram, sources: api.flow().sources, input, output: api.flow().output, frequency, samples: AVERAGES * segment, segment },
+    options: { values: diagram, sources: api.flow().sources, input, ...(input ? {} : { sine: false }), output: api.flow().output, frequency, samples: AVERAGES * segment, segment },
     amplitude,
     segment,
     edges: bandEdges(editor.circuit.analysisValues.band),
@@ -111356,9 +111406,12 @@ function sweepEditor({ settings, save, plot = null, actions = [], held = () => [
     points.value = now.points ? String(now.points) : '';
     scale.value = now.scale === 'log' ? 'log' : 'linear';
     const real = realSources();
-    input.replaceChildren(...real.map((s) => el('option', { value: s.id, text: s.name })));
-    const source = inputOf(now);
-    if (source) input.value = source;
+    input.replaceChildren(el('option', { value: '', text: 'None' }), ...real.map((s) => el('option', { value: s.id, text: sineSourceText(s) })));
+    input.value = inputOf(now);
+    // No sine, or a tone source's own: the fields do nothing.
+    const own = input.value === '' || !!real.find((s) => s.id === input.value)?.tone;
+    amplitude.disabled = own;
+    frequency.disabled = own;
     amplitude.value = now.amplitude || '';
     frequency.value = now.frequency || '';
     frequency.placeholder = numberText(bandFrequency());
@@ -111542,7 +111595,7 @@ function sweepPlotProblem(plot) {
   if (!api || !hasSignalFlow(editor.circuit)) return 'the drawing has no signal-flow diagram';
   if (!diagramSymbols(editor.circuit).includes(spec.name)) return `the diagram has no ${spec.name}`;
   const sources = new Set(realSources().map((s) => s.id));
-  if (spec.runs.some((run) => !sources.has(run.input))) return 'the source its sine drove is gone';
+  if (spec.runs.some((run) => run.input !== '' && !sources.has(run.input))) return 'the source its sine drove is gone';
   if (spec.runs.some((run) => !sweepValues(run.from, run.to, run.points, run.log).length)) return 'its range is no longer a sweep';
   return null;
 }
@@ -112730,7 +112783,7 @@ __exports.timePlotUpdate = timePlotUpdate;
 __exports.timeChanged = timeChanged;
 __exports.installTimePlot = installTimePlot;
 let prepareSimulation; __bind(() => { ({ prepareSimulation } = __require("src/core/analysis/simulate.js")); });
-let TRACE_COLORS, diagramSymbols, hasSignalFlow, isSignalInput, signalFlowGraph; __bind(() => { ({ TRACE_COLORS, diagramSymbols, hasSignalFlow, isSignalInput, signalFlowGraph } = __require("src/core/analysis/signal-flow.js")); });
+let TRACE_COLORS, diagramSymbols, hasSignalFlow, isSineSource, signalFlowGraph, sineSourceText; __bind(() => { ({ TRACE_COLORS, diagramSymbols, hasSignalFlow, isSineSource, signalFlowGraph, sineSourceText } = __require("src/core/analysis/signal-flow.js")); });
 let swingTestFrequency, typedFraction; __bind(() => { ({ swingTestFrequency, typedFraction } = __require("src/core/analysis/optimize.js")); });
 let plotsBusy; __bind(() => { ({ plotsBusy } = __require("src/web/plots-window.js")); });
 let thinSeries; __bind(() => { ({ thinSeries } = __require("src/core/plot-scale.js")); });
@@ -112781,10 +112834,11 @@ const colors = new Map(); // net key -> its color when shown
 const state = () => editor.circuit.windows.scope || { nets: [] };
 
 /** The source the sine drives, or '' for no sine: the one set (an empty
- *  setting is None), else the swing's input, else the first input. */
+ *  setting is None), else the swing's input, else the first signal input.
+ *  A tone source is the input only when it is set. */
 function sineInput(settings, real) {
   if (settings.input === '') return '';
-  return (real.find((s) => s.id === settings.input) || real.find((s) => s.id === api?.flow().swingInput) || real[0])?.id || '';
+  return (real.find((s) => s.id === settings.input) || real.find((s) => s.id === api?.flow().swingInput) || real.find((s) => !s.tone))?.id || '';
 }
 
 function save(change) {
@@ -112823,12 +112877,13 @@ function timeSection() {
 function fill(sim) {
   const settings = state();
   const { sources } = signalFlowGraph(editor.circuit);
-  const real = sources.filter(isSignalInput);
-  parts.input.replaceChildren(el('option', { value: '', text: 'None' }), ...real.map((s) => el('option', { value: s.id, text: s.name })));
+  const real = sources.filter(isSineSource);
+  parts.input.replaceChildren(el('option', { value: '', text: 'None' }), ...real.map((s) => el('option', { value: s.id, text: sineSourceText(s) })));
   parts.input.value = sineInput(settings, real);
-  // No sine: its amplitude and frequency do nothing.
-  parts.amplitude.disabled = parts.input.value === '';
-  parts.frequency.disabled = parts.input.value === '';
+  // No sine, or a tone source's own: the fields do nothing.
+  const own = parts.input.value === '' || !!real.find((s) => s.id === parts.input.value)?.tone;
+  parts.amplitude.disabled = own;
+  parts.frequency.disabled = own;
   parts.amplitude.value = settings.amplitude || '';
   parts.frequency.value = settings.frequency || '';
   parts.frequency.placeholder = numberText(swingTestFrequency({ frequency: '' }, editor.circuit.analysisValues.band));
@@ -112874,7 +112929,7 @@ function simulateTime(keys = null) {
   const numbers = api.resolved();
   const values = Object.fromEntries(diagramSymbols(editor.circuit).map((name) => [name, numbers[name] ?? 1]));
   const { sources } = signalFlowGraph(editor.circuit);
-  const real = sources.filter(isSignalInput);
+  const real = sources.filter(isSineSource);
   const input = sineInput(settings, real);
   const frequency = settings.frequency ? typedFraction(settings.frequency) : swingTestFrequency({ frequency: '' }, editor.circuit.analysisValues.band);
   const samples = settings.samples || 1024;
@@ -112891,7 +112946,8 @@ function simulateTime(keys = null) {
     used.add(color);
   }
   const indices = shown.map((key) => sim.signals.findIndex((s) => s.key === key)).filter((i) => i >= 0);
-  const amplitude = Number.isFinite(Number(settings.amplitude)) && settings.amplitude !== '' ? Number(settings.amplitude) : -6;
+  // A tone source as the input runs at its own amplitude.
+  const amplitude = sim.toneInput ? sim.toneInput.amplitudeDb : Number.isFinite(Number(settings.amplitude)) && settings.amplitude !== '' ? Number(settings.amplitude) : -6;
   const result = sim.run(amplitude, { waves: indices });
   const series = (result.waves || []).map((wave) => {
     const signal = sim.signals[wave.index];
@@ -112903,7 +112959,7 @@ function simulateTime(keys = null) {
       points: wave.t.map((t, i) => [t, Number.isFinite(wave.v[i]) ? wave.v[i] : null]),
     };
   });
-  return { sim, result, samples, amplitude, series, sine: !!input };
+  return { sim, result, samples, amplitude, series, sine: !!input, tone: sim.toneInput?.id || null };
 }
 
 /** Run the diagram and draw what it gives (the view on screen); the busy
@@ -112923,7 +112979,7 @@ function drawTime() {
     say(run.error, !run.quiet);
     return;
   }
-  const { sim, result, samples, amplitude, series, sine } = run;
+  const { sim, result, samples, amplitude, series, sine, tone } = run;
   fill(sim);
   last = run;
   parts.plot.set({
@@ -112938,7 +112994,10 @@ function drawTime() {
   parts.annotate.disabled = !series.length;
   const cycles = sim.frequency * samples;
   const settle = `after ${Math.min(samples, 1024)} to settle`;
-  const stimulus = sine
+  const level = numberText(amplitude, 4);
+  const stimulus = tone
+    ? `${tone}'s own sine, ${level} dBFS at f/fs = ${numberText(sim.frequency)} (${Math.round(cycles)} cycles in ${samples} samples, ${settle})`
+    : sine
     ? `A ${amplitude} dBFS sine at f/fs = ${numberText(sim.frequency)} (${Math.round(cycles)} cycles in ${samples} samples, ${settle})`
     : `No input sine: the tone, dither, and constant sources drive the diagram (${samples} samples, ${settle})`;
   say(`${result.overloaded ? 'The loop ran away: shown up to there. ' : ''}${stimulus}; full scale ±${sim.fullScale}.`, result.overloaded);

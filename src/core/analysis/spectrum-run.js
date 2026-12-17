@@ -17,7 +17,8 @@ export function simulatedSpectrum({ circuit, options, amplitude, segment }) {
   try {
     const sim = prepareSimulation(Circuit.fromJSON(circuit), options);
     if (!sim.ok) return { error: sim.error };
-    const run = sim.run(amplitude, { record: true });
+    // A tone source as the input runs at its own amplitude.
+    const run = sim.run(sim.toneInput?.amplitudeDb ?? amplitude, { record: true });
     if (run.overloaded || !run.samples) return { overloaded: !!run.overloaded, fullScale: sim.fullScale, frequency: sim.frequency };
     return { raw: outputSpectrum(run.samples, { segment, variance: 1 / 3, decimation: sim.decimation || 1 }), quantizers: run.quantizers, dithers: sim.dithers, fullScale: sim.fullScale, frequency: sim.frequency };
   } catch (error) {
@@ -49,7 +50,7 @@ export function simulatedMeasures({ circuit, options, amplitude, segment, edges 
     const sim = prepareSimulation(Circuit.fromJSON(circuit), options);
     if (!sim.ok) return { error: sim.error };
     const signals = sim.signals.map(({ key, name, role }) => ({ key, name, role }));
-    const run = sim.run(amplitude, { record: true });
+    const run = sim.run(sim.toneInput?.amplitudeDb ?? amplitude, { record: true });
     if (run.overloaded || !run.samples) return { overloaded: true, signals, fullScale: sim.fullScale };
     const db = (value) => dbfs(value, sim.fullScale, null);
     const raw = outputSpectrum(run.samples, { segment, variance: 1 / 3, decimation: sim.decimation || 1 });

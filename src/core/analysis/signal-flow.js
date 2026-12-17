@@ -42,6 +42,13 @@ const SOURCE_TYPES = new Set(['input', 'dither', 'tone', 'constant']);
  *  constant part are not. */
 export const isSignalInput = (source) => !source.quantizer && !source.dither && source.constant === undefined;
 
+/** A source a simulation can take as its input sine: a signal input, which
+ *  the sine drives, or a tone source, which is a sine of its own. */
+export const isSineSource = (source) => isSignalInput(source) || !!source.tone;
+
+/** How a picker names a sine source: a tone source by its part, as its own sine. */
+export const sineSourceText = (source) => (source.tone ? `${source.id} (its own sine)` : source.name);
+
 /** The mode the analyses read for a source: a constant part's own value,
  *  else the setting given for it (`'input'`, `'zero'`, `{ constant }`). */
 export const sourceSetting = (source, settings) => (source.constant !== undefined

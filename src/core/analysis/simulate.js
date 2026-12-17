@@ -41,6 +41,7 @@ import { rationalMultiply } from './rational.js';
 import { solveReal } from './linear.js';
 import { SAME_INSTANT, trimPolynomial } from './tolerance.js';
 import { analysisFailure } from './shared.js';
+import { amplitudeDb } from './frequency.js';
 
 const JUNCTION_INPUTS = ['n', 's', 'w'];
 
@@ -93,7 +94,9 @@ function matVec(M, x, out) {
  * Prepare a diagram for simulation. `options`: `values` (each coefficient's
  * number), `sources` (the analysis's source settings: a source set to a
  * constant holds it, the rest are zero), `input` (the source the sine
- * drives), `sine` (false: no sine, and no input is needed), `output` (a signal key for the output tone), `frequency` (f/fs
+ * drives; a tone source gives its own A, f/fs, and phase, and the result's
+ * `toneInput.amplitudeDb` is its A), `sine` (false: no sine, and no input
+ * is needed), `output` (a signal key for the output tone), `frequency` (f/fs
  * of the sine in the ticks, made coherent with the window), `samples` (the
  * window, in the output's samples: a downsampled output's take
  * `decimation` ticks each),
@@ -159,7 +162,10 @@ export function prepareSimulation(circuit, options = {}) {
   // With `sine: false`, no sine runs: the tone, dither, and constant sources
   // drive the diagram alone.
   const noSine = options.sine === false;
-  const driven = noSine ? null : realSources.find((source) => source.id === options.input && source.constant === undefined) || null;
+  // A tone source as the input is the sine itself: its A, f/fs, and phase.
+  const driven = noSine ? null : sources.find((source) => source.id === options.input
+    && (source.tone || (realSources.includes(source) && source.constant === undefined))) || null;
+  let inputTone = null;
   if (!noSine && !driven) return failure('no-input', 'pick the source the sine drives');
   const sourceValue = new Map();
   for (const source of realSources) {
@@ -182,6 +188,11 @@ export function prepareSimulation(circuit, options = {}) {
       if (!(set.amplitude >= 0 && Number.isFinite(set.amplitude))) throw new Error(`its amplitude ${dither.amplitude} is ${set.amplitude}: it must be 0 or more`);
       if (set.shape === 'sine' && !(set.frequency >= 0 && Number.isFinite(set.frequency))) throw new Error(`its f/fs ${dither.frequency} is ${set.frequency}: it must be 0 or more`);
       if (set.shape === 'sine' && !Number.isFinite(set.phase)) throw new Error(`its phase ${dither.phase} is ${set.phase}: it must be a number of degrees`);
+      if (source === driven) {
+        inputTone = set;
+        sourceValue.set(source.key, { driven: true, constant: 0 });
+        continue;
+      }
       sourceValue.set(source.key, { driven: false, constant: 0, dither: set });
     } catch (err) {
       return failure('bad-dither', `${source.id}: ${err.message}`);
@@ -457,11 +468,15 @@ export function prepareSimulation(circuit, options = {}) {
   const warmup = Math.max(0, Math.round(options.warmup ?? window / 4));
   const windowTicks = window * decimation;
   const warmupTicks = warmup * decimation;
-  // f/fs 0 is a constant input (DC) of the amplitude; f/fs is of the ticks.
-  const cycles = options.frequency === 0 ? 0 : Math.max(1, Math.round((options.frequency || 1 / 256) * windowTicks));
-  const frequency = cycles / windowTicks;
   // A tone source's cycles are whole in each segment the spectrum averages.
   const coherent = Math.max(1, Math.round(options.segment || window)) * decimation;
+  // f/fs 0 is a constant input (DC) of the amplitude; f/fs is of the ticks.
+  // A tone source as the input keeps its own f/fs, made whole as a tone's.
+  const cycles = inputTone
+    ? (inputTone.frequency === 0 ? 0 : Math.max(1, Math.round(inputTone.frequency * coherent)) * (windowTicks / coherent))
+    : options.frequency === 0 ? 0 : Math.max(1, Math.round((options.frequency || 1 / 256) * windowTicks));
+  const frequency = cycles / windowTicks;
+  const inputPhase = inputTone ? (inputTone.phase * Math.PI) / 180 : 0;
   const omega = (2 * Math.PI * frequency) / T;
   const F = zero(size, size);
   for (const block of blocks) {
@@ -574,7 +589,9 @@ export function prepareSimulation(circuit, options = {}) {
     const magnitudes = wanted.length ? signalList.map((_, i) => (wanted.includes(i) ? new Float64Array(windowTicks) : null)) : null;
     const leveled = magnitudes ? wanted.filter((i) => i >= 0 && i < signalList.length) : [];
     const amplitude = fullScale * 10 ** (amplitudeDb / 20);
-    // At DC the sine holds its peak: the amplitude itself.
+    // A tone source as the input starts at its own phase. At DC the sine
+    // holds its peak: the amplitude itself.
+    phase += inputPhase;
     if (frequency === 0) phase = Math.PI / 2;
     let X = new Float64Array(size);
     let next = new Float64Array(size);
@@ -742,7 +759,9 @@ export function prepareSimulation(circuit, options = {}) {
     const set = sourceValue.get(source.key)?.dither;
     return set && set.shape !== 'sine' ? [{ id: source.id, variance: ditherVariance(set.shape, set.amplitude * fullScale) }] : [];
   });
-  return { ok: true, fullScale, frequency, period: T, ...(decimation > 1 ? { decimation } : {}), signals: signalList, dithers, run };
+  // A tone source as the input gives its amplitude in dBFS: a run at it is the tone as drawn.
+  const toneInput = inputTone ? { id: driven.id, amplitudeDb: amplitudeDb(inputTone.amplitude, -Infinity) } : null;
+  return { ok: true, fullScale, frequency, period: T, ...(decimation > 1 ? { decimation } : {}), ...(toneInput ? { toneInput } : {}), signals: signalList, dithers, run };
 }
 
 /** The amplitudes a sweep runs, in dBFS: coarse far below full scale, a

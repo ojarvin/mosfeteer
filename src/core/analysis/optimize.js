@@ -398,16 +398,19 @@ export function prepareObjective(circuit, problem = {}) {
    * measure, the limited nets), runs, held, marginRuns, marginHeld }, error }`.
    */
   const swingTest = (values, { samples, phases, marginPhases, guard }) => {
-    const sims = swing.frequencies.map((frequency) => prepareSimulation(circuit, { values, sources: problem.sources, input: swing.input, output: problem.output, frequency, samples, warmup: samples / 4 }));
+    const first = prepareSimulation(circuit, { values, sources: problem.sources, input: swing.input, output: problem.output, frequency: swing.frequencies[0], samples, warmup: samples / 4 });
+    // A tone source as the input has one frequency and its own amplitude.
+    const sims = first.ok && first.toneInput ? [first] : [first, ...swing.frequencies.slice(1).map((frequency) => prepareSimulation(circuit, { values, sources: problem.sources, input: swing.input, output: problem.output, frequency, samples, warmup: samples / 4 }))];
     const broken = sims.find((sim) => !sim.ok);
     if (broken) return { error: broken.error };
     const [sim] = sims;
+    const amplitude = sim.toneInput?.amplitudeDb ?? swing.amplitude;
     const keys = Object.keys(swing.limits);
     const indices = keys.map((key) => sim.signals.findIndex((signal) => signal.key === key)).filter((i) => i >= 0);
     const runs = [];
     for (const each of sims) {
       for (const phase of phases) {
-        const run = each.run(swing.amplitude, { phase, levels: indices });
+        const run = each.run(amplitude, { phase, levels: indices });
         runs.push(run);
         // A run that runs away settles it: no need for the rest.
         if (run.overloaded) break;
@@ -420,13 +423,13 @@ export function prepareObjective(circuit, problem = {}) {
       // How far below the target it holds: a slope toward stability.
       let stableAt = null;
       for (const drop of [3, 6, 12, 24, 48]) {
-        if (!sim.run(swing.amplitude - drop).overloaded) { stableAt = swing.amplitude - drop; break; }
+        if (!sim.run(amplitude - drop).overloaded) { stableAt = amplitude - drop; break; }
       }
-      return { violation: stableAt === null ? 70 : 10 + (swing.amplitude - stableAt), swing: { overloaded: true, stableAt, runs: total, held } };
+      return { violation: stableAt === null ? 70 : 10 + (amplitude - stableAt), swing: { overloaded: true, stableAt, runs: total, held } };
     }
     let violation = 0;
     let marginHeld = 0;
-    for (const phase of marginPhases) if (!sim.run(swing.amplitude + swing.margin, { phase }).overloaded) marginHeld += 1;
+    for (const phase of marginPhases) if (!sim.run(amplitude + swing.margin, { phase }).overloaded) marginHeld += 1;
     const margin = marginHeld === marginPhases.length;
     if (!margin) violation += 5;
     const db = (v) => dbfs(v, sim.fullScale);
