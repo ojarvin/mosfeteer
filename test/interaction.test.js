@@ -130,6 +130,25 @@ test('resize handles move their edges, and Ctrl mirrors them about the center', 
   assert.deepEqual(resizeRect(odd, 'e', { x: 60, y: 0 }, { symmetric: true, min: GRID }), { x: 40, y: 0, w: 40, h: 120 });
 });
 
+test('Shift makes a resized rectangle square, and Ctrl+Shift keeps its center too', () => {
+  const rect = { x: 0, y: 0, w: 160, h: 80 };
+  // A corner takes the larger side; the opposite corner stays.
+  assert.deepEqual(resizeRect(rect, 'se', { x: 240, y: 120 }, { square: true }), { x: 0, y: 0, w: 240, h: 240 });
+  assert.deepEqual(resizeRect(rect, 'nw', { x: 80, y: -160 }, { square: true }), { x: -80, y: -160, w: 240, h: 240 });
+  // An edge gives its length to the other side, about that side's center.
+  assert.deepEqual(resizeRect(rect, 'e', { x: 240, y: 0 }, { square: true }), { x: 0, y: -80, w: 240, h: 240 });
+  assert.deepEqual(resizeRect(rect, 's', { x: 0, y: 120 }, { square: true }), { x: 0, y: 0, w: 120, h: 120 });
+  // A center that is not on a cell line puts the extra half cell right or down.
+  assert.deepEqual(resizeRect({ x: 0, y: 0, w: 160, h: 40 }, 'e', { x: 120, y: 0 }, { square: true, min: GRID }), { x: 0, y: -40, w: 120, h: 120 });
+  // With Ctrl too, both axes keep the center.
+  assert.deepEqual(resizeRect(rect, 'se', { x: 200, y: 120 }, { square: true, symmetric: true }), { x: -40, y: -80, w: 240, h: 240 });
+  // A block keeps its two-cell step, so its center stays on the grid.
+  const block = { x: -80, y: -40, w: 160, h: 80 };
+  const squared = resizeRect(block, 'e', { x: 160, y: 0 }, { square: true, step: 2 * GRID });
+  assert.deepEqual(squared, { x: -80, y: -120, w: 240, h: 240 });
+  assert.equal((squared.y + squared.h / 2) % GRID, 0);
+});
+
 test('a child label keeps the edge that was flush against its parent when it is measured', () => {
   const start = { x0: 0, x1: 0, y0: 0, y1: 0 };
   // Caption left of a rightward arrow: estimated 80 wide, measured 160.

@@ -359,6 +359,7 @@ const EDITOR_KEYMAP = Object.freeze([
     ['shift-click / shift-drag', 'Add to the selection or remove from it. During a drag, Shift keeps the direction.'],
     ['Ctrl/Cmd+drag a part', 'Drag a copy. A Ctrl/Cmd-click without a drag adds the part to the selection or removes it.'],
     ['Ctrl/Cmd+drag a wire', 'Start a new branch from that point.'],
+    ['drag a resize handle', 'Change the size of a block or a box. Hold Shift to make it square. Hold Ctrl/Cmd to keep its center.'],
     ['drop a part on a wire', 'If two in-line pins of a free part are on one straight wire, the editor puts the part into the wire.'],
     ['Shift+drag (Delete)', 'Cut the wire segments that the stroke crosses.'],
     ['double-click paper', 'Open the insert menu at that point.'],

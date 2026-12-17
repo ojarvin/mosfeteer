@@ -579,4 +579,38 @@ describe('selection and editing', { skip: browserSkip() }, () => {
     await h.key('z', { ctrlKey: true });
     await until(`c.components.get('CH1').blockSize.w === 320`);
   });
+
+  test('Shift makes a box square from a corner handle, and Ctrl pressed during the drag keeps its center', async () => {
+    const circuit = new Circuit();
+    const box = circuit.addAnnotation('box', { x: 0, y: 0, end: { x: 160, y: 80 } });
+    circuit.addAnnotation('box', { x: 800, y: 480, end: { x: 840, y: 520 } }); // keeps the fitted view wide
+    await h.evaluate(`window.__load(${JSON.stringify(circuit.toJSON())})`);
+    await h.evaluate(`${h.module('canvas-view.js')}.then((m) => m.fitView())`);
+    await press(80, 0);
+    await until(`e.selLabels.has(${JSON.stringify(box.id)})`);
+    await h.until(`!!document.querySelector('[data-resize-id=${JSON.stringify(box.id)}] [data-resize-handle="se"]')`);
+    const bbox = () => ed(`(({ x, y, w, h }) => ({ x, y, w, h }))(c.labels.get(${JSON.stringify(box.id)}).bbox())`);
+    const shift = 8;
+    const p = await at(160, 80);
+    const q = await at(320, 120);
+    await h.mouse('mouseMoved', p.x, p.y, { button: 'none', buttons: 0 });
+    await h.mouse('mousePressed', p.x, p.y);
+    for (let k = 1; k <= 6; k++) await h.mouse('mouseMoved', p.x + (q.x - p.x) * k / 6, p.y + (q.y - p.y) * k / 6, { buttons: 1, modifiers: shift });
+    await h.settle();
+    // The corner takes the larger side; the top-left corner stays.
+    assert.deepEqual(await bbox(), { x: 0, y: 0, w: 320, h: 320 });
+    // Ctrl pressed with no pointer move: the square keeps the old center.
+    await h.evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Control', ctrlKey: true, shiftKey: true }))`);
+    await h.settle();
+    assert.deepEqual(await bbox(), { x: -160, y: -200, w: 480, h: 480 });
+    // Shift let go: Ctrl alone mirrors each moved edge about the center.
+    await h.evaluate(`window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Shift', ctrlKey: true }))`);
+    await h.settle();
+    assert.deepEqual(await bbox(), { x: -160, y: -40, w: 480, h: 160 });
+    await h.mouse('mouseReleased', q.x, q.y, { modifiers: 2 });
+    await h.settle();
+    assert.deepEqual(await bbox(), { x: -160, y: -40, w: 480, h: 160 });
+    await h.key('z', { ctrlKey: true });
+    await until(`c.labels.get(${JSON.stringify(box.id)}).bbox().w === 160`);
+  });
 });

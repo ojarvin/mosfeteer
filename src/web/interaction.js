@@ -28,8 +28,10 @@ export function moveAnnotationEndpoint(label, endpoint, p) {
  * (Ctrl held), mirror the moved edges about the rectangle's center. Edges snap
  * to the grid, a one-sided drag keeps the size a multiple of `step`, and no
  * side closes below `min`. The center can sit on a half cell, but twice it is
- * always on the grid, so mirrored edges stay grid-aligned. */
-export function resizeRect(rect, handle, world, { symmetric = false, min = 2 * GRID, step = GRID } = {}) {
+ * always on the grid, so mirrored edges stay grid-aligned. With `square`
+ * (Shift held), the result is a square: a corner takes the larger side, and an
+ * edge gives its length to the other side. */
+export function resizeRect(rect, handle, world, { symmetric = false, square = false, min = 2 * GRID, step = GRID } = {}) {
   const p = { x: snap(world.x), y: snap(world.y) };
   let x0 = rect.x; let y0 = rect.y; let x1 = rect.x + rect.w; let y1 = rect.y + rect.h;
   if (symmetric) {
@@ -48,6 +50,20 @@ export function resizeRect(rect, handle, world, { symmetric = false, min = 2 * G
     if (handle.includes('e')) x1 = x0 + span(p.x - x0);
     if (handle.includes('n')) y0 = y1 - span(y1 - p.y);
     if (handle.includes('s')) y1 = y0 + span(p.y - y0);
+  }
+  if (square) {
+    const horizontal = /[we]/.test(handle); const vertical = /[ns]/.test(handle);
+    const side = horizontal && vertical ? Math.max(x1 - x0, y1 - y0) : horizontal ? x1 - x0 : y1 - y0;
+    // A dragged edge moves and the edge across from it stays. An axis without
+    // a dragged edge, or with mirrored edges, keeps its center. A half-cell
+    // center puts the extra half cell on the right or bottom side.
+    const fit = (lo, hi, dragged, fromLo) => {
+      if (dragged && !symmetric) return fromLo ? [hi - side, hi] : [lo, lo + side];
+      const from = Math.floor((lo + hi - side) / (2 * GRID)) * GRID;
+      return [from, from + side];
+    };
+    [x0, x1] = fit(x0, x1, horizontal, handle.includes('w'));
+    [y0, y1] = fit(y0, y1, vertical, handle.includes('n'));
   }
   return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }

@@ -5810,7 +5810,8 @@ export function canvasMouseMove(ev) {
   if (drag.mode === 'blockresize') {
     if (!movedOut) return;
     drag.moved = true;
-    const rect = resizeRect(drag.origin, drag.handle, movedWorld, { symmetric: ev.ctrlKey || ev.metaKey, step: 2 * GRID });
+    drag.lastPointer = { clientX: ev.clientX, clientY: ev.clientY };
+    const rect = resizeRect(drag.origin, drag.handle, w, { symmetric: ev.ctrlKey || ev.metaKey, square: ev.shiftKey, step: 2 * GRID });
     const rectKey = `${rect.x},${rect.y},${rect.w},${rect.h}`;
     if (drag.appliedRect === rectKey) return; // same snapped rectangle as the last preview
     drag.appliedRect = rectKey;
@@ -5843,7 +5844,8 @@ export function canvasMouseMove(ev) {
     // Resize from the pointer-down state each frame, so child labels follow
     // the box without accumulating grid rounding.
     restoreBoxState(drag.label, drag.startBox);
-    const rect = resizeRect(drag.origin, drag.handle, movedWorld, { symmetric: ev.ctrlKey || ev.metaKey, min: GRID });
+    drag.lastPointer = { clientX: ev.clientX, clientY: ev.clientY };
+    const rect = resizeRect(drag.origin, drag.handle, w, { symmetric: ev.ctrlKey || ev.metaKey, square: ev.shiftKey, min: GRID });
     drag.label.resizeBox(rect);
     restackPlotRows(drag.label);
     // The others' edges move as this one's did; a box below (or right of)
@@ -6801,7 +6803,16 @@ canvasEl.addEventListener('dragstart', (ev) => ev.preventDefault());
 window.addEventListener('mouseup', canvasMouseUp);
 // Releasing Alt drops the mirrored ghost or terminal-snap aid; so does losing the window, because no
 // keyup arrives then and the twin can otherwise be stuck on screen.
+// Shift (square) and Ctrl (keep the center) change a resize drag immediately,
+// without a pointer move.
+function replayResizeModifiers(ev) {
+  if (!['Shift', 'Control', 'Meta'].includes(ev.key) || !drag?.lastPointer) return;
+  if (drag.mode !== 'blockresize' && drag.mode !== 'boxresize') return;
+  canvasMouseMove({ ...drag.lastPointer, shiftKey: ev.shiftKey, ctrlKey: ev.ctrlKey, metaKey: ev.metaKey, altKey: ev.altKey });
+}
+window.addEventListener('keydown', replayResizeModifiers);
 window.addEventListener('keyup', (ev) => {
+  replayResizeModifiers(ev);
   if (ev.key === ' ') {
     spaceHeld = false;
     canvasEl.classList.remove('space-pan');

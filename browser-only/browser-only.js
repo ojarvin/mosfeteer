@@ -87976,8 +87976,10 @@ function moveAnnotationEndpoint(label, endpoint, p) {
  * (Ctrl held), mirror the moved edges about the rectangle's center. Edges snap
  * to the grid, a one-sided drag keeps the size a multiple of `step`, and no
  * side closes below `min`. The center can sit on a half cell, but twice it is
- * always on the grid, so mirrored edges stay grid-aligned. */
-function resizeRect(rect, handle, world, { symmetric = false, min = 2 * GRID, step = GRID } = {}) {
+ * always on the grid, so mirrored edges stay grid-aligned. With `square`
+ * (Shift held), the result is a square: a corner takes the larger side, and an
+ * edge gives its length to the other side. */
+function resizeRect(rect, handle, world, { symmetric = false, square = false, min = 2 * GRID, step = GRID } = {}) {
   const p = { x: snap(world.x), y: snap(world.y) };
   let x0 = rect.x; let y0 = rect.y; let x1 = rect.x + rect.w; let y1 = rect.y + rect.h;
   if (symmetric) {
@@ -87996,6 +87998,20 @@ function resizeRect(rect, handle, world, { symmetric = false, min = 2 * GRID, st
     if (handle.includes('e')) x1 = x0 + span(p.x - x0);
     if (handle.includes('n')) y0 = y1 - span(y1 - p.y);
     if (handle.includes('s')) y1 = y0 + span(p.y - y0);
+  }
+  if (square) {
+    const horizontal = /[we]/.test(handle); const vertical = /[ns]/.test(handle);
+    const side = horizontal && vertical ? Math.max(x1 - x0, y1 - y0) : horizontal ? x1 - x0 : y1 - y0;
+    // A dragged edge moves and the edge across from it stays. An axis without
+    // a dragged edge, or with mirrored edges, keeps its center. A half-cell
+    // center puts the extra half cell on the right or bottom side.
+    const fit = (lo, hi, dragged, fromLo) => {
+      if (dragged && !symmetric) return fromLo ? [hi - side, hi] : [lo, lo + side];
+      const from = Math.floor((lo + hi - side) / (2 * GRID)) * GRID;
+      return [from, from + side];
+    };
+    [x0, x1] = fit(x0, x1, horizontal, handle.includes('w'));
+    [y0, y1] = fit(y0, y1, vertical, handle.includes('n'));
   }
   return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }
@@ -96019,7 +96035,8 @@ function canvasMouseMove(ev) {
   if (drag.mode === 'blockresize') {
     if (!movedOut) return;
     drag.moved = true;
-    const rect = resizeRect(drag.origin, drag.handle, movedWorld, { symmetric: ev.ctrlKey || ev.metaKey, step: 2 * GRID });
+    drag.lastPointer = { clientX: ev.clientX, clientY: ev.clientY };
+    const rect = resizeRect(drag.origin, drag.handle, w, { symmetric: ev.ctrlKey || ev.metaKey, square: ev.shiftKey, step: 2 * GRID });
     const rectKey = `${rect.x},${rect.y},${rect.w},${rect.h}`;
     if (drag.appliedRect === rectKey) return; // same snapped rectangle as the last preview
     drag.appliedRect = rectKey;
@@ -96052,7 +96069,8 @@ function canvasMouseMove(ev) {
     // Resize from the pointer-down state each frame, so child labels follow
     // the box without accumulating grid rounding.
     restoreBoxState(drag.label, drag.startBox);
-    const rect = resizeRect(drag.origin, drag.handle, movedWorld, { symmetric: ev.ctrlKey || ev.metaKey, min: GRID });
+    drag.lastPointer = { clientX: ev.clientX, clientY: ev.clientY };
+    const rect = resizeRect(drag.origin, drag.handle, w, { symmetric: ev.ctrlKey || ev.metaKey, square: ev.shiftKey, min: GRID });
     drag.label.resizeBox(rect);
     restackPlotRows(drag.label);
     // The others' edges move as this one's did; a box below (or right of)
@@ -97010,7 +97028,16 @@ canvasEl.addEventListener('dragstart', (ev) => ev.preventDefault());
 window.addEventListener('mouseup', canvasMouseUp);
 // Releasing Alt drops the mirrored ghost or terminal-snap aid; so does losing the window, because no
 // keyup arrives then and the twin can otherwise be stuck on screen.
+// Shift (square) and Ctrl (keep the center) change a resize drag immediately,
+// without a pointer move.
+function replayResizeModifiers(ev) {
+  if (!['Shift', 'Control', 'Meta'].includes(ev.key) || !drag?.lastPointer) return;
+  if (drag.mode !== 'blockresize' && drag.mode !== 'boxresize') return;
+  canvasMouseMove({ ...drag.lastPointer, shiftKey: ev.shiftKey, ctrlKey: ev.ctrlKey, metaKey: ev.metaKey, altKey: ev.altKey });
+}
+window.addEventListener('keydown', replayResizeModifiers);
 window.addEventListener('keyup', (ev) => {
+  replayResizeModifiers(ev);
   if (ev.key === ' ') {
     spaceHeld = false;
     canvasEl.classList.remove('space-pan');
@@ -114452,6 +114479,7 @@ const EDITOR_KEYMAP = Object.freeze([
     ['shift-click / shift-drag', 'Add to the selection or remove from it. During a drag, Shift keeps the direction.'],
     ['Ctrl/Cmd+drag a part', 'Drag a copy. A Ctrl/Cmd-click without a drag adds the part to the selection or removes it.'],
     ['Ctrl/Cmd+drag a wire', 'Start a new branch from that point.'],
+    ['drag a resize handle', 'Change the size of a block or a box. Hold Shift to make it square. Hold Ctrl/Cmd to keep its center.'],
     ['drop a part on a wire', 'If two in-line pins of a free part are on one straight wire, the editor puts the part into the wire.'],
     ['Shift+drag (Delete)', 'Cut the wire segments that the stroke crosses.'],
     ['double-click paper', 'Open the insert menu at that point.'],
