@@ -710,6 +710,17 @@ test('a constant part is a gain on a multiply junction and an offset on a sum', 
   assert.equal(circuit.getComponent('CONST1').value, 'c_r');
 });
 
+test('with no sine, the tone and constant sources drive the diagram alone', () => {
+  const circuit = diagram(['add tone TONE1 --at 0 0 --value "0.5 0.1"', 'add constant CONST1 --at 0 400 --value 0.25', 'add signal_sum SUM1 --at 400 0', 'add output V --at 800 0',
+    'connect TONE1.out SUM1.w', 'connect CONST1.out SUM1.s', 'connect SUM1.e V.p']);
+  // No input port: a sine needs one, and none is asked for here.
+  assert.equal(prepareSimulation(circuit, { values: {}, sources: {}, output: 'name:V', samples: 1024 }).ok, false);
+  const sim = prepareSimulation(circuit, { values: {}, sources: {}, sine: false, output: 'name:V', samples: 1024, warmup: 0 });
+  assert.ok(sim.ok, sim.error);
+  const f = Math.round(0.1 * 1024) / 1024;
+  sim.run(0, { record: true }).samples.forEach((y, n) => assert.ok(Math.abs(y - (0.5 * Math.sin(2 * Math.PI * f * n) + 0.25)) < 1e-9, `${n}: ${y}`));
+});
+
 test('a multiply junction of two sampled signals simulates their product', () => {
   const lines = ['add input U --at -400 0', 'add tone TONE1 --at -400 -400 --value "0.25 0.05"', 'add signal_multiply MUL1 --at 0 0', 'add output V --at 400 0',
     'connect U.p MUL1.w', 'connect TONE1.out MUL1.n', 'connect MUL1.e V.p'];

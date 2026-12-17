@@ -93,7 +93,7 @@ function matVec(M, x, out) {
  * Prepare a diagram for simulation. `options`: `values` (each coefficient's
  * number), `sources` (the analysis's source settings: a source set to a
  * constant holds it, the rest are zero), `input` (the source the sine
- * drives), `output` (a signal key for the output tone), `frequency` (f/fs
+ * drives), `sine` (false: no sine, and no input is needed), `output` (a signal key for the output tone), `frequency` (f/fs
  * of the sine in the ticks, made coherent with the window), `samples` (the
  * window, in the output's samples: a downsampled output's take
  * `decimation` ticks each),
@@ -156,8 +156,11 @@ export function prepareSimulation(circuit, options = {}) {
   const modeOf = (source) => sourceSetting(source, settings);
   const realSources = sources.filter((source) => !source.quantizer && !source.dither);
   // A constant part holds its value: the sine drives a source of another kind.
-  const driven = realSources.find((source) => source.id === options.input && source.constant === undefined) || null;
-  if (!driven) return failure('no-input', 'pick the source the sine drives');
+  // With `sine: false`, no sine runs: the tone, dither, and constant sources
+  // drive the diagram alone.
+  const noSine = options.sine === false;
+  const driven = noSine ? null : realSources.find((source) => source.id === options.input && source.constant === undefined) || null;
+  if (!noSine && !driven) return failure('no-input', 'pick the source the sine drives');
   const sourceValue = new Map();
   for (const source of realSources) {
     const mode = modeOf(source);
@@ -480,7 +483,7 @@ export function prepareSimulation(circuit, options = {}) {
     F[tone.s][tone.c] = (2 * Math.PI * tone.f) / T;
   }
   // Eight sub-steps a cycle of the fastest continuous sine, at least eight a period.
-  const fastest = Math.max(domain.get(driven.key) === 's' ? frequency : 0, ...tones.map((tone) => tone.f));
+  const fastest = Math.max(driven && domain.get(driven.key) === 's' ? frequency : 0, ...tones.map((tone) => tone.f));
   const subSteps = Math.max(1, Math.round(options.subSteps || Math.min(256, Math.max(8, Math.ceil(8 * fastest)))));
   const offsets = new Set(Array.from({ length: subSteps }, (_, k) => (k * T) / subSteps));
   for (const term of terms) {
@@ -576,7 +579,7 @@ export function prepareSimulation(circuit, options = {}) {
     let X = new Float64Array(size);
     let next = new Float64Array(size);
     // The oscillator's pair is (A cos, A sin) of the sine's phase.
-    if (sourceValue.get(driven.key) && domain.get(driven.key) === 's') { X[OSC_C] = amplitude * Math.cos(phase); X[OSC_S] = amplitude * Math.sin(phase); }
+    if (driven && domain.get(driven.key) === 's') { X[OSC_C] = amplitude * Math.cos(phase); X[OSC_S] = amplitude * Math.sin(phase); }
     X[ONE] = 1;
     // A continuous tone starts as a sampled one does, at the sine of its
     // phase (at f/fs 0 its amplitude). The pair is (A cos, A sin) of the phase.

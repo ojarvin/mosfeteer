@@ -2982,8 +2982,9 @@ function syncMathLayer(parts) {
 export function syncRenderedLabelMetrics({ beforeChange = null } = {}) {
   if (!canvasSvgEl) return false;
   let first = true;
-  const groups = new Map([...canvasEl.querySelectorAll('[data-label-id]')]
-    .map((group) => [group.getAttribute('data-label-id'), group]));
+  // A label that cannot be selected has its id in data-measure-label-id.
+  const groups = new Map([...canvasEl.querySelectorAll('[data-label-id], [data-measure-label-id]')]
+    .map((group) => [group.getAttribute('data-label-id') ?? group.getAttribute('data-measure-label-id'), group]));
   let changed = false;
   for (const label of circuit.labels.values()) {
     if (label.kind !== 'label') continue;

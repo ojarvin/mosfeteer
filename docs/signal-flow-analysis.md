@@ -176,7 +176,10 @@ annotation keeps the whole-range figure the window had before zooming.
 
 The **Time** tab (`src/web/time-plot.js`) shows the diagram's nets in time: a
 sine of the amplitude (dBFS) and frequency (f/fs, blank for the band's
-middle) set there drives one source, the diagram runs as the swing does
+middle) set there drives one source, or, with **Sine into** set to None
+(the start when the diagram has no input source), no sine at all
+(`prepareSimulation(..., { sine: false })`): the tone, dither, and
+constant sources drive it alone. The diagram runs as the swing does
 (simulate.js, dither included) for 256 to 16384 samples after up to 1024
 to settle, and each checked net is a waveform -- a sampled one held
 through each period, a continuous one traced between samples too

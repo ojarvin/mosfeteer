@@ -1705,8 +1705,10 @@ export function svgString(circuit, opts = {}) {
     const labelVisual = label.math
       ? mathLabelSvg(label, '', labelInk(label.id))
       : labelTextEl(t.x, t.y, label.runs(), t.anchor, label.owner ? 'instance' : 'label', resolveColor(labelHighlight(label) || label.style?.color || DEFAULT_INK), label.style?.width, label.style);
+    // A label that cannot be selected still carries its id, apart from the
+    // one that selects, so the editor can measure its text.
     const group = label.selectable === false
-      ? `<g${opacity} pointer-events="none">${labelVisual}</g>`
+      ? `<g${opacity} pointer-events="none" data-measure-label-id="${escapeSvg(label.id)}">${labelVisual}</g>`
       : `<g${opacity} data-label-id="${escapeSvg(label.id)}" role="button" tabindex="0" aria-label="${escapeSvg(roleName)}">${labelVisual}</g>`;
     // The editor keeps math labels in a layer of their own (o.mathSink), so a
     // redraw of everything else does not lay their MathML out again.

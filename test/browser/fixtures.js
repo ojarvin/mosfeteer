@@ -69,6 +69,14 @@ export function scaledByConstant() {
   ]);
 }
 
+/** A tone and an offset summed: no input port. */
+export function toneAndOffset() {
+  return build([
+    'add tone TONE1 --at 0 0 --value "0.5 1/16"', 'add constant CONST1 --at 0 400 --value 1/4', 'add signal_sum SUM1 --at 400 0', 'add output V --at 800 0',
+    'connect TONE1.out SUM1.w', 'connect CONST1.out SUM1.s', 'connect SUM1.e V.p',
+  ]);
+}
+
 export function amplifier() {
   return build([
     'add nmos M1 --at 0 0', 'add resistor RD --at 0 -320 --rot 90', 'add supply VDD --at 0 -560', 'add ground GND --at 0 240',

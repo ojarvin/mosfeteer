@@ -38,6 +38,13 @@ const colors = new Map(); // net key -> its color when shown
 
 const state = () => editor.circuit.windows.scope || { nets: [] };
 
+/** The source the sine drives, or '' for no sine: the one set (an empty
+ *  setting is None), else the swing's input, else the first input. */
+function sineInput(settings, real) {
+  if (settings.input === '') return '';
+  return (real.find((s) => s.id === settings.input) || real.find((s) => s.id === api?.flow().swingInput) || real[0])?.id || '';
+}
+
 function save(change) {
   editor.circuit.windows.scope = { ...state(), ...change };
   markSettingsChanged();
@@ -75,9 +82,11 @@ function fill(sim) {
   const settings = state();
   const { sources } = signalFlowGraph(editor.circuit);
   const real = sources.filter(isSignalInput);
-  parts.input.replaceChildren(...real.map((s) => el('option', { value: s.id, text: s.name })));
-  const chosen = real.find((s) => s.id === settings.input) || real.find((s) => s.id === api?.flow().swingInput) || real[0];
-  if (chosen) parts.input.value = chosen.id;
+  parts.input.replaceChildren(el('option', { value: '', text: 'None' }), ...real.map((s) => el('option', { value: s.id, text: s.name })));
+  parts.input.value = sineInput(settings, real);
+  // No sine: its amplitude and frequency do nothing.
+  parts.amplitude.disabled = parts.input.value === '';
+  parts.frequency.disabled = parts.input.value === '';
   parts.amplitude.value = settings.amplitude || '';
   parts.frequency.value = settings.frequency || '';
   parts.frequency.placeholder = numberText(swingTestFrequency({ frequency: '' }, editor.circuit.analysisValues.band));
@@ -124,11 +133,11 @@ function simulateTime(keys = null) {
   const values = Object.fromEntries(diagramSymbols(editor.circuit).map((name) => [name, numbers[name] ?? 1]));
   const { sources } = signalFlowGraph(editor.circuit);
   const real = sources.filter(isSignalInput);
-  const input = (real.find((s) => s.id === settings.input) || real.find((s) => s.id === api.flow().swingInput) || real[0])?.id || '';
+  const input = sineInput(settings, real);
   const frequency = settings.frequency ? typedFraction(settings.frequency) : swingTestFrequency({ frequency: '' }, editor.circuit.analysisValues.band);
   const samples = settings.samples || 1024;
   const sim = prepareSimulation(editor.circuit, {
-    values, sources: api.flow().sources, input, output: api.flow().output, frequency, samples, warmup: Math.min(samples, 1024),
+    values, sources: api.flow().sources, input, ...(input ? {} : { sine: false }), output: api.flow().output, frequency, samples, warmup: Math.min(samples, 1024),
   });
   if (!sim.ok) return { error: sim.error };
   const shown = keys || shownKeys(sim);
@@ -152,7 +161,7 @@ function simulateTime(keys = null) {
       points: wave.t.map((t, i) => [t, Number.isFinite(wave.v[i]) ? wave.v[i] : null]),
     };
   });
-  return { sim, result, samples, amplitude, series };
+  return { sim, result, samples, amplitude, series, sine: !!input };
 }
 
 /** Run the diagram and draw what it gives (the view on screen); the busy
@@ -172,7 +181,7 @@ function drawTime() {
     say(run.error, !run.quiet);
     return;
   }
-  const { sim, result, samples, amplitude, series } = run;
+  const { sim, result, samples, amplitude, series, sine } = run;
   fill(sim);
   last = run;
   parts.plot.set({
@@ -186,7 +195,11 @@ function drawTime() {
   });
   parts.annotate.disabled = !series.length;
   const cycles = sim.frequency * samples;
-  say(`${result.overloaded ? 'The loop ran away: shown up to there. ' : ''}A ${amplitude} dBFS sine at f/fs = ${numberText(sim.frequency)} (${Math.round(cycles)} cycles in ${samples} samples, after ${Math.min(samples, 1024)} to settle); full scale ±${sim.fullScale}.`, result.overloaded);
+  const settle = `after ${Math.min(samples, 1024)} to settle`;
+  const stimulus = sine
+    ? `A ${amplitude} dBFS sine at f/fs = ${numberText(sim.frequency)} (${Math.round(cycles)} cycles in ${samples} samples, ${settle})`
+    : `No input sine: the tone, dither, and constant sources drive the diagram (${samples} samples, ${settle})`;
+  say(`${result.overloaded ? 'The loop ran away: shown up to there. ' : ''}${stimulus}; full scale ±${sim.fullScale}.`, result.overloaded);
 }
 
 /** Waveforms as a plot annotation keeps them: over `range` (in samples),

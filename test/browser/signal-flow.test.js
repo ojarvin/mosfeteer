@@ -7,11 +7,11 @@
 import { describe, before, after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { start, sleep, browserSkip } from './harness.js';
-import { amplifier, chain, decimatedModulator, ditheredModulator, modulator, scaledByConstant } from './fixtures.js';
+import { amplifier, chain, decimatedModulator, ditheredModulator, modulator, scaledByConstant, toneAndOffset } from './fixtures.js';
 
 describe('signal-flow analysis and plots', { skip: browserSkip() }, () => {
   let h;
-  before(async () => { h = await start({ docs: { modulator: modulator(), decimated: decimatedModulator(), dithered: ditheredModulator(), chain: chain(), amplifier: amplifier(), scaled: scaledByConstant() }, width: 1500, height: 950 }); });
+  before(async () => { h = await start({ docs: { modulator: modulator(), decimated: decimatedModulator(), dithered: ditheredModulator(), chain: chain(), amplifier: amplifier(), scaled: scaledByConstant(), offset: toneAndOffset() }, width: 1500, height: 950 }); });
   after(async () => { const errors = h.exceptions(); await h.stop(); assert.deepEqual(errors, []); });
 
   const shown = (selector) => h.evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); return !!el && !el.hidden && !!el.offsetParent; })()`);
@@ -737,5 +737,34 @@ describe('signal-flow analysis and plots', { skip: browserSkip() }, () => {
     assert.doesNotMatch(await h.evaluate(`document.querySelector('.signal-flow-results').textContent`), /refused|cannot/i);
     // Drawn beside the part, as math.
     assert.equal(await h.evaluate(`window.__circuit().labels.find((l) => l.owner === 'CONST1')?.text`), '$c_{r}$');
+  });
+
+  test('with no input port, the time view runs without a sine: the tone and the constant drive it', async () => {
+    await openAnalysis('offset');
+    await h.evaluate(`${h.module('editor-state.js')}.then((m) => { m.editor.circuit.analysisValues.flow = { output: 'name:V', sources: {}, swingInput: '', swingFrequency: '' }; })`);
+    await openAnalysis('offset');
+    if (!await shown('.plots-window')) await h.key('W');
+    await h.until(`!document.querySelector('.plots-window').hidden`);
+    await tab('Time');
+    await h.until(`/No input sine/.test(document.querySelector('.time-status')?.textContent || '')`, 10000);
+    const controls = await h.evaluate(`(() => { const q = (s) => document.querySelector('.plots-window .signal-flow-time ' + s); return { input: q('.time-input').value, options: [...q('.time-input').options].map((o) => o.textContent), amplitude: q('.time-field').disabled }; })()`);
+    assert.deepEqual(controls, { input: '', options: ['None'], amplitude: true });
+    assert.doesNotMatch(await h.evaluate(`document.querySelector('.time-status').className`), /analysis-error/);
+    // The output's waveform is drawn.
+    assert.ok(await h.evaluate(`document.querySelectorAll('.plots-window .signal-flow-time .time-plot path').length`) > 0);
+  });
+
+  test('a coefficient label beside its part is measured, so F fits its drawn text and not an estimate', async () => {
+    await h.open('offset');
+    await h.key('f');
+    const label = `window.__circuit && ${h.module('editor-state.js')}.then((m) => [...m.editor.circuit.labels.values()].find((l) => l.owner === 'TONE1'))`;
+    await h.until(`${label}.then((l) => l.textMeasured())`, 10000);
+    const widths = await h.evaluate(`Promise.all([${label}, import('/src/web/canvas-view.js')]).then(([l, cv]) => {
+      const math = document.querySelector('[data-measure-label-id="' + l.id + '"] math').getBoundingClientRect();
+      const k = cv.worldToClient(1000, 0).x - cv.worldToClient(0, 0).x;
+      return { ink: l.inkRect().w, drawn: math.width * 1000 / k };
+    })`);
+    // The ink is the drawn text and its padding: never the wide estimate.
+    assert.ok(widths.ink >= widths.drawn && widths.ink < widths.drawn + 60, JSON.stringify(widths));
   });
 });
