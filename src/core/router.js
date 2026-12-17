@@ -115,6 +115,11 @@ function pruneRoute(points, protectedPoints = []) {
 const CONFORM_SIDE = 30; // first/last segment perpendicular to the pin direction
 const CONFORM_OPP = 8; // first/last segment heading opposite the pin direction
 const LABEL_EPS = 0.1; // soft: prefer channels one cell clear of label boxes
+// Each cell of wire that runs beside a block-diagram or signal-flow body,
+// within two cells of it, costs half a cell more. A tree then takes a short
+// detour for two cells of room, as smartRoute's roomScore does: a bar six
+// cells along a pair of blocks costs three cells, one segment's ROOM_COST.
+const ROOM_EDGE_COST = 0.5;
 
 /** Minimal binary heap for Dijkstra's relaxation loop. */
 class MinHeap {
@@ -279,7 +284,19 @@ function edgeWeight(a, b, env) {
       break;
     }
   }
+  if (passesAlongside(a, b, env.roomRects)) w += ROOM_EDGE_COST;
   return w;
+}
+
+/** Whether the edge a-b runs beside one of `rects` within two cells: along
+ *  its side, not aimed at it (a pin's leg is aimed at its body). */
+function passesAlongside(a, b, rects = []) {
+  for (const r of rects) {
+    if (segRectDist(a, b, r) >= 2 * STEP) continue;
+    const aimed = a.y === b.y ? a.y >= r.y && a.y <= r.y + r.h : a.x >= r.x && a.x <= r.x + r.w;
+    if (!aimed) return true;
+  }
+  return false;
 }
 
 /** Build the coarse-grid graph over cell rows y0..y1 × cols x0..x1 (inclusive).

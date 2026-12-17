@@ -789,6 +789,22 @@ test('schematic parts keep their one cell: the room is for blocks only', () => {
   assert.equal(reach(block), 240, 'two cells out of a block');
 });
 
+test('a tree keeps two cells of room from the blocks it feeds, as one wire does; schematic parts keep one', () => {
+  // A source into two stacked parts: the tee's bar runs beside both.
+  const bar = (type, pin) => {
+    const c = new Circuit();
+    for (const line of ['add input U --at -400 0', `add ${type} A --at 400 0`, `add ${type} B --at 400 240`, `connect U.p A.${pin}`]) runCommand(c, line);
+    c.wireTo(`A.${pin}`, c.getComponent('B').terminalWorld(pin), [], { routeStyle: 'orthogonal', allowDiagonal: false, freshJoin: true });
+    const pinX = c.getComponent('A').terminalWorld(pin).x;
+    const verticals = c.netOfTerminal(`A.${pin}`).paths().flatMap((path) => path.slice(1).filter((p, i) => p.x === path[i].x).map((p) => p.x));
+    return (pinX - Math.max(...verticals)) / 40;
+  };
+  assert.equal(bar('signal_multiply', 'w'), 2);
+  assert.equal(bar('signal_sum', 'w'), 2);
+  assert.equal(bar('gain', 'in'), 2);
+  assert.equal(bar('nmos', 'g'), 1);
+});
+
 test('a net past the exact Steiner limit routes with no spur: each wire end is a pin or a junction', () => {
   // Ten pins: the pairwise fallback. Its spanning tree covers each point of the paths, and a piece kept can end in nothing.
   const pins = [[1640, -200], [1920, -200], [2280, -200], [2560, -200], [2840, -200], [3040, -240], [3040, -400], [3040, -560], [3040, -720], [3640, -240]].map(([x, y]) => ({ x, y }));

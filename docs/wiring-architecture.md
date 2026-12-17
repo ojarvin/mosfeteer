@@ -58,7 +58,11 @@ Candidate paths are ordered by:
 Around block-diagram and signal-flow parts (`roomyType` in
 `components/categories.js`) a wire may also leave a pin two cells before it
 bends, so among routes with as few bends a short detour buys two cells of
-room from the blocks it passes. Schematic parts keep their one cell.
+room from the blocks it passes. Schematic parts keep their one cell. The
+Steiner tree keeps the same room: each cell of wire beside such a body,
+within two cells and not aimed at it, costs half a cell more
+(`ROOM_EDGE_COST`), so a tee feeding two stacked blocks turns two cells
+out of their pins, not one.
 
 Crossings are legal and remain visually unambiguous because solder dots are
 created only at electrical junctions, not at a crossing of unrelated nets.
@@ -67,7 +71,7 @@ For fresh multi-terminal layouts and explicit full-net reroutes, the router
 may compute an exact rectilinear Steiner minimum tree over a coarse-grid graph
 (Dreyfus–Wagner subset DP; see `steinerBranches` in `router.js`). Its admission
 limits and cancellation behavior are in `router.js` and its tests; requests outside those limits fall back to the
-MST-of-shortest-paths approximation. Total length is the primary objective under
+MST-of-shortest-paths approximation. Total length (with the room cost above) is the primary objective under
 hard body clearance, with terminal-direction and label preferences as tie-breaks;
 a three-way Y becomes one centered T-junction. A bar of the tree with legs off
 both its sides, each running straight to a pin, then slides to halfway between
