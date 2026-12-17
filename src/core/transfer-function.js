@@ -43,7 +43,7 @@ export function isTransferFunction(component) {
 /** A part whose value is one coefficient, drawn as math: a gain's k, a
  *  sampler's period T, a rate changer's factor. */
 export function isCoefficientBlock(component) {
-  return component?.type === 'gain' || component?.type === 'sampler' || component?.type === 'quantizer' || component?.type === 'dither' || component?.type === 'tone' || isRateChanger(component);
+  return component?.type === 'gain' || component?.type === 'sampler' || component?.type === 'quantizer' || component?.type === 'dither' || component?.type === 'tone' || component?.type === 'constant' || isRateChanger(component);
 }
 
 /** The rate changers: a downsampler keeps each M-th sample (`downsample`,

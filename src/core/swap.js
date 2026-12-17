@@ -22,7 +22,7 @@ function valueReads(type, value) {
     else if (type === 'dither') parseDither(value);
     else if (type === 'tone') parseTone(value);
     else if (type === 'downsample' || type === 'upsample') parseRate(value);
-    else if (type === 'gain' || type === 'sampler') parseGain(value);
+    else if (type === 'gain' || type === 'sampler' || type === 'constant') parseGain(value);
     else if (TRANSFER_FUNCTION_TYPES[type]) readTransferFunction(value, TRANSFER_FUNCTION_TYPES[type]);
     return true;
   } catch {

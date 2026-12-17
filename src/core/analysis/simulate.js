@@ -30,7 +30,7 @@
  * input's sample, else zero.
  */
 
-import { blockTransferFunction, coefficientValue, delayTermsOf, denseCoefficients, hasDelays, mixedPeriods, signalDomains, signalFlowGraph, signalRates, withCoefficients } from './signal-flow.js';
+import { blockTransferFunction, coefficientValue, delayTermsOf, denseCoefficients, hasDelays, mixedPeriods, signalDomains, signalFlowGraph, signalRates, sourceSetting, withCoefficients } from './signal-flow.js';
 import { expm } from './sampling.js';
 import { aliasedFrequency } from './spectrum.js';
 import { evaluateExpression } from './bode.js';
@@ -153,9 +153,10 @@ export function prepareSimulation(circuit, options = {}) {
 
   // Source settings, as the analysis reads them.
   const settings = new Map(Object.entries(options.sources || {}).map(([name, value]) => [canonicalNetName(name), value]));
-  const modeOf = (source) => settings.get(canonicalNetName(source.id)) ?? settings.get(canonicalNetName(source.name)) ?? settings.get(source.key);
+  const modeOf = (source) => sourceSetting(source, settings);
   const realSources = sources.filter((source) => !source.quantizer && !source.dither);
-  const driven = realSources.find((source) => source.id === options.input) || null;
+  // A constant part holds its value: the sine drives a source of another kind.
+  const driven = realSources.find((source) => source.id === options.input && source.constant === undefined) || null;
   if (!driven) return failure('no-input', 'pick the source the sine drives');
   const sourceValue = new Map();
   for (const source of realSources) {

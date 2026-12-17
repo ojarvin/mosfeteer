@@ -19,7 +19,7 @@
 
 import { dbfs, powerDb } from '../core/analysis/frequency.js';
 import { poleGrows } from '../core/analysis/tolerance.js';
-import { MUTED_TRACE_COLOR, TRACE_COLORS, ditherSymbols, outputChoices, analyzeSignalFlow, bandEdges, bandSqnr, complexText, diagramSymbols, hasSignalFlow, loopBreakSignals, loopGain, loopMargins, responseCurve, transferTex, numericRootsOf, responsePlot, resultSymbols, sampledEquation, signalFlowGraph, withCoefficients } from '../core/analysis/signal-flow.js';
+import { MUTED_TRACE_COLOR, TRACE_COLORS, ditherSymbols, outputChoices, analyzeSignalFlow, bandEdges, bandSqnr, complexText, diagramSymbols, hasSignalFlow, isSignalInput, loopBreakSignals, loopGain, loopMargins, responseCurve, transferTex, numericRootsOf, responsePlot, resultSymbols, sampledEquation, signalFlowGraph, withCoefficients } from '../core/analysis/signal-flow.js';
 import { symbolText } from '../core/analysis/present.js';
 import { linkMakesCycle, parseCoefficientLink, parseCoefficientNumber, parseCoefficientVectors, resolveCoefficients } from '../core/analysis/coefficient-links.js';
 import { PER_DECADE, indexE24 } from './e-series.js';
@@ -276,6 +276,8 @@ function fillForm() {
   // Each source starts as an input: each gets its own transfer function
   // (superposition holds the others at zero for it).
   for (const source of sources) {
+    // A constant part holds its own value: there is nothing to set.
+    if (source.constant !== undefined) continue;
     // A dither or tone source is an aggressor, not the signal: zero unless set to input.
     const value = flow().sources[source.id] ?? (source.dither ? 'zero' : 'input');
     flow().sources[source.id] = value;
@@ -587,7 +589,7 @@ function swingSection() {
 function fillSwingSources(sources) {
   const select = plots.querySelector('.signal-flow-swing-source');
   if (!select) return;
-  const real = sources.filter((s) => !s.quantizer && !s.dither);
+  const real = sources.filter(isSignalInput);
   select.replaceChildren(...real.map((s) => el('option', { value: s.id, text: s.name })));
   if (real.some((s) => s.id === flow().swingInput)) select.value = flow().swingInput;
   // The document's frequency; blank, the band's own (shown as the placeholder).
@@ -1168,7 +1170,7 @@ function spectrumRequest() {
   const numbers = resolved();
   const values = Object.fromEntries(diagramSymbols(editor.circuit).map((name) => [name, numbers[name] ?? 1]));
   const { sources } = signalFlowGraph(editor.circuit);
-  const input = plots.querySelector('.signal-flow-swing-source')?.value || flow().swingInput || sources.find((s) => !s.quantizer && !s.dither)?.id;
+  const input = plots.querySelector('.signal-flow-swing-source')?.value || flow().swingInput || sources.find(isSignalInput)?.id;
   // A whole number of cycles in each averaged segment, so the tone sits in its bins.
   const segment = spectrumSegment();
   const typed = spectrumFrequency(settings.frequency);

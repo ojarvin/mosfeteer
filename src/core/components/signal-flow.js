@@ -270,6 +270,26 @@ export const tone = defineSymbol({
 });
 
 /**
+ * A constant: a signal that holds its value, a number or a coefficient
+ * (`0.5`, `c_r`, `-v_{ref}`), drawn beside it. On a sum it adds an offset;
+ * on a multiply junction it is a gain, in the transfer functions too. The
+ * analyses take it as a source that is always set to its value.
+ */
+export const constant = defineSymbol({
+  ...SIGNAL_SOURCE,
+  type: 'constant',
+  description: 'Constant',
+  refPrefix: 'CONST',
+  graphics: [
+    { kind: 'circle', cx: 0, cy: 0, r: 40, style: 'emph' },
+    // The DC mark: a solid line over a dashed one.
+    { kind: 'path', d: 'M -22 -8 L 22 -8', style: 'symbol', fill: 'none' },
+    { kind: 'path', d: 'M -22 8 L -12 8 M -5 8 L 5 8 M 12 8 L 22 8', style: 'symbol', fill: 'none' },
+  ],
+  defaultValue: '1',
+});
+
+/**
  * A quantizer: rounds a sampled signal to N levels, Schreier's convention
  * (the delta-sigma toolbox): the odd integers +-1, +-3, ... +-(N-1) for even
  * N, the even ones 0, +-2, ... for odd N, saturating beyond; full scale is

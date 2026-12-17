@@ -34,8 +34,19 @@ import { numberTex, numberText } from '../number-text.js';
 
 const JUNCTIONS = new Set(['signal_sum', 'signal_multiply', 'gain']);
 const JUNCTION_INPUTS = ['n', 's', 'w'];
-// Parts that drive a signal from outside the diagram: an input port, a dither or tone source.
-const SOURCE_TYPES = new Set(['input', 'dither', 'tone']);
+// Parts that drive a signal from outside the diagram: an input port, a dither or tone source, a constant.
+const SOURCE_TYPES = new Set(['input', 'dither', 'tone', 'constant']);
+
+/** A source the user sets to input, zero, or a constant: an input port or
+ *  an undriven wire. A quantizer's error, a dither or tone source, and a
+ *  constant part are not. */
+export const isSignalInput = (source) => !source.quantizer && !source.dither && source.constant === undefined;
+
+/** The mode the analyses read for a source: a constant part's own value,
+ *  else the setting given for it (`'input'`, `'zero'`, `{ constant }`). */
+export const sourceSetting = (source, settings) => (source.constant !== undefined
+  ? { constant: source.constant }
+  : settings.get(canonicalNetName(source.id)) ?? settings.get(canonicalNetName(source.name)) ?? settings.get(source.key));
 // Parts that can sit on a signal wire without taking part in it.
 // A chopper is a short: the wires through it are one signal (signalFlowGraph).
 const PASSIVE_TYPES = new Set(['solder', 'output', 'port', 'inputoutput', 'chopper']);
@@ -122,6 +133,7 @@ export function signalFlowGraph(circuit) {
     // A dither or tone source's unnamed wire goes by the source, as math:
     // DTH1 -> DTH_{1}. Both are `dither`: the simulations draw their values.
     if (ditherPart) sources.push({ id: port.comp, key: signal.key, name: signal.display === signal.netIds[0] ? port.comp.replace(/^([A-Za-z]+)_?(\d+)$/, '$1_{$2}') : signal.display, dither: true, ...(sourceType === 'tone' ? { tone: true } : {}) });
+    else if (sourceType === 'constant') sources.push({ id: port.comp, key: signal.key, name: signal.display, constant: circuit.components.get(port.comp).value });
     else if (port) sources.push({ id: port.comp, key: signal.key, name: signal.display });
     else if (!signal.drivers.length && signal.readers.length) sources.push({ id: signal.display, key: signal.key, name: signal.display });
     delete signal.drivers;
@@ -285,7 +297,7 @@ export function analyzeSignalFlow(circuit, options = {}, graph = signalFlowGraph
   // Settings name a source by its port, its wire's name, or its signal key.
   const settings = new Map(Object.entries(options.sources || {}).map(([name, value]) => [canonicalNetName(name), value]));
   const modeOf = (source) => {
-    const value = settings.get(canonicalNetName(source.id)) ?? settings.get(canonicalNetName(source.name)) ?? settings.get(source.key);
+    const value = sourceSetting(source, settings);
     if (value === 'input') return { kind: 'input' };
     if (value && typeof value === 'object' && 'constant' in value) return { kind: 'constant', value: String(value.constant) };
     return { kind: 'zero' };
@@ -1887,7 +1899,7 @@ export function diagramSymbols(circuit) {
     try {
       if (Object.hasOwn(TRANSFER_FUNCTION_TYPES, component.type)) {
         for (const name of resultSymbols(blockTransferFunction(component), TRANSFER_FUNCTION_TYPES[component.type])) out.add(name);
-      } else if (component.type === 'gain' || component.type === 'sampler') {
+      } else if (component.type === 'gain' || component.type === 'sampler' || component.type === 'constant') {
         expressionSymbols(coefficientValue(parseGain(component.value || 'T')), 's', out);
       } else if (component.type === 'dither' || component.type === 'tone') {
         for (const name of sourceNames(component)) expressionSymbols(coefficientValue(name), 's', out);

@@ -3646,7 +3646,7 @@ export class Circuit {
     // Inside a triangle, each coefficient is set a size smaller, so a signed
     // name (-g_1) clears the edges as a plain one (b_1) does.
     // A sampler's period and a quantizer's levels always go beside it.
-    const sampler = component.type === 'sampler' || quantizer || dither || tone;
+    const sampler = component.type === 'sampler' || quantizer || dither || tone || component.type === 'constant';
     // A rate changer's factor is drawn inside its box, at the label's size.
     const rate = isRateChanger(component);
     const inside = rate || (gain && !sampler && gainFitsInside(component.value));

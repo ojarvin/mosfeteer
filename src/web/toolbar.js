@@ -52,7 +52,7 @@ export const PLACEMENT_LABELS = {
   signal_sum: 'Sum junction', signal_multiply: 'Multiply junction',
   comparator: 'Comparator', comparator_clocked: 'Clocked comparator',
   filter_lpf: 'Low-pass filter', filter_hpf: 'High-pass filter', filter_bpf: 'Band-pass filter', filter_notch: 'Notch filter', oscillator: 'Oscillator',
-  tf_s: 'Transfer function H(s)', tf_z: 'Transfer function H(z)', tf_dac: 'DAC, z to s (NRZ pulse: zero-order hold)', tf_dac_rz: 'DAC, z to s (RZ pulse: half-period hold)', tf_delay: 'Delay e^-sT', tf_zdelay: 'Delay z^-1', gain: 'Gain', sampler: 'Sampler, s to z (ideal: no hold)', downsample: 'Downsampler (↓M)', upsample: 'Upsampler (↑L)', quantizer: 'Quantizer (N levels)', dither: 'Dither', tone: 'Tone',
+  tf_s: 'Transfer function H(s)', tf_z: 'Transfer function H(z)', tf_dac: 'DAC, z to s (NRZ pulse: zero-order hold)', tf_dac_rz: 'DAC, z to s (RZ pulse: half-period hold)', tf_delay: 'Delay e^-sT', tf_zdelay: 'Delay z^-1', gain: 'Gain', sampler: 'Sampler, s to z (ideal: no hold)', downsample: 'Downsampler (↓M)', upsample: 'Upsampler (↑L)', quantizer: 'Quantizer (N levels)', dither: 'Dither', tone: 'Tone', constant: 'Constant',
 };
 
 export const PLACEMENT_ALIASES = {
@@ -119,6 +119,7 @@ export const PLACEMENT_ALIASES = {
   gain: ['gain', 'amplifier', 'coefficient', 'scale', 'triangle', 'signal flow'],
   dither: ['dither', 'noise', 'random', 'source', 'tpdf', 'rpdf', 'sigma delta', 'signal flow'],
   tone: ['tone', 'sine', 'ripple', 'spur', 'aggressor', 'source', 'sigma delta', 'signal flow'],
+  constant: ['constant', 'const', 'dc', 'offset', 'reference', 'source', 'signal flow'],
   quantizer: ['quantizer', 'adc', 'comparator', 'levels', 'single-bit', 'multibit', 'sigma delta', 'signal flow'],
   sampler: ['sampler', 'sample', 'switch', 'ideal sampler', 'adc', 's to z', 'continuous-time', 'sigma delta', 'signal flow'],
   downsample: ['downsample', 'decimate', 'decimator', 'rate change', 'multirate', 'sigma delta', 'signal flow'],

@@ -36,12 +36,19 @@ Each wire is one signal. The parts are:
   cursor on a wired input flips its sign; or right-click → **Input
   polarity → w input → Positive/Negative**).
 - **Multiply junctions** `signal_multiply`: a gain. All inputs but one must
-  be constants (a source set to *zero* or *constant*, wired straight to the
-  junction); two signals multiplied have no transfer function and are
+  be constants (a constant part, or a source set to *zero* or *constant*,
+  wired straight to the junction); two signals multiplied have no transfer function and are
   refused. The simulations multiply two sampled signals (see *Dither*).
 - **Sources** are the signals nothing in the diagram drives: an input
   port's, or any wire that is read (a named stub, say). Any signal can be
   the output. Names are shown as written (`OUT`, `V_{OUT}`).
+- **Constants** `constant`: a signal that holds its value, one number or
+  coefficient as a gain's (`0.5`, `c_r`, `-v_{ref}`), drawn beside it. The
+  analyses take it as a source always set to *constant* at that value
+  (`sourceSetting`): on a multiply junction a gain, on a sum an offset that
+  superposition removes from the transfer functions and the simulations
+  add. It is not in the sources list nor offered as the simulations'
+  input (`isSignalInput`), and its coefficient is free for the optimizer.
 
 - **Samplers** `sampler`: the switch that reads a continuous signal at
   `t = nT`, its value the period `T`. Ideal: it passes on the numbers, with

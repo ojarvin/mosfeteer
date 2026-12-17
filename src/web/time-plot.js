@@ -19,7 +19,7 @@
  */
 
 import { prepareSimulation } from '../core/analysis/simulate.js';
-import { TRACE_COLORS, diagramSymbols, hasSignalFlow, signalFlowGraph } from '../core/analysis/signal-flow.js';
+import { TRACE_COLORS, diagramSymbols, hasSignalFlow, isSignalInput, signalFlowGraph } from '../core/analysis/signal-flow.js';
 import { swingTestFrequency, typedFraction } from '../core/analysis/optimize.js';
 import { plotsBusy } from './plots-window.js';
 import { thinSeries } from '../core/plot-scale.js';
@@ -74,7 +74,7 @@ export function timeSection() {
 function fill(sim) {
   const settings = state();
   const { sources } = signalFlowGraph(editor.circuit);
-  const real = sources.filter((s) => !s.quantizer && !s.dither);
+  const real = sources.filter(isSignalInput);
   parts.input.replaceChildren(...real.map((s) => el('option', { value: s.id, text: s.name })));
   const chosen = real.find((s) => s.id === settings.input) || real.find((s) => s.id === api?.flow().swingInput) || real[0];
   if (chosen) parts.input.value = chosen.id;
@@ -123,7 +123,7 @@ function simulateTime(keys = null) {
   const numbers = api.resolved();
   const values = Object.fromEntries(diagramSymbols(editor.circuit).map((name) => [name, numbers[name] ?? 1]));
   const { sources } = signalFlowGraph(editor.circuit);
-  const real = sources.filter((s) => !s.quantizer && !s.dither);
+  const real = sources.filter(isSignalInput);
   const input = (real.find((s) => s.id === settings.input) || real.find((s) => s.id === api.flow().swingInput) || real[0])?.id || '';
   const frequency = settings.frequency ? typedFraction(settings.frequency) : swingTestFrequency({ frequency: '' }, editor.circuit.analysisValues.band);
   const samples = settings.samples || 1024;

@@ -14,7 +14,7 @@
  * (`analysisValues.flow.optimize`).
  */
 
-import { MUTED_TRACE_COLOR, TRACE_COLORS, analyzeSignalFlow, diagramSymbols, responsePlot, signalFlowGraph, withCoefficients } from '../core/analysis/signal-flow.js';
+import { MUTED_TRACE_COLOR, TRACE_COLORS, analyzeSignalFlow, diagramSymbols, isSignalInput, responsePlot, signalFlowGraph, withCoefficients } from '../core/analysis/signal-flow.js';
 import { openRunWindow } from './optimize-window.js';
 import { arriving } from './motion.js';
 import { createOptimizer, isFeasible, optimizationParameters, parseConstraints, prepareObjective, scoreRequest, swingTestFrequency } from '../core/analysis/optimize.js';
@@ -48,7 +48,7 @@ function setup() {
   if (!flow.optimize) {
     const { sources } = signalFlowGraph(api.circuit());
     const quantizer = sources.find((s) => s.quantizer);
-    const input = sources.find((s) => !s.quantizer && !s.dither);
+    const input = sources.find(isSignalInput);
     flow.optimize = normalizeOptimizeSetup({
       specs: quantizer ? [{ action: 'minimize', measure: 'average', input: quantizer.id, band: 'signal' }] : [],
       swing: { on: !!quantizer, amplitude: -6, input: input?.id || '' },
@@ -213,7 +213,7 @@ function swingBlock(circuit, current, sources) {
   const toggle = el('input', { type: 'checkbox', 'aria-label': 'Run the swing test' });
   toggle.checked = swing.on;
   toggle.addEventListener('change', () => { swing.on = toggle.checked; changed(); renderOptimize(); });
-  const real = sources.filter((s) => !s.quantizer && !s.dither);
+  const real = sources.filter(isSignalInput);
   const source = el('select', { 'aria-label': 'Source the sine drives', onchange: (ev) => { swing.input = ev.target.value; changed(); renderOptimize(); } }, real.map((s) => el('option', { value: s.id, text: plainName(s.name) })));
   if (real.some((s) => s.id === swing.input)) source.value = swing.input;
   else if (real.length) { swing.input = real[0].id; }

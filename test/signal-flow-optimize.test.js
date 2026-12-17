@@ -685,6 +685,31 @@ test('two tone sources 90 degrees apart demodulate the input into I and Q', () =
   assert.ok(Math.abs(mean('name:Q') - Math.sin(Math.PI / 6) / 2) < 1e-9);
 });
 
+test('a constant part is a gain on a multiply junction and an offset on a sum', async () => {
+  const { analyzeSignalFlow, diagramSymbols, isSignalInput, signalFlowGraph } = await import('../src/core/analysis/signal-flow.js');
+  const circuit = diagram(['add input U --at -400 0', 'add constant CONST1 --at 0 -400 --value c_r', 'add signal_multiply MUL1 --at 0 0',
+    'add constant CONST2 --at 400 -400 --value -1/4', 'add signal_sum SUM1 --at 400 0', 'add output V --at 800 0',
+    'connect U.p MUL1.w', 'connect CONST1.out MUL1.n', 'connect MUL1.e SUM1.w', 'connect CONST2.out SUM1.n', 'connect SUM1.e V.p']);
+  // Drawn beside it as math; its coefficient gets a slider.
+  assert.equal([...circuit.labels.values()].find((l) => l.owner === 'CONST1').text, '$c_{r}$');
+  assert.deepEqual(diagramSymbols(circuit), ['c_r']);
+  // Only U is a source to set: the constants hold their own values.
+  assert.deepEqual(signalFlowGraph(circuit).sources.filter(isSignalInput).map((s) => s.id), ['U']);
+  // The transfer function: the product is a gain, the offset drops out, whatever the settings say.
+  const report = analyzeSignalFlow(circuit, { output: 'V', sources: { U: 'input', CONST1: 'zero' } });
+  assert.equal(report.ok, true, report.error);
+  assert.deepEqual(report.entries.map((entry) => entry.equation), ['\\frac{V}{U} = c_{r}']);
+  // The simulation: c_r sin + offset.
+  const sim = prepareSimulation(circuit, { values: { c_r: 2 }, sources: {}, input: 'U', output: 'name:V', samples: 512, warmup: 0 });
+  assert.ok(sim.ok, sim.error);
+  sim.run(0, { record: true }).samples.forEach((y, n) => assert.ok(Math.abs(y - (2 * Math.sin(2 * Math.PI * sim.frequency * n) - 0.25)) < 1e-9, `${n}: ${y}`));
+  // The sine never drives a constant part.
+  assert.equal(prepareSimulation(circuit, { values: { c_r: 2 }, sources: {}, input: 'CONST1', output: 'name:V', samples: 512 }).ok, false);
+  // Its value is one number or coefficient, as a gain's.
+  assert.throws(() => runCommand(circuit, 'value CONST1 "a b c"'));
+  assert.equal(circuit.getComponent('CONST1').value, 'c_r');
+});
+
 test('a multiply junction of two sampled signals simulates their product', () => {
   const lines = ['add input U --at -400 0', 'add tone TONE1 --at -400 -400 --value "0.25 0.05"', 'add signal_multiply MUL1 --at 0 0', 'add output V --at 400 0',
     'connect U.p MUL1.w', 'connect TONE1.out MUL1.n', 'connect MUL1.e V.p'];

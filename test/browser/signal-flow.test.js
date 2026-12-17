@@ -7,11 +7,11 @@
 import { describe, before, after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { start, sleep, browserSkip } from './harness.js';
-import { amplifier, chain, decimatedModulator, ditheredModulator, modulator } from './fixtures.js';
+import { amplifier, chain, decimatedModulator, ditheredModulator, modulator, scaledByConstant } from './fixtures.js';
 
 describe('signal-flow analysis and plots', { skip: browserSkip() }, () => {
   let h;
-  before(async () => { h = await start({ docs: { modulator: modulator(), decimated: decimatedModulator(), dithered: ditheredModulator(), chain: chain(), amplifier: amplifier() }, width: 1500, height: 950 }); });
+  before(async () => { h = await start({ docs: { modulator: modulator(), decimated: decimatedModulator(), dithered: ditheredModulator(), chain: chain(), amplifier: amplifier(), scaled: scaledByConstant() }, width: 1500, height: 950 }); });
   after(async () => { const errors = h.exceptions(); await h.stop(); assert.deepEqual(errors, []); });
 
   const shown = (selector) => h.evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); return !!el && !el.hidden && !!el.offsetParent; })()`);
@@ -724,5 +724,18 @@ describe('signal-flow analysis and plots', { skip: browserSkip() }, () => {
     assert.ok(await h.evaluate(`[...document.querySelectorAll('.plots-window .signal-flow-graph text')].some((t) => /ₛ\\/8$/.test(t.textContent))`), 'the output\'s Nyquist is marked');
     // The downsampler's factor in its box.
     assert.equal(await h.evaluate(`window.__circuit().labels.find((l) => l.owner === 'D1')?.text`), '$\\downarrow 4$');
+  });
+
+  test('a constant part is no source to set: the input is scaled by its coefficient', async () => {
+    await openAnalysis('scaled');
+    await h.evaluate(`${h.module('editor-state.js')}.then((m) => { m.editor.circuit.analysisValues.flow = { output: 'name:V', sources: {}, swingInput: '', swingFrequency: '' }; })`);
+    await openAnalysis('scaled');
+    await h.until(`document.querySelectorAll('.signal-flow-sources .signal-flow-source').length > 0`);
+    assert.deepEqual(await h.evaluate(`[...document.querySelectorAll('.signal-flow-sources .signal-flow-source-name')].map((n) => n.textContent)`), ['U']);
+    await derive();
+    await h.until(`document.querySelectorAll('.signal-flow-results .signal-flow-entry').length === 1`);
+    assert.doesNotMatch(await h.evaluate(`document.querySelector('.signal-flow-results').textContent`), /refused|cannot/i);
+    // Drawn beside the part, as math.
+    assert.equal(await h.evaluate(`window.__circuit().labels.find((l) => l.owner === 'CONST1')?.text`), '$c_{r}$');
   });
 });

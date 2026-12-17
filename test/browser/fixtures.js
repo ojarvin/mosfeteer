@@ -60,6 +60,15 @@ export function chain() {
 }
 
 /** A common-source stage: a circuit, not a signal-flow diagram. */
+/** An input scaled by a constant part c_r and offset by another. */
+export function scaledByConstant() {
+  return build([
+    'add input U --at -400 0', 'add constant CONST1 --at 0 -400 --value c_r', 'add signal_multiply MUL1 --at 0 0',
+    'add constant CONST2 --at 400 -400 --value 1/4', 'add signal_sum SUM1 --at 400 0', 'add output V --at 800 0',
+    'connect U.p MUL1.w', 'connect CONST1.out MUL1.n', 'connect MUL1.e SUM1.w', 'connect CONST2.out SUM1.n', 'connect SUM1.e V.p',
+  ]);
+}
+
 export function amplifier() {
   return build([
     'add nmos M1 --at 0 0', 'add resistor RD --at 0 -320 --rot 90', 'add supply VDD --at 0 -560', 'add ground GND --at 0 240',

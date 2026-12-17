@@ -21,7 +21,7 @@
  * then, a held one but the coefficients it differed from the last in.
  */
 
-import { TRACE_COLORS, bandEdges, diagramSymbols, hasSignalFlow, signalFlowGraph } from '../core/analysis/signal-flow.js';
+import { TRACE_COLORS, bandEdges, diagramSymbols, hasSignalFlow, isSignalInput, signalFlowGraph } from '../core/analysis/signal-flow.js';
 import { simulatedMeasures, simulationSignals, sweepLabels, sweepValues } from '../core/analysis/spectrum-run.js';
 import { swingTestFrequency } from '../core/analysis/optimize.js';
 import { normalizePlot } from '../core/model.js';
@@ -57,7 +57,7 @@ function typedNumber(text) {
 const sweepable = () => diagramSymbols(editor.circuit).filter((name) => !Object.hasOwn(api?.links() || {}, name));
 
 /** The sources a sine can drive: the diagram's, but quantizers and dither. */
-const realSources = () => signalFlowGraph(editor.circuit).sources.filter((s) => !s.quantizer && !s.dither);
+const realSources = () => signalFlowGraph(editor.circuit).sources.filter(isSignalInput);
 
 /** The measures each run gives, before the nets' peaks. */
 const MEASURES = [['sndr', 'SNDR in band', 'dB'], ['noise', 'Noise in band', 'dBFS'], ['tone', 'Output tone', 'dBFS']];

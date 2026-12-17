@@ -17533,8 +17533,19 @@ let numberTex, numberText; __bind(() => { ({ numberTex, numberText } = __require
 
 const JUNCTIONS = new Set(['signal_sum', 'signal_multiply', 'gain']);
 const JUNCTION_INPUTS = ['n', 's', 'w'];
-// Parts that drive a signal from outside the diagram: an input port, a dither or tone source.
-const SOURCE_TYPES = new Set(['input', 'dither', 'tone']);
+// Parts that drive a signal from outside the diagram: an input port, a dither or tone source, a constant.
+const SOURCE_TYPES = new Set(['input', 'dither', 'tone', 'constant']);
+
+/** A source the user sets to input, zero, or a constant: an input port or
+ *  an undriven wire. A quantizer's error, a dither or tone source, and a
+ *  constant part are not. */
+const isSignalInput = (source) => !source.quantizer && !source.dither && source.constant === undefined;
+
+/** The mode the analyses read for a source: a constant part's own value,
+ *  else the setting given for it (`'input'`, `'zero'`, `{ constant }`). */
+const sourceSetting = (source, settings) => (source.constant !== undefined
+  ? { constant: source.constant }
+  : settings.get(canonicalNetName(source.id)) ?? settings.get(canonicalNetName(source.name)) ?? settings.get(source.key));
 // Parts that can sit on a signal wire without taking part in it.
 // A chopper is a short: the wires through it are one signal (signalFlowGraph).
 const PASSIVE_TYPES = new Set(['solder', 'output', 'port', 'inputoutput', 'chopper']);
@@ -17621,6 +17632,7 @@ function signalFlowGraph(circuit) {
     // A dither or tone source's unnamed wire goes by the source, as math:
     // DTH1 -> DTH_{1}. Both are `dither`: the simulations draw their values.
     if (ditherPart) sources.push({ id: port.comp, key: signal.key, name: signal.display === signal.netIds[0] ? port.comp.replace(/^([A-Za-z]+)_?(\d+)$/, '$1_{$2}') : signal.display, dither: true, ...(sourceType === 'tone' ? { tone: true } : {}) });
+    else if (sourceType === 'constant') sources.push({ id: port.comp, key: signal.key, name: signal.display, constant: circuit.components.get(port.comp).value });
     else if (port) sources.push({ id: port.comp, key: signal.key, name: signal.display });
     else if (!signal.drivers.length && signal.readers.length) sources.push({ id: signal.display, key: signal.key, name: signal.display });
     delete signal.drivers;
@@ -17784,7 +17796,7 @@ function analyzeSignalFlow(circuit, options = {}, graph = signalFlowGraph(circui
   // Settings name a source by its port, its wire's name, or its signal key.
   const settings = new Map(Object.entries(options.sources || {}).map(([name, value]) => [canonicalNetName(name), value]));
   const modeOf = (source) => {
-    const value = settings.get(canonicalNetName(source.id)) ?? settings.get(canonicalNetName(source.name)) ?? settings.get(source.key);
+    const value = sourceSetting(source, settings);
     if (value === 'input') return { kind: 'input' };
     if (value && typeof value === 'object' && 'constant' in value) return { kind: 'constant', value: String(value.constant) };
     return { kind: 'zero' };
@@ -19386,7 +19398,7 @@ function diagramSymbols(circuit) {
     try {
       if (Object.hasOwn(TRANSFER_FUNCTION_TYPES, component.type)) {
         for (const name of resultSymbols(blockTransferFunction(component), TRANSFER_FUNCTION_TYPES[component.type])) out.add(name);
-      } else if (component.type === 'gain' || component.type === 'sampler') {
+      } else if (component.type === 'gain' || component.type === 'sampler' || component.type === 'constant') {
         expressionSymbols(coefficientValue(parseGain(component.value || 'T')), 's', out);
       } else if (component.type === 'dither' || component.type === 'tone') {
         for (const name of sourceNames(component)) expressionSymbols(coefficientValue(name), 's', out);
@@ -19569,6 +19581,8 @@ function responseAt(value, variable, f) {
 }
 
 
+__exports.isSignalInput = isSignalInput;
+__exports.sourceSetting = sourceSetting;
 __exports.TRACE_COLORS = TRACE_COLORS;
 __exports.MUTED_TRACE_COLOR = MUTED_TRACE_COLOR;
 };
@@ -19578,7 +19592,7 @@ __exports.quantize = quantize;
 __exports.realize = realize;
 __exports.prepareSimulation = prepareSimulation;
 __exports.sweepAmplitudes = sweepAmplitudes;
-let blockTransferFunction, coefficientValue, delayTermsOf, denseCoefficients, hasDelays, mixedPeriods, signalDomains, signalFlowGraph, signalRates, withCoefficients; __bind(() => { ({ blockTransferFunction, coefficientValue, delayTermsOf, denseCoefficients, hasDelays, mixedPeriods, signalDomains, signalFlowGraph, signalRates, withCoefficients } = __require("src/core/analysis/signal-flow.js")); });
+let blockTransferFunction, coefficientValue, delayTermsOf, denseCoefficients, hasDelays, mixedPeriods, signalDomains, signalFlowGraph, signalRates, sourceSetting, withCoefficients; __bind(() => { ({ blockTransferFunction, coefficientValue, delayTermsOf, denseCoefficients, hasDelays, mixedPeriods, signalDomains, signalFlowGraph, signalRates, sourceSetting, withCoefficients } = __require("src/core/analysis/signal-flow.js")); });
 let expm; __bind(() => { ({ expm } = __require("src/core/analysis/sampling.js")); });
 let aliasedFrequency; __bind(() => { ({ aliasedFrequency } = __require("src/core/analysis/spectrum.js")); });
 let evaluateExpression; __bind(() => { ({ evaluateExpression } = __require("src/core/analysis/bode.js")); });
@@ -19744,9 +19758,10 @@ function prepareSimulation(circuit, options = {}) {
 
   // Source settings, as the analysis reads them.
   const settings = new Map(Object.entries(options.sources || {}).map(([name, value]) => [canonicalNetName(name), value]));
-  const modeOf = (source) => settings.get(canonicalNetName(source.id)) ?? settings.get(canonicalNetName(source.name)) ?? settings.get(source.key);
+  const modeOf = (source) => sourceSetting(source, settings);
   const realSources = sources.filter((source) => !source.quantizer && !source.dither);
-  const driven = realSources.find((source) => source.id === options.input) || null;
+  // A constant part holds its value: the sine drives a source of another kind.
+  const driven = realSources.find((source) => source.id === options.input && source.constant === undefined) || null;
   if (!driven) return failure('no-input', 'pick the source the sine drives');
   const sourceValue = new Map();
   for (const source of realSources) {
@@ -29098,7 +29113,7 @@ const SYMBOL_CATEGORY_RULES = [
   // Block-diagram drawing parts; the signal-flow analysis reads only the
   // next group's.
   ['Block diagram', /^(block|filter_(lpf|hpf|bpf|notch)|oscillator)$/],
-  ['Signal flow', /^(signal_(sum|multiply)|tf_(s|z|dac|dac_rz|delay|zdelay)|gain|sampler|downsample|upsample|quantizer|dither|tone)$/],
+  ['Signal flow', /^(signal_(sum|multiply)|tf_(s|z|dac|dac_rz|delay|zdelay)|gain|sampler|downsample|upsample|quantizer|dither|tone|constant)$/],
 ];
 
 /** Block-diagram and signal-flow parts: the router keeps two cells of room
@@ -29650,7 +29665,7 @@ let switch_open, switch_closed; __bind(() => { ({ switch_open, switch_closed } =
 let block; __bind(() => { ({ block } = __require("src/core/components/block.js")); });
 let chopper; __bind(() => { ({ chopper } = __require("src/core/components/chopper.js")); });
 let mux; __bind(() => { ({ mux } = __require("src/core/components/mux.js")); });
-let signal_sum, signal_multiply, oscillator, filter_lpf, filter_hpf, filter_bpf, filter_notch, tf_s, tf_z, tf_dac, tf_dac_rz, tf_delay, tf_zdelay, gain, sampler, quantizer, dither, tone, downsample, upsample; __bind(() => { ({ signal_sum, signal_multiply, oscillator, filter_lpf, filter_hpf, filter_bpf, filter_notch, tf_s, tf_z, tf_dac, tf_dac_rz, tf_delay, tf_zdelay, gain, sampler, quantizer, dither, tone, downsample, upsample } = __require("src/core/components/signal-flow.js")); });
+let signal_sum, signal_multiply, oscillator, filter_lpf, filter_hpf, filter_bpf, filter_notch, tf_s, tf_z, tf_dac, tf_dac_rz, tf_delay, tf_zdelay, gain, sampler, quantizer, dither, tone, constant, downsample, upsample; __bind(() => { ({ signal_sum, signal_multiply, oscillator, filter_lpf, filter_hpf, filter_bpf, filter_notch, tf_s, tf_z, tf_dac, tf_dac_rz, tf_delay, tf_zdelay, gain, sampler, quantizer, dither, tone, constant, downsample, upsample } = __require("src/core/components/signal-flow.js")); });
 
 
 
@@ -29785,6 +29800,7 @@ const symbolTypes = {
   quantizer,
   dither,
   tone,
+  constant,
 };
 
 /** Ordered list of type names (for palettes / docs). */
@@ -30805,6 +30821,26 @@ const tone = defineSymbol({
 });
 
 /**
+ * A constant: a signal that holds its value, a number or a coefficient
+ * (`0.5`, `c_r`, `-v_{ref}`), drawn beside it. On a sum it adds an offset;
+ * on a multiply junction it is a gain, in the transfer functions too. The
+ * analyses take it as a source that is always set to its value.
+ */
+const constant = defineSymbol({
+  ...SIGNAL_SOURCE,
+  type: 'constant',
+  description: 'Constant',
+  refPrefix: 'CONST',
+  graphics: [
+    { kind: 'circle', cx: 0, cy: 0, r: 40, style: 'emph' },
+    // The DC mark: a solid line over a dashed one.
+    { kind: 'path', d: 'M -22 -8 L 22 -8', style: 'symbol', fill: 'none' },
+    { kind: 'path', d: 'M -22 8 L -12 8 M -5 8 L 5 8 M 12 8 L 22 8', style: 'symbol', fill: 'none' },
+  ],
+  defaultValue: '1',
+});
+
+/**
  * A quantizer: rounds a sampled signal to N levels, Schreier's convention
  * (the delta-sigma toolbox): the odd integers +-1, +-3, ... +-(N-1) for even
  * N, the even ones 0, +-2, ... for odd N, saturating beyond; full scale is
@@ -30843,6 +30879,7 @@ __exports.downsample = downsample;
 __exports.upsample = upsample;
 __exports.dither = dither;
 __exports.tone = tone;
+__exports.constant = constant;
 __exports.quantizer = quantizer;
 };
 
@@ -38764,7 +38801,7 @@ class Circuit {
     // Inside a triangle, each coefficient is set a size smaller, so a signed
     // name (-g_1) clears the edges as a plain one (b_1) does.
     // A sampler's period and a quantizer's levels always go beside it.
-    const sampler = component.type === 'sampler' || quantizer || dither || tone;
+    const sampler = component.type === 'sampler' || quantizer || dither || tone || component.type === 'constant';
     // A rate changer's factor is drawn inside its box, at the label's size.
     const rate = isRateChanger(component);
     const inside = rate || (gain && !sampler && gainFitsInside(component.value));
@@ -54137,7 +54174,7 @@ function valueReads(type, value) {
     else if (type === 'dither') parseDither(value);
     else if (type === 'tone') parseTone(value);
     else if (type === 'downsample' || type === 'upsample') parseRate(value);
-    else if (type === 'gain' || type === 'sampler') parseGain(value);
+    else if (type === 'gain' || type === 'sampler' || type === 'constant') parseGain(value);
     else if (TRANSFER_FUNCTION_TYPES[type]) readTransferFunction(value, TRANSFER_FUNCTION_TYPES[type]);
     return true;
   } catch {
@@ -57569,7 +57606,7 @@ function isTransferFunction(component) {
 /** A part whose value is one coefficient, drawn as math: a gain's k, a
  *  sampler's period T, a rate changer's factor. */
 function isCoefficientBlock(component) {
-  return component?.type === 'gain' || component?.type === 'sampler' || component?.type === 'quantizer' || component?.type === 'dither' || component?.type === 'tone' || isRateChanger(component);
+  return component?.type === 'gain' || component?.type === 'sampler' || component?.type === 'quantizer' || component?.type === 'dither' || component?.type === 'tone' || component?.type === 'constant' || isRateChanger(component);
 }
 
 /** The rate changers: a downsampler keeps each M-th sample (`downsample`,
@@ -84689,11 +84726,12 @@ const GUIDES = Object.freeze([
       'Connect the blocks with wires. Put an input port on each input and an output port on the output.',
       'To type the transfer function or the gain of a block, double-click the block. An example is ``1/s``.',
       'To make an input of a sum junction negative, right-click the junction and choose **Input polarity**.',
+      'For a fixed value, insert a **Constant**. On a multiply junction it is a gain. On a sum junction it adds an offset.',
       'Press `Shift+S`. Choose **Signal flow** at the top of the window.',
       'Select the **Output**. Set each source to **Input**, **Zero**, or **Constant**. Then click **Derive**.',
       'Click **Plots** to see the responses.',
     ],
-    keywords: 'block diagram signal flow loop delta sigma modulator ntf stf transfer function sampler quantizer gain sum integrator downsampler upsampler decimation interpolation multirate',
+    keywords: 'block diagram signal flow loop delta sigma modulator ntf stf transfer function sampler quantizer gain sum constant offset integrator downsampler upsampler decimation interpolation multirate',
     tutorial: 'sdm',
     doc: 'signal-flow-analysis.md',
   },
@@ -88380,6 +88418,8 @@ function inlineEditSchematicBlock(component) {
     ? 'The sampling period: a number or a symbol (T, T_s, 1). Enter applies, Esc cancels.'
     : component.type === 'gain'
     ? 'One coefficient: a number or a symbol (k, 0.5, a_1, 2*g_m). Enter applies, Esc cancels.'
+    : component.type === 'constant'
+    ? 'The value: a number or a symbol (0.5, c_r, -v_{ref}). Enter applies, Esc cancels.'
     : TRANSFER_FUNCTION_TYPES[component.type] === 'z'
     ? "tf([num], [den]) or a gain, in ascending powers of z^-1 ('Variable', 'z' for descending powers of z). Enter applies, Esc cancels."
     : 'tf([num], [den]) or a gain, coefficients highest power of s first. Enter applies, Esc cancels.';
@@ -100782,7 +100822,7 @@ __modules["src/web/optimize-ui.js"] = function (__require, __exports) {
 __exports.optimizeSection = optimizeSection;
 __exports.renderOptimize = renderOptimize;
 __exports.resetOptimize = resetOptimize;
-let MUTED_TRACE_COLOR, TRACE_COLORS, analyzeSignalFlow, diagramSymbols, responsePlot, signalFlowGraph, withCoefficients; __bind(() => { ({ MUTED_TRACE_COLOR, TRACE_COLORS, analyzeSignalFlow, diagramSymbols, responsePlot, signalFlowGraph, withCoefficients } = __require("src/core/analysis/signal-flow.js")); });
+let MUTED_TRACE_COLOR, TRACE_COLORS, analyzeSignalFlow, diagramSymbols, isSignalInput, responsePlot, signalFlowGraph, withCoefficients; __bind(() => { ({ MUTED_TRACE_COLOR, TRACE_COLORS, analyzeSignalFlow, diagramSymbols, isSignalInput, responsePlot, signalFlowGraph, withCoefficients } = __require("src/core/analysis/signal-flow.js")); });
 let openRunWindow; __bind(() => { ({ openRunWindow } = __require("src/web/optimize-window.js")); });
 let arriving; __bind(() => { ({ arriving } = __require("src/web/motion.js")); });
 let createOptimizer, isFeasible, optimizationParameters, parseConstraints, prepareObjective, scoreRequest, swingTestFrequency; __bind(() => { ({ createOptimizer, isFeasible, optimizationParameters, parseConstraints, prepareObjective, scoreRequest, swingTestFrequency } = __require("src/core/analysis/optimize.js")); });
@@ -100845,7 +100885,7 @@ function setup() {
   if (!flow.optimize) {
     const { sources } = signalFlowGraph(api.circuit());
     const quantizer = sources.find((s) => s.quantizer);
-    const input = sources.find((s) => !s.quantizer && !s.dither);
+    const input = sources.find(isSignalInput);
     flow.optimize = normalizeOptimizeSetup({
       specs: quantizer ? [{ action: 'minimize', measure: 'average', input: quantizer.id, band: 'signal' }] : [],
       swing: { on: !!quantizer, amplitude: -6, input: input?.id || '' },
@@ -101010,7 +101050,7 @@ function swingBlock(circuit, current, sources) {
   const toggle = el('input', { type: 'checkbox', 'aria-label': 'Run the swing test' });
   toggle.checked = swing.on;
   toggle.addEventListener('change', () => { swing.on = toggle.checked; changed(); renderOptimize(); });
-  const real = sources.filter((s) => !s.quantizer && !s.dither);
+  const real = sources.filter(isSignalInput);
   const source = el('select', { 'aria-label': 'Source the sine drives', onchange: (ev) => { swing.input = ev.target.value; changed(); renderOptimize(); } }, real.map((s) => el('option', { value: s.id, text: plainName(s.name) })));
   if (real.some((s) => s.id === swing.input)) source.value = swing.input;
   else if (real.length) { swing.input = real[0].id; }
@@ -106525,7 +106565,7 @@ __exports.updatePlot = updatePlot;
 __exports.installSignalFlowUi = installSignalFlowUi;
 let dbfs, powerDb; __bind(() => { ({ dbfs, powerDb } = __require("src/core/analysis/frequency.js")); });
 let poleGrows; __bind(() => { ({ poleGrows } = __require("src/core/analysis/tolerance.js")); });
-let MUTED_TRACE_COLOR, TRACE_COLORS, ditherSymbols, outputChoices, analyzeSignalFlow, bandEdges, bandSqnr, complexText, diagramSymbols, hasSignalFlow, loopBreakSignals, loopGain, loopMargins, responseCurve, transferTex, numericRootsOf, responsePlot, resultSymbols, sampledEquation, signalFlowGraph, withCoefficients; __bind(() => { ({ MUTED_TRACE_COLOR, TRACE_COLORS, ditherSymbols, outputChoices, analyzeSignalFlow, bandEdges, bandSqnr, complexText, diagramSymbols, hasSignalFlow, loopBreakSignals, loopGain, loopMargins, responseCurve, transferTex, numericRootsOf, responsePlot, resultSymbols, sampledEquation, signalFlowGraph, withCoefficients } = __require("src/core/analysis/signal-flow.js")); });
+let MUTED_TRACE_COLOR, TRACE_COLORS, ditherSymbols, outputChoices, analyzeSignalFlow, bandEdges, bandSqnr, complexText, diagramSymbols, hasSignalFlow, isSignalInput, loopBreakSignals, loopGain, loopMargins, responseCurve, transferTex, numericRootsOf, responsePlot, resultSymbols, sampledEquation, signalFlowGraph, withCoefficients; __bind(() => { ({ MUTED_TRACE_COLOR, TRACE_COLORS, ditherSymbols, outputChoices, analyzeSignalFlow, bandEdges, bandSqnr, complexText, diagramSymbols, hasSignalFlow, isSignalInput, loopBreakSignals, loopGain, loopMargins, responseCurve, transferTex, numericRootsOf, responsePlot, resultSymbols, sampledEquation, signalFlowGraph, withCoefficients } = __require("src/core/analysis/signal-flow.js")); });
 let symbolText; __bind(() => { ({ symbolText } = __require("src/core/analysis/present.js")); });
 let linkMakesCycle, parseCoefficientLink, parseCoefficientNumber, parseCoefficientVectors, resolveCoefficients; __bind(() => { ({ linkMakesCycle, parseCoefficientLink, parseCoefficientNumber, parseCoefficientVectors, resolveCoefficients } = __require("src/core/analysis/coefficient-links.js")); });
 let PER_DECADE, indexE24; __bind(() => { ({ PER_DECADE, indexE24 } = __require("src/web/e-series.js")); });
@@ -106844,6 +106884,8 @@ function fillForm() {
   // Each source starts as an input: each gets its own transfer function
   // (superposition holds the others at zero for it).
   for (const source of sources) {
+    // A constant part holds its own value: there is nothing to set.
+    if (source.constant !== undefined) continue;
     // A dither or tone source is an aggressor, not the signal: zero unless set to input.
     const value = flow().sources[source.id] ?? (source.dither ? 'zero' : 'input');
     flow().sources[source.id] = value;
@@ -107155,7 +107197,7 @@ function swingSection() {
 function fillSwingSources(sources) {
   const select = plots.querySelector('.signal-flow-swing-source');
   if (!select) return;
-  const real = sources.filter((s) => !s.quantizer && !s.dither);
+  const real = sources.filter(isSignalInput);
   select.replaceChildren(...real.map((s) => el('option', { value: s.id, text: s.name })));
   if (real.some((s) => s.id === flow().swingInput)) select.value = flow().swingInput;
   // The document's frequency; blank, the band's own (shown as the placeholder).
@@ -107736,7 +107778,7 @@ function spectrumRequest() {
   const numbers = resolved();
   const values = Object.fromEntries(diagramSymbols(editor.circuit).map((name) => [name, numbers[name] ?? 1]));
   const { sources } = signalFlowGraph(editor.circuit);
-  const input = plots.querySelector('.signal-flow-swing-source')?.value || flow().swingInput || sources.find((s) => !s.quantizer && !s.dither)?.id;
+  const input = plots.querySelector('.signal-flow-swing-source')?.value || flow().swingInput || sources.find(isSignalInput)?.id;
   // A whole number of cycles in each averaged segment, so the tone sits in its bins.
   const segment = spectrumSegment();
   const typed = spectrumFrequency(settings.frequency);
@@ -110899,7 +110941,7 @@ __exports.sweepPlotProblem = sweepPlotProblem;
 __exports.sweepPlotUpdate = sweepPlotUpdate;
 __exports.sweepPlotEditor = sweepPlotEditor;
 __exports.installSweepPlot = installSweepPlot;
-let TRACE_COLORS, bandEdges, diagramSymbols, hasSignalFlow, signalFlowGraph; __bind(() => { ({ TRACE_COLORS, bandEdges, diagramSymbols, hasSignalFlow, signalFlowGraph } = __require("src/core/analysis/signal-flow.js")); });
+let TRACE_COLORS, bandEdges, diagramSymbols, hasSignalFlow, isSignalInput, signalFlowGraph; __bind(() => { ({ TRACE_COLORS, bandEdges, diagramSymbols, hasSignalFlow, isSignalInput, signalFlowGraph } = __require("src/core/analysis/signal-flow.js")); });
 let simulatedMeasures, simulationSignals, sweepLabels, sweepValues; __bind(() => { ({ simulatedMeasures, simulationSignals, sweepLabels, sweepValues } = __require("src/core/analysis/spectrum-run.js")); });
 let swingTestFrequency; __bind(() => { ({ swingTestFrequency } = __require("src/core/analysis/optimize.js")); });
 let normalizePlot; __bind(() => { ({ normalizePlot } = __require("src/core/model.js")); });
@@ -110976,7 +111018,7 @@ function typedNumber(text) {
 const sweepable = () => diagramSymbols(editor.circuit).filter((name) => !Object.hasOwn(api?.links() || {}, name));
 
 /** The sources a sine can drive: the diagram's, but quantizers and dither. */
-const realSources = () => signalFlowGraph(editor.circuit).sources.filter((s) => !s.quantizer && !s.dither);
+const realSources = () => signalFlowGraph(editor.circuit).sources.filter(isSignalInput);
 
 /** The measures each run gives, before the nets' peaks. */
 const MEASURES = [['sndr', 'SNDR in band', 'dB'], ['noise', 'Noise in band', 'dBFS'], ['tone', 'Output tone', 'dBFS']];
@@ -112682,7 +112724,7 @@ __exports.timePlotUpdate = timePlotUpdate;
 __exports.timeChanged = timeChanged;
 __exports.installTimePlot = installTimePlot;
 let prepareSimulation; __bind(() => { ({ prepareSimulation } = __require("src/core/analysis/simulate.js")); });
-let TRACE_COLORS, diagramSymbols, hasSignalFlow, signalFlowGraph; __bind(() => { ({ TRACE_COLORS, diagramSymbols, hasSignalFlow, signalFlowGraph } = __require("src/core/analysis/signal-flow.js")); });
+let TRACE_COLORS, diagramSymbols, hasSignalFlow, isSignalInput, signalFlowGraph; __bind(() => { ({ TRACE_COLORS, diagramSymbols, hasSignalFlow, isSignalInput, signalFlowGraph } = __require("src/core/analysis/signal-flow.js")); });
 let swingTestFrequency, typedFraction; __bind(() => { ({ swingTestFrequency, typedFraction } = __require("src/core/analysis/optimize.js")); });
 let plotsBusy; __bind(() => { ({ plotsBusy } = __require("src/web/plots-window.js")); });
 let thinSeries; __bind(() => { ({ thinSeries } = __require("src/core/plot-scale.js")); });
@@ -112768,7 +112810,7 @@ function timeSection() {
 function fill(sim) {
   const settings = state();
   const { sources } = signalFlowGraph(editor.circuit);
-  const real = sources.filter((s) => !s.quantizer && !s.dither);
+  const real = sources.filter(isSignalInput);
   parts.input.replaceChildren(...real.map((s) => el('option', { value: s.id, text: s.name })));
   const chosen = real.find((s) => s.id === settings.input) || real.find((s) => s.id === api?.flow().swingInput) || real[0];
   if (chosen) parts.input.value = chosen.id;
@@ -112817,7 +112859,7 @@ function simulateTime(keys = null) {
   const numbers = api.resolved();
   const values = Object.fromEntries(diagramSymbols(editor.circuit).map((name) => [name, numbers[name] ?? 1]));
   const { sources } = signalFlowGraph(editor.circuit);
-  const real = sources.filter((s) => !s.quantizer && !s.dither);
+  const real = sources.filter(isSignalInput);
   const input = (real.find((s) => s.id === settings.input) || real.find((s) => s.id === api.flow().swingInput) || real[0])?.id || '';
   const frequency = settings.frequency ? typedFraction(settings.frequency) : swingTestFrequency({ frequency: '' }, editor.circuit.analysisValues.band);
   const samples = settings.samples || 1024;
@@ -114202,7 +114244,7 @@ const PLACEMENT_LABELS = {
   signal_sum: 'Sum junction', signal_multiply: 'Multiply junction',
   comparator: 'Comparator', comparator_clocked: 'Clocked comparator',
   filter_lpf: 'Low-pass filter', filter_hpf: 'High-pass filter', filter_bpf: 'Band-pass filter', filter_notch: 'Notch filter', oscillator: 'Oscillator',
-  tf_s: 'Transfer function H(s)', tf_z: 'Transfer function H(z)', tf_dac: 'DAC, z to s (NRZ pulse: zero-order hold)', tf_dac_rz: 'DAC, z to s (RZ pulse: half-period hold)', tf_delay: 'Delay e^-sT', tf_zdelay: 'Delay z^-1', gain: 'Gain', sampler: 'Sampler, s to z (ideal: no hold)', downsample: 'Downsampler (↓M)', upsample: 'Upsampler (↑L)', quantizer: 'Quantizer (N levels)', dither: 'Dither', tone: 'Tone',
+  tf_s: 'Transfer function H(s)', tf_z: 'Transfer function H(z)', tf_dac: 'DAC, z to s (NRZ pulse: zero-order hold)', tf_dac_rz: 'DAC, z to s (RZ pulse: half-period hold)', tf_delay: 'Delay e^-sT', tf_zdelay: 'Delay z^-1', gain: 'Gain', sampler: 'Sampler, s to z (ideal: no hold)', downsample: 'Downsampler (↓M)', upsample: 'Upsampler (↑L)', quantizer: 'Quantizer (N levels)', dither: 'Dither', tone: 'Tone', constant: 'Constant',
 };
 
 const PLACEMENT_ALIASES = {
@@ -114269,6 +114311,7 @@ const PLACEMENT_ALIASES = {
   gain: ['gain', 'amplifier', 'coefficient', 'scale', 'triangle', 'signal flow'],
   dither: ['dither', 'noise', 'random', 'source', 'tpdf', 'rpdf', 'sigma delta', 'signal flow'],
   tone: ['tone', 'sine', 'ripple', 'spur', 'aggressor', 'source', 'sigma delta', 'signal flow'],
+  constant: ['constant', 'const', 'dc', 'offset', 'reference', 'source', 'signal flow'],
   quantizer: ['quantizer', 'adc', 'comparator', 'levels', 'single-bit', 'multibit', 'sigma delta', 'signal flow'],
   sampler: ['sampler', 'sample', 'switch', 'ideal sampler', 'adc', 's to z', 'continuous-time', 'sigma delta', 'signal flow'],
   downsample: ['downsample', 'decimate', 'decimator', 'rate change', 'multirate', 'sigma delta', 'signal flow'],
