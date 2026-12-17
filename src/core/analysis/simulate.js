@@ -174,9 +174,10 @@ export function prepareSimulation(circuit, options = {}) {
       const part = circuit.components.get(source.id);
       const dither = part?.type === 'tone' ? { shape: 'sine', ...parseTone(part.value) } : parseDither(part?.value);
       const at = (value) => (typeof value === 'string' ? num(value) : value);
-      const set = { ...dither, amplitude: at(dither.amplitude), ...(dither.shape === 'sine' ? { frequency: at(dither.frequency) } : {}) };
+      const set = { ...dither, amplitude: at(dither.amplitude), ...(dither.shape === 'sine' ? { frequency: at(dither.frequency), phase: at(dither.phase) } : {}) };
       if (!(set.amplitude >= 0 && Number.isFinite(set.amplitude))) throw new Error(`its amplitude ${dither.amplitude} is ${set.amplitude}: it must be 0 or more`);
       if (set.shape === 'sine' && !(set.frequency >= 0 && Number.isFinite(set.frequency))) throw new Error(`its f/fs ${dither.frequency} is ${set.frequency}: it must be 0 or more`);
+      if (set.shape === 'sine' && !Number.isFinite(set.phase)) throw new Error(`its phase ${dither.phase} is ${set.phase}: it must be a number of degrees`);
       sourceValue.set(source.key, { driven: false, constant: 0, dither: set });
     } catch (err) {
       return failure('bad-dither', `${source.id}: ${err.message}`);
@@ -576,11 +577,13 @@ export function prepareSimulation(circuit, options = {}) {
     // The oscillator's pair is (A cos, A sin) of the sine's phase.
     if (sourceValue.get(driven.key) && domain.get(driven.key) === 's') { X[OSC_C] = amplitude * Math.cos(phase); X[OSC_S] = amplitude * Math.sin(phase); }
     X[ONE] = 1;
-    // A continuous tone starts as a sampled one does, sin 0 (at f/fs 0 its amplitude).
+    // A continuous tone starts as a sampled one does, at the sine of its
+    // phase (at f/fs 0 its amplitude). The pair is (A cos, A sin) of the phase.
     for (const tone of tones) {
       const a = tone.amplitude * fullScale;
+      const start = (tone.phase * Math.PI) / 180;
       if (tone.f === 0) X[tone.s] = a;
-      else X[tone.c] = a;
+      else { X[tone.c] = a * Math.cos(start); X[tone.s] = a * Math.sin(start); }
     }
     let xd = new Float64Array(md);
     const p = new Float64Array(pSize);
@@ -611,7 +614,8 @@ export function prepareSimulation(circuit, options = {}) {
         const set = sourceValue.get(key).dither.frequency;
         if (set === 0) return [key, () => a];
         const f = Math.max(1, Math.round(set * coherent)) / coherent;
-        return [key, (n) => a * Math.sin(2 * Math.PI * f * n)];
+        const start = (sourceValue.get(key).dither.phase * Math.PI) / 180;
+        return [key, (n) => a * Math.sin(2 * Math.PI * f * n + start)];
       }
       return [key, shape === 'rect' ? () => a * (2 * draw() - 1)
         : shape === 'tri' ? () => a * (draw() - draw())

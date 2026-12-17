@@ -251,8 +251,9 @@ export const dither = defineSymbol({
 
 /**
  * A tone source: a sine into a sampled signal, one value a sample -- an
- * aggressor such as a reference's ripple. Its value is the amplitude A in
- * full scale and the f/fs (`0.01 0.37`), each a number or a coefficient,
+ * aggressor such as a reference's ripple, or the oscillator of a mixer. Its
+ * value is the amplitude A in full scale, the f/fs, and optionally the phase
+ * in degrees (`0.01 0.37`, `0.5 0.25 90`), each a number or a coefficient,
  * drawn beside it. As a dither source, the transfer functions take it as a
  * source and the simulations draw its values.
  */

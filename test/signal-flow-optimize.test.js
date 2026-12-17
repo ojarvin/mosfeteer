@@ -577,12 +577,12 @@ test('binary and ternary dither: two and three levels', async () => {
 
 test('a tone source: a sine of amplitude A at its f/fs, a whole number of cycles in the window', async () => {
   const { parseTone, toneValueText, parseDither } = await import('../src/core/transfer-function.js');
-  assert.deepEqual(parseTone('0.01 0.37'), { amplitude: 0.01, frequency: 0.37 });
-  assert.deepEqual(parseTone('sine ±1/2 FS at 1/8'), { amplitude: 0.5, frequency: 0.125 });
+  assert.deepEqual(parseTone('0.01 0.37'), { amplitude: 0.01, frequency: 0.37, phase: 0 });
+  assert.deepEqual(parseTone('sine ±1/2 FS at 1/8'), { amplitude: 0.5, frequency: 0.125, phase: 0 });
   assert.equal(toneValueText(parseTone('sin 0.01 0.37')), '0.01 0.37');
-  assert.throws(() => parseTone('0.01'), /amplitude and an f\/fs/);
-  assert.deepEqual(parseTone('0.01 1.3'), { amplitude: 0.01, frequency: 1.3 });
-  assert.throws(() => parseTone('0.01 -0.2'), /amplitude and an f\/fs|0 or more/);
+  assert.throws(() => parseTone('0.01'), /amplitude, an f\/fs/);
+  assert.deepEqual(parseTone('0.01 1.3'), { amplitude: 0.01, frequency: 1.3, phase: 0 });
+  assert.throws(() => parseTone('0.01 -0.2'), /amplitude, an f\/fs|0 or more/);
   assert.throws(() => parseDither('rect 1 0.2'), /shape and an amplitude/);
   assert.throws(() => parseDither('sine 0.01 0.37'), /shape and an amplitude/);
   // Full scale 2 (three levels): 0.5 is +-1.
@@ -625,6 +625,64 @@ test('a tone on a continuous signal is a sine in time: past fs/2 a sampler alias
   const dither = prepareSimulation(diagram(lines(0.6).map((l) => l.replace('add tone TONE1', 'add dither TONE1').replace('"0.5 0.6"', '"rect 0.5"'))), options);
   assert.equal(dither.ok, false);
   assert.match(dither.error, /dither on .* gives one value for each sample/);
+});
+
+test('a tone source takes a phase in degrees as an optional third number', async () => {
+  const { parseTone, toneValueText, sourceNames } = await import('../src/core/transfer-function.js');
+  assert.deepEqual(parseTone('0.5 0.25 90'), { amplitude: 0.5, frequency: 0.25, phase: 90 });
+  assert.deepEqual(parseTone('0.5 0.25 phase -45°'), { amplitude: 0.5, frequency: 0.25, phase: -45 });
+  assert.deepEqual(parseTone('0.5 0.25 -1/2 deg'), { amplitude: 0.5, frequency: 0.25, phase: -0.5 });
+  assert.deepEqual(parseTone('A_r f_r p_r'), { amplitude: 'A_r', frequency: 'f_r', phase: 'p_r' });
+  // A phase of 0 is left out of the stored value.
+  assert.equal(toneValueText(parseTone('0.5 0.25 0')), '0.5 0.25');
+  assert.equal(toneValueText(parseTone('0.5 0.25 -90')), '0.5 0.25 -90');
+  assert.throws(() => parseTone('0.5 0.25 90 1'), /amplitude, an f\/fs, and a phase/);
+  // Only the phase takes a sign.
+  assert.throws(() => parseTone('-0.5 0.25 90'), /amplitude, an f\/fs, and a phase/);
+  assert.deepEqual(sourceNames({ type: 'tone', value: 'A_r 0.25 p_r' }), ['A_r', 'p_r']);
+  const circuit = diagram(['add tone TONE1 --at 0 0 --value "0.5 0.1 90"', 'add gain KD --at 240 0 --value 1', 'add output V --at 640 0', 'add input U --at 240 400', 'add output W --at 640 400',
+    'connect TONE1.out KD.in', 'connect KD.out V.p', 'connect U.p W.p']);
+  assert.equal([...circuit.labels.values()].find((l) => l.owner === 'TONE1').text, '$\\pm 0.5\\text{ FS, }f = 0.1\\text{ }f_s\\text{, }\\varphi = 90\\degree$');
+  // At 90 degrees the sampled sine is a cosine.
+  const sim = prepareSimulation(circuit, { values: {}, sources: {}, input: 'U', output: 'name:V', samples: 1024, warmup: 0 });
+  assert.ok(sim.ok, sim.error);
+  const f = Math.round(0.1 * 1024) / 1024;
+  sim.run(-60, { record: true }).samples.forEach((y, n) => assert.ok(Math.abs(y - 0.5 * Math.cos(2 * Math.PI * f * n)) < 1e-9, `${n}: ${y}`));
+  // A phase coefficient takes its number; one without a number is refused.
+  runCommand(circuit, 'value TONE1 "0.5 0.1 p_r"');
+  const named = prepareSimulation(circuit, { values: { p_r: -90 }, sources: {}, input: 'U', output: 'name:V', samples: 1024, warmup: 0 });
+  named.run(-60, { record: true }).samples.forEach((y, n) => assert.ok(Math.abs(y + 0.5 * Math.cos(2 * Math.PI * f * n)) < 1e-9, `${n}: ${y}`));
+  const refused = prepareSimulation(circuit, { values: {}, sources: {}, input: 'U', output: 'name:V', samples: 1024, warmup: 0 });
+  assert.equal(refused.ok, false);
+  assert.match(refused.error, /TONE1: no value for p_r/);
+});
+
+test('a continuous tone starts at its phase', () => {
+  const lines = ['add input U --at -400 400', 'add tone TONE1 --at -400 0 --value "0.5 0.1 60"', 'add tf_s H1 --at 0 0 --value "1/(1 + s)"', 'add sampler SMP1 --at 400 0', 'add output V --at 800 0', 'add output W --at 800 400',
+    'connect TONE1.out H1.in', 'connect H1.out SMP1.in', 'connect SMP1.out V.p', 'connect U.p W.p'];
+  const sim = prepareSimulation(diagram(lines), { values: { T: 1 }, sources: {}, input: 'U', output: 'name:V', samples: 1024, warmup: 0 });
+  assert.ok(sim.ok, sim.error);
+  const v = sim.run(-60, { record: true }).samples;
+  const w = 2 * Math.PI * Math.round(0.1 * 1024) / 1024;
+  const gain = 1 / Math.hypot(1, w);
+  for (let n = 50; n < 1024; n++) assert.ok(Math.abs(v[n] - 0.5 * gain * Math.sin(w * n - Math.atan(w) + Math.PI / 3)) < 1e-9, `${n}: ${v[n]}`);
+});
+
+test('two tone sources 90 degrees apart demodulate the input into I and Q', () => {
+  // The oscillator is 30 degrees behind the input: I = cos 30 / 2, Q = sin 30 / 2.
+  const lines = ['add input U --at -400 0', 'add tone LOI --at 0 -400 --value "1 1/16 -30"', 'add tone LOQ --at 400 -400 --value "1 1/16 60"',
+    'add signal_multiply MI --at 0 0', 'add signal_multiply MQ --at 400 400', 'add output I --at 800 0', 'add output Q --at 800 400',
+    'connect U.p MI.w', 'connect LOI.out MI.n', 'connect MI.e I.p', 'connect U.p MQ.w', 'connect LOQ.out MQ.n', 'connect MQ.e Q.p'];
+  const circuit = diagram(lines);
+  // The mean over whole cycles is the ideal low-pass filter.
+  const mean = (output) => {
+    const sim = prepareSimulation(circuit, { values: {}, sources: {}, input: 'U', output, samples: 512, warmup: 0, frequency: 1 / 16 });
+    assert.ok(sim.ok, sim.error);
+    const v = sim.run(0, { record: true }).samples;
+    return v.reduce((sum, y) => sum + y, 0) / v.length;
+  };
+  assert.ok(Math.abs(mean('name:I') - Math.cos(Math.PI / 6) / 2) < 1e-9);
+  assert.ok(Math.abs(mean('name:Q') - Math.sin(Math.PI / 6) / 2) < 1e-9);
 });
 
 test('a multiply junction of two sampled signals simulates their product', () => {
@@ -689,7 +747,7 @@ test('a product of continuous signals, or one in a loop with no delay, is refuse
 test('a tone or dither source\'s amplitude and f/fs may be coefficients: sliders, fixed in the search', async () => {
   const { parseDither, parseTone, toneValueText } = await import('../src/core/transfer-function.js');
   const { diagramSymbols } = await import('../src/core/analysis/signal-flow.js');
-  assert.deepEqual(parseTone('A_r f_r'), { amplitude: 'A_r', frequency: 'f_r' });
+  assert.deepEqual(parseTone('A_r f_r'), { amplitude: 'A_r', frequency: 'f_r', phase: 0 });
   assert.deepEqual(parseDither('tri a_d'), { shape: 'tri', amplitude: 'a_d' });
   assert.equal(toneValueText(parseTone('A_r 1/8')), 'A_r 0.125');
   assert.deepEqual(diagramSymbols(diagram(['add dither DTH1 --at 0 0 --value "tri a_d"'])), ['a_d']);

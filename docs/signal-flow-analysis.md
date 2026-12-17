@@ -510,10 +510,16 @@ A **tone source** (`tone`, value `0.01 0.37`: its amplitude A in full
 scale and its f/fs, any from 0; 0 holds A, an offset) is a sine made a
 whole number of cycles in the window (in the spectrum, in each segment, so
 its products stay in their bins): an aggressor such as a reference's
-ripple. On the sampled side it is a value a sample; on a continuous signal
-it is a sine in time, an oscillator of its own as the input's, so past
-f/fs 1/2 a sampler after it aliases it. A and the f/fs may be coefficients (`a_r
-f_r`). A dither or tone source's coefficients get sliders as any
+ripple, or a mixer's oscillator. An optional third number is its phase in
+degrees, any sign (`0.5 0.25 90`, `A sin(2 pi f n + phi)`, a cosine at
+90); it is left out of the stored value at 0 and has no effect at f/fs 0.
+On the sampled side it is a value a sample; on a continuous signal
+it is a sine in time, an oscillator of its own as the input's, starting
+at the same phase, so past f/fs 1/2 a sampler after it aliases it. A, the
+f/fs, and the phase may be coefficients (`a_r f_r p_r`). Two tone sources
+at the same f/fs round to the same whole cycles, so an I/Q demodulator
+drawn with them (the input times a 0 and a 90 degree tone, each product
+low-pass filtered) gives its I and Q exactly at DC. A dither or tone source's coefficients get sliders as any
 coefficient does, and the optimizer holds them fixed unless set free.
 Otherwise a tone source is a dither source: a source in the transfer
 functions, **Zero** at first. A dither source is sampled side only.

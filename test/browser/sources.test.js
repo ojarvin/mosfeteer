@@ -114,4 +114,17 @@ describe('source waveforms', { skip: browserSkip() }, () => {
     await h.key('Escape');
     await h.until(`!document.querySelector('.tf-inline-editor')`);
   });
+
+  test("a tone's phase is typed as a third number and drawn beside it", async () => {
+    await h.key('Escape');
+    const p = await h.evaluate(`${h.module('canvas-view.js')}.then((m) => m.worldToClient(0, 800))`);
+    await h.tap(p.x, p.y);
+    await h.key('t');
+    await h.until(`!!document.querySelector('.tf-inline-editor')`);
+    await h.evaluate(`(() => { const i = document.querySelector('.tf-inline-editor'); i.value = '0.5 1/4 90°'; i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); })()`);
+    await h.until(`!document.querySelector('.tf-inline-editor')`);
+    const tone = await h.evaluate(`${h.module('editor-state.js')}.then((m) => { const c = m.editor.circuit; return { value: c.getComponent('TONE1').value, label: [...c.labels.values()].find((l) => l.owner === 'TONE1').text }; })`);
+    assert.deepEqual(tone, { value: '0.5 0.25 90', label: '$\\pm 0.5\\text{ FS, }f = 0.25\\text{ }f_s\\text{, }\\varphi = 90\\degree$' });
+    await h.key('z', { ctrlKey: true });
+  });
 });

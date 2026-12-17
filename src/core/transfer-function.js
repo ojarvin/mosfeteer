@@ -88,24 +88,29 @@ export function parseDither(text) {
 }
 
 /**
- * A tone source's value: its amplitude A in full scale and its f/fs, `0.01
- * 0.37` (f/fs at most 0.5; 0 holds A, an offset), each a number (`1/8`
- * too) or a coefficient (`a_r f_r`); a leading `sine`, a `±`, `FS`, `at`
- * and `f/fs` are read past. Returns `{ amplitude, frequency }`, each a
- * number or the coefficient's name as written.
+ * A tone source's value: its amplitude A in full scale, its f/fs, and
+ * optionally its phase in degrees, `0.01 0.37` or `0.5 0.25 90` (f/fs 0
+ * holds A, an offset, at any phase). Each is a number (`1/8` too) or a
+ * coefficient (`a_r f_r p_r`); the phase can be negative. A leading `sine`,
+ * a `±`, `FS`, `at`, `f/fs`, `phase`, `deg`, and `°` are read past. Returns
+ * `{ amplitude, frequency, phase }`, each a number or the coefficient's name
+ * as written; the phase is 0 when it is not given.
  */
 export function parseTone(text) {
-  const usage = 'a tone source is an amplitude and an f/fs: 0.01 0.37, a_r f_r';
+  const usage = 'a tone source is an amplitude, an f/fs, and a phase in degrees (optional): 0.01 0.37, 0.5 0.25 90, a_r f_r';
   const numbers = [];
-  for (const word of sourceWords(text)) {
-    if (/^(sine|sin|tone|amplitude|fs|f\/fs|at)$/i.test(word)) continue;
-    numbers.push(sourceNumber(word, usage));
+  for (const word of sourceWords(String(text ?? '').replace(/°/g, ' '))) {
+    if (/^(sine|sin|tone|amplitude|fs|f\/fs|at|phase|deg|degrees?)$/i.test(word)) continue;
+    // Only the phase takes a sign.
+    if (numbers.length === 2 && /^-\d|^-\.\d/.test(word)) numbers.push(-sourceNumber(word.slice(1), usage));
+    else numbers.push(sourceNumber(word, usage));
   }
-  if (numbers.length !== 2) throw new Error(usage);
-  const [amplitude, frequency] = numbers;
+  if (numbers.length !== 2 && numbers.length !== 3) throw new Error(usage);
+  const [amplitude, frequency, phase = 0] = numbers;
   if (typeof amplitude !== 'string' && !(amplitude >= 0 && Number.isFinite(amplitude))) throw new Error('a tone source needs an amplitude of 0 or more: 0.01 0.37');
   if (typeof frequency !== 'string' && !(frequency >= 0 && Number.isFinite(frequency))) throw new Error('a tone source\'s f/fs is 0 or more: 0.01 0.37');
-  return { amplitude, frequency };
+  if (typeof phase !== 'string' && !Number.isFinite(phase)) throw new Error('a tone source\'s phase is a number of degrees: 0.5 0.25 90');
+  return { amplitude, frequency, phase };
 }
 
 const sourceWords = (text) => String(text ?? '').replace(/±|\+\/-|\+-/g, ' ').replace(/[,()=]/g, ' ').split(/\s+/).filter(Boolean);
@@ -128,14 +133,14 @@ export function ditherVariance(shape, a) {
 /** A dither source's value as stored: `rect 1`, `tri a_d`. */
 export const ditherValueText = ({ shape, amplitude }) => `${shape} ${sourceText(amplitude)}`;
 
-/** A tone source's value as stored: `0.01 0.37`, `a_r f_r`. */
-export const toneValueText = ({ amplitude, frequency }) => `${sourceText(amplitude)} ${sourceText(frequency)}`;
+/** A tone source's value as stored: `0.01 0.37`, `a_r f_r`, `0.5 0.25 90`. A phase of 0 is left out. */
+export const toneValueText = ({ amplitude, frequency, phase = 0 }) => `${sourceText(amplitude)} ${sourceText(frequency)}${phase === 0 ? '' : ` ${sourceText(phase)}`}`;
 
 /** A dither or tone source's coefficients: the names its value gives. */
 export function sourceNames(component) {
   try {
     const parsed = component?.type === 'tone' ? parseTone(component.value) : component?.type === 'dither' ? parseDither(component.value) : {};
-    return [parsed.amplitude, parsed.frequency].filter((v) => typeof v === 'string');
+    return [parsed.amplitude, parsed.frequency, parsed.phase].filter((v) => typeof v === 'string');
   } catch {
     return [];
   }

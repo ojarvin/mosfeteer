@@ -3629,7 +3629,12 @@ export class Circuit {
     // which keeps them, so a name (amp) stays apart from FS.
     const sourceTex = (v) => (typeof v === 'string' ? v : Number(v.toPrecision(6)));
     const ditherTex = () => { const { shape, amplitude } = parseDither(component.value); return `\\text{${shape}} \\pm ${sourceTex(amplitude)}\\text{ FS}`; };
-    const toneTex = () => { const { amplitude, frequency } = parseTone(component.value); return `\\pm ${sourceTex(amplitude)}\\text{ FS, }f = ${sourceTex(frequency)}\\text{ }f_s`; };
+    const toneTex = () => {
+      const { amplitude, frequency, phase } = parseTone(component.value);
+      // A phase of 0 is not shown; a number has its degree sign, a coefficient has none.
+      const phaseTex = phase === 0 ? '' : `\\text{, }\\varphi = ${sourceTex(phase)}${typeof phase === 'string' ? '' : '\\degree'}`;
+      return `\\pm ${sourceTex(amplitude)}\\text{ FS, }f = ${sourceTex(frequency)}\\text{ }f_s${phaseTex}`;
+    };
     const rateTex = () => `${component.type === 'downsample' ? '\\downarrow' : '\\uparrow'} ${component.value}`;
     const text = `$${isRateChanger(component) ? rateTex() : quantizer ? `N = ${component.value}` : dither ? ditherTex() : tone ? toneTex() : gain ? gainDisplay(component.value) : transferFunctionDisplay(component.value, variable)}$`;
     // A gain's short coefficient sits inside its triangle (centered on its

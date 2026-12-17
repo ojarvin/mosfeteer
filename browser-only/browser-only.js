@@ -19765,9 +19765,10 @@ function prepareSimulation(circuit, options = {}) {
       const part = circuit.components.get(source.id);
       const dither = part?.type === 'tone' ? { shape: 'sine', ...parseTone(part.value) } : parseDither(part?.value);
       const at = (value) => (typeof value === 'string' ? num(value) : value);
-      const set = { ...dither, amplitude: at(dither.amplitude), ...(dither.shape === 'sine' ? { frequency: at(dither.frequency) } : {}) };
+      const set = { ...dither, amplitude: at(dither.amplitude), ...(dither.shape === 'sine' ? { frequency: at(dither.frequency), phase: at(dither.phase) } : {}) };
       if (!(set.amplitude >= 0 && Number.isFinite(set.amplitude))) throw new Error(`its amplitude ${dither.amplitude} is ${set.amplitude}: it must be 0 or more`);
       if (set.shape === 'sine' && !(set.frequency >= 0 && Number.isFinite(set.frequency))) throw new Error(`its f/fs ${dither.frequency} is ${set.frequency}: it must be 0 or more`);
+      if (set.shape === 'sine' && !Number.isFinite(set.phase)) throw new Error(`its phase ${dither.phase} is ${set.phase}: it must be a number of degrees`);
       sourceValue.set(source.key, { driven: false, constant: 0, dither: set });
     } catch (err) {
       return failure('bad-dither', `${source.id}: ${err.message}`);
@@ -20167,11 +20168,13 @@ function prepareSimulation(circuit, options = {}) {
     // The oscillator's pair is (A cos, A sin) of the sine's phase.
     if (sourceValue.get(driven.key) && domain.get(driven.key) === 's') { X[OSC_C] = amplitude * Math.cos(phase); X[OSC_S] = amplitude * Math.sin(phase); }
     X[ONE] = 1;
-    // A continuous tone starts as a sampled one does, sin 0 (at f/fs 0 its amplitude).
+    // A continuous tone starts as a sampled one does, at the sine of its
+    // phase (at f/fs 0 its amplitude). The pair is (A cos, A sin) of the phase.
     for (const tone of tones) {
       const a = tone.amplitude * fullScale;
+      const start = (tone.phase * Math.PI) / 180;
       if (tone.f === 0) X[tone.s] = a;
-      else X[tone.c] = a;
+      else { X[tone.c] = a * Math.cos(start); X[tone.s] = a * Math.sin(start); }
     }
     let xd = new Float64Array(md);
     const p = new Float64Array(pSize);
@@ -20202,7 +20205,8 @@ function prepareSimulation(circuit, options = {}) {
         const set = sourceValue.get(key).dither.frequency;
         if (set === 0) return [key, () => a];
         const f = Math.max(1, Math.round(set * coherent)) / coherent;
-        return [key, (n) => a * Math.sin(2 * Math.PI * f * n)];
+        const start = (sourceValue.get(key).dither.phase * Math.PI) / 180;
+        return [key, (n) => a * Math.sin(2 * Math.PI * f * n + start)];
       }
       return [key, shape === 'rect' ? () => a * (2 * draw() - 1)
         : shape === 'tri' ? () => a * (draw() - draw())
@@ -30782,8 +30786,9 @@ const dither = defineSymbol({
 
 /**
  * A tone source: a sine into a sampled signal, one value a sample -- an
- * aggressor such as a reference's ripple. Its value is the amplitude A in
- * full scale and the f/fs (`0.01 0.37`), each a number or a coefficient,
+ * aggressor such as a reference's ripple, or the oscillator of a mixer. Its
+ * value is the amplitude A in full scale, the f/fs, and optionally the phase
+ * in degrees (`0.01 0.37`, `0.5 0.25 90`), each a number or a coefficient,
  * drawn beside it. As a dither source, the transfer functions take it as a
  * source and the simulations draw its values.
  */
@@ -38742,7 +38747,12 @@ class Circuit {
     // which keeps them, so a name (amp) stays apart from FS.
     const sourceTex = (v) => (typeof v === 'string' ? v : Number(v.toPrecision(6)));
     const ditherTex = () => { const { shape, amplitude } = parseDither(component.value); return `\\text{${shape}} \\pm ${sourceTex(amplitude)}\\text{ FS}`; };
-    const toneTex = () => { const { amplitude, frequency } = parseTone(component.value); return `\\pm ${sourceTex(amplitude)}\\text{ FS, }f = ${sourceTex(frequency)}\\text{ }f_s`; };
+    const toneTex = () => {
+      const { amplitude, frequency, phase } = parseTone(component.value);
+      // A phase of 0 is not shown; a number has its degree sign, a coefficient has none.
+      const phaseTex = phase === 0 ? '' : `\\text{, }\\varphi = ${sourceTex(phase)}${typeof phase === 'string' ? '' : '\\degree'}`;
+      return `\\pm ${sourceTex(amplitude)}\\text{ FS, }f = ${sourceTex(frequency)}\\text{ }f_s${phaseTex}`;
+    };
     const rateTex = () => `${component.type === 'downsample' ? '\\downarrow' : '\\uparrow'} ${component.value}`;
     const text = `$${isRateChanger(component) ? rateTex() : quantizer ? `N = ${component.value}` : dither ? ditherTex() : tone ? toneTex() : gain ? gainDisplay(component.value) : transferFunctionDisplay(component.value, variable)}$`;
     // A gain's short coefficient sits inside its triangle (centered on its
@@ -57591,24 +57601,29 @@ function parseDither(text) {
 }
 
 /**
- * A tone source's value: its amplitude A in full scale and its f/fs, `0.01
- * 0.37` (f/fs at most 0.5; 0 holds A, an offset), each a number (`1/8`
- * too) or a coefficient (`a_r f_r`); a leading `sine`, a `±`, `FS`, `at`
- * and `f/fs` are read past. Returns `{ amplitude, frequency }`, each a
- * number or the coefficient's name as written.
+ * A tone source's value: its amplitude A in full scale, its f/fs, and
+ * optionally its phase in degrees, `0.01 0.37` or `0.5 0.25 90` (f/fs 0
+ * holds A, an offset, at any phase). Each is a number (`1/8` too) or a
+ * coefficient (`a_r f_r p_r`); the phase can be negative. A leading `sine`,
+ * a `±`, `FS`, `at`, `f/fs`, `phase`, `deg`, and `°` are read past. Returns
+ * `{ amplitude, frequency, phase }`, each a number or the coefficient's name
+ * as written; the phase is 0 when it is not given.
  */
 function parseTone(text) {
-  const usage = 'a tone source is an amplitude and an f/fs: 0.01 0.37, a_r f_r';
+  const usage = 'a tone source is an amplitude, an f/fs, and a phase in degrees (optional): 0.01 0.37, 0.5 0.25 90, a_r f_r';
   const numbers = [];
-  for (const word of sourceWords(text)) {
-    if (/^(sine|sin|tone|amplitude|fs|f\/fs|at)$/i.test(word)) continue;
-    numbers.push(sourceNumber(word, usage));
+  for (const word of sourceWords(String(text ?? '').replace(/°/g, ' '))) {
+    if (/^(sine|sin|tone|amplitude|fs|f\/fs|at|phase|deg|degrees?)$/i.test(word)) continue;
+    // Only the phase takes a sign.
+    if (numbers.length === 2 && /^-\d|^-\.\d/.test(word)) numbers.push(-sourceNumber(word.slice(1), usage));
+    else numbers.push(sourceNumber(word, usage));
   }
-  if (numbers.length !== 2) throw new Error(usage);
-  const [amplitude, frequency] = numbers;
+  if (numbers.length !== 2 && numbers.length !== 3) throw new Error(usage);
+  const [amplitude, frequency, phase = 0] = numbers;
   if (typeof amplitude !== 'string' && !(amplitude >= 0 && Number.isFinite(amplitude))) throw new Error('a tone source needs an amplitude of 0 or more: 0.01 0.37');
   if (typeof frequency !== 'string' && !(frequency >= 0 && Number.isFinite(frequency))) throw new Error('a tone source\'s f/fs is 0 or more: 0.01 0.37');
-  return { amplitude, frequency };
+  if (typeof phase !== 'string' && !Number.isFinite(phase)) throw new Error('a tone source\'s phase is a number of degrees: 0.5 0.25 90');
+  return { amplitude, frequency, phase };
 }
 
 const sourceWords = (text) => String(text ?? '').replace(/±|\+\/-|\+-/g, ' ').replace(/[,()=]/g, ' ').split(/\s+/).filter(Boolean);
@@ -57631,14 +57646,14 @@ function ditherVariance(shape, a) {
 /** A dither source's value as stored: `rect 1`, `tri a_d`. */
 const ditherValueText = ({ shape, amplitude }) => `${shape} ${sourceText(amplitude)}`;
 
-/** A tone source's value as stored: `0.01 0.37`, `a_r f_r`. */
-const toneValueText = ({ amplitude, frequency }) => `${sourceText(amplitude)} ${sourceText(frequency)}`;
+/** A tone source's value as stored: `0.01 0.37`, `a_r f_r`, `0.5 0.25 90`. A phase of 0 is left out. */
+const toneValueText = ({ amplitude, frequency, phase = 0 }) => `${sourceText(amplitude)} ${sourceText(frequency)}${phase === 0 ? '' : ` ${sourceText(phase)}`}`;
 
 /** A dither or tone source's coefficients: the names its value gives. */
 function sourceNames(component) {
   try {
     const parsed = component?.type === 'tone' ? parseTone(component.value) : component?.type === 'dither' ? parseDither(component.value) : {};
-    return [parsed.amplitude, parsed.frequency].filter((v) => typeof v === 'string');
+    return [parsed.amplitude, parsed.frequency, parsed.phase].filter((v) => typeof v === 'string');
   } catch {
     return [];
   }
@@ -88345,7 +88360,7 @@ function inlineEditSchematicBlock(component) {
     : component.type === 'dither'
     ? 'The shape and the amplitude A in full scale: rect 1 (uniform over +-FS), tri 0.5 (triangular over +-FS/2), bin 1 (two levels, +-FS: an LFSR bit), or tern 1 (three levels, -FS, 0, +FS); A can be a coefficient (tri a_d). Scale it into the loop with a gain after it. Enter applies, Esc cancels.'
     : component.type === 'tone'
-    ? 'The amplitude A in full scale and the f/fs: 0.01 0.37 (+-FS/100 at f/fs 0.37; f/fs 0 is an offset), each a number or a coefficient (a_r f_r). Enter applies, Esc cancels.'
+    ? 'The amplitude A in full scale, the f/fs, and a phase in degrees (optional): 0.01 0.37, or 0.5 0.25 90 for a cosine. f/fs 0 is an offset. Each value is a number or a coefficient (a_r f_r p_r). Enter applies, Esc cancels.'
     : isRateChanger(component)
     ? 'The factor, a whole number of at least 2 (8: the editor keeps one sample in 8, or adds 7 zeros after each). Enter applies, Esc cancels.'
     : component.type === 'sampler'

@@ -67,7 +67,7 @@ export function inlineEditSchematicBlock(component) {
     : component.type === 'dither'
     ? 'The shape and the amplitude A in full scale: rect 1 (uniform over +-FS), tri 0.5 (triangular over +-FS/2), bin 1 (two levels, +-FS: an LFSR bit), or tern 1 (three levels, -FS, 0, +FS); A can be a coefficient (tri a_d). Scale it into the loop with a gain after it. Enter applies, Esc cancels.'
     : component.type === 'tone'
-    ? 'The amplitude A in full scale and the f/fs: 0.01 0.37 (+-FS/100 at f/fs 0.37; f/fs 0 is an offset), each a number or a coefficient (a_r f_r). Enter applies, Esc cancels.'
+    ? 'The amplitude A in full scale, the f/fs, and a phase in degrees (optional): 0.01 0.37, or 0.5 0.25 90 for a cosine. f/fs 0 is an offset. Each value is a number or a coefficient (a_r f_r p_r). Enter applies, Esc cancels.'
     : isRateChanger(component)
     ? 'The factor, a whole number of at least 2 (8: the editor keeps one sample in 8, or adds 7 zeros after each). Enter applies, Esc cancels.'
     : component.type === 'sampler'
