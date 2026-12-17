@@ -167,3 +167,15 @@ test('a part renamed keeps its twin, and the twin its name', () => {
   assert.deepEqual([done.added, done.removed], [[], []]);
   assert.deepEqual([...circuit.components.keys()].sort(), ['INN', 'INP']);
 });
+
+test('a twin turned to follow its part puts its coefficient label beside it, as a load does', () => {
+  const circuit = new Circuit();
+  run(circuit, 'add gain K1 --at -400 0 --value k_1', 'add gain K2 --at 400 0 --value k_1 --mirrorX');
+  edit(circuit, 'rotate K1 90');
+  const place = (c, ref) => {
+    const label = [...c.labels.values()].find((l) => l.owner === ref && l.role === 'transfer-function');
+    return { anchor: label.anchorWorld(), align: label.textAlign() };
+  };
+  assert.notEqual(circuit.components.get('K2').transform.rotation, 0, 'the twin turned');
+  assert.deepEqual(place(circuit, 'K2'), place(Circuit.fromJSON(circuit.toJSON()), 'K2'));
+});

@@ -118,6 +118,8 @@ describe('source waveforms', { skip: browserSkip() }, () => {
   test("a tone's phase is typed as a third number and drawn beside it", async () => {
     await h.key('Escape');
     const p = await h.evaluate(`${h.module('canvas-view.js')}.then((m) => m.worldToClient(0, 800))`);
+    // Apart from the last test's click on the same part: not a double-click.
+    await h.passTime(700);
     await h.tap(p.x, p.y);
     await h.key('t');
     await h.until(`!!document.querySelector('.tf-inline-editor')`);
@@ -125,6 +127,43 @@ describe('source waveforms', { skip: browserSkip() }, () => {
     await h.until(`!document.querySelector('.tf-inline-editor')`);
     const tone = await h.evaluate(`${h.module('editor-state.js')}.then((m) => { const c = m.editor.circuit; return { value: c.getComponent('TONE1').value, label: [...c.labels.values()].find((l) => l.owner === 'TONE1').text }; })`);
     assert.deepEqual(tone, { value: '0.5 0.25 90', label: '$\\pm 0.5\\text{ FS, }f = 0.25\\text{ }f_s\\text{, }\\varphi = 90\\degree$' });
+    await h.key('z', { ctrlKey: true });
+  });
+
+  // Where a coefficient's label is after a load: it is placed again then.
+  const labelPlaces = (refs) => h.evaluate(`Promise.all([${h.module('editor-state.js')}, import('/src/core/model.js')]).then(([m, model]) => {
+    const c = m.editor.circuit;
+    const loaded = model.Circuit.fromJSON(c.toJSON());
+    const place = (circuit, ref) => { const l = [...circuit.labels.values()].find((x) => x.owner === ref && x.role === 'transfer-function'); return { anchor: l.anchorWorld(), align: l.textAlign() }; };
+    return ${JSON.stringify(refs)}.map((ref) => ({ ref, rotation: c.components.get(ref).transform.rotation, now: place(c, ref), loaded: place(loaded, ref) }));
+  })`);
+
+  test("a tone turned during a drag puts its label beside it at once, as a load does", async () => {
+    await h.open('sources');
+    const p = await h.evaluate(`${h.module('canvas-view.js')}.then((m) => m.worldToClient(0, 800))`);
+    const q = await h.evaluate(`${h.module('canvas-view.js')}.then((m) => m.worldToClient(0, 880))`);
+    await h.mouse('mouseMoved', p.x, p.y, { button: 'none', buttons: 0 });
+    await h.passTime(700);
+    await h.mouse('mousePressed', p.x, p.y);
+    for (let k = 1; k <= 4; k++) await h.mouse('mouseMoved', p.x, p.y + (q.y - p.y) * k / 4, { buttons: 1 });
+    await h.key('r');
+    await h.mouse('mouseReleased', q.x, q.y);
+    await h.settle();
+    const [tone] = await labelPlaces(['TONE1']);
+    assert.equal(tone.rotation, 90);
+    assert.deepEqual(tone.now, tone.loaded);
+    assert.equal(tone.now.align, 'left', 'right of the part');
+    await h.key('z', { ctrlKey: true });
+  });
+
+  test('parts turned together put each coefficient label beside its part at once', async () => {
+    await h.open('sources');
+    await h.evaluate(`${h.module('main.js')}.then((m) => { m.setSelection(['DTH1', 'K1']); m.render(); })`);
+    await h.key('r');
+    await h.settle();
+    const [gain] = await labelPlaces(['K1']);
+    assert.equal(gain.rotation, 90);
+    assert.deepEqual(gain.now, gain.loaded);
     await h.key('z', { ctrlKey: true });
   });
 });

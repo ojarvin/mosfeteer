@@ -238,7 +238,10 @@ export function mirrorEdit(before, circuit, axis) {
     const beforeTerminals = captureNetTerminalPositions(circuit, refs);
     const saved = new Map(refs.map((ref) => [ref, { ...circuit.components.get(ref).transform }]));
     const topology = circuit._snapshotNetTopology();
-    for (const [twin, t] of followers) circuit.components.get(twin).transform = t;
+    for (const [twin, t] of followers) {
+      circuit.components.get(twin).transform = t;
+      circuit.componentTurned(twin);
+    }
     circuit.invalidateRoutingCache();
     // Their wires are the mirror image of the edited side's, else rerouted.
     const moves = componentTerminalMoves(circuit, refs, beforeComponents);
@@ -254,7 +257,10 @@ export function mirrorEdit(before, circuit, axis) {
     if (!followed) {
       // The twins cannot follow: they stay where they were.
       circuit._restoreNetTopology(topology);
-      for (const [ref, t] of saved) circuit.components.get(ref).transform = t;
+      for (const [ref, t] of saved) {
+        circuit.components.get(ref).transform = t;
+        circuit.componentTurned(ref);
+      }
       circuit.invalidateRoutingCache();
     } else {
       done.moved.push(...refs);

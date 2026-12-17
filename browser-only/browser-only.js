@@ -39092,6 +39092,14 @@ class Circuit {
     this.connectCoincident(refdes);
   }
 
+  /** Re-place what a part's turn or mirror places: a coefficient keeps its
+   *  label above or right of it in world terms. A caller that sets
+   *  `transform` directly calls this after it. */
+  componentTurned(refdes) {
+    const c = this.components.get(refdes);
+    if (c && isCoefficientBlock(c)) this._syncTransferFunctionLabel(c);
+  }
+
   setTransform(refdes, { rotation, mirrorX, mirrorY } = {}) {
     this.invalidateRoutingCache();
     const c = this.getComponent(refdes);
@@ -39101,8 +39109,7 @@ class Circuit {
       if (rotation !== undefined) c.transform.rotation = ((Math.round(rotation / 90) % 4) + 4) % 4 * 90;
       if (mirrorX !== undefined) c.transform.mirrorX = !!mirrorX;
       if (mirrorY !== undefined) c.transform.mirrorY = !!mirrorY;
-      // A gain's coefficient keeps its place in world terms (above, or right).
-      if (isCoefficientBlock(c)) this._syncTransferFunctionLabel(c);
+      this.componentTurned(refdes);
       this.connectCoincident(refdes);
     } catch (err) {
       this._rollbackComponentEdit();
@@ -54705,7 +54712,10 @@ function mirrorEdit(before, circuit, axis) {
     const beforeTerminals = captureNetTerminalPositions(circuit, refs);
     const saved = new Map(refs.map((ref) => [ref, { ...circuit.components.get(ref).transform }]));
     const topology = circuit._snapshotNetTopology();
-    for (const [twin, t] of followers) circuit.components.get(twin).transform = t;
+    for (const [twin, t] of followers) {
+      circuit.components.get(twin).transform = t;
+      circuit.componentTurned(twin);
+    }
     circuit.invalidateRoutingCache();
     // Their wires are the mirror image of the edited side's, else rerouted.
     const moves = componentTerminalMoves(circuit, refs, beforeComponents);
@@ -54721,7 +54731,10 @@ function mirrorEdit(before, circuit, axis) {
     if (!followed) {
       // The twins cannot follow: they stay where they were.
       circuit._restoreNetTopology(topology);
-      for (const [ref, t] of saved) circuit.components.get(ref).transform = t;
+      for (const [ref, t] of saved) {
+        circuit.components.get(ref).transform = t;
+        circuit.componentTurned(ref);
+      }
       circuit.invalidateRoutingCache();
     } else {
       done.moved.push(...refs);
@@ -91916,6 +91929,7 @@ function applySingletonWorldTransform(comp, operation, pivot = null) {
   const next = transformComponentWorld(comp.transform, center, operation);
   if (pivot) {
     comp.transform = next;
+    circuit.componentTurned(comp.refdes);
   } else {
     circuit.setTransform(comp.refdes, {
       rotation: next.rotation,
@@ -92158,6 +92172,7 @@ function transformMixedSelection(operation, { recordHistory = true, center: pivo
       c.transform = delta
         ? { ...c.transform, x: c.transform.x + delta.dx, y: c.transform.y + delta.dy }
         : transformComponentWorld(c.transform, center, operation);
+      if (!delta) circuit.componentTurned(c.refdes);
     }
     const mapPoints = (points) => delta
       ? points.map((point) => ({ x: point.x + delta.dx, y: point.y + delta.dy }))

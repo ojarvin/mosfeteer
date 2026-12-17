@@ -1676,6 +1676,7 @@ function applySingletonWorldTransform(comp, operation, pivot = null) {
   const next = transformComponentWorld(comp.transform, center, operation);
   if (pivot) {
     comp.transform = next;
+    circuit.componentTurned(comp.refdes);
   } else {
     circuit.setTransform(comp.refdes, {
       rotation: next.rotation,
@@ -1918,6 +1919,7 @@ export function transformMixedSelection(operation, { recordHistory = true, cente
       c.transform = delta
         ? { ...c.transform, x: c.transform.x + delta.dx, y: c.transform.y + delta.dy }
         : transformComponentWorld(c.transform, center, operation);
+      if (!delta) circuit.componentTurned(c.refdes);
     }
     const mapPoints = (points) => delta
       ? points.map((point) => ({ x: point.x + delta.dx, y: point.y + delta.dy }))

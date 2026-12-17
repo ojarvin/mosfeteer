@@ -3974,6 +3974,14 @@ export class Circuit {
     this.connectCoincident(refdes);
   }
 
+  /** Re-place what a part's turn or mirror places: a coefficient keeps its
+   *  label above or right of it in world terms. A caller that sets
+   *  `transform` directly calls this after it. */
+  componentTurned(refdes) {
+    const c = this.components.get(refdes);
+    if (c && isCoefficientBlock(c)) this._syncTransferFunctionLabel(c);
+  }
+
   setTransform(refdes, { rotation, mirrorX, mirrorY } = {}) {
     this.invalidateRoutingCache();
     const c = this.getComponent(refdes);
@@ -3983,8 +3991,7 @@ export class Circuit {
       if (rotation !== undefined) c.transform.rotation = ((Math.round(rotation / 90) % 4) + 4) % 4 * 90;
       if (mirrorX !== undefined) c.transform.mirrorX = !!mirrorX;
       if (mirrorY !== undefined) c.transform.mirrorY = !!mirrorY;
-      // A gain's coefficient keeps its place in world terms (above, or right).
-      if (isCoefficientBlock(c)) this._syncTransferFunctionLabel(c);
+      this.componentTurned(refdes);
       this.connectCoincident(refdes);
     } catch (err) {
       this._rollbackComponentEdit();
