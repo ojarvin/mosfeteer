@@ -104,28 +104,34 @@ export function normalizeWindows(value) {
       // The nets were picked (none, too); without it the plot picks its own.
       ...(scope.chosen === true ? { chosen: true } : {}),
       ...(samples > 0 ? { samples: Math.max(64, Math.min(samples, 1 << 16)) } : {}),
-      ...(text(scope.input) ? { input: text(scope.input) } : {}),
+      // An empty input is None: no sine.
+      ...(scope.input === '' ? { input: '' } : text(scope.input) ? { input: text(scope.input) } : {}),
       ...(text(scope.amplitude, 40) ? { amplitude: text(scope.amplitude, 40) } : {}),
       ...(text(scope.frequency, 40) ? { frequency: text(scope.frequency, 40) } : {}),
     };
   }
   // The sweep: the coefficient it sweeps, from, to, how many points, on a
   // linear or log scale; its stimulus as the time plot's (the source, the
-  // amplitude and f/fs as typed, the samples a segment); the measures shown.
+  // amplitude and f/fs as typed, the samples a segment); the measures shown,
+  // and the nets and the metrics they are of.
   const sweep = object(source.sweep);
   if (sweep) {
     const points = Math.round(Number(sweep.points));
     const samples = Math.round(Number(sweep.samples));
-    const measures = (Array.isArray(sweep.measures) ? sweep.measures : []).filter((m) => typeof m === 'string' && m).map((m) => m.slice(0, 200)).slice(0, 24);
+    const keys = (list, most) => (Array.isArray(list) ? list : []).filter((m) => typeof m === 'string' && m).map((m) => m.slice(0, 200)).slice(0, most);
+    const measures = keys(sweep.measures, 24);
     windows.sweep = {
       measures,
+      // The nets and the metrics picked: the measures are each metric of each net.
+      ...(Array.isArray(sweep.nets) ? { nets: keys(sweep.nets, 24) } : {}),
+      ...(Array.isArray(sweep.metrics) ? { metrics: keys(sweep.metrics, 12) } : {}),
       ...(sweep.chosen === true ? { chosen: true } : {}),
       ...(text(sweep.name, 80) ? { name: text(sweep.name, 80) } : {}),
       ...(text(sweep.from, 40) ? { from: text(sweep.from, 40) } : {}),
       ...(text(sweep.to, 40) ? { to: text(sweep.to, 40) } : {}),
       ...(points > 1 ? { points: Math.min(points, 201) } : {}),
       ...(sweep.scale === 'log' ? { scale: 'log' } : {}),
-      ...(text(sweep.input) ? { input: text(sweep.input) } : {}),
+      ...(sweep.input === '' ? { input: '' } : text(sweep.input) ? { input: text(sweep.input) } : {}),
       ...(text(sweep.amplitude, 40) ? { amplitude: text(sweep.amplitude, 40) } : {}),
       ...(text(sweep.frequency, 40) ? { frequency: text(sweep.frequency, 40) } : {}),
       ...(samples > 0 ? { samples: Math.max(1024, Math.min(samples, 1 << 16)) } : {}),

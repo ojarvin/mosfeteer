@@ -1151,8 +1151,30 @@ button:disabled {
   min-height: 8rem;
 }
 
-/* A sweep's measures are named in words: wider columns. */
-.sweep-measures .net-picker {
+/* A sweep's nets, its measures, and its traces: rows, each named in the
+   names' column. The measures are named in words: wider columns. */
+.sweep-measures {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.sweep-pick {
+  display: grid;
+  grid-template-columns: var(--name-w) minmax(0, 1fr);
+  align-items: start;
+  column-gap: var(--space-6);
+}
+
+.sweep-pick-name {
+  min-height: 22px;
+  display: flex;
+  align-items: center;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+.sweep-measures .sweep-pick:not(:first-child) .net-picker {
   grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
 }
 

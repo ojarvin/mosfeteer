@@ -20183,8 +20183,11 @@ function prepareSimulation(circuit, options = {}) {
    *  `phase` (radians) where the sine starts; `waves` (signal indices)
    *  those nets' values over the window for the time-domain plot (`waves`, one
    *  `{ index, t, v }` each, t in sample periods from the window's start: a
-   *  sampled net one time a sample, a continuous one at the sub-steps too). */
-  const run = (amplitudeDb, { record = false, levels = false, phase = 0, waves = [] } = {}) => {
+   *  sampled net one time a sample, a continuous one at the sub-steps too);
+   *  `stats` each net's `{ sum, sumSquares, min, max, count }` over the
+   *  window's ticks (`stats`, by index); `nets` (signal indices) those
+   *  nets' values at the output's samples (`records`, by index). */
+  const run = (amplitudeDb, { record = false, levels = false, phase = 0, waves = [], stats = false, nets = [] } = {}) => {
     const traced = waves.filter((i) => i >= 0 && i < signalList.length).map((index) => ({ index, continuous: index < cont.length, ticks: index < cont.length ? 1 : period[index - cont.length], t: [], v: [] }));
     // A slower net one time a sample of its own.
     const traceSample = (n) => {
@@ -20203,6 +20206,8 @@ function prepareSimulation(circuit, options = {}) {
     };
     const wavesOut = () => (traced.length ? { waves: traced } : {});
     const recorded = record && outputIndex >= 0 ? new Float64Array(window) : null;
+    const tallies = stats ? signalList.map(() => ({ sum: 0, sumSquares: 0, min: Infinity, max: -Infinity, count: 0 })) : null;
+    const netRecords = [...new Set(nets)].filter((i) => i >= 0 && i < signalList.length).map((index) => ({ index, samples: new Float64Array(window) }));
     const wanted = levels === true ? signalList.map((_, i) => i) : Array.isArray(levels) ? levels : [];
     const magnitudes = wanted.length ? signalList.map((_, i) => (wanted.includes(i) ? new Float64Array(windowTicks) : null)) : null;
     const leveled = magnitudes ? wanted.filter((i) => i >= 0 && i < signalList.length) : [];
@@ -20307,6 +20312,15 @@ function prepareSimulation(circuit, options = {}) {
         for (let i = 0; i < cont.length; i++) { const v = Math.abs(Yc[i]); if (v > peaks[i]) peaks[i] = v; }
         for (let i = 0; i < disc.length; i++) { const v = Math.abs(Yd[i]); if (v > peaks[cont.length + i]) peaks[cont.length + i] = v; }
         for (const i of leveled) magnitudes[i][n - warmupTicks] = Math.abs(i < cont.length ? Yc[i] : Yd[i - cont.length]);
+        if (tallies) {
+          tallies.forEach((t, i) => {
+            const v = i < cont.length ? Yc[i] : Yd[i - cont.length];
+            t.sum += v; t.sumSquares += v * v; t.count += 1;
+            if (v < t.min) t.min = v;
+            if (v > t.max) t.max = v;
+          });
+        }
+        if (sample) for (const r of netRecords) r.samples[(n - warmupTicks) / decimation] = r.index < cont.length ? Yc[r.index] : Yd[r.index - cont.length];
         traceSample(n - warmupTicks);
         if (outputIndex >= 0 && sample) {
           const y = outputIndex < cont.length ? Yc[outputIndex] : Yd[outputIndex - cont.length];
@@ -20369,7 +20383,7 @@ function prepareSimulation(circuit, options = {}) {
       const gain = vv > 0 ? vy / vv : 1;
       return { refdes: q.refdes, levels: q.levels, gain, errorVariance: Math.max(0, yy - gain * vy) / Math.max(1, count) };
     });
-    return { peaks: Array.from(peaks), tone, overloaded: false, quantizers: quantizerFits, ...(recorded ? { samples: recorded } : {}), ...(magnitudes ? { magnitudes } : {}), ...wavesOut() };
+    return { peaks: Array.from(peaks), tone, overloaded: false, quantizers: quantizerFits, ...(recorded ? { samples: recorded } : {}), ...(magnitudes ? { magnitudes } : {}), ...(tallies ? { stats: tallies } : {}), ...(netRecords.length ? { records: Object.fromEntries(netRecords.map((r) => [r.index, r.samples])) } : {}), ...wavesOut() };
   };
 
   // The random sources: what each adds to the output's noise floor.
@@ -20840,12 +20854,13 @@ function withAliases(solved, system) {
 __modules["src/core/analysis/spectrum-run.js"] = function (__require, __exports) {
 __exports.simulatedSpectrum = simulatedSpectrum;
 __exports.simulationSignals = simulationSignals;
+__exports.measureParts = measureParts;
 __exports.simulatedMeasures = simulatedMeasures;
 __exports.sweepLabels = sweepLabels;
 __exports.sweepValues = sweepValues;
 let Circuit; __bind(() => { ({ Circuit } = __require("src/core/model.js")); });
 let prepareSimulation; __bind(() => { ({ prepareSimulation } = __require("src/core/analysis/simulate.js")); });
-let inBand, outputSpectrum; __bind(() => { ({ inBand, outputSpectrum } = __require("src/core/analysis/spectrum.js")); });
+let aliasedFrequency, inBand, outputSpectrum; __bind(() => { ({ aliasedFrequency, inBand, outputSpectrum } = __require("src/core/analysis/spectrum.js")); });
 let dbfs; __bind(() => { ({ dbfs } = __require("src/core/analysis/frequency.js")); });
 /**
  * One simulated spectrum run, as the Plots window's spectrum asks it, and
@@ -20887,29 +20902,97 @@ function simulationSignals({ circuit, options }) {
 }
 
 /**
- * One point of a sweep: a run of `options` at `amplitude` dBFS, measured.
- * Returns `{ signals, fullScale, measures }`, `measures` by key -- `sndr`
- * and `noise` (dBFS) in the band `edges`, `tone` (the output's amplitude at
- * the input frequency, dBFS), and `peak:<signal key>` (each net's peak,
- * dBFS) -- each a number or null; `{ overloaded }` when the loop ran away;
- * or `{ error }`.
+ * What a sweep measures of a net. `spectrum` ones come from the net's
+ * spectrum: the SNDR and the noise in the band, and the tone (its amplitude
+ * at the input frequency). The others come from its values over the
+ * window's ticks: the peak (dBFS), and the mean, peak to peak, RMS,
+ * standard deviation (in full scales) and variance (in full scales squared).
  */
-function simulatedMeasures({ circuit, options, amplitude, segment, edges = [] }) {
+const SWEEP_METRICS = [
+  { key: 'sndr', text: 'SNDR in band', unit: 'dB', spectrum: true },
+  { key: 'noise', text: 'noise in band', unit: 'dBFS', spectrum: true },
+  { key: 'tone', text: 'tone', unit: 'dBFS', spectrum: true },
+  { key: 'peak', text: 'peak', unit: 'dBFS' },
+  { key: 'mean', text: 'mean', unit: 'FS' },
+  { key: 'pp', text: 'peak to peak', unit: 'FS' },
+  { key: 'rms', text: 'RMS', unit: 'FS' },
+  { key: 'std', text: 'standard deviation', unit: 'FS' },
+  { key: 'variance', text: 'variance', unit: 'FS²' },
+];
+const SPECTRUM_METRICS = new Set(SWEEP_METRICS.filter((m) => m.spectrum).map((m) => m.key));
+
+/** A measure's key: `<metric>:<net key>`, but the output's spectrum
+ *  measures are `sndr`, `noise`, and `tone` (as sweeps before kept them). */
+const measureKey = (metric, net, output) => (SPECTRUM_METRICS.has(metric) && net === output ? metric : `${metric}:${net}`);
+
+/** A measure's `{ metric, net }`: a key without a net is the `output`'s. */
+function measureParts(key, output) {
+  const at = key.indexOf(':');
+  return at < 0 ? { metric: key, net: output } : { metric: key.slice(0, at), net: key.slice(at + 1) };
+}
+
+/** A net's band measures from its `samples` (`decimation` ticks each):
+ *  `{ sndr, noise }`, each null without `edges`. */
+function bandMeasures(samples, sim, segment, edges) {
+  const raw = outputSpectrum(samples, { segment, variance: 1 / 3, decimation: sim.decimation || 1 });
+  const band = edges.length ? inBand(raw, sim.frequency, edges, { fullScale: sim.fullScale }) : null;
+  return { sndr: band?.sndr ?? null, noise: band?.noiseDb ?? null };
+}
+
+/** The amplitude of `samples` (`decimation` ticks each) at f/fs `frequency` (in the ticks). */
+function toneOf(samples, frequency, decimation) {
+  let re = 0;
+  let im = 0;
+  for (let k = 0; k < samples.length; k++) {
+    const phase = 2 * Math.PI * frequency * k * decimation;
+    re += samples[k] * Math.cos(phase);
+    im -= samples[k] * Math.sin(phase);
+  }
+  return ((aliasedFrequency(frequency) === 0 ? 1 : 2) * Math.hypot(re, im)) / samples.length;
+}
+
+/** A net's measures from its `tally` (the run's stats), in full scales. */
+function tallyMeasures(tally, fullScale) {
+  const mean = tally.sum / tally.count;
+  const variance = Math.max(0, tally.sumSquares / tally.count - mean * mean);
+  return {
+    mean: mean / fullScale,
+    pp: (tally.max - tally.min) / fullScale,
+    rms: Math.sqrt(tally.sumSquares / tally.count) / fullScale,
+    std: Math.sqrt(variance) / fullScale,
+    variance: variance / fullScale ** 2,
+  };
+}
+
+/**
+ * One point of a sweep: a run of `options` at `amplitude` dBFS, measured.
+ * Returns `{ signals, fullScale, measures }`, `measures` by key
+ * (measureKey): each metric of SWEEP_METRICS of each net, a number or null.
+ * The spectrum ones are there for the output, and for the other nets
+ * that `measures` (keys) ask them of. `{ overloaded }` when the loop ran
+ * away, or `{ error }`.
+ */
+function simulatedMeasures({ circuit, options, amplitude, segment, edges = [], measures: asked = [] }) {
   try {
     const sim = prepareSimulation(Circuit.fromJSON(circuit), options);
     if (!sim.ok) return { error: sim.error };
     const signals = sim.signals.map(({ key, name, role }) => ({ key, name, role }));
-    const run = sim.run(sim.toneInput?.amplitudeDb ?? amplitude, { record: true });
+    const output = options.output;
+    // The nets but the output that a spectrum measure is asked of.
+    const spectral = new Set(asked.map((key) => measureParts(key, output)).filter(({ metric, net }) => SPECTRUM_METRICS.has(metric) && net !== output).map(({ net }) => net));
+    const nets = sim.signals.map((s, i) => (spectral.has(s.key) ? i : -1)).filter((i) => i >= 0);
+    // A tone source as the input runs at its own amplitude.
+    const run = sim.run(sim.toneInput?.amplitudeDb ?? amplitude, { record: true, stats: true, nets });
     if (run.overloaded || !run.samples) return { overloaded: true, signals, fullScale: sim.fullScale };
     const db = (value) => dbfs(value, sim.fullScale, null);
-    const raw = outputSpectrum(run.samples, { segment, variance: 1 / 3, decimation: sim.decimation || 1 });
-    const band = edges.length ? inBand(raw, sim.frequency, edges, { fullScale: sim.fullScale }) : null;
-    const measures = {
-      sndr: band?.sndr ?? null,
-      noise: band?.noiseDb ?? null,
-      tone: db(run.tone),
-      ...Object.fromEntries(sim.signals.map((signal, i) => [`peak:${signal.key}`, db(run.peaks[i])])),
-    };
+    const decimation = sim.decimation || 1;
+    const measures = { ...bandMeasures(run.samples, sim, segment, edges), tone: db(run.tone) };
+    sim.signals.forEach((signal, i) => {
+      const own = { peak: db(run.peaks[i]), ...tallyMeasures(run.stats[i], sim.fullScale) };
+      const samples = run.records?.[i];
+      if (samples) Object.assign(own, bandMeasures(samples, sim, segment, edges), { tone: db(toneOf(samples, sim.frequency, decimation)) });
+      for (const [metric, value] of Object.entries(own)) measures[`${metric}:${signal.key}`] = value;
+    });
     return { signals, fullScale: sim.fullScale, measures };
   } catch (error) {
     return { error: error.message };
@@ -20947,6 +21030,8 @@ function sweepValues(from, to, points, log = false) {
   });
 }
 
+__exports.SWEEP_METRICS = SWEEP_METRICS;
+__exports.measureKey = measureKey;
 };
 
 __modules["src/core/analysis/spectrum.js"] = function (__require, __exports) {
@@ -58221,28 +58306,34 @@ function normalizeWindows(value) {
       // The nets were picked (none, too); without it the plot picks its own.
       ...(scope.chosen === true ? { chosen: true } : {}),
       ...(samples > 0 ? { samples: Math.max(64, Math.min(samples, 1 << 16)) } : {}),
-      ...(text(scope.input) ? { input: text(scope.input) } : {}),
+      // An empty input is None: no sine.
+      ...(scope.input === '' ? { input: '' } : text(scope.input) ? { input: text(scope.input) } : {}),
       ...(text(scope.amplitude, 40) ? { amplitude: text(scope.amplitude, 40) } : {}),
       ...(text(scope.frequency, 40) ? { frequency: text(scope.frequency, 40) } : {}),
     };
   }
   // The sweep: the coefficient it sweeps, from, to, how many points, on a
   // linear or log scale; its stimulus as the time plot's (the source, the
-  // amplitude and f/fs as typed, the samples a segment); the measures shown.
+  // amplitude and f/fs as typed, the samples a segment); the measures shown,
+  // and the nets and the metrics they are of.
   const sweep = object(source.sweep);
   if (sweep) {
     const points = Math.round(Number(sweep.points));
     const samples = Math.round(Number(sweep.samples));
-    const measures = (Array.isArray(sweep.measures) ? sweep.measures : []).filter((m) => typeof m === 'string' && m).map((m) => m.slice(0, 200)).slice(0, 24);
+    const keys = (list, most) => (Array.isArray(list) ? list : []).filter((m) => typeof m === 'string' && m).map((m) => m.slice(0, 200)).slice(0, most);
+    const measures = keys(sweep.measures, 24);
     windows.sweep = {
       measures,
+      // The nets and the metrics picked: the measures are each metric of each net.
+      ...(Array.isArray(sweep.nets) ? { nets: keys(sweep.nets, 24) } : {}),
+      ...(Array.isArray(sweep.metrics) ? { metrics: keys(sweep.metrics, 12) } : {}),
       ...(sweep.chosen === true ? { chosen: true } : {}),
       ...(text(sweep.name, 80) ? { name: text(sweep.name, 80) } : {}),
       ...(text(sweep.from, 40) ? { from: text(sweep.from, 40) } : {}),
       ...(text(sweep.to, 40) ? { to: text(sweep.to, 40) } : {}),
       ...(points > 1 ? { points: Math.min(points, 201) } : {}),
       ...(sweep.scale === 'log' ? { scale: 'log' } : {}),
-      ...(text(sweep.input) ? { input: text(sweep.input) } : {}),
+      ...(sweep.input === '' ? { input: '' } : text(sweep.input) ? { input: text(sweep.input) } : {}),
       ...(text(sweep.amplitude, 40) ? { amplitude: text(sweep.amplitude, 40) } : {}),
       ...(text(sweep.frequency, 40) ? { frequency: text(sweep.frequency, 40) } : {}),
       ...(samples > 0 ? { samples: Math.max(1024, Math.min(samples, 1 << 16)) } : {}),
@@ -85101,11 +85192,13 @@ const GUIDES = Object.freeze([
           'For a circuit, set the numbers for the Bode plot under **Values** in the analysis window.',
           'To change a plot on the drawing, double-click it. You can also right-click it and choose **Plot settings…**.',
           'In the plot settings, you can rename, recolor, show, or hide the curves. You can also add traces from files and add markers.',
+          'In **Sine into**, choose a tone source to use its own amplitude, frequency, and phase. **None** runs the diagram without a sine.',
+          'In the **Sweep** view, tick the **Nets** and the **Measures**. The plot shows each measure of each net.',
         ],
       },
     ],
     related: ['small-signal', 'signal-flow', 'annotate'],
-    keywords: 'plot graph bode zoom pan fit curve read value marker axis',
+    keywords: 'plot graph bode zoom pan fit curve read value marker axis sweep tone sine mean average peak to peak rms standard deviation variance',
     doc: 'figures.md',
   },
   {
@@ -110996,7 +111089,7 @@ __exports.sweepPlotUpdate = sweepPlotUpdate;
 __exports.sweepPlotEditor = sweepPlotEditor;
 __exports.installSweepPlot = installSweepPlot;
 let TRACE_COLORS, bandEdges, diagramSymbols, hasSignalFlow, isSineSource, signalFlowGraph, sineSourceText; __bind(() => { ({ TRACE_COLORS, bandEdges, diagramSymbols, hasSignalFlow, isSineSource, signalFlowGraph, sineSourceText } = __require("src/core/analysis/signal-flow.js")); });
-let simulatedMeasures, simulationSignals, sweepLabels, sweepValues; __bind(() => { ({ simulatedMeasures, simulationSignals, sweepLabels, sweepValues } = __require("src/core/analysis/spectrum-run.js")); });
+let SWEEP_METRICS, measureKey, measureParts, simulatedMeasures, simulationSignals, sweepLabels, sweepValues; __bind(() => { ({ SWEEP_METRICS, measureKey, measureParts, simulatedMeasures, simulationSignals, sweepLabels, sweepValues } = __require("src/core/analysis/spectrum-run.js")); });
 let swingTestFrequency; __bind(() => { ({ swingTestFrequency } = __require("src/core/analysis/optimize.js")); });
 let normalizePlot; __bind(() => { ({ normalizePlot } = __require("src/core/model.js")); });
 let placeDataPlot; __bind(() => { ({ placeDataPlot } = __require("src/core/data-plot.js")); });
@@ -111008,6 +111101,7 @@ let afterPaint; __bind(() => { ({ afterPaint } = __require("src/web/busy-indicat
 let startWorker; __bind(() => { ({ startWorker } = __require("src/web/worker-thread.js")); });
 let controlPair, el, onFieldCommit; __bind(() => { ({ controlPair, element: el, onFieldCommit } = __require("src/web/dom.js")); });
 let netPicker; __bind(() => { ({ netPicker } = __require("src/web/net-picker.js")); });
+let texToMathML; __bind(() => { ({ texToMathML } = __require("src/core/render.js")); });
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
 let alignLegendColumn, commit, markSettingsChanged, onDocumentShown, render, setLabelSelection, setSelection; __bind(() => { ({ alignLegendColumn, commit, markSettingsChanged, onDocumentShown, render, setLabelSelection, setSelection } = __require("src/web/main.js")); });
 let logLine; __bind(() => { ({ logLine } = __require("src/web/status-bar-ui.js")); });
@@ -111055,6 +111149,7 @@ let numberText; __bind(() => { ({ numberText } = __require("src/core/number-text
 
 
 
+
 const SEGMENTS = [4096, 8192, 16384, 32768, 65536];
 const AVERAGES = 4;
 
@@ -111074,24 +111169,50 @@ const sweepable = () => diagramSymbols(editor.circuit).filter((name) => !Object.
 /** The sources a run can take as its sine: a signal input, or a tone source's own sine. */
 const realSources = () => signalFlowGraph(editor.circuit).sources.filter(isSineSource);
 
-/** The measures each run gives, before the nets' peaks. */
-const MEASURES = [['sndr', 'SNDR in band', 'dB'], ['noise', 'Noise in band', 'dBFS'], ['tone', 'Output tone', 'dBFS']];
+/** The traces' names in their colors (`[{ label, color }]`, TeX). */
+function traceLegend(items) {
+  return el('div', { class: 'net-picker sweep-legend' }, items.map(({ label, color }) => {
+    const name = el('span', { class: 'net-pick-name', style: `color:${color}` });
+    name.innerHTML = texToMathML(label);
+    return el('span', { class: 'net-pick' }, [el('span', { class: 'net-pick-swatch', style: `background:${color}` }), name]);
+  }));
+}
 
-/** The measures `settings` show: those picked, else the SNDR (with a band)
- *  or the output tone. */
+/** The output's signal key: a measure without a net is the output's. */
+const outputKey = () => api?.flow().output || '';
+
+/** The measures `settings` show: each metric picked of each net picked,
+ *  else the measures kept (a plot from before the two lists), else the
+ *  output's SNDR (with a band) or its tone. */
 function shownMeasures(settings) {
+  if (Array.isArray(settings.nets) && Array.isArray(settings.metrics)) {
+    return settings.nets.flatMap((net) => settings.metrics.map((metric) => measureKey(metric, net, outputKey())));
+  }
   const saved = settings.measures || [];
   if (settings.chosen || saved.length) return saved;
   return [bandEdges(editor.circuit.analysisValues.band).length ? 'sndr' : 'tone'];
 }
 
-/** Each measure a sweep's runs give: the three, then the peaks of the
- *  nets that swing (of `signals`). Each `[key, label, { name, unit }]`, the
- *  label its name with its unit (TeX). */
+/** The nets and the metrics `settings` show: `{ nets, metrics }` (keys). */
+function picked(settings) {
+  const parts = shownMeasures(settings).map((key) => measureParts(key, outputKey()));
+  return {
+    nets: Array.isArray(settings.nets) ? settings.nets : [...new Set(parts.map((p) => p.net))],
+    metrics: Array.isArray(settings.metrics) ? settings.metrics : [...new Set(parts.map((p) => p.metric))],
+  };
+}
+
+/** The nets a sweep measures (of `signals`), the output first. */
+const measuredNets = (signals) => [...(signals || [])].sort((a, b) => (b.key === outputKey()) - (a.key === outputKey()));
+
+/** Each measure a sweep's runs give: each metric of each net (of
+ *  `signals`). Each `[key, label, { name, unit }]`, the label its name with
+ *  its unit (TeX). */
 function measureList(signals) {
-  // The nets that swing: the states, the quantizers' inputs, the output (as the Swing view shows first).
-  const peaks = (signals || []).filter((s) => ['state', 'quantizer-input', 'output'].includes(s.role)).map((s) => [`peak:${s.key}`, `${s.name}\\text{ peak}`, 'dBFS']);
-  return [...MEASURES.map(([key, text, unit]) => [key, `\\text{${text}}`, unit]), ...peaks].map(([key, name, unit]) => [key, `${name}\\text{ (${unit})}`, { name, unit }]);
+  return measuredNets(signals).flatMap((s) => SWEEP_METRICS.map((m) => {
+    const name = `${s.name}\\text{ ${m.text}}`;
+    return [measureKey(m.key, s.key, outputKey()), `${name}\\text{ (${m.unit})}`, { name, unit: m.unit }];
+  }));
 }
 
 /**
@@ -111197,14 +111318,16 @@ function settingsOfRun(name, measures, run) {
   return { name, from: text(run.from), to: text(run.to), points: run.points, ...(run.log ? { scale: 'log' } : {}), input: run.input, amplitude: text(run.amplitude), frequency: text(run.frequency), samples: run.samples, measures: [...measures], chosen: true };
 }
 
-/** What one run of a sweep simulates at `values`, driven by `run`'s sine. */
-function request(values, { input, amplitude, frequency, samples: segment }) {
+/** What one run of a sweep simulates at `values`, driven by `run`'s sine,
+ *  and the `measures` (keys) it is to give. */
+function request(values, { input, amplitude, frequency, samples: segment }, measures = []) {
   const diagram = Object.fromEntries(diagramSymbols(editor.circuit).map((name) => [name, values[name] ?? 1]));
   return {
     options: { values: diagram, sources: api.flow().sources, input, ...(input ? {} : { sine: false }), output: api.flow().output, frequency, samples: AVERAGES * segment, segment },
     amplitude,
     segment,
     edges: bandEdges(editor.circuit.analysisValues.band),
+    measures,
   };
 }
 
@@ -111232,14 +111355,15 @@ const sweepPlotPoints = (plot) => pointCount(plot.sweep.runs);
 /**
  * Run sweeps of `name`, one after another: each of `runs` (`{ from, to,
  * points, log, input, amplitude, frequency, samples, values? }`) at the
- * coefficients now, `values` changed (a held one's). A point at a time, in
+ * coefficients now, `values` changed (a held one's), for `measures` (keys:
+ * a net's spectrum is measured only when one asks for it). A point at a time, in
  * one worker thread where one starts. `onPoint({ runs, done, total })` hears
  * each point, `runs` the results so far. Returns `{ done: promise, stop() }`;
  * the promise resolves to `{ runs, error?, stopped? }`, each result `{ name,
  * xs, from, to, log, points: [{ x, measures } | { x, overloaded } | { x,
  * error }], signals, values, amplitude, stimulus }`.
  */
-function runSweeps(name, runs, { onPoint = () => {} } = {}) {
+function runSweeps(name, runs, { onPoint = () => {}, measures = [] } = {}) {
   const circuit = editor.circuit.toJSON();
   const total = pointCount(runs);
   let thread = startWorker();
@@ -111271,7 +111395,7 @@ function runSweeps(name, runs, { onPoint = () => {} } = {}) {
         results.push(result);
         for (const x of xs) {
           if (stopped) return { runs: results, stopped: true };
-          const data = await measure({ circuit, ...request(api.resolvedWith({ ...(held || {}), [name]: x }), stimulus) });
+          const data = await measure({ circuit, ...request(api.resolvedWith({ ...(held || {}), [name]: x }), stimulus, measures) });
           if (stopped || !data) return { runs: results, stopped: true };
           result.signals ||= data.signals || null;
           result.points.push({ x, ...(data.measures ? { measures: data.measures } : data.overloaded ? { overloaded: true } : { error: data.error }) });
@@ -111419,20 +111543,39 @@ function sweepEditor({ settings, save, plot = null, actions = [], held = () => [
     drawMeasures();
   }
 
-  /** The measures, each to tick, in the colors the plot gives them. */
+  /** The nets and the metrics, each to tick. The traces are each metric
+   *  of each net. One metric picked colors the nets as the plot does, one
+   *  net the metrics; else a legend names the traces. */
   function drawMeasures() {
     const now = settings();
+    const signalList = signals() || signalsOf(now);
     const shown = new Set(shownMeasures(now));
-    const list = measureList(signals() || signalsOf(now));
-    const colors = new Map(list.filter(([key]) => shown.has(key)).map(([key], i) => [key, TRACE_COLORS[i % TRACE_COLORS.length]]));
-    measures.replaceChildren(netPicker(list.map(([key, label]) => ({ key, label, checked: shown.has(key), color: colors.get(key) })), (key, on) => {
-      const keys = new Set(shownMeasures(settings()));
+    const list = measureList(signalList);
+    const traces = list.filter(([key]) => shown.has(key));
+    const colors = new Map(traces.map(([key], i) => [key, TRACE_COLORS[i % TRACE_COLORS.length]]));
+    const { nets, metrics } = picked(now);
+    const toggle = (kind, all, key, on) => {
+      const keys = new Set(picked(settings())[kind]);
       if (on) keys.add(key);
       else keys.delete(key);
-      save({ measures: list.map(([k]) => k).filter((k) => keys.has(k)), chosen: true });
+      const next = { ...picked(settings()), [kind]: all.filter((k) => keys.has(k)) };
+      save({ ...next, measures: shownMeasures(next), chosen: true });
       drawMeasures();
       onMeasures();
-    }));
+    };
+    const netKeys = measuredNets(signalList).map((s) => s.key);
+    const metricKeys = SWEEP_METRICS.map((m) => m.key);
+    const colorOf = (metric, net) => colors.get(measureKey(metric, net, outputKey()));
+    const netItems = measuredNets(signalList).map((s) => ({ key: s.key, label: s.name, checked: nets.includes(s.key), color: metrics.length === 1 ? colorOf(metrics[0], s.key) : null }));
+    const metricItems = SWEEP_METRICS.map((m) => ({ key: m.key, label: `\\text{${m.text} (${m.unit})}`, checked: metrics.includes(m.key), color: nets.length === 1 ? colorOf(m.key, nets[0]) : null }));
+    const legend = nets.length > 1 && metrics.length > 1 && traces.length
+      ? [el('div', { class: 'sweep-pick' }, [el('span', { class: 'sweep-pick-name', text: 'Traces' }), traceLegend(traces.map(([key, label]) => ({ label, color: colors.get(key) })))])]
+      : [];
+    measures.replaceChildren(
+      el('div', { class: 'sweep-pick' }, [el('span', { class: 'sweep-pick-name', text: 'Nets' }), netPicker(netItems, (key, on) => toggle('nets', netKeys, key, on))]),
+      el('div', { class: 'sweep-pick' }, [el('span', { class: 'sweep-pick-name', text: 'Measures' }), netPicker(metricItems, (key, on) => toggle('metrics', metricKeys, key, on))]),
+      ...legend,
+    );
   }
 
   function finish() {
@@ -111455,6 +111598,7 @@ function sweepEditor({ settings, save, plot = null, actions = [], held = () => [
     if (spec.error) { say(spec.error, true); return; }
     const runs = [...held(), spec.run];
     const total = pointCount(runs);
+    const measured = shownMeasures(settings());
     const circuit = editor.circuit;
     const told = { name: spec.name, run: spec.run, scheduled: runs.length };
     if (busyKey) plotsBusy.set(busyKey, true);
@@ -111464,6 +111608,7 @@ function sweepEditor({ settings, save, plot = null, actions = [], held = () => [
     bar.value = 0;
     say(progressText(runs, 0));
     const started = runSweeps(spec.name, runs, {
+      measures: measured,
       onPoint: (progress) => {
         bar.value = progress.done / progress.total;
         if (progress.done < progress.total) say(progressText(runs, progress.done));
@@ -111554,6 +111699,10 @@ function draw() {
   view.hold.disabled = !plot || view.editor.running();
   view.clear.disabled = !held.length;
   view.editor.drawMeasures();
+  // A net's spectrum is measured only when a sweep asks for it.
+  const done = result && !view.editor.running() && result.points.length === result.xs.length;
+  const unmeasured = done && result.points.some((p) => p.measures) && shownMeasures(state()).some((key) => result.points.every((p) => !p.measures || !(key in p.measures)));
+  if (unmeasured) view.editor.say('Sweep again to measure the new picks.');
 }
 
 /** Run the sweep the view is set to (as its Sweep button does). */
@@ -111612,7 +111761,7 @@ function sweepTraces(plot, results, measures = plot.sweep.measures) {
   const live = results.at(-1);
   // Each measure it shows is there to show.
   const keys = new Set(measureList(results.find((r) => r.signals)?.signals).map(([key]) => key));
-  if (measures.some((key) => !keys.has(key))) return { error: 'a net it showed the peak of is gone' };
+  if (measures.some((key) => !keys.has(key))) return { error: 'a net it measured is gone' };
   const next = sweepPlotOf(live, results.slice(0, -1), measures);
   if (!next) return { error: 'its sweep gives no values now' };
   const same = measures.length === spec.measures.length && next.traces.length === spec.count;
@@ -111637,6 +111786,7 @@ function sweepPlotUpdate(plot, { onPoint = () => {} } = {}) {
   if (problem) return { done: Promise.resolve({ error: problem }), stop: () => {} };
   const spec = plot.sweep;
   const job = runSweeps(spec.name, spec.runs, {
+    measures: spec.measures,
     onPoint: (progress) => onPoint({ ...progress, plot: partialPlot(plot, progress.runs) }),
   });
   return {
@@ -111659,7 +111809,7 @@ function partialPlot(plot, runs) {
 }
 
 /** The fields but the measures: what a sweep runs. */
-const runFields = ({ measures: _measures, chosen: _chosen, ...rest }) => JSON.stringify(rest);
+const runFields = ({ measures: _measures, chosen: _chosen, nets: _nets, metrics: _metrics, ...rest }) => JSON.stringify(rest);
 
 /**
  * The sweep of a plot on the drawing, in its Plot settings: the sweep's

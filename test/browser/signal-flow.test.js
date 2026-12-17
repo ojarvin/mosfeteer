@@ -288,14 +288,17 @@ describe('signal-flow analysis and plots', { skip: browserSkip() }, () => {
     assert.equal(await h.evaluate(`(() => { document.querySelector('.plots-window .sweep-run').click(); return document.querySelector('.plots-window .sweep-run').textContent; })()`), 'Stop');
     await h.until(`!document.querySelector('.plots-window .sweep-run').dataset.running`, 30000);
     assert.match(await h.evaluate(`document.querySelector('.plots-window .sweep-status').textContent`), /5 points of k_1 from 0\.5 to 1\.5/);
-    // The SNDR by default (a band is set); every measure is offered.
-    const picks = await h.evaluate(`[...document.querySelectorAll('.plots-window .sweep-measures .net-pick')].map((p) => [p.textContent.replace(/\\s+/g, ' ').trim(), p.querySelector('input').checked])`);
-    assert.deepEqual(picks.slice(0, 3).map(([text]) => text), ['SNDR in band (dB)', 'Noise in band (dBFS)', 'Output tone (dBFS)']);
+    // The output's SNDR by default (a band is set): the nets in one row, the measures in the next.
+    const row = (n) => `[...document.querySelectorAll('.plots-window .sweep-measures .sweep-pick')[${n}].querySelectorAll('.net-pick')].map((p) => [p.textContent.replace(/\\s+/g, ' ').trim(), p.querySelector('input').checked])`;
+    const nets = await h.evaluate(row(0));
+    assert.deepEqual(nets[0], ['V', true]);
+    assert.ok(nets.slice(1).every(([, on]) => !on), JSON.stringify(nets));
+    const picks = await h.evaluate(row(1));
+    assert.deepEqual(picks.map(([text]) => text), ['SNDR in band (dB)', 'noise in band (dBFS)', 'tone (dBFS)', 'peak (dBFS)', 'mean (FS)', 'peak to peak (FS)', 'RMS (FS)', 'standard deviation (FS)', 'variance (FS²)']);
     assert.equal(picks[0][1], true);
-    assert.ok(picks.some(([text]) => /peak/.test(text)), JSON.stringify(picks));
     assert.ok(await h.evaluate(`document.querySelectorAll('.plots-window .sweep-plot .role-curve').length`) >= 1);
     // Another measure checked joins the plot, saved with the design.
-    await h.evaluate(`document.querySelectorAll('.plots-window .sweep-measures .net-pick input')[1].click()`);
+    await h.evaluate(`document.querySelectorAll('.plots-window .sweep-measures .sweep-pick')[1].querySelectorAll('.net-pick input')[1].click()`);
     await h.until(`${h.module('editor-state.js')}.then((m) => JSON.stringify(m.editor.circuit.windows.sweep.measures) === JSON.stringify(['sndr', 'noise']))`);
     // Held, it stays as k_2 moves and the sweep runs again, named by what differs.
     await h.evaluate(`document.querySelector('.plots-window .sweep-hold').click()`);
@@ -791,5 +794,34 @@ describe('signal-flow analysis and plots', { skip: browserSkip() }, () => {
     await h.until(`document.querySelector('.plots-window .signal-flow-view button[aria-pressed="true"]')?.textContent === 'Sweep'`);
     assert.equal(await h.evaluate(`document.activeElement?.textContent`), 'Sweep');
     assert.equal(await h.evaluate(`document.querySelector('.plots-window').matches(':focus-within')`), true);
+  });
+
+  test('the sweep measures any net: the nets and the measures are picked apart, each measure of each net a trace', async () => {
+    await openAnalysis('modulator');
+    await h.evaluate(`${h.module('editor-state.js')}.then((m) => { const c = m.editor.circuit; c.analysisValues.band = { bw: 0.01 }; c.analysisValues.coefficients = { ...c.analysisValues.coefficients, k_1: 1, k_2: 2 }; c.windows.sweep = { name: 'k_1', from: '0.5', to: '1.5', points: 3, amplitude: '-20', samples: 4096, measures: [] }; })`);
+    await derive();
+    await tab('Sweep');
+    await h.until(`!!document.querySelector('.plots-window .sweep-run') && !document.querySelector('.plots-window .signal-flow-sweep').hidden`);
+    const pick = (n, i) => h.evaluate(`document.querySelectorAll('.plots-window .sweep-measures .sweep-pick')[${n}].querySelectorAll('.net-pick input')[${i}].click()`);
+    // A second net, and the mean with the SNDR: four traces, which a legend names.
+    await pick(0, 1);
+    await pick(1, 4);
+    const sweep = await h.evaluate(`${h.module('editor-state.js')}.then((m) => m.editor.circuit.windows.sweep)`);
+    assert.deepEqual(sweep.metrics, ['sndr', 'mean']);
+    assert.equal(sweep.nets.length, 2);
+    assert.deepEqual(sweep.measures, ['sndr', 'mean:name:V', `sndr:${sweep.nets[1]}`, `mean:${sweep.nets[1]}`]);
+    assert.equal(await h.evaluate(`document.querySelectorAll('.plots-window .sweep-legend .net-pick').length`), 4);
+    await h.evaluate(`document.querySelector('.plots-window .sweep-run').click()`);
+    await h.until(`!document.querySelector('.plots-window .sweep-run').dataset.running`, 30000);
+    // The other net's SNDR is measured too: it was asked for.
+    assert.equal(await h.evaluate(`document.querySelectorAll('.plots-window .sweep-plot .role-curve').length`), 4);
+    // One measure left: the nets take the traces' colors, and the legend goes.
+    await pick(1, 0);
+    assert.equal(await h.evaluate(`!!document.querySelector('.plots-window .sweep-legend')`), false);
+    assert.equal(await h.evaluate(`document.querySelectorAll('.plots-window .sweep-measures .sweep-pick')[0].querySelectorAll('.net-pick-swatch[style*="background"]').length`), 2);
+    // A net's spectrum not measured yet asks for a sweep.
+    await pick(1, 2);
+    await pick(0, 2);
+    assert.match(await h.evaluate(`document.querySelector('.plots-window .sweep-status').textContent`), /Sweep again/);
   });
 });

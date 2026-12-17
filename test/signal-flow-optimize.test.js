@@ -925,6 +925,36 @@ test('a sweep steps evenly or in ratio, and each point measures its run', async 
   // A loop that runs away says so; its settings are kept as typed, bounded.
   assert.equal(simulatedMeasures({ circuit: modulator().toJSON(), options: { values: { k_1: 1, k_2: 2 }, sources: { U: 'input' }, input: 'U', output: 'name:V', frequency: 4 / 1024, samples: 4096, segment: 1024 }, amplitude: 3, segment: 1024 }).overloaded, true);
   assert.deepEqual(normalizeWindows({ sweep: { name: 'k_1', from: '1/2', to: '2', points: 999, scale: 'log', samples: 12, measures: ['sndr', 7] } }).sweep, { measures: ['sndr'], name: 'k_1', from: '1/2', to: '2', points: 201, scale: 'log', samples: 1024 });
+  // The nets and metrics picked, and None (no sine), are kept.
+  assert.deepEqual(normalizeWindows({ sweep: { input: '', nets: ['name:V', 3], metrics: ['mean'] } }).sweep, { measures: [], nets: ['name:V'], metrics: ['mean'], input: '' });
+  assert.deepEqual(normalizeWindows({ scope: { input: '' } }).scope, { nets: [], input: '' });
+});
+
+test('a sweep measures each net: its mean, spread, and peak, and its spectrum when asked', async () => {
+  const { simulatedMeasures, measureKey, measureParts } = await import('../src/core/analysis/spectrum-run.js');
+  const circuit = diagram(['add tone TONE1 --at 0 0 --value "0.5 1/16"', 'add constant CONST1 --at 0 400 --value 0.25', 'add signal_sum SUM1 --at 400 0', 'add gain K1 --at 800 0 --value 2', 'add output V --at 1200 0',
+    'connect TONE1.out SUM1.w', 'connect CONST1.out SUM1.s', 'connect SUM1.e K1.in', 'connect K1.out V.p']);
+  const ask = (measures) => simulatedMeasures({ circuit: circuit.toJSON(), options: { values: {}, sources: {}, input: 'TONE1', output: 'name:V', samples: 1024, segment: 256 }, amplitude: 0, segment: 256, edges: [1 / 8], measures });
+  const sum = ask([]).signals.find((s) => s.name === 'SUM_{1}').key;
+  const point = ask([`tone:${sum}`]);
+  const near = (key, value) => assert.ok(Math.abs(point.measures[key] - value) < 1e-9, `${key}: ${point.measures[key]}`);
+  // The output is 2 (0.5 sin + 0.25): the tone's own A, not the amplitude asked.
+  near('mean:name:V', 0.5);
+  near('pp:name:V', 2);
+  near('variance:name:V', 0.5);
+  near('std:name:V', Math.sqrt(0.5));
+  near('rms:name:V', Math.sqrt(0.75));
+  near('tone', 0);
+  // The sum's spectrum, asked for: its tone is 0.5 FS.
+  near(`mean:${sum}`, 0.25);
+  assert.ok(Math.abs(point.measures[`tone:${sum}`] - 20 * Math.log10(0.5)) < 1e-6, `${point.measures[`tone:${sum}`]}`);
+  // A net's spectrum is not measured unless a key asks for it.
+  assert.equal(`tone:${sum}` in ask([]).measures, false);
+  // The output's spectrum measures keep their short keys.
+  assert.equal(measureKey('sndr', 'name:V', 'name:V'), 'sndr');
+  assert.equal(measureKey('mean', 'name:V', 'name:V'), 'mean:name:V');
+  assert.deepEqual(measureParts('peak:net:N3', 'name:V'), { metric: 'peak', net: 'net:N3' });
+  assert.deepEqual(measureParts('noise', 'name:V'), { metric: 'noise', net: 'name:V' });
 });
 
 test('a sweep plot puts the unit its measures share on the y axis, and one measure\'s name too', async () => {

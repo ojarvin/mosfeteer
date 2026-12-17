@@ -390,10 +390,22 @@ amplitude, and f/fs each a number or a calculator expression (`1/64`,
 simulated at each value -- the sine into the source picked, at its
 amplitude (dBFS) and f/fs, its spectrum in segments of the samples picked
 (`spectrum-run.js` `simulatedMeasures`, in a worker thread, a point at a
-time) -- and what each run measures plotted over the values: the band's
-SNDR and noise, the output tone, and the peaks of the integrators, the
-quantizers' inputs, and the output (dBFS), each offered before any run
-(`simulationSignals`). It runs on Sweep only, a progress bar and "Point 3
+time) -- and what each run measures plotted over the values: each
+metric picked (`SWEEP_METRICS`) of each net picked, the two lists picked
+apart (`windows.sweep.nets`, `metrics`; the product is `measures`). The
+metrics are the band's SNDR and noise and the tone at the input f/fs
+(from the net's spectrum), and the peak (dBFS), mean, peak to peak, RMS,
+standard deviation (in full scales), and variance (full scales squared),
+from the net's values at each tick (`run`'s `stats`). A key is
+`<metric>:<net key>`, but the output's spectrum metrics keep the keys
+`sndr`, `noise`, and `tone` (`measureKey`), so the sweep plots before the
+two lists run again as they were. A net's spectrum costs a record of its
+samples (at the output's sample times, `run`'s `nets`), so a run records
+only the nets a spectrum metric is asked of; a pick that needs a new run
+says "Sweep again". The nets are offered before any run
+(`simulationSignals`). One metric picked colors the nets as the traces;
+one net the metrics; else a legend row names the traces. The sine source
+can be None (no sine) or a tone source, as in the Time view. It runs on Sweep only, a progress bar and "Point 3
 of 11" under it while it runs, Sweep turned to Stop; a point where the loop
 runs away has no values. Its settings and the measures shown are saved
 with the design (`Circuit#windows.sweep`); Hold keeps a copy of the sweep
