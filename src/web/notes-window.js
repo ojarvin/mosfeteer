@@ -40,6 +40,8 @@ import { reportTargets, resolveReportTarget } from '../core/report.js';
 import { addMissingNoteFigures, addNoteFigure, missingNoteFigures, noteFigureEntry, notesInsertChoices, notesOutline, notesShowFigure, placeNoteMention } from '../core/notes-outline.js';
 import { exportCircuit } from './export-ui.js';
 import { PASTED_IMAGE_TYPES, storedImage } from './copy-paste.js';
+import { checkNotes, notesCheckCount } from '../core/notes-check.js';
+import { openNotesAi } from './notes-ai.js';
 
 /** A pause this long ends one edit (one undo step). */
 const EDIT_PAUSE_MS = 1000;
@@ -128,6 +130,7 @@ function renderView() {
 export function renderNotesWindow() {
   // A drag changes no note, name, or figure: the view follows after it.
   if (!win || win.el.hidden || editor.drag) return;
+  renderCheck();
   if (editing) {
     // Changed under the field (an undo, a rename's rewritten mention): take it.
     if (normalizeNotes(win.source.value) !== notes()) win.source.value = notes();
@@ -142,6 +145,7 @@ function finishEditStep() {
   clearTimeout(pauseTimer);
   pauseTimer = null;
   endSettingsEdit();
+  renderCheck();
 }
 
 function onInput() {
@@ -448,8 +452,9 @@ function insertText(field, start, end, text) {
   if (!win || field !== win.source) return;
   field.focus();
   field.setSelectionRange(start, end);
-  // insertText keeps the field's own undo (Ctrl+Z) working.
-  if (!document.execCommand?.('insertText', false, text)) {
+  if (!text && start === end) return;
+  // insertText keeps the field's own undo (Ctrl+Z) working; with no text it is a delete.
+  if (!(text ? document.execCommand?.('insertText', false, text) : document.execCommand?.('delete'))) {
     field.setRangeText(text, start, end, 'end');
     field.dispatchEvent(new Event('input', { bubbles: true }));
   }
@@ -559,6 +564,8 @@ function build() {
   const copy = el('button', { type: 'button', class: 'notes-copy window-action', title: 'Copy as Markdown', text: 'Copy' });
   const report = el('button', { type: 'button', class: 'notes-report window-action', title: 'Export the notes and their figures', text: 'Report…' });
   const outline = el('button', { type: 'button', class: 'notes-outline window-action', title: 'Start the notes with every figure of the drawing', text: 'Outline' });
+  const check = el('button', { type: 'button', class: 'notes-check-run window-action', title: 'Check the notes', text: 'Check', 'aria-pressed': 'false' });
+  const ai = el('button', { type: 'button', class: 'notes-ai window-action', title: 'Copy for AI', text: 'AI…', 'aria-haspopup': 'dialog' });
   const table = el('button', { type: 'button', class: 'notes-table window-action', title: 'Table', text: 'Table…', 'aria-haspopup': 'menu', hidden: true });
   const insert = el('button', { type: 'button', class: 'notes-insert window-action', title: 'Insert a figure or a design', text: 'Insert…', 'aria-haspopup': 'menu', hidden: true });
   const view = el('div', { class: 'notes-view', tabindex: '0', 'aria-label': 'Notes' });
@@ -573,15 +580,19 @@ function build() {
     el('button', { type: 'button', class: 'notes-find-step', text: '↓', title: 'Next (Enter)', 'aria-label': 'Next match', onclick: () => stepFind(1) }),
     el('button', { type: 'button', class: 'notes-find-close', text: '×', title: 'Close (Escape)', 'aria-label': 'Close find', onclick: () => closeNotesFind() }),
   ]);
+  const checkPanel = el('div', { class: 'notes-check', role: 'group', 'aria-label': 'Check of the notes', hidden: true });
   const node = el('section', { class: 'floating-window notes-window', 'aria-labelledby': 'notes-title', hidden: true }, [
     el('header', { class: 'floating-window-header' }, [el('h2', { id: 'notes-title', class: 'floating-window-title', text: 'Notes' }), close]),
+    checkPanel,
     el('div', { class: 'notes-body' }, [find, empty, view, sourceMarks, source]),
-    el('footer', { class: 'window-footer' }, [outline, insert, table, report, copy, edit]),
+    el('footer', { class: 'window-footer' }, [outline, insert, table, check, ai, report, copy, edit]),
   ]);
   edit.addEventListener('click', () => (editing ? stopEditing() : startEditing()));
   copy.addEventListener('click', copyMarkdown);
   report.addEventListener('click', () => exportCircuit({ content: 'report' }));
   outline.addEventListener('click', writeOutline);
+  check.addEventListener('click', () => showCheck(win.checkPanel.hidden));
+  ai.addEventListener('click', () => { finishEditStep(); openNotesAi({ notes, apply: changeNotes }); });
   // Pressed, the field keeps its text cursor (and the editing its focus).
   table.addEventListener('pointerdown', (ev) => ev.preventDefault());
   table.addEventListener('click', openTable);
@@ -606,7 +617,7 @@ function build() {
   });
   canvasEl.closest('.canvas-pane').append(node);
   const chrome = floatingWindow(node, { key: 'notes', onClose: hide, resizable: true, toggleKey: 'N', help: 'notes', typeInto: () => (editing ? win.source : null) });
-  win = { el: node, view, source, sourceMarks, edit, copy, outline, table, insert, empty, chrome, find, findInput, findCount };
+  win = { el: node, check, checkPanel, view, source, sourceMarks, edit, copy, outline, table, insert, empty, chrome, find, findInput, findCount };
   // The marks behind the field scroll with it, and follow what is typed.
   source.addEventListener('scroll', () => { sourceMarks.scrollTop = source.scrollTop; });
   source.addEventListener('input', () => { if (!find.hidden) runFind({ move: false }); });
@@ -770,6 +781,69 @@ function writeOutline() {
   win.source.scrollTop = 0;
   win.copy.disabled = false;
   win.outline.hidden = true;
+}
+
+// ----- the check -------------------------------------------------------------------------
+
+/** What the check list was made from. */
+let checkedKey = null;
+
+/** Show or hide the check of the notes. The user opens it, as Design
+ *  Check: nothing says that there is something to look at before that. */
+function showCheck(on) {
+  win.checkPanel.hidden = !on;
+  win.check.setAttribute('aria-pressed', String(on));
+  checkedKey = null;
+  renderCheck();
+}
+
+/** Show the line `index` of the source, selected. */
+function editLine(index) {
+  if (!editing) startEditing();
+  const field = win.source;
+  const lines = field.value.split('\n');
+  const start = lines.slice(0, index).reduce((sum, text) => sum + text.length + 1, 0);
+  field.focus();
+  field.setSelectionRange(start, start + (lines[index]?.length || 0));
+  field.scrollTop += caretPoint(field, start).y - field.clientHeight / 3;
+}
+
+/** One kind of finding: its title, its count, and a row for each with what a
+ *  click does, and a button that repairs it. */
+function checkGroup(title, rows) {
+  if (!rows.length) return null;
+  return el('details', { class: 'check-group', open: true }, [
+    el('summary', { class: 'check-category' }, [el('span', { text: title }), el('span', { class: 'check-group-count', text: String(rows.length) })]),
+    ...rows.map(({ text, run, fix }) => {
+      const row = el('button', { type: 'button', class: 'check-issue', title: text, text, onclick: run });
+      if (!fix) return row;
+      return el('div', { class: 'check-issue-row' }, [row, el('button', { type: 'button', class: 'check-fix', text: fix.text, 'aria-label': `${fix.text}: ${text}`, onclick: fix.run })]);
+    }),
+  ]);
+}
+
+/** Draw the check list of the notes as they are now, if it is open. */
+function renderCheck() {
+  if (!win || win.checkPanel.hidden) return;
+  const key = { text: notes(), circuit: editor.circuit, revision: editor.modelRevision, designs: workspaceDesigns().length };
+  if (checkedKey && Object.keys(key).every((field) => checkedKey[field] === key[field])) return;
+  checkedKey = key;
+  const check = checkNotes(editor.circuit, key.text, { designs: workspaceDesigns().map((doc) => doc.name) });
+  const atLine = ({ line, message }) => ({ text: message, run: () => editLine(line) });
+  const groups = [
+    checkGroup('Not written', check.placeholders.map(atLine)),
+    checkGroup('Names that do not exist', check.problems.map(atLine)),
+    checkGroup('Figures not in the notes', check.missing.map((item) => {
+      const add = () => noteFigureAction(item.name)?.run();
+      return { text: `${item.name}: ${item.detail}`, run: add, fix: { text: 'Add', run: add } };
+    })),
+    checkGroup('Parts not mentioned', check.unmentioned.map((name) => ({
+      text: name,
+      run: () => { setSelection([name]); render(); },
+      fix: { text: 'Add', run: () => writeNoteAbout(name) },
+    }))),
+  ].filter(Boolean);
+  win.checkPanel.replaceChildren(...(notesCheckCount(check) ? groups : [el('div', { class: 'check-pass', text: notes() ? 'No issues found' : 'The notes are empty.' })]));
 }
 
 // ----- adding to the notes from the drawing ----------------------------------------------

@@ -192,6 +192,42 @@ over it; the current one is scrolled to by its mark and selected. Text
 typed in the source moves the marks, never the caret. `Enter` and `Shift+Enter` step through them
 (wrapping), `Esc` closes the bar and gives the focus back to the notes.
 
+## Check
+
+The notes window's **Check** (`notes check`) lists what to look at, only
+when the user opens it (`checkNotes`, `src/core/notes-check.js`): the
+outline's lines not replaced (`OUTLINE_PLACEHOLDERS`); parts, nets, values,
+figures, pictures, and designs named that do not exist; figures Outline
+places that the notes do not embed; and parts not mentioned (no ports,
+supplies, grounds, or what a tool drew). Code is not read. A row goes to
+its line or its part; **Add** puts a figure in its place or starts a line
+about the part. While the list is open it follows the notes. Nothing else
+in the editor tells of it. The command knows the workspace's designs on
+the server; without them it leaves the links to designs out.
+
+## Copy for AI
+
+**AI…** in the notes window (`src/web/notes-ai.js`) has the notes written by
+an AI chat with no link to the editor; the editor sends nothing.
+
+- **The prompt** (`notesPrompt`, `src/core/notes-prompt.js`): the request,
+  rules, the syntax, the parts with their sizes, values and the net on each
+  pin, the figures with the text of tables and equations, the free text on
+  the drawing, the notes, and the form of the answer. Of other designs it
+  has only the names of those linked to.
+- **The answer** (`readNotesAnswer`) is the complete notes between
+  `%%% NOTES <fingerprint>` and `%%% END`, with or without the chat's fence
+  and words around them. No first mark, two sets of notes, no end mark (cut
+  off), empty notes, or the prompt itself is refused with what to do.
+- **The problems** (`checkNotesAnswer`) do not stop it: a fingerprint of
+  other notes, names that do not exist (and were not wrong before), HTML,
+  and figures or pictures left out (a picture the notes do not place is not
+  saved). **Copy problems** is a message for the same chat that asks for a
+  corrected answer (`correctionPrompt`).
+- **The changes** (`src/core/notes-diff.js`, over `diffLines` of the save
+  history) each have a check box, with the words that differ marked. Apply
+  puts the chosen ones in, one undo step.
+
 ## Report
 
 The notes are also the text of the design's report (`src/core/report.js`,

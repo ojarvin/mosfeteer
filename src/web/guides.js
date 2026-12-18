@@ -259,6 +259,7 @@ export const GUIDES = Object.freeze([
       'To add an empty table, click **Table…** when you write. Then select the number of columns and rows.',
       'To change a table, put the text cursor in the table and click **Table…**. Click **Format** to align the columns. You can also insert, move, or delete a column or a row.',
       'You can paste cells from a spreadsheet or lines from a CSV file. Choose **Table** to add them as a table. Choose **Text** to keep them as text.',
+      'Click **Check** to see a list of things to look at in the notes. Click a line in the list to go to its place.',
       'Click **Copy** to copy the notes to the clipboard as plain Markdown.',
       'To find text in the notes, press `Ctrl/Cmd+F`. Press `Enter` to go to the next match. Press `Esc` to close the find bar.',
     ],
@@ -292,6 +293,16 @@ export const GUIDES = Object.freeze([
         ],
       },
       {
+        title: 'What Check finds',
+        items: [
+          'Lines of the outline that you did not replace with text.',
+          'Names of parts, nets, figures, pictures, and designs that do not exist.',
+          'Figures on the drawing that the notes do not show. Click **Add** to put one in its section.',
+          'Parts that the notes do not mention. Ports, supplies, and grounds are not in this list.',
+          'The check does not change the notes. Without it, the editor does not tell you about these items.',
+        ],
+      },
+      {
         title: 'Keys when you write',
         rows: [
           ['Tab   Shift+Tab', 'Increase or decrease the indent of the selected lines.'],
@@ -311,8 +322,46 @@ export const GUIDES = Object.freeze([
         ],
       },
     ],
-    related: ['report'],
-    keywords: 'notes markdown text write mention link math tex picture screenshot syntax table column row align format',
+    related: ['report', 'notes-ai'],
+    keywords: 'notes check markdown text write mention link math tex picture screenshot syntax table column row align format',
+    doc: 'notes-and-history.md',
+  },
+  {
+    id: 'notes-ai',
+    title: 'Write notes with an AI',
+    intro: 'An AI chat can write or correct the notes. The editor makes a prompt that you copy into the chat, and reads the answer that you paste back. The editor sends nothing itself.',
+    steps: [
+      'In the notes window, click **AI…**.',
+      'Type what the AI must do, for example ``Explain the bias circuit``.',
+      'Click **Copy prompt**. Paste the prompt into an AI chat.',
+      'Copy the answer from the chat. Paste it into the **Answer** field.',
+      'Read the changes. To leave a change out, clear its check box.',
+      'Click **Apply**. One undo takes all the changes back.',
+    ],
+    sections: [
+      {
+        title: 'What the prompt contains',
+        items: [
+          'The notes, and the syntax that the notes use.',
+          'The parts with their types, sizes, values, and connections.',
+          'The figures, with the text of the tables and equations. The prompt does not contain pictures or the data of plots.',
+          'The names of the designs that this design links to, but not their contents.',
+          'The AI service gets all of this. Do not paste the prompt into a chat that must not have the design.',
+        ],
+      },
+      {
+        title: 'What the editor checks',
+        items: [
+          'The answer must have its first and last mark lines. Without them the answer is not complete, and the editor does not apply it.',
+          'The editor tells you if the notes changed after you copied the prompt, or if the answer is for a different design.',
+          'It lists names that do not exist, and figures and pictures that the answer left out.',
+          'To tell the AI about these problems, click **Copy problems**. Paste the message into the same chat.',
+          'The editor cannot know if the text is correct. Read it before you use it.',
+        ],
+      },
+    ],
+    related: ['notes', 'report'],
+    keywords: 'ai chat llm claude chatgpt assistant prompt write notes answer diff changes',
     doc: 'notes-and-history.md',
   },
   {

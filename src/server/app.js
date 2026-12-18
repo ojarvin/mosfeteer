@@ -537,8 +537,8 @@ export async function startApp({
       }
       const results = [];
       let mutated = false;
-      // Read only for a command that needs them: arrange searches them, a report includes them.
-      const io = lines.some((line) => /^\s*(arrange|report)\b/i.test(line)) ? { designs: await otherDesigns(path) } : {};
+      // Read only for a command that needs them: arrange searches them, a report includes them, the notes link to them.
+      const io = lines.some((line) => /^\s*(arrange|report|notes?\s+check)\b/i.test(line)) ? { designs: await otherDesigns(path), name } : {};
       // A data plot's file comes with the command (the CLI reads it): the
       // server never reads a path it is given.
       const files = body.files && typeof body.files === 'object' ? body.files : {};

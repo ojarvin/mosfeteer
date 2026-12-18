@@ -245,6 +245,12 @@ function codeRanges(text) {
   return ranges;
 }
 
+/** `text` with its code as spaces: the same length and lines. */
+export function withoutCode(text) {
+  const source = String(text ?? '');
+  return codeRanges(source).reduce((out, [a, b]) => out.slice(0, a) + source.slice(a, b).replace(/[^\n]/g, ' ') + out.slice(b), source);
+}
+
 /** Whether each of `lines` is in fenced code (its fences too). */
 export function noteCodeLines(lines) {
   const ranges = fenceRanges(lines.join('\n'));

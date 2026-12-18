@@ -45,6 +45,7 @@ import { applyArrangement, arrangementCandidates } from './arrange.js';
 import { builtInDrawings, cellPatterns } from './arrange-builtins.js';
 import { arrangeFigures, figureBounds, listFigures, plotKey } from './figures.js';
 import { buildReport, namePicture, reportTargets } from './report.js';
+import { checkNotes, notesCheckText } from './notes-check.js';
 import { addMissingNoteFigures, addNoteFigure, noteFigureEntry, notesOutline, notesShowFigure } from './notes-outline.js';
 import { parsePageGuide } from './page-guide.js';
 import { findInLabels, replaceInLabels } from './label-search.js';
@@ -589,6 +590,8 @@ export function commandHelp() {
     '                                   append adds TEXT as a new line. append without TEXT adds an empty line.',
     '  notes load FILE                - Replace the notes with a Markdown file. The CLI reads the file and sends it.',
     '  notes markdown                 - Show the notes as plain Markdown, with mentions and design links as their names.',
+    '  notes check                    - List what to look at in the notes: outline text that is not written, names that do not exist,',
+    '                                   figures that the notes do not show, and parts that they do not mention.',
     '  notes outline [--name TITLE]   - Start empty notes as a report. The outline has the circuit, the beats, the timing diagram, and all',
     '                                   annotated figures. Each figure has a caption and a line for your text.',
     '  notes outline --missing        - Add the figures that the outline has and the notes do not show. The command does not change your text.',
@@ -1497,6 +1500,11 @@ function dispatch(circuit, cmd, pos, flags, io) {
       circuit.notes = '';
       return result('(no notes)', { notes: '' }, changed);
     }
+    if (pos.length === 1 && pos[0] === 'check') {
+      const designs = io?.designs ? [...io.designs.map((entry) => entry.name), ...(io.name ? [io.name] : [])] : null;
+      const check = checkNotes(circuit, circuit.notes, { designs });
+      return result(notesCheckText(check), { ...check, missing: check.missing.map((item) => item.name) });
+    }
     if (pos.length === 1 && pos[0] === 'markdown') {
       const markdown = notesMarkdown(circuit.notes, circuit.pictures, { value: (name, field) => mentionValue(circuit, name, field) });
       return result(markdown || '(no notes)', { markdown });
@@ -1532,7 +1540,7 @@ function dispatch(circuit, cmd, pos, flags, io) {
       circuit.notes = normalizeNotes(notesOutline(circuit, { name: flags.name ? flags.name[0] : 'Design' }));
       return result(circuit.notes, { notes: circuit.notes }, true);
     }
-    throw new Error('usage: notes | notes set TEXT | notes append [TEXT] | notes load FILE | notes clear | notes markdown | notes add FIGURE [--caption TEXT] | notes outline [--name TITLE] | notes outline --missing');
+    throw new Error('usage: notes | notes set TEXT | notes append [TEXT] | notes load FILE | notes clear | notes markdown | notes check | notes add FIGURE [--caption TEXT] | notes outline [--name TITLE] | notes outline --missing');
   }
   if (cmd === 'history') return historyCommand(circuit, pos, flags, result);
   if (cmd === 'tag' || cmd === 'tags') {

@@ -10312,3 +10312,50 @@ html.dark[data-accent] {
 .notes-source-marks mark { color: transparent; background: var(--accent-mid); border-radius: 2px; }
 .notes-source-marks mark.current { background: var(--accent-strong); }
 .notes-source.finding { position: relative; z-index: 1; background: transparent; }
+
+/* The check of the notes (notes-window.js renderCheck), over the notes. */
+.notes-check {
+  flex: 0 1 auto;
+  max-height: 14rem;
+  overflow-y: auto;
+  padding: var(--space-4) var(--space-6);
+  border-bottom: 1px solid var(--border);
+  font-size: var(--text-sm);
+}
+.notes-check[hidden] { display: none; }
+.notes-check .check-pass { margin: 0; }
+.notes-check .check-issue { color: var(--text); border-color: var(--border); }
+
+/* Copy for AI (notes-ai.js). */
+.notes-ai-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: min(46rem, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  box-sizing: border-box;
+}
+.notes-ai-dialog:not([open]) { display: none; }
+.notes-ai-dialog :is(.export-dialog-head, p) { margin: 0; }
+.notes-ai-dialog > * { flex: 0 0 auto; }
+.notes-ai-dialog textarea { width: 100%; box-sizing: border-box; resize: vertical; font: var(--text-sm) var(--font-mono); }
+.notes-ai-copy-row { display: flex; align-items: center; gap: var(--space-4); }
+.notes-ai-warnings { margin: 0; padding: var(--space-3) var(--space-4) var(--space-3) var(--space-10); max-height: 8rem; overflow-y: auto; color: var(--danger); background: var(--danger-tint); border-radius: var(--radius-sm); font-size: var(--text-sm); }
+.notes-diff {
+  flex: 1 1 auto;
+  min-height: 6rem;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font: var(--text-sm) / 1.5 var(--font-mono);
+}
+.notes-diff-line { min-height: 1.5em; padding: 0 var(--space-3); white-space: pre-wrap; overflow-wrap: anywhere; }
+.notes-diff-line:is(.same, .gap) { padding-left: calc(2.2rem + var(--space-3)); color: var(--text-dim); }
+.notes-diff-change { display: grid; grid-template-columns: 2.2rem 1fr; align-items: start; }
+.notes-diff-change > input { justify-self: center; margin-top: 0.3em; }
+.notes-diff-line.removed { background: var(--danger-tint); }
+.notes-diff-line.added { background: color-mix(in srgb, var(--ok) 12%, transparent); }
+.notes-diff-line del { background: var(--danger-mid); text-decoration: none; }
+.notes-diff-line ins { background: color-mix(in srgb, var(--ok) 32%, transparent); text-decoration: none; }
+.notes-diff-change.left-out .added { opacity: 0.4; text-decoration: line-through; }
+.notes-diff-change.left-out .removed { background: none; }

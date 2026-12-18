@@ -234,8 +234,12 @@ Sizes and analysis when the request asks for them; notes and tags always.
   Write the Markdown to a file and `notes load notes.md`, or
   build it with `notes set TEXT` and `notes append TEXT` (`notes append`
   alone adds an empty line; indentation after `append ` is kept for nested
-  lists). Mention parts and nets as `@M1`, `@V_{OUT}`; place figures with
-  `![[circuit|caption]]` or `![[F1|caption]]` (ids from `figures`).
+  lists). Mention parts and nets as `@M1`, `@V_{OUT}`; write a size or a
+  value as `@M1.size`, `@M1.W`, or `@R1.value`, which follows the part;
+  place figures with `![[circuit|caption]]` or `![[F1|caption]]` (ids from
+  `figures`), or with `notes add F1`. `notes check` lists outline text not
+  written, names that do not exist, figures not shown, and parts not
+  mentioned.
   `report` renders the notes with numbered figures.
 
 ### Choosing AC grounds
