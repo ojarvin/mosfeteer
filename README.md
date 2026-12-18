@@ -31,8 +31,15 @@ papers, slides, and design documentation.
 
 ## Start
 
-You need [Node.js](https://nodejs.org/) 18 or newer. There is nothing
-else to install.
+To use the editor without an installation, open
+**[ojarvin.github.io/mosfeteer](https://ojarvin.github.io/mosfeteer/)** in
+Chrome or Edge and select a folder for your designs. The designs stay on
+your computer. Firefox and Safari also work, but they save each design as
+a download.
+
+To install it, and to edit designs from the command line,
+you need [Node.js](https://nodejs.org/) 18 or newer. There is nothing else
+to install.
 
 ```sh
 git clone https://github.com/ojarvin/mosfeteer.git
@@ -43,10 +50,8 @@ node launch.mjs
 The editor opens in its own window. On Windows, you can also start it
 with a double-click on `Mosfeteer.cmd`. On Linux and
 macOS, `node launch.mjs --install` adds Mosfeteer to the application
-menu. If you do not have Node.js, open
-[`browser-only/index.html`](browser-only/index.html) in Chrome or Edge
-and select a folder for your designs. Firefox and Safari also work, but
-they save each design as a download.
+menu. To use the editor offline without Node.js, copy the folder
+[`browser-only`](browser-only) and open its `index.html` in Chrome or Edge.
 
 Each design is one JSON file. By default, new designs go in
 `~/Documents/Schematics`, but you can choose another folder.

@@ -32,11 +32,13 @@ export function defaultExportDirectory(workspaceState = {}, { browserOnly = fals
   return home.endsWith(separator) ? `${home}Pictures` : `${home}${separator}Pictures`;
 }
 
+/** The browser-only build says so itself, on a disk or on a web host; the
+ *  local server's page is asked with `?browser-only=1`. */
 function browserOnlyRequested(location = globalThis.location) {
+  if (globalThis.__MOSFETEER_BROWSER_ONLY) return true;
   if (!location) return false;
   try {
-    return location.protocol === 'file:'
-      || new URLSearchParams(location.search || '').get('browser-only') === '1';
+    return new URLSearchParams(location.search || '').get('browser-only') === '1';
   } catch {
     return false;
   }

@@ -38,7 +38,9 @@ read the one for the area you change before changing it.
 - `src/server/` — loopback HTTP server, document I/O, settings, and export.
 - `src/web/` — browser editor, persistence adapter, interaction, and styles.
 - `src/cli/index.js` — thin HTTP client for scripted editing.
-- `browser-only/` — the generated single-folder build (`npm run browser-only`).
+- `browser-only/` — the generated single-folder build (`npm run browser-only`);
+  CI publishes it at <https://ojarvin.github.io/mosfeteer/> after a push to
+  `main` passes the tests.
 - `test/` — Node test suite.
 - `guidelines/` — role and visual-quality instructions.
 - `docs/` — focused contracts and architecture.
