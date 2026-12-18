@@ -23,7 +23,12 @@ describe('gestures', { skip: browserSkip() }, () => {
   beforeEach(() => fresh('amp', amplifier()));
 
   const ed = (expression) => h.evaluate(`${h.module('editor-state.js')}.then((m) => { const e = m.editor; const c = e.circuit; return ${expression}; })`);
-  const at = (x, y) => h.evaluate(`${h.module('canvas-view.js')}.then((m) => m.worldToClient(${x}, ${y}))`);
+  /** Where a point of the drawing is on the page, after what was just added
+   *  is drawn: a press before that finds nothing there. */
+  const at = async (x, y) => {
+    await h.settle();
+    return h.evaluate(`${h.module('canvas-view.js')}.then((m) => m.worldToClient(${x}, ${y}))`);
+  };
   const drag = async (from, to, { button = 'left', modifiers = 0, steps = 6, holdMs = 0 } = {}) => {
     const a = await at(from.x, from.y);
     const b = await at(to.x, to.y);
