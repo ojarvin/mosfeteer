@@ -5,10 +5,11 @@
  * listed at the text cursor; the list scrolls. Up/Down choose, Enter or Tab puts
  * the choice in, Esc closes the list; typing on narrows it. When a figure
  * is being completed, the next click on the drawing puts in the figure it
- * lands on (`figureAt`).
+ * lands on (`figureAt`). When a mention is, it puts in the part or net
+ * (`mentionAt`).
  */
 
-import { noteCompletion } from '../core/notes.js';
+import { mentionToken, noteCompletion } from '../core/notes.js';
 import { element as el } from './dom.js';
 
 /** Where the text cursor of `field` is, in pixels from the field's top-left
@@ -32,17 +33,19 @@ export function caretPoint(field, index) {
  * Complete in `field`; `names()` gives `{ designs, parts, nets }` as they
  * are now. The list goes in the field's parent, which is positioned.
  */
-export function attachNoteCompletion(field, names, { canvas = null, figureAt = null } = {}) {
+export function attachNoteCompletion(field, names, { canvas = null, figureAt = null, mentionAt = null } = {}) {
   const list = el('ul', { class: 'notes-suggestions', id: 'notes-suggestions', role: 'listbox', 'aria-label': 'Completions', hidden: true });
   field.parentElement.append(list);
   field.setAttribute('aria-autocomplete', 'list');
   field.setAttribute('aria-controls', list.id);
   let found = null;
   let active = 0;
-  // A figure completion the field left for the drawing: the next click
-  // there puts in the figure it lands on.
+  // A completion the field left for the drawing: the next click there puts
+  // in the figure, or the part or net, it lands on.
   let armed = null;
-  const picksFigure = (kind) => !!(canvas && figureAt) && (kind === 'figure' || kind === 'design');
+  const picks = { figure: figureAt, design: figureAt, mention: mentionAt };
+  const picksFrom = (kind) => (canvas && picks[kind]) || null;
+  const hint = (kind) => (kind === 'mention' ? 'Or click a part or a net on the drawing' : 'Or click a figure on the drawing');
 
   const close = () => {
     found = null;
@@ -61,7 +64,7 @@ export function attachNoteCompletion(field, names, { canvas = null, figureAt = n
       row.addEventListener('pointerdown', (ev) => ev.preventDefault());
       row.addEventListener('click', () => accept(index));
       return row;
-    }), ...(picksFigure(found.kind) ? [el('li', { class: 'notes-suggestion-hint', role: 'presentation', text: 'Or click a figure on the drawing' })] : []));
+    }), ...(picksFrom(found.kind) ? [el('li', { class: 'notes-suggestion-hint', role: 'presentation', text: hint(found.kind) })] : []));
     list.hidden = false;
     const at = caretPoint(field, found.start);
     list.style.left = `${Math.max(0, Math.min(field.offsetLeft + at.x, field.offsetLeft + field.clientWidth - list.offsetWidth))}px`;
@@ -125,8 +128,8 @@ export function attachNoteCompletion(field, names, { canvas = null, figureAt = n
   });
   field.addEventListener('scroll', () => { if (found) show(); });
   // The completion open now, as a click on the drawing can finish it.
-  const pending = () => (found && picksFigure(found.kind)
-    ? { start: found.start, end: found.end, value: field.value, embed: field.value.startsWith('![[', found.start) }
+  const pending = () => (found && picksFrom(found.kind)
+    ? { kind: found.kind, start: found.start, end: found.end, value: field.value, embed: field.value.startsWith('![[', found.start) }
     : null);
   // Whether the press that takes the focus away is on the drawing.
   let pressOnCanvas = false;
@@ -140,9 +143,10 @@ export function attachNoteCompletion(field, names, { canvas = null, figureAt = n
     const pick = armed || pending();
     armed = null;
     if (!pick || field.value !== pick.value || !field.isConnected || field.offsetParent === null) return;
-    const name = figureAt(ev.clientX, ev.clientY);
+    const name = picksFrom(pick.kind)(ev.clientX, ev.clientY);
     if (!name) return;
-    found = { kind: 'figure', start: pick.start, end: pick.end, items: [{ name, insert: `${pick.embed ? '![[' : '[[#'}${name}]]` }] };
+    const insert = pick.kind === 'mention' ? mentionToken(name) : `${pick.embed ? '![[' : '[[#'}${name}]]`;
+    found = { kind: pick.kind, start: pick.start, end: pick.end, items: [{ name, insert }] };
     accept(0);
   });
   return { close };

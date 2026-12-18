@@ -26561,9 +26561,11 @@ let buildReport, namePicture, reportTargets; __bind(() => { ({ buildReport, name
 let addMissingNoteFigures, addNoteFigure, noteFigureEntry, notesOutline, notesShowFigure; __bind(() => { ({ addMissingNoteFigures, addNoteFigure, noteFigureEntry, notesOutline, notesShowFigure } = __require("src/core/notes-outline.js")); });
 let parsePageGuide; __bind(() => { ({ parsePageGuide } = __require("src/core/page-guide.js")); });
 let findInLabels, replaceInLabels; __bind(() => { ({ findInLabels, replaceInLabels } = __require("src/core/label-search.js")); });
+let mentionValue; __bind(() => { ({ mentionValue } = __require("src/core/mention-values.js")); });
 let normalizeNotes, notesMarkdown; __bind(() => { ({ normalizeNotes, notesMarkdown } = __require("src/core/notes.js")); });
 let checkpointHistory, historyEntries, historyEntryState, historyText, pinHistoryEntry, removeHistoryEntry, settledHistory, unpinHistoryEntry; __bind(() => { ({ checkpointHistory, historyEntries, historyEntryState, historyText, pinHistoryEntry, removeHistoryEntry, settledHistory, unpinHistoryEntry } = __require("src/core/save-history.js")); });
 let numberText, siText; __bind(() => { ({ numberText, siText } = __require("src/core/number-text.js")); });
+
 
 
 
@@ -27149,7 +27151,7 @@ function commandHelp() {
     '  swap <refdes> [type]           - Change the type of a part and keep its wires. Without a type, the command lists the types.',
     '  tag [list] | tag add|rm|set NAME ... - Show or change the tags of the document. In the Atlas, #NAME finds the tags.',
     '  notes | notes set TEXT | notes append [TEXT] | notes clear - Show or change the notes of the design (Markdown with $math$).',
-    '                                   @M1 or @V_{out} refers to a part or a net. [[design]] is a link to a different design.',
+    '                                   @M1 or @V_{out} refers to a part or a net. @M1.W shows a size (size, W, L, m), @R1.value a value. [[design]] is a link to a different design.',
     '                                   ![[circuit]] adds a figure to the report. [^https://...|title] is a citation.',
     '                                   append adds TEXT as a new line. append without TEXT adds an empty line.',
     '  notes load FILE                - Replace the notes with a Markdown file. The CLI reads the file and sends it.',
@@ -28063,7 +28065,7 @@ function dispatch(circuit, cmd, pos, flags, io) {
       return result('(no notes)', { notes: '' }, changed);
     }
     if (pos.length === 1 && pos[0] === 'markdown') {
-      const markdown = notesMarkdown(circuit.notes, circuit.pictures);
+      const markdown = notesMarkdown(circuit.notes, circuit.pictures, { value: (name, field) => mentionValue(circuit, name, field) });
       return result(markdown || '(no notes)', { markdown });
     }
     if (pos[0] === 'load') {
@@ -35352,6 +35354,73 @@ function mathRuns(text) {
     if (/^[|)]/.test(runs[i].text) && new RegExp(`${ITALIC.source}$`, 'u').test(runs[i - 1].text)) runs[i].text = HAIR + runs[i].text;
   }
   return runs;
+}
+
+};
+
+__modules["src/core/mention-values.js"] = function (__require, __exports) {
+__exports.mentionValue = mentionValue;
+__exports.partValues = partValues;
+let mosSizeTex; __bind(() => { ({ mosSizeTex } = __require("src/core/mos-size.js")); });
+let resolveMention; __bind(() => { ({ resolveMention } = __require("src/core/notes.js")); });
+let isNumberValue, valueTex, valueText; __bind(() => { ({ isNumberValue, valueTex, valueText } = __require("src/core/part-value.js")); });
+let lengthText, partKind; __bind(() => { ({ lengthText, partKind } = __require("src/core/parts-table.js")); });
+let stripMathDelimiters; __bind(() => { ({ stripMathDelimiters } = __require("src/core/tex-markup.js")); });
+/**
+ * A part's size or value in the text of the notes: `@M1.W` reads 2 µm and
+ * `@R1.value` reads 10 kΩ, from the part as it is now. The mention before
+ * the dot is an ordinary one (notes.js), so a rename and a hover act on it
+ * as on any other.
+ */
+
+
+
+
+
+
+
+/** What each kind of part can show, by the field's name in lower case. */
+const FIELDS = {
+  size: {
+    w: ({ size }) => ({ text: lengthText(size.w) }),
+    l: ({ size }) => ({ text: lengthText(size.l) }),
+    m: ({ size }) => ({ text: String(size.m) }),
+    size: ({ size }) => ({ tex: stripMathDelimiters(mosSizeTex(size)) }),
+  },
+  value: {
+    value: ({ value, type }) => (isNumberValue(value, type) ? { text: valueText(value, type) } : { tex: valueTex(value, type) }),
+  },
+};
+
+/** The names of those fields as they are written. */
+const FIELD_NAMES = { size: ['size', 'W', 'L', 'm'], value: ['value'] };
+
+const filled = (component) => (partKind(component) === 'size' ? !!component.size : !!String(component.value ?? '').trim());
+
+/**
+ * What `@name.field` shows in `circuit`: `{ text }`, or `{ tex }` for math,
+ * or `{ missing }` with the reason. Null when `name` is no part with a size
+ * or a value: the dot is then text after an ordinary mention.
+ */
+function mentionValue(circuit, name, field) {
+  const found = resolveMention(circuit, name);
+  const component = found?.kind === 'component' ? circuit.components.get(found.refdes) : null;
+  const kind = partKind(component);
+  if (!kind) return null;
+  const read = FIELDS[kind][String(field).toLowerCase()];
+  if (!read) return { missing: `${component.refdes} has no ${field}` };
+  return filled(component) ? read(component) : { missing: `${component.refdes} has no ${kind}` };
+}
+
+/** The values a part can show now: `[{ field, text }]`, `text` plain. */
+function partValues(component) {
+  const kind = partKind(component);
+  if (!kind || !filled(component)) return [];
+  const { size } = component;
+  return FIELD_NAMES[kind].map((field) => {
+    const shown = FIELDS[kind][field.toLowerCase()](component);
+    return { field, text: field === 'size' ? `${lengthText(size.w)} / ${lengthText(size.l)}${size.m > 1 ? `, m = ${size.m}` : ''}` : shown.text ?? shown.tex };
+  });
 }
 
 };
@@ -43841,6 +43910,15 @@ function mathHtml(tex, display) {
 
 const SAFE_URL = /^(https?:|mailto:)/i;
 
+/** A part's size or value (mention-values.js `{ text }`, `{ tex }`, or
+ *  `{ missing }`): plain in a report, and in the notes window a mention of
+ *  the part, to hover and click. */
+function valueHtml(name, field, value, context) {
+  const shown = value.missing ? escapeHtml(`${name}.${field}`) : value.tex ? mathHtml(value.tex, false) : escapeHtml(value.text);
+  if (context.mentionHtml) return value.missing ? `<span class="missing-value">${shown}</span>` : shown;
+  return `<a href="#" class="note-mention note-value ${value.missing ? 'note-mention-missing' : 'note-mention-component'}" data-mention="${escapeHtml(name)}" title="${escapeHtml(value.missing || `${name}.${field}`)}">${shown}</a>`;
+}
+
 /**
  * One line of inline Markdown as HTML. `context.mention(name)` says what a
  * mention resolves to (null: nothing), `context.design(name)` whether a
@@ -43886,13 +43964,16 @@ function inlineHtml(text, context) {
   source = source.replace(/\[([^\]\n]+)\]\(([^)\s]+)\)/g, (whole, label, url) => (SAFE_URL.test(url)
     ? hold(`<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(label)}</a>`)
     : whole));
-  source = source.replace(MENTION, (_, before, token) => {
+  source = source.replace(MENTION, (_, before, token, field) => {
     const name = tokenName(token);
     const target = context.mention?.(name) ?? null;
-    if (context.mentionHtml) return before + hold(context.mentionHtml(name, target, markupHtml(name)));
+    const value = field ? context.value?.(name, field) ?? null : null;
+    if (value) return before + hold(valueHtml(name, field, value, context));
+    const rest = field ? `.${field}` : '';
+    if (context.mentionHtml) return before + hold(context.mentionHtml(name, target, markupHtml(name))) + rest;
     const kind = target?.kind || 'missing';
     const title = target ? '' : ' title="Nothing of this name in the design"';
-    return before + hold(`<a href="#" class="note-mention note-mention-${kind}" data-mention="${escapeHtml(name)}"${title}>@${markupHtml(name)}</a>`);
+    return before + hold(`<a href="#" class="note-mention note-mention-${kind}" data-mention="${escapeHtml(name)}"${title}>@${markupHtml(name)}</a>`) + rest;
   });
   // An abbreviation stays on the line of the number it names: Fig. 2, Eq. (3).
   source = source.replace(/\b([A-Z][a-z]{0,4}\.) (?=[(\d])/g, '$1\u00a0');
@@ -44001,7 +44082,8 @@ function sectionPlaceholder(entry, context) {
  * The notes as HTML. `context` (each field optional):
  * - `picture(id)`: a pasted picture's data URL (null: none).
  * - `mention(name)`: what a mention resolves to; `design(name)`: whether a
- *   linked design exists; `figure(name)`: what an embed draws (null: nothing).
+ *   linked design exists; `value(name, field)`: what `@M1.W` shows
+ *   (mention-values.js); `figure(name)`: what an embed draws (null: nothing).
  * - `mentionHtml(name, target, nameHtml)`, `designHtml(name, exists)`,
  *   `figureHtml({ name, caption, captionHtml, number, target, under })`: draw
  *   those another way (the report's); `under` is the element level of the
@@ -44408,13 +44490,13 @@ function addNoteFigure(circuit, item, { notes = circuit.notes, designs = [] } = 
 
 /**
  * Written notes with a line to write about the part or net `name` in:
- * `- @M1: `, after the last such line, else at the end of the Circuit
+ * `- @M1: `, or `- @M1 (@M1.size): ` with `field`, after the last such line, else at the end of the Circuit
  * section, else at the end. Returns `{ text, caret }`, `caret` the end of the line.
  */
-function placeNoteMention(notes, name) {
+function placeNoteMention(notes, name, { field = null } = {}) {
   const { lines, headings } = readLines(notes);
   const code = noteCodeLines(lines);
-  const item = `- ${mentionToken(name)}: `;
+  const item = `- ${mentionToken(name)}${field ? ` (${mentionToken(name)}.${field})` : ''}: `;
   const last = lines.findLastIndex((line, index) => !code[index] && /^- @\S.*?: /.test(`${line} `));
   const heading = headings.find(({ title }) => title === SECTIONS[0].title.toLowerCase());
   const next = heading && headings.find(({ index }) => index > heading.index);
@@ -44543,7 +44625,9 @@ let formatNotesTable, isTableStart; __bind(() => { ({ formatNotesTable, isTableS
  *   names a part or a net of the design. Part names win over net names;
  *   both compare the way the Atlas search does (`@vout` finds `V_{out}`).
  *   Renaming the part or net rewrites its mentions in the same step
- *   (`Circuit#renameComponent`, `#renameNet`).
+ *   (`Circuit#renameComponent`, `#renameNet`). A field after it,
+ *   `@M1.W` or `@R1.value`, shows that part's size or value
+ *   (mention-values.js).
  * - a design link, `[[amp]]`, names another design of the workspace;
  *   renaming that design relinks it like a part's link
  *   (`relinkDocumentState`).
@@ -44673,7 +44757,8 @@ function sameAuthors(a, b) {
 // label-like one: letters, digits, underscores, an optional `_{...}`
 // subscript and `^{...}` superscript.
 const BARE_NAME = '[A-Za-z][A-Za-z0-9]*(?:_(?!\\{)[A-Za-z0-9]+)*(?:_\\{[^{}\\s]*\\})?(?:\\^\\{[^{}\\s]*\\})?';
-const MENTION = new RegExp(`(^|[^\\w@\\\\])@(\\{[^{}\\n]+\\}|${BARE_NAME})`, 'g');
+// A field after it (`@M1.W`) is the third group.
+const MENTION = new RegExp(`(^|[^\\w@\\\\])@(\\{[^{}\\n]+\\}|${BARE_NAME})(?:\\.(size|value|[WLMwlm])(?![\\w.]*\\w))?`, 'g');
 const BARE = new RegExp(`^${BARE_NAME}$`);
 
 /** The name a mention token spells: `{a b}` reads `a b`. */
@@ -44693,7 +44778,7 @@ function findMentions(text) {
   const source = String(text ?? '');
   for (const match of source.matchAll(MENTION)) {
     const index = match.index + match[1].length;
-    found.push({ name: tokenName(match[2]), index, length: match[0].length - match[1].length });
+    found.push({ name: tokenName(match[2]), index, length: match[2].length + 1, ...(match[3] ? { field: match[3] } : {}) });
   }
   return found;
 }
@@ -44736,8 +44821,9 @@ function renameMentions(text, from, to) {
  * The notes as plain Markdown, to read outside the editor: a mention as its
  * name (`$...$` math when it has a subscript or superscript, as it is
  * drawn), a design link as the design's name. Code is left as it is.
+ * `value(name, field)` is what a field shows (mention-values.js).
  */
-function notesMarkdown(text, pictures = {}) {
+function notesMarkdown(text, pictures = {}, { value = () => null } = {}) {
   // `lead`: the characters a match takes before its reference.
   const outsideCode = (source, pattern, replace, lead = () => 0) => {
     const code = codeRanges(source);
@@ -44748,9 +44834,11 @@ function notesMarkdown(text, pictures = {}) {
   };
   const citations = noteCitations(text);
   const cited = outsideCode(String(text ?? ''), CITATION, (whole, target) => `[${citationOf(citations, target).number}]`);
-  const mentions = outsideCode(cited, MENTION, (whole, before, token) => {
+  const mentions = outsideCode(cited, MENTION, (whole, before, token, field) => {
     const name = tokenName(token);
-    return before + (/[_^]\{/.test(name) ? `$${name}$` : name);
+    const shown = field ? value(name, field) : null;
+    if (shown?.text || shown?.tex) return before + (shown.text ?? `$${shown.tex}$`);
+    return before + (/[_^]\{/.test(name) ? `$${name}$` : name) + (field ? `.${field}` : '');
   }, (match) => match[1].length);
   const linked = outsideCode(mentions, DESIGN_LINK, (whole, name) => name.trim());
   // A picture travels inside the Markdown, as its data.
@@ -44807,11 +44895,13 @@ function matchRank(name, typed) {
  * of its detail (`data`, `bode`); after
  * `@`, the parts and nets (those a mention of that name can find: a net
  * is left out when a part of its name wins).
- * `names`: `{ designs: [name], parts: [{ name, type }], nets: [name],
+ * `names`: `{ designs: [name], parts: [{ name, type, values }], nets: [name],
  * figures: [{ name, detail, section, reference }] }` (`reference`: a
  * table of the notes, which the completion offers after `[[#` and `[[` only; `section`: a design, which it offers
  * after `![[` only).
- * Returns `{ kind: 'design'|'figure'|'mention', start, end, items: [{ name, kind,
+ * after `@M1.` and a letter, that part's sizes or value (`values`:
+ * `[{ field, text }]`).
+ * Returns `{ kind: 'design'|'figure'|'mention'|'value', start, end, items: [{ name, kind,
  * detail, insert }] }`, the text from `start` to `end` replaced by an
  * item's `insert`; null when there is nothing to complete (inside code too).
  */
@@ -44846,6 +44936,14 @@ function noteCompletion(text, caret, { designs = [], parts = [], nets = [], figu
       ...ranked(figures.filter((entry) => !entry.section).map(({ name, detail }) => ({ name, kind: 'figure', detail, insert: `[[#${name}]]` })), link[1]),
     ];
     return offered({ kind: 'design', start: caret - link[0].length, end, items });
+  }
+  // A letter after the dot of `@M1.`: the part's size or value. The dot alone can end a sentence.
+  const field = before.match(/(^|[^\w@\\])@(\{[^{}\n]+\}|[A-Za-z0-9_{}^]+)\.([A-Za-z]+)$/);
+  if (field) {
+    const part = parts.find((entry) => searchKey(entry.name) === searchKey(tokenName(field[2])));
+    const items = ranked((part?.values || []).map(({ field: name, text }) => ({ name, kind: 'value', detail: text, insert: `@${field[2]}.${name}` })), field[3]);
+    const start = caret - field[2].length - field[3].length - 2;
+    return offered({ kind: 'value', start, end: caret + source.slice(caret).match(/^[A-Za-z]*/)[0].length, items });
   }
   const mention = before.match(/(^|[^\w@\\])@(\{[^{}\n]*|[A-Za-z0-9_{}^]*)$/);
   if (!mention) return null;
@@ -50623,6 +50721,7 @@ let LABEL_FONT_SIZE, pictureName; __bind(() => { ({ LABEL_FONT_SIZE, pictureName
 let DEFAULT_INK, MATH_FONT_FAMILY, REPORT_FONT_FAMILY, REPORT_MONO_FAMILY, escapeHtml, labelFontSize; __bind(() => { ({ DEFAULT_INK, MATH_FONT_FAMILY, REPORT_FONT_FAMILY, REPORT_MONO_FAMILY, escapeHtml, labelFontSize } = __require("src/core/style.js")); });
 let tableFigureHtml; __bind(() => { ({ tableFigureHtml } = __require("src/core/report-tables.js")); });
 let listFigures, targetTable; __bind(() => { ({ listFigures, targetTable } = __require("src/core/figures.js")); });
+let mentionValue; __bind(() => { ({ mentionValue } = __require("src/core/mention-values.js")); });
 let plotSpec; __bind(() => { ({ plotSpec } = __require("src/core/plot-spec.js")); });
 let hasPanes; __bind(() => { ({ hasPanes } = __require("src/core/plot-panes.js")); });
 let stackPlotLegend; __bind(() => { ({ stackPlotLegend } = __require("src/core/data-plot.js")); });
@@ -50660,6 +50759,7 @@ let FIGURE_EMBED_LINE, authorNames, figureAnchor, figureKey, figureWord, noteAut
  *
  * The report is HTML; the server prints it to PDF (`printHtmlToPdf`).
  */
+
 
 
 
@@ -51084,6 +51184,11 @@ function buildReport(circuit, { name = 'Design', guide = null, fontCss = '', des
       references: false,
       picture: (id) => owner.pictures?.[id] || null,
       mention: (mention) => resolveMention(owner, mention),
+      value: (mention, field) => {
+        const value = mentionValue(owner, mention, field);
+        if (value?.missing) warnings.push(`@${mention}.${field}: ${value.missing}`);
+        return value;
+      },
       mentionHtml: (mention, found, nameHtml) => {
         const figure = found ? mentionFigure(found) : null;
         return figure ? `<a class="mention" href="#${figure.id}">${nameHtml}</a>` : `<span class="mention">${nameHtml}</span>`;
@@ -51267,6 +51372,7 @@ tr.rule-above > * { border-top: 0.5pt solid ${DEFAULT_INK}; }
 .report-table.parts td:first-child { padding-right: 14pt; }
 .report-table tr.parts-head > * { border-bottom: 0.5pt solid ${DEFAULT_INK}; }
 .figure-number { font-weight: bold; }
+.missing-value { color: #b42318; }
 figure.missing p { margin: 0 auto; padding: 18pt; border: 1pt dashed #b42318; color: #b42318; text-align: center; }
 `;
 }
@@ -85415,6 +85521,7 @@ const GUIDES = Object.freeze([
       'Press `Shift+N`, or click **Notes** in the toolbar.',
       'To write, click **Edit** or double-click the text that you want to change. Press `Esc` to see the formatted notes.',
       'Type ``@`` to see a list of the parts and nets. Type ``[[`` to see a list of the designs and figures. Press `Enter` to add the selected item.',
+      'When this list is open, you can also click a part or a net on the drawing to add it.',
       'To write about a part or a net, right-click it and choose **Add to notes**. This adds a line with its name.',
       'To keep a picture with the design, paste the picture into the notes. An example is a screenshot.',
       'To add an empty table, click **Table…** when you write. Then select the number of columns and rows.',
@@ -85447,6 +85554,7 @@ const GUIDES = Object.freeze([
         rows: [
           ['@M1   @V_{out}', 'A part or a net of the design. Put the pointer on it to highlight it on the drawing. Click it to select it.'],
           ['@{a long name}', 'A part or a net with spaces in its name.'],
+          ['@M1.W   @M1.size   @R1.value', 'The size or the value of a part. It changes when you change the part. A transistor has size, W, L, and m. A passive part or a source has value.'],
           ['[[amp]]', 'A link to the design amp. Click the link to open amp.'],
           ['![](picture:1)', 'A pasted picture. The text in the brackets is its caption.'],
         ],
@@ -100087,7 +100195,7 @@ function netPicker(items, onToggle) {
 __modules["src/web/notes-completion.js"] = function (__require, __exports) {
 __exports.caretPoint = caretPoint;
 __exports.attachNoteCompletion = attachNoteCompletion;
-let noteCompletion; __bind(() => { ({ noteCompletion } = __require("src/core/notes.js")); });
+let mentionToken, noteCompletion; __bind(() => { ({ mentionToken, noteCompletion } = __require("src/core/notes.js")); });
 let el; __bind(() => { ({ element: el } = __require("src/web/dom.js")); });
 /**
  * Completion in the notes' source (notes-window.js): after `[[` the
@@ -100096,7 +100204,8 @@ let el; __bind(() => { ({ element: el } = __require("src/web/dom.js")); });
  * listed at the text cursor; the list scrolls. Up/Down choose, Enter or Tab puts
  * the choice in, Esc closes the list; typing on narrows it. When a figure
  * is being completed, the next click on the drawing puts in the figure it
- * lands on (`figureAt`).
+ * lands on (`figureAt`). When a mention is, it puts in the part or net
+ * (`mentionAt`).
  */
 
 
@@ -100123,17 +100232,19 @@ function caretPoint(field, index) {
  * Complete in `field`; `names()` gives `{ designs, parts, nets }` as they
  * are now. The list goes in the field's parent, which is positioned.
  */
-function attachNoteCompletion(field, names, { canvas = null, figureAt = null } = {}) {
+function attachNoteCompletion(field, names, { canvas = null, figureAt = null, mentionAt = null } = {}) {
   const list = el('ul', { class: 'notes-suggestions', id: 'notes-suggestions', role: 'listbox', 'aria-label': 'Completions', hidden: true });
   field.parentElement.append(list);
   field.setAttribute('aria-autocomplete', 'list');
   field.setAttribute('aria-controls', list.id);
   let found = null;
   let active = 0;
-  // A figure completion the field left for the drawing: the next click
-  // there puts in the figure it lands on.
+  // A completion the field left for the drawing: the next click there puts
+  // in the figure, or the part or net, it lands on.
   let armed = null;
-  const picksFigure = (kind) => !!(canvas && figureAt) && (kind === 'figure' || kind === 'design');
+  const picks = { figure: figureAt, design: figureAt, mention: mentionAt };
+  const picksFrom = (kind) => (canvas && picks[kind]) || null;
+  const hint = (kind) => (kind === 'mention' ? 'Or click a part or a net on the drawing' : 'Or click a figure on the drawing');
 
   const close = () => {
     found = null;
@@ -100152,7 +100263,7 @@ function attachNoteCompletion(field, names, { canvas = null, figureAt = null } =
       row.addEventListener('pointerdown', (ev) => ev.preventDefault());
       row.addEventListener('click', () => accept(index));
       return row;
-    }), ...(picksFigure(found.kind) ? [el('li', { class: 'notes-suggestion-hint', role: 'presentation', text: 'Or click a figure on the drawing' })] : []));
+    }), ...(picksFrom(found.kind) ? [el('li', { class: 'notes-suggestion-hint', role: 'presentation', text: hint(found.kind) })] : []));
     list.hidden = false;
     const at = caretPoint(field, found.start);
     list.style.left = `${Math.max(0, Math.min(field.offsetLeft + at.x, field.offsetLeft + field.clientWidth - list.offsetWidth))}px`;
@@ -100216,8 +100327,8 @@ function attachNoteCompletion(field, names, { canvas = null, figureAt = null } =
   });
   field.addEventListener('scroll', () => { if (found) show(); });
   // The completion open now, as a click on the drawing can finish it.
-  const pending = () => (found && picksFigure(found.kind)
-    ? { start: found.start, end: found.end, value: field.value, embed: field.value.startsWith('![[', found.start) }
+  const pending = () => (found && picksFrom(found.kind)
+    ? { kind: found.kind, start: found.start, end: found.end, value: field.value, embed: field.value.startsWith('![[', found.start) }
     : null);
   // Whether the press that takes the focus away is on the drawing.
   let pressOnCanvas = false;
@@ -100231,9 +100342,10 @@ function attachNoteCompletion(field, names, { canvas = null, figureAt = null } =
     const pick = armed || pending();
     armed = null;
     if (!pick || field.value !== pick.value || !field.isConnected || field.offsetParent === null) return;
-    const name = figureAt(ev.clientX, ev.clientY);
+    const name = picksFrom(pick.kind)(ev.clientX, ev.clientY);
     if (!name) return;
-    found = { kind: 'figure', start: pick.start, end: pick.end, items: [{ name, insert: `${pick.embed ? '![[' : '[[#'}${name}]]` }] };
+    const insert = pick.kind === 'mention' ? mentionToken(name) : `${pick.embed ? '![[' : '[[#'}${name}]]`;
+    found = { kind: pick.kind, start: pick.start, end: pick.end, items: [{ name, insert }] };
     accept(0);
   });
   return { close };
@@ -100252,6 +100364,7 @@ let addFindScope; __bind(() => { ({ addFindScope } = __require("src/web/find-sco
 let TABLE_KEYS; __bind(() => { ({ TABLE_KEYS } = __require("src/core/tabular.js")); });
 let editNotesTable, markdownTable, normalizeNotes, noteFigures, notesTableAt, notesMarkdown, notesTable, pastedTableRows, resolveMention; __bind(() => { ({ editNotesTable, markdownTable, normalizeNotes, noteFigures, notesTableAt, notesMarkdown, notesTable, pastedTableRows, resolveMention } = __require("src/core/notes.js")); });
 let renderNotes; __bind(() => { ({ renderNotes } = __require("src/core/notes-markdown.js")); });
+let mentionValue, partValues; __bind(() => { ({ mentionValue, partValues } = __require("src/core/mention-values.js")); });
 let noteSourceOffset; __bind(() => { ({ noteSourceOffset } = __require("src/core/notes-place.js")); });
 let canvasEl; __bind(() => { ({ canvasEl } = __require("src/web/elements.js")); });
 let clientToWorld; __bind(() => { ({ clientToWorld } = __require("src/web/canvas-view.js")); });
@@ -100262,7 +100375,7 @@ let setHoverTarget; __bind(() => { ({ setHoverTarget } = __require("src/web/hove
 let workspaceDesigns; __bind(() => { ({ workspaceDesigns } = __require("src/web/hierarchy.js")); });
 let openDocumentPath; __bind(() => { ({ openDocumentPath } = __require("src/web/document-session.js")); });
 let logLine; __bind(() => { ({ logLine } = __require("src/web/status-bar-ui.js")); });
-let beginSettingsEdit, endSettingsEdit, markSettingsChanged, render, setSelection; __bind(() => { ({ beginSettingsEdit, endSettingsEdit, markSettingsChanged, render, setSelection } = __require("src/web/main.js")); });
+let beginSettingsEdit, endSettingsEdit, markSettingsChanged, render, setSelection, targetAt; __bind(() => { ({ beginSettingsEdit, endSettingsEdit, markSettingsChanged, render, setSelection, targetAt } = __require("src/web/main.js")); });
 let el; __bind(() => { ({ element: el } = __require("src/web/dom.js")); });
 let attachNoteCompletion, caretPoint; __bind(() => { ({ attachNoteCompletion, caretPoint } = __require("src/web/notes-completion.js")); });
 let appendContextItem, appendContextSubmenu, appendTableItems, closeComponentContextMenu, openMenuAt; __bind(() => { ({ appendContextItem, appendContextSubmenu, appendTableItems, closeComponentContextMenu, openMenuAt } = __require("src/web/context-menu.js")); });
@@ -100313,6 +100426,7 @@ let PASTED_IMAGE_TYPES, storedImage; __bind(() => { ({ PASTED_IMAGE_TYPES, store
 
 
 
+
 /** A pause this long ends one edit (one undo step). */
 const EDIT_PAUSE_MS = 1000;
 
@@ -100335,7 +100449,7 @@ function completionNames() {
   const components = [...editor.circuit.components.values()].filter((c) => c.type !== 'solder' && !c.figure);
   return {
     designs: workspaceDesigns().map((doc) => doc.name).filter((name) => name.toLowerCase() !== current),
-    parts: components.map((c) => ({ name: c.refdes, type: c.type })),
+    parts: components.map((c) => ({ name: c.refdes, type: c.type, values: partValues(c) })),
     nets: [...editor.circuit.nets.values()].map((net) => net.name).filter(Boolean),
     // After `![[`: a figure of this drawing, or another design's notes as a section.
     figures: [
@@ -100357,6 +100471,18 @@ function figureAt(clientX, clientY) {
   return target?.name || null;
 }
 
+/** The name of the part or net at a point of the page, as a mention finds
+ *  it, or null: a label stands for its part or net. */
+function mentionAtPoint(clientX, clientY) {
+  const target = targetAt(clientToWorld(clientX, clientY));
+  const refdes = target?.refdes ?? target?.label?.owner;
+  const part = editor.circuit.components.get(refdes);
+  if (part && part.type !== 'solder') return part.refdes;
+  const net = target?.hit?.net ?? editor.circuit.nets.get(target?.label?.netId);
+  if (net && !net.name) logLine('This net has no name.', 'status');
+  return net?.name || null;
+}
+
 function mentionTarget(name) {
   return resolveMention(editor.circuit, name);
 }
@@ -100373,6 +100499,7 @@ function renderView() {
     sourceLines: true,
     picture: (id) => editor.circuit.pictures?.[id] || null,
     mention: mentionTarget,
+    value: (name, field) => mentionValue(editor.circuit, name, field),
     design: (name) => !!designNamed(name) || name.toLowerCase() === String(editor.currentCircuitName || '').toLowerCase(),
     figure: (name) => resolveReportTarget(editor.circuit, name),
     isDesign: (name) => !resolveReportTarget(editor.circuit, name) && !!designNamed(name),
@@ -100849,7 +100976,7 @@ function build() {
   source.addEventListener('input', onInput);
   source.addEventListener('paste', onSourcePaste);
   // Before the field's own keys: an open list takes Tab and Esc.
-  attachNoteCompletion(source, completionNames, { canvas: canvasEl, figureAt });
+  attachNoteCompletion(source, completionNames, { canvas: canvasEl, figureAt, mentionAt: mentionAtPoint });
   source.addEventListener('keydown', onSourceKey);
   source.addEventListener('blur', finishEditStep);
   view.addEventListener('mouseover', onViewOver);
@@ -101104,7 +101231,9 @@ function noteFigureAction(name) {
 /** Add a line about the part or net `name` to the notes, and open the
  *  source with the text cursor on it. */
 function writeNoteAbout(name) {
-  const placed = placeNoteMention(notes(), name);
+  // A part with a size or a value shows it: @M1.size, @R1.value.
+  const part = editor.circuit.components.get(name);
+  const placed = placeNoteMention(notes(), name, { field: part ? partValues(part)[0]?.field : null });
   showNotes();
   if (!editing) startEditing();
   changeNotes(placed.text);
@@ -101127,7 +101256,7 @@ function addMissingFigures() {
 async function copyMarkdown() {
   if (!notes()) return;
   try {
-    await navigator.clipboard.writeText(notesMarkdown(notes(), editor.circuit.pictures));
+    await navigator.clipboard.writeText(notesMarkdown(notes(), editor.circuit.pictures, { value: (name, field) => mentionValue(editor.circuit, name, field) }));
     logLine('Notes copied as Markdown');
   } catch (err) {
     logLine(`Cannot copy the notes: ${err.message || err}`, 'error');

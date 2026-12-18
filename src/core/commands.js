@@ -48,6 +48,7 @@ import { buildReport, namePicture, reportTargets } from './report.js';
 import { addMissingNoteFigures, addNoteFigure, noteFigureEntry, notesOutline, notesShowFigure } from './notes-outline.js';
 import { parsePageGuide } from './page-guide.js';
 import { findInLabels, replaceInLabels } from './label-search.js';
+import { mentionValue } from './mention-values.js';
 import { normalizeNotes, notesMarkdown } from './notes.js';
 import { checkpointHistory, historyEntries, historyEntryState, historyText, pinHistoryEntry, removeHistoryEntry, settledHistory, unpinHistoryEntry } from './save-history.js';
 import { numberText, siText } from './number-text.js';
@@ -583,7 +584,7 @@ export function commandHelp() {
     '  swap <refdes> [type]           - Change the type of a part and keep its wires. Without a type, the command lists the types.',
     '  tag [list] | tag add|rm|set NAME ... - Show or change the tags of the document. In the Atlas, #NAME finds the tags.',
     '  notes | notes set TEXT | notes append [TEXT] | notes clear - Show or change the notes of the design (Markdown with $math$).',
-    '                                   @M1 or @V_{out} refers to a part or a net. [[design]] is a link to a different design.',
+    '                                   @M1 or @V_{out} refers to a part or a net. @M1.W shows a size (size, W, L, m), @R1.value a value. [[design]] is a link to a different design.',
     '                                   ![[circuit]] adds a figure to the report. [^https://...|title] is a citation.',
     '                                   append adds TEXT as a new line. append without TEXT adds an empty line.',
     '  notes load FILE                - Replace the notes with a Markdown file. The CLI reads the file and sends it.',
@@ -1497,7 +1498,7 @@ function dispatch(circuit, cmd, pos, flags, io) {
       return result('(no notes)', { notes: '' }, changed);
     }
     if (pos.length === 1 && pos[0] === 'markdown') {
-      const markdown = notesMarkdown(circuit.notes, circuit.pictures);
+      const markdown = notesMarkdown(circuit.notes, circuit.pictures, { value: (name, field) => mentionValue(circuit, name, field) });
       return result(markdown || '(no notes)', { markdown });
     }
     if (pos[0] === 'load') {

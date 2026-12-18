@@ -7,6 +7,7 @@ import { designIndex, searchDesign } from '../src/core/design-index.js';
 import { editNotesTable, findMentions, formatNotesTable, markdownTable, notesTableActions, notesTableAt, mentionToken, noteDesignLinks, normalizeNotes, noteCompletion, notesMarkdown, notesTable, pastedTableRows, relinkNotes, renameMentions, resolveMention } from '../src/core/notes.js';
 import { renderNotes } from '../src/core/notes-markdown.js';
 import { noteSourceOffset } from '../src/core/notes-place.js';
+import { mentionValue, partValues } from '../src/core/mention-values.js';
 
 const run = (circuit, ...lines) => lines.map((line) => runCommand(circuit, line));
 
@@ -402,4 +403,44 @@ test('a place in the shown notes is found again in the source: the same word of 
   // The second cell of two that read the same.
   const cell = noteSourceOffset(notes, { from: 4, to: 6, before: '', after: '1', cell: { row: 1, column: 1 } });
   assert.equal(notes.slice(cell), '1 |');
+});
+
+test('@M1.W shows the size of a part as it is now, in the notes, the report, and the copied Markdown; a rename keeps it', () => {
+  const circuit = amp();
+  run(circuit, 'size M1 2u/400n x4', 'add resistor R1 --at 400 0', 'value R1 10k', 'add resistor R2 --at 800 0', 'value R2 R_L');
+  const render = (text) => renderNotes(text, { mention: (name) => resolveMention(circuit, name), value: (name, field) => mentionValue(circuit, name, field) });
+  const shown = (text) => render(text).match(/<a [^>]*note-value[^>]*>(.*?)<\/a>/)?.[1];
+  assert.equal(shown('@M1.W'), '2\u2009µm');
+  assert.equal(shown('Use @M1.l.'), '400\u2009nm');
+  assert.equal(shown('@M1.m'), '4');
+  assert.match(shown('@M1.size'), /<mfrac>/);
+  assert.equal(shown('@R1.value'), '10\u2009kΩ');
+  assert.match(shown('@R2.value'), /<math/);
+  run(circuit, 'size M1 3u/400n');
+  assert.equal(shown('@M1.W'), '3\u2009µm');
+  // No size yet, or a field the part cannot have: struck, with the reason.
+  assert.match(render('@M2.W'), /note-mention-missing"[^>]*title="M2 has no size">M2\.W</);
+  assert.match(render('@R1.W'), /title="R1 has no W"/);
+  // A net, the end of a sentence, and a longer word are ordinary text after a mention.
+  for (const text of ['@V_{out}.W', 'See @M1. When', '@M1.Wide', '@M1.W2']) assert.equal(shown(text), undefined, text);
+  circuit.notes = '@M1.W and @M2.W';
+  assert.equal(run(circuit, 'notes markdown')[0].text, '3\u2009µm and M2.W');
+  const report = buildReport(circuit);
+  assert.match(report.html, /3\u2009µm and <span class="missing-value">M2\.W<\/span>/);
+  assert.ok(report.warnings.includes('@M2.W: M2 has no size'));
+  run(circuit, 'rename M1 Min');
+  assert.equal(circuit.notes, '@Min.W and @M2.W');
+});
+
+test('a letter after the dot of a mention offers the values of the part; the dot alone does not, as it can end a sentence', () => {
+  const circuit = amp();
+  run(circuit, 'size M1 2u/400n');
+  const names = { parts: [...circuit.components.values()].map((c) => ({ name: c.refdes, type: c.type, values: partValues(c) })) };
+  const offered = (text) => noteCompletion(text, text.length, names);
+  assert.equal(offered('See @M1.'), null);
+  assert.deepEqual(offered('See @M1.w').items.map(({ insert, detail }) => [insert, detail]), [['@M1.W', '2\u2009µm']]);
+  const size = offered('See @M1.s');
+  assert.equal('See @M1.s'.slice(size.start, size.end), '@M1.s');
+  assert.equal(size.items[0].insert, '@M1.size');
+  assert.equal(offered('See @M2.w'), null, 'no size to show');
 });

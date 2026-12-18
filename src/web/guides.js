@@ -253,6 +253,7 @@ export const GUIDES = Object.freeze([
       'Press `Shift+N`, or click **Notes** in the toolbar.',
       'To write, click **Edit** or double-click the text that you want to change. Press `Esc` to see the formatted notes.',
       'Type ``@`` to see a list of the parts and nets. Type ``[[`` to see a list of the designs and figures. Press `Enter` to add the selected item.',
+      'When this list is open, you can also click a part or a net on the drawing to add it.',
       'To write about a part or a net, right-click it and choose **Add to notes**. This adds a line with its name.',
       'To keep a picture with the design, paste the picture into the notes. An example is a screenshot.',
       'To add an empty table, click **Table…** when you write. Then select the number of columns and rows.',
@@ -285,6 +286,7 @@ export const GUIDES = Object.freeze([
         rows: [
           ['@M1   @V_{out}', 'A part or a net of the design. Put the pointer on it to highlight it on the drawing. Click it to select it.'],
           ['@{a long name}', 'A part or a net with spaces in its name.'],
+          ['@M1.W   @M1.size   @R1.value', 'The size or the value of a part. It changes when you change the part. A transistor has size, W, L, and m. A passive part or a source has value.'],
           ['[[amp]]', 'A link to the design amp. Click the link to open amp.'],
           ['![](picture:1)', 'A pasted picture. The text in the brackets is its caption.'],
         ],

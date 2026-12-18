@@ -27,7 +27,8 @@ plot by its columns and file), narrowed as you type; a net is left out
 when a part of its name would win the mention. The list scrolls. Up/Down
 choose, Enter or Tab puts the choice in, Esc closes the list only. While
 a figure is being completed, the next click on the drawing puts in the
-figure (or named picture) it lands on. **Copy** puts the notes on the
+figure (or named picture) it lands on; while a mention (`@`) is, the part
+or net it lands on. Any other click on the drawing is an ordinary one. **Copy** puts the notes on the
 clipboard as plain Markdown (`notesMarkdown`): a mention as its name, in
 `$...$` when it has a subscript or superscript, a design link as the
 design's name; code is left as written.
@@ -159,6 +160,16 @@ References (`src/core/notes.js`):
   `Circuit#renameComponent` and `#renameNet` rewrite the mentions of what
   they rename in the same undo step -- a net's once no other net keeps the
   old name -- except inside code.
+- **Values.** A field after a mention shows that part's size or value as it
+  is now (`mentionValue`, `src/core/mention-values.js`): `@M1.W`, `@M1.L`,
+  `@M1.m`, `@M1.size` (W over L), `@R1.value`; the case of the field is no
+  matter. It is the same mention to a rename, a hover, and a click. A part
+  with no size or value, or no such field, is struck through in the window
+  and a warning of the report. After a net, or a name that is no sized or
+  valued part, the dot is text. The completion offers a part's values
+  after the dot and a letter: the dot alone can end a sentence. Add to
+  notes writes `- @M1 (@M1.size): ` for a part that has one. Copy puts the
+  value in the Markdown.
 - **Design links.** `[[amp]]` names another design of the workspace; a
   click opens it, and its right-click menu also shows it in a reference
   window (the one showing it already, else an empty one, else a new one;

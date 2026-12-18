@@ -7,7 +7,9 @@
  *   names a part or a net of the design. Part names win over net names;
  *   both compare the way the Atlas search does (`@vout` finds `V_{out}`).
  *   Renaming the part or net rewrites its mentions in the same step
- *   (`Circuit#renameComponent`, `#renameNet`).
+ *   (`Circuit#renameComponent`, `#renameNet`). A field after it,
+ *   `@M1.W` or `@R1.value`, shows that part's size or value
+ *   (mention-values.js).
  * - a design link, `[[amp]]`, names another design of the workspace;
  *   renaming that design relinks it like a part's link
  *   (`relinkDocumentState`).
@@ -137,7 +139,8 @@ export function sameAuthors(a, b) {
 // label-like one: letters, digits, underscores, an optional `_{...}`
 // subscript and `^{...}` superscript.
 const BARE_NAME = '[A-Za-z][A-Za-z0-9]*(?:_(?!\\{)[A-Za-z0-9]+)*(?:_\\{[^{}\\s]*\\})?(?:\\^\\{[^{}\\s]*\\})?';
-export const MENTION = new RegExp(`(^|[^\\w@\\\\])@(\\{[^{}\\n]+\\}|${BARE_NAME})`, 'g');
+// A field after it (`@M1.W`) is the third group.
+export const MENTION = new RegExp(`(^|[^\\w@\\\\])@(\\{[^{}\\n]+\\}|${BARE_NAME})(?:\\.(size|value|[WLMwlm])(?![\\w.]*\\w))?`, 'g');
 const BARE = new RegExp(`^${BARE_NAME}$`);
 
 /** The name a mention token spells: `{a b}` reads `a b`. */
@@ -157,7 +160,7 @@ export function findMentions(text) {
   const source = String(text ?? '');
   for (const match of source.matchAll(MENTION)) {
     const index = match.index + match[1].length;
-    found.push({ name: tokenName(match[2]), index, length: match[0].length - match[1].length });
+    found.push({ name: tokenName(match[2]), index, length: match[2].length + 1, ...(match[3] ? { field: match[3] } : {}) });
   }
   return found;
 }
@@ -200,8 +203,9 @@ export function renameMentions(text, from, to) {
  * The notes as plain Markdown, to read outside the editor: a mention as its
  * name (`$...$` math when it has a subscript or superscript, as it is
  * drawn), a design link as the design's name. Code is left as it is.
+ * `value(name, field)` is what a field shows (mention-values.js).
  */
-export function notesMarkdown(text, pictures = {}) {
+export function notesMarkdown(text, pictures = {}, { value = () => null } = {}) {
   // `lead`: the characters a match takes before its reference.
   const outsideCode = (source, pattern, replace, lead = () => 0) => {
     const code = codeRanges(source);
@@ -212,9 +216,11 @@ export function notesMarkdown(text, pictures = {}) {
   };
   const citations = noteCitations(text);
   const cited = outsideCode(String(text ?? ''), CITATION, (whole, target) => `[${citationOf(citations, target).number}]`);
-  const mentions = outsideCode(cited, MENTION, (whole, before, token) => {
+  const mentions = outsideCode(cited, MENTION, (whole, before, token, field) => {
     const name = tokenName(token);
-    return before + (/[_^]\{/.test(name) ? `$${name}$` : name);
+    const shown = field ? value(name, field) : null;
+    if (shown?.text || shown?.tex) return before + (shown.text ?? `$${shown.tex}$`);
+    return before + (/[_^]\{/.test(name) ? `$${name}$` : name) + (field ? `.${field}` : '');
   }, (match) => match[1].length);
   const linked = outsideCode(mentions, DESIGN_LINK, (whole, name) => name.trim());
   // A picture travels inside the Markdown, as its data.
@@ -271,11 +277,13 @@ function matchRank(name, typed) {
  * of its detail (`data`, `bode`); after
  * `@`, the parts and nets (those a mention of that name can find: a net
  * is left out when a part of its name wins).
- * `names`: `{ designs: [name], parts: [{ name, type }], nets: [name],
+ * `names`: `{ designs: [name], parts: [{ name, type, values }], nets: [name],
  * figures: [{ name, detail, section, reference }] }` (`reference`: a
  * table of the notes, which the completion offers after `[[#` and `[[` only; `section`: a design, which it offers
  * after `![[` only).
- * Returns `{ kind: 'design'|'figure'|'mention', start, end, items: [{ name, kind,
+ * after `@M1.` and a letter, that part's sizes or value (`values`:
+ * `[{ field, text }]`).
+ * Returns `{ kind: 'design'|'figure'|'mention'|'value', start, end, items: [{ name, kind,
  * detail, insert }] }`, the text from `start` to `end` replaced by an
  * item's `insert`; null when there is nothing to complete (inside code too).
  */
@@ -310,6 +318,14 @@ export function noteCompletion(text, caret, { designs = [], parts = [], nets = [
       ...ranked(figures.filter((entry) => !entry.section).map(({ name, detail }) => ({ name, kind: 'figure', detail, insert: `[[#${name}]]` })), link[1]),
     ];
     return offered({ kind: 'design', start: caret - link[0].length, end, items });
+  }
+  // A letter after the dot of `@M1.`: the part's size or value. The dot alone can end a sentence.
+  const field = before.match(/(^|[^\w@\\])@(\{[^{}\n]+\}|[A-Za-z0-9_{}^]+)\.([A-Za-z]+)$/);
+  if (field) {
+    const part = parts.find((entry) => searchKey(entry.name) === searchKey(tokenName(field[2])));
+    const items = ranked((part?.values || []).map(({ field: name, text }) => ({ name, kind: 'value', detail: text, insert: `@${field[2]}.${name}` })), field[3]);
+    const start = caret - field[2].length - field[3].length - 2;
+    return offered({ kind: 'value', start, end: caret + source.slice(caret).match(/^[A-Za-z]*/)[0].length, items });
   }
   const mention = before.match(/(^|[^\w@\\])@(\{[^{}\n]*|[A-Za-z0-9_{}^]*)$/);
   if (!mention) return null;

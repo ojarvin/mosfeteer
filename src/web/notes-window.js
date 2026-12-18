@@ -20,6 +20,7 @@ import { addFindScope } from './find-scope.js';
 import { TABLE_KEYS } from '../core/tabular.js';
 import { editNotesTable, markdownTable, normalizeNotes, noteFigures, notesTableAt, notesMarkdown, notesTable, pastedTableRows, resolveMention } from '../core/notes.js';
 import { renderNotes } from '../core/notes-markdown.js';
+import { mentionValue, partValues } from '../core/mention-values.js';
 import { noteSourceOffset } from '../core/notes-place.js';
 import { canvasEl } from './elements.js';
 import { clientToWorld } from './canvas-view.js';
@@ -30,7 +31,7 @@ import { setHoverTarget } from './hover-preview.js';
 import { workspaceDesigns } from './hierarchy.js';
 import { openDocumentPath } from './document-session.js';
 import { logLine } from './status-bar-ui.js';
-import { beginSettingsEdit, endSettingsEdit, markSettingsChanged, render, setSelection } from './main.js';
+import { beginSettingsEdit, endSettingsEdit, markSettingsChanged, render, setSelection, targetAt } from './main.js';
 import { element as el } from './dom.js';
 import { attachNoteCompletion, caretPoint } from './notes-completion.js';
 import { appendContextItem, appendContextSubmenu, appendTableItems, closeComponentContextMenu, openMenuAt } from './context-menu.js';
@@ -62,7 +63,7 @@ function completionNames() {
   const components = [...editor.circuit.components.values()].filter((c) => c.type !== 'solder' && !c.figure);
   return {
     designs: workspaceDesigns().map((doc) => doc.name).filter((name) => name.toLowerCase() !== current),
-    parts: components.map((c) => ({ name: c.refdes, type: c.type })),
+    parts: components.map((c) => ({ name: c.refdes, type: c.type, values: partValues(c) })),
     nets: [...editor.circuit.nets.values()].map((net) => net.name).filter(Boolean),
     // After `![[`: a figure of this drawing, or another design's notes as a section.
     figures: [
@@ -84,6 +85,18 @@ function figureAt(clientX, clientY) {
   return target?.name || null;
 }
 
+/** The name of the part or net at a point of the page, as a mention finds
+ *  it, or null: a label stands for its part or net. */
+function mentionAtPoint(clientX, clientY) {
+  const target = targetAt(clientToWorld(clientX, clientY));
+  const refdes = target?.refdes ?? target?.label?.owner;
+  const part = editor.circuit.components.get(refdes);
+  if (part && part.type !== 'solder') return part.refdes;
+  const net = target?.hit?.net ?? editor.circuit.nets.get(target?.label?.netId);
+  if (net && !net.name) logLine('This net has no name.', 'status');
+  return net?.name || null;
+}
+
 function mentionTarget(name) {
   return resolveMention(editor.circuit, name);
 }
@@ -100,6 +113,7 @@ function renderView() {
     sourceLines: true,
     picture: (id) => editor.circuit.pictures?.[id] || null,
     mention: mentionTarget,
+    value: (name, field) => mentionValue(editor.circuit, name, field),
     design: (name) => !!designNamed(name) || name.toLowerCase() === String(editor.currentCircuitName || '').toLowerCase(),
     figure: (name) => resolveReportTarget(editor.circuit, name),
     isDesign: (name) => !resolveReportTarget(editor.circuit, name) && !!designNamed(name),
@@ -576,7 +590,7 @@ function build() {
   source.addEventListener('input', onInput);
   source.addEventListener('paste', onSourcePaste);
   // Before the field's own keys: an open list takes Tab and Esc.
-  attachNoteCompletion(source, completionNames, { canvas: canvasEl, figureAt });
+  attachNoteCompletion(source, completionNames, { canvas: canvasEl, figureAt, mentionAt: mentionAtPoint });
   source.addEventListener('keydown', onSourceKey);
   source.addEventListener('blur', finishEditStep);
   view.addEventListener('mouseover', onViewOver);
@@ -831,7 +845,9 @@ export function noteFigureAction(name) {
 /** Add a line about the part or net `name` to the notes, and open the
  *  source with the text cursor on it. */
 export function writeNoteAbout(name) {
-  const placed = placeNoteMention(notes(), name);
+  // A part with a size or a value shows it: @M1.size, @R1.value.
+  const part = editor.circuit.components.get(name);
+  const placed = placeNoteMention(notes(), name, { field: part ? partValues(part)[0]?.field : null });
   showNotes();
   if (!editing) startEditing();
   changeNotes(placed.text);
@@ -854,7 +870,7 @@ function addMissingFigures() {
 async function copyMarkdown() {
   if (!notes()) return;
   try {
-    await navigator.clipboard.writeText(notesMarkdown(notes(), editor.circuit.pictures));
+    await navigator.clipboard.writeText(notesMarkdown(notes(), editor.circuit.pictures, { value: (name, field) => mentionValue(editor.circuit, name, field) }));
     logLine('Notes copied as Markdown');
   } catch (err) {
     logLine(`Cannot copy the notes: ${err.message || err}`, 'error');

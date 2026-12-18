@@ -247,6 +247,38 @@ describe('design notes', { skip: browserSkip() }, () => {
     assert.ok(cell.caret > text.lastIndexOf('| 1 |') && cell.caret <= text.lastIndexOf('| 1 |') + 4, `${cell.caret}`);
   });
 
+  test('a click on a part or a net on the drawing, while @ is being completed, puts its mention in; another click does not', async () => {
+    await h.open('amp');
+    if (await h.evaluate(`document.querySelector('.notes-window').hidden`)) await h.key('N', { shiftKey: true });
+    if (await h.evaluate(`document.querySelector('.notes-source').hidden`)) await h.click('.notes-edit');
+    await h.evaluate(`${h.module('canvas-view.js')}.then((m) => m.fitView())`);
+    await h.settle();
+    // A point of the drawing the notes window does not cover.
+    const click = async (points) => {
+      const p = await h.evaluate(`Promise.all([${h.module('editor-state.js')}, ${h.module('canvas-view.js')}]).then(([{ editor }, view]) => (${points}).map((q) => view.worldToClient(q.x, q.y)).find((c) => document.getElementById('canvas').contains(document.elementFromPoint(c.x, c.y))) || null)`);
+      assert.ok(p, 'in sight');
+      await h.tap(p.x, p.y);
+    };
+    const body = `(() => { const b = editor.circuit.components.get('RD').bboxWorld(); return [0.3, 0.5, 0.7].map((f) => ({ x: b.x + b.w / 2, y: b.y + b.h * f })); })()`;
+    const value = () => h.evaluate(`document.querySelector('.notes-source').value`);
+    await typeNotes('Load @');
+    await h.until(`!document.getElementById('notes-suggestions').hidden`);
+    assert.equal(await h.evaluate(`document.querySelector('#notes-suggestions .notes-suggestion-hint')?.textContent`), 'Or click a part or a net on the drawing');
+    await click(body);
+    await h.until(`document.querySelector('.notes-source').value === 'Load @RD'`);
+    assert.equal(await h.evaluate(`document.activeElement === document.querySelector('.notes-source')`), true, 'back to writing');
+    // With nothing being completed, a click only selects. The first click
+    // selected the part too: a second one there would go on to what is under it.
+    await typeNotes('Load');
+    await h.evaluate(`${h.module('main.js')}.then((m) => m.setSelection([]))`);
+    await h.passTime(1000);
+    await click(body);
+    await h.settle();
+    assert.equal(await value(), 'Load');
+    assert.deepEqual(await editor('[...editor.multi]'), ['RD']);
+    await finish();
+  });
+
   test('Tab indents the lines under the caret into a sublist, Shift+Tab takes them back', async () => {
     await h.click('.notes-edit');
     await typeNotes('- bias\n- tail\n- mirror');

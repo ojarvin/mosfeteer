@@ -36,6 +36,15 @@ function mathHtml(tex, display) {
 
 const SAFE_URL = /^(https?:|mailto:)/i;
 
+/** A part's size or value (mention-values.js `{ text }`, `{ tex }`, or
+ *  `{ missing }`): plain in a report, and in the notes window a mention of
+ *  the part, to hover and click. */
+function valueHtml(name, field, value, context) {
+  const shown = value.missing ? escapeHtml(`${name}.${field}`) : value.tex ? mathHtml(value.tex, false) : escapeHtml(value.text);
+  if (context.mentionHtml) return value.missing ? `<span class="missing-value">${shown}</span>` : shown;
+  return `<a href="#" class="note-mention note-value ${value.missing ? 'note-mention-missing' : 'note-mention-component'}" data-mention="${escapeHtml(name)}" title="${escapeHtml(value.missing || `${name}.${field}`)}">${shown}</a>`;
+}
+
 /**
  * One line of inline Markdown as HTML. `context.mention(name)` says what a
  * mention resolves to (null: nothing), `context.design(name)` whether a
@@ -81,13 +90,16 @@ function inlineHtml(text, context) {
   source = source.replace(/\[([^\]\n]+)\]\(([^)\s]+)\)/g, (whole, label, url) => (SAFE_URL.test(url)
     ? hold(`<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(label)}</a>`)
     : whole));
-  source = source.replace(MENTION, (_, before, token) => {
+  source = source.replace(MENTION, (_, before, token, field) => {
     const name = tokenName(token);
     const target = context.mention?.(name) ?? null;
-    if (context.mentionHtml) return before + hold(context.mentionHtml(name, target, markupHtml(name)));
+    const value = field ? context.value?.(name, field) ?? null : null;
+    if (value) return before + hold(valueHtml(name, field, value, context));
+    const rest = field ? `.${field}` : '';
+    if (context.mentionHtml) return before + hold(context.mentionHtml(name, target, markupHtml(name))) + rest;
     const kind = target?.kind || 'missing';
     const title = target ? '' : ' title="Nothing of this name in the design"';
-    return before + hold(`<a href="#" class="note-mention note-mention-${kind}" data-mention="${escapeHtml(name)}"${title}>@${markupHtml(name)}</a>`);
+    return before + hold(`<a href="#" class="note-mention note-mention-${kind}" data-mention="${escapeHtml(name)}"${title}>@${markupHtml(name)}</a>`) + rest;
   });
   // An abbreviation stays on the line of the number it names: Fig. 2, Eq. (3).
   source = source.replace(/\b([A-Z][a-z]{0,4}\.) (?=[(\d])/g, '$1\u00a0');
@@ -196,7 +208,8 @@ function sectionPlaceholder(entry, context) {
  * The notes as HTML. `context` (each field optional):
  * - `picture(id)`: a pasted picture's data URL (null: none).
  * - `mention(name)`: what a mention resolves to; `design(name)`: whether a
- *   linked design exists; `figure(name)`: what an embed draws (null: nothing).
+ *   linked design exists; `value(name, field)`: what `@M1.W` shows
+ *   (mention-values.js); `figure(name)`: what an embed draws (null: nothing).
  * - `mentionHtml(name, target, nameHtml)`, `designHtml(name, exists)`,
  *   `figureHtml({ name, caption, captionHtml, number, target, under })`: draw
  *   those another way (the report's); `under` is the element level of the

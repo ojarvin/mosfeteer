@@ -193,13 +193,13 @@ export function addNoteFigure(circuit, item, { notes = circuit.notes, designs = 
 
 /**
  * Written notes with a line to write about the part or net `name` in:
- * `- @M1: `, after the last such line, else at the end of the Circuit
+ * `- @M1: `, or `- @M1 (@M1.size): ` with `field`, after the last such line, else at the end of the Circuit
  * section, else at the end. Returns `{ text, caret }`, `caret` the end of the line.
  */
-export function placeNoteMention(notes, name) {
+export function placeNoteMention(notes, name, { field = null } = {}) {
   const { lines, headings } = readLines(notes);
   const code = noteCodeLines(lines);
-  const item = `- ${mentionToken(name)}: `;
+  const item = `- ${mentionToken(name)}${field ? ` (${mentionToken(name)}.${field})` : ''}: `;
   const last = lines.findLastIndex((line, index) => !code[index] && /^- @\S.*?: /.test(`${line} `));
   const heading = headings.find(({ title }) => title === SECTIONS[0].title.toLowerCase());
   const next = heading && headings.find(({ index }) => index > heading.index);

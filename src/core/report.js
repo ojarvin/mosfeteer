@@ -29,6 +29,7 @@ import { LABEL_FONT_SIZE, pictureName } from './model.js';
 import { DEFAULT_INK, MATH_FONT_FAMILY, REPORT_FONT_FAMILY, REPORT_MONO_FAMILY, escapeHtml, labelFontSize } from './style.js';
 import { tableFigureHtml } from './report-tables.js';
 import { listFigures, targetTable } from './figures.js';
+import { mentionValue } from './mention-values.js';
 import { plotSpec } from './plot-spec.js';
 import { hasPanes } from './plot-panes.js';
 import { stackPlotLegend } from './data-plot.js';
@@ -448,6 +449,11 @@ export function buildReport(circuit, { name = 'Design', guide = null, fontCss = 
       references: false,
       picture: (id) => owner.pictures?.[id] || null,
       mention: (mention) => resolveMention(owner, mention),
+      value: (mention, field) => {
+        const value = mentionValue(owner, mention, field);
+        if (value?.missing) warnings.push(`@${mention}.${field}: ${value.missing}`);
+        return value;
+      },
       mentionHtml: (mention, found, nameHtml) => {
         const figure = found ? mentionFigure(found) : null;
         return figure ? `<a class="mention" href="#${figure.id}">${nameHtml}</a>` : `<span class="mention">${nameHtml}</span>`;
@@ -631,6 +637,7 @@ tr.rule-above > * { border-top: 0.5pt solid ${DEFAULT_INK}; }
 .report-table.parts td:first-child { padding-right: 14pt; }
 .report-table tr.parts-head > * { border-bottom: 0.5pt solid ${DEFAULT_INK}; }
 .figure-number { font-weight: bold; }
+.missing-value { color: #b42318; }
 figure.missing p { margin: 0 auto; padding: 18pt; border: 1pt dashed #b42318; color: #b42318; text-align: center; }
 `;
 }
