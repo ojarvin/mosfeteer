@@ -50,7 +50,7 @@ import { addMissingNoteFigures, addNoteFigure, noteFigureEntry, notesOutline, no
 import { parsePageGuide } from './page-guide.js';
 import { findInLabels, replaceInLabels } from './label-search.js';
 import { mentionValue } from './mention-values.js';
-import { normalizeNotes, notesMarkdown } from './notes.js';
+import { MAX_NOTES, embedText, figureKey, normalizeNotes, notesMarkdown } from './notes.js';
 import { checkpointHistory, historyEntries, historyEntryState, historyText, pinHistoryEntry, removeHistoryEntry, settledHistory, unpinHistoryEntry } from './save-history.js';
 import { numberText, siText } from './number-text.js';
 
@@ -930,6 +930,12 @@ function tableCommand(circuit, raw) {
   return { text: `added table ${label.figure.id} (${label.id})`, json: label.toJSON(), mutated: true };
 }
 
+/** Notes as stored. Longer ones than the design keeps are refused, not cut. */
+function fittingNotes(text) {
+  if (text.length > MAX_NOTES) throw new Error(`the notes are longer than ${MAX_NOTES} characters`);
+  return normalizeNotes(text);
+}
+
 /** `notes set TEXT` replaces the design's notes; `notes append TEXT` adds
  *  TEXT as a line after them (`notes append` alone, or `notes append ""`,
  *  an empty one: a paragraph break, kept when the next line comes), its
@@ -941,7 +947,7 @@ function notesCommand(circuit, action, raw) {
   const text = quoted ? quoted[1] : raw.replace(/\s+$/, '');
   const before = circuit.notes;
   const next = action === 'set' ? text : before ? `${before}\n${text}` : text;
-  circuit.notes = normalizeNotes(next);
+  circuit.notes = fittingNotes(next);
   const lines = circuit.notes ? circuit.notes.split('\n').length : 0;
   return { text: circuit.notes ? `notes: ${lines} line${lines === 1 ? '' : 's'}` : '(no notes)', json: { notes: circuit.notes }, mutated: circuit.notes !== before };
 }
@@ -1514,7 +1520,7 @@ function dispatch(circuit, cmd, pos, flags, io) {
       if (!file || pos.length !== 2) throw new Error('usage: notes load FILE');
       if (!io?.readDataFile) throw new Error('notes load reads a file: use the CLI, or paste it into the notes window');
       const before = circuit.notes;
-      circuit.notes = normalizeNotes(io.readDataFile(file));
+      circuit.notes = fittingNotes(io.readDataFile(file));
       const lines = circuit.notes ? circuit.notes.split('\n').length : 0;
       return result(`notes: ${lines} line${lines === 1 ? '' : 's'} from ${file}`, { notes: circuit.notes }, circuit.notes !== before);
     }
@@ -1526,7 +1532,7 @@ function dispatch(circuit, cmd, pos, flags, io) {
       if (!item) throw new Error(`no figure "${name}": the figures are ${reportTargets(circuit).map((target) => target.name).join(', ')}`);
       if (notesShowFigure(circuit.notes, item.name)) throw new Error(`the notes show ${item.name} already`);
       const caption = flags.caption?.[0];
-      const placed = addNoteFigure(circuit, caption ? { ...item, insert: `![[${item.name}|${caption}]]` } : item);
+      const placed = addNoteFigure(circuit, caption ? { ...item, insert: embedText(item.name, caption) } : item);
       circuit.notes = normalizeNotes(placed.text);
       return result(`added ${item.name} to the notes, ${placed.after ? `after ${placed.after}` : `in ${placed.section}`}`, { name: item.name, line: placed.line + 1, notes: circuit.notes }, true);
     }
@@ -1608,8 +1614,8 @@ function dispatch(circuit, cmd, pos, flags, io) {
   if (cmd === 'report') {
     const guide = flags.guide ? parsePageGuide(flags.guide[0]) : null;
     // The workspace's designs, for the sections the notes embed (the server gives them).
-    const others = new Map((io?.designs || []).map((entry) => [entry.name.toLowerCase(), entry]));
-    const report = buildReport(circuit, { name: flags.name ? flags.name[0] : 'Design', guide, design: (name) => others.get(name.trim().toLowerCase()) || null });
+    const others = new Map((io?.designs || []).map((entry) => [figureKey(entry.name), entry]));
+    const report = buildReport(circuit, { name: flags.name ? flags.name[0] : 'Design', guide, design: (name) => others.get(figureKey(name)) || null });
     const lines = report.figures.map((figure) => `${figure.number ? `Fig. ${figure.number}` : 'Drawing'} ${figure.design ? `${figure.design}: ` : ''}${figure.name}${figure.kind ? ` (${figure.kind}, ${figure.textPt.toFixed(1)} pt text)` : ' (nothing to draw)'}${figure.caption ? `: ${figure.caption}` : ''}`);
     const text = [...lines, ...report.warnings.map((warning) => `warning: ${warning}`)].join('\n');
     const file = flags.file ? flags.file[0] : null;

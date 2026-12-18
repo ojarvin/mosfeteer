@@ -11,9 +11,9 @@ import { parseLabelRuns } from './model.js';
 import { partsTableBlocks } from './parts-table.js';
 import { texToMathML } from './render.js';
 import { parseTabular, tableHtml } from './tabular.js';
+import { mathPieces } from './tex-markup.js';
 import { breakTex, estimateTexWidth } from './tex-break.js';
 import { escapeHtml } from './style.js';
-
 
 const ALIGN = { l: 'left', c: 'center', r: 'right' };
 
@@ -29,7 +29,7 @@ function mathCell(tex) {
 
 /** Label markup (`M_{1}`) as HTML: its scripts as such, and with `math`
  *  each letter italic, digits and signs upright, as TeX sets a name. */
-function markupHtml(text, math = false) {
+export function markupHtml(text, math = false) {
   const letters = (part) => (math ? escapeHtml(part).replace(/[A-Za-z]+/g, (word) => `<i>${word}</i>`) : escapeHtml(part));
   return parseLabelRuns(text).map((run) => (run.sub ? `<sub>${letters(run.text)}</sub>` : run.super ? `<sup>${letters(run.text)}</sup>` : letters(run.text))).join('');
 }
@@ -95,7 +95,7 @@ function mathTableHtml(label, style, { widthEm = Infinity, measure = estimateTex
 
 /** A cell of a Markdown table: its `$...$` as MathML, the rest as text. */
 function tabularCell(text) {
-  return String(text).split(/(\$[^$]+\$)/).map((part) => (/^\$[^$]+\$$/.test(part) ? mathCell(part.slice(1, -1)) : escapeHtml(part))).join('');
+  return mathPieces(text).map((part) => (part.tex === undefined ? escapeHtml(part.text) : mathCell(part.tex))).join('');
 }
 
 /** A table on the drawing (`tabular`: a Markdown table) as an HTML table,

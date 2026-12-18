@@ -40,7 +40,8 @@ import { DRAWING_EXPORT_OPTIONS, selectionDrawing } from './selection-drawing.js
 import { loadDocument, renderDocument } from './document.js';
 import { normalizePageGuide } from './page-guide.js';
 import { numberSections, referencesHtml, renderNotes } from './notes-markdown.js';
-import { FIGURE_EMBED_LINE, authorNames, figureAnchor, figureKey, figureWord, noteAuthor, pictureTarget, noteCitations, noteFigures, normalizeNotes, resolveMention, sameAuthors } from './notes.js';
+import { matchesOutsideCode, noteCodeLines, withoutQuote } from './notes-code.js';
+import { FIGURE_EMBED_LINE, FIGURE_REFERENCE, authorNames, beatTarget, figureAnchor, figureKey, figureWord, isFigureName, isFixedTarget, normalizeNotes, noteAuthor, noteCitations, noteDesignLinks, noteFigures, pictureTarget, renameNoteFigures, resolveMention, sameAuthors, uniqueNames } from './notes.js';
 
 const MM = 72 / 25.4;
 /** The sheet: A4, 25 mm margins; the side margins give way, down to 12 mm,
@@ -49,7 +50,7 @@ const PAGE = Object.freeze({ widthPt: 210 * MM, heightPt: 297 * MM, marginPt: 25
 /** The tallest a figure is drawn: the text height less room for its caption. */
 const FIGURE_HEIGHT_SHARE = 0.85;
 
-/** The report's text size, in pt (reportCss). */
+/** The report's text size, in pt. */
 const REPORT_TEXT_PT = 10.5;
 
 const pt = (value) => `${Math.round(value * 100) / 100}pt`;
@@ -60,7 +61,7 @@ export function reportTargets(circuit) {
     { name: 'circuit', kind: 'circuit', detail: 'the drawing without its figures' },
     { name: 'drawing', kind: 'drawing', detail: 'the whole drawing' },
   ];
-  (circuit.beats || []).forEach((_, index) => targets.push({ name: `beat ${index + 1}`, kind: 'beat', beat: index, detail: `the circuit at ${beatTitle(circuit, index)}` }));
+  (circuit.beats || []).forEach((_, index) => targets.push({ name: beatTarget(index), kind: 'beat', beat: index, detail: `the circuit at ${beatTitle(circuit, index)}` }));
   for (const figure of listFigures(circuit)) {
     targets.push({ name: figure.id, kind: 'figure', figure, detail: figureDescription(figure) });
   }
@@ -98,20 +99,29 @@ export function namedPictures(circuit) {
   return [...circuit.labels.values()].filter((label) => label.kind === 'box' && label.image?.name);
 }
 
+/** Whether the picture `label` cannot have this name: a different target has
+ *  it, or can get it (`beat 4`). */
+export function pictureNameTaken(circuit, label, name) {
+  const taken = resolveReportTarget(circuit, name);
+  return isFixedTarget(name) || (!!taken && taken.label?.id !== label.id);
+}
+
 /**
  * Name the picture `id` on the drawing (an empty name takes it away), for
- * the notes to place it (`![[name]]`) and refer to it (`[[#name]]`). A name
- * another target has already is refused. Returns whether it changed.
+ * the notes to place it (`![[name]]`) and refer to it (`[[#name]]`). Both
+ * follow a new name. A name that is taken (`pictureNameTaken`) is refused.
+ * Returns whether it changed.
  */
 export function namePicture(circuit, id, value) {
   const label = circuit.labels.get(id);
   if (label?.kind !== 'box' || !label.image) throw new Error(`"${id}" is no picture on the drawing`);
   const name = pictureName(value);
-  const taken = name ? resolveReportTarget(circuit, name) : null;
-  if (taken && taken.label !== label) throw new Error(`the name "${name}" is taken`);
-  if ((label.image.name || '') === name) return false;
+  if (name && pictureNameTaken(circuit, label, name)) throw new Error(`the name "${name}" is taken`);
+  const before = label.image.name || '';
+  if (before === name) return false;
   const { name: _old, ...image } = label.image;
   label.image = name ? { ...image, name } : image;
+  if (before && name) circuit.notes = renameNoteFigures(circuit.notes, (key) => (key === figureKey(before) ? name : null));
   return true;
 }
 
@@ -296,7 +306,15 @@ function sizedSvg(svg, { widthPt, heightPt }) {
  */
 export function embeddedDesignNames(circuit) {
   const targets = reportTargets(circuit);
-  return noteFigures(circuit.notes).filter((entry) => !resolveReportTarget(circuit, entry.name, targets)).map((entry) => entry.name);
+  return noteFigures(circuit.notes).filter((entry) => !entry.captioned && !resolveReportTarget(circuit, entry.name, targets)).map((entry) => entry.name);
+}
+
+/** The designs that the notes name, each after: those they link to
+ *  (`[[amp]]`) and those they embed as sections (`![[amp]]`). An embed of a
+ *  figure that is gone (`F3`) names no design. */
+export function noteDesigns(circuit) {
+  if (!circuit.notes) return [];
+  return uniqueNames([...noteDesignLinks(circuit.notes), ...embeddedDesignNames(circuit).filter((name) => !isFigureName(name))]);
 }
 
 /** The report's authors under its title, each name a column of the row. */
@@ -360,8 +378,10 @@ export function buildReport(circuit, { name = 'Design', guide = null, fontCss = 
   const readingOrder = (owner) => {
     const notes = normalizeNotes(owner.notes);
     const isDesign = isDesignIn(owner);
-    return notes.split('\n').map((line) => {
-      const embed = line.replace(/^(\s*>)+/, '').match(FIGURE_EMBED_LINE);
+    const lines = notes.split('\n');
+    const code = noteCodeLines(lines);
+    return lines.map((line, i) => {
+      const embed = code[i] ? null : withoutQuote(line).match(FIGURE_EMBED_LINE);
       if (!embed || !isDesign(embed[1].trim()) || sections.has(figureKey(embed[1]))) return line;
       const found = lookup(embed[1].trim());
       sections.set(figureKey(embed[1]), { ...found, id: sectionId(found.name) });
@@ -431,7 +451,7 @@ export function buildReport(circuit, { name = 'Design', guide = null, fontCss = 
       drawn.set(figure, { svg: sizedSvg(svg, size), ...size });
       figure.textPt = size.textPt;
     }
-    for (const match of notes.matchAll(/\[\[#([^[\]\n|]+)\]\]/g)) {
+    for (const match of matchesOutsideCode(notes, FIGURE_REFERENCE)) {
       if (!figures.some((figure) => !figure.design && figureKey(figure.name) === figureKey(match[1]))) warnings.push(`[[#${match[1].trim()}]]${where}: no figure of the notes shows it.`);
     }
 
@@ -555,7 +575,7 @@ function reportCss(page) {
   @bottom-left { content: ''; } @bottom-right { content: ''; }
   @bottom-center { content: counter(page); font: 10pt ${serif}; color: ${DEFAULT_INK}; }
 }
-html { color: ${DEFAULT_INK}; background: #fff; font: 10.5pt/1.3 ${serif}; }
+html { color: ${DEFAULT_INK}; background: #fff; font: ${REPORT_TEXT_PT}pt/1.3 ${serif}; }
 body { max-width: ${pt(page.textWidthPt)}; margin: 0 auto; hyphens: auto; font-kerning: normal; }
 @media screen { body { padding: 36pt 16pt; } }
 h1, h2, h3, h4, h5, h6 { line-height: 1.25; break-after: avoid; page-break-after: avoid; }

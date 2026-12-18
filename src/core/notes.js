@@ -31,12 +31,16 @@
  */
 
 import { splitLine } from './csv-data.js';
-import { formatNotesTable, isTableStart } from './tabular.js';
+import { codeRanges, matchesOutsideCode, noteCodeLines, replaceOutsideCode, withoutQuote } from './notes-code.js';
+import { formatNotesTable, isTableLine, isTableStart } from './tabular.js';
 
 /** Text as it is searched and as mentions compare names: lower case,
  *  markup and spacing gone. The one rule for the notes, the model, and the
  *  design index. */
 export const searchKey = (text) => String(text ?? '').toLowerCase().replace(/[\s$\\_^{}]/g, '');
+
+/** Names in order, M2 before M10. */
+export const compareNames = (a, b) => a.localeCompare(b, undefined, { numeric: true });
 
 /** A picture placed in the notes: `![caption](picture:N)`. */
 export const PICTURE = /!\[([^\]\n]*)\]\(picture:(\d+)\)/g;
@@ -47,7 +51,7 @@ export const pictureTarget = (id) => `picture ${id}`;
 
 /** The pictures the notes place, by number, each after, in order. */
 export function notePictureIds(text) {
-  return [...new Set([...String(text ?? '').matchAll(PICTURE)].map((match) => match[2]))];
+  return [...new Set(matchesOutsideCode(text, PICTURE).map((match) => match[2]))];
 }
 
 /** The longest notes kept (characters). */
@@ -139,8 +143,14 @@ export function sameAuthors(a, b) {
 // label-like one: letters, digits, underscores, an optional `_{...}`
 // subscript and `^{...}` superscript.
 const BARE_NAME = '[A-Za-z][A-Za-z0-9]*(?:_(?!\\{)[A-Za-z0-9]+)*(?:_\\{[^{}\\s]*\\})?(?:\\^\\{[^{}\\s]*\\})?';
+/** What `@M1.W` can show, by the kind of the part (mention-values.js). A
+ *  field of one letter is written in either case. */
+export const MENTION_FIELDS = Object.freeze({ size: ['size', 'W', 'L', 'm'], value: ['value'] });
+const FIELD = Object.values(MENTION_FIELDS).flat().map((field) => (field.length > 1 ? field : `[${field.toUpperCase()}${field.toLowerCase()}]`)).join('|');
 // A field after it (`@M1.W`) is the third group.
-export const MENTION = new RegExp(`(^|[^\\w@\\\\])@(\\{[^{}\\n]+\\}|${BARE_NAME})(?:\\.(size|value|[WLMwlm])(?![\\w.]*\\w))?`, 'g');
+export const MENTION = new RegExp(`(^|[^\\w@\\\\])@(\\{[^{}\\n]+\\}|${BARE_NAME})(?:\\.(${FIELD})(?![\\w.]*\\w))?`, 'g');
+/** The character before a mention that a match of MENTION takes. */
+const mentionLead = (match) => match[1].length;
 const BARE = new RegExp(`^${BARE_NAME}$`);
 
 /** The name a mention token spells: `{a b}` reads `a b`. */
@@ -190,15 +200,8 @@ export function renameMentions(text, from, to) {
   const source = String(text ?? '');
   const key = searchKey(from);
   if (!key || !source.includes('@') || searchKey(from) === searchKey(to) && from === to) return source;
-  const code = codeRanges(source);
-  let out = '';
-  let last = 0;
-  for (const mention of findMentions(source)) {
-    if (searchKey(mention.name) !== key || code.some(([a, b]) => mention.index >= a && mention.index < b)) continue;
-    out += source.slice(last, mention.index) + mentionToken(to);
-    last = mention.index + mention.length;
-  }
-  return last ? out + source.slice(last) : source;
+  return replaceOutsideCode(source, MENTION, (whole, before, token, field) => (
+    searchKey(tokenName(token)) === key ? `${before}${mentionToken(to)}${field ? `.${field}` : ''}` : whole), mentionLead);
 }
 
 /**
@@ -208,60 +211,20 @@ export function renameMentions(text, from, to) {
  * `value(name, field)` is what a field shows (mention-values.js).
  */
 export function notesMarkdown(text, pictures = {}, { value = () => null } = {}) {
-  // `lead`: the characters a match takes before its reference.
-  const outsideCode = (source, pattern, replace, lead = () => 0) => {
-    const code = codeRanges(source);
-    return source.replace(pattern, (...match) => {
-      const offset = match.at(-2) + lead(match);
-      return code.some(([a, b]) => offset >= a && offset < b) ? match[0] : replace(...match);
-    });
-  };
   const citations = noteCitations(text);
-  const cited = outsideCode(String(text ?? ''), CITATION, (whole, target) => `[${citationOf(citations, target).number}]`);
-  const mentions = outsideCode(cited, MENTION, (whole, before, token, field) => {
+  const cited = replaceOutsideCode(text, CITATION, (whole, target) => `[${citationOf(citations, target).number}]`);
+  const mentions = replaceOutsideCode(cited, MENTION, (whole, before, token, field) => {
     const name = tokenName(token);
     const shown = field ? value(name, field) : null;
     if (shown?.text || shown?.tex) return before + (shown.text ?? `$${shown.tex}$`);
     return before + (/[_^]\{/.test(name) ? `$${name}$` : name) + (field ? `.${field}` : '');
-  }, (match) => match[1].length);
-  const linked = outsideCode(mentions, DESIGN_LINK, (whole, name) => name.trim());
+  }, mentionLead);
+  const linked = replaceOutsideCode(mentions, DESIGN_LINK, (whole, name) => name.trim());
   // A picture travels inside the Markdown, as its data.
-  const out = outsideCode(linked, PICTURE, (whole, caption, id) => (pictures[id] ? `![${caption}](${pictures[id]})` : whole));
+  const out = replaceOutsideCode(linked, PICTURE, (whole, caption, id) => (pictures[id] ? `![${caption}](${pictures[id]})` : whole));
   if (!citations.length) return out;
   const list = citations.map((c) => `${c.number}. ${[c.title, c.url].filter(Boolean).join(', ') || c.key}`);
   return `${out.replace(/\n+$/, '')}\n\n## References\n\n${list.join('\n')}\n`;
-}
-
-/** Where fenced code is, as [start, end) ranges. */
-function fenceRanges(text) {
-  const fence = /^```[^\n]*\n[\s\S]*?(?:^```[^\n]*$|(?![\s\S]))/gm;
-  return [...text.matchAll(fence)].map((match) => [match.index, match.index + match[0].length]);
-}
-
-/** Where code is (fenced blocks and inline spans), as [start, end) ranges. */
-function codeRanges(text) {
-  const ranges = fenceRanges(text);
-  for (const match of text.matchAll(/`[^`\n]+`/g)) {
-    if (!ranges.some(([a, b]) => match.index >= a && match.index < b)) ranges.push([match.index, match.index + match[0].length]);
-  }
-  return ranges;
-}
-
-/** `text` with its code as spaces: the same length and lines. */
-export function withoutCode(text) {
-  const source = String(text ?? '');
-  return codeRanges(source).reduce((out, [a, b]) => out.slice(0, a) + source.slice(a, b).replace(/[^\n]/g, ' ') + out.slice(b), source);
-}
-
-/** Whether each of `lines` is in fenced code (its fences too). */
-export function noteCodeLines(lines) {
-  const ranges = fenceRanges(lines.join('\n'));
-  let offset = 0;
-  return lines.map((line) => {
-    const at = offset;
-    offset += line.length + 1;
-    return ranges.some(([a, b]) => at >= a && at < b);
-  });
 }
 
 // ----- completion ----------------------------------------------------------------
@@ -288,8 +251,7 @@ function matchRank(name, typed) {
  * `names`: `{ designs: [name], parts: [{ name, type, values }], nets: [name],
  * figures: [{ name, detail, section, reference }] }` (`reference`: a
  * table of the notes, which the completion offers after `[[#` and `[[` only; `section`: a design, which it offers
- * after `![[` only).
- * after `@M1.` and a letter, that part's sizes or value (`values`:
+ * after `![[` only). After `@M1.` and a letter, that part's sizes or value (`values`:
  * `[{ field, text }]`).
  * Returns `{ kind: 'design'|'figure'|'mention'|'value', start, end, items: [{ name, kind,
  * detail, insert }] }`, the text from `start` to `end` replaced by an
@@ -303,29 +265,24 @@ export function noteCompletion(text, caret, { designs = [], parts = [], nets = [
   const ranked = (candidates, typed) => candidates
     .map((item) => ({ item, rank: matchRank(item.name, typed) ?? (item.kind === 'figure' && typed.trim() && searchKey(item.detail).includes(searchKey(typed)) ? 2 : null) }))
     .filter(({ rank }) => rank !== null)
-    .sort((a, b) => a.rank - b.rank || a.item.name.localeCompare(b.item.name, undefined, { numeric: true }))
+    .sort((a, b) => a.rank - b.rank || compareNames(a.item.name, b.item.name))
     .slice(0, COMPLETIONS)
     .map(({ item }) => item);
   const figure = before.match(/(!\[\[|\[\[#)([^[\]\n|#]*)$/);
   if (figure) {
-    const close = source.slice(caret).match(/^[^[\]\n|]*\]\]/);
-    const end = close ? caret + close[0].length : caret;
     // A reference is to a figure; a design is embedded only, as a section;
     // a table of the notes is referred to only (`reference`).
     const choices = figure[1] === '![[' ? figures.filter((entry) => !entry.reference) : figures.filter((entry) => !entry.section);
     const items = ranked(choices.map(({ name, detail }) => ({ name, kind: 'figure', detail, insert: `${figure[1]}${name}]]` })), figure[2]);
-    return offered({ kind: 'figure', start: caret - figure[0].length, end, items });
+    return offered({ kind: 'figure', start: caret - figure[0].length, end: closed(), items });
   }
   const link = before.match(/\[\[([^[\]\n|]*)$/);
   if (link) {
-    // A link already closed after the text cursor is replaced with its close.
-    const close = source.slice(caret).match(/^[^[\]\n|]*\]\]/);
-    const end = close ? caret + close[0].length : caret;
     const items = [
       ...ranked(designs.map((name) => ({ name, kind: 'design', detail: 'design', insert: `[[${name}]]` })), link[1]),
       ...ranked(figures.filter((entry) => !entry.section).map(({ name, detail }) => ({ name, kind: 'figure', detail, insert: `[[#${name}]]` })), link[1]),
     ];
-    return offered({ kind: 'design', start: caret - link[0].length, end, items });
+    return offered({ kind: 'design', start: caret - link[0].length, end: closed(), items });
   }
   // A letter after the dot of `@M1.`: the part's size or value. The dot alone can end a sentence.
   const field = before.match(/(^|[^\w@\\])@(\{[^{}\n]+\}|[A-Za-z0-9_{}^]+)\.([A-Za-z]+)$/);
@@ -348,6 +305,11 @@ export function noteCompletion(text, caret, { designs = [], parts = [], nets = [
   ];
   return offered({ kind: 'mention', start, end, items: ranked(candidates, typed) });
 
+  // A link already closed after the text cursor is replaced with its close.
+  function closed() {
+    return caret + (source.slice(caret).match(/^[^[\]\n|]*\]\]/)?.[0].length || 0);
+  }
+
   // Nothing to offer, or only what is written there already.
   function offered(found) {
     const written = source.slice(found.start, found.end);
@@ -361,26 +323,34 @@ export function noteCompletion(text, caret, { designs = [], parts = [], nets = [
 // Neither an embed (`![[...]]`) nor a figure reference (`[[#...]]`).
 export const DESIGN_LINK = /(?<!!)\[\[(?!#)([^[\]\n|]+)\]\]/g;
 
-/** The designs `text` links to, by name, each after. */
+/** The designs `text` links to, by name, each after. The designs that it
+ *  embeds too: report.js `noteDesigns`. */
 export function noteDesignLinks(text) {
-  return [...new Set([...String(text ?? '').matchAll(DESIGN_LINK)].map((match) => match[1].trim()).filter(Boolean))];
+  return uniqueNames(matchesOutsideCode(text, DESIGN_LINK).map((match) => match[1].trim()));
+}
+
+/** `names` without the empty ones and those named before (`figureKey`). */
+export function uniqueNames(names) {
+  const seen = new Set();
+  return names.filter((name) => name && !seen.has(figureKey(name)) && seen.add(figureKey(name)));
 }
 
 /** `text` with its links to design `from` pointing at `to`; `count` is how many. */
 export function relinkNotes(text, from, to) {
   let count = 0;
-  const source = String(text ?? '');
-  const renamed = (name) => name.trim().toLowerCase() === String(from).trim().toLowerCase();
-  const linked = source.replace(DESIGN_LINK, (whole, name) => {
-    if (!renamed(name)) return whole;
+  const key = figureKey(from);
+  const linked = replaceOutsideCode(text, DESIGN_LINK, (whole, name) => {
+    if (figureKey(name) !== key) return whole;
     count += 1;
     return `[[${to}]]`;
   });
-  // A design's notes embedded as a section follow it too.
-  const result = linked.replace(FIGURE_EMBED, (whole, name, caption) => {
-    if (!renamed(name)) return whole;
+  // A design's notes embedded as a section follow it too. The drawing itself
+  // and its beats come before a design of the same name.
+  if (isFixedTarget(from)) return { text: linked, count };
+  const result = replaceOutsideCode(linked, FIGURE_EMBED, (whole, name, caption) => {
+    if (figureKey(name) !== key) return whole;
     count += 1;
-    return `![[${to}${caption === undefined ? '' : `|${caption}`}]]`;
+    return embedText(to, caption);
   });
   return { text: result, count };
 }
@@ -394,8 +364,36 @@ export const FIGURE_EMBED_LINE = /^\s*!\[\[([^[\]\n|]+)(?:\|([^[\]\n]*))?\]\]\s*
 /** `[[#target]]`: the number of the figure that embeds `target`. */
 export const FIGURE_REFERENCE = /\[\[#([^[\]\n|]+)\]\]/g;
 
-/** A figure target as compared: `Beat  2` is `beat 2`. */
+/** A figure target or a design's name as the notes compare it: `Beat  2`
+ *  is `beat 2`. */
 export const figureKey = (name) => String(name ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+
+/** The figure target a beat is, by its index: `beat 2`. */
+export const beatTarget = (index) => `beat ${index + 1}`;
+
+/** Whether `name` is a target that each drawing can have (report.js
+ *  `reportTargets`): no picture or design of that name is found. */
+export const isFixedTarget = (name) => /^(circuit|drawing|(beat|picture) \d+)$/.test(figureKey(name));
+
+/** Whether `name` reads as a figure, also one that is not there: `F3`,
+ *  `beat 9`, or `removed beat 2` (beats.js). */
+export const isFigureName = (name) => isFixedTarget(name) || /^([ft]\d+|removed beat \d+)$/.test(figureKey(name));
+
+/** An embed's text: `![[name]]` or `![[name|caption]]`. */
+export const embedText = (name, caption) => `![[${name}${caption === undefined ? '' : `|${caption}`}]]`;
+
+/** `text` with its figures (embeds and references) renamed: `rename(key)`
+ *  gives a target's new name, or null to keep it. */
+export function renameNoteFigures(text, rename) {
+  const embeds = replaceOutsideCode(text, FIGURE_EMBED, (whole, name, caption) => {
+    const to = rename(figureKey(name));
+    return to ? embedText(to, caption) : whole;
+  });
+  return replaceOutsideCode(embeds, FIGURE_REFERENCE, (whole, name) => {
+    const to = rename(figureKey(name));
+    return to ? `[[#${to}]]` : whole;
+  });
+}
 
 /**
  * What the notes embed, in order: `[{ name, caption, number, design }]`,
@@ -407,34 +405,32 @@ export const figureKey = (name) => String(name ?? '').trim().replace(/\s+/g, ' '
  */
 export function noteFigures(text, { isDesign = () => false, isTable = () => false, first = 1, firstTable = 1 } = {}) {
   const source = normalizeNotes(text);
-  const code = codeRanges(source);
   const embeds = [];
   let number = first;
   let tableNumber = firstTable;
   // A quote's lines are embeds too: its text is rendered as notes.
   const lines = source.split('\n');
-  const bare = lines.map((line) => line.replace(/^(\s*>)+/, ''));
-  const captions = notesTableCaptions(bare);
-  let offset = 0;
+  const code = noteCodeLines(lines);
+  const bare = lines.map(withoutQuote);
+  const captions = notesTableCaptions(bare, code);
   for (let i = 0; i < bare.length; i++) {
+    if (code[i]) continue;
     const line = bare[i];
     const match = line.match(FIGURE_EMBED_LINE);
     const picture = match ? null : line.match(PICTURE_LINE);
-    const inCode = code.some(([a, b]) => offset >= a && offset < b);
     const caption = captions.tables.get(i);
-    if (match && !inCode) {
+    if (match) {
       const name = match[1].trim();
       const caption = (match[2] || '').trim();
       if (isDesign(name)) embeds.push({ name, caption, number: null, design: true });
       else if (isTable(name)) embeds.push({ name, caption, number: tableNumber++, design: false, table: true });
       else embeds.push({ name, caption, number: number++, design: false });
-    } else if (picture && !inCode) {
+    } else if (picture) {
       embeds.push({ name: pictureTarget(picture[2]), caption: picture[1].trim(), number: number++, design: false, picture: picture[2] });
     } else if (caption) {
       // A table of the notes with a caption: numbered with the tables.
       embeds.push({ name: caption.id || '', caption: caption.text, number: tableNumber++, design: false, table: true, captioned: true });
     }
-    offset += lines[i].length + 1;
   }
   return embeds;
 }
@@ -448,22 +444,20 @@ export const TABLE_CAPTION = /^\s*Table:\s*(.*?)\s*(?:\{#([^{}\s]+)\})?\s*$/i;
  * table, else right over it, with no blank line between; never inside
  * fenced code; each caption line serves one table. `{ tables, lines }`:
  * `tables` by the line a table starts on, `{ text, id, line }`; `lines`
- * the caption lines so used.
+ * the caption lines so used. `code`: whether each line is code.
  */
-export function notesTableCaptions(lines) {
+export function notesTableCaptions(lines, code = noteCodeLines(lines)) {
   const tables = new Map();
   const used = new Set();
   const caption = (k) => {
-    if (k < 0 || k >= lines.length || used.has(k)) return null;
+    if (k < 0 || k >= lines.length || used.has(k) || code[k]) return null;
     const match = lines[k].match(TABLE_CAPTION);
     return match ? { text: match[1], id: match[2] || null, line: k } : null;
   };
-  let fence = false;
   for (let i = 0; i < lines.length; i++) {
-    if (/^\s*```/.test(lines[i])) { fence = !fence; continue; }
-    if (fence || !isTableStart(lines, i)) continue;
+    if (code[i] || !isTableStart(lines, i)) continue;
     let end = i + 2;
-    while (end < lines.length && /^\s*\|/.test(lines[end])) end += 1;
+    while (end < lines.length && isTableLine(lines[end])) end += 1;
     const below = caption(end);
     const above = below ? null : caption(i - 1);
     const found = below || above;
@@ -503,11 +497,8 @@ function citationUrl(source) {
  * source that is no address (a book) is its own text, with no link.
  */
 export function noteCitations(text) {
-  const source = normalizeNotes(text);
-  const code = codeRanges(source);
   const citations = [];
-  for (const match of source.matchAll(CITATION)) {
-    if (code.some(([a, b]) => match.index >= a && match.index < b)) continue;
+  for (const match of matchesOutsideCode(normalizeNotes(text), CITATION)) {
     const key = match[1].trim();
     const title = (match[2] || '').trim();
     const known = citationOf(citations, key);

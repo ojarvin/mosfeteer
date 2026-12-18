@@ -4,7 +4,7 @@ import { weightedGraphics } from './stroke-weight.js';
 import { ceilGrid, floorGrid, GRID } from './grid.js';
 import { autoRoute } from './router.js';
 import { DEFAULT_INK, GRID_INK, MATH_FONT_FAMILY, MONO_FONT_FAMILY, TABLE_RULE_ROOM_EM, TEXT_FONT_FAMILY, UI_FONT_FAMILY, escapeSvg, fontAttrs, labelFontSize, resolveColor, roleWidth, strokeAttrs, strokeWidth, styleAttrs, themeInkSvg } from './style.js';
-import { GREEK_LOWER, GREEK_UPPER, TEX_SPACE_WIDTHS, TEX_SYMBOLS, plainTexText, texToLabelMarkup } from './tex-markup.js';
+import { GREEK_LOWER, GREEK_UPPER, TEX_SPACE_WIDTHS, TEX_SYMBOLS, mathPieces, plainTexText, texToLabelMarkup } from './tex-markup.js';
 import { INTERFACE_PIN_TYPES, LABEL_ALIGN_INSET, LABEL_FONT_SIZE, LABEL_LINE_ADVANCE, MATH_LABEL_PAD, PLOT_LEGEND_ROLE, PLOT_LEGEND_SAMPLE_ROOM, LabelInstance, hasInlineMath, inlineMathTex, isReferenceMarker, isShapeKind, parseLabelRuns, plotLegendCurves, referenceMarkerInfo, stripMathDelimiters } from './model.js';
 import { TIMING_ARROWHEAD, arrowheadEnds, bentArrowheads, curvedArrowGeometry, defaultArrowhead, polylineArrowheads } from './line-style.js';
 import { hiddenSupplyBarLabels, supplyBars } from './supply-bars.js';
@@ -753,17 +753,17 @@ function mathTableHtml(rows, columns, justify) {
 /** A cell of a table on the drawing: its `$...$` as MathML (fractions full
  *  size, as an array's), the rest as text in the math font. */
 function tabularCell(text) {
-  return String(text).split(/(\$[^$]+\$)/).map((part) => {
-    if (/^\$[^$]+\$$/.test(part)) {
+  return mathPieces(text).map((part) => {
+    if (part.tex !== undefined) {
       try {
         // Into its own style: a second style attribute is dropped, and
         // the math font with it.
-        return texToMathML(part).replace('display="block"', 'display="inline"').replace(' style="', ' style="math-style:normal;');
+        return texToMathML(part.tex).replace('display="block"', 'display="inline"').replace(' style="', ' style="math-style:normal;');
       } catch {
-        return escapeSvg(part);
+        return escapeSvg(`$${part.tex}$`);
       }
     }
-    return part ? `<span class="schematic-table-text">${escapeSvg(part)}</span>` : '';
+    return `<span class="schematic-table-text">${escapeSvg(part.text)}</span>`;
   }).join('');
 }
 

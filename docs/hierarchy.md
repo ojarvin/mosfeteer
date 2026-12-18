@@ -23,7 +23,8 @@ missing name, that is the design the link meant. Two or more (a copy made
 outside the editor) are never guessed between, and a name no design is or
 was called stays broken.
 
-The notes' `[[design]]` links count too, compared in any case as the notes
+The notes' `[[design]]` links and `![[design]]` sections count too
+(`noteDesigns`), compared as the notes
 compare them ([`notes-and-history.md`](notes-and-history.md)); a part and
 the notes linking to the same missing name are one finding
 (`R1, notes → amp`).

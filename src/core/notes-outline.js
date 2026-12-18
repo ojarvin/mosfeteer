@@ -9,7 +9,8 @@
 import { beatTitle } from './beats.js';
 import { figureCaption } from './figure-captions.js';
 import { listFigures } from './figures.js';
-import { FIGURE_EMBED_LINE, figureKey, mentionToken, normalizeNotes, noteCodeLines } from './notes.js';
+import { noteCodeLines } from './notes-code.js';
+import { FIGURE_EMBED_LINE, beatTarget, compareNames, embedText, figureKey, mentionToken, normalizeNotes, noteFigures } from './notes.js';
 import { figureDescription, namedPictures, resolveReportTarget } from './report.js';
 
 // Where each annotated figure goes, in this order within its section: by
@@ -24,16 +25,17 @@ const SECTIONS = [
   { title: 'Blocks', kinds: ['design'] },
 ];
 
-const natural = (a, b) => a.localeCompare(b, undefined, { numeric: true });
-
 /** One figure as the notes place it: `{ name, kind, detail, caption,
  *  insert }`, `insert` the embed line. A section (a design) has no caption. */
-const entry = (name, kind, detail, caption) => ({ name, kind, detail, caption, insert: caption ? `![[${name}|${caption}]]` : `![[${name}]]` });
+const entry = (name, kind, detail, caption) => ({ name, kind, detail, caption, insert: embedText(name, caption || undefined) });
+
+/** What the notes get from another design. */
+export const SECTION_DETAIL = 'design, as a section';
 
 const circuitEntry = () => entry('circuit', 'circuit', 'the drawing without its figures', 'The circuit.');
 
 /** A beat's name in a caption. A name with a bracket is left out: a bracket ends the embed. */
-const beatEntry = (circuit, beat, index) => entry(`beat ${index + 1}`, 'beat', `the circuit at ${beatTitle(circuit, index)}`, `Beat ${index + 1}${beat.name && !/[[\]\n]/.test(beat.name) ? `: ${beat.name}` : ''}.`);
+const beatEntry = (circuit, beat, index) => entry(beatTarget(index), 'beat', `the circuit at ${beatTitle(circuit, index)}`, `Beat ${index + 1}${beat.name && !/[[\]\n]/.test(beat.name) ? `: ${beat.name}` : ''}.`);
 
 /** An annotated figure's kind in SECTIONS. */
 const sectionKind = (figure) => (figure.kind === 'table' ? `table:${figure.source}` : figure.kind);
@@ -43,11 +45,11 @@ const figureEntry = (circuit, figure) => entry(figure.id, sectionKind(figure), f
 const pictureEntry = (label) => entry(label.image.name, 'picture', 'a picture on the drawing', 'Picture.');
 
 /** The designs that parts link to, each with those parts' names, by the
- *  first of them: Map of lower-case name -> { name, parts }. */
+ *  first of them: Map of `figureKey` -> { name, parts }. */
 function linkedDesigns(circuit) {
   const linked = new Map();
-  for (const part of [...circuit.components.values()].filter((c) => c.link && !c.figure).sort((a, b) => natural(a.refdes, b.refdes))) {
-    const key = part.link.toLowerCase();
+  for (const part of [...circuit.components.values()].filter((c) => c.link && !c.figure).sort((a, b) => compareNames(a.refdes, b.refdes))) {
+    const key = figureKey(part.link);
     if (!linked.has(key)) linked.set(key, { name: part.link, parts: [] });
     linked.get(key).parts.push(part.refdes);
   }
@@ -70,14 +72,14 @@ export function notesInsertChoices(circuit, { designs = [] } = {}) {
   const groups = new Map(['Drawing', 'Beats', 'Plots', 'Tables', 'Diagrams', 'Pictures', 'Designs'].map((title) => [title, []]));
   groups.get('Drawing').push(circuitEntry(), entry('drawing', 'drawing', 'the whole drawing', 'The drawing.'));
   groups.get('Beats').push(...(circuit.beats || []).map((beat, index) => beatEntry(circuit, beat, index)));
-  for (const figure of listFigures(circuit).sort((a, b) => natural(a.id, b.id))) groups.get(INSERT_GROUPS[figure.kind] || 'Diagrams').push(figureEntry(circuit, figure));
+  for (const figure of listFigures(circuit).sort((a, b) => compareNames(a.id, b.id))) groups.get(INSERT_GROUPS[figure.kind] || 'Diagrams').push(figureEntry(circuit, figure));
   groups.get('Pictures').push(...namedPictures(circuit).map(pictureEntry));
   // Designs that parts link to come first. The other designs follow.
   const linked = linkedDesigns(circuit);
-  const ordered = [...designs].sort((a, b) => Number(!linked.has(a.toLowerCase())) - Number(!linked.has(b.toLowerCase())) || natural(a, b));
+  const ordered = [...designs].sort((a, b) => Number(!linked.has(figureKey(a))) - Number(!linked.has(figureKey(b))) || compareNames(a, b));
   for (const name of ordered) {
-    const parts = linked.get(name.toLowerCase())?.parts;
-    groups.get('Designs').push(entry(name, 'design', parts ? `sub-design of ${parts.join(', ')}` : 'design, as a section', ''));
+    const parts = linked.get(figureKey(name))?.parts;
+    groups.get('Designs').push(entry(name, 'design', parts ? `sub-design of ${parts.join(', ')}` : SECTION_DETAIL, ''));
   }
   return [...groups].filter(([, items]) => items.length).map(([title, items]) => ({ title, items }));
 }
@@ -94,7 +96,7 @@ function outlineSections(circuit) {
     ...figures,
     ...(circuit.beats || []).map((beat, index) => beatEntry(circuit, beat, index)),
     // The designs its parts link to: their notes as sections.
-    ...[...linkedDesigns(circuit).values()].map(({ name }) => entry(name, 'design', 'design, as a section', '')),
+    ...[...linkedDesigns(circuit).values()].map(({ name }) => entry(name, 'design', SECTION_DETAIL, '')),
   ];
   return SECTIONS.map(({ title, kinds }) => ({ title, entries: kinds.flatMap((kind) => entries.filter((item) => item.kind === kind)) }))
     .filter((section) => section.entries.length);
@@ -134,7 +136,7 @@ export function noteFigureEntry(circuit, name, { designs = [] } = {}) {
   return notesInsertChoices(circuit, { designs: own ? [] : designs }).flatMap((group) => group.items).find((item) => figureKey(item.name) === key) || null;
 }
 
-/** The notes' lines, each a line of code or not, the figures they embed, and their headings. */
+/** The notes' lines, whether each is code, the figures they embed, and their headings. */
 function readLines(notes) {
   const lines = normalizeNotes(notes).split('\n');
   const code = noteCodeLines(lines);
@@ -147,23 +149,24 @@ function readLines(notes) {
     const heading = line.match(/^(#{1,6})\s+(.*?)\s*$/);
     if (heading) headings.push({ index, level: heading[1].length, title: heading[2].toLowerCase() });
   });
-  return { lines, embeds, headings };
+  return { lines, code, embeds, headings };
 }
 
-/** Whether the notes embed the target `name` on a line of its own. */
-export function notesShowFigure(notes, name) {
-  const key = figureKey(name);
-  return readLines(String(notes ?? '').replace(/^(\s*>)+/gm, '')).embeds.some((embed) => figureKey(embed.name) === key);
-}
+/** The targets that the notes embed, each on a line of its own, as `figureKey`. */
+export const shownFigures = (notes) => new Set(noteFigures(notes).filter((figure) => !figure.captioned).map((figure) => figureKey(figure.name)));
+
+/** Whether the notes embed the target `name`. */
+export const notesShowFigure = (notes, name) => shownFigures(notes).has(figureKey(name));
 
 /**
  * Written notes with `item` (noteFigureEntry's) put in, nothing else in
  * them changed: after the last figure of its kind that they embed; else
  * at the end of the section with its heading (SECTIONS), before a heading
- * in it; else at the end of the notes, under a new heading. Returns `{ text, line, section, after }`: the line it
- * is on, and the heading or the figure it went under or after.
+ * in it; else at the end of the notes, under a new heading. Returns
+ * `{ text, line, section, after }`: the line it is on, and the heading or
+ * the figure it went under or after.
  */
-export function placeNoteFigure(notes, item, { kindOf = () => null } = {}) {
+function placeNoteFigure(notes, item, { kindOf = () => null } = {}) {
   const { lines, embeds, headings } = readLines(notes);
   const section = SECTIONS.find(({ kinds }) => kinds.includes(item.kind)) || SECTIONS[0];
   const put = (at, block, where) => {
@@ -193,12 +196,12 @@ export function addNoteFigure(circuit, item, { notes = circuit.notes, designs = 
 
 /**
  * Written notes with a line to write about the part or net `name` in:
- * `- @M1: `, or `- @M1 (@M1.size): ` with `field`, after the last such line, else at the end of the Circuit
- * section, else at the end. Returns `{ text, caret }`, `caret` the end of the line.
+ * `- @M1: `, or `- @M1 (@M1.size): ` with `field`, after the last such
+ * line, else at the end of the Circuit section, else at the end. Returns
+ * `{ text, caret }`, `caret` the end of the line.
  */
 export function placeNoteMention(notes, name, { field = null } = {}) {
-  const { lines, headings } = readLines(notes);
-  const code = noteCodeLines(lines);
+  const { lines, code, headings } = readLines(notes);
   const item = `- ${mentionToken(name)}${field ? ` (${mentionToken(name)}.${field})` : ''}: `;
   const last = lines.findLastIndex((line, index) => !code[index] && /^- @\S.*?: /.test(`${line} `));
   const heading = headings.find(({ title }) => title === SECTIONS[0].title.toLowerCase());
@@ -215,8 +218,9 @@ export function placeNoteMention(notes, name, { field = null } = {}) {
 /** The figures an outline places that the notes do not show. The whole
  *  drawing (`![[drawing]]`) shows the circuit too. */
 export function missingNoteFigures(circuit, notes = circuit.notes) {
+  const shown = shownFigures(notes);
   return outlineSections(circuit).flatMap((section) => section.entries)
-    .filter((item) => !notesShowFigure(notes, item.name) && !(item.kind === 'circuit' && notesShowFigure(notes, 'drawing')));
+    .filter((item) => !shown.has(figureKey(item.name)) && !(item.kind === 'circuit' && shown.has('drawing')));
 }
 
 /** The notes with each missing figure in its place: `{ text, added }`, `added` their entries. */

@@ -8,7 +8,7 @@
  * keep working from the files.
  */
 
-import { noteDesignLinks, noteFigures } from '../core/notes.js';
+import { noteDesigns } from '../core/report.js';
 import { reportExampleDesignNames, reportExampleDesigns } from './examples/report-example.js';
 import { persistence } from './document-session.js';
 
@@ -40,8 +40,7 @@ export async function loadDesign(doc, options) {
 export function namedExamples(circuit, known = []) {
   const named = new Set([
     ...[...circuit.components.values()].map((part) => part.link).filter(Boolean),
-    ...noteDesignLinks(circuit.notes),
-    ...noteFigures(circuit.notes).map((entry) => entry.name),
+    ...noteDesigns(circuit),
   ].map((name) => name.toLowerCase()));
   return exampleDocuments(known).filter((doc) => named.has(doc.name.toLowerCase()));
 }

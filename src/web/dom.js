@@ -31,6 +31,21 @@ export function element(tag, props = {}, children = []) {
 const FORM_FIELDS = new Set(['input', 'select', 'textarea']);
 
 /**
+ * Put `text` in for start..end of a text field, as typing does: the field's
+ * own undo (Ctrl+Z) takes it back. The field gets the focus, and the text
+ * cursor goes after the text.
+ */
+export function replaceFieldText(field, start, end, text) {
+  field.focus();
+  field.setSelectionRange(start, end);
+  if (!text && start === end) return;
+  // With no text it is a delete.
+  if (text ? document.execCommand?.('insertText', false, text) : document.execCommand?.('delete')) return;
+  field.setRangeText(text, start, end, 'end');
+  field.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+/**
  * Apply a text field when it is done with: Enter, or focus leaving it
  * changed -- never when it is being typed in. `apply(text)` hears each
  * new value after; Enter applies the field only, so it stops there.

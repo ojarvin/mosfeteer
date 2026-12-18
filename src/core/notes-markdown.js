@@ -12,27 +12,21 @@
 
 import { texToMathML } from './render.js';
 import { targetTable } from './figures.js';
-import { CITATION, FIGURE_EMBED, FIGURE_EMBED_LINE, FIGURE_REFERENCE, MENTION, PICTURE, PICTURE_LINE, citationOf, figureAnchor, figureKey, figureWord, normalizeNotes, noteAuthor, noteCitations, noteFigures, notesTableCaptions, tokenName } from './notes.js';
-import { isTableStart, parseTabular, tableHtml } from './tabular.js';
+import { CODE_FENCE } from './notes-code.js';
+import { CITATION, DESIGN_LINK, FIGURE_EMBED, FIGURE_EMBED_LINE, FIGURE_REFERENCE, MENTION, PICTURE, PICTURE_LINE, citationOf, figureAnchor, figureKey, figureWord, normalizeNotes, noteAuthor, noteCitations, noteFigures, notesTableCaptions, tokenName } from './notes.js';
+import { markupHtml } from './report-tables.js';
+import { isTableLine, isTableStart, parseTabular, tableHtml } from './tabular.js';
+import { TEXT_MATH, bracedScripts } from './tex-markup.js';
 import { escapeHtml } from './style.js';
-
-
-/** Label markup (`V_{out}`) as HTML: subscripts and superscripts. */
-function markupHtml(text) {
-  return escapeHtml(text)
-    .replace(/_\{([^{}]*)\}/g, '<sub>$1</sub>')
-    .replace(/\^\{([^{}]*)\}/g, '<sup>$1</sup>')
-    .replace(/_([A-Za-z0-9])/g, '<sub>$1</sub>');
-}
 
 /** A mentioned name as the drawing writes it: the label of the part or the
  *  net's own name, with their scripts (`@CM` of `C_{M}`), when it spells the
  *  same name; else as the notes have it. */
 function nameHtml(name, target) {
   const drawn = target?.label ?? (target?.kind === 'net' ? target.name : null);
-  if (!drawn) return markupHtml(name);
+  if (!drawn) return markupHtml(bracedScripts(name));
   const math = drawn.match(/^\$([^$]+)\$$/);
-  return math ? mathHtml(math[1], false) : markupHtml(drawn);
+  return math ? mathHtml(math[1], false) : markupHtml(bracedScripts(drawn));
 }
 
 function mathHtml(tex, display) {
@@ -66,8 +60,7 @@ function inlineHtml(text, context) {
   const hold = (html) => `\u0000${pieces.push(html) - 1}\u0000`;
   let source = String(text)
     .replace(/`([^`]+)`/g, (_, code) => hold(`<code>${escapeHtml(code)}</code>`))
-    .replace(/\$\$([^$]+)\$\$/g, (_, tex) => hold(mathHtml(tex, true)))
-    .replace(/(^|[^\\$])\$([^$\n]+?)\$/g, (_, before, tex) => before + hold(mathHtml(tex, false)));
+    .replace(TEXT_MATH, (_, display, inline) => hold(mathHtml(display ?? inline, display !== undefined)));
   // A citation stays on the line of the word before it, as LaTeX's ~\\cite.
   source = source.replace(/ +(?=\[\^)/g, '\u00a0');
   source = source.replace(CITATION, (whole, target) => {
@@ -91,7 +84,7 @@ function inlineHtml(text, context) {
       ? `<a href="#${figure.id || figureAnchor(figure)}" class="note-figure-ref" data-figure="${escapeHtml(figure.name)}">${figureWord(figure)}\u00a0${figure.number}</a>`
       : `<span class="note-figure-ref broken" title="No figure of the notes shows ${escapeHtml(name.trim())}">Fig.\u00a0?</span>`);
   });
-  source = source.replace(/\[\[([^[\]\n|]+)\]\]/g, (_, name) => {
+  source = source.replace(DESIGN_LINK, (_, name) => {
     const design = name.trim();
     const exists = context.design?.(design) ?? true;
     if (context.designHtml) return hold(context.designHtml(design, exists));
@@ -111,6 +104,8 @@ function inlineHtml(text, context) {
     const title = target ? '' : ' title="Nothing of this name in the design"';
     return before + hold(`<a href="#" class="note-mention note-mention-${kind}" data-mention="${escapeHtml(name)}"${title}>@${nameHtml(name, target)}</a>`) + rest;
   });
+  // An escaped sign is the sign: \$ and \@.
+  source = source.replace(/\\([$@])/g, '$1');
   // An abbreviation stays on the line of the number it names: Fig. 2, Eq. (3).
   source = source.replace(/\b([A-Z][a-z]{0,4}\.) (?=[(\d])/g, '$1\u00a0');
   let html = escapeHtml(source)
@@ -271,11 +266,10 @@ export function renderNotes(source, context = {}) {
       if (context.author !== 'drop') put(`<p class="note-author">${escapeHtml(byline.author)}</p>`);
       continue;
     }
-    const fence = line.match(/^```\s*(\S*)/);
-    if (fence) {
+    if (CODE_FENCE.test(line)) {
       flush();
       const body = [];
-      for (i += 1; i < lines.length && !/^```/.test(lines[i]); i++) body.push(lines[i]);
+      for (i += 1; i < lines.length && !CODE_FENCE.test(lines[i]); i++) body.push(lines[i]);
       put(`<pre><code>${escapeHtml(body.join('\n'))}</code></pre>`);
       continue;
     }
@@ -318,7 +312,7 @@ export function renderNotes(source, context = {}) {
       flush();
       const caption = captions.tables.get(i);
       const block = [line, lines[i + 1]];
-      for (i += 2; i < lines.length && /^\s*\|/.test(lines[i]); i++) block.push(lines[i]);
+      for (i += 2; i < lines.length && isTableLine(lines[i]); i++) block.push(lines[i]);
       i -= 1;
       const table = tableHtml(parseTabular(block.join('\n')), { cell: (text) => inlineHtml(text, context), ruleClass: 'rule-above' });
       // With a caption: numbered with the tables, its caption over it.

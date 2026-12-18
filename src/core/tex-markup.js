@@ -5,6 +5,30 @@
  * and the plot modules can use it alike.
  */
 
+/** Math in a text: `$$...$$` (group 1), or `$...$` in a line (group 2).
+ *  A `\$` is a dollar sign, and so is one with a digit after it as the close:
+ *  `$5 and $6` is two prices. */
+export const TEXT_MATH = /\$\$([^$]+)\$\$|(?<![\\$])\$([^$\n]+)\$(?!\d)/g;
+
+/** A script without braces takes the whole run after it, as the analyses
+ *  read a name: `V_out` is `V_{out}`. */
+export const bracedScripts = (text) => String(text).replace(/([_^])([A-Za-z0-9]+)/g, '$1{$2}');
+
+/** `text` as its pieces in order: `{ tex }` for math, `{ text }` between. */
+export function mathPieces(text) {
+  const source = String(text ?? '');
+  const pieces = [];
+  let last = 0;
+  const plain = (end) => { if (end > last) pieces.push({ text: source.slice(last, end).replace(/\\\$/g, '$') }); };
+  for (const match of source.matchAll(TEXT_MATH)) {
+    plain(match.index);
+    pieces.push({ tex: match[1] ?? match[2] });
+    last = match.index + match[0].length;
+  }
+  plain(source.length);
+  return pieces;
+}
+
 /** Strip the common inline/display math delimiters from an equation label.
  * The delimiters are retained in the editable source so users can see and
  * continue editing ordinary TeX, but never become visible glyphs. */

@@ -18,7 +18,8 @@
 
 import { addFindScope } from './find-scope.js';
 import { TABLE_KEYS } from '../core/tabular.js';
-import { editNotesTable, markdownTable, normalizeNotes, noteFigures, notesTableAt, notesMarkdown, notesTable, pastedTableRows, resolveMention } from '../core/notes.js';
+import { MAX_NOTES, editNotesTable, figureKey, markdownTable, normalizeNotes, noteFigures, notePictureIds, notesTableAt, notesMarkdown, notesTable, pastedTableRows, resolveMention } from '../core/notes.js';
+import { MAX_NOTE_PICTURES } from '../core/model.js';
 import { renderNotes } from '../core/notes-markdown.js';
 import { mentionValue, partValues } from '../core/mention-values.js';
 import { noteSourceOffset } from '../core/notes-place.js';
@@ -32,12 +33,12 @@ import { workspaceDesigns } from './hierarchy.js';
 import { openDocumentPath } from './document-session.js';
 import { logLine } from './status-bar-ui.js';
 import { beginSettingsEdit, endSettingsEdit, markSettingsChanged, render, setSelection, targetAt } from './main.js';
-import { element as el } from './dom.js';
-import { attachNoteCompletion, caretPoint } from './notes-completion.js';
+import { element as el, replaceFieldText } from './dom.js';
+import { attachNoteCompletion, caretPoint, showInField } from './notes-completion.js';
 import { appendContextItem, appendContextSubmenu, appendTableItems, closeComponentContextMenu, openMenuAt } from './context-menu.js';
 import { showDesignInReference } from './reference-window.js';
 import { reportTargets, resolveReportTarget } from '../core/report.js';
-import { addMissingNoteFigures, addNoteFigure, missingNoteFigures, noteFigureEntry, notesInsertChoices, notesOutline, notesShowFigure, placeNoteMention } from '../core/notes-outline.js';
+import { SECTION_DETAIL, addMissingNoteFigures, addNoteFigure, missingNoteFigures, noteFigureEntry, notesInsertChoices, notesOutline, notesShowFigure, placeNoteMention } from '../core/notes-outline.js';
 import { exportCircuit } from './export-ui.js';
 import { PASTED_IMAGE_TYPES, storedImage } from './copy-paste.js';
 import { checkNotes, notesCheckCount } from '../core/notes-check.js';
@@ -55,17 +56,30 @@ let shownKey = null; // what the rendered view was drawn from
 const notes = () => editor.circuit.notes || '';
 
 function designNamed(name) {
-  const key = String(name).trim().toLowerCase();
-  return workspaceDesigns().find((doc) => doc.name.toLowerCase() === key) || null;
+  const key = figureKey(name);
+  return workspaceDesigns().find((doc) => figureKey(doc.name) === key) || null;
 }
+
+/** Whether `name` is the open design. */
+const isOpenDesign = (name) => !!editor.currentCircuitName && figureKey(name) === figureKey(editor.currentCircuitName);
+
+/** The names of the workspace's designs, without the one open. */
+const otherDesigns = () => workspaceDesigns().map((doc) => doc.name).filter((name) => !isOpenDesign(name));
+
+/** What the notes as shown, and their check, are made from. */
+const shownState = () => ({ text: notes(), circuit: editor.circuit, revision: editor.modelRevision, designs: workspaceDesigns().map((doc) => doc.name).join('\n') });
+const sameState = (a, b) => !!a && Object.keys(b).every((field) => a[field] === b[field]);
+
+/** What `@M1.W` shows in the open design. */
+const shownValue = (name, field) => mentionValue(editor.circuit, name, field);
 
 /** What the source completes: the other designs, the parts (not those an
  *  analysis drew), and the named nets. */
 function completionNames() {
-  const current = String(editor.currentCircuitName || '').toLowerCase();
+  const designs = otherDesigns();
   const components = [...editor.circuit.components.values()].filter((c) => c.type !== 'solder' && !c.figure);
   return {
-    designs: workspaceDesigns().map((doc) => doc.name).filter((name) => name.toLowerCase() !== current),
+    designs,
     parts: components.map((c) => ({ name: c.refdes, type: c.type, values: partValues(c) })),
     nets: [...editor.circuit.nets.values()].map((net) => net.name).filter(Boolean),
     // After `![[`: a figure of this drawing, or another design's notes as a section.
@@ -73,7 +87,7 @@ function completionNames() {
       ...reportTargets(editor.circuit).map(({ name, detail }) => ({ name, detail })),
       // A named table of the notes, to refer to.
       ...noteFigures(editor.circuit.notes).filter((entry) => entry.captioned && entry.name).map((entry) => ({ name: entry.name, detail: `table: ${entry.caption}`, reference: true })),
-      ...workspaceDesigns().map((doc) => doc.name).filter((name) => name.toLowerCase() !== current).map((name) => ({ name, detail: 'design, as a section', section: true })),
+      ...designs.map((name) => ({ name, detail: SECTION_DETAIL, section: true })),
     ],
   };
 }
@@ -107,17 +121,17 @@ function mentionTarget(name) {
 /** Draw the rendered notes again when they, or what they mention, changed. */
 function renderView() {
   if (!win) return;
-  const key = { text: notes(), circuit: editor.circuit, revision: editor.modelRevision, designs: workspaceDesigns().length };
+  const key = shownState();
   win.copy.disabled = !key.text;
   win.outline.hidden = !!key.text;
-  if (shownKey && Object.keys(key).every((field) => shownKey[field] === key[field])) return;
+  if (sameState(shownKey, key)) return;
   shownKey = key;
   const html = renderNotes(key.text, {
     sourceLines: true,
     picture: (id) => editor.circuit.pictures?.[id] || null,
     mention: mentionTarget,
-    value: (name, field) => mentionValue(editor.circuit, name, field),
-    design: (name) => !!designNamed(name) || name.toLowerCase() === String(editor.currentCircuitName || '').toLowerCase(),
+    value: shownValue,
+    design: (name) => !!designNamed(name) || isOpenDesign(name),
     figure: (name) => resolveReportTarget(editor.circuit, name),
     isDesign: (name) => !resolveReportTarget(editor.circuit, name) && !!designNamed(name),
   });
@@ -152,6 +166,7 @@ function finishEditStep() {
 function onInput() {
   beginSettingsEdit();
   const next = normalizeNotes(win.source.value);
+  if (win.source.value.length > MAX_NOTES) logLine(`The notes are longer than ${MAX_NOTES} characters. The text after that is not saved.`, 'error');
   if (next !== notes()) {
     editor.circuit.notes = next;
     markSettingsChanged();
@@ -177,6 +192,10 @@ function onSourcePaste(ev) {
     return;
   }
   ev.preventDefault();
+  if (notePictureIds(notes()).length >= MAX_NOTE_PICTURES) {
+    logLine(`The notes have ${MAX_NOTE_PICTURES} pictures, the most that a design keeps.`, 'error');
+    return;
+  }
   const field = win.source;
   const [start, end] = [field.selectionStart, field.selectionEnd];
   storedImage(file).then(({ src }) => {
@@ -250,6 +269,12 @@ function startEditing({ focus = true } = {}) {
 function stopEditing() {
   if (!win || !editing) return;
   finishEditStep();
+  closeSource();
+  renderView();
+}
+
+/** The window shows the notes, not their source; the caller draws them. */
+function closeSource() {
   editing = false;
   win.el.classList.remove('editing');
   win.source.hidden = true;
@@ -258,7 +283,6 @@ function stopEditing() {
   win.table.hidden = true;
   win.insert.hidden = true;
   shownKey = null;
-  renderView();
 }
 
 /** Tab indents the lines the text cursor or selection is on by two spaces (a
@@ -275,19 +299,12 @@ function indentLines(field, outdent) {
   const caret = field.selectionStart;
   const shift = changed[0].length - lines[0].length;
   const single = field.selectionStart === field.selectionEnd && lines.length === 1;
-  field.focus();
-  field.setSelectionRange(start, end);
-  // insertText keeps the field's own undo (Ctrl+Z) working.
-  if (!document.execCommand?.('insertText', false, text)) {
-    field.setRangeText(text, start, end, 'end');
-    field.dispatchEvent(new Event('input', { bubbles: true }));
-  }
+  replaceFieldText(field, start, end, text);
   if (single) {
     const at = Math.max(start, caret + shift);
     field.setSelectionRange(at, at);
   } else field.setSelectionRange(start, start + text.length);
 }
-
 
 function onSourceKey(ev) {
   const tableKey = ev.altKey && ev.shiftKey && !ev.ctrlKey && !ev.metaKey && TABLE_KEYS[ev.key.length === 1 ? ev.key.toUpperCase() : ev.key];
@@ -448,17 +465,9 @@ function askPasteAsTable(text, rows) {
   table.focus();
 }
 
-/** Put `text` in for the field's start..end, as typing does. */
+/** Put `text` in for start..end of the source, as typing does. */
 function insertText(field, start, end, text) {
-  if (!win || field !== win.source) return;
-  field.focus();
-  field.setSelectionRange(start, end);
-  if (!text && start === end) return;
-  // insertText keeps the field's own undo (Ctrl+Z) working; with no text it is a delete.
-  if (!(text ? document.execCommand?.('insertText', false, text) : document.execCommand?.('delete'))) {
-    field.setRangeText(text, start, end, 'end');
-    field.dispatchEvent(new Event('input', { bubbles: true }));
-  }
+  if (win && field === win.source) replaceFieldText(field, start, end, text);
 }
 
 function insertTable(field, start, end, columns, rows) {
@@ -789,16 +798,10 @@ function showCount(count) {
  *  undo step, the source open to write in. */
 function writeOutline() {
   if (notes()) return;
-  beginSettingsEdit();
-  editor.circuit.notes = normalizeNotes(notesOutline(editor.circuit, { name: editor.currentCircuitName || 'Design' }));
-  markSettingsChanged();
-  endSettingsEdit();
   if (!editing) startEditing();
-  win.source.value = notes();
+  changeNotes(notesOutline(editor.circuit, { name: editor.currentCircuitName || 'Design' }));
   win.source.setSelectionRange(0, 0);
   win.source.scrollTop = 0;
-  win.copy.disabled = false;
-  win.outline.hidden = true;
 }
 
 // ----- the check -------------------------------------------------------------------------
@@ -828,9 +831,7 @@ function editLine(index) {
   const field = win.source;
   const lines = field.value.split('\n');
   const start = lines.slice(0, index).reduce((sum, text) => sum + text.length + 1, 0);
-  field.focus();
-  field.setSelectionRange(start, start + (lines[index]?.length || 0));
-  field.scrollTop += caretPoint(field, start).y - field.clientHeight / 3;
+  showInField(field, start, start + (lines[index]?.length || 0), 1 / 3);
 }
 
 /** One kind of finding: its title, its count, and a row for each with what a
@@ -850,8 +851,8 @@ function checkGroup(title, rows) {
 /** Draw the check list of the notes as they are now, if it is open. */
 function renderCheck() {
   if (!win || win.checkPanel.hidden) return;
-  const key = { text: notes(), circuit: editor.circuit, revision: editor.modelRevision, designs: workspaceDesigns().length };
-  if (checkedKey && Object.keys(key).every((field) => checkedKey[field] === key[field])) return;
+  const key = shownState();
+  if (sameState(checkedKey, key)) return;
   checkedKey = key;
   const check = checkNotes(editor.circuit, key.text, { designs: workspaceDesigns().map((doc) => doc.name) });
   const atLine = ({ line, message }) => ({ text: message, run: () => editLine(line) });
@@ -872,12 +873,6 @@ function renderCheck() {
 }
 
 // ----- adding to the notes from the drawing ----------------------------------------------
-
-/** The names of the workspace's designs, without the one open. */
-function otherDesigns() {
-  const current = String(editor.currentCircuitName || '').toLowerCase();
-  return workspaceDesigns().map((doc) => doc.name).filter((name) => name.toLowerCase() !== current);
-}
 
 /** Change the notes to `text`, one undo step. The open source takes only
  *  the lines that differ, so its Ctrl+Z undoes them. */
@@ -917,9 +912,7 @@ function revealNoteFigure(name) {
   if (at < 0) return;
   const line = field.value.slice(at).match(/^!\[\[[^[\]|\n]*(\|?)([^\]\n]*)/);
   const from = at + line[0].length - line[2].length;
-  field.focus();
-  field.setSelectionRange(from, from + line[2].length);
-  field.scrollTop += caretPoint(field, from).y - field.clientHeight / 2;
+  showInField(field, from, from + line[2].length);
 }
 
 /** The right-click item that puts the figure `name` (`F1`, `beat 2`,
@@ -950,10 +943,7 @@ export function writeNoteAbout(name) {
   showNotes();
   if (!editing) startEditing();
   changeNotes(placed.text);
-  const field = win.source;
-  field.focus();
-  field.setSelectionRange(placed.caret, placed.caret);
-  field.scrollTop += caretPoint(field, placed.caret).y - field.clientHeight / 2;
+  showInField(win.source, placed.caret);
 }
 
 /** Insert's missing figures: each in its place, as Add to notes puts one. */
@@ -969,7 +959,7 @@ function addMissingFigures() {
 async function copyMarkdown() {
   if (!notes()) return;
   try {
-    await navigator.clipboard.writeText(notesMarkdown(notes(), editor.circuit.pictures, { value: (name, field) => mentionValue(editor.circuit, name, field) }));
+    await navigator.clipboard.writeText(notesMarkdown(notes(), editor.circuit.pictures, { value: shownValue }));
     logLine('Notes copied as Markdown');
   } catch (err) {
     logLine(`Cannot copy the notes: ${err.message || err}`, 'error');
@@ -1013,12 +1003,7 @@ export function notesDocumentShown() {
   if (editing) {
     clearTimeout(pauseTimer);
     pauseTimer = null;
-    editing = false;
-    win.el.classList.remove('editing');
-    win.source.hidden = true;
-    win.edit.textContent = 'Edit';
-    win.table.hidden = true;
-    win.insert.hidden = true;
+    closeSource();
   }
   shownKey = null;
   renderNotesWindow();

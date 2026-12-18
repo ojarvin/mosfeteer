@@ -8,7 +8,7 @@
  * word is compared by the words next to it and by how far into the block it is.
  */
 
-import { tableCellCaret } from './tabular.js';
+import { tableCellSpan } from './tabular.js';
 
 const WORD = /[\p{L}\p{N}]+/gu;
 const LINK_ADDRESS = /\]\([^)\s]+\)/g;
@@ -28,10 +28,10 @@ export function noteSourceOffset(notes, { from, to, before = '', after = '', cel
   let source = lines.slice(from, to + 1).join('\n');
   let base = start;
   if (cell) {
-    const at = tableCellCaret(source, cell.row, cell.column);
-    if (at !== null) {
-      base += at;
-      source = source.slice(at).match(/^(?:\\.|[^|\n])*/)[0];
+    const span = tableCellSpan(source, cell.row, cell.column);
+    if (span) {
+      base += span.start;
+      source = source.slice(span.start, span.end);
     }
   }
   // The address of a link is not shown: blank it, with the offsets kept.

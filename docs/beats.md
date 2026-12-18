@@ -20,7 +20,8 @@ drawing fixes every beat. Code: `src/core/beats.js`; tests:
    makes it appear at beat 2 instead.
 3. **Beats never disturb each other.** Adding, deleting, or moving a beat
    leaves every other beat looking exactly as before. A new beat starts as a
-   copy of the one before it.
+   copy of the one before it. The notes' figures of beats (`![[beat 2]]`)
+   follow their beats.
 4. **Wires, dots, and owned labels follow.** A beat draws only the wire
    needed to join what it shows: dangling ends are trimmed back to a shown
    terminal or a shown net label. A stub the drawing leaves open-ended stays

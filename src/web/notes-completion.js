@@ -10,7 +10,7 @@
  */
 
 import { mentionToken, noteCompletion } from '../core/notes.js';
-import { element as el } from './dom.js';
+import { element as el, replaceFieldText } from './dom.js';
 
 /** Where the text cursor of `field` is, in pixels from the field's top-left
  *  (scrolling included): a hidden copy of the text up to the text cursor. */
@@ -27,6 +27,14 @@ export function caretPoint(field, index) {
   const point = { x: mark.offsetLeft, y: mark.offsetTop + mark.offsetHeight };
   mirror.remove();
   return { x: point.x - field.scrollLeft, y: point.y - field.scrollTop };
+}
+
+/** Select start..end in `field`, scrolled to show it at `share` of the
+ *  field's height. */
+export function showInField(field, start, end = start, share = 1 / 2) {
+  field.focus();
+  field.setSelectionRange(start, end);
+  field.scrollTop += caretPoint(field, start).y - field.clientHeight * share;
 }
 
 /**
@@ -93,13 +101,7 @@ export function attachNoteCompletion(field, names, { canvas = null, figureAt = n
     if (!item) return;
     const { start, end } = found;
     close();
-    field.focus();
-    field.setSelectionRange(start, end);
-    // insertText keeps the field's own undo (Ctrl+Z) working.
-    if (!document.execCommand?.('insertText', false, item.insert)) {
-      field.setRangeText(item.insert, start, end, 'end');
-      field.dispatchEvent(new Event('input', { bubbles: true }));
-    }
+    replaceFieldText(field, start, end, item.insert);
     // What was put in is complete: no list until the next keys.
     close();
   };

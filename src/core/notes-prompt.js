@@ -10,9 +10,9 @@
 import { checkNotes } from './notes-check.js';
 import { figureTable, listFigures } from './figures.js';
 import { partValues } from './mention-values.js';
-import { MAX_NOTES, figureKey, mentionToken, normalizeNotes, noteAuthor, noteDesignLinks, noteFigures, notePictureIds } from './notes.js';
-import { OUTLINE_AUTHOR, notesShowFigure } from './notes-outline.js';
-import { reportTargets } from './report.js';
+import { MAX_NOTES, figureKey, mentionToken, normalizeNotes, noteAuthor, noteFigures, notePictureIds, uniqueNames } from './notes.js';
+import { OUTLINE_AUTHOR, shownFigures } from './notes-outline.js';
+import { noteDesigns, reportTargets } from './report.js';
 
 /** What to ask for when the user writes nothing else. */
 export const DEFAULT_REQUEST = 'Write the text that is missing in the notes, and correct the problems in them.';
@@ -84,8 +84,9 @@ function partLines(circuit) {
 /** Each figure the notes can show, and the text of one that is a table. */
 function figureLines(circuit) {
   const figures = new Map(listFigures(circuit).map((figure) => [figure.id, figure]));
+  const shown = shownFigures(circuit.notes);
   return reportTargets(circuit).filter((target) => target.kind !== 'picture').map(({ name, detail }) => {
-    const head = `- ${name}: ${detail}${notesShowFigure(circuit.notes, name) ? ' (in the notes)' : ' (not in the notes)'}`;
+    const head = `- ${name}: ${detail}${shown.has(figureKey(name)) ? ' (in the notes)' : ' (not in the notes)'}`;
     const table = figureTable(figures.get(name))?.label;
     const text = String(table?.text || '').trim().slice(0, MAX_FIGURE_TEXT);
     return text && !table.table ? `${head}\n${text.split('\n').map((line) => `    ${line}`).join('\n')}` : head;
@@ -144,12 +145,7 @@ ${FENCE}`;
 export function notesPrompt(circuit, { name = 'Design', request = '', designs = null } = {}) {
   const notes = normalizeNotes(circuit.notes).trimEnd();
   const id = notesFingerprint(notes);
-  const figureNames = new Set(reportTargets(circuit).map((target) => figureKey(target.name)));
-  const linked = [...new Set([
-    ...[...circuit.components.values()].map((part) => part.link).filter(Boolean),
-    ...noteDesignLinks(notes),
-    ...noteFigures(notes).map((figure) => figure.name).filter((figure) => figure && !figureNames.has(figureKey(figure)) && !/^picture \d+$/.test(figure)),
-  ])];
+  const linked = uniqueNames([...[...circuit.components.values()].map((part) => part.link).filter(Boolean), ...noteDesigns(circuit)]);
   const section = (title, lines) => (lines.length ? [`## ${title}`, lines.join('\n')] : []);
   return `${[
     `You help an engineer to write the notes of a circuit design, "${name}". The notes are the text of the report of the design.`,

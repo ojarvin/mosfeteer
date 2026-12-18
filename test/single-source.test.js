@@ -70,6 +70,11 @@ const RULES = [
   { what: 'the Greek μ for micro: show the micro sign µ (si.js MICRO)', pattern: /μ/, home: ['src/core/si.js', 'src/core/calculator.js', 'src/core/part-value.js', 'src/core/mos-size.js', 'src/core/tex-markup.js'] },
   { what: 'a segment walked a grid cell at a time: use gridSteps (wiring.js)', pattern: /Math\.sign\(\w+\.x - \w+\.x\) \* GRID;/, home: ['src/core/wiring.js'] },
   { what: 'a circuit copied by a JSON round trip: Circuit.fromJSON(circuit.toJSON()) copies it', pattern: /fromJSON\(JSON\.parse\(JSON\.stringify/, home: [] },
+  { what: 'fenced code in the notes: use CODE_FENCE, noteCodeLines (notes-code.js)', pattern: /\^(\\s\*)?```/, home: ['src/core/notes-code.js'] },
+  { what: 'a quote\'s marks in the notes: use withoutQuote (notes-code.js)', pattern: /\(\\s\*>\)\+/, home: ['src/core/notes-code.js'] },
+  { what: 'math in a text: use TEXT_MATH, mathPieces (tex-markup.js)', pattern: /\\\$\(?\[\^\$(\\n)?\]\+\??\)?\\\$(?!\$?\/\.test|\$\/\))/, home: ['src/core/tex-markup.js', 'src/core/tabular.js'] },
+  { what: 'text put in a field as typing does: use replaceFieldText (dom.js)', pattern: /execCommand\?\.\('insertText'/, home: ['src/web/dom.js'] },
+  { what: 'a picture a document keeps: use isImageData, normalizeImage (model.js)', pattern: /base64,\[A-Za-z0-9\+\/\]\+=\*\$/, home: ['src/core/model.js'] },
 ];
 
 for (const rule of RULES) {

@@ -21,7 +21,7 @@
 
 import { GRID, ceilGrid, floorGrid, snap } from './grid.js';
 
-export const FIGURE_KINDS = Object.freeze(['plot', 'equations', 'coefficients', 'noise', 'model', 'timing', 'table']);
+const FIGURE_KINDS = Object.freeze(['plot', 'equations', 'coefficients', 'noise', 'model', 'timing', 'table']);
 
 /** The kinds of figure that are tables: equations (no heading), the rest
  *  ruled under a heading. */
@@ -56,8 +56,10 @@ export function normalizeFigure(value) {
 export function newFigureId(circuit, kind = null) {
   // A table is T1, T2, ...; any other figure F1, F2, ...
   const prefix = TABLE_STYLES[kind] ? 'T' : 'F';
-  const used = new Set(listFigures(circuit).map((figure) => figure.id));
-  let n = [...used].filter((id) => id.startsWith(prefix)).length + 1;
+  // A named picture on the drawing can have such a name: the notes show it by that name.
+  const figures = listFigures(circuit).map((figure) => figure.id);
+  const used = new Set([...figures, ...[...circuit.labels.values()].map((label) => label.image?.name?.toUpperCase())]);
+  let n = figures.filter((id) => id.startsWith(prefix)).length + 1;
   while (used.has(`${prefix}${n}`)) n += 1;
   return `${prefix}${n}`;
 }
@@ -170,7 +172,7 @@ export function coreBounds(circuit, figures = listFigures(circuit)) {
 }
 
 /** The zone a kind of figure goes in: 'right' or 'below'. */
-export const figureZone = (kind) => ZONES[kind] || 'below';
+const figureZone = (kind) => ZONES[kind] || 'below';
 
 /** Two rects closer than `gap` on both axes. */
 const crowds = (a, b, gap) => a.x < b.x + b.w + gap && b.x < a.x + a.w + gap && a.y < b.y + b.h + gap && b.y < a.y + a.h + gap;

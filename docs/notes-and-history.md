@@ -124,7 +124,8 @@ own it is a figure (the target `picture 1`), numbered with the drawing's
 figures, its caption under it, and `[[#picture 1]]` reads its number;
 inside a line it is drawn where it stands, unnumbered. The window and the
 report draw it, at most their width; one placed with no picture of its
-number reads struck through. Only the pictures the notes place are saved,
+number reads struck through. Only the pictures the notes place are saved, 64 at
+most (`MAX_NOTE_PICTURES`; a paste past that is refused),
 and an undo takes a picture back with the text that placed it. Copy puts
 each picture into the Markdown as its data.
 
@@ -159,7 +160,7 @@ References (`src/core/notes.js`):
   one glows its part or net on the canvas; a click selects it.
   `Circuit#renameComponent` and `#renameNet` rewrite the mentions of what
   they rename in the same undo step -- a net's once no other net keeps the
-  old name -- except inside code.
+  old name (`resolveMention`) -- except inside code.
 - **Values.** A field after a mention shows that part's size or value as it
   is now (`mentionValue`, `src/core/mention-values.js`): `@M1.W`, `@M1.L`,
   `@M1.m`, `@M1.size` (W over L), `@R1.value`; the case of the field is no
@@ -176,7 +177,16 @@ References (`src/core/notes.js`):
   `showDesignInReference`). Renaming a design relinks them like part links
   (`relinkDocumentState`); one to no design is struck through, and Design
   Check and the Atlas's Check list it with the broken links
-  ([`hierarchy.md`](hierarchy.md)).
+  ([`hierarchy.md`](hierarchy.md)), as they do a section of no design
+  (`noteDesigns`, report.js). Names compare with `figureKey`: case and the
+  number of spaces aside.
+
+What is code, where none of these is read, is one rule
+(`src/core/notes-code.js`: `noteCodeLines`, `withoutCode`,
+`replaceOutsideCode`), and math in a text is one pattern (`TEXT_MATH`,
+tex-markup.js): the notes, their check, and the tables on the drawing and
+in the report agree. A `$` with a digit after it closes no math, and `\$`
+and `\@` are the signs.
 
 The Atlas search reads the notes (`designIndex` keeps them as one search
 key, `searchDesign` matches a word found there).
@@ -261,7 +271,9 @@ warnings, and writes the HTML.
   (the drawing without the figures the tools annotated, as `coreBounds`
   counts it), `drawing` (all of it), `beat N` (the circuit as that beat
   shows it, with the timing diagram when one is drawn: its band marks
-  the beat's place in the period), an annotated figure's id (`F2`, `T1`, `timing`; the `figures`
+  the beat's place in the period; `beats.js` keeps it on its beat when
+  beats are added, moved, or merged, and one of a removed beat becomes
+  `removed beat N`, which Check lists), an annotated figure's id (`F2`, `T1`, `timing`; the `figures`
   command lists them), or a picture on the drawing by its name. An embed inside a line stays text. Typing `![[`
   offers the targets.
 - **Named pictures.** A picture pasted onto the drawing is a figure once it
@@ -269,7 +281,8 @@ warnings, and writes the HTML.
   a double-click on it, or its right-click **Picture…**, opens its options
   (`src/web/picture-options.js`); scripted, `pictures` lists them and
   `picture ID NAME` / `picture ID --unnamed` names one (`namePicture`,
-  report.js). A name another target has is refused. The report draws it
+  report.js). A name another target has or can get (`beat 4`) is refused
+  (`pictureNameTaken`), and the notes follow a new name. The report draws it
   as pasted, at most the text's width, and the `circuit` figure leaves it
   out. A pasted copy has no name.
 - **Sections.** `![[amp]]` on a line of its own, naming another design of
@@ -281,7 +294,8 @@ warnings, and writes the HTML.
   A design is one section, where the report first embeds it: embedding it
   again, or the report's own design, reads "See amp", and a design link
   `[[amp]]` links to its section. A design whose notes place nothing is its
-  circuit. Renaming a design follows into the embeds (`relinkNotes`). The
+  circuit. Renaming a design follows into the embeds (`relinkNotes`), except
+  where its name is a target of every drawing (`isFixedTarget`: `circuit`). The
   editor reads the designs from the workspace; the server gives the `report`
   command every design of the workspace (`embeddedDesignNames`).
 - **References.** `[[#target]]` reads `Fig. N` (`Table N`), a link to the first figure

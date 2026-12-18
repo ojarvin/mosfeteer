@@ -9,7 +9,8 @@
  */
 
 import { isReferenceMarker, normalizeTags } from './model.js';
-import { noteDesignLinks, searchKey } from './notes.js';
+import { searchKey } from './notes.js';
+import { noteDesigns } from './report.js';
 
 export { normalizeTags };
 
@@ -88,7 +89,7 @@ export function designIndex(circuit) {
   const checkpoints = (circuit.history?.entries || []).filter((entry) => entry.pinned).length;
   // The notes are searched as one text, drawn nowhere (notes.js).
   const notes = circuit.notes ? searchKey(circuit.notes) : '';
-  const noteLinks = noteDesignLinks(circuit.notes);
+  const noteLinks = noteDesigns(circuit);
   return { tags: normalizeTags(circuit.tags), ...(links.length ? { links } : {}), ...(beats ? { beats } : {}), ...(timing ? { timing: true } : {}), ...(checkpoints ? { checkpoints } : {}), ...(notes ? { notes } : {}), ...(noteLinks.length ? { noteLinks } : {}), items };
 }
 

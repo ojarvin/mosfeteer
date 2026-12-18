@@ -6,12 +6,12 @@
  */
 
 import { mosSizeTex } from './mos-size.js';
-import { resolveMention } from './notes.js';
+import { MENTION_FIELDS, resolveMention } from './notes.js';
 import { isNumberValue, valueTex, valueText } from './part-value.js';
 import { lengthText, partKind } from './parts-table.js';
 import { stripMathDelimiters } from './tex-markup.js';
 
-/** What each kind of part can show, by the field's name in lower case. */
+/** How each field of MENTION_FIELDS reads, by its name in lower case. */
 const FIELDS = {
   size: {
     w: ({ size }) => ({ text: lengthText(size.w) }),
@@ -23,9 +23,6 @@ const FIELDS = {
     value: ({ value, type }) => (isNumberValue(value, type) ? { text: valueText(value, type) } : { tex: valueTex(value, type) }),
   },
 };
-
-/** The names of those fields as they are written. */
-const FIELD_NAMES = { size: ['size', 'W', 'L', 'm'], value: ['value'] };
 
 const filled = (component) => (partKind(component) === 'size' ? !!component.size : !!String(component.value ?? '').trim());
 
@@ -49,7 +46,7 @@ export function partValues(component) {
   const kind = partKind(component);
   if (!kind || !filled(component)) return [];
   const { size } = component;
-  return FIELD_NAMES[kind].map((field) => {
+  return MENTION_FIELDS[kind].map((field) => {
     const shown = FIELDS[kind][field.toLowerCase()](component);
     return { field, text: field === 'size' ? `${lengthText(size.w)} / ${lengthText(size.l)}${size.m > 1 ? `, m = ${size.m}` : ''}` : shown.text ?? shown.tex };
   });

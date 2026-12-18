@@ -20,7 +20,7 @@ import { loadDocument } from '../core/document.js';
 import { GRID } from '../core/grid.js';
 import { designIndex, searchKey } from '../core/design-index.js';
 import { brokenLinks } from '../core/workspace-check.js';
-import { noteDesignLinks } from '../core/notes.js';
+import { noteDesigns } from '../core/report.js';
 import { loadDesign, namedExamples } from './example-designs.js';
 import { INDEX_CACHE, cacheGet, cachePut, renderingKey } from './atlas-cache.js';
 import { BUBBLE_DOT, BUBBLE_RADIUS, captionAnchor, bubbleAt, bubbleExtras, bubbleOffset, connectorPath, layoutBubbles } from '../core/link-bubble.js';
@@ -831,7 +831,7 @@ export function openDesignBrokenLinks() {
   const parts = [...editor.circuit.components.values()].filter((c) => c.link).map((c) => ({ id: c.refdes, link: c.link }));
   // The open design under its own name, so a part can still link to it.
   const self = editor.currentCircuitName ? [{ id: editor.currentDocumentPath || open, name: editor.currentCircuitName }] : [];
-  const noteLinks = noteDesignLinks(editor.circuit.notes);
+  const noteLinks = noteDesigns(editor.circuit);
   return brokenLinks([...designs, ...self, { id: open, name: open, parts, noteLinks }]).filter((broken) => broken.design === open);
 }
 

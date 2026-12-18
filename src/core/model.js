@@ -2,7 +2,7 @@ import { RAIL_NAMES, railNameKey } from './rail-names.js';
 import { stripMathDelimiters } from './tex-markup.js';
 import { normalizeWindows, windowsJSON } from './window-state.js';
 import { normalizeSketch, sketchJSON } from './sketch.js';
-import { normalizeNotes, notePictureIds, renameMentions, searchKey } from './notes.js';
+import { normalizeNotes, notePictureIds, renameMentions, resolveMention } from './notes.js';
 import { normalizeHistory } from './save-history.js';
 import { normalizeBand, normalizeOptimizeSetup } from './analysis/optimize-setup.js';
 import { applyTransform, applyDir, inverseTransform, rectFromPoints, rectsOverlap, rectUnion, transformRect } from './geometry.js';
@@ -986,13 +986,19 @@ const round = (value, digits = 4) => Number(value.toPrecision(digits));
 
 /** The largest picture a document keeps, as data URL text. */
 export const MAX_IMAGE_DATA = 4 * 1024 * 1024;
+/** The most pictures the notes keep (`Circuit#pictures`). */
+export const MAX_NOTE_PICTURES = 64;
 
-/** A pasted picture as saved: a PNG, JPEG, or WebP data URL (raster only --
- *  an SVG can carry script) and its width over height; null otherwise. */
+/** Whether `src` is a picture that a document keeps: a PNG, JPEG, or WebP
+ *  data URL (raster only: an SVG can carry script), not too long. */
+const isImageData = (src) => typeof src === 'string' && src.length <= MAX_IMAGE_DATA && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/.test(src);
+
+/** A pasted picture as saved: its data (`isImageData`) and its width over
+ *  height; null otherwise. */
 export function normalizeImage(image) {
-  const src = typeof image?.src === 'string' ? image.src : '';
+  const src = image?.src;
   const aspect = Number(image?.aspect);
-  if (src.length > MAX_IMAGE_DATA || !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/.test(src)) return null;
+  if (!isImageData(src)) return null;
   if (!(aspect > 0) || !Number.isFinite(aspect)) return null;
   const name = pictureName(image?.name);
   return { src, aspect, ...(name ? { name } : {}) };
@@ -1011,12 +1017,12 @@ function picturesJSON(notes, pictures) {
   return Object.keys(kept).length ? { pictures: kept } : {};
 }
 
-/** The notes' pictures as saved (`Circuit#pictures`): PNG, JPEG, or WebP
- *  data URLs by number, at most 64, each within MAX_IMAGE_DATA. */
+/** The notes' pictures as saved (`Circuit#pictures`): their data
+ *  (`isImageData`) by number, at most MAX_NOTE_PICTURES. */
 export function normalizePictures(value) {
   const out = {};
-  for (const [id, src] of Object.entries(value && typeof value === 'object' ? value : {}).slice(0, 64)) {
-    if (/^\d{1,6}$/.test(id) && typeof src === 'string' && src.length <= MAX_IMAGE_DATA && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/.test(src)) out[id] = src;
+  for (const [id, src] of Object.entries(value && typeof value === 'object' ? value : {}).slice(0, MAX_NOTE_PICTURES)) {
+    if (/^\d{1,6}$/.test(id) && isImageData(src)) out[id] = src;
   }
   return out;
 }
@@ -4365,9 +4371,7 @@ export class Circuit {
    *  keeps it (mentions find parts first). */
   _renameNetMentions(from, to) {
     if (!this.notes || !from || !to || from === to) return;
-    const key = searchKey(from);
-    if ([...this.nets.values()].some((other) => other.name && searchKey(other.name) === key)) return;
-    if ([...this.components.values()].some((component) => searchKey(component.refdes) === key)) return;
+    if (resolveMention(this, from)) return;
     this.notes = renameMentions(this.notes, from, to);
   }
 

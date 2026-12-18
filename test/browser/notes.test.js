@@ -536,6 +536,29 @@ describe('design notes', { skip: browserSkip() }, () => {
     await finish();
   });
 
+  test('a picture past the most that the notes keep is refused, and the button of a design opened reads Edit', async () => {
+    const png = 'data:image/png;base64,iVBORw0KGgo=';
+    await h.evaluate(`${h.module('editor-state.js')}.then(({ editor }) => {
+      const ids = Array.from({ length: 64 }, (_, i) => i + 1);
+      editor.circuit.pictures = Object.fromEntries(ids.map((id) => [id, ${JSON.stringify(png)}]));
+    })`);
+    if (await h.evaluate(`document.querySelector('.notes-source').hidden`)) await h.click('.notes-edit');
+    const full = Array.from({ length: 64 }, (_, i) => `![](picture:${i + 1})`).join('\n\n');
+    await typeNotes(full);
+    await h.evaluate(`(() => {
+      const data = new DataTransfer();
+      data.items.add(new File([new Uint8Array(4)], 'shot.png', { type: 'image/png' }));
+      document.querySelector('.notes-source').dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+    })()`);
+    await h.until(`document.body.textContent.includes('The notes have 64 pictures')`);
+    assert.equal(await editor('Object.keys(editor.circuit.pictures).length'), 64);
+    assert.equal(await h.evaluate(`document.querySelector('.notes-source').value`), full);
+    assert.equal(await h.evaluate(`document.querySelector('.notes-edit').title`), 'Done (Esc)');
+    await h.evaluate(`${h.module('notes-window.js')}.then((m) => m.notesDocumentShown())`);
+    assert.equal(await h.evaluate(`document.querySelector('.notes-edit').title`), 'Edit (double-click)');
+    await typeNotes('');
+  });
+
   test('a double-click on a picture on the drawing opens its options; its name places it in the notes', async () => {
     const id = await h.evaluate(`Promise.all([${h.module('editor-state.js')}, ${h.module('main.js')}]).then(([s, m]) => {
       const box = s.editor.circuit.addAnnotation('box', { x: 2000, y: 0, end: { x: 2160, y: 120 }, image: { src: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', aspect: 4 / 3 } });

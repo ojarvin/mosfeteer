@@ -26,6 +26,7 @@ import { bindHoverPreview } from './hover-preview.js';
 import { linkDot } from './hierarchy.js';
 import { commit, isTransientCopyGhostRef, namedGroupNets, rangeValues, render, selectedComp, selectedLabel, setSelection, sortedComps, transientCopyGhostNetIds, visibleNets } from './main.js';
 import { bindResizer } from './resizer.js';
+import { TEXT_MATH } from '../core/tex-markup.js';
 
 let panelFilter = '';
 
@@ -279,7 +280,7 @@ export function renderNets() {
     }
     // A name in math ($V_{\mathrm{out}}$, or words with inline $...$) reads as its markup.
     appendMarkupText(ref, isTexSource(net.name) ? texToLabelMarkup(net.name)
-      : net.name ? net.name.replace(/\$[^$\n]+\$/g, (tex) => texToLabelMarkup(tex)) : net.id);
+      : net.name ? net.name.replace(TEXT_MATH, (tex) => texToLabelMarkup(tex)) : net.id);
     ref.title = 'Double-click to rename';
 
     const meta = document.createElement('span');

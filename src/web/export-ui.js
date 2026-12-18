@@ -16,6 +16,7 @@ import { renderDocument } from '../core/document.js';
 import { DRAWING_EXPORT_OPTIONS, hasDrawableSelection, selectionDrawing, selectionSubset } from '../core/selection-drawing.js';
 import { svgPixelSize, texToMathML } from '../core/render.js';
 import { svgToPngDataUrl, applyExportDarkTheme, embeddedMathFontFace, embeddedReportFontFaces, withEmbeddedMathFont } from './drawing-export.js';
+import { figureKey } from '../core/notes.js';
 import { buildReport, embeddedDesignNames } from '../core/report.js';
 import { estimateTexWidth } from '../core/tex-break.js';
 import { loadDesign } from './example-designs.js';
@@ -246,20 +247,20 @@ function settleLabelMetrics() {
 }
 
 /** The designs the report's notes embed as sections, and those theirs
- *  embed, read from the workspace: name (lower case) -> { name, circuit }.
+ *  embed, read from the workspace: name (`figureKey`) -> { name, circuit }.
  *  The design on screen is its own drawing, unsaved edits and all. */
 async function reportDesigns() {
-  const own = String(editor.currentCircuitName || '').toLowerCase();
-  const found = new Map(own ? [[own, { name: editor.currentCircuitName, circuit: editor.circuit }]] : []);
+  const own = editor.currentCircuitName;
+  const found = new Map(own ? [[figureKey(own), { name: editor.currentCircuitName, circuit: editor.circuit }]] : []);
   const queue = embeddedDesignNames(editor.circuit);
   while (queue.length) {
-    const name = queue.shift().trim();
-    if (found.has(name.toLowerCase())) continue;
-    const doc = workspaceDesigns().find((entry) => entry.name.toLowerCase() === name.toLowerCase());
+    const name = queue.shift();
+    if (found.has(figureKey(name))) continue;
+    const doc = workspaceDesigns().find((entry) => figureKey(entry.name) === figureKey(name));
     if (!doc) continue;
     try {
       const circuit = loadDocument((await loadDesign(doc)).state);
-      found.set(name.toLowerCase(), { name: doc.name, circuit });
+      found.set(figureKey(name), { name: doc.name, circuit });
       queue.push(...embeddedDesignNames(circuit));
     } catch (err) {
       logLine(`Cannot read ${doc.name} for the report: ${err.message}`, 'error');
@@ -301,7 +302,7 @@ async function currentReport(fontCss = '') {
   try {
     return buildReport(editor.circuit, {
       name: editor.currentCircuitName || 'Design', guide: editor.pageGuide, fontCss, measureMath: math.measure, measureLabels: measureDrawnLabels,
-      design: (name) => designs.get(name.trim().toLowerCase()) || null,
+      design: (name) => designs.get(figureKey(name)) || null,
     });
   } finally {
     math.done();

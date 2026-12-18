@@ -17,7 +17,7 @@ const MAX_NAMES = 4;
 const SOURCE_NAMES = { 'small-signal': 'small-signal', 'signal-flow': 'signal-flow', 'switched-cap': 'switched-capacitor', logic: 'logic', synthesis: 'logic' };
 
 /** Words as a list: `a`, `a and b`, `a, b, and c`. */
-export const listText = (items) => (items.length < 3 ? items.join(' and ') : `${items.slice(0, -1).join(', ')}, and ${items.at(-1)}`);
+const listText = (items) => (items.length < 3 ? items.join(' and ') : `${items.slice(0, -1).join(', ')}, and ${items.at(-1)}`);
 
 /** TeX names as one list in a caption, or null: none, too many, or one
  *  that the syntax of an embed cannot hold. */

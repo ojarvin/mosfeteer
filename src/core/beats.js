@@ -24,6 +24,7 @@
 
 import { getSymbol } from './components/index.js';
 import { INTERFACE_PIN_TYPES, REFERENCE_MARKER_TYPES, applyNetProbe, busNetHighlight, isReferenceMarkerGlobalName } from './model.js';
+import { beatTarget, renameNoteFigures } from './notes.js';
 import { steinerBranches } from './router.js';
 
 export const SWITCH_TYPES = Object.freeze({ open: 'switch_open', closed: 'switch_closed' });
@@ -355,8 +356,9 @@ function carryForward(track, index, value) {
 }
 
 /** Apply a structural edit to each track, then store the result. */
-function editAllTracks(circuit, edit) {
+function editAllTracks(circuit, edit, mergedInto = null) {
   const beats = circuit.beats;
+  const before = beats.map((beat) => beat.id);
   const ids = mentionedIds(beats);
   const refs = new Set(beats.flatMap((beat) => Object.keys(beat.switches)));
   const keys = new Set(beats.flatMap((beat) => Object.keys(beat.highlights)));
@@ -378,6 +380,22 @@ function editAllTracks(circuit, edit) {
     else if (kind === 'frame') writeFrameTrack(beats, track);
     else writeValueTrack(beats, kind, key, track, base);
   }
+  renameBeatFigures(circuit, before, mergedInto);
+}
+
+/** The notes show a beat by its place (`![[beat 2]]`): each such figure
+ *  follows its beat to its new place. `before`: the beats' ids in their old
+ *  places. The figure of a beat merged away shows the merged one
+ *  (`mergedInto`, its id); that of a beat removed says so, and does not show
+ *  a different beat. */
+function renameBeatFigures(circuit, before, mergedInto) {
+  if (!circuit.notes) return;
+  const now = new Map(circuit.beats.map((beat, index) => [beat.id, index]));
+  const names = new Map(before.map((id, index) => {
+    const at = now.get(id) ?? now.get(mergedInto);
+    return [beatTarget(index), at === undefined ? `removed ${beatTarget(index)}` : beatTarget(at)];
+  }).filter(([from, to]) => from !== to));
+  if (names.size) circuit.notes = renameNoteFigures(circuit.notes, (key) => names.get(key) ?? null);
 }
 
 function checkIndex(circuit, index) {
@@ -458,7 +476,7 @@ export function mergeBeats(circuit, indices) {
       circuit.beats.splice(index, 1);
       for (const entry of tracks) entry.track.splice(index, 1);
     }
-  });
+  }, circuit.beats[into].id);
   circuit.beats[into].name = name;
   return into;
 }

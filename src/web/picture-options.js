@@ -8,7 +8,7 @@ import { element as el } from './dom.js';
 import { editor } from './editor-state.js';
 import { commit, render } from './main.js';
 import { pictureName } from '../core/model.js';
-import { namePicture, resolveReportTarget } from '../core/report.js';
+import { namePicture, pictureNameTaken } from '../core/report.js';
 
 /** Open the options of the picture `label` (a box with an image). */
 export function openPictureOptions(label) {
@@ -46,8 +46,7 @@ export function openPictureOptions(label) {
     if (event.submitter?.value !== 'save') return;
     event.preventDefault();
     const name = pictureName(input.value);
-    const taken = name ? resolveReportTarget(editor.circuit, name) : null;
-    if (taken && taken.label?.id !== label.id) {
+    if (name && pictureNameTaken(editor.circuit, label, name)) {
       error.textContent = `The name "${name}" is taken.`;
       return;
     }

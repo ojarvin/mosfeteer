@@ -1,14 +1,17 @@
 /**
  * Markdown tables, one syntax wherever a table is written: the notes, a
  * table on the drawing (`LabelInstance#tabular`), and the report. Pure,
- * importing nothing, so the model, the renderer, and the notes all read it.
+ * so the model, the renderer, and the notes all read it.
  *
  * A table is a heading line, its rule (`| --- | :-: | --: |`: a colon sets
  * the column's alignment), and its rows, each `| a | b |`, a `\|` a bar in
- * a cell, as is a bar inside math (`$|H|$`). Two additions to GitHub's tables, for the tools' tables: a rule
- * line among the rows is a rule across the table there, and a row of one
- * cell in a table of more columns spans them all (a note under a table).
+ * a cell, as is a bar inside math (`$|H|$`). Two additions to GitHub's
+ * tables, for the tools' tables: a rule line among the rows is a rule across
+ * the table there, and a row of one cell in a table of more columns spans
+ * them all (a note under a table).
  */
+
+import { noteCodeLines } from './notes-code.js';
 
 /** Math in a line of a table, from its `$`: no space inside its dollar signs,
  *  and no digit after it, so `| $5 | $6 |` is two prices. */
@@ -40,8 +43,11 @@ export function tableLineCells(line) {
   return edges.slice(1).map((edge, k) => text.slice(edges[k] + 1, edge).trim());
 }
 
-export const TABLE_RULE = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+const TABLE_RULE = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
 const TABLE_LINE = /^\s*\|/;
+
+/** Whether a line can be a row of a table. */
+export const isTableLine = (line) => TABLE_LINE.test(line);
 
 /** Whether `lines[i]` and the rule after it start a table. */
 export function isTableStart(lines, i) {
@@ -163,15 +169,14 @@ export function notesTableAt(text, caret) {
   for (const line of lines) { starts.push(at); at += line.length + 1; }
   const line = starts.findLastIndex((start) => start <= caret);
   if (line < 0 || !TABLE_LINE.test(lines[line])) return null;
-  let fence = false;
+  const code = noteCodeLines(lines);
   let first = -1;
   for (let i = 0; i <= line; i++) {
-    if (/^\s*```/.test(lines[i])) { fence = !fence; first = -1; continue; }
-    if (fence) continue;
+    if (code[i]) { first = -1; continue; }
     if (first >= 0 && TABLE_LINE.test(lines[i])) continue;
     first = isTableStart(lines, i) ? i : -1;
   }
-  if (fence || first < 0) return null;
+  if (first < 0) return null;
   let last = first + 1;
   while (last + 1 < lines.length && TABLE_LINE.test(lines[last + 1])) last += 1;
   const { align, rows } = readTable(lines.slice(first, last + 1));
@@ -345,11 +350,14 @@ export function texTableMarkdown(text, columns = '') {
   return formatNotesTable({ rows, align });
 }
 
-/** Where a cell starts in a table's text (a table on the drawing): `row`
- *  counts the rows with cells (the heading 0, rule lines skipped, as a
- *  drawn table's rows are), `column` the cells in it. The text cursor an edit at
- *  that cell takes (`editNotesTable`); null past the table. */
-export function tableCellCaret(text, row, column) {
+/** Where a cell starts (`tableCellSpan`), for the text cursor of an edit. */
+export const tableCellCaret = (text, row, column) => tableCellSpan(text, row, column)?.start ?? null;
+
+/** Where a cell is in a table's text, `{ start, end }`: `row` counts the
+ *  rows with cells (the heading 0, rule lines skipped, as a drawn table's
+ *  rows are), `column` the cells in it. An edit at that cell
+ *  (`editNotesTable`) takes its start. Null past the table. */
+export function tableCellSpan(text, row, column) {
   const lines = String(text ?? '').split('\n');
   let at = 0;
   let count = -1;
@@ -363,7 +371,7 @@ export function tableCellCaret(text, row, column) {
         if (next >= line.length - 1) break;
         bar = next;
       }
-      return at + bar + 1;
+      return { start: at + bar + 1, end: at + nextBar(line, bar + 1) };
     }
     at += line.length + 1;
   }

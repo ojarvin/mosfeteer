@@ -7,10 +7,12 @@
  * made outside the editor) are never guessed between.
  */
 
+import { figureKey } from './notes.js';
+
 /**
  * `designs`: [{ id, name, names?: [saved names], parts?: [{ id, link }],
- * noteLinks?: [names] }] -- `noteLinks` the designs its notes link to
- * (`[[amp]]`, notes.js), which name a design in any case.
+ * noteLinks?: [names] }] -- `noteLinks` the designs its notes link to or
+ * embed (report.js `noteDesigns`), compared as the notes do (`figureKey`).
  * Returns the broken links, one entry per design and missing name:
  * `{ design, name, link, parts: [refdes], notes?, to, candidates }` --
  * `notes` true when its notes link there too, `to` the design it most
@@ -19,7 +21,7 @@
  */
 export function brokenLinks(designs) {
   const names = new Set(designs.map((design) => design.name));
-  const lower = new Set(designs.map((design) => String(design.name).toLowerCase()));
+  const known = new Set(designs.map((design) => figureKey(design.name)));
   const out = [];
   for (const design of designs) {
     const byLink = new Map();
@@ -32,9 +34,9 @@ export function brokenLinks(designs) {
       entry(part.link).parts.push(part.id);
     }
     for (const link of design.noteLinks || []) {
-      if (!link || lower.has(link.toLowerCase())) continue;
+      if (!link || known.has(figureKey(link))) continue;
       // A part's link of the same name, in any case, is the same finding.
-      const same = [...byLink.keys()].find((key) => key.toLowerCase() === link.toLowerCase());
+      const same = [...byLink.keys()].find((key) => figureKey(key) === figureKey(link));
       entry(same ?? link).notes = true;
     }
     for (const [link, { parts, notes }] of byLink) {
@@ -54,7 +56,7 @@ export function brokenLinkPlaces(broken) {
  *  now: `{ to, candidates }`, `to` the one name when there is exactly one.
  *  `anyCase` compares names as a notes' link does. */
 export function formerlyNamed(designs, link, { anyCase = false } = {}) {
-  const key = (name) => (anyCase ? String(name).toLowerCase() : name);
+  const key = (name) => (anyCase ? figureKey(name) : name);
   const candidates = designs
     .filter((design) => key(design.name) !== key(link) && (design.names || []).some((name) => key(name) === key(link)))
     .map((design) => design.name);

@@ -11,6 +11,7 @@
 
 import { sizeReplacedNameLabels } from './mos-size.js';
 import { prefixExponent, shownPrefix } from './si.js';
+import { bracedScripts } from './tex-markup.js';
 
 export const PART_VALUE_ROLE = 'part-value';
 /** How a value label stands: below the name, or in its place. */
@@ -79,7 +80,7 @@ export function valueMarkup(value, type) {
   const text = valueText(value, type);
   if (text.includes(THIN_SPACE)) return text;
   const source = text.length >= 2 && text.startsWith('$') && text.endsWith('$') ? text.slice(1, -1) : text;
-  return source.replace(/([_^])([A-Za-z0-9]+)/g, '$1{$2}');
+  return bracedScripts(source);
 }
 
 /** A value as TeX: a number and its unit upright, `\mathrm{8\,pF}`; a
