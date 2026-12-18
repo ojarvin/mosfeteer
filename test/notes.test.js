@@ -6,6 +6,7 @@ import { loadDocument, relinkDocumentState } from '../src/core/document.js';
 import { designIndex, searchDesign } from '../src/core/design-index.js';
 import { editNotesTable, findMentions, formatNotesTable, markdownTable, notesTableActions, notesTableAt, mentionToken, noteDesignLinks, normalizeNotes, noteCompletion, notesMarkdown, notesTable, pastedTableRows, relinkNotes, renameMentions, resolveMention } from '../src/core/notes.js';
 import { renderNotes } from '../src/core/notes-markdown.js';
+import { noteSourceOffset } from '../src/core/notes-place.js';
 
 const run = (circuit, ...lines) => lines.map((line) => runCommand(circuit, line));
 
@@ -381,4 +382,24 @@ test('[[# offers a named table of the notes to refer to; ![[ does not, as it is 
   const figures = [{ name: 'F1', detail: 'equations' }, { name: 'corners', detail: 'table: Gain at the corners.', reference: true }];
   assert.deepEqual(noteCompletion('see [[#cor', 10, { figures }).items.map((item) => item.insert), ['[[#corners]]']);
   assert.equal(noteCompletion('![[cor', 6, { figures }), null);
+});
+
+test('a place in the shown notes is found again in the source: the same word of the block, past the markup', () => {
+  const notes = '# Bias\n\nThe **gain** of @{M 1} is $g_m$ [gain](https://x.org/gain) high.\n\n| a | b |\n| --- | --- |\n| 1 | 1 |';
+  const html = renderNotes(notes, { sourceLines: true });
+  assert.match(html, /<h3 data-lines="0-0">Bias/);
+  assert.match(html, /<p data-lines="2-2">/);
+  assert.match(html, /<table data-lines="4-6">/);
+  assert.doesNotMatch(renderNotes(notes), /data-lines/, 'only when asked');
+  // Nested and quoted blocks name their own lines.
+  assert.match(renderNotes('a\n\n> q\n>\n> - x\n>   more', { sourceLines: true }), /<blockquote data-lines="2-5"><p data-lines="2-2">q<\/p>\n<ul><li data-lines="4-5">/);
+  // The numbered headings of notes with a [TOC] too.
+  assert.match(renderNotes('# T\n\n[TOC]\n\n## A', { sourceLines: true }), /<h4 data-lines="4-4" id="sec-1">/);
+  const place = (before, after) => noteSourceOffset(notes, { from: 2, to: 2, before, after });
+  assert.equal(place('The ga', 'in of @M 1 is gm gain high.'), notes.indexOf('gain') + 2);
+  assert.equal(place('The gain of @M 1 is gm gai', 'n high.'), notes.indexOf('[gain]') + 4);
+  assert.equal(place('The gain of @M 1 is gm gain high.', ''), notes.indexOf('high') + 4);
+  // The second cell of two that read the same.
+  const cell = noteSourceOffset(notes, { from: 4, to: 6, before: '', after: '1', cell: { row: 1, column: 1 } });
+  assert.equal(notes.slice(cell), '1 |');
 });

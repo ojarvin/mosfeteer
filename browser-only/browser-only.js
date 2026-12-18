@@ -43747,6 +43747,15 @@ function inlineHtml(text, context) {
   return html;
 }
 
+/** `html` with the lines of the notes it is from on its first element
+ *  (`data-lines="3-5"`, from 0), when the context asks for them. A
+ *  double-click in the notes window finds its place in the source by them. */
+function sourceLines(html, from, to, context) {
+  if (!context.sourceLines) return html;
+  const first = context.firstLine || 0;
+  return html.replace(/^<[a-z0-9]+/, (tag) => `${tag} data-lines="${first + from}-${first + to}"`);
+}
+
 const LIST_ITEM = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
 
 /** How far a line is indented, a tab counting two spaces. */
@@ -43754,10 +43763,10 @@ function indentOf(line) {
   return line.match(/^[ \t]*/)[0].replace(/\t/g, '  ').length;
 }
 
-function listItemHtml(text, children, context) {
+function listItemHtml({ text, children, from, to }, context) {
   const task = text.match(/^\[([ xX])\]\s+(.*)$/s);
   const body = (task ? task[2] : text).split('\n').map((part) => inlineHtml(part, context)).join('<br>') + children.join('');
-  return task ? `<li class="note-task${task[1] === ' ' ? '' : ' done'}"><span class="note-check" aria-hidden="true"></span>${body}</li>` : `<li>${body}</li>`;
+  return sourceLines(task ? `<li class="note-task${task[1] === ' ' ? '' : ' done'}"><span class="note-check" aria-hidden="true"></span>${body}</li>` : `<li>${body}</li>`, from, to, context);
 }
 
 /**
@@ -43782,18 +43791,18 @@ function listBlock(lines, start, context) {
       items.at(-1).children.push(sub.html);
       i = sub.end;
     } else if (item && depth >= indent && /\d/.test(item[2]) === ordered) {
-      items.push({ text: item[3], children: [] });
+      items.push({ text: item[3], children: [], from: i, to: i });
       i += 1;
     } else if (!item && items.length && (depth > indent || (depth === indent && indent > 0))) {
       // More of the item: its text, or after its sublist a line of its own.
       const last = items.at(-1);
       if (last.children.length) last.children.push(`<div>${inlineHtml(line.trim(), context)}</div>`);
-      else last.text += `\n${line.trim()}`;
+      else { last.text += `\n${line.trim()}`; last.to = i; }
       i += 1;
     } else break;
   }
   const tag = ordered ? 'ol' : 'ul';
-  return { html: `<${tag}>${items.map((item) => listItemHtml(item.text, item.children, context)).join('')}</${tag}>`, end: i };
+  return { html: `<${tag}>${items.map((item) => listItemHtml(item, context)).join('')}</${tag}>`, end: i };
 }
 
 /** A table of the notes with a caption: its number and caption over it --
@@ -43840,6 +43849,7 @@ function sectionPlaceholder(entry, context) {
  *   `figureHtml({ name, caption, captionHtml, number, target, under })`: draw
  *   those another way (the report's); `under` is the element level of the
  *   heading the embed stands under (null: none).
+ * - `sourceLines`: whether each block names the lines it is from (`data-lines`).
  * - `headingLevel`: the element of a `#` heading (3: the window's own title is h2).
  * - `toc`: what a `[TOC]` line is -- the contents, its headings numbered
  *   (the default); `'place'`, only its place, for the caller to number
@@ -43872,15 +43882,18 @@ function renderNotes(source, context = {}) {
   const out = [];
   let paragraph = [];
   const flush = () => {
-    if (paragraph.length) out.push(`<p>${paragraph.map((line) => inlineHtml(line, context)).join('<br>')}</p>`);
+    if (paragraph.length) out.push(sourceLines(`<p>${paragraph.map((line) => inlineHtml(line, context)).join('<br>')}</p>`, paragraphEnd - paragraph.length, paragraphEnd - 1, context));
     paragraph = [];
   };
+  let paragraphEnd = 0;
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
+    const from = i;
+    const put = (html) => out.push(sourceLines(html, from, Math.min(i, lines.length - 1), context));
     if (!line.trim()) { flush(); continue; }
     if (byline && i === byline.line) {
       flush();
-      if (context.author !== 'drop') out.push(`<p class="note-author">${escapeHtml(byline.author)}</p>`);
+      if (context.author !== 'drop') put(`<p class="note-author">${escapeHtml(byline.author)}</p>`);
       continue;
     }
     const fence = line.match(/^```\s*(\S*)/);
@@ -43888,7 +43901,7 @@ function renderNotes(source, context = {}) {
       flush();
       const body = [];
       for (i += 1; i < lines.length && !/^```/.test(lines[i]); i++) body.push(lines[i]);
-      out.push(`<pre><code>${escapeHtml(body.join('\n'))}</code></pre>`);
+      put(`<pre><code>${escapeHtml(body.join('\n'))}</code></pre>`);
       continue;
     }
     if (/^\s*\$\$/.test(line)) {
@@ -43900,7 +43913,7 @@ function renderNotes(source, context = {}) {
         i += 1;
         if (/\$\$\s*$/.test(lines[i])) { body.push(lines[i].replace(/\$\$\s*$/, '')); closed = true; } else body.push(lines[i]);
       }
-      out.push(`<div class="note-display-math">${mathHtml(body.join(' '), true)}</div>`);
+      put(`<div class="note-display-math">${mathHtml(body.join(' '), true)}</div>`);
       continue;
     }
     if (/^\s*\[TOC\]\s*$/i.test(line)) {
@@ -43913,12 +43926,12 @@ function renderNotes(source, context = {}) {
       flush();
       const level = Math.min(heading[1].length + (context.headingLevel ?? 3) - 1, 6);
       context.figureAt.under = level;
-      out.push(`<h${level}>${inlineHtml(heading[2], context)}</h${level}>`);
+      put(`<h${level}>${inlineHtml(heading[2], context)}</h${level}>`);
       continue;
     }
     if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) {
       flush();
-      out.push('<hr>');
+      put('<hr>');
       continue;
     }
     // A table's caption line is drawn with its table.
@@ -43935,7 +43948,8 @@ function renderNotes(source, context = {}) {
       const table = tableHtml(parseTabular(block.join('\n')), { cell: (text) => inlineHtml(text, context), ruleClass: 'rule-above' });
       // With a caption: numbered with the tables, its caption over it.
       const figure = caption ? context.figures[context.figureAt.next++] : null;
-      out.push(figure ? captionedTableHtml(figure, table, context) : table);
+      // Its caption line under it is in the block too.
+      out.push(sourceLines(figure ? captionedTableHtml(figure, table, context) : table, from, Math.max(i, caption?.line ?? 0), context));
       continue;
     }
     if (/^\s*>/.test(line)) {
@@ -43943,16 +43957,16 @@ function renderNotes(source, context = {}) {
       const body = [];
       for (; i < lines.length && /^\s*>/.test(lines[i]); i++) body.push(lines[i].replace(/^\s*>\s?/, ''));
       i -= 1;
-      out.push(`<blockquote>${renderNotes(body.join('\n'), context)}</blockquote>`);
+      put(`<blockquote>${renderNotes(body.join('\n'), { ...context, firstLine: (context.firstLine || 0) + from })}</blockquote>`);
       continue;
     }
     if (FIGURE_EMBED_LINE.test(line) || PICTURE_LINE.test(line)) {
       flush();
       const figure = context.figures[context.figureAt.next++];
-      if (figure?.design && !context.figureHtml) out.push(sectionPlaceholder(figure, context));
+      if (figure?.design && !context.figureHtml) put(sectionPlaceholder(figure, context));
       else if (figure) {
         const entry = { ...figure, target: context.figure ? context.figure(figure.name) : true };
-        out.push(context.figureHtml
+        put(context.figureHtml
           ? context.figureHtml({ ...entry, captionHtml: inlineHtml(figure.caption, context), under: context.figureAt.under ?? null })
           : figurePlaceholder(entry, context));
       }
@@ -43966,6 +43980,7 @@ function renderNotes(source, context = {}) {
       continue;
     }
     paragraph.push(line);
+    paragraphEnd = i + 1;
   }
   flush();
   if (top && context.references !== false && context.citations.length) out.push(referencesHtml(context.citations, Math.min((context.headingLevel ?? 3) + 1, 6)));
@@ -43997,13 +44012,13 @@ const TOC_PLACE = '<nav class="note-toc"></nav>';
  */
 function numberSections(html, { titleLevel = 1, pages = false } = {}) {
   if (!html.includes(TOC_PLACE)) return html;
-  const heading = /<h([1-6])>([\s\S]*?)<\/h\1>/g;
+  const heading = /<h([1-6])( data-lines="[^"]*")?>([\s\S]*?)<\/h\1>/g;
   const found = [...html.matchAll(heading)];
   const title = found[0] && found[0].index === html.search(/\S/) && Number(found[0][1]) === titleLevel ? found[0] : null;
   const top = Math.min(...found.filter((match) => match !== title).map((match) => Number(match[1])), 6);
   const counters = [];
   const entries = [];
-  const out = html.replace(heading, (whole, level, text, offset) => {
+  const out = html.replace(heading, (whole, level, lines = '', text, offset) => {
     if (title && offset === title.index) return whole;
     const depth = Math.max(0, Number(level) - top);
     counters.length = depth + 1;
@@ -44012,7 +44027,7 @@ function numberSections(html, { titleLevel = 1, pages = false } = {}) {
     const number = counters.join('.');
     const id = `sec-${number.replace(/\./g, '-')}`;
     entries.push({ depth, number, id, text });
-    return `<h${level} id="${id}"><span class="section-number">${number}</span> ${text}</h${level}>`;
+    return `<h${level}${lines} id="${id}"><span class="section-number">${number}</span> ${text}</h${level}>`;
   });
   // With `pages` (a report), each entry keeps a slot for the page its
   // section starts on, a dotted leader before it: filled after the report is
@@ -44022,6 +44037,71 @@ function numberSections(html, { titleLevel = 1, pages = false } = {}) {
   const contents = `<nav class="note-toc"><h${top} class="note-toc-title">Contents</h${top}><ol>${list}</ol></nav>`;
   let placed = false;
   return out.replaceAll(TOC_PLACE, () => (placed ? '' : ((placed = true), contents)));
+}
+
+};
+
+__modules["src/core/notes-place.js"] = function (__require, __exports) {
+__exports.noteSourceOffset = noteSourceOffset;
+let tableCellCaret; __bind(() => { ({ tableCellCaret } = __require("src/core/tabular.js")); });
+/**
+ * From a place in the notes as shown to the same place in their source: a
+ * double-click in the notes window opens the source with the text cursor
+ * there. The renderer marks each block with its source lines
+ * (`data-lines`, notes-markdown.js `sourceLines`). In the block, the word
+ * at the click is found again in the source: markup (`**`, `@{...}`, a
+ * link's address, math) makes the two texts differ, so each place of the
+ * word is compared by the words next to it and by how far into the block it is.
+ */
+
+
+
+const WORD = /[\p{L}\p{N}]+/gu;
+const LINK_ADDRESS = /\]\([^)\s]+\)/g;
+
+/** The words of `text`: `[{ word, at }]`. */
+const wordsOf = (text) => [...text.matchAll(WORD)].map((match) => ({ word: match[0].toLowerCase(), at: match.index }));
+
+/**
+ * The offset in `notes` of a place in a shown block. `from` and `to` are
+ * the block's source lines; `before` and `after` the block's shown text on
+ * each side of the place; `cell` the table cell it is in, `{ row, column }`.
+ * Without a word to find, it is the start of the block.
+ */
+function noteSourceOffset(notes, { from, to, before = '', after = '', cell = null }) {
+  const lines = String(notes).split('\n');
+  const start = lines.slice(0, from).reduce((sum, line) => sum + line.length + 1, 0);
+  let source = lines.slice(from, to + 1).join('\n');
+  let base = start;
+  if (cell) {
+    const at = tableCellCaret(source, cell.row, cell.column);
+    if (at !== null) {
+      base += at;
+      source = source.slice(at).match(/^(?:\\.|[^|\n])*/)[0];
+    }
+  }
+  // The address of a link is not shown: blank it, with the offsets kept.
+  const places = wordsOf(source.replace(LINK_ADDRESS, (address) => ' '.repeat(address.length)));
+  const shown = wordsOf(before + after);
+  // The word the place is in or after, else the first one.
+  const index = Math.max(0, shown.findLastIndex((entry) => entry.at <= before.length));
+  const target = shown[index];
+  if (!target) return base + (source.match(/^\s*/)[0].length || 0);
+  const score = (place, k) => {
+    const same = (step) => (places[k + step]?.word === shown[index + step]?.word ? 1 : 0);
+    const far = Math.abs(place.at / Math.max(1, source.length) - target.at / Math.max(1, before.length + after.length));
+    return 2 * (same(-1) + same(1)) + same(-2) + same(2) - far;
+  };
+  let best = null;
+  places.forEach((place, k) => {
+    if (place.word !== target.word) return;
+    const value = score(place, k);
+    if (!best || value > best.value) best = { value, place };
+  });
+  // In a word: the same letter of it. After it: its end.
+  if (best) return base + best.place.at + Math.min(target.word.length, Math.max(0, before.length - target.at));
+  // Not in the source as shown (a figure's number, math): as far into it.
+  return base + Math.round(source.length * before.length / Math.max(1, before.length + after.length));
 }
 
 };
@@ -85008,7 +85088,7 @@ const GUIDES = Object.freeze([
     intro: 'Each design has notes in Markdown, and the design file keeps them. The notes can refer to parts and nets, link to other designs, and contain math. The notes are also the text of the report.',
     steps: [
       'Press `Shift+N`, or click **Notes** in the toolbar.',
-      'To write, click **Edit** or double-click the notes. Press `Esc` to see the formatted notes.',
+      'To write, click **Edit** or double-click the text that you want to change. Press `Esc` to see the formatted notes.',
       'Type ``@`` to see a list of the parts and nets. Type ``[[`` to see a list of the designs and figures. Press `Enter` to add the selected item.',
       'To keep a picture with the design, paste the picture into the notes. An example is a screenshot.',
       'To add an empty table, click **Table…** when you write. Then select the number of columns and rows.',
@@ -99832,6 +99912,7 @@ let addFindScope; __bind(() => { ({ addFindScope } = __require("src/web/find-sco
 let TABLE_KEYS; __bind(() => { ({ TABLE_KEYS } = __require("src/core/tabular.js")); });
 let editNotesTable, markdownTable, normalizeNotes, noteFigures, notesTableAt, notesMarkdown, notesTable, pastedTableRows, resolveMention; __bind(() => { ({ editNotesTable, markdownTable, normalizeNotes, noteFigures, notesTableAt, notesMarkdown, notesTable, pastedTableRows, resolveMention } = __require("src/core/notes.js")); });
 let renderNotes; __bind(() => { ({ renderNotes } = __require("src/core/notes-markdown.js")); });
+let noteSourceOffset; __bind(() => { ({ noteSourceOffset } = __require("src/core/notes-place.js")); });
 let canvasEl; __bind(() => { ({ canvasEl } = __require("src/web/elements.js")); });
 let clientToWorld; __bind(() => { ({ clientToWorld } = __require("src/web/canvas-view.js")); });
 let figureBounds; __bind(() => { ({ figureBounds } = __require("src/core/figures.js")); });
@@ -99866,6 +99947,7 @@ let PASTED_IMAGE_TYPES, storedImage; __bind(() => { ({ PASTED_IMAGE_TYPES, store
  * (`notesMarkdown`). A figure (`![[circuit]]`) shows as its number and what
  * it draws; Report… exports the notes with their figures (core/report.js).
  */
+
 
 
 
@@ -99946,6 +100028,7 @@ function renderView() {
   if (shownKey && Object.keys(key).every((field) => shownKey[field] === key[field])) return;
   shownKey = key;
   const html = renderNotes(key.text, {
+    sourceLines: true,
     picture: (id) => editor.circuit.pictures?.[id] || null,
     mention: mentionTarget,
     design: (name) => !!designNamed(name) || name.toLowerCase() === String(editor.currentCircuitName || '').toLowerCase(),
@@ -100017,6 +100100,47 @@ function onSourcePaste(ev) {
     field.setRangeText(`![](picture:${id})`, start, end, 'end');
     field.dispatchEvent(new Event('input', { bubbles: true }));
   }).catch((err) => logLine(`Cannot paste the picture: ${err.message}`, 'error'));
+}
+
+/** The text position under a point of the page: `{ node, offset }`, or null. */
+function textAt(x, y) {
+  const position = document.caretPositionFromPoint?.(x, y);
+  if (position) return { node: position.offsetNode, offset: position.offset };
+  const range = document.caretRangeFromPoint?.(x, y);
+  return range ? { node: range.startContainer, offset: range.startOffset } : null;
+}
+
+/** The offset in the source of the place double-clicked in the notes as
+ *  shown (`noteSourceOffset`), or null where no block is. */
+function sourceOffsetAt(ev) {
+  const block = ev.target?.closest?.('.notes-view [data-lines]');
+  if (!block) return null;
+  const [from, to] = block.dataset.lines.split('-').map(Number);
+  // In a table, the cell's own text; elsewhere, the block's.
+  const td = ev.target.closest('td, th');
+  const scope = td && block.contains(td) ? td : block;
+  const cell = scope === td ? { row: [...td.closest('table').querySelectorAll('tr')].indexOf(td.parentElement), column: [...td.parentElement.children].indexOf(td) } : null;
+  const all = scope.textContent;
+  const at = textAt(ev.clientX, ev.clientY);
+  let before = '';
+  if (at && scope.contains(at.node)) {
+    const range = document.createRange();
+    range.selectNodeContents(scope);
+    range.setEnd(at.node, at.offset);
+    before = range.toString();
+  }
+  return noteSourceOffset(notes(), { from, to, cell, before, after: all.slice(before.length) });
+}
+
+/** Open the source at the place double-clicked: the text cursor there, its
+ *  line at the height of the click. */
+function startEditingAt(ev) {
+  const offset = sourceOffsetAt(ev);
+  startEditing();
+  if (offset === null) return;
+  const { source } = win;
+  source.setSelectionRange(offset, offset);
+  source.scrollTop += source.getBoundingClientRect().top + caretPoint(source, offset).y - ev.clientY;
 }
 
 function startEditing({ focus = true } = {}) {
@@ -100393,7 +100517,7 @@ function build() {
   });
   const body = node.querySelector('.notes-body');
   body.addEventListener('dblclick', (ev) => {
-    if (!editing && !ev.target.closest('a')) startEditing();
+    if (!editing && !ev.target.closest('a')) startEditingAt(ev);
   });
   canvasEl.closest('.canvas-pane').append(node);
   const chrome = floatingWindow(node, { key: 'notes', onClose: hide, resizable: true, toggleKey: 'N', help: 'notes', typeInto: () => (editing ? win.source : null) });

@@ -12,7 +12,11 @@ empty). `Shift+N`, the toolbar's Notes, More → Notes, or `:notes` shows the no
 window (`src/web/notes-window.js`): the notes rendered, or -- Edit, a
 double-click, Enter -- their source, until Esc or Ctrl/Cmd+Enter, which
 leave the window the keyboard (Esc again closes it). Empty
-notes open ready to write. In the source, Tab indents the lines under the
+notes open ready to write. A double-click puts the caret at the word it
+landed on, its line at the height of the click: the rendered blocks name
+their source lines (`data-lines`, `renderNotes`'s `sourceLines`), and
+`noteSourceOffset` (`src/core/notes-place.js`) finds the word in them by
+its neighbors and its place in the block. In the source, Tab indents the lines under the
 caret or selection by two spaces and Shift+Tab takes up to two away (the
 field's own Ctrl+Z undoes either). Typing `[[` lists the workspace's other
 designs, then the figures (put in as `[[#F2]]`); `![[` and `[[#` the

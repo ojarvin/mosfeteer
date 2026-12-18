@@ -99,6 +99,15 @@ function inlineHtml(text, context) {
   return html;
 }
 
+/** `html` with the lines of the notes it is from on its first element
+ *  (`data-lines="3-5"`, from 0), when the context asks for them. A
+ *  double-click in the notes window finds its place in the source by them. */
+function sourceLines(html, from, to, context) {
+  if (!context.sourceLines) return html;
+  const first = context.firstLine || 0;
+  return html.replace(/^<[a-z0-9]+/, (tag) => `${tag} data-lines="${first + from}-${first + to}"`);
+}
+
 const LIST_ITEM = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
 
 /** How far a line is indented, a tab counting two spaces. */
@@ -106,10 +115,10 @@ function indentOf(line) {
   return line.match(/^[ \t]*/)[0].replace(/\t/g, '  ').length;
 }
 
-function listItemHtml(text, children, context) {
+function listItemHtml({ text, children, from, to }, context) {
   const task = text.match(/^\[([ xX])\]\s+(.*)$/s);
   const body = (task ? task[2] : text).split('\n').map((part) => inlineHtml(part, context)).join('<br>') + children.join('');
-  return task ? `<li class="note-task${task[1] === ' ' ? '' : ' done'}"><span class="note-check" aria-hidden="true"></span>${body}</li>` : `<li>${body}</li>`;
+  return sourceLines(task ? `<li class="note-task${task[1] === ' ' ? '' : ' done'}"><span class="note-check" aria-hidden="true"></span>${body}</li>` : `<li>${body}</li>`, from, to, context);
 }
 
 /**
@@ -134,18 +143,18 @@ function listBlock(lines, start, context) {
       items.at(-1).children.push(sub.html);
       i = sub.end;
     } else if (item && depth >= indent && /\d/.test(item[2]) === ordered) {
-      items.push({ text: item[3], children: [] });
+      items.push({ text: item[3], children: [], from: i, to: i });
       i += 1;
     } else if (!item && items.length && (depth > indent || (depth === indent && indent > 0))) {
       // More of the item: its text, or after its sublist a line of its own.
       const last = items.at(-1);
       if (last.children.length) last.children.push(`<div>${inlineHtml(line.trim(), context)}</div>`);
-      else last.text += `\n${line.trim()}`;
+      else { last.text += `\n${line.trim()}`; last.to = i; }
       i += 1;
     } else break;
   }
   const tag = ordered ? 'ol' : 'ul';
-  return { html: `<${tag}>${items.map((item) => listItemHtml(item.text, item.children, context)).join('')}</${tag}>`, end: i };
+  return { html: `<${tag}>${items.map((item) => listItemHtml(item, context)).join('')}</${tag}>`, end: i };
 }
 
 /** A table of the notes with a caption: its number and caption over it --
@@ -192,6 +201,7 @@ function sectionPlaceholder(entry, context) {
  *   `figureHtml({ name, caption, captionHtml, number, target, under })`: draw
  *   those another way (the report's); `under` is the element level of the
  *   heading the embed stands under (null: none).
+ * - `sourceLines`: whether each block names the lines it is from (`data-lines`).
  * - `headingLevel`: the element of a `#` heading (3: the window's own title is h2).
  * - `toc`: what a `[TOC]` line is -- the contents, its headings numbered
  *   (the default); `'place'`, only its place, for the caller to number
@@ -224,15 +234,18 @@ export function renderNotes(source, context = {}) {
   const out = [];
   let paragraph = [];
   const flush = () => {
-    if (paragraph.length) out.push(`<p>${paragraph.map((line) => inlineHtml(line, context)).join('<br>')}</p>`);
+    if (paragraph.length) out.push(sourceLines(`<p>${paragraph.map((line) => inlineHtml(line, context)).join('<br>')}</p>`, paragraphEnd - paragraph.length, paragraphEnd - 1, context));
     paragraph = [];
   };
+  let paragraphEnd = 0;
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
+    const from = i;
+    const put = (html) => out.push(sourceLines(html, from, Math.min(i, lines.length - 1), context));
     if (!line.trim()) { flush(); continue; }
     if (byline && i === byline.line) {
       flush();
-      if (context.author !== 'drop') out.push(`<p class="note-author">${escapeHtml(byline.author)}</p>`);
+      if (context.author !== 'drop') put(`<p class="note-author">${escapeHtml(byline.author)}</p>`);
       continue;
     }
     const fence = line.match(/^```\s*(\S*)/);
@@ -240,7 +253,7 @@ export function renderNotes(source, context = {}) {
       flush();
       const body = [];
       for (i += 1; i < lines.length && !/^```/.test(lines[i]); i++) body.push(lines[i]);
-      out.push(`<pre><code>${escapeHtml(body.join('\n'))}</code></pre>`);
+      put(`<pre><code>${escapeHtml(body.join('\n'))}</code></pre>`);
       continue;
     }
     if (/^\s*\$\$/.test(line)) {
@@ -252,7 +265,7 @@ export function renderNotes(source, context = {}) {
         i += 1;
         if (/\$\$\s*$/.test(lines[i])) { body.push(lines[i].replace(/\$\$\s*$/, '')); closed = true; } else body.push(lines[i]);
       }
-      out.push(`<div class="note-display-math">${mathHtml(body.join(' '), true)}</div>`);
+      put(`<div class="note-display-math">${mathHtml(body.join(' '), true)}</div>`);
       continue;
     }
     if (/^\s*\[TOC\]\s*$/i.test(line)) {
@@ -265,12 +278,12 @@ export function renderNotes(source, context = {}) {
       flush();
       const level = Math.min(heading[1].length + (context.headingLevel ?? 3) - 1, 6);
       context.figureAt.under = level;
-      out.push(`<h${level}>${inlineHtml(heading[2], context)}</h${level}>`);
+      put(`<h${level}>${inlineHtml(heading[2], context)}</h${level}>`);
       continue;
     }
     if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) {
       flush();
-      out.push('<hr>');
+      put('<hr>');
       continue;
     }
     // A table's caption line is drawn with its table.
@@ -287,7 +300,8 @@ export function renderNotes(source, context = {}) {
       const table = tableHtml(parseTabular(block.join('\n')), { cell: (text) => inlineHtml(text, context), ruleClass: 'rule-above' });
       // With a caption: numbered with the tables, its caption over it.
       const figure = caption ? context.figures[context.figureAt.next++] : null;
-      out.push(figure ? captionedTableHtml(figure, table, context) : table);
+      // Its caption line under it is in the block too.
+      out.push(sourceLines(figure ? captionedTableHtml(figure, table, context) : table, from, Math.max(i, caption?.line ?? 0), context));
       continue;
     }
     if (/^\s*>/.test(line)) {
@@ -295,16 +309,16 @@ export function renderNotes(source, context = {}) {
       const body = [];
       for (; i < lines.length && /^\s*>/.test(lines[i]); i++) body.push(lines[i].replace(/^\s*>\s?/, ''));
       i -= 1;
-      out.push(`<blockquote>${renderNotes(body.join('\n'), context)}</blockquote>`);
+      put(`<blockquote>${renderNotes(body.join('\n'), { ...context, firstLine: (context.firstLine || 0) + from })}</blockquote>`);
       continue;
     }
     if (FIGURE_EMBED_LINE.test(line) || PICTURE_LINE.test(line)) {
       flush();
       const figure = context.figures[context.figureAt.next++];
-      if (figure?.design && !context.figureHtml) out.push(sectionPlaceholder(figure, context));
+      if (figure?.design && !context.figureHtml) put(sectionPlaceholder(figure, context));
       else if (figure) {
         const entry = { ...figure, target: context.figure ? context.figure(figure.name) : true };
-        out.push(context.figureHtml
+        put(context.figureHtml
           ? context.figureHtml({ ...entry, captionHtml: inlineHtml(figure.caption, context), under: context.figureAt.under ?? null })
           : figurePlaceholder(entry, context));
       }
@@ -318,6 +332,7 @@ export function renderNotes(source, context = {}) {
       continue;
     }
     paragraph.push(line);
+    paragraphEnd = i + 1;
   }
   flush();
   if (top && context.references !== false && context.citations.length) out.push(referencesHtml(context.citations, Math.min((context.headingLevel ?? 3) + 1, 6)));
@@ -349,13 +364,13 @@ const TOC_PLACE = '<nav class="note-toc"></nav>';
  */
 export function numberSections(html, { titleLevel = 1, pages = false } = {}) {
   if (!html.includes(TOC_PLACE)) return html;
-  const heading = /<h([1-6])>([\s\S]*?)<\/h\1>/g;
+  const heading = /<h([1-6])( data-lines="[^"]*")?>([\s\S]*?)<\/h\1>/g;
   const found = [...html.matchAll(heading)];
   const title = found[0] && found[0].index === html.search(/\S/) && Number(found[0][1]) === titleLevel ? found[0] : null;
   const top = Math.min(...found.filter((match) => match !== title).map((match) => Number(match[1])), 6);
   const counters = [];
   const entries = [];
-  const out = html.replace(heading, (whole, level, text, offset) => {
+  const out = html.replace(heading, (whole, level, lines = '', text, offset) => {
     if (title && offset === title.index) return whole;
     const depth = Math.max(0, Number(level) - top);
     counters.length = depth + 1;
@@ -364,7 +379,7 @@ export function numberSections(html, { titleLevel = 1, pages = false } = {}) {
     const number = counters.join('.');
     const id = `sec-${number.replace(/\./g, '-')}`;
     entries.push({ depth, number, id, text });
-    return `<h${level} id="${id}"><span class="section-number">${number}</span> ${text}</h${level}>`;
+    return `<h${level}${lines} id="${id}"><span class="section-number">${number}</span> ${text}</h${level}>`;
   });
   // With `pages` (a report), each entry keeps a slot for the page its
   // section starts on, a dotted leader before it: filled after the report is

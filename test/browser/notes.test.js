@@ -193,6 +193,60 @@ describe('design notes', { skip: browserSkip() }, () => {
     await finish();
   });
 
+  test('a double-click on the notes opens the source with the text cursor at the place clicked', async () => {
+    await h.click('.notes-edit');
+    const filler = Array.from({ length: 30 }, (_, i) => `Line ${i} of the bias text.`).join('\n\n');
+    const text = `# Bias\n\n${filler}\n\nThe **gain** is high and the gain of @{M1} is low.\n\n- one\n- two words\n\n| a | b |\n| --- | --- |\n| 1 | 1 |\n`;
+    await typeNotes(text);
+    await finish();
+    await h.until(`!!document.querySelector('.notes-view td')`);
+    // A double-click on the middle of the nth place of a word.
+    const dblclick = async (selector, word, nth = 0) => {
+      const p = await h.evaluate(`(() => {
+        const block = document.querySelectorAll(${JSON.stringify(selector)});
+        const el = block[block.length - 1];
+        el.scrollIntoView({ block: 'center' });
+        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        let left = ${nth};
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          for (let at = node.data.indexOf(${JSON.stringify(word)}); at >= 0; at = node.data.indexOf(${JSON.stringify(word)}, at + 1)) {
+            if (left--) continue;
+            const range = document.createRange();
+            range.setStart(node, at); range.setEnd(node, at + ${word.length});
+            const r = range.getBoundingClientRect();
+            return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+          }
+        }
+        return null;
+      })()`);
+      await h.gesture(async () => {
+        for (const clickCount of [1, 2]) {
+          await h.mouse('mousePressed', p.x, p.y, { clickCount });
+          await h.mouse('mouseReleased', p.x, p.y, { clickCount });
+        }
+      });
+      await h.until(`!document.querySelector('.notes-source').hidden`);
+      const at = await h.evaluate(`(async () => {
+        const field = document.querySelector('.notes-source');
+        const { caretPoint } = await ${h.module('notes-completion.js')};
+        return { caret: field.selectionStart, end: field.selectionEnd, y: field.getBoundingClientRect().top + caretPoint(field, field.selectionStart).y, focused: document.activeElement === field };
+      })()`);
+      await finish();
+      await h.until(`!document.querySelector('.notes-view').hidden`);
+      return { ...at, clickY: p.y };
+    };
+    const inWord = (place, from, word) => assert.ok(place.caret === place.end && place.caret >= from && place.caret <= from + word.length, `${place.caret} in ${from}+${word.length}`);
+    const second = await dblclick('.notes-view p', 'gain', 1);
+    inWord(second, text.lastIndexOf('gain'), 'gain');
+    assert.equal(second.focused, true);
+    assert.ok(Math.abs(second.y - second.clickY) < 40, `the line stays at the click: ${second.y} and ${second.clickY}`);
+    inWord(await dblclick('.notes-view p', 'gain', 0), text.indexOf('gain'), 'gain');
+    inWord(await dblclick('.notes-view li', 'words'), text.indexOf('words'), 'words');
+    // The second of two equal cells.
+    const cell = await dblclick('.notes-view td', '1');
+    assert.ok(cell.caret > text.lastIndexOf('| 1 |') && cell.caret <= text.lastIndexOf('| 1 |') + 4, `${cell.caret}`);
+  });
+
   test('Tab indents the lines under the caret into a sublist, Shift+Tab takes them back', async () => {
     await h.click('.notes-edit');
     await typeNotes('- bias\n- tail\n- mirror');

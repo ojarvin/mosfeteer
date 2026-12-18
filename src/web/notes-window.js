@@ -20,6 +20,7 @@ import { addFindScope } from './find-scope.js';
 import { TABLE_KEYS } from '../core/tabular.js';
 import { editNotesTable, markdownTable, normalizeNotes, noteFigures, notesTableAt, notesMarkdown, notesTable, pastedTableRows, resolveMention } from '../core/notes.js';
 import { renderNotes } from '../core/notes-markdown.js';
+import { noteSourceOffset } from '../core/notes-place.js';
 import { canvasEl } from './elements.js';
 import { clientToWorld } from './canvas-view.js';
 import { figureBounds } from '../core/figures.js';
@@ -95,6 +96,7 @@ function renderView() {
   if (shownKey && Object.keys(key).every((field) => shownKey[field] === key[field])) return;
   shownKey = key;
   const html = renderNotes(key.text, {
+    sourceLines: true,
     picture: (id) => editor.circuit.pictures?.[id] || null,
     mention: mentionTarget,
     design: (name) => !!designNamed(name) || name.toLowerCase() === String(editor.currentCircuitName || '').toLowerCase(),
@@ -166,6 +168,47 @@ function onSourcePaste(ev) {
     field.setRangeText(`![](picture:${id})`, start, end, 'end');
     field.dispatchEvent(new Event('input', { bubbles: true }));
   }).catch((err) => logLine(`Cannot paste the picture: ${err.message}`, 'error'));
+}
+
+/** The text position under a point of the page: `{ node, offset }`, or null. */
+function textAt(x, y) {
+  const position = document.caretPositionFromPoint?.(x, y);
+  if (position) return { node: position.offsetNode, offset: position.offset };
+  const range = document.caretRangeFromPoint?.(x, y);
+  return range ? { node: range.startContainer, offset: range.startOffset } : null;
+}
+
+/** The offset in the source of the place double-clicked in the notes as
+ *  shown (`noteSourceOffset`), or null where no block is. */
+function sourceOffsetAt(ev) {
+  const block = ev.target?.closest?.('.notes-view [data-lines]');
+  if (!block) return null;
+  const [from, to] = block.dataset.lines.split('-').map(Number);
+  // In a table, the cell's own text; elsewhere, the block's.
+  const td = ev.target.closest('td, th');
+  const scope = td && block.contains(td) ? td : block;
+  const cell = scope === td ? { row: [...td.closest('table').querySelectorAll('tr')].indexOf(td.parentElement), column: [...td.parentElement.children].indexOf(td) } : null;
+  const all = scope.textContent;
+  const at = textAt(ev.clientX, ev.clientY);
+  let before = '';
+  if (at && scope.contains(at.node)) {
+    const range = document.createRange();
+    range.selectNodeContents(scope);
+    range.setEnd(at.node, at.offset);
+    before = range.toString();
+  }
+  return noteSourceOffset(notes(), { from, to, cell, before, after: all.slice(before.length) });
+}
+
+/** Open the source at the place double-clicked: the text cursor there, its
+ *  line at the height of the click. */
+function startEditingAt(ev) {
+  const offset = sourceOffsetAt(ev);
+  startEditing();
+  if (offset === null) return;
+  const { source } = win;
+  source.setSelectionRange(offset, offset);
+  source.scrollTop += source.getBoundingClientRect().top + caretPoint(source, offset).y - ev.clientY;
 }
 
 function startEditing({ focus = true } = {}) {
@@ -542,7 +585,7 @@ function build() {
   });
   const body = node.querySelector('.notes-body');
   body.addEventListener('dblclick', (ev) => {
-    if (!editing && !ev.target.closest('a')) startEditing();
+    if (!editing && !ev.target.closest('a')) startEditingAt(ev);
   });
   canvasEl.closest('.canvas-pane').append(node);
   const chrome = floatingWindow(node, { key: 'notes', onClose: hide, resizable: true, toggleKey: 'N', help: 'notes', typeInto: () => (editing ? win.source : null) });

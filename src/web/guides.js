@@ -251,7 +251,7 @@ export const GUIDES = Object.freeze([
     intro: 'Each design has notes in Markdown, and the design file keeps them. The notes can refer to parts and nets, link to other designs, and contain math. The notes are also the text of the report.',
     steps: [
       'Press `Shift+N`, or click **Notes** in the toolbar.',
-      'To write, click **Edit** or double-click the notes. Press `Esc` to see the formatted notes.',
+      'To write, click **Edit** or double-click the text that you want to change. Press `Esc` to see the formatted notes.',
       'Type ``@`` to see a list of the parts and nets. Type ``[[`` to see a list of the designs and figures. Press `Enter` to add the selected item.',
       'To keep a picture with the design, paste the picture into the notes. An example is a screenshot.',
       'To add an empty table, click **Table…** when you write. Then select the number of columns and rows.',
