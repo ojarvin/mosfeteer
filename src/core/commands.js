@@ -44,7 +44,8 @@ import { fixAllIssues, tidySelection } from './tidy.js';
 import { applyArrangement, arrangementCandidates } from './arrange.js';
 import { builtInDrawings, cellPatterns } from './arrange-builtins.js';
 import { arrangeFigures, figureBounds, listFigures, plotKey } from './figures.js';
-import { buildReport, namePicture, notesOutline } from './report.js';
+import { buildReport, namePicture, reportTargets } from './report.js';
+import { addMissingNoteFigures, addNoteFigure, noteFigureEntry, notesOutline, notesShowFigure } from './notes-outline.js';
 import { parsePageGuide } from './page-guide.js';
 import { findInLabels, replaceInLabels } from './label-search.js';
 import { normalizeNotes, notesMarkdown } from './notes.js';
@@ -77,6 +78,7 @@ function pinDir(c, wx, wy) {
 }
 
 const FLAG_ARITY = {
+  caption: 1, missing: 0,
   at: 2,
   zero: 1,
   const: 1,
@@ -588,6 +590,9 @@ export function commandHelp() {
     '  notes markdown                 - Show the notes as plain Markdown, with mentions and design links as their names.',
     '  notes outline [--name TITLE]   - Start empty notes as a report. The outline has the circuit, the beats, the timing diagram, and all',
     '                                   annotated figures. Each figure has a caption and a line for your text.',
+    '  notes outline --missing        - Add the figures that the outline has and the notes do not show. The command does not change your text.',
+    '  notes add FIGURE [--caption TEXT] - Add one figure to the notes: circuit, beat 2, F1, T1, or the name of a picture. It goes after the last',
+    '                                   figure of the same kind, or in the section of the outline for that kind.',
     '  history [list]                 - Show the save history: the last ten saves and the pinned checkpoints, newest first.',
     '  history checkpoint [NAME] [--comment TEXT] - Pin the current drawing as a checkpoint.',
     '  history pin|unpin|remove|restore ENTRY [NAME] [--comment TEXT] - Change an entry. ENTRY is its id, or the name of a checkpoint.',
@@ -1504,12 +1509,29 @@ function dispatch(circuit, cmd, pos, flags, io) {
       const lines = circuit.notes ? circuit.notes.split('\n').length : 0;
       return result(`notes: ${lines} line${lines === 1 ? '' : 's'} from ${file}`, { notes: circuit.notes }, circuit.notes !== before);
     }
+    if (pos[0] === 'add') {
+      // The figures' names have spaces (beat 2): the rest of the command is one name.
+      const name = pos.slice(1).join(' ');
+      if (!name) throw new Error('usage: notes add FIGURE [--caption TEXT]');
+      const item = noteFigureEntry(circuit, name);
+      if (!item) throw new Error(`no figure "${name}": the figures are ${reportTargets(circuit).map((target) => target.name).join(', ')}`);
+      if (notesShowFigure(circuit.notes, item.name)) throw new Error(`the notes show ${item.name} already`);
+      const caption = flags.caption?.[0];
+      const placed = addNoteFigure(circuit, caption ? { ...item, insert: `![[${item.name}|${caption}]]` } : item);
+      circuit.notes = normalizeNotes(placed.text);
+      return result(`added ${item.name} to the notes, ${placed.after ? `after ${placed.after}` : `in ${placed.section}`}`, { name: item.name, line: placed.line + 1, notes: circuit.notes }, true);
+    }
+    if (pos.length === 1 && pos[0] === 'outline' && flags.missing) {
+      const { text, added } = addMissingNoteFigures(circuit);
+      circuit.notes = normalizeNotes(text);
+      return result(added.length ? `added ${added.map((item) => item.name).join(', ')} to the notes` : 'the notes show all the figures', { added: added.map((item) => item.name), notes: circuit.notes }, added.length > 0);
+    }
     if (pos.length === 1 && pos[0] === 'outline') {
-      if (circuit.notes) throw new Error('the design has notes already: an outline starts empty notes (notes clear first)');
+      if (circuit.notes) throw new Error('the design has notes already: an outline starts empty notes (notes clear first, or notes outline --missing)');
       circuit.notes = normalizeNotes(notesOutline(circuit, { name: flags.name ? flags.name[0] : 'Design' }));
       return result(circuit.notes, { notes: circuit.notes }, true);
     }
-    throw new Error('usage: notes | notes set TEXT | notes append [TEXT] | notes load FILE | notes clear | notes markdown | notes outline [--name TITLE]');
+    throw new Error('usage: notes | notes set TEXT | notes append [TEXT] | notes load FILE | notes clear | notes markdown | notes add FIGURE [--caption TEXT] | notes outline [--name TITLE] | notes outline --missing');
   }
   if (cmd === 'history') return historyCommand(circuit, pos, flags, result);
   if (cmd === 'tag' || cmd === 'tags') {

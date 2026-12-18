@@ -224,15 +224,30 @@ export function notesMarkdown(text, pictures = {}) {
   return `${out.replace(/\n+$/, '')}\n\n## References\n\n${list.join('\n')}\n`;
 }
 
+/** Where fenced code is, as [start, end) ranges. */
+function fenceRanges(text) {
+  const fence = /^```[^\n]*\n[\s\S]*?(?:^```[^\n]*$|(?![\s\S]))/gm;
+  return [...text.matchAll(fence)].map((match) => [match.index, match.index + match[0].length]);
+}
+
 /** Where code is (fenced blocks and inline spans), as [start, end) ranges. */
 function codeRanges(text) {
-  const ranges = [];
-  const fence = /^```[^\n]*\n[\s\S]*?(?:^```[^\n]*$|(?![\s\S]))/gm;
-  for (const match of text.matchAll(fence)) ranges.push([match.index, match.index + match[0].length]);
+  const ranges = fenceRanges(text);
   for (const match of text.matchAll(/`[^`\n]+`/g)) {
     if (!ranges.some(([a, b]) => match.index >= a && match.index < b)) ranges.push([match.index, match.index + match[0].length]);
   }
   return ranges;
+}
+
+/** Whether each of `lines` is in fenced code (its fences too). */
+export function noteCodeLines(lines) {
+  const ranges = fenceRanges(lines.join('\n'));
+  let offset = 0;
+  return lines.map((line) => {
+    const at = offset;
+    offset += line.length + 1;
+    return ranges.some(([a, b]) => at >= a && at < b);
+  });
 }
 
 // ----- completion ----------------------------------------------------------------

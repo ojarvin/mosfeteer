@@ -26557,12 +26557,14 @@ let fixAllIssues, tidySelection; __bind(() => { ({ fixAllIssues, tidySelection }
 let applyArrangement, arrangementCandidates; __bind(() => { ({ applyArrangement, arrangementCandidates } = __require("src/core/arrange.js")); });
 let builtInDrawings, cellPatterns; __bind(() => { ({ builtInDrawings, cellPatterns } = __require("src/core/arrange-builtins.js")); });
 let arrangeFigures, figureBounds, listFigures, plotKey; __bind(() => { ({ arrangeFigures, figureBounds, listFigures, plotKey } = __require("src/core/figures.js")); });
-let buildReport, namePicture, notesOutline; __bind(() => { ({ buildReport, namePicture, notesOutline } = __require("src/core/report.js")); });
+let buildReport, namePicture, reportTargets; __bind(() => { ({ buildReport, namePicture, reportTargets } = __require("src/core/report.js")); });
+let addMissingNoteFigures, addNoteFigure, noteFigureEntry, notesOutline, notesShowFigure; __bind(() => { ({ addMissingNoteFigures, addNoteFigure, noteFigureEntry, notesOutline, notesShowFigure } = __require("src/core/notes-outline.js")); });
 let parsePageGuide; __bind(() => { ({ parsePageGuide } = __require("src/core/page-guide.js")); });
 let findInLabels, replaceInLabels; __bind(() => { ({ findInLabels, replaceInLabels } = __require("src/core/label-search.js")); });
 let normalizeNotes, notesMarkdown; __bind(() => { ({ normalizeNotes, notesMarkdown } = __require("src/core/notes.js")); });
 let checkpointHistory, historyEntries, historyEntryState, historyText, pinHistoryEntry, removeHistoryEntry, settledHistory, unpinHistoryEntry; __bind(() => { ({ checkpointHistory, historyEntries, historyEntryState, historyText, pinHistoryEntry, removeHistoryEntry, settledHistory, unpinHistoryEntry } = __require("src/core/save-history.js")); });
 let numberText, siText; __bind(() => { ({ numberText, siText } = __require("src/core/number-text.js")); });
+
 
 
 
@@ -26642,6 +26644,7 @@ function pinDir(c, wx, wy) {
 }
 
 const FLAG_ARITY = {
+  caption: 1, missing: 0,
   at: 2,
   zero: 1,
   const: 1,
@@ -27153,6 +27156,9 @@ function commandHelp() {
     '  notes markdown                 - Show the notes as plain Markdown, with mentions and design links as their names.',
     '  notes outline [--name TITLE]   - Start empty notes as a report. The outline has the circuit, the beats, the timing diagram, and all',
     '                                   annotated figures. Each figure has a caption and a line for your text.',
+    '  notes outline --missing        - Add the figures that the outline has and the notes do not show. The command does not change your text.',
+    '  notes add FIGURE [--caption TEXT] - Add one figure to the notes: circuit, beat 2, F1, T1, or the name of a picture. It goes after the last',
+    '                                   figure of the same kind, or in the section of the outline for that kind.',
     '  history [list]                 - Show the save history: the last ten saves and the pinned checkpoints, newest first.',
     '  history checkpoint [NAME] [--comment TEXT] - Pin the current drawing as a checkpoint.',
     '  history pin|unpin|remove|restore ENTRY [NAME] [--comment TEXT] - Change an entry. ENTRY is its id, or the name of a checkpoint.',
@@ -28069,12 +28075,29 @@ function dispatch(circuit, cmd, pos, flags, io) {
       const lines = circuit.notes ? circuit.notes.split('\n').length : 0;
       return result(`notes: ${lines} line${lines === 1 ? '' : 's'} from ${file}`, { notes: circuit.notes }, circuit.notes !== before);
     }
+    if (pos[0] === 'add') {
+      // The figures' names have spaces (beat 2): the rest of the command is one name.
+      const name = pos.slice(1).join(' ');
+      if (!name) throw new Error('usage: notes add FIGURE [--caption TEXT]');
+      const item = noteFigureEntry(circuit, name);
+      if (!item) throw new Error(`no figure "${name}": the figures are ${reportTargets(circuit).map((target) => target.name).join(', ')}`);
+      if (notesShowFigure(circuit.notes, item.name)) throw new Error(`the notes show ${item.name} already`);
+      const caption = flags.caption?.[0];
+      const placed = addNoteFigure(circuit, caption ? { ...item, insert: `![[${item.name}|${caption}]]` } : item);
+      circuit.notes = normalizeNotes(placed.text);
+      return result(`added ${item.name} to the notes, ${placed.after ? `after ${placed.after}` : `in ${placed.section}`}`, { name: item.name, line: placed.line + 1, notes: circuit.notes }, true);
+    }
+    if (pos.length === 1 && pos[0] === 'outline' && flags.missing) {
+      const { text, added } = addMissingNoteFigures(circuit);
+      circuit.notes = normalizeNotes(text);
+      return result(added.length ? `added ${added.map((item) => item.name).join(', ')} to the notes` : 'the notes show all the figures', { added: added.map((item) => item.name), notes: circuit.notes }, added.length > 0);
+    }
     if (pos.length === 1 && pos[0] === 'outline') {
-      if (circuit.notes) throw new Error('the design has notes already: an outline starts empty notes (notes clear first)');
+      if (circuit.notes) throw new Error('the design has notes already: an outline starts empty notes (notes clear first, or notes outline --missing)');
       circuit.notes = normalizeNotes(notesOutline(circuit, { name: flags.name ? flags.name[0] : 'Design' }));
       return result(circuit.notes, { notes: circuit.notes }, true);
     }
-    throw new Error('usage: notes | notes set TEXT | notes append [TEXT] | notes load FILE | notes clear | notes markdown | notes outline [--name TITLE]');
+    throw new Error('usage: notes | notes set TEXT | notes append [TEXT] | notes load FILE | notes clear | notes markdown | notes add FIGURE [--caption TEXT] | notes outline [--name TITLE] | notes outline --missing');
   }
   if (cmd === 'history') return historyCommand(circuit, pos, flags, result);
   if (cmd === 'tag' || cmd === 'tags') {
@@ -33279,6 +33302,140 @@ function expressionPoints(expr) {
 __exports.EXPRESSION_POINTS = EXPRESSION_POINTS;
 __exports.MAX_EXPRESSION_POINTS = MAX_EXPRESSION_POINTS;
 __exports.TRACE_DRAWS = TRACE_DRAWS;
+};
+
+__modules["src/core/figure-captions.js"] = function (__require, __exports) {
+__exports.figureCaption = figureCaption;
+let figureTable; __bind(() => { ({ figureTable } = __require("src/core/figures.js")); });
+let partKind, partsTableParts; __bind(() => { ({ partKind, partsTableParts } = __require("src/core/parts-table.js")); });
+let axisName, traceName; __bind(() => { ({ axisName, traceName } = __require("src/core/plot-spec.js")); });
+let stripMathDelimiters, textWithMathTex; __bind(() => { ({ stripMathDelimiters, textWithMathTex } = __require("src/core/tex-markup.js")); });
+/**
+ * The caption a figure gets when a tool puts it in the notes (the Outline,
+ * Insert, Add to notes): what the figure shows, read from the figure itself.
+ * A plot names its curves, equations the quantities they give, a truth
+ * table its outputs. A name that a caption cannot hold (one with a
+ * bracket) leaves the general words.
+ */
+
+
+
+
+
+
+/** The most names a caption lists; with more it has the general words. */
+const MAX_NAMES = 4;
+
+const SOURCE_NAMES = { 'small-signal': 'small-signal', 'signal-flow': 'signal-flow', 'switched-cap': 'switched-capacitor', logic: 'logic', synthesis: 'logic' };
+
+/** Words as a list: `a`, `a and b`, `a, b, and c`. */
+const listText = (items) => (items.length < 3 ? items.join(' and ') : `${items.slice(0, -1).join(', ')}, and ${items.at(-1)}`);
+
+/** TeX names as one list in a caption, or null: none, too many, or one
+ *  that the syntax of an embed cannot hold. */
+function nameList(texts) {
+  const names = [...new Set(texts.map((tex) => String(tex ?? '').trim()).filter(Boolean))];
+  if (!names.length || names.length > MAX_NAMES || names.some((name) => /[[\]\n$]/.test(name))) return null;
+  return listText(names.map((name) => (/^\\text\{[^{}\\]*\}$/.test(name) ? name.slice(6, -1) : `$${name}$`)));
+}
+
+/** The curves a plot shows, as a list; those behind for comparison are not named. */
+const curveNames = (plot) => nameList((plot.traces || [])
+  .filter((trace) => !trace.hidden && !trace.background && !trace.start && trace.phaseOf === undefined)
+  .map((trace) => axisName(traceName(trace))));
+
+function plotCaption(plot) {
+  if (!plot) return 'Plot.';
+  const of = (words, names) => (names ? `${words} of ${names}.` : null);
+  if (plot.kind === 'data') {
+    const own = (label) => nameList([textWithMathTex(String(label ?? ''))]);
+    const y = own(plot.y.label) || nameList(plot.traces.map((trace) => trace.label));
+    const x = own(plot.x.label);
+    const file = plot.file && !/[[\]\n]/.test(plot.file) ? plot.file : null;
+    if (y && x) return `Data: ${y} against ${x}${file ? ` (${file})` : ''}.`;
+    return file ? `Data from ${file}.` : 'Data.';
+  }
+  const names = curveNames(plot);
+  switch (plot.kind) {
+    case 'response': {
+      if (plot.quantity === 'phase') return of('Phase', names) || 'Phase response.';
+      if (plot.units === 'dBFS') return of('Spectrum', names) || 'Spectrum.';
+      if (plot.traces.some((trace) => trace.phaseOf !== undefined)) return of('Magnitude and phase', names) || 'Frequency response.';
+      return of('Magnitude', names) || 'Frequency response.';
+    }
+    case 'step': return of('Step response', names) || 'Step response.';
+    case 'wave': return of('Waveforms', names) || 'Waveforms.';
+    case 'swing': return of('Peak swing', names)?.replace(/\.$/, ' against the input amplitude.') || 'Signal swing.';
+    case 'locus': {
+      const parameter = nameList([plot.parameter]);
+      const what = nameList([axisName(traceName(plot))]);
+      return `Root locus${what ? ` of ${what}` : ''}${parameter ? ` as ${parameter} changes` : ''}.`;
+    }
+    default: {
+      const quantity = nameList([plot.quantity]);
+      return of(plot.phase ? 'Phase' : 'Bode plot', quantity) || 'Bode plot.';
+    }
+  }
+}
+
+/** The left sides of a table of equations, down to its first rule. The
+ *  definitions (Where) are not named. A switched-capacitor table has its
+ *  transfer function first, then how it was read. */
+function equationNames(text, source) {
+  if (source === 'switched-cap') return equationNames(String(text ?? '').split('\n')[0]);
+  const lines = String(text ?? '').split('\n');
+  const end = lines.findIndex((line) => line.trim() === '\\hline');
+  return (end < 0 ? lines : lines.slice(0, end)).map((line) => {
+    const cells = line.split(/(?<!\\)&/);
+    // A row under a title of its own: not one that continues the row before.
+    if (cells.length > 1 && (!cells[0].trim() || cells[0].includes('{Where}'))) return '';
+    const equation = cells.at(-1);
+    const at = equation.indexOf(' = ');
+    return at > 0 ? axisName(equation.slice(0, at).trim()) : '';
+  });
+}
+
+/** A truth table's outputs: its heading's names after the empty column. */
+function outputNames(text) {
+  const heading = String(text ?? '').split('\n')[0].split(/(?<!\\)&/).map((cell) => cell.trim());
+  const gap = heading.indexOf('');
+  return gap < 0 ? [] : heading.slice(gap + 1);
+}
+
+/** What a parts table lists: sizes, values, or both. */
+function partsCaption(circuit, figure) {
+  const table = figure.labels.find((label) => label.table)?.table;
+  const kinds = new Set(partsTableParts(circuit, table).map(partKind));
+  if (kinds.size === 2) return 'Transistor sizes and component values.';
+  return kinds.has('size') ? 'Transistor sizes.' : kinds.has('value') ? 'Component values.' : 'Parts.';
+}
+
+/** The caption of an annotated figure of `circuit` (figures.js listFigures). */
+function figureCaption(circuit, figure) {
+  const text = (figureTable(figure)?.label || figure.labels[0])?.text;
+  const analysis = SOURCE_NAMES[figure.source];
+  switch (figure.kind) {
+    case 'plot': return plotCaption(figure.labels.find((label) => label.plot)?.plot);
+    case 'equations': {
+      const names = nameList(equationNames(text, figure.source));
+      if (names) return analysis ? `${names} from the ${analysis} analysis.` : `${names}.`;
+      return analysis ? `Equations (${analysis} analysis).` : 'Equations.';
+    }
+    case 'coefficients': return 'Coefficients.';
+    case 'noise': return 'kT/C noise.';
+    case 'model': return 'Small-signal model.';
+    case 'timing': return 'Clock phases.';
+    case 'table': {
+      if (figure.source === 'sizing') return partsCaption(circuit, figure);
+      if (figure.source === 'user') return 'Table.';
+      const names = nameList(outputNames(text).map(stripMathDelimiters));
+      return names ? `Truth table of ${names}.` : 'Truth table.';
+    }
+    default: return 'Figure.';
+  }
+}
+
+__exports.listText = listText;
 };
 
 __modules["src/core/figures.js"] = function (__require, __exports) {
@@ -44041,6 +44198,252 @@ function numberSections(html, { titleLevel = 1, pages = false } = {}) {
 
 };
 
+__modules["src/core/notes-outline.js"] = function (__require, __exports) {
+__exports.notesInsertChoices = notesInsertChoices;
+__exports.notesOutline = notesOutline;
+__exports.noteFigureEntry = noteFigureEntry;
+__exports.notesShowFigure = notesShowFigure;
+__exports.placeNoteFigure = placeNoteFigure;
+__exports.addNoteFigure = addNoteFigure;
+__exports.placeNoteMention = placeNoteMention;
+__exports.missingNoteFigures = missingNoteFigures;
+__exports.addMissingNoteFigures = addMissingNoteFigures;
+let beatTitle; __bind(() => { ({ beatTitle } = __require("src/core/beats.js")); });
+let figureCaption; __bind(() => { ({ figureCaption } = __require("src/core/figure-captions.js")); });
+let listFigures; __bind(() => { ({ listFigures } = __require("src/core/figures.js")); });
+let FIGURE_EMBED_LINE, figureKey, mentionToken, normalizeNotes, noteCodeLines; __bind(() => { ({ FIGURE_EMBED_LINE, figureKey, mentionToken, normalizeNotes, noteCodeLines } = __require("src/core/notes.js")); });
+let figureDescription, namedPictures, resolveReportTarget; __bind(() => { ({ figureDescription, namedPictures, resolveReportTarget } = __require("src/core/report.js")); });
+/**
+ * The figures of a drawing in its notes: the outline that starts empty
+ * notes as a report, the choices of the notes window's Insert… menu, and
+ * the place in written notes where a figure goes (Add to notes, the
+ * missing figures). One table of sections (`SECTIONS`) says which heading
+ * each kind of figure belongs under, so all of them agree.
+ */
+
+
+
+
+
+
+
+// Where each annotated figure goes, in this order within its section: by
+// kind, and for a table by who made it (a parts table is sizing, a truth
+// table analysis, one's own a table of its own section).
+const SECTIONS = [
+  { title: 'Circuit', kinds: ['circuit', 'drawing', 'picture'] },
+  { title: 'Operation', kinds: ['timing', 'beat'] },
+  { title: 'Analysis', kinds: ['equations', 'model', 'plot', 'coefficients', 'noise', 'table:logic', 'table:synthesis'] },
+  { title: 'Sizing', kinds: ['table:sizing'] },
+  { title: 'Tables', kinds: ['table:user'] },
+  { title: 'Blocks', kinds: ['design'] },
+];
+
+const natural = (a, b) => a.localeCompare(b, undefined, { numeric: true });
+
+/** One figure as the notes place it: `{ name, kind, detail, caption,
+ *  insert }`, `insert` the embed line. A section (a design) has no caption. */
+const entry = (name, kind, detail, caption) => ({ name, kind, detail, caption, insert: caption ? `![[${name}|${caption}]]` : `![[${name}]]` });
+
+const circuitEntry = () => entry('circuit', 'circuit', 'the drawing without its figures', 'The circuit.');
+
+/** A beat's name in a caption. A name with a bracket is left out: a bracket ends the embed. */
+const beatEntry = (circuit, beat, index) => entry(`beat ${index + 1}`, 'beat', `the circuit at ${beatTitle(circuit, index)}`, `Beat ${index + 1}${beat.name && !/[[\]\n]/.test(beat.name) ? `: ${beat.name}` : ''}.`);
+
+/** An annotated figure's kind in SECTIONS. */
+const sectionKind = (figure) => (figure.kind === 'table' ? `table:${figure.source}` : figure.kind);
+
+const figureEntry = (circuit, figure) => entry(figure.id, sectionKind(figure), figureDescription(figure), figureCaption(circuit, figure));
+
+const pictureEntry = (label) => entry(label.image.name, 'picture', 'a picture on the drawing', 'Picture.');
+
+/** The designs that parts link to, each with those parts' names, by the
+ *  first of them: Map of lower-case name -> { name, parts }. */
+function linkedDesigns(circuit) {
+  const linked = new Map();
+  for (const part of [...circuit.components.values()].filter((c) => c.link && !c.figure).sort((a, b) => natural(a.refdes, b.refdes))) {
+    const key = part.link.toLowerCase();
+    if (!linked.has(key)) linked.set(key, { name: part.link, parts: [] });
+    linked.get(key).parts.push(part.refdes);
+  }
+  return linked;
+}
+
+/**
+ * The choices of the notes window's Insert… menu, in groups:
+ * `[{ title, items }]`. Each item is `{ name, kind, detail, insert, caption }`.
+ * `insert` is the embed line. `caption` is the placeholder caption. A
+ * design is a section, so its caption is ''.
+ *
+ * The groups are Drawing (the circuit and the drawing), Beats, Plots,
+ * Tables, Diagrams (the other annotated figures), Pictures (the named
+ * pictures on the drawing), and Designs. `designs` are the other designs
+ * of the workspace. The designs that parts link to come first. A group
+ * with no items is left out.
+ */
+function notesInsertChoices(circuit, { designs = [] } = {}) {
+  const groups = new Map(['Drawing', 'Beats', 'Plots', 'Tables', 'Diagrams', 'Pictures', 'Designs'].map((title) => [title, []]));
+  groups.get('Drawing').push(circuitEntry(), entry('drawing', 'drawing', 'the whole drawing', 'The drawing.'));
+  groups.get('Beats').push(...(circuit.beats || []).map((beat, index) => beatEntry(circuit, beat, index)));
+  for (const figure of listFigures(circuit).sort((a, b) => natural(a.id, b.id))) groups.get(INSERT_GROUPS[figure.kind] || 'Diagrams').push(figureEntry(circuit, figure));
+  groups.get('Pictures').push(...namedPictures(circuit).map(pictureEntry));
+  // Designs that parts link to come first. The other designs follow.
+  const linked = linkedDesigns(circuit);
+  const ordered = [...designs].sort((a, b) => Number(!linked.has(a.toLowerCase())) - Number(!linked.has(b.toLowerCase())) || natural(a, b));
+  for (const name of ordered) {
+    const parts = linked.get(name.toLowerCase())?.parts;
+    groups.get('Designs').push(entry(name, 'design', parts ? `sub-design of ${parts.join(', ')}` : 'design, as a section', ''));
+  }
+  return [...groups].filter(([, items]) => items.length).map(([title, items]) => ({ title, items }));
+}
+
+// The Insert group of each kind of annotated figure. Other kinds go in Diagrams.
+const INSERT_GROUPS = { plot: 'Plots', equations: 'Tables', coefficients: 'Tables', noise: 'Tables', table: 'Tables' };
+
+/** Each figure an outline places, by section: `[{ title, entries }]`, only
+ *  the sections that have one. */
+function outlineSections(circuit) {
+  const figures = listFigures(circuit).map((figure) => figureEntry(circuit, figure));
+  const entries = [
+    circuitEntry(),
+    ...figures,
+    ...(circuit.beats || []).map((beat, index) => beatEntry(circuit, beat, index)),
+    // The designs its parts link to: their notes as sections.
+    ...[...linkedDesigns(circuit).values()].map(({ name }) => entry(name, 'design', 'design, as a section', '')),
+  ];
+  return SECTIONS.map(({ title, kinds }) => ({ title, entries: kinds.flatMap((kind) => entries.filter((item) => item.kind === kind)) }))
+    .filter((section) => section.entries.length);
+}
+
+/**
+ * Notes to start a report from: a heading, its contents, then a section
+ * for the circuit (Circuit), the timing and beats (Operation), the
+ * annotated equations, models, plots, noise and truth tables (Analysis),
+ * the parts tables (Sizing), one's own tables (Tables), and the designs its
+ * parts link to, each embedded after as a section (Blocks) -- only what the
+ * drawing has, each with a caption and a line to replace with text.
+ * Nothing is computed: an analysis appears after it is annotated.
+ */
+function notesOutline(circuit, { name = 'Design' } = {}) {
+  const blocks = [`# ${name}`, OUTLINE_AUTHOR, '[TOC]'];
+  for (const { title, entries } of outlineSections(circuit)) blocks.push(`## ${title}`, placeholderText(title), ...entries.map((item) => item.insert));
+  return `${blocks.join('\n\n')}\n`;
+}
+
+/** The outline's author line, to fill in. */
+const OUTLINE_AUTHOR = 'Author: Your name';
+
+/** The outline's line to replace with text, in the section `title`. */
+const placeholderText = (title) => `Text about the ${title.toLowerCase()}.`;
+
+/** Each line the outline writes for its user to replace. */
+const OUTLINE_PLACEHOLDERS = Object.freeze([OUTLINE_AUTHOR, ...SECTIONS.map(({ title }) => placeholderText(title))]);
+
+// ----- a figure in written notes --------------------------------------------------
+
+/** The entry that puts the target `name` in the notes: a figure of
+ *  `circuit`, or a design of `designs`. Null for neither. */
+function noteFigureEntry(circuit, name, { designs = [] } = {}) {
+  const key = figureKey(name);
+  const own = resolveReportTarget(circuit, name);
+  return notesInsertChoices(circuit, { designs: own ? [] : designs }).flatMap((group) => group.items).find((item) => figureKey(item.name) === key) || null;
+}
+
+/** The notes' lines, each a line of code or not, the figures they embed, and their headings. */
+function readLines(notes) {
+  const lines = normalizeNotes(notes).split('\n');
+  const code = noteCodeLines(lines);
+  const embeds = [];
+  const headings = [];
+  lines.forEach((line, index) => {
+    if (code[index]) return;
+    const embed = line.match(FIGURE_EMBED_LINE);
+    if (embed) embeds.push({ index, name: embed[1].trim() });
+    const heading = line.match(/^(#{1,6})\s+(.*?)\s*$/);
+    if (heading) headings.push({ index, level: heading[1].length, title: heading[2].toLowerCase() });
+  });
+  return { lines, embeds, headings };
+}
+
+/** Whether the notes embed the target `name` on a line of its own. */
+function notesShowFigure(notes, name) {
+  const key = figureKey(name);
+  return readLines(String(notes ?? '').replace(/^(\s*>)+/gm, '')).embeds.some((embed) => figureKey(embed.name) === key);
+}
+
+/**
+ * Written notes with `item` (noteFigureEntry's) put in, nothing else in
+ * them changed: after the last figure of its kind that they embed; else
+ * at the end of the section with its heading (SECTIONS), before a heading
+ * in it; else at the end of the notes, under a new heading. Returns `{ text, line, section, after }`: the line it
+ * is on, and the heading or the figure it went under or after.
+ */
+function placeNoteFigure(notes, item, { kindOf = () => null } = {}) {
+  const { lines, embeds, headings } = readLines(notes);
+  const section = SECTIONS.find(({ kinds }) => kinds.includes(item.kind)) || SECTIONS[0];
+  const put = (at, block, where) => {
+    const before = lines.slice(0, at);
+    while (before.length && !before.at(-1).trim()) before.pop();
+    const after = lines.slice(at);
+    while (after.length && !after[0].trim()) after.shift();
+    const lead = before.length ? [...before, ''] : [];
+    return { text: [...lead, ...block, '', ...after].join('\n'), line: lead.length + block.length - 1, ...where };
+  };
+  const same = embeds.filter((embed) => kindOf(embed.name) === item.kind).at(-1);
+  if (same) return put(same.index + 1, [item.insert], { section: null, after: same.name });
+  const heading = headings.find(({ title }) => title === section.title.toLowerCase());
+  if (heading) {
+    const next = headings.find(({ index }) => index > heading.index);
+    return put(next ? next.index : lines.length, [item.insert], { section: section.title, after: null });
+  }
+  return put(lines.length, [`## ${section.title}`, '', item.insert], { section: section.title, after: null });
+}
+
+/** `placeNoteFigure` in the notes of `circuit`. `designs`: the names of the other designs. */
+function addNoteFigure(circuit, item, { notes = circuit.notes, designs = [] } = {}) {
+  // A figure's name wins over a design's, as it does in the notes.
+  const kinds = new Map(notesInsertChoices(circuit, { designs }).flatMap((group) => group.items).reverse().map((choice) => [figureKey(choice.name), choice.kind]));
+  return placeNoteFigure(notes, item, { kindOf: (name) => kinds.get(figureKey(name)) ?? null });
+}
+
+/**
+ * Written notes with a line to write about the part or net `name` in:
+ * `- @M1: `, after the last such line, else at the end of the Circuit
+ * section, else at the end. Returns `{ text, caret }`, `caret` the end of the line.
+ */
+function placeNoteMention(notes, name) {
+  const { lines, headings } = readLines(notes);
+  const code = noteCodeLines(lines);
+  const item = `- ${mentionToken(name)}: `;
+  const last = lines.findLastIndex((line, index) => !code[index] && /^- @\S.*?: /.test(`${line} `));
+  const heading = headings.find(({ title }) => title === SECTIONS[0].title.toLowerCase());
+  const next = heading && headings.find(({ index }) => index > heading.index);
+  let at = last >= 0 ? last + 1 : next ? next.index : lines.length;
+  if (last < 0) while (at > 0 && !lines[at - 1].trim()) at -= 1;
+  const before = lines.slice(0, at);
+  if (last < 0 && before.length) before.push('');
+  const head = [...before, item].join('\n');
+  const rest = lines.slice(at).join('\n');
+  return { text: rest.trim() ? `${head}\n${rest}` : `${head}\n`, caret: head.length };
+}
+
+/** The figures an outline places that the notes do not show. The whole
+ *  drawing (`![[drawing]]`) shows the circuit too. */
+function missingNoteFigures(circuit, notes = circuit.notes) {
+  return outlineSections(circuit).flatMap((section) => section.entries)
+    .filter((item) => !notesShowFigure(notes, item.name) && !(item.kind === 'circuit' && notesShowFigure(notes, 'drawing')));
+}
+
+/** The notes with each missing figure in its place: `{ text, added }`, `added` their entries. */
+function addMissingNoteFigures(circuit, { notes = circuit.notes, designs = [] } = {}) {
+  const added = missingNoteFigures(circuit, notes);
+  return { text: added.reduce((text, item) => addNoteFigure(circuit, item, { notes: text, designs }).text, notes), added };
+}
+
+__exports.OUTLINE_AUTHOR = OUTLINE_AUTHOR;
+__exports.OUTLINE_PLACEHOLDERS = OUTLINE_PLACEHOLDERS;
+};
+
 __modules["src/core/notes-place.js"] = function (__require, __exports) {
 __exports.noteSourceOffset = noteSourceOffset;
 let tableCellCaret; __bind(() => { ({ tableCellCaret } = __require("src/core/tabular.js")); });
@@ -44121,6 +44524,7 @@ __exports.findMentions = findMentions;
 __exports.resolveMention = resolveMention;
 __exports.renameMentions = renameMentions;
 __exports.notesMarkdown = notesMarkdown;
+__exports.noteCodeLines = noteCodeLines;
 __exports.noteCompletion = noteCompletion;
 __exports.noteDesignLinks = noteDesignLinks;
 __exports.relinkNotes = relinkNotes;
@@ -44356,15 +44760,30 @@ function notesMarkdown(text, pictures = {}) {
   return `${out.replace(/\n+$/, '')}\n\n## References\n\n${list.join('\n')}\n`;
 }
 
+/** Where fenced code is, as [start, end) ranges. */
+function fenceRanges(text) {
+  const fence = /^```[^\n]*\n[\s\S]*?(?:^```[^\n]*$|(?![\s\S]))/gm;
+  return [...text.matchAll(fence)].map((match) => [match.index, match.index + match[0].length]);
+}
+
 /** Where code is (fenced blocks and inline spans), as [start, end) ranges. */
 function codeRanges(text) {
-  const ranges = [];
-  const fence = /^```[^\n]*\n[\s\S]*?(?:^```[^\n]*$|(?![\s\S]))/gm;
-  for (const match of text.matchAll(fence)) ranges.push([match.index, match.index + match[0].length]);
+  const ranges = fenceRanges(text);
   for (const match of text.matchAll(/`[^`\n]+`/g)) {
     if (!ranges.some(([a, b]) => match.index >= a && match.index < b)) ranges.push([match.index, match.index + match[0].length]);
   }
   return ranges;
+}
+
+/** Whether each of `lines` is in fenced code (its fences too). */
+function noteCodeLines(lines) {
+  const ranges = fenceRanges(lines.join('\n'));
+  let offset = 0;
+  return lines.map((line) => {
+    const at = offset;
+    offset += line.length + 1;
+    return ranges.some(([a, b]) => at >= a && at < b);
+  });
 }
 
 // ----- completion ----------------------------------------------------------------
@@ -50191,6 +50610,7 @@ function tableFigureHtml(circuit, { style, label }, sizing = {}) {
 __modules["src/core/report.js"] = function (__require, __exports) {
 __exports.reportTargets = reportTargets;
 __exports.figureDescription = figureDescription;
+__exports.namedPictures = namedPictures;
 __exports.namePicture = namePicture;
 __exports.resolveReportTarget = resolveReportTarget;
 __exports.reportPage = reportPage;
@@ -50199,8 +50619,6 @@ __exports.embeddedDesignNames = embeddedDesignNames;
 __exports.buildReport = buildReport;
 __exports.reportPageTargets = reportPageTargets;
 __exports.reportWithPages = reportWithPages;
-__exports.notesInsertChoices = notesInsertChoices;
-__exports.notesOutline = notesOutline;
 let LABEL_FONT_SIZE, pictureName; __bind(() => { ({ LABEL_FONT_SIZE, pictureName } = __require("src/core/model.js")); });
 let DEFAULT_INK, MATH_FONT_FAMILY, REPORT_FONT_FAMILY, REPORT_MONO_FAMILY, escapeHtml, labelFontSize; __bind(() => { ({ DEFAULT_INK, MATH_FONT_FAMILY, REPORT_FONT_FAMILY, REPORT_MONO_FAMILY, escapeHtml, labelFontSize } = __require("src/core/style.js")); });
 let tableFigureHtml; __bind(() => { ({ tableFigureHtml } = __require("src/core/report-tables.js")); });
@@ -50851,117 +51269,6 @@ tr.rule-above > * { border-top: 0.5pt solid ${DEFAULT_INK}; }
 .figure-number { font-weight: bold; }
 figure.missing p { margin: 0 auto; padding: 18pt; border: 1pt dashed #b42318; color: #b42318; text-align: center; }
 `;
-}
-
-// ----- outline -------------------------------------------------------------------
-
-/** A plot's caption, by what it plots. */
-const PLOT_CAPTIONS = {
-  response: 'Frequency response.', locus: 'Root locus.', step: 'Step response.',
-  swing: 'Signal swing.', wave: 'Waveforms.', noise: 'Noise spectrum.',
-};
-const SOURCE_NAMES = { 'small-signal': 'small-signal', 'signal-flow': 'signal-flow', 'switched-cap': 'switched-capacitor' };
-
-/** An annotated figure's caption in an outline. */
-function figureCaption(figure) {
-  const of = SOURCE_NAMES[figure.source] ? ` (${SOURCE_NAMES[figure.source]} analysis)` : '';
-  if (figure.kind === 'plot') {
-    const plot = figure.labels.find((label) => label.plot)?.plot;
-    if (plot?.kind === 'response' && plot.quantity === 'phase') return 'Phase response.';
-    if (plot?.kind === 'data') return plot.file ? `Data from ${plot.file}.` : 'Data.';
-    return PLOT_CAPTIONS[plot?.kind] || 'Plot.';
-  }
-  return {
-    equations: `Equations${of}.`, coefficients: 'Coefficients.', noise: 'kT/C noise.', model: 'Small-signal model.',
-    timing: 'Clock phases.', table: { sizing: 'Parts.', logic: 'Truth table.', synthesis: 'Truth table.', user: 'Table.' }[figure.source] || 'Table.',
-  }[figure.kind] || 'Figure.';
-}
-
-// The Insert group of each kind of annotated figure. Other kinds go in Diagrams.
-const INSERT_GROUPS = { plot: 'Plots', equations: 'Tables', coefficients: 'Tables', noise: 'Tables', table: 'Tables' };
-
-/**
- * The choices of the notes window's Insert… menu, in groups:
- * `[{ title, items }]`. Each item is `{ name, detail, insert, caption }`.
- * `insert` is the embed line. `caption` is the placeholder caption. A
- * design is a section, so its caption is ''.
- *
- * The groups are Drawing (the circuit and the drawing), Beats, Plots,
- * Tables, Diagrams (the other annotated figures), Pictures (the named
- * pictures on the drawing), and Designs. `designs` are the other designs
- * of the workspace. The designs that parts link to come first. A group
- * with no items is left out.
- */
-function notesInsertChoices(circuit, { designs = [] } = {}) {
-  const item = (name, detail, caption) => ({ name, detail, caption, insert: caption ? `![[${name}|${caption}]]` : `![[${name}]]` });
-  const groups = new Map(['Drawing', 'Beats', 'Plots', 'Tables', 'Diagrams', 'Pictures', 'Designs'].map((title) => [title, []]));
-  groups.get('Drawing').push(item('circuit', 'the drawing without its figures', 'The circuit.'), item('drawing', 'the whole drawing', 'The drawing.'));
-  (circuit.beats || []).forEach((beat, index) => groups.get('Beats').push(item(`beat ${index + 1}`, `the circuit at ${beatTitle(circuit, index)}`, `Beat ${index + 1}${beat.name ? `: ${beat.name}` : ''}.`)));
-  const figures = listFigures(circuit).sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
-  for (const figure of figures) groups.get(INSERT_GROUPS[figure.kind] || 'Diagrams').push(item(figure.id, figureDescription(figure), figureCaption(figure)));
-  for (const label of namedPictures(circuit)) groups.get('Pictures').push(item(label.image.name, 'a picture on the drawing', 'Picture.'));
-  // Designs that parts link to come first. The other designs follow.
-  const users = new Map();
-  for (const part of circuit.components.values()) {
-    if (!part.link || part.figure) continue;
-    const key = part.link.toLowerCase();
-    users.set(key, [...(users.get(key) || []), part.refdes]);
-  }
-  const named = (refdes) => refdes.sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).join(', ');
-  const ordered = [...designs].sort((a, b) => Number(!users.has(a.toLowerCase())) - Number(!users.has(b.toLowerCase())) || a.localeCompare(b, undefined, { numeric: true }));
-  for (const name of ordered) {
-    const parts = users.get(name.toLowerCase());
-    groups.get('Designs').push(item(name, parts ? `sub-design of ${named(parts)}` : 'design, as a section', ''));
-  }
-  return [...groups].filter(([, items]) => items.length).map(([title, items]) => ({ title, items }));
-}
-
-// Where each annotated figure goes in an outline, in this order within its
-// section: by kind, and for a table by who made it (a parts table is
-// sizing, a truth table analysis, one's own a table of its own section).
-const OUTLINE_SECTIONS = [
-  { title: 'Operation', kinds: ['timing'] },
-  { title: 'Analysis', kinds: ['equations', 'model', 'plot', 'coefficients', 'noise', 'table:logic', 'table:synthesis'] },
-  { title: 'Sizing', kinds: ['table:sizing'] },
-  { title: 'Tables', kinds: ['table:user'] },
-];
-
-/** Whether `figure` is of an outline section's `kind` (`table:sizing`: a
- *  kind made by that tool). */
-const outlineKind = (figure, kind) => {
-  const [own, source] = kind.split(':');
-  return figure.kind === own && (!source || figure.source === source);
-};
-
-/**
- * Notes to start a report from: a heading, its contents, then a section
- * for the circuit (Circuit), the beats and timing (Operation), the
- * annotated equations, models, plots, noise and truth tables (Analysis),
- * the parts tables (Sizing), one's own tables (Tables), and the designs its
- * parts link to, each embedded after as a section (Blocks) -- only what the
- * drawing has, each with a caption and a line to replace with text.
- * Nothing is computed: an analysis appears after it is annotated.
- */
-function notesOutline(circuit, { name = 'Design' } = {}) {
-  const figures = listFigures(circuit);
-  const blocks = [`# ${name}`, 'Author: Your name', '[TOC]', '## Circuit', 'Text about the circuit.', '![[circuit|The circuit.]]'];
-  for (const section of OUTLINE_SECTIONS) {
-    const embeds = [];
-    for (const kind of section.kinds) {
-      for (const figure of figures.filter((f) => outlineKind(f, kind))) embeds.push(`![[${figure.id}|${figureCaption(figure)}]]`);
-    }
-    if (section.title === 'Operation') {
-      (circuit.beats || []).forEach((beat, index) => embeds.push(`![[beat ${index + 1}|Beat ${index + 1}${beat.name ? `: ${beat.name}` : ''}.]]`));
-    }
-    if (!embeds.length) continue;
-    const lead = `Text about the ${section.title.toLowerCase()}.`;
-    blocks.push(`## ${section.title}`, lead, ...embeds);
-  }
-  // The designs its parts link to, each after: their notes as sections.
-  const linked = [...new Set([...circuit.components.values()].filter((part) => part.link && !part.figure)
-    .sort((a, b) => a.refdes.localeCompare(b.refdes, undefined, { numeric: true })).map((part) => part.link))];
-  if (linked.length) blocks.push('## Blocks', 'Text about the blocks.', ...linked.map((name) => `![[${name}]]`));
-  return `${blocks.join('\n\n')}\n`;
 }
 
 };
@@ -70441,6 +70748,7 @@ let canvasEl, beatStripEl, beatListEl, beatHintEl, presenterEl, presenterStageEl
 let logLine, hintLine; __bind(() => { ({ logLine, hintLine } = __require("src/web/status-bar-ui.js")); });
 let animateViewTo, fitView, fittedView; __bind(() => { ({ animateViewTo, fitView, fittedView } = __require("src/web/canvas-view.js")); });
 let closeComponentContextMenu, appendContextItem, openMenuAt; __bind(() => { ({ closeComponentContextMenu, appendContextItem, openMenuAt } = __require("src/web/context-menu.js")); });
+let noteFigureAction; __bind(() => { ({ noteFigureAction } = __require("src/web/notes-window.js")); });
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
 let appendMarkupText; __bind(() => { ({ appendMarkupText } = __require("src/web/side-panel.js")); });
 let commit, markModelChanged, recordHistoryEntry, redo, render, selectedComps, selectedLabels, snapshot, undo; __bind(() => { ({ commit, markModelChanged, recordHistoryEntry, redo, render, selectedComps, selectedLabels, snapshot, undo } = __require("src/web/main.js")); });
@@ -70461,6 +70769,7 @@ let helpKeyNodes, platformKeys; __bind(() => { ({ helpKeyNodes, platformKeys } =
  * or dimming the selection from a beat on, switch flips, and the full-screen
  * presenter. The beat model is core/beats.js.
  */
+
 
 
 
@@ -70982,6 +71291,8 @@ function openBeatMenu(index, x, y) {
   appendContextItem(group, 'Present from here', () => openPresenter(index), { shortcut: 'Shift+F5' });
   appendContextItem(group, 'Frame to selection', () => frameBeatToSelection(index), { disabled: !hasDrawableSelection(copySelectionSource()) });
   if (frameAt(editor.circuit, index)) appendContextItem(group, 'Show the whole drawing', () => unframeBeat(index));
+  const note = noteFigureAction(`beat ${index + 1}`);
+  if (note) appendContextItem(group, note.text, note.run);
   const picked = editor.selectedBeatIds.has(editor.circuit.beats[index]?.id) ? editor.selectedBeatIds.size : 1;
   if (picked > 1) appendContextItem(group, `Merge ${picked} beats`, () => mergePickedBeats());
   appendContextItem(group, picked > 1 ? `Delete ${picked} beats` : 'Delete beat', () => deleteBeat(index), { danger: true, shortcut: 'Del' });
@@ -75310,6 +75621,7 @@ let openPlotSettings; __bind(() => { ({ openPlotSettings } = __require("src/web/
 let openPictureOptions; __bind(() => { ({ openPictureOptions } = __require("src/web/picture-options.js")); });
 let updatablePlot, updatePlot; __bind(() => { ({ updatablePlot, updatePlot } = __require("src/web/signal-flow-ui.js")); });
 let figureUpdate; __bind(() => { ({ figureUpdate } = __require("src/web/annotate-menu.js")); });
+let noteFigureAction, writeNoteAbout; __bind(() => { ({ noteFigureAction, writeNoteAbout } = __require("src/web/notes-window.js")); });
 let takesFileTraces; __bind(() => { ({ takesFileTraces } = __require("src/core/data-plot.js")); });
 let openPlotExport; __bind(() => { ({ openPlotExport } = __require("src/web/plot-export-ui.js")); });
 let busWidth, netNamesConnect; __bind(() => { ({ busWidth, netNamesConnect } = __require("src/core/bus.js")); });
@@ -75322,6 +75634,7 @@ let noteTip; __bind(() => { ({ noteTip } = __require("src/web/onboarding.js")); 
  * selection, style, switch, signal-flow, and small-signal submenus, and the
  * panel rows' renames it offers.
  */
+
 
 
 
@@ -76291,6 +76604,7 @@ function appendContextActions(menu, target) {
     appendLinkContextItems(group, comp);
     appendDrawingOnlyItem(group, comp);
     appendFigureUpdateItem(group, comp);
+    appendNotesItem(group, comp, comp.type === 'solder' ? null : comp.refdes);
     appendBeatContextItems(group, target);
   } else if (target.kind === 'label') {
     if (target.value.kind === 'label') appendContextItem(group, 'Edit text…', later(() => inlineEditLabel(target.value)), { shortcut: 't' });
@@ -76301,6 +76615,7 @@ function appendContextActions(menu, target) {
     if (target.value.kind === 'box' && target.value.image) appendContextItem(group, 'Picture…', later(() => openPictureOptions(target.value)));
     if (updatablePlot(target.value)) appendContextItem(group, 'Update plot', later(() => void updatePlot(target.value)));
     else appendFigureUpdateItem(group, target.value);
+    appendNotesItem(group, target.value);
     if (target.value.plot) appendContextItem(group, 'Export data…', later(() => openPlotExport(target.value)));
     if (target.value.plot) appendPlotColorsItem(group, target.value);
     appendBoxShapeItem(group, target.value);
@@ -76309,6 +76624,7 @@ function appendContextActions(menu, target) {
   } else if (target.kind === 'net' || target.kind === 'wire') {
     const net = contextNet(target);
     appendContextItem(group, 'Rename net…', later(() => renameFromPanel(netsListEl, `#net-option-${CSS.escape(net.id)}`, (ref) => startNetRename(net, ref))));
+    if (net.name) appendContextItem(group, 'Add to notes', later(() => writeNoteAbout(net.name)));
     if (busWidth(net.name)) {
       const slash = !net.busSlashHidden;
       appendContextItem(group, 'Show bus slash', () => {
@@ -76563,6 +76879,15 @@ function installContextMenu() {
       moveMenuFocus(ev.key);
     }
   });
+}
+
+/** Add to notes: the figure or the named picture that `member` (a label or
+ *  a part) is in; for a part of the circuit, a line about it (`name`). */
+function appendNotesItem(group, member, name = null) {
+  const figure = listFigures(editor.circuit).find((candidate) => candidate.labels.includes(member) || candidate.components.includes(member));
+  const action = figure || member.image?.name ? noteFigureAction(figure ? figure.id : member.image.name)
+    : name ? { text: 'Add to notes', run: () => writeNoteAbout(name) } : null;
+  if (action) appendContextItem(group, action.text, () => setTimeout(action.run, 0));
 }
 
 /** A figure's Update (annotate-menu.js figureUpdate), when a tool draws it again. */
@@ -85090,6 +85415,7 @@ const GUIDES = Object.freeze([
       'Press `Shift+N`, or click **Notes** in the toolbar.',
       'To write, click **Edit** or double-click the text that you want to change. Press `Esc` to see the formatted notes.',
       'Type ``@`` to see a list of the parts and nets. Type ``[[`` to see a list of the designs and figures. Press `Enter` to add the selected item.',
+      'To write about a part or a net, right-click it and choose **Add to notes**. This adds a line with its name.',
       'To keep a picture with the design, paste the picture into the notes. An example is a screenshot.',
       'To add an empty table, click **Table…** when you write. Then select the number of columns and rows.',
       'To change a table, put the text cursor in the table and click **Table…**. Click **Format** to align the columns. You can also insert, move, or delete a column or a row.',
@@ -85159,10 +85485,22 @@ const GUIDES = Object.freeze([
       'When the list of figures is open, you can also click a figure on the drawing to add it.',
       'To add a figure, a table, or a design from a list, click **Insert…** when you write. Then select it.',
       'Insert puts the figure on a separate line and selects its caption. Type to replace the caption.',
+      'You can also right-click a plot, a table, a named picture, or a beat, and choose **Add to notes**.',
+      'To add all the figures that the notes do not show, click **Insert…**. Then click the line with the missing figures.',
       'To include the notes of a design as a section, put its name on a separate line, for example ``![[amp]]``.',
       'To make the PDF and the HTML, click **Report…** in the notes window. You can also choose **Report** in the export dialog.',
     ],
     sections: [
+      {
+        title: 'Where Add to notes puts a figure',
+        items: [
+          'The figure goes after the last figure of the same kind in the notes.',
+          'If there is none, the figure goes in the section that **Outline** makes for that kind: Circuit, Operation, Analysis, Sizing, Tables, or Blocks.',
+          'If the notes do not have that section, the editor adds its heading at the end.',
+          'The editor does not change your text. One undo removes the figure.',
+          'If the notes show the figure already, the menu has **Show in notes**.',
+        ],
+      },
       {
         title: 'Figures and references',
         rows: [
@@ -99905,6 +100243,8 @@ function attachNoteCompletion(field, names, { canvas = null, figureAt = null } =
 
 __modules["src/web/notes-window.js"] = function (__require, __exports) {
 __exports.renderNotesWindow = renderNotesWindow;
+__exports.noteFigureAction = noteFigureAction;
+__exports.writeNoteAbout = writeNoteAbout;
 __exports.showNotes = showNotes;
 __exports.installNotes = installNotes;
 __exports.notesDocumentShown = notesDocumentShown;
@@ -99927,7 +100267,8 @@ let el; __bind(() => { ({ element: el } = __require("src/web/dom.js")); });
 let attachNoteCompletion, caretPoint; __bind(() => { ({ attachNoteCompletion, caretPoint } = __require("src/web/notes-completion.js")); });
 let appendContextItem, appendContextSubmenu, appendTableItems, closeComponentContextMenu, openMenuAt; __bind(() => { ({ appendContextItem, appendContextSubmenu, appendTableItems, closeComponentContextMenu, openMenuAt } = __require("src/web/context-menu.js")); });
 let showDesignInReference; __bind(() => { ({ showDesignInReference } = __require("src/web/reference-window.js")); });
-let notesInsertChoices, notesOutline, reportTargets, resolveReportTarget; __bind(() => { ({ notesInsertChoices, notesOutline, reportTargets, resolveReportTarget } = __require("src/core/report.js")); });
+let reportTargets, resolveReportTarget; __bind(() => { ({ reportTargets, resolveReportTarget } = __require("src/core/report.js")); });
+let addMissingNoteFigures, addNoteFigure, missingNoteFigures, noteFigureEntry, notesInsertChoices, notesOutline, notesShowFigure, placeNoteMention; __bind(() => { ({ addMissingNoteFigures, addNoteFigure, missingNoteFigures, noteFigureEntry, notesInsertChoices, notesOutline, notesShowFigure, placeNoteMention } = __require("src/core/notes-outline.js")); });
 let exportCircuit; __bind(() => { ({ exportCircuit } = __require("src/web/export-ui.js")); });
 let PASTED_IMAGE_TYPES, storedImage; __bind(() => { ({ PASTED_IMAGE_TYPES, storedImage } = __require("src/web/copy-paste.js")); });
 /**
@@ -99947,6 +100288,7 @@ let PASTED_IMAGE_TYPES, storedImage; __bind(() => { ({ PASTED_IMAGE_TYPES, store
  * (`notesMarkdown`). A figure (`![[circuit]]`) shows as its number and what
  * it draws; Report… exports the notes with their figures (core/report.js).
  */
+
 
 
 
@@ -100263,8 +100605,7 @@ function openInsert() {
   const box = win.insert.getBoundingClientRect();
   const menu = openMenuAt(box.left, box.bottom + 4, 'Insert', { above: box.top - 4 });
   if (!menu) return;
-  const current = String(editor.currentCircuitName || '').toLowerCase();
-  const designs = workspaceDesigns().map((doc) => doc.name).filter((name) => name.toLowerCase() !== current);
+  const designs = otherDesigns();
   const choice = (parent, item) => {
     const button = appendContextItem(parent, item.name, () => insertEmbed(field, start, end, item));
     button.title = `${item.name}: ${item.detail}`;
@@ -100276,6 +100617,9 @@ function openInsert() {
     if (group.title === 'Drawing') {
       const own = el('div', { class: 'context-menu-group' });
       group.items.forEach((item) => choice(own, item));
+      // The figures that Outline places and the notes do not show.
+      const missing = missingNoteFigures(editor.circuit).length;
+      if (missing) appendContextItem(own, `${missing} missing figure${missing === 1 ? '' : 's'}`, addMissingFigures).title = 'Add the figures that the notes do not show';
       menu.append(own);
       continue;
     }
@@ -100671,7 +101015,7 @@ function showCount(count) {
   win.findCount.textContent = !win.findInput.value ? '' : count ? `${findAt + 1} of ${count}` : 'No matches';
 }
 
-/** Empty notes started as a report (core/report.js `notesOutline`): one
+/** Empty notes started as a report (core/notes-outline.js `notesOutline`): one
  *  undo step, the source open to write in. */
 function writeOutline() {
   if (notes()) return;
@@ -100685,6 +101029,98 @@ function writeOutline() {
   win.source.scrollTop = 0;
   win.copy.disabled = false;
   win.outline.hidden = true;
+}
+
+// ----- adding to the notes from the drawing ----------------------------------------------
+
+/** The names of the workspace's designs, without the one open. */
+function otherDesigns() {
+  const current = String(editor.currentCircuitName || '').toLowerCase();
+  return workspaceDesigns().map((doc) => doc.name).filter((name) => name.toLowerCase() !== current);
+}
+
+/** Change the notes to `text`, one undo step. The open source takes only
+ *  the lines that differ, so its Ctrl+Z undoes them. */
+function changeNotes(text) {
+  const next = normalizeNotes(text);
+  if (editing) {
+    finishEditStep();
+    const field = win.source;
+    const old = field.value;
+    let from = 0;
+    while (from < old.length && old[from] === next[from]) from += 1;
+    let tail = 0;
+    while (tail < Math.min(old.length, next.length) - from && old.at(-1 - tail) === next.at(-1 - tail)) tail += 1;
+    insertText(field, from, old.length - tail, next.slice(from, next.length - tail));
+    finishEditStep();
+    return;
+  }
+  beginSettingsEdit();
+  editor.circuit.notes = next;
+  markSettingsChanged();
+  endSettingsEdit();
+  renderNotesWindow();
+}
+
+/** Show the figure `name` in the open notes: in the source, its line with
+ *  the caption selected; else its place in the notes as shown. */
+function revealNoteFigure(name) {
+  if (!notesShown()) return;
+  const key = name.toLowerCase();
+  if (!editing) {
+    const shown = [...win.view.querySelectorAll('[data-figure], .note-section')].find((node) => (node.dataset.figure || node.dataset.design || '').toLowerCase() === key);
+    shown?.scrollIntoView({ block: 'center' });
+    return;
+  }
+  const field = win.source;
+  const at = field.value.toLowerCase().indexOf(`![[${key}`);
+  if (at < 0) return;
+  const line = field.value.slice(at).match(/^!\[\[[^[\]|\n]*(\|?)([^\]\n]*)/);
+  const from = at + line[0].length - line[2].length;
+  field.focus();
+  field.setSelectionRange(from, from + line[2].length);
+  field.scrollTop += caretPoint(field, from).y - field.clientHeight / 2;
+}
+
+/** The right-click item that puts the figure `name` (`F1`, `beat 2`,
+ *  `circuit`) in the notes, or shows the one there: `{ text, run }`. */
+function noteFigureAction(name) {
+  const item = noteFigureEntry(editor.circuit, name);
+  if (!item) return null;
+  if (notesShowFigure(notes(), item.name)) {
+    return { text: 'Show in notes', run: () => { showNotes(); revealNoteFigure(item.name); } };
+  }
+  return {
+    text: 'Add to notes',
+    run: () => {
+      const placed = addNoteFigure(editor.circuit, item, { designs: otherDesigns() });
+      changeNotes(placed.text);
+      revealNoteFigure(item.name);
+      logLine(`Added ${item.name} to the notes, ${placed.after ? `after ${placed.after}` : `in ${placed.section}`}.`, 'status');
+    },
+  };
+}
+
+/** Add a line about the part or net `name` to the notes, and open the
+ *  source with the text cursor on it. */
+function writeNoteAbout(name) {
+  const placed = placeNoteMention(notes(), name);
+  showNotes();
+  if (!editing) startEditing();
+  changeNotes(placed.text);
+  const field = win.source;
+  field.focus();
+  field.setSelectionRange(placed.caret, placed.caret);
+  field.scrollTop += caretPoint(field, placed.caret).y - field.clientHeight / 2;
+}
+
+/** Insert's missing figures: each in its place, as Add to notes puts one. */
+function addMissingFigures() {
+  const { text, added } = addMissingNoteFigures(editor.circuit, { designs: otherDesigns() });
+  if (!added.length) return;
+  changeNotes(text);
+  revealNoteFigure(added[0].name);
+  logLine(`Added to the notes: ${added.map((item) => item.name).join(', ')}.`, 'status');
 }
 
 /** The notes on the clipboard as plain Markdown. */

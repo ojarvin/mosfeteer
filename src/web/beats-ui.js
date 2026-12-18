@@ -15,6 +15,7 @@ import { canvasEl, beatStripEl, beatListEl, beatHintEl, presenterEl, presenterSt
 import { logLine, hintLine } from './status-bar-ui.js';
 import { animateViewTo, fitView, fittedView } from './canvas-view.js';
 import { closeComponentContextMenu, appendContextItem, openMenuAt } from './context-menu.js';
+import { noteFigureAction } from './notes-window.js';
 import { editor } from './editor-state.js';
 import { appendMarkupText } from './side-panel.js';
 import { commit, markModelChanged, recordHistoryEntry, redo, render, selectedComps, selectedLabels, snapshot, undo } from './main.js';
@@ -524,6 +525,8 @@ function openBeatMenu(index, x, y) {
   appendContextItem(group, 'Present from here', () => openPresenter(index), { shortcut: 'Shift+F5' });
   appendContextItem(group, 'Frame to selection', () => frameBeatToSelection(index), { disabled: !hasDrawableSelection(copySelectionSource()) });
   if (frameAt(editor.circuit, index)) appendContextItem(group, 'Show the whole drawing', () => unframeBeat(index));
+  const note = noteFigureAction(`beat ${index + 1}`);
+  if (note) appendContextItem(group, note.text, note.run);
   const picked = editor.selectedBeatIds.has(editor.circuit.beats[index]?.id) ? editor.selectedBeatIds.size : 1;
   if (picked > 1) appendContextItem(group, `Merge ${picked} beats`, () => mergePickedBeats());
   appendContextItem(group, picked > 1 ? `Delete ${picked} beats` : 'Delete beat', () => deleteBeat(index), { danger: true, shortcut: 'Del' });

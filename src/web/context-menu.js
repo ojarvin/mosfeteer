@@ -38,6 +38,7 @@ import { openPlotSettings } from './data-plot-ui.js';
 import { openPictureOptions } from './picture-options.js';
 import { updatablePlot, updatePlot } from './signal-flow-ui.js';
 import { figureUpdate } from './annotate-menu.js';
+import { noteFigureAction, writeNoteAbout } from './notes-window.js';
 import { takesFileTraces } from '../core/data-plot.js';
 import { openPlotExport } from './plot-export-ui.js';
 import { busWidth, netNamesConnect } from '../core/bus.js';
@@ -972,6 +973,7 @@ function appendContextActions(menu, target) {
     appendLinkContextItems(group, comp);
     appendDrawingOnlyItem(group, comp);
     appendFigureUpdateItem(group, comp);
+    appendNotesItem(group, comp, comp.type === 'solder' ? null : comp.refdes);
     appendBeatContextItems(group, target);
   } else if (target.kind === 'label') {
     if (target.value.kind === 'label') appendContextItem(group, 'Edit text…', later(() => inlineEditLabel(target.value)), { shortcut: 't' });
@@ -982,6 +984,7 @@ function appendContextActions(menu, target) {
     if (target.value.kind === 'box' && target.value.image) appendContextItem(group, 'Picture…', later(() => openPictureOptions(target.value)));
     if (updatablePlot(target.value)) appendContextItem(group, 'Update plot', later(() => void updatePlot(target.value)));
     else appendFigureUpdateItem(group, target.value);
+    appendNotesItem(group, target.value);
     if (target.value.plot) appendContextItem(group, 'Export data…', later(() => openPlotExport(target.value)));
     if (target.value.plot) appendPlotColorsItem(group, target.value);
     appendBoxShapeItem(group, target.value);
@@ -990,6 +993,7 @@ function appendContextActions(menu, target) {
   } else if (target.kind === 'net' || target.kind === 'wire') {
     const net = contextNet(target);
     appendContextItem(group, 'Rename net…', later(() => renameFromPanel(netsListEl, `#net-option-${CSS.escape(net.id)}`, (ref) => startNetRename(net, ref))));
+    if (net.name) appendContextItem(group, 'Add to notes', later(() => writeNoteAbout(net.name)));
     if (busWidth(net.name)) {
       const slash = !net.busSlashHidden;
       appendContextItem(group, 'Show bus slash', () => {
@@ -1244,6 +1248,15 @@ export function installContextMenu() {
       moveMenuFocus(ev.key);
     }
   });
+}
+
+/** Add to notes: the figure or the named picture that `member` (a label or
+ *  a part) is in; for a part of the circuit, a line about it (`name`). */
+function appendNotesItem(group, member, name = null) {
+  const figure = listFigures(editor.circuit).find((candidate) => candidate.labels.includes(member) || candidate.components.includes(member));
+  const action = figure || member.image?.name ? noteFigureAction(figure ? figure.id : member.image.name)
+    : name ? { text: 'Add to notes', run: () => writeNoteAbout(name) } : null;
+  if (action) appendContextItem(group, action.text, () => setTimeout(action.run, 0));
 }
 
 /** A figure's Update (annotate-menu.js figureUpdate), when a tool draws it again. */

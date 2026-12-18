@@ -35,7 +35,8 @@ import { element as el } from './dom.js';
 import { attachNoteCompletion, caretPoint } from './notes-completion.js';
 import { appendContextItem, appendContextSubmenu, appendTableItems, closeComponentContextMenu, openMenuAt } from './context-menu.js';
 import { showDesignInReference } from './reference-window.js';
-import { notesInsertChoices, notesOutline, reportTargets, resolveReportTarget } from '../core/report.js';
+import { reportTargets, resolveReportTarget } from '../core/report.js';
+import { addMissingNoteFigures, addNoteFigure, missingNoteFigures, noteFigureEntry, notesInsertChoices, notesOutline, notesShowFigure, placeNoteMention } from '../core/notes-outline.js';
 import { exportCircuit } from './export-ui.js';
 import { PASTED_IMAGE_TYPES, storedImage } from './copy-paste.js';
 
@@ -331,8 +332,7 @@ function openInsert() {
   const box = win.insert.getBoundingClientRect();
   const menu = openMenuAt(box.left, box.bottom + 4, 'Insert', { above: box.top - 4 });
   if (!menu) return;
-  const current = String(editor.currentCircuitName || '').toLowerCase();
-  const designs = workspaceDesigns().map((doc) => doc.name).filter((name) => name.toLowerCase() !== current);
+  const designs = otherDesigns();
   const choice = (parent, item) => {
     const button = appendContextItem(parent, item.name, () => insertEmbed(field, start, end, item));
     button.title = `${item.name}: ${item.detail}`;
@@ -344,6 +344,9 @@ function openInsert() {
     if (group.title === 'Drawing') {
       const own = el('div', { class: 'context-menu-group' });
       group.items.forEach((item) => choice(own, item));
+      // The figures that Outline places and the notes do not show.
+      const missing = missingNoteFigures(editor.circuit).length;
+      if (missing) appendContextItem(own, `${missing} missing figure${missing === 1 ? '' : 's'}`, addMissingFigures).title = 'Add the figures that the notes do not show';
       menu.append(own);
       continue;
     }
@@ -739,7 +742,7 @@ function showCount(count) {
   win.findCount.textContent = !win.findInput.value ? '' : count ? `${findAt + 1} of ${count}` : 'No matches';
 }
 
-/** Empty notes started as a report (core/report.js `notesOutline`): one
+/** Empty notes started as a report (core/notes-outline.js `notesOutline`): one
  *  undo step, the source open to write in. */
 function writeOutline() {
   if (notes()) return;
@@ -753,6 +756,98 @@ function writeOutline() {
   win.source.scrollTop = 0;
   win.copy.disabled = false;
   win.outline.hidden = true;
+}
+
+// ----- adding to the notes from the drawing ----------------------------------------------
+
+/** The names of the workspace's designs, without the one open. */
+function otherDesigns() {
+  const current = String(editor.currentCircuitName || '').toLowerCase();
+  return workspaceDesigns().map((doc) => doc.name).filter((name) => name.toLowerCase() !== current);
+}
+
+/** Change the notes to `text`, one undo step. The open source takes only
+ *  the lines that differ, so its Ctrl+Z undoes them. */
+function changeNotes(text) {
+  const next = normalizeNotes(text);
+  if (editing) {
+    finishEditStep();
+    const field = win.source;
+    const old = field.value;
+    let from = 0;
+    while (from < old.length && old[from] === next[from]) from += 1;
+    let tail = 0;
+    while (tail < Math.min(old.length, next.length) - from && old.at(-1 - tail) === next.at(-1 - tail)) tail += 1;
+    insertText(field, from, old.length - tail, next.slice(from, next.length - tail));
+    finishEditStep();
+    return;
+  }
+  beginSettingsEdit();
+  editor.circuit.notes = next;
+  markSettingsChanged();
+  endSettingsEdit();
+  renderNotesWindow();
+}
+
+/** Show the figure `name` in the open notes: in the source, its line with
+ *  the caption selected; else its place in the notes as shown. */
+function revealNoteFigure(name) {
+  if (!notesShown()) return;
+  const key = name.toLowerCase();
+  if (!editing) {
+    const shown = [...win.view.querySelectorAll('[data-figure], .note-section')].find((node) => (node.dataset.figure || node.dataset.design || '').toLowerCase() === key);
+    shown?.scrollIntoView({ block: 'center' });
+    return;
+  }
+  const field = win.source;
+  const at = field.value.toLowerCase().indexOf(`![[${key}`);
+  if (at < 0) return;
+  const line = field.value.slice(at).match(/^!\[\[[^[\]|\n]*(\|?)([^\]\n]*)/);
+  const from = at + line[0].length - line[2].length;
+  field.focus();
+  field.setSelectionRange(from, from + line[2].length);
+  field.scrollTop += caretPoint(field, from).y - field.clientHeight / 2;
+}
+
+/** The right-click item that puts the figure `name` (`F1`, `beat 2`,
+ *  `circuit`) in the notes, or shows the one there: `{ text, run }`. */
+export function noteFigureAction(name) {
+  const item = noteFigureEntry(editor.circuit, name);
+  if (!item) return null;
+  if (notesShowFigure(notes(), item.name)) {
+    return { text: 'Show in notes', run: () => { showNotes(); revealNoteFigure(item.name); } };
+  }
+  return {
+    text: 'Add to notes',
+    run: () => {
+      const placed = addNoteFigure(editor.circuit, item, { designs: otherDesigns() });
+      changeNotes(placed.text);
+      revealNoteFigure(item.name);
+      logLine(`Added ${item.name} to the notes, ${placed.after ? `after ${placed.after}` : `in ${placed.section}`}.`, 'status');
+    },
+  };
+}
+
+/** Add a line about the part or net `name` to the notes, and open the
+ *  source with the text cursor on it. */
+export function writeNoteAbout(name) {
+  const placed = placeNoteMention(notes(), name);
+  showNotes();
+  if (!editing) startEditing();
+  changeNotes(placed.text);
+  const field = win.source;
+  field.focus();
+  field.setSelectionRange(placed.caret, placed.caret);
+  field.scrollTop += caretPoint(field, placed.caret).y - field.clientHeight / 2;
+}
+
+/** Insert's missing figures: each in its place, as Add to notes puts one. */
+function addMissingFigures() {
+  const { text, added } = addMissingNoteFigures(editor.circuit, { designs: otherDesigns() });
+  if (!added.length) return;
+  changeNotes(text);
+  revealNoteFigure(added[0].name);
+  logLine(`Added to the notes: ${added.map((item) => item.name).join(', ')}.`, 'status');
 }
 
 /** The notes on the clipboard as plain Markdown. */

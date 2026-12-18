@@ -33,9 +33,11 @@ clipboard as plain Markdown (`notesMarkdown`): a mention as its name, in
 design's name; code is left as written.
 
 **Insert…** shows while you write. It lists the targets that `![[` can
-place, in groups (`notesInsertChoices`, report.js):
+place, in groups (`notesInsertChoices`, `src/core/notes-outline.js`):
 
-- The circuit and the drawing are items in the menu.
+- The circuit and the drawing are items in the menu. Below them, while
+  the notes miss a figure that Outline places, `N missing figures` adds
+  them (below).
 - Beats, Plots, Tables, Diagrams, Pictures, and Designs are submenus. A
   group with no items is left out.
 - Tables include the annotated equations. The report sets them as a table.
@@ -47,6 +49,32 @@ place, in groups (`notesInsertChoices`, report.js):
 A choice goes in at the caret on a separate line. The line is the same
 line that Outline writes, for example `![[T1|Table.]]`. The placeholder
 caption is selected. A design is a section and has no caption.
+
+The caption says what the figure shows (`figureCaption`,
+`src/core/figure-captions.js`): a plot's curves, the quantities a table of
+equations gives, a truth table's outputs, whether a parts table has sizes
+or values. A name with a bracket, or more than four names, leaves the
+general words (`Frequency response.`).
+
+**Add to notes** is in the right-click menu of an annotated figure, a
+named picture, a beat's chip, a part, and a named net. A figure goes where
+`placeNoteFigure` says, and nothing else in the notes changes:
+
+1. After the last figure of the same kind that the notes embed.
+2. Else in the section with Outline's heading for that kind (`SECTIONS`:
+   Circuit, Operation, Analysis, Sizing, Tables, Blocks; case ignored),
+   before the first heading inside it.
+3. Else at the end, under a new heading of that name.
+
+The log says where it went; it is one undo step. The notes window does not
+open for it. One that is open shows the figure, in the source with its
+caption selected. A figure that the notes show already has **Show in
+notes** instead. A part or a net gets a line `- @M1: ` (`placeNoteMention`:
+after the last such line, else in the Circuit section), and the source
+opens there. The missing figures (`missingNoteFigures`) are those that
+Outline places and the notes do not embed; `![[drawing]]` counts as the
+circuit. Nothing tells the user about them outside the Insert menu.
+Scripted: `notes add FIGURE [--caption TEXT]`, `notes outline --missing`.
 
 With the caret in a table (`notesTableAt`: a `|` heading line and its
 rule, never in fenced code), Table… opens what to do with it instead of
@@ -240,7 +268,8 @@ warnings, and writes the HTML.
   embedding each design its parts link to, once, each figure with a
   caption and each section with a line to replace (`notesOutline`). Only
   what the drawing has is placed: an analysis is in it once annotated.
-  One undo step; written notes are never replaced.
+  One undo step; written notes are never replaced (`notes outline
+  --missing` and Insert's missing figures only add to them).
 - **Example.** Learn → Tutorial → **Report example** opens a first-order
   delta-sigma modulator as a new, unsaved design
   (`src/web/examples/report-example.js`); its integrator links to a

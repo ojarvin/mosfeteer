@@ -253,6 +253,7 @@ export const GUIDES = Object.freeze([
       'Press `Shift+N`, or click **Notes** in the toolbar.',
       'To write, click **Edit** or double-click the text that you want to change. Press `Esc` to see the formatted notes.',
       'Type ``@`` to see a list of the parts and nets. Type ``[[`` to see a list of the designs and figures. Press `Enter` to add the selected item.',
+      'To write about a part or a net, right-click it and choose **Add to notes**. This adds a line with its name.',
       'To keep a picture with the design, paste the picture into the notes. An example is a screenshot.',
       'To add an empty table, click **Table…** when you write. Then select the number of columns and rows.',
       'To change a table, put the text cursor in the table and click **Table…**. Click **Format** to align the columns. You can also insert, move, or delete a column or a row.',
@@ -322,10 +323,22 @@ export const GUIDES = Object.freeze([
       'When the list of figures is open, you can also click a figure on the drawing to add it.',
       'To add a figure, a table, or a design from a list, click **Insert…** when you write. Then select it.',
       'Insert puts the figure on a separate line and selects its caption. Type to replace the caption.',
+      'You can also right-click a plot, a table, a named picture, or a beat, and choose **Add to notes**.',
+      'To add all the figures that the notes do not show, click **Insert…**. Then click the line with the missing figures.',
       'To include the notes of a design as a section, put its name on a separate line, for example ``![[amp]]``.',
       'To make the PDF and the HTML, click **Report…** in the notes window. You can also choose **Report** in the export dialog.',
     ],
     sections: [
+      {
+        title: 'Where Add to notes puts a figure',
+        items: [
+          'The figure goes after the last figure of the same kind in the notes.',
+          'If there is none, the figure goes in the section that **Outline** makes for that kind: Circuit, Operation, Analysis, Sizing, Tables, or Blocks.',
+          'If the notes do not have that section, the editor adds its heading at the end.',
+          'The editor does not change your text. One undo removes the figure.',
+          'If the notes show the figure already, the menu has **Show in notes**.',
+        ],
+      },
       {
         title: 'Figures and references',
         rows: [

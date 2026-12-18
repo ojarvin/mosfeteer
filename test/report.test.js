@@ -6,7 +6,9 @@ import { listFigures, newFigureId } from '../src/core/figures.js';
 import { dataPlotFromText, placeDataPlot } from '../src/core/data-plot.js';
 import { addBeat } from '../src/core/beats.js';
 import { normalizePageGuide, parsePageGuide, pageGuideWidth } from '../src/core/page-guide.js';
-import { buildReport, notesInsertChoices, notesOutline, reportFigureSize, reportPage, reportPageTargets, reportTargets, reportWithPages, resolveReportTarget } from '../src/core/report.js';
+import { addMissingNoteFigures, addNoteFigure, missingNoteFigures, noteFigureEntry, notesInsertChoices, notesOutline, placeNoteMention } from '../src/core/notes-outline.js';
+import { figureCaption } from '../src/core/figure-captions.js';
+import { buildReport, reportFigureSize, reportPage, reportPageTargets, reportTargets, reportWithPages, resolveReportTarget } from '../src/core/report.js';
 import { pdfDestinationPages, withoutStrokeAdjustment } from '../src/server/pdf-pages.js';
 import { DESIGN_LINK, noteAuthor, noteCompletion, noteDesignLinks, noteFigures, notesTableCaptions } from '../src/core/notes.js';
 import { renderNotes } from '../src/core/notes-markdown.js';
@@ -297,7 +299,7 @@ test('an outline places the circuit, the beats and timing, and every annotated f
   assert.equal(outline, [
     '# divider', 'Author: Your name', '[TOC]', '## Circuit', 'Text about the circuit.', '![[circuit|The circuit.]]',
     '## Operation', 'Text about the operation.', '![[beat 1|Beat 1: $\\varphi_1$.]]', '![[beat 2|Beat 2.]]',
-    '## Analysis', 'Text about the analysis.', '![[F1|Equations (small-signal analysis).]]', '![[T2|Truth table.]]',
+    '## Analysis', 'Text about the analysis.', '![[F1|$A_v$ from the small-signal analysis.]]', '![[T2|Truth table.]]',
     '## Sizing', 'Text about the sizing.', '![[T1|Parts.]]',
     '## Tables', 'Text about the tables.', '![[T3|Table.]]',
   ].join('\n\n') + '\n');
@@ -633,9 +635,9 @@ test('the notes\' Insert list shows groups of figures with placeholder captions,
   assert.deepEqual(Object.keys(shown), ['Drawing', 'Beats', 'Plots', 'Tables', 'Designs']);
   assert.deepEqual(shown.Drawing, ['![[circuit|The circuit.]]', '![[drawing|The drawing.]]']);
   assert.deepEqual(shown.Beats, ['![[beat 1|Beat 1: reset.]]']);
-  assert.deepEqual(shown.Plots, [`![[${id('plot')}|Data from runs.csv.]]`]);
+  assert.deepEqual(shown.Plots, [`![[${id('plot')}|Data: out against t (runs.csv).]]`]);
   // The equations are in Tables. The report sets them as a table.
-  assert.deepEqual(shown.Tables, [`![[${id('equations')}|Equations (small-signal analysis).]]`, `![[${id('table')}|Table.]]`]);
+  assert.deepEqual(shown.Tables, [`![[${id('equations')}|$A_v$ from the small-signal analysis.]]`, `![[${id('table')}|Table.]]`]);
   // The sub-design comes first. Its detail names the parts that link to it. A section has no caption.
   const designs = groups.find((group) => group.title === 'Designs').items;
   assert.deepEqual(designs.map(({ insert, detail, caption }) => [insert, detail, caption]), [['![[ota]]', 'sub-design of U1, U2', ''], ['![[bias]]', 'design, as a section', '']]);
@@ -666,4 +668,86 @@ test('a fraction too wide whose denominator is a sum is written to the power -1,
   assert.ok(scales.every((scale) => scale === 1));
   // A short one stays a fraction.
   assert.deepEqual(breakTex(String.raw`p_{0} = -\frac{1}{a + b}`, { width: 30, measure: estimateTexWidth }).lines, [String.raw`p_{0} = -\frac{1}{a + b}`]);
+});
+
+test('a figure\'s caption names what it shows: curves, equations, outputs, sizes; a name it cannot hold leaves the general words', () => {
+  const circuit = divider();
+  const caption = (figure) => figureCaption(circuit, { source: 'signal-flow', components: [], ...figure });
+  const plot = (data) => caption({ kind: 'plot', labels: [{ plot: data }] });
+  const trace = (label, more = {}) => ({ label, points: [], ...more });
+  assert.equal(plot({ kind: 'response', traces: [trace('\\frac{V}{U}'), trace('NTF'), trace('old', { background: true }), trace('off', { hidden: true })] }), 'Magnitude of $V/U$ and $NTF$.');
+  assert.equal(plot({ kind: 'response', traces: [trace('A_{v}'), trace('A_{v}', { phaseOf: 0 })] }), 'Magnitude and phase of $A_{v}$.');
+  assert.equal(plot({ kind: 'response', units: 'dBFS', traces: [trace('V', { name: 'ideal' })] }), 'Spectrum of ideal.');
+  assert.equal(plot({ kind: 'response', traces: ['a', 'b', 'c', 'd', 'e'].map((name) => trace(name)) }), 'Frequency response.', 'too many to name');
+  assert.equal(plot({ kind: 'step', traces: [trace('D[1]')] }), 'Step response.', 'a bracket ends an embed');
+  assert.equal(plot({ kind: 'swing', traces: [trace('x_{1}'), trace('x_{2}'), trace('x_{3}')] }), 'Peak swing of $x_{1}$, $x_{2}$, and $x_{3}$ against the input amplitude.');
+  assert.equal(plot({ kind: 'locus', label: '\\frac{V}{U}', parameter: 'a' }), 'Root locus of $V/U$ as $a$ changes.');
+  assert.equal(plot({ quantity: 'A_{v}' }), 'Bode plot of $A_{v}$.');
+  const math = (source, kind, text) => caption({ kind, source, labels: [{ text }] });
+  assert.equal(math('small-signal', 'equations', '\\text{Gain} & A_{v} = -g_m R\n\\text{Poles} & p_{1} = 1\n & p_{2} = 2\n\\text{Where} & R = 1\n\\hline\n\\text{Assumptions} & x = y'), '$A_{v}$ and $p_{1}$ from the small-signal analysis.');
+  assert.equal(math('logic', 'table', 'A & B &  & Y\n\\hline\n0 & 0 &  & 1'), 'Truth table of $Y$.');
+  run(circuit, 'add nmos M1 --at 800 0', 'size M1 2u/400n', 'partstable');
+  const sizes = () => figureCaption(circuit, listFigures(circuit).find((figure) => figure.source === 'sizing'));
+  assert.equal(sizes(), 'Transistor sizes.');
+  run(circuit, 'value R1 10k');
+  assert.equal(sizes(), 'Transistor sizes and component values.');
+});
+
+test('a figure goes in written notes after the last one of its kind, else in its section, else under a new heading; the rest stays as written', () => {
+  const circuit = divider();
+  addBeat(circuit);
+  addBeat(circuit);
+  const item = (name) => noteFigureEntry(circuit, name);
+  const place = (notes, name) => addNoteFigure(circuit, item(name), { notes });
+  // After the last figure of its kind, wherever the user put that one.
+  const own = '# Amp\n\n## My beats\n\n![[beat 1|Reset.]]\nMore text.\n\n## Operation\n\nWords.';
+  const after = place(own, 'beat 2');
+  assert.equal(after.text, '# Amp\n\n## My beats\n\n![[beat 1|Reset.]]\n\n![[beat 2|Beat 2.]]\n\nMore text.\n\n## Operation\n\nWords.');
+  assert.deepEqual([after.after, after.section, after.text.split('\n')[after.line]], ['beat 1', null, '![[beat 2|Beat 2.]]']);
+  // In its section, before a heading inside it. The heading's case is no matter; one in code is none.
+  const section = place('```\n## Analysis\n```\n\n## analysis\n\nText.\n\n### Poles\n\nMore.', 'F1');
+  assert.equal(section.text, '```\n## Analysis\n```\n\n## analysis\n\nText.\n\n![[F1|$A_v$ from the small-signal analysis.]]\n\n### Poles\n\nMore.');
+  // No section: a new heading at the end.
+  assert.equal(place('Text.\n', 'F1').text, 'Text.\n\n## Analysis\n\n![[F1|$A_v$ from the small-signal analysis.]]\n');
+  assert.equal(place('', 'circuit').text, '## Circuit\n\n![[circuit|The circuit.]]\n');
+  assert.equal(item('F9'), null);
+});
+
+test('the missing figures are those an outline places and the notes do not show; adding them leaves nothing missing', () => {
+  const circuit = divider();
+  addBeat(circuit);
+  const names = (notes) => missingNoteFigures(circuit, notes).map((entry) => entry.name);
+  assert.deepEqual(names(notesOutline(circuit)), []);
+  // The whole drawing shows the circuit too; a quoted figure counts; one in a line of text does not.
+  assert.deepEqual(names('![[drawing]]\n\n> ![[beat 1]]\n\nSee ![[F1]] here.'), ['F1']);
+  const written = '# Amp\n\nMy text.\n\n![[circuit|Mine.]]\n';
+  const { text, added } = addMissingNoteFigures(circuit, { notes: written });
+  assert.deepEqual(added.map((entry) => entry.name), ['beat 1', 'F1']);
+  assert.ok(text.startsWith(written.trimEnd()), 'the text is as written');
+  assert.deepEqual(names(text), []);
+});
+
+test('notes add and notes outline --missing put figures in the notes, and say what they cannot do', () => {
+  const circuit = divider();
+  addBeat(circuit);
+  run(circuit, 'notes set # Amp');
+  const [out] = run(circuit, 'notes add beat 1 --caption "Reset phase."');
+  assert.match(out.text, /added beat 1 to the notes, in Operation/);
+  assert.equal(circuit.notes, '# Amp\n\n## Operation\n\n![[beat 1|Reset phase.]]\n');
+  assert.throws(() => run(circuit, 'notes add beat 1'), /show beat 1 already/);
+  assert.throws(() => run(circuit, 'notes add F7'), /no figure "F7": the figures are circuit/);
+  assert.throws(() => run(circuit, 'notes add'), /usage: notes add/);
+  const [missing] = run(circuit, 'notes outline --missing');
+  assert.deepEqual(missing.json.added, ['circuit', 'F1']);
+  const [none] = run(circuit, 'notes outline --missing');
+  assert.equal(none.mutated, false);
+});
+
+test('a line about a part goes after the last such line, else in the Circuit section', () => {
+  const placed = placeNoteMention('# Amp\n\n## Circuit\n\nText.\n\n## Analysis\n\nMore.', 'M1');
+  assert.equal(placed.text, '# Amp\n\n## Circuit\n\nText.\n\n- @M1: \n\n## Analysis\n\nMore.');
+  assert.equal(placed.text.slice(0, placed.caret).split('\n').at(-1), '- @M1: ');
+  const next = placeNoteMention(placed.text, 'V_{out}');
+  assert.match(next.text, /- @M1: \n- @V_\{out\}: \n\n## Analysis/);
+  assert.equal(placeNoteMention('', 'M1').text, '- @M1: \n');
 });

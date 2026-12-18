@@ -536,6 +536,51 @@ describe('design notes', { skip: browserSkip() }, () => {
     await h.until(`${h.module('editor-state.js')}.then((m) => !m.editor.circuit.labels.get(${JSON.stringify(id)})?.image.name)`);
   });
 
+  test('Add to notes in a right-click menu puts a figure in its section; a part gets a line to write; Insert adds the missing figures', async () => {
+    await h.open('amp');
+    await h.evaluate(`window.__run('notes clear')`);
+    if (await h.evaluate(`document.querySelector('.notes-window').hidden`)) await h.key('N', { shiftKey: true });
+    await h.click('.notes-edit');
+    await h.evaluate(`window.__run('partstable')`);
+    await h.evaluate(`window.__run('beats add')`).catch(() => {});
+    const menuItem = async (target, text) => {
+      await h.evaluate(`Promise.all([${h.module('context-menu.js')}, ${h.module('editor-state.js')}]).then(([menu, { editor }]) => {
+        const target = ${target};
+        menu.selectContextTarget(target);
+        menu.openComponentContextMenu(target, 300, 200);
+        [...document.querySelectorAll('.component-context-menu button')].find((b) => b.textContent.startsWith(${JSON.stringify(text)})).click();
+      })`);
+    };
+    const table = `{ kind: 'label', value: [...editor.circuit.labels.values()].find((l) => l.table) }`;
+    await typeNotes('# Amp\n\n## Sizing\n\nMy text.\n\n## Last\n\nEnd.');
+    await finish();
+    await menuItem(table, 'Add to notes');
+    await h.until(`!!document.querySelector('.notes-view .note-figure')`);
+    assert.match(await editor('editor.circuit.notes'), /## Sizing\n\nMy text\.\n\n!\[\[T\d+\|[^\]]+\]\]\n\n## Last\n\nEnd\.$/);
+    // There already: the item shows it, and adds no second one.
+    const once = await editor('editor.circuit.notes');
+    await menuItem(table, 'Show in notes');
+    await h.settle();
+    assert.equal(await editor('editor.circuit.notes'), once);
+    // One undo step.
+    await h.key('u');
+    await h.until(`${h.module('editor-state.js')}.then((m) => !m.editor.circuit.notes.includes('![['))`);
+    // A part: a line about it, the text cursor at its end.
+    await menuItem(`{ kind: 'component', value: editor.circuit.components.get('M1') }`, 'Add to notes');
+    await h.until(`!document.querySelector('.notes-source').hidden && document.querySelector('.notes-source').value.includes('- @M1: ')`);
+    const line = await h.evaluate(`(() => { const f = document.querySelector('.notes-source'); return [f.value.slice(0, f.selectionStart).split('\\n').at(-1), document.activeElement === f]; })()`);
+    assert.deepEqual(line, ['- @M1: ', true]);
+    // Insert… adds what the notes do not show.
+    await h.evaluate(`document.querySelector('.notes-insert').click()`);
+    await h.evaluate(`[...document.querySelectorAll('.component-context-menu button')].find((b) => /missing figure/.test(b.textContent)).click()`);
+    await h.until(`${h.module('editor-state.js')}.then((m) => /!\\[\\[circuit\\|/.test(m.editor.circuit.notes) && /!\\[\\[T\\d/.test(m.editor.circuit.notes))`);
+    assert.match(await editor('editor.circuit.notes'), /My text\./);
+    await h.evaluate(`document.querySelector('.notes-insert').click()`);
+    assert.equal(await h.evaluate(`[...document.querySelectorAll('.component-context-menu button')].some((b) => /missing figure/.test(b.textContent))`), false, 'none missing now');
+    await h.evaluate(`${h.module('context-menu.js')}.then((m) => m.closeComponentContextMenu())`);
+    await finish();
+  });
+
   test('another design shows its own notes, and n closes the window', async () => {
     await h.open('child');
     await h.until(`!document.querySelector('.notes-view h3') && document.querySelector('.notes-source')?.hidden === false || !!document.querySelector('.notes-empty:not([hidden])')`);
@@ -582,7 +627,7 @@ describe('design notes', { skip: browserSkip() }, () => {
     await h.click('.notes-insert');
     await h.until(`document.querySelector('.context-menu-heading')?.textContent === 'Insert'`);
     const menu = () => h.evaluate(`[...document.querySelectorAll('#component-context-menu > button, #component-context-menu > .context-menu-group > button')].map((b) => b.firstChild.textContent)`);
-    assert.deepEqual(await menu(), ['circuit', 'drawing', 'Tables', 'Designs']);
+    assert.deepEqual(await menu(), ['circuit', 'drawing', '2 missing figures', 'Tables', 'Designs']);
     const submenu = (title) => h.evaluate(`(() => { const trigger = [...document.querySelectorAll('#component-context-menu > button')].find((b) => b.firstChild.textContent === ${JSON.stringify(title)}); trigger.click(); return [...trigger.nextElementSibling.querySelectorAll('button')].map((b) => [b.firstChild.textContent, b.querySelector('small').textContent]); })()`);
     // The earlier tests save more designs to the workspace.
     assert.deepEqual((await submenu('Designs')).find(([name]) => name === 'child'), ['child', 'design, as a section']);

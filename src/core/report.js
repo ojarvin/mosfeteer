@@ -93,7 +93,7 @@ export function figureDescription(figure) {
 }
 
 /** The pictures on the drawing that have a name, which places them. */
-function namedPictures(circuit) {
+export function namedPictures(circuit) {
   return [...circuit.labels.values()].filter((label) => label.kind === 'box' && label.image?.name);
 }
 
@@ -633,115 +633,4 @@ tr.rule-above > * { border-top: 0.5pt solid ${DEFAULT_INK}; }
 .figure-number { font-weight: bold; }
 figure.missing p { margin: 0 auto; padding: 18pt; border: 1pt dashed #b42318; color: #b42318; text-align: center; }
 `;
-}
-
-// ----- outline -------------------------------------------------------------------
-
-/** A plot's caption, by what it plots. */
-const PLOT_CAPTIONS = {
-  response: 'Frequency response.', locus: 'Root locus.', step: 'Step response.',
-  swing: 'Signal swing.', wave: 'Waveforms.', noise: 'Noise spectrum.',
-};
-const SOURCE_NAMES = { 'small-signal': 'small-signal', 'signal-flow': 'signal-flow', 'switched-cap': 'switched-capacitor' };
-
-/** An annotated figure's caption in an outline. */
-function figureCaption(figure) {
-  const of = SOURCE_NAMES[figure.source] ? ` (${SOURCE_NAMES[figure.source]} analysis)` : '';
-  if (figure.kind === 'plot') {
-    const plot = figure.labels.find((label) => label.plot)?.plot;
-    if (plot?.kind === 'response' && plot.quantity === 'phase') return 'Phase response.';
-    if (plot?.kind === 'data') return plot.file ? `Data from ${plot.file}.` : 'Data.';
-    return PLOT_CAPTIONS[plot?.kind] || 'Plot.';
-  }
-  return {
-    equations: `Equations${of}.`, coefficients: 'Coefficients.', noise: 'kT/C noise.', model: 'Small-signal model.',
-    timing: 'Clock phases.', table: { sizing: 'Parts.', logic: 'Truth table.', synthesis: 'Truth table.', user: 'Table.' }[figure.source] || 'Table.',
-  }[figure.kind] || 'Figure.';
-}
-
-// The Insert group of each kind of annotated figure. Other kinds go in Diagrams.
-const INSERT_GROUPS = { plot: 'Plots', equations: 'Tables', coefficients: 'Tables', noise: 'Tables', table: 'Tables' };
-
-/**
- * The choices of the notes window's Insert… menu, in groups:
- * `[{ title, items }]`. Each item is `{ name, detail, insert, caption }`.
- * `insert` is the embed line. `caption` is the placeholder caption. A
- * design is a section, so its caption is ''.
- *
- * The groups are Drawing (the circuit and the drawing), Beats, Plots,
- * Tables, Diagrams (the other annotated figures), Pictures (the named
- * pictures on the drawing), and Designs. `designs` are the other designs
- * of the workspace. The designs that parts link to come first. A group
- * with no items is left out.
- */
-export function notesInsertChoices(circuit, { designs = [] } = {}) {
-  const item = (name, detail, caption) => ({ name, detail, caption, insert: caption ? `![[${name}|${caption}]]` : `![[${name}]]` });
-  const groups = new Map(['Drawing', 'Beats', 'Plots', 'Tables', 'Diagrams', 'Pictures', 'Designs'].map((title) => [title, []]));
-  groups.get('Drawing').push(item('circuit', 'the drawing without its figures', 'The circuit.'), item('drawing', 'the whole drawing', 'The drawing.'));
-  (circuit.beats || []).forEach((beat, index) => groups.get('Beats').push(item(`beat ${index + 1}`, `the circuit at ${beatTitle(circuit, index)}`, `Beat ${index + 1}${beat.name ? `: ${beat.name}` : ''}.`)));
-  const figures = listFigures(circuit).sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
-  for (const figure of figures) groups.get(INSERT_GROUPS[figure.kind] || 'Diagrams').push(item(figure.id, figureDescription(figure), figureCaption(figure)));
-  for (const label of namedPictures(circuit)) groups.get('Pictures').push(item(label.image.name, 'a picture on the drawing', 'Picture.'));
-  // Designs that parts link to come first. The other designs follow.
-  const users = new Map();
-  for (const part of circuit.components.values()) {
-    if (!part.link || part.figure) continue;
-    const key = part.link.toLowerCase();
-    users.set(key, [...(users.get(key) || []), part.refdes]);
-  }
-  const named = (refdes) => refdes.sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).join(', ');
-  const ordered = [...designs].sort((a, b) => Number(!users.has(a.toLowerCase())) - Number(!users.has(b.toLowerCase())) || a.localeCompare(b, undefined, { numeric: true }));
-  for (const name of ordered) {
-    const parts = users.get(name.toLowerCase());
-    groups.get('Designs').push(item(name, parts ? `sub-design of ${named(parts)}` : 'design, as a section', ''));
-  }
-  return [...groups].filter(([, items]) => items.length).map(([title, items]) => ({ title, items }));
-}
-
-// Where each annotated figure goes in an outline, in this order within its
-// section: by kind, and for a table by who made it (a parts table is
-// sizing, a truth table analysis, one's own a table of its own section).
-const OUTLINE_SECTIONS = [
-  { title: 'Operation', kinds: ['timing'] },
-  { title: 'Analysis', kinds: ['equations', 'model', 'plot', 'coefficients', 'noise', 'table:logic', 'table:synthesis'] },
-  { title: 'Sizing', kinds: ['table:sizing'] },
-  { title: 'Tables', kinds: ['table:user'] },
-];
-
-/** Whether `figure` is of an outline section's `kind` (`table:sizing`: a
- *  kind made by that tool). */
-const outlineKind = (figure, kind) => {
-  const [own, source] = kind.split(':');
-  return figure.kind === own && (!source || figure.source === source);
-};
-
-/**
- * Notes to start a report from: a heading, its contents, then a section
- * for the circuit (Circuit), the beats and timing (Operation), the
- * annotated equations, models, plots, noise and truth tables (Analysis),
- * the parts tables (Sizing), one's own tables (Tables), and the designs its
- * parts link to, each embedded after as a section (Blocks) -- only what the
- * drawing has, each with a caption and a line to replace with text.
- * Nothing is computed: an analysis appears after it is annotated.
- */
-export function notesOutline(circuit, { name = 'Design' } = {}) {
-  const figures = listFigures(circuit);
-  const blocks = [`# ${name}`, 'Author: Your name', '[TOC]', '## Circuit', 'Text about the circuit.', '![[circuit|The circuit.]]'];
-  for (const section of OUTLINE_SECTIONS) {
-    const embeds = [];
-    for (const kind of section.kinds) {
-      for (const figure of figures.filter((f) => outlineKind(f, kind))) embeds.push(`![[${figure.id}|${figureCaption(figure)}]]`);
-    }
-    if (section.title === 'Operation') {
-      (circuit.beats || []).forEach((beat, index) => embeds.push(`![[beat ${index + 1}|Beat ${index + 1}${beat.name ? `: ${beat.name}` : ''}.]]`));
-    }
-    if (!embeds.length) continue;
-    const lead = `Text about the ${section.title.toLowerCase()}.`;
-    blocks.push(`## ${section.title}`, lead, ...embeds);
-  }
-  // The designs its parts link to, each after: their notes as sections.
-  const linked = [...new Set([...circuit.components.values()].filter((part) => part.link && !part.figure)
-    .sort((a, b) => a.refdes.localeCompare(b.refdes, undefined, { numeric: true })).map((part) => part.link))];
-  if (linked.length) blocks.push('## Blocks', 'Text about the blocks.', ...linked.map((name) => `![[${name}]]`));
-  return `${blocks.join('\n\n')}\n`;
 }
