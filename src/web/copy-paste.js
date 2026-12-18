@@ -9,6 +9,10 @@ import { noteTip } from './onboarding.js';
 import { INTERFACE_PIN_TYPES, MAX_IMAGE_DATA, Circuit, canonicalNetName, isShapeKind, normalizeComponentRefdes, transformWorldPoints } from '../core/model.js';
 import { GRID, snap } from '../core/grid.js';
 import { newFigureId } from '../core/figures.js';
+import { addTable } from '../core/math-figure.js';
+import { pastedTable } from '../core/notes.js';
+import { formatNotesTable } from '../core/tabular.js';
+import { keepTableCorner } from './table-editing.js';
 import { resolveCopySelection } from '../core/selection.js';
 import { encodeObjectClipboard, decodeObjectClipboard } from '../core/object-clipboard.js';
 import { copyableLabelPayload } from './selection.js';
@@ -580,6 +584,20 @@ async function pasteImage(file) {
   render();
 }
 
+/** Put pasted table text (`pastedTable`) on the drawing as a table of one's
+ *  own, its top-left corner at the cursor, selected. */
+function pasteTable(table) {
+  const at = { x: snap(editor.cursor.x), y: snap(editor.cursor.y) };
+  let label = null;
+  commit(() => { label = addTable(editor.circuit, { text: formatNotesTable(table), at }); });
+  if (!label) return;
+  keepTableCorner(label, at);
+  setSelection([]);
+  setLabelSelection([label.id]);
+  logLine(`Pasted table ${label.figure.id}. To show it in the notes, write ![[${label.figure.id}]].`);
+  render();
+}
+
 // The copy buffer also goes on the system clipboard as tagged JSON text, so
 // objects copied in one editor paste into another (another tab, window, or
 // workspace). Ctrl/Cmd+V reads it from the browser's paste event, which needs
@@ -811,10 +829,18 @@ export function installCopyPaste() {
   });
 
   document.addEventListener('paste', (ev) => {
-    // A picture on the clipboard is pasted onto the drawing, unless a text
-    // field is being typed into.
+    // A table or a picture on the clipboard is pasted onto the drawing, unless
+    // a text field is being typed into. A spreadsheet copies its cells as text
+    // and also as a picture: the table comes first.
     const target = ev.target;
     const typing = target?.tagName === 'TEXTAREA' || target?.tagName === 'INPUT' || target?.isContentEditable;
+    const table = typing || objectPaste?.kind === 'style' ? null : pastedTable(ev.clipboardData?.getData('text/plain') || '');
+    if (table) {
+      objectPaste = null;
+      ev.preventDefault();
+      pasteTable(table);
+      return;
+    }
     const picture = typing ? null : [...(ev.clipboardData?.files || [])].find((file) => PASTED_IMAGE_TYPES.includes(file.type));
     if (picture) {
       objectPaste = null;

@@ -77,6 +77,8 @@ function restStatus(text) {
   clearTimeout(flashTimer);
   flashTimer = 0;
   statusEl.textContent = text;
+  // The text takes room in the bar.
+  scheduleToolbarFit();
 }
 /** A passing message; `stay` keeps one (work under way) until the next. */
 function flashStatus(text, { stay = false } = {}) {
@@ -88,6 +90,7 @@ function endFlash() {
   clearTimeout(flashTimer);
   flashTimer = 0;
   statusEl.textContent = restingStatus;
+  scheduleToolbarFit();
 }
 const backEl = document.getElementById('atlas-close');
 const hintEl = document.getElementById('atlas-hint');

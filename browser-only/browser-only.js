@@ -44857,7 +44857,7 @@ __exports.notesShowFigure = notesShowFigure;
 
 __modules["src/core/notes-place.js"] = function (__require, __exports) {
 __exports.noteSourceOffset = noteSourceOffset;
-let tableCellSpan; __bind(() => { ({ tableCellSpan } = __require("src/core/tabular.js")); });
+let cellTextStart, tableCellSpan; __bind(() => { ({ cellTextStart, tableCellSpan } = __require("src/core/tabular.js")); });
 /**
  * From a place in the notes as shown to the same place in their source: a
  * double-click in the notes window opens the source with the text cursor
@@ -44900,7 +44900,7 @@ function noteSourceOffset(notes, { from, to, before = '', after = '', cell = nul
   // The word the place is in or after, else the first one.
   const index = Math.max(0, shown.findLastIndex((entry) => entry.at <= before.length));
   const target = shown[index];
-  if (!target) return base + (source.match(/^\s*/)[0].length || 0);
+  if (!target) return base + (cell ? cellTextStart(source) : source.match(/^\s*/)[0].length);
   const score = (place, k) => {
     const same = (step) => (places[k + step]?.word === shown[index + step]?.word ? 1 : 0);
     const far = Math.abs(place.at / Math.max(1, source.length) - target.at / Math.max(1, before.length + after.length));
@@ -45176,7 +45176,8 @@ __exports.notePictureIds = notePictureIds;
 __exports.normalizeNotes = normalizeNotes;
 __exports.notesTable = notesTable;
 __exports.pastedTableRows = pastedTableRows;
-__exports.markdownTable = markdownTable;
+__exports.pastedTable = pastedTable;
+__exports.pasteTableCells = pasteTableCells;
 __exports.noteAuthor = noteAuthor;
 __exports.authorNames = authorNames;
 __exports.sameAuthors = sameAuthors;
@@ -45197,7 +45198,7 @@ __exports.noteCitations = noteCitations;
 __exports.citationOf = citationOf;
 let splitLine; __bind(() => { ({ splitLine } = __require("src/core/csv-data.js")); });
 let codeRanges, matchesOutsideCode, noteCodeLines, replaceOutsideCode, withoutQuote; __bind(() => { ({ codeRanges, matchesOutsideCode, noteCodeLines, replaceOutsideCode, withoutQuote } = __require("src/core/notes-code.js")); });
-let formatNotesTable, isTableLine, isTableStart; __bind(() => { ({ formatNotesTable, isTableLine, isTableStart } = __require("src/core/tabular.js")); });
+let formatNotesTable, isTableLine, isTableStart, notesTableAt, parseTabular, tableCellCaret; __bind(() => { ({ formatNotesTable, isTableLine, isTableStart, notesTableAt, parseTabular, tableCellCaret } = __require("src/core/tabular.js")); });
 /**
  * A design's notes (`Circuit#notes`): Markdown text with `$math$`, saved
  * with the design and never drawn. Two kinds of reference tie the text to
@@ -45298,10 +45299,35 @@ function pastedTableRows(text) {
   return null;
 }
 
-/** Table rows as a Markdown table, its columns lined up in the source and
- *  a `|` in a cell escaped. */
-function markdownTable(rows) {
-  return formatNotesTable({ rows: rows.map((row) => row.map((cell) => cell.replace(/\|/g, '\\|'))) });
+/** Cells as a Markdown table has them, a `|` escaped. */
+const markdownCells = (rows) => rows.map((row) => row.map((cell) => cell.replace(/\|/g, '\\|')));
+
+/** Table rows as a Markdown table, its columns lined up in the source. */
+const markdownTable = (rows) => formatNotesTable({ rows: markdownCells(rows) });
+
+/** Pasted text as a table for the drawing, `{ rows, align }` as
+ *  `formatNotesTable` takes it: a Markdown table, or what `pastedTableRows`
+ *  reads; null for other text. */
+function pastedTable(text) {
+  const table = parseTabular(text);
+  if (table) return table;
+  const rows = pastedTableRows(text);
+  return rows && { rows: markdownCells(rows) };
+}
+
+/** Cells (`pastedTable`) pasted over start..end of the source, in a table:
+ *  its rows, after the row of the text cursor. With the whole table selected,
+ *  or a table of empty cells, they are the table. The result is as
+ *  `editNotesTable` has it; null outside a table, and for other text. */
+function pasteTableCells(text, start, end, pasted) {
+  const at = notesTableAt(text, start);
+  const cells = at && end <= at.to ? pastedTable(pasted) : null;
+  if (!cells) return null;
+  const { from, to, row, indent } = at;
+  const whole = (start <= from && end === to) || at.rows.every((line) => !line || line.every((cell) => !cell));
+  const rows = whole ? cells.rows : [...at.rows.slice(0, row + 1), ...cells.rows, ...at.rows.slice(row + 1)];
+  const block = formatNotesTable({ rows, align: whole ? cells.align : at.align, indent });
+  return { from, to, block, caret: from + (tableCellCaret(block, whole ? 0 : row + cells.rows.length, 0) ?? 0) };
 }
 
 // ----- tables in the source: tabular.js, one syntax for each table ---------------
@@ -45729,6 +45755,7 @@ __exports.PICTURE = PICTURE;
 __exports.PICTURE_LINE = PICTURE_LINE;
 __exports.pictureTarget = pictureTarget;
 __exports.MAX_NOTES = MAX_NOTES;
+__exports.markdownTable = markdownTable;
 __exports.MENTION_FIELDS = MENTION_FIELDS;
 __exports.MENTION = MENTION;
 __exports.DESIGN_LINK = DESIGN_LINK;
@@ -49457,7 +49484,8 @@ function tabularHtml(label) {
   const room = `${air + TABLE_RULE_ROOM_EM / 2}em`;
   const cell = `padding:${air}em 0.6em;white-space:nowrap;vertical-align:baseline;font-weight:normal;line-height:1.3`;
   return tableHtml(table, {
-    cell: (text) => tabularCell(text),
+    // An empty cell keeps the height of its line.
+    cell: (text) => tabularCell(text) || '&#8203;',
     tableAttrs: ' class="schematic-table"',
     css: {
       // Its own width, never the box's: the box is measured from it.
@@ -56193,6 +56221,7 @@ __exports.notesTableActions = notesTableActions;
 __exports.editNotesTable = editNotesTable;
 __exports.formatTabular = formatTabular;
 __exports.texTableMarkdown = texTableMarkdown;
+__exports.tableCellCaret = tableCellCaret;
 __exports.tableCellSpan = tableCellSpan;
 let noteCodeLines; __bind(() => { ({ noteCodeLines } = __require("src/core/notes-code.js")); });
 /**
@@ -56307,7 +56336,8 @@ function tableHtml({ columns, align, rows }, { cell, css = {}, ruleClass = null,
   };
   const alignCss = (k) => (align[k] ? `text-align:${align[k]}` : '');
   const [head, ...body] = rows;
-  const heading = `<thead><tr>${head.map((text, k) => `<th${style(alignCss(k), css.th)}>${cell(cellText(text), { header: true })}</th>`).join('')}</tr></thead>`;
+  // A browser centers a heading: without an alignment it is on the left, as its column.
+  const heading = `<thead><tr>${head.map((text, k) => `<th${style(alignCss(k) || 'text-align:left', css.th)}>${cell(cellText(text), { header: true })}</th>`).join('')}</tr></thead>`;
   const out = [];
   body.forEach((cells, index) => {
     if (!cells) return;
@@ -56493,8 +56523,7 @@ function editNotesTable(text, caret, action) {
   for (let k = 0; k < cellColumn; k++) bar = nextBar(line, bar + 1);
   // At the cell's text, or just past its bar's space when it is empty.
   const end = nextBar(line, bar + 1);
-  const inside = line.slice(bar + 1, end);
-  const lead = inside.trim() ? inside.length - inside.trimStart().length : 1;
+  const lead = cellTextStart(line.slice(bar + 1, end));
   return {
     text: text.slice(0, table.from) + block + text.slice(table.to),
     caret: table.from + offset + bar + 1 + lead,
@@ -56547,8 +56576,15 @@ function texTableMarkdown(text, columns = '') {
   return formatNotesTable({ rows, align });
 }
 
-/** Where a cell starts (`tableCellSpan`), for the text cursor of an edit. */
-const tableCellCaret = (text, row, column) => tableCellSpan(text, row, column)?.start ?? null;
+/** Where to write in a cell's source: at its text, or after the space that
+ *  follows the bar of an empty cell. */
+const cellTextStart = (source) => (source.trim() ? source.search(/\S/) : Math.min(1, source.length));
+
+/** Where a cell's text starts (`tableCellSpan`), for the text cursor of an edit. */
+function tableCellCaret(text, row, column) {
+  const span = tableCellSpan(text, row, column);
+  return span && span.start + cellTextStart(text.slice(span.start, span.end));
+}
 
 /** Where a cell is in a table's text, `{ start, end }`: `row` counts the
  *  rows with cells (the heading 0, rule lines skipped, as a drawn table's
@@ -56579,7 +56615,7 @@ __exports.isTableLine = isTableLine;
 __exports.isRuleLine = isRuleLine;
 __exports.cellText = cellText;
 __exports.TABLE_KEYS = TABLE_KEYS;
-__exports.tableCellCaret = tableCellCaret;
+__exports.cellTextStart = cellTextStart;
 };
 
 __modules["src/core/tex-break.js"] = function (__require, __exports) {
@@ -62988,6 +63024,8 @@ let joinLineAnnotations; __bind(() => { ({ joinLineAnnotations } = __require("sr
 let netLabelPasteKind; __bind(() => { ({ netLabelPasteKind } = __require("src/core/selection.js")); });
 let expandLabelNames; __bind(() => { ({ expandLabelNames } = __require("src/core/bus.js")); });
 let addTable; __bind(() => { ({ addTable } = __require("src/core/math-figure.js")); });
+let notesTable; __bind(() => { ({ notesTable } = __require("src/core/notes.js")); });
+let keepTableCorner, openTableSizesAt; __bind(() => { ({ keepTableCorner, openTableSizesAt } = __require("src/web/table-editing.js")); });
 let worldToClient; __bind(() => { ({ worldToClient } = __require("src/web/canvas-view.js")); });
 let confirmChoice; __bind(() => { ({ confirmChoice } = __require("src/web/file-dialog.js")); });
 let constrainAxis; __bind(() => { ({ constrainAxis } = __require("src/web/interaction.js")); });
@@ -63002,6 +63040,8 @@ let enterNetLabelMode, activateSelect, commit, markModelChanged, nearestTerminal
  * Placing things with the label tools: net labels on wires and pins, free
  * text and equation annotations, lines, arrows, boxes, and net highlights.
  */
+
+
 
 
 
@@ -63193,17 +63233,22 @@ function placeEquationAt(world) {
   inlineEditLabel(label, { equationDraft: true });
 }
 
-/** A table of one's own (`addTable`), its top-left corner at the click,
- *  open to edit: its cells split at `&`, Shift+Enter a row, `\hline` a rule. */
+/** A table of one's own (`addTable`), its top-left corner at the click: the
+ *  notes' grid picks its size, then it is empty, and open to write in. One
+ *  click places one table, as the menu's plots do. */
 function placeTableAt(world) {
   const point = { x: snap(world.x), y: snap(world.y) };
-  let label;
-  commit(() => { label = addTable(editor.circuit, { at: point }); });
-  setSelection([]);
-  setLabelSelection([label.id]);
-  logLine(`Added table ${label.figure.id}.`);
-  render();
-  inlineEditLabel(label);
+  openTableSizesAt(worldToClient(point.x, point.y), (columns, rows) => {
+    let label;
+    commit(() => { label = addTable(editor.circuit, { text: notesTable(columns, rows), at: point }); });
+    keepTableCorner(label, point);
+    activateSelect();
+    setSelection([]);
+    setLabelSelection([label.id]);
+    logLine(`Added table ${label.figure.id}.`);
+    render();
+    inlineEditLabel(label);
+  });
 }
 
 /** The next point of a line or arrow draft under `world`. Shift locks the
@@ -67665,6 +67710,8 @@ function restStatus(text) {
   clearTimeout(flashTimer);
   flashTimer = 0;
   statusEl.textContent = text;
+  // The text takes room in the bar.
+  scheduleToolbarFit();
 }
 /** A passing message; `stay` keeps one (work under way) until the next. */
 function flashStatus(text, { stay = false } = {}) {
@@ -67676,6 +67723,7 @@ function endFlash() {
   clearTimeout(flashTimer);
   flashTimer = 0;
   statusEl.textContent = restingStatus;
+  scheduleToolbarFit();
 }
 const backEl = document.getElementById('atlas-close');
 const hintEl = document.getElementById('atlas-hint');
@@ -75641,7 +75689,7 @@ const EDITOR_COMMANDS = [
   { name: 'net-label', aliases: ['name-net', 'label-wire'], canvas: true, help: 'place net labels on wires (l)' },
   { name: 'free-text', aliases: ['annotation-tool', 'comment'], canvas: true, help: 'place a free annotation (n)' },
   { name: 'equation', aliases: ['latex', 'math', 'formula'], canvas: true, help: 'place a LaTeX equation (e)' },
-  { name: 'table', aliases: ['tabular'], canvas: true, help: 'place a table: cells split at &, Shift+Enter a row (Annotations → Table)' },
+  { name: 'table', aliases: ['tabular'], canvas: true, help: 'place a table: click, then pick its size (More → Table…)' },
   { name: 'arrow', canvas: true, help: 'draw an annotation arrow (a)' },
   { name: 'box', aliases: ['rectangle', 'frame'], canvas: true, help: 'draw an annotation box, or box the selection (b)' },
   { name: 'circle', aliases: ['ellipse', 'oval'], canvas: true, help: 'draw an annotation circle, or circle the selection (b twice)' },
@@ -76392,7 +76440,6 @@ __exports.appendContextSubmenu = appendContextSubmenu;
 __exports.hasComponentAttributes = hasComponentAttributes;
 __exports.openComponentAttributesMenu = openComponentAttributesMenu;
 __exports.labelHeading = labelHeading;
-__exports.appendTableItems = appendTableItems;
 __exports.openMenuAt = openMenuAt;
 __exports.openComponentContextMenu = openComponentContextMenu;
 __exports.selectContextTarget = selectContextTarget;
@@ -76403,7 +76450,6 @@ let PLOT_LEGEND_ROLE, isReferenceMarker, isShapeKind; __bind(() => { ({ PLOT_LEG
 let arrowheadEnds, defaultArrowhead; __bind(() => { ({ arrowheadEnds, defaultArrowhead } = __require("src/core/line-style.js")); });
 let supplyBarRow; __bind(() => { ({ supplyBarRow } = __require("src/core/supply-bars.js")); });
 let switchGroupKey, switchPhase, switchPhases, switchState, switchesOf; __bind(() => { ({ switchGroupKey, switchPhase, switchPhases, switchState, switchesOf } = __require("src/core/beats.js")); });
-let editNotesTable, notesTableActions, notesTableAt, tableCellCaret; __bind(() => { ({ editNotesTable, notesTableActions, notesTableAt, tableCellCaret } = __require("src/core/tabular.js")); });
 let listFigures; __bind(() => { ({ listFigures } = __require("src/core/figures.js")); });
 let figureDescription; __bind(() => { ({ figureDescription } = __require("src/core/report.js")); });
 let canvasEl, componentContextMenuEl, componentsListEl, netsListEl, panelFilterEl; __bind(() => { ({ canvasEl, componentContextMenuEl, componentsListEl, netsListEl, panelFilterEl } = __require("src/web/elements.js")); });
@@ -76439,6 +76485,7 @@ let busWidth, netNamesConnect; __bind(() => { ({ busWidth, netNamesConnect } = _
 let STACK_DEFAULT, fanStacks; __bind(() => { ({ STACK_DEFAULT, fanStacks } = __require("src/core/box-stack.js")); });
 let handleStyleControlClick, pasteStyle, pasteStyleChoices, pasteStyleFields, selectionStyleState, styleDefaults, syncStyleControls, wireStyleValue; __bind(() => { ({ handleStyleControlClick, pasteStyle, pasteStyleChoices, pasteStyleFields, selectionStyleState, styleDefaults, syncStyleControls, wireStyleValue } = __require("src/web/style-controls.js")); });
 let activateCopy, activateMove, commit, deleteSelection, namedGroupNets, render, restackSelected, selectedComps, selectedLabels, selectedTransform, setLabelSelection, setSelection, supplyBarGroup, syncSelectedWire, targetAt; __bind(() => { ({ activateCopy, activateMove, commit, deleteSelection, namedGroupNets, render, restackSelected, selectedComps, selectedLabels, selectedTransform, setLabelSelection, setSelection, supplyBarGroup, syncSelectedWire, targetAt } = __require("src/web/main.js")); });
+let appendDrawnTableMenu; __bind(() => { ({ appendDrawnTableMenu } = __require("src/web/table-editing.js")); });
 let noteTip; __bind(() => { ({ noteTip } = __require("src/web/onboarding.js")); });
 /**
  * The right-click context menu on parts, wires, labels, and nets: its
@@ -77179,68 +77226,6 @@ function labelHeading(label) {
   return label.math ? 'Equation' : 'Text';
 }
 
-/** A table's menu items: [label, action, key] in groups (`editNotesTable`). */
-const TABLE_MENU = [
-  [['Format', 'format', 'Alt+Shift+F']],
-  [['Insert column left', 'insert-column-left'], ['Insert column right', 'insert-column-right'], ['Move column left', 'move-column-left', 'Alt+Shift+←'], ['Move column right', 'move-column-right', 'Alt+Shift+→'], ['Delete column', 'delete-column']],
-  [['Insert row above', 'insert-row-above'], ['Insert row below', 'insert-row-below'], ['Move row up', 'move-row-up', 'Alt+Shift+↑'], ['Move row down', 'move-row-down', 'Alt+Shift+↓'], ['Delete row', 'delete-row']],
-];
-const TABLE_ALIGN = [['Left', 'align-left', 'left'], ['Center', 'align-center', 'center'], ['Right', 'align-right', 'right'], ['None', 'align-none', null]];
-
-/** What to do with a table (`notesTableAt`'s, at its cell): the notes'
- *  Table… menu and a drawn table's right-click Table, alike. `apply(action)`
- *  does it. Returns the first item. */
-function appendTableItems(parent, table, apply) {
-  const applies = notesTableActions(table);
-  let first = null;
-  for (const items of TABLE_MENU) {
-    const group = document.createElement('div');
-    group.className = 'context-menu-group';
-    for (const [label, action, shortcut = ''] of items) {
-      const item = appendContextItem(group, label, () => apply(action), { disabled: !applies[action], shortcut });
-      first ||= item;
-    }
-    parent.append(group);
-  }
-  appendContextSubmenu(parent, 'Align column', (submenu) => {
-    for (const [label, action, align] of TABLE_ALIGN) appendContextItem(submenu, label, () => apply(action), { active: table.align[table.column] === align });
-  });
-  return first;
-}
-
-/** A drawn table's cell under the client point: `{ row, column }`, rows
- *  counted as the table draws them (the heading 0); the first cell when
- *  the point is on none. */
-function drawnTableCell(label, point) {
-  const group = point && document.querySelector(`#canvas [data-label-id="${CSS.escape(label.id)}"]`);
-  const rows = group ? [...group.querySelectorAll('.schematic-table tr')] : [];
-  for (const [row, tr] of rows.entries()) {
-    for (const [column, cell] of [...tr.children].entries()) {
-      const box = cell.getBoundingClientRect();
-      if (point.x >= box.left && point.x <= box.right && point.y >= box.top && point.y <= box.bottom) return { row, column };
-    }
-  }
-  return { row: 0, column: 0 };
-}
-
-/** A table on the drawing's right-click Table: the notes' table edits, at
- *  the cell right-clicked, one undo step each. */
-function appendDrawnTableMenu(parent, label) {
-  if (!label.tabular) return;
-  const { row, column } = drawnTableCell(label, contextPoint);
-  const caret = tableCellCaret(label.text, row, column) ?? 0;
-  const table = notesTableAt(label.text, caret);
-  if (!table) return;
-  appendContextSubmenu(parent, 'Table', (submenu) => {
-    appendTableItems(submenu, table, (action) => {
-      const result = editNotesTable(label.text, caret, action);
-      if (!result || result.text === label.text) return;
-      commit(() => label.setText(result.text));
-      logLine(`table ${label.figure?.id || label.id}: ${action.replace(/-/g, ' ')}`, 'status');
-    });
-  });
-}
-
 /** Where the menu was opened, in client coordinates. */
 let contextPoint = null;
 
@@ -77419,7 +77404,7 @@ function appendContextActions(menu, target) {
     appendBeatContextItems(group, target);
   } else if (target.kind === 'label') {
     if (target.value.kind === 'label') appendContextItem(group, 'Edit text…', later(() => inlineEditLabel(target.value)), { shortcut: 't' });
-    appendDrawnTableMenu(group, target.value);
+    appendDrawnTableMenu(group, target.value, contextPoint);
     const lines = selectedLines();
     if (target.value.kind === 'line' && lines.length > 1) appendContextItem(group, `Join ${lines.length} lines`, joinSelectedLines);
     if (takesFileTraces(target.value)) appendContextItem(group, 'Plot settings…', later(() => openPlotSettings(target.value)));
@@ -77727,6 +77712,10 @@ let noteTip; __bind(() => { ({ noteTip } = __require("src/web/onboarding.js")); 
 let INTERFACE_PIN_TYPES, MAX_IMAGE_DATA, Circuit, canonicalNetName, isShapeKind, normalizeComponentRefdes, transformWorldPoints; __bind(() => { ({ INTERFACE_PIN_TYPES, MAX_IMAGE_DATA, Circuit, canonicalNetName, isShapeKind, normalizeComponentRefdes, transformWorldPoints } = __require("src/core/model.js")); });
 let GRID, snap; __bind(() => { ({ GRID, snap } = __require("src/core/grid.js")); });
 let newFigureId; __bind(() => { ({ newFigureId } = __require("src/core/figures.js")); });
+let addTable; __bind(() => { ({ addTable } = __require("src/core/math-figure.js")); });
+let pastedTable; __bind(() => { ({ pastedTable } = __require("src/core/notes.js")); });
+let formatNotesTable; __bind(() => { ({ formatNotesTable } = __require("src/core/tabular.js")); });
+let keepTableCorner; __bind(() => { ({ keepTableCorner } = __require("src/web/table-editing.js")); });
 let resolveCopySelection; __bind(() => { ({ resolveCopySelection } = __require("src/core/selection.js")); });
 let encodeObjectClipboard, decodeObjectClipboard; __bind(() => { ({ encodeObjectClipboard, decodeObjectClipboard } = __require("src/core/object-clipboard.js")); });
 let copyableLabelPayload; __bind(() => { ({ copyableLabelPayload } = __require("src/web/selection.js")); });
@@ -77743,6 +77732,10 @@ let captureNetGeometry, captureRouteGeometry, translateNetGeometry; __bind(() =>
  * carries objects between editor windows. Which objects a copy takes is
  * core/selection.js; the clipboard format is core/object-clipboard.js.
  */
+
+
+
+
 
 
 
@@ -78319,6 +78312,20 @@ async function pasteImage(file) {
   render();
 }
 
+/** Put pasted table text (`pastedTable`) on the drawing as a table of one's
+ *  own, its top-left corner at the cursor, selected. */
+function pasteTable(table) {
+  const at = { x: snap(editor.cursor.x), y: snap(editor.cursor.y) };
+  let label = null;
+  commit(() => { label = addTable(editor.circuit, { text: formatNotesTable(table), at }); });
+  if (!label) return;
+  keepTableCorner(label, at);
+  setSelection([]);
+  setLabelSelection([label.id]);
+  logLine(`Pasted table ${label.figure.id}. To show it in the notes, write ![[${label.figure.id}]].`);
+  render();
+}
+
 // The copy buffer also goes on the system clipboard as tagged JSON text, so
 // objects copied in one editor paste into another (another tab, window, or
 // workspace). Ctrl/Cmd+V reads it from the browser's paste event, which needs
@@ -78550,10 +78557,18 @@ function installCopyPaste() {
   });
 
   document.addEventListener('paste', (ev) => {
-    // A picture on the clipboard is pasted onto the drawing, unless a text
-    // field is being typed into.
+    // A table or a picture on the clipboard is pasted onto the drawing, unless
+    // a text field is being typed into. A spreadsheet copies its cells as text
+    // and also as a picture: the table comes first.
     const target = ev.target;
     const typing = target?.tagName === 'TEXTAREA' || target?.tagName === 'INPUT' || target?.isContentEditable;
+    const table = typing || objectPaste?.kind === 'style' ? null : pastedTable(ev.clipboardData?.getData('text/plain') || '');
+    if (table) {
+      objectPaste = null;
+      ev.preventDefault();
+      pasteTable(table);
+      return;
+    }
     const picture = typing ? null : [...(ev.clipboardData?.files || [])].find((file) => PASTED_IMAGE_TYPES.includes(file.type));
     if (picture) {
       objectPaste = null;
@@ -86082,18 +86097,21 @@ const GUIDES = Object.freeze([
       {
         title: 'Tables of your own',
         items: [
-          'To add a table, choose **Table** in the annotation tools. Then click where the top-left corner of the table must be.',
+          'To add an empty table, choose **Table…** in the **More** menu. Click where the top-left corner of the table must be. Then select the number of columns and rows.',
+          'To change a table, double-click a cell. The table opens with the text cursor in that cell. It works as a table in the notes.',
+          'You can also copy cells in a spreadsheet, lines of a CSV file, or a Markdown table, and press `Ctrl/Cmd+V` on the drawing. The table goes at the cursor.',
+          'When you write a table, you can paste cells into it. The cells go below the row of the text cursor. Cells that you paste into an empty table fill the table.',
           'Type each row of the table on one line, for example ``| a | b |``. The bar ``|`` separates the cells. The notes use the same table format.',
           'To write math in a cell, put the math between dollar signs, for example ``$V_{out}$``.',
-          'Press `Shift+Enter` to start the next row. Press `Enter` to complete the table. The editor then aligns the columns.',
+          'Press `Enter` to start the next line. Press `Esc`, or click **Done**, to complete the table. The editor then aligns the columns.',
           'When you write a table, press `Alt+Shift+F` to align its columns. Press `Alt+Shift+Arrow` to move the column or the row of the text cursor.',
-          'To insert, move, or delete a column or a row, right-click a cell and choose **Table**. You can also align a column there.',
-          'Each table is a figure with a name: ``T1``, ``T2``, and so on. A report shows the table with a number, "Table N".',
+          'To insert, move, or delete a column or a row, click **Table…** when you write the table. You can also align a column there. Without opening the table, right-click a cell and choose **Table**.',
+          'Each table is a figure with a name: ``T1``, ``T2``, and so on. To show it in the notes, write ``![[T1]]``, or right-click the table and choose **Add to notes**. A report shows the table with a number, "Table N".',
           'Some analyses annotate tables, for example a noise table or the table of a logic analysis. You can edit these tables in the same way. When you annotate again, the analysis writes the table again.',
         ],
       },
     ],
-    keywords: 'figure plot equation table annotate bode graph place drawing custom own tabular',
+    keywords: 'figure plot equation table annotate bode graph place drawing custom own tabular paste csv spreadsheet excel markdown',
     doc: 'figures.md',
   },
   {
@@ -86247,7 +86265,7 @@ const GUIDES = Object.freeze([
       'To write about a part or a net, right-click it and choose **Add to notes**. This adds a line with its name.',
       'To keep a picture with the design, paste the picture into the notes. An example is a screenshot.',
       'To add an empty table, click **Table…** when you write. Then select the number of columns and rows.',
-      'To change a table, put the text cursor in the table and click **Table…**. Click **Format** to align the columns. You can also insert, move, or delete a column or a row.',
+      'To change a table, put the text cursor in the table and click **Table…**. Click **Format** to align the columns. You can also insert, move, or delete a column or a row. Cells that you paste into the table go below the row of the text cursor.',
       'You can paste cells from a spreadsheet or lines from a CSV file. Choose **Table** to add them as a table. Choose **Text** to keep them as text.',
       'Click **Check** to see a list of things to look at in the notes. Click a line in the list to go to its place.',
       'Click **Copy** to copy the notes to the clipboard as plain Markdown.',
@@ -89776,7 +89794,8 @@ __exports.openComponentChildLabelEditor = openComponentChildLabelEditor;
 __exports.editComponentSize = editComponentSize;
 __exports.openReferenceMarkerEditor = openReferenceMarkerEditor;
 __exports.inlineEditLabel = inlineEditLabel;
-let TABLE_KEYS, editNotesTable, formatTabular; __bind(() => { ({ TABLE_KEYS, editNotesTable, formatTabular } = __require("src/core/tabular.js")); });
+let formatNotesTable, formatTabular; __bind(() => { ({ formatNotesTable, formatTabular } = __require("src/core/tabular.js")); });
+let pastedTable; __bind(() => { ({ pastedTable } = __require("src/core/notes.js")); });
 let INTERFACE_PIN_TYPES, isReferenceMarker, componentNameIdentity, referenceMarkerInfo, stripMathDelimiters, applyMarkup, indentText; __bind(() => { ({ INTERFACE_PIN_TYPES, isReferenceMarker, componentNameIdentity, referenceMarkerInfo, stripMathDelimiters, applyMarkup, indentText } = __require("src/core/model.js")); });
 let supplyBars; __bind(() => { ({ supplyBars } = __require("src/core/supply-bars.js")); });
 let switchState; __bind(() => { ({ switchState } = __require("src/core/beats.js")); });
@@ -89787,11 +89806,14 @@ let TRANSFER_FUNCTION_TYPES, isCoefficientBlock, isRateChanger, isSignalBlock, p
 let setPartValue; __bind(() => { ({ setPartValue } = __require("src/core/part-moves.js")); });
 let labelFontSize; __bind(() => { ({ labelFontSize } = __require("src/core/style.js")); });
 let snap; __bind(() => { ({ snap } = __require("src/core/grid.js")); });
+let el, replaceFieldText; __bind(() => { ({ element: el, replaceFieldText } = __require("src/web/dom.js")); });
 let logLine; __bind(() => { ({ logLine } = __require("src/web/status-bar-ui.js")); });
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
 let confirmNamedConnection, interfacePortNet, namedConnectionConflicts, portNameConflict, renameLabelThroughModel, reportPortNameConflict, restoreProvisionalLabel; __bind(() => { ({ confirmNamedConnection, interfacePortNet, namedConnectionConflicts, portNameConflict, renameLabelThroughModel, reportPortNameConflict, restoreProvisionalLabel } = __require("src/web/net-names.js")); });
 let commit, cycleLabelSelection, markModelChanged, recordHistoryEntry, render, selectedComps, snapshot, supplyBarGroup; __bind(() => { ({ commit, cycleLabelSelection, markModelChanged, recordHistoryEntry, render, selectedComps, snapshot, supplyBarGroup } = __require("src/web/main.js")); });
 let noteTip; __bind(() => { ({ noteTip } = __require("src/web/onboarding.js")); });
+let drawnTableOffset, keepTableCorner, openTableMenu, tableKeyDown, tablePaste; __bind(() => { ({ drawnTableOffset, keepTableCorner, openTableMenu, tableKeyDown, tablePaste } = __require("src/web/table-editing.js")); });
+let componentContextMenuEl; __bind(() => { ({ componentContextMenuEl } = __require("src/web/elements.js")); });
 /**
  * The inline editors that open over the canvas: label and annotation text,
  * a part's name and child labels, a supply bar's rail name, a reference
@@ -89815,10 +89837,15 @@ let noteTip; __bind(() => { ({ noteTip } = __require("src/web/onboarding.js")); 
 
 
 
+
+
+
+
 /** Standard inline-editor keys: Enter or blur commits, Escape cancels, and
  *  Shift+Enter inserts a line break where the field accepts one. Extra keys
- *  are handled first and can claim the event by returning true. */
-function bindInlineEditorKeys(input, done, { multiline = true, extraKeys = null } = {}) {
+ *  are handled first and can claim the event by returning true. `holds()`
+ *  keeps the editor open when the focus goes to a menu of its own. */
+function bindInlineEditorKeys(input, done, { multiline = true, extraKeys = null, holds = null } = {}) {
   input.addEventListener('keydown', (ev) => {
     ev.stopPropagation();
     if (extraKeys?.(ev)) return;
@@ -89826,7 +89853,7 @@ function bindInlineEditorKeys(input, done, { multiline = true, extraKeys = null 
     if (ev.key === 'Enter') { ev.preventDefault(); done(true); }
     else if (ev.key === 'Escape') { ev.preventDefault(); done(false); }
   });
-  input.addEventListener('blur', () => done(true));
+  input.addEventListener('blur', () => { if (!holds?.()) done(true); });
 }
 
 /** A box annotation's geometry and its child labels' anchors, to restore. */
@@ -90037,6 +90064,9 @@ function inlineEditLabel(label, options = {}) {
   if (!label || label.role === 'signal-input-sign' || editor.inlineInput) return;
   const provisional = !!options.provisional;
   const equationDraft = !!options.equationDraft;
+  // A table opens with the text cursor in the cell at `options.at` (client
+  // coordinates), as the notes open at the place double-clicked.
+  const tableCaret = label.tabular ? drawnTableOffset(label, options.at) : null;
   const initialSnapshot = options.initialSnapshot || null;
   const initialName = options.initialName || '';
   // A joined supply bar is one rail: whatever this edit names, each supply on
@@ -90061,7 +90091,8 @@ function inlineEditLabel(label, options = {}) {
   const pane = document.querySelector('.canvas-pane');
   const align = label.textAlign();
   const editorPad = 4;
-  // Ordinary Enter commits. Shift+Enter is reserved for inserting a newline
+  // Ordinary Enter commits (in a table it starts a line, as in the notes).
+  // Shift+Enter is reserved for inserting a newline
   // and is shared by each LabelInstance editor, including connector labels.
   const input = document.createElement('textarea');
   input.name = 'label-text';
@@ -90096,6 +90127,13 @@ function inlineEditLabel(label, options = {}) {
   measure.className = 'label-inline-editor-measure';
   input.classList.toggle('mono', !!label.style?.mono);
   measure.classList.toggle('mono', !!label.style?.mono);
+  // A table is edited as the notes are: the source in the notes' type at its
+  // own size, with Table… and Done.
+  input.classList.toggle('table-source', label.tabular);
+  measure.classList.toggle('table-source', label.tabular);
+  const tableButton = label.tabular ? el('button', { type: 'button', class: 'window-action', title: 'Table', text: 'Table…', 'aria-haspopup': 'menu' }) : null;
+  const doneButton = label.tabular ? el('button', { type: 'button', class: 'window-action', title: 'Done (Esc)', text: 'Done' }) : null;
+  const tableBar = label.tabular ? el('div', { class: 'label-table-bar' }, [tableButton, doneButton]) : null;
   document.body.appendChild(measure);
   // The editor covers the text, not the label's grid box: the label's own
   // font at the current zoom, one line tall per line, centered where the text
@@ -90111,8 +90149,8 @@ function inlineEditLabel(label, options = {}) {
     const alignedEdge = align === 'left' ? screenX(b.x + inset) - editorPad
       : align === 'right' ? screenX(b.x + b.w - inset) + editorPad
         : screenX(b.x + b.w / 2);
-    const fontPx = Math.max(6, labelFontSize(label.style?.width) * scale);
-    input.style.fontSize = `${fontPx}px`;
+    const fontPx = label.tabular ? parseFloat(getComputedStyle(input).fontSize) : Math.max(6, labelFontSize(label.style?.width) * scale);
+    if (!label.tabular) input.style.fontSize = `${fontPx}px`;
     measure.textContent = input.value || ' ';
     measure.style.fontSize = input.style.fontSize;
     // Long text wraps inside the visible canvas instead of running off it,
@@ -90129,16 +90167,34 @@ function inlineEditLabel(label, options = {}) {
     input.style.height = `${height}px`;
     input.style.overflowY = input.scrollHeight > height + 1 ? 'auto' : 'hidden';
     const center = r.top + (b.y + b.h / 2 - editor.view.y) * scale;
-    input.style.top = `${Math.min(Math.max(center - height / 2, r.top + margin), r.bottom - margin - height)}px`;
+    const top = Math.min(Math.max(center - height / 2, r.top + margin), r.bottom - margin - height);
+    input.style.top = `${top}px`;
+    if (tableBar) {
+      // Below the source, or above it where the canvas ends.
+      const bar = tableBar.getBoundingClientRect();
+      const below = top + height + 4;
+      tableBar.style.left = `${Math.max(r.left + margin, Math.min(left, r.right - margin - bar.width))}px`;
+      tableBar.style.top = `${below + bar.height <= r.bottom ? below : Math.max(r.top, top - bar.height - 4)}px`;
+    }
   };
   input.relayout = resize;
+  document.body.appendChild(input);
+  if (tableBar) document.body.appendChild(tableBar);
   resize();
   input.addEventListener('input', resize);
-  document.body.appendChild(input);
+  // Cells pasted in the table are its rows, or all of it (`tablePaste`).
+  if (label.tabular) input.addEventListener('paste', (ev) => {
+    if (tablePaste(ev, input)) return;
+    const table = input.value.trim() ? null : pastedTable(ev.clipboardData?.getData('text/plain') || '');
+    if (!table) return;
+    ev.preventDefault();
+    replaceFieldText(input, 0, input.value.length, formatNotesTable(table));
+  });
   editor.inlineInput = input;
   render();
   input.focus({ preventScroll: true });
   if (equationDraft) input.setSelectionRange(Math.min(1, input.value.length), Math.min(1, input.value.length));
+  else if (label.tabular) input.setSelectionRange(tableCaret, tableCaret);
   else input.select();
   let closed = false;
   let prompting = false;
@@ -90189,6 +90245,7 @@ function inlineEditLabel(label, options = {}) {
     editor.inlineInput = null;
     measure.remove();
     input.remove();
+    tableBar?.remove();
     if (valueOwner) {
       // An emptied value hides the label with it (setValue's sync).
       if (applyText && v !== valueOwner.value) commit(() => setPartValue(editor.circuit, valueOwner.refdes, v));
@@ -90271,11 +90328,13 @@ function inlineEditLabel(label, options = {}) {
           commit(() => renameLabelThroughModel(label, v));
         }
       } else {
+        const corner = label.bbox();
         commit(() => {
           renameLabelThroughModel(label, v);
           nameBar(v);
           namePeers(v);
         });
+        if (label.tabular) keepTableCorner(label, corner);
         if (switchState(owner)) noteTip('switch-phase-set');
       }
     }
@@ -90307,21 +90366,25 @@ function inlineEditLabel(label, options = {}) {
     } else commit(() => renameLabelThroughModel(label, res.text));
     render();
   };
+  // Its Table… menu is open: the menu returns the keyboard as it closes.
+  let menuOpen = false;
+  tableButton?.addEventListener('pointerdown', (ev) => ev.preventDefault());
+  tableButton?.addEventListener('click', () => {
+    menuOpen = true;
+    if (!openTableMenu(tableButton, input)) input.focus({ preventScroll: true });
+  });
+  doneButton?.addEventListener('pointerdown', (ev) => ev.preventDefault());
+  doneButton?.addEventListener('click', () => done(true));
+  input.addEventListener('focus', () => { menuOpen = false; });
   bindInlineEditorKeys(input, done, {
+    holds: () => menuOpen && !componentContextMenuEl.hidden,
     extraKeys: (ev) => {
-      // A table takes the notes' table keys: Alt+Shift+F lines it up,
-      // Alt+Shift+arrows move the text cursor's column or row.
-      const tableKey = label.tabular && ev.altKey && ev.shiftKey && !ev.ctrlKey && !ev.metaKey
-        && TABLE_KEYS[ev.key.length === 1 ? ev.key.toUpperCase() : ev.key];
-      if (tableKey) {
-        ev.preventDefault();
-        const res = editNotesTable(input.value, input.selectionStart, tableKey);
-        if (res) {
-          input.value = res.text;
-          input.setSelectionRange(res.caret, res.caret);
-          input.dispatchEvent(new Event('input'));
-        }
-        return true;
+      // A table takes the notes' keys: those of a table, Enter for the next
+      // line, and Esc or Ctrl+Enter when it is done.
+      if (label.tabular) {
+        if (tableKeyDown(ev, input)) return true;
+        if (ev.key === 'Enter' && !ev.ctrlKey && !ev.metaKey) return true;
+        if (ev.key === 'Escape') { ev.preventDefault(); done(true); return true; }
       }
       if (ev.key === 'Tab' && freeText && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
         ev.preventDefault();
@@ -94654,7 +94717,7 @@ function editLabelOpened(label, world = null) {
   else if (label.table) {
     label.syncTableBox();
     showSizing(world ? partsTableRowAt(circuit, label, world) : null);
-  } else inlineEditLabel(label);
+  } else inlineEditLabel(label, world ? { at: worldToClient(world.x, world.y) } : {});
 }
 
 // A label's anchor is the center of its box, but for an aligned free
@@ -96783,7 +96846,7 @@ function canvasMouseDown(ev) {
       return;
     }
     if (ev.detail >= 2) {
-      setTimeout(() => editLabelOpened(annotationText), 0);
+      setTimeout(() => editLabelOpened(annotationText, startWorld), 0);
       return;
     }
     drag = { mode: 'annotationtextmove', label: annotationText, startClient, startWorld, startText: { ...annotationText.textAnchor }, startSnapshot: snapshot(), moved: false };
@@ -96872,7 +96935,7 @@ function canvasMouseDown(ev) {
       setSelection([]);
       setLabelSelection([labelHit.id]);
       render();
-      setTimeout(() => editLabelOpened(labelHit), 0);
+      setTimeout(() => editLabelOpened(labelHit, startWorld), 0);
       return;
     }
     // Manual double-click detection (timing + position) as a fallback for
@@ -96890,7 +96953,7 @@ function canvasMouseDown(ev) {
       setSelection([]);
       setLabelSelection([labelHit.id]);
       render();
-      setTimeout(() => editLabelOpened(labelHit), 0);
+      setTimeout(() => editLabelOpened(labelHit, startWorld), 0);
       return;
     }
     if (armLabelCopyGrab(labelHit, startWorld, startClient, ev)) return;
@@ -99483,7 +99546,7 @@ function activateLabelPlacement(kind) {
     : kind === 'annotation'
       ? 'ANNOTATION: click anywhere to place free text; Esc cancels'
     : kind === 'table'
-      ? 'TABLE: click to place a table (its top-left corner); cells split at &, Shift+Enter a row; Esc exits'
+      ? 'TABLE: click to place a table (its top-left corner); then pick its size; Esc exits'
       : `${kind.toUpperCase()}: click start and end points; stays active until Esc`);
   render();
 }
@@ -101310,8 +101373,7 @@ __exports.showNotes = showNotes;
 __exports.installNotes = installNotes;
 __exports.notesDocumentShown = notesDocumentShown;
 let addFindScope; __bind(() => { ({ addFindScope } = __require("src/web/find-scope.js")); });
-let TABLE_KEYS; __bind(() => { ({ TABLE_KEYS } = __require("src/core/tabular.js")); });
-let MAX_NOTES, editNotesTable, figureKey, markdownTable, normalizeNotes, noteFigures, notePictureIds, notesTableAt, notesMarkdown, notesTable, pastedTableRows, resolveMention; __bind(() => { ({ MAX_NOTES, editNotesTable, figureKey, markdownTable, normalizeNotes, noteFigures, notePictureIds, notesTableAt, notesMarkdown, notesTable, pastedTableRows, resolveMention } = __require("src/core/notes.js")); });
+let MAX_NOTES, figureKey, markdownTable, normalizeNotes, noteFigures, notePictureIds, notesMarkdown, notesTable, pastedTableRows, resolveMention; __bind(() => { ({ MAX_NOTES, figureKey, markdownTable, normalizeNotes, noteFigures, notePictureIds, notesMarkdown, notesTable, pastedTableRows, resolveMention } = __require("src/core/notes.js")); });
 let MAX_NOTE_PICTURES; __bind(() => { ({ MAX_NOTE_PICTURES } = __require("src/core/model.js")); });
 let renderNotes; __bind(() => { ({ renderNotes } = __require("src/core/notes-markdown.js")); });
 let mentionValue, partValues; __bind(() => { ({ mentionValue, partValues } = __require("src/core/mention-values.js")); });
@@ -101327,8 +101389,9 @@ let openDocumentPath; __bind(() => { ({ openDocumentPath } = __require("src/web/
 let logLine; __bind(() => { ({ logLine } = __require("src/web/status-bar-ui.js")); });
 let beginSettingsEdit, endSettingsEdit, markSettingsChanged, render, setSelection, targetAt; __bind(() => { ({ beginSettingsEdit, endSettingsEdit, markSettingsChanged, render, setSelection, targetAt } = __require("src/web/main.js")); });
 let el, replaceFieldText; __bind(() => { ({ element: el, replaceFieldText } = __require("src/web/dom.js")); });
+let cellPlace, openTableMenu, openTableSizesAtButton, tableKeyDown, tablePaste, textAround; __bind(() => { ({ cellPlace, openTableMenu, openTableSizesAtButton, tableKeyDown, tablePaste, textAround } = __require("src/web/table-editing.js")); });
 let attachNoteCompletion, caretPoint, showInField; __bind(() => { ({ attachNoteCompletion, caretPoint, showInField } = __require("src/web/notes-completion.js")); });
-let appendContextItem, appendContextSubmenu, appendTableItems, closeComponentContextMenu, openMenuAt; __bind(() => { ({ appendContextItem, appendContextSubmenu, appendTableItems, closeComponentContextMenu, openMenuAt } = __require("src/web/context-menu.js")); });
+let appendContextItem, appendContextSubmenu, closeComponentContextMenu, openMenuAt; __bind(() => { ({ appendContextItem, appendContextSubmenu, closeComponentContextMenu, openMenuAt } = __require("src/web/context-menu.js")); });
 let showDesignInReference; __bind(() => { ({ showDesignInReference } = __require("src/web/reference-window.js")); });
 let reportTargets, resolveReportTarget; __bind(() => { ({ reportTargets, resolveReportTarget } = __require("src/core/report.js")); });
 let SECTION_DETAIL, addMissingNoteFigures, addNoteFigure, missingNoteFigures, noteFigureEntry, notesInsertChoices, notesOutline, notesShowFigure, placeNoteMention; __bind(() => { ({ SECTION_DETAIL, addMissingNoteFigures, addNoteFigure, missingNoteFigures, noteFigureEntry, notesInsertChoices, notesOutline, notesShowFigure, placeNoteMention } = __require("src/core/notes-outline.js")); });
@@ -101519,17 +101582,20 @@ function onInput() {
 /** A picture pasted into the source: kept in the design under the next
  *  number. It goes at the text cursor as `![](picture:N)`. Text that reads as a
  *  table (a spreadsheet's range, CSV lines: `pastedTableRows`) asks how it
- *  goes in: as a Markdown table, or as the text it is. */
+ *  goes in: as a Markdown table, or as the text it is. In a table, they are
+ *  its rows (`tablePaste`). */
 function onSourcePaste(ev) {
   const file = [...(ev.clipboardData?.files || [])].find((item) => PASTED_IMAGE_TYPES.includes(item.type));
-  if (!file) {
-    const text = ev.clipboardData?.getData('text/plain') || '';
-    const rows = pastedTableRows(text);
-    if (!rows) return;
+  if (tablePaste(ev, win.source)) return;
+  // A spreadsheet copies its cells as text and also as a picture: the table comes first.
+  const text = ev.clipboardData?.getData('text/plain') || '';
+  const rows = pastedTableRows(text);
+  if (rows) {
     ev.preventDefault();
     askPasteAsTable(text, rows);
     return;
   }
+  if (!file) return;
   ev.preventDefault();
   if (notePictureIds(notes()).length >= MAX_NOTE_PICTURES) {
     logLine(`The notes have ${MAX_NOTE_PICTURES} pictures, the most that a design keeps.`, 'error');
@@ -101548,14 +101614,6 @@ function onSourcePaste(ev) {
   }).catch((err) => logLine(`Cannot paste the picture: ${err.message}`, 'error'));
 }
 
-/** The text position under a point of the page: `{ node, offset }`, or null. */
-function textAt(x, y) {
-  const position = document.caretPositionFromPoint?.(x, y);
-  if (position) return { node: position.offsetNode, offset: position.offset };
-  const range = document.caretRangeFromPoint?.(x, y);
-  return range ? { node: range.startContainer, offset: range.startOffset } : null;
-}
-
 /** The offset in the source of the place double-clicked in the notes as
  *  shown (`noteSourceOffset`), or null where no block is. */
 function sourceOffsetAt(ev) {
@@ -101565,17 +101623,8 @@ function sourceOffsetAt(ev) {
   // In a table, the cell's own text; elsewhere, the block's.
   const td = ev.target.closest('td, th');
   const scope = td && block.contains(td) ? td : block;
-  const cell = scope === td ? { row: [...td.closest('table').querySelectorAll('tr')].indexOf(td.parentElement), column: [...td.parentElement.children].indexOf(td) } : null;
-  const all = scope.textContent;
-  const at = textAt(ev.clientX, ev.clientY);
-  let before = '';
-  if (at && scope.contains(at.node)) {
-    const range = document.createRange();
-    range.selectNodeContents(scope);
-    range.setEnd(at.node, at.offset);
-    before = range.toString();
-  }
-  return noteSourceOffset(notes(), { from, to, cell, before, after: all.slice(before.length) });
+  const cell = scope === td ? cellPlace(td) : null;
+  return noteSourceOffset(notes(), { from, to, cell, ...textAround(scope, { x: ev.clientX, y: ev.clientY }) });
 }
 
 /** Open the source at the place double-clicked: the text cursor there, its
@@ -101646,13 +101695,7 @@ function indentLines(field, outdent) {
 }
 
 function onSourceKey(ev) {
-  const tableKey = ev.altKey && ev.shiftKey && !ev.ctrlKey && !ev.metaKey && TABLE_KEYS[ev.key.length === 1 ? ev.key.toUpperCase() : ev.key];
-  if (tableKey && notesTableAt(win.source.value, win.source.selectionStart)) {
-    ev.preventDefault();
-    ev.stopPropagation();
-    editTable(tableKey);
-    return;
-  }
+  if (tableKeyDown(ev, win.source)) return;
   if (ev.key === 'Tab' && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
     ev.preventDefault();
     indentLines(win.source, ev.shiftKey);
@@ -101670,29 +101713,14 @@ function onSourceKey(ev) {
 
 // ----- inserting a table ------------------------------------------------------------
 
-/** The most columns and rows the Table grid offers. */
-const TABLE_GRID = { columns: 8, rows: 8 };
-
-/** Edit the table the text cursor is in (`editNotesTable`): the table's lines
- *  replaced as typing does, so the field's Ctrl+Z undoes it, the text cursor
- *  left in its cell. */
-function editTable(action) {
-  if (!win || !editing) return;
-  const field = win.source;
-  const result = editNotesTable(field.value, field.selectionStart, action);
-  if (!result) return;
-  if (result.block !== field.value.slice(result.from, result.to)) insertText(field, result.from, result.to, result.block);
-  field.focus();
-  field.setSelectionRange(result.caret, result.caret);
-}
-
 /** Table: with the text cursor in a table, what to do with it; else a grid to
- *  pick a new table's size from. */
+ *  pick a new table's size from. It goes in at the text cursor. */
 function openTable() {
   if (!win || !editing) return;
-  const table = notesTableAt(win.source.value, win.source.selectionStart);
-  if (table) openTableMenu(table);
-  else openTableGrid();
+  const field = win.source;
+  if (openTableMenu(win.table, field)) return;
+  const [start, end] = [field.selectionStart, field.selectionEnd];
+  openTableSizesAtButton(win.table, (columns, rows) => insertBlock(field, start, end, notesTable(columns, rows), 2));
 }
 
 /** A submenu with more items than this scrolls. */
@@ -101743,47 +101771,6 @@ function insertEmbed(field, start, end, item) {
   field.setSelectionRange(from, from + item.caption.length);
 }
 
-function openTableMenu(table) {
-  const box = win.table.getBoundingClientRect();
-  const menu = openMenuAt(box.left, box.bottom + 4, `Table ${table.rows[0].length} × ${table.rows.length}`, { above: box.top - 4 });
-  if (!menu) return;
-  const first = appendTableItems(menu, table, editTable);
-  first.focus();
-}
-
-/** A grid to pick the columns and rows (the heading row among them)
- *  from; the table goes in at the text cursor, on lines of its own. */
-function openTableGrid() {
-  const field = win.source;
-  const [start, end] = [field.selectionStart, field.selectionEnd];
-  const box = win.table.getBoundingClientRect();
-  const menu = openMenuAt(box.left, box.bottom + 4, 'Table', { above: box.top - 4 });
-  if (!menu) return;
-  const heading = menu.querySelector('.context-menu-heading');
-  const cells = [];
-  const mark = (columns, rows) => {
-    heading.textContent = columns ? `Table ${columns} × ${rows}` : 'Table';
-    for (const cell of cells) cell.classList.toggle('chosen', Number(cell.dataset.column) <= columns && Number(cell.dataset.row) <= rows);
-  };
-  const grid = el('div', { class: 'notes-table-grid', role: 'grid', 'aria-label': 'Columns and rows' });
-  for (let row = 1; row <= TABLE_GRID.rows; row++) {
-    for (let column = 1; column <= TABLE_GRID.columns; column++) {
-      const cell = el('button', { type: 'button', class: 'notes-table-cell', 'data-column': String(column), 'data-row': String(row), 'aria-label': `${column} × ${row}` });
-      cell.addEventListener('pointerenter', () => mark(column, row));
-      cell.addEventListener('focus', () => mark(column, row));
-      cell.addEventListener('click', () => {
-        closeComponentContextMenu();
-        insertTable(field, start, end, column, row);
-      });
-      cells.push(cell);
-      grid.append(cell);
-    }
-  }
-  grid.addEventListener('pointerleave', () => mark(0, 0));
-  menu.append(grid);
-  cells[0].focus();
-}
-
 /** Ask at the text cursor how pasted table text goes in: Table (the default,
  *  Enter) or Text; closing the menu any other way pastes the text. */
 function askPasteAsTable(text, rows) {
@@ -101807,10 +101794,6 @@ function askPasteAsTable(text, rows) {
 /** Put `text` in for start..end of the source, as typing does. */
 function insertText(field, start, end, text) {
   if (win && field === win.source) replaceFieldText(field, start, end, text);
-}
-
-function insertTable(field, start, end, columns, rows) {
-  insertBlock(field, start, end, notesTable(columns, rows), 2);
 }
 
 /** Put a block (a table) in for the field's start..end, on lines of its
@@ -107653,7 +107636,7 @@ let componentPaletteItems, shortPlacementLabel; __bind(() => { ({ componentPalet
 let canvasEl, componentsListEl, netsListEl, detailEl, panelFilterEl, sidePanelEl, sidePanelToggleEl; __bind(() => { ({ canvasEl, componentsListEl, netsListEl, detailEl, panelFilterEl, sidePanelEl, sidePanelToggleEl } = __require("src/web/elements.js")); });
 let logLine; __bind(() => { ({ logLine } = __require("src/web/status-bar-ui.js")); });
 let clearDiagnosticFocus; __bind(() => { ({ clearDiagnosticFocus } = __require("src/web/design-check-ui.js")); });
-let hasComponentAttributes, openComponentAttributesMenu, openComponentContextMenu, selectContextTarget; __bind(() => { ({ hasComponentAttributes, openComponentAttributesMenu, openComponentContextMenu, selectContextTarget } = __require("src/web/context-menu.js")); });
+let hasComponentAttributes, labelHeading, openComponentAttributesMenu, openComponentContextMenu, selectContextTarget; __bind(() => { ({ hasComponentAttributes, labelHeading, openComponentAttributesMenu, openComponentContextMenu, selectContextTarget } = __require("src/web/context-menu.js")); });
 let bindInlineEditorKeys, inlineEditSchematicBlock, openReferenceMarkerEditor; __bind(() => { ({ bindInlineEditorKeys, inlineEditSchematicBlock, openReferenceMarkerEditor } = __require("src/web/label-editor.js")); });
 let plainMarkup; __bind(() => { ({ plainMarkup } = __require("src/web/beats-ui.js")); });
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
@@ -108203,6 +108186,8 @@ function renderDetail() {
       ? detailHeader('Parts table', 'sizes and values')
       : label.plot
       ? detailHeader(label.plot.kind === 'response' ? 'Response graph' : label.plot.kind === 'swing' ? 'Swing graph' : label.plot.kind === 'step' ? 'Step response' : label.plot.kind === 'locus' ? 'Root locus' : label.plot.kind === 'data' ? 'Data plot' : 'Bode sketch', 'plot')
+      : label.tabular
+      ? detailHeader(labelHeading(label), '')
       : detailHeader(label.text || '(empty)', label.kind === 'label' ? '' : label.kind));
     const list = document.createElement('dl');
     list.className = 'detail-props';
@@ -112011,7 +111996,7 @@ function renderStatus() {
   const comp = selectedComp();
   const label = selectedLabel();
   const sel = label
-    ? labelSummary({ kind: label.isNetLabel?.() ? 'net' : label.owner ? 'instance' : 'annotation', text: label.text, more: editor.selLabels.size - 1 })
+    ? labelSummary({ kind: label.isNetLabel?.() ? 'net' : label.owner ? 'instance' : label.tabular ? 'table' : 'annotation', text: label.tabular ? label.figure?.id || '' : label.text, more: editor.selLabels.size - 1 })
     : comp
       ? `${comp.refdes}${editor.multi.size > 1 ? ` +${editor.multi.size - 1}` : ''}`
       : '';
@@ -112030,7 +112015,7 @@ function renderStatus() {
   if (editor.labelMode === 'highlight') parts.push('click a wire, pin, net label, rail marker, or port to cycle its net color · 8 removes all · Esc exits');
   if (editor.labelMode === 'annotation') parts.push('click anywhere for free text · Esc cancel');
   if (editor.labelMode === 'equation') parts.push('click anywhere for LaTeX equation · Enter/blur commit · Esc cancel');
-  if (editor.labelMode === 'table') parts.push('click to place a table · & between cells · Shift+Enter a row · Enter commits · Esc exits');
+  if (editor.labelMode === 'table') parts.push('click to place a table, then pick its size · Esc exits');
   if (editor.wire) {
     parts.push(
       `${editor.terminalSnap ? 'TERMINAL SNAP · ' : ''}` + (editor.wire.source
@@ -114603,6 +114588,235 @@ function syncSymmetryAxis() {
 
 };
 
+__modules["src/web/table-editing.js"] = function (__require, __exports) {
+__exports.openTableMenu = openTableMenu;
+__exports.tableKeyDown = tableKeyDown;
+__exports.tablePaste = tablePaste;
+__exports.textAround = textAround;
+__exports.drawnTableOffset = drawnTableOffset;
+__exports.keepTableCorner = keepTableCorner;
+__exports.appendDrawnTableMenu = appendDrawnTableMenu;
+let TABLE_KEYS, editNotesTable, notesTableActions, notesTableAt, tableCellCaret; __bind(() => { ({ TABLE_KEYS, editNotesTable, notesTableActions, notesTableAt, tableCellCaret } = __require("src/core/tabular.js")); });
+let pasteTableCells; __bind(() => { ({ pasteTableCells } = __require("src/core/notes.js")); });
+let noteSourceOffset; __bind(() => { ({ noteSourceOffset } = __require("src/core/notes-place.js")); });
+let el, replaceFieldText; __bind(() => { ({ element: el, replaceFieldText } = __require("src/web/dom.js")); });
+let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
+let logLine; __bind(() => { ({ logLine } = __require("src/web/status-bar-ui.js")); });
+let appendContextItem, appendContextSubmenu, closeComponentContextMenu, openMenuAt; __bind(() => { ({ appendContextItem, appendContextSubmenu, closeComponentContextMenu, openMenuAt } = __require("src/web/context-menu.js")); });
+let alignLabelColumn, commit; __bind(() => { ({ alignLabelColumn, commit } = __require("src/web/main.js")); });
+/**
+ * The tools of a table's text, the same for a table in the notes
+ * (notes-window.js) and a table on the drawing (label-editor.js): the grid
+ * to pick a new table's size from, the Table… menu, the Alt+Shift keys, and
+ * a paste of cells. The edits are core/tabular.js's `editNotesTable`.
+ */
+
+
+
+
+
+
+
+
+
+
+/** The most columns and rows the size grid offers. */
+const TABLE_GRID = { columns: 8, rows: 8 };
+
+/** A table's menu items: [label, action, key] in groups (`editNotesTable`). */
+const TABLE_MENU = [
+  [['Format', 'format', 'Alt+Shift+F']],
+  [['Insert column left', 'insert-column-left'], ['Insert column right', 'insert-column-right'], ['Move column left', 'move-column-left', 'Alt+Shift+←'], ['Move column right', 'move-column-right', 'Alt+Shift+→'], ['Delete column', 'delete-column']],
+  [['Insert row above', 'insert-row-above'], ['Insert row below', 'insert-row-below'], ['Move row up', 'move-row-up', 'Alt+Shift+↑'], ['Move row down', 'move-row-down', 'Alt+Shift+↓'], ['Delete row', 'delete-row']],
+];
+const TABLE_ALIGN = [['Left', 'align-left', 'left'], ['Center', 'align-center', 'center'], ['Right', 'align-right', 'right'], ['None', 'align-none', null]];
+
+/** What to do with a table (`notesTableAt`'s, at its cell). `apply(action)`
+ *  does it. Returns the first item. */
+function appendTableItems(parent, table, apply) {
+  const applies = notesTableActions(table);
+  let first = null;
+  for (const items of TABLE_MENU) {
+    const group = el('div', { class: 'context-menu-group' });
+    for (const [label, action, shortcut = ''] of items) {
+      const item = appendContextItem(group, label, () => apply(action), { disabled: !applies[action], shortcut });
+      first ||= item;
+    }
+    parent.append(group);
+  }
+  appendContextSubmenu(parent, 'Align column', (submenu) => {
+    for (const [label, action, align] of TABLE_ALIGN) appendContextItem(submenu, label, () => apply(action), { active: table.align[table.column] === align });
+  });
+  return first;
+}
+
+/** Open the shared menu at a button, above it when that has the room. */
+function menuAtButton(button, heading) {
+  const box = button.getBoundingClientRect();
+  return openMenuAt(box.left, box.bottom + 4, heading, { above: box.top - 4 });
+}
+
+/** A grid to pick the columns and rows (the heading row among them) of a
+ *  new table from, in the menu `open(heading)` opens: `pick(columns, rows)`. */
+function tableSizeMenu(open, pick) {
+  const menu = open('Table');
+  if (!menu) return;
+  const heading = menu.querySelector('.context-menu-heading');
+  const cells = [];
+  const mark = (columns, rows) => {
+    heading.textContent = columns ? `Table ${columns} × ${rows}` : 'Table';
+    for (const cell of cells) cell.classList.toggle('chosen', Number(cell.dataset.column) <= columns && Number(cell.dataset.row) <= rows);
+  };
+  const grid = el('div', { class: 'table-size-grid', role: 'grid', 'aria-label': 'Columns and rows' });
+  for (let row = 1; row <= TABLE_GRID.rows; row++) {
+    for (let column = 1; column <= TABLE_GRID.columns; column++) {
+      const cell = el('button', { type: 'button', class: 'table-size-cell', 'data-column': String(column), 'data-row': String(row), 'aria-label': `${column} × ${row}` });
+      cell.addEventListener('pointerenter', () => mark(column, row));
+      cell.addEventListener('focus', () => mark(column, row));
+      cell.addEventListener('click', () => {
+        closeComponentContextMenu();
+        pick(column, row);
+      });
+      cells.push(cell);
+      grid.append(cell);
+    }
+  }
+  grid.addEventListener('pointerleave', () => mark(0, 0));
+  menu.append(grid);
+  cells[0].focus();
+}
+
+/** The size grid at a button, or at a point of the page. */
+const openTableSizesAtButton = (button, pick) => tableSizeMenu((heading) => menuAtButton(button, heading), pick);
+const openTableSizesAt = ({ x, y }, pick) => tableSizeMenu((heading) => openMenuAt(x, y, heading), pick);
+
+/** Edit the table the text cursor of `field` is in: the table's lines are
+ *  replaced as typing does, so the field's Ctrl+Z undoes it, and the text
+ *  cursor stays in its cell. */
+function editTable(field, action) {
+  const result = editNotesTable(field.value, field.selectionStart, action);
+  if (result) replaceTable(field, result);
+}
+
+function replaceTable(field, { from, to, block, caret }) {
+  if (block !== field.value.slice(from, to)) replaceFieldText(field, from, to, block);
+  field.focus();
+  field.setSelectionRange(caret, caret);
+}
+
+/** Table… with the text cursor of `field` in a table: what to do with it,
+ *  in a menu at the button. False when it is in none. */
+function openTableMenu(button, field) {
+  const table = notesTableAt(field.value, field.selectionStart);
+  if (!table) return false;
+  const menu = menuAtButton(button, `Table ${table.rows[0].length} × ${table.rows.length}`);
+  if (!menu) return true;
+  const first = appendTableItems(menu, table, (action) => editTable(field, action));
+  // The field keeps the keyboard when the menu closes.
+  editor.contextMenuDismiss = () => field.focus({ preventScroll: true });
+  first.focus({ preventScroll: true });
+  return true;
+}
+
+/** The Alt+Shift keys of a table; true when the key was one of them and the
+ *  text cursor is in a table. */
+function tableKeyDown(ev, field) {
+  const action = ev.altKey && ev.shiftKey && !ev.ctrlKey && !ev.metaKey && TABLE_KEYS[ev.key.length === 1 ? ev.key.toUpperCase() : ev.key];
+  if (!action || !notesTableAt(field.value, field.selectionStart)) return false;
+  ev.preventDefault();
+  ev.stopPropagation();
+  editTable(field, action);
+  return true;
+}
+
+/** Cells pasted with the text cursor in a table (`pasteTableCells`) go in
+ *  it; true when they did. */
+function tablePaste(ev, field) {
+  const result = pasteTableCells(field.value, field.selectionStart, field.selectionEnd, ev.clipboardData?.getData('text/plain') || '');
+  if (!result) return false;
+  ev.preventDefault();
+  replaceTable(field, result);
+  return true;
+}
+
+// ----- a place in a table as shown --------------------------------------------------
+
+/** The text position under a point of the page: `{ node, offset }`, or null. */
+function textAt(x, y) {
+  const position = document.caretPositionFromPoint?.(x, y);
+  if (position) return { node: position.offsetNode, offset: position.offset };
+  const range = document.caretRangeFromPoint?.(x, y);
+  return range ? { node: range.startContainer, offset: range.startOffset } : null;
+}
+
+/** What an element's text is on each side of a point of the page. */
+function textAround(scope, { x, y }) {
+  const all = scope.textContent;
+  const at = textAt(x, y);
+  if (!at || !scope.contains(at.node)) return { before: '', after: all };
+  const range = document.createRange();
+  range.selectNodeContents(scope);
+  range.setEnd(at.node, at.offset);
+  const before = range.toString();
+  return { before, after: all.slice(before.length) };
+}
+
+/** The place of a shown table's cell element, as `tableCellSpan` takes it. */
+const cellPlace = (td) => ({
+  row: [...td.closest('table').querySelectorAll('tr')].indexOf(td.parentElement),
+  column: [...td.parentElement.children].indexOf(td),
+});
+
+/** The cell element of a table on the drawing under a point of the page. */
+function drawnTableCell(label, point) {
+  const group = point && document.querySelector(`#canvas [data-label-id="${CSS.escape(label.id)}"]`);
+  const cells = group ? [...group.querySelectorAll('.schematic-table :is(th, td)')] : [];
+  return cells.find((cell) => {
+    const box = cell.getBoundingClientRect();
+    return point.x >= box.left && point.x <= box.right && point.y >= box.top && point.y <= box.bottom;
+  }) || null;
+}
+
+/** The offset in a drawn table's text of the point double-clicked, as the
+ *  notes find theirs; its first cell when the point is on none. */
+function drawnTableOffset(label, point = null) {
+  const td = drawnTableCell(label, point);
+  if (!td) return tableCellCaret(label.text, 0, 0) ?? 0;
+  return noteSourceOffset(label.text, { from: 0, to: label.text.split('\n').length - 1, cell: cellPlace(td), ...textAround(td, point) });
+}
+
+/** Keep a drawn table's top-left corner where it is (`at`) after the page
+ *  has measured its new text. */
+function keepTableCorner(label, at) {
+  alignLabelColumn([label.id], { left: at.x, top: at.y });
+}
+
+/** A table on the drawing's right-click Table: the same edits, at the cell
+ *  right-clicked, one undo step each. */
+function appendDrawnTableMenu(parent, label, point) {
+  if (!label.tabular) return;
+  const td = drawnTableCell(label, point);
+  const { row, column } = td ? cellPlace(td) : { row: 0, column: 0 };
+  const caret = tableCellCaret(label.text, row, column) ?? 0;
+  const table = notesTableAt(label.text, caret);
+  if (!table) return;
+  appendContextSubmenu(parent, 'Table', (submenu) => {
+    appendTableItems(submenu, table, (action) => {
+      const result = editNotesTable(label.text, caret, action);
+      if (!result || result.text === label.text) return;
+      const corner = label.bbox();
+      commit(() => label.setText(result.text));
+      keepTableCorner(label, corner);
+      logLine(`table ${label.figure?.id || label.id}: ${action.replace(/-/g, ' ')}`, 'status');
+    });
+  });
+}
+
+__exports.openTableSizesAtButton = openTableSizesAtButton;
+__exports.openTableSizesAt = openTableSizesAt;
+__exports.cellPlace = cellPlace;
+};
+
 __modules["src/web/tags-ui.js"] = function (__require, __exports) {
 __exports.setDocumentTags = setDocumentTags;
 __exports.renderTagsField = renderTagsField;
@@ -115425,7 +115639,6 @@ const TOOLBAR_IDS = {
   arrow: ['btn-arrow', 'btn-mode-arrow', 'tool-arrow', 'mode-arrow'],
   box: ['btn-box', 'btn-mode-box', 'tool-box', 'mode-box'],
   circle: ['btn-mode-circle'],
-  table: ['btn-mode-table'],
   line: ['btn-line', 'btn-mode-line', 'tool-line', 'mode-line'],
   rotate: ['btn-rotate', 'tool-rotate'],
   'mirror-x': ['btn-mirror-x', 'btn-mirror-horizontal', 'tool-mirror-x', 'tool-mirror-horizontal'],
@@ -115481,7 +115694,7 @@ function modeToolbarControlFor(state) {
 // tool and activates it on click; hover, right-click, or a long press opens
 // the strip with all of them. The real tool buttons live in the strip, so their
 // bindings and pressed state are unchanged.
-const RAIL_FLYOUT_TOOLS = ['annotation', 'arrow', 'box', 'circle', 'line', 'table'];
+const RAIL_FLYOUT_TOOLS = ['annotation', 'arrow', 'box', 'circle', 'line'];
 
 let railFlyoutTool = 'annotation';
 
@@ -115733,7 +115946,6 @@ function bindInteractionControls() {
     box: () => activateShapeAnnotation('box'),
     circle: () => activateShapeAnnotation('circle'),
     line: () => activateShapeAnnotation('line'),
-    table: activateTable,
     rotate: () => selectedTransform('rotate'),
     'mirror-x': () => selectedTransform('mirror-x'),
     'mirror-y': () => selectedTransform('mirror-y'),
@@ -116003,6 +116215,7 @@ function syncModeToolbarOverflow() {
 }
 
 function installToolbarUi() {
+  document.getElementById('btn-table')?.addEventListener('click', activateTable);
   if (toolbarEl) {
     new ResizeObserver(scheduleToolbarFit).observe(toolbarEl);
     document.fonts?.ready?.then(scheduleToolbarFit);
@@ -116434,7 +116647,7 @@ const EDITOR_KEYMAP = Object.freeze([
     ['Ctrl/Cmd+C', 'Copy the selected objects. You can paste them in this editor or in a different editor.'],
     ['copy a net label', 'A copied net label keeps its name. Paste it on a wire, or Ctrl-drag it, to give that name to the net.'],
     ['Ctrl/Cmd+Shift+C', 'Copy the selection as an image for other applications. If nothing is selected, copy the full drawing.'],
-    ['Ctrl/Cmd+V', 'Paste the copied objects at the cursor.'],
+    ['Ctrl/Cmd+V', 'Paste the copied objects, a picture, or the cells of a table at the cursor.'],
     ['Ctrl/Cmd+Shift+V', 'Paste the style of one copied object.'],
     ['Delete', 'Start the delete tool. Click the objects to delete. The tool stays on until Esc.'],
     ['dd', 'Delete the selected objects.'],

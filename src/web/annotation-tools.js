@@ -11,6 +11,8 @@ import { joinLineAnnotations } from '../core/line-join.js';
 import { netLabelPasteKind } from '../core/selection.js';
 import { expandLabelNames } from '../core/bus.js';
 import { addTable } from '../core/math-figure.js';
+import { notesTable } from '../core/notes.js';
+import { keepTableCorner, openTableSizesAt } from './table-editing.js';
 import { worldToClient } from './canvas-view.js';
 import { confirmChoice } from './file-dialog.js';
 import { constrainAxis } from './interaction.js';
@@ -193,17 +195,22 @@ export function placeEquationAt(world) {
   inlineEditLabel(label, { equationDraft: true });
 }
 
-/** A table of one's own (`addTable`), its top-left corner at the click,
- *  open to edit: its cells split at `&`, Shift+Enter a row, `\hline` a rule. */
+/** A table of one's own (`addTable`), its top-left corner at the click: the
+ *  notes' grid picks its size, then it is empty, and open to write in. One
+ *  click places one table, as the menu's plots do. */
 export function placeTableAt(world) {
   const point = { x: snap(world.x), y: snap(world.y) };
-  let label;
-  commit(() => { label = addTable(editor.circuit, { at: point }); });
-  setSelection([]);
-  setLabelSelection([label.id]);
-  logLine(`Added table ${label.figure.id}.`);
-  render();
-  inlineEditLabel(label);
+  openTableSizesAt(worldToClient(point.x, point.y), (columns, rows) => {
+    let label;
+    commit(() => { label = addTable(editor.circuit, { text: notesTable(columns, rows), at: point }); });
+    keepTableCorner(label, point);
+    activateSelect();
+    setSelection([]);
+    setLabelSelection([label.id]);
+    logLine(`Added table ${label.figure.id}.`);
+    render();
+    inlineEditLabel(label);
+  });
 }
 
 /** The next point of a line or arrow draft under `world`. Shift locks the

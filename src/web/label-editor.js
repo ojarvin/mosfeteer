@@ -4,7 +4,8 @@
  * marker's value, and a schematic block's caption.
  */
 
-import { TABLE_KEYS, editNotesTable, formatTabular } from '../core/tabular.js';
+import { formatNotesTable, formatTabular } from '../core/tabular.js';
+import { pastedTable } from '../core/notes.js';
 import { INTERFACE_PIN_TYPES, isReferenceMarker, componentNameIdentity, referenceMarkerInfo, stripMathDelimiters, applyMarkup, indentText } from '../core/model.js';
 import { supplyBars } from '../core/supply-bars.js';
 import { switchState } from '../core/beats.js';
@@ -15,16 +16,20 @@ import { TRANSFER_FUNCTION_TYPES, isCoefficientBlock, isRateChanger, isSignalBlo
 import { setPartValue } from '../core/part-moves.js';
 import { labelFontSize } from '../core/style.js';
 import { snap } from '../core/grid.js';
+import { element as el, replaceFieldText } from './dom.js';
 import { logLine } from './status-bar-ui.js';
 import { editor } from './editor-state.js';
 import { confirmNamedConnection, interfacePortNet, namedConnectionConflicts, portNameConflict, renameLabelThroughModel, reportPortNameConflict, restoreProvisionalLabel } from './net-names.js';
 import { commit, cycleLabelSelection, markModelChanged, recordHistoryEntry, render, selectedComps, snapshot, supplyBarGroup } from './main.js';
 import { noteTip } from './onboarding.js';
+import { drawnTableOffset, keepTableCorner, openTableMenu, tableKeyDown, tablePaste } from './table-editing.js';
+import { componentContextMenuEl } from './elements.js';
 
 /** Standard inline-editor keys: Enter or blur commits, Escape cancels, and
  *  Shift+Enter inserts a line break where the field accepts one. Extra keys
- *  are handled first and can claim the event by returning true. */
-export function bindInlineEditorKeys(input, done, { multiline = true, extraKeys = null } = {}) {
+ *  are handled first and can claim the event by returning true. `holds()`
+ *  keeps the editor open when the focus goes to a menu of its own. */
+export function bindInlineEditorKeys(input, done, { multiline = true, extraKeys = null, holds = null } = {}) {
   input.addEventListener('keydown', (ev) => {
     ev.stopPropagation();
     if (extraKeys?.(ev)) return;
@@ -32,7 +37,7 @@ export function bindInlineEditorKeys(input, done, { multiline = true, extraKeys 
     if (ev.key === 'Enter') { ev.preventDefault(); done(true); }
     else if (ev.key === 'Escape') { ev.preventDefault(); done(false); }
   });
-  input.addEventListener('blur', () => done(true));
+  input.addEventListener('blur', () => { if (!holds?.()) done(true); });
 }
 
 /** A box annotation's geometry and its child labels' anchors, to restore. */
@@ -243,6 +248,9 @@ export function inlineEditLabel(label, options = {}) {
   if (!label || label.role === 'signal-input-sign' || editor.inlineInput) return;
   const provisional = !!options.provisional;
   const equationDraft = !!options.equationDraft;
+  // A table opens with the text cursor in the cell at `options.at` (client
+  // coordinates), as the notes open at the place double-clicked.
+  const tableCaret = label.tabular ? drawnTableOffset(label, options.at) : null;
   const initialSnapshot = options.initialSnapshot || null;
   const initialName = options.initialName || '';
   // A joined supply bar is one rail: whatever this edit names, each supply on
@@ -267,7 +275,8 @@ export function inlineEditLabel(label, options = {}) {
   const pane = document.querySelector('.canvas-pane');
   const align = label.textAlign();
   const editorPad = 4;
-  // Ordinary Enter commits. Shift+Enter is reserved for inserting a newline
+  // Ordinary Enter commits (in a table it starts a line, as in the notes).
+  // Shift+Enter is reserved for inserting a newline
   // and is shared by each LabelInstance editor, including connector labels.
   const input = document.createElement('textarea');
   input.name = 'label-text';
@@ -302,6 +311,13 @@ export function inlineEditLabel(label, options = {}) {
   measure.className = 'label-inline-editor-measure';
   input.classList.toggle('mono', !!label.style?.mono);
   measure.classList.toggle('mono', !!label.style?.mono);
+  // A table is edited as the notes are: the source in the notes' type at its
+  // own size, with Table… and Done.
+  input.classList.toggle('table-source', label.tabular);
+  measure.classList.toggle('table-source', label.tabular);
+  const tableButton = label.tabular ? el('button', { type: 'button', class: 'window-action', title: 'Table', text: 'Table…', 'aria-haspopup': 'menu' }) : null;
+  const doneButton = label.tabular ? el('button', { type: 'button', class: 'window-action', title: 'Done (Esc)', text: 'Done' }) : null;
+  const tableBar = label.tabular ? el('div', { class: 'label-table-bar' }, [tableButton, doneButton]) : null;
   document.body.appendChild(measure);
   // The editor covers the text, not the label's grid box: the label's own
   // font at the current zoom, one line tall per line, centered where the text
@@ -317,8 +333,8 @@ export function inlineEditLabel(label, options = {}) {
     const alignedEdge = align === 'left' ? screenX(b.x + inset) - editorPad
       : align === 'right' ? screenX(b.x + b.w - inset) + editorPad
         : screenX(b.x + b.w / 2);
-    const fontPx = Math.max(6, labelFontSize(label.style?.width) * scale);
-    input.style.fontSize = `${fontPx}px`;
+    const fontPx = label.tabular ? parseFloat(getComputedStyle(input).fontSize) : Math.max(6, labelFontSize(label.style?.width) * scale);
+    if (!label.tabular) input.style.fontSize = `${fontPx}px`;
     measure.textContent = input.value || ' ';
     measure.style.fontSize = input.style.fontSize;
     // Long text wraps inside the visible canvas instead of running off it,
@@ -335,16 +351,34 @@ export function inlineEditLabel(label, options = {}) {
     input.style.height = `${height}px`;
     input.style.overflowY = input.scrollHeight > height + 1 ? 'auto' : 'hidden';
     const center = r.top + (b.y + b.h / 2 - editor.view.y) * scale;
-    input.style.top = `${Math.min(Math.max(center - height / 2, r.top + margin), r.bottom - margin - height)}px`;
+    const top = Math.min(Math.max(center - height / 2, r.top + margin), r.bottom - margin - height);
+    input.style.top = `${top}px`;
+    if (tableBar) {
+      // Below the source, or above it where the canvas ends.
+      const bar = tableBar.getBoundingClientRect();
+      const below = top + height + 4;
+      tableBar.style.left = `${Math.max(r.left + margin, Math.min(left, r.right - margin - bar.width))}px`;
+      tableBar.style.top = `${below + bar.height <= r.bottom ? below : Math.max(r.top, top - bar.height - 4)}px`;
+    }
   };
   input.relayout = resize;
+  document.body.appendChild(input);
+  if (tableBar) document.body.appendChild(tableBar);
   resize();
   input.addEventListener('input', resize);
-  document.body.appendChild(input);
+  // Cells pasted in the table are its rows, or all of it (`tablePaste`).
+  if (label.tabular) input.addEventListener('paste', (ev) => {
+    if (tablePaste(ev, input)) return;
+    const table = input.value.trim() ? null : pastedTable(ev.clipboardData?.getData('text/plain') || '');
+    if (!table) return;
+    ev.preventDefault();
+    replaceFieldText(input, 0, input.value.length, formatNotesTable(table));
+  });
   editor.inlineInput = input;
   render();
   input.focus({ preventScroll: true });
   if (equationDraft) input.setSelectionRange(Math.min(1, input.value.length), Math.min(1, input.value.length));
+  else if (label.tabular) input.setSelectionRange(tableCaret, tableCaret);
   else input.select();
   let closed = false;
   let prompting = false;
@@ -395,6 +429,7 @@ export function inlineEditLabel(label, options = {}) {
     editor.inlineInput = null;
     measure.remove();
     input.remove();
+    tableBar?.remove();
     if (valueOwner) {
       // An emptied value hides the label with it (setValue's sync).
       if (applyText && v !== valueOwner.value) commit(() => setPartValue(editor.circuit, valueOwner.refdes, v));
@@ -477,11 +512,13 @@ export function inlineEditLabel(label, options = {}) {
           commit(() => renameLabelThroughModel(label, v));
         }
       } else {
+        const corner = label.bbox();
         commit(() => {
           renameLabelThroughModel(label, v);
           nameBar(v);
           namePeers(v);
         });
+        if (label.tabular) keepTableCorner(label, corner);
         if (switchState(owner)) noteTip('switch-phase-set');
       }
     }
@@ -513,21 +550,25 @@ export function inlineEditLabel(label, options = {}) {
     } else commit(() => renameLabelThroughModel(label, res.text));
     render();
   };
+  // Its Table… menu is open: the menu returns the keyboard as it closes.
+  let menuOpen = false;
+  tableButton?.addEventListener('pointerdown', (ev) => ev.preventDefault());
+  tableButton?.addEventListener('click', () => {
+    menuOpen = true;
+    if (!openTableMenu(tableButton, input)) input.focus({ preventScroll: true });
+  });
+  doneButton?.addEventListener('pointerdown', (ev) => ev.preventDefault());
+  doneButton?.addEventListener('click', () => done(true));
+  input.addEventListener('focus', () => { menuOpen = false; });
   bindInlineEditorKeys(input, done, {
+    holds: () => menuOpen && !componentContextMenuEl.hidden,
     extraKeys: (ev) => {
-      // A table takes the notes' table keys: Alt+Shift+F lines it up,
-      // Alt+Shift+arrows move the text cursor's column or row.
-      const tableKey = label.tabular && ev.altKey && ev.shiftKey && !ev.ctrlKey && !ev.metaKey
-        && TABLE_KEYS[ev.key.length === 1 ? ev.key.toUpperCase() : ev.key];
-      if (tableKey) {
-        ev.preventDefault();
-        const res = editNotesTable(input.value, input.selectionStart, tableKey);
-        if (res) {
-          input.value = res.text;
-          input.setSelectionRange(res.caret, res.caret);
-          input.dispatchEvent(new Event('input'));
-        }
-        return true;
+      // A table takes the notes' keys: those of a table, Enter for the next
+      // line, and Esc or Ctrl+Enter when it is done.
+      if (label.tabular) {
+        if (tableKeyDown(ev, input)) return true;
+        if (ev.key === 'Enter' && !ev.ctrlKey && !ev.metaKey) return true;
+        if (ev.key === 'Escape') { ev.preventDefault(); done(true); return true; }
       }
       if (ev.key === 'Tab' && freeText && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
         ev.preventDefault();

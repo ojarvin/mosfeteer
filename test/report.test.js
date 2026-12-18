@@ -512,7 +512,7 @@ test('a table of one\'s own: placed by the table command as a Markdown table, a 
   assert.deepEqual(figures.map((f) => [f.number, f.name, !!f.table]), [[1, 'T1', true]]);
   assert.match(html, /<a href="#table-1" class="note-figure-ref" data-figure="T1">Table 1<\/a>/);
   const table = html.slice(html.indexOf('<figure id="table-1"'), html.indexOf('</figure>', html.indexOf('<figure id="table-1"')));
-  assert.match(table, /<figcaption><span class="figure-number">Table 1\.<\/span> Corners\.<\/figcaption><table class="report-table ruled"><thead><tr><th>Corner<\/th><th style="text-align:right">Gain<\/th><th style="text-align:right"><math/);
+  assert.match(table, /<figcaption><span class="figure-number">Table 1\.<\/span> Corners\.<\/figcaption><table class="report-table ruled"><thead><tr><th style="text-align:left">Corner<\/th><th style="text-align:right">Gain<\/th><th style="text-align:right"><math/);
   assert.match(table, /<tr class="rule-above"><td colspan="3">At 85 °C<\/td><\/tr><\/tbody><\/table>$/);
   // Drawn on the drawing as the report sets it: rules above, under the heading, below.
   const svg = svgString(circuit);

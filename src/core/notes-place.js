@@ -8,7 +8,7 @@
  * word is compared by the words next to it and by how far into the block it is.
  */
 
-import { tableCellSpan } from './tabular.js';
+import { cellTextStart, tableCellSpan } from './tabular.js';
 
 const WORD = /[\p{L}\p{N}]+/gu;
 const LINK_ADDRESS = /\]\([^)\s]+\)/g;
@@ -40,7 +40,7 @@ export function noteSourceOffset(notes, { from, to, before = '', after = '', cel
   // The word the place is in or after, else the first one.
   const index = Math.max(0, shown.findLastIndex((entry) => entry.at <= before.length));
   const target = shown[index];
-  if (!target) return base + (source.match(/^\s*/)[0].length || 0);
+  if (!target) return base + (cell ? cellTextStart(source) : source.match(/^\s*/)[0].length);
   const score = (place, k) => {
     const same = (step) => (places[k + step]?.word === shown[index + step]?.word ? 1 : 0);
     const far = Math.abs(place.at / Math.max(1, source.length) - target.at / Math.max(1, before.length + after.length));

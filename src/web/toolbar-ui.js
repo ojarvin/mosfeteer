@@ -109,7 +109,6 @@ const TOOLBAR_IDS = {
   arrow: ['btn-arrow', 'btn-mode-arrow', 'tool-arrow', 'mode-arrow'],
   box: ['btn-box', 'btn-mode-box', 'tool-box', 'mode-box'],
   circle: ['btn-mode-circle'],
-  table: ['btn-mode-table'],
   line: ['btn-line', 'btn-mode-line', 'tool-line', 'mode-line'],
   rotate: ['btn-rotate', 'tool-rotate'],
   'mirror-x': ['btn-mirror-x', 'btn-mirror-horizontal', 'tool-mirror-x', 'tool-mirror-horizontal'],
@@ -165,7 +164,7 @@ function modeToolbarControlFor(state) {
 // tool and activates it on click; hover, right-click, or a long press opens
 // the strip with all of them. The real tool buttons live in the strip, so their
 // bindings and pressed state are unchanged.
-const RAIL_FLYOUT_TOOLS = ['annotation', 'arrow', 'box', 'circle', 'line', 'table'];
+const RAIL_FLYOUT_TOOLS = ['annotation', 'arrow', 'box', 'circle', 'line'];
 
 let railFlyoutTool = 'annotation';
 
@@ -417,7 +416,6 @@ function bindInteractionControls() {
     box: () => activateShapeAnnotation('box'),
     circle: () => activateShapeAnnotation('circle'),
     line: () => activateShapeAnnotation('line'),
-    table: activateTable,
     rotate: () => selectedTransform('rotate'),
     'mirror-x': () => selectedTransform('mirror-x'),
     'mirror-y': () => selectedTransform('mirror-y'),
@@ -687,6 +685,7 @@ export function syncModeToolbarOverflow() {
 }
 
 export function installToolbarUi() {
+  document.getElementById('btn-table')?.addEventListener('click', activateTable);
   if (toolbarEl) {
     new ResizeObserver(scheduleToolbarFit).observe(toolbarEl);
     document.fonts?.ready?.then(scheduleToolbarFit);

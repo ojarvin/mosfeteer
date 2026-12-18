@@ -17,8 +17,7 @@
  */
 
 import { addFindScope } from './find-scope.js';
-import { TABLE_KEYS } from '../core/tabular.js';
-import { MAX_NOTES, editNotesTable, figureKey, markdownTable, normalizeNotes, noteFigures, notePictureIds, notesTableAt, notesMarkdown, notesTable, pastedTableRows, resolveMention } from '../core/notes.js';
+import { MAX_NOTES, figureKey, markdownTable, normalizeNotes, noteFigures, notePictureIds, notesMarkdown, notesTable, pastedTableRows, resolveMention } from '../core/notes.js';
 import { MAX_NOTE_PICTURES } from '../core/model.js';
 import { renderNotes } from '../core/notes-markdown.js';
 import { mentionValue, partValues } from '../core/mention-values.js';
@@ -34,8 +33,9 @@ import { openDocumentPath } from './document-session.js';
 import { logLine } from './status-bar-ui.js';
 import { beginSettingsEdit, endSettingsEdit, markSettingsChanged, render, setSelection, targetAt } from './main.js';
 import { element as el, replaceFieldText } from './dom.js';
+import { cellPlace, openTableMenu, openTableSizesAtButton, tableKeyDown, tablePaste, textAround } from './table-editing.js';
 import { attachNoteCompletion, caretPoint, showInField } from './notes-completion.js';
-import { appendContextItem, appendContextSubmenu, appendTableItems, closeComponentContextMenu, openMenuAt } from './context-menu.js';
+import { appendContextItem, appendContextSubmenu, closeComponentContextMenu, openMenuAt } from './context-menu.js';
 import { showDesignInReference } from './reference-window.js';
 import { reportTargets, resolveReportTarget } from '../core/report.js';
 import { SECTION_DETAIL, addMissingNoteFigures, addNoteFigure, missingNoteFigures, noteFigureEntry, notesInsertChoices, notesOutline, notesShowFigure, placeNoteMention } from '../core/notes-outline.js';
@@ -180,17 +180,20 @@ function onInput() {
 /** A picture pasted into the source: kept in the design under the next
  *  number. It goes at the text cursor as `![](picture:N)`. Text that reads as a
  *  table (a spreadsheet's range, CSV lines: `pastedTableRows`) asks how it
- *  goes in: as a Markdown table, or as the text it is. */
+ *  goes in: as a Markdown table, or as the text it is. In a table, they are
+ *  its rows (`tablePaste`). */
 function onSourcePaste(ev) {
   const file = [...(ev.clipboardData?.files || [])].find((item) => PASTED_IMAGE_TYPES.includes(item.type));
-  if (!file) {
-    const text = ev.clipboardData?.getData('text/plain') || '';
-    const rows = pastedTableRows(text);
-    if (!rows) return;
+  if (tablePaste(ev, win.source)) return;
+  // A spreadsheet copies its cells as text and also as a picture: the table comes first.
+  const text = ev.clipboardData?.getData('text/plain') || '';
+  const rows = pastedTableRows(text);
+  if (rows) {
     ev.preventDefault();
     askPasteAsTable(text, rows);
     return;
   }
+  if (!file) return;
   ev.preventDefault();
   if (notePictureIds(notes()).length >= MAX_NOTE_PICTURES) {
     logLine(`The notes have ${MAX_NOTE_PICTURES} pictures, the most that a design keeps.`, 'error');
@@ -209,14 +212,6 @@ function onSourcePaste(ev) {
   }).catch((err) => logLine(`Cannot paste the picture: ${err.message}`, 'error'));
 }
 
-/** The text position under a point of the page: `{ node, offset }`, or null. */
-function textAt(x, y) {
-  const position = document.caretPositionFromPoint?.(x, y);
-  if (position) return { node: position.offsetNode, offset: position.offset };
-  const range = document.caretRangeFromPoint?.(x, y);
-  return range ? { node: range.startContainer, offset: range.startOffset } : null;
-}
-
 /** The offset in the source of the place double-clicked in the notes as
  *  shown (`noteSourceOffset`), or null where no block is. */
 function sourceOffsetAt(ev) {
@@ -226,17 +221,8 @@ function sourceOffsetAt(ev) {
   // In a table, the cell's own text; elsewhere, the block's.
   const td = ev.target.closest('td, th');
   const scope = td && block.contains(td) ? td : block;
-  const cell = scope === td ? { row: [...td.closest('table').querySelectorAll('tr')].indexOf(td.parentElement), column: [...td.parentElement.children].indexOf(td) } : null;
-  const all = scope.textContent;
-  const at = textAt(ev.clientX, ev.clientY);
-  let before = '';
-  if (at && scope.contains(at.node)) {
-    const range = document.createRange();
-    range.selectNodeContents(scope);
-    range.setEnd(at.node, at.offset);
-    before = range.toString();
-  }
-  return noteSourceOffset(notes(), { from, to, cell, before, after: all.slice(before.length) });
+  const cell = scope === td ? cellPlace(td) : null;
+  return noteSourceOffset(notes(), { from, to, cell, ...textAround(scope, { x: ev.clientX, y: ev.clientY }) });
 }
 
 /** Open the source at the place double-clicked: the text cursor there, its
@@ -307,13 +293,7 @@ function indentLines(field, outdent) {
 }
 
 function onSourceKey(ev) {
-  const tableKey = ev.altKey && ev.shiftKey && !ev.ctrlKey && !ev.metaKey && TABLE_KEYS[ev.key.length === 1 ? ev.key.toUpperCase() : ev.key];
-  if (tableKey && notesTableAt(win.source.value, win.source.selectionStart)) {
-    ev.preventDefault();
-    ev.stopPropagation();
-    editTable(tableKey);
-    return;
-  }
+  if (tableKeyDown(ev, win.source)) return;
   if (ev.key === 'Tab' && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
     ev.preventDefault();
     indentLines(win.source, ev.shiftKey);
@@ -331,29 +311,14 @@ function onSourceKey(ev) {
 
 // ----- inserting a table ------------------------------------------------------------
 
-/** The most columns and rows the Table grid offers. */
-const TABLE_GRID = { columns: 8, rows: 8 };
-
-/** Edit the table the text cursor is in (`editNotesTable`): the table's lines
- *  replaced as typing does, so the field's Ctrl+Z undoes it, the text cursor
- *  left in its cell. */
-function editTable(action) {
-  if (!win || !editing) return;
-  const field = win.source;
-  const result = editNotesTable(field.value, field.selectionStart, action);
-  if (!result) return;
-  if (result.block !== field.value.slice(result.from, result.to)) insertText(field, result.from, result.to, result.block);
-  field.focus();
-  field.setSelectionRange(result.caret, result.caret);
-}
-
 /** Table: with the text cursor in a table, what to do with it; else a grid to
- *  pick a new table's size from. */
+ *  pick a new table's size from. It goes in at the text cursor. */
 function openTable() {
   if (!win || !editing) return;
-  const table = notesTableAt(win.source.value, win.source.selectionStart);
-  if (table) openTableMenu(table);
-  else openTableGrid();
+  const field = win.source;
+  if (openTableMenu(win.table, field)) return;
+  const [start, end] = [field.selectionStart, field.selectionEnd];
+  openTableSizesAtButton(win.table, (columns, rows) => insertBlock(field, start, end, notesTable(columns, rows), 2));
 }
 
 /** A submenu with more items than this scrolls. */
@@ -404,47 +369,6 @@ function insertEmbed(field, start, end, item) {
   field.setSelectionRange(from, from + item.caption.length);
 }
 
-function openTableMenu(table) {
-  const box = win.table.getBoundingClientRect();
-  const menu = openMenuAt(box.left, box.bottom + 4, `Table ${table.rows[0].length} × ${table.rows.length}`, { above: box.top - 4 });
-  if (!menu) return;
-  const first = appendTableItems(menu, table, editTable);
-  first.focus();
-}
-
-/** A grid to pick the columns and rows (the heading row among them)
- *  from; the table goes in at the text cursor, on lines of its own. */
-function openTableGrid() {
-  const field = win.source;
-  const [start, end] = [field.selectionStart, field.selectionEnd];
-  const box = win.table.getBoundingClientRect();
-  const menu = openMenuAt(box.left, box.bottom + 4, 'Table', { above: box.top - 4 });
-  if (!menu) return;
-  const heading = menu.querySelector('.context-menu-heading');
-  const cells = [];
-  const mark = (columns, rows) => {
-    heading.textContent = columns ? `Table ${columns} × ${rows}` : 'Table';
-    for (const cell of cells) cell.classList.toggle('chosen', Number(cell.dataset.column) <= columns && Number(cell.dataset.row) <= rows);
-  };
-  const grid = el('div', { class: 'notes-table-grid', role: 'grid', 'aria-label': 'Columns and rows' });
-  for (let row = 1; row <= TABLE_GRID.rows; row++) {
-    for (let column = 1; column <= TABLE_GRID.columns; column++) {
-      const cell = el('button', { type: 'button', class: 'notes-table-cell', 'data-column': String(column), 'data-row': String(row), 'aria-label': `${column} × ${row}` });
-      cell.addEventListener('pointerenter', () => mark(column, row));
-      cell.addEventListener('focus', () => mark(column, row));
-      cell.addEventListener('click', () => {
-        closeComponentContextMenu();
-        insertTable(field, start, end, column, row);
-      });
-      cells.push(cell);
-      grid.append(cell);
-    }
-  }
-  grid.addEventListener('pointerleave', () => mark(0, 0));
-  menu.append(grid);
-  cells[0].focus();
-}
-
 /** Ask at the text cursor how pasted table text goes in: Table (the default,
  *  Enter) or Text; closing the menu any other way pastes the text. */
 function askPasteAsTable(text, rows) {
@@ -468,10 +392,6 @@ function askPasteAsTable(text, rows) {
 /** Put `text` in for start..end of the source, as typing does. */
 function insertText(field, start, end, text) {
   if (win && field === win.source) replaceFieldText(field, start, end, text);
-}
-
-function insertTable(field, start, end, columns, rows) {
-  insertBlock(field, start, end, notesTable(columns, rows), 2);
 }
 
 /** Put a block (a table) in for the field's start..end, on lines of its

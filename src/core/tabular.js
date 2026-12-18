@@ -110,7 +110,8 @@ export function tableHtml({ columns, align, rows }, { cell, css = {}, ruleClass 
   };
   const alignCss = (k) => (align[k] ? `text-align:${align[k]}` : '');
   const [head, ...body] = rows;
-  const heading = `<thead><tr>${head.map((text, k) => `<th${style(alignCss(k), css.th)}>${cell(cellText(text), { header: true })}</th>`).join('')}</tr></thead>`;
+  // A browser centers a heading: without an alignment it is on the left, as its column.
+  const heading = `<thead><tr>${head.map((text, k) => `<th${style(alignCss(k) || 'text-align:left', css.th)}>${cell(cellText(text), { header: true })}</th>`).join('')}</tr></thead>`;
   const out = [];
   body.forEach((cells, index) => {
     if (!cells) return;
@@ -296,8 +297,7 @@ export function editNotesTable(text, caret, action) {
   for (let k = 0; k < cellColumn; k++) bar = nextBar(line, bar + 1);
   // At the cell's text, or just past its bar's space when it is empty.
   const end = nextBar(line, bar + 1);
-  const inside = line.slice(bar + 1, end);
-  const lead = inside.trim() ? inside.length - inside.trimStart().length : 1;
+  const lead = cellTextStart(line.slice(bar + 1, end));
   return {
     text: text.slice(0, table.from) + block + text.slice(table.to),
     caret: table.from + offset + bar + 1 + lead,
@@ -350,8 +350,15 @@ export function texTableMarkdown(text, columns = '') {
   return formatNotesTable({ rows, align });
 }
 
-/** Where a cell starts (`tableCellSpan`), for the text cursor of an edit. */
-export const tableCellCaret = (text, row, column) => tableCellSpan(text, row, column)?.start ?? null;
+/** Where to write in a cell's source: at its text, or after the space that
+ *  follows the bar of an empty cell. */
+export const cellTextStart = (source) => (source.trim() ? source.search(/\S/) : Math.min(1, source.length));
+
+/** Where a cell's text starts (`tableCellSpan`), for the text cursor of an edit. */
+export function tableCellCaret(text, row, column) {
+  const span = tableCellSpan(text, row, column);
+  return span && span.start + cellTextStart(text.slice(span.start, span.end));
+}
 
 /** Where a cell is in a table's text, `{ start, end }`: `row` counts the
  *  rows with cells (the heading 0, rule lines skipped, as a drawn table's

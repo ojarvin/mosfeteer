@@ -20,10 +20,18 @@ table (`src/core/tabular.js`, the notes' syntax, `$...$` math in a cell),
 drawn as the report sets tables -- a rule above, under the heading, and
 below, a rule line among the rows a rule there (render.js `tabularHtml`)
 -- and measured whole (`.schematic-table`, at its own width). Its text is
-never read as TeX. The inline editor takes the notes' table keys
-(Alt+Shift+F, Alt+Shift+arrows) and lines the table up on commit; its
-right-click **Table** has the notes' Table… menu (`appendTableItems`,
-context-menu.js) for the cell right-clicked (`tableCellCaret`), one undo
+never read as TeX. It is edited with the notes' table tools
+(`src/web/table-editing.js`, the one module for both): More →
+Table…, then a click, opens the size grid and places an empty table (`notesTable`); a
+double-click opens the inline editor with the caret at the place
+double-clicked (`drawnTableOffset`), in the notes' type, with **Table…**
+and **Done**, the Alt+Shift keys, Enter a line, and Esc done (the text is
+kept; other labels' Esc cancels); cells pasted there are its rows
+(`pasteTableCells`). Done lines the table up.
+Table text pasted on the canvas (`pastedTable`, notes.js: what the notes
+take, or a Markdown table) is a new table at the cursor; it comes before a
+picture on the same clipboard, as a spreadsheet copies both. Its
+right-click **Table** has the same menu (`appendDrawnTableMenu`) for the cell right-clicked (`tableCellCaret`), one undo
 step each. The
 tools write every table but equations this way (`writeMathFigure` through
 `texTableMarkdown`): the rows above a first `\hline` the heading, a later
@@ -45,7 +53,7 @@ The kinds:
 | `model` | `small-signal` | drawing-only parts, their wires and labels |
 | `timing` | `timing` | the timing diagram's labels (`timing`) |
 | `table` | `sizing` | a parts table box; `key` the parts it lists |
-| `table` | `user` | a table of one's own: one table label (`addTable`, `src/core/math-figure.js`), placed by the annotation tools' **Table** (`placeTableAt`) or `table X Y ROWS`; never packed or rewritten by a tool; a pasted copy is a new table |
+| `table` | `user` | a table of one's own: one table label (`addTable`, `src/core/math-figure.js`), placed by More → **Table…** (`placeTableAt`), a paste on the canvas, or `table X Y ROWS`; never packed or rewritten by a tool; a pasted copy is a new table |
 
 `listFigures(circuit)` gathers them. A plot, parts table, or timing diagram
 drawn before figures had an identity is known by what it carries; a plot of

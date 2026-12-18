@@ -784,7 +784,8 @@ function tabularHtml(label) {
   const room = `${air + TABLE_RULE_ROOM_EM / 2}em`;
   const cell = `padding:${air}em 0.6em;white-space:nowrap;vertical-align:baseline;font-weight:normal;line-height:1.3`;
   return tableHtml(table, {
-    cell: (text) => tabularCell(text),
+    // An empty cell keeps the height of its line.
+    cell: (text) => tabularCell(text) || '&#8203;',
     tableAttrs: ' class="schematic-table"',
     css: {
       // Its own width, never the box's: the box is measured from it.

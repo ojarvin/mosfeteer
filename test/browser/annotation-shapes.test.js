@@ -86,21 +86,46 @@ describe('annotation shapes', { skip: browserSkip() }, () => {
     await h.key('z', { ctrlKey: true });
     await h.until(`${h.module('editor-state.js')}.then((m) => m.editor.circuit.labels.get(${JSON.stringify(circle.id)}).shape === 'circle')`);
   });
-  test('Table places a table of one\'s own at the click, open to type as Markdown; Alt+Shift+→ moves a column, Enter lines it up; it is T1, and a pasted copy is T2', async () => {
+  test('More → Table…: a click, then the notes\' size grid, places an empty table, open to write in as the notes are; it is T1, and a pasted copy is T2', async () => {
+    const input = `document.querySelector('textarea.label-inline-editor')`;
     await h.key('Escape');
-    await h.click('#btn-mode-table');
-    await h.until(`document.getElementById('btn-mode-table').getAttribute('aria-pressed') === 'true'`);
+    await h.click('#btn-document-menu');
+    await h.click('#btn-table');
+    await h.until(`${h.module('editor-state.js')}.then((m) => m.editor.labelMode === 'table')`);
+    assert.equal(await h.evaluate(`document.getElementById('document-menu').hidden`), true);
     const p = await at(200, 960);
     await h.mouse('mouseMoved', p.x, p.y, { button: 'none', buttons: 0 });
     await h.mouse('mousePressed', p.x, p.y);
     await h.mouse('mouseReleased', p.x, p.y);
-    await h.until(`!!document.querySelector('textarea.label-inline-editor')`);
-    assert.equal(await h.evaluate(`document.querySelector('textarea.label-inline-editor').value`), '| Name | Value |\n| ---- | ----- |\n| A    | 1     |');
+    await h.until(`!!document.querySelector('.table-size-grid')`);
+    await h.click('.table-size-cell[data-column="2"][data-row="2"]');
+    await h.until(`!!${input}`);
+    assert.equal(await h.evaluate(`${input}.value`), '|     |     |\n| --- | --- |\n|     |     |');
+    assert.equal(await h.evaluate(`${input}.selectionStart`), 2, 'the text cursor in the first cell');
+    assert.equal(await h.evaluate(`${h.module('editor-state.js')}.then((m) => m.editor.labelMode)`), null, 'one table, then the tool is left');
+    await h.settle();
+    const corner = await h.evaluate(`${h.module('editor-state.js')}.then((m) => { const b = [...m.editor.circuit.labels.values()].find((l) => l.figure?.id === 'T1').bbox(); return { x: b.x, y: b.y }; })`);
+    assert.ok(Math.abs(corner.x - 200) <= 20 && Math.abs(corner.y - 960) <= 20, `empty, its corner is at the click: ${JSON.stringify(corner)}`);
     // Typed loosely; Alt+Shift+→ on the first column moves it right.
-    await h.evaluate(`(() => { const input = document.querySelector('textarea.label-inline-editor'); input.value = '| f | Gain |\\n|---|--:|\\n| $f_T$ | 2 |'; input.dispatchEvent(new Event('input', { bubbles: true })); input.setSelectionRange(2, 2); input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', altKey: true, shiftKey: true, bubbles: true, cancelable: true })); })()`);
-    assert.equal(await h.evaluate(`document.querySelector('textarea.label-inline-editor').value`), '| Gain | f     |\n| ---: | ----- |\n|    2 | $f_T$ |');
-    await h.evaluate(`document.querySelector('textarea.label-inline-editor').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`);
-    await h.until(`!document.querySelector('textarea.label-inline-editor')`);
+    await h.evaluate(`(() => { const input = ${input}; input.value = '| f | Gain |\\n|---|--:|\\n| $f_T$ | 2 |'; input.dispatchEvent(new Event('input', { bubbles: true })); input.setSelectionRange(2, 2); input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', altKey: true, shiftKey: true, bubbles: true, cancelable: true })); })()`);
+    assert.equal(await h.evaluate(`${input}.value`), '| Gain | f     |\n| ---: | ----- |\n|    2 | $f_T$ |');
+    // Table… has the notes' menu. Its edits leave the table open.
+    await h.click('.label-table-bar button');
+    const item = (label) => `[...document.querySelectorAll('.component-context-menu button')].find((b) => b.textContent.trim().startsWith(${JSON.stringify(label)}))`;
+    await h.until(`!!${item('Insert row below')}`);
+    assert.ok(await h.evaluate(`!!${input}`), 'the menu does not close the table');
+    await h.evaluate(`${item('Insert row below')}.click()`);
+    assert.equal(await h.evaluate(`${input}.value.split('\\n').length`), 4);
+    assert.ok(await h.evaluate(`document.activeElement === ${input}`), 'the table has the keyboard again');
+    await h.click('.label-table-bar button');
+    await h.until(`!!${item('Delete row')}`);
+    await h.evaluate(`${item('Delete row')}.click()`);
+    assert.equal(await h.evaluate(`${input}.value`), '| Gain | f     |\n| ---: | ----- |\n|    2 | $f_T$ |');
+    // Enter is for the next line; Esc is Done, and keeps what is written.
+    await h.evaluate(`${input}.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))`);
+    assert.ok(await h.evaluate(`!!${input}`));
+    await h.evaluate(`${input}.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`);
+    await h.until(`!${input} && !document.querySelector('.label-table-bar')`);
     const tables = () => h.evaluate(`${h.module('editor-state.js')}.then((m) => [...m.editor.circuit.labels.values()].filter((l) => l.figure?.source === 'user').map((l) => ({ id: l.id, figure: l.figure.id, text: l.text, tabular: l.tabular, corner: { x: l.bbox().x, y: l.bbox().y } })))`);
     const [table] = await tables();
     assert.equal(table.figure, 'T1');
@@ -115,6 +140,62 @@ describe('annotation shapes', { skip: browserSkip() }, () => {
     await h.until(`${h.module('editor-state.js')}.then((m) => [...m.editor.circuit.labels.values()].filter((l) => l.figure?.source === 'user').length === 2)`);
     const both = await tables();
     assert.deepEqual(both.map((t) => [t.figure, t.tabular]).sort(), [['T1', true], ['T2', true]]);
+  });
+  test('a double-click on a table opens it with the text cursor in the cell double-clicked; a click outside keeps the text', async () => {
+    await h.key('Escape');
+    await h.key('Escape');
+    const input = `document.querySelector('textarea.label-inline-editor')`;
+    const id = await h.evaluate(`${h.module('editor-state.js')}.then((m) => [...m.editor.circuit.labels.values()].find((l) => l.figure?.id === 'T1').id)`);
+    const cell = await h.evaluate(`(() => { const b = document.querySelectorAll('#canvas [data-label-id="${id}"] .schematic-table td')[0].getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()`);
+    await h.mouse('mouseMoved', cell.x, cell.y, { button: 'none', buttons: 0 });
+    await h.tap(cell.x, cell.y);
+    await h.mouse('mousePressed', cell.x, cell.y, { clickCount: 2 });
+    await h.mouse('mouseReleased', cell.x, cell.y, { clickCount: 2 });
+    await h.until(`!!${input}`);
+    const [value, caret] = await h.evaluate(`[${input}.value, ${input}.selectionStart]`);
+    assert.equal(value, '| Gain | f     |\n| ---: | ----- |\n|    2 | $f_T$ |');
+    assert.ok(Math.abs(caret - value.lastIndexOf('2 |')) <= 1, `the cursor at ${caret}`);
+    await h.evaluate(`(() => { const i = ${input}; i.value = i.value.replace('2 |', '3 |'); i.blur(); })()`);
+    await h.until(`!${input}`);
+    const text = () => h.evaluate(`${h.module('editor-state.js')}.then((m) => m.editor.circuit.labels.get(${JSON.stringify(id)}).text)`);
+    assert.match(await text(), /\| {4}3 \|/);
+    await h.key('z', { ctrlKey: true });
+    await h.until(`${h.module('editor-state.js')}.then((m) => m.editor.circuit.labels.get(${JSON.stringify(id)}).text === ${JSON.stringify(value)})`);
+  });
+  test('cells pasted on the drawing are a table at the cursor, before a picture of them; in an open table they are its rows', async () => {
+    await h.key('Escape');
+    const tables = () => h.evaluate(`${h.module('editor-state.js')}.then((m) => [...m.editor.circuit.labels.values()].filter((l) => l.figure?.source === 'user').map((l) => ({ id: l.id, figure: l.figure.id, text: l.text })))`);
+    const before = (await tables()).length;
+    const paste = (target, text) => h.evaluate(`(() => {
+      const data = new DataTransfer();
+      data.setData('text/plain', ${JSON.stringify(text)});
+      data.items.add(new File([new Uint8Array(4)], 'cells.png', { type: 'image/png' }));
+      ${target}.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+    })()`);
+    await paste('document.body', 'Corner\tGain\nTT\t$|A_v|$\nSS\t38');
+    await h.until(`${h.module('editor-state.js')}.then((m) => [...m.editor.circuit.labels.values()].filter((l) => l.figure?.source === 'user').length === ${before + 1})`);
+    const table = (await tables()).at(-1);
+    assert.equal(table.text, '| Corner | Gain      |\n| ------ | --------- |\n| TT     | $\\|A_v\\|$ |\n| SS     | 38        |');
+    assert.equal(await h.evaluate(`${h.module('editor-state.js')}.then((m) => [...m.editor.circuit.labels.values()].some((l) => l.image))`), false);
+    // Selected, it reads as a table by its name, not as its source.
+    await h.until(`document.querySelector('#detail .detail-name')?.textContent === 'Table · ${table.figure}'`);
+    assert.doesNotMatch(await h.evaluate(`document.body.innerText`), /\| Corner/);
+    // The notes take it by its name.
+    assert.match(await h.evaluate(`${h.module('editor-state.js')}.then(async (m) => { const r = await import('../core/report.js'); return r.buildReport(Object.assign(m.editor.circuit, { notes: '![[${table.figure}]]' })).html; })`), /<td>TT<\/td><td><math/);
+    await h.evaluate(`window.__run('notes clear')`);
+    // In the open table: after the row of the text cursor, then the whole of it.
+    const open = `document.querySelector('textarea.label-inline-editor')`;
+    await h.evaluate(`Promise.all([${h.module('label-editor.js')}, ${h.module('editor-state.js')}]).then(([l, { editor }]) => l.inlineEditLabel(editor.circuit.labels.get(${JSON.stringify(table.id)})))`);
+    await h.evaluate(`${open}.setSelectionRange(60, 60)`);
+    await paste(open, 'FF,41\nFS,40');
+    assert.deepEqual((await h.evaluate(`${open}.value`)).split('\n').map((line) => line.slice(2, 4)), ['Co', '--', 'TT', 'FF', 'FS', 'SS']);
+    await h.evaluate(`${open}.select()`);
+    await paste(open, '| a | b |\n| :-: | - |\n| 1 | 2 |');
+    assert.equal(await h.evaluate(`${open}.value`), '|  a  | b   |\n| :-: | --- |\n|  1  | 2   |');
+    await h.evaluate(`${open}.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+    await h.until(`!${open}`);
+    assert.equal((await tables()).at(-1).text, '|  a  | b   |\n| :-: | --- |\n|  1  | 2   |');
+    await h.evaluate(`Promise.all([${h.module('main.js')}, ${h.module('editor-state.js')}]).then(([m, { editor }]) => { m.commit(() => editor.circuit.removeLabel(${JSON.stringify(table.id)})); m.render(); })`);
   });
   test('a table\'s right-click Table edits it at the cell right-clicked, one undo step each', async () => {
     await h.key('Escape');

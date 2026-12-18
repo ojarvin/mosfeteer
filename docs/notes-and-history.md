@@ -88,7 +88,11 @@ deleted); align the column (left `:--`, center `:-:`, right `--:`, none).
 Every edit lines the table up, is one edit of the field (its Ctrl+Z undoes
 it), and leaves the caret in its cell. In the source, `Alt+Shift+F`
 formats, `Alt+Shift+←/→` move the column, `Alt+Shift+↑/↓` the row. A cell
-takes `\|` for a bar; the rendering draws the columns aligned.
+takes `\|` for a bar; the rendering draws the columns aligned. Cells
+pasted with the caret in a table are its rows, after the caret's
+(`pasteTableCells`), or the whole table when all of it is selected or it
+is empty. The grid, the menu, the keys, and this paste are
+`src/web/table-editing.js`, shared with a table on the drawing.
 
 One table syntax serves the notes, the tables on the drawing, and the
 report (`src/core/tabular.js`, pure: `parseTabular`, `tableHtml`,

@@ -32,7 +32,7 @@
 
 import { splitLine } from './csv-data.js';
 import { codeRanges, matchesOutsideCode, noteCodeLines, replaceOutsideCode, withoutQuote } from './notes-code.js';
-import { formatNotesTable, isTableLine, isTableStart } from './tabular.js';
+import { formatNotesTable, isTableLine, isTableStart, notesTableAt, parseTabular, tableCellCaret } from './tabular.js';
 
 /** Text as it is searched and as mentions compare names: lower case,
  *  markup and spacing gone. The one rule for the notes, the model, and the
@@ -98,10 +98,35 @@ export function pastedTableRows(text) {
   return null;
 }
 
-/** Table rows as a Markdown table, its columns lined up in the source and
- *  a `|` in a cell escaped. */
-export function markdownTable(rows) {
-  return formatNotesTable({ rows: rows.map((row) => row.map((cell) => cell.replace(/\|/g, '\\|'))) });
+/** Cells as a Markdown table has them, a `|` escaped. */
+const markdownCells = (rows) => rows.map((row) => row.map((cell) => cell.replace(/\|/g, '\\|')));
+
+/** Table rows as a Markdown table, its columns lined up in the source. */
+export const markdownTable = (rows) => formatNotesTable({ rows: markdownCells(rows) });
+
+/** Pasted text as a table for the drawing, `{ rows, align }` as
+ *  `formatNotesTable` takes it: a Markdown table, or what `pastedTableRows`
+ *  reads; null for other text. */
+export function pastedTable(text) {
+  const table = parseTabular(text);
+  if (table) return table;
+  const rows = pastedTableRows(text);
+  return rows && { rows: markdownCells(rows) };
+}
+
+/** Cells (`pastedTable`) pasted over start..end of the source, in a table:
+ *  its rows, after the row of the text cursor. With the whole table selected,
+ *  or a table of empty cells, they are the table. The result is as
+ *  `editNotesTable` has it; null outside a table, and for other text. */
+export function pasteTableCells(text, start, end, pasted) {
+  const at = notesTableAt(text, start);
+  const cells = at && end <= at.to ? pastedTable(pasted) : null;
+  if (!cells) return null;
+  const { from, to, row, indent } = at;
+  const whole = (start <= from && end === to) || at.rows.every((line) => !line || line.every((cell) => !cell));
+  const rows = whole ? cells.rows : [...at.rows.slice(0, row + 1), ...cells.rows, ...at.rows.slice(row + 1)];
+  const block = formatNotesTable({ rows, align: whole ? cells.align : at.align, indent });
+  return { from, to, block, caret: from + (tableCellCaret(block, whole ? 0 : row + cells.rows.length, 0) ?? 0) };
 }
 
 // ----- tables in the source: tabular.js, one syntax for each table ---------------

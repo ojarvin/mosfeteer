@@ -4966,6 +4966,19 @@ button.status-chip:hover {
   font-family: 'DejaVu Sans Mono', Menlo, Consolas, 'Liberation Mono', monospace;
 }
 
+.label-inline-editor.table-source,
+.label-inline-editor-measure.table-source {
+  font: var(--text-md)/1.2 var(--font-mono);
+}
+
+/* Table… and Done of a table open on the drawing. */
+.label-table-bar {
+  position: fixed;
+  z-index: 30;
+  display: flex;
+  gap: var(--space-2);
+}
+
 .label-inline-editor:focus {
   background: var(--bg-panel);
   outline: 2px solid var(--accent-mid);
@@ -10109,7 +10122,6 @@ html.dark[data-accent] {
   flex: none;
 }
 
-/* The notes window's Table: a grid of columns by rows to pick from. */
 /* The detail of an Insert choice (notes-window.js openInsert) is dimmed. */
 .notes-insert-detail {
   margin-left: var(--space-8);
@@ -10117,14 +10129,15 @@ html.dark[data-accent] {
   font-size: var(--text-xs);
 }
 
-.notes-table-grid {
+/* A new table's size: a grid of columns by rows to pick from (table-editing.js). */
+.table-size-grid {
   display: grid;
   grid-template-columns: repeat(8, 18px);
   gap: var(--space-2);
   padding: var(--space-4);
 }
 
-.component-context-menu .notes-table-cell {
+.component-context-menu .table-size-cell {
   display: block;
   width: 18px;
   min-height: 0;
@@ -10135,12 +10148,12 @@ html.dark[data-accent] {
   background: transparent;
 }
 
-.component-context-menu .notes-table-cell:focus-visible {
+.component-context-menu .table-size-cell:focus-visible {
   background: transparent;
   outline: 2px solid var(--accent);
 }
 
-.component-context-menu .notes-table-cell.chosen {
+.component-context-menu .table-size-cell.chosen {
   border-color: var(--accent);
   background: var(--accent-mid);
 }

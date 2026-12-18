@@ -17,7 +17,7 @@ import { componentPaletteItems, shortPlacementLabel } from './toolbar.js';
 import { canvasEl, componentsListEl, netsListEl, detailEl, panelFilterEl, sidePanelEl, sidePanelToggleEl } from './elements.js';
 import { logLine } from './status-bar-ui.js';
 import { clearDiagnosticFocus } from './design-check-ui.js';
-import { hasComponentAttributes, openComponentAttributesMenu, openComponentContextMenu, selectContextTarget } from './context-menu.js';
+import { hasComponentAttributes, labelHeading, openComponentAttributesMenu, openComponentContextMenu, selectContextTarget } from './context-menu.js';
 import { bindInlineEditorKeys, inlineEditSchematicBlock, openReferenceMarkerEditor } from './label-editor.js';
 import { plainMarkup } from './beats-ui.js';
 import { editor } from './editor-state.js';
@@ -538,6 +538,8 @@ export function renderDetail() {
       ? detailHeader('Parts table', 'sizes and values')
       : label.plot
       ? detailHeader(label.plot.kind === 'response' ? 'Response graph' : label.plot.kind === 'swing' ? 'Swing graph' : label.plot.kind === 'step' ? 'Step response' : label.plot.kind === 'locus' ? 'Root locus' : label.plot.kind === 'data' ? 'Data plot' : 'Bode sketch', 'plot')
+      : label.tabular
+      ? detailHeader(labelHeading(label), '')
       : detailHeader(label.text || '(empty)', label.kind === 'label' ? '' : label.kind));
     const list = document.createElement('dl');
     list.className = 'detail-props';

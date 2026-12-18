@@ -242,7 +242,7 @@ const EDITOR_KEYMAP = Object.freeze([
     ['Ctrl/Cmd+C', 'Copy the selected objects. You can paste them in this editor or in a different editor.'],
     ['copy a net label', 'A copied net label keeps its name. Paste it on a wire, or Ctrl-drag it, to give that name to the net.'],
     ['Ctrl/Cmd+Shift+C', 'Copy the selection as an image for other applications. If nothing is selected, copy the full drawing.'],
-    ['Ctrl/Cmd+V', 'Paste the copied objects at the cursor.'],
+    ['Ctrl/Cmd+V', 'Paste the copied objects, a picture, or the cells of a table at the cursor.'],
     ['Ctrl/Cmd+Shift+V', 'Paste the style of one copied object.'],
     ['Delete', 'Start the delete tool. Click the objects to delete. The tool stays on until Esc.'],
     ['dd', 'Delete the selected objects.'],

@@ -2911,7 +2911,7 @@ function editLabelOpened(label, world = null) {
   else if (label.table) {
     label.syncTableBox();
     showSizing(world ? partsTableRowAt(circuit, label, world) : null);
-  } else inlineEditLabel(label);
+  } else inlineEditLabel(label, world ? { at: worldToClient(world.x, world.y) } : {});
 }
 
 // A label's anchor is the center of its box, but for an aligned free
@@ -5040,7 +5040,7 @@ function canvasMouseDown(ev) {
       return;
     }
     if (ev.detail >= 2) {
-      setTimeout(() => editLabelOpened(annotationText), 0);
+      setTimeout(() => editLabelOpened(annotationText, startWorld), 0);
       return;
     }
     drag = { mode: 'annotationtextmove', label: annotationText, startClient, startWorld, startText: { ...annotationText.textAnchor }, startSnapshot: snapshot(), moved: false };
@@ -5129,7 +5129,7 @@ function canvasMouseDown(ev) {
       setSelection([]);
       setLabelSelection([labelHit.id]);
       render();
-      setTimeout(() => editLabelOpened(labelHit), 0);
+      setTimeout(() => editLabelOpened(labelHit, startWorld), 0);
       return;
     }
     // Manual double-click detection (timing + position) as a fallback for
@@ -5147,7 +5147,7 @@ function canvasMouseDown(ev) {
       setSelection([]);
       setLabelSelection([labelHit.id]);
       render();
-      setTimeout(() => editLabelOpened(labelHit), 0);
+      setTimeout(() => editLabelOpened(labelHit, startWorld), 0);
       return;
     }
     if (armLabelCopyGrab(labelHit, startWorld, startClient, ev)) return;
@@ -7740,7 +7740,7 @@ function activateLabelPlacement(kind) {
     : kind === 'annotation'
       ? 'ANNOTATION: click anywhere to place free text; Esc cancels'
     : kind === 'table'
-      ? 'TABLE: click to place a table (its top-left corner); cells split at &, Shift+Enter a row; Esc exits'
+      ? 'TABLE: click to place a table (its top-left corner); then pick its size; Esc exits'
       : `${kind.toUpperCase()}: click start and end points; stays active until Esc`);
   render();
 }

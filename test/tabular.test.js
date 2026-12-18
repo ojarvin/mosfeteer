@@ -77,3 +77,22 @@ test('a drawn table\'s cell is found in its text: rows with cells counted, rule 
   assert.deepEqual(editNotesTable(text, tableCellCaret(text, 2, 0), 'move-row-up').text.split('\n').slice(2), ['| 1   | 2   |', '| 3   | 4   |', '| --- | --- |']);
   assert.equal(tableCellCaret(text, 5, 0), null);
 });
+
+test('pasted text as a table for the drawing: cells, or a Markdown table with its alignment; pasted in a table, they are its rows', async () => {
+  const { pastedTable } = await import('../src/core/notes.js');
+  const { formatNotesTable } = await import('../src/core/tabular.js');
+  const { notesTable, pasteTableCells } = await import('../src/core/notes.js');
+  assert.equal(formatNotesTable(pastedTable('W\tL\n2u\t400n')), '| W   | L    |\n| --- | ---- |\n| 2u  | 400n |');
+  const markdown = '| a   |   b |\n| --- | --: |\n| 1   |   2 |';
+  assert.equal(formatNotesTable(pastedTable(markdown)), markdown);
+  assert.equal(pastedTable('one line, of text'), null);
+  assert.equal(pastedTable('Some text.\nMore text.'), null);
+  const more = pasteTableCells(`Text.\n\n${markdown}\n`, 10, 10, '3,4,5\n6,7,8');
+  assert.deepEqual([more.from, more.to], [7, 7 + markdown.length]);
+  assert.equal(more.block, '| a   |   b |     |\n| --- | --: | --- |\n| 3   |   4 | 5   |\n| 6   |   7 | 8   |\n| 1   |   2 |     |');
+  // All of it selected, or a table of empty cells: the cells are the table.
+  assert.equal(pasteTableCells(markdown, 0, markdown.length, '3,4\n6,7').block, '| 3   | 4   |\n| --- | --- |\n| 6   | 7   |');
+  assert.equal(pasteTableCells(notesTable(3, 3), 2, 2, '3,4\n6,7').block, '| 3   | 4   |\n| --- | --- |\n| 6   | 7   |');
+  assert.equal(pasteTableCells('no table', 3, 3, '3,4\n6,7'), null);
+  assert.equal(pasteTableCells(markdown, 2, 2, 'some text'), null);
+});

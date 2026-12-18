@@ -146,7 +146,7 @@ test('rendered notes: blocks, math, mentions, and design links', () => {
   assert.match(html, /<li class="note-task">/);
   assert.match(html, /<li class="note-task done">/);
   assert.match(html, /<ol><li>one<\/li><li>two<\/li><\/ol>/);
-  assert.match(html, /<table><thead><tr><th>a<\/th><th>b<\/th><\/tr><\/thead><tbody><tr><td>1<\/td><td>2<\/td><\/tr><\/tbody><\/table>/);
+  assert.match(html, /<table><thead><tr><th style="text-align:left">a<\/th><th style="text-align:left">b<\/th><\/tr><\/thead><tbody><tr><td>1<\/td><td>2<\/td><\/tr><\/tbody><\/table>/);
   assert.match(html, /<pre><code>@M1 &lt;b&gt;<\/code><\/pre>/);
   assert.match(html, /<div class="note-display-math"><math [^>]*display="block"/);
   assert.match(html, /<blockquote><p>quoted<\/p><\/blockquote>/);
@@ -310,7 +310,7 @@ test('an author line under the title names who wrote the notes, and the notes sh
 test('the notes window\'s Table writes an empty table of the columns and rows picked', () => {
   const table = notesTable(3, 2);
   assert.equal(table, '|     |     |     |\n| --- | --- | --- |\n|     |     |     |');
-  assert.match(renderNotes(table), /^<table><thead><tr>(<th><\/th>){3}<\/tr><\/thead><tbody><tr>(<td><\/td>){3}<\/tr><\/tbody><\/table>/);
+  assert.match(renderNotes(table), /^<table><thead><tr>(<th style="text-align:left"><\/th>){3}<\/tr><\/thead><tbody><tr>(<td><\/td>){3}<\/tr><\/tbody><\/table>/);
   assert.equal(notesTable(1, 1).split('\n').length, 2, 'a heading row alone');
 });
 

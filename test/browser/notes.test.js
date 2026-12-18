@@ -412,11 +412,11 @@ describe('design notes', { skip: browserSkip() }, () => {
     assert.equal(await h.evaluate(`document.querySelector('.notes-table').hidden`), false, 'shown while writing');
     await h.evaluate(`(() => { const f = document.querySelector('.notes-source'); f.focus(); f.setSelectionRange(5, 5); })()`);
     await h.click('.notes-table');
-    await h.until(`!!document.querySelector('.notes-table-grid')`);
-    await h.evaluate(`document.querySelector('.notes-table-cell[data-column="3"][data-row="2"]').dispatchEvent(new PointerEvent('pointerenter'))`);
+    await h.until(`!!document.querySelector('.table-size-grid')`);
+    await h.evaluate(`document.querySelector('.table-size-cell[data-column="3"][data-row="2"]').dispatchEvent(new PointerEvent('pointerenter'))`);
     assert.equal(await h.evaluate(`document.querySelector('.context-menu-heading').textContent`), 'Table 3 × 2');
-    assert.equal(await h.evaluate(`document.querySelectorAll('.notes-table-cell.chosen').length`), 6);
-    await h.click('.notes-table-cell[data-column="3"][data-row="2"]');
+    assert.equal(await h.evaluate(`document.querySelectorAll('.table-size-cell.chosen').length`), 6);
+    await h.click('.table-size-cell[data-column="3"][data-row="2"]');
     assert.equal(await h.evaluate(`document.querySelector('.notes-source').value`), 'Intro\n\n|     |     |     |\n| --- | --- | --- |\n|     |     |     |\n');
     assert.equal(await h.evaluate(`document.querySelector('.notes-source').selectionStart`), 9, 'the caret in the first heading cell');
     assert.match(await editor('editor.circuit.notes'), /\| --- \| --- \| --- \|/);
@@ -532,6 +532,11 @@ describe('design notes', { skip: browserSkip() }, () => {
     await h.evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`);
     await h.until(`document.querySelector('.component-context-menu').hidden`);
     assert.equal(await value(), 'Intro a,b\n1,2', 'closed without a choice: the text');
+    // In a table, the cells are its rows, with no question, as in a table on the drawing.
+    await typeNotes('| a | b |\n| - | - |\n| 1 | 2 |');
+    await paste('3,4\n5,6');
+    assert.equal(await value(), '| a   | b   |\n| --- | --- |\n| 1   | 2   |\n| 3   | 4   |\n| 5   | 6   |');
+    assert.equal(await h.evaluate(`document.querySelector('.component-context-menu').hidden`), true);
     assert.equal(await h.evaluate(`document.querySelector('.notes-source').hidden`), false, 'still writing');
     await finish();
   });
