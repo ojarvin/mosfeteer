@@ -2,13 +2,16 @@
  * The check of a design's notes, run when the user asks for it (the notes
  * window's Check, `notes check`) and on an AI's answer (notes-prompt.js):
  * the outline's lines not yet written, what the notes name that is not
- * there, the figures they do not show, and the parts they do not mention.
+ * there, captions, table rows, and math that do not show correctly, the
+ * figures they do not show, and the parts they do not mention.
  * It changes nothing.
  */
 
 import { mentionValue } from './mention-values.js';
 import { INTERFACE_PIN_TYPES, isReferenceMarker } from './model.js';
-import { DESIGN_LINK, FIGURE_EMBED_LINE, FIGURE_REFERENCE, PICTURE, figureKey, findMentions, mentionToken, normalizeNotes, noteFigures, resolveMention, withoutCode } from './notes.js';
+import { DESIGN_LINK, FIGURE_EMBED_LINE, FIGURE_REFERENCE, PICTURE, TABLE_CAPTION, figureKey, findMentions, mentionToken, normalizeNotes, noteFigures, notesTableCaptions, resolveMention, withoutCode } from './notes.js';
+import { unknownTexCommands } from './render.js';
+import { isTableStart, tableLineCells, isRuleLine } from './tabular.js';
 import { OUTLINE_PLACEHOLDERS, missingNoteFigures } from './notes-outline.js';
 import { reportTargets } from './report.js';
 
@@ -22,6 +25,32 @@ function describedParts(circuit) {
     .map((part) => part.refdes).sort(natural);
 }
 
+/** The math of the notes: `$...$` in a line, `$$...$$` over lines too. */
+const NOTE_MATH = /\$\$([^$]+)\$\$|(?<![\\$])\$([^$\n]+)\$/g;
+
+/** Captions with no table, rows with more cells than their table has
+ *  columns, and TeX that the math does not know: `[{ line, message }]`. */
+function formatProblems(text, lines) {
+  const found = [];
+  const captions = notesTableCaptions(lines).lines;
+  let columns = 0;
+  lines.forEach((source, line) => {
+    const caption = source.match(TABLE_CAPTION);
+    if (caption && !captions.has(line)) found.push({ line, message: 'This caption has no table. Put it on the line directly above its table, with no empty line between them.' });
+    if (!/^\s*\|/.test(source)) columns = 0;
+    else if (!columns && isTableStart(lines, line)) columns = tableLineCells(lines[line]).length;
+    else if (columns && !isRuleLine(source)) {
+      const cells = tableLineCells(source).length;
+      if (cells > columns) found.push({ line, message: `This table row has ${cells} cells, and its table has ${columns} columns. Write \\| for a bar in a cell.` });
+    }
+  });
+  for (const match of text.matchAll(NOTE_MATH)) {
+    const line = text.slice(0, match.index).split('\n').length - 1;
+    for (const name of unknownTexCommands(match[1] ?? match[2])) found.push({ line, message: `The math does not know the command \\${name}.` });
+  }
+  return found;
+}
+
 /**
  * What to look at in `notes`: `{ placeholders, problems, missing,
  * unmentioned }`. The first two are `[{ line, message }]`, `line` from 0;
@@ -31,7 +60,8 @@ function describedParts(circuit) {
  */
 export function checkNotes(circuit, notes = circuit.notes, { designs = null } = {}) {
   const text = normalizeNotes(notes);
-  const lines = withoutCode(text).split('\n');
+  const plain = withoutCode(text);
+  const lines = plain.split('\n');
   const known = new Set((designs || []).map((name) => name.trim().toLowerCase()));
   const targets = new Set(reportTargets(circuit).map((target) => figureKey(target.name)));
   const shown = new Set(noteFigures(text).map((figure) => figureKey(figure.name)));
@@ -57,6 +87,8 @@ export function checkNotes(circuit, notes = circuit.notes, { designs = null } = 
       if (value?.missing) problem(`${value.missing}.`);
     }
   });
+  problems.push(...formatProblems(plain, lines));
+  problems.sort((a, b) => a.line - b.line);
   return {
     placeholders,
     problems,

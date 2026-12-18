@@ -338,7 +338,7 @@ test('a design embedded by name is a section: its notes a level down, figures nu
   assert.match(html, /<section id="design-amp" class="design-section">\n<h2>Amplifier<\/h2>/);
   assert.match(html, /<section id="design-sub" class="design-section">\n<h3>sub<\/h3>\n<figure id="fig-3">/);
   // In the section, its own figures and parts.
-  assert.match(html, /<a class="mention" href="#fig-2">R1<\/a> is in <a href="#fig-2" class="note-figure-ref" data-figure="circuit">Fig\.\u00a02<\/a>/);
+  assert.match(html, /<a class="mention" href="#fig-2">R<sub>1<\/sub><\/a> is in <a href="#fig-2" class="note-figure-ref" data-figure="circuit">Fig\.\u00a02<\/a>/);
   // Embedded again, or embedding the report's own design: a link to its section.
   assert.equal(html.match(/<section id="design-amp"/g).length, 1);
   assert.match(html, /<p class="see-section">See <a class="design" href="#design-amp">amp<\/a>\.<\/p>/);

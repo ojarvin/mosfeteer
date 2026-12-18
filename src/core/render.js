@@ -408,9 +408,24 @@ export function texToMathML(source) {
   return markup;
 }
 
-function texToMathMLNow(source) {
+/** The functions that TeX sets upright by name. */
+const TEX_FUNCTIONS = new Set(['sin', 'cos', 'tan', 'cot', 'sec', 'csc', 'arcsin', 'arccos', 'arctan', 'sinh', 'cosh', 'tanh', 'coth', 'log', 'ln', 'lg', 'exp', 'min', 'max', 'lim', 'sup', 'inf', 'arg', 'det', 'dim', 'gcd', 'deg', 'Pr']);
+const TEX_ACCENTS = { hat: '^', tilde: '~', vec: '→', dot: '˙', ddot: '¨' };
+const TEX_BRACES = { underbrace: ['munder', '⏟'], overbrace: ['mover', '⏞'] };
+/** The bars TeX names by side, as fences that do not stretch. */
+const TEX_SIDE_BARS = { lvert: '|', rvert: '|', lVert: '‖', rVert: '‖' };
+
+/** The commands in `source` that the math does not know, each one time: it
+ *  shows their names as text. */
+export function unknownTexCommands(source) {
+  const unknown = new Set();
+  texToMathMLNow(String(source ?? ''), unknown);
+  return [...unknown];
+}
+
+function texToMathMLNow(source, unknown = null) {
   const text = stripMathDelimiters(source).replace(/\s+/g, ' ').trim();
-  const hasFraction = /\\frac\b/.test(text);
+  const hasFraction = /\\[dt]?frac\b/.test(text);
   let index = 0;
   let requestedParallelSize = null;
   const skipSpaces = () => { while (text[index] === ' ') index += 1; };
@@ -426,6 +441,12 @@ function texToMathMLNow(source) {
         index += 1;
         const script = parseArgument();
         const base = atoms.pop() || mathMlAtom('', 'mi');
+        // The text of a brace is centered on it, at its side.
+        const brace = /^<(munder|mover) class="tex-brace">/.exec(base)?.[1];
+        if (brace === (token === '_' ? 'munder' : 'mover')) {
+          atoms.push(`<${brace}>${base}${script}</${brace}>`);
+          continue;
+        }
         if (token === '_' && STRETCHY_BAR.test(base)) {
           // A sized bar does not stretch as a script base, so it stays in the
           // row at its full height and the script hangs from an empty base at
@@ -513,7 +534,7 @@ function texToMathMLNow(source) {
     if (!match) return mathMlAtom('\\', 'mo');
     const name = match[0];
     index += name.length;
-    if (name === 'frac') {
+    if (name === 'frac' || name === 'dfrac' || name === 'tfrac') {
       const numerator = parseArgument();
       const denominator = parseArgument();
       return `<mfrac>${numerator}${denominator}</mfrac>`;
@@ -522,6 +543,19 @@ function texToMathMLNow(source) {
     // A mean-square bar, as in the noise density `\overline{v_n^2}`. Browsers
     // do not stretch an accent glyph across a group, so the bar is a border.
     if (name === 'overline' || name === 'bar') return `<mrow style="border-top:0.05em solid currentColor;padding-top:0.15em">${parseArgument()}</mrow>`;
+    if (Object.hasOwn(TEX_BRACES, name)) {
+      const [tag, glyph] = TEX_BRACES[name];
+      return `<${tag} class="tex-brace">${parseArgument()}<mo stretchy="true">${glyph}</mo></${tag}>`;
+    }
+    if (name === 'underset' || name === 'overset') {
+      const small = parseArgument();
+      const tag = name === 'underset' ? 'munder' : 'mover';
+      return `<${tag}>${parseArgument()}${small}</${tag}>`;
+    }
+    if (Object.hasOwn(TEX_ACCENTS, name)) return `<mover accent="true">${parseArgument()}<mo stretchy="false">${TEX_ACCENTS[name]}</mo></mover>`;
+    if (Object.hasOwn(TEX_SIDE_BARS, name)) return mathMlDelimiter(TEX_SIDE_BARS[name], false);
+    // The style is the label's own.
+    if (name === 'displaystyle' || name === 'textstyle' || name === 'limits' || name === 'nolimits') return '';
     if (name === 'pv') {
       // Provenance marker from `present.js`: the first group is the AST node
       // id, the second is the sub-expression rendered from it. The wrapper is
@@ -603,6 +637,7 @@ function texToMathMLNow(source) {
     // between a number and its unit (`2\ \text{dBFS}`).
     if (Object.hasOwn(TEX_SPACE_WIDTHS, name)) return `<mspace width="${TEX_SPACE_WIDTHS[name]}"/>`;
     if (name === '!') return '';
+    if (/^[A-Za-z]/.test(name) && !TEX_FUNCTIONS.has(name)) unknown?.add(name);
     return mathMlAtom(name, 'mi');
   };
   // An atom that follows nothing, or follows an operator, starts an

@@ -633,7 +633,7 @@ describe('design notes', { skip: browserSkip() }, () => {
     const groups = () => h.evaluate(`[...document.querySelectorAll('.notes-check .check-group')].map((g) => [g.querySelector('summary span').textContent, [...g.querySelectorAll('.check-issue')].map((b) => b.textContent)])`);
     assert.deepEqual(await groups(), [
       ['Not written', ['Text about the circuit.']],
-      ['Names that do not exist', ['No part or net has the name M9.']],
+      ['Problems', ['No part or net has the name M9.']],
       ['Figures not in the notes', ['circuit: the drawing without its figures']],
       ['Parts not mentioned', ['RD']],
     ]);
@@ -648,6 +648,66 @@ describe('design notes', { skip: browserSkip() }, () => {
     assert.match(await editor('editor.circuit.notes'), /!\[\[circuit\|The circuit\.\]\]/);
     await h.click('.notes-check-run');
     assert.equal(await h.evaluate(`document.querySelector('.notes-check').hidden`), true);
+  });
+
+  test('long notes leave the check list its room, and its top edge drags to another height, kept for the next time', async () => {
+    await h.evaluate(`window.__run(${JSON.stringify(`notes set ${'A line of text. '.repeat(1500)}`)})`);
+    await h.click('.notes-check-run');
+    const sizes = () => h.evaluate(`(() => {
+      const box = (selector) => document.querySelector(selector).getBoundingClientRect();
+      const list = box('.notes-check');
+      const edge = box('.notes-check-resizer');
+      return { list: Math.round(list.height), window: Math.round(box('.notes-window').height), notes: Math.round(box('.notes-window .notes-body').height), x: edge.x + edge.width / 2, y: edge.y + edge.height / 2 };
+    })()`);
+    const drag = async (dy) => {
+      const { x, y } = await sizes();
+      await h.mouse('mousePressed', x, y);
+      await h.mouse('mouseMoved', x, y + dy / 2);
+      await h.mouse('mouseMoved', x, y + dy);
+      await h.mouse('mouseReleased', x, y + dy);
+    };
+    await h.evaluate(`window.__run('add resistor R20 --at 2000 0')`);
+    for (let i = 21; i < 32; i += 1) await h.evaluate(`window.__run('add resistor R${i} --at ${i * 400} 0')`);
+    await h.until(`document.querySelectorAll('.notes-check .check-issue').length > 12`);
+    const first = await sizes();
+    assert.ok(first.list > 200, `the list is ${first.list} px high`);
+    await drag(-100);
+    const larger = await sizes();
+    assert.deepEqual([larger.list, larger.window], [first.list + 100, first.window], 'the notes give the room, not the window');
+    // Dragged far, the notes keep a part of the window; so does the list.
+    await drag(-2000);
+    assert.equal((await sizes()).notes, 80);
+    await drag(2000);
+    assert.equal((await sizes()).list, 80);
+    await drag(-70);
+    await h.evaluate(`document.querySelector('.notes-check-resizer').focus()`);
+    for (const type of ['rawKeyDown', 'keyUp']) await h.send('Input.dispatchKeyEvent', { type, key: 'ArrowUp', code: 'ArrowUp', windowsVirtualKeyCode: 38 });
+    assert.equal((await sizes()).list, 166);
+    // The source, when open, shares the window the same way.
+    await h.click('.notes-edit');
+    assert.equal((await sizes()).list, 166);
+    assert.ok(await h.evaluate(`document.querySelector('.notes-source').getBoundingClientRect().bottom <= document.querySelector('.notes-check-resizer').getBoundingClientRect().top`));
+    await finish();
+    // A new page has the height too; the list itself opens only when asked.
+    // From a design with no changes: the page asks about nothing.
+    await h.open('child');
+    await h.evaluate(`window.__oldPage = true`);
+    await h.send('Page.reload');
+    await h.until(`!window.__oldPage && document.readyState === 'complete' && typeof window.__run === 'function' && !document.getElementById('startup-cover')`);
+    // The editor starts on the Atlas.
+    await h.evaluate(`document.getElementById('atlas').hidden || document.getElementById('atlas-close').click()`);
+    await h.open('amp');
+    await h.evaluate(`window.__run(${JSON.stringify(`notes set ${'A line of text. '.repeat(1500)}`)})`);
+    for (let i = 20; i < 32; i += 1) await h.evaluate(`window.__run('add resistor R${i} --at ${i * 400} 0')`);
+    if (await h.evaluate(`document.querySelector('.notes-window')?.hidden ?? true`)) await h.key('N', { shiftKey: true });
+    await h.until(`!!document.querySelector('.notes-window:not([hidden])')`);
+    assert.equal(await h.evaluate(`document.querySelector('.notes-check').hidden`), true);
+    await h.click('.notes-check-run');
+    assert.equal((await sizes()).list, 166, 'kept');
+    await h.evaluate(`document.querySelector('.notes-check-resizer').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`);
+    assert.notEqual((await sizes()).list, 166);
+    await h.click('.notes-check-run');
+    for (let i = 20; i < 32; i += 1) await h.evaluate(`window.__run('rm R${i}')`);
   });
 
   test('AI… copies a prompt, reads the answer pasted back, shows its changes, and applies the chosen ones as one undo step', async () => {

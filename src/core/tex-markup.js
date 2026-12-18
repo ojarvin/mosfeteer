@@ -35,6 +35,7 @@ export const TEX_SYMBOLS = {
   infty: '∞', approx: '≈', le: '≤', ge: '≥', leq: '≤', geq: '≥', neq: '≠', ne: '≠', to: '→', gg: '≫',
   ll: '≪', equiv: '≡', propto: '∝', partial: '∂', sim: '∼', lesssim: '≲', gtrsim: '≳',
   degree: '°', circ: '∘', ldots: '…', cdots: '⋯', prime: '′', sqrt: '√', angle: '∠', nabla: '∇',
+  sum: '∑', int: '∫', simeq: '≃', in: '∈', dots: '…', Rightarrow: '⇒',
   rightarrow: '→', leftarrow: '←', leftrightarrow: '↔', uparrow: '↑', downarrow: '↓',
 };
 
@@ -54,6 +55,9 @@ export const TEX_STRUCTURES = Object.freeze([
   { tex: '\\mathrm{d}t', note: 'upright letters inside a formula' },
   { tex: '\\operatorname{sinc}', note: 'a function name, upright' },
   { tex: '\\overline{Q}', note: 'a bar over the letters; \\bar also works' },
+  { tex: '\\hat{x}', note: 'an accent; \\tilde, \\vec, \\dot, and \\ddot also work' },
+  { tex: '\\underbrace{g_m r_o}_{\\text{stage 1}}', note: 'a brace with a text below it; \\overbrace{...}^{...} is above' },
+  { tex: '\\underset{s \\to 0}{\\lim}', note: 'a text below a symbol; \\overset is above' },
   { tex: '\\left(1 + \\frac{1}{s}\\right)', note: 'brackets that grow to fit' },
   { tex: 'R_1 \\| R_2', note: 'the parallel sign; || also works' },
 ]);

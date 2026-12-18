@@ -5,22 +5,39 @@
  *
  * A table is a heading line, its rule (`| --- | :-: | --: |`: a colon sets
  * the column's alignment), and its rows, each `| a | b |`, a `\|` a bar in
- * a cell. Two additions to GitHub's tables, for the tools' tables: a rule
+ * a cell, as is a bar inside math (`$|H|$`). Two additions to GitHub's tables, for the tools' tables: a rule
  * line among the rows is a rule across the table there, and a row of one
  * cell in a table of more columns spans them all (a note under a table).
  */
 
-/** A table line's cells: split at each `|` not escaped as `\|`, the outer
- *  bars left off, each trimmed (an escaped bar kept as written). */
-export function tableLineCells(line) {
-  const text = line.trim().replace(/^\|/, '').replace(/(^|[^\\])\|$/, '$1');
-  const cells = [];
-  let cell = '';
-  for (let i = 0; i < text.length; i++) {
-    if (text[i] === '\\' && text[i + 1] === '|') { cell += '\\|'; i += 1; } else if (text[i] === '|') { cells.push(cell.trim()); cell = ''; } else cell += text[i];
+/** Math in a line of a table, from its `$`: no space inside its dollar signs,
+ *  and no digit after it, so `| $5 | $6 |` is two prices. */
+const CELL_MATH = /\$\$[^$]+\$\$|\$(?![\s$])(?:[^$]*[^\s$\\])?\$(?!\d)/y;
+
+/** Where a table line's columns meet: the index of each `|` that is not
+ *  escaped as `\|` and not inside math. */
+function cellBars(line) {
+  const bars = [];
+  for (let i = 0; i < line.length; i++) {
+    if (line[i] === '\\' && /[|$]/.test(line[i + 1] || '')) { i += 1; continue; }
+    if (line[i] === '|') { bars.push(i); continue; }
+    if (line[i] !== '$') continue;
+    CELL_MATH.lastIndex = i;
+    const math = CELL_MATH.exec(line);
+    if (math) i += math[0].length - 1;
   }
-  cells.push(cell.trim());
-  return cells;
+  return bars;
+}
+
+/** A table line's cells: split at its bars (`cellBars`), the outer ones
+ *  left off, each trimmed (an escaped bar kept as written). */
+export function tableLineCells(line) {
+  const text = line.trim();
+  const bars = cellBars(text);
+  const start = bars[0] === 0 ? bars.shift() + 1 : 0;
+  const end = bars.length && bars.at(-1) === text.length - 1 ? bars.pop() : text.length;
+  const edges = [start - 1, ...bars, end];
+  return edges.slice(1).map((edge, k) => text.slice(edges[k] + 1, edge).trim());
 }
 
 export const TABLE_RULE = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
@@ -159,9 +176,9 @@ export function notesTableAt(text, caret) {
   while (last + 1 < lines.length && TABLE_LINE.test(lines[last + 1])) last += 1;
   const { align, rows } = readTable(lines.slice(first, last + 1));
   const row = line <= first + 1 ? 0 : line - first - 1;
-  // The text cursor's cell: the bars before it on its line, an escaped one aside.
-  const before = lines[line].slice(0, caret - starts[line]).replace(/\\\|/g, '');
-  const bars = (before.match(/\|/g) || []).length;
+  // The text cursor's cell: the bars before it on its line.
+  const before = lines[line].slice(0, caret - starts[line]);
+  const bars = cellBars(lines[line]).filter((bar) => bar < before.length).length;
   const cells = rows[row] ? rows[row].length : align.length;
   const column = Math.max(0, Math.min(cells - 1, bars - (/^\s*\|/.test(before) ? 1 : 0)));
   return { from: starts[first], to: starts[last] + lines[last].length, indent: lines[first].match(/^\s*/)[0], rows, align, row, column };
@@ -197,14 +214,8 @@ export function notesTableActions(table) {
   };
 }
 
-/** The index of the next `|` from `start` not escaped as `\|`. */
-function nextBar(line, start) {
-  for (let i = start; i < line.length; i++) {
-    if (line[i] === '\\' && line[i + 1] === '|') i += 1;
-    else if (line[i] === '|') return i;
-  }
-  return line.length;
-}
+/** The index of the next bar (`cellBars`) from `start`, or the line's end. */
+const nextBar = (line, start) => cellBars(line).find((bar) => bar >= start) ?? line.length;
 
 /**
  * The source after a table edit at the text cursor's cell: `action` one of

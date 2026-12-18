@@ -25,6 +25,16 @@ function markupHtml(text) {
     .replace(/_([A-Za-z0-9])/g, '<sub>$1</sub>');
 }
 
+/** A mentioned name as the drawing writes it: the label of the part or the
+ *  net's own name, with their scripts (`@CM` of `C_{M}`), when it spells the
+ *  same name; else as the notes have it. */
+function nameHtml(name, target) {
+  const drawn = target?.label ?? (target?.kind === 'net' ? target.name : null);
+  if (!drawn) return markupHtml(name);
+  const math = drawn.match(/^\$([^$]+)\$$/);
+  return math ? mathHtml(math[1], false) : markupHtml(drawn);
+}
+
 function mathHtml(tex, display) {
   try {
     const mathml = texToMathML(tex);
@@ -96,10 +106,10 @@ function inlineHtml(text, context) {
     const value = field ? context.value?.(name, field) ?? null : null;
     if (value) return before + hold(valueHtml(name, field, value, context));
     const rest = field ? `.${field}` : '';
-    if (context.mentionHtml) return before + hold(context.mentionHtml(name, target, markupHtml(name))) + rest;
+    if (context.mentionHtml) return before + hold(context.mentionHtml(name, target, nameHtml(name, target))) + rest;
     const kind = target?.kind || 'missing';
     const title = target ? '' : ' title="Nothing of this name in the design"';
-    return before + hold(`<a href="#" class="note-mention note-mention-${kind}" data-mention="${escapeHtml(name)}"${title}>@${markupHtml(name)}</a>`) + rest;
+    return before + hold(`<a href="#" class="note-mention note-mention-${kind}" data-mention="${escapeHtml(name)}"${title}>@${nameHtml(name, target)}</a>`) + rest;
   });
   // An abbreviation stays on the line of the number it names: Fig. 2, Eq. (3).
   source = source.replace(/\b([A-Z][a-z]{0,4}\.) (?=[(\d])/g, '$1\u00a0');

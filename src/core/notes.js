@@ -172,11 +172,13 @@ export function resolveMention(circuit, name) {
   if (!key) return null;
   for (const component of circuit.components.values()) {
     if (component.type === 'solder') continue;
-    if (searchKey(component.refdes) === key) return { kind: 'component', refdes: component.refdes };
+    if (searchKey(component.refdes) !== key) continue;
+    const label = circuit.labelOf(component.refdes)?.text;
+    return { kind: 'component', refdes: component.refdes, ...(label && searchKey(label) === key ? { label } : {}) };
   }
   for (const component of circuit.components.values()) {
     const label = circuit.labelOf(component.refdes);
-    if (label?.text && searchKey(label.text) === key && component.type !== 'solder') return { kind: 'component', refdes: component.refdes };
+    if (label?.text && searchKey(label.text) === key && component.type !== 'solder') return { kind: 'component', refdes: component.refdes, label: label.text };
   }
   const nets = [...circuit.nets.values()].filter((net) => net.name && searchKey(net.name) === key);
   return nets.length ? { kind: 'net', ids: nets.map((net) => net.id), name: nets[0].name } : null;

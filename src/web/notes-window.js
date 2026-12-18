@@ -42,6 +42,7 @@ import { exportCircuit } from './export-ui.js';
 import { PASTED_IMAGE_TYPES, storedImage } from './copy-paste.js';
 import { checkNotes, notesCheckCount } from '../core/notes-check.js';
 import { openNotesAi } from './notes-ai.js';
+import { bindResizer } from './resizer.js';
 
 /** A pause this long ends one edit (one undo step). */
 const EDIT_PAUSE_MS = 1000;
@@ -581,10 +582,11 @@ function build() {
     el('button', { type: 'button', class: 'notes-find-close', text: '×', title: 'Close (Escape)', 'aria-label': 'Close find', onclick: () => closeNotesFind() }),
   ]);
   const checkPanel = el('div', { class: 'notes-check', role: 'group', 'aria-label': 'Check of the notes', hidden: true });
+  const checkResizer = el('div', { class: 'notes-check-resizer', role: 'separator', 'aria-orientation': 'horizontal', 'aria-label': 'Resize the check list', tabindex: '0', title: 'Resize', hidden: true });
   const node = el('section', { class: 'floating-window notes-window', 'aria-labelledby': 'notes-title', hidden: true }, [
     el('header', { class: 'floating-window-header' }, [el('h2', { id: 'notes-title', class: 'floating-window-title', text: 'Notes' }), close]),
     el('div', { class: 'notes-body' }, [find, empty, view, sourceMarks, source]),
-    checkPanel,
+    checkResizer, checkPanel,
     el('footer', { class: 'window-footer' }, [outline, insert, table, check, ai, report, copy, edit]),
   ]);
   edit.addEventListener('click', () => (editing ? stopEditing() : startEditing()));
@@ -617,7 +619,23 @@ function build() {
   });
   canvasEl.closest('.canvas-pane').append(node);
   const chrome = floatingWindow(node, { key: 'notes', onClose: hide, resizable: true, toggleKey: 'N', help: 'notes', typeInto: () => (editing ? win.source : null) });
-  win = { el: node, check, checkPanel, view, source, sourceMarks, edit, copy, outline, table, insert, empty, chrome, find, findInput, findCount };
+  bindResizer(checkPanel, checkResizer, {
+    key: CHECK_HEIGHT_KEY,
+    cssVar: '--notes-check-height',
+    axis: 'y',
+    min: CHECK_LEAST,
+    // The notes keep some room of their own.
+    max: () => checkPanel.offsetHeight + body.offsetHeight - CHECK_LEAST,
+    // A window as high as its text grows down when the list grows up: it keeps
+    // its size, as when the user drags an edge of it.
+    onStart: () => {
+      if (node.classList.contains('docked') || node.style.height) return;
+      const { width, height } = node.getBoundingClientRect();
+      node.style.width = `${width}px`;
+      node.style.height = `${height}px`;
+    },
+  });
+  win = { el: node, check, checkPanel, checkResizer, view, source, sourceMarks, edit, copy, outline, table, insert, empty, chrome, find, findInput, findCount };
   // The marks behind the field scroll with it, and follow what is typed.
   source.addEventListener('scroll', () => { sourceMarks.scrollTop = source.scrollTop; });
   source.addEventListener('input', () => { if (!find.hidden) runFind({ move: false }); });
@@ -785,6 +803,12 @@ function writeOutline() {
 
 // ----- the check -------------------------------------------------------------------------
 
+const CHECK_HEIGHT_KEY = 'mosfeteer.notesCheckHeight';
+
+/** The least height of the check list, and of the notes over it (px;
+ *  style.css has the same). */
+const CHECK_LEAST = 80;
+
 /** What the check list was made from. */
 let checkedKey = null;
 
@@ -792,6 +816,7 @@ let checkedKey = null;
  *  Check: nothing says that there is something to look at before that. */
 function showCheck(on) {
   win.checkPanel.hidden = !on;
+  win.checkResizer.hidden = !on;
   win.check.setAttribute('aria-pressed', String(on));
   checkedKey = null;
   renderCheck();
@@ -832,7 +857,7 @@ function renderCheck() {
   const atLine = ({ line, message }) => ({ text: message, run: () => editLine(line) });
   const groups = [
     checkGroup('Not written', check.placeholders.map(atLine)),
-    checkGroup('Names that do not exist', check.problems.map(atLine)),
+    checkGroup('Problems', check.problems.map(atLine)),
     checkGroup('Figures not in the notes', check.missing.map((item) => {
       const add = () => noteFigureAction(item.name)?.run();
       return { text: `${item.name}: ${item.detail}`, run: add, fix: { text: 'Add', run: add } };

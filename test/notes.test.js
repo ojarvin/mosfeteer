@@ -26,7 +26,7 @@ test('mentions read bare, subscripted, and braced names, but not addresses', () 
 
 test('a mention finds a part first, then nets by name through markup', () => {
   const circuit = amp();
-  assert.deepEqual(resolveMention(circuit, 'M1'), { kind: 'component', refdes: 'M1' });
+  assert.deepEqual(resolveMention(circuit, 'M1'), { kind: 'component', refdes: 'M1', label: 'M_{1}' });
   const net = resolveMention(circuit, 'vout');
   assert.equal(net.kind, 'net');
   assert.equal(net.name, 'V_{out}');

@@ -1385,7 +1385,7 @@ button:disabled {
 .notes-view :is(th, td) { padding: var(--space-2) var(--space-4); border: 1px solid var(--border); text-align: left; vertical-align: top; }
 /* A rule line among a table's rows: a rule across it there. */
 .notes-view tr.rule-above > * { border-top: 2px solid var(--text-dim); }
-.notes-view .note-display-math { margin: 0 0 var(--space-4); overflow-x: auto; }
+.notes-view .note-display-math { margin: 0 0 var(--space-4); overflow: auto hidden; padding-bottom: var(--space-2); }
 .notes-view a { color: var(--accent); }
 
 .notes-view .note-mention,
@@ -10331,13 +10331,37 @@ html.dark[data-accent] {
 /* The check of the notes (notes-window.js renderCheck), over the footer with its button. */
 .notes-check {
   flex: 0 1 auto;
+  box-sizing: border-box;
+  min-height: 80px;
   max-height: 14rem;
   overflow-y: auto;
-  padding: var(--space-4) var(--space-6);
-  border-top: 1px solid var(--border);
+  padding: var(--space-2) var(--space-6) var(--space-4);
   font-size: var(--text-sm);
 }
-.notes-check[hidden] { display: none; }
+/* Dragged, it has the height the user gave it. */
+.notes-check[style*="--notes-check-height"] { height: var(--notes-check-height); max-height: none; }
+:is(.notes-check, .notes-check-resizer)[hidden] { display: none; }
+.notes-check-resizer {
+  flex: none;
+  height: 8px;
+  border-top: 1px solid var(--border);
+  cursor: row-resize;
+  touch-action: none;
+}
+.notes-check-resizer::after {
+  content: '';
+  display: block;
+  width: 2rem;
+  height: 3px;
+  margin: var(--space-1) auto 0;
+  background: var(--text-dim);
+  border-radius: 2px;
+}
+.notes-check-resizer:is(:hover, :focus-visible, :active) { border-color: var(--accent); outline: none; }
+.notes-check-resizer:is(:hover, :focus-visible, :active)::after { background: var(--accent); }
+/* Long notes give the list its room: they scroll. */
+.notes-body:has(~ .notes-check:not([hidden])) { flex-shrink: 1000000; min-height: 80px; }
+.notes-body:has(~ .notes-check:not([hidden])) .notes-source { min-height: 0; }
 .notes-check .check-pass { margin: 0; }
 .notes-check .check-issue { color: var(--text); border-color: var(--border); }
 

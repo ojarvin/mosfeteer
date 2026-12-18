@@ -4,6 +4,10 @@ import { Circuit } from '../src/core/model.js';
 import { runCommand } from '../src/core/commands.js';
 import { newFigureId } from '../src/core/figures.js';
 import { checkNotes } from '../src/core/notes-check.js';
+import { renderNotes } from '../src/core/notes-markdown.js';
+import { resolveMention } from '../src/core/notes.js';
+import { texToMathML, unknownTexCommands } from '../src/core/render.js';
+import { editNotesTable, parseTabular, tableCellCaret, tableLineCells } from '../src/core/tabular.js';
 import { notesDiff, textWithChanges, wordDiff } from '../src/core/notes-diff.js';
 import { notesOutline } from '../src/core/notes-outline.js';
 import { checkNotesAnswer, correctionPrompt, notesFingerprint, notesPrompt, readNotesAnswer } from '../src/core/notes-prompt.js';
@@ -150,4 +154,68 @@ test('the changes between two notes apply one by one, all of them giving the new
   assert.equal(textWithChanges(notesDiff('', '# New\n')), '# New\n');
   assert.deepEqual(wordDiff('Two is here.', 'Two was here.'), [{ kind: 'same', text: 'Two ' }, { kind: 'removed', text: 'is' }, { kind: 'added', text: 'was' }, { kind: 'same', text: ' here.' }]);
   assert.equal(wordDiff('Text about the circuit.', 'The circuit is an amplifier, and @RD is the load.'), null, 'a line written anew');
+});
+
+test('a mention shows the name of the part as the drawing writes it, with its scripts', () => {
+  const circuit = new Circuit();
+  run(circuit, 'add capacitor C_{M} --at 0 0', 'add nmos M10 --at 400 0', 'add switch_open S1 --at 800 0');
+  const context = { mention: (name) => resolveMention(circuit, name) };
+  const html = renderNotes('@CM, @M10, @C_{M}, and @Q1.', context);
+  for (const name of ['data-mention="CM">@C<sub>M</sub><', 'data-mention="M10">@M<sub>10</sub><', 'data-mention="C_{M}">@C<sub>M</sub><', 'data-mention="Q1"']) assert.ok(html.includes(name), name);
+  // The report draws the name that it is given.
+  assert.match(renderNotes('@CM', { ...context, mentionHtml: (name, target, shown) => `<i>${shown}</i>` }), /<i>C<sub>M<\/sub><\/i>/);
+  // A label that spells something else is no name: the mention keeps the part's.
+  circuit.labelOf('S1').text = '$\\varphi_1$';
+  assert.ok(renderNotes('@S1', context).includes('>@S1<'));
+});
+
+test('a bar inside math is no column of a table; prices and escaped bars are read as before', () => {
+  assert.deepEqual(tableLineCells('| GBW | lower ($|p_1|/\\omega_{GBW}$ decreases) | $$|x|$$ |'), ['GBW', 'lower ($|p_1|/\\omega_{GBW}$ decreases)', '$$|x|$$']);
+  assert.deepEqual(tableLineCells('| $a$ | $b$ |'), ['$a$', '$b$']);
+  assert.deepEqual(tableLineCells('| $5 | $6 |'), ['$5', '$6']);
+  assert.deepEqual(tableLineCells('|$5|$6|'), ['$5', '$6']);
+  assert.deepEqual(tableLineCells('| a \\| b | |'), ['a \\| b', '']);
+  assert.deepEqual(tableLineCells('a | b'), ['a', 'b']);
+  const table = '| a | b |\n| --- | --- |\n| $|H|$ | x |';
+  assert.deepEqual(parseTabular(table).rows[1], ['$|H|$', 'x']);
+  // The text cursor and the edits see the same cells.
+  const at = tableCellCaret(table, 1, 1);
+  assert.equal(table.slice(at).trim(), 'x |');
+  assert.match(editNotesTable(table, at, 'delete-column').text, /\| \$\|H\|\$ +\|$/);
+});
+
+test('the math draws braces, sets, accents, and side bars, and tells which commands it does not know', () => {
+  const tex = '\\underbrace{\\frac{g_{m1}}{g_{m3}}\\,(r_{o2}\\Vert r_{o4})}_{\\text{stage 1}}\\;\\cdot\\;\\overbrace{x}^{n}';
+  const mathml = texToMathML(tex);
+  assert.ok(!/underbrace|overbrace/.test(mathml));
+  assert.match(mathml, /<munder><munder class="tex-brace"><mrow>.*<mo stretchy="true">⏟<\/mo><\/munder><mrow><mtext>stage&#160;1<\/mtext><\/mrow><\/munder>/);
+  assert.match(mathml, /<mover><mover class="tex-brace">.*<mo stretchy="true">⏞<\/mo><\/mover><mrow><mi>n<\/mi><\/mrow><\/mover>/);
+  assert.deepEqual(unknownTexCommands(`${tex} \\log x \\hat{x} \\underset{a}{\\max} \\lvert x \\rvert \\dfrac{1}{2}`), []);
+  assert.deepEqual(unknownTexCommands('\\foo + \\foo \\begin{cases}'), ['foo', 'begin']);
+});
+
+test('the check finds a caption with no table, a row with too many cells, and math it does not know', () => {
+  const circuit = amp();
+  const problems = (notes) => checkNotes(circuit, notes).problems.map(({ line, message }) => `${line}: ${message}`);
+  assert.deepEqual(problems('| a | b |\n| --- | --- |\n| 1 | 2 | 3 |\n\nTable: Parts. {#parts}\n\n$$a\n+ \\foo$$'), [
+    '2: This table row has 3 cells, and its table has 2 columns. Write \\| for a bar in a cell.',
+    '4: This caption has no table. Put it on the line directly above its table, with no empty line between them.',
+    '6: The math does not know the command \\foo.',
+  ]);
+  assert.deepEqual(problems('Table: Parts. {#parts}\n| a | b |\n| --- | --- |\n| $|x|$ | 2 |\n| --- | --- |\n| a note |\n\n[[#parts]] $\\underbrace{a}_{b}$\n\n```\nTable: code\n```'), []);
+});
+
+test('the prompt tells the AI how to write tables, captions, and the author line', () => {
+  const circuit = amp();
+  const prompt = (notes) => { circuit.notes = notes; return notesPrompt(circuit, { name: 'amp' }); };
+  const plain = prompt('# Amp\n\nText.');
+  assert.match(plain, /directly above the table, with no empty line/);
+  assert.match(plain, /Give a caption to each figure and table/);
+  assert.match(plain, /Directly below the # title, add the line "Author: NAME"/);
+  // The example is a table that the notes read with its caption.
+  const example = plain.slice(plain.indexOf('Table: Design tradeoffs.')).split('\n\n')[0];
+  assert.deepEqual(checkNotes(circuit, example).problems, []);
+  assert.match(prompt('# Amp\n\nAuthor: Your name\n\nText.'), /Replace the line "Author: Your name" with the line "Author: NAME"/);
+  const signed = prompt('# Amp\n\nAuthor: Ada Lovelace\n\nText.');
+  assert.ok(signed.includes('Do not change the "Author:" line.') && !signed.includes('Author: NAME'));
 });

@@ -197,7 +197,9 @@ typed in the source moves the marks, never the caret. `Enter` and `Shift+Enter` 
 The notes window's **Check** (`notes check`) lists what to look at, only
 when the user opens it (`checkNotes`, `src/core/notes-check.js`): the
 outline's lines not replaced (`OUTLINE_PLACEHOLDERS`); parts, nets, values,
-figures, pictures, and designs named that do not exist; figures Outline
+figures, pictures, and designs named that do not exist; a caption line that
+touches no table, a row with more cells than its table has columns, and TeX
+commands the math does not know (`unknownTexCommands`); figures Outline
 places that the notes do not embed; and parts not mentioned (no ports,
 supplies, grounds, or what a tool drew). Code is not read. A row goes to
 its line or its part; **Add** puts a figure in its place or starts a line

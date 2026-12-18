@@ -25,6 +25,7 @@ import { confirmNamedConnection, namedConnectionConflicts, portNameConflict, rep
 import { bindHoverPreview } from './hover-preview.js';
 import { linkDot } from './hierarchy.js';
 import { commit, isTransientCopyGhostRef, namedGroupNets, rangeValues, render, selectedComp, selectedLabel, setSelection, sortedComps, transientCopyGhostNetIds, visibleNets } from './main.js';
+import { bindResizer } from './resizer.js';
 
 let panelFilter = '';
 
@@ -681,57 +682,6 @@ export function setPanelCollapsed(name, collapsed) {
   try { localStorage.setItem(PANEL_COLLAPSED_KEY, JSON.stringify([...collapsedPanels])); } catch { /* storage unavailable */ }
 }
 
-/** Drag/keyboard width control on a panel's left edge, persisted per panel. */
-function bindPanelResizer(panel, handle, storageKey, cssVar, minWidth) {
-  if (!panel || !handle) return;
-  const setWidth = (width, persist = true) => {
-    if (width == null) {
-      panel.style.removeProperty(cssVar);
-      try { localStorage.removeItem(storageKey); } catch { /* storage unavailable */ }
-      return;
-    }
-    const max = Math.max(minWidth, Math.round(window.innerWidth * 0.6));
-    const next = Math.round(Math.min(max, Math.max(minWidth, width)));
-    panel.style.setProperty(cssVar, `${next}px`);
-    handle.setAttribute('aria-valuenow', String(next));
-    if (persist) {
-      try { localStorage.setItem(storageKey, String(next)); } catch { /* storage unavailable */ }
-    }
-  };
-  try {
-    const saved = Number(localStorage.getItem(storageKey));
-    if (saved) setWidth(saved, false);
-  } catch { /* storage unavailable */ }
-  handle.addEventListener('pointerdown', (ev) => {
-    if (ev.button !== 0) return;
-    ev.preventDefault();
-    handle.setPointerCapture(ev.pointerId);
-    const startX = ev.clientX;
-    const startWidth = panel.getBoundingClientRect().width;
-    panel.classList.add('resizing');
-    const move = (moveEv) => setWidth(startWidth + startX - moveEv.clientX, false);
-    const end = () => {
-      panel.classList.remove('resizing');
-      handle.removeEventListener('pointermove', move);
-      handle.removeEventListener('pointerup', end);
-      handle.removeEventListener('pointercancel', end);
-      setWidth(panel.getBoundingClientRect().width);
-    };
-    handle.addEventListener('pointermove', move);
-    handle.addEventListener('pointerup', end);
-    handle.addEventListener('pointercancel', end);
-  });
-  handle.addEventListener('dblclick', () => setWidth(null));
-  handle.addEventListener('keydown', (ev) => {
-    const step = ev.shiftKey ? 64 : 16;
-    const width = panel.getBoundingClientRect().width;
-    if (ev.key === 'ArrowLeft') setWidth(width + step);
-    else if (ev.key === 'ArrowRight') setWidth(width - step);
-    else return;
-    ev.preventDefault();
-  });
-}
-
 // One toggle (button or P) at each size. A wide window docks the panel and the
 // toggle collapses it, remembered per browser. A narrow window (see style.css)
 // slides it over the canvas as a drawer that starts closed and closes on a
@@ -799,7 +749,9 @@ export function installSidePanel() {
     }
   });
 
-  bindPanelResizer(document.getElementById('side-panel'), document.getElementById('side-panel-resizer'), PANEL_WIDTH_KEY, '--side-panel-width', 180);
+  bindResizer(document.getElementById('side-panel'), document.getElementById('side-panel-resizer'), {
+    key: PANEL_WIDTH_KEY, cssVar: '--side-panel-width', min: 180, max: () => window.innerWidth * 0.6,
+  });
 
   try {
     document.body.classList.toggle('side-panel-collapsed', localStorage.getItem(SIDE_PANEL_COLLAPSED_KEY) === '1');
