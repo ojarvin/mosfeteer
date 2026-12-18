@@ -175,8 +175,9 @@ export async function start({ docs = {}, width = 1400, height = 900, folder = 'w
   // CI runners (GitHub's Ubuntu) do not allow Chromium's sandbox.
   const sandbox = process.env.CI ? ['--no-sandbox'] : [];
   // Software drawing and nothing in the background: less for each browser
-  // to do while the others run.
-  const LEAN = ['--disable-gpu', '--disable-background-networking', '--disable-component-update', '--disable-extensions', '--disable-sync', '--mute-audio'];
+  // to do while the others run. Chrome no longer falls back to software
+  // WebGL on its own: the GPU tests need the flag that allows it.
+  const LEAN = ['--disable-gpu', '--enable-unsafe-swiftshader', '--disable-background-networking', '--disable-component-update', '--disable-extensions', '--disable-sync', '--mute-audio'];
   const launch = (attempt) => {
     const dir = join(root, attempt ? `chrome-${attempt}` : 'chrome');
     const child = track(spawn(chromePath(), ['--headless=new', ...sandbox, '--remote-debugging-port=0', `--user-data-dir=${dir}`,
