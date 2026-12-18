@@ -211,8 +211,9 @@ the server; without them it leaves the links to designs out.
 an AI chat with no link to the editor; the editor sends nothing.
 
 - **The prompt** (`notesPrompt`, `src/core/notes-prompt.js`): the request,
-  rules, the syntax, the parts with their sizes, values and the net on each
-  pin, the figures with the text of tables and equations, the free text on
+  rules, the syntax, the netlist (the parts with their sizes, values and the
+  net on each pin, then each net group with its pins), what Check finds in
+  the notes with the line it is in, the figures with the text of tables and equations, the free text on
   the drawing, the notes, and the form of the answer. Of other designs it
   has only the names of those linked to.
 - **The answer** (`readNotesAnswer`) is the complete notes between

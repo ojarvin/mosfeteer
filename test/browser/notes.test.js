@@ -621,7 +621,15 @@ describe('design notes', { skip: browserSkip() }, () => {
     await typeNotes('# Amp\n\nText about the circuit.\n\n@M1 and @M9.');
     await finish();
     assert.equal(await h.evaluate(`document.querySelector('.notes-check').hidden`), true, 'not before the user asks');
+    const off = await h.evaluate(`getComputedStyle(document.querySelector('.notes-check-run')).backgroundColor`);
     await h.click('.notes-check-run');
+    // Open, the list is between the notes and its button, and the button shows it.
+    await h.until(`getComputedStyle(document.querySelector('.notes-check-run')).backgroundColor !== ${JSON.stringify(off)}`);
+    assert.deepEqual(await h.evaluate(`(() => {
+      const box = (selector) => document.querySelector(selector).getBoundingClientRect();
+      const list = box('.notes-check');
+      return [list.top >= box('.notes-window .notes-body').bottom - 1, list.bottom <= box('.notes-check-run').top];
+    })()`), [true, true]);
     const groups = () => h.evaluate(`[...document.querySelectorAll('.notes-check .check-group')].map((g) => [g.querySelector('summary span').textContent, [...g.querySelectorAll('.check-issue')].map((b) => b.textContent)])`);
     assert.deepEqual(await groups(), [
       ['Not written', ['Text about the circuit.']],
@@ -653,6 +661,8 @@ describe('design notes', { skip: browserSkip() }, () => {
     await h.evaluate(`document.getElementById('notes-ai-request').value = 'Explain the gain.'`);
     await h.click('#notes-ai-copy');
     await h.until(`window.__copied?.includes('Explain the gain.')`);
+    assert.match(await h.evaluate(`window.__copied`), /## Netlist: nets\n[^#]*M1\.d[^#]*## [^]*The notes do not mention these parts: @M1, @RD\./);
+    assert.match(await h.evaluate(`document.querySelector('.notes-ai-dialog .field-hint:not([role])').textContent`), /the \d+ items that Check finds/);
     const mark = await h.evaluate(`window.__copied.match(/%%% NOTES [0-9a-f]{8}/)[0]`);
     const paste = (text) => h.evaluate(`(() => { const f = document.getElementById('notes-ai-answer'); f.value = ${JSON.stringify(text)}; f.dispatchEvent(new Event('input', { bubbles: true })); })()`);
     const state = () => h.evaluate(`(() => {

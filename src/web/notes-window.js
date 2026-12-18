@@ -583,8 +583,8 @@ function build() {
   const checkPanel = el('div', { class: 'notes-check', role: 'group', 'aria-label': 'Check of the notes', hidden: true });
   const node = el('section', { class: 'floating-window notes-window', 'aria-labelledby': 'notes-title', hidden: true }, [
     el('header', { class: 'floating-window-header' }, [el('h2', { id: 'notes-title', class: 'floating-window-title', text: 'Notes' }), close]),
-    checkPanel,
     el('div', { class: 'notes-body' }, [find, empty, view, sourceMarks, source]),
+    checkPanel,
     el('footer', { class: 'window-footer' }, [outline, insert, table, check, ai, report, copy, edit]),
   ]);
   edit.addEventListener('click', () => (editing ? stopEditing() : startEditing()));

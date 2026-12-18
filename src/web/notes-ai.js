@@ -7,6 +7,7 @@
  * prompt to the chat.
  */
 
+import { checkNotes, notesCheckCount } from '../core/notes-check.js';
 import { checkNotesAnswer, correctionPrompt, DEFAULT_REQUEST, notesPrompt, readNotesAnswer } from '../core/notes-prompt.js';
 import { notesDiff, textWithChanges, wordDiff } from '../core/notes-diff.js';
 import { element as el } from './dom.js';
@@ -56,6 +57,8 @@ function diffNodes(diff, onToggle) {
  */
 export function openNotesAi({ notes, apply }) {
   document.getElementById('notes-ai-dialog')?.remove();
+  const designs = () => workspaceDesigns().map((doc) => doc.name);
+  const found = notesCheckCount(checkNotes(editor.circuit, notes(), { designs: designs() }));
   const request = el('textarea', { id: 'notes-ai-request', rows: '2', placeholder: DEFAULT_REQUEST, spellcheck: 'true' });
   request.value = lastRequest;
   const copy = el('button', { type: 'button', id: 'notes-ai-copy', class: 'confirm-action', text: 'Copy prompt' });
@@ -72,7 +75,7 @@ export function openNotesAi({ notes, apply }) {
     el('div', { class: 'export-dialog-head' }, [el('h2', { id: 'notes-ai-title', text: 'Copy for AI' }), help]),
     el('label', { for: 'notes-ai-request', text: 'Request' }), request,
     el('div', { class: 'notes-ai-copy-row' }, [copy, copied]),
-    el('p', { class: 'field-hint', text: 'The prompt contains the notes, parts, nets, values, and equations of this design.' }),
+    el('p', { class: 'field-hint', text: `The prompt contains the notes, ${found ? `the ${found} item${found === 1 ? '' : 's'} that Check finds in them, ` : ''}the netlist, the values, and the equations of this design.` }),
     el('label', { for: 'notes-ai-answer', text: 'Answer' }), answer,
     error, warnings, diffView,
     el('div', { class: 'dialog-actions' }, [correct, cancel, submit]),
@@ -82,7 +85,6 @@ export function openNotesAi({ notes, apply }) {
   let chosen = [];
   let problems = [];
   let base = '';
-  const designs = () => workspaceDesigns().map((doc) => doc.name);
   const toClipboard = async (text, done) => {
     try {
       await navigator.clipboard.writeText(text);
@@ -129,7 +131,7 @@ export function openNotesAi({ notes, apply }) {
 
   copy.addEventListener('click', () => {
     lastRequest = request.value;
-    void toClipboard(notesPrompt(editor.circuit, { name: editor.currentCircuitName || 'Design', request: request.value }), 'Copied. Paste it into an AI chat.');
+    void toClipboard(notesPrompt(editor.circuit, { name: editor.currentCircuitName || 'Design', request: request.value, designs: designs() }), 'Copied. Paste it into an AI chat.');
   });
   correct.addEventListener('click', () => void toClipboard(correctionPrompt(editor.circuit, problems), 'Copied. Paste it into the same chat.'));
   answer.addEventListener('input', read);

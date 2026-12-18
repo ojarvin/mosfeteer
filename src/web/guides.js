@@ -343,8 +343,10 @@ export const GUIDES = Object.freeze([
         title: 'What the prompt contains',
         items: [
           'The notes, and the syntax that the notes use.',
-          'The parts with their types, sizes, values, and connections.',
+          'The list that **Check** makes: names that do not exist, text not written, figures not shown, and parts not mentioned.',
+          'The netlist: the parts with their types, sizes, and values, and the pins on each net.',
           'The figures, with the text of the tables and equations. The prompt does not contain pictures or the data of plots.',
+          'To show the drawing to the AI, close the dialog and press `Ctrl/Cmd+Shift+C`. Paste the image into the same chat.',
           'The names of the designs that this design links to, but not their contents.',
           'The AI service gets all of this. Do not paste the prompt into a chat that must not have the design.',
         ],

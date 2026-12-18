@@ -472,7 +472,8 @@ button:focus-visible {
 .panel-cluster .icon-button[aria-pressed="true"],
 .atlas-view-cluster .icon-button[aria-pressed="true"],
 .bode-add-toggle[aria-pressed="true"],
-.signal-flow-entry-actions button[aria-pressed="true"] {
+.signal-flow-entry-actions button[aria-pressed="true"],
+.window-action[aria-pressed="true"] {
   color: var(--accent);
   border-color: transparent;
   background: var(--accent-tint);
@@ -10327,13 +10328,13 @@ html.dark[data-accent] {
 .notes-source-marks mark.current { background: var(--accent-strong); }
 .notes-source.finding { position: relative; z-index: 1; background: transparent; }
 
-/* The check of the notes (notes-window.js renderCheck), over the notes. */
+/* The check of the notes (notes-window.js renderCheck), over the footer with its button. */
 .notes-check {
   flex: 0 1 auto;
   max-height: 14rem;
   overflow-y: auto;
   padding: var(--space-4) var(--space-6);
-  border-bottom: 1px solid var(--border);
+  border-top: 1px solid var(--border);
   font-size: var(--text-sm);
 }
 .notes-check[hidden] { display: none; }

@@ -70,6 +70,38 @@ test('the prompt has the request, the design, and the notes, and of other design
   assert.match(notesPrompt(circuit), /Write the text that is missing/, 'a request of its own when the user writes none');
 });
 
+test('the prompt has the netlist by net, and what the check finds in the notes', () => {
+  const circuit = amp();
+  run(circuit, 'add resistor R2 --at 1200 0', 'add ground GND2 --at 1600 0', 'connect R2.b GND2.gnd');
+  circuit.notes = 'Text about the circuit.\n\nThe load @R7 and [[gone]].\n\n![[F9]]\n\n![[circuit]]';
+  const lines = notesPrompt(circuit, { designs: ['amp'] }).split('\n');
+  const section = (title) => { const at = lines.indexOf(`## ${title}`); return lines.slice(at + 2, lines.indexOf('', at + 2)); };
+  const nets = section('Netlist: nets');
+  assert.ok(nets.some((line) => line.startsWith('- V_{out}: ') && ['R1.b', 'M1.d'].every((pin) => line.includes(pin))), nets.join('\n'));
+  const ground = nets.filter((line) => line.startsWith('- V_{SS}: '));
+  assert.equal(ground.length, 1, 'two grounds are one net');
+  for (const pin of ['M1.s', 'GND.gnd', 'R2.b', 'GND2.gnd']) assert.ok(ground[0].includes(pin), pin);
+  assert.deepEqual(section('Problems in the notes now'), [
+    '- This line of the outline is not written yet: Text about the circuit.',
+    '- No design has the name gone. The line: The load @R7 and [[gone]].',
+    '- No part or net has the name R7. The line: The load @R7 and [[gone]].',
+    '- No figure or design has the name F9. The line: ![[F9]]',
+    '- The notes do not show the figure T1 (equations (small-signal)).',
+    '- The notes do not mention these parts: @M1, @R1, @R2.',
+  ]);
+  // Notes with nothing to correct have no such list.
+  circuit.notes = '@M1 @R1 @R2\n\n![[circuit]]\n\n![[T1]]';
+  assert.ok(!notesPrompt(circuit, { designs: ['amp'] }).includes('## Problems in the notes now'));
+});
+
+test('an answer that takes out a figure or a picture that does not exist has no problem', () => {
+  const circuit = amp();
+  circuit.notes = '# Amp\n\n![[F9]]\n\n![](picture:4)\n\n![[T1]]';
+  const problems = (notes) => checkNotesAnswer(circuit, readNotesAnswer(answer(circuit, notes)), { designs: ['amp'] });
+  assert.deepEqual(problems('# Amp\n\n![[T1]]'), []);
+  assert.deepEqual(problems('# Amp'), ['The answer does not show T1.']);
+});
+
 test('an answer is read from the chat\'s text, the block alone, or a fence inside the marks; one that is not complete is refused', () => {
   const circuit = amp();
   circuit.notes = '# Amp';
