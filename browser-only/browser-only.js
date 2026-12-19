@@ -49441,7 +49441,9 @@ function mathTableHtml(rows, columns, justify) {
     ? `<div class="schematic-math-strut" style="grid-row:${row};grid-column:1;display:flex;align-items:baseline;width:0;padding:${air}em 0;"><math xmlns="http://www.w3.org/1998/Math/MathML"><mspace width="0" height="1em" depth="0.3em"/></math></div>`
     : '');
   const cell = (style, tex) => `<div class="schematic-math-line" style="display:flex;align-items:baseline;padding:${air}em 0;${style}">${tex.trim() ? texToMathML(tex) : ''}</div>`;
-  const rule = (style) => `<div class="schematic-math-rule" style="grid-column:1 / -1;${style}position:relative;border-top:${MATH_RULE_EM}em solid currentColor;"></div>`;
+  // No `position` here, nor in anything in a foreignObject: Safari draws a
+  // positioned element there at a wrong place and size. A margin moves the rule.
+  const rule = (style) => `<div class="schematic-math-rule" style="grid-column:1 / -1;${style}border-top:${MATH_RULE_EM}em solid currentColor;"></div>`;
   // Each line's grid row, and each row's height.
   const tracks = [];
   const textRows = lines.filter(Boolean).length;
@@ -49457,8 +49459,8 @@ function mathTableHtml(rows, columns, justify) {
       const after = texts < textRows;
       const shift = `calc((${gap} + ${MATH_RULE_EM}em) / 2)`;
       return rule(after
-        ? `grid-row:${tracks.length + 1};align-self:start;top:calc(-1 * ${shift});`
-        : `grid-row:${Math.max(1, tracks.length)};align-self:end;top:${shift};`);
+        ? `grid-row:${tracks.length + 1};align-self:start;margin-top:calc(-1 * ${shift});`
+        : `grid-row:${Math.max(1, tracks.length)};align-self:end;margin-bottom:calc(-1 * ${shift});`);
     }
     texts += 1;
     tracks.push(`minmax(${columns ? `${TABLE_BAND_EM}em` : '1.2em'},auto)`);
@@ -61299,7 +61301,13 @@ function deriveInThread(circuitJson, form) {
       if (data?.type !== 'derived' || data.id !== id) return;
       finish(data.here ? { here: true } : data.error ? { error: data.error } : { report: data.report });
     };
-    const onError = () => finish({ here: true });
+    // A worker that cannot run answers nothing: the next Derive starts a new one.
+    const onError = () => {
+      if (threadJob?.id !== id) return;
+      finish({ here: true });
+      thread?.terminate();
+      thread = null;
+    };
     threadJob = { id, finish };
     thread.addEventListener('message', onMessage);
     thread.addEventListener('error', onError);
@@ -63020,6 +63028,7 @@ function openAnnotateMenu(button) {
 __modules["src/web/annotation-tools.js"] = function (__require, __exports) {
 __exports.moveLabelSafely = moveLabelSafely;
 __exports.placeAnnotationAt = placeAnnotationAt;
+__exports.promptBox = promptBox;
 __exports.promptText = promptText;
 __exports.askAnnotationText = askAnnotationText;
 __exports.askNetLabelNames = askNetLabelNames;
@@ -63164,6 +63173,28 @@ function placeAnnotationAt(world) {
   else inlineEditLabel(label);
 }
 
+/** A small box over the drawing, with a title, for one text field: at `at`
+ *  (client coordinates), in the part of the page that shows. Returns the box
+ *  and the function that takes it away. */
+function promptBox(title, at) {
+  document.querySelector('.label-prompt')?.remove(); // one at a time
+  const box = document.createElement('div');
+  box.className = 'label-prompt glass';
+  const heading = document.createElement('div');
+  heading.className = 'label-prompt-title';
+  heading.textContent = title;
+  box.append(heading);
+  const place = () => {
+    const { top, height } = visibleSpan();
+    box.style.top = `${Math.max(top + 8, Math.min(top + height - 90, at.y + 12))}px`;
+  };
+  box.style.left = `${Math.max(8, Math.min(window.innerWidth - 300, at.x + 12))}px`;
+  place();
+  const stopPlacing = onVisibleSpan(place);
+  document.body.append(box);
+  return { box, close: () => { stopPlacing(); box.remove(); } };
+}
+
 /**
  * Ask for a text in a small field by the cursor, `value` in it to start
  * (a label's text before it is placed; a value q sets). Resolves the text
@@ -63171,12 +63202,6 @@ function placeAnnotationAt(world) {
  * elsewhere: type it after placing), or null on Esc.
  */
 function promptText({ title, placeholder = '', value = '' }) {
-  document.querySelector('.label-prompt')?.remove();
-  const box = document.createElement('div');
-  box.className = 'label-prompt glass';
-  const heading = document.createElement('div');
-  heading.className = 'label-prompt-title';
-  heading.textContent = title;
   const input = document.createElement('input');
   input.name = 'annotation-text';
   input.type = 'text';
@@ -63185,16 +63210,8 @@ function promptText({ title, placeholder = '', value = '' }) {
   input.placeholder = inputHint(placeholder);
   input.value = value;
   input.setAttribute('aria-label', title);
-  box.append(heading, input);
-  const at = worldToClient(editor.cursor.x, editor.cursor.y);
-  box.style.left = `${Math.max(8, Math.min(window.innerWidth - 300, at.x + 12))}px`;
-  const place = () => {
-    const { top, height } = visibleSpan();
-    box.style.top = `${Math.max(top + 8, Math.min(top + height - 90, at.y + 12))}px`;
-  };
-  place();
-  const stopPlacing = onVisibleSpan(place);
-  document.body.append(box);
+  const { box, close } = promptBox(title, worldToClient(editor.cursor.x, editor.cursor.y));
+  box.append(input);
   // Focus after the key that opened it is done: the editor puts focus back on
   // the canvas as it handles that key.
   const focus = () => { input.focus(); input.select(); };
@@ -63204,8 +63221,7 @@ function promptText({ title, placeholder = '', value = '' }) {
   return new Promise((resolve) => {
     const finish = (value) => {
       if (!box.isConnected) return;
-      stopPlacing();
-      box.remove();
+      close();
       window.removeEventListener('pointerdown', outside, true);
       resolve(value);
     };
@@ -76695,7 +76711,7 @@ let editInSizing; __bind(() => { ({ editInSizing } = __require("src/web/sizing-w
 let WAVEFORM_TYPES; __bind(() => { ({ WAVEFORM_TYPES } = __require("src/core/components/current.js")); });
 let MUX_MAX_INPUTS, MUX_MIN_INPUTS; __bind(() => { ({ MUX_MAX_INPUTS, MUX_MIN_INPUTS } = __require("src/core/components/mux.js")); });
 let ditherValueText, parseDither; __bind(() => { ({ ditherValueText, parseDither } = __require("src/core/transfer-function.js")); });
-let joinSelectedLines, selectedLines; __bind(() => { ({ joinSelectedLines, selectedLines } = __require("src/web/annotation-tools.js")); });
+let joinSelectedLines, promptBox, selectedLines; __bind(() => { ({ joinSelectedLines, promptBox, selectedLines } = __require("src/web/annotation-tools.js")); });
 let appendLinkContextItems, linkBubbleAt, openLinkBubbleMenu; __bind(() => { ({ appendLinkContextItems, linkBubbleAt, openLinkBubbleMenu } = __require("src/web/hierarchy.js")); });
 let appendBeatContextItems, plainMarkup; __bind(() => { ({ appendBeatContextItems, plainMarkup } = __require("src/web/beats-ui.js")); });
 let copyAsImage; __bind(() => { ({ copyAsImage } = __require("src/web/export-ui.js")); });
@@ -76703,7 +76719,7 @@ let openSwapPicker; __bind(() => { ({ openSwapPicker } = __require("src/web/inse
 let openArrangePicker; __bind(() => { ({ openArrangePicker } = __require("src/web/arrange-ui.js")); });
 let shortPlacementLabel; __bind(() => { ({ shortPlacementLabel } = __require("src/web/toolbar.js")); });
 let swapCandidates; __bind(() => { ({ swapCandidates } = __require("src/core/swap.js")); });
-let appendMarkupText, componentDisplayName, setPanelCollapsed, startComponentRename, startNetRename; __bind(() => { ({ appendMarkupText, componentDisplayName, setPanelCollapsed, startComponentRename, startNetRename } = __require("src/web/side-panel.js")); });
+let appendMarkupText, componentDisplayName, setPanelCollapsed, sidePanelVisible, startComponentRename, startNetRename; __bind(() => { ({ appendMarkupText, componentDisplayName, setPanelCollapsed, sidePanelVisible, startComponentRename, startNetRename } = __require("src/web/side-panel.js")); });
 let openPlotSettings; __bind(() => { ({ openPlotSettings } = __require("src/web/data-plot-ui.js")); });
 let openPictureOptions; __bind(() => { ({ openPictureOptions } = __require("src/web/picture-options.js")); });
 let updatablePlot, updatePlot; __bind(() => { ({ updatablePlot, updatePlot } = __require("src/web/signal-flow-ui.js")); });
@@ -77602,7 +77618,22 @@ function selectContextTarget(target) {
   }
 }
 
-function renameFromPanel(listEl, selector, start) {
+function renameFromPanel(listEl, selector, title, start) {
+  if (!sidePanelVisible()) {
+    // The field goes by the menu, and its box goes with it: the rename puts
+    // `ref` back where its field was.
+    const { left, top } = componentContextMenuEl.style;
+    const { box, close } = promptBox(title, { x: parseFloat(left) || 0, y: parseFloat(top) || 0 });
+    const ref = document.createElement('span');
+    box.append(ref);
+    start(ref);
+    new MutationObserver((_records, observer) => {
+      if (!ref.isConnected) return;
+      observer.disconnect();
+      close();
+    }).observe(box, { childList: true });
+    return;
+  }
   const section = listEl.closest('.panel-group');
   if (section?.classList.contains('collapsed')) setPanelCollapsed(section.dataset.panel, false);
   let row = listEl.querySelector(selector);
@@ -77643,7 +77674,7 @@ function appendContextActions(menu, target) {
     const comp = target.value;
     const renamable = !isReferenceMarker(comp) && comp.type !== 'block' && comp.type !== 'solder';
     if (renamable) {
-      appendContextItem(group, 'Rename…', afterMenu(() => renameFromPanel(componentsListEl, `[data-refdes="${CSS.escape(comp.refdes)}"]`, (ref) => startComponentRename(comp, ref))), { shortcut: 'Double-click' });
+      appendContextItem(group, 'Rename…', afterMenu(() => renameFromPanel(componentsListEl, `[data-refdes="${CSS.escape(comp.refdes)}"]`, 'Rename', (ref) => startComponentRename(comp, ref))), { shortcut: 'Double-click' });
     }
     appendContextItem(group, 'Rotate', () => selectedTransform('rotate'), { shortcut: 'r' });
     appendContextItem(group, 'Mirror horizontally', () => selectedTransform('mirror-x'), { shortcut: 'Shift+R' });
@@ -77677,7 +77708,7 @@ function appendContextActions(menu, target) {
   } else if (target.kind === 'net' || target.kind === 'wire') {
     const net = contextNet(target);
     if (target.kind === 'wire') appendContextItem(group, 'Select whole net', () => selectContextNet(target), { shortcut: 'Double-click' });
-    appendContextItem(group, 'Rename net…', afterMenu(() => renameFromPanel(netsListEl, `#net-option-${CSS.escape(net.id)}`, (ref) => startNetRename(net, ref))));
+    appendContextItem(group, 'Rename net…', afterMenu(() => renameFromPanel(netsListEl, `#net-option-${CSS.escape(net.id)}`, 'Rename net', (ref) => startNetRename(net, ref))));
     if (net.name) appendContextItem(group, 'Add to notes', afterMenu(() => writeNoteAbout(net.name)));
     if (busWidth(net.name)) {
       const slash = !net.busSlashHidden;
@@ -118526,6 +118557,12 @@ function touchSurface(el, host, { skip = () => false } = {}) {
   const own = (target) => !target?.closest?.(CONTROLS) && !skip(target);
   let lastDown = null;
   let downs = 0;
+  // Browsers differ in the order of a finger's `pointerdown` and `touchstart`:
+  // the second of the two compares the counts. No timer does, because the
+  // next finger can land before it.
+  let pointerFirst = false;
+  let onGlass = null; // the fingers of a `touchstart` that has no pointer yet
+  const letGo = (fingers) => { if (input.count() > fingers) input.restart(lastDown); };
 
   el.addEventListener('pointerdown', (ev) => {
     if (ev.pointerType === 'mouse' || !isPrimaryPointerEvent(ev) || !own(ev.target)) return;
@@ -118534,6 +118571,9 @@ function touchSurface(el, host, { skip = () => false } = {}) {
     lastDown = ev;
     downs += 1;
     input.down(ev);
+    pointerFirst = onGlass === null;
+    if (!pointerFirst) letGo(onGlass);
+    onGlass = null;
   });
   window.addEventListener('pointermove', (ev) => input.move(ev));
   window.addEventListener('pointerup', (ev) => input.up(ev));
@@ -118555,10 +118595,9 @@ function touchSurface(el, host, { skip = () => false } = {}) {
     // On the target: a removed element gets its touch events, but the page
     // does not hear them.
     for (const type of ['touchend', 'touchcancel']) ev.target.addEventListener(type, left);
-    const onGlass = ev.touches.length;
-    const then = downs;
-    if (input.count() > onGlass) input.restart(lastDown);
-    else setTimeout(() => { if (downs === then + 1 && input.count() > onGlass) input.restart(lastDown); }, 0);
+    if (pointerFirst) letGo(ev.touches.length);
+    else onGlass = ev.touches.length;
+    pointerFirst = false;
   }, { passive: false });
   // An app that goes to the background keeps no finger.
   document.addEventListener('visibilitychange', () => { if (document.hidden) input.reset(); });
@@ -120064,10 +120103,9 @@ __modules["src/web/worker-thread.js"] = function (__require, __exports) {
 __exports.startWorker = startWorker;
 /**
  * Worker threads (optimize-worker.js) for work that can hold the page:
- * the optimizer's scoring, the simulated spectrum. From the module beside
- * the page, or -- opened from a file, where no worker script can load --
- * from the browser-only bundle's own source. It runs with the worker as its
- * entry (a blob).
+ * a Derive, the optimizer's scoring, the simulated spectrum. From the module
+ * beside the page, or, in the browser-only build, which has no such file,
+ * from the bundle's own source. It runs with the worker as its entry (a blob).
  */
 
 let workerUrl = null;
@@ -120077,9 +120115,8 @@ let workerUrl = null;
 function startWorker() {
   if (typeof Worker === 'undefined') return null;
   try {
-    if (location.protocol !== 'file:') return new Worker('optimize-worker.js', { type: 'module' });
     const bundle = globalThis.__MOSFETEER_BUNDLE;
-    if (!bundle) return null;
+    if (!bundle) return new Worker('optimize-worker.js', { type: 'module' });
     workerUrl ||= URL.createObjectURL(new Blob([`(${bundle})("src/web/optimize-worker.js");`], { type: 'text/javascript' }));
     return new Worker(workerUrl);
   } catch {

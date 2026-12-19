@@ -25,7 +25,7 @@ import { editInSizing } from './sizing-window.js';
 import { WAVEFORM_TYPES } from '../core/components/current.js';
 import { MUX_MAX_INPUTS, MUX_MIN_INPUTS } from '../core/components/mux.js';
 import { ditherValueText, parseDither } from '../core/transfer-function.js';
-import { joinSelectedLines, selectedLines } from './annotation-tools.js';
+import { joinSelectedLines, promptBox, selectedLines } from './annotation-tools.js';
 import { appendLinkContextItems, linkBubbleAt, openLinkBubbleMenu } from './hierarchy.js';
 import { appendBeatContextItems, plainMarkup } from './beats-ui.js';
 import { copyAsImage } from './export-ui.js';
@@ -33,7 +33,7 @@ import { openSwapPicker } from './insert-menu.js';
 import { openArrangePicker } from './arrange-ui.js';
 import { shortPlacementLabel } from './toolbar.js';
 import { swapCandidates } from '../core/swap.js';
-import { appendMarkupText, componentDisplayName, setPanelCollapsed, startComponentRename, startNetRename } from './side-panel.js';
+import { appendMarkupText, componentDisplayName, setPanelCollapsed, sidePanelVisible, startComponentRename, startNetRename } from './side-panel.js';
 import { openPlotSettings } from './data-plot-ui.js';
 import { openPictureOptions } from './picture-options.js';
 import { updatablePlot, updatePlot } from './signal-flow-ui.js';
@@ -883,7 +883,22 @@ export function selectContextTarget(target) {
   }
 }
 
-function renameFromPanel(listEl, selector, start) {
+function renameFromPanel(listEl, selector, title, start) {
+  if (!sidePanelVisible()) {
+    // The field goes by the menu, and its box goes with it: the rename puts
+    // `ref` back where its field was.
+    const { left, top } = componentContextMenuEl.style;
+    const { box, close } = promptBox(title, { x: parseFloat(left) || 0, y: parseFloat(top) || 0 });
+    const ref = document.createElement('span');
+    box.append(ref);
+    start(ref);
+    new MutationObserver((_records, observer) => {
+      if (!ref.isConnected) return;
+      observer.disconnect();
+      close();
+    }).observe(box, { childList: true });
+    return;
+  }
   const section = listEl.closest('.panel-group');
   if (section?.classList.contains('collapsed')) setPanelCollapsed(section.dataset.panel, false);
   let row = listEl.querySelector(selector);
@@ -924,7 +939,7 @@ function appendContextActions(menu, target) {
     const comp = target.value;
     const renamable = !isReferenceMarker(comp) && comp.type !== 'block' && comp.type !== 'solder';
     if (renamable) {
-      appendContextItem(group, 'Rename…', afterMenu(() => renameFromPanel(componentsListEl, `[data-refdes="${CSS.escape(comp.refdes)}"]`, (ref) => startComponentRename(comp, ref))), { shortcut: 'Double-click' });
+      appendContextItem(group, 'Rename…', afterMenu(() => renameFromPanel(componentsListEl, `[data-refdes="${CSS.escape(comp.refdes)}"]`, 'Rename', (ref) => startComponentRename(comp, ref))), { shortcut: 'Double-click' });
     }
     appendContextItem(group, 'Rotate', () => selectedTransform('rotate'), { shortcut: 'r' });
     appendContextItem(group, 'Mirror horizontally', () => selectedTransform('mirror-x'), { shortcut: 'Shift+R' });
@@ -958,7 +973,7 @@ function appendContextActions(menu, target) {
   } else if (target.kind === 'net' || target.kind === 'wire') {
     const net = contextNet(target);
     if (target.kind === 'wire') appendContextItem(group, 'Select whole net', () => selectContextNet(target), { shortcut: 'Double-click' });
-    appendContextItem(group, 'Rename net…', afterMenu(() => renameFromPanel(netsListEl, `#net-option-${CSS.escape(net.id)}`, (ref) => startNetRename(net, ref))));
+    appendContextItem(group, 'Rename net…', afterMenu(() => renameFromPanel(netsListEl, `#net-option-${CSS.escape(net.id)}`, 'Rename net', (ref) => startNetRename(net, ref))));
     if (net.name) appendContextItem(group, 'Add to notes', afterMenu(() => writeNoteAbout(net.name)));
     if (busWidth(net.name)) {
       const slash = !net.busSlashHidden;

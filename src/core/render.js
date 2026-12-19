@@ -720,7 +720,9 @@ function mathTableHtml(rows, columns, justify) {
     ? `<div class="schematic-math-strut" style="grid-row:${row};grid-column:1;display:flex;align-items:baseline;width:0;padding:${air}em 0;"><math xmlns="http://www.w3.org/1998/Math/MathML"><mspace width="0" height="1em" depth="0.3em"/></math></div>`
     : '');
   const cell = (style, tex) => `<div class="schematic-math-line" style="display:flex;align-items:baseline;padding:${air}em 0;${style}">${tex.trim() ? texToMathML(tex) : ''}</div>`;
-  const rule = (style) => `<div class="schematic-math-rule" style="grid-column:1 / -1;${style}position:relative;border-top:${MATH_RULE_EM}em solid currentColor;"></div>`;
+  // No `position` here, nor in anything in a foreignObject: Safari draws a
+  // positioned element there at a wrong place and size. A margin moves the rule.
+  const rule = (style) => `<div class="schematic-math-rule" style="grid-column:1 / -1;${style}border-top:${MATH_RULE_EM}em solid currentColor;"></div>`;
   // Each line's grid row, and each row's height.
   const tracks = [];
   const textRows = lines.filter(Boolean).length;
@@ -736,8 +738,8 @@ function mathTableHtml(rows, columns, justify) {
       const after = texts < textRows;
       const shift = `calc((${gap} + ${MATH_RULE_EM}em) / 2)`;
       return rule(after
-        ? `grid-row:${tracks.length + 1};align-self:start;top:calc(-1 * ${shift});`
-        : `grid-row:${Math.max(1, tracks.length)};align-self:end;top:${shift};`);
+        ? `grid-row:${tracks.length + 1};align-self:start;margin-top:calc(-1 * ${shift});`
+        : `grid-row:${Math.max(1, tracks.length)};align-self:end;margin-bottom:calc(-1 * ${shift});`);
     }
     texts += 1;
     tracks.push(`minmax(${columns ? `${TABLE_BAND_EM}em` : '1.2em'},auto)`);

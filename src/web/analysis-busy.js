@@ -66,7 +66,13 @@ export function deriveInThread(circuitJson, form) {
       if (data?.type !== 'derived' || data.id !== id) return;
       finish(data.here ? { here: true } : data.error ? { error: data.error } : { report: data.report });
     };
-    const onError = () => finish({ here: true });
+    // A worker that cannot run answers nothing: the next Derive starts a new one.
+    const onError = () => {
+      if (threadJob?.id !== id) return;
+      finish({ here: true });
+      thread?.terminate();
+      thread = null;
+    };
     threadJob = { id, finish };
     thread.addEventListener('message', onMessage);
     thread.addEventListener('error', onError);

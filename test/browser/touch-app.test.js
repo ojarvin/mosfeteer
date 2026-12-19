@@ -108,6 +108,27 @@ describe('touch, as an app', { skip: browserSkip() }, () => {
     }
   });
 
+  test('two fingers that land before the page has a rest still zoom', async () => {
+    const before = await ed('e.view.w');
+    const p = await at(240, 120);
+    // One task: no timer runs between the fingers.
+    await h.evaluate(`(() => {
+      const el = document.getElementById('canvas');
+      const pointer = (type, id, x) => el.dispatchEvent(new PointerEvent(type, { pointerId: id, pointerType: 'touch', isPrimary: id === 71, button: type === 'pointermove' ? -1 : 0, buttons: type === 'pointerup' ? 0 : 1, clientX: x, clientY: ${p.y}, bubbles: true, cancelable: true }));
+      const glass = (type, xs, changed) => { const touch = (x, i) => new Touch({ identifier: i, target: el, clientX: x, clientY: ${p.y} }); el.dispatchEvent(new TouchEvent(type, { touches: xs.map(touch), changedTouches: [touch(changed, 9)], bubbles: true, cancelable: true })); };
+      window.__two = { pointer, glass };
+      pointer('pointerdown', 71, ${p.x}); glass('touchstart', [${p.x}], ${p.x});
+      pointer('pointerdown', 72, ${p.x} + 60); glass('touchstart', [${p.x}, ${p.x} + 60], ${p.x} + 60);
+    })()`);
+    await h.runTimers(20);
+    await h.evaluate(`(() => { const { pointer, glass } = window.__two; for (let k = 1; k <= 6; k += 1) { pointer('pointermove', 71, ${p.x} - 5 * k); pointer('pointermove', 72, ${p.x} + 60 + 5 * k); } })()`);
+    await h.settle();
+    const now = await ed('e.view.w');
+    await h.evaluate(`(() => { const { pointer, glass } = window.__two; pointer('pointerup', 71, ${p.x} - 30); glass('touchend', [${p.x} + 90], ${p.x} - 30); pointer('pointerup', 72, ${p.x} + 90); glass('touchend', [], ${p.x} + 90); delete window.__two; })()`);
+    await h.passTime(1000);
+    assert.ok(Math.abs(now / before - 0.5) < 0.02, `twice as large, ${now / before}`);
+  });
+
   test('each text field that a tap opens gets the focus inside the tap', async () => {
     // A tablet shows its keyboard for no other focus.
     await h.evaluate(`(() => { window.__focused = []; const focus = HTMLElement.prototype.focus; HTMLElement.prototype.focus = function (...args) { if (this.matches('input, textarea')) window.__focused.push(window.event?.type || 'none'); return focus.apply(this, args); }; })()`);
@@ -147,6 +168,27 @@ describe('touch, as an app', { skip: browserSkip() }, () => {
     await check('Rename a design');
     await h.evaluate(`document.getElementById('atlas-close').click()`);
     await h.until(`document.getElementById('atlas').hidden && !document.body.className.includes('chrome')`, 10000);
+  });
+
+  test('with the side panel hidden, a rename from the menu opens its field by the menu', async () => {
+    await h.evaluate(`${h.module('side-panel.js')}.then((m) => m.setSidePanelVisible(false))`);
+    await h.settle();
+    const rename = async (point, item, name) => {
+      await doubleTap(point);
+      await tap(await menuItem(item));
+      const field = await h.evaluate(`(() => { const f = document.activeElement; const r = f.getBoundingClientRect(); return { input: f.matches('.label-prompt input'), left: r.left, right: innerWidth - r.right, top: r.top, width: r.width }; })()`);
+      assert.ok(field.input && field.width > 40 && field.left >= 0 && field.right >= 0 && field.top >= 0, JSON.stringify(field));
+      await h.evaluate(`(() => { document.activeElement.value = '${name}'; document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); })()`);
+      await h.settle();
+      assert.equal(await h.evaluate(`document.querySelectorAll('.label-prompt').length`), 0);
+      await h.passTime(1000);
+    };
+    await rename(await at(0, -320), 'Rename…', 'RX');
+    assert.equal(await ed(`c.components.has('RX')`), true);
+    const wire = await ed(`(() => { const net = [...c.nets.values()].find((n) => n.terminals.some((t) => t.comp === 'VOUT')); return { id: net.id, x: c.components.get('VOUT').transform.x - 120, y: c.components.get('VOUT').transform.y }; })()`);
+    await rename(await at(wire.x, wire.y), 'Rename net…', 'VX');
+    assert.equal(await ed(`c.nets.get('${wire.id}').name`), 'VX');
+    await h.evaluate(`${h.module('side-panel.js')}.then((m) => m.setSidePanelVisible(true))`);
   });
 
   test('a field stays above a docked keyboard, and a floating one moves nothing', async () => {

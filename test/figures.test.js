@@ -197,6 +197,10 @@ test('a math label with & is drawn as a table: columns, rules, and lines across 
   assert.match(svg, /grid-template-columns:repeat\(2,max-content\)/);
   // The \hline rule, and the rules above and below the table, like in the report.
   assert.equal((svg.match(/schematic-math-rule/g) || []).length, 3);
+  // Safari draws an HTML element with its own layer at a wrong place in an SVG.
+  for (const [html] of svg.matchAll(/<foreignObject\b[\s\S]*?<\/foreignObject>/g)) {
+    assert.doesNotMatch(html, /[";\s](position|transform|opacity|filter|will-change)\s*:/);
+  }
   assert.match(svg, /grid-column:1 \/ -1/);
 });
 

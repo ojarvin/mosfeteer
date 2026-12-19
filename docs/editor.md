@@ -44,8 +44,9 @@ touch is a pinch. Safari does not always send `dblclick`, so
 `installDoubleTaps` sends it for the lists and the windows; never rely on the
 browser's after touch. A tablet shows its keyboard only for a field that gets
 the focus inside the tap: no `setTimeout`, frame, or await between the tap and
-`focus()` (a menu item that opens a field returns `afterMenu(...)`). A field
-that the editor places stays in `visibleSpan()` (`src/web/screen-keyboard.js`).
+`focus()` (a menu item that opens a field returns `afterMenu(...)`). A rename
+from the menu uses the row of the side panel, or a `promptBox` by the menu when
+the panel is hidden. A field that the editor places stays in `visibleSpan()` (`src/web/screen-keyboard.js`).
 As an app, the toolbar and the status bar hold the screen's safe areas
 (`--safe-top`, `--safe-bottom`), and `.screen-top-band` keeps iPadOS from a
 blur over the toolbar.

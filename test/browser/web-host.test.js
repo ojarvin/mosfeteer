@@ -8,6 +8,7 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname } from 'node:path';
 import { start, browserSkip } from './harness.js';
+import { amplifier } from './fixtures.js';
 
 const TYPES = { '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
 
@@ -15,6 +16,7 @@ describe('browser-only, on a web host', { skip: browserSkip() }, () => {
   let h;
   let host;
   const asked = [];
+  const missing = []; // the files that the page asks for and the site does not have
   let offline = false;
   const ready = `typeof window.__circuit === 'function' && document.readyState === 'complete' && !document.getElementById('startup-cover')`;
   before(async () => {
@@ -31,6 +33,7 @@ describe('browser-only, on a web host', { skip: browserSkip() }, () => {
         const body = await readFile(new URL(`../../browser-only/${name}`, import.meta.url));
         response.writeHead(200, { 'content-type': TYPES[extname(name)] || 'application/octet-stream' }).end(body);
       } catch {
+        missing.push(pathname);
         response.writeHead(404).end();
       }
     });
@@ -45,6 +48,7 @@ describe('browser-only, on a web host', { skip: browserSkip() }, () => {
     host.closeAllConnections();
     await new Promise((resolve) => { host.close(resolve); });
     assert.deepEqual(errors, []);
+    assert.deepEqual(missing.filter((path) => path !== '/favicon.ico'), []);
   });
 
   // A real folder handle (the browser's private one) in place of the picker,
@@ -118,5 +122,23 @@ describe('browser-only, on a web host', { skip: browserSkip() }, () => {
     assert.deepEqual([...new Set(asked.slice(before))].filter((path) => !['/mosfeteer/', '/mosfeteer/service-worker.js'].includes(path)), [], 'the files came from the store');
     offline = false;
     await h.send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
+  });
+
+  test('Derive works each time, also after a worker thread that cannot start', async () => {
+    await h.evaluate(`window.__load(${JSON.stringify(amplifier())})`);
+    await h.evaluate(`document.getElementById('analysis-dialog').hidden && document.getElementById('btn-analysis').click()`);
+    // Each Derive logs its result; the count of them tells that one is done.
+    const derive = async (what) => {
+      const count = `[...document.querySelectorAll('#log > *')].filter((line) => line.textContent.startsWith('derived the selected')).length`;
+      const before = await h.evaluate(count);
+      await h.evaluate(`document.getElementById('analysis-submit').click()`);
+      await h.until(`${count} > ${before} && document.getElementById('analysis-submit').textContent.trim() === 'Derive'`, 10000).catch((error) => { throw new Error(`${what}: ${error.message}`); });
+    };
+    await h.evaluate(`window.__workers = []; window.__Worker = window.Worker; window.Worker = class extends window.__Worker { constructor(...args) { super(...(window.__workers.length ? args : ['data:text/javascript,throw 1'])); window.__workers.push(args[0]); } }`);
+    await derive('the thread fails');
+    await derive('a new thread');
+    await derive('the same thread again');
+    assert.equal(await h.evaluate('window.__workers.length'), 2);
+    await h.evaluate(`window.Worker = window.__Worker; document.querySelector('#analysis-dialog .floating-window-close').click()`);
   });
 });

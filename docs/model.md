@@ -407,3 +407,8 @@ crowded label to the nearest clear spot -- are `src/core/tidy.js`; the
 editor offers them per issue and as Fix all, and `Shift+T` applies them to
 a selection. Anything needing intent (a dangling pin, overlapping parts) is
 never guessed.
+
+HTML in a `foreignObject` (math labels, tables) has no `position`, `transform`,
+`opacity`, or `filter`: Safari draws such an element at a wrong place and size,
+fixed to the screen. Move it with a margin (`mathTableHtml`,
+`test/figures.test.js`).

@@ -22,6 +22,12 @@ export function touchSurface(el, host, { skip = () => false } = {}) {
   const own = (target) => !target?.closest?.(CONTROLS) && !skip(target);
   let lastDown = null;
   let downs = 0;
+  // Browsers differ in the order of a finger's `pointerdown` and `touchstart`:
+  // the second of the two compares the counts. No timer does, because the
+  // next finger can land before it.
+  let pointerFirst = false;
+  let onGlass = null; // the fingers of a `touchstart` that has no pointer yet
+  const letGo = (fingers) => { if (input.count() > fingers) input.restart(lastDown); };
 
   el.addEventListener('pointerdown', (ev) => {
     if (ev.pointerType === 'mouse' || !isPrimaryPointerEvent(ev) || !own(ev.target)) return;
@@ -30,6 +36,9 @@ export function touchSurface(el, host, { skip = () => false } = {}) {
     lastDown = ev;
     downs += 1;
     input.down(ev);
+    pointerFirst = onGlass === null;
+    if (!pointerFirst) letGo(onGlass);
+    onGlass = null;
   });
   window.addEventListener('pointermove', (ev) => input.move(ev));
   window.addEventListener('pointerup', (ev) => input.up(ev));
@@ -51,10 +60,9 @@ export function touchSurface(el, host, { skip = () => false } = {}) {
     // On the target: a removed element gets its touch events, but the page
     // does not hear them.
     for (const type of ['touchend', 'touchcancel']) ev.target.addEventListener(type, left);
-    const onGlass = ev.touches.length;
-    const then = downs;
-    if (input.count() > onGlass) input.restart(lastDown);
-    else setTimeout(() => { if (downs === then + 1 && input.count() > onGlass) input.restart(lastDown); }, 0);
+    if (pointerFirst) letGo(ev.touches.length);
+    else onGlass = ev.touches.length;
+    pointerFirst = false;
   }, { passive: false });
   // An app that goes to the background keeps no finger.
   document.addEventListener('visibilitychange', () => { if (document.hidden) input.reset(); });

@@ -102,6 +102,28 @@ export function placeAnnotationAt(world) {
   else inlineEditLabel(label);
 }
 
+/** A small box over the drawing, with a title, for one text field: at `at`
+ *  (client coordinates), in the part of the page that shows. Returns the box
+ *  and the function that takes it away. */
+export function promptBox(title, at) {
+  document.querySelector('.label-prompt')?.remove(); // one at a time
+  const box = document.createElement('div');
+  box.className = 'label-prompt glass';
+  const heading = document.createElement('div');
+  heading.className = 'label-prompt-title';
+  heading.textContent = title;
+  box.append(heading);
+  const place = () => {
+    const { top, height } = visibleSpan();
+    box.style.top = `${Math.max(top + 8, Math.min(top + height - 90, at.y + 12))}px`;
+  };
+  box.style.left = `${Math.max(8, Math.min(window.innerWidth - 300, at.x + 12))}px`;
+  place();
+  const stopPlacing = onVisibleSpan(place);
+  document.body.append(box);
+  return { box, close: () => { stopPlacing(); box.remove(); } };
+}
+
 /**
  * Ask for a text in a small field by the cursor, `value` in it to start
  * (a label's text before it is placed; a value q sets). Resolves the text
@@ -109,12 +131,6 @@ export function placeAnnotationAt(world) {
  * elsewhere: type it after placing), or null on Esc.
  */
 export function promptText({ title, placeholder = '', value = '' }) {
-  document.querySelector('.label-prompt')?.remove();
-  const box = document.createElement('div');
-  box.className = 'label-prompt glass';
-  const heading = document.createElement('div');
-  heading.className = 'label-prompt-title';
-  heading.textContent = title;
   const input = document.createElement('input');
   input.name = 'annotation-text';
   input.type = 'text';
@@ -123,16 +139,8 @@ export function promptText({ title, placeholder = '', value = '' }) {
   input.placeholder = inputHint(placeholder);
   input.value = value;
   input.setAttribute('aria-label', title);
-  box.append(heading, input);
-  const at = worldToClient(editor.cursor.x, editor.cursor.y);
-  box.style.left = `${Math.max(8, Math.min(window.innerWidth - 300, at.x + 12))}px`;
-  const place = () => {
-    const { top, height } = visibleSpan();
-    box.style.top = `${Math.max(top + 8, Math.min(top + height - 90, at.y + 12))}px`;
-  };
-  place();
-  const stopPlacing = onVisibleSpan(place);
-  document.body.append(box);
+  const { box, close } = promptBox(title, worldToClient(editor.cursor.x, editor.cursor.y));
+  box.append(input);
   // Focus after the key that opened it is done: the editor puts focus back on
   // the canvas as it handles that key.
   const focus = () => { input.focus(); input.select(); };
@@ -142,8 +150,7 @@ export function promptText({ title, placeholder = '', value = '' }) {
   return new Promise((resolve) => {
     const finish = (value) => {
       if (!box.isConnected) return;
-      stopPlacing();
-      box.remove();
+      close();
       window.removeEventListener('pointerdown', outside, true);
       resolve(value);
     };
