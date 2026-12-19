@@ -44,8 +44,8 @@ import { StrokeWiring, applyStrokePlan } from '../core/stroke-wiring.js';
 import { selectedSetMoveSource, completeSelectedNetIds as selectedCompleteNetIds, chooseWireHitCandidate, labelTextHolds, labelsUnderPoint, nextStackedSelection, componentPressSelection } from './selection.js';
 import { buildWireHitIndex, queryWireHitIndex } from './wire-index.js';
 import { EDITOR_KEYS, layerActionForKey, layoutAlignKey, naturalCompare } from './toolbar.js';
-import { alignedAnchorShift, attachedEdgeShift, compatibilityMoveFilter, constrainAxis, isKeyboardSurfaceTarget, isPrimaryPointerEvent, isSelectionModifier, moveAnnotationEndpoint, nearestPoint, resizeRect, shouldForwardCanvasMove, shouldPanTouch, symmetryOperation, worldAndCursorFromClient } from './interaction.js';
-import { isPinDragCandidate, signalSpliceRotation, spliceCandidate, upstreamEnd, wheelIntent } from './gestures.js';
+import { alignedAnchorShift, attachedEdgeShift, compatibilityMoveFilter, constrainAxis, isKeyboardSurfaceTarget, isPrimaryPointerEvent, isSelectionModifier, moveAnnotationEndpoint, nearestPoint, resizeRect, shouldForwardCanvasMove, symmetryOperation, worldAndCursorFromClient } from './interaction.js';
+import { isPinDragCandidate, pinchOf, pinchedView, signalSpliceRotation, spliceCandidate, upstreamEnd, wheelIntent } from './gestures.js';
 import { LOG_DRAWER_CLOSED, netSummary } from './status-bar.js';
 import { installKeyText } from './key-text.js';
 import { alignmentPlan, componentLayoutItem, distributionPlan, ghostLayoutItem, labelLayoutItem, placementGuides } from './layout.js';
@@ -63,7 +63,7 @@ import { installIcons } from './icons.js';
 import { noteTip, tutorialTargetRects, syncTutorial, installOnboarding } from './onboarding.js';
 import { ALIGN_SOURCE_HINT, worldPerPixel, alignOverlay, keptAlignSelection, alignMouseDown, installAlignPanel } from './align-tool.js';
 import { renderHelpSearch, showHelp, installHelp } from './help.js';
-import { openRadialMenu, highlightRadial, closeRadialMenu, finishRadialMenu } from './radial-menu.js';
+import { openRadialMenu, highlightRadial, closeRadialMenu, finishRadialMenu, inRadialCenter, keepRadialMenu } from './radial-menu.js';
 import { logLine, hintLine, clearHint, applyLogDrawerEvent, openCommandLine, logCommand, announce, noteActionPrevented, renderStatus, installStatusBar } from './status-bar-ui.js';
 import { resetCheckState, clearCheckReport, clearDiagnosticFocus, renderCheckSummary, runCheck, installDesignCheckUi } from './design-check-ui.js';
 import { partialVertexPicks, selectAllNetIds } from '../core/selection.js';
@@ -72,8 +72,10 @@ import { adoptDrawing, patchChildren, patchDrawing } from './svg-patch.js';
 import { syncAnalysisDock, setAnalysisPick, completeAnalysisPick, installAnalysisUi, toggleAnalysisDock } from './analysis-ui.js';
 import { closeComponentContextMenu, openContextMenuAt, installContextMenu } from './context-menu.js';
 import { installRightPress, noteRightPress } from './right-press.js';
+import { createTouchInput } from './touch-input.js';
+import { installTouchBar, selectingMore, syncTouchBar } from './touch-bar.js';
 import { boxState, restoreBoxState, openComponentChildLabelEditor, inlineEditLabel } from './label-editor.js';
-import { installSketchUi, runSketchLine, setSketchVisible, sketchDown, sketchMove, sketchRevision, sketchShown, sketchUp, undoSketch } from './sketch-ui.js';
+import { canUndoSketch, sketchCancel, installSketchUi, runSketchLine, setSketchVisible, sketchDown, sketchMove, sketchRevision, sketchShown, sketchUp, undoSketch } from './sketch-ui.js';
 import { activeBeatIndex, activeBeatView, rememberBeatObjects, introduceNewBeatObjects, stepBeat, toggleBeatStrip, closeBeatStrip, addBeatHere, deleteBeats, selectedBeatIndices, toggleSelectionInBeat, flipSelectedSwitches, renderBeatStrip, openPresenter, toggleTimingDialog, onPresenterKey, installBeatsUi, syncTimingEditor } from './beats-ui.js';
 import { formatModifiedTime, revisionTime } from './modified-time.js';
 import { adoptMeasuredBaseline, documentIsClean, persistDraft, flushDraft, restoreDraft, restoreStartup, saveCircuit, openDocumentDialog, openDocumentPath, renderSaveState, syncActiveCircuit, startSessionHeartbeat, installDocumentSession } from './document-session.js';
@@ -867,6 +869,26 @@ export function redo() {
   if (kept) kept();
   noteDrawingReplaced();
   render();
+}
+
+/** Undo as Ctrl+Z and the toolbar do: a copy in hand goes, and in the Sketch
+ *  tool undo steps back through the sketch alone. */
+function undoStep() {
+  if (drag?.mode === 'copyghost') cancelDrag();
+  if (labelMode === 'sketch') undoSketch();
+  else undo();
+}
+
+const undoButtonEl = document.getElementById('btn-undo');
+const redoButtonEl = document.getElementById('btn-redo');
+undoButtonEl?.addEventListener('click', undoStep);
+redoButtonEl?.addEventListener('click', () => redo());
+
+/** The toolbar's Undo and Redo are dim when there is nothing to take back. */
+function syncUndoButtons() {
+  const set = (el, off) => { if (el && el.disabled !== off) el.disabled = off; };
+  set(undoButtonEl, labelMode === 'sketch' ? !canUndoSketch() : !history.length);
+  set(redoButtonEl, !future.length);
 }
 
 // ----- helpers ---------------------------------------------------------
@@ -6690,6 +6712,12 @@ function finishCanvasMouseUp(ev) {
 canvasEl.addEventListener('mousedown', canvasMouseDown);
 const isCompatibilityMove = compatibilityMoveFilter();
 function canvasPointerMove(ev) {
+  if (touchInput.owns(ev)) {
+    touchInput.move(ev);
+    return;
+  }
+  // A finger has no hover, and a palm beside the pen is not a pointer.
+  if (ev.pointerType === 'touch') return;
   cursorPlaced = true;
   if (!isCompatibilityMove(ev)) canvasMouseMove(ev);
 }
@@ -6732,33 +6760,189 @@ canvasEl.addEventListener('keydown', (ev) => {
   ev.stopPropagation();
 });
 
-// Pointer Events provide capture and cancellation for pen/touch.  Mouse
-// compatibility events continue to support existing automation and browsers.
+// ----- fingers and pens -----------------------------------------------------
+// touch-input.js tells the taps, holds, drags, and pinches apart. Here is what
+// each does: the same as the mouse's press, through the same functions.
+
+/** A finger's or a pen's event as the left mouse button's. With Select more
+ *  on, it is a Shift-click. */
+function touchPress(ev) {
+  return {
+    type: ev.type, button: 0, buttons: 1, detail: 1, clientX: ev.clientX, clientY: ev.clientY,
+    pointerId: ev.pointerId, pointerType: ev.pointerType, timeStamp: ev.timeStamp,
+    shiftKey: ev.shiftKey || selectingMore(), ctrlKey: ev.ctrlKey, metaKey: ev.metaKey, altKey: ev.altKey,
+    target: ev.target, preventDefault() {},
+  };
+}
+
+/** No tool is armed and nothing is in progress. */
+function editorIdle() {
+  return mode === 'normal' && !wire && !labelMode && !moveMode && !copyMode && !deleteMode && !alignTool && !analysisPick && !drag && !quickAdd;
+}
+
+/** Tools whose drag shows where the release acts: a ghost, a wire's next
+ *  point, a label. */
+function aimsAtRelease() {
+  if (mode === 'insert') return !!pendingPlace;
+  if (drag) return !!drag.modal || ['copyghost', 'netlabelpaste'].includes(drag.mode);
+  return !!wire?.source || ['net', 'highlight', 'annotation', 'equation', 'table', 'line'].includes(labelMode);
+}
+
+/** The resize handle near a finger, which is larger than the handle. */
+function resizeHandleNear(ev) {
+  const REACH_PX = 22;
+  const own = ev.target?.closest?.('[data-resize-handle]');
+  if (own) return own;
+  let best = null;
+  let reach = REACH_PX;
+  for (const el of canvasEl.querySelectorAll('[data-resize-handle]')) {
+    const r = el.getBoundingClientRect();
+    const distance = Math.hypot(r.left + r.width / 2 - ev.clientX, r.top + r.height / 2 - ev.clientY);
+    if (distance < reach) [best, reach] = [el, distance];
+  }
+  return best;
+}
+
+/** Forget the last clicks: two slow taps are not a double-click. */
+function forgetClicks() {
+  lastLabelClick = null;
+  lastWireClick = null;
+  lastSchematicComponentClick = null;
+}
+
+let pinch = null; // the start of the pinch in progress (gestures.js pinchOf)
+
+const touchInput = createTouchInput({
+  idle: editorIdle,
+  /** True when the press only closes the text field that is open. */
+  down() {
+    cancelViewAnimation();
+    cursorPlaced = true;
+    const editing = !!inlineInput;
+    // The browser moves no focus for these presses (see touchstart below).
+    if (document.activeElement !== canvasEl) canvasEl.focus({ preventScroll: true });
+    return editing;
+  },
+  dragKind(ev) {
+    if (aimsAtRelease()) return 'aim';
+    if (wire) return 'draw';
+    if (labelMode || moveMode || copyMode || deleteMode || alignTool || analysisPick || drag) return 'press';
+    if (selectingMore()) return 'box';
+    const w = clientToWorld(ev.clientX, ev.clientY);
+    return ev.pointerType === 'pen' || resizeHandleNear(ev) || hasSelectableObjectAt(w) || linkBubbleAt(w) ? 'press' : 'pan';
+  },
+  tap(ev) {
+    forgetClicks();
+    const event = touchPress(ev);
+    if (aimsAtRelease()) canvasMouseMove(event);
+    canvasMouseDown(event);
+    canvasMouseUp(event);
+  },
+  press(ev) {
+    forgetClicks();
+    canvasMouseDown({ ...touchPress(ev), target: resizeHandleNear(ev) || ev.target });
+  },
+  box(ev) {
+    beginMarqueeSelection(clientToWorld(ev.clientX, ev.clientY), { x: ev.clientX, y: ev.clientY }, { shiftKey: true });
+  },
+  aim: (ev) => canvasMouseMove(touchPress(ev)),
+  move: (ev) => canvasMouseMove(touchPress(ev)),
+  release: (ev) => canvasMouseUp(touchPress(ev)),
+  cancel() {
+    if (drag?.mode === 'sketch') sketchCancel();
+    cancelDrag();
+  },
+  doubleTap(ev) {
+    const w = clientToWorld(ev.clientX, ev.clientY);
+    if (hasSelectableObjectAt(w) || linkBubbleAt(w)) {
+      openContextMenuAt(ev.clientX, ev.clientY);
+      return;
+    }
+    cursor = snappedWorld(w);
+    activatePlace();
+  },
+  /** The phase that the hold starts, or null when nothing opens. */
+  hold(ev) {
+    if (!editorIdle()) return null;
+    const startWorld = clientToWorld(ev.clientX, ev.clientY);
+    const target = radialTarget(startWorld);
+    if (!target) {
+      openContextMenuAt(ev.clientX, ev.clientY);
+      return 'spent';
+    }
+    closeComponentContextMenu();
+    drag = { mode: 'radialpending', ...target, startClient: { x: ev.clientX, y: ev.clientY }, startWorld };
+    openRadialMenu(drag);
+    return 'radial';
+  },
+  radialEnd(ev) {
+    const radial = drag;
+    if (radial?.mode !== 'radial') return;
+    const finish = (client) => {
+      drag = null;
+      finishRadialMenu(radial, client);
+    };
+    const client = { x: ev.clientX, y: ev.clientY };
+    if (!radial.stack.length && inRadialCenter(radial, client)) keepRadialMenu(radial, finish);
+    else finish(client);
+  },
+  panStart(ev) {
+    const startClient = { x: ev.clientX, y: ev.clientY };
+    drag = { mode: 'pan', pointerId: ev.pointerId, startClient, startWorld: clientToWorld(ev.clientX, ev.clientY), startView: { ...view }, rubber: null, resume: drag };
+    beginPaintedPan();
+  },
+  pan(ev) {
+    if (drag?.mode === 'pan') panTo(drag, ev.clientX, ev.clientY);
+  },
+  panEnd() {
+    if (drag?.mode !== 'pan') return;
+    drag = drag.resume || null;
+    endPaintedPan();
+    render();
+  },
+  pinchStart(points) {
+    cancelViewAnimation();
+    pinch = pinchOf(points, view);
+  },
+  pinch(points) {
+    const pane = document.querySelector('.canvas-pane').getBoundingClientRect();
+    Object.assign(view, pinchedView(pinch, points, pane, { min: minViewW(), max: maxViewW() }));
+    scheduleInteractionRender();
+  },
+  pinchEnd() {
+    pinch = null;
+  },
+});
+
+const isTouch = (ev) => ev.pointerType === 'touch' || ev.pointerType === 'pen';
+const ownControl = (target) => !!target?.closest?.('button, input, select, textarea, a');
+
 canvasEl.addEventListener('pointerdown', (ev) => {
   // A press acts on the view it lands on, never on one still moving.
   finishViewAnimation();
   beatStripActive = false;
-  if (ev.pointerType === 'mouse' || !isPrimaryPointerEvent(ev)) return;
-  if (shouldPanTouch({ pointerType: ev.pointerType, hasHit: hasSelectableObjectAt(clientToWorld(ev.clientX, ev.clientY)), mode })) {
-    const startClient = { x: ev.clientX, y: ev.clientY };
-    drag = { mode: 'pan', pointerId: ev.pointerId, startClient, startWorld: clientToWorld(ev.clientX, ev.clientY), startView: { ...view }, rubber: null, resume: drag };
-    beginPaintedPan();
-    canvasEl.setPointerCapture?.(ev.pointerId);
-    ev.preventDefault();
-    return;
-  }
-  canvasMouseDown(ev);
-  canvasEl.setPointerCapture?.(ev.pointerId);
+  if (ev.pointerType === 'mouse' || !isPrimaryPointerEvent(ev) || ownControl(ev.target)) return;
+  // A repaint replaces the element under the finger: the canvas keeps the pointer.
+  try { canvasEl.setPointerCapture?.(ev.pointerId); } catch { /* the pointer is gone */ }
+  touchInput.down(ev);
 });
-window.addEventListener('pointerup', (ev) => {
-  if (ev.pointerType === 'mouse') return;
-  canvasMouseUp(ev);
-  if (ev.pointerId !== undefined) canvasEl.releasePointerCapture?.(ev.pointerId);
-});
-window.addEventListener('pointercancel', (ev) => {
-  if (ev.pointerType === 'mouse') return;
-  cancelDrag();
-  if (ev.pointerId !== undefined) canvasEl.releasePointerCapture?.(ev.pointerId);
+window.addEventListener('pointerup', (ev) => touchInput.up(ev));
+window.addEventListener('pointercancel', (ev) => touchInput.cancel(ev));
+// No mouse events, page zoom, text selection, or callout from a press on the drawing.
+canvasEl.addEventListener('touchstart', (ev) => {
+  if (!ownControl(ev.target) && ev.cancelable) ev.preventDefault();
+}, { passive: false });
+installTouchBar({ remove: () => { if (copySelectionExists()) deleteSelection(); }, render });
+afterRender(() => {
+  const ghost = (mode === 'insert' && pendingPlace?.kind === 'component') || drag?.mode === 'copyghost' || !!drag?.modal;
+  const selection = copySelectionExists();
+  syncTouchBar({
+    transform: ghost || (editorIdle() && (multi.size > 0 || selLabels.size > 0)),
+    remove: selection && editorIdle(),
+    finish: !!wire?.source || annotationPoints.length > 0 || (labelMode === 'box' && !annotationStart && selection),
+    cancel: selection || !editorIdle(),
+  });
+  syncUndoButtons();
 });
 // The chrome comes back however a drag or a wire ends, repainted or not.
 for (const type of ['pointerup', 'pointercancel', 'keyup', 'blur']) {
@@ -8253,10 +8437,7 @@ window.addEventListener('keydown', (ev) => {
       redo();
     } else if (k === 'z') {
       ev.preventDefault();
-      if (drag?.mode === 'copyghost') cancelDrag();
-      // In the Sketch tool, undo steps back through the sketch alone.
-      if (labelMode === 'sketch') undoSketch();
-      else undo();
+      undoStep();
     } else if (k === 'y') {
       ev.preventDefault();
       redo();

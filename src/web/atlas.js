@@ -29,7 +29,7 @@ import { linkArrow, linkCurve, linkDepths, linkGraph } from '../core/design-link
 import { ATLAS_CAPTION, ATLAS_GAP, DESK_KEY, IMAGE_LEVELS, LARGE_PX, MEDIUM_PX, SMALL_PX, beamGrowth, deskBlur, floatClear, rimSweep, layoutAtlas, layoutAtlasShaped, neighborTile, rectsIntersect, throughDepth, tileAt, tileDetail, viewFitting, viewFittingIn, viewShowing } from './atlas-layout.js';
 import { DESK_ASPECT, arrangeAtlas } from './atlas-arrange.js';
 import { INDEX_CACHE, bakeTiles, cacheGet, cachePut, renderingKey, trimCache } from './atlas-cache.js';
-import { wheelIntent, lerpView } from './gestures.js';
+import { wheelIntent, lerpView, pinchOf, pinchedView } from './gestures.js';
 import { easeInOut, easeOut, easeSpring } from './easing.js';
 import { editor } from './editor-state.js';
 import {
@@ -3738,12 +3738,7 @@ function onPointerDown(ev) {
   rootEl.setPointerCapture?.(ev.pointerId);
   const pointers = state.pointers || (state.pointers = new Map());
   pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
-  state.drag = { startX: ev.clientX, startY: ev.clientY, view: { ...state.view }, moved: false, pinch: pointers.size === 2 ? pinchOf(pointers) : null };
-}
-
-function pinchOf(pointers) {
-  const [a, b] = [...pointers.values()];
-  return { distance: Math.hypot(a.x - b.x, a.y - b.y) || 1, mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, view: { ...state.view } };
+  state.drag = { startX: ev.clientX, startY: ev.clientY, view: { ...state.view }, moved: false, pinch: pointers.size === 2 ? pinchOf([...pointers.values()], state.view) : null };
 }
 
 function onPointerMove(ev) {
@@ -3771,15 +3766,8 @@ function onPointerMove(ev) {
     return;
   }
   if (drag.pinch && state.pointers.size === 2) {
-    const now = pinchOf(state.pointers);
-    const factor = drag.pinch.distance / now.distance;
-    const k = paneSize().w / drag.pinch.view.w;
-    const box = rootEl.getBoundingClientRect();
-    const anchor = { x: drag.pinch.view.x + (drag.pinch.mid.x - box.left) / k, y: drag.pinch.view.y + (drag.pinch.mid.y - box.top) / k };
-    const w = drag.pinch.view.w * factor;
-    const h = drag.pinch.view.h * factor;
-    const k2 = paneSize().w / w;
-    setView({ x: anchor.x - (now.mid.x - box.left) / k2, y: anchor.y - (now.mid.y - box.top) / k2, w, h });
+    const { left, top } = rootEl.getBoundingClientRect();
+    setView(pinchedView(drag.pinch, [...state.pointers.values()], { left, top, width: paneSize().w }));
     drag.moved = true;
     return;
   }

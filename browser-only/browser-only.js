@@ -67609,7 +67609,7 @@ let linkArrow, linkCurve, linkDepths, linkGraph; __bind(() => { ({ linkArrow, li
 let ATLAS_CAPTION, ATLAS_GAP, DESK_KEY, IMAGE_LEVELS, LARGE_PX, MEDIUM_PX, SMALL_PX, beamGrowth, deskBlur, floatClear, rimSweep, layoutAtlas, layoutAtlasShaped, neighborTile, rectsIntersect, throughDepth, tileAt, tileDetail, viewFitting, viewFittingIn, viewShowing; __bind(() => { ({ ATLAS_CAPTION, ATLAS_GAP, DESK_KEY, IMAGE_LEVELS, LARGE_PX, MEDIUM_PX, SMALL_PX, beamGrowth, deskBlur, floatClear, rimSweep, layoutAtlas, layoutAtlasShaped, neighborTile, rectsIntersect, throughDepth, tileAt, tileDetail, viewFitting, viewFittingIn, viewShowing } = __require("src/web/atlas-layout.js")); });
 let DESK_ASPECT, arrangeAtlas; __bind(() => { ({ DESK_ASPECT, arrangeAtlas } = __require("src/web/atlas-arrange.js")); });
 let INDEX_CACHE, bakeTiles, cacheGet, cachePut, renderingKey, trimCache; __bind(() => { ({ INDEX_CACHE, bakeTiles, cacheGet, cachePut, renderingKey, trimCache } = __require("src/web/atlas-cache.js")); });
-let wheelIntent, lerpView; __bind(() => { ({ wheelIntent, lerpView } = __require("src/web/gestures.js")); });
+let wheelIntent, lerpView, pinchOf, pinchedView; __bind(() => { ({ wheelIntent, lerpView, pinchOf, pinchedView } = __require("src/web/gestures.js")); });
 let easeInOut, easeOut, easeSpring; __bind(() => { ({ easeInOut, easeOut, easeSpring } = __require("src/web/easing.js")); });
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
 let addDocumentFiles, allowFolderAccess, renameDesign, chooseWorkspaceFolder, hasUnsavedChanges, onDocumentListChange, openDocumentDialog, persistence, openDocumentPath, requestDocumentAction, saveCircuit, startNewDocument, deleteDocuments; __bind(() => { ({ addDocumentFiles, allowFolderAccess, renameDesign, chooseWorkspaceFolder, hasUnsavedChanges, onDocumentListChange, openDocumentDialog, persistence, openDocumentPath, requestDocumentAction, saveCircuit, startNewDocument, deleteDocuments } = __require("src/web/document-session.js")); });
@@ -71373,12 +71373,7 @@ function onPointerDown(ev) {
   rootEl.setPointerCapture?.(ev.pointerId);
   const pointers = state.pointers || (state.pointers = new Map());
   pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
-  state.drag = { startX: ev.clientX, startY: ev.clientY, view: { ...state.view }, moved: false, pinch: pointers.size === 2 ? pinchOf(pointers) : null };
-}
-
-function pinchOf(pointers) {
-  const [a, b] = [...pointers.values()];
-  return { distance: Math.hypot(a.x - b.x, a.y - b.y) || 1, mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, view: { ...state.view } };
+  state.drag = { startX: ev.clientX, startY: ev.clientY, view: { ...state.view }, moved: false, pinch: pointers.size === 2 ? pinchOf([...pointers.values()], state.view) : null };
 }
 
 function onPointerMove(ev) {
@@ -71406,15 +71401,8 @@ function onPointerMove(ev) {
     return;
   }
   if (drag.pinch && state.pointers.size === 2) {
-    const now = pinchOf(state.pointers);
-    const factor = drag.pinch.distance / now.distance;
-    const k = paneSize().w / drag.pinch.view.w;
-    const box = rootEl.getBoundingClientRect();
-    const anchor = { x: drag.pinch.view.x + (drag.pinch.mid.x - box.left) / k, y: drag.pinch.view.y + (drag.pinch.mid.y - box.top) / k };
-    const w = drag.pinch.view.w * factor;
-    const h = drag.pinch.view.h * factor;
-    const k2 = paneSize().w / w;
-    setView({ x: anchor.x - (now.mid.x - box.left) / k2, y: anchor.y - (now.mid.y - box.top) / k2, w, h });
+    const { left, top } = rootEl.getBoundingClientRect();
+    setView(pinchedView(drag.pinch, [...state.pointers.values()], { left, top, width: paneSize().w }));
     drag.moved = true;
     return;
   }
@@ -74897,7 +74885,7 @@ function fitTarget() {
 const FIT_MARGIN = 24;
 
 /** What floats over the canvas and can cover a fitted drawing: the tool
- *  rail and the open floating windows, as rectangles in pane pixels. */
+ *  rail, the touch bar, and the open floating windows, as rectangles in pane pixels. */
 function paneObstacles(paneRect, floating) {
   const obstacles = [];
   for (const el of floating) {
@@ -74923,7 +74911,7 @@ function fittedView(bounds, rects = []) {
   const paneW = paneRect?.width || 1;
   const paneH = paneRect?.height || 1;
   const box = { x: bounds.x, y: bounds.y, w: Math.max(1, bounds.w), h: Math.max(1, bounds.h) };
-  const rail = paneRect ? paneObstacles(paneRect, [document.querySelector('.mode-toolbar')]) : [];
+  const rail = paneRect ? paneObstacles(paneRect, document.querySelectorAll('.canvas-pane > .mode-toolbar')) : [];
   const windows = paneRect ? paneObstacles(paneRect, document.querySelectorAll('.canvas-pane .floating-window')) : [];
   const { scale, cx, cy } = fitPlacement(paneW, paneH, [...rail, ...windows], box, rects, FIT_MARGIN, { centred: !windows.length });
   const aspect = paneW / paneH;
@@ -84439,9 +84427,6 @@ function clearOfOthers(pane, size, at, others) {
   return inside.reduce((best, p) => (covered(p) < covered(best) ? p : best), at);
 }
 
-/** A window opens docked when floating it can cover more than this share
- *  of the drawing's width. */
-const DOCK_SHARE = 0.5;
 /** Each cascaded window steps this far down and left of the one before. */
 const CASCADE = 32;
 
@@ -84510,10 +84495,12 @@ function floatingWindow(el, { key, onClose, place = PLACE.topRight, resizable = 
   sizeFromStore();
 
   const docked = () => el.classList.contains('docked');
-  const paneSize = () => ({ w: pane.clientWidth, h: pane.clientHeight });
+  // The touch bar, when it shows, has the bottom of the pane to itself.
+  const touchBar = document.getElementById('touch-bar');
+  const paneSize = () => ({ w: pane.clientWidth, h: pane.clientHeight - (touchBar?.offsetHeight ? touchBar.offsetHeight + MARGIN : 0) });
   // Windows keep clear of the tool rail on the pane's left -- the rail
   // itself, not the paper under it: never placed or dragged over it.
-  const rail = pane.querySelector('.mode-toolbar');
+  const rail = pane.querySelector('.mode-toolbar:not(.touch-bar)');
   const railRect = () => (rail && rail.offsetWidth
     ? { x: rail.offsetLeft, y: rail.offsetTop, w: rail.offsetWidth, h: rail.offsetHeight }
     : null);
@@ -84526,6 +84513,10 @@ function floatingWindow(el, { key, onClose, place = PLACE.topRight, resizable = 
     if (el.hidden || docked()) return;
     const room = `${Math.max(0, paneSize().w - 2 * MARGIN)}px`;
     if (el.style.maxWidth !== room) el.style.maxWidth = room;
+    // Above the touch bar, a window that is too tall gets shorter.
+    if (el.style.maxHeight) el.style.maxHeight = '';
+    const tallest = paneSize().h - 2 * MARGIN;
+    if (touchBar?.offsetHeight && el.offsetHeight > tallest) el.style.maxHeight = `${Math.max(0, tallest)}px`;
     const size = { w: el.offsetWidth, h: el.offsetHeight };
     const at = floatingWindowPosition(paneSize(), size, placed() ? stored : opened, place, railRect());
     el.style.left = `${at.x}px`;
@@ -84624,16 +84615,14 @@ function floatingWindow(el, { key, onClose, place = PLACE.topRight, resizable = 
     dockHeight();
   });
 
-  // Docked only for want of room: not remembered, and floated again when
-  // the drawing has room for it.
-  let autoDocked = false;
-  const setDocked = (on, { remember = true, announce = remember } = {}) => {
-    autoDocked = false;
+  // A window docks only by its dock button. `remember` is false when a
+  // window goes back to the dock that it had.
+  const setDocked = (on, { remember = true } = {}) => {
     if (!panel || on === docked()) return;
     if (on) {
       el.classList.add('docked');
       el.classList.toggle('folded', !!stored?.folded);
-      for (const prop of ['left', 'top', 'width', 'height', 'maxWidth']) el.style[prop] = '';
+      for (const prop of ['left', 'top', 'width', 'height', 'maxWidth', 'maxHeight']) el.style[prop] = '';
       panel.appendChild(el);
     } else {
       el.classList.remove('docked', 'folded');
@@ -84641,12 +84630,11 @@ function floatingWindow(el, { key, onClose, place = PLACE.topRight, resizable = 
       sizeFromStore();
     }
     dockHeight();
-    // Floated by hand, it stays floating: it is not docked again for want of room.
-    stored = { ...stored, docked: on ? true : (remember ? false : undefined) };
+    stored = { ...stored, docked: on || undefined };
     if (remember) writePlace(key, stored);
     syncDockButton();
     // The side panel shows what is docked in it (not when restoring a dock).
-    if (announce) el.dispatchEvent(new CustomEvent('floating-window-dock', { bubbles: true, detail: { docked: on } }));
+    if (remember) el.dispatchEvent(new CustomEvent('floating-window-dock', { bubbles: true, detail: { docked: on } }));
     apply();
   };
   dockButton.addEventListener('click', () => setDocked(!docked()));
@@ -84853,7 +84841,7 @@ function floatingWindow(el, { key, onClose, place = PLACE.topRight, resizable = 
   let saveTimer = 0;
   const observers = typeof ResizeObserver === 'function'
     ? [new ResizeObserver(apply), new ResizeObserver(() => {
-      if (resizable && !el.hidden && !docked() && el.style.width) {
+      if (resizable && !el.hidden && !docked() && el.style.width && !el.style.maxHeight) {
         stored = { ...stored, w: el.offsetWidth, h: el.offsetHeight };
         clearTimeout(saveTimer);
         saveTimer = setTimeout(() => writePlace(key, stored), 250);
@@ -84861,6 +84849,7 @@ function floatingWindow(el, { key, onClose, place = PLACE.topRight, resizable = 
       apply();
     })]
     : [];
+  document.addEventListener('touch-bar', apply);
   observers[0]?.observe(pane);
   observers[1]?.observe(el);
   if (stored?.docked) setDocked(true, { remember: false });
@@ -84881,15 +84870,8 @@ function floatingWindow(el, { key, onClose, place = PLACE.topRight, resizable = 
   return {
     place: () => {
       raise();
-      if (autoDocked && el.offsetWidth && (stored?.w || el.offsetWidth) <= paneSize().w * DOCK_SHARE) setDocked(false, { remember: false });
-      if (!placed() && !docked() && stored?.docked !== false) {
+      if (!placed() && !docked()) {
         const size = { w: el.offsetWidth, h: el.offsetHeight };
-        if (panel && size.w > paneSize().w * DOCK_SHARE) {
-          // Too wide to float beside the drawing: in the side panel.
-          setDocked(true, { remember: false, announce: true });
-          autoDocked = true;
-          return;
-        }
         const others = [...pane.querySelectorAll(':scope > .floating-window')]
           .filter((other) => other !== el && !other.hidden && other.offsetParent)
           .map((other) => ({ x: other.offsetLeft, y: other.offsetTop, w: other.offsetWidth, h: other.offsetHeight }));
@@ -84901,6 +84883,7 @@ function floatingWindow(el, { key, onClose, place = PLACE.topRight, resizable = 
     },
     docked,
     dispose: () => {
+      document.removeEventListener('touch-bar', apply);
       observers.forEach((observer) => observer.disconnect());
     },
   };
@@ -85164,6 +85147,8 @@ __exports.spliceCandidate = spliceCandidate;
 __exports.upstreamEnd = upstreamEnd;
 __exports.signalSpliceRotation = signalSpliceRotation;
 __exports.pinHandleRadius = pinHandleRadius;
+__exports.pinchOf = pinchOf;
+__exports.pinchedView = pinchedView;
 __exports.wheelIntent = wheelIntent;
 __exports.lerpView = lerpView;
 __exports.pinJoinPoints = pinJoinPoints;
@@ -85448,6 +85433,28 @@ function signalSpliceRotation(pinsAt, paths, upstream) {
 function pinHandleRadius(unitsPerPx, { world = 6, minPx = 2, maxPx = 4.5 } = {}) {
   const scale = Number.isFinite(unitsPerPx) && unitsPerPx > 0 ? unitsPerPx : 1;
   return Math.min(Math.max(world, minPx * scale), maxPx * scale);
+}
+
+/** The start of a pinch: where two fingers ({ x, y }) are, and the view then. */
+function pinchOf([a, b], view) {
+  return { distance: Math.hypot(a.x - b.x, a.y - b.y) || 1, mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, view: { ...view } };
+}
+
+/** The view for a pinch whose fingers are now at `points`: the point of the
+ *  drawing between the fingers stays between them. `pane` is the drawing's
+ *  box on the page ({ left, top, width }); `min` and `max` limit the width. */
+function pinchedView(pinch, points, pane, { min = 0, max = Infinity } = {}) {
+  const now = pinchOf(points, pinch.view);
+  const { x, y, w, h } = pinch.view;
+  const width = Math.min(Math.max((w * pinch.distance) / now.distance, min), max);
+  const before = w / pane.width;
+  const after = width / pane.width;
+  return {
+    x: x + (pinch.mid.x - pane.left) * before - (now.mid.x - pane.left) * after,
+    y: y + (pinch.mid.y - pane.top) * before - (now.mid.y - pane.top) * after,
+    w: width,
+    h: (h * width) / w,
+  };
 }
 
 /** What a wheel event means. `mouse` zooms on each wheel (the historical
@@ -86052,6 +86059,22 @@ const GUIDES = Object.freeze([
     doc: 'notes-and-history.md',
   },
   {
+    id: 'touch',
+    title: 'Use a tablet',
+    intro: 'A finger or a pen does the same work as the mouse. The touch bar at the bottom of the drawing has the actions that usually need a key.',
+    steps: [
+      'Move two fingers to move the view. Move them apart or together to zoom.',
+      'Tap an object to select it. Drag an object to move it. Drag an empty area with one finger to move the view.',
+      'Double-tap an object to open its menu. Double-tap an empty area to open the parts list.',
+      'Hold a finger on the drawing to open the ring. Slide to an item and let go. You can also let go first and then tap an item.',
+      'To put a part, drag until the part is at the correct place, and then let go. Tap **Cancel** to stop.',
+      'To draw a wire, tap **Wire** and drag from one pin to a different pin.',
+      'To select more than one object, tap **Select more**. Then tap the objects, or drag a box around them. Tap **Select more** again to stop.',
+      'To take back a change, tap **Undo** in the toolbar.',
+    ],
+    keywords: 'ipad tablet touch finger pen pencil stylus pinch zoom pan tap hold select more',
+  },
+  {
     id: 'sizes-values',
     title: 'Set transistor sizes and part values',
     intro: 'A transistor can have a size. A passive part or a source can have a value. You can show sizes and values on the drawing or in a parts table.',
@@ -86218,7 +86241,7 @@ const GUIDES = Object.freeze([
     title: 'Export a figure',
     intro: 'Export saves the drawing as SVG, PDF, or PNG. The frame fits the items on the drawing. A page guide sets the text size for a paper.',
     steps: [
-      'Click **Export** in the toolbar, or press `Ctrl/Cmd+E`.',
+      'Open **More** in the toolbar and choose **Export…**, or press `Ctrl/Cmd+E`.',
       'Select the folder and type a file name.',
       'Select the formats: **SVG**, **PDF**, or **PNG**.',
       'Under **Page guide**, select a size, for example **IEEE single column**.',
@@ -88695,6 +88718,9 @@ const ICON_PATHS = {
   'align-parent': '<path d="M3 7h11M7 12h7M3 17h11"/><path d="M18 4v16" stroke-width="3"/>',
   more: '<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/>',
   pin: '<path d="M9 4h6l-1 6 3 3H7l3-3zM12 13v7"/>',
+  undo: '<path d="M4 9.5h10a5.5 5.5 0 0 1 0 11H8.5"/><path d="M8.5 5 4 9.5 8.5 14"/>',
+  redo: '<path d="M20 9.5H10a5.5 5.5 0 0 0 0 11h5.5"/><path d="M15.5 5 20 9.5 15.5 14"/>',
+  'select-more': '<rect x="3.5" y="3.5" width="13" height="13" rx="2" stroke-dasharray="3 2.4"/><path d="M19 15v6M16 18h6"/>',
   rotate: '<path d="M19 12a7 7 0 1 1-2.05-4.95"/><path d="M20 4v5h-5"/>',
   'page-guide': '<path d="M5 3v18M19 3v18" stroke-dasharray="2.5 2"/><path d="M8 8h8M8 12h8M8 16h5"/>',
   sliders: '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
@@ -89048,6 +89074,8 @@ let insertMenu = null;
 
 let insertMenuAnchor = null; // world point the menu hangs from
 
+let insertMenuShown = null; // what the list shows: { key, items, highlight }
+
 // The types most recently placed, newest first. It is session state, never
 // persisted and never part of a document: it follows what is being drawn right
 // now, so reopening a file does not inherit someone else's shortcuts.
@@ -89118,6 +89146,7 @@ function updateInsertMenu() {
   if (editor.mode !== 'insert' || editor.pendingPlace) {
     if (insertMenu) insertMenu.remove();
     insertMenu = null;
+    insertMenuShown = null;
     return;
   }
   if (!insertMenu) {
@@ -89128,26 +89157,44 @@ function updateInsertMenu() {
     insertMenu.className = 'insert-menu';
     document.body.appendChild(insertMenu);
   }
-  // Rebuild the entries each render so the live query filter is reflected.
+  // The list is built again only when its entries change. A repaint for a
+  // different reason keeps the list and its scroll position.
+  const groups = insertMenuGroups();
+  const entries = groups.flatMap((group) => group.entries);
+  const highlight = insertHighlightIndex(entries);
+  const key = JSON.stringify([editor.insertQuery, groups.map((group) => [group.title, group.entries])]);
+  if (insertMenuShown?.key !== key) buildInsertMenu(groups, entries, highlight, key);
+  else if (insertMenuShown.highlight !== highlight) {
+    highlightInsertItem(highlight);
+    insertMenuShown.items[highlight]?.scrollIntoView({ block: 'nearest' });
+  }
+  placeInsertMenu();
+}
+
+/** Light one entry: the one that Enter picks. */
+function highlightInsertItem(index) {
+  insertMenuShown.highlight = index;
+  for (const [i, el] of insertMenuShown.items.entries()) el.classList.toggle('active', i === index);
+}
+
+function buildInsertMenu(groups, entries, highlight, key) {
   insertMenu.textContent = '';
   const query = document.createElement('div');
   query.className = 'insert-menu-query';
   query.textContent = editor.insertQuery || 'Type to filter…';
   query.classList.toggle('empty', !editor.insertQuery);
   insertMenu.appendChild(query);
-  const groups = insertMenuGroups();
-  insertMenu._entries = groups.flatMap((group) => group.entries);
-  if (!insertMenu._entries.length) {
+  if (!entries.length) {
     const none = document.createElement('div');
     none.className = 'insert-menu-none';
     none.textContent = 'no match';
     insertMenu.appendChild(none);
   }
-  const highlight = insertHighlightIndex(insertMenu._entries);
   const body = document.createElement('div');
   body.className = 'insert-menu-body';
   insertMenu.appendChild(body);
   const items = [];
+  insertMenuShown = { key, items, highlight };
   for (const group of groups) {
     const section = document.createElement('div');
     section.className = 'insert-menu-group';
@@ -89172,7 +89219,7 @@ function updateInsertMenu() {
       item.addEventListener('mousemove', () => {
         if (insertNav.query === editor.insertQuery && insertNav.index === index) return;
         insertNav = { query: editor.insertQuery, index };
-        for (const [i, el] of items.entries()) el.classList.toggle('active', i === index);
+        highlightInsertItem(index);
       });
       item.addEventListener('mousedown', (ev) => {
         ev.preventDefault(); // keep the canvas focused so keys still reach the editor
@@ -89188,7 +89235,10 @@ function updateInsertMenu() {
   // The body is one scrolling column, so most of the list is out of sight:
   // the highlight scrolls itself into view to stay reachable by keyboard.
   items[highlight]?.scrollIntoView({ block: 'nearest' });
+}
 
+/** Put the menu at its anchor, inside the window. */
+function placeInsertMenu() {
   const p = worldToClient(insertMenuAnchor?.x ?? editor.cursor.x, insertMenuAnchor?.y ?? editor.cursor.y);
   const rect = insertMenu.getBoundingClientRect();
   let left = p.x + 14;
@@ -89475,7 +89525,7 @@ __exports.isSelectionModifier = isSelectionModifier;
 __exports.isPrimaryPointerEvent = isPrimaryPointerEvent;
 __exports.shouldForwardCanvasMove = shouldForwardCanvasMove;
 __exports.compatibilityMoveFilter = compatibilityMoveFilter;
-__exports.shouldPanTouch = shouldPanTouch;
+__exports.touchScreenOnly = touchScreenOnly;
 __exports.isKeyboardSurfaceTarget = isKeyboardSurfaceTarget;
 __exports.worldAndCursorFromClient = worldAndCursorFromClient;
 __exports.nearestPoint = nearestPoint;
@@ -89642,11 +89692,9 @@ function compatibilityMoveFilter() {
   };
 }
 
-/** A blank touch press pans the canvas; a press on an object remains an edit
- * gesture.  Keeping this policy pure makes touch behavior testable without a
- * browser surface. */
-function shouldPanTouch({ pointerType = '', hasHit = false, mode = 'normal' } = {}) {
-  return pointerType === 'touch' && mode === 'normal' && !hasHit;
+/** Whether the device has a touch screen and no mouse or trackpad. */
+function touchScreenOnly(match = globalThis.matchMedia?.bind(globalThis)) {
+  return !!match?.('(any-pointer: coarse)').matches && !match('(any-hover: hover)').matches;
 }
 
 function isKeyboardSurfaceTarget(target) {
@@ -91745,8 +91793,8 @@ let StrokeWiring, applyStrokePlan; __bind(() => { ({ StrokeWiring, applyStrokePl
 let selectedSetMoveSource, selectedCompleteNetIds, chooseWireHitCandidate, labelTextHolds, labelsUnderPoint, nextStackedSelection, componentPressSelection; __bind(() => { ({ selectedSetMoveSource, completeSelectedNetIds: selectedCompleteNetIds, chooseWireHitCandidate, labelTextHolds, labelsUnderPoint, nextStackedSelection, componentPressSelection } = __require("src/web/selection.js")); });
 let buildWireHitIndex, queryWireHitIndex; __bind(() => { ({ buildWireHitIndex, queryWireHitIndex } = __require("src/web/wire-index.js")); });
 let EDITOR_KEYS, layerActionForKey, layoutAlignKey, naturalCompare; __bind(() => { ({ EDITOR_KEYS, layerActionForKey, layoutAlignKey, naturalCompare } = __require("src/web/toolbar.js")); });
-let alignedAnchorShift, attachedEdgeShift, compatibilityMoveFilter, constrainAxis, isKeyboardSurfaceTarget, isPrimaryPointerEvent, isSelectionModifier, moveAnnotationEndpoint, nearestPoint, resizeRect, shouldForwardCanvasMove, shouldPanTouch, symmetryOperation, worldAndCursorFromClient; __bind(() => { ({ alignedAnchorShift, attachedEdgeShift, compatibilityMoveFilter, constrainAxis, isKeyboardSurfaceTarget, isPrimaryPointerEvent, isSelectionModifier, moveAnnotationEndpoint, nearestPoint, resizeRect, shouldForwardCanvasMove, shouldPanTouch, symmetryOperation, worldAndCursorFromClient } = __require("src/web/interaction.js")); });
-let isPinDragCandidate, signalSpliceRotation, spliceCandidate, upstreamEnd, wheelIntent; __bind(() => { ({ isPinDragCandidate, signalSpliceRotation, spliceCandidate, upstreamEnd, wheelIntent } = __require("src/web/gestures.js")); });
+let alignedAnchorShift, attachedEdgeShift, compatibilityMoveFilter, constrainAxis, isKeyboardSurfaceTarget, isPrimaryPointerEvent, isSelectionModifier, moveAnnotationEndpoint, nearestPoint, resizeRect, shouldForwardCanvasMove, symmetryOperation, worldAndCursorFromClient; __bind(() => { ({ alignedAnchorShift, attachedEdgeShift, compatibilityMoveFilter, constrainAxis, isKeyboardSurfaceTarget, isPrimaryPointerEvent, isSelectionModifier, moveAnnotationEndpoint, nearestPoint, resizeRect, shouldForwardCanvasMove, symmetryOperation, worldAndCursorFromClient } = __require("src/web/interaction.js")); });
+let isPinDragCandidate, pinchOf, pinchedView, signalSpliceRotation, spliceCandidate, upstreamEnd, wheelIntent; __bind(() => { ({ isPinDragCandidate, pinchOf, pinchedView, signalSpliceRotation, spliceCandidate, upstreamEnd, wheelIntent } = __require("src/web/gestures.js")); });
 let LOG_DRAWER_CLOSED, netSummary; __bind(() => { ({ LOG_DRAWER_CLOSED, netSummary } = __require("src/web/status-bar.js")); });
 let installKeyText; __bind(() => { ({ installKeyText } = __require("src/web/key-text.js")); });
 let alignmentPlan, componentLayoutItem, distributionPlan, ghostLayoutItem, labelLayoutItem, placementGuides; __bind(() => { ({ alignmentPlan, componentLayoutItem, distributionPlan, ghostLayoutItem, labelLayoutItem, placementGuides } = __require("src/web/layout.js")); });
@@ -91756,7 +91804,7 @@ let installIcons; __bind(() => { ({ installIcons } = __require("src/web/icons.js
 let noteTip, tutorialTargetRects, syncTutorial, installOnboarding; __bind(() => { ({ noteTip, tutorialTargetRects, syncTutorial, installOnboarding } = __require("src/web/onboarding.js")); });
 let ALIGN_SOURCE_HINT, worldPerPixel, alignOverlay, keptAlignSelection, alignMouseDown, installAlignPanel; __bind(() => { ({ ALIGN_SOURCE_HINT, worldPerPixel, alignOverlay, keptAlignSelection, alignMouseDown, installAlignPanel } = __require("src/web/align-tool.js")); });
 let renderHelpSearch, showHelp, installHelp; __bind(() => { ({ renderHelpSearch, showHelp, installHelp } = __require("src/web/help.js")); });
-let openRadialMenu, highlightRadial, closeRadialMenu, finishRadialMenu; __bind(() => { ({ openRadialMenu, highlightRadial, closeRadialMenu, finishRadialMenu } = __require("src/web/radial-menu.js")); });
+let openRadialMenu, highlightRadial, closeRadialMenu, finishRadialMenu, inRadialCenter, keepRadialMenu; __bind(() => { ({ openRadialMenu, highlightRadial, closeRadialMenu, finishRadialMenu, inRadialCenter, keepRadialMenu } = __require("src/web/radial-menu.js")); });
 let logLine, hintLine, clearHint, applyLogDrawerEvent, openCommandLine, logCommand, announce, noteActionPrevented, renderStatus, installStatusBar; __bind(() => { ({ logLine, hintLine, clearHint, applyLogDrawerEvent, openCommandLine, logCommand, announce, noteActionPrevented, renderStatus, installStatusBar } = __require("src/web/status-bar-ui.js")); });
 let resetCheckState, clearCheckReport, clearDiagnosticFocus, renderCheckSummary, runCheck, installDesignCheckUi; __bind(() => { ({ resetCheckState, clearCheckReport, clearDiagnosticFocus, renderCheckSummary, runCheck, installDesignCheckUi } = __require("src/web/design-check-ui.js")); });
 let partialVertexPicks, selectAllNetIds; __bind(() => { ({ partialVertexPicks, selectAllNetIds } = __require("src/core/selection.js")); });
@@ -91765,8 +91813,10 @@ let adoptDrawing, patchChildren, patchDrawing; __bind(() => { ({ adoptDrawing, p
 let syncAnalysisDock, setAnalysisPick, completeAnalysisPick, installAnalysisUi, toggleAnalysisDock; __bind(() => { ({ syncAnalysisDock, setAnalysisPick, completeAnalysisPick, installAnalysisUi, toggleAnalysisDock } = __require("src/web/analysis-ui.js")); });
 let closeComponentContextMenu, openContextMenuAt, installContextMenu; __bind(() => { ({ closeComponentContextMenu, openContextMenuAt, installContextMenu } = __require("src/web/context-menu.js")); });
 let installRightPress, noteRightPress; __bind(() => { ({ installRightPress, noteRightPress } = __require("src/web/right-press.js")); });
+let createTouchInput; __bind(() => { ({ createTouchInput } = __require("src/web/touch-input.js")); });
+let installTouchBar, selectingMore, syncTouchBar; __bind(() => { ({ installTouchBar, selectingMore, syncTouchBar } = __require("src/web/touch-bar.js")); });
 let boxState, restoreBoxState, openComponentChildLabelEditor, inlineEditLabel; __bind(() => { ({ boxState, restoreBoxState, openComponentChildLabelEditor, inlineEditLabel } = __require("src/web/label-editor.js")); });
-let installSketchUi, runSketchLine, setSketchVisible, sketchDown, sketchMove, sketchRevision, sketchShown, sketchUp, undoSketch; __bind(() => { ({ installSketchUi, runSketchLine, setSketchVisible, sketchDown, sketchMove, sketchRevision, sketchShown, sketchUp, undoSketch } = __require("src/web/sketch-ui.js")); });
+let canUndoSketch, sketchCancel, installSketchUi, runSketchLine, setSketchVisible, sketchDown, sketchMove, sketchRevision, sketchShown, sketchUp, undoSketch; __bind(() => { ({ canUndoSketch, sketchCancel, installSketchUi, runSketchLine, setSketchVisible, sketchDown, sketchMove, sketchRevision, sketchShown, sketchUp, undoSketch } = __require("src/web/sketch-ui.js")); });
 let activeBeatIndex, activeBeatView, rememberBeatObjects, introduceNewBeatObjects, stepBeat, toggleBeatStrip, closeBeatStrip, addBeatHere, deleteBeats, selectedBeatIndices, toggleSelectionInBeat, flipSelectedSwitches, renderBeatStrip, openPresenter, toggleTimingDialog, onPresenterKey, installBeatsUi, syncTimingEditor; __bind(() => { ({ activeBeatIndex, activeBeatView, rememberBeatObjects, introduceNewBeatObjects, stepBeat, toggleBeatStrip, closeBeatStrip, addBeatHere, deleteBeats, selectedBeatIndices, toggleSelectionInBeat, flipSelectedSwitches, renderBeatStrip, openPresenter, toggleTimingDialog, onPresenterKey, installBeatsUi, syncTimingEditor } = __require("src/web/beats-ui.js")); });
 let formatModifiedTime, revisionTime; __bind(() => { ({ formatModifiedTime, revisionTime } = __require("src/web/modified-time.js")); });
 let adoptMeasuredBaseline, documentIsClean, persistDraft, flushDraft, restoreDraft, restoreStartup, saveCircuit, openDocumentDialog, openDocumentPath, renderSaveState, syncActiveCircuit, startSessionHeartbeat, installDocumentSession; __bind(() => { ({ adoptMeasuredBaseline, documentIsClean, persistDraft, flushDraft, restoreDraft, restoreStartup, saveCircuit, openDocumentDialog, openDocumentPath, renderSaveState, syncActiveCircuit, startSessionHeartbeat, installDocumentSession } = __require("src/web/document-session.js")); });
@@ -91825,6 +91875,8 @@ let setHidden; __bind(() => { ({ setHidden } = __require("src/web/dom.js")); });
  *   VISUAL   arrows grow a selection box, Enter commits it (like a marquee).
  *   WIRE     terminal letters pick/complete connections.
  */
+
+
 
 
 
@@ -92675,6 +92727,26 @@ function redo() {
   if (kept) kept();
   noteDrawingReplaced();
   render();
+}
+
+/** Undo as Ctrl+Z and the toolbar do: a copy in hand goes, and in the Sketch
+ *  tool undo steps back through the sketch alone. */
+function undoStep() {
+  if (drag?.mode === 'copyghost') cancelDrag();
+  if (labelMode === 'sketch') undoSketch();
+  else undo();
+}
+
+const undoButtonEl = document.getElementById('btn-undo');
+const redoButtonEl = document.getElementById('btn-redo');
+undoButtonEl?.addEventListener('click', undoStep);
+redoButtonEl?.addEventListener('click', () => redo());
+
+/** The toolbar's Undo and Redo are dim when there is nothing to take back. */
+function syncUndoButtons() {
+  const set = (el, off) => { if (el && el.disabled !== off) el.disabled = off; };
+  set(undoButtonEl, labelMode === 'sketch' ? !canUndoSketch() : !history.length);
+  set(redoButtonEl, !future.length);
 }
 
 // ----- helpers ---------------------------------------------------------
@@ -98498,6 +98570,12 @@ function finishCanvasMouseUp(ev) {
 canvasEl.addEventListener('mousedown', canvasMouseDown);
 const isCompatibilityMove = compatibilityMoveFilter();
 function canvasPointerMove(ev) {
+  if (touchInput.owns(ev)) {
+    touchInput.move(ev);
+    return;
+  }
+  // A finger has no hover, and a palm beside the pen is not a pointer.
+  if (ev.pointerType === 'touch') return;
   cursorPlaced = true;
   if (!isCompatibilityMove(ev)) canvasMouseMove(ev);
 }
@@ -98540,33 +98618,189 @@ canvasEl.addEventListener('keydown', (ev) => {
   ev.stopPropagation();
 });
 
-// Pointer Events provide capture and cancellation for pen/touch.  Mouse
-// compatibility events continue to support existing automation and browsers.
+// ----- fingers and pens -----------------------------------------------------
+// touch-input.js tells the taps, holds, drags, and pinches apart. Here is what
+// each does: the same as the mouse's press, through the same functions.
+
+/** A finger's or a pen's event as the left mouse button's. With Select more
+ *  on, it is a Shift-click. */
+function touchPress(ev) {
+  return {
+    type: ev.type, button: 0, buttons: 1, detail: 1, clientX: ev.clientX, clientY: ev.clientY,
+    pointerId: ev.pointerId, pointerType: ev.pointerType, timeStamp: ev.timeStamp,
+    shiftKey: ev.shiftKey || selectingMore(), ctrlKey: ev.ctrlKey, metaKey: ev.metaKey, altKey: ev.altKey,
+    target: ev.target, preventDefault() {},
+  };
+}
+
+/** No tool is armed and nothing is in progress. */
+function editorIdle() {
+  return mode === 'normal' && !wire && !labelMode && !moveMode && !copyMode && !deleteMode && !alignTool && !analysisPick && !drag && !quickAdd;
+}
+
+/** Tools whose drag shows where the release acts: a ghost, a wire's next
+ *  point, a label. */
+function aimsAtRelease() {
+  if (mode === 'insert') return !!pendingPlace;
+  if (drag) return !!drag.modal || ['copyghost', 'netlabelpaste'].includes(drag.mode);
+  return !!wire?.source || ['net', 'highlight', 'annotation', 'equation', 'table', 'line'].includes(labelMode);
+}
+
+/** The resize handle near a finger, which is larger than the handle. */
+function resizeHandleNear(ev) {
+  const REACH_PX = 22;
+  const own = ev.target?.closest?.('[data-resize-handle]');
+  if (own) return own;
+  let best = null;
+  let reach = REACH_PX;
+  for (const el of canvasEl.querySelectorAll('[data-resize-handle]')) {
+    const r = el.getBoundingClientRect();
+    const distance = Math.hypot(r.left + r.width / 2 - ev.clientX, r.top + r.height / 2 - ev.clientY);
+    if (distance < reach) [best, reach] = [el, distance];
+  }
+  return best;
+}
+
+/** Forget the last clicks: two slow taps are not a double-click. */
+function forgetClicks() {
+  lastLabelClick = null;
+  lastWireClick = null;
+  lastSchematicComponentClick = null;
+}
+
+let pinch = null; // the start of the pinch in progress (gestures.js pinchOf)
+
+const touchInput = createTouchInput({
+  idle: editorIdle,
+  /** True when the press only closes the text field that is open. */
+  down() {
+    cancelViewAnimation();
+    cursorPlaced = true;
+    const editing = !!inlineInput;
+    // The browser moves no focus for these presses (see touchstart below).
+    if (document.activeElement !== canvasEl) canvasEl.focus({ preventScroll: true });
+    return editing;
+  },
+  dragKind(ev) {
+    if (aimsAtRelease()) return 'aim';
+    if (wire) return 'draw';
+    if (labelMode || moveMode || copyMode || deleteMode || alignTool || analysisPick || drag) return 'press';
+    if (selectingMore()) return 'box';
+    const w = clientToWorld(ev.clientX, ev.clientY);
+    return ev.pointerType === 'pen' || resizeHandleNear(ev) || hasSelectableObjectAt(w) || linkBubbleAt(w) ? 'press' : 'pan';
+  },
+  tap(ev) {
+    forgetClicks();
+    const event = touchPress(ev);
+    if (aimsAtRelease()) canvasMouseMove(event);
+    canvasMouseDown(event);
+    canvasMouseUp(event);
+  },
+  press(ev) {
+    forgetClicks();
+    canvasMouseDown({ ...touchPress(ev), target: resizeHandleNear(ev) || ev.target });
+  },
+  box(ev) {
+    beginMarqueeSelection(clientToWorld(ev.clientX, ev.clientY), { x: ev.clientX, y: ev.clientY }, { shiftKey: true });
+  },
+  aim: (ev) => canvasMouseMove(touchPress(ev)),
+  move: (ev) => canvasMouseMove(touchPress(ev)),
+  release: (ev) => canvasMouseUp(touchPress(ev)),
+  cancel() {
+    if (drag?.mode === 'sketch') sketchCancel();
+    cancelDrag();
+  },
+  doubleTap(ev) {
+    const w = clientToWorld(ev.clientX, ev.clientY);
+    if (hasSelectableObjectAt(w) || linkBubbleAt(w)) {
+      openContextMenuAt(ev.clientX, ev.clientY);
+      return;
+    }
+    cursor = snappedWorld(w);
+    activatePlace();
+  },
+  /** The phase that the hold starts, or null when nothing opens. */
+  hold(ev) {
+    if (!editorIdle()) return null;
+    const startWorld = clientToWorld(ev.clientX, ev.clientY);
+    const target = radialTarget(startWorld);
+    if (!target) {
+      openContextMenuAt(ev.clientX, ev.clientY);
+      return 'spent';
+    }
+    closeComponentContextMenu();
+    drag = { mode: 'radialpending', ...target, startClient: { x: ev.clientX, y: ev.clientY }, startWorld };
+    openRadialMenu(drag);
+    return 'radial';
+  },
+  radialEnd(ev) {
+    const radial = drag;
+    if (radial?.mode !== 'radial') return;
+    const finish = (client) => {
+      drag = null;
+      finishRadialMenu(radial, client);
+    };
+    const client = { x: ev.clientX, y: ev.clientY };
+    if (!radial.stack.length && inRadialCenter(radial, client)) keepRadialMenu(radial, finish);
+    else finish(client);
+  },
+  panStart(ev) {
+    const startClient = { x: ev.clientX, y: ev.clientY };
+    drag = { mode: 'pan', pointerId: ev.pointerId, startClient, startWorld: clientToWorld(ev.clientX, ev.clientY), startView: { ...view }, rubber: null, resume: drag };
+    beginPaintedPan();
+  },
+  pan(ev) {
+    if (drag?.mode === 'pan') panTo(drag, ev.clientX, ev.clientY);
+  },
+  panEnd() {
+    if (drag?.mode !== 'pan') return;
+    drag = drag.resume || null;
+    endPaintedPan();
+    render();
+  },
+  pinchStart(points) {
+    cancelViewAnimation();
+    pinch = pinchOf(points, view);
+  },
+  pinch(points) {
+    const pane = document.querySelector('.canvas-pane').getBoundingClientRect();
+    Object.assign(view, pinchedView(pinch, points, pane, { min: minViewW(), max: maxViewW() }));
+    scheduleInteractionRender();
+  },
+  pinchEnd() {
+    pinch = null;
+  },
+});
+
+const isTouch = (ev) => ev.pointerType === 'touch' || ev.pointerType === 'pen';
+const ownControl = (target) => !!target?.closest?.('button, input, select, textarea, a');
+
 canvasEl.addEventListener('pointerdown', (ev) => {
   // A press acts on the view it lands on, never on one still moving.
   finishViewAnimation();
   beatStripActive = false;
-  if (ev.pointerType === 'mouse' || !isPrimaryPointerEvent(ev)) return;
-  if (shouldPanTouch({ pointerType: ev.pointerType, hasHit: hasSelectableObjectAt(clientToWorld(ev.clientX, ev.clientY)), mode })) {
-    const startClient = { x: ev.clientX, y: ev.clientY };
-    drag = { mode: 'pan', pointerId: ev.pointerId, startClient, startWorld: clientToWorld(ev.clientX, ev.clientY), startView: { ...view }, rubber: null, resume: drag };
-    beginPaintedPan();
-    canvasEl.setPointerCapture?.(ev.pointerId);
-    ev.preventDefault();
-    return;
-  }
-  canvasMouseDown(ev);
-  canvasEl.setPointerCapture?.(ev.pointerId);
+  if (ev.pointerType === 'mouse' || !isPrimaryPointerEvent(ev) || ownControl(ev.target)) return;
+  // A repaint replaces the element under the finger: the canvas keeps the pointer.
+  try { canvasEl.setPointerCapture?.(ev.pointerId); } catch { /* the pointer is gone */ }
+  touchInput.down(ev);
 });
-window.addEventListener('pointerup', (ev) => {
-  if (ev.pointerType === 'mouse') return;
-  canvasMouseUp(ev);
-  if (ev.pointerId !== undefined) canvasEl.releasePointerCapture?.(ev.pointerId);
-});
-window.addEventListener('pointercancel', (ev) => {
-  if (ev.pointerType === 'mouse') return;
-  cancelDrag();
-  if (ev.pointerId !== undefined) canvasEl.releasePointerCapture?.(ev.pointerId);
+window.addEventListener('pointerup', (ev) => touchInput.up(ev));
+window.addEventListener('pointercancel', (ev) => touchInput.cancel(ev));
+// No mouse events, page zoom, text selection, or callout from a press on the drawing.
+canvasEl.addEventListener('touchstart', (ev) => {
+  if (!ownControl(ev.target) && ev.cancelable) ev.preventDefault();
+}, { passive: false });
+installTouchBar({ remove: () => { if (copySelectionExists()) deleteSelection(); }, render });
+afterRender(() => {
+  const ghost = (mode === 'insert' && pendingPlace?.kind === 'component') || drag?.mode === 'copyghost' || !!drag?.modal;
+  const selection = copySelectionExists();
+  syncTouchBar({
+    transform: ghost || (editorIdle() && (multi.size > 0 || selLabels.size > 0)),
+    remove: selection && editorIdle(),
+    finish: !!wire?.source || annotationPoints.length > 0 || (labelMode === 'box' && !annotationStart && selection),
+    cancel: selection || !editorIdle(),
+  });
+  syncUndoButtons();
 });
 // The chrome comes back however a drag or a wire ends, repainted or not.
 for (const type of ['pointerup', 'pointercancel', 'keyup', 'blur']) {
@@ -100061,10 +100295,7 @@ window.addEventListener('keydown', (ev) => {
       redo();
     } else if (k === 'z') {
       ev.preventDefault();
-      if (drag?.mode === 'copyghost') cancelDrag();
-      // In the Sketch tool, undo steps back through the sketch alone.
-      if (labelMode === 'sketch') undoSketch();
-      else undo();
+      undoStep();
     } else if (k === 'y') {
       ev.preventDefault();
       redo();
@@ -106115,6 +106346,8 @@ __modules["src/web/radial-menu.js"] = function (__require, __exports) {
 __exports.openRadialMenu = openRadialMenu;
 __exports.highlightRadial = highlightRadial;
 __exports.closeRadialMenu = closeRadialMenu;
+__exports.inRadialCenter = inRadialCenter;
+__exports.keepRadialMenu = keepRadialMenu;
 __exports.finishRadialMenu = finishRadialMenu;
 let getSymbol; __bind(() => { ({ getSymbol } = __require("src/core/components/index.js")); });
 let snap, GRID; __bind(() => { ({ snap, GRID } = __require("src/core/grid.js")); });
@@ -106461,8 +106694,56 @@ function highlightRadial(dx, dy) {
 
 function closeRadialMenu() {
   window.clearTimeout(editor.drag?.dwellTimer);
+  document.querySelector('.radial-catcher')?.remove();
   editor.radialMenuEl?.remove();
   editor.radialMenuEl = null;
+}
+
+/** Whether a release at `client` is still in the center of the ring. */
+function inRadialCenter(radial, client) {
+  return Math.hypot(client.x - radial.startClient.x, client.y - radial.startClient.y) < DEAD_ZONE;
+}
+
+/** A finger that held and let go in the center keeps the ring open: a tap
+ *  picks an item, or opens the items under it. A tap in the center goes back
+ *  one ring, and a tap in the center of the first ring, or away from the
+ *  ring, closes it. `done()` runs when the ring closes. */
+function keepRadialMenu(radial, done) {
+  const menu = editor.radialMenuEl;
+  if (!menu) return;
+  const catcher = document.createElement('div');
+  catcher.className = 'radial-catcher';
+  document.body.insertBefore(catcher, menu);
+  radial.catcher = catcher;
+  const offset = (ev) => [ev.clientX - radial.startClient.x, ev.clientY - radial.startClient.y];
+  const reach = () => parseFloat(menu.style.getPropertyValue('--radial-radius')) + TILE;
+  const light = (ev) => {
+    highlightRadial(...offset(ev));
+    // A tap opens the items at its release; it does not wait for them.
+    window.clearTimeout(radial.dwellTimer);
+  };
+  catcher.addEventListener('pointerdown', (ev) => {
+    ev.preventDefault();
+    if (Math.hypot(...offset(ev)) <= reach()) light(ev);
+  });
+  catcher.addEventListener('pointermove', (ev) => { if (ev.buttons && Math.hypot(...offset(ev)) <= reach()) light(ev); });
+  catcher.addEventListener('pointerup', (ev) => {
+    const [dx, dy] = offset(ev);
+    const client = { x: ev.clientX, y: ev.clientY };
+    const away = Math.hypot(dx, dy) > reach();
+    const item = away ? null : radial.items[sectorAt(radial, dx, dy)];
+    if (item?.children) {
+      radial.stack.push({ items: radial.items, hub: menu.querySelector('.radial-hub').textContent });
+      showRing(radial, item.children, item.label);
+      return;
+    }
+    if (inRadialCenter(radial, client) && radial.stack.length) {
+      const back = radial.stack.pop();
+      showRing(radial, back.items, back.hub);
+      return;
+    }
+    done(item ? client : { ...radial.startClient });
+  });
 }
 
 function finishRadialMenu(radial, client) {
@@ -111560,6 +111841,7 @@ __exports.runSketchLine = runSketchLine;
 __exports.sketchDown = sketchDown;
 __exports.sketchMove = sketchMove;
 __exports.sketchUp = sketchUp;
+__exports.sketchCancel = sketchCancel;
 __exports.liveSketchSvg = liveSketchSvg;
 __exports.syncSketchBar = syncSketchBar;
 __exports.installSketchUi = installSketchUi;
@@ -111648,6 +111930,9 @@ function undoSketch() {
   undo.circuit.strokes = states.pop();
   sketchChanged();
 }
+
+/** Whether the sketch has a step to undo. */
+const canUndoSketch = () => undoStates().length > 0;
 
 /** Remove each stroke (one step undoes it). */
 function clearSketch() {
@@ -111742,6 +112027,15 @@ function sketchUp() {
   sketchChanged();
 }
 
+/** The press is canceled: its stroke goes; what the eraser took stays out. */
+function sketchCancel() {
+  if (live?.erase) sketchUp();
+  else if (live) {
+    live = null;
+    undoStates().pop();
+  }
+}
+
 /** The stroke being drawn, as overlay markup in world units. */
 function liveSketchSvg() {
   if (!live || live.erase || !live.points.length) return '';
@@ -111791,6 +112085,7 @@ function installSketchUi() {
 
 __exports.sketchShown = sketchShown;
 __exports.sketchRevision = sketchRevision;
+__exports.canUndoSketch = canUndoSketch;
 __exports.liveSketchPoints = liveSketchPoints;
 __exports.sketchColor = sketchColor;
 };
@@ -115467,14 +115762,14 @@ __exports.toolbarFits = toolbarFits;
  * least useful text first. Each stage adds one token to the toolbar's
  * `data-compact` list, and style.css keys its rules on the tokens:
  *
- *   export, new         those file actions become icons
- *   fold                New, Export, and the window toggles move into More
- *   save                Save becomes an icon
+ *   export, new         the Atlas's file actions become icons
+ *   fold                the window toggles move into More
+ *   name                the design's name gets narrower
  *
  * The editor picks the first stage count at which the row fits and the
  * document title still shows a comfortable amount of its name.
  */
-const TOOLBAR_STAGES = ['export', 'new', 'fold', 'save'];
+const TOOLBAR_STAGES = ['export', 'new', 'fold', 'name'];
 
 /** How much of the title (px) must stay visible before buttons drop text. */
 const TITLE_COMFORT_PX = 224;
@@ -116007,7 +116302,7 @@ function closeToolbarMenu(button, menu, focusButton = false) {
   if (focusButton) button.focus();
 }
 
-// A narrow toolbar hides New, Export, and the view toggles; the More menu shows
+// A narrow toolbar hides the window toggles; the More menu shows
 // proxy items that click the real buttons, and mirror their pressed state.
 function syncMenuProxies(menu) {
   for (const item of menu.querySelectorAll('[data-proxy-for][role="menuitemcheckbox"]')) {
@@ -116691,7 +116986,10 @@ const EDITOR_KEYMAP = Object.freeze([
     ['f', 'Fit the view to the drawing.'],
     ['Shift+F', 'Zoom to the selection. If nothing is selected, fit the view to the drawing.'],
     ['Space+drag', 'Move the view.'],
-    ['touch / pen', 'Touch an empty area to move the view. Gestures on objects are safe to cancel.'],
+    ['two fingers', 'Move the view and zoom.'],
+    ['drag with a finger', 'Move the view from an empty area. On an object, move the object.'],
+    ['double tap', 'Open the menu of an object. On an empty area, open the parts list.'],
+    ['hold', 'Open the ring of parts or related items. Slide to an item and let go, or let go and then tap an item.'],
   ]],
   ['atlas', [
     ['drag / scroll', 'Move over the desk. Right-drag to zoom to a box.'],
@@ -116846,6 +117144,261 @@ __exports.PLACEMENT_ALIASES = PLACEMENT_ALIASES;
 __exports.INSERT_RECENT_LIMIT = INSERT_RECENT_LIMIT;
 __exports.naturalCompare = naturalCompare;
 __exports.EDITOR_KEYS = EDITOR_KEYS;
+};
+
+__modules["src/web/touch-bar.js"] = function (__require, __exports) {
+__exports.syncTouchBar = syncTouchBar;
+__exports.installTouchBar = installTouchBar;
+let canvasEl; __bind(() => { ({ canvasEl } = __require("src/web/elements.js")); });
+let touchScreenOnly; __bind(() => { ({ touchScreenOnly } = __require("src/web/interaction.js")); });
+/**
+ * The touch bar, at the bottom of the drawing: the actions that a finger or
+ * a pen has no keys for. It shows after touch or pen input, and goes after a
+ * press with the mouse. Its buttons press the keys, so each action is the
+ * key's own in each tool. Select more has no key: it stands for a held Shift.
+ */
+
+
+
+
+const barEl = document.getElementById('touch-bar');
+const selectMoreEl = document.getElementById('touch-select-more');
+const KEY_BUTTONS = [
+  ['touch-rotate', 'transform', { key: 'r' }],
+  ['touch-mirror', 'transform', { key: 'R', shiftKey: true }],
+  ['touch-delete', 'remove', null],
+  ['touch-finish', 'finish', { key: 'Enter' }],
+  ['touch-cancel', 'cancel', { key: 'Escape' }],
+].map(([id, can, key]) => ({ el: document.getElementById(id), can, key }));
+
+let selectMore = false;
+
+/** Whether a tap adds to the selection and a drag selects with a box. */
+const selectingMore = () => selectMore;
+
+function setSelectMore(on) {
+  selectMore = on;
+  selectMoreEl?.setAttribute('aria-pressed', String(on));
+}
+
+function showTouchBar(on) {
+  if (!barEl || barEl.hidden === !on) return;
+  barEl.hidden = !on;
+  if (!on) setSelectMore(false);
+  // The floating windows keep clear of the bar.
+  document.dispatchEvent(new Event('touch-bar'));
+}
+
+/** Enable the buttons that can act now; render() calls it. */
+function syncTouchBar(can) {
+  if (!barEl || barEl.hidden) return;
+  for (const button of KEY_BUTTONS) {
+    const off = !can[button.can] && !(button.can === 'cancel' && selectMore);
+    if (button.el.disabled !== off) button.el.disabled = off;
+  }
+}
+
+/** `remove()` deletes the selection; `render()` draws the editor again. */
+function installTouchBar({ remove, render }) {
+  if (!barEl) return;
+  window.addEventListener('pointerdown', (ev) => {
+    const on = ev.pointerType === 'touch' || ev.pointerType === 'pen';
+    if (barEl.hidden === !on) return;
+    showTouchBar(on);
+    render();
+  }, true);
+  showTouchBar(touchScreenOnly());
+  selectMoreEl.addEventListener('click', () => {
+    setSelectMore(!selectMore);
+    render();
+  });
+  for (const { el, key } of KEY_BUTTONS) {
+    el.addEventListener('click', () => {
+      if (key?.key === 'Escape') setSelectMore(false);
+      canvasEl.focus({ preventScroll: true });
+      if (key) canvasEl.dispatchEvent(new KeyboardEvent('keydown', { ...key, bubbles: true, cancelable: true }));
+      else remove();
+      render();
+    });
+  }
+}
+
+__exports.selectingMore = selectingMore;
+};
+
+__modules["src/web/touch-input.js"] = function (__require, __exports) {
+__exports.createTouchInput = createTouchInput;
+/**
+ * Fingers and pens on the drawing. A press waits until it is clear what it is:
+ *
+ *   tap                  the press and the release of a click
+ *   double tap           the menu of the object, or the insert menu on paper
+ *   hold                 the radial menu
+ *   drag                 what `host.dragKind` tells: the view, an edit, a
+ *                        selection box, or a tool that acts at the release
+ *   two fingers          the view moves and zooms
+ *
+ * The editor hears of a press only when it is known, so a second finger has
+ * no edit to take back. If a drag is already an edit, the second finger
+ * cancels it. This module knows no page and no drawing: `host` (main.js)
+ * does the work, and the tests give a host of their own.
+ */
+
+/** How far a press can move and still be a tap, in px. */
+const TOUCH_SLOP = 10;
+const PEN_SLOP = 4;
+/** A press that stays this long is a hold. */
+const HOLD_MS = 450;
+/** Two taps in this time and at this distance are a double tap. */
+const DOUBLE_TAP_MS = 350;
+const DOUBLE_TAP_REACH = 28;
+
+function createTouchInput(host) {
+  const pointers = new Map(); // id -> { x, y }, in the order they came down
+  let press = null; // { id, start, pen, phase, timer }
+  let pinching = false;
+  let lastTap = null; // { x, y, at }
+
+  const at = (ev) => ({ x: ev.clientX, y: ev.clientY });
+  const firstTwo = () => [...pointers.values()].slice(0, 2);
+
+  /** End the press with no effect: an edit on its way is canceled. */
+  function abandon() {
+    if (!press) return;
+    clearTimeout(press.timer);
+    const { phase } = press;
+    press = null;
+    if (phase === 'drag' || phase === 'radial') host.cancel();
+    else if (phase === 'pan') host.panEnd();
+  }
+
+  function startPinch() {
+    abandon();
+    lastTap = null;
+    pinching = true;
+    host.pinchStart(firstTwo());
+  }
+
+  function hold() {
+    if (press?.phase !== 'wait') return;
+    const phase = host.hold(press.start);
+    if (phase) press.phase = phase;
+  }
+
+  /** The press moved out of a tap: what its drag does. */
+  function startDrag() {
+    clearTimeout(press.timer);
+    lastTap = null;
+    const { start } = press;
+    const kind = host.dragKind(start);
+    press.phase = { pan: 'pan', aim: 'aim', draw: 'aim' }[kind] || 'drag';
+    if (kind === 'pan') host.panStart(start);
+    else if (kind === 'draw') host.tap(start);
+    else if (kind === 'box') host.box(start);
+    else if (kind !== 'aim') host.press(start);
+  }
+
+  function tap(ev) {
+    const now = Date.now();
+    const idle = host.idle();
+    if (idle && lastTap && now - lastTap.at < DOUBLE_TAP_MS && Math.hypot(ev.clientX - lastTap.x, ev.clientY - lastTap.y) < DOUBLE_TAP_REACH) {
+      lastTap = null;
+      host.doubleTap(ev);
+      return;
+    }
+    lastTap = idle ? { ...at(ev), at: now } : null;
+    host.tap(ev);
+  }
+
+  return {
+    /** Whether this pointer's press is one of ours. */
+    owns: (ev) => pointers.has(ev.pointerId),
+
+    down(ev) {
+      const pen = ev.pointerType === 'pen';
+      // A hand that rests on the glass beside the pen does nothing.
+      if (!pen && press?.pen) return;
+      if (pen) {
+        if (pinching) host.pinchEnd();
+        pinching = false;
+        abandon();
+        pointers.clear();
+      }
+      pointers.set(ev.pointerId, at(ev));
+      if (pointers.size > 1) {
+        if (pointers.size === 2) startPinch();
+        return;
+      }
+      press = { id: ev.pointerId, start: ev, pen, phase: 'wait', timer: 0 };
+      if (host.down(ev)) press.phase = 'spent';
+      else press.timer = setTimeout(hold, HOLD_MS);
+    },
+
+    move(ev) {
+      if (!pointers.has(ev.pointerId)) return;
+      pointers.set(ev.pointerId, at(ev));
+      if (pinching) {
+        host.pinch(firstTwo());
+        return;
+      }
+      if (!press || press.id !== ev.pointerId) return;
+      if (press.phase === 'wait') {
+        const moved = Math.hypot(ev.clientX - press.start.clientX, ev.clientY - press.start.clientY);
+        if (moved <= (press.pen ? PEN_SLOP : TOUCH_SLOP)) return;
+        startDrag();
+      }
+      if (press.phase === 'pan') host.pan(ev);
+      else if (press.phase === 'aim') host.aim(ev);
+      else if (press.phase === 'drag' || press.phase === 'radial') host.move(ev);
+    },
+
+    up(ev) {
+      if (!pointers.delete(ev.pointerId)) return;
+      if (pinching) {
+        if (pointers.size > 1) {
+          host.pinchStart(firstTwo());
+          return;
+        }
+        pinching = false;
+        host.pinchEnd();
+        const [rest] = pointers;
+        if (!rest) return;
+        // One finger of the two stays down: it moves the view.
+        const start = { pointerId: rest[0], pointerType: 'touch', clientX: rest[1].x, clientY: rest[1].y };
+        press = { id: rest[0], start, pen: false, phase: 'pan', timer: 0 };
+        host.panStart(start);
+        return;
+      }
+      if (!press || press.id !== ev.pointerId) return;
+      clearTimeout(press.timer);
+      const { phase } = press;
+      press = null;
+      if (phase === 'wait') tap(ev);
+      else if (phase === 'drag') host.release(ev);
+      else if (phase === 'aim') host.tap(ev);
+      else if (phase === 'pan') host.panEnd();
+      else if (phase === 'radial') host.radialEnd(ev);
+    },
+
+    /** The browser took the pointer: nothing that it did stays. */
+    cancel(ev) {
+      if (!pointers.delete(ev.pointerId)) return;
+      if (pinching) {
+        pinching = false;
+        host.pinchEnd();
+        pointers.clear();
+        return;
+      }
+      if (press?.id === ev.pointerId) abandon();
+    },
+  };
+}
+
+__exports.TOUCH_SLOP = TOUCH_SLOP;
+__exports.PEN_SLOP = PEN_SLOP;
+__exports.HOLD_MS = HOLD_MS;
+__exports.DOUBLE_TAP_MS = DOUBLE_TAP_MS;
+__exports.DOUBLE_TAP_REACH = DOUBLE_TAP_REACH;
 };
 
 __modules["src/web/trace-hold.js"] = function (__require, __exports) {

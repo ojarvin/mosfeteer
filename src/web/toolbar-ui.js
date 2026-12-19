@@ -473,7 +473,7 @@ export function closeToolbarMenu(button, menu, focusButton = false) {
   if (focusButton) button.focus();
 }
 
-// A narrow toolbar hides New, Export, and the view toggles; the More menu shows
+// A narrow toolbar hides the window toggles; the More menu shows
 // proxy items that click the real buttons, and mirror their pressed state.
 function syncMenuProxies(menu) {
   for (const item of menu.querySelectorAll('[data-proxy-for][role="menuitemcheckbox"]')) {

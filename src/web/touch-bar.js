@@ -1,0 +1,71 @@
+/**
+ * The touch bar, at the bottom of the drawing: the actions that a finger or
+ * a pen has no keys for. It shows after touch or pen input, and goes after a
+ * press with the mouse. Its buttons press the keys, so each action is the
+ * key's own in each tool. Select more has no key: it stands for a held Shift.
+ */
+
+import { canvasEl } from './elements.js';
+import { touchScreenOnly } from './interaction.js';
+
+const barEl = document.getElementById('touch-bar');
+const selectMoreEl = document.getElementById('touch-select-more');
+const KEY_BUTTONS = [
+  ['touch-rotate', 'transform', { key: 'r' }],
+  ['touch-mirror', 'transform', { key: 'R', shiftKey: true }],
+  ['touch-delete', 'remove', null],
+  ['touch-finish', 'finish', { key: 'Enter' }],
+  ['touch-cancel', 'cancel', { key: 'Escape' }],
+].map(([id, can, key]) => ({ el: document.getElementById(id), can, key }));
+
+let selectMore = false;
+
+/** Whether a tap adds to the selection and a drag selects with a box. */
+export const selectingMore = () => selectMore;
+
+function setSelectMore(on) {
+  selectMore = on;
+  selectMoreEl?.setAttribute('aria-pressed', String(on));
+}
+
+function showTouchBar(on) {
+  if (!barEl || barEl.hidden === !on) return;
+  barEl.hidden = !on;
+  if (!on) setSelectMore(false);
+  // The floating windows keep clear of the bar.
+  document.dispatchEvent(new Event('touch-bar'));
+}
+
+/** Enable the buttons that can act now; render() calls it. */
+export function syncTouchBar(can) {
+  if (!barEl || barEl.hidden) return;
+  for (const button of KEY_BUTTONS) {
+    const off = !can[button.can] && !(button.can === 'cancel' && selectMore);
+    if (button.el.disabled !== off) button.el.disabled = off;
+  }
+}
+
+/** `remove()` deletes the selection; `render()` draws the editor again. */
+export function installTouchBar({ remove, render }) {
+  if (!barEl) return;
+  window.addEventListener('pointerdown', (ev) => {
+    const on = ev.pointerType === 'touch' || ev.pointerType === 'pen';
+    if (barEl.hidden === !on) return;
+    showTouchBar(on);
+    render();
+  }, true);
+  showTouchBar(touchScreenOnly());
+  selectMoreEl.addEventListener('click', () => {
+    setSelectMore(!selectMore);
+    render();
+  });
+  for (const { el, key } of KEY_BUTTONS) {
+    el.addEventListener('click', () => {
+      if (key?.key === 'Escape') setSelectMore(false);
+      canvasEl.focus({ preventScroll: true });
+      if (key) canvasEl.dispatchEvent(new KeyboardEvent('keydown', { ...key, bubbles: true, cancelable: true }));
+      else remove();
+      render();
+    });
+  }
+}

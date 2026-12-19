@@ -45,6 +45,22 @@ export const GUIDES = Object.freeze([
     doc: 'notes-and-history.md',
   },
   {
+    id: 'touch',
+    title: 'Use a tablet',
+    intro: 'A finger or a pen does the same work as the mouse. The touch bar at the bottom of the drawing has the actions that usually need a key.',
+    steps: [
+      'Move two fingers to move the view. Move them apart or together to zoom.',
+      'Tap an object to select it. Drag an object to move it. Drag an empty area with one finger to move the view.',
+      'Double-tap an object to open its menu. Double-tap an empty area to open the parts list.',
+      'Hold a finger on the drawing to open the ring. Slide to an item and let go. You can also let go first and then tap an item.',
+      'To put a part, drag until the part is at the correct place, and then let go. Tap **Cancel** to stop.',
+      'To draw a wire, tap **Wire** and drag from one pin to a different pin.',
+      'To select more than one object, tap **Select more**. Then tap the objects, or drag a box around them. Tap **Select more** again to stop.',
+      'To take back a change, tap **Undo** in the toolbar.',
+    ],
+    keywords: 'ipad tablet touch finger pen pencil stylus pinch zoom pan tap hold select more',
+  },
+  {
     id: 'sizes-values',
     title: 'Set transistor sizes and part values',
     intro: 'A transistor can have a size. A passive part or a source can have a value. You can show sizes and values on the drawing or in a parts table.',
@@ -211,7 +227,7 @@ export const GUIDES = Object.freeze([
     title: 'Export a figure',
     intro: 'Export saves the drawing as SVG, PDF, or PNG. The frame fits the items on the drawing. A page guide sets the text size for a paper.',
     steps: [
-      'Click **Export** in the toolbar, or press `Ctrl/Cmd+E`.',
+      'Open **More** in the toolbar and choose **Export…**, or press `Ctrl/Cmd+E`.',
       'Select the folder and type a file name.',
       'Select the formats: **SVG**, **PDF**, or **PNG**.',
       'Under **Page guide**, select a size, for example **IEEE single column**.',

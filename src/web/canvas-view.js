@@ -284,7 +284,7 @@ export function fitTarget() {
 const FIT_MARGIN = 24;
 
 /** What floats over the canvas and can cover a fitted drawing: the tool
- *  rail and the open floating windows, as rectangles in pane pixels. */
+ *  rail, the touch bar, and the open floating windows, as rectangles in pane pixels. */
 function paneObstacles(paneRect, floating) {
   const obstacles = [];
   for (const el of floating) {
@@ -310,7 +310,7 @@ export function fittedView(bounds, rects = []) {
   const paneW = paneRect?.width || 1;
   const paneH = paneRect?.height || 1;
   const box = { x: bounds.x, y: bounds.y, w: Math.max(1, bounds.w), h: Math.max(1, bounds.h) };
-  const rail = paneRect ? paneObstacles(paneRect, [document.querySelector('.mode-toolbar')]) : [];
+  const rail = paneRect ? paneObstacles(paneRect, document.querySelectorAll('.canvas-pane > .mode-toolbar')) : [];
   const windows = paneRect ? paneObstacles(paneRect, document.querySelectorAll('.canvas-pane .floating-window')) : [];
   const { scale, cx, cy } = fitPlacement(paneW, paneH, [...rail, ...windows], box, rects, FIT_MARGIN, { centred: !windows.length });
   const aspect = paneW / paneH;

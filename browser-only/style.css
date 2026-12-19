@@ -209,6 +209,11 @@ body {
   display: flex;
   flex-direction: column;
   height: 100vh;
+  /* A tablet's browser bars come and go: the part that shows. */
+  height: 100dvh;
+  /* A double tap acts in the editor; it does not zoom the page. */
+  touch-action: manipulation;
+  -webkit-touch-callout: none;
   overflow: hidden;
 }
 
@@ -395,12 +400,11 @@ button:focus-visible {
 }
 
 /* The toolbar is always one row. As its space runs out, main.js adds stages
-   to data-compact (toolbar-fit.js): file actions drop their text one by one,
-   then New, Export, and the view toggles fold into the More menu
-   (as proxies), and last Save becomes an icon. */
-.toolbar[data-compact~="export"] :is(#btn-export, #atlas-export, #atlas-open-folder),
-.toolbar[data-compact~="new"] :is(#btn-new-document, #atlas-new-circuit, #atlas-check, #atlas-list),
-.toolbar[data-compact~="save"] #btn-save {
+   to data-compact (toolbar-fit.js): the Atlas's file actions drop their text,
+   then the window toggles fold into the More menu (as proxies), and last the
+   design's name gets narrower. */
+.toolbar[data-compact~="export"] :is(#atlas-export, #atlas-open-folder),
+.toolbar[data-compact~="new"] :is(#atlas-check, #atlas-list) {
   width: 30px;
   padding: 0;
   justify-content: center;
@@ -431,6 +435,7 @@ button:focus-visible {
   height: 17px;
 }
 
+.undo-cluster .icon-button,
 .window-cluster .icon-button,
 .panel-cluster .icon-button,
 .settings-cluster .icon-button,
@@ -441,6 +446,7 @@ button:focus-visible {
   border-color: transparent;
 }
 
+.undo-cluster .icon-button:hover:not(:disabled),
 .window-cluster .icon-button:hover,
 .panel-cluster .icon-button:hover,
 .atlas-view-cluster .icon-button:hover,
@@ -829,10 +835,6 @@ button:focus-visible {
   flex: 0 1 auto;
 }
 
-.toolbar-menu .fold-only {
-  display: none;
-}
-
 .toolbar-menu kbd {
   margin-left: auto;
 }
@@ -877,19 +879,11 @@ button:focus-visible {
   padding: var(--space-3) var(--space-4);
 }
 
-.toolbar[data-compact~="fold"] :is(.window-cluster, #btn-new-document, #btn-export) {
+.toolbar[data-compact~="fold"] .window-cluster {
   display: none;
 }
 
-.toolbar[data-compact~="fold"] .toolbar-menu button.fold-only {
-  display: inline-flex;
-}
-
-.toolbar[data-compact~="fold"] .toolbar-menu span.fold-only {
-  display: block;
-}
-
-.toolbar[data-compact~="save"] .circuit-picker #circuit-name {
+.toolbar[data-compact~="name"] .circuit-picker #circuit-name {
   min-width: 4rem;
 }
 
@@ -4569,6 +4563,7 @@ button.status-chip:hover {
   padding: var(--space-2);
   font-size: var(--text-md);
   user-select: none;
+  -webkit-user-select: none;
 }
 
 /* One scrolling column: the whole registry is too long to lay out immediately, and
@@ -4578,6 +4573,7 @@ button.status-chip:hover {
   max-height: min(26rem, calc(100vh - 96px));
   overflow-y: auto;
   overflow-x: hidden;
+  overscroll-behavior: contain;
   scrollbar-gutter: stable;
 }
 
@@ -5064,6 +5060,38 @@ button.off {
   border: 1px solid var(--glass-border);
   border-radius: var(--radius-lg);
   box-shadow: var(--glass-shadow);
+}
+
+/* The touch bar lies along the bottom, with keys as large as a finger. */
+.touch-bar {
+  top: auto;
+  left: 50%;
+  bottom: 8px;
+  width: max-content;
+  max-width: calc(100% - 16px);
+  flex-direction: row;
+  overflow: auto hidden;
+  transform: translateX(-50%);
+}
+
+.touch-bar[hidden] {
+  display: none;
+}
+
+.touch-bar.mode-toolbar .mode-control {
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+}
+
+.touch-bar .mode-separator {
+  width: 1px;
+  height: 24px;
+  margin: auto var(--space-1);
+}
+
+.touch-bar .mode-control:disabled {
+  opacity: 0.35;
 }
 
 /* The fade is conditional so a full-height rail does not make its last tool
@@ -5801,6 +5829,14 @@ button.off {
   syntax: '<number>';
   inherits: false;
   initial-value: 1;
+}
+
+/* It takes the taps when the ring stays open after a hold. */
+.radial-catcher {
+  position: fixed;
+  z-index: 329;
+  inset: 0;
+  touch-action: none;
 }
 
 .radial-hub {

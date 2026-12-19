@@ -282,7 +282,10 @@ const EDITOR_KEYMAP = Object.freeze([
     ['f', 'Fit the view to the drawing.'],
     ['Shift+F', 'Zoom to the selection. If nothing is selected, fit the view to the drawing.'],
     ['Space+drag', 'Move the view.'],
-    ['touch / pen', 'Touch an empty area to move the view. Gestures on objects are safe to cancel.'],
+    ['two fingers', 'Move the view and zoom.'],
+    ['drag with a finger', 'Move the view from an empty area. On an object, move the object.'],
+    ['double tap', 'Open the menu of an object. On an empty area, open the parts list.'],
+    ['hold', 'Open the ring of parts or related items. Slide to an item and let go, or let go and then tap an item.'],
   ]],
   ['atlas', [
     ['drag / scroll', 'Move over the desk. Right-drag to zoom to a box.'],

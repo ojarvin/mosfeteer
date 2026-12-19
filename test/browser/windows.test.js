@@ -106,7 +106,7 @@ describe('floating windows', { skip: browserSkip() }, () => {
     assert.equal(await visible(), true);
   });
 
-  test('a window opening where another is goes beside it; with too little room for it, it opens docked', async () => {
+  test('a window opening where another is goes beside it; with too little room for it, it still floats', async () => {
     await h.open('child');
     await closeAll();
     const rect = (selector) => h.evaluate(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; })()`);
@@ -119,17 +119,18 @@ describe('floating windows', { skip: browserSkip() }, () => {
     const apart = analysis.x >= plots.x + plots.w || plots.x >= analysis.x + analysis.w || analysis.y >= plots.y + plots.h || plots.y >= analysis.y + analysis.h;
     assert.ok(apart, JSON.stringify({ analysis, plots }));
     await closeAll();
-    // A pane too narrow to float it beside the drawing: docked, for now.
+    // A window docks only by its dock button, also in a narrow pane.
     await h.send('Emulation.setDeviceMetricsOverride', { width: 900, height: 800, deviceScaleFactor: 1, mobile: false });
     await h.settle();
     await h.key('Z', { shiftKey: true });
-    await h.until(`document.querySelector('.sizing-window:not([hidden])')?.classList.contains('docked')`);
+    await h.until(`!!document.querySelector('.sizing-window:not([hidden])')`);
+    await h.settle();
+    assert.equal(await h.evaluate(`document.querySelector('.sizing-window').classList.contains('docked')`), false);
+    const [sizing, pane] = [await rect('.sizing-window'), await rect('.canvas-pane')];
+    assert.ok(sizing.x >= pane.x && sizing.x + sizing.w <= pane.x + pane.w, JSON.stringify({ sizing, pane }));
     await closeAll();
     await h.send('Emulation.setDeviceMetricsOverride', { width: 1500, height: 950, deviceScaleFactor: 1, mobile: false });
     await h.settle();
-    await h.key('Z', { shiftKey: true });
-    await h.until(`!!document.querySelector('.sizing-window:not([hidden])') && !document.querySelector('.sizing-window').classList.contains('docked')`);
-    await closeAll();
   });
 
   test('a window docks into the side panel and floats out again; docked, its title bar folds it', async () => {

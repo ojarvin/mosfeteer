@@ -277,6 +277,28 @@ export function pinHandleRadius(unitsPerPx, { world = 6, minPx = 2, maxPx = 4.5 
   return Math.min(Math.max(world, minPx * scale), maxPx * scale);
 }
 
+/** The start of a pinch: where two fingers ({ x, y }) are, and the view then. */
+export function pinchOf([a, b], view) {
+  return { distance: Math.hypot(a.x - b.x, a.y - b.y) || 1, mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, view: { ...view } };
+}
+
+/** The view for a pinch whose fingers are now at `points`: the point of the
+ *  drawing between the fingers stays between them. `pane` is the drawing's
+ *  box on the page ({ left, top, width }); `min` and `max` limit the width. */
+export function pinchedView(pinch, points, pane, { min = 0, max = Infinity } = {}) {
+  const now = pinchOf(points, pinch.view);
+  const { x, y, w, h } = pinch.view;
+  const width = Math.min(Math.max((w * pinch.distance) / now.distance, min), max);
+  const before = w / pane.width;
+  const after = width / pane.width;
+  return {
+    x: x + (pinch.mid.x - pane.left) * before - (now.mid.x - pane.left) * after,
+    y: y + (pinch.mid.y - pane.top) * before - (now.mid.y - pane.top) * after,
+    w: width,
+    h: (h * width) / w,
+  };
+}
+
 /** What a wheel event means. `mouse` zooms on each wheel (the historical
  * behavior); `trackpad` pans two-finger scrolls and zooms on pinch, which
  * browsers report as a ctrl-modified wheel. */

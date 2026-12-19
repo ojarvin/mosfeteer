@@ -92,9 +92,8 @@ history and reference windows top left (each further reference window a
 step lower and to the right), the calculator bottom left, the rest top
 right, at the same margin from the right edge as from the top. A window not yet placed by hand opens clear of the windows already
 open (`clearOfOthers`): beside the one its place would cover (the plots
-beside the analysis), else a step down and left; one wider than half the
-drawing opens docked instead, until there is room to float it (a window
-floated by hand stays floating). A resizable window resizes from each
+beside the analysis), else a step down and left. A window docks only
+by its dock button, never on its own. A resizable window resizes from each
 edge (that size alone) and each corner. A window stays where it
 is dragged (per window, in this browser); double-clicking its title bar
 puts it back in its default place, keeping its size. The window with the
@@ -161,6 +160,22 @@ menu), or a drag (a zoom box). The browser's `contextmenu` event of a right
 press never acts: `src/web/right-press.js` stops it, whether it comes before
 the release (Linux) or after it (Windows). A `contextmenu` event with no
 right press (the menu key, Shift+F10) opens the menu.
+Fingers and pens go through one recognizer (`src/web/touch-input.js`, with
+no page of its own; its host is in main.js): a press waits until it is a
+tap, a double tap (within 350 ms), a hold (450 ms), a drag, or two fingers,
+and only then reaches `canvasMouseDown`, so a pinch never leaves an edit
+behind. Two fingers always move and zoom the view (`pinchedView`, the
+Atlas's too) and cancel a drag in progress. A finger's drag on paper pans,
+on an object edits as the mouse's; a pen's drag on paper boxes. A tool that
+places (a ghost, a wire's next point, a label) aims while the finger is down
+and acts where it lifts; with the Wire tool a drag draws from its press. A
+double tap opens an object's context menu, on paper the insert menu. A hold
+opens the radial menu, which stays open when it is let go in the center
+(`keepRadialMenu`). The input is told by each event's `pointerType`, never
+by the device. The touch bar (`src/web/touch-bar.js`) shows after touch or
+pen input and goes after a mouse press; its buttons press the keys, and
+Select more stands for a held Shift. The toolbar's Undo and Redo always
+show, dim when there is nothing to take back.
 Shift/Ctrl/Cmd+click toggles one object in the selection; a part toggled out
 takes its own labels, and a wire segment toggled out leaves its net no longer
 selected whole. A box replaces the selection, Shift+box adds to it, and

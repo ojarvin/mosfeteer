@@ -158,11 +158,9 @@ export function compatibilityMoveFilter() {
   };
 }
 
-/** A blank touch press pans the canvas; a press on an object remains an edit
- * gesture.  Keeping this policy pure makes touch behavior testable without a
- * browser surface. */
-export function shouldPanTouch({ pointerType = '', hasHit = false, mode = 'normal' } = {}) {
-  return pointerType === 'touch' && mode === 'normal' && !hasHit;
+/** Whether the device has a touch screen and no mouse or trackpad. */
+export function touchScreenOnly(match = globalThis.matchMedia?.bind(globalThis)) {
+  return !!match?.('(any-pointer: coarse)').matches && !match('(any-hover: hover)').matches;
 }
 
 export function isKeyboardSurfaceTarget(target) {

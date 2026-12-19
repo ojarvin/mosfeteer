@@ -326,8 +326,56 @@ export function highlightRadial(dx, dy) {
 
 export function closeRadialMenu() {
   window.clearTimeout(editor.drag?.dwellTimer);
+  document.querySelector('.radial-catcher')?.remove();
   editor.radialMenuEl?.remove();
   editor.radialMenuEl = null;
+}
+
+/** Whether a release at `client` is still in the center of the ring. */
+export function inRadialCenter(radial, client) {
+  return Math.hypot(client.x - radial.startClient.x, client.y - radial.startClient.y) < DEAD_ZONE;
+}
+
+/** A finger that held and let go in the center keeps the ring open: a tap
+ *  picks an item, or opens the items under it. A tap in the center goes back
+ *  one ring, and a tap in the center of the first ring, or away from the
+ *  ring, closes it. `done()` runs when the ring closes. */
+export function keepRadialMenu(radial, done) {
+  const menu = editor.radialMenuEl;
+  if (!menu) return;
+  const catcher = document.createElement('div');
+  catcher.className = 'radial-catcher';
+  document.body.insertBefore(catcher, menu);
+  radial.catcher = catcher;
+  const offset = (ev) => [ev.clientX - radial.startClient.x, ev.clientY - radial.startClient.y];
+  const reach = () => parseFloat(menu.style.getPropertyValue('--radial-radius')) + TILE;
+  const light = (ev) => {
+    highlightRadial(...offset(ev));
+    // A tap opens the items at its release; it does not wait for them.
+    window.clearTimeout(radial.dwellTimer);
+  };
+  catcher.addEventListener('pointerdown', (ev) => {
+    ev.preventDefault();
+    if (Math.hypot(...offset(ev)) <= reach()) light(ev);
+  });
+  catcher.addEventListener('pointermove', (ev) => { if (ev.buttons && Math.hypot(...offset(ev)) <= reach()) light(ev); });
+  catcher.addEventListener('pointerup', (ev) => {
+    const [dx, dy] = offset(ev);
+    const client = { x: ev.clientX, y: ev.clientY };
+    const away = Math.hypot(dx, dy) > reach();
+    const item = away ? null : radial.items[sectorAt(radial, dx, dy)];
+    if (item?.children) {
+      radial.stack.push({ items: radial.items, hub: menu.querySelector('.radial-hub').textContent });
+      showRing(radial, item.children, item.label);
+      return;
+    }
+    if (inRadialCenter(radial, client) && radial.stack.length) {
+      const back = radial.stack.pop();
+      showRing(radial, back.items, back.hub);
+      return;
+    }
+    done(item ? client : { ...radial.startClient });
+  });
 }
 
 export function finishRadialMenu(radial, client) {

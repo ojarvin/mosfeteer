@@ -63,9 +63,6 @@ export function clearOfOthers(pane, size, at, others) {
   return inside.reduce((best, p) => (covered(p) < covered(best) ? p : best), at);
 }
 
-/** A window opens docked when floating it can cover more than this share
- *  of the drawing's width. */
-const DOCK_SHARE = 0.5;
 /** Each cascaded window steps this far down and left of the one before. */
 const CASCADE = 32;
 
@@ -134,10 +131,12 @@ export function floatingWindow(el, { key, onClose, place = PLACE.topRight, resiz
   sizeFromStore();
 
   const docked = () => el.classList.contains('docked');
-  const paneSize = () => ({ w: pane.clientWidth, h: pane.clientHeight });
+  // The touch bar, when it shows, has the bottom of the pane to itself.
+  const touchBar = document.getElementById('touch-bar');
+  const paneSize = () => ({ w: pane.clientWidth, h: pane.clientHeight - (touchBar?.offsetHeight ? touchBar.offsetHeight + MARGIN : 0) });
   // Windows keep clear of the tool rail on the pane's left -- the rail
   // itself, not the paper under it: never placed or dragged over it.
-  const rail = pane.querySelector('.mode-toolbar');
+  const rail = pane.querySelector('.mode-toolbar:not(.touch-bar)');
   const railRect = () => (rail && rail.offsetWidth
     ? { x: rail.offsetLeft, y: rail.offsetTop, w: rail.offsetWidth, h: rail.offsetHeight }
     : null);
@@ -150,6 +149,10 @@ export function floatingWindow(el, { key, onClose, place = PLACE.topRight, resiz
     if (el.hidden || docked()) return;
     const room = `${Math.max(0, paneSize().w - 2 * MARGIN)}px`;
     if (el.style.maxWidth !== room) el.style.maxWidth = room;
+    // Above the touch bar, a window that is too tall gets shorter.
+    if (el.style.maxHeight) el.style.maxHeight = '';
+    const tallest = paneSize().h - 2 * MARGIN;
+    if (touchBar?.offsetHeight && el.offsetHeight > tallest) el.style.maxHeight = `${Math.max(0, tallest)}px`;
     const size = { w: el.offsetWidth, h: el.offsetHeight };
     const at = floatingWindowPosition(paneSize(), size, placed() ? stored : opened, place, railRect());
     el.style.left = `${at.x}px`;
@@ -248,16 +251,14 @@ export function floatingWindow(el, { key, onClose, place = PLACE.topRight, resiz
     dockHeight();
   });
 
-  // Docked only for want of room: not remembered, and floated again when
-  // the drawing has room for it.
-  let autoDocked = false;
-  const setDocked = (on, { remember = true, announce = remember } = {}) => {
-    autoDocked = false;
+  // A window docks only by its dock button. `remember` is false when a
+  // window goes back to the dock that it had.
+  const setDocked = (on, { remember = true } = {}) => {
     if (!panel || on === docked()) return;
     if (on) {
       el.classList.add('docked');
       el.classList.toggle('folded', !!stored?.folded);
-      for (const prop of ['left', 'top', 'width', 'height', 'maxWidth']) el.style[prop] = '';
+      for (const prop of ['left', 'top', 'width', 'height', 'maxWidth', 'maxHeight']) el.style[prop] = '';
       panel.appendChild(el);
     } else {
       el.classList.remove('docked', 'folded');
@@ -265,12 +266,11 @@ export function floatingWindow(el, { key, onClose, place = PLACE.topRight, resiz
       sizeFromStore();
     }
     dockHeight();
-    // Floated by hand, it stays floating: it is not docked again for want of room.
-    stored = { ...stored, docked: on ? true : (remember ? false : undefined) };
+    stored = { ...stored, docked: on || undefined };
     if (remember) writePlace(key, stored);
     syncDockButton();
     // The side panel shows what is docked in it (not when restoring a dock).
-    if (announce) el.dispatchEvent(new CustomEvent('floating-window-dock', { bubbles: true, detail: { docked: on } }));
+    if (remember) el.dispatchEvent(new CustomEvent('floating-window-dock', { bubbles: true, detail: { docked: on } }));
     apply();
   };
   dockButton.addEventListener('click', () => setDocked(!docked()));
@@ -477,7 +477,7 @@ export function floatingWindow(el, { key, onClose, place = PLACE.topRight, resiz
   let saveTimer = 0;
   const observers = typeof ResizeObserver === 'function'
     ? [new ResizeObserver(apply), new ResizeObserver(() => {
-      if (resizable && !el.hidden && !docked() && el.style.width) {
+      if (resizable && !el.hidden && !docked() && el.style.width && !el.style.maxHeight) {
         stored = { ...stored, w: el.offsetWidth, h: el.offsetHeight };
         clearTimeout(saveTimer);
         saveTimer = setTimeout(() => writePlace(key, stored), 250);
@@ -485,6 +485,7 @@ export function floatingWindow(el, { key, onClose, place = PLACE.topRight, resiz
       apply();
     })]
     : [];
+  document.addEventListener('touch-bar', apply);
   observers[0]?.observe(pane);
   observers[1]?.observe(el);
   if (stored?.docked) setDocked(true, { remember: false });
@@ -505,15 +506,8 @@ export function floatingWindow(el, { key, onClose, place = PLACE.topRight, resiz
   return {
     place: () => {
       raise();
-      if (autoDocked && el.offsetWidth && (stored?.w || el.offsetWidth) <= paneSize().w * DOCK_SHARE) setDocked(false, { remember: false });
-      if (!placed() && !docked() && stored?.docked !== false) {
+      if (!placed() && !docked()) {
         const size = { w: el.offsetWidth, h: el.offsetHeight };
-        if (panel && size.w > paneSize().w * DOCK_SHARE) {
-          // Too wide to float beside the drawing: in the side panel.
-          setDocked(true, { remember: false, announce: true });
-          autoDocked = true;
-          return;
-        }
         const others = [...pane.querySelectorAll(':scope > .floating-window')]
           .filter((other) => other !== el && !other.hidden && other.offsetParent)
           .map((other) => ({ x: other.offsetLeft, y: other.offsetTop, w: other.offsetWidth, h: other.offsetHeight }));
@@ -525,6 +519,7 @@ export function floatingWindow(el, { key, onClose, place = PLACE.topRight, resiz
     },
     docked,
     dispose: () => {
+      document.removeEventListener('touch-bar', apply);
       observers.forEach((observer) => observer.disconnect());
     },
   };

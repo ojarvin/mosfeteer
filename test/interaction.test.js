@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { GRID } from '../src/core/grid.js';
-import { alignedAnchorShift, attachedEdgeShift, compatibilityMoveFilter, constrainAxis, isKeyboardSurfaceTarget, isPrimaryPointerEvent, isSelectionModifier, moveAnnotationEndpoint, nearestPoint, resizeRect, shouldForwardCanvasMove, shouldPanTouch, symmetryOperation, viewFollowingCursor, worldAndCursorFromClient } from '../src/web/interaction.js';
+import { alignedAnchorShift, attachedEdgeShift, compatibilityMoveFilter, constrainAxis, isKeyboardSurfaceTarget, isPrimaryPointerEvent, isSelectionModifier, moveAnnotationEndpoint, nearestPoint, resizeRect, shouldForwardCanvasMove, symmetryOperation, touchScreenOnly, viewFollowingCursor, worldAndCursorFromClient } from '../src/web/interaction.js';
 
 const rect = { left: 10, top: 20, width: 100, height: 100 };
 const view = { x: -80, y: -80, w: 400, h: 400 };
@@ -59,14 +59,11 @@ test('axis constraint follows the dominant pointer direction', () => {
   assert.deepEqual(constrainAxis(start, { x: 200, y: 240 }, false), { x: 200, y: 240 });
 });
 
-test('pointer policy accepts pen/touch primary presses and pans blank touch space', () => {
+test('pointer policy accepts pen and touch primary presses', () => {
   assert.equal(isPrimaryPointerEvent({ pointerType: 'mouse', button: 0 }), true);
   assert.equal(isPrimaryPointerEvent({ pointerType: 'pen', button: 0 }), true);
   assert.equal(isPrimaryPointerEvent({ pointerType: 'touch', button: 0 }), true);
   assert.equal(isPrimaryPointerEvent({ pointerType: 'touch', button: 1 }), false);
-  assert.equal(shouldPanTouch({ pointerType: 'touch', hasHit: false }), true);
-  assert.equal(shouldPanTouch({ pointerType: 'touch', hasHit: true }), false);
-  assert.equal(shouldPanTouch({ pointerType: 'pen', hasHit: false }), false);
 });
 
 test('window pointer forwarding ignores the insert menu overlay', () => {
@@ -213,4 +210,12 @@ test('a compatibility mousemove after the same mouse pointermove is skipped', ()
   // Touch and pen have no compatibility echo to drop.
   skip({ ...pointer, pointerType: 'touch' });
   assert.equal(skip(mouse), false);
+});
+
+test('a device with a touch screen alone is told from one that has a mouse too', () => {
+  const device = (...queries) => (query) => ({ matches: queries.includes(query) });
+  assert.equal(touchScreenOnly(device('(any-pointer: coarse)')), true);
+  assert.equal(touchScreenOnly(device('(any-pointer: coarse)', '(any-hover: hover)')), false, 'a laptop with a touch screen');
+  assert.equal(touchScreenOnly(device('(any-hover: hover)')), false);
+  assert.equal(touchScreenOnly(undefined), false);
 });

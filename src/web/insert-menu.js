@@ -176,6 +176,8 @@ let insertMenu = null;
 
 let insertMenuAnchor = null; // world point the menu hangs from
 
+let insertMenuShown = null; // what the list shows: { key, items, highlight }
+
 // The types most recently placed, newest first. It is session state, never
 // persisted and never part of a document: it follows what is being drawn right
 // now, so reopening a file does not inherit someone else's shortcuts.
@@ -246,6 +248,7 @@ export function updateInsertMenu() {
   if (editor.mode !== 'insert' || editor.pendingPlace) {
     if (insertMenu) insertMenu.remove();
     insertMenu = null;
+    insertMenuShown = null;
     return;
   }
   if (!insertMenu) {
@@ -256,26 +259,44 @@ export function updateInsertMenu() {
     insertMenu.className = 'insert-menu';
     document.body.appendChild(insertMenu);
   }
-  // Rebuild the entries each render so the live query filter is reflected.
+  // The list is built again only when its entries change. A repaint for a
+  // different reason keeps the list and its scroll position.
+  const groups = insertMenuGroups();
+  const entries = groups.flatMap((group) => group.entries);
+  const highlight = insertHighlightIndex(entries);
+  const key = JSON.stringify([editor.insertQuery, groups.map((group) => [group.title, group.entries])]);
+  if (insertMenuShown?.key !== key) buildInsertMenu(groups, entries, highlight, key);
+  else if (insertMenuShown.highlight !== highlight) {
+    highlightInsertItem(highlight);
+    insertMenuShown.items[highlight]?.scrollIntoView({ block: 'nearest' });
+  }
+  placeInsertMenu();
+}
+
+/** Light one entry: the one that Enter picks. */
+function highlightInsertItem(index) {
+  insertMenuShown.highlight = index;
+  for (const [i, el] of insertMenuShown.items.entries()) el.classList.toggle('active', i === index);
+}
+
+function buildInsertMenu(groups, entries, highlight, key) {
   insertMenu.textContent = '';
   const query = document.createElement('div');
   query.className = 'insert-menu-query';
   query.textContent = editor.insertQuery || 'Type to filter…';
   query.classList.toggle('empty', !editor.insertQuery);
   insertMenu.appendChild(query);
-  const groups = insertMenuGroups();
-  insertMenu._entries = groups.flatMap((group) => group.entries);
-  if (!insertMenu._entries.length) {
+  if (!entries.length) {
     const none = document.createElement('div');
     none.className = 'insert-menu-none';
     none.textContent = 'no match';
     insertMenu.appendChild(none);
   }
-  const highlight = insertHighlightIndex(insertMenu._entries);
   const body = document.createElement('div');
   body.className = 'insert-menu-body';
   insertMenu.appendChild(body);
   const items = [];
+  insertMenuShown = { key, items, highlight };
   for (const group of groups) {
     const section = document.createElement('div');
     section.className = 'insert-menu-group';
@@ -300,7 +321,7 @@ export function updateInsertMenu() {
       item.addEventListener('mousemove', () => {
         if (insertNav.query === editor.insertQuery && insertNav.index === index) return;
         insertNav = { query: editor.insertQuery, index };
-        for (const [i, el] of items.entries()) el.classList.toggle('active', i === index);
+        highlightInsertItem(index);
       });
       item.addEventListener('mousedown', (ev) => {
         ev.preventDefault(); // keep the canvas focused so keys still reach the editor
@@ -316,7 +337,10 @@ export function updateInsertMenu() {
   // The body is one scrolling column, so most of the list is out of sight:
   // the highlight scrolls itself into view to stay reachable by keyboard.
   items[highlight]?.scrollIntoView({ block: 'nearest' });
+}
 
+/** Put the menu at its anchor, inside the window. */
+function placeInsertMenu() {
   const p = worldToClient(insertMenuAnchor?.x ?? editor.cursor.x, insertMenuAnchor?.y ?? editor.cursor.y);
   const rect = insertMenu.getBoundingClientRect();
   let left = p.x + 14;

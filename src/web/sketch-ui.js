@@ -77,6 +77,9 @@ export function undoSketch() {
   sketchChanged();
 }
 
+/** Whether the sketch has a step to undo. */
+export const canUndoSketch = () => undoStates().length > 0;
+
 /** Remove each stroke (one step undoes it). */
 export function clearSketch() {
   const count = sketch().strokes.length;
@@ -168,6 +171,15 @@ export function sketchUp() {
   }
   sketch().strokes.push({ color, width: SKETCH_WIDTH, points: simplifyStroke(done.points) });
   sketchChanged();
+}
+
+/** The press is canceled: its stroke goes; what the eraser took stays out. */
+export function sketchCancel() {
+  if (live?.erase) sketchUp();
+  else if (live) {
+    live = null;
+    undoStates().pop();
+  }
 }
 
 /** The stroke being drawn, as overlay markup in world units. */

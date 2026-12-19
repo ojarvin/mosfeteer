@@ -38,15 +38,14 @@
           <p class="toolbar-menu-note">Put spaces between the tags. Search for #tag to find them in the Atlas.</p>
         </div>
       </div>
-      <button id="btn-atlas" type="button" class="atlas-button editor-only" data-icon="atlas" aria-keyshortcuts="Shift+Backspace" title="Atlas (Shift+Backspace)">Atlas</button>
+      <button id="btn-atlas" type="button" class="icon-button atlas-button editor-only" data-icon="atlas" aria-keyshortcuts="Shift+Backspace" title="Atlas (Shift+Backspace)">Atlas</button>
       <button id="atlas-close" type="button" class="atlas-only atlas-close atlas-button" data-icon="chevron-left" title="Back to the editor (Shift+Backspace)">Back to editor</button>
     </div>
 
     <div class="toolbar-cluster file-cluster" role="group" aria-label="File actions">
-      <button id="btn-new-document" class="editor-only" data-icon="file-plus" title="New design">New</button>
-      <button id="atlas-new-circuit" type="button" data-icon="file-plus" title="New design" class="atlas-only">New</button>
-      <button id="btn-save" class="save-action editor-only" data-icon="save" data-action="save" title="Save (Ctrl/Cmd+S)">Save</button>
-      <button id="btn-export" class="editor-only" data-icon="download" title="Export (Ctrl/Cmd+E)">Export</button>
+      <button id="btn-new-document" class="icon-button editor-only" data-icon="file-plus" title="New design">New</button>
+      <button id="atlas-new-circuit" type="button" data-icon="file-plus" title="New design" class="icon-button atlas-only">New</button>
+      <button id="btn-save" class="icon-button save-action editor-only" data-icon="save" data-action="save" title="Save (Ctrl/Cmd+S)">Save</button>
       <button id="atlas-export" type="button" data-icon="download" title="Export (Ctrl/Cmd+E)" class="atlas-only">Export</button>
       <button id="atlas-open-folder" type="button" data-icon="workspace" title="Workspace folder" class="atlas-only">Folder…</button>
       <button id="atlas-open-files" type="button" data-icon="folder-open" title="Add files (Ctrl/Cmd+O)" hidden class="atlas-only">Open…</button>
@@ -61,13 +60,9 @@
       <div class="toolbar-popover editor-only">
         <button id="btn-document-menu" class="icon-button" data-icon="more" aria-haspopup="menu" aria-expanded="false" aria-controls="document-menu" aria-label="More document actions" title="More">More</button>
         <div id="document-menu" class="toolbar-menu" role="menu" aria-label="More document actions" hidden>
-          <!-- A crowded toolbar folds these buttons into this menu; each item
-               clicks the real (hidden) button, so behavior stays in one place. -->
-          <button type="button" role="menuitem" class="fold-only" data-icon="file-plus" data-proxy-for="btn-new-document">New</button>
-          <button type="button" role="menuitem" class="fold-only" data-icon="download" data-proxy-for="btn-export">Export…</button>
-          <span class="toolbar-menu-separator fold-only" role="separator"></span>
           <button id="btn-open-file" type="button" role="menuitem" data-icon="folder-open">Open… <kbd>Ctrl/Cmd+O</kbd></button>
           <button id="btn-save-as" type="button" role="menuitem" data-icon="save">Save as… <kbd>Ctrl/Cmd+Shift+S</kbd></button>
+          <button id="btn-export" type="button" role="menuitem" data-icon="download">Export… <kbd>Ctrl/Cmd+E</kbd></button>
           <button id="btn-history" type="button" role="menuitemcheckbox" aria-checked="false" data-icon="history">History <kbd>Shift+Y</kbd></button>
           <button id="btn-rename-document" type="button" role="menuitem" data-icon="text" disabled>Rename…</button>
           <button id="btn-reveal-document" type="button" role="menuitem" data-icon="folder" disabled>Show in folder</button>
@@ -93,6 +88,11 @@
           <button id="btn-delete-circuit" type="button" role="menuitem" data-icon="trash" class="danger-action" disabled>Delete document…</button>
         </div>
       </div>
+    </div>
+
+    <div class="toolbar-cluster undo-cluster editor-only" role="group" aria-label="Undo and redo">
+      <button id="btn-undo" type="button" class="icon-button" data-icon="undo" title="Undo (Ctrl/Cmd+Z)" aria-label="Undo" disabled>Undo</button>
+      <button id="btn-redo" type="button" class="icon-button" data-icon="redo" title="Redo (Ctrl/Cmd+Shift+Z)" aria-label="Redo" disabled>Redo</button>
     </div>
 
     <div class="toolbar-spacer" aria-hidden="true"></div>
@@ -372,6 +372,17 @@
         <button id="btn-rail-annotate" class="mode-control annotation-control rail-flyout-proxy" data-icon="text" data-flyout-proxy="annotate" aria-pressed="false" aria-haspopup="true" aria-expanded="false" aria-controls="rail-flyout" title="Annotations" aria-label="Annotation tools">Annotations</button>
         <button id="btn-mode-highlight" class="mode-control" data-icon="highlight" data-action="highlight" aria-pressed="false" aria-haspopup="menu" title="Highlight nets (9)" aria-label="Highlight nets">Highlight <kbd>9</kbd></button>
         <button id="btn-mode-sketch" class="mode-control" data-icon="sketch" data-action="sketch" aria-pressed="false" title="Sketch (j)" aria-label="Sketch over the design">Sketch <kbd>j</kbd></button>
+      </div>
+      <!-- The actions that a finger or a pen has no keys for (touch-bar.js). -->
+      <div id="touch-bar" class="mode-toolbar touch-bar" role="toolbar" aria-label="Touch actions" hidden>
+        <button id="touch-select-more" type="button" class="mode-control" data-icon="select-more" aria-pressed="false" title="Select more" aria-label="Select more">Select more</button>
+        <span class="mode-separator" role="separator" aria-hidden="true"></span>
+        <button id="touch-rotate" type="button" class="mode-control" data-icon="rotate" title="Rotate (r)" aria-label="Rotate" disabled>Rotate</button>
+        <button id="touch-mirror" type="button" class="mode-control" data-icon="mirror-x" title="Mirror (Shift+R)" aria-label="Mirror" disabled>Mirror</button>
+        <button id="touch-delete" type="button" class="mode-control" data-icon="trash" title="Delete (dd)" aria-label="Delete the selection" disabled>Delete</button>
+        <span class="mode-separator" role="separator" aria-hidden="true"></span>
+        <button id="touch-finish" type="button" class="mode-control" data-icon="check" title="Finish (Enter)" aria-label="Finish" disabled>Finish</button>
+        <button id="touch-cancel" type="button" class="mode-control" data-icon="x-circle" title="Cancel (Esc)" aria-label="Cancel" disabled>Cancel</button>
       </div>
       <div id="wire-flyout" class="rail-flyout glass" data-editor-edge="left" role="group" aria-label="Wire shape" hidden>
         <button id="btn-route-orthogonal" class="mode-control" data-icon="wire" data-route-mode="orthogonal" aria-pressed="false" title="Orthogonal (F3)" aria-label="Orthogonal wire">Orthogonal <kbd>F3</kbd></button>
