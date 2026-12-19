@@ -197,6 +197,11 @@ function selectContextNet(target, { namedGroup = false, segment = false } = {}) 
   render();
 }
 
+/** An item that opens something returns the function that does it: the function
+ *  runs when the menu is closed, and still inside the click. A tablet shows
+ *  its keyboard only for a field that gets the focus inside the tap. */
+export const afterMenu = (fn) => () => fn;
+
 export function appendContextItem(parent, label, action, { disabled = false, active = false, mixed = false, shortcut = '', danger = false } = {}) {
   const item = document.createElement('button');
   item.type = 'button';
@@ -221,9 +226,10 @@ export function appendContextItem(parent, label, action, { disabled = false, act
   item.disabled = disabled;
   item.addEventListener('click', () => {
     if (item.disabled) return;
-    action();
+    const open = action();
     closeComponentContextMenu();
     render();
+    if (typeof open === 'function') open();
   });
   parent.appendChild(item);
   return item;
@@ -461,7 +467,7 @@ function appendSizingMenu(menu, target) {
   const { refdes, size } = component;
   const parts = partsLike(component, (c) => MOS_SIZE_TYPES.has(c.type) && c.size);
   appendContextSubmenu(menu, 'Sizing', (submenu) => {
-    appendContextItem(submenu, size ? 'Edit W/L…' : 'Add W/L…', () => setTimeout(() => editComponentSize(editor.circuit.components.get(refdes)), 0));
+    appendContextItem(submenu, size ? 'Edit W/L…' : 'Add W/L…', afterMenu(() => editComponentSize(editor.circuit.components.get(refdes))));
     appendContextItem(submenu, 'Copy size', () => {
       copiedSize = { ...size };
       copyText(formatMosSize(size));
@@ -493,7 +499,7 @@ function appendValueMenu(menu, target) {
   const valued = (c) => VALUE_TYPES.has(c.type) && !!String(c.value ?? '').trim();
   const parts = partsLike(component, valued);
   appendContextSubmenu(menu, 'Value', (submenu) => {
-    appendContextItem(submenu, valued(component) ? 'Edit value…' : 'Add value…', () => setTimeout(() => editInSizing(component.refdes, 'value'), 0));
+    appendContextItem(submenu, valued(component) ? 'Edit value…' : 'Add value…', afterMenu(() => editInSizing(component.refdes, 'value')));
     appendContextItem(submenu, 'Copy value', () => {
       copiedValue = { value: String(component.value).trim(), type: component.type };
       copyText(copiedValue.value);
@@ -914,21 +920,20 @@ function appendSupplyBarItem(group, comp) {
 function appendContextActions(menu, target) {
   const group = document.createElement('div');
   group.className = 'context-menu-group';
-  const later = (fn) => () => setTimeout(fn, 0);
   if (target.kind === 'component') {
     const comp = target.value;
     const renamable = !isReferenceMarker(comp) && comp.type !== 'block' && comp.type !== 'solder';
     if (renamable) {
-      appendContextItem(group, 'Rename…', later(() => renameFromPanel(componentsListEl, `[data-refdes="${CSS.escape(comp.refdes)}"]`, (ref) => startComponentRename(comp, ref))), { shortcut: 'Double-click' });
+      appendContextItem(group, 'Rename…', afterMenu(() => renameFromPanel(componentsListEl, `[data-refdes="${CSS.escape(comp.refdes)}"]`, (ref) => startComponentRename(comp, ref))), { shortcut: 'Double-click' });
     }
     appendContextItem(group, 'Rotate', () => selectedTransform('rotate'), { shortcut: 'r' });
     appendContextItem(group, 'Mirror horizontally', () => selectedTransform('mirror-x'), { shortcut: 'Shift+R' });
     appendContextItem(group, 'Mirror vertically', () => selectedTransform('mirror-y'), { shortcut: 'Ctrl/Cmd+R' });
     if (swapCandidates(comp.type).length) {
-      appendContextItem(group, 'Change type…', later(() => openSwapPicker(selectedComps().length ? selectedComps() : [comp])), { shortcut: 'z' });
+      appendContextItem(group, 'Change type…', afterMenu(() => openSwapPicker(selectedComps().length ? selectedComps() : [comp])), { shortcut: 'z' });
     }
     if (selectedComps().length > 1 && selectedComps().includes(comp)) {
-      appendContextItem(group, 'Arrange like…', later(() => void openArrangePicker()), { shortcut: 'Shift+Q' });
+      appendContextItem(group, 'Arrange like…', afterMenu(() => void openArrangePicker()), { shortcut: 'Shift+Q' });
     }
     appendLinkContextItems(group, comp);
     appendDrawingOnlyItem(group, comp);
@@ -936,16 +941,16 @@ function appendContextActions(menu, target) {
     appendNotesItem(group, comp, comp.type === 'solder' ? null : comp.refdes);
     appendBeatContextItems(group, target);
   } else if (target.kind === 'label') {
-    if (target.value.kind === 'label') appendContextItem(group, 'Edit text…', later(() => inlineEditLabel(target.value)), { shortcut: 't' });
+    if (target.value.kind === 'label') appendContextItem(group, 'Edit text…', afterMenu(() => inlineEditLabel(target.value)), { shortcut: 't' });
     appendDrawnTableMenu(group, target.value, contextPoint);
     const lines = selectedLines();
     if (target.value.kind === 'line' && lines.length > 1) appendContextItem(group, `Join ${lines.length} lines`, joinSelectedLines);
-    if (takesFileTraces(target.value)) appendContextItem(group, 'Plot settings…', later(() => openPlotSettings(target.value)));
-    if (target.value.kind === 'box' && target.value.image) appendContextItem(group, 'Picture…', later(() => openPictureOptions(target.value)));
-    if (updatablePlot(target.value)) appendContextItem(group, 'Update plot', later(() => void updatePlot(target.value)));
+    if (takesFileTraces(target.value)) appendContextItem(group, 'Plot settings…', afterMenu(() => openPlotSettings(target.value)));
+    if (target.value.kind === 'box' && target.value.image) appendContextItem(group, 'Picture…', afterMenu(() => openPictureOptions(target.value)));
+    if (updatablePlot(target.value)) appendContextItem(group, 'Update plot', afterMenu(() => void updatePlot(target.value)));
     else appendFigureUpdateItem(group, target.value);
     appendNotesItem(group, target.value);
-    if (target.value.plot) appendContextItem(group, 'Export data…', later(() => openPlotExport(target.value)));
+    if (target.value.plot) appendContextItem(group, 'Export data…', afterMenu(() => openPlotExport(target.value)));
     if (target.value.plot) appendPlotColorsItem(group, target.value);
     appendBoxShapeItem(group, target.value);
     appendBoxStackMenu(group, target.value);
@@ -953,8 +958,8 @@ function appendContextActions(menu, target) {
   } else if (target.kind === 'net' || target.kind === 'wire') {
     const net = contextNet(target);
     if (target.kind === 'wire') appendContextItem(group, 'Select whole net', () => selectContextNet(target), { shortcut: 'Double-click' });
-    appendContextItem(group, 'Rename net…', later(() => renameFromPanel(netsListEl, `#net-option-${CSS.escape(net.id)}`, (ref) => startNetRename(net, ref))));
-    if (net.name) appendContextItem(group, 'Add to notes', later(() => writeNoteAbout(net.name)));
+    appendContextItem(group, 'Rename net…', afterMenu(() => renameFromPanel(netsListEl, `#net-option-${CSS.escape(net.id)}`, (ref) => startNetRename(net, ref))));
+    if (net.name) appendContextItem(group, 'Add to notes', afterMenu(() => writeNoteAbout(net.name)));
     if (busWidth(net.name)) {
       const slash = !net.busSlashHidden;
       appendContextItem(group, 'Show bus slash', () => {

@@ -18,6 +18,7 @@ import { ICON_PATHS } from './icons.js';
 import { hintLine, logLine } from './status-bar-ui.js';
 import { worldToClient } from './canvas-view.js';
 import { editor } from './editor-state.js';
+import { onVisibleSpan, visibleSpan } from './screen-keyboard.js';
 import { placeNetLabelAt } from './annotation-tools.js';
 import { activatePlace, applyJson, clearSymmetry, commit, setSelection, commitWireAtCursor, connectWireToTerminal, draftRoutePath, endGestureWire, markModelChanged, moveCursor, placePending, recordHistoryEntry, render, setSymmetry, snapshot, transformPendingComponent, redo, undo } from './main.js';
 import { cyclePortKind, endPortSequence } from './port-tool.js';
@@ -376,14 +377,7 @@ function buildInsertMenu(groups, entries, highlight, key) {
   items[highlight]?.scrollIntoView({ block: 'nearest' });
 }
 
-/** The part of the window that a tablet's keyboard leaves in view. */
-function visibleSpan() {
-  const shown = window.visualViewport;
-  if (!shown || shown.scale > 1.01) return { top: 0, height: window.innerHeight };
-  return { top: shown.offsetTop, height: shown.height };
-}
-
-window.visualViewport?.addEventListener('resize', () => {
+onVisibleSpan(() => {
   if (!insertMenu) return;
   insertMenuTall = 0;
   placeInsertMenu();

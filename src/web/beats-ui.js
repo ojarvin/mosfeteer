@@ -14,7 +14,7 @@ import { copySelectionSource } from './copy-paste.js';
 import { canvasEl, beatStripEl, beatListEl, beatHintEl, presenterEl, presenterStageEl, presenterCountEl } from './elements.js';
 import { logLine, hintLine } from './status-bar-ui.js';
 import { animateViewTo, fitView, fittedView } from './canvas-view.js';
-import { closeComponentContextMenu, appendContextItem, openMenuAt } from './context-menu.js';
+import { afterMenu, closeComponentContextMenu, appendContextItem, openMenuAt } from './context-menu.js';
 import { noteFigureAction } from './notes-window.js';
 import { editor } from './editor-state.js';
 import { appendMarkupText } from './side-panel.js';
@@ -519,7 +519,7 @@ function openBeatMenu(index, x, y) {
   const group = document.createElement('div');
   group.className = 'context-menu-group';
   const chip = () => beatListEl.querySelector(`[data-beat-index="${index}"]`);
-  appendContextItem(group, 'Rename…', () => setTimeout(() => { if (chip()) startBeatRename(index, chip()); }, 0), { shortcut: 'Double-click' });
+  appendContextItem(group, 'Rename…', afterMenu(() => { if (chip()) startBeatRename(index, chip()); }), { shortcut: 'Double-click' });
   appendContextItem(group, 'Add beat after', () => { setActiveBeat(index); addBeatHere(); }, { shortcut: '+' });
   appendContextItem(group, 'Move earlier', () => moveBeatBy(index, -1), { disabled: index === 0 });
   appendContextItem(group, 'Move later', () => moveBeatBy(index, 1), { disabled: index === editor.circuit.beats.length - 1 });

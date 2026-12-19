@@ -62,6 +62,7 @@ export const GUIDES = Object.freeze([
       'To take back a change, tap **Undo** in the toolbar. To see all of the drawing, tap **Fit** in the touch bar.',
       'To make a subscript or a superscript, tap **x₂** or **x²** next to the text field and type. Tap it again to go back to normal text. If you select text first, the button changes that text.',
       'To use a different wire shape or annotation, tap the tool and then tap it again. You can also hold the tool. Tap a different place to close the list.',
+      'In the Atlas, double-tap a design to open it. Hold a design to open its menu.',
       'To see the name of a button, hold it.',
       'In a plot or a reference window, two fingers also move the view and zoom. Double-tap to see it all. Tap a plot to read its values.',
     ],

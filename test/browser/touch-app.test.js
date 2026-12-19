@@ -1,0 +1,180 @@
+/** The editor as an app on a tablet: the desk of the Atlas by touch, a finger
+ *  whose release the browser loses, the keyboard on the screen, and the edges
+ *  of the screen. */
+
+import { describe, before, after, beforeEach, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { start, browserSkip } from './harness.js';
+import { amplifier } from './fixtures.js';
+
+describe('touch, as an app', { skip: browserSkip() }, () => {
+  let h;
+  before(async () => {
+    h = await start({ docs: { amp: amplifier(), other: amplifier() }, width: 1180, height: 820 });
+    await h.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+  });
+  after(async () => { const errors = h.exceptions(); await h.stop(); assert.deepEqual(errors, []); });
+
+  const ed = (expression) => h.evaluate(`${h.module('editor-state.js')}.then((m) => { const e = m.editor; const c = e.circuit; return ${expression}; })`);
+  const at = (x, y) => h.evaluate(`${h.module('canvas-view.js')}.then((m) => m.worldToClient(${x}, ${y}))`);
+  const touch = (type, ...points) => h.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(({ x, y }, id) => ({ x, y, id })) });
+  const tap = async (p) => { await touch('touchStart', p); await touch('touchEnd'); await h.settle(); };
+  const slowTap = async (p) => { await tap(p); await h.passTime(1000); };
+  const doubleTap = async (p) => { await tap(p); await tap(p); };
+  const middle = (selector) => h.evaluate(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+  const menuItem = async (text) => {
+    const point = await itemPoint(text);
+    assert.ok(point, `the menu has ${text}: ${await h.evaluate(`[...document.querySelectorAll('#component-context-menu button')].map((b) => b.textContent).filter(Boolean).join(', ')`)}`);
+    return point;
+  };
+  const itemPoint = (text) => h.evaluate(`(() => { const b = [...document.querySelectorAll('#component-context-menu button')].find((el) => el.textContent.startsWith(${JSON.stringify(text)})); if (!b) return null; b.scrollIntoView({ block: 'nearest' }); const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+  const quiet = () => h.evaluate(`document.documentElement.hasAttribute('data-chrome-quiet') || document.documentElement.hasAttribute('data-view-moving')`);
+  const desk = () => h.evaluate(`${h.module('atlas.js')}.then((m) => m.atlasSnapshot())`);
+  const openDesk = async () => {
+    await h.evaluate(`document.getElementById('btn-atlas').click()`);
+    await h.until(`${h.module('atlas.js')}.then((m) => { const s = m.atlasSnapshot(); return !!s && !s.busy && s.tiles.length === 2; })`, 10000);
+  };
+  const tile = async (name) => {
+    const { screen } = (await desk()).tiles.find((t) => t.name === name);
+    const left = await h.evaluate(`document.getElementById('atlas').getBoundingClientRect().x`);
+    return { x: left + screen.x + screen.w / 2, y: screen.y + screen.h / 2 };
+  };
+  /** A point of the drawing with nothing under it. */
+  let paper;
+
+  beforeEach(async () => {
+    await h.passTime(1000);
+    await h.open('amp');
+    for (let i = 0; i < 3; i += 1) await h.key('Escape');
+    for (const prepare of [true, false]) {
+      await h.evaluate(`${h.module('canvas-view.js')}.then((m) => m.fitView())`);
+      await h.settle();
+      paper = await at(240, 120);
+      if (prepare) await slowTap(paper);
+    }
+  });
+
+  test('on the desk of the Atlas, a tap picks, a hold opens the menu, two fingers zoom, and a double tap opens', async () => {
+    await openDesk();
+    await slowTap(await tile('other'));
+    assert.deepEqual((await desk()).tiles.filter((t) => t.selected).map((t) => t.name), ['other']);
+
+    await touch('touchStart', await tile('other'));
+    await h.runTimers(500);
+    await h.settle();
+    assert.ok(await menuItem('Rename…'));
+    await touch('touchEnd');
+    await h.key('Escape');
+    await h.passTime(1000);
+
+    const before = (await desk()).view;
+    const p = { x: 600, y: 400 };
+    await touch('touchStart', p);
+    await touch('touchStart', p, { x: 660, y: 400 });
+    for (let k = 1; k <= 5; k += 1) await touch('touchMove', p, { x: 660 - 6 * k, y: 400 });
+    await touch('touchEnd');
+    await h.settle();
+    assert.ok((await desk()).view.w > before.w * 1.2, 'the fingers go together: smaller');
+    assert.equal(await quiet(), false);
+    await h.passTime(1000);
+
+    await doubleTap(await tile('other'));
+    await h.until(`document.getElementById('atlas').hidden && document.getElementById('circuit-name').value === 'other'`, 10000);
+    // The editor takes the touches: nothing of the desk stays.
+    await h.until(`!document.body.className.includes('chrome')`, 5000);
+    await slowTap(await at(0, -320));
+    assert.deepEqual(await ed('[...e.multi]'), ['RD']);
+  });
+
+  test('a finger whose release the browser loses leaves the editor usable', async () => {
+    await h.evaluate(`window.__lose = (types) => { window.__lost?.(); const stop = (ev) => { ev.stopImmediatePropagation(); }; for (const t of types) window.addEventListener(t, stop, true); window.__lost = () => { for (const t of types) window.removeEventListener(t, stop, true); }; }`);
+    const rd = await at(0, -320);
+    // The pointer event is lost, and the touch event comes: the tap counts.
+    await h.evaluate(`window.__lose(['pointerup'])`);
+    await slowTap(rd);
+    assert.deepEqual(await ed('[...e.multi]'), ['RD']);
+    // Both are lost: the next press finds that the finger is gone.
+    await slowTap(paper);
+    await h.evaluate(`window.__lose(['pointerup', 'pointercancel', 'touchend', 'touchcancel'])`);
+    await tap(paper);
+    await h.evaluate(`window.__lost()`);
+    await h.passTime(1000);
+    for (let i = 0; i < 2; i += 1) {
+      await slowTap(rd);
+      assert.deepEqual(await ed('[...e.multi]'), ['RD']);
+      assert.equal(await quiet(), false);
+      assert.equal(await ed('e.drag'), null);
+      await slowTap(paper);
+    }
+  });
+
+  test('each text field that a tap opens gets the focus inside the tap', async () => {
+    // A tablet shows its keyboard for no other focus.
+    await h.evaluate(`(() => { window.__focused = []; const focus = HTMLElement.prototype.focus; HTMLElement.prototype.focus = function (...args) { if (this.matches('input, textarea')) window.__focused.push(window.event?.type || 'none'); return focus.apply(this, args); }; })()`);
+    const typing = `document.activeElement?.matches('input, textarea')`;
+    const check = async (what) => {
+      await h.runTimers(50);
+      await h.settle();
+      assert.equal(await h.evaluate(typing), true, `${what}: a field has the focus`);
+      assert.match((await h.evaluate('window.__focused.splice(0)'))[0], /^(click|dblclick|pointerup)$/, what);
+      await h.key('Escape');
+      await h.key('Escape');
+      await h.passTime(1000);
+    };
+    const label = await ed(`(() => { const b = c.labelOf('RD').bbox(); return { x: b.x + b.w / 2, y: b.y + b.h / 2 }; })()`);
+    await doubleTap(await at(label.x, label.y));
+    await tap(await menuItem('Edit text…'));
+    await check('Edit text');
+    const m1 = await ed(`(() => { const b = c.components.get('M1').bboxWorld(); return { x: b.x + b.w / 2, y: b.y + b.h / 2 }; })()`);
+    await doubleTap(await at(m1.x, m1.y));
+    await tap(await menuItem('Rename…'));
+    await check('Rename');
+    for (const [submenu, item] of [['Sizing', 'Add W/L…']]) {
+      await doubleTap(await at(m1.x, m1.y));
+      await tap(await menuItem(submenu));
+      const point = await menuItem(item);
+      await tap(point);
+      await check(item);
+    }
+    await tap(await middle('.mode-toolbar [data-icon="text"]'));
+    await check('Text');
+    await openDesk();
+    await touch('touchStart', await tile('other'));
+    await h.runTimers(500);
+    await touch('touchEnd');
+    await h.settle();
+    await tap(await menuItem('Rename…'));
+    await check('Rename a design');
+    await h.evaluate(`document.getElementById('atlas-close').click()`);
+    await h.until(`document.getElementById('atlas').hidden && !document.body.className.includes('chrome')`, 10000);
+  });
+
+  test('a field stays above a docked keyboard, and a floating one moves nothing', async () => {
+    const low = await ed(`c.labelOf('VIN') ? 'VIN' : 'M1'`);
+    await h.evaluate(`Promise.all([${h.module('label-editor.js')}, ${h.module('editor-state.js')}]).then(([m, { editor }]) => m.inlineEditLabel(editor.circuit.labelOf('${low}')))`);
+    await h.settle();
+    const box = () => h.evaluate(`(() => { const r = document.querySelector('.label-inline-editor').getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; })()`);
+    const shown = (height) => h.evaluate(`(() => { ${height ? `Object.defineProperty(visualViewport, 'height', { configurable: true, value: ${height} })` : 'delete visualViewport.height'}; visualViewport.dispatchEvent(new Event('resize')); })()`);
+    const free = await box();
+    await shown(Math.floor(free.top)); // the keyboard starts at the field
+    assert.ok((await box()).bottom <= free.top, 'above the keyboard');
+    await shown(null);
+    assert.deepEqual(await box(), free);
+    await h.key('Escape');
+  });
+
+  test('the toolbar and the status bar go to the edges of the screen', async () => {
+    const frame = () => h.evaluate(`(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(); const color = (s) => getComputedStyle(document.querySelector(s)).backgroundColor; return { top: r('.toolbar').top, button: r('#btn-atlas').top, bottom: innerHeight - r('.statusbar').bottom, chip: innerHeight - r('#status-message').bottom, page: color('body'), bar: color('.statusbar') }; })()`);
+    const plain = await frame();
+    await h.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 24, bottom: 20 } });
+    await h.settle();
+    const app = await frame();
+    assert.deepEqual([app.top, app.bottom], [0, 0]);
+    assert.equal(app.button, plain.button + 24, 'under the clock');
+    assert.equal(app.chip, plain.chip + 20, 'above the line of the Home gesture');
+    assert.equal(app.page, app.bar);
+    // The test browser has no standalone mode: the rule for it is in the styles.
+    assert.equal(await h.evaluate(`[...document.styleSheets].flatMap((sheet) => [...sheet.cssRules]).find((rule) => rule.conditionText === '(display-mode: standalone)')?.cssRules[0].cssText`), '.screen-top-band { display: block; }');
+    await h.send('Emulation.setSafeAreaInsetsOverride', { insets: {} });
+  });
+});

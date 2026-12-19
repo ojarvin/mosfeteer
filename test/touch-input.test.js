@@ -23,6 +23,10 @@ function rig(answers = {}) {
     move: (id, x, y, type) => input.move(ev(id, x, y, type)),
     up: (id, x, y, type) => input.up(ev(id, x, y, type)),
     cancel: (id) => input.cancel(ev(id, 0, 0)),
+    restart: (id, x, y) => input.restart(ev(id, x, y)),
+    allUp: (x, y) => input.allUp(x === undefined ? null : { clientX: x, clientY: y }),
+    reset: () => input.reset(),
+    count: () => input.count(),
   };
 }
 
@@ -212,4 +216,31 @@ test('a pinch keeps the point of the drawing between the fingers, and stops at t
   const limited = pinchedView(pinch, [{ x: 200, y: 150 }, { x: 2200, y: 150 }], pane, { min: 400 });
   assert.equal(limited.w, 400);
   assert.deepEqual(world(limited, { x: 1200, y: 150 }), world(view, { x: 250, y: 150 }), 'still at its point');
+});
+
+test('a finger whose release is lost does not stay: the next press is a press again', () => {
+  const t = rig({ dragKind: () => 'pan' });
+  t.down(1, 100, 100); // its release never comes
+  t.down(2, 300, 300);
+  assert.equal(t.count(), 2);
+  t.restart(2, 300, 300); // the glass has one finger
+  t.up(2, 300, 300);
+  assert.deepEqual(t.log, ['pinchStart', 'pinchEnd', 'tap']);
+  assert.equal(t.count(), 0);
+});
+
+test('when no finger is on the glass, the one that is left goes up where it left', () => {
+  const t = rig({ dragKind: () => 'pan' });
+  t.allUp(10, 10); // nothing is down
+  t.down(1, 100, 100);
+  t.allUp(100, 100);
+  assert.deepEqual(t.log, ['tap']);
+  t.down(2, 100, 100);
+  t.move(2, 160, 100);
+  t.allUp(); // the system took it
+  assert.deepEqual(t.log, ['tap', 'panStart', 'pan', 'panEnd']);
+  t.down(3, 100, 100);
+  t.reset();
+  mock.timers.tick(HOLD_MS);
+  assert.deepEqual(t.log, ['tap', 'panStart', 'pan', 'panEnd'], 'no hold after the app goes away');
 });

@@ -767,7 +767,7 @@ export function installToolbarUi() {
   // keys; keyboard activation keeps focus on the rail for further tabbing.)
   for (const rail of document.querySelectorAll('.mode-toolbar, .rail-flyout')) {
     rail.addEventListener('click', (ev) => {
-      if (ev.detail > 0 && ev.target.closest('button')) canvasEl.focus({ preventScroll: true });
+      if (ev.detail > 0 && ev.target.closest('button') && !document.activeElement?.closest('.label-prompt')) canvasEl.focus({ preventScroll: true });
     });
   }
 

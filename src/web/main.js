@@ -44,7 +44,7 @@ import { StrokeWiring, applyStrokePlan } from '../core/stroke-wiring.js';
 import { selectedSetMoveSource, completeSelectedNetIds as selectedCompleteNetIds, chooseWireHitCandidate, labelTextHolds, labelsUnderPoint, nextStackedSelection, componentPressSelection } from './selection.js';
 import { buildWireHitIndex, queryWireHitIndex } from './wire-index.js';
 import { EDITOR_KEYS, layerActionForKey, layoutAlignKey, naturalCompare } from './toolbar.js';
-import { alignedAnchorShift, attachedEdgeShift, compatibilityMoveFilter, constrainAxis, isKeyboardSurfaceTarget, isPrimaryPointerEvent, isSelectionModifier, moveAnnotationEndpoint, nearestPoint, resizeRect, shouldForwardCanvasMove, symmetryOperation, worldAndCursorFromClient } from './interaction.js';
+import { alignedAnchorShift, attachedEdgeShift, compatibilityMoveFilter, constrainAxis, isKeyboardSurfaceTarget, isSelectionModifier, moveAnnotationEndpoint, nearestPoint, resizeRect, shouldForwardCanvasMove, symmetryOperation, worldAndCursorFromClient } from './interaction.js';
 import { isPinDragCandidate, pinchOf, pinchedView, signalSpliceRotation, spliceCandidate, upstreamEnd, wheelIntent } from './gestures.js';
 import { LOG_DRAWER_CLOSED, netSummary } from './status-bar.js';
 import { installKeyText } from './key-text.js';
@@ -72,10 +72,11 @@ import { adoptDrawing, patchChildren, patchDrawing } from './svg-patch.js';
 import { syncAnalysisDock, setAnalysisPick, completeAnalysisPick, installAnalysisUi, toggleAnalysisDock } from './analysis-ui.js';
 import { closeComponentContextMenu, openContextMenuAt, installContextMenu } from './context-menu.js';
 import { installRightPress, noteRightPress } from './right-press.js';
-import { createTouchInput } from './touch-input.js';
+import { installDoubleTaps, touchSurface } from './touch-surface.js';
 import { installTouchBar, selectingMore, syncTouchBar } from './touch-bar.js';
 import { installTouchTips } from './touch-tips.js';
 import { installMarkupBar } from './markup-bar.js';
+import { installScreenKeyboard } from './screen-keyboard.js';
 import { installWebApp } from './web-app.js';
 import { boxState, restoreBoxState, openComponentChildLabelEditor, inlineEditLabel } from './label-editor.js';
 import { canUndoSketch, sketchCancel, installSketchUi, runSketchLine, setSketchVisible, sketchDown, sketchMove, sketchRevision, sketchShown, sketchUp, undoSketch } from './sketch-ui.js';
@@ -6716,10 +6717,8 @@ function finishCanvasMouseUp(ev) {
 canvasEl.addEventListener('mousedown', canvasMouseDown);
 const isCompatibilityMove = compatibilityMoveFilter();
 function canvasPointerMove(ev) {
-  if (touchInput.owns(ev)) {
-    touchInput.move(ev);
-    return;
-  }
+  // A press of a finger or a pen goes to touch-input.js (touch-surface.js).
+  if (touchInput.owns(ev)) return;
   // A finger has no hover, and a palm beside the pen is not a pointer.
   if (ev.pointerType === 'touch') return;
   cursorPlaced = true;
@@ -6831,7 +6830,12 @@ function forgetClicks() {
 
 let pinch = null; // the start of the pinch in progress (gestures.js pinchOf)
 
-const touchInput = createTouchInput({
+canvasEl.addEventListener('pointerdown', () => {
+  // A press acts on the view it lands on, never on one still moving.
+  finishViewAnimation();
+  beatStripActive = false;
+});
+const touchInput = touchSurface(canvasEl, {
   idle: editorIdle,
   /** True when the press only closes what is open: a text field, a tool strip. */
   down() {
@@ -6915,7 +6919,7 @@ const touchInput = createTouchInput({
   },
   panStart(ev) {
     const startClient = { x: ev.clientX, y: ev.clientY };
-    drag = { mode: 'pan', pointerId: ev.pointerId, startClient, startWorld: clientToWorld(ev.clientX, ev.clientY), startView: { ...view }, rubber: null, resume: drag };
+    drag = { mode: 'pan', pointerId: ev.pointerId, startClient, startWorld: clientToWorld(ev.clientX, ev.clientY), startView: { ...view }, rubber: null, resume: drag?.mode === 'pan' ? drag.resume : drag };
     beginPaintedPan();
   },
   pan(ev) {
@@ -6941,25 +6945,9 @@ const touchInput = createTouchInput({
   },
 });
 
-const isTouch = (ev) => ev.pointerType === 'touch' || ev.pointerType === 'pen';
-const ownControl = (target) => !!target?.closest?.('button, input, select, textarea, a');
-
-canvasEl.addEventListener('pointerdown', (ev) => {
-  // A press acts on the view it lands on, never on one still moving.
-  finishViewAnimation();
-  beatStripActive = false;
-  if (ev.pointerType === 'mouse' || !isPrimaryPointerEvent(ev) || ownControl(ev.target)) return;
-  // A repaint replaces the element under the finger: the canvas keeps the pointer.
-  try { canvasEl.setPointerCapture?.(ev.pointerId); } catch { /* the pointer is gone */ }
-  touchInput.down(ev);
-});
-window.addEventListener('pointerup', (ev) => touchInput.up(ev));
-window.addEventListener('pointercancel', (ev) => touchInput.cancel(ev));
-// No mouse events, page zoom, text selection, or callout from a press on the drawing.
-canvasEl.addEventListener('touchstart', (ev) => {
-  if (!ownControl(ev.target) && ev.cancelable) ev.preventDefault();
-}, { passive: false });
 installTouchTips();
+installDoubleTaps();
+installScreenKeyboard();
 installTouchBar({ remove: () => { if (copySelectionExists()) deleteSelection(); }, fit: () => fitView({ animate: true }), render });
 afterRender(() => {
   const ghost = turnableGhost() || !!drag?.modal;

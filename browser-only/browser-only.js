@@ -63056,13 +63056,15 @@ let inlineEditLabel; __bind(() => { ({ inlineEditLabel } = __require("src/web/la
 let confirmNamedConnection, namedConnectionConflicts, shortedPartsWarning; __bind(() => { ({ confirmNamedConnection, namedConnectionConflicts, shortedPartsWarning } = __require("src/web/net-names.js")); });
 let activeBeatIndex; __bind(() => { ({ activeBeatIndex } = __require("src/web/beats-ui.js")); });
 let inMarkupBar; __bind(() => { ({ inMarkupBar } = __require("src/web/markup-bar.js")); });
-let inputHint; __bind(() => { ({ inputHint } = __require("src/web/touch-bar.js")); });
+let onVisibleSpan, visibleSpan; __bind(() => { ({ onVisibleSpan, visibleSpan } = __require("src/web/screen-keyboard.js")); });
+let inputHint, usingTouch; __bind(() => { ({ inputHint, usingTouch } = __require("src/web/touch-bar.js")); });
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
 let enterNetLabelMode, activateSelect, commit, markModelChanged, nearestTerminal, pickAt, pickLabel, pickWire, render, selectedLabels, setLabelSelection, setSelection, snappedWorld, snapshot; __bind(() => { ({ enterNetLabelMode, activateSelect, commit, markModelChanged, nearestTerminal, pickAt, pickLabel, pickWire, render, selectedLabels, setLabelSelection, setSelection, snappedWorld, snapshot } = __require("src/web/main.js")); });
 /**
  * Placing things with the label tools: net labels on wires and pins, free
  * text and equation annotations, lines, arrows, boxes, and net highlights.
  */
+
 
 
 
@@ -63186,14 +63188,23 @@ function promptText({ title, placeholder = '', value = '' }) {
   box.append(heading, input);
   const at = worldToClient(editor.cursor.x, editor.cursor.y);
   box.style.left = `${Math.max(8, Math.min(window.innerWidth - 300, at.x + 12))}px`;
-  box.style.top = `${Math.max(8, Math.min(window.innerHeight - 90, at.y + 12))}px`;
+  const place = () => {
+    const { top, height } = visibleSpan();
+    box.style.top = `${Math.max(top + 8, Math.min(top + height - 90, at.y + 12))}px`;
+  };
+  place();
+  const stopPlacing = onVisibleSpan(place);
   document.body.append(box);
   // Focus after the key that opened it is done: the editor puts focus back on
   // the canvas as it handles that key.
-  setTimeout(() => { input.focus(); input.select(); }, 0);
+  const focus = () => { input.focus(); input.select(); };
+  // A tablet shows its keyboard only for a field focused inside the tap.
+  if (usingTouch()) focus();
+  else setTimeout(focus, 0);
   return new Promise((resolve) => {
     const finish = (value) => {
       if (!box.isConnected) return;
+      stopPlacing();
       box.remove();
       window.removeEventListener('pointerdown', outside, true);
       resolve(value);
@@ -67766,7 +67777,7 @@ let slideChrome; __bind(() => { ({ slideChrome } = __require("src/web/chrome-sli
 let formatModifiedTime, revisionTime; __bind(() => { ({ formatModifiedTime, revisionTime } = __require("src/web/modified-time.js")); });
 let reducedMotion; __bind(() => { ({ reducedMotion } = __require("src/web/motion.js")); });
 let showHelp; __bind(() => { ({ showHelp } = __require("src/web/help.js")); });
-let appendContextItem, openMenuAt; __bind(() => { ({ appendContextItem, openMenuAt } = __require("src/web/context-menu.js")); });
+let afterMenu, appendContextItem, openMenuAt; __bind(() => { ({ afterMenu, appendContextItem, openMenuAt } = __require("src/web/context-menu.js")); });
 let onAccentChange; __bind(() => { ({ onAccentChange } = __require("src/web/accent.js")); });
 let cssColor, gpuContext, onAccelerationChange; __bind(() => { ({ cssColor, gpuContext, onAccelerationChange } = __require("src/web/gpu.js")); });
 let createGpuDesk; __bind(() => { ({ createGpuDesk } = __require("src/web/atlas-paint-gpu.js")); });
@@ -67776,6 +67787,7 @@ let glyphAtlas; __bind(() => { ({ glyphAtlas } = __require("src/web/atlas-glyphs
 let createCanvasDesk; __bind(() => { ({ createCanvasDesk } = __require("src/web/atlas-paint-2d.js")); });
 let GRID_INK, MATH_FONT_NAME; __bind(() => { ({ GRID_INK, MATH_FONT_NAME } = __require("src/core/style.js")); });
 let inputHint, usingTouch; __bind(() => { ({ inputHint, usingTouch } = __require("src/web/touch-bar.js")); });
+let touchSurface; __bind(() => { ({ touchSurface } = __require("src/web/touch-surface.js")); });
 let HOME_SCREEN_ADVICE, runsAsApp, wantsHomeScreen; __bind(() => { ({ HOME_SCREEN_ADVICE, runsAsApp, wantsHomeScreen } = __require("src/web/web-app.js")); });
 /**
  * The Atlas view: each design in the workspace laid out at its real
@@ -67789,6 +67801,7 @@ let HOME_SCREEN_ADVICE, runsAsApp, wantsHomeScreen; __bind(() => { ({ HOME_SCREE
  * leaving fly a design between the editor, at the screen, and its place on
  * the desk behind it (drawFlight).
  */
+
 
 
 
@@ -70141,16 +70154,14 @@ function openDesignMenu(tile, clientX, clientY) {
   const one = entries.length === 1;
   const menu = openMenuAt(clientX, clientY, one ? entries[0].name : `${entries.length} designs`);
   if (!menu) return;
-  // A field opened from the menu waits for the menu to close (it takes focus back).
-  const later = (run) => () => setTimeout(run, 0);
   const group = el('div', { class: 'context-menu-group' });
   if (one) {
-    appendContextItem(group, 'Edit', later(() => void openTile(tile)), { shortcut: 'Enter' });
-    appendContextItem(group, 'Rename…', later(() => openRenameField(tile)), { shortcut: 'F2' });
+    appendContextItem(group, 'Edit', afterMenu(() => void openTile(tile)), { shortcut: 'Enter' });
+    appendContextItem(group, 'Rename…', afterMenu(() => openRenameField(tile)), { shortcut: 'F2' });
   }
-  appendContextItem(group, one ? 'Tags…' : 'Add tags…', later(() => openTagEditor(tile)), { shortcut: '#' });
+  appendContextItem(group, one ? 'Tags…' : 'Add tags…', afterMenu(() => openTagEditor(tile)), { shortcut: '#' });
   const danger = el('div', { class: 'context-menu-group context-menu-end' });
-  appendContextItem(danger, one ? 'Delete…' : `Delete ${entries.length} designs…`, later(() => void deletePicked()), { shortcut: 'Del', danger: true });
+  appendContextItem(danger, one ? 'Delete…' : `Delete ${entries.length} designs…`, afterMenu(() => void deletePicked()), { shortcut: 'Del', danger: true });
   menu.append(group, danger);
   menu.querySelector('button:not(:disabled)')?.focus();
 }
@@ -71499,9 +71510,13 @@ function onWheel(ev) {
   zoomAbout(Math.pow(ev.ctrlKey && editor.scrollScheme === 'trackpad' ? 1.01 : 1.0016, ev.deltaY * unit), ev.clientX, ev.clientY);
 }
 
+// The tag editor and an empty desk's prompt take their own presses.
+const DESK_CONTROLS = '.atlas-tags, .atlas-empty';
+/** A finger or a pen: its presses go to `deskTouch`. */
+const isFinger = (ev) => ev.pointerType === 'touch' || ev.pointerType === 'pen';
+
 function onPointerDown(ev) {
-  // The header, tag editor, and an empty desk's prompt take their own clicks.
-  if (!state || ev.target.closest?.('.atlas-tags, .atlas-empty')) return;
+  if (!state || isFinger(ev) || ev.target.closest?.(DESK_CONTROLS)) return;
   if (inTransition()) {
     hurry();
     return;
@@ -71518,16 +71533,13 @@ function onPointerDown(ev) {
   ev.preventDefault();
   stopAnimation();
   rootEl.setPointerCapture?.(ev.pointerId);
-  const pointers = state.pointers || (state.pointers = new Map());
-  pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
-  state.drag = { startX: ev.clientX, startY: ev.clientY, view: { ...state.view }, moved: false, pinch: pointers.size === 2 ? pinchOf([...pointers.values()], state.view) : null };
+  state.drag = { startX: ev.clientX, startY: ev.clientY, view: { ...state.view }, moved: false };
 }
 
 function onPointerMove(ev) {
-  if (!state) return;
+  if (!state || isFinger(ev)) return;
   state.pointer = { x: ev.clientX, y: ev.clientY };
   if (state.loupe) requestDraw();
-  state.pointers?.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
   const drag = state.drag;
   if (drag?.zoomBox) {
     const box = rootEl.getBoundingClientRect();
@@ -71547,24 +71559,28 @@ function onPointerMove(ev) {
     }
     return;
   }
-  if (drag.pinch && state.pointers.size === 2) {
-    const { left, top } = rootEl.getBoundingClientRect();
-    setView(pinchedView(drag.pinch, [...state.pointers.values()], { left, top, width: paneSize().w }));
-    drag.moved = true;
-    return;
-  }
-  const dx = ev.clientX - drag.startX;
-  const dy = ev.clientY - drag.startY;
-  if (!drag.moved && Math.hypot(dx, dy) < 4) return;
+  if (!drag.moved && Math.hypot(ev.clientX - drag.startX, ev.clientY - drag.startY) < 4) return;
+  panDesk(drag, ev);
+}
+
+/** The desk follows the pointer from where `drag` started. */
+function panDesk(drag, ev) {
   if (!drag.moved) holdViewMoving(true);
   drag.moved = true;
   rootEl.classList.add('panning');
   const k = paneSize().w / drag.view.w;
-  setView({ ...drag.view, x: drag.view.x - dx / k, y: drag.view.y - dy / k });
+  setView({ ...drag.view, x: drag.view.x - (ev.clientX - drag.startX) / k, y: drag.view.y - (ev.clientY - drag.startY) / k });
+}
+
+/** The drag of the desk ends. */
+function endPan(drag) {
+  state.drag = null;
+  rootEl.classList.remove('panning');
+  if (drag?.moved) holdViewMoving(false);
 }
 
 function onPointerUp(ev) {
-  if (!state) return;
+  if (!state || isFinger(ev)) return;
   const drag = state.drag;
   if (drag?.zoomBox) {
     state.drag = null;
@@ -71587,17 +71603,13 @@ function onPointerUp(ev) {
     void animateView(clampView(viewFitting(rect, pane.w, pane.h, 0.02)));
     return;
   }
-  state.pointers?.delete(ev.pointerId);
-  if (state.pointers?.size) {
-    // One finger of a pinch lifted: carry on panning with the other.
-    const [rest] = state.pointers.values();
-    state.drag = { startX: rest.x, startY: rest.y, view: { ...state.view }, moved: true, pinch: null };
-    return;
-  }
-  state.drag = null;
-  rootEl.classList.remove('panning');
-  if (drag?.moved) holdViewMoving(false);
+  endPan(drag);
   if (!drag || drag.moved || ev.button !== 0) return;
+  pickAt(ev);
+}
+
+/** Pick the design under a click or a tap. */
+function pickAt(ev) {
   const hit = tileUnder(clientToWorld(ev.clientX, ev.clientY));
   // Ctrl- or Shift-click adds a design to the pick or takes it out; a plain
   // click picks one.
@@ -71621,10 +71633,53 @@ function onPointerUp(ev) {
 }
 
 function onDoubleClick(ev) {
-  if (!state || inTransition() || ev.target.closest?.('.atlas-empty')) return;
+  if (!state || inTransition() || ev.target?.closest?.(DESK_CONTROLS)) return;
   const hit = tileUnder(clientToWorld(ev.clientX, ev.clientY));
   if (hit) void openTile(hit);
 }
+
+/** What a finger or a pen does on the desk (touch-input.js). */
+const deskTouch = {
+  idle: () => !!state && !inTransition(),
+  /** True when the press only ends a transition. */
+  down() {
+    if (!state) return true;
+    if (inTransition()) {
+      hurry();
+      return true;
+    }
+    // The browser moves no focus for these presses: an open field closes.
+    rootEl.focus({ preventScroll: true });
+    stopAnimation();
+    return false;
+  },
+  dragKind: () => 'pan',
+  ghost: () => false,
+  tap: (ev) => { if (state) pickAt(ev); },
+  doubleTap: onDoubleClick,
+  hold(ev) {
+    const hit = state && tileUnder(clientToWorld(ev.clientX, ev.clientY));
+    if (!hit) return null;
+    openDesignMenu(hit, ev.clientX, ev.clientY);
+    return 'spent';
+  },
+  panStart(ev) {
+    if (state) state.drag = { startX: ev.clientX, startY: ev.clientY, view: { ...state.view }, moved: false };
+  },
+  pan: (ev) => { if (state?.drag) panDesk(state.drag, ev); },
+  panEnd: () => { if (state) endPan(state.drag); },
+  pinchStart(points) {
+    if (!state) return;
+    stopAnimation();
+    state.pinch = pinchOf(points, state.view);
+  },
+  pinch(points) {
+    if (!state?.pinch) return;
+    const { left, top } = rootEl.getBoundingClientRect();
+    setView(pinchedView(state.pinch, points, { left, top, width: paneSize().w }));
+  },
+  pinchEnd: () => { if (state) state.pinch = null; },
+};
 
 function installAtlas() {
   // A new accent shows on the desk immediately (the pick's rim, the link beams).
@@ -71637,6 +71692,7 @@ function installAtlas() {
   // Capture: before the menus' own arrow keys (toolbar-ui.js).
   listPanelEl?.addEventListener('keydown', onListKey, { capture: true });
   rootEl.addEventListener('wheel', onWheel, { passive: false });
+  touchSurface(rootEl, deskTouch, { skip: (target) => !!target?.closest?.(DESK_CONTROLS) });
   rootEl.addEventListener('pointerdown', onPointerDown);
   rootEl.addEventListener('pointermove', onPointerMove);
   // M let go (or the window left): the loupe goes.
@@ -71743,7 +71799,7 @@ let copySelectionSource; __bind(() => { ({ copySelectionSource } = __require("sr
 let canvasEl, beatStripEl, beatListEl, beatHintEl, presenterEl, presenterStageEl, presenterCountEl; __bind(() => { ({ canvasEl, beatStripEl, beatListEl, beatHintEl, presenterEl, presenterStageEl, presenterCountEl } = __require("src/web/elements.js")); });
 let logLine, hintLine; __bind(() => { ({ logLine, hintLine } = __require("src/web/status-bar-ui.js")); });
 let animateViewTo, fitView, fittedView; __bind(() => { ({ animateViewTo, fitView, fittedView } = __require("src/web/canvas-view.js")); });
-let closeComponentContextMenu, appendContextItem, openMenuAt; __bind(() => { ({ closeComponentContextMenu, appendContextItem, openMenuAt } = __require("src/web/context-menu.js")); });
+let afterMenu, closeComponentContextMenu, appendContextItem, openMenuAt; __bind(() => { ({ afterMenu, closeComponentContextMenu, appendContextItem, openMenuAt } = __require("src/web/context-menu.js")); });
 let noteFigureAction; __bind(() => { ({ noteFigureAction } = __require("src/web/notes-window.js")); });
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
 let appendMarkupText; __bind(() => { ({ appendMarkupText } = __require("src/web/side-panel.js")); });
@@ -72282,7 +72338,7 @@ function openBeatMenu(index, x, y) {
   const group = document.createElement('div');
   group.className = 'context-menu-group';
   const chip = () => beatListEl.querySelector(`[data-beat-index="${index}"]`);
-  appendContextItem(group, 'Rename…', () => setTimeout(() => { if (chip()) startBeatRename(index, chip()); }, 0), { shortcut: 'Double-click' });
+  appendContextItem(group, 'Rename…', afterMenu(() => { if (chip()) startBeatRename(index, chip()); }), { shortcut: 'Double-click' });
   appendContextItem(group, 'Add beat after', () => { setActiveBeat(index); addBeatHere(); }, { shortcut: '+' });
   appendContextItem(group, 'Move earlier', () => moveBeatBy(index, -1), { disabled: index === 0 });
   appendContextItem(group, 'Move later', () => moveBeatBy(index, 1), { disabled: index === editor.circuit.beats.length - 1 });
@@ -76860,6 +76916,11 @@ function selectContextNet(target, { namedGroup = false, segment = false } = {}) 
   render();
 }
 
+/** An item that opens something returns the function that does it: the function
+ *  runs when the menu is closed, and still inside the click. A tablet shows
+ *  its keyboard only for a field that gets the focus inside the tap. */
+const afterMenu = (fn) => () => fn;
+
 function appendContextItem(parent, label, action, { disabled = false, active = false, mixed = false, shortcut = '', danger = false } = {}) {
   const item = document.createElement('button');
   item.type = 'button';
@@ -76884,9 +76945,10 @@ function appendContextItem(parent, label, action, { disabled = false, active = f
   item.disabled = disabled;
   item.addEventListener('click', () => {
     if (item.disabled) return;
-    action();
+    const open = action();
     closeComponentContextMenu();
     render();
+    if (typeof open === 'function') open();
   });
   parent.appendChild(item);
   return item;
@@ -77124,7 +77186,7 @@ function appendSizingMenu(menu, target) {
   const { refdes, size } = component;
   const parts = partsLike(component, (c) => MOS_SIZE_TYPES.has(c.type) && c.size);
   appendContextSubmenu(menu, 'Sizing', (submenu) => {
-    appendContextItem(submenu, size ? 'Edit W/L…' : 'Add W/L…', () => setTimeout(() => editComponentSize(editor.circuit.components.get(refdes)), 0));
+    appendContextItem(submenu, size ? 'Edit W/L…' : 'Add W/L…', afterMenu(() => editComponentSize(editor.circuit.components.get(refdes))));
     appendContextItem(submenu, 'Copy size', () => {
       copiedSize = { ...size };
       copyText(formatMosSize(size));
@@ -77156,7 +77218,7 @@ function appendValueMenu(menu, target) {
   const valued = (c) => VALUE_TYPES.has(c.type) && !!String(c.value ?? '').trim();
   const parts = partsLike(component, valued);
   appendContextSubmenu(menu, 'Value', (submenu) => {
-    appendContextItem(submenu, valued(component) ? 'Edit value…' : 'Add value…', () => setTimeout(() => editInSizing(component.refdes, 'value'), 0));
+    appendContextItem(submenu, valued(component) ? 'Edit value…' : 'Add value…', afterMenu(() => editInSizing(component.refdes, 'value')));
     appendContextItem(submenu, 'Copy value', () => {
       copiedValue = { value: String(component.value).trim(), type: component.type };
       copyText(copiedValue.value);
@@ -77577,21 +77639,20 @@ function appendSupplyBarItem(group, comp) {
 function appendContextActions(menu, target) {
   const group = document.createElement('div');
   group.className = 'context-menu-group';
-  const later = (fn) => () => setTimeout(fn, 0);
   if (target.kind === 'component') {
     const comp = target.value;
     const renamable = !isReferenceMarker(comp) && comp.type !== 'block' && comp.type !== 'solder';
     if (renamable) {
-      appendContextItem(group, 'Rename…', later(() => renameFromPanel(componentsListEl, `[data-refdes="${CSS.escape(comp.refdes)}"]`, (ref) => startComponentRename(comp, ref))), { shortcut: 'Double-click' });
+      appendContextItem(group, 'Rename…', afterMenu(() => renameFromPanel(componentsListEl, `[data-refdes="${CSS.escape(comp.refdes)}"]`, (ref) => startComponentRename(comp, ref))), { shortcut: 'Double-click' });
     }
     appendContextItem(group, 'Rotate', () => selectedTransform('rotate'), { shortcut: 'r' });
     appendContextItem(group, 'Mirror horizontally', () => selectedTransform('mirror-x'), { shortcut: 'Shift+R' });
     appendContextItem(group, 'Mirror vertically', () => selectedTransform('mirror-y'), { shortcut: 'Ctrl/Cmd+R' });
     if (swapCandidates(comp.type).length) {
-      appendContextItem(group, 'Change type…', later(() => openSwapPicker(selectedComps().length ? selectedComps() : [comp])), { shortcut: 'z' });
+      appendContextItem(group, 'Change type…', afterMenu(() => openSwapPicker(selectedComps().length ? selectedComps() : [comp])), { shortcut: 'z' });
     }
     if (selectedComps().length > 1 && selectedComps().includes(comp)) {
-      appendContextItem(group, 'Arrange like…', later(() => void openArrangePicker()), { shortcut: 'Shift+Q' });
+      appendContextItem(group, 'Arrange like…', afterMenu(() => void openArrangePicker()), { shortcut: 'Shift+Q' });
     }
     appendLinkContextItems(group, comp);
     appendDrawingOnlyItem(group, comp);
@@ -77599,16 +77660,16 @@ function appendContextActions(menu, target) {
     appendNotesItem(group, comp, comp.type === 'solder' ? null : comp.refdes);
     appendBeatContextItems(group, target);
   } else if (target.kind === 'label') {
-    if (target.value.kind === 'label') appendContextItem(group, 'Edit text…', later(() => inlineEditLabel(target.value)), { shortcut: 't' });
+    if (target.value.kind === 'label') appendContextItem(group, 'Edit text…', afterMenu(() => inlineEditLabel(target.value)), { shortcut: 't' });
     appendDrawnTableMenu(group, target.value, contextPoint);
     const lines = selectedLines();
     if (target.value.kind === 'line' && lines.length > 1) appendContextItem(group, `Join ${lines.length} lines`, joinSelectedLines);
-    if (takesFileTraces(target.value)) appendContextItem(group, 'Plot settings…', later(() => openPlotSettings(target.value)));
-    if (target.value.kind === 'box' && target.value.image) appendContextItem(group, 'Picture…', later(() => openPictureOptions(target.value)));
-    if (updatablePlot(target.value)) appendContextItem(group, 'Update plot', later(() => void updatePlot(target.value)));
+    if (takesFileTraces(target.value)) appendContextItem(group, 'Plot settings…', afterMenu(() => openPlotSettings(target.value)));
+    if (target.value.kind === 'box' && target.value.image) appendContextItem(group, 'Picture…', afterMenu(() => openPictureOptions(target.value)));
+    if (updatablePlot(target.value)) appendContextItem(group, 'Update plot', afterMenu(() => void updatePlot(target.value)));
     else appendFigureUpdateItem(group, target.value);
     appendNotesItem(group, target.value);
-    if (target.value.plot) appendContextItem(group, 'Export data…', later(() => openPlotExport(target.value)));
+    if (target.value.plot) appendContextItem(group, 'Export data…', afterMenu(() => openPlotExport(target.value)));
     if (target.value.plot) appendPlotColorsItem(group, target.value);
     appendBoxShapeItem(group, target.value);
     appendBoxStackMenu(group, target.value);
@@ -77616,8 +77677,8 @@ function appendContextActions(menu, target) {
   } else if (target.kind === 'net' || target.kind === 'wire') {
     const net = contextNet(target);
     if (target.kind === 'wire') appendContextItem(group, 'Select whole net', () => selectContextNet(target), { shortcut: 'Double-click' });
-    appendContextItem(group, 'Rename net…', later(() => renameFromPanel(netsListEl, `#net-option-${CSS.escape(net.id)}`, (ref) => startNetRename(net, ref))));
-    if (net.name) appendContextItem(group, 'Add to notes', later(() => writeNoteAbout(net.name)));
+    appendContextItem(group, 'Rename net…', afterMenu(() => renameFromPanel(netsListEl, `#net-option-${CSS.escape(net.id)}`, (ref) => startNetRename(net, ref))));
+    if (net.name) appendContextItem(group, 'Add to notes', afterMenu(() => writeNoteAbout(net.name)));
     if (busWidth(net.name)) {
       const slash = !net.busSlashHidden;
       appendContextItem(group, 'Show bus slash', () => {
@@ -77891,6 +77952,7 @@ function appendFigureUpdateItem(group, member) {
   if (update) appendContextItem(group, update.text, () => setTimeout(update.run, 0));
 }
 
+__exports.afterMenu = afterMenu;
 };
 
 __modules["src/web/copy-paste.js"] = function (__require, __exports) {
@@ -86351,6 +86413,7 @@ const GUIDES = Object.freeze([
       'To take back a change, tap **Undo** in the toolbar. To see all of the drawing, tap **Fit** in the touch bar.',
       'To make a subscript or a superscript, tap **x₂** or **x²** next to the text field and type. Tap it again to go back to normal text. If you select text first, the button changes that text.',
       'To use a different wire shape or annotation, tap the tool and then tap it again. You can also hold the tool. Tap a different place to close the list.',
+      'In the Atlas, double-tap a design to open it. Hold a design to open its menu.',
       'To see the name of a button, hold it.',
       'In a plot or a reference window, two fingers also move the view and zoom. Double-tap to see it all. Tap a plot to read its values.',
     ],
@@ -89192,6 +89255,7 @@ let ICON_PATHS; __bind(() => { ({ ICON_PATHS } = __require("src/web/icons.js"));
 let hintLine, logLine; __bind(() => { ({ hintLine, logLine } = __require("src/web/status-bar-ui.js")); });
 let worldToClient; __bind(() => { ({ worldToClient } = __require("src/web/canvas-view.js")); });
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
+let onVisibleSpan, visibleSpan; __bind(() => { ({ onVisibleSpan, visibleSpan } = __require("src/web/screen-keyboard.js")); });
 let placeNetLabelAt; __bind(() => { ({ placeNetLabelAt } = __require("src/web/annotation-tools.js")); });
 let activatePlace, applyJson, clearSymmetry, commit, setSelection, commitWireAtCursor, connectWireToTerminal, draftRoutePath, endGestureWire, markModelChanged, moveCursor, placePending, recordHistoryEntry, render, setSymmetry, snapshot, transformPendingComponent, redo, undo; __bind(() => { ({ activatePlace, applyJson, clearSymmetry, commit, setSelection, commitWireAtCursor, connectWireToTerminal, draftRoutePath, endGestureWire, markModelChanged, moveCursor, placePending, recordHistoryEntry, render, setSymmetry, snapshot, transformPendingComponent, redo, undo } = __require("src/web/main.js")); });
 let cyclePortKind, endPortSequence; __bind(() => { ({ cyclePortKind, endPortSequence } = __require("src/web/port-tool.js")); });
@@ -89201,6 +89265,7 @@ let usingTouch; __bind(() => { ({ usingTouch } = __require("src/web/touch-bar.js
  * categories, and recent placements, and the quick-add menu a pin drag or a
  * double-click opens in empty space.
  */
+
 
 
 
@@ -89574,14 +89639,7 @@ function buildInsertMenu(groups, entries, highlight, key) {
   items[highlight]?.scrollIntoView({ block: 'nearest' });
 }
 
-/** The part of the window that a tablet's keyboard leaves in view. */
-function visibleSpan() {
-  const shown = window.visualViewport;
-  if (!shown || shown.scale > 1.01) return { top: 0, height: window.innerHeight };
-  return { top: shown.offsetTop, height: shown.height };
-}
-
-window.visualViewport?.addEventListener('resize', () => {
+onVisibleSpan(() => {
   if (!insertMenu) return;
   insertMenuTall = 0;
   placeInsertMenu();
@@ -90218,11 +90276,13 @@ let commit, cycleLabelSelection, markModelChanged, recordHistoryEntry, render, s
 let noteTip; __bind(() => { ({ noteTip } = __require("src/web/onboarding.js")); });
 let drawnTableOffset, keepTableCorner, openTableMenu, tableKeyDown, tablePaste; __bind(() => { ({ drawnTableOffset, keepTableCorner, openTableMenu, tableKeyDown, tablePaste } = __require("src/web/table-editing.js")); });
 let componentContextMenuEl; __bind(() => { ({ componentContextMenuEl } = __require("src/web/elements.js")); });
+let onVisibleSpan, visibleSpan; __bind(() => { ({ onVisibleSpan, visibleSpan } = __require("src/web/screen-keyboard.js")); });
 /**
  * The inline editors that open over the canvas: label and annotation text,
  * a part's name and child labels, a supply bar's rail name, a reference
  * marker's value, and a schematic block's caption.
  */
+
 
 
 
@@ -90464,6 +90524,9 @@ function openReferenceMarkerEditor(component) {
   inlineEditLabel(label, { markerDraft: true, initialSnapshot: before, removeOnEmpty: true });
 }
 
+// The field of a label follows the part of the page that the keyboard leaves.
+onVisibleSpan(() => editor.inlineInput?.relayout?.());
+
 function inlineEditLabel(label, options = {}) {
   if (!label || label.role === 'signal-input-sign' || editor.inlineInput) return;
   const provisional = !!options.provisional;
@@ -90560,6 +90623,10 @@ function inlineEditLabel(label, options = {}) {
     // Long text wraps inside the visible canvas instead of running off it,
     // and scrolls within the editor after even that is taller than the pane.
     const margin = 8;
+    // Above the keyboard on the screen, too.
+    const shown = visibleSpan();
+    const paneTop = Math.max(r.top, shown.top);
+    const paneBottom = Math.min(r.bottom, shown.top + shown.height);
     const width = Math.min(r.width - 2 * margin, Math.max(2 * fontPx, measure.getBoundingClientRect().width + 4));
     const wanted = align === 'left' ? alignedEdge : align === 'right' ? alignedEdge - width : alignedEdge - width / 2;
     const left = Math.min(Math.max(wanted, r.left + margin), r.right - margin - width);
@@ -90567,18 +90634,18 @@ function inlineEditLabel(label, options = {}) {
     input.style.left = `${left}px`;
     input.style.height = '0px';
     const lines = input.value.split('\n').length * fontPx * 1.2 + 4;
-    const height = Math.min(r.height - 2 * margin, Math.max(lines, input.scrollHeight + 2));
+    const height = Math.min(paneBottom - paneTop - 2 * margin, Math.max(lines, input.scrollHeight + 2));
     input.style.height = `${height}px`;
     input.style.overflowY = input.scrollHeight > height + 1 ? 'auto' : 'hidden';
     const center = r.top + (b.y + b.h / 2 - editor.view.y) * scale;
-    const top = Math.min(Math.max(center - height / 2, r.top + margin), r.bottom - margin - height);
+    const top = Math.min(Math.max(center - height / 2, paneTop + margin), paneBottom - margin - height);
     input.style.top = `${top}px`;
     if (tableBar) {
       // Below the source, or above it where the canvas ends.
       const bar = tableBar.getBoundingClientRect();
       const below = top + height + 4;
       tableBar.style.left = `${Math.max(r.left + margin, Math.min(left, r.right - margin - bar.width))}px`;
-      tableBar.style.top = `${below + bar.height <= r.bottom ? below : Math.max(r.top, top - bar.height - 4)}px`;
+      tableBar.style.top = `${below + bar.height <= paneBottom ? below : Math.max(paneTop, top - bar.height - 4)}px`;
     }
   };
   input.relayout = resize;
@@ -92149,7 +92216,7 @@ let StrokeWiring, applyStrokePlan; __bind(() => { ({ StrokeWiring, applyStrokePl
 let selectedSetMoveSource, selectedCompleteNetIds, chooseWireHitCandidate, labelTextHolds, labelsUnderPoint, nextStackedSelection, componentPressSelection; __bind(() => { ({ selectedSetMoveSource, completeSelectedNetIds: selectedCompleteNetIds, chooseWireHitCandidate, labelTextHolds, labelsUnderPoint, nextStackedSelection, componentPressSelection } = __require("src/web/selection.js")); });
 let buildWireHitIndex, queryWireHitIndex; __bind(() => { ({ buildWireHitIndex, queryWireHitIndex } = __require("src/web/wire-index.js")); });
 let EDITOR_KEYS, layerActionForKey, layoutAlignKey, naturalCompare; __bind(() => { ({ EDITOR_KEYS, layerActionForKey, layoutAlignKey, naturalCompare } = __require("src/web/toolbar.js")); });
-let alignedAnchorShift, attachedEdgeShift, compatibilityMoveFilter, constrainAxis, isKeyboardSurfaceTarget, isPrimaryPointerEvent, isSelectionModifier, moveAnnotationEndpoint, nearestPoint, resizeRect, shouldForwardCanvasMove, symmetryOperation, worldAndCursorFromClient; __bind(() => { ({ alignedAnchorShift, attachedEdgeShift, compatibilityMoveFilter, constrainAxis, isKeyboardSurfaceTarget, isPrimaryPointerEvent, isSelectionModifier, moveAnnotationEndpoint, nearestPoint, resizeRect, shouldForwardCanvasMove, symmetryOperation, worldAndCursorFromClient } = __require("src/web/interaction.js")); });
+let alignedAnchorShift, attachedEdgeShift, compatibilityMoveFilter, constrainAxis, isKeyboardSurfaceTarget, isSelectionModifier, moveAnnotationEndpoint, nearestPoint, resizeRect, shouldForwardCanvasMove, symmetryOperation, worldAndCursorFromClient; __bind(() => { ({ alignedAnchorShift, attachedEdgeShift, compatibilityMoveFilter, constrainAxis, isKeyboardSurfaceTarget, isSelectionModifier, moveAnnotationEndpoint, nearestPoint, resizeRect, shouldForwardCanvasMove, symmetryOperation, worldAndCursorFromClient } = __require("src/web/interaction.js")); });
 let isPinDragCandidate, pinchOf, pinchedView, signalSpliceRotation, spliceCandidate, upstreamEnd, wheelIntent; __bind(() => { ({ isPinDragCandidate, pinchOf, pinchedView, signalSpliceRotation, spliceCandidate, upstreamEnd, wheelIntent } = __require("src/web/gestures.js")); });
 let LOG_DRAWER_CLOSED, netSummary; __bind(() => { ({ LOG_DRAWER_CLOSED, netSummary } = __require("src/web/status-bar.js")); });
 let installKeyText; __bind(() => { ({ installKeyText } = __require("src/web/key-text.js")); });
@@ -92169,10 +92236,11 @@ let adoptDrawing, patchChildren, patchDrawing; __bind(() => { ({ adoptDrawing, p
 let syncAnalysisDock, setAnalysisPick, completeAnalysisPick, installAnalysisUi, toggleAnalysisDock; __bind(() => { ({ syncAnalysisDock, setAnalysisPick, completeAnalysisPick, installAnalysisUi, toggleAnalysisDock } = __require("src/web/analysis-ui.js")); });
 let closeComponentContextMenu, openContextMenuAt, installContextMenu; __bind(() => { ({ closeComponentContextMenu, openContextMenuAt, installContextMenu } = __require("src/web/context-menu.js")); });
 let installRightPress, noteRightPress; __bind(() => { ({ installRightPress, noteRightPress } = __require("src/web/right-press.js")); });
-let createTouchInput; __bind(() => { ({ createTouchInput } = __require("src/web/touch-input.js")); });
+let installDoubleTaps, touchSurface; __bind(() => { ({ installDoubleTaps, touchSurface } = __require("src/web/touch-surface.js")); });
 let installTouchBar, selectingMore, syncTouchBar; __bind(() => { ({ installTouchBar, selectingMore, syncTouchBar } = __require("src/web/touch-bar.js")); });
 let installTouchTips; __bind(() => { ({ installTouchTips } = __require("src/web/touch-tips.js")); });
 let installMarkupBar; __bind(() => { ({ installMarkupBar } = __require("src/web/markup-bar.js")); });
+let installScreenKeyboard; __bind(() => { ({ installScreenKeyboard } = __require("src/web/screen-keyboard.js")); });
 let installWebApp; __bind(() => { ({ installWebApp } = __require("src/web/web-app.js")); });
 let boxState, restoreBoxState, openComponentChildLabelEditor, inlineEditLabel; __bind(() => { ({ boxState, restoreBoxState, openComponentChildLabelEditor, inlineEditLabel } = __require("src/web/label-editor.js")); });
 let canUndoSketch, sketchCancel, installSketchUi, runSketchLine, setSketchVisible, sketchDown, sketchMove, sketchRevision, sketchShown, sketchUp, undoSketch; __bind(() => { ({ canUndoSketch, sketchCancel, installSketchUi, runSketchLine, setSketchVisible, sketchDown, sketchMove, sketchRevision, sketchShown, sketchUp, undoSketch } = __require("src/web/sketch-ui.js")); });
@@ -92234,6 +92302,7 @@ let setHidden; __bind(() => { ({ setHidden } = __require("src/web/dom.js")); });
  *   VISUAL   arrows grow a selection box, Enter commits it (like a marquee).
  *   WIRE     terminal letters pick/complete connections.
  */
+
 
 
 
@@ -98933,10 +99002,8 @@ function finishCanvasMouseUp(ev) {
 canvasEl.addEventListener('mousedown', canvasMouseDown);
 const isCompatibilityMove = compatibilityMoveFilter();
 function canvasPointerMove(ev) {
-  if (touchInput.owns(ev)) {
-    touchInput.move(ev);
-    return;
-  }
+  // A press of a finger or a pen goes to touch-input.js (touch-surface.js).
+  if (touchInput.owns(ev)) return;
   // A finger has no hover, and a palm beside the pen is not a pointer.
   if (ev.pointerType === 'touch') return;
   cursorPlaced = true;
@@ -99048,7 +99115,12 @@ function forgetClicks() {
 
 let pinch = null; // the start of the pinch in progress (gestures.js pinchOf)
 
-const touchInput = createTouchInput({
+canvasEl.addEventListener('pointerdown', () => {
+  // A press acts on the view it lands on, never on one still moving.
+  finishViewAnimation();
+  beatStripActive = false;
+});
+const touchInput = touchSurface(canvasEl, {
   idle: editorIdle,
   /** True when the press only closes what is open: a text field, a tool strip. */
   down() {
@@ -99132,7 +99204,7 @@ const touchInput = createTouchInput({
   },
   panStart(ev) {
     const startClient = { x: ev.clientX, y: ev.clientY };
-    drag = { mode: 'pan', pointerId: ev.pointerId, startClient, startWorld: clientToWorld(ev.clientX, ev.clientY), startView: { ...view }, rubber: null, resume: drag };
+    drag = { mode: 'pan', pointerId: ev.pointerId, startClient, startWorld: clientToWorld(ev.clientX, ev.clientY), startView: { ...view }, rubber: null, resume: drag?.mode === 'pan' ? drag.resume : drag };
     beginPaintedPan();
   },
   pan(ev) {
@@ -99158,25 +99230,9 @@ const touchInput = createTouchInput({
   },
 });
 
-const isTouch = (ev) => ev.pointerType === 'touch' || ev.pointerType === 'pen';
-const ownControl = (target) => !!target?.closest?.('button, input, select, textarea, a');
-
-canvasEl.addEventListener('pointerdown', (ev) => {
-  // A press acts on the view it lands on, never on one still moving.
-  finishViewAnimation();
-  beatStripActive = false;
-  if (ev.pointerType === 'mouse' || !isPrimaryPointerEvent(ev) || ownControl(ev.target)) return;
-  // A repaint replaces the element under the finger: the canvas keeps the pointer.
-  try { canvasEl.setPointerCapture?.(ev.pointerId); } catch { /* the pointer is gone */ }
-  touchInput.down(ev);
-});
-window.addEventListener('pointerup', (ev) => touchInput.up(ev));
-window.addEventListener('pointercancel', (ev) => touchInput.cancel(ev));
-// No mouse events, page zoom, text selection, or callout from a press on the drawing.
-canvasEl.addEventListener('touchstart', (ev) => {
-  if (!ownControl(ev.target) && ev.cancelable) ev.preventDefault();
-}, { passive: false });
 installTouchTips();
+installDoubleTaps();
+installScreenKeyboard();
 installTouchBar({ remove: () => { if (copySelectionExists()) deleteSelection(); }, fit: () => fitView({ animate: true }), render });
 afterRender(() => {
   const ghost = turnableGhost() || !!drag?.modal;
@@ -100907,6 +100963,7 @@ __modules["src/web/markup-bar.js"] = function (__require, __exports) {
 __exports.installMarkupBar = installMarkupBar;
 let el; __bind(() => { ({ element: el } = __require("src/web/dom.js")); });
 let afterRender; __bind(() => { ({ afterRender } = __require("src/web/main.js")); });
+let onVisibleSpan, visibleSpan; __bind(() => { ({ onVisibleSpan, visibleSpan } = __require("src/web/screen-keyboard.js")); });
 let usingTouch; __bind(() => { ({ usingTouch } = __require("src/web/touch-bar.js")); });
 /**
  * x₂ and x² for a finger: two buttons beside the text field, in place of
@@ -100915,6 +100972,7 @@ let usingTouch; __bind(() => { ({ usingTouch } = __require("src/web/touch-bar.js
  * does what they do: it changes the selected text, or it starts a subscript
  * or a superscript at the text cursor, and a second tap ends it.
  */
+
 
 
 
@@ -100948,10 +101006,8 @@ function place() {
   }
   const at = field.getBoundingClientRect();
   const { width, height } = barEl.getBoundingClientRect();
-  // The part of the page above the keyboard on the screen.
-  const page = window.visualViewport;
-  const top = page?.offsetTop || 0;
-  const bottom = top + (page?.height || window.innerHeight);
+  const { top, height: shown } = visibleSpan();
+  const bottom = top + shown;
   const above = at.top - height - GAP_PX;
   const below = at.bottom + GAP_PX;
   // The buttons of a table are above its text.
@@ -101004,7 +101060,7 @@ function installMarkupBar() {
   document.addEventListener('selectionchange', place);
   document.addEventListener('input', place);
   window.addEventListener('resize', place);
-  for (const type of ['resize', 'scroll']) window.visualViewport?.addEventListener(type, place);
+  onVisibleSpan(place);
   afterRender(place);
 }
 
@@ -108423,6 +108479,41 @@ function installRightPress() {
   window.addEventListener('keydown', () => {
     pressEvent = false;
   }, true);
+}
+
+};
+
+__modules["src/web/screen-keyboard.js"] = function (__require, __exports) {
+__exports.visibleSpan = visibleSpan;
+__exports.onVisibleSpan = onVisibleSpan;
+__exports.installScreenKeyboard = installScreenKeyboard;
+/**
+ * The keyboard on the screen of a tablet. A docked one covers the lower part
+ * of the page, and the browser tells the part that shows; a floating one
+ * covers no fixed part. A field that the editor places itself stays in the
+ * part that shows.
+ */
+
+/** The part of the window that shows: { top, height }. */
+function visibleSpan() {
+  const shown = window.visualViewport;
+  if (!shown || shown.scale > 1.01) return { top: 0, height: window.innerHeight };
+  return { top: shown.offsetTop, height: shown.height };
+}
+
+/** Call `run` when the visible part changes. Returns the function that stops it. */
+function onVisibleSpan(run) {
+  const types = ['resize', 'scroll'];
+  for (const type of types) window.visualViewport?.addEventListener(type, run);
+  return () => { for (const type of types) window.visualViewport?.removeEventListener(type, run); };
+}
+
+/** Safari moves the page up for the keyboard, and can leave it there. */
+function installScreenKeyboard() {
+  onVisibleSpan(() => {
+    const { height } = visibleSpan();
+    if ((window.scrollX || window.scrollY) && height >= window.innerHeight - 1) window.scrollTo(0, 0);
+  });
 }
 
 };
@@ -117384,7 +117475,7 @@ function installToolbarUi() {
   // keys; keyboard activation keeps focus on the rail for further tabbing.)
   for (const rail of document.querySelectorAll('.mode-toolbar, .rail-flyout')) {
     rail.addEventListener('click', (ev) => {
-      if (ev.detail > 0 && ev.target.closest('button')) canvasEl.focus({ preventScroll: true });
+      if (ev.detail > 0 && ev.target.closest('button') && !document.activeElement?.closest('.label-prompt')) canvasEl.focus({ preventScroll: true });
     });
   }
 
@@ -118130,8 +118221,9 @@ __exports.createTouchInput = createTouchInput;
  *
  * The editor hears of a press only when it is known, so a second finger has
  * no edit to take back. If a different drag is already an edit, the second
- * finger cancels it. This module knows no page and no drawing: `host` (main.js)
- * does the work, and the tests give a host of their own.
+ * finger cancels it. This module knows no page and no drawing: `host` (main.js,
+ * atlas.js) does the work, and the tests give a host of their own.
+ * touch-surface.js gives it the events of an element.
  */
 
 /** How far a press can move and still be a tap, in px. */
@@ -118268,9 +118360,39 @@ function createTouchInput(host) {
     host.tap(ev);
   }
 
+  /** Let go of each finger: nothing that is in progress stays. */
+  function reset() {
+    if (pinching) host.pinchEnd();
+    pinching = false;
+    abandon();
+    pointers.clear();
+    lastTap = null;
+  }
+
   return {
     /** Whether this pointer's press is one of ours. */
     owns: (ev) => pointers.has(ev.pointerId),
+    /** How many fingers are down. */
+    count: () => pointers.size,
+    reset,
+
+    /** Only the finger of the press `ev` is down: the others are gone. */
+    restart(ev) {
+      reset();
+      this.down(ev);
+    },
+
+    /** No finger is down. One that is left here goes up at `at` ({ clientX,
+     *  clientY }); without a place, or with more of them, all are let go. */
+    allUp(at) {
+      if (!pointers.size) return;
+      if (pointers.size > 1 || !at || !press) {
+        reset();
+        return;
+      }
+      const { pointerId, pointerType, target } = press.start;
+      this.up({ pointerId, pointerType, target, clientX: at.clientX, clientY: at.clientY });
+    },
 
     down(ev) {
       const pen = ev.pointerType === 'pen';
@@ -118372,6 +118494,100 @@ __exports.HOLD_MS = HOLD_MS;
 __exports.DOUBLE_TAP_MS = DOUBLE_TAP_MS;
 __exports.DOUBLE_TAP_REACH = DOUBLE_TAP_REACH;
 __exports.GRIP_SLOP = GRIP_SLOP;
+};
+
+__modules["src/web/touch-surface.js"] = function (__require, __exports) {
+__exports.touchSurface = touchSurface;
+__exports.installDoubleTaps = installDoubleTaps;
+let isPrimaryPointerEvent; __bind(() => { ({ isPrimaryPointerEvent } = __require("src/web/interaction.js")); });
+let usingTouch; __bind(() => { ({ usingTouch } = __require("src/web/touch-bar.js")); });
+let DOUBLE_TAP_MS, DOUBLE_TAP_REACH, createTouchInput; __bind(() => { ({ DOUBLE_TAP_MS, DOUBLE_TAP_REACH, createTouchInput } = __require("src/web/touch-input.js")); });
+/**
+ * Fingers and pens on an element of the page (the drawing, the desk of the
+ * Atlas): its pointer events go to a recognizer (touch-input.js).
+ *
+ * A tablet can lose the `pointerup` of a finger: the system takes the touch,
+ * or a repaint removes the element under it. The recognizer then counts a
+ * finger that is not there, and each later touch is a pinch. The touch events
+ * tell how many fingers are on the glass, so the recognizer lets go of a
+ * finger that they do not have.
+ */
+
+
+
+
+
+const CONTROLS = 'button, input, select, textarea, a';
+
+/** Give the touches on `el` to `host` (touch-input.js). Controls in it, and
+ *  what `skip(target)` tells, keep their own. Returns the recognizer. */
+function touchSurface(el, host, { skip = () => false } = {}) {
+  const input = createTouchInput(host);
+  const own = (target) => !target?.closest?.(CONTROLS) && !skip(target);
+  let lastDown = null;
+  let downs = 0;
+
+  el.addEventListener('pointerdown', (ev) => {
+    if (ev.pointerType === 'mouse' || !isPrimaryPointerEvent(ev) || !own(ev.target)) return;
+    // A repaint replaces the element under the finger: `el` keeps the pointer.
+    try { el.setPointerCapture?.(ev.pointerId); } catch { /* the pointer is gone */ }
+    lastDown = ev;
+    downs += 1;
+    input.down(ev);
+  });
+  window.addEventListener('pointermove', (ev) => input.move(ev));
+  window.addEventListener('pointerup', (ev) => input.up(ev));
+  window.addEventListener('pointercancel', (ev) => input.cancel(ev));
+
+  /** The last finger left the glass: one that the recognizer still has lost
+   *  its `pointerup`. */
+  const left = (ev) => {
+    if (ev.touches.length) return;
+    for (const type of ['touchend', 'touchcancel']) ev.currentTarget.removeEventListener(type, left);
+    const at = ev.type === 'touchend' ? ev.changedTouches[0] : null;
+    const then = downs;
+    setTimeout(() => { if (downs === then) input.allUp(at); }, 0);
+  };
+  el.addEventListener('touchstart', (ev) => {
+    if (!own(ev.target)) return;
+    // No mouse events, page zoom, text selection, or callout from this press.
+    if (ev.cancelable) ev.preventDefault();
+    // On the target: a removed element gets its touch events, but the page
+    // does not hear them.
+    for (const type of ['touchend', 'touchcancel']) ev.target.addEventListener(type, left);
+    const onGlass = ev.touches.length;
+    const then = downs;
+    if (input.count() > onGlass) input.restart(lastDown);
+    else setTimeout(() => { if (downs === then + 1 && input.count() > onGlass) input.restart(lastDown); }, 0);
+  }, { passive: false });
+  // An app that goes to the background keeps no finger.
+  document.addEventListener('visibilitychange', () => { if (document.hidden) input.reset(); });
+  return input;
+}
+
+/**
+ * A double tap as a `dblclick` for the lists and the windows: Safari does not
+ * always send one. The event goes out in the second tap itself, so a text
+ * field that it opens gets the keyboard. The browser's own `dblclick` after
+ * it is stopped.
+ */
+function installDoubleTaps() {
+  let last = null; // { x, y, at }
+  let sentAt = -Infinity;
+  window.addEventListener('click', (ev) => {
+    if (!usingTouch() || !ev.isTrusted) return;
+    const now = Date.now();
+    const again = last && now - last.at < DOUBLE_TAP_MS && Math.hypot(ev.clientX - last.x, ev.clientY - last.y) < DOUBLE_TAP_REACH;
+    last = again ? null : { x: ev.clientX, y: ev.clientY, at: now };
+    if (!again || ev.target.closest?.('input, select, textarea')) return;
+    sentAt = now;
+    ev.target.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true, clientX: ev.clientX, clientY: ev.clientY, detail: 2, view: window }));
+  });
+  window.addEventListener('dblclick', (ev) => {
+    if (ev.isTrusted && Date.now() - sentAt < DOUBLE_TAP_MS) ev.stopImmediatePropagation();
+  }, true);
+}
+
 };
 
 __modules["src/web/touch-text.js"] = function (__require, __exports) {

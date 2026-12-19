@@ -36,6 +36,8 @@
 
 :root {
   --swatch-size: 18px;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
   --bg: #f5f5f7;
   --bg-panel: #ffffff;
   --bg-elevated: #f2f2f4;
@@ -216,7 +218,7 @@ body {
 }
 
 body {
-  background: var(--bg);
+  background: var(--bg-panel);
   color: var(--text);
   font-family: var(--font-ui);
   font-size: var(--text-md);
@@ -226,13 +228,33 @@ body {
   height: 100vh;
   /* A tablet's browser bars come and go: the part that shows. */
   height: 100dvh;
-  /* An app of the Home Screen has the screen to its rounded edges. */
+  /* An app of the Home Screen has the screen to its edges. The toolbar and the
+     status bar go to the top and the bottom edge, under the system's marks. */
   box-sizing: border-box;
-  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left);
   /* A double tap acts in the editor; it does not zoom the page. */
   touch-action: manipulation;
   -webkit-touch-callout: none;
   overflow: hidden;
+}
+
+/* iPadOS blurs the top of an app of the Home Screen, unless a fixed element
+   with one solid color is there. This one draws nothing: its color shows only
+   in its text, and it has none. */
+.screen-top-band {
+  display: none;
+  position: fixed;
+  z-index: 2147483647;
+  inset: 0 0 auto;
+  height: 12px;
+  background: var(--bg-panel);
+  -webkit-background-clip: text;
+  background-clip: text;
+  pointer-events: none;
+}
+
+@media (display-mode: standalone) {
+  .screen-top-band { display: block; }
 }
 
 .startup-cover {
@@ -392,7 +414,7 @@ button:focus-visible {
   align-items: center;
   flex-wrap: wrap;
   gap: var(--space-3) var(--space-8);
-  padding: var(--space-3) var(--space-5);
+  padding: calc(var(--space-3) + var(--safe-top)) var(--space-5) var(--space-3);
   background: var(--bg-panel);
   border-bottom: 1px solid var(--border);
 }
@@ -4243,8 +4265,9 @@ button.app-mark-button:active {
   display: flex;
   align-items: center;
   gap: var(--space-5);
-  height: 26px;
-  padding: 0 var(--space-3) 0 var(--space-4);
+  box-sizing: border-box;
+  height: calc(26px + var(--safe-bottom));
+  padding: 0 var(--space-3) var(--safe-bottom) var(--space-4);
   /* Clear: the drawing's sheet draws the line (.canvas). */
   border-top: 1px solid transparent;
   background: var(--bg-panel);
@@ -6975,7 +6998,7 @@ body.atlas-mode .toolbar::after {
 
 .atlas-hint {
   position: absolute;
-  bottom: 12px;
+  bottom: calc(12px + var(--safe-bottom));
   left: 50%;
   transform: translateX(-50%);
   margin: 0;
@@ -10494,7 +10517,7 @@ html.dark[data-accent] {
 }
 
 :root[data-touch] .toolbar {
-  padding-block: var(--space-2);
+  padding-block: calc(var(--space-2) + var(--safe-top)) var(--space-2);
   column-gap: var(--space-4);
 }
 
@@ -10647,7 +10670,7 @@ html.dark[data-accent] {
 }
 
 :root[data-touch] .statusbar {
-  height: var(--touch-h-sm);
+  height: calc(var(--touch-h-sm) + var(--safe-bottom));
 }
 
 :root[data-touch] .status-chip {

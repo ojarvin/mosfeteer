@@ -22,7 +22,8 @@ import { inlineEditLabel } from './label-editor.js';
 import { confirmNamedConnection, namedConnectionConflicts, shortedPartsWarning } from './net-names.js';
 import { activeBeatIndex } from './beats-ui.js';
 import { inMarkupBar } from './markup-bar.js';
-import { inputHint } from './touch-bar.js';
+import { onVisibleSpan, visibleSpan } from './screen-keyboard.js';
+import { inputHint, usingTouch } from './touch-bar.js';
 import { editor } from './editor-state.js';
 import { enterNetLabelMode, activateSelect, commit, markModelChanged, nearestTerminal, pickAt, pickLabel, pickWire, render, selectedLabels, setLabelSelection, setSelection, snappedWorld, snapshot } from './main.js';
 
@@ -125,14 +126,23 @@ export function promptText({ title, placeholder = '', value = '' }) {
   box.append(heading, input);
   const at = worldToClient(editor.cursor.x, editor.cursor.y);
   box.style.left = `${Math.max(8, Math.min(window.innerWidth - 300, at.x + 12))}px`;
-  box.style.top = `${Math.max(8, Math.min(window.innerHeight - 90, at.y + 12))}px`;
+  const place = () => {
+    const { top, height } = visibleSpan();
+    box.style.top = `${Math.max(top + 8, Math.min(top + height - 90, at.y + 12))}px`;
+  };
+  place();
+  const stopPlacing = onVisibleSpan(place);
   document.body.append(box);
   // Focus after the key that opened it is done: the editor puts focus back on
   // the canvas as it handles that key.
-  setTimeout(() => { input.focus(); input.select(); }, 0);
+  const focus = () => { input.focus(); input.select(); };
+  // A tablet shows its keyboard only for a field focused inside the tap.
+  if (usingTouch()) focus();
+  else setTimeout(focus, 0);
   return new Promise((resolve) => {
     const finish = (value) => {
       if (!box.isConnected) return;
+      stopPlacing();
       box.remove();
       window.removeEventListener('pointerdown', outside, true);
       resolve(value);

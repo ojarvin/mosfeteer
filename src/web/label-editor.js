@@ -24,6 +24,7 @@ import { commit, cycleLabelSelection, markModelChanged, recordHistoryEntry, rend
 import { noteTip } from './onboarding.js';
 import { drawnTableOffset, keepTableCorner, openTableMenu, tableKeyDown, tablePaste } from './table-editing.js';
 import { componentContextMenuEl } from './elements.js';
+import { onVisibleSpan, visibleSpan } from './screen-keyboard.js';
 
 /** Standard inline-editor keys: Enter or blur commits, Escape cancels, and
  *  Shift+Enter inserts a line break where the field accepts one. Extra keys
@@ -244,6 +245,9 @@ export function openReferenceMarkerEditor(component) {
   inlineEditLabel(label, { markerDraft: true, initialSnapshot: before, removeOnEmpty: true });
 }
 
+// The field of a label follows the part of the page that the keyboard leaves.
+onVisibleSpan(() => editor.inlineInput?.relayout?.());
+
 export function inlineEditLabel(label, options = {}) {
   if (!label || label.role === 'signal-input-sign' || editor.inlineInput) return;
   const provisional = !!options.provisional;
@@ -340,6 +344,10 @@ export function inlineEditLabel(label, options = {}) {
     // Long text wraps inside the visible canvas instead of running off it,
     // and scrolls within the editor after even that is taller than the pane.
     const margin = 8;
+    // Above the keyboard on the screen, too.
+    const shown = visibleSpan();
+    const paneTop = Math.max(r.top, shown.top);
+    const paneBottom = Math.min(r.bottom, shown.top + shown.height);
     const width = Math.min(r.width - 2 * margin, Math.max(2 * fontPx, measure.getBoundingClientRect().width + 4));
     const wanted = align === 'left' ? alignedEdge : align === 'right' ? alignedEdge - width : alignedEdge - width / 2;
     const left = Math.min(Math.max(wanted, r.left + margin), r.right - margin - width);
@@ -347,18 +355,18 @@ export function inlineEditLabel(label, options = {}) {
     input.style.left = `${left}px`;
     input.style.height = '0px';
     const lines = input.value.split('\n').length * fontPx * 1.2 + 4;
-    const height = Math.min(r.height - 2 * margin, Math.max(lines, input.scrollHeight + 2));
+    const height = Math.min(paneBottom - paneTop - 2 * margin, Math.max(lines, input.scrollHeight + 2));
     input.style.height = `${height}px`;
     input.style.overflowY = input.scrollHeight > height + 1 ? 'auto' : 'hidden';
     const center = r.top + (b.y + b.h / 2 - editor.view.y) * scale;
-    const top = Math.min(Math.max(center - height / 2, r.top + margin), r.bottom - margin - height);
+    const top = Math.min(Math.max(center - height / 2, paneTop + margin), paneBottom - margin - height);
     input.style.top = `${top}px`;
     if (tableBar) {
       // Below the source, or above it where the canvas ends.
       const bar = tableBar.getBoundingClientRect();
       const below = top + height + 4;
       tableBar.style.left = `${Math.max(r.left + margin, Math.min(left, r.right - margin - bar.width))}px`;
-      tableBar.style.top = `${below + bar.height <= r.bottom ? below : Math.max(r.top, top - bar.height - 4)}px`;
+      tableBar.style.top = `${below + bar.height <= paneBottom ? below : Math.max(paneTop, top - bar.height - 4)}px`;
     }
   };
   input.relayout = resize;

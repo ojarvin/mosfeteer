@@ -8,6 +8,7 @@
 
 import { element as el } from './dom.js';
 import { afterRender } from './main.js';
+import { onVisibleSpan, visibleSpan } from './screen-keyboard.js';
 import { usingTouch } from './touch-bar.js';
 
 /** The fields whose text is drawn with subscripts and superscripts. */
@@ -38,10 +39,8 @@ function place() {
   }
   const at = field.getBoundingClientRect();
   const { width, height } = barEl.getBoundingClientRect();
-  // The part of the page above the keyboard on the screen.
-  const page = window.visualViewport;
-  const top = page?.offsetTop || 0;
-  const bottom = top + (page?.height || window.innerHeight);
+  const { top, height: shown } = visibleSpan();
+  const bottom = top + shown;
   const above = at.top - height - GAP_PX;
   const below = at.bottom + GAP_PX;
   // The buttons of a table are above its text.
@@ -94,6 +93,6 @@ export function installMarkupBar() {
   document.addEventListener('selectionchange', place);
   document.addEventListener('input', place);
   window.addEventListener('resize', place);
-  for (const type of ['resize', 'scroll']) window.visualViewport?.addEventListener(type, place);
+  onVisibleSpan(place);
   afterRender(place);
 }

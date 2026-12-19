@@ -36,6 +36,20 @@ save picker asks instead (suggesting `untitled.json`). Browser-only, the
 first save to a file of its own (not into a folder) adds a one-time tip to
 open a folder for the designs.
 
+Touch on an element goes through `touchSurface` (`src/web/touch-surface.js`):
+the drawing and the Atlas's desk each give it a host. A tablet can lose the
+`pointerup` of a finger; the surface compares the recognizer's fingers with
+the touch events' own count and lets go of one that is gone, else each later
+touch is a pinch. Safari does not always send `dblclick`, so
+`installDoubleTaps` sends it for the lists and the windows; never rely on the
+browser's after touch. A tablet shows its keyboard only for a field that gets
+the focus inside the tap: no `setTimeout`, frame, or await between the tap and
+`focus()` (a menu item that opens a field returns `afterMenu(...)`). A field
+that the editor places stays in `visibleSpan()` (`src/web/screen-keyboard.js`).
+As an app, the toolbar and the status bar hold the screen's safe areas
+(`--safe-top`, `--safe-bottom`), and `.screen-top-band` keeps iPadOS from a
+blur over the toolbar.
+
 A browser with no folder picker (Safari on an iPad, Firefox) gets a folder
 that the browser keeps for the site: `src/web/app-folder.js`, a directory
 handle over IndexedDB, so the workspace, Save, rename, delete, and the Atlas
@@ -178,7 +192,7 @@ Fingers and pens go through one recognizer (`src/web/touch-input.js`, with
 no page of its own; its host is in main.js): a press waits until it is a
 tap, a double tap (within 350 ms), a hold (450 ms), a drag, or two fingers,
 and only then reaches `canvasMouseDown`, so a pinch never leaves an edit
-behind. Two fingers move and zoom the view (`pinchedView`, the Atlas's too)
+behind. Two fingers move and zoom the view (`pinchedView`)
 and cancel a drag in progress, except beside a ghost that one finger holds
 (insert, copy, move, or a part's own drag: `turnableGhost`). There the ghost
 stays under the first finger, and the second one, by what it does first,

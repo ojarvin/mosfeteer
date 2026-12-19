@@ -50,7 +50,7 @@ import { slideChrome } from './chrome-slide.js';
 import { formatModifiedTime, revisionTime } from './modified-time.js';
 import { reducedMotion } from './motion.js';
 import { showHelp } from './help.js';
-import { appendContextItem, openMenuAt } from './context-menu.js';
+import { afterMenu, appendContextItem, openMenuAt } from './context-menu.js';
 import { onAccentChange } from './accent.js';
 import { cssColor, gpuContext, onAccelerationChange } from './gpu.js';
 import { createGpuDesk } from './atlas-paint-gpu.js';
@@ -60,6 +60,7 @@ import { glyphAtlas } from './atlas-glyphs.js';
 import { createCanvasDesk } from './atlas-paint-2d.js';
 import { GRID_INK, MATH_FONT_NAME } from '../core/style.js';
 import { inputHint, usingTouch } from './touch-bar.js';
+import { touchSurface } from './touch-surface.js';
 import { HOME_SCREEN_ADVICE, runsAsApp, wantsHomeScreen } from './web-app.js';
 
 const rootEl = document.getElementById('atlas');
@@ -2365,16 +2366,14 @@ function openDesignMenu(tile, clientX, clientY) {
   const one = entries.length === 1;
   const menu = openMenuAt(clientX, clientY, one ? entries[0].name : `${entries.length} designs`);
   if (!menu) return;
-  // A field opened from the menu waits for the menu to close (it takes focus back).
-  const later = (run) => () => setTimeout(run, 0);
   const group = el('div', { class: 'context-menu-group' });
   if (one) {
-    appendContextItem(group, 'Edit', later(() => void openTile(tile)), { shortcut: 'Enter' });
-    appendContextItem(group, 'Rename…', later(() => openRenameField(tile)), { shortcut: 'F2' });
+    appendContextItem(group, 'Edit', afterMenu(() => void openTile(tile)), { shortcut: 'Enter' });
+    appendContextItem(group, 'Rename…', afterMenu(() => openRenameField(tile)), { shortcut: 'F2' });
   }
-  appendContextItem(group, one ? 'Tags…' : 'Add tags…', later(() => openTagEditor(tile)), { shortcut: '#' });
+  appendContextItem(group, one ? 'Tags…' : 'Add tags…', afterMenu(() => openTagEditor(tile)), { shortcut: '#' });
   const danger = el('div', { class: 'context-menu-group context-menu-end' });
-  appendContextItem(danger, one ? 'Delete…' : `Delete ${entries.length} designs…`, later(() => void deletePicked()), { shortcut: 'Del', danger: true });
+  appendContextItem(danger, one ? 'Delete…' : `Delete ${entries.length} designs…`, afterMenu(() => void deletePicked()), { shortcut: 'Del', danger: true });
   menu.append(group, danger);
   menu.querySelector('button:not(:disabled)')?.focus();
 }
@@ -3723,9 +3722,13 @@ function onWheel(ev) {
   zoomAbout(Math.pow(ev.ctrlKey && editor.scrollScheme === 'trackpad' ? 1.01 : 1.0016, ev.deltaY * unit), ev.clientX, ev.clientY);
 }
 
+// The tag editor and an empty desk's prompt take their own presses.
+const DESK_CONTROLS = '.atlas-tags, .atlas-empty';
+/** A finger or a pen: its presses go to `deskTouch`. */
+const isFinger = (ev) => ev.pointerType === 'touch' || ev.pointerType === 'pen';
+
 function onPointerDown(ev) {
-  // The header, tag editor, and an empty desk's prompt take their own clicks.
-  if (!state || ev.target.closest?.('.atlas-tags, .atlas-empty')) return;
+  if (!state || isFinger(ev) || ev.target.closest?.(DESK_CONTROLS)) return;
   if (inTransition()) {
     hurry();
     return;
@@ -3742,16 +3745,13 @@ function onPointerDown(ev) {
   ev.preventDefault();
   stopAnimation();
   rootEl.setPointerCapture?.(ev.pointerId);
-  const pointers = state.pointers || (state.pointers = new Map());
-  pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
-  state.drag = { startX: ev.clientX, startY: ev.clientY, view: { ...state.view }, moved: false, pinch: pointers.size === 2 ? pinchOf([...pointers.values()], state.view) : null };
+  state.drag = { startX: ev.clientX, startY: ev.clientY, view: { ...state.view }, moved: false };
 }
 
 function onPointerMove(ev) {
-  if (!state) return;
+  if (!state || isFinger(ev)) return;
   state.pointer = { x: ev.clientX, y: ev.clientY };
   if (state.loupe) requestDraw();
-  state.pointers?.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
   const drag = state.drag;
   if (drag?.zoomBox) {
     const box = rootEl.getBoundingClientRect();
@@ -3771,24 +3771,28 @@ function onPointerMove(ev) {
     }
     return;
   }
-  if (drag.pinch && state.pointers.size === 2) {
-    const { left, top } = rootEl.getBoundingClientRect();
-    setView(pinchedView(drag.pinch, [...state.pointers.values()], { left, top, width: paneSize().w }));
-    drag.moved = true;
-    return;
-  }
-  const dx = ev.clientX - drag.startX;
-  const dy = ev.clientY - drag.startY;
-  if (!drag.moved && Math.hypot(dx, dy) < 4) return;
+  if (!drag.moved && Math.hypot(ev.clientX - drag.startX, ev.clientY - drag.startY) < 4) return;
+  panDesk(drag, ev);
+}
+
+/** The desk follows the pointer from where `drag` started. */
+function panDesk(drag, ev) {
   if (!drag.moved) holdViewMoving(true);
   drag.moved = true;
   rootEl.classList.add('panning');
   const k = paneSize().w / drag.view.w;
-  setView({ ...drag.view, x: drag.view.x - dx / k, y: drag.view.y - dy / k });
+  setView({ ...drag.view, x: drag.view.x - (ev.clientX - drag.startX) / k, y: drag.view.y - (ev.clientY - drag.startY) / k });
+}
+
+/** The drag of the desk ends. */
+function endPan(drag) {
+  state.drag = null;
+  rootEl.classList.remove('panning');
+  if (drag?.moved) holdViewMoving(false);
 }
 
 function onPointerUp(ev) {
-  if (!state) return;
+  if (!state || isFinger(ev)) return;
   const drag = state.drag;
   if (drag?.zoomBox) {
     state.drag = null;
@@ -3811,17 +3815,13 @@ function onPointerUp(ev) {
     void animateView(clampView(viewFitting(rect, pane.w, pane.h, 0.02)));
     return;
   }
-  state.pointers?.delete(ev.pointerId);
-  if (state.pointers?.size) {
-    // One finger of a pinch lifted: carry on panning with the other.
-    const [rest] = state.pointers.values();
-    state.drag = { startX: rest.x, startY: rest.y, view: { ...state.view }, moved: true, pinch: null };
-    return;
-  }
-  state.drag = null;
-  rootEl.classList.remove('panning');
-  if (drag?.moved) holdViewMoving(false);
+  endPan(drag);
   if (!drag || drag.moved || ev.button !== 0) return;
+  pickAt(ev);
+}
+
+/** Pick the design under a click or a tap. */
+function pickAt(ev) {
   const hit = tileUnder(clientToWorld(ev.clientX, ev.clientY));
   // Ctrl- or Shift-click adds a design to the pick or takes it out; a plain
   // click picks one.
@@ -3845,10 +3845,53 @@ function onPointerUp(ev) {
 }
 
 function onDoubleClick(ev) {
-  if (!state || inTransition() || ev.target.closest?.('.atlas-empty')) return;
+  if (!state || inTransition() || ev.target?.closest?.(DESK_CONTROLS)) return;
   const hit = tileUnder(clientToWorld(ev.clientX, ev.clientY));
   if (hit) void openTile(hit);
 }
+
+/** What a finger or a pen does on the desk (touch-input.js). */
+const deskTouch = {
+  idle: () => !!state && !inTransition(),
+  /** True when the press only ends a transition. */
+  down() {
+    if (!state) return true;
+    if (inTransition()) {
+      hurry();
+      return true;
+    }
+    // The browser moves no focus for these presses: an open field closes.
+    rootEl.focus({ preventScroll: true });
+    stopAnimation();
+    return false;
+  },
+  dragKind: () => 'pan',
+  ghost: () => false,
+  tap: (ev) => { if (state) pickAt(ev); },
+  doubleTap: onDoubleClick,
+  hold(ev) {
+    const hit = state && tileUnder(clientToWorld(ev.clientX, ev.clientY));
+    if (!hit) return null;
+    openDesignMenu(hit, ev.clientX, ev.clientY);
+    return 'spent';
+  },
+  panStart(ev) {
+    if (state) state.drag = { startX: ev.clientX, startY: ev.clientY, view: { ...state.view }, moved: false };
+  },
+  pan: (ev) => { if (state?.drag) panDesk(state.drag, ev); },
+  panEnd: () => { if (state) endPan(state.drag); },
+  pinchStart(points) {
+    if (!state) return;
+    stopAnimation();
+    state.pinch = pinchOf(points, state.view);
+  },
+  pinch(points) {
+    if (!state?.pinch) return;
+    const { left, top } = rootEl.getBoundingClientRect();
+    setView(pinchedView(state.pinch, points, { left, top, width: paneSize().w }));
+  },
+  pinchEnd: () => { if (state) state.pinch = null; },
+};
 
 export function installAtlas() {
   // A new accent shows on the desk immediately (the pick's rim, the link beams).
@@ -3861,6 +3904,7 @@ export function installAtlas() {
   // Capture: before the menus' own arrow keys (toolbar-ui.js).
   listPanelEl?.addEventListener('keydown', onListKey, { capture: true });
   rootEl.addEventListener('wheel', onWheel, { passive: false });
+  touchSurface(rootEl, deskTouch, { skip: (target) => !!target?.closest?.(DESK_CONTROLS) });
   rootEl.addEventListener('pointerdown', onPointerDown);
   rootEl.addEventListener('pointermove', onPointerMove);
   // M let go (or the window left): the loupe goes.

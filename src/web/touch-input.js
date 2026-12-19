@@ -18,8 +18,9 @@
  *
  * The editor hears of a press only when it is known, so a second finger has
  * no edit to take back. If a different drag is already an edit, the second
- * finger cancels it. This module knows no page and no drawing: `host` (main.js)
- * does the work, and the tests give a host of their own.
+ * finger cancels it. This module knows no page and no drawing: `host` (main.js,
+ * atlas.js) does the work, and the tests give a host of their own.
+ * touch-surface.js gives it the events of an element.
  */
 
 /** How far a press can move and still be a tap, in px. */
@@ -156,9 +157,39 @@ export function createTouchInput(host) {
     host.tap(ev);
   }
 
+  /** Let go of each finger: nothing that is in progress stays. */
+  function reset() {
+    if (pinching) host.pinchEnd();
+    pinching = false;
+    abandon();
+    pointers.clear();
+    lastTap = null;
+  }
+
   return {
     /** Whether this pointer's press is one of ours. */
     owns: (ev) => pointers.has(ev.pointerId),
+    /** How many fingers are down. */
+    count: () => pointers.size,
+    reset,
+
+    /** Only the finger of the press `ev` is down: the others are gone. */
+    restart(ev) {
+      reset();
+      this.down(ev);
+    },
+
+    /** No finger is down. One that is left here goes up at `at` ({ clientX,
+     *  clientY }); without a place, or with more of them, all are let go. */
+    allUp(at) {
+      if (!pointers.size) return;
+      if (pointers.size > 1 || !at || !press) {
+        reset();
+        return;
+      }
+      const { pointerId, pointerType, target } = press.start;
+      this.up({ pointerId, pointerType, target, clientX: at.clientX, clientY: at.clientY });
+    },
 
     down(ev) {
       const pen = ev.pointerType === 'pen';
