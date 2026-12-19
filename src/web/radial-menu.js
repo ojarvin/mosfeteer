@@ -128,8 +128,9 @@ const PIN_RING = [
       else if (out) logLine(`Cannot add a stub at ${radial.refdes}.${radial.term}, because it makes a short circuit.`, 'error');
     } },
   { ...pinPort('output', 'Port'), children: [pinPort('input', 'In'), pinPort('output', 'Out'), pinPort('inputoutput', 'In/out'), pinPort('port', 'Port')] },
-  pinRail('vcm', 'VCM'),
+  // Ground is at the bottom of the ring, as in a drawing, and Supply at the top.
   pinRail('ground', 'Ground'),
+  pinRail('vcm', 'VCM'),
   { label: 'Wire', icon: 'wire', run: (radial) => startWireFromPoint(radial.point) },
 ];
 

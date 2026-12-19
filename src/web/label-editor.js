@@ -537,7 +537,7 @@ export function inlineEditLabel(label, options = {}) {
   // text reverts everything in it to normal. The canvas re-renders the markup
   // live so the effect is visible when editing.
   // Ctrl+, / Ctrl+. are handled here, live (side-panel.js installMarkupShortcuts).
-  input.dataset.markupKeys = 'own';
+  input.dataset.markupKeys = sizeOwner || valueOwner ? 'off' : 'own';
   const toggleMarkup = (mark) => {
     if (sizeOwner || valueOwner) return;
     const res = applyMarkup(input.value, input.selectionStart, input.selectionEnd, mark);

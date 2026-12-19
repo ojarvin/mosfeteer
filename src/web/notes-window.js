@@ -44,6 +44,7 @@ import { PASTED_IMAGE_TYPES, storedImage } from './copy-paste.js';
 import { checkNotes, notesCheckCount } from '../core/notes-check.js';
 import { openNotesAi } from './notes-ai.js';
 import { bindResizer } from './resizer.js';
+import { inputText } from './touch-bar.js';
 
 /** A pause this long ends one edit (one undo step). */
 const EDIT_PAUSE_MS = 1000;
@@ -499,7 +500,7 @@ function build() {
   const table = el('button', { type: 'button', class: 'notes-table window-action', title: 'Table', text: 'Table…', 'aria-haspopup': 'menu', hidden: true });
   const insert = el('button', { type: 'button', class: 'notes-insert window-action', title: 'Insert a figure or a design', text: 'Insert…', 'aria-haspopup': 'menu', hidden: true });
   const view = el('div', { class: 'notes-view', tabindex: '0', 'aria-label': 'Notes' });
-  const empty = el('p', { class: 'field-hint notes-empty', text: 'Double-click to write. The notes use Markdown, with $math$. @M1 refers to a part or a net. [[amp]] is a link to a design. ![[circuit]] adds a figure.' });
+  const empty = el('p', { class: 'field-hint notes-empty', text: inputText('Double-click to write. The notes use Markdown, with $math$. @M1 refers to a part or a net. [[amp]] is a link to a design. ![[circuit]] adds a figure.') });
   const sourceMarks = el('div', { class: 'notes-source-marks', 'aria-hidden': 'true', hidden: true });
   const source = el('textarea', { class: 'notes-source', 'aria-label': 'Notes (Markdown)', spellcheck: 'true', hidden: true, placeholder: 'Markdown. Use # for headings, $math$ for math, @M1 for a part or a net, and [[design]] for a link. You can paste pictures.' });
   const findInput = el('input', { type: 'search', class: 'notes-find-input', placeholder: 'Find in notes', 'aria-label': 'Find in notes', spellcheck: 'false' });

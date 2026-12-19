@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { access, readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
 
 // The generated browser-only bundle, with its modules reachable but the DOM
@@ -56,7 +56,7 @@ test('browser-only bundle publishes every exported function, generators included
 test('browser-only bundle runs the optimizer worker from its own source, which scores in a blob worker', async () => {
   const source = await readFile(new URL('../browser-only/browser-only.js', import.meta.url), 'utf8');
   const html = await readFile(new URL('../browser-only/index.html', import.meta.url), 'utf8');
-  assert.match(html, /worker-src blob:/);
+  assert.match(html, /worker-src [^;]*blob:/);
   const context = {};
   runInNewContext(source.replace('__MOSFETEER_BUNDLE("src/web/main.js");', ''), context);
   const bundle = context.__MOSFETEER_BUNDLE;
@@ -90,4 +90,20 @@ test('browser-only build ships the math font and the report faces once, inside t
   assert.deepEqual(Object.keys(reportFonts), ['regular', 'italic', 'bold', 'bolditalic']);
   assert.doesNotMatch(css, /latinmodern-math\.woff2/);
   await assert.rejects(access(new URL('../browser-only/fonts/latinmodern-math.woff2', import.meta.url)));
+});
+
+test('the service worker stores the files that the page of its version loads', async () => {
+  const read = (name) => readFile(new URL(`../browser-only/${name}`, import.meta.url), 'utf8');
+  const html = await read('index.html');
+  const files = JSON.parse((await read('service-worker.js')).match(/^const FILES = (.*);$/m)[1]);
+  assert.match(files[0], /^index\.html\?v=/, 'the page is first');
+  for (const name of ['browser-only.js', 'style.css']) {
+    const address = html.match(new RegExp(`"(${name.replaceAll('.', '\\.')}\\?v=[0-9a-f]+)"`))?.[1];
+    assert.ok(address && files.includes(address), `${name} has one address`);
+  }
+  const manifest = JSON.parse(await read('manifest.webmanifest'));
+  assert.equal(manifest.display, 'standalone');
+  for (const file of [...files, ...manifest.icons.map(({ src }) => src), html.match(/apple-touch-icon" href="([^"]+)"/)[1]]) {
+    await access(new URL(`../browser-only/${file.split('?')[0]}`, import.meta.url));
+  }
 });

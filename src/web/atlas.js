@@ -59,6 +59,8 @@ import { GLYPH_FLOATS, layoutText, withRules } from './atlas-text.js';
 import { glyphAtlas } from './atlas-glyphs.js';
 import { createCanvasDesk } from './atlas-paint-2d.js';
 import { GRID_INK, MATH_FONT_NAME } from '../core/style.js';
+import { inputHint, usingTouch } from './touch-bar.js';
+import { HOME_SCREEN_ADVICE, runsAsApp, wantsHomeScreen } from './web-app.js';
 
 const rootEl = document.getElementById('atlas');
 const deskEl = document.getElementById('atlas-desk');
@@ -903,7 +905,7 @@ function syncHint() {
   // when the pointer is on it: named as a pick is, with what a click does.
   const hovered = state.source === 'workspace' && state.hover && !ids.includes(state.hover) ? state.entries.get(state.hover) : null;
   const describe = (entry) => `${entry.name}:${entry.index?.tags?.join(',') || ''}`;
-  const key = `${state.source}|${hovered ? `hover:${describe(hovered)}` : names.map(describe).join('|')}`;
+  const key = `${usingTouch()}|${state.source}|${hovered ? `hover:${describe(hovered)}` : names.map(describe).join('|')}`;
   if (state.hintKey === key) return;
   state.hintKey = key;
   const name = (entry) => Object.assign(document.createElement('b'), { className: 'atlas-hint-name', textContent: entry.name });
@@ -912,22 +914,22 @@ function syncHint() {
     return tags.length ? [' ', Object.assign(document.createElement('span'), { className: 'atlas-hint-tags', textContent: tags.map((tag) => `#${tag}`).join(' ') })] : [];
   };
   if (hovered) {
-    hintEl.replaceChildren(name(hovered), ...tagsOf(hovered), ' · Click to select · Double-click to open');
+    hintEl.replaceChildren(name(hovered), ...tagsOf(hovered), inputHint(' · Click to select · Double-click to open'));
     return;
   }
   if (!names.length) {
-    hintEl.textContent = HINTS[state.source];
+    hintEl.textContent = inputHint(HINTS[state.source]);
     return;
   }
   const parts = [];
   if (names.length === 1) {
     parts.push(name(names[0]), ...tagsOf(names[0]));
-    parts.push(' · Enter to open · Z to zoom to it · Esc to clear');
+    parts.push(usingTouch() ? ' · Double-tap to open' : ' · Enter to open · Z to zoom to it · Esc to clear');
   } else {
     const shown = names.slice(0, 3);
     shown.forEach((entry, i) => parts.push(...(i ? [', '] : []), name(entry)));
     if (names.length > shown.length) parts.push(` and ${names.length - shown.length} more`);
-    parts.push(' · Ctrl+Shift+C to copy them · Esc to clear');
+    if (!usingTouch()) parts.push(' · Ctrl+Shift+C to copy them · Esc to clear');
   }
   hintEl.replaceChildren(...parts);
 }
@@ -2271,7 +2273,7 @@ function openCaptionField(tile, { value, placeholder, label, commit }) {
   input.type = 'text';
   input.className = 'atlas-tags glass';
   input.value = value;
-  input.placeholder = placeholder;
+  input.placeholder = inputHint(placeholder);
   input.setAttribute('aria-label', label);
   input.spellcheck = false;
   input.autocomplete = 'off';
@@ -3074,7 +3076,6 @@ function showEmptyDesk() {
   if (!empty) return;
   const folder = editor.workspaceState?.folder;
   const drawn = editor.circuit.components.size || editor.circuit.labels.size;
-  const savesInPlace = typeof window.showDirectoryPicker === 'function';
   const button = (text, title, action, primary = false) => {
     const node = document.createElement('button');
     node.type = 'button';
@@ -3097,10 +3098,15 @@ function showEmptyDesk() {
     heading.textContent = `Allow access to “${folder.name}”`;
     text.textContent = 'The browser asks for permission on each visit.';
     actions.append(button(`Allow access to “${folder.name}”…`, 'Allow access', allowFolderAccess, true), newButton(false), folderButton(false));
+  } else if (folder?.inBrowser) {
+    heading.textContent = 'No designs yet';
+    text.textContent = `Your designs stay in this ${runsAsApp() ? 'app' : 'browser'}, on this device. ${wantsHomeScreen()
+      ? HOME_SCREEN_ADVICE : 'To copy them to a different place, open More in the toolbar and tap Back up all designs.'}`;
+    actions.append(newButton(true), openButton());
   } else if (persistence.browserOnly && !folder) {
     heading.textContent = 'Keep your designs in one folder';
     titleEl.textContent = 'No folder yet';
-    text.textContent = savesInPlace
+    text.textContent = typeof window.showDirectoryPicker === 'function'
       ? 'Each design is a .json file. Open a folder to keep them together; new designs save into it.'
       : 'Each design is a .json file. This browser can read a folder but not save into it, so Save downloads a copy. Chrome and Edge save in place.';
     actions.append(folderButton(true), newButton(false), openButton());
@@ -3173,11 +3179,11 @@ export async function openAtlas({ source = 'workspace', animate = true, startup 
   state = deskState(generation, source, startup);
   // Until it has landed and its toolbars are back (inTransition).
   state.entering = true;
-  if (hintEl) hintEl.textContent = HINTS[source];
+  if (hintEl) hintEl.textContent = inputHint(HINTS[source]);
   state.hintKey = null;
   if (newCircuitEl) newCircuitEl.hidden = source !== 'workspace';
   if (openFolderEl) {
-    openFolderEl.hidden = source !== 'workspace';
+    openFolderEl.hidden = source !== 'workspace' || !!editor.workspaceState?.folder?.inBrowser;
     openFolderEl.title = persistence.browserOnly ? 'Workspace folder' : 'Workspace folder (Ctrl/Cmd+O)';
   }
   // Node mode opens single files in the editor; browser-only mode can add

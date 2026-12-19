@@ -60,6 +60,7 @@ import { openRunWindow } from './optimize-window.js';
 import { simulatedSpectrum } from '../core/analysis/spectrum-run.js';
 import { numberText } from '../core/number-text.js';
 import { valueRow } from './value-row.js';
+import { inputText } from './touch-bar.js';
 
 // Devices the small-signal analysis models: a drawing with any opens in it.
 const CIRCUIT_TYPES = /^(nmos|pmos|nmosb|pmosb|npn|pnp|resistor|capacitor|inductor|current_source|voltage_source|vccs|vcvs|impedance|opamp|opamp_diff|opamp_diff_cmfb|gm|gm_cmfb|diode)$/;
@@ -1956,7 +1957,7 @@ export function installSignalFlowUi() {
   scroll.prepend(modeBar);
   modeBar.after(section);
   plots = el('div', { class: 'signal-flow-plots-view' }, [
-    el('p', { class: 'field-hint signal-flow-plots-empty', text: 'Draw a signal-flow diagram with H(s), H(z), sums, gains, and quantizers. Then click Derive in the analysis window (Shift+S).' }),
+    el('p', { class: 'field-hint signal-flow-plots-empty', text: inputText('Draw a signal-flow diagram with H(s), H(z), sums, gains, and quantizers. Then click Derive in the analysis window (Shift+S).') }),
     el('div', { class: 'signal-flow-graph-head signal-flow-plots-head' }),
     el('div', { class: 'signal-flow-graph' }),
     locusSection(),

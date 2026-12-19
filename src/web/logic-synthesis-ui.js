@@ -21,6 +21,7 @@ import { annotateMathFigure } from './figure-annotate.js';
 import { synthesisEquations, synthesisTable, synthesisTableFits } from '../core/analysis/annotation-tables.js';
 import { registerAnnotations } from './annotate-menu.js';
 import { fitView } from './canvas-view.js';
+import { inputText } from './touch-bar.js';
 
 const STYLES = [
   ['and-or', 'AND–OR (sum of products)'],
@@ -309,7 +310,7 @@ export function installLogicSynthesisUi() {
     ]),
     el('h3', { class: 'logic-title', text: 'Truth table' }),
     el('div', { class: 'synthesis-table' }),
-    el('p', { class: 'field-hint', text: 'Click a cell to change it to 0, 1, Z, or –. You can also type 0, 1, Z, or - (X) in the cell. The arrow keys move between cells.' }),
+    el('p', { class: 'field-hint', text: inputText('Click a cell to change it to 0, 1, Z, or –. You can also type 0, 1, Z, or - (X) in the cell. The arrow keys move between cells.') }),
     el('div', { class: 'synthesis-results', 'aria-live': 'polite' }),
   ]);
   section.addEventListener('click', (ev) => {

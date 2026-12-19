@@ -31,6 +31,7 @@ import { COLOR_PALETTE, colorToken, resolveColor } from '../core/style.js';
 import { plainNameText } from '../core/tex-markup.js';
 import { openPalette } from './color-palette.js';
 import { helpKeyNodes, platformKeys } from './key-text.js';
+import { inputHint } from './touch-bar.js';
 
 export function activeBeatIndex() {
   if (!editor.activeBeatId) return null;
@@ -1218,7 +1219,7 @@ function openTimingDialog() {
           noteButton('Break', 'Break (b)', 'break'),
         ]),
       ]),
-      ...(hint ? [element('p', { class: 'timing-note-hint', text: hint })] : []),
+      ...(hint ? [element('p', { class: 'timing-note-hint', text: inputHint(hint) })] : []),
       list,
     );
   }

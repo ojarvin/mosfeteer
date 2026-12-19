@@ -9,17 +9,22 @@ import { readFile } from 'node:fs/promises';
 import { extname } from 'node:path';
 import { start, browserSkip } from './harness.js';
 
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
+const TYPES = { '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
 
 describe('browser-only, on a web host', { skip: browserSkip() }, () => {
   let h;
   let host;
   const asked = [];
+  let offline = false;
   const ready = `typeof window.__circuit === 'function' && document.readyState === 'complete' && !document.getElementById('startup-cover')`;
   before(async () => {
     host = createServer(async (request, response) => {
       const { pathname } = new URL(request.url, 'http://host');
       asked.push(pathname);
+      if (offline) {
+        request.socket.destroy();
+        return;
+      }
       try {
         if (!pathname.startsWith('/mosfeteer/')) throw new Error('not on the site');
         const name = pathname.slice('/mosfeteer/'.length) || 'index.html';
@@ -68,7 +73,50 @@ describe('browser-only, on a web host', { skip: browserSkip() }, () => {
     await h.until(`JSON.stringify(window.__circuit()).includes('"R1"')`, 10000);
   });
 
-  test('it asks the host for its own files only', () => {
-    assert.deepEqual([...new Set(asked)].filter((path) => path !== '/favicon.ico').sort(), ['/mosfeteer/', '/mosfeteer/browser-only.js', '/mosfeteer/icon.svg', '/mosfeteer/style.css']);
+  test('it asks the host for its own files only', async () => {
+    await h.evaluate(`navigator.serviceWorker.ready.then(() => true)`);
+    const own = ['', 'browser-only.js', 'icon-180.png', 'icon-512.png', 'icon.svg', 'index.html', 'manifest.webmanifest', 'service-worker.js', 'style.css'];
+    assert.deepEqual([...new Set(asked)].filter((path) => path !== '/favicon.ico').sort(), own.map((name) => `/mosfeteer/${name}`));
+  });
+
+  const reload = async () => {
+    await h.evaluate(`window.__beforeReload = true`);
+    await h.send('Page.reload');
+    await h.until(`!window.__beforeReload && ${ready}`, 15000);
+  };
+
+  test('without a folder picker, designs are saved in the browser, and the app opens without the host', async () => {
+    // An iPad has no pickers. The page finds that out as it starts.
+    const { identifier } = await h.send('Page.addScriptToEvaluateOnNewDocument', { source: `for (const name of ['showDirectoryPicker', 'showOpenFilePicker', 'showSaveFilePicker']) delete window[name];` });
+    await reload();
+    await h.until(`!document.getElementById('atlas').hidden && !!document.querySelector('.atlas-empty')`, 10000);
+    assert.match(await h.evaluate(`document.querySelector('.atlas-empty').textContent`), /stay in this browser/);
+    assert.equal(await h.evaluate(`document.getElementById('atlas-open-folder').hidden`), true);
+    await h.evaluate(`[...document.querySelectorAll('.atlas-empty button')].find((b) => b.textContent === 'New design').click()`);
+    await h.until(`document.getElementById('atlas').hidden && document.activeElement?.id === 'circuit-name'`, 10000);
+    await h.evaluate(`window.__run('add resistor R7 --at 0 0')`);
+    await h.evaluate(`(() => { const input = document.getElementById('circuit-name'); input.value = 'bias'; input.dispatchEvent(new Event('input', { bubbles: true })); input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); })()`);
+    await h.until(`document.getElementById('circuit-select').value.endsWith('My designs/bias.json')`, 10000);
+    const menu = `['btn-workspace', 'btn-share-design', 'btn-share-all'].map((id) => document.getElementById(id).hidden)`;
+    assert.deepEqual(await h.evaluate(menu), [true, false, false]);
+    // The typed command opens no folder in its place.
+    await h.evaluate(`document.getElementById('btn-workspace').click()`);
+    await h.until(`/cannot open a folder/.test(document.getElementById('status-message').textContent)`);
+
+    // Save as: a name, as there is no file dialog.
+    await h.evaluate(`document.getElementById('btn-save-as').click()`);
+    await h.until(`document.activeElement?.closest('.label-prompt')`);
+    await h.evaluate(`(() => { const input = document.activeElement; input.value = 'bias copy'; input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); })()`);
+    await h.until(`document.getElementById('circuit-select').value.endsWith('My designs/bias copy.json')`, 10000);
+
+    await h.until(`!!navigator.serviceWorker.controller`, 10000);
+    const before = asked.length;
+    offline = true;
+    await reload();
+    await h.until(`JSON.stringify(window.__circuit()).includes('"R7"')`, 10000);
+    assert.deepEqual(await h.evaluate(`[...document.querySelectorAll('#circuit-select option')].map((o) => o.textContent).filter((t) => t.startsWith('bias'))`), ['bias', 'bias copy']);
+    assert.deepEqual([...new Set(asked.slice(before))].filter((path) => !['/mosfeteer/', '/mosfeteer/service-worker.js'].includes(path)), [], 'the files came from the store');
+    offline = false;
+    await h.send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
   });
 });

@@ -14,6 +14,7 @@ import { paneSize } from './canvas-view.js';
 import { syncInteractionUI } from './toolbar-ui.js';
 import { keyHintContext, selectedComp, selectedComps, selectedLabel, selectedLabels, symmetryAxisText, symmetryTwin } from './main.js';
 import { setClassName, setHidden, setText } from './dom.js';
+import { inputHint, inputText, usingTouch } from './touch-bar.js';
 
 let logPeekTimer = 0;
 
@@ -44,12 +45,14 @@ function setStatusMessage(text, cls, full = text) {
   statusMessageEl.classList.add('fresh');
 }
 
-/** `status`: what the status bar says instead, shorter (a design's name
- *  where the log has its path); its tooltip is the log's line. */
 // The log keeps this many lines: the oldest go.
 const LOG_LINES = 1000;
 
-export function logLine(text, cls, { peek = true, status = null } = {}) {
+/** `status`: what the status bar says instead, shorter (a design's name
+ *  where the log has its path); its tooltip is the log's line. */
+export function logLine(message, cls, { peek = true, status = null } = {}) {
+  // A typed command stays as it was typed.
+  const text = cls === 'cmd' ? message : inputText(String(message));
   const line = document.createElement('div');
   if (cls) line.className = cls;
   line.textContent = text;
@@ -63,7 +66,8 @@ export function logLine(text, cls, { peek = true, status = null } = {}) {
 
 /** Transient guidance: shown in the message chip, never appended to the log. */
 export function hintLine(text) {
-  setStatusMessage(text, 'hint');
+  const shown = inputHint(text);
+  if (shown) setStatusMessage(shown, 'hint');
 }
 
 /** Escape or a new mode: the hint goes. A log line stays. */
@@ -119,6 +123,9 @@ export function noteActionPrevented(error) {
   logLine(`Cannot do this: ${detail}`, 'status');
 }
 
+/** What a second finger does to a ghost (touch-input.js). */
+const GHOST_FINGERS = 'twist with a second finger to turn it · tap beside it to flip it';
+
 export function renderStatus() {
   const interaction = syncInteractionUI();
   const comp = selectedComp();
@@ -128,9 +135,12 @@ export function renderStatus() {
     : comp
       ? `${comp.refdes}${editor.multi.size > 1 ? ` +${editor.multi.size - 1}` : ''}`
       : '';
+  const touch = usingTouch();
   const parts = [];
   if (editor.analysisPick) parts.push('click a wire or pin for the analysis node · Esc cancel');
-  if (editor.mode === 'insert') {
+  if (touch && editor.mode === 'insert' && editor.pendingPlace) {
+    parts.push(`place ${editor.pendingPlace.kind === 'label' ? 'label' : editor.pendingPlace.type} · drag it, then let go${editor.pendingPlace.kind === 'component' ? ` · ${GHOST_FINGERS}` : ''}`);
+  } else if (editor.mode === 'insert') {
     parts.push(editor.pendingPlace ? `place ${editor.pendingPlace.kind === 'label' ? 'label' : editor.pendingPlace.type} @ click/Enter · arrows move · R/Shift+R/Ctrl+R · Alt symmetric · Esc cancel` : editor.insertQuery ? `~${editor.insertQuery} · Enter pick` : 'type or alias to filter · Esc exit');
   }
   if (editor.symmetry) {
@@ -159,6 +169,8 @@ export function renderStatus() {
   if (editor.lastCheckReport && (editor.diagnosticSelection.components.size || editor.diagnosticSelection.nets.size || editor.diagnosticSelection.labels.size)) {
     parts.push(`check focus ${editor.diagnosticSelection.components.size + editor.diagnosticSelection.nets.size + editor.diagnosticSelection.labels.size}`);
   }
+  if (touch && editor.drag?.mode === 'copyghost') parts.push(`drag the copy, then let go · ${GHOST_FINGERS}`);
+  else if (touch && editor.drag?.mode === 'move' && editor.drag.modal) parts.push(`drag it, then let go · ${GHOST_FINGERS}`);
   const axisHint = symmetryAxisHint();
   if (axisHint) parts.push(axisHint);
   const suggestion = arrangeSuggestionHint();
@@ -170,10 +182,10 @@ export function renderStatus() {
     mode: editor.analysisPick ? 'PICK NET' : interaction.label,
     selection: sel,
     cursor: editor.cursor,
-    hints: parts,
+    hints: parts.map(inputHint).filter(Boolean),
   });
   setText(statusEl, fields.hint);
-  renderKeyHints(!fields.hint);
+  renderKeyHints(!fields.hint && !touch);
   const modeClass = `${interaction.key}${editor.wire ? ' wire' : editor.mode === 'insert' ? ' insert' : ''}`;
   if (modeClass !== lastModeKey && hintSynced) clearHint();
   lastModeKey = modeClass;

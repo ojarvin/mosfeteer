@@ -75,6 +75,8 @@ import { installRightPress, noteRightPress } from './right-press.js';
 import { createTouchInput } from './touch-input.js';
 import { installTouchBar, selectingMore, syncTouchBar } from './touch-bar.js';
 import { installTouchTips } from './touch-tips.js';
+import { installMarkupBar } from './markup-bar.js';
+import { installWebApp } from './web-app.js';
 import { boxState, restoreBoxState, openComponentChildLabelEditor, inlineEditLabel } from './label-editor.js';
 import { canUndoSketch, sketchCancel, installSketchUi, runSketchLine, setSketchVisible, sketchDown, sketchMove, sketchRevision, sketchShown, sketchUp, undoSketch } from './sketch-ui.js';
 import { activeBeatIndex, activeBeatView, rememberBeatObjects, introduceNewBeatObjects, stepBeat, toggleBeatStrip, closeBeatStrip, addBeatHere, deleteBeats, selectedBeatIndices, toggleSelectionInBeat, flipSelectedSwitches, renderBeatStrip, openPresenter, toggleTimingDialog, onPresenterKey, installBeatsUi, syncTimingEditor } from './beats-ui.js';
@@ -1799,8 +1801,9 @@ function singletonOrigin() {
  */
 function rotateSelectionAbout(deg) {
   const turns = ((deg % 360) + 360) % 360;
-  transformSelectionAbout(turns === 180 ? 'rotate180' : turns === 270 ? 'rotateCCW' : 'rotate', (c, pivot) => {
-    if (pivot) applySingletonWorldTransform(c, 'rotate', pivot);
+  const operation = turns === 180 ? 'rotate180' : turns === 270 ? 'rotateCCW' : 'rotate';
+  transformSelectionAbout(operation, (c, pivot) => {
+    if (pivot) applySingletonWorldTransform(c, operation, pivot);
     else circuit.setTransform(c.refdes, { rotation: (((c.transform.rotation + deg) % 360) + 360) % 360 });
   });
 }
@@ -6789,6 +6792,21 @@ function aimsAtRelease() {
   return !!wire?.source || ['net', 'highlight', 'annotation', 'equation', 'table', 'line'].includes(labelMode);
 }
 
+/** A ghost that turns and flips: a part, a copy, or a move on its way to its
+ *  place. */
+function turnableGhost() {
+  return (mode === 'insert' && pendingPlace?.kind === 'component') || drag?.mode === 'copyghost' || moveGhostActive();
+}
+
+/** Turn or flip the ghost about the finger that holds it. `operation` is of
+ *  transformComponentWorld, `action` of selectedTransform. */
+function transformGhost(operation, action) {
+  if (mode === 'insert') {
+    transformPendingComponent(operation);
+    render();
+  } else selectedTransform(action);
+}
+
 /** The resize handle near a finger, which is larger than the handle. */
 function resizeHandleNear(ev) {
   const REACH_PX = 22;
@@ -6849,6 +6867,9 @@ const touchInput = createTouchInput({
   aim: (ev) => canvasMouseMove(touchPress(ev)),
   move: (ev) => canvasMouseMove(touchPress(ev)),
   release: (ev) => canvasMouseUp(touchPress(ev)),
+  ghost: turnableGhost,
+  turn: (direction) => (direction > 0 ? transformGhost('rotate', 'rotate') : transformGhost('rotateCCW', 'rotate-ccw')),
+  flip: (axis) => (axis === 'x' ? transformGhost('mirrorX', 'mirror-x') : transformGhost('mirrorY', 'mirror-y')),
   cancel() {
     if (drag?.mode === 'sketch') sketchCancel();
     cancelDrag();
@@ -6864,6 +6885,11 @@ const touchInput = createTouchInput({
   },
   /** The phase that the hold starts, or null when nothing opens. */
   hold(ev) {
+    // A finger that stays on the paper takes the ghost, ready for a second one.
+    if (turnableGhost()) {
+      canvasMouseMove(touchPress(ev));
+      return 'aim';
+    }
     if (!editorIdle()) return null;
     const startWorld = clientToWorld(ev.clientX, ev.clientY);
     const target = radialTarget(startWorld);
@@ -6934,13 +6960,14 @@ canvasEl.addEventListener('touchstart', (ev) => {
   if (!ownControl(ev.target) && ev.cancelable) ev.preventDefault();
 }, { passive: false });
 installTouchTips();
-installTouchBar({ remove: () => { if (copySelectionExists()) deleteSelection(); }, render });
+installTouchBar({ remove: () => { if (copySelectionExists()) deleteSelection(); }, fit: () => fitView({ animate: true }), render });
 afterRender(() => {
-  const ghost = (mode === 'insert' && pendingPlace?.kind === 'component') || drag?.mode === 'copyghost' || !!drag?.modal;
+  const ghost = turnableGhost() || !!drag?.modal;
   const selection = copySelectionExists();
   syncTouchBar({
     transform: ghost || (editorIdle() && (multi.size > 0 || selLabels.size > 0)),
     remove: selection && editorIdle(),
+    fit: true,
     finish: !!wire?.source || annotationPoints.length > 0 || (labelMode === 'box' && !annotationStart && selection),
     cancel: selection || !editorIdle(),
   });
@@ -8114,6 +8141,7 @@ export function selectedTransform(action) {
     return;
   }
   if (action === 'rotate') rotateSelectionAbout(90);
+  else if (action === 'rotate-ccw') rotateSelectionAbout(270);
   else mirrorSelectionAbout(action === 'mirror-x' ? 'x' : 'y');
   render();
 }
@@ -8558,6 +8586,8 @@ window.addEventListener('keydown', (ev) => {
 installCommandLine();
 installAtlas();
 installMarkupShortcuts();
+installMarkupBar();
+installWebApp();
 
 // ----- boot ------------------------------------------------------------
 

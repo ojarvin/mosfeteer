@@ -10,6 +10,9 @@
 import { loadDocument, validDocumentName } from '../core/document.js';
 import { nextSavedNames } from '../core/model.js';
 import { settledHistory } from '../core/save-history.js';
+import { appFolder } from './app-folder.js';
+import { browserStore } from './browser-store.js';
+import { downloadFile, giveFiles } from './share-files.js';
 export { validDocumentName };
 
 const BROWSER_DOCUMENTS_KEY = 'mosfeteer:browser-documents';
@@ -83,23 +86,6 @@ function writeBrowserDocuments(storage, documents) {
   } catch { /* quota/private mode */ }
 }
 
-function makeDownload(download, contents, name, type) {
-  if (download) return download(contents, name, type);
-  if (typeof document === 'undefined' || typeof URL === 'undefined' || typeof Blob === 'undefined') {
-    throw new Error('browser downloads are unavailable in this environment');
-  }
-  const blob = contents instanceof Blob ? contents : new Blob([contents], { type });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = name;
-  link.style.display = 'none';
-  document.body.append(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 0);
-}
-
 async function writeFileHandle(handle, contents) {
   const writable = await handle.createWritable();
   await writable.write(contents);
@@ -136,28 +122,20 @@ function fileInput({ documentImpl = globalThis.document, accept = '.json,applica
  */
 function indexedDbHandleStore(indexedDBImpl = globalThis.indexedDB) {
   if (!indexedDBImpl) return null;
-  let database = null;
-  const open = () => (database ||= new Promise((resolve, reject) => {
-    const request = indexedDBImpl.open(HANDLE_DB, 1);
-    request.onupgradeneeded = () => request.result.createObjectStore(HANDLE_STORE);
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  }));
-  const run = async (mode, action) => {
-    const db = await open();
-    return new Promise((resolve, reject) => {
-      const transaction = db.transaction(HANDLE_STORE, mode);
-      const request = action(transaction.objectStore(HANDLE_STORE));
-      transaction.oncomplete = () => resolve(request.result);
-      transaction.onerror = () => reject(transaction.error);
-      transaction.onabort = () => reject(transaction.error);
-    });
-  };
+  const store = browserStore(indexedDBImpl, HANDLE_DB, [HANDLE_STORE]);
+  const run = (mode, action) => store.run([HANDLE_STORE], mode, (transaction) => action(transaction.objectStore(HANDLE_STORE)));
   return {
-    all: () => run('readonly', (store) => store.getAll()),
-    put: (value) => run('readwrite', (store) => store.put(value, value.key)),
-    delete: (key) => run('readwrite', (store) => store.delete(key)),
+    all: () => run('readonly', (handles) => handles.getAll()),
+    put: (value) => run('readwrite', (handles) => handles.put(value, value.key)),
+    delete: (key) => run('readwrite', (handles) => handles.delete(key)),
   };
+}
+
+/** The folder that this browser keeps for the site, or null: where it can
+ *  open a folder of the disk, the designs go there. */
+function ownFolder(windowImpl) {
+  if (!windowImpl?.indexedDB || typeof windowImpl.showDirectoryPicker === 'function') return null;
+  return appFolder({ indexedDB: windowImpl.indexedDB });
 }
 
 function needsAccess(path, name, mode) {
@@ -197,8 +175,11 @@ function missingFile(error, name) {
  * beside it. Nothing is copied into browser storage, so no second version of
  * a document can drift away from its file.
  *
- * Without file handles (Firefox, Safari), opened files and an imported folder
- * are read one time for this page only, and Save downloads the document.
+ * Without file handles (Safari on an iPad, Firefox), the workspace is a folder
+ * that the browser keeps for the site (app-folder.js): Save writes into it,
+ * a file that the reader opens is copied into it, and `shareCopies` gives
+ * copies out. If the browser keeps no data either, opened files are read one
+ * time for this page only, and Save downloads the document.
  *
  * `pickOpenFile`, `pickSaveFile`, `pickFolder`, `download`, and
  * `handleStore` are injectable for tests and for embedders that want to
@@ -209,6 +190,7 @@ export function createBrowserPersistenceAdapter({
   documentImpl = globalThis.document,
   windowImpl = globalThis.window,
   handleStore = indexedDbHandleStore(windowImpl?.indexedDB),
+  designsFolder = ownFolder(windowImpl),
   pickOpenFile = null,
   pickSaveFile = null,
   pickFolder = null,
@@ -216,6 +198,7 @@ export function createBrowserPersistenceAdapter({
 } = {}) {
   // The workspace folder: { name, handle, locked } with a directory handle,
   // or { name, handle: null } for a folder read after through a file input.
+  // `inBrowser` marks the folder that the browser keeps (app-folder.js).
   let folder = null;
   const folderDocs = new Map(); // path -> record, for files in the folder
   const opened = new Map(); // path -> record, for files opened from elsewhere
@@ -256,6 +239,12 @@ export function createBrowserPersistenceAdapter({
         opened.set(value.path, { path: value.path, name: value.name, handle: value.handle });
       }
     }
+    if (!designsFolder) return;
+    try {
+      // A private window can refuse the storage: then Save downloads.
+      for await (const entry of designsFolder.values()) if (entry) break;
+      folder = { name: designsFolder.name, handle: designsFolder, locked: false, inBrowser: true };
+    } catch { /* no storage */ }
   })();
 
   const pickerStart = () => {
@@ -263,7 +252,7 @@ export function createBrowserPersistenceAdapter({
     return start ? { startIn: start } : {};
   };
   const setLocation = (handle) => {
-    if (!handle || handle === location) return;
+    if (!handle || handle === location || folder?.inBrowser) return;
     location = handle;
     void remember({ key: LOCATION_KEY, kind: 'location', handle });
   };
@@ -341,7 +330,7 @@ export function createBrowserPersistenceAdapter({
     await ready;
     await listFolder();
     const files = sortByName(await Promise.all([...opened.values()].map(describe)));
-    const folderState = folder && { name: folder.name, locked: !!folder.locked, writable: writable() };
+    const folderState = folder && { name: folder.name, locked: !!folder.locked, writable: writable(), ...(folder.inBrowser ? { inBrowser: true } : {}) };
     if (!folder) return { workspace: OPENED_FILES, home: '', sep: '/', documents: files, recent: [], folder: null };
     const documents = sortByName(await Promise.all([...folderDocs.values()].map(describe)));
     return { workspace: folder.name, home: '', sep: '/', documents, recent: files, folder: folderState };
@@ -380,6 +369,39 @@ export function createBrowserPersistenceAdapter({
     return null;
   }
 
+  /** Whether a stored design has the JSON text `contents`. */
+  async function sameState(file, contents) {
+    try { return JSON.stringify(JSON.parse(await file.text())) === contents; } catch { return false; }
+  }
+
+  /** Copy a file into the folder that the browser keeps; resolves its path.
+   *  The same contents again are the same design, and a different design with
+   *  a name in use gets a number. */
+  async function importDesign(file) {
+    const text = await file.text();
+    const base = documentNameFromFile(file);
+    let state;
+    try {
+      state = JSON.parse(text);
+      loadDocument(state);
+    } catch {
+      throw new Error(`"${base}.json" is not a design`);
+    }
+    const name = validDocumentName(base) || 'circuit';
+    const contents = JSON.stringify(state);
+    for (let n = 1; ; n += 1) {
+      const fileName = `${n === 1 ? name : `${name} ${n}`}.json`;
+      const path = folderPath(fileName);
+      let there = null;
+      try { there = await (await folder.handle.getFileHandle(fileName)).getFile(); } catch { /* free */ }
+      if (there && !await sameState(there, contents)) continue;
+      const handle = await folder.handle.getFileHandle(fileName, { create: true });
+      if (!there) await writeFileHandle(handle, text);
+      if (!folderDocs.has(path)) folderDocs.set(path, { path, name: documentNameFromFile(handle), handle });
+      return path;
+    }
+  }
+
   /** Add one picked or dropped file to the document list; resolves its path. */
   async function addFile({ handle = null, file = null }) {
     if (handle) {
@@ -396,6 +418,7 @@ export function createBrowserPersistenceAdapter({
       await remember({ key: `file:${path}`, kind: 'file', path, name: record.name, handle });
       return path;
     }
+    if (folder?.inBrowser) return importDesign(file);
     const state = JSON.parse(await file.text());
     const path = uniqueOpenedPath(file.name || 'circuit.json');
     opened.set(path, { path, name: documentNameFromFile(file), handle: null, state });
@@ -404,7 +427,16 @@ export function createBrowserPersistenceAdapter({
 
   async function addFiles(picked) {
     const paths = [];
-    for (const item of picked) paths.push(await addFile(item));
+    let failure = null;
+    for (const item of picked) {
+      try {
+        paths.push(await addFile(item));
+      } catch (error) {
+        // One file that is not a design does not stop the others.
+        failure ||= error;
+      }
+    }
+    if (failure && !paths.length) throw failure;
     return [...new Set(paths)];
   }
 
@@ -473,6 +505,24 @@ export function createBrowserPersistenceAdapter({
     }
     await useFolder(null, { name, files: docs });
     return { path: name };
+  }
+
+  const give = (items) => (download
+    ? (items.forEach(({ name, contents, type }) => download(contents, name, type)), 'downloaded')
+    : giveFiles(items, { window: windowImpl }));
+
+  /** Copies of the designs at `paths` (all in the folder without it) to a
+   *  place outside the browser. Resolves how many, and the way they went. */
+  async function shareCopies(paths = null) {
+    await ready;
+    if (!paths) await listFolder();
+    const records = paths ? paths.map(recordFor).filter(Boolean) : [...folderDocs.values()];
+    const items = [];
+    for (const record of records) {
+      const contents = record.handle ? await (await record.handle.getFile()).text() : JSON.stringify(record.state, null, 2);
+      items.push({ name: `${record.name}.json`, contents, type: 'application/json' });
+    }
+    return { count: items.length, way: items.length ? await give(items) : null };
   }
 
   const canChooseExportFolder = () => typeof windowImpl?.showDirectoryPicker === 'function';
@@ -633,7 +683,7 @@ export function createBrowserPersistenceAdapter({
     }
     // Without file handles the browser can only download the document.
     const saved = stamped(record.name, await previousState(record));
-    makeDownload(download, contentFor(saved), `${record.name}.json`, 'application/json');
+    (download || downloadFile)(contentFor(saved), `${record.name}.json`, 'application/json');
     record.state = saved;
     if (record.legacy) writeLegacy();
     return { name: record.name, path: record.path, dir: dirOf(record), state: record.state, downloaded: true, ...(saved.history ? { history: saved.history } : {}) };
@@ -686,7 +736,7 @@ export function createBrowserPersistenceAdapter({
       await ready;
       const handles = (await Promise.all(pending.map((promise) => promise?.catch(() => null)))).filter(Boolean);
       const directory = handles.find((handle) => handle.kind === 'directory');
-      if (directory) {
+      if (directory && !folder?.inBrowser) {
         await useFolder(directory);
         return { folder: directory.name, paths: [] };
       }
@@ -744,6 +794,7 @@ export function createBrowserPersistenceAdapter({
       return { path: record.path, dir: dirOf(record), name: record.name };
     },
     openDropped,
+    shareCopies,
     load,
     revision,
     requestAccess,
@@ -809,25 +860,14 @@ export function createBrowserPersistenceAdapter({
       }
       // A folder this browser no longer knows (or never can) downloads.
       dir = BROWSER_DOWNLOADS;
-      const paths = [];
-      if (supported.includes('svg')) {
-        const fileName = `${name}.svg`;
-        makeDownload(download, svg, fileName, 'image/svg+xml');
-        paths.push(`${dir}/${fileName}`);
-      }
-      if (supported.includes('html')) {
-        const fileName = `${name}.html`;
-        makeDownload(download, report, fileName, 'text/html');
-        paths.push(`${dir}/${fileName}`);
-      }
-      if (supported.includes('png')) {
-        const fileName = `${name}.png`;
-        const image = dataUrlBlob(png);
-        if (prepared?.pngHandle) await writeFileHandle(prepared.pngHandle, image);
-        else makeDownload(download, image, fileName, 'image/png');
-        paths.push(`${dir}/${fileName}`);
-      }
-      return { dir, paths, notes: ['Files were downloaded by the browser.'] };
+      const types = { svg: 'image/svg+xml', html: 'text/html', png: 'image/png' };
+      const items = ['svg', 'html', 'png'].filter((format) => supported.includes(format))
+        .map((format) => ({ name: `${name}.${format}`, contents: contentsOf(format), type: types[format] }));
+      const paths = items.map((item) => `${dir}/${item.name}`);
+      const picked = prepared?.pngHandle && items.find((item) => item.type === types.png);
+      if (picked) await writeFileHandle(prepared.pngHandle, picked.contents);
+      const way = await give(items.filter((item) => item !== picked));
+      return { dir, paths, notes: [way === 'shared' ? 'The files went to the app that you picked.' : 'Files were downloaded by the browser.'] };
     },
   };
 }

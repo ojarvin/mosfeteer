@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Mosfeteer</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="style.css" />
@@ -62,6 +62,8 @@
           <button id="btn-open-file" type="button" role="menuitem" data-icon="folder-open">Open… <kbd>Ctrl/Cmd+O</kbd></button>
           <button id="btn-save-as" type="button" role="menuitem" data-icon="save">Save as… <kbd>Ctrl/Cmd+Shift+S</kbd></button>
           <button id="btn-export" type="button" role="menuitem" data-icon="download">Export… <kbd>Ctrl/Cmd+E</kbd></button>
+          <button id="btn-share-design" type="button" role="menuitem" data-icon="share" hidden>Copy to Files…</button>
+          <button id="btn-share-all" type="button" role="menuitem" data-icon="share" hidden>Back up all designs…</button>
           <button id="btn-history" type="button" role="menuitemcheckbox" aria-checked="false" data-icon="history">History <kbd>Shift+Y</kbd></button>
           <button id="btn-rename-document" type="button" role="menuitem" data-icon="text" disabled>Rename…</button>
           <button id="btn-reveal-document" type="button" role="menuitem" data-icon="folder" disabled>Show in folder</button>
@@ -380,6 +382,7 @@
         <button id="touch-mirror" type="button" class="mode-control" data-icon="mirror-x" title="Mirror (Shift+R)" aria-label="Mirror" disabled>Mirror</button>
         <button id="touch-delete" type="button" class="mode-control" data-icon="trash" title="Delete (dd)" aria-label="Delete the selection" disabled>Delete</button>
         <span class="mode-separator" role="separator" aria-hidden="true"></span>
+        <button id="touch-fit" type="button" class="mode-control" data-icon="fit" title="Fit (f)" aria-label="Fit the drawing">Fit</button>
         <button id="touch-finish" type="button" class="mode-control" data-icon="check" title="Finish (Enter)" aria-label="Finish" disabled>Finish</button>
         <button id="touch-cancel" type="button" class="mode-control" data-icon="x-circle" title="Cancel (Esc)" aria-label="Cancel" disabled>Cancel</button>
       </div>

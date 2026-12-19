@@ -1,23 +1,27 @@
 /**
  * The touch bar, at the bottom of the drawing: the actions that a finger or
  * a pen has no keys for. It shows after touch or pen input, and goes after a
- * press with the mouse. Its buttons press the keys, so each action is the
- * key's own in each tool. Select more has no key: it stands for a held Shift.
+ * press with the mouse. Most of its buttons press the keys, so each action is
+ * the key's own in each tool. Delete and Fit act directly (`run`): they work
+ * in each tool. Select more has no key: it stands for a held Shift.
  * The controls are larger (`data-touch` on the page, style.css) when it shows.
  */
 
 import { canvasEl } from './elements.js';
 import { touchScreenOnly } from './interaction.js';
+import { touchHint, touchMessage } from './touch-text.js';
+import { appleTouchDevice } from './web-app.js';
 
 const barEl = document.getElementById('touch-bar');
 const selectMoreEl = document.getElementById('touch-select-more');
-const KEY_BUTTONS = [
+const ACTION_BUTTONS = [
   ['touch-rotate', 'transform', { key: 'r' }],
   ['touch-mirror', 'transform', { key: 'R', shiftKey: true }],
-  ['touch-delete', 'remove', null],
+  ['touch-delete', 'remove', null, 'remove'],
+  ['touch-fit', 'fit', null, 'fit'],
   ['touch-finish', 'finish', { key: 'Enter' }],
   ['touch-cancel', 'cancel', { key: 'Escape' }],
-].map(([id, can, key]) => ({ el: document.getElementById(id), can, key }));
+].map(([id, can, key, run]) => ({ el: document.getElementById(id), can, key, run }));
 
 let selectMore = false;
 
@@ -27,6 +31,11 @@ const RESIZE_AFTER_MS = 100;
 
 /** Whether the last press was a finger's or a pen's. */
 export const usingTouch = () => !!barEl && !barEl.hidden;
+
+/** A hint of short parts, and a text of sentences, in the words of the input
+ *  in use (touch-text.js). */
+export const inputHint = (text) => (usingTouch() ? touchHint(text) : text);
+export const inputText = (text) => (usingTouch() ? touchMessage(text) : text);
 
 /** Larger controls for a finger, the normal ones for a mouse. */
 function sizeControls() {
@@ -44,8 +53,8 @@ export const selectingMore = () => selectMore;
  *  text, such as a label on the drawing. This limit stops that zoom, and two
  *  fingers can still zoom the page there. Other browsers apply the limit to
  *  the fingers too, so they do not get it. */
-function keepPageScale({ platform = '', maxTouchPoints = 0 } = navigator) {
-  if (!/^(iPad|iPhone|iPod)/.test(platform) && !(platform === 'MacIntel' && maxTouchPoints > 1)) return;
+function keepPageScale() {
+  if (!appleTouchDevice()) return;
   const viewport = document.querySelector('meta[name="viewport"]');
   if (viewport) viewport.content += ', maximum-scale=1';
 }
@@ -66,14 +75,16 @@ function showTouchBar(on) {
 /** Enable the buttons that can act now; render() calls it. */
 export function syncTouchBar(can) {
   if (!barEl || barEl.hidden) return;
-  for (const button of KEY_BUTTONS) {
+  for (const button of ACTION_BUTTONS) {
     const off = !can[button.can] && !(button.can === 'cancel' && selectMore);
     if (button.el.disabled !== off) button.el.disabled = off;
   }
 }
 
-/** `remove()` deletes the selection; `render()` draws the editor again. */
-export function installTouchBar({ remove, render }) {
+/** `remove()` deletes the selection, `fit()` shows all of the drawing, and
+ *  `render()` draws the editor again. */
+export function installTouchBar({ remove, fit, render }) {
+  const actions = { remove, fit };
   if (!barEl) return;
   window.addEventListener('pointerdown', (ev) => {
     const on = ev.pointerType === 'touch' || ev.pointerType === 'pen';
@@ -91,12 +102,12 @@ export function installTouchBar({ remove, render }) {
     setSelectMore(!selectMore);
     render();
   });
-  for (const { el, key } of KEY_BUTTONS) {
+  for (const { el, key, run } of ACTION_BUTTONS) {
     el.addEventListener('click', () => {
       if (key?.key === 'Escape') setSelectMore(false);
       canvasEl.focus({ preventScroll: true });
       if (key) canvasEl.dispatchEvent(new KeyboardEvent('keydown', { ...key, bubbles: true, cancelable: true }));
-      else remove();
+      else actions[run]();
       render();
     });
   }

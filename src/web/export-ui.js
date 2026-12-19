@@ -344,6 +344,7 @@ async function writeExportFiles(request, { prepared = null, overwrite = false, o
   try {
     return { ...await persistence.exportFiles({ ...request, ...(overwrite ? { overwrite: true } : {}) }, { prepared }), overwrite };
   } catch (err) {
+    if (err.code === 'canceled') return null;
     if (err.code !== 'exists') throw err;
     const files = (err.existing || []).map((path) => path.split(/[\\/]/).pop());
     const replace = await confirmChoice({

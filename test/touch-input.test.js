@@ -9,10 +9,12 @@ afterEach(() => mock.timers.reset());
 /** A recognizer and the log of what it told its host. */
 function rig(answers = {}) {
   const log = [];
-  const host = { idle: () => true, dragKind: () => 'press', hold: () => 'radial', down: () => false, ...answers };
+  const host = { idle: () => true, dragKind: () => 'press', hold: () => 'radial', down: () => false, ghost: () => false, ...answers };
   for (const name of ['tap', 'press', 'box', 'aim', 'move', 'release', 'cancel', 'doubleTap', 'radialEnd', 'panStart', 'pan', 'panEnd', 'pinchStart', 'pinch', 'pinchEnd']) {
     host[name] = () => { log.push(name); };
   }
+  host.turn = (direction) => { log.push(direction > 0 ? 'clockwise' : 'counterclockwise'); };
+  host.flip = (axis) => { log.push(`flip ${axis}`); };
   const input = createTouchInput(host);
   const ev = (id, x, y, pointerType = 'touch') => ({ pointerId: id, clientX: x, clientY: y, pointerType });
   return {
@@ -93,6 +95,86 @@ test('a second finger pinches: no press is told, and a drag on its way is cancel
   const dragging = rig();
   dragging.down(1, 100, 100); dragging.move(1, 150, 100); dragging.down(2, 200, 100);
   assert.deepEqual(dragging.log, ['press', 'move', 'cancel', 'pinchStart']);
+});
+
+/** A ghost that finger 1 holds at (300, 300), with the log empty. */
+function held(answers = {}) {
+  const t = rig({ dragKind: () => 'aim', ghost: () => true, ...answers });
+  t.down(1, 280, 300);
+  t.move(1, 300, 300);
+  t.log.length = 0;
+  return t;
+}
+
+/** Finger 2 goes around (300, 300) from one angle to another, in degrees. */
+function twist(t, from, to, radius = 150) {
+  const at = (deg) => [300 + radius * Math.cos((deg * Math.PI) / 180), 300 + radius * Math.sin((deg * Math.PI) / 180)];
+  t.down(2, ...at(from));
+  const step = Math.sign(to - from) * 5;
+  for (let deg = from; deg !== to; deg += step) t.move(2, ...at(deg + step));
+  return () => t.up(2, ...at(to));
+}
+
+test('a twist beside a held ghost turns it a step at a time, in the direction of the fingers', () => {
+  const t = held();
+  let up = twist(t, 0, 45);
+  assert.deepEqual(t.log, ['clockwise'], 'one comfortable twist is one turn');
+  up();
+  up = twist(t, 10, -100);
+  assert.deepEqual(t.log, ['clockwise', 'counterclockwise', 'counterclockwise']);
+  up();
+  t.log.length = 0;
+  twist(t, 170, 230)();
+  assert.deepEqual(t.log, ['clockwise'], 'also across the half circle');
+  t.log.length = 0;
+  t.down(2, 450, 300);
+  for (const deg of [40, 25, 40, 25, 40]) t.move(2, 300 + 150 * Math.cos((deg * Math.PI) / 180), 300 + 150 * Math.sin((deg * Math.PI) / 180));
+  assert.deepEqual(t.log, ['clockwise'], 'fingers that tremble at the limit do not flutter the ghost');
+  t.up(2, 400, 400);
+  t.log.length = 0;
+  t.move(1, 320, 300);
+  t.up(1, 320, 300);
+  assert.deepEqual(t.log, ['aim', 'tap'], 'the first finger goes on and puts it down');
+});
+
+test('a tap beside a held ghost flips it left to right, above or below it top to bottom', () => {
+  for (const [x, y, axis] of [[420, 320, 'x'], [180, 290, 'x'], [310, 420, 'y'], [280, 180, 'y']]) {
+    const t = held();
+    t.down(2, x, y); t.up(2, x, y);
+    assert.deepEqual(t.log, [`flip ${axis}`]);
+  }
+  const t = held();
+  t.down(2, 420, 300);
+  mock.timers.tick(HOLD_MS + 1);
+  t.up(2, 420, 300);
+  assert.deepEqual(t.log, [], 'a finger that rests is not a tap');
+});
+
+test('two fingers nearer or farther zoom with the ghost still under the first one', () => {
+  const t = held();
+  t.down(2, 400, 300);
+  t.move(2, 410, 300);
+  assert.deepEqual(t.log, [], 'not yet known');
+  t.move(2, 440, 300);
+  t.move(1, 290, 300);
+  assert.deepEqual(t.log, ['pinchStart', 'pinch', 'aim', 'pinch', 'aim']);
+  t.up(2, 440, 300);
+  t.up(1, 290, 300);
+  assert.deepEqual(t.log.slice(5), ['pinchEnd', 'tap'], 'no turn, no flip, and no pan');
+  const moving = held({ dragKind: () => 'press' });
+  moving.down(2, 400, 300); moving.move(2, 460, 300); moving.up(1, 300, 300);
+  assert.deepEqual(moving.log, ['pinchStart', 'pinch', 'move', 'pinchEnd', 'release'], 'a move, put down beside the second finger');
+  moving.move(2, 500, 300); moving.up(2, 500, 300);
+  assert.equal(moving.log.length, 5, 'the finger that is left does nothing');
+});
+
+test('a hold takes the ghost for a second finger', () => {
+  const t = rig({ hold: () => 'aim', dragKind: () => 'aim', ghost: () => true });
+  t.down(1, 300, 300);
+  mock.timers.tick(HOLD_MS);
+  t.down(2, 420, 300); t.up(2, 420, 300);
+  t.up(1, 300, 300);
+  assert.deepEqual(t.log, ['flip x', 'tap']);
 });
 
 test('a press that closes a text field does only that, and a canceled pointer leaves nothing', () => {

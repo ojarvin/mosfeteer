@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Circuit } from '../src/core/model.js';
 import { createBrowserPersistenceAdapter } from '../src/web/persistence.js';
+import { appFolder } from '../src/web/app-folder.js';
+import { giveFiles } from '../src/web/share-files.js';
 
 const drawing = () => new Circuit().toJSON();
 const json = (value) => `${JSON.stringify(value, null, 2)}\n`;
@@ -430,4 +432,98 @@ test('an export folder is its own: exports are written there and the workspace s
   const fallback = await persistence.exportFiles({ dir: 'elsewhere', name: 'amp', formats: ['svg'], svg: '<svg/>' });
   assert.deepEqual(downloads, ['amp.svg']);
   assert.equal(fallback.dir, 'Browser downloads');
+});
+
+/** The storage of the browser's own folder (app-folder.js), in memory. */
+function memoryFiles() {
+  const files = new Map();
+  let clock = 1;
+  return {
+    files,
+    all: async () => [...files.values()].map(({ info }) => info),
+    info: async (name) => files.get(name)?.info,
+    text: async (name) => files.get(name)?.text,
+    write: async (name, text) => { files.set(name, { text, info: { name, lastModified: clock += 1, size: text.length } }); },
+    remove: async (name) => { files.delete(name); },
+  };
+}
+
+const pickedFile = (name, text) => ({ name, text: async () => text });
+
+test('the folder that the browser keeps is the workspace: saved into, listed after a reload, renamed, and deleted from', async () => {
+  const files = memoryFiles();
+  let asked = 0;
+  const open = () => createBrowserPersistenceAdapter({ storage: memoryStorage(), handleStore: memoryHandleStore(), windowImpl: {}, designsFolder: appFolder({ files, persist: () => { asked += 1; } }) });
+  const first = open();
+  const empty = await first.workspace();
+  assert.deepEqual(empty.folder, { name: 'My designs', locked: false, writable: true, inBrowser: true });
+  assert.deepEqual(empty.documents, []);
+  const saved = await first.save({ name: 'amp' }, drawing(), { savePoint: true });
+  assert.equal(saved.downloaded, undefined, 'a real save, not a download');
+  await assert.rejects(first.save({ name: 'amp' }, drawing()), { code: 'exists' });
+  await first.save({ path: saved.path }, drawing(), { overwrite: true });
+  assert.equal(asked, 1, 'the browser is asked one time to keep the data');
+
+  const second = open();
+  const { documents } = await second.workspace();
+  assert.deepEqual(documents.map((doc) => [doc.name, doc.path]), [['amp', saved.path]]);
+  assert.deepEqual((await second.load(saved.path)).state.names, ['amp']);
+  // Another window saved it after this one read it.
+  await first.save({ path: saved.path }, drawing(), { overwrite: true });
+  await assert.rejects(second.save({ path: saved.path }, drawing(), { overwrite: true }), { code: 'changed' });
+  assert.equal(second.deletesFile(saved.path), true);
+  await second.delete(saved.path);
+  assert.deepEqual((await open().workspace()).documents, []);
+});
+
+test('opened files are copied into that folder: the same one is found again, a different one gets a number', async () => {
+  const files = memoryFiles();
+  let picked = [];
+  const adapter = createBrowserPersistenceAdapter({ storage: memoryStorage(), handleStore: memoryHandleStore(), windowImpl: {}, designsFolder: appFolder({ files, persist: () => {} }), pickOpenFile: async () => picked });
+  const text = json(named(drawing(), 'amp'));
+  picked = [pickedFile('amp.json', text), pickedFile('notes.json', '{"a": 1'), pickedFile('bias.json', text)];
+  assert.equal((await adapter.pickFile({ mode: 'open' })).paths.length, 2, 'the file that is no design does not stop the others');
+  picked = [pickedFile('amp.json', text)];
+  assert.equal((await adapter.pickFile({ mode: 'open' })).name, 'amp');
+  picked = [pickedFile('amp.json', json(named(drawing(), 'other')))];
+  assert.equal((await adapter.pickFile({ mode: 'open' })).name, 'amp 2');
+  assert.deepEqual([...files.files.keys()].sort(), ['amp 2.json', 'amp.json', 'bias.json']);
+  picked = [pickedFile('notes.json', '{"a": 1')];
+  await assert.rejects(adapter.pickFile({ mode: 'open' }), /"notes.json" is not a design/);
+});
+
+test('copies go out of that folder, and a full or refused storage says so', async () => {
+  const files = memoryFiles();
+  const downloads = [];
+  const options = { storage: memoryStorage(), handleStore: memoryHandleStore(), windowImpl: {}, download: (contents, name) => downloads.push([name, contents]) };
+  const adapter = createBrowserPersistenceAdapter({ ...options, designsFolder: appFolder({ files, persist: () => {} }) });
+  assert.deepEqual(await adapter.shareCopies(), { count: 0, way: null });
+  const { path } = await adapter.save({ name: 'amp' }, drawing());
+  await adapter.save({ name: 'bias' }, drawing());
+  assert.deepEqual(await adapter.shareCopies([path]), { count: 1, way: 'downloaded' });
+  assert.deepEqual(await adapter.shareCopies(), { count: 2, way: 'downloaded' });
+  assert.deepEqual(downloads.map(([name]) => name), ['amp.json', 'amp.json', 'bias.json']);
+  assert.equal(downloads[0][1], files.files.get('amp.json').text);
+  files.write = async () => { throw Object.assign(new Error('quota'), { name: 'QuotaExceededError' }); };
+  await assert.rejects(adapter.save({ path }, drawing(), { overwrite: true }), /no more space for designs/);
+  // A private window that refuses the storage: the page works, and Save downloads.
+  const refused = createBrowserPersistenceAdapter({ ...options, designsFolder: appFolder({ files: { ...files, all: async () => { throw new Error('denied'); } } }) });
+  assert.equal((await refused.workspace()).folder, null);
+  assert.equal((await refused.save({ name: 'amp' }, drawing())).downloaded, true);
+});
+
+test('a tablet gets the share sheet; a closed sheet is canceled, and a late tap downloads', async () => {
+  const items = [{ name: 'amp.json', contents: '{}', type: 'application/json' }];
+  const run = async (share, { points = 5, window: win = {} } = {}) => {
+    const log = [];
+    const navigator = { maxTouchPoints: points, canShare: ({ files }) => files.length > 0, share: async ({ files }) => { log.push(`share ${files[0].name}`); await share?.(); } };
+    const way = await giveFiles(items, { download: (contents, name) => log.push(`download ${name}`), navigator, window: win });
+    return [way, ...log];
+  };
+  const fail = (name) => () => { throw Object.assign(new Error(name), { name }); };
+  assert.deepEqual(await run(), ['shared', 'share amp.json']);
+  assert.deepEqual(await run(null, { points: 0 }), ['downloaded', 'download amp.json']);
+  assert.deepEqual(await run(null, { window: { showSaveFilePicker() {} } }), ['downloaded', 'download amp.json']);
+  assert.deepEqual(await run(fail('NotAllowedError')), ['downloaded', 'share amp.json', 'download amp.json']);
+  await assert.rejects(run(fail('AbortError')), { code: 'canceled' });
 });

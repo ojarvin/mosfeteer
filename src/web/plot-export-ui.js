@@ -9,6 +9,7 @@ import { element as el } from './dom.js';
 import { plotCsv, plotSeries, seriesTable } from '../core/plot-export.js';
 import { logLine } from './status-bar-ui.js';
 import { canvasEl } from './elements.js';
+import { giveFiles } from './share-files.js';
 
 const PREVIEW_ROWS = 8;
 const SEPARATORS = [[',', 'Comma'], [';', 'Semicolon'], ['\t', 'Tab']];
@@ -20,7 +21,8 @@ function suggestedName(plot) {
   return `${file || KIND_NAMES[plot.kind] || 'bode'}.csv`;
 }
 
-/** Save `text` as `name`: where the save picker says, else as a download. */
+/** Save `text` as `name`: where the save picker says, else with the share
+ *  sheet or as a download. Resolves the name, or null when it is canceled. */
 async function saveText(text, name) {
   if (typeof window.showSaveFilePicker === 'function') {
     try {
@@ -34,12 +36,12 @@ async function saveText(text, name) {
       if (error?.name !== 'NotSupportedError' && error?.name !== 'SecurityError') throw error;
     }
   }
-  const url = URL.createObjectURL(new Blob([text], { type: 'text/csv' }));
-  const link = el('a', { href: url, download: name, hidden: true });
-  document.body.append(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 0);
+  try {
+    await giveFiles([{ name, contents: text, type: 'text/csv' }]);
+  } catch (error) {
+    if (error.code === 'canceled') return null;
+    throw error;
+  }
   return name;
 }
 

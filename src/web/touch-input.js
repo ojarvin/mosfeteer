@@ -8,9 +8,17 @@
  *                        selection box, or a tool that acts at the release
  *   two fingers          the view moves and zooms
  *
+ * When a finger holds a ghost (a part on its way to its place, a copy, a
+ * move), the ghost stays under that finger, and a second finger:
+ *
+ *   twists               turns the ghost, 90 degrees a step
+ *   moves nearer, away   zooms
+ *   taps                 flips the ghost: beside the first finger left to
+ *                        right, above or below it top to bottom
+ *
  * The editor hears of a press only when it is known, so a second finger has
- * no edit to take back. If a drag is already an edit, the second finger
- * cancels it. This module knows no page and no drawing: `host` (main.js)
+ * no edit to take back. If a different drag is already an edit, the second
+ * finger cancels it. This module knows no page and no drawing: `host` (main.js)
  * does the work, and the tests give a host of their own.
  */
 
@@ -22,18 +30,86 @@ export const HOLD_MS = 450;
 /** Two taps in this time and at this distance are a double tap. */
 export const DOUBLE_TAP_MS = 350;
 export const DOUBLE_TAP_REACH = 28;
+/** How far a second finger moves beside a ghost before it is a twist or a
+ *  zoom, in px. */
+export const GRIP_SLOP = 18;
+/** The twist for each turn of the ghost, and how far past the middle of two
+ *  turns the fingers go before the ghost follows: it does not flutter there. */
+const TWIST_STEP = Math.PI / 3;
+const TWIST_REACH = TWIST_STEP / 2 + Math.PI / 36;
 
 export function createTouchInput(host) {
   const pointers = new Map(); // id -> { x, y }, in the order they came down
-  let press = null; // { id, start, pen, phase, timer }
+  let press = null; // { id, start, pen, phase, timer, last }
+  // The second finger beside a held ghost: { id, at, from, moved, kind,
+  // heading, angle, turns }, where kind is null, 'twist', or 'zoom'.
+  let grip = null;
   let pinching = false;
   let lastTap = null; // { x, y, at }
 
   const at = (ev) => ({ x: ev.clientX, y: ev.clientY });
   const firstTwo = () => [...pointers.values()].slice(0, 2);
 
+  const headingOf = ([a, b]) => Math.atan2(b.y - a.y, b.x - a.x);
+  const spreadOf = ([a, b]) => Math.hypot(b.x - a.x, b.y - a.y);
+
+  function startGrip(id) {
+    const points = firstTwo();
+    grip = { id, at: Date.now(), from: points, moved: 0, kind: null, heading: headingOf(points), angle: 0, turns: 0 };
+  }
+
+  function endGrip() {
+    if (grip?.kind === 'zoom') host.pinchEnd();
+    grip = null;
+  }
+
+  /** The held finger's drag goes on: the ghost is under it. */
+  function follow(ev) {
+    if (press.phase === 'aim') host.aim(ev);
+    else host.move(ev);
+  }
+
+  function moveGrip(ev) {
+    if (ev.pointerId === press.id) press.last = ev;
+    const points = firstTwo();
+    if (ev.pointerId === grip.id) {
+      grip.moved = Math.max(grip.moved, Math.hypot(points[1].x - grip.from[1].x, points[1].y - grip.from[1].y));
+    }
+    // The turn goes on past a half circle: each move adds its own part.
+    const heading = headingOf(points);
+    grip.angle += Math.atan2(Math.sin(heading - grip.heading), Math.cos(heading - grip.heading));
+    grip.heading = heading;
+    if (!grip.kind) {
+      const spread = spreadOf(grip.from);
+      const across = Math.abs(grip.angle) * spread;
+      const along = Math.abs(spreadOf(points) - spread);
+      if (Math.max(across, along) > GRIP_SLOP) {
+        grip.kind = across > along ? 'twist' : 'zoom';
+        if (grip.kind === 'zoom') host.pinchStart(points);
+      }
+    }
+    if (grip.kind === 'zoom') host.pinch(points);
+    // The view can move under a finger that does not.
+    if (grip.kind === 'zoom' || ev.pointerId === press.id) follow(press.last);
+    if (grip.kind !== 'twist') return;
+    while (Math.abs(grip.angle - grip.turns * TWIST_STEP) > TWIST_REACH) {
+      const direction = Math.sign(grip.angle - grip.turns * TWIST_STEP);
+      grip.turns += direction;
+      host.turn(direction);
+    }
+  }
+
+  /** The second finger left the ghost: a tap flips it. */
+  function releaseGrip() {
+    const { kind, at: since, moved, from: [held, second] } = grip;
+    endGrip();
+    if (kind || moved > TOUCH_SLOP || Date.now() - since > HOLD_MS) return;
+    host.flip(Math.abs(second.x - held.x) >= Math.abs(second.y - held.y) ? 'x' : 'y');
+  }
+
   /** End the press with no effect: an edit on its way is canceled. */
   function abandon() {
+    endGrip();
     if (!press) return;
     clearTimeout(press.timer);
     const { phase } = press;
@@ -96,10 +172,12 @@ export function createTouchInput(host) {
       }
       pointers.set(ev.pointerId, at(ev));
       if (pointers.size > 1) {
-        if (pointers.size === 2) startPinch();
+        if (pointers.size > 2) return;
+        if ((press?.phase === 'aim' || press?.phase === 'drag') && host.ghost()) startGrip(ev.pointerId);
+        else startPinch();
         return;
       }
-      press = { id: ev.pointerId, start: ev, pen, phase: 'wait', timer: 0 };
+      press = { id: ev.pointerId, start: ev, pen, phase: 'wait', timer: 0, last: ev };
       if (host.down(ev)) press.phase = 'spent';
       else press.timer = setTimeout(hold, HOLD_MS);
     },
@@ -111,7 +189,12 @@ export function createTouchInput(host) {
         host.pinch(firstTwo());
         return;
       }
+      if (grip) {
+        if (ev.pointerId === press.id || ev.pointerId === grip.id) moveGrip(ev);
+        return;
+      }
       if (!press || press.id !== ev.pointerId) return;
+      press.last = ev;
       if (press.phase === 'wait') {
         const moved = Math.hypot(ev.clientX - press.start.clientX, ev.clientY - press.start.clientY);
         if (moved <= (press.pen ? PEN_SLOP : TOUCH_SLOP)) return;
@@ -135,10 +218,16 @@ export function createTouchInput(host) {
         if (!rest) return;
         // One finger of the two stays down: it moves the view.
         const start = { pointerId: rest[0], pointerType: 'touch', clientX: rest[1].x, clientY: rest[1].y };
-        press = { id: rest[0], start, pen: false, phase: 'pan', timer: 0 };
+        press = { id: rest[0], start, pen: false, phase: 'pan', timer: 0, last: start };
         host.panStart(start);
         return;
       }
+      if (grip?.id === ev.pointerId) {
+        releaseGrip();
+        return;
+      }
+      // The finger that holds the ghost puts it down, also beside a second one.
+      if (press?.id === ev.pointerId) endGrip();
       if (!press || press.id !== ev.pointerId) return;
       clearTimeout(press.timer);
       const { phase } = press;
@@ -159,7 +248,8 @@ export function createTouchInput(host) {
         pointers.clear();
         return;
       }
-      if (press?.id === ev.pointerId) abandon();
+      if (grip?.id === ev.pointerId) endGrip();
+      else if (press?.id === ev.pointerId) abandon();
     },
   };
 }

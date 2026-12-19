@@ -36,6 +36,20 @@ save picker asks instead (suggesting `untitled.json`). Browser-only, the
 first save to a file of its own (not into a folder) adds a one-time tip to
 open a folder for the designs.
 
+A browser with no folder picker (Safari on an iPad, Firefox) gets a folder
+that the browser keeps for the site: `src/web/app-folder.js`, a directory
+handle over IndexedDB, so the workspace, Save, rename, delete, and the Atlas
+need no case of their own. `workspace().folder.inBrowser` marks it. There,
+opened and dropped files are copied in, Save as asks only for a name, and
+More has Copy to Files and Back up all designs (`shareCopies`, through the
+share sheet on a touch device, else downloads: `src/web/share-files.js`). On
+a web host the browser-only build is also an installable app
+(`src/web/web-app.js`): a manifest, icons, and `service-worker.js`, which the
+build completes with the file list of one version. The page comes from the
+host when it answers in 3 s, else from the store; each asset's address has a
+hash of its contents, so the files are of one version. A page opened from a
+file gets none of these.
+
 Core keyboard vocabulary. The editor keys -- the keymap's first section,
 'anywhere in the editor' (`EDITOR_KEYS`, `src/web/toolbar.js`): the window,
 panel, and view toggles, `#`, `?`, `Shift+Backspace` -- answer wherever the
@@ -164,8 +178,12 @@ Fingers and pens go through one recognizer (`src/web/touch-input.js`, with
 no page of its own; its host is in main.js): a press waits until it is a
 tap, a double tap (within 350 ms), a hold (450 ms), a drag, or two fingers,
 and only then reaches `canvasMouseDown`, so a pinch never leaves an edit
-behind. Two fingers always move and zoom the view (`pinchedView`, the
-Atlas's too) and cancel a drag in progress. A finger's drag on paper pans,
+behind. Two fingers move and zoom the view (`pinchedView`, the Atlas's too)
+and cancel a drag in progress, except beside a ghost that one finger holds
+(insert, copy, move, or a part's own drag: `turnableGhost`). There the ghost
+stays under the first finger, and the second one, by what it does first,
+twists (90 degrees a step), zooms, or taps (a flip: beside the first finger
+left to right, above or below it top to bottom). A finger's drag on paper pans,
 on an object edits as the mouse's; a pen's drag on paper boxes. A tool that
 places (a ghost, a wire's next point, a label) aims while the finger is down
 and acts where it lifts; with the Wire tool a drag draws from its press. A
@@ -173,8 +191,13 @@ double tap opens an object's context menu, on paper the insert menu. A hold
 opens the radial menu, which stays open when it is let go in the center
 (`keepRadialMenu`). The input is told by each event's `pointerType`, never
 by the device. The touch bar (`src/web/touch-bar.js`) shows after touch or
-pen input and goes after a mouse press; its buttons press the keys, and
-Select more stands for a held Shift. Its state also sets `data-touch` on the
+pen input and goes after a mouse press; its buttons press the keys (Delete
+and Fit act directly), and Select more stands for a held Shift. In that state
+(`usingTouch`) hints, messages, and placeholders go through
+`src/web/touch-text.js`, which turns clicks into taps and drops the parts
+that name a key, so a new hint is written one time, for the mouse; tips and
+the key strip stay away. x₂ and x² (`src/web/markup-bar.js`) show beside a
+focused text field of `MARKUP_FIELDS` and press Ctrl+, and Ctrl+. in it. Its state also sets `data-touch` on the
 page (after the press ends, so a tap acts where it landed), and the end of
 `style.css` sizes the controls from it: `--touch-h`, `--touch-h-sm` in dense
 rows, fields of 16 px, and submenus that open in place under their row. A

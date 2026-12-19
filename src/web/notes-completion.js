@@ -11,6 +11,7 @@
 
 import { mentionToken, noteCompletion } from '../core/notes.js';
 import { element as el, replaceFieldText } from './dom.js';
+import { inputText } from './touch-bar.js';
 
 /** Where the text cursor of `field` is, in pixels from the field's top-left
  *  (scrolling included): a hidden copy of the text up to the text cursor. */
@@ -53,7 +54,7 @@ export function attachNoteCompletion(field, names, { canvas = null, figureAt = n
   let armed = null;
   const picks = { figure: figureAt, design: figureAt, mention: mentionAt };
   const picksFrom = (kind) => (canvas && picks[kind]) || null;
-  const hint = (kind) => (kind === 'mention' ? 'Or click a part or a net on the drawing' : 'Or click a figure on the drawing');
+  const hint = (kind) => inputText(kind === 'mention' ? 'Or click a part or a net on the drawing' : 'Or click a figure on the drawing');
 
   const close = () => {
     found = null;

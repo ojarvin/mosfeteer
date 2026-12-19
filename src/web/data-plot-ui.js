@@ -34,6 +34,7 @@ import { afterRender, alignLegendColumn, commit, onDocumentShown, render, setLab
 import { PLACE, floatingWindow } from './floating-window.js';
 import { sweepPlotEditor } from './sweep-plot.js';
 import { updatablePlot, updatePlot } from './signal-flow-ui.js';
+import { inputText } from './touch-bar.js';
 
 /** Past this a file is refused rather than read into the page. */
 const MAX_FILE_BYTES = 50 * 1024 * 1024;
@@ -527,7 +528,7 @@ function plotEditor(draft, { onRemove = null, onAxis = () => {}, onMove = null, 
   };
   refresh();
   return {
-    parts: [grid.el, shareRow, el('p', { class: 'field-hint', text: 'Drag to move the view. Right-drag to zoom to a box. Use the wheel to zoom. Double-click to see the full plot. The plot on the drawing keeps this zoom. A trace lower in the list is drawn on top. To give a trace its own subplot, drag its handle ⠿ to a side of a subplot. To move a trace into a subplot, drop it on the subplot. You can also click a trace and press Alt+arrows. To swap two subplots, drag the number of a subplot onto the other subplot (Alt+Shift+arrows).' }), axes, traceList, markerBar, cursorList],
+    parts: [grid.el, shareRow, el('p', { class: 'field-hint', text: inputText('Drag to move the view. Right-drag to zoom to a box. Use the wheel to zoom. Double-click to see the full plot. The plot on the drawing keeps this zoom. A trace lower in the list is drawn on top. To give a trace its own subplot, drag its handle ⠿ to a side of a subplot. To move a trace into a subplot, drop it on the subplot. You can also click a trace and press Alt+arrows. To swap two subplots, drag the number of a subplot onto the other subplot (Alt+Shift+arrows).') }), axes, traceList, markerBar, cursorList],
     show: (options) => { show(options); refreshCursors(); },
     refresh,
     key,

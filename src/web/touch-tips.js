@@ -4,6 +4,7 @@
  */
 
 import { HOLD_MS, TOUCH_SLOP } from './touch-input.js';
+import { withoutShortcut } from './touch-text.js';
 
 const SHOWN_AFTER_MS = 1500; // how long the name stays after the release
 const GAP_PX = 8;
@@ -22,7 +23,7 @@ function show(button) {
   tipEl = document.createElement('div');
   tipEl.className = 'touch-tip glass';
   tipEl.setAttribute('role', 'tooltip');
-  tipEl.textContent = button.title;
+  tipEl.textContent = withoutShortcut(button.title);
   // Inside an open modal dialog, which covers the rest of the page.
   (button.closest('dialog') || document.body).append(tipEl);
   const at = button.getBoundingClientRect();

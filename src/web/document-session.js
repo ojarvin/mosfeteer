@@ -26,6 +26,8 @@ import { editor } from './editor-state.js';
 import { closeToolbarMenu, scheduleToolbarFit, toolbarMenus } from './toolbar-ui.js';
 import { applyJson, cancelPreviewTransaction, clearSymmetry, markModelChanged, render, setSelection } from './main.js';
 import { setAttr } from './dom.js';
+import { promptText } from './annotation-tools.js';
+import { HOME_SCREEN_ADVICE, wantsHomeScreen } from './web-app.js';
 
 /** The open design's whole text, its save history with it: what a save
  *  writes and what the saved version is compared with. */
@@ -192,6 +194,18 @@ function documentGroupNames() {
   return folder ? [`Folder · ${folder.name}`, 'Other opened files'] : ['Opened files', 'Other opened files'];
 }
 
+/** The designs are in the folder that the browser keeps (app-folder.js). */
+const keptInBrowser = () => !!editor.workspaceState?.folder?.inBrowser;
+
+/** Such a folder has no other one to change to, and gives copies out. */
+function syncFolderActions() {
+  const kept = keptInBrowser();
+  for (const [id, hidden] of [['btn-workspace', kept], ['btn-share-design', !kept], ['btn-share-all', !kept]]) {
+    const button = document.getElementById(id);
+    if (button) button.hidden = hidden;
+  }
+}
+
 async function refreshCircuitList() {
   try {
     editor.workspaceState = await persistence.workspace();
@@ -199,6 +213,7 @@ async function refreshCircuitList() {
     logLine(`Cannot list documents: ${err.message}`, 'error');
     return;
   }
+  syncFolderActions();
   const { documents = [], recent = [], folder = null } = editor.workspaceState;
   // A file the browser needs permission for again is still listed; opening
   // it asks for that permission.
@@ -231,7 +246,7 @@ async function refreshCircuitList() {
     actions.label = 'More';
     if (lockedFolder) actions.append(new Option(`Allow access to folder “${lockedFolder}”…`, PICKER_ACCESS));
     actions.append(new Option('Browse for a file… (Ctrl/Cmd+O)', PICKER_OPEN_FILE));
-    actions.append(new Option(persistence.browserOnly ? 'Open folder…' : 'Workspace folder…', PICKER_WORKSPACE));
+    if (!folder?.inBrowser) actions.append(new Option(persistence.browserOnly ? 'Open folder…' : 'Workspace folder…', PICKER_WORKSPACE));
     if (clearable) actions.append(new Option(`Clear ${folder ? 'other ' : ''}opened files from the list…`, PICKER_CLEAR));
     children.push(actions);
     circuitSelectEl.replaceChildren(...children);
@@ -336,6 +351,19 @@ function folderTipOnce() {
   logLine('Tip: open a folder for your designs (Atlas → Open folder…). Then new designs save into this folder, and the Atlas shows all of them.');
 }
 
+const HOME_SCREEN_TIP_KEY = 'mosfeteer:home-screen-tip';
+
+/** After the first save in a browser's page on an iPad: that page and the
+ *  app of the Home Screen do not share their designs (web-app.js). */
+function homeScreenTipOnce() {
+  if (!keptInBrowser() || !wantsHomeScreen()) return;
+  try {
+    if (localStorage.getItem(HOME_SCREEN_TIP_KEY)) return;
+    localStorage.setItem(HOME_SCREEN_TIP_KEY, '1');
+  } catch { return; }
+  logLine(`The design is in this browser. ${HOME_SCREEN_ADVICE}`);
+}
+
 /** Point at the name field: a new design is named before its first save. */
 function askForName() {
   hintLine(`Name the design, then press Enter to save it ${newDocumentDestination()}`);
@@ -362,12 +390,34 @@ function adoptWrittenHistory(sent, data) {
   historyBase = !history || history.base === textHash(text) ? text : null;
 }
 
+/** Give copies of designs out of the browser: the open one, or `all`. The
+ *  open design goes as it was last saved, so it is saved first. */
+async function shareDesigns({ all = false } = {}) {
+  for (const [button, menu] of toolbarMenus) closeToolbarMenu(button, menu);
+  if (!all && (hasUnsavedChanges() || !editor.currentDocumentPath)) {
+    logLine('Save the design first. Then copy it.', 'error');
+    return;
+  }
+  try {
+    const { count, way } = await persistence.shareCopies(all ? null : [editor.currentDocumentPath]);
+    if (!count) logLine('There are no saved designs yet.');
+    else logLine(`${way === 'shared' ? 'Copied' : 'Downloaded'} ${all ? `${count} design${count === 1 ? '' : 's'}` : `${editor.currentCircuitName}.json`}. The copies do not change when you save again.`);
+  } catch (err) {
+    if (err.code !== 'canceled') logLine(`Cannot copy the designs: ${err.message}`, 'error');
+  }
+}
+
 /** Save the open design. `overwriteNewer`: over a file changed on disk
  *  because, without asking again (the user chose to). */
 export async function saveCircuit({ saveAs = false, overwriteNewer = false } = {}) {
   let name = circuitNameEl.value.trim();
   let target;
-  if (saveAs) {
+  if (saveAs && keptInBrowser()) {
+    // The browser has no file dialog for its own folder: only a name.
+    name = await promptText({ title: 'Save as', placeholder: 'New name', value: validDocumentName(name) || editor.currentCircuitName || '' });
+    if (!name) return false;
+    target = { dir: editor.workspaceState.folder.name, name };
+  } else if (saveAs) {
     let choice;
     try {
       choice = await showFileDialog(persistence, {
@@ -452,7 +502,10 @@ export async function saveCircuit({ saveAs = false, overwriteNewer = false } = {
     logLine(data.downloaded
       ? `Downloaded ${data.name}.json. This browser cannot write to files in place, so the download is the saved version; open it from there next time.`
       : `Saved ${displayPath(data.path)}.`, undefined, data.downloaded ? {} : { status: `Saved ${data.name}.` });
-    if (!data.downloaded) folderTipOnce();
+    if (!data.downloaded) {
+      folderTipOnce();
+      homeScreenTipOnce();
+    }
     await saveNamedExamples(data.dir);
     // What follows the file (the history window's save points) reads it again.
     render();
@@ -798,6 +851,10 @@ export async function openDocumentDialog() {
 
 /** Pick another workspace folder; resolves true after it is the workspace. */
 export async function chooseWorkspaceFolder() {
+  if (keptInBrowser()) {
+    logLine('Your designs stay in this browser, which cannot open a folder. To add designs, use Open….', 'error');
+    return false;
+  }
   let choice;
   try {
     choice = await showFileDialog(persistence, { mode: 'folder', dir: editor.workspaceState?.workspace || '' });
@@ -861,7 +918,6 @@ async function revealCurrentDocument() {
   }
 }
 
-/** Where Save puts a document that has no file yet. */
 /** What a new design says first: name it, press Enter, and where it goes. */
 function newDesignMessage() {
   const folder = editor.workspaceState?.folder;
@@ -871,6 +927,7 @@ function newDesignMessage() {
   return 'New design: name it and press Enter, then choose where it goes. A folder opened in the Atlas keeps designs together and saves without asking.';
 }
 
+/** Where Save puts a document that has no file yet. */
 function newDocumentDestination() {
   if (!persistence.browserOnly) return 'to the workspace folder';
   const folder = editor.workspaceState?.folder;
@@ -1558,6 +1615,10 @@ export function installDocumentSession() {
   document.getElementById('btn-save-as')?.addEventListener('click', () => saveCircuit({ saveAs: true }));
 
   document.getElementById('btn-workspace')?.addEventListener('click', chooseWorkspaceFolder);
+
+  document.getElementById('btn-share-design')?.addEventListener('click', () => shareDesigns());
+
+  document.getElementById('btn-share-all')?.addEventListener('click', () => shareDesigns({ all: true }));
 
   circuitNameEl.addEventListener('input', () => { circuitNameEl.classList.remove('needs-name'); renderSaveState(); });
 

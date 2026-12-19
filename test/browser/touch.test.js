@@ -101,19 +101,153 @@ describe('touch', { skip: browserSkip() }, () => {
     }
   });
 
-  test('a second finger takes back a part on its way', async () => {
-    const from = await center('M1');
-    const before = await origin('M1');
+  /** The second finger goes, and the first stays: a touchEnd names the finger
+   *  that goes. */
+  const liftSecond = ({ x, y }) => h.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [{ x, y, id: 1 }] });
+  /** A second finger beside the one at `held`, around it from `from` to `to`
+   *  degrees, and away again. */
+  const twist = async (held, from, to, radius = 140) => {
+    const point = (deg) => ({ x: held.x + radius * Math.cos((deg * Math.PI) / 180), y: held.y + radius * Math.sin((deg * Math.PI) / 180) });
+    await touch('touchStart', held, point(from));
+    for (let k = 1; k <= 12; k += 1) await touch('touchMove', held, point(from + ((to - from) * k) / 12));
+    await liftSecond(point(to));
+    await h.settle();
+  };
+  /** A tap with a second finger, `dx`, `dy` from the one at `held`. */
+  const tapBeside = async (held, dx, dy) => {
+    const second = { x: held.x + dx, y: held.y + dy };
+    await touch('touchStart', held, second);
+    await liftSecond(second);
+    await h.settle();
+  };
+  const ghostPose = () => ed(`({ rotation: e.pendingPlace.rotation || 0, mirrorX: !!e.pendingPlace.mirrorX, mirrorY: !!e.pendingPlace.mirrorY })`);
+
+  test('a second finger turns, flips, and zooms a new part, which lands under the first finger', async () => {
+    const count = await ed('c.components.size');
+    await h.evaluate(`${h.module('insert-menu.js')}.then((m) => m.beginPlacing('nmos'))`);
+    const held = await at(400, 320);
+    await touch('touchStart', paper);
+    await touch('touchMove', { x: paper.x + 20, y: paper.y });
+    await touch('touchMove', held);
+    await h.settle();
+    const start = await ghostPose();
+    const before = await view();
+    await twist(held, 0, 60);
+    assert.deepEqual(await ghostPose(), { ...start, rotation: (start.rotation + 90) % 360 });
+    await twist(held, 0, -60);
+    assert.deepEqual(await ghostPose(), start);
+    await tapBeside(held, 120, 10);
+    assert.deepEqual(await ghostPose(), { ...start, mirrorX: !start.mirrorX });
+    await tapBeside(held, -10, -120);
+    assert.deepEqual(await ghostPose(), { ...start, mirrorX: !start.mirrorX, mirrorY: !start.mirrorY });
+    assert.deepEqual(await view(), before, 'a turn and a flip leave the view');
+    await touch('touchStart', held, { x: held.x + 80, y: held.y });
+    for (let k = 1; k <= 6; k += 1) await touch('touchMove', held, { x: held.x + 80 + 10 * k, y: held.y });
+    await liftSecond({ x: held.x + 140, y: held.y });
+    await h.settle();
+    assert.ok((await view()).w < before.w * 0.8, 'two fingers still zoom');
+    assert.equal(await ed('c.components.size'), count, 'nothing landed yet');
+    await touch('touchEnd');
+    await h.settle();
+    const placed = await ed(`(() => { const t = [...c.components.values()].at(-1).transform; return { x: t.x, y: t.y, mirrorX: t.mirrorX, mirrorY: t.mirrorY }; })()`);
+    assert.deepEqual(placed, { x: 400, y: 320, mirrorX: !start.mirrorX, mirrorY: !start.mirrorY });
+    assert.equal(await ed('c.components.size'), count + 1);
+  });
+
+  test('a second finger turns a move and a copy, also counterclockwise, in one undo step', async () => {
+    // Where pin a is from pin b: a half turn and two flips are one pose.
+    const pose = (part = `c.components.get('RD')`) => ed(`(() => { const [a, b] = ${part}.worldTerminals(); return { x: Math.sign(a.x - b.x), y: Math.sign(a.y - b.y) }; })()`);
+    const from = await center('RD');
+    const to = { x: from.x + 100, y: from.y };
     const history = await ed('e.history.length');
+    const was = await pose();
+    assert.deepEqual(was, { x: 0, y: -1 });
     await touch('touchStart', from);
     for (let k = 1; k <= 5; k += 1) await touch('touchMove', { x: from.x + 20 * k, y: from.y });
     await h.settle();
-    assert.notDeepEqual(await origin('M1'), before);
-    await touch('touchStart', { x: from.x + 100, y: from.y }, { x: from.x + 100, y: from.y + 80 });
+    await twist(to, 0, -60);
+    assert.deepEqual(await pose(), { x: -1, y: 0 });
     await touch('touchEnd');
     await h.settle();
-    assert.deepEqual(await origin('M1'), before);
-    assert.equal(await ed('e.history.length'), history);
+    assert.deepEqual(await pose(), { x: -1, y: 0 });
+    assert.equal(await ed('e.history.length'), history + 1);
+    await h.click('#btn-undo');
+    assert.deepEqual(await pose(), was);
+
+    const count = await ed('c.components.size');
+    await slowTap(await center('RD'));
+    await h.key('c');
+    await slowTap(await center('RD'));
+    assert.equal(await ed('e.drag?.mode'), 'copyghost');
+    const held = await at(400, 320);
+    await touch('touchStart', paper);
+    await touch('touchMove', held);
+    await h.settle();
+    await twist(held, 0, 60);
+    await touch('touchEnd');
+    await h.settle();
+    await h.key('Escape'); // the tool holds the next copy already
+    assert.equal(await ed('c.components.size'), count + 1);
+    assert.deepEqual(await pose(`[...c.components.values()].find((p) => p.type === 'resistor' && p.refdes !== 'RD')`), { x: 1, y: 0 });
+  });
+
+  test('no hint, tip, or key names a key or a click after touch input', async () => {
+    const shown = () => h.evaluate(`[...document.querySelectorAll('#status, #status-keys, #status-message, #tip-card, kbd')].filter((el) => el.getClientRects().length && !el.closest('dialog')).map((el) => el.textContent).filter(Boolean).join(' | ')`);
+    const KEYS = /\b(click|Esc|Enter|Alt|Shift|Ctrl)\b/i;
+    await slowTap(paper);
+    const seen = [];
+    for (const start of [
+      `m.beginPlacing('nmos')`, `(window.dispatchEvent(new Event('x')), document.getElementById('btn-mode-wire').click())`,
+      `document.getElementById('btn-mode-copy').click()`, `document.getElementById('btn-mode-highlight').click()`, `document.getElementById('btn-mode-align').click()`,
+    ]) {
+      await h.evaluate(`${h.module('insert-menu.js')}.then((m) => { ${start}; })`);
+      await h.settle();
+      seen.push(await shown());
+      for (let i = 0; i < 2; i += 1) await h.key('Escape');
+    }
+    assert.match(seen[0], /twist with a second finger/);
+    for (const text of seen) assert.doesNotMatch(text, KEYS);
+    await h.evaluate(`${h.module('onboarding.js')}.then((m) => { for (let i = 0; i < 9; i += 1) m.noteTip('wire-start'); })`);
+    assert.equal(await h.evaluate(`document.getElementById('tip-card').hidden`), true);
+    await slowTap(await middle('#btn-document-menu'));
+    assert.equal(await h.evaluate(`[...document.querySelectorAll('#document-menu kbd')].filter((el) => el.getClientRects().length).length`), 0);
+    await h.key('Escape');
+  });
+
+  test('the colors are all of one size, also the one in use', async () => {
+    await slowTap(paper);
+    await h.evaluate(`window.__run('set RD --color red')`);
+    const sizes = (root) => h.evaluate(`(() => { const all = [...document.querySelectorAll('${root} .swatch')].filter((el) => el.getClientRects().length); all.find((el) => el.getAttribute('aria-checked') === 'true')?.focus(); return { count: all.length, sizes: [...new Set(all.map((el) => getComputedStyle(el).width + ' ' + getComputedStyle(el).height))] }; })()`);
+    const p = await center('RD');
+    await tap(p); await tap(p);
+    const menu = await sizes('#component-context-menu');
+    assert.ok(menu.count > 5);
+    assert.deepEqual(menu.sizes, ['28px 28px']);
+    await h.key('Escape');
+    await slowTap(await middle('#btn-settings'));
+    assert.deepEqual((await sizes('.settings-accent')).sizes, ['28px 28px']);
+    await h.key('Escape');
+  });
+
+  test('x₂ and x² beside a label change the selected text and end at a second tap', async () => {
+    await slowTap(paper);
+    await h.evaluate(`Promise.all([${h.module('label-editor.js')}, ${h.module('editor-state.js')}]).then(([m, { editor }]) => m.inlineEditLabel(editor.circuit.labelOf('RD')))`);
+    const bar = () => h.evaluate(`(() => { const b = document.querySelector('.markup-bar'); return { shown: !b.hidden, pressed: [...b.querySelectorAll('button')].map((el) => el.getAttribute('aria-pressed')) }; })()`);
+    const value = () => h.evaluate(`document.activeElement.value`);
+    assert.deepEqual(await bar(), { shown: true, pressed: ['false', 'false'] });
+    await h.evaluate(`(() => { const f = document.activeElement; f.value = 'V'; f.setSelectionRange(1, 1); f.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await tap(await middle('.markup-bar button:first-child'));
+    assert.equal(await value(), 'V_{}');
+    assert.deepEqual((await bar()).pressed, ['true', 'false']);
+    await h.send('Input.insertText', { text: 'out' });
+    await tap(await middle('.markup-bar button:first-child'));
+    await h.send('Input.insertText', { text: 'x' });
+    assert.equal(await value(), 'V_{out}x', 'the second tap ended the subscript');
+    await h.evaluate(`document.activeElement.setSelectionRange(7, 8)`);
+    await tap(await middle('.markup-bar button:last-child'));
+    assert.equal(await value(), 'V_{out}^{x}');
+    await h.key('Escape');
+    assert.equal((await bar()).shown, false);
   });
 
   test('one finger moves the view from paper and a part from the part, one undo step', async () => {
@@ -149,6 +283,17 @@ describe('touch', { skip: browserSkip() }, () => {
     await tap(paper);
     await tap(paper);
     assert.ok(await insertBody());
+  });
+
+  test('a hold on a pin has the supply at the top of the ring and the ground at the bottom', async () => {
+    await h.evaluate(`window.__run('add nmos M9 --at 400 0')`);
+    const pin = await ed(`c.components.get('M9').worldTerminals().find((t) => t.name === 's')`);
+    await hold(await at(pin.x, pin.y));
+    const items = (await ring()).sort((a, b) => a.y - b.y);
+    assert.equal(items[0].label, 'Supply');
+    assert.equal(items.at(-1).label, 'Ground');
+    await touch('touchCancel');
+    await h.key('Escape');
   });
 
   test('a hold opens the ring: slide to an item, or let go and tap it', async () => {
@@ -252,9 +397,14 @@ describe('touch', { skip: browserSkip() }, () => {
       await slowTap(p);
     };
     await slowTap(paper);
-    assert.deepEqual(await bar(), ['touch-select-more']);
+    assert.deepEqual(await bar(), ['touch-select-more', 'touch-fit']);
     await slowTap(await center('RD'));
-    assert.deepEqual(await bar(), ['touch-select-more', 'touch-rotate', 'touch-mirror', 'touch-delete', 'touch-cancel']);
+    assert.deepEqual(await bar(), ['touch-select-more', 'touch-rotate', 'touch-mirror', 'touch-delete', 'touch-fit', 'touch-cancel']);
+    await h.evaluate(`${h.module('editor-state.js')}.then((m) => { m.editor.view.x += 3000; })`);
+    await press('touch-fit');
+    await h.runTimers(1000);
+    const part = await center('RD');
+    assert.ok(part.x > 0 && part.x < 1180, 'Fit shows the drawing again');
     const rotation = await ed(`c.components.get('RD').transform.rotation`);
     await press('touch-rotate');
     assert.equal(await ed(`c.components.get('RD').transform.rotation`), (rotation + 90) % 360);

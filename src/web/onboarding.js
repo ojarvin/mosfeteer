@@ -17,6 +17,7 @@ import { showNotes } from './notes-window.js';
 import { applyJson, render } from './main.js';
 import { leaveAtlasNow } from './atlas.js';
 import { setHidden } from './dom.js';
+import { usingTouch } from './touch-bar.js';
 
 // ----- contextual tips ---------------------------------------------------------
 // One quiet line in the canvas corner when a faster way exists for what the
@@ -41,8 +42,9 @@ function hideTip() {
 }
 
 export function noteTip(event) {
-  // The tutorial teaches the same things; tips still retire, but stay quiet.
-  const tip = editor.tutorial ? (tipBook.note(event, -Infinity), null) : tipBook.note(event, Date.now());
+  // The tutorial teaches the same things, and the tips are about keys and the
+  // mouse: with either, tips still retire, but stay quiet.
+  const tip = editor.tutorial || usingTouch() ? (tipBook.note(event, -Infinity), null) : tipBook.note(event, Date.now());
   // Using the feature a visible tip describes answers it.
   if (shownTip && tipBook.state.retired.includes(shownTip.id)) hideTip();
   saveTips();
@@ -272,6 +274,8 @@ function endTutorial() {
 }
 
 export function installOnboarding() {
+  // A finger takes over from the mouse: the tip on screen is not for it.
+  document.addEventListener('touch-bar', () => { if (usingTouch()) hideTip(); });
   document.getElementById('tip-card-close')?.addEventListener('click', () => {
     if (shownTip) tipBook.retire(shownTip.id);
     saveTips();

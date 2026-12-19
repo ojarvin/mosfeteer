@@ -37,6 +37,7 @@ import { deriving } from './analysis-busy.js';
 import { differing, differingNames, freeTraceColor, heldName, heldTraces, holdKey, liveName } from './trace-hold.js';
 import { siText } from '../core/number-text.js';
 import { numberText } from '../core/number-text.js';
+import { inputText } from './touch-bar.js';
 
 // A design this window never changed keeps no settings of its own: its
 // defaults are held aside, and join the design with its first change
@@ -713,7 +714,7 @@ export function installSwitchedCapUi() {
   });
   // Its view in the Plots window, laid out as the Bode graph's.
   plotsEl = el('div', { class: 'sc-plots-view' }, [
-    el('p', { class: 'field-hint sc-plots-empty', text: 'To plot the response, derive a switched-capacitor circuit (Shift+S, Switched-cap).' }),
+    el('p', { class: 'field-hint sc-plots-empty', text: inputText('To plot the response, derive a switched-capacitor circuit (Shift+S, Switched-cap).') }),
     el('div', { class: 'signal-flow-graph-head sc-plots-head', hidden: true }),
     el('div', { class: 'sc-graph' }),
     el('div', { class: 'signal-flow-legend sc-legend' }),

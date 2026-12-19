@@ -34,8 +34,12 @@ papers, slides, and design documentation.
 To use the editor without an installation, open
 **[ojarvin.github.io/mosfeteer](https://ojarvin.github.io/mosfeteer/)** in
 Chrome or Edge and select a folder for your designs. The designs stay on
-your computer. Firefox and Safari also work, but they save each design as
-a download.
+your computer.
+
+Firefox and Safari cannot write to a folder, so there the designs stay in the
+browser's own storage, and you can copy them out as files. On an iPad, open
+the page in Safari and tap Share, then Add to Home Screen. Mosfeteer then
+works as an app, also without a network.
 
 To install it, and to edit designs from the command line,
 you need [Node.js](https://nodejs.org/) 18 or newer. There is nothing else

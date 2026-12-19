@@ -363,13 +363,14 @@ export function renderNets() {
  * field or text area, wherever a name or label is typed: one handler for the
  * page, so a field added later has it too. It listens before the field
  * does, as a field can keep its keys from the editor; one that handles them
- * itself (the label editor, `data-markup-keys="own"`) is left to. */
+ * itself (the label editor, `data-markup-keys="own"`) is left to, and so is
+ * one whose text takes no markup (`off`). */
 export function installMarkupShortcuts() {
   document.addEventListener('keydown', (ev) => {
     if (ev.defaultPrevented || !(ev.ctrlKey || ev.metaKey) || ev.altKey || (ev.key !== ',' && ev.key !== '.')) return;
     const input = ev.target;
     const typed = input?.tagName === 'TEXTAREA' || (input?.tagName === 'INPUT' && ['text', 'search', ''].includes(input.type));
-    if (!typed || input.readOnly || input.disabled || input.dataset.markupKeys === 'own') return;
+    if (!typed || input.readOnly || input.disabled || ['own', 'off'].includes(input.dataset.markupKeys)) return;
     ev.preventDefault();
     ev.stopPropagation();
     const res = applyMarkup(input.value, input.selectionStart, input.selectionEnd, ev.key === ',' ? '_' : '^');

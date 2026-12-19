@@ -63055,12 +63055,16 @@ let logLine, hintLine; __bind(() => { ({ logLine, hintLine } = __require("src/we
 let inlineEditLabel; __bind(() => { ({ inlineEditLabel } = __require("src/web/label-editor.js")); });
 let confirmNamedConnection, namedConnectionConflicts, shortedPartsWarning; __bind(() => { ({ confirmNamedConnection, namedConnectionConflicts, shortedPartsWarning } = __require("src/web/net-names.js")); });
 let activeBeatIndex; __bind(() => { ({ activeBeatIndex } = __require("src/web/beats-ui.js")); });
+let inMarkupBar; __bind(() => { ({ inMarkupBar } = __require("src/web/markup-bar.js")); });
+let inputHint; __bind(() => { ({ inputHint } = __require("src/web/touch-bar.js")); });
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
 let enterNetLabelMode, activateSelect, commit, markModelChanged, nearestTerminal, pickAt, pickLabel, pickWire, render, selectedLabels, setLabelSelection, setSelection, snappedWorld, snapshot; __bind(() => { ({ enterNetLabelMode, activateSelect, commit, markModelChanged, nearestTerminal, pickAt, pickLabel, pickWire, render, selectedLabels, setLabelSelection, setSelection, snappedWorld, snapshot } = __require("src/web/main.js")); });
 /**
  * Placing things with the label tools: net labels on wires and pins, free
  * text and equation annotations, lines, arrows, boxes, and net highlights.
  */
+
+
 
 
 
@@ -63176,7 +63180,7 @@ function promptText({ title, placeholder = '', value = '' }) {
   input.type = 'text';
   input.spellcheck = false;
   input.autocomplete = 'off';
-  input.placeholder = placeholder;
+  input.placeholder = inputHint(placeholder);
   input.value = value;
   input.setAttribute('aria-label', title);
   box.append(heading, input);
@@ -63196,7 +63200,7 @@ function promptText({ title, placeholder = '', value = '' }) {
     };
     // A press anywhere else closes it as Enter on an empty field does: the
     // tool stays armed, to type after placing. Only Esc leaves the tool.
-    const outside = (event) => { if (!box.contains(event.target)) finish(''); };
+    const outside = (event) => { if (!box.contains(event.target) && !inMarkupBar(event.target)) finish(''); };
     window.addEventListener('pointerdown', outside, true);
     input.addEventListener('keydown', (event) => {
       event.stopPropagation();
@@ -63612,6 +63616,122 @@ function joinSelectedLines() {
   setLabelSelection([joined.id]);
   logLine(`joined ${lines.length} lines into one with ${joined.points.length} points`);
   render();
+}
+
+};
+
+__modules["src/web/app-folder.js"] = function (__require, __exports) {
+__exports.appFolder = appFolder;
+let browserStore; __bind(() => { ({ browserStore } = __require("src/web/browser-store.js")); });
+/**
+ * The designs folder of a browser that cannot write to a folder on the disk
+ * (Safari on an iPad, Firefox): files that the browser keeps for this site,
+ * in IndexedDB. It has the shape of the File System Access API's directory
+ * handle, as far as persistence.js uses one, so the workspace, Save, rename,
+ * delete, and the Atlas work in it as in a folder on the disk.
+ */
+
+
+
+const DATABASE = 'mosfeteer-designs';
+const FILES = 'files'; // name -> { name, lastModified, size }
+const TEXTS = 'texts'; // name -> the contents: a list does not read them
+/** The folder's name in the document list and in each document's path. */
+const APP_FOLDER_NAME = 'My designs';
+
+const notFound = (name) => Object.assign(new Error(`"${name}" was not found`), { name: 'NotFoundError' });
+
+/** A full storage in plain words; any other error as it is. */
+function storageError(error) {
+  if (error?.name !== 'QuotaExceededError') return error;
+  return Object.assign(new Error('the browser has no more space for designs. Delete designs that you do not need, then save again'), { code: 'full' });
+}
+
+/** The storage as `{ all, info, text, write, remove }`. */
+function indexedDbFiles(indexedDBImpl) {
+  const store = browserStore(indexedDBImpl, DATABASE, [FILES, TEXTS]);
+  return {
+    all: () => store.run([FILES], 'readonly', (t) => t.objectStore(FILES).getAll()),
+    info: (name) => store.run([FILES], 'readonly', (t) => t.objectStore(FILES).get(name)),
+    text: (name) => store.run([TEXTS], 'readonly', (t) => t.objectStore(TEXTS).get(name)),
+    write: (name, text) => store.run([FILES, TEXTS], 'readwrite', (t) => {
+      const files = t.objectStore(FILES);
+      const before = files.get(name);
+      before.onsuccess = () => {
+        // Each write has a later time than the one before: the time is the
+        // file's revision, also for two windows in one millisecond.
+        const lastModified = Math.max(Date.now(), (before.result?.lastModified || 0) + 1);
+        files.put({ name, lastModified, size: text.length }, name);
+        t.objectStore(TEXTS).put(text, name);
+      };
+    }),
+    remove: (name) => store.run([FILES, TEXTS], 'readwrite', (t) => {
+      t.objectStore(FILES).delete(name);
+      t.objectStore(TEXTS).delete(name);
+    }),
+  };
+}
+
+/**
+ * The folder, as a directory handle. `files` is the storage (tests give one
+ * of their own). `persist()` asks the browser to keep the site's data; it is
+ * called after the first write of a page.
+ */
+function appFolder({
+  indexedDB = globalThis.indexedDB,
+  files = indexedDbFiles(indexedDB),
+  persist = () => globalThis.navigator?.storage?.persist?.(),
+} = {}) {
+  let asked = false;
+
+  async function write(name, text) {
+    try {
+      await files.write(name, text);
+    } catch (error) {
+      throw storageError(error);
+    }
+    if (asked) return;
+    asked = true;
+    try { await persist(); } catch { /* the browser decides by itself */ }
+  }
+
+  const fileHandle = (name) => ({
+    kind: 'file',
+    name,
+    async getFile() {
+      const info = await files.info(name);
+      if (!info) throw notFound(name);
+      return {
+        ...info,
+        async text() {
+          const text = await files.text(name);
+          if (text === undefined) throw notFound(name);
+          return text;
+        },
+      };
+    },
+    async createWritable() {
+      let text = '';
+      return {
+        write: async (contents) => { text += contents; },
+        close: () => write(name, text),
+      };
+    },
+  });
+
+  return {
+    kind: 'directory',
+    name: APP_FOLDER_NAME,
+    async* values() {
+      for (const { name } of await files.all()) yield fileHandle(name);
+    },
+    async getFileHandle(name, { create = false } = {}) {
+      // A new file is first seen when it has contents.
+      if (!create && !await files.info(name)) throw notFound(name);
+      return fileHandle(name);
+    },
+    removeEntry: (name) => files.remove(name),
+  };
 }
 
 };
@@ -67655,6 +67775,8 @@ let GLYPH_FLOATS, layoutText, withRules; __bind(() => { ({ GLYPH_FLOATS, layoutT
 let glyphAtlas; __bind(() => { ({ glyphAtlas } = __require("src/web/atlas-glyphs.js")); });
 let createCanvasDesk; __bind(() => { ({ createCanvasDesk } = __require("src/web/atlas-paint-2d.js")); });
 let GRID_INK, MATH_FONT_NAME; __bind(() => { ({ GRID_INK, MATH_FONT_NAME } = __require("src/core/style.js")); });
+let inputHint, usingTouch; __bind(() => { ({ inputHint, usingTouch } = __require("src/web/touch-bar.js")); });
+let HOME_SCREEN_ADVICE, runsAsApp, wantsHomeScreen; __bind(() => { ({ HOME_SCREEN_ADVICE, runsAsApp, wantsHomeScreen } = __require("src/web/web-app.js")); });
 /**
  * The Atlas view: each design in the workspace laid out at its real
  * size on one zoomable desk. It is a viewing mode, not a file picker -- no
@@ -67667,6 +67789,8 @@ let GRID_INK, MATH_FONT_NAME; __bind(() => { ({ GRID_INK, MATH_FONT_NAME } = __r
  * leaving fly a design between the editor, at the screen, and its place on
  * the desk behind it (drawFlight).
  */
+
+
 
 
 
@@ -68557,7 +68681,7 @@ function syncHint() {
   // when the pointer is on it: named as a pick is, with what a click does.
   const hovered = state.source === 'workspace' && state.hover && !ids.includes(state.hover) ? state.entries.get(state.hover) : null;
   const describe = (entry) => `${entry.name}:${entry.index?.tags?.join(',') || ''}`;
-  const key = `${state.source}|${hovered ? `hover:${describe(hovered)}` : names.map(describe).join('|')}`;
+  const key = `${usingTouch()}|${state.source}|${hovered ? `hover:${describe(hovered)}` : names.map(describe).join('|')}`;
   if (state.hintKey === key) return;
   state.hintKey = key;
   const name = (entry) => Object.assign(document.createElement('b'), { className: 'atlas-hint-name', textContent: entry.name });
@@ -68566,22 +68690,22 @@ function syncHint() {
     return tags.length ? [' ', Object.assign(document.createElement('span'), { className: 'atlas-hint-tags', textContent: tags.map((tag) => `#${tag}`).join(' ') })] : [];
   };
   if (hovered) {
-    hintEl.replaceChildren(name(hovered), ...tagsOf(hovered), ' · Click to select · Double-click to open');
+    hintEl.replaceChildren(name(hovered), ...tagsOf(hovered), inputHint(' · Click to select · Double-click to open'));
     return;
   }
   if (!names.length) {
-    hintEl.textContent = HINTS[state.source];
+    hintEl.textContent = inputHint(HINTS[state.source]);
     return;
   }
   const parts = [];
   if (names.length === 1) {
     parts.push(name(names[0]), ...tagsOf(names[0]));
-    parts.push(' · Enter to open · Z to zoom to it · Esc to clear');
+    parts.push(usingTouch() ? ' · Double-tap to open' : ' · Enter to open · Z to zoom to it · Esc to clear');
   } else {
     const shown = names.slice(0, 3);
     shown.forEach((entry, i) => parts.push(...(i ? [', '] : []), name(entry)));
     if (names.length > shown.length) parts.push(` and ${names.length - shown.length} more`);
-    parts.push(' · Ctrl+Shift+C to copy them · Esc to clear');
+    if (!usingTouch()) parts.push(' · Ctrl+Shift+C to copy them · Esc to clear');
   }
   hintEl.replaceChildren(...parts);
 }
@@ -69925,7 +70049,7 @@ function openCaptionField(tile, { value, placeholder, label, commit }) {
   input.type = 'text';
   input.className = 'atlas-tags glass';
   input.value = value;
-  input.placeholder = placeholder;
+  input.placeholder = inputHint(placeholder);
   input.setAttribute('aria-label', label);
   input.spellcheck = false;
   input.autocomplete = 'off';
@@ -70728,7 +70852,6 @@ function showEmptyDesk() {
   if (!empty) return;
   const folder = editor.workspaceState?.folder;
   const drawn = editor.circuit.components.size || editor.circuit.labels.size;
-  const savesInPlace = typeof window.showDirectoryPicker === 'function';
   const button = (text, title, action, primary = false) => {
     const node = document.createElement('button');
     node.type = 'button';
@@ -70751,10 +70874,15 @@ function showEmptyDesk() {
     heading.textContent = `Allow access to “${folder.name}”`;
     text.textContent = 'The browser asks for permission on each visit.';
     actions.append(button(`Allow access to “${folder.name}”…`, 'Allow access', allowFolderAccess, true), newButton(false), folderButton(false));
+  } else if (folder?.inBrowser) {
+    heading.textContent = 'No designs yet';
+    text.textContent = `Your designs stay in this ${runsAsApp() ? 'app' : 'browser'}, on this device. ${wantsHomeScreen()
+      ? HOME_SCREEN_ADVICE : 'To copy them to a different place, open More in the toolbar and tap Back up all designs.'}`;
+    actions.append(newButton(true), openButton());
   } else if (persistence.browserOnly && !folder) {
     heading.textContent = 'Keep your designs in one folder';
     titleEl.textContent = 'No folder yet';
-    text.textContent = savesInPlace
+    text.textContent = typeof window.showDirectoryPicker === 'function'
       ? 'Each design is a .json file. Open a folder to keep them together; new designs save into it.'
       : 'Each design is a .json file. This browser can read a folder but not save into it, so Save downloads a copy. Chrome and Edge save in place.';
     actions.append(folderButton(true), newButton(false), openButton());
@@ -70827,11 +70955,11 @@ async function openAtlas({ source = 'workspace', animate = true, startup = false
   state = deskState(generation, source, startup);
   // Until it has landed and its toolbars are back (inTransition).
   state.entering = true;
-  if (hintEl) hintEl.textContent = HINTS[source];
+  if (hintEl) hintEl.textContent = inputHint(HINTS[source]);
   state.hintKey = null;
   if (newCircuitEl) newCircuitEl.hidden = source !== 'workspace';
   if (openFolderEl) {
-    openFolderEl.hidden = source !== 'workspace';
+    openFolderEl.hidden = source !== 'workspace' || !!editor.workspaceState?.folder?.inBrowser;
     openFolderEl.title = persistence.browserOnly ? 'Workspace folder' : 'Workspace folder (Ctrl/Cmd+O)';
   }
   // Node mode opens single files in the editor; browser-only mode can add
@@ -71632,11 +71760,13 @@ let COLOR_PALETTE, colorToken, resolveColor; __bind(() => { ({ COLOR_PALETTE, co
 let plainNameText; __bind(() => { ({ plainNameText } = __require("src/core/tex-markup.js")); });
 let openPalette; __bind(() => { ({ openPalette } = __require("src/web/color-palette.js")); });
 let helpKeyNodes, platformKeys; __bind(() => { ({ helpKeyNodes, platformKeys } = __require("src/web/key-text.js")); });
+let inputHint; __bind(() => { ({ inputHint } = __require("src/web/touch-bar.js")); });
 /**
  * Beats in the editor: the beat strip, stepping and editing beats, hiding
  * or dimming the selection from a beat on, switch flips, and the full-screen
  * presenter. The beat model is core/beats.js.
  */
+
 
 
 
@@ -72852,7 +72982,7 @@ function openTimingDialog() {
           noteButton('Break', 'Break (b)', 'break'),
         ]),
       ]),
-      ...(hint ? [element('p', { class: 'timing-note-hint', text: hint })] : []),
+      ...(hint ? [element('p', { class: 'timing-note-hint', text: inputHint(hint) })] : []),
       list,
     );
   }
@@ -74353,6 +74483,38 @@ function bodeSnapshot() {
 
 };
 
+__modules["src/web/browser-store.js"] = function (__require, __exports) {
+__exports.browserStore = browserStore;
+/**
+ * One IndexedDB database as promises: `run(stores, mode, action)` does
+ * `action` in one transaction and resolves its result when the browser has
+ * stored it. A request that `action` returns gives its result.
+ */
+function browserStore(indexedDBImpl, name, stores) {
+  let database = null;
+  const open = () => (database ||= new Promise((resolve, reject) => {
+    const request = indexedDBImpl.open(name, 1);
+    request.onupgradeneeded = () => { for (const store of stores) request.result.createObjectStore(store); };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => { database = null; reject(request.error); };
+  }));
+  return {
+    async run(names, mode, action) {
+      const db = await open();
+      return new Promise((resolve, reject) => {
+        const transaction = db.transaction(names, mode);
+        let request = null;
+        transaction.oncomplete = () => resolve(request?.result);
+        transaction.onerror = () => reject(transaction.error);
+        transaction.onabort = () => reject(transaction.error);
+        request = action(transaction) || null;
+      });
+    },
+  };
+}
+
+};
+
 __modules["src/web/busy-indicator.js"] = function (__require, __exports) {
 __exports.busyIndicator = busyIndicator;
 __exports.afterPaint = afterPaint;
@@ -74406,6 +74568,7 @@ let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); 
 let PLACE, floatingWindow, windowToggle; __bind(() => { ({ PLACE, floatingWindow, windowToggle } = __require("src/web/floating-window.js")); });
 let markSettingsChanged, onDocumentShown; __bind(() => { ({ markSettingsChanged, onDocumentShown } = __require("src/web/main.js")); });
 let el; __bind(() => { ({ element: el } = __require("src/web/dom.js")); });
+let inputText; __bind(() => { ({ inputText } = __require("src/web/touch-bar.js")); });
 /**
  * The calculator: a floating window with one line to type into and the
  * results above it, no buttons. Enter works the line out (core/calculator.js:
@@ -74418,6 +74581,7 @@ let el; __bind(() => { ({ element: el } = __require("src/web/dom.js")); });
  * and opened again. `clear` typed in the line, or the Clear button, empties
  * the results and forgets `ans` and each name. `Shift+E` shows or hides it.
  */
+
 
 
 
@@ -74531,7 +74695,7 @@ function build() {
   const close = el('button', { type: 'button', class: 'floating-window-close', 'aria-label': 'Close the calculator', title: 'Close (Shift+E)', text: '×' });
   const clear = el('button', { type: 'button', class: 'window-clear window-action', text: 'Clear', onclick: clearCalculator });
   const list = el('ol', { class: 'calculator-list', 'aria-live': 'polite' });
-  const empty = el('p', { class: 'field-hint calculator-empty', text: 'Type a calculation and press Enter. Examples: 20*log(123), 1/(2pi*10k*1n), R = 4.7k, ans/2.' });
+  const empty = el('p', { class: 'field-hint calculator-empty', text: inputText('Type a calculation and press Enter. Examples: 20*log(123), 1/(2pi*10k*1n), R = 4.7k, ans/2.') });
   const input = el('input', { type: 'text', class: 'calculator-line', 'aria-label': 'Calculation', placeholder: 'for example 20*log(123)', spellcheck: 'false', autocomplete: 'off' });
   const node = el('section', { class: 'floating-window calculator-window', 'aria-labelledby': 'calculator-title', hidden: true }, [
     el('header', { class: 'floating-window-header' }, [el('h2', { id: 'calculator-title', class: 'floating-window-title', text: 'Calculator' }), close]),
@@ -78657,6 +78821,7 @@ let afterRender, alignLegendColumn, commit, onDocumentShown, render, setLabelSel
 let PLACE, floatingWindow; __bind(() => { ({ PLACE, floatingWindow } = __require("src/web/floating-window.js")); });
 let sweepPlotEditor; __bind(() => { ({ sweepPlotEditor } = __require("src/web/sweep-plot.js")); });
 let updatablePlot, updatePlot; __bind(() => { ({ updatablePlot, updatePlot } = __require("src/web/signal-flow-ui.js")); });
+let inputText; __bind(() => { ({ inputText } = __require("src/web/touch-bar.js")); });
 /**
  * Data plot (More menu): a text file's columns plotted on the drawing
  * (core/data-plot.js). A file is chosen, then a dialog shows how it reads --
@@ -78671,6 +78836,7 @@ let updatablePlot, updatePlot; __bind(() => { ({ updatablePlot, updatePlot } = _
  * dialog adds a file's traces to that plot (Add file…), the plot's own shown
  * with them, or replaces them (Replace file…).
  */
+
 
 
 
@@ -79186,7 +79352,7 @@ function plotEditor(draft, { onRemove = null, onAxis = () => {}, onMove = null, 
   };
   refresh();
   return {
-    parts: [grid.el, shareRow, el('p', { class: 'field-hint', text: 'Drag to move the view. Right-drag to zoom to a box. Use the wheel to zoom. Double-click to see the full plot. The plot on the drawing keeps this zoom. A trace lower in the list is drawn on top. To give a trace its own subplot, drag its handle ⠿ to a side of a subplot. To move a trace into a subplot, drop it on the subplot. You can also click a trace and press Alt+arrows. To swap two subplots, drag the number of a subplot onto the other subplot (Alt+Shift+arrows).' }), axes, traceList, markerBar, cursorList],
+    parts: [grid.el, shareRow, el('p', { class: 'field-hint', text: inputText('Drag to move the view. Right-drag to zoom to a box. Use the wheel to zoom. Double-click to see the full plot. The plot on the drawing keeps this zoom. A trace lower in the list is drawn on top. To give a trace its own subplot, drag its handle ⠿ to a side of a subplot. To move a trace into a subplot, drop it on the subplot. You can also click a trace and press Alt+arrows. To swap two subplots, drag the number of a subplot onto the other subplot (Alt+Shift+arrows).') }), axes, traceList, markerBar, cursorList],
     show: (options) => { show(options); refreshCursors(); },
     refresh,
     key,
@@ -80397,12 +80563,16 @@ let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); 
 let closeToolbarMenu, scheduleToolbarFit, toolbarMenus; __bind(() => { ({ closeToolbarMenu, scheduleToolbarFit, toolbarMenus } = __require("src/web/toolbar-ui.js")); });
 let applyJson, cancelPreviewTransaction, clearSymmetry, markModelChanged, render, setSelection; __bind(() => { ({ applyJson, cancelPreviewTransaction, clearSymmetry, markModelChanged, render, setSelection } = __require("src/web/main.js")); });
 let setAttr; __bind(() => { ({ setAttr } = __require("src/web/dom.js")); });
+let promptText; __bind(() => { ({ promptText } = __require("src/web/annotation-tools.js")); });
+let HOME_SCREEN_ADVICE, wantsHomeScreen; __bind(() => { ({ HOME_SCREEN_ADVICE, wantsHomeScreen } = __require("src/web/web-app.js")); });
 /**
  * The open document's life in the editor: new, open, save, save as, and
  * delete; the unsaved-changes prompt; this window's local draft; following
  * the CLI's active document and reloading files changed on disk; and dropped
  * files. Storage itself is behind persistence.js.
  */
+
+
 
 
 
@@ -80591,6 +80761,18 @@ function documentGroupNames() {
   return folder ? [`Folder · ${folder.name}`, 'Other opened files'] : ['Opened files', 'Other opened files'];
 }
 
+/** The designs are in the folder that the browser keeps (app-folder.js). */
+const keptInBrowser = () => !!editor.workspaceState?.folder?.inBrowser;
+
+/** Such a folder has no other one to change to, and gives copies out. */
+function syncFolderActions() {
+  const kept = keptInBrowser();
+  for (const [id, hidden] of [['btn-workspace', kept], ['btn-share-design', !kept], ['btn-share-all', !kept]]) {
+    const button = document.getElementById(id);
+    if (button) button.hidden = hidden;
+  }
+}
+
 async function refreshCircuitList() {
   try {
     editor.workspaceState = await persistence.workspace();
@@ -80598,6 +80780,7 @@ async function refreshCircuitList() {
     logLine(`Cannot list documents: ${err.message}`, 'error');
     return;
   }
+  syncFolderActions();
   const { documents = [], recent = [], folder = null } = editor.workspaceState;
   // A file the browser needs permission for again is still listed; opening
   // it asks for that permission.
@@ -80630,7 +80813,7 @@ async function refreshCircuitList() {
     actions.label = 'More';
     if (lockedFolder) actions.append(new Option(`Allow access to folder “${lockedFolder}”…`, PICKER_ACCESS));
     actions.append(new Option('Browse for a file… (Ctrl/Cmd+O)', PICKER_OPEN_FILE));
-    actions.append(new Option(persistence.browserOnly ? 'Open folder…' : 'Workspace folder…', PICKER_WORKSPACE));
+    if (!folder?.inBrowser) actions.append(new Option(persistence.browserOnly ? 'Open folder…' : 'Workspace folder…', PICKER_WORKSPACE));
     if (clearable) actions.append(new Option(`Clear ${folder ? 'other ' : ''}opened files from the list…`, PICKER_CLEAR));
     children.push(actions);
     circuitSelectEl.replaceChildren(...children);
@@ -80735,6 +80918,19 @@ function folderTipOnce() {
   logLine('Tip: open a folder for your designs (Atlas → Open folder…). Then new designs save into this folder, and the Atlas shows all of them.');
 }
 
+const HOME_SCREEN_TIP_KEY = 'mosfeteer:home-screen-tip';
+
+/** After the first save in a browser's page on an iPad: that page and the
+ *  app of the Home Screen do not share their designs (web-app.js). */
+function homeScreenTipOnce() {
+  if (!keptInBrowser() || !wantsHomeScreen()) return;
+  try {
+    if (localStorage.getItem(HOME_SCREEN_TIP_KEY)) return;
+    localStorage.setItem(HOME_SCREEN_TIP_KEY, '1');
+  } catch { return; }
+  logLine(`The design is in this browser. ${HOME_SCREEN_ADVICE}`);
+}
+
 /** Point at the name field: a new design is named before its first save. */
 function askForName() {
   hintLine(`Name the design, then press Enter to save it ${newDocumentDestination()}`);
@@ -80761,12 +80957,34 @@ function adoptWrittenHistory(sent, data) {
   historyBase = !history || history.base === textHash(text) ? text : null;
 }
 
+/** Give copies of designs out of the browser: the open one, or `all`. The
+ *  open design goes as it was last saved, so it is saved first. */
+async function shareDesigns({ all = false } = {}) {
+  for (const [button, menu] of toolbarMenus) closeToolbarMenu(button, menu);
+  if (!all && (hasUnsavedChanges() || !editor.currentDocumentPath)) {
+    logLine('Save the design first. Then copy it.', 'error');
+    return;
+  }
+  try {
+    const { count, way } = await persistence.shareCopies(all ? null : [editor.currentDocumentPath]);
+    if (!count) logLine('There are no saved designs yet.');
+    else logLine(`${way === 'shared' ? 'Copied' : 'Downloaded'} ${all ? `${count} design${count === 1 ? '' : 's'}` : `${editor.currentCircuitName}.json`}. The copies do not change when you save again.`);
+  } catch (err) {
+    if (err.code !== 'canceled') logLine(`Cannot copy the designs: ${err.message}`, 'error');
+  }
+}
+
 /** Save the open design. `overwriteNewer`: over a file changed on disk
  *  because, without asking again (the user chose to). */
 async function saveCircuit({ saveAs = false, overwriteNewer = false } = {}) {
   let name = circuitNameEl.value.trim();
   let target;
-  if (saveAs) {
+  if (saveAs && keptInBrowser()) {
+    // The browser has no file dialog for its own folder: only a name.
+    name = await promptText({ title: 'Save as', placeholder: 'New name', value: validDocumentName(name) || editor.currentCircuitName || '' });
+    if (!name) return false;
+    target = { dir: editor.workspaceState.folder.name, name };
+  } else if (saveAs) {
     let choice;
     try {
       choice = await showFileDialog(persistence, {
@@ -80851,7 +81069,10 @@ async function saveCircuit({ saveAs = false, overwriteNewer = false } = {}) {
     logLine(data.downloaded
       ? `Downloaded ${data.name}.json. This browser cannot write to files in place, so the download is the saved version; open it from there next time.`
       : `Saved ${displayPath(data.path)}.`, undefined, data.downloaded ? {} : { status: `Saved ${data.name}.` });
-    if (!data.downloaded) folderTipOnce();
+    if (!data.downloaded) {
+      folderTipOnce();
+      homeScreenTipOnce();
+    }
     await saveNamedExamples(data.dir);
     // What follows the file (the history window's save points) reads it again.
     render();
@@ -81197,6 +81418,10 @@ async function openDocumentDialog() {
 
 /** Pick another workspace folder; resolves true after it is the workspace. */
 async function chooseWorkspaceFolder() {
+  if (keptInBrowser()) {
+    logLine('Your designs stay in this browser, which cannot open a folder. To add designs, use Open….', 'error');
+    return false;
+  }
   let choice;
   try {
     choice = await showFileDialog(persistence, { mode: 'folder', dir: editor.workspaceState?.workspace || '' });
@@ -81260,7 +81485,6 @@ async function revealCurrentDocument() {
   }
 }
 
-/** Where Save puts a document that has no file yet. */
 /** What a new design says first: name it, press Enter, and where it goes. */
 function newDesignMessage() {
   const folder = editor.workspaceState?.folder;
@@ -81270,6 +81494,7 @@ function newDesignMessage() {
   return 'New design: name it and press Enter, then choose where it goes. A folder opened in the Atlas keeps designs together and saves without asking.';
 }
 
+/** Where Save puts a document that has no file yet. */
 function newDocumentDestination() {
   if (!persistence.browserOnly) return 'to the workspace folder';
   const folder = editor.workspaceState?.folder;
@@ -81957,6 +82182,10 @@ function installDocumentSession() {
   document.getElementById('btn-save-as')?.addEventListener('click', () => saveCircuit({ saveAs: true }));
 
   document.getElementById('btn-workspace')?.addEventListener('click', chooseWorkspaceFolder);
+
+  document.getElementById('btn-share-design')?.addEventListener('click', () => shareDesigns());
+
+  document.getElementById('btn-share-all')?.addEventListener('click', () => shareDesigns({ all: true }));
 
   circuitNameEl.addEventListener('input', () => { circuitNameEl.classList.remove('needs-name'); renderSaveState(); });
 
@@ -83317,6 +83546,7 @@ async function writeExportFiles(request, { prepared = null, overwrite = false, o
   try {
     return { ...await persistence.exportFiles({ ...request, ...(overwrite ? { overwrite: true } : {}) }, { prepared }), overwrite };
   } catch (err) {
+    if (err.code === 'canceled') return null;
     if (err.code !== 'exists') throw err;
     const files = (err.existing || []).map((path) => path.split(/[\\/]/).pop());
     const replace = await confirmChoice({
@@ -86114,14 +86344,32 @@ const GUIDES = Object.freeze([
       'To select a whole net, double-tap one of its wires and tap **Select whole net**.',
       'Hold a finger on the drawing to open the ring. Slide to an item and let go. You can also let go first and then tap an item.',
       'To put a part, drag until the part is at the correct place, and then let go. Tap **Cancel** to stop.',
+      'To turn a part that you drag, twist with a second finger. The part stays under the first finger. Move the second finger nearer or farther to zoom.',
+      'To flip a part that you drag, tap with a second finger. A tap at its left or right side flips it left to right. A tap above or below flips it top to bottom.',
       'To draw a wire, tap **Wire** and drag from one pin to a different pin.',
       'To select more than one object, tap **Select more**. Then tap the objects, or drag a box around them. Tap **Select more** again to stop.',
-      'To take back a change, tap **Undo** in the toolbar.',
+      'To take back a change, tap **Undo** in the toolbar. To see all of the drawing, tap **Fit** in the touch bar.',
+      'To make a subscript or a superscript, tap **x₂** or **x²** next to the text field and type. Tap it again to go back to normal text. If you select text first, the button changes that text.',
       'To use a different wire shape or annotation, tap the tool and then tap it again. You can also hold the tool. Tap a different place to close the list.',
       'To see the name of a button, hold it.',
       'In a plot or a reference window, two fingers also move the view and zoom. Double-tap to see it all. Tap a plot to read its values.',
     ],
-    keywords: 'ipad tablet touch finger pen pencil stylus pinch zoom pan tap hold select more',
+    keywords: 'ipad tablet touch finger pen pencil stylus pinch zoom pan tap hold select more rotate mirror flip twist subscript superscript',
+  },
+  {
+    id: 'app',
+    title: 'Use Mosfeteer as an app on an iPad',
+    intro: 'Safari cannot write to a folder of the iPad. The web version keeps your designs in its own storage on the device. Nothing goes to a server.',
+    steps: [
+      'Open the web version in Safari. Tap Share, then Add to Home Screen. Open Mosfeteer from the Home Screen.',
+      'The app has a storage of its own. It does not see designs that you saved in Safari.',
+      'Tap **Save** to keep a design. The Atlas shows all the designs in the app.',
+      'The app also opens without a network. With a network, it gets the newest version when it starts.',
+      'To copy a design out of the app, open **More** and tap **Copy to Files…**. Then select a place, for example iCloud Drive.',
+      'To copy all designs, open **More** and tap **Back up all designs…**. If you delete the app, its designs are deleted too.',
+      'To get designs from a different device, open **More** and tap **Open…**. Select one or more files. The app keeps a copy of each file.',
+    ],
+    keywords: 'ipad tablet safari firefox home screen app offline storage save backup files icloud share',
   },
   {
     id: 'sizes-values',
@@ -88741,6 +88989,7 @@ const ICON_PATHS = {
   analysis: '<path d="M4 19h16M6 16l4-5 3 3 5-7"/><path d="M6 19V5m6 14V9m6 10V4"/>',
   save: '<path d="M5 4h12l3 3v13H4V4zM8 4v6h8V4M8 20v-6h8v6"/>',
   download: '<path d="M12 3v12m0 0 5-5m-5 5-5-5M4 20h16"/>',
+  share: '<path d="M12 15V3m0 0L8 7m4-4 4 4"/><path d="M8 10H5v11h14V10h-3"/>',
   grid: '<path d="M4 4h16v16H4zM4 10h16M4 16h16M10 4v16M16 4v16"/>',
   list: '<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1.3" fill="currentColor" stroke="none"/><circle cx="4.5" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="4.5" cy="18" r="1.3" fill="currentColor" stroke="none"/>',
   symbols: '<path d="M2 12h4l1.5-4 3 8 3-8 3 8 1.5-4H22"/>',
@@ -88814,6 +89063,7 @@ const ICON_PATHS = {
   stub: '<path d="M4.5 12h6"/><circle cx="4" cy="12" r="2.2" fill="currentColor" stroke="none"/><path d="M11 8.5h6.5l3 3.5-3 3.5H11z" fill="currentColor" fill-opacity=".16"/>',
   align: '<path d="M4 3v18"/><rect x="7" y="6" width="11" height="4" rx="1"/><rect x="7" y="14" width="7" height="4" rx="1"/><path d="m20 12-2-2m2 2-2 2"/>',
   play: '<path d="M7 4.5v15l12-7.5z" fill="currentColor" fill-opacity=".18"/>',
+  fit: '<path d="M3.5 8.5v-5h5M15.5 3.5h5v5M20.5 15.5v5h-5M8.5 20.5h-5v-5"/><rect x="8" y="8" width="8" height="8" rx="1"/>',
   'x-circle': '<circle cx="12" cy="12" r="8"/><path d="m9 9 6 6m0-6-6 6"/>',
   help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 4 2c-1.2.8-1.5 1.3-1.5 2.5M12 17h.01"/>',
   // Line-style choices are shown as the pattern itself, using the same
@@ -90507,7 +90757,7 @@ function inlineEditLabel(label, options = {}) {
   // text reverts everything in it to normal. The canvas re-renders the markup
   // live so the effect is visible when editing.
   // Ctrl+, / Ctrl+. are handled here, live (side-panel.js installMarkupShortcuts).
-  input.dataset.markupKeys = 'own';
+  input.dataset.markupKeys = sizeOwner || valueOwner ? 'off' : 'own';
   const toggleMarkup = (mark) => {
     if (sizeOwner || valueOwner) return;
     const res = applyMarkup(input.value, input.selectionStart, input.selectionEnd, mark);
@@ -91204,6 +91454,7 @@ let annotateMathFigure; __bind(() => { ({ annotateMathFigure } = __require("src/
 let synthesisEquations, synthesisTable, synthesisTableFits; __bind(() => { ({ synthesisEquations, synthesisTable, synthesisTableFits } = __require("src/core/analysis/annotation-tables.js")); });
 let registerAnnotations; __bind(() => { ({ registerAnnotations } = __require("src/web/annotate-menu.js")); });
 let fitView; __bind(() => { ({ fitView } = __require("src/web/canvas-view.js")); });
+let inputText; __bind(() => { ({ inputText } = __require("src/web/touch-bar.js")); });
 /**
  * The analysis window's synthesis mode, the reverse of the logic mode: the
  * inputs and outputs named here, each output's value set in each row of
@@ -91213,6 +91464,7 @@ let fitView; __bind(() => { ({ fitView } = __require("src/web/canvas-view.js"));
  * equations on the drawing, with their ports. The table and the choices
  * are saved with the design (analysisValues.synthesis).
  */
+
 
 
 
@@ -91513,7 +91765,7 @@ function installLogicSynthesisUi() {
     ]),
     el('h3', { class: 'logic-title', text: 'Truth table' }),
     el('div', { class: 'synthesis-table' }),
-    el('p', { class: 'field-hint', text: 'Click a cell to change it to 0, 1, Z, or –. You can also type 0, 1, Z, or - (X) in the cell. The arrow keys move between cells.' }),
+    el('p', { class: 'field-hint', text: inputText('Click a cell to change it to 0, 1, Z, or –. You can also type 0, 1, Z, or - (X) in the cell. The arrow keys move between cells.') }),
     el('div', { class: 'synthesis-results', 'aria-live': 'polite' }),
   ]);
   section.addEventListener('click', (ev) => {
@@ -91920,6 +92172,8 @@ let installRightPress, noteRightPress; __bind(() => { ({ installRightPress, note
 let createTouchInput; __bind(() => { ({ createTouchInput } = __require("src/web/touch-input.js")); });
 let installTouchBar, selectingMore, syncTouchBar; __bind(() => { ({ installTouchBar, selectingMore, syncTouchBar } = __require("src/web/touch-bar.js")); });
 let installTouchTips; __bind(() => { ({ installTouchTips } = __require("src/web/touch-tips.js")); });
+let installMarkupBar; __bind(() => { ({ installMarkupBar } = __require("src/web/markup-bar.js")); });
+let installWebApp; __bind(() => { ({ installWebApp } = __require("src/web/web-app.js")); });
 let boxState, restoreBoxState, openComponentChildLabelEditor, inlineEditLabel; __bind(() => { ({ boxState, restoreBoxState, openComponentChildLabelEditor, inlineEditLabel } = __require("src/web/label-editor.js")); });
 let canUndoSketch, sketchCancel, installSketchUi, runSketchLine, setSketchVisible, sketchDown, sketchMove, sketchRevision, sketchShown, sketchUp, undoSketch; __bind(() => { ({ canUndoSketch, sketchCancel, installSketchUi, runSketchLine, setSketchVisible, sketchDown, sketchMove, sketchRevision, sketchShown, sketchUp, undoSketch } = __require("src/web/sketch-ui.js")); });
 let activeBeatIndex, activeBeatView, rememberBeatObjects, introduceNewBeatObjects, stepBeat, toggleBeatStrip, closeBeatStrip, addBeatHere, deleteBeats, selectedBeatIndices, toggleSelectionInBeat, flipSelectedSwitches, renderBeatStrip, openPresenter, toggleTimingDialog, onPresenterKey, installBeatsUi, syncTimingEditor; __bind(() => { ({ activeBeatIndex, activeBeatView, rememberBeatObjects, introduceNewBeatObjects, stepBeat, toggleBeatStrip, closeBeatStrip, addBeatHere, deleteBeats, selectedBeatIndices, toggleSelectionInBeat, flipSelectedSwitches, renderBeatStrip, openPresenter, toggleTimingDialog, onPresenterKey, installBeatsUi, syncTimingEditor } = __require("src/web/beats-ui.js")); });
@@ -91980,6 +92234,8 @@ let setHidden; __bind(() => { ({ setHidden } = __require("src/web/dom.js")); });
  *   VISUAL   arrows grow a selection box, Enter commits it (like a marquee).
  *   WIRE     terminal letters pick/complete connections.
  */
+
+
 
 
 
@@ -93762,8 +94018,9 @@ function singletonOrigin() {
  */
 function rotateSelectionAbout(deg) {
   const turns = ((deg % 360) + 360) % 360;
-  transformSelectionAbout(turns === 180 ? 'rotate180' : turns === 270 ? 'rotateCCW' : 'rotate', (c, pivot) => {
-    if (pivot) applySingletonWorldTransform(c, 'rotate', pivot);
+  const operation = turns === 180 ? 'rotate180' : turns === 270 ? 'rotateCCW' : 'rotate';
+  transformSelectionAbout(operation, (c, pivot) => {
+    if (pivot) applySingletonWorldTransform(c, operation, pivot);
     else circuit.setTransform(c.refdes, { rotation: (((c.transform.rotation + deg) % 360) + 360) % 360 });
   });
 }
@@ -98752,6 +99009,21 @@ function aimsAtRelease() {
   return !!wire?.source || ['net', 'highlight', 'annotation', 'equation', 'table', 'line'].includes(labelMode);
 }
 
+/** A ghost that turns and flips: a part, a copy, or a move on its way to its
+ *  place. */
+function turnableGhost() {
+  return (mode === 'insert' && pendingPlace?.kind === 'component') || drag?.mode === 'copyghost' || moveGhostActive();
+}
+
+/** Turn or flip the ghost about the finger that holds it. `operation` is of
+ *  transformComponentWorld, `action` of selectedTransform. */
+function transformGhost(operation, action) {
+  if (mode === 'insert') {
+    transformPendingComponent(operation);
+    render();
+  } else selectedTransform(action);
+}
+
 /** The resize handle near a finger, which is larger than the handle. */
 function resizeHandleNear(ev) {
   const REACH_PX = 22;
@@ -98812,6 +99084,9 @@ const touchInput = createTouchInput({
   aim: (ev) => canvasMouseMove(touchPress(ev)),
   move: (ev) => canvasMouseMove(touchPress(ev)),
   release: (ev) => canvasMouseUp(touchPress(ev)),
+  ghost: turnableGhost,
+  turn: (direction) => (direction > 0 ? transformGhost('rotate', 'rotate') : transformGhost('rotateCCW', 'rotate-ccw')),
+  flip: (axis) => (axis === 'x' ? transformGhost('mirrorX', 'mirror-x') : transformGhost('mirrorY', 'mirror-y')),
   cancel() {
     if (drag?.mode === 'sketch') sketchCancel();
     cancelDrag();
@@ -98827,6 +99102,11 @@ const touchInput = createTouchInput({
   },
   /** The phase that the hold starts, or null when nothing opens. */
   hold(ev) {
+    // A finger that stays on the paper takes the ghost, ready for a second one.
+    if (turnableGhost()) {
+      canvasMouseMove(touchPress(ev));
+      return 'aim';
+    }
     if (!editorIdle()) return null;
     const startWorld = clientToWorld(ev.clientX, ev.clientY);
     const target = radialTarget(startWorld);
@@ -98897,13 +99177,14 @@ canvasEl.addEventListener('touchstart', (ev) => {
   if (!ownControl(ev.target) && ev.cancelable) ev.preventDefault();
 }, { passive: false });
 installTouchTips();
-installTouchBar({ remove: () => { if (copySelectionExists()) deleteSelection(); }, render });
+installTouchBar({ remove: () => { if (copySelectionExists()) deleteSelection(); }, fit: () => fitView({ animate: true }), render });
 afterRender(() => {
-  const ghost = (mode === 'insert' && pendingPlace?.kind === 'component') || drag?.mode === 'copyghost' || !!drag?.modal;
+  const ghost = turnableGhost() || !!drag?.modal;
   const selection = copySelectionExists();
   syncTouchBar({
     transform: ghost || (editorIdle() && (multi.size > 0 || selLabels.size > 0)),
     remove: selection && editorIdle(),
+    fit: true,
     finish: !!wire?.source || annotationPoints.length > 0 || (labelMode === 'box' && !annotationStart && selection),
     cancel: selection || !editorIdle(),
   });
@@ -100077,6 +100358,7 @@ function selectedTransform(action) {
     return;
   }
   if (action === 'rotate') rotateSelectionAbout(90);
+  else if (action === 'rotate-ccw') rotateSelectionAbout(270);
   else mirrorSelectionAbout(action === 'mirror-x' ? 'x' : 'y');
   render();
 }
@@ -100521,6 +100803,8 @@ window.addEventListener('keydown', (ev) => {
 installCommandLine();
 installAtlas();
 installMarkupShortcuts();
+installMarkupBar();
+installWebApp();
 
 // ----- boot ------------------------------------------------------------
 
@@ -100617,6 +100901,114 @@ function shiftBoxGroup(box, dx, dy) {
 }
 
 __exports.isAnnotationTarget = isAnnotationTarget;
+};
+
+__modules["src/web/markup-bar.js"] = function (__require, __exports) {
+__exports.installMarkupBar = installMarkupBar;
+let el; __bind(() => { ({ element: el } = __require("src/web/dom.js")); });
+let afterRender; __bind(() => { ({ afterRender } = __require("src/web/main.js")); });
+let usingTouch; __bind(() => { ({ usingTouch } = __require("src/web/touch-bar.js")); });
+/**
+ * x₂ and x² for a finger: two buttons beside the text field, in place of
+ * Ctrl+, and Ctrl+. They show when a field that takes the markup has the
+ * focus after touch input. Each button presses its keys in the field, so it
+ * does what they do: it changes the selected text, or it starts a subscript
+ * or a superscript at the text cursor, and a second tap ends it.
+ */
+
+
+
+
+
+/** The fields whose text is drawn with subscripts and superscripts. */
+const MARKUP_FIELDS = ['.label-inline-editor', '.label-prompt input', '.rename-input', '.detail-field', '.sizing-input',
+  '.timing-grid-name-input', '[data-axis-label]', '.data-plot-marker-label', '.data-plot-trace [aria-label="Trace name"]', '.notes-source', '#panel-replace-input'].join(', ');
+const GAP_PX = 8;
+
+let barEl = null;
+let field = null;
+const buttons = [];
+
+/** Whether a press is on the bar: it keeps the text field open. */
+const inMarkupBar = (target) => !!barEl?.contains(target);
+
+/** Which markup the text cursor is in: `_`, `^`, or null. */
+function markupAt(text, position) {
+  const open = text.lastIndexOf('{', position - 1);
+  if (open < 1 || !'_^'.includes(text[open - 1])) return null;
+  const close = text.indexOf('}', open);
+  return close === -1 || close < position ? null : text[open - 1];
+}
+
+function place() {
+  if (!field) return;
+  if (!field.isConnected || !usingTouch()) {
+    hide();
+    return;
+  }
+  const at = field.getBoundingClientRect();
+  const { width, height } = barEl.getBoundingClientRect();
+  // The part of the page above the keyboard on the screen.
+  const page = window.visualViewport;
+  const top = page?.offsetTop || 0;
+  const bottom = top + (page?.height || window.innerHeight);
+  const above = at.top - height - GAP_PX;
+  const below = at.bottom + GAP_PX;
+  // The buttons of a table are above its text.
+  const y = above >= top + GAP_PX && !field.matches('.table-source') ? above : Math.min(below, bottom - height - GAP_PX);
+  barEl.style.left = `${Math.max(GAP_PX, Math.min(at.left, window.innerWidth - width - GAP_PX))}px`;
+  barEl.style.top = `${y}px`;
+  const inside = markupAt(field.value, field.selectionStart ?? 0);
+  for (const { button, mark } of buttons) button.setAttribute('aria-pressed', String(inside === mark));
+}
+
+function hide() {
+  field = null;
+  if (barEl) barEl.hidden = true;
+}
+
+function show(target) {
+  // Inside an open dialog, which covers the rest of the page.
+  const host = target.closest('dialog') || document.body;
+  if (barEl.parentElement !== host) host.append(barEl);
+  field = target;
+  barEl.hidden = false;
+  place();
+}
+
+function press(key) {
+  if (!field) return;
+  field.dispatchEvent(new KeyboardEvent('keydown', { key, ctrlKey: true, bubbles: true, cancelable: true }));
+  place();
+}
+
+function installMarkupBar() {
+  for (const { mark, key, name, sign, tag } of [
+    { mark: '_', key: ',', name: 'Subscript', sign: '2', tag: 'sub' },
+    { mark: '^', key: '.', name: 'Superscript', sign: '2', tag: 'sup' },
+  ]) {
+    const button = el('button', { type: 'button', title: `${name} (Ctrl/Cmd+${key})`, 'aria-label': name, 'aria-pressed': 'false' }, ['x', el(tag, { text: sign })]);
+    button.addEventListener('pointerdown', () => press(key));
+    buttons.push({ button, mark });
+  }
+  barEl = el('div', { class: 'markup-bar glass', role: 'toolbar', 'aria-label': 'Subscript and superscript' }, buttons.map(({ button }) => button));
+  barEl.hidden = true;
+  // The field keeps the focus, the text cursor, and the keyboard on the screen.
+  for (const type of ['pointerdown', 'mousedown', 'touchstart']) barEl.addEventListener(type, (ev) => ev.preventDefault(), { passive: false });
+  document.addEventListener('focusin', (ev) => {
+    const target = ev.target;
+    if (usingTouch() && target.matches?.(MARKUP_FIELDS) && !target.readOnly && target.dataset.markupKeys !== 'off') show(target);
+    else hide();
+  });
+  document.addEventListener('focusout', (ev) => { if (ev.target === field) hide(); });
+  document.addEventListener('selectionchange', place);
+  document.addEventListener('input', place);
+  window.addEventListener('resize', place);
+  for (const type of ['resize', 'scroll']) window.visualViewport?.addEventListener(type, place);
+  afterRender(place);
+}
+
+__exports.inMarkupBar = inMarkupBar;
 };
 
 __modules["src/web/modified-time.js"] = function (__require, __exports) {
@@ -101547,6 +101939,7 @@ __exports.showInField = showInField;
 __exports.attachNoteCompletion = attachNoteCompletion;
 let mentionToken, noteCompletion; __bind(() => { ({ mentionToken, noteCompletion } = __require("src/core/notes.js")); });
 let el, replaceFieldText; __bind(() => { ({ element: el, replaceFieldText } = __require("src/web/dom.js")); });
+let inputText; __bind(() => { ({ inputText } = __require("src/web/touch-bar.js")); });
 /**
  * Completion in the notes' source (notes-window.js): after `[[` the
  * workspace's designs and the figures, after `![[` and `[[#` the figures,
@@ -101557,6 +101950,7 @@ let el, replaceFieldText; __bind(() => { ({ element: el, replaceFieldText } = __
  * lands on (`figureAt`). When a mention is, it puts in the part or net
  * (`mentionAt`).
  */
+
 
 
 
@@ -101602,7 +101996,7 @@ function attachNoteCompletion(field, names, { canvas = null, figureAt = null, me
   let armed = null;
   const picks = { figure: figureAt, design: figureAt, mention: mentionAt };
   const picksFrom = (kind) => (canvas && picks[kind]) || null;
-  const hint = (kind) => (kind === 'mention' ? 'Or click a part or a net on the drawing' : 'Or click a figure on the drawing');
+  const hint = (kind) => inputText(kind === 'mention' ? 'Or click a part or a net on the drawing' : 'Or click a figure on the drawing');
 
   const close = () => {
     found = null;
@@ -101740,6 +102134,7 @@ let PASTED_IMAGE_TYPES, storedImage; __bind(() => { ({ PASTED_IMAGE_TYPES, store
 let checkNotes, notesCheckCount; __bind(() => { ({ checkNotes, notesCheckCount } = __require("src/core/notes-check.js")); });
 let openNotesAi; __bind(() => { ({ openNotesAi } = __require("src/web/notes-ai.js")); });
 let bindResizer; __bind(() => { ({ bindResizer } = __require("src/web/resizer.js")); });
+let inputText; __bind(() => { ({ inputText } = __require("src/web/touch-bar.js")); });
 /**
  * The notes window: a design's notes (`Circuit#notes`, core/notes.js) shown
  * rendered (core/notes-markdown.js) and edited as Markdown source. Shift+N (or
@@ -101757,6 +102152,7 @@ let bindResizer; __bind(() => { ({ bindResizer } = __require("src/web/resizer.js
  * (`notesMarkdown`). A figure (`![[circuit]]`) shows as its number and what
  * it draws; Report… exports the notes with their figures (core/report.js).
  */
+
 
 
 
@@ -102241,7 +102637,7 @@ function build() {
   const table = el('button', { type: 'button', class: 'notes-table window-action', title: 'Table', text: 'Table…', 'aria-haspopup': 'menu', hidden: true });
   const insert = el('button', { type: 'button', class: 'notes-insert window-action', title: 'Insert a figure or a design', text: 'Insert…', 'aria-haspopup': 'menu', hidden: true });
   const view = el('div', { class: 'notes-view', tabindex: '0', 'aria-label': 'Notes' });
-  const empty = el('p', { class: 'field-hint notes-empty', text: 'Double-click to write. The notes use Markdown, with $math$. @M1 refers to a part or a net. [[amp]] is a link to a design. ![[circuit]] adds a figure.' });
+  const empty = el('p', { class: 'field-hint notes-empty', text: inputText('Double-click to write. The notes use Markdown, with $math$. @M1 refers to a part or a net. [[amp]] is a link to a design. ![[circuit]] adds a figure.') });
   const sourceMarks = el('div', { class: 'notes-source-marks', 'aria-hidden': 'true', hidden: true });
   const source = el('textarea', { class: 'notes-source', 'aria-label': 'Notes (Markdown)', spellcheck: 'true', hidden: true, placeholder: 'Markdown. Use # for headings, $math$ for math, @M1 for a part or a net, and [[design]] for a link. You can paste pictures.' });
   const findInput = el('input', { type: 'search', class: 'notes-find-input', placeholder: 'Find in notes', 'aria-label': 'Find in notes', spellcheck: 'false' });
@@ -102700,10 +103096,12 @@ let showNotes; __bind(() => { ({ showNotes } = __require("src/web/notes-window.j
 let applyJson, render; __bind(() => { ({ applyJson, render } = __require("src/web/main.js")); });
 let leaveAtlasNow; __bind(() => { ({ leaveAtlasNow } = __require("src/web/atlas.js")); });
 let setHidden; __bind(() => { ({ setHidden } = __require("src/web/dom.js")); });
+let usingTouch; __bind(() => { ({ usingTouch } = __require("src/web/touch-bar.js")); });
 /**
  * Onboarding in the editor: the contextual tip card and the first-drawing
  * tutorial. The rules live in tips.js and tutorial.js; this shows them.
  */
+
 
 
 
@@ -102743,8 +103141,9 @@ function hideTip() {
 }
 
 function noteTip(event) {
-  // The tutorial teaches the same things; tips still retire, but stay quiet.
-  const tip = editor.tutorial ? (tipBook.note(event, -Infinity), null) : tipBook.note(event, Date.now());
+  // The tutorial teaches the same things, and the tips are about keys and the
+  // mouse: with either, tips still retire, but stay quiet.
+  const tip = editor.tutorial || usingTouch() ? (tipBook.note(event, -Infinity), null) : tipBook.note(event, Date.now());
   // Using the feature a visible tip describes answers it.
   if (shownTip && tipBook.state.retired.includes(shownTip.id)) hideTip();
   saveTips();
@@ -102974,6 +103373,8 @@ function endTutorial() {
 }
 
 function installOnboarding() {
+  // A finger takes over from the mouse: the tip on screen is not for it.
+  document.addEventListener('touch-bar', () => { if (usingTouch()) hideTip(); });
   document.getElementById('tip-card-close')?.addEventListener('click', () => {
     if (shownTip) tipBook.retire(shownTip.id);
     saveTips();
@@ -104083,6 +104484,9 @@ __exports.createPersistenceAdapter = createPersistenceAdapter;
 let loadDocument, validDocumentName; __bind(() => { ({ loadDocument, validDocumentName } = __require("src/core/document.js")); });
 let nextSavedNames; __bind(() => { ({ nextSavedNames } = __require("src/core/model.js")); });
 let settledHistory; __bind(() => { ({ settledHistory } = __require("src/core/save-history.js")); });
+let appFolder; __bind(() => { ({ appFolder } = __require("src/web/app-folder.js")); });
+let browserStore; __bind(() => { ({ browserStore } = __require("src/web/browser-store.js")); });
+let downloadFile, giveFiles; __bind(() => { ({ downloadFile, giveFiles } = __require("src/web/share-files.js")); });
 /**
  * Persistence boundary for the editor.
  *
@@ -104091,6 +104495,9 @@ let settledHistory; __bind(() => { ({ settledHistory } = __require("src/core/sav
  * pickers, and downloads instead. Keeping the boundary here means the editor
  * and circuit core do not need to know where a document is stored.
  */
+
+
+
 
 
 
@@ -104168,23 +104575,6 @@ function writeBrowserDocuments(storage, documents) {
   } catch { /* quota/private mode */ }
 }
 
-function makeDownload(download, contents, name, type) {
-  if (download) return download(contents, name, type);
-  if (typeof document === 'undefined' || typeof URL === 'undefined' || typeof Blob === 'undefined') {
-    throw new Error('browser downloads are unavailable in this environment');
-  }
-  const blob = contents instanceof Blob ? contents : new Blob([contents], { type });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = name;
-  link.style.display = 'none';
-  document.body.append(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 0);
-}
-
 async function writeFileHandle(handle, contents) {
   const writable = await handle.createWritable();
   await writable.write(contents);
@@ -104221,28 +104611,20 @@ function fileInput({ documentImpl = globalThis.document, accept = '.json,applica
  */
 function indexedDbHandleStore(indexedDBImpl = globalThis.indexedDB) {
   if (!indexedDBImpl) return null;
-  let database = null;
-  const open = () => (database ||= new Promise((resolve, reject) => {
-    const request = indexedDBImpl.open(HANDLE_DB, 1);
-    request.onupgradeneeded = () => request.result.createObjectStore(HANDLE_STORE);
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  }));
-  const run = async (mode, action) => {
-    const db = await open();
-    return new Promise((resolve, reject) => {
-      const transaction = db.transaction(HANDLE_STORE, mode);
-      const request = action(transaction.objectStore(HANDLE_STORE));
-      transaction.oncomplete = () => resolve(request.result);
-      transaction.onerror = () => reject(transaction.error);
-      transaction.onabort = () => reject(transaction.error);
-    });
-  };
+  const store = browserStore(indexedDBImpl, HANDLE_DB, [HANDLE_STORE]);
+  const run = (mode, action) => store.run([HANDLE_STORE], mode, (transaction) => action(transaction.objectStore(HANDLE_STORE)));
   return {
-    all: () => run('readonly', (store) => store.getAll()),
-    put: (value) => run('readwrite', (store) => store.put(value, value.key)),
-    delete: (key) => run('readwrite', (store) => store.delete(key)),
+    all: () => run('readonly', (handles) => handles.getAll()),
+    put: (value) => run('readwrite', (handles) => handles.put(value, value.key)),
+    delete: (key) => run('readwrite', (handles) => handles.delete(key)),
   };
+}
+
+/** The folder that this browser keeps for the site, or null: where it can
+ *  open a folder of the disk, the designs go there. */
+function ownFolder(windowImpl) {
+  if (!windowImpl?.indexedDB || typeof windowImpl.showDirectoryPicker === 'function') return null;
+  return appFolder({ indexedDB: windowImpl.indexedDB });
 }
 
 function needsAccess(path, name, mode) {
@@ -104282,8 +104664,11 @@ function missingFile(error, name) {
  * beside it. Nothing is copied into browser storage, so no second version of
  * a document can drift away from its file.
  *
- * Without file handles (Firefox, Safari), opened files and an imported folder
- * are read one time for this page only, and Save downloads the document.
+ * Without file handles (Safari on an iPad, Firefox), the workspace is a folder
+ * that the browser keeps for the site (app-folder.js): Save writes into it,
+ * a file that the reader opens is copied into it, and `shareCopies` gives
+ * copies out. If the browser keeps no data either, opened files are read one
+ * time for this page only, and Save downloads the document.
  *
  * `pickOpenFile`, `pickSaveFile`, `pickFolder`, `download`, and
  * `handleStore` are injectable for tests and for embedders that want to
@@ -104294,6 +104679,7 @@ function createBrowserPersistenceAdapter({
   documentImpl = globalThis.document,
   windowImpl = globalThis.window,
   handleStore = indexedDbHandleStore(windowImpl?.indexedDB),
+  designsFolder = ownFolder(windowImpl),
   pickOpenFile = null,
   pickSaveFile = null,
   pickFolder = null,
@@ -104301,6 +104687,7 @@ function createBrowserPersistenceAdapter({
 } = {}) {
   // The workspace folder: { name, handle, locked } with a directory handle,
   // or { name, handle: null } for a folder read after through a file input.
+  // `inBrowser` marks the folder that the browser keeps (app-folder.js).
   let folder = null;
   const folderDocs = new Map(); // path -> record, for files in the folder
   const opened = new Map(); // path -> record, for files opened from elsewhere
@@ -104341,6 +104728,12 @@ function createBrowserPersistenceAdapter({
         opened.set(value.path, { path: value.path, name: value.name, handle: value.handle });
       }
     }
+    if (!designsFolder) return;
+    try {
+      // A private window can refuse the storage: then Save downloads.
+      for await (const entry of designsFolder.values()) if (entry) break;
+      folder = { name: designsFolder.name, handle: designsFolder, locked: false, inBrowser: true };
+    } catch { /* no storage */ }
   })();
 
   const pickerStart = () => {
@@ -104348,7 +104741,7 @@ function createBrowserPersistenceAdapter({
     return start ? { startIn: start } : {};
   };
   const setLocation = (handle) => {
-    if (!handle || handle === location) return;
+    if (!handle || handle === location || folder?.inBrowser) return;
     location = handle;
     void remember({ key: LOCATION_KEY, kind: 'location', handle });
   };
@@ -104426,7 +104819,7 @@ function createBrowserPersistenceAdapter({
     await ready;
     await listFolder();
     const files = sortByName(await Promise.all([...opened.values()].map(describe)));
-    const folderState = folder && { name: folder.name, locked: !!folder.locked, writable: writable() };
+    const folderState = folder && { name: folder.name, locked: !!folder.locked, writable: writable(), ...(folder.inBrowser ? { inBrowser: true } : {}) };
     if (!folder) return { workspace: OPENED_FILES, home: '', sep: '/', documents: files, recent: [], folder: null };
     const documents = sortByName(await Promise.all([...folderDocs.values()].map(describe)));
     return { workspace: folder.name, home: '', sep: '/', documents, recent: files, folder: folderState };
@@ -104465,6 +104858,39 @@ function createBrowserPersistenceAdapter({
     return null;
   }
 
+  /** Whether a stored design has the JSON text `contents`. */
+  async function sameState(file, contents) {
+    try { return JSON.stringify(JSON.parse(await file.text())) === contents; } catch { return false; }
+  }
+
+  /** Copy a file into the folder that the browser keeps; resolves its path.
+   *  The same contents again are the same design, and a different design with
+   *  a name in use gets a number. */
+  async function importDesign(file) {
+    const text = await file.text();
+    const base = documentNameFromFile(file);
+    let state;
+    try {
+      state = JSON.parse(text);
+      loadDocument(state);
+    } catch {
+      throw new Error(`"${base}.json" is not a design`);
+    }
+    const name = validDocumentName(base) || 'circuit';
+    const contents = JSON.stringify(state);
+    for (let n = 1; ; n += 1) {
+      const fileName = `${n === 1 ? name : `${name} ${n}`}.json`;
+      const path = folderPath(fileName);
+      let there = null;
+      try { there = await (await folder.handle.getFileHandle(fileName)).getFile(); } catch { /* free */ }
+      if (there && !await sameState(there, contents)) continue;
+      const handle = await folder.handle.getFileHandle(fileName, { create: true });
+      if (!there) await writeFileHandle(handle, text);
+      if (!folderDocs.has(path)) folderDocs.set(path, { path, name: documentNameFromFile(handle), handle });
+      return path;
+    }
+  }
+
   /** Add one picked or dropped file to the document list; resolves its path. */
   async function addFile({ handle = null, file = null }) {
     if (handle) {
@@ -104481,6 +104907,7 @@ function createBrowserPersistenceAdapter({
       await remember({ key: `file:${path}`, kind: 'file', path, name: record.name, handle });
       return path;
     }
+    if (folder?.inBrowser) return importDesign(file);
     const state = JSON.parse(await file.text());
     const path = uniqueOpenedPath(file.name || 'circuit.json');
     opened.set(path, { path, name: documentNameFromFile(file), handle: null, state });
@@ -104489,7 +104916,16 @@ function createBrowserPersistenceAdapter({
 
   async function addFiles(picked) {
     const paths = [];
-    for (const item of picked) paths.push(await addFile(item));
+    let failure = null;
+    for (const item of picked) {
+      try {
+        paths.push(await addFile(item));
+      } catch (error) {
+        // One file that is not a design does not stop the others.
+        failure ||= error;
+      }
+    }
+    if (failure && !paths.length) throw failure;
     return [...new Set(paths)];
   }
 
@@ -104558,6 +104994,24 @@ function createBrowserPersistenceAdapter({
     }
     await useFolder(null, { name, files: docs });
     return { path: name };
+  }
+
+  const give = (items) => (download
+    ? (items.forEach(({ name, contents, type }) => download(contents, name, type)), 'downloaded')
+    : giveFiles(items, { window: windowImpl }));
+
+  /** Copies of the designs at `paths` (all in the folder without it) to a
+   *  place outside the browser. Resolves how many, and the way they went. */
+  async function shareCopies(paths = null) {
+    await ready;
+    if (!paths) await listFolder();
+    const records = paths ? paths.map(recordFor).filter(Boolean) : [...folderDocs.values()];
+    const items = [];
+    for (const record of records) {
+      const contents = record.handle ? await (await record.handle.getFile()).text() : JSON.stringify(record.state, null, 2);
+      items.push({ name: `${record.name}.json`, contents, type: 'application/json' });
+    }
+    return { count: items.length, way: items.length ? await give(items) : null };
   }
 
   const canChooseExportFolder = () => typeof windowImpl?.showDirectoryPicker === 'function';
@@ -104718,7 +105172,7 @@ function createBrowserPersistenceAdapter({
     }
     // Without file handles the browser can only download the document.
     const saved = stamped(record.name, await previousState(record));
-    makeDownload(download, contentFor(saved), `${record.name}.json`, 'application/json');
+    (download || downloadFile)(contentFor(saved), `${record.name}.json`, 'application/json');
     record.state = saved;
     if (record.legacy) writeLegacy();
     return { name: record.name, path: record.path, dir: dirOf(record), state: record.state, downloaded: true, ...(saved.history ? { history: saved.history } : {}) };
@@ -104771,7 +105225,7 @@ function createBrowserPersistenceAdapter({
       await ready;
       const handles = (await Promise.all(pending.map((promise) => promise?.catch(() => null)))).filter(Boolean);
       const directory = handles.find((handle) => handle.kind === 'directory');
-      if (directory) {
+      if (directory && !folder?.inBrowser) {
         await useFolder(directory);
         return { folder: directory.name, paths: [] };
       }
@@ -104829,6 +105283,7 @@ function createBrowserPersistenceAdapter({
       return { path: record.path, dir: dirOf(record), name: record.name };
     },
     openDropped,
+    shareCopies,
     load,
     revision,
     requestAccess,
@@ -104894,25 +105349,14 @@ function createBrowserPersistenceAdapter({
       }
       // A folder this browser no longer knows (or never can) downloads.
       dir = BROWSER_DOWNLOADS;
-      const paths = [];
-      if (supported.includes('svg')) {
-        const fileName = `${name}.svg`;
-        makeDownload(download, svg, fileName, 'image/svg+xml');
-        paths.push(`${dir}/${fileName}`);
-      }
-      if (supported.includes('html')) {
-        const fileName = `${name}.html`;
-        makeDownload(download, report, fileName, 'text/html');
-        paths.push(`${dir}/${fileName}`);
-      }
-      if (supported.includes('png')) {
-        const fileName = `${name}.png`;
-        const image = dataUrlBlob(png);
-        if (prepared?.pngHandle) await writeFileHandle(prepared.pngHandle, image);
-        else makeDownload(download, image, fileName, 'image/png');
-        paths.push(`${dir}/${fileName}`);
-      }
-      return { dir, paths, notes: ['Files were downloaded by the browser.'] };
+      const types = { svg: 'image/svg+xml', html: 'text/html', png: 'image/png' };
+      const items = ['svg', 'html', 'png'].filter((format) => supported.includes(format))
+        .map((format) => ({ name: `${name}.${format}`, contents: contentsOf(format), type: types[format] }));
+      const paths = items.map((item) => `${dir}/${item.name}`);
+      const picked = prepared?.pngHandle && items.find((item) => item.type === types.png);
+      if (picked) await writeFileHandle(prepared.pngHandle, picked.contents);
+      const way = await give(items.filter((item) => item !== picked));
+      return { dir, paths, notes: [way === 'shared' ? 'The files went to the app that you picked.' : 'Files were downloaded by the browser.'] };
     },
   };
 }
@@ -105317,12 +105761,14 @@ let el; __bind(() => { ({ element: el } = __require("src/web/dom.js")); });
 let plotCsv, plotSeries, seriesTable; __bind(() => { ({ plotCsv, plotSeries, seriesTable } = __require("src/core/plot-export.js")); });
 let logLine; __bind(() => { ({ logLine } = __require("src/web/status-bar-ui.js")); });
 let canvasEl; __bind(() => { ({ canvasEl } = __require("src/web/elements.js")); });
+let giveFiles; __bind(() => { ({ giveFiles } = __require("src/web/share-files.js")); });
 /**
  * Export data… (any plot's right-click menu): the plot's numbers as a CSV
  * file (core/plot-export.js). The curves to include, the separator, and the
  * decimal sign are chosen over a preview of the first rows; Save asks where
  * (or downloads), Copy puts the text on the clipboard.
  */
+
 
 
 
@@ -105339,7 +105785,8 @@ function suggestedName(plot) {
   return `${file || KIND_NAMES[plot.kind] || 'bode'}.csv`;
 }
 
-/** Save `text` as `name`: where the save picker says, else as a download. */
+/** Save `text` as `name`: where the save picker says, else with the share
+ *  sheet or as a download. Resolves the name, or null when it is canceled. */
 async function saveText(text, name) {
   if (typeof window.showSaveFilePicker === 'function') {
     try {
@@ -105353,12 +105800,12 @@ async function saveText(text, name) {
       if (error?.name !== 'NotSupportedError' && error?.name !== 'SecurityError') throw error;
     }
   }
-  const url = URL.createObjectURL(new Blob([text], { type: 'text/csv' }));
-  const link = el('a', { href: url, download: name, hidden: true });
-  document.body.append(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 0);
+  try {
+    await giveFiles([{ name, contents: text, type: 'text/csv' }]);
+  } catch (error) {
+    if (error.code === 'canceled') return null;
+    throw error;
+  }
   return name;
 }
 
@@ -106734,8 +107181,9 @@ const PIN_RING = [
       else if (out) logLine(`Cannot add a stub at ${radial.refdes}.${radial.term}, because it makes a short circuit.`, 'error');
     } },
   { ...pinPort('output', 'Port'), children: [pinPort('input', 'In'), pinPort('output', 'Out'), pinPort('inputoutput', 'In/out'), pinPort('port', 'Port')] },
-  pinRail('vcm', 'VCM'),
+  // Ground is at the bottom of the ring, as in a drawing, and Supply at the top.
   pinRail('ground', 'Ground'),
+  pinRail('vcm', 'VCM'),
   { label: 'Wire', icon: 'wire', run: (radial) => startWireFromPoint(radial.point) },
 ];
 
@@ -108159,6 +108607,58 @@ function labelsUnderPoint(labels, w, { tolerance = 0, hidden = new Set() } = {})
 __exports.copySelectionParts = __require("src/core/selection.js").copySelectionParts;
 };
 
+__modules["src/web/share-files.js"] = function (__require, __exports) {
+__exports.downloadFile = downloadFile;
+__exports.giveFiles = giveFiles;
+/**
+ * Files out of the browser: the share sheet on a tablet or a phone, where the
+ * reader picks Files, AirDrop, or Mail, and a download elsewhere.
+ */
+
+/** Save `contents` (text or a Blob) as a download. */
+function downloadFile(contents, name, type) {
+  if (typeof document === 'undefined' || typeof URL === 'undefined' || typeof Blob === 'undefined') {
+    throw new Error('browser downloads are unavailable in this environment');
+  }
+  const url = URL.createObjectURL(contents instanceof Blob ? contents : new Blob([contents], { type }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  link.style.display = 'none';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
+/** Whether this browser gives files to other apps through its share sheet: a
+ *  touch device that has no file picker for saving. */
+function usesShareSheet(files, { navigator: nav, window: win }) {
+  return nav?.maxTouchPoints > 0 && typeof win?.showSaveFilePicker !== 'function' && typeof nav.share === 'function' && !!nav.canShare?.({ files });
+}
+
+/**
+ * Give `items` ([{ name, contents, type }]) to the reader. `download(contents,
+ * name, type)` is the way without a share sheet. Resolves 'shared' or
+ * 'downloaded'; a share sheet that is closed fails with code `canceled`.
+ */
+async function giveFiles(items, { download = downloadFile, navigator: nav = globalThis.navigator, window: win = globalThis.window } = {}) {
+  const files = typeof File === 'function' ? items.map(({ name, contents, type }) => new File([contents], name, { type })) : [];
+  if (files.length && usesShareSheet(files, { navigator: nav, window: win })) {
+    try {
+      await nav.share({ files });
+      return 'shared';
+    } catch (error) {
+      if (error?.name === 'AbortError') throw Object.assign(new Error('save canceled'), { code: 'canceled' });
+      // The tap is too long ago for the share sheet: download instead.
+    }
+  }
+  for (const { name, contents, type } of items) download(contents, name, type);
+  return 'downloaded';
+}
+
+};
+
 __modules["src/web/side-panel.js"] = function (__require, __exports) {
 __exports.componentDisplayName = componentDisplayName;
 __exports.appendMarkupText = appendMarkupText;
@@ -108563,13 +109063,14 @@ function renderNets() {
  * field or text area, wherever a name or label is typed: one handler for the
  * page, so a field added later has it too. It listens before the field
  * does, as a field can keep its keys from the editor; one that handles them
- * itself (the label editor, `data-markup-keys="own"`) is left to. */
+ * itself (the label editor, `data-markup-keys="own"`) is left to, and so is
+ * one whose text takes no markup (`off`). */
 function installMarkupShortcuts() {
   document.addEventListener('keydown', (ev) => {
     if (ev.defaultPrevented || !(ev.ctrlKey || ev.metaKey) || ev.altKey || (ev.key !== ',' && ev.key !== '.')) return;
     const input = ev.target;
     const typed = input?.tagName === 'TEXTAREA' || (input?.tagName === 'INPUT' && ['text', 'search', ''].includes(input.type));
-    if (!typed || input.readOnly || input.disabled || input.dataset.markupKeys === 'own') return;
+    if (!typed || input.readOnly || input.disabled || ['own', 'off'].includes(input.dataset.markupKeys)) return;
     ev.preventDefault();
     ev.stopPropagation();
     const res = applyMarkup(input.value, input.selectionStart, input.selectionEnd, ev.key === ',' ? '_' : '^');
@@ -109051,6 +109552,7 @@ let openRunWindow; __bind(() => { ({ openRunWindow } = __require("src/web/optimi
 let simulatedSpectrum; __bind(() => { ({ simulatedSpectrum } = __require("src/core/analysis/spectrum-run.js")); });
 let numberText; __bind(() => { ({ numberText } = __require("src/core/number-text.js")); });
 let valueRow; __bind(() => { ({ valueRow } = __require("src/web/value-row.js")); });
+let inputText; __bind(() => { ({ inputText } = __require("src/web/touch-bar.js")); });
 /**
  * The analysis window's signal-flow mode (core/analysis/signal-flow.js): for a
  * block diagram rather than a circuit. A switch at the top of the window
@@ -109069,6 +109571,7 @@ let valueRow; __bind(() => { ({ valueRow } = __require("src/web/value-row.js"));
  * drawing with its legend, Annotate equations the equations, and Annotate
  * coefficients the coefficients' numbers as a table.
  */
+
 
 
 
@@ -111009,7 +111512,7 @@ function installSignalFlowUi() {
   scroll.prepend(modeBar);
   modeBar.after(section);
   plots = el('div', { class: 'signal-flow-plots-view' }, [
-    el('p', { class: 'field-hint signal-flow-plots-empty', text: 'Draw a signal-flow diagram with H(s), H(z), sums, gains, and quantizers. Then click Derive in the analysis window (Shift+S).' }),
+    el('p', { class: 'field-hint signal-flow-plots-empty', text: inputText('Draw a signal-flow diagram with H(s), H(z), sums, gains, and quantizers. Then click Derive in the analysis window (Shift+S).') }),
     el('div', { class: 'signal-flow-graph-head signal-flow-plots-head' }),
     el('div', { class: 'signal-flow-graph' }),
     locusSection(),
@@ -111061,6 +111564,7 @@ let logLine; __bind(() => { ({ logLine } = __require("src/web/status-bar-ui.js")
 let commit, markSettingsChanged, redo, render, setLabelSelection, setSelection, undo; __bind(() => { ({ commit, markSettingsChanged, redo, render, setLabelSelection, setSelection, undo } = __require("src/web/main.js")); });
 let appendContextItem, openMenuAt; __bind(() => { ({ appendContextItem, openMenuAt } = __require("src/web/context-menu.js")); });
 let el; __bind(() => { ({ element: el } = __require("src/web/dom.js")); });
+let inputText; __bind(() => { ({ inputText } = __require("src/web/touch-bar.js")); });
 /**
  * The sizing window: each transistor's W, L and multiplier, the label its
  * size draws, and each passive's or source's value, in one grid to fill
@@ -111089,6 +111593,7 @@ let el; __bind(() => { ({ element: el } = __require("src/web/dom.js")); });
  * when it is chosen and kept when cells are edited, so a row never moves
  * out from under the range; parts added, removed, or filtered take it again.
  */
+
 
 
 
@@ -111973,7 +112478,7 @@ function build() {
   const grid = el('div', { class: 'sizing-grid', tabindex: '0', role: 'grid', 'aria-label': 'Sizes and values' }, [table]);
   const empty = el('p', { class: 'field-hint sizing-empty', hidden: true });
   const status = el('p', { class: 'field-hint sizing-status', role: 'status' });
-  const hint = el('p', { class: 'field-hint sizing-hint', text: 'Type to fill the selected cells. You can copy and paste cells to and from a spreadsheet with Ctrl+C and Ctrl+V.' });
+  const hint = el('p', { class: 'field-hint sizing-hint', text: inputText('Type to fill the selected cells. You can copy and paste cells to and from a spreadsheet with Ctrl+C and Ctrl+V.') });
   const annotateButton = el('button', { type: 'button', class: 'sizing-annotate', title: 'Put a parts table on the drawing', text: 'Annotate', onclick: annotate });
   const node = el('section', { class: 'floating-window sizing-window', 'aria-labelledby': 'sizing-title', hidden: true }, [
     el('header', { class: 'floating-window-header' }, [el('h2', { id: 'sizing-title', class: 'floating-window-title', text: 'Sizing' }), close]),
@@ -112436,11 +112941,13 @@ let paneSize; __bind(() => { ({ paneSize } = __require("src/web/canvas-view.js")
 let syncInteractionUI; __bind(() => { ({ syncInteractionUI } = __require("src/web/toolbar-ui.js")); });
 let keyHintContext, selectedComp, selectedComps, selectedLabel, selectedLabels, symmetryAxisText, symmetryTwin; __bind(() => { ({ keyHintContext, selectedComp, selectedComps, selectedLabel, selectedLabels, symmetryAxisText, symmetryTwin } = __require("src/web/main.js")); });
 let setClassName, setHidden, setText; __bind(() => { ({ setClassName, setHidden, setText } = __require("src/web/dom.js")); });
+let inputHint, inputText, usingTouch; __bind(() => { ({ inputHint, inputText, usingTouch } = __require("src/web/touch-bar.js")); });
 /**
  * The status bar and the log drawer: the mode chip, selection and cursor
  * readouts, the message chip, and the log it opens. The fields' wording is
  * in status-bar.js.
  */
+
 
 
 
@@ -112482,12 +112989,14 @@ function setStatusMessage(text, cls, full = text) {
   statusMessageEl.classList.add('fresh');
 }
 
-/** `status`: what the status bar says instead, shorter (a design's name
- *  where the log has its path); its tooltip is the log's line. */
 // The log keeps this many lines: the oldest go.
 const LOG_LINES = 1000;
 
-function logLine(text, cls, { peek = true, status = null } = {}) {
+/** `status`: what the status bar says instead, shorter (a design's name
+ *  where the log has its path); its tooltip is the log's line. */
+function logLine(message, cls, { peek = true, status = null } = {}) {
+  // A typed command stays as it was typed.
+  const text = cls === 'cmd' ? message : inputText(String(message));
   const line = document.createElement('div');
   if (cls) line.className = cls;
   line.textContent = text;
@@ -112501,7 +113010,8 @@ function logLine(text, cls, { peek = true, status = null } = {}) {
 
 /** Transient guidance: shown in the message chip, never appended to the log. */
 function hintLine(text) {
-  setStatusMessage(text, 'hint');
+  const shown = inputHint(text);
+  if (shown) setStatusMessage(shown, 'hint');
 }
 
 /** Escape or a new mode: the hint goes. A log line stays. */
@@ -112557,6 +113067,9 @@ function noteActionPrevented(error) {
   logLine(`Cannot do this: ${detail}`, 'status');
 }
 
+/** What a second finger does to a ghost (touch-input.js). */
+const GHOST_FINGERS = 'twist with a second finger to turn it · tap beside it to flip it';
+
 function renderStatus() {
   const interaction = syncInteractionUI();
   const comp = selectedComp();
@@ -112566,9 +113079,12 @@ function renderStatus() {
     : comp
       ? `${comp.refdes}${editor.multi.size > 1 ? ` +${editor.multi.size - 1}` : ''}`
       : '';
+  const touch = usingTouch();
   const parts = [];
   if (editor.analysisPick) parts.push('click a wire or pin for the analysis node · Esc cancel');
-  if (editor.mode === 'insert') {
+  if (touch && editor.mode === 'insert' && editor.pendingPlace) {
+    parts.push(`place ${editor.pendingPlace.kind === 'label' ? 'label' : editor.pendingPlace.type} · drag it, then let go${editor.pendingPlace.kind === 'component' ? ` · ${GHOST_FINGERS}` : ''}`);
+  } else if (editor.mode === 'insert') {
     parts.push(editor.pendingPlace ? `place ${editor.pendingPlace.kind === 'label' ? 'label' : editor.pendingPlace.type} @ click/Enter · arrows move · R/Shift+R/Ctrl+R · Alt symmetric · Esc cancel` : editor.insertQuery ? `~${editor.insertQuery} · Enter pick` : 'type or alias to filter · Esc exit');
   }
   if (editor.symmetry) {
@@ -112597,6 +113113,8 @@ function renderStatus() {
   if (editor.lastCheckReport && (editor.diagnosticSelection.components.size || editor.diagnosticSelection.nets.size || editor.diagnosticSelection.labels.size)) {
     parts.push(`check focus ${editor.diagnosticSelection.components.size + editor.diagnosticSelection.nets.size + editor.diagnosticSelection.labels.size}`);
   }
+  if (touch && editor.drag?.mode === 'copyghost') parts.push(`drag the copy, then let go · ${GHOST_FINGERS}`);
+  else if (touch && editor.drag?.mode === 'move' && editor.drag.modal) parts.push(`drag it, then let go · ${GHOST_FINGERS}`);
   const axisHint = symmetryAxisHint();
   if (axisHint) parts.push(axisHint);
   const suggestion = arrangeSuggestionHint();
@@ -112608,10 +113126,10 @@ function renderStatus() {
     mode: editor.analysisPick ? 'PICK NET' : interaction.label,
     selection: sel,
     cursor: editor.cursor,
-    hints: parts,
+    hints: parts.map(inputHint).filter(Boolean),
   });
   setText(statusEl, fields.hint);
-  renderKeyHints(!fields.hint);
+  renderKeyHints(!fields.hint && !touch);
   const modeClass = `${interaction.key}${editor.wire ? ' wire' : editor.mode === 'insert' ? ' insert' : ''}`;
   if (modeClass !== lastModeKey && hintSynced) clearHint();
   lastModeKey = modeClass;
@@ -114243,6 +114761,7 @@ let deriving; __bind(() => { ({ deriving } = __require("src/web/analysis-busy.js
 let differing, differingNames, freeTraceColor, heldName, heldTraces, holdKey, liveName; __bind(() => { ({ differing, differingNames, freeTraceColor, heldName, heldTraces, holdKey, liveName } = __require("src/web/trace-hold.js")); });
 let siText; __bind(() => { ({ siText } = __require("src/core/number-text.js")); });
 let numberText; __bind(() => { ({ numberText } = __require("src/core/number-text.js")); });
+let inputText; __bind(() => { ({ inputText } = __require("src/web/touch-bar.js")); });
 /**
  * The analysis window's switched-capacitor mode: a drawn SC circuit's exact
  * H(z) (core/analysis/switched-cap.js), beside the circuit and signal-flow
@@ -114255,6 +114774,7 @@ let numberText; __bind(() => { ({ numberText } = __require("src/core/number-text
  * or phase over f/f_s, a legend to show or take off each, Annotate graph to
  * put it on the drawing.
  */
+
 
 
 
@@ -114958,7 +115478,7 @@ function installSwitchedCapUi() {
   });
   // Its view in the Plots window, laid out as the Bode graph's.
   plotsEl = el('div', { class: 'sc-plots-view' }, [
-    el('p', { class: 'field-hint sc-plots-empty', text: 'To plot the response, derive a switched-capacitor circuit (Shift+S, Switched-cap).' }),
+    el('p', { class: 'field-hint sc-plots-empty', text: inputText('To plot the response, derive a switched-capacitor circuit (Shift+S, Switched-cap).') }),
     el('div', { class: 'signal-flow-graph-head sc-plots-head', hidden: true }),
     el('div', { class: 'sc-graph' }),
     el('div', { class: 'signal-flow-legend sc-legend' }),
@@ -117465,26 +117985,32 @@ __exports.syncTouchBar = syncTouchBar;
 __exports.installTouchBar = installTouchBar;
 let canvasEl; __bind(() => { ({ canvasEl } = __require("src/web/elements.js")); });
 let touchScreenOnly; __bind(() => { ({ touchScreenOnly } = __require("src/web/interaction.js")); });
+let touchHint, touchMessage; __bind(() => { ({ touchHint, touchMessage } = __require("src/web/touch-text.js")); });
+let appleTouchDevice; __bind(() => { ({ appleTouchDevice } = __require("src/web/web-app.js")); });
 /**
  * The touch bar, at the bottom of the drawing: the actions that a finger or
  * a pen has no keys for. It shows after touch or pen input, and goes after a
- * press with the mouse. Its buttons press the keys, so each action is the
- * key's own in each tool. Select more has no key: it stands for a held Shift.
+ * press with the mouse. Most of its buttons press the keys, so each action is
+ * the key's own in each tool. Delete and Fit act directly (`run`): they work
+ * in each tool. Select more has no key: it stands for a held Shift.
  * The controls are larger (`data-touch` on the page, style.css) when it shows.
  */
 
 
 
 
+
+
 const barEl = document.getElementById('touch-bar');
 const selectMoreEl = document.getElementById('touch-select-more');
-const KEY_BUTTONS = [
+const ACTION_BUTTONS = [
   ['touch-rotate', 'transform', { key: 'r' }],
   ['touch-mirror', 'transform', { key: 'R', shiftKey: true }],
-  ['touch-delete', 'remove', null],
+  ['touch-delete', 'remove', null, 'remove'],
+  ['touch-fit', 'fit', null, 'fit'],
   ['touch-finish', 'finish', { key: 'Enter' }],
   ['touch-cancel', 'cancel', { key: 'Escape' }],
-].map(([id, can, key]) => ({ el: document.getElementById(id), can, key }));
+].map(([id, can, key, run]) => ({ el: document.getElementById(id), can, key, run }));
 
 let selectMore = false;
 
@@ -117494,6 +118020,11 @@ const RESIZE_AFTER_MS = 100;
 
 /** Whether the last press was a finger's or a pen's. */
 const usingTouch = () => !!barEl && !barEl.hidden;
+
+/** A hint of short parts, and a text of sentences, in the words of the input
+ *  in use (touch-text.js). */
+const inputHint = (text) => (usingTouch() ? touchHint(text) : text);
+const inputText = (text) => (usingTouch() ? touchMessage(text) : text);
 
 /** Larger controls for a finger, the normal ones for a mouse. */
 function sizeControls() {
@@ -117511,8 +118042,8 @@ const selectingMore = () => selectMore;
  *  text, such as a label on the drawing. This limit stops that zoom, and two
  *  fingers can still zoom the page there. Other browsers apply the limit to
  *  the fingers too, so they do not get it. */
-function keepPageScale({ platform = '', maxTouchPoints = 0 } = navigator) {
-  if (!/^(iPad|iPhone|iPod)/.test(platform) && !(platform === 'MacIntel' && maxTouchPoints > 1)) return;
+function keepPageScale() {
+  if (!appleTouchDevice()) return;
   const viewport = document.querySelector('meta[name="viewport"]');
   if (viewport) viewport.content += ', maximum-scale=1';
 }
@@ -117533,14 +118064,16 @@ function showTouchBar(on) {
 /** Enable the buttons that can act now; render() calls it. */
 function syncTouchBar(can) {
   if (!barEl || barEl.hidden) return;
-  for (const button of KEY_BUTTONS) {
+  for (const button of ACTION_BUTTONS) {
     const off = !can[button.can] && !(button.can === 'cancel' && selectMore);
     if (button.el.disabled !== off) button.el.disabled = off;
   }
 }
 
-/** `remove()` deletes the selection; `render()` draws the editor again. */
-function installTouchBar({ remove, render }) {
+/** `remove()` deletes the selection, `fit()` shows all of the drawing, and
+ *  `render()` draws the editor again. */
+function installTouchBar({ remove, fit, render }) {
+  const actions = { remove, fit };
   if (!barEl) return;
   window.addEventListener('pointerdown', (ev) => {
     const on = ev.pointerType === 'touch' || ev.pointerType === 'pen';
@@ -117558,18 +118091,20 @@ function installTouchBar({ remove, render }) {
     setSelectMore(!selectMore);
     render();
   });
-  for (const { el, key } of KEY_BUTTONS) {
+  for (const { el, key, run } of ACTION_BUTTONS) {
     el.addEventListener('click', () => {
       if (key?.key === 'Escape') setSelectMore(false);
       canvasEl.focus({ preventScroll: true });
       if (key) canvasEl.dispatchEvent(new KeyboardEvent('keydown', { ...key, bubbles: true, cancelable: true }));
-      else remove();
+      else actions[run]();
       render();
     });
   }
 }
 
 __exports.usingTouch = usingTouch;
+__exports.inputHint = inputHint;
+__exports.inputText = inputText;
 __exports.selectingMore = selectingMore;
 };
 
@@ -117585,9 +118120,17 @@ __exports.createTouchInput = createTouchInput;
  *                        selection box, or a tool that acts at the release
  *   two fingers          the view moves and zooms
  *
+ * When a finger holds a ghost (a part on its way to its place, a copy, a
+ * move), the ghost stays under that finger, and a second finger:
+ *
+ *   twists               turns the ghost, 90 degrees a step
+ *   moves nearer, away   zooms
+ *   taps                 flips the ghost: beside the first finger left to
+ *                        right, above or below it top to bottom
+ *
  * The editor hears of a press only when it is known, so a second finger has
- * no edit to take back. If a drag is already an edit, the second finger
- * cancels it. This module knows no page and no drawing: `host` (main.js)
+ * no edit to take back. If a different drag is already an edit, the second
+ * finger cancels it. This module knows no page and no drawing: `host` (main.js)
  * does the work, and the tests give a host of their own.
  */
 
@@ -117599,18 +118142,86 @@ const HOLD_MS = 450;
 /** Two taps in this time and at this distance are a double tap. */
 const DOUBLE_TAP_MS = 350;
 const DOUBLE_TAP_REACH = 28;
+/** How far a second finger moves beside a ghost before it is a twist or a
+ *  zoom, in px. */
+const GRIP_SLOP = 18;
+/** The twist for each turn of the ghost, and how far past the middle of two
+ *  turns the fingers go before the ghost follows: it does not flutter there. */
+const TWIST_STEP = Math.PI / 3;
+const TWIST_REACH = TWIST_STEP / 2 + Math.PI / 36;
 
 function createTouchInput(host) {
   const pointers = new Map(); // id -> { x, y }, in the order they came down
-  let press = null; // { id, start, pen, phase, timer }
+  let press = null; // { id, start, pen, phase, timer, last }
+  // The second finger beside a held ghost: { id, at, from, moved, kind,
+  // heading, angle, turns }, where kind is null, 'twist', or 'zoom'.
+  let grip = null;
   let pinching = false;
   let lastTap = null; // { x, y, at }
 
   const at = (ev) => ({ x: ev.clientX, y: ev.clientY });
   const firstTwo = () => [...pointers.values()].slice(0, 2);
 
+  const headingOf = ([a, b]) => Math.atan2(b.y - a.y, b.x - a.x);
+  const spreadOf = ([a, b]) => Math.hypot(b.x - a.x, b.y - a.y);
+
+  function startGrip(id) {
+    const points = firstTwo();
+    grip = { id, at: Date.now(), from: points, moved: 0, kind: null, heading: headingOf(points), angle: 0, turns: 0 };
+  }
+
+  function endGrip() {
+    if (grip?.kind === 'zoom') host.pinchEnd();
+    grip = null;
+  }
+
+  /** The held finger's drag goes on: the ghost is under it. */
+  function follow(ev) {
+    if (press.phase === 'aim') host.aim(ev);
+    else host.move(ev);
+  }
+
+  function moveGrip(ev) {
+    if (ev.pointerId === press.id) press.last = ev;
+    const points = firstTwo();
+    if (ev.pointerId === grip.id) {
+      grip.moved = Math.max(grip.moved, Math.hypot(points[1].x - grip.from[1].x, points[1].y - grip.from[1].y));
+    }
+    // The turn goes on past a half circle: each move adds its own part.
+    const heading = headingOf(points);
+    grip.angle += Math.atan2(Math.sin(heading - grip.heading), Math.cos(heading - grip.heading));
+    grip.heading = heading;
+    if (!grip.kind) {
+      const spread = spreadOf(grip.from);
+      const across = Math.abs(grip.angle) * spread;
+      const along = Math.abs(spreadOf(points) - spread);
+      if (Math.max(across, along) > GRIP_SLOP) {
+        grip.kind = across > along ? 'twist' : 'zoom';
+        if (grip.kind === 'zoom') host.pinchStart(points);
+      }
+    }
+    if (grip.kind === 'zoom') host.pinch(points);
+    // The view can move under a finger that does not.
+    if (grip.kind === 'zoom' || ev.pointerId === press.id) follow(press.last);
+    if (grip.kind !== 'twist') return;
+    while (Math.abs(grip.angle - grip.turns * TWIST_STEP) > TWIST_REACH) {
+      const direction = Math.sign(grip.angle - grip.turns * TWIST_STEP);
+      grip.turns += direction;
+      host.turn(direction);
+    }
+  }
+
+  /** The second finger left the ghost: a tap flips it. */
+  function releaseGrip() {
+    const { kind, at: since, moved, from: [held, second] } = grip;
+    endGrip();
+    if (kind || moved > TOUCH_SLOP || Date.now() - since > HOLD_MS) return;
+    host.flip(Math.abs(second.x - held.x) >= Math.abs(second.y - held.y) ? 'x' : 'y');
+  }
+
   /** End the press with no effect: an edit on its way is canceled. */
   function abandon() {
+    endGrip();
     if (!press) return;
     clearTimeout(press.timer);
     const { phase } = press;
@@ -117673,10 +118284,12 @@ function createTouchInput(host) {
       }
       pointers.set(ev.pointerId, at(ev));
       if (pointers.size > 1) {
-        if (pointers.size === 2) startPinch();
+        if (pointers.size > 2) return;
+        if ((press?.phase === 'aim' || press?.phase === 'drag') && host.ghost()) startGrip(ev.pointerId);
+        else startPinch();
         return;
       }
-      press = { id: ev.pointerId, start: ev, pen, phase: 'wait', timer: 0 };
+      press = { id: ev.pointerId, start: ev, pen, phase: 'wait', timer: 0, last: ev };
       if (host.down(ev)) press.phase = 'spent';
       else press.timer = setTimeout(hold, HOLD_MS);
     },
@@ -117688,7 +118301,12 @@ function createTouchInput(host) {
         host.pinch(firstTwo());
         return;
       }
+      if (grip) {
+        if (ev.pointerId === press.id || ev.pointerId === grip.id) moveGrip(ev);
+        return;
+      }
       if (!press || press.id !== ev.pointerId) return;
+      press.last = ev;
       if (press.phase === 'wait') {
         const moved = Math.hypot(ev.clientX - press.start.clientX, ev.clientY - press.start.clientY);
         if (moved <= (press.pen ? PEN_SLOP : TOUCH_SLOP)) return;
@@ -117712,10 +118330,16 @@ function createTouchInput(host) {
         if (!rest) return;
         // One finger of the two stays down: it moves the view.
         const start = { pointerId: rest[0], pointerType: 'touch', clientX: rest[1].x, clientY: rest[1].y };
-        press = { id: rest[0], start, pen: false, phase: 'pan', timer: 0 };
+        press = { id: rest[0], start, pen: false, phase: 'pan', timer: 0, last: start };
         host.panStart(start);
         return;
       }
+      if (grip?.id === ev.pointerId) {
+        releaseGrip();
+        return;
+      }
+      // The finger that holds the ghost puts it down, also beside a second one.
+      if (press?.id === ev.pointerId) endGrip();
       if (!press || press.id !== ev.pointerId) return;
       clearTimeout(press.timer);
       const { phase } = press;
@@ -117736,7 +118360,8 @@ function createTouchInput(host) {
         pointers.clear();
         return;
       }
-      if (press?.id === ev.pointerId) abandon();
+      if (grip?.id === ev.pointerId) endGrip();
+      else if (press?.id === ev.pointerId) abandon();
     },
   };
 }
@@ -117746,15 +118371,90 @@ __exports.PEN_SLOP = PEN_SLOP;
 __exports.HOLD_MS = HOLD_MS;
 __exports.DOUBLE_TAP_MS = DOUBLE_TAP_MS;
 __exports.DOUBLE_TAP_REACH = DOUBLE_TAP_REACH;
+__exports.GRIP_SLOP = GRIP_SLOP;
+};
+
+__modules["src/web/touch-text.js"] = function (__require, __exports) {
+__exports.touchMessage = touchMessage;
+__exports.touchHint = touchHint;
+/**
+ * Hints and messages in the words of a finger. They are written for the mouse
+ * and the keyboard; after touch input, a click is a tap, and the parts that
+ * only name a key go. `Enter` is the touch bar's Finish on the drawing, and
+ * Return of the keyboard on the screen in a text field.
+ */
+
+const NAMED_KEY = String.raw`(?:Ctrl|Cmd|Alt|Shift|Esc|Escape|Tab|Space|Backspace|Delete|F\d{1,2}|arrows?|arrow keys?)`;
+/** A shortcut in parentheses: (Ctrl/Cmd+S), (r), (b twice). */
+const SHORTCUT = new RegExp(String.raw`\s+\((?:[a-z/?+-]|dd|b twice|[^()]*\b${NAMED_KEY}\b[^()]*)\)`, 'g');
+/** What only a keyboard or a mouse does: Esc cancels, 8 removes all, ? for
+ *  all keys, / to search, then o shows it, hover. */
+const KEY_PART = new RegExp([
+  String.raw`\b${NAMED_KEY}\b`,
+  String.raw`(?:^|\s)(?:or )?[^aA\s\w]? ?(?:[b-zA-Z0-9/?])(?::| (?:to|for|then|(?!has\b|is\b|was\b)[a-z]+s)\b)`,
+  String.raw`\bpress [^\s.]{1,2}(?=[\s.,]|$)`,
+  String.raw`\b(?:hover|point at)\b`,
+].join('|'));
+
+/** The words of a finger in place of those of a mouse. */
+function inTaps(text) {
+  return text
+    .replace(/\b(?:right|double)-click/g, 'double-tap')
+    .replace(/\b(?:Right|Double)-click/g, 'Double-tap')
+    .replace(/\bclick\/Enter\b/g, 'tap')
+    .replace(/\bEnter\/blur commit\b/g, 'tap elsewhere to keep it')
+    .replace(/\bEnter ends\b/g, 'tap Finish to end')
+    .replace(/\bEnter boxes\b/g, 'tap Finish to box')
+    .replace(/\bEnter commits\b/g, 'tap Finish to commit')
+    .replace(/\bpress Enter\b/g, 'tap Return')
+    .replace(/\bPress Enter\b/g, 'Tap Return')
+    .replace(/\bEnter (?=(?:alone|to|pick|[a-z]+s)\b)/g, 'Return ')
+    .replace(/\b([Pp])ress \+/g, (_whole, p) => `${p === 'P' ? 'T' : 't'}ap +`)
+    .replace(/\bUse the wheel to zoom\b/g, 'Pinch to zoom')
+    .replace(/\bclick/g, 'tap')
+    .replace(/\bClick/g, 'Tap');
+}
+
+/** What a sentence says of a mouse or a keyboard only. */
+const MOUSE_PART = /\b(?:[Rr]ight-drag|[Aa]rrow keys|with Ctrl\+)/;
+
+/** A message of whole sentences: one that names a key goes, the others stay. */
+function touchMessage(text) {
+  return inTaps(text.replace(SHORTCUT, ''))
+    .split(/(?<=\.) /)
+    .filter((sentence) => !MOUSE_PART.test(sentence))
+    .filter((sentence) => !/\b[Pp]ress\b/.test(sentence) || !KEY_PART.test(sentence.replace(/\bPress\b/, 'press')))
+    .join(' ');
+}
+
+/** A hint of parts between dots, semicolons, or dashes: the parts that name a
+ *  key go. The empty string is a hint with nothing for a finger. */
+function touchHint(text) {
+  const tokens = inTaps(text.replace(SHORTCUT, '')).split(/( · |; | — )/);
+  let hint = '';
+  let separator = '';
+  for (let i = 0; i < tokens.length; i += 2) {
+    if (!KEY_PART.test(tokens[i]) && tokens[i].trim()) hint += `${hint ? separator : ''}${tokens[i]}`;
+    separator = tokens[i + 1] || '';
+  }
+  return hint;
+}
+
+/** The title of a button without its key. */
+const withoutShortcut = (title) => title.replace(SHORTCUT, '');
+
+__exports.withoutShortcut = withoutShortcut;
 };
 
 __modules["src/web/touch-tips.js"] = function (__require, __exports) {
 __exports.installTouchTips = installTouchTips;
 let HOLD_MS, TOUCH_SLOP; __bind(() => { ({ HOLD_MS, TOUCH_SLOP } = __require("src/web/touch-input.js")); });
+let withoutShortcut; __bind(() => { ({ withoutShortcut } = __require("src/web/touch-text.js")); });
 /**
  * The name of a button, shown by a hold: a finger has no hover, so it never
  * sees a tooltip. The hold does not press the button.
  */
+
 
 
 
@@ -117775,7 +118475,7 @@ function show(button) {
   tipEl = document.createElement('div');
   tipEl.className = 'touch-tip glass';
   tipEl.setAttribute('role', 'tooltip');
-  tipEl.textContent = button.title;
+  tipEl.textContent = withoutShortcut(button.title);
   // Inside an open modal dialog, which covers the rest of the page.
   (button.closest('dialog') || document.body).append(tipEl);
   const at = button.getBoundingClientRect();
@@ -118658,6 +119358,46 @@ function valueRow({ name, tex, value, min, max, onValue, onSlide = () => {}, tit
   return row;
 }
 
+};
+
+__modules["src/web/web-app.js"] = function (__require, __exports) {
+__exports.appleTouchDevice = appleTouchDevice;
+__exports.installWebApp = installWebApp;
+/**
+ * The browser-only build as an app of the device: the service worker that
+ * opens it without a network (service-worker.js), and the Home Screen of an
+ * iPad or an iPhone. An app there has a storage of its own: it does not see
+ * the designs that the browser's page saved.
+ */
+
+/** Whether this page runs as an app, not in a browser's tab. */
+const runsAsApp = () => globalThis.navigator?.standalone === true || !!globalThis.matchMedia?.('(display-mode: standalone)').matches;
+
+/** An iPad or an iPhone: an iPad says that it is a Mac with a touch screen. */
+function appleTouchDevice({ platform = '', maxTouchPoints = 0 } = globalThis.navigator || {}) {
+  return /^(iPad|iPhone|iPod)/.test(platform) || (platform === 'MacIntel' && maxTouchPoints > 1);
+}
+
+/** Whether the designs are safer in an app on the Home Screen. */
+const wantsHomeScreen = () => appleTouchDevice() && !runsAsApp();
+
+const HOME_SCREEN_ADVICE = 'Safari can delete the data of a site that you do not open for 7 days. To keep your designs, tap Share, then Add to Home Screen, and use that app. The app does not see designs that you save here: copy them to Files first, then open them in the app.';
+
+/** A page of a web host gets its app manifest and the service worker; a page
+ *  opened from a file can have neither. */
+function installWebApp() {
+  if (!globalThis.__MOSFETEER_BROWSER_ONLY || !/^https?:$/.test(window.location.protocol)) return;
+  const manifest = document.createElement('link');
+  manifest.rel = 'manifest';
+  manifest.href = 'manifest.webmanifest';
+  document.head.append(manifest);
+  // Without it the app works, but only with a network.
+  navigator.serviceWorker?.register('service-worker.js').catch(() => {});
+}
+
+__exports.runsAsApp = runsAsApp;
+__exports.wantsHomeScreen = wantsHomeScreen;
+__exports.HOME_SCREEN_ADVICE = HOME_SCREEN_ADVICE;
 };
 
 __modules["src/web/window-session.js"] = function (__require, __exports) {

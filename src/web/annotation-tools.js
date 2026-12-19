@@ -21,6 +21,8 @@ import { logLine, hintLine } from './status-bar-ui.js';
 import { inlineEditLabel } from './label-editor.js';
 import { confirmNamedConnection, namedConnectionConflicts, shortedPartsWarning } from './net-names.js';
 import { activeBeatIndex } from './beats-ui.js';
+import { inMarkupBar } from './markup-bar.js';
+import { inputHint } from './touch-bar.js';
 import { editor } from './editor-state.js';
 import { enterNetLabelMode, activateSelect, commit, markModelChanged, nearestTerminal, pickAt, pickLabel, pickWire, render, selectedLabels, setLabelSelection, setSelection, snappedWorld, snapshot } from './main.js';
 
@@ -117,7 +119,7 @@ export function promptText({ title, placeholder = '', value = '' }) {
   input.type = 'text';
   input.spellcheck = false;
   input.autocomplete = 'off';
-  input.placeholder = placeholder;
+  input.placeholder = inputHint(placeholder);
   input.value = value;
   input.setAttribute('aria-label', title);
   box.append(heading, input);
@@ -137,7 +139,7 @@ export function promptText({ title, placeholder = '', value = '' }) {
     };
     // A press anywhere else closes it as Enter on an empty field does: the
     // tool stays armed, to type after placing. Only Esc leaves the tool.
-    const outside = (event) => { if (!box.contains(event.target)) finish(''); };
+    const outside = (event) => { if (!box.contains(event.target) && !inMarkupBar(event.target)) finish(''); };
     window.addEventListener('pointerdown', outside, true);
     input.addEventListener('keydown', (event) => {
       event.stopPropagation();
