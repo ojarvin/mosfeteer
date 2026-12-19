@@ -545,45 +545,49 @@ export function sumOfProducts(column, variables) {
 export function minimalCover(ones, dontCares, n) {
   if (!ones.length) return [];
   // Implicants as [value, mask]: mask bits set where the variable is free.
-  let current = new Map([...ones, ...dontCares].map((m) => [`${m}/0`, { value: m, mask: 0, covers: [m] }]));
+  // The ones with the same mask are a map by value: two that differ in one
+  // bit are found by that bit, not by a comparison of each pair.
+  let current = new Map([[0, new Set([...ones, ...dontCares])]]);
   const primes = [];
   while (current.size) {
     const next = new Map();
-    const used = new Set();
-    const list = [...current.values()];
-    for (let i = 0; i < list.length; i++) {
-      for (let j = i + 1; j < list.length; j++) {
-        const a = list[i];
-        const b = list[j];
-        if (a.mask !== b.mask) continue;
-        const diff = a.value ^ b.value;
-        if (diff & (diff - 1)) continue;
-        const merged = { value: a.value & ~diff, mask: a.mask | diff, covers: [...new Set([...a.covers, ...b.covers])] };
-        next.set(`${merged.value}/${merged.mask}`, merged);
-        used.add(a);
-        used.add(b);
+    for (const [mask, values] of current) {
+      for (const value of values) {
+        let merged = false;
+        for (let bit = 1; bit < 2 ** n; bit <<= 1) {
+          if (mask & bit || !values.has(value ^ bit)) continue;
+          merged = true;
+          if (value & bit) continue; // its pair makes the merged one
+          if (!next.has(mask | bit)) next.set(mask | bit, new Set());
+          next.get(mask | bit).add(value);
+        }
+        if (!merged) primes.push({ value, mask, size: popcount(mask) });
       }
     }
-    for (const implicant of list) if (!used.has(implicant)) primes.push(implicant);
     current = next;
+  }
+  // The rows to cover that each prime covers, and the primes of each row.
+  const coveredBy = new Map(ones.map((m) => [m, []]));
+  for (const p of primes) {
+    p.covers = [];
+    for (let free = p.mask; ; free = (free - 1) & p.mask) {
+      if (coveredBy.has(p.value | free)) { p.covers.push(p.value | free); coveredBy.get(p.value | free).push(p); }
+      if (!free) break;
+    }
+    p.gain = p.covers.length;
   }
   // Essential primes first, then the one covering the most still left.
   const left = new Set(ones);
-  const chosen = [];
-  const useful = primes.filter((p) => p.covers.some((m) => left.has(m)));
-  for (const m of ones) {
-    const covering = useful.filter((p) => p.covers.includes(m));
-    if (covering.length === 1 && !chosen.includes(covering[0])) chosen.push(covering[0]);
-  }
-  for (const p of chosen) for (const m of p.covers) left.delete(m);
+  const chosen = new Set();
+  const choose = (p) => {
+    chosen.add(p);
+    for (const m of p.covers) if (left.delete(m)) for (const other of coveredBy.get(m)) other.gain -= 1;
+  };
+  for (const covering of coveredBy.values()) if (covering.length === 1 && !chosen.has(covering[0])) choose(covering[0]);
   while (left.size) {
-    const best = useful.filter((p) => !chosen.includes(p))
-      .map((p) => ({ p, gain: p.covers.filter((m) => left.has(m)).length }))
-      .sort((a, b) => b.gain - a.gain || popcount(b.p.mask) - popcount(a.p.mask) || a.p.value - b.p.value)[0];
-    chosen.push(best.p);
-    for (const m of best.p.covers) left.delete(m);
+    choose(primes.reduce((best, p) => ((p.gain - best.gain || p.size - best.size || best.value - p.value || best.mask - p.mask) > 0 ? p : best)));
   }
-  return chosen.map((p) => {
+  return [...chosen].map((p) => {
     const literals = [];
     for (let k = 0; k < n; k++) {
       const bit = 1 << (n - 1 - k);

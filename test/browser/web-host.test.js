@@ -141,4 +141,32 @@ describe('browser-only, on a web host', { skip: browserSkip() }, () => {
     assert.equal(await h.evaluate('window.__workers.length'), 2);
     await h.evaluate(`window.Worker = window.__Worker; document.querySelector('#analysis-dialog .floating-window-close').click()`);
   });
+
+  test('an app on the Home Screen makes the PDF of the notes itself, and shares it', async () => {
+    const circuit = amplifier();
+    const text = 'The load sets the bandwidth of the stage, and the transistor sets its gain. '.repeat(6);
+    circuit.notes = `# Stage\n\n[TOC]\n\n${[1, 2, 3, 4, 5, 6, 7, 8].map((n) => `## Part ${n}\n\n${text}\n\n$$ A = g_m r_o $$\n\n${text}`).join('\n\n')}`;
+    await h.evaluate(`window.__load(${JSON.stringify(circuit)})`);
+    await h.evaluate(`(() => {
+      for (const [name, value] of [['standalone', true], ['platform', 'MacIntel'], ['maxTouchPoints', 5], ['canShare', () => true], ['share', async ({ files }) => { window.__shared = files; }]]) Object.defineProperty(navigator, name, { value, configurable: true });
+      window.__picker = window.showSaveFilePicker;
+      window.showSaveFilePicker = undefined;
+      window.__shared = null;
+    })()`);
+    await h.evaluate(`document.getElementById('btn-export').click()`);
+    await h.until(`document.getElementById('export-dialog').open`);
+    await h.evaluate(`document.querySelector('[data-export-content="report"]').click()`);
+    await h.evaluate(`(() => { document.getElementById('export-name').value = 'stage'; for (const box of document.querySelectorAll('#export-form [name=format]')) box.checked = box.value === 'pdf'; document.getElementById('export-submit').click(); })()`);
+    await h.until(`!!document.querySelector('dialog.confirm-dialog[open] .confirm-action')`, 30000);
+    assert.equal(await h.evaluate('window.__shared'), null, 'the share sheet waits for a tap');
+    await h.evaluate(`document.querySelector('dialog.confirm-dialog[open] .confirm-action').click()`);
+    await h.until('!!window.__shared', 10000);
+    const pdf = await h.evaluate(`window.__shared[0].arrayBuffer().then((buffer) => { const head = new TextDecoder('latin1').decode(buffer); return { name: window.__shared[0].name, start: head.slice(0, 8), pages: Number(head.match(/\\/Count (\\d+)/)[1]), size: head.match(/MediaBox \\[([^\\]]+)/)[1], frames: document.querySelectorAll('iframe').length }; })`);
+    assert.equal(pdf.name, 'stage.pdf');
+    assert.equal(pdf.start, '%PDF-1.4');
+    assert.ok(pdf.pages >= 2 && pdf.pages <= 4, `${pdf.pages} pages`);
+    assert.equal(pdf.size, '0 0 595.276 841.89');
+    assert.equal(pdf.frames, 0);
+    await h.evaluate(`(() => { for (const name of ['standalone', 'platform', 'maxTouchPoints', 'canShare', 'share']) delete navigator[name]; window.showSaveFilePicker = window.__picker; })()`);
+  });
 });

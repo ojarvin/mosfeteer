@@ -775,6 +775,17 @@ export function commandHelp() {
 }
 
 export function runCommand(circuit, line, io) {
+  const before = JSON.stringify(circuit.toJSON());
+  try {
+    return runLine(circuit, line, io);
+  } catch (error) {
+    // A command that fails changes nothing.
+    if (JSON.stringify(circuit.toJSON()) !== before) circuit.become(JSON.parse(before));
+    throw error;
+  }
+}
+
+function runLine(circuit, line, io) {
   // The notes take the rest of the line as written: Markdown and TeX keep
   // their quotes, backslashes, and double dashes.
   const notes = String(line).match(/^\s*notes?\s+(set|append)(?:\s([\s\S]*))?$/i);
@@ -974,6 +985,11 @@ function dispatch(circuit, cmd, pos, flags, io) {
     circuit.nets.clear();
     circuit.labels.clear();
     circuit.netNameWarnings = [];
+    circuit.suppressedJunctions.clear();
+    circuit.netHighlights.clear();
+    circuit.beats = [];
+    circuit.timing = null;
+    circuit.invalidateRoutingCache();
     return result('cleared', null, true);
   }
   if (cmd === 'list') {
@@ -1616,7 +1632,7 @@ function dispatch(circuit, cmd, pos, flags, io) {
     // The workspace's designs, for the sections the notes embed (the server gives them).
     const others = new Map((io?.designs || []).map((entry) => [figureKey(entry.name), entry]));
     const report = buildReport(circuit, { name: flags.name ? flags.name[0] : 'Design', guide, design: (name) => others.get(figureKey(name)) || null });
-    const lines = report.figures.map((figure) => `${figure.number ? `Fig. ${figure.number}` : 'Drawing'} ${figure.design ? `${figure.design}: ` : ''}${figure.name}${figure.kind ? ` (${figure.kind}, ${figure.textPt.toFixed(1)} pt text)` : ' (nothing to draw)'}${figure.caption ? `: ${figure.caption}` : ''}`);
+    const lines = report.figures.map((figure) => `${figure.number ? `Fig. ${figure.number}` : 'Drawing'} ${figure.design ? `${figure.design}: ` : ''}${figure.name}${!figure.kind ? ' (nothing to draw)' : figure.textPt === undefined ? ` (${figure.table ? 'table' : figure.kind})` : ` (${figure.kind}, ${figure.textPt.toFixed(1)} pt text)`}${figure.caption ? `: ${figure.caption}` : ''}`);
     const text = [...lines, ...report.warnings.map((warning) => `warning: ${warning}`)].join('\n');
     const file = flags.file ? flags.file[0] : null;
     if (file && io?.writeTextFile) {
@@ -2049,9 +2065,7 @@ function historyCommand(circuit, pos, flags, result) {
     // The drawing replaced stays in the history: a save point, when it is
     // none yet. The design's own tags, names, and windows stay as they are.
     const kept = settledHistory(state, { previous: state, savePoint: true });
-    const restored = Circuit.fromJSON({ ...historyEntryState(entry), tags: circuit.tags, names: circuit.savedNames, windows: circuit.windows });
-    for (const key of Object.keys(circuit)) if (!(key in restored)) delete circuit[key];
-    Object.assign(circuit, restored);
+    circuit.become({ ...historyEntryState(entry), tags: circuit.tags, names: circuit.savedNames, windows: circuit.windows });
     circuit.history = settledHistory(circuit.toJSON(), { previous: { ...state, history: kept } });
     return result(`restored ${describe(entry)}`, listed(entry), true);
   }

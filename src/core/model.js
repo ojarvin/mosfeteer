@@ -4042,7 +4042,13 @@ export class Circuit {
           const mine = this.netOfTerminal({ comp: c.refdes, term: t.name });
           const theirs = this.netOfTerminal(hit);
           if (mine && theirs && mine.id === theirs.id) continue;
-          this.connect(`${c.refdes}.${t.name}`, `${hit.comp}.${hit.term}`);
+          try {
+            this.connect(`${c.refdes}.${t.name}`, `${hit.comp}.${hit.term}`);
+          } catch (error) {
+            // A design opens, also with a contact that cannot be a net.
+            if (!this._loading) throw error;
+            continue;
+          }
           made++;
         }
       }
@@ -5003,6 +5009,17 @@ export class Circuit {
         term === referenceMarkerInfo(other.type).terminal && referenceMarkerName(other);
     })) return;
     this.renameNet(net, info.globalName);
+  }
+
+  /** Make this circuit the one that `state` (a toJSON) describes, in place:
+   *  whoever holds the circuit keeps it. */
+  become(state) {
+    const next = Circuit.fromJSON(state);
+    next.adoptTextMetrics(this);
+    for (const key of Object.keys(this)) if (!(key in next)) delete this[key];
+    Object.assign(this, next);
+    for (const label of this.labels.values()) label.circuit = this;
+    this.invalidateRoutingCache();
   }
 
   /** Take over the browser's text measurements from `previous` (the
@@ -6161,6 +6178,12 @@ export class Circuit {
         }
         for (const r of okRefs) {
           if (involved.has(`${r.comp}.${r.term}`)) continue;
+          // A pin that touches a pin of the net needs no wire.
+          const at = this.getComponent(r.comp).terminalWorld(r.term);
+          if (net.terminals.some((t) => { const p = this.components.get(t.comp)?.terminalWorld(t.term); return p?.x === at.x && p.y === at.y; })) {
+            net.terminals.push({ ...r });
+            continue;
+          }
           const sourceRef = source();
           const connected = this.wireTo(`${sourceRef.comp}.${sourceRef.term}`, this.getComponent(r.comp).terminalWorld(r.term), [], routeOptions());
           if (!connected.terminals.some((entry) => entry.comp === r.comp && entry.term === r.term)) {
@@ -7895,8 +7918,9 @@ export class Circuit {
     }
     circuit._loading = true;
     for (const c of data.components) {
-      // A dither source drawn as a sine (`sine a_r f_r`) is a tone source.
-      const sineDither = c.type === 'dither' && /^\s*(sine|sin|tone)\b/i.test(String(c.value ?? ''));
+      // A dither source drawn as a sine (`sine a_r f_r`) is a tone source. The
+      // word alone is the name of the dither's amplitude.
+      const sineDither = c.type === 'dither' && /^\s*(sine|sin|tone)\s+\S/i.test(String(c.value ?? ''));
       // The multiplexer was `mux2` before it took an input count.
       circuit.addComponent(sineDither ? 'tone' : c.type === 'mux2' ? 'mux' : c.type, {
         refdes: c.refdes,

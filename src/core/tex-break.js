@@ -15,6 +15,9 @@
  * smaller it must be set to fit (`scales`).
  */
 
+/** A command: its letters, or one sign (a backslash at the end is alone). */
+const COMMAND = /^\\(?:[A-Za-z]+|[^]?)/;
+
 const RELATIONS = new Set(['=', '<', '>', '\\approx', '\\le', '\\ge', '\\leq', '\\geq', '\\equiv', '\\sim', '\\simeq', '\\propto', '\\ne', '\\neq']);
 const DELIMITER_NAMES = new Set(['\\{', '\\}', '\\|', '\\langle', '\\rangle', '\\lvert', '\\rvert', '\\lVert', '\\rVert', '\\lfloor', '\\rfloor', '\\lceil', '\\rceil']);
 
@@ -22,7 +25,7 @@ const DELIMITER_NAMES = new Set(['\\{', '\\}', '\\|', '\\langle', '\\rangle', '\
 function delimiterAt(text, at) {
   while (text[at] === ' ') at += 1;
   if (text[at] !== '\\') return text[at] ? { source: text[at], end: at + 1 } : { source: '', end: at };
-  const name = text.slice(at).match(/^\\(?:[A-Za-z]+|.)/)[0];
+  const name = text.slice(at).match(COMMAND)[0];
   return DELIMITER_NAMES.has(name) || name.length === 2 ? { source: name, end: at + name.length } : { source: '', end: at };
 }
 
@@ -56,7 +59,7 @@ export function texTokens(tex) {
       continue;
     }
     if (ch === '\\') {
-      const name = text.slice(at).match(/^\\(?:[A-Za-z]+|.)/)[0];
+      const name = text.slice(at).match(COMMAND)[0];
       // Text breaks between its words: one token for each word.
       let after = at + name.length;
       while (text[after] === ' ') after += 1;
@@ -214,7 +217,7 @@ export function estimateTexWidth(tex) {
       return { width: estimateTexWidth(text.slice(i + 1, end - 1)), end };
     }
     if (text[i] === '\\') {
-      const name = text.slice(i).match(/^\\(?:[A-Za-z]+|.)/)[0];
+      const name = text.slice(i).match(COMMAND)[0];
       return { width: 0.6, end: i + name.length };
     }
     return { width: text[i] ? 0.5 : 0, end: i + 1 };
@@ -225,7 +228,7 @@ export function estimateTexWidth(tex) {
     if (ch === '{') { const g = group(at); width += g.width; at = g.end; continue; }
     if (ch === '^' || ch === '_') { const g = group(at + 1); width += SCRIPT * g.width; at = g.end; continue; }
     if (ch === '\\') {
-      const name = text.slice(at).match(/^\\(?:[A-Za-z]+|.)/)[0];
+      const name = text.slice(at).match(COMMAND)[0];
       at += name.length;
       if (name === '\\frac' || name === '\\dfrac' || name === '\\tfrac') {
         const top = group(at);

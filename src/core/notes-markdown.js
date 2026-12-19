@@ -57,41 +57,46 @@ function valueHtml(name, field, value, context) {
 function inlineHtml(text, context) {
   // Code spans and math first: nothing inside them is Markdown.
   const pieces = [];
-  const hold = (html) => `\u0000${pieces.push(html) - 1}\u0000`;
+  const written = []; // each piece as the notes have it
+  const hold = (html, whole = '') => { written.push(whole); return `\u0000${pieces.push(html) - 1}\u0000`; };
+  // A name or a title that has a piece in it reads as written.
+  const asWritten = (part) => part?.replace(/\u0000(\d+)\u0000/g, (_, n) => written[Number(n)]);
   let source = String(text)
-    .replace(/`([^`]+)`/g, (_, code) => hold(`<code>${escapeHtml(code)}</code>`))
-    .replace(TEXT_MATH, (_, display, inline) => hold(mathHtml(display ?? inline, display !== undefined)));
+    .replace(/`([^`]+)`/g, (whole, code) => hold(`<code>${escapeHtml(code)}</code>`, whole))
+    .replace(TEXT_MATH, (whole, display, inline) => hold(mathHtml(display ?? inline, display !== undefined), whole));
   // A citation stays on the line of the word before it, as LaTeX's ~\\cite.
   source = source.replace(/ +(?=\[\^)/g, '\u00a0');
   source = source.replace(CITATION, (whole, target) => {
-    const citation = citationOf(context.citations || [], target);
+    const citation = citationOf(context.citations || [], asWritten(target));
     if (!citation) return whole;
     const title = escapeHtml([citation.title, citation.url || citation.key].filter(Boolean).join(' · '));
     return hold(`<a href="#ref-${citation.number}" class="note-cite" title="${title}">[${citation.number}]</a>`);
   });
   // A pasted picture, from the design (`context.picture(id)`: its data URL).
-  source = source.replace(PICTURE, (whole, caption, id) => {
+  source = source.replace(PICTURE, (whole, held, id) => {
+    const caption = asWritten(held);
     const src = context.picture?.(id);
     return hold(src && /^data:image\/(png|jpeg|webp);base64,/.test(src)
       ? `<img class="note-picture" src="${escapeHtml(src)}" alt="${escapeHtml(caption)}"${caption ? ` title="${escapeHtml(caption)}"` : ''}>`
       : `<span class="note-picture-missing" title="No picture ${escapeHtml(id)} in the design">${escapeHtml(caption || `picture ${id}`)}</span>`);
   });
   // An embed inside text shows as written: only one on its own line is a figure.
-  source = source.replace(FIGURE_EMBED, (whole) => hold(escapeHtml(whole)));
-  source = source.replace(FIGURE_REFERENCE, (_, name) => {
+  source = source.replace(FIGURE_EMBED, (whole) => hold(escapeHtml(asWritten(whole))));
+  source = source.replace(FIGURE_REFERENCE, (_, held) => {
+    const name = asWritten(held);
     const figure = context.figures?.find((entry) => !entry.design && entry.number && figureKey(entry.name) === figureKey(name));
     return hold(figure
       ? `<a href="#${figure.id || figureAnchor(figure)}" class="note-figure-ref" data-figure="${escapeHtml(figure.name)}">${figureWord(figure)}\u00a0${figure.number}</a>`
       : `<span class="note-figure-ref broken" title="No figure of the notes shows ${escapeHtml(name.trim())}">Fig.\u00a0?</span>`);
   });
-  source = source.replace(DESIGN_LINK, (_, name) => {
-    const design = name.trim();
+  source = source.replace(DESIGN_LINK, (_, held) => {
+    const design = asWritten(held).trim();
     const exists = context.design?.(design) ?? true;
     if (context.designHtml) return hold(context.designHtml(design, exists));
     return hold(`<a href="#" class="note-design${exists ? '' : ' broken'}" data-design="${escapeHtml(design)}"${exists ? '' : ' title="No design of this name in the workspace"'}>${escapeHtml(design)}</a>`);
   });
   source = source.replace(/\[([^\]\n]+)\]\(([^)\s]+)\)/g, (whole, label, url) => (SAFE_URL.test(url)
-    ? hold(`<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(label)}</a>`)
+    ? hold(`<a href="${escapeHtml(asWritten(url))}" target="_blank" rel="noopener noreferrer">${escapeHtml(label)}</a>`)
     : whole));
   source = source.replace(MENTION, (_, before, token, field) => {
     const name = tokenName(token);
@@ -112,7 +117,8 @@ function inlineHtml(text, context) {
     .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
     .replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>')
     .replace(/~~([^~\n]+)~~/g, '<del>$1</del>');
-  html = html.replace(/\u0000(\d+)\u0000/g, (_, n) => pieces[Number(n)]);
+  // The text of a link can have pieces of its own.
+  while (/\u0000\d+\u0000/.test(html)) html = html.replace(/\u0000(\d+)\u0000/g, (_, n) => pieces[Number(n)]);
   return html;
 }
 

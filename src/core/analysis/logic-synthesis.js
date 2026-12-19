@@ -308,7 +308,11 @@ export function synthesizeLogic(rawSpec, rawOptions = {}) {
   const driven = new Set();
   for (const output of outputs) {
     const node = output.node;
-    if (node.kind !== 'gate' || node.inverts?.kind === 'input' || driven.has(node.id)) {
+    if (node.op === 'tristate' && driven.has(node.id)) {
+      // A buffer after a tri-state is always driven: the output has a
+      // tri-state of its own.
+      output.node = network.add(`tristate:${output.name}`, { kind: 'gate', op: node.op, type: node.type, args: node.args });
+    } else if (node.kind !== 'gate' || node.inverts?.kind === 'input' || driven.has(node.id)) {
       output.node = network.add(`buffer:${output.name}`, { kind: 'gate', op: 'buffer', type: 'buffer', args: [node] });
     }
     driven.add(output.node.id);
@@ -792,7 +796,7 @@ function layOut(circuit, result, origin, mode, added) {
     }
     const named = [];
     for (const rail of [...ordered, ...complements]) {
-      const name = railName(rail);
+      const name = rail.kind === 'input' ? portName(circuit, rail.name) : railName(rail);
       if (rail.kind !== 'input') named.push({ terms: [`${ref.get(rail.id)}.y`], name, from: rail });
       for (const { node, pin } of readers.get(rail.id)) named.push({ terms: [`${ref.get(node.id)}.${pin}`], name });
     }
@@ -847,7 +851,7 @@ function layOut(circuit, result, origin, mode, added) {
   }
   for (const [a, b, rail] of unrouted) {
     // An input port names its own signal.
-    if (rail?.kind === 'input') namedStub(circuit, a, rail.name);
+    if (rail?.kind === 'input') namedStub(circuit, a, portName(circuit, rail.name));
     else joinByName(circuit, a, b, rail ? railName(rail) : null);
   }
   // A port joined only by name still has a wire of its own.
@@ -871,11 +875,13 @@ function joinByName(circuit, a, b, given = null) {
   const net = circuit.netOfTerminal(circuit.resolveTerm(b));
   const taken = new Set([...circuit.nets.values()].map((other) => other.name?.toLowerCase()).filter(Boolean));
   for (const refdes of circuit.components.keys()) taken.add(refdes.toLowerCase());
-  let name = given || (port ? comp : net?.name);
+  let name = given || (port ? portName(circuit, comp) : net?.name);
   for (let k = 1; !name; k++) if (!taken.has(`n${k}`)) name = `n${k}`;
   if (!net) namedStub(circuit, b, name);
   else if (net.name !== name) {
-    circuit.renameNet(net, name);
+    // The inputs already joined to it by its name before go with it.
+    const before = net.name;
+    for (const other of [...circuit.nets.values()]) if (other === net || (before && other.name === before)) circuit.renameNet(other, name);
     if (![...circuit.labels.values()].some((label) => label.netId === net.id)) {
       const out = circuit.getComponent(b.split('.')[0]).terminalWorld('y');
       circuit.addNetLabel(net, { anchor: { x: out.x + GRID, y: out.y }, netSide: 'above', align: 'left' });
@@ -883,6 +889,9 @@ function joinByName(circuit, a, b, given = null) {
   }
   if (!port) namedStub(circuit, a, name);
 }
+
+/** The name that a port gives its net: its label (Y_{0} for Y0). */
+const portName = (circuit, refdes) => circuit.labelOf(refdes)?.text || refdes;
 
 /** The name a rail is joined by: its input's, or its complement's (A̅). */
 function railName(rail) {

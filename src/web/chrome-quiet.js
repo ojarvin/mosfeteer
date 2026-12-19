@@ -17,7 +17,9 @@ export function chromeQuiet(drag, wire) {
   return !!drag?.moved && !LOOKING.has(drag.mode);
 }
 
-/** Mark the root by the editor's drag and wire; render() calls it. */
-export function syncChromeQuiet(drag, wire) {
-  globalThis.document?.documentElement?.toggleAttribute('data-chrome-quiet', chromeQuiet(drag, wire));
+/** Mark the root by the editor's drag and wire. With touch the chrome is back
+ *  when no finger is on the drawing (`handsOff`), also with a wire or a ghost
+ *  in hand: no pointer goes over it to bring it back. */
+export function syncChromeQuiet(drag, wire, handsOff = false) {
+  globalThis.document?.documentElement?.toggleAttribute('data-chrome-quiet', !handsOff && chromeQuiet(drag, wire));
 }

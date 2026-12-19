@@ -4,6 +4,7 @@ How the browser editor, its persistence, and its entry points behave:
 the command language, documents and sync, the key vocabulary, the windows,
 and what of them is saved with a design.
 
+A command that fails changes nothing.
 `runCommand(circuit, line, io)` in `src/core/commands.js` is the single command
 language used by the prompt, `window.__run`, the CLI, and
 `POST /api/circuits/<name>/cmd`. Add commands to both `dispatch()` and
@@ -38,9 +39,10 @@ open a folder for the designs.
 
 Touch on an element goes through `touchSurface` (`src/web/touch-surface.js`):
 the drawing and the Atlas's desk each give it a host. A tablet can lose the
-`pointerup` of a finger; the surface compares the recognizer's fingers with
-the touch events' own count and lets go of one that is gone, else each later
-touch is a pinch. Safari does not always send `dblclick`, so
+`pointerup` of a finger, else each later touch is a pinch: `watchFingers`
+(`src/web/finger-watch.js`) links each pointer to its touch by where it landed,
+in each order of the two events, and lets go of a pointer whose touch is gone.
+With touch the toolbars dim only when a finger is down. Safari does not always send `dblclick`, so
 `installDoubleTaps` sends it for the lists and the windows; never rely on the
 browser's after touch. A tablet shows its keyboard only for a field that gets
 the focus inside the tap: no `setTimeout`, frame, or await between the tap and
@@ -49,7 +51,8 @@ from the menu uses the row of the side panel, or a `promptBox` by the menu when
 the panel is hidden. A field that the editor places stays in `visibleSpan()` (`src/web/screen-keyboard.js`).
 As an app, the toolbar and the status bar hold the screen's safe areas
 (`--safe-top`, `--safe-bottom`), and `.screen-top-band` keeps iPadOS from a
-blur over the toolbar.
+blur over the toolbar. An app has no page zoom, and the page goes back to its
+place when no text field has the focus.
 
 A browser with no folder picker (Safari on an iPad, Firefox) gets a folder
 that the browser keeps for the site: `src/web/app-folder.js`, a directory

@@ -1405,7 +1405,7 @@ function openTimingDialog() {
       renderGrid();
     } else if (['0', '1', 'h', 'H', 'l', 'L'].includes(event.key)) {
       setCell({ h: '1', H: '1', l: '0', L: '0' }[event.key] || event.key, { advance: true });
-    } else if (event.key === ' ' && !rows[row]?.analog && !rows[row]?.bus) {
+    } else if (event.key === ' ' && rows[row] && !rows[row].analog && !rows[row].bus) {
       setCell(shown(rows[row], Math.min(slot, length() - 1)) === '1' ? '0' : '1');
     } else if (['[', ']', '{', '}'].includes(event.key)) {
       shiftEdge(event.key === '[' || event.key === ']' ? 'fall' : 'rise', event.key === '[' || event.key === '{' ? -1 : 1);

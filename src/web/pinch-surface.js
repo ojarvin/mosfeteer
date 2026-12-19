@@ -4,6 +4,7 @@
  * second finger stops that drag, and the surface sees nothing of the pinch.
  */
 
+import { watchFingers } from './finger-watch.js';
 import { DOUBLE_TAP_MS, DOUBLE_TAP_REACH, TOUCH_SLOP } from './touch-input.js';
 
 const clientPoint = (ev) => ({ x: ev.clientX, y: ev.clientY });
@@ -18,8 +19,24 @@ export function installPinch(el, { begin, move, end, tap, doubleTap }) {
   let press = null; // the finger that can still be a tap
   let lastTap = null; // { x, y, at }
 
+  const stopPinch = () => {
+    if (pinching) end();
+    pinching = false;
+  };
+  const watch = watchFingers(el, {
+    own: () => true,
+    left(ids) {
+      for (const id of ids) fingers.delete(id);
+      press = null;
+      if (fingers.size < 2) stopPinch();
+    },
+    up: (ev) => lift(ev),
+    cancel: (ev) => lift({ ...ev, type: 'pointercancel' }),
+  });
+
   el.addEventListener('pointerdown', (ev) => {
     if (ev.pointerType !== 'touch') return;
+    watch.down(ev);
     fingers.set(ev.pointerId, clientPoint(ev));
     press = fingers.size === 1 && !ev.target.closest?.('button') ? clientPoint(ev) : null;
     if (pinching || fingers.size === 2) ev.stopPropagation();
@@ -42,15 +59,14 @@ export function installPinch(el, { begin, move, end, tap, doubleTap }) {
   const lift = (ev) => {
     if (!fingers.delete(ev.pointerId)) return;
     if (pinching) {
-      ev.stopPropagation();
+      ev.stopPropagation?.();
       // The finger that stays does nothing more: the pinch ends with the last.
       if (fingers.size) return;
-      pinching = false;
-      end();
+      stopPinch();
       return;
     }
     const at = clientPoint(ev);
-    const tapped = press && ev.type === 'pointerup';
+    const tapped = press && ev.type !== 'pointercancel';
     press = null;
     if (!tapped) return;
     const now = Date.now();

@@ -5,7 +5,7 @@ import { DARK_EXPORT, DEFAULT_INK, GRID_INK, MATH_FONT_NAME, REPORT_FONT_NAME } 
 
 /** Rasterize `svg` at `scale` pixels per SVG unit; `dpi`, when given, is
  *  recorded in the PNG so apps place it at its intended physical size. */
-export async function svgToPngDataUrl(svg, scale = 4, { dpi = null } = {}) {
+export async function svgToCanvas(svg, scale) {
   const { width, height } = svgPixelSize(svg);
   const image = new Image();
   // A Blob URL gives SVGs an opaque origin. Chromium then taints the canvas
@@ -25,7 +25,11 @@ export async function svgToPngDataUrl(svg, scale = 4, { dpi = null } = {}) {
   context.fillStyle = '#fff';
   context.fillRect(0, 0, canvas.width, canvas.height);
   context.drawImage(image, 0, 0, canvas.width, canvas.height);
-  const png = canvas.toDataURL('image/png');
+  return canvas;
+}
+
+export async function svgToPngDataUrl(svg, scale = 4, { dpi = null } = {}) {
+  const png = (await svgToCanvas(svg, scale)).toDataURL('image/png');
   return dpi ? pngDataUrlWithDensity(png, dpi) : png;
 }
 

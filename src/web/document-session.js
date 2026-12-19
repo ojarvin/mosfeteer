@@ -27,7 +27,7 @@ import { closeToolbarMenu, scheduleToolbarFit, toolbarMenus } from './toolbar-ui
 import { applyJson, cancelPreviewTransaction, clearSymmetry, markModelChanged, render, setSelection } from './main.js';
 import { setAttr } from './dom.js';
 import { promptText } from './annotation-tools.js';
-import { HOME_SCREEN_ADVICE, wantsHomeScreen } from './web-app.js';
+import { HOME_SCREEN_ADVICE, wantsHomeScreen, writesPicturePdf } from './web-app.js';
 
 /** The open design's whole text, its save history with it: what a save
  *  writes and what the saved version is compared with. */
@@ -66,7 +66,7 @@ function configureBrowserOnlyUi() {
     workspaceButton.title = 'Workspace folder';
   }
   // A PDF comes from the browser's print dialog (print-pdf.js).
-  exportForm?.querySelector('input[name="format"][value="pdf"]')?.closest('label')?.setAttribute('title', 'Opens the print dialog: choose Save as PDF');
+  exportForm?.querySelector('input[name="format"][value="pdf"]')?.closest('label')?.setAttribute('title', writesPicturePdf() ? 'Each page is a picture' : 'Opens the print dialog: choose Save as PDF');
 }
 
 // Each window keeps its own draft and says which document it shows, so two

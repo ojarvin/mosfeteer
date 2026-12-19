@@ -73,7 +73,8 @@ import { syncAnalysisDock, setAnalysisPick, completeAnalysisPick, installAnalysi
 import { closeComponentContextMenu, openContextMenuAt, installContextMenu } from './context-menu.js';
 import { installRightPress, noteRightPress } from './right-press.js';
 import { installDoubleTaps, touchSurface } from './touch-surface.js';
-import { installTouchBar, selectingMore, syncTouchBar } from './touch-bar.js';
+import { installTouchBar, selectingMore, syncTouchBar, usingTouch } from './touch-bar.js';
+import { fingerDown } from './finger-watch.js';
 import { installTouchTips } from './touch-tips.js';
 import { installMarkupBar } from './markup-bar.js';
 import { installScreenKeyboard } from './screen-keyboard.js';
@@ -2722,6 +2723,11 @@ export function afterRender(watcher) {
   return () => renderWatchers.delete(watcher);
 }
 
+/** Dim the toolbars when the hand is on the drawing (chrome-quiet.js). */
+function syncQuiet() {
+  syncChromeQuiet(drag, wire, usingTouch() && !fingerDown());
+}
+
 export function render() {
   // An edit mirrored about the symmetry axis is drawn one time, after the mirror.
   if (renderWaitsForMirror()) return;
@@ -2730,7 +2736,7 @@ export function render() {
   syncEmptyState();
   syncTutorial();
   syncViewToPane();
-  syncChromeQuiet(drag, wire);
+  syncQuiet();
   // An open inline editor sits over its text at the current zoom and pan.
   inlineInput?.relayout?.();
   // A context menu is independent of canvas repainting. Closing it here made
@@ -6962,8 +6968,8 @@ afterRender(() => {
   syncUndoButtons();
 });
 // The chrome comes back however a drag or a wire ends, repainted or not.
-for (const type of ['pointerup', 'pointercancel', 'keyup', 'blur']) {
-  window.addEventListener(type, () => requestAnimationFrame(() => syncChromeQuiet(drag, wire)));
+for (const type of ['pointerup', 'pointercancel', 'touchend', 'touchcancel', 'keyup', 'blur']) {
+  window.addEventListener(type, () => requestAnimationFrame(syncQuiet));
 }
 // Replacing the SVG during a repaint can move the pointer off the old target
 // before the bubbling event reaches the canvas. Feed that event through the

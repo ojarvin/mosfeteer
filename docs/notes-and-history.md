@@ -256,7 +256,10 @@ so viewers that honor it draw lines at their true width beside fills). The expor
 Browser-only mode writes the HTML, and its PDF opens the report in the
 browser's print dialog, where Save as PDF makes it (`src/web/print-pdf.js`);
 drawing, beat, and Atlas PDFs go the same way, one page per picture at its
-own size (`src/core/print-pages.js`). Scripted:
+own size (`src/core/print-pages.js`). An app on the Home Screen of an iPad has no
+print dialog: `src/web/picture-pdf.js` cuts the report into pages
+(`src/core/page-breaks.js`), draws each as a picture, and gives the PDF
+(`src/core/image-pdf.js`) to the share sheet. Scripted:
 `report [--file F.html] [--guide G] [--name TITLE]` lists its figures and
 warnings, and writes the HTML.
 

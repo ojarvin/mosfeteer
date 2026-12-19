@@ -19,10 +19,15 @@ export function onVisibleSpan(run) {
   return () => { for (const type of types) window.visualViewport?.removeEventListener(type, run); };
 }
 
-/** Safari moves the page up for the keyboard, and can leave it there. */
+/** Safari moves the page up for the keyboard, and can leave it there: the
+ *  toolbar is then partly above the screen. The page goes back when the
+ *  keyboard is gone, or when no text field has the focus: the bar of a
+ *  hardware keyboard stays on the screen. */
 export function installScreenKeyboard() {
-  onVisibleSpan(() => {
-    const { height } = visibleSpan();
-    if ((window.scrollX || window.scrollY) && height >= window.innerHeight - 1) window.scrollTo(0, 0);
-  });
+  const settle = () => {
+    if (!window.scrollX && !window.scrollY && !window.visualViewport?.offsetTop) return;
+    if (visibleSpan().height >= window.innerHeight - 1 || !document.activeElement?.matches('input, textarea, [contenteditable]')) window.scrollTo(0, 0);
+  };
+  onVisibleSpan(settle);
+  window.addEventListener('focusout', () => requestAnimationFrame(settle));
 }

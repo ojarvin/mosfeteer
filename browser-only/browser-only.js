@@ -7030,7 +7030,11 @@ function synthesizeLogic(rawSpec, rawOptions = {}) {
   const driven = new Set();
   for (const output of outputs) {
     const node = output.node;
-    if (node.kind !== 'gate' || node.inverts?.kind === 'input' || driven.has(node.id)) {
+    if (node.op === 'tristate' && driven.has(node.id)) {
+      // A buffer after a tri-state is always driven: the output has a
+      // tri-state of its own.
+      output.node = network.add(`tristate:${output.name}`, { kind: 'gate', op: node.op, type: node.type, args: node.args });
+    } else if (node.kind !== 'gate' || node.inverts?.kind === 'input' || driven.has(node.id)) {
       output.node = network.add(`buffer:${output.name}`, { kind: 'gate', op: 'buffer', type: 'buffer', args: [node] });
     }
     driven.add(output.node.id);
@@ -7514,7 +7518,7 @@ function layOut(circuit, result, origin, mode, added) {
     }
     const named = [];
     for (const rail of [...ordered, ...complements]) {
-      const name = railName(rail);
+      const name = rail.kind === 'input' ? portName(circuit, rail.name) : railName(rail);
       if (rail.kind !== 'input') named.push({ terms: [`${ref.get(rail.id)}.y`], name, from: rail });
       for (const { node, pin } of readers.get(rail.id)) named.push({ terms: [`${ref.get(node.id)}.${pin}`], name });
     }
@@ -7569,7 +7573,7 @@ function layOut(circuit, result, origin, mode, added) {
   }
   for (const [a, b, rail] of unrouted) {
     // An input port names its own signal.
-    if (rail?.kind === 'input') namedStub(circuit, a, rail.name);
+    if (rail?.kind === 'input') namedStub(circuit, a, portName(circuit, rail.name));
     else joinByName(circuit, a, b, rail ? railName(rail) : null);
   }
   // A port joined only by name still has a wire of its own.
@@ -7593,11 +7597,13 @@ function joinByName(circuit, a, b, given = null) {
   const net = circuit.netOfTerminal(circuit.resolveTerm(b));
   const taken = new Set([...circuit.nets.values()].map((other) => other.name?.toLowerCase()).filter(Boolean));
   for (const refdes of circuit.components.keys()) taken.add(refdes.toLowerCase());
-  let name = given || (port ? comp : net?.name);
+  let name = given || (port ? portName(circuit, comp) : net?.name);
   for (let k = 1; !name; k++) if (!taken.has(`n${k}`)) name = `n${k}`;
   if (!net) namedStub(circuit, b, name);
   else if (net.name !== name) {
-    circuit.renameNet(net, name);
+    // The inputs already joined to it by its name before go with it.
+    const before = net.name;
+    for (const other of [...circuit.nets.values()]) if (other === net || (before && other.name === before)) circuit.renameNet(other, name);
     if (![...circuit.labels.values()].some((label) => label.netId === net.id)) {
       const out = circuit.getComponent(b.split('.')[0]).terminalWorld('y');
       circuit.addNetLabel(net, { anchor: { x: out.x + GRID, y: out.y }, netSide: 'above', align: 'left' });
@@ -7605,6 +7611,9 @@ function joinByName(circuit, a, b, given = null) {
   }
   if (!port) namedStub(circuit, a, name);
 }
+
+/** The name that a port gives its net: its label (Y_{0} for Y0). */
+const portName = (circuit, refdes) => circuit.labelOf(refdes)?.text || refdes;
 
 /** The name a rail is joined by: its input's, or its complement's (A̅). */
 function railName(rail) {
@@ -8360,45 +8369,49 @@ function sumOfProducts(column, variables) {
 function minimalCover(ones, dontCares, n) {
   if (!ones.length) return [];
   // Implicants as [value, mask]: mask bits set where the variable is free.
-  let current = new Map([...ones, ...dontCares].map((m) => [`${m}/0`, { value: m, mask: 0, covers: [m] }]));
+  // The ones with the same mask are a map by value: two that differ in one
+  // bit are found by that bit, not by a comparison of each pair.
+  let current = new Map([[0, new Set([...ones, ...dontCares])]]);
   const primes = [];
   while (current.size) {
     const next = new Map();
-    const used = new Set();
-    const list = [...current.values()];
-    for (let i = 0; i < list.length; i++) {
-      for (let j = i + 1; j < list.length; j++) {
-        const a = list[i];
-        const b = list[j];
-        if (a.mask !== b.mask) continue;
-        const diff = a.value ^ b.value;
-        if (diff & (diff - 1)) continue;
-        const merged = { value: a.value & ~diff, mask: a.mask | diff, covers: [...new Set([...a.covers, ...b.covers])] };
-        next.set(`${merged.value}/${merged.mask}`, merged);
-        used.add(a);
-        used.add(b);
+    for (const [mask, values] of current) {
+      for (const value of values) {
+        let merged = false;
+        for (let bit = 1; bit < 2 ** n; bit <<= 1) {
+          if (mask & bit || !values.has(value ^ bit)) continue;
+          merged = true;
+          if (value & bit) continue; // its pair makes the merged one
+          if (!next.has(mask | bit)) next.set(mask | bit, new Set());
+          next.get(mask | bit).add(value);
+        }
+        if (!merged) primes.push({ value, mask, size: popcount(mask) });
       }
     }
-    for (const implicant of list) if (!used.has(implicant)) primes.push(implicant);
     current = next;
+  }
+  // The rows to cover that each prime covers, and the primes of each row.
+  const coveredBy = new Map(ones.map((m) => [m, []]));
+  for (const p of primes) {
+    p.covers = [];
+    for (let free = p.mask; ; free = (free - 1) & p.mask) {
+      if (coveredBy.has(p.value | free)) { p.covers.push(p.value | free); coveredBy.get(p.value | free).push(p); }
+      if (!free) break;
+    }
+    p.gain = p.covers.length;
   }
   // Essential primes first, then the one covering the most still left.
   const left = new Set(ones);
-  const chosen = [];
-  const useful = primes.filter((p) => p.covers.some((m) => left.has(m)));
-  for (const m of ones) {
-    const covering = useful.filter((p) => p.covers.includes(m));
-    if (covering.length === 1 && !chosen.includes(covering[0])) chosen.push(covering[0]);
-  }
-  for (const p of chosen) for (const m of p.covers) left.delete(m);
+  const chosen = new Set();
+  const choose = (p) => {
+    chosen.add(p);
+    for (const m of p.covers) if (left.delete(m)) for (const other of coveredBy.get(m)) other.gain -= 1;
+  };
+  for (const covering of coveredBy.values()) if (covering.length === 1 && !chosen.has(covering[0])) choose(covering[0]);
   while (left.size) {
-    const best = useful.filter((p) => !chosen.includes(p))
-      .map((p) => ({ p, gain: p.covers.filter((m) => left.has(m)).length }))
-      .sort((a, b) => b.gain - a.gain || popcount(b.p.mask) - popcount(a.p.mask) || a.p.value - b.p.value)[0];
-    chosen.push(best.p);
-    for (const m of best.p.covers) left.delete(m);
+    choose(primes.reduce((best, p) => ((p.gain - best.gain || p.size - best.size || best.value - p.value || best.mask - p.mask) > 0 ? p : best)));
   }
-  return chosen.map((p) => {
+  return [...chosen].map((p) => {
     const literals = [];
     for (let k = 0; k < n; k++) {
       const bit = 1 << (n - 1 - k);
@@ -27364,6 +27377,17 @@ function commandHelp() {
 }
 
 function runCommand(circuit, line, io) {
+  const before = JSON.stringify(circuit.toJSON());
+  try {
+    return runLine(circuit, line, io);
+  } catch (error) {
+    // A command that fails changes nothing.
+    if (JSON.stringify(circuit.toJSON()) !== before) circuit.become(JSON.parse(before));
+    throw error;
+  }
+}
+
+function runLine(circuit, line, io) {
   // The notes take the rest of the line as written: Markdown and TeX keep
   // their quotes, backslashes, and double dashes.
   const notes = String(line).match(/^\s*notes?\s+(set|append)(?:\s([\s\S]*))?$/i);
@@ -27563,6 +27587,11 @@ function dispatch(circuit, cmd, pos, flags, io) {
     circuit.nets.clear();
     circuit.labels.clear();
     circuit.netNameWarnings = [];
+    circuit.suppressedJunctions.clear();
+    circuit.netHighlights.clear();
+    circuit.beats = [];
+    circuit.timing = null;
+    circuit.invalidateRoutingCache();
     return result('cleared', null, true);
   }
   if (cmd === 'list') {
@@ -28205,7 +28234,7 @@ function dispatch(circuit, cmd, pos, flags, io) {
     // The workspace's designs, for the sections the notes embed (the server gives them).
     const others = new Map((io?.designs || []).map((entry) => [figureKey(entry.name), entry]));
     const report = buildReport(circuit, { name: flags.name ? flags.name[0] : 'Design', guide, design: (name) => others.get(figureKey(name)) || null });
-    const lines = report.figures.map((figure) => `${figure.number ? `Fig. ${figure.number}` : 'Drawing'} ${figure.design ? `${figure.design}: ` : ''}${figure.name}${figure.kind ? ` (${figure.kind}, ${figure.textPt.toFixed(1)} pt text)` : ' (nothing to draw)'}${figure.caption ? `: ${figure.caption}` : ''}`);
+    const lines = report.figures.map((figure) => `${figure.number ? `Fig. ${figure.number}` : 'Drawing'} ${figure.design ? `${figure.design}: ` : ''}${figure.name}${!figure.kind ? ' (nothing to draw)' : figure.textPt === undefined ? ` (${figure.table ? 'table' : figure.kind})` : ` (${figure.kind}, ${figure.textPt.toFixed(1)} pt text)`}${figure.caption ? `: ${figure.caption}` : ''}`);
     const text = [...lines, ...report.warnings.map((warning) => `warning: ${warning}`)].join('\n');
     const file = flags.file ? flags.file[0] : null;
     if (file && io?.writeTextFile) {
@@ -28638,9 +28667,7 @@ function historyCommand(circuit, pos, flags, result) {
     // The drawing replaced stays in the history: a save point, when it is
     // none yet. The design's own tags, names, and windows stay as they are.
     const kept = settledHistory(state, { previous: state, savePoint: true });
-    const restored = Circuit.fromJSON({ ...historyEntryState(entry), tags: circuit.tags, names: circuit.savedNames, windows: circuit.windows });
-    for (const key of Object.keys(circuit)) if (!(key in restored)) delete circuit[key];
-    Object.assign(circuit, restored);
+    circuit.become({ ...historyEntryState(entry), tags: circuit.tags, names: circuit.savedNames, windows: circuit.windows });
     circuit.history = settledHistory(circuit.toJSON(), { previous: { ...state, history: kept } });
     return result(`restored ${describe(entry)}`, listed(entry), true);
   }
@@ -34138,6 +34165,65 @@ function ceilGrid(n) {
 __exports.GRID = GRID;
 };
 
+__modules["src/core/image-pdf.js"] = function (__require, __exports) {
+__exports.imagePdf = imagePdf;
+/**
+ * A PDF whose pages are pictures: where no program can print the pages as
+ * vectors. The server makes it from PNGs (server/pdf-raster.js), and the app
+ * on the Home Screen of an iPad from its own canvas (web/picture-pdf.js).
+ */
+
+const ascii = (text) => Uint8Array.from(text, (char) => char.charCodeAt(0));
+
+/** The PDF, as bytes. Each page is `{ width, height, data, widthPt, heightPt }`:
+ *  its pixels, their RGB rows compressed with zlib, and its size on paper. */
+function imagePdf(pages) {
+  if (!pages.length) throw new Error('a PDF needs at least one page');
+  // Objects 1 and 2 are the catalog and the page tree; each page then takes
+  // three: the page, its content stream, and its image.
+  const pageIds = pages.map((_, index) => 3 + index * 3);
+  const objects = [
+    ['<< /Type /Catalog /Pages 2 0 R >>'],
+    [`<< /Type /Pages /Kids [${pageIds.map((id) => `${id} 0 R`).join(' ')}] /Count ${pages.length} >>`],
+  ];
+  pages.forEach(({ width, height, data, widthPt, heightPt }, index) => {
+    const id = pageIds[index];
+    const w = Number(widthPt.toFixed(3));
+    const h = Number(heightPt.toFixed(3));
+    const content = `q ${w} 0 0 ${h} 0 0 cm /Im0 Do Q\n`;
+    objects.push(
+      [`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${w} ${h}] /Resources << /XObject << /Im0 ${id + 2} 0 R >> >> /Contents ${id + 1} 0 R >>`],
+      [`<< /Length ${content.length} >>\nstream\n${content}\nendstream`],
+      [`<< /Type /XObject /Subtype /Image /Width ${width} /Height ${height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /Length ${data.length} >>\nstream\n`, data, '\nendstream'],
+    );
+  });
+  const parts = [];
+  let length = 0;
+  const add = (part) => {
+    const bytes = typeof part === 'string' ? ascii(part) : part;
+    parts.push(bytes);
+    length += bytes.length;
+  };
+  add('%PDF-1.4\n%\xe2\xe3\xcf\xd3\n');
+  const offsets = objects.map((body, index) => {
+    const offset = length;
+    for (const part of [`${index + 1} 0 obj\n`, ...body, '\nendobj\n']) add(part);
+    return offset;
+  });
+  const xref = length;
+  add(`xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.map((value) => `${String(value).padStart(10, '0')} 00000 n \n`).join('')}`);
+  add(`trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+  const pdf = new Uint8Array(length);
+  let at = 0;
+  for (const part of parts) {
+    pdf.set(part, at);
+    at += part.length;
+  }
+  return pdf;
+}
+
+};
+
 __modules["src/core/ink-join.js"] = function (__require, __exports) {
 __exports.joinInkPaths = joinInkPaths;
 /**
@@ -39578,7 +39664,13 @@ class Circuit {
           const mine = this.netOfTerminal({ comp: c.refdes, term: t.name });
           const theirs = this.netOfTerminal(hit);
           if (mine && theirs && mine.id === theirs.id) continue;
-          this.connect(`${c.refdes}.${t.name}`, `${hit.comp}.${hit.term}`);
+          try {
+            this.connect(`${c.refdes}.${t.name}`, `${hit.comp}.${hit.term}`);
+          } catch (error) {
+            // A design opens, also with a contact that cannot be a net.
+            if (!this._loading) throw error;
+            continue;
+          }
           made++;
         }
       }
@@ -40539,6 +40631,17 @@ class Circuit {
         term === referenceMarkerInfo(other.type).terminal && referenceMarkerName(other);
     })) return;
     this.renameNet(net, info.globalName);
+  }
+
+  /** Make this circuit the one that `state` (a toJSON) describes, in place:
+   *  whoever holds the circuit keeps it. */
+  become(state) {
+    const next = Circuit.fromJSON(state);
+    next.adoptTextMetrics(this);
+    for (const key of Object.keys(this)) if (!(key in next)) delete this[key];
+    Object.assign(this, next);
+    for (const label of this.labels.values()) label.circuit = this;
+    this.invalidateRoutingCache();
   }
 
   /** Take over the browser's text measurements from `previous` (the
@@ -41697,6 +41800,12 @@ class Circuit {
         }
         for (const r of okRefs) {
           if (involved.has(`${r.comp}.${r.term}`)) continue;
+          // A pin that touches a pin of the net needs no wire.
+          const at = this.getComponent(r.comp).terminalWorld(r.term);
+          if (net.terminals.some((t) => { const p = this.components.get(t.comp)?.terminalWorld(t.term); return p?.x === at.x && p.y === at.y; })) {
+            net.terminals.push({ ...r });
+            continue;
+          }
           const sourceRef = source();
           const connected = this.wireTo(`${sourceRef.comp}.${sourceRef.term}`, this.getComponent(r.comp).terminalWorld(r.term), [], routeOptions());
           if (!connected.terminals.some((entry) => entry.comp === r.comp && entry.term === r.term)) {
@@ -43431,8 +43540,9 @@ class Circuit {
     }
     circuit._loading = true;
     for (const c of data.components) {
-      // A dither source drawn as a sine (`sine a_r f_r`) is a tone source.
-      const sineDither = c.type === 'dither' && /^\s*(sine|sin|tone)\b/i.test(String(c.value ?? ''));
+      // A dither source drawn as a sine (`sine a_r f_r`) is a tone source. The
+      // word alone is the name of the dither's amplitude.
+      const sineDither = c.type === 'dither' && /^\s*(sine|sin|tone)\s+\S/i.test(String(c.value ?? ''));
       // The multiplexer was `mux2` before it took an input count.
       circuit.addComponent(sineDither ? 'tone' : c.type === 'mux2' ? 'mux' : c.type, {
         refdes: c.refdes,
@@ -44252,41 +44362,46 @@ function valueHtml(name, field, value, context) {
 function inlineHtml(text, context) {
   // Code spans and math first: nothing inside them is Markdown.
   const pieces = [];
-  const hold = (html) => `\u0000${pieces.push(html) - 1}\u0000`;
+  const written = []; // each piece as the notes have it
+  const hold = (html, whole = '') => { written.push(whole); return `\u0000${pieces.push(html) - 1}\u0000`; };
+  // A name or a title that has a piece in it reads as written.
+  const asWritten = (part) => part?.replace(/\u0000(\d+)\u0000/g, (_, n) => written[Number(n)]);
   let source = String(text)
-    .replace(/`([^`]+)`/g, (_, code) => hold(`<code>${escapeHtml(code)}</code>`))
-    .replace(TEXT_MATH, (_, display, inline) => hold(mathHtml(display ?? inline, display !== undefined)));
+    .replace(/`([^`]+)`/g, (whole, code) => hold(`<code>${escapeHtml(code)}</code>`, whole))
+    .replace(TEXT_MATH, (whole, display, inline) => hold(mathHtml(display ?? inline, display !== undefined), whole));
   // A citation stays on the line of the word before it, as LaTeX's ~\\cite.
   source = source.replace(/ +(?=\[\^)/g, '\u00a0');
   source = source.replace(CITATION, (whole, target) => {
-    const citation = citationOf(context.citations || [], target);
+    const citation = citationOf(context.citations || [], asWritten(target));
     if (!citation) return whole;
     const title = escapeHtml([citation.title, citation.url || citation.key].filter(Boolean).join(' · '));
     return hold(`<a href="#ref-${citation.number}" class="note-cite" title="${title}">[${citation.number}]</a>`);
   });
   // A pasted picture, from the design (`context.picture(id)`: its data URL).
-  source = source.replace(PICTURE, (whole, caption, id) => {
+  source = source.replace(PICTURE, (whole, held, id) => {
+    const caption = asWritten(held);
     const src = context.picture?.(id);
     return hold(src && /^data:image\/(png|jpeg|webp);base64,/.test(src)
       ? `<img class="note-picture" src="${escapeHtml(src)}" alt="${escapeHtml(caption)}"${caption ? ` title="${escapeHtml(caption)}"` : ''}>`
       : `<span class="note-picture-missing" title="No picture ${escapeHtml(id)} in the design">${escapeHtml(caption || `picture ${id}`)}</span>`);
   });
   // An embed inside text shows as written: only one on its own line is a figure.
-  source = source.replace(FIGURE_EMBED, (whole) => hold(escapeHtml(whole)));
-  source = source.replace(FIGURE_REFERENCE, (_, name) => {
+  source = source.replace(FIGURE_EMBED, (whole) => hold(escapeHtml(asWritten(whole))));
+  source = source.replace(FIGURE_REFERENCE, (_, held) => {
+    const name = asWritten(held);
     const figure = context.figures?.find((entry) => !entry.design && entry.number && figureKey(entry.name) === figureKey(name));
     return hold(figure
       ? `<a href="#${figure.id || figureAnchor(figure)}" class="note-figure-ref" data-figure="${escapeHtml(figure.name)}">${figureWord(figure)}\u00a0${figure.number}</a>`
       : `<span class="note-figure-ref broken" title="No figure of the notes shows ${escapeHtml(name.trim())}">Fig.\u00a0?</span>`);
   });
-  source = source.replace(DESIGN_LINK, (_, name) => {
-    const design = name.trim();
+  source = source.replace(DESIGN_LINK, (_, held) => {
+    const design = asWritten(held).trim();
     const exists = context.design?.(design) ?? true;
     if (context.designHtml) return hold(context.designHtml(design, exists));
     return hold(`<a href="#" class="note-design${exists ? '' : ' broken'}" data-design="${escapeHtml(design)}"${exists ? '' : ' title="No design of this name in the workspace"'}>${escapeHtml(design)}</a>`);
   });
   source = source.replace(/\[([^\]\n]+)\]\(([^)\s]+)\)/g, (whole, label, url) => (SAFE_URL.test(url)
-    ? hold(`<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(label)}</a>`)
+    ? hold(`<a href="${escapeHtml(asWritten(url))}" target="_blank" rel="noopener noreferrer">${escapeHtml(label)}</a>`)
     : whole));
   source = source.replace(MENTION, (_, before, token, field) => {
     const name = tokenName(token);
@@ -44307,7 +44422,8 @@ function inlineHtml(text, context) {
     .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
     .replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>')
     .replace(/~~([^~\n]+)~~/g, '<del>$1</del>');
-  html = html.replace(/\u0000(\d+)\u0000/g, (_, n) => pieces[Number(n)]);
+  // The text of a link can have pieces of its own.
+  while (/\u0000\d+\u0000/.test(html)) html = html.replace(/\u0000(\d+)\u0000/g, (_, n) => pieces[Number(n)]);
   return html;
 }
 
@@ -45946,6 +46062,51 @@ function bufferProblem(data) {
 }
 
 __exports.OBJECT_CLIPBOARD_FORMAT = OBJECT_CLIPBOARD_FORMAT;
+};
+
+__modules["src/core/page-breaks.js"] = function (__require, __exports) {
+__exports.pageBreaks = pageBreaks;
+/**
+ * Where a long page is cut into pages of one height, for a PDF whose pages
+ * are pictures (web/picture-pdf.js). The browser's own print does this with
+ * the CSS break rules; here the rules come as spans that no cut goes through.
+ */
+
+/** Spans that overlap, joined: [{ top, bottom }] from top to bottom. */
+function joined(spans) {
+  const blocks = [];
+  for (const { top, bottom } of [...spans].sort((a, b) => a.top - b.top)) {
+    const last = blocks.at(-1);
+    if (last && top < last.bottom - 0.01) last.bottom = Math.max(last.bottom, bottom);
+    else blocks.push({ top, bottom });
+  }
+  return blocks;
+}
+
+/**
+ * The pages, [{ top, bottom }], of a flow that ends at `end`, each `height`
+ * tall at most. `lines` are the spans of what cannot be cut (a text line, a
+ * picture, a table row), and `groups` those that stay on one page where they
+ * can (a figure with its caption, a heading with the text after it). A page
+ * begins at the top of a span, so the space above it is not at its top.
+ */
+function pageBreaks({ end, height, lines, groups = [] }) {
+  const levels = [joined([...lines, ...groups.filter(({ top, bottom }) => bottom - top <= height)]), joined(lines)];
+  const pages = [];
+  let top = 0;
+  while (end - top > height) {
+    const limit = top + height;
+    // What does not fit begins the next page, when it begins below this one's
+    // top. A picture taller than a page is cut at the page's end.
+    const next = levels.map((blocks) => blocks.find((block) => block.bottom > limit + 0.01))
+      .find((block) => block && block.top > top + 0.01)?.top ?? limit;
+    pages.push({ top, bottom: Math.min(next, limit) });
+    top = next;
+  }
+  pages.push({ top, bottom: Math.max(top, end) });
+  return pages;
+}
+
 };
 
 __modules["src/core/page-guide.js"] = function (__require, __exports) {
@@ -51693,6 +51854,9 @@ function reportPage(guide) {
     textWidthPt,
     textHeightPt: PAGE.heightPt - 2 * PAGE.marginPt,
     sidePt: (PAGE.widthPt - textWidthPt) / 2,
+    marginPt: PAGE.marginPt,
+    widthPt: PAGE.widthPt,
+    heightPt: PAGE.heightPt,
   };
 }
 
@@ -56662,6 +56826,9 @@ __exports.estimateTexWidth = estimateTexWidth;
  * smaller it must be set to fit (`scales`).
  */
 
+/** A command: its letters, or one sign (a backslash at the end is alone). */
+const COMMAND = /^\\(?:[A-Za-z]+|[^]?)/;
+
 const RELATIONS = new Set(['=', '<', '>', '\\approx', '\\le', '\\ge', '\\leq', '\\geq', '\\equiv', '\\sim', '\\simeq', '\\propto', '\\ne', '\\neq']);
 const DELIMITER_NAMES = new Set(['\\{', '\\}', '\\|', '\\langle', '\\rangle', '\\lvert', '\\rvert', '\\lVert', '\\rVert', '\\lfloor', '\\rfloor', '\\lceil', '\\rceil']);
 
@@ -56669,7 +56836,7 @@ const DELIMITER_NAMES = new Set(['\\{', '\\}', '\\|', '\\langle', '\\rangle', '\
 function delimiterAt(text, at) {
   while (text[at] === ' ') at += 1;
   if (text[at] !== '\\') return text[at] ? { source: text[at], end: at + 1 } : { source: '', end: at };
-  const name = text.slice(at).match(/^\\(?:[A-Za-z]+|.)/)[0];
+  const name = text.slice(at).match(COMMAND)[0];
   return DELIMITER_NAMES.has(name) || name.length === 2 ? { source: name, end: at + name.length } : { source: '', end: at };
 }
 
@@ -56703,7 +56870,7 @@ function texTokens(tex) {
       continue;
     }
     if (ch === '\\') {
-      const name = text.slice(at).match(/^\\(?:[A-Za-z]+|.)/)[0];
+      const name = text.slice(at).match(COMMAND)[0];
       // Text breaks between its words: one token for each word.
       let after = at + name.length;
       while (text[after] === ' ') after += 1;
@@ -56861,7 +57028,7 @@ function estimateTexWidth(tex) {
       return { width: estimateTexWidth(text.slice(i + 1, end - 1)), end };
     }
     if (text[i] === '\\') {
-      const name = text.slice(i).match(/^\\(?:[A-Za-z]+|.)/)[0];
+      const name = text.slice(i).match(COMMAND)[0];
       return { width: 0.6, end: i + name.length };
     }
     return { width: text[i] ? 0.5 : 0, end: i + 1 };
@@ -56872,7 +57039,7 @@ function estimateTexWidth(tex) {
     if (ch === '{') { const g = group(at); width += g.width; at = g.end; continue; }
     if (ch === '^' || ch === '_') { const g = group(at + 1); width += SCRIPT * g.width; at = g.end; continue; }
     if (ch === '\\') {
-      const name = text.slice(at).match(/^\\(?:[A-Za-z]+|.)/)[0];
+      const name = text.slice(at).match(COMMAND)[0];
       at += name.length;
       if (name === '\\frac' || name === '\\dfrac' || name === '\\tfrac') {
         const top = group(at);
@@ -73240,7 +73407,7 @@ function openTimingDialog() {
       renderGrid();
     } else if (['0', '1', 'h', 'H', 'l', 'L'].includes(event.key)) {
       setCell({ h: '1', H: '1', l: '0', L: '0' }[event.key] || event.key, { advance: true });
-    } else if (event.key === ' ' && !rows[row]?.analog && !rows[row]?.bus) {
+    } else if (event.key === ' ' && rows[row] && !rows[row].analog && !rows[row].bus) {
       setCell(shown(rows[row], Math.min(slot, length() - 1)) === '1' ? '0' : '1');
     } else if (['[', ']', '{', '}'].includes(event.key)) {
       shiftEdge(event.key === '[' || event.key === ']' ? 'fall' : 'rise', event.key === '[' || event.key === '{' ? -1 : 1);
@@ -75346,9 +75513,11 @@ function chromeQuiet(drag, wire) {
   return !!drag?.moved && !LOOKING.has(drag.mode);
 }
 
-/** Mark the root by the editor's drag and wire; render() calls it. */
-function syncChromeQuiet(drag, wire) {
-  globalThis.document?.documentElement?.toggleAttribute('data-chrome-quiet', chromeQuiet(drag, wire));
+/** Mark the root by the editor's drag and wire. With touch the chrome is back
+ *  when no finger is on the drawing (`handsOff`), also with a wire or a ghost
+ *  in hand: no pointer goes over it to bring it back. */
+function syncChromeQuiet(drag, wire, handsOff = false) {
+  globalThis.document?.documentElement?.toggleAttribute('data-chrome-quiet', !handsOff && chromeQuiet(drag, wire));
 }
 
 };
@@ -80657,7 +80826,7 @@ let closeToolbarMenu, scheduleToolbarFit, toolbarMenus; __bind(() => { ({ closeT
 let applyJson, cancelPreviewTransaction, clearSymmetry, markModelChanged, render, setSelection; __bind(() => { ({ applyJson, cancelPreviewTransaction, clearSymmetry, markModelChanged, render, setSelection } = __require("src/web/main.js")); });
 let setAttr; __bind(() => { ({ setAttr } = __require("src/web/dom.js")); });
 let promptText; __bind(() => { ({ promptText } = __require("src/web/annotation-tools.js")); });
-let HOME_SCREEN_ADVICE, wantsHomeScreen; __bind(() => { ({ HOME_SCREEN_ADVICE, wantsHomeScreen } = __require("src/web/web-app.js")); });
+let HOME_SCREEN_ADVICE, wantsHomeScreen, writesPicturePdf; __bind(() => { ({ HOME_SCREEN_ADVICE, wantsHomeScreen, writesPicturePdf } = __require("src/web/web-app.js")); });
 /**
  * The open document's life in the editor: new, open, save, save as, and
  * delete; the unsaved-changes prompt; this window's local draft; following
@@ -80726,7 +80895,7 @@ function configureBrowserOnlyUi() {
     workspaceButton.title = 'Workspace folder';
   }
   // A PDF comes from the browser's print dialog (print-pdf.js).
-  exportForm?.querySelector('input[name="format"][value="pdf"]')?.closest('label')?.setAttribute('title', 'Opens the print dialog: choose Save as PDF');
+  exportForm?.querySelector('input[name="format"][value="pdf"]')?.closest('label')?.setAttribute('title', writesPicturePdf() ? 'Each page is a picture' : 'Opens the print dialog: choose Save as PDF');
 }
 
 // Each window keeps its own draft and says which document it shows, so two
@@ -82497,6 +82666,7 @@ __exports.darkTheme = darkTheme;
 };
 
 __modules["src/web/drawing-export.js"] = function (__require, __exports) {
+__exports.svgToCanvas = svgToCanvas;
 __exports.svgToPngDataUrl = svgToPngDataUrl;
 __exports.applyExportDarkTheme = applyExportDarkTheme;
 __exports.embeddedMathFontFace = embeddedMathFontFace;
@@ -82514,7 +82684,7 @@ let DARK_EXPORT, DEFAULT_INK, GRID_INK, MATH_FONT_NAME, REPORT_FONT_NAME; __bind
 
 /** Rasterize `svg` at `scale` pixels per SVG unit; `dpi`, when given, is
  *  recorded in the PNG so apps place it at its intended physical size. */
-async function svgToPngDataUrl(svg, scale = 4, { dpi = null } = {}) {
+async function svgToCanvas(svg, scale) {
   const { width, height } = svgPixelSize(svg);
   const image = new Image();
   // A Blob URL gives SVGs an opaque origin. Chromium then taints the canvas
@@ -82534,7 +82704,11 @@ async function svgToPngDataUrl(svg, scale = 4, { dpi = null } = {}) {
   context.fillStyle = '#fff';
   context.fillRect(0, 0, canvas.width, canvas.height);
   context.drawImage(image, 0, 0, canvas.width, canvas.height);
-  const png = canvas.toDataURL('image/png');
+  return canvas;
+}
+
+async function svgToPngDataUrl(svg, scale = 4, { dpi = null } = {}) {
+  const png = (await svgToCanvas(svg, scale)).toDataURL('image/png');
   return dpi ? pngDataUrlWithDensity(png, dpi) : png;
 }
 
@@ -83276,7 +83450,10 @@ let DRAWING_EXPORT_OPTIONS, hasDrawableSelection, selectionDrawing, selectionSub
 let svgPixelSize, texToMathML; __bind(() => { ({ svgPixelSize, texToMathML } = __require("src/core/render.js")); });
 let svgToPngDataUrl, applyExportDarkTheme, embeddedMathFontFace, embeddedReportFontFaces, withEmbeddedMathFont; __bind(() => { ({ svgToPngDataUrl, applyExportDarkTheme, embeddedMathFontFace, embeddedReportFontFaces, withEmbeddedMathFont } = __require("src/web/drawing-export.js")); });
 let figureKey; __bind(() => { ({ figureKey } = __require("src/core/notes.js")); });
-let buildReport, embeddedDesignNames; __bind(() => { ({ buildReport, embeddedDesignNames } = __require("src/core/report.js")); });
+let buildReport, embeddedDesignNames, reportPage; __bind(() => { ({ buildReport, embeddedDesignNames, reportPage } = __require("src/core/report.js")); });
+let giveFiles; __bind(() => { ({ giveFiles } = __require("src/web/share-files.js")); });
+let reportToPdf, svgsToPdf; __bind(() => { ({ reportToPdf, svgsToPdf } = __require("src/web/picture-pdf.js")); });
+let writesPicturePdf; __bind(() => { ({ writesPicturePdf } = __require("src/web/web-app.js")); });
 let estimateTexWidth; __bind(() => { ({ estimateTexWidth } = __require("src/core/tex-break.js")); });
 let loadDesign; __bind(() => { ({ loadDesign } = __require("src/web/example-designs.js")); });
 let loadDocument; __bind(() => { ({ loadDocument } = __require("src/core/document.js")); });
@@ -83300,6 +83477,9 @@ let measureDrawnLabels; __bind(() => { ({ measureDrawnLabels } = __require("src/
  * dialog also exports the report, the notes with their figures
  * (core/report.js), as HTML and PDF.
  */
+
+
+
 
 
 
@@ -83516,15 +83696,26 @@ async function runExport({ dir, name, formats, grid = false, dark = false, sketc
     }
     if (paths.length) logLine(`Exported ${fileNames(paths)} to ${displayPath(folder)}.`);
     for (const note of notes) logLine(note);
-    if (printing) await printPdf(printPagesHtml(printed, { title: name }), name);
+    if (printing) await printPdf({ svgs: printed }, name);
   } catch (err) {
     logLine(`Cannot export: ${err.message}`, 'error');
   }
 }
 
-/** Browser-only: the PDF from the browser's print dialog, where Save as PDF
- *  writes it (print-pdf.js). */
-async function printPdf(html, name) {
+/** Browser-only: the PDF of `svgs`, a page each, or of the `report` (HTML),
+ *  from the browser's print dialog, where Save as PDF writes it (print-pdf.js).
+ *  An app on the Home Screen has no print dialog and makes the file itself
+ *  (picture-pdf.js). */
+async function printPdf({ svgs = null, report = '' }, name) {
+  if (writesPicturePdf()) {
+    const pdf = svgs ? await svgsToPdf(svgs) : await reportToPdf(report, reportPage(normalizePageGuide(editor.pageGuide) || normalizePageGuide('a4')));
+    // The share sheet opens only right after a tap, and the pages took time.
+    if (!await confirmChoice({ title: 'The PDF is ready', message: `${name}.pdf`, confirmLabel: 'Save…' })) return;
+    await giveFiles([{ name: `${name}.pdf`, contents: pdf, type: 'application/pdf' }]);
+    logLine(`Exported ${name}.pdf.`);
+    return;
+  }
+  const html = svgs ? printPagesHtml(svgs, { title: name }) : report;
   logLine(`To make ${name}.pdf, choose Save as PDF in the print dialog.`);
   try {
     await printHtml(html, { name });
@@ -83626,7 +83817,7 @@ async function runReportExport({ dir, name, formats }) {
       for (const note of result.notes || []) logLine(note);
     }
     for (const warning of report.warnings) logLine(warning, 'error');
-    if (printing) await printPdf(report.html, name);
+    if (printing) await printPdf({ report: report.html }, name);
   } catch (err) {
     logLine(`Cannot export: ${err.message}`, 'error');
   }
@@ -83676,7 +83867,7 @@ async function runAtlasExport({ dir, name, formats, grid = false, dark = false, 
         }
         report(`Exported ${count} design${count === 1 ? '' : 's'} to ${fileNames(result.paths)} in ${displayPath(result.dir)}.`);
       }
-      await printPdf(printPagesHtml([svg], { title: name }), name);
+      await printPdf({ svgs: [svg] }, name);
       return;
     }
     const request = { dir, name, formats, svg };
@@ -84567,6 +84758,120 @@ function addFindScope(root, find) {
   window.addEventListener('keydown', onKey, true);
 }
 
+};
+
+__modules["src/web/finger-watch.js"] = function (__require, __exports) {
+__exports.watchFingers = watchFingers;
+/**
+ * The fingers that are on an element. A tablet can lose the `pointerup` of a
+ * finger: the system takes the touch, or a repaint removes the element under
+ * it. The page then counts a finger that is not there, and each later touch is
+ * a pinch. The touch events name the fingers on the glass, so each pointer is
+ * linked to its touch, and a pointer with no touch is let go.
+ *
+ * Browsers differ in the order of a finger's `pointerdown` and `touchstart`,
+ * and two fingers can share one `touchstart`. The link is made by the place
+ * where the finger landed, in each order.
+ */
+
+/** How far apart a finger's two events can be, in px. */
+const SAME_PLACE = 40;
+
+const watches = new Set();
+
+/** Whether a finger or a pen is on an element that is watched. */
+const fingerDown = () => [...watches].some((fingers) => fingers.size > 0);
+
+/**
+ * Watch the fingers on `el` whose press `own(target)` takes.
+ *   left(ids)          these pointers are gone, and the rest stay
+ *   up(ev), cancel(ev) the end of a pointer whose own event was lost
+ * Returns { down(ev), clear() }: the surface calls `down` for each
+ * `pointerdown` that it takes.
+ */
+function watchFingers(el, { own, left, up, cancel }) {
+  const fingers = new Map(); // pointerId -> { id, pen, at, touch, starts }
+  watches.add(fingers);
+  let landed = []; // the touches that have no pointer yet
+
+  /** Take the nearest of `items` to `at`, when it is the same place. */
+  const nearest = (items, at, placeOf) => {
+    let best = null;
+    let reach = SAME_PLACE;
+    for (const item of items) {
+      const p = placeOf(item);
+      const distance = Math.hypot(p.x - at.x, p.y - at.y);
+      if (distance <= reach) [best, reach] = [item, distance];
+    }
+    return best;
+  };
+  const touchPlace = (touch) => ({ x: touch.clientX, y: touch.clientY });
+
+  const gone = (ev) => fingers.delete(ev.pointerId);
+  window.addEventListener('pointerup', gone);
+  window.addEventListener('pointercancel', gone);
+
+  /** A touch ended: its pointer ends too, after its own event had its turn. */
+  const ended = (ev) => {
+    if (!ev.targetTouches.length) for (const type of ['touchend', 'touchcancel']) ev.currentTarget.removeEventListener(type, ended);
+    const lifted = [...ev.changedTouches].map((touch) => ({ touch, finger: [...fingers.values()].find((f) => f.touch === touch.identifier) }));
+    setTimeout(() => {
+      for (const { touch, finger } of lifted) {
+        if (!finger || fingers.get(finger.id) !== finger) continue;
+        fingers.delete(finger.id);
+        const end = { pointerId: finger.id, pointerType: finger.pen ? 'pen' : 'touch', target: el, clientX: touch.clientX, clientY: touch.clientY };
+        if (ev.type === 'touchend') up(end);
+        else cancel(end);
+      }
+    }, 0);
+  };
+
+  el.addEventListener('touchstart', (ev) => {
+    if (!own(ev.target)) return;
+    // On the target: a removed element gets its touch events, but the page
+    // does not hear them.
+    for (const type of ['touchend', 'touchcancel']) ev.target.addEventListener(type, ended);
+    const fresh = [...ev.changedTouches];
+    const held = new Set([...ev.touches].map((touch) => touch.identifier));
+    for (const touch of fresh) held.delete(touch.identifier);
+    const waiting = [...fingers.values()].filter((finger) => finger.touch === null);
+    const lost = [...fingers.values()].filter((finger) => finger.touch !== null && !held.has(finger.touch));
+    landed = landed.filter((touch) => held.has(touch.identifier));
+    for (const touch of fresh) {
+      const finger = nearest(waiting, touchPlace(touch), (f) => f.at);
+      if (!finger) {
+        landed.push(touch);
+        continue;
+      }
+      finger.touch = touch.identifier;
+      waiting.splice(waiting.indexOf(finger), 1);
+    }
+    // A finger that has no touch at its second `touchstart` has none. A pen
+    // has no touch events in some browsers.
+    for (const finger of waiting) {
+      finger.starts += 1;
+      if (finger.starts > 1 && !finger.pen) lost.push(finger);
+    }
+    if (!lost.length) return;
+    for (const finger of lost) fingers.delete(finger.id);
+    left(lost.map((finger) => finger.id));
+  }, { passive: true });
+
+  return {
+    down(ev) {
+      const at = { x: ev.clientX, y: ev.clientY };
+      const touch = nearest(landed, at, touchPlace);
+      if (touch) landed.splice(landed.indexOf(touch), 1);
+      fingers.set(ev.pointerId, { id: ev.pointerId, pen: ev.pointerType === 'pen', at, touch: touch ? touch.identifier : null, starts: 0 });
+    },
+    clear() {
+      fingers.clear();
+      landed = [];
+    },
+  };
+}
+
+__exports.fingerDown = fingerDown;
 };
 
 __modules["src/web/fit-area.js"] = function (__require, __exports) {
@@ -86459,6 +86764,7 @@ const GUIDES = Object.freeze([
       'The app has a storage of its own. It does not see designs that you saved in Safari.',
       'Tap **Save** to keep a design. The Atlas shows all the designs in the app.',
       'The app also opens without a network. With a network, it gets the newest version when it starts.',
+      'A PDF from the app has a picture for each page. For a PDF with text that you can select, use Safari or a computer.',
       'To copy a design out of the app, open **More** and tap **Copy to Files…**. Then select a place, for example iCloud Drive.',
       'To copy all designs, open **More** and tap **Back up all designs…**. If you delete the app, its designs are deleted too.',
       'To get designs from a different device, open **More** and tap **Open…**. Select one or more files. The app keeps a copy of each file.',
@@ -92268,7 +92574,8 @@ let syncAnalysisDock, setAnalysisPick, completeAnalysisPick, installAnalysisUi, 
 let closeComponentContextMenu, openContextMenuAt, installContextMenu; __bind(() => { ({ closeComponentContextMenu, openContextMenuAt, installContextMenu } = __require("src/web/context-menu.js")); });
 let installRightPress, noteRightPress; __bind(() => { ({ installRightPress, noteRightPress } = __require("src/web/right-press.js")); });
 let installDoubleTaps, touchSurface; __bind(() => { ({ installDoubleTaps, touchSurface } = __require("src/web/touch-surface.js")); });
-let installTouchBar, selectingMore, syncTouchBar; __bind(() => { ({ installTouchBar, selectingMore, syncTouchBar } = __require("src/web/touch-bar.js")); });
+let installTouchBar, selectingMore, syncTouchBar, usingTouch; __bind(() => { ({ installTouchBar, selectingMore, syncTouchBar, usingTouch } = __require("src/web/touch-bar.js")); });
+let fingerDown; __bind(() => { ({ fingerDown } = __require("src/web/finger-watch.js")); });
 let installTouchTips; __bind(() => { ({ installTouchTips } = __require("src/web/touch-tips.js")); });
 let installMarkupBar; __bind(() => { ({ installMarkupBar } = __require("src/web/markup-bar.js")); });
 let installScreenKeyboard; __bind(() => { ({ installScreenKeyboard } = __require("src/web/screen-keyboard.js")); });
@@ -92333,6 +92640,7 @@ let setHidden; __bind(() => { ({ setHidden } = __require("src/web/dom.js")); });
  *   VISUAL   arrows grow a selection box, Enter commits it (like a marquee).
  *   WIRE     terminal letters pick/complete connections.
  */
+
 
 
 
@@ -95038,6 +95346,11 @@ function afterRender(watcher) {
   return () => renderWatchers.delete(watcher);
 }
 
+/** Dim the toolbars when the hand is on the drawing (chrome-quiet.js). */
+function syncQuiet() {
+  syncChromeQuiet(drag, wire, usingTouch() && !fingerDown());
+}
+
 function render() {
   // An edit mirrored about the symmetry axis is drawn one time, after the mirror.
   if (renderWaitsForMirror()) return;
@@ -95046,7 +95359,7 @@ function render() {
   syncEmptyState();
   syncTutorial();
   syncViewToPane();
-  syncChromeQuiet(drag, wire);
+  syncQuiet();
   // An open inline editor sits over its text at the current zoom and pan.
   inlineInput?.relayout?.();
   // A context menu is independent of canvas repainting. Closing it here made
@@ -99278,8 +99591,8 @@ afterRender(() => {
   syncUndoButtons();
 });
 // The chrome comes back however a drag or a wire ends, repainted or not.
-for (const type of ['pointerup', 'pointercancel', 'keyup', 'blur']) {
-  window.addEventListener(type, () => requestAnimationFrame(() => syncChromeQuiet(drag, wire)));
+for (const type of ['pointerup', 'pointercancel', 'touchend', 'touchcancel', 'keyup', 'blur']) {
+  window.addEventListener(type, () => requestAnimationFrame(syncQuiet));
 }
 // Replacing the SVG during a repaint can move the pointer off the old target
 // before the bubbling event reaches the canvas. Feed that event through the
@@ -105613,6 +105926,141 @@ function openPictureOptions(label) {
 
 };
 
+__modules["src/web/picture-pdf.js"] = function (__require, __exports) {
+__exports.svgsToPdf = svgsToPdf;
+let imagePdf; __bind(() => { ({ imagePdf } = __require("src/core/image-pdf.js")); });
+let pageBreaks; __bind(() => { ({ pageBreaks } = __require("src/core/page-breaks.js")); });
+let svgPixelSize; __bind(() => { ({ svgPixelSize } = __require("src/core/render.js")); });
+let DEFAULT_INK, REPORT_FONT_FAMILY; __bind(() => { ({ DEFAULT_INK, REPORT_FONT_FAMILY } = __require("src/core/style.js")); });
+let svgToCanvas; __bind(() => { ({ svgToCanvas } = __require("src/web/drawing-export.js")); });
+/**
+ * A PDF in the app on the Home Screen of an iPad or an iPhone: there,
+ * `window.print()` opens no dialog. The app draws each page as a picture, puts
+ * the pictures in a PDF (core/image-pdf.js), and gives the file to the share
+ * sheet. The text in this PDF cannot be selected; a browser's print dialog
+ * (print-pdf.js) writes vectors.
+ */
+
+
+
+
+
+
+
+const PX_PER_PT = 4 / 3;
+/** Pixels for each CSS pixel: 288 dpi on paper. */
+const SCALE = 3;
+/** The largest canvas of Safari on a tablet, in pixels. */
+const MAX_PIXELS = 16_000_000;
+
+/** The pixels of a canvas as RGB rows, compressed with zlib. */
+async function compressedRgb(canvas) {
+  const { width, height } = canvas;
+  const rgba = canvas.getContext('2d').getImageData(0, 0, width, height).data;
+  const rgb = new Uint8Array(width * height * 3);
+  for (let from = 0, to = 0; from < rgba.length; from += 4, to += 3) {
+    rgb[to] = rgba[from];
+    rgb[to + 1] = rgba[from + 1];
+    rgb[to + 2] = rgba[from + 2];
+  }
+  const stream = new Blob([rgb]).stream().pipeThrough(new CompressionStream('deflate'));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+/** The PDF of `svgs`, a page each, at the size of its own drawing. */
+async function svgsToPdf(svgs) {
+  const pages = [];
+  for (const svg of svgs) {
+    const { width, height } = svgPixelSize(svg);
+    const canvas = await svgToCanvas(svg, Math.min(SCALE, Math.sqrt(MAX_PIXELS / (width * height))));
+    pages.push({ width: canvas.width, height: canvas.height, data: await compressedRgb(canvas), widthPt: width / PX_PER_PT, heightPt: height / PX_PER_PT });
+    // Safari keeps the memory of a canvas until its size is zero.
+    canvas.width = 0;
+    canvas.height = 0;
+  }
+  return imagePdf(pages);
+}
+
+/** What no page break goes through in `body`, from its top (page-breaks.js). */
+function spansOf(body) {
+  const { top: origin } = body.getBoundingClientRect();
+  const view = body.ownerDocument.defaultView;
+  const span = ({ top, bottom }) => ({ top: top - origin, bottom: bottom - origin });
+  const lines = [];
+  const groups = [];
+  const range = body.ownerDocument.createRange();
+  const texts = body.ownerDocument.createTreeWalker(body, view.NodeFilter.SHOW_TEXT);
+  while (texts.nextNode()) {
+    if (!texts.currentNode.data.trim()) continue;
+    range.selectNodeContents(texts.currentNode);
+    for (const rect of range.getClientRects()) if (rect.height) lines.push(span(rect));
+  }
+  for (const el of body.querySelectorAll('*')) {
+    if (el.parentElement.closest('svg, math')) continue;
+    const rect = span(el.getBoundingClientRect());
+    if (rect.bottom <= rect.top) continue;
+    if (el.matches('svg, math, img, tr, hr')) lines.push(rect);
+    const style = view.getComputedStyle(el);
+    if (style.breakInside === 'avoid') groups.push(rect);
+    const next = el.nextElementSibling;
+    // The start of what comes after stays with it: two lines, or a figure.
+    if (next && (style.breakAfter === 'avoid' || view.getComputedStyle(next).breakBefore === 'avoid')) {
+      const after = span(next.getBoundingClientRect());
+      groups.push({ top: rect.top, bottom: Math.min(after.bottom, after.top + 2 * parseFloat(style.fontSize) * 1.3) });
+    }
+  }
+  return { lines, groups };
+}
+
+/** The SVGs of the pages of the report `html`; `page` is reportPage()'s. */
+async function reportPages(html, page) {
+  const px = (pt) => pt * PX_PER_PT;
+  const frame = document.createElement('iframe');
+  frame.setAttribute('aria-hidden', 'true');
+  frame.tabIndex = -1;
+  Object.assign(frame.style, { position: 'fixed', left: '-10000px', top: '0', width: `${px(page.textWidthPt)}px`, height: '600px', border: '0' });
+  try {
+    await new Promise((resolve) => {
+      frame.addEventListener('load', resolve, { once: true });
+      frame.srcdoc = html;
+      document.body.append(frame);
+    });
+    const doc = frame.contentDocument;
+    const style = doc.createElement('style');
+    // As printed: the margins are the page's, and a link has the text's color.
+    style.textContent = `body{display:flow-root;width:${px(page.textWidthPt)}px;max-width:none!important;margin:0!important;padding:0!important}a{color:inherit!important}`;
+    doc.head.append(style);
+    await doc.fonts?.ready;
+    await Promise.all([...doc.images].map((image) => image.decode().catch(() => {})));
+    const { lines, groups } = spansOf(doc.body);
+    const pages = pageBreaks({ end: doc.body.getBoundingClientRect().height, height: px(page.textHeightPt), lines, groups });
+    // The contents name the page of each heading.
+    const origin = doc.body.getBoundingClientRect().top;
+    for (const entry of doc.querySelectorAll('[data-toc-page]')) {
+      const heading = doc.getElementById(entry.dataset.tocPage);
+      if (!heading) continue;
+      const y = heading.getBoundingClientRect().top - origin;
+      entry.textContent = String(Math.max(1, pages.filter(({ top }) => top <= y + 1).length));
+    }
+    const css = [...doc.querySelectorAll('style')].map((el) => el.textContent).join('\n');
+    const styles = new XMLSerializer().serializeToString(Object.assign(document.createElement('style'), { textContent: css }));
+    const body = new XMLSerializer().serializeToString(doc.body);
+    const [width, height] = [px(page.widthPt), px(page.heightPt)];
+    return pages.map(({ top, bottom }, index) => `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${styles}`
+      + `<foreignObject x="${px(page.sidePt)}" y="${px(page.marginPt)}" width="${px(page.textWidthPt)}" height="${bottom - top}" style="overflow:hidden">`
+      + `<html xmlns="http://www.w3.org/1999/xhtml" lang="en" style="display:block;margin-top:${-top}px">${body}</html></foreignObject>`
+      + `<text x="${width / 2}" y="${height - px(page.marginPt) / 2}" text-anchor="middle" style="font:10pt ${REPORT_FONT_FAMILY.replace(/"/g, '\'')};fill:${DEFAULT_INK}">${index + 1}</text></svg>`);
+  } finally {
+    frame.remove();
+  }
+}
+
+/** The PDF of the report `html`, cut into pages of `page` (reportPage()). */
+const reportToPdf = async (html, page) => svgsToPdf(await reportPages(html, page));
+
+__exports.reportToPdf = reportToPdf;
+};
+
 __modules["src/web/picture-theme.js"] = function (__require, __exports) {
 __exports.picturesFollowTheme = picturesFollowTheme;
 __exports.setPicturesFollowTheme = setPicturesFollowTheme;
@@ -105771,12 +106219,14 @@ function installPictureTheme() {
 
 __modules["src/web/pinch-surface.js"] = function (__require, __exports) {
 __exports.installPinch = installPinch;
+let watchFingers; __bind(() => { ({ watchFingers } = __require("src/web/finger-watch.js")); });
 let DOUBLE_TAP_MS, DOUBLE_TAP_REACH, TOUCH_SLOP; __bind(() => { ({ DOUBLE_TAP_MS, DOUBLE_TAP_REACH, TOUCH_SLOP } = __require("src/web/touch-input.js")); });
 /**
  * Two fingers, a tap, and a double tap on a surface with a view of its own
  * (a plot, a reference window). Its one-finger drag stays the surface's: the
  * second finger stops that drag, and the surface sees nothing of the pinch.
  */
+
 
 
 
@@ -105792,8 +106242,24 @@ function installPinch(el, { begin, move, end, tap, doubleTap }) {
   let press = null; // the finger that can still be a tap
   let lastTap = null; // { x, y, at }
 
+  const stopPinch = () => {
+    if (pinching) end();
+    pinching = false;
+  };
+  const watch = watchFingers(el, {
+    own: () => true,
+    left(ids) {
+      for (const id of ids) fingers.delete(id);
+      press = null;
+      if (fingers.size < 2) stopPinch();
+    },
+    up: (ev) => lift(ev),
+    cancel: (ev) => lift({ ...ev, type: 'pointercancel' }),
+  });
+
   el.addEventListener('pointerdown', (ev) => {
     if (ev.pointerType !== 'touch') return;
+    watch.down(ev);
     fingers.set(ev.pointerId, clientPoint(ev));
     press = fingers.size === 1 && !ev.target.closest?.('button') ? clientPoint(ev) : null;
     if (pinching || fingers.size === 2) ev.stopPropagation();
@@ -105816,15 +106282,14 @@ function installPinch(el, { begin, move, end, tap, doubleTap }) {
   const lift = (ev) => {
     if (!fingers.delete(ev.pointerId)) return;
     if (pinching) {
-      ev.stopPropagation();
+      ev.stopPropagation?.();
       // The finger that stays does nothing more: the pinch ends with the last.
       if (fingers.size) return;
-      pinching = false;
-      end();
+      stopPinch();
       return;
     }
     const at = clientPoint(ev);
-    const tapped = press && ev.type === 'pointerup';
+    const tapped = press && ev.type !== 'pointercancel';
     press = null;
     if (!tapped) return;
     const now = Date.now();
@@ -108539,12 +109004,17 @@ function onVisibleSpan(run) {
   return () => { for (const type of types) window.visualViewport?.removeEventListener(type, run); };
 }
 
-/** Safari moves the page up for the keyboard, and can leave it there. */
+/** Safari moves the page up for the keyboard, and can leave it there: the
+ *  toolbar is then partly above the screen. The page goes back when the
+ *  keyboard is gone, or when no text field has the focus: the bar of a
+ *  hardware keyboard stays on the screen. */
 function installScreenKeyboard() {
-  onVisibleSpan(() => {
-    const { height } = visibleSpan();
-    if ((window.scrollX || window.scrollY) && height >= window.innerHeight - 1) window.scrollTo(0, 0);
-  });
+  const settle = () => {
+    if (!window.scrollX && !window.scrollY && !window.visualViewport?.offsetTop) return;
+    if (visibleSpan().height >= window.innerHeight - 1 || !document.activeElement?.matches('input, textarea, [contenteditable]')) window.scrollTo(0, 0);
+  };
+  onVisibleSpan(settle);
+  window.addEventListener('focusout', () => requestAnimationFrame(settle));
 }
 
 };
@@ -118275,6 +118745,7 @@ const TWIST_REACH = TWIST_STEP / 2 + Math.PI / 36;
 
 function createTouchInput(host) {
   const pointers = new Map(); // id -> { x, y }, in the order they came down
+  const downs = new Map(); // id -> the event of its press
   let press = null; // { id, start, pen, phase, timer, last }
   // The second finger beside a held ghost: { id, at, from, moved, kind,
   // heading, angle, turns }, where kind is null, 'twist', or 'zoom'.
@@ -118397,6 +118868,7 @@ function createTouchInput(host) {
     pinching = false;
     abandon();
     pointers.clear();
+    downs.clear();
     lastTap = null;
   }
 
@@ -118407,22 +118879,13 @@ function createTouchInput(host) {
     count: () => pointers.size,
     reset,
 
-    /** Only the finger of the press `ev` is down: the others are gone. */
-    restart(ev) {
+    /** The pointers `ids` are gone with no event. What they began ends, and a
+     *  finger that stays begins its press again. */
+    lose(ids) {
+      if (!ids.some((id) => pointers.has(id))) return;
+      const stay = [...pointers.keys()].filter((id) => !ids.includes(id)).map((id) => downs.get(id));
       reset();
-      this.down(ev);
-    },
-
-    /** No finger is down. One that is left here goes up at `at` ({ clientX,
-     *  clientY }); without a place, or with more of them, all are let go. */
-    allUp(at) {
-      if (!pointers.size) return;
-      if (pointers.size > 1 || !at || !press) {
-        reset();
-        return;
-      }
-      const { pointerId, pointerType, target } = press.start;
-      this.up({ pointerId, pointerType, target, clientX: at.clientX, clientY: at.clientY });
+      for (const ev of stay) this.down(ev);
     },
 
     down(ev) {
@@ -118436,6 +118899,7 @@ function createTouchInput(host) {
         pointers.clear();
       }
       pointers.set(ev.pointerId, at(ev));
+      downs.set(ev.pointerId, ev);
       if (pointers.size > 1) {
         if (pointers.size > 2) return;
         if ((press?.phase === 'aim' || press?.phase === 'drag') && host.ghost()) startGrip(ev.pointerId);
@@ -118472,6 +118936,7 @@ function createTouchInput(host) {
 
     up(ev) {
       if (!pointers.delete(ev.pointerId)) return;
+      downs.delete(ev.pointerId);
       if (pinching) {
         if (pointers.size > 1) {
           host.pinchStart(firstTwo());
@@ -118507,6 +118972,7 @@ function createTouchInput(host) {
     /** The browser took the pointer: nothing that it did stays. */
     cancel(ev) {
       if (!pointers.delete(ev.pointerId)) return;
+      downs.delete(ev.pointerId);
       if (pinching) {
         pinching = false;
         host.pinchEnd();
@@ -118530,19 +118996,16 @@ __exports.GRIP_SLOP = GRIP_SLOP;
 __modules["src/web/touch-surface.js"] = function (__require, __exports) {
 __exports.touchSurface = touchSurface;
 __exports.installDoubleTaps = installDoubleTaps;
+let watchFingers; __bind(() => { ({ watchFingers } = __require("src/web/finger-watch.js")); });
 let isPrimaryPointerEvent; __bind(() => { ({ isPrimaryPointerEvent } = __require("src/web/interaction.js")); });
 let usingTouch; __bind(() => { ({ usingTouch } = __require("src/web/touch-bar.js")); });
 let DOUBLE_TAP_MS, DOUBLE_TAP_REACH, createTouchInput; __bind(() => { ({ DOUBLE_TAP_MS, DOUBLE_TAP_REACH, createTouchInput } = __require("src/web/touch-input.js")); });
 /**
  * Fingers and pens on an element of the page (the drawing, the desk of the
- * Atlas): its pointer events go to a recognizer (touch-input.js).
- *
- * A tablet can lose the `pointerup` of a finger: the system takes the touch,
- * or a repaint removes the element under it. The recognizer then counts a
- * finger that is not there, and each later touch is a pinch. The touch events
- * tell how many fingers are on the glass, so the recognizer lets go of a
- * finger that they do not have.
+ * Atlas): its pointer events go to a recognizer (touch-input.js), which lets
+ * go of a finger that the tablet lost (finger-watch.js).
  */
+
 
 
 
@@ -118555,52 +119018,28 @@ const CONTROLS = 'button, input, select, textarea, a';
 function touchSurface(el, host, { skip = () => false } = {}) {
   const input = createTouchInput(host);
   const own = (target) => !target?.closest?.(CONTROLS) && !skip(target);
-  let lastDown = null;
-  let downs = 0;
-  // Browsers differ in the order of a finger's `pointerdown` and `touchstart`:
-  // the second of the two compares the counts. No timer does, because the
-  // next finger can land before it.
-  let pointerFirst = false;
-  let onGlass = null; // the fingers of a `touchstart` that has no pointer yet
-  const letGo = (fingers) => { if (input.count() > fingers) input.restart(lastDown); };
+  const watch = watchFingers(el, { own, left: (ids) => input.lose(ids), up: (ev) => input.up(ev), cancel: (ev) => input.cancel(ev) });
 
   el.addEventListener('pointerdown', (ev) => {
     if (ev.pointerType === 'mouse' || !isPrimaryPointerEvent(ev) || !own(ev.target)) return;
     // A repaint replaces the element under the finger: `el` keeps the pointer.
     try { el.setPointerCapture?.(ev.pointerId); } catch { /* the pointer is gone */ }
-    lastDown = ev;
-    downs += 1;
+    watch.down(ev);
     input.down(ev);
-    pointerFirst = onGlass === null;
-    if (!pointerFirst) letGo(onGlass);
-    onGlass = null;
   });
   window.addEventListener('pointermove', (ev) => input.move(ev));
   window.addEventListener('pointerup', (ev) => input.up(ev));
   window.addEventListener('pointercancel', (ev) => input.cancel(ev));
-
-  /** The last finger left the glass: one that the recognizer still has lost
-   *  its `pointerup`. */
-  const left = (ev) => {
-    if (ev.touches.length) return;
-    for (const type of ['touchend', 'touchcancel']) ev.currentTarget.removeEventListener(type, left);
-    const at = ev.type === 'touchend' ? ev.changedTouches[0] : null;
-    const then = downs;
-    setTimeout(() => { if (downs === then) input.allUp(at); }, 0);
-  };
   el.addEventListener('touchstart', (ev) => {
-    if (!own(ev.target)) return;
     // No mouse events, page zoom, text selection, or callout from this press.
-    if (ev.cancelable) ev.preventDefault();
-    // On the target: a removed element gets its touch events, but the page
-    // does not hear them.
-    for (const type of ['touchend', 'touchcancel']) ev.target.addEventListener(type, left);
-    if (pointerFirst) letGo(ev.touches.length);
-    else onGlass = ev.touches.length;
-    pointerFirst = false;
+    if (own(ev.target) && ev.cancelable) ev.preventDefault();
   }, { passive: false });
   // An app that goes to the background keeps no finger.
-  document.addEventListener('visibilitychange', () => { if (document.hidden) input.reset(); });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) return;
+    watch.clear();
+    input.reset();
+  });
   return input;
 }
 
@@ -119636,6 +120075,10 @@ function appleTouchDevice({ platform = '', maxTouchPoints = 0 } = globalThis.nav
 /** Whether the designs are safer in an app on the Home Screen. */
 const wantsHomeScreen = () => appleTouchDevice() && !runsAsApp();
 
+/** Whether a PDF is made of pictures (picture-pdf.js): an app on the Home
+ *  Screen opens no print dialog. */
+const writesPicturePdf = () => appleTouchDevice() && runsAsApp();
+
 const HOME_SCREEN_ADVICE = 'Safari can delete the data of a site that you do not open for 7 days. To keep your designs, tap Share, then Add to Home Screen, and use that app. The app does not see designs that you save here: copy them to Files first, then open them in the app.';
 
 /** A page of a web host gets its app manifest and the service worker; a page
@@ -119648,10 +120091,14 @@ function installWebApp() {
   document.head.append(manifest);
   // Without it the app works, but only with a network.
   navigator.serviceWorker?.register('service-worker.js').catch(() => {});
+  // Two fingers on a toolbar or a window zoom the page in Safari. An app has
+  // no control that takes that zoom back.
+  if (runsAsApp()) document.addEventListener('gesturestart', (ev) => ev.preventDefault());
 }
 
 __exports.runsAsApp = runsAsApp;
 __exports.wantsHomeScreen = wantsHomeScreen;
+__exports.writesPicturePdf = writesPicturePdf;
 __exports.HOME_SCREEN_ADVICE = HOME_SCREEN_ADVICE;
 };
 

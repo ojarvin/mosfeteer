@@ -16,6 +16,10 @@ export function appleTouchDevice({ platform = '', maxTouchPoints = 0 } = globalT
 /** Whether the designs are safer in an app on the Home Screen. */
 export const wantsHomeScreen = () => appleTouchDevice() && !runsAsApp();
 
+/** Whether a PDF is made of pictures (picture-pdf.js): an app on the Home
+ *  Screen opens no print dialog. */
+export const writesPicturePdf = () => appleTouchDevice() && runsAsApp();
+
 export const HOME_SCREEN_ADVICE = 'Safari can delete the data of a site that you do not open for 7 days. To keep your designs, tap Share, then Add to Home Screen, and use that app. The app does not see designs that you save here: copy them to Files first, then open them in the app.';
 
 /** A page of a web host gets its app manifest and the service worker; a page
@@ -28,4 +32,7 @@ export function installWebApp() {
   document.head.append(manifest);
   // Without it the app works, but only with a network.
   navigator.serviceWorker?.register('service-worker.js').catch(() => {});
+  // Two fingers on a toolbar or a window zoom the page in Safari. An app has
+  // no control that takes that zoom back.
+  if (runsAsApp()) document.addEventListener('gesturestart', (ev) => ev.preventDefault());
 }

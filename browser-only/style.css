@@ -201,6 +201,9 @@ html,
 body {
   margin: 0;
   height: 100%;
+  /* A sideways swipe at the end of a list is not the browser's Back, and a pull
+     down is not its Reload. */
+  overscroll-behavior: none;
 }
 
 body {
@@ -241,6 +244,9 @@ body {
 
 @media (display-mode: standalone) {
   .screen-top-band { display: block; }
+  /* Two fingers do not zoom the page: an app has no control that takes the zoom
+     back (web-app.js). */
+  html { touch-action: pan-x pan-y; }
 }
 
 .startup-cover {

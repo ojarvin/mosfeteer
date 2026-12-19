@@ -17,7 +17,10 @@ import { DRAWING_EXPORT_OPTIONS, hasDrawableSelection, selectionDrawing, selecti
 import { svgPixelSize, texToMathML } from '../core/render.js';
 import { svgToPngDataUrl, applyExportDarkTheme, embeddedMathFontFace, embeddedReportFontFaces, withEmbeddedMathFont } from './drawing-export.js';
 import { figureKey } from '../core/notes.js';
-import { buildReport, embeddedDesignNames } from '../core/report.js';
+import { buildReport, embeddedDesignNames, reportPage } from '../core/report.js';
+import { giveFiles } from './share-files.js';
+import { reportToPdf, svgsToPdf } from './picture-pdf.js';
+import { writesPicturePdf } from './web-app.js';
 import { estimateTexWidth } from '../core/tex-break.js';
 import { loadDesign } from './example-designs.js';
 import { loadDocument } from '../core/document.js';
@@ -221,15 +224,26 @@ async function runExport({ dir, name, formats, grid = false, dark = false, sketc
     }
     if (paths.length) logLine(`Exported ${fileNames(paths)} to ${displayPath(folder)}.`);
     for (const note of notes) logLine(note);
-    if (printing) await printPdf(printPagesHtml(printed, { title: name }), name);
+    if (printing) await printPdf({ svgs: printed }, name);
   } catch (err) {
     logLine(`Cannot export: ${err.message}`, 'error');
   }
 }
 
-/** Browser-only: the PDF from the browser's print dialog, where Save as PDF
- *  writes it (print-pdf.js). */
-async function printPdf(html, name) {
+/** Browser-only: the PDF of `svgs`, a page each, or of the `report` (HTML),
+ *  from the browser's print dialog, where Save as PDF writes it (print-pdf.js).
+ *  An app on the Home Screen has no print dialog and makes the file itself
+ *  (picture-pdf.js). */
+async function printPdf({ svgs = null, report = '' }, name) {
+  if (writesPicturePdf()) {
+    const pdf = svgs ? await svgsToPdf(svgs) : await reportToPdf(report, reportPage(normalizePageGuide(editor.pageGuide) || normalizePageGuide('a4')));
+    // The share sheet opens only right after a tap, and the pages took time.
+    if (!await confirmChoice({ title: 'The PDF is ready', message: `${name}.pdf`, confirmLabel: 'Save…' })) return;
+    await giveFiles([{ name: `${name}.pdf`, contents: pdf, type: 'application/pdf' }]);
+    logLine(`Exported ${name}.pdf.`);
+    return;
+  }
+  const html = svgs ? printPagesHtml(svgs, { title: name }) : report;
   logLine(`To make ${name}.pdf, choose Save as PDF in the print dialog.`);
   try {
     await printHtml(html, { name });
@@ -331,7 +345,7 @@ async function runReportExport({ dir, name, formats }) {
       for (const note of result.notes || []) logLine(note);
     }
     for (const warning of report.warnings) logLine(warning, 'error');
-    if (printing) await printPdf(report.html, name);
+    if (printing) await printPdf({ report: report.html }, name);
   } catch (err) {
     logLine(`Cannot export: ${err.message}`, 'error');
   }
@@ -381,7 +395,7 @@ async function runAtlasExport({ dir, name, formats, grid = false, dark = false, 
         }
         report(`Exported ${count} design${count === 1 ? '' : 's'} to ${fileNames(result.paths)} in ${displayPath(result.dir)}.`);
       }
-      await printPdf(printPagesHtml([svg], { title: name }), name);
+      await printPdf({ svgs: [svg] }, name);
       return;
     }
     const request = { dir, name, formats, svg };

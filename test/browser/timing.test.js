@@ -536,4 +536,14 @@ describe('timing diagram arrows, marks and spans', { skip: browserSkip() }, () =
     await h.until(specIs(`(t) => t.marks[0].color === undefined`));
     await h.key('K', { shiftKey: true });
   });
+
+  test('Space in a diagram with no rows does nothing', async () => {
+    await h.evaluate(`window.__load(${JSON.stringify(new Circuit().toJSON())})`);
+    await h.evaluate(`document.querySelector('.timing-grid')?.getClientRects().length || document.getElementById('btn-window-timing').click()`);
+    await h.until(`document.querySelector('.timing-grid')`);
+    const before = h.exceptions().length;
+    await h.evaluate(`document.querySelector('.timing-grid').dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true }))`);
+    await h.settle();
+    assert.deepEqual(h.exceptions().slice(before), []);
+  });
 });

@@ -41,6 +41,7 @@ const TWIST_REACH = TWIST_STEP / 2 + Math.PI / 36;
 
 export function createTouchInput(host) {
   const pointers = new Map(); // id -> { x, y }, in the order they came down
+  const downs = new Map(); // id -> the event of its press
   let press = null; // { id, start, pen, phase, timer, last }
   // The second finger beside a held ghost: { id, at, from, moved, kind,
   // heading, angle, turns }, where kind is null, 'twist', or 'zoom'.
@@ -163,6 +164,7 @@ export function createTouchInput(host) {
     pinching = false;
     abandon();
     pointers.clear();
+    downs.clear();
     lastTap = null;
   }
 
@@ -173,22 +175,13 @@ export function createTouchInput(host) {
     count: () => pointers.size,
     reset,
 
-    /** Only the finger of the press `ev` is down: the others are gone. */
-    restart(ev) {
+    /** The pointers `ids` are gone with no event. What they began ends, and a
+     *  finger that stays begins its press again. */
+    lose(ids) {
+      if (!ids.some((id) => pointers.has(id))) return;
+      const stay = [...pointers.keys()].filter((id) => !ids.includes(id)).map((id) => downs.get(id));
       reset();
-      this.down(ev);
-    },
-
-    /** No finger is down. One that is left here goes up at `at` ({ clientX,
-     *  clientY }); without a place, or with more of them, all are let go. */
-    allUp(at) {
-      if (!pointers.size) return;
-      if (pointers.size > 1 || !at || !press) {
-        reset();
-        return;
-      }
-      const { pointerId, pointerType, target } = press.start;
-      this.up({ pointerId, pointerType, target, clientX: at.clientX, clientY: at.clientY });
+      for (const ev of stay) this.down(ev);
     },
 
     down(ev) {
@@ -202,6 +195,7 @@ export function createTouchInput(host) {
         pointers.clear();
       }
       pointers.set(ev.pointerId, at(ev));
+      downs.set(ev.pointerId, ev);
       if (pointers.size > 1) {
         if (pointers.size > 2) return;
         if ((press?.phase === 'aim' || press?.phase === 'drag') && host.ghost()) startGrip(ev.pointerId);
@@ -238,6 +232,7 @@ export function createTouchInput(host) {
 
     up(ev) {
       if (!pointers.delete(ev.pointerId)) return;
+      downs.delete(ev.pointerId);
       if (pinching) {
         if (pointers.size > 1) {
           host.pinchStart(firstTwo());
@@ -273,6 +268,7 @@ export function createTouchInput(host) {
     /** The browser took the pointer: nothing that it did stays. */
     cancel(ev) {
       if (!pointers.delete(ev.pointerId)) return;
+      downs.delete(ev.pointerId);
       if (pinching) {
         pinching = false;
         host.pinchEnd();

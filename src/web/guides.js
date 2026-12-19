@@ -77,6 +77,7 @@ export const GUIDES = Object.freeze([
       'The app has a storage of its own. It does not see designs that you saved in Safari.',
       'Tap **Save** to keep a design. The Atlas shows all the designs in the app.',
       'The app also opens without a network. With a network, it gets the newest version when it starts.',
+      'A PDF from the app has a picture for each page. For a PDF with text that you can select, use Safari or a computer.',
       'To copy a design out of the app, open **More** and tap **Copy to Files…**. Then select a place, for example iCloud Drive.',
       'To copy all designs, open **More** and tap **Back up all designs…**. If you delete the app, its designs are deleted too.',
       'To get designs from a different device, open **More** and tap **Open…**. Select one or more files. The app keeps a copy of each file.',

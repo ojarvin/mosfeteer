@@ -108,6 +108,61 @@ describe('touch, as an app', { skip: browserSkip() }, () => {
     }
   });
 
+  test('two fingers zoom, and one finger does not, in each order of a tablet\'s events', async () => {
+    const result = await h.evaluate(`${h.module('touch-surface.js')}.then(({ touchSurface }) => {
+      // The timers run by hand: no task is between the events of one landing.
+      const tasks = [];
+      const real = window.setTimeout;
+      window.setTimeout = (run, ms) => { if (!ms) tasks.push(run); return 0; };
+      const rest = () => { while (tasks.length) tasks.shift()(); };
+      const results = {};
+      for (const order of ['pointer first', 'touch first', 'pointers together', 'touches together']) {
+        const el = document.createElement('div');
+        document.body.append(el);
+        let told = [];
+        const say = (name) => () => { told.push(name); };
+        const input = touchSurface(el, { idle: () => true, down: () => false, dragKind: () => 'press', ghost: () => false, hold: () => null, tap: say('tap'), doubleTap: say('tap'), press: say('press'), move() {}, release: say('release'), cancel: say('cancel'), pinchStart: say('pinch'), pinch() {}, pinchEnd: say('apart'), panStart: say('pan'), pan() {}, panEnd() {} });
+        const glass = [];
+        const pointer = (type, f) => el.dispatchEvent(new PointerEvent(type, { pointerId: f.id, pointerType: 'touch', button: type === 'pointermove' ? -1 : 0, clientX: f.x, clientY: f.y, bubbles: true, cancelable: true }));
+        const touches = (type, changed) => { const all = glass.map((f) => new Touch({ identifier: f.id, target: el, clientX: f.x, clientY: f.y })); el.dispatchEvent(new TouchEvent(type, { touches: all, targetTouches: all, changedTouches: changed.map((f) => new Touch({ identifier: f.id, target: el, clientX: f.x, clientY: f.y })), bubbles: true, cancelable: true })); };
+        const land = (...fingers) => {
+          const start = (f) => { glass.push(f); touches('touchstart', [f]); };
+          if (order === 'pointer first') for (const f of fingers) { pointer('pointerdown', f); start(f); }
+          else if (order === 'touch first') for (const f of fingers) { start(f); pointer('pointerdown', f); }
+          else if (order === 'pointers together') { for (const f of fingers) pointer('pointerdown', f); fingers.forEach(start); }
+          else { fingers.forEach(start); for (const f of fingers) pointer('pointerdown', f); }
+        };
+        const lift = (f, { lost = false } = {}) => { glass.splice(glass.indexOf(f), 1); if (!lost) { pointer('pointerup', f); touches('touchend', [f]); } rest(); };
+        let id = 1;
+        const finger = (x) => ({ id: id++, x, y: 200 });
+        const steps = [];
+        const two = () => { told = []; const a = finger(200); const b = finger(300); land(a, b); steps.push(told.at(-1)); lift(a); lift(b); };
+        const one = (options) => { told = []; const f = finger(500); land(f); f.x += 40; pointer('pointermove', f); steps.push(told.at(-1) + ' ' + input.count()); lift(f, options); };
+        two(); one(); two(); one({ lost: true }); one(); two(); one();
+        results[order] = steps;
+        el.remove();
+      }
+      window.setTimeout = real;
+      return results;
+    })`);
+    const steps = ['pinch', 'press 1', 'pinch', 'press 1', 'press 1', 'pinch', 'press 1'];
+    assert.deepEqual(result, { 'pointer first': steps, 'touch first': steps, 'pointers together': steps, 'touches together': steps });
+  });
+
+  test('the toolbars are back between the taps of a wire', async () => {
+    const rd = await at(0, -320);
+    await h.key('w');
+    await touch('touchStart', rd);
+    await touch('touchMove', { x: rd.x + 60, y: rd.y + 60 });
+    await h.settle();
+    assert.equal(await quiet(), true, 'a finger draws');
+    await touch('touchEnd');
+    await h.settle();
+    assert.equal(await ed('!!(e.wire?.source || e.wire?.points?.length)'), true, 'the wire goes on');
+    await h.until(`!document.documentElement.hasAttribute('data-chrome-quiet')`);
+    for (let i = 0; i < 3; i += 1) await h.key('Escape');
+  });
+
   test('two fingers that land before the page has a rest still zoom', async () => {
     const before = await ed('e.view.w');
     const p = await at(240, 120);
@@ -115,7 +170,7 @@ describe('touch, as an app', { skip: browserSkip() }, () => {
     await h.evaluate(`(() => {
       const el = document.getElementById('canvas');
       const pointer = (type, id, x) => el.dispatchEvent(new PointerEvent(type, { pointerId: id, pointerType: 'touch', isPrimary: id === 71, button: type === 'pointermove' ? -1 : 0, buttons: type === 'pointerup' ? 0 : 1, clientX: x, clientY: ${p.y}, bubbles: true, cancelable: true }));
-      const glass = (type, xs, changed) => { const touch = (x, i) => new Touch({ identifier: i, target: el, clientX: x, clientY: ${p.y} }); el.dispatchEvent(new TouchEvent(type, { touches: xs.map(touch), changedTouches: [touch(changed, 9)], bubbles: true, cancelable: true })); };
+      const glass = (type, xs, changed) => { const touch = (x) => new Touch({ identifier: x < ${p.x} + 30 ? 1 : 2, target: el, clientX: x, clientY: ${p.y} }); el.dispatchEvent(new TouchEvent(type, { touches: xs.map(touch), changedTouches: [touch(changed)], bubbles: true, cancelable: true })); };
       window.__two = { pointer, glass };
       pointer('pointerdown', 71, ${p.x}); glass('touchstart', [${p.x}], ${p.x});
       pointer('pointerdown', 72, ${p.x} + 60); glass('touchstart', [${p.x}, ${p.x} + 60], ${p.x} + 60);
@@ -215,8 +270,10 @@ describe('touch, as an app', { skip: browserSkip() }, () => {
     assert.equal(app.button, plain.button + 24, 'under the clock');
     assert.equal(app.chip, plain.chip + 20, 'above the line of the Home gesture');
     assert.equal(app.page, app.bar);
+    // A swipe at the end of a list does not leave the editor (the browser's Back).
+    assert.equal(await h.evaluate(`getComputedStyle(document.documentElement).overscrollBehavior`), 'none');
     // The test browser has no standalone mode: the rule for it is in the styles.
-    assert.equal(await h.evaluate(`[...document.styleSheets].flatMap((sheet) => [...sheet.cssRules]).find((rule) => rule.conditionText === '(display-mode: standalone)')?.cssRules[0].cssText`), '.screen-top-band { display: block; }');
+    assert.deepEqual(await h.evaluate(`[...[...document.styleSheets].flatMap((sheet) => [...sheet.cssRules]).find((rule) => rule.conditionText === '(display-mode: standalone)')?.cssRules].map((rule) => rule.cssText)`), ['.screen-top-band { display: block; }', 'html { touch-action: pan-x pan-y; }']);
     await h.send('Emulation.setSafeAreaInsetsOverride', { insets: {} });
   });
 });

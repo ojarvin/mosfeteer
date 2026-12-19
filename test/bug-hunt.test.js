@@ -1,0 +1,136 @@
+/** Faults that random commands, parts, and texts found: each one a rule that
+ *  holds for all inputs. */
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { Circuit } from '../src/core/model.js';
+import { runCommand } from '../src/core/commands.js';
+import { analyzeLogic, minimalCover } from '../src/core/analysis/logic.js';
+import { renderNotes } from '../src/core/notes-markdown.js';
+import { breakTex, estimateTexWidth } from '../src/core/tex-break.js';
+
+const reload = (circuit) => Circuit.fromJSON(JSON.parse(JSON.stringify(circuit.toJSON())));
+const run = (circuit, ...lines) => lines.map((line) => runCommand(circuit, line)).at(-1);
+
+test('a command that fails leaves the circuit as it was, and the next one works on it', () => {
+  const circuit = new Circuit();
+  run(circuit, 'add input A --at 0 0', 'add resistor R1 --at 400 0');
+  const before = JSON.stringify(circuit.toJSON());
+  // The table is drawn before the port A is found to be there.
+  assert.throws(() => run(circuit, 'synthesize logic A B Y=0110 --annotate'), /already has a part named A/);
+  assert.equal(JSON.stringify(circuit.toJSON()), before);
+  run(circuit, 'rename R1 RX');
+  assert.ok(circuit.components.has('RX'));
+});
+
+test('become() replaces the circuit in place: its labels are its own', () => {
+  const circuit = new Circuit();
+  run(circuit, 'add resistor R1 --at 0 0');
+  const state = circuit.toJSON();
+  run(circuit, 'clear', 'add capacitor C1 --at 0 0');
+  circuit.become(state);
+  assert.deepEqual([...circuit.components.keys()], ['R1']);
+  for (const label of circuit.labels.values()) assert.equal(label.circuit, circuit);
+});
+
+test('clear leaves no beats, timing, or colors of the drawing that is gone', () => {
+  const circuit = new Circuit();
+  run(circuit, 'add resistor R1 --at 0 0', 'beat add', 'timing --add CLK', 'clear');
+  const state = circuit.toJSON();
+  assert.equal(state.beats, undefined);
+  assert.equal(state.timing, undefined);
+  assert.deepEqual(state.suppressedJunctions, []);
+});
+
+test('a report lists a table, which has no text size', () => {
+  const circuit = new Circuit();
+  run(circuit, 'table 0 0 | a | b | \\\\ | --- | --- | \\\\ | 1 | 2 |', 'notes outline');
+  assert.match(run(circuit, 'report').text, /\(table\)/);
+});
+
+test('a dither source whose amplitude is named sine opens again', () => {
+  const circuit = new Circuit();
+  // As a swap from a gain that has this name leaves it.
+  run(circuit, 'add gain D1 --at 0 0 --value sine', 'swap D1 dither');
+  assert.equal(reload(circuit).components.get('D1').type, 'dither');
+  // A dither drawn as a sine, of an older design, is a tone source.
+  const old = circuit.toJSON();
+  old.components[0].value = 'sine a_r f_r';
+  assert.equal(Circuit.fromJSON(old).components.get('D1').type, 'tone');
+});
+
+test('a minimal cover is right, also of twelve variables', () => {
+  let seed = 7;
+  const random = () => { seed = (seed * 48271) % 2147483647; return seed / 2147483647; };
+  for (const n of [1, 3, 5, 12]) {
+    const ones = [];
+    const free = [];
+    for (let i = 0; i < 2 ** n; i += 1) {
+      const r = random();
+      if (r < 0.5) ones.push(i); else if (r < 0.6) free.push(i);
+    }
+    const cover = minimalCover(ones, free, n);
+    const value = (i) => cover.some((product) => product.every(([k, v]) => ((i >> (n - 1 - k)) & 1) === v));
+    const on = new Set(ones);
+    const either = new Set(free);
+    for (let i = 0; i < 2 ** n; i += 1) if (!either.has(i)) assert.equal(value(i), on.has(i), `${n} variables, row ${i}`);
+  }
+});
+
+/** The truth table that the drawn gates have, output by output. */
+function drawnTable(line) {
+  const circuit = new Circuit();
+  run(circuit, line);
+  const logic = analyzeLogic(circuit);
+  assert.equal(logic.ok, true, `${line}: ${logic.error}`);
+  const plain = (signal) => signal.name.replace(/[_{}]/g, '');
+  const order = logic.inputs.map(plain);
+  assert.deepEqual(order, [...order].sort());
+  return Object.fromEntries(logic.outputs.map((output, k) => [plain(output), logic.rows.map((row) => row.outputs[k]).join('')]));
+}
+
+test('gates drawn from a truth table have that table, also joined by name', () => {
+  // A tri-state enabled by a signal that is an output too.
+  assert.deepEqual(drawnTable('synthesize logic A B Y0=1011 Y1=0110 Y2=0Z00 --style nor --max-inputs 2'), { Y0: '1011', Y1: '0110', Y2: '0Z00' });
+  // Two outputs with one table, not driven in places.
+  assert.deepEqual(drawnTable('synthesize logic A Y0=0Z Y1=0Z --style nor'), { Y0: '0Z', Y1: '0Z' });
+  // Five inputs are joined by name: a name with a number is the port's.
+  const values = Array.from({ length: 32 }, (_, i) => ([3, 7, 12, 21, 22, 30].includes(i) ? 1 : 0)).join('');
+  assert.deepEqual(drawnTable(`synthesize logic A0 A1 A2 A3 A4 Y0=${values}`), { Y0: values });
+});
+
+test('the text of a link in the notes can have code and math', () => {
+  const html = (text) => { const out = renderNotes(text, {}); return out.html ?? out; };
+  assert.match(html('[see `code`](http://a.b)'), /<a href="http:\/\/a\.b"[^>]*>see <code>code<\/code><\/a>/);
+  assert.match(html('[a $x$ b](http://a.b)'), /<a [^>]*>a <math[^]*<\/math> b<\/a>/);
+  assert.match(html('[[my $x$ design]]'), /data-design="my \$x\$ design"/);
+  for (const text of ['[`a`](http://a.b)', '[[`a`]]', 'x[^`k`|t]', '![`a`](picture:1)']) assert.doesNotMatch(html(text), /\u0000/);
+});
+
+test('the width of a TeX text that is cut in a command is a number', () => {
+  for (const tex of ['{\\,', '\\', 'a\\', '\\frac{\\', '^\\']) {
+    assert.ok(Number.isFinite(estimateTexWidth(tex)), tex);
+    breakTex(tex, { width: 4 });
+  }
+});
+
+test('pins that touch are one net with no wire, and the design opens again', () => {
+  // Parts moved without their wires, a pin on a pin, each pin in the body of the other part.
+  for (const [type, moved, dx, dy, pins] of [
+    [['nand2_gate', 240, 200, 180], ['resistor', 280, 640, 0], 160, -400, ['R1.a', 'U1.a']],
+    [['inverter', 200, 360, 180], ['pmos', 320, 1240, 270], 80, -880, ['M1.s', 'U1.a']],
+  ]) {
+    const circuit = new Circuit();
+    const place = ([name, x, y, rotation]) => circuit.addComponent(name, { x, y, rotation });
+    place(type);
+    const part = place(moved);
+    part.transform.x += dx;
+    part.transform.y += dy;
+    circuit.connectCoincident(part.refdes);
+    for (const drawn of [circuit, reload(circuit)]) {
+      const nets = [...drawn.nets.values()].filter((net) => net.terminals.some((t) => `${t.comp}.${t.term}` === pins[0]));
+      assert.equal(nets.length, 1);
+      assert.deepEqual(nets[0].terminals.map((t) => `${t.comp}.${t.term}`).sort(), [...pins].sort());
+    }
+  }
+});

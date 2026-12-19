@@ -23,8 +23,7 @@ function rig(answers = {}) {
     move: (id, x, y, type) => input.move(ev(id, x, y, type)),
     up: (id, x, y, type) => input.up(ev(id, x, y, type)),
     cancel: (id) => input.cancel(ev(id, 0, 0)),
-    restart: (id, x, y) => input.restart(ev(id, x, y)),
-    allUp: (x, y) => input.allUp(x === undefined ? null : { clientX: x, clientY: y }),
+    lose: (...ids) => input.lose(ids),
     reset: () => input.reset(),
     count: () => input.count(),
   };
@@ -223,24 +222,22 @@ test('a finger whose release is lost does not stay: the next press is a press ag
   t.down(1, 100, 100); // its release never comes
   t.down(2, 300, 300);
   assert.equal(t.count(), 2);
-  t.restart(2, 300, 300); // the glass has one finger
+  t.lose(1); // the glass has one finger
   t.up(2, 300, 300);
   assert.deepEqual(t.log, ['pinchStart', 'pinchEnd', 'tap']);
   assert.equal(t.count(), 0);
 });
 
-test('when no finger is on the glass, the one that is left goes up where it left', () => {
+test('a reset, or a finger that is gone, ends what is in progress with no tap', () => {
   const t = rig({ dragKind: () => 'pan' });
-  t.allUp(10, 10); // nothing is down
-  t.down(1, 100, 100);
-  t.allUp(100, 100);
-  assert.deepEqual(t.log, ['tap']);
+  t.lose(1); // nothing is down
   t.down(2, 100, 100);
   t.move(2, 160, 100);
-  t.allUp(); // the system took it
-  assert.deepEqual(t.log, ['tap', 'panStart', 'pan', 'panEnd']);
+  t.lose(2);
+  assert.deepEqual(t.log, ['panStart', 'pan', 'panEnd']);
   t.down(3, 100, 100);
   t.reset();
   mock.timers.tick(HOLD_MS);
-  assert.deepEqual(t.log, ['tap', 'panStart', 'pan', 'panEnd'], 'no hold after the app goes away');
+  assert.deepEqual(t.log, ['panStart', 'pan', 'panEnd'], 'no hold after the app goes away');
+  assert.equal(t.count(), 0);
 });

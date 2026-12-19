@@ -277,6 +277,9 @@ export function reportPage(guide) {
     textWidthPt,
     textHeightPt: PAGE.heightPt - 2 * PAGE.marginPt,
     sidePt: (PAGE.widthPt - textWidthPt) / 2,
+    marginPt: PAGE.marginPt,
+    widthPt: PAGE.widthPt,
+    heightPt: PAGE.heightPt,
   };
 }
 
