@@ -74,6 +74,7 @@ import { closeComponentContextMenu, openContextMenuAt, installContextMenu } from
 import { installRightPress, noteRightPress } from './right-press.js';
 import { createTouchInput } from './touch-input.js';
 import { installTouchBar, selectingMore, syncTouchBar } from './touch-bar.js';
+import { installTouchTips } from './touch-tips.js';
 import { boxState, restoreBoxState, openComponentChildLabelEditor, inlineEditLabel } from './label-editor.js';
 import { canUndoSketch, sketchCancel, installSketchUi, runSketchLine, setSketchVisible, sketchDown, sketchMove, sketchRevision, sketchShown, sketchUp, undoSketch } from './sketch-ui.js';
 import { activeBeatIndex, activeBeatView, rememberBeatObjects, introduceNewBeatObjects, stepBeat, toggleBeatStrip, closeBeatStrip, addBeatHere, deleteBeats, selectedBeatIndices, toggleSelectionInBeat, flipSelectedSwitches, renderBeatStrip, openPresenter, toggleTimingDialog, onPresenterKey, installBeatsUi, syncTimingEditor } from './beats-ui.js';
@@ -92,7 +93,7 @@ import { onInsertKey, rememberInsertType, updateInsertMenu, openQuickAdd, closeQ
 import { editValues } from './value-edit.js';
 import { beginPorts, installPortTool } from './port-tool.js';
 import { noteSelectionForTips, openArrangePicker } from './arrange-ui.js';
-import { toggleRouteMode, toggleTheme, setGrid, setCrosshair, setGuides, syncModeToolbarOverflow, installToolbarUi, closeToolbarMenu } from './toolbar-ui.js';
+import { toggleRouteMode, toggleTheme, setGrid, setCrosshair, setGuides, syncModeToolbarOverflow, installToolbarUi, closeRailFlyouts, closeToolbarMenu } from './toolbar-ui.js';
 import { installNetBeams, mountNetBeams, syncNetBeams } from './net-beams.js';
 import { installWireSweep } from './wire-sweep.js';
 import { installPictureTheme } from './picture-theme.js';
@@ -6814,14 +6815,14 @@ let pinch = null; // the start of the pinch in progress (gestures.js pinchOf)
 
 const touchInput = createTouchInput({
   idle: editorIdle,
-  /** True when the press only closes the text field that is open. */
+  /** True when the press only closes what is open: a text field, a tool strip. */
   down() {
     cancelViewAnimation();
     cursorPlaced = true;
     const editing = !!inlineInput;
     // The browser moves no focus for these presses (see touchstart below).
     if (document.activeElement !== canvasEl) canvasEl.focus({ preventScroll: true });
-    return editing;
+    return closeRailFlyouts() || editing;
   },
   dragKind(ev) {
     if (aimsAtRelease()) return 'aim';
@@ -6932,6 +6933,7 @@ window.addEventListener('pointercancel', (ev) => touchInput.cancel(ev));
 canvasEl.addEventListener('touchstart', (ev) => {
   if (!ownControl(ev.target) && ev.cancelable) ev.preventDefault();
 }, { passive: false });
+installTouchTips();
 installTouchBar({ remove: () => { if (copySelectionExists()) deleteSelection(); }, render });
 afterRender(() => {
   const ghost = (mode === 'insert' && pendingPlace?.kind === 'component') || drag?.mode === 'copyghost' || !!drag?.modal;

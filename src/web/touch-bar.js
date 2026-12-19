@@ -3,6 +3,7 @@
  * a pen has no keys for. It shows after touch or pen input, and goes after a
  * press with the mouse. Its buttons press the keys, so each action is the
  * key's own in each tool. Select more has no key: it stands for a held Shift.
+ * The controls are larger (`data-touch` on the page, style.css) when it shows.
  */
 
 import { canvasEl } from './elements.js';
@@ -20,8 +21,34 @@ const KEY_BUTTONS = [
 
 let selectMore = false;
 
+// The sizes change this long after the press that tells the input: a tap acts
+// on the control that it touched.
+const RESIZE_AFTER_MS = 100;
+
+/** Whether the last press was a finger's or a pen's. */
+export const usingTouch = () => !!barEl && !barEl.hidden;
+
+/** Larger controls for a finger, the normal ones for a mouse. */
+function sizeControls() {
+  const root = document.documentElement;
+  if (root.hasAttribute('data-touch') === usingTouch()) return;
+  root.toggleAttribute('data-touch', usingTouch());
+  // The toolbar, the windows, and the menus fit themselves again.
+  window.dispatchEvent(new Event('resize'));
+}
+
 /** Whether a tap adds to the selection and a drag selects with a box. */
 export const selectingMore = () => selectMore;
+
+/** Safari on an iPad or an iPhone zooms the page into a text field with small
+ *  text, such as a label on the drawing. This limit stops that zoom, and two
+ *  fingers can still zoom the page there. Other browsers apply the limit to
+ *  the fingers too, so they do not get it. */
+function keepPageScale({ platform = '', maxTouchPoints = 0 } = navigator) {
+  if (!/^(iPad|iPhone|iPod)/.test(platform) && !(platform === 'MacIntel' && maxTouchPoints > 1)) return;
+  const viewport = document.querySelector('meta[name="viewport"]');
+  if (viewport) viewport.content += ', maximum-scale=1';
+}
 
 function setSelectMore(on) {
   selectMore = on;
@@ -54,7 +81,12 @@ export function installTouchBar({ remove, render }) {
     showTouchBar(on);
     render();
   }, true);
+  for (const type of ['pointerup', 'pointercancel']) {
+    window.addEventListener(type, () => window.setTimeout(sizeControls, RESIZE_AFTER_MS), true);
+  }
   showTouchBar(touchScreenOnly());
+  sizeControls();
+  keepPageScale();
   selectMoreEl.addEventListener('click', () => {
     setSelectMore(!selectMore);
     render();

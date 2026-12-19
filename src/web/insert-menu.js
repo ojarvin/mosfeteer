@@ -21,6 +21,7 @@ import { editor } from './editor-state.js';
 import { placeNetLabelAt } from './annotation-tools.js';
 import { activatePlace, applyJson, clearSymmetry, commit, setSelection, commitWireAtCursor, connectWireToTerminal, draftRoutePath, endGestureWire, markModelChanged, moveCursor, placePending, recordHistoryEntry, render, setSymmetry, snapshot, transformPendingComponent, redo, undo } from './main.js';
 import { cyclePortKind, endPortSequence } from './port-tool.js';
+import { usingTouch } from './touch-bar.js';
 
 // Human-facing names keep the picker useful at a glance. Aliases stay out of
 // the menu when the underlying type remains the stable placement value.
@@ -178,6 +179,10 @@ let insertMenuAnchor = null; // world point the menu hangs from
 
 let insertMenuShown = null; // what the list shows: { key, items, highlight }
 
+let insertMenuParts = null; // { search, body }: the field and the list
+
+let insertMenuTall = 0; // the menu's largest height: the filter does not move the field
+
 // The types most recently placed, newest first. It is session state, never
 // persisted and never part of a document: it follows what is being drawn right
 // now, so reopening a file does not inherit someone else's shortcuts.
@@ -246,9 +251,13 @@ export function updateInsertMenu() {
   // The picker only needs to be visible when insert mode has no ghost selected;
   // one time a placement (component/label) is pending it can just be in the way.
   if (editor.mode !== 'insert' || editor.pendingPlace) {
-    if (insertMenu) insertMenu.remove();
+    if (!insertMenu) return;
+    const typing = insertMenu.contains(document.activeElement);
+    insertMenu.remove();
     insertMenu = null;
     insertMenuShown = null;
+    insertMenuParts = null;
+    if (typing) canvasEl.focus({ preventScroll: true });
     return;
   }
   if (!insertMenu) {
@@ -257,8 +266,14 @@ export function updateInsertMenu() {
     insertMenu = document.createElement('div');
     insertMenu.id = 'insert-menu';
     insertMenu.className = 'insert-menu';
+    insertMenuParts = { search: insertSearchField(), body: document.createElement('div') };
+    insertMenuParts.body.className = 'insert-menu-body';
+    insertMenu.append(insertMenuParts.search, insertMenuParts.body);
+    insertMenuTall = 0;
     document.body.appendChild(insertMenu);
   }
+  const { search } = insertMenuParts;
+  if (search.value !== editor.insertQuery) search.value = editor.insertQuery;
   // The list is built again only when its entries change. A repaint for a
   // different reason keeps the list and its scroll position.
   const groups = insertMenuGroups();
@@ -279,22 +294,44 @@ function highlightInsertItem(index) {
   for (const [i, el] of insertMenuShown.items.entries()) el.classList.toggle('active', i === index);
 }
 
+/** The field that filters the list. The drawing keeps the keyboard, and what
+ *  is typed there shows here. A tap or a click in the field types into it,
+ *  which is how a tablet shows its keyboard. */
+function insertSearchField() {
+  const input = document.createElement('input');
+  input.name = 'insert-search';
+  input.type = 'text';
+  input.className = 'insert-menu-search';
+  input.placeholder = 'Type to filter…';
+  input.setAttribute('aria-label', 'Filter parts');
+  input.autocomplete = 'off';
+  input.autocapitalize = 'off';
+  input.spellcheck = false;
+  input.enterKeyHint = 'done';
+  input.addEventListener('input', () => {
+    editor.insertQuery = input.value;
+    render();
+  });
+  input.addEventListener('keydown', (ev) => {
+    if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.isComposing) return;
+    const across = ev.key === 'ArrowLeft' || ev.key === 'ArrowRight';
+    if (!['ArrowUp', 'ArrowDown', 'Enter', 'Tab', 'Escape'].includes(ev.key) && !(across && !input.value)) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    onInsertKey(ev.key, ev.shiftKey);
+  });
+  return input;
+}
+
 function buildInsertMenu(groups, entries, highlight, key) {
-  insertMenu.textContent = '';
-  const query = document.createElement('div');
-  query.className = 'insert-menu-query';
-  query.textContent = editor.insertQuery || 'Type to filter…';
-  query.classList.toggle('empty', !editor.insertQuery);
-  insertMenu.appendChild(query);
+  const { body } = insertMenuParts;
+  body.textContent = '';
   if (!entries.length) {
     const none = document.createElement('div');
     none.className = 'insert-menu-none';
     none.textContent = 'no match';
-    insertMenu.appendChild(none);
+    body.appendChild(none);
   }
-  const body = document.createElement('div');
-  body.className = 'insert-menu-body';
-  insertMenu.appendChild(body);
   const items = [];
   insertMenuShown = { key, items, highlight };
   for (const group of groups) {
@@ -339,15 +376,31 @@ function buildInsertMenu(groups, entries, highlight, key) {
   items[highlight]?.scrollIntoView({ block: 'nearest' });
 }
 
+/** The part of the window that a tablet's keyboard leaves in view. */
+function visibleSpan() {
+  const shown = window.visualViewport;
+  if (!shown || shown.scale > 1.01) return { top: 0, height: window.innerHeight };
+  return { top: shown.offsetTop, height: shown.height };
+}
+
+window.visualViewport?.addEventListener('resize', () => {
+  if (!insertMenu) return;
+  insertMenuTall = 0;
+  placeInsertMenu();
+});
+
 /** Put the menu at its anchor, inside the window. */
 function placeInsertMenu() {
+  const visible = visibleSpan();
+  insertMenu.style.setProperty('--visible-h', `${visible.height}px`);
   const p = worldToClient(insertMenuAnchor?.x ?? editor.cursor.x, insertMenuAnchor?.y ?? editor.cursor.y);
   const rect = insertMenu.getBoundingClientRect();
   let left = p.x + 14;
-  let top = p.y - rect.height / 2;
+  insertMenuTall = Math.max(insertMenuTall, rect.height);
+  let top = p.y - insertMenuTall / 2;
   if (left + rect.width > window.innerWidth - 8) left = p.x - rect.width - 14;
   left = Math.max(8, Math.min(left, window.innerWidth - rect.width - 8));
-  top = Math.max(8, Math.min(window.innerHeight - rect.height - 8, top));
+  top = Math.max(visible.top + 8, Math.min(visible.top + visible.height - insertMenuTall - 8, top));
   insertMenu.style.left = `${left}px`;
   insertMenu.style.top = `${top}px`;
 }
@@ -437,7 +490,8 @@ export function openQuickAdd({ clientX, clientY, point, fromWire = false, swap =
       closeQuickAdd();
     }
   });
-  input.focus();
+  // A finger picks from the list; a tap in the field opens the keyboard.
+  if (!usingTouch()) input.focus();
 }
 
 function renderQuickAdd() {

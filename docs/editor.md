@@ -174,7 +174,13 @@ opens the radial menu, which stays open when it is let go in the center
 (`keepRadialMenu`). The input is told by each event's `pointerType`, never
 by the device. The touch bar (`src/web/touch-bar.js`) shows after touch or
 pen input and goes after a mouse press; its buttons press the keys, and
-Select more stands for a held Shift. The toolbar's Undo and Redo always
+Select more stands for a held Shift. Its state also sets `data-touch` on the
+page (after the press ends, so a tap acts where it landed), and the end of
+`style.css` sizes the controls from it: `--touch-h`, `--touch-h-sm` in dense
+rows, fields of 16 px, and submenus that open in place under their row. A
+hold on a button shows its title (`touch-tips.js`). Plots and reference
+windows take two fingers, a tap, and a double tap through `installPinch`
+(`pinch-surface.js`), which stops their own drag. The toolbar's Undo and Redo always
 show, dim when there is nothing to take back.
 Shift/Ctrl/Cmd+click toggles one object in the selection; a part toggled out
 takes its own labels, and a wire segment toggled out leaves its net no longer

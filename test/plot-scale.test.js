@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { axisTicks, fitRange, siTicks, logMinorGrid, thinSeries, tickText, valueAt, zoomAbout, zoomAxes } from '../src/core/plot-scale.js';
+import { axisTicks, fitRange, siTicks, logMinorGrid, thinSeries, pinchedRanges, tickText, valueAt, zoomAbout, zoomAxes } from '../src/core/plot-scale.js';
 
 test('a dragged box zooms the axis it runs along', () => {
   assert.equal(zoomAxes(200, 4), 'x');
@@ -75,4 +75,20 @@ test('a log axis has faint lines at 2 to 9 of each decade, not where it is ticke
   assert.equal(logMinorGrid(0, 1, { ticks: [0, Math.log10(2), Math.log10(5), 1] }).length, 6);
   assert.deepEqual(logMinorGrid(0, 0.5), [], 'zoomed in under a decade');
   assert.deepEqual(logMinorGrid(0, 10, { length: 300, minDecade: 40 }), [], 'decades too narrow');
+});
+
+test('a pinch keeps the point between the fingers, on its axes alone', () => {
+  const view = { x: [0, 10], y: [0, 100] };
+  const pane = { x: 50, y: 20, w: 500, h: 200 };
+  const at = (v, p) => ({ x: v.x[0] + ((p.x - pane.x) / pane.w) * (v.x[1] - v.x[0]), y: v.y[1] - ((p.y - pane.y) / pane.h) * (v.y[1] - v.y[0]) });
+  const from = { x: 150, y: 70 };
+  const to = { x: 250, y: 120 };
+  const both = pinchedRanges(view, { pane, from, to, factor: 0.5 });
+  assert.equal(both.x[1] - both.x[0], 5);
+  assert.equal(both.y[1] - both.y[0], 50);
+  assert.deepEqual(at(both, to), at(view, from));
+  const along = pinchedRanges(view, { pane, from, to, factor: 0.5, axes: 'x' });
+  assert.deepEqual(along.y, view.y);
+  assert.equal(at(along, to).x, at(view, from).x);
+  assert.deepEqual(pinchedRanges(view, { pane, from, to: from, factor: 1 }), view);
 });

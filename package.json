@@ -11,8 +11,7 @@
     "cli": "node src/cli/index.js",
     "install-launcher": "node launch.mjs --install",
     "test": "node --test --test-timeout=120000 test/*.test.js",
-    "test:browser": "node --test --test-concurrency=1 --test-timeout=180000 test/browser/*.test.js",
-    "test:ci": "npm test && npm run test:browser"
+    "test:browser": "node --test --test-concurrency=1 --test-timeout=180000 test/browser/*.test.js"
   },
   "engines": {
     "node": ">=18"

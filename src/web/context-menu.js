@@ -4,6 +4,7 @@
  * panel rows' renames it offers.
  */
 
+import { usingTouch } from './touch-bar.js';
 import { platformKeys } from './key-text.js';
 import { PLOT_LEGEND_ROLE, isReferenceMarker, isShapeKind } from '../core/model.js';
 import { arrowheadEnds, defaultArrowhead } from '../core/line-style.js';
@@ -237,6 +238,12 @@ function analysisChoiceState(targets, read, expected) {
   };
 }
 
+/** Move the menu up when a part of it is below the window. */
+function keepMenuInWindow() {
+  const overflow = componentContextMenuEl.getBoundingClientRect().bottom - (window.innerHeight - 4);
+  if (overflow > 0) componentContextMenuEl.style.top = `${Math.max(4, parseFloat(componentContextMenuEl.style.top) - overflow)}px`;
+}
+
 /** Add one keyboard-accessible nested menu. The same helper is used for
  * selection, net roles, and device attributes so canvas and side-panel menus
  * have identical hierarchy and interaction semantics. */
@@ -265,6 +272,15 @@ export function appendContextSubmenu(parent, label, build) {
   const open = () => {
     closeSiblings();
     submenu.classList.add('open');
+    componentContextSubmenu = submenu;
+    trigger.setAttribute('aria-expanded', 'true');
+    trigger.classList.add('context-item-open');
+    // For a finger it opens in place, under its row (style.css).
+    if (usingTouch()) {
+      keepMenuInWindow();
+      submenu.scrollIntoView({ block: 'nearest' });
+      return;
+    }
     // Beside the menu on the side with room: left when the right runs off the window.
     const menu = submenu.closest('.component-context-menu');
     if (menu && submenu.getBoundingClientRect().right > window.innerWidth - 8) {
@@ -275,16 +291,22 @@ export function appendContextSubmenu(parent, label, build) {
     submenu.style.top = `${trigger.offsetTop - 5}px`;
     const overflow = submenu.getBoundingClientRect().bottom - (window.innerHeight - 8);
     if (overflow > 0) submenu.style.top = `${trigger.offsetTop - 5 - overflow}px`;
-    componentContextSubmenu = submenu;
-    trigger.setAttribute('aria-expanded', 'true');
-    trigger.classList.add('context-item-open');
   };
+  let pressedOpen = false; // a tap on an open row closes it
+  trigger.addEventListener('pointerdown', (ev) => { pressedOpen = ev.pointerType !== 'mouse' && submenu.classList.contains('open'); });
+  // A tap comes with a hover and a focus of its own. To open then moves the
+  // rows before the click, so for a finger the click alone opens it.
   trigger.addEventListener('mouseenter', () => {
+    if (usingTouch()) return;
     trigger.focus({ preventScroll: true });
     open();
   });
-  trigger.addEventListener('focus', open);
-  trigger.addEventListener('click', open);
+  trigger.addEventListener('focus', () => { if (!usingTouch()) open(); });
+  trigger.addEventListener('click', () => {
+    if (pressedOpen) closeSiblings();
+    else open();
+    pressedOpen = false;
+  });
   trigger.addEventListener('keydown', (ev) => {
     if (ev.key === 'ArrowLeft' || ev.key === 'Escape') {
       ev.preventDefault();
@@ -312,8 +334,8 @@ function appendContextSelectionMenu(menu, target) {
         setLabelSelection([], null, true);
       });
     } else if (target.kind === 'net' || target.kind === 'wire') {
-      appendContextItem(submenu, 'Select this net', () => selectContextNet(target));
-      if (target.kind === 'wire') appendContextItem(submenu, 'Select wire segment', () => selectContextNet(target, { segment: true }));
+      if (target.kind === 'net') appendContextItem(submenu, 'Select this net', () => selectContextNet(target));
+      else appendContextItem(submenu, 'Select wire segment', () => selectContextNet(target, { segment: true }));
       const net = contextNet(target);
       if (target.kind === 'wire') {
         appendContextItem(submenu, 'Select same named nets', () => selectContextNet(target, { namedGroup: true }), { disabled: !net?.name });
@@ -930,6 +952,7 @@ function appendContextActions(menu, target) {
     appendBeatContextItems(group, target);
   } else if (target.kind === 'net' || target.kind === 'wire') {
     const net = contextNet(target);
+    if (target.kind === 'wire') appendContextItem(group, 'Select whole net', () => selectContextNet(target), { shortcut: 'Double-click' });
     appendContextItem(group, 'Rename net…', later(() => renameFromPanel(netsListEl, `#net-option-${CSS.escape(net.id)}`, (ref) => startNetRename(net, ref))));
     if (net.name) appendContextItem(group, 'Add to notes', later(() => writeNoteAbout(net.name)));
     if (busWidth(net.name)) {
@@ -1153,6 +1176,8 @@ export function installContextMenu() {
     closeComponentContextMenu();
   });
   componentContextMenuEl?.addEventListener('mouseover', (ev) => {
+    // A row that moves under a mouse at rest is not a hover.
+    if (usingTouch()) return;
     const button = ev.target.closest?.('button');
     if (!button) { releaseContextHover(); return; }
     if (button === contextHoverButton) return;

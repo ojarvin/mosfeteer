@@ -11,7 +11,9 @@
  * - Ctrl+wheel (or a pinch) zooms about the pointer, Shift only along x,
  *   Alt only along y; with `wheel: 'always'` the plain wheel does too;
  * - double-click, or the Fit button that shows after zoomed, fits it all;
- * - hovering reads each curve at the pointer.
+ * - hovering reads each curve at the pointer;
+ * - two fingers move and zoom, a tap reads each curve there, and a double
+ *   tap fits it all (pinch-surface.js).
  *
  * A spec's markers (core/plot-cursors.js) are drawn with their numbers;
  * given `onCursors`, a marker drags (a point along the trace nearest the
@@ -24,13 +26,17 @@
  */
 
 import { mathRuns } from '../core/math-text.js';
-import { axisTicks, cornerPruned, equalView, fromU, logMinorGrid, seriesPoints, siTicks, specView, thinSeries, toU, toUY, valueAt, zoomAbout, zoomAxes } from '../core/plot-scale.js';
+import { axisTicks, cornerPruned, equalView, fromU, logMinorGrid, pinchedRanges, seriesPoints, siTicks, specView, thinSeries, toU, toUY, valueAt, zoomAbout, zoomAxes } from '../core/plot-scale.js';
+import { pinchOf } from './gestures.js';
+import { installPinch } from './pinch-surface.js';
 import { cursorCurves, cursorLayout, cursorNumber, cursorTitleRow, nearestCurve } from '../core/plot-cursors.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 const MARGIN = { left: 46, right: 12, top: 10, bottom: 24 };
 /** The plot pane's corner radius: a card's (--radius-md). */
 const PANE_RADIUS = 8;
+/** How near a marker a finger takes hold of it. */
+const FINGER_REACH_PX = 22;
 let clipCount = 0;
 
 function svg(name, attrs = {}) {
@@ -312,13 +318,13 @@ export function createPlotView({ height = 230, fill = false, aspect = null, maxH
   // ----- markers -----
   const toPx = { x: (u) => X(u), y: (v) => Y(v) };
   /** The marker under a pane point (px): its index, or -1; points first. */
-  function cursorAt(at) {
+  function cursorAt(at, reach = 0) {
     if (!onCursors || !spec?.cursors?.length || !view) return -1;
     size = measure();
     const layout = cursorLayout(spec, { toPx, pane: pane(), values: false });
-    const dot = layout.dots.find((d) => d.point && Math.hypot(d.x - at.x, d.y - at.y) <= 7);
+    const dot = layout.dots.find((d) => d.point && Math.hypot(d.x - at.x, d.y - at.y) <= Math.max(7, reach));
     if (dot) return dot.index;
-    const line = layout.lines.find((l) => (l.x1 === l.x2 ? Math.abs(l.x1 - at.x) <= 5 && at.y >= l.y1 && at.y <= l.y2 : Math.abs(l.y1 - at.y) <= 5 && at.x >= l.x1 && at.x <= l.x2));
+    const line = layout.lines.find((l) => (l.x1 === l.x2 ? Math.abs(l.x1 - at.x) <= Math.max(5, reach) && at.y >= l.y1 && at.y <= l.y2 : Math.abs(l.y1 - at.y) <= Math.max(5, reach) && at.x >= l.x1 && at.x <= l.x2));
     return line ? line.index : -1;
   }
   /** Marker `index` moved to a pane point (px). */
@@ -404,6 +410,46 @@ export function createPlotView({ height = 230, fill = false, aspect = null, maxH
     return { x: ev.clientX - rect.left, y: ev.clientY - rect.top };
   };
   el.addEventListener('contextmenu', (ev) => ev.preventDefault());
+  // Two fingers zoom as a right-drag does: side by side the x axis, one above
+  // the other the y axis, else both. A tap reads the traces there.
+  let stopDrag = null;
+  let pinch = null;
+  installPinch(el, {
+    begin(points) {
+      stopDrag?.();
+      if (!spec || !view) return;
+      size = measure();
+      const [a, b] = points.map(({ x, y }) => local({ clientX: x, clientY: y }));
+      pinch = { ...pinchOf([a, b], view), axes: spec.equal ? 'both' : zoomAxes(a.x - b.x, a.y - b.y, { flat: Infinity, least: 0 }) };
+      hover = null;
+    },
+    move(points) {
+      if (!pinch || !spec) return;
+      const now = pinchOf(points.map(({ x, y }) => local({ clientX: x, clientY: y })), view);
+      const { axes, view: from } = pinch;
+      view = pinchedRanges(from, { pane: pane(), from: pinch.mid, to: now.mid, factor: pinch.distance / now.distance, axes });
+      own = { x: own.x || axes !== 'y', y: own.y || axes !== 'x' };
+      following = false;
+      pinch.from = from;
+      schedule();
+      viewListener?.(view);
+    },
+    end() {
+      if (pinch?.from) {
+        history.push(pinch.from);
+        setView(view, { record: false });
+      }
+      pinch = null;
+    },
+    tap(point) {
+      const at = local({ clientX: point.x, clientY: point.y });
+      const p = pane();
+      const inside = at.x >= p.x && at.x <= p.x + p.w && at.y >= p.y && at.y <= p.y + p.h;
+      hover = inside ? { px: at.x, py: at.y } : null;
+      schedule();
+    },
+    doubleTap: () => { hover = null; fit(); },
+  });
   el.addEventListener('pointerdown', (ev) => {
     if (!spec || !view || ev.target === fitButton) return;
     if (ev.button !== 0 && ev.button !== 2) return;
@@ -412,16 +458,19 @@ export function createPlotView({ height = 230, fill = false, aspect = null, maxH
     const start = local(ev);
     const startView = view;
     let moved = false;
-    const grabbed = ev.button === 0 ? cursorAt(start) : -1;
+    const finger = ev.pointerType === 'touch';
+    const grabbed = ev.button === 0 ? cursorAt(start, finger ? FINGER_REACH_PX : 0) : -1;
     if (grabbed >= 0) {
       el.classList.add('dragging-marker');
       const drag = (e) => { const at = local(e); hover = null; moveCursor(grabbed, at); };
       const drop = () => {
+        stopDrag = null;
         el.removeEventListener('pointermove', drag);
         el.removeEventListener('pointerup', drop);
         el.removeEventListener('pointercancel', drop);
         el.classList.remove('dragging-marker');
       };
+      stopDrag = drop;
       el.addEventListener('pointermove', drag);
       el.addEventListener('pointerup', drop);
       el.addEventListener('pointercancel', drop);
@@ -448,6 +497,7 @@ export function createPlotView({ height = 230, fill = false, aspect = null, maxH
       viewListener?.(view);
     };
     const end = (e) => {
+      stopDrag = null;
       el.removeEventListener('pointermove', move);
       el.removeEventListener('pointerup', end);
       el.removeEventListener('pointercancel', end);
@@ -455,7 +505,7 @@ export function createPlotView({ height = 230, fill = false, aspect = null, maxH
       if (box) {
         const { from, to, axes } = box;
         box = null;
-        if (e.type === 'pointerup' && !moved) {
+        if (e?.type === 'pointerup' && !moved) {
           // A right-click: back out of the last zoom.
           if (history.length) { view = history.pop(); following = false; schedule(); refine(); viewListener?.(view); } else fit();
           return;
@@ -470,21 +520,27 @@ export function createPlotView({ height = 230, fill = false, aspect = null, maxH
         return;
       }
       if (moved) {
+        if (finger) hover = null;
         history.push(startView);
         setView(view, { record: false });
       }
     };
+    stopDrag = end;
     el.addEventListener('pointermove', move);
     el.addEventListener('pointerup', end);
     el.addEventListener('pointercancel', end);
   });
   el.addEventListener('pointermove', (ev) => {
-    if (box || el.classList.contains('panning') || el.classList.contains('dragging-marker')) return;
+    if (ev.pointerType === 'touch' || box || el.classList.contains('panning') || el.classList.contains('dragging-marker')) return;
     const at = local(ev);
     hover = { px: at.x, py: at.y };
     schedule();
   });
-  el.addEventListener('pointerleave', () => { hover = null; schedule(); });
+  el.addEventListener('pointerleave', (ev) => {
+    if (ev.pointerType === 'touch') return; // what a tap reads stays
+    hover = null;
+    schedule();
+  });
   el.addEventListener('dblclick', (ev) => { if (ev.target !== fitButton) fit(); });
   fitButton.addEventListener('click', () => fit());
   el.addEventListener('wheel', (ev) => {

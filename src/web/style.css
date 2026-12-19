@@ -4584,7 +4584,8 @@ button.status-chip:hover {
    columns spread the list sideways over the drawing. The Recent group keeps
    the entries actually in use within reach of the top. */
 .insert-menu-body {
-  max-height: min(26rem, calc(100vh - 96px));
+  /* --visible-h: what a tablet's keyboard leaves of the window. */
+  max-height: min(26rem, calc(var(--visible-h, 100vh) - 96px));
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior: contain;
@@ -4659,16 +4660,10 @@ button.status-chip:hover {
   border-top: 1px solid var(--glass-rule);
 }
 
-.insert-menu-query {
-  color: var(--text);
-  border-bottom: 1px solid var(--glass-rule);
-  margin-bottom: var(--space-1);
-  padding: var(--space-1) var(--space-3) var(--space-3);
-  white-space: nowrap;
-}
-
-.insert-menu-query.empty {
-  color: var(--text-dim);
+.insert-menu-search {
+  display: block;
+  width: 100%;
+  margin-bottom: var(--space-2);
 }
 
 .insert-menu-none {
@@ -10447,3 +10442,212 @@ html.dark[data-accent] {
 .notes-diff-line ins { background: color-mix(in srgb, var(--ok) 32%, transparent); text-decoration: none; }
 .notes-diff-change.left-out .added { opacity: 0.4; text-decoration: line-through; }
 .notes-diff-change.left-out .removed { background: none; }
+
+/* The name of a button, at a hold (touch-tips.js). */
+.touch-tip {
+  position: fixed;
+  z-index: 500;
+  max-width: min(20rem, calc(100vw - 16px));
+  padding: var(--space-3) var(--space-5);
+  color: var(--text);
+  border-radius: var(--radius-md);
+  font-size: var(--text-lg);
+  pointer-events: none;
+}
+
+/* Fingers and pens (touch-bar.js data-touch): controls of --touch-h, and
+   text fields with text so large that Safari does not zoom the page. The
+   controls of one dense row or table are --touch-h-sm. */
+:root[data-touch] {
+  --touch-h: 44px;
+  --touch-h-sm: 36px;
+  --touch-text: 16px;
+  --control-h: var(--touch-h);
+  --control-h-sm: var(--touch-h-sm);
+  --field-font: var(--touch-text);
+}
+
+:root[data-touch] :is(input[type="text"], input[type="search"], input[type="number"], select, textarea):not(.label-inline-editor) {
+  --field-font: var(--touch-text);
+  font-size: var(--touch-text);
+}
+
+:root[data-touch] :is(input[type="checkbox"], input[type="radio"]) {
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+
+:root[data-touch] label:has(> :is(input[type="checkbox"], input[type="radio"])) {
+  min-height: var(--touch-h-sm);
+  align-items: center;
+}
+
+:root[data-touch] .icon-button .button-icon {
+  width: 20px;
+  height: 20px;
+}
+
+:root[data-touch] .toolbar {
+  padding-block: var(--space-2);
+  column-gap: var(--space-4);
+}
+
+:root[data-touch] .toolbar :is(.app-mark-button, .tags-button, .atlas-button) {
+  min-width: var(--touch-h);
+  height: var(--touch-h);
+}
+
+:root[data-touch] .toolbar .circuit-picker,
+:root[data-touch] .toolbar .circuit-picker :is(#circuit-name, #circuit-select) {
+  height: var(--touch-h);
+  font-size: var(--touch-text);
+}
+
+:root[data-touch] .toolbar .circuit-picker #circuit-select {
+  width: var(--touch-h);
+}
+
+:root[data-touch] :is(.mode-toolbar, .rail-flyout) .mode-control {
+  flex: 0 0 var(--touch-h);
+  width: var(--touch-h);
+  height: var(--touch-h);
+  min-height: var(--touch-h);
+}
+
+:root[data-touch] :is(.row, .insert-menu-item, .quick-add-item, .panel-heading, .file-dialog-entry) {
+  min-height: var(--touch-h-sm);
+}
+
+:root[data-touch] .insert-menu-item {
+  min-height: var(--touch-h);
+  padding-right: var(--space-8);
+  font-size: var(--text-lg);
+}
+
+:root[data-touch] .insert-menu-search {
+  height: var(--touch-h);
+}
+
+:root[data-touch] :is(.check-clear, .detail-properties .detail-field, .detail-properties .detail-attributes,
+  .detail-properties .detail-attributes button, .hint-more, .sizing-sort) {
+  min-height: var(--touch-h-sm);
+}
+
+:root[data-touch] summary {
+  min-height: var(--touch-h-sm);
+  align-content: center;
+}
+
+:root[data-touch] .swatches,
+:root[data-touch] .context-style-strip .swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+:root[data-touch] .swatch,
+:root[data-touch] .component-context-menu .context-style-strip .swatch {
+  width: 28px;
+  height: 28px;
+}
+
+:root[data-touch] .component-context-menu .context-style-strip button:not(.swatch) {
+  width: var(--touch-h-sm);
+  height: var(--touch-h-sm);
+}
+
+/* The keys beside the items are for a keyboard. */
+:root[data-touch] .component-context-menu .context-item-shortcut {
+  display: none;
+}
+
+/* A finger cannot move across to a submenu: it opens under its row, and the
+   menu scrolls. */
+:root[data-touch] .component-context-menu {
+  width: 284px;
+  max-height: calc(100dvh - 8px);
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+}
+
+:root[data-touch] .component-context-menu > * {
+  flex: none;
+}
+
+:root[data-touch] .component-context-menu .context-submenu,
+:root[data-touch] .component-context-menu .context-submenu.context-submenu-scroll {
+  position: static;
+  min-width: 0;
+  max-height: none;
+  margin-left: var(--space-6);
+  padding: 0 0 0 var(--space-2);
+  background: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border: 0;
+  border-left: 1px solid var(--glass-rule);
+  border-radius: 0;
+  box-shadow: none;
+}
+
+:root[data-touch] .component-context-menu .context-submenu:not(.open) {
+  display: none;
+}
+
+:root[data-touch] .component-context-menu .context-submenu::before {
+  content: none !important;
+}
+
+:root[data-touch] .component-context-menu .table-size-cell {
+  width: 28px;
+  height: 28px;
+}
+
+:root[data-touch] .component-context-menu:has(.table-size-grid) {
+  width: max-content;
+}
+
+:root[data-touch] .statusbar {
+  height: var(--touch-h-sm);
+}
+
+:root[data-touch] .status-chip {
+  min-width: var(--touch-h-sm);
+  height: 32px;
+  line-height: 32px;
+}
+
+/* The menus that hang from the toolbar scroll in a low window. */
+:root[data-touch] .toolbar-menu {
+  max-height: calc(100dvh - var(--touch-h) - 24px);
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+}
+
+:root[data-touch] .mode-toolbar:not(.touch-bar) {
+  width: calc(var(--touch-h) + 10px);
+}
+
+:root[data-touch] .toolbar :is(#atlas-export, #atlas-open-folder, #atlas-check, #atlas-list) {
+  min-width: var(--touch-h);
+}
+
+:root[data-touch] .timing-dialog .segmented :is(.icon-button, .segmented-label) {
+  width: var(--touch-h-sm);
+  height: var(--touch-h-sm);
+}
+
+:root[data-touch] .timing-cell {
+  width: 30px;
+  height: var(--touch-h-sm);
+}
+
+:root[data-touch] .timing-edge {
+  left: -10px;
+  width: 18px;
+}
+
+:root[data-touch] .timing-edge::before {
+  left: 8px;
+}

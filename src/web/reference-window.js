@@ -23,7 +23,8 @@
 import { loadDocument } from '../core/document.js';
 import { designPicture } from './drawing-export.js';
 import { floatingWindow } from './floating-window.js';
-import { wheelIntent } from './gestures.js';
+import { pinchOf, pinchedView, wheelIntent } from './gestures.js';
+import { installPinch } from './pinch-surface.js';
 import { buttonIcon } from './icons.js';
 import { editor } from './editor-state.js';
 import { persistence, openDocumentPath } from './document-session.js';
@@ -159,16 +160,19 @@ function draw(win) {
   win.image.style.height = `${picture.box.h * s}px`;
 }
 
+/** Out no further than a quarter of the fitted size. */
+function minScale(win, rect) {
+  const { box } = win.picture;
+  return Math.min(rect.width / box.w, rect.height / box.h) / 4;
+}
+
 function zoomAbout(win, factor, clientX, clientY) {
   if (!win.view || !win.picture) return;
   const rect = win.viewport.getBoundingClientRect();
   const px = clientX - rect.left;
   const py = clientY - rect.top;
   const { s, x, y } = win.view;
-  const box = win.picture.box;
-  // Out no further than a quarter of the fitted size.
-  const minScale = Math.min(rect.width / box.w, rect.height / box.h) / 4;
-  const next = Math.min(MAX_SCALE, Math.max(minScale, s * factor));
+  const next = Math.min(MAX_SCALE, Math.max(minScale(win, rect), s * factor));
   win.view = { s: next, x: x + px / s - px / next, y: y + py / s - py / next };
   win.fitted = false;
   draw(win);
@@ -210,6 +214,26 @@ function startZoomBox(win, ev) {
 
 function installViewport(win) {
   const { viewport } = win;
+  let stopPan = null;
+  let pinch = null;
+  installPinch(viewport, {
+    begin(points) {
+      stopPan?.();
+      if (!win.view) return;
+      const { w, h } = viewportSize(win);
+      pinch = pinchOf(points, { x: win.view.x, y: win.view.y, w: w / win.view.s, h: h / win.view.s });
+    },
+    move(points) {
+      if (!pinch || !win.picture) return;
+      const rect = viewport.getBoundingClientRect();
+      const next = pinchedView(pinch, points, rect, { min: rect.width / MAX_SCALE, max: rect.width / minScale(win, rect) });
+      win.view = { s: rect.width / next.w, x: next.x, y: next.y };
+      win.fitted = false;
+      draw(win);
+    },
+    end() { pinch = null; },
+    doubleTap: () => fit(win),
+  });
   viewport.addEventListener('wheel', (ev) => {
     ev.preventDefault();
     if (!win.view) return;
@@ -240,12 +264,16 @@ function installViewport(win) {
       draw(win);
     };
     const end = () => {
+      stopPan = null;
       viewport.removeEventListener('pointermove', move);
+      viewport.removeEventListener('pointerup', end);
+      viewport.removeEventListener('pointercancel', end);
       viewport.classList.remove('panning');
     };
+    stopPan = end;
     viewport.addEventListener('pointermove', move);
-    viewport.addEventListener('pointerup', end, { once: true });
-    viewport.addEventListener('pointercancel', end, { once: true });
+    viewport.addEventListener('pointerup', end);
+    viewport.addEventListener('pointercancel', end);
   });
   // Double-click fits the whole design again.
   viewport.addEventListener('dblclick', () => fit(win));

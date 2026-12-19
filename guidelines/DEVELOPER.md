@@ -295,8 +295,8 @@ A test that watches an animation on its way must not depend on the frame
 rate: CI's headless Chromium draws on the CPU, and one frame can take as long
 as a whole animation. Step the page's clock instead (atlas.test.js's
 `motion()`: 16 ms at each frame drawn, whatever the real time), and try the test against a slow machine with `THROTTLE=8` (the
-page's CPU slowed that many times) before pushing. CI runs `npm run test:ci`:
-`npm test`, then the browser tests. Logic a browser test checks that needs no
+page's CPU slowed that many times) before pushing. CI runs `npm test` and, at
+the same time, the browser tests in four jobs (`--test-shard`). Logic a browser test checks that needs no
 page (a layout, a table edit) belongs in a unit test.
 
 ## Style & code quality

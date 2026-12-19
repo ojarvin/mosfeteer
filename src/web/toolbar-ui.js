@@ -188,12 +188,15 @@ function syncRailFlyout(state) {
 }
 
 /** Hover, right-click, or a long press on a rail slot opens its flyout strip
- * beside it; leaving both, picking a tool, or Escape closes it. Clicking the
- * slot itself stays the slot's own action. Shared by the annotation tools and
- * the wire shapes so both behave and look the same. */
+ * beside it; leaving both, picking a tool, a press elsewhere, or Escape
+ * closes it. Clicking the slot itself stays the slot's own action. A finger
+ * has no hover: a tap on the slot of the active tool opens the strip too.
+ * Shared by the annotation tools and the wire shapes so both behave and look
+ * the same. */
 function bindRailFlyout(proxy, flyout) {
   if (!proxy || !flyout) return { close() {} };
   let timer = 0;
+  let press = null; // the finger's press on the slot: { active, open, held }
   const open = () => {
     if (!flyout.hidden) return;
     for (const other of railFlyouts) if (other.flyout !== flyout) other.close();
@@ -212,27 +215,53 @@ function bindRailFlyout(proxy, flyout) {
     flyout.hidden = true;
     proxy.setAttribute('aria-expanded', 'false');
   };
-  proxy.addEventListener('click', close);
+  proxy.addEventListener('click', (ev) => {
+    const finger = press;
+    press = null;
+    window.clearTimeout(timer);
+    if (finger && (finger.held || finger.open || finger.active)) {
+      // The tap is about the strip: the tool stays as it is.
+      ev.preventDefault();
+      ev.stopImmediatePropagation();
+      if (finger.held) return;
+      if (finger.open) close();
+      else open();
+      return;
+    }
+    close();
+  });
   proxy.addEventListener('contextmenu', (ev) => {
     ev.preventDefault();
     open();
   });
   proxy.addEventListener('pointerdown', (ev) => {
+    press = null;
     if (ev.pointerType === 'mouse') return;
-    timer = window.setTimeout(open, 400);
+    const finger = { active: proxy.getAttribute('aria-pressed') === 'true', open: !flyout.hidden, held: false };
+    press = finger;
+    window.clearTimeout(timer);
+    timer = window.setTimeout(() => {
+      finger.held = true;
+      open();
+    }, 400);
   });
-  const hoverIn = () => {
+  for (const type of ['pointerup', 'pointercancel']) {
+    proxy.addEventListener(type, (ev) => { if (ev.pointerType !== 'mouse') window.clearTimeout(timer); });
+  }
+  const hoverIn = (ev) => {
+    if (ev.pointerType !== 'mouse') return;
     window.clearTimeout(timer);
     timer = window.setTimeout(open, 350);
   };
   const hoverOut = (ev) => {
+    if (ev.pointerType !== 'mouse') return;
     if (flyout.contains(ev.relatedTarget) || proxy.contains(ev.relatedTarget)) return;
     window.clearTimeout(timer);
     timer = window.setTimeout(close, 220);
   };
   proxy.addEventListener('pointerenter', hoverIn);
   proxy.addEventListener('pointerleave', hoverOut);
-  flyout.addEventListener('pointerenter', () => window.clearTimeout(timer));
+  flyout.addEventListener('pointerenter', (ev) => { if (ev.pointerType === 'mouse') window.clearTimeout(timer); });
   flyout.addEventListener('pointerleave', hoverOut);
   flyout.addEventListener('click', (ev) => {
     if (ev.target.closest('button')) close();
@@ -243,12 +272,29 @@ function bindRailFlyout(proxy, flyout) {
     close();
     proxy.focus();
   });
-  const handle = { flyout, open, close };
+  const handle = { proxy, flyout, open, close };
   railFlyouts.push(handle);
   return handle;
 }
 
 const railFlyouts = [];
+
+/** Close the strips that do not hold `target`. Returns whether one was open. */
+export function closeRailFlyouts(target = null) {
+  let closed = false;
+  for (const { proxy, flyout, close } of railFlyouts) {
+    if (flyout.hidden || flyout.contains(target) || proxy.contains(target)) continue;
+    close();
+    closed = true;
+  }
+  return closed;
+}
+
+// A finger on the drawing closes them in main.js: that tap does only this.
+window.addEventListener('pointerdown', (ev) => {
+  if (ev.pointerType !== 'mouse' && canvasEl.contains(ev.target)) return;
+  closeRailFlyouts(ev.target);
+}, true);
 
 /** Reveal a newly selected mode with the smallest possible rail scroll. */
 function revealModeToolbarControl(control) {

@@ -44,6 +44,24 @@ describe('touch', { skip: browserSkip() }, () => {
   const menuOpen = () => h.evaluate(`!document.getElementById('component-context-menu').hidden`);
   const ring = () => h.evaluate(`[...document.querySelectorAll('.radial-menu:not(.radial-chosen) .radial-item')].map((el) => { const r = el.getBoundingClientRect(); return { label: el.textContent.trim(), x: r.x + r.width / 2, y: r.y + r.height / 2 }; })`);
   const insertBody = () => h.evaluate(`(() => { const b = document.querySelector('.insert-menu-body'); if (!b) return null; const r = b.getBoundingClientRect(); return { top: b.scrollTop, x: r.x + r.width / 2, y: r.y, h: r.height }; })()`);
+  const middle = (selector) => h.evaluate(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+  /** A press with the mouse: the mouse's sizes, and no touch bar. */
+  const mouseInput = async () => {
+    await h.mouse('mousePressed', paper.x, paper.y);
+    await h.mouse('mouseReleased', paper.x, paper.y);
+    await h.runTimers(200);
+    await h.settle();
+  };
+  const menuItem = (text) => h.evaluate(`(() => { const b = [...document.querySelectorAll('#component-context-menu button')].find((el) => el.textContent.startsWith(${JSON.stringify(text)})); if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+  /** Two fingers side by side at `mid`, from `gap` to `to` apart. */
+  const pinch = async (mid, gap, to) => {
+    const pair = (d) => [{ x: mid.x - d / 2, y: mid.y }, { x: mid.x + d / 2, y: mid.y }];
+    await touch('touchStart', pair(gap)[0]);
+    await touch('touchStart', ...pair(gap));
+    for (let k = 1; k <= 5; k += 1) await touch('touchMove', ...pair(gap + ((to - gap) * k) / 5));
+    await touch('touchEnd');
+    await h.settle();
+  };
   let paper; // a point with nothing under it
 
   beforeEach(async () => {
@@ -52,8 +70,12 @@ describe('touch', { skip: browserSkip() }, () => {
     await h.open('amp');
     for (let i = 0; i < 3; i += 1) await h.key('Escape');
     await h.evaluate(`window.__load(${JSON.stringify(amplifier())})`);
-    await h.evaluate(`${h.module('canvas-view.js')}.then((m) => m.fitView())`);
-    paper = await at(240, 120);
+    // The controls have their touch sizes before the view is fitted.
+    for (const prepare of [true, false]) {
+      await h.evaluate(`${h.module('canvas-view.js')}.then((m) => m.fitView())`);
+      paper = await at(240, 120);
+      if (prepare) await slowTap(paper);
+    }
   });
 
   test('two fingers zoom and move the view, also from a part, and leave the drawing as it is', async () => {
@@ -211,6 +233,7 @@ describe('touch', { skip: browserSkip() }, () => {
   });
 
   test('Export is in More; Atlas, New, and Save are icons with a tooltip', async () => {
+    await mouseInput();
     const buttons = await h.evaluate(`['btn-atlas', 'btn-new-document', 'btn-save'].map((id) => { const b = document.getElementById(id); return { title: b.title, icon: !!b.querySelector('.button-icon'), text: getComputedStyle(b).fontSize, width: b.offsetWidth }; })`);
     for (const [i, name] of ['Atlas (Shift+Backspace)', 'New design', 'Save'].entries()) assert.ok(buttons[i].title.startsWith(name), buttons[i].title);
     for (const b of buttons) assert.ok(b.icon && b.text === '0px' && b.width <= 34, JSON.stringify(b));
@@ -270,6 +293,147 @@ describe('touch', { skip: browserSkip() }, () => {
     const [free, , pane] = await bottoms();
     assert.ok(pane - free < 16, `${free} at the bottom of ${pane}`);
     await h.click('#analysis-dialog .floating-window-close');
+  });
+
+  test('a tool strip: a second tap or a hold opens it, and a tap elsewhere only closes it', async () => {
+    const open = () => h.evaluate(`!document.getElementById('wire-flyout').hidden`);
+    await slowTap(await middle('#btn-mode-wire'));
+    await h.settle();
+    assert.equal(await open(), false, 'the first tap takes the tool');
+    assert.equal(await ed('!!e.wire'), true);
+    await slowTap(await middle('#btn-mode-wire'));
+    assert.equal(await open(), true);
+    await slowTap(paper);
+    assert.equal(await open(), false);
+    assert.equal(await ed('!!e.wire && !e.wire.source'), true, 'that tap starts no wire');
+    await slowTap(await middle('#btn-mode-select'));
+    const annotate = await middle('#btn-rail-annotate');
+    await hold(annotate);
+    await touch('touchEnd');
+    await h.passTime(1000);
+    const strip = () => h.evaluate(`!document.getElementById('rail-flyout').hidden`);
+    assert.equal(await strip(), true, 'a hold opens it, and it stays');
+    assert.equal(await ed('e.labelMode'), null, 'the hold takes no tool');
+    await slowTap(await middle('#panel-filter'));
+    assert.equal(await strip(), false, 'a tap outside the drawing closes it too');
+  });
+
+  test('the parts list has a text field: a tap types into it, and Enter picks', async () => {
+    await slowTap(paper);
+    await h.key('i');
+    await h.until(`!!document.querySelector('.insert-menu-search')`);
+    const focused = () => h.evaluate(`document.activeElement.className`);
+    assert.notEqual(await focused(), 'insert-menu-search', 'the tablet keyboard stays away until a tap asks for it');
+    await h.key('c');
+    assert.equal(await h.evaluate(`document.querySelector('.insert-menu-search').value`), 'c', 'the drawing has the keyboard, the field shows its text');
+    await h.key('Backspace');
+    await slowTap(await middle('.insert-menu-search'));
+    assert.equal(await focused(), 'insert-menu-search');
+    const top = () => h.evaluate(`document.querySelector('.insert-menu-search').getBoundingClientRect().top`);
+    const before = await top();
+    await h.send('Input.insertText', { text: 'nmos' });
+    await h.settle();
+    assert.equal(await focused(), 'insert-menu-search', 'the list changes, the field keeps the text cursor');
+    assert.equal(await top(), before, 'and its place');
+    assert.match(await h.evaluate(`document.querySelector('.insert-menu-item.active').textContent`), /NMOS/);
+    await h.key('Enter');
+    assert.equal(await ed('e.pendingPlace?.type'), 'nmos');
+    assert.equal(await h.evaluate(`document.activeElement.id`), 'canvas');
+  });
+
+  test('the controls grow for a finger and shrink for the mouse', async () => {
+    const sizes = () => h.evaluate(`['#btn-undo', '#btn-mode-wire', '#btn-settings'].map((s) => { const r = document.querySelector(s).getBoundingClientRect(); return Math.round(Math.min(r.width, r.height)); })`);
+    await slowTap(paper);
+    assert.deepEqual(await sizes(), [44, 44, 44]);
+    assert.equal(await h.evaluate(`getComputedStyle(document.getElementById('panel-filter')).fontSize`), '16px', 'Safari zooms the page to a smaller field');
+    await mouseInput();
+    for (const size of await sizes()) assert.ok(size < 40, `${size}`);
+  });
+
+  test('the menu of a wire selects its whole net; a submenu opens in place and the menu stays in the window', async () => {
+    const wire = await at(-200, 0);
+    await slowTap(wire);
+    assert.deepEqual(await ed('[e.selectedNets.size, e.selectedWires.size]'), [0, 1], 'a tap selects the segment');
+    await tap(wire);
+    await tap(wire);
+    await h.passTime(1000);
+    await slowTap(await menuItem('Select whole net'));
+    assert.deepEqual(await ed('[e.selectedNets.size, e.selectedWires.size, e.selectedWire]'), [1, 0, null]);
+    assert.equal(await menuOpen(), false);
+    const rd = await center('RD');
+    await tap(rd);
+    await tap(rd);
+    await h.passTime(1000);
+    const frame = () => h.evaluate(`(() => { const m = document.getElementById('component-context-menu'); const r = m.getBoundingClientRect(); return { inside: r.top >= 0 && r.bottom <= innerHeight, wide: m.scrollWidth <= m.clientWidth }; })()`);
+    assert.deepEqual(await frame(), { inside: true, wide: true });
+    await h.evaluate(`[...document.querySelectorAll('#component-context-menu > button, #component-context-menu > div > button')].find((b) => b.textContent.startsWith('Select')).scrollIntoView({ block: 'center' })`);
+    await slowTap(await menuItem('Select'));
+    const sub = () => h.evaluate(`(() => { const s = document.querySelector('#component-context-menu .context-submenu.open'); if (!s) return null; return { below: s.getBoundingClientRect().top >= s.previousElementSibling.getBoundingClientRect().bottom - 1, position: getComputedStyle(s).position }; })()`);
+    assert.deepEqual(await sub(), { below: true, position: 'static' });
+    assert.deepEqual(await frame(), { inside: true, wide: true });
+    await slowTap(await menuItem('Select'));
+    assert.equal(await sub(), null, 'a tap on its row closes it');
+    await h.key('Escape');
+  });
+
+  test('a hold on a button shows its name and does not press it', async () => {
+    const before = await ed('e.showGrid');
+    const notes = await middle('#btn-settings');
+    await hold(notes);
+    assert.equal(await h.evaluate(`document.querySelector('.touch-tip')?.textContent`), 'Settings');
+    await touch('touchEnd');
+    await h.settle();
+    assert.equal(await h.evaluate(`document.getElementById('settings-menu').hidden`), true);
+    await h.runTimers(2000);
+    assert.equal(await h.evaluate(`!!document.querySelector('.touch-tip')`), false);
+    await h.passTime(1000);
+    await slowTap(notes);
+    assert.equal(await h.evaluate(`document.getElementById('settings-menu').hidden`), false, 'the next tap presses it');
+    await slowTap(notes);
+    assert.equal(await ed('e.showGrid'), before);
+  });
+
+  test('two fingers zoom a plot along their axis, a tap reads it, and a double tap fits it', async () => {
+    await h.evaluate(`${h.module('plot-view.js')}.then((m) => {
+      const plot = window.__plot = m.createPlotView({ height: 300 });
+      Object.assign(plot.el.style, { position: 'fixed', left: '300px', top: '200px', width: '500px', zIndex: 900, background: 'white' });
+      document.body.append(plot.el);
+      plot.set({ key: 'a', x: { label: 'x' }, y: { label: 'y' }, series: [{ label: 'out', points: Array.from({ length: 50 }, (_, i) => [i, i * 2]) }] });
+      plot.fit();
+    })`);
+    await h.settle();
+    const mid = { x: 560, y: 350 };
+    const readout = () => h.evaluate(`(() => { const r = window.__plot.el.querySelector('[class*=readout]'); return r && !r.hidden ? r.textContent : ''; })()`);
+    await tap(mid);
+    assert.match(await readout(), /out: /, 'what the tap reads stays after the finger');
+    await h.passTime(1000);
+    assert.equal(await h.evaluate(`window.__plot.zoomed()`), false);
+    await pinch(mid, 80, 160);
+    const zoom = await h.evaluate(`window.__plot.ownZoom()`);
+    assert.ok(zoom?.x && !zoom.y, 'fingers side by side zoom the x axis');
+    assert.ok(zoom.x[1] - zoom.x[0] < 35, JSON.stringify(zoom));
+    await h.passTime(1000);
+    await tap(mid);
+    await tap(mid);
+    assert.equal(await h.evaluate(`window.__plot.zoomed()`), false);
+    await h.evaluate(`window.__plot.el.remove()`);
+  });
+
+  test('two fingers zoom a reference window, and a double tap fits it', async () => {
+    await h.evaluate(`${h.module('reference-window.js')}.then((m) => m.showStateInReference('amp', ${JSON.stringify(amplifier())}))`);
+    await h.until(`[...document.querySelectorAll('.reference-window:not([hidden]) .reference-picture')].some((p) => !p.hidden && p.style.width)`);
+    await h.settle();
+    const shown = `[...document.querySelectorAll('.reference-window:not([hidden])')].find((w) => !w.querySelector('.reference-picture').hidden)`;
+    const width = () => h.evaluate(`parseFloat(${shown}.querySelector('.reference-picture').style.width)`);
+    const mid = await h.evaluate(`(() => { const r = ${shown}.querySelector('.reference-viewport').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    const fitted = await width();
+    await pinch(mid, 60, 120);
+    assert.ok(Math.abs((await width()) / fitted - 2) < 0.05, `${await width()} from ${fitted}`);
+    await h.passTime(1000);
+    await tap(mid);
+    await tap(mid);
+    assert.ok(Math.abs((await width()) - fitted) < 1);
+    await h.evaluate(`document.querySelectorAll('.reference-window:not([hidden]) .floating-window-close').forEach((b) => b.click())`);
   });
 
   test('Undo and Redo are always in the toolbar, and dim when there is nothing to take back', async () => {

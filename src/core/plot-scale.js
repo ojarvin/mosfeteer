@@ -232,6 +232,24 @@ export function zoomAbout(view, at, factor, axes = 'both') {
   };
 }
 
+/** The ranges of `view` after a pinch: the u point that was between the
+ *  fingers at `from` (px) is at `to`, and the ranges of `axes` are `factor`
+ *  times as long. An axis that is not in `axes` stays as it is. */
+export function pinchedRanges(view, { pane, from, to, factor, axes = 'both' }) {
+  // `before` and `after`: where the point is along the range, 0 to 1.
+  const along = ([low, high], before, after) => {
+    const length = (high - low) * factor;
+    const start = low + before * (high - low) - after * length;
+    return [start, start + length];
+  };
+  const across = (at) => (at.x - pane.x) / pane.w;
+  const up = (at) => 1 - (at.y - pane.y) / pane.h;
+  return {
+    x: axes === 'y' ? view.x : along(view.x, across(from), across(to)),
+    y: axes === 'x' ? view.y : along(view.y, up(from), up(to)),
+  };
+}
+
 /** Index of the last point whose x (u) is at most `u`, by bisection;
  *  -1 before the first. `points` are [x, y] sorted by x. */
 function bisect(points, u) {
