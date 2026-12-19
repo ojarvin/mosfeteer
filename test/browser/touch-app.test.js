@@ -273,7 +273,14 @@ describe('touch, as an app', { skip: browserSkip() }, () => {
     // A swipe at the end of a list does not leave the editor (the browser's Back).
     assert.equal(await h.evaluate(`getComputedStyle(document.documentElement).overscrollBehavior`), 'none');
     // The test browser has no standalone mode: the rule for it is in the styles.
-    assert.deepEqual(await h.evaluate(`[...[...document.styleSheets].flatMap((sheet) => [...sheet.cssRules]).find((rule) => rule.conditionText === '(display-mode: standalone)')?.cssRules].map((rule) => rule.cssText)`), ['.screen-top-band { display: block; }', 'html { touch-action: pan-x pan-y; }']);
+    const rules = await h.evaluate(`[...[...document.styleSheets].flatMap((sheet) => [...sheet.cssRules]).find((rule) => rule.conditionText === '(display-mode: standalone)').cssRules].map((rule) => rule.cssText)`);
+    assert.deepEqual(rules.slice(0, 2), ['.screen-top-band { display: block; }', 'html { touch-action: pan-x pan-y; }']);
+    // A dialog has no backdrop, which takes the place of the band, and the page is dim.
+    await h.evaluate(`(() => { const style = document.createElement('style'); style.id = 'as-app'; style.textContent = ${JSON.stringify(rules.join('\n'))}; document.head.append(style); document.getElementById('export-dialog').showModal(); })()`);
+    const dialog = await h.evaluate(`(() => { const el = document.getElementById('export-dialog'); return { backdrop: getComputedStyle(el, '::backdrop').display, shadow: getComputedStyle(el).boxShadow }; })()`);
+    assert.equal(dialog.backdrop, 'none');
+    assert.match(dialog.shadow, /rgba\(0, 0, 0, 0\.32\) 0px 0px 0px 2360px$/);
+    await h.evaluate(`document.getElementById('export-dialog').close(); document.getElementById('as-app').remove()`);
     await h.send('Emulation.setSafeAreaInsetsOverride', { insets: {} });
   });
 });

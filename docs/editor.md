@@ -51,7 +51,8 @@ from the menu uses the row of the side panel, or a `promptBox` by the menu when
 the panel is hidden. A field that the editor places stays in `visibleSpan()` (`src/web/screen-keyboard.js`).
 As an app, the toolbar and the status bar hold the screen's safe areas
 (`--safe-top`, `--safe-bottom`), and `.screen-top-band` keeps iPadOS from a
-blur over the toolbar. An app has no page zoom, and the page goes back to its
+blur over the toolbar. In the app a dialog has no `::backdrop`, because WebKit
+takes it in place of the band; the dialog's shadow dims the page. An app has no page zoom, and the page goes back to its
 place when no text field has the focus.
 
 A browser with no folder picker (Safari on an iPad, Firefox) gets a folder

@@ -1128,6 +1128,18 @@ export function setSelection(refs, primary = refs[0], preserveMixed = false) {
   if (selected && !circuit.components.has(selected)) selected = null;
 }
 
+/** Take what is gone out of the selection: an edit can remove more than it
+ *  names, such as the solder dot of a wire. A drag can draw a dot again, so
+ *  its selection waits for its end. */
+function dropGoneSelection() {
+  if (previewTransaction || drag) return;
+  for (const ref of multi) if (!circuit.components.has(ref)) multi.delete(ref);
+  if (selected && !circuit.components.has(selected)) selected = multi.size ? [...multi][0] : null;
+  for (const id of selLabels) if (!circuit.labels.has(id)) selLabels.delete(id);
+  if (selLabel && !circuit.labels.has(selLabel)) selLabel = selLabels.size ? [...selLabels][0] : null;
+  for (const id of selectedNets) if (!circuit.nets.has(id)) selectedNets.delete(id);
+}
+
 /** Replace the label selection. `primary` defaults to the first element. */
 export function setLabelSelection(ids, primary = ids[0], preserveMixed = false) {
   clearDiagnosticFocus();
@@ -2737,6 +2749,7 @@ export function render() {
   syncTutorial();
   syncViewToPane();
   syncQuiet();
+  dropGoneSelection();
   // An open inline editor sits over its text at the current zoom and pan.
   inlineInput?.relayout?.();
   // A context menu is independent of canvas repainting. Closing it here made
@@ -7836,8 +7849,6 @@ export function runLine(line) {
     suppressNetNameChoice = true;
     try { recordHistoryEntry(before); } finally { suppressNetNameChoice = false; }
     markModelChanged(); // commands can re-route / splice nets or mutate block geometry
-    multi = new Set([...multi].filter((r) => circuit.components.has(r)));
-    if (!circuit.components.has(selected)) selected = multi.size ? [...multi][0] : null;
   }
   render();
   return output;

@@ -613,4 +613,19 @@ describe('selection and editing', { skip: browserSkip() }, () => {
     await h.key('z', { ctrlKey: true });
     await until(`c.labels.get(${JSON.stringify(box.id)}).bbox().w === 160`);
   });
+
+  test('a solder dot that goes with its wire goes out of the selection', async () => {
+    const circuit = new Circuit();
+    for (const line of ['add resistor RA --at 0 0', 'add resistor RB --at 200 0', 'add resistor RC --at 400 0', 'connect RA.b RB.b', 'connect RB.b RC.b']) runCommand(circuit, line);
+    const dots = [...circuit.components.values()].filter((c) => c.type === 'solder').map((c) => c.refdes);
+    assert.equal(dots.length, 1);
+    await h.evaluate(`window.__load(${JSON.stringify(circuit.toJSON())})`);
+    const chosen = await h.evaluate(`Promise.all([${h.module('editor-state.js')}, ${h.module('main.js')}]).then(([{ editor: e }, main]) => {
+      main.setSelection([...e.circuit.components.keys()], ${JSON.stringify(dots[0])});
+      main.commit(() => { e.circuit.removeNet([...e.circuit.nets.keys()][0]); e.circuit.syncJunctionSolders(); });
+      main.render();
+      return { parts: [...e.multi].sort(), first: e.selected, gone: !e.circuit.components.has(${JSON.stringify(dots[0])}) };
+    })`);
+    assert.deepEqual(chosen, { parts: ['RA', 'RB', 'RC'], first: 'RA', gone: true });
+  });
 });

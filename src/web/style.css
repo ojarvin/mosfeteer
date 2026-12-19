@@ -261,6 +261,11 @@ body {
   /* Two fingers do not zoom the page: an app has no control that takes the zoom
      back (web-app.js). */
   html { touch-action: pan-x pan-y; }
+  /* With a backdrop, WebKit takes the dialog in place of the band, and does not
+     look again after the dialog closes: the blur is back. The shadow of the
+     dialog dims the page. */
+  ::backdrop { display: none; }
+  dialog:modal { box-shadow: var(--shadow-window), 0 0 0 200vmax var(--scrim); }
 }
 
 .startup-cover {
