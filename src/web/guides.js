@@ -62,6 +62,7 @@ export const GUIDES = Object.freeze([
       'To flip a part that you drag, tap with a second finger. A tap at its left or right side flips it left to right. A tap above or below flips it top to bottom.',
       'To draw a wire, tap **Wire** and drag from one pin to a different pin.',
       'To select more than one object, tap **Select more**. Then tap the objects, or drag a box around them. Tap **Select more** again to stop.',
+      'To remove all net highlights, tap **Highlight** and then tap **Remove all highlights** in the touch bar.',
       'To take back a change, tap **Undo** in the toolbar. To see all of the drawing, tap **Fit** in the touch bar.',
       'To make a subscript or a superscript, tap **x₂** or **x²** next to the text field and type. Tap it again to go back to normal text. If you select text first, the button changes that text.',
       'To use a different wire shape or annotation, tap the tool and then tap it again. You can also hold the tool. Tap a different place to close the list.',

@@ -358,6 +358,8 @@ function buildInsertMenu(groups, entries, highlight, key) {
       // Hovering moves the same highlight the arrow keys move, in place: a
       // rebuild under the pointer can restart hover on each mouse move.
       item.addEventListener('mousemove', () => {
+        // A tap sends a mouse move too: a finger does not move the highlight.
+        if (usingTouch()) return;
         if (insertNav.query === editor.insertQuery && insertNav.index === index) return;
         insertNav = { query: editor.insertQuery, index };
         highlightInsertItem(index);
@@ -521,7 +523,7 @@ function renderQuickAdd() {
     name.textContent = special ? special.label : (PLACEMENT_LABELS[type] || type);
     item.append(preview, name);
     item.addEventListener('mousemove', () => {
-      if (editor.quickAdd.index === index) return;
+      if (usingTouch() || editor.quickAdd.index === index) return;
       editor.quickAdd.index = index;
       for (const [i, el] of [...editor.quickAdd.list.children].entries()) el.classList.toggle('active', i === index);
     });

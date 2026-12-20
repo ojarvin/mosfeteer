@@ -20,6 +20,7 @@ const ACTION_BUTTONS = [
   ['touch-delete', 'remove', null, 'remove'],
   ['touch-copy', 'transform', { key: 'c' }],
   ['touch-menu', 'menu', null, 'menu'],
+  ['touch-clear-highlights', 'clearHighlights', { key: '8' }],
   ['touch-fit', 'fit', null, 'fit'],
   ['touch-finish', 'finish', { key: 'Enter' }],
   ['touch-cancel', 'cancel', { key: 'Escape' }],

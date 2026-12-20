@@ -7088,6 +7088,7 @@ afterRender(() => {
     menu: editorIdle() && !!selectionMenuPoint(),
     finish: !!wire?.source || annotationPoints.length > 0 || (labelMode === 'box' && !annotationStart && selection),
     cancel: selection || !editorIdle(),
+    clearHighlights: labelMode === 'highlight',
   });
   syncUndoButtons();
 });

@@ -395,6 +395,23 @@ describe('editor chrome', { skip: browserSkip() }, () => {
     await h.key('Escape');
   });
 
+  test('a toolbar menu lights one row: the mouse moves the place of the arrow keys', async () => {
+    await h.open('amplifier');
+    await h.click('#btn-document-menu');
+    const lit = () => h.evaluate(`[...document.querySelectorAll('#document-menu button')].filter((b) => b.getClientRects().length && getComputedStyle(b).backgroundColor !== 'rgba(0, 0, 0, 0)').map((b) => b.id)`);
+    const box = await h.evaluate(`(() => { const r = document.getElementById('btn-history-menu')?.getBoundingClientRect() || document.querySelectorAll('#document-menu [role="menuitem"]')[2].getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    await h.mouse('mouseMoved', box.x, box.y, { button: 'none', buttons: 0 });
+    const hovered = await h.evaluate(`document.activeElement.textContent.trim()`);
+    assert.equal(await h.evaluate(`document.activeElement.closest('#document-menu') !== null && document.activeElement.matches('[role^="menuitem"]')`), true);
+    await h.until(`[...document.querySelectorAll('#document-menu button')].filter((b) => b.getClientRects().length && getComputedStyle(b).backgroundColor !== 'rgba(0, 0, 0, 0)').length === 1`);
+    assert.equal((await lit()).length, 1);
+    // The arrows go on from the row under the mouse.
+    await h.evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))`);
+    const items = await h.evaluate(`[...document.querySelectorAll('#document-menu [role^="menuitem"]:not(:disabled)')].filter((b) => b.getClientRects().length).map((b) => b.textContent.trim())`);
+    assert.equal(await h.evaluate(`document.activeElement.textContent.trim()`), items[items.indexOf(hovered) + 1]);
+    await h.key('Escape');
+  });
+
   test("the symbol sheet's category labels keep their placed boxes when the page measures labels", async () => {
     await h.evaluate(`${h.module('../core/symbol-sheet.js')}.then((m) => window.__load(m.symbolSheet().toJSON()))`);
     await h.evaluate(`${h.module('main.js')}.then((m) => m.render())`);

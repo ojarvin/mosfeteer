@@ -16,6 +16,7 @@ import { runCheck } from './design-check-ui.js';
 import { reduceMotionSetting, reducedMotion, setReduceMotionSetting } from './motion.js';
 import { appendContextItem, openMenuAt } from './context-menu.js';
 import { compactLayout } from './compact-layout.js';
+import { usingTouch } from './touch-bar.js';
 import { syncThemeColor } from './web-app.js';
 import { saveCircuit } from './document-session.js';
 import { editor } from './editor-state.js';
@@ -818,6 +819,13 @@ export function installToolbarUi() {
     menu.addEventListener('click', (ev) => {
       // On a small screen the sheet covers the drawing: a toggle closes it too.
       if (ev.target.closest?.(compactLayout() ? '[role^="menuitem"]' : '[role="menuitem"]')) closeToolbarMenu(button, menu);
+    });
+    menu.addEventListener('mouseover', (ev) => {
+      // The keyboard's place follows the mouse, as in the context menu: one
+      // row is lit, and the arrows go on from it. A finger has no hover.
+      if (usingTouch() || !menu.contains(document.activeElement)) return;
+      const item = ev.target.closest?.('[role^="menuitem"]:not(:disabled)');
+      if (item && menu.contains(item) && item !== document.activeElement) item.focus({ preventScroll: true });
     });
     menu.addEventListener('keydown', (ev) => {
       if (ev.key !== 'ArrowDown' && ev.key !== 'ArrowUp') return;

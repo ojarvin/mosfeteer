@@ -669,7 +669,7 @@ button:focus-visible {
   text-align: left;
 }
 
-.toolbar-menu button:hover:not(:disabled),
+:where(:root:not([data-touch])) .toolbar-menu button:hover:not(:disabled),
 .toolbar-menu button:focus-visible {
   color: var(--on-accent);
   background: var(--accent);
@@ -677,7 +677,7 @@ button:focus-visible {
   box-shadow: none;
 }
 
-.toolbar-menu button.danger-action:hover:not(:disabled),
+:where(:root:not([data-touch])) .toolbar-menu button.danger-action:hover:not(:disabled),
 .toolbar-menu button.danger-action:focus-visible {
   color: var(--on-accent);
   background: var(--danger);
@@ -4724,9 +4724,9 @@ button.status-chip:hover {
 
 /* A highlighted menu item is one solid accent row: its shortcut, hint, and
    icon follow its white text. */
-:is(.toolbar-menu button:hover:not(:disabled), .toolbar-menu button:focus-visible,
+:is(:where(:root:not([data-touch])) .toolbar-menu button:hover:not(:disabled), .toolbar-menu button:focus-visible,
     .insert-menu-item.active, .quick-add-item.active,
-    .component-context-menu button:hover, .component-context-menu button:focus-visible, .component-context-menu button.context-item-open) :is(kbd, small, span) {
+    :where(:root:not([data-touch])) .component-context-menu button:hover, .component-context-menu button:focus-visible, .component-context-menu button.context-item-open) :is(kbd, small, span) {
   color: inherit;
 }
 
@@ -4784,7 +4784,7 @@ button.status-chip:hover {
   font: inherit;
 }
 
-.component-context-menu button:hover,
+:where(:root:not([data-touch])) .component-context-menu button:hover,
 .component-context-menu button:focus-visible,
 .component-context-menu button.context-item-open {
   color: var(--on-accent);
@@ -4929,7 +4929,7 @@ button.status-chip:hover {
   color: var(--danger);
 }
 
-.component-context-menu button.context-item-danger:hover,
+:where(:root:not([data-touch])) .component-context-menu button.context-item-danger:hover,
 .component-context-menu button.context-item-danger:focus-visible {
   color: var(--on-accent);
   background: var(--danger);
@@ -5144,6 +5144,11 @@ button.off {
 
 .touch-bar .mode-control:disabled {
   opacity: 0.35;
+}
+
+/* An action of one tool shows only in that tool. */
+.touch-bar .tool-action:disabled {
+  display: none;
 }
 
 /* The fade is conditional so a full-height rail does not make its last tool
@@ -10586,6 +10591,13 @@ html.dark[data-accent] {
 
 :root[data-touch] :is(.row, .insert-menu-item, .quick-add-item, .panel-heading, .file-dialog-entry) {
   min-height: var(--touch-h-sm);
+}
+
+/* A finger has no hover: a menu row that a finger touches, to scroll or to
+   tap, keeps its look (the hover rules are for the mouse). Only a press
+   shades it, as in a native list. */
+:root[data-touch] :is(.toolbar-menu, .component-context-menu) button:not(:disabled, .swatch):active:not(:focus-visible) {
+  background: var(--bg-hover);
 }
 
 :root[data-touch] .insert-menu-item {

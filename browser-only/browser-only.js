@@ -87809,6 +87809,7 @@ const GUIDES = Object.freeze([
       'To flip a part that you drag, tap with a second finger. A tap at its left or right side flips it left to right. A tap above or below flips it top to bottom.',
       'To draw a wire, tap **Wire** and drag from one pin to a different pin.',
       'To select more than one object, tap **Select more**. Then tap the objects, or drag a box around them. Tap **Select more** again to stop.',
+      'To remove all net highlights, tap **Highlight** and then tap **Remove all highlights** in the touch bar.',
       'To take back a change, tap **Undo** in the toolbar. To see all of the drawing, tap **Fit** in the touch bar.',
       'To make a subscript or a superscript, tap **x₂** or **x²** next to the text field and type. Tap it again to go back to normal text. If you select text first, the button changes that text.',
       'To use a different wire shape or annotation, tap the tool and then tap it again. You can also hold the tool. Tap a different place to close the list.',
@@ -90570,6 +90571,7 @@ const ICON_PATHS = {
   align: '<path d="M4 3v18"/><rect x="7" y="6" width="11" height="4" rx="1"/><rect x="7" y="14" width="7" height="4" rx="1"/><path d="m20 12-2-2m2 2-2 2"/>',
   play: '<path d="M7 4.5v15l12-7.5z" fill="currentColor" fill-opacity=".18"/>',
   fit: '<path d="M3.5 8.5v-5h5M15.5 3.5h5v5M20.5 15.5v5h-5M8.5 20.5h-5v-5"/><rect x="8" y="8" width="8" height="8" rx="1"/>',
+  'highlight-off': '<path d="M14.5 4.5l5 5-8 8H6.5v-5z" fill="currentColor" fill-opacity=".16"/><path d="M3.5 20.5h8"/><path d="M4 4l16 16"/>',
   'x-circle': '<circle cx="12" cy="12" r="8"/><path d="m9 9 6 6m0-6-6 6"/>',
   help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 4 2c-1.2.8-1.5 1.3-1.5 2.5M12 17h.01"/>',
   // Line-style choices are shown as the pattern itself, using the same
@@ -91064,6 +91066,8 @@ function buildInsertMenu(groups, entries, highlight, key) {
       // Hovering moves the same highlight the arrow keys move, in place: a
       // rebuild under the pointer can restart hover on each mouse move.
       item.addEventListener('mousemove', () => {
+        // A tap sends a mouse move too: a finger does not move the highlight.
+        if (usingTouch()) return;
         if (insertNav.query === editor.insertQuery && insertNav.index === index) return;
         insertNav = { query: editor.insertQuery, index };
         highlightInsertItem(index);
@@ -91227,7 +91231,7 @@ function renderQuickAdd() {
     name.textContent = special ? special.label : (PLACEMENT_LABELS[type] || type);
     item.append(preview, name);
     item.addEventListener('mousemove', () => {
-      if (editor.quickAdd.index === index) return;
+      if (usingTouch() || editor.quickAdd.index === index) return;
       editor.quickAdd.index = index;
       for (const [i, el] of [...editor.quickAdd.list.children].entries()) el.classList.toggle('active', i === index);
     });
@@ -100923,6 +100927,7 @@ afterRender(() => {
     menu: editorIdle() && !!selectionMenuPoint(),
     finish: !!wire?.source || annotationPoints.length > 0 || (labelMode === 'box' && !annotationStart && selection),
     cancel: selection || !editorIdle(),
+    clearHighlights: labelMode === 'highlight',
   });
   syncUndoButtons();
 });
@@ -118540,6 +118545,7 @@ let runCheck; __bind(() => { ({ runCheck } = __require("src/web/design-check-ui.
 let reduceMotionSetting, reducedMotion, setReduceMotionSetting; __bind(() => { ({ reduceMotionSetting, reducedMotion, setReduceMotionSetting } = __require("src/web/motion.js")); });
 let appendContextItem, openMenuAt; __bind(() => { ({ appendContextItem, openMenuAt } = __require("src/web/context-menu.js")); });
 let compactLayout; __bind(() => { ({ compactLayout } = __require("src/web/compact-layout.js")); });
+let usingTouch; __bind(() => { ({ usingTouch } = __require("src/web/touch-bar.js")); });
 let syncThemeColor; __bind(() => { ({ syncThemeColor } = __require("src/web/web-app.js")); });
 let saveCircuit; __bind(() => { ({ saveCircuit } = __require("src/web/document-session.js")); });
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
@@ -118552,6 +118558,7 @@ let setAttr, darkTheme; __bind(() => { ({ setAttr, darkTheme } = __require("src/
  * settings menus, and the theme, grid, guides, crosshair, scroll scheme,
  * and page guide toggles. Fitting's rules are in toolbar-fit.js.
  */
+
 
 
 
@@ -119367,6 +119374,13 @@ function installToolbarUi() {
       // On a small screen the sheet covers the drawing: a toggle closes it too.
       if (ev.target.closest?.(compactLayout() ? '[role^="menuitem"]' : '[role="menuitem"]')) closeToolbarMenu(button, menu);
     });
+    menu.addEventListener('mouseover', (ev) => {
+      // The keyboard's place follows the mouse, as in the context menu: one
+      // row is lit, and the arrows go on from it. A finger has no hover.
+      if (usingTouch() || !menu.contains(document.activeElement)) return;
+      const item = ev.target.closest?.('[role^="menuitem"]:not(:disabled)');
+      if (item && menu.contains(item) && item !== document.activeElement) item.focus({ preventScroll: true });
+    });
     menu.addEventListener('keydown', (ev) => {
       if (ev.key !== 'ArrowDown' && ev.key !== 'ArrowUp') return;
       ev.preventDefault();
@@ -119968,6 +119982,7 @@ const ACTION_BUTTONS = [
   ['touch-delete', 'remove', null, 'remove'],
   ['touch-copy', 'transform', { key: 'c' }],
   ['touch-menu', 'menu', null, 'menu'],
+  ['touch-clear-highlights', 'clearHighlights', { key: '8' }],
   ['touch-fit', 'fit', null, 'fit'],
   ['touch-finish', 'finish', { key: 'Enter' }],
   ['touch-cancel', 'cancel', { key: 'Escape' }],

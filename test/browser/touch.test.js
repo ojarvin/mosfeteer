@@ -475,6 +475,36 @@ describe('touch', { skip: browserSkip() }, () => {
     assert.equal(await bar(), null);
   });
 
+  test('in the highlight tool, the touch bar removes all highlights', async () => {
+    await slowTap(paper);
+    await slowTap(await middle('#btn-mode-highlight'));
+    assert.equal(await h.evaluate(`document.getElementById('touch-clear-highlights').disabled`), false);
+    await slowTap(await at(200, -160)); // the wire to VOUT
+    assert.ok(await ed('c.netHighlights.size') > 0);
+    await slowTap(await middle('#touch-clear-highlights'));
+    assert.equal(await ed('c.netHighlights.size'), 0);
+    await h.key('Escape');
+    await h.settle();
+    // The action of the tool goes with the tool.
+    assert.equal(await h.evaluate(`getComputedStyle(document.getElementById('touch-clear-highlights')).display`), 'none');
+  });
+
+  test('a menu row that a finger touches keeps its look, as in a native list', async () => {
+    await slowTap(paper);
+    await slowTap(await middle('#btn-document-menu'));
+    assert.equal(await h.evaluate(`document.getElementById('document-menu').hidden`), false);
+    // A touch leaves a hover on the row under the finger, as in Safari.
+    const visibleRow = `[...document.querySelectorAll('#document-menu [role="menuitem"]:not(:disabled)')].find((b) => b.getClientRects().length)`;
+    const row = await h.evaluate(`(() => { const r = ${visibleRow}.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    await h.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: row.x, y: row.y });
+    await h.passTime(300);
+    assert.equal(await h.evaluate(`${visibleRow}.matches(':hover')`), true);
+    const lit = await h.evaluate(`[...document.querySelectorAll('#document-menu button')].filter((b) => b.getClientRects().length && getComputedStyle(b).backgroundColor !== 'rgba(0, 0, 0, 0)').map((b) => b.textContent.trim())`);
+    assert.deepEqual(lit, []);
+    assert.equal(await h.evaluate(`document.activeElement.id`), 'document-menu');
+    await h.evaluate(`document.getElementById('btn-document-menu').click()`);
+  });
+
   test('a tall window ends above the touch bar, and has its own height again without the bar', async () => {
     await slowTap(paper);
     await h.key('S', { shiftKey: true });
