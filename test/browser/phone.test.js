@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { start } from './harness.js';
-import { amplifier } from './fixtures.js';
+import { amplifier, modulator } from './fixtures.js';
 
 const PHONE = { width: 390, height: 844 };
 
@@ -526,6 +526,148 @@ test('the status bar color follows the light or the dark theme, and a tap shows 
     assert.equal(dark, darkBar);
     assert.notEqual(dark, light);
     assert.equal(await h.evaluate(`getComputedStyle(document.getElementById('btn-mode-select')).webkitTapHighlightColor`), 'rgba(0, 0, 0, 0)');
+    assert.deepEqual(h.exceptions(), []);
+  } finally {
+    await h.stop();
+  }
+});
+
+/** The elements of `root` that stick out of the screen at the side, or whose text is cut. */
+const SPILLS = (root) => `(() => {
+  const out = [];
+  for (const el of document.querySelectorAll('${root} *')) {
+    const cs = getComputedStyle(el);
+    const r = el.getBoundingClientRect();
+    if (el.closest('[hidden]') || cs.display === 'none' || r.width < 2 || r.height < 2) continue;
+    // A part of a list that scrolls sideways is in view by a scroll.
+    if (el.parentElement.closest('${root} *') && [...function* () { for (let p = el.parentElement; p; p = p.parentElement) yield p; }()].some((p) => /auto|scroll/.test(getComputedStyle(p).overflowX))) continue;
+    if (r.right > innerWidth + 1 || r.left < -1) out.push(el.className || el.tagName);
+    const text = [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
+    if (text && el.scrollWidth > el.clientWidth + 1 && !/auto|scroll/.test(cs.overflowX)) out.push('cut: ' + el.textContent.trim().slice(0, 30));
+  }
+  return out;
+})()`;
+
+test('on a phone the empty design and Learn fit the screen, and a guide takes the place of the list', async () => {
+  const h = await start({ docs: { amp: amplifier() }, width: 360, height: 740 });
+  try {
+    await phone(h, { width: 360, height: 740 });
+    await h.open('amp');
+    const { tap, tapAt } = helpers(h);
+    await tapAt({ x: 20, y: 300 });
+    await tap('#btn-document-menu');
+    await tap('[data-proxy-for="btn-new-document"]');
+    await h.passTime(800);
+    await h.settle();
+    assert.deepEqual(await h.evaluate(SPILLS('#empty-state')), []);
+    await tap('[data-empty-action="learn"]');
+    await h.passTime(400);
+    assert.deepEqual(await h.evaluate(SPILLS('.help-head')), []);
+    // The keyboard stays down: no search field takes the focus.
+    assert.notEqual(await h.evaluate(`document.activeElement.tagName`), 'INPUT');
+    await tap('[data-help-tab="guides"]');
+    assert.notEqual(await h.evaluate(`document.activeElement.tagName`), 'INPUT');
+    assert.deepEqual(await h.evaluate(SPILLS('.help-guides')), []);
+    const shown = (sel) => h.evaluate(`(() => { const r = document.querySelector('${sel}').getBoundingClientRect(); return r.width > 0 && r.height > 0; })()`);
+    assert.equal(await shown('#help-guide-list'), true);
+    assert.equal(await shown('#help-guide'), false);
+    await h.evaluate(`document.querySelectorAll('.help-guide-item')[1].scrollIntoView()`);
+    await tap('.help-guide-item:nth-child(2)');
+    assert.equal(await shown('#help-guide-list'), false);
+    assert.equal(await shown('#help-guide'), true);
+    assert.deepEqual(await h.evaluate(SPILLS('#help-guide')), []);
+    await tap('.help-guide-back');
+    assert.equal(await shown('#help-guide-list'), true);
+    assert.deepEqual(h.exceptions(), []);
+  } finally {
+    await h.stop();
+  }
+});
+
+test('on a phone the analysis modes keep their height, and dialog buttons stay on the screen', async () => {
+  const h = await start({ docs: { amp: amplifier() }, width: 360, height: 740 });
+  try {
+    await phone(h, { width: 360, height: 740 });
+    await h.open('amp');
+    const { tapAt } = helpers(h);
+    await tapAt({ x: 20, y: 300 });
+    await h.evaluate(`document.querySelector('[data-proxy-for="btn-analysis"]').click()`);
+    await h.settle();
+    await h.passTime(600);
+    const modes = await h.evaluate(`document.querySelector('#analysis-dialog .analysis-mode').getBoundingClientRect().height`);
+    assert.ok(modes > 30, `the mode row is ${modes} px high`);
+    await h.evaluate(`document.getElementById('btn-export').click()`);
+    await h.settle();
+    await h.passTime(600);
+    const name = await h.evaluate(`document.getElementById('export-name').getBoundingClientRect().width`);
+    assert.ok(name > 120, `the name field is ${name} px wide`);
+    assert.deepEqual(await h.evaluate(SPILLS('.export-dialog')), []);
+    assert.deepEqual(h.exceptions(), []);
+  } finally {
+    await h.stop();
+  }
+});
+
+test('on a phone on its side the notes buttons and the file dialog buttons stay in view', async () => {
+  const LAND = { width: 844, height: 390 };
+  const h = await start({ docs: { amp: amplifier() }, ...LAND });
+  try {
+    await phone(h, LAND);
+    await h.open('amp');
+    const { tapAt } = helpers(h);
+    await tapAt({ x: 400, y: 300 });
+    await h.evaluate(`document.getElementById('btn-open-file').click()`);
+    await h.settle();
+    await h.passTime(600);
+    const open = await h.evaluate(`(() => { const d = document.querySelector('dialog[open]').getBoundingClientRect(); return [d.bottom, ...[...document.querySelectorAll('dialog[open] .dialog-actions button')].map((b) => b.getBoundingClientRect().bottom)]; })()`);
+    for (const bottom of open.slice(1)) assert.ok(bottom <= open[0], `a button ends at ${bottom}, the dialog at ${open[0]}`);
+    await h.evaluate(`document.querySelector('dialog[open]').close()`);
+    await h.evaluate(`document.querySelector('[data-proxy-for="btn-window-notes"]').click()`);
+    await h.settle();
+    await h.passTime(600);
+    // Empty notes open as text to write: else Edit opens it.
+    await h.evaluate(`[...document.querySelectorAll('.floating-window button')].find((b) => b.textContent.trim() === 'Edit')?.click()`);
+    await h.settle();
+    const overlap = await h.evaluate(`(() => {
+      const text = document.querySelector('.notes-source').getBoundingClientRect();
+      const foot = document.querySelector('.notes-source').closest('.floating-window').querySelector('.window-footer').getBoundingClientRect();
+      return [text.bottom, foot.top, foot.bottom];
+    })()`);
+    assert.ok(overlap[0] <= overlap[1] + 1, `the text field ends at ${overlap[0]}, the buttons start at ${overlap[1]}`);
+    assert.ok(overlap[2] <= LAND.height + 1, `the buttons end at ${overlap[2]}`);
+    assert.deepEqual(h.exceptions(), []);
+  } finally {
+    await h.stop();
+  }
+});
+
+test('a double-tap on a block or a part edits its text, as a double-click does', async () => {
+  const h = await start({ docs: { mod: modulator(), amp: amplifier() }, ...PHONE });
+  try {
+    await phone(h);
+    await h.open('mod');
+    const { world } = helpers(h);
+    const touch = (type, ...pts) => h.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(({ x, y }, id) => ({ x, y, id })) });
+    const doubleTap = async (refdes) => {
+      const b = await h.evaluate(`${h.module('editor-state.js')}.then((m) => m.editor.circuit.components.get('${refdes}').bboxWorld())`);
+      const p = await world(b.x + b.w / 2, b.y + b.h / 2);
+      for (let i = 0; i < 2; i++) {
+        await touch('touchStart', p);
+        await touch('touchEnd');
+        await h.settle();
+      }
+      await h.passTime(400);
+      await h.settle();
+    };
+    const editing = () => h.evaluate(`(() => { const el = document.activeElement; return /INPUT|TEXTAREA/.test(el.tagName) || el.isContentEditable ? el.value ?? el.textContent : null; })()`);
+    await doubleTap('H1');
+    assert.match(await editing() || '', /tf\(/, 'the block edits its transfer function');
+    assert.equal(await h.evaluate(`document.getElementById('component-context-menu').hidden`), true);
+    await h.key('Escape');
+    await h.settle();
+    await h.open('amp');
+    await doubleTap('RD');
+    assert.notEqual(await editing(), null, 'the resistor edits its text');
     assert.deepEqual(h.exceptions(), []);
   } finally {
     await h.stop();

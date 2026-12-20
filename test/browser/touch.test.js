@@ -48,6 +48,11 @@ describe('touch', { skip: browserSkip() }, () => {
   const ring = () => h.evaluate(`[...document.querySelectorAll('.radial-menu:not(.radial-chosen) .radial-item')].map((el) => { const r = el.getBoundingClientRect(); return { label: el.textContent.trim(), x: r.x + r.width / 2, y: r.y + r.height / 2 }; })`);
   const insertBody = () => h.evaluate(`(() => { const b = document.querySelector('.insert-menu-body'); if (!b) return null; const r = b.getBoundingClientRect(); return { top: b.scrollTop, x: r.x + r.width / 2, y: r.y, h: r.height }; })()`);
   const middle = (selector) => h.evaluate(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+  /** Select the object at `p`, then open its menu with More on the touch bar. */
+  const openMenuOf = async (p) => {
+    await slowTap(p);
+    await slowTap(await middle('#touch-menu'));
+  };
   /** A press with the mouse: the mouse's sizes, and no touch bar. */
   const mouseInput = async () => {
     await h.mouse('mousePressed', paper.x, paper.y);
@@ -227,7 +232,7 @@ describe('touch', { skip: browserSkip() }, () => {
     await h.evaluate(`window.__run('set RD --color red')`);
     const sizes = (root) => h.evaluate(`(() => { const all = [...document.querySelectorAll('${root} .swatch')].filter((el) => el.getClientRects().length); all.find((el) => el.getAttribute('aria-checked') === 'true')?.focus(); return { count: all.length, sizes: [...new Set(all.map((el) => getComputedStyle(el).width + ' ' + getComputedStyle(el).height))] }; })()`);
     const p = await center('RD');
-    await tap(p); await tap(p);
+    await openMenuOf(p);
     const menu = await sizes('#component-context-menu');
     assert.ok(menu.count > 5);
     assert.deepEqual(menu.sizes, ['28px 28px']);
@@ -302,7 +307,7 @@ describe('touch', { skip: browserSkip() }, () => {
     assert.notEqual(await place(), was);
   });
 
-  test('a tap selects and a double tap opens the menu; on paper it opens the parts list', async () => {
+  test('a tap selects, a double tap edits the text, and More opens the menu; on paper a double tap opens the parts list', async () => {
     const m1 = await center('M1');
     await slowTap(m1);
     assert.deepEqual(await selection(), ['M1']);
@@ -311,6 +316,11 @@ describe('touch', { skip: browserSkip() }, () => {
     assert.deepEqual(await selection(), []);
     await tap(m1);
     await tap(m1);
+    assert.equal(await menuOpen(), false);
+    assert.equal(await h.evaluate(`!!document.activeElement.closest('.inline-editor, .label-inline-editor') || /INPUT|TEXTAREA/.test(document.activeElement.tagName) || document.activeElement.isContentEditable`), true, 'the text opens to edit');
+    await h.key('Escape');
+    await h.passTime(1000);
+    await openMenuOf(m1);
     assert.equal(await menuOpen(), true);
     await h.key('Escape');
     await h.passTime(1000);
@@ -548,9 +558,7 @@ describe('touch', { skip: browserSkip() }, () => {
     assert.deepEqual(await ed('[e.selectedNets.size, e.selectedWires.size, e.selectedWire]'), [1, 0, null]);
     assert.equal(await menuOpen(), false);
     const rd = await center('RD');
-    await tap(rd);
-    await tap(rd);
-    await h.passTime(1000);
+    await openMenuOf(rd);
     const frame = () => h.evaluate(`(() => { const m = document.getElementById('component-context-menu'); const r = m.getBoundingClientRect(); return { inside: r.top >= 0 && r.bottom <= innerHeight, wide: m.scrollWidth <= m.clientWidth }; })()`);
     assert.deepEqual(await frame(), { inside: true, wide: true });
     await h.evaluate(`[...document.querySelectorAll('#component-context-menu > button, #component-context-menu > div > button')].find((b) => b.textContent.startsWith('Select')).scrollIntoView({ block: 'center' })`);

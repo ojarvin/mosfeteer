@@ -19,6 +19,8 @@ import { GUIDES, guideDocUrl, guideRuns, searchGuides } from './guides.js';
 import { GREEK_LOWER, GREEK_UPPER, TEX_SPACES, TEX_STRUCTURES, TEX_SYMBOLS } from '../core/tex-markup.js';
 import { texToMathML } from '../core/render.js';
 import { helpKeyNodes } from './key-text.js';
+import { compactLayout } from './compact-layout.js';
+import { buttonIcon } from './icons.js';
 
 let helpCommandText = '';
 let shownGuide = GUIDES[0].id;
@@ -229,6 +231,11 @@ function renderGuide(guide) {
   if (!host) return;
   host.replaceChildren();
   if (!guide) return;
+  // On a phone the guide takes the place of the list: a button goes back to it.
+  const back = Object.assign(document.createElement('button'), { type: 'button', className: 'help-guide-back compact-only' });
+  back.append(buttonIcon('chevron-left'), 'All guides');
+  back.addEventListener('click', () => setGuideRead(false));
+  host.append(back);
   const steps = document.createElement('ol');
   steps.className = 'help-guide-steps';
   for (const step of guide.steps) steps.append(appendGuideText(document.createElement('li'), step));
@@ -286,6 +293,7 @@ function renderGuides() {
     item.addEventListener('click', () => {
       shownGuide = guide.id;
       renderGuides();
+      setGuideRead(true);
     });
     return item;
   }));
@@ -295,10 +303,17 @@ function renderGuides() {
   renderGuide(guides.find((guide) => guide.id === shownGuide));
 }
 
+/** On a phone, show the guide (true) or the list of the guides (false). */
+function setGuideRead(read) {
+  document.querySelector('.help-guides')?.toggleAttribute('data-reading', read);
+  document.getElementById('help-guide')?.scrollTo?.(0, 0);
+}
+
 /** Open Learn's Guides tab on one guide. */
 export function showGuide(id) {
   if (!GUIDES.some((guide) => guide.id === id)) return;
   shownGuide = id;
+  setGuideRead(true);
   const search = document.getElementById('help-guide-search');
   if (search) search.value = '';
   if (helpDialog && !helpDialog.open) showHelp('guides');
@@ -316,8 +331,9 @@ function showTab(name) {
   if (name === 'math') renderMath();
   if (name === 'tips') renderTips();
   if (name === 'guides') renderGuides();
-  if (name === 'keys') helpSearch?.focus();
-  else if (name === 'guides') document.getElementById('help-guide-search')?.focus();
+  // On a phone a search field takes focus only from a tap: no keyboard opens.
+  if (name === 'keys' && !compactLayout()) helpSearch?.focus();
+  else if (name === 'guides' && !compactLayout()) document.getElementById('help-guide-search')?.focus();
   else helpDialog.querySelector(`[data-help-tab="${name}"]`)?.focus();
 }
 
@@ -368,7 +384,10 @@ export function installHelp() {
     if (ev.key === 'Enter') ev.preventDefault();
   });
   const guideSearch = document.getElementById('help-guide-search');
-  guideSearch?.addEventListener('input', renderGuides);
+  guideSearch?.addEventListener('input', () => {
+    setGuideRead(false);
+    renderGuides();
+  });
   guideSearch?.addEventListener('keydown', (ev) => {
     if (ev.key === 'Enter') ev.preventDefault();
   });

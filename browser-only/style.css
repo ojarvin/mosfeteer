@@ -3481,6 +3481,10 @@ body:not(.atlas-mode) .toolbar {
   display: grid;
   gap: var(--space-1);
   min-width: 15rem;
+  /* At the middle of the pane: as wide as its text, and never wider than the pane. */
+  width: max-content;
+  max-width: calc(100% - 2 * var(--space-4));
+  box-sizing: border-box;
   padding: var(--space-8);
   background: color-mix(in srgb, var(--bg-panel) 94%, transparent);
   border: 1px solid var(--border);
@@ -3567,7 +3571,7 @@ button.app-mark-button:active {
   grid-template-columns: 5.6rem minmax(0, 1fr);
   align-items: center;
   gap: var(--space-5);
-  height: 32px;
+  min-height: 32px;
   padding: 0 var(--space-4);
   text-align: left;
   background: transparent;
@@ -3611,6 +3615,12 @@ button.app-mark-button:active {
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
+}
+
+/* A narrow pane: a long action goes to a second line. */
+.empty-state-text {
+  white-space: normal;
+  padding-block: var(--space-2);
 }
 
 .empty-state .empty-state-recent button {
@@ -10578,6 +10588,11 @@ html.dark[data-accent] {
   height: var(--touch-h-sm);
 }
 
+/* Text about the pointer and the keys: a finger has neither. */
+:root[data-touch] .pointer-only {
+  display: none;
+}
+
 /* The keys beside the items are for a keyboard. */
 :root[data-touch] .component-context-menu .context-item-shortcut,
 :root[data-touch] :is(.toolbar-menu, .empty-state, .insert-menu-item, .arrange-picker-item) kbd {
@@ -10591,7 +10606,7 @@ html.dark[data-accent] {
 
 :root[data-touch] .empty-state button {
   grid-template-columns: minmax(0, 1fr) auto;
-  height: var(--touch-h);
+  min-height: var(--touch-h);
 }
 
 /* x₂ and x² beside a text field (markup-bar.js). */
@@ -11046,6 +11061,8 @@ html.dark[data-accent] {
    whole. */
 :root[data-layout] .analysis-mode {
   align-self: stretch;
+  /* A row that scrolls has no least height of its own: it keeps its height. */
+  flex-shrink: 0;
   max-width: 100%;
   overflow-x: auto;
   scrollbar-width: none;
@@ -11268,4 +11285,87 @@ html.dark[data-accent] {
   width: 1px;
   height: 16px;
   margin-top: -8px;
+}
+
+/* Learn on a phone: the tabs take a row of their own below the title, each
+   with its icon above a short label. */
+:root[data-layout] .help-dialog {
+  width: calc(100vw - 2 * var(--space-4));
+  padding: var(--space-6);
+}
+
+:root[data-layout] .help-head {
+  flex-wrap: wrap;
+  gap: var(--space-4);
+}
+
+:root[data-layout] .help-head .help-tabs {
+  order: 1;
+  flex: 1 0 100%;
+  display: flex;
+}
+
+:root[data-layout] .help-tabs button {
+  flex: 1 1 0;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--space-1);
+  height: auto;
+  min-height: 44px;
+  padding: var(--space-2) 0;
+  font-size: var(--text-xs);
+}
+
+/* Dialog buttons on a phone: the actions on the left wrap, and Cancel and the
+   main action keep a row of their own at the right. */
+:root[data-layout] .dialog-actions {
+  flex-wrap: wrap;
+}
+
+:root[data-layout] .dialog-actions-gap:not(:first-child) {
+  flex: 1 0 100%;
+  height: 0;
+}
+
+/* The export's name takes the row; the file endings go below it. */
+:root[data-layout] .export-dialog .export-name-row {
+  grid-template-columns: var(--name-w) minmax(0, 1fr);
+}
+
+:root[data-layout] .export-dialog .export-name-row .export-extensions {
+  grid-column: 2;
+}
+
+/* Learn's keys: the key above its description. */
+:root[data-layout] .help-row {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1);
+}
+
+/* Learn's guides on a phone: the list, or one guide in its place. */
+:root[data-layout] .help-guides {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+:root[data-layout] .help-guides[data-reading] .help-guide-list,
+:root[data-layout] .help-guides:not([data-reading]) .help-guide {
+  display: none;
+}
+
+.help-guide-back {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-4);
+}
+
+/* A short screen: the notes' text field gives up its least height, so the
+   buttons below it stay in view. */
+:root[data-layout] .notes-source {
+  min-height: 4em;
+}
+
+/* On its side, the file list leaves room for the buttons of its dialog. */
+:root[data-orientation="landscape"] .file-dialog-list {
+  height: max(4rem, calc(100dvh - 19rem));
 }

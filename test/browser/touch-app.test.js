@@ -21,6 +21,8 @@ describe('touch, as an app', { skip: browserSkip() }, () => {
   const tap = async (p) => { await touch('touchStart', p); await touch('touchEnd'); await h.settle(); };
   const slowTap = async (p) => { await tap(p); await h.passTime(1000); };
   const doubleTap = async (p) => { await tap(p); await tap(p); };
+  /** Select the object at `p`, then open its menu with More on the touch bar. */
+  const menuOf = async (p) => { await slowTap(p); await slowTap(await middle('#touch-menu')); };
   const middle = (selector) => h.evaluate(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
   const menuItem = async (text) => {
     const point = await itemPoint(text);
@@ -223,14 +225,16 @@ describe('touch, as an app', { skip: browserSkip() }, () => {
     };
     const label = await ed(`(() => { const b = c.labelOf('RD').bbox(); return { x: b.x + b.w / 2, y: b.y + b.h / 2 }; })()`);
     await doubleTap(await at(label.x, label.y));
+    await check('a double tap on a text');
+    await menuOf(await at(label.x, label.y));
     await tap(await menuItem('Edit text…'));
     await check('Edit text');
     const m1 = await ed(`(() => { const b = c.components.get('M1').bboxWorld(); return { x: b.x + b.w / 2, y: b.y + b.h / 2 }; })()`);
-    await doubleTap(await at(m1.x, m1.y));
+    await menuOf(await at(m1.x, m1.y));
     await tap(await menuItem('Rename…'));
     await check('Rename');
     for (const [submenu, item] of [['Sizing', 'Add W/L…']]) {
-      await doubleTap(await at(m1.x, m1.y));
+      await menuOf(await at(m1.x, m1.y));
       await tap(await menuItem(submenu));
       const point = await menuItem(item);
       await tap(point);
@@ -253,7 +257,7 @@ describe('touch, as an app', { skip: browserSkip() }, () => {
     await h.evaluate(`${h.module('side-panel.js')}.then((m) => m.setSidePanelVisible(false))`);
     await h.settle();
     const rename = async (point, item, name) => {
-      await doubleTap(point);
+      await menuOf(point);
       await tap(await menuItem(item));
       const field = await h.evaluate(`(() => { const f = document.activeElement; const r = f.getBoundingClientRect(); return { input: f.matches('.label-prompt input'), left: r.left, right: innerWidth - r.right, top: r.top, width: r.width }; })()`);
       assert.ok(field.input && field.width > 40 && field.left >= 0 && field.right >= 0 && field.top >= 0, JSON.stringify(field));

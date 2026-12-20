@@ -6987,6 +6987,9 @@ const touchInput = touchSurface(canvasEl, {
   },
   doubleTap(ev) {
     const w = clientToWorld(ev.clientX, ev.clientY);
+    // A part or a text opens its text as a double-click does. The keyboard
+    // opens only from the tap itself: the edit does not wait.
+    if (!linkBubbleAt(w) && editorIdle() && editTextOf(targetAt(w), w)) return;
     if (hasSelectableObjectAt(w) || linkBubbleAt(w)) {
       openContextMenuAt(ev.clientX, ev.clientY);
       return;
@@ -7167,6 +7170,20 @@ window.addEventListener('blur', () => {
 // child label; reference markers create the same provisional child label when
 // one is missing.
 let bubbleDoubleClickAt = -Infinity;
+/** A double-click or a double-tap on a part or a text: edit its text (the
+ *  name, the value, a block's function). False when the target has none. */
+function editTextOf(target, w) {
+  if (isAnnotationTarget(target)) return false;
+  if (target?.kind === 'label') {
+    editLabelOpened(target.label, w);
+    return true;
+  }
+  const component = target?.kind === 'pin' || target?.kind === 'part' ? circuit.components.get(target.refdes) : null;
+  if (!component) return false;
+  openComponentChildLabelEditor(component);
+  return true;
+}
+
 canvasEl.addEventListener('dblclick', (ev) => {
   if (performance.now() - bubbleDoubleClickAt < 1000) return;
   if (linkBubbleAt(clientToWorld(ev.clientX, ev.clientY))) return;
@@ -7174,11 +7191,9 @@ canvasEl.addEventListener('dblclick', (ev) => {
   const target = targetAt(w);
   // An annotation's double-click acts on the press (canvasMouseDown).
   if (isAnnotationTarget(target)) return;
-  if (target?.kind === 'label') editLabelOpened(target.label, w);
-  else {
-    const component = target?.kind === 'pin' || target?.kind === 'part' ? circuit.components.get(target.refdes) : null;
-    if (component) openComponentChildLabelEditor(component);
-    else if (target?.kind === 'wire') {
+  if (editTextOf(target, w)) return;
+  {
+    if (target?.kind === 'wire') {
       selectedWire = null;
       selectedWires.clear();
       selectedNets = new Set([target.hit.net.id]);

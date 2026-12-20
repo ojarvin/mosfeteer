@@ -5,6 +5,7 @@
  * option rules are in core/analysis/options.js and analysis-state.js.
  */
 
+import { compactLayout } from './compact-layout.js';
 import { Circuit, INTERFACE_PIN_TYPES, analysisSignature, canonicalNetName, parseLabelRuns } from '../core/model.js';
 import { nameList } from '../core/bus.js';
 import { numericLoopGain, numericSmallSignal } from '../core/analysis/engine.js';
@@ -872,7 +873,8 @@ function openAnalysisDialog(targetNetId, { focus = true } = {}) {
   syncAnalysisButton(true);
   // Shift+S gives the window the keyboard, not its first field, so Shift+S
   // there closes it again.
-  if (focus) analysisInput?.focus();
+  // On a phone, a focused field scrolls the sheet past its mode row.
+  if (focus && !compactLayout()) analysisInput?.focus();
   else analysisDialog.focus({ preventScroll: true });
 }
 

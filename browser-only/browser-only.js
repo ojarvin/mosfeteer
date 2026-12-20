@@ -61677,6 +61677,7 @@ __exports.analysisNetTargets = analysisNetTargets;
 __exports.applyComponentAnalysis = applyComponentAnalysis;
 __exports.applyNetAnalysis = applyNetAnalysis;
 __exports.installAnalysisUi = installAnalysisUi;
+let compactLayout; __bind(() => { ({ compactLayout } = __require("src/web/compact-layout.js")); });
 let Circuit, INTERFACE_PIN_TYPES, analysisSignature, canonicalNetName, parseLabelRuns; __bind(() => { ({ Circuit, INTERFACE_PIN_TYPES, analysisSignature, canonicalNetName, parseLabelRuns } = __require("src/core/model.js")); });
 let nameList; __bind(() => { ({ nameList } = __require("src/core/bus.js")); });
 let numericLoopGain, numericSmallSignal; __bind(() => { ({ numericLoopGain, numericSmallSignal } = __require("src/core/analysis/engine.js")); });
@@ -61710,6 +61711,7 @@ let deriveInThread, deriving, stopDerive; __bind(() => { ({ deriveInThread, deri
  * target on the canvas, and annotating results into the drawing. The form's
  * option rules are in core/analysis/options.js and analysis-state.js.
  */
+
 
 
 
@@ -62578,7 +62580,8 @@ function openAnalysisDialog(targetNetId, { focus = true } = {}) {
   syncAnalysisButton(true);
   // Shift+S gives the window the keyboard, not its first field, so Shift+S
   // there closes it again.
-  if (focus) analysisInput?.focus();
+  // On a phone, a focused field scrolls the sheet past its mode row.
+  if (focus && !compactLayout()) analysisInput?.focus();
   else analysisDialog.focus({ preventScroll: true });
 }
 
@@ -87134,7 +87137,9 @@ const GUIDES = Object.freeze([
     steps: [
       'Move two fingers to move the view. Move them apart or together to zoom.',
       'Tap an object to select it. Then drag it to move it. A drag on an object that is not selected moves the view. A wire and a pin take a drag immediately.',
-      'Double-tap an object to open its menu. Double-tap an empty area to open the parts list. To filter the list, tap its text field and type.',
+      'Double-tap a part or a text to edit its name, value, or text. Double-tap a different object to open its menu.',
+      'To open the menu of the selected object, tap **More** on the touch bar.',
+      'Double-tap an empty area to open the parts list. To filter the list, tap its text field and type.',
       'To select a whole net, double-tap one of its wires and tap **Select whole net**.',
       'Hold a finger on the drawing to open the ring. Slide to an item and let go. You can also let go first and then tap an item.',
       'To put a part, drag until the part is at the correct place, and then let go. Tap **Cancel** to stop.',
@@ -87150,7 +87155,7 @@ const GUIDES = Object.freeze([
       'To see the name of a button, hold it.',
       'In a plot or a reference window, two fingers also move the view and zoom. Double-tap to see it all. Tap a plot to read its values.',
       'On a phone, the tools are in a row at the bottom of the screen. Tap **Tools** to move, copy, align, or delete objects.',
-      'On a phone, the selection bar shows above the tools. Tap **More** to open the menu of the selected object.',
+      'On a phone, the touch bar shows above the tools when you select an object.',
       'On a phone, the menu at the top right has Save, Settings, Help, the parts list, and the windows.',
       'On a phone, a window opens as a sheet above the tools. Drag its title bar up or down to change its height.',
       'Tap the title bar of a sheet to fold it. Tap it again to open it. The last window that you opened shows.',
@@ -87887,6 +87892,8 @@ let GUIDES, guideDocUrl, guideRuns, searchGuides; __bind(() => { ({ GUIDES, guid
 let GREEK_LOWER, GREEK_UPPER, TEX_SPACES, TEX_STRUCTURES, TEX_SYMBOLS; __bind(() => { ({ GREEK_LOWER, GREEK_UPPER, TEX_SPACES, TEX_STRUCTURES, TEX_SYMBOLS } = __require("src/core/tex-markup.js")); });
 let texToMathML; __bind(() => { ({ texToMathML } = __require("src/core/render.js")); });
 let helpKeyNodes; __bind(() => { ({ helpKeyNodes } = __require("src/web/key-text.js")); });
+let compactLayout; __bind(() => { ({ compactLayout } = __require("src/web/compact-layout.js")); });
+let buttonIcon; __bind(() => { ({ buttonIcon } = __require("src/web/icons.js")); });
 /**
  * Learn (?): the one place to learn the editor. Its tabs are the keymap and
  * command reference (searchable, with the guides that match), the guides
@@ -87894,6 +87901,8 @@ let helpKeyNodes; __bind(() => { ({ helpKeyNodes } = __require("src/web/key-text
  * hovering one names its type and pins), the TeX the labels take, and
  * each tip. Settings holds preferences only.
  */
+
+
 
 
 
@@ -88118,6 +88127,11 @@ function renderGuide(guide) {
   if (!host) return;
   host.replaceChildren();
   if (!guide) return;
+  // On a phone the guide takes the place of the list: a button goes back to it.
+  const back = Object.assign(document.createElement('button'), { type: 'button', className: 'help-guide-back compact-only' });
+  back.append(buttonIcon('chevron-left'), 'All guides');
+  back.addEventListener('click', () => setGuideRead(false));
+  host.append(back);
   const steps = document.createElement('ol');
   steps.className = 'help-guide-steps';
   for (const step of guide.steps) steps.append(appendGuideText(document.createElement('li'), step));
@@ -88175,6 +88189,7 @@ function renderGuides() {
     item.addEventListener('click', () => {
       shownGuide = guide.id;
       renderGuides();
+      setGuideRead(true);
     });
     return item;
   }));
@@ -88184,10 +88199,17 @@ function renderGuides() {
   renderGuide(guides.find((guide) => guide.id === shownGuide));
 }
 
+/** On a phone, show the guide (true) or the list of the guides (false). */
+function setGuideRead(read) {
+  document.querySelector('.help-guides')?.toggleAttribute('data-reading', read);
+  document.getElementById('help-guide')?.scrollTo?.(0, 0);
+}
+
 /** Open Learn's Guides tab on one guide. */
 function showGuide(id) {
   if (!GUIDES.some((guide) => guide.id === id)) return;
   shownGuide = id;
+  setGuideRead(true);
   const search = document.getElementById('help-guide-search');
   if (search) search.value = '';
   if (helpDialog && !helpDialog.open) showHelp('guides');
@@ -88205,8 +88227,9 @@ function showTab(name) {
   if (name === 'math') renderMath();
   if (name === 'tips') renderTips();
   if (name === 'guides') renderGuides();
-  if (name === 'keys') helpSearch?.focus();
-  else if (name === 'guides') document.getElementById('help-guide-search')?.focus();
+  // On a phone a search field takes focus only from a tap: no keyboard opens.
+  if (name === 'keys' && !compactLayout()) helpSearch?.focus();
+  else if (name === 'guides' && !compactLayout()) document.getElementById('help-guide-search')?.focus();
   else helpDialog.querySelector(`[data-help-tab="${name}"]`)?.focus();
 }
 
@@ -88257,7 +88280,10 @@ function installHelp() {
     if (ev.key === 'Enter') ev.preventDefault();
   });
   const guideSearch = document.getElementById('help-guide-search');
-  guideSearch?.addEventListener('input', renderGuides);
+  guideSearch?.addEventListener('input', () => {
+    setGuideRead(false);
+    renderGuides();
+  });
   guideSearch?.addEventListener('keydown', (ev) => {
     if (ev.key === 'Enter') ev.preventDefault();
   });
@@ -100122,6 +100148,9 @@ const touchInput = touchSurface(canvasEl, {
   },
   doubleTap(ev) {
     const w = clientToWorld(ev.clientX, ev.clientY);
+    // A part or a text opens its text as a double-click does. The keyboard
+    // opens only from the tap itself: the edit does not wait.
+    if (!linkBubbleAt(w) && editorIdle() && editTextOf(targetAt(w), w)) return;
     if (hasSelectableObjectAt(w) || linkBubbleAt(w)) {
       openContextMenuAt(ev.clientX, ev.clientY);
       return;
@@ -100302,6 +100331,20 @@ window.addEventListener('blur', () => {
 // child label; reference markers create the same provisional child label when
 // one is missing.
 let bubbleDoubleClickAt = -Infinity;
+/** A double-click or a double-tap on a part or a text: edit its text (the
+ *  name, the value, a block's function). False when the target has none. */
+function editTextOf(target, w) {
+  if (isAnnotationTarget(target)) return false;
+  if (target?.kind === 'label') {
+    editLabelOpened(target.label, w);
+    return true;
+  }
+  const component = target?.kind === 'pin' || target?.kind === 'part' ? circuit.components.get(target.refdes) : null;
+  if (!component) return false;
+  openComponentChildLabelEditor(component);
+  return true;
+}
+
 canvasEl.addEventListener('dblclick', (ev) => {
   if (performance.now() - bubbleDoubleClickAt < 1000) return;
   if (linkBubbleAt(clientToWorld(ev.clientX, ev.clientY))) return;
@@ -100309,11 +100352,9 @@ canvasEl.addEventListener('dblclick', (ev) => {
   const target = targetAt(w);
   // An annotation's double-click acts on the press (canvasMouseDown).
   if (isAnnotationTarget(target)) return;
-  if (target?.kind === 'label') editLabelOpened(target.label, w);
-  else {
-    const component = target?.kind === 'pin' || target?.kind === 'part' ? circuit.components.get(target.refdes) : null;
-    if (component) openComponentChildLabelEditor(component);
-    else if (target?.kind === 'wire') {
+  if (editTextOf(target, w)) return;
+  {
+    if (target?.kind === 'wire') {
       selectedWire = null;
       selectedWires.clear();
       selectedNets = new Set([target.hit.net.id]);

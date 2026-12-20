@@ -214,7 +214,10 @@ a wire, or a pin that starts a wire, it edits as the mouse's; a pen's drag
 edits on any object and boxes on paper. A tool that
 places (a ghost, a wire's next point, a label) aims while the finger is down
 and acts where it lifts; with the Wire tool a drag draws from its press. A
-double tap opens an object's context menu, on paper the insert menu. A hold
+double tap on a part or a text edits its text as a double-click does
+(`editTextOf`, in the tap so the keyboard opens); on a different object it
+opens the context menu, and on paper the insert menu. The touch bar's More
+opens the selection's menu. A hold
 opens the radial menu, which stays open when it is let go in the center
 (`keepRadialMenu`). The input is told by each event's `pointerType`, never
 by the device. The touch bar (`src/web/touch-bar.js`) shows after touch or
