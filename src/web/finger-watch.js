@@ -13,10 +13,55 @@
 /** How far apart a finger's two events can be, in px. */
 const SAME_PLACE = 40;
 
-const watches = new Set();
+const watches = new Map(); // fingers -> lose(fingers that are gone)
+const changes = new Set();
+
+/** How many touches the last touch event of the page names, or null before
+ *  the first one. A pen without touch events is not on this count. */
+let glass = null;
+
+/** A finger is on the glass. A pen without touch events counts by its own
+ *  pointer. */
+const present = (finger) => glass !== 0 || (finger.pen && finger.touch === null);
 
 /** Whether a finger or a pen is on an element that is watched. */
-export const fingerDown = () => [...watches].some((fingers) => fingers.size > 0);
+export const fingerDown = () => [...watches.keys()].some((fingers) => [...fingers.values()].some(present));
+
+/** Run `fn()` after a change of the fingers that are down. Returns a function
+ *  that stops it. */
+export function onFingersChange(fn) {
+  changes.add(fn);
+  return () => changes.delete(fn);
+}
+const changed = () => { for (const fn of changes) fn(); };
+
+/** Let go of each finger that the touches on the glass do not name. With no
+ *  touch on the glass, a finger with no touch goes too. (The end of a touch
+ *  ends its own finger: watchFingers.) */
+function sweep(touches) {
+  const held = new Set([...touches].map((touch) => touch.identifier));
+  for (const [fingers, lose] of watches) {
+    const gone = [...fingers.values()].filter((finger) => (finger.touch === null ? !touches.length && !finger.pen : touches.length && !held.has(finger.touch)));
+    if (gone.length) lose(gone);
+  }
+}
+
+/** The touches of the page. A touch on a control, or on an element that a
+ *  repaint removes, also counts. The page does not hear the end of a touch
+ *  on a removed element, so its target tells it too. */
+function count(ev) {
+  glass = ev.touches.length;
+  if (ev.type === 'touchstart') {
+    sweep(ev.touches);
+    for (const type of ['touchend', 'touchcancel']) ev.target.addEventListener(type, count);
+  } else if (!glass) {
+    // The pointer events of the lift have their turn first.
+    setTimeout(() => { if (!glass) sweep([]); changed(); }, 0);
+  }
+}
+if (globalThis.window) {
+  for (const type of ['touchstart', 'touchend', 'touchcancel']) window.addEventListener(type, count, { capture: true, passive: true });
+}
 
 /**
  * Watch the fingers on `el` whose press `own(target)` takes.
@@ -27,8 +72,11 @@ export const fingerDown = () => [...watches].some((fingers) => fingers.size > 0)
  */
 export function watchFingers(el, { own, left, up, cancel }) {
   const fingers = new Map(); // pointerId -> { id, pen, at, touch, starts }
-  watches.add(fingers);
   let landed = []; // the touches that have no pointer yet
+  watches.set(fingers, (gone) => {
+    for (const finger of gone) fingers.delete(finger.id);
+    left(gone.map((finger) => finger.id));
+  });
 
   /** Take the nearest of `items` to `at`, when it is the same place. */
   const nearest = (items, at, placeOf) => {
@@ -43,7 +91,7 @@ export function watchFingers(el, { own, left, up, cancel }) {
   };
   const touchPlace = (touch) => ({ x: touch.clientX, y: touch.clientY });
 
-  const gone = (ev) => fingers.delete(ev.pointerId);
+  const gone = (ev) => { if (fingers.delete(ev.pointerId)) changed(); };
   window.addEventListener('pointerup', gone);
   window.addEventListener('pointercancel', gone);
 
@@ -59,6 +107,7 @@ export function watchFingers(el, { own, left, up, cancel }) {
         if (ev.type === 'touchend') up(end);
         else cancel(end);
       }
+      changed();
     }, 0);
   };
 
@@ -91,6 +140,7 @@ export function watchFingers(el, { own, left, up, cancel }) {
     if (!lost.length) return;
     for (const finger of lost) fingers.delete(finger.id);
     left(lost.map((finger) => finger.id));
+    changed();
   }, { passive: true });
 
   return {
@@ -103,6 +153,7 @@ export function watchFingers(el, { own, left, up, cancel }) {
     clear() {
       fingers.clear();
       landed = [];
+      changed();
     },
   };
 }

@@ -42,7 +42,10 @@ the drawing and the Atlas's desk each give it a host. A tablet can lose the
 `pointerup` of a finger, else each later touch is a pinch: `watchFingers`
 (`src/web/finger-watch.js`) links each pointer to its touch by where it landed,
 in each order of the two events, and lets go of a pointer whose touch is gone.
-With touch the toolbars dim only when a finger is down. Safari does not always send `dblclick`, so
+It reads the page's touches at each touch event, on a control too: a touch
+event with no touch on the glass lets go of each finger, so a lost finger
+never keeps the toolbars dim (`onFingersChange`). With touch the toolbars dim
+only when a finger is down. Safari does not always send `dblclick`, so
 `installDoubleTaps` sends it for the lists and the windows; never rely on the
 browser's after touch. A tablet shows its keyboard only for a field that gets
 the focus inside the tap: no `setTimeout`, frame, or await between the tap and
@@ -203,7 +206,10 @@ and cancel a drag in progress, except beside a ghost that one finger holds
 stays under the first finger, and the second one, by what it does first,
 twists (90 degrees a step), zooms, or taps (a flip: beside the first finger
 left to right, above or below it top to bottom). A finger's drag on paper pans,
-on an object edits as the mouse's; a pen's drag on paper boxes. A tool that
+and so does its drag on a part, a label, or an annotation that is not
+selected (`mustSelectBeforeDrag`): a tap selects first. On a selected object,
+a wire, or a pin that starts a wire, it edits as the mouse's; a pen's drag
+edits on any object and boxes on paper. A tool that
 places (a ghost, a wire's next point, a label) aims while the finger is down
 and acts where it lifts; with the Wire tool a drag draws from its press. A
 double tap opens an object's context menu, on paper the insert menu. A hold

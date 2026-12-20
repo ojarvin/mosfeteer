@@ -74,7 +74,7 @@ import { closeComponentContextMenu, openContextMenuAt, installContextMenu } from
 import { installRightPress, noteRightPress } from './right-press.js';
 import { installDoubleTaps, touchSurface } from './touch-surface.js';
 import { installTouchBar, selectingMore, syncTouchBar, usingTouch } from './touch-bar.js';
-import { fingerDown } from './finger-watch.js';
+import { fingerDown, onFingersChange } from './finger-watch.js';
 import { installTouchTips } from './touch-tips.js';
 import { installMarkupBar } from './markup-bar.js';
 import { installScreenKeyboard } from './screen-keyboard.js';
@@ -6840,6 +6840,18 @@ function resizeHandleNear(ev) {
   return best;
 }
 
+/** A finger moves a part, a label, or an annotation only after a tap selects
+ *  it: a drag on an object that is not selected moves the view. A wire, and
+ *  a pin that starts a wire, take the drag immediately. */
+function mustSelectBeforeDrag(target) {
+  if (target.kind === 'wire') return false;
+  if (target.kind === 'pin' || target.kind === 'part') {
+    if (target.kind === 'pin' && isPinDragCandidate(circuit.components.get(target.refdes)?.def)) return false;
+    return !multi.has(target.refdes);
+  }
+  return !(target.label && selLabels.has(target.label.id));
+}
+
 /** Forget the last clicks: two slow taps are not a double-click. */
 function forgetClicks() {
   lastLabelClick = null;
@@ -6871,7 +6883,9 @@ const touchInput = touchSurface(canvasEl, {
     if (labelMode || moveMode || copyMode || deleteMode || alignTool || analysisPick || drag) return 'press';
     if (selectingMore()) return 'box';
     const w = clientToWorld(ev.clientX, ev.clientY);
-    return ev.pointerType === 'pen' || resizeHandleNear(ev) || hasSelectableObjectAt(w) || linkBubbleAt(w) ? 'press' : 'pan';
+    if (ev.pointerType === 'pen' || resizeHandleNear(ev) || linkBubbleAt(w)) return 'press';
+    const target = targetAt(w);
+    return target && !mustSelectBeforeDrag(target) ? 'press' : 'pan';
   },
   tap(ev) {
     forgetClicks();
@@ -6945,9 +6959,10 @@ const touchInput = touchSurface(canvasEl, {
     if (drag?.mode === 'pan') panTo(drag, ev.clientX, ev.clientY);
   },
   panEnd() {
+    // The painted pan ends also when a different drag took the place of the pan.
+    if (paintedPan) endPaintedPan();
     if (drag?.mode !== 'pan') return;
     drag = drag.resume || null;
-    endPaintedPan();
     render();
   },
   pinchStart(points) {
@@ -6984,6 +6999,8 @@ afterRender(() => {
 for (const type of ['pointerup', 'pointercancel', 'touchend', 'touchcancel', 'keyup', 'blur']) {
   window.addEventListener(type, () => requestAnimationFrame(syncQuiet));
 }
+// A finger that the tablet lost goes after its events: the chrome comes back then.
+onFingersChange(syncQuiet);
 // Replacing the SVG during a repaint can move the pointer off the old target
 // before the bubbling event reaches the canvas. Feed that event through the
 // same cursor/preview path used by both document kinds.

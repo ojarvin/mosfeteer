@@ -162,6 +162,7 @@ describe('touch', { skip: browserSkip() }, () => {
     const history = await ed('e.history.length');
     const was = await pose();
     assert.deepEqual(was, { x: 0, y: -1 });
+    await slowTap(from);
     await touch('touchStart', from);
     for (let k = 1; k <= 5; k += 1) await touch('touchMove', { x: from.x + 20 * k, y: from.y });
     await h.settle();
@@ -250,7 +251,7 @@ describe('touch', { skip: browserSkip() }, () => {
     assert.equal((await bar()).shown, false);
   });
 
-  test('one finger moves the view from paper and a part from the part, one undo step', async () => {
+  test('one finger moves the view from paper and a part that a tap selected, one undo step', async () => {
     const before = await view();
     await finger(paper, { x: paper.x - 100, y: paper.y });
     await h.settle();
@@ -260,10 +261,38 @@ describe('touch', { skip: browserSkip() }, () => {
     const start = await origin('M1');
     const from = await center('M1');
     const history = await ed('e.history.length');
+    // A part that is not selected: the drag moves the view, not the part.
     await finger(from, { x: from.x + 150, y: from.y });
+    await h.settle();
+    assert.deepEqual(await origin('M1'), start);
+    assert.equal(await ed('e.history.length'), history);
+    assert.ok((await view()).x < after.x);
+    assert.deepEqual(await selection(), []);
+    // A tap selects it, and then the drag moves it.
+    const there = await center('M1');
+    await slowTap(there);
+    assert.deepEqual(await selection(), ['M1']);
+    await finger(there, { x: there.x + 150, y: there.y });
     await h.settle();
     assert.ok((await origin('M1')).x > start.x);
     assert.equal(await ed('e.history.length'), history + 1);
+  });
+
+  test('a label moves by finger only after a tap selects it', async () => {
+    const id = await ed(`[...c.labels.values()].find((l) => l.owner === 'RD').id`);
+    const place = () => ed(`JSON.stringify(c.labels.get('${id}'))`);
+    const labelCenter = () => middle(`[data-label-id="${id}"]`);
+    const was = await place();
+    const from = await labelCenter();
+    await finger(from, { x: from.x + 120, y: from.y });
+    await h.settle();
+    assert.equal(await place(), was);
+    const there = await labelCenter();
+    await slowTap(there);
+    assert.deepEqual(await ed('[...e.selLabels]'), [id]);
+    await finger(there, { x: there.x + 120, y: there.y });
+    await h.settle();
+    assert.notEqual(await place(), was);
   });
 
   test('a tap selects and a double tap opens the menu; on paper it opens the parts list', async () => {

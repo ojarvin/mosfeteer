@@ -163,6 +163,30 @@ describe('touch, as an app', { skip: browserSkip() }, () => {
     for (let i = 0; i < 3; i += 1) await h.key('Escape');
   });
 
+  test('the toolbars are back when the glass is empty, also after a finger whose events were lost', async () => {
+    const rd = await at(0, -320);
+    await h.key('w');
+    await tap(rd);
+    assert.equal(await ed('!!e.wire?.source'), true, 'a wire is on its way');
+    // A pointer that no touch is linked to (the touch lands far from it),
+    // and whose `pointerup` is lost.
+    await h.evaluate(`(() => {
+      const el = document.getElementById('canvas');
+      const far = new Touch({ identifier: 9, target: el, clientX: ${paper.x} + 200, clientY: ${paper.y} });
+      el.dispatchEvent(new TouchEvent('touchstart', { touches: [far], targetTouches: [far], changedTouches: [far], bubbles: true, cancelable: true }));
+      window.__far = far;
+      const pointer = (type, x) => el.dispatchEvent(new PointerEvent(type, { pointerId: 81, pointerType: 'touch', isPrimary: true, button: type === 'pointermove' ? -1 : 0, buttons: 1, clientX: x, clientY: ${paper.y}, bubbles: true, cancelable: true }));
+      pointer('pointerdown', ${paper.x});
+      for (let k = 1; k <= 4; k += 1) pointer('pointermove', ${paper.x} + 10 * k);
+    })()`);
+    await h.settle();
+    assert.equal(await quiet(), true, 'a finger draws');
+    // The page hears that no touch is on the glass.
+    await h.evaluate(`document.getElementById('canvas').dispatchEvent(new TouchEvent('touchend', { touches: [], targetTouches: [], changedTouches: [window.__far], bubbles: true, cancelable: true }))`);
+    await h.until(`!document.documentElement.hasAttribute('data-chrome-quiet')`);
+    for (let i = 0; i < 3; i += 1) await h.key('Escape');
+  });
+
   test('two fingers that land before the page has a rest still zoom', async () => {
     const before = await ed('e.view.w');
     const p = await at(240, 120);

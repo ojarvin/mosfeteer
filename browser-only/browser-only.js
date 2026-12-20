@@ -84761,6 +84761,7 @@ function addFindScope(root, find) {
 };
 
 __modules["src/web/finger-watch.js"] = function (__require, __exports) {
+__exports.onFingersChange = onFingersChange;
 __exports.watchFingers = watchFingers;
 /**
  * The fingers that are on an element. A tablet can lose the `pointerup` of a
@@ -84777,10 +84778,55 @@ __exports.watchFingers = watchFingers;
 /** How far apart a finger's two events can be, in px. */
 const SAME_PLACE = 40;
 
-const watches = new Set();
+const watches = new Map(); // fingers -> lose(fingers that are gone)
+const changes = new Set();
+
+/** How many touches the last touch event of the page names, or null before
+ *  the first one. A pen without touch events is not on this count. */
+let glass = null;
+
+/** A finger is on the glass. A pen without touch events counts by its own
+ *  pointer. */
+const present = (finger) => glass !== 0 || (finger.pen && finger.touch === null);
 
 /** Whether a finger or a pen is on an element that is watched. */
-const fingerDown = () => [...watches].some((fingers) => fingers.size > 0);
+const fingerDown = () => [...watches.keys()].some((fingers) => [...fingers.values()].some(present));
+
+/** Run `fn()` after a change of the fingers that are down. Returns a function
+ *  that stops it. */
+function onFingersChange(fn) {
+  changes.add(fn);
+  return () => changes.delete(fn);
+}
+const changed = () => { for (const fn of changes) fn(); };
+
+/** Let go of each finger that the touches on the glass do not name. With no
+ *  touch on the glass, a finger with no touch goes too. (The end of a touch
+ *  ends its own finger: watchFingers.) */
+function sweep(touches) {
+  const held = new Set([...touches].map((touch) => touch.identifier));
+  for (const [fingers, lose] of watches) {
+    const gone = [...fingers.values()].filter((finger) => (finger.touch === null ? !touches.length && !finger.pen : touches.length && !held.has(finger.touch)));
+    if (gone.length) lose(gone);
+  }
+}
+
+/** The touches of the page. A touch on a control, or on an element that a
+ *  repaint removes, also counts. The page does not hear the end of a touch
+ *  on a removed element, so its target tells it too. */
+function count(ev) {
+  glass = ev.touches.length;
+  if (ev.type === 'touchstart') {
+    sweep(ev.touches);
+    for (const type of ['touchend', 'touchcancel']) ev.target.addEventListener(type, count);
+  } else if (!glass) {
+    // The pointer events of the lift have their turn first.
+    setTimeout(() => { if (!glass) sweep([]); changed(); }, 0);
+  }
+}
+if (globalThis.window) {
+  for (const type of ['touchstart', 'touchend', 'touchcancel']) window.addEventListener(type, count, { capture: true, passive: true });
+}
 
 /**
  * Watch the fingers on `el` whose press `own(target)` takes.
@@ -84791,8 +84837,11 @@ const fingerDown = () => [...watches].some((fingers) => fingers.size > 0);
  */
 function watchFingers(el, { own, left, up, cancel }) {
   const fingers = new Map(); // pointerId -> { id, pen, at, touch, starts }
-  watches.add(fingers);
   let landed = []; // the touches that have no pointer yet
+  watches.set(fingers, (gone) => {
+    for (const finger of gone) fingers.delete(finger.id);
+    left(gone.map((finger) => finger.id));
+  });
 
   /** Take the nearest of `items` to `at`, when it is the same place. */
   const nearest = (items, at, placeOf) => {
@@ -84807,7 +84856,7 @@ function watchFingers(el, { own, left, up, cancel }) {
   };
   const touchPlace = (touch) => ({ x: touch.clientX, y: touch.clientY });
 
-  const gone = (ev) => fingers.delete(ev.pointerId);
+  const gone = (ev) => { if (fingers.delete(ev.pointerId)) changed(); };
   window.addEventListener('pointerup', gone);
   window.addEventListener('pointercancel', gone);
 
@@ -84823,6 +84872,7 @@ function watchFingers(el, { own, left, up, cancel }) {
         if (ev.type === 'touchend') up(end);
         else cancel(end);
       }
+      changed();
     }, 0);
   };
 
@@ -84855,6 +84905,7 @@ function watchFingers(el, { own, left, up, cancel }) {
     if (!lost.length) return;
     for (const finger of lost) fingers.delete(finger.id);
     left(lost.map((finger) => finger.id));
+    changed();
   }, { passive: true });
 
   return {
@@ -84867,6 +84918,7 @@ function watchFingers(el, { own, left, up, cancel }) {
     clear() {
       fingers.clear();
       landed = [];
+      changed();
     },
   };
 }
@@ -86737,7 +86789,7 @@ const GUIDES = Object.freeze([
     intro: 'A finger or a pen does the same work as the mouse. The touch bar at the bottom of the drawing has the actions that usually need a key.',
     steps: [
       'Move two fingers to move the view. Move them apart or together to zoom.',
-      'Tap an object to select it. Drag an object to move it. Drag an empty area with one finger to move the view.',
+      'Tap an object to select it. Then drag it to move it. A drag on an object that is not selected moves the view. A wire and a pin take a drag immediately.',
       'Double-tap an object to open its menu. Double-tap an empty area to open the parts list. To filter the list, tap its text field and type.',
       'To select a whole net, double-tap one of its wires and tap **Select whole net**.',
       'Hold a finger on the drawing to open the ring. Slide to an item and let go. You can also let go first and then tap an item.',
@@ -92575,7 +92627,7 @@ let closeComponentContextMenu, openContextMenuAt, installContextMenu; __bind(() 
 let installRightPress, noteRightPress; __bind(() => { ({ installRightPress, noteRightPress } = __require("src/web/right-press.js")); });
 let installDoubleTaps, touchSurface; __bind(() => { ({ installDoubleTaps, touchSurface } = __require("src/web/touch-surface.js")); });
 let installTouchBar, selectingMore, syncTouchBar, usingTouch; __bind(() => { ({ installTouchBar, selectingMore, syncTouchBar, usingTouch } = __require("src/web/touch-bar.js")); });
-let fingerDown; __bind(() => { ({ fingerDown } = __require("src/web/finger-watch.js")); });
+let fingerDown, onFingersChange; __bind(() => { ({ fingerDown, onFingersChange } = __require("src/web/finger-watch.js")); });
 let installTouchTips; __bind(() => { ({ installTouchTips } = __require("src/web/touch-tips.js")); });
 let installMarkupBar; __bind(() => { ({ installMarkupBar } = __require("src/web/markup-bar.js")); });
 let installScreenKeyboard; __bind(() => { ({ installScreenKeyboard } = __require("src/web/screen-keyboard.js")); });
@@ -99463,6 +99515,18 @@ function resizeHandleNear(ev) {
   return best;
 }
 
+/** A finger moves a part, a label, or an annotation only after a tap selects
+ *  it: a drag on an object that is not selected moves the view. A wire, and
+ *  a pin that starts a wire, take the drag immediately. */
+function mustSelectBeforeDrag(target) {
+  if (target.kind === 'wire') return false;
+  if (target.kind === 'pin' || target.kind === 'part') {
+    if (target.kind === 'pin' && isPinDragCandidate(circuit.components.get(target.refdes)?.def)) return false;
+    return !multi.has(target.refdes);
+  }
+  return !(target.label && selLabels.has(target.label.id));
+}
+
 /** Forget the last clicks: two slow taps are not a double-click. */
 function forgetClicks() {
   lastLabelClick = null;
@@ -99494,7 +99558,9 @@ const touchInput = touchSurface(canvasEl, {
     if (labelMode || moveMode || copyMode || deleteMode || alignTool || analysisPick || drag) return 'press';
     if (selectingMore()) return 'box';
     const w = clientToWorld(ev.clientX, ev.clientY);
-    return ev.pointerType === 'pen' || resizeHandleNear(ev) || hasSelectableObjectAt(w) || linkBubbleAt(w) ? 'press' : 'pan';
+    if (ev.pointerType === 'pen' || resizeHandleNear(ev) || linkBubbleAt(w)) return 'press';
+    const target = targetAt(w);
+    return target && !mustSelectBeforeDrag(target) ? 'press' : 'pan';
   },
   tap(ev) {
     forgetClicks();
@@ -99568,9 +99634,10 @@ const touchInput = touchSurface(canvasEl, {
     if (drag?.mode === 'pan') panTo(drag, ev.clientX, ev.clientY);
   },
   panEnd() {
+    // The painted pan ends also when a different drag took the place of the pan.
+    if (paintedPan) endPaintedPan();
     if (drag?.mode !== 'pan') return;
     drag = drag.resume || null;
-    endPaintedPan();
     render();
   },
   pinchStart(points) {
@@ -99607,6 +99674,8 @@ afterRender(() => {
 for (const type of ['pointerup', 'pointercancel', 'touchend', 'touchcancel', 'keyup', 'blur']) {
   window.addEventListener(type, () => requestAnimationFrame(syncQuiet));
 }
+// A finger that the tablet lost goes after its events: the chrome comes back then.
+onFingersChange(syncQuiet);
 // Replacing the SVG during a repaint can move the pointer off the old target
 // before the bubbling event reaches the canvas. Feed that event through the
 // same cursor/preview path used by both document kinds.

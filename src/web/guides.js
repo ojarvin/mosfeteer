@@ -50,7 +50,7 @@ export const GUIDES = Object.freeze([
     intro: 'A finger or a pen does the same work as the mouse. The touch bar at the bottom of the drawing has the actions that usually need a key.',
     steps: [
       'Move two fingers to move the view. Move them apart or together to zoom.',
-      'Tap an object to select it. Drag an object to move it. Drag an empty area with one finger to move the view.',
+      'Tap an object to select it. Then drag it to move it. A drag on an object that is not selected moves the view. A wire and a pin take a drag immediately.',
       'Double-tap an object to open its menu. Double-tap an empty area to open the parts list. To filter the list, tap its text field and type.',
       'To select a whole net, double-tap one of its wires and tap **Select whole net**.',
       'Hold a finger on the drawing to open the ring. Slide to an item and let go. You can also let go first and then tap an item.',
