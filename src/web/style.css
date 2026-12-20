@@ -3425,11 +3425,13 @@ body:not(.atlas-mode) .toolbar {
 }
 
 .canvas svg,
+.loupe svg,
 .insert-menu-preview svg {
   color: var(--svg-ink);
 }
 
-.canvas svg .grid-line {
+.canvas svg .grid-line,
+.loupe svg .grid-line {
   stroke: var(--grid);
 }
 
@@ -5059,9 +5061,9 @@ html.dark {
 /* Editor renders default ink as currentColor (themeInk), so symbols, wires,
    and text follow --svg-ink in each theme without per-color overrides. Paper
    fills and grid lines are the remaining semantic hooks. */
-html.dark .canvas svg [fill="#fff"] { fill: var(--paper); }
-html.dark .canvas svg [stroke="#fff"] { stroke: var(--paper); }
-html.dark .canvas svg .net-name { fill: var(--svg-faint); }
+html.dark :is(.canvas, .loupe) svg [fill="#fff"] { fill: var(--paper); }
+html.dark :is(.canvas, .loupe) svg [stroke="#fff"] { stroke: var(--paper); }
+html.dark :is(.canvas, .loupe) svg .net-name { fill: var(--svg-faint); }
 /* The crosshair is a neutral navigation aid in both themes: it must not
    borrow the selection (teal) or warning (amber) colors. */
 html.dark .editor-cursor-crosshair {

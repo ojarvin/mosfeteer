@@ -472,6 +472,12 @@ test('on a phone a loupe above the finger shows a wire as it is drawn', async ()
     assert.ok(shown.parts > 0, 'the loupe shows the drawing');
     assert.ok(Math.abs(shown.x - end.x) < 2, `the loupe is above the finger: ${shown.x} for ${end.x}`);
     assert.ok(end.y - shown.y > 80, `the loupe is above the finger: ${shown.y} for ${end.y}`);
+    // The loupe has the colors of the drawing, also in the dark theme.
+    const colors = (sel) => h.evaluate(`(() => { const svg = document.querySelector('${sel}'); const paper = svg.querySelector('rect'); return [getComputedStyle(svg).color, paper && getComputedStyle(paper).fill]; })()`);
+    assert.deepEqual(await colors('.loupe svg'), await colors('.canvas > svg'));
+    await h.evaluate(`document.documentElement.classList.add('dark')`);
+    assert.deepEqual(await colors('.loupe svg'), await colors('.canvas > svg'));
+    assert.notDeepEqual(await colors('.loupe svg'), ['rgb(17, 17, 17)', 'rgb(255, 255, 255)']);
     await touch('touchEnd');
     await h.settle();
     assert.equal(await loupe(), null, 'the loupe goes with the finger');
