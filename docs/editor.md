@@ -254,7 +254,7 @@ shows only its enabled actions and hides when it has none (`data-idle`); its
 More opens the selection's context menu. The top bar keeps the design's
 name, Fit, Undo, Redo, and More; More's `compact-only` proxies stand for
 the hidden buttons, and each toolbar menu opens as a bottom sheet that a
-toggle also closes. `--compact-top` and `--compact-dock` hold the bars'
+toggle also closes. The dock floats as a glass capsule clear of the screen's edges, and `--compact-dock` holds the room from its top edge to the pane's bottom (`--compact-rail`, on its side, from the pane's left edge to its right edge). `--compact-top` and `--compact-dock` hold the bars'
 heights for what sits next to them.
 
 In that layout a floating window is a sheet above the dock

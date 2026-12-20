@@ -43,8 +43,10 @@ test('a phone gets the top bar, the dock at the bottom, and the tools strip', as
       return { top: top.height, dockBottom: dock.bottom, dockWidth: dock.width };
     })()`);
     assert.ok(bars.top < 70, `top bar is ${bars.top} px high`);
-    assert.ok(Math.abs(bars.dockBottom - PHONE.height) < 2, `dock ends at ${bars.dockBottom}`);
-    assert.ok(bars.dockWidth > PHONE.width - 2, `dock is ${bars.dockWidth} px wide`);
+    // The dock floats: a capsule clear of the edges of the screen.
+    assert.ok(bars.dockBottom < PHONE.height - 4 && bars.dockBottom > PHONE.height - 40, `dock ends at ${bars.dockBottom}`);
+    assert.ok(bars.dockWidth > PHONE.width - 60 && bars.dockWidth < PHONE.width - 8, `dock is ${bars.dockWidth} px wide`);
+    assert.ok(await h.evaluate(`parseFloat(getComputedStyle(document.querySelector('.mode-group.mode-toolbar')).borderTopLeftRadius) > 20`), 'the dock is round');
     for (const sel of ['#btn-mode-select', '#btn-rail-tools', '#btn-rail-annotate']) assert.ok(await shown(sel), sel);
     // The controls without a slot are in the tools strip.
     assert.equal(await h.evaluate(`document.getElementById('tools-flyout').contains(document.getElementById('btn-mode-align'))`), true);
@@ -383,7 +385,7 @@ test('a phone on its side gets the dock at the left edge and the windows at the 
     assert.equal(await h.evaluate(`document.documentElement.dataset.orientation`), 'landscape');
     const box = (sel) => h.evaluate(`(() => { const r = document.querySelector('${sel}').getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }; })()`);
     const dock = await box('.mode-group.mode-toolbar');
-    assert.ok(dock.left < 2, `dock starts at ${dock.left}`);
+    assert.ok(dock.left > 4 && dock.left < 40, `dock starts at ${dock.left}`);
     assert.ok(dock.height > dock.width, `dock is ${dock.width}×${dock.height}`);
     // Select a part, then open a window: the window is a panel at the right edge.
     const b = await h.evaluate(`${h.module('editor-state.js')}.then((m) => m.editor.circuit.components.get('M1').bboxWorld())`);

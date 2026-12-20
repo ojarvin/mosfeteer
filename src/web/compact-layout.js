@@ -110,8 +110,13 @@ function measureBars() {
     const side = compactLandscape();
     if (top) root.style.setProperty('--compact-top', `${top.offsetHeight}px`);
     if (!dock) return;
-    root.style.setProperty('--compact-dock', side ? '0px' : `${dock.offsetHeight}px`);
-    root.style.setProperty('--compact-rail', side ? `${dock.offsetWidth}px` : '0px');
+    // The dock floats: the room that it takes is from its far edge to the pane's edge.
+    const pane = dock.offsetParent?.getBoundingClientRect();
+    const box = dock.getBoundingClientRect();
+    const tall = pane ? pane.bottom - box.top : dock.offsetHeight;
+    const wide = pane ? box.right - pane.left : dock.offsetWidth;
+    root.style.setProperty('--compact-dock', side ? '0px' : `${Math.round(tall)}px`);
+    root.style.setProperty('--compact-rail', side ? `${Math.round(wide)}px` : '0px');
   };
   const observer = new ResizeObserver(measure);
   for (const el of [top, dock]) if (el) observer.observe(el);

@@ -11369,3 +11369,46 @@ html.dark[data-accent] {
 :root[data-orientation="landscape"] .file-dialog-list {
   height: max(4rem, calc(100dvh - 19rem));
 }
+
+/* The dock floats: a capsule of glass over the drawing, clear of the screen's
+   edges and of the home indicator. Its tools are round. */
+:root[data-layout] .mode-group.mode-toolbar {
+  left: var(--space-6);
+  right: var(--space-6);
+  bottom: max(var(--space-4), var(--safe-bottom));
+  padding: var(--space-2) var(--space-3);
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
+  border: 1px solid var(--glass-border);
+  border-radius: 999px;
+  box-shadow: var(--shadow-window);
+}
+
+:root[data-layout] .mode-group.mode-toolbar .mode-control {
+  border-radius: 999px;
+}
+
+/* On its side, a capsule standing at the left edge. */
+:root[data-orientation="landscape"] .mode-group.mode-toolbar {
+  top: 50%;
+  bottom: auto;
+  left: max(var(--space-4), env(safe-area-inset-left, 0px));
+  right: auto;
+  transform: translateY(-50%);
+  padding: var(--space-3) var(--space-2);
+  border-width: 1px;
+}
+
+/* The selection bar above it is a capsule of the same glass. */
+:root[data-layout] .touch-bar {
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
+  border-color: var(--glass-border);
+  border-radius: 999px;
+}
+
+:root[data-layout] .touch-bar .mode-control {
+  border-radius: 999px;
+}
