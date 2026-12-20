@@ -304,7 +304,7 @@ function insertSearchField() {
   input.name = 'insert-search';
   input.type = 'text';
   input.className = 'insert-menu-search';
-  input.placeholder = 'Type to filter…';
+  input.placeholder = 'Search parts…';
   input.setAttribute('aria-label', 'Filter parts');
   input.autocomplete = 'off';
   input.autocapitalize = 'off';

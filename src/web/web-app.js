@@ -22,6 +22,20 @@ export const writesPicturePdf = () => appleTouchDevice() && runsAsApp();
 
 export const HOME_SCREEN_ADVICE = 'Safari can delete the data of a site that you do not open for 7 days. To keep your designs, tap Share, then Add to Home Screen, and use that app. The app does not see designs that you save here: copy them to Files first, then open them in the app.';
 
+/** The color of the phone's status bar and of the browser's bars: the color
+ *  of the top bar, in the light or the dark theme. */
+export function syncThemeColor() {
+  const bar = document.querySelector('.toolbar');
+  if (!bar) return;
+  let meta = document.querySelector('meta[name="theme-color"]');
+  if (!meta) {
+    meta = document.createElement('meta');
+    meta.name = 'theme-color';
+    document.head.append(meta);
+  }
+  meta.content = getComputedStyle(bar).backgroundColor;
+}
+
 /** A page of a web host gets its app manifest and the service worker; a page
  *  opened from a file can have neither. */
 export function installWebApp() {

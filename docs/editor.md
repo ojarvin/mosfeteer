@@ -286,6 +286,10 @@ made again after a change to them. A finger hits a pin from
 `FINGER_PIN_REACH` px (`nearestTerminal`), at least half a cell and at most
 one cell.
 
+`syncThemeColor` (`src/web/web-app.js`) keeps the `theme-color` meta at the
+top bar's color, so the status bar of a phone follows the light or dark
+theme. The body turns off WebKit's tap highlight.
+
 `src/web/main.js` owns the editor's state and its core interaction; feature
 modules split out of it reach that state through the `editor` accessor
 (`editor-state.js`) and import `main.js` only as `./main.js`, the URL the page

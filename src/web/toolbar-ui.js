@@ -16,6 +16,7 @@ import { runCheck } from './design-check-ui.js';
 import { reduceMotionSetting, reducedMotion, setReduceMotionSetting } from './motion.js';
 import { appendContextItem, openMenuAt } from './context-menu.js';
 import { compactLayout } from './compact-layout.js';
+import { syncThemeColor } from './web-app.js';
 import { saveCircuit } from './document-session.js';
 import { editor } from './editor-state.js';
 import { removeAllNetHighlights } from './annotation-tools.js';
@@ -567,6 +568,7 @@ function syncSystemThemeButton() {
 function applyTheme(dark, { store = true } = {}) {
   document.documentElement.classList.toggle('dark', dark);
   syncToolCursor();
+  syncThemeColor();
   for (const button of themeButtons) {
     // A menu item is a checkbox; a toolbar button a toggle.
     if (button.getAttribute('role') === 'menuitemcheckbox') {

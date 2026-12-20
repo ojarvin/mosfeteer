@@ -90311,7 +90311,7 @@ function insertSearchField() {
   input.name = 'insert-search';
   input.type = 'text';
   input.className = 'insert-menu-search';
-  input.placeholder = 'Type to filter…';
+  input.placeholder = 'Search parts…';
   input.setAttribute('aria-label', 'Filter parts');
   input.autocomplete = 'off';
   input.autocapitalize = 'off';
@@ -117842,6 +117842,7 @@ let runCheck; __bind(() => { ({ runCheck } = __require("src/web/design-check-ui.
 let reduceMotionSetting, reducedMotion, setReduceMotionSetting; __bind(() => { ({ reduceMotionSetting, reducedMotion, setReduceMotionSetting } = __require("src/web/motion.js")); });
 let appendContextItem, openMenuAt; __bind(() => { ({ appendContextItem, openMenuAt } = __require("src/web/context-menu.js")); });
 let compactLayout; __bind(() => { ({ compactLayout } = __require("src/web/compact-layout.js")); });
+let syncThemeColor; __bind(() => { ({ syncThemeColor } = __require("src/web/web-app.js")); });
 let saveCircuit; __bind(() => { ({ saveCircuit } = __require("src/web/document-session.js")); });
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
 let removeAllNetHighlights; __bind(() => { ({ removeAllNetHighlights } = __require("src/web/annotation-tools.js")); });
@@ -117853,6 +117854,7 @@ let setAttr, darkTheme; __bind(() => { ({ setAttr, darkTheme } = __require("src/
  * settings menus, and the theme, grid, guides, crosshair, scroll scheme,
  * and page guide toggles. Fitting's rules are in toolbar-fit.js.
  */
+
 
 
 
@@ -118416,6 +118418,7 @@ function syncSystemThemeButton() {
 function applyTheme(dark, { store = true } = {}) {
   document.documentElement.classList.toggle('dark', dark);
   syncToolCursor();
+  syncThemeColor();
   for (const button of themeButtons) {
     // A menu item is a checkbox; a toolbar button a toggle.
     if (button.getAttribute('role') === 'menuitemcheckbox') {
@@ -120733,6 +120736,7 @@ function valueRow({ name, tex, value, min, max, onValue, onSlide = () => {}, tit
 
 __modules["src/web/web-app.js"] = function (__require, __exports) {
 __exports.appleTouchDevice = appleTouchDevice;
+__exports.syncThemeColor = syncThemeColor;
 __exports.installWebApp = installWebApp;
 /**
  * The browser-only build as an app of the device: the service worker that
@@ -120757,6 +120761,20 @@ const wantsHomeScreen = () => appleTouchDevice() && !runsAsApp();
 const writesPicturePdf = () => appleTouchDevice() && runsAsApp();
 
 const HOME_SCREEN_ADVICE = 'Safari can delete the data of a site that you do not open for 7 days. To keep your designs, tap Share, then Add to Home Screen, and use that app. The app does not see designs that you save here: copy them to Files first, then open them in the app.';
+
+/** The color of the phone's status bar and of the browser's bars: the color
+ *  of the top bar, in the light or the dark theme. */
+function syncThemeColor() {
+  const bar = document.querySelector('.toolbar');
+  if (!bar) return;
+  let meta = document.querySelector('meta[name="theme-color"]');
+  if (!meta) {
+    meta = document.createElement('meta');
+    meta.name = 'theme-color';
+    document.head.append(meta);
+  }
+  meta.content = getComputedStyle(bar).backgroundColor;
+}
 
 /** A page of a web host gets its app manifest and the service worker; a page
  *  opened from a file can have neither. */

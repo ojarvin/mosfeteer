@@ -238,6 +238,8 @@ body {
   /* A double tap acts in the editor; it does not zoom the page. */
   touch-action: manipulation;
   -webkit-touch-callout: none;
+  /* A tap shows its own pressed state, not the gray box of WebKit. */
+  -webkit-tap-highlight-color: transparent;
   overflow: hidden;
 }
 
@@ -10927,6 +10929,14 @@ html.dark[data-accent] {
 
 :root[data-layout] .insert-menu-item {
   min-height: 44px;
+}
+
+/* The search field asks for a tap: a list is long to scroll on a phone. */
+:root[data-layout] .insert-menu-search {
+  margin: var(--space-2);
+  width: calc(100% - 2 * var(--space-2));
+  border-radius: var(--radius-lg);
+  background: var(--bg);
 }
 
 /* A floating window is a sheet above the dock (floating-window.js): as wide

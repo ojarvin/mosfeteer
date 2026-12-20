@@ -511,3 +511,23 @@ test('on a phone a tap near a pin at a small zoom starts a wire from the pin', a
     await h.stop();
   }
 });
+
+test('the status bar color follows the light or the dark theme, and a tap shows no gray box', async () => {
+  const h = await start({ docs: { amp: amplifier() }, ...PHONE });
+  try {
+    await phone(h);
+    await h.open('amp');
+    const colors = () => h.evaluate(`[document.querySelector('meta[name="theme-color"]')?.content, getComputedStyle(document.querySelector('.toolbar')).backgroundColor]`);
+    const [light, bar] = await colors();
+    assert.equal(light, bar);
+    await h.evaluate(`document.getElementById('btn-theme').click()`);
+    await h.settle();
+    const [dark, darkBar] = await colors();
+    assert.equal(dark, darkBar);
+    assert.notEqual(dark, light);
+    assert.equal(await h.evaluate(`getComputedStyle(document.getElementById('btn-mode-select')).webkitTapHighlightColor`), 'rgba(0, 0, 0, 0)');
+    assert.deepEqual(h.exceptions(), []);
+  } finally {
+    await h.stop();
+  }
+});
