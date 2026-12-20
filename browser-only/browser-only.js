@@ -97261,6 +97261,21 @@ let drag = null;
 let inlineInput = null; // the active inline-edit <input>, if any
 
 let lastLabelClick = null; // { id, x, y, at } of the previous label click (for double-click fallback)
+/** The edit that the second press of a double-click on a label opens after
+ *  the click (a token). The dblclick that follows opens the edit itself and
+ *  cancels this one: else a late timer opens a second edit after the first
+ *  closes. */
+let deferredLabelEdit = null;
+/** Open the edit of `label` after the click, unless a dblclick opens it first. */
+function deferLabelEdit(label, world) {
+  const token = {};
+  deferredLabelEdit = token;
+  setTimeout(() => {
+    if (deferredLabelEdit !== token) return;
+    deferredLabelEdit = null;
+    editLabelOpened(label, world);
+  }, 0);
+}
 let lastLineClick = null;
 let lastWireClick = null; // { key, x, y, at } of the previous wire click (for double-click fallback)
 let lastNetClick = null; // { netId, x, y, at } of the previous nets-list click (for double-click fallback)
@@ -99016,7 +99031,7 @@ function canvasMouseDown(ev) {
       setSelection([]);
       setLabelSelection([labelHit.id]);
       render();
-      setTimeout(() => editLabelOpened(labelHit, startWorld), 0);
+      deferLabelEdit(labelHit, startWorld);
       return;
     }
     // Manual double-click detection (timing + position) as a fallback for
@@ -99034,7 +99049,7 @@ function canvasMouseDown(ev) {
       setSelection([]);
       setLabelSelection([labelHit.id]);
       render();
-      setTimeout(() => editLabelOpened(labelHit, startWorld), 0);
+      deferLabelEdit(labelHit, startWorld);
       return;
     }
     if (armLabelCopyGrab(labelHit, startWorld, startClient, ev)) return;
@@ -101028,6 +101043,8 @@ canvasEl.addEventListener('dblclick', (ev) => {
   const target = targetAt(w);
   // An annotation's double-click acts on the press (canvasMouseDown).
   if (isAnnotationTarget(target)) return;
+  // The press scheduled the edit of a label: this opens it now, one time.
+  if (target?.kind === 'label') deferredLabelEdit = null;
   if (editTextOf(target, w)) return;
   {
     if (target?.kind === 'wire') {

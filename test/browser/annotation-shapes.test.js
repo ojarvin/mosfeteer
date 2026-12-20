@@ -162,6 +162,25 @@ describe('annotation shapes', { skip: browserSkip() }, () => {
     await h.key('z', { ctrlKey: true });
     await h.until(`${h.module('editor-state.js')}.then((m) => m.editor.circuit.labels.get(${JSON.stringify(id)}).text === ${JSON.stringify(value)})`);
   });
+  test('a double-click opens one edit of a table: closed at once, it stays closed', async () => {
+    await h.key('Escape');
+    await h.key('Escape');
+    const input = `document.querySelector('textarea.label-inline-editor')`;
+    const id = await h.evaluate(`${h.module('editor-state.js')}.then((m) => [...m.editor.circuit.labels.values()].find((l) => l.figure?.id === 'T1').id)`);
+    const cell = await h.evaluate(`(() => { const b = document.querySelectorAll('#canvas [data-label-id="${id}"] .schematic-table td')[0].getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()`);
+    await h.mouse('mouseMoved', cell.x, cell.y, { button: 'none', buttons: 0 });
+    await h.tap(cell.x, cell.y);
+    // The timers wait: the edit that the second press schedules comes due after the edit closes.
+    await h.gesture(async () => {
+      await h.mouse('mousePressed', cell.x, cell.y, { clickCount: 2 });
+      await h.mouse('mouseReleased', cell.x, cell.y, { clickCount: 2 });
+      assert.equal(await h.evaluate(`!!${input}`), true, 'the dblclick opens the edit');
+      await h.evaluate(`${input}.blur()`);
+      assert.equal(await h.evaluate(`!!${input}`), false);
+    });
+    await h.passTime(50);
+    assert.equal(await h.evaluate(`!!${input}`), false, 'no second edit opens');
+  });
   test('cells pasted on the drawing are a table at the cursor, before a picture of them; in an open table they are its rows', async () => {
     await h.key('Escape');
     const tables = () => h.evaluate(`${h.module('editor-state.js')}.then((m) => [...m.editor.circuit.labels.values()].filter((l) => l.figure?.source === 'user').map((l) => ({ id: l.id, figure: l.figure.id, text: l.text })))`);
