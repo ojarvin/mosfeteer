@@ -241,7 +241,7 @@ Component/managed-wire transactions are one undo entry.
 The small-screen layout (`src/web/compact-layout.js`) follows the window's
 size, never the device: `COMPACT_QUERY` (at most 600 px wide, or at most
 500 px high and 1000 px wide) sets `data-layout="compact"` on the root, and
-the side panel's drawer uses the same query. The rules sit in one block at
+the side panel's sheet uses the same query. The rules sit in one block at
 the end of `style.css`, keyed on `:root[data-layout]`. The tool rail is a
 dock at the bottom (Select, Insert, Wire, Annotations, Tools); a control
 without a slot moves by `COMPACT_PLACES` into the Tools strip, the Label
@@ -265,7 +265,9 @@ selection bar stays above it. With two or more open, a row of tabs
 `--sheet-tabs-room` keeps a full sheet under them. A docked window is a sheet there and docks
 again in a wider window. The title bar cancels its `touchstart`: a fling
 from it would eat the next tap. The context menu and the parts list are
-sheets too.
+sheets too, and the side panel rises above the dock as a sheet that a press
+on the drawing closes. `screen-keyboard.js` keeps the height that the
+keyboard covers in `--keyboard-h`, and each sheet sits above it.
 
 `src/web/main.js` owns the editor's state and its core interaction; feature
 modules split out of it reach that state through the `editor` accessor

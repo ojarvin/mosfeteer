@@ -19,6 +19,20 @@ export function onVisibleSpan(run) {
   return () => { for (const type of types) window.visualViewport?.removeEventListener(type, run); };
 }
 
+/** The height of the page under the keyboard, in px: 0 with no keyboard. */
+export function keyboardCover() {
+  const { top, height } = visibleSpan();
+  return Math.max(0, Math.round(window.innerHeight - top - height));
+}
+
+/** Put `keyboardCover()` in the root's `--keyboard-h`. On a small screen the
+ *  sheets sit above it (style.css). */
+export function syncKeyboardCover() {
+  const cover = keyboardCover();
+  if (cover) document.documentElement.style.setProperty('--keyboard-h', `${cover}px`);
+  else document.documentElement.style.removeProperty('--keyboard-h');
+}
+
 /** Safari moves the page up for the keyboard, and can leave it there: the
  *  toolbar is then partly above the screen. The page goes back when the
  *  keyboard is gone, or when no text field has the focus: the bar of a
@@ -29,5 +43,6 @@ export function installScreenKeyboard() {
     if (visibleSpan().height >= window.innerHeight - 1 || !document.activeElement?.matches('input, textarea, [contenteditable]')) window.scrollTo(0, 0);
   };
   onVisibleSpan(settle);
+  onVisibleSpan(syncKeyboardCover);
   window.addEventListener('focusout', () => requestAnimationFrame(settle));
 }

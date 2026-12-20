@@ -289,3 +289,56 @@ test('on a phone the color swatches of the object menu and of Settings stay roun
     await h.stop();
   }
 });
+
+test('on a phone a sheet sits above the keyboard on the screen', async () => {
+  const h = await start({ docs: { amp: amplifier() }, ...PHONE });
+  try {
+    await phone(h);
+    await h.open('amp');
+    await h.evaluate(`document.getElementById('btn-window-notes').click()`);
+    await h.settle();
+    const bottom = () => h.evaluate(`Math.round(document.querySelector('.canvas-pane > .floating-window[data-sheet-front]').getBoundingClientRect().bottom)`);
+    const free = await bottom();
+    // A keyboard of 300 px: the browser shows the part above it.
+    await h.evaluate(`(async () => {
+      const fake = { scale: 1, offsetTop: 0, height: window.innerHeight - 300, addEventListener() {}, removeEventListener() {} };
+      Object.defineProperty(window, 'visualViewport', { configurable: true, get: () => fake });
+      (await ${h.module('screen-keyboard.js')}).syncKeyboardCover();
+    })()`);
+    await h.settle();
+    assert.equal(await bottom(), PHONE.height - 300);
+    assert.ok(free > PHONE.height - 300);
+    await h.evaluate(`(async () => {
+      delete window.visualViewport;
+      (await ${h.module('screen-keyboard.js')}).syncKeyboardCover();
+    })()`);
+    await h.settle();
+    assert.equal(await bottom(), free);
+    assert.deepEqual(h.exceptions(), []);
+  } finally {
+    await h.stop();
+  }
+});
+
+test('on a phone Parts and nets is a sheet above the dock, and a tap on the drawing closes it', async () => {
+  const h = await start({ docs: { amp: amplifier() }, ...PHONE });
+  try {
+    await phone(h);
+    await h.open('amp');
+    const { tapAt, tap } = helpers(h);
+    await tap('#btn-document-menu');
+    await tap('#document-menu [data-proxy-for="btn-side-panel"]');
+    await h.passTime(400);
+    const box = await h.evaluate(`(() => {
+      const r = document.getElementById('side-panel').getBoundingClientRect();
+      const dock = document.querySelector('.mode-group.mode-toolbar').getBoundingClientRect();
+      return { left: r.left, width: r.width, gap: Math.round(dock.top - r.bottom), open: document.body.classList.contains('side-panel-open') };
+    })()`);
+    assert.deepEqual([box.open, Math.round(box.left), Math.round(box.width), box.gap], [true, 0, PHONE.width, 0]);
+    await tapAt({ x: 200, y: 140 });
+    assert.equal(await h.evaluate(`document.body.classList.contains('side-panel-open')`), false);
+    assert.deepEqual(h.exceptions(), []);
+  } finally {
+    await h.stop();
+  }
+});

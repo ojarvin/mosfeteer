@@ -109422,6 +109422,8 @@ function installRightPress() {
 __modules["src/web/screen-keyboard.js"] = function (__require, __exports) {
 __exports.visibleSpan = visibleSpan;
 __exports.onVisibleSpan = onVisibleSpan;
+__exports.keyboardCover = keyboardCover;
+__exports.syncKeyboardCover = syncKeyboardCover;
 __exports.installScreenKeyboard = installScreenKeyboard;
 /**
  * The keyboard on the screen of a tablet. A docked one covers the lower part
@@ -109444,6 +109446,20 @@ function onVisibleSpan(run) {
   return () => { for (const type of types) window.visualViewport?.removeEventListener(type, run); };
 }
 
+/** The height of the page under the keyboard, in px: 0 with no keyboard. */
+function keyboardCover() {
+  const { top, height } = visibleSpan();
+  return Math.max(0, Math.round(window.innerHeight - top - height));
+}
+
+/** Put `keyboardCover()` in the root's `--keyboard-h`. On a small screen the
+ *  sheets sit above it (style.css). */
+function syncKeyboardCover() {
+  const cover = keyboardCover();
+  if (cover) document.documentElement.style.setProperty('--keyboard-h', `${cover}px`);
+  else document.documentElement.style.removeProperty('--keyboard-h');
+}
+
 /** Safari moves the page up for the keyboard, and can leave it there: the
  *  toolbar is then partly above the screen. The page goes back when the
  *  keyboard is gone, or when no text field has the focus: the bar of a
@@ -109454,6 +109470,7 @@ function installScreenKeyboard() {
     if (visibleSpan().height >= window.innerHeight - 1 || !document.activeElement?.matches('input, textarea, [contenteditable]')) window.scrollTo(0, 0);
   };
   onVisibleSpan(settle);
+  onVisibleSpan(syncKeyboardCover);
   window.addEventListener('focusout', () => requestAnimationFrame(settle));
 }
 

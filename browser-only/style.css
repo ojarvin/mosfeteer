@@ -5392,20 +5392,25 @@ button.off {
 }
 
 /* The small-screen layout (compact-layout.js) gives the canvas the whole area
-   and slides the panel over it from the right as a drawer. */
+   and slides the panel up over it as a sheet above the dock. */
 :root[data-layout] .layout {
   overflow: clip;
 }
 
 :root[data-layout] .side-panel {
   position: absolute;
-  z-index: 15;
-  border-left-color: var(--border);
-  top: 0;
+  z-index: 45;
+  top: auto;
+  left: 0;
   right: 0;
-  bottom: 0;
-  width: min(20rem, 88%);
-  transform: translateX(100%);
+  bottom: max(var(--compact-dock, 61px), var(--keyboard-h, 0px));
+  width: auto;
+  height: 60%;
+  max-height: calc(100% - max(var(--compact-dock, 61px), var(--keyboard-h, 0px)) - 8px);
+  border: 1px solid var(--border);
+  border-width: 1px 0 0;
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  transform: translateY(calc(100% + var(--compact-dock, 61px)));
   visibility: hidden;
   transition: transform 180ms var(--ease-out), visibility 0s linear 180ms;
 }
@@ -10875,7 +10880,7 @@ html.dark[data-accent] {
   top: auto;
   left: 0 !important;
   right: 0;
-  bottom: 0;
+  bottom: var(--keyboard-h, 0px);
   max-height: 85dvh;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -10897,7 +10902,7 @@ html.dark[data-accent] {
   left: 0;
   right: 0;
   top: auto;
-  bottom: var(--compact-dock, 61px);
+  bottom: max(var(--compact-dock, 61px), var(--keyboard-h, 0px));
   max-width: none;
   border-radius: var(--radius-lg) var(--radius-lg) 0 0;
   border-width: 1px 0 0;
@@ -10918,11 +10923,11 @@ html.dark[data-accent] {
   left: 0 !important;
   right: 0;
   top: auto !important;
-  bottom: var(--compact-dock, 61px);
+  bottom: max(var(--compact-dock, 61px), var(--keyboard-h, 0px));
   width: auto !important;
   max-width: none !important;
   min-height: 0 !important;
-  max-height: calc(100% - var(--compact-dock, 61px) - var(--sheet-tabs-room, 0px) - 8px) !important;
+  max-height: calc(100% - max(var(--compact-dock, 61px), var(--keyboard-h, 0px)) - var(--sheet-tabs-room, 0px) - 8px) !important;
   z-index: 40;
   border-width: 1px 0 0;
   border-radius: var(--radius-lg) var(--radius-lg) 0 0;
@@ -10967,7 +10972,7 @@ html.dark[data-accent] {
   left: 0 !important;
   right: 0;
   top: auto !important;
-  bottom: 0;
+  bottom: var(--keyboard-h, 0px);
   width: auto;
   min-width: 0;
   max-height: 75%;
@@ -11000,7 +11005,7 @@ html.dark[data-accent] {
   z-index: 41;
   left: 0;
   right: 0;
-  bottom: calc(var(--compact-dock, 61px) + var(--compact-sheet, 0px) - var(--sheet-tabs-h, 44px));
+  bottom: calc(max(var(--compact-dock, 61px), var(--keyboard-h, 0px)) + var(--compact-sheet, 0px) - var(--sheet-tabs-h, 44px));
   display: flex;
   gap: var(--space-2);
   height: var(--sheet-tabs-h, 44px);
