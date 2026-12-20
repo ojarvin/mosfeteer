@@ -27,6 +27,7 @@ import { texToMathML } from '../core/render.js';
 import { element as el } from './dom.js';
 import { editor } from './editor-state.js';
 import { markSettingsChanged, onDocumentShown, render } from './main.js';
+import { inputText } from './touch-bar.js';
 import { installPlotsWindow, offerPlots, plotsShown } from './plots-window.js';
 import { matchPlotTraces, placeResponsePlot, registerPlotUpdater } from './signal-flow-ui.js';
 import { registerAnnotations } from './annotate-menu.js';
@@ -285,7 +286,7 @@ function renderPlots() {
   const empty = plotsEl.querySelector('.bode-plots-empty');
   const list = plotsEl.querySelector('.bode-corners');
   empty.hidden = traces.length > 0;
-  empty.textContent = latest ? notPlottedText(latest) : EMPTY_TEXT;
+  empty.textContent = latest ? notPlottedText(latest) : inputText(EMPTY_TEXT);
   head.hidden = !traces.length && !latest;
   head.replaceChildren(addButtons());
   if (sliding) list.style.minHeight = `${Math.max(parseFloat(list.style.minHeight) || 0, list.offsetHeight)}px`;

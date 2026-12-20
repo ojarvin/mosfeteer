@@ -31,6 +31,8 @@ export const HOLD_MS = 450;
 /** Two taps in this time and at this distance are a double tap. */
 export const DOUBLE_TAP_MS = 350;
 export const DOUBLE_TAP_REACH = 28;
+/** How near a pin a finger lands to hit it, in px: a mouse hits it nearer (main.js). */
+export const FINGER_PIN_REACH = 22;
 /** How far a second finger moves beside a ghost before it is a twist or a
  *  zoom, in px. */
 export const GRIP_SLOP = 18;

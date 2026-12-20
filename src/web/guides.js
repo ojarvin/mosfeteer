@@ -73,8 +73,9 @@ export const GUIDES = Object.freeze([
       'Tap the title bar of a sheet to fold it. Tap it again to open it. The last window that you opened shows.',
       'With two or more windows open on a phone, tabs show above the sheet. Tap a tab to show its window.',
       'Turn the phone on its side to put the tools at the left edge. Windows then open at the right edge.',
+      'On a phone, a loupe above your finger shows the end of a wire larger as you draw it.',
     ],
-    keywords: 'iphone phone android small screen landscape ipad tablet touch finger pen pencil stylus pinch zoom pan tap hold select more rotate mirror flip twist subscript superscript',
+    keywords: 'iphone phone android small screen landscape loupe magnifier ipad tablet touch finger pen pencil stylus pinch zoom pan tap hold select more rotate mirror flip twist subscript superscript',
   },
   {
     id: 'app',

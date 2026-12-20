@@ -74065,6 +74065,7 @@ let texToMathML; __bind(() => { ({ texToMathML } = __require("src/core/render.js
 let el; __bind(() => { ({ element: el } = __require("src/web/dom.js")); });
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
 let markSettingsChanged, onDocumentShown, render; __bind(() => { ({ markSettingsChanged, onDocumentShown, render } = __require("src/web/main.js")); });
+let inputText; __bind(() => { ({ inputText } = __require("src/web/touch-bar.js")); });
 let installPlotsWindow, offerPlots, plotsShown; __bind(() => { ({ installPlotsWindow, offerPlots, plotsShown } = __require("src/web/plots-window.js")); });
 let matchPlotTraces, placeResponsePlot, registerPlotUpdater; __bind(() => { ({ matchPlotTraces, placeResponsePlot, registerPlotUpdater } = __require("src/web/signal-flow-ui.js")); });
 let registerAnnotations; __bind(() => { ({ registerAnnotations } = __require("src/web/annotate-menu.js")); });
@@ -74087,6 +74088,7 @@ let numberTex, siText; __bind(() => { ({ numberTex, siText } = __require("src/co
  * on the symbolic solve, fail with it, or take its approximations. The
  * loop gain is drawn from its derived coefficients.
  */
+
 
 
 
@@ -74358,7 +74360,7 @@ function renderPlots() {
   const empty = plotsEl.querySelector('.bode-plots-empty');
   const list = plotsEl.querySelector('.bode-corners');
   empty.hidden = traces.length > 0;
-  empty.textContent = latest ? notPlottedText(latest) : EMPTY_TEXT;
+  empty.textContent = latest ? notPlottedText(latest) : inputText(EMPTY_TEXT);
   head.hidden = !traces.length && !latest;
   head.replaceChildren(addButtons());
   if (sliding) list.style.minHeight = `${Math.max(parseFloat(list.style.minHeight) || 0, list.offsetHeight)}px`;
@@ -87154,8 +87156,9 @@ const GUIDES = Object.freeze([
       'Tap the title bar of a sheet to fold it. Tap it again to open it. The last window that you opened shows.',
       'With two or more windows open on a phone, tabs show above the sheet. Tap a tab to show its window.',
       'Turn the phone on its side to put the tools at the left edge. Windows then open at the right edge.',
+      'On a phone, a loupe above your finger shows the end of a wire larger as you draw it.',
     ],
-    keywords: 'iphone phone android small screen landscape ipad tablet touch finger pen pencil stylus pinch zoom pan tap hold select more rotate mirror flip twist subscript superscript',
+    keywords: 'iphone phone android small screen landscape loupe magnifier ipad tablet touch finger pen pencil stylus pinch zoom pan tap hold select more rotate mirror flip twist subscript superscript',
   },
   {
     id: 'app',
@@ -92820,6 +92823,100 @@ function installLogicUi() {
 
 };
 
+__modules["src/web/loupe.js"] = function (__require, __exports) {
+__exports.showLoupe = showLoupe;
+__exports.hideLoupe = hideLoupe;
+let drawingLayers, clientToWorld; __bind(() => { ({ drawingLayers, clientToWorld } = __require("src/web/canvas-view.js")); });
+let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
+/**
+ * A loupe above the finger: on a small screen, a wire drag shows the drawing
+ * under the finger larger, with a cross at the point. The loupe holds a copy
+ * of the drawing's layers, made again after the drawing changes.
+ */
+
+
+
+
+/** The diameter of the loupe (CSS pixels). */
+const LOUPE_SIZE = 120;
+/** How much larger the loupe shows the drawing. */
+const LOUPE_ZOOM = 2;
+/** How far above the finger the center of the loupe is (CSS pixels). */
+const LOUPE_LIFT = 100;
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+let el = null;
+let svg = null;
+let stale = true;
+let watched = null;
+const watcher = new MutationObserver(() => { stale = true; });
+
+function build() {
+  el = document.createElement('div');
+  el.className = 'loupe';
+  el.setAttribute('aria-hidden', 'true');
+  el.hidden = true;
+  svg = document.createElementNS(SVG_NS, 'svg');
+  el.append(svg);
+  document.querySelector('.canvas-pane')?.append(el);
+}
+
+/** A copy of each layer of the drawing, without the layer's own frame. */
+function syncLayers() {
+  const layers = drawingLayers();
+  const canvas = layers[0]?.parentNode || null;
+  if (canvas !== watched) {
+    watcher.disconnect();
+    if (canvas) watcher.observe(canvas, { subtree: true, childList: true, attributes: true, characterData: true });
+    watched = canvas;
+    stale = true;
+  }
+  if (!stale) return;
+  stale = false;
+  svg.replaceChildren(...layers.map((layer) => {
+    const group = document.createElementNS(SVG_NS, 'g');
+    for (const name of ['class', 'fill', 'stroke', 'font-family', 'font-size']) {
+      const value = layer.getAttribute(name);
+      if (value !== null) group.setAttribute(name, value);
+    }
+    group.append(...[...layer.childNodes].map((node) => node.cloneNode(true)));
+    // The copy is a picture: the keyboard does not go into it.
+    for (const focusable of group.querySelectorAll('[tabindex]')) focusable.removeAttribute('tabindex');
+    return group;
+  }));
+}
+
+/** Show the loupe for a finger at the client point. */
+function showLoupe(clientX, clientY) {
+  if (!el?.isConnected) build();
+  const pane = el.parentElement?.getBoundingClientRect();
+  if (!pane) return;
+  syncLayers();
+  const world = clientToWorld(clientX, clientY);
+  const span = (editor.view.w / pane.width) * LOUPE_SIZE / LOUPE_ZOOM;
+  svg.setAttribute('viewBox', `${world.x - span / 2} ${world.y - span / 2} ${span} ${span}`);
+  const half = LOUPE_SIZE / 2;
+  const x = Math.min(Math.max(clientX - pane.left, half), pane.width - half);
+  // Above the finger, or below it at the top edge.
+  const above = clientY - pane.top - LOUPE_LIFT;
+  const y = above >= half ? above : clientY - pane.top + LOUPE_LIFT;
+  el.style.left = `${x - half}px`;
+  el.style.top = `${y - half}px`;
+  el.hidden = false;
+}
+
+function hideLoupe() {
+  if (el) el.hidden = true;
+}
+
+const loupeShown = () => !!el && !el.hidden;
+
+__exports.LOUPE_SIZE = LOUPE_SIZE;
+__exports.LOUPE_ZOOM = LOUPE_ZOOM;
+__exports.LOUPE_LIFT = LOUPE_LIFT;
+__exports.loupeShown = loupeShown;
+};
+
 __modules["src/web/main.js"] = function (__require, __exports) {
 __exports.deriveInteractionState = deriveInteractionState;
 __exports.markSettingsChanged = markSettingsChanged;
@@ -92988,7 +93085,9 @@ let installRightPress, noteRightPress; __bind(() => { ({ installRightPress, note
 let installDoubleTaps, touchSurface; __bind(() => { ({ installDoubleTaps, touchSurface } = __require("src/web/touch-surface.js")); });
 let installTouchBar, selectingMore, syncTouchBar, usingTouch; __bind(() => { ({ installTouchBar, selectingMore, syncTouchBar, usingTouch } = __require("src/web/touch-bar.js")); });
 let fingerDown, onFingersChange; __bind(() => { ({ fingerDown, onFingersChange } = __require("src/web/finger-watch.js")); });
-let installCompactLayout; __bind(() => { ({ installCompactLayout } = __require("src/web/compact-layout.js")); });
+let compactLayout, installCompactLayout; __bind(() => { ({ compactLayout, installCompactLayout } = __require("src/web/compact-layout.js")); });
+let FINGER_PIN_REACH; __bind(() => { ({ FINGER_PIN_REACH } = __require("src/web/touch-input.js")); });
+let hideLoupe, showLoupe; __bind(() => { ({ hideLoupe, showLoupe } = __require("src/web/loupe.js")); });
 let installTouchTips; __bind(() => { ({ installTouchTips } = __require("src/web/touch-tips.js")); });
 let installMarkupBar; __bind(() => { ({ installMarkupBar } = __require("src/web/markup-bar.js")); });
 let installScreenKeyboard; __bind(() => { ({ installScreenKeyboard } = __require("src/web/screen-keyboard.js")); });
@@ -93053,6 +93152,8 @@ let setHidden; __bind(() => { ({ setHidden } = __require("src/web/dom.js")); });
  *   VISUAL   arrows grow a selection box, Enter commits it (like a marquee).
  *   WIRE     terminal letters pick/complete connections.
  */
+
+
 
 
 
@@ -94099,8 +94200,10 @@ function matchAt(x, y) {
  */
 function nearestTerminal(w, { anyDistance = false } = {}) {
   const p = paneSize();
-  const pxPerUnit = p ? view.w / p.w : 1;
-  const tol = Math.max(GRID / 2, 12 / pxPerUnit);
+  const unitsPerPx = p ? view.w / p.w : 1;
+  // A finger covers more of the screen than a mouse. At most one cell: a
+  // press on a wire beside a pin stays on the wire.
+  const tol = Math.max(GRID / 2, Math.min(GRID, (usingTouch() ? FINGER_PIN_REACH : 12) * unitsPerPx));
   const candidates = sortedComps().flatMap((c) => c.worldTerminals()
     .map((t) => ({ refdes: c.refdes, term: t.name, x: t.x, y: t.y })));
   const best = nearestPoint(w, candidates);
@@ -99848,6 +99951,15 @@ function liftedPress(ev) {
   return { ...event, clientY: Math.max(top, ev.clientY - GHOST_LIFT_PX) };
 }
 
+/** The drags of a wire or of its point: on a small screen, a loupe shows them. */
+const LOUPE_DRAGS = new Set(['pinwire', 'wirestroke', 'wirepick', 'wireseg', 'floatingwire', 'annotationendpoint', 'annotationbend']);
+
+/** Show the loupe above a finger that draws or drags a wire on a small screen. */
+function syncTouchLoupe(ev) {
+  if (compactLayout() && ev.pointerType === 'touch' && (wire || LOUPE_DRAGS.has(drag?.mode))) showLoupe(ev.clientX, ev.clientY);
+  else hideLoupe();
+}
+
 /** No tool is armed and nothing is in progress. */
 function editorIdle() {
   return mode === 'normal' && !wire && !labelMode && !moveMode && !copyMode && !deleteMode && !alignTool && !analysisPick && !drag && !quickAdd;
@@ -99967,6 +100079,7 @@ const touchInput = touchSurface(canvasEl, {
   },
   tap(ev) {
     forgetClicks();
+    hideLoupe();
     // A tap on the drawing closes the parts list.
     if (mode === 'insert' && !pendingPlace) {
       activateSelect();
@@ -99986,14 +100099,24 @@ const touchInput = touchSurface(canvasEl, {
   box(ev) {
     beginMarqueeSelection(clientToWorld(ev.clientX, ev.clientY), { x: ev.clientX, y: ev.clientY }, { shiftKey: true });
   },
-  aim: (ev) => canvasMouseMove(liftedPress(ev)),
-  move: (ev) => canvasMouseMove(touchPress(ev)),
-  release: (ev) => canvasMouseUp(touchPress(ev)),
+  aim: (ev) => {
+    canvasMouseMove(liftedPress(ev));
+    syncTouchLoupe(ev);
+  },
+  move: (ev) => {
+    canvasMouseMove(touchPress(ev));
+    syncTouchLoupe(ev);
+  },
+  release: (ev) => {
+    hideLoupe();
+    canvasMouseUp(touchPress(ev));
+  },
   ghost: turnableGhost,
   turn: (direction) => (direction > 0 ? transformGhost('rotate', 'rotate') : transformGhost('rotateCCW', 'rotate-ccw')),
   flip: (axis) => (axis === 'x' ? transformGhost('mirrorX', 'mirror-x') : transformGhost('mirrorY', 'mirror-y')),
   cancel() {
     ghostLifted = false;
+    hideLoupe();
     if (drag?.mode === 'sketch') sketchCancel();
     cancelDrag();
   },
@@ -119286,6 +119409,8 @@ const HOLD_MS = 450;
 /** Two taps in this time and at this distance are a double tap. */
 const DOUBLE_TAP_MS = 350;
 const DOUBLE_TAP_REACH = 28;
+/** How near a pin a finger lands to hit it, in px: a mouse hits it nearer (main.js). */
+const FINGER_PIN_REACH = 22;
 /** How far a second finger moves beside a ghost before it is a twist or a
  *  zoom, in px. */
 const GRIP_SLOP = 18;
@@ -119541,6 +119666,7 @@ __exports.PEN_SLOP = PEN_SLOP;
 __exports.HOLD_MS = HOLD_MS;
 __exports.DOUBLE_TAP_MS = DOUBLE_TAP_MS;
 __exports.DOUBLE_TAP_REACH = DOUBLE_TAP_REACH;
+__exports.FINGER_PIN_REACH = FINGER_PIN_REACH;
 __exports.GRIP_SLOP = GRIP_SLOP;
 };
 

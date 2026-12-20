@@ -279,6 +279,13 @@ centered between the rail and the panel. In the Atlas, the top bar shows
 icons only, and the search field takes its own row upright or shares the
 row on its side.
 
+A finger that draws or drags a wire in the compact layout shows the loupe
+(`src/web/loupe.js`): a circle above the finger with the drawing at twice
+the size and a cross at the finger. It holds a copy of the drawing's layers,
+made again after a change to them. A finger hits a pin from
+`FINGER_PIN_REACH` px (`nearestTerminal`), at least half a cell and at most
+one cell.
+
 `src/web/main.js` owns the editor's state and its core interaction; feature
 modules split out of it reach that state through the `editor` accessor
 (`editor-state.js`) and import `main.js` only as `./main.js`, the URL the page

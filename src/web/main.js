@@ -75,7 +75,9 @@ import { installRightPress, noteRightPress } from './right-press.js';
 import { installDoubleTaps, touchSurface } from './touch-surface.js';
 import { installTouchBar, selectingMore, syncTouchBar, usingTouch } from './touch-bar.js';
 import { fingerDown, onFingersChange } from './finger-watch.js';
-import { installCompactLayout } from './compact-layout.js';
+import { compactLayout, installCompactLayout } from './compact-layout.js';
+import { FINGER_PIN_REACH } from './touch-input.js';
+import { hideLoupe, showLoupe } from './loupe.js';
 import { installTouchTips } from './touch-tips.js';
 import { installMarkupBar } from './markup-bar.js';
 import { installScreenKeyboard } from './screen-keyboard.js';
@@ -1063,8 +1065,10 @@ function matchAt(x, y) {
  */
 export function nearestTerminal(w, { anyDistance = false } = {}) {
   const p = paneSize();
-  const pxPerUnit = p ? view.w / p.w : 1;
-  const tol = Math.max(GRID / 2, 12 / pxPerUnit);
+  const unitsPerPx = p ? view.w / p.w : 1;
+  // A finger covers more of the screen than a mouse. At most one cell: a
+  // press on a wire beside a pin stays on the wire.
+  const tol = Math.max(GRID / 2, Math.min(GRID, (usingTouch() ? FINGER_PIN_REACH : 12) * unitsPerPx));
   const candidates = sortedComps().flatMap((c) => c.worldTerminals()
     .map((t) => ({ refdes: c.refdes, term: t.name, x: t.x, y: t.y })));
   const best = nearestPoint(w, candidates);
@@ -6812,6 +6816,15 @@ function liftedPress(ev) {
   return { ...event, clientY: Math.max(top, ev.clientY - GHOST_LIFT_PX) };
 }
 
+/** The drags of a wire or of its point: on a small screen, a loupe shows them. */
+const LOUPE_DRAGS = new Set(['pinwire', 'wirestroke', 'wirepick', 'wireseg', 'floatingwire', 'annotationendpoint', 'annotationbend']);
+
+/** Show the loupe above a finger that draws or drags a wire on a small screen. */
+function syncTouchLoupe(ev) {
+  if (compactLayout() && ev.pointerType === 'touch' && (wire || LOUPE_DRAGS.has(drag?.mode))) showLoupe(ev.clientX, ev.clientY);
+  else hideLoupe();
+}
+
 /** No tool is armed and nothing is in progress. */
 function editorIdle() {
   return mode === 'normal' && !wire && !labelMode && !moveMode && !copyMode && !deleteMode && !alignTool && !analysisPick && !drag && !quickAdd;
@@ -6931,6 +6944,7 @@ const touchInput = touchSurface(canvasEl, {
   },
   tap(ev) {
     forgetClicks();
+    hideLoupe();
     // A tap on the drawing closes the parts list.
     if (mode === 'insert' && !pendingPlace) {
       activateSelect();
@@ -6950,14 +6964,24 @@ const touchInput = touchSurface(canvasEl, {
   box(ev) {
     beginMarqueeSelection(clientToWorld(ev.clientX, ev.clientY), { x: ev.clientX, y: ev.clientY }, { shiftKey: true });
   },
-  aim: (ev) => canvasMouseMove(liftedPress(ev)),
-  move: (ev) => canvasMouseMove(touchPress(ev)),
-  release: (ev) => canvasMouseUp(touchPress(ev)),
+  aim: (ev) => {
+    canvasMouseMove(liftedPress(ev));
+    syncTouchLoupe(ev);
+  },
+  move: (ev) => {
+    canvasMouseMove(touchPress(ev));
+    syncTouchLoupe(ev);
+  },
+  release: (ev) => {
+    hideLoupe();
+    canvasMouseUp(touchPress(ev));
+  },
   ghost: turnableGhost,
   turn: (direction) => (direction > 0 ? transformGhost('rotate', 'rotate') : transformGhost('rotateCCW', 'rotate-ccw')),
   flip: (axis) => (axis === 'x' ? transformGhost('mirrorX', 'mirror-x') : transformGhost('mirrorY', 'mirror-y')),
   cancel() {
     ghostLifted = false;
+    hideLoupe();
     if (drag?.mode === 'sketch') sketchCancel();
     cancelDrag();
   },

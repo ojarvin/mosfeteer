@@ -224,6 +224,8 @@ test('on a phone a window is a sheet above the dock: a tap folds it, a drag sets
     assert.equal((await sheet(notesSel)).shown, false);
     const plotsSel = await h.evaluate(`(() => { const el = document.querySelector('.canvas-pane > .floating-window[data-sheet-front]'); el.id ||= 'phone-test-plots'; return '#' + el.id; })()`);
     assert.notEqual(plotsSel, notesSel);
+    // Its text names no key: a finger has none.
+    assert.doesNotMatch(await h.evaluate(`document.querySelector('${plotsSel} .bode-plots-empty').textContent`), /Shift/);
     // A tab for each open window brings it back.
     assert.deepEqual(await h.evaluate(`[...document.querySelectorAll('#sheet-tabs [role="tab"]')].map((t) => [t.textContent, t.getAttribute('aria-selected')])`), [['Notes', 'false'], ['Plots', 'true']]);
     await tap(`#sheet-tabs [data-window="${notesSel.slice(1)}"]`);
@@ -439,6 +441,65 @@ test('on a phone the Atlas top bar fits the screen width and opens Settings', as
     await h.evaluate(`document.getElementById('atlas-links').scrollIntoView()`);
     await tap('#atlas-links');
     assert.equal(await h.evaluate(`localStorage.getItem('mosfeteer.atlas.links')`), 'off');
+    assert.deepEqual(h.exceptions(), []);
+  } finally {
+    await h.stop();
+  }
+});
+
+test('on a phone a loupe above the finger shows a wire as it is drawn', async () => {
+  const h = await start({ docs: { amp: amplifier() }, ...PHONE });
+  try {
+    await phone(h);
+    await h.open('amp');
+    const { tapAt, world } = helpers(h);
+    const touch = (type, ...pts) => h.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(({ x, y }, id) => ({ x, y, id })) });
+    const [pin] = await h.evaluate(`${h.module('editor-state.js')}.then((m) => m.editor.circuit.components.get('RD').worldTerminals())`);
+    const p = await world(pin.x, pin.y);
+    await h.evaluate(`document.getElementById('btn-mode-wire').click()`);
+    await h.settle();
+    await tapAt(p);
+    const loupe = () => h.evaluate(`(() => { const l = document.querySelector('.loupe'); if (!l || l.hidden) return null; const r = l.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, parts: l.querySelectorAll('path, line, circle').length }; })()`);
+    assert.equal(await loupe(), null, 'no loupe before the drag');
+    await touch('touchStart', p);
+    const end = { x: p.x - 60, y: p.y + 20 };
+    for (let i = 1; i <= 6; i++) {
+      await touch('touchMove', { x: p.x - i * 10, y: p.y + (i * 20) / 6 });
+      await h.settle();
+    }
+    const shown = await loupe();
+    assert.ok(shown, 'the loupe shows');
+    assert.ok(shown.parts > 0, 'the loupe shows the drawing');
+    assert.ok(Math.abs(shown.x - end.x) < 2, `the loupe is above the finger: ${shown.x} for ${end.x}`);
+    assert.ok(end.y - shown.y > 80, `the loupe is above the finger: ${shown.y} for ${end.y}`);
+    await touch('touchEnd');
+    await h.settle();
+    assert.equal(await loupe(), null, 'the loupe goes with the finger');
+    assert.deepEqual(h.exceptions(), []);
+  } finally {
+    await h.stop();
+  }
+});
+
+test('on a phone a tap near a pin at a small zoom starts a wire from the pin', async () => {
+  const h = await start({ docs: { amp: amplifier() }, ...PHONE });
+  try {
+    await phone(h);
+    await h.open('amp');
+    const { tapAt, world } = helpers(h);
+    // Zoom out: a grid cell is about 10 px on the screen.
+    const pane = await h.evaluate(`document.querySelector('.canvas-pane').getBoundingClientRect().width`);
+    await h.evaluate(`${h.module('editor-state.js')}.then((m) => { const v = m.editor.view; const w = ${pane} * 4; Object.assign(v, { x: v.x + v.w / 2 - w / 2, y: v.y + v.h / 2 - (v.h * w / v.w) / 2, h: v.h * w / v.w, w }); })`);
+    await h.evaluate(`${h.module('main.js')}.then((m) => m.render())`);
+    await h.settle();
+    const [pin] = await h.evaluate(`${h.module('editor-state.js')}.then((m) => m.editor.circuit.components.get('RD').worldTerminals())`);
+    const p = await world(pin.x, pin.y);
+    await h.evaluate(`document.getElementById('btn-mode-wire').click()`);
+    await h.settle();
+    // 8 px is most of a cell here, and in the reach of a finger.
+    await tapAt({ x: p.x + 8, y: p.y });
+    const source = await h.evaluate(`${h.module('editor-state.js')}.then((m) => JSON.stringify(m.editor.wire?.source || null))`);
+    assert.match(source, /"refdes":"RD"/);
     assert.deepEqual(h.exceptions(), []);
   } finally {
     await h.stop();
