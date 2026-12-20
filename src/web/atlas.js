@@ -1406,7 +1406,7 @@ function toggleLinks() {
 }
 
 function syncLinksButton() {
-  linksEl?.setAttribute('aria-pressed', String(linksShown()));
+  linksEl?.setAttribute('aria-checked', String(linksShown()));
 }
 
 /** The desk's link graph, built again only when a design's links change
@@ -3188,7 +3188,6 @@ export async function openAtlas({ source = 'workspace', animate = true, startup 
   // Node mode opens single files in the editor; browser-only mode can add
   // files from anywhere to the desk.
   if (openFilesEl) openFilesEl.hidden = source !== 'workspace' || !persistence.browserOnly;
-  if (linksEl) linksEl.hidden = source !== 'workspace';
   if (searchEl) {
     searchEl.hidden = source !== 'workspace';
     searchEl.value = source === 'workspace' ? lastQuery : '';

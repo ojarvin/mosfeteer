@@ -153,7 +153,7 @@ ending exactly on the edge of that design's card --
 its taper says which way it goes; the designs using the picked one send
 theirs the same way. Each child lifted below them sends beams to its own
 children, fainter a level at a time. On a dark desk the beams add up as light does. With nothing picked, and while the desk is in a transition, no
-arrows show. **Links** in the top bar, or `L`, turns them off or on --
+arrows show. **Atlas links** in Settings, or `l`, turns them off or on --
 off, the pick lifts alone, its kin lying flat and dimmed with the rest; the
 choice is kept in this browser.
 
@@ -169,7 +169,7 @@ only what differs changes, each in the place of its equivalent: the
 workspace name for the design's, **Back to …** for **Atlas**, the Atlas's
 **New** and **Export** for the editor's, then **Folder…**, **Open…**,
 **Check**, and **List** (below), and at the right, where the editor has its
-windows, the search and **Links**. The Mosfeteer mark (to the Atlas and
+windows, the search. The Mosfeteer mark (to the Atlas and
 back) and **Settings** stay where they are. **New** opens a blank
 schematic in the editor, with the name field focused. Unsaved changes in the
 current drawing trigger the usual discard prompt; canceling keeps the Atlas

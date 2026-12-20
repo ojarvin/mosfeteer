@@ -452,7 +452,7 @@ describe('Atlas and linked designs', { skip: browserSkip() }, () => {
     await closeDesk();
     await motion();
     try {
-      const linksOn = () => h.evaluate(`document.getElementById('atlas-links').getAttribute('aria-pressed')`);
+      const linksOn = () => h.evaluate(`document.getElementById('atlas-links').getAttribute('aria-checked')`);
       const before = await linksOn();
       await h.key('Backspace', { shiftKey: true });
       // L (links) pressed once the design is in flight: the flight goes on.
@@ -476,7 +476,7 @@ describe('Atlas and linked designs', { skip: browserSkip() }, () => {
       // itself (depth exactly 0, then none); the flight goes on instead.
       assert.ok(depths.length >= 2 && depths.slice(0, 2).every((d) => d !== null && d !== 0), `still in flight after the key: ${depths.join(' ')}`);
       await h.until(`${h.module('atlas.js')}.then((m) => { const s = m.atlasSnapshot(); return !!s && !s.busy; })`, 10000);
-      await h.until(`document.getElementById('atlas-links').getAttribute('aria-pressed') === ${JSON.stringify(before === 'true' ? 'false' : 'true')}`);
+      await h.until(`document.getElementById('atlas-links').getAttribute('aria-checked') === ${JSON.stringify(before === 'true' ? 'false' : 'true')}`);
       await atlasKey('l');
       assert.equal(await linksOn(), before);
     } finally {

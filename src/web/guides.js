@@ -291,6 +291,7 @@ export const GUIDES = Object.freeze([
       'Drag or scroll to move the view. Press `f` to see all designs.',
       'To find parts, nets, text, or #tags in all designs, press `/` and type the text.',
       'Click a design to select it. To open the design, double-click it or press `Enter`.',
+      'To show or hide the links of the selected design, press `l` or click **Atlas links** in **Settings**.',
       'Press `Shift+Backspace` again to go back to the drawing.',
     ],
     keywords: 'atlas workspace overview browse search find designs tags',

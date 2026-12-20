@@ -114,9 +114,6 @@
       <span id="atlas-status" class="atlas-only atlas-status" aria-live="polite"></span>
         <input id="atlas-search" class="atlas-only atlas-search" type="search" placeholder="Find parts, nets, text, #tags" title="Find (/ or Ctrl/Cmd+F)" autocomplete="off" spellcheck="false" aria-label="Search the workspace's designs" aria-keyshortcuts="/ Control+F Meta+F" />
     </div>
-    <div class="toolbar-cluster atlas-view-cluster atlas-only" role="group" aria-label="View">
-      <button id="atlas-links" type="button" class="icon-button" data-icon="hierarchy" aria-pressed="true" aria-label="Links" title="Links (l)">Links</button>
-    </div>
     <div class="toolbar-cluster window-cluster editor-only" role="group" aria-label="Windows">
       <!-- Three groups: the clock (beats, timing), the analysis tools, and the design's documents. -->
       <button id="btn-window-beats" class="icon-button" data-icon="beats" aria-pressed="false" aria-controls="beat-strip" aria-label="Beats" title="Beats (Shift+B)">Beats</button>
@@ -153,6 +150,7 @@
           <button id="btn-reduce-motion" title="Turns off animations." type="button" role="menuitemcheckbox" aria-checked="false" data-icon="motion">Reduce motion</button>
           <button id="btn-hardware-acceleration" title="Uses the graphics card to draw." type="button" role="menuitemcheckbox" aria-checked="true" data-icon="chip">Hardware acceleration</button>
           <button id="btn-net-beams" title="Shows lines from the net under the pointer to the nets with the same name." type="button" role="menuitemcheckbox" aria-checked="true" data-icon="highlight">Net beams</button>
+          <button id="atlas-links" title="In the Atlas, draws beams from the picked design to the designs that it links to." type="button" role="menuitemcheckbox" aria-checked="true" data-icon="hierarchy">Atlas links <kbd>l</kbd></button>
           <button id="btn-arrange-suggestions" title="When you complete a mirror, a pair, or an OTA, offers to arrange it as in your other designs." type="button" role="menuitemcheckbox" aria-checked="false" data-icon="guides">Arrange suggestions</button>
           <p class="toolbar-menu-heading" id="settings-accent-heading">Accent color</p>
           <div id="settings-accent" class="settings-accent" role="group" aria-labelledby="settings-accent-heading"></div>

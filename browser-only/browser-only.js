@@ -69377,7 +69377,7 @@ function toggleLinks() {
 }
 
 function syncLinksButton() {
-  linksEl?.setAttribute('aria-pressed', String(linksShown()));
+  linksEl?.setAttribute('aria-checked', String(linksShown()));
 }
 
 /** The desk's link graph, built again only when a design's links change
@@ -71159,7 +71159,6 @@ async function openAtlas({ source = 'workspace', animate = true, startup = false
   // Node mode opens single files in the editor; browser-only mode can add
   // files from anywhere to the desk.
   if (openFilesEl) openFilesEl.hidden = source !== 'workspace' || !persistence.browserOnly;
-  if (linksEl) linksEl.hidden = source !== 'workspace';
   if (searchEl) {
     searchEl.hidden = source !== 'workspace';
     searchEl.value = source === 'workspace' ? lastQuery : '';
@@ -87373,6 +87372,7 @@ const GUIDES = Object.freeze([
       'Drag or scroll to move the view. Press `f` to see all designs.',
       'To find parts, nets, text, or #tags in all designs, press `/` and type the text.',
       'Click a design to select it. To open the design, double-click it or press `Enter`.',
+      'To show or hide the links of the selected design, press `l` or click **Atlas links** in **Settings**.',
       'Press `Shift+Backspace` again to go back to the drawing.',
     ],
     keywords: 'atlas workspace overview browse search find designs tags',

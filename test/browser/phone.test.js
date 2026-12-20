@@ -410,7 +410,7 @@ test('a phone on its side gets the dock at the left edge and the windows at the 
   }
 });
 
-test('on a phone the Atlas top bar fits the screen width', async () => {
+test('on a phone the Atlas top bar fits the screen width and opens Settings', async () => {
   const h = await start({ docs: { amp: amplifier(), other: amplifier() }, ...PHONE });
   try {
     await phone(h);
@@ -431,6 +431,14 @@ test('on a phone the Atlas top bar fits the screen width', async () => {
     assert.deepEqual(fit.out, []);
     assert.ok(fit.search > PHONE.width * 0.8, `search is ${fit.search} px wide`);
     assert.ok(Math.max(...fit.tops) - Math.min(...fit.tops) < 20, `the buttons are on one row: ${fit.tops}`);
+    // Settings has its own button there, and its menu has the Atlas links.
+    const { tap } = helpers(h);
+    await tap('#btn-settings');
+    assert.equal(await h.evaluate(`document.getElementById('settings-menu').hidden`), false);
+    assert.equal(await h.evaluate(`document.getElementById('settings-menu').contains(document.getElementById('atlas-links'))`), true);
+    await h.evaluate(`document.getElementById('atlas-links').scrollIntoView()`);
+    await tap('#atlas-links');
+    assert.equal(await h.evaluate(`localStorage.getItem('mosfeteer.atlas.links')`), 'off');
     assert.deepEqual(h.exceptions(), []);
   } finally {
     await h.stop();

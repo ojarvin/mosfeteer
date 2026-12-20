@@ -476,7 +476,6 @@ button:focus-visible {
 .window-cluster .icon-button,
 .panel-cluster .icon-button,
 .settings-cluster .icon-button,
-.atlas-view-cluster .icon-button,
 .segmented .icon-button {
   color: var(--text-dim);
   background: transparent;
@@ -486,7 +485,6 @@ button:focus-visible {
 .undo-cluster .icon-button:hover:not(:disabled),
 .window-cluster .icon-button:hover,
 .panel-cluster .icon-button:hover,
-.atlas-view-cluster .icon-button:hover,
 .settings-cluster .icon-button:hover,
 .settings-cluster .icon-button[aria-expanded="true"],
 .segmented .icon-button:hover {
@@ -499,7 +497,6 @@ button:focus-visible {
    choice is raised instead.) */
 .window-cluster .icon-button[aria-pressed="true"],
 .panel-cluster .icon-button[aria-pressed="true"],
-.atlas-view-cluster .icon-button[aria-pressed="true"],
 .bode-add-toggle[aria-pressed="true"],
 .signal-flow-entry-actions button[aria-pressed="true"],
 .window-action[aria-pressed="true"] {
@@ -11159,13 +11156,19 @@ html.dark[data-accent] {
   display: none;
 }
 
-:root[data-layout] body.atlas-mode .toolbar .atlas-view-cluster {
-  order: 9;
-}
-
 :root[data-layout] body.atlas-mode .toolbar .atlas-find-cluster {
   order: 20;
   flex: 1 0 100%;
+}
+
+/* The Atlas has no More menu: Settings keeps its own button. */
+:root[data-layout] body.atlas-mode .toolbar #btn-settings {
+  display: inline-flex;
+  order: 11;
+  width: 40px;
+  min-width: 0;
+  padding: 0;
+  justify-content: center;
 }
 
 /* On its side the search field shares the top row. */
@@ -11185,7 +11188,7 @@ html.dark[data-accent] {
   max-width: none;
 }
 
-:root[data-layout] body.atlas-mode .toolbar :is(.file-cluster, .atlas-view-cluster) .icon-button {
+:root[data-layout] body.atlas-mode .toolbar  .file-cluster .icon-button {
   width: 40px;
   min-width: 0;
   padding: 0;
