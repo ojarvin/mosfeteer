@@ -260,7 +260,9 @@ In that layout a floating window is a sheet above the dock
 place. A drag on the title bar sets the height and lets go at the nearest
 detent; a tap folds it to the title bar or opens it. One sheet shows, the
 last one raised (`syncSheets`), and `--compact-sheet` holds its height so the
-selection bar stays above it. A docked window is a sheet there and docks
+selection bar stays above it. With two or more open, a row of tabs
+(`#sheet-tabs`) above the sheet brings each to the front, and
+`--sheet-tabs-room` keeps a full sheet under them. A docked window is a sheet there and docks
 again in a wider window. The title bar cancels its `touchstart`: a fling
 from it would eat the next tap. The context menu and the parts list are
 sheets too.

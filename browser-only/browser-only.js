@@ -85293,8 +85293,62 @@ function syncSheets() {
     ? open.find((el) => el.classList.contains('front')) || raisedOrder.findLast((el) => open.includes(el)) || open.at(-1)
     : null;
   for (const el of open) el.toggleAttribute('data-sheet-front', el === front);
-  if (front) root.style.setProperty('--compact-sheet', `${front.offsetHeight}px`);
+  const tabs = syncSheetTabs(front ? open : [], front);
+  // The tabs keep their room above a sheet of full height (style.css).
+  if (tabs) root.style.setProperty('--sheet-tabs-room', `${tabs.offsetHeight}px`);
+  else root.style.removeProperty('--sheet-tabs-room');
+  if (front) root.style.setProperty('--compact-sheet', `${front.offsetHeight + (tabs?.offsetHeight || 0)}px`);
   else root.style.removeProperty('--compact-sheet');
+}
+
+/** The function that brings each window to the front. */
+let windowSerial = 0;
+const raisers = new WeakMap();
+
+/** A window's name for its tab: its title, else its label. */
+const windowName = (el) => el.querySelector('.floating-window-title')?.textContent.trim() || el.getAttribute('aria-label') || 'Window';
+
+/** With more than one sheet open, a row of tabs above the sheet names each
+ *  one: a tap on a tab brings its window to the front. Returns the row when
+ *  it shows. */
+function syncSheetTabs(open, front) {
+  let row = document.getElementById('sheet-tabs');
+  if (open.length < 2) {
+    if (row) row.hidden = true;
+    return null;
+  }
+  if (!row) {
+    row = document.createElement('div');
+    row.id = 'sheet-tabs';
+    row.className = 'sheet-tabs';
+    row.setAttribute('role', 'tablist');
+    row.setAttribute('aria-label', 'Open windows');
+    row.addEventListener('click', (ev) => {
+      const tab = ev.target.closest('[data-window]');
+      const el = tab && document.getElementById(tab.dataset.window);
+      if (el) raisers.get(el)?.();
+    });
+  }
+  if (row.parentElement !== front.parentElement) front.parentElement.append(row);
+  row.hidden = false;
+  // A tab stays the same element until its window closes: a tap that
+  // lands on it ends on it.
+  const tabs = new Map([...row.children].map((tab) => [tab.dataset.window, tab]));
+  const wanted = open.map((el) => {
+    el.id ||= `floating-window-${++windowSerial}`;
+    let tab = tabs.get(el.id);
+    if (!tab) {
+      tab = document.createElement('button');
+      tab.type = 'button';
+      tab.setAttribute('role', 'tab');
+      tab.dataset.window = el.id;
+    }
+    tab.setAttribute('aria-selected', String(el === front));
+    if (tab.textContent !== windowName(el)) tab.textContent = windowName(el);
+    return tab;
+  });
+  if (wanted.some((tab, i) => row.children[i] !== tab) || row.children.length !== wanted.length) row.replaceChildren(...wanted);
+  return row;
 }
 
 /** Each cascaded window steps this far down and left of the one before. */
@@ -85575,6 +85629,7 @@ function floatingWindow(el, { key, onClose, place = PLACE.topRight, resizable = 
     el.classList.add('front');
     syncSheets();
   };
+  raisers.set(el, raise);
   el.addEventListener('pointerdown', raise, true);
 
   // On a small screen the title bar sets the sheet's height: a drag takes
@@ -87045,6 +87100,7 @@ const GUIDES = Object.freeze([
       'On a phone, the menu at the top right has Save, Settings, Help, the parts list, and the windows.',
       'On a phone, a window opens as a sheet above the tools. Drag its title bar up or down to change its height.',
       'Tap the title bar of a sheet to fold it. Tap it again to open it. The last window that you opened shows.',
+      'With two or more windows open on a phone, tabs show above the sheet. Tap a tab to show its window.',
     ],
     keywords: 'iphone phone android small screen ipad tablet touch finger pen pencil stylus pinch zoom pan tap hold select more rotate mirror flip twist subscript superscript',
   },

@@ -10936,7 +10936,7 @@ html.dark[data-accent] {
   width: auto !important;
   max-width: none !important;
   min-height: 0 !important;
-  max-height: none !important;
+  max-height: calc(100% - var(--compact-dock, 61px) - var(--sheet-tabs-room, 0px) - 8px) !important;
   z-index: 40;
   border-width: 1px 0 0;
   border-radius: var(--radius-lg) var(--radius-lg) 0 0;
@@ -11001,4 +11001,43 @@ html.dark[data-accent] {
 
 :root[data-layout] .component-context-menu button:not(.swatch) {
   min-height: 44px;
+}
+
+/* The tabs of the open sheets (floating-window.js): above the sheet, one
+   for each open window. */
+.sheet-tabs {
+  display: none;
+}
+
+:root[data-layout] .sheet-tabs:not([hidden]) {
+  position: absolute;
+  z-index: 41;
+  left: 0;
+  right: 0;
+  bottom: calc(var(--compact-dock, 61px) + var(--compact-sheet, 0px) - var(--sheet-tabs-h, 44px));
+  display: flex;
+  gap: var(--space-2);
+  height: var(--sheet-tabs-h, 44px);
+  padding: var(--space-1) var(--space-3);
+  overflow-x: auto;
+  scrollbar-width: none;
+  align-items: center;
+}
+
+:root[data-layout] .sheet-tabs button {
+  flex: none;
+  height: 32px;
+  min-height: 0;
+  padding: 0 var(--space-4);
+  border: 1px solid var(--glass-border);
+  border-radius: 16px;
+  color: var(--text-dim);
+  background: var(--bg-panel);
+  box-shadow: var(--glass-shadow);
+  font-size: var(--text-sm, 13px);
+}
+
+:root[data-layout] .sheet-tabs button[aria-selected="true"] {
+  color: var(--accent);
+  border-color: var(--accent);
 }

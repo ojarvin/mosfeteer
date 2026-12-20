@@ -224,7 +224,15 @@ test('on a phone a window is a sheet above the dock: a tap folds it, a drag sets
     assert.equal((await sheet(notesSel)).shown, false);
     const plotsSel = await h.evaluate(`(() => { const el = document.querySelector('.canvas-pane > .floating-window[data-sheet-front]'); el.id ||= 'phone-test-plots'; return '#' + el.id; })()`);
     assert.notEqual(plotsSel, notesSel);
+    // A tab for each open window brings it back.
+    assert.deepEqual(await h.evaluate(`[...document.querySelectorAll('#sheet-tabs [role="tab"]')].map((t) => [t.textContent, t.getAttribute('aria-selected')])`), [['Notes', 'false'], ['Plots', 'true']]);
+    await tap(`#sheet-tabs [data-window="${notesSel.slice(1)}"]`);
+    assert.equal((await sheet(notesSel)).front, true);
+    assert.equal((await sheet(plotsSel)).shown, false);
+    await tap(`#sheet-tabs [data-window="${plotsSel.slice(1)}"]`);
+    assert.equal((await sheet(plotsSel)).front, true);
     await tap(`${plotsSel} .floating-window-close`);
+    assert.equal(await h.evaluate(`document.getElementById('sheet-tabs').hidden`), true);
     s = await sheet(notesSel);
     assert.deepEqual([s.shown, s.front], [true, true]);
     // A wide window has floating windows again.
