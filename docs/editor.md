@@ -253,26 +253,35 @@ when the window grows. The touch bar is the selection bar above the dock: it
 shows only its enabled actions and hides when it has none (`data-idle`); its
 More opens the selection's context menu. The top bar keeps the design's
 name, Fit, Undo, Redo, and More; More's `compact-only` proxies stand for
-the hidden buttons, and each toolbar menu opens as a bottom sheet that a
+the hidden buttons, and each toolbar menu opens as a floating card that a
 toggle also closes. The dock floats as a glass capsule clear of the screen's edges, low over the home indicator, and `--compact-dock` holds the room from its top edge to the pane's bottom (`--compact-rail`, on its side, from the pane's left edge to its right edge). `--compact-top` and `--compact-dock` hold the bars'
 heights for what sits next to them.
 
 In that layout a floating window is a sheet above the dock
-(`floating-window.js`): as wide as the screen, at one of `SHEET_DETENTS`
+(`floating-window.js`): a floating card, at one of `SHEET_DETENTS`
 (its title bar, half of the pane, or all of it), kept per window with its
 place. A drag on the title bar sets the height and lets go at the nearest
 detent; a tap folds it to the title bar or opens it. One sheet shows, the
-last one raised (`syncSheets`), and `--compact-sheet` holds its height so the
-selection bar stays above it. With two or more open, a row of tabs
+last one raised (`syncSheets`), and `--compact-sheet` holds its height and
+`--float-gap` so the selection bar stays above it. With two or more open, a row of tabs
 (`#sheet-tabs`) above the sheet brings each to the front, and
 `--sheet-tabs-room` keeps a full sheet under them. A docked window is a sheet there and docks
 again in a wider window. The title bar cancels its `touchstart`: a fling
 from it would eat the next tap. A drag that starts on a button of the title
-bar (a picker's title) sets the height too, and its click is swallowed. The context menu is a
-sheet too; the parts list floats as a glass card above the dock, inset as the dock, with
-`--radius-float` corners, and the side panel rises above the dock as a sheet that a press
-on the drawing closes. `screen-keyboard.js` keeps the height that the
-keyboard covers in `--keyboard-h`, and each sheet sits above it.
+bar (a picker's title) sets the height too, and its click is swallowed.
+
+Each surface over the drawing in that layout floats in one way: the windows,
+the side panel, the toolbar and context menus, the parts list, and the log
+are glass cards inset by `--float-inset`, `--float-gap` above the dock or
+the keyboard (`--float-bottom`), with `--radius-surface` corners (on a phone
+`--radius-float`, which follows the dock capsule). On its side they keep
+`--float-gap` from the screen's edges. The side panel is a card that a press
+on the drawing closes. The log sits in the status line; while it is open the
+status line drops its pill, as the pill's glass would hold the log inside
+it. `screen-keyboard.js` keeps the height that the keyboard covers in
+`--keyboard-h`, and each card sits above it. On a wide screen each floating
+surface, window, dialog, menu, and bar alike, has `--radius-surface`
+(`--radius-lg`) corners.
 
 A compact window wider than high sets `data-orientation="landscape"`. The
 dock is then a rail at the left edge (`--compact-rail` holds its width, and

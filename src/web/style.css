@@ -110,6 +110,10 @@
   /* A card that floats over the drawing on a phone: its corners follow the
      dock capsule. */
   --radius-float: 26px;
+  /* The corners of each surface that floats over the drawing: windows,
+     dialogs, menus, bars, and cards. A phone rounds them more
+     (--radius-float). */
+  --radius-surface: var(--radius-lg);
   --control-h: 28px;
   /* One spacing scale for each gap, padding, and margin: --space-N is N
      times 2 px. A hairline (1px) and a size bound to a control stay as
@@ -624,7 +628,7 @@ button:focus-visible {
   -webkit-backdrop-filter: var(--glass-filter);
   backdrop-filter: var(--glass-filter);
   border: 1px solid var(--glass-border);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-surface);
   box-shadow: var(--glass-shadow);
 }
 
@@ -1016,7 +1020,7 @@ button:disabled {
   -webkit-backdrop-filter: var(--glass-filter);
   backdrop-filter: var(--glass-filter);
   border: 1px solid var(--glass-border);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-surface);
   box-shadow: var(--shadow-window);
 }
 
@@ -1549,7 +1553,7 @@ html.dark.invert-pictures .light-picture {
   -webkit-backdrop-filter: var(--glass-filter);
   backdrop-filter: var(--glass-filter);
   border: 1px solid var(--glass-border);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-surface);
   box-shadow: var(--glass-shadow);
   font: var(--text-sm) var(--font-mono);
   max-height: 16rem;
@@ -2022,7 +2026,7 @@ html.dark.invert-pictures .light-picture {
   -webkit-backdrop-filter: var(--glass-filter);
   backdrop-filter: var(--glass-filter);
   border: 1px solid var(--glass-border);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-surface);
   box-shadow: var(--shadow-window);
 }
 
@@ -2526,7 +2530,7 @@ html.dark.invert-pictures .light-picture {
   -webkit-backdrop-filter: var(--glass-filter);
   backdrop-filter: var(--glass-filter);
   border: 1px solid var(--glass-border);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-surface);
   overflow: hidden;
   box-shadow: var(--shadow-window);
   transition: border-color var(--motion) var(--ease-out), box-shadow var(--motion) var(--ease-out), opacity var(--motion) var(--ease-out);
@@ -3505,7 +3509,7 @@ body:not(.atlas-mode) .toolbar {
   padding: var(--space-8);
   background: color-mix(in srgb, var(--bg-panel) 94%, transparent);
   border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-surface);
   box-shadow: var(--glass-shadow);
 }
 
@@ -4477,7 +4481,7 @@ button.status-chip:hover {
   -webkit-backdrop-filter: var(--glass-filter);
   backdrop-filter: var(--glass-filter);
   border: 1px solid var(--glass-border);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-surface);
   box-shadow: var(--glass-shadow);
   overflow: hidden;
   animation: log-drawer-in 140ms var(--ease-out);
@@ -4624,7 +4628,7 @@ button.status-chip:hover {
   -webkit-backdrop-filter: var(--glass-filter);
   backdrop-filter: var(--glass-filter);
   border: 1px solid var(--glass-border);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-surface);
   box-shadow: var(--glass-shadow);
   padding: var(--space-2);
   font-size: var(--text-md);
@@ -4755,7 +4759,7 @@ button.status-chip:hover {
   gap: var(--space-1);
   color: var(--text);
   border: 1px solid var(--glass-border);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-surface);
   box-shadow: var(--glass-shadow);
   font-size: var(--text-md);
 }
@@ -4984,7 +4988,7 @@ button.status-chip:hover {
   padding: var(--space-2);
   display: none;
   border: 1px solid var(--glass-border);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-surface);
   box-shadow: var(--glass-shadow);
 }
 
@@ -5119,7 +5123,7 @@ button.off {
   -webkit-backdrop-filter: var(--glass-filter);
   backdrop-filter: var(--glass-filter);
   border: 1px solid var(--glass-border);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-surface);
   box-shadow: var(--glass-shadow);
 }
 
@@ -5204,7 +5208,7 @@ button.off {
   display: flex;
   gap: var(--space-1);
   padding: var(--space-2);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-surface);
   animation: rail-flyout-in 120ms var(--ease-out);
   transform-origin: left center;
 }
@@ -5240,7 +5244,7 @@ button.off {
   align-items: center;
   gap: var(--space-4);
   padding: var(--space-2) var(--space-3) var(--space-2) var(--space-6);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-surface);
 }
 
 .sketch-bar[hidden] {
@@ -5419,8 +5423,29 @@ button.off {
   display: none;
 }
 
-/* The small-screen layout (compact-layout.js) gives the canvas the whole area
-   and slides the panel up over it as a sheet above the dock. */
+/* The small-screen layout (compact-layout.js) gives the canvas the whole area.
+   Each surface over it floats as a card of glass: inset from the screen's
+   edges, above the dock or the keyboard, and round at each corner. */
+:root[data-layout] {
+  --radius-surface: var(--radius-float);
+  /* The room between a floating card and the screen's edge. */
+  --float-inset: var(--space-6);
+  /* The room between a floating card and the dock, the keyboard, or another
+     card. floating-window.js reads it. */
+  --float-gap: var(--space-4);
+  /* The bottom edge of a card above the dock or the keyboard. */
+  --float-bottom: calc(max(var(--compact-dock, 61px), var(--keyboard-h, 0px)) + var(--float-gap));
+}
+
+/* One look for the floating cards of a small screen. */
+:root[data-layout] :is(.side-panel, .toolbar-menu, .component-context-menu, .insert-menu, .log-drawer, .canvas-pane > .floating-window) {
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-surface);
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
+}
+
 :root[data-layout] .layout {
   overflow: clip;
 }
@@ -5429,16 +5454,14 @@ button.off {
   position: absolute;
   z-index: 45;
   top: auto;
-  left: 0;
-  right: 0;
-  bottom: max(var(--compact-dock, 61px), var(--keyboard-h, 0px));
+  left: var(--float-inset);
+  right: var(--float-inset);
+  bottom: var(--float-bottom);
   width: auto;
   height: 60%;
-  max-height: calc(100% - max(var(--compact-dock, 61px), var(--keyboard-h, 0px)) - 8px);
-  border: 1px solid var(--border);
-  border-width: 1px 0 0;
-  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-  transform: translateY(calc(100% + var(--compact-dock, 61px)));
+  max-height: calc(100% - var(--float-bottom) - var(--float-gap));
+  overflow: hidden;
+  transform: translateY(calc(100% + var(--float-bottom)));
   visibility: hidden;
   transition: transform 180ms var(--ease-out), visibility 0s linear 180ms;
 }
@@ -5446,7 +5469,7 @@ button.off {
 :root[data-layout] body.side-panel-open .side-panel {
   transform: none;
   visibility: visible;
-  box-shadow: var(--shadow-drawer);
+  box-shadow: var(--shadow-window);
   transition: transform 180ms var(--ease-out);
 }
 
@@ -5674,7 +5697,7 @@ button.off {
   z-index: 320;
   width: 232px;
   padding: var(--space-3);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-surface);
   font-size: var(--text-md);
   animation: quick-add-in 120ms var(--ease-out);
   transform-origin: top left;
@@ -5743,7 +5766,7 @@ button.off {
   z-index: 320;
   width: 248px;
   padding: var(--space-3);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-surface);
   font-size: var(--text-md);
   animation: quick-add-in 120ms var(--ease-out);
   transform-origin: top left;
@@ -6292,7 +6315,7 @@ html.dark .net-beam-mid { stop-opacity: 0.26; }
   gap: var(--space-2) var(--space-5);
   max-width: min(22rem, calc(100% - 24px));
   padding: var(--space-5) var(--space-6);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-surface);
   color: var(--text);
   font-size: var(--text-md);
   line-height: 1.4;
@@ -6388,7 +6411,7 @@ html.dark .net-beam-mid { stop-opacity: 0.26; }
   max-height: calc(100% - 24px);
   overflow: auto;
   padding: var(--space-5) var(--space-6) var(--space-6);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-surface);
   color: var(--text);
   font-size: var(--text-md);
   line-height: 1.45;
@@ -7029,7 +7052,7 @@ body.atlas-mode .toolbar::after {
   transform: translateX(-50%);
   margin: 0;
   padding: var(--space-3) var(--space-8);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-surface);
   color: var(--text-dim);
   font-size: var(--text-sm);
   white-space: nowrap;
@@ -7056,7 +7079,7 @@ body.atlas-mode .toolbar::after {
   width: min(440px, calc(100% - 32px));
   box-sizing: border-box;
   padding: var(--space-10) var(--space-12);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-surface);
   text-align: center;
 }
 
@@ -8165,7 +8188,7 @@ dialog.data-plot-dialog {
   flex-direction: column;
   gap: var(--space-2);
   padding: var(--space-4) var(--space-5);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-surface);
   min-width: 260px;
   box-shadow: var(--glass-shadow);
 }
@@ -10503,7 +10526,7 @@ html.dark[data-accent] {
   max-width: min(20rem, calc(100vw - 16px));
   padding: var(--space-3) var(--space-5);
   color: var(--text);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-surface);
   font-size: var(--text-lg);
   pointer-events: none;
 }
@@ -10633,7 +10656,7 @@ html.dark[data-accent] {
   display: flex;
   gap: var(--space-2);
   padding: var(--space-2);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-surface);
   box-shadow: var(--glass-shadow);
 }
 
@@ -10829,7 +10852,7 @@ html.dark[data-accent] {
 
 /* The selection bar: above the dock, with only the actions that apply. */
 :root[data-layout] .touch-bar {
-  bottom: calc(var(--compact-dock, 61px) + var(--compact-sheet, 0px) + var(--space-4));
+  bottom: calc(var(--float-bottom) + var(--compact-sheet, 0px));
 }
 
 :root[data-layout] .touch-bar[data-idle],
@@ -10841,10 +10864,10 @@ html.dark[data-accent] {
 /* The strips of the Labels and Tools slots: above the dock, each tool with
    its name, as a finger has no hover to show it. */
 :root[data-layout] .rail-flyout {
-  left: var(--space-4) !important;
-  right: var(--space-4);
+  left: var(--float-inset) !important;
+  right: var(--float-inset);
   top: auto !important;
-  bottom: calc(var(--compact-dock, 61px) + var(--space-4));
+  bottom: var(--float-bottom);
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   transform-origin: center bottom;
@@ -10898,47 +10921,66 @@ html.dark[data-accent] {
   display: none;
 }
 
-/* The log drawer opens from More as a sheet. */
+/* With the log open, the status line is no pill. The glass of the pill
+   holds the log inside it, off the screen. */
+:root[data-layout] .statusbar:has(.log-drawer:not([hidden])) {
+  display: block;
+  width: 0;
+  height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+:root[data-layout] .statusbar:has(.log-drawer:not([hidden])) > :not(.log-drawer) {
+  display: none;
+}
+
+/* The log drawer opens from More as a card above the dock. */
 :root[data-layout] .log-drawer {
   position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
+  left: var(--float-inset);
+  right: var(--float-inset);
+  bottom: var(--float-bottom);
+  width: auto;
+  box-shadow: var(--shadow-window);
   pointer-events: auto;
 }
 
-/* The menus of the top bar: sheets from the bottom edge, over a dimmed page. */
+/* The menus of the top bar: cards above the dock, over a dimmed page. */
 :root[data-layout] .toolbar-menu {
   position: fixed;
   top: auto;
-  left: 0 !important;
-  right: 0;
-  bottom: var(--keyboard-h, 0px);
-  max-height: 85dvh;
+  left: var(--float-inset) !important;
+  right: var(--float-inset);
+  bottom: var(--float-bottom);
+  max-height: min(85dvh, calc(100dvh - var(--float-bottom) - var(--compact-top, 53px) - var(--float-gap)));
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: var(--space-3) var(--space-3) calc(var(--space-3) + var(--safe-bottom));
+  padding: var(--space-3);
   width: auto;
   min-width: 0;
   max-width: none;
-  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-  box-shadow: var(--glass-shadow), 0 0 0 200vmax var(--scrim);
-  background: var(--bg-panel);
+  box-shadow: var(--shadow-window), 0 0 0 200vmax var(--scrim);
 }
 
 :root[data-layout] .toolbar-menu [role^="menuitem"]:not(.swatch, [data-accent]) {
   min-height: 44px;
 }
 
-/* The parts list: a sheet above the dock, as wide as the screen. */
+/* The parts list: a card above the dock or the keyboard. */
 :root[data-layout] .insert-menu {
-  left: 0;
-  right: 0;
+  left: var(--float-inset);
+  right: var(--float-inset);
   top: auto;
-  bottom: max(var(--compact-dock, 61px), var(--keyboard-h, 0px));
+  bottom: var(--float-bottom);
   max-width: none;
-  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-  border-width: 1px 0 0;
+  padding: var(--space-3);
+  box-shadow: var(--shadow-window);
+  overflow: hidden;
 }
 
 :root[data-layout] .insert-menu-body {
@@ -10947,32 +10989,30 @@ html.dark[data-accent] {
 
 :root[data-layout] .insert-menu-item {
   min-height: 44px;
+  border-radius: var(--radius-lg);
 }
 
 /* The search field asks for a tap: a list is long to scroll on a phone. */
 :root[data-layout] .insert-menu-search {
   margin: var(--space-2);
   width: calc(100% - 2 * var(--space-2));
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-pill);
   background: var(--bg);
 }
 
-/* A floating window is a sheet above the dock (floating-window.js): as wide
-   as the screen, one at a time, at the height of its detent. Its title bar
-   drags the height and a tap folds it. */
+/* A floating window is a card above the dock (floating-window.js): one at
+   a time, at the height of its detent. Its title bar drags the height and a
+   tap folds it. */
 :root[data-layout] .canvas-pane > .floating-window {
-  left: 0 !important;
-  right: 0;
+  left: var(--float-inset) !important;
+  right: var(--float-inset);
   top: auto !important;
-  bottom: max(var(--compact-dock, 61px), var(--keyboard-h, 0px));
+  bottom: var(--float-bottom);
   width: auto !important;
   max-width: none !important;
   min-height: 0 !important;
-  max-height: calc(100% - max(var(--compact-dock, 61px), var(--keyboard-h, 0px)) - var(--sheet-tabs-room, 0px) - 8px) !important;
+  max-height: calc(100% - var(--float-bottom) - var(--sheet-tabs-room, 0px) - var(--float-gap)) !important;
   z-index: 40;
-  border-width: 1px 0 0;
-  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-  background: var(--bg-panel);
 }
 
 :root[data-layout] .canvas-pane > .floating-window:not([data-sheet-front]) {
@@ -11008,22 +11048,19 @@ html.dark[data-accent] {
   background: var(--border);
 }
 
-/* The context menu: a sheet from the bottom edge, over the dock. */
+/* The context menu: a card above the dock, over a dimmed page. */
 :root[data-layout] .component-context-menu {
-  left: 0 !important;
-  right: 0;
+  left: var(--float-inset) !important;
+  right: var(--float-inset);
   top: auto !important;
-  bottom: var(--keyboard-h, 0px);
+  bottom: var(--float-bottom);
   width: auto;
   min-width: 0;
   max-height: 75%;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: var(--space-3) var(--space-3) calc(var(--space-3) + var(--safe-bottom));
-  border-width: 1px 0 0;
-  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-  background: var(--bg-panel);
-  box-shadow: var(--glass-shadow), 0 0 0 200vmax var(--scrim);
+  padding: var(--space-3);
+  box-shadow: var(--shadow-window), 0 0 0 200vmax var(--scrim);
   transform-origin: center bottom;
 }
 
@@ -11044,9 +11081,9 @@ html.dark[data-accent] {
 :root[data-layout] .sheet-tabs:not([hidden]) {
   position: absolute;
   z-index: 41;
-  left: 0;
-  right: 0;
-  bottom: calc(max(var(--compact-dock, 61px), var(--keyboard-h, 0px)) + var(--compact-sheet, 0px) - var(--sheet-tabs-h, 44px));
+  left: var(--float-inset);
+  right: var(--float-inset);
+  bottom: calc(var(--float-bottom) + var(--compact-sheet, 0px) - var(--sheet-tabs-h, 44px) - var(--float-gap));
   display: flex;
   gap: var(--space-2);
   height: var(--sheet-tabs-h, 44px);
@@ -11062,9 +11099,11 @@ html.dark[data-accent] {
   min-height: 0;
   padding: 0 var(--space-4);
   border: 1px solid var(--glass-border);
-  border-radius: 16px;
+  border-radius: var(--radius-pill);
   color: var(--text-dim);
-  background: var(--bg-panel);
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
   box-shadow: var(--glass-shadow);
   font-size: var(--text-sm, 13px);
 }
@@ -11108,27 +11147,25 @@ html.dark[data-accent] {
 
 :root[data-orientation="landscape"] .touch-bar {
   left: calc(var(--compact-rail, 0px) + (100% - var(--compact-rail, 0px) - var(--compact-side, 0px)) / 2);
-  bottom: var(--space-4);
-  max-width: calc(100% - var(--compact-rail, 0px) - var(--compact-side, 0px) - 16px);
+  bottom: var(--float-gap);
+  max-width: calc(100% - var(--compact-rail, 0px) - var(--compact-side, 0px) - 4 * var(--float-gap));
 }
 
 :root[data-orientation="landscape"] .rail-flyout {
-  left: calc(var(--compact-rail, 0px) + var(--space-4)) !important;
+  left: calc(var(--compact-rail, 0px) + var(--float-gap)) !important;
   right: auto;
   width: min(360px, 60%);
-  bottom: var(--space-4);
+  bottom: var(--float-gap);
   transform-origin: left center;
 }
 
 :root[data-orientation="landscape"] .canvas-pane > .floating-window {
   left: auto !important;
-  right: 0;
-  top: var(--sheet-tabs-room, 0px) !important;
-  bottom: var(--keyboard-h, 0px);
+  right: var(--float-gap);
+  top: calc(var(--sheet-tabs-room, 0px) + var(--float-gap)) !important;
+  bottom: var(--float-bottom);
   width: min(440px, 55%) !important;
   max-height: none !important;
-  border-width: 0 0 0 1px;
-  border-radius: var(--radius-lg) 0 0 var(--radius-lg);
 }
 
 :root[data-orientation="landscape"] .canvas-pane > .floating-window:not([data-detent="peek"]) {
@@ -11148,33 +11185,28 @@ html.dark[data-accent] {
 }
 
 :root[data-orientation="landscape"] .sheet-tabs:not([hidden]) {
-  top: 0;
+  top: var(--float-gap);
   left: auto;
-  right: 0;
+  right: var(--float-gap);
   bottom: auto;
   width: min(440px, 55%);
 }
 
 :root[data-orientation="landscape"] .side-panel {
-  top: 0;
+  top: var(--float-gap);
   left: auto;
-  right: 0;
-  bottom: var(--keyboard-h, 0px);
+  right: var(--float-gap);
+  bottom: var(--float-bottom);
   width: min(360px, 50%);
   height: auto;
   max-height: none;
-  border-width: 0 0 0 1px;
-  border-radius: var(--radius-lg) 0 0 var(--radius-lg);
-  transform: translateX(100%);
+  transform: translateX(calc(100% + var(--float-gap)));
 }
 
 :root[data-orientation="landscape"] .insert-menu {
-  left: var(--compact-rail, 0px);
+  left: calc(var(--compact-rail, 0px) + var(--float-gap));
   right: auto;
-  bottom: var(--keyboard-h, 0px);
   width: min(420px, 60%);
-  border-width: 1px 1px 0 0;
-  border-radius: 0 var(--radius-lg) 0 0;
 }
 
 :root[data-orientation="landscape"] .insert-menu-body {
@@ -11428,32 +11460,4 @@ html.dark[data-accent] {
 
 :root[data-layout] .touch-bar .mode-control {
   border-radius: var(--radius-pill);
-}
-
-/* The parts list floats too: a glass card above the dock or the keyboard,
-   inset as the dock, with its corners rounded. */
-:root[data-layout] .insert-menu {
-  left: var(--space-6);
-  right: var(--space-6);
-  bottom: calc(max(var(--compact-dock, 61px), var(--keyboard-h, 0px)) + var(--space-4));
-  border: 1px solid var(--glass-border);
-  border-radius: var(--radius-float);
-  box-shadow: var(--shadow-window);
-  padding: var(--space-3);
-  overflow: hidden;
-}
-
-:root[data-layout] .insert-menu-search {
-  border-radius: var(--radius-pill);
-}
-
-:root[data-layout] .insert-menu-item {
-  border-radius: var(--radius-lg);
-}
-
-:root[data-orientation="landscape"] .insert-menu {
-  left: calc(var(--compact-rail, 0px) + var(--space-4));
-  bottom: calc(var(--keyboard-h, 0px) + var(--space-4));
-  border-width: 1px;
-  border-radius: var(--radius-float);
 }

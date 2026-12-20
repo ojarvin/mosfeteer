@@ -12,6 +12,22 @@ async function phone(h, { width, height } = PHONE) {
   await h.settle();
 }
 
+/** Where a surface floats on a phone, beside the dock: the dock's edges,
+ *  the room down to the dock, and the surface's corner radius. */
+const floatBox = (h, sel) => h.evaluate(`(() => {
+  const el = document.querySelector('${sel}');
+  const r = el.getBoundingClientRect();
+  const dock = document.querySelector('.mode-group.mode-toolbar').getBoundingClientRect();
+  return { left: Math.round(r.left), right: Math.round(r.right), dockLeft: Math.round(dock.left), dockRight: Math.round(dock.right), gap: Math.round(dock.top - r.bottom), radius: parseFloat(getComputedStyle(el).borderBottomLeftRadius) };
+})()`);
+
+/** A surface floats as the dock does: inset as it, clear above it, round. */
+function assertFloats(box, what) {
+  assert.ok(Math.abs(box.left - box.dockLeft) <= 1 && Math.abs(box.right - box.dockRight) <= 1, `${what} is at ${box.left}..${box.right}, the dock at ${box.dockLeft}..${box.dockRight}`);
+  assert.ok(box.gap >= 4, `${what} is ${box.gap} px above the dock`);
+  assert.ok(box.radius > 20, `the corner of ${what} is ${box.radius} px`);
+}
+
 function helpers(h) {
   const touch = (type, ...pts) => h.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(({ x, y }, id) => ({ x, y, id })) });
   const tapAt = async (p) => {
@@ -100,7 +116,7 @@ test('the phone menu has the actions of the hidden top-bar buttons', async () =>
     assert.ok(sheet.left >= 0 && sheet.right <= PHONE.width, `the menu is in the window: ${JSON.stringify(sheet)}`);
     await tap('#document-menu [data-proxy-for="btn-settings"]');
     assert.equal(await shown('#settings-menu'), true);
-    assert.equal(await h.evaluate(`Math.round(document.getElementById('settings-menu').getBoundingClientRect().width)`), PHONE.width);
+    assertFloats(await floatBox(h, '#settings-menu'), 'the settings menu');
     assert.deepEqual(h.exceptions(), []);
   } finally {
     await h.stop();
@@ -140,16 +156,7 @@ test('on a phone the parts list sits above the dock, and a tap outside or on Ins
     const open = () => h.evaluate(`!!document.getElementById('insert-menu')`);
     await tap('#btn-mode-place');
     assert.equal(await open(), true);
-    const box = await h.evaluate(`(() => {
-      const menu = document.getElementById('insert-menu').getBoundingClientRect();
-      const dock = document.querySelector('.mode-group.mode-toolbar').getBoundingClientRect();
-      const radius = parseFloat(getComputedStyle(document.getElementById('insert-menu')).borderBottomLeftRadius);
-      return { bottom: menu.bottom, dockTop: dock.top, left: menu.left, right: menu.right, dockLeft: dock.left, dockRight: dock.right, radius };
-    })()`);
-    // The list floats: a gap above the dock, inset as the dock, and round at each corner.
-    assert.ok(box.bottom <= box.dockTop - 4, `the list ends at ${box.bottom}, the dock starts at ${box.dockTop}`);
-    assert.ok(Math.abs(box.left - box.dockLeft) <= 1 && Math.abs(box.right - box.dockRight) <= 1, `the list is at ${box.left}..${box.right}, the dock at ${box.dockLeft}..${box.dockRight}`);
-    assert.ok(box.radius > 20, `the list corner is ${box.radius} px`);
+    assertFloats(await floatBox(h, '#insert-menu'), 'the parts list');
     // The field does not take the keyboard.
     assert.equal(await h.evaluate(`document.activeElement?.tagName === 'INPUT'`), false);
     await tapAt({ x: 200, y: 140 });
@@ -202,7 +209,8 @@ test('on a phone a window is a sheet above the dock: a tap folds it, a drag sets
     await openFromMenu('btn-window-notes');
     const notesSel = await h.evaluate(`(() => { const el = [...document.querySelectorAll('.canvas-pane > .floating-window')].find((w) => !w.hidden); el.id ||= 'phone-test-notes'; return '#' + el.id; })()`);
     let s = await sheet(notesSel);
-    assert.deepEqual([s.shown, s.front, s.detent, s.w, s.gap], [true, true, 'half', PHONE.width, 0]);
+    assert.deepEqual([s.shown, s.front, s.detent], [true, true, 'half']);
+    assertFloats(await floatBox(h, notesSel), 'the notes window');
     const half = s.h;
     const header = `${notesSel} .floating-window-header`;
     // A tap on the title bar folds the sheet to it, and a second tap opens it.
@@ -254,7 +262,7 @@ test('on a phone a window is a sheet above the dock: a tap folds it, a drag sets
   }
 });
 
-test('on a phone the menu of an object is a sheet from the bottom edge', async () => {
+test('on a phone the menu of an object floats above the dock', async () => {
   const h = await start({ docs: { amp: amplifier() }, ...PHONE });
   try {
     await phone(h);
@@ -263,8 +271,7 @@ test('on a phone the menu of an object is a sheet from the bottom edge', async (
     const b = await h.evaluate(`${h.module('editor-state.js')}.then((m) => m.editor.circuit.components.get('M1').bboxWorld())`);
     await tapAt(await world(b.x + b.w / 2, b.y + b.h / 2));
     await tap('#touch-menu');
-    const r = await h.evaluate(`(() => { const r = document.getElementById('component-context-menu').getBoundingClientRect(); return { left: r.left, right: r.right, bottom: r.bottom }; })()`);
-    assert.deepEqual([Math.round(r.left), Math.round(r.right), Math.round(r.bottom)], [0, PHONE.width, PHONE.height]);
+    assertFloats(await floatBox(h, '#component-context-menu'), 'the object menu');
     assert.deepEqual(h.exceptions(), []);
   } finally {
     await h.stop();
@@ -313,7 +320,8 @@ test('on a phone a sheet sits above the keyboard on the screen', async () => {
       (await ${h.module('screen-keyboard.js')}).syncKeyboardCover();
     })()`);
     await h.settle();
-    assert.equal(await bottom(), PHONE.height - 300);
+    const gap = await h.evaluate(`parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--float-gap'))`);
+    assert.equal(await bottom(), PHONE.height - 300 - gap);
     assert.ok(free > PHONE.height - 300);
     await h.evaluate(`(async () => {
       delete window.visualViewport;
@@ -327,7 +335,27 @@ test('on a phone a sheet sits above the keyboard on the screen', async () => {
   }
 });
 
-test('on a phone Parts and nets is a sheet above the dock, and a tap on the drawing closes it', async () => {
+test('on a phone the log opens from More as a card above the dock', async () => {
+  const h = await start({ docs: { amp: amplifier() }, ...PHONE });
+  try {
+    await phone(h);
+    await h.open('amp');
+    const { tap } = helpers(h);
+    // The status line is empty: the log opens all the same.
+    await h.evaluate(`document.getElementById('status').textContent = ''`);
+    await tap('#btn-document-menu');
+    await tap('#document-menu [data-proxy-for="status-message"]');
+    await h.passTime(300);
+    const r = await h.evaluate(`(() => { const r = document.getElementById('log-drawer').getBoundingClientRect(); return { top: r.top, height: r.height }; })()`);
+    assert.ok(r.height > 40 && r.top > 0, `the log is at ${JSON.stringify(r)}`);
+    assertFloats(await floatBox(h, '#log-drawer'), 'the log');
+    assert.deepEqual(h.exceptions(), []);
+  } finally {
+    await h.stop();
+  }
+});
+
+test('on a phone Parts and nets floats above the dock, and a tap on the drawing closes it', async () => {
   const h = await start({ docs: { amp: amplifier() }, ...PHONE });
   try {
     await phone(h);
@@ -336,12 +364,8 @@ test('on a phone Parts and nets is a sheet above the dock, and a tap on the draw
     await tap('#btn-document-menu');
     await tap('#document-menu [data-proxy-for="btn-side-panel"]');
     await h.passTime(400);
-    const box = await h.evaluate(`(() => {
-      const r = document.getElementById('side-panel').getBoundingClientRect();
-      const dock = document.querySelector('.mode-group.mode-toolbar').getBoundingClientRect();
-      return { left: r.left, width: r.width, gap: Math.round(dock.top - r.bottom), open: document.body.classList.contains('side-panel-open') };
-    })()`);
-    assert.deepEqual([box.open, Math.round(box.left), Math.round(box.width), box.gap], [true, 0, PHONE.width, 0]);
+    assert.equal(await h.evaluate(`document.body.classList.contains('side-panel-open')`), true);
+    assertFloats(await floatBox(h, '#side-panel'), 'the side panel');
     await tapAt({ x: 200, y: 140 });
     assert.equal(await h.evaluate(`document.body.classList.contains('side-panel-open')`), false);
     assert.deepEqual(h.exceptions(), []);
@@ -409,8 +433,7 @@ test('a phone on its side gets the dock at the left edge and the windows at the 
     await h.passTime(400);
     await h.settle();
     assert.equal(await h.evaluate(`document.documentElement.dataset.orientation`), 'portrait');
-    const sheet = await box('.floating-window[data-sheet-front]');
-    assert.ok(sheet.width > PHONE.width - 20, `sheet is ${sheet.width} px wide`);
+    assertFloats(await floatBox(h, '.floating-window[data-sheet-front]'), 'the upright window');
     assert.deepEqual(h.exceptions(), []);
   } finally {
     await h.stop();

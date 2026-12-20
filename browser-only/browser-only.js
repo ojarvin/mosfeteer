@@ -85318,6 +85318,12 @@ const SHEET_TAP = 6;
 /** How long after a drag from a button its click is not a press, in ms. */
 const SHEET_CLICK_MS = 400;
 
+/** The room between floating cards on a small screen (style.css
+ *  `--float-gap`), in px. */
+function floatGap() {
+  return parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--float-gap')) || 0;
+}
+
 /** The windows in the order that they came to the front, the last one front. */
 const raisedOrder = [];
 
@@ -85326,6 +85332,7 @@ const raisedOrder = [];
  *  height, and the selection bar sits above it. */
 function syncSheets() {
   const root = document.documentElement;
+  const gap = floatGap();
   const windows = [...document.querySelectorAll('.canvas-pane > .floating-window')];
   const open = windows.filter((el) => !el.hidden);
   const front = compactLayout()
@@ -85337,7 +85344,8 @@ function syncSheets() {
   if (tabs) root.style.setProperty('--sheet-tabs-room', `${tabs.offsetHeight}px`);
   else root.style.removeProperty('--sheet-tabs-room');
   // On its side the panel is beside the selection bar, not under it.
-  if (front && !compactLandscape()) root.style.setProperty('--compact-sheet', `${front.offsetHeight + (tabs?.offsetHeight || 0)}px`);
+  // It holds the gap above the sheet too: the selection bar floats clear of it.
+  if (front && !compactLandscape()) root.style.setProperty('--compact-sheet', `${front.offsetHeight + (tabs?.offsetHeight || 0) + gap}px`);
   else root.style.removeProperty('--compact-sheet');
   if (front && compactLandscape()) root.style.setProperty('--compact-side', `${front.offsetWidth}px`);
   else root.style.removeProperty('--compact-side');
@@ -85478,7 +85486,9 @@ function floatingWindow(el, { key, onClose, place = PLACE.topRight, resizable = 
   // On a small screen: a sheet's height for each detent, from the pane.
   const sheetHeights = () => {
     // On its side a sheet is a panel at the right, as high as the pane.
-    const room = pane.clientHeight - (compactLandscape() ? 0 : rail?.offsetHeight || 0);
+    // A sheet floats above the dock, clear of it and of the top by a gap.
+    const dockTop = compactLandscape() || !rail ? pane.getBoundingClientRect().bottom : rail.getBoundingClientRect().top;
+    const room = dockTop - pane.getBoundingClientRect().top - 2 * floatGap();
     const peek = (header?.offsetHeight || 40) + 2;
     return { peek, half: Math.max(peek, Math.round(room / 2)), full: Math.max(peek, room - MARGIN) };
   };
