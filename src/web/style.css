@@ -10902,7 +10902,7 @@ html.dark[data-accent] {
   background: var(--bg-panel);
 }
 
-:root[data-layout] .toolbar-menu [role^="menuitem"] {
+:root[data-layout] .toolbar-menu [role^="menuitem"]:not(.swatch, [data-accent]) {
   min-height: 44px;
 }
 
@@ -10999,6 +10999,6 @@ html.dark[data-accent] {
   content: none;
 }
 
-:root[data-layout] .component-context-menu button {
+:root[data-layout] .component-context-menu button:not(.swatch) {
   min-height: 44px;
 }

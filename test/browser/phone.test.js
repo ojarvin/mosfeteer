@@ -255,3 +255,29 @@ test('on a phone the menu of an object is a sheet from the bottom edge', async (
     await h.stop();
   }
 });
+
+test('on a phone the color swatches of the object menu and of Settings stay round', async () => {
+  const h = await start({ docs: { amp: amplifier() }, ...PHONE });
+  try {
+    await phone(h);
+    await h.open('amp');
+    const { tapAt, tap, world } = helpers(h);
+    const sizes = (sel) => h.evaluate(`[...document.querySelectorAll('${sel}')].filter((s) => s.getClientRects().length).map((s) => { const r = s.getBoundingClientRect(); return Math.round(r.width) + 'x' + Math.round(r.height); })`);
+    const round = (list) => list.length > 0 && list.every((size) => { const [w, h] = size.split('x'); return w === h; });
+    const b = await h.evaluate(`${h.module('editor-state.js')}.then((m) => m.editor.circuit.components.get('M1').bboxWorld())`);
+    await tapAt(await world(b.x + b.w / 2, b.y + b.h / 2));
+    await tap('#touch-menu');
+    const menu = await sizes('.component-context-menu .swatch');
+    assert.ok(round(menu), `object menu: ${menu}`);
+    await h.key('Escape');
+    await tap('#btn-document-menu');
+    await h.evaluate(`document.querySelector('#document-menu [data-proxy-for="btn-settings"]').scrollIntoView({ block: 'center' })`);
+    await tap('#document-menu [data-proxy-for="btn-settings"]');
+    await h.evaluate(`document.getElementById('settings-accent').scrollIntoView({ block: 'center' })`);
+    const accent = await sizes('#settings-accent .swatch');
+    assert.ok(round(accent), `Settings: ${accent}`);
+    assert.deepEqual(h.exceptions(), []);
+  } finally {
+    await h.stop();
+  }
+});
