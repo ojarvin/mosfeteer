@@ -5401,42 +5401,38 @@ button.off {
 /* ----- panel toggles and drawer --------------------------------- */
 
 /* A wide window docks the panel; the toolbar's toggle (or Shift+P) can collapse it. */
-@media (min-width: 601px) {
-  body.side-panel-collapsed .side-panel {
-    display: none;
-  }
+:root:not([data-layout]) body.side-panel-collapsed .side-panel {
+  display: none;
 }
 
-/* A narrow window gives the canvas the whole area and slides the panel over
-   it from the right as a drawer. */
-@media (max-width: 600px) {
-  .layout {
-    overflow: clip;
-  }
+/* The small-screen layout (compact-layout.js) gives the canvas the whole area
+   and slides the panel over it from the right as a drawer. */
+:root[data-layout] .layout {
+  overflow: clip;
+}
 
-  .side-panel {
-    position: absolute;
-    z-index: 15;
-    border-left-color: var(--border);
-    top: 0;
-    right: 0;
-    bottom: 0;
-    width: min(20rem, 88%);
-    transform: translateX(100%);
-    visibility: hidden;
-    transition: transform 180ms var(--ease-out), visibility 0s linear 180ms;
-  }
+:root[data-layout] .side-panel {
+  position: absolute;
+  z-index: 15;
+  border-left-color: var(--border);
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(20rem, 88%);
+  transform: translateX(100%);
+  visibility: hidden;
+  transition: transform 180ms var(--ease-out), visibility 0s linear 180ms;
+}
 
-  body.side-panel-open .side-panel {
-    transform: none;
-    visibility: visible;
-    box-shadow: var(--shadow-drawer);
-    transition: transform 180ms var(--ease-out);
-  }
+:root[data-layout] body.side-panel-open .side-panel {
+  transform: none;
+  visibility: visible;
+  box-shadow: var(--shadow-drawer);
+  transition: transform 180ms var(--ease-out);
+}
 
-  .side-panel-resizer {
-    display: none;
-  }
+:root[data-layout] .side-panel-resizer {
+  display: none;
 }
 
 /* A short window keeps only the mode, the message, the check result, and help
@@ -10722,4 +10718,190 @@ html.dark[data-accent] {
 
 :root[data-touch] .timing-edge::before {
   left: 8px;
+}
+
+/* ----- the small-screen layout (compact-layout.js) ---------------------
+   A phone, or a narrow window of a tablet. The drawing has the whole screen
+   between a top bar for the document and a dock for the tools at the bottom.
+   The selection bar (the touch bar) rises above the dock only when it has an
+   action. The menus of the top bar open from the bottom as sheets. */
+:root:not([data-layout]) .compact-only {
+  display: none !important;
+}
+
+/* The top bar: the Atlas, the design's name, Fit, Undo, Redo, and More. */
+:root[data-layout] .toolbar {
+  flex-wrap: nowrap;
+  gap: var(--space-1);
+  padding: calc(var(--space-2) + var(--safe-top)) var(--space-3) var(--space-2);
+}
+
+:root[data-layout] .toolbar :is(.tags-popover, #btn-atlas, #btn-new-document, #btn-save, .toolbar-spacer, .window-cluster, .panel-cluster, #btn-settings) {
+  display: none;
+}
+
+/* The Settings menu opens from the More menu: its cluster has no box. */
+:root[data-layout] .toolbar .settings-cluster,
+:root[data-layout] .toolbar .settings-cluster > .toolbar-popover {
+  display: contents;
+}
+
+:root[data-layout] .toolbar .document-cluster {
+  flex: 1 1 auto;
+}
+
+:root[data-layout] .toolbar .file-cluster {
+  order: 10;
+}
+
+:root[data-layout] .toolbar :is(.compact-view-actions, .undo-cluster, .file-cluster) {
+  flex: none;
+  gap: 0;
+}
+
+:root[data-layout] .compact-view-actions .mode-control {
+  width: var(--touch-h, 36px);
+  height: var(--touch-h, 36px);
+  padding: 0;
+  justify-content: center;
+  font-size: 0;
+  color: var(--text-dim);
+  background: transparent;
+  border-color: transparent;
+}
+
+:root[data-layout] .compact-view-actions .mode-control .button-icon {
+  margin: 0;
+}
+
+/* The dock: the tool rail along the bottom edge, above the home indicator. */
+:root[data-layout] .mode-group.mode-toolbar {
+  top: auto;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: auto;
+  max-width: none;
+  max-height: none;
+  flex-direction: row;
+  justify-content: space-around;
+  overflow: visible;
+  padding: var(--space-2) var(--space-3) calc(var(--space-2) + var(--safe-bottom));
+  border-width: 1px 0 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+:root[data-layout] .mode-group .mode-separator {
+  display: none;
+}
+
+:root[data-layout] .mode-group.mode-toolbar .mode-control {
+  flex: 0 0 auto;
+  width: 52px;
+  height: 44px;
+  min-height: 44px;
+}
+
+/* The selection bar: above the dock, with only the actions that apply. */
+:root[data-layout] .touch-bar {
+  bottom: calc(var(--compact-dock, 61px) + var(--space-4));
+}
+
+:root[data-layout] .touch-bar[data-idle],
+:root[data-layout] .touch-bar .mode-control:disabled,
+:root[data-layout] .touch-bar .mode-separator {
+  display: none;
+}
+
+/* The strips of the Labels and Tools slots: above the dock, each tool with
+   its name, as a finger has no hover to show it. */
+:root[data-layout] .rail-flyout {
+  left: var(--space-4) !important;
+  right: var(--space-4);
+  top: auto !important;
+  bottom: calc(var(--compact-dock, 61px) + var(--space-4));
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  transform-origin: center bottom;
+}
+
+:root[data-layout] .rail-flyout[hidden] {
+  display: none;
+}
+
+:root[data-layout] .rail-flyout .mode-control {
+  width: auto;
+  height: 44px;
+  min-height: 44px;
+  padding: 0 var(--space-4);
+  justify-content: flex-start;
+  gap: var(--space-3);
+  font-size: var(--text-md, 14px);
+  color: var(--text);
+  white-space: nowrap;
+}
+
+:root[data-layout] .rail-flyout .mode-control kbd {
+  display: none;
+}
+
+/* The status line: a short hint under the top bar, only when it has one. */
+:root[data-layout] .statusbar {
+  position: fixed;
+  top: calc(var(--compact-top, 52px) + var(--space-3));
+  left: 0;
+  right: 0;
+  width: max-content;
+  max-width: calc(100% - 2 * var(--space-6));
+  height: auto;
+  margin-inline: auto;
+  padding: var(--space-2) var(--space-5);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-pill);
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
+  box-shadow: var(--glass-shadow);
+  pointer-events: none;
+}
+
+:root[data-layout] .statusbar :is(.status-mode, .status-keys, .status-chips) {
+  display: none;
+}
+
+:root[data-layout] .statusbar:has(.status:empty) {
+  display: none;
+}
+
+/* The log drawer opens from More as a sheet. */
+:root[data-layout] .log-drawer {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  pointer-events: auto;
+}
+
+/* The menus of the top bar: sheets from the bottom edge, over a dimmed page. */
+:root[data-layout] .toolbar-menu {
+  position: fixed;
+  top: auto;
+  left: 0 !important;
+  right: 0;
+  bottom: 0;
+  max-height: 85dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-3) var(--space-3) calc(var(--space-3) + var(--safe-bottom));
+  width: auto;
+  min-width: 0;
+  max-width: none;
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  box-shadow: var(--glass-shadow), 0 0 0 200vmax var(--scrim);
+  background: var(--bg-panel);
+}
+
+:root[data-layout] .toolbar-menu [role^="menuitem"] {
+  min-height: 44px;
 }

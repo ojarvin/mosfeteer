@@ -15,6 +15,7 @@ import { logLine, hintLine } from './status-bar-ui.js';
 import { runCheck } from './design-check-ui.js';
 import { reduceMotionSetting, reducedMotion, setReduceMotionSetting } from './motion.js';
 import { appendContextItem, openMenuAt } from './context-menu.js';
+import { compactLayout } from './compact-layout.js';
 import { saveCircuit } from './document-session.js';
 import { editor } from './editor-state.js';
 import { removeAllNetHighlights } from './annotation-tools.js';
@@ -157,7 +158,9 @@ function modeToolbarControlFor(state) {
     && el.closest('.mode-toolbar') === modeToolbarEl
   ));
   if (direct) return direct;
-  return RAIL_FLYOUT_TOOLS.includes(state.toolbar) ? railFlyoutProxyEl : null;
+  // A tool in a strip shows on the strip's slot.
+  const held = toolbarElements(state.toolbar);
+  return railFlyouts.find(({ flyout }) => held.some((el) => flyout.contains(el)))?.proxy || null;
 }
 
 // Text, arrow, box, and line share one rail slot. The slot shows the last-used
@@ -174,8 +177,17 @@ function railFlyoutButton(tool) {
 
 function syncRailFlyout(state) {
   if (!railFlyoutProxyEl) return;
-  if (RAIL_FLYOUT_TOOLS.includes(state.toolbar)) railFlyoutTool = state.toolbar;
-  const active = RAIL_FLYOUT_TOOLS.includes(state.toolbar);
+  // The small-screen layout puts the net label in the strip too (compact-layout.js).
+  const inStrip = RAIL_FLYOUT_TOOLS.includes(state.toolbar) || toolbarElements(state.toolbar).some((el) => railFlyoutEl?.contains(el));
+  if (inStrip) railFlyoutTool = state.toolbar;
+  const active = inStrip;
+  const tools = document.getElementById('btn-rail-tools');
+  const toolsFlyout = document.getElementById('tools-flyout');
+  if (tools && toolsFlyout) {
+    const inTools = toolbarElements(state.toolbar).some((el) => toolsFlyout.contains(el));
+    setAttr(tools, 'aria-pressed', String(inTools));
+    tools.classList.toggle('active', inTools);
+  }
   setAttr(railFlyoutProxyEl, 'aria-pressed', String(active));
   railFlyoutProxyEl.classList.toggle('active', active);
   const source = railFlyoutButton(railFlyoutTool);
@@ -755,6 +767,18 @@ export function installToolbarUi() {
   // a shape and starts drawing with it.
   bindRailFlyout(document.getElementById('btn-mode-wire'), document.getElementById('wire-flyout'));
 
+  // The Tools slot of the small-screen layout only opens and closes its strip.
+  const tools = bindRailFlyout(document.getElementById('btn-rail-tools'), document.getElementById('tools-flyout'));
+  let toolsWereOpen = false;
+  tools.proxy?.addEventListener('pointerdown', () => { toolsWereOpen = !tools.flyout.hidden; }, true);
+  tools.proxy?.addEventListener('click', (ev) => {
+    ev.stopImmediatePropagation();
+    // A hold opened the strip already: the release keeps it open. A key has no press.
+    if (ev.detail === 0 ? !tools.flyout.hidden : toolsWereOpen) tools.close();
+    else tools.open();
+    toolsWereOpen = false;
+  }, true);
+
   document.getElementById('wire-flyout')?.addEventListener('click', (ev) => {
     if (!ev.target.closest('[data-route-mode]')) return;
     if (interactionState().toolbar !== 'wire') activateWire();
@@ -789,7 +813,8 @@ export function installToolbarUi() {
       }
     });
     menu.addEventListener('click', (ev) => {
-      if (ev.target.closest?.('[role="menuitem"]')) closeToolbarMenu(button, menu);
+      // On a small screen the sheet covers the drawing: a toggle closes it too.
+      if (ev.target.closest?.(compactLayout() ? '[role^="menuitem"]' : '[role="menuitem"]')) closeToolbarMenu(button, menu);
     });
     menu.addEventListener('keydown', (ev) => {
       if (ev.key !== 'ArrowDown' && ev.key !== 'ArrowUp') return;

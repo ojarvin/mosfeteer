@@ -9,7 +9,7 @@
   <link rel="apple-touch-icon" href="icon-180.png" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-title" content="Mosfeteer" />
-  <link rel="stylesheet" href="style.css?v=3b04dbec69fa" />
+  <link rel="stylesheet" href="style.css?v=25af4d418d86" />
 </head>
 <body>
   <div class="screen-top-band" aria-hidden="true"></div>
@@ -64,6 +64,14 @@
       <div class="toolbar-popover editor-only">
         <button id="btn-document-menu" class="icon-button" data-icon="more" aria-haspopup="menu" aria-expanded="false" aria-controls="document-menu" aria-label="More document actions" title="More">More</button>
         <div id="document-menu" class="toolbar-menu" role="menu" aria-label="More document actions" hidden>
+          <button type="button" role="menuitem" class="compact-only" data-icon="file-plus" data-proxy-for="btn-new-document">New design</button>
+          <button type="button" role="menuitem" class="compact-only" data-icon="save" data-proxy-for="btn-save">Save</button>
+          <button type="button" role="menuitemcheckbox" aria-checked="false" class="compact-only" data-icon="sidebar" data-proxy-for="btn-side-panel">Parts and nets</button>
+          <button type="button" role="menuitem" class="compact-only" data-icon="check" data-proxy-for="status-check">Check the design</button>
+          <button type="button" role="menuitem" class="compact-only" data-icon="list" data-proxy-for="status-message">Log and commands</button>
+          <button type="button" role="menuitem" class="compact-only" data-icon="sliders" data-proxy-for="btn-settings">Settings</button>
+          <button type="button" role="menuitem" class="compact-only" data-icon="help" data-proxy-for="btn-help">Help</button>
+          <span class="toolbar-menu-separator compact-only" role="separator"></span>
           <button id="btn-open-file" type="button" role="menuitem" data-icon="folder-open">Open… <kbd>Ctrl/Cmd+O</kbd></button>
           <button id="btn-save-as" type="button" role="menuitem" data-icon="save">Save as… <kbd>Ctrl/Cmd+Shift+S</kbd></button>
           <button id="btn-export" type="button" role="menuitem" data-icon="download">Export… <kbd>Ctrl/Cmd+E</kbd></button>
@@ -96,6 +104,7 @@
       </div>
     </div>
 
+    <div id="compact-view-actions" class="toolbar-cluster compact-view-actions compact-only editor-only" role="group" aria-label="View"></div>
     <div class="toolbar-cluster undo-cluster editor-only" role="group" aria-label="Undo and redo">
       <button id="btn-undo" type="button" class="icon-button" data-icon="undo" title="Undo (Ctrl/Cmd+Z)" aria-label="Undo" disabled>Undo</button>
       <button id="btn-redo" type="button" class="icon-button" data-icon="redo" title="Redo (Ctrl/Cmd+Shift+Z)" aria-label="Redo" disabled>Redo</button>
@@ -378,6 +387,7 @@
         <button id="btn-rail-annotate" class="mode-control annotation-control rail-flyout-proxy" data-icon="text" data-flyout-proxy="annotate" aria-pressed="false" aria-haspopup="true" aria-expanded="false" aria-controls="rail-flyout" title="Annotations" aria-label="Annotation tools">Annotations</button>
         <button id="btn-mode-highlight" class="mode-control" data-icon="highlight" data-action="highlight" aria-pressed="false" aria-haspopup="menu" title="Highlight nets (9)" aria-label="Highlight nets">Highlight <kbd>9</kbd></button>
         <button id="btn-mode-sketch" class="mode-control" data-icon="sketch" data-action="sketch" aria-pressed="false" title="Sketch (j)" aria-label="Sketch over the design">Sketch <kbd>j</kbd></button>
+        <button id="btn-rail-tools" class="mode-control rail-flyout-proxy compact-only" data-icon="tools" aria-pressed="false" aria-haspopup="true" aria-expanded="false" aria-controls="tools-flyout" title="Tools" aria-label="Tools">Tools</button>
       </div>
       <!-- The actions that a finger or a pen has no keys for (touch-bar.js). -->
       <div id="touch-bar" class="mode-toolbar touch-bar" role="toolbar" aria-label="Touch actions" hidden>
@@ -385,7 +395,9 @@
         <span class="mode-separator" role="separator" aria-hidden="true"></span>
         <button id="touch-rotate" type="button" class="mode-control" data-icon="rotate" title="Rotate (r)" aria-label="Rotate" disabled>Rotate</button>
         <button id="touch-mirror" type="button" class="mode-control" data-icon="mirror-x" title="Mirror (Shift+R)" aria-label="Mirror" disabled>Mirror</button>
+        <button id="touch-copy" type="button" class="mode-control" data-icon="copy" title="Copy (c)" aria-label="Copy" disabled>Copy</button>
         <button id="touch-delete" type="button" class="mode-control" data-icon="trash" title="Delete (dd)" aria-label="Delete the selection" disabled>Delete</button>
+        <button id="touch-menu" type="button" class="mode-control compact-only" data-icon="more" title="More" aria-label="More actions" disabled>More</button>
         <span class="mode-separator" role="separator" aria-hidden="true"></span>
         <button id="touch-fit" type="button" class="mode-control" data-icon="fit" title="Fit (f)" aria-label="Fit the drawing">Fit</button>
         <button id="touch-finish" type="button" class="mode-control" data-icon="check" title="Finish (Enter)" aria-label="Finish" disabled>Finish</button>
@@ -402,6 +414,7 @@
         <button id="btn-mode-circle" class="mode-control annotation-control" data-icon="circle" data-action="circle" aria-pressed="false" title="Circle (b twice)" aria-label="Draw circle">Circle <kbd>b b</kbd></button>
         <button id="btn-mode-line" class="mode-control annotation-control" data-icon="line" data-action="line" aria-pressed="false" title="Line (Shift+L)" aria-label="Draw line annotation">Line <kbd>Shift+L</kbd></button>
       </div>
+      <div id="tools-flyout" class="rail-flyout glass" data-editor-edge="left" role="group" aria-label="Tools" hidden></div>
       <div id="empty-state" class="empty-state" hidden>
         <div class="empty-state-head"><span class="app-mark empty-state-mark" aria-hidden="true"><svg class="app-mark-art" viewBox="20 20 216 216" aria-hidden="true" focusable="false"><g transform="translate(128 128) rotate(-45) scale(.8) translate(-12 0)"><path d="M -56 -7.15 L 150 -5.53 L 184 0 L 150 5.53 L -56 7.15 Z" fill="var(--logo-blade)"/><path d="M -56 -7.15 L 150 -5.53 L 184 0 L -56 0 Z" fill="var(--logo-sheen)"/><path d="M -128 0 L -76.88 0 M -56.98 -27.91 L 0 -27.91 L 0 -80 M -56.98 27.91 L 0 27.91 L 0 80" fill="none" stroke="currentColor" stroke-width="8" stroke-linecap="butt" stroke-linejoin="miter"/><path d="M -87.21 -38.37 H -75.58 V 38.37 H -87.21 Z M -66.28 -50 H -54.64 V 50 H -66.28 Z M 0 27.91 L -34.88 11.63 L -34.88 44.19 Z" fill="currentColor"/><circle cx="-138" cy="0" r="10" fill="none" stroke="currentColor" stroke-width="8"/></g></svg></span><div class="empty-state-title">Empty schematic</div></div>
         <button type="button" data-empty-action="place"><kbd>i</kbd><span class="empty-state-text">Insert a component</span></button>
@@ -759,6 +772,6 @@
 
   <!-- Modules split out of main.js import it as ./main.js, so the page must
        load it by that exact URL (a query string loads a second copy). -->
-  <script src="browser-only.js?v=356918552316"></script>
+  <script src="browser-only.js?v=a627881ddae8"></script>
 </body>
 </html>

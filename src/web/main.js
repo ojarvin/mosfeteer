@@ -75,6 +75,7 @@ import { installRightPress, noteRightPress } from './right-press.js';
 import { installDoubleTaps, touchSurface } from './touch-surface.js';
 import { installTouchBar, selectingMore, syncTouchBar, usingTouch } from './touch-bar.js';
 import { fingerDown, onFingersChange } from './finger-watch.js';
+import { installCompactLayout } from './compact-layout.js';
 import { installTouchTips } from './touch-tips.js';
 import { installMarkupBar } from './markup-bar.js';
 import { installScreenKeyboard } from './screen-keyboard.js';
@@ -6866,6 +6867,29 @@ function mustSelectBeforeDrag(target) {
   return !(target.label && selLabels.has(target.label.id));
 }
 
+/** A point of the drawing on the selected object, where its menu opens:
+ *  the middle of the main part or label, else of the main wire segment. */
+function selectionMenuPoint() {
+  const middle = (r) => r && { x: r.x + r.w / 2, y: r.y + r.h / 2 };
+  if (selected && multi.has(selected)) return middle(circuit.components.get(selected)?.bboxWorld());
+  if (selLabel && selLabels.has(selLabel)) return middle(circuit.labels.get(selLabel)?.bbox());
+  if (selectedWire) {
+    const path = circuit.nets.get(selectedWire.netId)?.paths()[selectedWire.branch];
+    const a = path?.[selectedWire.segment - 1];
+    const b = path?.[selectedWire.segment];
+    if (a && b) return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  }
+  return null;
+}
+
+/** Open the menu of the selection, as a double tap on it does. */
+function openSelectionMenu() {
+  const point = selectionMenuPoint();
+  if (!point) return;
+  const at = worldToClient(point.x, point.y);
+  openContextMenuAt(at.x, at.y);
+}
+
 /** Forget the last clicks: two slow taps are not a double-click. */
 function forgetClicks() {
   lastLabelClick = null;
@@ -7001,10 +7025,11 @@ const touchInput = touchSurface(canvasEl, {
   },
 });
 
+installCompactLayout();
 installTouchTips();
 installDoubleTaps();
 installScreenKeyboard();
-installTouchBar({ remove: () => { if (copySelectionExists()) deleteSelection(); }, fit: () => fitView({ animate: true }), render });
+installTouchBar({ remove: () => { if (copySelectionExists()) deleteSelection(); }, fit: () => fitView({ animate: true }), menu: openSelectionMenu, render });
 afterRender(() => {
   const ghost = turnableGhost() || !!drag?.modal;
   const selection = copySelectionExists();
@@ -7012,6 +7037,7 @@ afterRender(() => {
     transform: ghost || (editorIdle() && (multi.size > 0 || selLabels.size > 0)),
     remove: selection && editorIdle(),
     fit: true,
+    menu: editorIdle() && !!selectionMenuPoint(),
     finish: !!wire?.source || annotationPoints.length > 0 || (labelMode === 'box' && !annotationStart && selection),
     cancel: selection || !editorIdle(),
   });

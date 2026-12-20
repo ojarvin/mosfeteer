@@ -18,6 +18,8 @@ const ACTION_BUTTONS = [
   ['touch-rotate', 'transform', { key: 'r' }],
   ['touch-mirror', 'transform', { key: 'R', shiftKey: true }],
   ['touch-delete', 'remove', null, 'remove'],
+  ['touch-copy', 'transform', { key: 'c' }],
+  ['touch-menu', 'menu', null, 'menu'],
   ['touch-fit', 'fit', null, 'fit'],
   ['touch-finish', 'finish', { key: 'Enter' }],
   ['touch-cancel', 'cancel', { key: 'Escape' }],
@@ -75,16 +77,22 @@ function showTouchBar(on) {
 /** Enable the buttons that can act now; render() calls it. */
 export function syncTouchBar(can) {
   if (!barEl || barEl.hidden) return;
+  let busy = false;
   for (const button of ACTION_BUTTONS) {
     const off = !can[button.can] && !(button.can === 'cancel' && selectMore);
     if (button.el.disabled !== off) button.el.disabled = off;
+    if (!off && button.can !== 'fit') busy = true;
   }
+  // The small-screen layout shows the bar only when it has an action for the
+  // selection or for the tool in hand (style.css).
+  barEl.toggleAttribute('data-idle', !busy);
 }
 
-/** `remove()` deletes the selection, `fit()` shows all of the drawing, and
- *  `render()` draws the editor again. */
-export function installTouchBar({ remove, fit, render }) {
-  const actions = { remove, fit };
+/** `remove()` deletes the selection, `fit()` shows all of the drawing,
+ *  `menu()` opens the menu of the selection, and `render()` draws the editor
+ *  again. */
+export function installTouchBar({ remove, fit, menu, render }) {
+  const actions = { remove, fit, menu };
   if (!barEl) return;
   window.addEventListener('pointerdown', (ev) => {
     const on = ev.pointerType === 'touch' || ev.pointerType === 'pen';

@@ -66,8 +66,11 @@ export const GUIDES = Object.freeze([
       'In the Atlas, double-tap a design to open it. Hold a design to open its menu.',
       'To see the name of a button, hold it.',
       'In a plot or a reference window, two fingers also move the view and zoom. Double-tap to see it all. Tap a plot to read its values.',
+      'On a phone, the tools are in a row at the bottom of the screen. Tap **Tools** to move, copy, align, or delete objects.',
+      'On a phone, the selection bar shows above the tools. Tap **More** to open the menu of the selected object.',
+      'On a phone, the menu at the top right has Save, Settings, Help, and the parts list.',
     ],
-    keywords: 'ipad tablet touch finger pen pencil stylus pinch zoom pan tap hold select more rotate mirror flip twist subscript superscript',
+    keywords: 'iphone phone android small screen ipad tablet touch finger pen pencil stylus pinch zoom pan tap hold select more rotate mirror flip twist subscript superscript',
   },
   {
     id: 'app',

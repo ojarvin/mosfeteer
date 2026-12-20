@@ -238,6 +238,22 @@ selected whole. A box replaces the selection, Shift+box adds to it, and
 Ctrl/Cmd+box takes out what it holds.
 Component/managed-wire transactions are one undo entry.
 
+The small-screen layout (`src/web/compact-layout.js`) follows the window's
+size, never the device: `COMPACT_QUERY` (at most 600 px wide, or at most
+500 px high and 1000 px wide) sets `data-layout="compact"` on the root, and
+the side panel's drawer uses the same query. The rules sit in one block at
+the end of `style.css`, keyed on `:root[data-layout]`. The tool rail is a
+dock at the bottom (Select, Insert, Wire, Annotations, Tools); a control
+without a slot moves by `COMPACT_PLACES` into the Tools strip, the Label
+strip, or the top bar, keeps its listeners, and goes back to its own place
+when the window grows. The touch bar is the selection bar above the dock: it
+shows only its enabled actions and hides when it has none (`data-idle`); its
+More opens the selection's context menu. The top bar keeps the design's
+name, Fit, Undo, Redo, and More; More's `compact-only` proxies stand for
+the hidden buttons, and each toolbar menu opens as a bottom sheet that a
+toggle also closes. `--compact-top` and `--compact-dock` hold the bars'
+heights for what sits next to them.
+
 `src/web/main.js` owns the editor's state and its core interaction; feature
 modules split out of it reach that state through the `editor` accessor
 (`editor-state.js`) and import `main.js` only as `./main.js`, the URL the page

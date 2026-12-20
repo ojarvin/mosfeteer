@@ -436,7 +436,7 @@ describe('touch', { skip: browserSkip() }, () => {
     await slowTap(paper);
     assert.deepEqual(await bar(), ['touch-select-more', 'touch-fit']);
     await slowTap(await center('RD'));
-    assert.deepEqual(await bar(), ['touch-select-more', 'touch-rotate', 'touch-mirror', 'touch-delete', 'touch-fit', 'touch-cancel']);
+    assert.deepEqual(await bar(), ['touch-select-more', 'touch-rotate', 'touch-mirror', 'touch-copy', 'touch-delete', 'touch-menu', 'touch-fit', 'touch-cancel']);
     await h.evaluate(`${h.module('editor-state.js')}.then((m) => { m.editor.view.x += 3000; })`);
     await press('touch-fit');
     await h.runTimers(1000);

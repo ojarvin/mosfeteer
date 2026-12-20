@@ -76847,6 +76847,122 @@ function syncSolders() {
 
 };
 
+__modules["src/web/compact-layout.js"] = function (__require, __exports) {
+__exports.onCompactLayoutChange = onCompactLayoutChange;
+__exports.installCompactLayout = installCompactLayout;
+/**
+ * The small-screen layout: a phone in each orientation, or a narrow window of
+ * a tablet. The page's root carries `data-layout="compact"`, and style.css
+ * keys the layout's rules on it. The layout follows the size of the window,
+ * never the device.
+ *
+ * In this layout the tool rail is a dock at the bottom of the drawing: Select,
+ * Insert, Wire, Labels, and Tools. A control that has no slot of its own goes
+ * into a strip (`COMPACT_PLACES`), and comes back to its own place when the
+ * window grows. Its listeners and its state stay with it.
+ */
+
+/** A window at most this wide uses the small-screen layout, in px. */
+const COMPACT_MAX_WIDTH = 600;
+/** A window at most this tall, and at most `COMPACT_SHORT_MAX_WIDTH` wide,
+ *  uses it too: a phone held on its side. */
+const COMPACT_MAX_HEIGHT = 500;
+const COMPACT_SHORT_MAX_WIDTH = 1000;
+const COMPACT_QUERY = `(max-width: ${COMPACT_MAX_WIDTH}px), (max-height: ${COMPACT_MAX_HEIGHT}px) and (max-width: ${COMPACT_SHORT_MAX_WIDTH}px)`;
+
+/** Each control that moves in the small-screen layout: its id, the id of the
+ *  element that holds it there, and whether it goes first in it. */
+const COMPACT_PLACES = [
+  ['btn-mode-move', 'tools-flyout'],
+  ['btn-mode-detach-move', 'tools-flyout'],
+  ['btn-mode-copy', 'tools-flyout'],
+  ['btn-mode-align', 'tools-flyout'],
+  ['btn-mode-delete', 'tools-flyout'],
+  ['btn-mode-highlight', 'tools-flyout'],
+  ['btn-mode-sketch', 'tools-flyout'],
+  ['touch-select-more', 'tools-flyout'],
+  ['btn-mode-net-label', 'rail-flyout', true],
+  ['touch-fit', 'compact-view-actions'],
+];
+
+const query = globalThis.matchMedia?.(COMPACT_QUERY) || null;
+const listeners = new Set();
+
+/** Whether the window uses the small-screen layout. */
+const compactLayout = () => !!query?.matches;
+
+/** Run `fn(compact)` after each change of the layout. Returns a function that
+ *  stops it. */
+function onCompactLayoutChange(fn) {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+// Where each moved control goes back to: { parent, next }.
+const homes = new Map();
+
+/** Put each control of `COMPACT_PLACES` in its small-screen place, or back in
+ *  its own place. */
+function placeControls(compact) {
+  if (compact) {
+    for (const [id, holderId, first] of COMPACT_PLACES) {
+      const el = document.getElementById(id);
+      const holder = document.getElementById(holderId);
+      if (!el || !holder || holder.contains(el)) continue;
+      homes.set(id, { parent: el.parentElement, next: el.nextSibling });
+      if (first) holder.prepend(el);
+      else holder.append(el);
+    }
+    return;
+  }
+  // In the reverse order: a control goes back before a neighbor that is home again.
+  for (const [id] of [...COMPACT_PLACES].reverse()) {
+    const el = document.getElementById(id);
+    const home = homes.get(id);
+    if (!el || !home) continue;
+    home.parent.insertBefore(el, home.next?.parentElement === home.parent ? home.next : null);
+    homes.delete(id);
+  }
+}
+
+function apply() {
+  const compact = compactLayout();
+  document.documentElement.toggleAttribute('data-layout', compact);
+  if (compact) document.documentElement.dataset.layout = 'compact';
+  placeControls(compact);
+  for (const fn of listeners) fn(compact);
+}
+
+/** Keep the heights of the top bar and of the dock in `--compact-top` and
+ *  `--compact-dock` on the root: the hint, the selection bar, and the strips
+ *  sit next to them. */
+function measureBars() {
+  const root = document.documentElement;
+  const bars = [
+    ['--compact-top', document.querySelector('.toolbar')],
+    ['--compact-dock', document.querySelector('.mode-group.mode-toolbar')],
+  ];
+  const observer = new ResizeObserver(() => {
+    for (const [name, el] of bars) if (el) root.style.setProperty(name, `${el.offsetHeight}px`);
+  });
+  for (const [, el] of bars) if (el) observer.observe(el);
+}
+
+/** Set the layout now, and again at each change of the window's size. */
+function installCompactLayout() {
+  apply();
+  query?.addEventListener('change', apply);
+  measureBars();
+}
+
+__exports.COMPACT_MAX_WIDTH = COMPACT_MAX_WIDTH;
+__exports.COMPACT_MAX_HEIGHT = COMPACT_MAX_HEIGHT;
+__exports.COMPACT_SHORT_MAX_WIDTH = COMPACT_SHORT_MAX_WIDTH;
+__exports.COMPACT_QUERY = COMPACT_QUERY;
+__exports.COMPACT_PLACES = COMPACT_PLACES;
+__exports.compactLayout = compactLayout;
+};
+
 __modules["src/web/context-menu.js"] = function (__require, __exports) {
 __exports.closeComponentContextMenu = closeComponentContextMenu;
 __exports.appendContextItem = appendContextItem;
@@ -86805,8 +86921,11 @@ const GUIDES = Object.freeze([
       'In the Atlas, double-tap a design to open it. Hold a design to open its menu.',
       'To see the name of a button, hold it.',
       'In a plot or a reference window, two fingers also move the view and zoom. Double-tap to see it all. Tap a plot to read its values.',
+      'On a phone, the tools are in a row at the bottom of the screen. Tap **Tools** to move, copy, align, or delete objects.',
+      'On a phone, the selection bar shows above the tools. Tap **More** to open the menu of the selected object.',
+      'On a phone, the menu at the top right has Save, Settings, Help, and the parts list.',
     ],
-    keywords: 'ipad tablet touch finger pen pencil stylus pinch zoom pan tap hold select more rotate mirror flip twist subscript superscript',
+    keywords: 'iphone phone android small screen ipad tablet touch finger pen pencil stylus pinch zoom pan tap hold select more rotate mirror flip twist subscript superscript',
   },
   {
     id: 'app',
@@ -89474,6 +89593,7 @@ const ICON_PATHS = {
   'select-more': '<rect x="3.5" y="3.5" width="13" height="13" rx="2" stroke-dasharray="3 2.4"/><path d="M19 15v6M16 18h6"/>',
   rotate: '<path d="M19 12a7 7 0 1 1-2.05-4.95"/><path d="M20 4v5h-5"/>',
   'page-guide': '<path d="M5 3v18M19 3v18" stroke-dasharray="2.5 2"/><path d="M8 8h8M8 12h8M8 16h5"/>',
+  tools: '<rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/>',
   sliders: '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
   graduation: '<path d="M2 9l10-5 10 5-10 5z"/><path d="M6 11v5c3 2 9 2 12 0v-5M22 9v6"/>',
   lightbulb: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.7.5 1.1 1.3 1.1 2.2h5c0-.9.4-1.7 1.1-2.2A6 6 0 0 0 12 3z"/>',
@@ -92629,6 +92749,7 @@ let installRightPress, noteRightPress; __bind(() => { ({ installRightPress, note
 let installDoubleTaps, touchSurface; __bind(() => { ({ installDoubleTaps, touchSurface } = __require("src/web/touch-surface.js")); });
 let installTouchBar, selectingMore, syncTouchBar, usingTouch; __bind(() => { ({ installTouchBar, selectingMore, syncTouchBar, usingTouch } = __require("src/web/touch-bar.js")); });
 let fingerDown, onFingersChange; __bind(() => { ({ fingerDown, onFingersChange } = __require("src/web/finger-watch.js")); });
+let installCompactLayout; __bind(() => { ({ installCompactLayout } = __require("src/web/compact-layout.js")); });
 let installTouchTips; __bind(() => { ({ installTouchTips } = __require("src/web/touch-tips.js")); });
 let installMarkupBar; __bind(() => { ({ installMarkupBar } = __require("src/web/markup-bar.js")); });
 let installScreenKeyboard; __bind(() => { ({ installScreenKeyboard } = __require("src/web/screen-keyboard.js")); });
@@ -92693,6 +92814,7 @@ let setHidden; __bind(() => { ({ setHidden } = __require("src/web/dom.js")); });
  *   VISUAL   arrows grow a selection box, Enter commits it (like a marquee).
  *   WIRE     terminal letters pick/complete connections.
  */
+
 
 
 
@@ -99542,6 +99664,29 @@ function mustSelectBeforeDrag(target) {
   return !(target.label && selLabels.has(target.label.id));
 }
 
+/** A point of the drawing on the selected object, where its menu opens:
+ *  the middle of the main part or label, else of the main wire segment. */
+function selectionMenuPoint() {
+  const middle = (r) => r && { x: r.x + r.w / 2, y: r.y + r.h / 2 };
+  if (selected && multi.has(selected)) return middle(circuit.components.get(selected)?.bboxWorld());
+  if (selLabel && selLabels.has(selLabel)) return middle(circuit.labels.get(selLabel)?.bbox());
+  if (selectedWire) {
+    const path = circuit.nets.get(selectedWire.netId)?.paths()[selectedWire.branch];
+    const a = path?.[selectedWire.segment - 1];
+    const b = path?.[selectedWire.segment];
+    if (a && b) return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  }
+  return null;
+}
+
+/** Open the menu of the selection, as a double tap on it does. */
+function openSelectionMenu() {
+  const point = selectionMenuPoint();
+  if (!point) return;
+  const at = worldToClient(point.x, point.y);
+  openContextMenuAt(at.x, at.y);
+}
+
 /** Forget the last clicks: two slow taps are not a double-click. */
 function forgetClicks() {
   lastLabelClick = null;
@@ -99677,10 +99822,11 @@ const touchInput = touchSurface(canvasEl, {
   },
 });
 
+installCompactLayout();
 installTouchTips();
 installDoubleTaps();
 installScreenKeyboard();
-installTouchBar({ remove: () => { if (copySelectionExists()) deleteSelection(); }, fit: () => fitView({ animate: true }), render });
+installTouchBar({ remove: () => { if (copySelectionExists()) deleteSelection(); }, fit: () => fitView({ animate: true }), menu: openSelectionMenu, render });
 afterRender(() => {
   const ghost = turnableGhost() || !!drag?.modal;
   const selection = copySelectionExists();
@@ -99688,6 +99834,7 @@ afterRender(() => {
     transform: ghost || (editorIdle() && (multi.size > 0 || selLabels.size > 0)),
     remove: selection && editorIdle(),
     fit: true,
+    menu: editorIdle() && !!selectionMenuPoint(),
     finish: !!wire?.source || annotationPoints.length > 0 || (labelMode === 'box' && !annotationStart && selection),
     cancel: selection || !editorIdle(),
   });
@@ -109370,6 +109517,7 @@ __exports.sidePanelVisible = sidePanelVisible;
 __exports.setSidePanelVisible = setSidePanelVisible;
 __exports.toggleSidePanel = toggleSidePanel;
 __exports.installSidePanel = installSidePanel;
+let COMPACT_QUERY; __bind(() => { ({ COMPACT_QUERY } = __require("src/web/compact-layout.js")); });
 let INTERFACE_PIN_TYPES, REFERENCE_MARKER_TYPES, componentLabelText, isReferenceMarker, componentNameIdentity, parseLabelRuns, applyMarkup; __bind(() => { ({ INTERFACE_PIN_TYPES, REFERENCE_MARKER_TYPES, componentLabelText, isReferenceMarker, componentNameIdentity, parseLabelRuns, applyMarkup } = __require("src/core/model.js")); });
 let isTexSource, switchPhase; __bind(() => { ({ isTexSource, switchPhase } = __require("src/core/beats.js")); });
 let resolveColor; __bind(() => { ({ resolveColor } = __require("src/core/style.js")); });
@@ -109398,6 +109546,7 @@ let TEXT_MATH; __bind(() => { ({ TEXT_MATH } = __require("src/core/tex-markup.js
  * the selection detail, collapsible sections, the resizable width, and
  * showing or hiding the panel (a drawer on narrow windows).
  */
+
 
 
 
@@ -110082,10 +110231,10 @@ function setPanelCollapsed(name, collapsed) {
 }
 
 // One toggle (button or P) at each size. A wide window docks the panel and the
-// toggle collapses it, remembered per browser. A narrow window (see style.css)
-// slides it over the canvas as a drawer that starts closed and closes on a
-// canvas press or Escape.
-const narrowPanelQuery = window.matchMedia('(max-width: 600px)');
+// toggle collapses it, remembered per browser. The small-screen layout
+// (compact-layout.js, style.css) slides it over the canvas as a drawer that
+// starts closed and closes on a canvas press or Escape.
+const narrowPanelQuery = window.matchMedia(COMPACT_QUERY);
 
 const SIDE_PANEL_COLLAPSED_KEY = 'mosfeteer.sidePanelCollapsed';
 
@@ -117305,6 +117454,7 @@ let logLine, hintLine; __bind(() => { ({ logLine, hintLine } = __require("src/we
 let runCheck; __bind(() => { ({ runCheck } = __require("src/web/design-check-ui.js")); });
 let reduceMotionSetting, reducedMotion, setReduceMotionSetting; __bind(() => { ({ reduceMotionSetting, reducedMotion, setReduceMotionSetting } = __require("src/web/motion.js")); });
 let appendContextItem, openMenuAt; __bind(() => { ({ appendContextItem, openMenuAt } = __require("src/web/context-menu.js")); });
+let compactLayout; __bind(() => { ({ compactLayout } = __require("src/web/compact-layout.js")); });
 let saveCircuit; __bind(() => { ({ saveCircuit } = __require("src/web/document-session.js")); });
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
 let removeAllNetHighlights; __bind(() => { ({ removeAllNetHighlights } = __require("src/web/annotation-tools.js")); });
@@ -117316,6 +117466,7 @@ let setAttr, darkTheme; __bind(() => { ({ setAttr, darkTheme } = __require("src/
  * settings menus, and the theme, grid, guides, crosshair, scroll scheme,
  * and page guide toggles. Fitting's rules are in toolbar-fit.js.
  */
+
 
 
 
@@ -117469,7 +117620,9 @@ function modeToolbarControlFor(state) {
     && el.closest('.mode-toolbar') === modeToolbarEl
   ));
   if (direct) return direct;
-  return RAIL_FLYOUT_TOOLS.includes(state.toolbar) ? railFlyoutProxyEl : null;
+  // A tool in a strip shows on the strip's slot.
+  const held = toolbarElements(state.toolbar);
+  return railFlyouts.find(({ flyout }) => held.some((el) => flyout.contains(el)))?.proxy || null;
 }
 
 // Text, arrow, box, and line share one rail slot. The slot shows the last-used
@@ -117486,8 +117639,17 @@ function railFlyoutButton(tool) {
 
 function syncRailFlyout(state) {
   if (!railFlyoutProxyEl) return;
-  if (RAIL_FLYOUT_TOOLS.includes(state.toolbar)) railFlyoutTool = state.toolbar;
-  const active = RAIL_FLYOUT_TOOLS.includes(state.toolbar);
+  // The small-screen layout puts the net label in the strip too (compact-layout.js).
+  const inStrip = RAIL_FLYOUT_TOOLS.includes(state.toolbar) || toolbarElements(state.toolbar).some((el) => railFlyoutEl?.contains(el));
+  if (inStrip) railFlyoutTool = state.toolbar;
+  const active = inStrip;
+  const tools = document.getElementById('btn-rail-tools');
+  const toolsFlyout = document.getElementById('tools-flyout');
+  if (tools && toolsFlyout) {
+    const inTools = toolbarElements(state.toolbar).some((el) => toolsFlyout.contains(el));
+    setAttr(tools, 'aria-pressed', String(inTools));
+    tools.classList.toggle('active', inTools);
+  }
   setAttr(railFlyoutProxyEl, 'aria-pressed', String(active));
   railFlyoutProxyEl.classList.toggle('active', active);
   const source = railFlyoutButton(railFlyoutTool);
@@ -118067,6 +118229,18 @@ function installToolbarUi() {
   // a shape and starts drawing with it.
   bindRailFlyout(document.getElementById('btn-mode-wire'), document.getElementById('wire-flyout'));
 
+  // The Tools slot of the small-screen layout only opens and closes its strip.
+  const tools = bindRailFlyout(document.getElementById('btn-rail-tools'), document.getElementById('tools-flyout'));
+  let toolsWereOpen = false;
+  tools.proxy?.addEventListener('pointerdown', () => { toolsWereOpen = !tools.flyout.hidden; }, true);
+  tools.proxy?.addEventListener('click', (ev) => {
+    ev.stopImmediatePropagation();
+    // A hold opened the strip already: the release keeps it open. A key has no press.
+    if (ev.detail === 0 ? !tools.flyout.hidden : toolsWereOpen) tools.close();
+    else tools.open();
+    toolsWereOpen = false;
+  }, true);
+
   document.getElementById('wire-flyout')?.addEventListener('click', (ev) => {
     if (!ev.target.closest('[data-route-mode]')) return;
     if (interactionState().toolbar !== 'wire') activateWire();
@@ -118101,7 +118275,8 @@ function installToolbarUi() {
       }
     });
     menu.addEventListener('click', (ev) => {
-      if (ev.target.closest?.('[role="menuitem"]')) closeToolbarMenu(button, menu);
+      // On a small screen the sheet covers the drawing: a toggle closes it too.
+      if (ev.target.closest?.(compactLayout() ? '[role^="menuitem"]' : '[role="menuitem"]')) closeToolbarMenu(button, menu);
     });
     menu.addEventListener('keydown', (ev) => {
       if (ev.key !== 'ArrowDown' && ev.key !== 'ArrowUp') return;
@@ -118702,6 +118877,8 @@ const ACTION_BUTTONS = [
   ['touch-rotate', 'transform', { key: 'r' }],
   ['touch-mirror', 'transform', { key: 'R', shiftKey: true }],
   ['touch-delete', 'remove', null, 'remove'],
+  ['touch-copy', 'transform', { key: 'c' }],
+  ['touch-menu', 'menu', null, 'menu'],
   ['touch-fit', 'fit', null, 'fit'],
   ['touch-finish', 'finish', { key: 'Enter' }],
   ['touch-cancel', 'cancel', { key: 'Escape' }],
@@ -118759,16 +118936,22 @@ function showTouchBar(on) {
 /** Enable the buttons that can act now; render() calls it. */
 function syncTouchBar(can) {
   if (!barEl || barEl.hidden) return;
+  let busy = false;
   for (const button of ACTION_BUTTONS) {
     const off = !can[button.can] && !(button.can === 'cancel' && selectMore);
     if (button.el.disabled !== off) button.el.disabled = off;
+    if (!off && button.can !== 'fit') busy = true;
   }
+  // The small-screen layout shows the bar only when it has an action for the
+  // selection or for the tool in hand (style.css).
+  barEl.toggleAttribute('data-idle', !busy);
 }
 
-/** `remove()` deletes the selection, `fit()` shows all of the drawing, and
- *  `render()` draws the editor again. */
-function installTouchBar({ remove, fit, render }) {
-  const actions = { remove, fit };
+/** `remove()` deletes the selection, `fit()` shows all of the drawing,
+ *  `menu()` opens the menu of the selection, and `render()` draws the editor
+ *  again. */
+function installTouchBar({ remove, fit, menu, render }) {
+  const actions = { remove, fit, menu };
   if (!barEl) return;
   window.addEventListener('pointerdown', (ev) => {
     const on = ev.pointerType === 'touch' || ev.pointerType === 'pen';

@@ -4,6 +4,7 @@
  * showing or hiding the panel (a drawer on narrow windows).
  */
 
+import { COMPACT_QUERY } from './compact-layout.js';
 import { INTERFACE_PIN_TYPES, REFERENCE_MARKER_TYPES, componentLabelText, isReferenceMarker, componentNameIdentity, parseLabelRuns, applyMarkup } from '../core/model.js';
 import { isTexSource, switchPhase } from '../core/beats.js';
 import { resolveColor } from '../core/style.js';
@@ -687,10 +688,10 @@ export function setPanelCollapsed(name, collapsed) {
 }
 
 // One toggle (button or P) at each size. A wide window docks the panel and the
-// toggle collapses it, remembered per browser. A narrow window (see style.css)
-// slides it over the canvas as a drawer that starts closed and closes on a
-// canvas press or Escape.
-const narrowPanelQuery = window.matchMedia('(max-width: 600px)');
+// toggle collapses it, remembered per browser. The small-screen layout
+// (compact-layout.js, style.css) slides it over the canvas as a drawer that
+// starts closed and closes on a canvas press or Escape.
+const narrowPanelQuery = window.matchMedia(COMPACT_QUERY);
 
 const SIDE_PANEL_COLLAPSED_KEY = 'mosfeteer.sidePanelCollapsed';
 

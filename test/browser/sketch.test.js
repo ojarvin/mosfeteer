@@ -165,7 +165,7 @@ describe('sketch', { skip: browserSkip() }, () => {
 
   test('the rail holds Sketch below Highlight, the annotations right after Net label; its button arms and leaves the tool', async () => {
     await h.open('two');
-    const rail = await h.evaluate(`[...document.querySelectorAll('.mode-toolbar:not(.touch-bar) > button')].map((b) => b.id)`);
+    const rail = await h.evaluate(`[...document.querySelectorAll('.mode-toolbar:not(.touch-bar) > button:not(.compact-only)')].map((b) => b.id)`);
     assert.deepEqual(rail.slice(-4), ['btn-mode-net-label', 'btn-rail-annotate', 'btn-mode-highlight', 'btn-mode-sketch']);
     await h.click('#btn-mode-sketch');
     assert.equal(await h.evaluate(`document.getElementById('btn-mode-sketch').getAttribute('aria-pressed')`), 'true');
