@@ -11062,3 +11062,162 @@ html.dark[data-accent] {
   max-width: none;
   text-overflow: clip;
 }
+
+/* ----- the small-screen layout on its side (compact-layout.js) -----------
+   A phone held on its side has little height: the dock is a rail at the
+   left, the windows and the side panel are panels at the right, as high as
+   the drawing, and the selection bar floats at the bottom between them. */
+:root[data-orientation="landscape"] .mode-group.mode-toolbar {
+  top: 0;
+  right: auto;
+  bottom: 0;
+  flex-direction: column;
+  justify-content: center;
+  padding: var(--space-2) var(--space-2) var(--space-2) calc(var(--space-2) + env(safe-area-inset-left, 0px));
+  border-width: 0 1px 0 0;
+}
+
+:root[data-orientation="landscape"] .touch-bar {
+  left: calc(var(--compact-rail, 0px) + (100% - var(--compact-rail, 0px) - var(--compact-side, 0px)) / 2);
+  bottom: var(--space-4);
+  max-width: calc(100% - var(--compact-rail, 0px) - var(--compact-side, 0px) - 16px);
+}
+
+:root[data-orientation="landscape"] .rail-flyout {
+  left: calc(var(--compact-rail, 0px) + var(--space-4)) !important;
+  right: auto;
+  width: min(360px, 60%);
+  bottom: var(--space-4);
+  transform-origin: left center;
+}
+
+:root[data-orientation="landscape"] .canvas-pane > .floating-window {
+  left: auto !important;
+  right: 0;
+  top: var(--sheet-tabs-room, 0px) !important;
+  bottom: var(--keyboard-h, 0px);
+  width: min(440px, 55%) !important;
+  max-height: none !important;
+  border-width: 0 0 0 1px;
+  border-radius: var(--radius-lg) 0 0 var(--radius-lg);
+}
+
+:root[data-orientation="landscape"] .canvas-pane > .floating-window:not([data-detent="peek"]) {
+  height: auto !important;
+}
+
+:root[data-orientation="landscape"] .canvas-pane > .floating-window[data-detent="peek"] {
+  bottom: auto;
+}
+
+:root[data-orientation="landscape"] .canvas-pane > .floating-window .floating-window-header {
+  cursor: pointer;
+}
+
+:root[data-orientation="landscape"] .canvas-pane > .floating-window .floating-window-header::before {
+  content: none;
+}
+
+:root[data-orientation="landscape"] .sheet-tabs:not([hidden]) {
+  top: 0;
+  left: auto;
+  right: 0;
+  bottom: auto;
+  width: min(440px, 55%);
+}
+
+:root[data-orientation="landscape"] .side-panel {
+  top: 0;
+  left: auto;
+  right: 0;
+  bottom: var(--keyboard-h, 0px);
+  width: min(360px, 50%);
+  height: auto;
+  max-height: none;
+  border-width: 0 0 0 1px;
+  border-radius: var(--radius-lg) 0 0 var(--radius-lg);
+  transform: translateX(100%);
+}
+
+:root[data-orientation="landscape"] .insert-menu {
+  left: var(--compact-rail, 0px);
+  right: auto;
+  bottom: var(--keyboard-h, 0px);
+  width: min(420px, 60%);
+  border-width: 1px 1px 0 0;
+  border-radius: 0 var(--radius-lg) 0 0;
+}
+
+:root[data-orientation="landscape"] .insert-menu-body {
+  max-height: calc(var(--visible-h, 100vh) - var(--compact-top, 53px) - 96px);
+}
+
+:root[data-orientation="landscape"] :is(.toolbar-menu, .component-context-menu) {
+  max-width: 560px;
+  margin: 0 auto;
+}
+
+/* The Atlas on a small screen: its actions in the top row, and the search
+   field in a row of its own under them. */
+:root[data-layout] body.atlas-mode .toolbar {
+  flex-wrap: wrap;
+  row-gap: var(--space-2);
+}
+
+:root[data-layout] body.atlas-mode .toolbar .document-cluster {
+  flex: 1 0 auto;
+}
+
+/* The row has no room for the folder's name: the Atlas shows it. */
+:root[data-layout] body.atlas-mode .toolbar .atlas-title {
+  display: none;
+}
+
+:root[data-layout] body.atlas-mode .toolbar .atlas-view-cluster {
+  order: 9;
+}
+
+:root[data-layout] body.atlas-mode .toolbar .atlas-find-cluster {
+  order: 20;
+  flex: 1 0 100%;
+}
+
+/* On its side the search field shares the top row. */
+:root[data-orientation="landscape"] body.atlas-mode .toolbar .atlas-find-cluster {
+  order: 1;
+  flex: 1 1 0;
+}
+
+:root[data-layout] body.atlas-mode .toolbar .atlas-status {
+  display: none;
+}
+
+:root[data-layout] body.atlas-mode .toolbar .atlas-search {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+  max-width: none;
+}
+
+:root[data-layout] body.atlas-mode .toolbar :is(.file-cluster, .atlas-view-cluster) .icon-button {
+  width: 40px;
+  min-width: 0;
+  padding: 0;
+  justify-content: center;
+}
+
+:root[data-layout] body.atlas-mode .toolbar :is(#atlas-close, .file-cluster button) {
+  width: 40px;
+  min-width: 0;
+  padding: 0;
+  justify-content: center;
+  font-size: 0;
+}
+
+:root[data-layout] body.atlas-mode .toolbar :is(#atlas-close, .file-cluster button) .button-icon {
+  margin: 0;
+}
+
+:root[data-layout] body.atlas-mode .toolbar .atlas-find-cluster:not([hidden]) {
+  display: flex;
+}

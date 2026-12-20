@@ -39,6 +39,10 @@ const listeners = new Set();
 /** Whether the window uses the small-screen layout. */
 export const compactLayout = () => !!query?.matches;
 
+/** Whether the small-screen layout is on its side: wider than high. The dock
+ *  is then a rail at the left, and the sheets are panels at the right. */
+export const compactLandscape = () => compactLayout() && window.innerWidth > window.innerHeight;
+
 /** Run `fn(compact)` after each change of the layout. Returns a function that
  *  stops it. */
 export function onCompactLayoutChange(fn) {
@@ -75,10 +79,23 @@ function placeControls(compact) {
 
 function apply() {
   const compact = compactLayout();
-  document.documentElement.toggleAttribute('data-layout', compact);
-  if (compact) document.documentElement.dataset.layout = 'compact';
+  const root = document.documentElement;
+  root.toggleAttribute('data-layout', compact);
+  if (compact) root.dataset.layout = 'compact';
+  syncOrientation();
   placeControls(compact);
   for (const fn of listeners) fn(compact);
+}
+
+/** Put `data-orientation` on the root in the small-screen layout. Returns
+ *  whether it changed. */
+function syncOrientation() {
+  const root = document.documentElement;
+  const want = compactLayout() ? (compactLandscape() ? 'landscape' : 'portrait') : null;
+  if ((root.dataset.orientation || null) === want) return false;
+  if (want) root.dataset.orientation = want;
+  else delete root.dataset.orientation;
+  return true;
 }
 
 /** Keep the heights of the top bar and of the dock in `--compact-top` and
@@ -86,19 +103,28 @@ function apply() {
  *  sit next to them. */
 function measureBars() {
   const root = document.documentElement;
-  const bars = [
-    ['--compact-top', document.querySelector('.toolbar')],
-    ['--compact-dock', document.querySelector('.mode-group.mode-toolbar')],
-  ];
-  const observer = new ResizeObserver(() => {
-    for (const [name, el] of bars) if (el) root.style.setProperty(name, `${el.offsetHeight}px`);
-  });
-  for (const [, el] of bars) if (el) observer.observe(el);
+  const top = document.querySelector('.toolbar');
+  const dock = document.querySelector('.mode-group.mode-toolbar');
+  // On its side the dock is a rail at the left: it takes width, not height.
+  const measure = () => {
+    const side = compactLandscape();
+    if (top) root.style.setProperty('--compact-top', `${top.offsetHeight}px`);
+    if (!dock) return;
+    root.style.setProperty('--compact-dock', side ? '0px' : `${dock.offsetHeight}px`);
+    root.style.setProperty('--compact-rail', side ? `${dock.offsetWidth}px` : '0px');
+  };
+  const observer = new ResizeObserver(measure);
+  for (const el of [top, dock]) if (el) observer.observe(el);
+  window.addEventListener('resize', measure);
 }
 
 /** Set the layout now, and again at each change of the window's size. */
 export function installCompactLayout() {
   apply();
   query?.addEventListener('change', apply);
+  // A turn of the phone changes the orientation within the layout.
+  window.addEventListener('resize', () => {
+    if (syncOrientation()) for (const fn of listeners) fn(compactLayout());
+  });
   measureBars();
 }

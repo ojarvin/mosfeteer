@@ -370,3 +370,69 @@ test('on a phone the design picker of a reference window keeps the keyboard down
     await h.stop();
   }
 });
+
+test('a phone on its side gets the dock at the left edge and the windows at the right edge', async () => {
+  const LAND = { width: 844, height: 390 };
+  const h = await start({ docs: { amp: amplifier() }, ...LAND });
+  try {
+    await phone(h, LAND);
+    await h.open('amp');
+    const { tapAt, world } = helpers(h);
+    assert.equal(await h.evaluate(`document.documentElement.dataset.orientation`), 'landscape');
+    const box = (sel) => h.evaluate(`(() => { const r = document.querySelector('${sel}').getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }; })()`);
+    const dock = await box('.mode-group.mode-toolbar');
+    assert.ok(dock.left < 2, `dock starts at ${dock.left}`);
+    assert.ok(dock.height > dock.width, `dock is ${dock.width}×${dock.height}`);
+    // Select a part, then open a window: the window is a panel at the right edge.
+    const b = await h.evaluate(`${h.module('editor-state.js')}.then((m) => m.editor.circuit.components.get('M1').bboxWorld())`);
+    await tapAt(await world(b.x + b.w / 2, b.y + b.h / 2));
+    await h.evaluate(`document.getElementById('btn-window-notes').click()`);
+    await h.settle();
+    await h.passTime(400);
+    const notes = await box('.floating-window[data-sheet-front]');
+    assert.ok(Math.abs(notes.right - LAND.width) < 12, `panel ends at ${notes.right}`);
+    assert.ok(notes.width <= LAND.width * 0.55 + 1, `panel is ${notes.width} px wide`);
+    // The selection bar stays between the dock and the panel.
+    const bar = await box('#touch-bar');
+    assert.ok(bar.width > 0, 'the selection bar shows');
+    assert.ok(bar.left >= dock.right - 1, `bar starts at ${bar.left}`);
+    assert.ok(bar.right <= notes.left + 1, `bar ends at ${bar.right}`);
+    // A change back to upright makes the window a sheet at the bottom.
+    await phone(h);
+    await h.passTime(400);
+    await h.settle();
+    assert.equal(await h.evaluate(`document.documentElement.dataset.orientation`), 'portrait');
+    const sheet = await box('.floating-window[data-sheet-front]');
+    assert.ok(sheet.width > PHONE.width - 20, `sheet is ${sheet.width} px wide`);
+    assert.deepEqual(h.exceptions(), []);
+  } finally {
+    await h.stop();
+  }
+});
+
+test('on a phone the Atlas top bar fits the screen width', async () => {
+  const h = await start({ docs: { amp: amplifier(), other: amplifier() }, ...PHONE });
+  try {
+    await phone(h);
+    await h.open('amp');
+    await h.evaluate(`document.getElementById('btn-atlas').click()`);
+    await h.settle();
+    await h.passTime(800);
+    await h.settle();
+    const fit = await h.evaluate(`(() => {
+      const bar = document.querySelector('.toolbar');
+      const out = [...bar.querySelectorAll('button, input')].filter((el) => {
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && (r.right > innerWidth + 1 || r.left < -1);
+      }).map((el) => el.id || el.className);
+      const search = document.querySelector('.atlas-search').getBoundingClientRect();
+      return { out, search: search.width, tops: [...bar.querySelectorAll('button')].filter((el) => el.getBoundingClientRect().width > 0).map((el) => el.getBoundingClientRect().top) };
+    })()`);
+    assert.deepEqual(fit.out, []);
+    assert.ok(fit.search > PHONE.width * 0.8, `search is ${fit.search} px wide`);
+    assert.ok(Math.max(...fit.tops) - Math.min(...fit.tops) < 20, `the buttons are on one row: ${fit.tops}`);
+    assert.deepEqual(h.exceptions(), []);
+  } finally {
+    await h.stop();
+  }
+});

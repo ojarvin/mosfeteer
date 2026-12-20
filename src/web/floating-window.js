@@ -10,7 +10,7 @@
 
 import { reducedMotion } from './motion.js';
 import { EASE_OUT, cssEase } from './easing.js';
-import { compactLayout, onCompactLayoutChange } from './compact-layout.js';
+import { compactLandscape, compactLayout, onCompactLayoutChange } from './compact-layout.js';
 
 const PLACE_KEY = (key) => `mosfeteer.window.${key}`;
 const MARGIN = 8;
@@ -90,8 +90,11 @@ export function syncSheets() {
   // The tabs keep their room above a sheet of full height (style.css).
   if (tabs) root.style.setProperty('--sheet-tabs-room', `${tabs.offsetHeight}px`);
   else root.style.removeProperty('--sheet-tabs-room');
-  if (front) root.style.setProperty('--compact-sheet', `${front.offsetHeight + (tabs?.offsetHeight || 0)}px`);
+  // On its side the panel is beside the selection bar, not under it.
+  if (front && !compactLandscape()) root.style.setProperty('--compact-sheet', `${front.offsetHeight + (tabs?.offsetHeight || 0)}px`);
   else root.style.removeProperty('--compact-sheet');
+  if (front && compactLandscape()) root.style.setProperty('--compact-side', `${front.offsetWidth}px`);
+  else root.style.removeProperty('--compact-side');
 }
 
 /** The function that brings each window to the front. */
@@ -228,7 +231,8 @@ export function floatingWindow(el, { key, onClose, place = PLACE.topRight, resiz
   const placed = () => Number.isFinite(stored?.x) && Number.isFinite(stored?.y);
   // On a small screen: a sheet's height for each detent, from the pane.
   const sheetHeights = () => {
-    const room = pane.clientHeight - (rail?.offsetHeight || 0);
+    // On its side a sheet is a panel at the right, as high as the pane.
+    const room = pane.clientHeight - (compactLandscape() ? 0 : rail?.offsetHeight || 0);
     const peek = (header?.offsetHeight || 40) + 2;
     return { peek, half: Math.max(peek, Math.round(room / 2)), full: Math.max(peek, room - MARGIN) };
   };
@@ -455,6 +459,8 @@ export function floatingWindow(el, { key, onClose, place = PLACE.topRight, resiz
       window.removeEventListener('click', swallow, true);
     };
     const move = (e) => {
+      // A panel at the right has no height to drag: a tap folds it.
+      if (compactLandscape()) return;
       if (!moved && Math.abs(e.clientY - start.y) < SHEET_TAP) return;
       if (!moved && button) {
         header.setPointerCapture(e.pointerId);

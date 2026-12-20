@@ -270,6 +270,15 @@ sheets too, and the side panel rises above the dock as a sheet that a press
 on the drawing closes. `screen-keyboard.js` keeps the height that the
 keyboard covers in `--keyboard-h`, and each sheet sits above it.
 
+A compact window wider than high sets `data-orientation="landscape"`. The
+dock is then a rail at the left edge (`--compact-rail` holds its width, and
+`--compact-dock` is 0), and the front window and the side panel are panels
+at the right edge (`--compact-side` holds the panel's width). A panel has no
+height drag; a tap on its title bar still folds it. The selection bar is
+centered between the rail and the panel. In the Atlas, the top bar shows
+icons only, and the search field takes its own row upright or shares the
+row on its side.
+
 `src/web/main.js` owns the editor's state and its core interaction; feature
 modules split out of it reach that state through the `editor` accessor
 (`editor-state.js`) and import `main.js` only as `./main.js`, the URL the page

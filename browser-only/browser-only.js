@@ -76891,6 +76891,10 @@ const listeners = new Set();
 /** Whether the window uses the small-screen layout. */
 const compactLayout = () => !!query?.matches;
 
+/** Whether the small-screen layout is on its side: wider than high. The dock
+ *  is then a rail at the left, and the sheets are panels at the right. */
+const compactLandscape = () => compactLayout() && window.innerWidth > window.innerHeight;
+
 /** Run `fn(compact)` after each change of the layout. Returns a function that
  *  stops it. */
 function onCompactLayoutChange(fn) {
@@ -76927,10 +76931,23 @@ function placeControls(compact) {
 
 function apply() {
   const compact = compactLayout();
-  document.documentElement.toggleAttribute('data-layout', compact);
-  if (compact) document.documentElement.dataset.layout = 'compact';
+  const root = document.documentElement;
+  root.toggleAttribute('data-layout', compact);
+  if (compact) root.dataset.layout = 'compact';
+  syncOrientation();
   placeControls(compact);
   for (const fn of listeners) fn(compact);
+}
+
+/** Put `data-orientation` on the root in the small-screen layout. Returns
+ *  whether it changed. */
+function syncOrientation() {
+  const root = document.documentElement;
+  const want = compactLayout() ? (compactLandscape() ? 'landscape' : 'portrait') : null;
+  if ((root.dataset.orientation || null) === want) return false;
+  if (want) root.dataset.orientation = want;
+  else delete root.dataset.orientation;
+  return true;
 }
 
 /** Keep the heights of the top bar and of the dock in `--compact-top` and
@@ -76938,20 +76955,29 @@ function apply() {
  *  sit next to them. */
 function measureBars() {
   const root = document.documentElement;
-  const bars = [
-    ['--compact-top', document.querySelector('.toolbar')],
-    ['--compact-dock', document.querySelector('.mode-group.mode-toolbar')],
-  ];
-  const observer = new ResizeObserver(() => {
-    for (const [name, el] of bars) if (el) root.style.setProperty(name, `${el.offsetHeight}px`);
-  });
-  for (const [, el] of bars) if (el) observer.observe(el);
+  const top = document.querySelector('.toolbar');
+  const dock = document.querySelector('.mode-group.mode-toolbar');
+  // On its side the dock is a rail at the left: it takes width, not height.
+  const measure = () => {
+    const side = compactLandscape();
+    if (top) root.style.setProperty('--compact-top', `${top.offsetHeight}px`);
+    if (!dock) return;
+    root.style.setProperty('--compact-dock', side ? '0px' : `${dock.offsetHeight}px`);
+    root.style.setProperty('--compact-rail', side ? `${dock.offsetWidth}px` : '0px');
+  };
+  const observer = new ResizeObserver(measure);
+  for (const el of [top, dock]) if (el) observer.observe(el);
+  window.addEventListener('resize', measure);
 }
 
 /** Set the layout now, and again at each change of the window's size. */
 function installCompactLayout() {
   apply();
   query?.addEventListener('change', apply);
+  // A turn of the phone changes the orientation within the layout.
+  window.addEventListener('resize', () => {
+    if (syncOrientation()) for (const fn of listeners) fn(compactLayout());
+  });
   measureBars();
 }
 
@@ -76961,6 +76987,7 @@ __exports.COMPACT_SHORT_MAX_WIDTH = COMPACT_SHORT_MAX_WIDTH;
 __exports.COMPACT_QUERY = COMPACT_QUERY;
 __exports.COMPACT_PLACES = COMPACT_PLACES;
 __exports.compactLayout = compactLayout;
+__exports.compactLandscape = compactLandscape;
 };
 
 __modules["src/web/context-menu.js"] = function (__require, __exports) {
@@ -85207,7 +85234,7 @@ __exports.takeKeyboard = takeKeyboard;
 __exports.windowToggle = windowToggle;
 let reducedMotion; __bind(() => { ({ reducedMotion } = __require("src/web/motion.js")); });
 let EASE_OUT, cssEase; __bind(() => { ({ EASE_OUT, cssEase } = __require("src/web/easing.js")); });
-let compactLayout, onCompactLayoutChange; __bind(() => { ({ compactLayout, onCompactLayoutChange } = __require("src/web/compact-layout.js")); });
+let compactLandscape, compactLayout, onCompactLayoutChange; __bind(() => { ({ compactLandscape, compactLayout, onCompactLayoutChange } = __require("src/web/compact-layout.js")); });
 /**
  * Floating windows: the beats, the timing diagram editor, the small-signal
  * analysis, and reference windows float over the drawing, where the side
@@ -85300,8 +85327,11 @@ function syncSheets() {
   // The tabs keep their room above a sheet of full height (style.css).
   if (tabs) root.style.setProperty('--sheet-tabs-room', `${tabs.offsetHeight}px`);
   else root.style.removeProperty('--sheet-tabs-room');
-  if (front) root.style.setProperty('--compact-sheet', `${front.offsetHeight + (tabs?.offsetHeight || 0)}px`);
+  // On its side the panel is beside the selection bar, not under it.
+  if (front && !compactLandscape()) root.style.setProperty('--compact-sheet', `${front.offsetHeight + (tabs?.offsetHeight || 0)}px`);
   else root.style.removeProperty('--compact-sheet');
+  if (front && compactLandscape()) root.style.setProperty('--compact-side', `${front.offsetWidth}px`);
+  else root.style.removeProperty('--compact-side');
 }
 
 /** The function that brings each window to the front. */
@@ -85438,7 +85468,8 @@ function floatingWindow(el, { key, onClose, place = PLACE.topRight, resizable = 
   const placed = () => Number.isFinite(stored?.x) && Number.isFinite(stored?.y);
   // On a small screen: a sheet's height for each detent, from the pane.
   const sheetHeights = () => {
-    const room = pane.clientHeight - (rail?.offsetHeight || 0);
+    // On its side a sheet is a panel at the right, as high as the pane.
+    const room = pane.clientHeight - (compactLandscape() ? 0 : rail?.offsetHeight || 0);
     const peek = (header?.offsetHeight || 40) + 2;
     return { peek, half: Math.max(peek, Math.round(room / 2)), full: Math.max(peek, room - MARGIN) };
   };
@@ -85665,6 +85696,8 @@ function floatingWindow(el, { key, onClose, place = PLACE.topRight, resizable = 
       window.removeEventListener('click', swallow, true);
     };
     const move = (e) => {
+      // A panel at the right has no height to drag: a tap folds it.
+      if (compactLandscape()) return;
       if (!moved && Math.abs(e.clientY - start.y) < SHEET_TAP) return;
       if (!moved && button) {
         header.setPointerCapture(e.pointerId);
@@ -87121,8 +87154,9 @@ const GUIDES = Object.freeze([
       'On a phone, a window opens as a sheet above the tools. Drag its title bar up or down to change its height.',
       'Tap the title bar of a sheet to fold it. Tap it again to open it. The last window that you opened shows.',
       'With two or more windows open on a phone, tabs show above the sheet. Tap a tab to show its window.',
+      'Turn the phone on its side to put the tools at the left edge. Windows then open at the right edge.',
     ],
-    keywords: 'iphone phone android small screen ipad tablet touch finger pen pencil stylus pinch zoom pan tap hold select more rotate mirror flip twist subscript superscript',
+    keywords: 'iphone phone android small screen landscape ipad tablet touch finger pen pencil stylus pinch zoom pan tap hold select more rotate mirror flip twist subscript superscript',
   },
   {
     id: 'app',
