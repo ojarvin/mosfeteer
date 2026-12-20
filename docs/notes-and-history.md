@@ -291,7 +291,11 @@ drawing, beat, and Atlas PDFs go the same way, one page per picture at its
 own size (`src/core/print-pages.js`). An app on the Home Screen of an iPad has no
 print dialog: `src/web/picture-pdf.js` cuts the report into pages
 (`src/core/page-breaks.js`), draws each as a picture, and gives the PDF
-(`src/core/image-pdf.js`) to the share sheet. Scripted:
+(`src/core/image-pdf.js`) to the share sheet. It measures the report only
+after all its fonts load, and each page's picture holds only that page's
+part of the document (a paragraph cut between pages continues with no new
+indent), so a layout that differs from the measured one never cuts a line.
+Scripted:
 `report [--file F.html] [--guide G] [--name TITLE]` lists its figures and
 warnings, and writes the HTML.
 

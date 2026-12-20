@@ -41,7 +41,7 @@ const STATIC_DIRS = [join(APP_ROOT, 'src', 'web') + sep, join(APP_ROOT, 'src', '
 // are the PNG export's rasterization step.
 const CONTENT_SECURITY_POLICY = [
   "default-src 'none'", "script-src 'self'", "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data:", "font-src 'self'", "connect-src 'self'",
+  "img-src 'self' data:", "font-src 'self' data:", "connect-src 'self'",
   "base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'",
 ].join('; ');
 const MIME = {
