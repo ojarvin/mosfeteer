@@ -3421,7 +3421,8 @@ body:not(.atlas-mode) .toolbar {
 
 .canvas svg,
 .loupe svg,
-.insert-menu-preview svg {
+.insert-menu-preview svg,
+.ai-preview svg {
   color: var(--svg-ink);
 }
 
@@ -5066,8 +5067,8 @@ html.dark {
 /* Editor renders default ink as currentColor (themeInk), so symbols, wires,
    and text follow --svg-ink in each theme without per-color overrides. Paper
    fills and grid lines are the remaining semantic hooks. */
-html.dark :is(.canvas, .loupe) svg [fill="#fff"] { fill: var(--paper); }
-html.dark :is(.canvas, .loupe) svg [stroke="#fff"] { stroke: var(--paper); }
+html.dark :is(.canvas, .loupe, .ai-preview) svg [fill="#fff"] { fill: var(--paper); }
+html.dark :is(.canvas, .loupe, .ai-preview) svg [stroke="#fff"] { stroke: var(--paper); }
 html.dark :is(.canvas, .loupe) svg .net-name { fill: var(--svg-faint); }
 /* The crosshair is a neutral navigation aid in both themes: it must not
    borrow the selection (teal) or warning (amber) colors. */
@@ -10471,8 +10472,8 @@ html.dark[data-accent] {
 .notes-check .check-pass { margin: 0; }
 .notes-check .check-issue { color: var(--text); border-color: var(--border); }
 
-/* Copy for AI (notes-ai.js). */
-.notes-ai-dialog {
+/* Copy for AI (ai-dialog.js). */
+.ai-dialog {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
@@ -10480,12 +10481,17 @@ html.dark[data-accent] {
   max-height: calc(100vh - 32px);
   box-sizing: border-box;
 }
-.notes-ai-dialog:not([open]) { display: none; }
-.notes-ai-dialog :is(.export-dialog-head, p) { margin: 0; }
-.notes-ai-dialog > * { flex: 0 0 auto; }
-.notes-ai-dialog textarea { width: 100%; box-sizing: border-box; resize: vertical; font: var(--text-sm) var(--font-mono); }
-.notes-ai-copy-row { display: flex; align-items: center; gap: var(--space-4); }
-.notes-ai-warnings { margin: 0; padding: var(--space-3) var(--space-4) var(--space-3) var(--space-10); max-height: 8rem; overflow-y: auto; color: var(--danger); background: var(--danger-tint); border-radius: var(--radius-sm); font-size: var(--text-sm); }
+.ai-dialog:not([open]) { display: none; }
+.ai-dialog :is(.export-dialog-head, p) { margin: 0; }
+.ai-dialog > * { flex: 0 0 auto; }
+.ai-dialog textarea { width: 100%; box-sizing: border-box; resize: vertical; font: var(--text-sm) var(--font-mono); }
+.ai-copy-row { display: flex; align-items: center; gap: var(--space-4); }
+.ai-task { align-self: flex-start; }
+/* The drawing that the answer makes, as the script places it. */
+.ai-preview { flex: 1 1 auto; min-height: 8rem; max-height: 40vh; overflow: hidden; padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--paper); }
+.ai-preview[hidden] { display: none; }
+.ai-preview svg { display: block; width: 100%; height: 100%; max-height: calc(40vh - 2 * var(--space-4)); }
+.ai-warnings { margin: 0; padding: var(--space-3) var(--space-4) var(--space-3) var(--space-10); max-height: 8rem; overflow-y: auto; color: var(--danger); background: var(--danger-tint); border-radius: var(--radius-sm); font-size: var(--text-sm); }
 .notes-diff {
   flex: 1 1 auto;
   min-height: 6rem;

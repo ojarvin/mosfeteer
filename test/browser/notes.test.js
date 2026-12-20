@@ -745,32 +745,32 @@ describe('design notes', { skip: browserSkip() }, () => {
     await h.evaluate(`window.__run('notes append Last line.')`);
     const before = await editor('editor.circuit.notes');
     await h.click('.notes-ai');
-    await h.until(`!!document.getElementById('notes-ai-dialog')?.open`);
-    await h.evaluate(`document.getElementById('notes-ai-request').value = 'Explain the gain.'`);
-    await h.click('#notes-ai-copy');
+    await h.until(`!!document.getElementById('ai-dialog')?.open`);
+    await h.evaluate(`document.getElementById('ai-request').value = 'Explain the gain.'`);
+    await h.click('#ai-copy');
     await h.until(`window.__copied?.includes('Explain the gain.')`);
     assert.match(await h.evaluate(`window.__copied`), /## Netlist: nets\n[^#]*M1\.d[^#]*## [^]*The notes do not mention these parts: @M1, @RD\./);
-    assert.match(await h.evaluate(`document.querySelector('.notes-ai-dialog .field-hint:not([role])').textContent`), /the \d+ items that Check finds/);
+    assert.match(await h.evaluate(`document.querySelector('.ai-dialog .ai-contains').textContent`), /the \d+ items that Check finds/);
     const mark = await h.evaluate(`window.__copied.match(/%%% NOTES [0-9a-f]{8}/)[0]`);
-    const paste = (text) => h.evaluate(`(() => { const f = document.getElementById('notes-ai-answer'); f.value = ${JSON.stringify(text)}; f.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    const paste = (text) => h.evaluate(`(() => { const f = document.getElementById('ai-answer'); f.value = ${JSON.stringify(text)}; f.dispatchEvent(new Event('input', { bubbles: true })); })()`);
     const state = () => h.evaluate(`(() => {
-      const d = document.getElementById('notes-ai-dialog');
+      const d = document.getElementById('ai-dialog');
       const alert = d.querySelector('[role=alert]');
-      return { error: alert.hidden ? '' : alert.textContent, warnings: [...d.querySelectorAll('.notes-ai-warnings li')].map((n) => n.textContent), changes: d.querySelectorAll('.notes-diff-change').length, apply: d.querySelector('#notes-ai-apply').disabled ? null : d.querySelector('#notes-ai-apply').textContent };
+      return { error: alert.hidden ? '' : alert.textContent, warnings: [...d.querySelectorAll('.ai-warnings li')].map((n) => n.textContent), changes: d.querySelectorAll('.notes-diff-change').length, apply: d.querySelector('#ai-apply').disabled ? null : d.querySelector('#ai-apply').textContent };
     })()`);
     // Cut off: refused, with nothing to apply.
     await paste(`${mark}\n# Amp\nThe gain`);
-    assert.deepEqual(await state(), { error: 'The answer has no line "%%% END". The answer is not complete.', warnings: [], changes: 0, apply: null });
+    assert.deepEqual(await state(), { error: 'The answer has no line "%%% END" after the notes. The answer is not complete.', warnings: [], changes: 0, apply: null });
     await paste(`Sure!\n\n\`\`\`\`\n${mark}\n# Amp\nThe gain is high.\nLast line.\n\n@M1 and @M9 set it.\n%%% END\n\`\`\`\``);
     assert.deepEqual(await state(), { error: '', warnings: ['No part or net has the name M9.'], changes: 2, apply: 'Apply' });
     assert.deepEqual(await h.evaluate(`[document.querySelector('.notes-diff del').textContent, document.querySelector('.notes-diff ins').textContent]`), ['low', 'high']);
-    await h.click('#notes-ai-correct');
+    await h.click('#ai-correct');
     await h.until(`window.__copied.includes('- No part or net has the name M9.')`);
     // The second change left out.
     await h.evaluate(`document.querySelectorAll('.notes-diff-change input')[1].click()`);
     assert.equal((await state()).apply, 'Apply 1 of 2');
-    await h.click('#notes-ai-apply');
-    await h.until(`!document.getElementById('notes-ai-dialog')`);
+    await h.click('#ai-apply');
+    await h.until(`!document.getElementById('ai-dialog')`);
     assert.equal(await editor('editor.circuit.notes'), before.replace('low', 'high'));
     await h.evaluate(`document.activeElement?.blur()`);
     await h.key('u');
@@ -784,15 +784,15 @@ describe('design notes', { skip: browserSkip() }, () => {
     const answer = async (text) => {
       await h.evaluate(`window.__copied = null`);
       await h.click('.notes-ai');
-      await h.click('#notes-ai-copy');
+      await h.click('#ai-copy');
       await h.until(`!!window.__copied`);
       await h.evaluate(`(() => {
-        const f = document.getElementById('notes-ai-answer');
+        const f = document.getElementById('ai-answer');
         f.value = window.__copied.match(/%%% NOTES [0-9a-f]{8}/)[0] + ${JSON.stringify(`\n${text}\n%%% END`)};
         f.dispatchEvent(new Event('input', { bubbles: true }));
-        document.getElementById('notes-ai-apply').click();
+        document.getElementById('ai-apply').click();
       })()`);
-      await h.until(`!document.getElementById('notes-ai-dialog')`);
+      await h.until(`!document.getElementById('ai-dialog')`);
       return [await h.evaluate(`document.querySelector('.notes-source').value`), await editor('editor.circuit.notes')];
     };
     const removed = before.replace('A line to remove.\n', '');

@@ -108,6 +108,7 @@ import { axisPlacement, cycleSymmetryAxis, mirrorRecordedEdit, mountSymmetryAxis
 import { acceptArrangeSuggestion, dismissArrangeSuggestion, installArrangeSuggestions, mountArrangeSuggestion, noteDrawingEdit, noteDrawingReplaced, syncArrangeSuggestion } from './arrange-suggest.js';
 import { shortNetsAtPlacedSolder, askNameForNewNetNameConflict } from './net-names.js';
 import { installRenumberUi } from './renumber-ui.js';
+import { installAiDialog } from './ai-dialog.js';
 import { installDataPlotUi, openPlotSettings } from './data-plot-ui.js';
 import { openPictureOptions } from './picture-options.js';
 import { plotLegendStack, stackPlotLegend, takesFileTraces } from '../core/data-plot.js';
@@ -7117,6 +7118,7 @@ onDocumentShown(sizingDocumentShown);
 installHistory();
 onDocumentShown(historyDocumentShown);
 installRenumberUi();
+installAiDialog();
 installDataPlotUi();
 installArrangeFigures();
 canvasEl.addEventListener('dragstart', (ev) => ev.preventDefault());

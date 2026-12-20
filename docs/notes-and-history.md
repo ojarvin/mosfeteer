@@ -223,8 +223,13 @@ the server; without them it leaves the links to designs out.
 
 ## Copy for AI
 
-**AI…** in the notes window (`src/web/notes-ai.js`) has the notes written by
-an AI chat with no link to the editor; the editor sends nothing.
+**Copy for AI…** in the More menu, and **AI…** in the notes window, open
+one dialog (`src/web/ai-dialog.js`) with two tasks: **Drawing** and
+**Notes**. An AI chat with no link to the editor draws, changes, or
+writes; the editor sends nothing. The marks, the fingerprints, and the
+reading of a block are shared (`src/core/ai-exchange.js`).
+
+### Notes
 
 - **The prompt** (`notesPrompt`, `src/core/notes-prompt.js`): the request,
   rules, the syntax, the netlist (the parts with their sizes, values and the
@@ -244,6 +249,33 @@ an AI chat with no link to the editor; the editor sends nothing.
 - **The changes** (`src/core/notes-diff.js`, over `diffLines` of the save
   history) each have a check box, with the words that differ marked. Apply
   puts the chosen ones in, one undo step.
+
+### Drawing
+
+The AI places each part and gives each route: nothing in the dialog moves
+a part, arranges, or tidies. The answer is a script of `runCommand` lines.
+
+- **The prompt** (`circuitPrompt`, `src/core/circuit-prompt.js`): the
+  request, the rules, how to draw (the grid, the turn and mirror of a
+  part, and the placement rules of `guidelines/style-guide.md` in short),
+  each part type with its pins and body at the origin, the drawing with
+  the place of each part, pin, wire, and label (none for an empty design),
+  the notes, their syntax, `commandHelp()`, and the form of the answer.
+- **The answer** (`readCircuitAnswer`) is a script between
+  `%%% COMMANDS <fingerprint>` and `%%% END`, one command a line, `#`
+  lines skipped, and optional complete notes in a NOTES block. Commands
+  that read or write files (`load`, `save`, `svg`, `report`, `history`,
+  `sketch`, `notes load`) are refused before anything runs.
+- **The trial** (`trialCircuitAnswer`) runs the script on a copy. The
+  first command that fails stops it, with its line. The problems do not
+  stop it: a fingerprint of a different drawing (`circuitFingerprint`:
+  parts, nets, labels), Design Check problems that the drawing did not
+  have (by kind and names, so a moved part is no new problem), and the
+  problems of the new notes. The dialog draws the copy. **Copy problems**
+  asks the same chat for the complete script again
+  (`circuitCorrectionPrompt`).
+- **Apply** runs the script on the design and puts in the notes, one undo
+  step; an error there puts the design back as it was.
 
 ## Report
 

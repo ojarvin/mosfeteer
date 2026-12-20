@@ -42,7 +42,7 @@ import { SECTION_DETAIL, addMissingNoteFigures, addNoteFigure, missingNoteFigure
 import { exportCircuit } from './export-ui.js';
 import { PASTED_IMAGE_TYPES, storedImage } from './copy-paste.js';
 import { checkNotes, notesCheckCount } from '../core/notes-check.js';
-import { openNotesAi } from './notes-ai.js';
+import { openAiDialog } from './ai-dialog.js';
 import { bindResizer } from './resizer.js';
 import { inputText } from './touch-bar.js';
 
@@ -524,7 +524,7 @@ function build() {
   report.addEventListener('click', () => exportCircuit({ content: 'report' }));
   outline.addEventListener('click', writeOutline);
   check.addEventListener('click', () => showCheck(win.checkPanel.hidden));
-  ai.addEventListener('click', () => { finishEditStep(); openNotesAi({ notes, apply: changeNotes }); });
+  ai.addEventListener('click', () => { finishEditStep(); openAiDialog({ task: 'notes' }); });
   // Pressed, the field keeps its text cursor (and the editing its focus).
   table.addEventListener('pointerdown', (ev) => ev.preventDefault());
   table.addEventListener('click', openTable);
@@ -797,7 +797,7 @@ function renderCheck() {
 
 /** Change the notes to `text`, one undo step. The open source takes only
  *  the lines that differ, so its Ctrl+Z undoes them. */
-function changeNotes(text) {
+export function changeNotes(text) {
   const next = normalizeNotes(text);
   if (editing) {
     finishEditStep();
