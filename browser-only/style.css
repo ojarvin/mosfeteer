@@ -11032,3 +11032,19 @@ html.dark[data-accent] {
   color: var(--accent);
   border-color: var(--accent);
 }
+
+/* The analysis window's modes: one row that scrolls sideways, each name
+   whole. */
+:root[data-layout] .analysis-mode {
+  align-self: stretch;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+  flex-wrap: nowrap;
+}
+
+:root[data-layout] .analysis-mode > * {
+  flex: none;
+  max-width: none;
+  text-overflow: clip;
+}

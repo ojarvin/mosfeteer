@@ -85279,6 +85279,8 @@ function clearOfOthers(pane, size, at, others) {
 const SHEET_DETENTS = ['peek', 'half', 'full'];
 /** A drag on a sheet's title bar shorter than this is a tap, in px. */
 const SHEET_TAP = 6;
+/** How long after a drag from a button its click is not a press, in ms. */
+const SHEET_CLICK_MS = 400;
 
 /** The windows in the order that they came to the front, the last one front. */
 const raisedOrder = [];
@@ -85288,11 +85290,12 @@ const raisedOrder = [];
  *  height, and the selection bar sits above it. */
 function syncSheets() {
   const root = document.documentElement;
-  const open = [...document.querySelectorAll('.canvas-pane > .floating-window')].filter((el) => !el.hidden);
+  const windows = [...document.querySelectorAll('.canvas-pane > .floating-window')];
+  const open = windows.filter((el) => !el.hidden);
   const front = compactLayout()
     ? open.find((el) => el.classList.contains('front')) || raisedOrder.findLast((el) => open.includes(el)) || open.at(-1)
     : null;
-  for (const el of open) el.toggleAttribute('data-sheet-front', el === front);
+  for (const el of windows) el.toggleAttribute('data-sheet-front', el === front);
   const tabs = syncSheetTabs(front ? open : [], front);
   // The tabs keep their room above a sheet of full height (style.css).
   if (tabs) root.style.setProperty('--sheet-tabs-room', `${tabs.offsetHeight}px`);
@@ -85644,15 +85647,30 @@ function floatingWindow(el, { key, onClose, place = PLACE.topRight, resizable = 
     if (compactLayout() && !docked() && ev.cancelable && !ev.target.closest('button, input, select, textarea, a')) ev.preventDefault();
   }, { passive: false });
   header?.addEventListener('pointerdown', (ev) => {
-    if (!compactLayout() || docked() || ev.button !== 0 || ev.target.closest('button, input, select, textarea, a')) return;
-    ev.preventDefault();
+    if (!compactLayout() || docked() || ev.button !== 0 || ev.target.closest('input, select, textarea')) return;
+    // A button in the title bar (a picker, Close) keeps its tap; a drag
+    // that starts on it sets the height.
+    const button = ev.target.closest('button, a');
+    if (!button) {
+      ev.preventDefault();
+      header.setPointerCapture(ev.pointerId);
+    }
     ev.stopImmediatePropagation();
-    header.setPointerCapture(ev.pointerId);
     const start = { y: ev.clientY, h: el.offsetHeight };
     const heights = sheetHeights();
     let moved = false;
+    const swallow = (c) => {
+      c.stopPropagation();
+      c.preventDefault();
+      window.removeEventListener('click', swallow, true);
+    };
     const move = (e) => {
       if (!moved && Math.abs(e.clientY - start.y) < SHEET_TAP) return;
+      if (!moved && button) {
+        header.setPointerCapture(e.pointerId);
+        // The drag is not a press of the button.
+        window.addEventListener('click', swallow, true);
+      }
       moved = true;
       el.classList.add('dragging');
       el.style.height = `${Math.min(heights.full, Math.max(heights.peek, start.h - (e.clientY - start.y)))}px`;
@@ -85662,8 +85680,10 @@ function floatingWindow(el, { key, onClose, place = PLACE.topRight, resizable = 
       header.removeEventListener('pointerup', end);
       header.removeEventListener('pointercancel', end);
       el.classList.remove('dragging');
+      // The click of the drag comes soon after its pointerup, or not at all.
+      if (moved && button) setTimeout(() => window.removeEventListener('click', swallow, true), SHEET_CLICK_MS);
       if (!moved) {
-        if (e.type === 'pointerup') setDetent(detent() === 'peek' ? (stored?.opened || 'half') : 'peek');
+        if (e.type === 'pointerup' && !button) setDetent(detent() === 'peek' ? (stored?.opened || 'half') : 'peek');
         return;
       }
       const h = el.offsetHeight;
@@ -108458,6 +108478,7 @@ __exports.fitHoveredReference = fitHoveredReference;
 __exports.referenceWindowsShown = referenceWindowsShown;
 __exports.toggleReferenceWindows = toggleReferenceWindows;
 __exports.installReferenceWindows = installReferenceWindows;
+let compactLayout; __bind(() => { ({ compactLayout } = __require("src/web/compact-layout.js")); });
 let loadDocument; __bind(() => { ({ loadDocument } = __require("src/core/document.js")); });
 let designPicture; __bind(() => { ({ designPicture } = __require("src/web/drawing-export.js")); });
 let floatingWindow; __bind(() => { ({ floatingWindow } = __require("src/web/floating-window.js")); });
@@ -108496,6 +108517,7 @@ let darkTheme; __bind(() => { ({ darkTheme } = __require("src/web/dom.js")); });
  * with its own windows, or none. `Shift+V` shows or hides them, opening a
  * first one (with its design picker) when there is none.
  */
+
 
 
 
@@ -109127,7 +109149,8 @@ function openPicker(win) {
     pick: (doc) => setDocument(win, doc),
   });
   menu.appendChild(group);
-  search.focus();
+  // On a small screen a focused field opens the keyboard over the list.
+  if (!compactLayout()) search.focus();
 }
 
 // ----- following saves ----------------------------------------------------------------

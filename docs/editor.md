@@ -264,7 +264,8 @@ selection bar stays above it. With two or more open, a row of tabs
 (`#sheet-tabs`) above the sheet brings each to the front, and
 `--sheet-tabs-room` keeps a full sheet under them. A docked window is a sheet there and docks
 again in a wider window. The title bar cancels its `touchstart`: a fling
-from it would eat the next tap. The context menu and the parts list are
+from it would eat the next tap. A drag that starts on a button of the title
+bar (a picker's title) sets the height too, and its click is swallowed. The context menu and the parts list are
 sheets too, and the side panel rises above the dock as a sheet that a press
 on the drawing closes. `screen-keyboard.js` keeps the height that the
 keyboard covers in `--keyboard-h`, and each sheet sits above it.

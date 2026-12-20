@@ -342,3 +342,31 @@ test('on a phone Parts and nets is a sheet above the dock, and a tap on the draw
     await h.stop();
   }
 });
+
+test('on a phone the design picker of a reference window keeps the keyboard down, and a drag from its title sets the height', async () => {
+  const h = await start({ docs: { amp: amplifier() }, ...PHONE });
+  try {
+    await phone(h);
+    await h.open('amp');
+    const touch = (type, ...pts) => h.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(({ x, y }, id) => ({ x, y, id })) });
+    await h.evaluate(`document.getElementById('btn-window-reference').click()`);
+    await h.settle();
+    assert.equal(await h.evaluate(`!document.getElementById('component-context-menu').hidden`), true);
+    assert.notEqual(await h.evaluate(`document.activeElement?.tagName`), 'INPUT');
+    await h.key('Escape');
+    const title = await h.evaluate(`(() => { const r = document.querySelector('.canvas-pane > .floating-window[data-sheet-front] .floating-window-title').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    await h.gesture(async () => {
+      await touch('touchStart', title);
+      for (let k = 1; k <= 8; k += 1) await touch('touchMove', { x: title.x, y: title.y - k * 60 });
+      await touch('touchEnd');
+    });
+    await h.settle();
+    await h.passTime(800);
+    assert.equal(await h.evaluate(`document.querySelector('.canvas-pane > .floating-window[data-sheet-front]').dataset.detent`), 'full');
+    // The drag is not a press of the title: the picker stays closed.
+    assert.equal(await h.evaluate(`document.getElementById('component-context-menu').hidden`), true);
+    assert.deepEqual(h.exceptions(), []);
+  } finally {
+    await h.stop();
+  }
+});

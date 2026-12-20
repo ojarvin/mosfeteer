@@ -20,6 +20,7 @@
  * first one (with its design picker) when there is none.
  */
 
+import { compactLayout } from './compact-layout.js';
 import { loadDocument } from '../core/document.js';
 import { designPicture } from './drawing-export.js';
 import { floatingWindow } from './floating-window.js';
@@ -650,7 +651,8 @@ function openPicker(win) {
     pick: (doc) => setDocument(win, doc),
   });
   menu.appendChild(group);
-  search.focus();
+  // On a small screen a focused field opens the keyboard over the list.
+  if (!compactLayout()) search.focus();
 }
 
 // ----- following saves ----------------------------------------------------------------
