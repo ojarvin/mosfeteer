@@ -7,6 +7,9 @@ import assert from 'node:assert/strict';
 import { start, browserSkip } from './harness.js';
 import { amplifier } from './fixtures.js';
 
+/** How far above the finger a dragged ghost shows, in px (main.js). */
+const GHOST_LIFT = 80;
+
 describe('touch', { skip: browserSkip() }, () => {
   let h;
   before(async () => {
@@ -122,10 +125,12 @@ describe('touch', { skip: browserSkip() }, () => {
   };
   const ghostPose = () => ed(`({ rotation: e.pendingPlace.rotation || 0, mirrorX: !!e.pendingPlace.mirrorX, mirrorY: !!e.pendingPlace.mirrorY })`);
 
-  test('a second finger turns, flips, and zooms a new part, which lands under the first finger', async () => {
+  test('a second finger turns, flips, and zooms a new part, which lands above the first finger', async () => {
     const count = await ed('c.components.size');
     await h.evaluate(`${h.module('insert-menu.js')}.then((m) => m.beginPlacing('nmos'))`);
-    const held = await at(400, 320);
+    const shown = await at(400, 320);
+    // The ghost goes above the finger that drags it: the finger does not hide it.
+    const held = { x: shown.x, y: shown.y + GHOST_LIFT };
     await touch('touchStart', paper);
     await touch('touchMove', { x: paper.x + 20, y: paper.y });
     await touch('touchMove', held);
@@ -147,10 +152,12 @@ describe('touch', { skip: browserSkip() }, () => {
     await h.settle();
     assert.ok((await view()).w < before.w * 0.8, 'two fingers still zoom');
     assert.equal(await ed('c.components.size'), count, 'nothing landed yet');
+    const ghost = await h.evaluate(`${h.module('canvas-view.js')}.then((m) => { const w = m.clientToWorld(${held.x}, ${held.y - GHOST_LIFT}); return { x: Math.round(w.x / 40) * 40, y: Math.round(w.y / 40) * 40 }; })`);
+    assert.notDeepEqual(ghost, await h.evaluate(`${h.module('canvas-view.js')}.then((m) => { const w = m.clientToWorld(${held.x}, ${held.y}); return { x: Math.round(w.x / 40) * 40, y: Math.round(w.y / 40) * 40 }; })`), 'not under the finger');
     await touch('touchEnd');
     await h.settle();
     const placed = await ed(`(() => { const t = [...c.components.values()].at(-1).transform; return { x: t.x, y: t.y, mirrorX: t.mirrorX, mirrorY: t.mirrorY }; })()`);
-    assert.deepEqual(placed, { x: 400, y: 320, mirrorX: !start.mirrorX, mirrorY: !start.mirrorY });
+    assert.deepEqual(placed, { ...ghost, mirrorX: !start.mirrorX, mirrorY: !start.mirrorY }, 'it lands where it shows');
     assert.equal(await ed('c.components.size'), count + 1);
   });
 
@@ -386,7 +393,8 @@ describe('touch', { skip: browserSkip() }, () => {
   test('a part and a wire land where the finger lets go', async () => {
     const count = await ed('c.components.size');
     await h.evaluate(`${h.module('insert-menu.js')}.then((m) => m.beginPlacing('resistor'))`);
-    const target = await at(400, 320);
+    const shown = await at(400, 320);
+    const target = { x: shown.x, y: shown.y + GHOST_LIFT };
     await touch('touchStart', paper);
     await touch('touchMove', { x: paper.x + 20, y: paper.y });
     await h.settle();

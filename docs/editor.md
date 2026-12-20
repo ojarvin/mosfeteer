@@ -202,8 +202,10 @@ tap, a double tap (within 350 ms), a hold (450 ms), a drag, or two fingers,
 and only then reaches `canvasMouseDown`, so a pinch never leaves an edit
 behind. Two fingers move and zoom the view (`pinchedView`)
 and cancel a drag in progress, except beside a ghost that one finger holds
-(insert, copy, move, or a part's own drag: `turnableGhost`). There the ghost
-stays under the first finger, and the second one, by what it does first,
+(insert, copy, move, or a part's own drag: `turnableGhost`). A finger that
+drags such a ghost aims `GHOST_LIFT_PX` above itself (`liftedPress`), so the
+ghost shows above the finger and lands there; a pen aims at its tip. The
+ghost stays with the first finger, and the second one, by what it does first,
 twists (90 degrees a step), zooms, or taps (a flip: beside the first finger
 left to right, above or below it top to bottom). A finger's drag on paper pans,
 and so does its drag on a part, a label, or an annotation that is not

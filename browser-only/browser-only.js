@@ -86794,7 +86794,8 @@ const GUIDES = Object.freeze([
       'To select a whole net, double-tap one of its wires and tap **Select whole net**.',
       'Hold a finger on the drawing to open the ring. Slide to an item and let go. You can also let go first and then tap an item.',
       'To put a part, drag until the part is at the correct place, and then let go. Tap **Cancel** to stop.',
-      'To turn a part that you drag, twist with a second finger. The part stays under the first finger. Move the second finger nearer or farther to zoom.',
+      'A part that you place, copy, or move shows above your finger. It lands there when you lift the finger.',
+      'To turn a part that you drag, twist with a second finger. The part stays above the first finger. Move the second finger nearer or farther to zoom.',
       'To flip a part that you drag, tap with a second finger. A tap at its left or right side flips it left to right. A tap above or below flips it top to bottom.',
       'To draw a wire, tap **Wire** and drag from one pin to a different pin.',
       'To select more than one object, tap **Select more**. Then tap the objects, or drag a box around them. Tap **Select more** again to stop.',
@@ -99472,6 +99473,20 @@ function touchPress(ev) {
   };
 }
 
+/** How far above a finger a ghost that it drags goes, in px: the finger does
+ *  not hide the ghost's pose and place. */
+const GHOST_LIFT_PX = 80;
+let ghostLifted = false; // the finger in use drags a ghost
+
+/** The event of a finger that drags a ghost, moved up to the ghost. A pen
+ *  stays where it is: it hides nothing. The ghost stays in the drawing. */
+function liftedPress(ev) {
+  const event = touchPress(ev);
+  if (!ghostLifted || ev.pointerType === 'pen') return event;
+  const top = canvasEl.getBoundingClientRect().top;
+  return { ...event, clientY: Math.max(top, ev.clientY - GHOST_LIFT_PX) };
+}
+
 /** No tool is armed and nothing is in progress. */
 function editorIdle() {
   return mode === 'normal' && !wire && !labelMode && !moveMode && !copyMode && !deleteMode && !alignTool && !analysisPick && !drag && !quickAdd;
@@ -99550,10 +99565,14 @@ const touchInput = touchSurface(canvasEl, {
     const editing = !!inlineInput;
     // The browser moves no focus for these presses (see touchstart below).
     if (document.activeElement !== canvasEl) canvasEl.focus({ preventScroll: true });
+    ghostLifted = false;
     return closeRailFlyouts() || editing;
   },
   dragKind(ev) {
-    if (aimsAtRelease()) return 'aim';
+    if (aimsAtRelease()) {
+      ghostLifted = turnableGhost();
+      return 'aim';
+    }
     if (wire) return 'draw';
     if (labelMode || moveMode || copyMode || deleteMode || alignTool || analysisPick || drag) return 'press';
     if (selectingMore()) return 'box';
@@ -99564,7 +99583,9 @@ const touchInput = touchSurface(canvasEl, {
   },
   tap(ev) {
     forgetClicks();
-    const event = touchPress(ev);
+    // A ghost that the finger dragged lands where it shows, above the finger.
+    const event = liftedPress(ev);
+    ghostLifted = false;
     if (aimsAtRelease()) canvasMouseMove(event);
     canvasMouseDown(event);
     canvasMouseUp(event);
@@ -99576,13 +99597,14 @@ const touchInput = touchSurface(canvasEl, {
   box(ev) {
     beginMarqueeSelection(clientToWorld(ev.clientX, ev.clientY), { x: ev.clientX, y: ev.clientY }, { shiftKey: true });
   },
-  aim: (ev) => canvasMouseMove(touchPress(ev)),
+  aim: (ev) => canvasMouseMove(liftedPress(ev)),
   move: (ev) => canvasMouseMove(touchPress(ev)),
   release: (ev) => canvasMouseUp(touchPress(ev)),
   ghost: turnableGhost,
   turn: (direction) => (direction > 0 ? transformGhost('rotate', 'rotate') : transformGhost('rotateCCW', 'rotate-ccw')),
   flip: (axis) => (axis === 'x' ? transformGhost('mirrorX', 'mirror-x') : transformGhost('mirrorY', 'mirror-y')),
   cancel() {
+    ghostLifted = false;
     if (drag?.mode === 'sketch') sketchCancel();
     cancelDrag();
   },
@@ -99599,7 +99621,8 @@ const touchInput = touchSurface(canvasEl, {
   hold(ev) {
     // A finger that stays on the paper takes the ghost, ready for a second one.
     if (turnableGhost()) {
-      canvasMouseMove(touchPress(ev));
+      ghostLifted = true;
+      canvasMouseMove(liftedPress(ev));
       return 'aim';
     }
     if (!editorIdle()) return null;
