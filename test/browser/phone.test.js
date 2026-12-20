@@ -143,10 +143,13 @@ test('on a phone the parts list sits above the dock, and a tap outside or on Ins
     const box = await h.evaluate(`(() => {
       const menu = document.getElementById('insert-menu').getBoundingClientRect();
       const dock = document.querySelector('.mode-group.mode-toolbar').getBoundingClientRect();
-      return { bottom: menu.bottom, dockTop: dock.top, width: menu.width };
+      const radius = parseFloat(getComputedStyle(document.getElementById('insert-menu')).borderBottomLeftRadius);
+      return { bottom: menu.bottom, dockTop: dock.top, left: menu.left, right: menu.right, dockLeft: dock.left, dockRight: dock.right, radius };
     })()`);
-    assert.ok(box.bottom <= box.dockTop + 1, `the list ends at ${box.bottom}, the dock starts at ${box.dockTop}`);
-    assert.ok(box.width > PHONE.width - 2, `the list is ${box.width} px wide`);
+    // The list floats: a gap above the dock, inset as the dock, and round at each corner.
+    assert.ok(box.bottom <= box.dockTop - 4, `the list ends at ${box.bottom}, the dock starts at ${box.dockTop}`);
+    assert.ok(Math.abs(box.left - box.dockLeft) <= 1 && Math.abs(box.right - box.dockRight) <= 1, `the list is at ${box.left}..${box.right}, the dock at ${box.dockLeft}..${box.dockRight}`);
+    assert.ok(box.radius > 20, `the list corner is ${box.radius} px`);
     // The field does not take the keyboard.
     assert.equal(await h.evaluate(`document.activeElement?.tagName === 'INPUT'`), false);
     await tapAt({ x: 200, y: 140 });

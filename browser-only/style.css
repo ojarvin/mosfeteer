@@ -93,6 +93,9 @@
   --radius-md: 8px;
   --radius-lg: 12px;
   --radius-pill: 999px;
+  /* A card that floats over the drawing on a phone: its corners follow the
+     dock capsule. */
+  --radius-float: 26px;
   --control-h: 28px;
   /* One spacing scale for each gap, padding, and margin: --space-N is N
      times 2 px. A hairline (1px) and a size bound to a control stay as
@@ -11371,22 +11374,22 @@ html.dark[data-accent] {
 }
 
 /* The dock floats: a capsule of glass over the drawing, clear of the screen's
-   edges and of the home indicator. Its tools are round. */
+   edges. It sits low, just above the home indicator. Its tools are round. */
 :root[data-layout] .mode-group.mode-toolbar {
   left: var(--space-6);
   right: var(--space-6);
-  bottom: max(var(--space-4), var(--safe-bottom));
+  bottom: max(var(--space-4), calc(var(--safe-bottom) - var(--space-6)));
   padding: var(--space-2) var(--space-3);
   background: var(--glass-bg);
   -webkit-backdrop-filter: var(--glass-filter);
   backdrop-filter: var(--glass-filter);
   border: 1px solid var(--glass-border);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   box-shadow: var(--shadow-window);
 }
 
 :root[data-layout] .mode-group.mode-toolbar .mode-control {
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
 }
 
 /* On its side, a capsule standing at the left edge. */
@@ -11406,9 +11409,37 @@ html.dark[data-accent] {
   -webkit-backdrop-filter: var(--glass-filter);
   backdrop-filter: var(--glass-filter);
   border-color: var(--glass-border);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
 }
 
 :root[data-layout] .touch-bar .mode-control {
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
+}
+
+/* The parts list floats too: a glass card above the dock or the keyboard,
+   inset as the dock, with its corners rounded. */
+:root[data-layout] .insert-menu {
+  left: var(--space-6);
+  right: var(--space-6);
+  bottom: calc(max(var(--compact-dock, 61px), var(--keyboard-h, 0px)) + var(--space-4));
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-float);
+  box-shadow: var(--shadow-window);
+  padding: var(--space-3);
+  overflow: hidden;
+}
+
+:root[data-layout] .insert-menu-search {
+  border-radius: var(--radius-pill);
+}
+
+:root[data-layout] .insert-menu-item {
+  border-radius: var(--radius-lg);
+}
+
+:root[data-orientation="landscape"] .insert-menu {
+  left: calc(var(--compact-rail, 0px) + var(--space-4));
+  bottom: calc(var(--keyboard-h, 0px) + var(--space-4));
+  border-width: 1px;
+  border-radius: var(--radius-float);
 }
