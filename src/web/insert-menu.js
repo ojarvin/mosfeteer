@@ -4,6 +4,7 @@
  * double-click opens in empty space.
  */
 
+import { compactLayout } from './compact-layout.js';
 import { symmetryAxis } from './symmetry-axis.js';
 import { Circuit } from '../core/model.js';
 import { getSymbol, symbolTypeNames } from '../core/components/index.js';
@@ -387,6 +388,12 @@ onVisibleSpan(() => {
 function placeInsertMenu() {
   const visible = visibleSpan();
   insertMenu.style.setProperty('--visible-h', `${visible.height}px`);
+  // On a small screen the menu is a sheet above the dock (style.css).
+  if (compactLayout()) {
+    insertMenu.style.left = '';
+    insertMenu.style.top = '';
+    return;
+  }
   const p = worldToClient(insertMenuAnchor?.x ?? editor.cursor.x, insertMenuAnchor?.y ?? editor.cursor.y);
   const rect = insertMenu.getBoundingClientRect();
   let left = p.x + 14;

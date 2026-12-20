@@ -128,3 +128,50 @@ test('a wider window puts each moved control back in its own place', async () =>
     await h.stop();
   }
 });
+
+test('on a phone the parts list sits above the dock, and a tap outside or on Insert closes it', async () => {
+  const h = await start({ docs: { amp: amplifier() }, ...PHONE });
+  try {
+    await phone(h);
+    await h.open('amp');
+    const { tapAt, tap, tool } = helpers(h);
+    const open = () => h.evaluate(`!!document.getElementById('insert-menu')`);
+    await tap('#btn-mode-place');
+    assert.equal(await open(), true);
+    const box = await h.evaluate(`(() => {
+      const menu = document.getElementById('insert-menu').getBoundingClientRect();
+      const dock = document.querySelector('.mode-group.mode-toolbar').getBoundingClientRect();
+      return { bottom: menu.bottom, dockTop: dock.top, width: menu.width };
+    })()`);
+    assert.ok(box.bottom <= box.dockTop + 1, `the list ends at ${box.bottom}, the dock starts at ${box.dockTop}`);
+    assert.ok(box.width > PHONE.width - 2, `the list is ${box.width} px wide`);
+    // The field does not take the keyboard.
+    assert.equal(await h.evaluate(`document.activeElement?.tagName === 'INPUT'`), false);
+    await tapAt({ x: 200, y: 140 });
+    assert.equal(await open(), false);
+    assert.equal(await tool(), 'normal');
+    await tap('#btn-mode-place');
+    assert.equal(await open(), true);
+    await tap('#btn-mode-place');
+    assert.equal(await open(), false);
+    assert.deepEqual(h.exceptions(), []);
+  } finally {
+    await h.stop();
+  }
+});
+
+test('on a phone a new design does not focus its name field', async () => {
+  const h = await start({ docs: { amp: amplifier() }, ...PHONE });
+  try {
+    await phone(h);
+    await h.open('amp');
+    const { tap } = helpers(h);
+    await tap('#btn-document-menu');
+    await tap('#document-menu [data-proxy-for="btn-new-document"]');
+    await h.until(`document.getElementById('circuit-name').value !== 'amp'`);
+    assert.notEqual(await h.evaluate(`document.activeElement?.id`), 'circuit-name');
+    assert.deepEqual(h.exceptions(), []);
+  } finally {
+    await h.stop();
+  }
+});

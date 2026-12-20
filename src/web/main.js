@@ -6931,6 +6931,11 @@ const touchInput = touchSurface(canvasEl, {
   },
   tap(ev) {
     forgetClicks();
+    // A tap on the drawing closes the parts list.
+    if (mode === 'insert' && !pendingPlace) {
+      activateSelect();
+      return;
+    }
     // A ghost that the finger dragged lands where it shows, above the finger.
     const event = liftedPress(ev);
     ghostLifted = false;

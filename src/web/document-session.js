@@ -5,6 +5,7 @@
  * files. Storage itself is behind persistence.js.
  */
 
+import { compactLayout } from './compact-layout.js';
 import { Circuit, nextSavedNames } from '../core/model.js';
 import { createDocument, loadDocument, relinkDocumentState } from '../core/document.js';
 import { historyText, textHash } from '../core/save-history.js';
@@ -1424,7 +1425,8 @@ export function startNewDocument() {
   editor.cursor = { x: 0, y: 0 };
   editor.view = viewFromCenter(0, 0);
   render();
-  circuitNameEl.focus();
+  // On a small screen a focused field opens the keyboard over the drawing.
+  if (!compactLayout()) circuitNameEl.focus();
   renderSaveState();
   logLine(newDesignMessage());
 }

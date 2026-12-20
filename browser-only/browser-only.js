@@ -80920,6 +80920,7 @@ __exports.syncActiveCircuit = syncActiveCircuit;
 __exports.startNewDocument = startNewDocument;
 __exports.startSessionHeartbeat = startSessionHeartbeat;
 __exports.installDocumentSession = installDocumentSession;
+let compactLayout; __bind(() => { ({ compactLayout } = __require("src/web/compact-layout.js")); });
 let Circuit, nextSavedNames; __bind(() => { ({ Circuit, nextSavedNames } = __require("src/core/model.js")); });
 let createDocument, loadDocument, relinkDocumentState; __bind(() => { ({ createDocument, loadDocument, relinkDocumentState } = __require("src/core/document.js")); });
 let historyText, textHash; __bind(() => { ({ historyText, textHash } = __require("src/core/save-history.js")); });
@@ -80949,6 +80950,7 @@ let HOME_SCREEN_ADVICE, wantsHomeScreen, writesPicturePdf; __bind(() => { ({ HOM
  * the CLI's active document and reloading files changed on disk; and dropped
  * files. Storage itself is behind persistence.js.
  */
+
 
 
 
@@ -82369,7 +82371,8 @@ function startNewDocument() {
   editor.cursor = { x: 0, y: 0 };
   editor.view = viewFromCenter(0, 0);
   render();
-  circuitNameEl.focus();
+  // On a small screen a focused field opens the keyboard over the drawing.
+  if (!compactLayout()) circuitNameEl.focus();
   renderSaveState();
   logLine(newDesignMessage());
 }
@@ -89751,6 +89754,7 @@ __exports.openSwapPicker = openSwapPicker;
 __exports.openShapeSwapPicker = openShapeSwapPicker;
 __exports.setBoxShapes = setBoxShapes;
 __exports.swapParts = swapParts;
+let compactLayout; __bind(() => { ({ compactLayout } = __require("src/web/compact-layout.js")); });
 let symmetryAxis; __bind(() => { ({ symmetryAxis } = __require("src/web/symmetry-axis.js")); });
 let Circuit; __bind(() => { ({ Circuit } = __require("src/core/model.js")); });
 let getSymbol, symbolTypeNames; __bind(() => { ({ getSymbol, symbolTypeNames } = __require("src/core/components/index.js")); });
@@ -89775,6 +89779,7 @@ let usingTouch; __bind(() => { ({ usingTouch } = __require("src/web/touch-bar.js
  * categories, and recent placements, and the quick-add menu a pin drag or a
  * double-click opens in empty space.
  */
+
 
 
 
@@ -90159,6 +90164,12 @@ onVisibleSpan(() => {
 function placeInsertMenu() {
   const visible = visibleSpan();
   insertMenu.style.setProperty('--visible-h', `${visible.height}px`);
+  // On a small screen the menu is a sheet above the dock (style.css).
+  if (compactLayout()) {
+    insertMenu.style.left = '';
+    insertMenu.style.top = '';
+    return;
+  }
   const p = worldToClient(insertMenuAnchor?.x ?? editor.cursor.x, insertMenuAnchor?.y ?? editor.cursor.y);
   const rect = insertMenu.getBoundingClientRect();
   let left = p.x + 14;
@@ -99728,6 +99739,11 @@ const touchInput = touchSurface(canvasEl, {
   },
   tap(ev) {
     forgetClicks();
+    // A tap on the drawing closes the parts list.
+    if (mode === 'insert' && !pendingPlace) {
+      activateSelect();
+      return;
+    }
     // A ghost that the finger dragged lands where it shows, above the finger.
     const event = liftedPress(ev);
     ghostLifted = false;
@@ -117917,7 +117933,8 @@ function toggleRouteMode() {
 function bindInteractionControls() {
   const actions = {
     normal: activateSelect,
-    place: activatePlace,
+    // A second press on Insert closes the parts list.
+    place: () => (editor.mode === 'insert' && !editor.pendingPlace ? activateSelect() : activatePlace()),
     wire: activateWire,
     move: () => activateMove('connected'),
     'move-detached': () => activateMove('detached'),

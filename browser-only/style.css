@@ -10891,3 +10891,22 @@ html.dark[data-accent] {
 :root[data-layout] .toolbar-menu [role^="menuitem"] {
   min-height: 44px;
 }
+
+/* The parts list: a sheet above the dock, as wide as the screen. */
+:root[data-layout] .insert-menu {
+  left: 0;
+  right: 0;
+  top: auto;
+  bottom: var(--compact-dock, 61px);
+  max-width: none;
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  border-width: 1px 0 0;
+}
+
+:root[data-layout] .insert-menu-body {
+  max-height: min(45dvh, calc(var(--visible-h, 100vh) - var(--compact-dock, 61px) - 96px));
+}
+
+:root[data-layout] .insert-menu-item {
+  min-height: 44px;
+}

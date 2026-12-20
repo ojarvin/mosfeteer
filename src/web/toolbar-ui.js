@@ -455,7 +455,8 @@ export function toggleRouteMode() {
 function bindInteractionControls() {
   const actions = {
     normal: activateSelect,
-    place: activatePlace,
+    // A second press on Insert closes the parts list.
+    place: () => (editor.mode === 'insert' && !editor.pendingPlace ? activateSelect() : activatePlace()),
     wire: activateWire,
     move: () => activateMove('connected'),
     'move-detached': () => activateMove('detached'),
