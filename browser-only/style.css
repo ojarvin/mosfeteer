@@ -10791,7 +10791,7 @@ html.dark[data-accent] {
 
 /* The selection bar: above the dock, with only the actions that apply. */
 :root[data-layout] .touch-bar {
-  bottom: calc(var(--compact-dock, 61px) + var(--space-4));
+  bottom: calc(var(--compact-dock, 61px) + var(--compact-sheet, 0px) + var(--space-4));
 }
 
 :root[data-layout] .touch-bar[data-idle],
@@ -10908,5 +10908,83 @@ html.dark[data-accent] {
 }
 
 :root[data-layout] .insert-menu-item {
+  min-height: 44px;
+}
+
+/* A floating window is a sheet above the dock (floating-window.js): as wide
+   as the screen, one at a time, at the height of its detent. Its title bar
+   drags the height and a tap folds it. */
+:root[data-layout] .canvas-pane > .floating-window {
+  left: 0 !important;
+  right: 0;
+  top: auto !important;
+  bottom: var(--compact-dock, 61px);
+  width: auto !important;
+  max-width: none !important;
+  min-height: 0 !important;
+  max-height: none !important;
+  z-index: 40;
+  border-width: 1px 0 0;
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  background: var(--bg-panel);
+}
+
+:root[data-layout] .canvas-pane > .floating-window:not([data-sheet-front]) {
+  display: none;
+}
+
+:root[data-layout] .canvas-pane > .floating-window.dragging {
+  transition: none;
+}
+
+:root[data-layout] .canvas-pane > .floating-window :is(.floating-window-grip, .floating-window-dock, .floating-window-dock-resizer) {
+  display: none;
+}
+
+:root[data-layout] .canvas-pane > .floating-window .floating-window-header {
+  position: relative;
+  min-height: 44px;
+  padding-top: var(--space-3);
+  touch-action: none;
+  cursor: ns-resize;
+}
+
+/* The grabber: a short bar that shows the title bar drags. */
+:root[data-layout] .canvas-pane > .floating-window .floating-window-header::before {
+  content: "";
+  position: absolute;
+  top: 5px;
+  left: 50%;
+  width: 36px;
+  height: 4px;
+  margin-left: -18px;
+  border-radius: 2px;
+  background: var(--border);
+}
+
+/* The context menu: a sheet from the bottom edge, over the dock. */
+:root[data-layout] .component-context-menu {
+  left: 0 !important;
+  right: 0;
+  top: auto !important;
+  bottom: 0;
+  width: auto;
+  min-width: 0;
+  max-height: 75%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-3) var(--space-3) calc(var(--space-3) + var(--safe-bottom));
+  border-width: 1px 0 0;
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  background: var(--bg-panel);
+  box-shadow: var(--glass-shadow), 0 0 0 200vmax var(--scrim);
+  transform-origin: center bottom;
+}
+
+:root[data-layout] .component-context-menu::before {
+  content: none;
+}
+
+:root[data-layout] .component-context-menu button {
   min-height: 44px;
 }

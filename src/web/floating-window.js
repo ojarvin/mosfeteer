@@ -10,6 +10,7 @@
 
 import { reducedMotion } from './motion.js';
 import { EASE_OUT, cssEase } from './easing.js';
+import { compactLayout, onCompactLayoutChange } from './compact-layout.js';
 
 const PLACE_KEY = (key) => `mosfeteer.window.${key}`;
 const MARGIN = 8;
@@ -61,6 +62,29 @@ export function clearOfOthers(pane, size, at, others) {
   const clear = inside.find((p) => !covered(p));
   if (clear) return clear;
   return inside.reduce((best, p) => (covered(p) < covered(best) ? p : best), at);
+}
+
+/** On a small screen a window is a sheet above the dock, at one of these
+ *  heights: its title bar, half of the pane, or all of it. */
+export const SHEET_DETENTS = ['peek', 'half', 'full'];
+/** A drag on a sheet's title bar shorter than this is a tap, in px. */
+const SHEET_TAP = 6;
+
+/** The windows in the order that they came to the front, the last one front. */
+const raisedOrder = [];
+
+/** On a small screen one sheet shows: the window at the front, else the
+ *  last one raised that is still open. The root's `--compact-sheet` holds its
+ *  height, and the selection bar sits above it. */
+export function syncSheets() {
+  const root = document.documentElement;
+  const open = [...document.querySelectorAll('.canvas-pane > .floating-window')].filter((el) => !el.hidden);
+  const front = compactLayout()
+    ? open.find((el) => el.classList.contains('front')) || raisedOrder.findLast((el) => open.includes(el)) || open.at(-1)
+    : null;
+  for (const el of open) el.toggleAttribute('data-sheet-front', el === front);
+  if (front) root.style.setProperty('--compact-sheet', `${front.offsetHeight}px`);
+  else root.style.removeProperty('--compact-sheet');
 }
 
 /** Each cascaded window steps this far down and left of the one before. */
@@ -145,8 +169,26 @@ export function floatingWindow(el, { key, onClose, place = PLACE.topRight, resiz
   // the others are still there).
   let opened = null;
   const placed = () => Number.isFinite(stored?.x) && Number.isFinite(stored?.y);
+  // On a small screen: a sheet's height for each detent, from the pane.
+  const sheetHeights = () => {
+    const room = pane.clientHeight - (rail?.offsetHeight || 0);
+    const peek = (header?.offsetHeight || 40) + 2;
+    return { peek, half: Math.max(peek, Math.round(room / 2)), full: Math.max(peek, room - MARGIN) };
+  };
+  const detent = () => (SHEET_DETENTS.includes(stored?.detent) ? stored.detent : 'half');
+  const applySheet = () => {
+    for (const prop of ['left', 'top', 'width', 'maxWidth', 'maxHeight']) el.style[prop] = '';
+    el.dataset.detent = detent();
+    el.style.height = `${sheetHeights()[detent()]}px`;
+    syncSheets();
+  };
   const apply = () => {
     if (el.hidden || docked()) return;
+    if (compactLayout()) {
+      // A drag on the title bar sets the height until it ends.
+      if (!el.classList.contains('dragging')) applySheet();
+      return;
+    }
     const room = `${Math.max(0, paneSize().w - 2 * MARGIN)}px`;
     if (el.style.maxWidth !== room) el.style.maxWidth = room;
     // Above the touch bar, a window that is too tall gets shorter.
@@ -315,12 +357,59 @@ export function floatingWindow(el, { key, onClose, place = PLACE.topRight, resiz
 
   // The window last opened or pressed comes to the front of the others.
   const raise = () => {
+    const at = raisedOrder.indexOf(el);
+    if (at >= 0) raisedOrder.splice(at, 1);
+    raisedOrder.push(el);
     if (el.classList.contains('front')) return;
     for (const other of document.querySelectorAll('.floating-window.front')) other.classList.remove('front');
     el.classList.add('front');
+    syncSheets();
   };
   el.addEventListener('pointerdown', raise, true);
 
+  // On a small screen the title bar sets the sheet's height: a drag takes
+  // it to the nearest detent, and a tap folds it to its title bar or opens it.
+  const setDetent = (next) => {
+    stored = { ...stored, detent: next };
+    writePlace(key, stored);
+    applySheet();
+  };
+  // The touch is the sheet's alone. A fling from it eats the next tap.
+  header?.addEventListener('touchstart', (ev) => {
+    if (compactLayout() && !docked() && ev.cancelable && !ev.target.closest('button, input, select, textarea, a')) ev.preventDefault();
+  }, { passive: false });
+  header?.addEventListener('pointerdown', (ev) => {
+    if (!compactLayout() || docked() || ev.button !== 0 || ev.target.closest('button, input, select, textarea, a')) return;
+    ev.preventDefault();
+    ev.stopImmediatePropagation();
+    header.setPointerCapture(ev.pointerId);
+    const start = { y: ev.clientY, h: el.offsetHeight };
+    const heights = sheetHeights();
+    let moved = false;
+    const move = (e) => {
+      if (!moved && Math.abs(e.clientY - start.y) < SHEET_TAP) return;
+      moved = true;
+      el.classList.add('dragging');
+      el.style.height = `${Math.min(heights.full, Math.max(heights.peek, start.h - (e.clientY - start.y)))}px`;
+    };
+    const end = (e) => {
+      header.removeEventListener('pointermove', move);
+      header.removeEventListener('pointerup', end);
+      header.removeEventListener('pointercancel', end);
+      el.classList.remove('dragging');
+      if (!moved) {
+        if (e.type === 'pointerup') setDetent(detent() === 'peek' ? (stored?.opened || 'half') : 'peek');
+        return;
+      }
+      const h = el.offsetHeight;
+      const next = SHEET_DETENTS.reduce((best, name) => (Math.abs(heights[name] - h) < Math.abs(heights[best] - h) ? name : best), 'half');
+      if (next !== 'peek') stored = { ...stored, opened: next };
+      setDetent(next);
+    };
+    header.addEventListener('pointermove', move);
+    header.addEventListener('pointerup', end);
+    header.addEventListener('pointercancel', end);
+  });
   header?.addEventListener('pointerdown', (ev) => {
     if (ev.button !== 0 || ev.target.closest('button, input, select, textarea, a')) return;
     ev.preventDefault();
@@ -464,7 +553,7 @@ export function floatingWindow(el, { key, onClose, place = PLACE.topRight, resiz
 
   // Double-clicking the title bar puts a floating window back in its default place.
   header?.addEventListener('dblclick', (ev) => {
-    if (docked() || ev.target.closest('button, input, select, textarea, a')) return;
+    if (docked() || compactLayout() || ev.target.closest('button, input, select, textarea, a')) return;
     stored = resizable && stored?.w ? { w: stored.w, h: stored.h } : null;
     opened = null;
     writePlace(key, stored);
@@ -477,7 +566,7 @@ export function floatingWindow(el, { key, onClose, place = PLACE.topRight, resiz
   let saveTimer = 0;
   const observers = typeof ResizeObserver === 'function'
     ? [new ResizeObserver(apply), new ResizeObserver(() => {
-      if (resizable && !el.hidden && !docked() && el.style.width && !el.style.maxHeight) {
+      if (resizable && !el.hidden && !docked() && !compactLayout() && el.style.width && !el.style.maxHeight) {
         stored = { ...stored, w: el.offsetWidth, h: el.offsetHeight };
         clearTimeout(saveTimer);
         saveTimer = setTimeout(() => writePlace(key, stored), 250);
@@ -488,8 +577,29 @@ export function floatingWindow(el, { key, onClose, place = PLACE.topRight, resiz
   document.addEventListener('touch-bar', apply);
   observers[0]?.observe(pane);
   observers[1]?.observe(el);
-  if (stored?.docked) setDocked(true, { remember: false });
+  if (stored?.docked && !compactLayout()) setDocked(true, { remember: false });
   syncDockButton();
+  // A small screen has no side panel beside the drawing: a docked window is
+  // a sheet there, and docks again when the window grows.
+  // Shown or hidden by any path, the sheets choose the one that shows.
+  // A window that shows comes to the front.
+  const shownWatch = typeof MutationObserver === 'function'
+    ? new MutationObserver(() => (el.hidden ? syncSheets() : raise()))
+    : null;
+  shownWatch?.observe(el, { attributes: true, attributeFilter: ['hidden'] });
+  const stopCompact = onCompactLayoutChange((compact) => {
+    if (compact && docked()) {
+      setDocked(false, { remember: false });
+      stored = { ...stored, docked: true };
+    } else if (!compact) {
+      el.removeAttribute('data-sheet-front');
+      delete el.dataset.detent;
+      el.style.height = '';
+      sizeFromStore();
+      if (stored?.docked && !docked()) setDocked(true, { remember: false });
+    }
+    apply();
+  });
   // Shown, a floating window pops up into place: from a touch smaller and
   // lower, quick out and soft in, so it reads as arriving rather than
   // switched on. Docked, it simply appears in its column.
@@ -519,6 +629,8 @@ export function floatingWindow(el, { key, onClose, place = PLACE.topRight, resiz
     },
     docked,
     dispose: () => {
+      stopCompact();
+      shownWatch?.disconnect();
       document.removeEventListener('touch-bar', apply);
       observers.forEach((observer) => observer.disconnect());
     },
@@ -555,6 +667,7 @@ export function windowToggle({ get, build, buttons, onShow = () => {}, onHide = 
     if (!shown()) return;
     onHide();
     get().el.hidden = true;
+    syncSheets();
     sync();
     document.getElementById('canvas')?.focus({ preventScroll: true });
   };

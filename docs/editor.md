@@ -254,6 +254,17 @@ the hidden buttons, and each toolbar menu opens as a bottom sheet that a
 toggle also closes. `--compact-top` and `--compact-dock` hold the bars'
 heights for what sits next to them.
 
+In that layout a floating window is a sheet above the dock
+(`floating-window.js`): as wide as the screen, at one of `SHEET_DETENTS`
+(its title bar, half of the pane, or all of it), kept per window with its
+place. A drag on the title bar sets the height and lets go at the nearest
+detent; a tap folds it to the title bar or opens it. One sheet shows, the
+last one raised (`syncSheets`), and `--compact-sheet` holds its height so the
+selection bar stays above it. A docked window is a sheet there and docks
+again in a wider window. The title bar cancels its `touchstart`: a fling
+from it would eat the next tap. The context menu and the parts list are
+sheets too.
+
 `src/web/main.js` owns the editor's state and its core interaction; feature
 modules split out of it reach that state through the `editor` accessor
 (`editor-state.js`) and import `main.js` only as `./main.js`, the URL the page

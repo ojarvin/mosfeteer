@@ -175,3 +175,83 @@ test('on a phone a new design does not focus its name field', async () => {
     await h.stop();
   }
 });
+
+test('on a phone a window is a sheet above the dock: a tap folds it, a drag sets its height, one shows at a time', async () => {
+  const h = await start({ docs: { amp: amplifier() }, ...PHONE });
+  try {
+    await phone(h);
+    await h.open('amp');
+    const { tapAt, tap } = helpers(h);
+    const touch = (type, ...pts) => h.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(({ x, y }, id) => ({ x, y, id })) });
+    const openFromMenu = async (id) => {
+      await tap('#btn-document-menu');
+      await h.evaluate(`document.querySelector('#document-menu [data-proxy-for="${id}"]').scrollIntoView({ block: 'center' })`);
+      await tap(`#document-menu [data-proxy-for="${id}"]`);
+    };
+    const sheet = (sel) => h.evaluate(`(() => {
+      const el = document.querySelector('${sel}');
+      const r = el.getBoundingClientRect();
+      const dock = document.querySelector('.mode-group.mode-toolbar').getBoundingClientRect();
+      return { shown: !el.hidden && r.height > 0, front: el.hasAttribute('data-sheet-front'), detent: el.dataset.detent, h: Math.round(r.height), w: Math.round(r.width), gap: Math.round(dock.top - r.bottom) };
+    })()`);
+    await openFromMenu('btn-window-notes');
+    const notesSel = await h.evaluate(`(() => { const el = [...document.querySelectorAll('.canvas-pane > .floating-window')].find((w) => !w.hidden); el.id ||= 'phone-test-notes'; return '#' + el.id; })()`);
+    let s = await sheet(notesSel);
+    assert.deepEqual([s.shown, s.front, s.detent, s.w, s.gap], [true, true, 'half', PHONE.width, 0]);
+    const half = s.h;
+    const header = `${notesSel} .floating-window-header`;
+    // A tap on the title bar folds the sheet to it, and a second tap opens it.
+    await tapAt(await h.evaluate(`(() => { const r = document.querySelector('${header}').getBoundingClientRect(); return { x: r.x + 60, y: r.y + r.height / 2 }; })()`));
+    s = await sheet(notesSel);
+    assert.equal(s.detent, 'peek');
+    assert.ok(s.h < 80, `folded, it is ${s.h} px high`);
+    await tapAt(await h.evaluate(`(() => { const r = document.querySelector('${header}').getBoundingClientRect(); return { x: r.x + 60, y: r.y + r.height / 2 }; })()`));
+    assert.equal((await sheet(notesSel)).h, half);
+    // A drag up takes it to the full height.
+    const from = await h.evaluate(`(() => { const r = document.querySelector('${header}').getBoundingClientRect(); return { x: r.x + 60, y: r.y + r.height / 2 }; })()`);
+    await h.gesture(async () => {
+      await touch('touchStart', from);
+      for (let k = 1; k <= 6; k += 1) await touch('touchMove', { x: from.x, y: from.y - k * 50 });
+      await touch('touchEnd');
+    });
+    await h.settle();
+    await h.passTime(800);
+    s = await sheet(notesSel);
+    assert.equal(s.detent, 'full');
+    assert.ok(s.h > half + 100, `full, it is ${s.h} px high`);
+    // A second window takes the screen; closed, it shows the first again.
+    await openFromMenu('btn-window-plots');
+    assert.equal((await sheet(notesSel)).shown, false);
+    const plotsSel = await h.evaluate(`(() => { const el = document.querySelector('.canvas-pane > .floating-window[data-sheet-front]'); el.id ||= 'phone-test-plots'; return '#' + el.id; })()`);
+    assert.notEqual(plotsSel, notesSel);
+    await tap(`${plotsSel} .floating-window-close`);
+    s = await sheet(notesSel);
+    assert.deepEqual([s.shown, s.front], [true, true]);
+    // A wide window has floating windows again.
+    await h.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+    await h.settle();
+    s = await sheet(notesSel);
+    assert.equal(s.detent, undefined);
+    assert.ok(s.w < 1000, `floating, it is ${s.w} px wide`);
+    assert.deepEqual(h.exceptions(), []);
+  } finally {
+    await h.stop();
+  }
+});
+
+test('on a phone the menu of an object is a sheet from the bottom edge', async () => {
+  const h = await start({ docs: { amp: amplifier() }, ...PHONE });
+  try {
+    await phone(h);
+    await h.open('amp');
+    const { tapAt, tap, world } = helpers(h);
+    const b = await h.evaluate(`${h.module('editor-state.js')}.then((m) => m.editor.circuit.components.get('M1').bboxWorld())`);
+    await tapAt(await world(b.x + b.w / 2, b.y + b.h / 2));
+    await tap('#touch-menu');
+    const r = await h.evaluate(`(() => { const r = document.getElementById('component-context-menu').getBoundingClientRect(); return { left: r.left, right: r.right, bottom: r.bottom }; })()`);
+    assert.deepEqual([Math.round(r.left), Math.round(r.right), Math.round(r.bottom)], [0, PHONE.width, PHONE.height]);
+    assert.deepEqual(h.exceptions(), []);
+  } finally {
+    await h.stop();
+  }
+});
