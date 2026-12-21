@@ -9,7 +9,15 @@ function isNegativeNumber(value) {
   return isNumber(value) && value.numerator < 0n;
 }
 
+/** A product with its whole-number factors as one coefficient first, as
+ *  the sign tests and the output read it: -g_{m3} r_{o3}, never -1 g_{m3} r_{o3}. */
+function coefficientFirst(value) {
+  if (value?.kind !== 'multiply' || !value.factors.some((factor, index) => index > 0 && isNumber(factor) && factor.denominator === 1n)) return value;
+  return displayProduct(value.factors);
+}
+
 function isNegative(value) {
+  value = coefficientFirst(value);
   if (isNegativeNumber(value)) return true;
   if (value?.kind === 'rational') return isNegative(value.numerator);
   return value?.kind === 'multiply' && isNegativeNumber(value.factors[0]);
@@ -144,6 +152,7 @@ function absoluteNumber(value) {
 }
 
 function unsigned(value) {
+  value = coefficientFirst(value);
   if (isNegativeNumber(value)) return absoluteNumber(value);
   if (value?.kind === 'rational' && isNegative(value.numerator)) {
     return Object.freeze({ ...value, numerator: unsigned(value.numerator) });

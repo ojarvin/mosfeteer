@@ -175,3 +175,14 @@ test('a product shown as a flat sum is bracketed in a parallel and after a minus
   // resistance of the drain, in parallel with R_D.
   assert.match(report.reports.transfer.equation, /\\left\(\\left\(g_\{m1\} \\, r_\{o1\} \\, R_\{S\} \+ r_\{o1\}\\right\) \\parallel R_\{D\}\\right\)/);
 });
+
+test('a product with its -1 after a symbol shows a minus sign, never -1', () => {
+  const n = (value) => ({ kind: 'number', numerator: BigInt(value), denominator: 1n });
+  const s = (name) => ({ kind: 'symbol', name });
+  const negative = { kind: 'multiply', factors: [s('gm3'), n(-1), s('ro3'), s('gm5')] };
+  assert.equal(renderExpression(negative), '-g_{m3} \\, r_{o3} \\, g_{m5}');
+  const sum = { kind: 'add', terms: [{ kind: 'multiply', factors: [s('gm2'), s('gm4')] }, negative] };
+  assert.equal(renderExpression(sum), 'g_{m2} \\, g_{m4} - g_{m3} \\, r_{o3} \\, g_{m5}');
+  // Two whole numbers become one coefficient.
+  assert.equal(renderExpression({ kind: 'multiply', factors: [s('gm3'), n(-1), s('ro3'), n(2)] }), '-2 \\, g_{m3} \\, r_{o3}');
+});
