@@ -25,6 +25,7 @@ import { noteTip } from './onboarding.js';
 import { drawnTableOffset, keepTableCorner, openTableMenu, tableKeyDown, tablePaste } from './table-editing.js';
 import { componentContextMenuEl } from './elements.js';
 import { onVisibleSpan, visibleSpan } from './screen-keyboard.js';
+import { animateViewTo } from './canvas-view.js';
 
 /** Standard inline-editor keys: Enter or blur commits, Escape cancels, and
  *  Shift+Enter inserts a line break where the field accepts one. Extra keys
@@ -105,6 +106,7 @@ export function inlineEditSchematicBlock(component) {
     }
     const centerX = paneRect.left + ((box.x + box.w / 2 - editor.view.x) / editor.view.w) * paneRect.width;
     const centerY = paneRect.top + ((box.y + box.h / 2 - editor.view.y) / editor.view.h) * paneRect.height;
+    input.anchorY = centerY;
     input.style.left = `${centerX - width / 2}px`;
     input.style.top = `${centerY - height / 2}px`;
     input.style.width = `${width}px`;
@@ -126,6 +128,7 @@ export function inlineEditSchematicBlock(component) {
   editor.inlineInput = input;
   input.focus({ preventScroll: true });
   input.select();
+  revealInlineEdit();
   let closed = false;
   const done = (apply) => {
     if (closed) return;
@@ -245,8 +248,29 @@ export function openReferenceMarkerEditor(component) {
   inlineEditLabel(label, { markerDraft: true, initialSnapshot: before, removeOnEmpty: true });
 }
 
-// The field of a label follows the part of the page that the keyboard leaves.
-onVisibleSpan(() => editor.inlineInput?.relayout?.());
+// The field of a label follows the part of the page that the keyboard leaves,
+// and the drawing moves to show the label above the keyboard.
+onVisibleSpan(() => {
+  editor.inlineInput?.relayout?.();
+  revealInlineEdit();
+});
+
+/** Move the drawing so that the text in edit (its `anchorY`, a client y) is
+ *  in the part of the pane that the keyboard leaves. */
+export function revealInlineEdit() {
+  const input = editor.inlineInput;
+  const pane = document.querySelector('.canvas-pane');
+  if (!input || !pane || !Number.isFinite(input.anchorY)) return;
+  const r = pane.getBoundingClientRect();
+  const shown = visibleSpan();
+  const top = Math.max(r.top, shown.top);
+  const bottom = Math.min(r.bottom, shown.top + shown.height);
+  const half = input.offsetHeight / 2 + 8;
+  const target = bottom - top < 2 * half ? (top + bottom) / 2 : Math.min(Math.max(input.anchorY, top + half), bottom - half);
+  if (Math.abs(target - input.anchorY) < 1 || !r.height) return;
+  const dy = ((input.anchorY - target) / r.height) * editor.view.h;
+  animateViewTo({ ...editor.view, y: editor.view.y + dy });
+}
 
 export function inlineEditLabel(label, options = {}) {
   if (!label || label.role === 'signal-input-sign' || editor.inlineInput) return;
@@ -359,6 +383,7 @@ export function inlineEditLabel(label, options = {}) {
     input.style.height = `${height}px`;
     input.style.overflowY = input.scrollHeight > height + 1 ? 'auto' : 'hidden';
     const center = r.top + (b.y + b.h / 2 - editor.view.y) * scale;
+    input.anchorY = center;
     const top = Math.min(Math.max(center - height / 2, paneTop + margin), paneBottom - margin - height);
     input.style.top = `${top}px`;
     if (tableBar) {
@@ -385,6 +410,7 @@ export function inlineEditLabel(label, options = {}) {
   editor.inlineInput = input;
   render();
   input.focus({ preventScroll: true });
+  revealInlineEdit();
   if (equationDraft) input.setSelectionRange(Math.min(1, input.value.length), Math.min(1, input.value.length));
   else if (label.tabular) input.setSelectionRange(tableCaret, tableCaret);
   else input.select();

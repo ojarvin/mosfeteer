@@ -23,7 +23,7 @@ function show(button) {
   tipEl = document.createElement('div');
   tipEl.className = 'touch-tip glass';
   tipEl.setAttribute('role', 'tooltip');
-  tipEl.textContent = withoutShortcut(button.title);
+  tipEl.textContent = withoutShortcut(button.title || button.getAttribute('aria-label'));
   // Inside an open modal dialog, which covers the rest of the page.
   (button.closest('dialog') || document.body).append(tipEl);
   const at = button.getBoundingClientRect();
@@ -46,7 +46,8 @@ export function installTouchTips() {
     hide();
     if (ev.pointerType === 'mouse') return;
     // A rail slot with more tools opens its strip at a hold.
-    const button = ev.target.closest?.('button[title]:not([title=""], .rail-flyout-proxy)');
+    // A swatch has only its color's name (aria-label).
+    const button = ev.target.closest?.('button:is([title]:not([title=""]), [aria-label]:not([aria-label=""])):not(.rail-flyout-proxy)');
     if (!button) return;
     const held = { button, x: ev.clientX, y: ev.clientY, shown: false };
     held.timer = window.setTimeout(() => {

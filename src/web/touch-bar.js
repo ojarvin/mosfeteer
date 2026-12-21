@@ -95,7 +95,13 @@ export function syncTouchBar(can) {
 export function installTouchBar({ remove, fit, menu, render }) {
   const actions = { remove, fit, menu };
   if (!barEl) return;
+  // A list lights the entry that Enter picks only after a key: a finger
+  // picks with a tap (data-keys, style.css). The keys that the bar's buttons
+  // send are not a key of the user.
+  const root = document.documentElement;
+  window.addEventListener('keydown', (ev) => { if (ev.isTrusted) root.setAttribute('data-keys', ''); }, true);
   window.addEventListener('pointerdown', (ev) => {
+    root.removeAttribute('data-keys');
     const on = ev.pointerType === 'touch' || ev.pointerType === 'pen';
     if (barEl.hidden === !on) return;
     showTouchBar(on);

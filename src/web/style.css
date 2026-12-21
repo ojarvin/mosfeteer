@@ -337,7 +337,7 @@ button {
   transition: background-color 120ms var(--ease-out), border-color 120ms var(--ease-out), color 120ms var(--ease-out);
 }
 
-button:hover {
+:where(:root:not([data-touch])) button:hover {
   background: var(--bg-hover);
 }
 
@@ -410,9 +410,9 @@ textarea::placeholder {
   color: color-mix(in srgb, var(--text-dim) 75%, transparent);
 }
 
-select:hover,
-input[type="text"]:hover,
-input[type="search"]:hover {
+:where(:root:not([data-touch])) select:hover,
+:where(:root:not([data-touch])) input[type="text"]:hover,
+:where(:root:not([data-touch])) input[type="search"]:hover {
   border-color: color-mix(in srgb, var(--text-dim) 50%, var(--border));
 }
 
@@ -505,12 +505,12 @@ button:focus-visible {
   border-color: transparent;
 }
 
-.undo-cluster .icon-button:hover:not(:disabled),
-.window-cluster .icon-button:hover,
-.panel-cluster .icon-button:hover,
-.settings-cluster .icon-button:hover,
+:where(:root:not([data-touch])) .undo-cluster .icon-button:hover:not(:disabled),
+:where(:root:not([data-touch])) .window-cluster .icon-button:hover,
+:where(:root:not([data-touch])) .panel-cluster .icon-button:hover,
+:where(:root:not([data-touch])) .settings-cluster .icon-button:hover,
 .settings-cluster .icon-button[aria-expanded="true"],
-.segmented .icon-button:hover {
+:where(:root:not([data-touch])) .segmented .icon-button:hover {
   color: var(--text);
   background: var(--bg-hover);
 }
@@ -566,7 +566,7 @@ button:focus-visible {
   color: var(--text);
 }
 
-.segmented > button:hover:not([aria-pressed="true"], [aria-selected="true"]) {
+:where(:root:not([data-touch])) .segmented > button:hover:not([aria-pressed="true"], [aria-selected="true"]) {
   color: var(--text);
   background: transparent;
 }
@@ -593,7 +593,7 @@ button:focus-visible {
   border-color: var(--accent-mid);
 }
 
-.save-action:not(:disabled):hover {
+:where(:root:not([data-touch])) .save-action:not(:disabled):hover {
   background: var(--accent-tint);
 }
 
@@ -605,8 +605,8 @@ button:focus-visible {
   font-weight: 500;
 }
 
-.primary-action:not(:disabled):hover,
-.confirm-action:not(:disabled):hover {
+:where(:root:not([data-touch])) .primary-action:not(:disabled):hover,
+:where(:root:not([data-touch])) .confirm-action:not(:disabled):hover {
   background: color-mix(in srgb, var(--accent) 86%, #000);
 }
 
@@ -800,7 +800,7 @@ button:focus-visible {
   font: 600 var(--text-md)/1 var(--font-mono);
 }
 
-.tags-button:hover,
+:where(:root:not([data-touch])) .tags-button:hover,
 .tags-button[aria-expanded="true"] {
   color: var(--text);
   background: var(--bg-hover);
@@ -833,7 +833,7 @@ button:focus-visible {
   font-size: 0 !important;
 }
 
-.circuit-picker:hover,
+:where(:root:not([data-touch])) .circuit-picker:hover,
 .circuit-picker:focus-within {
   border-color: var(--border);
   background: var(--bg-panel);
@@ -980,7 +980,7 @@ button:focus-visible {
   background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%237a8394' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 10 5 5 5-5'/%3E%3C/svg%3E") center / 16px no-repeat;
 }
 
-.toolbar .circuit-picker #circuit-select:hover {
+:where(:root:not([data-touch])) .toolbar .circuit-picker #circuit-select:hover {
   background-color: var(--bg-hover);
 }
 
@@ -1001,7 +1001,7 @@ button:focus-visible {
   color: var(--danger);
 }
 
-button.danger-action:hover:not(:disabled) {
+:where(:root:not([data-touch])) button.danger-action:hover:not(:disabled) {
   background: color-mix(in srgb, var(--danger) 10%, var(--bg-panel));
 }
 
@@ -1073,7 +1073,7 @@ button:disabled {
   margin-left: 0.25em;
 }
 
-.hint-more:hover {
+:where(:root:not([data-touch])) .hint-more:hover {
   background: none;
   text-decoration: underline;
 }
@@ -1329,7 +1329,7 @@ button:disabled {
   cursor: pointer;
 }
 
-.calculator-entry:hover {
+:where(:root:not([data-touch])) .calculator-entry:hover {
   background: var(--bg-hover);
 }
 
@@ -1434,8 +1434,8 @@ button:disabled {
   white-space: nowrap;
 }
 
-.notes-view .note-mention:hover,
-.notes-view .note-design:hover {
+:where(:root:not([data-touch])) .notes-view .note-mention:hover,
+:where(:root:not([data-touch])) .notes-view .note-design:hover {
   text-decoration: underline;
 }
 
@@ -1649,7 +1649,7 @@ html.dark.invert-pictures .light-picture {
   border-radius: var(--radius-sm);
 }
 
-.history-entry:hover { background: var(--bg-hover); }
+:where(:root:not([data-touch])) .history-entry:hover { background: var(--bg-hover); }
 
 .history-heading {
   display: flex;
@@ -1717,7 +1717,7 @@ html.dark.invert-pictures .light-picture {
   border-color: var(--danger);
 }
 
-.dialog-actions .danger-action:not(:disabled):hover {
+:where(:root:not([data-touch])) .dialog-actions .danger-action:not(:disabled):hover {
   background: color-mix(in srgb, var(--danger) 86%, #000);
 }
 
@@ -1938,7 +1938,7 @@ html.dark.invert-pictures .light-picture {
   user-select: none;
 }
 
-.file-dialog-entry:hover {
+:where(:root:not([data-touch])) .file-dialog-entry:hover {
   background: var(--bg-hover);
 }
 
@@ -2166,7 +2166,7 @@ html.dark.invert-pictures .light-picture {
   cursor: pointer;
 }
 
-.help-guide-item:hover {
+:where(:root:not([data-touch])) .help-guide-item:hover {
   background: var(--accent-tint);
 }
 
@@ -2733,7 +2733,7 @@ html.dark.invert-pictures .light-picture {
   cursor: pointer;
 }
 
-.floating-window-close:hover,
+:where(:root:not([data-touch])) .floating-window-close:hover,
 .floating-window-close:focus-visible {
   color: var(--text);
   background: var(--bg-hover);
@@ -3024,7 +3024,7 @@ html.dark.invert-pictures .light-picture {
   font: 700 var(--text-xs)/1.2 var(--font-ui);
 }
 
-.analysis-tabs button:hover,
+:where(:root:not([data-touch])) .analysis-tabs button:hover,
 .analysis-tabs button:focus-visible {
   color: var(--text);
   background: var(--accent-tint);
@@ -3093,7 +3093,7 @@ html.dark.invert-pictures .light-picture {
   display: none;
 }
 
-.analysis-equation-group > summary:hover {
+:where(:root:not([data-touch])) .analysis-equation-group > summary:hover {
   background: color-mix(in srgb, var(--text) 7%, transparent);
 }
 
@@ -3530,7 +3530,7 @@ button.app-mark-button {
   background: transparent;
 }
 
-button.app-mark-button:hover,
+:where(:root:not([data-touch])) button.app-mark-button:hover,
 button.app-mark-button:active {
   background: var(--bg-hover);
 }
@@ -3540,7 +3540,7 @@ button.app-mark-button:active {
   transition: transform 180ms var(--ease-spring);
 }
 
-.app-mark-button:hover .app-mark-art,
+:where(:root:not([data-touch])) .app-mark-button:hover .app-mark-art,
 .app-mark-button:focus-visible .app-mark-art {
   transform: rotate(-14deg) scale(1.1);
 }
@@ -3600,7 +3600,7 @@ button.app-mark-button:active {
   border-color: transparent;
 }
 
-.empty-state button:hover,
+:where(:root:not([data-touch])) .empty-state button:hover,
 .empty-state button:focus-visible {
   background: var(--bg-hover);
 }
@@ -3758,7 +3758,7 @@ button.app-mark-button:active {
   line-height: 1;
 }
 
-.text-toggle:hover {
+:where(:root:not([data-touch])) .text-toggle:hover {
   color: var(--text);
   background: var(--bg-hover);
 }
@@ -3805,13 +3805,13 @@ button.app-mark-button:active {
   min-height: 0;
 }
 
-.swatch:hover {
+:where(:root:not([data-touch])) .swatch:hover {
   background: var(--swatch);
   transform: scale(1.12);
 }
 
 .swatch-ink,
-.swatch-ink:hover {
+:where(:root:not([data-touch])) .swatch-ink:hover {
   background: var(--svg-ink);
 }
 
@@ -3845,7 +3845,7 @@ button.app-mark-button:active {
   touch-action: none;
 }
 
-.side-panel-resizer:hover,
+:where(:root:not([data-touch])) .side-panel-resizer:hover,
 .side-panel-resizer:focus-visible,
 .side-panel.resizing .side-panel-resizer {
   background: var(--accent-strong);
@@ -3954,7 +3954,7 @@ button.app-mark-button:active {
   transform: rotate(-90deg);
 }
 
-.panel-toggle:hover {
+:where(:root:not([data-touch])) .panel-toggle:hover {
   color: var(--text);
   background: transparent;
 }
@@ -4016,7 +4016,7 @@ button.app-mark-button:active {
   line-height: 1.4;
 }
 
-.row:hover,
+:where(:root:not([data-touch])) .row:hover,
 .row:focus-visible {
   background: var(--bg-hover);
 }
@@ -4268,13 +4268,13 @@ button.app-mark-button:active {
   font-weight: 600;
 }
 
-.check-fix:hover,
-.check-fix-all:hover {
+:where(:root:not([data-touch])) .check-fix:hover,
+:where(:root:not([data-touch])) .check-fix-all:hover {
   background: color-mix(in srgb, var(--accent) 18%, var(--bg-hover));
   border-color: var(--accent);
 }
 
-.check-issue:hover {
+:where(:root:not([data-touch])) .check-issue:hover {
   background: color-mix(in srgb, var(--danger) 10%, var(--bg-hover));
   border-color: var(--danger);
 }
@@ -4389,7 +4389,7 @@ button.app-mark-button:active {
   min-height: 0;
 }
 
-button.status-chip:hover {
+:where(:root:not([data-touch])) button.status-chip:hover {
   color: var(--text);
   background: var(--bg-hover);
 }
@@ -4669,7 +4669,7 @@ button.status-chip:hover {
   overflow: visible;
 }
 
-.insert-menu-item.active .insert-menu-preview svg {
+:where(:root:not([data-touch]), :root[data-keys]) .insert-menu-item.active .insert-menu-preview svg {
   color: var(--on-accent);
 }
 
@@ -4729,22 +4729,23 @@ button.status-chip:hover {
   font-style: italic;
 }
 
-.insert-menu-item.active {
+:where(:root:not([data-touch]), :root[data-keys]) .insert-menu-item.active {
   color: var(--on-accent);
   background: var(--accent);
   outline: none;
   box-shadow: none;
 }
 
-/* A highlighted menu item is one solid accent row: its shortcut, hint, and
-   icon follow its white text. */
+/* A highlighted menu item is one solid accent row: its shortcut, hint, :where(:root:not([data-touch])) and
+   icon follow its white text. On a touch screen the entry that Enter
+   picks shows only after a key (touch-bar.js data-keys). */
 :is(:where(:root:not([data-touch])) .toolbar-menu button:hover:not(:disabled), .toolbar-menu button:focus-visible,
-    .insert-menu-item.active, .quick-add-item.active,
+    :where(:root:not([data-touch]), :root[data-keys]) .insert-menu-item.active, :where(:root:not([data-touch]), :root[data-keys]) .quick-add-item.active,
     :where(:root:not([data-touch])) .component-context-menu button:hover, .component-context-menu button:focus-visible, .component-context-menu button.context-item-open) :is(kbd, small, span) {
   color: inherit;
 }
 
-.insert-menu-item.active kbd {
+:where(:root:not([data-touch]), :root[data-keys]) .insert-menu-item.active kbd {
   display: block;
 }
 
@@ -4880,7 +4881,7 @@ button.status-chip:hover {
   min-height: 0;
 }
 
-.component-context-menu .context-style-strip button:hover,
+:where(:root:not([data-touch])) .component-context-menu .context-style-strip button:hover,
 .component-context-menu .context-style-strip button:focus-visible {
   color: var(--text);
   background: var(--bg-hover);
@@ -4905,7 +4906,7 @@ button.status-chip:hover {
 .component-context-menu .context-style-strip .text-toggle-mono { font-family: 'DejaVu Sans Mono', Menlo, Consolas, monospace; }
 
 .component-context-menu .context-style-strip .swatch,
-.component-context-menu .context-style-strip .swatch:hover,
+:where(:root:not([data-touch])) .component-context-menu .context-style-strip .swatch:hover,
 .component-context-menu .context-style-strip .swatch:focus-visible {
   width: var(--swatch-size);
   height: var(--swatch-size);
@@ -4915,7 +4916,7 @@ button.status-chip:hover {
   min-height: 0;
 }
 
-.component-context-menu .context-style-strip .swatch:hover { transform: scale(1.12); }
+:where(:root:not([data-touch])) .component-context-menu .context-style-strip .swatch:hover { transform: scale(1.12); }
 
 .component-context-menu .context-style-strip .swatch:focus-visible {
   outline: 1px solid var(--text-dim);
@@ -4923,7 +4924,7 @@ button.status-chip:hover {
 }
 
 .component-context-menu .context-style-strip .swatch-ink,
-.component-context-menu .context-style-strip .swatch-ink:hover,
+:where(:root:not([data-touch])) .component-context-menu .context-style-strip .swatch-ink:hover,
 .component-context-menu .context-style-strip .swatch-ink:focus-visible {
   background: var(--svg-ink);
 }
@@ -5201,7 +5202,7 @@ button.off {
   border-radius: var(--radius-sm);
 }
 
-:is(.mode-toolbar, .rail-flyout) .mode-control:hover {
+:where(:root:not([data-touch])) :is(.mode-toolbar, .rail-flyout) .mode-control:hover {
   color: var(--text);
   background: var(--bg-hover);
 }
@@ -5735,7 +5736,7 @@ button.off {
   white-space: nowrap;
 }
 
-.quick-add-item.active {
+:where(:root:not([data-touch]), :root[data-keys]) .quick-add-item.active {
   color: var(--on-accent);
   background: var(--accent);
   outline: none;
@@ -6868,7 +6869,7 @@ html.dark .net-beam-mid { stop-opacity: 0.26; }
   cursor: pointer;
 }
 
-.atlas-list-table tbody tr:hover td {
+:where(:root:not([data-touch])) .atlas-list-table tbody tr:hover td {
   background: var(--bg-hover);
 }
 
@@ -6901,12 +6902,12 @@ html.dark .net-beam-mid { stop-opacity: 0.26; }
   cursor: pointer;
 }
 
-.toolbar .atlas-list-panel .atlas-list-sort:hover {
+:where(:root:not([data-touch])) .toolbar .atlas-list-panel .atlas-list-sort:hover {
   background: var(--bg-hover);
   color: var(--text);
 }
 
-.atlas-list-sort:hover,
+:where(:root:not([data-touch])) .atlas-list-sort:hover,
 th[aria-sort="ascending"] .atlas-list-sort,
 th[aria-sort="descending"] .atlas-list-sort {
   color: var(--text);
@@ -7223,7 +7224,7 @@ html.dark .presenter svg [stroke="#fff"] { stroke: var(--paper); }
   border-color: transparent;
 }
 
-.panel-filter-row .icon-button:hover,
+:where(:root:not([data-touch])) .panel-filter-row .icon-button:hover,
 .panel-filter-row .icon-button[aria-expanded="true"] {
   color: var(--text);
   background: var(--bg-hover);
@@ -7367,7 +7368,7 @@ details.analysis-options > * + * {
   cursor: pointer;
 }
 
-.hierarchy-step:hover {
+:where(:root:not([data-touch])) .hierarchy-step:hover {
   background: var(--accent-dim);
   color: var(--text);
 }
@@ -7513,6 +7514,7 @@ details.analysis-options > * + * {
 .data-plot-dialog {
   width: min(56rem, calc(100vw - 32px));
   max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
   overflow-y: auto;
   overflow-x: hidden;
 }
@@ -8123,7 +8125,7 @@ dialog.data-plot-dialog {
   background: transparent;
 }
 
-.timing-edge:hover::before {
+:where(:root:not([data-touch])) .timing-edge:hover::before {
   background: color-mix(in srgb, var(--text) 45%, transparent);
 }
 
@@ -8299,7 +8301,7 @@ body.chrome-away [data-editor-edge="right"] {
   cursor: pointer;
 }
 
-.reference-title:hover,
+:where(:root:not([data-touch])) .reference-title:hover,
 .reference-title:focus-visible {
   background: var(--bg-hover);
 }
@@ -8318,7 +8320,7 @@ body.chrome-away [data-editor-edge="right"] {
   cursor: pointer;
 }
 
-.reference-button:hover,
+:where(:root:not([data-touch])) .reference-button:hover,
 .reference-button:focus-visible {
   color: var(--text);
   background: var(--bg-hover);
@@ -8401,9 +8403,9 @@ body.chrome-away [data-editor-edge="right"] {
   cursor: pointer;
 }
 
-.floating-window-dock:hover,
+:where(:root:not([data-touch])) .floating-window-dock:hover,
 .floating-window-dock:focus-visible,
-.floating-window-help:hover,
+:where(:root:not([data-touch])) .floating-window-help:hover,
 .floating-window-help:focus-visible {
   color: var(--text);
   background: var(--bg-hover);
@@ -8513,7 +8515,7 @@ body.chrome-away [data-editor-edge="right"] {
   display: none;
 }
 
-.side-panel > .floating-window.docked .floating-window-dock-resizer:hover,
+:where(:root:not([data-touch])) .side-panel > .floating-window.docked .floating-window-dock-resizer:hover,
 .side-panel.resizing .floating-window-dock-resizer:active {
   background: var(--accent-strong);
 }
@@ -9105,7 +9107,7 @@ body.chrome-away [data-editor-edge="right"] {
   min-height: 0;
 }
 
-.signal-flow-legend-remove:hover {
+:where(:root:not([data-touch])) .signal-flow-legend-remove:hover {
   color: var(--text);
   background: var(--bg-hover);
 }
@@ -9127,7 +9129,7 @@ body.chrome-away [data-editor-edge="right"] {
   font-size: var(--text-sm);
 }
 
-.signal-flow-legend-hold:hover {
+:where(:root:not([data-touch])) .signal-flow-legend-hold:hover {
   color: var(--text);
   background: var(--bg-hover);
 }
@@ -9917,7 +9919,7 @@ body.chrome-away [data-editor-edge="right"] {
   cursor: pointer;
 }
 
-.sizing-sort:hover {
+:where(:root:not([data-touch])) .sizing-sort:hover {
   background: var(--bg-hover);
   color: var(--text);
 }
@@ -9993,7 +9995,7 @@ th[aria-sort="descending"] .sizing-sort { color: var(--text); }
   background: var(--border);
 }
 
-.sizing-resize:hover::after,
+:where(:root:not([data-touch])) .sizing-resize:hover::after,
 .sizing-resizing .sizing-resize:active::after {
   width: 2px;
   background: var(--accent);
@@ -10014,7 +10016,7 @@ th[aria-sort="descending"] .sizing-sort { color: var(--text); }
   vertical-align: bottom;
 }
 .sizing-chevron { float: right; color: var(--text-dim); font-size: var(--text-xs); }
-.sizing-cell.sizing-label:hover .sizing-choice { color: var(--text); }
+:where(:root:not([data-touch])) .sizing-cell.sizing-label:hover .sizing-choice { color: var(--text); }
 .sizing-cell.sizing-none { background: color-mix(in srgb, var(--bg-elevated) 70%, transparent); cursor: default; }
 .sizing-cell.sizing-draft { color: var(--warn); font-style: italic; }
 .sizing-cell.in-range { background: var(--accent-tint); }
@@ -10058,7 +10060,7 @@ html.dark[data-accent] {
 
 /* Swatches, not menu rows: the menu's own button look undone. */
 .toolbar-menu .settings-accent .swatch,
-.toolbar-menu .settings-accent .swatch:hover:not(:disabled),
+:where(:root:not([data-touch])) .toolbar-menu .settings-accent .swatch:hover:not(:disabled),
 .toolbar-menu .settings-accent .swatch:focus-visible {
   flex: none;
   width: var(--swatch-size);
@@ -10209,7 +10211,7 @@ html.dark[data-accent] {
   cursor: pointer;
 }
 
-.synthesis-cell:hover {
+:where(:root:not([data-touch])) .synthesis-cell:hover {
   border-color: var(--border);
 }
 
@@ -10378,7 +10380,7 @@ html.dark[data-accent] {
   pointer-events: none;
 }
 .plot-pane-number[title] { padding: 0 var(--space-2); border-radius: 4px; pointer-events: auto; cursor: grab; touch-action: none; }
-.plot-pane-number[title]:hover { background: var(--accent-tint); color: var(--text); }
+:where(:root:not([data-touch])) .plot-pane-number[title]:hover { background: var(--accent-tint); color: var(--text); }
 .plot-pane-number[title]:active { cursor: grabbing; }
 .plot-pane-grid > .plot-view.plot-pane-lit { outline: 2px solid var(--accent); outline-offset: -1px; border-radius: var(--radius-md); }
 .data-plot-trace-pane {
@@ -10483,8 +10485,8 @@ html.dark[data-accent] {
   background: var(--text-dim);
   border-radius: 2px;
 }
-.notes-check-resizer:is(:hover, :focus-visible, :active) { border-color: var(--accent); outline: none; }
-.notes-check-resizer:is(:hover, :focus-visible, :active)::after { background: var(--accent); }
+:where(:root:not([data-touch])) .notes-check-resizer:hover, .notes-check-resizer:is(:focus-visible, :active) { border-color: var(--accent); outline: none; }
+:where(:root:not([data-touch])) .notes-check-resizer:hover::after, .notes-check-resizer:is(:focus-visible, :active)::after { background: var(--accent); }
 /* Long notes give the list its room: they scroll. */
 .notes-body:has(~ .notes-check:not([hidden])) { flex-shrink: 1000000; min-height: 80px; }
 .notes-body:has(~ .notes-check:not([hidden])) .notes-source { min-height: 0; }
@@ -10498,6 +10500,7 @@ html.dark[data-accent] {
   gap: var(--space-3);
   width: min(46rem, calc(100vw - 32px));
   max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
   box-sizing: border-box;
 }
 .ai-dialog:not([open]) { display: none; }
@@ -10544,7 +10547,9 @@ html.dark[data-accent] {
 
 /* Fingers and pens (touch-bar.js data-touch): controls of --touch-h, and
    text fields with text so large that Safari does not zoom the page. The
-   controls of one dense row or table are --touch-h-sm. */
+   controls of one dense row or table are --touch-h-sm. A hover look is
+   for a mouse only (:where(:root:not([data-touch]))): after a tap, a touch
+   screen keeps :hover on the control. */
 :root[data-touch] {
   --swatch-size: 28px;
   --touch-h: 44px;

@@ -51,7 +51,12 @@ browser's after touch. A tablet shows its keyboard only for a field that gets
 the focus inside the tap: no `setTimeout`, frame, or await between the tap and
 `focus()` (a menu item that opens a field returns `afterMenu(...)`). A rename
 from the menu uses the row of the side panel, or a `promptBox` by the menu when
-the panel is hidden. A field that the editor places stays in `visibleSpan()` (`src/web/screen-keyboard.js`).
+the panel is hidden. A field that the editor places stays in `visibleSpan()` (`src/web/screen-keyboard.js`). The text in an inline edit on the drawing stays there too: the view
+pans to put it above the keyboard (`revealInlineEdit`, `src/web/label-editor.js`).
+A hover look is for a mouse only: each `:hover` rule in style.css starts at
+`:where(:root:not([data-touch]))` (`test/style-tokens.test.js`), and a list
+lights the entry that Enter picks only after a key (`data-keys`). A hold on
+a button shows its title, or a swatch's name (`src/web/touch-tips.js`).
 As an app, the toolbar and the status bar hold the screen's safe areas
 (`--safe-top`, `--safe-bottom`), and `.screen-top-band` keeps iPadOS from a
 blur over the toolbar. In the app a dialog has no `::backdrop`, because WebKit

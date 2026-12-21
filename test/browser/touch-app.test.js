@@ -274,17 +274,23 @@ describe('touch, as an app', { skip: browserSkip() }, () => {
     await h.evaluate(`${h.module('side-panel.js')}.then((m) => m.setSidePanelVisible(true))`);
   });
 
-  test('a field stays above a docked keyboard, and a floating one moves nothing', async () => {
+  test('a field and its label move above a docked keyboard', async () => {
     const low = await ed(`c.labelOf('VIN') ? 'VIN' : 'M1'`);
     await h.evaluate(`Promise.all([${h.module('label-editor.js')}, ${h.module('editor-state.js')}]).then(([m, { editor }]) => m.inlineEditLabel(editor.circuit.labelOf('${low}')))`);
     await h.settle();
-    const box = () => h.evaluate(`(() => { const r = document.querySelector('.label-inline-editor').getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; })()`);
+    // The field's box, and the place of the label's text under it.
+    const box = () => h.evaluate(`(() => { const el = document.querySelector('.label-inline-editor'); const r = el.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, label: el.anchorY }; })()`);
     const shown = (height) => h.evaluate(`(() => { ${height ? `Object.defineProperty(visualViewport, 'height', { configurable: true, value: ${height} })` : 'delete visualViewport.height'}; visualViewport.dispatchEvent(new Event('resize')); })()`);
     const free = await box();
     await shown(Math.floor(free.top)); // the keyboard starts at the field
-    assert.ok((await box()).bottom <= free.top, 'above the keyboard');
+    await h.until(`(() => { const el = document.querySelector('.label-inline-editor'); const r = el.getBoundingClientRect(); return r.bottom <= ${free.top} && el.anchorY > r.top && el.anchorY < r.bottom; })()`, 3000);
+    const raised = await box();
+    assert.ok(raised.bottom <= free.top, 'above the keyboard');
+    assert.ok(raised.label > raised.top && raised.label < raised.bottom, 'on its label');
     await shown(null);
-    assert.deepEqual(await box(), free);
+    await h.settle();
+    const after = await box();
+    assert.ok(after.label > after.top && after.label < after.bottom, 'still on its label');
     await h.key('Escape');
   });
 

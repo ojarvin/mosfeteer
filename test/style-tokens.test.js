@@ -76,3 +76,15 @@ test('a signal color over a surface is one of its three strengths, not a percent
     .filter(({ line }) => [...line.matchAll(/color-mix\(in srgb, var\(--(accent|danger|warn)\) (\d+)%, transparent\)/g)].some(([, , n]) => Number(n) <= 55));
   assert.deepEqual(own, []);
 });
+
+test('a hover look is for a mouse: a tap on a touch screen leaves no hover look', () => {
+  // Each selector that names :hover has the mouse gate. The quiet chrome's
+  // :not(:hover) and the scrollbar's thumb are the two outside it.
+  const gate = ':where(:root:not([data-touch])) ';
+  const loose = css.replace(/\/\*[\s\S]*?\*\//g, '')
+    .split(/[{}]/).filter((_, i) => i % 2 === 0)
+    .flatMap((prelude) => prelude.split(/,(?![^(]*\))/).map((part) => part.trim()))
+    .filter((part) => part.includes(':hover') && !part.startsWith('@'))
+    .filter((part) => !part.includes(gate) && !part.includes(':not(:hover)') && !part.startsWith('::-webkit-scrollbar'));
+  assert.deepEqual(loose, []);
+});

@@ -720,6 +720,8 @@ export function floatingWindow(el, { key, onClose, place = PLACE.topRight, resiz
     },
     docked,
     dispose: () => {
+      const at = raisedOrder.indexOf(el);
+      if (at >= 0) raisedOrder.splice(at, 1);
       stopCompact();
       shownWatch?.disconnect();
       document.removeEventListener('touch-bar', apply);

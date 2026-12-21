@@ -86623,6 +86623,8 @@ function floatingWindow(el, { key, onClose, place = PLACE.topRight, resizable = 
     },
     docked,
     dispose: () => {
+      const at = raisedOrder.indexOf(el);
+      if (at >= 0) raisedOrder.splice(at, 1);
       stopCompact();
       shownWatch?.disconnect();
       document.removeEventListener('touch-bar', apply);
@@ -91721,6 +91723,7 @@ __exports.inlineEditSchematicBlock = inlineEditSchematicBlock;
 __exports.openComponentChildLabelEditor = openComponentChildLabelEditor;
 __exports.editComponentSize = editComponentSize;
 __exports.openReferenceMarkerEditor = openReferenceMarkerEditor;
+__exports.revealInlineEdit = revealInlineEdit;
 __exports.inlineEditLabel = inlineEditLabel;
 let formatNotesTable, formatTabular; __bind(() => { ({ formatNotesTable, formatTabular } = __require("src/core/tabular.js")); });
 let pastedTable; __bind(() => { ({ pastedTable } = __require("src/core/notes.js")); });
@@ -91743,11 +91746,13 @@ let noteTip; __bind(() => { ({ noteTip } = __require("src/web/onboarding.js")); 
 let drawnTableOffset, keepTableCorner, openTableMenu, tableKeyDown, tablePaste; __bind(() => { ({ drawnTableOffset, keepTableCorner, openTableMenu, tableKeyDown, tablePaste } = __require("src/web/table-editing.js")); });
 let componentContextMenuEl; __bind(() => { ({ componentContextMenuEl } = __require("src/web/elements.js")); });
 let onVisibleSpan, visibleSpan; __bind(() => { ({ onVisibleSpan, visibleSpan } = __require("src/web/screen-keyboard.js")); });
+let animateViewTo; __bind(() => { ({ animateViewTo } = __require("src/web/canvas-view.js")); });
 /**
  * The inline editors that open over the canvas: label and annotation text,
  * a part's name and child labels, a supply bar's rail name, a reference
  * marker's value, and a schematic block's caption.
  */
+
 
 
 
@@ -91850,6 +91855,7 @@ function inlineEditSchematicBlock(component) {
     }
     const centerX = paneRect.left + ((box.x + box.w / 2 - editor.view.x) / editor.view.w) * paneRect.width;
     const centerY = paneRect.top + ((box.y + box.h / 2 - editor.view.y) / editor.view.h) * paneRect.height;
+    input.anchorY = centerY;
     input.style.left = `${centerX - width / 2}px`;
     input.style.top = `${centerY - height / 2}px`;
     input.style.width = `${width}px`;
@@ -91871,6 +91877,7 @@ function inlineEditSchematicBlock(component) {
   editor.inlineInput = input;
   input.focus({ preventScroll: true });
   input.select();
+  revealInlineEdit();
   let closed = false;
   const done = (apply) => {
     if (closed) return;
@@ -91990,8 +91997,29 @@ function openReferenceMarkerEditor(component) {
   inlineEditLabel(label, { markerDraft: true, initialSnapshot: before, removeOnEmpty: true });
 }
 
-// The field of a label follows the part of the page that the keyboard leaves.
-onVisibleSpan(() => editor.inlineInput?.relayout?.());
+// The field of a label follows the part of the page that the keyboard leaves,
+// and the drawing moves to show the label above the keyboard.
+onVisibleSpan(() => {
+  editor.inlineInput?.relayout?.();
+  revealInlineEdit();
+});
+
+/** Move the drawing so that the text in edit (its `anchorY`, a client y) is
+ *  in the part of the pane that the keyboard leaves. */
+function revealInlineEdit() {
+  const input = editor.inlineInput;
+  const pane = document.querySelector('.canvas-pane');
+  if (!input || !pane || !Number.isFinite(input.anchorY)) return;
+  const r = pane.getBoundingClientRect();
+  const shown = visibleSpan();
+  const top = Math.max(r.top, shown.top);
+  const bottom = Math.min(r.bottom, shown.top + shown.height);
+  const half = input.offsetHeight / 2 + 8;
+  const target = bottom - top < 2 * half ? (top + bottom) / 2 : Math.min(Math.max(input.anchorY, top + half), bottom - half);
+  if (Math.abs(target - input.anchorY) < 1 || !r.height) return;
+  const dy = ((input.anchorY - target) / r.height) * editor.view.h;
+  animateViewTo({ ...editor.view, y: editor.view.y + dy });
+}
 
 function inlineEditLabel(label, options = {}) {
   if (!label || label.role === 'signal-input-sign' || editor.inlineInput) return;
@@ -92104,6 +92132,7 @@ function inlineEditLabel(label, options = {}) {
     input.style.height = `${height}px`;
     input.style.overflowY = input.scrollHeight > height + 1 ? 'auto' : 'hidden';
     const center = r.top + (b.y + b.h / 2 - editor.view.y) * scale;
+    input.anchorY = center;
     const top = Math.min(Math.max(center - height / 2, paneTop + margin), paneBottom - margin - height);
     input.style.top = `${top}px`;
     if (tableBar) {
@@ -92130,6 +92159,7 @@ function inlineEditLabel(label, options = {}) {
   editor.inlineInput = input;
   render();
   input.focus({ preventScroll: true });
+  revealInlineEdit();
   if (equationDraft) input.setSelectionRange(Math.min(1, input.value.length), Math.min(1, input.value.length));
   else if (label.tabular) input.setSelectionRange(tableCaret, tableCaret);
   else input.select();
@@ -120075,7 +120105,13 @@ function syncTouchBar(can) {
 function installTouchBar({ remove, fit, menu, render }) {
   const actions = { remove, fit, menu };
   if (!barEl) return;
+  // A list lights the entry that Enter picks only after a key: a finger
+  // picks with a tap (data-keys, style.css). The keys that the bar's buttons
+  // send are not a key of the user.
+  const root = document.documentElement;
+  window.addEventListener('keydown', (ev) => { if (ev.isTrusted) root.setAttribute('data-keys', ''); }, true);
   window.addEventListener('pointerdown', (ev) => {
+    root.removeAttribute('data-keys');
     const on = ev.pointerType === 'touch' || ev.pointerType === 'pen';
     if (barEl.hidden === !on) return;
     showTouchBar(on);
@@ -120580,7 +120616,7 @@ function show(button) {
   tipEl = document.createElement('div');
   tipEl.className = 'touch-tip glass';
   tipEl.setAttribute('role', 'tooltip');
-  tipEl.textContent = withoutShortcut(button.title);
+  tipEl.textContent = withoutShortcut(button.title || button.getAttribute('aria-label'));
   // Inside an open modal dialog, which covers the rest of the page.
   (button.closest('dialog') || document.body).append(tipEl);
   const at = button.getBoundingClientRect();
@@ -120603,7 +120639,8 @@ function installTouchTips() {
     hide();
     if (ev.pointerType === 'mouse') return;
     // A rail slot with more tools opens its strip at a hold.
-    const button = ev.target.closest?.('button[title]:not([title=""], .rail-flyout-proxy)');
+    // A swatch has only its color's name (aria-label).
+    const button = ev.target.closest?.('button:is([title]:not([title=""]), [aria-label]:not([aria-label=""])):not(.rail-flyout-proxy)');
     if (!button) return;
     const held = { button, x: ev.clientX, y: ev.clientY, shown: false };
     held.timer = window.setTimeout(() => {

@@ -389,13 +389,22 @@ describe('touch', { skip: browserSkip() }, () => {
     assert.ok(top > 100, `the finger moves the list, ${top}`);
     await touch('touchEnd');
     assert.equal(await ed('e.pendingPlace'), null, 'a swipe picks nothing');
+    // The entry that Enter picks shows only after a key: a finger picks with a tap.
+    await h.until(`document.documentElement.hasAttribute('data-touch')`);
+    const lit = () => h.evaluate(`getComputedStyle(document.querySelector('.insert-menu-item.active')).backgroundColor === getComputedStyle(document.documentElement).getPropertyValue('--accent').trim().replace(/^#(..)(..)(..)$/, (_, r, g, b) => 'rgb(' + [r, g, b].map((x) => parseInt(x, 16)).join(', ') + ')')`);
+    assert.equal(await lit(), false, 'no entry is lit after a finger');
+    await h.key('ArrowDown');
+    assert.equal(await lit(), false, 'nor after a key that the touch bar sends');
     await h.evaluate(`document.querySelector('.insert-menu-body').scrollTop = 900`);
     await h.evaluate(`${h.module('main.js')}.then((m) => m.render())`);
     assert.equal((await insertBody()).top, 900);
-    await h.key('ArrowDown');
+    // A real key, as a keyboard sends it: the keys that the touch bar sends do not light an entry.
+    await h.evaluate(`document.getElementById('canvas').focus()`);
+    for (const type of ['keyDown', 'keyUp']) await h.send('Input.dispatchKeyEvent', { type, key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 });
     await h.settle();
     const shown = await h.evaluate(`(() => { const b = document.querySelector('.insert-menu-body').getBoundingClientRect(); const i = document.querySelector('.insert-menu-item.active').getBoundingClientRect(); return i.top >= b.top - 1 && i.bottom <= b.bottom + 1; })()`);
     assert.ok(shown, 'the arrow keys bring their entry into view');
+    assert.equal(await lit(), true, 'a key lights its entry');
     await h.key('n');
     await h.key('m');
     assert.match(await h.evaluate(`document.querySelector('.insert-menu-item.active').textContent`), /NMOS/);
@@ -617,6 +626,14 @@ describe('touch', { skip: browserSkip() }, () => {
     assert.equal(await h.evaluate(`document.getElementById('settings-menu').hidden`), false, 'the next tap presses it');
     await slowTap(notes);
     assert.equal(await ed('e.showGrid'), before);
+    // A swatch shows the name of its color.
+    await h.evaluate(`(() => { const b = document.createElement('button'); b.className = 'swatch'; b.id = 'tip-swatch'; b.setAttribute('aria-label', 'Red'); Object.assign(b.style, { position: 'fixed', left: '300px', top: '300px', width: '40px', height: '40px', zIndex: 99 }); document.body.append(b); })()`);
+    await h.passTime(1000);
+    await hold(await middle('#tip-swatch'));
+    assert.equal(await h.evaluate(`document.querySelector('.touch-tip')?.textContent`), 'Red');
+    await touch('touchEnd');
+    await h.runTimers(2000);
+    await h.evaluate(`document.getElementById('tip-swatch').remove()`);
   });
 
   test('two fingers zoom a plot along their axis, a tap reads it, and a double tap fits it', async () => {
