@@ -12,6 +12,13 @@ async function phone(h, { width, height } = PHONE) {
   await h.settle();
 }
 
+/** A computer's wide window: a mouse is its main pointer. */
+async function computer(h) {
+  await h.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+  await h.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+  await h.settle();
+}
+
 /** Where a surface floats on a phone, beside the dock: the dock's edges,
  *  the room down to the dock, and the surface's corner radius. */
 const floatBox = (h, sel) => h.evaluate(`(() => {
@@ -123,20 +130,41 @@ test('the phone menu has the actions of the hidden top-bar buttons', async () =>
   }
 });
 
-test('a wider window puts each moved control back in its own place', async () => {
+test('a tablet has the layout of a phone, its cards and dock as wide as a phone\'s, in the middle', async () => {
+  const h = await start({ docs: { amp: amplifier() }, width: 820, height: 1180 });
+  try {
+    await phone(h, { width: 820, height: 1180 });
+    await h.open('amp');
+    const { tap } = helpers(h);
+    assert.equal(await h.evaluate(`document.documentElement.dataset.layout`), 'compact');
+    const middle = (sel) => h.evaluate(`(() => { const r = document.querySelector('${sel}').getBoundingClientRect(); return { width: Math.round(r.width), left: Math.round(r.left), right: Math.round(innerWidth - r.right) }; })()`);
+    const dock = await middle('.mode-group.mode-toolbar');
+    assert.ok(dock.width <= 480 && Math.abs(dock.left - dock.right) <= 1, JSON.stringify(dock));
+    await tap('#btn-document-menu');
+    const menu = await middle('#document-menu');
+    assert.ok(menu.width <= 600 && Math.abs(menu.left - menu.right) <= 1, JSON.stringify(menu));
+    await tap('#btn-document-menu');
+    // On its side too: the dock is a rail at the left, as on a phone.
+    await phone(h, { width: 1180, height: 820 });
+    assert.equal(await h.evaluate(`document.documentElement.dataset.orientation`), 'landscape');
+    assert.deepEqual(h.exceptions(), []);
+  } finally {
+    await h.stop();
+  }
+});
+
+test('a computer\'s wide window puts each moved control back in its own place', async () => {
   const h = await start({ docs: { amp: amplifier() }, ...PHONE });
   try {
     await phone(h);
     await h.open('amp');
     const homes = `(() => ['btn-mode-align', 'btn-mode-net-label', 'touch-fit', 'touch-select-more'].map((id) => document.getElementById(id).parentElement.id || document.getElementById(id).parentElement.className))()`;
-    await h.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
-    await h.settle();
+    await computer(h);
     const wide = await h.evaluate(homes);
     assert.equal(await h.evaluate(`document.documentElement.hasAttribute('data-layout')`), false);
     await phone(h);
     assert.equal(await h.evaluate(`document.documentElement.dataset.layout`), 'compact');
-    await h.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
-    await h.settle();
+    await computer(h);
     assert.deepEqual(await h.evaluate(homes), wide);
     // A phone on its side uses the layout too.
     await phone(h, { width: 844, height: 390 });
@@ -251,8 +279,7 @@ test('on a phone a window is a sheet above the dock: a tap folds it, a drag sets
     s = await sheet(notesSel);
     assert.deepEqual([s.shown, s.front], [true, true]);
     // A wide window has floating windows again.
-    await h.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
-    await h.settle();
+    await computer(h);
     s = await sheet(notesSel);
     assert.equal(s.detent, undefined);
     assert.ok(s.w < 1000, `floating, it is ${s.w} px wide`);

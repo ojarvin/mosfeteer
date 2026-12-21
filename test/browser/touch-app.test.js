@@ -288,16 +288,15 @@ describe('touch, as an app', { skip: browserSkip() }, () => {
     await h.key('Escape');
   });
 
-  test('the toolbar and the status bar go to the edges of the screen', async () => {
-    const frame = () => h.evaluate(`(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(); const color = (s) => getComputedStyle(document.querySelector(s)).backgroundColor; return { top: r('.toolbar').top, button: r('#btn-atlas').top, bottom: innerHeight - r('.statusbar').bottom, chip: innerHeight - r('#status-message').bottom, page: color('body'), bar: color('.statusbar') }; })()`);
+  test('the toolbar goes to the top edge of the screen, and the dock floats above the bottom edge', async () => {
+    const frame = () => h.evaluate(`(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(); return { top: r('.toolbar').top, button: r('#btn-document-menu').top, dock: innerHeight - r('.mode-group.mode-toolbar').bottom }; })()`);
     const plain = await frame();
     await h.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 24, bottom: 20 } });
     await h.settle();
     const app = await frame();
-    assert.deepEqual([app.top, app.bottom], [0, 0]);
+    assert.equal(app.top, 0);
     assert.equal(app.button, plain.button + 24, 'under the clock');
-    assert.equal(app.chip, plain.chip + 20, 'above the line of the Home gesture');
-    assert.equal(app.page, app.bar);
+    assert.ok(app.dock > 0, `the dock is ${app.dock} px above the bottom edge`);
     // A swipe at the end of a list does not leave the editor (the browser's Back).
     assert.equal(await h.evaluate(`getComputedStyle(document.documentElement).overscrollBehavior`), 'none');
     // The test browser has no standalone mode: the rule for it is in the styles.

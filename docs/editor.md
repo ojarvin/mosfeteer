@@ -241,10 +241,14 @@ selected whole. A box replaces the selection, Shift+box adds to it, and
 Ctrl/Cmd+box takes out what it holds.
 Component/managed-wire transactions are one undo entry.
 
-The small-screen layout (`src/web/compact-layout.js`) follows the window's
-size, never the device: `COMPACT_QUERY` (at most 600 px wide, or at most
-500 px high and 1000 px wide) sets `data-layout="compact"` on the root, and
-the side panel's sheet uses the same query. The rules sit in one block at
+The touch layout (`src/web/compact-layout.js`) is the one layout of a phone
+and a tablet: `COMPACT_QUERY` (a main pointer that is a finger,
+`TOUCH_DEVICE_QUERY`; or a window at most 600 px wide, or at most 500 px
+high and 1000 px wide) sets `data-layout="compact"` on the root, and the
+side panel's sheet uses the same query. A computer with a touch screen has
+a mouse as its main pointer: it keeps the wide layout, and its touch bar
+shows after a touch. On a tablet stood up (at least 700 px wide) the cards
+and the dock keep a phone's width (600 px, 480 px) in the middle. The rules sit in one block at
 the end of `style.css`, keyed on `:root[data-layout]`. The tool rail is a
 dock at the bottom (Select, Insert, Wire, Annotations, Tools); a control
 without a slot moves by `COMPACT_PLACES` into the Tools strip, the Label
@@ -273,7 +277,7 @@ bar (a picker's title) sets the height too, and its click is swallowed.
 Each surface over the drawing in that layout floats in one way: the windows,
 the side panel, the toolbar and context menus, the parts list, and the log
 are glass cards inset by `--float-inset`, `--float-gap` above the dock or
-the keyboard (`--float-bottom`), with `--radius-surface` corners (on a phone
+the keyboard (`--float-bottom`), with `--radius-surface` corners (in this layout
 `--radius-float`, which follows the dock capsule). On its side they keep
 `--float-gap` from the screen's edges. The side panel is a card that a press
 on the drawing closes. The log sits in the status line; while it is open the

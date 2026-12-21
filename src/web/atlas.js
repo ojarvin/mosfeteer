@@ -3926,12 +3926,18 @@ export function installAtlas() {
   });
   // The listing stays inside the window as the bar's buttons move.
   document.querySelector('.toolbar')?.addEventListener('toolbarfit', placeListPanel);
-  window.addEventListener('resize', () => {
+  // The desk follows its own box, not the window: on a turn of a tablet,
+  // Safari can send the resize event before the page has its new size.
+  const fitPane = () => {
     if (!state) return;
+    const old = state.pane;
     state.pane = null;
     const { w, h } = paneSize();
+    if (old && old.w === w && old.h === h) return;
     setView({ ...state.view, h: (state.view.w * h) / w });
-  });
+  };
+  window.addEventListener('resize', fitPane);
+  if (typeof ResizeObserver === 'function') new ResizeObserver(fitPane).observe(rootEl);
   backEl?.addEventListener('click', () => void closeAtlas());
   // The mark at the bar's start goes to the Atlas, and from it back.
   document.getElementById('app-mark')?.addEventListener('click', () => void (state ? closeAtlas() : openAtlas()));

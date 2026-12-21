@@ -1,6 +1,8 @@
 /** Fingers on the drawing (touch-input.js, main.js): the view, taps, holds,
  *  drags, the touch bar, the insert menu's list, and the toolbar's Undo and
- *  Redo. */
+ *  Redo. The page is a computer's with a touch screen: its main pointer is
+ *  not a finger, so it keeps the wide layout (a phone or a tablet has the
+ *  touch layout, phone.test.js). */
 
 import { describe, before, after, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -14,7 +16,6 @@ describe('touch', { skip: browserSkip() }, () => {
   let h;
   before(async () => {
     h = await start({ docs: { amp: amplifier() }, width: 1180, height: 820 });
-    await h.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
   });
   after(async () => { const errors = h.exceptions(); await h.stop(); assert.deepEqual(errors, []); });
 

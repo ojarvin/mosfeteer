@@ -1,13 +1,14 @@
 /**
- * The small-screen layout: a phone in each orientation, or a narrow window of
- * a tablet. The page's root carries `data-layout="compact"`, and style.css
- * keys the layout's rules on it. The layout follows the size of the window,
- * never the device.
+ * The touch layout: a phone or a tablet in each orientation, and a narrow
+ * window on a computer. The page's root carries `data-layout="compact"`, and
+ * style.css keys the layout's rules on it. A device whose main pointer is a
+ * finger uses it at each size, so a phone and a tablet look and work the
+ * same. A computer uses it only in a small window.
  *
  * In this layout the tool rail is a dock at the bottom of the drawing: Select,
  * Insert, Wire, Labels, and Tools. A control that has no slot of its own goes
  * into a strip (`COMPACT_PLACES`), and comes back to its own place when the
- * window grows. Its listeners and its state stay with it.
+ * layout goes. Its listeners and its state stay with it.
  */
 
 /** A window at most this wide uses the small-screen layout, in px. */
@@ -16,7 +17,10 @@ export const COMPACT_MAX_WIDTH = 600;
  *  uses it too: a phone held on its side. */
 export const COMPACT_MAX_HEIGHT = 500;
 export const COMPACT_SHORT_MAX_WIDTH = 1000;
-export const COMPACT_QUERY = `(max-width: ${COMPACT_MAX_WIDTH}px), (max-height: ${COMPACT_MAX_HEIGHT}px) and (max-width: ${COMPACT_SHORT_MAX_WIDTH}px)`;
+/** The main pointer is a finger: a phone or a tablet. A computer with a touch
+ *  screen has a mouse or a trackpad as its main pointer. */
+export const TOUCH_DEVICE_QUERY = '(pointer: coarse)';
+export const COMPACT_QUERY = `(max-width: ${COMPACT_MAX_WIDTH}px), (max-height: ${COMPACT_MAX_HEIGHT}px) and (max-width: ${COMPACT_SHORT_MAX_WIDTH}px), ${TOUCH_DEVICE_QUERY}`;
 
 /** Each control that moves in the small-screen layout: its id, the id of the
  *  element that holds it there, and whether it goes first in it. */

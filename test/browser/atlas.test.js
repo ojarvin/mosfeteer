@@ -150,6 +150,25 @@ describe('Atlas and linked designs', { skip: browserSkip() }, () => {
     await closeDesk();
   });
 
+  test('a turn of the screen keeps the shape of the designs, also with no resize event after it', async () => {
+    await openDesk();
+    // The canvas's pixels and the box that it fills have one shape: nothing is stretched.
+    const shape = () => h.evaluate(`(() => { const c = [...document.querySelectorAll('.atlas-desk')].find((el) => !el.hidden); const r = c.getBoundingClientRect(); return { pixels: c.width / c.height, box: r.width / r.height }; })()`);
+    const same = async (what) => {
+      await h.until(`(() => { const c = [...document.querySelectorAll('.atlas-desk')].find((el) => !el.hidden); const r = c.getBoundingClientRect(); return Math.abs(c.width / c.height - r.width / r.height) < 0.02; })()`, 3000).catch(() => {});
+      const { pixels, box } = await shape();
+      assert.ok(Math.abs(pixels - box) < 0.02, `${what}: pixels ${pixels.toFixed(3)}, box ${box.toFixed(3)}`);
+    };
+    await same('at the start');
+    // Safari can send the resize event before the page has its new size.
+    // Here the desk changes its size with no resize event at all.
+    await h.evaluate(`document.getElementById('atlas').style.right = '45%'`);
+    await same('turned');
+    await h.evaluate(`document.getElementById('atlas').style.right = ''`);
+    await same('back');
+    await closeDesk();
+  });
+
   test('the open design is marked, and the pick lifts with the designs it links to; the rest dim', async () => {
     await openDesk();
     const tiles = Object.fromEntries((await snapshot()).tiles.map((t) => [t.name, t]));

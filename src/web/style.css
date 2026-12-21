@@ -10973,7 +10973,8 @@ html.dark[data-accent] {
   position: fixed;
   top: auto;
   left: var(--float-inset) !important;
-  right: var(--float-inset);
+  /* Over the right edge that #document-menu and Settings take elsewhere. */
+  right: var(--float-inset) !important;
   bottom: var(--float-bottom);
   max-height: min(85dvh, calc(100dvh - var(--float-bottom) - var(--compact-top, 53px) - var(--float-gap)));
   overflow-y: auto;
@@ -11454,6 +11455,19 @@ html.dark[data-accent] {
 
 :root[data-layout] .mode-group.mode-toolbar .mode-control {
   border-radius: var(--radius-pill);
+}
+
+/* A tablet stood up: the cards and the dock keep the width of a phone's,
+   in the middle of the screen. */
+@media (min-width: 700px) {
+  :root[data-orientation="portrait"] {
+    --float-inset: max(var(--space-6), calc((100% - 600px) / 2));
+  }
+
+  :root[data-orientation="portrait"] .mode-group.mode-toolbar {
+    left: max(var(--space-6), calc((100% - 480px) / 2));
+    right: max(var(--space-6), calc((100% - 480px) / 2));
+  }
 }
 
 /* On its side, a capsule standing at the left edge. */

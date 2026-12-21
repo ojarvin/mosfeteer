@@ -72546,12 +72546,18 @@ function installAtlas() {
   });
   // The listing stays inside the window as the bar's buttons move.
   document.querySelector('.toolbar')?.addEventListener('toolbarfit', placeListPanel);
-  window.addEventListener('resize', () => {
+  // The desk follows its own box, not the window: on a turn of a tablet,
+  // Safari can send the resize event before the page has its new size.
+  const fitPane = () => {
     if (!state) return;
+    const old = state.pane;
     state.pane = null;
     const { w, h } = paneSize();
+    if (old && old.w === w && old.h === h) return;
     setView({ ...state.view, h: (state.view.w * h) / w });
-  });
+  };
+  window.addEventListener('resize', fitPane);
+  if (typeof ResizeObserver === 'function') new ResizeObserver(fitPane).observe(rootEl);
   backEl?.addEventListener('click', () => void closeAtlas());
   // The mark at the bar's start goes to the Atlas, and from it back.
   document.getElementById('app-mark')?.addEventListener('click', () => void (state ? closeAtlas() : openAtlas()));
@@ -77501,15 +77507,16 @@ __modules["src/web/compact-layout.js"] = function (__require, __exports) {
 __exports.onCompactLayoutChange = onCompactLayoutChange;
 __exports.installCompactLayout = installCompactLayout;
 /**
- * The small-screen layout: a phone in each orientation, or a narrow window of
- * a tablet. The page's root carries `data-layout="compact"`, and style.css
- * keys the layout's rules on it. The layout follows the size of the window,
- * never the device.
+ * The touch layout: a phone or a tablet in each orientation, and a narrow
+ * window on a computer. The page's root carries `data-layout="compact"`, and
+ * style.css keys the layout's rules on it. A device whose main pointer is a
+ * finger uses it at each size, so a phone and a tablet look and work the
+ * same. A computer uses it only in a small window.
  *
  * In this layout the tool rail is a dock at the bottom of the drawing: Select,
  * Insert, Wire, Labels, and Tools. A control that has no slot of its own goes
  * into a strip (`COMPACT_PLACES`), and comes back to its own place when the
- * window grows. Its listeners and its state stay with it.
+ * layout goes. Its listeners and its state stay with it.
  */
 
 /** A window at most this wide uses the small-screen layout, in px. */
@@ -77518,7 +77525,10 @@ const COMPACT_MAX_WIDTH = 600;
  *  uses it too: a phone held on its side. */
 const COMPACT_MAX_HEIGHT = 500;
 const COMPACT_SHORT_MAX_WIDTH = 1000;
-const COMPACT_QUERY = `(max-width: ${COMPACT_MAX_WIDTH}px), (max-height: ${COMPACT_MAX_HEIGHT}px) and (max-width: ${COMPACT_SHORT_MAX_WIDTH}px)`;
+/** The main pointer is a finger: a phone or a tablet. A computer with a touch
+ *  screen has a mouse or a trackpad as its main pointer. */
+const TOUCH_DEVICE_QUERY = '(pointer: coarse)';
+const COMPACT_QUERY = `(max-width: ${COMPACT_MAX_WIDTH}px), (max-height: ${COMPACT_MAX_HEIGHT}px) and (max-width: ${COMPACT_SHORT_MAX_WIDTH}px), ${TOUCH_DEVICE_QUERY}`;
 
 /** Each control that moves in the small-screen layout: its id, the id of the
  *  element that holds it there, and whether it goes first in it. */
@@ -77639,6 +77649,7 @@ function installCompactLayout() {
 __exports.COMPACT_MAX_WIDTH = COMPACT_MAX_WIDTH;
 __exports.COMPACT_MAX_HEIGHT = COMPACT_MAX_HEIGHT;
 __exports.COMPACT_SHORT_MAX_WIDTH = COMPACT_SHORT_MAX_WIDTH;
+__exports.TOUCH_DEVICE_QUERY = TOUCH_DEVICE_QUERY;
 __exports.COMPACT_QUERY = COMPACT_QUERY;
 __exports.COMPACT_PLACES = COMPACT_PLACES;
 __exports.compactLayout = compactLayout;
@@ -87793,7 +87804,7 @@ const GUIDES = Object.freeze([
   },
   {
     id: 'touch',
-    title: 'Use a tablet',
+    title: 'Use a phone or a tablet',
     intro: 'A finger or a pen does the same work as the mouse. The touch bar at the bottom of the drawing has the actions that usually need a key.',
     steps: [
       'Move two fingers to move the view. Move them apart or together to zoom.',
@@ -87808,22 +87819,22 @@ const GUIDES = Object.freeze([
       'To turn a part that you drag, twist with a second finger. The part stays above the first finger. Move the second finger nearer or farther to zoom.',
       'To flip a part that you drag, tap with a second finger. A tap at its left or right side flips it left to right. A tap above or below flips it top to bottom.',
       'To draw a wire, tap **Wire** and drag from one pin to a different pin.',
-      'To select more than one object, tap **Select more**. Then tap the objects, or drag a box around them. Tap **Select more** again to stop.',
-      'To remove all net highlights, tap **Highlight** and then tap **Remove all highlights** in the touch bar.',
-      'To take back a change, tap **Undo** in the toolbar. To see all of the drawing, tap **Fit** in the touch bar.',
+      'To select more than one object, tap **Tools** and then **Select more**. Then tap the objects, or drag a box around them. Tap **Select more** again to stop.',
+      'To remove all net highlights, tap **Tools** and **Highlight**. Then tap **Remove all highlights** in the touch bar.',
+      'To take back a change, tap **Undo** in the toolbar. To see all of the drawing, tap **Fit** in the toolbar.',
       'To make a subscript or a superscript, tap **x₂** or **x²** next to the text field and type. Tap it again to go back to normal text. If you select text first, the button changes that text.',
       'To use a different wire shape or annotation, tap the tool and then tap it again. You can also hold the tool. Tap a different place to close the list.',
       'In the Atlas, double-tap a design to open it. Hold a design to open its menu.',
       'To see the name of a button, hold it.',
       'In a plot or a reference window, two fingers also move the view and zoom. Double-tap to see it all. Tap a plot to read its values.',
-      'On a phone, the tools are in a row at the bottom of the screen. Tap **Tools** to move, copy, align, or delete objects.',
-      'On a phone, the touch bar shows above the tools when you select an object.',
-      'On a phone, the menu at the top right has Save, Settings, Help, the parts list, and the windows.',
-      'On a phone, a window opens as a sheet above the tools. Drag its title bar up or down to change its height.',
+      'The tools are in a row at the bottom of the screen. Tap **Tools** to move, copy, align, or delete objects.',
+      'The touch bar shows above the tools when you select an object.',
+      'The menu at the top right has Save, Settings, Help, the parts list, and the windows.',
+      'A window opens as a sheet above the tools. Drag its title bar up or down to change its height.',
       'Tap the title bar of a sheet to fold it. Tap it again to open it. The last window that you opened shows.',
-      'With two or more windows open on a phone, tabs show above the sheet. Tap a tab to show its window.',
-      'Turn the phone on its side to put the tools at the left edge. Windows then open at the right edge.',
-      'On a phone, a loupe above your finger shows the end of a wire larger as you draw it.',
+      'With two or more windows open, tabs show above the sheet. Tap a tab to show its window.',
+      'Turn the phone or the tablet on its side to put the tools at the left edge. Windows then open at the right edge.',
+      'A loupe above your finger shows the end of a wire larger as you draw it.',
     ],
     keywords: 'iphone phone android small screen landscape loupe magnifier ipad tablet touch finger pen pencil stylus pinch zoom pan tap hold select more rotate mirror flip twist subscript superscript',
   },
