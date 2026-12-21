@@ -231,7 +231,7 @@ function renderGuide(guide) {
   if (!host) return;
   host.replaceChildren();
   if (!guide) return;
-  // On a phone the guide takes the place of the list: a button goes back to it.
+  // In the touch layout, the guide takes the place of the list: a button goes back to it.
   const back = Object.assign(document.createElement('button'), { type: 'button', className: 'help-guide-back compact-only' });
   back.append(buttonIcon('chevron-left'), 'All guides');
   back.addEventListener('click', () => setGuideRead(false));
@@ -303,7 +303,7 @@ function renderGuides() {
   renderGuide(guides.find((guide) => guide.id === shownGuide));
 }
 
-/** On a phone, show the guide (true) or the list of the guides (false). */
+/** In the touch layout, show the guide (true) or the list of the guides (false). */
 function setGuideRead(read) {
   document.querySelector('.help-guides')?.toggleAttribute('data-reading', read);
   document.getElementById('help-guide')?.scrollTo?.(0, 0);
@@ -331,7 +331,7 @@ function showTab(name) {
   if (name === 'math') renderMath();
   if (name === 'tips') renderTips();
   if (name === 'guides') renderGuides();
-  // On a phone a search field takes focus only from a tap: no keyboard opens.
+  // In the touch layout, a search field takes focus only from a tap: no keyboard opens.
   if (name === 'keys' && !compactLayout()) helpSearch?.focus();
   else if (name === 'guides' && !compactLayout()) document.getElementById('help-guide-search')?.focus();
   else helpDialog.querySelector(`[data-help-tab="${name}"]`)?.focus();

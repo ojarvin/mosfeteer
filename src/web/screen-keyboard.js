@@ -25,7 +25,7 @@ export function keyboardCover() {
   return Math.max(0, Math.round(window.innerHeight - top - height));
 }
 
-/** Put `keyboardCover()` in the root's `--keyboard-h`. On a small screen the
+/** Put `keyboardCover()` in the root's `--keyboard-h`. In the touch layout the
  *  sheets sit above it (style.css). */
 export function syncKeyboardCover() {
   const cover = keyboardCover();

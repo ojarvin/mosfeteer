@@ -1,5 +1,5 @@
 /**
- * A loupe above the finger: on a small screen, a wire drag shows the drawing
+ * A loupe above the finger: in the touch layout, a wire drag shows the drawing
  * under the finger larger, with a cross at the point. The loupe holds a copy
  * of the drawing's layers, made again after the drawing changes.
  */

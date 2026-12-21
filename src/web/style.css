@@ -10844,22 +10844,27 @@ html.dark[data-accent] {
   margin: 0;
 }
 
-/* The dock: the tool rail along the bottom edge, above the home indicator. */
+/* The dock: the tool rail as a capsule of glass over the drawing, clear of
+   the screen's edges. It sits low, just above the home indicator. Its tools
+   are round. */
 :root[data-layout] .mode-group.mode-toolbar {
   top: auto;
-  left: 0;
-  right: 0;
-  bottom: 0;
+  left: var(--space-6);
+  right: var(--space-6);
+  bottom: max(var(--space-4), calc(var(--safe-bottom) - var(--space-6)));
   width: auto;
   max-width: none;
   max-height: none;
   flex-direction: row;
   justify-content: space-around;
   overflow: visible;
-  padding: var(--space-2) var(--space-3) calc(var(--space-2) + var(--safe-bottom));
-  border-width: 1px 0 0;
-  border-radius: 0;
-  box-shadow: none;
+  padding: var(--space-2) var(--space-3);
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-pill);
+  box-shadow: var(--shadow-window);
 }
 
 :root[data-layout] .mode-group .mode-separator {
@@ -10871,11 +10876,22 @@ html.dark[data-accent] {
   width: 52px;
   height: 44px;
   min-height: 44px;
+  border-radius: var(--radius-pill);
 }
 
-/* The selection bar: above the dock, with only the actions that apply. */
+/* The selection bar: above the dock, with only the actions that apply. It
+   is a capsule of the same glass. */
 :root[data-layout] .touch-bar {
   bottom: calc(var(--float-bottom) + var(--compact-sheet, 0px));
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
+  border-color: var(--glass-border);
+  border-radius: var(--radius-pill);
+}
+
+:root[data-layout] .touch-bar .mode-control {
+  border-radius: var(--radius-pill);
 }
 
 :root[data-layout] .touch-bar[data-idle],
@@ -11159,14 +11175,16 @@ html.dark[data-accent] {
    A phone held on its side has little height: the dock is a rail at the
    left, the windows and the side panel are panels at the right, as high as
    the drawing, and the selection bar floats at the bottom between them. */
+/* On its side, the dock is a capsule standing at the left edge. */
 :root[data-orientation="landscape"] .mode-group.mode-toolbar {
-  top: 0;
+  top: 50%;
+  bottom: auto;
+  left: max(var(--space-4), env(safe-area-inset-left, 0px));
   right: auto;
-  bottom: 0;
+  transform: translateY(-50%);
   flex-direction: column;
   justify-content: center;
-  padding: var(--space-2) var(--space-2) var(--space-2) calc(var(--space-2) + env(safe-area-inset-left, 0px));
-  border-width: 0 1px 0 0;
+  padding: var(--space-3) var(--space-2);
 }
 
 :root[data-orientation="landscape"] .touch-bar {
@@ -11443,25 +11461,6 @@ html.dark[data-accent] {
   height: max(4rem, calc(100dvh - 19rem));
 }
 
-/* The dock floats: a capsule of glass over the drawing, clear of the screen's
-   edges. It sits low, just above the home indicator. Its tools are round. */
-:root[data-layout] .mode-group.mode-toolbar {
-  left: var(--space-6);
-  right: var(--space-6);
-  bottom: max(var(--space-4), calc(var(--safe-bottom) - var(--space-6)));
-  padding: var(--space-2) var(--space-3);
-  background: var(--glass-bg);
-  -webkit-backdrop-filter: var(--glass-filter);
-  backdrop-filter: var(--glass-filter);
-  border: 1px solid var(--glass-border);
-  border-radius: var(--radius-pill);
-  box-shadow: var(--shadow-window);
-}
-
-:root[data-layout] .mode-group.mode-toolbar .mode-control {
-  border-radius: var(--radius-pill);
-}
-
 /* A tablet stood up: the cards and the dock keep the width of a phone's,
    in the middle of the screen. */
 @media (min-width: 700px) {
@@ -11473,28 +11472,4 @@ html.dark[data-accent] {
     left: max(var(--space-6), calc((100% - 480px) / 2));
     right: max(var(--space-6), calc((100% - 480px) / 2));
   }
-}
-
-/* On its side, a capsule standing at the left edge. */
-:root[data-orientation="landscape"] .mode-group.mode-toolbar {
-  top: 50%;
-  bottom: auto;
-  left: max(var(--space-4), env(safe-area-inset-left, 0px));
-  right: auto;
-  transform: translateY(-50%);
-  padding: var(--space-3) var(--space-2);
-  border-width: 1px;
-}
-
-/* The selection bar above it is a capsule of the same glass. */
-:root[data-layout] .touch-bar {
-  background: var(--glass-bg);
-  -webkit-backdrop-filter: var(--glass-filter);
-  backdrop-filter: var(--glass-filter);
-  border-color: var(--glass-border);
-  border-radius: var(--radius-pill);
-}
-
-:root[data-layout] .touch-bar .mode-control {
-  border-radius: var(--radius-pill);
 }

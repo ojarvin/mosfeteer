@@ -64,7 +64,7 @@ export function clearOfOthers(pane, size, at, others) {
   return inside.reduce((best, p) => (covered(p) < covered(best) ? p : best), at);
 }
 
-/** On a small screen a window is a sheet above the dock, at one of these
+/** In the touch layout a window is a sheet above the dock, at one of these
  *  heights: its title bar, half of the pane, or all of it. */
 export const SHEET_DETENTS = ['peek', 'half', 'full'];
 /** A drag on a sheet's title bar shorter than this is a tap, in px. */
@@ -72,7 +72,7 @@ const SHEET_TAP = 6;
 /** How long after a drag from a button its click is not a press, in ms. */
 const SHEET_CLICK_MS = 400;
 
-/** The room between floating cards on a small screen (style.css
+/** The room between floating cards in the touch layout (style.css
  *  `--float-gap`), in px. */
 function floatGap() {
   return parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--float-gap')) || 0;
@@ -81,7 +81,7 @@ function floatGap() {
 /** The windows in the order that they came to the front, the last one front. */
 const raisedOrder = [];
 
-/** On a small screen one sheet shows: the window at the front, else the
+/** In the touch layout one sheet shows: the window at the front, else the
  *  last one raised that is still open. The root's `--compact-sheet` holds its
  *  height, and the selection bar sits above it. */
 export function syncSheets() {
@@ -237,7 +237,7 @@ export function floatingWindow(el, { key, onClose, place = PLACE.topRight, resiz
   // the others are still there).
   let opened = null;
   const placed = () => Number.isFinite(stored?.x) && Number.isFinite(stored?.y);
-  // On a small screen: a sheet's height for each detent, from the pane.
+  // In the touch layout: a sheet's height for each detent, from the pane.
   const sheetHeights = () => {
     // On its side a sheet is a panel at the right, as high as the pane.
     // A sheet floats above the dock, clear of it and of the top by a gap.
@@ -439,7 +439,7 @@ export function floatingWindow(el, { key, onClose, place = PLACE.topRight, resiz
   raisers.set(el, raise);
   el.addEventListener('pointerdown', raise, true);
 
-  // On a small screen the title bar sets the sheet's height: a drag takes
+  // In the touch layout the title bar sets the sheet's height: a drag takes
   // it to the nearest detent, and a tap folds it to its title bar or opens it.
   const setDetent = (next) => {
     stored = { ...stored, detent: next };
@@ -670,7 +670,7 @@ export function floatingWindow(el, { key, onClose, place = PLACE.topRight, resiz
   observers[1]?.observe(el);
   if (stored?.docked && !compactLayout()) setDocked(true, { remember: false });
   syncDockButton();
-  // A small screen has no side panel beside the drawing: a docked window is
+  // The touch layout has no side panel beside the drawing: a docked window is
   // a sheet there, and docks again when the window grows.
   // Shown or hidden by any path, the sheets choose the one that shows.
   // A window that shows comes to the front.

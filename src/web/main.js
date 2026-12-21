@@ -6832,10 +6832,10 @@ function liftedPress(ev) {
   return { ...event, clientY: Math.max(top, ev.clientY - GHOST_LIFT_PX) };
 }
 
-/** The drags of a wire or of its point: on a small screen, a loupe shows them. */
+/** The drags of a wire or of its point: in the touch layout, a loupe shows them. */
 const LOUPE_DRAGS = new Set(['pinwire', 'wirestroke', 'wirepick', 'wireseg', 'floatingwire', 'annotationendpoint', 'annotationbend']);
 
-/** Show the loupe above a finger that draws or drags a wire on a small screen. */
+/** Show the loupe above a finger that draws or drags a wire in the touch layout. */
 function syncTouchLoupe(ev) {
   if (compactLayout() && ev.pointerType === 'touch' && (wire || LOUPE_DRAGS.has(drag?.mode))) showLoupe(ev.clientX, ev.clientY);
   else hideLoupe();
@@ -7212,18 +7212,16 @@ canvasEl.addEventListener('dblclick', (ev) => {
   // The press scheduled the edit of a label: this opens it now, one time.
   if (target?.kind === 'label') deferredLabelEdit = null;
   if (editTextOf(target, w)) return;
-  {
-    if (target?.kind === 'wire') {
-      selectedWire = null;
-      selectedWires.clear();
-      selectedNets = new Set([target.hit.net.id]);
-      render();
-    } else if (mode === 'normal' && !hasWireDraft() && !labelMode && !moveMode && !copyMode && !deleteMode
-        && !hasSelectableObjectAt(w)) {
-      // Double-clicking empty paper opens the insert menu right there.
-      cursor = snappedWorld(w);
-      activatePlace();
-    }
+  if (target?.kind === 'wire') {
+    selectedWire = null;
+    selectedWires.clear();
+    selectedNets = new Set([target.hit.net.id]);
+    render();
+  } else if (mode === 'normal' && !hasWireDraft() && !labelMode && !moveMode && !copyMode && !deleteMode
+      && !hasSelectableObjectAt(w)) {
+    // Double-clicking empty paper opens the insert menu right there.
+    cursor = snappedWorld(w);
+    activatePlace();
   }
 });
 

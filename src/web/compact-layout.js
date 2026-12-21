@@ -38,6 +38,9 @@ export const COMPACT_PLACES = [
 ];
 
 const query = globalThis.matchMedia?.(COMPACT_QUERY) || null;
+// Wider than high. The query changes with the layout of the page: on a turn
+// of a tablet, Safari can send the resize event before that layout.
+const landscapeQuery = globalThis.matchMedia?.('(orientation: landscape)') || null;
 const listeners = new Set();
 
 /** Whether the window uses the small-screen layout. */
@@ -45,7 +48,7 @@ export const compactLayout = () => !!query?.matches;
 
 /** Whether the small-screen layout is on its side: wider than high. The dock
  *  is then a rail at the left, and the sheets are panels at the right. */
-export const compactLandscape = () => compactLayout() && window.innerWidth > window.innerHeight;
+export const compactLandscape = () => compactLayout() && (landscapeQuery ? landscapeQuery.matches : window.innerWidth > window.innerHeight);
 
 /** Run `fn(compact)` after each change of the layout. Returns a function that
  *  stops it. */
@@ -125,6 +128,7 @@ function measureBars() {
   const observer = new ResizeObserver(measure);
   for (const el of [top, dock]) if (el) observer.observe(el);
   window.addEventListener('resize', measure);
+  landscapeQuery?.addEventListener('change', measure);
 }
 
 /** Set the layout now, and again at each change of the window's size. */
@@ -132,8 +136,10 @@ export function installCompactLayout() {
   apply();
   query?.addEventListener('change', apply);
   // A turn of the phone changes the orientation within the layout.
-  window.addEventListener('resize', () => {
+  const turned = () => {
     if (syncOrientation()) for (const fn of listeners) fn(compactLayout());
-  });
+  };
+  window.addEventListener('resize', turned);
+  landscapeQuery?.addEventListener('change', turned);
   measureBars();
 }

@@ -61804,7 +61804,7 @@ function openAiDialog({ task = lastTask } = {}) {
   showTask(current);
   document.body.append(dialog);
   dialog.showModal();
-  // On a phone the keyboard waits for a tap: it covers the dialog.
+  // In the touch layout, the keyboard waits for a tap: it covers the dialog.
   if (!compactLayout()) request.focus();
 }
 
@@ -63226,7 +63226,7 @@ function openAnalysisDialog(targetNetId, { focus = true } = {}) {
   syncAnalysisButton(true);
   // Shift+S gives the window the keyboard, not its first field, so Shift+S
   // there closes it again.
-  // On a phone, a focused field scrolls the sheet past its mode row.
+  // In the touch layout, a focused field scrolls the sheet past its mode row.
   if (focus && !compactLayout()) analysisInput?.focus();
   else analysisDialog.focus({ preventScroll: true });
 }
@@ -77546,6 +77546,9 @@ const COMPACT_PLACES = [
 ];
 
 const query = globalThis.matchMedia?.(COMPACT_QUERY) || null;
+// Wider than high. The query changes with the layout of the page: on a turn
+// of a tablet, Safari can send the resize event before that layout.
+const landscapeQuery = globalThis.matchMedia?.('(orientation: landscape)') || null;
 const listeners = new Set();
 
 /** Whether the window uses the small-screen layout. */
@@ -77553,7 +77556,7 @@ const compactLayout = () => !!query?.matches;
 
 /** Whether the small-screen layout is on its side: wider than high. The dock
  *  is then a rail at the left, and the sheets are panels at the right. */
-const compactLandscape = () => compactLayout() && window.innerWidth > window.innerHeight;
+const compactLandscape = () => compactLayout() && (landscapeQuery ? landscapeQuery.matches : window.innerWidth > window.innerHeight);
 
 /** Run `fn(compact)` after each change of the layout. Returns a function that
  *  stops it. */
@@ -77633,6 +77636,7 @@ function measureBars() {
   const observer = new ResizeObserver(measure);
   for (const el of [top, dock]) if (el) observer.observe(el);
   window.addEventListener('resize', measure);
+  landscapeQuery?.addEventListener('change', measure);
 }
 
 /** Set the layout now, and again at each change of the window's size. */
@@ -77640,9 +77644,11 @@ function installCompactLayout() {
   apply();
   query?.addEventListener('change', apply);
   // A turn of the phone changes the orientation within the layout.
-  window.addEventListener('resize', () => {
+  const turned = () => {
     if (syncOrientation()) for (const fn of listeners) fn(compactLayout());
-  });
+  };
+  window.addEventListener('resize', turned);
+  landscapeQuery?.addEventListener('change', turned);
   measureBars();
 }
 
@@ -83064,7 +83070,7 @@ function startNewDocument() {
   editor.cursor = { x: 0, y: 0 };
   editor.view = viewFromCenter(0, 0);
   render();
-  // On a small screen a focused field opens the keyboard over the drawing.
+  // In the touch layout a focused field opens the keyboard over the drawing.
   if (!compactLayout()) circuitNameEl.focus();
   renderSaveState();
   logLine(newDesignMessage());
@@ -85967,7 +85973,7 @@ function clearOfOthers(pane, size, at, others) {
   return inside.reduce((best, p) => (covered(p) < covered(best) ? p : best), at);
 }
 
-/** On a small screen a window is a sheet above the dock, at one of these
+/** In the touch layout a window is a sheet above the dock, at one of these
  *  heights: its title bar, half of the pane, or all of it. */
 const SHEET_DETENTS = ['peek', 'half', 'full'];
 /** A drag on a sheet's title bar shorter than this is a tap, in px. */
@@ -85975,7 +85981,7 @@ const SHEET_TAP = 6;
 /** How long after a drag from a button its click is not a press, in ms. */
 const SHEET_CLICK_MS = 400;
 
-/** The room between floating cards on a small screen (style.css
+/** The room between floating cards in the touch layout (style.css
  *  `--float-gap`), in px. */
 function floatGap() {
   return parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--float-gap')) || 0;
@@ -85984,7 +85990,7 @@ function floatGap() {
 /** The windows in the order that they came to the front, the last one front. */
 const raisedOrder = [];
 
-/** On a small screen one sheet shows: the window at the front, else the
+/** In the touch layout one sheet shows: the window at the front, else the
  *  last one raised that is still open. The root's `--compact-sheet` holds its
  *  height, and the selection bar sits above it. */
 function syncSheets() {
@@ -86140,7 +86146,7 @@ function floatingWindow(el, { key, onClose, place = PLACE.topRight, resizable = 
   // the others are still there).
   let opened = null;
   const placed = () => Number.isFinite(stored?.x) && Number.isFinite(stored?.y);
-  // On a small screen: a sheet's height for each detent, from the pane.
+  // In the touch layout: a sheet's height for each detent, from the pane.
   const sheetHeights = () => {
     // On its side a sheet is a panel at the right, as high as the pane.
     // A sheet floats above the dock, clear of it and of the top by a gap.
@@ -86342,7 +86348,7 @@ function floatingWindow(el, { key, onClose, place = PLACE.topRight, resizable = 
   raisers.set(el, raise);
   el.addEventListener('pointerdown', raise, true);
 
-  // On a small screen the title bar sets the sheet's height: a drag takes
+  // In the touch layout the title bar sets the sheet's height: a drag takes
   // it to the nearest detent, and a tap folds it to its title bar or opens it.
   const setDetent = (next) => {
     stored = { ...stored, detent: next };
@@ -86573,7 +86579,7 @@ function floatingWindow(el, { key, onClose, place = PLACE.topRight, resizable = 
   observers[1]?.observe(el);
   if (stored?.docked && !compactLayout()) setDocked(true, { remember: false });
   syncDockButton();
-  // A small screen has no side panel beside the drawing: a docked window is
+  // The touch layout has no side panel beside the drawing: a docked window is
   // a sheet there, and docks again when the window grows.
   // Shown or hidden by any path, the sheets choose the one that shows.
   // A window that shows comes to the front.
@@ -88813,7 +88819,7 @@ function renderGuide(guide) {
   if (!host) return;
   host.replaceChildren();
   if (!guide) return;
-  // On a phone the guide takes the place of the list: a button goes back to it.
+  // In the touch layout, the guide takes the place of the list: a button goes back to it.
   const back = Object.assign(document.createElement('button'), { type: 'button', className: 'help-guide-back compact-only' });
   back.append(buttonIcon('chevron-left'), 'All guides');
   back.addEventListener('click', () => setGuideRead(false));
@@ -88885,7 +88891,7 @@ function renderGuides() {
   renderGuide(guides.find((guide) => guide.id === shownGuide));
 }
 
-/** On a phone, show the guide (true) or the list of the guides (false). */
+/** In the touch layout, show the guide (true) or the list of the guides (false). */
 function setGuideRead(read) {
   document.querySelector('.help-guides')?.toggleAttribute('data-reading', read);
   document.getElementById('help-guide')?.scrollTo?.(0, 0);
@@ -88913,7 +88919,7 @@ function showTab(name) {
   if (name === 'math') renderMath();
   if (name === 'tips') renderTips();
   if (name === 'guides') renderGuides();
-  // On a phone a search field takes focus only from a tap: no keyboard opens.
+  // In the touch layout, a search field takes focus only from a tap: no keyboard opens.
   if (name === 'keys' && !compactLayout()) helpSearch?.focus();
   else if (name === 'guides' && !compactLayout()) document.getElementById('help-guide-search')?.focus();
   else helpDialog.querySelector(`[data-help-tab="${name}"]`)?.focus();
@@ -91111,7 +91117,7 @@ onVisibleSpan(() => {
 function placeInsertMenu() {
   const visible = visibleSpan();
   insertMenu.style.setProperty('--visible-h', `${visible.height}px`);
-  // On a small screen the menu is a sheet above the dock (style.css).
+  // In the touch layout the menu is a sheet above the dock (style.css).
   if (compactLayout()) {
     insertMenu.style.left = '';
     insertMenu.style.top = '';
@@ -93573,7 +93579,7 @@ __exports.hideLoupe = hideLoupe;
 let drawingLayers, clientToWorld; __bind(() => { ({ drawingLayers, clientToWorld } = __require("src/web/canvas-view.js")); });
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
 /**
- * A loupe above the finger: on a small screen, a wire drag shows the drawing
+ * A loupe above the finger: in the touch layout, a wire drag shows the drawing
  * under the finger larger, with a cross at the point. The loupe holds a copy
  * of the drawing's layers, made again after the drawing changes.
  */
@@ -100712,10 +100718,10 @@ function liftedPress(ev) {
   return { ...event, clientY: Math.max(top, ev.clientY - GHOST_LIFT_PX) };
 }
 
-/** The drags of a wire or of its point: on a small screen, a loupe shows them. */
+/** The drags of a wire or of its point: in the touch layout, a loupe shows them. */
 const LOUPE_DRAGS = new Set(['pinwire', 'wirestroke', 'wirepick', 'wireseg', 'floatingwire', 'annotationendpoint', 'annotationbend']);
 
-/** Show the loupe above a finger that draws or drags a wire on a small screen. */
+/** Show the loupe above a finger that draws or drags a wire in the touch layout. */
 function syncTouchLoupe(ev) {
   if (compactLayout() && ev.pointerType === 'touch' && (wire || LOUPE_DRAGS.has(drag?.mode))) showLoupe(ev.clientX, ev.clientY);
   else hideLoupe();
@@ -101092,18 +101098,16 @@ canvasEl.addEventListener('dblclick', (ev) => {
   // The press scheduled the edit of a label: this opens it now, one time.
   if (target?.kind === 'label') deferredLabelEdit = null;
   if (editTextOf(target, w)) return;
-  {
-    if (target?.kind === 'wire') {
-      selectedWire = null;
-      selectedWires.clear();
-      selectedNets = new Set([target.hit.net.id]);
-      render();
-    } else if (mode === 'normal' && !hasWireDraft() && !labelMode && !moveMode && !copyMode && !deleteMode
-        && !hasSelectableObjectAt(w)) {
-      // Double-clicking empty paper opens the insert menu right there.
-      cursor = snappedWorld(w);
-      activatePlace();
-    }
+  if (target?.kind === 'wire') {
+    selectedWire = null;
+    selectedWires.clear();
+    selectedNets = new Set([target.hit.net.id]);
+    render();
+  } else if (mode === 'normal' && !hasWireDraft() && !labelMode && !moveMode && !copyMode && !deleteMode
+      && !hasSelectableObjectAt(w)) {
+    // Double-clicking empty paper opens the insert menu right there.
+    cursor = snappedWorld(w);
+    activatePlace();
   }
 });
 
@@ -110057,7 +110061,7 @@ function openPicker(win) {
     pick: (doc) => setDocument(win, doc),
   });
   menu.appendChild(group);
-  // On a small screen a focused field opens the keyboard over the list.
+  // In the touch layout a focused field opens the keyboard over the list.
   if (!compactLayout()) search.focus();
 }
 
@@ -110383,7 +110387,7 @@ function keyboardCover() {
   return Math.max(0, Math.round(window.innerHeight - top - height));
 }
 
-/** Put `keyboardCover()` in the root's `--keyboard-h`. On a small screen the
+/** Put `keyboardCover()` in the root's `--keyboard-h`. In the touch layout the
  *  sheets sit above it (style.css). */
 function syncKeyboardCover() {
   const cover = keyboardCover();
@@ -110655,7 +110659,7 @@ __exports.sidePanelVisible = sidePanelVisible;
 __exports.setSidePanelVisible = setSidePanelVisible;
 __exports.toggleSidePanel = toggleSidePanel;
 __exports.installSidePanel = installSidePanel;
-let COMPACT_QUERY; __bind(() => { ({ COMPACT_QUERY } = __require("src/web/compact-layout.js")); });
+let compactLayout, onCompactLayoutChange; __bind(() => { ({ compactLayout, onCompactLayoutChange } = __require("src/web/compact-layout.js")); });
 let INTERFACE_PIN_TYPES, REFERENCE_MARKER_TYPES, componentLabelText, isReferenceMarker, componentNameIdentity, parseLabelRuns, applyMarkup; __bind(() => { ({ INTERFACE_PIN_TYPES, REFERENCE_MARKER_TYPES, componentLabelText, isReferenceMarker, componentNameIdentity, parseLabelRuns, applyMarkup } = __require("src/core/model.js")); });
 let isTexSource, switchPhase; __bind(() => { ({ isTexSource, switchPhase } = __require("src/core/beats.js")); });
 let resolveColor; __bind(() => { ({ resolveColor } = __require("src/core/style.js")); });
@@ -111372,12 +111376,11 @@ function setPanelCollapsed(name, collapsed) {
 // toggle collapses it, remembered per browser. The small-screen layout
 // (compact-layout.js, style.css) slides it over the canvas as a drawer that
 // starts closed and closes on a canvas press or Escape.
-const narrowPanelQuery = window.matchMedia(COMPACT_QUERY);
 
 const SIDE_PANEL_COLLAPSED_KEY = 'mosfeteer.sidePanelCollapsed';
 
 function sidePanelVisible() {
-  return narrowPanelQuery.matches
+  return compactLayout()
     ? document.body.classList.contains('side-panel-open')
     : !document.body.classList.contains('side-panel-collapsed');
 }
@@ -111390,7 +111393,7 @@ function syncSidePanelToggle() {
 }
 
 function setSidePanelVisible(visible) {
-  if (narrowPanelQuery.matches) {
+  if (compactLayout()) {
     document.body.classList.toggle('side-panel-open', visible);
   } else {
     document.body.classList.toggle('side-panel-collapsed', !visible);
@@ -111443,7 +111446,11 @@ function installSidePanel() {
     document.body.classList.toggle('side-panel-collapsed', localStorage.getItem(SIDE_PANEL_COLLAPSED_KEY) === '1');
   } catch {}
 
-  narrowPanelQuery.addEventListener('change', () => {
+  // A change of the layout closes the drawer. A turn of the screen keeps it.
+  let wasCompact = compactLayout();
+  onCompactLayoutChange((compact) => {
+    if (compact === wasCompact) return;
+    wasCompact = compact;
     document.body.classList.remove('side-panel-open');
     syncSidePanelToggle();
   });
@@ -111466,13 +111473,13 @@ function installSidePanel() {
   });
 
   document.querySelector('.canvas-pane')?.addEventListener('pointerdown', (ev) => {
-    if (narrowPanelQuery.matches && document.body.classList.contains('side-panel-open') && ev.target !== sidePanelToggleEl && !sidePanelToggleEl?.contains(ev.target)) {
+    if (compactLayout() && document.body.classList.contains('side-panel-open') && ev.target !== sidePanelToggleEl && !sidePanelToggleEl?.contains(ev.target)) {
       setSidePanelVisible(false);
     }
   }, true);
 
   window.addEventListener('keydown', (ev) => {
-    if (ev.key !== 'Escape' || !narrowPanelQuery.matches || !document.body.classList.contains('side-panel-open')) return;
+    if (ev.key !== 'Escape' || !compactLayout() || !document.body.classList.contains('side-panel-open')) return;
     if (!sidePanelEl?.contains(document.activeElement)) return;
     setSidePanelVisible(false);
     canvasEl.focus({ preventScroll: true });
@@ -119419,7 +119426,7 @@ function installToolbarUi() {
       }
     });
     menu.addEventListener('click', (ev) => {
-      // On a small screen the sheet covers the drawing: a toggle closes it too.
+      // In the touch layout the sheet covers the drawing: a toggle closes it too.
       if (ev.target.closest?.(compactLayout() ? '[role^="menuitem"]' : '[role="menuitem"]')) closeToolbarMenu(button, menu);
     });
     menu.addEventListener('mouseover', (ev) => {

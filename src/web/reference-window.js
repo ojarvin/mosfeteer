@@ -651,7 +651,7 @@ function openPicker(win) {
     pick: (doc) => setDocument(win, doc),
   });
   menu.appendChild(group);
-  // On a small screen a focused field opens the keyboard over the list.
+  // In the touch layout a focused field opens the keyboard over the list.
   if (!compactLayout()) search.focus();
 }
 

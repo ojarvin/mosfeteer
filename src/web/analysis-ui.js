@@ -873,7 +873,7 @@ function openAnalysisDialog(targetNetId, { focus = true } = {}) {
   syncAnalysisButton(true);
   // Shift+S gives the window the keyboard, not its first field, so Shift+S
   // there closes it again.
-  // On a phone, a focused field scrolls the sheet past its mode row.
+  // In the touch layout, a focused field scrolls the sheet past its mode row.
   if (focus && !compactLayout()) analysisInput?.focus();
   else analysisDialog.focus({ preventScroll: true });
 }

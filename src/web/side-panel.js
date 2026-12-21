@@ -4,7 +4,7 @@
  * showing or hiding the panel (a drawer on narrow windows).
  */
 
-import { COMPACT_QUERY } from './compact-layout.js';
+import { compactLayout, onCompactLayoutChange } from './compact-layout.js';
 import { INTERFACE_PIN_TYPES, REFERENCE_MARKER_TYPES, componentLabelText, isReferenceMarker, componentNameIdentity, parseLabelRuns, applyMarkup } from '../core/model.js';
 import { isTexSource, switchPhase } from '../core/beats.js';
 import { resolveColor } from '../core/style.js';
@@ -691,12 +691,11 @@ export function setPanelCollapsed(name, collapsed) {
 // toggle collapses it, remembered per browser. The small-screen layout
 // (compact-layout.js, style.css) slides it over the canvas as a drawer that
 // starts closed and closes on a canvas press or Escape.
-const narrowPanelQuery = window.matchMedia(COMPACT_QUERY);
 
 const SIDE_PANEL_COLLAPSED_KEY = 'mosfeteer.sidePanelCollapsed';
 
 export function sidePanelVisible() {
-  return narrowPanelQuery.matches
+  return compactLayout()
     ? document.body.classList.contains('side-panel-open')
     : !document.body.classList.contains('side-panel-collapsed');
 }
@@ -709,7 +708,7 @@ function syncSidePanelToggle() {
 }
 
 export function setSidePanelVisible(visible) {
-  if (narrowPanelQuery.matches) {
+  if (compactLayout()) {
     document.body.classList.toggle('side-panel-open', visible);
   } else {
     document.body.classList.toggle('side-panel-collapsed', !visible);
@@ -762,7 +761,11 @@ export function installSidePanel() {
     document.body.classList.toggle('side-panel-collapsed', localStorage.getItem(SIDE_PANEL_COLLAPSED_KEY) === '1');
   } catch {}
 
-  narrowPanelQuery.addEventListener('change', () => {
+  // A change of the layout closes the drawer. A turn of the screen keeps it.
+  let wasCompact = compactLayout();
+  onCompactLayoutChange((compact) => {
+    if (compact === wasCompact) return;
+    wasCompact = compact;
     document.body.classList.remove('side-panel-open');
     syncSidePanelToggle();
   });
@@ -785,13 +788,13 @@ export function installSidePanel() {
   });
 
   document.querySelector('.canvas-pane')?.addEventListener('pointerdown', (ev) => {
-    if (narrowPanelQuery.matches && document.body.classList.contains('side-panel-open') && ev.target !== sidePanelToggleEl && !sidePanelToggleEl?.contains(ev.target)) {
+    if (compactLayout() && document.body.classList.contains('side-panel-open') && ev.target !== sidePanelToggleEl && !sidePanelToggleEl?.contains(ev.target)) {
       setSidePanelVisible(false);
     }
   }, true);
 
   window.addEventListener('keydown', (ev) => {
-    if (ev.key !== 'Escape' || !narrowPanelQuery.matches || !document.body.classList.contains('side-panel-open')) return;
+    if (ev.key !== 'Escape' || !compactLayout() || !document.body.classList.contains('side-panel-open')) return;
     if (!sidePanelEl?.contains(document.activeElement)) return;
     setSidePanelVisible(false);
     canvasEl.focus({ preventScroll: true });

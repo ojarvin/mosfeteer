@@ -390,7 +390,7 @@ onVisibleSpan(() => {
 function placeInsertMenu() {
   const visible = visibleSpan();
   insertMenu.style.setProperty('--visible-h', `${visible.height}px`);
-  // On a small screen the menu is a sheet above the dock (style.css).
+  // In the touch layout the menu is a sheet above the dock (style.css).
   if (compactLayout()) {
     insertMenu.style.left = '';
     insertMenu.style.top = '';

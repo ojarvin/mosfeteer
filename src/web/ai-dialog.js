@@ -297,7 +297,7 @@ export function openAiDialog({ task = lastTask } = {}) {
   showTask(current);
   document.body.append(dialog);
   dialog.showModal();
-  // On a phone the keyboard waits for a tap: it covers the dialog.
+  // In the touch layout, the keyboard waits for a tap: it covers the dialog.
   if (!compactLayout()) request.focus();
 }
 

@@ -817,7 +817,7 @@ export function installToolbarUi() {
       }
     });
     menu.addEventListener('click', (ev) => {
-      // On a small screen the sheet covers the drawing: a toggle closes it too.
+      // In the touch layout the sheet covers the drawing: a toggle closes it too.
       if (ev.target.closest?.(compactLayout() ? '[role^="menuitem"]' : '[role="menuitem"]')) closeToolbarMenu(button, menu);
     });
     menu.addEventListener('mouseover', (ev) => {

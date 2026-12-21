@@ -1425,7 +1425,7 @@ export function startNewDocument() {
   editor.cursor = { x: 0, y: 0 };
   editor.view = viewFromCenter(0, 0);
   render();
-  // On a small screen a focused field opens the keyboard over the drawing.
+  // In the touch layout a focused field opens the keyboard over the drawing.
   if (!compactLayout()) circuitNameEl.focus();
   renderSaveState();
   logLine(newDesignMessage());
