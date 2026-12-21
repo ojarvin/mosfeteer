@@ -4,18 +4,23 @@
  * `work` after they are on screen, and leaves them up a moment past a quick
  * one, so a Derive reads as one even when it is fast.
  *
- * `deriveInThread(circuit, form, onProgress)` derives the small-signal
- * report in a worker thread (optimize-worker.js). The page stays
- * responsive, and `stopDerive()` stops the solve: the solve there has a
- * large budget, and `onProgress(steps)` tells how far it has come. Where no
- * worker starts, it derives here, with the default budget.
+ * `analyzeInThread(job, button)` runs an analysis in a worker thread
+ * (optimize-worker.js): the small-signal Derive (`derive`), the signal-flow
+ * one (`signal-flow`), and the switched-capacitor one (`switched-cap`).
+ * The page stays responsive, the solve there has a large budget, and Stop
+ * ends it: the mode's Derive button is Stop during the run, and
+ * `stopDerive()` stops it. A run longer than one second shows its time and
+ * its steps above the window's buttons. Where no worker starts, the mode
+ * derives here, with the default budget.
  */
 
 import { afterPaint, busyIndicator } from './busy-indicator.js';
 import { startWorker } from './worker-thread.js';
-import { STOPPABLE_MAX_OPERATIONS } from '../core/analysis/rational.js';
+import { inputText } from './touch-bar.js';
+import { numberText } from '../core/number-text.js';
 
 const SHOWN_AT_LEAST = 250; // ms
+const PROGRESS_SHOWN_MS = 1000; // a run this long shows its progress
 
 const busy = busyIndicator({ label: 'Deriving' });
 let pending = 0;
@@ -41,35 +46,76 @@ export function deriving(work) {
   });
 }
 
+/** A Derive button's label: Stop during its run. */
+function setButtonBusy(button, on) {
+  if (!button) return;
+  const text = [...button.childNodes].find((node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim());
+  if (text) text.textContent = on ? 'Stop' : 'Derive';
+  button.title = on ? 'Stop the derivation (Enter)' : 'Derive (Enter)';
+  button.classList.toggle('is-busy', on);
+  button.closest('form')?.setAttribute('aria-busy', String(on));
+}
+
+/** The line above the window's buttons that tells how far a long run has
+ *  come: its time and its steps, each second. Returns { steps(count), stop() }. */
+function showProgress() {
+  const el = document.getElementById('analysis-progress');
+  const start = performance.now();
+  let steps = 0;
+  const show = () => {
+    if (!el) return;
+    const seconds = Math.round((performance.now() - start) / 1000);
+    const done = steps ? `, ${numberText(steps / 1e6, 2)} million steps` : '';
+    el.textContent = inputText(`Deriving: ${seconds} s${done}. To stop, click Stop.`);
+    el.hidden = false;
+  };
+  let ticker = setTimeout(function tick() {
+    show();
+    ticker = setTimeout(tick, 1000);
+  }, PROGRESS_SHOWN_MS);
+  return {
+    steps: (count) => { steps = count; },
+    stop: () => {
+      clearTimeout(ticker);
+      if (el) el.hidden = true;
+    },
+  };
+}
+
 let thread = null;
 let threadJob = null;
 let nextJob = 0;
 
 /**
- * Derive in the worker thread, with the dots shown. Resolves to
- * `{ report }`, `{ error }`, `{ here: true }` when the page must derive it
- * itself, or `{ stopped: true }` after `stopDerive()`.
+ * Run `job` ({ type, ...its data }) in the worker thread, with the dots,
+ * `button` as Stop, and the progress line. Resolves to `{ result }`,
+ * `{ error }`, `{ here: true }` when the page must run it itself, or
+ * `{ stopped: true }` after `stopDerive()` or a newer run.
  */
-export function deriveInThread(circuitJson, form, onProgress = () => {}) {
+export function analyzeInThread(job, button = null) {
   stopDerive();
   thread ||= startWorker();
   if (!thread) return Promise.resolve({ here: true });
   const hide = showDots();
+  const progress = showProgress();
+  setButtonBusy(button, true);
   const id = ++nextJob;
   return new Promise((resolve) => {
-    const finish = (result) => {
+    const finish = (outcome) => {
       if (threadJob?.id !== id) return;
       threadJob = null;
       thread?.removeEventListener('message', onMessage);
       thread?.removeEventListener('error', onError);
       hide();
-      resolve(result);
+      progress.stop();
+      setButtonBusy(button, false);
+      resolve(outcome);
     };
     const onMessage = ({ data }) => {
       if (data?.id !== id) return;
-      if (data.type === 'derive-progress') onProgress(data.steps);
-      if (data.type !== 'derived') return;
-      finish(data.here ? { here: true } : data.error ? { error: data.error } : { report: data.report });
+      if (data.type === 'analysis-progress') progress.steps(data.steps);
+      if (data.type !== 'analyzed') return;
+      finish(data.here ? { here: true } : data.error ? { error: data.error } : { result: data.result });
     };
     // A worker that cannot run answers nothing: the next Derive starts a new one.
     const onError = () => {
@@ -81,12 +127,12 @@ export function deriveInThread(circuitJson, form, onProgress = () => {}) {
     threadJob = { id, finish };
     thread.addEventListener('message', onMessage);
     thread.addEventListener('error', onError);
-    thread.postMessage({ type: 'derive', id, circuit: circuitJson, form: { ...form, maxOperations: STOPPABLE_MAX_OPERATIONS } });
+    thread.postMessage({ ...job, id });
   });
 }
 
-/** Stop the derive that runs: the thread ends, and a new one starts for
- *  the next Derive. Returns false when no derive runs. */
+/** Stop the run that goes on: the thread ends, and a new one starts for
+ *  the next Derive. Returns false when no run goes on. */
 export function stopDerive() {
   if (!threadJob) return false;
   const { finish } = threadJob;

@@ -13585,7 +13585,15 @@ function isNegativeNumber(value) {
   return isNumber(value) && value.numerator < 0n;
 }
 
+/** A product with its whole-number factors as one coefficient first, as
+ *  the sign tests and the output read it: -g_{m3} r_{o3}, never -1 g_{m3} r_{o3}. */
+function coefficientFirst(value) {
+  if (value?.kind !== 'multiply' || !value.factors.some((factor, index) => index > 0 && isNumber(factor) && factor.denominator === 1n)) return value;
+  return displayProduct(value.factors);
+}
+
 function isNegative(value) {
+  value = coefficientFirst(value);
   if (isNegativeNumber(value)) return true;
   if (value?.kind === 'rational') return isNegative(value.numerator);
   return value?.kind === 'multiply' && isNegativeNumber(value.factors[0]);
@@ -13720,6 +13728,7 @@ function absoluteNumber(value) {
 }
 
 function unsigned(value) {
+  value = coefficientFirst(value);
   if (isNegativeNumber(value)) return absoluteNumber(value);
   if (value?.kind === 'rational' && isNegative(value.numerator)) {
     return Object.freeze({ ...value, numerator: unsigned(value.numerator) });
@@ -62078,29 +62087,35 @@ __exports.ALIGN_SOURCE_HINT = ALIGN_SOURCE_HINT;
 
 __modules["src/web/analysis-busy.js"] = function (__require, __exports) {
 __exports.deriving = deriving;
-__exports.deriveInThread = deriveInThread;
+__exports.analyzeInThread = analyzeInThread;
 __exports.stopDerive = stopDerive;
 let afterPaint, busyIndicator; __bind(() => { ({ afterPaint, busyIndicator } = __require("src/web/busy-indicator.js")); });
 let startWorker; __bind(() => { ({ startWorker } = __require("src/web/worker-thread.js")); });
-let STOPPABLE_MAX_OPERATIONS; __bind(() => { ({ STOPPABLE_MAX_OPERATIONS } = __require("src/core/analysis/rational.js")); });
+let inputText; __bind(() => { ({ inputText } = __require("src/web/touch-bar.js")); });
+let numberText; __bind(() => { ({ numberText } = __require("src/core/number-text.js")); });
 /**
  * The analysis window's busy dots (busy-indicator.js), beside its title
  * when a Derive runs, whichever mode's: `deriving(work)` shows them, runs
  * `work` after they are on screen, and leaves them up a moment past a quick
  * one, so a Derive reads as one even when it is fast.
  *
- * `deriveInThread(circuit, form, onProgress)` derives the small-signal
- * report in a worker thread (optimize-worker.js). The page stays
- * responsive, and `stopDerive()` stops the solve: the solve there has a
- * large budget, and `onProgress(steps)` tells how far it has come. Where no
- * worker starts, it derives here, with the default budget.
+ * `analyzeInThread(job, button)` runs an analysis in a worker thread
+ * (optimize-worker.js): the small-signal Derive (`derive`), the signal-flow
+ * one (`signal-flow`), and the switched-capacitor one (`switched-cap`).
+ * The page stays responsive, the solve there has a large budget, and Stop
+ * ends it: the mode's Derive button is Stop during the run, and
+ * `stopDerive()` stops it. A run longer than one second shows its time and
+ * its steps above the window's buttons. Where no worker starts, the mode
+ * derives here, with the default budget.
  */
 
 
 
 
 
+
 const SHOWN_AT_LEAST = 250; // ms
+const PROGRESS_SHOWN_MS = 1000; // a run this long shows its progress
 
 const busy = busyIndicator({ label: 'Deriving' });
 let pending = 0;
@@ -62126,35 +62141,76 @@ function deriving(work) {
   });
 }
 
+/** A Derive button's label: Stop during its run. */
+function setButtonBusy(button, on) {
+  if (!button) return;
+  const text = [...button.childNodes].find((node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim());
+  if (text) text.textContent = on ? 'Stop' : 'Derive';
+  button.title = on ? 'Stop the derivation (Enter)' : 'Derive (Enter)';
+  button.classList.toggle('is-busy', on);
+  button.closest('form')?.setAttribute('aria-busy', String(on));
+}
+
+/** The line above the window's buttons that tells how far a long run has
+ *  come: its time and its steps, each second. Returns { steps(count), stop() }. */
+function showProgress() {
+  const el = document.getElementById('analysis-progress');
+  const start = performance.now();
+  let steps = 0;
+  const show = () => {
+    if (!el) return;
+    const seconds = Math.round((performance.now() - start) / 1000);
+    const done = steps ? `, ${numberText(steps / 1e6, 2)} million steps` : '';
+    el.textContent = inputText(`Deriving: ${seconds} s${done}. To stop, click Stop.`);
+    el.hidden = false;
+  };
+  let ticker = setTimeout(function tick() {
+    show();
+    ticker = setTimeout(tick, 1000);
+  }, PROGRESS_SHOWN_MS);
+  return {
+    steps: (count) => { steps = count; },
+    stop: () => {
+      clearTimeout(ticker);
+      if (el) el.hidden = true;
+    },
+  };
+}
+
 let thread = null;
 let threadJob = null;
 let nextJob = 0;
 
 /**
- * Derive in the worker thread, with the dots shown. Resolves to
- * `{ report }`, `{ error }`, `{ here: true }` when the page must derive it
- * itself, or `{ stopped: true }` after `stopDerive()`.
+ * Run `job` ({ type, ...its data }) in the worker thread, with the dots,
+ * `button` as Stop, and the progress line. Resolves to `{ result }`,
+ * `{ error }`, `{ here: true }` when the page must run it itself, or
+ * `{ stopped: true }` after `stopDerive()` or a newer run.
  */
-function deriveInThread(circuitJson, form, onProgress = () => {}) {
+function analyzeInThread(job, button = null) {
   stopDerive();
   thread ||= startWorker();
   if (!thread) return Promise.resolve({ here: true });
   const hide = showDots();
+  const progress = showProgress();
+  setButtonBusy(button, true);
   const id = ++nextJob;
   return new Promise((resolve) => {
-    const finish = (result) => {
+    const finish = (outcome) => {
       if (threadJob?.id !== id) return;
       threadJob = null;
       thread?.removeEventListener('message', onMessage);
       thread?.removeEventListener('error', onError);
       hide();
-      resolve(result);
+      progress.stop();
+      setButtonBusy(button, false);
+      resolve(outcome);
     };
     const onMessage = ({ data }) => {
       if (data?.id !== id) return;
-      if (data.type === 'derive-progress') onProgress(data.steps);
-      if (data.type !== 'derived') return;
-      finish(data.here ? { here: true } : data.error ? { error: data.error } : { report: data.report });
+      if (data.type === 'analysis-progress') progress.steps(data.steps);
+      if (data.type !== 'analyzed') return;
+      finish(data.here ? { here: true } : data.error ? { error: data.error } : { result: data.result });
     };
     // A worker that cannot run answers nothing: the next Derive starts a new one.
     const onError = () => {
@@ -62166,12 +62222,12 @@ function deriveInThread(circuitJson, form, onProgress = () => {}) {
     threadJob = { id, finish };
     thread.addEventListener('message', onMessage);
     thread.addEventListener('error', onError);
-    thread.postMessage({ type: 'derive', id, circuit: circuitJson, form: { ...form, maxOperations: STOPPABLE_MAX_OPERATIONS } });
+    thread.postMessage({ ...job, id });
   });
 }
 
-/** Stop the derive that runs: the thread ends, and a new one starts for
- *  the next Derive. Returns false when no derive runs. */
+/** Stop the run that goes on: the thread ends, and a new one starts for
+ *  the next Derive. Returns false when no run goes on. */
 function stopDerive() {
   if (!threadJob) return false;
   const { finish } = threadJob;
@@ -62392,17 +62448,13 @@ let floatingWindow; __bind(() => { ({ floatingWindow } = __require("src/web/floa
 let refreshModelWindow, showModelWindow; __bind(() => { ({ refreshModelWindow, showModelWindow } = __require("src/web/reference-window.js")); });
 let showPlots; __bind(() => { ({ showPlots } = __require("src/web/plots-window.js")); });
 let arriving; __bind(() => { ({ arriving } = __require("src/web/motion.js")); });
-let deriveInThread, deriving, stopDerive; __bind(() => { ({ deriveInThread, deriving, stopDerive } = __require("src/web/analysis-busy.js")); });
-let numberText; __bind(() => { ({ numberText } = __require("src/core/number-text.js")); });
-let inputText; __bind(() => { ({ inputText } = __require("src/web/touch-bar.js")); });
+let analyzeInThread, deriving, stopDerive; __bind(() => { ({ analyzeInThread, deriving, stopDerive } = __require("src/web/analysis-busy.js")); });
 /**
  * The small-signal analysis dock: its form and remembered settings, running
  * the analysis, the equations, log, netlist, and model tabs, picking a
  * target on the canvas, and annotating results into the drawing. The form's
  * option rules are in core/analysis/options.js and analysis-state.js.
  */
-
-
 
 
 
@@ -63567,59 +63619,11 @@ function showDocumentAnalysis() {
 }
 
 
-/** The Derive button's label: Stop when a derive runs. */
-function setDeriveBusy(on) {
-  const button = document.getElementById('analysis-submit');
-  if (!button) return;
-  const text = [...button.childNodes].find((node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim());
-  if (text) text.textContent = on ? 'Stop' : 'Derive';
-  button.title = on ? 'Stop the derivation (Enter)' : 'Derive (Enter)';
-  button.classList.toggle('is-busy', on);
-  analysisForm?.setAttribute('aria-busy', String(on));
-}
-
-const PROGRESS_SHOWN_MS = 1000; // a Derive this long shows its progress
-
-/** A long Derive shows the time and the steps that it took, after
- *  `PROGRESS_SHOWN_MS`, each second. Returns { steps(count), stop() }. */
-function deriveProgress() {
-  const el = document.getElementById('analysis-progress');
-  const start = performance.now();
-  let steps = 0;
-  const show = () => {
-    const seconds = Math.round((performance.now() - start) / 1000);
-    const done = steps ? `, ${numberText(steps / 1e6, 2)} million steps` : '';
-    if (el) {
-      el.textContent = inputText(`Deriving: ${seconds} s${done}. To stop, click Stop.`);
-      el.hidden = false;
-    }
-  };
-  let ticker = setTimeout(function tick() {
-    show();
-    ticker = setTimeout(tick, 1000);
-  }, PROGRESS_SHOWN_MS);
-  return {
-    steps: (count) => { steps = count; },
-    stop: () => {
-      clearTimeout(ticker);
-      if (el) el.hidden = true;
-    },
-  };
-}
-
 /** Derive `form` (in the worker thread, where one starts) and show it. */
 async function deriveAndShow(form) {
   const circuit = editor.circuit;
   const signature = analysisSignature(circuit);
-  setDeriveBusy(true);
-  const progress = deriveProgress();
-  let outcome;
-  try {
-    outcome = await deriveInThread(circuit.toJSON(), form, progress.steps);
-  } finally {
-    progress.stop();
-    setDeriveBusy(false);
-  }
+  const outcome = await analyzeInThread({ type: 'derive', circuit: circuit.toJSON(), form }, document.getElementById('analysis-submit'));
   if (outcome.stopped) {
     logLine('Stopped the derivation.', 'status');
     return;
@@ -63633,7 +63637,7 @@ async function deriveAndShow(form) {
     deriving(() => showDerived(form, deriveHere(form)));
     return;
   }
-  showDerived(form, outcome.report || adaptCombinedReport({ ok: false, error: `analysis failed: ${outcome.error}` }));
+  showDerived(form, outcome.result || adaptCombinedReport({ ok: false, error: `analysis failed: ${outcome.error}` }));
 }
 
 function deriveHere(form) {
@@ -87964,6 +87968,7 @@ const GUIDES = Object.freeze([
       'Select the **Input node** and the **Output node** in their lists. You can also click **Pick** next to a list, and then click a wire.',
       'If a bias net must be AC ground, type its name in **AC grounds**.',
       'Click **Derive**. The equations show on the **Equations** tab.',
+      'A large circuit can take some minutes. The window shows the time and the steps. To stop, click **Stop**.',
       'To select other transfer functions, noise, or model simplifications, open **Options**. Then click **Derive** again.',
       'Click **Plots** to see the Bode plot. Set the numbers for the plot under **Values**.',
       'To plot the loop gain, type the point where the loop breaks under **Options**, for example ``M1.g``. Click **Derive**. The graph then shows the loop gain, not the voltage gain.',
@@ -106125,7 +106130,9 @@ let Circuit; __bind(() => { ({ Circuit } = __require("src/core/model.js")); });
 let prepareObjective, scoreRequest; __bind(() => { ({ prepareObjective, scoreRequest } = __require("src/core/analysis/optimize.js")); });
 let simulatedMeasures, simulatedSpectrum; __bind(() => { ({ simulatedMeasures, simulatedSpectrum } = __require("src/core/analysis/spectrum-run.js")); });
 let deriveSmallSignal; __bind(() => { ({ deriveSmallSignal } = __require("src/core/analysis/derive.js")); });
-let watchOperationSteps; __bind(() => { ({ watchOperationSteps } = __require("src/core/analysis/rational.js")); });
+let STOPPABLE_MAX_OPERATIONS, watchOperationSteps; __bind(() => { ({ STOPPABLE_MAX_OPERATIONS, watchOperationSteps } = __require("src/core/analysis/rational.js")); });
+let analyzeSignalFlow; __bind(() => { ({ analyzeSignalFlow } = __require("src/core/analysis/signal-flow.js")); });
+let analyzeSwitchedCap, switchedCapStrays; __bind(() => { ({ analyzeSwitchedCap, switchedCapStrays } = __require("src/core/analysis/switched-cap.js")); });
 /**
  * A worker thread for the coefficient optimizer (optimize-ui.js) and the
  * simulated spectrum (signal-flow-ui.js), so the editor stays responsive
@@ -106134,8 +106141,8 @@ let watchOperationSteps; __bind(() => { ({ watchOperationSteps } = __require("sr
  * batch of coefficient numbers it is sent (the quick test, or the long one
  * for `{ verify }`). For `spectrum` it simulates the diagram after and takes
  * its output's spectrum, and `measures` measures one point of a sweep
- * (core/analysis/spectrum-run.js). For `derive` it derives the small-signal
- * report (core/analysis/derive.js) for the analysis window.
+ * (core/analysis/spectrum-run.js). For `derive`, `signal-flow`, and
+ * `switched-cap` it runs the analysis window's Derive (`ANALYSES`).
  */
 
 
@@ -106144,7 +106151,55 @@ let watchOperationSteps; __bind(() => { ({ watchOperationSteps } = __require("sr
 
 
 
-const PROGRESS_MS = 250; // the least time between two progress messages of a derive
+
+
+const PROGRESS_MS = 250; // the least time between two progress messages of an analysis
+
+/** The analyses that the window's Derive runs here (analysis-busy.js), each
+ *  with the large budget: the page can stop them. */
+const ANALYSES = {
+  derive({ circuit, form }) {
+    const report = deriveSmallSignal(Circuit.fromJSON(circuit), { ...form, maxOperations: STOPPABLE_MAX_OPERATIONS });
+    // The solve's arithmetic (functions) stays here: the window does not read it.
+    if (report.details?.pipeline?.system) delete report.details.pipeline.system.ops;
+    return report;
+  },
+  'signal-flow': ({ circuit, options }) => analyzeSignalFlow(Circuit.fromJSON(circuit), options),
+  'switched-cap'({ circuit, options, strays }) {
+    const drawing = Circuit.fromJSON(circuit);
+    const large = { maxOperations: STOPPABLE_MAX_OPERATIONS, strayMaxOperations: STOPPABLE_MAX_OPERATIONS };
+    const result = analyzeSwitchedCap(drawing, { ...options, ...large });
+    // The plates' strays, when asked for: H(z) again per plate node.
+    return { result, strays: result.ok && strays ? switchedCapStrays(drawing, { ...options, ...large }) : null };
+  },
+};
+
+/** Run one analysis of `ANALYSES`, and tell the page its steps on the way. */
+function analyze(data) {
+  // At most four times a second.
+  let told = 0;
+  watchOperationSteps((steps) => {
+    const now = Date.now();
+    if (now - told < PROGRESS_MS) return;
+    told = now;
+    self.postMessage({ type: 'analysis-progress', id: data.id, steps });
+  });
+  let result;
+  try {
+    result = ANALYSES[data.type](data);
+  } catch (error) {
+    self.postMessage({ type: 'analyzed', id: data.id, error: error.message });
+    return;
+  } finally {
+    watchOperationSteps(null);
+  }
+  try {
+    self.postMessage({ type: 'analyzed', id: data.id, result });
+  } catch {
+    // A result that cannot be copied: the page runs it again itself.
+    self.postMessage({ type: 'analyzed', id: data.id, here: true });
+  }
+}
 
 let objective = null;
 
@@ -106168,32 +106223,8 @@ self.addEventListener('message', ({ data }) => {
     self.postMessage({ type: 'scores', id: data.id, scores });
   } else if (data.type === 'spectrum') {
     self.postMessage({ type: 'spectrum', id: data.id, ...simulatedSpectrum(data) });
-  } else if (data.type === 'derive') {
-    let report;
-    // The page shows how far a long solve has come, at most four times a second.
-    let told = 0;
-    watchOperationSteps((steps) => {
-      const now = Date.now();
-      if (now - told < PROGRESS_MS) return;
-      told = now;
-      self.postMessage({ type: 'derive-progress', id: data.id, steps });
-    });
-    try {
-      report = deriveSmallSignal(Circuit.fromJSON(data.circuit), data.form);
-    } catch (error) {
-      self.postMessage({ type: 'derived', id: data.id, error: error.message });
-      return;
-    } finally {
-      watchOperationSteps(null);
-    }
-    // The solve's arithmetic (functions) stays here: the window does not read it.
-    if (report.details?.pipeline?.system) delete report.details.pipeline.system.ops;
-    try {
-      self.postMessage({ type: 'derived', id: data.id, report });
-    } catch {
-      // A report that cannot be copied: the page derives it again itself.
-      self.postMessage({ type: 'derived', id: data.id, here: true });
-    }
+  } else if (Object.hasOwn(ANALYSES, data.type)) {
+    analyze(data);
   } else if (data.type === 'measures') {
     self.postMessage({ type: 'measures', id: data.id, index: data.index, ...simulatedMeasures(data) });
   }
@@ -111625,7 +111656,7 @@ let fractionText; __bind(() => { ({ fractionText } = __require("src/core/analysi
 let normalizeBand; __bind(() => { ({ normalizeBand } = __require("src/core/analysis/optimize-setup.js")); });
 let controlPair, el, mathSpan, onFieldCommit; __bind(() => { ({ controlPair, element: el, mathSpan, onFieldCommit } = __require("src/web/dom.js")); });
 let netPicker; __bind(() => { ({ netPicker } = __require("src/web/net-picker.js")); });
-let deriving; __bind(() => { ({ deriving } = __require("src/web/analysis-busy.js")); });
+let analyzeInThread, deriving, stopDerive; __bind(() => { ({ analyzeInThread, deriving, stopDerive } = __require("src/web/analysis-busy.js")); });
 let startWorker; __bind(() => { ({ startWorker } = __require("src/web/worker-thread.js")); });
 let differing, differingNames, freeTraceColor, heldName, heldNumber, heldTraces, holdButton, holdKey, liveName, traceLegendRow; __bind(() => { ({ differing, differingNames, freeTraceColor, heldName, heldNumber, heldTraces, holdButton, holdKey, liveName, traceLegendRow } = __require("src/web/trace-hold.js")); });
 let installSweepPlot, progressText, showSweep, sweepPlotPoints, sweepPlotProblem, sweepPlotUpdate, sweepSection; __bind(() => { ({ installSweepPlot, progressText, showSweep, sweepPlotPoints, sweepPlotProblem, sweepPlotUpdate, sweepSection } = __require("src/web/sweep-plot.js")); });
@@ -113472,15 +113503,28 @@ function rootRow(label, roots, variable, at = '') {
   ]);
 }
 
-/** Derive, with the analysis window's busy dots up when it runs. */
-function derive() {
-  deriving(deriveNow);
+/** Derive in the worker thread (analysis-busy.js), with its Stop and
+ *  progress. Where no worker starts, derive here. A run that goes on
+ *  stops instead. */
+async function derive() {
+  if (stopDerive()) return;
+  const circuit = editor.circuit;
+  const revision = editor.modelRevision;
+  const options = { output: flow().output, sources: flow().sources, values: resolved() };
+  const outcome = await analyzeInThread({ type: 'signal-flow', circuit: circuit.toJSON(), options }, analysisDialog.querySelector('.signal-flow-derive'));
+  if (outcome.stopped || editor.circuit !== circuit) return;
+  if (outcome.here) {
+    deriving(() => showDerived(analyzeSignalFlow(editor.circuit, options), editor.modelRevision));
+    return;
+  }
+  showDerived(outcome.result || { ok: false, error: `analysis failed: ${outcome.error}` }, revision);
 }
 
-function deriveNow() {
-  latest = analyzeSignalFlow(editor.circuit, { output: flow().output, sources: flow().sources, values: resolved() });
-  derivedRevision = editor.modelRevision;
-  section.querySelector('.signal-flow-stale').hidden = true;
+/** Show a derived `result`, of the drawing at `revision`. */
+function showDerived(result, revision) {
+  latest = result;
+  derivedRevision = revision;
+  section.querySelector('.signal-flow-stale').hidden = revisionCurrent(revision);
   // Each new response joins the graph, beside those already there.
   if (latest.ok) for (const entry of latest.entries) addTrace(entry, latest.variable, latest.output);
   renderCoefficients();
@@ -116831,6 +116875,7 @@ let matchPlotTraces, modeDerive, placeResponsePlot, registerAnalysisMode, regist
 let valueRow; __bind(() => { ({ valueRow } = __require("src/web/value-row.js")); });
 let PER_DECADE; __bind(() => { ({ PER_DECADE } = __require("src/web/e-series.js")); });
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
+let analysisDialog; __bind(() => { ({ analysisDialog } = __require("src/web/elements.js")); });
 let commit, markSettingsChanged, onDocumentShown, render; __bind(() => { ({ commit, markSettingsChanged, onDocumentShown, render } = __require("src/web/main.js")); });
 let logLine; __bind(() => { ({ logLine } = __require("src/web/status-bar-ui.js")); });
 let el, mathSpan, onFieldCommit; __bind(() => { ({ element: el, mathSpan, onFieldCommit } = __require("src/web/dom.js")); });
@@ -116838,7 +116883,7 @@ let annotateMathFigure; __bind(() => { ({ annotateMathFigure } = __require("src/
 let switchedCapTable; __bind(() => { ({ switchedCapTable } = __require("src/core/analysis/annotation-tables.js")); });
 let registerAnnotations; __bind(() => { ({ registerAnnotations } = __require("src/web/annotate-menu.js")); });
 let bodeGraphFooter, bodeGraphPair, showBodeGraphs; __bind(() => { ({ bodeGraphFooter, bodeGraphPair, showBodeGraphs } = __require("src/web/bode-actions.js")); });
-let deriving; __bind(() => { ({ deriving } = __require("src/web/analysis-busy.js")); });
+let analyzeInThread, deriving, stopDerive; __bind(() => { ({ analyzeInThread, deriving, stopDerive } = __require("src/web/analysis-busy.js")); });
 let differing, differingNames, freeTraceColor, heldName, heldTraces, holdKey, liveName; __bind(() => { ({ differing, differingNames, freeTraceColor, heldName, heldTraces, holdKey, liveName } = __require("src/web/trace-hold.js")); });
 let siText; __bind(() => { ({ siText } = __require("src/core/number-text.js")); });
 let numberText; __bind(() => { ({ numberText } = __require("src/core/number-text.js")); });
@@ -116855,6 +116900,7 @@ let inputText; __bind(() => { ({ inputText } = __require("src/web/touch-bar.js")
  * or phase over f/f_s, a legend to show or take off each, Annotate graph to
  * put it on the drawing.
  */
+
 
 
 
@@ -117062,18 +117108,33 @@ function renderValues({ force = false } = {}) {
 
 // ----- deriving --------------------------------------------------------------------------
 
-/** Derive, with the analysis window's busy dots up when it runs. */
-function derive() {
-  deriving(deriveNow);
-}
-
-function deriveNow() {
+/** Derive in the worker thread (analysis-busy.js), with its Stop and
+ *  progress. Where no worker starts, derive here. A run that goes on
+ *  stops instead. */
+async function derive() {
+  if (stopDerive()) return;
   const s = settings();
   const ports = { input: s.input || undefined, output: s.output || undefined, readout: s.readout || undefined, sampling: s.sampling === 'slot' ? 'slot' : undefined };
-  const result = analyzeSwitchedCap(editor.circuit, { ...ports, noise: !!s.noise });
-  // The plates' strays, when asked for: H(z) again per plate node.
-  const strays = result.ok && s.strays ? switchedCapStrays(editor.circuit, ports) : null;
-  latest = { revision: editor.modelRevision, result, strays };
+  const options = { ...ports, noise: !!s.noise };
+  const circuit = editor.circuit;
+  const revision = editor.modelRevision;
+  const outcome = await analyzeInThread({ type: 'switched-cap', circuit: circuit.toJSON(), options, strays: !!s.strays }, analysisDialog.querySelector('.sc-derive'));
+  if (outcome.stopped || editor.circuit !== circuit) return;
+  if (outcome.here) {
+    deriving(() => {
+      const result = analyzeSwitchedCap(editor.circuit, options);
+      // The plates' strays, when asked for: H(z) again per plate node.
+      showDerived(result, result.ok && s.strays ? switchedCapStrays(editor.circuit, ports) : null, editor.modelRevision);
+    });
+    return;
+  }
+  if (outcome.error) showDerived({ ok: false, error: `analysis failed: ${outcome.error}` }, null, revision);
+  else showDerived(outcome.result.result, outcome.result.strays, revision);
+}
+
+/** Show a derived `result` and its `strays`, of the drawing at `revision`. */
+function showDerived(result, strays, revision) {
+  latest = { revision, result, strays };
   if (result.ok) addTrace(result);
   renderResult();
   runCalculator();

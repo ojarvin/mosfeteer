@@ -14,6 +14,7 @@ describe('optimizer', { skip: browserSkip() }, () => {
     await h.key('S');
     await h.until(`!document.getElementById('analysis-dialog').hidden`);
     await h.click('.signal-flow-derive');
+    await h.until(`!document.querySelector('.signal-flow-derive').classList.contains('is-busy')`);
     // A band for the specs that read it.
     await h.evaluate(`(() => { const bw = document.querySelector('.signal-flow-band-field[data-key="bw"]'); bw.value = '1/64'; bw.dispatchEvent(new Event('change', { bubbles: true })); })()`);
     await h.evaluate(`document.querySelector('.signal-flow-optimize').open = true`);

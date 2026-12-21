@@ -27,8 +27,12 @@ describe('signal-flow analysis and plots', { skip: browserSkip() }, () => {
     await h.until(`[...document.querySelectorAll('#component-context-menu button')].some((b) => b.textContent.startsWith(${JSON.stringify(label)}) && !b.disabled)`);
     await h.evaluate(`[...document.querySelectorAll('#component-context-menu button')].find((b) => b.textContent.startsWith(${JSON.stringify(label)})).click()`);
   };
-  // Derive works as the click runs; what it draws follows in a frame or two.
-  const derive = async () => { await h.click('.signal-flow-derive'); await h.settle(); };
+  // Derive runs in the worker thread: its button reads Stop until the result comes.
+  const derive = async () => {
+    await h.click('.signal-flow-derive');
+    await h.until(`!document.querySelector('.signal-flow-derive').classList.contains('is-busy')`);
+    await h.settle();
+  };
 
   test('the window reads setup, results, the plots card, then coefficients and the optimizer; Annotate and Derive close its footer, Annotate offering the equations, the graph, the coefficients, and an update of all plots', async () => {
     await openAnalysis('modulator');
@@ -47,6 +51,17 @@ describe('signal-flow analysis and plots', { skip: browserSkip() }, () => {
     await h.until(`!document.getElementById('component-context-menu').hidden`);
     assert.deepEqual(await h.evaluate(`[...document.querySelectorAll('#component-context-menu button')].map((b) => b.textContent)`), ['Everything', 'Equations', 'Graph', 'Coefficients', 'Update all plots']);
     await h.evaluate(`${h.module('context-menu.js')}.then((m) => m.closeComponentContextMenu())`);
+  });
+
+  test('Derive runs in the worker thread: its button is Stop during the run, and a click on Stop ends the run', async () => {
+    const button = `document.querySelector('.signal-flow-derive')`;
+    const during = await h.evaluate(`(() => { ${button}.click(); return { text: ${button}.textContent.trim(), busy: ${button}.classList.contains('is-busy') }; })()`);
+    assert.deepEqual(during, { text: 'Stop', busy: true });
+    // A second click is Stop: the run ends, and the button is Derive again.
+    const after = await h.evaluate(`(() => { ${button}.click(); return { text: ${button}.textContent.trim(), busy: ${button}.classList.contains('is-busy'), progress: document.getElementById('analysis-progress').hidden }; })()`);
+    assert.deepEqual(after, { text: 'Derive', busy: false, progress: true });
+    await derive();
+    assert.equal(await h.evaluate(`${button}.textContent.trim()`), 'Derive');
   });
 
   test('the annotated equations are a row per input, each its ratio and transfer function', async () => {

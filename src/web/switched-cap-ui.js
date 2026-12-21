@@ -26,6 +26,7 @@ import { matchPlotTraces, modeDerive, placeResponsePlot, registerAnalysisMode, r
 import { valueRow } from './value-row.js';
 import { PER_DECADE } from './e-series.js';
 import { editor } from './editor-state.js';
+import { analysisDialog } from './elements.js';
 import { commit, markSettingsChanged, onDocumentShown, render } from './main.js';
 import { logLine } from './status-bar-ui.js';
 import { element as el, mathSpan, onFieldCommit } from './dom.js';
@@ -33,7 +34,7 @@ import { annotateMathFigure } from './figure-annotate.js';
 import { switchedCapTable } from '../core/analysis/annotation-tables.js';
 import { registerAnnotations } from './annotate-menu.js';
 import { bodeGraphFooter, bodeGraphPair, showBodeGraphs } from './bode-actions.js';
-import { deriving } from './analysis-busy.js';
+import { analyzeInThread, deriving, stopDerive } from './analysis-busy.js';
 import { differing, differingNames, freeTraceColor, heldName, heldTraces, holdKey, liveName } from './trace-hold.js';
 import { siText } from '../core/number-text.js';
 import { numberText } from '../core/number-text.js';
@@ -217,18 +218,33 @@ function renderValues({ force = false } = {}) {
 
 // ----- deriving --------------------------------------------------------------------------
 
-/** Derive, with the analysis window's busy dots up when it runs. */
-function derive() {
-  deriving(deriveNow);
-}
-
-function deriveNow() {
+/** Derive in the worker thread (analysis-busy.js), with its Stop and
+ *  progress. Where no worker starts, derive here. A run that goes on
+ *  stops instead. */
+async function derive() {
+  if (stopDerive()) return;
   const s = settings();
   const ports = { input: s.input || undefined, output: s.output || undefined, readout: s.readout || undefined, sampling: s.sampling === 'slot' ? 'slot' : undefined };
-  const result = analyzeSwitchedCap(editor.circuit, { ...ports, noise: !!s.noise });
-  // The plates' strays, when asked for: H(z) again per plate node.
-  const strays = result.ok && s.strays ? switchedCapStrays(editor.circuit, ports) : null;
-  latest = { revision: editor.modelRevision, result, strays };
+  const options = { ...ports, noise: !!s.noise };
+  const circuit = editor.circuit;
+  const revision = editor.modelRevision;
+  const outcome = await analyzeInThread({ type: 'switched-cap', circuit: circuit.toJSON(), options, strays: !!s.strays }, analysisDialog.querySelector('.sc-derive'));
+  if (outcome.stopped || editor.circuit !== circuit) return;
+  if (outcome.here) {
+    deriving(() => {
+      const result = analyzeSwitchedCap(editor.circuit, options);
+      // The plates' strays, when asked for: H(z) again per plate node.
+      showDerived(result, result.ok && s.strays ? switchedCapStrays(editor.circuit, ports) : null, editor.modelRevision);
+    });
+    return;
+  }
+  if (outcome.error) showDerived({ ok: false, error: `analysis failed: ${outcome.error}` }, null, revision);
+  else showDerived(outcome.result.result, outcome.result.strays, revision);
+}
+
+/** Show a derived `result` and its `strays`, of the drawing at `revision`. */
+function showDerived(result, strays, revision) {
+  latest = { revision, result, strays };
   if (result.ok) addTrace(result);
   renderResult();
   runCalculator();

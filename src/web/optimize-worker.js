@@ -6,17 +6,65 @@
  * batch of coefficient numbers it is sent (the quick test, or the long one
  * for `{ verify }`). For `spectrum` it simulates the diagram after and takes
  * its output's spectrum, and `measures` measures one point of a sweep
- * (core/analysis/spectrum-run.js). For `derive` it derives the small-signal
- * report (core/analysis/derive.js) for the analysis window.
+ * (core/analysis/spectrum-run.js). For `derive`, `signal-flow`, and
+ * `switched-cap` it runs the analysis window's Derive (`ANALYSES`).
  */
 
 import { Circuit } from '../core/model.js';
 import { prepareObjective, scoreRequest } from '../core/analysis/optimize.js';
 import { simulatedMeasures, simulatedSpectrum } from '../core/analysis/spectrum-run.js';
 import { deriveSmallSignal } from '../core/analysis/derive.js';
-import { watchOperationSteps } from '../core/analysis/rational.js';
+import { STOPPABLE_MAX_OPERATIONS, watchOperationSteps } from '../core/analysis/rational.js';
+import { analyzeSignalFlow } from '../core/analysis/signal-flow.js';
+import { analyzeSwitchedCap, switchedCapStrays } from '../core/analysis/switched-cap.js';
 
-const PROGRESS_MS = 250; // the least time between two progress messages of a derive
+const PROGRESS_MS = 250; // the least time between two progress messages of an analysis
+
+/** The analyses that the window's Derive runs here (analysis-busy.js), each
+ *  with the large budget: the page can stop them. */
+const ANALYSES = {
+  derive({ circuit, form }) {
+    const report = deriveSmallSignal(Circuit.fromJSON(circuit), { ...form, maxOperations: STOPPABLE_MAX_OPERATIONS });
+    // The solve's arithmetic (functions) stays here: the window does not read it.
+    if (report.details?.pipeline?.system) delete report.details.pipeline.system.ops;
+    return report;
+  },
+  'signal-flow': ({ circuit, options }) => analyzeSignalFlow(Circuit.fromJSON(circuit), options),
+  'switched-cap'({ circuit, options, strays }) {
+    const drawing = Circuit.fromJSON(circuit);
+    const large = { maxOperations: STOPPABLE_MAX_OPERATIONS, strayMaxOperations: STOPPABLE_MAX_OPERATIONS };
+    const result = analyzeSwitchedCap(drawing, { ...options, ...large });
+    // The plates' strays, when asked for: H(z) again per plate node.
+    return { result, strays: result.ok && strays ? switchedCapStrays(drawing, { ...options, ...large }) : null };
+  },
+};
+
+/** Run one analysis of `ANALYSES`, and tell the page its steps on the way. */
+function analyze(data) {
+  // At most four times a second.
+  let told = 0;
+  watchOperationSteps((steps) => {
+    const now = Date.now();
+    if (now - told < PROGRESS_MS) return;
+    told = now;
+    self.postMessage({ type: 'analysis-progress', id: data.id, steps });
+  });
+  let result;
+  try {
+    result = ANALYSES[data.type](data);
+  } catch (error) {
+    self.postMessage({ type: 'analyzed', id: data.id, error: error.message });
+    return;
+  } finally {
+    watchOperationSteps(null);
+  }
+  try {
+    self.postMessage({ type: 'analyzed', id: data.id, result });
+  } catch {
+    // A result that cannot be copied: the page runs it again itself.
+    self.postMessage({ type: 'analyzed', id: data.id, here: true });
+  }
+}
 
 let objective = null;
 
@@ -40,32 +88,8 @@ self.addEventListener('message', ({ data }) => {
     self.postMessage({ type: 'scores', id: data.id, scores });
   } else if (data.type === 'spectrum') {
     self.postMessage({ type: 'spectrum', id: data.id, ...simulatedSpectrum(data) });
-  } else if (data.type === 'derive') {
-    let report;
-    // The page shows how far a long solve has come, at most four times a second.
-    let told = 0;
-    watchOperationSteps((steps) => {
-      const now = Date.now();
-      if (now - told < PROGRESS_MS) return;
-      told = now;
-      self.postMessage({ type: 'derive-progress', id: data.id, steps });
-    });
-    try {
-      report = deriveSmallSignal(Circuit.fromJSON(data.circuit), data.form);
-    } catch (error) {
-      self.postMessage({ type: 'derived', id: data.id, error: error.message });
-      return;
-    } finally {
-      watchOperationSteps(null);
-    }
-    // The solve's arithmetic (functions) stays here: the window does not read it.
-    if (report.details?.pipeline?.system) delete report.details.pipeline.system.ops;
-    try {
-      self.postMessage({ type: 'derived', id: data.id, report });
-    } catch {
-      // A report that cannot be copied: the page derives it again itself.
-      self.postMessage({ type: 'derived', id: data.id, here: true });
-    }
+  } else if (Object.hasOwn(ANALYSES, data.type)) {
+    analyze(data);
   } else if (data.type === 'measures') {
     self.postMessage({ type: 'measures', id: data.id, index: data.index, ...simulatedMeasures(data) });
   }

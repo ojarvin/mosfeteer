@@ -138,7 +138,11 @@ the drawing's ports of that role (input, output, in/out, or plain ports)
 first, then every net, by name or, unnamed, by id; one of each is found when
 the drawing has only one -- and the state to read at. **Phases** lists the
 clock. **Derive** (or Enter) gives the equation, with its poles and zeros at
-the capacitances' numbers, and adds it to the Plots window's graph (`Shift+W`)
+the capacitances' numbers. It solves in the worker thread
+(`analysis-busy.js`, `optimize-worker.js`) with `STOPPABLE_MAX_OPERATIONS`
+for the main solve and the strays (the noise keeps its own budget); the
+button is Stop during the run, a run past a second shows its time and steps,
+and without a worker it solves on the page at the default budget. It adds it to the Plots window's graph (`Shift+W`)
 as each Derive adds its gain to the Bode graph: magnitude over phase on one
 f/f_s axis, a legend naming each trace by its ratio (V_OUT/V_IN, as the
 signal-flow graph's) to show, hold (a copy at the Values now, named by

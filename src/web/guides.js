@@ -121,6 +121,7 @@ export const GUIDES = Object.freeze([
       'Select the **Input node** and the **Output node** in their lists. You can also click **Pick** next to a list, and then click a wire.',
       'If a bias net must be AC ground, type its name in **AC grounds**.',
       'Click **Derive**. The equations show on the **Equations** tab.',
+      'A large circuit can take some minutes. The window shows the time and the steps. To stop, click **Stop**.',
       'To select other transfer functions, noise, or model simplifications, open **Options**. Then click **Derive** again.',
       'Click **Plots** to see the Bode plot. Set the numbers for the plot under **Values**.',
       'To plot the loop gain, type the point where the loop breaks under **Options**, for example ``M1.g``. Click **Derive**. The graph then shows the loop gain, not the voltage gain.',

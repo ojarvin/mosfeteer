@@ -52,7 +52,7 @@ import { fractionText } from '../core/analysis/rounding.js';
 import { normalizeBand } from '../core/analysis/optimize-setup.js';
 import { controlPair, element as el, mathSpan, onFieldCommit } from './dom.js';
 import { netPicker } from './net-picker.js';
-import { deriving } from './analysis-busy.js';
+import { analyzeInThread, deriving, stopDerive } from './analysis-busy.js';
 import { startWorker } from './worker-thread.js';
 import { differing, differingNames, freeTraceColor, heldName, heldNumber, heldTraces, holdButton, holdKey, liveName, traceLegendRow } from './trace-hold.js';
 import { installSweepPlot, progressText, showSweep, sweepPlotPoints, sweepPlotProblem, sweepPlotUpdate, sweepSection } from './sweep-plot.js';
@@ -1836,15 +1836,28 @@ function rootRow(label, roots, variable, at = '') {
   ]);
 }
 
-/** Derive, with the analysis window's busy dots up when it runs. */
-function derive() {
-  deriving(deriveNow);
+/** Derive in the worker thread (analysis-busy.js), with its Stop and
+ *  progress. Where no worker starts, derive here. A run that goes on
+ *  stops instead. */
+async function derive() {
+  if (stopDerive()) return;
+  const circuit = editor.circuit;
+  const revision = editor.modelRevision;
+  const options = { output: flow().output, sources: flow().sources, values: resolved() };
+  const outcome = await analyzeInThread({ type: 'signal-flow', circuit: circuit.toJSON(), options }, analysisDialog.querySelector('.signal-flow-derive'));
+  if (outcome.stopped || editor.circuit !== circuit) return;
+  if (outcome.here) {
+    deriving(() => showDerived(analyzeSignalFlow(editor.circuit, options), editor.modelRevision));
+    return;
+  }
+  showDerived(outcome.result || { ok: false, error: `analysis failed: ${outcome.error}` }, revision);
 }
 
-function deriveNow() {
-  latest = analyzeSignalFlow(editor.circuit, { output: flow().output, sources: flow().sources, values: resolved() });
-  derivedRevision = editor.modelRevision;
-  section.querySelector('.signal-flow-stale').hidden = true;
+/** Show a derived `result`, of the drawing at `revision`. */
+function showDerived(result, revision) {
+  latest = result;
+  derivedRevision = revision;
+  section.querySelector('.signal-flow-stale').hidden = revisionCurrent(revision);
   // Each new response joins the graph, beside those already there.
   if (latest.ok) for (const entry of latest.entries) addTrace(entry, latest.variable, latest.output);
   renderCoefficients();

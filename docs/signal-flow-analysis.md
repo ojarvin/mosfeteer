@@ -784,7 +784,10 @@ Not yet: other grids (CSD digits).
 Block diagrams have their own mode in the analysis window
 (`src/core/analysis/signal-flow.js`): `tf_s`/`tf_z` blocks, sum and multiply
 junctions, gains, and sources (input ports or any undriven wire), solved
-exactly with the same rational algebra (one RHS per input). A `sampler`
+exactly with the same rational algebra (one RHS per input). Derive solves
+in the worker thread (`analysis-busy.js`, `optimize-worker.js`): the button
+is Stop during the run, a run past a second shows its time and steps, and
+without a worker the page solves. A `sampler`
 splits a continuous-time loop from a sampled one: the continuous side is
 solved exactly, its paths from sampled signals are sampled exactly
 (`src/core/analysis/sampling.js`, the DAC pulse being part of the path, no
