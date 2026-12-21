@@ -24,7 +24,7 @@ import { commit, cycleLabelSelection, markModelChanged, recordHistoryEntry, rend
 import { noteTip } from './onboarding.js';
 import { drawnTableOffset, keepTableCorner, openTableMenu, tableKeyDown, tablePaste } from './table-editing.js';
 import { componentContextMenuEl } from './elements.js';
-import { onVisibleSpan, visibleSpan } from './screen-keyboard.js';
+import { keyboardCover, onVisibleSpan, visibleSpan } from './screen-keyboard.js';
 import { animateViewTo } from './canvas-view.js';
 
 /** Standard inline-editor keys: Enter or blur commits, Escape cancels, and
@@ -256,11 +256,12 @@ onVisibleSpan(() => {
 });
 
 /** Move the drawing so that the text in edit (its `anchorY`, a client y) is
- *  in the part of the pane that the keyboard leaves. */
+ *  in the part of the pane that the keyboard leaves. With no keyboard on the
+ *  screen, the view does not move. */
 export function revealInlineEdit() {
   const input = editor.inlineInput;
   const pane = document.querySelector('.canvas-pane');
-  if (!input || !pane || !Number.isFinite(input.anchorY)) return;
+  if (!input || !pane || !Number.isFinite(input.anchorY) || !keyboardCover()) return;
   const r = pane.getBoundingClientRect();
   const shown = visibleSpan();
   const top = Math.max(r.top, shown.top);

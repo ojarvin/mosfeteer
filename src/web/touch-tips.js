@@ -47,7 +47,7 @@ export function installTouchTips() {
     if (ev.pointerType === 'mouse') return;
     // A rail slot with more tools opens its strip at a hold.
     // A swatch has only its color's name (aria-label).
-    const button = ev.target.closest?.('button:is([title]:not([title=""]), [aria-label]:not([aria-label=""])):not(.rail-flyout-proxy)');
+    const button = ev.target.closest?.('button[title]:not([title=""], .rail-flyout-proxy), button.swatch[aria-label]:not([aria-label=""])');
     if (!button) return;
     const held = { button, x: ev.clientX, y: ev.clientY, shown: false };
     held.timer = window.setTimeout(() => {

@@ -91751,7 +91751,7 @@ let commit, cycleLabelSelection, markModelChanged, recordHistoryEntry, render, s
 let noteTip; __bind(() => { ({ noteTip } = __require("src/web/onboarding.js")); });
 let drawnTableOffset, keepTableCorner, openTableMenu, tableKeyDown, tablePaste; __bind(() => { ({ drawnTableOffset, keepTableCorner, openTableMenu, tableKeyDown, tablePaste } = __require("src/web/table-editing.js")); });
 let componentContextMenuEl; __bind(() => { ({ componentContextMenuEl } = __require("src/web/elements.js")); });
-let onVisibleSpan, visibleSpan; __bind(() => { ({ onVisibleSpan, visibleSpan } = __require("src/web/screen-keyboard.js")); });
+let keyboardCover, onVisibleSpan, visibleSpan; __bind(() => { ({ keyboardCover, onVisibleSpan, visibleSpan } = __require("src/web/screen-keyboard.js")); });
 let animateViewTo; __bind(() => { ({ animateViewTo } = __require("src/web/canvas-view.js")); });
 /**
  * The inline editors that open over the canvas: label and annotation text,
@@ -92011,11 +92011,12 @@ onVisibleSpan(() => {
 });
 
 /** Move the drawing so that the text in edit (its `anchorY`, a client y) is
- *  in the part of the pane that the keyboard leaves. */
+ *  in the part of the pane that the keyboard leaves. With no keyboard on the
+ *  screen, the view does not move. */
 function revealInlineEdit() {
   const input = editor.inlineInput;
   const pane = document.querySelector('.canvas-pane');
-  if (!input || !pane || !Number.isFinite(input.anchorY)) return;
+  if (!input || !pane || !Number.isFinite(input.anchorY) || !keyboardCover()) return;
   const r = pane.getBoundingClientRect();
   const shown = visibleSpan();
   const top = Math.max(r.top, shown.top);
@@ -120647,7 +120648,7 @@ function installTouchTips() {
     if (ev.pointerType === 'mouse') return;
     // A rail slot with more tools opens its strip at a hold.
     // A swatch has only its color's name (aria-label).
-    const button = ev.target.closest?.('button:is([title]:not([title=""]), [aria-label]:not([aria-label=""])):not(.rail-flyout-proxy)');
+    const button = ev.target.closest?.('button[title]:not([title=""], .rail-flyout-proxy), button.swatch[aria-label]:not([aria-label=""])');
     if (!button) return;
     const held = { button, x: ev.clientX, y: ev.clientY, shown: false };
     held.timer = window.setTimeout(() => {
