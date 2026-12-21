@@ -107189,12 +107189,19 @@ function spansOf(body) {
     if (rect.bottom <= rect.top) continue;
     if (el.matches('svg, math, img, tr, hr')) lines.push(rect);
     const style = view.getComputedStyle(el);
-    if (style.breakInside === 'avoid') groups.push(rect);
+    // A browser can give only the old names of these (page-break-*).
+    const avoids = (css, name, legacy) => css[name] === 'avoid' || css[legacy] === 'avoid';
+    if (avoids(style, 'breakInside', 'pageBreakInside')) groups.push(rect);
     const next = el.nextElementSibling;
-    // The start of what comes after stays with it: two lines, or a figure.
-    if (next && (style.breakAfter === 'avoid' || view.getComputedStyle(next).breakBefore === 'avoid')) {
+    // The start of what comes after stays with it: two lines, or a figure. A
+    // caption over a table stays with the table's first two rows, as its
+    // style says, and as it must when the browser reads no such style.
+    const captionOver = el.matches('figcaption') && next?.matches('table');
+    if (next && (captionOver || avoids(style, 'breakAfter', 'pageBreakAfter') || avoids(view.getComputedStyle(next), 'breakBefore', 'pageBreakBefore'))) {
       const after = span(next.getBoundingClientRect());
-      groups.push({ top: rect.top, bottom: Math.min(after.bottom, after.top + 2 * parseFloat(style.fontSize) * 1.3) });
+      const rows = next.matches('table') ? [...next.rows] : [];
+      const end = rows.length ? span(rows[Math.min(1, rows.length - 1)].getBoundingClientRect()).bottom : after.top + 2 * parseFloat(style.fontSize) * 1.3;
+      groups.push({ top: rect.top, bottom: Math.min(after.bottom, end) });
     }
   }
   return { lines, groups };

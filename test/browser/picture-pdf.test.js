@@ -55,4 +55,27 @@ describe('PDF of pictures', { skip: browserSkip() }, () => {
     assert.equal(result.pages.join(''), result.whole);
     result.heights.forEach((height, index) => assert.ok(height <= result.room + 1, `page ${index + 1}: ${height} > ${result.room}`));
   });
+
+  test('a table caption stays with its table, in a browser that reads no break style', async () => {
+    await h.open('amp');
+    const bad = await h.evaluate(`Promise.all([${h.module('picture-pdf.js')}, import('../core/report.js'), import('../core/page-guide.js'), ${h.module('drawing-export.js')}, ${h.module('editor-state.js')}]).then(async ([pdf, report, guide, fonts, { editor }]) => {
+      const fontCss = (await fonts.embeddedMathFontFace()) + (await fonts.embeddedReportFontFaces());
+      const table = ['| Corner | Gain |', '| --- | --: |', '| TT | 0.5 |', '| FF | 0.4 |', '| SS | 0.3 |', '| R0 | 0.0 |', '| R1 | 0.1 |', '| R2 | 0.2 |', '| R3 | 0.3 |', 'Table: Gain at the corners.'].join('\\n');
+      const found = [];
+      // The table moves down the page, a line at a time, past the end of the first page.
+      for (let lines = 34; lines <= 40; lines += 1) {
+        editor.circuit.notes = '# Bias\\n\\n' + Array.from({ length: lines }, () => 'A short paragraph of the notes that fills one line or two of the page.\\n').join('\\n') + '\\n' + table + '\\n\\nAfter.';
+        // The page styles, but with no rule that keeps the caption with its table.
+        const { html } = report.buildReport(editor.circuit, { name: 'amp', fontCss });
+        const svgs = await pdf.reportPages(html.replace(/(page-)?break-after: avoid;/g, ''), report.reportPage(guide.normalizePageGuide('a4')));
+        svgs.forEach((svg, page) => {
+          const body = new DOMParser().parseFromString(svg, 'image/svg+xml').getElementsByTagNameNS('http://www.w3.org/1999/xhtml', 'body')[0];
+          const last = body.lastElementChild;
+          if (last?.matches('figure') && last.querySelector('figcaption') && !last.querySelector('table')) found.push([lines, page]);
+        });
+      }
+      return found;
+    })`);
+    assert.deepEqual(bad, []);
+  });
 });
