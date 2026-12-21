@@ -43,9 +43,31 @@ function twoInputs() {
   return { data, saved: netOf('VB') };
 }
 
+/** A folded-cascode stage with each r_o: too large for the default budget
+ *  of a solve, so a Derive takes a long time. */
+function foldedCascode() {
+  const circuit = new Circuit();
+  const parts = [
+    ['input', 'VIN', { p: 'IN' }], ['output', 'VOUT', { p: 'OUT' }], ['ground', 'GND', { gnd: 'VSS' }], ['supply', 'VDD', { p: 'VDD' }],
+    ...['VB0', 'VB1', 'VB2', 'VB3', 'VB9'].map((name) => ['supply', name, { p: name }]),
+    ['nmos', 'M0', { d: 'T', g: 'VB0', s: 'VSS' }], ['nmos', 'M1', { d: 'A', g: 'IN', s: 'T' }], ['nmos', 'M2', { d: 'B', g: 'VB9', s: 'T' }],
+    ['pmos', 'M3', { s: 'VDD', g: 'VB1', d: 'A' }], ['pmos', 'M4', { s: 'VDD', g: 'VB1', d: 'B' }],
+    ['pmos', 'M5', { s: 'A', g: 'VB2', d: 'C' }], ['pmos', 'M6', { s: 'B', g: 'VB2', d: 'OUT' }],
+    ['nmos', 'M7', { d: 'C', g: 'VB3', s: 'E' }], ['nmos', 'M8', { d: 'OUT', g: 'VB3', s: 'F' }],
+    ['nmos', 'M9', { d: 'E', g: 'C', s: 'VSS' }], ['nmos', 'M10', { d: 'F', g: 'C', s: 'VSS' }],
+  ];
+  const nets = new Map();
+  parts.forEach(([type, refdes, pins], i) => {
+    circuit.addComponent(type, { refdes, x: (i % 8) * 400, y: Math.floor(i / 8) * 400 });
+    for (const [pin, name] of Object.entries(pins)) nets.set(name, [...(nets.get(name) || []), `${refdes}.${pin}`]);
+  });
+  for (const [name, refs] of nets) circuit._createNet(name).terminals = refs.map((ref) => circuit.resolveTerm(ref));
+  return circuit.toJSON();
+}
+
 describe('small-signal analysis', { skip: browserSkip() }, () => {
   let h;
-  before(async () => { h = await start({ docs: { amp: amplifier(), other: amplifier(), scripted: amplifier(), miller: millerBuffer(), loaded: loadedAmplifier(), cg: commonGate(), pair: twoInputs().data }, width: 1500, height: 950 }); });
+  before(async () => { h = await start({ docs: { amp: amplifier(), other: amplifier(), scripted: amplifier(), miller: millerBuffer(), loaded: loadedAmplifier(), cg: commonGate(), pair: twoInputs().data, folded: foldedCascode() }, width: 1500, height: 950 }); });
   after(async () => { const errors = h.exceptions(); await h.stop(); assert.deepEqual(errors, []); });
   // The analysis window's Annotate menu: open it, choose `label`.
   const annotate = async (label) => {
@@ -313,7 +335,7 @@ describe('small-signal analysis', { skip: browserSkip() }, () => {
     assert.equal(await h.evaluate(`!!document.getElementById('analysis-tab-bode')`), false);
   });
 
-  test('the Plots window draws the gain in numbers: a two-stage amplifier too large to derive still plots', async () => {
+  test('the Plots window draws the gain in numbers: a two-stage amplifier with its parasitics', async () => {
     await h.open('miller');
     if (await h.evaluate(`document.getElementById('analysis-dialog').hidden`)) await h.click('#btn-analysis');
     await h.until(`!document.getElementById('analysis-dialog').hidden`);
@@ -325,8 +347,6 @@ describe('small-signal analysis', { skip: browserSkip() }, () => {
     await h.click('#analysis-submit');
     await derived();
     await h.until(`!document.getElementById('analysis-result').hidden && !document.querySelector('.plots-window')?.hidden`, 60000);
-    // The equations are out of reach; the plot is not.
-    assert.match(await h.evaluate(`document.getElementById('analysis-equation').textContent`), /budget|too large/i);
     await h.until(`!!document.querySelector('.plots-window .bode-plots-graph svg path')`, 60000);
     assert.deepEqual((await bode()).traces.map((t) => t.label), ['\\frac{OUT}{V_{DD}}']);
     assert.match(await h.evaluate(`document.querySelector('#analysis-values .field-hint').textContent`), /exact model/);
@@ -573,5 +593,19 @@ describe('small-signal analysis', { skip: browserSkip() }, () => {
     await h.settle();
     await update();
     await h.until(`/derive the circuit first/.test([...document.querySelectorAll('#log > *')].map((n) => n.textContent).join(' '))`);
+  });
+  test('a long Derive goes past the default budget and shows its time and steps until it is stopped', async () => {
+    await h.open('folded');
+    await h.until(`!document.getElementById('analysis-dialog').hidden`);
+    await select('analysis-input', 'IN');
+    await select('analysis-target', 'OUT');
+    await h.click('#analysis-submit');
+    // More steps than the default budget of 0.2 million, and the solve goes on.
+    await h.until(`(() => { const el = document.getElementById('analysis-progress'); const m = !el.hidden && el.textContent.match(/^Deriving: \\d+ s, ([\\d.]+) million steps\\. To stop, click Stop\\.$/); return !!m && Number(m[1]) > 0.2; })()`, 60000);
+    assert.equal(await h.evaluate(`document.getElementById('analysis-submit').textContent.trim()`), 'Stop');
+    await h.click('#analysis-submit');
+    await h.until(`document.getElementById('analysis-submit').textContent.trim() === 'Derive'`);
+    assert.equal(await h.evaluate(`document.getElementById('analysis-progress').hidden`), true);
+    assert.match(await status(), /Stopped the derivation\./);
   });
 });

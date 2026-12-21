@@ -17,6 +17,7 @@ import { approximateTopology, buildTopologyIdentities, carriesSum, stageDetails 
 import { compactRational } from './compact.js';
 import { buildNoiseReport, noiseProvenancePrimitives, noiseRequest } from './noise.js';
 import {
+  DEFAULT_MAX_OPERATIONS,
   infinity,
   integer,
   multiply,
@@ -439,7 +440,7 @@ function analyzeLoopGain(circuit, pipeline, pipelineOptions, request, mainOps, m
     : brokenLoopReport(target, { ...opts, ...ports }, ops, options, approximation));
   // A budget of its own: a loop gain too large to solve must not take the
   // port quantities down with it.
-  const ops = createRationalOps({ variable: mainApproximationOptions.variable || 's', maxOperations: rawOptions.loopGainOperations || LOOP_GAIN_OPERATIONS });
+  const ops = createRationalOps({ variable: mainApproximationOptions.variable || 's', maxOperations: rawOptions.loopGainOperations || sideBudget(LOOP_GAIN_OPERATIONS, rawOptions) });
   const options = { ...mainOptions, budget: ops.budget };
   const approximationOptions = { ...mainApproximationOptions, budget: ops.budget, rational: { ...(mainApproximationOptions.rational || {}), budget: ops.budget } };
   let exact;
@@ -465,7 +466,7 @@ function analyzeLoopGain(circuit, pipeline, pipelineOptions, request, mainOps, m
   // the sketch was left at -- so only s is left: T(s) with numeric
   // coefficients, its poles, and a sketch with its phase margin.
   try {
-    const numericOps = createRationalOps({ variable: mainApproximationOptions.variable || 's', maxOperations: LOOP_GAIN_OPERATIONS });
+    const numericOps = createRationalOps({ variable: mainApproximationOptions.variable || 's', maxOperations: sideBudget(LOOP_GAIN_OPERATIONS, rawOptions) });
     const symbolicOptions = { ...pipelineOptions, noise: null, ops: numericOps, s: numericOps.s(), valueOf: (value, primitive) => symbolicValue(value, primitive, rawOptions, numericOps) };
     const model = buildExactAnalysisPipeline(solved, { ...symbolicOptions, ...ports, millerApproximation: false, solve: false });
     if (!model.ok) return exact;
@@ -498,6 +499,15 @@ function analyzeLoopGain(circuit, pipeline, pipelineOptions, request, mainOps, m
 
 const LOOP_GAIN_OPERATIONS = 400000;
 
+/** A side solve's budget (the loop gain, the time constants, the noise):
+ *  `operations`, larger by the factor by which the caller's main budget
+ *  (`options.maxOperations`) is larger than the default. The window's Derive
+ *  gives a large budget, as it can stop; a command keeps the defaults. */
+function sideBudget(operations, options) {
+  const main = options?.maxOperations;
+  return Number.isFinite(main) && main > DEFAULT_MAX_OPERATIONS ? Math.round(operations * (main / DEFAULT_MAX_OPERATIONS)) : operations;
+}
+
 /**
  * The poles' coefficients as time constants (time-constants.js): each
  * capacitor's tau = C R, b1 their sum, and with few enough capacitors b2
@@ -507,7 +517,7 @@ const LOOP_GAIN_OPERATIONS = 400000;
  * other branches), with a budget of its own: rows to read, or why not.
  */
 function analyzeTimeConstants(circuit, pipelineOptions, options, rawOptions = {}) {
-  const ops = createRationalOps({ variable: 's', maxOperations: rawOptions.timeConstantOperations || TIME_CONSTANT_OPERATIONS });
+  const ops = createRationalOps({ variable: 's', maxOperations: rawOptions.timeConstantOperations || sideBudget(TIME_CONSTANT_OPERATIONS, rawOptions) });
   const tooLarge = { ok: false, error: 'the time constants are too large to solve exactly. Simplify the model (r_o -> infinity on bias devices, fewer capacitances).' };
   try {
     const s = ops.s();
@@ -755,15 +765,17 @@ function rootRows(transfer, options) {
   ];
 }
 
+const NOISE_OPERATIONS = 60000;
+
 /**
  * Noise rows (`noise.js`) under the report's own presentation rules. They get
  * a budget of their own: a model too large to refer its noise to the input
  * still reports each port quantity, with the noise failure in its place.
  */
-function analyzeNoise(queries, transfer, request, approximationOptions) {
+function analyzeNoise(queries, transfer, request, approximationOptions, rawOptions = {}) {
   if (!queries.noise || !request) return null;
   const variable = approximationOptions.variable || 's';
-  const ops = createRationalOps({ variable, maxOperations: 60000 });
+  const ops = createRationalOps({ variable, maxOperations: sideBudget(NOISE_OPERATIONS, rawOptions) });
   const options = { ...approximationOptions, budget: ops.budget, rational: { budget: ops.budget } };
   const compact = (value) => compactRational(value, ops);
   const dcLimit = (value) => {
@@ -1236,7 +1248,7 @@ function loopStageDetails(circuit, pipelineOptions, request, approximationOption
   const parasitics = pipelineOptions.parasitics === true || pipelineOptions.deviceCapacitances === true || pipelineOptions.includeParasitics === true;
   const target = resolveLoopBreak(circuit, request.at, { parasitics });
   if (!target.ok || target.kind !== 'break') return null;
-  const ops = createRationalOps({ variable: analysisOptions.variable || 's', maxOperations: LOOP_GAIN_OPERATIONS });
+  const ops = createRationalOps({ variable: analysisOptions.variable || 's', maxOperations: sideBudget(LOOP_GAIN_OPERATIONS, rawOptions) });
   try {
     const model = buildExactAnalysisPipeline(target.circuit, {
       ...pipelineOptions, noise: null, ops, s: ops.s(),
@@ -1415,7 +1427,7 @@ export function analyzeSmallSignalV2(circuit, options = {}) {
   const bodyEffectAssumptions = omittedBody.length
     ? (analysisOptions.assumptions?.gmb0 ? ['g_mb = 0'] : omittedBody.map((device) => `g_mb = 0 (${device})`))
     : [];
-  const noise = analyzeNoise(queries, values.Av, noiseRequest(options.noise), approximationOptions);
+  const noise = analyzeNoise(queries, values.Av, noiseRequest(options.noise), approximationOptions, options);
   const loop = options.loopGain?.element || options.loopGain?.at
     ? analyzeLoopGain(circuit, pipeline, pipelineOptions, options.loopGain, ops, withEquivalences(responseOptions(analysisOptions)), approximationOptions, options)
     : null;

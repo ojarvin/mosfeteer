@@ -180,7 +180,7 @@ opamp has none: its T is infinite and A_v is its ideal gain.
 
 The loop has an operation budget of its own, so a loop too large to solve
 never takes the port quantities down with it. Past that budget (a two-stage
-Miller OTA, whose plain A_v is already too large), it is solved again with
+Miller OTA at a command's default budget, whose plain A_v is already too large), it is solved again with
 the Bode sketch's relative values for every symbol (`sketchRatios`, the
 sliders as they were), leaving only s: a numeric T(s), titled so, still with
 its crossover and phase margin, written in decimals (four digits, its
@@ -776,6 +776,14 @@ selected generator to that same solve. The main implementation is in
   `report-adapter.js` re-renders every displayed AC/DC row, so pass its
   equivalence options, named sub-expressions (`definitions.js`), and
   provenance through every row, including poles/zeros and noise.
+- One operation budget bounds a solve (`rational.js`
+  `DEFAULT_MAX_OPERATIONS`); a command keeps it. The window's Derive runs
+  in a worker thread (`analysis-busy.js`, `optimize-worker.js`) with
+  `STOPPABLE_MAX_OPERATIONS`, as its Stop ends the solve; the side solves
+  (loop gain, time constants, noise) take the same factor (`sideBudget`,
+  engine.js). The worker reports its steps (`watchOperationSteps`), and a
+  Derive longer than a second shows its time and steps. A Derive with no
+  worker runs on the page with the default budget.
 - The Bode plots solve the port quantities in numbers (`numericSmallSignal`),
   never from the equations, and evaluates the loop gain's exact
   coefficients (`src/core/analysis/bode.js`); both in relative units, never

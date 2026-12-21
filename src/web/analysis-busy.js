@@ -4,13 +4,16 @@
  * `work` after they are on screen, and leaves them up a moment past a quick
  * one, so a Derive reads as one even when it is fast.
  *
- * `deriveInThread(circuit, form)` derives the small-signal report in a
- * worker thread (optimize-worker.js). The page stays responsive, and
- * `stopDerive()` stops the solve. Where no worker starts, it derives here.
+ * `deriveInThread(circuit, form, onProgress)` derives the small-signal
+ * report in a worker thread (optimize-worker.js). The page stays
+ * responsive, and `stopDerive()` stops the solve: the solve there has a
+ * large budget, and `onProgress(steps)` tells how far it has come. Where no
+ * worker starts, it derives here, with the default budget.
  */
 
 import { afterPaint, busyIndicator } from './busy-indicator.js';
 import { startWorker } from './worker-thread.js';
+import { STOPPABLE_MAX_OPERATIONS } from '../core/analysis/rational.js';
 
 const SHOWN_AT_LEAST = 250; // ms
 
@@ -47,7 +50,7 @@ let nextJob = 0;
  * `{ report }`, `{ error }`, `{ here: true }` when the page must derive it
  * itself, or `{ stopped: true }` after `stopDerive()`.
  */
-export function deriveInThread(circuitJson, form) {
+export function deriveInThread(circuitJson, form, onProgress = () => {}) {
   stopDerive();
   thread ||= startWorker();
   if (!thread) return Promise.resolve({ here: true });
@@ -63,7 +66,9 @@ export function deriveInThread(circuitJson, form) {
       resolve(result);
     };
     const onMessage = ({ data }) => {
-      if (data?.type !== 'derived' || data.id !== id) return;
+      if (data?.id !== id) return;
+      if (data.type === 'derive-progress') onProgress(data.steps);
+      if (data.type !== 'derived') return;
       finish(data.here ? { here: true } : data.error ? { error: data.error } : { report: data.report });
     };
     // A worker that cannot run answers nothing: the next Derive starts a new one.
@@ -76,7 +81,7 @@ export function deriveInThread(circuitJson, form) {
     threadJob = { id, finish };
     thread.addEventListener('message', onMessage);
     thread.addEventListener('error', onError);
-    thread.postMessage({ type: 'derive', id, circuit: circuitJson, form });
+    thread.postMessage({ type: 'derive', id, circuit: circuitJson, form: { ...form, maxOperations: STOPPABLE_MAX_OPERATIONS } });
   });
 }
 

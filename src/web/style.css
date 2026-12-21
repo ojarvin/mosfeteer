@@ -2864,6 +2864,14 @@ html.dark.invert-pictures .light-picture {
   font-size: var(--text-sm);
 }
 
+/* How far a long Derive has come (analysis-ui.js). */
+.analysis-progress {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
 .analysis-intro,
 .field-hint {
   margin: 0;

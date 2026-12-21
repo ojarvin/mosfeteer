@@ -33,6 +33,8 @@ import { refreshModelWindow, showModelWindow } from './reference-window.js';
 import { showPlots } from './plots-window.js';
 import { arriving } from './motion.js';
 import { deriveInThread, deriving, stopDerive } from './analysis-busy.js';
+import { numberText } from '../core/number-text.js';
+import { inputText } from './touch-bar.js';
 
 const analysisTransferInputs = [...document.querySelectorAll('[data-transfer-function]')];
 const analysisLoopElement = document.getElementById('analysis-loop-element');
@@ -1179,15 +1181,46 @@ function setDeriveBusy(on) {
   analysisForm?.setAttribute('aria-busy', String(on));
 }
 
+const PROGRESS_SHOWN_MS = 1000; // a Derive this long shows its progress
+
+/** A long Derive shows the time and the steps that it took, after
+ *  `PROGRESS_SHOWN_MS`, each second. Returns { steps(count), stop() }. */
+function deriveProgress() {
+  const el = document.getElementById('analysis-progress');
+  const start = performance.now();
+  let steps = 0;
+  const show = () => {
+    const seconds = Math.round((performance.now() - start) / 1000);
+    const done = steps ? `, ${numberText(steps / 1e6, 2)} million steps` : '';
+    if (el) {
+      el.textContent = inputText(`Deriving: ${seconds} s${done}. To stop, click Stop.`);
+      el.hidden = false;
+    }
+  };
+  let ticker = setTimeout(function tick() {
+    show();
+    ticker = setTimeout(tick, 1000);
+  }, PROGRESS_SHOWN_MS);
+  return {
+    steps: (count) => { steps = count; },
+    stop: () => {
+      clearTimeout(ticker);
+      if (el) el.hidden = true;
+    },
+  };
+}
+
 /** Derive `form` (in the worker thread, where one starts) and show it. */
 async function deriveAndShow(form) {
   const circuit = editor.circuit;
   const signature = analysisSignature(circuit);
   setDeriveBusy(true);
+  const progress = deriveProgress();
   let outcome;
   try {
-    outcome = await deriveInThread(circuit.toJSON(), form);
+    outcome = await deriveInThread(circuit.toJSON(), form, progress.steps);
   } finally {
+    progress.stop();
     setDeriveBusy(false);
   }
   if (outcome.stopped) {

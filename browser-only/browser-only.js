@@ -2820,9 +2820,10 @@ let analysisDeviceOptions, analysisNoiseRequest, normalizeAnalysisOptions; __bin
  * The engine request for `form`: { input, output, acGrounds: [name],
  * loopElement, options } with `options` as the window's
  * (normalizeAnalysisOptions; deviceRegions among them). `sketchRatios`: a
- * loop gain's sketch values. Returns { request, formOptions, devices }.
+ * loop gain's sketch values. `maxOperations`: the solve's budget, the
+ * default when omitted. Returns { request, formOptions, devices }.
  */
-function smallSignalRequest(circuit, { input, output, acGrounds = [], loopElement = '', options = {}, sketchRatios = {} } = {}) {
+function smallSignalRequest(circuit, { input, output, acGrounds = [], loopElement = '', options = {}, sketchRatios = {}, maxOperations } = {}) {
   const formOptions = normalizeAnalysisOptions(options);
   const devices = analysisDeviceOptions(circuit);
   const noise = analysisNoiseRequest(formOptions);
@@ -2834,6 +2835,8 @@ function smallSignalRequest(circuit, { input, output, acGrounds = [], loopElemen
     input,
     output,
     acGrounds,
+    // A larger budget where the user can stop the solve.
+    ...(Number.isFinite(maxOperations) ? { maxOperations } : {}),
   };
   return { request, formOptions, devices };
 }
@@ -4010,7 +4013,7 @@ let analyzeResponse, splitPoles; __bind(() => { ({ analyzeResponse, splitPoles }
 let approximateTopology, buildTopologyIdentities, carriesSum, stageDetails; __bind(() => { ({ approximateTopology, buildTopologyIdentities, carriesSum, stageDetails } = __require("src/core/analysis/topology.js")); });
 let compactRational; __bind(() => { ({ compactRational } = __require("src/core/analysis/compact.js")); });
 let buildNoiseReport, noiseProvenancePrimitives, noiseRequest; __bind(() => { ({ buildNoiseReport, noiseProvenancePrimitives, noiseRequest } = __require("src/core/analysis/noise.js")); });
-let infinity, integer, multiply, rational, rationalFunction, substituteRational; __bind(() => { ({ infinity, integer, multiply, rational, rationalFunction, substituteRational } = __require("src/core/analysis/rational.js")); });
+let DEFAULT_MAX_OPERATIONS, infinity, integer, multiply, rational, rationalFunction, substituteRational; __bind(() => { ({ DEFAULT_MAX_OPERATIONS, infinity, integer, multiply, rational, rationalFunction, substituteRational } = __require("src/core/analysis/rational.js")); });
 let equivalenceTable, provenParallel, provenProduct, provenQuotient, provenSum, renderEquation, renderExpression, renderQuantityEquation, renderRootEquation; __bind(() => { ({ equivalenceTable, provenParallel, provenProduct, provenQuotient, provenSum, renderEquation, renderExpression, renderQuantityEquation, renderRootEquation } = __require("src/core/analysis/present.js")); });
 
 
@@ -4436,7 +4439,7 @@ function analyzeLoopGain(circuit, pipeline, pipelineOptions, request, mainOps, m
     : brokenLoopReport(target, { ...opts, ...ports }, ops, options, approximation));
   // A budget of its own: a loop gain too large to solve must not take the
   // port quantities down with it.
-  const ops = createRationalOps({ variable: mainApproximationOptions.variable || 's', maxOperations: rawOptions.loopGainOperations || LOOP_GAIN_OPERATIONS });
+  const ops = createRationalOps({ variable: mainApproximationOptions.variable || 's', maxOperations: rawOptions.loopGainOperations || sideBudget(LOOP_GAIN_OPERATIONS, rawOptions) });
   const options = { ...mainOptions, budget: ops.budget };
   const approximationOptions = { ...mainApproximationOptions, budget: ops.budget, rational: { ...(mainApproximationOptions.rational || {}), budget: ops.budget } };
   let exact;
@@ -4462,7 +4465,7 @@ function analyzeLoopGain(circuit, pipeline, pipelineOptions, request, mainOps, m
   // the sketch was left at -- so only s is left: T(s) with numeric
   // coefficients, its poles, and a sketch with its phase margin.
   try {
-    const numericOps = createRationalOps({ variable: mainApproximationOptions.variable || 's', maxOperations: LOOP_GAIN_OPERATIONS });
+    const numericOps = createRationalOps({ variable: mainApproximationOptions.variable || 's', maxOperations: sideBudget(LOOP_GAIN_OPERATIONS, rawOptions) });
     const symbolicOptions = { ...pipelineOptions, noise: null, ops: numericOps, s: numericOps.s(), valueOf: (value, primitive) => symbolicValue(value, primitive, rawOptions, numericOps) };
     const model = buildExactAnalysisPipeline(solved, { ...symbolicOptions, ...ports, millerApproximation: false, solve: false });
     if (!model.ok) return exact;
@@ -4495,6 +4498,15 @@ function analyzeLoopGain(circuit, pipeline, pipelineOptions, request, mainOps, m
 
 const LOOP_GAIN_OPERATIONS = 400000;
 
+/** A side solve's budget (the loop gain, the time constants, the noise):
+ *  `operations`, larger by the factor by which the caller's main budget
+ *  (`options.maxOperations`) is larger than the default. The window's Derive
+ *  gives a large budget, as it can stop; a command keeps the defaults. */
+function sideBudget(operations, options) {
+  const main = options?.maxOperations;
+  return Number.isFinite(main) && main > DEFAULT_MAX_OPERATIONS ? Math.round(operations * (main / DEFAULT_MAX_OPERATIONS)) : operations;
+}
+
 /**
  * The poles' coefficients as time constants (time-constants.js): each
  * capacitor's tau = C R, b1 their sum, and with few enough capacitors b2
@@ -4504,7 +4516,7 @@ const LOOP_GAIN_OPERATIONS = 400000;
  * other branches), with a budget of its own: rows to read, or why not.
  */
 function analyzeTimeConstants(circuit, pipelineOptions, options, rawOptions = {}) {
-  const ops = createRationalOps({ variable: 's', maxOperations: rawOptions.timeConstantOperations || TIME_CONSTANT_OPERATIONS });
+  const ops = createRationalOps({ variable: 's', maxOperations: rawOptions.timeConstantOperations || sideBudget(TIME_CONSTANT_OPERATIONS, rawOptions) });
   const tooLarge = { ok: false, error: 'the time constants are too large to solve exactly. Simplify the model (r_o -> infinity on bias devices, fewer capacitances).' };
   try {
     const s = ops.s();
@@ -4752,15 +4764,17 @@ function rootRows(transfer, options) {
   ];
 }
 
+const NOISE_OPERATIONS = 60000;
+
 /**
  * Noise rows (`noise.js`) under the report's own presentation rules. They get
  * a budget of their own: a model too large to refer its noise to the input
  * still reports each port quantity, with the noise failure in its place.
  */
-function analyzeNoise(queries, transfer, request, approximationOptions) {
+function analyzeNoise(queries, transfer, request, approximationOptions, rawOptions = {}) {
   if (!queries.noise || !request) return null;
   const variable = approximationOptions.variable || 's';
-  const ops = createRationalOps({ variable, maxOperations: 60000 });
+  const ops = createRationalOps({ variable, maxOperations: sideBudget(NOISE_OPERATIONS, rawOptions) });
   const options = { ...approximationOptions, budget: ops.budget, rational: { budget: ops.budget } };
   const compact = (value) => compactRational(value, ops);
   const dcLimit = (value) => {
@@ -5233,7 +5247,7 @@ function loopStageDetails(circuit, pipelineOptions, request, approximationOption
   const parasitics = pipelineOptions.parasitics === true || pipelineOptions.deviceCapacitances === true || pipelineOptions.includeParasitics === true;
   const target = resolveLoopBreak(circuit, request.at, { parasitics });
   if (!target.ok || target.kind !== 'break') return null;
-  const ops = createRationalOps({ variable: analysisOptions.variable || 's', maxOperations: LOOP_GAIN_OPERATIONS });
+  const ops = createRationalOps({ variable: analysisOptions.variable || 's', maxOperations: sideBudget(LOOP_GAIN_OPERATIONS, rawOptions) });
   try {
     const model = buildExactAnalysisPipeline(target.circuit, {
       ...pipelineOptions, noise: null, ops, s: ops.s(),
@@ -5412,7 +5426,7 @@ function analyzeSmallSignalV2(circuit, options = {}) {
   const bodyEffectAssumptions = omittedBody.length
     ? (analysisOptions.assumptions?.gmb0 ? ['g_mb = 0'] : omittedBody.map((device) => `g_mb = 0 (${device})`))
     : [];
-  const noise = analyzeNoise(queries, values.Av, noiseRequest(options.noise), approximationOptions);
+  const noise = analyzeNoise(queries, values.Av, noiseRequest(options.noise), approximationOptions, options);
   const loop = options.loopGain?.element || options.loopGain?.at
     ? analyzeLoopGain(circuit, pipeline, pipelineOptions, options.loopGain, ops, withEquivalences(responseOptions(analysisOptions)), approximationOptions, options)
     : null;
@@ -14409,6 +14423,7 @@ function componentsOfSymbols(names, table) {
 };
 
 __modules["src/core/analysis/rational.js"] = function (__require, __exports) {
+__exports.watchOperationSteps = watchOperationSteps;
 __exports.bigGcd = bigGcd;
 __exports.isNumber = isNumber;
 __exports.isZero = isZero;
@@ -14438,6 +14453,21 @@ const ZERO = Object.freeze({ kind: 'number', numerator: 0n, denominator: 1n });
 const ONE = Object.freeze({ kind: 'number', numerator: 1n, denominator: 1n });
 const MINUS_ONE = Object.freeze({ kind: 'number', numerator: -1n, denominator: 1n });
 const DEFAULT_MAX_OPERATIONS = 200000;
+/** The budget of a solve that the user can stop (the analysis window's
+ *  Derive, in a worker thread): a long solve shows its progress instead. */
+const STOPPABLE_MAX_OPERATIONS = 100 * DEFAULT_MAX_OPERATIONS;
+
+// The steps of all budgets, and the function that hears of them
+// (`watchOperationSteps`): { run, period, start, next } or null.
+let stepsTaken = 0;
+let stepWatch = null;
+
+/** Call `run(steps)` after about `period` steps of the budgets, again and
+ *  again, with the steps after this call. `run` null stops it. A long solve
+ *  tells its progress this way. */
+function watchOperationSteps(run, period = 20000) {
+  stepWatch = run ? { run, period, start: stepsTaken, next: stepsTaken + period } : null;
+}
 
 /** The greatest common divisor of two BigInts, not negative: 0n for two zeros. */
 function bigGcd(a, b) {
@@ -14909,6 +14939,11 @@ class OperationBudget {
       throw new BudgetExceeded();
     }
     this.used += amount;
+    stepsTaken += amount;
+    if (stepWatch && stepsTaken >= stepWatch.next) {
+      stepWatch.next = stepsTaken + stepWatch.period;
+      stepWatch.run(stepsTaken - stepWatch.start);
+    }
   }
 }
 
@@ -15226,6 +15261,7 @@ function createOperationBudget(limit = DEFAULT_MAX_OPERATIONS) {
 
 __exports.ONE = ONE;
 __exports.DEFAULT_MAX_OPERATIONS = DEFAULT_MAX_OPERATIONS;
+__exports.STOPPABLE_MAX_OPERATIONS = STOPPABLE_MAX_OPERATIONS;
 __exports.INFINITY_NAMES = INFINITY_NAMES;
 };
 
@@ -62046,16 +62082,20 @@ __exports.deriveInThread = deriveInThread;
 __exports.stopDerive = stopDerive;
 let afterPaint, busyIndicator; __bind(() => { ({ afterPaint, busyIndicator } = __require("src/web/busy-indicator.js")); });
 let startWorker; __bind(() => { ({ startWorker } = __require("src/web/worker-thread.js")); });
+let STOPPABLE_MAX_OPERATIONS; __bind(() => { ({ STOPPABLE_MAX_OPERATIONS } = __require("src/core/analysis/rational.js")); });
 /**
  * The analysis window's busy dots (busy-indicator.js), beside its title
  * when a Derive runs, whichever mode's: `deriving(work)` shows them, runs
  * `work` after they are on screen, and leaves them up a moment past a quick
  * one, so a Derive reads as one even when it is fast.
  *
- * `deriveInThread(circuit, form)` derives the small-signal report in a
- * worker thread (optimize-worker.js). The page stays responsive, and
- * `stopDerive()` stops the solve. Where no worker starts, it derives here.
+ * `deriveInThread(circuit, form, onProgress)` derives the small-signal
+ * report in a worker thread (optimize-worker.js). The page stays
+ * responsive, and `stopDerive()` stops the solve: the solve there has a
+ * large budget, and `onProgress(steps)` tells how far it has come. Where no
+ * worker starts, it derives here, with the default budget.
  */
+
 
 
 
@@ -62095,7 +62135,7 @@ let nextJob = 0;
  * `{ report }`, `{ error }`, `{ here: true }` when the page must derive it
  * itself, or `{ stopped: true }` after `stopDerive()`.
  */
-function deriveInThread(circuitJson, form) {
+function deriveInThread(circuitJson, form, onProgress = () => {}) {
   stopDerive();
   thread ||= startWorker();
   if (!thread) return Promise.resolve({ here: true });
@@ -62111,7 +62151,9 @@ function deriveInThread(circuitJson, form) {
       resolve(result);
     };
     const onMessage = ({ data }) => {
-      if (data?.type !== 'derived' || data.id !== id) return;
+      if (data?.id !== id) return;
+      if (data.type === 'derive-progress') onProgress(data.steps);
+      if (data.type !== 'derived') return;
       finish(data.here ? { here: true } : data.error ? { error: data.error } : { report: data.report });
     };
     // A worker that cannot run answers nothing: the next Derive starts a new one.
@@ -62124,7 +62166,7 @@ function deriveInThread(circuitJson, form) {
     threadJob = { id, finish };
     thread.addEventListener('message', onMessage);
     thread.addEventListener('error', onError);
-    thread.postMessage({ type: 'derive', id, circuit: circuitJson, form });
+    thread.postMessage({ type: 'derive', id, circuit: circuitJson, form: { ...form, maxOperations: STOPPABLE_MAX_OPERATIONS } });
   });
 }
 
@@ -62351,12 +62393,16 @@ let refreshModelWindow, showModelWindow; __bind(() => { ({ refreshModelWindow, s
 let showPlots; __bind(() => { ({ showPlots } = __require("src/web/plots-window.js")); });
 let arriving; __bind(() => { ({ arriving } = __require("src/web/motion.js")); });
 let deriveInThread, deriving, stopDerive; __bind(() => { ({ deriveInThread, deriving, stopDerive } = __require("src/web/analysis-busy.js")); });
+let numberText; __bind(() => { ({ numberText } = __require("src/core/number-text.js")); });
+let inputText; __bind(() => { ({ inputText } = __require("src/web/touch-bar.js")); });
 /**
  * The small-signal analysis dock: its form and remembered settings, running
  * the analysis, the equations, log, netlist, and model tabs, picking a
  * target on the canvas, and annotating results into the drawing. The form's
  * option rules are in core/analysis/options.js and analysis-state.js.
  */
+
+
 
 
 
@@ -63532,15 +63578,46 @@ function setDeriveBusy(on) {
   analysisForm?.setAttribute('aria-busy', String(on));
 }
 
+const PROGRESS_SHOWN_MS = 1000; // a Derive this long shows its progress
+
+/** A long Derive shows the time and the steps that it took, after
+ *  `PROGRESS_SHOWN_MS`, each second. Returns { steps(count), stop() }. */
+function deriveProgress() {
+  const el = document.getElementById('analysis-progress');
+  const start = performance.now();
+  let steps = 0;
+  const show = () => {
+    const seconds = Math.round((performance.now() - start) / 1000);
+    const done = steps ? `, ${numberText(steps / 1e6, 2)} million steps` : '';
+    if (el) {
+      el.textContent = inputText(`Deriving: ${seconds} s${done}. To stop, click Stop.`);
+      el.hidden = false;
+    }
+  };
+  let ticker = setTimeout(function tick() {
+    show();
+    ticker = setTimeout(tick, 1000);
+  }, PROGRESS_SHOWN_MS);
+  return {
+    steps: (count) => { steps = count; },
+    stop: () => {
+      clearTimeout(ticker);
+      if (el) el.hidden = true;
+    },
+  };
+}
+
 /** Derive `form` (in the worker thread, where one starts) and show it. */
 async function deriveAndShow(form) {
   const circuit = editor.circuit;
   const signature = analysisSignature(circuit);
   setDeriveBusy(true);
+  const progress = deriveProgress();
   let outcome;
   try {
-    outcome = await deriveInThread(circuit.toJSON(), form);
+    outcome = await deriveInThread(circuit.toJSON(), form, progress.steps);
   } finally {
+    progress.stop();
     setDeriveBusy(false);
   }
   if (outcome.stopped) {
@@ -106048,6 +106125,7 @@ let Circuit; __bind(() => { ({ Circuit } = __require("src/core/model.js")); });
 let prepareObjective, scoreRequest; __bind(() => { ({ prepareObjective, scoreRequest } = __require("src/core/analysis/optimize.js")); });
 let simulatedMeasures, simulatedSpectrum; __bind(() => { ({ simulatedMeasures, simulatedSpectrum } = __require("src/core/analysis/spectrum-run.js")); });
 let deriveSmallSignal; __bind(() => { ({ deriveSmallSignal } = __require("src/core/analysis/derive.js")); });
+let watchOperationSteps; __bind(() => { ({ watchOperationSteps } = __require("src/core/analysis/rational.js")); });
 /**
  * A worker thread for the coefficient optimizer (optimize-ui.js) and the
  * simulated spectrum (signal-flow-ui.js), so the editor stays responsive
@@ -106064,6 +106142,9 @@ let deriveSmallSignal; __bind(() => { ({ deriveSmallSignal } = __require("src/co
 
 
 
+
+
+const PROGRESS_MS = 250; // the least time between two progress messages of a derive
 
 let objective = null;
 
@@ -106089,11 +106170,21 @@ self.addEventListener('message', ({ data }) => {
     self.postMessage({ type: 'spectrum', id: data.id, ...simulatedSpectrum(data) });
   } else if (data.type === 'derive') {
     let report;
+    // The page shows how far a long solve has come, at most four times a second.
+    let told = 0;
+    watchOperationSteps((steps) => {
+      const now = Date.now();
+      if (now - told < PROGRESS_MS) return;
+      told = now;
+      self.postMessage({ type: 'derive-progress', id: data.id, steps });
+    });
     try {
       report = deriveSmallSignal(Circuit.fromJSON(data.circuit), data.form);
     } catch (error) {
       self.postMessage({ type: 'derived', id: data.id, error: error.message });
       return;
+    } finally {
+      watchOperationSteps(null);
     }
     // The solve's arithmetic (functions) stays here: the window does not read it.
     if (report.details?.pipeline?.system) delete report.details.pipeline.system.ops;

@@ -14,9 +14,10 @@ import { analysisDeviceOptions, analysisNoiseRequest, normalizeAnalysisOptions }
  * The engine request for `form`: { input, output, acGrounds: [name],
  * loopElement, options } with `options` as the window's
  * (normalizeAnalysisOptions; deviceRegions among them). `sketchRatios`: a
- * loop gain's sketch values. Returns { request, formOptions, devices }.
+ * loop gain's sketch values. `maxOperations`: the solve's budget, the
+ * default when omitted. Returns { request, formOptions, devices }.
  */
-export function smallSignalRequest(circuit, { input, output, acGrounds = [], loopElement = '', options = {}, sketchRatios = {} } = {}) {
+export function smallSignalRequest(circuit, { input, output, acGrounds = [], loopElement = '', options = {}, sketchRatios = {}, maxOperations } = {}) {
   const formOptions = normalizeAnalysisOptions(options);
   const devices = analysisDeviceOptions(circuit);
   const noise = analysisNoiseRequest(formOptions);
@@ -28,6 +29,8 @@ export function smallSignalRequest(circuit, { input, output, acGrounds = [], loo
     input,
     output,
     acGrounds,
+    // A larger budget where the user can stop the solve.
+    ...(Number.isFinite(maxOperations) ? { maxOperations } : {}),
   };
   return { request, formOptions, devices };
 }

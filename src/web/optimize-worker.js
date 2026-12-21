@@ -14,6 +14,9 @@ import { Circuit } from '../core/model.js';
 import { prepareObjective, scoreRequest } from '../core/analysis/optimize.js';
 import { simulatedMeasures, simulatedSpectrum } from '../core/analysis/spectrum-run.js';
 import { deriveSmallSignal } from '../core/analysis/derive.js';
+import { watchOperationSteps } from '../core/analysis/rational.js';
+
+const PROGRESS_MS = 250; // the least time between two progress messages of a derive
 
 let objective = null;
 
@@ -39,11 +42,21 @@ self.addEventListener('message', ({ data }) => {
     self.postMessage({ type: 'spectrum', id: data.id, ...simulatedSpectrum(data) });
   } else if (data.type === 'derive') {
     let report;
+    // The page shows how far a long solve has come, at most four times a second.
+    let told = 0;
+    watchOperationSteps((steps) => {
+      const now = Date.now();
+      if (now - told < PROGRESS_MS) return;
+      told = now;
+      self.postMessage({ type: 'derive-progress', id: data.id, steps });
+    });
     try {
       report = deriveSmallSignal(Circuit.fromJSON(data.circuit), data.form);
     } catch (error) {
       self.postMessage({ type: 'derived', id: data.id, error: error.message });
       return;
+    } finally {
+      watchOperationSteps(null);
     }
     // The solve's arithmetic (functions) stays here: the window does not read it.
     if (report.details?.pipeline?.system) delete report.details.pipeline.system.ops;

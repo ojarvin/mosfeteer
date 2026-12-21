@@ -2,6 +2,21 @@ const ZERO = Object.freeze({ kind: 'number', numerator: 0n, denominator: 1n });
 export const ONE = Object.freeze({ kind: 'number', numerator: 1n, denominator: 1n });
 const MINUS_ONE = Object.freeze({ kind: 'number', numerator: -1n, denominator: 1n });
 export const DEFAULT_MAX_OPERATIONS = 200000;
+/** The budget of a solve that the user can stop (the analysis window's
+ *  Derive, in a worker thread): a long solve shows its progress instead. */
+export const STOPPABLE_MAX_OPERATIONS = 100 * DEFAULT_MAX_OPERATIONS;
+
+// The steps of all budgets, and the function that hears of them
+// (`watchOperationSteps`): { run, period, start, next } or null.
+let stepsTaken = 0;
+let stepWatch = null;
+
+/** Call `run(steps)` after about `period` steps of the budgets, again and
+ *  again, with the steps after this call. `run` null stops it. A long solve
+ *  tells its progress this way. */
+export function watchOperationSteps(run, period = 20000) {
+  stepWatch = run ? { run, period, start: stepsTaken, next: stepsTaken + period } : null;
+}
 
 /** The greatest common divisor of two BigInts, not negative: 0n for two zeros. */
 export function bigGcd(a, b) {
@@ -473,6 +488,11 @@ class OperationBudget {
       throw new BudgetExceeded();
     }
     this.used += amount;
+    stepsTaken += amount;
+    if (stepWatch && stepsTaken >= stepWatch.next) {
+      stepWatch.next = stepsTaken + stepWatch.period;
+      stepWatch.run(stepsTaken - stepWatch.start);
+    }
   }
 }
 
