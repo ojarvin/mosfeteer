@@ -644,7 +644,7 @@ a { color: #1d4e89; text-decoration: none; }
 .note-picture-missing { color: #b42318; text-decoration: line-through; }
 figure { margin: 14pt 0; break-inside: avoid; page-break-inside: avoid; }
 figure svg { display: block; margin: 0 auto; overflow: visible; }
-figcaption { width: fit-content; max-width: 100%; margin: 6pt auto 0; font-size: 9pt; text-align: justify; hyphens: auto; }
+figcaption { width: fit-content; max-width: 100%; margin: 6pt auto 0; font-size: 9pt; text-align: justify; hyphens: auto; break-inside: avoid; page-break-inside: avoid; }
 /* A table figure: its caption above it, a ruled table's rules as the notes' tables have them.
    A table longer than the page breaks between its rows; its caption stays with the first ones. */
 .table-figure { break-inside: auto; page-break-inside: auto; }

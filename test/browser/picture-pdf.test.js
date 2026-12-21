@@ -78,4 +78,33 @@ describe('PDF of pictures', { skip: browserSkip() }, () => {
     })`);
     assert.deepEqual(bad, []);
   });
+
+  test('a caption of many lines is never cut, with its table or without', async () => {
+    await h.open('amp');
+    const bad = await h.evaluate(`Promise.all([${h.module('picture-pdf.js')}, import('../core/report.js'), import('../core/page-guide.js'), ${h.module('drawing-export.js')}, ${h.module('editor-state.js')}]).then(async ([pdf, report, guide, fonts, { editor }]) => {
+      const fontCss = (await fonts.embeddedMathFontFace()) + (await fonts.embeddedReportFontFaces());
+      const caption = 'Table: ' + Array.from({ length: 5 }, () => 'The gain at each corner of the process, with the supply and the temperature that the corner sets.').join(' ');
+      const table = ['| Corner | Gain |', '| --- | --: |', '| TT | 0.5 |', '| FF | 0.4 |', caption].join('\\n');
+      const found = [];
+      for (let lines = 30; lines <= 42; lines += 1) {
+        editor.circuit.notes = '# Bias\\n\\n' + Array.from({ length: lines }, () => 'A short paragraph of the notes that fills one line or two of the page.\\n').join('\\n') + '\\n' + table + '\\n\\nAfter.';
+        const { html } = report.buildReport(editor.circuit, { name: 'amp', fontCss });
+        // With the styles, and with none that keep a block whole.
+        for (const text of [html, html.replace(/(page-)?break-(after|inside): avoid;/g, '')]) {
+          const svgs = await pdf.reportPages(text, report.reportPage(guide.normalizePageGuide('a4')));
+          svgs.forEach((svg, page) => {
+            const body = new DOMParser().parseFromString(svg, 'image/svg+xml').getElementsByTagNameNS('http://www.w3.org/1999/xhtml', 'body')[0];
+            const first = body.querySelector('figcaption');
+            const last = body.lastElementChild;
+            // A page that holds a caption holds all of it and the table.
+            const whole = [...body.querySelectorAll('figcaption')].every((c) => c.textContent.includes('process, with the supply') && (c.textContent.match(/The gain at each corner/g) || []).length === 5 && c.parentElement.querySelector('table'));
+            if (first && !whole) found.push([lines, page]);
+            if (last?.matches('figure') && !last.querySelector('table') && last.querySelector('figcaption')) found.push([lines, page, 'last']);
+          });
+        }
+      }
+      return found;
+    })`);
+    assert.deepEqual(bad, []);
+  });
 });
