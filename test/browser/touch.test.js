@@ -751,6 +751,9 @@ describe('touch', { skip: browserSkip() }, () => {
 
   test('a tap of two fingers undoes and one of three redoes, and the view stays', async () => {
     await h.evaluate(`window.__run('add resistor R9 --at 800 800')`);
+    // The label of the new part is measured in the next frame, and a fitted
+    // view then fits again: the taps start after that.
+    await h.settle();
     const has = () => ed(`c.components.has('R9')`);
     const fingers = async (count) => {
       const points = [0, 1, 2].slice(0, count).map((i) => ({ x: paper.x + 90 * i, y: paper.y }));
