@@ -391,6 +391,10 @@ let skippedRevision = null;
 // Its ETag: that file unchanged at the next poll is no new base for this window.
 let skippedTag = null;
 
+// Counts the designs opened in this window. A write that ends after the next
+// one opened says nothing about the design now open.
+let openedCount = 0;
+
 /** The history a write stored, and the drawing it is now read against. */
 function adoptWrittenHistory(sent, data) {
   const history = data.history ?? data.state?.history ?? null;
@@ -482,6 +486,7 @@ export async function saveCircuit({ saveAs = false, overwriteNewer = false } = {
   editor.saveInFlight += 1;
   renderSaveState();
   const previousScope = analysisFormScope();
+  const opened = openedCount;
   try {
     const state = editor.circuit.toJSON();
     const written = JSON.stringify(state);
@@ -510,6 +515,11 @@ export async function saveCircuit({ saveAs = false, overwriteNewer = false } = {
         return false;
       }
       data = await saveWith({ overwrite: true, force: true });
+    }
+    if (opened !== openedCount) {
+      await refreshCircuitList();
+      logLine(`Saved ${displayPath(data.path)}.`);
+      return true;
     }
     editor.currentCircuitName = data.name;
     editor.currentDocumentPath = data.path;
@@ -572,6 +582,7 @@ async function loadCircuit(path, quiet = false, options = {}) {
     editor.history = [];
     editor.future = [];
     applyJson(JSON.stringify(data.state), { document: true });
+    openedCount += 1;
     // A sync that started before this load answers for what was shown then.
     editor.syncGeneration += 1;
     historyBase = historyText(data.state);
@@ -616,6 +627,7 @@ function openUnsavedDocument(state, name, message = null) {
   editor.history = [];
   editor.future = [];
   applyJson(JSON.stringify(state), { document: true });
+  openedCount += 1;
   historyBase = historyText(state);
   clearLatestAnalysisResult();
   setSelection([]);
@@ -1106,6 +1118,7 @@ export async function renameDesign(oldPath, name, { dir = null } = {}) {
   editor.saveInFlight += 1;
   renderSaveState();
   const previousScope = current ? analysisFormScope() : null;
+  const opened = openedCount;
   try {
     const saved = await withFileAccess(() => persistence.load(oldPath));
     let data;
@@ -1117,7 +1130,7 @@ export async function renameDesign(oldPath, name, { dir = null } = {}) {
       return null;
     }
     await withFileAccess(() => persistence.delete(oldPath));
-    if (current) {
+    if (current && opened === openedCount) {
       editor.circuit.savedNames = nextSavedNames(editor.circuit.savedNames, data.name);
       editor.currentCircuitName = data.name;
       editor.currentDocumentPath = data.path;
@@ -1195,6 +1208,7 @@ async function clearDeletedCurrent() {
   cancelPreviewTransaction();
   dropTutorial();
   editor.circuit = new Circuit();
+  openedCount += 1;
   clearLatestAnalysisResult();
   markModelChanged(false);
   resetCheckState();
@@ -1467,6 +1481,7 @@ export function startNewDocument() {
   editor.history = [];
   editor.future = [];
   applyJson(JSON.stringify(createDocument().toJSON()), { document: true });
+  openedCount += 1;
   historyBase = null;
   clearLatestAnalysisResult();
   editor.lastSavedSnapshot = documentText();

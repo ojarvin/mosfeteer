@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { start, sleep, stillDesk, browserSkip } from './harness.js';
 import { twoResistors } from './fixtures.js';
 
-const DESIGNS = ['switched', 'program', 'renamed', 'tagged', 'pinned', 'drafted', 'clean', 'system', 'part'];
+const DESIGNS = ['switched', 'program', 'renamed', 'tagged', 'pinned', 'drafted', 'clean', 'system', 'part', 'slow', 'next'];
 
 describe('a file newer than its window', { skip: browserSkip() }, () => {
   let h;
@@ -152,6 +152,23 @@ describe('a file newer than its window', { skip: browserSkip() }, () => {
     const written = file('system').components;
     assert.equal(written.find((c) => c.refdes === 'R1').link, 'part2');
     assert.ok(written.some((c) => c.refdes === 'R9'));
+  });
+
+  test('a save answered after a different design was opened leaves the one opened alone', async () => {
+    for (const write of ['m.saveCircuit()', `m.renameDesign(${JSON.stringify(pathOf('slow'))}, 'slow2')`]) {
+      await edited('slow');
+      await session(`
+        const { save } = m.persistence;
+        const held = new Promise((resolve) => { window.__release = resolve; });
+        m.persistence.save = async (...args) => { m.persistence.save = save; const answer = await save(...args); await held; return answer; };
+        window.__writing = ${write};
+      `);
+      await h.open('next');
+      await h.evaluate(`(async () => { window.__release(); await window.__writing; return true; })()`);
+      assert.deepEqual(await design(`[editor.currentCircuitName, editor.currentDocumentPath, document.getElementById('circuit-name').value]`), ['next', pathOf('next'), 'next']);
+      assert.equal(await session('return m.hasUnsavedChanges();'), false);
+    }
+    assert.ok(file('slow2').components.some((c) => c.refdes === 'R9'), 'the save went in');
   });
 
   test('a file changed while the window was closed: the draft is kept, and the newer version is offered', async () => {
