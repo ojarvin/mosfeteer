@@ -3500,6 +3500,10 @@ function newWireBodyViolation(beforeSnapshot, touchedNetIds) {
   return bodyIssues(circuit).find((issue) => !before.has(issueKey(issue)))?.message || null;
 }
 
+/** Drags that change the open circuit itself, with no preview copy: a cancel
+ *  reads their start again. */
+const RESTORED_DRAGS = new Set(['blockresize', 'labelmove', 'boxresize', 'annotationsegment', 'annotationendpoint', 'annotationvertices', 'annotationbend', 'annotationtextmove', 'buscountmove']);
+
 /** The copy or the move that follows the pointer until a click puts it down,
  *  also when a pan or a zoom box is over it; or null. */
 function ghostInHand() {
@@ -3542,8 +3546,9 @@ function cancelDrag() {
     render();
     return;
   }
-  if (drag?.mode === 'blockresize') {
-    if (drag.startSnapshot) circuit = reloadedCircuit(drag.startSnapshot);
+  if (drag?.startSnapshot && !previewTransaction && RESTORED_DRAGS.has(drag.mode)) {
+    circuit = reloadedCircuit(drag.startSnapshot);
+    markModelChanged();
     drag = null;
     render();
     return;
@@ -6008,9 +6013,7 @@ function dragLabels(movedWorld, movedOut) {
         drag.startAnchors = new Map(selectedLabels().map((l) => [l.id, { x: l.anchorWorld().x, y: l.anchorWorld().y }]));
         drag.labelId = selLabel;
         hintLine('duplicated selection — dragging the copy');
-      } else if (!drag.modal) {
-        recordHistoryEntry(snapshot(), true, 'defer');
-      }
+      } else drag.startSnapshot ||= snapshot(); // the drop records it, and Escape goes back to it
       drag.committed = true;
     }
     const delta = snappedDragDelta(drag.startWorld, movedWorld);
@@ -6784,9 +6787,9 @@ function finishCanvasMouseUp(ev) {
       }
       drag.modal = false;
     }
-    if (drag.moved && previewTransaction && snapshot() !== drag.startSnapshot) {
+    if (drag.moved && drag.startSnapshot && snapshot() !== drag.startSnapshot) {
       recordHistoryEntry(drag.startSnapshot);
-      commitPreviewTransaction();
+      if (previewTransaction) commitPreviewTransaction();
     } else if (previewTransaction) {
       cancelPreviewTransaction();
     }

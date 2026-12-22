@@ -306,6 +306,33 @@ describe('gestures', { skip: browserSkip() }, () => {
     });
   }
 
+  test('Escape during a drag of a box corner, a line end, or a text puts it back', async () => {
+    const cases = {
+      B1: [`{ kind: 'box', id: 'B1', x: 800, y: 0, end: { x: 1200, y: 200 }, text: '' }`, () => at(1200, 200)],
+      L1: [`{ kind: 'line', id: 'L1', x: 800, y: 0, end: { x: 1200, y: 0 }, text: '' }`, () => at(1200, 0)],
+      N1: [`{ kind: 'label', id: 'N1', x: 800, y: 0, text: 'Hello' }`, async () => { const b = await ed(`c.labels.get('N1').bbox()`); return at(b.x + b.w / 2, b.y + b.h / 2); }],
+    };
+    for (const [id, [label, place]] of Object.entries(cases)) {
+      await fresh('amp', amplifier());
+      await h.passTime(1000);
+      await ed(`(c.addLabel(${label}), 1)`);
+      await main(`(m.markModelChanged(), m.setSelection([]), m.setLabelSelection(['${id}'], undefined, true), m.render(), 1)`);
+      await h.evaluate(`${h.module('canvas-view.js')}.then((m) => m.fitView())`);
+      const start = await snapshot();
+      const steps = await ed('e.history.length');
+      const p = await place();
+      await hover(p);
+      await h.mouse('mousePressed', p.x, p.y);
+      for (const d of [20, 50, 80]) await h.mouse('mouseMoved', p.x + d, p.y + d, { buttons: 1 });
+      assert.notEqual(await snapshot(), start, `${id} moves`);
+      await h.key('Escape');
+      await h.mouse('mouseReleased', p.x + 80, p.y + 80);
+      await h.settle();
+      assert.equal(await snapshot(), start, `${id} is back`);
+      assert.equal(await ed('e.history.length'), steps);
+    }
+  });
+
   test('a canceled copy and a click on a block handle keep the save history and the windows', async () => {
     await h.evaluate(`window.__run('add block BL1 --at 1200 0')`);
     await h.evaluate(`${h.module('canvas-view.js')}.then((m) => m.fitView())`);
