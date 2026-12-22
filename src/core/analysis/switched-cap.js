@@ -265,7 +265,7 @@ export function analyzeSwitchedCap(circuit, options = {}) {
         // No capacitor on it: its voltage moves nothing, unless an op-amp
         // input is on it -- then the op-amp's other input sets it.
         const opampInput = opamps.some((o) => layout.groupOf(o.ip) === group || layout.groupOf(o.im) === group);
-        if (!opampInput) term(newRow(), group.root, ops.one);
+        if (!opampInput) { group.loose = true; term(newRow(), group.root, ops.one); }
         continue;
       }
       const r = newRow();
@@ -320,6 +320,7 @@ export function analyzeSwitchedCap(circuit, options = {}) {
 
   const readout = readoutIndex(states, options.readout);
   if (readout < 0) return failure('readout', `There is no state "${options.readout}" to read the output in.`);
+  if (layouts[readout].groupOf(outputNode).loose) return failure('undetermined', `In ${states[readout].name} nothing sets the output: no closed switch joins it to a source, and no capacitor holds it.`);
 
   // Small matrix algebra over the exact rationals.
   const times = (M, v) => M.map((row) => row.reduce((sum, value, j) => ops.add(sum, ops.mul(value, v[j])), ops.zero));

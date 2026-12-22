@@ -360,3 +360,19 @@ test('a phase that wraps round the period ends where its first run does', () => 
   assert.deepEqual(phases.states.map((state) => state.end), [1, 3]);
   assert.equal(phases.slots, 4);
 });
+
+test('an output that nothing sets when it is read is refused, not zero', () => {
+  // A track switch without a hold capacitor: VOUT has no voltage of its own in φ2.
+  const circuit = new Circuit();
+  for (const line of [
+    'add input VIN --at -800 0', 'add switch_open S1 --at -400 0 --value "$\\varphi_1$"', 'add output VOUT --at 400 0',
+    'add capacitor C1 --at -600 400', 'add ground G1 --at -600 800', 'add switch_open S2 --at 0 400 --value "$\\varphi_2$"', 'add ground G2 --at 0 800',
+    'connect VIN.p S1.a', 'connect S1.b VOUT.p', 'connect C1.b G1.gnd', 'connect C1.a S2.a', 'connect S2.b G2.gnd', 'timing 1=10 2=01',
+  ]) runCommand(circuit, line);
+  const held = analyzeSwitchedCap(circuit, { readout: 1 });
+  assert.equal(held.code, 'undetermined');
+  assert.match(held.error, /nothing sets the output/);
+  const tracked = analyzeSwitchedCap(circuit, { readout: 0 });
+  assert.equal(tracked.ok, true, tracked.error);
+  assert.equal(tracked.tex, '1');
+});
