@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Circuit } from '../src/core/model.js';
 import { runCommand } from '../src/core/commands.js';
 import { svgString } from '../src/core/render.js';
-import { PART_VALUE_ROLE, replacedNameLabels, valueLabelTex, valueMarkup } from '../src/core/part-value.js';
+import { PART_VALUE_ROLE, replacedNameLabels, valueLabelTex, valueMarkup, valueNumber, valueText } from '../src/core/part-value.js';
 
 function circuitWith(lines) {
   const circuit = new Circuit();
@@ -72,4 +72,18 @@ test('value --label refuses a part with no value label, and a mode it does not k
   assert.throws(() => runCommand(circuit, 'value M1 x --label beside'), /Only passive parts and sources/);
   assert.throws(() => runCommand(circuit, 'value R1 1k --label above'), /--label is beside/);
   assert.equal(circuit.components.get('R1').value, '', 'nothing changed');
+});
+
+test('a capital F or A after a number is the unit, not a prefix, and an exponent counts', () => {
+  assert.equal(valueText('10F', 'capacitor'), '10\u2009F');
+  assert.equal(valueText('5 A', 'current_source'), '5\u2009A');
+  assert.equal(valueText('10f', 'capacitor'), '10\u2009fF');
+  assert.equal(valueText('10fF', 'capacitor'), '10\u2009fF');
+  assert.equal(valueText('2.5PF', 'capacitor'), '2.5\u2009pF');
+  assert.equal(valueText('1MEG', 'resistor'), '1\u2009MΩ');
+  assert.equal(valueNumber('5A'), 5);
+  assert.equal(valueNumber('10f'), 10e-15);
+  assert.equal(valueNumber('1e-12'), 1e-12);
+  assert.equal(valueNumber('1E3k'), 1e6);
+  assert.ok(Number.isNaN(valueNumber('R_L')));
 });
