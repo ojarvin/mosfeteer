@@ -211,3 +211,38 @@ test('replace does not change a text that the program makes from a value', () =>
   assert.deepEqual(texts(circuit), before);
   assert.deepEqual(texts(reload(circuit)), before);
 });
+
+test('a pin on the middle or at a bend of a wire keeps its wire when a part moves or turns', () => {
+  for (const lines of [
+    ['add downsample --at 280 240', 'rail DEC1.in ground', 'rotate DEC1 180', 'add input --at 200 80', 'connect GROUND1.gnd VI1.p', 'move VI1 160 -280'],
+    ['add chopper --at -120 360 --rot 90 --mirrorY', 'connect CH1.om CH1.im', 'connect CH1.ip --at -200 560', 'rotate CH1'],
+    ['add gain --at 360 360 --rot 90', 'connect K1.in K1.out', 'connect K1.out --at -240 -400', 'add switch_open --at 440 -400 --mirrorX', 'move S1 -240 80', 'connect K1.in S1.a', 'move S1 320 -320'],
+  ]) {
+    const circuit = new Circuit();
+    run(circuit, ...lines);
+    for (const net of circuit.nets.values()) {
+      if (net.terminals.length > 1) assert.ok(wiredTogether(circuit, net), `${lines.at(-1)}: ${net.id}`);
+    }
+  }
+});
+
+test('net add refuses a pin that is on a different net', () => {
+  const circuit = new Circuit();
+  run(circuit, 'add resistor R1 --at 0 0', 'add resistor R2 --at 400 0', 'add resistor R3 --at 0 400', 'add resistor R4 --at 400 400', 'connect R1.b R2.a', 'connect R3.b R4.a');
+  const before = JSON.stringify(circuit.toJSON());
+  assert.throws(() => run(circuit, 'net N1 add R3.b'), /R3\.b is on net N2/);
+  assert.equal(JSON.stringify(circuit.toJSON()), before);
+});
+
+test('a wire that is cut from its only pin is a net of its own', () => {
+  const circuit = new Circuit();
+  run(circuit, 'add switch_closed S1 --at -80 -320', 'mirror S1 x', 'connect S1.b --at 280 -440', 'net N1 segment-rm 0 3', 'add transformer T1 --at -320 400', 'connect T1.a2 --at 280 -440');
+  assert.notEqual(circuit.netOfTerminal('T1.a2').id, circuit.netOfTerminal('S1.b').id);
+});
+
+test('a port that lands on the end of a named wire has one name with it, before and after a save', () => {
+  const circuit = new Circuit();
+  run(circuit, 'add input X1 --at -40 -160 --mirrorX', 'connect X1.p --at 440 440', 'move X1 -80 -160', 'disconnect X1.p', 'netlabel add N1 OUT -120 -160', 'mirror X1 x');
+  const names = (drawn) => [[...drawn.components.keys()], [...drawn.nets.values()].map((net) => net.name)];
+  assert.deepEqual(names(circuit), names(reload(circuit)));
+});

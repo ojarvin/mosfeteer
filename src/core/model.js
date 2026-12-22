@@ -5187,7 +5187,7 @@ export class Circuit {
     this.invalidateRoutingCache();
     const env = this._netEnv(net.id);
     const anchors = net.anchorWorlds();
-    const previousPaths = net.paths();
+    let previousPaths = net.paths();
     // A non-translation transform (rotate/mirror) relocates terminals in a way
     // the drawn body cannot follow; lay the net out fresh from its terminals.
     if (moved === 'refresh') {
@@ -5250,6 +5250,15 @@ export class Circuit {
         return this._rerouted(net, previousPaths);
       }
     }
+    // A pin can be on the middle of a branch. The branch ends there
+    // first, because only the end of a branch can follow a move.
+    const pinsBefore = moved instanceof Map && moved.size > 0
+      ? net.terminals.map((terminal) => this._pinBefore(terminal, moved)?.before).filter(Boolean)
+      : [];
+    if (this._splitBranchesAt(net, pinsBefore)) previousPaths = net.paths();
+    const drawn = pinsBefore.length && this._pathsConnect(this._explicitBranches(net), pinsBefore)
+      ? { branches: this._explicitBranches(net), junctions: net.junctions, wireStyles: { ...net.wireStyles } }
+      : null;
     // Partial set moves preserve unselected-side wire bodies and re-anchor
     // only their boundary legs. Branches wholly inside the moved set translate
     // in _reroutePolyline when both endpoint terminals share one delta.
@@ -5290,6 +5299,16 @@ export class Circuit {
       // The new wire can start along the wire that stays.
       if (parted.size && hasPositiveBranchOverlap(net.branches || [], net.allowDiagonal)) this._reduceNet(net);
       this._resyncJunctions(net);
+      // A branch can end on the middle of a branch that took a new shape.
+      // Then the drawn branches end at the junctions first, and move again.
+      if (drawn && !this._pathsConnectedToTerminals(net)) {
+        net.branches = drawn.branches;
+        net.route = clonePath(drawn.branches[0], net.allowDiagonal);
+        net.junctions = drawn.junctions;
+        net.wireStyles = drawn.wireStyles;
+        if (this._splitBranchesAt(net, drawn.junctions)) return this.rerouteNet(net, moved);
+        return this._layoutNetFresh(net, env, previousPaths) || this._rerouteFailure(net, moved);
+      }
       return this._rerouted(net, previousPaths);
     }
     if (net.route && net.route.length >= 2) {
@@ -5438,6 +5457,16 @@ export class Circuit {
     return false;
   }
 
+  /** Where a pin was before the move, and where it is now. */
+  _pinBefore({ comp, term }, moved) {
+    const now = this.components.get(comp)?.terminalWorld(term);
+    if (!now) return null;
+    const delta = moved.get(comp);
+    const before = delta?.terminals?.get(term)?.before
+      || (delta ? { x: now.x - delta.dx, y: now.y - delta.dy } : now);
+    return { before, now };
+  }
+
   /** The points where a moved pin of the net left a pin that did not move:
    *  "x,y" -> { from, to }, with the point and the new places of the pins.
    *  The wire at such a point stays with the pin that is still there, and
@@ -5447,11 +5476,9 @@ export class Circuit {
     if (!(moved instanceof Map) || !moved.size) return parted;
     const stayed = new Set();
     for (const terminal of net.terminals) {
-      const now = this.components.get(terminal.comp)?.terminalWorld(terminal.term);
-      if (!now) continue;
-      const delta = moved.get(terminal.comp);
-      const before = delta?.terminals?.get(terminal.term)?.before
-        || (delta ? { x: now.x - delta.dx, y: now.y - delta.dy } : now);
+      const pin = this._pinBefore(terminal, moved);
+      if (!pin) continue;
+      const { before, now } = pin;
       const key = `${before.x},${before.y}`;
       if (samePoint(before, now)) {
         stayed.add(key);
@@ -6035,10 +6062,13 @@ export class Circuit {
 
 
   _pathsConnectedToTerminals(net) {
-    const paths = this._explicitBranches(net);
-    const terminals = net.terminals
+    return this._pathsConnect(this._explicitBranches(net), net.terminals
       .map((t) => this.components.get(t.comp)?.terminalWorld(t.term))
-      .filter(Boolean);
+      .filter(Boolean));
+  }
+
+  /** Whether `paths` are one piece of wire that reaches each of the points. */
+  _pathsConnect(paths, terminals) {
     if (terminals.length > 1 && terminals.every((p) => p.x === terminals[0].x && p.y === terminals[0].y)) return true;
     const onPath = (p, path) => path.some((q) => q.x === p.x && q.y === p.y) || pointOnPath(p, path);
     if (!paths.length || terminals.some((p) => !paths.some((path) => onPath(p, path)))) return false;
@@ -6626,6 +6656,36 @@ export class Circuit {
     net.wireStyles = Object.fromEntries(entries.flatMap((entry, branch) =>
       Object.entries(entry.styles).map(([segment, style]) => [`${branch}:${segment}`, style])));
     return entries.map((entry) => entry.points);
+  }
+
+  /** End the branches of a net at each of `points` that is on the middle of
+   *  one, at a bend also. The wire, its styles, and its arrowheads stay as
+   *  they are drawn. Returns whether a branch was split. */
+  _splitBranchesAt(net, points) {
+    let paths = this._explicitBranches(net);
+    let changed = false;
+    for (const point of points) {
+      while (paths.some((path) => splitBranchAt(path, point, net.allowDiagonal))) {
+        paths = this._splitBranchesPreservingStyles(net, paths, [point]);
+        changed = true;
+      }
+      for (let branch = 0; branch < paths.length; branch++) {
+        const path = paths[branch];
+        const bend = path.findIndex((p, i) => i > 0 && i < path.length - 1 && samePoint(p, point));
+        if (bend < 0) continue;
+        paths = [...paths.slice(0, branch), path.slice(0, bend + 1), path.slice(bend), ...paths.slice(branch + 1)];
+        net.wireStyles = Object.fromEntries(Object.entries(net.wireStyles || {}).map(([key, style]) => {
+          const [b, s] = key.split(':').map(Number);
+          if (b < branch || (b === branch && s <= bend)) return [key, style];
+          return [b === branch ? `${b + 1}:${s - bend}` : `${b + 1}:${s}`, style];
+        }));
+        changed = true;
+      }
+    }
+    if (!changed) return false;
+    net.branches = paths.map((path) => clonePath(path, net.allowDiagonal));
+    net.route = clonePath(net.branches[0], net.allowDiagonal);
+    return true;
   }
 
   /**
@@ -7441,6 +7501,11 @@ export class Circuit {
    * geometry, each preserving its remaining branches. Returns the pieces,
    * the net itself first. */
   _splitDisconnectedNet(net) {
+    // A pin or a wire end on the middle of a wire is on that wire.
+    this._splitBranchesAt(net, [
+      ...net.terminals.map((t) => this.components.get(t.comp)?.terminalWorld(t.term)).filter(Boolean),
+      ...(net.branches || []).flatMap((path) => [path[0], path.at(-1)]),
+    ]);
     const paths = net.branches && net.branches.length ? net.branches : [];
     if (!paths.length || !net.terminals.length) return [net];
     const terminals = net.terminals.map((t) => ({ ...t, point: this.components.get(t.comp)?.terminalWorld(t.term) }));
@@ -7453,7 +7518,13 @@ export class Circuit {
       const ends = paths.map((path, i) => ({ comp: '', term: String(i), point: path[0] }));
       components.push(...splitByComponent(paths, ends).map((piece) => ({ terminals: [], paths: piece.paths })));
     }
-    if (components.length < 2 && components[0].terminals.length === net.terminals.length) return [net];
+    if (components.length < 2 && components[0].terminals.length === net.terminals.length) {
+      // Each piece of wire that no terminal reaches is an island: a bare net.
+      const rest = paths.filter((path) => !components[0].paths.includes(path));
+      if (!rest.length) return [net];
+      const ends = rest.map((path, i) => ({ comp: '', term: String(i), point: path[0] }));
+      components.push(...splitByComponent(rest, ends).map((piece) => ({ terminals: [], paths: piece.paths })));
+    }
     // The net's terminals are regrouped, so a name clash from merging them is gone.
     this.netNameWarnings = this.netNameWarnings.filter((warning) => warning.netId !== net.id);
     const apply = (n, comp) => {
@@ -7511,6 +7582,7 @@ export class Circuit {
     const allowed = netIds ? new Set(netIds) : null;
     let mergedCount = 0;
     const reducedCandidates = new Set();
+    const landed = [];
     while (true) {
       const endpointNets = new Map();
       for (const net of this.nets.values()) {
@@ -7532,9 +7604,12 @@ export class Circuit {
           if (this.netOfTerminal({ comp: component.refdes, term: terminal.name })) continue;
           const candidates = endpointNets.get(`${terminal.x},${terminal.y}`) || [];
           const target = candidates.find((net) => this.nets.get(net.id) === net);
-          if (target) target.terminals.push(this.resolveTerm(`${component.refdes}.${terminal.name}`));
+          if (!target) continue;
+          target.terminals.push(this.resolveTerm(`${component.refdes}.${terminal.name}`));
+          landed.push([target, component]);
         }
       }
+      for (const [net, component] of landed.splice(0)) this._nameDroppedOnNet(net, component);
       let merged = false;
       for (const candidates of endpointNets.values()) {
         const nets = [...new Set(candidates)].filter((net) => this.nets.get(net.id) === net);
@@ -7602,6 +7677,16 @@ export class Circuit {
 
   }
 
+  /** Settle the names after a pin of `component` landed on the wire of `net`.
+   *  A port that has its automatic name takes the name of the net. A port
+   *  that has its own name gives it to the net. */
+  _nameDroppedOnNet(net, component) {
+    this._syncReferenceMarkerNetName(net);
+    const prefix = component.def.refPrefix || component.type.toUpperCase();
+    const automatic = INTERFACE_PIN_TYPES.has(component.type) && new RegExp(`^${prefix}\\d+$`).test(component.refdes);
+    this._syncInterfacePinLabels(net, { enforceName: !(automatic && net.name) });
+  }
+
   /**
    * Tee the unconnected pins of `refs` into the managed wire they rest on:
    * a pin dropped on the interior of one net's wire (a port on a rail, a gate
@@ -7633,12 +7718,7 @@ export class Circuit {
         net.route = pieces[0] ? clonePath(pieces[0], net.allowDiagonal) : null;
         if (!net.junctions.some((p) => p.x === point.x && p.y === point.y)) net.junctions.push(point);
         net.terminals.push(ref);
-        this._syncReferenceMarkerNetName(net);
-        // A port still carrying its automatic name takes the name of the net
-        // it was dropped on; one already named names the net.
-        const prefix = component.def.refPrefix || component.type.toUpperCase();
-        const automatic = INTERFACE_PIN_TYPES.has(component.type) && new RegExp(`^${prefix}\\d+$`).test(refdes);
-        this._syncInterfacePinLabels(net, { enforceName: !(automatic && net.name) });
+        this._nameDroppedOnNet(net, component);
         joined.push(ref);
       }
     }
@@ -7709,6 +7789,8 @@ export class Circuit {
     if (!net) throw new Error(`unknown net "${netId}"`);
     const r = this.resolveTerm(ref);
     if (net.terminals.some((t) => t.comp === r.comp && t.term === r.term)) return net;
+    const other = this.netOfTerminal(r);
+    if (other) throw new Error(`${r.comp}.${r.term} is on net ${other.id}. Connect it to a pin of ${net.id} to join the two nets, or disconnect it first.`);
     net.terminals.push(r);
     this._syncReferenceMarkerNetName(net);
     this._syncInterfacePinLabels(net, { enforceName: true });
