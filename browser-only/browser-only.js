@@ -62440,13 +62440,12 @@ __exports.installDocumentSession = installDocumentSession;
 let compactLayout; __bind(() => { ({ compactLayout } = __require("src/web/compact-layout.js")); });
 let Circuit, nextSavedNames; __bind(() => { ({ Circuit, nextSavedNames } = __require("src/core/model.js")); });
 let createDocument, loadDocument, relinkDocumentState; __bind(() => { ({ createDocument, loadDocument, relinkDocumentState } = __require("src/core/document.js")); });
-let historyText, settledHistory, textHash; __bind(() => { ({ historyText, settledHistory, textHash } = __require("src/core/save-history.js")); });
+let historyText, textHash; __bind(() => { ({ historyText, textHash } = __require("src/core/save-history.js")); });
 let createPersistenceAdapter, validDocumentName; __bind(() => { ({ createPersistenceAdapter, validDocumentName } = __require("src/web/persistence.js")); });
 let createWindowSession, DRAFT_DELAY_MS, draftWaits; __bind(() => { ({ createWindowSession, DRAFT_DELAY_MS, draftWaits } = __require("src/web/window-session.js")); });
 let chooseAction, confirmChoice, showFileDialog; __bind(() => { ({ chooseAction, confirmChoice, showFileDialog } = __require("src/web/file-dialog.js")); });
 let analysisFormStorageKey; __bind(() => { ({ analysisFormStorageKey } = __require("src/web/analysis-state.js")); });
 let opensOnAtlas; __bind(() => { ({ opensOnAtlas } = __require("src/web/startup.js")); });
-let touchScreenOnly; __bind(() => { ({ touchScreenOnly } = __require("src/web/interaction.js")); });
 let circuitSelectEl, circuitNameEl, newDocumentButton, deleteCircuitBtn, revealDocumentBtn, deleteDialog, deleteDialogMessage, switchDialog, switchDialogMessage, exportForm; __bind(() => { ({ circuitSelectEl, circuitNameEl, newDocumentButton, deleteCircuitBtn, revealDocumentBtn, deleteDialog, deleteDialogMessage, switchDialog, switchDialogMessage, exportForm } = __require("src/web/elements.js")); });
 let dropTutorial; __bind(() => { ({ dropTutorial } = __require("src/web/onboarding.js")); });
 let isExamplePath, loadDesign, namedExamples; __bind(() => { ({ isExamplePath, loadDesign, namedExamples } = __require("src/web/example-designs.js")); });
@@ -62833,7 +62832,6 @@ editor.currentDocumentPath = data.path;
 editor.currentDocumentDir = data.dir;
 editor.circuit.savedNames = nextSavedNames(editor.circuit.savedNames, data.name);
 adoptWrittenHistory(state, data);
-autosaveRefused = null;
 editor.activeSyncSuspended = false;
 migrateAnalysisFormStorage(previousScope, analysisFormScope());
 circuitNameEl.value = data.name;
@@ -63020,22 +63018,6 @@ editor.syncGeneration += 1;
 renderSaveState();
 }
 }
-let autosaveRefused = null;
-const savesItself = () => keptInBrowser() && touchScreenOnly() && !!editor.currentDocumentPath && !savesAsCopy() && autosaveRefused !== editor.currentDocumentPath;
-async function autosave() {
-if (!savesItself() || editor.previewTransaction || !documentChanged()) return false;
-let history = null;
-if (!editor.circuit.history) {
-try {
-const saved = JSON.parse(editor.lastSavedSnapshot);
-history = settledHistory(saved, { previous: saved, savePoint: true });
-} catch { }
-}
-const path = editor.currentDocumentPath;
-const written = await writeDrawingAsSaved({ history });
-if (!written && path === editor.currentDocumentPath && !editor.saveInFlight) autosaveRefused = path;
-return written;
-}
 let changedCache = null;
 const documentIsClean = () => !!editor.lastSavedSnapshot && !documentChanged({ cached: true });
 function adoptMeasuredBaseline() {
@@ -63082,16 +63064,6 @@ if (windowsChanged()) void saveWindowState().then(run);
 else run();
 return;
 }
-if (savesItself() && !editor.previewTransaction && documentChanged()) {
-void autosave().then(() => {
-if (hasUnsavedChanges()) askAboutChanges(description, run, cancel);
-else run();
-});
-return;
-}
-askAboutChanges(description, run, cancel);
-}
-function askAboutChanges(description, run, cancel) {
 pendingDocumentAction = { run, cancel };
 if (switchDialogMessage) {
 switchDialogMessage.textContent = `"${editor.currentCircuitName || circuitNameEl.value.trim() || 'This design'}" has unsaved changes. Save them before ${description.charAt(0).toLowerCase()}${description.slice(1)}, or discard them?`;
@@ -63223,7 +63195,7 @@ renderDeleteWording();
 const saveButton = document.getElementById('btn-save');
 if (saveButton) {
 const copyName = savesAsCopy();
-saveButton.disabled = !(dirty || copyName || savesItself()) || editor.saveInFlight > 0;
+saveButton.disabled = !(dirty || copyName) || editor.saveInFlight > 0;
 setAttr(saveButton, 'title', copyName ? `Save as a copy named “${copyName}” (Ctrl/Cmd+S)`
 : dirty ? `Save (Ctrl/Cmd+S) · unsaved changes${editor.currentDocumentPath ? ` to ${editor.currentDocumentPath}` : ''}`
 : editor.currentDocumentPath ? `Saved · ${editor.currentDocumentPath}` : 'Save (Ctrl/Cmd+S)');
@@ -63801,7 +63773,11 @@ const name = file.name.replace(/\.json$/i, '');
 requestDocumentAction(`Opening "${file.name}"`, () => openUnsavedDocument(state, name));
 });
 circuitSelectEl.addEventListener('focus', () => { void refreshCircuitList(); });
-document.addEventListener('visibilitychange', () => { if (document.hidden) void autosave().then(saveWindowState); });
+document.addEventListener('visibilitychange', () => {
+if (!document.hidden) return;
+flushDraft();
+void saveWindowState();
+});
 window.addEventListener('beforeunload', (ev) => {
 flushDraft();
 if (!documentChanged()) return;
@@ -67332,8 +67308,8 @@ intro: 'Safari cannot write to a folder of the iPad. The web version keeps your 
 steps: [
 'Open the web version in Safari. Tap Share, then Add to Home Screen. Open Mosfeteer from the Home Screen.',
 'The app has a storage of its own. It does not see designs that you saved in Safari.',
-'Give a design a name to keep it. After that, the app saves your changes when you leave the app or open a different design. The Atlas shows all the designs in the app.',
-'To keep a version in the history, open **More** and tap **Save**.',
+'Give a design a name. To save it, open **More** and tap **Save**. An orange dot shows that there are unsaved changes. The Atlas shows all the designs in the app.',
+'When you open a different design, the app asks if you want to save or discard your changes.',
 'The app also opens without a network. When a new version is ready, a message shows. Tap **Update** to use it.',
 'A PDF from the app has a picture for each page. For a PDF with text that you can select, use Safari or a computer.',
 'To copy a design out of the app, open **More**, tap **Files and history**, and tap **Copy to Files…**. Then select a place, for example iCloud Drive.',
