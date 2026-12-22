@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { analyzeSmallSignalV2 } from '../src/core/analysis/engine.js';
+import { analyzeSmallSignal } from '../src/core/analysis/index.js';
+import { runCommand } from '../src/core/commands.js';
+import { Circuit } from '../src/core/model.js';
 import { adaptCombinedReport } from '../src/core/analysis/report-adapter.js';
 import { smallSignalGoldenCorpus } from './fixtures/small-signal-golden.js';
 
@@ -115,4 +118,19 @@ test('each transfer function reports its own poles, and none leaves only the imp
   const none = adaptCombinedReport(analyzeSmallSignalV2(circuit, { ...ports, transferFunctions: [] }));
   assert.equal(none.complete, true);
   assert.deepEqual(none.equationOrder, ['Ports', 'AC input impedance', 'DC input impedance', 'AC output impedance', 'DC output impedance']);
+});
+
+test('a transistor that conducts no current drops out of the port impedances', () => {
+  // M1 has its gate and source on a net of their own, so its current is zero:
+  // V_IN sees R2, and the shunt path through M1 is infinite.
+  const circuit = new Circuit();
+  for (const line of [
+    'add input VIN --at -800 0', 'add resistor R3 --at -400 0 --rot 90', 'add resistor R1 --at 400 0 --rot 90', 'add output VOUT --at 800 0',
+    'add nmos M1 --at 0 800', 'add resistor R2 --at -800 400', 'add ground G1 --at -800 800',
+    'connect VIN.p R3.a', 'connect R3.b R1.a', 'connect R1.b VOUT.p', 'connect M1.d R3.b', 'connect M1.g M1.s', 'connect R2.a VIN.p', 'connect R2.b G1.gnd',
+  ]) runCommand(circuit, line);
+  const { ok, error, reports } = analyzeSmallSignal(circuit, { input: 'VIN', output: 'VOUT' });
+  assert.equal(ok, true, error);
+  assert.equal(reports.input.exactEquation, 'Z_{in} = R_{2}');
+  assert.equal(reports.output.exactEquation, 'Z_{out} = R_{1} + R_{3}');
 });

@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   add,
+  equals,
   formatExpression,
   infinity,
   integer,
@@ -123,4 +124,16 @@ test('bounded rational addition remains valid when expansion is refused', () => 
 test('simplify returns the original valid expression when its budget is exhausted', () => {
   const expression = multiply(...Array.from({ length: 5 }, (_, index) => add(s, symbol(`x${index}`))));
   assert.equal(keyOf(simplify(expression, { maxOperations: 1 })), keyOf(expression));
+});
+
+test('a sum that is zero only when its products are expanded is zero', () => {
+  const [a, b, c] = ['a', 'b', 'c'].map(symbol);
+  const zero = add(multiply(add(a, b), add(a, c)), multiply(-1, a, a), multiply(-1, a, c), multiply(-1, a, b), multiply(-1, b, c));
+  assert.notEqual(zero.kind, 'number', 'the products stay as they are');
+  assert.equal(equals(rationalFunction(zero, add(b, c)).numerator, integer(0)), true);
+  assert.equal(rationalDivide(rationalFunction(a), rationalFunction(zero)).kind, 'infinity');
+  // A coefficient of s that is zero sets no degree.
+  const s = symbol('s');
+  assert.deepEqual(polynomialCoefficients(add(multiply(zero, power(s, 2)), multiply(b, s), 1)).map(({ power: degree }) => degree), [1, 0]);
+  assert.equal(equals(rationalFunction(add(zero, b), c).numerator, integer(0)), false);
 });
