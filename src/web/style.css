@@ -6409,6 +6409,8 @@ html.dark .net-beam-mid { stop-opacity: 0.26; }
   font-size: var(--text-md);
   line-height: 1.4;
   animation: tip-card-in 180ms var(--ease-out);
+  /* A press goes to the drawing under it. Only its buttons take one. */
+  pointer-events: none;
 }
 
 .tip-card[hidden] {
@@ -6438,6 +6440,7 @@ html.dark .net-beam-mid { stop-opacity: 0.26; }
 }
 
 .tip-card-actions button {
+  pointer-events: auto;
   padding: var(--space-1) var(--space-4);
   font-size: var(--text-sm);
 }
@@ -6446,6 +6449,35 @@ html.dark .net-beam-mid { stop-opacity: 0.26; }
   color: var(--text-dim);
   background: none;
   border-color: transparent;
+}
+
+.tip-card:not(:has(.tip-card-mark)) {
+  grid-template-columns: 1fr;
+}
+
+.tip-card:not(:has(.tip-card-mark)) .tip-card-actions {
+  grid-column: 1;
+}
+
+/* A new version of the app is ready: over the editor and the Atlas. */
+.update-card {
+  position: fixed;
+  z-index: 400;
+}
+
+/* For a finger the card is at the top: the dock, the selection bar, and the
+   sheets are at the bottom. */
+:root[data-layout] .tip-card {
+  top: 52px;
+  bottom: auto;
+  left: var(--float-inset);
+  right: var(--float-inset);
+  max-width: 28rem;
+  margin-inline: auto;
+}
+
+:root[data-layout] .update-card {
+  top: calc(var(--compact-top, 52px) + var(--space-3));
 }
 
 @keyframes tip-card-in {
@@ -11090,6 +11122,29 @@ html.dark[data-accent] {
   border-radius: var(--radius-pill);
 }
 
+/* The name of each tool is under its icon: a finger has no hover to show it. */
+:root[data-layout] .mode-group.mode-toolbar .mode-control[data-dock-label] {
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
+  width: 60px;
+  height: 48px;
+  border-radius: 20px;
+}
+
+:root[data-layout] .mode-group .mode-control[data-dock-label]::before {
+  content: attr(data-dock-label);
+  order: 2;
+  font-size: var(--text-2xs);
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+:root[data-layout] .mode-group .rail-flyout-proxy::after {
+  right: 6px;
+  bottom: 18px;
+}
+
 /* The selection bar: above the dock, with only the actions that apply. It
    is a capsule of the same glass. */
 :root[data-layout] .touch-bar {
@@ -11222,6 +11277,34 @@ html.dark[data-accent] {
   min-height: 44px;
 }
 
+/* The More menu's groups: a row that shows its items under it. */
+:root[data-layout] .toolbar-menu [data-folded] {
+  display: none;
+}
+
+:root[data-layout] .toolbar-menu-group {
+  width: 100%;
+  min-height: 44px;
+  justify-content: flex-start;
+  background: transparent;
+  border-color: transparent;
+}
+
+:root[data-layout] .toolbar-menu-group::after {
+  content: '›';
+  margin-left: auto;
+  padding: 0 var(--space-3);
+  color: var(--text-dim);
+}
+
+:root[data-layout] .toolbar-menu-group[aria-expanded="true"]::after {
+  transform: rotate(90deg);
+}
+
+:root[data-layout] .toolbar-menu [data-group] {
+  padding-left: var(--space-10);
+}
+
 /* The parts list: a card above the dock or the keyboard. */
 :root[data-layout] .insert-menu {
   left: var(--float-inset);
@@ -11238,9 +11321,56 @@ html.dark[data-accent] {
   max-height: min(45dvh, calc(var(--visible-h, 100vh) - var(--compact-dock, 61px) - 96px));
 }
 
+/* A grid of symbols, each with its name under it: more parts on a screen. */
+:root[data-layout] .insert-menu-group {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
+}
+
+:root[data-layout] .insert-menu-category {
+  grid-column: 1 / -1;
+}
+
 :root[data-layout] .insert-menu-item {
-  min-height: 44px;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: var(--space-2);
+  min-height: 72px;
+  padding: var(--space-3) var(--space-1);
   border-radius: var(--radius-lg);
+  font-size: var(--text-xs);
+  line-height: 1.15;
+  text-align: center;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+:root[data-layout] .insert-menu-item kbd {
+  display: none;
+}
+
+:root[data-layout] .insert-menu-preview {
+  width: 44px;
+  height: 32px;
+}
+
+/* The categories: one row that scrolls sideways. */
+:root[data-layout] .insert-menu-categories {
+  display: flex;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2) var(--space-2);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+
+:root[data-layout] .insert-menu-categories button {
+  flex: none;
+  min-height: 36px;
+  padding: 0 var(--space-5);
+  border-radius: var(--radius-pill);
+  font-size: var(--text-sm);
+  white-space: nowrap;
 }
 
 /* The search field asks for a tap: a list is long to scroll on a phone. */
@@ -11320,6 +11450,17 @@ html.dark[data-accent] {
 
 :root[data-layout] .component-context-menu button:not(.swatch) {
   min-height: 44px;
+}
+
+/* The colors are one row that scrolls sideways. */
+:root[data-layout] .context-style-strip .swatches {
+  gap: var(--space-5);
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  padding: var(--space-2);
+  margin: calc(-1 * var(--space-2));
+  scrollbar-width: none;
 }
 
 /* The tabs of the open sheets (floating-window.js): above the sheet, one
@@ -11634,6 +11775,11 @@ html.dark[data-accent] {
   order: 1;
   flex: 1 0 100%;
   display: flex;
+}
+
+/* The keys come last: a phone has none. */
+:root[data-touch] .help-tabs [data-help-tab="keys"] {
+  order: 1;
 }
 
 :root[data-layout] .help-tabs button {

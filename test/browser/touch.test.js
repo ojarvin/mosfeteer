@@ -641,6 +641,8 @@ describe('touch', { skip: browserSkip() }, () => {
     const first = await center(a);
     const second = await center(b);
     await touch('touchStart', first);
+    // Fingers that land together are a tap of two (undo), not a pick.
+    await h.passTime(200);
     await touch('touchStart', first, second);
     await liftSecond(second);
     await h.settle();
@@ -745,6 +747,30 @@ describe('touch', { skip: browserSkip() }, () => {
     await tap(mid);
     assert.ok(Math.abs((await width()) - fitted) < 1);
     await h.evaluate(`document.querySelectorAll('.reference-window:not([hidden]) .floating-window-close').forEach((b) => b.click())`);
+  });
+
+  test('a tap of two fingers undoes and one of three redoes, and the view stays', async () => {
+    await h.evaluate(`window.__run('add resistor R9 --at 800 800')`);
+    const has = () => ed(`c.components.has('R9')`);
+    const fingers = async (count) => {
+      const points = [0, 1, 2].slice(0, count).map((i) => ({ x: paper.x + 90 * i, y: paper.y }));
+      const before = await view();
+      for (let i = 1; i <= count; i += 1) await touch('touchStart', ...points.slice(0, i));
+      await touch('touchEnd');
+      await h.settle();
+      assert.deepEqual(await view(), before, 'the view stays');
+    };
+    await fingers(2);
+    assert.equal(await has(), false);
+    await fingers(3);
+    assert.equal(await has(), true);
+    // On a part too: the hand does not look for paper.
+    const [part, far] = [await center('M1'), await center('RD')];
+    await touch('touchStart', part);
+    await touch('touchStart', part, far);
+    await touch('touchEnd');
+    await h.settle();
+    assert.equal(await has(), false);
   });
 
   test('Undo and Redo are always in the toolbar, and dim when there is nothing to take back', async () => {

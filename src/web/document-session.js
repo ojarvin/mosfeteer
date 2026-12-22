@@ -8,12 +8,13 @@
 import { compactLayout } from './compact-layout.js';
 import { Circuit, nextSavedNames } from '../core/model.js';
 import { createDocument, loadDocument, relinkDocumentState } from '../core/document.js';
-import { historyText, textHash } from '../core/save-history.js';
+import { historyText, settledHistory, textHash } from '../core/save-history.js';
 import { createPersistenceAdapter, validDocumentName } from './persistence.js';
 import { createWindowSession, DRAFT_DELAY_MS, draftWaits } from './window-session.js';
 import { chooseAction, confirmChoice, showFileDialog } from './file-dialog.js';
 import { analysisFormStorageKey } from './analysis-state.js';
 import { opensOnAtlas } from './startup.js';
+import { touchScreenOnly } from './interaction.js';
 import { circuitSelectEl, circuitNameEl, newDocumentButton, deleteCircuitBtn, revealDocumentBtn, deleteDialog, deleteDialogMessage, switchDialog, switchDialogMessage, exportForm } from './elements.js';
 import { dropTutorial } from './onboarding.js';
 import { isExamplePath, loadDesign, namedExamples } from './example-designs.js';
@@ -86,6 +87,7 @@ let draftAskedAt = 0;
 export function persistDraft() {
   if (!editor.draftReady || editor.previewTransaction) return;
   draftAskedAt = Date.now();
+  autosaveSoon();
   if (editor.draftTimer) return;
   const asked = draftAskedAt;
   const due = () => {
@@ -460,6 +462,7 @@ export async function saveCircuit({ saveAs = false, overwriteNewer = false } = {
   const previousScope = analysisFormScope();
   try {
     const state = editor.circuit.toJSON();
+    const written = JSON.stringify(state);
     // Saving over the open file sends the revision this window last saw: a
     // file changed because is refused (code `changed`) and asked about below.
     const baseRevision = !overwriteNewer && target.path && target.path === editor.currentDocumentPath ? editor.lastSeenRevision : null;
@@ -492,12 +495,14 @@ export async function saveCircuit({ saveAs = false, overwriteNewer = false } = {
     // The file remembers the names it was saved under; so does the design.
     editor.circuit.savedNames = nextSavedNames(editor.circuit.savedNames, data.name);
     adoptWrittenHistory(state, data);
+    autosaveRefused = null;
     editor.activeSyncSuspended = false;
     migrateAnalysisFormStorage(previousScope, analysisFormScope());
     circuitNameEl.value = data.name;
     editor.lastSeenRevision = data.revision || null;
     editor.lastCircuitTag = data.etag || null;
-    editor.lastSavedSnapshot = documentText();
+    // What the file has: an edit made during the save is still unsaved.
+    editor.lastSavedSnapshot = JSON.stringify({ ...JSON.parse(written), names: editor.circuit.savedNames, history: editor.circuit.history });
     persistDraft();
     await refreshCircuitList();
     logLine(data.downloaded
@@ -670,7 +675,7 @@ export async function saveWindowState() {
     const data = await persistence.save({ path }, sent, { overwrite: true, historyBase, baseRevision: editor.lastSeenRevision });
     if (path !== editor.currentDocumentPath) return;
     adoptWrittenHistory(sent, data);
-    editor.lastSavedSnapshot = documentText();
+    editor.lastSavedSnapshot = text;
     editor.lastSeenRevision = data.revision || null;
     editor.lastCircuitTag = data.etag || null;
   } catch { /* the windows' state waits for the next save */ } finally {
@@ -735,6 +740,48 @@ export async function writeDrawingAsSaved({ history = null, base = historyBase }
     editor.syncGeneration += 1;
     renderSaveState();
   }
+}
+
+// ----- autosave ----------------------------------------------------------------
+
+/** How long after the last edit the design goes into its file. */
+const AUTOSAVE_AFTER_MS = 1500;
+let autosaveTimer = 0;
+// The design whose file refused an autosave: it waits for a Save, which asks.
+let autosaveRefused = null;
+
+/** Whether the open design saves itself: on a phone or a tablet, where the
+ *  designs are in the browser's own storage. Nothing else reads the file
+ *  there, and Save is in a menu. The history keeps only the user's saves. */
+const savesItself = () => keptInBrowser() && touchScreenOnly() && !!editor.currentDocumentPath && !savesAsCopy() && autosaveRefused !== editor.currentDocumentPath;
+
+function autosaveSoon() {
+  window.clearTimeout(autosaveTimer);
+  if (!savesItself()) return;
+  autosaveTimer = window.setTimeout(() => {
+    if (editor.drag || editor.previewTransaction || editor.saveInFlight) autosaveSoon();
+    else void autosave();
+  }, AUTOSAVE_AFTER_MS);
+}
+
+/** Write the edits into the design's file now. Resolves to whether the file
+ *  has them. */
+async function autosave() {
+  window.clearTimeout(autosaveTimer);
+  if (!savesItself() || editor.previewTransaction || !documentChanged()) return false;
+  // A file with no history yet (a design from a different device) keeps the
+  // drawing that it had: no other copy of it stays.
+  let history = null;
+  if (!editor.circuit.history) {
+    try {
+      const saved = JSON.parse(editor.lastSavedSnapshot);
+      history = settledHistory(saved, { previous: saved, savePoint: true });
+    } catch { /* no drawing to keep */ }
+  }
+  const path = editor.currentDocumentPath;
+  const written = await writeDrawingAsSaved({ history });
+  if (!written && path === editor.currentDocumentPath && !editor.saveInFlight) autosaveRefused = path;
+  return written;
 }
 
 // The toolbar's dirty dot asks on each frame; serializing the document each
@@ -809,6 +856,18 @@ export function requestDocumentAction(description, run, cancel = null) {
     else run();
     return;
   }
+  if (savesItself() && !editor.previewTransaction && documentChanged()) {
+    // A design that saves itself has no question to ask, but a refused write does.
+    void autosave().then(() => {
+      if (hasUnsavedChanges()) askAboutChanges(description, run, cancel);
+      else run();
+    });
+    return;
+  }
+  askAboutChanges(description, run, cancel);
+}
+
+function askAboutChanges(description, run, cancel) {
   pendingDocumentAction = { run, cancel };
   if (switchDialogMessage) {
     switchDialogMessage.textContent = `"${editor.currentCircuitName || circuitNameEl.value.trim() || 'This design'}" has unsaved changes. Save them before ${description.charAt(0).toLowerCase()}${description.slice(1)}, or discard them?`;
@@ -966,7 +1025,8 @@ export function renderSaveState() {
   if (saveButton) {
     // A new name typed for a saved design: Save (as Ctrl+S) makes a copy under it.
     const copyName = savesAsCopy();
-    saveButton.disabled = !(dirty || copyName) || editor.saveInFlight > 0;
+    // A design that saves itself takes a Save at any time: it adds a save point.
+    saveButton.disabled = !(dirty || copyName || savesItself()) || editor.saveInFlight > 0;
     setAttr(saveButton, 'title', copyName ? `Save as a copy named “${copyName}” (Ctrl/Cmd+S)`
       : dirty ? `Save (Ctrl/Cmd+S) · unsaved changes${editor.currentDocumentPath ? ` to ${editor.currentDocumentPath}` : ''}`
         : editor.currentDocumentPath ? `Saved · ${editor.currentDocumentPath}` : 'Save (Ctrl/Cmd+S)');
@@ -1605,7 +1665,7 @@ export function installDocumentSession() {
 
   newDocumentButton?.addEventListener('click', () => {
     for (const [button, menu] of toolbarMenus) closeToolbarMenu(button, menu);
-    startNewDocument();
+    requestDocumentAction('Starting a new design', startNewDocument);
   });
 
   deleteCircuitBtn?.addEventListener('click', askDeleteCircuit);
@@ -1696,7 +1756,7 @@ export function installDocumentSession() {
   circuitSelectEl.addEventListener('focus', () => { void refreshCircuitList(); });
 
   // The windows' state goes to the file as the editor is put away.
-  document.addEventListener('visibilitychange', () => { if (document.hidden) void saveWindowState(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) void autosave().then(saveWindowState); });
 
   window.addEventListener('beforeunload', (ev) => {
     flushDraft();

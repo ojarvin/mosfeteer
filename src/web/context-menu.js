@@ -5,6 +5,7 @@
  */
 
 import { usingTouch } from './touch-bar.js';
+import { compactLayout } from './compact-layout.js';
 import { platformKeys } from './key-text.js';
 import { PLOT_LEGEND_ROLE, isReferenceMarker, isShapeKind } from '../core/model.js';
 import { arrowheadEnds, defaultArrowhead } from '../core/line-style.js';
@@ -850,14 +851,23 @@ export function openComponentContextMenu(target, x, y) {
   appendContextActions(menu, target);
   appendComponentOptions(menu, target);
   appendContextSelectionMenu(menu, target);
-  appendSizingMenu(menu, target);
-  appendValueMenu(menu, target);
+  if (!shortMenu()) {
+    appendSizingMenu(menu, target);
+    appendValueMenu(menu, target);
+  }
   appendContextSmallSignalMenu(menu, target);
   // No Close item: Escape or a click elsewhere closes the menu, as menus do.
   appendContextDelete(menu);
   fitContextMenu();
   menu.querySelector('button:not(:disabled)')?.focus();
+  // The colors are one row that scrolls: the current one is in view.
+  if (shortMenu()) menu.querySelector('.swatches [aria-checked="true"]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
 }
+
+/** In the touch layout a finger gets a shorter menu: the size and the value
+ *  come first, and what the selection bar has (Rotate, Mirror, Copy) is not
+ *  in it again. */
+const shortMenu = () => compactLayout() && usingTouch();
 
 /** Right-clicking an unselected object makes it the selection, so menu actions have one clear scope. */
 export function selectContextTarget(target) {
@@ -941,8 +951,13 @@ function appendContextActions(menu, target) {
     if (renamable) {
       appendContextItem(group, 'Rename…', afterMenu(() => renameFromPanel(componentsListEl, `[data-refdes="${CSS.escape(comp.refdes)}"]`, 'Rename', (ref) => startComponentRename(comp, ref))), { shortcut: 'Double-click' });
     }
-    appendContextItem(group, 'Rotate', () => selectedTransform('rotate'), { shortcut: 'r' });
-    appendContextItem(group, 'Mirror horizontally', () => selectedTransform('mirror-x'), { shortcut: 'Shift+R' });
+    if (shortMenu()) {
+      appendSizingMenu(group, target);
+      appendValueMenu(group, target);
+    } else {
+      appendContextItem(group, 'Rotate', () => selectedTransform('rotate'), { shortcut: 'r' });
+      appendContextItem(group, 'Mirror horizontally', () => selectedTransform('mirror-x'), { shortcut: 'Shift+R' });
+    }
     appendContextItem(group, 'Mirror vertically', () => selectedTransform('mirror-y'), { shortcut: 'Ctrl/Cmd+R' });
     if (swapCandidates(comp.type).length) {
       appendContextItem(group, 'Change type…', afterMenu(() => openSwapPicker(selectedComps().length ? selectedComps() : [comp])), { shortcut: 'z' });
@@ -956,6 +971,10 @@ function appendContextActions(menu, target) {
     appendNotesItem(group, comp, comp.type === 'solder' ? null : comp.refdes);
     appendBeatContextItems(group, target);
   } else if (target.kind === 'label') {
+    if (shortMenu()) {
+      appendSizingMenu(group, target);
+      appendValueMenu(group, target);
+    }
     if (target.value.kind === 'label') appendContextItem(group, 'Edit text…', afterMenu(() => inlineEditLabel(target.value)), { shortcut: 't' });
     appendDrawnTableMenu(group, target.value, contextPoint);
     const lines = selectedLines();
@@ -992,7 +1011,7 @@ function appendContextActions(menu, target) {
   if (target.kind !== 'net' && target.kind !== 'wire') {
     appendContextItem(group, 'Move', () => activateMove('connected'), { shortcut: 'm' });
     appendContextItem(group, 'Move without wires', () => activateMove('detached'), { shortcut: 'Shift+M' });
-    appendContextItem(group, 'Copy', activateCopy, { shortcut: 'c' });
+    if (!shortMenu()) appendContextItem(group, 'Copy', activateCopy, { shortcut: 'c' });
     appendContextItem(group, 'Copy as image', copyAsImage, { shortcut: 'Ctrl/Cmd+Shift+C' });
     appendContextItem(group, 'Bring to front', () => restackSelected('front'), { shortcut: 'Shift+↑' });
     appendContextItem(group, 'Send to back', () => restackSelected('back'), { shortcut: 'Shift+↓' });

@@ -185,14 +185,30 @@ let insertMenuParts = null; // { search, body }: the field and the list
 
 let insertMenuTall = 0; // the menu's largest height: the filter does not move the field
 
-// The types most recently placed, newest first. It is session state, never
-// persisted and never part of a document: it follows what is being drawn right
-// now, so reopening a file does not inherit someone else's shortcuts.
+// The types most recently placed, newest first. They are never part of a
+// document, so reopening a file does not inherit someone else's shortcuts.
+// The touch layout keeps them on the device: an app on a phone starts again
+// often, and its list is long to scroll. Elsewhere they are session state.
+const RECENT_KEY = 'mosfeteer.recentParts';
 let insertRecentTypes = [];
+let recentLoaded = false;
+
+function recentTypes() {
+  if (!recentLoaded && compactLayout()) {
+    recentLoaded = true;
+    try {
+      const kept = JSON.parse(localStorage.getItem(RECENT_KEY) || '[]');
+      if (Array.isArray(kept)) insertRecentTypes = [...new Set([...insertRecentTypes, ...kept])].slice(0, INSERT_RECENT_LIMIT);
+    } catch { /* none kept */ }
+  }
+  return insertRecentTypes;
+}
 
 /** Record one committed placement at the head of the Recent group. */
 export function rememberInsertType(type) {
-  insertRecentTypes = withRecentType(insertRecentTypes, type, INSERT_RECENT_LIMIT);
+  insertRecentTypes = withRecentType(recentTypes(), type, INSERT_RECENT_LIMIT);
+  if (!compactLayout()) return;
+  try { localStorage.setItem(RECENT_KEY, JSON.stringify(insertRecentTypes)); } catch { /* this session only */ }
 }
 
 // Each registered symbol type appears in the menu automatically; the list is
@@ -207,7 +223,7 @@ function insertMenuGroups() {
   groups.push({ title: 'Annotations', entries: ['solder', 'label'] });
   if (!editor.insertQuery) {
     const placeable = new Set(groups.flatMap((group) => group.entries));
-    const recent = insertRecentTypes.filter((type) => placeable.has(type));
+    const recent = recentTypes().filter((type) => placeable.has(type));
     // The recents repeat their category entry rather than being moved out of
     // it, so the list below stays the complete, stable index it is browsed as.
     const listed = recent.length ? [{ title: 'Recent', entries: recent }, ...groups] : groups;
@@ -335,6 +351,7 @@ function buildInsertMenu(groups, entries, highlight, key) {
     body.appendChild(none);
   }
   const items = [];
+  const sections = [];
   insertMenuShown = { key, items, highlight };
   for (const group of groups) {
     const section = document.createElement('div');
@@ -373,11 +390,35 @@ function buildInsertMenu(groups, entries, highlight, key) {
       section.appendChild(item);
     }
     body.appendChild(section);
+    sections.push({ title: group.title, section });
   }
+  buildCategoryRow(sections);
   insertMenu.style.display = 'block';
   // The body is one scrolling column, so most of the list is out of sight:
   // the highlight scrolls itself into view to stay reachable by keyboard.
   items[highlight]?.scrollIntoView({ block: 'nearest' });
+}
+
+/** The touch layout's row of categories: a tap goes to one in the list. The
+ *  filter needs no categories. */
+function buildCategoryRow(sections) {
+  insertMenu.querySelector('.insert-menu-categories')?.remove();
+  if (!compactLayout() || editor.insertQuery || sections.length < 2) return;
+  const row = document.createElement('div');
+  row.className = 'insert-menu-categories';
+  row.setAttribute('role', 'group');
+  row.setAttribute('aria-label', 'Categories');
+  for (const { title, section } of sections) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = title;
+    button.addEventListener('click', () => {
+      // Offsets, not boxes on the screen: the card can still be on its way in.
+      insertMenuParts.body.scrollTop = section.offsetTop - sections[0].section.offsetTop;
+    });
+    row.append(button);
+  }
+  insertMenuParts.search.after(row);
 }
 
 onVisibleSpan(() => {

@@ -30,4 +30,23 @@ describe('tips', { skip: browserSkip() }, () => {
     await h.until(`document.getElementById('tip-card').hidden`);
     assert.ok(await h.evaluate(`${h.module('onboarding.js')}.then((m) => m.tipStates().find((t) => t.id === 'arrange-like').retired)`));
   });
+
+  test('a finger gets its own tips, and a press goes through the card to the drawing', async () => {
+    const g = await start({ docs: { amp: mirror() }, width: 1180, height: 820 });
+    try {
+      await g.open('amp');
+      const touch = (type, ...touchPoints) => g.send('Input.dispatchTouchEvent', { type, touchPoints });
+      await touch('touchStart', { x: 600, y: 500 });
+      await touch('touchEnd');
+      await g.until(`document.documentElement.hasAttribute('data-touch')`);
+      await g.evaluate(`${g.module('onboarding.js')}.then((m) => { m.noteTip('touch-undo'); m.noteTip('touch-undo'); })`);
+      const card = await g.evaluate(`(() => { const el = document.getElementById('tip-card'); const r = el.getBoundingClientRect(); const at = (x, y) => document.elementFromPoint(x, y); const b = document.getElementById('tip-card-close').getBoundingClientRect(); return { shown: !el.hidden, text: el.textContent, through: !el.contains(at(r.x + r.width / 2, r.y + 12)), button: at(b.x + b.width / 2, b.y + b.height / 2)?.id }; })()`);
+      assert.equal(card.shown, true);
+      assert.match(card.text, /Tap the drawing with two fingers to undo/);
+      assert.deepEqual([card.through, card.button], [true, 'tip-card-close']);
+      assert.deepEqual(g.exceptions(), []);
+    } finally {
+      await g.stop();
+    }
+  });
 });

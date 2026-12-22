@@ -18,6 +18,7 @@ describe('browser-only, on a web host', { skip: browserSkip() }, () => {
   const asked = [];
   const missing = []; // the files that the page asks for and the site does not have
   let offline = false;
+  let edit = (name, body) => body; // the host's next version of a file
   const ready = `typeof window.__circuit === 'function' && document.readyState === 'complete' && !document.getElementById('startup-cover')`;
   before(async () => {
     host = createServer(async (request, response) => {
@@ -30,7 +31,7 @@ describe('browser-only, on a web host', { skip: browserSkip() }, () => {
       try {
         if (!pathname.startsWith('/mosfeteer/')) throw new Error('not on the site');
         const name = pathname.slice('/mosfeteer/'.length) || 'index.html';
-        const body = await readFile(new URL(`../../browser-only/${name}`, import.meta.url));
+        const body = edit(name, await readFile(new URL(`../../browser-only/${name}`, import.meta.url)));
         response.writeHead(200, { 'content-type': TYPES[extname(name)] || 'application/octet-stream' }).end(body);
       } catch {
         missing.push(pathname);
@@ -79,7 +80,7 @@ describe('browser-only, on a web host', { skip: browserSkip() }, () => {
 
   test('it asks the host for its own files only', async () => {
     await h.evaluate(`navigator.serviceWorker.ready.then(() => true)`);
-    const own = ['', 'browser-only.js', 'icon-180.png', 'icon-512.png', 'icon.svg', 'index.html', 'manifest.webmanifest', 'service-worker.js', 'style.css'];
+    const own = ['', 'browser-only.js', 'fonts.js', 'icon-180.png', 'icon-512.png', 'icon.svg', 'index.html', 'manifest.webmanifest', 'service-worker.js', 'style.css'];
     assert.deepEqual([...new Set(asked)].filter((path) => path !== '/favicon.ico').sort(), own.map((name) => `/mosfeteer/${name}`));
   });
 
@@ -122,6 +123,71 @@ describe('browser-only, on a web host', { skip: browserSkip() }, () => {
     assert.deepEqual([...new Set(asked.slice(before))].filter((path) => !['/mosfeteer/', '/mosfeteer/service-worker.js'].includes(path)), [], 'the files came from the store');
     offline = false;
     await h.send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
+  });
+
+  /** The design `name` as the browser's own storage has it. */
+  const stored = (name) => h.evaluate(`new Promise((resolve, reject) => {
+    const open = indexedDB.open('mosfeteer-designs');
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const read = open.result.transaction('texts').objectStore('texts').get(${JSON.stringify(name)});
+      read.onsuccess = () => { open.result.close(); resolve(read.result || null); };
+    };
+  })`).then((text) => (text ? JSON.parse(text) : null));
+
+  test('on a phone a design saves itself, and its history keeps only the saves of the user', async () => {
+    const { identifier } = await h.send('Page.addScriptToEvaluateOnNewDocument', { source: `for (const name of ['showDirectoryPicker', 'showOpenFilePicker', 'showSaveFilePicker']) delete window[name];` });
+    await h.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+    await h.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+    await reload();
+    await h.until(`document.getElementById('circuit-select').value.endsWith('.json')`, 10000);
+    const name = await h.evaluate(`document.getElementById('circuit-select').value.split('/').at(-1)`);
+    const { historyEntries, historyText } = await import('../../src/core/save-history.js');
+    const points = (design) => historyEntries(design.history, historyText(design)).map((entry) => entry.id);
+    const before = await stored(name);
+    await h.evaluate(`window.__run('add capacitor C41 --at 400 400')`);
+    assert.equal(await h.evaluate(`document.getElementById('dirty-dot').hidden`), false);
+    await h.until(`document.getElementById('dirty-dot').hidden`, 8000);
+    const after = await stored(name);
+    assert.match(JSON.stringify(after.components), /C41/);
+    assert.deepEqual(points(after), points(before), 'no save point of its own');
+    // A Save adds a save point, also with no edit after the last autosave.
+    assert.equal(await h.evaluate(`document.getElementById('btn-save').disabled`), false);
+    await h.evaluate(`document.getElementById('btn-save').click()`);
+    let saved = after;
+    for (let i = 0; i < 50 && points(saved).length === points(after).length; i += 1) {
+      await h.settle();
+      saved = await stored(name);
+    }
+    assert.equal(points(saved).length, points(after).length + 1);
+    // To leave the design asks no question.
+    await h.evaluate(`window.__run('add capacitor C42 --at 480 400')`);
+    await h.evaluate(`document.getElementById('btn-new-document').click()`);
+    await h.until(`!JSON.stringify(window.__circuit()).includes('C42')`, 8000);
+    assert.equal(await h.evaluate(`document.getElementById('switch-dialog')?.open || false`), false);
+    assert.match(JSON.stringify((await stored(name)).components), /C42/);
+    await h.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+    await h.send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false });
+    await h.send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
+  });
+
+  test('the page opens from the store, and a new version is offered when it is ready', async () => {
+    await h.until(`!!navigator.serviceWorker.controller`, 10000);
+    edit = (name, body) => {
+      if (name === 'index.html') return String(body).replace('<head>', '<head><meta name="new-version">');
+      if (name === 'service-worker.js') return String(body).replace(/^const STORE = .*$/m, `const STORE = \`\${PREFIX}new\`;`).replace(/index\.html\?v=[0-9a-f]+/, 'index.html?v=1234');
+      return body;
+    };
+    const asks = asked.length;
+    await reload();
+    assert.equal(await h.evaluate(`!!document.querySelector('meta[name="new-version"]')`), false, 'the stored page comes first');
+    await h.evaluate(`navigator.serviceWorker.getRegistration().then((r) => r.update()).then(() => true)`);
+    await h.until(`!!document.querySelector('.update-card')`, 10000);
+    assert.ok(!asked.slice(asks).includes('/mosfeteer/fonts.js'), 'the fonts did not change: no second download');
+    await h.evaluate(`window.__beforeReload = true; document.querySelector('.update-reload').click()`);
+    await h.until(`!window.__beforeReload && ${ready}`, 15000);
+    assert.equal(await h.evaluate(`!!document.querySelector('meta[name="new-version"]')`), true);
+    assert.equal(await h.evaluate(`!!document.querySelector('.update-card')`), false);
   });
 
   test('Derive works each time, also after a worker thread that cannot start', async () => {

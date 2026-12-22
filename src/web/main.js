@@ -890,7 +890,10 @@ function undoStep() {
 
 const undoButtonEl = document.getElementById('btn-undo');
 const redoButtonEl = document.getElementById('btn-redo');
-undoButtonEl?.addEventListener('click', undoStep);
+undoButtonEl?.addEventListener('click', () => {
+  if (usingTouch()) noteTip('touch-undo');
+  undoStep();
+});
 redoButtonEl?.addEventListener('click', () => redo());
 
 /** The toolbar's Undo and Redo are dim when there is nothing to take back. */
@@ -6978,10 +6981,12 @@ const touchInput = touchSurface(canvasEl, {
     if (aimsAtRelease()) canvasMouseMove(event);
     canvasMouseDown(event);
     canvasMouseUp(event);
+    if (editorIdle() && copySelectionExists()) noteTip('touch-select');
   },
   press(ev) {
     forgetClicks();
     canvasMouseDown({ ...touchPress(ev), target: resizeHandleNear(ev) || ev.target });
+    if (drag?.mode === 'move' && drag.origins?.size) noteTip('touch-drag');
   },
   box(ev) {
     beginMarqueeSelection(clientToWorld(ev.clientX, ev.clientY), { x: ev.clientX, y: ev.clientY }, { shiftKey: true });
@@ -6989,6 +6994,7 @@ const touchInput = touchSurface(canvasEl, {
   /** A finger that stays on an object: a second one picks more. */
   holds: (ev) => (editorIdle() || drag?.mode === 'radial' || drag?.mode === 'radialpending') && hasSelectableObjectAt(clientToWorld(ev.clientX, ev.clientY)),
   pick(held, ev) {
+    noteTip('touch-pick');
     const click = (event) => {
       forgetClicks();
       canvasMouseDown(event);
@@ -7012,7 +7018,10 @@ const touchInput = touchSurface(canvasEl, {
     canvasMouseUp(touchPress(ev));
   },
   ghost: turnableGhost,
-  turn: (direction) => (direction > 0 ? transformGhost('rotate', 'rotate') : transformGhost('rotateCCW', 'rotate-ccw')),
+  turn: (direction) => {
+    noteTip('touch-turn');
+    return direction > 0 ? transformGhost('rotate', 'rotate') : transformGhost('rotateCCW', 'rotate-ccw');
+  },
   flip: (axis) => (axis === 'x' ? transformGhost('mirrorX', 'mirror-x') : transformGhost('mirrorY', 'mirror-y')),
   cancel() {
     ghostLifted = false;
@@ -7089,6 +7098,12 @@ const touchInput = touchSurface(canvasEl, {
   },
   pinchEnd() {
     pinch = null;
+  },
+  /** Two fingers undo and three redo: the toolbar's buttons. */
+  fingersTap(count) {
+    noteTip('fingers-undo');
+    if (count === 2) undoStep();
+    else redo();
   },
 });
 

@@ -20,6 +20,7 @@ import { GREEK_LOWER, GREEK_UPPER, TEX_SPACES, TEX_STRUCTURES, TEX_SYMBOLS } fro
 import { texToMathML } from '../core/render.js';
 import { helpKeyNodes } from './key-text.js';
 import { compactLayout } from './compact-layout.js';
+import { usingTouch } from './touch-bar.js';
 import { buttonIcon } from './icons.js';
 
 let helpCommandText = '';
@@ -337,9 +338,14 @@ function showTab(name) {
   else helpDialog.querySelector(`[data-help-tab="${name}"]`)?.focus();
 }
 
-/** Open Learn on a tab: keys (the default), guides, tutorial, symbols, math, or tips. */
-export function showHelp(tab = 'keys') {
+/** Open Learn on a tab: keys, guides, tutorial, symbols, math, or tips. With
+ *  no tab it opens on the keys, or for a finger on the guide of its gestures. */
+export function showHelp(tab = null) {
   if (!helpDialog) return;
+  if (!tab && usingTouch()) {
+    showGuide('touch');
+    return;
+  }
   try {
     helpCommandText = commandHelp();
   } catch (err) {
@@ -348,7 +354,7 @@ export function showHelp(tab = 'keys') {
   if (helpSearch) helpSearch.value = '';
   renderHelpSearch();
   if (!helpDialog.open) helpDialog.showModal();
-  showTab(tab);
+  showTab(tab || 'keys');
 }
 
 /** Learn's report example: two designs saved to the workspace and opened. */

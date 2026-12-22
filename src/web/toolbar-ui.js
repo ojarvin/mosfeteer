@@ -543,6 +543,17 @@ function syncMenuProxies(menu) {
   }
 }
 
+/** The touch layout folds the long part of the More menu into groups: show
+ *  the items of one group, or of none (null). */
+function openMenuGroup(menu, group) {
+  for (const head of menu.querySelectorAll('[data-menu-group]')) {
+    const open = head.dataset.menuGroup === group;
+    head.setAttribute('aria-expanded', String(open));
+    for (const item of menu.querySelectorAll(`[data-group="${head.dataset.menuGroup}"]`)) item.toggleAttribute('data-folded', !open);
+    if (open) head.scrollIntoView({ block: 'start' });
+  }
+}
+
 function dismissToolbarMenusOutside(ev) {
   for (const [button, menu] of toolbarMenus) {
     if (!menu.contains(ev.target) && !button.contains(ev.target)) closeToolbarMenu(button, menu);
@@ -806,6 +817,7 @@ export function installToolbarUi() {
       if (!menu.hidden) { closeToolbarMenu(button, menu); return; }
       for (const [otherButton, otherMenu] of toolbarMenus) closeToolbarMenu(otherButton, otherMenu);
       syncMenuProxies(menu);
+      openMenuGroup(menu, null);
       menu.hidden = false;
       button.setAttribute('aria-expanded', 'true');
       // From the keyboard the first item takes focus. A click focuses the
@@ -818,6 +830,8 @@ export function installToolbarUi() {
       }
     });
     menu.addEventListener('click', (ev) => {
+      const head = ev.target.closest?.('[data-menu-group]');
+      if (head) openMenuGroup(menu, head.getAttribute('aria-expanded') === 'true' ? null : head.dataset.menuGroup);
       // In the touch layout the sheet covers the drawing: a toggle closes it too.
       if (ev.target.closest?.(compactLayout() ? '[role^="menuitem"]' : '[role="menuitem"]')) closeToolbarMenu(button, menu);
     });
