@@ -61,6 +61,7 @@ import { simulatedSpectrum } from '../core/analysis/spectrum-run.js';
 import { numberText } from '../core/number-text.js';
 import { valueRow } from './value-row.js';
 import { inputText } from './touch-bar.js';
+import { compareNames } from '../core/compare-names.js';
 
 // Devices the small-signal analysis models: a drawing with any opens in it.
 const CIRCUIT_TYPES = /^(nmos|pmos|nmosb|pmosb|npn|pnp|resistor|capacitor|inductor|current_source|voltage_source|vccs|vcvs|impedance|opamp|opamp_diff|opamp_diff_cmfb|gm|gm_cmfb|diode)$/;
@@ -257,7 +258,7 @@ function domainsGuide() {
 }
 
 function fillForm() {
-  const { signals, sources, issues } = signalFlowGraph(editor.circuit);
+  const { sources, issues } = signalFlowGraph(editor.circuit);
   const output = section.querySelector('#signal-flow-output');
   // The likeliest output first (a port's, a sampled one with a sampler), an
   // unnamed wire shown with the pin driving it.
@@ -779,7 +780,7 @@ function currentSymbols() {
   const names = new Set(diagramSymbols(editor.circuit));
   for (const trace of traces) for (const name of resultSymbols(trace.value, trace.variable)) names.add(name);
   if (latest?.ok) for (const entry of latest.entries) for (const name of resultSymbols(entry.value, latest.variable)) names.add(name);
-  return [...names].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  return [...names].sort(compareNames);
 }
 
 /** Each symbol of a result with its number (1 until set). */
@@ -1484,7 +1485,7 @@ const writePlot = (target, plot, shown, options = {}) => writeCorePlot(editor.ci
  *  gains (no transfer function shows them, yet they set what each
  *  simulation draws). */
 const tableSymbols = () => [...new Set([...currentSymbols(), ...ditherSymbols(editor.circuit)])]
-  .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  .sort(compareNames);
 
 /** The coefficients table's TeX, as the parts and noise tables are: a
  *  heading row and a rule, then a row per coefficient, its name then its

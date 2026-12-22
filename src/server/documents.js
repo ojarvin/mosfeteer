@@ -169,7 +169,7 @@ export async function describeDocument(path) {
 
 /** Documents saved directly in a folder (not recursive). */
 export async function listDocuments(dir) {
-  let entries = [];
+  let entries;
   try {
     entries = await readdir(dir, { withFileTypes: true });
   } catch (error) {

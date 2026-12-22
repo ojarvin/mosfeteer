@@ -48,7 +48,7 @@ export function isCoefficientBlock(component) {
 
 /** The rate changers: a downsampler keeps each M-th sample (`downsample`,
  *  its value M), an upsampler puts L - 1 zeros after each (`upsample`, L). */
-export const RATE_CHANGER_TYPES = Object.freeze({ downsample: 'down', upsample: 'up' });
+const RATE_CHANGER_TYPES = Object.freeze({ downsample: 'down', upsample: 'up' });
 export const isRateChanger = (component) => Object.hasOwn(RATE_CHANGER_TYPES, component?.type || '');
 
 /** A rate changer's factor: a whole number of at least 2 (`8`, `M = 8`, `↓8`). */
@@ -367,7 +367,7 @@ function delayValue(node, text) {
 const symbolTex = (name) => name.replace(/^([A-Za-z]+)_(\w+)$/, (m, base, sub) => `${base}_{${sub}}`);
 
 /** An AST as TeX: a quotient as a fraction, delays as e^{-sT}. */
-export function expressionTex(node, parent = 0) {
+function expressionTex(node, parent = 0) {
   const wrap = (tex, needed) => (needed ? `\\left(${tex}\\right)` : tex);
   switch (node.t) {
     case 'num': return node.v.replace(/(\d)e([-+]?\d+)/i, (m, d, e) => `${d}\\cdot 10^{${Number(e)}}`);

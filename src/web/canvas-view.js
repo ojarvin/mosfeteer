@@ -17,7 +17,7 @@ import { fitPlacement } from './fit-area.js';
 import { copySelectionSource } from './copy-paste.js';
 import { hasDrawableSelection, selectionSubset } from '../core/selection-drawing.js';
 
-// The pane's size. It is measured after and kept until the pane resizes. Reading
+// The pane's size. It is measured one time and kept until the pane resizes. Reading
 // layout after the render has written the canvas forces the browser to lay
 // the page out again on the spot, each frame of a drag; a ResizeObserver says
 // when the measurement is stale instead. (It is created on the first

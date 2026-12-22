@@ -132,7 +132,9 @@ every font name and stack, and the HTML/SVG escape (`src/core/style.js`,
 which `src/web/style.css`'s `--svg-ink`, `--grid`, and dark palette
 match); the shape kinds (`SHAPE_KINDS`, `isShapeKind`, model.js); a label
 set by its corner or stacked in a column (`placeTopLeft`, `stackLabels`,
-`labelsCorner`, `src/core/label-column.js`); SI prefixes and the micro
+`labelsCorner`, `src/core/label-column.js`); names in reading order
+(`compareNames`, `src/core/compare-names.js`); points and rects compared
+(`samePoint`, `rectsNearer`, `src/core/geometry.js`); SI prefixes and the micro
 sign µ (`src/core/si.js`); a number shown to the reader
 (`numberText`, `numberTex`, `siText`, `src/core/number-text.js`); and in
 the analyses complex arithmetic (`complex.js`), dense solves

@@ -8,11 +8,11 @@ import { drawingLayers, clientToWorld } from './canvas-view.js';
 import { editor } from './editor-state.js';
 
 /** The diameter of the loupe (CSS pixels). */
-export const LOUPE_SIZE = 120;
+const LOUPE_SIZE = 120;
 /** How much larger the loupe shows the drawing. */
 export const LOUPE_ZOOM = 2;
 /** How far above the finger the center of the loupe is (CSS pixels). */
-export const LOUPE_LIFT = 100;
+const LOUPE_LIFT = 100;
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 let el = null;
@@ -78,5 +78,3 @@ export function showLoupe(clientX, clientY) {
 export function hideLoupe() {
   if (el) el.hidden = true;
 }
-
-export const loupeShown = () => !!el && !el.hidden;

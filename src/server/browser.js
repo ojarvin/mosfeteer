@@ -62,7 +62,7 @@ export async function printSvgToPdf(svgOrPages, { browser = findChromium(), time
  * own `@page` rules set them (a report, core/report.js). The document
  * brings its own Content-Security-Policy.
  */
-export async function printHtmlToPdf(html, { browser = findChromium(), timeoutMs = 60_000 } = {}) {
+async function printHtmlToPdf(html, { browser = findChromium(), timeoutMs = 60_000 } = {}) {
   if (!browser) throw Object.assign(new Error('no Chromium-family browser found'), { code: 'no-browser' });
   const work = await mkdtemp(join(tmpdir(), 'mosfeteer-pdf-'));
   try {
@@ -93,11 +93,11 @@ export async function printHtmlToPdf(html, { browser = findChromium(), timeoutMs
 
 /**
  * A report (core/report.js) printed to PDF with its contents' page numbers:
- * printed after to see where each section landed (pdf-pages.js), the numbers
+ * printed one time to see where each section landed (pdf-pages.js), the numbers
  * put in their slots -- which keep their width, so nothing moves -- and
  * printed again, until the numbers hold (at most three prints). Returns
  * `{ pdf, html }`, the HTML with the numbers in it. A report without
- * contents prints after.
+ * contents prints one time.
  */
 export async function printReportToPdf(html, options = {}) {
   if (!reportPageTargets(html).length) return { pdf: await printHtmlToPdf(html, options), html };

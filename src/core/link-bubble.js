@@ -8,13 +8,13 @@
 import { GRID, snap } from './grid.js';
 import { segThroughInterior } from './router.js';
 import { UI_FONT_FAMILY, escapeSvg } from './style.js';
+import { rectsNearer } from './geometry.js';
 
 const BUBBLE_GAP = 3 * GRID;
 const BUBBLE_PAD = GRID;
 const BUBBLE_CAPTION = 1.5 * GRID;
 
 const ceilCell = (value) => Math.ceil(value / GRID - 1e-9) * GRID;
-const overlaps = (a, b, gap) => a.x < b.x + b.w + gap && b.x < a.x + a.w + gap && a.y < b.y + b.h + gap && b.y < a.y + a.h + gap;
 
 /**
  * Lay out bubbles: `requests` [{ id, part: rect, size: { w, h }, offset? }]
@@ -77,7 +77,7 @@ export function layoutBubbles(drawing, requests, {
       let frame = null;
       for (let push = 0; push < 60; push++, t += GRID) {
         const candidate = { x: snap(center.x + u.x * t - w / 2), y: snap(center.y + u.y * t - h / 2), w, h };
-        if (!overlaps(candidate, drawing, gap - GRID) && !placed.some((other) => overlaps(candidate, other, GRID))) {
+        if (!rectsNearer(candidate, drawing, gap - GRID) && !placed.some((other) => rectsNearer(candidate, other, GRID))) {
           frame = candidate;
           break;
         }

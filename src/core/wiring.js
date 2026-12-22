@@ -32,7 +32,7 @@ export function cloneLiteralPath(path = []) {
 }
 
 /** Return path segments without imposing managed-wire orthogonality. */
-export function pathSegments(path = []) {
+function pathSegments(path = []) {
   const out = [];
   for (let i = 1; i < path.length; i++) {
     const a = path[i - 1];

@@ -12,7 +12,7 @@ export function platformKeys(text, mac = MAC) {
 }
 
 /** Write the key chips and the tooltips under `root` for this computer. */
-export function localizeKeys(root = globalThis.document) {
+function localizeKeys(root = globalThis.document) {
   if (!root?.querySelectorAll) return;
   for (const el of root.querySelectorAll('[title*="Ctrl/Cmd"]')) el.title = platformKeys(el.title);
   for (const el of root.querySelectorAll('kbd')) if (el.textContent.includes('Ctrl/Cmd')) el.textContent = platformKeys(el.textContent);

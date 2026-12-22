@@ -196,7 +196,7 @@ export function selectedStyleSource() {
 }
 
 /** What a copied style can carry, in the order the Paste style menu lists it. */
-export const PASTE_STYLE_FIELDS = Object.freeze([
+const PASTE_STYLE_FIELDS = Object.freeze([
   { field: 'color', name: 'Color' },
   { field: 'lineStyle', name: 'Line style' },
   { field: 'width', name: 'Width' },
@@ -243,7 +243,6 @@ function applyStyleToSelected(style) {
   const labels = selectedLabels();
   const wireTargets = selectedWireTargets();
   const nets = [...editor.selectedNets].map((id) => editor.circuit.nets.get(id)).filter(Boolean);
-  const wireKeys = selectedWireTargetKeys();
   if (editor.selectedWire) {
     const net = editor.circuit.nets.get(editor.selectedWire.netId);
     if (net) wireTargets.push({ net, key: `${editor.selectedWire.branch}:${editor.selectedWire.segment}` });

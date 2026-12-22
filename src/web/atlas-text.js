@@ -1,5 +1,5 @@
 /**
- * A design's text as the Atlas desk draws it on the GPU: laid out after by
+ * A design's text as the Atlas desk draws it on the GPU: laid out one time by
  * the browser (SVG text and the math in foreignObject alike), then read
  * back as glyphs placed in the drawing's units. They are drawn from the glyph atlas
  * (atlas-glyphs.js). Rules the layout draws itself (fraction bars, radical

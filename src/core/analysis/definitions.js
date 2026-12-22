@@ -2,7 +2,7 @@
  * Named sub-expressions for the displayed equations: the textbook's
  * "where Z_1 = ...". A large parameter-only sum that recurs, or that sits in
  * an equation too long to read immediately, is shown as one symbol, and its
- * definition is shown after below.
+ * definition is shown one time below.
  *
  * This is presentation only. The renderer (`present.js`) swaps a named node
  * for its symbol wherever the node occurs; nothing here changes a value.

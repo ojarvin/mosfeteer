@@ -31,7 +31,7 @@ export function setAnnotationMode(getMode) {
 }
 
 /** The items the window's mode offers now. */
-export function annotationItems(mode = currentMode()) {
+function annotationItems(mode = currentMode()) {
   const items = (providers.get(mode) || []).flatMap((provider) => provider());
   return [...items.filter((item) => item.identity), ...items.filter((item) => !item.identity)];
 }
@@ -46,7 +46,7 @@ function onDrawing(identity) {
 }
 
 /** What a figure is called in Update and the log, by kind (plots have Update plot). */
-const FIGURE_NAMES = { equations: ['equations', true], coefficients: ['coefficients', true], noise: ['noise table'], model: ['model'], table: ['table'] };
+const FIGURE_NAMES = { equations: 'equations', coefficients: 'coefficients', noise: 'noise table', model: 'model', table: 'table' };
 
 /**
  * The right-click Update of the figure `member` (a label or part) is in:
@@ -56,11 +56,10 @@ const FIGURE_NAMES = { equations: ['equations', true], coefficients: ['coefficie
  */
 export function figureUpdate(member) {
   const figure = listFigures(editor.circuit).find((candidate) => candidate.labels.includes(member) || candidate.components.includes(member));
-  const name = figure && FIGURE_NAMES[figure.kind];
-  if (!name) return null;
+  const word = figure && FIGURE_NAMES[figure.kind];
+  if (!word) return null;
   const item = [...providers.values()].flat().flatMap((provider) => provider()).find((candidate) => candidate.identity && drawnBy(figure, candidate.identity));
   if (!item) return null;
-  const [word, plural] = name;
   return {
     text: `Update ${word}`,
     run: () => {

@@ -17,9 +17,9 @@ import { GRID } from './grid.js';
 
 /** A new stack: three copies half a cell up and right. */
 export const STACK_DEFAULT = Object.freeze({ copies: 3, dx: GRID / 2, dy: -GRID / 2 });
-export const STACK_MAX_COPIES = 8;
+const STACK_MAX_COPIES = 8;
 /** The largest step between copies, either way, in drawing units. */
-export const STACK_MAX_STEP = 2 * GRID;
+const STACK_MAX_STEP = 2 * GRID;
 
 const EPS = 1e-6;
 
@@ -86,7 +86,7 @@ const samePoint = (a, b) => Math.abs(a.x - b.x) < EPS && Math.abs(a.y - b.y) < E
 /** The polyline `points` with what lies inside `rects` cut out: the
  *  polylines left, each { points, first, last } where `first`/`last` say
  *  whether that end is the polyline's own. */
-export function polylineOutside(points, rects) {
+function polylineOutside(points, rects) {
   const pieces = [];
   let open = null;
   for (let i = 1; i < points.length; i++) {
@@ -180,7 +180,7 @@ const onEdge = (p, r) => {
 const sameStep = (s, t) => s.copies === t.copies && s.dx === t.dx && s.dy === t.dy;
 
 /** How far past the last copy a fan's diagonal is. */
-export const FAN_CLEAR = GRID;
+const FAN_CLEAR = GRID;
 
 /** Where a wire piece meets a stack: the end `at` on its front edge, `out`,
  *  the unit direction the wire leaves it in, and `reach`, how far out the
@@ -248,7 +248,7 @@ export function fanStacks(circuit, paths, stacks = stackedBoxes(circuit)) {
 /**
  * The repeated wires of one net's drawn `paths` (net.paths()): its pieces
  * outside each stacked box that run from a stack to a stack of the same
- * step and copy count, or from a stack to a free wire end, each shifted after
+ * step and copy count, or from a stack to a free wire end, each shifted one time
  * per copy and cut where a nearer copy of either end's stack covers it; and
  * the fans into the stacks named in `fans` (box ids, `Net#fans`). Returns
  * [{ branch, points, start, end, fan, shift, origin }], `start`/`end` true

@@ -57,7 +57,7 @@ function makeContext(vars, work) {
   const zeroKey = '\0'.repeat(n);
   const limit = work.limit || MAX_WORK;
   const maxTerms = MAX_TERMS * 4 * Math.max(1, limit / MAX_WORK);
-  // Keys recur throughout the arithmetic: parse each after. Callers that
+  // Keys recur throughout the arithmetic: parse each one time. Callers that
   // change an exponent vector copy it first.
   const parsed = new Map();
   const parse = (key) => {
@@ -462,7 +462,7 @@ export function divideCommonSmallRoots(value) {
   let bottom = denseExpressions(value.denominator, variable);
   if (!top || !bottom) return value;
   // Zero as a polynomial in the other symbols, expanded: a sum that cancels
-  // only one time multiplied out is zero too.
+  // only after it is multiplied out is zero too.
   const work = { used: 0, limit: MAX_WORK };
   const vanishes = (coefficients, r) => {
     const at = valueAt(coefficients, r);

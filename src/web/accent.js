@@ -22,7 +22,7 @@ export function onAccentChange(listener) {
 }
 
 /** The choices, the default first (null: the stylesheet's own teal). */
-export const ACCENT_CHOICES = [null, ...Object.keys(COLOR_PALETTE).filter((token) => token !== 'gray')];
+const ACCENT_CHOICES = [null, ...Object.keys(COLOR_PALETTE).filter((token) => token !== 'gray')];
 
 function channels(hex) {
   const value = hex.replace('#', '');
@@ -30,13 +30,13 @@ function channels(hex) {
 }
 
 /** `a` mixed toward `b` by `t` (0..1), as #rrggbb. */
-export function mixHex(a, b, t) {
+function mixHex(a, b, t) {
   const [x, y] = [channels(a), channels(b)];
   return `#${x.map((c, i) => Math.round(c + (y[i] - c) * t).toString(16).padStart(2, '0')).join('')}`;
 }
 
 /** A swatch's accent and tint in each theme. */
-export function accentShades(swatch) {
+function accentShades(swatch) {
   return {
     light: mixHex(swatch, '#000000', 0.3),
     lightDim: mixHex(swatch, '#ffffff', 0.8),
@@ -45,7 +45,7 @@ export function accentShades(swatch) {
   };
 }
 
-export function currentAccent() {
+function currentAccent() {
   try {
     const token = localStorage.getItem(KEY);
     return token && COLOR_PALETTE[token] ? token : null;
@@ -53,7 +53,7 @@ export function currentAccent() {
 }
 
 /** Use `token` (a palette color, or null for the default) as the accent. */
-export function applyAccent(token) {
+function applyAccent(token) {
   const root = document.documentElement;
   const swatch = token && COLOR_PALETTE[token];
   if (!swatch) {

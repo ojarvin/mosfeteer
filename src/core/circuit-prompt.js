@@ -19,7 +19,7 @@ import { normalizeNotes } from './notes.js';
 import { checkNotesAnswer, NOTES_SYNTAX, notesFingerprint, notesOfBlock } from './notes-prompt.js';
 
 /** The most lines that a script of an answer can have. */
-export const MAX_SCRIPT_LINES = 2000;
+const MAX_SCRIPT_LINES = 2000;
 /** The most problems of the Design Check that one trial lists. */
 const MAX_CHECK_PROBLEMS = 20;
 

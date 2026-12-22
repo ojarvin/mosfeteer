@@ -8,7 +8,7 @@
 import { siParts } from './si.js';
 
 /** Significant figures a number is shown to. */
-export const SHOWN_DIGITS = 4;
+const SHOWN_DIGITS = 4;
 /** Shown plainly from this ... */
 const PLAIN_LOW = 1e-3;
 /** ... to under this; outside, as a power of ten. */

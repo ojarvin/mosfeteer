@@ -34,6 +34,7 @@ import { registerAnnotations } from './annotate-menu.js';
 import { bodeGraphFooter, bodeGraphPair, showBodeGraphs } from './bode-actions.js';
 import { differing, differingNames, freeTraceColor, heldName, heldTraces, holdKey, liveName } from './trace-hold.js';
 import { numberTex, siText } from '../core/number-text.js';
+import { compareNames } from '../core/compare-names.js';
 
 const EMPTY_TEXT = 'Derive in the analysis window (Shift+S) to plot its gain here.';
 const QUANTITIES = BODE_QUANTITIES;
@@ -458,7 +459,7 @@ function emphasize(components) {
   render();
 }
 
-/** Each parameter the graph's traces reach, each after. */
+/** Each parameter the graph's traces reach, each one time. */
 function graphParameters() {
   const byName = new Map();
   for (const trace of traces) for (const parameter of parametersOf(trace)?.reached || []) if (!byName.has(parameter.name)) byName.set(parameter.name, parameter);
@@ -473,7 +474,7 @@ function renderValues({ force = false } = {}) {
   valuesEl.hidden = !traces.length;
   const parasitic = parameters.some((parameter) => parameter.parasitic);
   const own = parameters.filter((parameter) => !parameter.parasitic)
-    .sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) || a.name.localeCompare(b.name, undefined, { numeric: true }));
+    .sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) || compareNames(a.name, b.name));
   const key = `${parasitic}\n${own.map((parameter) => parameter.name).join('\n')}`;
   const rows = valuesEl.querySelector('.bode-value-rows');
   unitsRow?.show();
@@ -553,7 +554,7 @@ let unitsRow = null;
 /**
  * A new report: its gain (and its loop gain, if asked for) joins the graph,
  * beside what is there, and the Plots window opens unless it was closed
- * because. Returns whether anything of it can be plotted.
+ * after that. Returns whether anything of it can be plotted.
  */
 export function renderBode(report) {
   if (report && report !== latest) {

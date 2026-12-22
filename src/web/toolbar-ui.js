@@ -121,7 +121,7 @@ const TOOLBAR_IDS = {
 };
 
 /** Elements matched by `selectors`, cached: the toolbars are static markup and
- * each repaint syncs them, so re-query only one time a cached node was removed. */
+ * each repaint syncs them, so re-query only after a cached node was removed. */
 const staticElementCache = new Map();
 
 function staticElements(key, selectors) {
@@ -431,8 +431,6 @@ function setRouteMode(next, announce = true) {
       el.setAttribute('aria-pressed', kind === wanted ? 'true' : 'false');
     }
   }
-  const select = ['routing-mode', 'route-mode', 'route-mode-select', 'route-choice']
-    .map((id) => document.getElementById(id)).find((el) => el?.tagName === 'SELECT');
   syncWireButtonRouteMode(announce);
   if (announce) logLine(`Route mode: ${wanted}.${hasWireDraft() ? ' The current wire changed too.' : ''}`);
   render();
@@ -700,7 +698,7 @@ function setPageGuide(preset) {
 
 /** The custom guide's dialog, filled with the custom guide, else the guide
  *  in use (in cm), else A4's width at 8 pt. */
-export function openCustomPageGuide() {
+function openCustomPageGuide() {
   const dialog = document.getElementById('page-guide-dialog');
   if (!dialog) return;
   const current = storedCustomPageGuide();

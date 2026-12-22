@@ -12,19 +12,19 @@
  */
 
 /** A window at most this wide uses the small-screen layout, in px. */
-export const COMPACT_MAX_WIDTH = 600;
+const COMPACT_MAX_WIDTH = 600;
 /** A window at most this tall, and at most `COMPACT_SHORT_MAX_WIDTH` wide,
  *  uses it too: a phone held on its side. */
-export const COMPACT_MAX_HEIGHT = 500;
-export const COMPACT_SHORT_MAX_WIDTH = 1000;
+const COMPACT_MAX_HEIGHT = 500;
+const COMPACT_SHORT_MAX_WIDTH = 1000;
 /** The main pointer is a finger: a phone or a tablet. A computer with a touch
  *  screen has a mouse or a trackpad as its main pointer. */
-export const TOUCH_DEVICE_QUERY = '(pointer: coarse)';
-export const COMPACT_QUERY = `(max-width: ${COMPACT_MAX_WIDTH}px), (max-height: ${COMPACT_MAX_HEIGHT}px) and (max-width: ${COMPACT_SHORT_MAX_WIDTH}px), ${TOUCH_DEVICE_QUERY}`;
+const TOUCH_DEVICE_QUERY = '(pointer: coarse)';
+const COMPACT_QUERY = `(max-width: ${COMPACT_MAX_WIDTH}px), (max-height: ${COMPACT_MAX_HEIGHT}px) and (max-width: ${COMPACT_SHORT_MAX_WIDTH}px), ${TOUCH_DEVICE_QUERY}`;
 
 /** Each control that moves in the small-screen layout: its id, the id of the
  *  element that holds it there, and whether it goes first in it. */
-export const COMPACT_PLACES = [
+const COMPACT_PLACES = [
   ['btn-mode-move', 'tools-flyout'],
   ['btn-mode-detach-move', 'tools-flyout'],
   ['btn-mode-copy', 'tools-flyout'],

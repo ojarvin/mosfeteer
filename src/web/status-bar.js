@@ -119,7 +119,6 @@ export function contextKeyHints({ tool = null, selection = {}, hover = {}, empty
     return hints;
   }
   const parts = selection.parts || [];
-  const selected = parts.length + (selection.labels || 0) + (selection.nets || 0);
   if (parts.length === 1 && !selection.labels && !selection.nets) {
     if (/^switch_/.test(parts[0])) add('s', 'open / close its phase');
     add('q', 'edit value');

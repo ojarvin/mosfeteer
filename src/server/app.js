@@ -89,7 +89,7 @@ function matchesEtag(req, revision) {
 }
 
 async function requestBody(req, limit = 10_000_000) {
-  // Decode after at the end: a multi-byte character split across two chunks
+  // Decode one time at the end: a multi-byte character split across two chunks
   // is mangled by concatenating each chunk's own string conversion.
   // An oversized body is read to its end all the same: answering before the
   // client has sent it all resets the connection, and the browser then sees
@@ -273,7 +273,7 @@ export async function startApp({
 
     if (pathname === '/api/browse' && method === 'GET') {
       const dir = absolutePath(url.searchParams.get('dir') || workspace());
-      // Opening the browser on a folder that has because gone shows its nearest parent.
+      // Opening the browser on a folder that is now gone shows its nearest parent.
       const listing = url.searchParams.get('nearest') === '1' ? await browseNearestFolder(dir) : await browseFolder(dir);
       json(res, 200, { ...listing, home: homedir(), workspace: workspace(), sep });
       return;
@@ -406,7 +406,6 @@ export async function startApp({
 
     if (pathname.startsWith('/api/')) {
       json(res, 404, { error: 'unknown API endpoint' });
-      return;
     }
   }
 

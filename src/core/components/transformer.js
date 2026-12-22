@@ -15,7 +15,7 @@ function verticalCoil(axis, side) {
 }
 
 /** Radius of a polarity dot. */
-export const TRANSFORMER_DOT_RADIUS = 7;
+const TRANSFORMER_DOT_RADIUS = 7;
 
 /**
  * Transformer (textbook style): two of the inductor's coils side by side, the

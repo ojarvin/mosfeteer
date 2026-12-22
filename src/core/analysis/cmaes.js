@@ -103,7 +103,7 @@ export function createCmaes({ mean, sigma = 0.3, lambda, random = seededRandom(1
   let step = sigma;
   const pc = new Array(n).fill(0);
   const ps = new Array(n).fill(0);
-  let C = Array.from({ length: n }, (_, i) => Array.from({ length: n }, (_, j) => (i === j ? 1 : 0)));
+  const C = Array.from({ length: n }, (_, i) => Array.from({ length: n }, (_, j) => (i === j ? 1 : 0)));
   let B = C.map((row) => [...row]);
   let D = new Array(n).fill(1);
   let invsqrtC = C.map((row) => [...row]);

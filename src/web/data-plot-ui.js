@@ -8,7 +8,7 @@
  * look into -- drag pans, right-drag zooms to a box, the wheel zooms
  * (web/plot-view.js) -- each axis's name and scale, and each trace's name
  * and color or its removal. The plot keeps the zoom shown. The file is read
- * after: the design keeps the traces, never the file. Given a data plot, the
+ * one time: the design keeps the traces, never the file. Given a data plot, the
  * dialog adds a file's traces to that plot (Add file…), the plot's own shown
  * with them, or replaces them (Replace file…).
  */
@@ -58,7 +58,7 @@ async function readDataFiles(files, target = null, mode = 'replace') {
 }
 
 /** Ask for files, then open the dialog on them (readDataFiles' `target` and `mode`). */
-export function chooseDataFile(target = null, mode = 'replace') {
+function chooseDataFile(target = null, mode = 'replace') {
   const input = el('input', { type: 'file', accept: '.csv,.tsv,.txt,.dat,.prn,text/csv,text/plain', multiple: true, hidden: true });
   input.addEventListener('change', () => {
     const files = [...(input.files || [])];
@@ -1255,7 +1255,7 @@ export function installDataPlotUi() {
 
 /** More → Waveform plot: a plot of one expression, sin(2pi x) over two
  *  periods, placed and its settings opened to write the others. */
-export function placeWaveformPlot() {
+function placeWaveformPlot() {
   let placed = null;
   commit(() => { placed = placeDataPlot(editor.circuit, expressionPlot([expressionTrace({ text: 'sin(2pi x)', from: 0, to: 2 })])); });
   alignLegendColumn(placed.legend);

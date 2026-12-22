@@ -7,6 +7,9 @@ import {
   rectFromPoints,
   rectUnion,
   rectsOverlap,
+  rectsNearer,
+  samePoint,
+  applyDir,
   distanceToSegment,
   fmt,
   segmentCrossesRect,
@@ -126,4 +129,21 @@ test('fmt keeps integers exact and rounds others to two decimals', () => {
   assert.equal(fmt(-120), '-120');
   assert.equal(fmt(0), '0');
   assert.equal(fmt(12.3456), '12.35');
+});
+
+test('a direction turns as a point does, without the shift', () => {
+  for (const rotation of [0, 90, 180, 270, -90, 450]) {
+    for (const mirrorX of [false, true]) {
+      const t = { x: 80, y: -40, rotation, mirrorX, mirrorY: !mirrorX };
+      const p = applyTransform(t, 3, 5);
+      const d = applyDir(t, 3, 5);
+      assert.ok(samePoint(p, { x: t.x + d.x, y: t.y + d.y }));
+    }
+  }
+});
+
+test('rects are nearer than a gap, or stand clear at it', () => {
+  const a = { x: 0, y: 0, w: 40, h: 40 };
+  assert.equal(rectsNearer(a, { x: 60, y: 0, w: 40, h: 40 }, 21), true);
+  assert.equal(rectsNearer(a, { x: 60, y: 0, w: 40, h: 40 }, 20), false);
 });

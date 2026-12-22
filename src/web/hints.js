@@ -28,7 +28,7 @@ function firstSentenceEnd(paragraph) {
   return null;
 }
 
-/** Fold one hint paragraph (after). */
+/** Fold one hint paragraph (one time). */
 function foldHint(paragraph) {
   if (paragraph.dataset.folded !== undefined) return;
   paragraph.dataset.folded = '';

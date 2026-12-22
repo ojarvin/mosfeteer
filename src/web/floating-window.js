@@ -67,7 +67,7 @@ export function clearOfOthers(pane, size, at, others) {
 
 /** In the touch layout a window is a sheet above the dock, at one of these
  *  heights: its title bar, half of the pane, or all of it. */
-export const SHEET_DETENTS = ['peek', 'half', 'full'];
+const SHEET_DETENTS = ['peek', 'half', 'full'];
 /** A drag on a sheet's title bar shorter than this is a tap, in px. */
 const SHEET_TAP = 6;
 /** How long after a drag from a button its click is not a press, in ms. */
@@ -85,7 +85,7 @@ const raisedOrder = [];
 /** In the touch layout one sheet shows: the window at the front, else the
  *  last one raised that is still open. The root's `--compact-sheet` holds its
  *  height, and the selection bar sits above it. */
-export function syncSheets() {
+function syncSheets() {
   const root = document.documentElement;
   const gap = floatGap();
   const windows = [...document.querySelectorAll('.canvas-pane > .floating-window')];
@@ -527,7 +527,7 @@ export function floatingWindow(el, { key, onClose, place = PLACE.topRight, resiz
     // Floating, the title bar drags the window; docked, a click folds it and
     // a drag pulls it out, under the pointer, to go on dragging.
     // A drag moves the window by a transform, at most one time a frame, from
-    // geometry read after: moving it by left/top can lay its content out
+    // geometry read one time: moving it by left/top can lay its content out
     // again on each pointer move. Its place is committed on release.
     const begin = (x, y) => ({
       x, y, left: el.offsetLeft, top: el.offsetTop,

@@ -33,10 +33,8 @@ transition: none;
 --warn: #b25000;
 --ok: #248a3d;
 --align: #c026d3;
---ink: #111111;
 --paper: #ffffff;
 --svg-ink: #111111;
---svg-mid: #292929;
 --svg-faint: #666666;
 --svg-dim: #b8b8b8;
 --svg-faded: #e2e2e2;
@@ -103,7 +101,6 @@ transition: --glass-blur var(--motion) var(--ease-out), --glass-saturate var(--m
 --focus-ring: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent);
 --shadow-window: 0 12px 40px rgba(0, 0, 0, 0.14), 0 2px 6px rgba(0, 0, 0, 0.06);
 --shadow-sm: 0 2px 8px rgba(20, 24, 34, 0.16);
---shadow-drawer: -8px 0 24px rgba(20, 24, 34, 0.28);
 --on-accent: #fff;
 --scrim: rgba(0, 0, 0, 0.32);
 --scrollbar: rgba(128, 128, 128, 0.35);
@@ -2291,7 +2288,7 @@ font-size: var(--text-sm);
 }
 .analysis-progress {
 margin: 0;
-color: var(--text-muted);
+color: var(--text-dim);
 font-size: var(--text-sm);
 font-variant-numeric: tabular-nums;
 }
@@ -4111,7 +4108,6 @@ html.dark {
 --align: #e879f9;
 --paper: #161618;
 --svg-ink: #e8e8ec;
---svg-mid: #e8e8ec;
 --svg-faint: #9b9ba1;
 --svg-dim: #55555a;
 --svg-faded: #2e2e32;
@@ -8457,7 +8453,7 @@ z-index: 1000;
 padding: var(--space-1) var(--space-4);
 border: 1px solid var(--border);
 border-radius: 4px;
-background: var(--panel-bg, var(--card-bg));
+background: var(--card-bg);
 font-size: var(--text-sm);
 pointer-events: none;
 }

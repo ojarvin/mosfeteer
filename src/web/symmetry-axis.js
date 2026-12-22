@@ -27,7 +27,7 @@ export function symmetryAxis() {
 }
 
 /** The axis in the drawing's own terms, for example `x=400`. */
-export function symmetryAxisLabel(held = axis) {
+function symmetryAxisLabel(held = axis) {
   if (!held) return '';
   return held.operation === 'mirrorX' ? `x=${held.pin.x}` : `y=${held.pin.y}`;
 }

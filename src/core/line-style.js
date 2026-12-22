@@ -240,7 +240,7 @@ export function curvedArrowGeometry(start, end, { unit = 40, length = TIMING_ARR
 /** A timing diagram's break: how far apart its two lines are, how far
  *  each waves either side (at least), and how far they reach past what
  *  they cut. */
-export const TIMING_BREAK = Object.freeze({ gap: 12, wave: 4, reach: 10 });
+const TIMING_BREAK = Object.freeze({ gap: 12, wave: 4, reach: 10 });
 
 /**
  * A timing diagram's break at `x`, cutting from `top` to `bottom`: two

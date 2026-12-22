@@ -606,7 +606,7 @@ export function renderDetail() {
 }
 
 /** What a part's small-signal attributes set, in short; empty for none. */
-export function attributeSummary(analysis = {}) {
+function attributeSummary(analysis = {}) {
   const words = {
     model: { triode: 'triode', 'finite-gain': 'finite gain', gbw: 'single pole' },
     channelLengthModulation: { ignore: 'r_o → ∞', finite: 'finite r_o' },

@@ -1,5 +1,6 @@
 import { GRID, snap } from './grid.js';
 import { junctionPoints, normalizeBranches, pointKey, reduceBranches } from './wiring.js';
+import { samePoint } from './geometry.js';
 
 /**
  * Auto-routing helpers. All returned points are snapped to the 40-unit grid.
@@ -54,7 +55,7 @@ function simpleAutoRoute(points) {
       continue;
     }
     // L-shaped bend. Prefer a corner on the horizontal span.
-    let cx = snap((a.x + b.x) / 2);
+    const cx = snap((a.x + b.x) / 2);
     if (cx === a.x || cx === b.x) {
       // degenerate (adjacent columns) -> corner on the vertical span instead
       const cy = snap((a.y + b.y) / 2);
@@ -68,10 +69,6 @@ function simpleAutoRoute(points) {
     out.push({ x: cx, y: a.y }, { x: cx, y: b.y }, { x: b.x, y: b.y });
   }
   return out;
-}
-
-function samePoint(a, b) {
-  return a.x === b.x && a.y === b.y;
 }
 
 /** Remove non-terminal 180-degree stubs and closed loops from a route. */
@@ -388,7 +385,7 @@ function steinerDP(graph, terminals, canceled = () => false) {
     const h = new Float64Array(V).fill(Infinity);
     const sa = new Int32Array(V).fill(-1);
     const low = mask & -mask;
-    // Each unordered pair of proper subsets {A, mask\A} is visited after by only
+    // Each unordered pair of proper subsets {A, mask\A} is visited one time by only
     // iterating the submasks that contain the lowest set bit.
     for (let sub = (mask - 1) & mask; sub; sub = (sub - 1) & mask) {
       if (!(sub & low)) continue;
@@ -481,7 +478,7 @@ function simplifyBranch(path, env) {
  *  chain between two branch points becomes one polyline (collinear cells
  *  compressed away). */
 function branchesFromSegments(segs, graph, allTerminalPts, env) {
-  const { V, id, px } = graph;
+  const { id, px } = graph;
   if (segs.size === 0) return [];
   const adj = new Map();
   const add = (a, b) => {
@@ -1191,9 +1188,7 @@ function routeCandidates(from, to) {
   add([{ ...from }, { x: to.x, y: from.y }, { ...to }]);
   add([{ ...from }, { x: from.x, y: to.y }, { ...to }]);
   const rowMin = Math.floor(Math.min(from.y, to.y) / STEP);
-  const rowMax = Math.ceil(Math.max(from.y, to.y) / STEP);
   const colMin = Math.floor(Math.min(from.x, to.x) / STEP);
-  const colMax = Math.ceil(Math.max(from.x, to.x) / STEP);
   for (let off = -8; off <= 8; off++) {
     const my = (rowMin + off) * STEP;
     add([{ ...from }, { x: from.x, y: my }, { x: to.x, y: my }, { ...to }]);

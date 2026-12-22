@@ -157,7 +157,7 @@ export function outputParts(circuit, output) {
 }
 
 /** How a break point is written: `U1`, `M2.g`, `V_{out}`, `V_{fb} to V_{inn}`. */
-export const LOOP_BREAK_HINT = 'an opamp (U1), a terminal (M2.g), the net that closes the loop (V_{out}), or two nets when it is not drawn closed (V_{fb} to V_{inn})';
+const LOOP_BREAK_HINT = 'an opamp (U1), a terminal (M2.g), the net that closes the loop (V_{out}), or two nets when it is not drawn closed (V_{fb} to V_{inn})';
 
 /**
  * Where to break the loop, from what the user wrote (LOOP_BREAK_HINT):

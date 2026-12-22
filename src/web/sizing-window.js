@@ -278,7 +278,7 @@ function buildRows() {
     order = rows.map((c) => c.refdes);
   }
   paintHeadings();
-  // Drafts of parts gone, or sized because by other means, are dropped.
+  // Drafts of parts gone, or sized after that by other means, are dropped.
   for (const refdes of drafts.keys()) {
     const c = editor.circuit.components.get(refdes);
     if (!c || !MOS_SIZE_TYPES.has(c.type) || c.size) drafts.delete(refdes);
@@ -673,7 +673,7 @@ function accepts(column, text) {
  *  range as a spreadsheet does: one cell fills it all, one row (copied from
  *  M1, say) fills each row of it. A block larger than the range goes from
  *  its top-left cell, down and right. */
-export function pasteText(text) {
+function pasteText(text) {
   const r = range();
   if (!r) return 0;
   const block = String(text).replace(/\r\n?/g, '\n').replace(/\n+$/, '').split('\n').map((line) => line.split('\t').map((cell) => cell.trim()));
@@ -776,7 +776,7 @@ function readWidths() {
 
 const clampWidth = (px) => Math.round(Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, px)));
 
-let widths = readWidths();
+const widths = readWidths();
 
 function saveWidths() {
   try { localStorage.setItem(WIDTHS_KEY, JSON.stringify(widths)); } catch { /* this visit only */ }

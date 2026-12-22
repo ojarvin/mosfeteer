@@ -31,6 +31,7 @@ import { LOWEST_NORMALIZED_F, POINTS_PER_DECADE, RIPPLE_POINTS_PER_DECADE, logBi
 import { sameFrequency, trimPolynomial } from './tolerance.js';
 import { analysisFailure, chopperShortedNets } from './shared.js';
 import { numberTex, numberText } from '../number-text.js';
+import { compareNames } from '../compare-names.js';
 
 const JUNCTIONS = new Set(['signal_sum', 'signal_multiply', 'gain']);
 const JUNCTION_INPUTS = ['n', 's', 'w'];
@@ -150,7 +151,7 @@ export function signalFlowGraph(circuit) {
   for (const component of circuit.components.values()) {
     if (component.type === 'quantizer') sources.push({ id: component.refdes, key: quantizerErrorKey(component.refdes), name: `E_{${component.refdes}}`, quantizer: true });
   }
-  sources.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  sources.sort((a, b) => compareNames(a.name, b.name));
   return { signals, sources, issues };
 }
 
@@ -896,7 +897,7 @@ function sampledRational({ num, den }) {
 /**
  * A diagram with samplers: a continuous-time loop sampled into a discrete
  * one (a CT sigma-delta modulator). The continuous side is solved exactly,
- * after, for each sampler's input: a transfer function from each
+ * one time, for each sampler's input: a transfer function from each
  * continuous source and from each sampled signal an H(s) block reads (the
  * DAC's input). For a set of coefficient values those paths are sampled
  * (sampling.js) and the sampled side solved in z: a sampled source's result
@@ -905,7 +906,7 @@ function sampledRational({ num, den }) {
  * (its images aside). The output must be a sampled signal.
  */
 function analyzeSampled(context, output, inputs, initialValues) {
-  const { circuit, signals, sourceBySignal } = context;
+  const { circuit, signals } = context;
   const domains = signalDomains(context);
   if (!domains.ok) return domains;
   const { domain } = domains;
@@ -952,7 +953,7 @@ function analyzeSampled(context, output, inputs, initialValues) {
     paths.push({ component, g: columns.slice(0, sInputs.length), f: columns.slice(sInputs.length) });
   }
 
-  // The sampled side. It is built after, with each sampler's row filled per values.
+  // The sampled side. It is built one time, with each sampler's row filled per values.
   const discrete = [...signals.values()].filter((signal) => domain.get(signal.key) === 'z' && signal.driver && !signal.driver.source);
   const zInputs = inputs.filter((source) => domain.get(source.key) === 'z');
   const pseudo = samplers.map((component) => `\u0000sampler:${component.refdes}`);
@@ -962,7 +963,7 @@ function analyzeSampled(context, output, inputs, initialValues) {
   const zProbe = linearSystem(context, discrete, [...zInputs.map((s) => s.key), ...pseudo], 'z', () => ({ ok: true }));
   if (!zProbe.ok) return zProbe;
   for (const row of [...zProbe.A, ...zProbe.B]) for (const value of row) for (const name of resultSymbols(value, 'z')) symbols.add(name);
-  const symbolList = [...symbols].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  const symbolList = [...symbols].sort(compareNames);
 
   let memo = null;
   /** Each input's result at these numbers: `{ ok, columns }` or a failure. */
@@ -1036,7 +1037,7 @@ function analyzeSampled(context, output, inputs, initialValues) {
   const first = at(initialValues);
   if (!first.ok) return first;
 
-  // For a search (the optimizer): the sampled side solved after with each
+  // For a search (the optimizer): the sampled side solved one time with each
   // sampled path's z^-1 coefficients as symbols, each column made into
   // numbers (numericTransferFunction); a candidate then samples its paths
   // and sums. Null where it cannot be (a path's shape changes, a delay in
@@ -1682,7 +1683,7 @@ export function outputChoices(circuit) {
       : circuit.components.get(signal.driver?.comp)?.type === 'quantizer' ? 2 : 3);
   return [...signals.values()].filter((signal) => signal.driver)
     .map((signal) => ({ key: signal.key, name: signal.display, label: signalLabel(circuit, signal), sampled: domain?.get(signal.key) === 'z', tier: tier(signal) }))
-    .sort((a, b) => (domain ? Number(b.sampled) - Number(a.sampled) : 0) || a.tier - b.tier || a.name.localeCompare(b.name, undefined, { numeric: true }))
+    .sort((a, b) => (domain ? Number(b.sampled) - Number(a.sampled) : 0) || a.tier - b.tier || compareNames(a.name, b.name))
     .map(({ tier, ...choice }) => choice);
 }
 
@@ -1750,7 +1751,7 @@ const powerSumDb = (db, others) => powerDb(others.reduce((sum, level) => sum + 1
 
 /** A curve's dB at `f`, between its points in log frequency. */
 function curveDbAt(points, f) {
-  let hi = points.findIndex((point) => point.f >= f);
+  const hi = points.findIndex((point) => point.f >= f);
   if (hi < 0) return points.at(-1).db;
   if (hi === 0 || points[hi].f === f) return points[hi].db;
   const [a, b] = [points[hi - 1], points[hi]];
@@ -1866,7 +1867,7 @@ export function resultSymbols(value, variable) {
     if (isDelayName(name)) expressionSymbols(DELAYS.get(name), variable, out);
     else out.add(name);
   }
-  return [...out].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  return [...out].sort(compareNames);
 }
 
 /**
@@ -1895,7 +1896,7 @@ export function ditherSymbols(circuit) {
     }
     frontier = next;
   }
-  return [...out].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  return [...out].sort(compareNames);
 }
 
 /** Each coefficient a diagram's parts name: its blocks' (a delay's T
@@ -1913,7 +1914,7 @@ export function diagramSymbols(circuit) {
       }
     } catch { /* a part that does not read names nothing */ }
   }
-  return [...out].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  return [...out].sort(compareNames);
 }
 
 /** A result with its symbols given numbers (`{ a_1: 0.5 }`), still exact;
@@ -1946,9 +1947,9 @@ export function withCoefficients(value, values) {
  * Coefficient links (`{ b_1: 'c_1', ... }`, coefficient-links.js) as exact
  * expressions to substitute, each through its chain: what a search that
  * keeps them holds true for each candidate, so a factor they make common
- * cancels after, in symbols. A link that does not read is left out.
+ * cancels one time, in symbols. A link that does not read is left out.
  */
-export function linkReplacements(links = {}) {
+function linkReplacements(links = {}) {
   const parsed = new Map();
   for (const [name, text] of Object.entries(links || {})) {
     try { parsed.set(name, parseCoefficientLink(text).ast); } catch { /* left out */ }
@@ -1992,7 +1993,7 @@ export function numericTransferFunction(value, sample, links = null) {
   if (value?.kind === 'sampled') return value.numeric ? { variable: 'z', at: (values) => value.numeric(values, links) } : null;
   if (value?.kind !== 'rational' || hasDelays(value)) return null;
   const variable = value.variable;
-  // The links in, and what they make common canceled, after.
+  // The links in, and what they make common canceled, one time.
   const replacements = linkReplacements(links);
   // Short: a factor left in shows at the check below, which then refuses.
   const linked = replacements.size ? cancelCommonPolynomialFactor(substituteRational(value, replacements), { variable, maxWork: 20_000 }) : value;
@@ -2072,7 +2073,7 @@ export function timingSymbols(circuit) {
       }
     } catch { /* a part that does not read names nothing */ }
   }
-  return [...out].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  return [...out].sort(compareNames);
 }
 
 /**

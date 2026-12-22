@@ -22,7 +22,7 @@ export const MAX_SYNTHESIS_INPUTS = 8;
 export const MAX_SYNTHESIS_OUTPUTS = 8;
 /** Up to this many inputs, the inputs are drawn as wired rails; more are
  *  joined to the gates by name. */
-export const WIRED_INPUTS = 4;
+const WIRED_INPUTS = 4;
 
 export const SYNTHESIS_STYLES = ['and-or', 'nand', 'or-and', 'nor'];
 export const SYNTHESIS_GATES = ['inverter', 'and', 'nand', 'or', 'nor'];
@@ -84,7 +84,7 @@ export function rowCount(inputs) {
  * value string per output of 0, 1, Z, and - (x reads as -), one per row; a
  * short one is padded with 0. Returns `{ ok, error?, inputs, outputs }`.
  */
-export function normalizeSynthesisSpec(spec) {
+function normalizeSynthesisSpec(spec) {
   const inputs = (spec?.inputs || []).flatMap((name) => signalNames(name));
   const outputs = (spec?.outputs || []).map((output) => ({ name: String(output?.name ?? '').trim(), values: String(output?.values ?? '') })).filter((output) => output.name);
   const fail = (error) => ({ ok: false, error, inputs, outputs });
@@ -111,7 +111,7 @@ export function normalizeSynthesisSpec(spec) {
 }
 
 /** The options checked: a style, the allowed gates, and the most inputs a gate has. */
-export function normalizeSynthesisOptions(options = {}) {
+function normalizeSynthesisOptions(options = {}) {
   const style = SYNTHESIS_STYLES.includes(options.style) ? options.style : 'and-or';
   const gates = Array.isArray(options.gates) ? SYNTHESIS_GATES.filter((gate) => options.gates.includes(gate)) : [...SYNTHESIS_GATES];
   const maxInputs = Number(options.maxInputs) === 2 ? 2 : 3;
@@ -145,7 +145,7 @@ function minimized(ones, zeros, n, pos, inputs) {
   return { terms, pos, tex: formTex(terms, pos, inputs) };
 }
 
-/** The gate network: hash-consed nodes, each built after. */
+/** The gate network: hash-consed nodes, each built one time. */
 class Network {
   constructor(inputs, { gates, maxInputs }) {
     this.allowed = new Set(gates);
@@ -465,7 +465,6 @@ function layOut(circuit, result, origin, mode, added) {
   const isRail = (node) => node.kind === 'input' || !!complementOf(node);
   const readers = new Map(nodes.map((node) => [node.id, []]));
   for (const node of body) for (const [i, arg] of node.args.entries()) readers.get(arg.id).push({ node, pin: pinsOf(node)[i] });
-  const outputOf = new Map(result.outputs.map((output) => [output.node.id, output]));
   const complementFor = new Map(complements.map((node) => [node.inverts.id, node]));
   // A rail for each input or complement a gate reads.
   const tapped = (node) => readers.get(node.id).length > 0;
@@ -934,7 +933,7 @@ function nearBox(s, r, margin) {
 /**
  * Wires drawn rather than routed, each from its net to a pin: from a rail
  * (extended up or down) along a free row; or from a gate's output straight
- * across when level, else turning after in a free channel before the pin's
+ * across when level, else turning one time in a free channel before the pin's
  * column, else down a channel after the gate to a free row and along it;
  * into the pin. A row and a channel are free when the wire keeps a cell
  * from each part and clear of the labels, and neither runs along another

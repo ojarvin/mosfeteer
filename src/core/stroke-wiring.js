@@ -301,7 +301,7 @@ export class StrokeWiring {
  * `return`), and `same` when already one net; `wires` are the links to
  * wire, `{ from, to }` visits in stroke order.
  */
-export function planStroke(circuit, visits) {
+function planStroke(circuit, visits) {
   const existing = new Map(); // terminal ref -> net id
   for (const net of circuit.nets.values()) {
     for (const t of net.terminals) existing.set(`${t.comp}.${t.term}`, net.id);

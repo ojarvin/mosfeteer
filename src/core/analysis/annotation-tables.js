@@ -14,8 +14,8 @@ import { transferTex } from './signal-flow.js';
 
 /** Rows and columns a truth table on the drawing holds (render.js), one
  *  column the gap between inputs and outputs. */
-export const ANNOTATED_ROWS = 64;
-export const ANNOTATED_COLUMNS = 16;
+const ANNOTATED_ROWS = 64;
+const ANNOTATED_COLUMNS = 16;
 
 // A name in label markup with a subscript or a superscript, for example V_{OUT}.
 // Only _{...} and ^{...} are scripts: MILLER_SERIES is plain text.

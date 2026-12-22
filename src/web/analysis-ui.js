@@ -244,13 +244,13 @@ function persistAnalysisForm() {
   markSettingsChanged();
 }
 
-// The saved form the window last showed or wrote: one written because by a
+// The saved form the window last showed or wrote: one written later by a
 // command (analyze equations --annotate) is shown when the window syncs.
 let formShown = null;
 const savedFormKey = () => JSON.stringify(editor.circuit.windows.analysis || null);
 
 /** The design's saved form. A design saved before the form was kept in it
- *  has it in this browser, by its file: taken from there after. */
+ *  has it in this browser, by its file: taken from there one time. */
 function savedAnalysisForm() {
   if (editor.circuit.windows.analysis) return editor.circuit.windows.analysis;
   try {
@@ -994,7 +994,7 @@ export function completeAnalysisPick(world) {
   if (select.tagName === 'SELECT') {
     select.value = optionNet.id;
   } else {
-    // A list field (the AC grounds) gains the net, after, by name if it has one.
+    // A list field (the AC grounds) gains the net, one time, by name if it has one.
     const token = optionNet.name || optionNet.id;
     const tokens = parseAnalysisList(select.value);
     if (!tokens.includes(token)) select.value = [...tokens, token].join(' ');

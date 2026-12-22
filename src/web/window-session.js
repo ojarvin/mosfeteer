@@ -103,7 +103,7 @@ export function createWindowSession({ local, session, now = () => Date.now(), ra
   if (draft === null) draft = adoptOrphanDraft();
   pruneOrphans();
 
-  let status = { path: null, seenAt: 0, focusedAt: now(), hidden: false, closed: false };
+  const status = { path: null, seenAt: 0, focusedAt: now(), hidden: false, closed: false };
   publish();
 
   /** Take over the newest draft whose window is gone (a new window or a restarted browser). */
@@ -196,7 +196,7 @@ export function createWindowSession({ local, session, now = () => Date.now(), ra
     clearDraft: () => remove(local, draftKey),
     /**
      * Record what this window shows. Cheap to call often: an unchanged status
-     * is rewritten each few seconds only. A closed window stays closed (the
+     * is rewritten at most each few seconds. A closed window stays closed (the
      * page fires visibilitychange after pagehide) until `reopen`.
      */
     touch({ path = status.path, hidden = status.hidden, focused = false } = {}) {

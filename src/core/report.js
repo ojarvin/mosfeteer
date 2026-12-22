@@ -367,7 +367,7 @@ export function buildReport(circuit, { name = 'Design', guide = null, fontCss = 
   let figureCount = 0;
   let tableCount = 0;
 
-  // The sections, each design after in reading order, and the notes read in
+  // The sections, each design one time in reading order, and the notes read in
   // that order, for the citations' numbers.
   const sections = new Map([[figureKey(name), { name, circuit, id: sectionId(name) }]]);
   const lookup = (embed) => {

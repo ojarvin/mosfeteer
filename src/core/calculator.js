@@ -210,7 +210,7 @@ export function calculate(line, names = {}) {
 }
 
 /**
- * `text` read after, to evaluate at many values of its names (an
+ * `text` read one time, to evaluate at many values of its names (an
  * expression trace, expression-trace.js): returns `(names) => number`.
  * Throws an Error that says what is wrong with the text.
  */

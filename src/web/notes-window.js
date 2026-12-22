@@ -35,7 +35,7 @@ import { beginSettingsEdit, endSettingsEdit, markSettingsChanged, render, setSel
 import { element as el, replaceFieldText } from './dom.js';
 import { cellPlace, openTableMenu, openTableSizesAtButton, tableKeyDown, tablePaste, textAround } from './table-editing.js';
 import { attachNoteCompletion, caretPoint, showInField } from './notes-completion.js';
-import { appendContextItem, appendContextSubmenu, closeComponentContextMenu, openMenuAt } from './context-menu.js';
+import { appendContextItem, appendContextSubmenu, openMenuAt } from './context-menu.js';
 import { showDesignInReference } from './reference-window.js';
 import { reportTargets, resolveReportTarget } from '../core/report.js';
 import { SECTION_DETAIL, addMissingNoteFigures, addNoteFigure, missingNoteFigures, noteFigureEntry, notesInsertChoices, notesOutline, notesShowFigure, placeNoteMention } from '../core/notes-outline.js';

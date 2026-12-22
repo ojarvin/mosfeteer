@@ -20,6 +20,7 @@
  */
 
 import { GRID, ceilGrid, floorGrid, snap } from './grid.js';
+import { rectsNearer } from './geometry.js';
 
 const FIGURE_KINDS = Object.freeze(['plot', 'equations', 'coefficients', 'noise', 'model', 'timing', 'table']);
 
@@ -175,7 +176,6 @@ export function coreBounds(circuit, figures = listFigures(circuit)) {
 const figureZone = (kind) => ZONES[kind] || 'below';
 
 /** Two rects closer than `gap` on both axes. */
-const crowds = (a, b, gap) => a.x < b.x + b.w + gap && b.x < a.x + a.w + gap && a.y < b.y + b.h + gap && b.y < a.y + a.h + gap;
 
 /** A figure's top-left corner as drawn. */
 function cornerOf(circuit, figure) {
@@ -250,7 +250,7 @@ function bestSpot(core, rects, kind, size) {
     ys.add(floorGrid(core.y)).add(ceilGrid(core.y + core.h) + CLEARANCE);
   }
   const before = union([...(core ? [core] : []), ...rects]);
-  const free = (spot) => (!core || !crowds(spot, core, CLEARANCE - 1)) && rects.every((r) => !crowds(spot, r, GAP - 1));
+  const free = (spot) => (!core || !rectsNearer(spot, core, CLEARANCE - 1)) && rects.every((r) => !rectsNearer(spot, r, GAP - 1));
   let best = null;
   for (const x of xs) {
     if (core && x < floorGrid(core.x)) continue;

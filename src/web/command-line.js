@@ -209,7 +209,7 @@ export function resolveEditorCommand(line, catalog = EDITOR_COMMANDS) {
  * Ranked completions for the command word being typed: exact names, then
  * exact synonyms, then name and synonym prefixes, then (from two letters)
  * words that merely contain it; failing all of those, near misses (typos).
- * Each entry appears after, as its canonical
+ * Each entry appears one time, as its canonical
  * name, with the synonym that matched when that is how it was found.
  * Editor commands sort before document commands of the same rank; a document
  * command whose name an editor command already answers to is left out.

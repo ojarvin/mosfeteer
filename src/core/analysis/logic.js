@@ -29,6 +29,7 @@
 
 import { analyzedCircuit, canonicalNetName } from '../model.js';
 import { busBits, netNameMembers, netNameParts } from '../bus.js';
+import { compareNames } from '../compare-names.js';
 
 const GATES = {
   inverter: ([a]) => not(a),
@@ -46,7 +47,7 @@ const PORTS = new Set(['input', 'output', 'inputoutput', 'port']);
 const PASSIVE = new Set(['solder']);
 
 /** At most this many inputs and states together: 2^12 rows. */
-export const LOGIC_MAX_VARIABLES = 12;
+const LOGIC_MAX_VARIABLES = 12;
 
 function known(v) { return v === 0 || v === 1 ? v : 'X'; }
 function not(v) { return v === 0 ? 1 : v === 1 ? 0 : 'X'; }
@@ -63,7 +64,6 @@ function xor(values) {
   return values.reduce((a, b) => a ^ b, 0);
 }
 
-const natural = (a, b) => a.localeCompare(b, undefined, { numeric: true });
 
 /** A sequential part's pins: data, clock or enable, reset, and whether
  *  each acts inverted. */
@@ -174,7 +174,7 @@ export function analyzeLogic(source, options = {}) {
 
   const gates = [];
   const sequential = [];
-  for (const component of [...circuit.components.values()].sort((a, b) => natural(a.refdes, b.refdes))) {
+  for (const component of [...circuit.components.values()].sort((a, b) => compareNames(a.refdes, b.refdes))) {
     const type = component.type;
     if (GATES[type] || TRISTATE[type] || type === 'mux') {
       const pin = (name) => pinSignal(component, name);
@@ -265,7 +265,7 @@ export function analyzeLogic(source, options = {}) {
     };
     clockChoices = direct.length ? direct : [...signals.values()]
       .filter((signal) => !signal.drivers.length && signal.constant === null && signal.readers.length && clocksOnly(signal))
-      .sort((a, b) => natural(a.name, b.name));
+      .sort((a, b) => compareNames(a.name, b.name));
     if (options.clock) {
       clock = [...signals.values()].find((signal) => signal.name === options.clock && !signal.drivers.length && signal.constant === null) || null;
       if (!clock) return { ok: false, error: `${options.clock} is not an input to clock from.`, clockChoices: clockChoices.map((signal) => signal.name) };
@@ -279,13 +279,13 @@ export function analyzeLogic(source, options = {}) {
   const portIn = (s) => s.ports.has('input') || s.ports.has('inputoutput') || s.ports.has('port');
   const portOut = (s) => s.ports.has('output') || s.ports.has('inputoutput') || s.ports.has('port');
   const inputs = [...signals.values()].filter((s) => s !== clock && !s.drivers.length && s.constant === null && (s.readers.length || portIn(s)))
-    .sort((a, b) => natural(a.name, b.name));
+    .sort((a, b) => compareNames(a.name, b.name));
   // A flip-flop's or latch's Q is its state. It shows as a state, not an output
   // too; its own pin wired to nothing is not one either.
   const stateSignals = new Set(sequential.map((e) => e.signals.Q));
   const unwiredState = (s) => s.key.startsWith('pin:') && s.drivers.some((d) => sequentialPins(d.component));
   const outputs = [...signals.values()].filter((s) => s.drivers.length && !stateSignals.has(s) && (portOut(s) || (!s.readers.length && !unwiredState(s))))
-    .sort((a, b) => natural(a.name, b.name));
+    .sort((a, b) => compareNames(a.name, b.name));
   const states = sequential.map((e) => ({ element: e, name: e.signals.Q.named ? e.signals.Q.name : `${e.component.refdes}.Q` }));
   if (inputs.length + states.length > LOGIC_MAX_VARIABLES) {
     return { ok: false, error: `${inputs.length} inputs and ${states.length} states make ${2 ** (inputs.length + states.length)} rows: the analysis takes up to ${LOGIC_MAX_VARIABLES} together.` };

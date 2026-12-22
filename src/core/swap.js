@@ -31,6 +31,7 @@ function valueReads(type, value) {
 }
 import { MOS_SIZE_OFFSET, MOS_SIZE_TYPES } from './mos-size.js';
 import { WAVEFORM_TYPES } from './components/current.js';
+import { samePoint } from './geometry.js';
 
 const BJT_TYPES = new Set(['npn', 'pnp']);
 // An oscillator only drives: no other part takes its place, nor it another's.
@@ -116,7 +117,6 @@ function prefixOf(def, type) {
   return def.refPrefix || type.toUpperCase();
 }
 
-const samePoint = (a, b) => a.x === b.x && a.y === b.y;
 
 /**
  * Turn component `refdes` into a `type`. Returns the (possibly renamed)

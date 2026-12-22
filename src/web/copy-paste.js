@@ -770,7 +770,7 @@ export function pasteClipboard({ recordHistory = true, connect = true } = {}) {
         }
       }
       editor.circuit._loading = wasLoading;
-      // Coincidence is resolved after, against the complete copied topology.
+      // Coincidence is resolved one time, against the complete copied topology.
       if (connect) {
         // A lone part pasted onto a wire is spliced into it.
         if (addedComps.length === 1) spliceIfOnWire(editor.circuit.components.get(addedComps[0]));

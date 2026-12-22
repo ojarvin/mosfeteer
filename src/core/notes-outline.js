@@ -10,8 +10,9 @@ import { beatTitle } from './beats.js';
 import { figureCaption } from './figure-captions.js';
 import { listFigures } from './figures.js';
 import { noteCodeLines } from './notes-code.js';
-import { FIGURE_EMBED_LINE, beatTarget, compareNames, embedText, figureKey, mentionToken, normalizeNotes, noteFigures } from './notes.js';
+import { FIGURE_EMBED_LINE, beatTarget, embedText, figureKey, mentionToken, normalizeNotes, noteFigures } from './notes.js';
 import { figureDescription, namedPictures, resolveReportTarget } from './report.js';
+import { compareNames } from './compare-names.js';
 
 // Where each annotated figure goes, in this order within its section: by
 // kind, and for a table by who made it (a parts table is sizing, a truth
@@ -107,7 +108,7 @@ function outlineSections(circuit) {
  * for the circuit (Circuit), the timing and beats (Operation), the
  * annotated equations, models, plots, noise and truth tables (Analysis),
  * the parts tables (Sizing), one's own tables (Tables), and the designs its
- * parts link to, each embedded after as a section (Blocks) -- only what the
+ * parts link to, each embedded one time as a section (Blocks) -- only what the
  * drawing has, each with a caption and a line to replace with text.
  * Nothing is computed: an analysis appears after it is annotated.
  */

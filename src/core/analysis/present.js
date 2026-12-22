@@ -404,7 +404,7 @@ function mergedSymbolPowers(factors) {
     const base = factor?.kind === 'symbol' ? factor : factor?.kind === 'power' && factor.base?.kind === 'symbol' && factor.exponent > 0 ? factor.base : null;
     if (base) exponents.set(base.name, (exponents.get(base.name) || 0) + (factor.kind === 'power' ? factor.exponent : 1));
   }
-  if (![...exponents.values()].some((e, i) => e > 1) || exponents.size === factors.filter((f) => f?.kind === 'symbol' || (f?.kind === 'power' && f.base?.kind === 'symbol' && f.exponent > 0)).length) return factors;
+  if (![...exponents.values()].some((e) => e > 1) || exponents.size === factors.filter((f) => f?.kind === 'symbol' || (f?.kind === 'power' && f.base?.kind === 'symbol' && f.exponent > 0)).length) return factors;
   const done = new Set();
   const out = [];
   for (const factor of factors) {

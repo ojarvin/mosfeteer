@@ -341,7 +341,7 @@ function checkIssueLocation(issue) {
 
 /** Design check has one control in the status bar whether or not the side
  * panel is showing: "Check" runs it; after a run the chip shows the result
- * and opens the report. The panel's own button reads Re-check one time a report
+ * and opens the report. The panel's own button reads Re-check after a report
  * exists, and Clear appears beside it. */
 function syncCheckChip(count) {
   const pending = count === null || count === undefined;

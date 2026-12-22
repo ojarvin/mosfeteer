@@ -91,7 +91,7 @@ function begin() {
 }
 
 /** Sweep the wires of the design now shown. */
-export function sweepWires() {
+function sweepWires() {
   stop();
   if (reducedMotion()) return;
   sweep = { layer: null, frame: 0, timer: 0, unwatch: afterRender(follow) };

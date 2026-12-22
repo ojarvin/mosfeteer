@@ -366,7 +366,7 @@ function mathMlEvaluationBar(tall = false, requestedSize = null) {
 const STRETCHY_BAR = /^<mo [^>]*\bstretchy="true"[^>]*\bminsize=/;
 const BAR_SCRIPT_DEPTH = '0.6em';
 
-function mathMlParallel(tall = false, requestedSize = null) {
+function mathMlParallel(requestedSize = null) {
   // Use the same single double-bar operator as LaTeX `\Vert`, rather than
   // two independent bars whose MathML operator spacing creates a large gap.
   // Explicit Big/Bigg commands win. Otherwise the bar stretches to its own
@@ -602,7 +602,7 @@ function texToMathMLNow(source, unknown = null) {
       // Consume both escaped bars as one compact operator so the second bar
       // is not parsed as an independent stretchy delimiter.
       if (text[index] === '\\' && text[index + 1] === '|') index += 2;
-      const parallel = mathMlParallel(hasFraction, requestedParallelSize);
+      const parallel = mathMlParallel(requestedParallelSize);
       requestedParallelSize = null;
       return parallel;
     }
@@ -612,13 +612,13 @@ function texToMathMLNow(source, unknown = null) {
       return bar;
     }
     if (name === 'Vert') {
-      const parallel = mathMlParallel(hasFraction, requestedParallelSize);
+      const parallel = mathMlParallel(requestedParallelSize);
       requestedParallelSize = null;
       return parallel;
     }
     if (name === 'mathrm' || name === 'text' || name === 'operatorname') return parseTextArgument();
     if (name === 'parallel') {
-      const parallel = mathMlParallel(hasFraction, requestedParallelSize);
+      const parallel = mathMlParallel(requestedParallelSize);
       requestedParallelSize = null;
       return parallel;
     }
@@ -650,7 +650,7 @@ function texToMathMLNow(source, unknown = null) {
     // the stored label source remains untouched for editing.
     if (text[index] === '|' && text[index + 1] === '|') {
       index += 2;
-      const parallel = mathMlParallel(hasFraction, requestedParallelSize);
+      const parallel = mathMlParallel(requestedParallelSize);
       requestedParallelSize = null;
       return parallel;
     }
@@ -680,10 +680,10 @@ function texToMathMLNow(source, unknown = null) {
 }
 
 /** A math label's line split into its columns at TeX's `&` (not `\&`). */
-export const mathCells = (line) => line.split(/(?<!\\)&/);
+const mathCells = (line) => line.split(/(?<!\\)&/);
 
 /** Whether a math label's lines are a table: a line with columns, or a rule. */
-export const isMathTable = (rows) => rows.some((line) => line.trim() === '\\hline' || mathCells(line).length > 1);
+const isMathTable = (rows) => rows.some((line) => line.trim() === '\\hline' || mathCells(line).length > 1);
 
 /**
  * A math label's lines as a table, as TeX's align and array set them: each
@@ -954,7 +954,7 @@ const PLOT_TRACE_DASHES = ['', '28 14', '28 12 5 12', '5 12'];
 
 /** Whether a plot draws its traces in black, told apart by dash (as a new
  *  plot does), rather than in their colors. */
-export const plotInBlack = (box) => !!box?.plot && !!box.style?.blackTraces;
+const plotInBlack = (box) => !!box?.plot && !!box.style?.blackTraces;
 
 /** Whether `label` is a legend entry of a plot drawn in black: it is drawn
  *  in the plot's ink, whatever its own color. */
@@ -1451,7 +1451,7 @@ export function svgString(circuit, opts = {}) {
   const annotationShapes = labels
     .filter((label) => isShapeKind(label.kind))
     .sort((a, b) => byDrawOrder(a, b, (x, y) => x.id.localeCompare(y.id)));
-  // Each shape's labels, in drawing order. They are grouped after.
+  // Each shape's labels, in drawing order. They are grouped one time.
   const childrenOf = new Map();
   for (const label of labels) {
     if (!label.parent) continue;
@@ -1490,7 +1490,7 @@ export function svgString(circuit, opts = {}) {
   // Where a wire meets a pin lead (or another wire), two separately drawn
   // strokes overlap and their anti-aliased edges add up into a visibly
   // thicker joint. Solid wires and terminal leads of one stroke style are
-  // therefore drawn together as a single path ("ink"), which is rasterized after.
+  // therefore drawn together as a single path ("ink"), which is rasterized one time.
   // Per-segment wire elements stay in place, unpainted, for hit targets and
   // keyboard access; ghosts and dashed strokes keep their own elements.
   const ink = new Map();

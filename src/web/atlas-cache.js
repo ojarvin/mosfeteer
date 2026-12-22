@@ -1,7 +1,7 @@
 /**
  * The Atlas view's rendering cache: each design's drawing (SVG and size) and its
  * baked images. IndexedDB keeps them, so a second visit shows the workspace at
- * after. Entries are keyed by document path and file revision, so an edited
+ * one time. Entries are keyed by document path and file revision, so an edited
  * design is simply a miss. Without IndexedDB (a private window, blocked
  * storage) the cache lives in memory for the session and everything still
  * works, only slower to appear.

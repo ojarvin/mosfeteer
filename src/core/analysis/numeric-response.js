@@ -19,7 +19,7 @@ import { cancelCommonRoots } from './bode.js';
 
 
 /** X with (A0 + s A1) X = B at a complex s, each column; null if singular. */
-export function solveAt(A0, A1, B, s) {
+function solveAt(A0, A1, B, s) {
   return solveComplex(A0.map((row, i) => row.map((value, j) => cadd(c(value), cmul(s, c(A1[i][j]))))), B);
 }
 

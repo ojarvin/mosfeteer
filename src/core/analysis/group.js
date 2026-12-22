@@ -24,6 +24,7 @@
 
 import { add, bigGcd, multiply, power, rational, rationalFunction, symbol, isNumber, keyOf } from './rational.js';
 import { dimensionOf } from './definitions.js';
+import { compareNames } from '../compare-names.js';
 
 /** Expansions larger than this are left alone. */
 const MAX_TERMS = 400;
@@ -192,7 +193,7 @@ function factorsOf(node) {
 /** Symbols in textbook order: a device's r_o before a resistor R, r_{o2} before r_{o10}. */
 const byName = (a, b) => {
   const lower = (node) => (/^[a-z]/.test(node.name) ? 0 : 1);
-  return lower(a) - lower(b) || a.name.localeCompare(b.name, undefined, { numeric: true });
+  return lower(a) - lower(b) || compareNames(a.name, b.name);
 };
 
 const isResistance = (node) => {
@@ -674,7 +675,7 @@ export function withCommonFactor(value) {
   if (!poly || poly.size < 2) return value;
   const terms = [...poly.values()];
   const shared = new Map();
-  for (const [name, e] of terms[0].vars) {
+  for (const name of terms[0].vars.keys()) {
     const least = Math.min(...terms.map(({ vars }) => vars.get(name) || 0));
     if (least > 0) shared.set(name, least);
   }
@@ -691,7 +692,7 @@ export function withCommonFactor(value) {
     if (quotient) { sums.push(add(...pair)); rest = quotient; }
   }
   if (!shared.size && !sums.length) return value;
-  const factor = [...shared].sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true })).map(([name, e]) => power(symbol(name), e));
+  const factor = [...shared].sort(([a], [b]) => compareNames(a, b)).map(([name, e]) => power(symbol(name), e));
   if (sums.length) return multiply(...factor, ...sums, collapse(rest));
   // Only a monomial in common: divide it out of each term as written, so the
   // sum keeps its nesting. Expanded, a coefficient of a three-node block

@@ -34,7 +34,7 @@ export function mirrorPoint(p, axis) {
 }
 
 /** A part's transform mirrored about the axis. */
-export function mirrorTransform(t, axis) {
+function mirrorTransform(t, axis) {
   return transformComponentWorld(t, axis.pin, axis.operation);
 }
 

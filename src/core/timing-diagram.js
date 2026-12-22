@@ -679,7 +679,7 @@ export function timingRowSources(circuit, { fromBeats = false, typed = new Map()
 export const sameEdge = (a, b) => samePhase(a.row, b.row) && a.at === b.at;
 
 /** The diagram's arrows, marks, spans and breaks as given (edge references
- *  by row key), each after -- one break a slot, the last given -- a span's
+ *  by row key), each one time -- one break a slot, the last given -- a span's
  *  text trimmed. */
 function timingNotes({ arrows = [], marks = [], spans = [], breaks = [] }) {
   const edge = (ref) => ({ row: String(ref.row), at: Math.round(Number(ref.at)) });
@@ -1069,7 +1069,7 @@ function timingDiagram(circuit, { bits: given = {}, fromBeats = false, slot = nu
   };
   const missing = [...layout.missing, ...notes.breaks.flatMap((_, index) => (cuts.some((cut) => cut.index === index) ? [] : [{ kind: 'break', index }]))];
   if (draw === 'plan') return { missing };
-  // The design keeps it as its name labels carry it, the settings after.
+  // The design keeps it as its name labels carry it, the settings one time.
   circuit.timing = normalizeTimingSpec({ ...settings, rows: rows.map((row) => ({ source: row.source, ...rowTiming(row, own(row.key)) })) });
   if (!draw) return { missing };
 

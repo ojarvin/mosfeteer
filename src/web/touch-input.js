@@ -31,7 +31,7 @@
 
 /** How far a press can move and still be a tap, in px. */
 export const TOUCH_SLOP = 10;
-export const PEN_SLOP = 4;
+const PEN_SLOP = 4;
 /** A press that stays this long is a hold. */
 export const HOLD_MS = 450;
 /** Two taps in this time and at this distance are a double tap. */
@@ -49,7 +49,7 @@ const PINCH_SLOP = 4;
 export const FINGER_PIN_REACH = 22;
 /** How far a second finger moves beside a ghost before it is a twist or a
  *  zoom, in px. */
-export const GRIP_SLOP = 18;
+const GRIP_SLOP = 18;
 /** The twist for each turn of the ghost, and how far past the middle of two
  *  turns the fingers go before the ghost follows: it does not flutter there. */
 const TWIST_STEP = Math.PI / 3;

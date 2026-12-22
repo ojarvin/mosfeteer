@@ -30,6 +30,7 @@
 import { add, multiply as times, polynomialCoefficients, power, rationalFunction, substituteRational, symbol } from './rational.js';
 import { solveLinearSystem } from './solve.js';
 import { cancelCommonPolynomialFactor } from './polynomial-gcd.js';
+import { compareNames } from '../compare-names.js';
 
 /** Gaussian elimination to reduced row echelon form, exact over `ops`:
  *  `{ rows, pivots }` (pivot column per kept row). */
@@ -133,7 +134,7 @@ export function switchedCapNoise(context) {
   // of phase m, the output is c (M_(m-1) ... M_0) s_(n-1) + c (M_(m-1) ...
   // M_(j+1)) e for what phase j < m left this period, and s around the period
   // is L^-1 (M_(K-1) ... M_(j+1)) e, L = I - z^-1 Phi -- so one row,
-  // y = z^-1 c (M_(m-1) ... M_0) L^-1 is solved after and serves each phase.
+  // y = z^-1 c (M_(m-1) ... M_0) L^-1 is solved one time and serves each phase.
   const K = phaseMaps.length;
   const rowTimes = (row, M) => M[0].map((_, c) => row.reduce((sum, value, i) => ops.add(sum, ops.mul(value, M[i][c])), ops.zero));
   const outputRow = phaseMaps[readout].output.slice(1);
@@ -184,7 +185,7 @@ export function switchedCapNoise(context) {
     }
     // The op-amps' answer (stage B), the same for each block: the full
     // capacitor voltages from the sampled ones, delta = (I + E R) u.
-    const stageB = opampResponse({ layout, capacitors, opamps, held, opampNodes, ops, lift, values });
+    const stageB = opampResponse({ layout, capacitors, opamps, opampNodes, ops, lift, values });
     if (!stageB) return { ok: false, error: `In ${layout.state.name} the op-amps' answer to the sampled noise has no single solution.` };
     const path = paths[k];
     for (const blockNodes of blocks.values()) {
@@ -246,7 +247,7 @@ export function switchedCapNoise(context) {
       contributors.push({
         phase: k,
         phaseName: states[k].name,
-        switches: [...new Set(switches)].sort((x, y) => x.localeCompare(y, undefined, { numeric: true })),
+        switches: [...new Set(switches)].sort(compareNames),
         capacitors: touching.map(({ cap }) => cap.refdes),
         input,
       });
@@ -263,7 +264,7 @@ export function switchedCapNoise(context) {
  * the full capacitor voltages are u plus what those voltages add. Returns
  * the n x n map, or null when it has no single solution.
  */
-function opampResponse({ layout, capacitors, opamps, held, opampNodes, ops, lift, values }) {
+function opampResponse({ layout, capacitors, opamps, opampNodes, ops, lift, values }) {
   const n = capacitors.length;
   const identity = Array.from({ length: n }, (_, i) => Array.from({ length: n }, (_, j) => (i === j ? ops.one : ops.zero)));
   if (!opamps.length) return identity;
@@ -282,7 +283,7 @@ function opampResponse({ layout, capacitors, opamps, held, opampNodes, ops, lift
   const A = [];
   const B = []; // right-hand side over u (n columns)
   const row = () => { A.push(Array(size).fill(ops.zero)); B.push(Array(n).fill(ops.zero)); return A.length - 1; };
-  for (const [group, g] of groups) {
+  for (const group of groups.keys()) {
     if (group.kind === 'driven') continue;
     // Its charge kept: sum over plates on it of +-C_i (u_i + Dpart_i) = 0.
     const r = row();

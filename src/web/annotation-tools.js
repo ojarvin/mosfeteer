@@ -406,7 +406,7 @@ export function removeAllNetHighlights() {
 
 // The name a pasted net label carries when the net label tool places it.
 // Cleared whenever a tool is picked, so a plain l never inherits it.
-// The names the net label tool carries: { names, index, after, repeat }. A
+// The names the net label tool carries: `{ names, index, once, repeat }`. A
 // pasted label repeats its one name until Esc; typed names are placed one
 // after another, the tool ending with the last.
 let pastedNetName = null;
@@ -459,7 +459,7 @@ export function netLabelPastePreview(world) {
 
 /** Attach the pasted name to the wire at `world`: an unnamed net takes it, a
  * net of that name gains another label, and a differently named net is
- * renamed only one time the user confirms. */
+ * renamed only after the user confirms. */
 async function pasteNetLabelAt(world, name) {
   const target = netLabelTargetAt(world);
   if (!target) {
@@ -497,7 +497,7 @@ async function pasteNetLabelAt(world, name) {
 export function placeNetLabelAt(world, placement = null) {
   const name = pastingNetName();
   if (name) {
-    // A dragged label places after, hit or miss, then hands back to Select;
+    // A dragged label places one time, hit or miss, then hands back to Select;
     // typed names step on to the next, and the last hands back too.
     const queue = pastedNetName;
     pasteNetLabelAt(world, name).then((placed) => {

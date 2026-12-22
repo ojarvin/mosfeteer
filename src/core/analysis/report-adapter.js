@@ -799,7 +799,7 @@ function equationEntries(reports, report, presentation = {}) {
 /**
  * The "where" block: the model's derived symbols (a Miller capacitance,
  * `C_{M1,in}`, as the model figure draws it), then each named sub-expression
- * after. It is rendered with the other names (never its own), so a definition can
+ * one time. It is rendered with the other names (never its own), so a definition can
  * use a smaller one.
  */
 function definitionEntry(presentation, report = {}) {

@@ -12,7 +12,7 @@
  *
  * Sector 0 is up and indices run clockwise, so a practiced flick needs no
  * reading; release in the center cancels. Pointing only lights a sector:
- * the drawing changes after, on release, so sweeping the ring costs nothing.
+ * the drawing changes one time, on release, so sweeping the ring costs nothing.
  * The ring geometry is in gestures.js.
  */
 
@@ -64,7 +64,7 @@ const part = (type, label = shortPlacementLabel(type)) => ({
   run: () => beginPlacing(type),
 });
 
-// The palette keeps its places, so a flick learned after stays right. Its
+// The palette keeps its places, so a flick learned one time stays right. Its
 // sectors follow the symbol categories (categories.js); a flick places
 // the first part, a dwell opens the rest.
 const PALETTE = [

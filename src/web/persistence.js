@@ -197,7 +197,7 @@ export function createBrowserPersistenceAdapter({
   download = null,
 } = {}) {
   // The workspace folder: { name, handle, locked } with a directory handle,
-  // or { name, handle: null } for a folder read after through a file input.
+  // or { name, handle: null } for a folder read one time through a file input.
   // `inBrowser` marks the folder that the browser keeps (app-folder.js).
   let folder = null;
   const folderDocs = new Map(); // path -> record, for files in the folder
@@ -336,7 +336,7 @@ export function createBrowserPersistenceAdapter({
     return { workspace: folder.name, home: '', sep: '/', documents, recent: files, folder: folderState };
   }
 
-  /** Use a directory handle (or a folder read after) as the workspace. */
+  /** Use a directory handle (or a folder read one time) as the workspace. */
   async function useFolder(handle, docs = null) {
     await ready;
     folderDocs.clear();
@@ -948,7 +948,7 @@ export function createPersistenceAdapter({ fetchImpl = globalThis.fetch, retry }
     /** `savePoint`: the editor's Save, kept in the save history; `historyBase`:
      *  the text the state's history was read against (core/save-history.js);
      *  `baseRevision`: the file's revision this window last saw -- a file
-     *  changed because is refused (code `changed`) unless `force`. */
+     *  changed after that is refused (code `changed`) unless `force`. */
     save: (target, state, { overwrite = false, savePoint = false, historyBase = null, baseRevision = null, force = false } = {}) => httpJson(fetchImpl, '/api/document', jsonBody('PUT', {
       ...target, state, overwrite, ...(savePoint ? { savePoint: true } : {}), ...(typeof historyBase === 'string' ? { historyBase } : {}),
       ...(typeof baseRevision === 'string' ? { baseRevision } : {}), ...(force ? { force: true } : {}),

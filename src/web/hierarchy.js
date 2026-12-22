@@ -35,6 +35,7 @@ import { commit, render, selectedComps, setSelection } from './main.js';
 import { reducedMotion } from './motion.js';
 import { openAtlas } from './atlas.js';
 import { darkTheme } from './dom.js';
+import { compareNames } from '../core/compare-names.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const OPEN_KEY = 'mosfeteer.linkBubbles:';
@@ -81,7 +82,7 @@ function linkableDesigns() {
   const seen = new Set();
   return knownDesigns()
     .filter((doc) => doc.path !== editor.currentDocumentPath && !seen.has(doc.name) && seen.add(doc.name))
-    .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+    .sort((a, b) => compareNames(a.name, b.name));
 }
 
 /** The document a link names, asking for the workspace's documents when
@@ -222,7 +223,7 @@ function openBubble(component, { remember = true } = {}) {
   void loadBubble(component.refdes, component.link);
 }
 
-export function closeLinkBubble(refdes, { refit = true } = {}) {
+function closeLinkBubble(refdes, { refit = true } = {}) {
   const shown = refit ? linkBubbleFrames() : [];
   if (!bubbles.delete(refdes)) return;
   rememberOpen();
@@ -391,7 +392,7 @@ function setAttrs(el, attrs) {
 
 /** Put the bubble layer into a freshly built canvas drawing, under `before`
  *  (the per-frame overlay). The layer and its pictures are kept across
- *  rebuilds, so a picture is decoded after and never flickers. */
+ *  rebuilds, so a picture is decoded one time and never flickers. */
 export function mountLinkBubbles(svgRoot, before) {
   if (!layerEl) layerEl = svgEl('g', { class: 'link-bubbles' });
   svgRoot.insertBefore(layerEl, before || null);
@@ -402,7 +403,7 @@ const messageText = (bubble) => `${bubble.message} · right-click to link anothe
 
 
 /** Bring the drawn bubbles up to date: called on each render. A bubble
- *  appears only one time its picture is ready, growing out of its part; a
+ *  appears only after its picture is ready, growing out of its part; a
  *  closed one shrinks back into it. */
 export function syncLinkBubbles() {
   checkTrail();
@@ -534,7 +535,7 @@ function followUsedIn() {
     try { return (await linksOfDocument(doc)).includes(name) ? doc : null; } catch { return null; }
   })).then((found) => {
     if (usedIn.key !== key) return;
-    usedIn.parents = found.filter(Boolean).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+    usedIn.parents = found.filter(Boolean).sort((a, b) => compareNames(a.name, b.name));
     renderTrail();
   });
 }
@@ -835,12 +836,12 @@ export function openDesignBrokenLinks() {
   return brokenLinks([...designs, ...self, { id: open, name: open, parts, noteLinks }]).filter((broken) => broken.design === open);
 }
 
-/** Each design of the workspace (and recent ones), each name after. */
+/** Each design of the workspace (and recent ones), each name one time. */
 export function workspaceDesigns() {
   const seen = new Set();
   return knownDesigns()
     .filter((doc) => !doc.missing && !seen.has(doc.name) && seen.add(doc.name))
-    .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+    .sort((a, b) => compareNames(a.name, b.name));
 }
 
 /** The menu of a bubble: open, hide, or relink its part. */

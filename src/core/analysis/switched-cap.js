@@ -55,6 +55,7 @@ import { analyzedCircuit, isReferenceMarker } from '../model.js';
 import { opampModel } from './devices.js';
 import { switchedCapNoise } from './switched-cap-noise.js';
 import { analysisFailure } from './shared.js';
+import { compareNames } from '../compare-names.js';
 
 const VARIABLE = 'z';
 /** One slot's delay, the variable of an each-slot result (z = w^S). */
@@ -393,7 +394,7 @@ export function analyzeSwitchedCap(circuit, options = {}) {
     // The op-amps' finite gains' symbols (A1), apart from the capacitances.
     gains: opamps.filter((opamp) => opamp.gain).map((opamp) => opamp.gain),
     // Each symbol a number can be given for: the capacitances, the gains.
-    symbols: [...new Set([...capacitors.flatMap((cap) => [...expressionSymbols(cap.value, variable)]), ...opamps.map((opamp) => opamp.gain).filter(Boolean)])].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })),
+    symbols: [...new Set([...capacitors.flatMap((cap) => [...expressionSymbols(cap.value, variable)]), ...opamps.map((opamp) => opamp.gain).filter(Boolean)])].sort(compareNames),
     value,
     tex,
     label,

@@ -66,10 +66,8 @@
   --ok: #248a3d;
   /* Align to picks: distinct from the accent of selection and resize handles. */
   --align: #c026d3;
-  --ink: #111111;
   --paper: #ffffff;
   --svg-ink: #111111;
-  --svg-mid: #292929;
   --svg-faint: #666666;
   /* Beats: dimmed parts, and hidden parts in the editor (ink over paper). */
   --svg-dim: #b8b8b8;
@@ -169,9 +167,8 @@
   --unit-w: 3em;
   --focus-ring: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent);
   --shadow-window: 0 12px 40px rgba(0, 0, 0, 0.14), 0 2px 6px rgba(0, 0, 0, 0.06);
-  /* Small raised things (a chip, a banner), and a drawer sliding over. */
+  /* Small raised things (a chip, a banner). */
   --shadow-sm: 0 2px 8px rgba(20, 24, 34, 0.16);
-  --shadow-drawer: -8px 0 24px rgba(20, 24, 34, 0.28);
   /* Text on an accent or danger fill, a modal's backdrop, a scrollbar. */
   --on-accent: #fff;
   --scrim: rgba(0, 0, 0, 0.32);
@@ -2899,7 +2896,7 @@ html.dark.invert-pictures .light-picture {
 /* How far a long Derive has come (analysis-ui.js). */
 .analysis-progress {
   margin: 0;
-  color: var(--text-muted);
+  color: var(--text-dim);
   font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
 }
@@ -3122,7 +3119,7 @@ html.dark.invert-pictures .light-picture {
   align-items: center;
   gap: var(--space-4);
   min-height: 32px;
-  /* The fold arrow on the left edge of the content, as each fold in the
+  /* The fold arrow on the left edge of the content, as all the folds in the
      program: the hover background reaches out past it. */
   margin-inline: calc(-1 * var(--space-3));
   padding: var(--space-2) var(--space-3);
@@ -5108,7 +5105,6 @@ html.dark {
   --align: #e879f9;
   --paper: #161618;
   --svg-ink: #e8e8ec;
-  --svg-mid: #e8e8ec;
   --svg-faint: #9b9ba1;
   --svg-dim: #55555a;
   --svg-faded: #2e2e32;
@@ -5391,7 +5387,7 @@ button.off {
   animation: none;
 }
 
-/* A tool change (or a wire-shape change) pulses the active rail button after,
+/* A tool change (or a wire-shape change) pulses the active rail button one time,
    so a keyboard switch is confirmed in peripheral vision. */
 :is(.mode-toolbar, .rail-flyout) .mode-control.tool-flash {
   --tool-flash: var(--accent);
@@ -6157,7 +6153,7 @@ button.off {
   opacity: 0.7;
 }
 
-/* The tile picked pulses after as the menu goes. */
+/* The tile picked pulses one time as the menu goes. */
 .radial-chosen .radial-item {
   animation: radial-chosen 260ms var(--ease-out) both;
 }
@@ -9969,7 +9965,7 @@ body.chrome-away [data-editor-edge="right"] {
   animation: menu-item-in var(--motion-fast) var(--ease-out) backwards;
 }
 
-/* Derived results: each card rises in after the one before -- after, as
+/* Derived results: each card rises in after the one before -- one time, as
    they arrive (motion.js arriving), not each time a slider redraws them. */
 .signal-flow-results.arriving > *,
 #analysis-equation.arriving > .analysis-equation-group,
@@ -10649,7 +10645,7 @@ html.dark[data-accent] {
   padding: var(--space-1) var(--space-4);
   border: 1px solid var(--border);
   border-radius: 4px;
-  background: var(--panel-bg, var(--card-bg));
+  background: var(--card-bg);
   font-size: var(--text-sm);
   pointer-events: none;
 }

@@ -188,7 +188,7 @@ export function askNameForNewNetNameConflict(startSnapshot) {
 function askForNewNetNameWarning(startSnapshot) {
   const warnings = editor.circuit.netNameWarnings || [];
   if (!warnings.length) return false;
-  let previous = [];
+  let previous;
   try { previous = JSON.parse(startSnapshot).netNameWarnings || []; } catch { return false; }
   const key = (warning) => `${warning.netId}:${warning.names.join('|')}`;
   const known = new Set(previous.map(key));

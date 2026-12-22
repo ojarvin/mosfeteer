@@ -1,5 +1,5 @@
 /**
- * The editor page's fixed elements. The module looks them up after. Each id here is in
+ * The editor page's fixed elements. The module looks them up one time. Each id here is in
  * index.html; elements the editor creates at run time are not listed.
  */
 
@@ -102,7 +102,7 @@ export const hardwareAccelerationButton = document.getElementById('btn-hardware-
 export const netBeamsButton = document.getElementById('btn-net-beams');
 export const invertPicturesButton = document.getElementById('btn-invert-pictures');
 export const arrangeSuggestionsButton = document.getElementById('btn-arrange-suggestions');
-export const themeBtn = document.getElementById('btn-theme');
+const themeBtn = document.getElementById('btn-theme');
 /** The theme toggles: Settings → Dark theme (in either top bar). */
 export const themeButtons = [themeBtn].filter(Boolean);
 export const gridBtn = document.getElementById('btn-grid');
