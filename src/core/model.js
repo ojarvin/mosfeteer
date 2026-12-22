@@ -813,6 +813,11 @@ export function netTerminalPositionKey(circuit, net) {
   }).sort().join('|');
 }
 
+/** `rotation` as 0, 90, 180, or 270: a symbol has no other angle. */
+function quarterTurns(rotation) {
+  return ((Math.round((Number(rotation) || 0) / 90) % 4) + 4) % 4 * 90;
+}
+
 let _uid = 0;
 function uid() {
   return `x${(_uid++).toString(36)}${Date.now().toString(36).slice(-4)}`;
@@ -2544,7 +2549,7 @@ export class ComponentInstance {
     this.transform = {
       x: snapPoint(opts.x || 0, opts.y || 0).x,
       y: snapPoint(opts.x || 0, opts.y || 0).y,
-      rotation: opts.rotation || 0,
+      rotation: quarterTurns(opts.rotation),
       mirrorX: opts.mirrorX !== undefined ? !!opts.mirrorX : !!(this.def && this.def.defaultMirrorX),
       mirrorY: opts.mirrorY !== undefined ? !!opts.mirrorY : !!(this.def && this.def.defaultMirrorY),
     };
@@ -3995,7 +4000,7 @@ export class Circuit {
     this._beginComponentEdit(refdes, { ...c.transform });
     this._componentEditApplying = true;
     try {
-      if (rotation !== undefined) c.transform.rotation = ((Math.round(rotation / 90) % 4) + 4) % 4 * 90;
+      if (rotation !== undefined) c.transform.rotation = quarterTurns(rotation);
       if (mirrorX !== undefined) c.transform.mirrorX = !!mirrorX;
       if (mirrorY !== undefined) c.transform.mirrorY = !!mirrorY;
       this.componentTurned(refdes);
@@ -5255,6 +5260,9 @@ export class Circuit {
     const following = moved && moved !== 'refresh' && moved.size > 0
       ? this._followingJunctions(net, moved)
       : new Map();
+    const parted = this._partedPins(net, moved);
+    // A single route becomes a branch, because the net gets one more.
+    if (parted.size && !net.branches?.length && net.route?.length >= 2) net.branches = [clonePath(net.route, net.allowDiagonal)];
     if (net.branches && net.branches.length) {
       // A junction is where the arms happen to meet, not a place the net is
       // pinned to. Carrying the pre-move coordinates through a re-anchor makes
@@ -5264,7 +5272,10 @@ export class Circuit {
       // `_resyncJunctions` records that below. A branch whose endpoints both
       // ride the moved component can then translate with it, as it must.
       if (moved && moved !== 'refresh' && moved.size > 0) net.junctions = [];
-      const rerouted = net.branches.map((b) => this._reroutePolyline(net, b, moved, env, following));
+      const rerouted = net.branches.map((b) => this._reroutePolyline(net, b, moved, env, following, parted));
+      for (const { from, to } of parted.values()) {
+        for (const pin of to) rerouted.push(smartRoute(from, pin, { ...env, preferMidpoint: true }));
+      }
       // Carrying the old bodies across can still double an arm back along a
       // row another arm has just moved onto (a same-net overlap); only then
       // lay the net out again from the terminals it now has.
@@ -5276,6 +5287,8 @@ export class Circuit {
       net.branches = rerouted.map((p) => clonePath(p, net.allowDiagonal));
       net.route = net.branches[0] ? clonePath(net.branches[0], net.allowDiagonal) : null;
       if (moved && moved.size > 0) this._pruneDanglingBranches(net);
+      // The new wire can start along the wire that stays.
+      if (parted.size && hasPositiveBranchOverlap(net.branches || [], net.allowDiagonal)) this._reduceNet(net);
       this._resyncJunctions(net);
       return this._rerouted(net, previousPaths);
     }
@@ -5425,8 +5438,34 @@ export class Circuit {
     return false;
   }
 
+  /** The points where a moved pin of the net left a pin that did not move:
+   *  "x,y" -> { from, to }, with the point and the new places of the pins.
+   *  The wire at such a point stays with the pin that is still there, and
+   *  each pin that left gets its own wire back to it. */
+  _partedPins(net, moved) {
+    const parted = new Map();
+    if (!(moved instanceof Map) || !moved.size) return parted;
+    const stayed = new Set();
+    for (const terminal of net.terminals) {
+      const now = this.components.get(terminal.comp)?.terminalWorld(terminal.term);
+      if (!now) continue;
+      const delta = moved.get(terminal.comp);
+      const before = delta?.terminals?.get(terminal.term)?.before
+        || (delta ? { x: now.x - delta.dx, y: now.y - delta.dy } : now);
+      const key = `${before.x},${before.y}`;
+      if (samePoint(before, now)) {
+        stayed.add(key);
+        continue;
+      }
+      if (!parted.has(key)) parted.set(key, { from: { x: before.x, y: before.y }, to: [] });
+      parted.get(key).to.push({ x: now.x, y: now.y });
+    }
+    for (const key of [...parted.keys()]) if (!stayed.has(key)) parted.delete(key);
+    return parted;
+  }
+
   /** Re-anchor one drawn polyline after a component move (see rerouteNet). */
-  _reroutePolyline(net, poly, moved, env, following = new Map()) {
+  _reroutePolyline(net, poly, moved, env, following = new Map(), parted = new Map()) {
     if (!poly || poly.length < 2) return poly;
     // A one-endpoint move creates a new connector between the stationary wire
     // body and the moved pin. Among equally safe routes, prefer its elbow near
@@ -5434,7 +5473,7 @@ export class Circuit {
     const routeEnv = { ...env, preferMidpoint: true };
     const n = poly.length;
     const classify = (p) => {
-      if (!moved) return null;
+      if (!moved || parted.has(`${p.x},${p.y}`)) return null;
       const junctionDelta = following.get(`${p.x},${p.y}`);
       if (junctionDelta) {
         return { refdes: null, cur: { x: p.x + junctionDelta.dx, y: p.y + junctionDelta.dy }, delta: junctionDelta, freshLeg: false };
@@ -5474,7 +5513,9 @@ export class Circuit {
       !env.rects.some((rect) =>
         segThroughInterior(candidate[i - 1], p, rect) &&
         !gateBodyCrossingAllowed(candidate[i - 1], p, rect, env))) ? candidate : null;
-    if (a0 && a1 && a0.delta.dx === a1.delta.dx && a0.delta.dy === a1.delta.dy) {
+    // A turned part keeps its origin, so its pins have a zero delta although
+    // they moved. A branch between two of its pins routes again below.
+    if (a0 && a1 && !a0.freshLeg && !a1.freshLeg && a0.delta.dx === a1.delta.dx && a0.delta.dy === a1.delta.dy) {
       // Both endpoint terminals share one move delta: slide the whole drawn
       // body even when the terminals belong to different components.
       const translated = poly.map((p) => ({ x: p.x + a0.delta.dx, y: p.y + a0.delta.dy }));
