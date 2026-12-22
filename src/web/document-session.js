@@ -120,6 +120,8 @@ export function flushDraft() {
       state,
       ...(clean ? { clean: true } : { savedSnapshot: editor.lastSavedSnapshot }),
       view: { x: editor.view.x, y: editor.view.y, w: editor.view.w, h: editor.view.h },
+      // The version of the file that the drawing is based on.
+      revision: editor.lastSeenRevision,
     });
     draftFailureShown = false;
   } catch (err) {
@@ -147,6 +149,9 @@ export function restoreDraft() {
       editor.view = { x: savedView.x, y: savedView.y, w: savedView.w, h: savedView.h };
     }
     editor.lastSavedSnapshot = (!draft.clean && draft.savedSnapshot) || documentText();
+    // The file can be newer than the draft: the live sync compares the two,
+    // and a save sends this revision.
+    editor.lastSeenRevision = editor.currentDocumentPath && typeof draft.revision === 'string' ? draft.revision : null;
     editor.restoredDraftPath = editor.currentDocumentPath;
     editor.activeSyncSuspended = !editor.currentDocumentPath;
   } catch (err) {
@@ -335,6 +340,7 @@ export async function restoreStartup() {
   const folder = editor.workspaceState?.folder;
   if (folder?.locked) logLine(`The browser needs permission to open folder “${folder.name}” again: choose “Allow access to folder” in the document list.`);
   if (openPath && openPath !== editor.currentDocumentPath) await openDocumentPath(openPath);
+  else void checkOpenFileChanged();
   return opensOnAtlas({ openPath, documents: editor.workspaceState?.documents, browserOnly: persistence.browserOnly });
 }
 
@@ -382,6 +388,8 @@ let historyBase = null;
 // A newer file the live sync left alone because this window has unsaved
 // changes: not fetched again when it stays the newest.
 let skippedRevision = null;
+// Its ETag: that file unchanged at the next poll is no new base for this window.
+let skippedTag = null;
 
 /** The history a write stored, and the drawing it is now read against. */
 function adoptWrittenHistory(sent, data) {
@@ -389,6 +397,22 @@ function adoptWrittenHistory(sent, data) {
   if (history) editor.circuit.history = history;
   const text = historyText(sent);
   historyBase = !history || history.base === textHash(text) ? text : null;
+}
+
+/**
+ * This window wrote the open design's file again from its contents (`read`),
+ * with only its history, its tags, or its name changed. The base revision
+ * moves on to the version written, but not when `read` was newer than the
+ * version this window is based on: Save must still ask then.
+ */
+export function followOwnWrite(read, written) {
+  if (editor.lastSeenRevision && read?.revision && read.revision !== editor.lastSeenRevision) {
+    // A version already offered is not offered again.
+    if (skippedRevision === read.revision) skippedRevision = written?.revision || null;
+    return;
+  }
+  editor.lastSeenRevision = written?.revision || null;
+  editor.lastCircuitTag = written?.etag || null;
 }
 
 /** Give copies of designs out of the browser: the open one, or `all`. The
@@ -533,7 +557,8 @@ async function loadCircuit(path, quiet = false, options = {}) {
     // The Atlas fetches when it flies, and lets the document in after it
     // lands -- or not at all, when the flight turns back (the gate gives false).
     if (gate && (await gate) === false) return false;
-    if (expectedGeneration !== undefined && (editor.saveInFlight || expectedGeneration !== editor.syncGeneration)) return false;
+    // The live sync never replaces an edit made after it asked.
+    if (expectedGeneration !== undefined && (editor.saveInFlight || expectedGeneration !== editor.syncGeneration || documentChanged())) return false;
     if (data.notModified) {
       if (data.revision) editor.lastSeenRevision = data.revision;
       if (data.etag) editor.lastCircuitTag = data.etag;
@@ -562,6 +587,7 @@ async function loadCircuit(path, quiet = false, options = {}) {
     editor.lastSavedSnapshot = documentText();
     editor.lastSeenRevision = data.revision || null;
     editor.lastCircuitTag = data.etag || null;
+    skippedTag = null;
     fitView();
     renderSaveState();
     void refreshCircuitList();
@@ -1098,8 +1124,7 @@ export async function renameDesign(oldPath, name, { dir = null } = {}) {
       editor.currentDocumentDir = data.dir;
       editor.activeSyncSuspended = false;
       migrateAnalysisFormStorage(previousScope, analysisFormScope());
-      editor.lastSeenRevision = data.revision || null;
-      editor.lastCircuitTag = data.etag || null;
+      followOwnWrite(saved, data);
       circuitNameEl.value = data.name;
       persistDraft();
     }
@@ -1119,6 +1144,24 @@ export async function renameDesign(oldPath, name, { dir = null } = {}) {
   }
 }
 
+/** The open design's file was written with its links to `from` going to
+ *  `to` (`loaded` as written, `data` the answer): the design here and its saved
+ *  version follow, so its other changes stay the only unsaved ones. */
+function relinkOpenDesign(from, to, loaded, data) {
+  const links = { components: [...editor.circuit.components.values()].map(({ refdes, link }) => ({ refdes, link })), notes: editor.circuit.notes };
+  if (relinkDocumentState(links, from, to)) {
+    for (const { refdes, link } of links.components) if (editor.circuit.components.get(refdes).link !== link) editor.circuit.setLink(refdes, link);
+    editor.circuit.notes = links.notes;
+  }
+  const saved = JSON.parse(editor.lastSavedSnapshot);
+  relinkDocumentState(saved, from, to);
+  editor.lastSavedSnapshot = JSON.stringify(saved);
+  adoptWrittenHistory(loaded.state, data);
+  followOwnWrite(loaded, data);
+  markModelChanged(false);
+  render();
+}
+
 /** A design renamed from `from` to `to`: each other known document whose
  *  parts link to `from` is saved linking to `to`, unless another design is
  *  still called `from` (the links then still find one). */
@@ -1132,7 +1175,8 @@ async function relinkWorkspace(from, to, renamedPath) {
     try {
       const loaded = await persistence.load(doc.path);
       if (!relinkDocumentState(loaded.state, from, to)) continue;
-      await persistence.save({ path: doc.path }, loaded.state, { overwrite: true, force: true });
+      const data = await persistence.save({ path: doc.path }, loaded.state, { overwrite: true, force: true });
+      if (doc.path === editor.currentDocumentPath) relinkOpenDesign(from, to, loaded, data);
       relinked.push(doc.name);
     } catch (err) {
       logLine(`Cannot update the links in ${doc.name}: ${err.message}`, 'error');
@@ -1281,10 +1325,10 @@ async function syncActiveCircuitOnce() {
     return;
   }
 
-  // Seed the active revision without replacing the restored local draft.
+  // The active document does not replace the restored local draft. The draft
+  // keeps its own base revision: the next poll finds a file that is newer.
   if (activeResponseSucceeded && editor.restoredDraftPath && editor.currentDocumentPath === editor.restoredDraftPath) {
     lastSeenActive = active;
-    editor.lastSeenRevision = activeRevision;
     editor.restoredDraftPath = null;
     return;
   }
@@ -1299,6 +1343,12 @@ async function syncActiveCircuitOnce() {
     && (windowSession.otherWindowShows(active) || !windowSession.leadsActiveSync())) {
     lastSeenActive = active;
     lastFailedActive = null;
+  }
+  // Unsaved changes stay: this window does not follow then.
+  if (active !== lastSeenActive && active && active !== editor.currentDocumentPath && activeRevision && documentChanged()) {
+    lastSeenActive = active;
+    lastFailedActive = null;
+    logLine(`A command changed ${documentNameForPath(active)}. This window does not open it, because the design here has unsaved changes.`);
   }
   if (active !== lastSeenActive) {
     // The server only sends a revision for an active circuit whose file exists.
@@ -1331,6 +1381,7 @@ async function syncActiveCircuitOnce() {
     const data = await persistence.load(asked, { ifNoneMatch: editor.lastCircuitTag });
     if (editor.saveInFlight || generation !== editor.syncGeneration || editor.currentDocumentPath !== asked) return;
     if (data.notModified) {
+      if (skippedTag && editor.lastCircuitTag === skippedTag) return;
       if (data.revision) editor.lastSeenRevision = data.revision;
       if (data.etag) editor.lastCircuitTag = data.etag;
       return;
@@ -1372,6 +1423,7 @@ async function syncActiveCircuitOnce() {
       editor.lastSeenRevision = basedOn;
       const fresh = skippedRevision !== remoteRevision;
       skippedRevision = remoteRevision || null;
+      skippedTag = remoteTag || null;
       if (!editor.remoteConflictLogged) {
         logLine(`${editor.currentCircuitName} changed on disk, but this window has unsaved changes.`, 'error');
         editor.remoteConflictLogged = true;
@@ -1491,6 +1543,7 @@ async function offerDiskVersion(path, remoteSnapshot, data, remoteRevision, remo
       editor.lastSavedSnapshot = documentText();
       editor.lastSeenRevision = remoteRevision || null;
       editor.lastCircuitTag = remoteTag || null;
+      skippedTag = null;
       editor.remoteConflictLogged = false;
       fitView();
       render();
@@ -1516,6 +1569,17 @@ async function checkOpenFileChanged() {
   if (!persistence.browserOnly || !path || editor.saveInFlight || !editor.lastSeenRevision) return;
   const revision = await persistence.revision(path);
   if (!revision || revision === editor.lastSeenRevision || path !== editor.currentDocumentPath || editor.saveInFlight) return;
+  let data;
+  try { data = await persistence.load(path); } catch { return; }
+  if (path !== editor.currentDocumentPath || editor.saveInFlight) return;
+  const state = loadDocument(data.state).toJSON();
+  // The drawing is the one that this window has: no newer version.
+  if (drawingTextOf(state) === savedDrawingText()) {
+    editor.circuit.history = state.history ?? null;
+    historyBase = historyText(data.state);
+    editor.lastSeenRevision = data.revision || null;
+    return;
+  }
   if (documentChanged()) {
     if (!editor.remoteConflictLogged) {
       logLine(`${editor.currentCircuitName} changed on disk, but this window has unsaved changes. When you save, the editor asks before it overwrites the other version.`, 'error');
@@ -1523,10 +1587,7 @@ async function checkOpenFileChanged() {
     }
     return;
   }
-  let data;
-  try { data = await persistence.load(path); } catch { return; }
-  if (path !== editor.currentDocumentPath || documentChanged()) return;
-  applyJson(JSON.stringify(loadDocument(data.state).toJSON()), { document: true });
+  applyJson(JSON.stringify(state), { document: true });
   historyBase = historyText(data.state);
   editor.lastSavedSnapshot = documentText();
   editor.lastSeenRevision = data.revision || null;

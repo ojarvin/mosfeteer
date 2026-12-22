@@ -600,14 +600,15 @@ export function createBrowserPersistenceAdapter({
     }
   }
 
-  async function writeRecord(record, content, { force = false } = {}) {
+  async function writeRecord(record, content, { force = false, baseRevision = null } = {}) {
     await requireAccess(record, 'readwrite', true);
     // Another window or program can have saved the file after this window
-    // read it; overwriting it then needs the user's say-so.
-    if (!force && record.lastModified !== undefined) {
+    // read it; overwriting it then needs the user's say-so. The writer's own
+    // `baseRevision` counts first: the Atlas reads the file again too.
+    if (!force && (typeof baseRevision === 'string' || record.lastModified !== undefined)) {
       let current = null;
       try { current = await record.handle.getFile(); } catch { /* removed: write it again */ }
-      if (current && current.lastModified !== record.lastModified) {
+      if (current && (typeof baseRevision === 'string' ? fileRevision(current) !== baseRevision : current.lastModified !== record.lastModified)) {
         throw Object.assign(new Error(`"${record.name}" changed on disk after this window opened it`), { code: 'changed' });
       }
     }
@@ -629,7 +630,7 @@ export function createBrowserPersistenceAdapter({
     }
   }
 
-  async function save(target = {}, state, { overwrite = false, force = false, savePoint = false, historyBase = null } = {}) {
+  async function save(target = {}, state, { overwrite = false, force = false, savePoint = false, historyBase = null, baseRevision = null } = {}) {
     await ready;
     // The document remembers the names it was saved under (a link to a
     // former name can find it: core/workspace-check.js), and its save
@@ -677,7 +678,7 @@ export function createBrowserPersistenceAdapter({
     if (record.handle) {
       await requireAccess(record, 'readwrite', true);
       const saved = stamped(record.name, await previousState(record));
-      await writeRecord(record, contentFor(saved), { force: force || !target.path || target.path !== record.path });
+      await writeRecord(record, contentFor(saved), { force: force || !target.path || target.path !== record.path, baseRevision });
       record.names = saved.names;
       return { name: record.name, path: record.path, dir: dirOf(record), state: saved, revision: record.revision, ...(saved.history ? { history: saved.history } : {}) };
     }
