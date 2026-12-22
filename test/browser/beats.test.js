@@ -7,7 +7,7 @@ import { withBeats } from './fixtures.js';
 
 describe('beats window', { skip: browserSkip() }, () => {
   let h;
-  before(async () => { h = await start({ docs: { beats: withBeats(), hold: withBeats(), talk: withBeats() }, width: 1300, height: 850 }); });
+  before(async () => { h = await start({ docs: { beats: withBeats(), hold: withBeats(), talk: withBeats(), low: withBeats(), sheet: withBeats() }, width: 1300, height: 850 }); });
   after(async () => { const errors = h.exceptions(); await h.stop(); assert.deepEqual(errors, []); });
 
   const ed = (expression) => h.evaluate(`${h.module('editor-state.js')}.then((m) => { const e = m.editor; const c = e.circuit; return ${expression}; })`);
@@ -52,6 +52,32 @@ describe('beats window', { skip: browserSkip() }, () => {
     assert.match(await menu(), /Rename/, 'the menu stays');
     await h.key('Escape');
     await h.passTime(1000);
+  });
+
+  test('the window is as high as what it holds: with no beats it is lower, also as a sheet', async () => {
+    const height = () => h.evaluate(`document.getElementById('beat-strip').offsetHeight`);
+    const removeAll = async () => { await h.evaluate(`window.__run('beat rm 2')`); await h.evaluate(`window.__run('beat rm 1')`); await h.settle(); await h.settle(); };
+    await h.evaluate(`localStorage.setItem('mosfeteer.window.beats', JSON.stringify({ w: 420, h: 300 }))`);
+    await h.open('low');
+    if (await h.evaluate(`document.getElementById('beat-strip').hidden`)) await beats('toggleBeatStrip()');
+    await h.settle();
+    const desk = await height();
+    await removeAll();
+    assert.equal(await ed('c.beats.length'), 0);
+    assert.ok(await height() < desk - 20, `${desk} px, then ${await height()} px`);
+    await h.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+    await h.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+    await h.open('sheet');
+    if (await h.evaluate(`document.getElementById('beat-strip').hidden`)) await beats('toggleBeatStrip()');
+    await h.settle();
+    await h.settle();
+    const sheet = await height();
+    await removeAll();
+    assert.ok(await height() < sheet - 20, `${sheet} px, then ${await height()} px`);
+    assert.ok(await h.evaluate(`document.querySelector('#beat-strip .floating-window-header').offsetHeight <= 40`));
+    await h.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+    await h.send('Emulation.setDeviceMetricsOverride', { width: 1300, height: 850, deviceScaleFactor: 1, mobile: false });
+    await h.settle();
   });
 
   test('the presenter has a bar for its keys, and a swipe steps', async () => {

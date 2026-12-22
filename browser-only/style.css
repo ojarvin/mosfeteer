@@ -2588,12 +2588,27 @@ html.dark.invert-pictures .light-picture {
   flex: none;
   align-items: center;
   gap: var(--space-3);
-  padding: var(--space-2) var(--space-3) var(--space-2) var(--space-6);
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-6);
   border-bottom: 1px solid var(--glass-rule);
   cursor: grab;
   touch-action: none;
   user-select: none;
-  min-height: 34px;
+  min-height: 28px;
+}
+
+/* For a finger, a button of the bar looks lower than the area that takes
+   the press. */
+:root[data-touch] .floating-window-header > button {
+  position: relative;
+  width: 40px;
+  height: 32px;
+  min-height: 0;
+}
+
+:root[data-touch] .floating-window-header > button::after {
+  content: "";
+  position: absolute;
+  inset: -4px 0;
 }
 
 .floating-window.dragging .floating-window-header {
@@ -11165,8 +11180,7 @@ html.dark[data-accent] {
 
 :root[data-layout] .canvas-pane > .floating-window .floating-window-header {
   position: relative;
-  min-height: 44px;
-  padding-top: var(--space-3);
+  min-height: 36px;
   touch-action: none;
   cursor: ns-resize;
 }
@@ -11175,7 +11189,7 @@ html.dark[data-accent] {
 :root[data-layout] .canvas-pane > .floating-window .floating-window-header::before {
   content: "";
   position: absolute;
-  top: 5px;
+  top: 3px;
   left: 50%;
   width: 36px;
   height: 4px;

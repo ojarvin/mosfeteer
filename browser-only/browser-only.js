@@ -86422,8 +86422,8 @@ const DOCK_ICON = '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d=
  * keys do not reach (not when typing in a field). `help` is the id of the
  * window's guide in Learn (guides.js), or a function giving it (a window
  * whose guide follows its mode): its ? button, before the dock button,
- * opens that guide. A `short` window's half sheet is only as high as what it
- * holds. Returns { place() }, to call after showing it (it also comes to
+ * opens that guide. A `short` window is only as high as what it
+ * holds, also as a sheet: the user sets its width alone. Returns { place() }, to call after showing it (it also comes to
  * the front, popping into place), and dispose(), for a window that is removed rather than hidden.
  */
 function floatingWindow(el, { key, onClose, place = PLACE.topRight, resizable = true, toggleKey = null, help = null, typeInto = null, short = false }) {
@@ -86436,7 +86436,7 @@ function floatingWindow(el, { key, onClose, place = PLACE.topRight, resizable = 
   const sizeFromStore = () => {
     if (resizable && stored?.w && stored?.h) {
       el.style.width = `${stored.w}px`;
-      el.style.height = `${stored.h}px`;
+      if (!short) el.style.height = `${stored.h}px`;
     }
   };
   sizeFromStore();
@@ -86471,7 +86471,7 @@ function floatingWindow(el, { key, onClose, place = PLACE.topRight, resizable = 
     el.dataset.detent = detent();
     const height = sheetHeights()[detent()];
     el.style.height = '';
-    const natural = short && detent() === 'half' ? el.offsetHeight || height : height;
+    const natural = short && detent() !== 'peek' ? el.offsetHeight || height : height;
     el.style.height = `${Math.min(height, natural)}px`;
     syncSheets();
   };
@@ -86802,7 +86802,7 @@ function floatingWindow(el, { key, onClose, place = PLACE.topRight, resizable = 
   // follows the pointer and the opposite one stays put, within the
   // window's least size and the pane. An edge changes one size alone.
   if (resizable) {
-    for (const side of ['n', 's', 'e', 'w', 'nw', 'ne', 'sw', 'se']) {
+    for (const side of short ? ['e', 'w'] : ['n', 's', 'e', 'w', 'nw', 'ne', 'sw', 'se']) {
       const grip = document.createElement('div');
       grip.className = `floating-window-grip grip-${side}`;
       grip.setAttribute('aria-hidden', 'true');
@@ -86890,6 +86890,8 @@ function floatingWindow(el, { key, onClose, place = PLACE.topRight, resizable = 
   document.addEventListener('touch-bar', apply);
   observers[0]?.observe(pane);
   observers[1]?.observe(el);
+  // A sheet has a height of its own: what it holds tells of a change.
+  if (short) for (const part of el.children) observers[0]?.observe(part);
   if (stored?.docked && !compactLayout()) setDocked(true, { remember: false });
   syncDockButton();
   // The touch layout has no side panel beside the drawing: a docked window is
