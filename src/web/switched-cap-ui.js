@@ -53,10 +53,14 @@ const settings = () => {
 };
 /** A setting changed: the settings are the design's from now on. */
 function changed() {
+  joinDesign();
+  markSettingsChanged();
+}
+/** The settings held aside go into the design. */
+function joinDesign() {
   const circuit = editor.circuit;
   if (!circuit.analysisValues.sc && unsaved.has(circuit)) circuit.analysisValues.sc = unsaved.get(circuit);
   unsaved.delete(circuit);
-  markSettingsChanged();
 }
 
 let section = null;
@@ -179,9 +183,11 @@ function numbered(value) {
   return withCoefficients(value, Object.fromEntries(resultSymbols(value, value?.variable || 'z').map((name) => [name, capacitance(name)])));
 }
 
-/** Saved one time a frame when a slider moves: one undo step a finished
- *  adjustment (changed), as the Bode graph's Values. */
+/** Marked one time a frame when a slider moves: one undo step a finished
+ *  adjustment (changed), as the Bode graph's Values. The values join the
+ *  design immediately: that undo step closes before the next frame. */
 function saveValues() {
+  joinDesign();
   if (saveFrame) return;
   saveFrame = requestAnimationFrame(() => {
     saveFrame = 0;
@@ -660,6 +666,19 @@ export function installSwitchedCapUi() {
     el('fieldset', { class: 'analysis-approximations' }, [
       el('legend', { text: 'Signals' }),
       row('Input', 'sc-input', select('sc-input', 'input')),
+/** The settings came back from undo or redo: the form, the values, the
+ *  plots, and the calculator show them again. */
+export function switchedCapSettingsRestored() {
+  if (!section) return;
+  if (!section.hidden) {
+    fillForm();
+    renderResult();
+    renderValues({ force: true });
+    runCalculator();
+  }
+  renderPlots();
+}
+
       row('Output', 'sc-output', select('sc-output', 'output')),
       row('Read at', 'sc-readout', select('sc-readout', 'readout')),
       el('p', { class: 'field-hint', text: 'A port of any kind, or any net.' }),

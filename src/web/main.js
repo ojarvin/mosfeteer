@@ -11,7 +11,7 @@
  */
 
 import { installSignalFlowUi, signalFlowSettingsRestored } from './signal-flow-ui.js';
-import { installSwitchedCapUi } from './switched-cap-ui.js';
+import { installSwitchedCapUi, switchedCapSettingsRestored } from './switched-cap-ui.js';
 import { installLogicUi } from './logic-ui.js';
 import { installLogicSynthesisUi } from './logic-synthesis-ui.js';
 import { bodeSettingsRestored } from './bode-ui.js';
@@ -859,6 +859,7 @@ function settingsRestored(from, to) {
   settingsRevisions.add(modelRevision);
   signalFlowSettingsRestored();
   bodeSettingsRestored();
+  switchedCapSettingsRestored();
 }
 
 export function redo() {

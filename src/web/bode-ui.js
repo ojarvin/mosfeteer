@@ -69,12 +69,14 @@ function loadRatios() {
 }
 
 let saveFrame = 0;
-/** Keep the values with the document, one time a frame when a slider moves. */
+/** Keep the values with the document, marked one time a frame when a slider
+ *  moves. They are written immediately: the undo step of the adjustment
+ *  closes before the next frame. */
 function saveRatios() {
+  writeValues(bodeUnits(editor.circuit));
   if (saveFrame) return;
   saveFrame = requestAnimationFrame(() => {
     saveFrame = 0;
-    writeValues(bodeUnits(editor.circuit));
     markSettingsChanged();
   });
 }

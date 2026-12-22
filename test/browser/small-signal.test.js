@@ -4,7 +4,7 @@
 
 import { describe, before, after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { start, browserSkip } from './harness.js';
+import { start, sleep, browserSkip } from './harness.js';
 import { amplifier, millerBuffer } from './fixtures.js';
 import { Circuit } from '../../src/core/model.js';
 import { runCommand } from '../../src/core/commands.js';
@@ -506,6 +506,29 @@ describe('small-signal analysis', { skip: browserSkip() }, () => {
     assert.deepEqual(undone.multipliers, {});
     assert.equal(undone.intrinsicGain, 30);
   });
+  test('each typed plot value is one undo step', async () => {
+    await h.open('loaded');
+    if (await h.evaluate(`document.getElementById('analysis-dialog').hidden`)) await h.click('#btn-analysis');
+    await derive();
+    const field = `document.querySelector('.bode-value .signal-flow-coefficient-value')`;
+    await h.until(`!!${field}`);
+    // A value typed: the press opens the adjustment, the change closes it.
+    // The next frame comes late, as on a busy page.
+    const typed = async (text) => {
+      await h.evaluate(`(() => { const frame = window.requestAnimationFrame; window.requestAnimationFrame = (run) => setTimeout(() => frame(run), 60); setTimeout(() => { window.requestAnimationFrame = frame; }, 30); const f = ${field}; f.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); f.value = '${text}'; f.dispatchEvent(new Event('input', { bubbles: true })); f.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+      await sleep(150);
+      await h.settle();
+    };
+    await typed('50');
+    await typed('70');
+    await h.key('u');
+    await h.settle();
+    assert.equal(await h.evaluate(`${field}.value`), '50');
+    await h.key('u');
+    await h.settle();
+    assert.equal(await h.evaluate(`${field}.value`), '30');
+  });
+
   test('each option stays set when the window is closed and opened again, and an edit made between marks the equations stale', async () => {
     await h.open('options');
     if (await h.evaluate(`document.getElementById('analysis-dialog').hidden`)) await h.click('#btn-analysis');
