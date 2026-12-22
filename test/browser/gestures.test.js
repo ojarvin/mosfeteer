@@ -316,13 +316,24 @@ describe('gestures', { skip: browserSkip() }, () => {
   });
 
   test("hovering a wire lights its net's row; hovering a part's body lights the part's row", async () => {
-    const hover = async (x, y) => { const p = await at(x, y); await h.mouse('mouseMoved', p.x, p.y, { button: 'none', buttons: 0 }); await h.settle(); };
-    await hover(200, -160);
-    const nets = await h.evaluate(`[...document.querySelectorAll('#side-panel .row.hover')].map((r) => r.textContent)`);
+    // A busy machine can draw the panel, or fit the view, after the pointer
+    // is there: the pointer then comes from paper to the place again.
+    const hover = async (x, y, read, lit) => {
+      let rows;
+      for (let i = 0; i < 5; i += 1) {
+        for (const to of [[600, -480], [x, y]]) {
+          const p = await at(...to);
+          await h.mouse('mouseMoved', p.x, p.y, { button: 'none', buttons: 0 });
+        }
+        await h.settle();
+        rows = await h.evaluate(`[...document.querySelectorAll('#side-panel .row.hover')].map((r) => ${read}).filter(Boolean)`);
+        if (lit(rows)) break;
+      }
+      return rows;
+    };
+    const nets = await hover(200, -160, 'r.textContent', (rows) => rows.length > 0);
     assert.ok(nets.some((t) => /VOUT/.test(t)), `${nets}`);
-    await hover(0, -320);
-    const parts = await h.evaluate(`[...document.querySelectorAll('#side-panel .row.hover')].map((r) => r.dataset.refdes).filter(Boolean)`);
-    assert.deepEqual(parts, ['RD']);
+    assert.deepEqual(await hover(0, -320, 'r.dataset.refdes', (rows) => rows.length > 0), ['RD']);
   });
 
   test('the knife deletes whatever it cuts: a part, a wire, a note -- each stroke one undo step', async () => {

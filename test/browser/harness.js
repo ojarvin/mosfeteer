@@ -195,12 +195,12 @@ export async function start({ docs = {}, width = 1400, height = 900, folder = 'w
     let cdpPort = null;
     while (!cdpPort && now() < deadline && launched.child.exitCode === null) {
       try { cdpPort = Number((await readFile(join(launched.dir, 'DevToolsActivePort'), 'utf8')).split('\n')[0]) || null; } catch { /* not up yet */ }
-      if (!cdpPort) await sleep(100);
+      if (!cdpPort) await sleep(20);
     }
     let targets = [];
     while (cdpPort && !targets.some((t) => t.type === 'page') && now() < deadline) {
       try { targets = await (await fetch(`http://127.0.0.1:${cdpPort}/json`, { signal: AbortSignal.timeout(5000) })).json(); } catch { /* not up yet */ }
-      if (!targets.some((t) => t.type === 'page')) await sleep(100);
+      if (!targets.some((t) => t.type === 'page')) await sleep(20);
     }
     return { cdpPort, page: targets.find((t) => t.type === 'page') };
   };
@@ -266,14 +266,15 @@ export async function start({ docs = {}, width = 1400, height = 900, folder = 'w
   /** Resolves once `expression` is truthy (its value), or throws after `timeout`. */
   const until = async (expression, timeout = 5000) => {
     const deadline = now() + timeout;
-    for (;;) {
+    // Most waits end in some milliseconds; a long one asks less often.
+    for (let pause = 5; ; pause = Math.min(50, pause * 1.5)) {
       try { const value = await evaluate(expression); if (value) return value; } catch { /* page still loading */ }
       if (now() > deadline) {
         // What the page shows then: an open dialog or a focused field often explains it.
         const state = await evaluate(`JSON.stringify({ dialogs: [...document.querySelectorAll('dialog[open]')].map((d) => d.id || d.className), focus: document.activeElement && (document.activeElement.id || document.activeElement.className || document.activeElement.tagName), status: document.getElementById('status-message')?.textContent })`).catch(() => 'unknown');
         throw new Error(`timed out waiting for ${expression}\n  page: ${state}`);
       }
-      await sleep(50);
+      await sleep(pause);
     }
   };
   try {
@@ -309,7 +310,7 @@ export async function start({ docs = {}, width = 1400, height = 900, folder = 'w
       return window.__opened;
     })()`, 10000);
     await until(`${module('editor-state.js')}.then((m) => m.editor.currentDocumentPath === ${JSON.stringify(path)})`);
-    await sleep(100);
+    await settle();
   };
 
   /** Wait for `expression`, discarding unsaved changes whenever the editor asks. */
