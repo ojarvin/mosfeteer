@@ -10,7 +10,7 @@ afterEach(() => mock.timers.reset());
 function rig(answers = {}) {
   const log = [];
   const host = { idle: () => true, dragKind: () => 'press', hold: () => 'radial', down: () => false, ghost: () => false, ...answers };
-  for (const name of ['tap', 'press', 'box', 'aim', 'move', 'release', 'cancel', 'doubleTap', 'radialEnd', 'panStart', 'pan', 'panEnd', 'pinchStart', 'pinch', 'pinchEnd']) {
+  for (const name of ['tap', 'press', 'box', 'pick', 'aim', 'move', 'release', 'cancel', 'doubleTap', 'radialEnd', 'panStart', 'pan', 'panEnd', 'pinchStart', 'pinch', 'pinchEnd']) {
     host[name] = () => { log.push(name); };
   }
   host.turn = (direction) => { log.push(direction > 0 ? 'clockwise' : 'counterclockwise'); };
@@ -84,6 +84,42 @@ test('a hold opens the radial menu; a drag before it, or nothing to open, does n
   mock.timers.tick(HOLD_MS);
   menu.move(1, 150, 100); menu.up(1, 150, 100);
   assert.deepEqual(menu.log, [], 'its menu is open: the release does nothing more');
+});
+
+test('a drag soon after a tap boxes where the drag alone moves the view', () => {
+  const t = rig({ dragKind: () => 'pan' });
+  t.down(1, 100, 100); t.up(1, 100, 100);
+  t.down(1, 104, 100); t.move(1, 160, 160); t.up(1, 160, 160);
+  assert.deepEqual(t.log, ['tap', 'box', 'move', 'release']);
+  mock.timers.tick(1000);
+  t.down(1, 100, 100); t.move(1, 160, 160); t.up(1, 160, 160);
+  assert.deepEqual(t.log.slice(4), ['panStart', 'pan', 'panEnd']);
+  const object = rig({ dragKind: () => 'press' });
+  object.down(1, 100, 100); object.up(1, 100, 100);
+  object.down(1, 100, 100); object.move(1, 160, 160); object.up(1, 160, 160);
+  assert.deepEqual(object.log, ['tap', 'press', 'move', 'release'], 'an object that a drag edits is still dragged');
+});
+
+test('beside a finger on an object, each tap of a second finger picks; a move of either pinches', () => {
+  const t = rig({ holds: () => true });
+  t.down(1, 100, 100);
+  t.down(2, 300, 100); t.up(2, 302, 100);
+  t.down(3, 300, 200); t.up(3, 300, 200);
+  mock.timers.tick(HOLD_MS);
+  t.up(1, 100, 100);
+  assert.deepEqual(t.log, ['pick', 'pick']);
+  const late = rig({ holds: () => true });
+  late.down(1, 100, 100);
+  mock.timers.tick(HOLD_MS);
+  late.down(2, 300, 100); late.up(2, 300, 100); late.up(1, 100, 100);
+  assert.deepEqual(late.log, ['cancel', 'pick'], 'the ring closes');
+  const pinch = rig({ holds: () => true });
+  pinch.down(1, 100, 100); pinch.down(2, 300, 100);
+  pinch.move(2, 340, 100); pinch.move(1, 60, 100);
+  assert.deepEqual(pinch.log, ['pinchStart', 'pinch', 'pinch']);
+  const lifted = rig({ holds: () => true });
+  lifted.down(1, 100, 100); lifted.down(2, 300, 100); lifted.up(1, 100, 100); lifted.up(2, 300, 100);
+  assert.deepEqual(lifted.log, []);
 });
 
 test('a second finger pinches: no press is told, and a drag on its way is canceled', () => {

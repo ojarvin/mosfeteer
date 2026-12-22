@@ -20,6 +20,8 @@ const ACTION_BUTTONS = [
   ['touch-delete', 'remove', null, 'remove'],
   ['touch-copy', 'transform', { key: 'c' }],
   ['touch-menu', 'menu', null, 'menu'],
+  ['touch-wire-corner', 'wireCorner', { key: '/' }],
+  ['touch-wire-back', 'wireBack', { key: 'Backspace' }],
   ['touch-clear-highlights', 'clearHighlights', { key: '8' }],
   ['touch-fit', 'fit', null, 'fit'],
   ['touch-finish', 'finish', { key: 'Enter' }],

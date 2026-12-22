@@ -6,7 +6,11 @@
  *   hold                 the radial menu
  *   drag                 what `host.dragKind` tells: the view, an edit, a
  *                        selection box, or a tool that acts at the release
+ *   tap, then drag       a selection box, where the drag alone moves the view
  *   two fingers          the view moves and zooms
+ *
+ * When a finger stays on an object, each tap of a second finger picks one more
+ * object. If a finger moves first, the two fingers are a pinch.
  *
  * When a finger holds a ghost (a part on its way to its place, a copy, a
  * move), the ghost stays under that finger, and a second finger:
@@ -49,6 +53,9 @@ export function createTouchInput(host) {
   // heading, angle, turns }, where kind is null, 'twist', or 'zoom'.
   let grip = null;
   let pinching = false;
+  // The second finger beside a held object, until it is a tap or a pinch:
+  // { id, start }.
+  let picker = null;
   let lastTap = null; // { x, y, at }
 
   const at = (ev) => ({ x: ev.clientX, y: ev.clientY });
@@ -114,6 +121,7 @@ export function createTouchInput(host) {
   /** End the press with no effect: an edit on its way is canceled. */
   function abandon() {
     endGrip();
+    picker = null;
     if (!press) return;
     clearTimeout(press.timer);
     const { phase } = press;
@@ -122,12 +130,24 @@ export function createTouchInput(host) {
     else if (phase === 'pan') host.panEnd();
   }
 
-  function startPinch() {
+  function startPinch(from = firstTwo()) {
     abandon();
     lastTap = null;
     pinching = true;
-    host.pinchStart(firstTwo());
+    host.pinchStart(from);
   }
+
+  /** A second finger beside one that stays on an object. */
+  function startPick(ev) {
+    clearTimeout(press.timer);
+    if (press.phase === 'radial') host.cancel();
+    press.phase = 'held';
+    lastTap = null;
+    picker = { id: ev.pointerId, start: ev };
+  }
+
+  /** The start of a press soon after a tap at the same place. */
+  const followsTap = (ev, when) => !!lastTap && when - lastTap.at < DOUBLE_TAP_MS && Math.hypot(ev.clientX - lastTap.x, ev.clientY - lastTap.y) < DOUBLE_TAP_REACH;
 
   function hold() {
     if (press?.phase !== 'wait') return;
@@ -138,9 +158,11 @@ export function createTouchInput(host) {
   /** The press moved out of a tap: what its drag does. */
   function startDrag() {
     clearTimeout(press.timer);
-    lastTap = null;
     const { start } = press;
-    const kind = host.dragKind(start);
+    const again = followsTap(start, press.at);
+    lastTap = null;
+    let kind = host.dragKind(start);
+    if (kind === 'pan' && again && host.box) kind = 'box';
     press.phase = { pan: 'pan', aim: 'aim', draw: 'aim' }[kind] || 'drag';
     if (kind === 'pan') host.panStart(start);
     else if (kind === 'draw') host.tap(start);
@@ -151,7 +173,7 @@ export function createTouchInput(host) {
   function tap(ev) {
     const now = Date.now();
     const idle = host.idle();
-    if (idle && lastTap && now - lastTap.at < DOUBLE_TAP_MS && Math.hypot(ev.clientX - lastTap.x, ev.clientY - lastTap.y) < DOUBLE_TAP_REACH) {
+    if (idle && followsTap(ev, now)) {
       lastTap = null;
       host.doubleTap(ev);
       return;
@@ -201,10 +223,11 @@ export function createTouchInput(host) {
       if (pointers.size > 1) {
         if (pointers.size > 2) return;
         if ((press?.phase === 'aim' || press?.phase === 'drag') && host.ghost()) startGrip(ev.pointerId);
+        else if (press?.phase === 'held' || (['wait', 'radial'].includes(press?.phase) && host.holds?.(press.start))) startPick(ev);
         else startPinch();
         return;
       }
-      press = { id: ev.pointerId, start: ev, pen, phase: 'wait', timer: 0, last: ev };
+      press = { id: ev.pointerId, start: ev, pen, phase: 'wait', timer: 0, last: ev, at: Date.now() };
       if (host.down(ev)) press.phase = 'spent';
       else press.timer = setTimeout(hold, HOLD_MS);
     },
@@ -218,6 +241,15 @@ export function createTouchInput(host) {
       }
       if (grip) {
         if (ev.pointerId === press.id || ev.pointerId === grip.id) moveGrip(ev);
+        return;
+      }
+      if (picker) {
+        // The pinch counts from where the fingers came down.
+        const from = [press.last, picker.start].map(at);
+        const now = firstTwo();
+        if (now.every((point, i) => Math.hypot(point.x - from[i].x, point.y - from[i].y) <= TOUCH_SLOP)) return;
+        startPinch(from);
+        host.pinch(now);
         return;
       }
       if (!press || press.id !== ev.pointerId) return;
@@ -254,6 +286,12 @@ export function createTouchInput(host) {
         releaseGrip();
         return;
       }
+      if (picker?.id === ev.pointerId) {
+        picker = null;
+        host.pick(press.start, ev);
+        return;
+      }
+      if (press?.id === ev.pointerId) picker = null;
       // The finger that holds the ghost puts it down, also beside a second one.
       if (press?.id === ev.pointerId) endGrip();
       if (!press || press.id !== ev.pointerId) return;
@@ -278,6 +316,7 @@ export function createTouchInput(host) {
         return;
       }
       if (grip?.id === ev.pointerId) endGrip();
+      else if (picker?.id === ev.pointerId) picker = null;
       else if (press?.id === ev.pointerId) abandon();
     },
   };

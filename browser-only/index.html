@@ -9,7 +9,7 @@
   <link rel="apple-touch-icon" href="icon-180.png" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-title" content="Mosfeteer" />
-  <link rel="stylesheet" href="style.css?v=9b82fd16146d" />
+  <link rel="stylesheet" href="style.css?v=5c6a5ba3139c" />
 </head>
 <body>
   <div class="screen-top-band" aria-hidden="true"></div>
@@ -366,6 +366,16 @@
   <div id="presenter" class="presenter" tabindex="-1" role="dialog" aria-label="Presenting beats" hidden>
     <div id="presenter-stage" class="presenter-stage"></div>
     <div id="presenter-count" class="presenter-count" aria-live="polite"></div>
+    <!-- The presenter's keys as buttons: shown after the pointer moves or a tap (beats-ui.js). -->
+    <div id="presenter-bar" class="presenter-bar glass" role="toolbar" aria-label="Presentation">
+      <button type="button" class="icon-button" data-present="back" data-icon="chevron-left" title="Previous beat (←)" aria-label="Previous beat"></button>
+      <button type="button" class="icon-button" data-present="next" data-icon="chevron-right" title="Next beat (→)" aria-label="Next beat"></button>
+      <button type="button" class="icon-button" data-present="blank" data-icon="rectangle" aria-pressed="false" title="Blank screen (.)" aria-label="Blank screen"></button>
+      <button type="button" class="icon-button" data-present="sketch" data-icon="sketch" aria-pressed="false" title="Sketch (j)" aria-label="Sketch"></button>
+      <button type="button" data-present="eraser" aria-pressed="false" title="Eraser (or Shift-drag)" hidden>Eraser</button>
+      <button type="button" class="icon-button" data-present="undo" data-icon="undo" title="Undo the last stroke (Ctrl/Cmd+Z)" aria-label="Undo the last stroke" hidden></button>
+      <button type="button" class="icon-button" data-present="close" data-icon="x-circle" title="Stop presenting (Esc)" aria-label="Stop presenting"></button>
+    </div>
   </div>
 
   <main class="layout">
@@ -397,6 +407,8 @@
         <button id="touch-copy" type="button" class="mode-control" data-icon="copy" title="Copy (c)" aria-label="Copy" disabled>Copy</button>
         <button id="touch-delete" type="button" class="mode-control" data-icon="trash" title="Delete (dd)" aria-label="Delete the selection" disabled>Delete</button>
         <button id="touch-menu" type="button" class="mode-control" data-icon="more" title="More" aria-label="More actions" disabled>More</button>
+        <button id="touch-wire-corner" type="button" class="mode-control tool-action" data-icon="wire" title="Turn the corner (/)" aria-label="Turn the corner of the wire" disabled>Turn the corner</button>
+        <button id="touch-wire-back" type="button" class="mode-control tool-action" data-icon="undo" title="Remove the last point (Backspace)" aria-label="Remove the last point of the wire" disabled>Remove the last point</button>
         <button id="touch-clear-highlights" type="button" class="mode-control tool-action" data-icon="highlight-off" title="Remove all highlights (8)" aria-label="Remove all highlights" disabled>Remove all highlights</button>
         <span class="mode-separator" role="separator" aria-hidden="true"></span>
         <button id="touch-fit" type="button" class="mode-control" data-icon="fit" title="Fit (f)" aria-label="Fit the drawing">Fit</button>
@@ -456,6 +468,16 @@
           <div id="beat-list" class="beat-list" role="toolbar" aria-label="Beats"></div>
           <button type="button" id="beat-add" class="beat-strip-button" data-icon="plus" title="Add a beat (+)" aria-label="Add a beat">Add</button>
           <button type="button" id="beat-present" class="beat-strip-button" data-icon="play" title="Present (Shift+F5)" aria-label="Present">Present</button>
+        </div>
+        <!-- The look of the selection from the beat on the screen on, as h, Shift+H, and s set it. -->
+        <div id="beat-look" class="beat-look" hidden>
+          <div class="segmented" role="group" aria-label="Look of the selection from this beat on">
+            <button type="button" data-beat-look="show" aria-pressed="false" title="Show from this beat on" disabled>Show</button>
+            <button type="button" data-beat-look="dim" aria-pressed="false" title="Dim from this beat on (Shift+H)" disabled>Dim</button>
+            <button type="button" data-beat-look="hide" aria-pressed="false" title="Hide from this beat on (h)" disabled>Hide</button>
+          </div>
+          <button type="button" id="beat-flip" class="beat-strip-button" title="Open or close the selected switches (s)" disabled>Flip switch</button>
+          <button type="button" id="beat-menu" class="icon-button beat-menu-button" data-icon="more" aria-haspopup="menu" title="Actions of the beat" aria-label="Actions of the beat" disabled></button>
         </div>
       </nav>
       <div id="tip-card" class="tip-card glass" role="status" aria-live="polite" hidden>
@@ -773,6 +795,6 @@
 
   <!-- Modules split out of main.js import it as ./main.js, so the page must
        load it by that exact URL (a query string loads a second copy). -->
-  <script src="browser-only.js?v=6edaeabf0009"></script>
+  <script src="browser-only.js?v=5bb92efe0ec2"></script>
 </body>
 </html>

@@ -321,6 +321,9 @@ renaming a part renames its references.
   this beat on, or in the drawing when no beat is shown), and the highlight
   tool colors nets for this beat on. The dot beside each beat says how the
   selection looks there; clicking it shows or hides it in that beat alone.
+  Under the beats, **Show**, **Dim**, and **Hide** set the look of the
+  selection from the beat on screen on (`syncBeatLook`; `h` and `Shift+H`
+  toggle the last two), the switch button is `s`, and ⋯ opens the beat's menu.
   Drag a beat's chip along the strip to move it. Ctrl/Cmd-click or
   Shift-click beats to pick several; Delete (or the chip's menu) then
   removes them as one undoable edit, and the menu's **Merge** turns them into
@@ -341,6 +344,8 @@ renaming a part renames its references.
   there; with reduced motion it cuts.
   `j` shows the sketch over the beat and draws on it
   ([`editor.md`](editor.md), the Sketch tool); Esc hides it again.
+  A bar with the presenter's keys (`#presenter-bar`) shows after the pointer
+  moves or a tap, and stays when sketching; a swipe steps, a hold steps back.
 - **Export.** The export dialog exports the whole drawing, one beat, or every
   beat: one PDF with a page per beat (`name.pdf`, vector where Chromium can
   print it, else a page of image each), and numbered SVG and PNG files

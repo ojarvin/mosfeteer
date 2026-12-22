@@ -6682,6 +6682,37 @@ html.dark .net-beam-mid { stop-opacity: 0.26; }
   flex: none;
 }
 
+/* What the selection looks like from the beat on the screen on. */
+.beat-look {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 0 var(--space-4) var(--space-4);
+}
+
+.beat-look[hidden] {
+  display: none;
+}
+
+.beat-look .segmented > button:disabled {
+  color: var(--text-dim);
+}
+
+.beat-menu-button {
+  margin-left: auto;
+}
+
+/* The hold of a finger opens its menu, not the selection of its text or the
+   browser's own menu of a link. */
+[data-hold-menu] {
+  -webkit-touch-callout: none;
+}
+
+:root[data-touch] [data-hold-menu]:not(.notes-view) {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
 /* Above the chips and never wider than them: the chips stay where they are
    when the hint changes with the beat on screen. */
 .beat-hint {
@@ -7125,6 +7156,8 @@ body.atlas-mode .toolbar::after {
   color: var(--svg-ink);
   cursor: pointer;
   outline: none;
+  /* A swipe steps, and a finger draws the sketch. */
+  touch-action: none;
 }
 
 .presenter[hidden] {
@@ -7182,6 +7215,59 @@ html.dark .presenter svg [stroke="#fff"] { stroke: var(--paper); }
   font-size: var(--text-md);
   font-variant-numeric: tabular-nums;
   pointer-events: none;
+}
+
+/* The keys of the presenter as buttons, for a moment after a move or a tap;
+   when sketching, they stay. */
+.presenter-bar {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--space-6) + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-pill);
+  color: var(--text);
+  cursor: default;
+  transform: translateX(-50%);
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 180ms var(--ease-out), visibility 180ms;
+}
+
+.presenter.bar-shown .presenter-bar {
+  opacity: 1;
+  visibility: visible;
+}
+
+.presenter-bar button {
+  border-color: transparent;
+  background: transparent;
+}
+
+.presenter-bar button[aria-pressed="true"] {
+  color: var(--accent);
+  background: var(--accent-dim);
+}
+
+:root[data-touch] .presenter-bar button {
+  min-width: 44px;
+  height: 44px;
+}
+
+:root[data-reduce-motion] .presenter-bar {
+  transition: none;
+}
+
+/* On a narrow screen the count goes above the bar. */
+@media (max-width: 700px) {
+  .presenter-count {
+    right: 0;
+    bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+    left: 0;
+    text-align: center;
+  }
 }
 
 /* ----- find and replace --------------------------------------------------- */
@@ -7894,10 +7980,22 @@ dialog.data-plot-dialog {
   outline-offset: 1px;
 }
 
-.timing-grid-foot {
-  grid-column: 1 / -1;
-  color: var(--text-dim);
+/* Under the grid: the slot of the cursor and what it holds. */
+.timing-dialog .segmented-label.timing-grid-foot {
+  width: auto;
+  min-width: 6.5rem;
+  padding: 0 var(--space-2);
   font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.timing-cursor [hidden] {
+  display: none;
+}
+
+.timing-value {
+  width: 6rem;
 }
 
 /* A titled row of controls: the title in a column of its own, the
@@ -10768,6 +10866,10 @@ html.dark[data-accent] {
 :root[data-touch] .timing-dialog .segmented :is(.icon-button, .segmented-label) {
   width: var(--touch-h-sm);
   height: var(--touch-h-sm);
+}
+
+:root[data-touch] .timing-dialog .segmented-label.timing-grid-foot {
+  width: auto;
 }
 
 :root[data-touch] .timing-cell {

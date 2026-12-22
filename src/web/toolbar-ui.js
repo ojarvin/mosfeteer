@@ -753,6 +753,7 @@ export function installToolbarUi() {
     document.fonts?.ready?.then(scheduleToolbarFit);
   }
 
+  document.getElementById('btn-mode-highlight')?.toggleAttribute('data-hold-menu', true);
   document.getElementById('btn-mode-highlight')?.addEventListener('contextmenu', (ev) => {
     ev.preventDefault();
     ev.stopPropagation();

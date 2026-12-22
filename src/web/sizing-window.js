@@ -41,7 +41,7 @@ import { logLine } from './status-bar-ui.js';
 import { commit, markSettingsChanged, redo, render, setLabelSelection, setSelection, undo } from './main.js';
 import { appendContextItem, openMenuAt } from './context-menu.js';
 import { element as el } from './dom.js';
-import { inputText } from './touch-bar.js';
+import { inputText, selectingMore } from './touch-bar.js';
 
 const LABEL_MODES = { hidden: 'Hidden', below: 'Below the name', name: 'Instead of the name' };
 
@@ -733,12 +733,13 @@ function onMouseDown(ev) {
   ev.preventDefault();
   if (editing) finishEditing({ keep: true });
   // A size label's cell in the range keeps the range: its menu is for all.
-  if (cell.key === 'label' && !ev.shiftKey && inRange(cell)) {
+  const more = ev.shiftKey || selectingMore();
+  if (cell.key === 'label' && !more && inRange(cell)) {
     win.grid.focus();
     return;
   }
   win.grid.focus();
-  pick(cell, ev.shiftKey);
+  pick(cell, more);
   dragging = true;
 }
 
@@ -940,8 +941,9 @@ function build() {
   // A click on a size label's cell opens its menu (a drag ends elsewhere).
   grid.addEventListener('click', (ev) => {
     const cell = cellOf(ev.target);
-    if (cell?.key === 'label' && !ev.shiftKey) openLabelMenu(cell);
+    if (cell?.key === 'label' && !ev.shiftKey && !selectingMore()) openLabelMenu(cell);
   });
+  grid.toggleAttribute('data-hold-menu', true);
   grid.addEventListener('contextmenu', (ev) => {
     const cell = cellOf(ev.target);
     if (cell?.key !== 'label') return;

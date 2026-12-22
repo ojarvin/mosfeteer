@@ -611,6 +611,50 @@ describe('touch', { skip: browserSkip() }, () => {
     await h.key('Escape');
   });
 
+  test('a finger on a part and taps of a second one select more; a tap and then a drag selects with a box', async () => {
+    const [a, b] = await ed(`[...c.components.values()].slice(0, 2).map((p) => p.refdes)`);
+    await slowTap(paper);
+    const first = await center(a);
+    const second = await center(b);
+    await touch('touchStart', first);
+    await touch('touchStart', first, second);
+    await liftSecond(second);
+    await h.settle();
+    assert.deepEqual(await selection(), [a, b].sort());
+    await touch('touchEnd');
+    await h.settle();
+    await h.passTime(1000);
+    assert.deepEqual(await selection(), [a, b].sort(), 'the lift of the first finger keeps them');
+    assert.equal(await menuOpen(), false);
+    await slowTap(paper);
+    assert.deepEqual(await selection(), []);
+    const before = await view();
+    const all = await ed(`(() => { const r = [...c.components.values()].map((p) => p.bboxWorld()); return { x: Math.max(...r.map((q) => q.x + q.w)), y: Math.max(...r.map((q) => q.y + q.h)) }; })()`);
+    const one = await ed(`c.components.get('${a}').bboxWorld()`);
+    const from = await at(one.x - 30, one.y - 30);
+    const to = await at(one.x + one.w + 30, one.y + one.h + 30);
+    assert.ok(all.x > one.x);
+    await finger(from);
+    await finger(from, to);
+    await h.settle();
+    assert.ok((await selection()).includes(a));
+    assert.deepEqual(await view(), before, 'the view stays');
+    await slowTap(paper);
+  });
+
+  test('a hold on a row of the side panel opens its menu', async () => {
+    await h.evaluate(`document.querySelector('.side-panel').hidden`);
+    const row = await middle('.row[data-hold-menu]');
+    await hold(row);
+    assert.equal(await menuOpen(), true);
+    await touch('touchEnd');
+    await h.settle();
+    assert.equal(await menuOpen(), true, 'the lift keeps it');
+    await h.passTime(1000);
+    await h.key('Escape');
+    await slowTap(paper);
+  });
+
   test('a hold on a button shows its name and does not press it', async () => {
     const before = await ed('e.showGrid');
     const notes = await middle('#btn-settings');

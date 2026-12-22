@@ -4,6 +4,7 @@
  * showing or hiding the panel (a drawer on narrow windows).
  */
 
+import { selectingMore } from './touch-bar.js';
 import { compactLayout, onCompactLayoutChange } from './compact-layout.js';
 import { INTERFACE_PIN_TYPES, REFERENCE_MARKER_TYPES, componentLabelText, isReferenceMarker, componentNameIdentity, parseLabelRuns, applyMarkup } from '../core/model.js';
 import { isTexSource, switchPhase } from '../core/beats.js';
@@ -156,6 +157,7 @@ export function renderComponents() {
     row.appendChild(ref);
     row.appendChild(meta);
 
+    row.toggleAttribute('data-hold-menu', true);
     row.addEventListener('contextmenu', (ev) => {
       ev.preventDefault();
       ev.stopPropagation();
@@ -187,7 +189,7 @@ export function renderComponents() {
         const next = ev.ctrlKey || ev.metaKey ? new Set(editor.multi) : new Set();
         for (const refdes of (refs.length ? refs : [comp.refdes])) next.add(refdes);
         setSelection([...next], comp.refdes);
-      } else if (ev.ctrlKey || ev.metaKey) {
+      } else if (ev.ctrlKey || ev.metaKey || selectingMore()) {
         const next = new Set(editor.multi);
         if (next.has(comp.refdes)) next.delete(comp.refdes); else next.add(comp.refdes);
         setSelection([...next], next.has(comp.refdes) ? comp.refdes : [...next][0]);
@@ -297,6 +299,7 @@ export function renderNets() {
     row.appendChild(ref);
     row.appendChild(meta);
 
+    row.toggleAttribute('data-hold-menu', true);
     row.addEventListener('contextmenu', (ev) => {
       ev.preventDefault();
       ev.stopPropagation();
@@ -331,7 +334,7 @@ export function renderNets() {
           for (const grouped of visibleGroupNets(editor.circuit.nets.get(id))) next.add(grouped.id);
         }
         editor.selectedNets = next;
-      } else if (ev.ctrlKey || ev.metaKey) {
+      } else if (ev.ctrlKey || ev.metaKey || selectingMore()) {
         const next = new Set(editor.selectedNets);
         if (groupedIds.some((id) => editor.selectedNets.has(id))) for (const id of groupedIds) next.delete(id);
         else for (const id of groupedIds) next.add(id);

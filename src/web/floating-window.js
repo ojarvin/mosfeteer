@@ -204,10 +204,11 @@ const DOCK_ICON = '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d=
  * keys do not reach (not when typing in a field). `help` is the id of the
  * window's guide in Learn (guides.js), or a function giving it (a window
  * whose guide follows its mode): its ? button, before the dock button,
- * opens that guide. Returns { place() }, to call after showing it (it also comes to
+ * opens that guide. A `short` window's half sheet is only as high as what it
+ * holds. Returns { place() }, to call after showing it (it also comes to
  * the front, popping into place), and dispose(), for a window that is removed rather than hidden.
  */
-export function floatingWindow(el, { key, onClose, place = PLACE.topRight, resizable = true, toggleKey = null, help = null, typeInto = null }) {
+export function floatingWindow(el, { key, onClose, place = PLACE.topRight, resizable = true, toggleKey = null, help = null, typeInto = null, short = false }) {
   const pane = el.closest('.canvas-pane') || el.parentElement;
   const panel = document.getElementById('side-panel');
   const header = el.querySelector('.floating-window-header');
@@ -250,7 +251,10 @@ export function floatingWindow(el, { key, onClose, place = PLACE.topRight, resiz
   const applySheet = () => {
     for (const prop of ['left', 'top', 'width', 'maxWidth', 'maxHeight']) el.style[prop] = '';
     el.dataset.detent = detent();
-    el.style.height = `${sheetHeights()[detent()]}px`;
+    const height = sheetHeights()[detent()];
+    el.style.height = '';
+    const natural = short && detent() === 'half' ? el.offsetHeight || height : height;
+    el.style.height = `${Math.min(height, natural)}px`;
     syncSheets();
   };
   const apply = () => {

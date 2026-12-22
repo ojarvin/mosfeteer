@@ -70515,6 +70515,7 @@ function syncList() {
     ]);
     // A click shows the design on the desk, picked; a double-click (off its
     // name and tags) opens it.
+    row.toggleAttribute('data-hold-menu', true);
     row.addEventListener('contextmenu', (ev) => {
       if (ev.target.closest('input')) return;
       ev.preventDefault();
@@ -72714,7 +72715,7 @@ let svgString, texToLabelMarkup; __bind(() => { ({ svgString, texToLabelMarkup }
 let DRAWING_EXPORT_OPTIONS, hasDrawableSelection, selectionSubset; __bind(() => { ({ DRAWING_EXPORT_OPTIONS, hasDrawableSelection, selectionSubset } = __require("src/core/selection-drawing.js")); });
 let GRID; __bind(() => { ({ GRID } = __require("src/core/grid.js")); });
 let copySelectionSource; __bind(() => { ({ copySelectionSource } = __require("src/web/copy-paste.js")); });
-let canvasEl, beatStripEl, beatListEl, beatHintEl, presenterEl, presenterStageEl, presenterCountEl; __bind(() => { ({ canvasEl, beatStripEl, beatListEl, beatHintEl, presenterEl, presenterStageEl, presenterCountEl } = __require("src/web/elements.js")); });
+let canvasEl, beatStripEl, beatListEl, beatHintEl, beatLookEl, presenterBarEl, presenterEl, presenterStageEl, presenterCountEl; __bind(() => { ({ canvasEl, beatStripEl, beatListEl, beatHintEl, beatLookEl, presenterBarEl, presenterEl, presenterStageEl, presenterCountEl } = __require("src/web/elements.js")); });
 let logLine, hintLine; __bind(() => { ({ logLine, hintLine } = __require("src/web/status-bar-ui.js")); });
 let animateViewTo, fitView, fittedView; __bind(() => { ({ animateViewTo, fitView, fittedView } = __require("src/web/canvas-view.js")); });
 let afterMenu, closeComponentContextMenu, appendContextItem, openMenuAt; __bind(() => { ({ afterMenu, closeComponentContextMenu, appendContextItem, openMenuAt } = __require("src/web/context-menu.js")); });
@@ -72734,12 +72735,14 @@ let COLOR_PALETTE, colorToken, resolveColor; __bind(() => { ({ COLOR_PALETTE, co
 let plainNameText; __bind(() => { ({ plainNameText } = __require("src/core/tex-markup.js")); });
 let openPalette; __bind(() => { ({ openPalette } = __require("src/web/color-palette.js")); });
 let helpKeyNodes, platformKeys; __bind(() => { ({ helpKeyNodes, platformKeys } = __require("src/web/key-text.js")); });
-let inputHint; __bind(() => { ({ inputHint } = __require("src/web/touch-bar.js")); });
+let inputHint, selectingMore, usingTouch; __bind(() => { ({ inputHint, selectingMore, usingTouch } = __require("src/web/touch-bar.js")); });
+let TOUCH_SLOP; __bind(() => { ({ TOUCH_SLOP } = __require("src/web/touch-input.js")); });
 /**
  * Beats in the editor: the beat strip, stepping and editing beats, hiding
  * or dimming the selection from a beat on, switch flips, and the full-screen
  * presenter. The beat model is core/beats.js.
  */
+
 
 
 
@@ -72915,7 +72918,7 @@ function addBeatHere() {
   const current = activeBeatIndex();
   const index = current === null ? editor.circuit.beats.length : current + 1;
   commit(() => addBeat(editor.circuit, { index }));
-  logLine(`added beat ${index + 1}${editor.circuit.beats.length === 1 ? '. To hide parts from this beat on, select them and press h. To dim them, press Shift+H.' : ''}`);
+  logLine(`added beat ${index + 1}${editor.circuit.beats.length === 1 ? '. To hide parts from this beat on, select them and click Hide in the beats window (h).' : ''}`);
   setActiveBeat(index);
 }
 
@@ -72942,7 +72945,7 @@ function selectedBeatIndices() {
 }
 
 /** A click on a beat chip: plain shows it (and picks it alone); Ctrl/Cmd
- * toggles it in the picked set and Shift picks the range from the anchor,
+ * (or the touch bar's Select more) toggles it in the picked set and Shift picks the range from the anchor,
  * leaving the beat on screen as it was. */
 function clickBeatChip(i, ev) {
   const beat = editor.circuit.beats[i];
@@ -72952,7 +72955,7 @@ function clickBeatChip(i, ev) {
     const anchor = editor.circuit.beats.findIndex((b) => b.id === editor.beatAnchorId);
     const from = anchor === -1 ? (activeBeatIndex() ?? i) : anchor;
     editor.selectedBeatIds = new Set(editor.circuit.beats.slice(Math.min(from, i), Math.max(from, i) + 1).map((b) => b.id));
-  } else if (ev.ctrlKey || ev.metaKey) {
+  } else if (ev.ctrlKey || ev.metaKey || selectingMore()) {
     if (editor.selectedBeatIds.has(beat.id)) editor.selectedBeatIds.delete(beat.id);
     else editor.selectedBeatIds.add(beat.id);
     editor.beatAnchorId = beat.id;
@@ -72963,10 +72966,10 @@ function clickBeatChip(i, ev) {
   render();
 }
 
-/** Merge the picked beats into one, at the first of them (core/beats.js
- *  mergeBeats): most visible look, switches closed in any, first highlight. */
-function mergePickedBeats() {
-  const indices = selectedBeatIndices();
+/** Merge the beats `indices` (the picked ones) into one, at the first of
+ *  them (core/beats.js mergeBeats): most visible look, switches closed in
+ *  any, first highlight. */
+function mergePickedBeats(indices = selectedBeatIndices()) {
   if (indices.length < 2) {
     hintLine('BEATS: Ctrl- or Shift-click two or more beats to merge them');
     return;
@@ -72985,7 +72988,8 @@ let chipDragged = false;
 /** Drag a chip along the strip to move its beat. A press that never leaves
  *  the chip stays a click. */
 function beginBeatChipDrag(index, chip, ev) {
-  if (ev.button !== 0) return;
+  // A finger scrolls the strip: the beat's menu moves the beat.
+  if (ev.button !== 0 || ev.pointerType === 'touch') return;
   const start = { x: ev.clientX, y: ev.clientY };
   let target = null;
   let dragging = false;
@@ -73012,7 +73016,7 @@ function beginBeatChipDrag(index, chip, ev) {
     if (before === -1) groups.at(-1)?.classList.add('drop-after');
     else groups[before].classList.add('drop-before');
   };
-  const up = () => {
+  const up = (upEv) => {
     window.removeEventListener('pointermove', move);
     window.removeEventListener('pointerup', up);
     window.removeEventListener('pointercancel', up);
@@ -73021,7 +73025,7 @@ function beginBeatChipDrag(index, chip, ev) {
     // The click that ends a drag is not a click on the chip.
     chipDragged = true;
     setTimeout(() => { chipDragged = false; }, 0);
-    if (target === null || target === index) return;
+    if (upEv.type === 'pointercancel' || target === null || target === index) return;
     commit(() => moveBeat(editor.circuit, index, target));
     logLine(`Moved beat ${index + 1} to position ${target + 1}. Each beat looks the same as before.`);
     editor.beatStripKey = '';
@@ -73068,8 +73072,17 @@ function toggleSelectionInBeat(target = 'hide') {
     hintLine('BEATS: select parts or labels to show, dim, or hide');
     return;
   }
-  const view = resolveBeat(editor.circuit, index);
-  const presence = ids.every((id) => beatPresence(view, id) === target) ? 'show' : target;
+  setSelectionPresence(index, ids, looksLike(index, ids, target) ? 'show' : target);
+}
+
+/** Does all of `ids` have the look `presence` in beat `index`? */
+function looksLike(index, ids, presence) {
+  const view = allBeatViews()[index];
+  return ids.every((id) => beatPresence(view, id) === presence);
+}
+
+/** Show, dim, or hide `ids` from beat `index` on. */
+function setSelectionPresence(index, ids, presence) {
   commit(() => setPresenceFrom(editor.circuit, index, ids, presence));
   logLine(`${PRESENCE_DONE[presence]} from beat ${index + 1}: ${ids.join(', ')}`);
   render();
@@ -73089,6 +73102,9 @@ const plainMarkup = plainNameText;
 const beatLabel = (index) => plainMarkup(beatTitle(editor.circuit, index));
 const switchGroupName = (c) => (switchPhase(c) ? `${plainMarkup(switchPhase(c))} switches` : c.refdes);
 
+/** Are all of these switches closed, in the drawing or in beat `index`? */
+const allClosed = (groups, index) => groups.every((c) => (index === null ? switchState(c) : switchStateAt(editor.circuit, c.refdes, index)) === 'closed');
+
 /** s: open or close the selected switches, with the rest of their phases --
  * in the drawing, or from the beat on screen on. */
 function flipSelectedSwitches() {
@@ -73098,8 +73114,7 @@ function flipSelectedSwitches() {
     hintLine('SWITCH: select a switch to open or close its phase');
     return;
   }
-  const stateOf = (c) => (index === null ? switchState(c) : switchStateAt(editor.circuit, c.refdes, index));
-  const next = groups.every((c) => stateOf(c) === 'closed') ? 'open' : 'closed';
+  const next = allClosed(groups, index) ? 'open' : 'closed';
   commit(() => {
     for (const c of groups) {
       if (index === null) editor.circuit.setSwitchState(c.refdes, next);
@@ -73110,10 +73125,28 @@ function flipSelectedSwitches() {
   render();
 }
 
-function beatHintText(index) {
+function beatHintText(index, ids) {
   if (!editor.circuit.beats.length) return 'Add a beat (+) to start.';
-  if (index === null) return 'Whole drawing. Alt+→ steps into the beats.';
-  return 'h hides · Shift+H dims · s flips a switch';
+  if (index === null) return inputHint('Whole drawing · click a beat to edit it (Alt+→)');
+  if (!ids.length) return 'Select parts or labels to show, dim, or hide.';
+  const what = ids.length > 1 ? `${ids.length} objects` : editor.circuit.components.has(ids[0]) ? ids[0] : 'the label';
+  return `Show, dim, or hide ${what} from beat ${index + 1} on.`;
+}
+
+/** The buttons under the beats, as the selection looks in the beat on the
+ *  screen: show, dim, hide, and its switches. */
+function syncBeatLook(index, ids) {
+  if (!beatLookEl) return;
+  beatLookEl.hidden = !editor.circuit.beats.length;
+  for (const button of beatLookEl.querySelectorAll('[data-beat-look]')) {
+    button.disabled = index === null || !ids.length;
+    button.setAttribute('aria-pressed', String(!button.disabled && looksLike(index, ids, button.dataset.beatLook)));
+  }
+  const flip = beatLookEl.querySelector('#beat-flip');
+  const switches = selectedSwitchGroups({ onBeat: index !== null });
+  flip.disabled = !switches.length;
+  setText(flip, !switches.length ? 'Flip switch' : allClosed(switches, index) ? 'Open switch' : 'Close switch');
+  beatLookEl.querySelector('#beat-menu').disabled = index === null && !editor.selectedBeatIds.size;
 }
 
 /** The strip's dot for one beat: how does the selection look in it? */
@@ -73140,8 +73173,9 @@ function renderBeatStrip() {
       chip.classList.toggle('picked', editor.selectedBeatIds.size > 1 && editor.selectedBeatIds.has(editor.circuit.beats[i]?.id));
     }
     setText(beatHintEl, editor.selectedBeatIds.size > 1
-      ? `${editor.selectedBeatIds.size} beats picked — Delete removes them · right-click to merge them · Esc lets go`
-      : beatHintText(index));
+      ? inputHint(`${editor.selectedBeatIds.size} beats picked · click ⋯ to merge or delete them · Esc lets go`)
+      : beatHintText(index, ids));
+    syncBeatLook(index, ids);
   };
   const key = `${visible}|${editor.modelRevision}|${editor.circuit.beats.length}|${ids.join(',')}|${editor.circuit.beats.map((beat) => beat.name).join('|')}`;
   if (key === editor.beatStripKey && beatStripEl.hidden === !visible) {
@@ -73174,6 +73208,7 @@ function renderBeatStrip() {
     button.dataset.beatIndex = String(i);
     button.setAttribute('aria-pressed', String(i === index));
     button.title = beatLabel(i);
+    button.toggleAttribute('data-hold-menu', true);
     const number = document.createElement('span');
     number.className = 'beat-chip-number';
     number.textContent = String(i + 1);
@@ -73267,6 +73302,7 @@ function openBeatMenu(index, x, y) {
   if (note) appendContextItem(group, note.text, note.run);
   const picked = editor.selectedBeatIds.has(editor.circuit.beats[index]?.id) ? editor.selectedBeatIds.size : 1;
   if (picked > 1) appendContextItem(group, `Merge ${picked} beats`, () => mergePickedBeats());
+  else appendContextItem(group, 'Merge with the next beat', () => mergePickedBeats([index, index + 1]), { disabled: index === editor.circuit.beats.length - 1 });
   appendContextItem(group, picked > 1 ? `Delete ${picked} beats` : 'Delete beat', () => deleteBeat(index), { danger: true, shortcut: 'Del' });
   menu.appendChild(group);
   const rect = menu.getBoundingClientRect();
@@ -73633,6 +73669,7 @@ function openTimingDialog() {
       const name = nameText(element('span', { class: 'timing-grid-name' }), row.source);
       if (row.follows) name.title = `${plainMarkup(baseOf(row).source)} inverted`;
       else if (row.signal) name.title = 'Rename (double-click)';
+      name.addEventListener('click', () => pickRow(r));
       name.addEventListener('dblclick', () => editName(r, name));
       const swatch = colorSwatch(row.color, `${plainMarkup(row.source)}: color`, (token) => {
         row.color = token;
@@ -73688,11 +73725,29 @@ function openTimingDialog() {
       });
       grid.append(element('div', { class: 'timing-grid-line' }, [element('span', { class: 'timing-grid-label' }, [swatch, name]), cells, shift]));
     });
-    const count = element('div', { class: 'timing-grid-foot', text: !rows.length ? 'no rows yet: add a signal below'
-      : state.cursor.slot < n ? `slot ${state.cursor.slot + 1} of ${n}${state.notes.breaks.some((item) => item.at === state.cursor.slot) ? ', broken' : ''}` : `after slot ${n}: type to add one` });
-    grid.append(count);
-    removeRow.disabled = !rows[state.cursor.row]?.signal;
+    syncCursor();
+  };
+
+  // The controls that follow the cursor: its slot, the value there, and the
+  // actions of its row.
+  function syncCursor() {
+    const n = length();
+    const { slot } = state.cursor;
     const cursorRow = rows[state.cursor.row];
+    setText(slotText, !rows.length ? 'No rows yet: add a signal below'
+      : slot < n ? `Slot ${slot + 1} of ${n}${state.notes.breaks.some((item) => item.at === slot) ? ', broken' : ''}` : `New slot ${n + 1}`);
+    slotBack.disabled = !rows.length || slot === 0;
+    slotNext.disabled = !rows.length || slot >= n;
+    const typed = !!(cursorRow?.analog || cursorRow?.bus);
+    const level = cursorRow && slot < n ? shown(cursorRow, slot) : '';
+    levelButtons.hidden = !cursorRow || typed;
+    lowButton.setAttribute('aria-pressed', String(level === '0'));
+    highButton.setAttribute('aria-pressed', String(level === '1'));
+    valueInput.hidden = !typed;
+    valueInput.placeholder = cursorRow?.bus ? 'a' : 'not set';
+    if (!valueFor) valueInput.value = level;
+    removeRow.disabled = !cursorRow?.signal;
+    renameButton.disabled = !cursorRow?.signal;
     analogButton.disabled = !cursorRow?.signal;
     analogButton.setAttribute('aria-pressed', String(!!cursorRow?.analog));
     busButton.disabled = !cursorRow?.signal;
@@ -73704,6 +73759,19 @@ function openTimingDialog() {
     shorterButton.disabled = !cursorRow || (cursorRow.height || 2) <= 2;
     for (const button of edgeButtons) button.disabled = !cursorRow || !!cursorRow.analog || !!cursorRow.bus;
     renderWords();
+  }
+
+  /** Put the cursor on a row and change no slot. The row stays in place, so
+   *  the second click of a double-click lands on the same name. */
+  const pickRow = (r) => {
+    if (state.entry !== null) {
+      state.entry = null;
+      renderGrid();
+    }
+    state.cursor.row = r;
+    grid.querySelector('.timing-cell.cursor')?.classList.remove('cursor');
+    grid.querySelectorAll('.timing-grid-row')[r]?.children[state.cursor.slot]?.classList.add('cursor');
+    syncCursor();
   };
 
   // A double-click on a signal's name edits it in place. Enter or a click
@@ -73944,7 +74012,7 @@ function openTimingDialog() {
       item('break', index, `slot ${cut.at + 1}`, [element('div', { class: 'segmented' }, [each])]);
     });
     const hint = state.pending
-      ? `${state.pending.kind === 'arrow' ? 'Arrow' : 'Span'} from ${edgeName(state.pending.from)}: pick the other edge (${state.pending.kind === 'arrow' ? 'a' : 's'} at the cursor, or click it); Esc cancels`
+      ? `${state.pending.kind === 'arrow' ? 'Arrow' : 'Span'} from ${edgeName(state.pending.from)}: pick the other edge (${state.pending.kind === 'arrow' ? 'a' : 's'} at the cursor, or click it) · click ${state.pending.kind === 'arrow' ? 'Arrow' : 'Span'} again to cancel (Esc)`
       : !state.notes.arrows.length && !state.notes.marks.length && !state.notes.spans.length && !state.notes.breaks.length ? 'Click an edge to annotate it' : '';
     notesBox.append(
       element('span', { class: 'timing-pairs-title', text: 'Annotations' }),
@@ -73962,7 +74030,13 @@ function openTimingDialog() {
   }
   function noteButton(text, title, kind) {
     const node = element('button', { type: 'button', text, title, 'aria-pressed': String(state.pending?.kind === kind) });
-    node.addEventListener('click', () => { grid.focus(); noteAt(kind); });
+    node.addEventListener('click', () => {
+      grid.focus();
+      // Pressed again at the edge where it began, the button lets go of it.
+      const { row, slot } = state.cursor;
+      if (state.pending?.kind === kind && rows[row] && sameEdge(state.pending.from, edgeRef(row, slot))) cancelPending();
+      else noteAt(kind);
+    });
     return node;
   }
   const setCell = (level, { advance = false } = {}) => {
@@ -74167,17 +74241,68 @@ function openTimingDialog() {
     grid.querySelector('.timing-cell.cursor')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   });
 
+  // Under the grid, the cursor for a finger: it goes along the slots with no
+  // change to them, and sets a slot's level or value.
+  const moveSlot = (by) => {
+    state.cursor.slot = Math.max(0, Math.min(length(), state.cursor.slot + by));
+    renderGrid();
+    grid.querySelector('.timing-cell.cursor')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  };
+  const slotText = element('span', { class: 'segmented-label timing-grid-foot', 'aria-live': 'polite' });
+  const slotBack = button('Slot before', 'The slot before (←)', () => moveSlot(-1), { icon: 'chevron-left' });
+  const slotNext = button('Slot after', 'The slot after (→)', () => moveSlot(1), { icon: 'chevron-right' });
+  const lowButton = button('Low', 'Low (0)', () => setCell('0'));
+  const highButton = button('High', 'High (1)', () => setCell('1'));
+  const levelButtons = segmented('Level of the slot', [lowButton, highButton]);
+  const valueInput = element('input', { type: 'text', class: 'timing-value', autocapitalize: 'off', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Value of the slot', title: 'Value of the slot (Enter goes to the next slot)' });
+  // The slot that the text in the field is for: a click elsewhere in the
+  // grid moves the cursor before the field gives up its text.
+  let valueFor = null;
+  const commitValue = ({ advance }) => {
+    if (!valueFor) return;
+    const back = state.cursor;
+    const text = valueInput.value.trim();
+    state.cursor = valueFor;
+    valueFor = null;
+    const bus = !!rows[state.cursor.row]?.bus;
+    if (!bus) {
+      state.entry = text;
+      commitEntry({ advance });
+    } else if (/^[A-Za-z0-9]$/.test(text)) setCell(text, { advance });
+    else status.textContent = 'A bus value is one letter or digit. Its text goes under Bus values.';
+    if (!advance) state.cursor = back;
+    renderGrid();
+  };
+  valueInput.addEventListener('input', () => { valueFor ||= { ...state.cursor }; });
+  valueInput.addEventListener('blur', () => commitValue({ advance: false }));
+  valueInput.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && valueFor) {
+      event.preventDefault();
+      event.stopPropagation();
+      valueFor = null;
+      renderGrid();
+      return;
+    }
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
+    if (valueFor) commitValue({ advance: true });
+    else moveSlot(1);
+    valueInput.select();
+  });
+
   const slotInput = element('input', { type: 'number', min: '1', max: '64', step: '1', value: String(state.slot), 'aria-label': 'Slot width in cells' });
   slotInput.addEventListener('change', () => { state.slot = Math.max(1, Math.round(Number(slotInput.value)) || DEFAULT_SLOT_CELLS); redraw(); });
   // A button; with `icon` an icon-only one (its text the accessible name).
-  const button = (text, title, action, { icon = null, className = '' } = {}) => {
+  function button(text, title, action, { icon = null, className = '' } = {}) {
     const node = element('button', { type: 'button', title, class: `${icon ? 'icon-button' : ''} ${className}`.trim() || undefined, ...(icon ? { 'aria-label': text } : { text }) });
     if (icon) node.prepend(buttonIcon(icon));
     node.addEventListener('click', () => { action(); grid.focus(); });
     return node;
-  };
+  }
   // A segmented group of icon buttons, as the style panel's.
-  const segmented = (label, buttons) => element('div', { class: 'segmented', role: 'group', 'aria-label': label }, buttons);
+  function segmented(label, buttons) {
+    return element('div', { class: 'segmented', role: 'group', 'aria-label': label }, buttons);
+  }
   const fromBeats = button('Read beats', 'Read the waves from the beats', () => {
     rows.forEach((row) => {
       // A signal of the diagram's own has no switches to read.
@@ -74220,6 +74345,9 @@ function openTimingDialog() {
     element('div', { class: 'timing-dialog-options' }, children),
   ]);
   const removeRow = button('Remove row', 'Remove the cursor row', removeSignal, { icon: 'trash' });
+  // Its press leaves the focus with the field that it opens.
+  const renameButton = element('button', { type: 'button', text: 'Rename', title: 'Rename the cursor row (double-click its name)' });
+  renameButton.addEventListener('click', () => editName(state.cursor.row, grid.querySelectorAll('.timing-grid-name')[state.cursor.row]));
   // The cursor row's kind and size: analog (a signal's values from -1 to 1),
   // held through each slot rather than joined straight, and its height.
   const toggleAnalog = () => {
@@ -74301,6 +74429,7 @@ function openTimingDialog() {
     element('div', { class: 'timing-dialog-body' }, [
       element('p', { class: 'timing-dialog-legend', text: 'Each row is a phase or a signal. Each column is a slot. Click a slot to change it.' }),
       grid,
+      element('div', { class: 'timing-dialog-options timing-cursor' }, [segmented('Cursor', [slotBack, slotText, slotNext]), levelButtons, valueInput]),
       element('details', { class: 'timing-keys' }, [
         element('summary', { text: 'Keyboard' }),
         element('div', { class: 'timing-key-list' }, TIMING_KEYS.map(([keys, text]) => element('div', { class: 'help-row' }, [
@@ -74336,7 +74465,7 @@ function openTimingDialog() {
         segmented('Analog', [analogButton, holdButton]),
         busButton,
       ]),
-      section('Signals', [element('div', { class: 'timing-signal-field' }, [signalInput, addButton]), removeRow], 'timing-signal-controls'),
+      section('Signals', [element('div', { class: 'timing-signal-field' }, [signalInput, addButton]), renameButton, removeRow], 'timing-signal-controls'),
       wordsBox,
       pairsBox,
       notesBox,
@@ -74432,10 +74561,13 @@ function openPresenter(start = activeBeatIndex() ?? 0) {
   const request = presenterEl.requestFullscreen?.();
   request?.then(() => { if (editor.presenter) editor.presenter.fullscreen = true; }).catch(() => {});
   showPresenterFrame(false);
+  showPresenterBar();
 }
 
 function closePresenter() {
   if (!editor.presenter) return;
+  clearTimeout(presenterBarTimer);
+  presenterEl.classList.remove('sketching', 'erasing', 'bar-shown');
   const { index } = editor.presenter;
   editor.presenter = null;
   presenterEl.hidden = true;
@@ -74444,6 +74576,49 @@ function closePresenter() {
   // Come back to the beat the talk stopped at.
   setActiveBeat(index < editor.circuit.beats.length ? index : null);
   canvasEl.focus({ preventScroll: true });
+}
+
+// The presenter's bar goes this long after the last move or tap.
+const PRESENTER_BAR_MS = 2500;
+let presenterBarTimer = 0;
+
+/** Show the presenter's bar for a moment; when sketching, it stays. */
+function showPresenterBar() {
+  if (!editor.presenter || !presenterBarEl) return;
+  const { blank, sketch, erasing, index } = editor.presenter;
+  const button = (name) => presenterBarEl.querySelector(`[data-present="${name}"]`);
+  button('back').disabled = index === 0 && !blank;
+  button('next').disabled = index === editor.circuit.beats.length - 1 && !blank;
+  button('blank').setAttribute('aria-pressed', String(!!blank));
+  button('sketch').setAttribute('aria-pressed', String(!!sketch));
+  button('eraser').setAttribute('aria-pressed', String(!!erasing));
+  for (const name of ['eraser', 'undo']) button(name).hidden = !sketch;
+  presenterEl.classList.add('bar-shown');
+  clearTimeout(presenterBarTimer);
+  if (!sketch) presenterBarTimer = setTimeout(() => presenterEl.classList.remove('bar-shown'), PRESENTER_BAR_MS);
+}
+
+const PRESENTER_ACTIONS = {
+  back: () => presenterStep(-1),
+  next: () => presenterStep(1),
+  blank: () => blankPresenter(),
+  sketch: () => setPresenterSketch(!editor.presenter.sketch),
+  eraser: () => {
+    editor.presenter.erasing = !editor.presenter.erasing;
+    presenterEl.classList.toggle('erasing', editor.presenter.erasing);
+  },
+  undo: () => undoPresenterStroke(),
+  close: () => closePresenter(),
+};
+
+function blankPresenter() {
+  editor.presenter.blank = !editor.presenter.blank;
+  showPresenterFrame(false);
+}
+
+function undoPresenterStroke() {
+  undoSketch();
+  showPresenterFrame(false);
 }
 
 const PRESENTER_MOVE_MS = 520;
@@ -74545,6 +74720,26 @@ function presenterStep(delta) {
   showPresenterFrame();
 }
 
+/** A swipe steps as a page turns: to the left goes on, to the right back. */
+function swipePresenter(ev) {
+  if (ev.pointerType === 'mouse' || editor.presenter?.sketch || !ev.isPrimary) return;
+  const start = { x: ev.clientX, y: ev.clientY };
+  const end = (upEv) => {
+    window.removeEventListener('pointerup', end);
+    window.removeEventListener('pointercancel', end);
+    const across = upEv.clientX - start.x;
+    if (upEv.type === 'pointercancel' || Math.abs(across) < SWIPE_PX || Math.abs(across) < Math.abs(upEv.clientY - start.y)) return;
+    presenterSwipedAt = performance.now();
+    presenterStep(across < 0 ? 1 : -1);
+  };
+  window.addEventListener('pointerup', end);
+  window.addEventListener('pointercancel', end);
+}
+const SWIPE_PX = 4 * TOUCH_SLOP;
+// A click this soon after a swipe is a part of the swipe.
+const SWIPE_CLICK_MS = 100;
+let presenterSwipedAt = -Infinity;
+
 // ----- sketching when presenting ---------------------------------------------
 // j shows the sketch over the beat and draws on it as the Sketch tool does
 // (sketch-ui.js): a drag draws, Shift-drag erases, Ctrl/Cmd+Z steps back. A
@@ -74571,18 +74766,21 @@ function presenterWorld(ev) {
 function setPresenterSketch(on) {
   if (!editor.presenter) return;
   editor.presenter.sketch = on;
+  editor.presenter.erasing = false;
   presenterEl.classList.toggle('sketching', on);
+  presenterEl.classList.remove('erasing');
   presenterStroke = null;
   showPresenterFrame(false);
+  showPresenterBar();
 }
 
 function presenterSketchDown(ev) {
-  if (!editor.presenter?.sketch || ev.button !== 0) return;
+  if (!editor.presenter?.sketch || ev.button !== 0 || !ev.isPrimary || presenterBarEl?.contains(ev.target)) return;
   const world = presenterWorld(ev);
   if (!world) return;
   ev.preventDefault();
   presenterEl.setPointerCapture?.(ev.pointerId);
-  sketchDown(world, { shiftKey: ev.shiftKey, radius: ERASER_PX / world.scale });
+  sketchDown(world, { shiftKey: ev.shiftKey || editor.presenter.erasing, radius: ERASER_PX / world.scale });
   presenterStroke = { path: null };
   // Erasing draws nothing of its own.
   if (!liveSketchPoints()) return;
@@ -74633,8 +74831,7 @@ function onPresenterKey(ev) {
     return;
   }
   if (editor.presenter.sketch && (ev.ctrlKey || ev.metaKey) && key.toLowerCase() === 'z') {
-    undoSketch();
-    showPresenterFrame(false);
+    undoPresenterStroke();
     ev.preventDefault();
     return;
   }
@@ -74644,17 +74841,32 @@ function onPresenterKey(ev) {
   else if (back.includes(key)) presenterStep(-1);
   else if (key === 'Home') presenterStep(-editor.circuit.beats.length);
   else if (key === 'End') presenterStep(editor.circuit.beats.length);
-  else if (key === '.' || key === 'b') {
-    editor.presenter.blank = !editor.presenter.blank;
-    showPresenterFrame(false);
-  } else if (key === 'Escape') closePresenter();
+  else if (key === '.' || key === 'b') blankPresenter();
+  else if (key === 'Escape') closePresenter();
   else return;
   ev.preventDefault();
 }
 
 function installBeatsUi() {
   // Sketching, a click draws; otherwise it steps on (and a right click back).
-  presenterEl?.addEventListener('click', () => { if (!editor.presenter?.sketch) presenterStep(1); });
+  presenterEl?.addEventListener('click', () => {
+    if (editor.presenter?.sketch || performance.now() - presenterSwipedAt < SWIPE_CLICK_MS) return;
+    presenterStep(1);
+    if (usingTouch()) showPresenterBar();
+  });
+  presenterEl?.toggleAttribute('data-hold-menu', true);
+  presenterEl?.addEventListener('pointerdown', swipePresenter);
+  presenterEl?.addEventListener('pointermove', (ev) => { if (ev.pointerType === 'mouse' && !presenterStroke) showPresenterBar(); });
+  // A button leaves the keys with the presenter, and its click is no step.
+  presenterBarEl?.addEventListener('mousedown', (ev) => ev.preventDefault());
+  presenterBarEl?.addEventListener('contextmenu', (ev) => { ev.preventDefault(); ev.stopPropagation(); });
+  presenterBarEl?.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    const action = ev.target.closest('[data-present]')?.dataset.present;
+    if (!action || !editor.presenter) return;
+    PRESENTER_ACTIONS[action]();
+    showPresenterBar();
+  });
   presenterEl?.addEventListener('contextmenu', (ev) => {
     ev.preventDefault();
     if (!editor.presenter?.sketch) presenterStep(-1);
@@ -74668,6 +74880,18 @@ function installBeatsUi() {
     if (editor.presenter?.fullscreen && document.fullscreenElement !== presenterEl) closePresenter();
   });
   document.getElementById('beat-add')?.addEventListener('click', addBeatHere);
+  // The canvas keeps the keyboard, as with the beats.
+  beatLookEl?.addEventListener('mousedown', (ev) => ev.preventDefault());
+  beatLookEl?.addEventListener('click', (ev) => {
+    const look = ev.target.closest('[data-beat-look]')?.dataset.beatLook;
+    const index = activeBeatIndex();
+    if (look && index !== null) setSelectionPresence(index, beatSelectionIds(), look);
+    else if (ev.target.closest('#beat-flip')) flipSelectedSwitches();
+    else if (ev.target.closest('#beat-menu')) {
+      const at = ev.target.closest('#beat-menu').getBoundingClientRect();
+      openBeatMenu(editor.selectedBeatIds.size > 1 ? selectedBeatIndices()[0] : index, at.left, at.bottom);
+    }
+  });
   document.getElementById('beat-present')?.addEventListener('click', () => openPresenter());
   document.getElementById('btn-present')?.addEventListener('click', () => openPresenter());
   document.getElementById('btn-phase-beats')?.addEventListener('click', addPhaseBeats);
@@ -74686,7 +74910,7 @@ function installBeatsUi() {
   document.getElementById('btn-beats')?.addEventListener('click', toggleBeatStrip);
   document.getElementById('btn-window-beats')?.addEventListener('click', toggleBeatStrip);
   document.getElementById('btn-window-timing')?.addEventListener('click', toggleTimingDialog);
-  if (beatStripEl) beatWindow = floatingWindow(beatStripEl, { key: 'beats', place: PLACE.bottomCenter, toggleKey: 'B', help: 'beats' });
+  if (beatStripEl) beatWindow = floatingWindow(beatStripEl, { key: 'beats', place: PLACE.bottomCenter, toggleKey: 'B', help: 'beats', short: true });
 }
 
 __exports.plainMarkup = plainMarkup;
@@ -83931,6 +84155,8 @@ const modeToolbarEl = document.querySelector('.mode-toolbar');
 const beatStripEl = document.getElementById('beat-strip');
 const beatListEl = document.getElementById('beat-list');
 const beatHintEl = document.getElementById('beat-hint');
+const beatLookEl = document.getElementById('beat-look');
+const presenterBarEl = document.getElementById('presenter-bar');
 const presenterEl = document.getElementById('presenter');
 const presenterStageEl = document.getElementById('presenter-stage');
 const presenterCountEl = document.getElementById('presenter-count');
@@ -84036,6 +84262,8 @@ __exports.modeToolbarEl = modeToolbarEl;
 __exports.beatStripEl = beatStripEl;
 __exports.beatListEl = beatListEl;
 __exports.beatHintEl = beatHintEl;
+__exports.beatLookEl = beatLookEl;
+__exports.presenterBarEl = presenterBarEl;
 __exports.presenterEl = presenterEl;
 __exports.presenterStageEl = presenterStageEl;
 __exports.presenterCountEl = presenterCountEl;
@@ -86194,10 +86422,11 @@ const DOCK_ICON = '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d=
  * keys do not reach (not when typing in a field). `help` is the id of the
  * window's guide in Learn (guides.js), or a function giving it (a window
  * whose guide follows its mode): its ? button, before the dock button,
- * opens that guide. Returns { place() }, to call after showing it (it also comes to
+ * opens that guide. A `short` window's half sheet is only as high as what it
+ * holds. Returns { place() }, to call after showing it (it also comes to
  * the front, popping into place), and dispose(), for a window that is removed rather than hidden.
  */
-function floatingWindow(el, { key, onClose, place = PLACE.topRight, resizable = true, toggleKey = null, help = null, typeInto = null }) {
+function floatingWindow(el, { key, onClose, place = PLACE.topRight, resizable = true, toggleKey = null, help = null, typeInto = null, short = false }) {
   const pane = el.closest('.canvas-pane') || el.parentElement;
   const panel = document.getElementById('side-panel');
   const header = el.querySelector('.floating-window-header');
@@ -86240,7 +86469,10 @@ function floatingWindow(el, { key, onClose, place = PLACE.topRight, resizable = 
   const applySheet = () => {
     for (const prop of ['left', 'top', 'width', 'maxWidth', 'maxHeight']) el.style[prop] = '';
     el.dataset.detent = detent();
-    el.style.height = `${sheetHeights()[detent()]}px`;
+    const height = sheetHeights()[detent()];
+    el.style.height = '';
+    const natural = short && detent() === 'half' ? el.offsetHeight || height : height;
+    el.style.height = `${Math.min(height, natural)}px`;
     syncSheets();
   };
   const apply = () => {
@@ -87908,13 +88140,16 @@ const GUIDES = Object.freeze([
       'To turn a part that you drag, twist with a second finger. The part stays above the first finger. Move the second finger nearer or farther to zoom.',
       'To flip a part that you drag, tap with a second finger. A tap at its left or right side flips it left to right. A tap above or below flips it top to bottom.',
       'To draw a wire, tap **Wire** and drag from one pin to a different pin.',
-      'To select more than one object, tap **Tools** and then **Select more**. Then tap the objects, or drag a box around them. Tap **Select more** again to stop.',
+      'During a wire, tap **Turn the corner** or **Remove the last point** in the touch bar to change its path.',
+      'To select more than one object, hold a finger on one object. Tap the other objects with a second finger.',
+      'To select with a box, tap an empty area. Immediately put the finger down again and drag.',
+      'To select many objects with one finger, tap **Tools** and then **Select more**. Then tap the objects, or drag a box. Tap **Select more** again to stop.',
       'To remove all net highlights, tap **Tools** and **Highlight**. Then tap **Remove all highlights** in the touch bar.',
       'To take back a change, tap **Undo** in the toolbar. To see all of the drawing, tap **Fit** in the toolbar.',
       'To make a subscript or a superscript, tap **x₂** or **x²** next to the text field and type. Tap it again to go back to normal text. If you select text first, the button changes that text.',
       'To use a different wire shape or annotation, tap the tool and then tap it again. You can also hold the tool. Tap a different place to close the list.',
       'In the Atlas, double-tap a design to open it. Hold a design to open its menu.',
-      'To see the name of a button, hold it.',
+      'To see the name of a button, hold it. To open the menu of a beat or of a row in a list, hold it.',
       'In a plot or a reference window, two fingers also move the view and zoom. Double-tap to see it all. Tap a plot to read its values.',
       'The tools are in a row at the bottom of the screen. Tap **Tools** to move, copy, align, or delete objects.',
       'The touch bar shows above the tools when you select an object.',
@@ -88049,9 +88284,10 @@ const GUIDES = Object.freeze([
     steps: [
       'Click **Timing** in the toolbar, or press `Shift+K`. The editor shows one row for each switch phase.',
       'Click a slot to make it high or low. To add a slot, click **+** next to **Slots**.',
+      'To go to a slot and keep its value, use the arrows below the grid. Then set the slot to **Low** or **High**. An analog or bus row has a field for the value.',
       'To keep a gap between two phases, tick that pair under **Non-overlap**.',
       'To add a row that is not a switch phase, type its name in **Signals**. Then click the add button next to the field.',
-      'To give a signal a new name, double-click its name. A switch phase gets its name from its switches.',
+      'To give a signal a new name, click its name and then **Rename**. A switch phase gets its name from its switches.',
       'To draw a row in a color, click the swatch next to its name. The name and the wave get the color.',
       'To draw an arrow, a mark, or a span in a color, click its swatch in the **Annotations** list. Its lines and its text get the color.',
       'Click **Annotate** to draw the diagram below the drawing. After this, each change also changes the diagram on the drawing.',
@@ -88069,8 +88305,11 @@ const GUIDES = Object.freeze([
       'Click **Make beats** in the timing editor. If you do not have a timing diagram, choose **Make beats from phases** in the **More** menu.',
       'Press `Shift+B` to open the beats window. Click a beat to show it.',
       'Press `Alt+→` to go to the next beat, and `Alt+←` to go to the previous beat. Open switches show as open. The parts that they disconnect are dim.',
-      'To add a beat yourself, press `+`. To hide parts from that beat on, select the parts and press `h`.',
-      'To show the beats on the full screen, click **Present** or press `Shift+F5`.',
+      'To add a beat yourself, click **Add** or press `+`.',
+      'To change parts from that beat on, select the parts. Then click **Show**, **Dim**, or **Hide** in the beats window. The keys are `h` to hide and `Shift+H` to dim.',
+      'To open or close the selected switches, click the button next to them, or press `s`.',
+      'To rename, move, merge, or delete the beat, click the button with three dots.',
+      'To show the beats on the full screen, click **Present** or press `Shift+F5`. Click or swipe to step. Move the mouse or tap to see the controls.',
     ],
     keywords: 'beats slides presentation present talk step animation build',
     tutorial: 'switched-cap',
@@ -100778,11 +101017,11 @@ canvasEl.addEventListener('keydown', (ev) => {
 
 /** A finger's or a pen's event as the left mouse button's. With Select more
  *  on, it is a Shift-click. */
-function touchPress(ev) {
+function touchPress(ev, more = selectingMore()) {
   return {
     type: ev.type, button: 0, buttons: 1, detail: 1, clientX: ev.clientX, clientY: ev.clientY,
     pointerId: ev.pointerId, pointerType: ev.pointerType, timeStamp: ev.timeStamp,
-    shiftKey: ev.shiftKey || selectingMore(), ctrlKey: ev.ctrlKey, metaKey: ev.metaKey, altKey: ev.altKey,
+    shiftKey: ev.shiftKey || more, ctrlKey: ev.ctrlKey, metaKey: ev.metaKey, altKey: ev.altKey,
     target: ev.target, preventDefault() {},
   };
 }
@@ -100863,6 +101102,12 @@ function mustSelectBeforeDrag(target) {
     return !multi.has(target.refdes);
   }
   return !(target.label && selLabels.has(target.label.id));
+}
+
+/** Whether the object under a finger is in the selection. */
+function targetSelected(target) {
+  if (target.kind === 'wire') return selectedNets.has(target.hit.net.id) || selectedWires.has(targetKey(target).slice('wire:'.length));
+  return target.label ? selLabels.has(target.label.id) : multi.has(target.refdes);
 }
 
 /** A point of the drawing on the selected object, where its menu opens:
@@ -100948,6 +101193,19 @@ const touchInput = touchSurface(canvasEl, {
   },
   box(ev) {
     beginMarqueeSelection(clientToWorld(ev.clientX, ev.clientY), { x: ev.clientX, y: ev.clientY }, { shiftKey: true });
+  },
+  /** A finger that stays on an object: a second one picks more. */
+  holds: (ev) => (editorIdle() || drag?.mode === 'radial' || drag?.mode === 'radialpending') && hasSelectableObjectAt(clientToWorld(ev.clientX, ev.clientY)),
+  pick(held, ev) {
+    const click = (event) => {
+      forgetClicks();
+      canvasMouseDown(event);
+      canvasMouseUp(event);
+    };
+    const target = targetAt(clientToWorld(held.clientX, held.clientY));
+    if (target && !targetSelected(target)) click(touchPress(held));
+    click(touchPress(ev, true));
+    forgetClicks();
   },
   aim: (ev) => {
     canvasMouseMove(liftedPress(ev));
@@ -101057,6 +101315,8 @@ afterRender(() => {
     menu: editorIdle() && !!selectionMenuPoint(),
     finish: !!wire?.source || annotationPoints.length > 0 || (labelMode === 'box' && !annotationStart && selection),
     cancel: selection || !editorIdle(),
+    wireCorner: !!wire?.source,
+    wireBack: !!wire?.points?.length,
     clearHighlights: labelMode === 'highlight',
   });
   syncUndoButtons();
@@ -104391,6 +104651,7 @@ function build() {
   view.addEventListener('mouseover', onViewOver);
   view.addEventListener('mouseout', onViewOut);
   view.addEventListener('click', onViewClick);
+  view.toggleAttribute('data-hold-menu', true);
   view.addEventListener('contextmenu', onViewContextMenu);
   view.addEventListener('keydown', (ev) => {
     if (ev.key === 'Enter' && ev.target === view) { ev.preventDefault(); startEditing(); }
@@ -110782,6 +111043,7 @@ __exports.sidePanelVisible = sidePanelVisible;
 __exports.setSidePanelVisible = setSidePanelVisible;
 __exports.toggleSidePanel = toggleSidePanel;
 __exports.installSidePanel = installSidePanel;
+let selectingMore; __bind(() => { ({ selectingMore } = __require("src/web/touch-bar.js")); });
 let compactLayout, onCompactLayoutChange; __bind(() => { ({ compactLayout, onCompactLayoutChange } = __require("src/web/compact-layout.js")); });
 let INTERFACE_PIN_TYPES, REFERENCE_MARKER_TYPES, componentLabelText, isReferenceMarker, componentNameIdentity, parseLabelRuns, applyMarkup; __bind(() => { ({ INTERFACE_PIN_TYPES, REFERENCE_MARKER_TYPES, componentLabelText, isReferenceMarker, componentNameIdentity, parseLabelRuns, applyMarkup } = __require("src/core/model.js")); });
 let isTexSource, switchPhase; __bind(() => { ({ isTexSource, switchPhase } = __require("src/core/beats.js")); });
@@ -110811,6 +111073,7 @@ let TEXT_MATH; __bind(() => { ({ TEXT_MATH } = __require("src/core/tex-markup.js
  * the selection detail, collapsible sections, the resizable width, and
  * showing or hiding the panel (a drawer on narrow windows).
  */
+
 
 
 
@@ -110964,6 +111227,7 @@ function renderComponents() {
     row.appendChild(ref);
     row.appendChild(meta);
 
+    row.toggleAttribute('data-hold-menu', true);
     row.addEventListener('contextmenu', (ev) => {
       ev.preventDefault();
       ev.stopPropagation();
@@ -110995,7 +111259,7 @@ function renderComponents() {
         const next = ev.ctrlKey || ev.metaKey ? new Set(editor.multi) : new Set();
         for (const refdes of (refs.length ? refs : [comp.refdes])) next.add(refdes);
         setSelection([...next], comp.refdes);
-      } else if (ev.ctrlKey || ev.metaKey) {
+      } else if (ev.ctrlKey || ev.metaKey || selectingMore()) {
         const next = new Set(editor.multi);
         if (next.has(comp.refdes)) next.delete(comp.refdes); else next.add(comp.refdes);
         setSelection([...next], next.has(comp.refdes) ? comp.refdes : [...next][0]);
@@ -111105,6 +111369,7 @@ function renderNets() {
     row.appendChild(ref);
     row.appendChild(meta);
 
+    row.toggleAttribute('data-hold-menu', true);
     row.addEventListener('contextmenu', (ev) => {
       ev.preventDefault();
       ev.stopPropagation();
@@ -111139,7 +111404,7 @@ function renderNets() {
           for (const grouped of visibleGroupNets(editor.circuit.nets.get(id))) next.add(grouped.id);
         }
         editor.selectedNets = next;
-      } else if (ev.ctrlKey || ev.metaKey) {
+      } else if (ev.ctrlKey || ev.metaKey || selectingMore()) {
         const next = new Set(editor.selectedNets);
         if (groupedIds.some((id) => editor.selectedNets.has(id))) for (const id of groupedIds) next.delete(id);
         else for (const id of groupedIds) next.add(id);
@@ -113689,7 +113954,7 @@ let logLine; __bind(() => { ({ logLine } = __require("src/web/status-bar-ui.js")
 let commit, markSettingsChanged, redo, render, setLabelSelection, setSelection, undo; __bind(() => { ({ commit, markSettingsChanged, redo, render, setLabelSelection, setSelection, undo } = __require("src/web/main.js")); });
 let appendContextItem, openMenuAt; __bind(() => { ({ appendContextItem, openMenuAt } = __require("src/web/context-menu.js")); });
 let el; __bind(() => { ({ element: el } = __require("src/web/dom.js")); });
-let inputText; __bind(() => { ({ inputText } = __require("src/web/touch-bar.js")); });
+let inputText, selectingMore; __bind(() => { ({ inputText, selectingMore } = __require("src/web/touch-bar.js")); });
 /**
  * The sizing window: each transistor's W, L and multiplier, the label its
  * size draws, and each passive's or source's value, in one grid to fill
@@ -114425,12 +114690,13 @@ function onMouseDown(ev) {
   ev.preventDefault();
   if (editing) finishEditing({ keep: true });
   // A size label's cell in the range keeps the range: its menu is for all.
-  if (cell.key === 'label' && !ev.shiftKey && inRange(cell)) {
+  const more = ev.shiftKey || selectingMore();
+  if (cell.key === 'label' && !more && inRange(cell)) {
     win.grid.focus();
     return;
   }
   win.grid.focus();
-  pick(cell, ev.shiftKey);
+  pick(cell, more);
   dragging = true;
 }
 
@@ -114632,8 +114898,9 @@ function build() {
   // A click on a size label's cell opens its menu (a drag ends elsewhere).
   grid.addEventListener('click', (ev) => {
     const cell = cellOf(ev.target);
-    if (cell?.key === 'label' && !ev.shiftKey) openLabelMenu(cell);
+    if (cell?.key === 'label' && !ev.shiftKey && !selectingMore()) openLabelMenu(cell);
   });
+  grid.toggleAttribute('data-hold-menu', true);
   grid.addEventListener('contextmenu', (ev) => {
     const cell = cellOf(ev.target);
     if (cell?.key !== 'label') return;
@@ -119515,6 +119782,7 @@ function installToolbarUi() {
     document.fonts?.ready?.then(scheduleToolbarFit);
   }
 
+  document.getElementById('btn-mode-highlight')?.toggleAttribute('data-hold-menu', true);
   document.getElementById('btn-mode-highlight')?.addEventListener('contextmenu', (ev) => {
     ev.preventDefault();
     ev.stopPropagation();
@@ -120190,6 +120458,8 @@ const ACTION_BUTTONS = [
   ['touch-delete', 'remove', null, 'remove'],
   ['touch-copy', 'transform', { key: 'c' }],
   ['touch-menu', 'menu', null, 'menu'],
+  ['touch-wire-corner', 'wireCorner', { key: '/' }],
+  ['touch-wire-back', 'wireBack', { key: 'Backspace' }],
   ['touch-clear-highlights', 'clearHighlights', { key: '8' }],
   ['touch-fit', 'fit', null, 'fit'],
   ['touch-finish', 'finish', { key: 'Enter' }],
@@ -120314,7 +120584,11 @@ __exports.createTouchInput = createTouchInput;
  *   hold                 the radial menu
  *   drag                 what `host.dragKind` tells: the view, an edit, a
  *                        selection box, or a tool that acts at the release
+ *   tap, then drag       a selection box, where the drag alone moves the view
  *   two fingers          the view moves and zooms
+ *
+ * When a finger stays on an object, each tap of a second finger picks one more
+ * object. If a finger moves first, the two fingers are a pinch.
  *
  * When a finger holds a ghost (a part on its way to its place, a copy, a
  * move), the ghost stays under that finger, and a second finger:
@@ -120357,6 +120631,9 @@ function createTouchInput(host) {
   // heading, angle, turns }, where kind is null, 'twist', or 'zoom'.
   let grip = null;
   let pinching = false;
+  // The second finger beside a held object, until it is a tap or a pinch:
+  // { id, start }.
+  let picker = null;
   let lastTap = null; // { x, y, at }
 
   const at = (ev) => ({ x: ev.clientX, y: ev.clientY });
@@ -120422,6 +120699,7 @@ function createTouchInput(host) {
   /** End the press with no effect: an edit on its way is canceled. */
   function abandon() {
     endGrip();
+    picker = null;
     if (!press) return;
     clearTimeout(press.timer);
     const { phase } = press;
@@ -120430,12 +120708,24 @@ function createTouchInput(host) {
     else if (phase === 'pan') host.panEnd();
   }
 
-  function startPinch() {
+  function startPinch(from = firstTwo()) {
     abandon();
     lastTap = null;
     pinching = true;
-    host.pinchStart(firstTwo());
+    host.pinchStart(from);
   }
+
+  /** A second finger beside one that stays on an object. */
+  function startPick(ev) {
+    clearTimeout(press.timer);
+    if (press.phase === 'radial') host.cancel();
+    press.phase = 'held';
+    lastTap = null;
+    picker = { id: ev.pointerId, start: ev };
+  }
+
+  /** The start of a press soon after a tap at the same place. */
+  const followsTap = (ev, when) => !!lastTap && when - lastTap.at < DOUBLE_TAP_MS && Math.hypot(ev.clientX - lastTap.x, ev.clientY - lastTap.y) < DOUBLE_TAP_REACH;
 
   function hold() {
     if (press?.phase !== 'wait') return;
@@ -120446,9 +120736,11 @@ function createTouchInput(host) {
   /** The press moved out of a tap: what its drag does. */
   function startDrag() {
     clearTimeout(press.timer);
-    lastTap = null;
     const { start } = press;
-    const kind = host.dragKind(start);
+    const again = followsTap(start, press.at);
+    lastTap = null;
+    let kind = host.dragKind(start);
+    if (kind === 'pan' && again && host.box) kind = 'box';
     press.phase = { pan: 'pan', aim: 'aim', draw: 'aim' }[kind] || 'drag';
     if (kind === 'pan') host.panStart(start);
     else if (kind === 'draw') host.tap(start);
@@ -120459,7 +120751,7 @@ function createTouchInput(host) {
   function tap(ev) {
     const now = Date.now();
     const idle = host.idle();
-    if (idle && lastTap && now - lastTap.at < DOUBLE_TAP_MS && Math.hypot(ev.clientX - lastTap.x, ev.clientY - lastTap.y) < DOUBLE_TAP_REACH) {
+    if (idle && followsTap(ev, now)) {
       lastTap = null;
       host.doubleTap(ev);
       return;
@@ -120509,10 +120801,11 @@ function createTouchInput(host) {
       if (pointers.size > 1) {
         if (pointers.size > 2) return;
         if ((press?.phase === 'aim' || press?.phase === 'drag') && host.ghost()) startGrip(ev.pointerId);
+        else if (press?.phase === 'held' || (['wait', 'radial'].includes(press?.phase) && host.holds?.(press.start))) startPick(ev);
         else startPinch();
         return;
       }
-      press = { id: ev.pointerId, start: ev, pen, phase: 'wait', timer: 0, last: ev };
+      press = { id: ev.pointerId, start: ev, pen, phase: 'wait', timer: 0, last: ev, at: Date.now() };
       if (host.down(ev)) press.phase = 'spent';
       else press.timer = setTimeout(hold, HOLD_MS);
     },
@@ -120526,6 +120819,15 @@ function createTouchInput(host) {
       }
       if (grip) {
         if (ev.pointerId === press.id || ev.pointerId === grip.id) moveGrip(ev);
+        return;
+      }
+      if (picker) {
+        // The pinch counts from where the fingers came down.
+        const from = [press.last, picker.start].map(at);
+        const now = firstTwo();
+        if (now.every((point, i) => Math.hypot(point.x - from[i].x, point.y - from[i].y) <= TOUCH_SLOP)) return;
+        startPinch(from);
+        host.pinch(now);
         return;
       }
       if (!press || press.id !== ev.pointerId) return;
@@ -120562,6 +120864,12 @@ function createTouchInput(host) {
         releaseGrip();
         return;
       }
+      if (picker?.id === ev.pointerId) {
+        picker = null;
+        host.pick(press.start, ev);
+        return;
+      }
+      if (press?.id === ev.pointerId) picker = null;
       // The finger that holds the ghost puts it down, also beside a second one.
       if (press?.id === ev.pointerId) endGrip();
       if (!press || press.id !== ev.pointerId) return;
@@ -120586,6 +120894,7 @@ function createTouchInput(host) {
         return;
       }
       if (grip?.id === ev.pointerId) endGrip();
+      else if (picker?.id === ev.pointerId) picker = null;
       else if (press?.id === ev.pointerId) abandon();
     },
   };
@@ -120752,8 +121061,12 @@ __exports.installTouchTips = installTouchTips;
 let HOLD_MS, TOUCH_SLOP; __bind(() => { ({ HOLD_MS, TOUCH_SLOP } = __require("src/web/touch-input.js")); });
 let withoutShortcut; __bind(() => { ({ withoutShortcut } = __require("src/web/touch-text.js")); });
 /**
- * The name of a button, shown by a hold: a finger has no hover, so it never
- * sees a tooltip. The hold does not press the button.
+ * A finger that holds a control. The name of a button shows: a finger has no
+ * hover, so it never sees a tooltip. An element with a menu of its own
+ * (`data-hold-menu`) opens it, as the right mouse button does: Safari on an
+ * iPhone and an iPad sends no `contextmenu` event. The hold does not press
+ * the control. The drawing and the desk of the Atlas have holds of their own
+ * (touch-input.js).
  */
 
 
@@ -120789,7 +121102,13 @@ function show(button) {
 }
 
 function installTouchTips() {
-  let press = null; // { button, x, y, timer, shown }
+  let press = null; // { button, x, y, timer, shown, menu }
+  let sent = false; // the hold opened the menu: the browser's own event goes
+  let swallow = null; // stops the click of a hold
+  const release = () => {
+    if (swallow) window.removeEventListener('click', swallow, true);
+    swallow = null;
+  };
   const drop = () => {
     window.clearTimeout(press?.timer);
     press = null;
@@ -120797,17 +121116,41 @@ function installTouchTips() {
   window.addEventListener('pointerdown', (ev) => {
     drop();
     hide();
+    release();
+    sent = false;
     if (ev.pointerType === 'mouse') return;
     // A rail slot with more tools opens its strip at a hold.
     // A swatch has only its color's name (aria-label).
-    const button = ev.target.closest?.('button[title]:not([title=""], .rail-flyout-proxy), button.swatch[aria-label]:not([aria-label=""])');
+    const menu = ev.target.closest?.('input, textarea') ? null : ev.target.closest?.('[data-hold-menu]');
+    const named = ev.target.closest?.('button[title]:not([title=""], .rail-flyout-proxy), button.swatch[aria-label]:not([aria-label=""])');
+    const button = named || menu;
     if (!button) return;
-    const held = { button, x: ev.clientX, y: ev.clientY, shown: false };
+    // The nearer of the two: a button in a row shows its name.
+    const opens = !!menu && (!named || named.contains(menu));
+    const held = { button, x: ev.clientX, y: ev.clientY, shown: false, menu: opens };
+    const { target } = ev;
     held.timer = window.setTimeout(() => {
       held.shown = true;
+      if (opens) {
+        // Where nothing takes the event, the hold is the browser's: it selects text.
+        sent = !target.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, view: window, button: 2, clientX: held.x, clientY: held.y }));
+        held.shown = sent;
+        return;
+      }
       show(button);
     }, HOLD_MS);
     press = held;
+  }, true);
+  // Chrome on Android sends its own event for the hold: one menu opens.
+  window.addEventListener('contextmenu', (ev) => {
+    if (!ev.isTrusted || !press?.menu) return;
+    if (sent) {
+      ev.preventDefault();
+      ev.stopImmediatePropagation();
+    } else {
+      window.clearTimeout(press.timer);
+      press.shown = true;
+    }
   }, true);
   window.addEventListener('pointermove', (ev) => {
     if (press && !press.shown && Math.hypot(ev.clientX - press.x, ev.clientY - press.y) > TOUCH_SLOP) drop();
@@ -120815,17 +121158,18 @@ function installTouchTips() {
   window.addEventListener('pointercancel', drop, true);
   window.addEventListener('pointerup', () => {
     if (!press) return;
-    const { button, shown } = press;
+    const { button, shown, menu } = press;
     drop();
     if (!shown) return;
-    hideTimer = window.setTimeout(hide, SHOWN_AFTER_MS);
-    const swallow = (ev) => {
-      if (!button.contains(ev.target)) return;
+    if (!menu) hideTimer = window.setTimeout(hide, SHOWN_AFTER_MS);
+    swallow = (ev) => {
+      // The menu can draw the held row again: its click is the next one.
+      if (!menu && !button.contains(ev.target)) return;
       ev.preventDefault();
       ev.stopImmediatePropagation();
     };
     window.addEventListener('click', swallow, { capture: true, once: true });
-    window.setTimeout(() => window.removeEventListener('click', swallow, true), HOLD_MS);
+    window.setTimeout(release, HOLD_MS);
   }, true);
 }
 

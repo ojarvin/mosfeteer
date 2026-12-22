@@ -1814,6 +1814,7 @@ function syncList() {
     ]);
     // A click shows the design on the desk, picked; a double-click (off its
     // name and tags) opens it.
+    row.toggleAttribute('data-hold-menu', true);
     row.addEventListener('contextmenu', (ev) => {
       if (ev.target.closest('input')) return;
       ev.preventDefault();

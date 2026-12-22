@@ -224,7 +224,10 @@ double tap on a part or a text edits its text as a double-click does
 opens the context menu, and on paper the insert menu. The touch bar's More
 opens the selection's menu. A hold
 opens the radial menu, which stays open when it is let go in the center
-(`keepRadialMenu`). The input is told by each event's `pointerType`, never
+(`keepRadialMenu`). A drag that follows a tap at the same place boxes where
+the drag alone pans. While a finger stays on an object, each tap of a second
+finger is a Shift-click there (`host.holds`, `host.pick`); if either finger
+moves first, the two are a pinch. The input is told by each event's `pointerType`, never
 by the device. The touch bar (`src/web/touch-bar.js`) shows after touch or
 pen input and goes after a mouse press; its buttons press the keys (Delete
 and Fit act directly), and Select more stands for a held Shift. In that state
@@ -236,7 +239,12 @@ focused text field of `MARKUP_FIELDS` and press Ctrl+, and Ctrl+. in it. Its sta
 page (after the press ends, so a tap acts where it landed), and the end of
 `style.css` sizes the controls from it: `--touch-h`, `--touch-h-sm` in dense
 rows, fields of 16 px, and submenus that open in place under their row. A
-hold on a button shows its title (`touch-tips.js`). Plots and reference
+hold on a button shows its title (`touch-tips.js`); on an element with
+`data-hold-menu` it sends the `contextmenu` event, which Safari on iOS never
+does, so a new right-click menu outside the drawing sets that attribute. An
+action that has a key also has a control in its window or on the touch bar.
+During a wire the bar has `/` and Backspace. Select more counts in the lists
+and the sizes table too. Plots and reference
 windows take two fingers, a tap, and a double tap through `installPinch`
 (`pinch-surface.js`), which stops their own drag. The toolbar's Undo and Redo always
 show, dim when there is nothing to take back.

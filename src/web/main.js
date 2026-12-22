@@ -6809,11 +6809,11 @@ canvasEl.addEventListener('keydown', (ev) => {
 
 /** A finger's or a pen's event as the left mouse button's. With Select more
  *  on, it is a Shift-click. */
-function touchPress(ev) {
+function touchPress(ev, more = selectingMore()) {
   return {
     type: ev.type, button: 0, buttons: 1, detail: 1, clientX: ev.clientX, clientY: ev.clientY,
     pointerId: ev.pointerId, pointerType: ev.pointerType, timeStamp: ev.timeStamp,
-    shiftKey: ev.shiftKey || selectingMore(), ctrlKey: ev.ctrlKey, metaKey: ev.metaKey, altKey: ev.altKey,
+    shiftKey: ev.shiftKey || more, ctrlKey: ev.ctrlKey, metaKey: ev.metaKey, altKey: ev.altKey,
     target: ev.target, preventDefault() {},
   };
 }
@@ -6894,6 +6894,12 @@ function mustSelectBeforeDrag(target) {
     return !multi.has(target.refdes);
   }
   return !(target.label && selLabels.has(target.label.id));
+}
+
+/** Whether the object under a finger is in the selection. */
+function targetSelected(target) {
+  if (target.kind === 'wire') return selectedNets.has(target.hit.net.id) || selectedWires.has(targetKey(target).slice('wire:'.length));
+  return target.label ? selLabels.has(target.label.id) : multi.has(target.refdes);
 }
 
 /** A point of the drawing on the selected object, where its menu opens:
@@ -6979,6 +6985,19 @@ const touchInput = touchSurface(canvasEl, {
   },
   box(ev) {
     beginMarqueeSelection(clientToWorld(ev.clientX, ev.clientY), { x: ev.clientX, y: ev.clientY }, { shiftKey: true });
+  },
+  /** A finger that stays on an object: a second one picks more. */
+  holds: (ev) => (editorIdle() || drag?.mode === 'radial' || drag?.mode === 'radialpending') && hasSelectableObjectAt(clientToWorld(ev.clientX, ev.clientY)),
+  pick(held, ev) {
+    const click = (event) => {
+      forgetClicks();
+      canvasMouseDown(event);
+      canvasMouseUp(event);
+    };
+    const target = targetAt(clientToWorld(held.clientX, held.clientY));
+    if (target && !targetSelected(target)) click(touchPress(held));
+    click(touchPress(ev, true));
+    forgetClicks();
   },
   aim: (ev) => {
     canvasMouseMove(liftedPress(ev));
@@ -7088,6 +7107,8 @@ afterRender(() => {
     menu: editorIdle() && !!selectionMenuPoint(),
     finish: !!wire?.source || annotationPoints.length > 0 || (labelMode === 'box' && !annotationStart && selection),
     cancel: selection || !editorIdle(),
+    wireCorner: !!wire?.source,
+    wireBack: !!wire?.points?.length,
     clearHighlights: labelMode === 'highlight',
   });
   syncUndoButtons();

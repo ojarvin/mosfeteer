@@ -52,7 +52,7 @@ function gappedAndMarked() {
 
 describe('timing diagram arrows, marks and spans', { skip: browserSkip() }, () => {
   let h;
-  before(async () => { h = await start({ docs: { clocked: clockAndQ(), phased: twoPhases(), undrawn: undrawn(), noted: clockAndQ(), beaten: beaten(), repeated: clockAndQ(), ramped: clockAndQ(), bused: clockAndQ(), broken: clockAndQ(), long: longSequence(), sparse: clockAndQ(), leadless: clockAndQ(), gapped: gappedAndMarked(), unphased: gappedAndMarked(), renamed: clockAndQ(), colored: clockAndQ(), markColored: gappedAndMarked() }, width: 1500, height: 950 }); });
+  before(async () => { h = await start({ docs: { stepped: clockAndQ(), clocked: clockAndQ(), phased: twoPhases(), undrawn: undrawn(), noted: clockAndQ(), beaten: beaten(), repeated: clockAndQ(), ramped: clockAndQ(), bused: clockAndQ(), broken: clockAndQ(), long: longSequence(), sparse: clockAndQ(), leadless: clockAndQ(), gapped: gappedAndMarked(), unphased: gappedAndMarked(), renamed: clockAndQ(), colored: clockAndQ(), markColored: gappedAndMarked() }, width: 1500, height: 950 }); });
   after(async () => { const errors = h.exceptions(); await h.stop(); assert.deepEqual(errors, []); });
 
   const parts = () => h.evaluate(`window.__circuit().labels.filter((l) => l.timing?.part).map((l) => ({ part: l.timing.part, text: l.text, item: l.timing.item, curve: !!l.curve }))`);
@@ -108,6 +108,53 @@ describe('timing diagram arrows, marks and spans', { skip: browserSkip() }, () =
     await h.until(specIs('(t) => t.gaps === false'));
     await h.evaluate(`${h.module('beats-ui.js')}.then((m) => m.toggleTimingDialog())`);
     await h.until(`!document.querySelector('.timing-dialog .timing-pairs-matrix')`);
+  });
+
+  test('the line under the grid moves the cursor, sets a level, and sets analog values; a name picks its row', async () => {
+    await h.open('stepped');
+    await h.key('K', { shiftKey: true });
+    await h.until(`!!document.querySelector('.timing-dialog .timing-grid')`);
+    const press = (label) => h.evaluate(`[...document.querySelectorAll('.timing-dialog button')].find((b) => (b.getAttribute('aria-label') || b.textContent) === ${JSON.stringify(label)}).click()`);
+    const foot = () => h.evaluate(`document.querySelector('.timing-grid-foot').textContent`);
+    const bits = async () => (await spec())?.rows.map((r) => r.bits);
+    const start = await bits();
+    assert.equal(await foot(), 'Slot 1 of 4');
+    await press('Slot after');
+    await press('Slot after');
+    assert.equal(await foot(), 'Slot 3 of 4');
+    assert.deepEqual(await bits(), start, 'no slot flips');
+    await h.evaluate(`document.querySelectorAll('.timing-grid-name')[1].click()`);
+    await press('Low');
+    await h.until(specIs(`(t) => t.rows[1].bits === '0001'`));
+    await press('Analog');
+    await h.until(`!document.querySelector('.timing-value').hidden`);
+    const type = (text) => h.evaluate(`(() => { const i = document.querySelector('.timing-value'); i.focus(); i.value = ${JSON.stringify(text)}; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    const cells = () => h.evaluate(`[...document.querySelectorAll('.timing-grid-line')[1].querySelectorAll('.timing-cell:not(.new)')].map((c) => c.title)`);
+    await type('0.5');
+    await h.evaluate(`document.querySelector('.timing-value').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))`);
+    assert.equal((await cells())[2], '0.5');
+    assert.equal(await foot(), 'Slot 4 of 4', 'Enter goes on');
+    assert.equal(await h.evaluate(`document.activeElement.className`), 'timing-value');
+    // A press on a different slot sets the value where it was typed. The page
+    // sends blur events only with the focus.
+    await h.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+    await h.evaluate(`document.querySelector('.timing-value').focus()`);
+    await type('-0.25');
+    await h.evaluate(`document.querySelectorAll('.timing-grid-line')[1].querySelectorAll('.timing-cell')[0].dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))`);
+    assert.equal((await cells())[3], '-0.25');
+    await h.send('Emulation.setFocusEmulationEnabled', { enabled: false });
+    assert.equal(await foot(), 'Slot 1 of 4');
+    await press('Rename');
+    assert.equal(await h.evaluate(`document.activeElement.className`), 'timing-grid-name-input');
+    await h.evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`);
+    // The button of an arrow, pressed again, lets go of it.
+    await h.evaluate(`document.querySelectorAll('.timing-grid-name')[0].click()`);
+    await press('Slot after');
+    await press('Arrow');
+    assert.equal(await h.evaluate(`!!document.querySelector('.timing-edge.pending')`), true);
+    await press('Arrow');
+    assert.equal(await h.evaluate(`!!document.querySelector('.timing-edge.pending')`), false);
+    await h.evaluate(`${h.module('beats-ui.js')}.then((m) => m.toggleTimingDialog())`);
   });
 
   test('an edit is the design\'s timing at once; Annotate draws it, and every edit after redraws it in place', async () => {
@@ -390,7 +437,7 @@ describe('timing diagram arrows, marks and spans', { skip: browserSkip() }, () =
     await gridKey('b');
     assert.deepEqual(await breaks(), [{ at: 1 }]);
     await h.until(`document.querySelectorAll('#canvas .timing-break').length === 1`);
-    assert.match(await h.evaluate(`document.querySelector('.timing-grid-foot').textContent`), /slot 2 of 4, broken/);
+    assert.match(await h.evaluate(`document.querySelector('.timing-grid-foot').textContent`), /Slot 2 of 4, broken/);
     await gridKey('b');
     assert.deepEqual(await breaks(), [{ at: 1, rows: true }]);
     await h.until(`document.querySelectorAll('#canvas .timing-break').length === 2`);

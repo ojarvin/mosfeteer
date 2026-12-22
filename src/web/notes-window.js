@@ -539,6 +539,7 @@ function build() {
   view.addEventListener('mouseover', onViewOver);
   view.addEventListener('mouseout', onViewOut);
   view.addEventListener('click', onViewClick);
+  view.toggleAttribute('data-hold-menu', true);
   view.addEventListener('contextmenu', onViewContextMenu);
   view.addEventListener('keydown', (ev) => {
     if (ev.key === 'Enter' && ev.target === view) { ev.preventDefault(); startEditing(); }

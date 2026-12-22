@@ -11,7 +11,7 @@ import { svgString, texToLabelMarkup } from '../core/render.js';
 import { DRAWING_EXPORT_OPTIONS, hasDrawableSelection, selectionSubset } from '../core/selection-drawing.js';
 import { GRID } from '../core/grid.js';
 import { copySelectionSource } from './copy-paste.js';
-import { canvasEl, beatStripEl, beatListEl, beatHintEl, presenterEl, presenterStageEl, presenterCountEl } from './elements.js';
+import { canvasEl, beatStripEl, beatListEl, beatHintEl, beatLookEl, presenterBarEl, presenterEl, presenterStageEl, presenterCountEl } from './elements.js';
 import { logLine, hintLine } from './status-bar-ui.js';
 import { animateViewTo, fitView, fittedView } from './canvas-view.js';
 import { afterMenu, closeComponentContextMenu, appendContextItem, openMenuAt } from './context-menu.js';
@@ -31,7 +31,8 @@ import { COLOR_PALETTE, colorToken, resolveColor } from '../core/style.js';
 import { plainNameText } from '../core/tex-markup.js';
 import { openPalette } from './color-palette.js';
 import { helpKeyNodes, platformKeys } from './key-text.js';
-import { inputHint } from './touch-bar.js';
+import { inputHint, selectingMore, usingTouch } from './touch-bar.js';
+import { TOUCH_SLOP } from './touch-input.js';
 
 export function activeBeatIndex() {
   if (!editor.activeBeatId) return null;
@@ -178,7 +179,7 @@ export function addBeatHere() {
   const current = activeBeatIndex();
   const index = current === null ? editor.circuit.beats.length : current + 1;
   commit(() => addBeat(editor.circuit, { index }));
-  logLine(`added beat ${index + 1}${editor.circuit.beats.length === 1 ? '. To hide parts from this beat on, select them and press h. To dim them, press Shift+H.' : ''}`);
+  logLine(`added beat ${index + 1}${editor.circuit.beats.length === 1 ? '. To hide parts from this beat on, select them and click Hide in the beats window (h).' : ''}`);
   setActiveBeat(index);
 }
 
@@ -205,7 +206,7 @@ export function selectedBeatIndices() {
 }
 
 /** A click on a beat chip: plain shows it (and picks it alone); Ctrl/Cmd
- * toggles it in the picked set and Shift picks the range from the anchor,
+ * (or the touch bar's Select more) toggles it in the picked set and Shift picks the range from the anchor,
  * leaving the beat on screen as it was. */
 function clickBeatChip(i, ev) {
   const beat = editor.circuit.beats[i];
@@ -215,7 +216,7 @@ function clickBeatChip(i, ev) {
     const anchor = editor.circuit.beats.findIndex((b) => b.id === editor.beatAnchorId);
     const from = anchor === -1 ? (activeBeatIndex() ?? i) : anchor;
     editor.selectedBeatIds = new Set(editor.circuit.beats.slice(Math.min(from, i), Math.max(from, i) + 1).map((b) => b.id));
-  } else if (ev.ctrlKey || ev.metaKey) {
+  } else if (ev.ctrlKey || ev.metaKey || selectingMore()) {
     if (editor.selectedBeatIds.has(beat.id)) editor.selectedBeatIds.delete(beat.id);
     else editor.selectedBeatIds.add(beat.id);
     editor.beatAnchorId = beat.id;
@@ -226,10 +227,10 @@ function clickBeatChip(i, ev) {
   render();
 }
 
-/** Merge the picked beats into one, at the first of them (core/beats.js
- *  mergeBeats): most visible look, switches closed in any, first highlight. */
-function mergePickedBeats() {
-  const indices = selectedBeatIndices();
+/** Merge the beats `indices` (the picked ones) into one, at the first of
+ *  them (core/beats.js mergeBeats): most visible look, switches closed in
+ *  any, first highlight. */
+function mergePickedBeats(indices = selectedBeatIndices()) {
   if (indices.length < 2) {
     hintLine('BEATS: Ctrl- or Shift-click two or more beats to merge them');
     return;
@@ -248,7 +249,8 @@ let chipDragged = false;
 /** Drag a chip along the strip to move its beat. A press that never leaves
  *  the chip stays a click. */
 function beginBeatChipDrag(index, chip, ev) {
-  if (ev.button !== 0) return;
+  // A finger scrolls the strip: the beat's menu moves the beat.
+  if (ev.button !== 0 || ev.pointerType === 'touch') return;
   const start = { x: ev.clientX, y: ev.clientY };
   let target = null;
   let dragging = false;
@@ -275,7 +277,7 @@ function beginBeatChipDrag(index, chip, ev) {
     if (before === -1) groups.at(-1)?.classList.add('drop-after');
     else groups[before].classList.add('drop-before');
   };
-  const up = () => {
+  const up = (upEv) => {
     window.removeEventListener('pointermove', move);
     window.removeEventListener('pointerup', up);
     window.removeEventListener('pointercancel', up);
@@ -284,7 +286,7 @@ function beginBeatChipDrag(index, chip, ev) {
     // The click that ends a drag is not a click on the chip.
     chipDragged = true;
     setTimeout(() => { chipDragged = false; }, 0);
-    if (target === null || target === index) return;
+    if (upEv.type === 'pointercancel' || target === null || target === index) return;
     commit(() => moveBeat(editor.circuit, index, target));
     logLine(`Moved beat ${index + 1} to position ${target + 1}. Each beat looks the same as before.`);
     editor.beatStripKey = '';
@@ -331,8 +333,17 @@ export function toggleSelectionInBeat(target = 'hide') {
     hintLine('BEATS: select parts or labels to show, dim, or hide');
     return;
   }
-  const view = resolveBeat(editor.circuit, index);
-  const presence = ids.every((id) => beatPresence(view, id) === target) ? 'show' : target;
+  setSelectionPresence(index, ids, looksLike(index, ids, target) ? 'show' : target);
+}
+
+/** Does all of `ids` have the look `presence` in beat `index`? */
+function looksLike(index, ids, presence) {
+  const view = allBeatViews()[index];
+  return ids.every((id) => beatPresence(view, id) === presence);
+}
+
+/** Show, dim, or hide `ids` from beat `index` on. */
+function setSelectionPresence(index, ids, presence) {
   commit(() => setPresenceFrom(editor.circuit, index, ids, presence));
   logLine(`${PRESENCE_DONE[presence]} from beat ${index + 1}: ${ids.join(', ')}`);
   render();
@@ -352,6 +363,9 @@ export const plainMarkup = plainNameText;
 export const beatLabel = (index) => plainMarkup(beatTitle(editor.circuit, index));
 const switchGroupName = (c) => (switchPhase(c) ? `${plainMarkup(switchPhase(c))} switches` : c.refdes);
 
+/** Are all of these switches closed, in the drawing or in beat `index`? */
+const allClosed = (groups, index) => groups.every((c) => (index === null ? switchState(c) : switchStateAt(editor.circuit, c.refdes, index)) === 'closed');
+
 /** s: open or close the selected switches, with the rest of their phases --
  * in the drawing, or from the beat on screen on. */
 export function flipSelectedSwitches() {
@@ -361,8 +375,7 @@ export function flipSelectedSwitches() {
     hintLine('SWITCH: select a switch to open or close its phase');
     return;
   }
-  const stateOf = (c) => (index === null ? switchState(c) : switchStateAt(editor.circuit, c.refdes, index));
-  const next = groups.every((c) => stateOf(c) === 'closed') ? 'open' : 'closed';
+  const next = allClosed(groups, index) ? 'open' : 'closed';
   commit(() => {
     for (const c of groups) {
       if (index === null) editor.circuit.setSwitchState(c.refdes, next);
@@ -373,10 +386,28 @@ export function flipSelectedSwitches() {
   render();
 }
 
-function beatHintText(index) {
+function beatHintText(index, ids) {
   if (!editor.circuit.beats.length) return 'Add a beat (+) to start.';
-  if (index === null) return 'Whole drawing. Alt+→ steps into the beats.';
-  return 'h hides · Shift+H dims · s flips a switch';
+  if (index === null) return inputHint('Whole drawing · click a beat to edit it (Alt+→)');
+  if (!ids.length) return 'Select parts or labels to show, dim, or hide.';
+  const what = ids.length > 1 ? `${ids.length} objects` : editor.circuit.components.has(ids[0]) ? ids[0] : 'the label';
+  return `Show, dim, or hide ${what} from beat ${index + 1} on.`;
+}
+
+/** The buttons under the beats, as the selection looks in the beat on the
+ *  screen: show, dim, hide, and its switches. */
+function syncBeatLook(index, ids) {
+  if (!beatLookEl) return;
+  beatLookEl.hidden = !editor.circuit.beats.length;
+  for (const button of beatLookEl.querySelectorAll('[data-beat-look]')) {
+    button.disabled = index === null || !ids.length;
+    button.setAttribute('aria-pressed', String(!button.disabled && looksLike(index, ids, button.dataset.beatLook)));
+  }
+  const flip = beatLookEl.querySelector('#beat-flip');
+  const switches = selectedSwitchGroups({ onBeat: index !== null });
+  flip.disabled = !switches.length;
+  setText(flip, !switches.length ? 'Flip switch' : allClosed(switches, index) ? 'Open switch' : 'Close switch');
+  beatLookEl.querySelector('#beat-menu').disabled = index === null && !editor.selectedBeatIds.size;
 }
 
 /** The strip's dot for one beat: how does the selection look in it? */
@@ -403,8 +434,9 @@ export function renderBeatStrip() {
       chip.classList.toggle('picked', editor.selectedBeatIds.size > 1 && editor.selectedBeatIds.has(editor.circuit.beats[i]?.id));
     }
     setText(beatHintEl, editor.selectedBeatIds.size > 1
-      ? `${editor.selectedBeatIds.size} beats picked — Delete removes them · right-click to merge them · Esc lets go`
-      : beatHintText(index));
+      ? inputHint(`${editor.selectedBeatIds.size} beats picked · click ⋯ to merge or delete them · Esc lets go`)
+      : beatHintText(index, ids));
+    syncBeatLook(index, ids);
   };
   const key = `${visible}|${editor.modelRevision}|${editor.circuit.beats.length}|${ids.join(',')}|${editor.circuit.beats.map((beat) => beat.name).join('|')}`;
   if (key === editor.beatStripKey && beatStripEl.hidden === !visible) {
@@ -437,6 +469,7 @@ export function renderBeatStrip() {
     button.dataset.beatIndex = String(i);
     button.setAttribute('aria-pressed', String(i === index));
     button.title = beatLabel(i);
+    button.toggleAttribute('data-hold-menu', true);
     const number = document.createElement('span');
     number.className = 'beat-chip-number';
     number.textContent = String(i + 1);
@@ -530,6 +563,7 @@ function openBeatMenu(index, x, y) {
   if (note) appendContextItem(group, note.text, note.run);
   const picked = editor.selectedBeatIds.has(editor.circuit.beats[index]?.id) ? editor.selectedBeatIds.size : 1;
   if (picked > 1) appendContextItem(group, `Merge ${picked} beats`, () => mergePickedBeats());
+  else appendContextItem(group, 'Merge with the next beat', () => mergePickedBeats([index, index + 1]), { disabled: index === editor.circuit.beats.length - 1 });
   appendContextItem(group, picked > 1 ? `Delete ${picked} beats` : 'Delete beat', () => deleteBeat(index), { danger: true, shortcut: 'Del' });
   menu.appendChild(group);
   const rect = menu.getBoundingClientRect();
@@ -896,6 +930,7 @@ function openTimingDialog() {
       const name = nameText(element('span', { class: 'timing-grid-name' }), row.source);
       if (row.follows) name.title = `${plainMarkup(baseOf(row).source)} inverted`;
       else if (row.signal) name.title = 'Rename (double-click)';
+      name.addEventListener('click', () => pickRow(r));
       name.addEventListener('dblclick', () => editName(r, name));
       const swatch = colorSwatch(row.color, `${plainMarkup(row.source)}: color`, (token) => {
         row.color = token;
@@ -951,11 +986,29 @@ function openTimingDialog() {
       });
       grid.append(element('div', { class: 'timing-grid-line' }, [element('span', { class: 'timing-grid-label' }, [swatch, name]), cells, shift]));
     });
-    const count = element('div', { class: 'timing-grid-foot', text: !rows.length ? 'no rows yet: add a signal below'
-      : state.cursor.slot < n ? `slot ${state.cursor.slot + 1} of ${n}${state.notes.breaks.some((item) => item.at === state.cursor.slot) ? ', broken' : ''}` : `after slot ${n}: type to add one` });
-    grid.append(count);
-    removeRow.disabled = !rows[state.cursor.row]?.signal;
+    syncCursor();
+  };
+
+  // The controls that follow the cursor: its slot, the value there, and the
+  // actions of its row.
+  function syncCursor() {
+    const n = length();
+    const { slot } = state.cursor;
     const cursorRow = rows[state.cursor.row];
+    setText(slotText, !rows.length ? 'No rows yet: add a signal below'
+      : slot < n ? `Slot ${slot + 1} of ${n}${state.notes.breaks.some((item) => item.at === slot) ? ', broken' : ''}` : `New slot ${n + 1}`);
+    slotBack.disabled = !rows.length || slot === 0;
+    slotNext.disabled = !rows.length || slot >= n;
+    const typed = !!(cursorRow?.analog || cursorRow?.bus);
+    const level = cursorRow && slot < n ? shown(cursorRow, slot) : '';
+    levelButtons.hidden = !cursorRow || typed;
+    lowButton.setAttribute('aria-pressed', String(level === '0'));
+    highButton.setAttribute('aria-pressed', String(level === '1'));
+    valueInput.hidden = !typed;
+    valueInput.placeholder = cursorRow?.bus ? 'a' : 'not set';
+    if (!valueFor) valueInput.value = level;
+    removeRow.disabled = !cursorRow?.signal;
+    renameButton.disabled = !cursorRow?.signal;
     analogButton.disabled = !cursorRow?.signal;
     analogButton.setAttribute('aria-pressed', String(!!cursorRow?.analog));
     busButton.disabled = !cursorRow?.signal;
@@ -967,6 +1020,19 @@ function openTimingDialog() {
     shorterButton.disabled = !cursorRow || (cursorRow.height || 2) <= 2;
     for (const button of edgeButtons) button.disabled = !cursorRow || !!cursorRow.analog || !!cursorRow.bus;
     renderWords();
+  }
+
+  /** Put the cursor on a row and change no slot. The row stays in place, so
+   *  the second click of a double-click lands on the same name. */
+  const pickRow = (r) => {
+    if (state.entry !== null) {
+      state.entry = null;
+      renderGrid();
+    }
+    state.cursor.row = r;
+    grid.querySelector('.timing-cell.cursor')?.classList.remove('cursor');
+    grid.querySelectorAll('.timing-grid-row')[r]?.children[state.cursor.slot]?.classList.add('cursor');
+    syncCursor();
   };
 
   // A double-click on a signal's name edits it in place. Enter or a click
@@ -1207,7 +1273,7 @@ function openTimingDialog() {
       item('break', index, `slot ${cut.at + 1}`, [element('div', { class: 'segmented' }, [each])]);
     });
     const hint = state.pending
-      ? `${state.pending.kind === 'arrow' ? 'Arrow' : 'Span'} from ${edgeName(state.pending.from)}: pick the other edge (${state.pending.kind === 'arrow' ? 'a' : 's'} at the cursor, or click it); Esc cancels`
+      ? `${state.pending.kind === 'arrow' ? 'Arrow' : 'Span'} from ${edgeName(state.pending.from)}: pick the other edge (${state.pending.kind === 'arrow' ? 'a' : 's'} at the cursor, or click it) · click ${state.pending.kind === 'arrow' ? 'Arrow' : 'Span'} again to cancel (Esc)`
       : !state.notes.arrows.length && !state.notes.marks.length && !state.notes.spans.length && !state.notes.breaks.length ? 'Click an edge to annotate it' : '';
     notesBox.append(
       element('span', { class: 'timing-pairs-title', text: 'Annotations' }),
@@ -1225,7 +1291,13 @@ function openTimingDialog() {
   }
   function noteButton(text, title, kind) {
     const node = element('button', { type: 'button', text, title, 'aria-pressed': String(state.pending?.kind === kind) });
-    node.addEventListener('click', () => { grid.focus(); noteAt(kind); });
+    node.addEventListener('click', () => {
+      grid.focus();
+      // Pressed again at the edge where it began, the button lets go of it.
+      const { row, slot } = state.cursor;
+      if (state.pending?.kind === kind && rows[row] && sameEdge(state.pending.from, edgeRef(row, slot))) cancelPending();
+      else noteAt(kind);
+    });
     return node;
   }
   const setCell = (level, { advance = false } = {}) => {
@@ -1430,17 +1502,68 @@ function openTimingDialog() {
     grid.querySelector('.timing-cell.cursor')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   });
 
+  // Under the grid, the cursor for a finger: it goes along the slots with no
+  // change to them, and sets a slot's level or value.
+  const moveSlot = (by) => {
+    state.cursor.slot = Math.max(0, Math.min(length(), state.cursor.slot + by));
+    renderGrid();
+    grid.querySelector('.timing-cell.cursor')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  };
+  const slotText = element('span', { class: 'segmented-label timing-grid-foot', 'aria-live': 'polite' });
+  const slotBack = button('Slot before', 'The slot before (←)', () => moveSlot(-1), { icon: 'chevron-left' });
+  const slotNext = button('Slot after', 'The slot after (→)', () => moveSlot(1), { icon: 'chevron-right' });
+  const lowButton = button('Low', 'Low (0)', () => setCell('0'));
+  const highButton = button('High', 'High (1)', () => setCell('1'));
+  const levelButtons = segmented('Level of the slot', [lowButton, highButton]);
+  const valueInput = element('input', { type: 'text', class: 'timing-value', autocapitalize: 'off', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Value of the slot', title: 'Value of the slot (Enter goes to the next slot)' });
+  // The slot that the text in the field is for: a click elsewhere in the
+  // grid moves the cursor before the field gives up its text.
+  let valueFor = null;
+  const commitValue = ({ advance }) => {
+    if (!valueFor) return;
+    const back = state.cursor;
+    const text = valueInput.value.trim();
+    state.cursor = valueFor;
+    valueFor = null;
+    const bus = !!rows[state.cursor.row]?.bus;
+    if (!bus) {
+      state.entry = text;
+      commitEntry({ advance });
+    } else if (/^[A-Za-z0-9]$/.test(text)) setCell(text, { advance });
+    else status.textContent = 'A bus value is one letter or digit. Its text goes under Bus values.';
+    if (!advance) state.cursor = back;
+    renderGrid();
+  };
+  valueInput.addEventListener('input', () => { valueFor ||= { ...state.cursor }; });
+  valueInput.addEventListener('blur', () => commitValue({ advance: false }));
+  valueInput.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && valueFor) {
+      event.preventDefault();
+      event.stopPropagation();
+      valueFor = null;
+      renderGrid();
+      return;
+    }
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
+    if (valueFor) commitValue({ advance: true });
+    else moveSlot(1);
+    valueInput.select();
+  });
+
   const slotInput = element('input', { type: 'number', min: '1', max: '64', step: '1', value: String(state.slot), 'aria-label': 'Slot width in cells' });
   slotInput.addEventListener('change', () => { state.slot = Math.max(1, Math.round(Number(slotInput.value)) || DEFAULT_SLOT_CELLS); redraw(); });
   // A button; with `icon` an icon-only one (its text the accessible name).
-  const button = (text, title, action, { icon = null, className = '' } = {}) => {
+  function button(text, title, action, { icon = null, className = '' } = {}) {
     const node = element('button', { type: 'button', title, class: `${icon ? 'icon-button' : ''} ${className}`.trim() || undefined, ...(icon ? { 'aria-label': text } : { text }) });
     if (icon) node.prepend(buttonIcon(icon));
     node.addEventListener('click', () => { action(); grid.focus(); });
     return node;
-  };
+  }
   // A segmented group of icon buttons, as the style panel's.
-  const segmented = (label, buttons) => element('div', { class: 'segmented', role: 'group', 'aria-label': label }, buttons);
+  function segmented(label, buttons) {
+    return element('div', { class: 'segmented', role: 'group', 'aria-label': label }, buttons);
+  }
   const fromBeats = button('Read beats', 'Read the waves from the beats', () => {
     rows.forEach((row) => {
       // A signal of the diagram's own has no switches to read.
@@ -1483,6 +1606,9 @@ function openTimingDialog() {
     element('div', { class: 'timing-dialog-options' }, children),
   ]);
   const removeRow = button('Remove row', 'Remove the cursor row', removeSignal, { icon: 'trash' });
+  // Its press leaves the focus with the field that it opens.
+  const renameButton = element('button', { type: 'button', text: 'Rename', title: 'Rename the cursor row (double-click its name)' });
+  renameButton.addEventListener('click', () => editName(state.cursor.row, grid.querySelectorAll('.timing-grid-name')[state.cursor.row]));
   // The cursor row's kind and size: analog (a signal's values from -1 to 1),
   // held through each slot rather than joined straight, and its height.
   const toggleAnalog = () => {
@@ -1564,6 +1690,7 @@ function openTimingDialog() {
     element('div', { class: 'timing-dialog-body' }, [
       element('p', { class: 'timing-dialog-legend', text: 'Each row is a phase or a signal. Each column is a slot. Click a slot to change it.' }),
       grid,
+      element('div', { class: 'timing-dialog-options timing-cursor' }, [segmented('Cursor', [slotBack, slotText, slotNext]), levelButtons, valueInput]),
       element('details', { class: 'timing-keys' }, [
         element('summary', { text: 'Keyboard' }),
         element('div', { class: 'timing-key-list' }, TIMING_KEYS.map(([keys, text]) => element('div', { class: 'help-row' }, [
@@ -1599,7 +1726,7 @@ function openTimingDialog() {
         segmented('Analog', [analogButton, holdButton]),
         busButton,
       ]),
-      section('Signals', [element('div', { class: 'timing-signal-field' }, [signalInput, addButton]), removeRow], 'timing-signal-controls'),
+      section('Signals', [element('div', { class: 'timing-signal-field' }, [signalInput, addButton]), renameButton, removeRow], 'timing-signal-controls'),
       wordsBox,
       pairsBox,
       notesBox,
@@ -1695,10 +1822,13 @@ export function openPresenter(start = activeBeatIndex() ?? 0) {
   const request = presenterEl.requestFullscreen?.();
   request?.then(() => { if (editor.presenter) editor.presenter.fullscreen = true; }).catch(() => {});
   showPresenterFrame(false);
+  showPresenterBar();
 }
 
 function closePresenter() {
   if (!editor.presenter) return;
+  clearTimeout(presenterBarTimer);
+  presenterEl.classList.remove('sketching', 'erasing', 'bar-shown');
   const { index } = editor.presenter;
   editor.presenter = null;
   presenterEl.hidden = true;
@@ -1707,6 +1837,49 @@ function closePresenter() {
   // Come back to the beat the talk stopped at.
   setActiveBeat(index < editor.circuit.beats.length ? index : null);
   canvasEl.focus({ preventScroll: true });
+}
+
+// The presenter's bar goes this long after the last move or tap.
+const PRESENTER_BAR_MS = 2500;
+let presenterBarTimer = 0;
+
+/** Show the presenter's bar for a moment; when sketching, it stays. */
+function showPresenterBar() {
+  if (!editor.presenter || !presenterBarEl) return;
+  const { blank, sketch, erasing, index } = editor.presenter;
+  const button = (name) => presenterBarEl.querySelector(`[data-present="${name}"]`);
+  button('back').disabled = index === 0 && !blank;
+  button('next').disabled = index === editor.circuit.beats.length - 1 && !blank;
+  button('blank').setAttribute('aria-pressed', String(!!blank));
+  button('sketch').setAttribute('aria-pressed', String(!!sketch));
+  button('eraser').setAttribute('aria-pressed', String(!!erasing));
+  for (const name of ['eraser', 'undo']) button(name).hidden = !sketch;
+  presenterEl.classList.add('bar-shown');
+  clearTimeout(presenterBarTimer);
+  if (!sketch) presenterBarTimer = setTimeout(() => presenterEl.classList.remove('bar-shown'), PRESENTER_BAR_MS);
+}
+
+const PRESENTER_ACTIONS = {
+  back: () => presenterStep(-1),
+  next: () => presenterStep(1),
+  blank: () => blankPresenter(),
+  sketch: () => setPresenterSketch(!editor.presenter.sketch),
+  eraser: () => {
+    editor.presenter.erasing = !editor.presenter.erasing;
+    presenterEl.classList.toggle('erasing', editor.presenter.erasing);
+  },
+  undo: () => undoPresenterStroke(),
+  close: () => closePresenter(),
+};
+
+function blankPresenter() {
+  editor.presenter.blank = !editor.presenter.blank;
+  showPresenterFrame(false);
+}
+
+function undoPresenterStroke() {
+  undoSketch();
+  showPresenterFrame(false);
 }
 
 const PRESENTER_MOVE_MS = 520;
@@ -1808,6 +1981,26 @@ function presenterStep(delta) {
   showPresenterFrame();
 }
 
+/** A swipe steps as a page turns: to the left goes on, to the right back. */
+function swipePresenter(ev) {
+  if (ev.pointerType === 'mouse' || editor.presenter?.sketch || !ev.isPrimary) return;
+  const start = { x: ev.clientX, y: ev.clientY };
+  const end = (upEv) => {
+    window.removeEventListener('pointerup', end);
+    window.removeEventListener('pointercancel', end);
+    const across = upEv.clientX - start.x;
+    if (upEv.type === 'pointercancel' || Math.abs(across) < SWIPE_PX || Math.abs(across) < Math.abs(upEv.clientY - start.y)) return;
+    presenterSwipedAt = performance.now();
+    presenterStep(across < 0 ? 1 : -1);
+  };
+  window.addEventListener('pointerup', end);
+  window.addEventListener('pointercancel', end);
+}
+const SWIPE_PX = 4 * TOUCH_SLOP;
+// A click this soon after a swipe is a part of the swipe.
+const SWIPE_CLICK_MS = 100;
+let presenterSwipedAt = -Infinity;
+
 // ----- sketching when presenting ---------------------------------------------
 // j shows the sketch over the beat and draws on it as the Sketch tool does
 // (sketch-ui.js): a drag draws, Shift-drag erases, Ctrl/Cmd+Z steps back. A
@@ -1834,18 +2027,21 @@ function presenterWorld(ev) {
 function setPresenterSketch(on) {
   if (!editor.presenter) return;
   editor.presenter.sketch = on;
+  editor.presenter.erasing = false;
   presenterEl.classList.toggle('sketching', on);
+  presenterEl.classList.remove('erasing');
   presenterStroke = null;
   showPresenterFrame(false);
+  showPresenterBar();
 }
 
 function presenterSketchDown(ev) {
-  if (!editor.presenter?.sketch || ev.button !== 0) return;
+  if (!editor.presenter?.sketch || ev.button !== 0 || !ev.isPrimary || presenterBarEl?.contains(ev.target)) return;
   const world = presenterWorld(ev);
   if (!world) return;
   ev.preventDefault();
   presenterEl.setPointerCapture?.(ev.pointerId);
-  sketchDown(world, { shiftKey: ev.shiftKey, radius: ERASER_PX / world.scale });
+  sketchDown(world, { shiftKey: ev.shiftKey || editor.presenter.erasing, radius: ERASER_PX / world.scale });
   presenterStroke = { path: null };
   // Erasing draws nothing of its own.
   if (!liveSketchPoints()) return;
@@ -1896,8 +2092,7 @@ export function onPresenterKey(ev) {
     return;
   }
   if (editor.presenter.sketch && (ev.ctrlKey || ev.metaKey) && key.toLowerCase() === 'z') {
-    undoSketch();
-    showPresenterFrame(false);
+    undoPresenterStroke();
     ev.preventDefault();
     return;
   }
@@ -1907,17 +2102,32 @@ export function onPresenterKey(ev) {
   else if (back.includes(key)) presenterStep(-1);
   else if (key === 'Home') presenterStep(-editor.circuit.beats.length);
   else if (key === 'End') presenterStep(editor.circuit.beats.length);
-  else if (key === '.' || key === 'b') {
-    editor.presenter.blank = !editor.presenter.blank;
-    showPresenterFrame(false);
-  } else if (key === 'Escape') closePresenter();
+  else if (key === '.' || key === 'b') blankPresenter();
+  else if (key === 'Escape') closePresenter();
   else return;
   ev.preventDefault();
 }
 
 export function installBeatsUi() {
   // Sketching, a click draws; otherwise it steps on (and a right click back).
-  presenterEl?.addEventListener('click', () => { if (!editor.presenter?.sketch) presenterStep(1); });
+  presenterEl?.addEventListener('click', () => {
+    if (editor.presenter?.sketch || performance.now() - presenterSwipedAt < SWIPE_CLICK_MS) return;
+    presenterStep(1);
+    if (usingTouch()) showPresenterBar();
+  });
+  presenterEl?.toggleAttribute('data-hold-menu', true);
+  presenterEl?.addEventListener('pointerdown', swipePresenter);
+  presenterEl?.addEventListener('pointermove', (ev) => { if (ev.pointerType === 'mouse' && !presenterStroke) showPresenterBar(); });
+  // A button leaves the keys with the presenter, and its click is no step.
+  presenterBarEl?.addEventListener('mousedown', (ev) => ev.preventDefault());
+  presenterBarEl?.addEventListener('contextmenu', (ev) => { ev.preventDefault(); ev.stopPropagation(); });
+  presenterBarEl?.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    const action = ev.target.closest('[data-present]')?.dataset.present;
+    if (!action || !editor.presenter) return;
+    PRESENTER_ACTIONS[action]();
+    showPresenterBar();
+  });
   presenterEl?.addEventListener('contextmenu', (ev) => {
     ev.preventDefault();
     if (!editor.presenter?.sketch) presenterStep(-1);
@@ -1931,6 +2141,18 @@ export function installBeatsUi() {
     if (editor.presenter?.fullscreen && document.fullscreenElement !== presenterEl) closePresenter();
   });
   document.getElementById('beat-add')?.addEventListener('click', addBeatHere);
+  // The canvas keeps the keyboard, as with the beats.
+  beatLookEl?.addEventListener('mousedown', (ev) => ev.preventDefault());
+  beatLookEl?.addEventListener('click', (ev) => {
+    const look = ev.target.closest('[data-beat-look]')?.dataset.beatLook;
+    const index = activeBeatIndex();
+    if (look && index !== null) setSelectionPresence(index, beatSelectionIds(), look);
+    else if (ev.target.closest('#beat-flip')) flipSelectedSwitches();
+    else if (ev.target.closest('#beat-menu')) {
+      const at = ev.target.closest('#beat-menu').getBoundingClientRect();
+      openBeatMenu(editor.selectedBeatIds.size > 1 ? selectedBeatIndices()[0] : index, at.left, at.bottom);
+    }
+  });
   document.getElementById('beat-present')?.addEventListener('click', () => openPresenter());
   document.getElementById('btn-present')?.addEventListener('click', () => openPresenter());
   document.getElementById('btn-phase-beats')?.addEventListener('click', addPhaseBeats);
@@ -1949,5 +2171,5 @@ export function installBeatsUi() {
   document.getElementById('btn-beats')?.addEventListener('click', toggleBeatStrip);
   document.getElementById('btn-window-beats')?.addEventListener('click', toggleBeatStrip);
   document.getElementById('btn-window-timing')?.addEventListener('click', toggleTimingDialog);
-  if (beatStripEl) beatWindow = floatingWindow(beatStripEl, { key: 'beats', place: PLACE.bottomCenter, toggleKey: 'B', help: 'beats' });
+  if (beatStripEl) beatWindow = floatingWindow(beatStripEl, { key: 'beats', place: PLACE.bottomCenter, toggleKey: 'B', help: 'beats', short: true });
 }
