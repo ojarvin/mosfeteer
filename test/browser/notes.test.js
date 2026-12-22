@@ -4,7 +4,7 @@
 
 import { describe, before, after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { start, sleep, browserSkip } from './harness.js';
 import { amplifier } from './fixtures.js';
@@ -874,5 +874,34 @@ describe('design notes', { skip: browserSkip() }, () => {
     assert.deepEqual(field, [`Intro\n\n![[${id}|Table.]]\n\n![[child]]\n`, true]);
     await finish();
     await h.key('N', { shiftKey: true });
+  });
+
+  test('Undo a moment after typing takes back those notes alone, and Redo brings them back', async () => {
+    await writeFile(join(h.workspace, 'undone.json'), JSON.stringify(amplifier()));
+    await h.open('undone');
+    if (!await h.evaluate(`!!document.querySelector('.notes-window:not([hidden])')`)) await h.key('N', { shiftKey: true });
+    await h.until(`!!document.querySelector('.notes-window:not([hidden])')`);
+    const kept = () => h.evaluate(`${h.module('editor-state.js')}.then((m) => ({ notes: m.editor.circuit.notes, part: m.editor.circuit.components.has('R9') }))`);
+    const before = await kept();
+    await h.evaluate(`window.__run('add resistor R9 --at 2400 2400')`);
+    if (await h.evaluate(`document.querySelector('.notes-source').hidden`)) await h.evaluate(`document.querySelector('.notes-view').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`);
+    await h.until(`!document.querySelector('.notes-source').hidden`);
+    const type = (text) => h.evaluate(`(() => { const field = document.querySelector('.notes-source'); field.focus(); field.value += ${JSON.stringify(text)}; field.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    // No pause between the typing and Undo.
+    await type(' one');
+    const typed = await kept();
+    await h.click('#btn-undo');
+    assert.deepEqual(await kept(), { notes: before.notes, part: true }, 'only the notes');
+    await h.runTimers(2000);
+    await h.click('#btn-redo');
+    assert.deepEqual(await kept(), typed);
+    // A drawing edit at once after typing: two steps.
+    await type(' two');
+    await h.evaluate(`window.__run('rm R9')`);
+    assert.equal((await kept()).part, false);
+    await h.click('#btn-undo');
+    assert.equal((await kept()).part, true);
+    await h.click('#btn-undo');
+    assert.deepEqual(await kept(), typed);
   });
 });

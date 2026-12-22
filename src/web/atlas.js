@@ -33,7 +33,7 @@ import { wheelIntent, lerpView, pinchOf, pinchedView } from './gestures.js';
 import { easeInOut, easeOut, easeSpring } from './easing.js';
 import { editor } from './editor-state.js';
 import {
-  addDocumentFiles, allowFolderAccess, renameDesign, chooseWorkspaceFolder, hasUnsavedChanges, onDocumentListChange, openDocumentDialog, persistence, openDocumentPath, requestDocumentAction, saveCircuit, startNewDocument,
+  addDocumentFiles, allowFolderAccess, followOwnWrite, renameDesign, chooseWorkspaceFolder, hasUnsavedChanges, onDocumentListChange, openDocumentDialog, persistence, openDocumentPath, requestDocumentAction, saveCircuit, startNewDocument,
   deleteDocuments,
 } from './document-session.js';
 import { fittedView, holdViewMoving, maxViewW, safeSides } from './canvas-view.js';
@@ -2472,14 +2472,18 @@ async function saveTags(entry, text) {
       else if (clean) await saveCircuit();
       else {
         editor.syncGeneration += 1;
-        const data = await persistence.load(editor.currentDocumentPath);
-        const document = { ...data.state };
-        if (tags.length) document.tags = tags;
-        else delete document.tags;
-        const saved = await persistence.save({ path: editor.currentDocumentPath }, document, { overwrite: true });
-        editor.lastSeenRevision = saved?.revision || null;
-        editor.lastCircuitTag = saved?.etag || null;
-        editor.syncGeneration += 1;
+        editor.saveInFlight += 1;
+        try {
+          const data = await persistence.load(editor.currentDocumentPath);
+          const document = { ...data.state };
+          if (tags.length) document.tags = tags;
+          else delete document.tags;
+          const saved = await persistence.save({ path: editor.currentDocumentPath }, document, { overwrite: true });
+          followOwnWrite(data, saved);
+        } finally {
+          editor.saveInFlight -= 1;
+          editor.syncGeneration += 1;
+        }
         logLine(`${entry.name}: ${tags.length ? tags.map((tag) => `#${tag}`).join(' ') : 'tags cleared'} (the file has the tags now; the other changes of the design are still unsaved)`);
       }
     } else {

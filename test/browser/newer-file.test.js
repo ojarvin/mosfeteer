@@ -1,0 +1,223 @@
+/** A design's file changed outside its window: whatever the window does in
+ *  between (a rename, a tag, a checkpoint, a reload), it never writes over
+ *  the newer file without asking, and it never drops its unsaved changes. */
+
+import { describe, before, after, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { start, sleep, stillDesk, browserSkip } from './harness.js';
+import { twoResistors } from './fixtures.js';
+
+const DESIGNS = ['switched', 'program', 'renamed', 'tagged', 'pinned', 'drafted', 'clean', 'system', 'part', 'slow', 'next'];
+
+describe('a file newer than its window', { skip: browserSkip() }, () => {
+  let h;
+  before(async () => { h = await start({ docs: Object.fromEntries(DESIGNS.map((name) => [name, twoResistors()])), width: 1400, height: 900 }); });
+  after(async () => { const errors = h.exceptions(); await h.stop(); assert.deepEqual(errors, []); });
+
+  const session = (body) => h.evaluate(`${h.module('document-session.js')}.then(async (m) => { ${body} })`);
+  const design = (body) => h.evaluate(`${h.module('editor-state.js')}.then(({ editor }) => ${body})`);
+  const synced = () => session('await m.syncActiveCircuit(); await m.syncActiveCircuit();');
+  const pathOf = (name) => join(h.workspace, `${name}.json`);
+  const file = (name) => JSON.parse(readFileSync(pathOf(name), 'utf8'));
+  const outside = (name) => writeFileSync(pathOf(name), JSON.stringify({ ...file(name), notes: 'Written outside' }));
+  const title = () => h.evaluate(`document.querySelector('dialog.confirm-dialog[open] h2')?.textContent || ''`);
+  const answer = async (heading, button) => {
+    await h.until(`${heading}.test(document.querySelector('dialog.confirm-dialog[open] h2')?.textContent || '')`);
+    await h.evaluate(`[...document.querySelectorAll('dialog.confirm-dialog[open] button')].find((b) => ${button}.test(b.textContent)).click()`);
+    await h.until(`!document.querySelector('dialog.confirm-dialog[open]')`);
+  };
+  /** The design open with an unsaved resistor, R9. */
+  const edited = async (name) => {
+    await h.open(name);
+    await synced();
+    await h.evaluate(`window.__run('add resistor R9 --at 2400 0')`);
+  };
+  /** Save asks before it writes over the file `name`, and Cancel keeps it. */
+  const saveAsks = async (name) => {
+    await session('m.saveCircuit();');
+    await answer(/Overwrite the newer file/, /Cancel/);
+    assert.equal(file(name).notes, 'Written outside');
+    assert.equal(await design(`editor.circuit.components.has('R9')`), true);
+  };
+  /** Leave the page as a closed window does, its draft written; the function
+   *  returned opens it again. */
+  const reload = async (query = '') => {
+    await session('m.flushDraft();');
+    // Unsaved changes: the browser asks before it leaves, and is told to.
+    let left = false;
+    const leaving = h.send('Page.navigate', { url: 'about:blank' }).then(() => { left = true; });
+    while (!left) {
+      await h.send('Page.handleJavaScriptDialog', { accept: true }).catch(() => {});
+      await sleep(20);
+    }
+    await leaving;
+    await h.until(`location.href === 'about:blank'`);
+    return async () => {
+      await h.send('Page.navigate', { url: `http://127.0.0.1:${h.port}/${query}` });
+      await h.until(`typeof window.__circuit === 'function' && document.readyState === 'complete' && !document.getElementById('startup-cover')`, 20000);
+      await h.evaluate(`(() => { const a = document.getElementById('atlas'); if (a && !a.hidden) document.getElementById('atlas-close')?.click(); })()`);
+    };
+  };
+
+  test('a command on a different design does not replace the design with unsaved changes', async () => {
+    await edited('switched');
+    const response = await fetch(`http://127.0.0.1:${h.port}/api/circuits/part/cmd`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cmd: 'notes set hello' }) });
+    assert.equal(response.status, 200);
+    await synced();
+    assert.deepEqual(await design(`[editor.currentCircuitName, editor.circuit.components.has('R9')]`), ['switched', true]);
+    assert.match(await h.evaluate(`document.getElementById('log').textContent`), /A command changed part\./);
+    // Saved, it follows the next one.
+    await session('await m.saveCircuit();');
+    await synced();
+    assert.equal(await design('editor.currentCircuitName'), 'switched');
+  });
+
+  test('a file that a program changed stays newer over the next polls: Save asks', async () => {
+    await edited('program');
+    outside('program');
+    await synced();
+    await answer(/The file changed on disk/, /Decide later/);
+    await synced();
+    await saveAsks('program');
+  });
+
+  test('a rename does not take the newer version as this window\'s own', async () => {
+    await edited('renamed');
+    outside('renamed');
+    await synced();
+    await answer(/The file changed on disk/, /Decide later/);
+    await session(`await m.renameDesign(${JSON.stringify(pathOf('renamed'))}, 'renamed2');`);
+    await synced();
+    assert.equal(await title(), '', 'offered already');
+    await saveAsks('renamed2');
+  });
+
+  test('tags set in the Atlas do not take the newer version as this window\'s own', async () => {
+    await edited('tagged');
+    outside('tagged');
+    await synced();
+    await answer(/The file changed on disk/, /Decide later/);
+    await h.click('#app-mark');
+    await h.until(`${h.module('atlas.js')}.then((m) => { const s = m.atlasSnapshot(); return !!s && !s.busy && s.tiles.length > 0; })`, 10000);
+    const { screen } = (await stillDesk(h)).tiles.find((tile) => tile.name === 'tagged');
+    await h.tap(screen.x + screen.w / 2, screen.y + screen.h / 2, { button: 'right' });
+    await h.until(`!document.querySelector('.component-context-menu').hidden`);
+    await h.evaluate(`[...document.querySelectorAll('.component-context-menu button')].find((b) => /Tags/.test(b.textContent)).click()`);
+    await h.until(`document.activeElement?.classList.contains('atlas-tags')`);
+    await h.evaluate(`(() => { const input = document.activeElement; input.value = 'bias'; input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); })()`);
+    await h.until(`/the file has the tags now/.test(document.getElementById('log').textContent)`);
+    assert.deepEqual(file('tagged').tags, ['bias']);
+    await saveAsks('tagged');
+    await h.click('#atlas-close');
+    await h.until(`document.getElementById('atlas').hidden`);
+  });
+
+  test('a history change does not write the version read earlier over a newer file', async () => {
+    await edited('pinned');
+    await session('await m.saveCircuit();');
+    await h.key('Y');
+    await h.until(`!!document.querySelector('.history-entry .history-remove')`);
+    await h.evaluate(`window.__run('add resistor R10 --at 2400 400')`);
+    outside('pinned');
+    await synced();
+    await answer(/The file changed on disk/, /Decide later/);
+    const entries = file('pinned').history.entries.length;
+    await h.click('.history-entry .history-remove');
+    await h.until(`/Cannot change the history/.test(document.getElementById('log').textContent)`);
+    assert.equal(file('pinned').notes, 'Written outside');
+    assert.equal(file('pinned').history.entries.length, entries);
+    // The list was read again: now the change goes in, and Save still asks.
+    await h.until(`/changed outside/.test(document.querySelector('.history-message').textContent)`);
+    await h.click('.history-entry .history-remove');
+    await h.until(`/Removed the save point/.test(document.getElementById('log').textContent)`);
+    assert.equal(file('pinned').notes, 'Written outside');
+    await saveAsks('pinned');
+    await h.key('Y');
+  });
+
+  test('a design renamed in the Atlas is relinked in the open design too, its other changes still unsaved', async () => {
+    await h.open('system');
+    await h.evaluate(`window.__run('link R1 part')`);
+    await session('await m.saveCircuit();');
+    await h.evaluate(`window.__run('add resistor R9 --at 2400 0')`);
+    await session(`await m.renameDesign(${JSON.stringify(pathOf('part'))}, 'part2');`);
+    await synced();
+    assert.equal(await title(), '', 'no question about this window\'s own write');
+    assert.equal(await design(`editor.circuit.components.get('R1').link`), 'part2');
+    assert.equal(file('system').components.some((c) => c.refdes === 'R9'), false);
+    assert.equal(await session('return m.hasUnsavedChanges();'), true);
+    await session('await m.saveCircuit();');
+    const written = file('system').components;
+    assert.equal(written.find((c) => c.refdes === 'R1').link, 'part2');
+    assert.ok(written.some((c) => c.refdes === 'R9'));
+  });
+
+  test('a save answered after a different design was opened leaves the one opened alone', async () => {
+    for (const write of ['m.saveCircuit()', `m.renameDesign(${JSON.stringify(pathOf('slow'))}, 'slow2')`]) {
+      await edited('slow');
+      await session(`
+        const { save } = m.persistence;
+        const held = new Promise((resolve) => { window.__release = resolve; });
+        m.persistence.save = async (...args) => { m.persistence.save = save; const answer = await save(...args); await held; return answer; };
+        window.__writing = ${write};
+      `);
+      await h.open('next');
+      await h.evaluate(`(async () => { window.__release(); await window.__writing; return true; })()`);
+      assert.deepEqual(await design(`[editor.currentCircuitName, editor.currentDocumentPath, document.getElementById('circuit-name').value]`), ['next', pathOf('next'), 'next']);
+      assert.equal(await session('return m.hasUnsavedChanges();'), false);
+    }
+    assert.ok(file('slow2').components.some((c) => c.refdes === 'R9'), 'the save went in');
+  });
+
+  test('a file changed while the window was closed: the draft is kept, and the newer version is offered', async () => {
+    await edited('drafted');
+    let again = await reload();
+    outside('drafted');
+    await again();
+    await synced();
+    await answer(/The file changed on disk/, /Decide later/);
+    await saveAsks('drafted');
+    // With nothing unsaved, the window takes the newer file.
+    await h.open('clean');
+    await synced();
+    again = await reload();
+    outside('clean');
+    await again();
+    await h.until(`${h.module('editor-state.js')}.then((m) => m.editor.circuit.notes === 'Written outside')`);
+  });
+
+  test('browser-only: a file changed while the page was closed is loaded, or Save asks', async () => {
+    const folder = `(await (await navigator.storage.getDirectory()).getDirectoryHandle('designs', { create: true }))`;
+    await h.send('Page.addScriptToEvaluateOnNewDocument', { source: `window.showDirectoryPicker = async () => ${folder};` });
+    const put = (name, state) => h.evaluate(`(async () => { const writable = await (await ${folder}.getFileHandle('${name}.json', { create: true })).createWritable(); await writable.write(${JSON.stringify(JSON.stringify(state))}); await writable.close(); })()`);
+    const notesOf = async (name) => JSON.parse(await h.evaluate(`(async () => (await (await ${folder}.getFileHandle('${name}.json')).getFile()).text())()`)).notes;
+    const newer = { ...twoResistors(), notes: 'Written outside' };
+    const openHere = async (name) => {
+      await session(`m.openDocumentPath('browser://designs/${name}.json');`);
+      await h.untilDiscarding(`${h.module('editor-state.js')}.then((m) => m.editor.currentCircuitName === '${name}')`);
+    };
+    await (await reload('?browser-only=1'))();
+    await put('one', twoResistors());
+    await put('two', twoResistors());
+    await session('await m.chooseWorkspaceFolder();');
+    await openHere('one');
+    let again = await reload('?browser-only=1');
+    // The private folder belongs to the origin: its page writes it.
+    await h.send('Page.navigate', { url: `http://127.0.0.1:${h.port}/icon.svg` });
+    await h.until(`location.pathname === '/icon.svg' && document.readyState === 'complete'`);
+    await put('one', newer);
+    await again();
+    await h.until(`${h.module('editor-state.js')}.then((m) => m.editor.circuit.notes === 'Written outside')`);
+    await openHere('two');
+    await h.evaluate(`window.__run('add resistor R9 --at 2400 0')`);
+    await put('two', newer);
+    again = await reload('?browser-only=1');
+    await again();
+    assert.equal(await design(`editor.circuit.components.has('R9')`), true);
+    await session('m.saveCircuit();');
+    await answer(/Overwrite the newer file/, /Cancel/);
+    assert.equal(await notesOf('two'), 'Written outside');
+  });
+});

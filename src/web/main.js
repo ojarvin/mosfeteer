@@ -535,6 +535,14 @@ function settingsOnly(a, b) {
   return keys.every((key) => SETTINGS_KEYS.has(key) || same(key));
 }
 
+/** Whether the documents (as text) differ in their settings alone, and undo
+ *  can take the difference back: it keeps the windows and the sketch as they are. */
+function settingsStep(after, before) {
+  if (after === before) return false;
+  const [a, b] = [JSON.parse(after), JSON.parse(before)];
+  return settingsOnly(a, b) && [...SETTINGS_KEYS].some((key) => key !== 'windows' && key !== 'sketch' && JSON.stringify(a[key]) !== JSON.stringify(b[key]));
+}
+
 /** A settings adjustment can start: remember the document as it is. */
 export function beginSettingsEdit() {
   if (!settingsBefore) settingsBefore = snapshot();
@@ -546,7 +554,7 @@ export function endSettingsEdit() {
   settingsBefore = null;
   if (!before) return;
   const after = snapshot();
-  if (after === before || !settingsOnly(JSON.parse(after), JSON.parse(before))) return;
+  if (!settingsStep(after, before)) return;
   rememberHistory(before, true);
   future.length = 0;
 }
@@ -673,7 +681,9 @@ let suppressNetNameChoice = false;
 
 export function recordHistoryEntry(startSnapshot, trim = true, feedback = 'now') {
   if (!startSnapshot) return;
-  // A drawing edit ends any settings adjustment open beside it.
+  // A drawing edit ends any settings adjustment open beside it: notes typed
+  // just before the edit are an undo step of their own.
+  if (settingsBefore && settingsStep(startSnapshot, settingsBefore)) rememberHistory(settingsBefore, trim);
   settingsBefore = null;
   rememberHistory(startSnapshot, trim);
   future.length = 0;
@@ -768,6 +778,8 @@ export function applyJson(blob, { document: replacesDocument = false } = {}) {
   if (previewTransaction) cancelPreviewTransaction();
   // A ring acts on what was under its press, which goes with the old circuit.
   if (drag?.mode === 'radial') closeRadialMenu();
+  // An adjustment of the document before this one is no step of this one.
+  settingsBefore = null;
   // Loads, undo, and redo replace the document; they are not new commits.
   pendingFeedbackSnapshot = null;
   // A draft endpoint belongs to the currently visible circuit. Never carry it
@@ -843,6 +855,8 @@ function restoreToolState(state) {
 
 export function undo() {
   putBackDrag();
+  // Notes typed a moment ago are the last step.
+  endSettingsEdit();
   const toolState = captureToolState();
   if (!history.length) {
     hintLine('nothing to undo');
@@ -873,6 +887,7 @@ function settingsRestored(from, to) {
 
 export function redo() {
   putBackDrag();
+  endSettingsEdit();
   const toolState = captureToolState();
   if (!future.length) {
     hintLine('nothing to redo');

@@ -14,10 +14,12 @@ The server serializes load/run/save per document and writes atomically. The
 browser synchronizes the active document by revision/ETag and pauses polling
 while hidden. Save invalidates stale sync responses. A window saves over the
 version it is based on: every write of the open file sends that revision
-(`baseRevision`, the HTTP adapter), and the server refuses one over a file
-changed since with code `changed` (the browser-only adapter compares the
-file's time). Save then asks before overwriting; the window-state writes
-skip. The live sync leaves a newer file alone while the window has unsaved
+(`baseRevision`), and the server (or the browser-only adapter) refuses one
+over a file changed since with code `changed`. Save then asks before
+overwriting; the window-state writes skip. The draft keeps the revision too,
+so a file changed while the window was closed is found after a reload. A
+write of the window's own (a tag, a checkpoint, a rename) moves the base on
+only from that same version (`followOwnWrite`). The live sync leaves a newer file alone while the window has unsaved
 changes, and keeps its base revision, so that Save asks; it offers each
 newer version once (`offerDiskVersion`): Reload from disk, Overwrite the
 file, or Decide later. A newer revision whose drawing is the window's base
@@ -28,7 +30,8 @@ fixture directory. Each browser window keeps its own local draft
 new window starts, unless it holds unsaved changes; a full storage gives up
 closed windows' drafts first, and a failed draft write is reported once. When the CLI switches the active document, only
 the most recently focused window follows, and none does while another window
-already shows it.
+already shows it. A window with unsaved changes never follows: it says so in
+the log.
 
 A new design is named before its first save: its name field has focus, and
 Enter there saves it. Ctrl+S with no name asks for one at the field (a ring

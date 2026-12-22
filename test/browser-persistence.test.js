@@ -230,6 +230,25 @@ test('saving over a file another window changed asks first', async () => {
   await persistence.save({ path }, { ...drawing(), tags: ['mine'] }, { overwrite: true });
 });
 
+test('a save over a newer file asks also after the Atlas read that file', async () => {
+  const disk = fakeDisk();
+  const home = disk.folder('home', { 'amp.json': JSON.stringify(drawing()) });
+  const persistence = createBrowserPersistenceAdapter({
+    storage: memoryStorage(),
+    windowImpl: { showOpenFilePicker: async () => [await home.getFileHandle('amp.json')] },
+    handleStore: memoryHandleStore(),
+  });
+  const { path } = await persistence.pickFile({ mode: 'open' });
+  const { revision: baseRevision } = await persistence.load(path, { open: true });
+  disk.touch(home, 'amp.json', JSON.stringify({ ...drawing(), tags: ['theirs'] }));
+  await persistence.load(path);
+  await assert.rejects(persistence.save({ path }, drawing(), { overwrite: true, baseRevision }), (error) => error.code === 'changed');
+  assert.match(home.files.get('amp.json').text, /theirs/);
+  const saved = await persistence.save({ path }, drawing(), { overwrite: true, baseRevision, force: true });
+  await persistence.save({ path }, { ...drawing(), tags: ['mine'] }, { overwrite: true, baseRevision: saved.revision });
+  assert.match(home.files.get('amp.json').text, /mine/);
+});
+
 test('a folder is the workspace: listed, saved into, and deleted from in place', async () => {
   const disk = fakeDisk();
   const designs = disk.folder('designs', {

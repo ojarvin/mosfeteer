@@ -22,7 +22,7 @@ import { floatingWindow, windowToggle } from './floating-window.js';
 import { confirmChoice } from './file-dialog.js';
 import { formatModifiedTime } from './modified-time.js';
 import { appendContextItem, openMenuAt } from './context-menu.js';
-import { hasUnsavedChanges, openStateAsNewDesign, persistence, saveCircuit, writeDrawingAsSaved } from './document-session.js';
+import { followOwnWrite, hasUnsavedChanges, openStateAsNewDesign, persistence, saveCircuit, writeDrawingAsSaved } from './document-session.js';
 import { showStateInReference } from './reference-window.js';
 import { logLine } from './status-bar-ui.js';
 import { applyJson, recordHistoryEntry, render, snapshot } from './main.js';
@@ -60,26 +60,27 @@ async function refresh() {
     const data = await persistence.load(path);
     if (path !== editor.currentDocumentPath) return;
     const base = historyText(data.state);
-    file = { path, state: data.state, base, entries: historyEntries(data.state.history, base) };
+    file = { path, state: data.state, revision: data.revision || null, base, entries: historyEntries(data.state.history, base) };
   } catch (err) {
     file = { path, error: err.message };
   }
   renderList();
 }
 
-/** Write `history` into the file in place of the one there. */
+/** Write `history` into the file in place of the one there. A file changed
+ *  after the list read it is not written over: the list reads it again. */
 async function writeHistory(history, done) {
   if (!file?.state || busy) return false;
-  const { path, state, base } = file;
+  const { path, state, base, revision } = file;
   busy = true;
   try {
     editor.syncGeneration += 1;
-    const data = await persistence.save({ path }, { ...state, history }, { overwrite: true, historyBase: base });
+    editor.saveInFlight += 1;
+    const data = await persistence.save({ path }, { ...state, history }, { overwrite: true, historyBase: base, baseRevision: revision });
     if (path === editor.currentDocumentPath) {
       // The open design carries the file's history from now on.
       editor.circuit.history = data.history ?? data.state?.history ?? history;
-      editor.lastSeenRevision = data.revision || editor.lastSeenRevision;
-      editor.lastCircuitTag = data.etag || editor.lastCircuitTag;
+      followOwnWrite({ revision }, data);
     }
     if (done) logLine(done);
     return true;
@@ -88,6 +89,7 @@ async function writeHistory(history, done) {
     return false;
   } finally {
     busy = false;
+    editor.saveInFlight -= 1;
     editor.syncGeneration += 1;
     await refresh();
   }
