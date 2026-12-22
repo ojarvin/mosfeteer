@@ -94,8 +94,8 @@ export const GUIDES = Object.freeze([
     steps: [
       'Open the web version in Safari. Tap Share, then Add to Home Screen. Open Mosfeteer from the Home Screen.',
       'The app has a storage of its own. It does not see designs that you saved in Safari.',
-      'Give a design a name to keep it. After that, the app saves your changes when you leave the app or open a different design. The Atlas shows all the designs in the app.',
-      'To keep a version in the history, open **More** and tap **Save**.',
+      'Give a design a name. To save it, open **More** and tap **Save**. An orange dot shows that there are unsaved changes. The Atlas shows all the designs in the app.',
+      'When you open a different design, the app asks if you want to save or discard your changes.',
       'The app also opens without a network. When a new version is ready, a message shows. Tap **Update** to use it.',
       'A PDF from the app has a picture for each page. For a PDF with text that you can select, use Safari or a computer.',
       'To copy a design out of the app, open **More**, tap **Files and history**, and tap **Copy to Files…**. Then select a place, for example iCloud Drive.',

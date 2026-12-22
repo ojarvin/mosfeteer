@@ -82,13 +82,10 @@ changes only with them; the build strips comments and indentation from the
 program (`scripts/strip_source.mjs`). A page opened from a file gets no
 worker, but the same files.
 
-A design in that browser folder saves itself on a phone or a tablet
-(`savesItself`, document-session.js): `autosave` writes it when the
-page is hidden and before a different design opens, so no question is asked.
-It does not write after each edit: the dot shows the edits until then, and
-the draft keeps them. An autosave adds no save point: only Save does, and it
-stays enabled there. A refused write (the file changed) stops it until a
-Save, which asks. A design with no name yet has only its draft.
+No design saves itself, on a phone too: only Save writes the drawing, so a
+different design asks to save or discard the edits. The draft keeps them, and
+it is written at once when the page is hidden, because a phone can end a
+hidden app.
 
 Core keyboard vocabulary. The editor keys -- the keymap's first section,
 'anywhere in the editor' (`EDITOR_KEYS`, `src/web/toolbar.js`): the window,

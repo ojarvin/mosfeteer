@@ -135,45 +135,38 @@ describe('browser-only, on a web host', { skip: browserSkip() }, () => {
     };
   })`).then((text) => (text ? JSON.parse(text) : null));
 
-  test('on a phone a design saves itself, and its history keeps only the saves of the user', async () => {
+  test('on a phone no design saves itself: a different design asks to save or discard the edits', async () => {
     const { identifier } = await h.send('Page.addScriptToEvaluateOnNewDocument', { source: `for (const name of ['showDirectoryPicker', 'showOpenFilePicker', 'showSaveFilePicker']) delete window[name];` });
     await h.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
     await h.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
     await reload();
     await h.until(`document.getElementById('circuit-select').value.endsWith('.json')`, 10000);
     const name = await h.evaluate(`document.getElementById('circuit-select').value.split('/').at(-1)`);
-    const { historyEntries, historyText } = await import('../../src/core/save-history.js');
-    const points = (design) => historyEntries(design.history, historyText(design)).map((entry) => entry.id);
-    const before = await stored(name);
+    const has = async (part) => JSON.stringify((await stored(name)).components).includes(part);
+    const dirty = () => h.evaluate(`!document.getElementById('dirty-dot').hidden`);
     await h.evaluate(`window.__run('add capacitor C41 --at 400 400')`);
-    assert.equal(await h.evaluate(`document.getElementById('dirty-dot').hidden`), false);
-    // An edit stays unsaved until the user leaves the app.
     await h.passTime(5000);
-    assert.equal(await h.evaluate(`document.getElementById('dirty-dot').hidden`), false, 'no write after each edit');
     await h.evaluate(`(() => {
       Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
       document.dispatchEvent(new Event('visibilitychange'));
       delete document.hidden;
     })()`);
-    await h.until(`document.getElementById('dirty-dot').hidden`, 8000);
-    const after = await stored(name);
-    assert.match(JSON.stringify(after.components), /C41/);
-    assert.deepEqual(points(after), points(before), 'no save point of its own');
-    // A Save adds a save point, also with no edit after the last autosave.
-    assert.equal(await h.evaluate(`document.getElementById('btn-save').disabled`), false);
+    await h.settle();
+    assert.equal(await dirty(), true, 'the edit stays unsaved');
+    assert.equal(await has('C41'), false, 'not in the file');
+    assert.ok(await h.evaluate(`Object.values(localStorage).some((text) => text.includes('C41'))`), 'in the draft');
+    // Save writes it.
     await h.evaluate(`document.getElementById('btn-save').click()`);
-    let saved = after;
-    for (let i = 0; i < 50 && points(saved).length === points(after).length; i += 1) {
-      await h.settle();
-      saved = await stored(name);
-    }
-    assert.equal(points(saved).length, points(after).length + 1);
-    // To leave the design asks no question.
+    await h.until(`document.getElementById('dirty-dot').hidden`, 8000);
+    assert.equal(await has('C41'), true);
+    // A different design asks, and Discard leaves the file as it was.
     await h.evaluate(`window.__run('add capacitor C42 --at 480 400')`);
     await h.evaluate(`document.getElementById('btn-new-document').click()`);
+    await h.until(`document.getElementById('switch-dialog').open`, 5000);
+    assert.equal(await has('C42'), false);
+    await h.evaluate(`[...document.querySelectorAll('#switch-dialog button')].find((b) => b.textContent.startsWith('Discard')).click()`);
     await h.until(`!JSON.stringify(window.__circuit()).includes('C42')`, 8000);
-    assert.equal(await h.evaluate(`document.getElementById('switch-dialog')?.open || false`), false);
-    assert.match(JSON.stringify((await stored(name)).components), /C42/);
+    assert.equal(await has('C42'), false, 'the edit is gone');
     await h.send('Emulation.setTouchEmulationEnabled', { enabled: false });
     await h.send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false });
     await h.send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
