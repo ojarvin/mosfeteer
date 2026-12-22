@@ -211,6 +211,15 @@ menu), or a drag (a zoom box). The browser's `contextmenu` event of a right
 press never acts: `src/web/right-press.js` stops it, whether it comes before
 the release (Linux) or after it (Windows). A `contextmenu` event with no
 right press (the menu key, Shift+F10) opens the menu.
+One button has the canvas at a time: a press of a second one does nothing
+until its release, but the middle button pans.
+**A ghost in hand** (a Move or a Copy) is no edit until the click that puts it
+down. An undo, a redo, a save, a command, or an edit key puts it back first
+(`putBackGhost`, main.js); Delete removes a copy in hand alone. A turn, a
+mirror, and an arrow key change the ghost. A right press only draws a zoom
+box, and the ghost stays. Escape in a drag puts back its start. What reads a
+snapshot of the open document again uses `reloadedCircuit`: undo's data has
+no save history, windows' state, or sketch.
 **Radial menu.** Only the canvas and the Atlas desk open it, never a window
 or a menu. The engine (`src/web/radial-menu.js`) knows no contents: the
 canvas's are in `src/web/radial-rings.js`, the parts it adds in
@@ -229,6 +238,8 @@ the Atlas's in `atlas.js`; the geometry is in `gestures.js`. Rules:
 - What is on the paper picks the palette: `drawingDomain`.
 - A press on an object selects it as the context menu does, so a part or a
   label in a selection acts for all of it.
+- A key that the ring does not take closes the ring and then does its work.
+  An undo or a new document closes it too.
 - A wire dropped in space keeps its ring open for a click; a typed letter
   opens the search, and a dismissal ends the wire. The part and its wire
   are one undo entry (`placeAtWireEnd`).

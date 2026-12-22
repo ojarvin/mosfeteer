@@ -840,6 +840,7 @@ function restoreToolState(state) {
 }
 
 export function undo() {
+  putBackDrag();
   const toolState = captureToolState();
   if (!history.length) {
     hintLine('nothing to undo');
@@ -868,6 +869,7 @@ function settingsRestored(from, to) {
 }
 
 export function redo() {
+  putBackDrag();
   const toolState = captureToolState();
   if (!future.length) {
     hintLine('nothing to redo');
@@ -885,10 +887,9 @@ export function redo() {
   render();
 }
 
-/** Undo as Ctrl+Z and the toolbar do: a copy in hand goes, and in the Sketch
- *  tool undo steps back through the sketch alone. */
+/** Undo as Ctrl+Z and the toolbar do: in the Sketch tool, undo steps back
+ *  through the sketch alone. */
 function undoStep() {
-  if (drag?.mode === 'copyghost') cancelDrag();
   if (labelMode === 'sketch') undoSketch();
   else undo();
 }
@@ -1755,12 +1756,8 @@ function moveGhostActive() {
 }
 
 function recordMoveGhostMutation() {
+  // The move previews in its own document; its drop records the one entry.
   if (!drag || !moveGhostActive()) return;
-  // A live drag previews in its own document; its drop records the one entry.
-  if (drag.modal && !drag.committed) {
-    recordHistoryEntry(drag.startSnapshot || snapshot(), true, 'defer');
-    drag.committed = true;
-  }
   drag.moved = true;
   rebaseMoveGhost();
 }
@@ -2113,6 +2110,10 @@ function pickVerticesInBox(box, add) {
 }
 
 export function deleteSelection() {
+  // A copy in hand goes, and its original stays. A move in hand goes back
+  // first, so that undo gives the objects at their old place.
+  const copying = ghostInHand()?.mode === 'copyghost';
+  if (putBackGhost() && copying) return true;
   // Picked vertices go on their own; the line keeps the rest.
   const vertices = vertexSelection();
   if (vertices) {
@@ -3499,9 +3500,32 @@ function newWireBodyViolation(beforeSnapshot, touchedNetIds) {
   return bodyIssues(circuit).find((issue) => !before.has(issueKey(issue)))?.message || null;
 }
 
+/** The copy or the move that follows the pointer until a click puts it down,
+ *  also when a pan or a zoom box is over it; or null. */
+function ghostInHand() {
+  const held = drag?.resume || drag;
+  return held?.modal || held?.mode === 'copyghost' ? held : null;
+}
+
+/** A ghost is no edit until it is put down. Put it back before an edit, an
+ *  undo, or a save, which must not see it. False when there is none. */
+export function putBackGhost() {
+  if (!ghostInHand()) return false;
+  cancelDrag();
+  return true;
+}
+
+/** Put back a ghost or a drag that is on its way. */
+function putBackDrag() {
+  if (drag && drag.mode !== 'radial') cancelDrag();
+}
+
 /** Abort an in-progress mouse drag. A canceled wire run is restored to its
  *  pre-drag polyline so nothing is left half-edited. */
 function cancelDrag() {
+  // A pan or a zoom box over a ghost in hand: both go.
+  if (drag?.mode === 'pan' && paintedPan) endPaintedPan();
+  if (drag?.resume) drag = drag.resume;
   if (drag?.mode === 'radialpending' || drag?.mode === 'radial') {
     window.clearTimeout(drag.holdTimer);
     closeRadialMenu();
@@ -4960,7 +4984,8 @@ function canvasMouseDown(ev) {
     // A right press on a pin, part, wire, or the paper is a tap (the context
     // menu, on release), a hold (that target's radial menu), or a drag before
     // the hold (zoom to the box).
-    const target = !hasWireDraft() && !hasModalPlacement() ? radialTarget(startWorld) : null;
+    const ghost = ghostInHand();
+    const target = !hasWireDraft() && !ghost ? radialTarget(startWorld) : null;
     if (target) {
       closeComponentContextMenu();
       drag = { mode: 'radialpending', ...target, startClient, startWorld };
@@ -4969,10 +4994,10 @@ function canvasMouseDown(ev) {
       }, RIGHT_HOLD_MS);
       return;
     }
-    // Anywhere else (a label, or when a wire or placement is pending) a right
-    // press is a tap or a zoom box: like the radial targets, the context menu
-    // waits for a release that did not drag.
-    drag = { mode: 'zoom', startClient, startWorld, moved: false, rubber: null, contextOnRelease: true };
+    // Anywhere else (or when a wire is pending) a right press is a tap or a
+    // zoom box: like the radial targets, the context menu waits for a release
+    // that did not drag. A ghost has only the zoom box, and stays in hand.
+    drag = { mode: 'zoom', startClient, startWorld, moved: false, rubber: null, contextOnRelease: !ghost, resume: ghost };
     return;
   }
   if (labelMode === 'sketch' && b === 0) {
@@ -6832,10 +6857,22 @@ function finishCanvasMouseUp(ev) {
       cancelPreviewTransaction();
     }
   }
-  drag = null;
+  drag = drag?.resume || null;
   render();
 }
-canvasEl.addEventListener('mousedown', canvasMouseDown);
+// A drag belongs to the button that began it. A press of a second button does
+// nothing until its release, but the middle button pans.
+let idleButton = null;
+canvasEl.addEventListener('mousedown', (ev) => {
+  const others = ev.buttons & ~({ 0: 1, 1: 4, 2: 2 }[ev.button] || 0) & 7;
+  idleButton = drag && others && ev.button !== 1 ? ev.button : null;
+  if (idleButton === null) {
+    canvasMouseDown(ev);
+    return;
+  }
+  ev.preventDefault();
+  if (ev.button === 2) noteRightPress();
+});
 const isCompatibilityMove = compatibilityMoveFilter();
 function canvasPointerMove(ev) {
   // A press of a finger or a pen goes to touch-input.js (touch-surface.js).
@@ -7245,7 +7282,10 @@ installAiDialog();
 installDataPlotUi();
 installArrangeFigures();
 canvasEl.addEventListener('dragstart', (ev) => ev.preventDefault());
-window.addEventListener('mouseup', canvasMouseUp);
+window.addEventListener('mouseup', (ev) => {
+  if (ev.button === idleButton) idleButton = null;
+  else canvasMouseUp(ev);
+});
 // Releasing Alt drops the mirrored ghost or terminal-snap aid; so does losing the window, because no
 // keyup arrives then and the twin can otherwise be stuck on screen.
 // Shift (square) and Ctrl (keep the center) change a resize drag immediately,
@@ -7619,7 +7659,11 @@ function flipSignalInputAtCursor() {
   render();
 }
 
+/** Keys that edit the drawing or its beats, and not the ghost in hand. */
+const EDIT_KEYS = new Set([...'8hHs+zTJQ-gvqpt=']);
+
 function onNormalKey(key, shiftKey = false) {
+  if (EDIT_KEYS.has(key)) putBackGhost();
   if (key === 'Enter' && drag?.mode === 'copyghost') {
     if (shiftKey) {
       const point = constrainedWorld(drag.startWorld, cursor, true);
@@ -7845,12 +7889,19 @@ function onNormalKey(key, shiftKey = false) {
     if (comps.length || labs.length || hasWireSelection) {
       const dx = nudgeKey[0] * GRID;
       const dy = nudgeKey[1] * GRID;
-      const changed = transformMixedSelection('translate', { translation: { dx, dy } });
+      const ghost = ghostInHand();
+      const from = { ...cursor };
+      const changed = transformMixedSelection('translate', { recordHistory: !ghost, translation: { dx, dy } });
       const primary = comps.find((c) => c.refdes === selected) || comps[0];
       const a = labs.length ? labs[0].anchorWorld() : null;
       if (primary) cursor = { x: primary.transform.x, y: primary.transform.y };
       else if (a) cursor = { x: a.x, y: a.y };
-      if (changed && drag?.mode === 'copyghost') refreshCopyGhostBase({ translation: { dx, dy } });
+      if (changed && ghost?.mode === 'copyghost') refreshCopyGhostBase({ translation: { dx, dy } });
+      else if (changed && ghost) {
+        cursor = { x: from.x + dx, y: from.y + dy };
+        ghost.moved = true;
+        recordMoveGhostMutation();
+      }
       followCursor();
     } else {
       moveCursor(nudgeKey[0], nudgeKey[1]);
@@ -7927,7 +7978,6 @@ function onNormalKey(key, shiftKey = false) {
   }
 
   if (key === 'u') {
-    if (drag?.mode === 'copyghost') cancelDrag();
     undo();
     return;
   }
@@ -8055,6 +8105,7 @@ export function runLine(line) {
     return message;
   }
 
+  putBackGhost();
   const before = snapshot();
   let result;
   try {
@@ -8116,7 +8167,7 @@ function hasModalPlacement() {
  *  so any tool can be picked straight from any other. */
 function leaveActiveInteraction() {
   if (quickAdd) closeQuickAdd();
-  if (hasModalPlacement() || drag?.mode === 'copyghost') cancelDrag();
+  putBackGhost();
   if (wire) {
     wire = null;
     gestureWire = false;
@@ -8680,6 +8731,7 @@ window.addEventListener('keydown', (ev) => {
       copyAsImage();
     } else if (k === 'i' || k === 'b') {
       ev.preventDefault();
+      putBackGhost();
       toggleSelectedLabelFont(k === 'i' ? 'italic' : 'bold');
     } else if (k === 'z' && ev.shiftKey) {
       // Ctrl/Cmd+Shift+Z redoes, as everywhere else.

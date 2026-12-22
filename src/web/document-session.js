@@ -25,7 +25,7 @@ import { viewFromCenter, fitView } from './canvas-view.js';
 import { clearLatestAnalysisResult, migrateAnalysisFormStorage, analysisFormScope } from './analysis-ui.js';
 import { editor } from './editor-state.js';
 import { closeToolbarMenu, scheduleToolbarFit, toolbarMenus } from './toolbar-ui.js';
-import { applyJson, cancelPreviewTransaction, clearSymmetry, markModelChanged, render, setSelection } from './main.js';
+import { putBackGhost, applyJson, cancelPreviewTransaction, clearSymmetry, markModelChanged, render, setSelection } from './main.js';
 import { setAttr } from './dom.js';
 import { promptText } from './annotation-tools.js';
 import { HOME_SCREEN_ADVICE, wantsHomeScreen, writesPicturePdf } from './web-app.js';
@@ -411,6 +411,7 @@ async function shareDesigns({ all = false } = {}) {
 /** Save the open design. `overwriteNewer`: over a file changed on disk
  *  after that, without asking again (the user chose to). */
 export async function saveCircuit({ saveAs = false, overwriteNewer = false } = {}) {
+  putBackGhost();
   let name = circuitNameEl.value.trim();
   let target;
   if (saveAs && keptInBrowser()) {

@@ -241,6 +241,71 @@ describe('gestures', { skip: browserSkip() }, () => {
     return p;
   };
 
+  test('a right press during a left drag does nothing: the drop is one undo step', async () => {
+    const start = await snapshot();
+    const steps = await ed('e.history.length');
+    const p = await center('RD');
+    await hover(p);
+    await h.mouse('mousePressed', p.x, p.y);
+    for (const d of [20, 60, 100]) await h.mouse('mouseMoved', p.x + d, p.y, { buttons: 1 });
+    await h.mouse('mousePressed', p.x + 100, p.y, { button: 'right', buttons: 3 });
+    await h.mouse('mouseReleased', p.x + 100, p.y, { button: 'right', buttons: 1 });
+    assert.equal(await ed('e.drag?.mode'), 'move');
+    await h.mouse('mouseReleased', p.x + 100, p.y);
+    await h.settle();
+    assert.equal(await ed('e.history.length'), steps + 1);
+    assert.equal(await ed('!!e.previewTransaction'), false);
+    assert.notEqual(await snapshot(), start);
+    await h.key('u');
+    assert.equal(await snapshot(), start);
+  });
+
+  for (const [tool, name] of [['m', 'Move'], ['c', 'Copy']]) {
+    test(`a ${name} in hand stays through a right press; Escape puts it back, also during a pan`, async () => {
+      const start = await snapshot();
+      const p = await inHand(tool);
+      const away = { x: p.x + 150, y: p.y };
+      await h.mouse('mousePressed', away.x, away.y, { button: 'right' });
+      await h.mouse('mouseReleased', away.x, away.y, { button: 'right' });
+      await h.settle();
+      assert.equal(await ed('e.drag?.mode'), tool === 'c' ? 'copyghost' : 'move');
+      await h.mouse('mousePressed', away.x, away.y, { button: 'middle', buttons: 4 });
+      await h.mouse('mouseMoved', away.x + 40, away.y, { button: 'middle', buttons: 4 });
+      await h.key('Escape');
+      await h.mouse('mouseReleased', away.x + 40, away.y, { button: 'middle' });
+      await h.settle();
+      assert.equal(await ed('e.drag'), null);
+      assert.equal(await snapshot(), start);
+    });
+
+    test(`undo, redo, a delete, and a save do not see a ${name} in hand`, async () => {
+      await h.evaluate(`window.__run('add resistor R7 --at 1000 0')`);
+      await h.settle();
+      const start = await snapshot();
+      await inHand(tool);
+      await h.key('u');
+      await h.key('U', { shiftKey: true });
+      assert.equal(await snapshot(), start, 'undo and redo');
+      await inHand(tool);
+      await h.key('Delete');
+      await h.settle();
+      assert.equal(await ed(`c.components.has('RD')`), tool === 'c');
+      if (tool === 'm') await h.key('u');
+      assert.equal(await snapshot(), start, 'delete');
+      await h.key('Escape');
+      const steps = await ed('e.history.length');
+      await inHand(tool);
+      await h.key('ArrowDown');
+      assert.equal(await ed('e.history.length'), steps, 'an arrow key moves the ghost alone');
+      assert.equal(await ed('!!e.drag'), true);
+      await h.evaluate(`${h.module('document-session.js')}.then((m) => { m.saveCircuit(); })`);
+      await h.settle();
+      assert.equal(await ed('e.drag'), null);
+      const parts = (text) => JSON.parse(text).components;
+      assert.deepEqual(parts(await snapshot()), parts(start), 'save');
+    });
+  }
+
   test('a canceled copy and a click on a block handle keep the save history and the windows', async () => {
     await h.evaluate(`window.__run('add block BL1 --at 1200 0')`);
     await h.evaluate(`${h.module('canvas-view.js')}.then((m) => m.fitView())`);
