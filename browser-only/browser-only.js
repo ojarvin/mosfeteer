@@ -68676,7 +68676,7 @@ let wheelIntent, lerpView, pinchOf, pinchedView; __bind(() => { ({ wheelIntent, 
 let easeInOut, easeOut, easeSpring; __bind(() => { ({ easeInOut, easeOut, easeSpring } = __require("src/web/easing.js")); });
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
 let addDocumentFiles, allowFolderAccess, renameDesign, chooseWorkspaceFolder, hasUnsavedChanges, onDocumentListChange, openDocumentDialog, persistence, openDocumentPath, requestDocumentAction, saveCircuit, startNewDocument, deleteDocuments; __bind(() => { ({ addDocumentFiles, allowFolderAccess, renameDesign, chooseWorkspaceFolder, hasUnsavedChanges, onDocumentListChange, openDocumentDialog, persistence, openDocumentPath, requestDocumentAction, saveCircuit, startNewDocument, deleteDocuments } = __require("src/web/document-session.js")); });
-let fittedView, holdViewMoving, maxViewW; __bind(() => { ({ fittedView, holdViewMoving, maxViewW } = __require("src/web/canvas-view.js")); });
+let fittedView, holdViewMoving, maxViewW, safeSides; __bind(() => { ({ fittedView, holdViewMoving, maxViewW, safeSides } = __require("src/web/canvas-view.js")); });
 let closeToolbarMenu, scheduleToolbarFit, toggleTheme, toolbarMenus; __bind(() => { ({ closeToolbarMenu, scheduleToolbarFit, toggleTheme, toolbarMenus } = __require("src/web/toolbar-ui.js")); });
 let logLine; __bind(() => { ({ logLine } = __require("src/web/status-bar-ui.js")); });
 let canvasEl; __bind(() => { ({ canvasEl } = __require("src/web/elements.js")); });
@@ -68980,7 +68980,35 @@ function seeAll() {
 
 function fitAllView() {
   const { w, h } = paneSize();
-  return viewFittingIn({ ...state.bounds, h: state.bounds.h + ATLAS_CAPTION }, w, h, chromeInsets(), 0.05);
+  // Clear of the camera at the side of a phone.
+  const { left, right } = safeSides();
+  const margin = Math.max(0.05, left / w, right / w);
+  state.fitted = clampView(viewFittingIn({ ...state.bounds, h: state.bounds.h + ATLAS_CAPTION }, w, h, chromeInsets(), margin));
+  return { ...state.fitted };
+}
+
+/** The pane and the bars over it, which a view is placed in. */
+function deskFrame() {
+  return { ...paneSize(), ...chromeInsets() };
+}
+
+/** Whether a view is the one that shows each design (to half a pixel). */
+function isFitted(view, pane) {
+  const f = state.fitted;
+  return !!f && ['x', 'y', 'w'].every((key) => Math.abs(view[key] - f[key]) * pane.w < view.w / 2);
+}
+
+/** A view from the frame `from` in the frame `to`: the same zoom, and the
+ *  same point of the desk in the middle of the part clear of the bars. */
+function viewInFrame(view, from, to) {
+  const k = from.w / view.w;
+  const middle = (f) => (f.top + f.h - f.bottom) / 2;
+  return {
+    x: view.x + view.w / 2 - to.w / 2 / k,
+    y: view.y + (middle(from) - middle(to)) / k,
+    w: to.w / k,
+    h: to.h / k,
+  };
 }
 
 // ----- the drawings -------------------------------------------------------------
@@ -71572,8 +71600,9 @@ function restingView(tile) {
   const { w, h } = paneSize();
   let base = clampView(fitAllView());
   if (lastDesk?.folder === state.folder) {
-    const v = lastDesk.view;
-    base = clampView({ x: v.x, y: v.y + v.h / 2 - (v.w * h / w) / 2, w: v.w, h: v.w * h / w });
+    const { view, frame, fitted } = lastDesk;
+    if (frame.w === w && frame.h === h) base = clampView(view);
+    else if (!fitted) base = clampView(viewInFrame(view, frame, deskFrame()));
   }
   if (!tile) return base;
   const grow = LIFT_GROW / 2;
@@ -71582,7 +71611,11 @@ function restingView(tile) {
 }
 
 function rememberDesk() {
-  if (state?.source === 'workspace' && state.folder !== undefined) lastDesk = { folder: state.folder, view: { ...(state.flight?.rest || state.view) } };
+  if (state?.source === 'workspace' && state.folder !== undefined) {
+    const view = { ...(state.flight?.rest || state.view) };
+    const frame = state.frame || deskFrame();
+    lastDesk = { folder: state.folder, view, frame, fitted: isFitted(view, frame) };
+  }
 }
 
 /** The desk drawn back about `about` (a desk point) as far as `depth` asks. */
@@ -72640,17 +72673,30 @@ function installAtlas() {
   // The listing stays inside the window as the bar's buttons move.
   document.querySelector('.toolbar')?.addEventListener('toolbarfit', placeListPanel);
   // The desk follows its own box, not the window: on a turn of a tablet,
-  // Safari can send the resize event before the page has its new size.
+  // Safari can send the resize event before the page has its new size. A view
+  // that shows all designs shows them again. Another one keeps its zoom and
+  // the point in its middle. The bars change with the pane, so the frame is
+  // read here, after the layout, and kept for the next change.
   const fitPane = () => {
     if (!state) return;
-    const old = state.pane;
+    const pane = paneSize();
+    const from = state.frame || deskFrame();
     state.pane = null;
-    const { w, h } = paneSize();
-    if (old && old.w === w && old.h === h) return;
-    setView({ ...state.view, h: (state.view.w * h) / w });
+    const to = deskFrame();
+    state.frame = to;
+    if (pane.w === to.w && pane.h === to.h) return;
+    if (inTransition()) {
+      setView({ ...state.view, h: (state.view.w * to.h) / to.w });
+      return;
+    }
+    const view = state.animation?.target || state.view;
+    const fitted = isFitted(view, from);
+    stopAnimation();
+    setView(fitted ? fitAllView() : viewInFrame(view, from, to));
+    draw();
   };
-  window.addEventListener('resize', fitPane);
-  if (typeof ResizeObserver === 'function') new ResizeObserver(fitPane).observe(rootEl);
+  const paneObserver = new ResizeObserver(fitPane);
+  for (const el of [rootEl, document.querySelector('.toolbar')]) if (el) paneObserver.observe(el);
   backEl?.addEventListener('click', () => void closeAtlas());
   // The mark at the bar's start goes to the Atlas, and from it back.
   document.getElementById('app-mark')?.addEventListener('click', () => void (state ? closeAtlas() : openAtlas()));
@@ -75966,6 +76012,7 @@ __exports.refitIfFitted = refitIfFitted;
 __exports.fitView = fitView;
 __exports.fitSelection = fitSelection;
 __exports.fitTarget = fitTarget;
+__exports.safeSides = safeSides;
 __exports.fittedView = fittedView;
 __exports.setPaintMargin = setPaintMargin;
 __exports.paintMarginNow = paintMarginNow;
@@ -76046,12 +76093,23 @@ function viewFromCenter(cx, cy) {
   return { x: snap(cx - w / 2), y: snap(cy - h / 2), w, h };
 }
 
-/** Re-fit the fixed window to the pane size exactly (keeps top-left AND scale). */
+// The orientation of the touch layout at the last size (compact-layout.js).
+let paneOrientation;
+
+/** Re-fit the fixed window to the pane size exactly. It keeps the scale and
+ *  the top left corner, or the middle when the phone turns. */
 function resizeView() {
   const p = paneSize();
   if (!p) return;
+  const orientation = document.documentElement.dataset.orientation;
+  const turned = !!orientation && !!paneOrientation && orientation !== paneOrientation;
+  paneOrientation = orientation;
   if (refitIfFitted()) return;
   const pxPerUnit = (editor.viewPane?.w || p.w) / editor.view.w;
+  if (turned) {
+    editor.view.x += (editor.view.w - p.w / pxPerUnit) / 2;
+    editor.view.y += (editor.view.h - p.h / pxPerUnit) / 2;
+  }
   editor.view.w = p.w / pxPerUnit;
   editor.view.h = p.h / pxPerUnit;
   clampViewScale();
@@ -76294,6 +76352,25 @@ function paneObstacles(paneRect, floating) {
   return obstacles;
 }
 
+/** The safe areas at the left and the right of a screen on its side, where the
+ *  camera is. The drawing goes under them, but a fitted one keeps clear. */
+function safeSides() {
+  const style = getComputedStyle(document.documentElement);
+  const px = (name) => parseFloat(style.getPropertyValue(name)) || 0;
+  return { left: px('--safe-left'), right: px('--safe-right') };
+}
+
+/** The strips of the safe areas that a fit does not use. The fit adds its own
+ *  margin, so each strip is less wide by it. Only the touch layout draws there. */
+function safeStrips(paneW, paneH) {
+  if (!document.documentElement.dataset.orientation) return [];
+  const { left, right } = safeSides();
+  const strips = [];
+  if (left > FIT_MARGIN) strips.push({ x0: 0, y0: 0, x1: left - FIT_MARGIN, y1: paneH });
+  if (right > FIT_MARGIN) strips.push({ x0: paneW - right + FIT_MARGIN, y0: 0, x1: paneW, y1: paneH });
+  return strips;
+}
+
 /** The editor view that fits world rectangle `bounds` as F does: as large as
  *  it can be with its ink (`rects`, piece by piece; the whole rectangle when
  *  none are given) clear of the tool rail and the open windows, and at that
@@ -76307,7 +76384,7 @@ function fittedView(bounds, rects = []) {
   const box = { x: bounds.x, y: bounds.y, w: Math.max(1, bounds.w), h: Math.max(1, bounds.h) };
   const rail = paneRect ? paneObstacles(paneRect, document.querySelectorAll('.canvas-pane > .mode-toolbar')) : [];
   const windows = paneRect ? paneObstacles(paneRect, document.querySelectorAll('.canvas-pane .floating-window')) : [];
-  const { scale, cx, cy } = fitPlacement(paneW, paneH, [...rail, ...windows], box, rects, FIT_MARGIN, { centred: !windows.length });
+  const { scale, cx, cy } = fitPlacement(paneW, paneH, [...safeStrips(paneW, paneH), ...rail, ...windows], box, rects, FIT_MARGIN, { centred: !windows.length });
   const aspect = paneW / paneH;
   let tw = paneW / scale;
   let th = paneH / scale;

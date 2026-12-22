@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { start } from './harness.js';
-import { amplifier, modulator } from './fixtures.js';
+import { amplifier, modulator, wideAmplifier, withBeats } from './fixtures.js';
 
 const PHONE = { width: 390, height: 844 };
 
@@ -795,6 +795,102 @@ test('the icon of each button with no visible text is in the middle of the butto
     await views('phone');
     await computer(h);
     await views('computer');
+    assert.deepEqual(h.exceptions(), []);
+  } finally {
+    await h.stop();
+  }
+});
+
+test('on its side, the drawing goes to the edges of the screen, and the controls keep clear of the camera', async () => {
+  const LAND = { width: 844, height: 390 };
+  const SIDE = 59;
+  const h = await start({ docs: { amp: wideAmplifier() }, ...LAND });
+  try {
+    await h.send('Emulation.setSafeAreaInsetsOverride', { insets: { left: SIDE, right: SIDE, bottom: 21 } });
+    await phone(h, LAND);
+    await h.open('amp');
+    const box = (sel) => h.evaluate(`(() => { const r = document.querySelector('${sel}').getBoundingClientRect(); return { left: r.left, right: r.right }; })()`);
+    for (const sel of ['.canvas-pane', '.toolbar']) assert.deepEqual(await box(sel), { left: 0, right: LAND.width }, sel);
+    assert.ok((await box('#app-mark')).left >= SIDE - 4);
+    assert.ok((await box('#btn-document-menu')).right <= LAND.width - SIDE + 1);
+    // The dock is next to the camera, with no second safe area between them.
+    const dock = await box('.mode-group.mode-toolbar');
+    assert.ok(dock.left >= 48 && dock.left <= SIDE, `the dock starts at ${dock.left}`);
+    const ink = await h.evaluate(`Promise.all([${h.module('editor-state.js')}, ${h.module('canvas-view.js')}]).then(([s, v]) => { v.fitView(); const b = s.editor.circuit.inkBounds(); return { left: v.worldToClient(b.x, b.y).x, right: v.worldToClient(b.x + b.w, b.y).x }; })`);
+    assert.ok(ink.left >= SIDE - 1 && ink.right <= LAND.width - SIDE + 1, `the ink is at ${ink.left}..${ink.right}`);
+    await h.evaluate(`document.getElementById('btn-window-notes').click()`);
+    await h.settle();
+    await h.passTime(400);
+    const notes = await box('.floating-window[data-sheet-front]');
+    assert.ok(notes.right <= 844 - 48 && notes.right >= 844 - SIDE, `the window ends at ${notes.right}`);
+    assert.deepEqual(h.exceptions(), []);
+  } finally {
+    await h.stop();
+  }
+});
+
+test('a turn of the phone keeps the middle of the view, and a fitted Atlas stays fitted', async () => {
+  const LAND = { width: 844, height: 390 };
+  const h = await start({ docs: { a: amplifier(), b: withBeats(), c: wideAmplifier() }, ...PHONE });
+  try {
+    await phone(h);
+    await h.open('a');
+    const turn = async (size) => {
+      await phone(h, size);
+      await h.passTime(400);
+      await h.settle();
+    };
+    const near = (a, b, tolerance, what) => {
+      for (const key of Object.keys(a)) assert.ok(Math.abs(a[key] - b[key]) <= tolerance, `${what}: ${JSON.stringify(a)} and ${JSON.stringify(b)}`);
+    };
+    // The editor: the drawing at the middle of the pane, and the scale.
+    const editorMiddle = () => h.evaluate(`${h.module('editor-state.js')}.then(({ editor: { view } }) => { const r = document.querySelector('.canvas-pane').getBoundingClientRect(); return { x: view.x + view.w / 2, y: view.y + view.h / 2, scale: 100 * r.width / view.w }; })`);
+    await h.evaluate(`Promise.all([${h.module('editor-state.js')}, ${h.module('main.js')}]).then(([s, m]) => { s.editor.view.x += 200; s.editor.view.y -= 80; m.render(); })`);
+    const drawing = await editorMiddle();
+    await turn(LAND);
+    near(await editorMiddle(), drawing, 1, 'the editor on its side');
+    await turn(PHONE);
+    near(await editorMiddle(), drawing, 1, 'the editor upright again');
+
+    // The Atlas: the desk at the middle of the part under the top bar.
+    await h.evaluate(`document.getElementById('btn-atlas').click()`);
+    const snapshot = `${h.module('atlas.js')}.then((m) => m.atlasSnapshot())`;
+    await h.until(`${snapshot}.then((s) => !!s && !s.busy && s.tiles.length === 3)`, 15000);
+    const fit = async () => {
+      await h.evaluate(`document.getElementById('atlas-fit').click()`);
+      await h.passTime(500);
+      await h.settle();
+    };
+    const view = () => h.evaluate(`${snapshot}.then((s) => ({ x: s.view.x, y: s.view.y, w: s.view.w, h: s.view.h }))`);
+    await fit();
+    const whole = await view();
+    await turn(LAND);
+    const turned = await view();
+    await fit();
+    near(turned, await view(), 1, 'all designs stay in view');
+    await turn(PHONE);
+    near(await view(), whole, 1, 'all designs upright again');
+
+    const deskMiddle = () => h.evaluate(`${snapshot}.then((s) => {
+      const k = innerWidth / s.view.w;
+      const top = document.querySelector('.toolbar').getBoundingClientRect().bottom + 8;
+      const hint = document.getElementById('atlas-hint');
+      const bottom = hint.offsetHeight ? hint.offsetTop - 8 : innerHeight;
+      return { x: s.view.x + s.view.w / 2, y: s.view.y + (top + bottom) / 2 / k, scale: 100 * k };
+    })`);
+    const touch = (type, ...pts) => h.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
+    await touch('touchStart', [200, 600]);
+    for (let k = 1; k <= 5; k += 1) await touch('touchMove', [200 - 12 * k, 600 - 16 * k]);
+    await touch('touchEnd');
+    await h.passTime(1500);
+    await h.settle();
+    const panned = await view();
+    assert.ok(Math.abs(panned.x - whole.x) > 1, 'the desk moved');
+    const middle = await deskMiddle();
+    await turn(LAND);
+    near(await deskMiddle(), middle, 2, 'the Atlas on its side');
+    await turn(PHONE);
+    near(await view(), panned, 2, 'the Atlas upright again');
     assert.deepEqual(h.exceptions(), []);
   } finally {
     await h.stop();

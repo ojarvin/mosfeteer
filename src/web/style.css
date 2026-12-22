@@ -38,6 +38,8 @@
   --swatch-size: 18px;
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
   --bg: #f5f5f7;
   --bg-panel: #ffffff;
   --bg-elevated: #f2f2f4;
@@ -249,7 +251,7 @@ body {
   /* An app of the Home Screen has the screen to its edges. The toolbar and the
      status bar go to the top and the bottom edge, under the system's marks. */
   box-sizing: border-box;
-  padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left);
+  padding: 0 var(--safe-right) 0 var(--safe-left);
   /* A double tap acts in the editor; it does not zoom the page. */
   touch-action: manipulation;
   -webkit-touch-callout: none;
@@ -5491,6 +5493,12 @@ button.off {
   overflow: clip;
 }
 
+/* The drawing goes to the edges of the screen, also at the side of the
+   camera. What floats over it keeps clear of the safe areas. */
+:root[data-layout] body {
+  padding-inline: 0;
+}
+
 :root[data-layout] .side-panel {
   position: absolute;
   z-index: 45;
@@ -7138,7 +7146,7 @@ body.atlas-mode .toolbar::after {
    middle keeps clear of it. */
 .atlas-fit {
   position: absolute;
-  right: calc(12px + env(safe-area-inset-right, 0px));
+  right: calc(12px + var(--safe-right));
   bottom: calc(12px + var(--safe-bottom));
   border-radius: 50%;
 }
@@ -10965,7 +10973,7 @@ html.dark[data-accent] {
 :root[data-layout] .toolbar {
   flex-wrap: nowrap;
   gap: var(--space-1);
-  padding: calc(var(--space-2) + var(--safe-top)) var(--space-3) var(--space-2);
+  padding: calc(var(--space-2) + var(--safe-top)) max(var(--space-3), var(--safe-right)) var(--space-2) max(var(--space-3), var(--safe-left));
 }
 
 :root[data-layout] .toolbar :is(.tags-popover, #btn-atlas, #btn-new-document, #btn-save, .toolbar-spacer, .window-cluster, .panel-cluster, #btn-settings) {
@@ -11337,11 +11345,19 @@ html.dark[data-accent] {
    A phone held on its side has little height: the dock is a rail at the
    left, the windows and the side panel are panels at the right, as high as
    the drawing, and the selection bar floats at the bottom between them. */
+:root[data-orientation="landscape"] {
+  /* The room at the left and the right edge: the camera is at one of them.
+     Its cutout is less deep than the safe area. */
+  --edge-left: max(var(--float-gap), var(--safe-left) - var(--space-4));
+  --edge-right: max(var(--float-gap), var(--safe-right) - var(--space-4));
+  --float-inset: max(var(--space-6), var(--edge-left), var(--edge-right));
+}
+
 /* On its side, the dock is a capsule standing at the left edge. */
 :root[data-orientation="landscape"] .mode-group.mode-toolbar {
   top: 50%;
   bottom: auto;
-  left: max(var(--space-4), env(safe-area-inset-left, 0px));
+  left: var(--edge-left);
   right: auto;
   transform: translateY(-50%);
   flex-direction: column;
@@ -11350,9 +11366,9 @@ html.dark[data-accent] {
 }
 
 :root[data-orientation="landscape"] .touch-bar {
-  left: calc(var(--compact-rail, 0px) + (100% - var(--compact-rail, 0px) - var(--compact-side, 0px)) / 2);
+  left: calc(var(--compact-rail, 0px) + (100% - var(--compact-rail, 0px) - var(--compact-side, 0px) - var(--edge-right)) / 2);
   bottom: var(--float-gap);
-  max-width: calc(100% - var(--compact-rail, 0px) - var(--compact-side, 0px) - 4 * var(--float-gap));
+  max-width: calc(100% - var(--compact-rail, 0px) - var(--compact-side, 0px) - var(--edge-right) - 3 * var(--float-gap));
 }
 
 :root[data-orientation="landscape"] .rail-flyout {
@@ -11365,7 +11381,7 @@ html.dark[data-accent] {
 
 :root[data-orientation="landscape"] .canvas-pane > .floating-window {
   left: auto !important;
-  right: var(--float-gap);
+  right: var(--edge-right);
   top: calc(var(--sheet-tabs-room, 0px) + var(--float-gap)) !important;
   bottom: var(--float-bottom);
   width: min(440px, 55%) !important;
@@ -11391,7 +11407,7 @@ html.dark[data-accent] {
 :root[data-orientation="landscape"] .sheet-tabs:not([hidden]) {
   top: var(--float-gap);
   left: auto;
-  right: var(--float-gap);
+  right: var(--edge-right);
   bottom: auto;
   width: min(440px, 55%);
 }
@@ -11399,12 +11415,12 @@ html.dark[data-accent] {
 :root[data-orientation="landscape"] .side-panel {
   top: var(--float-gap);
   left: auto;
-  right: var(--float-gap);
+  right: var(--edge-right);
   bottom: var(--float-bottom);
   width: min(360px, 50%);
   height: auto;
   max-height: none;
-  transform: translateX(calc(100% + var(--float-gap)));
+  transform: translateX(calc(100% + var(--edge-right)));
 }
 
 :root[data-orientation="landscape"] .insert-menu {

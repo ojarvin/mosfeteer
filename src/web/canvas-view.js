@@ -51,12 +51,23 @@ export function viewFromCenter(cx, cy) {
   return { x: snap(cx - w / 2), y: snap(cy - h / 2), w, h };
 }
 
-/** Re-fit the fixed window to the pane size exactly (keeps top-left AND scale). */
+// The orientation of the touch layout at the last size (compact-layout.js).
+let paneOrientation;
+
+/** Re-fit the fixed window to the pane size exactly. It keeps the scale and
+ *  the top left corner, or the middle when the phone turns. */
 export function resizeView() {
   const p = paneSize();
   if (!p) return;
+  const orientation = document.documentElement.dataset.orientation;
+  const turned = !!orientation && !!paneOrientation && orientation !== paneOrientation;
+  paneOrientation = orientation;
   if (refitIfFitted()) return;
   const pxPerUnit = (editor.viewPane?.w || p.w) / editor.view.w;
+  if (turned) {
+    editor.view.x += (editor.view.w - p.w / pxPerUnit) / 2;
+    editor.view.y += (editor.view.h - p.h / pxPerUnit) / 2;
+  }
   editor.view.w = p.w / pxPerUnit;
   editor.view.h = p.h / pxPerUnit;
   clampViewScale();
@@ -299,6 +310,25 @@ function paneObstacles(paneRect, floating) {
   return obstacles;
 }
 
+/** The safe areas at the left and the right of a screen on its side, where the
+ *  camera is. The drawing goes under them, but a fitted one keeps clear. */
+export function safeSides() {
+  const style = getComputedStyle(document.documentElement);
+  const px = (name) => parseFloat(style.getPropertyValue(name)) || 0;
+  return { left: px('--safe-left'), right: px('--safe-right') };
+}
+
+/** The strips of the safe areas that a fit does not use. The fit adds its own
+ *  margin, so each strip is less wide by it. Only the touch layout draws there. */
+function safeStrips(paneW, paneH) {
+  if (!document.documentElement.dataset.orientation) return [];
+  const { left, right } = safeSides();
+  const strips = [];
+  if (left > FIT_MARGIN) strips.push({ x0: 0, y0: 0, x1: left - FIT_MARGIN, y1: paneH });
+  if (right > FIT_MARGIN) strips.push({ x0: paneW - right + FIT_MARGIN, y0: 0, x1: paneW, y1: paneH });
+  return strips;
+}
+
 /** The editor view that fits world rectangle `bounds` as F does: as large as
  *  it can be with its ink (`rects`, piece by piece; the whole rectangle when
  *  none are given) clear of the tool rail and the open windows, and at that
@@ -312,7 +342,7 @@ export function fittedView(bounds, rects = []) {
   const box = { x: bounds.x, y: bounds.y, w: Math.max(1, bounds.w), h: Math.max(1, bounds.h) };
   const rail = paneRect ? paneObstacles(paneRect, document.querySelectorAll('.canvas-pane > .mode-toolbar')) : [];
   const windows = paneRect ? paneObstacles(paneRect, document.querySelectorAll('.canvas-pane .floating-window')) : [];
-  const { scale, cx, cy } = fitPlacement(paneW, paneH, [...rail, ...windows], box, rects, FIT_MARGIN, { centred: !windows.length });
+  const { scale, cx, cy } = fitPlacement(paneW, paneH, [...safeStrips(paneW, paneH), ...rail, ...windows], box, rects, FIT_MARGIN, { centred: !windows.length });
   const aspect = paneW / paneH;
   let tw = paneW / scale;
   let th = paneH / scale;

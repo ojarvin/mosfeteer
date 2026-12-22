@@ -22,6 +22,11 @@ At startup, a dark cover stays up while the drawings load, then fades as the
 Atlas zooms in from afar to fit the workspace. Later visits fly the open
 design back to the desk, as below. Reduced-motion preferences skip the startup animation.
 
+When the pane changes its size (a turn of a phone, a resized window), a desk
+that shows all designs shows them all again; another view keeps its zoom and
+the point in the middle of the part clear of the bars (`viewInFrame`). A desk
+opened again after such a change does the same.
+
 The desk is drawn with WebGL2 (`src/web/atlas-paint-gpu.js`, shapes and beams
 in `src/web/gpu.js`) or on a 2D canvas (`src/web/atlas-paint-2d.js`), behind
 the same drawing operations, so `draw` and its helpers have one path. On the

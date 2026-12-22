@@ -36,7 +36,7 @@ import {
   addDocumentFiles, allowFolderAccess, renameDesign, chooseWorkspaceFolder, hasUnsavedChanges, onDocumentListChange, openDocumentDialog, persistence, openDocumentPath, requestDocumentAction, saveCircuit, startNewDocument,
   deleteDocuments,
 } from './document-session.js';
-import { fittedView, holdViewMoving, maxViewW } from './canvas-view.js';
+import { fittedView, holdViewMoving, maxViewW, safeSides } from './canvas-view.js';
 import { closeToolbarMenu, scheduleToolbarFit, toggleTheme, toolbarMenus } from './toolbar-ui.js';
 import { logLine } from './status-bar-ui.js';
 import { canvasEl } from './elements.js';
@@ -279,7 +279,35 @@ function seeAll() {
 
 function fitAllView() {
   const { w, h } = paneSize();
-  return viewFittingIn({ ...state.bounds, h: state.bounds.h + ATLAS_CAPTION }, w, h, chromeInsets(), 0.05);
+  // Clear of the camera at the side of a phone.
+  const { left, right } = safeSides();
+  const margin = Math.max(0.05, left / w, right / w);
+  state.fitted = clampView(viewFittingIn({ ...state.bounds, h: state.bounds.h + ATLAS_CAPTION }, w, h, chromeInsets(), margin));
+  return { ...state.fitted };
+}
+
+/** The pane and the bars over it, which a view is placed in. */
+function deskFrame() {
+  return { ...paneSize(), ...chromeInsets() };
+}
+
+/** Whether a view is the one that shows each design (to half a pixel). */
+function isFitted(view, pane) {
+  const f = state.fitted;
+  return !!f && ['x', 'y', 'w'].every((key) => Math.abs(view[key] - f[key]) * pane.w < view.w / 2);
+}
+
+/** A view from the frame `from` in the frame `to`: the same zoom, and the
+ *  same point of the desk in the middle of the part clear of the bars. */
+function viewInFrame(view, from, to) {
+  const k = from.w / view.w;
+  const middle = (f) => (f.top + f.h - f.bottom) / 2;
+  return {
+    x: view.x + view.w / 2 - to.w / 2 / k,
+    y: view.y + (middle(from) - middle(to)) / k,
+    w: to.w / k,
+    h: to.h / k,
+  };
 }
 
 // ----- the drawings -------------------------------------------------------------
@@ -2871,8 +2899,9 @@ function restingView(tile) {
   const { w, h } = paneSize();
   let base = clampView(fitAllView());
   if (lastDesk?.folder === state.folder) {
-    const v = lastDesk.view;
-    base = clampView({ x: v.x, y: v.y + v.h / 2 - (v.w * h / w) / 2, w: v.w, h: v.w * h / w });
+    const { view, frame, fitted } = lastDesk;
+    if (frame.w === w && frame.h === h) base = clampView(view);
+    else if (!fitted) base = clampView(viewInFrame(view, frame, deskFrame()));
   }
   if (!tile) return base;
   const grow = LIFT_GROW / 2;
@@ -2881,7 +2910,11 @@ function restingView(tile) {
 }
 
 function rememberDesk() {
-  if (state?.source === 'workspace' && state.folder !== undefined) lastDesk = { folder: state.folder, view: { ...(state.flight?.rest || state.view) } };
+  if (state?.source === 'workspace' && state.folder !== undefined) {
+    const view = { ...(state.flight?.rest || state.view) };
+    const frame = state.frame || deskFrame();
+    lastDesk = { folder: state.folder, view, frame, fitted: isFitted(view, frame) };
+  }
 }
 
 /** The desk drawn back about `about` (a desk point) as far as `depth` asks. */
@@ -3939,17 +3972,30 @@ export function installAtlas() {
   // The listing stays inside the window as the bar's buttons move.
   document.querySelector('.toolbar')?.addEventListener('toolbarfit', placeListPanel);
   // The desk follows its own box, not the window: on a turn of a tablet,
-  // Safari can send the resize event before the page has its new size.
+  // Safari can send the resize event before the page has its new size. A view
+  // that shows all designs shows them again. Another one keeps its zoom and
+  // the point in its middle. The bars change with the pane, so the frame is
+  // read here, after the layout, and kept for the next change.
   const fitPane = () => {
     if (!state) return;
-    const old = state.pane;
+    const pane = paneSize();
+    const from = state.frame || deskFrame();
     state.pane = null;
-    const { w, h } = paneSize();
-    if (old && old.w === w && old.h === h) return;
-    setView({ ...state.view, h: (state.view.w * h) / w });
+    const to = deskFrame();
+    state.frame = to;
+    if (pane.w === to.w && pane.h === to.h) return;
+    if (inTransition()) {
+      setView({ ...state.view, h: (state.view.w * to.h) / to.w });
+      return;
+    }
+    const view = state.animation?.target || state.view;
+    const fitted = isFitted(view, from);
+    stopAnimation();
+    setView(fitted ? fitAllView() : viewInFrame(view, from, to));
+    draw();
   };
-  window.addEventListener('resize', fitPane);
-  if (typeof ResizeObserver === 'function') new ResizeObserver(fitPane).observe(rootEl);
+  const paneObserver = new ResizeObserver(fitPane);
+  for (const el of [rootEl, document.querySelector('.toolbar')]) if (el) paneObserver.observe(el);
   backEl?.addEventListener('click', () => void closeAtlas());
   // The mark at the bar's start goes to the Atlas, and from it back.
   document.getElementById('app-mark')?.addEventListener('click', () => void (state ? closeAtlas() : openAtlas()));
