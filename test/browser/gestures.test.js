@@ -222,6 +222,138 @@ describe('gestures', { skip: browserSkip() }, () => {
     assert.deepEqual(await ed(`[e.drag, !!e.previewTransaction, JSON.stringify(c.components.get('RCLICK').transform)]`), [null, false, before]);
   });
 
+  const main = (expression) => h.evaluate(`${h.module('main.js')}.then((m) => ${expression})`);
+  const snapshot = () => main('m.snapshot()');
+  const center = async (refdes) => {
+    const b = await ed(`c.components.get('${refdes}').bboxWorld()`);
+    return at(b.x + b.w / 2, b.y + b.h / 2);
+  };
+  const hover = (p) => h.mouse('mouseMoved', p.x, p.y, { button: 'none', buttons: 0 });
+  /** Take RD in hand with the Move (`m`) or the Copy (`c`) tool. */
+  const inHand = async (tool) => {
+    const p = await center('RD');
+    await h.tap(p.x, p.y);
+    await h.key(tool);
+    await h.tap(p.x, p.y);
+    await hover({ x: p.x + 150, y: p.y });
+    await h.settle();
+    assert.equal(await ed('e.drag?.mode'), tool === 'c' ? 'copyghost' : 'move');
+    return p;
+  };
+
+  test('a right press during a left drag does nothing: the drop is one undo step', async () => {
+    const start = await snapshot();
+    const steps = await ed('e.history.length');
+    const p = await center('RD');
+    await hover(p);
+    await h.mouse('mousePressed', p.x, p.y);
+    for (const d of [20, 60, 100]) await h.mouse('mouseMoved', p.x + d, p.y, { buttons: 1 });
+    await h.mouse('mousePressed', p.x + 100, p.y, { button: 'right', buttons: 3 });
+    await h.mouse('mouseReleased', p.x + 100, p.y, { button: 'right', buttons: 1 });
+    assert.equal(await ed('e.drag?.mode'), 'move');
+    await h.mouse('mouseReleased', p.x + 100, p.y);
+    await h.settle();
+    assert.equal(await ed('e.history.length'), steps + 1);
+    assert.equal(await ed('!!e.previewTransaction'), false);
+    assert.notEqual(await snapshot(), start);
+    await h.key('u');
+    assert.equal(await snapshot(), start);
+  });
+
+  for (const [tool, name] of [['m', 'Move'], ['c', 'Copy']]) {
+    test(`a ${name} in hand stays through a right press; Escape puts it back, also during a pan`, async () => {
+      const start = await snapshot();
+      const p = await inHand(tool);
+      const away = { x: p.x + 150, y: p.y };
+      await h.mouse('mousePressed', away.x, away.y, { button: 'right' });
+      await h.mouse('mouseReleased', away.x, away.y, { button: 'right' });
+      await h.settle();
+      assert.equal(await ed('e.drag?.mode'), tool === 'c' ? 'copyghost' : 'move');
+      await h.mouse('mousePressed', away.x, away.y, { button: 'middle', buttons: 4 });
+      await h.mouse('mouseMoved', away.x + 40, away.y, { button: 'middle', buttons: 4 });
+      await h.key('Escape');
+      await h.mouse('mouseReleased', away.x + 40, away.y, { button: 'middle' });
+      await h.settle();
+      assert.equal(await ed('e.drag'), null);
+      assert.equal(await snapshot(), start);
+    });
+
+    test(`undo, redo, a delete, and a save do not see a ${name} in hand`, async () => {
+      await h.evaluate(`window.__run('add resistor R7 --at 1000 0')`);
+      await h.settle();
+      const start = await snapshot();
+      await inHand(tool);
+      await h.key('u');
+      await h.key('U', { shiftKey: true });
+      assert.equal(await snapshot(), start, 'undo and redo');
+      await inHand(tool);
+      await h.key('Delete');
+      await h.settle();
+      assert.equal(await ed(`c.components.has('RD')`), tool === 'c');
+      if (tool === 'm') await h.key('u');
+      assert.equal(await snapshot(), start, 'delete');
+      await h.key('Escape');
+      const steps = await ed('e.history.length');
+      await inHand(tool);
+      await h.key('ArrowDown');
+      assert.equal(await ed('e.history.length'), steps, 'an arrow key moves the ghost alone');
+      assert.equal(await ed('!!e.drag'), true);
+      await h.evaluate(`${h.module('document-session.js')}.then((m) => { m.saveCircuit(); })`);
+      await h.settle();
+      assert.equal(await ed('e.drag'), null);
+      const parts = (text) => JSON.parse(text).components;
+      assert.deepEqual(parts(await snapshot()), parts(start), 'save');
+    });
+  }
+
+  test('Escape during a drag of a box corner, a line end, or a text puts it back', async () => {
+    const cases = {
+      B1: [`{ kind: 'box', id: 'B1', x: 800, y: 0, end: { x: 1200, y: 200 }, text: '' }`, () => at(1200, 200)],
+      L1: [`{ kind: 'line', id: 'L1', x: 800, y: 0, end: { x: 1200, y: 0 }, text: '' }`, () => at(1200, 0)],
+      N1: [`{ kind: 'label', id: 'N1', x: 800, y: 0, text: 'Hello' }`, async () => { const b = await ed(`c.labels.get('N1').bbox()`); return at(b.x + b.w / 2, b.y + b.h / 2); }],
+    };
+    for (const [id, [label, place]] of Object.entries(cases)) {
+      await fresh('amp', amplifier());
+      await h.passTime(1000);
+      await ed(`(c.addLabel(${label}), 1)`);
+      await main(`(m.markModelChanged(), m.setSelection([]), m.setLabelSelection(['${id}'], undefined, true), m.render(), 1)`);
+      await h.evaluate(`${h.module('canvas-view.js')}.then((m) => m.fitView())`);
+      const start = await snapshot();
+      const steps = await ed('e.history.length');
+      const p = await place();
+      await hover(p);
+      await h.mouse('mousePressed', p.x, p.y);
+      for (const d of [20, 50, 80]) await h.mouse('mouseMoved', p.x + d, p.y + d, { buttons: 1 });
+      assert.notEqual(await snapshot(), start, `${id} moves`);
+      await h.key('Escape');
+      await h.mouse('mouseReleased', p.x + 80, p.y + 80);
+      await h.settle();
+      assert.equal(await snapshot(), start, `${id} is back`);
+      assert.equal(await ed('e.history.length'), steps);
+    }
+  });
+
+  test('a canceled copy and a click on a block handle keep the save history and the windows', async () => {
+    await h.evaluate(`window.__run('add block BL1 --at 1200 0')`);
+    await h.evaluate(`${h.module('canvas-view.js')}.then((m) => m.fitView())`);
+    await h.settle();
+    const kept = () => ed('({ history: c.history, windows: c.windows })');
+    await ed(`(c.history = [{ id: 'x1' }], c.windows = { beats: { x: 1 } }, 1)`);
+    const own = await kept();
+    await inHand('c');
+    await h.key('Escape');
+    await h.key('Escape');
+    assert.deepEqual(await kept(), own);
+    const p = await center('BL1');
+    await h.tap(p.x, p.y);
+    await h.settle();
+    const q = await h.evaluate(`(() => { const r = document.querySelector('[data-resize-handle]').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    await h.passTime(1000);
+    await h.tap(q.x, q.y);
+    await h.settle();
+    assert.deepEqual(await kept(), own);
+  });
+
   test('a zoom box fits clear of an open window, as F does', async () => {
     await h.key('N', { shiftKey: true });
     await h.until(`!!document.querySelector('.notes-window:not([hidden])')`);

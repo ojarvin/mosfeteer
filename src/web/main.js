@@ -598,6 +598,18 @@ function undoData() {
   return data;
 }
 
+/** The open document read from `data`, a snapshot of it: undo's data has no
+ *  save history, windows' state, or sketch, so they come from the circuit that
+ *  this one replaces. So do the measured text sizes. */
+export function reloadedCircuit(data) {
+  const next = loadDocument(typeof data === 'string' ? JSON.parse(data) : data);
+  next.windows = circuit.windows;
+  next.sketch = circuit.sketch;
+  next.history = circuit.history;
+  next.adoptTextMetrics(circuit);
+  return next;
+}
+
 /** The document's text as undo keeps it (undoData). */
 export function snapshot() {
   return JSON.stringify(undoData());
@@ -609,13 +621,7 @@ function beginPreviewTransaction(startSnapshot = snapshot()) {
     baseCircuit: circuit,
     startSnapshot,
   };
-  circuit = loadDocument(JSON.parse(startSnapshot));
-  // The working copy shares the windows' state and the save history: it is
-  // the same document.
-  circuit.windows = previewTransaction.baseCircuit.windows;
-  circuit.sketch = previewTransaction.baseCircuit.sketch;
-  circuit.history = previewTransaction.baseCircuit.history;
-  circuit.adoptTextMetrics(previewTransaction.baseCircuit);
+  circuit = reloadedCircuit(startSnapshot);
   previewRevision += 1;
   circuit.invalidateRoutingCache();
   return true;
@@ -760,6 +766,8 @@ let toolbarFitKey = '';
  *  shown, its own windows' and history with it. */
 export function applyJson(blob, { document: replacesDocument = false } = {}) {
   if (previewTransaction) cancelPreviewTransaction();
+  // A ring acts on what was under its press, which goes with the old circuit.
+  if (drag?.mode === 'radial') closeRadialMenu();
   // Loads, undo, and redo replace the document; they are not new commits.
   pendingFeedbackSnapshot = null;
   // A draft endpoint belongs to the currently visible circuit. Never carry it
@@ -834,6 +842,7 @@ function restoreToolState(state) {
 }
 
 export function undo() {
+  putBackDrag();
   const toolState = captureToolState();
   if (!history.length) {
     hintLine('nothing to undo');
@@ -863,6 +872,7 @@ function settingsRestored(from, to) {
 }
 
 export function redo() {
+  putBackDrag();
   const toolState = captureToolState();
   if (!future.length) {
     hintLine('nothing to redo');
@@ -880,10 +890,9 @@ export function redo() {
   render();
 }
 
-/** Undo as Ctrl+Z and the toolbar do: a copy in hand goes, and in the Sketch
- *  tool undo steps back through the sketch alone. */
+/** Undo as Ctrl+Z and the toolbar do: in the Sketch tool, undo steps back
+ *  through the sketch alone. */
 function undoStep() {
-  if (drag?.mode === 'copyghost') cancelDrag();
   if (labelMode === 'sketch') undoSketch();
   else undo();
 }
@@ -1318,7 +1327,7 @@ function updateDiagonalSegmentDrag(world) {
   drag.tried = { dx, dy };
   cursor = { x: snap(world.x), y: snap(world.y) };
   const previous = circuit;
-  circuit = loadDocument(JSON.parse(drag.startSnapshot));
+  circuit = reloadedCircuit(drag.startSnapshot);
   if (circuit.moveDiagonalSegment(drag.netId, drag.branch, drag.seg, { dx, dy })) {
     drag.delta = { dx, dy };
   } else {
@@ -1602,7 +1611,7 @@ export function applyLayoutPlan(plan) {
   if (!moves.length) { logLine('selection is already aligned'); return false; }
   const before = snapshot();
   const original = circuit;
-  circuit = Circuit.fromJSON(JSON.parse(before));
+  circuit = reloadedCircuit(before);
   try {
     const refs = moves.filter(({ id }) => circuit.components.has(id)).map(({ id }) => id);
     const touched = netsTouching(refs);
@@ -1750,12 +1759,8 @@ function moveGhostActive() {
 }
 
 function recordMoveGhostMutation() {
+  // The move previews in its own document; its drop records the one entry.
   if (!drag || !moveGhostActive()) return;
-  // A live drag previews in its own document; its drop records the one entry.
-  if (drag.modal && !drag.committed) {
-    recordHistoryEntry(drag.startSnapshot || snapshot(), true, 'defer');
-    drag.committed = true;
-  }
   drag.moved = true;
   rebaseMoveGhost();
 }
@@ -2061,7 +2066,7 @@ export function transformMixedSelection(operation, { recordHistory = true, cente
     const keepMoveGhost = moveGhostActive() && !recordHistory;
     if (keepMoveGhost) {
       // Restore only the circuit payload so the move ghost can continue.
-      circuit = Circuit.fromJSON(JSON.parse(before));
+      circuit = reloadedCircuit(before);
       restoreSelection();
       rebaseMoveGhost();
     } else {
@@ -2108,6 +2113,10 @@ function pickVerticesInBox(box, add) {
 }
 
 export function deleteSelection() {
+  // A copy in hand goes, and its original stays. A move in hand goes back
+  // first, so that undo gives the objects at their old place.
+  const copying = ghostInHand()?.mode === 'copyghost';
+  if (putBackGhost() && copying) return true;
   // Picked vertices go on their own; the line keeps the rest.
   const vertices = vertexSelection();
   if (vertices) {
@@ -3494,9 +3503,36 @@ function newWireBodyViolation(beforeSnapshot, touchedNetIds) {
   return bodyIssues(circuit).find((issue) => !before.has(issueKey(issue)))?.message || null;
 }
 
+/** Drags that change the open circuit itself, with no preview copy: a cancel
+ *  reads their start again. */
+const RESTORED_DRAGS = new Set(['blockresize', 'labelmove', 'boxresize', 'annotationsegment', 'annotationendpoint', 'annotationvertices', 'annotationbend', 'annotationtextmove', 'buscountmove']);
+
+/** The copy or the move that follows the pointer until a click puts it down,
+ *  also when a pan or a zoom box is over it; or null. */
+function ghostInHand() {
+  const held = drag?.resume || drag;
+  return held?.modal || held?.mode === 'copyghost' ? held : null;
+}
+
+/** A ghost is no edit until it is put down. Put it back before an edit, an
+ *  undo, or a save, which must not see it. False when there is none. */
+export function putBackGhost() {
+  if (!ghostInHand()) return false;
+  cancelDrag();
+  return true;
+}
+
+/** Put back a ghost or a drag that is on its way. */
+function putBackDrag() {
+  if (drag && drag.mode !== 'radial') cancelDrag();
+}
+
 /** Abort an in-progress mouse drag. A canceled wire run is restored to its
  *  pre-drag polyline so nothing is left half-edited. */
 function cancelDrag() {
+  // A pan or a zoom box over a ghost in hand: both go.
+  if (drag?.mode === 'pan' && paintedPan) endPaintedPan();
+  if (drag?.resume) drag = drag.resume;
   if (drag?.mode === 'radialpending' || drag?.mode === 'radial') {
     window.clearTimeout(drag.holdTimer);
     closeRadialMenu();
@@ -3513,14 +3549,15 @@ function cancelDrag() {
     render();
     return;
   }
-  if (drag?.mode === 'blockresize') {
-    if (drag.startSnapshot) circuit = loadDocument(JSON.parse(drag.startSnapshot));
+  if (drag?.startSnapshot && !previewTransaction && RESTORED_DRAGS.has(drag.mode)) {
+    circuit = reloadedCircuit(drag.startSnapshot);
+    markModelChanged();
     drag = null;
     render();
     return;
   }
   if (drag?.mode === 'copyghost') {
-    circuit = Circuit.fromJSON(JSON.parse(drag.ghost.beforeSnapshot));
+    circuit = reloadedCircuit(drag.ghost.beforeSnapshot);
     markModelChanged();
     drag = null;
     copyPending = false;
@@ -4047,7 +4084,7 @@ function finishWireStroke(stroke) {
       circuit.wireTo(`${from.comp}.${from.term}`, end, path?.length >= 2 ? path.slice(1, -1) : [], wireRouteOptions());
     });
   } catch (err) {
-    circuit = loadDocument(JSON.parse(before));
+    circuit = reloadedCircuit(before);
     logLine(`Cannot connect the stroke: ${err.message || err}`);
     return;
   }
@@ -4955,7 +4992,8 @@ function canvasMouseDown(ev) {
     // A right press on a pin, part, wire, or the paper is a tap (the context
     // menu, on release), a hold (that target's radial menu), or a drag before
     // the hold (zoom to the box).
-    const target = !hasWireDraft() && !hasModalPlacement() ? radialTarget(startWorld) : null;
+    const ghost = ghostInHand();
+    const target = !hasWireDraft() && !ghost ? radialTarget(startWorld) : null;
     if (target) {
       closeComponentContextMenu();
       drag = { mode: 'radialpending', ...target, startClient, startWorld };
@@ -4964,10 +5002,10 @@ function canvasMouseDown(ev) {
       }, RIGHT_HOLD_MS);
       return;
     }
-    // Anywhere else (a label, or when a wire or placement is pending) a right
-    // press is a tap or a zoom box: like the radial targets, the context menu
-    // waits for a release that did not drag.
-    drag = { mode: 'zoom', startClient, startWorld, moved: false, rubber: null, contextOnRelease: true };
+    // Anywhere else (or when a wire is pending) a right press is a tap or a
+    // zoom box: like the radial targets, the context menu waits for a release
+    // that did not drag. A ghost has only the zoom box, and stays in hand.
+    drag = { mode: 'zoom', startClient, startWorld, moved: false, rubber: null, contextOnRelease: !ghost, resume: ghost };
     return;
   }
   if (labelMode === 'sketch' && b === 0) {
@@ -5847,13 +5885,13 @@ function dragBlockResize(ev, w, movedOut) {
   try {
     // Rebuild each preview from the immutable pointer-down snapshot. This
     // keeps corner drags reversible and avoids accumulating grid rounding.
-    circuit = loadDocument(JSON.parse(drag.startSnapshot));
+    circuit = reloadedCircuit(drag.startSnapshot);
     circuit.resizeBlock(drag.refdes, rect);
     drag.invalid = false;
     drag.previewRevision = (drag.previewRevision || 0) + 1;
     renderCanvas(`${modelRevision}:blockresize:${drag.previewRevision}`);
   } catch (error) {
-    circuit = loadDocument(JSON.parse(drag.startSnapshot));
+    circuit = reloadedCircuit(drag.startSnapshot);
     drag.invalid = true;
     drag.invalidReason = error.message;
     drag.previewRevision = (drag.previewRevision || 0) + 1;
@@ -5978,9 +6016,7 @@ function dragLabels(movedWorld, movedOut) {
         drag.startAnchors = new Map(selectedLabels().map((l) => [l.id, { x: l.anchorWorld().x, y: l.anchorWorld().y }]));
         drag.labelId = selLabel;
         hintLine('duplicated selection — dragging the copy');
-      } else if (!drag.modal) {
-        recordHistoryEntry(snapshot(), true, 'defer');
-      }
+      } else drag.startSnapshot ||= snapshot(); // the drop records it, and Escape goes back to it
       drag.committed = true;
     }
     const delta = snappedDragDelta(drag.startWorld, movedWorld);
@@ -6534,7 +6570,7 @@ function dropWireRuns() {
     // discarding a preview alone can keep the rejected geometry.
     if (previewTransaction) cancelPreviewTransaction();
     else {
-      circuit = Circuit.fromJSON(JSON.parse(drag.startSnapshot));
+      circuit = reloadedCircuit(drag.startSnapshot);
       markModelChanged();
     }
     logLine(`wire drag canceled: ${err.message}`, 'error');
@@ -6649,7 +6685,7 @@ function finishCanvasMouseUp(ev) {
       markModelChanged();
       logLine(`resized ${drag.refdes}`);
     } else if (drag.invalid || !drag.moved) {
-      circuit = loadDocument(JSON.parse(drag.startSnapshot));
+      circuit = reloadedCircuit(drag.startSnapshot);
     }
     drag = null;
     render();
@@ -6754,9 +6790,9 @@ function finishCanvasMouseUp(ev) {
       }
       drag.modal = false;
     }
-    if (drag.moved && previewTransaction && snapshot() !== drag.startSnapshot) {
+    if (drag.moved && drag.startSnapshot && snapshot() !== drag.startSnapshot) {
       recordHistoryEntry(drag.startSnapshot);
-      commitPreviewTransaction();
+      if (previewTransaction) commitPreviewTransaction();
     } else if (previewTransaction) {
       cancelPreviewTransaction();
     }
@@ -6827,10 +6863,22 @@ function finishCanvasMouseUp(ev) {
       cancelPreviewTransaction();
     }
   }
-  drag = null;
+  drag = drag?.resume || null;
   render();
 }
-canvasEl.addEventListener('mousedown', canvasMouseDown);
+// A drag belongs to the button that began it. A press of a second button does
+// nothing until its release, but the middle button pans.
+let idleButton = null;
+canvasEl.addEventListener('mousedown', (ev) => {
+  const others = ev.buttons & ~({ 0: 1, 1: 4, 2: 2 }[ev.button] || 0) & 7;
+  idleButton = drag && others && ev.button !== 1 ? ev.button : null;
+  if (idleButton === null) {
+    canvasMouseDown(ev);
+    return;
+  }
+  ev.preventDefault();
+  if (ev.button === 2) noteRightPress();
+});
 const isCompatibilityMove = compatibilityMoveFilter();
 function canvasPointerMove(ev) {
   // A press of a finger or a pen goes to touch-input.js (touch-surface.js).
@@ -7204,6 +7252,11 @@ onFingersChange(syncQuiet);
 // before the bubbling event reaches the canvas. Feed that event through the
 // same cursor/preview path used by both document kinds.
 function forwardCanvasMove(ev) {
+  // A ring follows the pointer where it reaches: over the panel or a toolbar.
+  if (drag?.mode === 'radial' && !canvasEl.contains(ev.target)) {
+    canvasPointerMove(ev);
+    return;
+  }
   if (!shouldForwardCanvasMove(ev.target, canvasEl)) return;
   const r = document.querySelector('.canvas-pane')?.getBoundingClientRect();
   if (!r || ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom) return;
@@ -7240,7 +7293,10 @@ installAiDialog();
 installDataPlotUi();
 installArrangeFigures();
 canvasEl.addEventListener('dragstart', (ev) => ev.preventDefault());
-window.addEventListener('mouseup', canvasMouseUp);
+window.addEventListener('mouseup', (ev) => {
+  if (ev.button === idleButton) idleButton = null;
+  else canvasMouseUp(ev);
+});
 // Releasing Alt drops the mirrored ghost or terminal-snap aid; so does losing the window, because no
 // keyup arrives then and the twin can otherwise be stuck on screen.
 // Shift (square) and Ctrl (keep the center) change a resize drag immediately,
@@ -7614,7 +7670,11 @@ function flipSignalInputAtCursor() {
   render();
 }
 
+/** Keys that edit the drawing or its beats, and not the ghost in hand. */
+const EDIT_KEYS = new Set([...'8hHs+zTJQ-gvqpt=']);
+
 function onNormalKey(key, shiftKey = false) {
+  if (EDIT_KEYS.has(key)) putBackGhost();
   if (key === 'Enter' && drag?.mode === 'copyghost') {
     if (shiftKey) {
       const point = constrainedWorld(drag.startWorld, cursor, true);
@@ -7840,12 +7900,19 @@ function onNormalKey(key, shiftKey = false) {
     if (comps.length || labs.length || hasWireSelection) {
       const dx = nudgeKey[0] * GRID;
       const dy = nudgeKey[1] * GRID;
-      const changed = transformMixedSelection('translate', { translation: { dx, dy } });
+      const ghost = ghostInHand();
+      const from = { ...cursor };
+      const changed = transformMixedSelection('translate', { recordHistory: !ghost, translation: { dx, dy } });
       const primary = comps.find((c) => c.refdes === selected) || comps[0];
       const a = labs.length ? labs[0].anchorWorld() : null;
       if (primary) cursor = { x: primary.transform.x, y: primary.transform.y };
       else if (a) cursor = { x: a.x, y: a.y };
-      if (changed && drag?.mode === 'copyghost') refreshCopyGhostBase({ translation: { dx, dy } });
+      if (changed && ghost?.mode === 'copyghost') refreshCopyGhostBase({ translation: { dx, dy } });
+      else if (changed && ghost) {
+        cursor = { x: from.x + dx, y: from.y + dy };
+        ghost.moved = true;
+        recordMoveGhostMutation();
+      }
       followCursor();
     } else {
       moveCursor(nudgeKey[0], nudgeKey[1]);
@@ -7922,7 +7989,6 @@ function onNormalKey(key, shiftKey = false) {
   }
 
   if (key === 'u') {
-    if (drag?.mode === 'copyghost') cancelDrag();
     undo();
     return;
   }
@@ -8050,6 +8116,7 @@ export function runLine(line) {
     return message;
   }
 
+  putBackGhost();
   const before = snapshot();
   let result;
   try {
@@ -8111,7 +8178,7 @@ function hasModalPlacement() {
  *  so any tool can be picked straight from any other. */
 function leaveActiveInteraction() {
   if (quickAdd) closeQuickAdd();
-  if (hasModalPlacement() || drag?.mode === 'copyghost') cancelDrag();
+  putBackGhost();
   if (wire) {
     wire = null;
     gestureWire = false;
@@ -8675,6 +8742,7 @@ window.addEventListener('keydown', (ev) => {
       copyAsImage();
     } else if (k === 'i' || k === 'b') {
       ev.preventDefault();
+      putBackGhost();
       toggleSelectedLabelFont(k === 'i' ? 'italic' : 'bold');
     } else if (k === 'z' && ev.shiftKey) {
       // Ctrl/Cmd+Shift+Z redoes, as everywhere else.

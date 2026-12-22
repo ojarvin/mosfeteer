@@ -272,12 +272,18 @@ export function keepRadialMenu(radial) {
   });
 }
 
-// Escape closes the ring. The host can take other keys.
+// Escape closes the ring. The host can take other keys. A key that the host
+// does not take closes the ring and then does its own work: the ring never
+// stays open above a changed drawing.
 window.addEventListener('keydown', (ev) => {
   if (!open) return;
   // 'close' takes the key and closes the ring; a different true value takes it.
+  if (['Shift', 'Control', 'Alt', 'Meta'].includes(ev.key)) return;
   const taken = ev.key === 'Escape' ? 'close' : open.key?.(ev);
-  if (!taken) return;
+  if (!taken) {
+    dismissRadialMenu(open);
+    return;
+  }
   ev.preventDefault();
   ev.stopImmediatePropagation();
   if (taken === 'close') dismissRadialMenu(open);

@@ -5,7 +5,7 @@
  * clashing with another net or part.
  */
 
-import { Circuit, INTERFACE_PIN_TYPES, normalizeComponentRefdes, referenceMarkerNameConflicts } from '../core/model.js';
+import { INTERFACE_PIN_TYPES, normalizeComponentRefdes, referenceMarkerNameConflicts } from '../core/model.js';
 import { netNamesConnect } from '../core/bus.js';
 import { snapshotCircuit } from './snapshot-circuit.js';
 import { confirmChoice } from './file-dialog.js';
@@ -16,7 +16,7 @@ import { closeComponentContextMenu, appendContextItem } from './context-menu.js'
 import { playCommitFeedback } from './commit-flash.js';
 import { appendMarkupText } from './side-panel.js';
 import { editor } from './editor-state.js';
-import { applyJson, markModelChanged, render, snapshot } from './main.js';
+import { reloadedCircuit, applyJson, markModelChanged, render, snapshot } from './main.js';
 
 export function renameLabelThroughModel(label, text) {
   if (label?.isNetLabel?.()) return editor.circuit.renameNetLabel(label, text);
@@ -140,7 +140,7 @@ export function shortNetsAtPlacedSolder(comp) {
       cancel() {
         if (editor.history.length === historyLength) {
           // The placement was the latest commit: undo it without a redo entry.
-          editor.circuit = Circuit.fromJSON(JSON.parse(editor.history.pop()));
+          editor.circuit = reloadedCircuit(editor.history.pop());
         } else {
           editor.circuit.components.delete(comp.refdes);
           editor.circuit.syncJunctionSolders();
