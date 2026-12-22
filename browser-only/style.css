@@ -2606,14 +2606,14 @@ html.dark.invert-pictures .light-picture {
 
 /* For a finger, a button of the bar looks lower than the area that takes
    the press. */
-:root[data-touch] .floating-window-header > button {
+:root[data-touch] .floating-window-header > :is(.floating-window-close, .floating-window-help, .floating-window-dock, .icon-button) {
   position: relative;
   width: 40px;
   height: 32px;
   min-height: 0;
 }
 
-:root[data-touch] .floating-window-header > button::after {
+:root[data-touch] .floating-window-header > :is(.floating-window-close, .floating-window-help, .floating-window-dock, .icon-button)::after {
   content: "";
   position: absolute;
   inset: -4px 0;
@@ -7114,10 +7114,24 @@ body.atlas-mode .toolbar::after {
   color: var(--text-dim);
   font-size: var(--text-sm);
   white-space: nowrap;
-  max-width: calc(100% - 24px);
+  max-width: calc(100% - 136px);
   overflow: hidden;
   text-overflow: ellipsis;
   pointer-events: none;
+}
+
+/* All designs in view, at the corner that a thumb reaches. The hint in the
+   middle keeps clear of it. */
+.atlas-fit {
+  position: absolute;
+  right: calc(12px + env(safe-area-inset-right, 0px));
+  bottom: calc(12px + var(--safe-bottom));
+  border-radius: 50%;
+}
+
+:root[data-touch] .atlas-fit {
+  width: var(--touch-h);
+  height: var(--touch-h);
 }
 
 /* An empty desk's prompt: a new design, a file, a folder. */
@@ -7125,6 +7139,7 @@ body.atlas-mode .toolbar::after {
    for designs that are not there yet; the card says what to do. */
 .atlas-is-empty #atlas-export,
 .atlas-is-empty #atlas-close,
+.atlas-is-empty #atlas-fit,
 .atlas-is-empty #atlas-hint {
   display: none;
 }
@@ -10715,6 +10730,11 @@ html.dark[data-accent] {
   height: var(--touch-h);
 }
 
+:root[data-touch] .toolbar .app-mark-button {
+  align-items: center;
+  justify-content: center;
+}
+
 :root[data-touch] .toolbar .circuit-picker,
 :root[data-touch] .toolbar .circuit-picker :is(#circuit-name, #circuit-select) {
   height: var(--touch-h);
@@ -10962,6 +10982,7 @@ html.dark[data-accent] {
   height: var(--touch-h, 36px);
   padding: 0;
   justify-content: center;
+  gap: 0;
   font-size: 0;
   color: var(--text-dim);
   background: transparent;
@@ -11447,11 +11468,14 @@ html.dark[data-accent] {
   min-width: 0;
   padding: 0;
   justify-content: center;
+  gap: 0;
   font-size: 0;
 }
 
 :root[data-layout] body.atlas-mode .toolbar :is(#atlas-close, .file-cluster button) .button-icon {
   margin: 0;
+  width: 20px;
+  height: 20px;
 }
 
 :root[data-layout] body.atlas-mode .toolbar .atlas-find-cluster:not([hidden]) {

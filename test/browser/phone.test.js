@@ -759,3 +759,44 @@ test('a window has one part that scrolls up and down, and it shows that there is
     await h.stop();
   }
 });
+
+test('the icon of each button with no visible text is in the middle of the button', async () => {
+  const h = await start({ docs: { amp: amplifier() }, ...PHONE });
+  try {
+    await phone(h);
+    const off = () => h.evaluate(`[...document.querySelectorAll('button')].filter((b) => b.offsetWidth && !b.closest('[hidden]') && b.querySelectorAll('svg').length === 1 && (parseFloat(getComputedStyle(b).fontSize) === 0 || !b.textContent.trim())).map((b) => {
+      const r = b.getBoundingClientRect(); const s = b.querySelector('svg').getBoundingClientRect();
+      return [b.id || b.className, (s.left + s.right - r.left - r.right) / 2, (s.top + s.bottom - r.top - r.bottom) / 2, s.width];
+    }).filter(([, x, y, w]) => w && Math.max(Math.abs(x), Math.abs(y)) > 0.6).map(([name, x, y]) => name + ' ' + x + ' ' + y)`);
+    const views = async (where) => {
+      await h.open('amp');
+      await h.settle();
+      assert.deepEqual(await off(), [], `${where}: the editor`);
+      await h.evaluate(`document.getElementById('btn-window-reference').click()`);
+      await h.settle();
+      assert.deepEqual(await off(), [], `${where}: a window`);
+      assert.ok(await h.evaluate(`(() => { const t = document.querySelector('.reference-title'); return t.scrollWidth <= t.clientWidth; })()`), `${where}: the name in the title bar is whole`);
+      await h.evaluate(`document.querySelector('.reference-window .floating-window-close').click()`);
+      await h.evaluate(`document.getElementById('btn-atlas').click()`);
+      await h.until(`document.body.classList.contains('atlas-mode')`);
+      await h.passTime(1500);
+      await h.settle();
+      assert.deepEqual(await off(), [], `${where}: the Atlas`);
+      await h.until(`!document.getElementById('atlas').classList.contains('chrome-away')`);
+      assert.equal(await h.evaluate(`(() => { const r = document.getElementById('atlas-fit').getBoundingClientRect(); return r.width > 0 && r.right <= innerWidth && r.bottom <= innerHeight; })()`), true, `${where}: the button that shows all designs`);
+      if (where === 'phone') assert.equal(await h.evaluate(`new Set([...document.querySelectorAll('.toolbar .file-cluster button, #atlas-close, #btn-settings')].filter((b) => b.offsetWidth).map((b) => b.querySelector('svg').getBoundingClientRect().width)).size`), 1, 'the icons have one size');
+      await h.evaluate(`document.getElementById('atlas-close').click()`);
+      await h.until(`!document.body.classList.contains('atlas-mode')`);
+    };
+    // A tap first: the page then has the sizes for a finger.
+    await h.open('amp');
+    await helpers(h).tapAt({ x: 60, y: 200 });
+    await h.until(`document.documentElement.hasAttribute('data-touch')`);
+    await views('phone');
+    await computer(h);
+    await views('computer');
+    assert.deepEqual(h.exceptions(), []);
+  } finally {
+    await h.stop();
+  }
+});

@@ -272,6 +272,11 @@ function chromeInsets() {
   return top + bottom < h / 2 ? { top, bottom } : { top: 0, bottom: 0 };
 }
 
+/** Move the view until it shows each design. */
+function seeAll() {
+  void animateView(clampView(fitAllView()));
+}
+
 function fitAllView() {
   const { w, h } = paneSize();
   return viewFittingIn({ ...state.bounds, h: state.bounds.h + ATLAS_CAPTION }, w, h, chromeInsets(), 0.05);
@@ -3687,7 +3692,7 @@ export function onAtlasKey(ev) {
   else if (key === 'F2' && selected && state.source === 'workspace' && !state.picked?.size) openRenameField(selected);
   else if (key === 'Delete' && selected && state.source === 'workspace') void deletePicked();
   else if ((key === 'z' || key === ' ') && selected) focusTile(selected, { zoom: true });
-  else if (key === 'f' || key === 'F') void animateView(clampView(fitAllView()));
+  else if (key === 'f' || key === 'F') seeAll();
   else if (key === 'T' && state.source === 'workspace') arrangeWholeDesk();
   else if (key === 'L' && state.source === 'workspace') toggleList();
   else if (key === 'l' && state.source === 'workspace') toggleLinks();
@@ -3723,7 +3728,7 @@ function onWheel(ev) {
 }
 
 // The tag editor and an empty desk's prompt take their own presses.
-const DESK_CONTROLS = '.atlas-tags, .atlas-empty';
+const DESK_CONTROLS = '.atlas-tags, .atlas-empty, .atlas-fit';
 /** A finger or a pen: its presses go to `deskTouch`. */
 const isFinger = (ev) => ev.pointerType === 'touch' || ev.pointerType === 'pen';
 
@@ -3917,6 +3922,12 @@ export function installAtlas() {
   window.addEventListener('blur', dropLoupe);
   rootEl.addEventListener('pointerup', onPointerUp);
   rootEl.addEventListener('pointercancel', onPointerUp);
+  document.getElementById('atlas-fit')?.addEventListener('click', () => {
+    if (!state || inTransition()) return;
+    // The desk keeps the keys.
+    rootEl.focus({ preventScroll: true });
+    seeAll();
+  });
   rootEl.addEventListener('dblclick', onDoubleClick);
   rootEl.addEventListener('contextmenu', (ev) => ev.preventDefault());
   rootEl.addEventListener('pointerleave', () => {

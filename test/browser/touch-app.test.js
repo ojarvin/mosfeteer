@@ -77,6 +77,18 @@ describe('touch, as an app', { skip: browserSkip() }, () => {
     await touch('touchEnd');
     await h.settle();
     assert.ok((await desk()).view.w > before.w * 1.2, 'the fingers go together: smaller');
+    // The button at the corner shows all designs again, and picks nothing.
+    await h.passTime(1000);
+    const picked = (await desk()).tiles.filter((t) => t.selected).length;
+    await slowTap(await h.evaluate(`(() => { const r = document.getElementById('atlas-fit').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`));
+    await h.settle();
+    const fitted = (await desk()).view.w;
+    assert.ok(fitted < before.w * 1.2, 'all designs fill the window again');
+    await h.key('f');
+    await h.passTime(500);
+    await h.settle();
+    assert.ok(Math.abs((await desk()).view.w - fitted) < 1, 'the button does what f does');
+    assert.equal((await desk()).tiles.filter((t) => t.selected).length, picked);
     assert.equal(await quiet(), false);
     await h.passTime(1000);
 

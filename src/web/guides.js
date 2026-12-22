@@ -301,7 +301,7 @@ export const GUIDES = Object.freeze([
     intro: 'The Atlas shows all designs of the workspace next to each other at their real size. Linked designs are near each other.',
     steps: [
       'Click **Atlas** in the toolbar, or press `Shift+Backspace`.',
-      'Drag or scroll to move the view. Press `f` to see all designs.',
+      'Drag or scroll to move the view. To see all designs, press `f` or click the button at the bottom right.',
       'To find parts, nets, text, or #tags in all designs, press `/` and type the text.',
       'Click a design to select it. To open the design, double-click it or press `Enter`.',
       'To show or hide the links of the selected design, press `l` or click **Atlas links** in **Settings**.',
