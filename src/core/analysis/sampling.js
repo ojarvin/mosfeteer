@@ -64,14 +64,16 @@ export function expm(m) {
  * den }` in ascending powers of z^-1, `den[0] = 1`.
  */
 export function samplePath({ den, terms }, T) {
-  const lead = den[den.length - 1];
-  const d = den.map((v) => v / lead);
-  const n = d.length - 1;
+  // In time units of T: with coefficients in rad/s and T in seconds, the
+  // powers of s are many decades apart and the matrices lose their digits.
+  const n = den.length - 1;
+  const lead = den[n];
+  const d = den.map((v, i) => (v / lead) * T ** (n - i));
   if (n < 1) throw new Error('Impulses reach the sampler. The path from the sampled signal needs a pulse, for example a DAC such as (1 - exp(-s*T))/s.');
   // Companion form of 1/D: x' = A x + B u, the state the derivatives of y.
   const A = Array.from({ length: n }, (_, i) => Array.from({ length: n }, (_, j) => (i < n - 1 ? (j === i + 1 ? 1 : 0) : -d[j])));
   const Bcol = Array.from({ length: n }, (_, i) => [i === n - 1 ? 1 : 0]);
-  const phi = expm(A.map((row) => row.map((v) => v * T)));
+  const phi = expm(A);
   // Faddeev-LeVerrier: det(zI - phi) and the adjugate's matrix coefficients.
   const p = [1];
   const Ms = [identity(n)];
@@ -89,9 +91,9 @@ export function samplePath({ den, terms }, T) {
     if (c.length > n || (c.length === n + 1 && Math.abs(c[n]) > 0)) throw new Error('Impulses reach the sampler. The path from the sampled signal needs a pulse, for example a DAC such as (1 - exp(-s*T))/s.');
     const k = Math.floor(delay / T + SAME_INSTANT);
     const start = k + 1;
-    const delta = Math.min(T, Math.max(0, start * T - delay));
+    const delta = Math.min(1, Math.max(0, start - delay / T));
     const ead = expm(A.map((row) => row.map((v) => v * delta)));
-    const C = Array.from({ length: n }, (_, j) => (c[j] || 0) / lead);
+    const C = Array.from({ length: n }, (_, j) => ((c[j] || 0) / lead) * T ** (n - 1 - j));
     const h = Array.from({ length: n }, (_, j) => C.reduce((sum, ci, i) => sum + ci * ead[i][j], 0));
     // G = z^-start * sum_k (h M_k B) z^-k / (1 + p1 z^-1 + ... + pn z^-n).
     for (let i = 0; i < n; i++) {

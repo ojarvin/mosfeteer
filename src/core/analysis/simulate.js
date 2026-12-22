@@ -56,14 +56,17 @@ export function quantize(y, levels) {
 const failure = analysisFailure;
 
 /** num/den (low power first) in controllable canonical form `{ A, B, C, D, n }`
- *  (B the last unit vector); throws when not proper. */
-export function realize(num, den) {
+ *  (B the last unit vector); throws when not proper. In s, `unit` is the
+ *  time that A's rates are counted in (a sample period), so each state is
+ *  of the signal's size and keeps its digits whatever the units of s. */
+export function realize(num, den, unit = 1) {
   const d0 = trimPolynomial(den, { relative: false });
   const n0 = trimPolynomial(num, { relative: false });
   const lead = d0[d0.length - 1];
-  const d = d0.map((v) => v / lead);
-  const p = n0.map((v) => v / lead);
-  const n = d.length - 1;
+  const n = d0.length - 1;
+  const scaled = (list) => list.map((v, i) => (v / lead) * unit ** (n - i));
+  const d = scaled(d0);
+  const p = scaled(n0);
   if (p.length > n + 1) throw new Error('is not proper (more zeros than poles): it cannot be simulated');
   const D = p.length === n + 1 ? p[n] : 0;
   const C = Array.from({ length: n }, (_, j) => (p[j] || 0) - D * d[j]);
@@ -278,18 +281,19 @@ export function prepareSimulation(circuit, options = {}) {
         // B, the output is the state's last entry).
         const split = delayTermsOf(value);
         if (!split.ok) throw new Error(`${component.refdes}: ${split.error}`);
-        const base = realize([0], split.den);
+        const base = realize([0], split.den, T);
         const dac = { component, out: signal.key, n: base.n, A: base.A.map((row, r) => row.map((_, c) => base.A[c][r])), offset: m };
         for (const term of split.terms) {
-          const model = realize(term.num, split.den);
+          // An impulse is over one period: 1/T of the block's answer in periods.
+          const model = realize(term.num, split.den, T);
           if (model.D || !base.n) throw new Error(`${component.refdes}: impulses reach its output. A DAC block needs a pulse, for example (1 - exp(-s*T))/s.`);
-          terms.push({ dac, input: input.key, delay: term.delay, B: model.C });
+          terms.push({ dac, input: input.key, delay: term.delay, B: model.C.map((v) => v / T) });
         }
         dacs.push(dac);
         m += base.n;
       } else {
         if (hasDelays(value)) throw new Error(`${component.refdes}: a delay on a continuous signal cannot be simulated (put it in the DAC block)`);
-        const model = realize(denseCoefficients(value.numerator, 's'), denseCoefficients(value.denominator, 's'));
+        const model = realize(denseCoefficients(value.numerator, 's'), denseCoefficients(value.denominator, 's'), T);
         blocks.push({ component, out: signal.key, input: input?.key || null, model, offset: m });
         m += model.n;
       }
@@ -477,7 +481,8 @@ export function prepareSimulation(circuit, options = {}) {
     : options.frequency === 0 ? 0 : Math.max(1, Math.round((options.frequency || 1 / 256) * windowTicks));
   const frequency = cycles / windowTicks;
   const inputPhase = inputTone ? (inputTone.phase * Math.PI) / 180 : 0;
-  const omega = (2 * Math.PI * frequency) / T;
+  // Time runs in sample periods, as the blocks' states do.
+  const omega = 2 * Math.PI * frequency;
   const F = zero(size, size);
   for (const block of blocks) {
     const { A, n } = block.model;
@@ -494,27 +499,27 @@ export function prepareSimulation(circuit, options = {}) {
   F[OSC_S][OSC_C] = omega;
   for (const tone of tones) {
     tone.f = tone.frequency === 0 ? 0 : Math.max(1, Math.round(tone.frequency * coherent)) / coherent;
-    F[tone.c][tone.s] = (-2 * Math.PI * tone.f) / T;
-    F[tone.s][tone.c] = (2 * Math.PI * tone.f) / T;
+    F[tone.c][tone.s] = -2 * Math.PI * tone.f;
+    F[tone.s][tone.c] = 2 * Math.PI * tone.f;
   }
   // Eight sub-steps a cycle of the fastest continuous sine, at least eight a period.
   const fastest = Math.max(driven && domain.get(driven.key) === 's' ? frequency : 0, ...tones.map((tone) => tone.f));
   const subSteps = Math.max(1, Math.round(options.subSteps || Math.min(256, Math.max(8, Math.ceil(8 * fastest)))));
-  const offsets = new Set(Array.from({ length: subSteps }, (_, k) => (k * T) / subSteps));
+  const offsets = new Set(Array.from({ length: subSteps }, (_, k) => k / subSteps));
   for (const term of terms) {
     let shift = Math.floor(term.delay / T + SAME_INSTANT);
-    let frac = term.delay - shift * T;
-    if (frac > T * (1 - SAME_INSTANT)) { shift += 1; frac = 0; }
-    if (frac < T * SAME_INSTANT) frac = 0;
+    let frac = term.delay / T - shift;
+    if (frac > 1 - SAME_INSTANT) { shift += 1; frac = 0; }
+    if (frac < SAME_INSTANT) frac = 0;
     term.shift = shift;
     term.frac = frac;
     offsets.add(frac);
   }
-  const starts = [...offsets].sort((a, b) => a - b).filter((v, i, all) => i === 0 || v - all[i - 1] > T * SAME_INSTANT);
+  const starts = [...offsets].sort((a, b) => a - b).filter((v, i, all) => i === 0 || v - all[i - 1] > SAME_INSTANT);
   const segments = starts.map((start, i) => ({
     start,
-    phi: expm(F.map((row) => row.map((v) => v * ((starts[i + 1] ?? T) - start)))),
-    impulses: terms.filter((term) => Math.abs(term.frac - start) < T * SAME_INSTANT),
+    phi: expm(F.map((row) => row.map((v) => v * ((starts[i + 1] ?? 1) - start)))),
+    impulses: terms.filter((term) => Math.abs(term.frac - start) < SAME_INSTANT),
   }));
   const maxShift = Math.max(0, ...terms.map((t) => t.shift));
   const dacInputs = [...new Set(terms.map((t) => t.input))];
@@ -741,7 +746,7 @@ export function prepareSimulation(circuit, options = {}) {
         }
         if (segment.start > 0 || segment.impulses.length) {
           track(measuring);
-          if (measuring && segment.start > 0 && traced.length) traceBetween(n - warmupTicks + segment.start / T);
+          if (measuring && segment.start > 0 && traced.length) traceBetween(n - warmupTicks + segment.start);
         }
         matVec(segment.phi, X, next);
         [X, next] = [next, X];
