@@ -7,11 +7,11 @@
 import { describe, before, after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { start, sleep, browserSkip } from './harness.js';
-import { amplifier, chain, decimatedModulator, ditheredModulator, modulator, scaledByConstant, toneAndOffset } from './fixtures.js';
+import { amplifier, quantizerAlone, chain, decimatedModulator, ditheredModulator, modulator, scaledByConstant, toneAndOffset } from './fixtures.js';
 
 describe('signal-flow analysis and plots', { skip: browserSkip() }, () => {
   let h;
-  before(async () => { h = await start({ docs: { modulator: modulator(), decimated: decimatedModulator(), dithered: ditheredModulator(), chain: chain(), amplifier: amplifier(), scaled: scaledByConstant(), offset: toneAndOffset() }, width: 1500, height: 950 }); });
+  before(async () => { h = await start({ docs: { modulator: modulator(), decimated: decimatedModulator(), dithered: ditheredModulator(), chain: chain(), amplifier: amplifier(), scaled: scaledByConstant(), offset: toneAndOffset(), quantizer: quantizerAlone() }, width: 1500, height: 950 }); });
   after(async () => { const errors = h.exceptions(); await h.stop(); assert.deepEqual(errors, []); });
 
   const shown = (selector) => h.evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); return !!el && !el.hidden && !!el.offsetParent; })()`);
@@ -79,7 +79,7 @@ describe('signal-flow analysis and plots', { skip: browserSkip() }, () => {
 
   test('Derive opens the Plots window with every view a loop with a quantizer offers', async () => {
     await h.until(`!document.querySelector('.plots-window').hidden`);
-    assert.deepEqual(await tabs(), ['Magnitude*', 'Phase', 'Step', 'Locus', 'Swing', 'Loop', 'Time', 'Sweep']);
+    assert.deepEqual(await tabs(), ['Magnitude*', 'Phase', 'Step', 'Locus', 'Swing', 'Loop', 'Time', 'Spectrum', 'Sweep']);
     // The log frequency axis has faint lines through each decade, without numbers.
     await h.until(`document.querySelectorAll('.plots-window .plot-grid .role-grid.faint').length > 0`);
     assert.equal(await shown('.plots-window .signal-flow-spectrum-toggle'), true, 'a quantizer: the simulated spectrum is offered');
@@ -157,7 +157,7 @@ describe('signal-flow analysis and plots', { skip: browserSkip() }, () => {
     await openAnalysis('chain');
     await derive();
     await tab('Magnitude');
-    assert.deepEqual((await tabs()).map((t) => t.replace('*', '')), ['Magnitude', 'Phase', 'Step', 'Locus', 'Swing', 'Time', 'Sweep']);
+    assert.deepEqual((await tabs()).map((t) => t.replace('*', '')), ['Magnitude', 'Phase', 'Step', 'Locus', 'Swing', 'Time', 'Spectrum', 'Sweep']);
     assert.equal(await shown('.plots-window .signal-flow-spectrum-toggle'), false);
   });
 
@@ -677,7 +677,7 @@ describe('signal-flow analysis and plots', { skip: browserSkip() }, () => {
 
   test('an annotated spectrum has its legend entry, and its SNDR stays in the window', async () => {
     await openAnalysis('modulator');
-    await h.evaluate(`${h.module('editor-state.js')}.then((m) => { m.editor.circuit.analysisValues.band = { bw: 0.01 }; })`);
+    await h.evaluate(`${h.module('editor-state.js')}.then((m) => { m.editor.circuit.analysisValues.band = { bw: 0.01 }; m.editor.circuit.analysisValues.coefficients = { k_1: 1, k_2: 2 }; })`);
     // Derive puts the analysis window's busy dots beside its title until it is done.
     const deriving = `document.querySelector('#analysis-dialog .floating-window-header .busy-dots')`;
     assert.equal(await h.evaluate(`(() => { document.querySelector('.signal-flow-derive').click(); return ${deriving}.hidden; })()`), false);
@@ -685,7 +685,7 @@ describe('signal-flow analysis and plots', { skip: browserSkip() }, () => {
     await h.until(`${deriving}.hidden`);
     await h.settle();
     await tab('Magnitude');
-    // The spectrum on, at -20 dBFS (the loop runs away at -6), as its checkbox turns it on.
+    // The spectrum on, at -20 dBFS and gains the loop is stable at, as its checkbox turns it on.
     await h.until(`!!document.querySelector('.plots-window .signal-flow-spectrum-toggle input')`);
     await h.evaluate(`(() => { const a = document.querySelector('.plots-window .signal-flow-spectrum input[aria-label="Sine amplitude, dBFS"]'); a.value = '-20'; a.dispatchEvent(new Event('change', { bubbles: true })); const c = document.querySelector('.plots-window .signal-flow-spectrum-toggle input'); if (!c.checked) c.click(); })()`);
     await h.until(`/SNDR/.test(document.querySelector('.plots-window .signal-flow-spectrum-status')?.textContent || '')`, 20000);
@@ -757,19 +757,65 @@ describe('signal-flow analysis and plots', { skip: browserSkip() }, () => {
     assert.equal(await h.evaluate(`window.__circuit().labels.find((l) => l.owner === 'CONST1')?.text`), '$c_{r}$');
   });
 
-  test('with no input port, the time view runs without a sine: the tone and the constant drive it', async () => {
+  test('with no input port the time view takes the one tone source as its input; None runs the tone and the constant alone', async () => {
     await openAnalysis('offset');
     await h.evaluate(`${h.module('editor-state.js')}.then((m) => { m.editor.circuit.analysisValues.flow = { output: 'name:V', sources: {}, swingInput: '', swingFrequency: '' }; })`);
     await openAnalysis('offset');
     if (!await shown('.plots-window')) await h.key('W');
     await h.until(`!document.querySelector('.plots-window').hidden`);
     await tab('Time');
-    await h.until(`/No input sine/.test(document.querySelector('.time-status')?.textContent || '')`, 10000);
+    await h.until(`/The tone source TONE1 drives the diagram/.test(document.querySelector('.time-status')?.textContent || '')`, 10000);
+    // Its own numbers, off: they are set on the part.
+    assert.deepEqual(await h.evaluate(`[...document.querySelectorAll('.plots-window .signal-flow-time .time-field')].map((f) => [f.value, f.disabled])`), [['-6.021', true], ['0.0625', true]]);
+    await h.evaluate(`(() => { const s = document.querySelector('.plots-window .signal-flow-time .time-input'); s.value = ''; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await h.until(`/No input: TONE1/.test(document.querySelector('.time-status')?.textContent || '')`, 10000);
     const controls = await h.evaluate(`(() => { const q = (s) => document.querySelector('.plots-window .signal-flow-time ' + s); return { input: q('.time-input').value, options: [...q('.time-input').options].map((o) => o.textContent), amplitude: q('.time-field').disabled }; })()`);
-    assert.deepEqual(controls, { input: '', options: ['None', 'TONE1 (its own sine)'], amplitude: true });
+    assert.deepEqual(controls, { input: '', options: ['None', 'Tone source TONE1'], amplitude: true });
     assert.doesNotMatch(await h.evaluate(`document.querySelector('.time-status').className`), /analysis-error/);
     // The output's waveform is drawn.
     assert.ok(await h.evaluate(`document.querySelectorAll('.plots-window .signal-flow-time .time-plot path').length`) > 0);
+  });
+
+  test('the Spectrum tab, with no Derive: a quantizer\'s noise floor and its SNDR, annotated and updated in place', async () => {
+    await openAnalysis('quantizer');
+    if (!await shown('.plots-window')) await h.key('W');
+    await h.until(`!document.querySelector('.plots-window').hidden`);
+    await tab('Time');
+    await h.until(`/cycles in/.test(document.querySelector('.time-status')?.textContent || '')`, 10000);
+    await tab('Spectrum');
+    await h.until(`/SNDR/.test(document.querySelector('.plots-window .time-measures')?.textContent || '')`, 20000);
+    const text = await h.evaluate(`document.querySelector('.plots-window .time-measures').textContent`);
+    const sndr = Number(text.match(/SNDR ([\d.]+) dB/)[1]);
+    // 256 levels at -6 dBFS: 6.02 x 8 + 1.76 - 6 dB.
+    assert.ok(Math.abs(sndr - 43.9) < 1.5, text);
+    assert.match(await h.evaluate(`document.querySelector('.time-status').textContent`), /up to half the sample rate; averages of 8192 samples/);
+    assert.ok(await h.evaluate(`document.querySelectorAll('.plots-window .signal-flow-time .time-plot path').length`) > 0);
+    await h.click('.plots-window .time-annotate');
+    await h.settle();
+    const plots = () => h.evaluate(`window.__circuit().labels.filter((l) => l.plot).map((l) => ({ role: l.plot.role, units: l.plot.units, xScale: l.plot.xScale, points: l.plot.traces[0].points.length }))`);
+    const [first] = await plots();
+    assert.equal(first.role, 'spectrum');
+    assert.equal(first.units, 'dBFS');
+    assert.ok(first.points > 500);
+    // Linear at first; the Scale row changes the window's, not the drawing's.
+    const scale = `document.querySelector('.plots-window .time-scale')`;
+    assert.equal(first.xScale, 'linear');
+    assert.equal(await h.evaluate(`${scale}.value`), 'linear');
+    await h.evaluate(`(() => { ${scale}.value = 'log'; ${scale}.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await h.until(`${h.module('editor-state.js')}.then((m) => m.editor.circuit.windows.scope.scale === 'log')`);
+    // More samples a segment, then Update plot: the same plot, drawn again.
+    await h.evaluate(`(() => { const s = document.querySelector('.plots-window .time-samples'); s.value = '16384'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await h.until(`/of 16384 samples/.test(document.querySelector('.time-status')?.textContent || '')`, 20000);
+    await h.evaluate(`Promise.all([${h.module('signal-flow-ui.js')}, ${h.module('editor-state.js')}]).then(([ui, m]) => ui.updatePlot([...m.editor.circuit.labels.values()].find((l) => l.plot)))`);
+    const after = await plots();
+    assert.equal(after.length, 1);
+    assert.notEqual(after[0].points, first.points);
+    assert.equal(after[0].xScale, 'linear');
+    // Time again: its own samples, no measures.
+    await tab('Time');
+    await h.until(`/cycles in 1024 samples/.test(document.querySelector('.time-status')?.textContent || '')`, 10000);
+    assert.equal(await shown('.plots-window .time-measures'), false);
+    assert.equal(await shown('.plots-window .time-scale'), false);
   });
 
   test('a coefficient label beside its part is measured, so F fits its drawn text and not an estimate', async () => {
@@ -792,9 +838,9 @@ describe('signal-flow analysis and plots', { skip: browserSkip() }, () => {
     await h.until(`!document.querySelector('.plots-window').hidden`);
     await tab('Time');
     await h.until(`!!document.querySelector('.plots-window .time-input option[value="TONE1"]')`, 10000);
-    assert.equal(await h.evaluate(`document.querySelector('.plots-window .time-input option[value="TONE1"]').textContent`), 'TONE1 (its own sine)');
+    assert.equal(await h.evaluate(`document.querySelector('.plots-window .time-input option[value="TONE1"]').textContent`), 'Tone source TONE1');
     await h.evaluate(`(() => { const s = document.querySelector('.plots-window .time-input'); s.value = 'TONE1'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
-    await h.until(`/TONE1's own sine/.test(document.querySelector('.time-status')?.textContent || '')`, 10000);
+    await h.until(`/The tone source TONE1 drives/.test(document.querySelector('.time-status')?.textContent || '')`, 10000);
     // 0.5 FS is -6.021 dBFS, at its own f/fs of 1/16.
     assert.match(await h.evaluate(`document.querySelector('.time-status').textContent`), /-6\.021 dBFS at f\/fs = 0\.0625/);
     assert.equal(await h.evaluate(`document.querySelector('.plots-window .signal-flow-time .time-field').disabled`), true);

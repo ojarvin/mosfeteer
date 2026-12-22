@@ -45,7 +45,7 @@ describe('optimizer', { skip: browserSkip() }, () => {
     })()`);
     assert.ok(shape.specs >= 2, JSON.stringify(shape));
     assert.deepEqual(shape.slots, [1, 1, 1, 1, 1]);
-    for (const name of ['Sine into', 'Amplitude', 'Frequency', 'Measure', 'Candidates', '']) assert.ok(shape.names.includes(name), JSON.stringify(shape));
+    for (const name of ['Input', 'Amplitude', 'Frequency', 'Measure', 'Candidates', '']) assert.ok(shape.names.includes(name), JSON.stringify(shape));
     assert.equal(shape.fields, 1, JSON.stringify(shape));
   });
 

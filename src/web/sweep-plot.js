@@ -21,8 +21,9 @@
  * then, a held one but the coefficients it differed from the last in.
  */
 
-import { TRACE_COLORS, bandEdges, diagramSymbols, hasSignalFlow, isSineSource, signalFlowGraph, sineSourceText } from '../core/analysis/signal-flow.js';
-import { SWEEP_METRICS, measureKey, measureParts, simulatedMeasures, simulationSignals, sweepLabels, sweepValues } from '../core/analysis/spectrum-run.js';
+import { SINE_INPUT_TITLE, fillSineFields } from './time-plot.js';
+import { TRACE_COLORS, bandEdges, defaultSineSource, diagramSymbols, hasSignalFlow, isSineSource, signalFlowGraph, sineSourceText } from '../core/analysis/signal-flow.js';
+import { SPECTRUM_AVERAGES, SPECTRUM_SEGMENT, SPECTRUM_SEGMENTS, SWEEP_METRICS, measureKey, measureParts, simulatedMeasures, simulationSignals, sweepLabels, sweepValues, testSine } from '../core/analysis/spectrum-run.js';
 import { swingTestFrequency } from '../core/analysis/optimize.js';
 import { normalizePlot } from '../core/model.js';
 import { placeDataPlot } from '../core/data-plot.js';
@@ -40,9 +41,6 @@ import { alignLegendColumn, commit, markSettingsChanged, onDocumentShown, render
 import { logLine } from './status-bar-ui.js';
 import { createPlotView } from './plot-view.js';
 import { numberText } from '../core/number-text.js';
-
-const SEGMENTS = [4096, 8192, 16384, 32768, 65536];
-const AVERAGES = 4;
 
 let api = null; // { flow(), links(), resolvedWith(values), visible() } from signal-flow-ui.js
 
@@ -171,7 +169,7 @@ function liveNotes(live, names) {
 function inputOf(settings) {
   if (settings.input === '') return '';
   const real = realSources();
-  return (real.find((s) => s.id === settings.input) || real.find((s) => s.id === api?.flow().swingInput) || real.find((s) => !s.tone))?.id || '';
+  return (real.find((s) => s.id === settings.input) || real.find((s) => s.id === api?.flow().swingInput) || defaultSineSource(real))?.id || '';
 }
 
 /** The input f/fs a blank field means: in the band. */
@@ -196,10 +194,10 @@ function sweepOf(settings) {
   if (!sweepValues(from, to, points, log).length) return { error: 'A log sweep runs between two numbers of one sign, neither zero.' };
   const amplitude = settings.amplitude ? typedNumber(settings.amplitude) : -6;
   if (!Number.isFinite(amplitude)) return { error: 'The amplitude is a number of dBFS.' };
-  const samples = SEGMENTS.includes(settings.samples) ? settings.samples : 8192;
+  const samples = SPECTRUM_SEGMENTS.includes(settings.samples) ? settings.samples : SPECTRUM_SEGMENT;
   const typed = typedNumber(settings.frequency);
   const f = Number.isFinite(typed) && settings.frequency ? typed : bandFrequency();
-  const frequency = f === 0 ? 0 : Math.max(1, Math.round(f * samples)) / samples;
+  const frequency = testSine(editor.circuit, f, samples);
   return { name, run: { from, to, points, log, input: inputOf(settings), amplitude, frequency, samples } };
 }
 
@@ -214,7 +212,7 @@ function settingsOfRun(name, measures, run) {
 function request(values, { input, amplitude, frequency, samples: segment }, measures = []) {
   const diagram = Object.fromEntries(diagramSymbols(editor.circuit).map((name) => [name, values[name] ?? 1]));
   return {
-    options: { values: diagram, sources: api.flow().sources, input, ...(input ? {} : { sine: false }), output: api.flow().output, frequency, samples: AVERAGES * segment, segment },
+    options: { values: diagram, sources: api.flow().sources, input, ...(input ? {} : { sine: false }), output: api.flow().output, frequency, samples: SPECTRUM_AVERAGES * segment, segment },
     amplitude,
     segment,
     edges: bandEdges(editor.circuit.analysisValues.band),
@@ -370,11 +368,11 @@ function sweepEditor({ settings, save, plot = null, actions = [], held = () => [
   const points = field('points', 'Points', '11', 'How many values, from 2 to 201');
   const scale = el('select', { class: 'sweep-scale', 'aria-label': 'Spacing', onchange: (ev) => save({ scale: ev.target.value === 'log' ? 'log' : undefined }) },
     [['linear', 'Linear'], ['log', 'Log']].map(([value, text]) => el('option', { value, text })));
-  const input = el('select', { class: 'time-input', 'aria-label': 'Source the sine drives', onchange: (ev) => save({ input: ev.target.value }) });
+  const input = el('select', { class: 'time-input', 'aria-label': 'The input signal', title: SINE_INPUT_TITLE, onchange: (ev) => save({ input: ev.target.value }) });
   const amplitude = field('amplitude', 'Sine amplitude, dBFS', '-6', 'The sine\'s amplitude in dB of full scale');
   const frequency = field('frequency', 'Sine frequency, f/fs', '', 'Input f/fs (1/256, 0.004; 0 for DC); blank: in the band');
   const samples = el('select', { class: 'time-samples', 'aria-label': 'Samples per segment', title: 'Samples per FFT segment; each run is four segments', onchange: (ev) => save({ samples: Number(ev.target.value) }) },
-    SEGMENTS.map((n) => el('option', { value: String(n), text: `${n}` })));
+    SPECTRUM_SEGMENTS.map((n) => el('option', { value: String(n), text: `${n}` })));
   const go = el('button', { type: 'button', class: 'primary-action sweep-run', text: 'Sweep', onclick: () => (running() ? stop() : run()) });
   const bar = el('progress', { class: 'sweep-progress', max: '1', value: '0', hidden: true });
   const status = el('p', { class: 'field-hint sweep-status', 'aria-live': 'polite' });
@@ -386,7 +384,7 @@ function sweepEditor({ settings, save, plot = null, actions = [], held = () => [
       controlPair('From', from),
       controlPair('To', to),
       controlPair('Points', points),
-      controlPair('Sine into', input),
+      controlPair('Input', input),
       controlPair('Amplitude', amplitude, 'dBFS'),
       controlPair('Frequency', frequency, 'f/fs'),
       controlPair('Samples', samples),
@@ -423,14 +421,9 @@ function sweepEditor({ settings, save, plot = null, actions = [], held = () => [
     const real = realSources();
     input.replaceChildren(el('option', { value: '', text: 'None' }), ...real.map((s) => el('option', { value: s.id, text: sineSourceText(s) })));
     input.value = inputOf(now);
-    // No sine, or a tone source's own: the fields do nothing.
-    const own = input.value === '' || !!real.find((s) => s.id === input.value)?.tone;
-    amplitude.disabled = own;
-    frequency.disabled = own;
-    amplitude.value = now.amplitude || '';
-    frequency.value = now.frequency || '';
+    fillSineFields({ amplitude, frequency }, now, input.value);
     frequency.placeholder = numberText(bandFrequency());
-    samples.value = String(SEGMENTS.includes(now.samples) ? now.samples : 8192);
+    samples.value = String(SPECTRUM_SEGMENTS.includes(now.samples) ? now.samples : 8192);
     drawMeasures();
   }
 

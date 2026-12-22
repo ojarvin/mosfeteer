@@ -69,6 +69,13 @@ export function scaledByConstant() {
   ]);
 }
 
+/** An input, a quantizer of 256 levels, an output. */
+export function quantizerAlone() {
+  return build([
+    'add input U --at -400 0', 'add quantizer QZ1 --at 0 0 --value 256', 'add output V --at 400 0', 'connect U.p QZ1.in', 'connect QZ1.out V.p',
+  ]);
+}
+
 /** A tone and an offset summed: no input port. */
 export function toneAndOffset() {
   return build([

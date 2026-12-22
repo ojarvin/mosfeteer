@@ -146,7 +146,7 @@ it shows the numbers again and keeps the equations current.
 The plots are in a window of their own, **Plots** (`Shift+W`;
 `src/web/plots-window.js`), which belongs to the analysis window and has
 no toolbar button of its own, a tab per view:
-Magnitude, Phase, Step, Locus, Swing, Loop, and Time. Derive opens it,
+Magnitude, Phase, Step, Locus, Swing, Loop, Time, Spectrum, and Sweep. Derive opens it,
 unless it was closed since it was last shown; **Plots**, first in the
 analysis window's footer in every mode, opens it too. A
 circuit's Bode plots share the window, shown in the analysis window's
@@ -176,17 +176,20 @@ annotation keeps the whole-range figure the window had before zooming.
 
 The **Time** tab (`src/web/time-plot.js`) shows the diagram's nets in time: a
 sine of the amplitude (dBFS) and frequency (f/fs, blank for the band's
-middle) set there drives one source, or, with **Sine into** set to None
-(the start when the diagram has no input source), no sine at all
+middle) set there drives one source (**Input**: `Test sine into U`), or, with **Input** set to None, no sine at all
 (`prepareSimulation(..., { sine: false })`): the tone, dither, and
 constant sources drive it alone. A tone source can be the input too
-(`isSineSource`, named `TONE1 (its own sine)`): its own A, f/fs, and
+(`isSineSource`, named `Tone source TONE1`): its own A, f/fs, and
 phase are the sine (`prepareSimulation` reads them, and gives
 `toneInput.amplitudeDb`), and the view's amplitude and frequency fields
 are off. The Swing view (and the spectrum, which runs on its source), the
 Sweep, and the optimizer's swing test take one the same way; the Swing
 still sweeps the amplitude, and the swing test runs at the tone's one
-frequency. A tone is the input only where it is set. The diagram runs as the swing does
+frequency. The start is the first signal input, else the diagram's one tone
+source, else None (`defaultSineSource`); beside an input a tone is the input
+only where it is set. The status line says what drives the diagram and where it
+is set, and names the tone sources that add their sines beside it; a tone's
+own numbers show in the fields, off. The diagram runs as the swing does
 (simulate.js, dither included) for 256 to 16384 samples after up to 1024
 to settle, and each checked net is a waveform -- a sampled one held
 through each period, a continuous one traced between samples too
@@ -197,6 +200,29 @@ as well. **Annotate** puts the waveforms on the drawing over the time in
 view (`plot.kind: 'wave'`, laid out as a step plot), the nets named beside
 them; Update plots runs the diagram again for it, its nets by name and its
 time span kept.
+
+The **Spectrum** view is the Time view in frequency: the same section
+(`time-plot.js`, `api.spectral()`), nets, stimulus, and colors, for any
+diagram that simulates, with no quantizer and no Derive needed. Each net's
+spectrum in dBFS on f/fs, and under the plot its SNDR, ENOB, and noise in
+the signal band, or up to half its own rate with no band; "no noise" for
+a net with nothing but the sine (`spectrum-run.js` `simulatedSpectra`, one
+run in a worker thread, `worker-thread.js` `latestRunner`). A slower net is
+read at its own samples, a continuous one at the sampler's. Its **Samples**
+are those of a segment, a setting of its own (`scope.segment`). With **None**
+as the input there is no SNDR. Its frequency axis is linear
+from 0, or log for four decades or more (`spectrumScale`); **Scale** picks
+either (`scope.scale`, the plot's `xScale: 'linear'`), and an annotated one
+keeps its own. **Annotate** puts it on the
+drawing as a response plot of `role: 'spectrum'`, apart from the Magnitude
+graph's; Update plots runs it again, its nets by name.
+
+A test sine for a spectrum (this view's, the Magnitude graph's, the
+sweep's) is moved to an odd number of cycles a segment (`sineOnBin`), so a
+quantizer's error fills the bins as a noise floor; with an even number it
+repeats, and is only lines. A diagram with a tone source, and an f/fs of
+1/2 or more, keep the nearest whole number. A dBFS plot fits its axis to
+what is over -200 dBFS (`SPECTRUM_FLOOR_DB`).
 
 Responses go onto one **graph** of magnitudes, a color per trace
 named by its ratio (`OUT/IN`) in that color, its dB axis fitted to the
@@ -470,8 +496,8 @@ run through the sampled loop.
 
 **Simulated output spectrum** (magnitude view, its **Simulation** section):
 one swing-simulation run at
-an amplitude and frequency of its own (the swing's source; the frequency made a whole number of
-cycles in each segment; f/fs 0 a constant input of the amplitude, DC; past 1/2
+an amplitude and frequency of its own (the swing's source; the frequency made an odd number of
+cycles in each segment, `sineOnBin`; f/fs 0 a constant input of the amplitude, DC; past 1/2
 the tone and the SNDR read at its alias), Welch-averaged -- Hann-windowed
 segments of 8192 samples (**Samples**: 4096 to 65536) overlapping by half
 over a record four segments long, seven averages -- run in a worker
@@ -522,7 +548,9 @@ like. It feeds the sampled side only: into a sum after the sampler,
 not through a sampler of its own. A loop with few levels and a small
 input idles in limit cycles -- tones and a floor that strays from the
 NTF's prediction -- which dither of about a level step breaks up. A dither
-source starts as **Zero** among the sources (it is noise, not a signal);
+source starts as **Zero** among the sources (it is noise, not a signal; so
+does a tone source, but the only one of a diagram with no input port is its
+input, `defaultSineSource`);
 set it to Input for its own transfer function. The dither setting of
 designs from before dither sources (`flow.dither`) is no longer read.
 

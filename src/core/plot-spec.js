@@ -18,8 +18,11 @@
 import { locusNotes, swingLimit, swingLimitText } from './bode-figure.js';
 import { firstInRow, gridSize, hasPanes, highestInColumn, lowestInColumn, paneLayout, paneOfTrace } from './plot-panes.js';
 import { fromU, specView } from './plot-scale.js';
-import { PLOT_FLOOR_DB } from './analysis/frequency.js';
+import { PLOT_FLOOR_DB, SPECTRUM_FLOOR_DB } from './analysis/frequency.js';
 import { textWithMathTex } from './tex-markup.js';
+
+/** The y axis of a spectrum with empty bins goes down to this, dBFS. */
+const EMPTY_SPECTRUM_DB = -120;
 
 /** 10^x, exact at whole powers (V8 before 12 gives 10 ** -4 as 0.00009999999999999999). */
 const pow10 = (x) => (Number.isInteger(x) ? Number(`1e${x}`) : 10 ** x);
@@ -52,7 +55,9 @@ function responseY(plot, phase) {
     label: phase ? `∠${name} (°)` : plot.units === 'dBFS' ? 'dBFS' : `|${name}| (dB)`,
     title: phase ? `Phase ∠${name} (°)` : plot.units === 'dBFS' ? 'Magnitude (dBFS)' : `Magnitude |${name}| (dB)`,
     step: phase ? 45 : 20,
-    floor: phase ? null : PLOT_FLOOR_DB,
+    floor: phase ? null : plot.units === 'dBFS' ? SPECTRUM_FLOOR_DB : PLOT_FLOOR_DB,
+    // A spectrum with empty bins: its lines stand over a range, not cut at their tips.
+    ...(plot.role === 'spectrum' && plot.traces.some((trace) => trace.points.some((p) => p.db <= SPECTRUM_FLOOR_DB)) ? { include: [EMPTY_SPECTRUM_DB] } : {}),
   };
 }
 
@@ -63,12 +68,13 @@ export function responseSpec(plot) {
   const phase = plot.quantity === 'phase';
   return {
     key: `response:${plot.role || ''}:${phase ? 'phase' : plot.units || 'db'}:${plot.axis}`,
-    title: phase ? 'Phase responses' : 'Magnitude responses',
+    title: phase ? 'Phase responses' : plot.role === 'spectrum' ? 'Spectra' : 'Magnitude responses',
     x: {
-      scale: 'log',
+      scale: plot.xScale === 'linear' ? 'linear' : 'log',
       label: plot.axis === 'normalized' ? 'f/f_{s}' : plot.axis === 'hz' ? 'f' : 'ω',
       title: plot.axis === 'normalized' ? 'Frequency (f/f_{s})' : plot.axis === 'hz' ? 'Frequency (Hz)' : 'Angular frequency (rad/s)',
-      range: [pow10(plot.range.low), pow10(plot.range.high)],
+      // A linear axis starts at 0.
+      range: [plot.xScale === 'linear' ? 0 : pow10(plot.range.low), pow10(plot.range.high)],
     },
     y: responseY(plot, phase),
     series: plot.traces.map((trace, index) => ({ trace, index })).filter(({ trace }) => !trace.hidden && !(trace.phaseOf !== undefined && plot.traces[trace.phaseOf]?.hidden)).flatMap(({ trace, index }) => [

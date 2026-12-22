@@ -94,16 +94,20 @@ export function normalizeWindows(value) {
   }
   // The time-domain plot (kept as `scope`): the nets it shows (signal keys) and its stimulus --
   // the source the sine drives, its amplitude (dBFS) and frequency (f/fs)
-  // as typed, and how many samples it runs.
+  // as typed, how many samples it runs, and the samples a segment of its spectra
+  // and the scale picked for their frequency axis.
   const scope = object(source.scope);
   if (scope) {
     const nets = (Array.isArray(scope.nets) ? scope.nets : []).filter((net) => typeof net === 'string' && net).map((net) => net.slice(0, 200)).slice(0, 16);
     const samples = Math.round(Number(scope.samples));
+    const segment = Math.round(Number(scope.segment));
     windows.scope = {
       nets,
       // The nets were picked (none, too); without it the plot picks its own.
       ...(scope.chosen === true ? { chosen: true } : {}),
       ...(samples > 0 ? { samples: Math.max(64, Math.min(samples, 1 << 16)) } : {}),
+      ...(segment > 0 ? { segment: Math.max(64, Math.min(segment, 1 << 16)) } : {}),
+      ...(['linear', 'log'].includes(scope.scale) ? { scale: scope.scale } : {}),
       // An empty input is None: no sine.
       ...(scope.input === '' ? { input: '' } : text(scope.input) ? { input: text(scope.input) } : {}),
       ...(text(scope.amplitude, 40) ? { amplitude: text(scope.amplitude, 40) } : {}),

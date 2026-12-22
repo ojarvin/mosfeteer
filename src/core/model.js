@@ -1227,7 +1227,7 @@ function normalizeAnalysisValues(value) {
     sources: Object.fromEntries(Object.entries(rawFlow.sources || {}).filter(([k, v]) => k.length <= 200 && (['input', 'zero'].includes(v) || (v && typeof v === 'object' && typeof v.constant === 'string'))).map(([k, v]) => [k, typeof v === 'object' ? { constant: v.constant.slice(0, 100) } : v])),
     swingInput: text(rawFlow.swingInput),
     swingFrequency: text(rawFlow.swingFrequency),
-    ...(['phase', 'step', 'locus', 'swing', 'loop'].includes(rawFlow.graphView) ? { graphView: rawFlow.graphView } : {}),
+    ...(['phase', 'step', 'locus', 'swing', 'loop', 'time', 'spectrum', 'sweep'].includes(rawFlow.graphView) ? { graphView: rawFlow.graphView } : {}),
     ...(typeof rawFlow.loopAt === 'string' && rawFlow.loopAt ? { loopAt: rawFlow.loopAt.slice(0, 200) } : {}),
     ...(rawFlow.spectrum && typeof rawFlow.spectrum === 'object' ? { spectrum: { on: !!rawFlow.spectrum.on, amplitude: text(String(rawFlow.spectrum.amplitude ?? '-6')), ...(rawFlow.spectrum.frequency ? { frequency: text(String(rawFlow.spectrum.frequency)) } : {}) } } : {}),
     // The coefficient optimizer's setup (analysis/optimize-setup.js).
@@ -1360,7 +1360,9 @@ function normalizeResponsePlot(plot) {
   const traces = live.map(({ index: _index, ...t }) => (t.phaseOf === undefined ? t : { ...t, phaseOf: at.get(t.phaseOf) }));
   if (!traces.length || traces.every((t) => t.phaseOf !== undefined)) return null;
   const band = (Array.isArray(plot.band) ? plot.band : []).filter((f) => finite(f) && f > 0).slice(0, 2).map((f) => round(f, 6));
-  return panedPlot({ kind: 'response', axis: plot.axis === 'normalized' || plot.axis === 'hz' ? plot.axis : 'relative', range: { low, high }, traces, ...(band.length ? { band } : {}), ...(plot.quantity === 'phase' ? { quantity: 'phase' } : {}), ...(plot.units === 'dBFS' ? { units: 'dBFS' } : {}), ...markersOf(plot), ...(plot.role === 'loop' ? { role: 'loop' } : {}), ...(plot.symbol === 'T' ? { symbol: 'T' } : {}), ...sourceOf(plot), ...viewOf(plot, { positiveX: true }), ...extraOf(plot, { positiveX: true }), ...cursorsOf(plot) }, plot, { positiveX: true });
+  // A spectrum's frequency axis can be linear, from 0: a view of it too.
+  const positiveX = plot.xScale !== 'linear';
+  return panedPlot({ kind: 'response', axis: plot.axis === 'normalized' || plot.axis === 'hz' ? plot.axis : 'relative', range: { low, high }, ...(positiveX ? {} : { xScale: 'linear' }), traces, ...(band.length ? { band } : {}), ...(plot.quantity === 'phase' ? { quantity: 'phase' } : {}), ...(plot.units === 'dBFS' ? { units: 'dBFS' } : {}), ...markersOf(plot), ...(['loop', 'spectrum'].includes(plot.role) ? { role: plot.role } : {}), ...(plot.symbol === 'T' ? { symbol: 'T' } : {}), ...sourceOf(plot), ...viewOf(plot, { positiveX }), ...extraOf(plot, { positiveX }), ...cursorsOf(plot) }, plot, { positiveX });
 }
 
 /**

@@ -7,8 +7,80 @@
 
 import { Circuit } from '../model.js';
 import { prepareSimulation } from './simulate.js';
-import { aliasedFrequency, inBand, outputSpectrum } from './spectrum.js';
+import { aliasedFrequency, dbfsSpectrum, inBand, outputSpectrum, plotSpectrum, sineOnBin } from './spectrum.js';
 import { dbfs } from './frequency.js';
+
+/** The samples a segment of a spectrum can have, and how many it has when
+ *  nothing says; a run is `SPECTRUM_AVERAGES` segments long (seven
+ *  averages, the segments overlapping by half). */
+export const SPECTRUM_SEGMENTS = Object.freeze([4096, 8192, 16384, 32768, 65536]);
+export const SPECTRUM_SEGMENT = 8192;
+export const SPECTRUM_AVERAGES = 4;
+
+/** `sineOnBin` for `circuit`: exact with a tone source in it, which can be
+ *  at the sine's own f/fs (a demodulator's). */
+export const testSine = (circuit, frequency, segment) => sineOnBin(frequency, segment, { exact: [...circuit.components.values()].some((c) => c.type === 'tone') });
+
+const gcd = (a, b) => (b ? gcd(b, a % b) : a);
+/** An SNDR over this (dB) is the arithmetic's rounding: the net has no noise. */
+const NOISELESS_DB = 200;
+
+/**
+ * The spectra of any nets, `nets` (signal keys), from one run of `options`
+ * at `amplitude` dBFS: `{ spectra, fullScale, frequency }`. Each spectrum is
+ * `{ key, points: [{ f, db }], measured }`, its points in dBFS, and `measured`
+ * its SNDR, ENOB, and noise (dBFS) between `edges`, or up to half its rate
+ * without them: null with no sine to measure against. `noiseless` is there
+ * for a net with nothing but the sine. A slower net is read at its own samples,
+ * a continuous one at the sampler's. The points are averaged for an axis of
+ * `scale` 'linear' or 'log'. Else `{ error }` or `{ overloaded }`.
+ */
+export function simulatedSpectra({ circuit, options, amplitude, segment, nets, edges = [], scale = 'log' }) {
+  try {
+    const drawing = Circuit.fromJSON(circuit);
+    // Each net in the ticks (no output: its rate does not set the window's).
+    const all = { ...options, output: '', segment };
+    const probe = prepareSimulation(drawing, all);
+    if (!probe.ok) return { error: probe.error };
+    const picked = nets.map((key) => probe.signals.findIndex((s) => s.key === key)).filter((i) => i >= 0);
+    // The slowest net has its segments too, and each net's samples start with the window's.
+    const slowest = picked.reduce((l, i) => { const t = probe.signals[i].ticks || 1; return (l * t) / gcd(l, t); }, 1);
+    const samples = SPECTRUM_AVERAGES * segment * slowest;
+    const sim = prepareSimulation(drawing, { ...all, samples, warmup: samples / 4 });
+    if (!sim.ok) return { error: sim.error };
+    const run = sim.run(sim.toneInput?.amplitudeDb ?? amplitude, { nets: picked });
+    if (run.overloaded) return { overloaded: true, fullScale: sim.fullScale, frequency: sim.frequency };
+    const spectra = picked.map((i) => {
+      const { key, ticks = 1 } = sim.signals[i];
+      const own = ticks > 1 ? run.records[i].filter((_, n) => n % ticks === 0) : run.records[i];
+      const raw = outputSpectrum(own, { segment, decimation: ticks });
+      const points = plotSpectrum({ ...raw, points: dbfsSpectrum(raw, sim.fullScale) }, sim.frequency, { scale });
+      if (options.sine === false) return { key, points, measured: null };
+      const measured = inBand(raw, sim.frequency, edges.length ? edges : [0.5 / ticks], { fullScale: sim.fullScale });
+      const noiseless = !measured || measured.noiseDb < -NOISELESS_DB || measured.sndr > NOISELESS_DB;
+      return { key, points, measured: noiseless ? null : measured, ...(noiseless ? { noiseless: true } : {}) };
+    });
+    return { spectra, fullScale: sim.fullScale, frequency: sim.frequency };
+  } catch (error) {
+    return { error: error.message };
+  }
+}
+
+/** A spectrum over at least this many decades starts on a log axis. */
+const LOG_DECADES = 4;
+
+/** The frequency axis spectra in segments of `segment` samples start on:
+ *  'linear', but 'log' over a wide range. */
+export const spectrumScale = (segment) => (Math.log10(segment / 2) >= LOG_DECADES ? 'log' : 'linear');
+
+/** Spectra as one plot: `traces` `[{ label, color, points }]` on f/fs in
+ *  dBFS, with the band's `edges`, on an axis of `scale`. Null with nothing to draw. */
+export function spectraPlot(traces, edges = [], scale = 'log') {
+  const drawn = traces.filter((trace) => trace.points.length > 1);
+  if (!drawn.length) return null;
+  const low = Math.floor(Math.log10(Math.min(...drawn.map((trace) => trace.points[0].f))) + 1e-9);
+  return { kind: 'response', role: 'spectrum', axis: 'normalized', units: 'dBFS', ...(scale === 'linear' ? { xScale: 'linear' } : {}), range: { low, high: Math.log10(0.5) }, ...(edges.length ? { band: edges } : {}), traces: drawn };
+}
 
 /** One run of `options` (prepareSimulation's) at `amplitude` dBFS, and its
  *  output's spectrum in segments of `segment`: `{ raw, quantizers, dithers,

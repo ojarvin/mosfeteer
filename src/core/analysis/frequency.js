@@ -15,6 +15,8 @@ export const LOWEST_NORMALIZED_F = 1e-4;
 /** A magnitude plot's floor (dB): a level under it is drawn but does not
  *  stretch the axis. */
 export const PLOT_FLOOR_DB = -400;
+/** A dBFS plot's: a bin under it holds only the arithmetic's rounding. */
+export const SPECTRUM_FLOOR_DB = -200;
 /** A level of nothing, in dB, where nothing says otherwise: under each plot's floor. */
 const ZERO_DB = -6000;
 /** A peak of nothing, in dBFS: under any limit, still a number to plot. */

@@ -19,16 +19,15 @@
 
 import { dbfs, powerDb } from '../core/analysis/frequency.js';
 import { poleGrows } from '../core/analysis/tolerance.js';
-import { MUTED_TRACE_COLOR, TRACE_COLORS, ditherSymbols, outputChoices, analyzeSignalFlow, bandEdges, bandSqnr, complexText, diagramSymbols, hasSignalFlow, isSignalInput, isSineSource, loopBreakSignals, sineSourceText, loopGain, loopMargins, responseCurve, transferTex, numericRootsOf, responsePlot, resultSymbols, sampledEquation, signalFlowGraph, withCoefficients } from '../core/analysis/signal-flow.js';
+import { MUTED_TRACE_COLOR, TRACE_COLORS, ditherSymbols, outputChoices, analyzeSignalFlow, bandEdges, bandSqnr, complexText, defaultSineSource, diagramSymbols, hasSignalFlow, isSignalInput, isSineSource, loopBreakSignals, sineSourceText, loopGain, loopMargins, responseCurve, transferTex, numericRootsOf, responsePlot, resultSymbols, sampledEquation, signalFlowGraph, withCoefficients } from '../core/analysis/signal-flow.js';
 import { symbolText } from '../core/analysis/present.js';
 import { linkMakesCycle, parseCoefficientLink, parseCoefficientNumber, parseCoefficientVectors, resolveCoefficients } from '../core/analysis/coefficient-links.js';
 import { PER_DECADE, indexE24 } from './e-series.js';
 import { locusSpec, plotSpec, responseSpec, stepSpec, swingSpec } from '../core/plot-spec.js';
 import { createPlotView, linkPlots } from './plot-view.js';
 import { arriving } from './motion.js';
-import { installTimePlot, runTime, timeChanged, timePlotUpdate, timeSection } from './time-plot.js';
+import { installTimePlot, runTime, timeChanged, spectraPlotUpdate, timePlotUpdate, timeSection } from './time-plot.js';
 import { installPlotsWindow, offerPlots, plotsBusy, plotsShown, setPlotsMode, showPlots } from './plots-window.js';
-import { afterPaint } from './busy-indicator.js';
 import { stepPlot } from '../core/analysis/step.js';
 import { locusPlot, locusSteps, rootLocus } from '../core/analysis/locus.js';
 import { dbfsOffset, dbfsSpectrum, inBand, plotSpectrum } from '../core/analysis/spectrum.js';
@@ -53,11 +52,11 @@ import { normalizeBand } from '../core/analysis/optimize-setup.js';
 import { controlPair, element as el, mathSpan, onFieldCommit } from './dom.js';
 import { netPicker } from './net-picker.js';
 import { analyzeInThread, deriving, stopDerive } from './analysis-busy.js';
-import { startWorker } from './worker-thread.js';
+import { latestRunner } from './worker-thread.js';
 import { differing, differingNames, freeTraceColor, heldName, heldNumber, heldTraces, holdButton, holdKey, liveName, traceLegendRow } from './trace-hold.js';
 import { installSweepPlot, progressText, showSweep, sweepPlotPoints, sweepPlotProblem, sweepPlotUpdate, sweepSection } from './sweep-plot.js';
 import { openRunWindow } from './optimize-window.js';
-import { simulatedSpectrum } from '../core/analysis/spectrum-run.js';
+import { SPECTRUM_AVERAGES, SPECTRUM_SEGMENT, SPECTRUM_SEGMENTS, simulatedSpectrum, testSine } from '../core/analysis/spectrum-run.js';
 import { numberText } from '../core/number-text.js';
 import { valueRow } from './value-row.js';
 import { inputText } from './touch-bar.js';
@@ -274,14 +273,16 @@ function fillForm() {
 
   const table = section.querySelector('.signal-flow-sources');
   table.replaceChildren();
-  if (!sources.length) table.append(el('p', { class: 'field-hint', text: 'There are no sources. A source is an input port, or a named wire that nothing drives.' }));
+  if (!sources.length) table.append(el('p', { class: 'field-hint', text: 'There are no sources. Put an input port or a tone source on the drawing.' }));
   // Each source starts as an input: each gets its own transfer function
   // (superposition holds the others at zero for it).
   for (const source of sources) {
     // A constant part holds its own value: there is nothing to set.
     if (source.constant !== undefined) continue;
-    // A dither or tone source is an aggressor, not the signal: zero unless set to input.
-    const value = flow().sources[source.id] ?? (source.dither ? 'zero' : 'input');
+    // A dither or tone source beside an input is an aggressor, not the
+    // signal: zero unless set to input. The diagram's one tone source, with
+    // no input port, is its input.
+    const value = flow().sources[source.id] ?? (source.dither && defaultSineSource(sources) !== source ? 'zero' : 'input');
     flow().sources[source.id] = value;
     const kind = typeof value === 'object' ? 'constant' : value;
     const select = el('select', { 'aria-label': `${source.name}: input, zero, or constant` }, [
@@ -329,7 +330,7 @@ function clearResults() {
   loop = null;
   spectrum = null;
   swingRun++; // a sweep still running stops
-  spectrumRun++; // and a spectrum waiting to run
+  spectrumRunner.drop(); // and a spectrum waiting to run
   for (const key of ['swing', 'spectrum']) plotsBusy.set(key, false);
   swing = null;
   swingShown = null;
@@ -573,13 +574,13 @@ const swingColors = new Map();
 const SWING_TONE = '\u0000tone';
 
 function swingSection() {
-  const source = el('select', { class: 'signal-flow-swing-source', 'aria-label': 'Source the sine drives', onchange: (ev) => { flow().swingInput = ev.target.value; markSettingsChanged(); fillSwingSources(signalFlowGraph(editor.circuit).sources); } });
+  const source = el('select', { class: 'signal-flow-swing-source', 'aria-label': 'The input signal', onchange: (ev) => { flow().swingInput = ev.target.value; markSettingsChanged(); fillSwingSources(signalFlowGraph(editor.circuit).sources); } });
   const frequency = el('input', { type: 'text', class: 'signal-flow-swing-frequency signal-flow-test-frequency', value: '', 'aria-label': 'Sine frequency, f/fs', title: 'The frequency of the sine wave as f/fs, for example 1/256 or 0.004. The editor adjusts it to a whole number of cycles. If empty, it is in the signal band above.' });
   onFieldCommit(frequency, (text) => { flow().swingFrequency = text.trim(); markSettingsChanged(); });
   return el('div', { class: 'signal-flow-swing', hidden: true }, [
     el('p', { class: 'field-hint', text: 'This simulates a sine wave into one source, with the coefficients above. It rounds at each quantizer (Schreier levels, full scale N - 1). It plots the peak of each net as the amplitude increases to overload.' }),
     el('div', { class: 'signal-flow-swing-controls' }, [
-      controlPair('Sine into', source),
+      controlPair('Input', source),
       controlPair('Frequency', frequency, 'f/fs'),
       controlPair('', el('button', { type: 'button', class: 'signal-flow-swing-run', text: 'Simulate', onclick: () => runSwing() })),
     ]),
@@ -1054,11 +1055,6 @@ function holdSpectrum() {
 
 let spectrum = null; // { points (plotted), raw, frequency, amplitude } or { error }
 
-// The spectrum's record: segments of 8192 samples (or as set) overlapping
-// by half, Welch-averaged over a record four segments long (seven averages).
-const SPECTRUM_SEGMENTS = [4096, 8192, 16384, 32768, 65536];
-const SPECTRUM_SEGMENT = 8192;
-const SPECTRUM_AVERAGES = 4;
 const spectrumSegment = () => (SPECTRUM_SEGMENTS.includes(Number(flow().spectrum?.samples)) ? Number(flow().spectrum.samples) : SPECTRUM_SEGMENT);
 
 /** The input's f/fs for the spectrum: as typed, 0 a constant input (DC);
@@ -1122,18 +1118,15 @@ function spectrumStatus() {
   return `In band: ${sndr}noise ${measured.noiseDb.toFixed(1)} dBFS; ${averaged}${curves}`;
 }
 
-let spectrumRun = 0; // the latest run asked for: an older one waiting is dropped
-
-let spectrumWorker = null; // a worker thread (worker-thread.js), kept between runs
-let spectrumWorkerBusy = false;
+const spectrumRunner = latestRunner('spectrum', simulatedSpectrum); // in a worker thread
 
 /** Simulate the spectrum in a worker thread, the windows free meanwhile;
  *  where none can start, in this one after the busy dots are on screen.
  *  The latest ask wins: a run still going for an older one is stopped. */
 function runSpectrum() {
   const settings = flow().spectrum || {};
-  const run = ++spectrumRun;
   if (!settings.on || !hasQuantizer()) {
+    spectrumRunner.drop();
     plotsBusy.set('spectrum', false);
     spectrum = null;
     renderGraph();
@@ -1142,32 +1135,11 @@ function runSpectrum() {
   plotsBusy.set('spectrum', true);
   const request = spectrumRequest();
   const finish = (result) => {
-    if (run !== spectrumRun) return;
     plotsBusy.set('spectrum', false);
     showSpectrum(request, result);
   };
-  if (request.error) { finish(request); return; }
-  if (spectrumWorkerBusy) { spectrumWorker.terminate(); spectrumWorker = null; }
-  spectrumWorker ||= startWorker();
-  if (!spectrumWorker) {
-    afterPaint(() => { if (run === spectrumRun) finish(simulatedSpectrum(request)); });
-    return;
-  }
-  spectrumWorkerBusy = true;
-  spectrumWorker.onmessage = ({ data }) => {
-    if (data.type !== 'spectrum' || data.id !== run) return;
-    spectrumWorkerBusy = false;
-    finish(data);
-  };
-  spectrumWorker.onerror = (ev) => {
-    // A worker that cannot run: this thread takes the run, and the next ones.
-    ev.preventDefault?.();
-    spectrumWorker?.terminate();
-    spectrumWorker = null;
-    spectrumWorkerBusy = false;
-    if (run === spectrumRun) finish(simulatedSpectrum(request));
-  };
-  spectrumWorker.postMessage({ type: 'spectrum', id: run, ...request });
+  if (request.error) { spectrumRunner.drop(); finish(request); return; }
+  spectrumRunner.ask(request, finish);
 }
 
 /** What one spectrum run simulates, from the settings and the sliders:
@@ -1183,8 +1155,7 @@ function spectrumRequest() {
   const input = plots.querySelector('.signal-flow-swing-source')?.value || flow().swingInput || sources.find(isSignalInput)?.id || sources.find(isSineSource)?.id;
   // A whole number of cycles in each averaged segment, so the tone sits in its bins.
   const segment = spectrumSegment();
-  const typed = spectrumFrequency(settings.frequency);
-  const frequency = typed === 0 ? 0 : Math.max(1, Math.round(typed * segment)) / segment;
+  const frequency = testSine(editor.circuit, spectrumFrequency(settings.frequency), segment);
   return {
     circuit: editor.circuit.toJSON(),
     options: { values, sources: flow().sources, input, output: flow().output, frequency, samples: SPECTRUM_AVERAGES * segment, segment },
@@ -1296,6 +1267,8 @@ function addTrace(entry, variable, output) {
 }
 
 const GRAPH_VIEWS = new Set(['magnitude', 'phase', 'step']);
+// One section (time-plot.js) shows the nets in time and their spectra.
+const TIME_VIEWS = new Set(['time', 'spectrum']);
 
 /** The Plots window's views, each with its tab; the loop gain only for a
  *  diagram with feedback (its tab returns when one is drawn). */
@@ -1308,6 +1281,7 @@ function plotTabs() {
     ['swing', 'Swing', 'Net peaks as a sine\'s amplitude sweeps'],
     ...(loopSignals().length ? [['loop', 'Loop', 'Loop gain T: crossover and margins']] : []),
     ['time', 'Time', 'Nets in time, in a simulation with a sine input'],
+    ['spectrum', 'Spectrum', 'The spectra of nets: the tone, the noise floor, and the SNDR'],
     ['sweep', 'Sweep', 'A coefficient swept: what each simulation measures'],
   ];
 }
@@ -1331,13 +1305,13 @@ function renderPlots() {
   plots.querySelector('.signal-flow-locus').hidden = !diagram || view !== 'locus';
   plots.querySelector('.signal-flow-swing').hidden = !diagram || view !== 'swing';
   plots.querySelector('.signal-flow-loop').hidden = !diagram || view !== 'loop';
-  plots.querySelector('.signal-flow-time').hidden = !diagram || view !== 'time';
+  plots.querySelector('.signal-flow-time').hidden = !diagram || !TIME_VIEWS.has(view);
   plots.querySelector('.signal-flow-sweep').hidden = !diagram || view !== 'sweep';
   if (!diagram) return;
   if (GRAPH_VIEWS.has(view)) renderGraph();
   if (view === 'locus') fillLocus();
   if (view === 'loop') renderLoop();
-  if (view === 'time') runTime();
+  if (TIME_VIEWS.has(view)) runTime();
   if (view === 'sweep') showSweep();
 }
 
@@ -1567,7 +1541,7 @@ function quickUpdate(box) {
 let updating = null;
 
 /** What Update all plots (and a plot's Update plot) calls each plot. */
-const plotKind = (box) => (box.plot.role === 'loop' ? 'loop' : box.plot.kind === 'response' ? (box.plot.traces.some((t) => t.phaseOf !== undefined) ? 'Bode' : box.plot.quantity === 'phase' ? 'phase' : 'magnitude') : box.plot.kind === 'data' ? 'sweep' : box.plot.kind);
+const plotKind = (box) => (['loop', 'spectrum'].includes(box.plot.role) ? box.plot.role : box.plot.kind === 'response' ? (box.plot.traces.some((t) => t.phaseOf !== undefined) ? 'Bode' : box.plot.quantity === 'phase' ? 'phase' : 'magnitude') : box.plot.kind === 'data' ? 'sweep' : box.plot.kind);
 
 /** Not a figure of its own: each plot on the drawing at the numbers now. */
 const updateAllItem = () => ({ label: 'Update all plots', identity: null, available: [...editor.circuit.labels.values()].some(updatablePlot), run: () => updatePlots() });
@@ -1608,7 +1582,8 @@ async function updatePlots(boxes = null, { table = true } = {}) {
     const sweeps = boxes.filter((box) => box.plot.kind === 'data');
     if (sweeps.length) await runPlotSweeps(sweeps, results, job, circuit);
     if (circuit !== editor.circuit) return;
-    for (const box of boxes) if (!results.has(box)) results.set(box, quickUpdate(box));
+    for (const box of boxes) if (!results.has(box)) results.set(box, box.plot.role === 'spectrum' ? await spectraPlotUpdate(box.plot) : quickUpdate(box));
+    if (circuit !== editor.circuit) return;
     writeUpdates(boxes, results, { table });
   } finally {
     if (updating === job) updating = null;
@@ -1900,7 +1875,7 @@ export function installSignalFlowUi() {
       el('legend', { text: 'Signals' }),
       el('div', { class: 'signal-flow-source signal-flow-output-row' }, [el('label', { for: 'signal-flow-output', class: 'signal-flow-source-name', text: 'Output' }), output]),
       el('div', { class: 'signal-flow-sources' }),
-      el('p', { class: 'field-hint', text: 'A source is an input port, or a named wire that nothing drives. A constant has an effect only where it multiplies a signal. In other positions, it is zero.' }),
+      el('p', { class: 'field-hint', text: 'These settings are for the transfer functions that Derive finds. The simulations in the Plots window have their own Input. A source is an input port, a tone source, or a named wire that nothing drives. A constant has an effect only where it multiplies a signal. In other positions, it is zero.' }),
     ]),
     el('div', { class: 'signal-flow-issues', hidden: true }),
     el('p', { class: 'analysis-stale signal-flow-stale', hidden: true, text: 'The diagram changed after the analysis derived these equations.' }),
@@ -1981,7 +1956,7 @@ export function installSignalFlowUi() {
     sweepSection(),
   ]);
   installPlotsWindow({ mode: 'signal-flow', view: plots, shown: refreshPlots });
-  installTimePlot({ flow, resolved, placePlot: (plot, shown, options) => placePlot(plot, shown, options), visible: () => plotsShown() && graphView() === 'time' });
+  installTimePlot({ flow, resolved, placePlot: (plot, shown, options) => placePlot(plot, shown, options), visible: () => plotsShown() && TIME_VIEWS.has(graphView()), spectral: () => graphView() === 'spectrum' });
   // A sweep's values: the sliders', one of them (or more) set apart.
   installSweepPlot({ flow, links, resolvedWith: (values) => resolveCoefficients({ ...defaultCoefficients(), ...coefficients(), ...values }, links()), visible: () => plotsShown() && graphView() === 'sweep' });
   // Another document starts clean: its own mode, none of the last one's results.

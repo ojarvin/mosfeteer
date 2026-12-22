@@ -67,6 +67,22 @@ export function outputSpectrum(samples, { variance = 1 / 3, segment = samples.le
   return { points, power, n, w1, w2, variance, averages, ...(q > 1 ? { decimation: q } : {}) };
 }
 
+/**
+ * The f/fs a test sine runs at for a spectrum in segments of `segment`
+ * samples: `frequency` moved to a whole and odd number of cycles a segment.
+ * With an odd number each sample of a segment is at a phase of its own, so
+ * a quantizer's error fills the bins. With an even one the error repeats
+ * in the segment, and is only lines with nothing between them. `exact`
+ * keeps the nearest whole number (a tone source at the same f/fs must stay
+ * at the same bin), as does an f/fs of 1/2 or more. 0 is DC.
+ */
+export function sineOnBin(frequency, segment, { exact = false } = {}) {
+  if (frequency === 0) return 0;
+  const cycles = Math.max(1, Math.round(frequency * segment));
+  if (exact || frequency >= 0.5 || cycles % 2) return cycles / segment;
+  return (cycles > frequency * segment ? cycles - 1 : cycles + 1) / segment;
+}
+
 /** Where a sampled sine of `frequency` (f/fs, any) shows: its alias, 0 to 0.5. */
 export function aliasedFrequency(frequency) {
   const r = frequency - Math.floor(frequency);
@@ -129,19 +145,21 @@ export function inBand(spectrum, frequency, edges, { fullScale = 1 } = {}) {
 }
 
 /**
- * A spectrum for a log-frequency plot: averaged into about `bins` bins a
+ * A spectrum for a plot, on a log frequency axis or with `scale` 'linear' a
+ * linear one: averaged into about `bins` bins a
  * plot can draw (the floor reads as its mean), the tone's own bins kept,
  * and so are a line's -- a bin 10 dB over its bin's median, with the
  * window's spread of it -- so a spur stays one narrow peak however many
  * samples the run has.
  */
-export function plotSpectrum(spectrum, frequency, { bins = 600 } = {}) {
+export function plotSpectrum(spectrum, frequency, { bins = 600, scale = 'log' } = {}) {
   if (!spectrum) return [];
   const { points, n } = spectrum;
   const q = spectrum.decimation || 1;
   const tone = Math.round(aliasedFrequency(frequency * q) * n);
-  const low = Math.log10(points[0].f);
-  const high = Math.log10(0.5 / q);
+  const u = scale === 'linear' ? (f) => f : Math.log10;
+  const low = u(points[0].f);
+  const high = u(0.5 / q);
   const out = [];
   let bucket = [];
   let edge = low;
@@ -166,7 +184,7 @@ export function plotSpectrum(spectrum, frequency, { bins = 600 } = {}) {
   for (const [index, point] of points.entries()) {
     const k = index + 1;
     if (Math.abs(k - tone) <= 3) { flush(); out.push(point); continue; }
-    if (Math.log10(point.f) > edge) { flush(); edge += (high - low) / bins; }
+    if (u(point.f) > edge) { flush(); edge += (high - low) / bins; }
     bucket.push(point);
   }
   flush();

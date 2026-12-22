@@ -961,6 +961,26 @@ white-space: nowrap;
 flex: 1 1 auto;
 margin: 0;
 }
+.plots-window .control-field :disabled {
+opacity: 0.55;
+}
+.signal-flow-time .control-pair[hidden] {
+display: none;
+}
+.time-measures {
+display: flex;
+flex-wrap: wrap;
+gap: var(--space-1) var(--space-6);
+font-size: var(--text-sm);
+}
+.time-measures[hidden] {
+display: none;
+}
+.time-measure {
+display: flex;
+align-items: center;
+gap: var(--space-2);
+}
 .time-actions {
 display: flex;
 align-items: center;

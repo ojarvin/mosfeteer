@@ -47,8 +47,18 @@ export const isSignalInput = (source) => !source.quantizer && !source.dither && 
  *  the sine drives, or a tone source, which is a sine of its own. */
 export const isSineSource = (source) => isSignalInput(source) || !!source.tone;
 
-/** How a picker names a sine source: a tone source by its part, as its own sine. */
-export const sineSourceText = (source) => (source.tone ? `${source.id} (its own sine)` : source.name);
+/** How a picker names a sine source: a signal input gets the window's test
+ *  sine, a tone source is a sine set on its part. A wire that nothing drives
+ *  is an input too (`wire`). */
+export const sineSourceText = (source) => (source.tone ? `Tone source ${source.id}` : `Test sine into ${source.wire ? 'open wire ' : ''}${source.name.replace(/[{}$]/g, '')}`);
+
+/** The sine source of `sources` a simulation starts with: the first signal
+ *  input, else the diagram's one tone source, else null (several tone
+ *  sources and no input: none of them is the input until it is set). */
+export function defaultSineSource(sources) {
+  const real = sources.filter(isSineSource);
+  return real.find((s) => !s.tone) || (real.length === 1 ? real[0] : null);
+}
 
 /** The mode the analyses read for a source: a constant part's own value,
  *  else the setting given for it (`'input'`, `'zero'`, `{ constant }`). */
@@ -143,7 +153,7 @@ export function signalFlowGraph(circuit) {
     if (ditherPart) sources.push({ id: port.comp, key: signal.key, name: signal.display === signal.netIds[0] ? port.comp.replace(/^([A-Za-z]+)_?(\d+)$/, '$1_{$2}') : signal.display, dither: true, ...(sourceType === 'tone' ? { tone: true } : {}) });
     else if (sourceType === 'constant') sources.push({ id: port.comp, key: signal.key, name: signal.display, constant: circuit.components.get(port.comp).value });
     else if (port) sources.push({ id: port.comp, key: signal.key, name: signal.display });
-    else if (!signal.drivers.length && signal.readers.length) sources.push({ id: signal.display, key: signal.key, name: signal.display });
+    else if (!signal.drivers.length && signal.readers.length) sources.push({ id: signal.display, key: signal.key, name: signal.display, wire: true });
     delete signal.drivers;
     delete signal.others;
   }

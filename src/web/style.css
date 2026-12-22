@@ -1267,6 +1267,34 @@ button:disabled {
   margin: 0;
 }
 
+/* A field that a tone source sets, or that nothing reads: seen as off. */
+.plots-window .control-field :disabled {
+  opacity: 0.55;
+}
+
+/* The Scale row is the Spectrum view's alone. */
+.signal-flow-time .control-pair[hidden] {
+  display: none;
+}
+
+/* Each net's SNDR and noise under its spectrum, by its color. */
+.time-measures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-6);
+  font-size: var(--text-sm);
+}
+
+.time-measures[hidden] {
+  display: none;
+}
+
+.time-measure {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
 .time-actions {
   display: flex;
   align-items: center;

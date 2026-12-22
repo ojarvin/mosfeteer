@@ -214,7 +214,7 @@ function swingBlock(circuit, current, sources) {
   toggle.checked = swing.on;
   toggle.addEventListener('change', () => { swing.on = toggle.checked; changed(); renderOptimize(); });
   const real = sources.filter(isSineSource);
-  const source = el('select', { 'aria-label': 'Source the sine drives', onchange: (ev) => { swing.input = ev.target.value; changed(); renderOptimize(); } }, real.map((s) => el('option', { value: s.id, text: s.tone ? sineSourceText(s) : plainName(s.name) })));
+  const source = el('select', { 'aria-label': 'The input signal', onchange: (ev) => { swing.input = ev.target.value; changed(); renderOptimize(); } }, real.map((s) => el('option', { value: s.id, text: sineSourceText(s) })));
   if (real.some((s) => s.id === swing.input)) source.value = swing.input;
   else if (real.length) { swing.input = (real.find((s) => !s.tone) || real[0]).id; }
   // A tone source's own sine sets the amplitude and the frequency.
@@ -232,7 +232,7 @@ function swingBlock(circuit, current, sources) {
     el('div', { class: 'signal-flow-optimize-heading', text: 'Swing test' }),
     el('label', { class: 'signal-flow-spectrum-toggle' }, [toggle, el('span', { text: 'Run the swing test' })]),
     el('div', { class: 'signal-flow-swing-controls' }, [
-      controlPair('Sine into', source),
+      controlPair('Input', source),
       controlPair('Amplitude', amplitude, 'dBFS'),
       controlPair('Frequency', frequency, 'f/fs'),
       ...(swing.on ? [controlPair('Measure', measure)] : []),

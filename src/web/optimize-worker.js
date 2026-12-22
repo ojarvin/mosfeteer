@@ -5,14 +5,14 @@
  * prepares the objective one time (core/analysis/optimize.js), and scores each
  * batch of coefficient numbers it is sent (the quick test, or the long one
  * for `{ verify }`). For `spectrum` it simulates the diagram one time and takes
- * its output's spectrum, and `measures` measures one point of a sweep
+ * its output's spectrum, `spectra` those of any nets, and `measures` measures one point of a sweep
  * (core/analysis/spectrum-run.js). For `derive`, `signal-flow`, and
  * `switched-cap` it runs the analysis window's Derive (`ANALYSES`).
  */
 
 import { Circuit } from '../core/model.js';
 import { prepareObjective, scoreRequest } from '../core/analysis/optimize.js';
-import { simulatedMeasures, simulatedSpectrum } from '../core/analysis/spectrum-run.js';
+import { simulatedMeasures, simulatedSpectra, simulatedSpectrum } from '../core/analysis/spectrum-run.js';
 import { deriveSmallSignal } from '../core/analysis/derive.js';
 import { STOPPABLE_MAX_OPERATIONS, watchOperationSteps } from '../core/analysis/rational.js';
 import { analyzeSignalFlow } from '../core/analysis/signal-flow.js';
@@ -88,6 +88,8 @@ self.addEventListener('message', ({ data }) => {
     self.postMessage({ type: 'scores', id: data.id, scores });
   } else if (data.type === 'spectrum') {
     self.postMessage({ type: 'spectrum', id: data.id, ...simulatedSpectrum(data) });
+  } else if (data.type === 'spectra') {
+    self.postMessage({ type: 'spectra', id: data.id, ...simulatedSpectra(data) });
   } else if (Object.hasOwn(ANALYSES, data.type)) {
     analyze(data);
   } else if (data.type === 'measures') {
