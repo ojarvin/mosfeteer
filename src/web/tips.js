@@ -3,6 +3,8 @@
 // scarce. A tip waits until its situation has come up a few times, is retired
 // for good after the user uses the feature (or dismisses it), is shown at most
 // twice ever, and at most one an hour.
+// A tip with `touch` is for a finger or a pen, and the others are for the mouse
+// and the keys.
 // Everything here is pure; the editor supplies the clock and the storage.
 
 export const TIPS = Object.freeze([
@@ -12,6 +14,46 @@ export const TIPS = Object.freeze([
     after: 2,
     retiredBy: 'terminal-snap',
     text: 'When you draw a wire, hold Alt to go to the nearest terminal or wire end.',
+  },
+  {
+    id: 'touch-pin-drag',
+    touch: true,
+    trigger: 'wire-tool-start',
+    after: 3,
+    retiredBy: 'pin-drag',
+    text: 'You can also draw a wire without the Wire tool: drag from a pin.',
+  },
+  {
+    id: 'touch-turn',
+    touch: true,
+    trigger: 'touch-drag',
+    after: 1,
+    retiredBy: 'touch-turn',
+    text: 'To turn a part that you drag, twist with a second finger. To flip it, tap beside it with that finger.',
+  },
+  {
+    id: 'touch-undo',
+    touch: true,
+    trigger: 'touch-undo',
+    after: 2,
+    retiredBy: 'fingers-undo',
+    text: 'Tap the drawing with two fingers to undo. Tap it with three fingers to redo.',
+  },
+  {
+    id: 'touch-pick',
+    touch: true,
+    trigger: 'touch-select',
+    after: 5,
+    retiredBy: 'touch-pick',
+    text: 'To select more objects, hold a finger on one object and tap the others with a second finger.',
+  },
+  {
+    id: 'touch-ring',
+    touch: true,
+    trigger: 'place-repeat',
+    after: 2,
+    retiredBy: 'radial',
+    text: 'Hold a finger on the drawing to open a ring of parts and actions.',
   },
   {
     id: 'pin-drag',
@@ -142,14 +184,16 @@ export class TipBook {
   }
 
   /** Record that `event` happened at `now` (ms). Returns the tip to show, or
-   *  null. Using a feature retires its tip before anything else is decided. */
-  note(event, now) {
+   *  null. Using a feature retires its tip before anything else is decided.
+   *  `touch`: the user works with a finger or a pen. */
+  note(event, now, { touch = false } = {}) {
     if (!TIP_EVENTS.has(event)) return null;
     const { state } = this;
     state.seen[event] = (state.seen[event] || 0) + 1;
     for (const tip of TIPS) if (tip.retiredBy === event) this.retire(tip.id);
     if (state.off || this.sessionShown.length >= TIPS_PER_SESSION || now - this.lastShownAt < TIP_COOLDOWN_MS) return null;
     const tip = TIPS.find((candidate) => candidate.trigger === event
+      && !!candidate.touch === touch
       && !state.retired.includes(candidate.id)
       && !this.sessionShown.includes(candidate.id)
       && (state.shown[candidate.id] || 0) < TIP_MAX_SHOWS

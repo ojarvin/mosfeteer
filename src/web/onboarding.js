@@ -42,9 +42,9 @@ function hideTip() {
 }
 
 export function noteTip(event) {
-  // The tutorial teaches the same things, and the tips are about keys and the
-  // mouse: with either, tips still retire, but stay quiet.
-  const tip = editor.tutorial || usingTouch() ? (tipBook.note(event, -Infinity), null) : tipBook.note(event, Date.now());
+  // The tutorial teaches the same things: with it, tips still retire, but
+  // stay quiet.
+  const tip = editor.tutorial ? (tipBook.note(event, -Infinity), null) : tipBook.note(event, Date.now(), { touch: usingTouch() });
   // Using the feature a visible tip describes answers it.
   if (shownTip && tipBook.state.retired.includes(shownTip.id)) hideTip();
   saveTips();
@@ -274,8 +274,9 @@ function endTutorial() {
 }
 
 export function installOnboarding() {
-  // A finger takes over from the mouse: the tip on screen is not for it.
-  document.addEventListener('touch-bar', () => { if (usingTouch()) hideTip(); });
+  // A finger takes over from the mouse, or the mouse from it: the tip on
+  // screen is not for it.
+  document.addEventListener('touch-bar', hideTip);
   document.getElementById('tip-card-close')?.addEventListener('click', () => {
     if (shownTip) tipBook.retire(shownTip.id);
     saveTips();

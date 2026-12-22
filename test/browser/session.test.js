@@ -463,4 +463,13 @@ describe('documents and sessions', { skip: browserSkip() }, () => {
     assert.ok(existsSync(join(h.workspace, 'amp-copy.json')) && existsSync(join(h.workspace, 'amp.json')), 'a copy beside the original');
     await h.until(`document.getElementById('btn-save').disabled`);
   });
+
+  test('New design asks about unsaved changes, and starts at once without them', async () => {
+    await h.open('amp');
+    await h.evaluate(`window.__run('add resistor R77 --at 800 800')`);
+    await h.evaluate(`document.getElementById('btn-new-document').click()`);
+    assert.equal(await h.evaluate(`document.getElementById('switch-dialog').open`), true);
+    assert.equal(await h.evaluate(`JSON.stringify(window.__circuit()).includes('R77')`), true, 'the drawing stays');
+    await h.key('Escape');
+  });
 });

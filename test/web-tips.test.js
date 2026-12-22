@@ -67,6 +67,17 @@ test('every tip is short and names a trigger and a retiring action the editor re
   }
 });
 
+test('a finger gets the tips of the fingers, and the mouse gets its own', () => {
+  const book = new TipBook();
+  assert.equal(book.note('touch-undo', 0, { touch: true }), null);
+  assert.equal(book.note('touch-undo', 0, { touch: true })?.id, 'touch-undo');
+  for (let i = 0; i < 4; i += 1) assert.equal(new TipBook({ seen: { 'wire-start': 5 } }).note('wire-start', 0, { touch: true }), null);
+  assert.equal(new TipBook({ seen: { 'touch-undo': 5 } }).note('touch-undo', 0), null);
+  // The same event has a tip for each.
+  assert.equal(new TipBook({ seen: { 'place-repeat': 5 } }).note('place-repeat', 0, { touch: true })?.id, 'touch-ring');
+  assert.equal(new TipBook({ seen: { 'place-repeat': 5 } }).note('place-repeat', 0)?.id, 'place-symmetry');
+});
+
 test('the third clicked wire offers the stroke; a stroke answers it', () => {
   const book = new TipBook();
   book.note('wire-commit', 0);

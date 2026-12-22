@@ -1,6 +1,6 @@
 import test, { afterEach, beforeEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
-import { DOUBLE_TAP_MS, HOLD_MS, createTouchInput } from '../src/web/touch-input.js';
+import { DOUBLE_TAP_MS, FINGERS_TAP_MS, HOLD_MS, TOGETHER_MS, createTouchInput } from '../src/web/touch-input.js';
 import { pinchOf, pinchedView } from '../src/web/gestures.js';
 
 beforeEach(() => mock.timers.enable({ apis: ['setTimeout', 'Date'] }));
@@ -13,6 +13,7 @@ function rig(answers = {}) {
   for (const name of ['tap', 'press', 'box', 'pick', 'aim', 'move', 'release', 'cancel', 'doubleTap', 'radialEnd', 'panStart', 'pan', 'panEnd', 'pinchStart', 'pinch', 'pinchEnd']) {
     host[name] = () => { log.push(name); };
   }
+  host.fingersTap = (count) => { log.push(`fingers ${count}`); };
   host.turn = (direction) => { log.push(direction > 0 ? 'clockwise' : 'counterclockwise'); };
   host.flip = (axis) => { log.push(`flip ${axis}`); };
   const input = createTouchInput(host);
@@ -103,6 +104,7 @@ test('a drag soon after a tap boxes where the drag alone moves the view', () => 
 test('beside a finger on an object, each tap of a second finger picks; a move of either pinches', () => {
   const t = rig({ holds: () => true });
   t.down(1, 100, 100);
+  mock.timers.tick(TOGETHER_MS);
   t.down(2, 300, 100); t.up(2, 302, 100);
   t.down(3, 300, 200); t.up(3, 300, 200);
   mock.timers.tick(HOLD_MS);
@@ -118,8 +120,27 @@ test('beside a finger on an object, each tap of a second finger picks; a move of
   pinch.move(2, 340, 100); pinch.move(1, 60, 100);
   assert.deepEqual(pinch.log, ['pinchStart', 'pinch', 'pinch']);
   const lifted = rig({ holds: () => true });
-  lifted.down(1, 100, 100); lifted.down(2, 300, 100); lifted.up(1, 100, 100); lifted.up(2, 300, 100);
+  lifted.down(1, 100, 100); mock.timers.tick(FINGERS_TAP_MS); lifted.down(2, 300, 100); lifted.up(1, 100, 100); lifted.up(2, 300, 100);
   assert.deepEqual(lifted.log, []);
+});
+
+test('a tap of two fingers at one time is told, and one of three, also on an object', () => {
+  for (const holds of [false, true]) {
+    const t = rig({ holds: () => holds });
+    t.down(1, 100, 100); t.down(2, 200, 100); t.move(2, 203, 101); t.up(2, 203, 101); t.up(1, 100, 100);
+    assert.deepEqual(t.log.filter((name) => !/^pinch|^pan/.test(name)), ['fingers 2']);
+    assert.ok(!t.log.includes('pinch'), 'the view stays');
+    t.log.length = 0;
+    t.down(1, 100, 100); t.down(2, 200, 100); t.down(3, 300, 100); t.up(1, 100, 100); t.up(3, 300, 100); t.up(2, 200, 100);
+    assert.deepEqual(t.log.filter((name) => !/^pinch|^pan/.test(name)), ['fingers 3']);
+  }
+  const moved = rig();
+  moved.down(1, 100, 100); moved.down(2, 200, 100); moved.move(2, 240, 100); moved.up(2, 240, 100); moved.up(1, 100, 100);
+  const slow = rig();
+  slow.down(1, 100, 100); slow.down(2, 200, 100); mock.timers.tick(FINGERS_TAP_MS + 1); slow.up(2, 200, 100); slow.up(1, 100, 100);
+  const closes = rig({ down: () => true });
+  closes.down(1, 100, 100); closes.down(2, 200, 100); closes.up(2, 200, 100); closes.up(1, 100, 100);
+  for (const t of [moved, slow, closes]) assert.ok(!t.log.some((name) => name.startsWith('fingers')), t.log.join());
 });
 
 test('a second finger pinches: no press is told, and a drag on its way is canceled', () => {

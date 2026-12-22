@@ -73,9 +73,21 @@ share sheet on a touch device, else downloads: `src/web/share-files.js`). On
 a web host the browser-only build is also an installable app
 (`src/web/web-app.js`): a manifest, icons, and `service-worker.js`, which the
 build completes with the file list of one version. The page comes from the
-host when it answers in 3 s, else from the store; each asset's address has a
-hash of its contents, so the files are of one version. A page opened from a
-file gets none of these.
+store immediately; the browser looks for a new `service-worker.js` at each
+start, the new version goes into a store of its own (a file with an unchanged
+address is copied, not downloaded), and a card offers it (`followUpdates`).
+Each asset's address has a hash of its contents, so the files are of one
+version. The fonts are data URLs in `fonts.js`, a script of its own that
+changes only with them; the build strips comments and indentation from the
+program (`scripts/strip_source.mjs`). A page opened from a file gets no
+worker, but the same files.
+
+A design in that browser folder saves itself on a phone or a tablet
+(`savesItself`, document-session.js): `autosave` writes it 1.5 s after the
+last edit, when the page is hidden, and before a different design opens, so
+no question is asked. An autosave adds no save point: only Save does, and it
+stays enabled there. A refused write (the file changed) stops it until a
+Save, which asks. A design with no name yet has only its draft.
 
 Core keyboard vocabulary. The editor keys -- the keymap's first section,
 'anywhere in the editor' (`EDITOR_KEYS`, `src/web/toolbar.js`): the window,
@@ -227,14 +239,19 @@ opens the radial menu, which stays open when it is let go in the center
 (`keepRadialMenu`). A drag that follows a tap at the same place boxes where
 the drag alone pans. While a finger stays on an object, each tap of a second
 finger is a Shift-click there (`host.holds`, `host.pick`); if either finger
-moves first, the two are a pinch. The input is told by each event's `pointerType`, never
+moves first, the two are a pinch. Two fingers that land together (within
+`TOGETHER_MS`) and lift unmoved within `FINGERS_TAP_MS` undo, and three
+redo (`host.fingersTap`); the view waits for `PINCH_SLOP`, so a tap does not
+nudge it. The input is told by each event's `pointerType`, never
 by the device. The touch bar (`src/web/touch-bar.js`) shows after touch or
 pen input and goes after a mouse press; its buttons press the keys (Delete
 and Fit act directly), and Select more stands for a held Shift. In that state
 (`usingTouch`) hints, messages, and placeholders go through
 `src/web/touch-text.js`, which turns clicks into taps and drops the parts
-that name a key, so a new hint is written one time, for the mouse; tips and
-the key strip stay away. x₂ and x² (`src/web/markup-bar.js`) show beside a
+that name a key, so a new hint is written one time, for the mouse; the
+key strip stays away. A tip with `touch` (`src/web/tips.js`) is for a finger
+only, and the others are for the mouse only; the card lets a press through to
+the drawing. x₂ and x² (`src/web/markup-bar.js`) show beside a
 focused text field of `MARKUP_FIELDS` and press Ctrl+, and Ctrl+. in it. Its state also sets `data-touch` on the
 page (after the press ends, so a tap acts where it landed), and the end of
 `style.css` sizes the controls from it: `--touch-h`, `--touch-h-sm` in dense
@@ -279,7 +296,12 @@ More opens the selection's context menu. The top bar keeps the design's
 name, Fit, Undo, Redo, and More; More's `compact-only` proxies stand for
 the hidden buttons, and each toolbar menu opens as a floating card that a
 toggle also closes. The dock floats as a glass capsule clear of the screen's edges, low over the home indicator, and `--compact-dock` holds the room from its top edge to the pane's bottom (`--compact-rail`, on its side, from the pane's left edge to its right edge). `--compact-top` and `--compact-dock` hold the bars'
-heights for what sits next to them.
+heights for what sits next to them. Each dock tool shows its name
+(`data-dock-label`). More folds its long part into groups (`data-menu-group`,
+`openMenuGroup`), and the menu of an object leaves out what the selection bar
+has (`shortMenu`, `context-menu.js`). The insert menu is a grid with a row of
+categories, and its recent parts stay on the device (`RECENT_KEY`). Help opens
+on the `touch` guide after touch input.
 
 In that layout a floating window is a sheet above the dock
 (`floating-window.js`): a floating card, at one of `SHEET_DETENTS`

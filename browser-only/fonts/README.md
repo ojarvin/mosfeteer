@@ -1,6 +1,6 @@
 # Vendored math font
 
-In this build the fonts ship inside `browser-only.js`, as data URLs.
+In this build the fonts ship inside `fonts.js`, as data URLs.
 
 `latinmodern-math.woff2` is Latin Modern Math (GUST e-foundry), the OpenType
 successor of Knuth's Computer Modern and the font LaTeX's `unicode-math`

@@ -79,13 +79,18 @@ test('browser-only bundle runs the optimizer worker from its own source, which s
   assert.ok(Math.abs(sent[1].scores[0].specs[0] - 20 * Math.log10(2)) < 1e-6);
 });
 
-test('browser-only build ships the math font and the report faces once, inside the bundle', async () => {
+test('browser-only build ships the math font and the report faces once, in a script of their own', async () => {
   const { access } = await import('node:fs/promises');
-  const source = await readFile(new URL('../browser-only/browser-only.js', import.meta.url), 'utf8');
+  const source = await readFile(new URL('../browser-only/fonts.js', import.meta.url), 'utf8');
+  const bundle = await readFile(new URL('../browser-only/browser-only.js', import.meta.url), 'utf8');
+  const html = await readFile(new URL('../browser-only/index.html', import.meta.url), 'utf8');
   const css = await readFile(new URL('../browser-only/style.css', import.meta.url), 'utf8');
   // The math face, and the report's four text faces (each once).
   assert.equal(source.match(/data:font\/woff2;base64,[A-Za-z0-9+/]{1000}/g).length, 5);
   assert.match(source, /new FontFace\('Latin Modern Math'/);
+  assert.doesNotMatch(bundle, /data:font\/woff2;base64,[A-Za-z0-9+/]{1000}/);
+  // The page loads the fonts before the program that reads them.
+  assert.ok(html.indexOf('src="fonts.js') > 0 && html.indexOf('src="fonts.js') < html.indexOf('src="browser-only.js'));
   const reportFonts = JSON.parse(source.match(/globalThis\.__MOSFETEER_REPORT_FONTS = (\{.*\});/)[1]);
   assert.deepEqual(Object.keys(reportFonts), ['regular', 'italic', 'bold', 'bolditalic']);
   assert.doesNotMatch(css, /latinmodern-math\.woff2/);
@@ -97,7 +102,7 @@ test('the service worker stores the files that the page of its version loads', a
   const html = await read('index.html');
   const files = JSON.parse((await read('service-worker.js')).match(/^const FILES = (.*);$/m)[1]);
   assert.match(files[0], /^index\.html\?v=/, 'the page is first');
-  for (const name of ['browser-only.js', 'style.css']) {
+  for (const name of ['browser-only.js', 'fonts.js', 'style.css']) {
     const address = html.match(new RegExp(`"(${name.replaceAll('.', '\\.')}\\?v=[0-9a-f]+)"`))?.[1];
     assert.ok(address && files.includes(address), `${name} has one address`);
   }

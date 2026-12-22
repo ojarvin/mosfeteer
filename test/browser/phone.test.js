@@ -225,6 +225,7 @@ test('on a phone a window is a sheet above the dock: a tap folds it, a drag sets
     const touch = (type, ...pts) => h.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(({ x, y }, id) => ({ x, y, id })) });
     const openFromMenu = async (id) => {
       await tap('#btn-document-menu');
+      await tap('#document-menu [data-menu-group="windows"]');
       await h.evaluate(`document.querySelector('#document-menu [data-proxy-for="${id}"]').scrollIntoView({ block: 'center' })`);
       await tap(`#document-menu [data-proxy-for="${id}"]`);
     };
@@ -764,7 +765,7 @@ test('the icon of each button with no visible text is in the middle of the butto
   const h = await start({ docs: { amp: amplifier() }, ...PHONE });
   try {
     await phone(h);
-    const off = () => h.evaluate(`[...document.querySelectorAll('button')].filter((b) => b.offsetWidth && !b.closest('[hidden]') && b.querySelectorAll('svg').length === 1 && (parseFloat(getComputedStyle(b).fontSize) === 0 || !b.textContent.trim())).map((b) => {
+    const off = () => h.evaluate(`[...document.querySelectorAll('button')].filter((b) => b.offsetWidth && !b.closest('[hidden]') && !b.dataset.dockLabel && b.querySelectorAll('svg').length === 1 && (parseFloat(getComputedStyle(b).fontSize) === 0 || !b.textContent.trim())).map((b) => {
       const r = b.getBoundingClientRect(); const s = b.querySelector('svg').getBoundingClientRect();
       return [b.id || b.className, (s.left + s.right - r.left - r.right) / 2, (s.top + s.bottom - r.top - r.bottom) / 2, s.width];
     }).filter(([, x, y, w]) => w && Math.max(Math.abs(x), Math.abs(y)) > 0.6).map(([name, x, y]) => name + ' ' + x + ' ' + y)`);
@@ -950,6 +951,70 @@ test('on its side, a phone keeps room for the camera only at the side of the cam
     // Upright there is no such side.
     await phone(h);
     assert.equal(await h.evaluate(`document.documentElement.hasAttribute('data-camera')`), false);
+    assert.deepEqual(h.exceptions(), []);
+  } finally {
+    await h.stop();
+  }
+});
+
+test('on a phone, Help opens the guide of the gestures, the menus are short, and the parts are a grid', async () => {
+  const h = await start({ docs: { amp: amplifier() }, ...PHONE });
+  try {
+    await phone(h);
+    await h.open('amp');
+    const { tapAt, tap, world } = helpers(h);
+    await tapAt({ x: 60, y: 200 });
+
+    // The dock names its tools.
+    assert.deepEqual(await h.evaluate(`[...document.querySelectorAll('.mode-group.mode-toolbar [data-dock-label]')].filter((b) => b.offsetWidth).map((b) => getComputedStyle(b, '::before').content)`), ['"Select"', '"Insert"', '"Wire"', '"Labels"', '"Tools"']);
+
+    // The More menu fits the screen, and a group shows its items in place.
+    await tap('#btn-document-menu');
+    const menu = () => h.evaluate(`(() => { const el = document.getElementById('document-menu'); return { open: !el.hidden, whole: el.scrollHeight <= el.clientHeight + 1, history: document.getElementById('btn-history').offsetHeight > 0, notes: document.querySelector('#document-menu [data-proxy-for="btn-window-notes"]').offsetHeight > 0 }; })()`);
+    assert.deepEqual(await menu(), { open: true, whole: true, history: false, notes: false });
+    await tap('[data-menu-group="files"]');
+    assert.deepEqual([(await menu()).open, (await menu()).history], [true, true]);
+    await tap('[data-menu-group="windows"]');
+    assert.deepEqual([(await menu()).history, (await menu()).notes], [false, true], 'one group is open at a time');
+    await h.key('Escape');
+
+    // Help.
+    await h.evaluate(`document.getElementById('btn-help').click()`);
+    await h.settle();
+    assert.equal(await h.evaluate(`document.querySelector('[data-help-tab][aria-selected="true"]').dataset.helpTab`), 'guides');
+    assert.match(await h.evaluate(`document.getElementById('help-panel-guides').textContent`), /Use a phone or a tablet[\s\S]*Move two fingers/);
+    assert.equal(await h.evaluate(`[...document.querySelectorAll('[data-help-tab]')].sort((a, b) => b.getBoundingClientRect().x - a.getBoundingClientRect().x)[0].dataset.helpTab`), 'keys', 'the keys are last');
+    await h.evaluate(`document.querySelector('dialog[open]')?.close()`);
+
+    // The menu of a part: its value is at the top, and what the bar has is not in it.
+    const rd = await h.evaluate(`${h.module('editor-state.js')}.then((m) => { const b = m.editor.circuit.components.get('RD').bboxWorld(); return { x: b.x + b.w / 2, y: b.y + b.h / 2 }; })`);
+    await tapAt(await world(rd.x, rd.y));
+    await tap('#touch-menu');
+    const items = await h.evaluate(`[...document.querySelectorAll('#component-context-menu > button, #component-context-menu > div:not(.context-style-strip):not(.context-submenu) > button')].filter((b) => b.offsetHeight).map((b) => [...b.childNodes].filter((n) => n.nodeName !== 'KBD').map((n) => n.textContent).join('').replace(/[›✓•]/g, '').trim())`);
+    assert.deepEqual(items.slice(0, 2), ['Rename…', 'Value']);
+    for (const gone of ['Rotate', 'Mirror horizontally', 'Copy']) assert.ok(!items.includes(gone), `${gone} is on the touch bar`);
+    assert.equal(await h.evaluate(`new Set([...document.querySelectorAll('#component-context-menu .swatches .swatch')].map((s) => Math.round(s.getBoundingClientRect().y))).size`), 1, 'the colors are in one row');
+    await h.key('Escape');
+    await h.key('Escape');
+
+    // The parts: a grid, a row of categories, and the last parts at the top.
+    await tap('#btn-mode-place');
+    await h.settle();
+    const row = () => h.evaluate(`(() => { const all = [...document.querySelectorAll('.insert-menu-item')].map((el) => el.getBoundingClientRect()); return all.filter((r) => Math.abs(r.y - all[0].y) < 2).length; })()`);
+    assert.ok(await row() >= 4, 'four parts or more in a row');
+    const top = () => h.evaluate(`(() => { const body = document.querySelector('.insert-menu-body'); const head = [...body.querySelectorAll('.insert-menu-category')].find((el) => el.textContent === 'Switches'); return Math.round(head.getBoundingClientRect().y - body.getBoundingClientRect().y) || 0; })()`);
+    assert.ok(await top() > 100);
+    await h.evaluate(`[...document.querySelectorAll('.insert-menu-categories button')].find((b) => b.textContent === 'Switches').click()`);
+    assert.ok(Math.abs(await top()) < 20, 'the category is at the top');
+    await h.evaluate(`${h.module('insert-menu.js')}.then((m) => m.rememberInsertType('inductor'))`);
+    assert.equal(await h.evaluate(`localStorage.getItem('mosfeteer.recentParts')`), '["inductor"]');
+    await h.evaluate(`window.__beforeReload = true`);
+    await h.send('Page.reload');
+    await h.until(`!window.__beforeReload && typeof window.__circuit === 'function' && document.readyState === 'complete' && !document.getElementById('startup-cover')`, 15000);
+    await h.open('amp');
+    await tap('#btn-mode-place');
+    await h.settle();
+    assert.match(await h.evaluate(`document.querySelector('.insert-menu-group').textContent`), /^Recent\s*Inductor/i);
     assert.deepEqual(h.exceptions(), []);
   } finally {
     await h.stop();
