@@ -75,7 +75,7 @@ import { installRightPress, noteRightPress } from './right-press.js';
 import { installDoubleTaps, touchSurface } from './touch-surface.js';
 import { installTouchBar, selectingMore, syncTouchBar, usingTouch } from './touch-bar.js';
 import { fingerDown, onFingersChange } from './finger-watch.js';
-import { compactLayout, installCompactLayout } from './compact-layout.js';
+import { compactLayout, installCompactLayout, onCompactLayoutChange } from './compact-layout.js';
 import { FINGER_PIN_REACH } from './touch-input.js';
 import { hideLoupe, showLoupe } from './loupe.js';
 import { installTouchTips } from './touch-tips.js';
@@ -8792,6 +8792,11 @@ if (paneEl && typeof ResizeObserver !== 'undefined') {
     syncModeToolbarOverflow();
     render();
   }).observe(paneEl);
+  // A turn from one side to the other keeps the pane's size, but the camera
+  // is at the other edge: a fitted drawing fits again.
+  onCompactLayoutChange(() => {
+    if (refitIfFitted()) render();
+  });
 }
 
 // The zoom chip's menu (toolbar-ui.js toolbarMenus opens and closes it):

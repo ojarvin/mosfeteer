@@ -896,3 +896,48 @@ test('a turn of the phone keeps the middle of the view, and a fitted Atlas stays
     await h.stop();
   }
 });
+
+test('on its side, a phone keeps room for the camera only at the side of the camera', async () => {
+  const LAND = { width: 844, height: 390 };
+  const SIDE = 59;
+  const h = await start({ docs: { amp: wideAmplifier() }, ...PHONE });
+  try {
+    await phone(h);
+    await h.open('amp');
+    // An iPhone gives the two sides the same safe area.
+    const turn = async (angle, type) => {
+      await h.send('Emulation.setSafeAreaInsetsOverride', { insets: { left: SIDE, right: SIDE, bottom: 21 } });
+      await h.send('Emulation.setDeviceMetricsOverride', { ...LAND, deviceScaleFactor: 1, mobile: true, screenOrientation: { angle, type } });
+      await h.settle();
+      await h.passTime(400);
+      await h.settle();
+    };
+    const frame = () => h.evaluate(`Promise.all([${h.module('editor-state.js')}, ${h.module('canvas-view.js')}]).then(([s, v]) => {
+      const box = (sel) => document.querySelector(sel).getBoundingClientRect();
+      const b = s.editor.circuit.inkBounds();
+      const rail = parseFloat(document.documentElement.style.getPropertyValue('--compact-rail'));
+      return { mark: box('#app-mark').left, menu: innerWidth - box('#btn-document-menu').right, dock: box('.mode-group.mode-toolbar').left, dockEnd: box('.mode-group.mode-toolbar').right, rail, notes: innerWidth - box('.floating-window[data-sheet-front]').right, inkLeft: v.worldToClient(b.x, b.y).x, sides: v.safeSides() };
+    })`);
+    await turn(90, 'landscapePrimary');
+    await h.evaluate(`document.getElementById('btn-window-notes').click()`);
+    await h.passTime(400);
+    await h.settle();
+    const left = await frame();
+    assert.deepEqual(left.sides, { left: SIDE, right: 0 });
+    assert.ok(left.mark >= SIDE - 4 && left.dock >= 48, JSON.stringify(left));
+    assert.ok(left.notes < 12 && left.menu < 30, JSON.stringify(left));
+    // From one side to the other: the page keeps its size.
+    await turn(270, 'landscapeSecondary');
+    const right = await frame();
+    assert.deepEqual(right.sides, { left: 0, right: SIDE });
+    assert.ok(right.mark < 30 && right.dock < 12, JSON.stringify(right));
+    assert.ok(right.notes >= 48 && right.menu >= SIDE - 1, JSON.stringify(right));
+    assert.ok(Math.abs(right.rail - right.dockEnd) <= 1, JSON.stringify(right));
+    // Upright there is no such side.
+    await phone(h);
+    assert.equal(await h.evaluate(`document.documentElement.hasAttribute('data-camera')`), false);
+    assert.deepEqual(h.exceptions(), []);
+  } finally {
+    await h.stop();
+  }
+});

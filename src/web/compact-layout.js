@@ -94,15 +94,30 @@ function apply() {
   for (const fn of listeners) fn(compact);
 }
 
-/** Put `data-orientation` on the root in the small-screen layout. Returns
- *  whether it changed. */
+/** The side of the camera on a phone on its side: 'left' or 'right', else null.
+ *  The camera is at the top of the phone, which is at the left after a turn
+ *  to the left (90 degrees). iOS always has `window.orientation`. */
+function cameraSide() {
+  if (!compactLandscape()) return null;
+  const angle = window.orientation ?? globalThis.screen?.orientation?.angle;
+  if (angle === 90) return 'left';
+  if (angle === -90 || angle === 270) return 'right';
+  return null;
+}
+
+/** Put `data-orientation` and `data-camera` on the root in the small-screen
+ *  layout. Returns whether one of them changed. */
 function syncOrientation() {
   const root = document.documentElement;
   const want = compactLayout() ? (compactLandscape() ? 'landscape' : 'portrait') : null;
-  if ((root.dataset.orientation || null) === want) return false;
-  if (want) root.dataset.orientation = want;
-  else delete root.dataset.orientation;
-  return true;
+  let changed = false;
+  for (const [key, value] of [['orientation', want], ['camera', cameraSide()]]) {
+    if ((root.dataset[key] || null) === value) continue;
+    if (value) root.dataset[key] = value;
+    else delete root.dataset[key];
+    changed = true;
+  }
+  return changed;
 }
 
 /** Keep the heights of the top bar and of the dock in `--compact-top` and
@@ -129,6 +144,8 @@ function measureBars() {
   for (const el of [top, dock]) if (el) observer.observe(el);
   window.addEventListener('resize', measure);
   landscapeQuery?.addEventListener('change', measure);
+  // From one side to the other, the page keeps its size: no resize event.
+  listeners.add(measure);
 }
 
 /** Set the layout now, and again at each change of the window's size. */
@@ -141,5 +158,7 @@ export function installCompactLayout() {
   };
   window.addEventListener('resize', turned);
   landscapeQuery?.addEventListener('change', turned);
+  window.addEventListener('orientationchange', turned);
+  globalThis.screen?.orientation?.addEventListener?.('change', turned);
   measureBars();
 }

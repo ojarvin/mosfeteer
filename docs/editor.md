@@ -315,9 +315,11 @@ height drag; a tap on its title bar still folds it. The selection bar is
 centered between the rail and the panel. In the Atlas, the top bar shows
 icons only, and the search field takes its own row upright or shares the
 row on its side. The drawing and the top bar go to the edges of the screen;
-what floats keeps clear of the camera (`--edge-left`, `--edge-right`), and a
-fit leaves the safe areas free (`safeSides`, `canvas-view.js`). A turn of the
-phone keeps the scale and the middle of the view; a fitted view fits again.
+what floats keeps clear of the camera (`--edge-left`, `--edge-right`). An
+iPhone reports equal safe areas at both sides; `data-camera` (from the
+angle of the screen) frees the side without the camera. A fit
+leaves the safe areas free (`safeSides`, `canvas-view.js`). A turn of the phone
+keeps the scale and the middle of the view; a fitted view fits again.
 
 A finger that draws or drags a wire in the compact layout shows the loupe
 (`src/web/loupe.js`): a circle above the finger with the drawing at twice

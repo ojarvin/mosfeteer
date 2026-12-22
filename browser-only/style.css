@@ -3,6 +3,9 @@
 @property --glass-blur { syntax: '<length>'; inherits: true; initial-value: 8px; }
 @property --glass-saturate { syntax: '<number>'; inherits: true; initial-value: 1.4; }
 @property --glass-tint { syntax: '<percentage>'; inherits: true; initial-value: 88%; }
+/* Lengths, so a script reads them in pixels (canvas-view.js safeSides). */
+@property --safe-left { syntax: '<length>'; inherits: true; initial-value: 0px; }
+@property --safe-right { syntax: '<length>'; inherits: true; initial-value: 0px; }
 
 /* When a pan is held (canvas-view.js holdViewMoving), the glass drops its
    blur: redrawing a blur of what moves behind it each frame is what makes a
@@ -24,8 +27,12 @@
   --swatch-size: 18px;
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
-  --safe-left: env(safe-area-inset-left, 0px);
-  --safe-right: env(safe-area-inset-right, 0px);
+  --inset-left: env(safe-area-inset-left, 0px);
+  --inset-right: env(safe-area-inset-right, 0px);
+  --safe-left: var(--inset-left);
+  --safe-right: var(--inset-right);
+  /* The room for the round corners of the screen, in a bar at its top. */
+  --corner-room: 0px;
   --bg: #f5f5f7;
   --bg-panel: #ffffff;
   --bg-elevated: #f2f2f4;
@@ -10959,7 +10966,7 @@ html.dark[data-accent] {
 :root[data-layout] .toolbar {
   flex-wrap: nowrap;
   gap: var(--space-1);
-  padding: calc(var(--space-2) + var(--safe-top)) max(var(--space-3), var(--safe-right)) var(--space-2) max(var(--space-3), var(--safe-left));
+  padding: calc(var(--space-2) + var(--safe-top)) max(var(--space-3), var(--corner-room), var(--safe-right)) var(--space-2) max(var(--space-3), var(--corner-room), var(--safe-left));
 }
 
 :root[data-layout] .toolbar :is(.tags-popover, #btn-atlas, #btn-new-document, #btn-save, .toolbar-spacer, .window-cluster, .panel-cluster, #btn-settings) {
@@ -11331,12 +11338,30 @@ html.dark[data-accent] {
    A phone held on its side has little height: the dock is a rail at the
    left, the windows and the side panel are panels at the right, as high as
    the drawing, and the selection bar floats at the bottom between them. */
+/* An iPhone gives the two sides the same safe area, but the camera is at one
+   of them (data-camera, compact-layout.js). The other side is free: with two
+   equal areas its product is 0, and an area of its own stays. */
+:root[data-camera="left"] {
+  --safe-right: min(var(--inset-right), 1000 * max(var(--inset-right) - var(--inset-left), var(--inset-left) - var(--inset-right)));
+  --corner-room: min(var(--space-12), var(--inset-left));
+}
+
+:root[data-camera="right"] {
+  --safe-left: min(var(--inset-left), 1000 * max(var(--inset-right) - var(--inset-left), var(--inset-left) - var(--inset-right)));
+  --corner-room: min(var(--space-12), var(--inset-right));
+}
+
 :root[data-orientation="landscape"] {
   /* The room at the left and the right edge: the camera is at one of them.
      Its cutout is less deep than the safe area. */
   --edge-left: max(var(--float-gap), var(--safe-left) - var(--space-4));
   --edge-right: max(var(--float-gap), var(--safe-right) - var(--space-4));
   --float-inset: max(var(--space-6), var(--edge-left), var(--edge-right));
+}
+
+:root[data-orientation="landscape"] .log-drawer {
+  left: var(--edge-left);
+  right: var(--edge-right);
 }
 
 /* On its side, the dock is a capsule standing at the left edge. */
