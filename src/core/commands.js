@@ -21,6 +21,7 @@ import { GRID, onGrid, snap, ceilGrid } from './grid.js';
 import { applyTransform, fmt, rectsOverlap } from './geometry.js';
 import { balancedCrossCoupling, gateBodyCrossingAllowed, segThroughInterior, smartRoute } from './router.js';
 import { crossNetOverlaps } from './wiring.js';
+import { unroutedPins, unroutedText } from './unrouted-pins.js';
 import { plainTexText, svgString } from './render.js';
 import { plainNameText } from './tex-markup.js';
 import { hiddenSupplyBarLabels } from './supply-bars.js';
@@ -232,6 +233,7 @@ function termInfo(circuit, comp, term) {
 
 const ISSUE_HINTS = {
   'unconnected-terminal': 'Connect this terminal with Wire/connect, or deliberately remove the unused component.',
+  'unrouted-pin': 'Move a part to make room, and then reroute the net. The pin is connected, but no wire shows it.',
   'component-overlap': 'Move one component at least one grid cell clear of the other component body.',
   'label-component-overlap': 'Move the label into open space; keep its anchor attached if it is an electrical net label.',
   'label-overlap': 'Separate the labels or adjust their alignment so their text does not overlap.',
@@ -344,6 +346,11 @@ export function evaluate(circuit) {
       addIssue('grid-violation', message, { refs: [c.refdes], points: [point], location: 'origin' });
     }
   }
+  const unrouted = unroutedPins(circuit).map(({ netId, ref, point }) => {
+    const message = `${ref}@(${point.x},${point.y})`;
+    addIssue('unrouted-pin', `no wire to ${message} on net ${netId}`, { refs: [ref], points: [point], netId });
+    return message;
+  });
   const overlaps = [];
   for (let i = 0; i < comps.length; i++) {
     for (let j = i + 1; j < comps.length; j++) {
@@ -516,6 +523,7 @@ export function evaluate(circuit) {
     components: comps.map((c) => c.refdes),
     terminalCount: terminals.length,
     unconnectedTerminals: dangling,
+    unroutedPins: unrouted,
     nets,
     overlappingBBoxes: overlaps,
     wireThroughBBoxes: boxViolations,
@@ -775,13 +783,26 @@ export function commandHelp() {
 
 export function runCommand(circuit, line, io) {
   const before = JSON.stringify(circuit.toJSON());
+  const unroutedBefore = new Set(unroutedPins(circuit).map(({ ref }) => ref));
   try {
-    return runLine(circuit, line, io);
+    return withUnroutedWarning(circuit, runLine(circuit, line, io), unroutedBefore);
   } catch (error) {
     // A command that fails changes nothing.
     if (JSON.stringify(circuit.toJSON()) !== before) circuit.become(JSON.parse(before));
     throw error;
   }
+}
+
+/** The result of a command that left a pin with no wire says so: in its text,
+ *  and in `warnings` of its data. */
+function withUnroutedWarning(circuit, result, before) {
+  if (!result?.mutated) return result;
+  const pins = unroutedPins(circuit).filter(({ ref }) => !before.has(ref));
+  if (!pins.length) return result;
+  const warning = unroutedText(pins);
+  const { json } = result;
+  const data = json && typeof json === 'object' && !Array.isArray(json) ? { ...json, warnings: [...(json.warnings || []), warning] } : json;
+  return { ...result, text: `${result.text}\nwarning: ${warning}`, json: data };
 }
 
 function runLine(circuit, line, io) {
@@ -1011,6 +1032,7 @@ function dispatch(circuit, cmd, pos, flags, io) {
       `terminals:  ${rep.terminalCount}, unconnected: ${rep.unconnectedTerminals.length}`,
     ];
     if (rep.unconnectedTerminals.length) lines.push(`  dangling: ${rep.unconnectedTerminals.join(', ')}`);
+    if (rep.unroutedPins.length) lines.push(`pins with no wire to their net: ${rep.unroutedPins.join(', ')}`);
     lines.push(`nets: ${rep.nets.length}`);
     for (const n of rep.nets) lines.push(`  ${n.id} ${n.name ? `"${n.name}" ` : ''}n=${n.n} len=${n.length}`);
     if (rep.overlappingBBoxes.length) lines.push(`overlapping bboxes: ${rep.overlappingBBoxes.join(', ')}`);

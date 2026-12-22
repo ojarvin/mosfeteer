@@ -7491,6 +7491,7 @@ aliases,
 __modules["src/core/analysis/model-schematic.js"] = function (__require, __exports) {
 __exports.smallSignalSchematic = smallSignalSchematic;
 __exports.placeSmallSignalModel = placeSmallSignalModel;
+let unroutedPins, unroutedText; __bind(() => { ({ unroutedPins, unroutedText } = __require("src/core/unrouted-pins.js")); });
 let labelMarkupTex; __bind(() => { ({ labelMarkupTex } = __require("src/core/tex-markup.js")); });
 let Circuit, LABEL_ALIGN_INSET, MATH_LABEL_PAD, MATH_WIDTH_DRAWN; __bind(() => { ({ Circuit, LABEL_ALIGN_INSET, MATH_LABEL_PAD, MATH_WIDTH_DRAWN } = __require("src/core/model.js")); });
 let GRID, ceilGrid, floorGrid, snap; __bind(() => { ({ GRID, ceilGrid, floorGrid, snap } = __require("src/core/grid.js")); });
@@ -7731,6 +7732,20 @@ probe.setRenderedTextBounds(probe.textWidth() * MATH_WIDTH_DRAWN + 2 * MATH_LABE
 return { w: probe.bbox().w, h: pair(probe.textHeight()) };
 }
 function smallSignalSchematic(report, options = {}) {
+let best = null;
+for (const rowHeight of [LEVEL_H, LEVEL_H + 2 * GRID, LEVEL_H + 4 * GRID]) {
+const model = drawModel(report, options, rowHeight);
+if (!model.ok) return model;
+const missing = unroutedPins(model.circuit).length + model.failures.length;
+if (!best || missing < best.missing) best = { model, missing };
+if (!missing) break;
+}
+const { model } = best;
+const unrouted = unroutedPins(model.circuit);
+if (unrouted.length) model.notes.push(unroutedText(unrouted));
+return model;
+}
+function drawModel(report, options, rowHeight) {
 const primitives = report?.details?.pipeline?.selected;
 if (!Array.isArray(primitives) || !primitives.length) {
 return { ok: false, notes: [], error: 'this analysis produced no small-signal primitives to draw' };
@@ -7767,7 +7782,7 @@ changed = true;
 }
 }
 const top = Math.max(1, ...level.values());
-const rowY = (row) => -row * LEVEL_H;
+const rowY = (row) => -row * rowHeight;
 const units = new Map();
 for (const element of branches) {
 const [upper, lower] = level.get(element.a) >= level.get(element.b) ? [element.a, element.b] : [element.b, element.a];
@@ -20776,6 +20791,7 @@ let GRID, onGrid, snap, ceilGrid; __bind(() => { ({ GRID, onGrid, snap, ceilGrid
 let applyTransform, fmt, rectsOverlap; __bind(() => { ({ applyTransform, fmt, rectsOverlap } = __require("src/core/geometry.js")); });
 let balancedCrossCoupling, gateBodyCrossingAllowed, segThroughInterior, smartRoute; __bind(() => { ({ balancedCrossCoupling, gateBodyCrossingAllowed, segThroughInterior, smartRoute } = __require("src/core/router.js")); });
 let crossNetOverlaps; __bind(() => { ({ crossNetOverlaps } = __require("src/core/wiring.js")); });
+let unroutedPins, unroutedText; __bind(() => { ({ unroutedPins, unroutedText } = __require("src/core/unrouted-pins.js")); });
 let plainTexText, svgString; __bind(() => { ({ plainTexText, svgString } = __require("src/core/render.js")); });
 let plainNameText; __bind(() => { ({ plainNameText } = __require("src/core/tex-markup.js")); });
 let hiddenSupplyBarLabels; __bind(() => { ({ hiddenSupplyBarLabels } = __require("src/core/supply-bars.js")); });
@@ -20966,6 +20982,7 @@ return `${comp}.${term}${pp(p.x, p.y)}`;
 }
 const ISSUE_HINTS = {
 'unconnected-terminal': 'Connect this terminal with Wire/connect, or deliberately remove the unused component.',
+'unrouted-pin': 'Move a part to make room, and then reroute the net. The pin is connected, but no wire shows it.',
 'component-overlap': 'Move one component at least one grid cell clear of the other component body.',
 'label-component-overlap': 'Move the label into open space; keep its anchor attached if it is an electrical net label.',
 'label-overlap': 'Separate the labels or adjust their alignment so their text does not overlap.',
@@ -21071,6 +21088,11 @@ violations.push(message);
 addIssue('grid-violation', message, { refs: [c.refdes], points: [point], location: 'origin' });
 }
 }
+const unrouted = unroutedPins(circuit).map(({ netId, ref, point }) => {
+const message = `${ref}@(${point.x},${point.y})`;
+addIssue('unrouted-pin', `no wire to ${message} on net ${netId}`, { refs: [ref], points: [point], netId });
+return message;
+});
 const overlaps = [];
 for (let i = 0; i < comps.length; i++) {
 for (let j = i + 1; j < comps.length; j++) {
@@ -21228,6 +21250,7 @@ return {
 components: comps.map((c) => c.refdes),
 terminalCount: terminals.length,
 unconnectedTerminals: dangling,
+unroutedPins: unrouted,
 nets,
 overlappingBBoxes: overlaps,
 wireThroughBBoxes: boxViolations,
@@ -21485,12 +21508,22 @@ return [
 }
 function runCommand(circuit, line, io) {
 const before = JSON.stringify(circuit.toJSON());
+const unroutedBefore = new Set(unroutedPins(circuit).map(({ ref }) => ref));
 try {
-return runLine(circuit, line, io);
+return withUnroutedWarning(circuit, runLine(circuit, line, io), unroutedBefore);
 } catch (error) {
 if (JSON.stringify(circuit.toJSON()) !== before) circuit.become(JSON.parse(before));
 throw error;
 }
+}
+function withUnroutedWarning(circuit, result, before) {
+if (!result?.mutated) return result;
+const pins = unroutedPins(circuit).filter(({ ref }) => !before.has(ref));
+if (!pins.length) return result;
+const warning = unroutedText(pins);
+const { json } = result;
+const data = json && typeof json === 'object' && !Array.isArray(json) ? { ...json, warnings: [...(json.warnings || []), warning] } : json;
+return { ...result, text: `${result.text}\nwarning: ${warning}`, json: data };
 }
 function runLine(circuit, line, io) {
 const notes = String(line).match(/^\s*notes?\s+(set|append)(?:\s([\s\S]*))?$/i);
@@ -21679,6 +21712,7 @@ const lines = [
 `terminals:  ${rep.terminalCount}, unconnected: ${rep.unconnectedTerminals.length}`,
 ];
 if (rep.unconnectedTerminals.length) lines.push(`  dangling: ${rep.unconnectedTerminals.join(', ')}`);
+if (rep.unroutedPins.length) lines.push(`pins with no wire to their net: ${rep.unroutedPins.join(', ')}`);
 lines.push(`nets: ${rep.nets.length}`);
 for (const n of rep.nets) lines.push(`  ${n.id} ${n.name ? `"${n.name}" ` : ''}n=${n.n} len=${n.length}`);
 if (rep.overlappingBBoxes.length) lines.push(`overlapping bboxes: ${rep.overlappingBBoxes.join(', ')}`);
@@ -27779,6 +27813,7 @@ let chopperSymbol; __bind(() => { ({ chopperSymbol } = __require("src/core/compo
 let MUX_MAX_INPUTS, MUX_MIN_INPUTS, muxSymbol; __bind(() => { ({ MUX_MAX_INPUTS, MUX_MIN_INPUTS, muxSymbol } = __require("src/core/components/mux.js")); });
 let roomyType; __bind(() => { ({ roomyType } = __require("src/core/components/categories.js")); });
 let SOURCE_WAVEFORMS, WAVEFORM_TYPES; __bind(() => { ({ SOURCE_WAVEFORMS, WAVEFORM_TYPES } = __require("src/core/components/current.js")); });
+let netUnroutedPins; __bind(() => { ({ netUnroutedPins } = __require("src/core/unrouted-pins.js")); });
 let balancedCrossCoupling, steinerBranches, bodyClearanceSafe, gateBodyCrossingAllowed, segThroughInterior, smartRoute; __bind(() => { ({ balancedCrossCoupling, steinerBranches, bodyClearanceSafe, gateBodyCrossingAllowed, segThroughInterior, smartRoute } = __require("src/core/router.js")); });
 let collapseCollinear; __bind(() => { ({ collapseCollinear } = __require("src/core/wireedit.js")); });
 let busGroupName, busGroupsWithin, busWidth, isBusName, netNameParts, netNameSpelling, netNamesConnect; __bind(() => { ({ busGroupName, busGroupsWithin, busWidth, isBusName, netNameParts, netNameSpelling, netNamesConnect } = __require("src/core/bus.js")); });
@@ -32145,17 +32180,21 @@ branches: net.branches?.map((p) => clonePath(p, net.allowDiagonal)) || null,
 route: net.route?.length >= 2 ? clonePath(net.route, net.allowDiagonal) : null,
 junctions: net.junctions.map((p) => ({ ...p })),
 };
+const drawn = net.branches?.length || net.route?.length >= 2;
+const unrouted = drawn ? netUnroutedPins(this, net).length : Infinity;
 net.branches = null;
 net.route = null;
 net.junctions = [];
-if (this._layoutFresh(net, net.anchorWorlds(), env)) {
+const laidOut = this._layoutFresh(net, net.anchorWorlds(), env);
+const worse = laidOut && netUnroutedPins(this, net).length > unrouted;
+if (laidOut && !worse) {
 if (resync) this._resyncJunctions(net);
 return this._rerouted(net, previousPaths);
 }
 net.branches = previous.branches;
 net.route = previous.route;
 net.junctions = previous.junctions;
-return false;
+return worse ? this._rerouted(net, previousPaths) : false;
 }
 resolveTerm(ref) {
 const { comp, term } = typeof ref === 'string' ? parseTermRef(ref) : ref;
@@ -39198,6 +39237,9 @@ for (const o of opts.warnOverlaps) {
 parts.push(`<line x1="${fmt(o.x0)}" y1="${fmt(o.y0)}" x2="${fmt(o.x1)}" y2="${fmt(o.y1)}" stroke="${DANGER}" stroke-width="9" opacity="0.55" stroke-linecap="round"/>`);
 }
 }
+for (const { point } of opts.unroutedPins || []) {
+parts.push(`<circle class="unrouted-pin" cx="${fmt(point.x)}" cy="${fmt(point.y)}" r="16" fill="${DANGER}" fill-opacity="0.12" stroke="${DANGER}" stroke-width="3" stroke-dasharray="6 4"/>`);
+}
 if (opts.wireSegments && opts.wireSegments.length) {
 for (const { a, b } of opts.wireSegments) {
 parts.push(`<path d="M ${pt(a.x, a.y)} L ${pt(b.x, b.y)}" fill="none" stroke="${SELECT}" stroke-width="9" opacity="0.6" stroke-linecap="round"/>`);
@@ -43818,6 +43860,7 @@ return net && net.terminals.length >= 2;
 }
 function issueFix(circuit, issue) {
 switch (issue?.kind) {
+case 'unrouted-pin':
 case 'wire-through-body':
 case 'managed-diagonal': {
 const ids = reroutable(circuit, [issue.netId]);
@@ -45375,6 +45418,56 @@ __exports.TRANSFER_FUNCTION_ROLE = TRANSFER_FUNCTION_ROLE;
 __exports.isRateChanger = isRateChanger;
 __exports.ditherValueText = ditherValueText;
 __exports.toneValueText = toneValueText;
+};
+
+__modules["src/core/unrouted-pins.js"] = function (__require, __exports) {
+__exports.netUnroutedPins = netUnroutedPins;
+__exports.unroutedPins = unroutedPins;
+__exports.unroutedText = unroutedText;
+let samePoint; __bind(() => { ({ samePoint } = __require("src/core/geometry.js")); });
+let pointOnPath; __bind(() => { ({ pointOnPath } = __require("src/core/wiring.js")); });
+function netUnroutedPins(circuit, net) {
+if (net.terminals.length < 2) return [];
+const pins = net.terminals.flatMap(({ comp, term }) => {
+const point = circuit.components.get(comp)?.terminalWorld(term);
+return point ? [{ comp, term, point: { x: point.x, y: point.y } }] : [];
+});
+const paths = net.paths().filter((path) => path.length > 1);
+const parent = [...paths, ...pins].map((_, i) => i);
+const find = (i) => {
+while (parent[i] !== i) i = parent[i];
+return i;
+};
+const join = (a, b) => { parent[find(b)] = find(a); };
+paths.forEach((path, i) => {
+for (let j = i + 1; j < paths.length; j += 1) {
+if (path.some((p) => pointOnPath(p, paths[j])) || paths[j].some((p) => pointOnPath(p, path))) join(i, j);
+}
+});
+pins.forEach(({ point }, k) => {
+paths.forEach((path, i) => { if (pointOnPath(point, path)) join(i, paths.length + k); });
+for (let j = 0; j < k; j += 1) if (samePoint(point, pins[j].point)) join(paths.length + j, paths.length + k);
+});
+const pieces = new Map();
+pins.forEach((pin, k) => {
+const root = find(paths.length + k);
+if (!pieces.has(root)) pieces.set(root, { pins: [], wired: paths.some((_, i) => find(i) === root) });
+pieces.get(root).pins.push(pin);
+});
+const main = [...pieces.values()].reduce((best, piece) => (piece.pins.length - best.pins.length || piece.wired - best.wired) > 0 ? piece : best);
+return [...pieces.values()].filter((piece) => piece !== main).flatMap((piece) => piece.pins);
+}
+function unroutedPins(circuit) {
+return [...circuit.nets.values()].flatMap((net) =>
+netUnroutedPins(circuit, net).map(({ comp, term, point }) => ({ netId: net.id, name: net.name, ref: `${comp}.${term}`, point })));
+}
+function unroutedText(pins) {
+const refs = pins.map((pin) => pin.ref).join(', ');
+const nets = [...new Set(pins.map((pin) => pin.netId))].join(', ');
+return pins.length === 1
+? `${refs} is on net ${nets}, but there is no room for its wire. Move a part, then reroute the net.`
+: `${refs} are on net ${nets}, but there is no room for their wires. Move a part, then reroute the net.`;
+}
 };
 
 __modules["src/core/window-state.js"] = function (__require, __exports) {
@@ -62428,6 +62521,7 @@ editor.diagnosticSelection = { components: new Set(), nets: new Set(), labels: n
 function evaluationText(report) {
 const problems = [
 report.unconnectedTerminals?.length && `${report.unconnectedTerminals.length} unconnected terminal(s)`,
+report.unroutedPins?.length && `${report.unroutedPins.length} pin(s) with no wire to their net`,
 report.overlappingBBoxes?.length && `${report.overlappingBBoxes.length} overlapping bbox pair(s)`,
 report.wireThroughBBoxes?.length && `${report.wireThroughBBoxes.length} wire/body violation(s)`,
 report.diagonalWireSegments?.length && `${report.diagonalWireSegments.length} diagonal segment(s)`,
@@ -62442,6 +62536,7 @@ return problems.length ? `Check: ${problems.join('; ')}` : 'Check: no issues fou
 }
 const CHECK_CATEGORIES = [
 ['unconnectedTerminals', 'Unconnected terminals'],
+['unroutedPins', 'Pins with no wire to their net'],
 ['overlappingBBoxes', 'Overlapping components'],
 ['wireThroughBBoxes', 'Wire through component body'],
 ['diagonalWireSegments', 'Diagonal segments'],
@@ -62453,6 +62548,7 @@ const CHECK_CATEGORIES = [
 ];
 const CHECK_ISSUE_KINDS = {
 unconnectedTerminals: 'unconnected-terminal',
+unroutedPins: 'unrouted-pin',
 overlappingBBoxes: 'component-overlap',
 wireThroughBBoxes: 'wire-through-body',
 diagonalWireSegments: 'managed-diagonal',
@@ -62513,7 +62609,8 @@ if (structuredIssue?.componentRef && editor.circuit.components.has(structuredIss
 for (const id of structuredIssue?.labelIds || []) if (editor.circuit.labels.has(id)) labels.add(id);
 } else if (category === 'brokenLinks') {
 for (const ref of structuredIssue?.refs || []) if (editor.circuit.components.has(ref)) components.add(ref);
-} else if (category === 'unconnectedTerminals') {
+} else if (category === 'unconnectedTerminals' || category === 'unroutedPins') {
+if (editor.circuit.nets.has(structuredIssue?.netId)) nets.add(structuredIssue.netId);
 const match = text.match(/^([A-Za-z][A-Za-z0-9_-]*)\./);
 if (match) components.add(match[1]);
 } else if (category === 'overlappingBBoxes') {
@@ -72663,6 +72760,7 @@ let smartRoute; __bind(() => { ({ smartRoute } = __require("src/core/router.js")
 let wireRunAt; __bind(() => { ({ wireRunAt } = __require("src/core/wireedit.js")); });
 let coreManagedEndpointMeta, managedWireBreaks, coreMoveManagedWireRun; __bind(() => { ({ managedEndpointMeta: coreManagedEndpointMeta, managedWireBreaks, moveManagedWireRun: coreMoveManagedWireRun } = __require("src/core/wire-move.js")); });
 let crossNetOverlaps, pointOnPath; __bind(() => { ({ crossNetOverlaps, pointOnPath } = __require("src/core/wiring.js")); });
+let unroutedPins, unroutedText; __bind(() => { ({ unroutedPins, unroutedText } = __require("src/core/unrouted-pins.js")); });
 let StrokeWiring, applyStrokePlan; __bind(() => { ({ StrokeWiring, applyStrokePlan } = __require("src/core/stroke-wiring.js")); });
 let selectedSetMoveSource, selectedCompleteNetIds, chooseWireHitCandidate, labelTextHolds, labelsUnderPoint, nextStackedSelection, componentPressSelection; __bind(() => { ({ selectedSetMoveSource, completeSelectedNetIds: selectedCompleteNetIds, chooseWireHitCandidate, labelTextHolds, labelsUnderPoint, nextStackedSelection, componentPressSelection } = __require("src/web/selection.js")); });
 let buildWireHitIndex, queryWireHitIndex; __bind(() => { ({ buildWireHitIndex, queryWireHitIndex } = __require("src/web/wire-index.js")); });
@@ -72817,6 +72915,7 @@ moveMode: { get: () => moveMode, set: (value) => { moveMode = value; } },
 movePending: { get: () => movePending, set: (value) => { movePending = value; } },
 multi: { get: () => multi, set: (value) => { multi = value; } },
 netRangeAnchor: { get: () => netRangeAnchor, set: (value) => { netRangeAnchor = value; } },
+unroutedPins: { get: () => unrouted, set: (value) => { unrouted = value; } },
 netWarnings: { get: () => netWarnings, set: (value) => { netWarnings = value; } },
 pageGuide: { get: () => pageGuide, set: (value) => { pageGuide = value; } },
 panelStateKey: { get: () => panelStateKey, set: (value) => { panelStateKey = value; } },
@@ -72983,6 +73082,8 @@ let canvasSvgEl = null;
 let mountedDocumentPath;
 let overlayEl = null;
 let labelMetricsRenderPending = false;
+let unrouted = [];
+let unroutedSettled = [];
 let netWarnings = [];
 let wiresDirty = true;
 let activeBeatId = null;
@@ -73085,6 +73186,7 @@ return false;
 if (snapshot() === before) return result;
 recordHistoryEntry(before, true, 'defer');
 markModelChanged();
+noteNewUnrouted();
 return result;
 }
 function undoData() {
@@ -73121,6 +73223,7 @@ previewRevision += 1;
 circuit.invalidateRoutingCache();
 wiresDirty = true;
 introduceNewBeatObjects();
+noteNewUnrouted();
 persistDraft();
 return true;
 }
@@ -74657,6 +74760,13 @@ if (pendingPlace) pendingPlace.startWorld = { ...cursor };
 function updateNetWarnings() {
 const nets = [...circuit.nets.values()].map((n) => ({ id: n.id, paths: n.paths() }));
 netWarnings = crossNetOverlaps(nets);
+unrouted = unroutedPins(circuit);
+if (!previewTransaction) unroutedSettled = unrouted;
+}
+function noteNewUnrouted() {
+const before = new Set(unroutedSettled.map(({ ref }) => ref));
+const pins = unroutedPins(circuit).filter(({ ref }) => !before.has(ref));
+if (pins.length) logLine(unroutedText(pins), 'status');
 }
 let documentSurfaceShown = false;
 function syncDocumentSurface() {
@@ -75214,6 +75324,7 @@ annotationPreview: labelMode === 'line' && (annotationPoints.length || drag?.mod
 : { kind: labelMode, a: annotationStart || drag?.startWorld, b: drag?.previewEnd || cursor, ...(labelMode === 'box' && boxShape ? { shape: boxShape } : {}) }
 : undefined,
 warnOverlaps: netWarnings,
+unroutedPins: unrouted,
 wirePreview: wire && !drag?.trim ? currentWirePreview() : null,
 wireMode: !!wire,
 wireSource: wire?.source ? { ...wire.source } : undefined,
@@ -89999,6 +90110,7 @@ if (axisHint) parts.push(axisHint);
 const suggestion = arrangeSuggestionHint();
 if (suggestion) parts.push(suggestion);
 if (editor.netWarnings.length) parts.push('⚠ wire overlap with another net (highlighted)');
+if (editor.unroutedPins.length) parts.push(`⚠ ${editor.unroutedPins.map(({ ref }) => ref).join(', ')}: no room for the wire (circled) · move a part, then reroute`);
 if (editor.circuit.netNameWarnings?.length) parts.push('⚠ merged net names require reconciliation');
 if (editor.clipboardNotice) parts.unshift(editor.clipboardNotice);
 const fields = statusFields({

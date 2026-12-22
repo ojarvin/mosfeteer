@@ -399,7 +399,8 @@ The model is topological; geometry is a route, not connectivity.
   mutate the model; invalid overlaps restore the pre-drag document; mouseup or
   Enter creates one history entry.
 
-`evaluate()` / Design Check reports dangling terminals, body/wire and label
+`evaluate()` / Design Check reports dangling terminals, pins with no wire to
+their net, body/wire and label
 overlaps, illegal body crossings, diagonal managed wires, off-grid geometry,
 and cross-net collinear overlap. Saving does not require a clean report.
 The safe repairs -- a fresh reroute, snapping an off-grid part, moving a
@@ -407,6 +408,13 @@ crowded label to the nearest clear spot -- are `src/core/tidy.js`; the
 editor offers them per issue and as Fix all, and `Shift+T` applies them to
 a selection. Anything needing intent (a dangling pin, overlapping parts) is
 never guessed.
+
+A pin that parts close in gets no wire, but stays on its net: the analyses
+read it as connected. `src/core/unrouted-pins.js` lists such pins, and each
+warning reads that list: the text and `warnings` of the command that left one
+(`runCommand`), the ring at the pin and the status line in the editor, and
+the Design Check error `unrouted-pin`, which offers Reroute. A fresh layout
+never replaces a drawing that reaches more pins (`_layoutNetFresh`).
 
 HTML in a `foreignObject` (math labels, tables) has no `position`, `transform`,
 `opacity`, or `filter`: Safari draws such an element at a wrong place and size,

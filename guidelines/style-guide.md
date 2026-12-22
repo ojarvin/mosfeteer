@@ -770,6 +770,8 @@ node src/cli/index.js <circuit> eval
 - diagonal segments used without a clear cross-coupled or topology-specific
   purpose
 - `unconnectedTerminals` — dangling pins that aren't intentional ports
+- `unroutedPins` — a pin is on a net, but no wire of the net reaches it:
+  move a part, then reroute the net with `tidy` or `fix`
 - `overlappingBBoxes` — bodies intersect
 - `gridViolations` — origin or terminal off the 40-grid
 - `wireThroughBBoxes` — a wire runs through a body interior

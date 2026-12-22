@@ -483,6 +483,33 @@ describe('editor chrome', { skip: browserSkip() }, () => {
     for (const group of groups) for (const row of group.rows) assert.ok(!row.includes(group.name), `${group.name}: ${row}`);
   });
 
+  test('a pin with no room for its wire is circled, named in the status line, and a Design Check error', async () => {
+    await h.open('edit');
+    await h.evaluate(`window.__load(${JSON.stringify(new Circuit().toJSON())})`);
+    for (const line of ['add inverter P0 --at 200 160', 'add resistor P1 --at 440 240', 'add inverter P2 --at 200 360', 'add capacitor P3 --at 400 320',
+      'connect P0.y P1.a', 'connect P1.b P1.a']) await h.evaluate(`window.__run(${JSON.stringify(line)})`);
+    await h.settle();
+    const rings = () => h.evaluate(`document.querySelectorAll('#canvas .unrouted-pin').length`);
+    assert.equal(await rings(), 0);
+    await h.evaluate(`${h.module('main.js')}.then((m) => { m.setSelection(['P1']); m.render(); })`);
+    await h.key('r');
+    await h.settle();
+    assert.equal(await rings(), 1, await h.evaluate(`document.getElementById('status-message').textContent`));
+    assert.match(await h.evaluate(`document.getElementById('status-message').textContent`), /P1\.b is on net N1, but there is no room for its wire/);
+    const status = () => h.evaluate(`document.getElementById('status').textContent`);
+    assert.match(await status(), /P1\.b: no room for the wire/);
+    await h.evaluate(`${h.module('design-check-ui.js')}.then((m) => m.runCheck())`);
+    const row = `[...document.querySelectorAll('#check-summary details.check-group')].find((g) => g.querySelector('summary').textContent.includes('Pins with no wire to their net'))?.querySelector('.check-issue')`;
+    assert.match(await h.evaluate(`${row}.textContent`), /P1\.b/);
+    await h.evaluate(`${row}.click()`);
+    assert.deepEqual(await h.evaluate(`${h.module('main.js')}.then((m) => m.selectedComps().map((c) => c.refdes))`), ['P1']);
+    // Undone, the warning goes away.
+    await h.key('z', { ctrlKey: true });
+    await h.settle();
+    assert.equal(await rings(), 0);
+    assert.doesNotMatch(await status(), /no room/);
+  });
+
   test('a view of its own keeps its scale and top-left corner when the window resizes', async () => {
     await h.open('edit');
     // Zoomed by hand: no longer the fitted view, which refits instead.

@@ -12,6 +12,7 @@ import { chopperSymbol } from './components/chopper.js';
 import { MUX_MAX_INPUTS, MUX_MIN_INPUTS, muxSymbol } from './components/mux.js';
 import { roomyType } from './components/categories.js';
 import { SOURCE_WAVEFORMS, WAVEFORM_TYPES } from './components/current.js';
+import { netUnroutedPins } from './unrouted-pins.js';
 import { balancedCrossCoupling, steinerBranches, bodyClearanceSafe, gateBodyCrossingAllowed, segThroughInterior, smartRoute } from './router.js';
 import { collapseCollinear } from './wireedit.js';
 import { busGroupName, busGroupsWithin, busWidth, isBusName, netNameParts, netNameSpelling, netNamesConnect } from './bus.js';
@@ -5791,17 +5792,22 @@ export class Circuit {
       route: net.route?.length >= 2 ? clonePath(net.route, net.allowDiagonal) : null,
       junctions: net.junctions.map((p) => ({ ...p })),
     };
+    const drawn = net.branches?.length || net.route?.length >= 2;
+    const unrouted = drawn ? netUnroutedPins(this, net).length : Infinity;
     net.branches = null;
     net.route = null;
     net.junctions = [];
-    if (this._layoutFresh(net, net.anchorWorlds(), env)) {
+    const laidOut = this._layoutFresh(net, net.anchorWorlds(), env);
+    // A layout that gives fewer pins a wire does not replace the drawing.
+    const worse = laidOut && netUnroutedPins(this, net).length > unrouted;
+    if (laidOut && !worse) {
       if (resync) this._resyncJunctions(net);
       return this._rerouted(net, previousPaths);
     }
     net.branches = previous.branches;
     net.route = previous.route;
     net.junctions = previous.junctions;
-    return false;
+    return worse ? this._rerouted(net, previousPaths) : false;
   }
 
   resolveTerm(ref) {

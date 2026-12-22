@@ -1774,6 +1774,7 @@ export function svgString(circuit, opts = {}) {
  * opts.wireMode: show all component terminals. Each terminal has the color of its net.
  * opts.terminalSnapTarget {x,y}: Alt-held terminal snap target, emphasized
  * with an accent halo and ring.
+ * opts.unroutedPins [{point}]: pins that the wire of their net does not reach.
  * opts.wirePreview {from:{x,y},to:{x,y}}: dashed routed preview line.
  */
 // Editor overlay colors are semantic and theme-aware (style.css tokens):
@@ -2230,6 +2231,11 @@ export function editorOverlay(circuit, opts = {}) {
     for (const o of opts.warnOverlaps) {
       parts.push(`<line x1="${fmt(o.x0)}" y1="${fmt(o.y0)}" x2="${fmt(o.x1)}" y2="${fmt(o.y1)}" stroke="${DANGER}" stroke-width="9" opacity="0.55" stroke-linecap="round"/>`);
     }
+  }
+
+  // A pin on a net whose wire does not reach it.
+  for (const { point } of opts.unroutedPins || []) {
+    parts.push(`<circle class="unrouted-pin" cx="${fmt(point.x)}" cy="${fmt(point.y)}" r="16" fill="${DANGER}" fill-opacity="0.12" stroke="${DANGER}" stroke-width="3" stroke-dasharray="6 4"/>`);
   }
 
   if (opts.wireSegments && opts.wireSegments.length) {

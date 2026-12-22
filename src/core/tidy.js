@@ -161,6 +161,7 @@ function reroutable(circuit, ids) {
  */
 export function issueFix(circuit, issue) {
   switch (issue?.kind) {
+    case 'unrouted-pin':
     case 'wire-through-body':
     case 'managed-diagonal': {
       const ids = reroutable(circuit, [issue.netId]);

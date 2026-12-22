@@ -11,6 +11,7 @@
  * any other document, which is what makes it checkable -- analyzing the model
  * must reproduce the source schematic's equations.
  */
+import { unroutedPins, unroutedText } from '../unrouted-pins.js';
 import { labelMarkupTex } from '../tex-markup.js';
 import { Circuit, LABEL_ALIGN_INSET, MATH_LABEL_PAD, MATH_WIDTH_DRAWN } from '../model.js';
 import { GRID, ceilGrid, floorGrid, snap } from '../grid.js';
@@ -352,6 +353,24 @@ function mathFootprint(text) {
  * @returns {{ok: boolean, circuit?: Circuit, correspondence?: Map, notes: string[], error?: string}}
  */
 export function smallSignalSchematic(report, options = {}) {
+  // Two nodes on one row can need more lines than the space between the
+  // branches has. Then a pin gets no wire, and the rows go further apart.
+  let best = null;
+  for (const rowHeight of [LEVEL_H, LEVEL_H + 2 * GRID, LEVEL_H + 4 * GRID]) {
+    const model = drawModel(report, options, rowHeight);
+    if (!model.ok) return model;
+    const missing = unroutedPins(model.circuit).length + model.failures.length;
+    if (!best || missing < best.missing) best = { model, missing };
+    if (!missing) break;
+  }
+  const { model } = best;
+  const unrouted = unroutedPins(model.circuit);
+  if (unrouted.length) model.notes.push(unroutedText(unrouted));
+  return model;
+}
+
+/** The model with its rows `rowHeight` apart. */
+function drawModel(report, options, rowHeight) {
   const primitives = report?.details?.pipeline?.selected;
   if (!Array.isArray(primitives) || !primitives.length) {
     return { ok: false, notes: [], error: 'this analysis produced no small-signal primitives to draw' };
@@ -402,7 +421,7 @@ export function smallSignalSchematic(report, options = {}) {
     }
   }
   const top = Math.max(1, ...level.values());
-  const rowY = (row) => -row * LEVEL_H;
+  const rowY = (row) => -row * rowHeight;
 
   // A device's branches between the same two nodes -- g_m, g_mb, and r_o of
   // one transistor -- stand side by side, sources first: one parallel unit.

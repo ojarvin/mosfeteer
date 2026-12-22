@@ -95,6 +95,9 @@ test('analyze selects one requested quantity from the combined solve', () => {
 test('analyze model places the model below the drawing as drawing-only parts, leaving the analysis as it was', () => {
   const circuit = analysisCircuit({ capacitor: true });
   const before = runCommand(circuit, 'analyze transfer-function VOUT --input VIN').text;
+  // The nets of this drawing have pins and no wire.
+  const issues = () => evaluate(circuit).issues.map((issue) => issue.message);
+  const issuesBefore = issues();
   const bottom = circuit.bounds().y + circuit.bounds().h;
   const existing = new Set(circuit.components.keys());
   const result = runCommand(circuit, 'analyze model VOUT --input VIN');
@@ -107,7 +110,7 @@ test('analyze model places the model below the drawing as drawing-only parts, le
     assert.ok(part.bboxWorld().y >= bottom, `${refdes} sits below the drawing`);
   }
   assert.equal(runCommand(circuit, 'analyze transfer-function VOUT --input VIN').text, before);
-  assert.equal(evaluate(circuit).ok, true, JSON.stringify(evaluate(circuit).issues));
+  assert.deepEqual(issues(), issuesBefore, 'the model adds no issue');
   // Placed again, it replaces the model there, where it stood, under the same names.
   const corner = (refs) => ({ x: Math.min(...refs.map((r) => circuit.components.get(r).bboxWorld().x)), y: Math.min(...refs.map((r) => circuit.components.get(r).bboxWorld().y)) });
   const at = corner(result.json.components);

@@ -176,6 +176,7 @@ export function renderStatus() {
   const suggestion = arrangeSuggestionHint();
   if (suggestion) parts.push(suggestion);
   if (editor.netWarnings.length) parts.push('⚠ wire overlap with another net (highlighted)');
+  if (editor.unroutedPins.length) parts.push(`⚠ ${editor.unroutedPins.map(({ ref }) => ref).join(', ')}: no room for the wire (circled) · move a part, then reroute`);
   if (editor.circuit.netNameWarnings?.length) parts.push('⚠ merged net names require reconciliation');
   if (editor.clipboardNotice) parts.unshift(editor.clipboardNotice);
   const fields = statusFields({

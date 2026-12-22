@@ -40,6 +40,7 @@ import { smartRoute } from '../core/router.js';
 import { wireRunAt } from '../core/wireedit.js';
 import { managedEndpointMeta as coreManagedEndpointMeta, managedWireBreaks, moveManagedWireRun as coreMoveManagedWireRun } from '../core/wire-move.js';
 import { crossNetOverlaps, pointOnPath } from '../core/wiring.js';
+import { unroutedPins, unroutedText } from '../core/unrouted-pins.js';
 import { StrokeWiring, applyStrokePlan } from '../core/stroke-wiring.js';
 import { selectedSetMoveSource, completeSelectedNetIds as selectedCompleteNetIds, chooseWireHitCandidate, labelTextHolds, labelsUnderPoint, nextStackedSelection, componentPressSelection } from './selection.js';
 import { buildWireHitIndex, queryWireHitIndex } from './wire-index.js';
@@ -204,6 +205,7 @@ Object.defineProperties(editor, {
   movePending: { get: () => movePending, set: (value) => { movePending = value; } },
   multi: { get: () => multi, set: (value) => { multi = value; } },
   netRangeAnchor: { get: () => netRangeAnchor, set: (value) => { netRangeAnchor = value; } },
+  unroutedPins: { get: () => unrouted, set: (value) => { unrouted = value; } },
   netWarnings: { get: () => netWarnings, set: (value) => { netWarnings = value; } },
   pageGuide: { get: () => pageGuide, set: (value) => { pageGuide = value; } },
   panelStateKey: { get: () => panelStateKey, set: (value) => { panelStateKey = value; } },
@@ -434,6 +436,8 @@ let mountedDocumentPath; // the design the mounted drawing is of
 let overlayEl = null;
 let labelMetricsRenderPending = false;
 // Cross-net collinear wire overlaps (B4): highlighted spans + status warning.
+let unrouted = []; // the pins with no wire to their net (unrouted-pins.js)
+let unroutedSettled = []; // the same, without the preview of a drag
 let netWarnings = []; // [{ key, otherKey, x0, y0, x1, y1 }]
 let wiresDirty = true; // set when wire geometry can have changed; recomputes netWarnings
 // Beats (see core/beats.js and the beats section below). The beat on screen
@@ -595,6 +599,7 @@ export function commit(fn) {
   if (snapshot() === before) return result;
   recordHistoryEntry(before, true, 'defer');
   markModelChanged();
+  noteNewUnrouted();
   return result;
 }
 
@@ -643,6 +648,7 @@ function commitPreviewTransaction() {
   circuit.invalidateRoutingCache();
   wiresDirty = true;
   introduceNewBeatObjects();
+  noteNewUnrouted();
   persistDraft();
   return true;
 }
@@ -2625,11 +2631,22 @@ export function placePending() {
 
 // ----- render -----------------------------------------------------------
 
-/** Recompute collinear overlaps between different nets' wires (B4). Runs only
+/** Recompute collinear overlaps between different nets' wires (B4), and the
+ *  pins that no wire of their net reaches. Runs only
  *  when `wiresDirty` says the wire geometry changed after the last frame. */
 function updateNetWarnings() {
   const nets = [...circuit.nets.values()].map((n) => ({ id: n.id, paths: n.paths() }));
   netWarnings = crossNetOverlaps(nets);
+  unrouted = unroutedPins(circuit);
+  if (!previewTransaction) unroutedSettled = unrouted;
+}
+
+/** Say it one time when an edit leaves a pin with no wire. The ring and the
+ *  status line then stay until the pin has its wire. */
+function noteNewUnrouted() {
+  const before = new Set(unroutedSettled.map(({ ref }) => ref));
+  const pins = unroutedPins(circuit).filter(({ ref }) => !before.has(ref));
+  if (pins.length) logLine(unroutedText(pins), 'status');
 }
 
 let documentSurfaceShown = false;
@@ -3344,6 +3361,7 @@ export function renderCanvas(modelKey) {
           : { kind: labelMode, a: annotationStart || drag?.startWorld, b: drag?.previewEnd || cursor, ...(labelMode === 'box' && boxShape ? { shape: boxShape } : {}) }
         : undefined,
     warnOverlaps: netWarnings,
+    unroutedPins: unrouted,
     wirePreview: wire && !drag?.trim ? currentWirePreview() : null,
     wireMode: !!wire,
     wireSource: wire?.source ? { ...wire.source } : undefined,

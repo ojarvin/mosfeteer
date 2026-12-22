@@ -36,6 +36,7 @@ export function clearDiagnosticFocus() {
 function evaluationText(report) {
   const problems = [
     report.unconnectedTerminals?.length && `${report.unconnectedTerminals.length} unconnected terminal(s)`,
+    report.unroutedPins?.length && `${report.unroutedPins.length} pin(s) with no wire to their net`,
     report.overlappingBBoxes?.length && `${report.overlappingBBoxes.length} overlapping bbox pair(s)`,
     report.wireThroughBBoxes?.length && `${report.wireThroughBBoxes.length} wire/body violation(s)`,
     report.diagonalWireSegments?.length && `${report.diagonalWireSegments.length} diagonal segment(s)`,
@@ -51,6 +52,7 @@ function evaluationText(report) {
 
 const CHECK_CATEGORIES = [
   ['unconnectedTerminals', 'Unconnected terminals'],
+  ['unroutedPins', 'Pins with no wire to their net'],
   ['overlappingBBoxes', 'Overlapping components'],
   ['wireThroughBBoxes', 'Wire through component body'],
   ['diagonalWireSegments', 'Diagonal segments'],
@@ -63,6 +65,7 @@ const CHECK_CATEGORIES = [
 
 const CHECK_ISSUE_KINDS = {
   unconnectedTerminals: 'unconnected-terminal',
+  unroutedPins: 'unrouted-pin',
   overlappingBBoxes: 'component-overlap',
   wireThroughBBoxes: 'wire-through-body',
   diagonalWireSegments: 'managed-diagonal',
@@ -138,7 +141,8 @@ function checkIssueTargets(category, value, structuredIssue) {
     for (const id of structuredIssue?.labelIds || []) if (editor.circuit.labels.has(id)) labels.add(id);
   } else if (category === 'brokenLinks') {
     for (const ref of structuredIssue?.refs || []) if (editor.circuit.components.has(ref)) components.add(ref);
-  } else if (category === 'unconnectedTerminals') {
+  } else if (category === 'unconnectedTerminals' || category === 'unroutedPins') {
+    if (editor.circuit.nets.has(structuredIssue?.netId)) nets.add(structuredIssue.netId);
     const match = text.match(/^([A-Za-z][A-Za-z0-9_-]*)\./);
     if (match) components.add(match[1]);
   } else if (category === 'overlappingBBoxes') {
