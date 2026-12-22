@@ -9,7 +9,7 @@ import { modulator } from './fixtures.js';
 describe('optimizer', { skip: browserSkip() }, () => {
   let h;
   before(async () => {
-    h = await start({ docs: { modulator: modulator() }, width: 1500, height: 950 });
+    h = await start({ docs: { modulator: modulator(), other: modulator() }, width: 1500, height: 950 });
     await h.open('modulator');
     await h.key('S');
     await h.until(`!document.getElementById('analysis-dialog').hidden`);
@@ -79,5 +79,16 @@ describe('optimizer', { skip: browserSkip() }, () => {
     const heads = await h.evaluate(`[...document.querySelectorAll('.signal-flow-optimize-result table thead')].map((head) => [...head.querySelectorAll('th')].map((th) => th.textContent.trim()))`);
     // Kept to fractions: the fractions found, then each spec at the start and at them.
     assert.deepEqual(heads.slice(0, 2), [['', 'm/n', 'Value'], ['', 'Start', 'Fractions']]);
+  });
+
+  test('a run that another design stops gives that design no result', async () => {
+    await h.click('.signal-flow-optimize-run');
+    await h.until(`/best: (all|still)/.test(document.querySelector('.run-window-status')?.textContent)`, 60000);
+    await h.open('other');
+    await h.until(`document.querySelector('.run-window-stop')?.textContent === 'Close'`, 60000);
+    await h.click('.run-window-stop');
+    await h.settle();
+    assert.equal(await h.evaluate(`document.querySelector('.signal-flow-optimize-result')?.textContent || ''`), '');
+    assert.equal(await h.evaluate(`document.querySelector('.signal-flow-optimize-status').textContent`), '');
   });
 });

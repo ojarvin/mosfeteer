@@ -674,7 +674,8 @@ function localPool(circuit, problem) {
 
 /**
  * A search in worker threads, its button turned to Stop: `work({ pool, say,
- * progress, stopped })` returns the closing message (text, or `{ text, error }`).
+ * progress, stopped })` returns the closing message (text, or `{ text, error,
+ * found }`, `found` the result to show).
  */
 /**
  * The run window's plot: each spec's transfer function at the numbers the
@@ -727,7 +728,8 @@ async function startRun({ title, button: buttonSelector, status: statusSelector,
   if (!parameters.free.length) { say('No coefficient is free: set one to Free.', true); return; }
   const problem = { output: api.flow().output, sources: api.flow().sources, band: api.band(), values: api.resolved(), links: api.links(), setup: current };
   let stopped = false;
-  running = { stop: () => { stopped = true; } };
+  let dropped = false; // another design is shown: this run's result is not its own
+  running = { stop: () => { stopped = true; }, drop: () => { dropped = true; stopped = true; } };
   // The run in its own window: its plot, its progress, its status, Stop.
   // When the window is open they show there alone; closed, the run goes
   // on and they are back here.
@@ -735,6 +737,7 @@ async function startRun({ title, button: buttonSelector, status: statusSelector,
   const runWindow = openRunWindow({
     title, plotAt: runPlotter(), onStop: () => running?.stop(),
     onClose: () => {
+      if (dropped) return;
       if (running) root.querySelector(progressSelector).hidden = false;
       say(latest.text, latest.error);
     },
@@ -759,6 +762,7 @@ async function startRun({ title, button: buttonSelector, status: statusSelector,
     if (!pool) pool = localPool(circuit, problem);
     if (pool.error) { message = { text: pool.error, error: true }; return; }
     const closing = await work({ pool, say: sayBoth, progress: (v) => { root.querySelectorAll(progressSelector).forEach((bar) => { bar.value = v; }); runWindow.progress(v); }, stopped: () => stopped, best: (values) => runWindow.best(values) });
+    if (closing.found && !dropped) found = closing.found;
     message = typeof closing === 'string' ? { text: closing, error: false } : closing;
     message.text = `${message.text.replace(/\.$/, '')} in ${((performance.now() - startedAt) / 1000).toFixed(1)} s.`;
   } catch (error) {
@@ -770,8 +774,9 @@ async function startRun({ title, button: buttonSelector, status: statusSelector,
     runWindow.done(message.text, !!message.error);
     button.textContent = label;
     renderOptimize();
-    arriving(root.querySelector('.signal-flow-optimize-result'));
-    if (!runWindow.isOpen()) say(message.text, !!message.error);
+    if (dropped) say('');
+    else arriving(root.querySelector('.signal-flow-optimize-result'));
+    if (!dropped && !runWindow.isOpen()) say(message.text, !!message.error);
   }
 }
 
@@ -845,7 +850,7 @@ function run() {
         sensitivity = await driveSearch(sensitivitySearch(parameters, objectiveSpecs, { own: final.own, links }), pool);
       }
       const feasible = isFeasible(fractioned || best);
-      found = {
+      const result = {
         own: Object.fromEntries(names.map((name) => [name, final.own[name]])),
         zeroed: final.zeroed,
         sensitivity,
@@ -858,14 +863,14 @@ function run() {
       };
       const zeroedText = final.zeroed.length ? `; ${final.zeroed.length === 1 ? 'one coefficient' : `${final.zeroed.length} coefficients`} set to zero` : '';
       const fractionText = snap ? ', all on fractions' : '';
-      return { text: `${stopped() ? 'Stopped' : 'Done'} after ${optimizer.evaluations} candidates${fractionText}${feasible ? zeroedText : ': no candidate met all limits'}.`, error: !feasible };
+      return { text: `${stopped() ? 'Stopped' : 'Done'} after ${optimizer.evaluations} candidates${fractionText}${feasible ? zeroedText : ': no candidate met all limits'}.`, error: !feasible, found: result };
     },
   });
 }
 
 /** Another document: its own setup, nothing found yet. */
 export function resetOptimize() {
-  running?.stop();
+  running?.drop();
   found = null;
   reverting = null;
 }
