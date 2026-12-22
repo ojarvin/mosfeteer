@@ -320,6 +320,8 @@ iPhone reports equal safe areas at both sides; `data-camera` (from the
 angle of the screen) frees the side without the camera. A fit
 leaves the safe areas free (`safeSides`, `canvas-view.js`). A turn of the phone
 keeps the scale and the middle of the view; a fitted view fits again.
+The round corners of the screen cut a line along its edges, so the sheet of
+the drawing has its line only at the top, and More has no outline.
 
 A finger that draws or drags a wire in the compact layout shows the loupe
 (`src/web/loupe.js`): a circle above the finger with the drawing at twice

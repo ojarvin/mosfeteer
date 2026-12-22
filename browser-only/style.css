@@ -5492,6 +5492,39 @@ button.off {
   padding-inline: 0;
 }
 
+/* The round corners of the screen cut a line that goes along its edges. The
+   sheet of the drawing has its line and its corners only at the top. */
+:root[data-layout] :is(.canvas, .canvas > svg) {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+:root[data-layout] .canvas > svg {
+  border-inline-color: transparent;
+  border-bottom-color: transparent;
+}
+
+:root[data-layout] .canvas:focus-visible {
+  outline: none;
+}
+
+:root[data-layout] .canvas-pane.inside-link::after {
+  border-width: 2px 0 0;
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+}
+
+/* More is at the corner of the screen: it has no outline, as its neighbors,
+   and its pressed shape is a circle, which the corner does not cut. */
+:root[data-layout] #btn-document-menu {
+  border-color: transparent;
+  border-radius: var(--radius-pill);
+  background: transparent;
+}
+
+:root[data-layout] #btn-document-menu:is(:active, [aria-expanded="true"]) {
+  background: var(--bg-hover);
+}
+
 :root[data-layout] .side-panel {
   position: absolute;
   z-index: 45;
@@ -11353,9 +11386,10 @@ html.dark[data-accent] {
 
 :root[data-orientation="landscape"] {
   /* The room at the left and the right edge: the camera is at one of them.
-     Its cutout is less deep than the safe area. */
-  --edge-left: max(var(--float-gap), var(--safe-left) - var(--space-4));
-  --edge-right: max(var(--float-gap), var(--safe-right) - var(--space-4));
+     The safe area has as much room after the cutout as before it, so what
+     starts at its end has equal room at the two sides of the camera. */
+  --edge-left: max(var(--float-gap), var(--safe-left));
+  --edge-right: max(var(--float-gap), var(--safe-right));
   --float-inset: max(var(--space-6), var(--edge-left), var(--edge-right));
 }
 

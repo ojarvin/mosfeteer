@@ -815,14 +815,14 @@ test('on its side, the drawing goes to the edges of the screen, and the controls
     assert.ok((await box('#btn-document-menu')).right <= LAND.width - SIDE + 1);
     // The dock is next to the camera, with no second safe area between them.
     const dock = await box('.mode-group.mode-toolbar');
-    assert.ok(dock.left >= 48 && dock.left <= SIDE, `the dock starts at ${dock.left}`);
+    assert.ok(Math.abs(dock.left - SIDE) <= 1, `the dock starts at ${dock.left}`);
     const ink = await h.evaluate(`Promise.all([${h.module('editor-state.js')}, ${h.module('canvas-view.js')}]).then(([s, v]) => { v.fitView(); const b = s.editor.circuit.inkBounds(); return { left: v.worldToClient(b.x, b.y).x, right: v.worldToClient(b.x + b.w, b.y).x }; })`);
     assert.ok(ink.left >= SIDE - 1 && ink.right <= LAND.width - SIDE + 1, `the ink is at ${ink.left}..${ink.right}`);
     await h.evaluate(`document.getElementById('btn-window-notes').click()`);
     await h.settle();
     await h.passTime(400);
     const notes = await box('.floating-window[data-sheet-front]');
-    assert.ok(notes.right <= 844 - 48 && notes.right >= 844 - SIDE, `the window ends at ${notes.right}`);
+    assert.ok(Math.abs(notes.right - (LAND.width - SIDE)) <= 1, `the window ends at ${notes.right}`);
     assert.deepEqual(h.exceptions(), []);
   } finally {
     await h.stop();
@@ -924,14 +924,28 @@ test('on its side, a phone keeps room for the camera only at the side of the cam
     await h.settle();
     const left = await frame();
     assert.deepEqual(left.sides, { left: SIDE, right: 0 });
-    assert.ok(left.mark >= SIDE - 4 && left.dock >= 48, JSON.stringify(left));
+    assert.ok(left.mark >= SIDE - 4 && Math.abs(left.dock - SIDE) <= 1, JSON.stringify(left));
     assert.ok(left.notes < 12 && left.menu < 30, JSON.stringify(left));
+    // The round corners of the screen (a radius of 62 px here) cut no outline.
+    const edges = await h.evaluate(`(() => {
+      const more = document.getElementById('btn-document-menu');
+      const r = more.getBoundingClientRect();
+      const R = 62;
+      const reach = Math.hypot(r.x + r.width / 2 - (innerWidth - R), r.y + r.height / 2 - R) + r.width / 2;
+      const sheet = getComputedStyle(document.querySelector('.canvas > svg'));
+      return { reach, outline: getComputedStyle(more).borderTopColor, sides: [sheet.borderLeftColor, sheet.borderBottomColor, sheet.borderBottomLeftRadius], top: sheet.borderTopColor };
+    })()`);
+    const CLEAR = 'rgba(0, 0, 0, 0)';
+    assert.ok(edges.reach <= 63, `More reaches ${edges.reach} px from the center of the corner`);
+    assert.equal(edges.outline, CLEAR);
+    assert.deepEqual(edges.sides, [CLEAR, CLEAR, '0px']);
+    assert.notEqual(edges.top, CLEAR);
     // From one side to the other: the page keeps its size.
     await turn(270, 'landscapeSecondary');
     const right = await frame();
     assert.deepEqual(right.sides, { left: 0, right: SIDE });
     assert.ok(right.mark < 30 && right.dock < 12, JSON.stringify(right));
-    assert.ok(right.notes >= 48 && right.menu >= SIDE - 1, JSON.stringify(right));
+    assert.ok(Math.abs(right.notes - SIDE) <= 1 && right.menu >= SIDE - 1, JSON.stringify(right));
     assert.ok(Math.abs(right.rail - right.dockEnd) <= 1, JSON.stringify(right));
     // Upright there is no such side.
     await phone(h);
