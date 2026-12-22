@@ -140,8 +140,9 @@ browser and `/api/export`, not here.
 2. **Read the relevant source.** Don't guess — open the file and the test.
 3. **Plan in one paragraph.** "I will change X by doing Y because Z."
 4. **Write the test first (or alongside) when adding behavior.**
-5. **Run `npm test`** and confirm green before commit; `npm run test:browser`
-   too for a browser-visible change.
+5. **Run `npm test`** and confirm green before commit. For a browser-visible
+   change, also run the browser test files of the area that changed; CI runs
+   them all.
 6. **Test it in the browser when the change is user-visible.** Add to
    `test/browser/`; see "Browser tests" below.
 7. **Update the authoritative doc.** Touch `AGENTS.md` for cross-cutting

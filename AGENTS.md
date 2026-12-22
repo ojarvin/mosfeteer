@@ -158,8 +158,12 @@ history follows the drawing; only the editor's Save adds a save point.
 ## Workflow
 
 - Read the relevant guideline, doc, source module, and tests first.
-- Every behavior change gets a focused test; `npm test` must pass. Run
-  `npm run test:browser` for browser-visible changes.
+- Every behavior change gets a focused test; `npm test` must pass. For a
+  browser-visible change, run only the browser test files of the area that
+  changed (`node --test test/browser/touch.test.js test/browser/phone.test.js`)
+  and leave the full `npm run test:browser` to CI, which runs it on a pull
+  request and on `main`. Run it all here only for a change to `harness.js` or
+  `fixtures.js`, or when asked. Say which browser files you ran.
 - Rebuild `browser-only/` (`npm run browser-only`) and commit it with the
   change; `test/browser-only-build.test.js` fails on a stale build.
 - Browser-visible changes get a test in `test/browser/` (its `harness.js`
