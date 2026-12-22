@@ -892,4 +892,21 @@ describe('signal-flow analysis and plots', { skip: browserSkip() }, () => {
     await pick(0, 2);
     assert.match(await h.evaluate(`document.querySelector('.plots-window .sweep-status').textContent`), /Sweep again/);
   });
+
+  test('a sweep runs at the coefficients it started with: a slider moved during it changes no point', async () => {
+    await openAnalysis('modulator');
+    await h.evaluate(`${h.module('editor-state.js')}.then((m) => { const c = m.editor.circuit; c.analysisValues.band = { bw: 1 / 16 }; c.analysisValues.coefficients = { k_1: 1, k_2: 1 }; c.windows.sweep = { name: 'k_1', from: '0.9', to: '0.9001', points: 21, amplitude: '-20', samples: 16384, measures: [] }; })`);
+    await derive();
+    await tab('Sweep');
+    await h.settle();
+    await h.click('.plots-window .sweep-run');
+    await h.until(`/Point [3-9] of/.test(document.querySelector('.plots-window .sweep-status').textContent)`, 30000);
+    await h.evaluate(`(() => { const f = document.querySelector('.signal-flow-coefficient[data-name="k_2"] .signal-flow-coefficient-value'); f.value = '1.5'; f.dispatchEvent(new Event('input', { bubbles: true })); f.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await h.until(`!document.querySelector('.plots-window .sweep-run').dataset.running`, 60000);
+    await h.click('.plots-window .sweep-annotate');
+    const sndr = await h.evaluate(`window.__circuit().labels.filter((l) => l.plot?.sweep).at(-1).plot.traces[0].points.map((p) => p[1])`);
+    assert.equal(sndr.length, 21);
+    // The range is so small that all the points are near one value.
+    assert.ok(Math.max(...sndr) - Math.min(...sndr) < 8, sndr.map((v) => v.toFixed(1)).join(' '));
+  });
 });

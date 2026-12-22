@@ -432,7 +432,7 @@ says "Sweep again". The nets are offered before any run
 (`simulationSignals`). One metric picked colors the nets as the traces;
 one net the metrics; else a legend row names the traces. The sine source
 can be None (no sine) or a tone source, as in the Time view. It runs on Sweep only, a progress bar and "Point 3
-of 11" under it while it runs, Sweep turned to Stop; a point where the loop
+of 11" under it while it runs, Sweep turned to Stop; each point runs at the coefficients, sources, and band of the start; a point where the loop
 runs away has no values. Its settings and the measures shown are saved
 with the design (`Circuit#windows.sweep`); Hold keeps a copy of the sweep
 shown, drawn with later sweeps of the same coefficient and named by the

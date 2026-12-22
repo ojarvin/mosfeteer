@@ -265,6 +265,13 @@ function runSweeps(name, runs, { onPoint = () => {}, measures = [] } = {}) {
     thread = null;
     waiting?.(null);
   };
+  // Each point's values are taken at the start: a slider that moves during
+  // the sweep changes no point of it.
+  const asks = runs.map((run) => {
+    const { values: held, ...stimulus } = run;
+    const xs = sweepValues(run.from, run.to, run.points, run.log);
+    return { xs, held, stimulus, values: { ...api.resolvedWith(held || {}) }, points: xs.map((x) => structuredClone(request(api.resolvedWith({ ...(held || {}), [name]: x }), stimulus, measures))) };
+  });
   const measure = (ask) => new Promise((resolve) => {
     waiting = resolve;
     if (!thread) { afterPaint(() => resolve(stopped ? null : simulatedMeasures(ask))); return; }
@@ -277,14 +284,13 @@ function runSweeps(name, runs, { onPoint = () => {}, measures = [] } = {}) {
     const results = [];
     let count = 0;
     try {
-      for (const run of runs) {
-        const xs = sweepValues(run.from, run.to, run.points, run.log);
-        const { values: held, ...stimulus } = run;
-        const result = { name, xs, from: run.from, to: run.to, log: run.log, points: [], signals: null, values: { ...api.resolvedWith(held || {}) }, amplitude: run.amplitude, stimulus, ...(held ? { held } : {}) };
+      for (const [i, run] of runs.entries()) {
+        const { xs, held, stimulus, values, points: requests } = asks[i];
+        const result = { name, xs, from: run.from, to: run.to, log: run.log, points: [], signals: null, values, amplitude: run.amplitude, stimulus, ...(held ? { held } : {}) };
         results.push(result);
-        for (const x of xs) {
+        for (const [k, x] of xs.entries()) {
           if (stopped) return { runs: results, stopped: true };
-          const data = await measure({ circuit, ...request(api.resolvedWith({ ...(held || {}), [name]: x }), stimulus, measures) });
+          const data = await measure({ circuit, ...requests[k] });
           if (stopped || !data) return { runs: results, stopped: true };
           result.signals ||= data.signals || null;
           result.points.push({ x, ...(data.measures ? { measures: data.measures } : data.overloaded ? { overloaded: true } : { error: data.error }) });
