@@ -76010,6 +76010,7 @@ __exports.finishViewAnimation = finishViewAnimation;
 __exports.animateViewTo = animateViewTo;
 __exports.refitIfFitted = refitIfFitted;
 __exports.fitView = fitView;
+__exports.fitSelectionOrAll = fitSelectionOrAll;
 __exports.fitSelection = fitSelection;
 __exports.fitTarget = fitTarget;
 __exports.safeSides = safeSides;
@@ -76263,18 +76264,34 @@ function fitView({ animate = false } = {}) {
   render();
 }
 
-/** Shift+F: the view fits the selection's ink as F fits the drawing's, clear
- *  of the rail and the open windows; with nothing selected it is F. */
-function fitSelection({ animate = false } = {}) {
+/** The view that fits the selection's ink, or null with nothing selected. */
+function selectionTarget() {
   const source = copySelectionSource();
   const drawing = hasDrawableSelection(source) ? selectionSubset(editor.circuit, source) : null;
   const bounds = drawing?.inkBounds();
-  if (!bounds || (bounds.w <= 0 && bounds.h <= 0)) {
+  if (!bounds || (bounds.w <= 0 && bounds.h <= 0)) return null;
+  return { ...editor.view, ...fittedView(bounds, drawing.inkRects()) };
+}
+
+/** The touch bar's Fit: the selection, then all of the drawing when the view
+ *  fits the selection already. */
+function fitSelectionOrAll({ animate = false } = {}) {
+  finishViewAnimation();
+  const target = selectionTarget();
+  const there = target && ['x', 'y', 'w', 'h'].every((key) => Math.abs(editor.view[key] - target[key]) <= target.w * 1e-3);
+  if (there) fitView({ animate });
+  else fitSelection({ animate });
+}
+
+/** Shift+F: the view fits the selection's ink as F fits the drawing's, clear
+ *  of the rail and the open windows; with nothing selected it is F. */
+function fitSelection({ animate = false } = {}) {
+  const target = selectionTarget();
+  if (!target) {
     fitView({ animate });
     return;
   }
   cancelViewAnimation();
-  const target = { ...editor.view, ...fittedView(bounds, drawing.inkRects()) };
   editor.viewPane = paneSize();
   fittedSnapshot = null;
   if (animate) animateViewTo(target);
@@ -88259,6 +88276,7 @@ const GUIDES = Object.freeze([
       'To select many objects with one finger, tap **Tools** and then **Select more**. Then tap the objects, or drag a box. Tap **Select more** again to stop.',
       'To remove all net highlights, tap **Tools** and **Highlight**. Then tap **Remove all highlights** in the touch bar.',
       'To take back a change, tap **Undo** in the toolbar. To see all of the drawing, tap **Fit** in the toolbar.',
+      'To zoom to the objects that you selected, tap **Fit**. Tap it again to see all of the drawing.',
       'To make a subscript or a superscript, tap **x₂** or **x²** next to the text field and type. Tap it again to go back to normal text. If you select text first, the button changes that text.',
       'To use a different wire shape or annotation, tap the tool and then tap it again. You can also hold the tool. Tap a different place to close the list.',
       'In the Atlas, double-tap a design to open it. Hold a design to open its menu.',
@@ -94263,7 +94281,7 @@ let openRadialMenu, highlightRadial, closeRadialMenu, finishRadialMenu, inRadial
 let logLine, hintLine, clearHint, applyLogDrawerEvent, openCommandLine, logCommand, announce, noteActionPrevented, renderStatus, installStatusBar; __bind(() => { ({ logLine, hintLine, clearHint, applyLogDrawerEvent, openCommandLine, logCommand, announce, noteActionPrevented, renderStatus, installStatusBar } = __require("src/web/status-bar-ui.js")); });
 let resetCheckState, clearCheckReport, clearDiagnosticFocus, renderCheckSummary, runCheck, installDesignCheckUi; __bind(() => { ({ resetCheckState, clearCheckReport, clearDiagnosticFocus, renderCheckSummary, runCheck, installDesignCheckUi } = __require("src/web/design-check-ui.js")); });
 let partialVertexPicks, selectAllNetIds; __bind(() => { ({ partialVertexPicks, selectAllNetIds } = __require("src/core/selection.js")); });
-let paneSize, viewFromCenter, resizeView, syncViewToPane, minViewW, maxViewW, followCursor, cancelViewAnimation, finishViewAnimation, holdViewMoving, fitView, fitSelection, zoomToPercent, refitIfFitted, applyCanvasViewport, clientToWorld, worldToClient, worldRect, rectContained, zoomToWorldRect, PAN_MARGIN, frameLike, paintMarginNow, paintedFrame, placeLayer, setPaintMargin, slideLayers; __bind(() => { ({ paneSize, viewFromCenter, resizeView, syncViewToPane, minViewW, maxViewW, followCursor, cancelViewAnimation, finishViewAnimation, holdViewMoving, fitView, fitSelection, zoomToPercent, refitIfFitted, applyCanvasViewport, clientToWorld, worldToClient, worldRect, rectContained, zoomToWorldRect, PAN_MARGIN, frameLike, paintMarginNow, paintedFrame, placeLayer, setPaintMargin, slideLayers } = __require("src/web/canvas-view.js")); });
+let paneSize, viewFromCenter, resizeView, syncViewToPane, minViewW, maxViewW, followCursor, cancelViewAnimation, finishViewAnimation, holdViewMoving, fitView, fitSelection, fitSelectionOrAll, zoomToPercent, refitIfFitted, applyCanvasViewport, clientToWorld, worldToClient, worldRect, rectContained, zoomToWorldRect, PAN_MARGIN, frameLike, paintMarginNow, paintedFrame, placeLayer, setPaintMargin, slideLayers; __bind(() => { ({ paneSize, viewFromCenter, resizeView, syncViewToPane, minViewW, maxViewW, followCursor, cancelViewAnimation, finishViewAnimation, holdViewMoving, fitView, fitSelection, fitSelectionOrAll, zoomToPercent, refitIfFitted, applyCanvasViewport, clientToWorld, worldToClient, worldRect, rectContained, zoomToWorldRect, PAN_MARGIN, frameLike, paintMarginNow, paintedFrame, placeLayer, setPaintMargin, slideLayers } = __require("src/web/canvas-view.js")); });
 let adoptDrawing, patchChildren, patchDrawing; __bind(() => { ({ adoptDrawing, patchChildren, patchDrawing } = __require("src/web/svg-patch.js")); });
 let syncAnalysisDock, setAnalysisPick, completeAnalysisPick, installAnalysisUi, toggleAnalysisDock; __bind(() => { ({ syncAnalysisDock, setAnalysisPick, completeAnalysisPick, installAnalysisUi, toggleAnalysisDock } = __require("src/web/analysis-ui.js")); });
 let closeComponentContextMenu, openContextMenuAt, installContextMenu; __bind(() => { ({ closeComponentContextMenu, openContextMenuAt, installContextMenu } = __require("src/web/context-menu.js")); });
@@ -101418,7 +101436,7 @@ installCompactLayout();
 installTouchTips();
 installDoubleTaps();
 installScreenKeyboard();
-installTouchBar({ remove: () => { if (copySelectionExists()) deleteSelection(); }, fit: () => fitView({ animate: true }), menu: openSelectionMenu, render });
+installTouchBar({ remove: () => { if (copySelectionExists()) deleteSelection(); }, fit: () => fitSelectionOrAll({ animate: true }), menu: openSelectionMenu, render });
 afterRender(() => {
   const ghost = turnableGhost() || !!drag?.modal;
   const selection = copySelectionExists();
@@ -120710,9 +120728,9 @@ function syncTouchBar(can) {
   barEl.toggleAttribute('data-idle', !busy);
 }
 
-/** `remove()` deletes the selection, `fit()` shows all of the drawing,
- *  `menu()` opens the menu of the selection, and `render()` draws the editor
- *  again. */
+/** `remove()` deletes the selection, `fit()` fits the view to the
+ *  selection or to all of the drawing, `menu()` opens the menu of the
+ *  selection, and `render()` draws the editor again. */
 function installTouchBar({ remove, fit, menu, render }) {
   const actions = { remove, fit, menu };
   if (!barEl) return;

@@ -91,9 +91,9 @@ export function syncTouchBar(can) {
   barEl.toggleAttribute('data-idle', !busy);
 }
 
-/** `remove()` deletes the selection, `fit()` shows all of the drawing,
- *  `menu()` opens the menu of the selection, and `render()` draws the editor
- *  again. */
+/** `remove()` deletes the selection, `fit()` fits the view to the
+ *  selection or to all of the drawing, `menu()` opens the menu of the
+ *  selection, and `render()` draws the editor again. */
 export function installTouchBar({ remove, fit, menu, render }) {
   const actions = { remove, fit, menu };
   if (!barEl) return;
