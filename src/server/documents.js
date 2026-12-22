@@ -5,7 +5,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { lstat, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, readdir, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, parse, resolve } from 'node:path';
 import { documentKind, loadDocument, validDocumentName } from '../core/document.js';
 export { validDocumentName } from '../core/document.js';
@@ -100,8 +100,7 @@ export function serializeDocument(document) {
  * it over the target, so a crash never leaves a half-written document.
  */
 export async function writeFileAtomic(path, content, { overwrite = true } = {}) {
-  const dir = dirname(path);
-  await mkdir(dir, { recursive: true });
+  await mkdir(dirname(path), { recursive: true });
   if (!overwrite) {
     try {
       await lstat(path);
@@ -110,10 +109,12 @@ export async function writeFileAtomic(path, content, { overwrite = true } = {}) 
       if (error.code !== 'ENOENT') throw error;
     }
   }
-  const temp = join(dir, `.${basename(path)}.${randomUUID()}.tmp`);
+  // A link stays a link: the new contents go to the file that it points to.
+  const target = await realpath(path).catch(() => path);
+  const temp = join(dirname(target), `.${basename(target)}.${randomUUID()}.tmp`);
   try {
     await writeFile(temp, content, { flag: 'wx' });
-    await rename(temp, path);
+    await rename(temp, target);
   } finally {
     await rm(temp, { force: true }).catch(() => {});
   }
