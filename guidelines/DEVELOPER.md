@@ -166,8 +166,11 @@ browser and `/api/export`, not here.
 
 `npm test` runs the unit tests, `test/*.test.js` (the browser-only build
 check included): no browser, no timing, the same result on every run.
-`npm run test:browser` runs `test/browser/`, one file at a time. A file whose tests take many seconds of solving is split
-so it runs beside the others (`loop-break-*.test.js`). Tests use plain
+`npm run test:browser` runs `test/browser/`, with one file fewer at a time
+than the processor has cores. A file whose tests take many seconds of solving
+is split so it runs beside the others (`loop-break-*.test.js`). A browser test
+waits for what it needs (`h.until`, `h.settle`), never for a set time: the
+other files make the machine slower. Tests use plain
 `node --test`; no Jest or transpilation. Shared test data lives under
 `test/fixtures/`. Read one existing `test/<thing>.test.js` before writing a new one.
 The browser rendering benchmark is `test/browser-performance.html`; serve the

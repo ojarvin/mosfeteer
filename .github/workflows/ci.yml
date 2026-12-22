@@ -14,30 +14,35 @@ concurrency:
   group: ci-${{ github.ref }}
 
 jobs:
+  # The unit tests (npm test), in two jobs at the same time.
   unit:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-      - run: npm test
+      - run: node --test --test-timeout=120000 --test-shard=${{ matrix.shard }}/2 test/*.test.js
 
-  # The browser tests, in four jobs at the same time. Each job runs its files
-  # one at a time: a file starts a Chromium of its own, and GitHub's runner is
-  # small.
+  # The browser tests, in six jobs at the same time. Each job runs two files
+  # at a time: a file starts a Chromium of its own, which uses up to two of
+  # the runner's four cores.
   browser:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-      - run: node --test --test-concurrency=1 --test-timeout=180000 --test-shard=${{ matrix.shard }}/4 test/browser/*.test.js
+      - run: node --test --test-concurrency=2 --test-timeout=180000 --test-shard=${{ matrix.shard }}/6 test/browser/*.test.js
 
   # https://ojarvin.github.io/mosfeteer/ is the browser-only build of the last
   # commit on main that passed the tests (test/browser-only-build.test.js

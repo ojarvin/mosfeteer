@@ -48,7 +48,7 @@ read the one for the area you change before changing it.
 
 ```sh
 npm test                         # unit tests and the browser-only build check (under a minute)
-npm run test:browser             # the browser tests, one file at a time (CI runs both)
+npm run test:browser             # the browser tests, some files at a time (CI runs both)
 npm run serve                    # watch server at 127.0.0.1:47280
 npm run browser-only             # regenerate browser-only/
 curl 127.0.0.1:47280/api/symbols.svg  # every symbol, drawn live (also Learn → Symbols)
