@@ -1644,6 +1644,8 @@ async function runPlotSweeps(sweeps, results, job, circuit) {
  *  in the log what was updated and what was left, and why. */
 function writeUpdates(boxes, results, { table }) {
   const circuit = editor.circuit;
+  // A plot deleted during its sweep takes no update.
+  for (const box of boxes) if (circuit.labels.get(box.id) !== box) results.set(box, { error: 'it is not on the drawing now' });
   const updates = boxes.filter((box) => { const r = results.get(box); return r && (r.traces || r.plot); });
   const skipped = boxes.filter((box) => !updates.includes(box));
   const written = [];

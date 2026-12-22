@@ -938,4 +938,27 @@ describe('signal-flow analysis and plots', { skip: browserSkip() }, () => {
     await again();
     assert.equal(await shown('.signal-flow-stale'), true);
   });
+
+  test('a sweep plot deleted during its update stays deleted, with no legend left behind', async () => {
+    await openAnalysis('modulator');
+    await h.evaluate(`${h.module('editor-state.js')}.then((m) => { m.editor.circuit.windows.sweep = { name: 'k_1', from: '0.5', to: '1', points: 5, amplitude: '-20', samples: 8192, measures: [] }; })`);
+    await derive();
+    await tab('Sweep');
+    await h.settle();
+    await h.click('.plots-window .sweep-run');
+    await h.until(`!document.querySelector('.plots-window .sweep-run').dataset.running`, 30000);
+    const count = () => h.evaluate(`window.__circuit().labels.length`);
+    const before = await count();
+    await h.click('.plots-window .sweep-annotate');
+    await h.settle();
+    assert.ok(await count() > before);
+    await annotate('Update all plots');
+    await h.until(`/point|Point/.test(document.querySelector('.run-window-status')?.textContent)`);
+    await h.evaluate(`Promise.all([${h.module('main.js')}, ${h.module('editor-state.js')}]).then(([m, s]) => m.commit(() => { const c = s.editor.circuit; const box = [...c.labels.values()].find((l) => l.plot?.sweep); for (const label of c.plotLegend(box)) c.removeLabel(label.id); c.removeLabel(box.id); }))`);
+    assert.equal(await count(), before);
+    await h.until(`document.querySelector('.run-window-stop')?.textContent === 'Close'`, 30000);
+    await h.settle();
+    assert.equal(await count(), before);
+    await h.click('.run-window-stop');
+  });
 });
