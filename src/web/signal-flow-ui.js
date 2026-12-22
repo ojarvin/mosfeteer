@@ -330,10 +330,18 @@ function clearResults() {
   loop = null;
   spectrum = null;
   swingRun++; // a sweep still running stops
+  clearTimeout(swingTimer); // and one waiting for the sliders to settle
+  locusRun++;
   spectrumRunner.drop(); // and a spectrum waiting to run
   for (const key of ['swing', 'spectrum']) plotsBusy.set(key, false);
   swing = null;
   swingShown = null;
+  swingProblem = null;
+  for (const name of ['swing', 'locus']) {
+    const status = plots.querySelector(`.signal-flow-${name}-status`);
+    status.textContent = '';
+    status.classList.remove('analysis-error');
+  }
   resetOptimize();
   renderSwing();
   renderLocus();

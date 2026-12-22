@@ -893,6 +893,22 @@ describe('signal-flow analysis and plots', { skip: browserSkip() }, () => {
     assert.match(await h.evaluate(`document.querySelector('.plots-window .sweep-status').textContent`), /Sweep again/);
   });
 
+  test('another design shows no status text from the swing and the locus of the last one, and starts no swing', async () => {
+    await openAnalysis('modulator');
+    await derive();
+    await tab('Swing');
+    const status = (name) => h.evaluate(`document.querySelector('.plots-window .signal-flow-${name}-status').textContent`);
+    await h.click('.plots-window .signal-flow-swing-run');
+    await h.until(`/^Full scale/.test(document.querySelector('.plots-window .signal-flow-swing-status').textContent)`, 20000);
+    await tab('Locus');
+    await h.evaluate(`[...document.querySelectorAll('.plots-window .signal-flow-locus button')].find((b) => b.textContent === 'Sweep').click()`);
+    await h.until(`/table/.test(document.querySelector('.plots-window .signal-flow-locus-status').textContent)`, 20000);
+    // A coefficient moved: the swing runs again after a short time, but another design is shown first.
+    await h.evaluate(`(() => { const f = document.querySelector('.signal-flow-coefficient[data-name="k_1"] .signal-flow-coefficient-value'); f.value = '0.7'; f.dispatchEvent(new Event('input', { bubbles: true })); f.dispatchEvent(new Event('change', { bubbles: true })); return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))).then(() => window.__load(${JSON.stringify(chain())})); })()`);
+    await sleep(700);
+    assert.deepEqual([await status('swing'), await status('locus')], ['', '']);
+  });
+
   test('a sweep runs at the coefficients it started with: a slider moved during it changes no point', async () => {
     await openAnalysis('modulator');
     await h.evaluate(`${h.module('editor-state.js')}.then((m) => { const c = m.editor.circuit; c.analysisValues.band = { bw: 1 / 16 }; c.analysisValues.coefficients = { k_1: 1, k_2: 1 }; c.windows.sweep = { name: 'k_1', from: '0.9', to: '0.9001', points: 21, amplitude: '-20', samples: 16384, measures: [] }; })`);
