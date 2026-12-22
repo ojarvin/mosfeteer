@@ -221,18 +221,34 @@ export function fitView({ animate = false } = {}) {
   render();
 }
 
-/** Shift+F: the view fits the selection's ink as F fits the drawing's, clear
- *  of the rail and the open windows; with nothing selected it is F. */
-export function fitSelection({ animate = false } = {}) {
+/** The view that fits the selection's ink, or null with nothing selected. */
+function selectionTarget() {
   const source = copySelectionSource();
   const drawing = hasDrawableSelection(source) ? selectionSubset(editor.circuit, source) : null;
   const bounds = drawing?.inkBounds();
-  if (!bounds || (bounds.w <= 0 && bounds.h <= 0)) {
+  if (!bounds || (bounds.w <= 0 && bounds.h <= 0)) return null;
+  return { ...editor.view, ...fittedView(bounds, drawing.inkRects()) };
+}
+
+/** The touch bar's Fit: the selection, then all of the drawing when the view
+ *  fits the selection already. */
+export function fitSelectionOrAll({ animate = false } = {}) {
+  finishViewAnimation();
+  const target = selectionTarget();
+  const there = target && ['x', 'y', 'w', 'h'].every((key) => Math.abs(editor.view[key] - target[key]) <= target.w * 1e-3);
+  if (there) fitView({ animate });
+  else fitSelection({ animate });
+}
+
+/** Shift+F: the view fits the selection's ink as F fits the drawing's, clear
+ *  of the rail and the open windows; with nothing selected it is F. */
+export function fitSelection({ animate = false } = {}) {
+  const target = selectionTarget();
+  if (!target) {
     fitView({ animate });
     return;
   }
   cancelViewAnimation();
-  const target = { ...editor.view, ...fittedView(bounds, drawing.inkRects()) };
   editor.viewPane = paneSize();
   fittedSnapshot = null;
   if (animate) animateViewTo(target);

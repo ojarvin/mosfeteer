@@ -67,6 +67,7 @@ export const GUIDES = Object.freeze([
       'To select many objects with one finger, tap **Tools** and then **Select more**. Then tap the objects, or drag a box. Tap **Select more** again to stop.',
       'To remove all net highlights, tap **Tools** and **Highlight**. Then tap **Remove all highlights** in the touch bar.',
       'To take back a change, tap **Undo** in the toolbar. To see all of the drawing, tap **Fit** in the toolbar.',
+      'To zoom to the objects that you selected, tap **Fit**. Tap it again to see all of the drawing.',
       'To make a subscript or a superscript, tap **x₂** or **x²** next to the text field and type. Tap it again to go back to normal text. If you select text first, the button changes that text.',
       'To use a different wire shape or annotation, tap the tool and then tap it again. You can also hold the tool. Tap a different place to close the list.',
       'In the Atlas, double-tap a design to open it. Hold a design to open its menu.',

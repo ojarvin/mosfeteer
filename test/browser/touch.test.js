@@ -447,6 +447,28 @@ describe('touch', { skip: browserSkip() }, () => {
     await h.evaluate(`document.getElementById('export-dialog').close()`);
   });
 
+  test('Fit zooms to the selection, then to all of the drawing, in turn', async () => {
+    const fit = async () => {
+      await slowTap(await middle('#touch-fit'));
+      await h.runTimers(1000);
+      await h.settle();
+      return view();
+    };
+    const near = (a, b) => ['x', 'y', 'w', 'h'].every((key) => Math.abs(a[key] - b[key]) < b.w * 0.01);
+    const all = await fit();
+    assert.ok(near(await fit(), all), 'with nothing selected, Fit shows all of the drawing');
+    await slowTap(await center('RD'));
+    const close = await fit();
+    assert.ok(close.w < all.w * 0.9, `nearer to the selection: ${close.w} of ${all.w}`);
+    assert.deepEqual(await selection(), ['RD']);
+    await h.key('F', { shiftKey: true });
+    await h.runTimers(1000);
+    await h.settle();
+    assert.ok(near(await view(), close), 'the view that Shift+F gives');
+    assert.ok(near(await fit(), all), 'the second tap shows all of the drawing');
+    assert.ok(near(await fit(), close), 'the third tap goes back to the selection');
+  });
+
   test('the touch bar shows for touch and goes for the mouse; its buttons act on the selection', async () => {
     const bar = () => h.evaluate(`(() => { const b = document.getElementById('touch-bar'); return b.hidden ? null : [...b.querySelectorAll('button:not(:disabled)')].map((el) => el.id); })()`);
     const press = async (id) => {
@@ -461,7 +483,9 @@ describe('touch', { skip: browserSkip() }, () => {
     await press('touch-fit');
     await h.runTimers(1000);
     const part = await center('RD');
-    assert.ok(part.x > 0 && part.x < 1180, 'Fit shows the drawing again');
+    assert.ok(part.x > 0 && part.x < 1180, 'Fit shows the selection again');
+    await press('touch-fit'); // all of the drawing, for the taps below
+    await h.runTimers(1000);
     const rotation = await ed(`c.components.get('RD').transform.rotation`);
     await press('touch-rotate');
     assert.equal(await ed(`c.components.get('RD').transform.rotation`), (rotation + 90) % 360);
