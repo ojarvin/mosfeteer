@@ -366,6 +366,9 @@ const switchGroupName = (c) => (switchPhase(c) ? `${plainMarkup(switchPhase(c))}
 /** Are all of these switches closed, in the drawing or in beat `index`? */
 const allClosed = (groups, index) => groups.every((c) => (index === null ? switchState(c) : switchStateAt(editor.circuit, c.refdes, index)) === 'closed');
 
+/** Are all of the selected switches closed, as s sees them? */
+export const selectedSwitchesClosed = () => allClosed(selectedSwitchGroups(), activeBeatIndex());
+
 /** s: open or close the selected switches, with the rest of their phases --
  * in the drawing, or from the beat on screen on. */
 export function flipSelectedSwitches() {

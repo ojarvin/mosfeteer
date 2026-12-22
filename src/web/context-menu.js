@@ -372,6 +372,13 @@ function appendContextSelectionMenu(menu, target) {
   });
 }
 
+/** Put `switches` on the phase `source`, or on none with ''. */
+export function setSwitchPhase(switches, source) {
+  noteTip('phase-menu');
+  commit(() => { for (const c of switches) editor.circuit.setValue(c.refdes, source); });
+  logLine(`${switches.map((c) => c.refdes).join(', ')} ${source ? `on phase ${plainMarkup(source)}` : 'on no phase'}`);
+}
+
 /** Put the selected switches on a phase: one already in the drawing, none
  * (each switch its own), or a new one typed into the label. */
 function appendSwitchPhaseMenu(menu, target) {
@@ -379,11 +386,7 @@ function appendSwitchPhaseMenu(menu, target) {
   const switches = selectedComps().filter((c) => switchState(c));
   const scope = switches.length ? switches : [target.value];
   const all = (test) => scope.every(test);
-  const setPhase = (source) => {
-    noteTip('phase-menu');
-    commit(() => { for (const c of scope) editor.circuit.setValue(c.refdes, source); });
-    logLine(`${scope.map((c) => c.refdes).join(', ')} ${source ? `on phase ${plainMarkup(source)}` : 'on no phase'}`);
-  };
+  const setPhase = (source) => setSwitchPhase(scope, source);
   appendContextSubmenu(menu, 'Phase', (submenu) => {
     // Each phase is offered with its complement (its name with an overbar).
     for (const { key, source } of switchPhases(editor.circuit, { complements: true })) {
@@ -1206,7 +1209,7 @@ export function installContextMenu() {
   });
   // The browser's own menu never opens over the editor's menus.
   window.addEventListener('contextmenu', (ev) => {
-    if (componentContextMenuEl?.contains(ev.target) || editor.radialMenuEl?.contains(ev.target)) ev.preventDefault();
+    if (componentContextMenuEl?.contains(ev.target)) ev.preventDefault();
   }, true);
   // A pointer press, not a mouse one: the Atlas desk prevents the default of
   // its pointer presses, and with it the mouse events that follow them.

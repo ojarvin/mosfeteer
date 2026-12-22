@@ -116,13 +116,44 @@ export function radialRingRadius(count, tile, gap) {
   return Math.ceil((tile + gap) / (2 * Math.sin(Math.PI / count)));
 }
 
-/** Radial (marking) menu sector for a pointer offset. Sector 0 is straight up
- * and indices run clockwise. Inside the dead zone nothing is chosen (-1). */
-export function radialSector(dx, dy, count, deadZone = 18) {
+/** Radial (marking) menu sector for a pointer offset. Sector 0 is straight up,
+ * or `turn` degrees clockwise from it, and indices run clockwise. Inside the
+ * dead zone nothing is chosen (-1). */
+export function radialSector(dx, dy, count, deadZone = 18, turn = 0) {
   if (!count || Math.hypot(dx, dy) < deadZone) return -1;
-  const angle = Math.atan2(dx, -dy); // 0 = up, clockwise positive (screen y is down)
+  const angle = Math.atan2(dx, -dy) - (turn * Math.PI) / 180; // 0 = up, clockwise positive (screen y is down)
   const step = (Math.PI * 2) / count;
   return ((Math.round(angle / step) % count) + count) % count;
+}
+
+/** The center of a ring that reaches `reach` px from it: `point`, moved only
+ * as far as it takes to show all of the ring in `size` { w, h } with `margin`
+ * around it. A page smaller than the ring has it in the middle. */
+export function radialCenter(point, reach, size, margin = 8) {
+  const fit = (v, room) => (room < 2 * (reach + margin) ? room / 2 : Math.max(reach + margin, Math.min(room - reach - margin, v)));
+  return { x: fit(point.x, size.w), y: fit(point.y, size.h) };
+}
+
+/** The sector that `pointer` picks, or -1. `ring` is { center, press, radius,
+ * count, turn, tile, deadZone }. The tile under the pointer wins. Elsewhere the
+ * direction from the press picks, so a flick stays the same on a ring that
+ * moved away from the edge of the page. */
+export function radialPick(pointer, { center, press, radius, count, turn = 0, tile, deadZone }) {
+  if (Math.hypot(pointer.x - press.x, pointer.y - press.y) < deadZone) return -1;
+  for (let index = 0; index < count; index += 1) {
+    const angle = ((turn + (index / count) * 360) * Math.PI) / 180;
+    const at = { x: center.x + radius * Math.sin(angle), y: center.y - radius * Math.cos(angle) };
+    if (Math.hypot(pointer.x - at.x, pointer.y - at.y) <= tile / 2) return index;
+  }
+  if (Math.hypot(pointer.x - center.x, pointer.y - center.y) < deadZone) return -1;
+  return radialSector(pointer.x - press.x, pointer.y - press.y, count, deadZone, turn);
+}
+
+/** `items` in rings of at most `max`: a ring that has more ends in an item
+ * that opens the others, which `more(rest)` makes. */
+export function radialPages(items, max, more) {
+  if (items.length <= max) return items;
+  return [...items.slice(0, max - 1), more(items.slice(max - 1))];
 }
 
 /** Segment intersection including touching endpoints; collinear overlap

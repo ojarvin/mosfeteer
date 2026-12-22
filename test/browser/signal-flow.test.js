@@ -811,6 +811,13 @@ describe('signal-flow analysis and plots', { skip: browserSkip() }, () => {
     assert.equal(after.length, 1);
     assert.notEqual(after[0].points, first.points);
     assert.equal(after[0].xScale, 'linear');
+    // The ring of the plot draws it again on the other axis, in the same place.
+    for (const xScale of ['log', 'linear']) {
+      await h.evaluate(`Promise.all([${h.module('signal-flow-ui.js')}, ${h.module('editor-state.js')}]).then(([m, { editor }]) => m.updatePlot([...editor.circuit.labels.values()].find((l) => l.plot), { xScale: '${xScale}' }))`);
+      const now = await plots();
+      assert.equal(now.length, after.length);
+      assert.equal(now[0].xScale || 'log', xScale);
+    }
     // Time again: its own samples, no measures.
     await tab('Time');
     await h.until(`/cycles in 1024 samples/.test(document.querySelector('.time-status')?.textContent || '')`, 10000);

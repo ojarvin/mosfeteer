@@ -486,7 +486,7 @@ function quickAddEntries(query) {
   return scored.sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 10).map(([type]) => type);
 }
 
-export function openQuickAdd({ clientX, clientY, point, fromWire = false, swap = null }) {
+export function openQuickAdd({ clientX, clientY, point, fromWire = false, swap = null, query = '' }) {
   closeQuickAdd({ cancel: false });
   const el = document.createElement('div');
   el.className = 'quick-add glass';
@@ -496,6 +496,7 @@ export function openQuickAdd({ clientX, clientY, point, fromWire = false, swap =
   input.name = 'quick-add';
   input.type = 'text';
   input.className = 'quick-add-input';
+  input.value = query;
   input.placeholder = swap ? `${swap.refs.length > 1 ? `${swap.refs.length} ${swap.shapes ? 'shapes' : 'parts'}` : swap.refs[0]} becomes…` : 'Add part…';
   input.setAttribute('aria-label', 'Filter parts');
   input.autocomplete = 'off';
@@ -505,7 +506,7 @@ export function openQuickAdd({ clientX, clientY, point, fromWire = false, swap =
   list.setAttribute('role', 'listbox');
   el.append(input, list);
   document.body.appendChild(el);
-  editor.quickAdd = { point, fromWire, swap, query: '', index: 0, el, input, list };
+  editor.quickAdd = { point, fromWire, swap, query, index: 0, el, input, list };
   renderQuickAdd();
   const rect = el.getBoundingClientRect();
   const left = Math.max(8, Math.min(clientX + 12, window.innerWidth - rect.width - 8));
@@ -599,6 +600,12 @@ function pickQuickAdd(type) {
     swapParts(swap.refs, type);
     return;
   }
+  placeAtWireEnd(type, point, { fromWire });
+}
+
+/** Put a part, a net label ('@netlabel'), or an open end ('@open') at `point`,
+ *  where the wire on its way ends. */
+export function placeAtWireEnd(type, point, { fromWire = true } = {}) {
   editor.cursor = { ...point };
   if (type === '@open' || type === '@netlabel') {
     const pin = editor.wire?.source?.refdes ? { comp: editor.wire.source.refdes, term: editor.wire.source.term } : null;

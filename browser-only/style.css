@@ -4887,6 +4887,13 @@ border-color: var(--accent);
 background: var(--danger);
 border-color: var(--danger);
 }
+.radial-item .radial-swatch.radial-wheel {
+background: var(--radial-wheel);
+box-shadow: none;
+}
+.radial-item .radial-glyph {
+font: 700 18px/18px var(--font-ui, inherit);
+}
 .radial-item .radial-symbol {
 display: block;
 width: 30px;

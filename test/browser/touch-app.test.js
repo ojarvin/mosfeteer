@@ -56,7 +56,7 @@ describe('touch, as an app', { skip: browserSkip() }, () => {
     }
   });
 
-  test('on the desk of the Atlas, a tap picks, a hold opens the menu, two fingers zoom, and a double tap opens', async () => {
+  test('on the desk of the Atlas, a tap picks, a hold opens the ring, two fingers zoom, and a double tap opens', async () => {
     await openDesk();
     await slowTap(await tile('other'));
     assert.deepEqual((await desk()).tiles.filter((t) => t.selected).map((t) => t.name), ['other']);
@@ -64,9 +64,10 @@ describe('touch, as an app', { skip: browserSkip() }, () => {
     await touch('touchStart', await tile('other'));
     await h.runTimers(500);
     await h.settle();
-    assert.ok(await menuItem('Rename…'));
     await touch('touchEnd');
+    assert.ok((await h.evaluate(`[...document.querySelectorAll('.radial-label')].map((el) => el.textContent)`)).includes('Rename'), 'it stays for a tap');
     await h.key('Escape');
+    assert.equal(await h.evaluate(`!!document.querySelector('.radial-menu')`), false);
     await h.passTime(1000);
 
     const before = (await desk()).view;
@@ -259,7 +260,8 @@ describe('touch, as an app', { skip: browserSkip() }, () => {
     await h.runTimers(500);
     await touch('touchEnd');
     await h.settle();
-    await tap(await menuItem('Rename…'));
+    // The ring's first item is at the top, and Rename is the one before it.
+    await tap(await middle('.radial-item:nth-last-child(1)'));
     await check('Rename a design');
     await h.evaluate(`document.getElementById('atlas-close').click()`);
     await h.until(`document.getElementById('atlas').hidden && !document.body.className.includes('chrome')`, 10000);

@@ -193,6 +193,12 @@ several can be. **Unsaved changes**: the editor's design, saved from here.
 each time the menu opens; it is hidden on an empty desk and in the Symbols
 view.
 
+A right-hold or a finger's hold on a design on the desk opens its ring
+(`openDesignRing`): Open, Tags, Duplicate, Delete, Copy image, Rename; with
+several picked, only those that act on all of them. Duplicate saves a copy
+beside the design under the first free name (`NAME copy`, `NAME copy 2`),
+with no save history, and picks it.
+
 A right click on a design (on the desk or in the list) opens its menu, the
 editor's own (`openMenuAt`): **Edit** opens it, **Rename…** (F2) and
 **Tags…** (`#`) open a field at its caption, and **Delete…** (Delete) asks

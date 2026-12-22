@@ -60,7 +60,7 @@ export const TIPS = Object.freeze([
     trigger: 'wire-tool-start',
     after: 3,
     retiredBy: 'pin-drag',
-    text: 'Drag from a pin to draw a wire. Drop the wire on empty space to add a part there.',
+    text: 'Drag from a pin to draw a wire. Drop the wire on empty space, and pick the part to connect.',
   },
   {
     id: 'place-symmetry',
@@ -74,7 +74,7 @@ export const TIPS = Object.freeze([
     trigger: 'move-start',
     after: 3,
     retiredBy: 'radial',
-    text: 'Right-hold and move toward a part to add it. On a pin, a part, or a wire, the ring shows related items.',
+    text: 'Hold the right button to open a ring of parts. On a part, a pin, a wire, or a text, the ring has its actions.',
   },
   {
     id: 'knife',

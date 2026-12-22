@@ -106,7 +106,7 @@ its field (`floatingWindow`'s `typeInto`).
 | editing | `dd`/Delete delete, `Ctrl/Cmd+C`/`Ctrl/Cmd+V` copy/paste, `Ctrl/Cmd+Shift+V` paste one copied object's style (color, line style, width, arrowheads, and a text label's bold, italic, monospace, and alignment) onto the selection; the context menu's Paste style pastes all of it or one part (`pasteStyleChoices`, `src/web/style-controls.js`), `Ctrl/Cmd+S` save, `Ctrl/Cmd+O` open, `/` or `Ctrl/Cmd+F` find (in the Atlas: search every design; `Ctrl/Cmd+F` with the keyboard in a window or dialog that has a search of its own -- the notes' find bar, Learn's search, the sizing window's filter -- searches there, and in any other floating window the drawing's Find; `src/web/find-scope.js` `addFindScope`) / `Ctrl/Cmd+H` replace in label text (`src/core/label-search.js`), `9` net highlight tool, `8` remove all highlights, `Space` tap labeled wire stubs on the selected parts' unconnected terminals (`src/core/stubs.js`; a stub that would short is skipped), `q` one value for the selected parts and labels, else the one pointed at (`src/web/value-edit.js`: a part's value or size, a port's, rail's, or switch's name or phase, a label's text; a net label names its net and a name label renames its part; all take it as one undo step, none when one refuses it; a name that joins nets asks first, naming what it shorts; two parts never share a name), `z` swap the selected or pointed-at parts' type in place (`src/core/swap.js`), `-` with the cursor on a sum's or multiplier's wired input flips its sign, `g`/`v` over an unconnected pin wire a ground/supply to it (`src/core/pin-rails.js`), `Shift+Q` arrange the selected parts like another drawing of them ([`docs/arrange.md`](arrange.md)), `k` hold a symmetry axis (below), `Shift+T` tidy the selection, `t`/`=`/`F2` edit the selected or pointed-at text (several selected switches or rails take one phase or rail name, `src/core/shared-labels.js`) |
 | beats | `Shift+B` beats window, `Shift+K` timing diagram editor, `+` add a beat, `Alt+→`/`Alt+←` (or PageDown/PageUp) step, `h` hide / `Shift+H` dim the selection from this beat on, `s` flip switches, `Shift+F5` present |
 | wire/insert | Enter commits, Escape cancels; `F3` toggles new-wire routing mode; `/` flips the draft corner; hold `Alt` for symmetric placement/copy or cursor snapping to the nearest terminal or free wire end while wiring; an `Alt`-drag in the Wire tool with no draft is a stroke that wires the pins it passes, routed on release as one undo entry; letting go of `Alt` mid-stroke lifts the pen, and going back over the last pin or `Backspace` lets it go (rules in [`wiring-architecture.md`](wiring-architecture.md#stroke-wiring)); a click on a free wire end (`Circuit#openWireEnds`) finishes a draft there like a terminal; a placed, moved, or copied part's pin that will join a pin, a free wire end, or (unconnected) a wire's middle on commit is ringed first (`pinJoinPoints`) |
-| pointer | drag from a multi-terminal pin wires (drop in space opens quick-add); a drag from a free wire end (`Circuit#openWireEnds`) draws on from it, any way (drop on a pin, a wire, or another free end joins it; in space the wire ends there), or back along its wire shortens it (`Circuit#trimWireEnd`); a selected wire's free end moves the wire instead; Ctrl/Cmd-drag copies a part, label, or annotation, or branches a wire; right-hold on paper, a pin, a part, or a wire for its radial menu (`src/web/radial-menu.js`: part palette, connect, swap, net), applied once on release, while a right-drag before the hold zooms to a box; Shift-drag in Delete is a knife that deletes every wire, part, and annotation it cuts; Space-drag pans; double-click paper inserts |
+| pointer | drag from a multi-terminal pin wires (drop in space opens the ring for a wire's end); a drag from a free wire end (`Circuit#openWireEnds`) draws on from it, any way (drop on a pin, a wire, or another free end joins it; in space the wire ends there), or back along its wire shortens it (`Circuit#trimWireEnd`); a selected wire's free end moves the wire instead; Ctrl/Cmd-drag copies a part, label, or annotation, or branches a wire; right-hold for the radial menu of what is under it (see Radial menu), while a right-drag before the hold zooms to a box; Shift-drag in Delete is a knife that deletes every wire, part, and annotation it cuts; Space-drag pans; double-click paper inserts |
 
 The side panel docks beside the drawing, toggled by the toolbar's panel
 button between the window group and Settings (a folded toolbar keeps it)
@@ -211,6 +211,30 @@ menu), or a drag (a zoom box). The browser's `contextmenu` event of a right
 press never acts: `src/web/right-press.js` stops it, whether it comes before
 the release (Linux) or after it (Windows). A `contextmenu` event with no
 right press (the menu key, Shift+F10) opens the menu.
+**Radial menu.** Only the canvas and the Atlas desk open it, never a window
+or a menu. The engine (`src/web/radial-menu.js`) knows no contents: the
+canvas's are in `src/web/radial-rings.js`, the parts it adds in
+`src/web/radial-palettes.js` (a test holds that each symbol is reachable),
+the Atlas's in `atlas.js`; the geometry is in `gestures.js`. Rules:
+- An item has one place. Copy, Delete, and Move are sectors 3, 4, and 5 of
+  each ring of a part or a label, and More is sector 5 of each palette. An
+  item that cannot act is dimmed, not left out.
+- Pointing only lights. An item runs one time, on release; the center
+  cancels. Children open when the pointer goes out past the tile, rests on
+  it (380 ms), or lets go on a parent with no action (the ring then stays
+  for clicks). The first child is in its parent's direction, so a flick that
+  goes too far does what the parent stands for. More than ten items page.
+- The whole ring stays in the window. The ring moves from the edge, but a
+  flick is still measured from the press (`radialPick`).
+- What is on the paper picks the palette: `drawingDomain`.
+- A press on an object selects it as the context menu does, so a part or a
+  label in a selection acts for all of it.
+- A wire dropped in space keeps its ring open for a click; a typed letter
+  opens the search, and a dismissal ends the wire. The part and its wire
+  are one undo entry (`placeAtWireEnd`).
+- With a part to place in hand, a right-hold's ring is the ghost's, which
+  stays where it is until the ring closes.
+
 Fingers and pens go through one recognizer (`src/web/touch-input.js`, with
 no page of its own; its host is in main.js): a press waits until it is a
 tap, a double tap (within 350 ms), a hold (450 ms), a drag, or two fingers,
@@ -234,7 +258,7 @@ double tap on a part or a text edits its text as a double-click does
 opens the context menu, and on paper the insert menu. The touch bar's More
 opens the selection's menu. A hold
 opens the radial menu, which stays open when it is let go in the center
-(`keepRadialMenu`). A drag that follows a tap at the same place boxes where
+(`keepRadialMenu`); with a ghost in hand it aims. A drag that follows a tap at the same place boxes where
 the drag alone pans. While a finger stays on an object, each tap of a second
 finger is a Shift-click there (`host.holds`, `host.pick`); if either finger
 moves first, the two are a pinch. Two fingers that land together (within

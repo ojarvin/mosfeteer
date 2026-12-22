@@ -9,6 +9,9 @@
  * key, Shift+F10) opens the menu as before.
  */
 
+/** A right press that stays this long with no drag opens the radial menu. */
+export const RIGHT_HOLD_MS = 320;
+
 let pressEvent = false; // a right press whose own contextmenu event has not come yet
 
 /** Note a right press on the drawing: its contextmenu event comes next. */

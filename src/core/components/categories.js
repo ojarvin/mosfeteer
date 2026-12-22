@@ -48,3 +48,20 @@ export function symbolCategories(types = symbolTypeNames) {
   groups.push({ title: 'Other', types: placeable.filter((type) => !grouped.has(type)) });
   return groups.filter((group) => group.types.length);
 }
+
+const DOMAIN_OF = { 'Signal flow': 'flow', 'Block diagram': 'flow', Logic: 'logic', Sequential: 'logic', 'Interfaces / ports': null, Other: null };
+const RAILS = new Set(['supply', 'ground', 'vcm']);
+
+/** What a drawing is mostly made of: 'flow' (a block diagram), 'logic' (gates
+ *  and flip-flops), or 'circuit', which an empty drawing is too. Ports, rails,
+ *  and junction dots are in all of them and do not count. */
+export function drawingDomain(circuit) {
+  const counts = { circuit: 0, flow: 0, logic: 0 };
+  for (const { type } of circuit.components.values()) {
+    if (RAILS.has(type) || type === 'solder') continue;
+    const category = SYMBOL_CATEGORY_RULES.find(([, rule]) => rule.test(type))?.[0] || 'Other';
+    const domain = category in DOMAIN_OF ? DOMAIN_OF[category] : 'circuit';
+    if (domain) counts[domain] += 1;
+  }
+  return Object.keys(counts).reduce((best, domain) => (counts[domain] > counts[best] ? domain : best), 'circuit');
+}

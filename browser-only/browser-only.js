@@ -23123,6 +23123,7 @@ __exports.capacitor = capacitor;
 
 __modules["src/core/components/categories.js"] = function (__require, __exports) {
 __exports.symbolCategories = symbolCategories;
+__exports.drawingDomain = drawingDomain;
 let symbolTypeNames; __bind(() => { ({ symbolTypeNames } = __require("src/core/components/index.js")); });
 const SYMBOL_CATEGORY_RULES = [
 ['Passives', /^(variable_)?(resistor|capacitor|inductor)$|^(impedance|transformer|diode)$/],
@@ -23148,6 +23149,18 @@ const groups = SYMBOL_CATEGORY_RULES.map(([title, rule]) => ({ title, types: pla
 const grouped = new Set(groups.flatMap((group) => group.types));
 groups.push({ title: 'Other', types: placeable.filter((type) => !grouped.has(type)) });
 return groups.filter((group) => group.types.length);
+}
+const DOMAIN_OF = { 'Signal flow': 'flow', 'Block diagram': 'flow', Logic: 'logic', Sequential: 'logic', 'Interfaces / ports': null, Other: null };
+const RAILS = new Set(['supply', 'ground', 'vcm']);
+function drawingDomain(circuit) {
+const counts = { circuit: 0, flow: 0, logic: 0 };
+for (const { type } of circuit.components.values()) {
+if (RAILS.has(type) || type === 'solder') continue;
+const category = SYMBOL_CATEGORY_RULES.find(([, rule]) => rule.test(type))?.[0] || 'Other';
+const domain = category in DOMAIN_OF ? DOMAIN_OF[category] : 'circuit';
+if (domain) counts[domain] += 1;
+}
+return Object.keys(counts).reduce((best, domain) => (counts[domain] > counts[best] ? domain : best), 'circuit');
 }
 __exports.SYMBOL_CATEGORY_RULES = SYMBOL_CATEGORY_RULES;
 __exports.roomyType = roomyType;
@@ -36064,6 +36077,34 @@ throw err;
 return marker;
 }
 __exports.PIN_RAIL_TYPES = PIN_RAIL_TYPES;
+};
+
+__modules["src/core/pin-run.js"] = function (__require, __exports) {
+__exports.pinRun = pinRun;
+let samePoint; __bind(() => { ({ samePoint } = __require("src/core/geometry.js")); });
+let pointOnPath; __bind(() => { ({ pointOnPath } = __require("src/core/wiring.js")); });
+function pinRun(circuit, ref) {
+const net = circuit.netOfTerminal(ref);
+const pin = circuit.components.get(ref.comp)?.terminalWorld(ref.term);
+if (!net || !pin) return null;
+const paths = net.paths();
+const at = paths.flatMap((path, branch) => (path.length > 1 && pointOnPath(pin, path) ? [branch] : []));
+if (at.length !== 1) return null;
+const branch = at[0];
+const path = paths[branch];
+const forward = samePoint(path[0], pin);
+if (!forward && !samePoint(path.at(-1), pin)) return null;
+const pins = net.terminalWorlds().filter((point) => !samePoint(point, pin));
+const stops = (point) => pins.some((other) => samePoint(other, point))
+|| paths.some((other, index) => index !== branch && pointOnPath(point, other));
+const run = [];
+for (let step = 1; step < path.length; step += 1) {
+const segment = forward ? step : path.length - step;
+run.push({ branch, segment });
+if (stops(path[forward ? segment : segment - 1])) break;
+}
+return run;
+}
 };
 
 __modules["src/core/plot-cursors.js"] = function (__require, __exports) {
@@ -51975,6 +52016,8 @@ let createCanvasDesk; __bind(() => { ({ createCanvasDesk } = __require("src/web/
 let GRID_INK, MATH_FONT_NAME; __bind(() => { ({ GRID_INK, MATH_FONT_NAME } = __require("src/core/style.js")); });
 let inputHint, usingTouch; __bind(() => { ({ inputHint, usingTouch } = __require("src/web/touch-bar.js")); });
 let touchSurface; __bind(() => { ({ touchSurface } = __require("src/web/touch-surface.js")); });
+let closeRadialMenu, moveRadialMenu, openRadialMenu, releaseRadialMenu; __bind(() => { ({ closeRadialMenu, moveRadialMenu, openRadialMenu, releaseRadialMenu } = __require("src/web/radial-menu.js")); });
+let RIGHT_HOLD_MS, noteRightPress; __bind(() => { ({ RIGHT_HOLD_MS, noteRightPress } = __require("src/web/right-press.js")); });
 let HOME_SCREEN_ADVICE, runsAsApp, wantsHomeScreen; __bind(() => { ({ HOME_SCREEN_ADVICE, runsAsApp, wantsHomeScreen } = __require("src/web/web-app.js")); });
 const rootEl = document.getElementById('atlas');
 const deskEl = document.getElementById('atlas-desk');
@@ -53745,11 +53788,7 @@ if (state) await reloadDesk({ quiet: true });
 }
 function openDesignMenu(tile, clientX, clientY) {
 if (!state || state.source !== 'workspace' || !tile) return;
-if (!pickedIds().includes(tile.id)) {
-state.picked = null;
-state.selected = tile.id;
-requestDraw();
-}
+pickForMenu(tile);
 const entries = pickedIds().map((id) => state.entries.get(id)).filter(Boolean);
 if (!entries.length) return;
 const one = entries.length === 1;
@@ -53765,6 +53804,45 @@ const danger = el('div', { class: 'context-menu-group context-menu-end' });
 appendContextItem(danger, one ? 'Delete…' : `Delete ${entries.length} designs…`, afterMenu(() => void deletePicked()), { shortcut: 'Del', danger: true });
 menu.append(group, danger);
 menu.querySelector('button:not(:disabled)')?.focus();
+}
+async function duplicateDesign(entry) {
+const { history: _history, names: _names, ...document } = (await persistence.load(entry.path)).state;
+for (let n = 1; ; n += 1) {
+const name = `${entry.name} copy${n > 1 ? ` ${n}` : ''}`;
+try {
+const saved = await persistence.save({ ...(entry.dir ? { dir: entry.dir } : {}), name }, document, { overwrite: false });
+logLine(`Copied ${entry.name} to ${saved.name}.`);
+if (state) await reloadDesk({ quiet: true, pick: saved.path });
+return;
+} catch (err) {
+if (err.code === 'exists') continue;
+logLine(`Cannot copy ${entry.name}: ${err.message || err}`, 'error');
+return;
+}
+}
+}
+function openDesignRing(tile, clientX, clientY) {
+if (!state || state.source !== 'workspace' || !tile) return null;
+pickForMenu(tile);
+const entries = pickedIds().map((id) => state.entries.get(id)).filter(Boolean);
+if (!entries.length) return null;
+const one = () => entries.length === 1;
+const radial = { kind: 'design', startClient: { x: clientX, y: clientY } };
+openRadialMenu(radial, { hub: one() ? entries[0].name : `${entries.length} designs`, items: [
+{ label: 'Open', icon: 'external', enabled: one, run: () => void openTile(tile) },
+{ label: 'Tags', icon: 'tag', run: () => openTagEditor(tile) },
+{ label: 'Duplicate', icon: 'copy', enabled: one, run: () => void duplicateDesign(entries[0]).catch((err) => logLine(`Cannot copy ${entries[0].name}: ${err.message || err}`, 'error')) },
+{ label: 'Delete', icon: 'trash', danger: true, run: () => void deletePicked() },
+{ label: 'Copy image', icon: 'picture', run: () => void copyPickedAsImage() },
+{ label: 'Rename', icon: 'text', enabled: one, run: () => openRenameField(tile) },
+] });
+return radial;
+}
+function pickForMenu(tile) {
+if (pickedIds().includes(tile.id)) return;
+state.picked = null;
+state.selected = tile.id;
+requestDraw();
 }
 async function saveTags(entry, text) {
 const tags = parseTags(text);
@@ -54800,7 +54878,14 @@ ev.preventDefault();
 stopAnimation();
 rootEl.setPointerCapture?.(ev.pointerId);
 const box = rootEl.getBoundingClientRect();
-state.drag = { zoomBox: { from: { x: ev.clientX - box.left, y: ev.clientY - box.top }, to: null } };
+const drag = { zoomBox: { from: { x: ev.clientX - box.left, y: ev.clientY - box.top }, to: null } };
+state.drag = drag;
+noteRightPress();
+drag.holdTimer = setTimeout(() => {
+if (state?.drag !== drag) return;
+const radial = openDesignRing(tileUnder(clientToWorld(ev.clientX, ev.clientY)), ev.clientX, ev.clientY);
+if (radial) state.drag = { radial };
+}, RIGHT_HOLD_MS);
 return;
 }
 if (ev.button !== 0 && ev.button !== 1) return;
@@ -54814,11 +54899,16 @@ if (!state || isFinger(ev)) return;
 state.pointer = { x: ev.clientX, y: ev.clientY };
 if (state.loupe) requestDraw();
 const drag = state.drag;
+if (drag?.radial) {
+moveRadialMenu(drag.radial, { x: ev.clientX, y: ev.clientY });
+return;
+}
 if (drag?.zoomBox) {
 const box = rootEl.getBoundingClientRect();
 const to = { x: ev.clientX - box.left, y: ev.clientY - box.top };
 const { from } = drag.zoomBox;
 drag.zoomBox.to = Math.hypot(to.x - from.x, to.y - from.y) >= 4 ? to : null;
+if (drag.zoomBox.to) clearTimeout(drag.holdTimer);
 syncZoomBox();
 return;
 }
@@ -54850,6 +54940,13 @@ if (drag?.moved) holdViewMoving(false);
 function onPointerUp(ev) {
 if (!state || isFinger(ev)) return;
 const drag = state.drag;
+clearTimeout(drag?.holdTimer);
+if (drag?.radial) {
+state.drag = null;
+if (ev.type === 'pointercancel') closeRadialMenu();
+else releaseRadialMenu(drag.radial, { x: ev.clientX, y: ev.clientY });
+return;
+}
 if (drag?.zoomBox) {
 state.drag = null;
 syncZoomBox();
@@ -54916,9 +55013,21 @@ tap: (ev) => { if (state) pickAt(ev); },
 doubleTap: onDoubleClick,
 hold(ev) {
 const hit = state && tileUnder(clientToWorld(ev.clientX, ev.clientY));
-if (!hit) return null;
-openDesignMenu(hit, ev.clientX, ev.clientY);
-return 'spent';
+const radial = hit && openDesignRing(hit, ev.clientX, ev.clientY);
+if (!radial) return null;
+state.drag = { radial };
+return 'radial';
+},
+move: (ev) => { if (state?.drag?.radial) moveRadialMenu(state.drag.radial, { x: ev.clientX, y: ev.clientY }); },
+radialEnd(ev) {
+const radial = state?.drag?.radial;
+if (!radial) return;
+state.drag = null;
+releaseRadialMenu(radial, { x: ev.clientX, y: ev.clientY }, { stay: true });
+},
+cancel() {
+if (state) state.drag = null;
+closeRadialMenu();
 },
 panStart(ev) {
 if (state) state.drag = { startX: ev.clientX, startY: ev.clientY, view: { ...state.view }, moved: false };
@@ -55338,6 +55447,7 @@ const plainMarkup = plainNameText;
 const beatLabel = (index) => plainMarkup(beatTitle(editor.circuit, index));
 const switchGroupName = (c) => (switchPhase(c) ? `${plainMarkup(switchPhase(c))} switches` : c.refdes);
 const allClosed = (groups, index) => groups.every((c) => (index === null ? switchState(c) : switchStateAt(editor.circuit, c.refdes, index)) === 'closed');
+const selectedSwitchesClosed = () => allClosed(selectedSwitchGroups(), activeBeatIndex());
 function flipSelectedSwitches() {
 const index = activeBeatIndex();
 const groups = selectedSwitchGroups({ onBeat: index !== null });
@@ -56901,6 +57011,7 @@ if (beatStripEl) beatWindow = floatingWindow(beatStripEl, { key: 'beats', place:
 }
 __exports.plainMarkup = plainMarkup;
 __exports.beatLabel = beatLabel;
+__exports.selectedSwitchesClosed = selectedSwitchesClosed;
 };
 
 __modules["src/web/bode-actions.js"] = function (__require, __exports) {
@@ -59184,6 +59295,7 @@ __modules["src/web/context-menu.js"] = function (__require, __exports) {
 __exports.closeComponentContextMenu = closeComponentContextMenu;
 __exports.appendContextItem = appendContextItem;
 __exports.appendContextSubmenu = appendContextSubmenu;
+__exports.setSwitchPhase = setSwitchPhase;
 __exports.hasComponentAttributes = hasComponentAttributes;
 __exports.openComponentAttributesMenu = openComponentAttributesMenu;
 __exports.labelHeading = labelHeading;
@@ -59521,16 +59633,17 @@ appendContextItem(submenu, label, () => selectSameTarget(criterion));
 }
 });
 }
+function setSwitchPhase(switches, source) {
+noteTip('phase-menu');
+commit(() => { for (const c of switches) editor.circuit.setValue(c.refdes, source); });
+logLine(`${switches.map((c) => c.refdes).join(', ')} ${source ? `on phase ${plainMarkup(source)}` : 'on no phase'}`);
+}
 function appendSwitchPhaseMenu(menu, target) {
 if (target.kind !== 'component' || !switchState(target.value)) return;
 const switches = selectedComps().filter((c) => switchState(c));
 const scope = switches.length ? switches : [target.value];
 const all = (test) => scope.every(test);
-const setPhase = (source) => {
-noteTip('phase-menu');
-commit(() => { for (const c of scope) editor.circuit.setValue(c.refdes, source); });
-logLine(`${scope.map((c) => c.refdes).join(', ')} ${source ? `on phase ${plainMarkup(source)}` : 'on no phase'}`);
-};
+const setPhase = (source) => setSwitchPhase(scope, source);
 appendContextSubmenu(menu, 'Phase', (submenu) => {
 for (const { key, source } of switchPhases(editor.circuit, { complements: true })) {
 appendContextItem(submenu, plainMarkup(source), () => setPhase(source), { active: all((c) => switchGroupKey(c) === key) });
@@ -60210,7 +60323,7 @@ ev.preventDefault();
 openContextMenuAt(ev.clientX, ev.clientY);
 });
 window.addEventListener('contextmenu', (ev) => {
-if (componentContextMenuEl?.contains(ev.target) || editor.radialMenuEl?.contains(ev.target)) ev.preventDefault();
+if (componentContextMenuEl?.contains(ev.target)) ev.preventDefault();
 }, true);
 window.addEventListener('pointerdown', (ev) => {
 if (componentContextMenuEl?.hidden || componentContextMenuEl.contains(ev.target)) return;
@@ -66509,6 +66622,9 @@ __exports.arrivalDirection = arrivalDirection;
 __exports.quickAddPlacement = quickAddPlacement;
 __exports.radialRingRadius = radialRingRadius;
 __exports.radialSector = radialSector;
+__exports.radialCenter = radialCenter;
+__exports.radialPick = radialPick;
+__exports.radialPages = radialPages;
 __exports.segmentsIntersect = segmentsIntersect;
 __exports.knifeCrossings = knifeCrossings;
 __exports.strokeCrossesPolyline = strokeCrossesPolyline;
@@ -66604,11 +66720,29 @@ function radialRingRadius(count, tile, gap) {
 if (count < 2) return 0;
 return Math.ceil((tile + gap) / (2 * Math.sin(Math.PI / count)));
 }
-function radialSector(dx, dy, count, deadZone = 18) {
+function radialSector(dx, dy, count, deadZone = 18, turn = 0) {
 if (!count || Math.hypot(dx, dy) < deadZone) return -1;
-const angle = Math.atan2(dx, -dy);
+const angle = Math.atan2(dx, -dy) - (turn * Math.PI) / 180;
 const step = (Math.PI * 2) / count;
 return ((Math.round(angle / step) % count) + count) % count;
+}
+function radialCenter(point, reach, size, margin = 8) {
+const fit = (v, room) => (room < 2 * (reach + margin) ? room / 2 : Math.max(reach + margin, Math.min(room - reach - margin, v)));
+return { x: fit(point.x, size.w), y: fit(point.y, size.h) };
+}
+function radialPick(pointer, { center, press, radius, count, turn = 0, tile, deadZone }) {
+if (Math.hypot(pointer.x - press.x, pointer.y - press.y) < deadZone) return -1;
+for (let index = 0; index < count; index += 1) {
+const angle = ((turn + (index / count) * 360) * Math.PI) / 180;
+const at = { x: center.x + radius * Math.sin(angle), y: center.y - radius * Math.cos(angle) };
+if (Math.hypot(pointer.x - at.x, pointer.y - at.y) <= tile / 2) return index;
+}
+if (Math.hypot(pointer.x - center.x, pointer.y - center.y) < deadZone) return -1;
+return radialSector(pointer.x - press.x, pointer.y - press.y, count, deadZone, turn);
+}
+function radialPages(items, max, more) {
+if (items.length <= max) return items;
+return [...items.slice(0, max - 1), more(items.slice(max - 1))];
 }
 function segmentsIntersect(a, b, c, d) {
 const orient = (p, q, r) => Math.sign((q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x));
@@ -67251,7 +67385,8 @@ steps: [
 'To open the menu of the selected object, tap **More** on the touch bar.',
 'Double-tap an empty area to open the parts list. To filter the list, tap its text field and type.',
 'To select a whole net, double-tap one of its wires and tap **Select whole net**.',
-'Hold a finger on the drawing to open the ring. Slide to an item and let go. You can also let go first and then tap an item.',
+'Hold a finger on an object or on the paper to open the ring. Slide to an item and let go. You can also let go first and then tap an item.',
+'To open the items below an item, slide past it. To go back, tap the center.',
 'To put a part, drag until the part is at the correct place, and then let go. Tap **Cancel** to stop.',
 'A part that you place, copy, or move shows above your finger. It lands there when you lift the finger.',
 'To turn a part that you drag, twist with a second finger. The part stays above the first finger. Move the second finger nearer or farther to zoom.',
@@ -67267,7 +67402,7 @@ steps: [
 'To zoom to the objects that you selected, tap **Fit**. Tap it again to see all of the drawing.',
 'To make a subscript or a superscript, tap **x₂** or **x²** next to the text field and type. Tap it again to go back to normal text. If you select text first, the button changes that text.',
 'To use a different wire shape or annotation, tap the tool and then tap it again. You can also hold the tool. Tap a different place to close the list.',
-'In the Atlas, double-tap a design to open it. Hold a design to open its menu.',
+'In the Atlas, double-tap a design to open it. Hold a design to open its ring.',
 'To see the name of a button, hold it. To open the menu of a beat or of a row in a list, hold it.',
 'In a plot or a reference window, two fingers also move the view and zoom. Double-tap to see it all. Tap a plot to read its values.',
 'If a window has more content below, its bottom edge fades. Drag up to see it, also from a plot.',
@@ -67282,6 +67417,27 @@ steps: [
 'A loupe above your finger shows the end of a wire larger as you draw it.',
 ],
 keywords: 'iphone phone android small screen landscape loupe magnifier ipad tablet touch finger pen pencil stylus pinch zoom pan tap hold select more rotate mirror flip twist subscript superscript',
+},
+{
+id: 'ring',
+title: 'Use the ring of actions',
+intro: 'The ring shows around the pointer and has the actions for the object below it. Each action stays at its place, so you can learn the direction.',
+steps: [
+'Hold the right mouse button on an object or on the paper. With touch, hold a finger there.',
+'Move to an item and let go. To close the ring with no action, let go in the center.',
+'An arrow on an item shows that it has more items. To open them, move past the item, or stay on it.',
+'You can also let go on such an item. Then the ring stays open for a click.',
+'On the paper, the ring adds parts. It shows circuit parts, blocks, or gates, as the drawing has. **More** has the others.',
+'On a part, the ring turns, copies, moves, and deletes it. **Change type** has all types that it can become.',
+'If you select more than one part first, the ring acts on all of them.',
+'On a pin or a wire, the ring names, highlights, or disconnects the net.',
+'On a text, a box, a line, or a plot, the ring changes its look or its settings.',
+'Drag a wire from a pin and let go in empty space. Then click the part to connect, or type its name.',
+'When a part follows the mouse, hold the right button to turn it, flip it, or change its type.',
+'In the Atlas, hold the right button on a design to open, copy, or rename it.',
+],
+keywords: 'radial marking pie menu right hold flick gesture context swap',
+doc: 'editor.md',
 },
 {
 id: 'app',
@@ -69700,6 +69856,7 @@ __exports.symbolPreviewSvg = symbolPreviewSvg;
 __exports.updateInsertMenu = updateInsertMenu;
 __exports.openQuickAdd = openQuickAdd;
 __exports.closeQuickAdd = closeQuickAdd;
+__exports.placeAtWireEnd = placeAtWireEnd;
 __exports.openSwapPicker = openSwapPicker;
 __exports.openShapeSwapPicker = openShapeSwapPicker;
 __exports.swapParts = swapParts;
@@ -70093,7 +70250,7 @@ if (score >= 0) scored.push([key, score]);
 }
 return scored.sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 10).map(([type]) => type);
 }
-function openQuickAdd({ clientX, clientY, point, fromWire = false, swap = null }) {
+function openQuickAdd({ clientX, clientY, point, fromWire = false, swap = null, query = '' }) {
 closeQuickAdd({ cancel: false });
 const el = document.createElement('div');
 el.className = 'quick-add glass';
@@ -70103,6 +70260,7 @@ const input = document.createElement('input');
 input.name = 'quick-add';
 input.type = 'text';
 input.className = 'quick-add-input';
+input.value = query;
 input.placeholder = swap ? `${swap.refs.length > 1 ? `${swap.refs.length} ${swap.shapes ? 'shapes' : 'parts'}` : swap.refs[0]} becomes…` : 'Add part…';
 input.setAttribute('aria-label', 'Filter parts');
 input.autocomplete = 'off';
@@ -70112,7 +70270,7 @@ list.className = 'quick-add-list';
 list.setAttribute('role', 'listbox');
 el.append(input, list);
 document.body.appendChild(el);
-editor.quickAdd = { point, fromWire, swap, query: '', index: 0, el, input, list };
+editor.quickAdd = { point, fromWire, swap, query, index: 0, el, input, list };
 renderQuickAdd();
 const rect = el.getBoundingClientRect();
 const left = Math.max(8, Math.min(clientX + 12, window.innerWidth - rect.width - 8));
@@ -70202,6 +70360,9 @@ if (swap) {
 swapParts(swap.refs, type);
 return;
 }
+placeAtWireEnd(type, point, { fromWire });
+}
+function placeAtWireEnd(type, point, { fromWire = true } = {}) {
 editor.cursor = { ...point };
 if (type === '@open' || type === '@netlabel') {
 const pin = editor.wire?.source?.refdes ? { comp: editor.wire.source.refdes, term: editor.wire.source.term } : null;
@@ -72139,6 +72300,7 @@ __exports.connectWireToTerminal = connectWireToTerminal;
 __exports.endGestureWire = endGestureWire;
 __exports.beginObjectMove = beginObjectMove;
 __exports.armModalMove = armModalMove;
+__exports.moveSelection = moveSelection;
 __exports.beginCopySource = beginCopySource;
 __exports.removableVertexAt = removableVertexAt;
 __exports.snappedWorld = snappedWorld;
@@ -72214,7 +72376,8 @@ let installIcons; __bind(() => { ({ installIcons } = __require("src/web/icons.js
 let noteTip, tutorialTargetRects, syncTutorial, installOnboarding; __bind(() => { ({ noteTip, tutorialTargetRects, syncTutorial, installOnboarding } = __require("src/web/onboarding.js")); });
 let ALIGN_SOURCE_HINT, worldPerPixel, alignOverlay, keptAlignSelection, alignMouseDown, installAlignPanel; __bind(() => { ({ ALIGN_SOURCE_HINT, worldPerPixel, alignOverlay, keptAlignSelection, alignMouseDown, installAlignPanel } = __require("src/web/align-tool.js")); });
 let renderHelpSearch, showHelp, installHelp; __bind(() => { ({ renderHelpSearch, showHelp, installHelp } = __require("src/web/help.js")); });
-let openRadialMenu, highlightRadial, closeRadialMenu, finishRadialMenu, inRadialCenter, keepRadialMenu; __bind(() => { ({ openRadialMenu, highlightRadial, closeRadialMenu, finishRadialMenu, inRadialCenter, keepRadialMenu } = __require("src/web/radial-menu.js")); });
+let closeRadialMenu, moveRadialMenu, releaseRadialMenu; __bind(() => { ({ closeRadialMenu, moveRadialMenu, releaseRadialMenu } = __require("src/web/radial-menu.js")); });
+let openCanvasRing, openWireEndRing; __bind(() => { ({ openCanvasRing, openWireEndRing } = __require("src/web/radial-rings.js")); });
 let logLine, hintLine, clearHint, applyLogDrawerEvent, openCommandLine, logCommand, announce, noteActionPrevented, renderStatus, installStatusBar; __bind(() => { ({ logLine, hintLine, clearHint, applyLogDrawerEvent, openCommandLine, logCommand, announce, noteActionPrevented, renderStatus, installStatusBar } = __require("src/web/status-bar-ui.js")); });
 let resetCheckState, clearCheckReport, clearDiagnosticFocus, renderCheckSummary, runCheck, installDesignCheckUi; __bind(() => { ({ resetCheckState, clearCheckReport, clearDiagnosticFocus, renderCheckSummary, runCheck, installDesignCheckUi } = __require("src/web/design-check-ui.js")); });
 let partialVertexPicks, selectAllNetIds; __bind(() => { ({ partialVertexPicks, selectAllNetIds } = __require("src/core/selection.js")); });
@@ -72223,7 +72386,7 @@ let paneSize, viewFromCenter, resizeView, syncViewToPane, minViewW, maxViewW, fo
 let adoptDrawing, patchChildren, patchDrawing; __bind(() => { ({ adoptDrawing, patchChildren, patchDrawing } = __require("src/web/svg-patch.js")); });
 let syncAnalysisDock, setAnalysisPick, completeAnalysisPick, installAnalysisUi, toggleAnalysisDock; __bind(() => { ({ syncAnalysisDock, setAnalysisPick, completeAnalysisPick, installAnalysisUi, toggleAnalysisDock } = __require("src/web/analysis-ui.js")); });
 let closeComponentContextMenu, openContextMenuAt, installContextMenu; __bind(() => { ({ closeComponentContextMenu, openContextMenuAt, installContextMenu } = __require("src/web/context-menu.js")); });
-let installRightPress, noteRightPress; __bind(() => { ({ installRightPress, noteRightPress } = __require("src/web/right-press.js")); });
+let RIGHT_HOLD_MS, installRightPress, noteRightPress; __bind(() => { ({ RIGHT_HOLD_MS, installRightPress, noteRightPress } = __require("src/web/right-press.js")); });
 let installDoubleTaps, touchSurface; __bind(() => { ({ installDoubleTaps, touchSurface } = __require("src/web/touch-surface.js")); });
 let installTouchBar, selectingMore, syncTouchBar, usingTouch; __bind(() => { ({ installTouchBar, selectingMore, syncTouchBar, usingTouch } = __require("src/web/touch-bar.js")); });
 let fingerDown, onFingersChange; __bind(() => { ({ fingerDown, onFingersChange } = __require("src/web/finger-watch.js")); });
@@ -72248,7 +72411,7 @@ let installCommandLine; __bind(() => { ({ installCommandLine } = __require("src/
 let atlasOpen, installAtlas, onAtlasKey, openAtlas; __bind(() => { ({ atlasOpen, installAtlas, onAtlasKey, openAtlas } = __require("src/web/atlas.js")); });
 let revealStartup; __bind(() => { ({ revealStartup } = __require("src/web/startup.js")); });
 let toggleSelectedLabelFont, updateStyleControls, installStyleControls; __bind(() => { ({ toggleSelectedLabelFont, updateStyleControls, installStyleControls } = __require("src/web/style-controls.js")); });
-let onInsertKey, rememberInsertType, updateInsertMenu, openQuickAdd, closeQuickAdd, openShapeSwapPicker, openSwapPicker; __bind(() => { ({ onInsertKey, rememberInsertType, updateInsertMenu, openQuickAdd, closeQuickAdd, openShapeSwapPicker, openSwapPicker } = __require("src/web/insert-menu.js")); });
+let onInsertKey, rememberInsertType, updateInsertMenu, closeQuickAdd, openShapeSwapPicker, openSwapPicker; __bind(() => { ({ onInsertKey, rememberInsertType, updateInsertMenu, closeQuickAdd, openShapeSwapPicker, openSwapPicker } = __require("src/web/insert-menu.js")); });
 let editValues; __bind(() => { ({ editValues } = __require("src/web/value-edit.js")); });
 let beginPorts, installPortTool; __bind(() => { ({ beginPorts, installPortTool } = __require("src/web/port-tool.js")); });
 let noteSelectionForTips, openArrangePicker; __bind(() => { ({ noteSelectionForTips, openArrangePicker } = __require("src/web/arrange-ui.js")); });
@@ -72362,7 +72525,6 @@ presenter: { get: () => presenter, set: (value) => { presenter = value; } },
 previewRevision: { get: () => previewRevision, set: (value) => { previewRevision = value; } },
 previewTransaction: { get: () => previewTransaction, set: (value) => { previewTransaction = value; } },
 quickAdd: { get: () => quickAdd, set: (value) => { quickAdd = value; } },
-radialMenuEl: { get: () => radialMenuEl, set: (value) => { radialMenuEl = value; } },
 remoteConflictLogged: { get: () => remoteConflictLogged, set: (value) => { remoteConflictLogged = value; } },
 restoredDraftPath: { get: () => restoredDraftPath, set: (value) => { restoredDraftPath = value; } },
 routeChoiceExposed: { get: () => routeChoiceExposed, set: (value) => { routeChoiceExposed = value; } },
@@ -74865,7 +75027,9 @@ function cancelDrag() {
 if (drag?.mode === 'radialpending' || drag?.mode === 'radial') {
 window.clearTimeout(drag.holdTimer);
 closeRadialMenu();
+const { kind } = drag;
 drag = null;
+if (kind === 'drop') endGestureWire();
 render();
 return;
 }
@@ -75675,8 +75839,8 @@ return false;
 }
 return true;
 }
-let radialMenuEl = null;
 function radialTarget(w) {
+if (mode === 'insert' && pendingPlace?.kind === 'component') return { kind: 'ghost' };
 const target = targetAt(w);
 if (!target) return { kind: 'paper' };
 if (target.kind === 'pin') {
@@ -75685,7 +75849,11 @@ return isPinDragCandidate(component?.def) ? { kind: 'pin', refdes: target.refdes
 }
 if (target.kind === 'part') return { kind: 'part', refdes: target.refdes };
 if (target.kind === 'wire') return { kind: 'wire', netId: target.hit.net.id, wireKey: `${target.hit.net.id}:${target.hit.branch}:${target.hit.seg}` };
-return null;
+return target.label ? { kind: 'label', labelId: target.label.id } : null;
+}
+function openRadial(press, show = openCanvasRing) {
+drag = Object.assign(press, { mode: 'radial', done: () => { if (drag === press) drag = null; } });
+show(press);
 }
 let gestureWire = false;
 function beginPinWire(moveDrag, w) {
@@ -75829,8 +75997,7 @@ endGestureWire();
 render();
 return;
 }
-render();
-openQuickAdd({ clientX: ev.clientX, clientY: ev.clientY, point: { ...cursor }, fromWire: true });
+openRadial({ kind: 'drop', startClient: { x: ev.clientX, y: ev.clientY }, startWorld: { ...cursor }, point: { ...cursor } }, openWireEndRing);
 }
 function pressInMoveMode(ev, startWorld, startClient) {
 const moveWireHit = pickWire(startWorld);
@@ -76069,8 +76236,8 @@ if (target) {
 closeComponentContextMenu();
 drag = { mode: 'radialpending', ...target, startClient, startWorld };
 drag.holdTimer = window.setTimeout(() => {
-if (drag?.mode === 'radialpending') openRadialMenu(drag);
-}, 320);
+if (drag?.mode === 'radialpending') openRadial(drag);
+}, RIGHT_HOLD_MS);
 return;
 }
 drag = { mode: 'zoom', startClient, startWorld, moved: false, rubber: null, contextOnRelease: true };
@@ -76597,6 +76764,12 @@ modal: true,
 detached: moveMode === 'detached',
 });
 }
+function moveSelection(world, client) {
+activateMove('connected');
+cursor = snappedWorld(world);
+if (multi.size) armModalMove({ refdes: selected || [...multi][0] }, world, client);
+else if (selectedLabel()) armModalLabelMove(selectedLabel(), world, client);
+}
 function finishMoveMutation(moveDrag) {
 if (!moveDrag.moved) return;
 const refs = [...moveDrag.origins.keys()];
@@ -77054,6 +77227,11 @@ scheduleInteractionRender();
 }
 function canvasMouseMove(ev) {
 if (quickAdd) return;
+if (drag?.mode === 'radial') {
+if (drag.kind !== 'ghost' && drag.kind !== 'drop') updateCursorFromEvent(ev);
+moveRadialMenu(drag, { x: ev.clientX, y: ev.clientY });
+return;
+}
 const { w, cursorChanged } = updateCursorFromEvent(ev);
 if (!drag) {
 updateCanvasHover(w);
@@ -77072,16 +77250,14 @@ return;
 const movedOut = dragMoved(drag.startWorld, drag.startClient, w, ev);
 const movedWorld = constrainedWorld(drag.startWorld, w, ev.shiftKey);
 if (drag.modal) drag.shift = ev.shiftKey;
-if (drag.mode === 'radialpending' || drag.mode === 'radial') {
+if (drag.mode === 'radialpending') {
 const dx = ev.clientX - drag.startClient.x;
 const dy = ev.clientY - drag.startClient.y;
-if (drag.mode === 'radialpending' && Math.hypot(dx, dy) > 10) {
+if (Math.hypot(dx, dy) > 10) {
 window.clearTimeout(drag.holdTimer);
 drag = { mode: 'zoom', startClient: drag.startClient, startWorld: drag.startWorld, moved: true, rubber: null };
 canvasMouseMove(ev);
-return;
 }
-if (drag.mode === 'radial') highlightRadial(dx, dy);
 return;
 }
 if (drag.mode === 'move' && drag.pinGrab && !drag.moved && movedOut) {
@@ -77559,9 +77735,8 @@ openContextMenuAt(ev.clientX, ev.clientY);
 return;
 }
 if (drag.mode === 'radial') {
-const radial = drag;
-drag = null;
-finishRadialMenu(radial, { x: ev.clientX, y: ev.clientY });
+releaseRadialMenu(drag, { x: ev.clientX, y: ev.clientY });
+render();
 return;
 }
 if (drag.mode === 'pan') {
@@ -77923,20 +78098,13 @@ openContextMenuAt(ev.clientX, ev.clientY);
 return 'spent';
 }
 closeComponentContextMenu();
-drag = { mode: 'radialpending', ...target, startClient: { x: ev.clientX, y: ev.clientY }, startWorld };
-openRadialMenu(drag);
+openRadial({ ...target, startClient: { x: ev.clientX, y: ev.clientY }, startWorld });
 return 'radial';
 },
 radialEnd(ev) {
-const radial = drag;
-if (radial?.mode !== 'radial') return;
-const finish = (client) => {
-drag = null;
-finishRadialMenu(radial, client);
-};
-const client = { x: ev.clientX, y: ev.clientY };
-if (!radial.stack.length && inRadialCenter(radial, client)) keepRadialMenu(radial, finish);
-else finish(client);
+if (drag?.mode !== 'radial') return;
+releaseRadialMenu(drag, { x: ev.clientX, y: ev.clientY }, { stay: true });
+render();
 },
 panStart(ev) {
 const startClient = { x: ev.clientX, y: ev.clientY };
@@ -84363,188 +84531,42 @@ document.body.append(frame);
 
 __modules["src/web/radial-menu.js"] = function (__require, __exports) {
 __exports.openRadialMenu = openRadialMenu;
-__exports.highlightRadial = highlightRadial;
+__exports.moveRadialMenu = moveRadialMenu;
 __exports.closeRadialMenu = closeRadialMenu;
-__exports.inRadialCenter = inRadialCenter;
+__exports.dismissRadialMenu = dismissRadialMenu;
+__exports.releaseRadialMenu = releaseRadialMenu;
 __exports.keepRadialMenu = keepRadialMenu;
-__exports.finishRadialMenu = finishRadialMenu;
-let getSymbol; __bind(() => { ({ getSymbol } = __require("src/core/components/index.js")); });
-let snap, GRID; __bind(() => { ({ snap, GRID } = __require("src/core/grid.js")); });
-let NET_HIGHLIGHT_COLORS; __bind(() => { ({ NET_HIGHLIGHT_COLORS } = __require("src/core/model.js")); });
-let addPinRail; __bind(() => { ({ addPinRail } = __require("src/core/pin-rails.js")); });
-let addTerminalStubs; __bind(() => { ({ addTerminalStubs } = __require("src/core/stubs.js")); });
-let swapCandidates; __bind(() => { ({ swapCandidates } = __require("src/core/swap.js")); });
-let setHighlightFrom; __bind(() => { ({ setHighlightFrom } = __require("src/core/beats.js")); });
-let resolveColor; __bind(() => { ({ resolveColor } = __require("src/core/style.js")); });
-let radialRingRadius, radialSector, quickAddPlacement; __bind(() => { ({ radialRingRadius, radialSector, quickAddPlacement } = __require("src/web/gestures.js")); });
+let radialCenter, radialPages, radialPick, radialRingRadius; __bind(() => { ({ radialCenter, radialPages, radialPick, radialRingRadius } = __require("src/web/gestures.js")); });
+let COLOR_PALETTE; __bind(() => { ({ COLOR_PALETTE } = __require("src/core/style.js")); });
 let ICON_PATHS; __bind(() => { ({ ICON_PATHS } = __require("src/web/icons.js")); });
-let noteTip; __bind(() => { ({ noteTip } = __require("src/web/onboarding.js")); });
-let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
-let clientToWorld; __bind(() => { ({ clientToWorld } = __require("src/web/canvas-view.js")); });
-let selectContextTarget; __bind(() => { ({ selectContextTarget } = __require("src/web/context-menu.js")); });
-let PLACEMENT_LABELS, shortPlacementLabel; __bind(() => { ({ PLACEMENT_LABELS, shortPlacementLabel } = __require("src/web/toolbar.js")); });
-let beginPlacing, swapParts, symbolPreviewSvg; __bind(() => { ({ beginPlacing, swapParts, symbolPreviewSvg } = __require("src/web/insert-menu.js")); });
-let placeNetLabelAt; __bind(() => { ({ placeNetLabelAt } = __require("src/web/annotation-tools.js")); });
-let activeBeatIndex; __bind(() => { ({ activeBeatIndex } = __require("src/web/beats-ui.js")); });
-let logLine; __bind(() => { ({ logLine } = __require("src/web/status-bar-ui.js")); });
-let activateAlign, activateCopy, activateMove, applyEditorSelection, applyJson, armModalMove, beginCopySource, commit, deleteSelection, editSelectionText, render, selectedTransform, snapshot, startWireFromPoint, stubSelection, tidyNow; __bind(() => { ({ activateAlign, activateCopy, activateMove, applyEditorSelection, applyJson, armModalMove, beginCopySource, commit, deleteSelection, editSelectionText, render, selectedTransform, snapshot, startWireFromPoint, stubSelection, tidyNow } = __require("src/web/main.js")); });
+let symbolPreviewSvg; __bind(() => { ({ symbolPreviewSvg } = __require("src/web/insert-menu.js")); });
+const WHEEL = `conic-gradient(${['red', 'yellow', 'green', 'teal', 'blue', 'purple', 'red'].map((name) => COLOR_PALETTE[name]).join(', ')})`;
 const TILE = 64;
-function edit(fn) {
-const before = snapshot();
-const result = commit(fn);
-if (result === false) applyJson(before);
-return result || null;
-}
+const GAP = 10;
 const DEAD_ZONE = 22;
 const DWELL_MS = 380;
-const part = (type, label = shortPlacementLabel(type)) => ({
-label,
-title: PLACEMENT_LABELS[type] || label,
-symbol: type,
-run: () => beginPlacing(type),
-});
-const PALETTE = [
-{ ...part('nmos', 'NMOS'), children: [part('nmos', 'NMOS'), part('nmosb', 'NMOS bulk'), part('npn', 'NPN')] },
-{ ...part('resistor', 'Passives'), children: [
-part('resistor', 'R'), part('capacitor', 'C'), part('inductor', 'L'), part('transformer', 'T'), part('impedance', 'Z'), part('diode', 'Diode'),
-part('variable_resistor', 'Var. R'), part('variable_capacitor', 'Var. C'), part('variable_inductor', 'Var. L'),
-] },
-{ ...part('switch_open', 'Switches'), children: [part('switch_open', 'Open'), part('switch_closed', 'Closed'), part('chopper', 'Chopper')] },
-{ ...part('current_source', 'Sources'), children: [part('current_source', 'I'), part('voltage_source', 'V'), part('vccs', 'VCCS'), part('vcvs', 'VCVS')] },
-{ ...part('ground', 'Rails'), children: [part('ground', 'Ground'), part('supply', 'Supply'), part('vcm', 'VCM')] },
-{ ...part('port', 'Ports'), children: [part('input', 'In'), part('output', 'Out'), part('inputoutput', 'In/out'), part('port', 'Port')] },
-{ ...part('opamp', 'Macros'), children: [
-part('opamp', 'Op-amp'), part('opamp_diff', 'Diff'), part('opamp_diff_cmfb', 'CMFB'), part('gm', 'Gm'), part('gm_cmfb', 'Gm CMFB'),
-part('comparator', 'Comp.'), part('comparator_clocked', 'Clk. comp.'), part('adc', 'ADC'), part('dac', 'DAC'),
-] },
-{ ...part('pmos', 'PMOS'), children: [part('pmos', 'PMOS'), part('pmosb', 'PMOS bulk'), part('pnp', 'PNP')] },
-];
-function pinRail(type, label) {
-return {
-label,
-symbol: type,
-enabled: (radial) => !radial.connected,
-run: (radial) => {
-const marker = edit(() => addPinRail(editor.circuit, radial.ref, type));
-if (marker) logLine(`${marker.refdes} (${type}) on ${radial.refdes}.${radial.term}`);
-},
-};
-}
-function addPinPort(circuit, radial, type) {
-const component = circuit.getComponent(radial.refdes);
-const def = component.terminalDefs.find((terminal) => terminal.name === radial.term);
-const pin = component.terminalWorld(radial.term);
-const dir = circuit._pinDir(component, def, pin.x, pin.y);
-const point = { x: pin.x + dir.x * GRID * 2, y: pin.y + dir.y * GRID * 2 };
-const placement = quickAddPlacement(getSymbol(type), point, dir);
-const port = circuit.addComponent(type, { x: placement.x, y: placement.y, rotation: placement.rotation, mirrorX: placement.mirrorX, mirrorY: placement.mirrorY });
-circuit.connect(`${radial.refdes}.${radial.term}`, `${port.refdes}.${placement.terminal}`);
-return port;
-}
-const pinPort = (type, label) => ({
-label,
-symbol: type,
-enabled: (radial) => !radial.connected,
-run: (radial) => {
-const port = edit(() => addPinPort(editor.circuit, radial, type));
-if (port) logLine(`${port.refdes} on ${radial.refdes}.${radial.term}`);
-},
-});
-const PIN_RING = [
-pinRail('supply', 'Supply'),
-{ label: 'Stub + label', icon: 'stub', enabled: (radial) => !radial.connected,
-run: (radial) => {
-const out = edit(() => addTerminalStubs(editor.circuit, [radial.refdes], { terms: [`${radial.refdes}.${radial.term}`] }));
-if (out?.stubs.length) logLine(`${out.stubs[0].ref}: stub labeled ${out.stubs[0].name}`);
-else if (out) logLine(`Cannot add a stub at ${radial.refdes}.${radial.term}, because it makes a short circuit.`, 'error');
-} },
-{ ...pinPort('output', 'Port'), children: [pinPort('input', 'In'), pinPort('output', 'Out'), pinPort('inputoutput', 'In/out'), pinPort('port', 'Port')] },
-pinRail('ground', 'Ground'),
-pinRail('vcm', 'VCM'),
-{ label: 'Wire', icon: 'wire', run: (radial) => startWireFromPoint(radial.point) },
-];
-function partRing(radial) {
-const component = editor.circuit.components.get(radial.refdes);
-const swaps = component ? swapCandidates(component.type).slice(0, 8) : [];
-if (!swaps.length) return LEGACY_PART_RING;
-return swaps.map((type) => ({
-label: shortPlacementLabel(type),
-title: PLACEMENT_LABELS[type] || type,
-symbol: type,
-run: () => swapParts([radial.refdes], type),
-}));
-}
-const LEGACY_PART_RING = [
-{ label: 'Rotate', icon: 'rotate', run: () => selectedTransform('rotate') },
-{ label: 'Mirror H', icon: 'mirror-x', run: () => selectedTransform('mirror-x') },
-{ label: 'Mirror V', icon: 'mirror-y', run: () => selectedTransform('mirror-y') },
-{ label: 'Delete', icon: 'trash', danger: true, run: () => deleteSelection() },
-{ label: 'Copy', icon: 'copy', run: (radial, at) => {
-activateCopy();
-if (editor.copyMode) beginCopySource(at.world, at.client);
-} },
-{ label: 'Move', icon: 'move', run: (radial, at) => {
-activateMove('connected');
-if (!editor.moveMode || !editor.circuit.components.has(radial.refdes)) return;
-editor.cursor = { x: snap(at.world.x), y: snap(at.world.y) };
-armModalMove({ refdes: radial.refdes }, at.world, at.client);
-} },
-{ label: 'Align', icon: 'align', run: () => activateAlign() },
-{ label: 'Wire stubs', icon: 'stub', run: () => stubSelection() },
-];
-function setHighlight(circuit, netId, color) {
-const net = circuit.nets.get(netId);
-if (!net) return;
-const beat = activeBeatIndex();
-if (beat === null) circuit.setNetHighlight(net, color);
-else setHighlightFrom(circuit, beat, circuit.netGroupKey(net), color);
-}
-const highlightItem = (color) => ({
-label: color || 'None',
-swatch: color ? resolveColor(color) : null,
-icon: color ? null : 'x-circle',
-run: (radial) => edit(() => setHighlight(editor.circuit, radial.netId, color)),
-});
-const WIRE_RING = [
-{ label: 'Name net', icon: 'text', run: (radial) => {
-applyEditorSelection({ kind: 'wire', id: radial.wireKey });
-editSelectionText();
-} },
-{ label: 'Net label', icon: 'tag', run: (radial) => {
-placeNetLabelAt(radial.point);
-render();
-} },
-{ label: 'Highlight', icon: 'highlight', children: [...NET_HIGHLIGHT_COLORS.slice(0, 7).map(highlightItem), highlightItem(null)] },
-{ label: 'Tidy', icon: 'route-orthogonal', run: (radial) => {
-applyEditorSelection({ kind: 'wire', id: radial.wireKey });
-tidyNow();
-} },
-{ label: 'Delete run', icon: 'trash', danger: true, run: (radial) => {
-applyEditorSelection({ kind: 'wire', id: radial.wireKey });
-deleteSelection();
-} },
-{ label: 'Wire from', icon: 'wire', run: (radial) => startWireFromPoint(radial.point) },
-];
-function ringFor(radial) {
-if (radial.kind === 'paper') return { items: PALETTE, hub: 'Insert' };
-if (radial.kind === 'pin') return { items: PIN_RING, hub: `${radial.refdes}.${radial.term}` };
-if (radial.kind === 'wire') {
-const net = editor.circuit.nets.get(radial.netId);
-return { items: WIRE_RING, hub: net?.name ? net.name.replace(/[_^{}]/g, '') : 'net' };
-}
-return { items: partRing(radial), hub: radial.refdes };
-}
-function itemEl(item, index, count, enabled) {
+const PAST = 6;
+const RING_MAX = 10;
+let open = null;
+let menuEl = null;
+const childrenOf = (radial, item) => (typeof item.children === 'function' ? item.children(radial) : item.children);
+const pages = (items) => radialPages(items, RING_MAX, (rest) => ({ label: 'More', icon: 'more', children: pages(rest) }));
+function itemEl(item, angle, index, enabled) {
 const el = document.createElement('div');
 el.className = `radial-item glass${item.danger ? ' danger' : ''}${enabled ? '' : ' disabled'}${item.children ? ' has-children' : ''}`;
 el.setAttribute('role', 'menuitem');
 if (!enabled) el.setAttribute('aria-disabled', 'true');
-el.style.setProperty('--radial-angle', `${(index / count) * 360}deg`);
+el.style.setProperty('--radial-angle', `${angle}deg`);
 el.style.setProperty('--radial-delay', `${index * 14}ms`);
-if (item.swatch) {
+if (item.wheel) {
+el.style.setProperty('--radial-wheel', WHEEL);
+el.innerHTML = '<span class="radial-swatch radial-wheel" aria-hidden="true"></span>';
+} else if (item.swatch) {
 el.classList.add('swatch-item');
 el.style.setProperty('--radial-swatch', item.swatch);
 el.innerHTML = '<span class="radial-swatch" aria-hidden="true"></span>';
+} else if (item.glyph) {
+el.innerHTML = `<b class="button-icon radial-glyph" aria-hidden="true">${item.glyph}</b>`;
 } else if (item.symbol) {
 el.classList.add('symbol-item');
 el.innerHTML = `<span class="radial-symbol" aria-hidden="true">${symbolPreviewSvg(item.symbol)}</span>`;
@@ -84558,143 +84580,583 @@ text.textContent = item.label;
 el.appendChild(text);
 return el;
 }
-function showRing(radial, items, hubText) {
-const menu = editor.radialMenuEl;
-radial.items = items;
-radial.enabled = items.map((item) => !item.enabled || item.enabled(radial));
-radial.active = -1;
-menu.style.setProperty('--radial-radius', `${radialRingRadius(Math.max(items.length, 6), TILE, 10)}px`);
-for (const el of menu.querySelectorAll('.radial-item')) el.remove();
-menu.querySelector('.radial-hub').textContent = hubText;
-menu.classList.toggle('nested', radial.stack.length > 0);
-items.forEach((item, index) => menu.appendChild(itemEl(item, index, items.length, radial.enabled[index])));
+const angleOf = (ring, index) => ring.turn + (index / ring.items.length) * 360;
+const reachOf = (ring) => ring.radius + TILE / 2;
+const from = (ring, client) => Math.hypot(client.x - ring.center.x, client.y - ring.center.y);
+function ringOf(radial, items, { hub, point, press = point, turn = 0, parent = null }) {
+const listed = pages(items);
+const radius = radialRingRadius(Math.max(listed.length, 6), TILE, GAP);
+const center = radialCenter(point, radius + TILE / 2, { w: window.innerWidth, h: window.innerHeight });
+return { items: listed, enabled: listed.map((item) => !item.enabled || !!item.enabled(radial)), hub, radius, center, press, turn, parent, active: -1, fresh: true, armed: false };
 }
-function openRadialMenu(radial) {
-noteTip('radial');
-window.clearTimeout(radial.holdTimer);
-radial.mode = 'radial';
-radial.point = { x: snap(radial.startWorld.x), y: snap(radial.startWorld.y) };
-if (radial.kind === 'part' || radial.kind === 'pin') {
-const comp = editor.circuit.components.get(radial.refdes);
-if (comp) selectContextTarget({ kind: 'component', value: comp });
-}
-if (radial.kind === 'pin') {
-radial.ref = { comp: radial.refdes, term: radial.term };
-radial.connected = !!editor.circuit.netOfTerminal(radial.ref);
-radial.point = editor.circuit.components.get(radial.refdes)?.terminalWorld(radial.term) || radial.point;
-}
-radial.stack = [];
-render();
-editor.radialMenuEl?.remove();
-const menu = document.createElement('div');
-menu.className = `radial-menu radial-${radial.kind || 'part'}`;
-menu.setAttribute('role', 'menu');
-menu.style.left = `${radial.startClient.x}px`;
-menu.style.top = `${radial.startClient.y}px`;
-menu.style.setProperty('--radial-tile', `${TILE}px`);
-menu.innerHTML = '<svg class="radial-trail" aria-hidden="true"><line x1="0" y1="0" x2="0" y2="0"/></svg>';
-const hub = document.createElement('div');
-hub.className = 'radial-hub glass';
-menu.appendChild(hub);
-editor.radialMenuEl = menu;
-const ring = ringFor(radial);
-radial.hub = ring.hub;
-showRing(radial, ring.items, ring.hub);
-document.body.appendChild(menu);
-}
-function sectorAt(radial, dx, dy) {
-const sector = radialSector(dx, dy, radial.items.length, DEAD_ZONE);
-return sector >= 0 && radial.enabled[sector] ? sector : -1;
-}
-function highlightRadial(dx, dy) {
-const radial = editor.drag;
-const menu = editor.radialMenuEl;
-if (!menu || radial?.mode !== 'radial') return;
-menu.querySelector('.radial-trail line')?.setAttribute('x2', String(dx));
-menu.querySelector('.radial-trail line')?.setAttribute('y2', String(dy));
-const sector = sectorAt(radial, dx, dy);
-if (sector === radial.active) return;
-radial.active = sector;
-[...menu.querySelectorAll('.radial-item')].forEach((el, index) => el.classList.toggle('active', index === sector));
+function drawRing(radial) {
+const { ring } = radial;
 window.clearTimeout(radial.dwellTimer);
-const item = radial.items[sector];
-if (item?.children) {
-radial.dwellTimer = window.setTimeout(() => {
-if (editor.drag !== radial || radial.active !== sector) return;
-radial.stack.push({ items: radial.items, hub: menu.querySelector('.radial-hub').textContent });
-showRing(radial, item.children, item.label);
-}, DWELL_MS);
-} else if (sector < 0 && radial.stack.length) {
-radial.dwellTimer = window.setTimeout(() => {
-if (editor.drag !== radial || radial.active !== -1 || !radial.stack.length) return;
-const back = radial.stack.pop();
-showRing(radial, back.items, back.hub);
-}, DWELL_MS);
+ring.active = -1;
+menuEl.style.left = `${ring.center.x}px`;
+menuEl.style.top = `${ring.center.y}px`;
+menuEl.style.setProperty('--radial-radius', `${ring.radius}px`);
+menuEl.classList.toggle('nested', radial.stack.length > 0);
+menuEl.querySelector('.radial-hub').textContent = ring.hub;
+for (const el of menuEl.querySelectorAll('.radial-item')) el.remove();
+ring.items.forEach((item, index) => menuEl.appendChild(itemEl(item, angleOf(ring, index), index, ring.enabled[index])));
+drawTrail(ring, ring.press);
 }
+function drawTrail(ring, client) {
+const line = menuEl.querySelector('.radial-trail line');
+for (const [name, value] of [['x1', ring.press.x - ring.center.x], ['y1', ring.press.y - ring.center.y], ['x2', client.x - ring.center.x], ['y2', client.y - ring.center.y]]) line.setAttribute(name, String(value));
+}
+function openChildren(radial, index, client = null) {
+const { ring } = radial;
+const parent = ring.items[index];
+radial.stack.push(ring);
+radial.ring = ringOf(radial, childrenOf(radial, parent), { hub: parent.label, point: client || ring.center, press: client || ring.press, turn: angleOf(ring, index), parent });
+if (radial.kept) radial.ring.press = radial.ring.center;
+drawRing(radial);
+}
+function goBack(radial) {
+radial.ring = radial.stack.pop();
+Object.assign(radial.ring, { armed: false, fresh: false });
+if (radial.kept) radial.ring.press = radial.ring.center;
+drawRing(radial);
+}
+function sectorAt({ ring }, client) {
+const sector = radialPick(client, { ...ring, count: ring.items.length, tile: TILE, deadZone: DEAD_ZONE });
+return sector >= 0 && ring.enabled[sector] ? sector : -1;
+}
+function light({ ring }, sector) {
+ring.active = sector;
+[...menuEl.querySelectorAll('.radial-item')].forEach((el, index) => el.classList.toggle('active', index === sector));
+}
+function openRadialMenu(radial, { items, hub }) {
+closeRadialMenu();
+open = radial;
+radial.stack = [];
+menuEl = document.createElement('div');
+menuEl.className = `radial-menu radial-${radial.kind}`;
+menuEl.setAttribute('role', 'menu');
+menuEl.style.setProperty('--radial-tile', `${TILE}px`);
+menuEl.innerHTML = '<svg class="radial-trail" aria-hidden="true"><line x1="0" y1="0" x2="0" y2="0"/></svg><div class="radial-hub glass"></div>';
+radial.ring = ringOf(radial, items, { hub, point: radial.startClient });
+drawRing(radial);
+document.body.appendChild(menuEl);
+}
+function moveRadialMenu(radial, client) {
+if (open !== radial || radial.kept) return;
+const { ring } = radial;
+drawTrail(ring, client);
+if (Math.hypot(client.x - ring.press.x, client.y - ring.press.y) >= DEAD_ZONE) ring.fresh = false;
+const sector = sectorAt(radial, client);
+const inside = from(ring, client) <= reachOf(ring);
+if (inside) ring.armed = true;
+if (!inside && ring.armed && sector >= 0 && ring.items[sector].children && from(ring, client) > reachOf(ring) + PAST) {
+openChildren(radial, sector, client);
+return;
+}
+if (sector === ring.active) return;
+light(radial, sector);
+window.clearTimeout(radial.dwellTimer);
+const rest = (action) => { radial.dwellTimer = window.setTimeout(() => { if (open === radial && radial.ring === ring && ring.active === sector) action(); }, DWELL_MS); };
+if (ring.items[sector]?.children) rest(() => openChildren(radial, sector));
+else if (sector < 0 && radial.stack.length && !ring.fresh) rest(() => goBack(radial));
 }
 function closeRadialMenu() {
-window.clearTimeout(editor.drag?.dwellTimer);
-document.querySelector('.radial-catcher')?.remove();
-editor.radialMenuEl?.remove();
-editor.radialMenuEl = null;
+if (!open) return;
+window.clearTimeout(open.dwellTimer);
+open.catcher?.remove();
+menuEl.remove();
+open = null;
+menuEl = null;
 }
-function inRadialCenter(radial, client) {
-return Math.hypot(client.x - radial.startClient.x, client.y - radial.startClient.y) < DEAD_ZONE;
+function dismissRadialMenu(radial) {
+if (open !== radial) return;
+closeRadialMenu();
+radial.done?.();
+radial.dismiss?.();
 }
-function keepRadialMenu(radial, done) {
-const menu = editor.radialMenuEl;
-if (!menu) return;
-const catcher = document.createElement('div');
-catcher.className = 'radial-catcher';
-document.body.insertBefore(catcher, menu);
-radial.catcher = catcher;
-const offset = (ev) => [ev.clientX - radial.startClient.x, ev.clientY - radial.startClient.y];
-const reach = () => parseFloat(menu.style.getPropertyValue('--radial-radius')) + TILE;
-const light = (ev) => {
-highlightRadial(...offset(ev));
-window.clearTimeout(radial.dwellTimer);
-};
-catcher.addEventListener('pointerdown', (ev) => {
-ev.preventDefault();
-if (Math.hypot(...offset(ev)) <= reach()) light(ev);
-});
-catcher.addEventListener('pointermove', (ev) => { if (ev.buttons && Math.hypot(...offset(ev)) <= reach()) light(ev); });
-catcher.addEventListener('pointerup', (ev) => {
-const [dx, dy] = offset(ev);
-const client = { x: ev.clientX, y: ev.clientY };
-const away = Math.hypot(dx, dy) > reach();
-const item = away ? null : radial.items[sectorAt(radial, dx, dy)];
-if (item?.children) {
-radial.stack.push({ items: radial.items, hub: menu.querySelector('.radial-hub').textContent });
-showRing(radial, item.children, item.label);
-return;
-}
-if (inRadialCenter(radial, client) && radial.stack.length) {
-const back = radial.stack.pop();
-showRing(radial, back.items, back.hub);
-return;
-}
-done(item ? client : { ...radial.startClient });
-});
-}
-function finishRadialMenu(radial, client) {
-window.clearTimeout(radial.dwellTimer);
-const sector = radial.items ? sectorAt(radial, client.x - radial.startClient.x, client.y - radial.startClient.y) : -1;
-const item = radial.items?.[sector];
-const flash = sector >= 0 ? editor.radialMenuEl?.querySelectorAll('.radial-item')[sector] : null;
-if (flash) {
-const ghost = editor.radialMenuEl.cloneNode(false);
+function pick(radial, item, client) {
+const tile = radial.ring.active >= 0 ? menuEl.querySelectorAll('.radial-item')[radial.ring.active] : null;
+if (tile) {
+const ghost = menuEl.cloneNode(false);
 ghost.classList.add('radial-chosen');
-const copy = flash.cloneNode(true);
+const copy = tile.cloneNode(true);
 ghost.appendChild(copy);
 document.body.appendChild(ghost);
 copy.addEventListener('animationend', () => ghost.remove(), { once: true });
 window.setTimeout(() => ghost.remove(), 400);
 }
 closeRadialMenu();
-const choice = item?.children && !item.run ? item.children[0] : item;
-if (choice?.run) choice.run(radial, { client: { ...client }, world: clientToWorld(client.x, client.y) });
+radial.done?.();
+item.run(radial, { client: { ...client } });
+}
+function releaseRadialMenu(radial, client, { stay = false } = {}) {
+if (open !== radial || radial.kept) return;
+window.clearTimeout(radial.dwellTimer);
+const { ring } = radial;
+if (ring.fresh && ring.parent) {
+if (ring.parent.run) pick(radial, ring.parent, client);
+else keepRadialMenu(radial);
+return;
+}
+const sector = sectorAt(radial, client);
+light(radial, sector);
+const item = ring.items[sector];
+if (item?.run) pick(radial, item, client);
+else if (item) {
+openChildren(radial, sector);
+keepRadialMenu(radial);
+} else if (stay && from(ring, client) <= reachOf(ring)) keepRadialMenu(radial);
+else dismissRadialMenu(radial);
+}
+function keepRadialMenu(radial) {
+if (open !== radial || radial.kept) return;
+radial.kept = true;
+for (const ring of [...radial.stack, radial.ring]) ring.press = ring.center;
+light(radial, -1);
+drawTrail(radial.ring, radial.ring.center);
+const catcher = document.createElement('div');
+catcher.className = 'radial-catcher';
+document.body.insertBefore(catcher, menuEl);
+radial.catcher = catcher;
+const clientOf = (ev) => ({ x: ev.clientX, y: ev.clientY });
+const over = (ev) => (from(radial.ring, clientOf(ev)) <= reachOf(radial.ring) + TILE / 2 ? sectorAt(radial, clientOf(ev)) : -1);
+let pressed = false;
+catcher.addEventListener('contextmenu', (ev) => ev.preventDefault());
+catcher.addEventListener('pointerdown', (ev) => {
+ev.preventDefault();
+pressed = true;
+light(radial, over(ev));
+});
+catcher.addEventListener('pointermove', (ev) => { if (ev.buttons || ev.pointerType === 'mouse') light(radial, over(ev)); });
+catcher.addEventListener('pointerup', (ev) => {
+if (!pressed) return;
+pressed = false;
+const sector = over(ev);
+const item = radial.ring.items[sector];
+light(radial, sector);
+if (item?.children) openChildren(radial, sector);
+else if (item) pick(radial, item, clientOf(ev));
+else if (radial.stack.length && from(radial.ring, clientOf(ev)) < DEAD_ZONE) goBack(radial);
+else if (from(radial.ring, clientOf(ev)) < DEAD_ZONE || from(radial.ring, clientOf(ev)) > reachOf(radial.ring)) dismissRadialMenu(radial);
+});
+}
+window.addEventListener('keydown', (ev) => {
+if (!open) return;
+const taken = ev.key === 'Escape' ? 'close' : open.key?.(ev);
+if (!taken) return;
+ev.preventDefault();
+ev.stopImmediatePropagation();
+if (taken === 'close') dismissRadialMenu(open);
+}, true);
+};
+
+__modules["src/web/radial-palettes.js"] = function (__require, __exports) {
+const MORE = 'more';
+const PORTS = { label: 'Ports', types: ['input', 'output', 'inputoutput', 'port'] };
+const TILE_LABELS = {
+resistor: 'R', capacitor: 'C', inductor: 'L', transformer: 'T', impedance: 'Z', variable_resistor: 'Var. R', variable_capacitor: 'Var. C', variable_inductor: 'Var. L',
+switch_open: 'Open', switch_closed: 'Closed', current_source: 'I', voltage_source: 'V', supply: 'Supply', vcm: 'VCM',
+input: 'In', output: 'Out', inputoutput: 'In/out', port: 'Port',
+opamp_diff: 'Diff', opamp_diff_cmfb: 'CMFB', gm: 'Gm', gm_cmfb: 'Gm CMFB', comparator: 'Comp.', comparator_clocked: 'Clk. comp.', adc_diff: 'Diff. ADC', dac_diff: 'Diff. DAC',
+signal_sum: 'Sum', signal_multiply: 'Multiply', tf_z: 'H(z)', tf_s: 'H(s)', tf_zdelay: 'z⁻¹', tf_delay: 'Delay', tf_dac: 'DAC NRZ', tf_dac_rz: 'DAC RZ', downsample: 'Down', upsample: 'Up',
+filter_lpf: 'Low-pass', filter_hpf: 'High-pass', filter_bpf: 'Band-pass', filter_notch: 'Notch',
+tristate_inverter: 'Tri-st. inv.', tristate_buffer: 'Tri-st. buf.', mux: 'Mux',
+};
+const dffs = ['dff', 'dff_qb', 'dff_rst', 'dff_rstb', 'dff_clkb', 'dff_rst_qb', 'dff_rstb_qb', 'dff_clkb_qb', 'dff_clkb_rst', 'dff_clkb_rstb', 'dff_clkb_rst_qb', 'dff_clkb_rstb_qb'];
+const latches = ['latch', 'latch_qb', 'latch_rst', 'latch_rstb', 'latch_enb', 'latch_rst_qb', 'latch_rstb_qb', 'latch_enb_qb', 'latch_enb_rst', 'latch_enb_rstb', 'latch_enb_rst_qb', 'latch_enb_rstb_qb'];
+const PALETTES = {
+circuit: { label: 'Circuit', symbol: 'nmos', sectors: [
+{ label: 'NMOS', types: ['nmos', 'nmosb', 'npn'] },
+{ label: 'Passives', types: ['resistor', 'capacitor', 'inductor', 'transformer', 'impedance', 'diode', 'variable_resistor', 'variable_capacitor', 'variable_inductor'] },
+{ label: 'Switches', types: ['switch_open', 'switch_closed', 'chopper'] },
+{ label: 'Sources', types: ['current_source', 'voltage_source', 'vccs', 'vcvs'] },
+{ label: 'Rails, ports', types: ['ground', 'supply', 'vcm', ...PORTS.types] },
+MORE,
+{ label: 'Macros', types: ['opamp', 'opamp_diff', 'opamp_diff_cmfb', 'gm', 'gm_cmfb', 'comparator', 'comparator_clocked', 'adc', 'dac', 'adc_diff', 'dac_diff'] },
+{ label: 'PMOS', types: ['pmos', 'pmosb', 'pnp'] },
+] },
+flow: { label: 'Signal flow', symbol: 'signal_sum', sectors: [
+{ label: 'Sum', types: ['signal_sum', 'signal_multiply'] },
+'gain',
+{ label: 'H(z)', types: ['tf_z', 'tf_s', 'tf_zdelay', 'tf_delay', 'tf_dac', 'tf_dac_rz'] },
+{ label: 'Sampling', types: ['sampler', 'downsample', 'upsample'] },
+{ label: 'Quantizer', types: ['quantizer', 'dither'] },
+MORE,
+{ label: 'Sources', types: ['tone', 'constant', 'dither'] },
+PORTS,
+] },
+logic: { label: 'Logic', symbol: 'nand2_gate', sectors: [
+{ label: 'NAND', types: ['nand2_gate', 'nand3_gate', 'and2_gate', 'and3_gate'] },
+{ label: 'NOR', types: ['nor2_gate', 'nor3_gate', 'or2_gate', 'or3_gate'] },
+{ label: 'XOR', types: ['xor2_gate', 'xnor2_gate', 'xor3_gate', 'xnor3_gate'] },
+{ label: 'Flip-flops', types: dffs },
+{ label: 'Mux, latch', types: ['mux', ...latches] },
+MORE,
+PORTS,
+{ label: 'Inverter', types: ['inverter', 'buffer', 'tristate_inverter', 'tristate_buffer'] },
+] },
+};
+const BLOCKS = { label: 'Blocks', types: ['block', 'filter_lpf', 'filter_hpf', 'filter_bpf', 'filter_notch', 'oscillator'] };
+const WIRE_END = {
+circuit: ['supply', PALETTES.circuit.sectors[1], PORTS, { label: 'Devices', types: ['nmos', 'pmos', 'current_source', 'switch_open', 'npn', 'pnp', 'voltage_source', 'opamp'] }, { label: 'Ground', types: ['ground', 'vcm'] }],
+flow: [...PALETTES.flow.sectors.slice(0, 3), PALETTES.flow.sectors[4], { label: 'Ports', types: ['output', 'input', 'inputoutput', 'port'] }],
+logic: [...PALETTES.logic.sectors.slice(0, 2), PALETTES.logic.sectors[7], PALETTES.logic.sectors[3], { label: 'Ports', types: ['output', 'input', 'inputoutput', 'port'] }],
+};
+__exports.MORE = MORE;
+__exports.TILE_LABELS = TILE_LABELS;
+__exports.PALETTES = PALETTES;
+__exports.BLOCKS = BLOCKS;
+__exports.WIRE_END = WIRE_END;
+};
+
+__modules["src/web/radial-rings.js"] = function (__require, __exports) {
+__exports.openCanvasRing = openCanvasRing;
+__exports.openWireEndRing = openWireEndRing;
+let drawingDomain; __bind(() => { ({ drawingDomain } = __require("src/core/components/categories.js")); });
+let getSymbol; __bind(() => { ({ getSymbol } = __require("src/core/components/index.js")); });
+let snap, GRID; __bind(() => { ({ snap, GRID } = __require("src/core/grid.js")); });
+let INTERFACE_PIN_TYPES, NET_HIGHLIGHT_COLORS, isReferenceMarker, isShapeKind; __bind(() => { ({ INTERFACE_PIN_TYPES, NET_HIGHLIGHT_COLORS, isReferenceMarker, isShapeKind } = __require("src/core/model.js")); });
+let addPinRail; __bind(() => { ({ addPinRail } = __require("src/core/pin-rails.js")); });
+let pinRun; __bind(() => { ({ pinRun } = __require("src/core/pin-run.js")); });
+let addTerminalStubs; __bind(() => { ({ addTerminalStubs } = __require("src/core/stubs.js")); });
+let swapCandidates; __bind(() => { ({ swapCandidates } = __require("src/core/swap.js")); });
+let setHighlightFrom, switchGroupKey, switchPhases, switchState; __bind(() => { ({ setHighlightFrom, switchGroupKey, switchPhases, switchState } = __require("src/core/beats.js")); });
+let COLOR_PALETTE, DEFAULT_INK, resolveColor; __bind(() => { ({ COLOR_PALETTE, DEFAULT_INK, resolveColor } = __require("src/core/style.js")); });
+let STACK_DEFAULT; __bind(() => { ({ STACK_DEFAULT } = __require("src/core/box-stack.js")); });
+let partKind; __bind(() => { ({ partKind } = __require("src/core/parts-table.js")); });
+let setDataPlotAxis, takesFileTraces; __bind(() => { ({ setDataPlotAxis, takesFileTraces } = __require("src/core/data-plot.js")); });
+let isSignalBlock; __bind(() => { ({ isSignalBlock } = __require("src/core/transfer-function.js")); });
+let quickAddPlacement; __bind(() => { ({ quickAddPlacement } = __require("src/web/gestures.js")); });
+let noteTip; __bind(() => { ({ noteTip } = __require("src/web/onboarding.js")); });
+let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
+let clientToWorld; __bind(() => { ({ clientToWorld } = __require("src/web/canvas-view.js")); });
+let selectContextTarget, setSwitchPhase; __bind(() => { ({ selectContextTarget, setSwitchPhase } = __require("src/web/context-menu.js")); });
+let PLACEMENT_LABELS, shortPlacementLabel; __bind(() => { ({ PLACEMENT_LABELS, shortPlacementLabel } = __require("src/web/toolbar.js")); });
+let beginPlacing, openQuickAdd, placeAtWireEnd, swapParts; __bind(() => { ({ beginPlacing, openQuickAdd, placeAtWireEnd, swapParts } = __require("src/web/insert-menu.js")); });
+let placeNetLabelAt; __bind(() => { ({ placeNetLabelAt } = __require("src/web/annotation-tools.js")); });
+let activeBeatIndex, flipSelectedSwitches, plainMarkup, selectedSwitchesClosed; __bind(() => { ({ activeBeatIndex, flipSelectedSwitches, plainMarkup, selectedSwitchesClosed } = __require("src/web/beats-ui.js")); });
+let inlineEditLabel; __bind(() => { ({ inlineEditLabel } = __require("src/web/label-editor.js")); });
+let applySelectedStyle, toggleSelectedLabelFont; __bind(() => { ({ applySelectedStyle, toggleSelectedLabelFont } = __require("src/web/style-controls.js")); });
+let openPlotSettings; __bind(() => { ({ openPlotSettings } = __require("src/web/data-plot-ui.js")); });
+let openPlotExport; __bind(() => { ({ openPlotExport } = __require("src/web/plot-export-ui.js")); });
+let openPictureOptions; __bind(() => { ({ openPictureOptions } = __require("src/web/picture-options.js")); });
+let figureUpdate; __bind(() => { ({ figureUpdate } = __require("src/web/annotate-menu.js")); });
+let updatablePlot, updatePlot; __bind(() => { ({ updatablePlot, updatePlot } = __require("src/web/signal-flow-ui.js")); });
+let openArrangePicker; __bind(() => { ({ openArrangePicker } = __require("src/web/arrange-ui.js")); });
+let editValues; __bind(() => { ({ editValues } = __require("src/web/value-edit.js")); });
+let logLine; __bind(() => { ({ logLine } = __require("src/web/status-bar-ui.js")); });
+let keepRadialMenu, openRadialMenu; __bind(() => { ({ keepRadialMenu, openRadialMenu } = __require("src/web/radial-menu.js")); });
+let BLOCKS, MORE, PALETTES, TILE_LABELS, WIRE_END; __bind(() => { ({ BLOCKS, MORE, PALETTES, TILE_LABELS, WIRE_END } = __require("src/web/radial-palettes.js")); });
+let activateAlign, activateCopy, activatePlace, activateSelect, applyEditorSelection, applyJson, beginCopySource, commit, deleteSelection, editSelectionText, endGestureWire, moveSelection, render, restackSelected, selectedComps, selectedLabels, selectedTransform, setSelection, snapshot, startWireFromPoint, stubSelection, tidyNow, transformPendingComponent; __bind(() => { ({ activateAlign, activateCopy, activatePlace, activateSelect, applyEditorSelection, applyJson, beginCopySource, commit, deleteSelection, editSelectionText, endGestureWire, moveSelection, render, restackSelected, selectedComps, selectedLabels, selectedTransform, setSelection, snapshot, startWireFromPoint, stubSelection, tidyNow, transformPendingComponent } = __require("src/web/main.js")); });
+function edit(fn) {
+const before = snapshot();
+const result = commit(fn);
+if (result === false) applyJson(before);
+return result || null;
+}
+const tileLabel = (type) => TILE_LABELS[type] || shortPlacementLabel(type);
+const partItem = (type, place, label = tileLabel(type)) => ({
+label, title: PLACEMENT_LABELS[type] || label, symbol: type, run: (radial) => place(type, radial),
+});
+function sectorItem(sector, place) {
+if (typeof sector === 'string') return partItem(sector, place);
+const { label, types } = sector;
+return { ...partItem(types[0], place, label), ...(types.length > 1 ? { children: types.map((type) => partItem(type, place)) } : {}) };
+}
+const paletteItems = (domain) => PALETTES[domain].sectors.map((sector) => (sector === MORE
+? { label: 'More', icon: 'more', children: () => moreItems(domain) }
+: sectorItem(sector, beginPlacing)));
+const moreItems = (domain) => [
+...Object.keys(PALETTES).filter((other) => other !== domain).map((other) => ({ label: PALETTES[other].label, symbol: PALETTES[other].symbol, children: () => paletteItems(other) })),
+sectorItem(BLOCKS, beginPlacing),
+{ label: 'Text', icon: 'text', run: () => beginPlacing('label') },
+{ label: 'Search…', icon: 'add', run: () => activatePlace() },
+];
+const searchAtWireEnd = (radial, query = '') => openQuickAdd({ clientX: radial.startClient.x, clientY: radial.startClient.y, point: radial.point, fromWire: true, query });
+function wireEndItems(radial) {
+const place = (type) => placeAtWireEnd(type, radial.point);
+return [
+...WIRE_END[drawingDomain(editor.circuit)].map((sector) => sectorItem(sector, place)),
+{ label: 'Net label', icon: 'tag', run: () => place('@netlabel') },
+{ label: 'End here', icon: 'wire', run: () => place('@open') },
+{ label: 'Search…', icon: 'add', run: () => searchAtWireEnd(radial) },
+];
+}
+const unconnected = (radial) => !radial.netId;
+const pinRail = (type) => ({
+label: tileLabel(type),
+symbol: type,
+enabled: unconnected,
+run: (radial) => {
+const marker = edit(() => addPinRail(editor.circuit, radial.ref, type));
+if (marker) logLine(`${marker.refdes} (${type}) on ${radial.refdes}.${radial.term}`);
+},
+});
+function addPinPort(circuit, radial, type) {
+const component = circuit.getComponent(radial.refdes);
+const def = component.terminalDefs.find((terminal) => terminal.name === radial.term);
+const pin = component.terminalWorld(radial.term);
+const dir = circuit._pinDir(component, def, pin.x, pin.y);
+const point = { x: pin.x + dir.x * GRID * 2, y: pin.y + dir.y * GRID * 2 };
+const placement = quickAddPlacement(getSymbol(type), point, dir);
+const port = circuit.addComponent(type, { x: placement.x, y: placement.y, rotation: placement.rotation, mirrorX: placement.mirrorX, mirrorY: placement.mirrorY });
+circuit.connect(`${radial.refdes}.${radial.term}`, `${port.refdes}.${placement.terminal}`);
+return port;
+}
+const pinPort = (type, label = tileLabel(type)) => ({
+label,
+symbol: type,
+enabled: unconnected,
+run: (radial) => {
+const port = edit(() => addPinPort(editor.circuit, radial, type));
+if (port) logLine(`${port.refdes} on ${radial.refdes}.${radial.term}`);
+},
+});
+const WIRE_FROM = { label: 'Wire', icon: 'wire', run: (radial) => startWireFromPoint(radial.point) };
+const PIN_RING = [
+pinRail('supply'),
+{ label: 'Stub + label', icon: 'stub', run: (radial) => {
+const out = edit(() => addTerminalStubs(editor.circuit, [radial.refdes], { terms: [`${radial.refdes}.${radial.term}`] }));
+if (out?.stubs.length) logLine(`${out.stubs[0].ref}: stub labeled ${out.stubs[0].name}`);
+else if (out) logLine(`Cannot add a stub at ${radial.refdes}.${radial.term}, because it makes a short circuit.`, 'error');
+} },
+{ ...pinPort('output', 'Port'), children: [pinPort('output'), pinPort('input'), pinPort('inputoutput'), pinPort('port')] },
+pinRail('ground'),
+pinRail('vcm'),
+WIRE_FROM,
+];
+function nameNet(radial) {
+const label = editor.circuit.netLabels(radial.netId)[0];
+if (label) inlineEditLabel(label);
+else placeNetLabelAt(radial.point);
 render();
+}
+function selectNet(radial) {
+setSelection([]);
+editor.selectedNets = new Set([radial.netId]);
+render();
+}
+function disconnectPin(radial) {
+const run = pinRun(editor.circuit, radial.ref);
+if (!run) return;
+run.forEach(({ branch, segment }, index) => applyEditorSelection({ kind: 'wire', id: `${radial.netId}:${branch}:${segment}` }, index > 0));
+deleteSelection();
+logLine(`disconnected ${radial.refdes}.${radial.term}`);
+}
+function setHighlight(circuit, netId, color) {
+const net = circuit.nets.get(netId);
+if (!net) return;
+const beat = activeBeatIndex();
+if (beat === null) circuit.setNetHighlight(net, color);
+else setHighlightFrom(circuit, beat, circuit.netGroupKey(net), color);
+}
+const highlightItem = (color) => ({
+label: color || 'None',
+swatch: color ? resolveColor(color) : null,
+icon: color ? null : 'x-circle',
+run: (radial) => edit(() => setHighlight(editor.circuit, radial.netId, color)),
+});
+const NAME_NET = { label: 'Name net', icon: 'text', run: nameNet };
+const NET_LABEL = { label: 'Net label', icon: 'tag', run: (radial) => { placeNetLabelAt(radial.point); render(); } };
+const HIGHLIGHT = { label: 'Highlight', icon: 'highlight', children: [...NET_HIGHLIGHT_COLORS.slice(0, 7).map(highlightItem), highlightItem(null)] };
+const SELECT_NET = { label: 'Select net', icon: 'box-select', run: selectNet };
+const CONNECTED_PIN_RING = [
+NAME_NET, NET_LABEL, HIGHLIGHT,
+{ label: 'Disconnect', icon: 'detach', danger: true, enabled: (radial) => !!pinRun(editor.circuit, radial.ref), run: disconnectPin },
+SELECT_NET, WIRE_FROM,
+];
+const WIRE_RING = [
+NAME_NET, NET_LABEL, HIGHLIGHT,
+{ label: 'Tidy', icon: 'route-orthogonal', run: (radial) => {
+applyEditorSelection({ kind: 'wire', id: radial.wireKey });
+tidyNow();
+} },
+{ label: 'Delete run', icon: 'trash', danger: true, run: (radial) => {
+applyEditorSelection({ kind: 'wire', id: radial.wireKey });
+deleteSelection();
+} },
+{ ...WIRE_FROM, label: 'Wire from' },
+SELECT_NET,
+];
+const TURN = { label: 'Rotate', icon: 'rotate', run: () => selectedTransform('rotate') };
+const MIRROR_X = { label: 'Left–right', icon: 'mirror-x', run: () => selectedTransform('mirror-x') };
+const MIRROR_Y = { label: 'Top–bottom', icon: 'mirror-y', run: () => selectedTransform('mirror-y') };
+const MIRROR = { ...MIRROR_X, label: 'Mirror', children: [MIRROR_X, MIRROR_Y] };
+const COPY = { label: 'Copy', icon: 'copy', run: (radial, at) => {
+activateCopy();
+if (editor.copyMode) beginCopySource(clientToWorld(at.client.x, at.client.y), at.client);
+} };
+const DELETE = { label: 'Delete', icon: 'trash', danger: true, run: () => deleteSelection() };
+const MOVE = { label: 'Move', icon: 'move', run: (radial, at) => moveSelection(clientToWorld(at.client.x, at.client.y), at.client) };
+const FRONT = { label: 'To front', icon: 'front', run: () => restackSelected('front') };
+const BACK = { label: 'To back', icon: 'back', run: () => restackSelected('back') };
+const ORDER = { label: 'Order', icon: 'front', children: [FRONT, BACK] };
+const several = () => selectedComps().length + selectedLabels().length > 1;
+const typeItem = (part, change) => {
+const types = swapCandidates(part.type);
+return { label: 'Change type', icon: 'replace', enabled: () => types.length > 0, children: types.map((type) => partItem(type, change)) };
+};
+function valueItem(part) {
+const kind = partKind(part);
+const named = INTERFACE_PIN_TYPES.has(part.type) || isReferenceMarker(part);
+const direct = kind === 'size' || kind === 'value' || isSignalBlock(part) || part.type === 'block' || named;
+return {
+label: kind === 'size' ? 'W/L' : direct && !named ? 'Value' : 'Name', icon: 'text', enabled: () => part.type !== 'solder',
+run: () => { if (direct) void editValues(); else editSelectionText(); },
+};
+}
+function phaseItem(part) {
+const switches = selectedComps().filter((c) => switchState(c));
+return { label: 'Phase', icon: 'timing', children: [
+{ label: 'New…', icon: 'plus', run: () => {
+const label = editor.circuit.labelOf(part.refdes);
+if (label) inlineEditLabel(label);
+} },
+...switchPhases(editor.circuit, { complements: true }).filter(({ key }) => !switches.every((c) => switchGroupKey(c) === key))
+.map(({ source }) => ({ label: plainMarkup(source), icon: 'timing', run: () => setSwitchPhase(switches, source) })),
+{ label: 'None', icon: 'x-circle', run: () => setSwitchPhase(switches, '') },
+] };
+}
+function partRing(radial) {
+const part = editor.circuit.components.get(radial.refdes);
+const type = typeItem(part, (next) => swapParts(selectedComps().map((c) => c.refdes), next));
+const isSwitch = !!switchState(part);
+return [
+TURN, MIRROR,
+isSwitch ? { label: selectedSwitchesClosed() ? 'Open' : 'Close', symbol: selectedSwitchesClosed() ? 'switch_open' : 'switch_closed', run: () => flipSelectedSwitches() } : type,
+COPY, DELETE, MOVE,
+isSwitch ? phaseItem(part) : valueItem(part),
+{ label: 'More', icon: 'more', children: [
+...(isSwitch ? [type] : []),
+{ label: 'Wire stubs', icon: 'stub', run: () => stubSelection() },
+{ label: 'Align', icon: 'align', run: () => activateAlign() },
+{ label: 'Arrange like', icon: 'sparkle', enabled: () => selectedComps().length > 1, run: () => void openArrangePicker() },
+FRONT, BACK,
+] },
+];
+}
+const COLOR = { label: 'Color', wheel: true, children: [
+{ label: 'Ink', swatch: 'currentColor', run: () => applySelectedStyle('color', DEFAULT_INK) },
+...Object.keys(COLOR_PALETTE).map((name) => ({ label: name, swatch: resolveColor(name), run: () => applySelectedStyle('color', name) })),
+] };
+const styles = (field, entries) => entries.map(([label, icon, value]) => ({ label, icon, run: () => applySelectedStyle(field, value) }));
+const SIZE = { label: 'Size', icon: 'text', children: styles('width', [['Large', 'width-thick', 'thick'], ['Normal', 'width-normal', 'normal'], ['Small', 'width-thin', 'thin']]) };
+const WIDTH = { label: 'Width', icon: 'width-normal', children: styles('width', [['Thick', 'width-thick', 'thick'], ['Normal', 'width-normal', 'normal'], ['Thin', 'width-thin', 'thin']]) };
+const DASH = { label: 'Line', icon: 'line-dashed', children: styles('lineStyle', [['Dashed', 'line-dashed', 'dashed'], ['Dotted', 'line-dotted', 'dotted'], ['Dash-dot', 'line-dash-dot', 'dash-dot'], ['Solid', 'line-solid', 'solid']]) };
+const HEADS = { label: 'Arrowheads', icon: 'arrow-end', children: styles('arrowhead', [['End', 'arrow-end', 'end'], ['Both', 'arrow', 'both'], ['Start', 'arrow-start', 'start'], ['None', 'line', 'none']]) };
+function textRing(label) {
+const net = label.netId;
+return [
+{ label: 'Edit', icon: 'text', run: () => inlineEditLabel(label) },
+net ? HIGHLIGHT : { label: 'Bold', glyph: 'B', run: () => toggleSelectedLabelFont('bold') },
+COLOR,
+{ ...COPY, enabled: () => !label.owner || several() },
+DELETE, MOVE, SIZE,
+net ? SELECT_NET : { label: 'Italic', glyph: 'I', run: () => toggleSelectedLabelFont('italic') },
+];
+}
+function boxShapeItem(box) {
+const stack = (copies) => edit(() => { editor.circuit.setBoxStack(box, copies ? { ...(box.stack || STACK_DEFAULT), copies } : null); return true; });
+const circle = box.shape === 'circle';
+return { label: 'Shape', icon: 'rectangle', children: [
+{ label: circle ? 'Box' : 'Circle', icon: circle ? 'rectangle' : 'circle', run: () => edit(() => { editor.circuit.setBoxShape(box, circle ? null : 'circle'); return true; }) },
+...(circle ? [] : [
+...[1, 2, 3, 4].map((copies) => ({ label: `Stack ${copies}`, icon: 'copy', run: () => stack(copies) })),
+{ label: 'No stack', icon: 'x-circle', enabled: () => !!box.stack, run: () => stack(0) },
+]),
+] };
+}
+const shapeRing = (label) => [COLOR, DASH, WIDTH, COPY, DELETE, MOVE, label.kind === 'box' ? boxShapeItem(label) : HEADS, ORDER];
+function scaleItem(box) {
+const { plot } = box;
+const data = plot.kind === 'data';
+const spectrum = plot.role === 'spectrum';
+const linear = data ? plot.x.scale !== 'log' : plot.xScale === 'linear';
+return { label: linear ? 'Log axis' : 'Linear axis', title: `Make the horizontal axis ${linear ? 'logarithmic' : 'linear'}`, icon: 'plots', enabled: () => data || spectrum, run: () => {
+if (data) edit(() => setDataPlotAxis(box, 'x', { scale: linear ? 'log' : 'linear' }));
+else void updatePlot(box, { xScale: linear ? 'log' : 'linear' });
+} };
+}
+const plotRing = (box) => [
+{ label: 'Update', icon: 'repeat', enabled: () => updatablePlot(box), run: () => void updatePlot(box) },
+{ label: 'Settings', icon: 'sliders', enabled: () => takesFileTraces(box), run: () => openPlotSettings(box) },
+scaleItem(box), COPY, DELETE, MOVE,
+{ label: 'Export data', icon: 'download', run: () => openPlotExport(box) },
+ORDER,
+];
+function figureRing(label) {
+const update = figureUpdate(label);
+return [
+label.image ? { label: 'Picture', icon: 'picture', run: () => openPictureOptions(label) }
+: { label: 'Update', icon: 'repeat', enabled: () => !!update, run: () => update.run() },
+TURN, COLOR, COPY, DELETE, MOVE, FRONT, BACK,
+];
+}
+function labelRing(label) {
+if (label.plot) return plotRing(label);
+if (label.kind === 'label') return textRing(label);
+if (isShapeKind(label.kind) && !label.image && !label.table && !label.timing && !label.figure) return shapeRing(label);
+return figureRing(label);
+}
+const LABEL_NAMES = { label: 'Text', box: 'Box', line: 'Line', arrow: 'Arrow' };
+function turnGhost(operation) {
+transformPendingComponent(operation);
+render();
+}
+function ghostRing() {
+const ghost = editor.pendingPlace;
+return [
+{ ...TURN, run: () => turnGhost('rotate') },
+{ ...MIRROR_X, run: () => turnGhost('mirrorX') },
+typeItem(ghost, (type) => { editor.pendingPlace = { ...ghost, type }; render(); }),
+{ label: 'Stop', icon: 'x-circle', danger: true, run: () => activateSelect() },
+{ label: 'Other part', icon: 'add', children: () => paletteItems(drawingDomain(editor.circuit)) },
+{ ...MIRROR_Y, run: () => turnGhost('mirrorY') },
+];
+}
+function ringFor(radial) {
+const { circuit } = editor;
+if (radial.kind === 'paper') return { items: paletteItems(drawingDomain(circuit)), hub: 'Insert' };
+if (radial.kind === 'ghost') return { items: ghostRing(), hub: shortPlacementLabel(editor.pendingPlace.type) };
+if (radial.kind === 'drop') return { items: wireEndItems(radial), hub: 'Wire to' };
+if (radial.kind === 'pin') return { items: radial.netId ? CONNECTED_PIN_RING : PIN_RING, hub: `${radial.refdes}.${radial.term}` };
+if (radial.kind === 'wire') return { items: WIRE_RING, hub: plainMarkup(circuit.nets.get(radial.netId)?.name || 'net') };
+const count = selectedComps().length + selectedLabels().length;
+if (radial.kind === 'label') {
+const label = circuit.labels.get(radial.labelId);
+return { items: labelRing(label), hub: count > 1 ? `${count} objects` : label.plot ? 'Plot' : label.netId ? 'Net label' : LABEL_NAMES[label.kind] || 'Figure' };
+}
+return { items: partRing(radial), hub: count > 1 ? `${count} objects` : radial.refdes };
+}
+function openCanvasRing(radial) {
+noteTip('radial');
+const { circuit } = editor;
+radial.point ||= { x: snap(radial.startWorld.x), y: snap(radial.startWorld.y) };
+const part = radial.refdes ? circuit.components.get(radial.refdes) : null;
+if (part) selectContextTarget({ kind: 'component', value: part });
+if (radial.kind === 'label') {
+const label = circuit.labels.get(radial.labelId);
+radial.netId = label.netId || null;
+selectContextTarget({ kind: 'label', value: label });
+}
+if (radial.kind === 'pin') {
+radial.ref = { comp: radial.refdes, term: radial.term };
+radial.netId = circuit.netOfTerminal(radial.ref)?.id || null;
+radial.point = part?.terminalWorld(radial.term) || radial.point;
+}
+render();
+openRadialMenu(radial, ringFor(radial));
+}
+function openWireEndRing(radial) {
+radial.dismiss = () => { endGestureWire(); render(); };
+radial.key = (ev) => {
+if (ev.key.length !== 1 || ev.ctrlKey || ev.metaKey || ev.altKey) return false;
+radial.dismiss = () => {};
+window.setTimeout(() => searchAtWireEnd(radial, ev.key), 0);
+return 'close';
+};
+openCanvasRing(radial);
+keepRadialMenu(radial);
 }
 };
 
@@ -85452,6 +85914,7 @@ setSize(size() + (ev.key === larger ? step : -step));
 __modules["src/web/right-press.js"] = function (__require, __exports) {
 __exports.noteRightPress = noteRightPress;
 __exports.installRightPress = installRightPress;
+const RIGHT_HOLD_MS = 320;
 let pressEvent = false;
 function noteRightPress() {
 pressEvent = true;
@@ -85470,6 +85933,7 @@ window.addEventListener('keydown', () => {
 pressEvent = false;
 }, true);
 }
+__exports.RIGHT_HOLD_MS = RIGHT_HOLD_MS;
 };
 
 __modules["src/web/screen-keyboard.js"] = function (__require, __exports) {
@@ -87591,10 +88055,10 @@ return plotUpdate(box.plot) || { error: box.plot.kind === 'swing' ? (swingProble
 let updating = null;
 const plotKind = (box) => (['loop', 'spectrum'].includes(box.plot.role) ? box.plot.role : box.plot.kind === 'response' ? (box.plot.traces.some((t) => t.phaseOf !== undefined) ? 'Bode' : box.plot.quantity === 'phase' ? 'phase' : 'magnitude') : box.plot.kind === 'data' ? 'sweep' : box.plot.kind);
 const updateAllItem = () => ({ label: 'Update all plots', identity: null, available: [...editor.circuit.labels.values()].some(updatablePlot), run: () => updatePlots() });
-function updatePlot(box) {
-return updatePlots([box], { table: false });
+function updatePlot(box, { xScale = null } = {}) {
+return updatePlots([box], { table: false, xScale });
 }
-async function updatePlots(boxes = null, { table = true } = {}) {
+async function updatePlots(boxes = null, { table = true, xScale = null } = {}) {
 const circuit = editor.circuit;
 boxes = (boxes || [...circuit.labels.values()]).filter(updatablePlot);
 if (!boxes.length) { logLine('No plots on the drawing to update.'); return; }
@@ -87612,7 +88076,7 @@ const results = new Map();
 const sweeps = boxes.filter((box) => box.plot.kind === 'data');
 if (sweeps.length) await runPlotSweeps(sweeps, results, job, circuit);
 if (circuit !== editor.circuit) return;
-for (const box of boxes) if (!results.has(box)) results.set(box, box.plot.role === 'spectrum' ? await spectraPlotUpdate(box.plot) : quickUpdate(box));
+for (const box of boxes) if (!results.has(box)) results.set(box, box.plot.role === 'spectrum' ? await spectraPlotUpdate({ ...box.plot, xScale: xScale || box.plot.xScale }) : quickUpdate(box));
 if (circuit !== editor.circuit) return;
 writeUpdates(boxes, results, { table });
 } finally {
@@ -89374,6 +89838,7 @@ __exports.selectedStyleSource = selectedStyleSource;
 __exports.pasteStyleChoices = pasteStyleChoices;
 __exports.pasteStyleFields = pasteStyleFields;
 __exports.pasteStyle = pasteStyle;
+__exports.applySelectedStyle = applySelectedStyle;
 __exports.selectionStyleState = selectionStyleState;
 __exports.syncStyleControls = syncStyleControls;
 __exports.handleStyleControlClick = handleStyleControlClick;
@@ -91706,7 +92171,7 @@ id: 'pin-drag',
 trigger: 'wire-tool-start',
 after: 3,
 retiredBy: 'pin-drag',
-text: 'Drag from a pin to draw a wire. Drop the wire on empty space to add a part there.',
+text: 'Drag from a pin to draw a wire. Drop the wire on empty space, and pick the part to connect.',
 },
 {
 id: 'place-symmetry',
@@ -91720,7 +92185,7 @@ id: 'radial',
 trigger: 'move-start',
 after: 3,
 retiredBy: 'radial',
-text: 'Right-hold and move toward a part to add it. On a pin, a part, or a wire, the ring shows related items.',
+text: 'Hold the right button to open a ring of parts. On a part, a pin, a wire, or a text, the ring has its actions.',
 },
 {
 id: 'knife',

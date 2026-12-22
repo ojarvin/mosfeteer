@@ -40,10 +40,12 @@ describe('gestures', { skip: browserSkip() }, () => {
     await h.settle();
   };
 
-  test('a pin dragged into space draws a wire and offers quick-add there; a pick places and wires it as one step', async () => {
+  test('a pin dragged into space draws a wire and offers parts there; a typed name places and wires it as one step', async () => {
     const history = await ed('e.history.length');
     await drag({ x: 0, y: -400 }, { x: 400, y: -400 }); // RD.a, out to the right
-    await h.until(`!!document.querySelector('.quick-add:not([hidden])')`);
+    await h.until(`!!document.querySelector('.radial-menu')`);
+    await h.key('c');
+    await h.until(`document.querySelector('.quick-add-input')?.value === 'c'`);
     await h.evaluate(`(() => { const input = document.querySelector('.quick-add-input'); input.value = 'capacitor'; input.dispatchEvent(new Event('input', { bubbles: true })); input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); })()`);
     await h.until(`${h.module('editor-state.js')}.then((m) => [...m.editor.circuit.components.values()].some((c) => c.type === 'capacitor'))`);
     const cap = await ed(`[...c.components.values()].find((p) => p.type === 'capacitor').refdes`);
@@ -139,9 +141,9 @@ describe('gestures', { skip: browserSkip() }, () => {
       return labels;
     };
     const paper = await h.evaluate(`${h.module('editor-state.js')}.then((m) => { const v = m.editor.view; return { x: Math.round((v.x + v.w * 0.9) / 40) * 40, y: Math.round((v.y + v.h * 0.85) / 40) * 40 }; })`);
-    assert.deepEqual(await items(paper.x, paper.y), ['NMOS', 'Passives', 'Switches', 'Sources', 'Rails', 'Ports', 'Macros', 'PMOS'], 'the paper: a part palette in eight places');
+    assert.deepEqual(await items(paper.x, paper.y), ['NMOS', 'Passives', 'Switches', 'Sources', 'Rails, ports', 'More', 'Macros', 'PMOS'], 'the paper: a part palette in eight places');
     const pin = await items(-120, 0); // M1's gate
-    for (const label of ['Supply', 'Ground', 'Port', 'Wire']) assert.ok(pin.some((t) => t.includes(label)), `${label} in ${pin}`);
+    for (const label of ['Name net', 'Disconnect', 'Wire']) assert.ok(pin.some((t) => t.includes(label)), `${label} in ${pin}`);
     const wire = await items(200, -160);
     assert.ok(wire.some((t) => /Name net/.test(t)) && wire.some((t) => /Highlight/.test(t)), `${wire}`);
   });
@@ -167,7 +169,7 @@ describe('gestures', { skip: browserSkip() }, () => {
     };
     assert.deepEqual(await ring(1), ['R', 'C', 'L', 'T', 'Z', 'Diode', 'Var. R', 'Var. C', 'Var. L']);
     assert.deepEqual(await ring(2), ['Open', 'Closed', 'Chopper']);
-    assert.deepEqual(await ring(6), ['Op-amp', 'Diff', 'CMFB', 'Gm', 'Gm CMFB', 'Comp.', 'Clk. comp.', 'ADC', 'DAC']);
+    assert.deepEqual(await ring(6), ['Op-amp', 'Diff', 'CMFB', 'Gm', 'Gm CMFB', 'Comp.', 'Clk. comp.', 'ADC', 'DAC', 'More']);
   });
 
   test('a drag writes the draft one time, after the drag ends', async () => {

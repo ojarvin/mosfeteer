@@ -63,7 +63,8 @@ import { installIcons } from './icons.js';
 import { noteTip, tutorialTargetRects, syncTutorial, installOnboarding } from './onboarding.js';
 import { ALIGN_SOURCE_HINT, worldPerPixel, alignOverlay, keptAlignSelection, alignMouseDown, installAlignPanel } from './align-tool.js';
 import { renderHelpSearch, showHelp, installHelp } from './help.js';
-import { openRadialMenu, highlightRadial, closeRadialMenu, finishRadialMenu, inRadialCenter, keepRadialMenu } from './radial-menu.js';
+import { closeRadialMenu, moveRadialMenu, releaseRadialMenu } from './radial-menu.js';
+import { openCanvasRing, openWireEndRing } from './radial-rings.js';
 import { logLine, hintLine, clearHint, applyLogDrawerEvent, openCommandLine, logCommand, announce, noteActionPrevented, renderStatus, installStatusBar } from './status-bar-ui.js';
 import { resetCheckState, clearCheckReport, clearDiagnosticFocus, renderCheckSummary, runCheck, installDesignCheckUi } from './design-check-ui.js';
 import { partialVertexPicks, selectAllNetIds } from '../core/selection.js';
@@ -72,7 +73,7 @@ import { paneSize, viewFromCenter, resizeView, syncViewToPane, minViewW, maxView
 import { adoptDrawing, patchChildren, patchDrawing } from './svg-patch.js';
 import { syncAnalysisDock, setAnalysisPick, completeAnalysisPick, installAnalysisUi, toggleAnalysisDock } from './analysis-ui.js';
 import { closeComponentContextMenu, openContextMenuAt, installContextMenu } from './context-menu.js';
-import { installRightPress, noteRightPress } from './right-press.js';
+import { RIGHT_HOLD_MS, installRightPress, noteRightPress } from './right-press.js';
 import { installDoubleTaps, touchSurface } from './touch-surface.js';
 import { installTouchBar, selectingMore, syncTouchBar, usingTouch } from './touch-bar.js';
 import { fingerDown, onFingersChange } from './finger-watch.js';
@@ -97,7 +98,7 @@ import { installCommandLine } from './command-line-ui.js';
 import { atlasOpen, installAtlas, onAtlasKey, openAtlas } from './atlas.js';
 import { revealStartup } from './startup.js';
 import { toggleSelectedLabelFont, updateStyleControls, installStyleControls } from './style-controls.js';
-import { onInsertKey, rememberInsertType, updateInsertMenu, openQuickAdd, closeQuickAdd, openShapeSwapPicker, openSwapPicker } from './insert-menu.js';
+import { onInsertKey, rememberInsertType, updateInsertMenu, closeQuickAdd, openShapeSwapPicker, openSwapPicker } from './insert-menu.js';
 import { editValues } from './value-edit.js';
 import { beginPorts, installPortTool } from './port-tool.js';
 import { noteSelectionForTips, openArrangePicker } from './arrange-ui.js';
@@ -213,7 +214,6 @@ Object.defineProperties(editor, {
   previewRevision: { get: () => previewRevision, set: (value) => { previewRevision = value; } },
   previewTransaction: { get: () => previewTransaction, set: (value) => { previewTransaction = value; } },
   quickAdd: { get: () => quickAdd, set: (value) => { quickAdd = value; } },
-  radialMenuEl: { get: () => radialMenuEl, set: (value) => { radialMenuEl = value; } },
   remoteConflictLogged: { get: () => remoteConflictLogged, set: (value) => { remoteConflictLogged = value; } },
   restoredDraftPath: { get: () => restoredDraftPath, set: (value) => { restoredDraftPath = value; } },
   routeChoiceExposed: { get: () => routeChoiceExposed, set: (value) => { routeChoiceExposed = value; } },
@@ -3499,7 +3499,9 @@ function cancelDrag() {
   if (drag?.mode === 'radialpending' || drag?.mode === 'radial') {
     window.clearTimeout(drag.holdTimer);
     closeRadialMenu();
+    const { kind } = drag;
     drag = null;
+    if (kind === 'drop') endGestureWire();
     render();
     return;
   }
@@ -4486,11 +4488,11 @@ function managedWireDragAt(wireHit, startWorld, startClient, ev, modal = false) 
 }
 
 // ----- radial menu -------------------------------------------------------------
-let radialMenuEl = null;
-
 /** What a right press at `w` opens a radial menu for: a pin of a part with
- *  several, a part, a wire, or the empty paper. */
+ *  several, a part, a wire, a label or an annotation, or the empty paper.
+ *  With a part on its way to its place, that part. */
 function radialTarget(w) {
+  if (mode === 'insert' && pendingPlace?.kind === 'component') return { kind: 'ghost' };
   const target = targetAt(w);
   if (!target) return { kind: 'paper' };
   if (target.kind === 'pin') {
@@ -4499,8 +4501,13 @@ function radialTarget(w) {
   }
   if (target.kind === 'part') return { kind: 'part', refdes: target.refdes };
   if (target.kind === 'wire') return { kind: 'wire', netId: target.hit.net.id, wireKey: `${target.hit.net.id}:${target.hit.branch}:${target.hit.seg}` };
-  // A label or an annotation: its context menu on release.
-  return null;
+  return target.label ? { kind: 'label', labelId: target.label.id } : null;
+}
+
+/** The ring opens for the press `press`, and is the drag until it closes. */
+function openRadial(press, show = openCanvasRing) {
+  drag = Object.assign(press, { mode: 'radial', done: () => { if (drag === press) drag = null; } });
+  show(press);
 }
 
 // ----- pin-drag wiring --------------------------------------------------------
@@ -4674,8 +4681,7 @@ function finishPinWire(w, ev, { fromEnd = false } = {}) {
     render();
     return;
   }
-  render();
-  openQuickAdd({ clientX: ev.clientX, clientY: ev.clientY, point: { ...cursor }, fromWire: true });
+  openRadial({ kind: 'drop', startClient: { x: ev.clientX, y: ev.clientY }, startWorld: { ...cursor }, point: { ...cursor } }, openWireEndRing);
 }
 
 /** A press with the Move tool on: arm the move of what is under it. */
@@ -4953,8 +4959,8 @@ function canvasMouseDown(ev) {
       closeComponentContextMenu();
       drag = { mode: 'radialpending', ...target, startClient, startWorld };
       drag.holdTimer = window.setTimeout(() => {
-        if (drag?.mode === 'radialpending') openRadialMenu(drag);
-      }, 320);
+        if (drag?.mode === 'radialpending') openRadial(drag);
+      }, RIGHT_HOLD_MS);
       return;
     }
     // Anywhere else (a label, or when a wire or placement is pending) a right
@@ -5593,6 +5599,14 @@ export function armModalMove(hit, startWorld, startClient) {
   });
 }
 
+/** Move the selection: it follows the pointer from `world` to the next click. */
+export function moveSelection(world, client) {
+  activateMove('connected');
+  cursor = snappedWorld(world);
+  if (multi.size) armModalMove({ refdes: selected || [...multi][0] }, world, client);
+  else if (selectedLabel()) armModalLabelMove(selectedLabel(), world, client);
+}
+
 function finishMoveMutation(moveDrag) {
   if (!moveDrag.moved) return;
   const refs = [...moveDrag.origins.keys()];
@@ -6128,6 +6142,12 @@ function dragParts(movedWorld, movedOut) {
 export function canvasMouseMove(ev) {
   // The quick-add menu is anchored at the drop point; the wire preview stays there.
   if (quickAdd) return;
+  // A ring keeps the wire or the part on its way where it is.
+  if (drag?.mode === 'radial') {
+    if (drag.kind !== 'ghost' && drag.kind !== 'drop') updateCursorFromEvent(ev);
+    moveRadialMenu(drag, { x: ev.clientX, y: ev.clientY });
+    return;
+  }
   const { w, cursorChanged } = updateCursorFromEvent(ev);
 
   if (!drag) {
@@ -6150,17 +6170,15 @@ export function canvasMouseMove(ev) {
   const movedOut = dragMoved(drag.startWorld, drag.startClient, w, ev);
   const movedWorld = constrainedWorld(drag.startWorld, w, ev.shiftKey);
   if (drag.modal) drag.shift = ev.shiftKey;
-  if (drag.mode === 'radialpending' || drag.mode === 'radial') {
+  if (drag.mode === 'radialpending') {
     const dx = ev.clientX - drag.startClient.x;
     const dy = ev.clientY - drag.startClient.y;
     // A drag before the hold is a zoom box, whatever it started on.
-    if (drag.mode === 'radialpending' && Math.hypot(dx, dy) > 10) {
+    if (Math.hypot(dx, dy) > 10) {
       window.clearTimeout(drag.holdTimer);
       drag = { mode: 'zoom', startClient: drag.startClient, startWorld: drag.startWorld, moved: true, rubber: null };
       canvasMouseMove(ev);
-      return;
     }
-    if (drag.mode === 'radial') highlightRadial(dx, dy);
     return;
   }
   if (drag.mode === 'move' && drag.pinGrab && !drag.moved && movedOut) {
@@ -6678,9 +6696,8 @@ function finishCanvasMouseUp(ev) {
     return;
   }
   if (drag.mode === 'radial') {
-    const radial = drag;
-    drag = null;
-    finishRadialMenu(radial, { x: ev.clientX, y: ev.clientY });
+    releaseRadialMenu(drag, { x: ev.clientX, y: ev.clientY });
+    render();
     return;
   }
   if (drag.mode === 'pan') {
@@ -7112,20 +7129,13 @@ const touchInput = touchSurface(canvasEl, {
       return 'spent';
     }
     closeComponentContextMenu();
-    drag = { mode: 'radialpending', ...target, startClient: { x: ev.clientX, y: ev.clientY }, startWorld };
-    openRadialMenu(drag);
+    openRadial({ ...target, startClient: { x: ev.clientX, y: ev.clientY }, startWorld });
     return 'radial';
   },
   radialEnd(ev) {
-    const radial = drag;
-    if (radial?.mode !== 'radial') return;
-    const finish = (client) => {
-      drag = null;
-      finishRadialMenu(radial, client);
-    };
-    const client = { x: ev.clientX, y: ev.clientY };
-    if (!radial.stack.length && inRadialCenter(radial, client)) keepRadialMenu(radial, finish);
-    else finish(client);
+    if (drag?.mode !== 'radial') return;
+    releaseRadialMenu(drag, { x: ev.clientX, y: ev.clientY }, { stay: true });
+    render();
   },
   panStart(ev) {
     const startClient = { x: ev.clientX, y: ev.clientY };

@@ -1,234 +1,68 @@
 /**
- * The radial (marking) menus a right-hold opens (a right-drag before it zooms instead). Each asks
- * what is under the press and offers what fits it:
+ * The radial (marking) menu: a ring of items around a press. The canvas and
+ * the Atlas open it and give it its items (radial-rings.js, atlas.js); this
+ * module draws the ring, follows the pointer, and runs the item picked.
  *
- *   paper  a part palette: flick to pick a part, then click to put it down
- *          (hold a sector for its variants: NMOS → bulk NMOS, NPN; rails →
- *          ground, supply, VCM; ...)
- *   pin    connect it: ground, supply, VCM, a port, a labeled stub, a wire
- *   part   swap it for a related type (as q)
- *   wire   its net: name it, label it here, tidy it, delete the run, or pick
- *          its highlight color off a color wheel
+ * An item is { label, title?, symbol? | icon? | swatch? | wheel? | glyph?, danger?,
+ * enabled?(radial), children?, run?(radial, at) }. `children` is a list, or a
+ * function of the radial that gives one. They open as a ring of their own:
  *
- * Sector 0 is up and indices run clockwise, so a practiced flick needs no
- * reading; release in the center cancels. Pointing only lights a sector:
- * the drawing changes one time, on release, so sweeping the ring costs nothing.
- * The ring geometry is in gestures.js.
+ *   go out past the tile      immediately, around the pointer
+ *   rest on the tile          around the same center
+ *   let go on the tile        when the item has no action of its own
+ *
+ * The first of the children is in the direction of its parent, so a flick that
+ * goes too far still picks what the parent stands for. Sector 0 of the first
+ * ring is up and indices run clockwise: a practiced flick needs no reading.
+ * Pointing only lights a sector. An item runs one time, on release, and a
+ * release in the center cancels. The geometry is in gestures.js.
+ *
+ * `radial` is the press, a plain object of the host: { startClient, done?(),
+ * dismiss?(), key?(ev) }. `done` runs when the ring closes, before the item;
+ * `dismiss` runs in place of an item when none is picked.
  */
 
-import { getSymbol } from '../core/components/index.js';
-import { snap, GRID } from '../core/grid.js';
-import { NET_HIGHLIGHT_COLORS } from '../core/model.js';
-import { addPinRail } from '../core/pin-rails.js';
-import { addTerminalStubs } from '../core/stubs.js';
-import { swapCandidates } from '../core/swap.js';
-import { setHighlightFrom } from '../core/beats.js';
-import { resolveColor } from '../core/style.js';
-import { radialRingRadius, radialSector, quickAddPlacement } from './gestures.js';
+import { radialCenter, radialPages, radialPick, radialRingRadius } from './gestures.js';
+import { COLOR_PALETTE } from '../core/style.js';
 import { ICON_PATHS } from './icons.js';
-import { noteTip } from './onboarding.js';
-import { editor } from './editor-state.js';
-import { clientToWorld } from './canvas-view.js';
-import { selectContextTarget } from './context-menu.js';
-import { PLACEMENT_LABELS, shortPlacementLabel } from './toolbar.js';
-import { beginPlacing, swapParts, symbolPreviewSvg } from './insert-menu.js';
-import { placeNetLabelAt } from './annotation-tools.js';
-import { activeBeatIndex } from './beats-ui.js';
-import { logLine } from './status-bar-ui.js';
-import {
-  activateAlign, activateCopy, activateMove, applyEditorSelection, applyJson, armModalMove, beginCopySource, commit, deleteSelection,
-  editSelectionText, render, selectedTransform, snapshot, startWireFromPoint, stubSelection, tidyNow,
-} from './main.js';
+import { symbolPreviewSvg } from './insert-menu.js';
 
+/** A wheel of colors, for an item that opens them. */
+const WHEEL = `conic-gradient(${['red', 'yellow', 'green', 'teal', 'blue', 'purple', 'red'].map((name) => COLOR_PALETTE[name]).join(', ')})`;
 const TILE = 64;
-
-/** One undoable edit; a failed one leaves the drawing as it was. */
-function edit(fn) {
-  const before = snapshot();
-  const result = commit(fn);
-  if (result === false) applyJson(before);
-  return result || null;
-}
+const GAP = 10;
 const DEAD_ZONE = 22;
-// Resting this long on a sector with variants opens them as the ring.
+// Resting this long on a sector with children opens them.
 const DWELL_MS = 380;
+// How far past the outside of the tiles the pointer goes to open the children.
+const PAST = 6;
+/** The most tiles in a ring: they fit across a phone. */
+const RING_MAX = 10;
 
-// ----- what each ring offers --------------------------------------------------
+let open = null; // the radial on the screen
+let menuEl = null;
 
-// A pick arms the part as a placement ghost under the pointer, to be put
-// down with a click (r and the mirrors turn it first), as from the insert menu.
-const part = (type, label = shortPlacementLabel(type)) => ({
-  label,
-  title: PLACEMENT_LABELS[type] || label,
-  symbol: type,
-  run: () => beginPlacing(type),
-});
+const childrenOf = (radial, item) => (typeof item.children === 'function' ? item.children(radial) : item.children);
+const pages = (items) => radialPages(items, RING_MAX, (rest) => ({ label: 'More', icon: 'more', children: pages(rest) }));
 
-// The palette keeps its places, so a flick learned one time stays right. Its
-// sectors follow the symbol categories (categories.js); a flick places
-// the first part, a dwell opens the rest.
-const PALETTE = [
-  { ...part('nmos', 'NMOS'), children: [part('nmos', 'NMOS'), part('nmosb', 'NMOS bulk'), part('npn', 'NPN')] },
-  { ...part('resistor', 'Passives'), children: [
-    part('resistor', 'R'), part('capacitor', 'C'), part('inductor', 'L'), part('transformer', 'T'), part('impedance', 'Z'), part('diode', 'Diode'),
-    part('variable_resistor', 'Var. R'), part('variable_capacitor', 'Var. C'), part('variable_inductor', 'Var. L'),
-  ] },
-  { ...part('switch_open', 'Switches'), children: [part('switch_open', 'Open'), part('switch_closed', 'Closed'), part('chopper', 'Chopper')] },
-  { ...part('current_source', 'Sources'), children: [part('current_source', 'I'), part('voltage_source', 'V'), part('vccs', 'VCCS'), part('vcvs', 'VCVS')] },
-  { ...part('ground', 'Rails'), children: [part('ground', 'Ground'), part('supply', 'Supply'), part('vcm', 'VCM')] },
-  { ...part('port', 'Ports'), children: [part('input', 'In'), part('output', 'Out'), part('inputoutput', 'In/out'), part('port', 'Port')] },
-  { ...part('opamp', 'Macros'), children: [
-    part('opamp', 'Op-amp'), part('opamp_diff', 'Diff'), part('opamp_diff_cmfb', 'CMFB'), part('gm', 'Gm'), part('gm_cmfb', 'Gm CMFB'),
-    part('comparator', 'Comp.'), part('comparator_clocked', 'Clk. comp.'), part('adc', 'ADC'), part('dac', 'DAC'),
-  ] },
-  { ...part('pmos', 'PMOS'), children: [part('pmos', 'PMOS'), part('pmosb', 'PMOS bulk'), part('pnp', 'PNP')] },
-];
-
-function pinRail(type, label) {
-  return {
-    label,
-    symbol: type,
-    enabled: (radial) => !radial.connected,
-    run: (radial) => {
-      const marker = edit(() => addPinRail(editor.circuit, radial.ref, type));
-      if (marker) logLine(`${marker.refdes} (${type}) on ${radial.refdes}.${radial.term}`);
-    },
-  };
-}
-
-/** A port two cells out along the pin, facing away from it, wired to it. */
-function addPinPort(circuit, radial, type) {
-  const component = circuit.getComponent(radial.refdes);
-  const def = component.terminalDefs.find((terminal) => terminal.name === radial.term);
-  const pin = component.terminalWorld(radial.term);
-  const dir = circuit._pinDir(component, def, pin.x, pin.y);
-  const point = { x: pin.x + dir.x * GRID * 2, y: pin.y + dir.y * GRID * 2 };
-  const placement = quickAddPlacement(getSymbol(type), point, dir);
-  const port = circuit.addComponent(type, { x: placement.x, y: placement.y, rotation: placement.rotation, mirrorX: placement.mirrorX, mirrorY: placement.mirrorY });
-  circuit.connect(`${radial.refdes}.${radial.term}`, `${port.refdes}.${placement.terminal}`);
-  return port;
-}
-
-const pinPort = (type, label) => ({
-  label,
-  symbol: type,
-  enabled: (radial) => !radial.connected,
-  run: (radial) => {
-    const port = edit(() => addPinPort(editor.circuit, radial, type));
-    if (port) logLine(`${port.refdes} on ${radial.refdes}.${radial.term}`);
-  },
-});
-
-const PIN_RING = [
-  pinRail('supply', 'Supply'),
-  { label: 'Stub + label', icon: 'stub', enabled: (radial) => !radial.connected,
-    run: (radial) => {
-      const out = edit(() => addTerminalStubs(editor.circuit, [radial.refdes], { terms: [`${radial.refdes}.${radial.term}`] }));
-      if (out?.stubs.length) logLine(`${out.stubs[0].ref}: stub labeled ${out.stubs[0].name}`);
-      else if (out) logLine(`Cannot add a stub at ${radial.refdes}.${radial.term}, because it makes a short circuit.`, 'error');
-    } },
-  { ...pinPort('output', 'Port'), children: [pinPort('input', 'In'), pinPort('output', 'Out'), pinPort('inputoutput', 'In/out'), pinPort('port', 'Port')] },
-  // Ground is at the bottom of the ring, as in a drawing, and Supply at the top.
-  pinRail('ground', 'Ground'),
-  pinRail('vcm', 'VCM'),
-  { label: 'Wire', icon: 'wire', run: (radial) => startWireFromPoint(radial.point) },
-];
-
-/** The ring that swaps a part, else (nothing to swap to) its old transforms. */
-function partRing(radial) {
-  const component = editor.circuit.components.get(radial.refdes);
-  const swaps = component ? swapCandidates(component.type).slice(0, 8) : [];
-  if (!swaps.length) return LEGACY_PART_RING;
-  return swaps.map((type) => ({
-    label: shortPlacementLabel(type),
-    title: PLACEMENT_LABELS[type] || type,
-    symbol: type,
-    run: () => swapParts([radial.refdes], type),
-  }));
-}
-
-const LEGACY_PART_RING = [
-  { label: 'Rotate', icon: 'rotate', run: () => selectedTransform('rotate') },
-  { label: 'Mirror H', icon: 'mirror-x', run: () => selectedTransform('mirror-x') },
-  { label: 'Mirror V', icon: 'mirror-y', run: () => selectedTransform('mirror-y') },
-  { label: 'Delete', icon: 'trash', danger: true, run: () => deleteSelection() },
-  { label: 'Copy', icon: 'copy', run: (radial, at) => {
-    activateCopy();
-    if (editor.copyMode) beginCopySource(at.world, at.client);
-  } },
-  { label: 'Move', icon: 'move', run: (radial, at) => {
-    activateMove('connected');
-    if (!editor.moveMode || !editor.circuit.components.has(radial.refdes)) return;
-    editor.cursor = { x: snap(at.world.x), y: snap(at.world.y) };
-    armModalMove({ refdes: radial.refdes }, at.world, at.client);
-  } },
-  { label: 'Align', icon: 'align', run: () => activateAlign() },
-  { label: 'Wire stubs', icon: 'stub', run: () => stubSelection() },
-];
-
-/** Set the highlight of the press's net (on the beat on screen, that beat's). */
-function setHighlight(circuit, netId, color) {
-  const net = circuit.nets.get(netId);
-  if (!net) return;
-  const beat = activeBeatIndex();
-  if (beat === null) circuit.setNetHighlight(net, color);
-  else setHighlightFrom(circuit, beat, circuit.netGroupKey(net), color);
-}
-
-const highlightItem = (color) => ({
-  label: color || 'None',
-  swatch: color ? resolveColor(color) : null,
-  icon: color ? null : 'x-circle',
-  run: (radial) => edit(() => setHighlight(editor.circuit, radial.netId, color)),
-});
-
-const WIRE_RING = [
-  { label: 'Name net', icon: 'text', run: (radial) => {
-    applyEditorSelection({ kind: 'wire', id: radial.wireKey });
-    editSelectionText();
-  } },
-  { label: 'Net label', icon: 'tag', run: (radial) => {
-    placeNetLabelAt(radial.point);
-    render();
-  } },
-  { label: 'Highlight', icon: 'highlight', children: [...NET_HIGHLIGHT_COLORS.slice(0, 7).map(highlightItem), highlightItem(null)] },
-  { label: 'Tidy', icon: 'route-orthogonal', run: (radial) => {
-    applyEditorSelection({ kind: 'wire', id: radial.wireKey });
-    tidyNow();
-  } },
-  { label: 'Delete run', icon: 'trash', danger: true, run: (radial) => {
-    applyEditorSelection({ kind: 'wire', id: radial.wireKey });
-    deleteSelection();
-  } },
-  { label: 'Wire from', icon: 'wire', run: (radial) => startWireFromPoint(radial.point) },
-];
-
-/** The ring for a press (radial.kind), and the hub's caption. */
-function ringFor(radial) {
-  if (radial.kind === 'paper') return { items: PALETTE, hub: 'Insert' };
-  if (radial.kind === 'pin') return { items: PIN_RING, hub: `${radial.refdes}.${radial.term}` };
-  if (radial.kind === 'wire') {
-    const net = editor.circuit.nets.get(radial.netId);
-    return { items: WIRE_RING, hub: net?.name ? net.name.replace(/[_^{}]/g, '') : 'net' };
-  }
-  return { items: partRing(radial), hub: radial.refdes };
-}
-
-// ----- the menu ----------------------------------------------------------------
-
-function itemEl(item, index, count, enabled) {
+function itemEl(item, angle, index, enabled) {
   const el = document.createElement('div');
   el.className = `radial-item glass${item.danger ? ' danger' : ''}${enabled ? '' : ' disabled'}${item.children ? ' has-children' : ''}`;
   el.setAttribute('role', 'menuitem');
   if (!enabled) el.setAttribute('aria-disabled', 'true');
   // Placed by CSS from its angle, so the opening animation can sweep it
   // around the hub and out to the ring.
-  el.style.setProperty('--radial-angle', `${(index / count) * 360}deg`);
+  el.style.setProperty('--radial-angle', `${angle}deg`);
   el.style.setProperty('--radial-delay', `${index * 14}ms`);
-  if (item.swatch) {
+  if (item.wheel) {
+    el.style.setProperty('--radial-wheel', WHEEL);
+    el.innerHTML = '<span class="radial-swatch radial-wheel" aria-hidden="true"></span>';
+  } else if (item.swatch) {
     el.classList.add('swatch-item');
     el.style.setProperty('--radial-swatch', item.swatch);
     el.innerHTML = '<span class="radial-swatch" aria-hidden="true"></span>';
+  } else if (item.glyph) {
+    el.innerHTML = `<b class="button-icon radial-glyph" aria-hidden="true">${item.glyph}</b>`;
   } else if (item.symbol) {
     el.classList.add('symbol-item');
     el.innerHTML = `<span class="radial-symbol" aria-hidden="true">${symbolPreviewSvg(item.symbol)}</span>`;
@@ -243,160 +77,208 @@ function itemEl(item, index, count, enabled) {
   return el;
 }
 
-/** Lay out the ring for `items` (the top level, or a sector's variants). */
-function showRing(radial, items, hubText) {
-  const menu = editor.radialMenuEl;
-  radial.items = items;
-  radial.enabled = items.map((item) => !item.enabled || item.enabled(radial));
-  radial.active = -1;
-  menu.style.setProperty('--radial-radius', `${radialRingRadius(Math.max(items.length, 6), TILE, 10)}px`);
-  for (const el of menu.querySelectorAll('.radial-item')) el.remove();
-  menu.querySelector('.radial-hub').textContent = hubText;
-  menu.classList.toggle('nested', radial.stack.length > 0);
-  items.forEach((item, index) => menu.appendChild(itemEl(item, index, items.length, radial.enabled[index])));
+const angleOf = (ring, index) => ring.turn + (index / ring.items.length) * 360;
+const reachOf = (ring) => ring.radius + TILE / 2;
+const from = (ring, client) => Math.hypot(client.x - ring.center.x, client.y - ring.center.y);
+
+/** A ring of `items` as near `point` as the page lets it be. */
+function ringOf(radial, items, { hub, point, press = point, turn = 0, parent = null }) {
+  const listed = pages(items);
+  const radius = radialRingRadius(Math.max(listed.length, 6), TILE, GAP);
+  const center = radialCenter(point, radius + TILE / 2, { w: window.innerWidth, h: window.innerHeight });
+  return { items: listed, enabled: listed.map((item) => !item.enabled || !!item.enabled(radial)), hub, radius, center, press, turn, parent, active: -1, fresh: true, armed: false };
 }
 
-export function openRadialMenu(radial) {
-  noteTip('radial');
-  window.clearTimeout(radial.holdTimer);
-  radial.mode = 'radial';
-  radial.point = { x: snap(radial.startWorld.x), y: snap(radial.startWorld.y) };
-  if (radial.kind === 'part' || radial.kind === 'pin') {
-    const comp = editor.circuit.components.get(radial.refdes);
-    if (comp) selectContextTarget({ kind: 'component', value: comp });
-  }
-  if (radial.kind === 'pin') {
-    radial.ref = { comp: radial.refdes, term: radial.term };
-    radial.connected = !!editor.circuit.netOfTerminal(radial.ref);
-    radial.point = editor.circuit.components.get(radial.refdes)?.terminalWorld(radial.term) || radial.point;
-  }
+/** Draw the ring that is on top. */
+function drawRing(radial) {
+  const { ring } = radial;
+  window.clearTimeout(radial.dwellTimer);
+  ring.active = -1;
+  menuEl.style.left = `${ring.center.x}px`;
+  menuEl.style.top = `${ring.center.y}px`;
+  menuEl.style.setProperty('--radial-radius', `${ring.radius}px`);
+  menuEl.classList.toggle('nested', radial.stack.length > 0);
+  menuEl.querySelector('.radial-hub').textContent = ring.hub;
+  for (const el of menuEl.querySelectorAll('.radial-item')) el.remove();
+  ring.items.forEach((item, index) => menuEl.appendChild(itemEl(item, angleOf(ring, index), index, ring.enabled[index])));
+  drawTrail(ring, ring.press);
+}
+
+/** A trail from the press to the pointer: the flick drawn as it is made. */
+function drawTrail(ring, client) {
+  const line = menuEl.querySelector('.radial-trail line');
+  for (const [name, value] of [['x1', ring.press.x - ring.center.x], ['y1', ring.press.y - ring.center.y], ['x2', client.x - ring.center.x], ['y2', client.y - ring.center.y]]) line.setAttribute(name, String(value));
+}
+
+/** The children of sector `index`, around the center of its ring or, with
+ *  `client`, around the pointer. */
+function openChildren(radial, index, client = null) {
+  const { ring } = radial;
+  const parent = ring.items[index];
+  radial.stack.push(ring);
+  radial.ring = ringOf(radial, childrenOf(radial, parent), { hub: parent.label, point: client || ring.center, press: client || ring.press, turn: angleOf(ring, index), parent });
+  if (radial.kept) radial.ring.press = radial.ring.center;
+  drawRing(radial);
+}
+
+function goBack(radial) {
+  radial.ring = radial.stack.pop();
+  // The pointer comes back to this ring before it can open children by going out.
+  Object.assign(radial.ring, { armed: false, fresh: false });
+  if (radial.kept) radial.ring.press = radial.ring.center;
+  drawRing(radial);
+}
+
+function sectorAt({ ring }, client) {
+  const sector = radialPick(client, { ...ring, count: ring.items.length, tile: TILE, deadZone: DEAD_ZONE });
+  return sector >= 0 && ring.enabled[sector] ? sector : -1;
+}
+
+function light({ ring }, sector) {
+  ring.active = sector;
+  [...menuEl.querySelectorAll('.radial-item')].forEach((el, index) => el.classList.toggle('active', index === sector));
+}
+
+/** Open `items` around the press `radial`, with `hub` in the center. */
+export function openRadialMenu(radial, { items, hub }) {
+  closeRadialMenu();
+  open = radial;
   radial.stack = [];
-  render();
-  editor.radialMenuEl?.remove();
-  const menu = document.createElement('div');
-  menu.className = `radial-menu radial-${radial.kind || 'part'}`;
-  menu.setAttribute('role', 'menu');
-  menu.style.left = `${radial.startClient.x}px`;
-  menu.style.top = `${radial.startClient.y}px`;
-  menu.style.setProperty('--radial-tile', `${TILE}px`);
-  // A trail from the press to the pointer: the flick drawn as it is made.
-  menu.innerHTML = '<svg class="radial-trail" aria-hidden="true"><line x1="0" y1="0" x2="0" y2="0"/></svg>';
-  const hub = document.createElement('div');
-  hub.className = 'radial-hub glass';
-  menu.appendChild(hub);
-  editor.radialMenuEl = menu;
-  const ring = ringFor(radial);
-  radial.hub = ring.hub;
-  showRing(radial, ring.items, ring.hub);
-  document.body.appendChild(menu);
+  menuEl = document.createElement('div');
+  menuEl.className = `radial-menu radial-${radial.kind}`;
+  menuEl.setAttribute('role', 'menu');
+  menuEl.style.setProperty('--radial-tile', `${TILE}px`);
+  menuEl.innerHTML = '<svg class="radial-trail" aria-hidden="true"><line x1="0" y1="0" x2="0" y2="0"/></svg><div class="radial-hub glass"></div>';
+  radial.ring = ringOf(radial, items, { hub, point: radial.startClient });
+  drawRing(radial);
+  document.body.appendChild(menuEl);
 }
 
-function sectorAt(radial, dx, dy) {
-  const sector = radialSector(dx, dy, radial.items.length, DEAD_ZONE);
-  return sector >= 0 && radial.enabled[sector] ? sector : -1;
-}
-
-/** Follow the pointer: light its sector, and after a rest open
- *  its variants (or, back in the center of variants, the ring before). */
-export function highlightRadial(dx, dy) {
-  const radial = editor.drag;
-  const menu = editor.radialMenuEl;
-  if (!menu || radial?.mode !== 'radial') return;
-  menu.querySelector('.radial-trail line')?.setAttribute('x2', String(dx));
-  menu.querySelector('.radial-trail line')?.setAttribute('y2', String(dy));
-  const sector = sectorAt(radial, dx, dy);
-  if (sector === radial.active) return;
-  radial.active = sector;
-  [...menu.querySelectorAll('.radial-item')].forEach((el, index) => el.classList.toggle('active', index === sector));
-  window.clearTimeout(radial.dwellTimer);
-  const item = radial.items[sector];
-  if (item?.children) {
-    radial.dwellTimer = window.setTimeout(() => {
-      if (editor.drag !== radial || radial.active !== sector) return;
-      radial.stack.push({ items: radial.items, hub: menu.querySelector('.radial-hub').textContent });
-      showRing(radial, item.children, item.label);
-    }, DWELL_MS);
-  } else if (sector < 0 && radial.stack.length) {
-    radial.dwellTimer = window.setTimeout(() => {
-      if (editor.drag !== radial || radial.active !== -1 || !radial.stack.length) return;
-      const back = radial.stack.pop();
-      showRing(radial, back.items, back.hub);
-    }, DWELL_MS);
+/** Follow the pointer: light its sector, and open the children of one that it
+ *  goes past or rests on. In the center of children, a rest goes back. */
+export function moveRadialMenu(radial, client) {
+  if (open !== radial || radial.kept) return;
+  const { ring } = radial;
+  drawTrail(ring, client);
+  if (Math.hypot(client.x - ring.press.x, client.y - ring.press.y) >= DEAD_ZONE) ring.fresh = false;
+  const sector = sectorAt(radial, client);
+  const inside = from(ring, client) <= reachOf(ring);
+  if (inside) ring.armed = true;
+  if (!inside && ring.armed && sector >= 0 && ring.items[sector].children && from(ring, client) > reachOf(ring) + PAST) {
+    openChildren(radial, sector, client);
+    return;
   }
-}
-
-export function closeRadialMenu() {
-  window.clearTimeout(editor.drag?.dwellTimer);
-  document.querySelector('.radial-catcher')?.remove();
-  editor.radialMenuEl?.remove();
-  editor.radialMenuEl = null;
-}
-
-/** Whether a release at `client` is still in the center of the ring. */
-export function inRadialCenter(radial, client) {
-  return Math.hypot(client.x - radial.startClient.x, client.y - radial.startClient.y) < DEAD_ZONE;
-}
-
-/** A finger that held and let go in the center keeps the ring open: a tap
- *  picks an item, or opens the items under it. A tap in the center goes back
- *  one ring, and a tap in the center of the first ring, or away from the
- *  ring, closes it. `done()` runs when the ring closes. */
-export function keepRadialMenu(radial, done) {
-  const menu = editor.radialMenuEl;
-  if (!menu) return;
-  const catcher = document.createElement('div');
-  catcher.className = 'radial-catcher';
-  document.body.insertBefore(catcher, menu);
-  radial.catcher = catcher;
-  const offset = (ev) => [ev.clientX - radial.startClient.x, ev.clientY - radial.startClient.y];
-  const reach = () => parseFloat(menu.style.getPropertyValue('--radial-radius')) + TILE;
-  const light = (ev) => {
-    highlightRadial(...offset(ev));
-    // A tap opens the items at its release; it does not wait for them.
-    window.clearTimeout(radial.dwellTimer);
-  };
-  catcher.addEventListener('pointerdown', (ev) => {
-    ev.preventDefault();
-    if (Math.hypot(...offset(ev)) <= reach()) light(ev);
-  });
-  catcher.addEventListener('pointermove', (ev) => { if (ev.buttons && Math.hypot(...offset(ev)) <= reach()) light(ev); });
-  catcher.addEventListener('pointerup', (ev) => {
-    const [dx, dy] = offset(ev);
-    const client = { x: ev.clientX, y: ev.clientY };
-    const away = Math.hypot(dx, dy) > reach();
-    const item = away ? null : radial.items[sectorAt(radial, dx, dy)];
-    if (item?.children) {
-      radial.stack.push({ items: radial.items, hub: menu.querySelector('.radial-hub').textContent });
-      showRing(radial, item.children, item.label);
-      return;
-    }
-    if (inRadialCenter(radial, client) && radial.stack.length) {
-      const back = radial.stack.pop();
-      showRing(radial, back.items, back.hub);
-      return;
-    }
-    done(item ? client : { ...radial.startClient });
-  });
-}
-
-export function finishRadialMenu(radial, client) {
+  if (sector === ring.active) return;
+  light(radial, sector);
   window.clearTimeout(radial.dwellTimer);
-  const sector = radial.items ? sectorAt(radial, client.x - radial.startClient.x, client.y - radial.startClient.y) : -1;
-  const item = radial.items?.[sector];
-  const flash = sector >= 0 ? editor.radialMenuEl?.querySelectorAll('.radial-item')[sector] : null;
+  const rest = (action) => { radial.dwellTimer = window.setTimeout(() => { if (open === radial && radial.ring === ring && ring.active === sector) action(); }, DWELL_MS); };
+  if (ring.items[sector]?.children) rest(() => openChildren(radial, sector));
+  else if (sector < 0 && radial.stack.length && !ring.fresh) rest(() => goBack(radial));
+}
+
+/** Take the ring away. Nothing runs. */
+export function closeRadialMenu() {
+  if (!open) return;
+  window.clearTimeout(open.dwellTimer);
+  open.catcher?.remove();
+  menuEl.remove();
+  open = null;
+  menuEl = null;
+}
+
+/** Close with no item picked. */
+export function dismissRadialMenu(radial) {
+  if (open !== radial) return;
+  closeRadialMenu();
+  radial.done?.();
+  radial.dismiss?.();
+}
+
+/** Close the ring and run `item`. */
+function pick(radial, item, client) {
+  const tile = radial.ring.active >= 0 ? menuEl.querySelectorAll('.radial-item')[radial.ring.active] : null;
   // The chosen tile pulses as the menu goes.
-  if (flash) {
-    const ghost = editor.radialMenuEl.cloneNode(false);
+  if (tile) {
+    const ghost = menuEl.cloneNode(false);
     ghost.classList.add('radial-chosen');
-    const copy = flash.cloneNode(true);
+    const copy = tile.cloneNode(true);
     ghost.appendChild(copy);
     document.body.appendChild(ghost);
     copy.addEventListener('animationend', () => ghost.remove(), { once: true });
     window.setTimeout(() => ghost.remove(), 400);
   }
   closeRadialMenu();
-  // A sector with variants and none picked yet takes its first one.
-  const choice = item?.children && !item.run ? item.children[0] : item;
-  if (choice?.run) choice.run(radial, { client: { ...client }, world: clientToWorld(client.x, client.y) });
-  render();
+  radial.done?.();
+  item.run(radial, { client: { ...client } });
 }
+
+/** The pointer that opened the ring let go at `client`. With `stay` (a
+ *  finger), a release in the center keeps the ring for taps. */
+export function releaseRadialMenu(radial, client, { stay = false } = {}) {
+  if (open !== radial || radial.kept) return;
+  window.clearTimeout(radial.dwellTimer);
+  const { ring } = radial;
+  // Children that just opened stand for their parent until the pointer moves.
+  if (ring.fresh && ring.parent) {
+    if (ring.parent.run) pick(radial, ring.parent, client);
+    else keepRadialMenu(radial);
+    return;
+  }
+  const sector = sectorAt(radial, client);
+  light(radial, sector);
+  const item = ring.items[sector];
+  if (item?.run) pick(radial, item, client);
+  else if (item) {
+    openChildren(radial, sector);
+    keepRadialMenu(radial);
+  } else if (stay && from(ring, client) <= reachOf(ring)) keepRadialMenu(radial);
+  else dismissRadialMenu(radial);
+}
+
+/** Keep the ring open with no pointer down: a tap or a click picks an item, or
+ *  opens its children. One in the center goes back a ring, and one in the
+ *  center of the first ring, or away from the ring, closes it. */
+export function keepRadialMenu(radial) {
+  if (open !== radial || radial.kept) return;
+  radial.kept = true;
+  for (const ring of [...radial.stack, radial.ring]) ring.press = ring.center;
+  light(radial, -1);
+  drawTrail(radial.ring, radial.ring.center);
+  const catcher = document.createElement('div');
+  catcher.className = 'radial-catcher';
+  document.body.insertBefore(catcher, menuEl);
+  radial.catcher = catcher;
+  const clientOf = (ev) => ({ x: ev.clientX, y: ev.clientY });
+  const over = (ev) => (from(radial.ring, clientOf(ev)) <= reachOf(radial.ring) + TILE / 2 ? sectorAt(radial, clientOf(ev)) : -1);
+  let pressed = false;
+  catcher.addEventListener('contextmenu', (ev) => ev.preventDefault());
+  catcher.addEventListener('pointerdown', (ev) => {
+    ev.preventDefault();
+    pressed = true;
+    light(radial, over(ev));
+  });
+  catcher.addEventListener('pointermove', (ev) => { if (ev.buttons || ev.pointerType === 'mouse') light(radial, over(ev)); });
+  catcher.addEventListener('pointerup', (ev) => {
+    if (!pressed) return;
+    pressed = false;
+    const sector = over(ev);
+    const item = radial.ring.items[sector];
+    light(radial, sector);
+    if (item?.children) openChildren(radial, sector);
+    else if (item) pick(radial, item, clientOf(ev));
+    else if (radial.stack.length && from(radial.ring, clientOf(ev)) < DEAD_ZONE) goBack(radial);
+    // A tap on a tile that is not available keeps the ring.
+    else if (from(radial.ring, clientOf(ev)) < DEAD_ZONE || from(radial.ring, clientOf(ev)) > reachOf(radial.ring)) dismissRadialMenu(radial);
+  });
+}
+
+// Escape closes the ring. The host can take other keys.
+window.addEventListener('keydown', (ev) => {
+  if (!open) return;
+  // 'close' takes the key and closes the ring; a different true value takes it.
+  const taken = ev.key === 'Escape' ? 'close' : open.key?.(ev);
+  if (!taken) return;
+  ev.preventDefault();
+  ev.stopImmediatePropagation();
+  if (taken === 'close') dismissRadialMenu(open);
+}, true);

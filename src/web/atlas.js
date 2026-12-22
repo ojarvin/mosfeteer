@@ -61,6 +61,8 @@ import { createCanvasDesk } from './atlas-paint-2d.js';
 import { GRID_INK, MATH_FONT_NAME } from '../core/style.js';
 import { inputHint, usingTouch } from './touch-bar.js';
 import { touchSurface } from './touch-surface.js';
+import { closeRadialMenu, moveRadialMenu, openRadialMenu, releaseRadialMenu } from './radial-menu.js';
+import { RIGHT_HOLD_MS, noteRightPress } from './right-press.js';
 import { HOME_SCREEN_ADVICE, runsAsApp, wantsHomeScreen } from './web-app.js';
 
 const rootEl = document.getElementById('atlas');
@@ -2390,11 +2392,7 @@ async function deletePicked() {
  *  design right-clicked outside the pick becomes the pick. */
 function openDesignMenu(tile, clientX, clientY) {
   if (!state || state.source !== 'workspace' || !tile) return;
-  if (!pickedIds().includes(tile.id)) {
-    state.picked = null;
-    state.selected = tile.id;
-    requestDraw();
-  }
+  pickForMenu(tile);
   const entries = pickedIds().map((id) => state.entries.get(id)).filter(Boolean);
   if (!entries.length) return;
   const one = entries.length === 1;
@@ -2410,6 +2408,52 @@ function openDesignMenu(tile, clientX, clientY) {
   appendContextItem(danger, one ? 'Delete…' : `Delete ${entries.length} designs…`, afterMenu(() => void deletePicked()), { shortcut: 'Del', danger: true });
   menu.append(group, danger);
   menu.querySelector('button:not(:disabled)')?.focus();
+}
+
+/** A copy of a design beside it, with a name that is free. It is picked. */
+async function duplicateDesign(entry) {
+  const { history: _history, names: _names, ...document } = (await persistence.load(entry.path)).state;
+  for (let n = 1; ; n += 1) {
+    const name = `${entry.name} copy${n > 1 ? ` ${n}` : ''}`;
+    try {
+      const saved = await persistence.save({ ...(entry.dir ? { dir: entry.dir } : {}), name }, document, { overwrite: false });
+      logLine(`Copied ${entry.name} to ${saved.name}.`);
+      if (state) await reloadDesk({ quiet: true, pick: saved.path });
+      return;
+    } catch (err) {
+      if (err.code === 'exists') continue;
+      logLine(`Cannot copy ${entry.name}: ${err.message || err}`, 'error');
+      return;
+    }
+  }
+}
+
+/** The ring of a design: what its menu has, and a copy of it. With several
+ *  picked, those that act on all of them. Returns the press, or null. */
+function openDesignRing(tile, clientX, clientY) {
+  if (!state || state.source !== 'workspace' || !tile) return null;
+  pickForMenu(tile);
+  const entries = pickedIds().map((id) => state.entries.get(id)).filter(Boolean);
+  if (!entries.length) return null;
+  const one = () => entries.length === 1;
+  const radial = { kind: 'design', startClient: { x: clientX, y: clientY } };
+  openRadialMenu(radial, { hub: one() ? entries[0].name : `${entries.length} designs`, items: [
+    { label: 'Open', icon: 'external', enabled: one, run: () => void openTile(tile) },
+    { label: 'Tags', icon: 'tag', run: () => openTagEditor(tile) },
+    { label: 'Duplicate', icon: 'copy', enabled: one, run: () => void duplicateDesign(entries[0]).catch((err) => logLine(`Cannot copy ${entries[0].name}: ${err.message || err}`, 'error')) },
+    { label: 'Delete', icon: 'trash', danger: true, run: () => void deletePicked() },
+    { label: 'Copy image', icon: 'picture', run: () => void copyPickedAsImage() },
+    { label: 'Rename', icon: 'text', enabled: one, run: () => openRenameField(tile) },
+  ] });
+  return radial;
+}
+
+/** A design under a menu that is not in the pick becomes the pick. */
+function pickForMenu(tile) {
+  if (pickedIds().includes(tile.id)) return;
+  state.picked = null;
+  state.selected = tile.id;
+  requestDraw();
 }
 
 /** Give a design new tags. Another design's file is rewritten with only its
@@ -3776,7 +3820,15 @@ function onPointerDown(ev) {
     stopAnimation();
     rootEl.setPointerCapture?.(ev.pointerId);
     const box = rootEl.getBoundingClientRect();
-    state.drag = { zoomBox: { from: { x: ev.clientX - box.left, y: ev.clientY - box.top }, to: null } };
+    const drag = { zoomBox: { from: { x: ev.clientX - box.left, y: ev.clientY - box.top }, to: null } };
+    state.drag = drag;
+    noteRightPress();
+    // A right press that stays on a design opens its ring.
+    drag.holdTimer = setTimeout(() => {
+      if (state?.drag !== drag) return;
+      const radial = openDesignRing(tileUnder(clientToWorld(ev.clientX, ev.clientY)), ev.clientX, ev.clientY);
+      if (radial) state.drag = { radial };
+    }, RIGHT_HOLD_MS);
     return;
   }
   if (ev.button !== 0 && ev.button !== 1) return;
@@ -3791,11 +3843,16 @@ function onPointerMove(ev) {
   state.pointer = { x: ev.clientX, y: ev.clientY };
   if (state.loupe) requestDraw();
   const drag = state.drag;
+  if (drag?.radial) {
+    moveRadialMenu(drag.radial, { x: ev.clientX, y: ev.clientY });
+    return;
+  }
   if (drag?.zoomBox) {
     const box = rootEl.getBoundingClientRect();
     const to = { x: ev.clientX - box.left, y: ev.clientY - box.top };
     const { from } = drag.zoomBox;
     drag.zoomBox.to = Math.hypot(to.x - from.x, to.y - from.y) >= 4 ? to : null;
+    if (drag.zoomBox.to) clearTimeout(drag.holdTimer);
     syncZoomBox();
     return;
   }
@@ -3832,6 +3889,13 @@ function endPan(drag) {
 function onPointerUp(ev) {
   if (!state || isFinger(ev)) return;
   const drag = state.drag;
+  clearTimeout(drag?.holdTimer);
+  if (drag?.radial) {
+    state.drag = null;
+    if (ev.type === 'pointercancel') closeRadialMenu();
+    else releaseRadialMenu(drag.radial, { x: ev.clientX, y: ev.clientY });
+    return;
+  }
   if (drag?.zoomBox) {
     state.drag = null;
     syncZoomBox();
@@ -3909,9 +3973,21 @@ const deskTouch = {
   doubleTap: onDoubleClick,
   hold(ev) {
     const hit = state && tileUnder(clientToWorld(ev.clientX, ev.clientY));
-    if (!hit) return null;
-    openDesignMenu(hit, ev.clientX, ev.clientY);
-    return 'spent';
+    const radial = hit && openDesignRing(hit, ev.clientX, ev.clientY);
+    if (!radial) return null;
+    state.drag = { radial };
+    return 'radial';
+  },
+  move: (ev) => { if (state?.drag?.radial) moveRadialMenu(state.drag.radial, { x: ev.clientX, y: ev.clientY }); },
+  radialEnd(ev) {
+    const radial = state?.drag?.radial;
+    if (!radial) return;
+    state.drag = null;
+    releaseRadialMenu(radial, { x: ev.clientX, y: ev.clientY }, { stay: true });
+  },
+  cancel() {
+    if (state) state.drag = null;
+    closeRadialMenu();
   },
   panStart(ev) {
     if (state) state.drag = { startX: ev.clientX, startY: ev.clientY, view: { ...state.view }, moved: false };

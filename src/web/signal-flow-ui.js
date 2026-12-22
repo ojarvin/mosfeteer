@@ -1547,9 +1547,10 @@ const plotKind = (box) => (['loop', 'spectrum'].includes(box.plot.role) ? box.pl
 const updateAllItem = () => ({ label: 'Update all plots', identity: null, available: [...editor.circuit.labels.values()].some(updatablePlot), run: () => updatePlots() });
 
 /** One plot on the drawing at the numbers now (its right-click Update plot,
- *  its settings'): a sweep's run again, with its progress. */
-export function updatePlot(box) {
-  return updatePlots([box], { table: false });
+ *  its settings'): a sweep's run again, with its progress. `xScale` ('log',
+ *  'linear') draws a spectrum on that axis. */
+export function updatePlot(box, { xScale = null } = {}) {
+  return updatePlots([box], { table: false, xScale });
 }
 
 /**
@@ -1564,7 +1565,7 @@ export function updatePlot(box) {
  * cannot be drawn again is left as it was, the log saying why (derive
  * first). With `table` the coefficients table follows too.
  */
-async function updatePlots(boxes = null, { table = true } = {}) {
+async function updatePlots(boxes = null, { table = true, xScale = null } = {}) {
   const circuit = editor.circuit;
   boxes = (boxes || [...circuit.labels.values()]).filter(updatablePlot);
   if (!boxes.length) { logLine('No plots on the drawing to update.'); return; }
@@ -1582,7 +1583,7 @@ async function updatePlots(boxes = null, { table = true } = {}) {
     const sweeps = boxes.filter((box) => box.plot.kind === 'data');
     if (sweeps.length) await runPlotSweeps(sweeps, results, job, circuit);
     if (circuit !== editor.circuit) return;
-    for (const box of boxes) if (!results.has(box)) results.set(box, box.plot.role === 'spectrum' ? await spectraPlotUpdate(box.plot) : quickUpdate(box));
+    for (const box of boxes) if (!results.has(box)) results.set(box, box.plot.role === 'spectrum' ? await spectraPlotUpdate({ ...box.plot, xScale: xScale || box.plot.xScale }) : quickUpdate(box));
     if (circuit !== editor.circuit) return;
     writeUpdates(boxes, results, { table });
   } finally {

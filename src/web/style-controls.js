@@ -291,7 +291,8 @@ export function pasteStyle() {
   return applyStyleToSelected(editor.clipboard.style);
 }
 
-function applySelectedStyle(field, value) {
+/** Set one style field on each object of the selection that has it. */
+export function applySelectedStyle(field, value) {
   const comps = selectedComps();
   const labels = selectedLabels();
   const wireTargets = selectedWireTargets();
