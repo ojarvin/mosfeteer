@@ -766,6 +766,8 @@ let toolbarFitKey = '';
  *  shown, its own windows' and history with it. */
 export function applyJson(blob, { document: replacesDocument = false } = {}) {
   if (previewTransaction) cancelPreviewTransaction();
+  // A ring acts on what was under its press, which goes with the old circuit.
+  if (drag?.mode === 'radial') closeRadialMenu();
   // Loads, undo, and redo replace the document; they are not new commits.
   pendingFeedbackSnapshot = null;
   // A draft endpoint belongs to the currently visible circuit. Never carry it
@@ -7249,6 +7251,11 @@ onFingersChange(syncQuiet);
 // before the bubbling event reaches the canvas. Feed that event through the
 // same cursor/preview path used by both document kinds.
 function forwardCanvasMove(ev) {
+  // A ring follows the pointer where it reaches: over the panel or a toolbar.
+  if (drag?.mode === 'radial' && !canvasEl.contains(ev.target)) {
+    canvasPointerMove(ev);
+    return;
+  }
   if (!shouldForwardCanvasMove(ev.target, canvasEl)) return;
   const r = document.querySelector('.canvas-pane')?.getBoundingClientRect();
   if (!r || ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom) return;

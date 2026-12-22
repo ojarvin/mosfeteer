@@ -280,6 +280,61 @@ describe('radial menu', { skip: browserSkip() }, () => {
     assert.equal(await ed('!!e.wire'), false);
   });
 
+  test('a left press while a right hold has a ring open does nothing, and the ring still picks', async () => {
+    const p = await body('RD');
+    const before = await ed(`c.components.get('RD').transform.rotation`);
+    await press(p);
+    await h.mouse('mousePressed', p.x + 5, p.y + 5, { button: 'left', buttons: 3 });
+    await h.mouse('mouseReleased', p.x + 5, p.y + 5, { button: 'left', buttons: 2 });
+    const t = await tile('Rotate');
+    await move(t);
+    await release(t);
+    assert.equal(await open(), false);
+    assert.equal(await ed('e.drag'), null);
+    assert.notEqual(await ed(`c.components.get('RD').transform.rotation`), before);
+  });
+
+  test('a key that edits, and a new document, close an open ring', async () => {
+    await choose(await body('RD'), 'Change type');
+    assert.equal(await open(), true);
+    await h.key('Delete');
+    await h.settle();
+    assert.equal(await open(), false);
+    assert.equal(await ed(`c.components.has('RD')`), false);
+    await choose(await body('M1'), 'Change type');
+    assert.equal(await open(), true);
+    await h.evaluate(`window.__load(${JSON.stringify(amplifier())})`);
+    await h.settle();
+    assert.equal(await open(), false);
+    assert.equal(await ed('e.drag'), null);
+  });
+
+  test('a tile over the side panel lights and opens its children', async () => {
+    const hidden = await h.evaluate(`document.querySelector('.canvas-pane').getBoundingClientRect().right`);
+    const edge = { x: Math.round(hidden) - 15, y: 400 };
+    await press(edge);
+    const t = await tile('Passives');
+    assert.ok(t.x > edge.x + 15, 'the tile is over the panel');
+    await move(t);
+    await h.settle();
+    assert.equal((await tiles()).find((one) => one.label === 'Passives')?.lit, true);
+    await h.runTimers(400);
+    assert.ok((await labels()).includes('R'), `the children: ${await labels()}`);
+    await h.key('Escape');
+    await release(edge);
+  });
+
+  test('the shape and the stack of a box in a selection act on all the boxes, one undo step', async () => {
+    await ed(`(c.addLabel({ kind: 'box', id: 'B1', x: 800, y: 0, end: { x: 1000, y: 200 }, text: '' }), c.addLabel({ kind: 'box', id: 'B2', x: 1200, y: 0, end: { x: 1400, y: 200 }, text: '' }), 1)`);
+    await h.evaluate(`${h.module('main.js')}.then((m) => { m.markModelChanged(); m.setSelection([]); m.setLabelSelection(['B1', 'B2'], undefined, true); m.render(); })`);
+    await fit();
+    const steps = await ed('e.history.length');
+    await choose(await at(800, 100), 'Shape');
+    await click('Circle');
+    assert.deepEqual(await ed(`['B1', 'B2'].map((id) => c.labels.get(id).shape)`), ['circle', 'circle']);
+    assert.equal(await ed('e.history.length'), steps + 1);
+  });
+
   test('a hold on a design in the Atlas opens its ring, and Duplicate makes a copy', async () => {
     const desk = () => h.evaluate(`${h.module('atlas.js')}.then((m) => m.atlasSnapshot())`);
     await h.click('#app-mark');

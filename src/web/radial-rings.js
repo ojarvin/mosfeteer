@@ -318,15 +318,23 @@ function textRing(label) {
   ];
 }
 
-/** A plain box: a circle or a box, and the copies behind it. */
+/** A box, a circle, a line, or an arrow with no plot, picture, table, or figure in it. */
+const isPlainShape = (label) => isShapeKind(label.kind) && !label.plot && !label.image && !label.table && !label.timing && !label.figure;
+
+/** Plain boxes: circles or boxes, and the copies behind them. All selected
+ *  ones take the shape that the pressed one takes. */
 function boxShapeItem(box) {
-  const stack = (copies) => edit(() => { editor.circuit.setBoxStack(box, copies ? { ...(box.stack || STACK_DEFAULT), copies } : null); return true; });
+  const boxes = () => selectedLabels().filter((label) => label.kind === 'box' && isPlainShape(label));
+  const stack = (copies) => edit(() => {
+    for (const one of boxes()) if (one.shape !== 'circle') editor.circuit.setBoxStack(one, copies ? { ...(one.stack || STACK_DEFAULT), copies } : null);
+    return true;
+  });
   const circle = box.shape === 'circle';
   return { label: 'Shape', icon: 'rectangle', children: [
-    { label: circle ? 'Box' : 'Circle', icon: circle ? 'rectangle' : 'circle', run: () => edit(() => { editor.circuit.setBoxShape(box, circle ? null : 'circle'); return true; }) },
+    { label: circle ? 'Box' : 'Circle', icon: circle ? 'rectangle' : 'circle', run: () => edit(() => { for (const one of boxes()) editor.circuit.setBoxShape(one, circle ? null : 'circle'); return true; }) },
     ...(circle ? [] : [
       ...[1, 2, 3, 4].map((copies) => ({ label: `Stack ${copies}`, icon: 'copy', run: () => stack(copies) })),
-      { label: 'No stack', icon: 'x-circle', enabled: () => !!box.stack, run: () => stack(0) },
+      { label: 'No stack', icon: 'x-circle', enabled: () => boxes().some((one) => one.stack), run: () => stack(0) },
     ]),
   ] };
 }
@@ -366,7 +374,7 @@ function figureRing(label) {
 function labelRing(label) {
   if (label.plot) return plotRing(label);
   if (label.kind === 'label') return textRing(label);
-  if (isShapeKind(label.kind) && !label.image && !label.table && !label.timing && !label.figure) return shapeRing(label);
+  if (isPlainShape(label)) return shapeRing(label);
   return figureRing(label);
 }
 
