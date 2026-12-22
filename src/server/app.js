@@ -101,11 +101,14 @@ async function requestBody(req, limit = 10_000_000) {
     if (size <= limit) chunks.push(chunk);
   }
   if (size > limit) throw httpError(`request body too large (${Math.round(size / 1e6)} MB; the limit is ${Math.round(limit / 1e6)} MB)`, 413);
+  let body;
   try {
-    return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+    body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
   } catch {
     throw httpError('request body is not valid JSON');
   }
+  if (body === null || typeof body !== 'object') throw httpError('request body is not a JSON object');
+  return body;
 }
 
 function openInFileManager(path) {

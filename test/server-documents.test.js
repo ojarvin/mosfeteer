@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
@@ -606,5 +606,33 @@ serverTest('a listing reads a file again after it changes: its kind follows the 
     assert.equal((await describeDocument(path)).kind, 'circuit');
   } finally {
     await rm(dir, { recursive: true, force: true });
+  }
+});
+
+serverTest('a save through a link writes the file that the link points to', async (t) => {
+  const app = await startServer();
+  t.after(() => app.stop());
+  const target = join(app.root, 'target.json');
+  await writeFile(target, JSON.stringify(new Circuit().toJSON()));
+  try {
+    await symlink(target, app.file('linked'));
+  } catch (error) {
+    if (error.code !== 'EPERM') throw error;
+    t.skip('this system does not let the test make a link');
+    return;
+  }
+  await command(app, 'linked', 'add nmos M1 --at 0 0');
+  assert.ok((await lstat(app.file('linked'))).isSymbolicLink());
+  assert.deepEqual(JSON.parse(await readFile(target, 'utf8')).components.map((part) => part.refdes), ['M1']);
+});
+
+serverTest('a request body that is not an object is refused as a bad request', async (t) => {
+  const app = await startServer();
+  t.after(() => app.stop());
+  for (const [method, path] of [['PUT', '/api/document'], ['PUT', '/api/workspace'], ['POST', '/api/circuits/a/cmd'], ['POST', '/api/session']]) {
+    for (const body of ['null', '7']) {
+      const response = await fetch(`${app.base}${path}`, { method, headers: { 'Content-Type': 'application/json' }, body });
+      assert.equal(response.status, 400, `${method} ${path} ${body}`);
+    }
   }
 });

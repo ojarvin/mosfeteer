@@ -152,6 +152,8 @@ export function findTopology(targetCircuit, refs, sourceCircuit, { exclude = [],
       box = box ? { x0: Math.min(box.x0, r.x), y0: Math.min(box.y0, r.y), x1: Math.max(box.x1, r.x + r.w), y1: Math.max(box.y1, r.y + r.h) }
         : { x0: r.x, y0: r.y, x1: r.x + r.w, y1: r.y + r.h };
     }
+    // Rail symbols alone have no outline.
+    if (!box) return true;
     return !bodies.some(([ref, r]) => !mapped.has(ref)
       && r.x < box.x1 && r.x + r.w > box.x0 && r.y < box.y1 && r.y + r.h > box.y0);
   };

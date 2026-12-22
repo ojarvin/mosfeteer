@@ -1225,11 +1225,13 @@ function dispatch(circuit, cmd, pos, flags, io) {
       x = b.w > 0 || b.h > 0 ? ceilGrid(b.x + b.w) + GRID : 0;
       y = b.w > 0 || b.h > 0 ? snap(b.y) : 0;
     }
+    const rotation = flags.rot ? Number(flags.rot[0]) : 0;
+    if (!Number.isFinite(rotation)) throw new Error('--rot expects a number of degrees');
     const c = circuit.addComponent(type, {
       refdes,
       x,
       y,
-      rotation: flags.rot ? Number(flags.rot[0]) : 0,
+      rotation,
       // Omit the mirror flags when not given so the symbol's own defaults apply
       // (for example output ports default to mirrorX, pmos to mirrorY).
       mirrorX: flags.mirrorX ? true : undefined,
@@ -1248,7 +1250,10 @@ function dispatch(circuit, cmd, pos, flags, io) {
     const c = circuit.getComponent(pos[0]);
     const ox = c.transform.x;
     const oy = c.transform.y;
-    circuit.moveComponent(c.refdes, Number(pos[1]), Number(pos[2]));
+    const x = Number(pos[1]);
+    const y = Number(pos[2]);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error('usage: move <refdes> <X> <Y>');
+    circuit.moveComponent(c.refdes, x, y);
     const moved = new Map([[c.refdes, { dx: c.transform.x - ox, dy: c.transform.y - oy }]]);
     rerouteNetsFor(circuit, [c.refdes], moved);
     // Touching pins connect at the committed position (a pin that lands exactly
@@ -1274,6 +1279,7 @@ function dispatch(circuit, cmd, pos, flags, io) {
   if (cmd === 'rotate') {
     const c = circuit.getComponent(pos[0]);
     const deg = pos[1] !== undefined ? Number(pos[1]) : 90;
+    if (!Number.isFinite(deg)) throw new Error('usage: rotate <refdes> [deg=90]');
     const beforeComponents = captureComponentTerminalPositions(circuit, [c.refdes]);
     const beforeTerminals = captureNetTerminalPositions(circuit, [c.refdes]);
     circuit.setTransform(c.refdes, { rotation: c.transform.rotation + deg });

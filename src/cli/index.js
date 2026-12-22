@@ -162,19 +162,20 @@ async function repl(circuit) {
   const rl = createInterface({ input: process.stdin, output: process.stdout });
   rl.setPrompt('sch> ');
   rl.prompt();
-  rl.on('line', async (line) => {
+  // One line at a time: a piped script gives all its lines together.
+  for await (const line of rl) {
     const s = line.trim();
-    if (!s) return rl.prompt();
-    if (s === 'quit' || s === 'exit' || s === 'q') return rl.close();
-    if (s === 'help' || s === '?') { process.stdout.write(`${usage()}\n`); return rl.prompt(); }
-    try {
-      await runOnce(circuit, s);
-    } catch (err) {
-      process.stdout.write(`error: ${err.message}\n`);
+    if (s === 'quit' || s === 'exit' || s === 'q') break;
+    if (s === 'help' || s === '?') process.stdout.write(`${usage()}\n`);
+    else if (s) {
+      try {
+        await runOnce(circuit, s);
+      } catch (err) {
+        process.stdout.write(`error: ${err.message}\n`);
+      }
     }
     rl.prompt();
-  });
-  await new Promise((resolve) => rl.on('close', resolve));
+  }
 }
 
 async function main() {

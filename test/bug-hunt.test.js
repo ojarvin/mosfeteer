@@ -3,6 +3,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { GRID } from '../src/core/grid.js';
 import { Circuit } from '../src/core/model.js';
 import { runCommand } from '../src/core/commands.js';
 import { analyzeLogic, minimalCover } from '../src/core/analysis/logic.js';
@@ -133,4 +134,115 @@ test('pins that touch are one net with no wire, and the design opens again', () 
       assert.deepEqual(nets[0].terminals.map((t) => `${t.comp}.${t.term}`).sort(), [...pins].sort());
     }
   }
+});
+
+/** Whether each pin of the net is on its wire, and the wire is one piece. */
+function wiredTogether(circuit, net) {
+  const group = new Map();
+  const root = (key) => { while (group.has(key) && group.get(key) !== key) key = group.get(key); return key; };
+  for (const { x1, y1, x2, y2 } of net.paths().flatMap((path) => path.slice(1).map((b, i) => ({ x1: path[i].x, y1: path[i].y, x2: b.x, y2: b.y })))) {
+    const steps = Math.max(Math.abs(x2 - x1), Math.abs(y2 - y1)) / GRID;
+    for (let i = 0; i < steps; i++) {
+      const at = (k) => `${x1 + ((x2 - x1) * k) / steps},${y1 + ((y2 - y1) * k) / steps}`;
+      for (const key of [at(i), at(i + 1)]) if (!group.has(key)) group.set(key, key);
+      group.set(root(at(i)), root(at(i + 1)));
+    }
+  }
+  const pins = net.terminalWorlds().map((p) => `${p.x},${p.y}`);
+  return pins.every((key) => group.has(key)) && new Set(pins.map(root)).size === 1;
+}
+
+test('a part that turns keeps the wires between its own pins', () => {
+  for (const [part, pins, turn] of [
+    ['block B1', 'B1.T10 B1.T1 B1.T12', 'rotate B1 -90'],
+    ['chopper CH1', 'CH1.op CH1.om CH1.ip', 'mirror CH1 y'],
+    ['npn Q1', 'Q1.c Q1.b', 'rotate Q1 180'],
+  ]) {
+    const circuit = new Circuit();
+    run(circuit, `add ${part} --at 0 0`, `connect ${pins}`, turn);
+    const [net] = circuit.nets.values();
+    assert.ok(net.branches?.length || net.route?.length, `${turn}: the net keeps a stored route`);
+    assert.ok(wiredTogether(circuit, net), turn);
+  }
+});
+
+test('a wire that is added to a diode connection keeps it after a turn', () => {
+  const circuit = new Circuit();
+  run(circuit, 'add pmos M1 --at -280 80 --mirrorX', 'connect M1.g M1.d', 'rotate M1 180', 'connect M1.g --at 280 480');
+  assert.ok(wiredTogether(circuit, [...circuit.nets.values()][0]));
+});
+
+test('a part that moves off the pin of a different part leaves the wire there and stays joined', () => {
+  for (const change of ['move R2 320 -160', 'rotate R2 90', 'rotate R2 -90']) {
+    const circuit = new Circuit();
+    run(circuit, 'add resistor R1 --at 0 0', 'add resistor R2 --at 320 0', 'connect R1.b R2.a', 'add capacitor C1 --at 240 80 --rot 90', change);
+    const net = circuit.netOfTerminal('C1.a');
+    assert.deepEqual(net.terminals.map((t) => `${t.comp}.${t.term}`).sort(), ['C1.a', 'R1.b', 'R2.a']);
+    assert.ok(wiredTogether(circuit, net), change);
+    // The wire that was there did not move.
+    assert.ok(net.paths().some((path) => path.some((p) => p.x === 80 && p.y === 0)), change);
+    assert.ok(wiredTogether(reload(circuit), reload(circuit).netOfTerminal('C1.a')), change);
+  }
+});
+
+test('a move or a turn that is not a number is refused, and a part has only right angles', () => {
+  const circuit = new Circuit();
+  run(circuit, 'add resistor R1 --at 80 0');
+  const before = JSON.stringify(circuit.toJSON());
+  for (const line of ['move R1 a b', 'move R1 40', 'move R1', 'rotate R1 x', 'add resistor R2 --at 0 0 --rot x']) assert.throws(() => run(circuit, line), /usage|--rot/, line);
+  assert.equal(JSON.stringify(circuit.toJSON()), before);
+  // As rotate does: the nearest quarter turn. The pins and the drawing agree.
+  run(circuit, 'add resistor R3 --at 400 0 --rot 80', 'add resistor R4 --at 800 0 --rot -90');
+  assert.deepEqual(['R3', 'R4'].map((ref) => circuit.components.get(ref).transform.rotation), [90, 270]);
+});
+
+test('arrange takes rail symbols alone', () => {
+  const circuit = new Circuit();
+  run(circuit, 'add supply SUPPLY1 --at 400 160', 'rail SUPPLY1.p supply');
+  assert.match(run(circuit, 'arrange SUPPLY2 SUPPLY1').text, /^arranged/);
+});
+
+test('replace does not change a text that the program makes from a value', () => {
+  const circuit = new Circuit();
+  run(circuit, 'add tone TONE1 --at 0 0 --value "0.01 0.37"', 'add gain K1 --at 400 0 --value a_1');
+  const texts = (drawn) => [...drawn.labels.values()].filter((label) => label.role).map((label) => label.text).sort();
+  const before = texts(circuit);
+  run(circuit, 'replace f g', 'replace a b');
+  assert.deepEqual(texts(circuit), before);
+  assert.deepEqual(texts(reload(circuit)), before);
+});
+
+test('a pin on the middle or at a bend of a wire keeps its wire when a part moves or turns', () => {
+  for (const lines of [
+    ['add downsample --at 280 240', 'rail DEC1.in ground', 'rotate DEC1 180', 'add input --at 200 80', 'connect GROUND1.gnd VI1.p', 'move VI1 160 -280'],
+    ['add chopper --at -120 360 --rot 90 --mirrorY', 'connect CH1.om CH1.im', 'connect CH1.ip --at -200 560', 'rotate CH1'],
+    ['add gain --at 360 360 --rot 90', 'connect K1.in K1.out', 'connect K1.out --at -240 -400', 'add switch_open --at 440 -400 --mirrorX', 'move S1 -240 80', 'connect K1.in S1.a', 'move S1 320 -320'],
+  ]) {
+    const circuit = new Circuit();
+    run(circuit, ...lines);
+    for (const net of circuit.nets.values()) {
+      if (net.terminals.length > 1) assert.ok(wiredTogether(circuit, net), `${lines.at(-1)}: ${net.id}`);
+    }
+  }
+});
+
+test('net add refuses a pin that is on a different net', () => {
+  const circuit = new Circuit();
+  run(circuit, 'add resistor R1 --at 0 0', 'add resistor R2 --at 400 0', 'add resistor R3 --at 0 400', 'add resistor R4 --at 400 400', 'connect R1.b R2.a', 'connect R3.b R4.a');
+  const before = JSON.stringify(circuit.toJSON());
+  assert.throws(() => run(circuit, 'net N1 add R3.b'), /R3\.b is on net N2/);
+  assert.equal(JSON.stringify(circuit.toJSON()), before);
+});
+
+test('a wire that is cut from its only pin is a net of its own', () => {
+  const circuit = new Circuit();
+  run(circuit, 'add switch_closed S1 --at -80 -320', 'mirror S1 x', 'connect S1.b --at 280 -440', 'net N1 segment-rm 0 3', 'add transformer T1 --at -320 400', 'connect T1.a2 --at 280 -440');
+  assert.notEqual(circuit.netOfTerminal('T1.a2').id, circuit.netOfTerminal('S1.b').id);
+});
+
+test('a port that lands on the end of a named wire has one name with it, before and after a save', () => {
+  const circuit = new Circuit();
+  run(circuit, 'add input X1 --at -40 -160 --mirrorX', 'connect X1.p --at 440 440', 'move X1 -80 -160', 'disconnect X1.p', 'netlabel add N1 OUT -120 -160', 'mirror X1 x');
+  const names = (drawn) => [[...drawn.components.keys()], [...drawn.nets.values()].map((net) => net.name)];
+  assert.deepEqual(names(circuit), names(reload(circuit)));
 });

@@ -2,6 +2,7 @@ import { Circuit, INTERFACE_PIN_TYPES, canonicalNetName, isReferenceMarker } fro
 import { switchState } from './beats.js';
 import { MOS_SIZE_ROLE } from './mos-size.js';
 import { PART_VALUE_ROLE } from './part-value.js';
+import { TRANSFER_FUNCTION_ROLE } from './transfer-function.js';
 
 // Search and replace over the drawing's text: each label role (net names,
 // part names, switch phases, rail names, annotations, equations, captions),
@@ -12,6 +13,8 @@ import { PART_VALUE_ROLE } from './part-value.js';
 // hand -- a net label renames its net, a part label renames the part, a
 // switch label sets its phase -- and is all or nothing: one rejected change
 // (an invalid or duplicate part name) leaves the drawing untouched.
+
+const GENERATED_ROLES = new Set(['signal-input-sign', MOS_SIZE_ROLE, PART_VALUE_ROLE, TRANSFER_FUNCTION_ROLE]);
 
 /** What a searchable text is, for display: net, part, switch, rail, port,
  * text, equation, caption, or block. */
@@ -46,8 +49,9 @@ function netNameShown(circuit, net, labelled) {
 function searchableTexts(circuit) {
   const texts = [];
   for (const label of circuit.labels.values()) {
-    // Generated text (input signs, a transistor's size) is not authored here.
-    if (label.role === 'signal-input-sign' || label.role === MOS_SIZE_ROLE || label.role === PART_VALUE_ROLE || !label.text) continue;
+    // Generated text (input signs, a transistor's size, the value of a
+    // signal-flow part) is not authored here.
+    if (GENERATED_ROLES.has(label.role) || !label.text) continue;
     texts.push({ key: `label:${label.id}`, role: roleOf(circuit, label), text: label.text, label });
   }
   for (const component of circuit.components.values()) {
