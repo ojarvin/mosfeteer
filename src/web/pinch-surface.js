@@ -34,6 +34,12 @@ export function installPinch(el, { begin, move, end, tap, doubleTap }) {
     cancel: (ev) => lift({ ...ev, type: 'pointercancel' }),
   });
 
+  // In a window that scrolls, one finger can scroll it here (style.css
+  // `data-scrolls`). Two fingers are always the surface's.
+  for (const type of ['touchstart', 'touchmove']) {
+    el.addEventListener(type, (ev) => { if (ev.touches.length > 1 && ev.cancelable) ev.preventDefault(); }, { passive: false });
+  }
+
   el.addEventListener('pointerdown', (ev) => {
     if (ev.pointerType !== 'touch') return;
     watch.down(ev);

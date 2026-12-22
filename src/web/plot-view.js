@@ -457,6 +457,7 @@ export function createPlotView({ height = 230, fill = false, aspect = null, maxH
     el.setPointerCapture(ev.pointerId);
     const start = local(ev);
     const startView = view;
+    const startOwn = [own, following];
     let moved = false;
     const finger = ev.pointerType === 'touch';
     const grabbed = ev.button === 0 ? cursorAt(start, finger ? FINGER_REACH_PX : 0) : -1;
@@ -517,6 +518,14 @@ export function createPlotView({ height = 230, fill = false, aspect = null, maxH
         if (spec.equal) next = equalView(next, pane());
         own = { x: own.x || axes !== 'y', y: own.y || axes !== 'x' };
         setView(next);
+        return;
+      }
+      // The finger scrolls the window: the plot goes back to where it was.
+      if (e?.type === 'pointercancel') {
+        view = startView;
+        [own, following] = startOwn;
+        schedule();
+        viewListener?.(view);
         return;
       }
       if (moved) {

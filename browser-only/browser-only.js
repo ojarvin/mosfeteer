@@ -86213,6 +86213,7 @@ __exports.syncSheets = syncSheets;
 __exports.floatingWindow = floatingWindow;
 __exports.takeKeyboard = takeKeyboard;
 __exports.windowToggle = windowToggle;
+let watchScrollEdges; __bind(() => { ({ watchScrollEdges } = __require("src/web/scroll-edges.js")); });
 let reducedMotion; __bind(() => { ({ reducedMotion } = __require("src/web/motion.js")); });
 let EASE_OUT, cssEase; __bind(() => { ({ EASE_OUT, cssEase } = __require("src/web/easing.js")); });
 let compactLandscape, compactLayout, onCompactLayoutChange; __bind(() => { ({ compactLandscape, compactLayout, onCompactLayoutChange } = __require("src/web/compact-layout.js")); });
@@ -86225,6 +86226,7 @@ let compactLandscape, compactLayout, onCompactLayoutChange; __bind(() => { ({ co
  * browser), inside the pane and clear of the tool rail -- or, docked, in
  * the side panel as one of its sections.
  */
+
 
 
 
@@ -86887,6 +86889,7 @@ function floatingWindow(el, { key, onClose, place = PLACE.topRight, resizable = 
       apply();
     })]
     : [];
+  const stopScrollEdges = watchScrollEdges(el);
   document.addEventListener('touch-bar', apply);
   observers[0]?.observe(pane);
   observers[1]?.observe(el);
@@ -86947,6 +86950,7 @@ function floatingWindow(el, { key, onClose, place = PLACE.topRight, resizable = 
       const at = raisedOrder.indexOf(el);
       if (at >= 0) raisedOrder.splice(at, 1);
       stopCompact();
+      stopScrollEdges();
       shownWatch?.disconnect();
       document.removeEventListener('touch-bar', apply);
       observers.forEach((observer) => observer.disconnect());
@@ -88153,6 +88157,7 @@ const GUIDES = Object.freeze([
       'In the Atlas, double-tap a design to open it. Hold a design to open its menu.',
       'To see the name of a button, hold it. To open the menu of a beat or of a row in a list, hold it.',
       'In a plot or a reference window, two fingers also move the view and zoom. Double-tap to see it all. Tap a plot to read its values.',
+      'If a window has more content below, its bottom edge fades. Drag up to see it, also from a plot.',
       'The tools are in a row at the bottom of the screen. Tap **Tools** to move, copy, align, or delete objects.',
       'The touch bar shows above the tools when you select an object.',
       'The menu at the top right has Save, Settings, Help, the parts list, and the windows.',
@@ -108015,6 +108020,12 @@ function installPinch(el, { begin, move, end, tap, doubleTap }) {
     cancel: (ev) => lift({ ...ev, type: 'pointercancel' }),
   });
 
+  // In a window that scrolls, one finger can scroll it here (style.css
+  // `data-scrolls`). Two fingers are always the surface's.
+  for (const type of ['touchstart', 'touchmove']) {
+    el.addEventListener(type, (ev) => { if (ev.touches.length > 1 && ev.cancelable) ev.preventDefault(); }, { passive: false });
+  }
+
   el.addEventListener('pointerdown', (ev) => {
     if (ev.pointerType !== 'touch') return;
     watch.down(ev);
@@ -108868,6 +108879,7 @@ function createPlotView({ height = 230, fill = false, aspect = null, maxHeight =
     el.setPointerCapture(ev.pointerId);
     const start = local(ev);
     const startView = view;
+    const startOwn = [own, following];
     let moved = false;
     const finger = ev.pointerType === 'touch';
     const grabbed = ev.button === 0 ? cursorAt(start, finger ? FINGER_REACH_PX : 0) : -1;
@@ -108928,6 +108940,14 @@ function createPlotView({ height = 230, fill = false, aspect = null, maxHeight =
         if (spec.equal) next = equalView(next, pane());
         own = { x: own.x || axes !== 'y', y: own.y || axes !== 'x' };
         setView(next);
+        return;
+      }
+      // The finger scrolls the window: the plot goes back to where it was.
+      if (e?.type === 'pointercancel') {
+        view = startView;
+        [own, following] = startOwn;
+        schedule();
+        viewListener?.(view);
         return;
       }
       if (moved) {
@@ -110793,6 +110813,53 @@ function installScreenKeyboard() {
   onVisibleSpan(settle);
   onVisibleSpan(syncKeyboardCover);
   window.addEventListener('focusout', () => requestAnimationFrame(settle));
+}
+
+};
+
+__modules["src/web/scroll-edges.js"] = function (__require, __exports) {
+__exports.watchScrollEdges = watchScrollEdges;
+/**
+ * What a window says of its scrolling. An iPhone and an iPad show a scroll
+ * bar only during a scroll, and no style changes that. So the content fades
+ * at the bottom edge when there is more below it (`data-more-below`), and
+ * `data-scrolls` tells that there is something to scroll (style.css).
+ */
+
+/** The part of each window that scrolls up and down. */
+const SCROLLERS = '.analysis-scroll, .timing-dialog-body, .plots-body, .sizing-grid, .calculator-list, .notes-view, .history-list';
+/** Part of a pixel is no more content. */
+const REST_PX = 2;
+
+function sync(el) {
+  const rest = el.scrollHeight - el.clientHeight;
+  el.toggleAttribute('data-scrolls', rest > REST_PX);
+  el.toggleAttribute('data-more-below', rest - el.scrollTop > REST_PX);
+}
+
+/** Keep the marks of each scroller in `windowEl`. Returns a function that
+ *  stops it. */
+function watchScrollEdges(windowEl) {
+  if (typeof ResizeObserver !== 'function') return () => {};
+  const stops = [...windowEl.querySelectorAll(SCROLLERS)].map((el) => {
+    const update = () => sync(el);
+    const sizes = new ResizeObserver(update);
+    const observe = () => {
+      sizes.disconnect();
+      sizes.observe(el);
+      for (const child of el.children) sizes.observe(child);
+    };
+    const children = new MutationObserver(observe);
+    children.observe(el, { childList: true });
+    el.addEventListener('scroll', update, { passive: true });
+    observe();
+    return () => {
+      sizes.disconnect();
+      children.disconnect();
+      el.removeEventListener('scroll', update);
+    };
+  });
+  return () => stops.forEach((stop) => stop());
 }
 
 };

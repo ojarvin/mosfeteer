@@ -8,6 +8,7 @@
  * the side panel as one of its sections.
  */
 
+import { watchScrollEdges } from './scroll-edges.js';
 import { reducedMotion } from './motion.js';
 import { EASE_OUT, cssEase } from './easing.js';
 import { compactLandscape, compactLayout, onCompactLayoutChange } from './compact-layout.js';
@@ -669,6 +670,7 @@ export function floatingWindow(el, { key, onClose, place = PLACE.topRight, resiz
       apply();
     })]
     : [];
+  const stopScrollEdges = watchScrollEdges(el);
   document.addEventListener('touch-bar', apply);
   observers[0]?.observe(pane);
   observers[1]?.observe(el);
@@ -729,6 +731,7 @@ export function floatingWindow(el, { key, onClose, place = PLACE.topRight, resiz
       const at = raisedOrder.indexOf(el);
       if (at >= 0) raisedOrder.splice(at, 1);
       stopCompact();
+      stopScrollEdges();
       shownWatch?.disconnect();
       document.removeEventListener('touch-bar', apply);
       observers.forEach((observer) => observer.disconnect());

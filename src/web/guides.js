@@ -72,6 +72,7 @@ export const GUIDES = Object.freeze([
       'In the Atlas, double-tap a design to open it. Hold a design to open its menu.',
       'To see the name of a button, hold it. To open the menu of a beat or of a row in a list, hold it.',
       'In a plot or a reference window, two fingers also move the view and zoom. Double-tap to see it all. Tap a plot to read its values.',
+      'If a window has more content below, its bottom edge fades. Drag up to see it, also from a plot.',
       'The tools are in a row at the bottom of the screen. Tap **Tools** to move, copy, align, or delete objects.',
       'The touch bar shows above the tools when you select an object.',
       'The menu at the top right has Save, Settings, Help, the parts list, and the windows.',

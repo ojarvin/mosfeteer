@@ -728,3 +728,34 @@ test('a double-tap on a block or a part edits its text, as a double-click does',
     await h.stop();
   }
 });
+
+test('a window has one part that scrolls up and down, and it shows that there is more below', async () => {
+  const h = await start({ docs: { amp: amplifier() }, ...PHONE });
+  try {
+    await phone(h);
+    await h.open('amp');
+    await h.evaluate(`document.getElementById('btn-analysis').click()`);
+    await h.settle();
+    await h.click('#analysis-submit');
+    await h.until(`!!document.querySelector('.analysis-equation-value')?.offsetHeight`);
+    const scroll = `document.querySelector('.analysis-scroll')`;
+    await h.until(`${scroll}.hasAttribute('data-more-below')`);
+    for (const tab of ['equations', 'log', 'netlist', 'model']) {
+      await h.evaluate(`document.querySelector('[data-analysis-tab="${tab}"]').click()`);
+      await h.settle();
+      assert.deepEqual(await h.evaluate(`[...${scroll}.querySelectorAll('*')].filter((e) => e.offsetHeight && e.tagName !== 'SELECT' && /auto|scroll/.test(getComputedStyle(e).overflowY)).map((e) => e.className)`), [], tab);
+      assert.deepEqual(await h.evaluate(`[...${scroll}.querySelectorAll('.analysis-tab-panel')].filter((e) => e.scrollHeight > e.clientHeight + 1).map((e) => e.id)`), [], `${tab}: nothing is cut`);
+    }
+    await h.evaluate(`document.querySelector('[data-analysis-tab="equations"]').click(); ${scroll}.scrollTop = 1e5;`);
+    await h.until(`!${scroll}.hasAttribute('data-more-below')`);
+    // The tabs stay at the top of the part that scrolls.
+    const gap = await h.evaluate(`document.querySelector('.analysis-tabs').getBoundingClientRect().top - ${scroll}.getBoundingClientRect().top`);
+    assert.ok(Math.abs(gap) < 2, `${gap} px below the top`);
+    // One finger on a plot there scrolls; on a plot that needs no scroll it moves the plot.
+    const action = await h.evaluate(`(() => { const p = document.createElement('div'); p.className = 'plot-view'; ${scroll}.append(p); const inside = getComputedStyle(p).touchAction; document.body.append(p); const alone = getComputedStyle(p).touchAction; p.remove(); return [inside, alone]; })()`);
+    assert.deepEqual(action, ['pan-y', 'none']);
+    assert.deepEqual(h.exceptions(), []);
+  } finally {
+    await h.stop();
+  }
+});

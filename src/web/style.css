@@ -167,6 +167,7 @@
   --on-accent: #fff;
   --scrim: rgba(0, 0, 0, 0.32);
   --scrollbar: rgba(128, 128, 128, 0.35);
+  --scroll-fade: linear-gradient(to top, rgba(0, 0, 0, 0.15), #000 32px);
   --scrollbar-hover: rgba(128, 128, 128, 0.6);
   /* Motion: one expo family (src/web/easing.js has the same curves). Out,
      quick and a soft landing, for entrances and feedback; in for exits;
@@ -216,6 +217,13 @@
     scrollbar-width: thin;
     scrollbar-color: var(--scrollbar) transparent;
   }
+}
+
+/* There is more below: the content of a window fades at its bottom edge
+   (scroll-edges.js). */
+[data-more-below] {
+  -webkit-mask-image: var(--scroll-fade);
+  mask-image: var(--scroll-fade);
 }
 
 html,
@@ -3014,12 +3022,12 @@ html.dark.invert-pictures .light-picture {
 }
 
 .analysis-result {
+  /* As high as its content: the window alone scrolls up and down. */
   flex: none;
-  max-height: 70vh;
   min-height: 12rem;
   margin: 0;
   padding: var(--space-5);
-  overflow: hidden;
+  overflow: clip;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--card-bg);
@@ -3034,6 +3042,13 @@ html.dark.invert-pictures .light-picture {
   flex: 0 0 auto;
   gap: var(--space-2);
   border-bottom: 1px solid var(--border);
+  /* The tabs stay in view above long results. */
+  position: sticky;
+  z-index: 2;
+  top: calc(-1 * var(--space-6));
+  margin: calc(-1 * var(--space-5)) calc(-1 * var(--space-5)) 0;
+  padding: var(--space-3) var(--space-5) 0;
+  background: var(--bg-elevated);
 }
 
 .analysis-tabs button {
@@ -3066,15 +3081,12 @@ html.dark.invert-pictures .light-picture {
 .analysis-tab-panels {
   display: flex;
   flex: 1 1 auto;
-  min-height: 0;
-  overflow: hidden;
 }
 
 .analysis-tab-panel {
   flex: 1 1 auto;
   min-width: 0;
-  min-height: 0;
-  overflow: auto;
+  overflow: auto hidden;
 }
 
 .analysis-equation {
@@ -3196,7 +3208,7 @@ html.dark.invert-pictures .light-picture {
 }
 
 .analysis-noise-table-scroll {
-  overflow-x: auto;
+  overflow: auto hidden;
 }
 
 .analysis-noise-table table {
@@ -3260,7 +3272,7 @@ html.dark.invert-pictures .light-picture {
 .analysis-equation-value {
   min-width: 0;
   text-align: left;
-  overflow-x: auto;
+  overflow: auto hidden;
   padding-block: var(--space-2);
 }
 
@@ -3300,7 +3312,7 @@ html.dark.invert-pictures .light-picture {
   margin: 0;
   padding: 0;
   font-size: var(--text-sm);
-  overflow: auto;
+  overflow: auto hidden;
   color: var(--text);
   font: var(--text-xs)/1.45 var(--font-mono);
   white-space: pre-wrap;
@@ -3320,7 +3332,6 @@ html.dark.invert-pictures .light-picture {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
-  overflow: auto;
 }
 
 .analysis-model-figure {
@@ -8966,6 +8977,12 @@ body.chrome-away [data-editor-edge="right"] {
   user-select: none;
 }
 
+/* In a window that scrolls, a finger that goes up or down on a plot scrolls
+   it. Two fingers move the plot each way. */
+[data-scrolls] .plot-view {
+  touch-action: pan-y;
+}
+
 .plot-view.panning {
   cursor: grabbing;
 }
@@ -11284,7 +11301,7 @@ html.dark[data-accent] {
   /* A row that scrolls has no least height of its own: it keeps its height. */
   flex-shrink: 0;
   max-width: 100%;
-  overflow-x: auto;
+  overflow: auto hidden;
   scrollbar-width: none;
   flex-wrap: nowrap;
 }
@@ -11572,6 +11589,12 @@ html.dark[data-accent] {
   align-items: center;
   gap: var(--space-2);
   margin: 0 0 var(--space-4);
+}
+
+/* A finger scrolls the window, not a list inside it. */
+:root[data-touch] :is(.data-plot-column-grid, .data-plot-table, .logic-table .analysis-noise-table-scroll) {
+  max-height: none;
+  overflow: auto hidden;
 }
 
 /* A short screen: the notes' text field gives up its least height, so the

@@ -254,6 +254,13 @@ selected whole. A box replaces the selection, Shift+box adds to it, and
 Ctrl/Cmd+box takes out what it holds.
 Component/managed-wire transactions are one undo entry.
 
+A window has one part that scrolls up and down (`SCROLLERS`,
+`src/web/scroll-edges.js`); what is inside it scrolls sideways at most
+(`overflow: auto hidden`), so a finger never lands in a second scroller. The
+scroller fades at its bottom edge when there is more below
+(`data-more-below`): iOS shows no scroll bar at rest. In one that scrolls
+(`data-scrolls`), a finger's vertical drag on a plot scrolls the window.
+
 The touch layout (`src/web/compact-layout.js`) is the one layout of a phone
 and a tablet: `COMPACT_QUERY` (a main pointer that is a finger,
 `TOUCH_DEVICE_QUERY`; or a window at most 600 px wide, or at most 500 px
