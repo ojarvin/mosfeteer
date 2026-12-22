@@ -1149,3 +1149,18 @@ test('a transfer function zero at its values (a MASH stage canceled by its links
   assert.ok(free);
   assert.ok(Math.abs(numericResponseAt(free.at({ k_1: 0.7, k_2: 0.4 }), 0.1).re - 0.3) < 1e-12);
 });
+
+test('an inner loop with a gain of 1 is not a refusal when the diagram has one solution', () => {
+  // S1 = U + S1 + Y, so Y = -U, whatever H1 is.
+  const circuit = diagram([
+    'add input U --at -1200 0', 'add signal_sum S1 --at -600 0', 'add tf_z H1 --at 0 0', 'add output Y --at 800 0',
+    'connect U.p S1.w', 'connect S1.e H1.in', 'connect S1.e S1.s', 'connect H1.out Y.p', 'connect H1.out S1.n',
+    'value H1 tf([0.5 0.2], [1 -0.4])',
+  ]);
+  const report = analyzeSignalFlow(circuit, { output: 'Y', sources: { U: 'input' } });
+  assert.equal(report.ok, true, report.error);
+  assert.equal(report.entries[0].equation, '\\frac{Y}{U} = -1');
+  // With no other way round the loop, S1 has no solution.
+  runCommand(circuit, 'disconnect S1.n');
+  assert.equal(analyzeSignalFlow(circuit, { output: 'Y', sources: { U: 'input' } }).ok, false);
+});

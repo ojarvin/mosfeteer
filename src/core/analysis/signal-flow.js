@@ -1208,12 +1208,38 @@ function eliminateSignals(A, B, outputIndex, ops, variable, { maxWork = 400_000 
   const fold = (v) => {
     const loop = G[v].get(v);
     if (loop === undefined) return true;
-    G[v].delete(v);
-    readers[v].delete(v);
     const d = ops.sub(ops.one, loop);
     if (ops.isZero(d)) return false;
+    G[v].delete(v);
+    readers[v].delete(v);
     for (const [x, g] of G[v]) G[v].set(x, cancel(ops.div(g, d)));
     for (const [c, s] of S[v]) S[v].set(c, cancel(ops.div(s, d)));
+    return true;
+  };
+  // A signal that feeds itself with a gain of 1 has no equation of its own:
+  // 0 = sum G x + S u. It trades equations with a signal that reads it. False
+  // when none does: the diagram has no unique solution.
+  const exchange = (v) => {
+    const y = [...readers[v]].find((r) => r !== v && alive.has(r));
+    if (y === undefined) return false;
+    // Row y as an equation for v, and row v as one for y: 1 added on the
+    // diagonal where the signal of the row was not.
+    const own = (row, from, to) => {
+      const out = new Map(row);
+      for (const [key, change] of [[from, ops.neg(ops.one)], [to, ops.one]]) {
+        const sum = out.has(key) ? ops.add(out.get(key), change) : change;
+        if (ops.isZero(sum)) out.delete(key);
+        else out.set(key, sum);
+      }
+      return out;
+    };
+    const [rowV, rowY] = [own(G[y], y, v), own(G[v], v, y)];
+    for (const x of [...G[v].keys(), ...G[y].keys()]) { readers[x].delete(v); readers[x].delete(y); }
+    G[v] = rowV;
+    G[y] = rowY;
+    for (const x of rowV.keys()) readers[x].add(v);
+    for (const x of rowY.keys()) readers[x].add(y);
+    [S[v], S[y]] = [S[y], S[v]];
     return true;
   };
   const accumulate = (map, key, value) => {
@@ -1233,7 +1259,7 @@ function eliminateSignals(A, B, outputIndex, ops, variable, { maxWork = 400_000 
       if (c < cost) { cost = c; pick = v; }
     }
     const v = pick;
-    if (!fold(v)) return singular;
+    if (!fold(v) && !(exchange(v) && fold(v))) return singular;
     for (const y of [...readers[v]]) {
       if (y === v || !alive.has(y)) continue;
       const gyv = G[y].get(v);
