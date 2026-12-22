@@ -198,3 +198,16 @@ test('each gate output feeds one of its readers straight: pins given out to turn
   }
   assert.deepEqual(errorsOf(circuit), []);
 });
+
+test('the products are the fewest, also where the largest product first is not', () => {
+  const ones = (bits) => [...bits].flatMap((bit, row) => (bit === '1' ? [row] : []));
+  for (const bits of ['1000101111100111', '0100101101011101']) {
+    const rows = ones(bits);
+    const cover = minimalCover(rows, [], 4);
+    assert.equal(cover.length, 4, bits);
+    for (let row = 0; row < 16; row++) {
+      const value = cover.some((product) => product.every(([k, v]) => ((row >> (3 - k)) & 1) === v));
+      assert.equal(value, rows.includes(row), `${bits} row ${row}`);
+    }
+  }
+});
