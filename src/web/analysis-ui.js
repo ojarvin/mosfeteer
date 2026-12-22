@@ -868,6 +868,8 @@ function openAnalysisDialog(targetNetId, { focus = true } = {}) {
   const context = document.getElementById('analysis-bias-context');
   if (context && (analysisAcGrounds?.value || analysisDeviceRegions?.value)) context.open = true;
   analysisDockRevision = editor.modelRevision;
+  // The drawing can have changed when the window was closed.
+  syncStale();
   analysisDialog.hidden = false;
   analysisWindow?.place();
   syncAnalysisButton(true);
@@ -962,6 +964,11 @@ export function syncAnalysisDock() {
     optionsSummarySync();
   }
   followGroundMarks();
+  syncStale();
+}
+
+/** The note that the drawing changed after the equations were derived. */
+function syncStale() {
   const stale = document.getElementById('analysis-stale');
   if (stale) stale.hidden = !latestAnalysisReport || analysisCurrent();
 }
@@ -1325,7 +1332,7 @@ export function installAnalysisUi() {
     analysisInputPrevious = analysisInput.value;
   });
 
-  for (const control of [analysisTarget, analysisInput, analysisAcGrounds, analysisDeviceRegions, analysisApproxRo, analysisApproxBody, analysisApproxGmRo, analysisApproxDominantPole, analysisNameSubexpressions, analysisNoiseThermal, analysisNoiseFlicker, analysisNoiseOutput, ...analysisTransferInputs]) {
+  for (const control of [analysisTarget, analysisInput, analysisAcGrounds, analysisDeviceRegions, analysisLoopElement, analysisApproxRo, analysisApproxBody, analysisApproxMiller, analysisParasitics, analysisApproxGmRo, analysisApproxDominantPole, analysisTimeConstants, analysisNameSubexpressions, analysisNoiseThermal, analysisNoiseFlicker, analysisNoiseOutput, ...analysisTransferInputs]) {
     control?.addEventListener('input', persistAnalysisForm);
     control?.addEventListener('change', persistAnalysisForm);
   }

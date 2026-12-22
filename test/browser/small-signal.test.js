@@ -67,7 +67,7 @@ function foldedCascode() {
 
 describe('small-signal analysis', { skip: browserSkip() }, () => {
   let h;
-  before(async () => { h = await start({ docs: { amp: amplifier(), other: amplifier(), scripted: amplifier(), miller: millerBuffer(), loaded: loadedAmplifier(), cg: commonGate(), pair: twoInputs().data, folded: foldedCascode() }, width: 1500, height: 950 }); });
+  before(async () => { h = await start({ docs: { amp: amplifier(), options: amplifier(), other: amplifier(), scripted: amplifier(), miller: millerBuffer(), loaded: loadedAmplifier(), cg: commonGate(), pair: twoInputs().data, folded: foldedCascode() }, width: 1500, height: 950 }); });
   after(async () => { const errors = h.exceptions(); await h.stop(); assert.deepEqual(errors, []); });
   // The analysis window's Annotate menu: open it, choose `label`.
   const annotate = async (label) => {
@@ -506,6 +506,26 @@ describe('small-signal analysis', { skip: browserSkip() }, () => {
     assert.deepEqual(undone.multipliers, {});
     assert.equal(undone.intrinsicGain, 30);
   });
+  test('each option stays set when the window is closed and opened again, and an edit made between marks the equations stale', async () => {
+    await h.open('options');
+    if (await h.evaluate(`document.getElementById('analysis-dialog').hidden`)) await h.click('#btn-analysis');
+    await derive();
+    const again = async () => { await h.click('#analysis-cancel'); await h.click('#btn-analysis'); await h.until(`!document.getElementById('analysis-dialog').hidden`); };
+    const ids = ['analysis-approx-miller', 'analysis-parasitics', 'analysis-time-constants'];
+    const before = await Promise.all(ids.map(checked));
+    for (const id of ids) await h.evaluate(`document.getElementById('${id}').click()`);
+    await h.evaluate(`(() => { const f = document.getElementById('analysis-loop-element'); f.value = 'M1'; f.dispatchEvent(new Event('input', { bubbles: true })); f.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await again();
+    assert.deepEqual(await Promise.all(ids.map(checked)), before.map((on) => !on));
+    assert.equal(await value('analysis-loop-element'), 'M1');
+    assert.equal(await h.evaluate(`document.getElementById('analysis-stale').hidden`), true);
+    await h.click('#analysis-cancel');
+    await h.evaluate(`window.__run('disconnect RD.b')`);
+    await h.click('#btn-analysis');
+    await h.until(`!document.getElementById('analysis-dialog').hidden`);
+    assert.equal(await h.evaluate(`document.getElementById('analysis-stale').hidden`), false);
+  });
+
   test('the poles\' time constants list on request, under their own heading, and the choice is saved', async () => {
     await h.open('loaded');
     if (await h.evaluate(`document.getElementById('analysis-dialog').hidden`)) await h.click('#btn-analysis');
