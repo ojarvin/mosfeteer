@@ -174,7 +174,8 @@ async function repl(circuit) {
         process.stdout.write(`error: ${err.message}\n`);
       }
     }
-    rl.prompt();
+    // The end of a piped script can close the prompt before its last line runs.
+    if (!rl.closed) rl.prompt();
   }
 }
 
