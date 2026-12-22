@@ -3,6 +3,7 @@
  * tutorial. The rules live in tips.js and tutorial.js; this shows them.
  */
 
+import { GRID } from '../core/grid.js';
 import { getSymbol } from '../core/components/index.js';
 import { TIP_MAX_SHOWS, TIPS, TipBook } from './tips.js';
 import { openTutorialTargets, tutorialById, tutorialProgress, tutorialRuns } from './tutorial.js';
@@ -10,7 +11,7 @@ import { transformRect } from '../core/geometry.js';
 import { canvasEl, circuitNameEl, tipCardEl, tipTextEl, tipsButton, tutorialCardEl, tutorialStepEl, tutorialStepsEl, tutorialCountEl, tutorialBarEl, tutorialSkipEl, tutorialStepsToggleEl } from './elements.js';
 import { editor } from './editor-state.js';
 import { logLine } from './status-bar-ui.js';
-import { fitView, paneSize } from './canvas-view.js';
+import { fitView, refitIfFitted, paneSize } from './canvas-view.js';
 import { openStateAsNewDesign, renderSaveState, requestDocumentAction, startNewDocument } from './document-session.js';
 import { reportExampleDesigns } from './examples/report-example.js';
 import { showNotes } from './notes-window.js';
@@ -18,6 +19,7 @@ import { applyJson, render } from './main.js';
 import { leaveAtlasNow } from './atlas.js';
 import { setHidden } from './dom.js';
 import { usingTouch } from './touch-bar.js';
+import { compactLayout } from './compact-layout.js';
 
 // ----- contextual tips ---------------------------------------------------------
 // One quiet line in the canvas corner when a faster way exists for what the
@@ -119,19 +121,38 @@ function currentTutorialProgress() {
   const key = `${editor.tutorial.id}:${editor.modelRevision}:${[...editor.tutorial.skipped].join(',')}:${editor.circuit.netHighlights.size}:${JSON.stringify(ui)}`;
   if (key !== tutorialKey) {
     tutorialKey = key;
-    tutorialState = tutorialProgress(editor.circuit, editor.tutorial.skipped, { tutorial: currentTutorial(), ui });
+    tutorialState = tutorialProgress(editor.circuit, editor.tutorial.skipped, { tutorial: currentTutorial(), ui, seen: editor.tutorial.cheered });
   }
   return tutorialState;
+}
+
+function targetRect(target) {
+  const def = getSymbol(target.type);
+  const transform = { x: target.x, y: target.y, rotation: 0, mirrorX: target.mirrorX, mirrorY: !!def.defaultMirrorY };
+  return { rect: transformRect(transform, def.bbox), caption: target.caption };
 }
 
 export function tutorialTargetRects() {
   const progress = currentTutorialProgress();
   if (!progress?.current) return [];
-  return openTutorialTargets(editor.circuit, progress.current, currentTutorial()).map((target) => {
-    const def = getSymbol(target.type);
-    const transform = { x: target.x, y: target.y, rotation: 0, mirrorX: target.mirrorX, mirrorY: !!def.defaultMirrorY };
-    return { rect: transformRect(transform, def.bbox), caption: target.caption };
-  });
+  return openTutorialTargets(editor.circuit, progress.current, currentTutorial()).map(targetRect);
+}
+
+/** The room that the finished drawing of a tutorial with marked spots takes:
+ *  the spots, the ports beside them, and the rails above and below. A fit in
+ *  the touch layout keeps it in view, so that no spot goes off the small
+ *  screen. Null for a different tutorial or with none. */
+export function tutorialRoom() {
+  const tutorial = currentTutorial();
+  if (!tutorial?.targets || !compactLayout()) return null;
+  const rects = Object.values(tutorial.targets).flat().map((target) => targetRect(target).rect);
+  const PORTS = 6 * GRID;
+  const RAILS = 4 * GRID;
+  const x = Math.min(...rects.map((r) => r.x)) - PORTS;
+  // The hint of the tool is above the rails.
+  const HINT = 4 * GRID;
+  const y = Math.min(...rects.map((r) => r.y)) - RAILS - HINT;
+  return { x, y, w: Math.max(...rects.map((r) => r.x + r.w)) + PORTS - x, h: Math.max(...rects.map((r) => r.y + r.h)) + RAILS - y };
 }
 
 function appendTutorialText(parent, text) {
@@ -176,11 +197,11 @@ export function syncTutorial() {
   const body = document.createElement('p');
   if (progress.current) {
     heading.textContent = progress.current.title;
-    appendTutorialText(body, progress.current.text);
+    appendTutorialText(body, usingTouch() ? progress.current.touch : progress.current.text);
   } else {
     const skippedCount = progress.steps.filter((step) => step.skipped).length;
     heading.textContent = skippedCount ? 'Through the tutorial' : tutorial.done;
-    appendTutorialText(body, `${skippedCount ? `All steps visited in ${tutorialElapsed()}; skipped ones tick off whenever you finish them.` : `Done in ${tutorialElapsed()}.`} ${tutorial.finish}`);
+    appendTutorialText(body, `${skippedCount ? `All steps visited in ${tutorialElapsed()}; skipped ones tick off whenever you finish them.` : `Done in ${tutorialElapsed()}.`} ${usingTouch() ? tutorial.finishTouch : tutorial.finish}`);
   }
   tutorialStepEl.append(heading, body);
   tutorialStepsEl.hidden = !editor.tutorial.showSteps;
@@ -239,6 +260,15 @@ function startTutorial(tutorial) {
     if (tutorialKey !== before) render();
   }, 400);
   hideTip();
+  if (compactLayout()) {
+    // The card is at the top, and the fit keeps clear of it.
+    foldTutorial(false);
+    syncTutorial();
+    fitView();
+    canvasEl.focus({ preventScroll: true });
+    logLine(`Started the tutorial (${tutorial.card}). Follow the card. You can close the card at any time.`, 'status');
+    return;
+  }
   fitView();
   // Keep the marked spots -- or the drawing the tutorial starts from --
   // clear of the card at the bottom left.
@@ -257,6 +287,19 @@ function startTutorial(tutorial) {
   render();
   canvasEl.focus();
   logLine(`Started the tutorial (${tutorial.card}). Follow the card at the bottom left. You can close the card at any time.`, 'status');
+}
+
+// The height that the card took at its last change, in px.
+let tutorialRoomHeld = 0;
+
+/** In the touch layout the card folds to the name of its step. */
+function foldTutorial(fold) {
+  tutorialCardEl.toggleAttribute('data-folded', fold);
+  const button = document.getElementById('tutorial-fold');
+  const name = fold ? 'Open the tutorial' : 'Fold the tutorial';
+  button.setAttribute('aria-expanded', String(!fold));
+  button.setAttribute('aria-label', name);
+  button.title = name;
 }
 
 /** Drop the tutorial's state; the card hides on the next render. The tutorial
@@ -302,6 +345,19 @@ export function installOnboarding() {
   });
   syncTipsButton();
 
+  document.getElementById('tutorial-fold')?.addEventListener('click', () => foldTutorial(!tutorialCardEl.hasAttribute('data-folded')));
+  if (tutorialCardEl) {
+    // The hint of the touch layout is below the card (style.css).
+    new ResizeObserver(() => {
+      const room = tutorialCardEl.hidden ? 0 : tutorialCardEl.offsetHeight + tutorialCardEl.offsetTop;
+      const grown = room > tutorialRoomHeld;
+      tutorialRoomHeld = room;
+      document.documentElement.style.setProperty('--tutorial-room', `${room}px`);
+      // A taller card must not cover a fitted drawing. The list of all steps
+      // is over it for a short time.
+      if (grown && !editor.tutorial?.showSteps && compactLayout() && refitIfFitted()) render();
+    }).observe(tutorialCardEl);
+  }
   document.getElementById('tutorial-close')?.addEventListener('click', endTutorial);
   tutorialStepsToggleEl?.addEventListener('click', () => {
     if (!editor.tutorial) return;

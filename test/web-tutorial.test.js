@@ -132,5 +132,20 @@ test('every tutorial has its own steps and words; the OTA is the first and the d
   for (const tutorial of TUTORIALS) {
     assert.ok(tutorial.title && tutorial.card && tutorial.blurb && tutorial.finish && tutorial.done, tutorial.id);
     assert.equal(new Set(tutorial.steps.map((step) => step.id)).size, tutorial.steps.length);
+    // A finger has its own words, with no key and no mouse in them.
+    for (const text of [...tutorial.steps.map((step) => step.touch), tutorial.finishTouch]) {
+      assert.ok(text, tutorial.id);
+      assert.doesNotMatch(text, /\*\*(\w|\?)\*\* and type|Shift|Alt|Ctrl|[Cc]lick|Press \*\*\w\*\*/, text);
+      for (const sentence of text.replace(/\*\*/g, '').split(/(?<=[.!?])\s+/)) assert.ok(sentence.split(/\s+/).length <= 25, sentence);
+    }
   }
+});
+
+test('a step about what a window shows stays done after the window changes', () => {
+  const tutorial = tutorialById('sdm');
+  const circuit = Circuit.fromJSON(tutorial.start());
+  const done = (options) => tutorialProgress(circuit, new Set(), { tutorial, ...options }).steps.find((step) => step.id === 'time').done;
+  assert.equal(done({ ui: { plotsTab: 'Time' } }), true);
+  assert.equal(done({ ui: { plotsTab: 'Magnitude' } }), false);
+  assert.equal(done({ ui: { plotsTab: 'Magnitude' }, seen: new Set(['time']) }), true);
 });

@@ -87,7 +87,6 @@ let draftAskedAt = 0;
 export function persistDraft() {
   if (!editor.draftReady || editor.previewTransaction) return;
   draftAskedAt = Date.now();
-  autosaveSoon();
   if (editor.draftTimer) return;
   const asked = draftAskedAt;
   const due = () => {
@@ -744,30 +743,19 @@ export async function writeDrawingAsSaved({ history = null, base = historyBase }
 
 // ----- autosave ----------------------------------------------------------------
 
-/** How long after the last edit the design goes into its file. */
-const AUTOSAVE_AFTER_MS = 1500;
-let autosaveTimer = 0;
 // The design whose file refused an autosave: it waits for a Save, which asks.
 let autosaveRefused = null;
 
 /** Whether the open design saves itself: on a phone or a tablet, where the
  *  designs are in the browser's own storage. Nothing else reads the file
- *  there, and Save is in a menu. The history keeps only the user's saves. */
+ *  there, and Save is in a menu. It does so as the user leaves the app or the
+ *  design, not after each edit: until then the dot shows the edits. The
+ *  history keeps only the user's saves. */
 const savesItself = () => keptInBrowser() && touchScreenOnly() && !!editor.currentDocumentPath && !savesAsCopy() && autosaveRefused !== editor.currentDocumentPath;
-
-function autosaveSoon() {
-  window.clearTimeout(autosaveTimer);
-  if (!savesItself()) return;
-  autosaveTimer = window.setTimeout(() => {
-    if (editor.drag || editor.previewTransaction || editor.saveInFlight) autosaveSoon();
-    else void autosave();
-  }, AUTOSAVE_AFTER_MS);
-}
 
 /** Write the edits into the design's file now. Resolves to whether the file
  *  has them. */
 async function autosave() {
-  window.clearTimeout(autosaveTimer);
   if (!savesItself() || editor.previewTransaction || !documentChanged()) return false;
   // A file with no history yet (a design from a different device) keeps the
   // drawing that it had: no other copy of it stays.

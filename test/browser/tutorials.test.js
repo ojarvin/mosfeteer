@@ -89,6 +89,144 @@ describe('the switched-cap and delta-sigma tutorials', { skip: browserSkip() }, 
   });
 });
 
+describe('the tutorials on a phone', { skip: browserSkip() }, () => {
+  let h;
+  before(async () => {
+    h = await start({ width: 390, height: 844 });
+    await h.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+    await h.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+    await h.settle();
+  });
+  after(async () => { const errors = h.exceptions(); await h.stop(); assert.deepEqual(errors, []); });
+
+  const touch = (type, ...points) => h.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(({ x, y }, id) => ({ x, y, id })) });
+  const tapAt = async (point) => {
+    await touch('touchStart', point);
+    await touch('touchEnd');
+    await h.settle();
+    await h.passTime(900);
+    await h.settle();
+  };
+  /** Tap an element, which must be the one on top at that point. */
+  const tap = async (js) => {
+    const at = await h.evaluate(`(() => {
+      const el = ${js};
+      if (!el) return null;
+      el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      const r = el.getBoundingClientRect();
+      const x = r.x + r.width / 2, y = r.y + r.height / 2;
+      const top = document.elementFromPoint(x, y);
+      return { x, y, onTop: !!top && (el.contains(top) || top.contains(el)) };
+    })()`);
+    assert.ok(at?.onTop, `in reach of a finger: ${js}`);
+    await tapAt(at);
+  };
+  const button = (scope, text) => tap(`[...document.querySelectorAll('${scope} button')].find((b) => b.getClientRects().length && b.textContent.trim().startsWith(${JSON.stringify(text)}))`);
+  const id = (name) => tap(`document.getElementById('${name}')`);
+  const client = (x, y) => h.evaluate(`${h.module('canvas-view.js')}.then((m) => m.worldToClient(${x}, ${y}))`);
+  const drag = async (a, b) => {
+    await h.gesture(async () => {
+      await touch('touchStart', a);
+      for (let k = 1; k <= 6; k += 1) await touch('touchMove', { x: a.x + (b.x - a.x) * k / 6, y: a.y + (b.y - a.y) * k / 6 });
+      await touch('touchEnd');
+    });
+    await h.settle();
+    await h.passTime(900);
+  };
+  const pin = async (name) => {
+    const [ref, term] = name.split('.');
+    const at = await h.evaluate(`${h.module('editor-state.js')}.then((m) => { const { x, y } = m.editor.circuit.components.get('${ref}').terminalWorld('${term}'); return { x, y }; })`);
+    return client(at.x, at.y);
+  };
+  const wire = async (a, b) => drag(await pin(a), await pin(b));
+  const count = () => h.evaluate(`document.getElementById('tutorial-count').textContent`);
+  const heading = (text) => h.until(`document.querySelector('#tutorial-step h3')?.textContent === ${JSON.stringify(text)}`, 5000);
+  const begin = async (name) => {
+    await h.evaluate(`${h.module('onboarding.js')}.then((m) => { m.offerTutorial('${name}'); })`);
+    await h.settle();
+    await h.evaluate(`[...document.querySelectorAll('#switch-dialog[open] button')].find((b) => b.textContent.startsWith('Discard'))?.click()`);
+    await h.until(`${h.module('editor-state.js')}.then((m) => m.editor.tutorial?.id === '${name}')`);
+    await h.settle();
+  };
+  const box = (selector) => h.evaluate(`(() => { const r = document.querySelector('${selector}').getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; })()`);
+
+  test('the card is clear of the tools, folds, and tells a finger what to do', async () => {
+    await begin('ota');
+    const card = await box('#tutorial-card');
+    assert.ok(card.top >= (await box('.toolbar')).bottom - 1, 'below the top bar');
+    assert.ok(card.bottom < (await box('.mode-group.mode-toolbar')).top, 'above the dock');
+    await id('tutorial-fold');
+    const folded = await box('#tutorial-card');
+    assert.ok(folded.bottom < card.bottom - 40);
+    await id('tutorial-fold');
+    assert.match(await h.evaluate(`document.querySelector('#tutorial-step p').textContent`), /^Tap Insert/);
+    assert.ok((await box('#tutorial-card')).bottom > folded.bottom + 40, 'open again');
+  });
+
+  test('a part goes on its marked spot, and the next spots are in view', async () => {
+    await id('btn-mode-place');
+    await tap(`[...document.querySelectorAll('.insert-menu-item')].find((b) => b.getClientRects().length && b.textContent.includes('NMOS transistor'))`);
+    const spot = await client(0, 320);
+    await drag({ x: spot.x + 30, y: spot.y + 100 }, { x: spot.x, y: spot.y + 80 });
+    await heading('Place the input pair');
+    await id('btn-mode-select');
+    await id('touch-fit');
+    const card = await box('#tutorial-card');
+    const dock = await box('.mode-group.mode-toolbar');
+    for (const [x, y] of [[-240, 0], [240, 0], [-240, -320], [240, 320]]) {
+      const at = await client(x, y);
+      assert.ok(at.x > 0 && at.x < 390 && at.y > card.bottom && at.y < dock.top, `${x}, ${y} is in view: ${JSON.stringify(at)}`);
+    }
+  });
+
+  test('a net name that is typed before a tap on a wire goes on that wire', async () => {
+    await h.evaluate(`window.__run('add resistor R1 --at -240 -320'); window.__run('add resistor R2 --at 240 -320'); window.__run('connect R1.b R2.a')`);
+    await h.evaluate(`document.getElementById('btn-mode-net-label').click()`);
+    await h.until(`!!document.querySelector('.label-prompt input')`);
+    const prompt = await box('.label-prompt');
+    assert.ok(prompt.bottom <= (await box('.mode-group.mode-toolbar')).top, 'the field is above the dock');
+    await h.evaluate(`document.querySelector('.label-prompt input').focus()`);
+    await h.send('Input.insertText', { text: 'X' });
+    await tapAt(await client(0, -320));
+    await h.until(`window.__circuit().nets.some((net) => net.name === 'X')`, 5000);
+    await id('btn-mode-select');
+  });
+
+  test('the delta-sigma tutorial goes to its end by touch', async () => {
+    await begin('sdm');
+    await id('btn-mode-wire');
+    await wire('S1.e', 'K1.in');
+    await wire('K1.out', 'H1.in');
+    await wire('H1.out', 'QZ1.in');
+    await heading('Close the loop with negative feedback');
+    await wire('V.p', 'S1.s');
+    await id('btn-mode-select');
+    await tapAt(await client(-800, 0));
+    await id('touch-menu');
+    await button('#component-context-menu', 'Input polarity');
+    await button('.context-submenu', 's input');
+    await button('.context-submenu', 'Negative');
+    await heading('Find the STF and the NTF');
+    await id('btn-document-menu');
+    await tap(`document.querySelector('[data-menu-group="windows"]')`);
+    await button('#document-menu', 'Analysis');
+    await tap(`document.querySelector('.signal-flow-derive')`);
+    await heading('Move a coefficient');
+    await button('#sheet-tabs', 'Signal-flow');
+    const slider = await h.evaluate(`(() => { const el = document.querySelector('.signal-flow-coefficient[data-name="a"] input[type=range]'); el.scrollIntoView({ block: 'center' }); const r = el.getBoundingClientRect(); return { x: r.x, y: r.y + r.height / 2, w: r.width }; })()`);
+    await drag({ x: slider.x + slider.w / 2, y: slider.y }, { x: slider.x + slider.w * 0.3, y: slider.y });
+    await heading('See the signals in time');
+    await button('#sheet-tabs', 'Plots');
+    await button('.plots-window', 'Time');
+    await heading('Put the graph on the drawing');
+    // The Time step stays done after a different tab opens.
+    await button('.plots-window', 'Magnitude');
+    await button('.plots-window', 'Annotate');
+    await heading('You analyzed a ΣΔ modulator!');
+    assert.equal(await count(), '6 / 6');
+  });
+});
+
 describe('Learn: the symbols', { skip: browserSkip() }, () => {
   let h;
   before(async () => { h = await start(); });

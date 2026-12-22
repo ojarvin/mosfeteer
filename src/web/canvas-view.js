@@ -3,6 +3,7 @@
  * and animating it, and converting between screen and world coordinates.
  */
 
+import { tutorialRoom } from './onboarding.js';
 import { linkBubbleFrames } from './hierarchy.js';
 import { circuitPageGuideFrame, printPxPerUnit } from '../core/page-guide.js';
 import { viewportFrame, viewportGridPath } from '../core/render.js';
@@ -296,6 +297,11 @@ export function fitTarget() {
     add(r.x + r.w, r.y + r.h);
     rects.push(r);
   }
+  const room = tutorialRoom();
+  if (room) {
+    add(room.x, room.y);
+    add(room.x + room.w, room.y + room.h);
+  }
   if (!Number.isFinite(x0)) {
     // An empty canvas has no content to fit. Give it a wider default window so
     // the grid is useful for planning instead of opening at the zoom limit.
@@ -345,6 +351,10 @@ function safeStrips(paneW, paneH) {
   return strips;
 }
 
+/** The least part of its size that a drawing keeps between a tutorial's card
+ *  and a sheet. */
+const LEAST_FIT = 1 / 3;
+
 /** The editor view that fits world rectangle `bounds` as F does: as large as
  *  it can be with its ink (`rects`, piece by piece; the whole rectangle when
  *  none are given) clear of the tool rail and the open windows, and at that
@@ -358,7 +368,17 @@ export function fittedView(bounds, rects = []) {
   const box = { x: bounds.x, y: bounds.y, w: Math.max(1, bounds.w), h: Math.max(1, bounds.h) };
   const rail = paneRect ? paneObstacles(paneRect, document.querySelectorAll('.canvas-pane > .mode-toolbar')) : [];
   const windows = paneRect ? paneObstacles(paneRect, document.querySelectorAll('.canvas-pane .floating-window')) : [];
-  const { scale, cx, cy } = fitPlacement(paneW, paneH, [...safeStrips(paneW, paneH), ...rail, ...windows], box, rects, FIT_MARGIN, { centred: !windows.length });
+  // In the touch layout the card of a tutorial is over the top of the drawing.
+  const card = paneRect ? paneObstacles(paneRect, document.querySelectorAll(':root[data-layout] .tutorial-card')) : [];
+  const place = (over) => fitPlacement(paneW, paneH, [...safeStrips(paneW, paneH), ...rail, ...over], box, rects, FIT_MARGIN, { centred: !over.length });
+  let placement = place([...windows, ...card]);
+  if (card.length && windows.length) {
+    // Between the card and a sheet the drawing can become a speck. It then
+    // keeps its size, and the sheet covers it.
+    const clear = place(card);
+    if (placement.scale < clear.scale * LEAST_FIT) placement = clear;
+  }
+  const { scale, cx, cy } = placement;
   const aspect = paneW / paneH;
   let tw = paneW / scale;
   let th = paneH / scale;
