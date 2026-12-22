@@ -59,3 +59,14 @@ serverTest('notes load sends the file it names; svg FILE is written where the CL
   const plain = await cli(app, ['amp', 'svg --json']);
   assert.match(plain.stdout, /"svg":"<svg /);
 });
+
+serverTest('the prompt runs piped lines in order, and nothing after quit', async (t) => {
+  const app = await startServer();
+  t.after(() => app.stop());
+  const refs = Array.from({ length: 12 }, (_, i) => `R${i + 1}`);
+  const done = await cli(app, ['prompt'], { input: [...refs.map((ref, i) => `add resistor ${ref} --at ${i * 400} 0`), 'quit', 'add nmos M1 --at 0 800', ''].join('\n') });
+  assert.equal(done.code, 0, done.stdout + done.stderr);
+  assert.deepEqual([...done.stdout.matchAll(/added (\w+)/g)].map((match) => match[1]), refs);
+  const saved = JSON.parse(await readFile(join(app.workspace, 'prompt.json'), 'utf8'));
+  assert.deepEqual(saved.components.map((part) => part.refdes), refs);
+});
