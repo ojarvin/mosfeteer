@@ -54,10 +54,10 @@ export function writeMathFigure(circuit, { kind, source, key = null, text, colum
 }
 
 /** A new table's text: a heading row, its rule, and a row. */
-export const TABLE_TEMPLATE = '| Name | Value |\n| ---- | ----- |\n| A    | 1     |';
+const TABLE_TEMPLATE = '| Name | Value |\n| ---- | ----- |\n| A    | 1     |';
 
 /** A command line's rows as a table's lines: `\\` ends a row. */
-export function tableLines(text) {
+function tableLines(text) {
   return String(text).split(/\\\\|\n/).map((row) => row.trim()).filter(Boolean);
 }
 

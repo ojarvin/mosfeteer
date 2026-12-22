@@ -48,7 +48,7 @@ export function replaceFieldText(field, start, end, text) {
 /**
  * Apply a text field when it is done with: Enter, or focus leaving it
  * changed -- never when it is being typed in. `apply(text)` hears each
- * new value after; Enter applies the field only, so it stops there.
+ * new value one time; Enter applies the field only, so it stops there.
  */
 export function onFieldCommit(input, apply) {
   let applied = input.value;

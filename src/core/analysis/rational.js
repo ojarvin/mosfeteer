@@ -384,8 +384,8 @@ function absoluteNumeric(value) {
 
 function numericGcd(values) {
   const numbers = values.map(absoluteNumeric);
-  let numerator = numbers.reduce((result, value) => gcd(result, value.numerator), 0n);
-  let denominator = numbers.reduce((result, value) => {
+  const numerator = numbers.reduce((result, value) => gcd(result, value.numerator), 0n);
+  const denominator = numbers.reduce((result, value) => {
     return result / gcd(result, value.denominator) * value.denominator;
   }, 1n);
   if (numerator === 0n) return ONE;

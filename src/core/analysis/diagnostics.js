@@ -221,7 +221,7 @@ function stageEntries(source) {
   return entries;
 }
 
-function defaultMessage(item, code, detail) {
+function defaultMessage(item, code) {
   const role = roleName(item.role || item.port);
   const name = asText(item.name || item.value || item.net);
   const component = asText(item.component || item.refdes);
@@ -258,7 +258,7 @@ function normalizeEntry(item, index) {
     severity,
     stage: stageName(item.stage),
   };
-  const message = defaultMessage(details, code, details);
+  const message = defaultMessage(details, code);
   const detailParts = [asText(details.detail || details.error?.message || details.error || details.originalMessage || details.message)];
   if (details.migration) detailParts.push(`Migration: ${asText(details.migration)}`);
   const detail = detailParts.filter(Boolean).join(' ');

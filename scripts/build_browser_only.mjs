@@ -65,7 +65,7 @@ async function loadModule(file) {
 
   source = source.replace(/(^|\n)import\s+([\s\S]*?)\s+from\s+(['"])([^'"]+)\3\s*;?/g, (whole, prefix, specifier, quote, rawDependency) => {
     const dependencyFile = resolveImport(file, rawDependency);
-    const dependency = loadModuleLater(dependencyFile);
+    loadModuleLater(dependencyFile);
     dependencies.push(importBindings(specifier, moduleId(dependencyFile)));
     return prefix;
   });

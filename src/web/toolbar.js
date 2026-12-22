@@ -161,7 +161,7 @@ export function placementSearchScore(query, type) {
 export const INSERT_RECENT_LIMIT = 5;
 
 /** Most-recently-used ordering: `type` moves to the front of `list`, appearing
- *  after, and the list is trimmed to `limit`. */
+ *  one time, and the list is trimmed to `limit`. */
 export function withRecentType(list, type, limit = INSERT_RECENT_LIMIT) {
   if (!type) return [...list];
   return [type, ...list.filter((entry) => entry !== type)].slice(0, limit);

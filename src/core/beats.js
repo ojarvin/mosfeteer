@@ -272,7 +272,7 @@ export function beatTargetId(circuit, id) {
 
 /** A beat's frame: a world rectangle `{x, y, w, h}` with some width and
  *  height to hundredths; undefined when `value` is not one. */
-export function normalizeFrame(value) {
+function normalizeFrame(value) {
   if (!value || typeof value !== 'object') return undefined;
   const [x, y, w, h] = ['x', 'y', 'w', 'h'].map((key) => Number(value[key]));
   if (![x, y, w, h].every(Number.isFinite) || w <= 0 || h <= 0) return undefined;

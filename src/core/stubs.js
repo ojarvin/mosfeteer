@@ -8,11 +8,11 @@
 import { GRID } from './grid.js';
 import { INTERFACE_PIN_TYPES, REFERENCE_MARKER_TYPES, canonicalNetName } from './model.js';
 import { pointOnPath } from './wiring.js';
+import { samePoint } from './geometry.js';
 
 /** Stub length: two grid cells out of the terminal. */
 const STUB_CELLS = 2;
 
-const samePoint = (a, b) => a.x === b.x && a.y === b.y;
 
 /** The lowest `net<k>` that no net and no part is called. */
 function freshNetName(taken) {

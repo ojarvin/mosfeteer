@@ -438,7 +438,7 @@ export function beamGrowth(since, depth = 1) {
 
 export const RIM_SWEEP_MS = 760;
 
-/** The light going after right round a picked card's rim, at a steady pace
+/** The light going one time right round a picked card's rim, at a steady pace
  *  from the top back to the top, `since` ms after the pick: its angle and
  *  strength, or null after it has gone by. */
 export function rimSweep(since) {

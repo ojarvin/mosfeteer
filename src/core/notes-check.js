@@ -9,13 +9,14 @@
 
 import { mentionValue } from './mention-values.js';
 import { INTERFACE_PIN_TYPES, isReferenceMarker } from './model.js';
-import { DESIGN_LINK, FIGURE_EMBED_LINE, FIGURE_REFERENCE, PICTURE, TABLE_CAPTION, compareNames, figureKey, findMentions, isFigureName, mentionToken, normalizeNotes, noteFigures, notesTableCaptions, resolveMention } from './notes.js';
+import { DESIGN_LINK, FIGURE_EMBED_LINE, FIGURE_REFERENCE, PICTURE, TABLE_CAPTION, figureKey, findMentions, isFigureName, mentionToken, normalizeNotes, noteFigures, notesTableCaptions, resolveMention } from './notes.js';
 import { withoutCode, withoutQuote } from './notes-code.js';
 import { unknownTexCommands } from './render.js';
 import { isRuleLine, isTableLine, isTableStart, tableLineCells } from './tabular.js';
 import { TEXT_MATH } from './tex-markup.js';
 import { OUTLINE_PLACEHOLDERS, missingNoteFigures } from './notes-outline.js';
 import { reportTargets } from './report.js';
+import { compareNames } from './compare-names.js';
 
 /** The parts a reader can expect text about: no ports, supplies, or
  *  grounds, and nothing a tool drew. */

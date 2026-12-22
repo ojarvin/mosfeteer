@@ -2,9 +2,9 @@
  * A worker thread for the coefficient optimizer (optimize-ui.js) and the
  * simulated spectrum (signal-flow-ui.js), so the editor stays responsive
  * when they run. For the optimizer it rebuilds the diagram from its JSON,
- * prepares the objective after (core/analysis/optimize.js), and scores each
+ * prepares the objective one time (core/analysis/optimize.js), and scores each
  * batch of coefficient numbers it is sent (the quick test, or the long one
- * for `{ verify }`). For `spectrum` it simulates the diagram after and takes
+ * for `{ verify }`). For `spectrum` it simulates the diagram one time and takes
  * its output's spectrum, and `measures` measures one point of a sweep
  * (core/analysis/spectrum-run.js). For `derive`, `signal-flow`, and
  * `switched-cap` it runs the analysis window's Derive (`ANALYSES`).

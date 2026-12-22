@@ -20,7 +20,6 @@ import {
   DEFAULT_MAX_OPERATIONS,
   infinity,
   integer,
-  multiply,
   rational,
   rationalFunction,
   substituteRational,
@@ -64,7 +63,7 @@ function decimalValue(value) {
   const whole = match[2];
   const fraction = match[3] || '';
   const exponent = Number(match[4] || 0);
-  let numerator = BigInt(`${whole}${fraction}`) * sign;
+  const numerator = BigInt(`${whole}${fraction}`) * sign;
   const scale = fraction.length - exponent;
   if (scale <= 0) return integer(numerator * 10n ** BigInt(-scale));
   return rational(numerator, 10n ** BigInt(scale));
@@ -269,7 +268,7 @@ function buildTopologyProofs(topology, queries, approximations, approximationOpt
     if (product) operands = operands.filter((value) => !ops.isZero(ops.sub(value, ops.one)));
     if (operands.length < 2) return;
     // A product is worth showing factored only when the factors are the
-    // shorter read: one time a load has collapsed to 1/g_m, `g_m (1/g_m)` says
+    // shorter read: after a load has collapsed to 1/g_m, `g_m (1/g_m)` says
     // less than the 1 it multiplies out to.
     if (product && !operands.some(carriesSum)) return;
     const combined = product ? multiply(operands) : combineParallel(operands, ops);
@@ -621,8 +620,7 @@ function brokenLoopReport(target, pipelineOptions, ops, options, approximationOp
 function elementLoopReport(circuit, pipeline, pipelineOptions, element, ops, options, approximationOptions) {
   // The model without Miller splitting (it removes the feedback being
   // measured), unsolved: only the broken loop is solved.
-  let loopPipeline = pipeline;
-  loopPipeline = buildExactAnalysisPipeline(circuit, { ...pipelineOptions, millerApproximation: false, solve: false });
+  const loopPipeline = buildExactAnalysisPipeline(circuit, { ...pipelineOptions, millerApproximation: false, solve: false });
   if (!loopPipeline.ok) return { ok: false, element, error: loopPipeline.error, tooLarge: /budget/i.test(loopPipeline.error || '') };
   const result = returnRatio(loopPipeline, element, ops);
   if (!result.ok) return { ok: false, element, error: result.error, tooLarge: /budget/i.test(result.error || '') };
@@ -995,7 +993,7 @@ function floatValue(value, primitive, values) {
 /**
  * The small-signal model in numbers, for the Bode tab (numeric-response.js):
  * the plot is the deliverable, so it never waits on, or fails with, the
- * symbolic solve. Built after from the same options as the analysis, exact
+ * symbolic solve. Built one time from the same options as the analysis, exact
  * (no Miller splitting, no approximations). Returns `{ ok, provenance,
  * reached, outputComponents, at(values) }`: `provenance` names each
  * parameter, `reached` those of the part of the circuit the ports reach
@@ -1354,7 +1352,7 @@ export function analyzeSmallSignalV2(circuit, options = {}) {
     const compact = compactRational(value, cleanupOps);
     // A block-wise solve can leave a frequency-dependent factor on both sides
     // (a two-stage OTA's comes out degree 4 over 5 with two capacitors).
-    // Cancel it after here, so each later step -- approximations, displayed
+    // Cancel it one time here, so each later step -- approximations, displayed
     // equations, poles and zeros -- works on the reduced function.
     const reduced = cancelCommonPolynomialFactor(cleanupOps.budget.exceeded ? value : compact, {
       variable: analysisOptions.variable || 's',

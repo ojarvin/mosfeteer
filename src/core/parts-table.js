@@ -32,7 +32,7 @@ export function partKind(component) {
 const natural = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
 
 /** Transistors first, then the rest; each by name, M2 before M10. */
-export function comparePartRows(a, b) {
+function comparePartRows(a, b) {
   const rank = (component) => (partKind(component) === 'size' ? 0 : 1);
   return rank(a) - rank(b) || natural.compare(a.refdes, b.refdes);
 }
@@ -163,7 +163,7 @@ export function lengthText(length) {
 /** The cells of one part as text: name (label markup), and W, L, m or
  *  value (a symbol in label markup, valueMarkup); a missing one is a dash.
  *  `symbol` marks a value that is not a number, set as math as names are. */
-export function partCells(circuit, component) {
+function partCells(circuit, component) {
   const name = circuit.labelOf(component.refdes)?._text || component.refdes;
   if (partKind(component) === 'size') {
     const size = component.size;
@@ -206,7 +206,7 @@ function textWidth(runs, fontSize) {
 const cellRuns = (text) => parseLabelRuns(nameMarkup(text || ''));
 
 /** One table row: two cells. */
-export const ROW_PITCH = 2 * GRID;
+const ROW_PITCH = 2 * GRID;
 const COLUMN_GAP = GRID;
 /** The gap between the transistors' block and the values' block. */
 const BLOCK_GAP = GRID;

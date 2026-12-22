@@ -39,6 +39,7 @@ import { differing, differingNames, freeTraceColor, heldName, heldTraces, holdKe
 import { siText } from '../core/number-text.js';
 import { numberText } from '../core/number-text.js';
 import { inputText } from './touch-bar.js';
+import { compareNames } from '../core/compare-names.js';
 
 // A design this window never changed keeps no settings of its own: its
 // defaults are held aside, and join the design with its first change
@@ -107,7 +108,7 @@ function netChoices(role) {
     seen.add(value);
     nets.push({ value, text: net.name ? plainTexText(value) : `${net.id} (unnamed)` });
   }
-  nets.sort((a, b) => a.text.localeCompare(b.text, undefined, { numeric: true }));
+  nets.sort((a, b) => compareNames(a.text, b.text));
   return { ports, nets };
 }
 
@@ -148,7 +149,7 @@ function fillForm() {
     el('tbody', {}, states.map((state, index) => el('tr', {}, [
       el('td', { class: 'sc-phase-index', text: String(index + 1) }),
       el('td', { class: 'sc-phase-name' }, [phaseName(state.name)]),
-      el('td', { class: 'sc-phase-closed', text: state.closed.size ? `${[...state.closed].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).join(', ')} closed` : 'all open' }),
+      el('td', { class: 'sc-phase-closed', text: state.closed.size ? `${[...state.closed].sort(compareNames).join(', ')} closed` : 'all open' }),
     ]))),
   ]), el('p', { class: 'field-hint', text: `From the ${phases.source === 'timing' ? 'timing diagram' : 'beats'}. This is one period, with the phases in sequence.` }));
 }
@@ -170,7 +171,7 @@ function shownSymbols() {
   const add = (value) => { for (const name of resultSymbols(value, value?.variable || 'z')) names.add(name); };
   if (latest?.result.ok) add(latest.result.value);
   for (const trace of traces) add(trace.value);
-  return [...names].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  return [...names].sort(compareNames);
 }
 
 /** A result at the capacitances' numbers. */
@@ -252,7 +253,7 @@ function showDerived(result, strays, revision) {
   if (result.ok) offerPlots();
 }
 
-/** A result onto the graph, as each Derive adds its gain to the Bode graph:
+/** A result onto the graph, as a Derive adds its gain to the Bode graph:
  *  the same equation again replaces its trace. A trace is named by its ratio
  *  (V_OUT/V_IN), as the signal-flow graph's; the equation is its identity. */
 function addTrace(result) {

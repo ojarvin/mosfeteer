@@ -43,7 +43,7 @@ function segmentBox(a, b, pad = 10) {
  */
 export function designIndex(circuit) {
   const items = [];
-  // The labels by the part that owns them and the net they name. The index groups them after.
+  // The labels by the part that owns them and the net they name. The index groups them one time.
   const owned = new Map();
   const named = new Map();
   for (const label of circuit.labels.values()) {

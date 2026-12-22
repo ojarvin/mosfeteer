@@ -5,7 +5,7 @@ import { GRID } from '../grid.js';
 export const MUX_MIN_INPUTS = 2;
 export const MUX_MAX_INPUTS = 8;
 /** Input pin names, the first selected by 0. */
-export const MUX_INPUT_NAMES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+const MUX_INPUT_NAMES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
 
 const shapes = new Map();
 

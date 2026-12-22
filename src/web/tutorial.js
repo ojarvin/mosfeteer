@@ -405,7 +405,7 @@ export function tutorialById(id) {
 export function tutorialProgress(circuit, skipped = new Set(), { tutorial = TUTORIALS[0], ui = {}, seen = new Set() } = {}) {
   const roles = tutorial.roles ? tutorial.roles(circuit) : {};
   const steps = tutorial.steps.map((step) => {
-    let done = false;
+    let done;
     try { done = !!step.done(circuit, roles, ui); } catch { done = false; }
     if (step.shown && seen.has(step.id)) done = true;
     return { id: step.id, done, skipped: !done && skipped.has(step.id) };
@@ -419,7 +419,7 @@ export function tutorialProgress(circuit, skipped = new Set(), { tutorial = TUTO
   };
 }
 
-/** The suggested spots still open for a step: a spot counts as taken one time a
+/** The suggested spots still open for a step: a spot counts as taken after a
  *  part of the same kind stands on it. */
 export function openTutorialTargets(circuit, step, tutorial = TUTORIALS[0]) {
   const targets = tutorial.targets?.[step?.targets] || [];

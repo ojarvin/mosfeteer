@@ -1,6 +1,6 @@
 /**
  * The Atlas desk's glyphs as signed distance fields: each glyph (a font and
- * a character) drawn after, with the page's own fonts, into one shared
+ * a character) drawn one time, with the page's own fonts, into one shared
  * one-channel image the desk's shaders read text from at any size.
  *
  * A texel holds 1 - (distance / RADIUS + CUTOFF), the distance in reference
@@ -9,7 +9,7 @@
  * counts the starts), and what was drawn from it is laid out again.
  */
 
-export const REF_PX = 56;
+const REF_PX = 56;
 export const RADIUS = 10;
 export const CUTOFF = 0.25;
 const BUFFER = 6;
@@ -47,7 +47,7 @@ function edt(grid, width, height, f, v, z) {
 }
 
 /** The atlas: `glyph(font, char)` and the image's pixels to upload. */
-export function createGlyphAtlas(size = 2048) {
+function createGlyphAtlas(size = 2048) {
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   const pixels = new Uint8Array(size * size);

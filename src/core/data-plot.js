@@ -2,7 +2,7 @@
  * Data plots on the drawing: a plot box (`plot.kind` 'data', model.js
  * normalizeDataPlot) built from a text file's columns (csv-data.js), its
  * legend a column of labels beside it as the analysis plots have. The file
- * is read after; the design keeps the traces, never the file. Its axes, its
+ * is read one time; the design keeps the traces, never the file. Its axes, its
  * zoom, and its traces are edited here, for the commands and the plot's
  * settings window alike.
  */
@@ -27,11 +27,11 @@ import { amplitudeDb } from './analysis/frequency.js';
 export const DATA_TRACE_COLORS = Object.freeze([...TRACE_COLORS, ...['crimson', 'indigo', 'cyan', 'magenta', 'green', 'blue', 'lime', 'slate'].map((token) => COLOR_PALETTE[token])]);
 
 /** A new plot's box on the drawing, in cells. */
-export const PLOT_BOX = { w: 20, h: 12 };
+const PLOT_BOX = { w: 20, h: 12 };
 
 /** A new box for `plot`, in cells: each row of panes past the first
  *  (plot-panes.js) half a plot taller. */
-export function plotBoxSize(plot) {
+function plotBoxSize(plot) {
   const rows = hasPanes(plot) ? gridSize(paneLayout(plot)).rows : 1;
   return { w: PLOT_BOX.w, h: PLOT_BOX.h + (rows - 1) * (PLOT_BOX.h / 2) };
 }
@@ -56,7 +56,7 @@ export function expressionPlot(traces, { x = 't', y = '' } = {}) {
  *  when they make no trace of two points; csv-data.js tableTraces), its
  *  axes named after the columns: x after the first x column, y after one
  *  trace's own name, or none for several, which the legend names. */
-export function dataPlot(table, { xs = table.xs, y = table.y, file = '', scale = table.scale, every = 1 } = {}) {
+function dataPlot(table, { xs = table.xs, y = table.y, file = '', scale = table.scale, every = 1 } = {}) {
   const traces = tableTraces(table, xs, y, { every }).map((trace, i) => ({ ...trace, color: DATA_TRACE_COLORS[i % DATA_TRACE_COLORS.length] }));
   const first = columnX(xs, Math.min(...y));
   return normalizePlot({
@@ -137,7 +137,7 @@ export function placeDataPlot(circuit, plot, { at = null, math = false } = {}) {
  */
 /** The legend entry of a trace an analysis draws: the name its settings
  *  gave it (text, $...$ math in it), else the analysis's TeX. */
-export function legendEntry(trace) {
+function legendEntry(trace) {
   return trace.name ? { text: trace.name, math: false } : { text: `$${trace.label}$`, math: true };
 }
 
@@ -172,7 +172,7 @@ export function writePlot(circuit, target, plot, shown, { identity = null } = {}
     // (a held one found by its key, the others by name): its name, its
     // color, and hidden.
     const before = target.plot?.kind === 'locus' ? [target.plot] : target.plot?.traces || [];
-    // A name past its comma is its numbers then, which can have moved because.
+    // A name past its comma is its numbers then, which can have moved after that.
     const base = (label) => String(label).split(',\\ ')[0];
     const earlier = (trace) => before.find((old) => (old.hold ? old.hold === trace.hold : !trace.hold && base(old.label) === base(trace.label) && !!old.background === !!trace.background));
     const keep = (trace) => {
@@ -183,7 +183,7 @@ export function writePlot(circuit, target, plot, shown, { identity = null } = {}
     else if (Array.isArray(plot.traces)) plot = { ...plot, traces: plot.traces.map(keep) };
     // Traces added from files, the markers, and the panes stay through an
     // update (a plot drawn with panes of its own, a Bode plot's, keeps the
-    // way it was split because).
+    // way it was split after that).
     const { extra, cursors, panes, share } = target.plot || {};
     target.plot = normalizePlot({ ...plot, ...(extra ? { extra } : {}), ...(cursors ? { cursors } : {}), ...(panes && traceIdCount({ ...plot, extra }) === traceIdCount(target.plot) ? { panes, share } : {}) });
     // A plot from before figures is this tool's from now on.
@@ -224,7 +224,7 @@ export function writePlot(circuit, target, plot, shown, { identity = null } = {}
 
 /** Where a plot's legend starts: right of its box, past the room its line
  *  samples take when it is in black, level with its top. */
-export function legendHome(box) {
+function legendHome(box) {
   const frame = box.bbox();
   return { x: frame.x + frame.w + (box.style?.blackTraces ? PLOT_LEGEND_SAMPLE_ROOM : 0), y: frame.y };
 }
@@ -658,7 +658,7 @@ export function setPlotCursors(box, cursors) {
   return true;
 }
 
-/** The names of the files a plot's traces came from, each after. */
+/** The names of the files a plot's traces came from, each one time. */
 function joinFiles(...names) {
   const files = [...new Set(names.flatMap((name) => String(name || '').split(', ')).filter(Boolean))];
   return files.join(', ').slice(0, 200);

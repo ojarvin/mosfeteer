@@ -258,7 +258,7 @@ onVisibleSpan(() => {
 /** Move the drawing so that the text in edit (its `anchorY`, a client y) is
  *  in the part of the pane that the keyboard leaves. With no keyboard on the
  *  screen, the view does not move. */
-export function revealInlineEdit() {
+function revealInlineEdit() {
   const input = editor.inlineInput;
   const pane = document.querySelector('.canvas-pane');
   if (!input || !pane || !Number.isFinite(input.anchorY) || !keyboardCover()) return;

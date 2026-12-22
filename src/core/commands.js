@@ -130,7 +130,6 @@ const FLAG_ARITY = {
   'no-gaps': 0,
   fall: 1,
   rise: 1,
-  order: 1,
   place: 0,
   replace: 0,
   add: 1,
@@ -309,7 +308,7 @@ export function evaluate(circuit) {
   const pointCopy = (p) => ({ x: p.x, y: p.y });
   const refsAt = (p) => terminalRefsByPoint.get(`${p.x},${p.y}`) || [];
 
-  let violations = [];
+  const violations = [];
   for (const c of comps) {
     for (const t of c.terminalDefs) {
       const w = c.terminalWorld(t.name);
@@ -974,7 +973,6 @@ function addInputs(type, value) {
 }
 
 function dispatch(circuit, cmd, pos, flags, io) {
-  const json = flags.json;
   const result = (text, data, mutated = false) => ({ text, json: data, mutated });
 
   // ---------- meta / state ----------
@@ -1214,8 +1212,8 @@ function dispatch(circuit, cmd, pos, flags, io) {
   // ---------- components ----------
   if (cmd === 'add') {
     const type = pos[0];
-    const def = getSymbol(type);
-    let refdes = pos[1];
+    getSymbol(type); // refuses an unknown type before anything changes
+    const refdes = pos[1];
     let x;
     let y;
     if (flags.at) {

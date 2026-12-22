@@ -22,7 +22,7 @@
  */
 
 /** The most panes a plot has. */
-export const MAX_PLOT_PANES = 8;
+const MAX_PLOT_PANES = 8;
 /** Where a trace goes, dropped on a pane: into it, or a new pane beside it. */
 export const PANE_SIDES = ['into', 'above', 'below', 'left', 'right'];
 

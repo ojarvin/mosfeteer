@@ -28,7 +28,7 @@ export const PASSIVE_KINDS = new Set(['resistor', 'capacitor', 'inductor', 'cond
 
 /** The pin pairs a chopper shorts: each analysis takes it as two straight
  *  wires, in to out on each side. */
-export const CHOPPER_SHORTS = [['ip', 'op'], ['im', 'om']];
+const CHOPPER_SHORTS = [['ip', 'op'], ['im', 'om']];
 
 /** The nets each chopper joins, as [net, net] pairs (net objects), for the
  *  pairs whose pins are both wired. */

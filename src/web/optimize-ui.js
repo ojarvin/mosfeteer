@@ -700,7 +700,7 @@ function runPlotter() {
     const result = values && solve();
     if (!result) return [];
     return result.entries.map((entry, i) => {
-      let value = null;
+      let value;
       try { value = withCoefficients(entry.value, values); } catch { value = null; }
       return value && { label: entry.label, color: role === 'start' ? MUTED_TRACE_COLOR : TRACE_COLORS[i % TRACE_COLORS.length], value, variable: result.variable, ...(role === 'start' ? { start: true } : {}) };
     }).filter(Boolean);

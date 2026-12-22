@@ -33,6 +33,7 @@
 import { splitLine } from './csv-data.js';
 import { codeRanges, matchesOutsideCode, noteCodeLines, replaceOutsideCode, withoutQuote } from './notes-code.js';
 import { formatNotesTable, isTableLine, isTableStart, notesTableAt, parseTabular, tableCellCaret } from './tabular.js';
+import { compareNames } from './compare-names.js';
 
 /** Text as it is searched and as mentions compare names: lower case,
  *  markup and spacing gone. The one rule for the notes, the model, and the
@@ -40,7 +41,6 @@ import { formatNotesTable, isTableLine, isTableStart, notesTableAt, parseTabular
 export const searchKey = (text) => String(text ?? '').toLowerCase().replace(/[\s$\\_^{}]/g, '');
 
 /** Names in order, M2 before M10. */
-export const compareNames = (a, b) => a.localeCompare(b, undefined, { numeric: true });
 
 /** A picture placed in the notes: `![caption](picture:N)`. */
 export const PICTURE = /!\[([^\]\n]*)\]\(picture:(\d+)\)/g;
@@ -49,7 +49,7 @@ export const PICTURE_LINE = /^\s*!\[([^\]\n]*)\]\(picture:(\d+)\)\s*$/;
 /** The figure target a picture is: `picture 2`. */
 export const pictureTarget = (id) => `picture ${id}`;
 
-/** The pictures the notes place, by number, each after, in order. */
+/** The pictures the notes place, by number, each one time, in order. */
 export function notePictureIds(text) {
   return [...new Set(matchesOutsideCode(text, PICTURE).map((match) => match[2]))];
 }

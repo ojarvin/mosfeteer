@@ -567,7 +567,7 @@ function readDesign(entry) {
   const atlas = glyphAtlas();
   // Its text in the colors of the export itself, not of the page.
   const text = textSvg ? textSvg.replace(/var\(--[\w-]+,\s*([^()]+)\)/g, '$1') : null;
-  // The glyph atlas full, it starts again: laid out after more into the new one.
+  // The glyph atlas full, it starts empty: laid out again into the new one.
   const laid = text ? layoutText(text, entry.box, atlas, tags) || layoutText(text, entry.box, atlas, tags) : null;
   const rules = laid?.rules || [];
   return {
@@ -582,7 +582,7 @@ const MAX_READ_DESIGNS = 800;
 
 /**
  * A design as the GPU draws it (atlas-ink.js, atlas-text.js), read from its
- * export SVG after: `{ key, textSvg, picturesSvg, mesh }`, `key` naming it in
+ * export SVG one time: `{ key, textSvg, picturesSvg, mesh }`, `key` naming it in
  * the theme now. Null when this frame has read its share already, or its
  * math waits for its font (unless `now`).
  */
@@ -1082,7 +1082,7 @@ function drawDesk() {
       if (paint.inkReady(ink.key, () => inkMesh(entry))) {
         // What a search found glows from behind it.
         if (found?.hits.length && searchLight > 0) drawHitGlow(paint, entry, rect, found.hits, palette, fade * searchLight);
-        // Fades in after, when first read: in another theme it is immediately.
+        // Fades in one time, when first read: in another theme it is immediately.
         if (!ink.shown && !entry.current && !rootEl.classList.contains('preparing')) state.arrived.set(ink.key, performance.now());
         ink.shown = true;
         const since = state.arrived.get(ink.key);
@@ -1298,7 +1298,7 @@ function drawCard(paint, tile, rect, lift, palette) {
   if (picked) {
     const strokeWidth = Math.max(1, Math.min(3, 6 * k));
     paint.box({ rect: frame, radius, stroke: palette.accent, strokeAlpha: lift, strokeWidth });
-    // As it lifts, a light goes after round its rim.
+    // As it lifts, a light goes one time round its rim.
     state.rimAt ||= new Map();
     if (!state.rimAt.has(tile.id)) state.rimAt.set(tile.id, performance.now());
     const sweep = reducedMotion() ? null : rimSweep(performance.now() - state.rimAt.get(tile.id));
@@ -1476,7 +1476,7 @@ function drawLinks(paint, palette, shown) {
     state.beamsFor = null;
     return;
   }
-  // A new pick's beams grow out from it, after.
+  // A new pick's beams grow out from it, one time.
   const beamsFor = [...focus].sort().join('\n');
   if (state.beamsFor !== beamsFor) {
     state.beamsFor = beamsFor;
@@ -2613,7 +2613,7 @@ function syncVectorOverlays(list, moving = false) {
       svg?.removeAttribute('height');
       overlayEl.appendChild(el);
       state.overlays.set(tile.id, el);
-      // Until the SVG has painted after, its image stands in for it.
+      // Until the SVG has painted one time, its image stands in for it.
       requestAnimationFrame(() => {
         el.dataset.ready = '1';
         requestDraw();
@@ -2712,7 +2712,7 @@ const inTransition = () => !!(state?.entering || state?.closing || state?.openin
  * Input never waits for a transition. A key, scroll, or click in one hurries
  * it: what is left of its flight (and the slides and warm-ups around it)
  * happens immediately. The keys are kept and replayed where the transition
- * arrives -- on the desk one time a design has landed, in the editor after one
+ * arrives -- on the desk after a design has landed, in the editor after one
  * has opened -- so typing ahead works as if there were no animation.
  */
 function hurry() {
@@ -2766,8 +2766,8 @@ const isAtlasToggle = (ev) => (ev.key === 'Backspace' || ev.key === 'Escape') &&
  * than finishing it and starting the way back: the design in flight
  * reverses (steer), or, not yet set off, does not go. The editor-to-Atlas
  * flight returns to the editor; a flight up to the editor returns to the
- * desk, a design being opened never let in. Pressed again, it turns after
- * more. Returns whether it turned (not with reduced motion, nor one time a
+ * desk, a design being opened never let in. Pressed again, it turns one time
+ * more. Returns whether it turned (not with reduced motion, nor after a
  * design is already open behind the desk).
  */
 function turnBack() {
@@ -3254,7 +3254,7 @@ export async function openAtlas({ source = 'workspace', animate = true, startup 
   void slideChrome(rootEl, choreographed, { animate: false });
   state.quiet = choreographed;
   if (reduced && !startup) rootEl.classList.add('preparing');
-  // Flying the open design back, the desk shows only one time it has drawn
+  // Flying the open design back, the desk shows only after it has drawn
   // that design: fading in over the editor without it, the design can
   // blink out for a moment (see openDesk).
   const bridging = !reduced && !startup && animate && source === 'workspace';
@@ -3441,7 +3441,7 @@ function showOpenDesign() {
 }
 
 /** Leave for the editor. The open design flies up to the glass, into its place. */
-export async function closeAtlas({ animate = true } = {}) {
+async function closeAtlas({ animate = true } = {}) {
   if (!state || state.closing) return;
   state.closing = true;
   clearTimeout(state.arrangeTimer);
@@ -3580,7 +3580,7 @@ async function openTile(tile, { select = null } = {}) {
   } else {
     // Read the file when the design flies up to where the editor will fit
     // it -- the tile is that drawing with one cell of export padding -- and
-    // let it in only one time the flight lands, so loading never costs the
+    // let it in only after the flight lands, so loading never costs the
     // flight a frame. A page guide can widen the fit: then the last stretch
     // glides to the real place.
     let land;

@@ -89,7 +89,7 @@ function beatStripVisible() {
 
 
 /** A frame padded as an export pads it: what the beat's figure shows. */
-export function paddedBeatFrame(frame) {
+function paddedBeatFrame(frame) {
   return { x: frame.x - GRID, y: frame.y - GRID, w: frame.w + 2 * GRID, h: frame.h + 2 * GRID };
 }
 
@@ -349,7 +349,7 @@ function setSelectionPresence(index, ids, presence) {
   render();
 }
 
-/** The selected switches' groups: each phase after, or a lone switch. */
+/** The selected switches' groups: each phase one time, or a lone switch. */
 function selectedSwitchGroups({ onBeat = false } = {}) {
   const groups = [...new Map(selectedComps().filter((c) => switchState(c)).map((c) => [switchGroupKey(c), c])).values()];
   if (!onBeat) return groups;
@@ -830,7 +830,7 @@ function openTimingDialog() {
     renderNotes();
     syncAnnotate();
     if (snapshot() === start) return;
-    // One undo entry for the session, unless something else was edited because.
+    // One undo entry for the session, unless something else was edited after that.
     if (!state.session || state.session.revision !== editor.modelRevision) recordHistoryEntry(start, true, 'none');
     markModelChanged();
     if (!state.session) noteTip('timing-drawn');
@@ -1393,7 +1393,7 @@ function openTimingDialog() {
     state.cursor.slot = slot + 1;
     change();
   };
-  // Repeat the whole sequence after, each row's wave copied after itself,
+  // Repeat the whole sequence one time, each row's wave copied after itself,
   // for a second period to edit afterwards.
   const repeatSequence = () => {
     settle();
@@ -1732,7 +1732,7 @@ function openTimingDialog() {
       notesBox,
       status,
       // The diagram on the drawing, then the two ways between the timing
-      // and the beats, each said after.
+      // and the beats, each said one time.
       element('div', { class: 'timing-beats' }, [
         element('div', { class: 'timing-beats-actions timing-draw-actions' }, [annotateButton, replace]),
         element('p', { class: 'timing-beats-note', text: 'Each beat closes the switches whose phase is high.' }),
@@ -1894,7 +1894,7 @@ const setViewBox = (svg, box) => svg.setAttribute('viewBox', `${box.x} ${box.y} 
 /** The view `t` (0..1) of the way between two frames: the middle moves
  *  evenly and the size changes by a constant ratio, with ease in and out, so a
  *  zoom reads as one camera move. */
-export function presenterFrameAt(from, to, t) {
+function presenterFrameAt(from, to, t) {
   const k = easeInOut(t);
   const w = from.w * (to.w / from.w) ** k;
   const h = from.h * (to.h / from.h) ** k;

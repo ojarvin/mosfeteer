@@ -21,7 +21,7 @@ import { markModelChanged, onDocumentShown, recordHistoryEntry, render, setSelec
 import { hintLine, logLine } from './status-bar-ui.js';
 
 const SETTING_KEY = 'mosfeteer.arrangeSuggestions';
-/** Quiet time after an edit before looking: a burst of edits looks after. */
+/** Quiet time after an edit before looking: a burst of edits looks one time. */
 const SETTLE_MS = 400;
 
 let on = (() => {
@@ -63,7 +63,7 @@ function rememberCells() {
 }
 
 /** The suggestion standing, when the drawing is as it was found on. */
-export function arrangeSuggestion() {
+function arrangeSuggestion() {
   if (suggestion && (suggestion.revision !== editor.modelRevision || suggestion.circuit !== editor.circuit)) clearSuggestion({ quiet: true });
   return suggestion;
 }

@@ -5,7 +5,7 @@
  * root locus, swing, loop gain, and the time domain: signal-flow-ui.js's,
  * the time domain time-plot.js's) or a circuit's Bode plots (bode-ui.js's);
  * this module is the window around them. It belongs to the analysis window:
- * its footer's Plots opens it, and Derive does unless it was closed because;
+ * its footer's Plots opens it, and Derive does unless it was closed after that;
  * `Shift+W` shows or hides it.
  */
 
@@ -63,7 +63,7 @@ export function showPlots() {
   syncButton();
 }
 
-export function hidePlots() {
+function hidePlots() {
   if (!win || win.el.hidden) return;
   win.el.hidden = true;
   wanted = false;

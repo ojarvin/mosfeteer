@@ -81,7 +81,7 @@ export function undoSketch() {
 export const canUndoSketch = () => undoStates().length > 0;
 
 /** Remove each stroke (one step undoes it). */
-export function clearSketch() {
+function clearSketch() {
   const count = sketch().strokes.length;
   if (!count) {
     hintLine('SKETCH: the sketch is empty');
@@ -189,7 +189,7 @@ export function liveSketchSvg() {
 }
 
 /** The bar over the drawing when the tool is armed: colors, eraser, clear. */
-export function syncSketchBar() {
+function syncSketchBar() {
   const bar = barEl();
   if (!bar) return;
   bar.hidden = !visible;

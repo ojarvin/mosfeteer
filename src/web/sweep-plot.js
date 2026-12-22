@@ -644,7 +644,7 @@ export function sweepPlotProblem(plot) {
  * Sweep `results` (runSweeps's, of a sweep plot's runs: the held ones,
  * then the live one) as the plot's new traces: `{ traces, y?, count }` --
  * the sweep's. They have the colors of `plot`'s where they are as many, then the
- * plot's traces added because -- or `{ error }`. `measures` the measures to
+ * plot's traces added after that -- or `{ error }`. `measures` the measures to
  * show (the plot's by default).
  */
 function sweepTraces(plot, results, measures = plot.sweep.measures) {

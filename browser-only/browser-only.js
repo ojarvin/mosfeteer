@@ -331,15 +331,13 @@ function signalFlowTable(report, equationOf = (entry) => entry.equation) {
 if (!report?.ok || !report.entries?.length) return null;
 return { kind: 'equations', source: 'signal-flow', text: report.entries.map(equationOf).join('\n'), columns: 'l' };
 }
-__exports.ANNOTATED_ROWS = ANNOTATED_ROWS;
-__exports.ANNOTATED_COLUMNS = ANNOTATED_COLUMNS;
 };
 
 __modules["src/core/analysis/approximation.js"] = function (__require, __exports) {
 __exports.intrinsicallyDominates = intrinsicallyDominates;
 __exports.applyApproximations = applyApproximations;
 let OWN; __bind(() => { ({ OWN } = __require("src/core/analysis/shared.js")); });
-let add, equals, integer, multiply, polynomialCoefficients, power, rationalFunction, substituteRational, symbol; __bind(() => { ({ add, equals, integer, multiply, polynomialCoefficients, power, rationalFunction, substituteRational, symbol } = __require("src/core/analysis/rational.js")); });
+let add, equals, integer, multiply, polynomialCoefficients, power, rationalFunction, substituteRational; __bind(() => { ({ add, equals, integer, multiply, polynomialCoefficients, power, rationalFunction, substituteRational } = __require("src/core/analysis/rational.js")); });
 const ZERO = integer(0);
 function entries(value) {
 if (!value) return [];
@@ -422,7 +420,7 @@ if (!value || typeof value !== 'object') return [];
 const source = value.symbols || value.scale || value;
 const rawEntries = source instanceof Map ? [...source.entries()] : Object.entries(source);
 return rawEntries
-.filter(([name, exponent]) => name !== 'gm' && name !== 'ro' && name !== 'go')
+.filter(([name]) => name !== 'gm' && name !== 'ro' && name !== 'go')
 .map(([name, exponent]) => [String(name), Number(exponent)])
 .filter(([, exponent]) => Number.isInteger(exponent) && exponent !== 0);
 }
@@ -1277,7 +1275,7 @@ const m = [...mean];
 let step = sigma;
 const pc = new Array(n).fill(0);
 const ps = new Array(n).fill(0);
-let C = Array.from({ length: n }, (_, i) => Array.from({ length: n }, (_, j) => (i === j ? 1 : 0)));
+const C = Array.from({ length: n }, (_, i) => Array.from({ length: n }, (_, j) => (i === j ? 1 : 0)));
 let B = C.map((row) => [...row]);
 let D = new Array(n).fill(1);
 let invsqrtC = C.map((row) => [...row]);
@@ -2841,7 +2839,7 @@ entries.push(...sourceItems(source, 'analysis'));
 }
 return entries;
 }
-function defaultMessage(item, code, detail) {
+function defaultMessage(item, code) {
 const role = roleName(item.role || item.port);
 const name = asText(item.name || item.value || item.net);
 const component = asText(item.component || item.refdes);
@@ -2877,7 +2875,7 @@ code,
 severity,
 stage: stageName(item.stage),
 };
-const message = defaultMessage(details, code, details);
+const message = defaultMessage(details, code);
 const detailParts = [asText(details.detail || details.error?.message || details.error || details.originalMessage || details.message)];
 if (details.migration) detailParts.push(`Migration: ${asText(details.migration)}`);
 const detail = detailParts.filter(Boolean).join(' ');
@@ -3200,7 +3198,7 @@ let analyzeResponse, splitPoles; __bind(() => { ({ analyzeResponse, splitPoles }
 let approximateTopology, buildTopologyIdentities, carriesSum, stageDetails; __bind(() => { ({ approximateTopology, buildTopologyIdentities, carriesSum, stageDetails } = __require("src/core/analysis/topology.js")); });
 let compactRational; __bind(() => { ({ compactRational } = __require("src/core/analysis/compact.js")); });
 let buildNoiseReport, noiseProvenancePrimitives, noiseRequest; __bind(() => { ({ buildNoiseReport, noiseProvenancePrimitives, noiseRequest } = __require("src/core/analysis/noise.js")); });
-let DEFAULT_MAX_OPERATIONS, infinity, integer, multiply, rational, rationalFunction, substituteRational; __bind(() => { ({ DEFAULT_MAX_OPERATIONS, infinity, integer, multiply, rational, rationalFunction, substituteRational } = __require("src/core/analysis/rational.js")); });
+let DEFAULT_MAX_OPERATIONS, infinity, integer, rational, rationalFunction, substituteRational; __bind(() => { ({ DEFAULT_MAX_OPERATIONS, infinity, integer, rational, rationalFunction, substituteRational } = __require("src/core/analysis/rational.js")); });
 let equivalenceTable, provenParallel, provenProduct, provenQuotient, provenSum, renderEquation, renderExpression, renderQuantityEquation, renderRootEquation; __bind(() => { ({ equivalenceTable, provenParallel, provenProduct, provenQuotient, provenSum, renderEquation, renderExpression, renderQuantityEquation, renderRootEquation } = __require("src/core/analysis/present.js")); });
 const DERIVED_TRANSFERS = Object.freeze({ Zm: 'transimpedance', Gm: 'transconductance', Ai: 'currentGain' });
 const DEFAULTS = Object.freeze({
@@ -3225,7 +3223,7 @@ const sign = match[1] === '-' ? -1n : 1n;
 const whole = match[2];
 const fraction = match[3] || '';
 const exponent = Number(match[4] || 0);
-let numerator = BigInt(`${whole}${fraction}`) * sign;
+const numerator = BigInt(`${whole}${fraction}`) * sign;
 const scale = fraction.length - exponent;
 if (scale <= 0) return integer(numerator * 10n ** BigInt(-scale));
 return rational(numerator, 10n ** BigInt(scale));
@@ -3674,8 +3672,7 @@ equations: displayed.equations,
 };
 }
 function elementLoopReport(circuit, pipeline, pipelineOptions, element, ops, options, approximationOptions) {
-let loopPipeline = pipeline;
-loopPipeline = buildExactAnalysisPipeline(circuit, { ...pipelineOptions, millerApproximation: false, solve: false });
+const loopPipeline = buildExactAnalysisPipeline(circuit, { ...pipelineOptions, millerApproximation: false, solve: false });
 if (!loopPipeline.ok) return { ok: false, element, error: loopPipeline.error, tooLarge: /budget/i.test(loopPipeline.error || '') };
 const result = returnRatio(loopPipeline, element, ops);
 if (!result.ok) return { ok: false, element, error: result.error, tooLarge: /budget/i.test(result.error || '') };
@@ -4669,6 +4666,7 @@ __exports.groupForDisplay = groupForDisplay;
 __exports.withCommonFactor = withCommonFactor;
 let add, bigGcd, multiply, power, rational, rationalFunction, symbol, isNumber, keyOf; __bind(() => { ({ add, bigGcd, multiply, power, rational, rationalFunction, symbol, isNumber, keyOf } = __require("src/core/analysis/rational.js")); });
 let dimensionOf; __bind(() => { ({ dimensionOf } = __require("src/core/analysis/definitions.js")); });
+let compareNames; __bind(() => { ({ compareNames } = __require("src/core/compare-names.js")); });
 const MAX_TERMS = 400;
 const MAX_PARALLEL = 4;
 const cache = new WeakMap();
@@ -4802,7 +4800,7 @@ return [node];
 }
 const byName = (a, b) => {
 const lower = (node) => (/^[a-z]/.test(node.name) ? 0 : 1);
-return lower(a) - lower(b) || a.name.localeCompare(b.name, undefined, { numeric: true });
+return lower(a) - lower(b) || compareNames(a.name, b.name);
 };
 const isResistance = (node) => {
 const dimension = node?.kind === 'symbol' ? dimensionOf(node) : null;
@@ -5193,7 +5191,7 @@ const poly = expand(value);
 if (!poly || poly.size < 2) return value;
 const terms = [...poly.values()];
 const shared = new Map();
-for (const [name, e] of terms[0].vars) {
+for (const name of terms[0].vars.keys()) {
 const least = Math.min(...terms.map(({ vars }) => vars.get(name) || 0));
 if (least > 0) shared.set(name, least);
 }
@@ -5209,7 +5207,7 @@ const quotient = divideExactly(rest, expand(add(...pair)));
 if (quotient) { sums.push(add(...pair)); rest = quotient; }
 }
 if (!shared.size && !sums.length) return value;
-const factor = [...shared].sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true })).map(([name, e]) => power(symbol(name), e));
+const factor = [...shared].sort(([a], [b]) => compareNames(a, b)).map(([name, e]) => power(symbol(name), e));
 if (sums.length) return multiply(...factor, ...sums, collapse(rest));
 const kept = withoutMonomial(value, shared);
 return kept ? multiply(...factor, kept) : value;
@@ -5388,8 +5386,6 @@ __modules["src/core/analysis/logic-synthesis.js"] = function (__require, __expor
 __exports.signalNames = signalNames;
 __exports.compactNames = compactNames;
 __exports.rowCount = rowCount;
-__exports.normalizeSynthesisSpec = normalizeSynthesisSpec;
-__exports.normalizeSynthesisOptions = normalizeSynthesisOptions;
 __exports.synthesizeLogic = synthesizeLogic;
 __exports.gateSummary = gateSummary;
 __exports.drawSynthesis = drawSynthesis;
@@ -5740,7 +5736,6 @@ const body = nodes.filter((node) => node.kind === 'gate' && !complementOf(node))
 const isRail = (node) => node.kind === 'input' || !!complementOf(node);
 const readers = new Map(nodes.map((node) => [node.id, []]));
 for (const node of body) for (const [i, arg] of node.args.entries()) readers.get(arg.id).push({ node, pin: pinsOf(node)[i] });
-const outputOf = new Map(result.outputs.map((output) => [output.node.id, output]));
 const complementFor = new Map(complements.map((node) => [node.inverts.id, node]));
 const tapped = (node) => readers.get(node.id).length > 0;
 const depth = new Map();
@@ -6237,7 +6232,6 @@ added.push(marker.refdes);
 }
 __exports.MAX_SYNTHESIS_INPUTS = MAX_SYNTHESIS_INPUTS;
 __exports.MAX_SYNTHESIS_OUTPUTS = MAX_SYNTHESIS_OUTPUTS;
-__exports.WIRED_INPUTS = WIRED_INPUTS;
 __exports.SYNTHESIS_STYLES = SYNTHESIS_STYLES;
 __exports.SYNTHESIS_GATES = SYNTHESIS_GATES;
 };
@@ -6249,6 +6243,7 @@ __exports.sumOfProducts = sumOfProducts;
 __exports.minimalCover = minimalCover;
 let analyzedCircuit, canonicalNetName; __bind(() => { ({ analyzedCircuit, canonicalNetName } = __require("src/core/model.js")); });
 let busBits, netNameMembers, netNameParts; __bind(() => { ({ busBits, netNameMembers, netNameParts } = __require("src/core/bus.js")); });
+let compareNames; __bind(() => { ({ compareNames } = __require("src/core/compare-names.js")); });
 const GATES = {
 inverter: ([a]) => not(a),
 buffer: ([a]) => known(a),
@@ -6277,7 +6272,6 @@ function xor(values) {
 if (values.some((v) => v !== 0 && v !== 1)) return 'X';
 return values.reduce((a, b) => a ^ b, 0);
 }
-const natural = (a, b) => a.localeCompare(b, undefined, { numeric: true });
 function sequentialPins(component) {
 const names = new Set(component.terminalDefs.map((t) => t.name));
 if (names.has('D')) {
@@ -6359,7 +6353,7 @@ return [`s:${i}`, signal];
 };
 const gates = [];
 const sequential = [];
-for (const component of [...circuit.components.values()].sort((a, b) => natural(a.refdes, b.refdes))) {
+for (const component of [...circuit.components.values()].sort((a, b) => compareNames(a.refdes, b.refdes))) {
 const type = component.type;
 if (GATES[type] || TRISTATE[type] || type === 'mux') {
 const pin = (name) => pinSignal(component, name);
@@ -6439,7 +6433,7 @@ return any;
 };
 clockChoices = direct.length ? direct : [...signals.values()]
 .filter((signal) => !signal.drivers.length && signal.constant === null && signal.readers.length && clocksOnly(signal))
-.sort((a, b) => natural(a.name, b.name));
+.sort((a, b) => compareNames(a.name, b.name));
 if (options.clock) {
 clock = [...signals.values()].find((signal) => signal.name === options.clock && !signal.drivers.length && signal.constant === null) || null;
 if (!clock) return { ok: false, error: `${options.clock} is not an input to clock from.`, clockChoices: clockChoices.map((signal) => signal.name) };
@@ -6450,11 +6444,11 @@ return { ok: false, error: `The clock can be ${clockChoices.map((signal) => sign
 const portIn = (s) => s.ports.has('input') || s.ports.has('inputoutput') || s.ports.has('port');
 const portOut = (s) => s.ports.has('output') || s.ports.has('inputoutput') || s.ports.has('port');
 const inputs = [...signals.values()].filter((s) => s !== clock && !s.drivers.length && s.constant === null && (s.readers.length || portIn(s)))
-.sort((a, b) => natural(a.name, b.name));
+.sort((a, b) => compareNames(a.name, b.name));
 const stateSignals = new Set(sequential.map((e) => e.signals.Q));
 const unwiredState = (s) => s.key.startsWith('pin:') && s.drivers.some((d) => sequentialPins(d.component));
 const outputs = [...signals.values()].filter((s) => s.drivers.length && !stateSignals.has(s) && (portOut(s) || (!s.readers.length && !unwiredState(s))))
-.sort((a, b) => natural(a.name, b.name));
+.sort((a, b) => compareNames(a.name, b.name));
 const states = sequential.map((e) => ({ element: e, name: e.signals.Q.named ? e.signals.Q.name : `${e.component.refdes}.Q` }));
 if (inputs.length + states.length > LOGIC_MAX_VARIABLES) {
 return { ok: false, error: `${inputs.length} inputs and ${states.length} states make ${2 ** (inputs.length + states.length)} rows: the analysis takes up to ${LOGIC_MAX_VARIABLES} together.` };
@@ -6719,7 +6713,6 @@ if (a[i][1] !== b[i][1]) return b[i][1] - a[i][1];
 }
 return 0;
 }
-__exports.LOGIC_MAX_VARIABLES = LOGIC_MAX_VARIABLES;
 };
 
 __modules["src/core/analysis/loop-gain.js"] = function (__require, __exports) {
@@ -6883,7 +6876,6 @@ const loading = lifted.filter((t) => !drawsNoCurrent(circuit.components.get(t.co
 return { ok: true, kind: 'break', circuit: Circuit.fromJSON(data), drive, ret: ret.id, label, loading };
 }
 __exports.LOOP_ELEMENT_TYPES = LOOP_ELEMENT_TYPES;
-__exports.LOOP_BREAK_HINT = LOOP_BREAK_HINT;
 };
 
 __modules["src/core/analysis/miller.js"] = function (__require, __exports) {
@@ -7469,6 +7461,7 @@ let rectsOverlap; __bind(() => { ({ rectsOverlap } = __require("src/core/geometr
 let chooseFigure, figureBounds, newFigureId, packed, placeFigure, removeFigure, repackFigures, settlePlaced; __bind(() => { ({ chooseFigure, figureBounds, newFigureId, packed, placeFigure, removeFigure, repackFigures, settlePlaced } = __require("src/core/figures.js")); });
 let createRationalOps; __bind(() => { ({ createRationalOps } = __require("src/core/analysis/algebra-ops.js")); });
 let renderExpression; __bind(() => { ({ renderExpression } = __require("src/core/analysis/present.js")); });
+let compareNames; __bind(() => { ({ compareNames } = __require("src/core/compare-names.js")); });
 const AC_GROUND_NODE = '@AC_GROUND';
 const AC_GROUND_NAMES = new Set([AC_GROUND_NODE, '0', 'AC_GROUND']);
 const SOURCE_KINDS = new Set(['vccs', 'current-source', 'voltage-source', 'opamp']);
@@ -7560,7 +7553,7 @@ const gain = model === 'finite-gain' ? parameter : model === 'gbw' ? `\\frac{${p
 return { text: controlTimes(gain, element.control, nodeName) };
 }
 if (element.parameter) return { text: textbookSymbol(element.parameter) };
-let rendered = '';
+let rendered;
 try { rendered = renderExpression(element.value, options.renderOptions || {}); }
 catch { rendered = ''; }
 if (element.kind === 'admittance') {
@@ -7747,7 +7740,7 @@ if (!units.has(key)) units.set(key, { upper, lower, flat, elements: [], order: u
 units.get(key).elements.push(element);
 }
 for (const unit of units.values()) {
-if (unit.flat) unit.elements.sort((left, right) => String(left.metadata?.component || '').localeCompare(String(right.metadata?.component || ''), undefined, { numeric: true }));
+if (unit.flat) unit.elements.sort((left, right) => compareNames(String(left.metadata?.component || ''), String(right.metadata?.component || '')));
 unit.elements.sort((left, right) => (unit.flat ? 0 : Number(SOURCE_KINDS.has(right.kind)) - Number(SOURCE_KINDS.has(left.kind))));
 unit.hi = level.get(unit.upper);
 unit.lo = level.get(unit.lower);
@@ -8067,6 +8060,7 @@ __exports.describeSmallSignalNetlist = describeSmallSignalNetlist;
 let firstDefined; __bind(() => { ({ firstDefined } = __require("src/core/analysis/shared.js")); });
 let formatExpression; __bind(() => { ({ formatExpression } = __require("src/core/analysis/rational.js")); });
 let renderExpression; __bind(() => { ({ renderExpression } = __require("src/core/analysis/present.js")); });
+let compareNames; __bind(() => { ({ compareNames } = __require("src/core/compare-names.js")); });
 const AC_GROUND_NAMES = new Set(['0', '@AC_GROUND', 'AC_GROUND', 'GND', 'VSS', 'VDD', 'VCM']);
 const KIND_ORDER = new Map([
 ['resistor', 10],
@@ -8142,7 +8136,7 @@ value,
 };
 }
 function stableCompare(left, right) {
-return String(left).localeCompare(String(right), undefined, { numeric: true })
+return compareNames(String(left), String(right))
 || String(left).localeCompare(String(right));
 }
 function sortedPrimitives(primitives) {
@@ -8519,7 +8513,6 @@ rows,
 };
 
 __modules["src/core/analysis/numeric-response.js"] = function (__require, __exports) {
-__exports.solveAt = solveAt;
 __exports.atOrigin = atOrigin;
 __exports.numericQuantities = numericQuantities;
 let pencilRoots; __bind(() => { ({ pencilRoots } = __require("src/core/analysis/eigen.js")); });
@@ -10917,7 +10910,7 @@ for (const factor of factors) {
 const base = factor?.kind === 'symbol' ? factor : factor?.kind === 'power' && factor.base?.kind === 'symbol' && factor.exponent > 0 ? factor.base : null;
 if (base) exponents.set(base.name, (exponents.get(base.name) || 0) + (factor.kind === 'power' ? factor.exponent : 1));
 }
-if (![...exponents.values()].some((e, i) => e > 1) || exponents.size === factors.filter((f) => f?.kind === 'symbol' || (f?.kind === 'power' && f.base?.kind === 'symbol' && f.exponent > 0)).length) return factors;
+if (![...exponents.values()].some((e) => e > 1) || exponents.size === factors.filter((f) => f?.kind === 'symbol' || (f?.kind === 'power' && f.base?.kind === 'symbol' && f.exponent > 0)).length) return factors;
 const done = new Set();
 const out = [];
 for (const factor of factors) {
@@ -11570,8 +11563,8 @@ return value.numerator < 0n ? exactNumber(-value.numerator, value.denominator) :
 }
 function numericGcd(values) {
 const numbers = values.map(absoluteNumeric);
-let numerator = numbers.reduce((result, value) => gcd(result, value.numerator), 0n);
-let denominator = numbers.reduce((result, value) => {
+const numerator = numbers.reduce((result, value) => gcd(result, value.numerator), 0n);
+const denominator = numbers.reduce((result, value) => {
 return result / gcd(result, value.denominator) * value.denominator;
 }, 1n);
 if (numerator === 0n) return ONE;
@@ -13692,7 +13685,6 @@ return pairs;
 __exports.OWN = OWN;
 __exports.MOS_TYPES = MOS_TYPES;
 __exports.PASSIVE_KINDS = PASSIVE_KINDS;
-__exports.CHOPPER_SHORTS = CHOPPER_SHORTS;
 };
 
 __modules["src/core/analysis/signal-flow.js"] = function (__require, __exports) {
@@ -13724,7 +13716,6 @@ __exports.resultSymbols = resultSymbols;
 __exports.ditherSymbols = ditherSymbols;
 __exports.diagramSymbols = diagramSymbols;
 __exports.withCoefficients = withCoefficients;
-__exports.linkReplacements = linkReplacements;
 __exports.numericTransferFunction = numericTransferFunction;
 __exports.numericResponseAt = numericResponseAt;
 __exports.numericRootsOf = numericRootsOf;
@@ -13745,6 +13736,7 @@ let LOWEST_NORMALIZED_F, POINTS_PER_DECADE, RIPPLE_POINTS_PER_DECADE, logBinCent
 let sameFrequency, trimPolynomial; __bind(() => { ({ sameFrequency, trimPolynomial } = __require("src/core/analysis/tolerance.js")); });
 let analysisFailure, chopperShortedNets; __bind(() => { ({ analysisFailure, chopperShortedNets } = __require("src/core/analysis/shared.js")); });
 let numberTex, numberText; __bind(() => { ({ numberTex, numberText } = __require("src/core/number-text.js")); });
+let compareNames; __bind(() => { ({ compareNames } = __require("src/core/compare-names.js")); });
 const JUNCTIONS = new Set(['signal_sum', 'signal_multiply', 'gain']);
 const JUNCTION_INPUTS = ['n', 's', 'w'];
 const SOURCE_TYPES = new Set(['input', 'dither', 'tone', 'constant']);
@@ -13824,7 +13816,7 @@ delete signal.others;
 for (const component of circuit.components.values()) {
 if (component.type === 'quantizer') sources.push({ id: component.refdes, key: quantizerErrorKey(component.refdes), name: `E_{${component.refdes}}`, quantizer: true });
 }
-sources.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+sources.sort((a, b) => compareNames(a.name, b.name));
 return { signals, sources, issues };
 }
 function exactDecimal(text) {
@@ -14398,7 +14390,7 @@ const polynomial = (list) => add(...list.map((c, i) => multiply(exactFloat(c), p
 return cancelCommonPolynomialFactor(rationalFunction(polynomial(num), polynomial(den), { variable: 'z' }), { variable: 'z' });
 }
 function analyzeSampled(context, output, inputs, initialValues) {
-const { circuit, signals, sourceBySignal } = context;
+const { circuit, signals } = context;
 const domains = signalDomains(context);
 if (!domains.ok) return domains;
 const { domain } = domains;
@@ -14447,7 +14439,7 @@ for (const period of periods) expressionSymbols(period, 's', symbols);
 const zProbe = linearSystem(context, discrete, [...zInputs.map((s) => s.key), ...pseudo], 'z', () => ({ ok: true }));
 if (!zProbe.ok) return zProbe;
 for (const row of [...zProbe.A, ...zProbe.B]) for (const value of row) for (const name of resultSymbols(value, 'z')) symbols.add(name);
-const symbolList = [...symbols].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+const symbolList = [...symbols].sort(compareNames);
 let memo = null;
 const at = (values) => {
 const given = Object.fromEntries(symbolList.map((name) => [name, Number.isFinite(values?.[name]) ? values[name] : 1]));
@@ -14994,7 +14986,7 @@ const tier = (signal) => (touches(signal, (c) => c?.type === 'output') ? 0
 : circuit.components.get(signal.driver?.comp)?.type === 'quantizer' ? 2 : 3);
 return [...signals.values()].filter((signal) => signal.driver)
 .map((signal) => ({ key: signal.key, name: signal.display, label: signalLabel(circuit, signal), sampled: domain?.get(signal.key) === 'z', tier: tier(signal) }))
-.sort((a, b) => (domain ? Number(b.sampled) - Number(a.sampled) : 0) || a.tier - b.tier || a.name.localeCompare(b.name, undefined, { numeric: true }))
+.sort((a, b) => (domain ? Number(b.sampled) - Number(a.sampled) : 0) || a.tier - b.tier || compareNames(a.name, b.name))
 .map(({ tier, ...choice }) => choice);
 }
 function bandFrequencies(band) {
@@ -15035,7 +15027,7 @@ return noise > 0 ? powerDb(signal / noise) : Infinity;
 }
 const powerSumDb = (db, others) => powerDb(others.reduce((sum, level) => sum + 10 ** (level / 10), 10 ** (db / 10)));
 function curveDbAt(points, f) {
-let hi = points.findIndex((point) => point.f >= f);
+const hi = points.findIndex((point) => point.f >= f);
 if (hi < 0) return points.at(-1).db;
 if (hi === 0 || points[hi].f === f) return points[hi].db;
 const [a, b] = [points[hi - 1], points[hi]];
@@ -15122,7 +15114,7 @@ for (const name of found) {
 if (isDelayName(name)) expressionSymbols(DELAYS.get(name), variable, out);
 else out.add(name);
 }
-return [...out].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+return [...out].sort(compareNames);
 }
 function ditherSymbols(circuit) {
 const { signals } = signalFlowGraph(circuit);
@@ -15144,7 +15136,7 @@ next.push(...list.filter((s) => s.driver && !s.driver.source && s.driver.comp ==
 }
 frontier = next;
 }
-return [...out].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+return [...out].sort(compareNames);
 }
 function diagramSymbols(circuit) {
 const out = new Set();
@@ -15159,7 +15151,7 @@ for (const name of sourceNames(component)) expressionSymbols(coefficientValue(na
 }
 } catch { }
 }
-return [...out].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+return [...out].sort(compareNames);
 }
 function withCoefficients(value, values) {
 if (value?.kind === 'sampled') return value.at(values || {});
@@ -15272,7 +15264,7 @@ for (const name of found) if (isDelayName(name)) expressionSymbols(DELAYS.get(na
 }
 } catch { }
 }
-return [...out].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+return [...out].sort(compareNames);
 }
 function responseAt(value, variable, f) {
 const theta = 2 * Math.PI * f;
@@ -16693,6 +16685,7 @@ __exports.switchedCapNoise = switchedCapNoise;
 let add, times, polynomialCoefficients, power, rationalFunction, substituteRational, symbol; __bind(() => { ({ add, multiply: times, polynomialCoefficients, power, rationalFunction, substituteRational, symbol } = __require("src/core/analysis/rational.js")); });
 let solveLinearSystem; __bind(() => { ({ solveLinearSystem } = __require("src/core/analysis/solve.js")); });
 let cancelCommonPolynomialFactor; __bind(() => { ({ cancelCommonPolynomialFactor } = __require("src/core/analysis/polynomial-gcd.js")); });
+let compareNames; __bind(() => { ({ compareNames } = __require("src/core/compare-names.js")); });
 function reduce(matrix, ops) {
 const rows = matrix.map((row) => [...row]);
 const width = rows[0]?.length || 0;
@@ -16808,7 +16801,7 @@ const root = blockFind(node);
 if (!blocks.has(root)) blocks.set(root, []);
 blocks.get(root).push(node);
 }
-const stageB = opampResponse({ layout, capacitors, opamps, held, opampNodes, ops, lift, values });
+const stageB = opampResponse({ layout, capacitors, opamps, opampNodes, ops, lift, values });
 if (!stageB) return { ok: false, error: `In ${layout.state.name} the op-amps' answer to the sampled noise has no single solution.` };
 const path = paths[k];
 for (const blockNodes of blocks.values()) {
@@ -16861,7 +16854,7 @@ const switches = closed.filter((s) => index.has(s.a) || index.has(s.b) || blockN
 contributors.push({
 phase: k,
 phaseName: states[k].name,
-switches: [...new Set(switches)].sort((x, y) => x.localeCompare(y, undefined, { numeric: true })),
+switches: [...new Set(switches)].sort(compareNames),
 capacitors: touching.map(({ cap }) => cap.refdes),
 input,
 });
@@ -16870,7 +16863,7 @@ input,
 const total = tidy(contributors.reduce((sum, contributor) => ops.add(sum, contributor.input), ops.zero));
 return { ok: true, contributors, total: { input: total } };
 }
-function opampResponse({ layout, capacitors, opamps, held, opampNodes, ops, lift, values }) {
+function opampResponse({ layout, capacitors, opamps, opampNodes, ops, lift, values }) {
 const n = capacitors.length;
 const identity = Array.from({ length: n }, (_, i) => Array.from({ length: n }, (_, j) => (i === j ? ops.one : ops.zero)));
 if (!opamps.length) return identity;
@@ -16886,7 +16879,7 @@ const unknownOf = (node) => groups.get(layout.groupOf(node)) ?? null;
 const A = [];
 const B = [];
 const row = () => { A.push(Array(size).fill(ops.zero)); B.push(Array(n).fill(ops.zero)); return A.length - 1; };
-for (const [group, g] of groups) {
+for (const group of groups.keys()) {
 if (group.kind === 'driven') continue;
 const r = row();
 let any = false;
@@ -16956,6 +16949,7 @@ let analyzedCircuit, isReferenceMarker; __bind(() => { ({ analyzedCircuit, isRef
 let opampModel; __bind(() => { ({ opampModel } = __require("src/core/analysis/devices.js")); });
 let switchedCapNoise; __bind(() => { ({ switchedCapNoise } = __require("src/core/analysis/switched-cap-noise.js")); });
 let analysisFailure; __bind(() => { ({ analysisFailure } = __require("src/core/analysis/shared.js")); });
+let compareNames; __bind(() => { ({ compareNames } = __require("src/core/compare-names.js")); });
 const VARIABLE = 'z';
 const SLOT_VARIABLE = 'w';
 const PORTS = new Set(['input', 'output', 'inputoutput', 'port', 'solder']);
@@ -17211,7 +17205,7 @@ input: context.input.name,
 output: context.output.name,
 capacitors: capacitors.filter((cap) => !cap.stray).map((cap) => cap.refdes),
 gains: opamps.filter((opamp) => opamp.gain).map((opamp) => opamp.gain),
-symbols: [...new Set([...capacitors.flatMap((cap) => [...expressionSymbols(cap.value, variable)]), ...opamps.map((opamp) => opamp.gain).filter(Boolean)])].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })),
+symbols: [...new Set([...capacitors.flatMap((cap) => [...expressionSymbols(cap.value, variable)]), ...opamps.map((opamp) => opamp.gain).filter(Boolean)])].sort(compareNames),
 value,
 tex,
 label,
@@ -17417,7 +17411,6 @@ pairs.push({ i, j, resistance: r });
 const b2 = pairs.reduce((sum, { i, j, resistance: r }) => ops.add(sum, ops.mul(tau(capacitorsLeft[i]), tau(capacitorsLeft[j], r))), ops.zero);
 return { ...result, pairs, b2 };
 }
-__exports.MAX_PAIR_CAPACITORS = MAX_PAIR_CAPACITORS;
 };
 
 __modules["src/core/analysis/tolerance.js"] = function (__require, __exports) {
@@ -17447,15 +17440,11 @@ function cleanPolynomial(coefficients) {
 const scale = Math.max(...coefficients.map(Math.abs), 0);
 return coefficients.map((v) => (Math.abs(v) <= scale * ROUNDOFF ? 0 : v));
 }
-__exports.ROUNDOFF = ROUNDOFF;
 __exports.SINGULAR = SINGULAR;
-__exports.REAL_ROOT = REAL_ROOT;
 __exports.ZERO_ROOT = ZERO_ROOT;
 __exports.ROOT_MATCH = ROOT_MATCH;
 __exports.EIGEN_ROOT_MATCH = EIGEN_ROOT_MATCH;
-__exports.STABILITY_MARGIN = STABILITY_MARGIN;
 __exports.SAME_INSTANT = SAME_INSTANT;
-__exports.SAME_FREQUENCY = SAME_FREQUENCY;
 __exports.isRealRoot = isRealRoot;
 __exports.poleGrowth = poleGrowth;
 __exports.poleGrows = poleGrows;
@@ -17611,6 +17600,7 @@ let solveMNA; __bind(() => { ({ solveMNA } = __require("src/core/analysis/solve.
 let compactRational; __bind(() => { ({ compactRational } = __require("src/core/analysis/compact.js")); });
 let applyApproximations, intrinsicallyDominates; __bind(() => { ({ applyApproximations, intrinsicallyDominates } = __require("src/core/analysis/approximation.js")); });
 let renderExpression; __bind(() => { ({ renderExpression } = __require("src/core/analysis/present.js")); });
+let compareNames; __bind(() => { ({ compareNames } = __require("src/core/compare-names.js")); });
 const STAGE_OPERATIONS = 30000;
 function reachable(edges, start, excluded = -1) {
 const seen = new Set();
@@ -17850,7 +17840,7 @@ function branchOrder(a, b) {
 const name = (x) => (x?.kind === 'symbol' ? x.name
 : x?.kind === 'rational' && x.numerator?.kind === 'symbol' && x.denominator?.kind === 'number' && x.denominator.numerator === x.denominator.denominator ? x.numerator.name : null);
 const rank = (x) => (name(x) === null ? 2 : /^[a-z]/.test(name(x)) ? 0 : 1);
-return rank(a) - rank(b) || (name(a) !== null && name(b) !== null ? name(a).localeCompare(name(b), undefined, { numeric: true }) : 0);
+return rank(a) - rank(b) || (name(a) !== null && name(b) !== null ? compareNames(name(a), name(b)) : 0);
 }
 function stageDetails(pipeline, topology, options) {
 if ((topology?.stages || []).length < 2) return null;
@@ -17865,7 +17855,7 @@ const gm = approximate(stage.transadmittance);
 const raw = index >= 0 && (stage.blockNodes || []).length <= 1 ? nodeBranches(pipeline, index, ops) : null;
 let branches = null;
 let impedance;
-let assumptions = [...gm.assumptions];
+const assumptions = [...gm.assumptions];
 if (raw && raw.length > 1) {
 const reduced = raw.map((branch) => {
 const approximated = approximate(branch);
@@ -18564,7 +18554,6 @@ __exports.beatsFromJSON = beatsFromJSON;
 __exports.beatsToJSON = beatsToJSON;
 __exports.beatTitle = beatTitle;
 __exports.beatTargetId = beatTargetId;
-__exports.normalizeFrame = normalizeFrame;
 __exports.addBeat = addBeat;
 __exports.removeBeat = removeBeat;
 __exports.moveBeat = moveBeat;
@@ -19718,7 +19707,6 @@ __modules["src/core/box-stack.js"] = function (__require, __exports) {
 __exports.stackError = stackError;
 __exports.normalizeStack = normalizeStack;
 __exports.stackRects = stackRects;
-__exports.polylineOutside = polylineOutside;
 __exports.stackOutline = stackOutline;
 __exports.joinSegments = joinSegments;
 __exports.stackedBoxes = stackedBoxes;
@@ -19950,10 +19938,7 @@ for (const points of fanLines(c, side)) echoes.push({ branch, points, start: fal
 return echoes;
 }
 __exports.STACK_DEFAULT = STACK_DEFAULT;
-__exports.STACK_MAX_COPIES = STACK_MAX_COPIES;
-__exports.STACK_MAX_STEP = STACK_MAX_STEP;
 __exports.segmentEnters = segmentEnters;
-__exports.FAN_CLEAR = FAN_CLEAR;
 };
 
 __modules["src/core/bus.js"] = function (__require, __exports) {
@@ -20582,7 +20567,6 @@ return { ok: true, circuit: trial, changed, error: null, problems };
 function circuitCorrectionPrompt(circuit, problems) {
 return `I cannot use your answer as it is:\n\n${problems.map((problem) => `- ${problem}`).join('\n')}\n\nCorrect this. The editor applied nothing: write the complete script again for the drawing as it was. ${ANSWER_FORMAT(circuitFingerprint(circuit), notesFingerprint(circuit.notes))}\n`;
 }
-__exports.MAX_SCRIPT_LINES = MAX_SCRIPT_LINES;
 };
 
 __modules["src/core/commands.js"] = function (__require, __exports) {
@@ -20710,7 +20694,6 @@ lead: 1,
 'no-gaps': 0,
 fall: 1,
 rise: 1,
-order: 1,
 place: 0,
 replace: 0,
 add: 1,
@@ -20876,7 +20859,7 @@ issues.push({ kind, severity: 'error', message, hint: ISSUE_HINTS[kind] || 'Insp
 };
 const pointCopy = (p) => ({ x: p.x, y: p.y });
 const refsAt = (p) => terminalRefsByPoint.get(`${p.x},${p.y}`) || [];
-let violations = [];
+const violations = [];
 for (const c of comps) {
 for (const t of c.terminalDefs) {
 const w = c.terminalWorld(t.name);
@@ -21482,7 +21465,6 @@ if (type !== 'mux') throw new Error(`--inputs is for a multiplexer (mux), not ${
 return muxInputCount(value);
 }
 function dispatch(circuit, cmd, pos, flags, io) {
-const json = flags.json;
 const result = (text, data, mutated = false) => ({ text, json: data, mutated });
 if (cmd === 'help') return result(commandHelp(), null);
 if (cmd === 'version') return result(`Mosfeteer 0.1.0 (grid = ${GRID})`, null);
@@ -21715,8 +21697,8 @@ throw new Error('usage: explain eval | explain connect REF.TERM REF.TERM');
 }
 if (cmd === 'add') {
 const type = pos[0];
-const def = getSymbol(type);
-let refdes = pos[1];
+getSymbol(type);
+const refdes = pos[1];
 let x;
 let y;
 if (flags.at) {
@@ -23011,6 +22993,11 @@ throw new Error('usage: net <id> add|drop|name|label|bitcount|fan|rm|segment-rm'
 }
 };
 
+__modules["src/core/compare-names.js"] = function (__require, __exports) {
+const compareNames = (a, b) => a.localeCompare(b, undefined, { numeric: true });
+__exports.compareNames = compareNames;
+};
+
 __modules["src/core/components/block.js"] = function (__require, __exports) {
 let defineSymbol; __bind(() => { ({ defineSymbol } = __require("src/core/components/defineSymbol.js")); });
 const block = defineSymbol({
@@ -24029,7 +24016,6 @@ return shapes.get(inputs);
 const mux = muxSymbol(MUX_MIN_INPUTS);
 __exports.MUX_MIN_INPUTS = MUX_MIN_INPUTS;
 __exports.MUX_MAX_INPUTS = MUX_MAX_INPUTS;
-__exports.MUX_INPUT_NAMES = MUX_INPUT_NAMES;
 __exports.mux = mux;
 };
 
@@ -24534,7 +24520,6 @@ refPos: null,
 labelOffset: { x: 0, y: -120 },
 defaultValue: '',
 });
-__exports.TRANSFORMER_DOT_RADIUS = TRANSFORMER_DOT_RADIUS;
 __exports.transformer = transformer;
 };
 
@@ -24794,17 +24779,13 @@ __exports.SUGGESTED_POINTS = SUGGESTED_POINTS;
 };
 
 __modules["src/core/data-plot.js"] = function (__require, __exports) {
-__exports.plotBoxSize = plotBoxSize;
 __exports.expressionTrace = expressionTrace;
 __exports.expressionPlot = expressionPlot;
-__exports.dataPlot = dataPlot;
 __exports.columnIndex = columnIndex;
 __exports.leastEveryFor = leastEveryFor;
 __exports.dataPlotFromText = dataPlotFromText;
 __exports.placeDataPlot = placeDataPlot;
-__exports.legendEntry = legendEntry;
 __exports.writePlot = writePlot;
-__exports.legendHome = legendHome;
 __exports.plotLegendStack = plotLegendStack;
 __exports.stackPlotLegend = stackPlotLegend;
 __exports.setDataPlotAxis = setDataPlotAxis;
@@ -25308,7 +25289,6 @@ const { box } = writePlot(circuit, target, plot, shown, { identity });
 return { box, updated: !!target };
 }
 __exports.DATA_TRACE_COLORS = DATA_TRACE_COLORS;
-__exports.PLOT_BOX = PLOT_BOX;
 };
 
 __modules["src/core/deflate.js"] = function (__require, __exports) {
@@ -26046,8 +26026,6 @@ return [Number(x.toPrecision(12)), Number.isFinite(y) ? y : null];
 if (out.filter(([, y]) => y !== null).length < 2) throw new Error(`${text} gives no two numbers from ${from} to ${to}`);
 return out.filter(([, y]) => y !== null);
 }
-__exports.EXPRESSION_POINTS = EXPRESSION_POINTS;
-__exports.MAX_EXPRESSION_POINTS = MAX_EXPRESSION_POINTS;
 __exports.TRACE_DRAWS = TRACE_DRAWS;
 };
 
@@ -26165,6 +26143,7 @@ __exports.moveFigure = moveFigure;
 __exports.arrangeFigures = arrangeFigures;
 __exports.figureTable = figureTable;
 let GRID, ceilGrid, floorGrid, snap; __bind(() => { ({ GRID, ceilGrid, floorGrid, snap } = __require("src/core/grid.js")); });
+let rectsNearer; __bind(() => { ({ rectsNearer } = __require("src/core/geometry.js")); });
 const FIGURE_KINDS = Object.freeze(['plot', 'equations', 'coefficients', 'noise', 'model', 'timing', 'table']);
 const TABLE_STYLES = { equations: 'equations', coefficients: 'ruled', noise: 'ruled', table: 'ruled' };
 const ZONES = { table: 'right', equations: 'right', coefficients: 'right', noise: 'right', timing: 'below', plot: 'below', model: 'below' };
@@ -26269,7 +26248,6 @@ rects.push(label.inkRect());
 return union(rects);
 }
 const figureZone = (kind) => ZONES[kind] || 'below';
-const crowds = (a, b, gap) => a.x < b.x + b.w + gap && b.x < a.x + a.w + gap && a.y < b.y + b.h + gap && b.y < a.y + a.h + gap;
 function cornerOf(circuit, figure) {
 const box = figureBounds(circuit, figure);
 return box && { x: box.x, y: box.y };
@@ -26318,7 +26296,7 @@ xs.add(floorGrid(core.x)).add(ceilGrid(core.x + core.w) + CLEARANCE);
 ys.add(floorGrid(core.y)).add(ceilGrid(core.y + core.h) + CLEARANCE);
 }
 const before = union([...(core ? [core] : []), ...rects]);
-const free = (spot) => (!core || !crowds(spot, core, CLEARANCE - 1)) && rects.every((r) => !crowds(spot, r, GAP - 1));
+const free = (spot) => (!core || !rectsNearer(spot, core, CLEARANCE - 1)) && rects.every((r) => !rectsNearer(spot, r, GAP - 1));
 let best = null;
 for (const x of xs) {
 if (core && x < floorGrid(core.x)) continue;
@@ -26458,18 +26436,19 @@ __exports.segmentCrossesRect = segmentCrossesRect;
 __exports.distanceToSegment = distanceToSegment;
 __exports.fmt = fmt;
 __exports.pt = pt;
-function applyTransform(t, x, y) {
-let px = t.mirrorX ? -x : x;
-let py = t.mirrorY ? -y : y;
-const r = ((t.rotation % 360) + 360) % 360;
-if (r === 90) {
-[px, py] = [-py, px];
-} else if (r === 180) {
-[px, py] = [-px, -py];
-} else if (r === 270) {
-[px, py] = [py, -px];
+function turned(t, x, y) {
+const px = t.mirrorX ? -x : x;
+const py = t.mirrorY ? -y : y;
+switch (((t.rotation % 360) + 360) % 360) {
+case 90: return { x: -py, y: px };
+case 180: return { x: -px, y: -py };
+case 270: return { x: py, y: -px };
+default: return { x: px, y: py };
 }
-return { x: t.x + px, y: t.y + py };
+}
+function applyTransform(t, x, y) {
+const p = turned(t, x, y);
+return { x: t.x + p.x, y: t.y + p.y };
 }
 function transformTurn(t) {
 const at = { ...t, x: 0, y: 0 };
@@ -26479,17 +26458,7 @@ const b = applyTransform(at, 0, 1);
 return `${a.x - o.x},${a.y - o.y},${b.x - o.x},${b.y - o.y}`;
 }
 function applyDir(t, dx, dy) {
-let px = t.mirrorX ? -dx : dx;
-let py = t.mirrorY ? -dy : dy;
-const r = ((t.rotation % 360) + 360) % 360;
-if (r === 90) {
-[px, py] = [-py, px];
-} else if (r === 180) {
-[px, py] = [-px, -py];
-} else if (r === 270) {
-[px, py] = [py, -px];
-}
-return { x: px, y: py };
+return turned(t, dx, dy);
 }
 function transformToSvg(t) {
 const s = `${t.mirrorX ? -1 : 1} ${t.mirrorY ? -1 : 1}`;
@@ -26568,6 +26537,10 @@ return Number.isInteger(n) ? String(n) : n.toFixed(2);
 function pt(p) {
 return `${p.x} ${p.y}`;
 }
+const samePoint = (a, b) => a.x === b.x && a.y === b.y;
+const rectsNearer = (a, b, gap) => a.x < b.x + b.w + gap && b.x < a.x + a.w + gap && a.y < b.y + b.h + gap && b.y < a.y + a.h + gap;
+__exports.samePoint = samePoint;
+__exports.rectsNearer = rectsNearer;
 };
 
 __modules["src/core/grid.js"] = function (__require, __exports) {
@@ -27267,7 +27240,6 @@ rect: { x: x - gap / 2 - bow, y: y0, w: gap + 2 * bow, h: y1 - y0 },
 };
 }
 __exports.TIMING_ARROWHEAD = TIMING_ARROWHEAD;
-__exports.TIMING_BREAK = TIMING_BREAK;
 };
 
 __modules["src/core/link-bubble.js"] = function (__require, __exports) {
@@ -27281,11 +27253,11 @@ __exports.bubbleExtras = bubbleExtras;
 let GRID, snap; __bind(() => { ({ GRID, snap } = __require("src/core/grid.js")); });
 let segThroughInterior; __bind(() => { ({ segThroughInterior } = __require("src/core/router.js")); });
 let UI_FONT_FAMILY, escapeSvg; __bind(() => { ({ UI_FONT_FAMILY, escapeSvg } = __require("src/core/style.js")); });
+let rectsNearer; __bind(() => { ({ rectsNearer } = __require("src/core/geometry.js")); });
 const BUBBLE_GAP = 3 * GRID;
 const BUBBLE_PAD = GRID;
 const BUBBLE_CAPTION = 1.5 * GRID;
 const ceilCell = (value) => Math.ceil(value / GRID - 1e-9) * GRID;
-const overlaps = (a, b, gap) => a.x < b.x + b.w + gap && b.x < a.x + a.w + gap && a.y < b.y + b.h + gap && b.y < a.y + a.h + gap;
 function layoutBubbles(drawing, requests, {
 gap = BUBBLE_GAP, pad = BUBBLE_PAD, caption = BUBBLE_CAPTION,
 obstacles = {}, previous = null,
@@ -27324,7 +27296,7 @@ let t = Math.min(tx, ty);
 let frame = null;
 for (let push = 0; push < 60; push++, t += GRID) {
 const candidate = { x: snap(center.x + u.x * t - w / 2), y: snap(center.y + u.y * t - h / 2), w, h };
-if (!overlaps(candidate, drawing, gap - GRID) && !placed.some((other) => overlaps(candidate, other, GRID))) {
+if (!rectsNearer(candidate, drawing, gap - GRID) && !placed.some((other) => rectsNearer(candidate, other, GRID))) {
 frame = candidate;
 break;
 }
@@ -27434,7 +27406,6 @@ __exports.BUBBLE_DOT = BUBBLE_DOT;
 
 __modules["src/core/math-figure.js"] = function (__require, __exports) {
 __exports.writeMathFigure = writeMathFigure;
-__exports.tableLines = tableLines;
 __exports.addTable = addTable;
 let chooseFigure, newFigureId, packed, placeFigure, settlePlaced; __bind(() => { ({ chooseFigure, newFigureId, packed, placeFigure, settlePlaced } = __require("src/core/figures.js")); });
 let formatTabular, parseTabular, texTableMarkdown; __bind(() => { ({ formatTabular, parseTabular, texTableMarkdown } = __require("src/core/tabular.js")); });
@@ -27481,7 +27452,6 @@ figure: { id: newFigureId(circuit, 'table'), kind: 'table', source: 'user' },
 placeTopLeft(label, at);
 return label;
 }
-__exports.TABLE_TEMPLATE = TABLE_TEMPLATE;
 };
 
 __modules["src/core/math-text.js"] = function (__require, __exports) {
@@ -27590,11 +27560,9 @@ __exports.componentNameIdentity = componentNameIdentity;
 __exports.componentLabelText = componentLabelText;
 __exports.normalizeImage = normalizeImage;
 __exports.pictureName = pictureName;
-__exports.normalizePictures = normalizePictures;
 __exports.normalizeTimingSpec = normalizeTimingSpec;
 __exports.normalizePlot = normalizePlot;
 __exports.leastEvery = leastEvery;
-__exports.fitPoints = fitPoints;
 __exports.diagonalDraftPath = diagonalDraftPath;
 __exports.analysisSignature = analysisSignature;
 __exports.analyzedCircuit = analyzedCircuit;
@@ -27605,7 +27573,7 @@ let normalizeSketch, sketchJSON; __bind(() => { ({ normalizeSketch, sketchJSON }
 let normalizeNotes, notePictureIds, renameMentions, resolveMention; __bind(() => { ({ normalizeNotes, notePictureIds, renameMentions, resolveMention } = __require("src/core/notes.js")); });
 let normalizeHistory; __bind(() => { ({ normalizeHistory } = __require("src/core/save-history.js")); });
 let normalizeBand, normalizeOptimizeSetup; __bind(() => { ({ normalizeBand, normalizeOptimizeSetup } = __require("src/core/analysis/optimize-setup.js")); });
-let applyTransform, applyDir, inverseTransform, rectFromPoints, rectsOverlap, rectUnion, transformRect; __bind(() => { ({ applyTransform, applyDir, inverseTransform, rectFromPoints, rectsOverlap, rectUnion, transformRect } = __require("src/core/geometry.js")); });
+let applyTransform, applyDir, inverseTransform, rectFromPoints, rectsOverlap, rectUnion, transformRect, samePoint; __bind(() => { ({ applyTransform, applyDir, inverseTransform, rectFromPoints, rectsOverlap, rectUnion, transformRect, samePoint } = __require("src/core/geometry.js")); });
 let snap, snapPoint, GRID, floorGrid; __bind(() => { ({ snap, snapPoint, GRID, floorGrid } = __require("src/core/grid.js")); });
 let getSymbol, seriesTerminalNames; __bind(() => { ({ getSymbol, seriesTerminalNames } = __require("src/core/components/index.js")); });
 let chopperSymbol; __bind(() => { ({ chopperSymbol } = __require("src/core/components/chopper.js")); });
@@ -27832,7 +27800,7 @@ if (_NARROW_SET.has(c)) return _UNIT * 0.5;
 if (_WIDE_SET.has(c) || (c >= 'A' && c <= 'Z')) return _UNIT * 1.1;
 return _UNIT;
 }
-function parseLabelRuns(text, opts = {}) {
+function parseLabelRuns(text) {
 const str = String(text);
 const runs = [];
 let normal = '';
@@ -27863,9 +27831,9 @@ flush();
 if (runs.length === 0) runs.push({ text: str });
 return runs;
 }
-function labelRunLines(text, opts = {}) {
+function labelRunLines(text) {
 const lines = [[]];
-for (const run of parseLabelRuns(text, opts)) {
+for (const run of parseLabelRuns(text)) {
 const parts = String(run.text).split('\n');
 parts.forEach((part, index) => {
 if (part) lines.at(-1).push({ ...run, text: part });
@@ -29797,7 +29765,6 @@ if (pointOnPath(to, paths[i]) && (targetPathIndex == null || i === targetPathInd
 }
 if (!fromPaths.length || !toPaths.length) return false;
 const links = paths.map(() => new Set());
-const samePoint = (a, b) => a.x === b.x && a.y === b.y;
 const explicitJunctions = net.junctions || [];
 for (let i = 0; i < paths.length; i++) {
 for (let j = i + 1; j < paths.length; j++) {
@@ -32527,14 +32494,13 @@ const paths = net?.paths() || [];
 const path = paths[pathIndex];
 if (!path || path.length < 2) return false;
 const walk = endpointIndex === 0 ? path : [...path].reverse();
-const same = (a, b) => a.x === b.x && a.y === b.y;
-if (same(walk[0], point)) return false;
+if (samePoint(walk[0], point)) return false;
 const cut = walk.findIndex((p, i) => i > 0 && pointOnPath(point, [walk[i - 1], p]));
 if (cut < 0) return false;
 const kept = normalizePath([{ x: point.x, y: point.y }, ...walk.slice(cut)]);
 if (kept.length < 2) return false;
 const removed = [...walk.slice(0, cut), point];
-const meets = (p) => !same(p, point) && pointOnPath(p, removed);
+const meets = (p) => !samePoint(p, point) && pointOnPath(p, removed);
 const pins = net.terminals.map((t) => this.components.get(t.comp)?.worldTerminals().find((w) => w.name === t.term)).filter(Boolean);
 if (pins.some(meets) || net.junctions.some(meets)) return false;
 if (paths.some((other, i) => i !== pathIndex && (meets(other[0]) || meets(other[other.length - 1])))) return false;
@@ -32581,7 +32547,6 @@ const onSegment = (p, a, b) =>
 (b.x - a.x) * (p.y - a.y) === (b.y - a.y) * (p.x - a.x) &&
 p.x >= Math.min(a.x, b.x) && p.x <= Math.max(a.x, b.x) &&
 p.y >= Math.min(a.y, b.y) && p.y <= Math.max(a.y, b.y);
-const same = (a, b) => a.x === b.x && a.y === b.y;
 const styledPoints = styledSegments.flatMap(({ a, b }) => [a, b]);
 const restyledPaths = paths.map((path) => {
 const expanded = [path[0]];
@@ -32591,14 +32556,14 @@ const b = path[i];
 const dx = b.x - a.x;
 const dy = b.y - a.y;
 const boundaries = styledPoints
-.filter((point) => !same(point, a) && !same(point, b) && onSegment(point, a, b))
+.filter((point) => !samePoint(point, a) && !samePoint(point, b) && onSegment(point, a, b))
 .sort((left, right) =>
 ((left.x - a.x) * dx + (left.y - a.y) * dy) -
 ((right.x - a.x) * dx + (right.y - a.y) * dy));
 for (const point of boundaries) {
-if (!same(expanded.at(-1), point)) expanded.push({ ...point });
+if (!samePoint(expanded.at(-1), point)) expanded.push({ ...point });
 }
-if (!same(expanded.at(-1), b)) expanded.push({ ...b });
+if (!samePoint(expanded.at(-1), b)) expanded.push({ ...b });
 }
 return expanded;
 });
@@ -32674,16 +32639,15 @@ return entries.map((entry) => entry.points);
 }
 shortNetsAt(point, options = {}) {
 const p = snapPoint(point.x, point.y);
-const same = (a, b) => a.x === b.x && a.y === b.y;
 const onInterior = (a, b) => (b.x - a.x) * (p.y - a.y) === (b.y - a.y) * (p.x - a.x) &&
 p.x >= Math.min(a.x, b.x) && p.x <= Math.max(a.x, b.x) &&
-p.y >= Math.min(a.y, b.y) && p.y <= Math.max(a.y, b.y) && !same(a, p) && !same(b, p);
+p.y >= Math.min(a.y, b.y) && p.y <= Math.max(a.y, b.y) && !samePoint(a, p) && !samePoint(b, p);
 const nets = [];
 let arms = 0;
 for (const net of this.nets.values()) {
 let netArms = 0;
 for (const path of this._explicitBranches(net)) {
-path.forEach((q, i) => { if (same(q, p)) netArms += (i > 0 ? 1 : 0) + (i < path.length - 1 ? 1 : 0); });
+path.forEach((q, i) => { if (samePoint(q, p)) netArms += (i > 0 ? 1 : 0) + (i < path.length - 1 ? 1 : 0); });
 for (let i = 1; i < path.length; i++) if (onInterior(path[i - 1], path[i])) netArms += 2;
 }
 if (!netArms) continue;
@@ -32691,7 +32655,7 @@ nets.push(net);
 arms += netArms;
 }
 if (!nets.length || arms < 3) return null;
-if (nets.length === 1 && this._netJunctions(nets[0], this._explicitBranches(nets[0])).some((q) => same(q, p))) return nets[0];
+if (nets.length === 1 && this._netJunctions(nets[0], this._explicitBranches(nets[0])).some((q) => samePoint(q, p))) return nets[0];
 const names = this._namedNetNames(nets);
 let name = names[0] || '';
 if (options.name !== undefined) {
@@ -32717,7 +32681,7 @@ pieces.push(current);
 current = [{ ...p }];
 }
 current.push(path[i]);
-if (same(path[i], p) && i < path.length - 1) {
+if (samePoint(path[i], p) && i < path.length - 1) {
 pieces.push(current);
 current = [{ ...p }];
 }
@@ -32727,7 +32691,7 @@ return pieces.filter((piece) => piece.length >= 2)
 .map((piece) => clonePath(piece, allowDiagonal));
 };
 const junctions = nets.flatMap((net) => net.junctions);
-const uniquePoints = (points) => points.filter((q, index, all) => all.findIndex((other) => same(other, q)) === index);
+const uniquePoints = (points) => points.filter((q, index, all) => all.findIndex((other) => samePoint(other, q)) === index);
 const branches = nets.flatMap((net) => this._explicitBranches(net)).flatMap(splitAtPoint);
 this._mergeNets(primary, others, null, { allowNameConflict: true });
 primary.name = name;
@@ -32996,7 +32960,6 @@ routed = smartRoute(srcPos, P, env);
 }
 let direct = null;
 if (!waypoints.length && !routed && srcPos.x !== P.x && srcPos.y !== P.y) {
-const samePoint = (a, b) => a.x === b.x && a.y === b.y;
 for (const existing of this.nets.values()) {
 if (existing.terminals.length !== 2 || existing.junctions.length) continue;
 const pair = existing.terminals.map((t) => this.components.get(t.comp)?.terminalWorld(t.term));
@@ -33134,7 +33097,7 @@ const newPath = allowDiagonal
 ? clonePath([P0, ...waypoints, P])
 : smartRoute(P0, P, this._routingEnv(new Set([originNet?.id, targetNet?.id].filter(Boolean))));
 if (!newPath) throw new Error('unable to route wire safely');
-let net = originNet || targetNet || this._createNet();
+const net = originNet || targetNet || this._createNet();
 net.preserveEmpty = true;
 if (originNet && targetNet && originNet !== targetNet) {
 const mergedBranches = [...this._explicitBranches(net), ...this._explicitBranches(targetNet)];
@@ -33485,8 +33448,7 @@ const pins = new Set();
 for (const component of this.components.values()) {
 for (const t of component.worldTerminals()) pins.add(`${t.x},${t.y}`);
 }
-const same = (a, b) => a.x === b.x && a.y === b.y;
-const isEnd = (point, path) => path.length >= 2 && (same(path[0], point) || same(path.at(-1), point));
+const isEnd = (point, path) => path.length >= 2 && (samePoint(path[0], point) || samePoint(path.at(-1), point));
 const ends = [];
 for (const id of carried) {
 const net = this.nets.get(id);
@@ -33496,13 +33458,13 @@ for (const [index, path] of paths.entries()) {
 if (path.length < 2) continue;
 for (const end of [path[0], path.at(-1)]) {
 if (pins.has(`${end.x},${end.y}`)) continue;
-if (net.junctions.some((p) => same(p, end))) continue;
+if (net.junctions.some((p) => samePoint(p, end))) continue;
 if (paths.some((other, i) => i !== index && pointOnPath(end, other))) continue;
 const hits = [...this.nets.values()].filter((other) => other !== net
 && this._explicitBranches(other).some((p) => pointOnPath(end, p)));
 if (hits.length !== 1 || carried.has(hits[0].id)) continue;
 if (this._explicitBranches(hits[0]).some((p) => isEnd(end, p))) continue;
-if (!ends.some((p) => same(p, end))) ends.push({ x: end.x, y: end.y });
+if (!ends.some((p) => samePoint(p, end))) ends.push({ x: end.x, y: end.y });
 }
 }
 }
@@ -33515,7 +33477,7 @@ this.invalidateRoutingCache();
 const pieces = this._splitBranchesPreservingStyles(target, this._explicitBranches(target), [end]);
 target.branches = pieces;
 target.route = pieces[0] ? clonePath(pieces[0], target.allowDiagonal) : null;
-if (!target.junctions.some((p) => same(p, end))) target.junctions.push({ ...end });
+if (!target.junctions.some((p) => samePoint(p, end))) target.junctions.push({ ...end });
 if (source !== target) this.reconnectCoincidentNets([source.id, target.id]);
 }
 if (ends.length) this.syncJunctionSolders();
@@ -34000,8 +33962,6 @@ __exports.MOS_SIZE_OFFSET = MOS_SIZE_OFFSET;
 };
 
 __modules["src/core/net-beams.js"] = function (__require, __exports) {
-__exports.beamLanding = beamLanding;
-__exports.markerTerminals = markerTerminals;
 __exports.netBeams = netBeams;
 __exports.beamShape = beamShape;
 let isReferenceMarker; __bind(() => { ({ isReferenceMarker } = __require("src/core/model.js")); });
@@ -34097,13 +34057,14 @@ __exports.checkNotes = checkNotes;
 __exports.notesCheckText = notesCheckText;
 let mentionValue; __bind(() => { ({ mentionValue } = __require("src/core/mention-values.js")); });
 let INTERFACE_PIN_TYPES, isReferenceMarker; __bind(() => { ({ INTERFACE_PIN_TYPES, isReferenceMarker } = __require("src/core/model.js")); });
-let DESIGN_LINK, FIGURE_EMBED_LINE, FIGURE_REFERENCE, PICTURE, TABLE_CAPTION, compareNames, figureKey, findMentions, isFigureName, mentionToken, normalizeNotes, noteFigures, notesTableCaptions, resolveMention; __bind(() => { ({ DESIGN_LINK, FIGURE_EMBED_LINE, FIGURE_REFERENCE, PICTURE, TABLE_CAPTION, compareNames, figureKey, findMentions, isFigureName, mentionToken, normalizeNotes, noteFigures, notesTableCaptions, resolveMention } = __require("src/core/notes.js")); });
+let DESIGN_LINK, FIGURE_EMBED_LINE, FIGURE_REFERENCE, PICTURE, TABLE_CAPTION, figureKey, findMentions, isFigureName, mentionToken, normalizeNotes, noteFigures, notesTableCaptions, resolveMention; __bind(() => { ({ DESIGN_LINK, FIGURE_EMBED_LINE, FIGURE_REFERENCE, PICTURE, TABLE_CAPTION, figureKey, findMentions, isFigureName, mentionToken, normalizeNotes, noteFigures, notesTableCaptions, resolveMention } = __require("src/core/notes.js")); });
 let withoutCode, withoutQuote; __bind(() => { ({ withoutCode, withoutQuote } = __require("src/core/notes-code.js")); });
 let unknownTexCommands; __bind(() => { ({ unknownTexCommands } = __require("src/core/render.js")); });
 let isRuleLine, isTableLine, isTableStart, tableLineCells; __bind(() => { ({ isRuleLine, isTableLine, isTableStart, tableLineCells } = __require("src/core/tabular.js")); });
 let TEXT_MATH; __bind(() => { ({ TEXT_MATH } = __require("src/core/tex-markup.js")); });
 let OUTLINE_PLACEHOLDERS, missingNoteFigures; __bind(() => { ({ OUTLINE_PLACEHOLDERS, missingNoteFigures } = __require("src/core/notes-outline.js")); });
 let reportTargets; __bind(() => { ({ reportTargets } = __require("src/core/report.js")); });
+let compareNames; __bind(() => { ({ compareNames } = __require("src/core/compare-names.js")); });
 function describedParts(circuit) {
 return [...circuit.components.values()]
 .filter((part) => part.type !== 'solder' && !part.figure && !part.drawingOnly && !isReferenceMarker(part) && !INTERFACE_PIN_TYPES.has(part.type))
@@ -34613,8 +34574,9 @@ let beatTitle; __bind(() => { ({ beatTitle } = __require("src/core/beats.js")); 
 let figureCaption; __bind(() => { ({ figureCaption } = __require("src/core/figure-captions.js")); });
 let listFigures; __bind(() => { ({ listFigures } = __require("src/core/figures.js")); });
 let noteCodeLines; __bind(() => { ({ noteCodeLines } = __require("src/core/notes-code.js")); });
-let FIGURE_EMBED_LINE, beatTarget, compareNames, embedText, figureKey, mentionToken, normalizeNotes, noteFigures; __bind(() => { ({ FIGURE_EMBED_LINE, beatTarget, compareNames, embedText, figureKey, mentionToken, normalizeNotes, noteFigures } = __require("src/core/notes.js")); });
+let FIGURE_EMBED_LINE, beatTarget, embedText, figureKey, mentionToken, normalizeNotes, noteFigures; __bind(() => { ({ FIGURE_EMBED_LINE, beatTarget, embedText, figureKey, mentionToken, normalizeNotes, noteFigures } = __require("src/core/notes.js")); });
 let figureDescription, namedPictures, resolveReportTarget; __bind(() => { ({ figureDescription, namedPictures, resolveReportTarget } = __require("src/core/report.js")); });
+let compareNames; __bind(() => { ({ compareNames } = __require("src/core/compare-names.js")); });
 const SECTIONS = [
 { title: 'Circuit', kinds: ['circuit', 'drawing', 'picture'] },
 { title: 'Operation', kinds: ['timing', 'beat'] },
@@ -34983,8 +34945,8 @@ __exports.citationOf = citationOf;
 let splitLine; __bind(() => { ({ splitLine } = __require("src/core/csv-data.js")); });
 let codeRanges, matchesOutsideCode, noteCodeLines, replaceOutsideCode, withoutQuote; __bind(() => { ({ codeRanges, matchesOutsideCode, noteCodeLines, replaceOutsideCode, withoutQuote } = __require("src/core/notes-code.js")); });
 let formatNotesTable, isTableLine, isTableStart, notesTableAt, parseTabular, tableCellCaret; __bind(() => { ({ formatNotesTable, isTableLine, isTableStart, notesTableAt, parseTabular, tableCellCaret } = __require("src/core/tabular.js")); });
+let compareNames; __bind(() => { ({ compareNames } = __require("src/core/compare-names.js")); });
 const searchKey = (text) => String(text ?? '').toLowerCase().replace(/[\s$\\_^{}]/g, '');
-const compareNames = (a, b) => a.localeCompare(b, undefined, { numeric: true });
 const PICTURE = /!\[([^\]\n]*)\]\(picture:(\d+)\)/g;
 const PICTURE_LINE = /^\s*!\[([^\]\n]*)\]\(picture:(\d+)\)\s*$/;
 const pictureTarget = (id) => `picture ${id}`;
@@ -35299,7 +35261,6 @@ __exports.notesTableActions = __require("src/core/tabular.js").notesTableActions
 __exports.notesTableAt = __require("src/core/tabular.js").notesTableAt;
 __exports.tableLineCells = __require("src/core/tabular.js").tableLineCells;
 __exports.searchKey = searchKey;
-__exports.compareNames = compareNames;
 __exports.PICTURE = PICTURE;
 __exports.PICTURE_LINE = PICTURE_LINE;
 __exports.pictureTarget = pictureTarget;
@@ -35348,7 +35309,6 @@ function siText(x, unit = '', { digits = SHOWN_DIGITS, space = ' ' } = {}) {
 const parts = siParts(rounded(x, digits));
 return parts ? `${rounded(parts.number, digits)}${space}${parts.prefix}${unit}` : `${numberText(x, digits)}${space}${unit}`;
 }
-__exports.SHOWN_DIGITS = SHOWN_DIGITS;
 __exports.rounded = rounded;
 __exports.numberText = numberText;
 };
@@ -35570,7 +35530,6 @@ bottom: Math.ceil(b.y + b.h) + padding,
 };
 }
 __exports.PAGE_GUIDE_UNITS = PAGE_GUIDE_UNITS;
-__exports.DEFAULT_TEXT_PT = DEFAULT_TEXT_PT;
 };
 
 __modules["src/core/part-moves.js"] = function (__require, __exports) {
@@ -35740,7 +35699,6 @@ __exports.THIN_SPACE = THIN_SPACE;
 
 __modules["src/core/parts-table.js"] = function (__require, __exports) {
 __exports.partKind = partKind;
-__exports.comparePartRows = comparePartRows;
 __exports.tableParts = tableParts;
 __exports.partLabelMode = partLabelMode;
 __exports.sortPartRows = sortPartRows;
@@ -35749,7 +35707,6 @@ __exports.normalizePartsTable = normalizePartsTable;
 __exports.partsTableParts = partsTableParts;
 __exports.partsTableKey = partsTableKey;
 __exports.lengthText = lengthText;
-__exports.partCells = partCells;
 __exports.partsTableBlocks = partsTableBlocks;
 __exports.partsTableLayout = partsTableLayout;
 __exports.addPartsTable = addPartsTable;
@@ -35988,7 +35945,6 @@ return row?.refdes ?? null;
 }
 __exports.VALUE_TYPES = VALUE_TYPES;
 __exports.valueText = valueText;
-__exports.ROW_PITCH = ROW_PITCH;
 __exports.partsTableFigure = partsTableFigure;
 };
 
@@ -36049,7 +36005,6 @@ __modules["src/core/plot-cursors.js"] = function (__require, __exports) {
 __exports.cursorsOf = cursorsOf;
 __exports.remapCursorTraces = remapCursorTraces;
 __exports.cursorCurves = cursorCurves;
-__exports.curveAt = curveAt;
 __exports.curveCrossings = curveCrossings;
 __exports.cursorValue = cursorValue;
 __exports.cursorNumber = cursorNumber;
@@ -36291,7 +36246,6 @@ const curves = labels.length ? [
 return { lines, dots, texts: [...titles, ...placeCursorLabels(labels, pane, { size, gap, curves, avoid: titles.map((t) => t.box) })] };
 }
 __exports.MAX_PLOT_CURSORS = MAX_PLOT_CURSORS;
-__exports.CURSOR_KINDS = CURSOR_KINDS;
 __exports.MAX_CURSOR_LABEL = MAX_CURSOR_LABEL;
 __exports.cursorTitleRow = cursorTitleRow;
 };
@@ -36744,7 +36698,6 @@ panes: [{ row: 0, col: 0 }, { row: 1, col: 0, traces: phase.traces.slice(0, n).m
 share: { x: true },
 };
 }
-__exports.MAX_PLOT_PANES = MAX_PLOT_PANES;
 __exports.PANE_SIDES = PANE_SIDES;
 __exports.hasPanes = hasPanes;
 __exports.lowestInColumn = lowestInColumn;
@@ -36880,7 +36833,7 @@ const cx = (view.x[0] + view.x[1]) / 2;
 const cy = (view.y[0] + view.y[1]) / 2;
 return { x: [cx - (per * pane.w) / 2, cx + (per * pane.w) / 2], y: [cy - (per * pane.h) / 2, cy + (per * pane.h) / 2] };
 }
-function specView(spec, pane, { round = false } = {}) {
+function specView(spec, pane) {
 const xs = spec.x.scale || 'linear';
 const ys = spec.y.scale || 'linear';
 const x = spec.x.range ? spec.x.range.map((v) => toU(xs, v))
@@ -37589,7 +37542,7 @@ return mathMlAtom('|', 'mo', attrs);
 }
 const STRETCHY_BAR = /^<mo [^>]*\bstretchy="true"[^>]*\bminsize=/;
 const BAR_SCRIPT_DEPTH = '0.6em';
-function mathMlParallel(tall = false, requestedSize = null) {
+function mathMlParallel(requestedSize = null) {
 const attrs = `fence="false" stretchy="true" ${fenceSize(false, requestedSize)} lspace="0.15em" rspace="0.15em"`;
 return mathMlAtom('∥', 'mo', attrs);
 }
@@ -37765,7 +37718,7 @@ return `<mrow>${body}${closed ? mathMlDelimiter(close, tall) : ''}</mrow>`;
 if (name === 'right' || name === 'middle') return '';
 if (name === '|') {
 if (text[index] === '\\' && text[index + 1] === '|') index += 2;
-const parallel = mathMlParallel(hasFraction, requestedParallelSize);
+const parallel = mathMlParallel(requestedParallelSize);
 requestedParallelSize = null;
 return parallel;
 }
@@ -37775,13 +37728,13 @@ requestedParallelSize = null;
 return bar;
 }
 if (name === 'Vert') {
-const parallel = mathMlParallel(hasFraction, requestedParallelSize);
+const parallel = mathMlParallel(requestedParallelSize);
 requestedParallelSize = null;
 return parallel;
 }
 if (name === 'mathrm' || name === 'text' || name === 'operatorname') return parseTextArgument();
 if (name === 'parallel') {
-const parallel = mathMlParallel(hasFraction, requestedParallelSize);
+const parallel = mathMlParallel(requestedParallelSize);
 requestedParallelSize = null;
 return parallel;
 }
@@ -37805,7 +37758,7 @@ skipSpaces();
 if (index >= text.length) return '';
 if (text[index] === '|' && text[index + 1] === '|') {
 index += 2;
-const parallel = mathMlParallel(hasFraction, requestedParallelSize);
+const parallel = mathMlParallel(requestedParallelSize);
 requestedParallelSize = null;
 return parallel;
 }
@@ -39056,9 +39009,6 @@ __exports.plainTexText = plainTexText;
 __exports.texToLabelMarkup = texToLabelMarkup;
 __exports.BEAT_DIM_INK = BEAT_DIM_INK;
 __exports.BEAT_FADE_INK = BEAT_FADE_INK;
-__exports.mathCells = mathCells;
-__exports.isMathTable = isMathTable;
-__exports.plotInBlack = plotInBlack;
 };
 
 __modules["src/core/renumber.js"] = function (__require, __exports) {
@@ -39737,6 +39687,7 @@ __exports.bodyClearanceSafe = bodyClearanceSafe;
 __exports.smartRoute = smartRoute;
 let GRID, snap; __bind(() => { ({ GRID, snap } = __require("src/core/grid.js")); });
 let junctionPoints, normalizeBranches, pointKey, reduceBranches; __bind(() => { ({ junctionPoints, normalizeBranches, pointKey, reduceBranches } = __require("src/core/wiring.js")); });
+let samePoint; __bind(() => { ({ samePoint } = __require("src/core/geometry.js")); });
 function snapP(p) {
 return { x: snap(p.x), y: snap(p.y) };
 }
@@ -39774,7 +39725,7 @@ if (a.x === b.x || a.y === b.y) {
 out.push({ x: b.x, y: b.y });
 continue;
 }
-let cx = snap((a.x + b.x) / 2);
+const cx = snap((a.x + b.x) / 2);
 if (cx === a.x || cx === b.x) {
 const cy = snap((a.y + b.y) / 2);
 if (cy === a.y || cy === b.y) {
@@ -39787,9 +39738,6 @@ continue;
 out.push({ x: cx, y: a.y }, { x: cx, y: b.y }, { x: b.x, y: b.y });
 }
 return out;
-}
-function samePoint(a, b) {
-return a.x === b.x && a.y === b.y;
 }
 function pruneRoute(points, protectedPoints = []) {
 const protectedSet = new Set(protectedPoints.map((p) => `${snap(p.x)},${snap(p.y)}`));
@@ -40123,7 +40071,7 @@ return candidate;
 return path;
 }
 function branchesFromSegments(segs, graph, allTerminalPts, env) {
-const { V, id, px } = graph;
+const { id, px } = graph;
 if (segs.size === 0) return [];
 const adj = new Map();
 const add = (a, b) => {
@@ -40682,9 +40630,7 @@ add([{ ...from }, { ...to }]);
 add([{ ...from }, { x: to.x, y: from.y }, { ...to }]);
 add([{ ...from }, { x: from.x, y: to.y }, { ...to }]);
 const rowMin = Math.floor(Math.min(from.y, to.y) / STEP);
-const rowMax = Math.ceil(Math.max(from.y, to.y) / STEP);
 const colMin = Math.floor(Math.min(from.x, to.x) / STEP);
-const colMax = Math.ceil(Math.max(from.x, to.x) / STEP);
 for (let off = -8; off <= 8; off++) {
 const my = (rowMin + off) * STEP;
 add([{ ...from }, { x: from.x, y: my }, { x: to.x, y: my }, { ...to }]);
@@ -41549,7 +41495,6 @@ return byWidth[width];
 };
 
 __modules["src/core/stroke-wiring.js"] = function (__require, __exports) {
-__exports.planStroke = planStroke;
 __exports.applyStrokePlan = applyStrokePlan;
 let GRID; __bind(() => { ({ GRID } = __require("src/core/grid.js")); });
 const DIODE_PAIRS = [['drain', 'gate'], ['collector', 'base']];
@@ -41860,8 +41805,8 @@ __exports.addTerminalStubs = addTerminalStubs;
 let GRID; __bind(() => { ({ GRID } = __require("src/core/grid.js")); });
 let INTERFACE_PIN_TYPES, REFERENCE_MARKER_TYPES, canonicalNetName; __bind(() => { ({ INTERFACE_PIN_TYPES, REFERENCE_MARKER_TYPES, canonicalNetName } = __require("src/core/model.js")); });
 let pointOnPath; __bind(() => { ({ pointOnPath } = __require("src/core/wiring.js")); });
+let samePoint; __bind(() => { ({ samePoint } = __require("src/core/geometry.js")); });
 const STUB_CELLS = 2;
-const samePoint = (a, b) => a.x === b.x && a.y === b.y;
 function freshNetName(taken) {
 for (let k = 1; ; k += 1) {
 const name = `net${k}`;
@@ -42249,6 +42194,7 @@ let PIN_RAIL_TYPES, railHang, railRotation; __bind(() => { ({ PIN_RAIL_TYPES, ra
 let TRANSFER_FUNCTION_TYPES, parseDither, parseGain, parseLevels, parseRate, parseTone, readTransferFunction; __bind(() => { ({ TRANSFER_FUNCTION_TYPES, parseDither, parseGain, parseLevels, parseRate, parseTone, readTransferFunction } = __require("src/core/transfer-function.js")); });
 let MOS_SIZE_OFFSET, MOS_SIZE_TYPES; __bind(() => { ({ MOS_SIZE_OFFSET, MOS_SIZE_TYPES } = __require("src/core/mos-size.js")); });
 let WAVEFORM_TYPES; __bind(() => { ({ WAVEFORM_TYPES } = __require("src/core/components/current.js")); });
+let samePoint; __bind(() => { ({ samePoint } = __require("src/core/geometry.js")); });
 function valueReads(type, value) {
 try {
 if (type === 'quantizer') parseLevels(value);
@@ -42323,7 +42269,6 @@ return !!prefix && new RegExp(`^${prefix}\\d+$`).test(refdes);
 function prefixOf(def, type) {
 return def.refPrefix || type.toUpperCase();
 }
-const samePoint = (a, b) => a.x === b.x && a.y === b.y;
 function swapComponentType(circuit, refdes, type) {
 const component = circuit.getComponent(refdes);
 const fromType = component.type;
@@ -42504,7 +42449,6 @@ return circuit;
 
 __modules["src/core/symmetry.js"] = function (__require, __exports) {
 __exports.mirrorPoint = mirrorPoint;
-__exports.mirrorTransform = mirrorTransform;
 __exports.twins = twins;
 __exports.mirrorEdit = mirrorEdit;
 let gridSteps; __bind(() => { ({ gridSteps } = __require("src/core/wiring.js")); });
@@ -43097,7 +43041,6 @@ __exports.cellTextStart = cellTextStart;
 };
 
 __modules["src/core/tex-break.js"] = function (__require, __exports) {
-__exports.texTokens = texTokens;
 __exports.breakTex = breakTex;
 __exports.estimateTexWidth = estimateTexWidth;
 const COMMAND = /^\\(?:[A-Za-z]+|[^]?)/;
@@ -44475,7 +44418,6 @@ __exports.sameEdge = sameEdge;
 };
 
 __modules["src/core/topology-match.js"] = function (__require, __exports) {
-__exports.topologyIndex = topologyIndex;
 __exports.findTopology = findTopology;
 __exports.wiresJoining = wiresJoining;
 let isReferenceMarker; __bind(() => { ({ isReferenceMarker } = __require("src/core/model.js")); });
@@ -44738,7 +44680,6 @@ __exports.gainFitsInside = gainFitsInside;
 __exports.gainDisplay = gainDisplay;
 __exports.parseTransferFunction = parseTransferFunction;
 __exports.parseExpression = parseExpression;
-__exports.expressionTex = expressionTex;
 __exports.readTransferFunction = readTransferFunction;
 __exports.transferFunctionTex = transferFunctionTex;
 __exports.transferFunctionLines = transferFunctionLines;
@@ -45099,7 +45040,6 @@ return PRESETS[type] || PRESETS.tf_s;
 __exports.TRANSFER_FUNCTION_TYPES = TRANSFER_FUNCTION_TYPES;
 __exports.isBlockIn = isBlockIn;
 __exports.TRANSFER_FUNCTION_ROLE = TRANSFER_FUNCTION_ROLE;
-__exports.RATE_CHANGER_TYPES = RATE_CHANGER_TYPES;
 __exports.isRateChanger = isRateChanger;
 __exports.ditherValueText = ditherValueText;
 __exports.toneValueText = toneValueText;
@@ -45241,7 +45181,6 @@ return Object.keys(value).length ? { windows: value } : {};
 }
 __exports.CALCULATOR_HISTORY = CALCULATOR_HISTORY;
 __exports.MAX_WINDOW_PICTURE = MAX_WINDOW_PICTURE;
-__exports.SIZING_SORT_KEYS = SIZING_SORT_KEYS;
 };
 
 __modules["src/core/wire-move.js"] = function (__require, __exports) {
@@ -45358,9 +45297,9 @@ return { orient: run.orient, from: run.val, to: reached };
 __modules["src/core/wireedit.js"] = function (__require, __exports) {
 __exports.wireRunAt = wireRunAt;
 __exports.collapseCollinear = collapseCollinear;
-__exports.findRunLine = findRunLine;
 __exports.moveJunctionEndpoint = moveJunctionEndpoint;
 __exports.moveWireRun = moveWireRun;
+let samePoint; __bind(() => { ({ samePoint } = __require("src/core/geometry.js")); });
 let GRID, snap; __bind(() => { ({ GRID, snap } = __require("src/core/grid.js")); });
 function wireRunAt(pts, seg, breaks = null) {
 const n = pts.length;
@@ -45416,13 +45355,12 @@ const candidates = oldHorizontal
 : oldVertical
 ? [{ x: newPoint.x, y: neighbor.y }, { x: neighbor.x, y: newPoint.y }]
 : [{ x: newPoint.x, y: neighbor.y }, { x: neighbor.x, y: newPoint.y }];
-const same = (a, b) => a.x === b.x && a.y === b.y;
 const step = (a, b) => ({ x: Math.sign(b.x - a.x), y: Math.sign(b.y - a.y) });
 const incoming = (q) => i === 0 ? step(q, neighbor) : step(neighbor, q);
 const desired = otherMeta?.type === 'terminal' && otherMeta.dir
 ? { x: -otherMeta.dir.x, y: -otherMeta.dir.y } : null;
 const valid = candidates.filter((q) =>
-!same(q, oldPoint) && !same(q, newPoint) && !same(q, neighbor)
+!samePoint(q, oldPoint) && !samePoint(q, newPoint) && !samePoint(q, neighbor)
 );
 const elbow = valid.find((q) =>
 (!desired || (incoming(q).x === desired.x && incoming(q).y === desired.y))
@@ -45431,13 +45369,13 @@ if (elbow) {
 path.splice(i === 0 ? 1 : i, 0, elbow);
 } else if (desired) {
 const sign = otherMeta.dir;
-const distance = same({ x: neighbor.x + sign.x * GRID, y: neighbor.y + sign.y * GRID }, oldPoint) ? 2 : 1;
+const distance = samePoint({ x: neighbor.x + sign.x * GRID, y: neighbor.y + sign.y * GRID }, oldPoint) ? 2 : 1;
 const pinLead = { x: neighbor.x + sign.x * GRID * distance, y: neighbor.y + sign.y * GRID * distance };
 const detours = newPoint.x === pinLead.x || newPoint.y === pinLead.y ? [] : [
 { x: newPoint.x, y: pinLead.y },
 { x: pinLead.x, y: newPoint.y },
 ];
-const detour = detours.find((q) => !same(q, oldPoint) && !same(q, newPoint) && !same(q, pinLead));
+const detour = detours.find((q) => !samePoint(q, oldPoint) && !samePoint(q, newPoint) && !samePoint(q, pinLead));
 const inserts = i === 0 ? [ ...(detour ? [detour] : []), pinLead ] : [ pinLead, ...(detour ? [detour] : []) ];
 path.splice(i === 0 ? 1 : i, 0, ...inserts);
 }
@@ -45589,7 +45527,6 @@ return t;
 __modules["src/core/wiring.js"] = function (__require, __exports) {
 __exports.clonePath = clonePath;
 __exports.cloneLiteralPath = cloneLiteralPath;
-__exports.pathSegments = pathSegments;
 __exports.compactPath = compactPath;
 __exports.normalizePath = normalizePath;
 __exports.wireSegments = wireSegments;
@@ -46191,10 +46128,6 @@ return circuit.addAnnotation('box', { x: rect.x, y: rect.y, end: { x: rect.x + r
 
 __modules["src/web/accent.js"] = function (__require, __exports) {
 __exports.onAccentChange = onAccentChange;
-__exports.mixHex = mixHex;
-__exports.accentShades = accentShades;
-__exports.currentAccent = currentAccent;
-__exports.applyAccent = applyAccent;
 __exports.installAccent = installAccent;
 let COLOR_PALETTE; __bind(() => { ({ COLOR_PALETTE } = __require("src/core/style.js")); });
 const KEY = 'mosfeteer.accent';
@@ -46271,7 +46204,6 @@ row.append(button);
 }
 applyAccent(currentAccent());
 }
-__exports.ACCENT_CHOICES = ACCENT_CHOICES;
 };
 
 __modules["src/web/ai-dialog.js"] = function (__require, __exports) {
@@ -46522,7 +46454,6 @@ if (!compactLayout()) request.focus();
 function installAiDialog() {
 document.getElementById('btn-ai')?.addEventListener('click', () => openAiDialog());
 }
-__exports.AI_TASKS = AI_TASKS;
 };
 
 __modules["src/web/align-tool.js"] = function (__require, __exports) {
@@ -48065,7 +47996,6 @@ __exports.SMALL_SIGNAL_PORT_TYPES = SMALL_SIGNAL_PORT_TYPES;
 __modules["src/web/annotate-menu.js"] = function (__require, __exports) {
 __exports.registerAnnotations = registerAnnotations;
 __exports.setAnnotationMode = setAnnotationMode;
-__exports.annotationItems = annotationItems;
 __exports.figureUpdate = figureUpdate;
 __exports.openAnnotateMenu = openAnnotateMenu;
 let listFigures; __bind(() => { ({ listFigures } = __require("src/core/figures.js")); });
@@ -48091,14 +48021,13 @@ const drawnBy = (figure, { kind, source, key }) => figure.kind === kind && (figu
 function onDrawing(identity) {
 return listFigures(editor.circuit).some((figure) => drawnBy(figure, identity));
 }
-const FIGURE_NAMES = { equations: ['equations', true], coefficients: ['coefficients', true], noise: ['noise table'], model: ['model'], table: ['table'] };
+const FIGURE_NAMES = { equations: 'equations', coefficients: 'coefficients', noise: 'noise table', model: 'model', table: 'table' };
 function figureUpdate(member) {
 const figure = listFigures(editor.circuit).find((candidate) => candidate.labels.includes(member) || candidate.components.includes(member));
-const name = figure && FIGURE_NAMES[figure.kind];
-if (!name) return null;
+const word = figure && FIGURE_NAMES[figure.kind];
+if (!word) return null;
 const item = [...providers.values()].flat().flatMap((provider) => provider()).find((candidate) => candidate.identity && drawnBy(figure, candidate.identity));
 if (!item) return null;
-const [word, plural] = name;
 return {
 text: `Update ${word}`,
 run: () => {
@@ -48707,7 +48636,6 @@ removeEntry: (name) => files.remove(name),
 __modules["src/web/arrange-suggest.js"] = function (__require, __exports) {
 __exports.arrangeSuggestionsOn = arrangeSuggestionsOn;
 __exports.setArrangeSuggestions = setArrangeSuggestions;
-__exports.arrangeSuggestion = arrangeSuggestion;
 __exports.noteDrawingEdit = noteDrawingEdit;
 __exports.noteDrawingReplaced = noteDrawingReplaced;
 __exports.acceptArrangeSuggestion = acceptArrangeSuggestion;
@@ -49457,7 +49385,6 @@ __exports.INDEX_CACHE = INDEX_CACHE;
 };
 
 __modules["src/web/atlas-glyphs.js"] = function (__require, __exports) {
-__exports.createGlyphAtlas = createGlyphAtlas;
 __exports.glyphAtlas = glyphAtlas;
 const REF_PX = 56;
 const RADIUS = 10;
@@ -49614,7 +49541,6 @@ function glyphAtlas() {
 shared ||= createGlyphAtlas();
 return shared;
 }
-__exports.REF_PX = REF_PX;
 __exports.RADIUS = RADIUS;
 __exports.CUTOFF = CUTOFF;
 };
@@ -51926,7 +51852,6 @@ __exports.atlasOpen = atlasOpen;
 __exports.atlasSnapshot = atlasSnapshot;
 __exports.atlasWorldToClient = atlasWorldToClient;
 __exports.openAtlas = openAtlas;
-__exports.closeAtlas = closeAtlas;
 __exports.leaveAtlasNow = leaveAtlasNow;
 __exports.toggleAtlas = toggleAtlas;
 __exports.toggleSymbolSheet = toggleSymbolSheet;
@@ -55039,7 +54964,6 @@ __exports.activeBeatIndex = activeBeatIndex;
 __exports.activeBeatView = activeBeatView;
 __exports.rememberBeatObjects = rememberBeatObjects;
 __exports.introduceNewBeatObjects = introduceNewBeatObjects;
-__exports.paddedBeatFrame = paddedBeatFrame;
 __exports.stepBeat = stepBeat;
 __exports.toggleBeatStrip = toggleBeatStrip;
 __exports.closeBeatStrip = closeBeatStrip;
@@ -55053,7 +54977,6 @@ __exports.syncTimingEditor = syncTimingEditor;
 __exports.toggleTimingDialog = toggleTimingDialog;
 __exports.appendBeatContextItems = appendBeatContextItems;
 __exports.openPresenter = openPresenter;
-__exports.presenterFrameAt = presenterFrameAt;
 __exports.onPresenterKey = onPresenterKey;
 __exports.installBeatsUi = installBeatsUi;
 let element, setText; __bind(() => { ({ element, setText } = __require("src/web/dom.js")); });
@@ -56989,6 +56912,7 @@ let registerAnnotations; __bind(() => { ({ registerAnnotations } = __require("sr
 let bodeGraphFooter, bodeGraphPair, showBodeGraphs; __bind(() => { ({ bodeGraphFooter, bodeGraphPair, showBodeGraphs } = __require("src/web/bode-actions.js")); });
 let differing, differingNames, freeTraceColor, heldName, heldTraces, holdKey, liveName; __bind(() => { ({ differing, differingNames, freeTraceColor, heldName, heldTraces, holdKey, liveName } = __require("src/web/trace-hold.js")); });
 let numberTex, siText; __bind(() => { ({ numberTex, siText } = __require("src/core/number-text.js")); });
+let compareNames; __bind(() => { ({ compareNames } = __require("src/core/compare-names.js")); });
 const EMPTY_TEXT = 'Derive in the analysis window (Shift+S) to plot its gain here.';
 const QUANTITIES = BODE_QUANTITIES;
 const TRANSFER_KEYS = { Av: 'transfer', Zm: 'transimpedance', Gm: 'transconductance', Ai: 'currentGain' };
@@ -57300,7 +57224,7 @@ const parameters = graphParameters();
 valuesEl.hidden = !traces.length;
 const parasitic = parameters.some((parameter) => parameter.parasitic);
 const own = parameters.filter((parameter) => !parameter.parasitic)
-.sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) || a.name.localeCompare(b.name, undefined, { numeric: true }));
+.sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) || compareNames(a.name, b.name));
 const key = `${parasitic}\n${own.map((parameter) => parameter.name).join('\n')}`;
 const rows = valuesEl.querySelector('.bode-value-rows');
 unitsRow?.show();
@@ -59182,12 +59106,6 @@ window.addEventListener('orientationchange', turned);
 globalThis.screen?.orientation?.addEventListener?.('change', turned);
 measureBars();
 }
-__exports.COMPACT_MAX_WIDTH = COMPACT_MAX_WIDTH;
-__exports.COMPACT_MAX_HEIGHT = COMPACT_MAX_HEIGHT;
-__exports.COMPACT_SHORT_MAX_WIDTH = COMPACT_SHORT_MAX_WIDTH;
-__exports.TOUCH_DEVICE_QUERY = TOUCH_DEVICE_QUERY;
-__exports.COMPACT_QUERY = COMPACT_QUERY;
-__exports.COMPACT_PLACES = COMPACT_PLACES;
 __exports.compactLayout = compactLayout;
 __exports.compactLandscape = compactLandscape;
 };
@@ -61017,11 +60935,9 @@ __exports.PASTED_IMAGE_TYPES = PASTED_IMAGE_TYPES;
 };
 
 __modules["src/web/data-plot-ui.js"] = function (__require, __exports) {
-__exports.chooseDataFile = chooseDataFile;
 __exports.openDataPlotDialog = openDataPlotDialog;
 __exports.openPlotSettings = openPlotSettings;
 __exports.installDataPlotUi = installDataPlotUi;
-__exports.placeWaveformPlot = placeWaveformPlot;
 let el; __bind(() => { ({ element: el } = __require("src/web/dom.js")); });
 let MAX_DATA_TRACES, SUGGESTED_POINTS, columnX, readTable, suggestedEvery, tableTraces; __bind(() => { ({ MAX_DATA_TRACES, SUGGESTED_POINTS, columnX, readTable, suggestedEvery, tableTraces } = __require("src/core/csv-data.js")); });
 let DATA_TRACE_COLORS, appendPlotTraces, expressionPlot, expressionTrace, fileUnits, inPlotUnits, movePlotTrace, placeDataPlot, plotTraceList, removePlotTrace, replaceDataPlotTraces, setDataPlotAxis, setPlotCursors, setPlotLayout, setPlotTrace, setDataPlotView, takesFileTraces, leastEveryFor; __bind(() => { ({ DATA_TRACE_COLORS, appendPlotTraces, expressionPlot, expressionTrace, fileUnits, inPlotUnits, movePlotTrace, placeDataPlot, plotTraceList, removePlotTrace, replaceDataPlotTraces, setDataPlotAxis, setPlotCursors, setPlotLayout, setPlotTrace, setDataPlotView, takesFileTraces, leastEveryFor } = __require("src/core/data-plot.js")); });
@@ -64270,7 +64186,6 @@ __exports.hardwareAccelerationButton = hardwareAccelerationButton;
 __exports.netBeamsButton = netBeamsButton;
 __exports.invertPicturesButton = invertPicturesButton;
 __exports.arrangeSuggestionsButton = arrangeSuggestionsButton;
-__exports.themeBtn = themeBtn;
 __exports.themeButtons = themeButtons;
 __exports.gridBtn = gridBtn;
 __exports.crosshairBtn = crosshairBtn;
@@ -64279,7 +64194,6 @@ __exports.paneEl = paneEl;
 };
 
 __modules["src/web/example-designs.js"] = function (__require, __exports) {
-__exports.exampleDocuments = exampleDocuments;
 __exports.loadDesign = loadDesign;
 __exports.namedExamples = namedExamples;
 let noteDesigns; __bind(() => { ({ noteDesigns } = __require("src/core/report.js")); });
@@ -65734,7 +65648,6 @@ return Math.min(max, Math.max(min, paneSpan / 2));
 __modules["src/web/floating-window.js"] = function (__require, __exports) {
 __exports.floatingWindowPosition = floatingWindowPosition;
 __exports.clearOfOthers = clearOfOthers;
-__exports.syncSheets = syncSheets;
 __exports.floatingWindow = floatingWindow;
 __exports.takeKeyboard = takeKeyboard;
 __exports.windowToggle = windowToggle;
@@ -66357,7 +66270,6 @@ document.getElementById('canvas')?.focus({ preventScroll: true });
 const open = () => { show(); takeKeyboard(get().el); };
 return { shown, show, hide, toggle: () => (shown() ? hide() : open()) };
 }
-__exports.SHEET_DETENTS = SHEET_DETENTS;
 __exports.onSheetRoomChange = onSheetRoomChange;
 __exports.PLACE = PLACE;
 };
@@ -68403,7 +68315,6 @@ document.getElementById('btn-built-in-drawings')?.addEventListener('click', () =
 __modules["src/web/hierarchy.js"] = function (__require, __exports) {
 __exports.toggleAllLinkBubbles = toggleAllLinkBubbles;
 __exports.toggleLinkBubbles = toggleLinkBubbles;
-__exports.closeLinkBubble = closeLinkBubble;
 __exports.linkBubbleAt = linkBubbleAt;
 __exports.linkBubbleExtras = linkBubbleExtras;
 __exports.moveLinkBubble = moveLinkBubble;
@@ -68439,6 +68350,7 @@ let commit, render, selectedComps, setSelection; __bind(() => { ({ commit, rende
 let reducedMotion; __bind(() => { ({ reducedMotion } = __require("src/web/motion.js")); });
 let openAtlas; __bind(() => { ({ openAtlas } = __require("src/web/atlas.js")); });
 let darkTheme; __bind(() => { ({ darkTheme } = __require("src/web/dom.js")); });
+let compareNames; __bind(() => { ({ compareNames } = __require("src/core/compare-names.js")); });
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const OPEN_KEY = 'mosfeteer.linkBubbles:';
 const SPOTS_KEY = 'mosfeteer.linkBubbleSpots:';
@@ -68467,7 +68379,7 @@ function linkableDesigns() {
 const seen = new Set();
 return knownDesigns()
 .filter((doc) => doc.path !== editor.currentDocumentPath && !seen.has(doc.name) && seen.add(doc.name))
-.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+.sort((a, b) => compareNames(a.name, b.name));
 }
 async function resolveLink(name) {
 const doc = linkedDocument(name);
@@ -68819,7 +68731,7 @@ void Promise.all(docs.map(async (doc) => {
 try { return (await linksOfDocument(doc)).includes(name) ? doc : null; } catch { return null; }
 })).then((found) => {
 if (usedIn.key !== key) return;
-usedIn.parents = found.filter(Boolean).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+usedIn.parents = found.filter(Boolean).sort((a, b) => compareNames(a.name, b.name));
 renderTrail();
 });
 }
@@ -69075,7 +68987,7 @@ function workspaceDesigns() {
 const seen = new Set();
 return knownDesigns()
 .filter((doc) => !doc.missing && !seen.has(doc.name) && seen.add(doc.name))
-.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+.sort((a, b) => compareNames(a.name, b.name));
 }
 function openLinkBubbleMenu(refdes, x, y) {
 const component = editor.circuit.components.get(refdes);
@@ -69424,7 +69336,7 @@ el('footer', { class: 'window-footer' }, [clear, el('span', { class: 'window-foo
 checkpoint.addEventListener('click', () => { form = { id: null }; renderList(); });
 clear.addEventListener('click', () => void removeSavePoints());
 canvasEl.closest('.canvas-pane').append(node);
-const chrome = floatingWindow(node, { key: 'history', onClose: hide, resizable: true, place: (pane, size) => ({ x: 64, y: 56 }), toggleKey: 'Y', help: 'history' });
+const chrome = floatingWindow(node, { key: 'history', onClose: hide, resizable: true, place: () => ({ x: 64, y: 56 }), toggleKey: 'Y', help: 'history' });
 win = { el: node, list, message, checkpoint, clear, top, chrome };
 }
 const historyWindow = windowToggle({
@@ -69612,7 +69524,6 @@ wire: '<path d="M5 18h6V6h8"/><circle cx="5" cy="18" r="2.2" fill="currentColor"
 move: '<path d="M12 5v14M5 12h14"/><path d="m12 2 3.2 3.8H8.8zM12 22l-3.2-3.8h6.4zM2 12l3.8-3.2v6.4zM22 12l-3.8 3.2V8.8z" fill="currentColor" stroke="none"/>',
 detach: '<rect x="8" y="6.5" width="8" height="11" rx="1.8" fill="currentColor" fill-opacity=".16"/><path d="M2.5 12H5M19 12h2.5"/><path d="m5.5 9-1 6M19.5 9l-1 6"/>',
 copy: '<rect x="3.5" y="3.5" width="11" height="11" rx="2"/><rect x="9.5" y="9.5" width="11" height="11" rx="2" fill="currentColor" fill-opacity=".16"/>',
-fit: '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><rect x="8.5" y="8.5" width="7" height="7" rx="1" fill="currentColor" fill-opacity=".16"/>',
 picture: '<rect x="3.5" y="4.5" width="17" height="15" rx="1.5"/><circle cx="9" cy="9.5" r="1.6"/><path d="M3.5 17l5.5-5 4 3.5 3-2.5 4.5 4" fill="currentColor" fill-opacity=".16"/>',
 reference: '<rect x="3.5" y="5.5" width="11" height="13" rx="1.5"/><rect x="9.5" y="3.5" width="11" height="13" rx="1.5" fill="currentColor" fill-opacity=".16"/><path d="M12.5 8.5h5M12.5 11.5h5M12.5 14.5h3"/>',
 hierarchy: '<rect x="9" y="3.5" width="6" height="5" rx="1"/><rect x="3.5" y="15.5" width="6" height="5" rx="1"/><rect x="14.5" y="15.5" width="6" height="5" rx="1"/><path d="M12 8.5V12M6.5 15.5V12h11v3.5"/>',
@@ -69717,7 +69628,6 @@ __exports.openQuickAdd = openQuickAdd;
 __exports.closeQuickAdd = closeQuickAdd;
 __exports.openSwapPicker = openSwapPicker;
 __exports.openShapeSwapPicker = openShapeSwapPicker;
-__exports.setBoxShapes = setBoxShapes;
 __exports.swapParts = swapParts;
 let compactLayout; __bind(() => { ({ compactLayout } = __require("src/web/compact-layout.js")); });
 let symmetryAxis; __bind(() => { ({ symmetryAxis } = __require("src/web/symmetry-axis.js")); });
@@ -69850,7 +69760,6 @@ return;
 if (key.length === 1) {
 editor.insertQuery += key;
 render();
-return;
 }
 }
 let insertMenu = null;
@@ -69904,7 +69813,7 @@ placementSearchScore(editor.insertQuery, b.entries[0]) - placementSearchScore(ed
 const symbolPreviewCache = new Map();
 function symbolPreviewSvg(type) {
 if (symbolPreviewCache.has(type)) return symbolPreviewCache.get(type);
-let svg = '';
+let svg;
 if (type === 'label') {
 svg = '<svg viewBox="0 0 24 24"><path d="M5 5h14M12 5v14M8 19h8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
 } else if (type === 'block') {
@@ -70487,7 +70396,6 @@ return Math.abs(dx) >= Math.abs(dy)
 
 __modules["src/web/key-text.js"] = function (__require, __exports) {
 __exports.platformKeys = platformKeys;
-__exports.localizeKeys = localizeKeys;
 __exports.installKeyText = installKeyText;
 __exports.helpKeyNodes = helpKeyNodes;
 const MAC = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform || globalThis.navigator?.userAgent || '');
@@ -70553,7 +70461,6 @@ __exports.inlineEditSchematicBlock = inlineEditSchematicBlock;
 __exports.openComponentChildLabelEditor = openComponentChildLabelEditor;
 __exports.editComponentSize = editComponentSize;
 __exports.openReferenceMarkerEditor = openReferenceMarkerEditor;
-__exports.revealInlineEdit = revealInlineEdit;
 __exports.inlineEditLabel = inlineEditLabel;
 let formatNotesTable, formatTabular; __bind(() => { ({ formatNotesTable, formatTabular } = __require("src/core/tabular.js")); });
 let pastedTable; __bind(() => { ({ pastedTable } = __require("src/core/notes.js")); });
@@ -72079,15 +71986,10 @@ el.hidden = false;
 function hideLoupe() {
 if (el) el.hidden = true;
 }
-const loupeShown = () => !!el && !el.hidden;
-__exports.LOUPE_SIZE = LOUPE_SIZE;
 __exports.LOUPE_ZOOM = LOUPE_ZOOM;
-__exports.LOUPE_LIFT = LOUPE_LIFT;
-__exports.loupeShown = loupeShown;
 };
 
 __modules["src/web/main.js"] = function (__require, __exports) {
-__exports.deriveInteractionState = deriveInteractionState;
 __exports.markSettingsChanged = markSettingsChanged;
 __exports.beginSettingsEdit = beginSettingsEdit;
 __exports.endSettingsEdit = endSettingsEdit;
@@ -72123,7 +72025,6 @@ __exports.pickLabel = pickLabel;
 __exports.annotationTextAt = annotationTextAt;
 __exports.annotationGeometryAt = annotationGeometryAt;
 __exports.annotationEndpointAt = annotationEndpointAt;
-__exports.annotationBendAt = annotationBendAt;
 __exports.selectedComps = selectedComps;
 __exports.layoutSelection = layoutSelection;
 __exports.layoutPlan = layoutPlan;
@@ -72156,8 +72057,6 @@ __exports.renderCanvas = renderCanvas;
 __exports.beginMarqueeSelection = beginMarqueeSelection;
 __exports.pickAt = pickAt;
 __exports.supplyBarGroup = supplyBarGroup;
-__exports.supplyBarHit = supplyBarHit;
-__exports.targetsAt = targetsAt;
 __exports.targetAt = targetAt;
 __exports.pickWire = pickWire;
 __exports.startWireFromPoint = startWireFromPoint;
@@ -72175,7 +72074,6 @@ __exports.transformPendingComponent = transformPendingComponent;
 __exports.editSelectionText = editSelectionText;
 __exports.tidyNow = tidyNow;
 __exports.selectAll = selectAll;
-__exports.swapTargets = swapTargets;
 __exports.openSwap = openSwap;
 __exports.keyHintContext = keyHintContext;
 __exports.runLine = runLine;
@@ -72225,7 +72123,7 @@ let applyTransform, distanceToSegment; __bind(() => { ({ applyTransform, distanc
 let TRANSFER_FUNCTION_TYPES; __bind(() => { ({ TRANSFER_FUNCTION_TYPES } = __require("src/core/transfer-function.js")); });
 let smartRoute; __bind(() => { ({ smartRoute } = __require("src/core/router.js")); });
 let wireRunAt; __bind(() => { ({ wireRunAt } = __require("src/core/wireedit.js")); });
-let coreManagedEndpointMeta, managedWireBreaks, coreMoveManagedJunction, coreMoveManagedWireRun; __bind(() => { ({ managedEndpointMeta: coreManagedEndpointMeta, managedWireBreaks, moveManagedJunction: coreMoveManagedJunction, moveManagedWireRun: coreMoveManagedWireRun } = __require("src/core/wire-move.js")); });
+let coreManagedEndpointMeta, managedWireBreaks, coreMoveManagedWireRun; __bind(() => { ({ managedEndpointMeta: coreManagedEndpointMeta, managedWireBreaks, moveManagedWireRun: coreMoveManagedWireRun } = __require("src/core/wire-move.js")); });
 let crossNetOverlaps, pointOnPath; __bind(() => { ({ crossNetOverlaps, pointOnPath } = __require("src/core/wiring.js")); });
 let StrokeWiring, applyStrokePlan; __bind(() => { ({ StrokeWiring, applyStrokePlan } = __require("src/core/stroke-wiring.js")); });
 let selectedSetMoveSource, selectedCompleteNetIds, chooseWireHitCandidate, labelTextHolds, labelsUnderPoint, nextStackedSelection, componentPressSelection; __bind(() => { ({ selectedSetMoveSource, completeSelectedNetIds: selectedCompleteNetIds, chooseWireHitCandidate, labelTextHolds, labelsUnderPoint, nextStackedSelection, componentPressSelection } = __require("src/web/selection.js")); });
@@ -72559,7 +72457,7 @@ let selectedBeatIds = new Set();
 let beatAnchorId = null;
 let beatStripActive = false;
 let presenter = null;
-function deriveInteractionState({ mode = 'normal', labelMode = null, wire = null, moveMode = null, copyMode = false, deleteMode = false, alignMode = false, movePending = false, copyPending = false, routeMode = 'orthogonal' } = {}) {
+function deriveInteractionState({ mode = 'normal', labelMode = null, wire = null, moveMode = null, copyMode = false, deleteMode = false, alignMode = false } = {}) {
 if (wire) return {
 key: 'wire',
 canvasClass: 'wire-mode',
@@ -74022,7 +73920,7 @@ mirrorY: pendingPlace.mirrorY !== null ? !!pendingPlace.mirrorY : !!def.defaultM
 }
 function placementJoinPoints() {
 let carried = new Set();
-let pins = [];
+const pins = [];
 if (mode === 'insert' && pendingPlace?.kind === 'component') {
 let def;
 try { def = placementDef(pendingPlace.type); } catch { return []; }
@@ -75252,9 +75150,6 @@ if (net.branches?.[branch]) net.branches[branch] = restored;
 else if (branch === 0) net.route = restored;
 return { path: restored, interiorRun: true };
 }
-function moveManagedJunction(net, oldPoint, newPoint) {
-coreMoveManagedJunction(circuit, net, oldPoint, newPoint);
-}
 function moveManagedWireRun(run, target) {
 return coreMoveManagedWireRun(circuit, run, target);
 }
@@ -75863,6 +75758,205 @@ return;
 render();
 openQuickAdd({ clientX: ev.clientX, clientY: ev.clientY, point: { ...cursor }, fromWire: true });
 }
+function pressInMoveMode(ev, startWorld, startClient) {
+const moveWireHit = pickWire(startWorld);
+const moveLabelHit = pickLabel(startWorld) || annotationTextAt(startWorld) ||
+annotationGeometryAt(startWorld);
+const componentRef = [...multi].find((refdes) => {
+const box = circuit.components.get(refdes)?.bboxWorld();
+const source = { x: snap(startWorld.x), y: snap(startWorld.y) };
+return box && source.x >= box.x && source.x <= box.x + box.w &&
+source.y >= box.y && source.y <= box.y + box.h;
+}) || null;
+const refdes = selectedSetMoveSource({
+selectedRefs: multi,
+components: circuit.components,
+componentRef,
+wire: moveWireHit,
+label: moveLabelHit,
+selectedWireKeys: selectedWires,
+selectedNetIds: selectedNets,
+touchedNetIds: netsTouching([...multi]),
+selectedLabelIds: selLabels,
+});
+if (refdes) {
+cursor = { x: snap(startWorld.x), y: snap(startWorld.y) };
+armModalMove({ refdes }, startWorld, startClient);
+return;
+}
+if (moveMode === 'detached' && moveWireHit) {
+const before = snapshot();
+beginPreviewTransaction(before);
+const previewHitNet = circuit.nets.get(moveWireHit.net.id);
+if (!previewHitNet) {
+cancelPreviewTransaction();
+return;
+}
+const previewHit = { ...moveWireHit, net: previewHitNet };
+const key = `${moveWireHit.net.id}:${moveWireHit.branch}:${moveWireHit.seg}`;
+const selected = ev.shiftKey || selectedWires.has(key)
+? new Set([...selectedWires, key])
+: new Set([key]);
+const byNet = new Map();
+for (const selectedKey of selected) {
+const wire = keyToWire(selectedKey);
+if (!byNet.has(wire.netId)) byNet.set(wire.netId, []);
+byNet.get(wire.netId).push({ branch: wire.branch, segment: wire.segment });
+}
+const detachedIds = new Set();
+for (const [id, segments] of byNet) {
+const net = circuit.nets.get(id);
+if (!net) continue;
+const result = splitDetachedWireNet(net, segments, new Set());
+for (const detachedId of result.selectedNetIds) detachedIds.add(detachedId);
+}
+const detachedKeys = new Set();
+for (const id of detachedIds) {
+const net = circuit.nets.get(id);
+for (const [branch, path] of (net?.paths() || []).entries()) {
+for (let segment = 1; segment < path.length; segment++) {
+detachedKeys.add(`${id}:${branch}:${segment}`);
+}
+}
+}
+if (detachedKeys.size && floatingWireDragAt(previewHit, startWorld, startClient, ev, detachedKeys)) {
+drag.startSnapshot = before;
+drag.modal = true;
+movePending = true;
+return;
+}
+cancelPreviewTransaction();
+}
+if (moveWireHit && moveWireHit.net.terminals.length === 0) {
+const key = `${moveWireHit.net.id}:${moveWireHit.branch}:${moveWireHit.seg}`;
+if (floatingWireDragAt(moveWireHit, startWorld, startClient, ev, new Set([key]))) {
+drag.modal = true;
+movePending = true;
+return;
+}
+}
+if (moveWireHit) {
+managedWireDragAt(moveWireHit, startWorld, startClient, ev, true);
+movePending = true;
+return;
+}
+const moveHit = pickAt(startWorld);
+if (moveHit?.refdes && circuit.components.has(moveHit.refdes)) {
+cursor = { x: snap(startWorld.x), y: snap(startWorld.y) };
+armModalMove(moveHit, startWorld, startClient);
+return;
+}
+const labelHit = pickLabel(startWorld) || annotationTextAt(startWorld);
+if (labelHit) {
+armModalLabelMove(labelHit, startWorld, startClient);
+return;
+}
+const annotationHit = annotationGeometryAt(startWorld) || annotationEndpointAt(startWorld)?.label;
+if (annotationHit) {
+armModalLabelMove(annotationHit, startWorld, startClient);
+return;
+}
+hintLine(`${moveMode === 'detached' ? 'detached move' : 'move'}: click a component, label, or wire`);
+}
+function pressOnLabel(labelHit, ev, startWorld, startClient) {
+const a = labelHit.anchorWorld();
+cursor = { x: snap(a.x), y: snap(a.y) };
+if (ev.detail >= 2) {
+lastLabelClick = null;
+setSelection([]);
+setLabelSelection([labelHit.id]);
+render();
+deferLabelEdit(labelHit, startWorld);
+return;
+}
+const prev = lastLabelClick;
+lastLabelClick = { id: labelHit.id, x: startWorld.x, y: startWorld.y, at: Date.now() };
+if (
+prev &&
+prev.id === labelHit.id &&
+Date.now() - prev.at < 500 &&
+Math.abs(startWorld.x - prev.x) <= GRID &&
+Math.abs(startWorld.y - prev.y) <= GRID
+) {
+lastLabelClick = null;
+setSelection([]);
+setLabelSelection([labelHit.id]);
+render();
+deferLabelEdit(labelHit, startWorld);
+return;
+}
+if (armLabelCopyGrab(labelHit, startWorld, startClient, ev)) return;
+if (isSelectionModifier(ev)) {
+applyEditorSelection({ kind: 'label', id: labelHit.id }, true);
+render();
+return;
+}
+const selectedMember = selLabels.has(labelHit.id);
+const duplicateLabel = false;
+if (!duplicateLabel && !selectedMember) {
+setSelection([]);
+setLabelSelection([labelHit.id]);
+}
+if (!duplicateLabel && selectedMember && multi.size) {
+beginObjectMove([...multi], [...selLabels], startWorld, startClient);
+return;
+}
+const startAnchors = new Map();
+for (const id of selLabels) {
+const l = circuit.labels.get(id);
+if (l) startAnchors.set(id, { x: l.anchorWorld().x, y: l.anchorWorld().y });
+}
+drag = {
+mode: 'labelmove',
+labelId: labelHit.id,
+startClient,
+startWorld,
+startAnchors,
+moved: false,
+committed: false,
+rubber: null,
+duplicate: duplicateLabel,
+};
+render();
+}
+function pressOnWire(wireHit, ev, startWorld, startClient) {
+const net = wireHit.net;
+if (net.terminals.length === 0) {
+const floatingKey = `${net.id}:${wireHit.branch}:${wireHit.seg}`;
+const floatingKeys = isSelectionModifier(ev) || selectedWires.has(floatingKey)
+? new Set([...selectedWires, floatingKey]) : new Set([floatingKey]);
+if (floatingWireDragAt(wireHit, startWorld, startClient, ev, floatingKeys)) return;
+}
+const key = `${net.id}:${wireHit.branch}:${wireHit.seg}`;
+const now = Date.now();
+const prevWireClick = lastWireClick;
+lastWireClick = { key, x: startWorld.x, y: startWorld.y, at: now };
+const doubleWireClick = ev.detail >= 2 ||
+(prevWireClick &&
+prevWireClick.key === key &&
+now - prevWireClick.at < 500 &&
+Math.abs(startWorld.x - prevWireClick.x) <= GRID &&
+Math.abs(startWorld.y - prevWireClick.y) <= GRID);
+if (!isSelectionModifier(ev) && diagonalSegmentDragAt(wireHit, startWorld, startClient, ev, { doubleWireClick })) return;
+const moveKeys = isSelectionModifier(ev) || selectedWires.has(key)
+? new Set([...selectedWires, key])
+: new Set([key]);
+for (const selectedKey of [...moveKeys]) if (isDiagonalWireKey(selectedKey)) moveKeys.delete(selectedKey);
+if (!moveKeys.size) {
+toggleWireKey(key);
+render();
+return;
+}
+const runs = collectWireRuns(moveKeys);
+beginWireSegDrag(runs, net, wireHit, {
+startWorld, startClient, ev, key, startSnapshot: snapshot(),
+extra: {
+doubleWireClick,
+branchGrab: (ev.ctrlKey || ev.metaKey) && !ev.shiftKey,
+endGrab: isSelectionModifier(ev) || selectedWires.has(key) ? null : openWireEndNear(net, startWorld),
+},
+});
+}
 function canvasMouseDown(ev) {
 if (analysisPick && ev.button === 0) {
 ev.preventDefault();
@@ -76066,104 +76160,7 @@ return;
 }
 }
 if (moveMode) {
-const moveWireHit = pickWire(startWorld);
-const moveLabelHit = pickLabel(startWorld) || annotationTextAt(startWorld) ||
-annotationGeometryAt(startWorld);
-const componentRef = [...multi].find((refdes) => {
-const box = circuit.components.get(refdes)?.bboxWorld();
-const source = { x: snap(startWorld.x), y: snap(startWorld.y) };
-return box && source.x >= box.x && source.x <= box.x + box.w &&
-source.y >= box.y && source.y <= box.y + box.h;
-}) || null;
-const refdes = selectedSetMoveSource({
-selectedRefs: multi,
-components: circuit.components,
-componentRef,
-wire: moveWireHit,
-label: moveLabelHit,
-selectedWireKeys: selectedWires,
-selectedNetIds: selectedNets,
-touchedNetIds: netsTouching([...multi]),
-selectedLabelIds: selLabels,
-});
-if (refdes) {
-cursor = { x: snap(startWorld.x), y: snap(startWorld.y) };
-armModalMove({ refdes }, startWorld, startClient);
-return;
-}
-if (moveMode === 'detached' && moveWireHit) {
-const before = snapshot();
-beginPreviewTransaction(before);
-const previewHitNet = circuit.nets.get(moveWireHit.net.id);
-if (!previewHitNet) {
-cancelPreviewTransaction();
-return;
-}
-const previewHit = { ...moveWireHit, net: previewHitNet };
-const key = `${moveWireHit.net.id}:${moveWireHit.branch}:${moveWireHit.seg}`;
-const selected = ev.shiftKey || selectedWires.has(key)
-? new Set([...selectedWires, key])
-: new Set([key]);
-const byNet = new Map();
-for (const selectedKey of selected) {
-const wire = keyToWire(selectedKey);
-if (!byNet.has(wire.netId)) byNet.set(wire.netId, []);
-byNet.get(wire.netId).push({ branch: wire.branch, segment: wire.segment });
-}
-const detachedIds = new Set();
-for (const [id, segments] of byNet) {
-const net = circuit.nets.get(id);
-if (!net) continue;
-const result = splitDetachedWireNet(net, segments, new Set());
-for (const detachedId of result.selectedNetIds) detachedIds.add(detachedId);
-}
-const detachedKeys = new Set();
-for (const id of detachedIds) {
-const net = circuit.nets.get(id);
-for (const [branch, path] of (net?.paths() || []).entries()) {
-for (let segment = 1; segment < path.length; segment++) {
-detachedKeys.add(`${id}:${branch}:${segment}`);
-}
-}
-}
-if (detachedKeys.size && floatingWireDragAt(previewHit, startWorld, startClient, ev, detachedKeys)) {
-drag.startSnapshot = before;
-drag.modal = true;
-movePending = true;
-return;
-}
-cancelPreviewTransaction();
-}
-if (moveWireHit && moveWireHit.net.terminals.length === 0) {
-const key = `${moveWireHit.net.id}:${moveWireHit.branch}:${moveWireHit.seg}`;
-if (floatingWireDragAt(moveWireHit, startWorld, startClient, ev, new Set([key]))) {
-drag.modal = true;
-movePending = true;
-return;
-}
-}
-if (moveWireHit) {
-managedWireDragAt(moveWireHit, startWorld, startClient, ev, true);
-movePending = true;
-return;
-}
-const moveHit = pickAt(startWorld);
-if (moveHit?.refdes && circuit.components.has(moveHit.refdes)) {
-cursor = { x: snap(startWorld.x), y: snap(startWorld.y) };
-armModalMove(moveHit, startWorld, startClient);
-return;
-}
-const labelHit = pickLabel(startWorld) || annotationTextAt(startWorld);
-if (labelHit) {
-armModalLabelMove(labelHit, startWorld, startClient);
-return;
-}
-const annotationHit = annotationGeometryAt(startWorld) || annotationEndpointAt(startWorld)?.label;
-if (annotationHit) {
-armModalLabelMove(annotationHit, startWorld, startClient);
-return;
-}
-hintLine(`${moveMode === 'detached' ? 'detached move' : 'move'}: click a component, label, or wire`);
+pressInMoveMode(ev, startWorld, startClient);
 return;
 }
 const countHit = !isSelectionModifier(ev) && mode === 'normal' ? busCountAt(startWorld) : null;
@@ -76292,65 +76289,7 @@ const preferredWire = preferred?.startsWith('wire:')
 const pick = preferredWire ? { kind: 'wire', hit: preferredWire } : top;
 const labelHit = pick?.kind === 'label' ? pick.label : null;
 if (labelHit) {
-const a = labelHit.anchorWorld();
-cursor = { x: snap(a.x), y: snap(a.y) };
-if (ev.detail >= 2) {
-lastLabelClick = null;
-setSelection([]);
-setLabelSelection([labelHit.id]);
-render();
-deferLabelEdit(labelHit, startWorld);
-return;
-}
-const prev = lastLabelClick;
-lastLabelClick = { id: labelHit.id, x: startWorld.x, y: startWorld.y, at: Date.now() };
-if (
-prev &&
-prev.id === labelHit.id &&
-Date.now() - prev.at < 500 &&
-Math.abs(startWorld.x - prev.x) <= GRID &&
-Math.abs(startWorld.y - prev.y) <= GRID
-) {
-lastLabelClick = null;
-setSelection([]);
-setLabelSelection([labelHit.id]);
-render();
-deferLabelEdit(labelHit, startWorld);
-return;
-}
-if (armLabelCopyGrab(labelHit, startWorld, startClient, ev)) return;
-if (isSelectionModifier(ev)) {
-applyEditorSelection({ kind: 'label', id: labelHit.id }, true);
-render();
-return;
-}
-const selectedMember = selLabels.has(labelHit.id);
-const duplicateLabel = false;
-if (!duplicateLabel && !selectedMember) {
-setSelection([]);
-setLabelSelection([labelHit.id]);
-}
-if (!duplicateLabel && selectedMember && multi.size) {
-beginObjectMove([...multi], [...selLabels], startWorld, startClient);
-return;
-}
-const startAnchors = new Map();
-for (const id of selLabels) {
-const l = circuit.labels.get(id);
-if (l) startAnchors.set(id, { x: l.anchorWorld().x, y: l.anchorWorld().y });
-}
-drag = {
-mode: 'labelmove',
-labelId: labelHit.id,
-startClient,
-startWorld,
-startAnchors,
-moved: false,
-committed: false,
-rubber: null,
-duplicate: duplicateLabel,
-};
-render();
+pressOnLabel(labelHit, ev, startWorld, startClient);
 return;
 }
 lastLabelClick = null;
@@ -76385,42 +76324,7 @@ return;
 }
 const wireHit = pick?.kind === 'wire' ? pick.hit : null;
 if (wireHit) {
-const net = wireHit.net;
-if (net.terminals.length === 0) {
-const floatingKey = `${net.id}:${wireHit.branch}:${wireHit.seg}`;
-const floatingKeys = isSelectionModifier(ev) || selectedWires.has(floatingKey)
-? new Set([...selectedWires, floatingKey]) : new Set([floatingKey]);
-if (floatingWireDragAt(wireHit, startWorld, startClient, ev, floatingKeys)) return;
-}
-const key = `${net.id}:${wireHit.branch}:${wireHit.seg}`;
-const now = Date.now();
-const prevWireClick = lastWireClick;
-lastWireClick = { key, x: startWorld.x, y: startWorld.y, at: now };
-const doubleWireClick = ev.detail >= 2 ||
-(prevWireClick &&
-prevWireClick.key === key &&
-now - prevWireClick.at < 500 &&
-Math.abs(startWorld.x - prevWireClick.x) <= GRID &&
-Math.abs(startWorld.y - prevWireClick.y) <= GRID);
-if (!isSelectionModifier(ev) && diagonalSegmentDragAt(wireHit, startWorld, startClient, ev, { doubleWireClick })) return;
-const moveKeys = isSelectionModifier(ev) || selectedWires.has(key)
-? new Set([...selectedWires, key])
-: new Set([key]);
-for (const selectedKey of [...moveKeys]) if (isDiagonalWireKey(selectedKey)) moveKeys.delete(selectedKey);
-if (!moveKeys.size) {
-toggleWireKey(key);
-render();
-return;
-}
-const runs = collectWireRuns(moveKeys);
-beginWireSegDrag(runs, net, wireHit, {
-startWorld, startClient, ev, key, startSnapshot: snapshot(),
-extra: {
-doubleWireClick,
-branchGrab: (ev.ctrlKey || ev.metaKey) && !ev.shiftKey,
-endGrab: isSelectionModifier(ev) || selectedWires.has(key) ? null : openWireEndNear(net, startWorld),
-},
-});
+pressOnWire(wireHit, ev, startWorld, startClient);
 return;
 }
 if (hit && circuit.components.has(hit.refdes)) {
@@ -76824,6 +76728,256 @@ return pendingPlace?.startWorld
 ? constrainedWorld(pendingPlace.startWorld, current, shiftKey)
 : current;
 }
+function dragBlockResize(ev, w, movedOut) {
+if (!movedOut) return;
+drag.moved = true;
+drag.lastPointer = { clientX: ev.clientX, clientY: ev.clientY };
+const rect = resizeRect(drag.origin, drag.handle, w, { symmetric: ev.ctrlKey || ev.metaKey, square: ev.shiftKey, step: 2 * GRID });
+const rectKey = `${rect.x},${rect.y},${rect.w},${rect.h}`;
+if (drag.appliedRect === rectKey) return;
+drag.appliedRect = rectKey;
+try {
+circuit = loadDocument(JSON.parse(drag.startSnapshot));
+circuit.resizeBlock(drag.refdes, rect);
+drag.invalid = false;
+drag.previewRevision = (drag.previewRevision || 0) + 1;
+renderCanvas(`${modelRevision}:blockresize:${drag.previewRevision}`);
+} catch (error) {
+circuit = loadDocument(JSON.parse(drag.startSnapshot));
+drag.invalid = true;
+drag.invalidReason = error.message;
+drag.previewRevision = (drag.previewRevision || 0) + 1;
+renderCanvas(`${modelRevision}:blockresize:${drag.previewRevision}`);
+}
+}
+function dragBoxResize(ev, w, movedOut) {
+if (!movedOut && !drag.moved) return;
+drag.moved = true;
+restoreBoxState(drag.label, drag.startBox);
+drag.lastPointer = { clientX: ev.clientX, clientY: ev.clientY };
+const rect = resizeRect(drag.origin, drag.handle, w, { symmetric: ev.ctrlKey || ev.metaKey, square: ev.shiftKey, min: GRID });
+drag.label.resizeBox(rect);
+restackPlotRows(drag.label);
+const o = drag.origin;
+const d = { x0: rect.x - o.x, y0: rect.y - o.y, x1: rect.x + rect.w - o.x - o.w, y1: rect.y + rect.h - o.y - o.h };
+const grow = { w: d.x1 - d.x0, h: d.y1 - d.y0 };
+const all = [{ origin: o }, ...(drag.others || [])];
+const before = (b) => ({
+above: all.filter((a) => a.origin !== b && a.origin.y + a.origin.h <= b.y && a.origin.x < b.x + b.w && b.x < a.origin.x + a.origin.w).length,
+left: all.filter((a) => a.origin !== b && a.origin.x + a.origin.w <= b.x && a.origin.y < b.y + b.h && b.y < a.origin.y + a.origin.h).length,
+});
+const mine = before(o);
+for (const other of drag.others || []) {
+restoreBoxState(other.label, other.startBox);
+const b = other.origin;
+const theirs = before(b);
+const sx = (theirs.left - mine.left) * grow.w;
+const sy = (theirs.above - mine.above) * grow.h;
+const x0 = b.x + d.x0 + sx; const y0 = b.y + d.y0 + sy;
+const x1 = Math.max(x0 + GRID, b.x + b.w + d.x1 + sx); const y1 = Math.max(y0 + GRID, b.y + b.h + d.y1 + sy);
+if (sx || sy) shiftBoxGroup(other.label, sx, sy);
+other.label.resizeBox({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
+restackPlotRows(other.label);
+}
+markModelChanged(false);
+scheduleInteractionRender();
+}
+function dragWireRuns(movedWorld, movedOut) {
+if (movedOut) drag.moved = true;
+if (drag.moved) {
+cursor = snappedWorld(movedWorld);
+if (!drag.committed) {
+drag.committed = true;
+for (const r of drag.runs) {
+if (r.net.branches && r.net.branches[r.branch]) r.net.branches[r.branch] = r.pts;
+else r.net.route = r.pts;
+}
+}
+const axis = drag.orient === 'h' ? movedWorld.y : movedWorld.x;
+const delta = axis - drag.startAxis;
+if (drag.appliedDelta === snap(delta)) {
+scheduleInteractionRender();
+return;
+}
+drag.appliedDelta = snap(delta);
+restoreManagedNetSnapshots(drag.netSnapshots);
+for (const r of drag.runs) {
+const paths = r.net.branches?.length
+? r.net.branches
+: r.net.route && r.net.route.length >= 2
+? [r.net.route]
+: [r.net.points()];
+r.pts = paths[r.branch] || paths[0];
+r.line = r.startLine;
+}
+for (const r of drag.runs) {
+const target = r.startLine + delta;
+moveManagedWireRun(r, target);
+}
+markModelChanged();
+scheduleInteractionRender();
+}
+}
+function dragFloatingWire(movedWorld, movedOut) {
+if (movedOut) drag.moved = true;
+if (drag.moved) {
+const dx = snap(movedWorld.x) - snap(drag.startWorld.x);
+const dy = snap(movedWorld.y) - snap(drag.startWorld.y);
+for (const f of drag.fragments) {
+const points = f.orig.map((p) => ({ x: p.x + dx, y: p.y + dy }));
+if (f.net.branches?.[f.branch]) f.net.branches[f.branch] = points;
+if (f.branch === 0) f.net.route = points;
+}
+cursor = snappedWorld(movedWorld);
+markModelChanged();
+}
+scheduleInteractionRender();
+}
+function dragLabels(movedWorld, movedOut) {
+if (movedOut) drag.moved = true;
+if (drag.moved) {
+if (!drag.committed) {
+if (drag.duplicate) {
+copySelection();
+const anchor = clipboard?.anchor;
+if (anchor) {
+cursor = { ...anchor };
+pasteClipboard();
+}
+drag.startAnchors = new Map(selectedLabels().map((l) => [l.id, { x: l.anchorWorld().x, y: l.anchorWorld().y }]));
+drag.labelId = selLabel;
+hintLine('duplicated selection — dragging the copy');
+} else if (!drag.modal) {
+recordHistoryEntry(snapshot(), true, 'defer');
+}
+drag.committed = true;
+}
+const delta = snappedDragDelta(drag.startWorld, movedWorld);
+moveLabelOriginsOnce(drag.startAnchors, delta.dx, delta.dy);
+const primary = circuit.labels.get(drag.labelId);
+if (primary) {
+const a = primary.anchorWorld();
+cursor = { x: a.x, y: a.y };
+}
+markModelChanged(false);
+}
+scheduleInteractionRender();
+}
+function dragParts(movedWorld, movedOut) {
+if (movedOut) drag.moved = true;
+if (drag.moved) {
+if (!previewTransaction) beginPreviewTransaction(drag.startSnapshot);
+const moved = new Map();
+if (!drag.committed) {
+if (drag.duplicate) {
+const savedClipboard = clipboard;
+if (copySelection({ quiet: true })) {
+const anchor = clipboard?.anchor;
+if (anchor) {
+cursor = { ...anchor };
+pasteClipboard({ recordHistory: false, connect: false });
+}
+}
+clipboard = savedClipboard;
+drag.origins = new Map(selectedComps().map((c) => [c.refdes, { x: c.transform.x, y: c.transform.y }]));
+drag.labelOrigins = new Map(selectedLabels().map((l) => [l.id, { x: l.anchorWorld().x, y: l.anchorWorld().y, side: l.netSide }]));
+hintLine('duplicated selection — dragging the copy');
+}
+if (drag.detached) {
+const selectedNetIds = detachMoveComponents(drag);
+drag.detachedWireRoutes = new Map(
+[...selectedNetIds]
+.map((id) => [id, captureNetGeometry(circuit.nets.get(id))])
+.filter(([, saved]) => saved),
+);
+}
+drag.netRoutes = new Map();
+drag.touchedNetIds = netsTouching([...drag.origins.keys()]);
+drag.selectedNetIds = selectedCompleteNetIds({
+selectedNetIds: selectedNets,
+nets: circuit.nets,
+selectedRefs: [...drag.origins.keys()],
+});
+const capturedNetIds = new Set([...drag.touchedNetIds, ...drag.selectedNetIds]);
+for (const id of drag.detached ? [] : capturedNetIds) {
+const net = circuit.nets.get(id);
+if (net) drag.netRoutes.set(id, captureNetGeometry(net));
+}
+drag.carry = carriedJunctions(capturedNetIds);
+const movingRefs = new Set(drag.origins.keys());
+drag.riderLabelOrigins = new Map();
+for (const id of drag.netRoutes.keys()) {
+const net = circuit.nets.get(id);
+const rigid = net && (net.terminals.length
+? net.terminals.every((t) => movingRefs.has(t.comp))
+: drag.selectedNetIds.has(id));
+if (!rigid) continue;
+for (const label of circuit.netLabels(net)) {
+if (drag.labelOrigins?.has(label.id)) continue;
+const anchor = label.anchorWorld();
+drag.riderLabelOrigins.set(label.id, { x: anchor.x, y: anchor.y, side: label.netSide });
+}
+}
+drag.committed = true;
+}
+const delta = snappedDragDelta(drag.startWorld, movedWorld);
+if (drag.appliedDelta?.origins === drag.origins &&
+drag.appliedDelta.dx === delta.dx && drag.appliedDelta.dy === delta.dy) return;
+drag.appliedDelta = { origins: drag.origins, dx: delta.dx, dy: delta.dy };
+const applyDragStep = (delta) => {
+let ok = true;
+moved.clear();
+for (const [r, o] of drag.origins) {
+const c = circuit.components.get(r);
+if (!c) continue;
+const nx = o.x + delta.dx;
+const ny = o.y + delta.dy;
+c.transform.x = nx;
+c.transform.y = ny;
+moved.set(r, { dx: nx - o.x, dy: ny - o.y });
+}
+if (drag.labelOrigins) {
+moveLabelOriginsOnce(new Map([...drag.labelOrigins].filter(([id]) => {
+const label = circuit.labels.get(id);
+return label && !label.owner && !label.netId;
+})), delta.dx, delta.dy);
+}
+for (const [id, saved] of drag.netRoutes || []) {
+const net = circuit.nets.get(id);
+if (!net) continue;
+translateNetGeometry(net, saved, 0, 0);
+const selectedOnly = drag.selectedNetIds?.has(id) && !drag.touchedNetIds?.has(id);
+if (selectedOnly && !net.terminals.length) {
+translateNetGeometry(net, saved, delta.dx, delta.dy);
+} else {
+const carry = drag.carry?.get(id);
+const netMoved = carry ? Object.assign(new Map(moved), { carry }) : moved;
+if (rerouteNet(net, netMoved) === false) ok = false;
+}
+}
+for (const [id, saved] of drag.detachedWireRoutes || []) {
+const net = circuit.nets.get(id);
+if (net) translateNetGeometry(net, saved, delta.dx, delta.dy);
+}
+for (const [id, o] of [...drag.labelOrigins || [], ...drag.riderLabelOrigins || []]) {
+const l = circuit.labels.get(id);
+if (!l?.netId) continue;
+if (o.side) l.netSide = o.side;
+moveLabelSafely(l, o.x + delta.dx, o.y + delta.dy);
+}
+return ok;
+};
+let shown = delta;
+if (!applyDragStep(delta)) {
+shown = drag.goodDelta?.origins === drag.origins ? drag.goodDelta : { dx: 0, dy: 0 };
+applyDragStep(shown);
+} else drag.goodDelta = { origins: drag.origins, dx: delta.dx, dy: delta.dy };
+if (drag.detached) circuit.syncJunctionSolders();
+cursor = { x: drag.startCursor.x + shown.dx, y: drag.startCursor.y + shown.dy };
+markModelChanged();
+}
+scheduleInteractionRender();
+}
 function canvasMouseMove(ev) {
 if (quickAdd) return;
 const { w, cursorChanged } = updateCursorFromEvent(ev);
@@ -76885,26 +77039,7 @@ return;
 }
 if (movedOut) lastSchematicComponentClick = null;
 if (drag.mode === 'blockresize') {
-if (!movedOut) return;
-drag.moved = true;
-drag.lastPointer = { clientX: ev.clientX, clientY: ev.clientY };
-const rect = resizeRect(drag.origin, drag.handle, w, { symmetric: ev.ctrlKey || ev.metaKey, square: ev.shiftKey, step: 2 * GRID });
-const rectKey = `${rect.x},${rect.y},${rect.w},${rect.h}`;
-if (drag.appliedRect === rectKey) return;
-drag.appliedRect = rectKey;
-try {
-circuit = loadDocument(JSON.parse(drag.startSnapshot));
-circuit.resizeBlock(drag.refdes, rect);
-drag.invalid = false;
-drag.previewRevision = (drag.previewRevision || 0) + 1;
-renderCanvas(`${modelRevision}:blockresize:${drag.previewRevision}`);
-} catch (error) {
-circuit = loadDocument(JSON.parse(drag.startSnapshot));
-drag.invalid = true;
-drag.invalidReason = error.message;
-drag.previewRevision = (drag.previewRevision || 0) + 1;
-renderCanvas(`${modelRevision}:blockresize:${drag.previewRevision}`);
-}
+dragBlockResize(ev, w, movedOut);
 return;
 }
 if (drag.mode === 'bubblemove') {
@@ -76914,36 +77049,7 @@ if (drag.frame) moveLinkBubble(drag.refdes, { x: drag.frame.x + w.x - drag.start
 return;
 }
 if (drag.mode === 'boxresize') {
-if (!movedOut && !drag.moved) return;
-drag.moved = true;
-restoreBoxState(drag.label, drag.startBox);
-drag.lastPointer = { clientX: ev.clientX, clientY: ev.clientY };
-const rect = resizeRect(drag.origin, drag.handle, w, { symmetric: ev.ctrlKey || ev.metaKey, square: ev.shiftKey, min: GRID });
-drag.label.resizeBox(rect);
-restackPlotRows(drag.label);
-const o = drag.origin;
-const d = { x0: rect.x - o.x, y0: rect.y - o.y, x1: rect.x + rect.w - o.x - o.w, y1: rect.y + rect.h - o.y - o.h };
-const grow = { w: d.x1 - d.x0, h: d.y1 - d.y0 };
-const all = [{ origin: o }, ...(drag.others || [])];
-const before = (b) => ({
-above: all.filter((a) => a.origin !== b && a.origin.y + a.origin.h <= b.y && a.origin.x < b.x + b.w && b.x < a.origin.x + a.origin.w).length,
-left: all.filter((a) => a.origin !== b && a.origin.x + a.origin.w <= b.x && a.origin.y < b.y + b.h && b.y < a.origin.y + a.origin.h).length,
-});
-const mine = before(o);
-for (const other of drag.others || []) {
-restoreBoxState(other.label, other.startBox);
-const b = other.origin;
-const theirs = before(b);
-const sx = (theirs.left - mine.left) * grow.w;
-const sy = (theirs.above - mine.above) * grow.h;
-const x0 = b.x + d.x0 + sx; const y0 = b.y + d.y0 + sy;
-const x1 = Math.max(x0 + GRID, b.x + b.w + d.x1 + sx); const y1 = Math.max(y0 + GRID, b.y + b.h + d.y1 + sy);
-if (sx || sy) shiftBoxGroup(other.label, sx, sy);
-other.label.resizeBox({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
-restackPlotRows(other.label);
-}
-markModelChanged(false);
-scheduleInteractionRender();
+dragBoxResize(ev, w, movedOut);
 return;
 }
 if (drag.mode === 'diagonalseg') {
@@ -77095,204 +77201,19 @@ scheduleInteractionRender();
 return;
 }
 if (drag.mode === 'wireseg') {
-if (movedOut) drag.moved = true;
-if (drag.moved) {
-cursor = snappedWorld(movedWorld);
-if (!drag.committed) {
-drag.committed = true;
-for (const r of drag.runs) {
-if (r.net.branches && r.net.branches[r.branch]) r.net.branches[r.branch] = r.pts;
-else r.net.route = r.pts;
-}
-}
-const axis = drag.orient === 'h' ? movedWorld.y : movedWorld.x;
-const delta = axis - drag.startAxis;
-if (drag.appliedDelta === snap(delta)) {
-scheduleInteractionRender();
-return;
-}
-drag.appliedDelta = snap(delta);
-restoreManagedNetSnapshots(drag.netSnapshots);
-for (const r of drag.runs) {
-const paths = r.net.branches?.length
-? r.net.branches
-: r.net.route && r.net.route.length >= 2
-? [r.net.route]
-: [r.net.points()];
-r.pts = paths[r.branch] || paths[0];
-r.line = r.startLine;
-}
-for (const r of drag.runs) {
-const target = r.startLine + delta;
-moveManagedWireRun(r, target);
-}
-markModelChanged();
-scheduleInteractionRender();
-}
+dragWireRuns(movedWorld, movedOut);
 return;
 }
 if (drag.mode === 'floatingwire') {
-if (movedOut) drag.moved = true;
-if (drag.moved) {
-const dx = snap(movedWorld.x) - snap(drag.startWorld.x);
-const dy = snap(movedWorld.y) - snap(drag.startWorld.y);
-for (const f of drag.fragments) {
-const points = f.orig.map((p) => ({ x: p.x + dx, y: p.y + dy }));
-if (f.net.branches?.[f.branch]) f.net.branches[f.branch] = points;
-if (f.branch === 0) f.net.route = points;
-}
-cursor = snappedWorld(movedWorld);
-markModelChanged();
-}
-scheduleInteractionRender();
+dragFloatingWire(movedWorld, movedOut);
 return;
 }
 if (drag.mode === 'labelmove') {
-if (movedOut) drag.moved = true;
-if (drag.moved) {
-if (!drag.committed) {
-if (drag.duplicate) {
-copySelection();
-const anchor = clipboard?.anchor;
-if (anchor) {
-cursor = { ...anchor };
-pasteClipboard();
-}
-drag.startAnchors = new Map(selectedLabels().map((l) => [l.id, { x: l.anchorWorld().x, y: l.anchorWorld().y }]));
-drag.labelId = selLabel;
-hintLine('duplicated selection — dragging the copy');
-} else if (!drag.modal) {
-recordHistoryEntry(snapshot(), true, 'defer');
-}
-drag.committed = true;
-}
-const delta = snappedDragDelta(drag.startWorld, movedWorld);
-moveLabelOriginsOnce(drag.startAnchors, delta.dx, delta.dy);
-const primary = circuit.labels.get(drag.labelId);
-if (primary) {
-const a = primary.anchorWorld();
-cursor = { x: a.x, y: a.y };
-}
-markModelChanged(false);
-}
-scheduleInteractionRender();
+dragLabels(movedWorld, movedOut);
 return;
 }
 if (drag.mode === 'move') {
-if (movedOut) drag.moved = true;
-if (drag.moved) {
-if (!previewTransaction) beginPreviewTransaction(drag.startSnapshot);
-const moved = new Map();
-if (!drag.committed) {
-if (drag.duplicate) {
-const savedClipboard = clipboard;
-if (copySelection({ quiet: true })) {
-const anchor = clipboard?.anchor;
-if (anchor) {
-cursor = { ...anchor };
-pasteClipboard({ recordHistory: false, connect: false });
-}
-}
-clipboard = savedClipboard;
-drag.origins = new Map(selectedComps().map((c) => [c.refdes, { x: c.transform.x, y: c.transform.y }]));
-drag.labelOrigins = new Map(selectedLabels().map((l) => [l.id, { x: l.anchorWorld().x, y: l.anchorWorld().y, side: l.netSide }]));
-hintLine('duplicated selection — dragging the copy');
-}
-if (drag.detached) {
-const selectedNetIds = detachMoveComponents(drag);
-drag.detachedWireRoutes = new Map(
-[...selectedNetIds]
-.map((id) => [id, captureNetGeometry(circuit.nets.get(id))])
-.filter(([, saved]) => saved),
-);
-}
-drag.netRoutes = new Map();
-drag.touchedNetIds = netsTouching([...drag.origins.keys()]);
-drag.selectedNetIds = selectedCompleteNetIds({
-selectedNetIds: selectedNets,
-nets: circuit.nets,
-selectedRefs: [...drag.origins.keys()],
-});
-const capturedNetIds = new Set([...drag.touchedNetIds, ...drag.selectedNetIds]);
-for (const id of drag.detached ? [] : capturedNetIds) {
-const net = circuit.nets.get(id);
-if (net) drag.netRoutes.set(id, captureNetGeometry(net));
-}
-drag.carry = carriedJunctions(capturedNetIds);
-const movingRefs = new Set(drag.origins.keys());
-drag.riderLabelOrigins = new Map();
-for (const id of drag.netRoutes.keys()) {
-const net = circuit.nets.get(id);
-const rigid = net && (net.terminals.length
-? net.terminals.every((t) => movingRefs.has(t.comp))
-: drag.selectedNetIds.has(id));
-if (!rigid) continue;
-for (const label of circuit.netLabels(net)) {
-if (drag.labelOrigins?.has(label.id)) continue;
-const anchor = label.anchorWorld();
-drag.riderLabelOrigins.set(label.id, { x: anchor.x, y: anchor.y, side: label.netSide });
-}
-}
-drag.committed = true;
-}
-const delta = snappedDragDelta(drag.startWorld, movedWorld);
-if (drag.appliedDelta?.origins === drag.origins &&
-drag.appliedDelta.dx === delta.dx && drag.appliedDelta.dy === delta.dy) return;
-drag.appliedDelta = { origins: drag.origins, dx: delta.dx, dy: delta.dy };
-const applyDragStep = (delta) => {
-let ok = true;
-moved.clear();
-for (const [r, o] of drag.origins) {
-const c = circuit.components.get(r);
-if (!c) continue;
-const nx = o.x + delta.dx;
-const ny = o.y + delta.dy;
-c.transform.x = nx;
-c.transform.y = ny;
-moved.set(r, { dx: nx - o.x, dy: ny - o.y });
-}
-if (drag.labelOrigins) {
-moveLabelOriginsOnce(new Map([...drag.labelOrigins].filter(([id]) => {
-const label = circuit.labels.get(id);
-return label && !label.owner && !label.netId;
-})), delta.dx, delta.dy);
-}
-for (const [id, saved] of drag.netRoutes || []) {
-const net = circuit.nets.get(id);
-if (!net) continue;
-translateNetGeometry(net, saved, 0, 0);
-const selectedOnly = drag.selectedNetIds?.has(id) && !drag.touchedNetIds?.has(id);
-if (selectedOnly && !net.terminals.length) {
-translateNetGeometry(net, saved, delta.dx, delta.dy);
-} else {
-const carry = drag.carry?.get(id);
-const netMoved = carry ? Object.assign(new Map(moved), { carry }) : moved;
-if (rerouteNet(net, netMoved) === false) ok = false;
-}
-}
-for (const [id, saved] of drag.detachedWireRoutes || []) {
-const net = circuit.nets.get(id);
-if (net) translateNetGeometry(net, saved, delta.dx, delta.dy);
-}
-for (const [id, o] of [...drag.labelOrigins || [], ...drag.riderLabelOrigins || []]) {
-const l = circuit.labels.get(id);
-if (!l?.netId) continue;
-if (o.side) l.netSide = o.side;
-moveLabelSafely(l, o.x + delta.dx, o.y + delta.dy);
-}
-return ok;
-};
-let shown = delta;
-if (!applyDragStep(delta)) {
-shown = drag.goodDelta?.origins === drag.origins ? drag.goodDelta : { dx: 0, dy: 0 };
-applyDragStep(shown);
-} else drag.goodDelta = { origins: drag.origins, dx: delta.dx, dy: delta.dy };
-if (drag.detached) circuit.syncJunctionSolders();
-cursor = { x: drag.startCursor.x + shown.dx, y: drag.startCursor.y + shown.dy };
-markModelChanged();
-}
-scheduleInteractionRender();
-return;
+dragParts(movedWorld, movedOut);
 }
 }
 function canvasMouseUp(ev) {
@@ -77306,6 +77227,196 @@ if (!next) return;
 selectStackedKey(next);
 hintLine(`selected ${stackedKeyName(next)} (${click.candidates.indexOf(next) + 1}/${click.candidates.length}) · click again for the next`);
 render();
+}
+function dropWireRuns() {
+if (drag.modal) {
+render();
+return true;
+}
+const anyMoved = drag.runs.some((r) => JSON.stringify(r.pts) !== JSON.stringify(r.orig));
+if (!drag.moved || !anyMoved) {
+cancelPreviewTransaction();
+if (drag.extend) {
+toggleWireKey(drag.key);
+} else {
+selectedNets.clear();
+setSelection([]);
+selectedWires = new Set([drag.key]);
+selectedWire = keyToWire(drag.key);
+}
+if (drag.doubleWireClick) {
+setSelection([]);
+selectedWire = null;
+selectedWires.clear();
+selectedNets = new Set([drag.net.id]);
+cursor = { x: snap(drag.startWorld.x), y: snap(drag.startWorld.y) };
+drag = null;
+render();
+return true;
+}
+drag = null;
+render();
+return true;
+}
+try {
+for (const r of drag.runs) {
+if (r.branch !== undefined && r.net.branches && r.net.branches[r.branch]) {
+r.net.branches[r.branch] = r.pts.map((p) => ({ ...p }));
+if (r.branch === 0) r.net.route = r.net.branches[0].map((p) => ({ ...p }));
+} else {
+r.net.route = r.pts.map((p) => ({ ...p }));
+}
+}
+for (const r of drag.runs) {
+const collapsedInterior = r.orig.length > r.pts.length &&
+r.pts.length === 2 &&
+r.endpointMeta?.start?.type === 'terminal' &&
+r.endpointMeta?.end?.type === 'terminal';
+if (collapsedInterior) {
+r.net._wireRunHint = {
+branch: r.branch,
+orient: r.orient,
+orig: r.orig.map((p) => ({ ...p })),
+endpoints: r.pts.map((p) => ({ ...p })),
+};
+} else if (r.net._wireRunHint?.branch === r.branch) {
+r.net._wireRunHint = null;
+}
+}
+const touchedNets = new Set(drag.runs.map((r) => r.net.id));
+const literalNets = new Set(drag.runs.filter((r) => r.junctionBridge).map((r) => r.net.id));
+const expectedJunctions = new Map();
+for (const r of drag.runs) {
+if (!r.junctionBridge) continue;
+if (!expectedJunctions.has(r.net.id)) expectedJunctions.set(r.net.id, []);
+expectedJunctions.get(r.net.id).push(
+{ from: { ...r.endpointMeta.start.point }, point: { ...r.pts[0] } },
+{ from: { ...r.endpointMeta.end.point }, point: { ...r.pts[r.pts.length - 1] } },
+);
+}
+for (const id of touchedNets) {
+const net = circuit.nets.get(id);
+if (!net) continue;
+const saved = drag.netSnapshots?.get(id);
+if (saved?.wireStyles) {
+net.wireStyles = cloneWireStyles(saved.wireStyles);
+const previousPaths = saved.branches || (saved.route ? [saved.route] : []);
+circuit._reanchorWireArrowheads(net, previousPaths, net.paths(), saved.wireStyles);
+}
+if (!literalNets.has(id)) {
+rerouteNet(net);
+}
+circuit._reduceNet(net);
+if (literalNets.has(id)) syncManagedRoute(net);
+for (const expected of expectedJunctions.get(id) || []) {
+const point = expected.point;
+const moved = point.x !== expected.from.x || point.y !== expected.from.y;
+if (!moved) continue;
+if ([...circuit.components.values()].some((c) => c.worldTerminals().some((t) => t.x === point.x && t.y === point.y))) {
+throw new Error(`managed bridge junction landed on a component pin on ${id}`);
+}
+}
+}
+circuit.syncJunctionSolders();
+const collision = newCrossNetOverlap(drag.startSnapshot, touchedNets);
+if (collision) throw new Error(`the wire overlaps net ${collision}`);
+const bodyViolation = newWireBodyViolation(drag.startSnapshot, touchedNets);
+if (bodyViolation) throw new Error(bodyViolation);
+if (snapshot() !== drag.startSnapshot) {
+markModelChanged();
+recordHistoryEntry(drag.startSnapshot, true, 'none');
+commitPreviewTransaction();
+} else {
+cancelPreviewTransaction();
+}
+} catch (err) {
+if (previewTransaction) cancelPreviewTransaction();
+else {
+circuit = Circuit.fromJSON(JSON.parse(drag.startSnapshot));
+markModelChanged();
+}
+logLine(`wire drag canceled: ${err.message}`, 'error');
+drag = null;
+render();
+return true;
+}
+return false;
+}
+function dropFloatingWire() {
+if (drag.modal) {
+render();
+return true;
+}
+if (!drag.moved) {
+cancelPreviewTransaction();
+if (drag.extend) {
+toggleWireKey(drag.key);
+} else {
+setSelection([]);
+selectedWires = new Set([drag.key]);
+syncSelectedWire();
+}
+} else {
+const attachments = (drag.fragments || []).map((f) => ({
+f,
+points: (f.net.branches?.[f.branch] || (f.branch === 0 ? f.net.route : null))?.map((p) => ({ ...p })),
+}));
+const activeById = new Map();
+for (const { f, points: original } of attachments) {
+let activeNet = activeById.get(f.net.id) || f.net;
+if (!original || original.length < 2) continue;
+for (const point of [original[0], original.at(-1)]) {
+const paths = activeNet.paths();
+const branch = paths.findIndex((candidate) =>
+candidate[0]?.x === point.x && candidate[0]?.y === point.y ||
+candidate.at(-1)?.x === point.x && candidate.at(-1)?.y === point.y);
+if (branch < 0) continue;
+const endpoint = paths[branch][0]?.x === point.x && paths[branch][0]?.y === point.y ? 0 : paths[branch].length - 1;
+const term = [...circuit.components.values()].flatMap((c) => c.worldTerminals().map((t) => ({ ...t, refdes: c.refdes })))
+.find((t) => t.x === point.x && t.y === point.y);
+if (term) {
+try {
+activeNet = circuit.attachWireEndpoint(activeNet, branch, endpoint, `${term.refdes}.${term.name}`);
+activeById.set(f.net.id, activeNet);
+} catch (err) { logLine(err.message); }
+continue;
+}
+const other = exactWireTargetAt(point, activeNet.id);
+if (other && !other.ambiguous) {
+try {
+activeNet = circuit.attachWireEndpoint(activeNet, branch, endpoint, other);
+activeById.set(f.net.id, activeNet);
+} catch (err) { logLine(err.message); }
+} else if (other?.ambiguous) {
+logLine('The wire end is on a crossing, and wires that cross do not connect. Click one wire.');
+}
+}
+}
+circuit.syncJunctionSolders();
+if (snapshot() !== drag.startSnapshot) {
+markModelChanged();
+recordHistoryEntry(drag.startSnapshot, true, 'none');
+commitPreviewTransaction();
+} else {
+cancelPreviewTransaction();
+}
+}
+return false;
+}
+function placeShapeAtRelease(ev, w, movedWorld) {
+const pick = labelMode === 'box' && !drag.moved && !annotationStart ? stackedSelectionCandidates(w)[0] : null;
+if (pick) {
+const [kind, ...rest] = pick.split(':');
+applyEditorSelection({ kind, id: rest.join(':') }, true);
+if (kind === 'wire') syncSelectedNetSolders();
+hintLine('BOX: click objects to add them · Enter boxes them · click paper for a free box');
+render();
+} else if (drag.moved) {
+if (!annotationStart) annotationStart = { x: snap(drag.startWorld.x), y: snap(drag.startWorld.y) };
+placeShapeAnnotation(movedWorld, labelMode === 'box' ? snappedWorld(movedWorld) : draftPointAt(w, ev.shiftKey));
+} else {
+placeShapeAnnotation(w, labelMode === 'box' ? null : draftPointAt(w, ev.shiftKey));
+}
 }
 function finishCanvasMouseUp(ev) {
 if (!drag) return;
@@ -77413,176 +77524,9 @@ openContextMenuAt(ev.clientX, ev.clientY);
 return;
 }
 } else if (drag.mode === 'wireseg') {
-if (drag.modal) {
-render();
-return;
-}
-const anyMoved = drag.runs.some((r) => JSON.stringify(r.pts) !== JSON.stringify(r.orig));
-if (!drag.moved || !anyMoved) {
-cancelPreviewTransaction();
-if (drag.extend) {
-toggleWireKey(drag.key);
-} else {
-selectedNets.clear();
-setSelection([]);
-selectedWires = new Set([drag.key]);
-selectedWire = keyToWire(drag.key);
-}
-if (drag.doubleWireClick) {
-setSelection([]);
-selectedWire = null;
-selectedWires.clear();
-selectedNets = new Set([drag.net.id]);
-cursor = { x: snap(drag.startWorld.x), y: snap(drag.startWorld.y) };
-drag = null;
-render();
-return;
-}
-drag = null;
-render();
-return;
-}
-try {
-for (const r of drag.runs) {
-if (r.branch !== undefined && r.net.branches && r.net.branches[r.branch]) {
-r.net.branches[r.branch] = r.pts.map((p) => ({ ...p }));
-if (r.branch === 0) r.net.route = r.net.branches[0].map((p) => ({ ...p }));
-} else {
-r.net.route = r.pts.map((p) => ({ ...p }));
-}
-}
-for (const r of drag.runs) {
-const collapsedInterior = r.orig.length > r.pts.length &&
-r.pts.length === 2 &&
-r.endpointMeta?.start?.type === 'terminal' &&
-r.endpointMeta?.end?.type === 'terminal';
-if (collapsedInterior) {
-r.net._wireRunHint = {
-branch: r.branch,
-orient: r.orient,
-orig: r.orig.map((p) => ({ ...p })),
-endpoints: r.pts.map((p) => ({ ...p })),
-};
-} else if (r.net._wireRunHint?.branch === r.branch) {
-r.net._wireRunHint = null;
-}
-}
-const touchedNets = new Set(drag.runs.map((r) => r.net.id));
-const literalNets = new Set(drag.runs.filter((r) => r.junctionBridge).map((r) => r.net.id));
-const expectedJunctions = new Map();
-for (const r of drag.runs) {
-if (!r.junctionBridge) continue;
-if (!expectedJunctions.has(r.net.id)) expectedJunctions.set(r.net.id, []);
-expectedJunctions.get(r.net.id).push(
-{ from: { ...r.endpointMeta.start.point }, point: { ...r.pts[0] } },
-{ from: { ...r.endpointMeta.end.point }, point: { ...r.pts[r.pts.length - 1] } },
-);
-}
-for (const id of touchedNets) {
-const net = circuit.nets.get(id);
-if (!net) continue;
-const saved = drag.netSnapshots?.get(id);
-if (saved?.wireStyles) {
-net.wireStyles = cloneWireStyles(saved.wireStyles);
-const previousPaths = saved.branches || (saved.route ? [saved.route] : []);
-circuit._reanchorWireArrowheads(net, previousPaths, net.paths(), saved.wireStyles);
-}
-if (!literalNets.has(id)) {
-rerouteNet(net);
-}
-circuit._reduceNet(net);
-if (literalNets.has(id)) syncManagedRoute(net);
-for (const expected of expectedJunctions.get(id) || []) {
-const point = expected.point;
-const moved = point.x !== expected.from.x || point.y !== expected.from.y;
-if (!moved) continue;
-if ([...circuit.components.values()].some((c) => c.worldTerminals().some((t) => t.x === point.x && t.y === point.y))) {
-throw new Error(`managed bridge junction landed on a component pin on ${id}`);
-}
-}
-}
-circuit.syncJunctionSolders();
-const collision = newCrossNetOverlap(drag.startSnapshot, touchedNets);
-if (collision) throw new Error(`the wire overlaps net ${collision}`);
-const bodyViolation = newWireBodyViolation(drag.startSnapshot, touchedNets);
-if (bodyViolation) throw new Error(bodyViolation);
-if (snapshot() !== drag.startSnapshot) {
-markModelChanged();
-recordHistoryEntry(drag.startSnapshot, true, 'none');
-commitPreviewTransaction();
-} else {
-cancelPreviewTransaction();
-}
-} catch (err) {
-if (previewTransaction) cancelPreviewTransaction();
-else {
-circuit = Circuit.fromJSON(JSON.parse(drag.startSnapshot));
-markModelChanged();
-}
-logLine(`wire drag canceled: ${err.message}`, 'error');
-drag = null;
-render();
-return;
-}
+if (dropWireRuns()) return;
 } else if (drag.mode === 'floatingwire') {
-if (drag.modal) {
-render();
-return;
-}
-if (!drag.moved) {
-cancelPreviewTransaction();
-if (drag.extend) {
-toggleWireKey(drag.key);
-} else {
-setSelection([]);
-selectedWires = new Set([drag.key]);
-syncSelectedWire();
-}
-} else {
-const attachments = (drag.fragments || []).map((f) => ({
-f,
-points: (f.net.branches?.[f.branch] || (f.branch === 0 ? f.net.route : null))?.map((p) => ({ ...p })),
-}));
-const activeById = new Map();
-for (const { f, points: original } of attachments) {
-let activeNet = activeById.get(f.net.id) || f.net;
-if (!original || original.length < 2) continue;
-for (const point of [original[0], original.at(-1)]) {
-const paths = activeNet.paths();
-const branch = paths.findIndex((candidate) =>
-candidate[0]?.x === point.x && candidate[0]?.y === point.y ||
-candidate.at(-1)?.x === point.x && candidate.at(-1)?.y === point.y);
-if (branch < 0) continue;
-const endpoint = paths[branch][0]?.x === point.x && paths[branch][0]?.y === point.y ? 0 : paths[branch].length - 1;
-const term = [...circuit.components.values()].flatMap((c) => c.worldTerminals().map((t) => ({ ...t, refdes: c.refdes })))
-.find((t) => t.x === point.x && t.y === point.y);
-if (term) {
-try {
-activeNet = circuit.attachWireEndpoint(activeNet, branch, endpoint, `${term.refdes}.${term.name}`);
-activeById.set(f.net.id, activeNet);
-} catch (err) { logLine(err.message); }
-continue;
-}
-const other = exactWireTargetAt(point, activeNet.id);
-if (other && !other.ambiguous) {
-try {
-activeNet = circuit.attachWireEndpoint(activeNet, branch, endpoint, other);
-activeById.set(f.net.id, activeNet);
-} catch (err) { logLine(err.message); }
-} else if (other?.ambiguous) {
-logLine('The wire end is on a crossing, and wires that cross do not connect. Click one wire.');
-}
-}
-}
-circuit.syncJunctionSolders();
-if (snapshot() !== drag.startSnapshot) {
-markModelChanged();
-recordHistoryEntry(drag.startSnapshot, true, 'none');
-commitPreviewTransaction();
-} else {
-cancelPreviewTransaction();
-}
-}
+if (dropFloatingWire()) return;
 } else if (drag.mode === 'netlabelpaste') {
 placeNetLabelAt(w);
 } else if (drag.mode === 'labelmove') {
@@ -77636,19 +77580,7 @@ const clicked = { x: snap(w.x), y: snap(w.y) };
 doWireClick(clicked.x, clicked.y, drag.terminalHit);
 }
 } else if (drag.mode === 'annotationplace') {
-const pick = labelMode === 'box' && !drag.moved && !annotationStart ? stackedSelectionCandidates(w)[0] : null;
-if (pick) {
-const [kind, ...rest] = pick.split(':');
-applyEditorSelection({ kind, id: rest.join(':') }, true);
-if (kind === 'wire') syncSelectedNetSolders();
-hintLine('BOX: click objects to add them · Enter boxes them · click paper for a free box');
-render();
-} else if (drag.moved) {
-if (!annotationStart) annotationStart = { x: snap(drag.startWorld.x), y: snap(drag.startWorld.y) };
-placeShapeAnnotation(movedWorld, labelMode === 'box' ? snappedWorld(movedWorld) : draftPointAt(w, ev.shiftKey));
-} else {
-placeShapeAnnotation(w, labelMode === 'box' ? null : draftPointAt(w, ev.shiftKey));
-}
+placeShapeAtRelease(ev, w, movedWorld);
 } else if (drag.mode === 'labelplace') {
 if (!movedOut) {
 if (labelMode === 'net') placeNetLabelAt(w);
@@ -78706,7 +78638,7 @@ render();
 return output;
 }
 function interactionState() {
-return deriveInteractionState({ mode, labelMode, wire, moveMode, copyMode, deleteMode, alignMode: !!alignTool, movePending, copyPending, routeMode });
+return deriveInteractionState({ mode, labelMode, wire, moveMode, copyMode, deleteMode, alignMode: !!alignTool });
 }
 let contextMenuDismiss = null;
 window.addEventListener('pointerdown', (ev) => {
@@ -79144,9 +79076,6 @@ altHeld = true;
 if (wire) setTerminalSnap(true);
 else if ((mode === 'insert' && pendingPlace?.kind === 'component') || drag?.mode === 'copyghost') setSymmetry(true);
 }
-const isDeleteContinuation = ev.key === 'd' && !ev.ctrlKey && !ev.metaKey && !ev.altKey
-&& mode === 'normal' && !wire
-&& pendingKey?.key === 'd' && Date.now() - pendingKey.at < 800;
 const drivingSymmetry = symmetry
 && (ev.key === 'Enter' || ev.key === 'Escape' || ev.key.startsWith('Arrow') || ev.key.toLowerCase() === 'r');
 if (drivingSymmetry && (ev.metaKey || ev.ctrlKey) && !ev.shiftKey && ev.key.toLowerCase() === 'r') {
@@ -79909,7 +79838,7 @@ askForNewReferenceShort(startSnapshot);
 function askForNewNetNameWarning(startSnapshot) {
 const warnings = editor.circuit.netNameWarnings || [];
 if (!warnings.length) return false;
-let previous = [];
+let previous;
 try { previous = JSON.parse(startSnapshot).netNameWarnings || []; } catch { return false; }
 const key = (warning) => `${warning.netId}:${warning.names.join('|')}`;
 const known = new Set(previous.map(key));
@@ -80174,7 +80103,7 @@ let beginSettingsEdit, endSettingsEdit, markSettingsChanged, render, setSelectio
 let el, replaceFieldText; __bind(() => { ({ element: el, replaceFieldText } = __require("src/web/dom.js")); });
 let cellPlace, openTableMenu, openTableSizesAtButton, tableKeyDown, tablePaste, textAround; __bind(() => { ({ cellPlace, openTableMenu, openTableSizesAtButton, tableKeyDown, tablePaste, textAround } = __require("src/web/table-editing.js")); });
 let attachNoteCompletion, caretPoint, showInField; __bind(() => { ({ attachNoteCompletion, caretPoint, showInField } = __require("src/web/notes-completion.js")); });
-let appendContextItem, appendContextSubmenu, closeComponentContextMenu, openMenuAt; __bind(() => { ({ appendContextItem, appendContextSubmenu, closeComponentContextMenu, openMenuAt } = __require("src/web/context-menu.js")); });
+let appendContextItem, appendContextSubmenu, openMenuAt; __bind(() => { ({ appendContextItem, appendContextSubmenu, openMenuAt } = __require("src/web/context-menu.js")); });
 let showDesignInReference; __bind(() => { ({ showDesignInReference } = __require("src/web/reference-window.js")); });
 let reportTargets, resolveReportTarget; __bind(() => { ({ reportTargets, resolveReportTarget } = __require("src/core/report.js")); });
 let SECTION_DETAIL, addMissingNoteFigures, addNoteFigure, missingNoteFigures, noteFigureEntry, notesInsertChoices, notesOutline, notesShowFigure, placeNoteMention; __bind(() => { ({ SECTION_DETAIL, addMissingNoteFigures, addNoteFigure, missingNoteFigures, noteFigureEntry, notesInsertChoices, notesOutline, notesShowFigure, placeNoteMention } = __require("src/core/notes-outline.js")); });
@@ -81794,7 +81723,7 @@ const traces = (values, role) => {
 const result = values && solve();
 if (!result) return [];
 return result.entries.map((entry, i) => {
-let value = null;
+let value;
 try { value = withCoefficients(entry.value, values); } catch { value = null; }
 return value && { label: entry.label, color: role === 'start' ? MUTED_TRACE_COLOR : TRACE_COLORS[i % TRACE_COLORS.length], value, variable: result.variable, ...(role === 'start' ? { start: true } : {}) };
 }).filter(Boolean);
@@ -83162,7 +83091,6 @@ __exports.reportToPdf = reportToPdf;
 __modules["src/web/picture-theme.js"] = function (__require, __exports) {
 __exports.picturesFollowTheme = picturesFollowTheme;
 __exports.setPicturesFollowTheme = setPicturesFollowTheme;
-__exports.lightBackground = lightBackground;
 __exports.installPictureTheme = installPictureTheme;
 let invertPicturesButton; __bind(() => { ({ invertPicturesButton } = __require("src/web/elements.js")); });
 let hintLine; __bind(() => { ({ hintLine } = __require("src/web/status-bar-ui.js")); });
@@ -84153,7 +84081,6 @@ for (const plot of plots) plot.listen((view) => { for (const other of plots) if 
 __modules["src/web/plots-window.js"] = function (__require, __exports) {
 __exports.plotsShown = plotsShown;
 __exports.showPlots = showPlots;
-__exports.hidePlots = hidePlots;
 __exports.togglePlots = togglePlots;
 __exports.offerPlots = offerPlots;
 __exports.installPlotsWindow = installPlotsWindow;
@@ -84310,7 +84237,6 @@ setTimeout(() => { if (placingPort()) beginPorts(); }, 0);
 function installPortTool() {
 onPartsPlaced(namePlacedPorts);
 }
-__exports.PORT_KINDS = PORT_KINDS;
 };
 
 __modules["src/web/print-pdf.js"] = function (__require, __exports) {
@@ -85707,7 +85633,6 @@ __exports.installMarkupShortcuts = installMarkupShortcuts;
 __exports.startComponentRename = startComponentRename;
 __exports.startNetRename = startNetRename;
 __exports.renderDetail = renderDetail;
-__exports.attributeSummary = attributeSummary;
 __exports.setPanelCollapsed = setPanelCollapsed;
 __exports.sidePanelVisible = sidePanelVisible;
 __exports.setSidePanelVisible = setSidePanelVisible;
@@ -86456,6 +86381,7 @@ let simulatedSpectrum; __bind(() => { ({ simulatedSpectrum } = __require("src/co
 let numberText; __bind(() => { ({ numberText } = __require("src/core/number-text.js")); });
 let valueRow; __bind(() => { ({ valueRow } = __require("src/web/value-row.js")); });
 let inputText; __bind(() => { ({ inputText } = __require("src/web/touch-bar.js")); });
+let compareNames; __bind(() => { ({ compareNames } = __require("src/core/compare-names.js")); });
 const CIRCUIT_TYPES = /^(nmos|pmos|nmosb|pmosb|npn|pnp|resistor|capacitor|inductor|current_source|voltage_source|vccs|vcvs|impedance|opamp|opamp_diff|opamp_diff_cmfb|gm|gm_cmfb|diode)$/;
 let mode = null;
 let chosenThisSession = false;
@@ -86589,7 +86515,7 @@ line(['A continuous path from a DAC to a sampler is sampled exactly (its pulse r
 ]);
 }
 function fillForm() {
-const { signals, sources, issues } = signalFlowGraph(editor.circuit);
+const { sources, issues } = signalFlowGraph(editor.circuit);
 const output = section.querySelector('#signal-flow-output');
 const names = outputChoices(editor.circuit);
 output.replaceChildren(...names.map(({ key, label }) => el('option', { value: key, text: label })));
@@ -87022,7 +86948,7 @@ function currentSymbols() {
 const names = new Set(diagramSymbols(editor.circuit));
 for (const trace of traces) for (const name of resultSymbols(trace.value, trace.variable)) names.add(name);
 if (latest?.ok) for (const entry of latest.entries) for (const name of resultSymbols(entry.value, latest.variable)) names.add(name);
-return [...names].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+return [...names].sort(compareNames);
 }
 function valuesFor(value, variable) {
 const values = {};
@@ -87566,7 +87492,7 @@ render();
 const legendOf = (box) => editor.circuit.plotLegend(box);
 const writePlot = (target, plot, shown, options = {}) => writeCorePlot(editor.circuit, target, plot, shown, options);
 const tableSymbols = () => [...new Set([...currentSymbols(), ...ditherSymbols(editor.circuit)])]
-.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+.sort(compareNames);
 function coefficientRows() {
 const numbers = resolved();
 const rounded = Object.keys(fractions()).length > 0;
@@ -87968,7 +87894,6 @@ setMode('circuit');
 
 __modules["src/web/sizing-window.js"] = function (__require, __exports) {
 __exports.renderSizingWindow = renderSizingWindow;
-__exports.pasteText = pasteText;
 __exports.editInSizing = editInSizing;
 __exports.showSizing = showSizing;
 __exports.installSizing = installSizing;
@@ -88581,7 +88506,7 @@ return widths;
 return { ...DEFAULT_WIDTHS };
 }
 const clampWidth = (px) => Math.round(Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, px)));
-let widths = readWidths();
+const widths = readWidths();
 function saveWidths() {
 try { localStorage.setItem(WIDTHS_KEY, JSON.stringify(widths)); } catch { }
 }
@@ -88804,14 +88729,12 @@ __exports.toggleSizing = toggleSizing;
 __modules["src/web/sketch-ui.js"] = function (__require, __exports) {
 __exports.setSketchVisible = setSketchVisible;
 __exports.undoSketch = undoSketch;
-__exports.clearSketch = clearSketch;
 __exports.runSketchLine = runSketchLine;
 __exports.sketchDown = sketchDown;
 __exports.sketchMove = sketchMove;
 __exports.sketchUp = sketchUp;
 __exports.sketchCancel = sketchCancel;
 __exports.liveSketchSvg = liveSketchSvg;
-__exports.syncSketchBar = syncSketchBar;
 __exports.installSketchUi = installSketchUi;
 let SKETCH_COLORS, SKETCH_WIDTH, eraseStrokes, simplifyStroke, strokeSvg; __bind(() => { ({ SKETCH_COLORS, SKETCH_WIDTH, eraseStrokes, simplifyStroke, strokeSvg } = __require("src/core/sketch.js")); });
 let runCommand; __bind(() => { ({ runCommand } = __require("src/core/commands.js")); });
@@ -89339,7 +89262,6 @@ add('Esc', 'exit');
 return hints;
 }
 const parts = selection.parts || [];
-const selected = parts.length + (selection.labels || 0) + (selection.nets || 0);
 if (parts.length === 1 && !selection.labels && !selection.nets) {
 if (/^switch_/.test(parts[0])) add('s', 'open / close its phase');
 add('q', 'edit value');
@@ -89605,7 +89527,6 @@ const comps = selectedComps();
 const labels = selectedLabels();
 const wireTargets = selectedWireTargets();
 const nets = [...editor.selectedNets].map((id) => editor.circuit.nets.get(id)).filter(Boolean);
-const wireKeys = selectedWireTargetKeys();
 if (editor.selectedWire) {
 const net = editor.circuit.nets.get(editor.selectedWire.netId);
 if (net) wireTargets.push({ net, key: `${editor.selectedWire.branch}:${editor.selectedWire.segment}` });
@@ -89772,7 +89693,6 @@ if (state) syncStyleControls(strip, state);
 function installStyleControls() {
 document.getElementById('style-panel')?.addEventListener('click', (ev) => handleStyleControlClick(ev.currentTarget, ev));
 }
-__exports.PASTE_STYLE_FIELDS = PASTE_STYLE_FIELDS;
 };
 
 __modules["src/web/svg-patch.js"] = function (__require, __exports) {
@@ -90424,6 +90344,7 @@ let differing, differingNames, freeTraceColor, heldName, heldTraces, holdKey, li
 let siText; __bind(() => { ({ siText } = __require("src/core/number-text.js")); });
 let numberText; __bind(() => { ({ numberText } = __require("src/core/number-text.js")); });
 let inputText; __bind(() => { ({ inputText } = __require("src/web/touch-bar.js")); });
+let compareNames; __bind(() => { ({ compareNames } = __require("src/core/compare-names.js")); });
 const unsaved = new WeakMap();
 const settings = () => {
 const circuit = editor.circuit;
@@ -90470,7 +90391,7 @@ if (seen.has(value)) continue;
 seen.add(value);
 nets.push({ value, text: net.name ? plainTexText(value) : `${net.id} (unnamed)` });
 }
-nets.sort((a, b) => a.text.localeCompare(b.text, undefined, { numeric: true }));
+nets.sort((a, b) => compareNames(a.text, b.text));
 return { ports, nets };
 }
 function fillPortSelect(select, role, chosen) {
@@ -90507,7 +90428,7 @@ card.replaceChildren(el('table', { class: 'sc-phase-table' }, [
 el('tbody', {}, states.map((state, index) => el('tr', {}, [
 el('td', { class: 'sc-phase-index', text: String(index + 1) }),
 el('td', { class: 'sc-phase-name' }, [phaseName(state.name)]),
-el('td', { class: 'sc-phase-closed', text: state.closed.size ? `${[...state.closed].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).join(', ')} closed` : 'all open' }),
+el('td', { class: 'sc-phase-closed', text: state.closed.size ? `${[...state.closed].sort(compareNames).join(', ')} closed` : 'all open' }),
 ]))),
 ]), el('p', { class: 'field-hint', text: `From the ${phases.source === 'timing' ? 'timing diagram' : 'beats'}. This is one period, with the phases in sequence.` }));
 }
@@ -90521,7 +90442,7 @@ const names = new Set();
 const add = (value) => { for (const name of resultSymbols(value, value?.variable || 'z')) names.add(name); };
 if (latest?.result.ok) add(latest.result.value);
 for (const trace of traces) add(trace.value);
-return [...names].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+return [...names].sort(compareNames);
 }
 function numbered(value) {
 return withCoefficients(value, Object.fromEntries(resultSymbols(value, value?.variable || 'z').map((name) => [name, capacitance(name)])));
@@ -90968,7 +90889,6 @@ renderPlots();
 
 __modules["src/web/symmetry-axis.js"] = function (__require, __exports) {
 __exports.symmetryAxis = symmetryAxis;
-__exports.symmetryAxisLabel = symmetryAxisLabel;
 __exports.cycleSymmetryAxis = cycleSymmetryAxis;
 __exports.setSymmetryAxis = setSymmetryAxis;
 __exports.axisPlacement = axisPlacement;
@@ -91834,7 +91754,6 @@ __exports.toggleTheme = toggleTheme;
 __exports.setGrid = setGrid;
 __exports.setCrosshair = setCrosshair;
 __exports.setGuides = setGuides;
-__exports.openCustomPageGuide = openCustomPageGuide;
 __exports.syncModeToolbarOverflow = syncModeToolbarOverflow;
 __exports.installToolbarUi = installToolbarUi;
 let PAGE_GUIDE_UNITS, customPageGuide, normalizePageGuide, pageGuideCaption, pageGuideTitle; __bind(() => { ({ PAGE_GUIDE_UNITS, customPageGuide, normalizePageGuide, pageGuideCaption, pageGuideTitle } = __require("src/core/page-guide.js")); });
@@ -92195,8 +92114,6 @@ if (el.tagName === 'INPUT') el.checked = kind === wanted;
 el.setAttribute('aria-pressed', kind === wanted ? 'true' : 'false');
 }
 }
-const select = ['routing-mode', 'route-mode', 'route-mode-select', 'route-choice']
-.map((id) => document.getElementById(id)).find((el) => el?.tagName === 'SELECT');
 syncWireButtonRouteMode(announce);
 if (announce) logLine(`Route mode: ${wanted}.${hasWireDraft() ? ' The current wire changed too.' : ''}`);
 render();
@@ -93398,14 +93315,12 @@ else if (press?.id === ev.pointerId) abandon();
 };
 }
 __exports.TOUCH_SLOP = TOUCH_SLOP;
-__exports.PEN_SLOP = PEN_SLOP;
 __exports.HOLD_MS = HOLD_MS;
 __exports.DOUBLE_TAP_MS = DOUBLE_TAP_MS;
 __exports.DOUBLE_TAP_REACH = DOUBLE_TAP_REACH;
 __exports.TOGETHER_MS = TOGETHER_MS;
 __exports.FINGERS_TAP_MS = FINGERS_TAP_MS;
 __exports.FINGER_PIN_REACH = FINGER_PIN_REACH;
-__exports.GRIP_SLOP = GRIP_SLOP;
 };
 
 __modules["src/web/touch-surface.js"] = function (__require, __exports) {
@@ -93609,7 +93524,6 @@ __exports.differingNames = differingNames;
 __exports.liveName = liveName;
 __exports.heldName = heldName;
 __exports.holdButton = holdButton;
-__exports.legendActions = legendActions;
 __exports.traceLegendRow = traceLegendRow;
 let TRACE_COLORS; __bind(() => { ({ TRACE_COLORS } = __require("src/core/analysis/signal-flow.js")); });
 let texToMathML; __bind(() => { ({ texToMathML } = __require("src/core/render.js")); });
@@ -94050,7 +93964,7 @@ return TUTORIALS.find((tutorial) => tutorial.id === id) || TUTORIALS[0];
 function tutorialProgress(circuit, skipped = new Set(), { tutorial = TUTORIALS[0], ui = {}, seen = new Set() } = {}) {
 const roles = tutorial.roles ? tutorial.roles(circuit) : {};
 const steps = tutorial.steps.map((step) => {
-let done = false;
+let done;
 try { done = !!step.done(circuit, roles, ui); } catch { done = false; }
 if (step.shown && seen.has(step.id)) done = true;
 return { id: step.id, done, skipped: !done && skipped.has(step.id) };
@@ -94388,7 +94302,7 @@ if (draft !== null) write(local, draftKey, draft);
 }
 if (draft === null) draft = adoptOrphanDraft();
 pruneOrphans();
-let status = { path: null, seenAt: 0, focusedAt: now(), hidden: false, closed: false };
+const status = { path: null, seenAt: 0, focusedAt: now(), hidden: false, closed: false };
 publish();
 function adoptOrphanDraft() {
 const at = now();
@@ -94568,7 +94482,6 @@ return rawHits.length ? rawHits : measure(snapped);
 };
 
 __modules["src/web/wire-sweep.js"] = function (__require, __exports) {
-__exports.sweepWires = sweepWires;
 __exports.installWireSweep = installWireSweep;
 let canvasEl; __bind(() => { ({ canvasEl } = __require("src/web/elements.js")); });
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });

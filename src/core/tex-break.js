@@ -46,7 +46,7 @@ function groupEnd(text, at) {
  * or `-`, `rel` a relation, `atom` the rest (a braced group whole, a
  * command, a character).
  */
-export function texTokens(tex) {
+function texTokens(tex) {
   const text = String(tex);
   const tokens = [];
   for (let at = 0; at < text.length;) {

@@ -61,7 +61,7 @@ export function customPageGuide(value, { strict = false } = {}) {
 }
 
 /** Text size, in points, of a figure printed with no page guide. */
-export const DEFAULT_TEXT_PT = 8;
+const DEFAULT_TEXT_PT = 8;
 
 /** CSS pixels per world unit at print size: a normal label shows at the
  *  guide's text size (8 pt with no guide), 96 CSS pixels to the inch. This is

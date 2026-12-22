@@ -5,7 +5,7 @@ import { normalizeSketch, sketchJSON } from './sketch.js';
 import { normalizeNotes, notePictureIds, renameMentions, resolveMention } from './notes.js';
 import { normalizeHistory } from './save-history.js';
 import { normalizeBand, normalizeOptimizeSetup } from './analysis/optimize-setup.js';
-import { applyTransform, applyDir, inverseTransform, rectFromPoints, rectsOverlap, rectUnion, transformRect } from './geometry.js';
+import { applyTransform, applyDir, inverseTransform, rectFromPoints, rectsOverlap, rectUnion, transformRect, samePoint } from './geometry.js';
 import { snap, snapPoint, GRID, floorGrid } from './grid.js';
 import { getSymbol, seriesTerminalNames } from './components/index.js';
 import { chopperSymbol } from './components/chopper.js';
@@ -104,7 +104,7 @@ export function normalizeDesignLink(value) {
 const SAVED_NAMES_KEPT = 8;
 
 /** A document's saved names, normalized: its name now first, then the names
- *  it was saved under before (most recent first), each after. */
+ *  it was saved under before (most recent first), each one time. */
 export function normalizeSavedNames(names) {
   const out = [];
   for (const raw of Array.isArray(names) ? names : []) {
@@ -340,7 +340,7 @@ function charWidth(c) {
 }
 
 /** Parse label source into rich-text runs for subscript and superscript markup. */
-export function parseLabelRuns(text, opts = {}) {
+export function parseLabelRuns(text) {
   const str = String(text);
   const runs = [];
   let normal = '';
@@ -374,9 +374,9 @@ export function parseLabelRuns(text, opts = {}) {
 
 /** Split rich-text runs into visual lines without losing sub/superscript
  * metadata. Newlines remain part of the persisted label text. */
-function labelRunLines(text, opts = {}) {
+function labelRunLines(text) {
   const lines = [[]];
-  for (const run of parseLabelRuns(text, opts)) {
+  for (const run of parseLabelRuns(text)) {
     const parts = String(run.text).split('\n');
     parts.forEach((part, index) => {
       if (part) lines.at(-1).push({ ...run, text: part });
@@ -1019,7 +1019,7 @@ function picturesJSON(notes, pictures) {
 
 /** The notes' pictures as saved (`Circuit#pictures`): their data
  *  (`isImageData`) by number, at most MAX_NOTE_PICTURES. */
-export function normalizePictures(value) {
+function normalizePictures(value) {
   const out = {};
   for (const [id, src] of Object.entries(value && typeof value === 'object' ? value : {}).slice(0, MAX_NOTE_PICTURES)) {
     if (/^\d{1,6}$/.test(id) && isImageData(src)) out[id] = src;
@@ -1030,7 +1030,7 @@ export function normalizePictures(value) {
 /**
  * The timing diagram as the design keeps it (`Circuit#timing`,
  * timing-diagram.js): the settings a drawn diagram's labels carry (slot,
- * gaps, arrows, marks, spans, breaks), after, and its rows in order, each a
+ * gaps, arrows, marks, spans, breaks), one time, and its rows in order, each a
  * drawn name label's `timing` with its name (`source`). No rows: the design
  * has none. Null when it is not kept (a design from before: the drawn
  * diagram is read instead).
@@ -1493,7 +1493,7 @@ export function leastEvery(lengths, max = MAX_PLOT_POINTS) {
  * least that fits (leastEvery), so traces of the same length keep the
  * same rows. Nothing is otherwise thinned or smoothed.
  */
-export function fitPoints(lists, max = MAX_PLOT_POINTS) {
+function fitPoints(lists, max = MAX_PLOT_POINTS) {
   const every = leastEvery(lists.map((points) => points.length), max);
   return every === 1 ? lists : lists.map((points) => points.filter((_, i) => i % every === 0));
 }
@@ -3021,7 +3021,6 @@ function wirePointsConnected(net, from, to, circuit, targetPathIndex = null) {
   if (!fromPaths.length || !toPaths.length) return false;
 
   const links = paths.map(() => new Set());
-  const samePoint = (a, b) => a.x === b.x && a.y === b.y;
   const explicitJunctions = net.junctions || [];
   for (let i = 0; i < paths.length; i++) {
     for (let j = i + 1; j < paths.length; j++) {
@@ -3328,7 +3327,7 @@ export class Circuit {
       label.owner = next;
       // Reference-marker labels can be local rail names, so preserve those
       // custom values. Interface pins participate in the same component
-      // name/label contract as each other symbol; their connected net is
+      // name/label contract as all the other symbols; their connected net is
       // renamed below when it has a single interface owner.
       const isRefdesLabel = labelMatchesRefdes(label._text, current);
       if (referenceMarker) {
@@ -5100,7 +5099,7 @@ export class Circuit {
     const roomPins = new Set();
     const gateCandidates = [];
     const gateCounts = new Map();
-    // Each pin's net. The function looks it up after, and does not scan each net per gate.
+    // Each pin's net. The function looks it up one time, and does not scan each net per gate.
     const netOfPin = new Map();
     for (const n of this.nets.values()) {
       for (const t of n.terminals) if (!netOfPin.has(`${t.comp}.${t.term}`)) netOfPin.set(`${t.comp}.${t.term}`, n);
@@ -6411,14 +6410,13 @@ export class Circuit {
     const path = paths[pathIndex];
     if (!path || path.length < 2) return false;
     const walk = endpointIndex === 0 ? path : [...path].reverse();
-    const same = (a, b) => a.x === b.x && a.y === b.y;
-    if (same(walk[0], point)) return false;
+    if (samePoint(walk[0], point)) return false;
     const cut = walk.findIndex((p, i) => i > 0 && pointOnPath(point, [walk[i - 1], p]));
     if (cut < 0) return false;
     const kept = normalizePath([{ x: point.x, y: point.y }, ...walk.slice(cut)]);
     if (kept.length < 2) return false;
     const removed = [...walk.slice(0, cut), point];
-    const meets = (p) => !same(p, point) && pointOnPath(p, removed);
+    const meets = (p) => !samePoint(p, point) && pointOnPath(p, removed);
     const pins = net.terminals.map((t) => this.components.get(t.comp)?.worldTerminals().find((w) => w.name === t.term)).filter(Boolean);
     if (pins.some(meets) || net.junctions.some(meets)) return false;
     if (paths.some((other, i) => i !== pathIndex && (meets(other[0]) || meets(other[other.length - 1])))) return false;
@@ -6483,7 +6481,6 @@ export class Circuit {
       (b.x - a.x) * (p.y - a.y) === (b.y - a.y) * (p.x - a.x) &&
       p.x >= Math.min(a.x, b.x) && p.x <= Math.max(a.x, b.x) &&
       p.y >= Math.min(a.y, b.y) && p.y <= Math.max(a.y, b.y);
-    const same = (a, b) => a.x === b.x && a.y === b.y;
     const styledPoints = styledSegments.flatMap(({ a, b }) => [a, b]);
     // Keep style boundaries as vertices of a path, but never as separate
     // branches.  A color/dash/arrowhead boundary is not an electrical
@@ -6497,14 +6494,14 @@ export class Circuit {
         const dx = b.x - a.x;
         const dy = b.y - a.y;
         const boundaries = styledPoints
-          .filter((point) => !same(point, a) && !same(point, b) && onSegment(point, a, b))
+          .filter((point) => !samePoint(point, a) && !samePoint(point, b) && onSegment(point, a, b))
           .sort((left, right) =>
             ((left.x - a.x) * dx + (left.y - a.y) * dy) -
             ((right.x - a.x) * dx + (right.y - a.y) * dy));
         for (const point of boundaries) {
-          if (!same(expanded.at(-1), point)) expanded.push({ ...point });
+          if (!samePoint(expanded.at(-1), point)) expanded.push({ ...point });
         }
-        if (!same(expanded.at(-1), b)) expanded.push({ ...b });
+        if (!samePoint(expanded.at(-1), b)) expanded.push({ ...b });
       }
       return expanded;
     });
@@ -6602,10 +6599,9 @@ export class Circuit {
    */
   shortNetsAt(point, options = {}) {
     const p = snapPoint(point.x, point.y);
-    const same = (a, b) => a.x === b.x && a.y === b.y;
     const onInterior = (a, b) => (b.x - a.x) * (p.y - a.y) === (b.y - a.y) * (p.x - a.x) &&
       p.x >= Math.min(a.x, b.x) && p.x <= Math.max(a.x, b.x) &&
-      p.y >= Math.min(a.y, b.y) && p.y <= Math.max(a.y, b.y) && !same(a, p) && !same(b, p);
+      p.y >= Math.min(a.y, b.y) && p.y <= Math.max(a.y, b.y) && !samePoint(a, p) && !samePoint(b, p);
     // Arms meeting at p per net: a wire passing through adds two, a wire end
     // or a terminal adds one.
     const nets = [];
@@ -6613,7 +6609,7 @@ export class Circuit {
     for (const net of this.nets.values()) {
       let netArms = 0;
       for (const path of this._explicitBranches(net)) {
-        path.forEach((q, i) => { if (same(q, p)) netArms += (i > 0 ? 1 : 0) + (i < path.length - 1 ? 1 : 0); });
+        path.forEach((q, i) => { if (samePoint(q, p)) netArms += (i > 0 ? 1 : 0) + (i < path.length - 1 ? 1 : 0); });
         for (let i = 1; i < path.length; i++) if (onInterior(path[i - 1], path[i])) netArms += 2;
       }
       if (!netArms) continue;
@@ -6621,7 +6617,7 @@ export class Circuit {
       arms += netArms;
     }
     if (!nets.length || arms < 3) return null;
-    if (nets.length === 1 && this._netJunctions(nets[0], this._explicitBranches(nets[0])).some((q) => same(q, p))) return nets[0];
+    if (nets.length === 1 && this._netJunctions(nets[0], this._explicitBranches(nets[0])).some((q) => samePoint(q, p))) return nets[0];
 
     const names = this._namedNetNames(nets);
     let name = names[0] || '';
@@ -6648,7 +6644,7 @@ export class Circuit {
           current = [{ ...p }];
         }
         current.push(path[i]);
-        if (same(path[i], p) && i < path.length - 1) {
+        if (samePoint(path[i], p) && i < path.length - 1) {
           pieces.push(current);
           current = [{ ...p }];
         }
@@ -6658,7 +6654,7 @@ export class Circuit {
         .map((piece) => clonePath(piece, allowDiagonal));
     };
     const junctions = nets.flatMap((net) => net.junctions);
-    const uniquePoints = (points) => points.filter((q, index, all) => all.findIndex((other) => same(other, q)) === index);
+    const uniquePoints = (points) => points.filter((q, index, all) => all.findIndex((other) => samePoint(other, q)) === index);
     const branches = nets.flatMap((net) => this._explicitBranches(net)).flatMap(splitAtPoint);
     this._mergeNets(primary, others, null, { allowNameConflict: true });
     primary.name = name;
@@ -7005,7 +7001,6 @@ export class Circuit {
     // generic direct fallback available to managed wires.
     let direct = null;
     if (!waypoints.length && !routed && srcPos.x !== P.x && srcPos.y !== P.y) {
-      const samePoint = (a, b) => a.x === b.x && a.y === b.y;
       for (const existing of this.nets.values()) {
         if (existing.terminals.length !== 2 || existing.junctions.length) continue;
         const pair = existing.terminals.map((t) => this.components.get(t.comp)?.terminalWorld(t.term));
@@ -7188,7 +7183,7 @@ export class Circuit {
       : smartRoute(P0, P, this._routingEnv(new Set([originNet?.id, targetNet?.id].filter(Boolean))));
     if (!newPath) throw new Error('unable to route wire safely');
 
-    let net = originNet || targetNet || this._createNet();
+    const net = originNet || targetNet || this._createNet();
     net.preserveEmpty = true;
     if (originNet && targetNet && originNet !== targetNet) {
       const mergedBranches = [...this._explicitBranches(net), ...this._explicitBranches(targetNet)];
@@ -7624,8 +7619,7 @@ export class Circuit {
     for (const component of this.components.values()) {
       for (const t of component.worldTerminals()) pins.add(`${t.x},${t.y}`);
     }
-    const same = (a, b) => a.x === b.x && a.y === b.y;
-    const isEnd = (point, path) => path.length >= 2 && (same(path[0], point) || same(path.at(-1), point));
+    const isEnd = (point, path) => path.length >= 2 && (samePoint(path[0], point) || samePoint(path.at(-1), point));
     // Each end is found against the drawing as it landed, before any joins.
     const ends = [];
     for (const id of carried) {
@@ -7636,13 +7630,13 @@ export class Circuit {
         if (path.length < 2) continue;
         for (const end of [path[0], path.at(-1)]) {
           if (pins.has(`${end.x},${end.y}`)) continue;
-          if (net.junctions.some((p) => same(p, end))) continue;
+          if (net.junctions.some((p) => samePoint(p, end))) continue;
           if (paths.some((other, i) => i !== index && pointOnPath(end, other))) continue;
           const hits = [...this.nets.values()].filter((other) => other !== net
             && this._explicitBranches(other).some((p) => pointOnPath(end, p)));
           if (hits.length !== 1 || carried.has(hits[0].id)) continue;
           if (this._explicitBranches(hits[0]).some((p) => isEnd(end, p))) continue;
-          if (!ends.some((p) => same(p, end))) ends.push({ x: end.x, y: end.y });
+          if (!ends.some((p) => samePoint(p, end))) ends.push({ x: end.x, y: end.y });
         }
       }
     }
@@ -7656,7 +7650,7 @@ export class Circuit {
       const pieces = this._splitBranchesPreservingStyles(target, this._explicitBranches(target), [end]);
       target.branches = pieces;
       target.route = pieces[0] ? clonePath(pieces[0], target.allowDiagonal) : null;
-      if (!target.junctions.some((p) => same(p, end))) target.junctions.push({ ...end });
+      if (!target.junctions.some((p) => samePoint(p, end))) target.junctions.push({ ...end });
       // Both nets now end at the point: merging them there keeps the three
       // arms and their junction.
       if (source !== target) this.reconnectCoincidentNets([source.id, target.id]);

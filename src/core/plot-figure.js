@@ -85,7 +85,7 @@ function leftRoom(items, em) {
  */
 export function plotFigure(plot, { width = 480, height = 260, fontSize = 11, right } = {}) {
   const em = fontSize;
-  // Laid out after with the usual room left of each pane, then again with
+  // Laid out one time with the usual room left of each pane, then again with
   // room for numbers wider than that (-40000), clear of the y title.
   const first = layOut(plot, { width, height, em, right });
   const wider = first.lefts.some((left, c) => left > first.used[c] + 1e-9);

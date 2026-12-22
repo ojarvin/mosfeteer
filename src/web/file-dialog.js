@@ -206,7 +206,7 @@ export function showFileDialog(persistence, { mode = 'open', dir = '', name = ''
   document.body.append(dialog);
   updateAction();
   dialog.showModal();
-  // The folder it starts in can have been renamed or moved because: start in
+  // The folder it starts in can have been renamed or moved after that: start in
   // the nearest one above it that still exists, so there is somewhere to go.
   navigate(dir, { nearest: true }).then(() => (mode === 'save' ? nameInput : list).focus());
   return new Promise((resolve) => {

@@ -42,7 +42,7 @@ function sync() {
 }
 
 /** Whether pixel data (RGBA, `size`×`size`) is a picture on a light background. */
-export function lightBackground(data, size) {
+function lightBackground(data, size) {
   const luminance = (at) => (0.2126 * data[at] + 0.7152 * data[at + 1] + 0.0722 * data[at + 2]) / 255;
   let edge = 0;
   let light = 0;

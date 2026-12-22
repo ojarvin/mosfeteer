@@ -47,7 +47,7 @@ export function captureComponentTerminalPositions(circuit, refs) {
   }));
 }
 
-/** How each part moved because `before` (captureComponentTerminalPositions):
+/** How each part moved after `before` (captureComponentTerminalPositions):
  *  its origin's { dx, dy } and each pin's { before, after }, the form
  *  Circuit#rerouteNet takes. */
 export function componentTerminalMoves(circuit, refs, before) {

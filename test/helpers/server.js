@@ -35,17 +35,18 @@ export async function startServer({ env = {} } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'mosfeteer-server-'));
   const workspace = join(root, 'workspace');
   const data = join(root, 'data');
-  const port = await unusedPort();
   const child = spawn(process.execPath, [SERVER], {
     cwd: ROOT,
-    env: { ...process.env, PORT: String(port), SCHEMATIC_WORKSPACE: workspace, DATA_ROOT: data, ...env },
+    env: { ...process.env, PORT: '0', SCHEMATIC_WORKSPACE: workspace, DATA_ROOT: data, ...env },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let output = '';
+  let port = null; // the server picks a free one and prints it
   await new Promise((resolve, reject) => {
     child.stdout.on('data', (chunk) => {
       output += chunk;
-      if (output.includes('Mosfeteer running')) resolve();
+      port ||= Number(output.match(/running at http:\/\/[\d.]+:(\d+)\//)?.[1]) || null;
+      if (port) resolve();
     });
     child.stderr.on('data', (chunk) => { output += chunk; });
     child.once('error', reject);

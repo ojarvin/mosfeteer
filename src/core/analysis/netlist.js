@@ -1,6 +1,7 @@
 import { firstDefined } from './shared.js';
 import { formatExpression } from './rational.js';
 import { renderExpression } from './present.js';
+import { compareNames } from '../compare-names.js';
 
 const AC_GROUND_NAMES = new Set(['0', '@AC_GROUND', 'AC_GROUND', 'GND', 'VSS', 'VDD', 'VCM']);
 
@@ -86,7 +87,7 @@ function normalizePrimitive(primitive) {
 }
 
 function stableCompare(left, right) {
-  return String(left).localeCompare(String(right), undefined, { numeric: true })
+  return compareNames(String(left), String(right))
     || String(left).localeCompare(String(right));
 }
 

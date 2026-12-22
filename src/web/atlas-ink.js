@@ -460,7 +460,7 @@ const CAPS = { butt: BUTT, square: SQUARE, round: ROUND };
 /**
  * One path's straight runs that lie along one horizontal or vertical line
  * and touch or overlap (a wire and the pin lead it runs into, both with
- * square ends) as one run: a path's strokes cover a pixel after, as the
+ * square ends) as one run: a path's strokes cover a pixel one time, as the
  * browser draws them, never twice where they overlap (which shows wherever
  * they are drawn faint, thinner than a pixel). A square end is that much
  * more length; a cut (JOINT) or round end stays as it is.

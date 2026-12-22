@@ -18,7 +18,7 @@ function nearestOnSegment(p, a, b) {
 
 /** Where a beam from `from` lands on `net`: the nearest point of its wires,
  *  or, for a net drawn without any (pin on pin), its nearest terminal. */
-export function beamLanding(net, from) {
+function beamLanding(net, from) {
   let best = null;
   let bestDistance = Infinity;
   const consider = (q) => {
@@ -35,7 +35,7 @@ export function beamLanding(net, from) {
 
 /** The terminals of the supplies, grounds, and VCMs on `net`: what a beam
  *  reaching a net that one stands for lands on. */
-export function markerTerminals(circuit, net) {
+function markerTerminals(circuit, net) {
   return net.terminals
     .filter(({ comp }) => isReferenceMarker(circuit.components.get(comp)))
     .map(({ comp, term }) => circuit.components.get(comp).terminalWorld(term))

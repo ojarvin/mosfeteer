@@ -24,7 +24,7 @@ import { changeNotes } from './notes-window.js';
 import { logLine } from './status-bar-ui.js';
 
 /** The tasks of the dialog. */
-export const AI_TASKS = Object.freeze(['drawing', 'notes']);
+const AI_TASKS = Object.freeze(['drawing', 'notes']);
 
 /** The lines shown around a change. */
 const CONTEXT_LINES = 2;

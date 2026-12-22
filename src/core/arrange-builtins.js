@@ -2,7 +2,7 @@
  * The built-in drawings `arrange` offers when no design draws a topology:
  * the common cells drawn as the style guide has them. They are drawings
  * like any other. The search reads them after the workspace's own, so a cell the user
- * has drawn after is offered their way first.
+ * has drawn one time is offered their way first.
  */
 
 import { Circuit } from './model.js';

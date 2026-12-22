@@ -357,7 +357,7 @@ export function prepareObjective(circuit, problem = {}) {
     const missing = inputs.find((input) => !entries.has(input));
     if (missing) return failure(`no transfer function from ${missing} to the output`);
   }
-  // Each transfer function made after into numbers per coefficient, where it
+  // Each transfer function made one time into numbers per coefficient, where it
   // can be: a candidate then costs a sum per coefficient, not an exact
   // substitution and cancellation (withCoefficients, the fallback).
   const fast = new Map([...entries].map(([input, entry]) => [input, numericTransferFunction(entry.value, problem.values || {}, problem.links || null)]));

@@ -11,7 +11,6 @@ import { spawn, spawnSync } from 'node:child_process';
 import { mkdtemp, rm, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 
 const REPO = fileURLToPath(new URL('../../', import.meta.url));
@@ -129,16 +128,6 @@ export const browserSkip = () => {
   return chromePath() ? false : 'no Chromium found (set CHROME to run browser tests)';
 };
 
-function freePort() {
-  return new Promise((resolve) => {
-    const server = createServer();
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      server.close(() => resolve(port));
-    });
-  });
-}
-
 /** Start a server on `docs` ({ name: state }) and a browser on the editor;
  *  `folder` names the workspace folder (its name shows in the Atlas);
  *  `scale` is the display's device pixels per CSS pixel. */
@@ -149,13 +138,15 @@ export async function start({ docs = {}, width = 1400, height = 900, folder = 'w
   const home = join(root, 'home');
   await mkdir(join(home, 'Pictures'), { recursive: true });
   for (const [name, state] of Object.entries(docs)) await writeFile(join(workspace, `${name}.json`), JSON.stringify(state));
-  const port = await freePort();
   const server = track(spawn(process.execPath, [join(REPO, 'src/server/serve.js')], {
     cwd: REPO,
     // A home of its own: nothing a test does (an export to ~/Pictures) reaches the user's.
-    env: { ...process.env, HOME: home, XDG_CONFIG_HOME: join(home, '.config'), PORT: String(port), SCHEMATIC_WORKSPACE: workspace, DATA_ROOT: join(root, 'data') },
+    env: { ...process.env, HOME: home, XDG_CONFIG_HOME: join(home, '.config'), PORT: '0', SCHEMATIC_WORKSPACE: workspace, DATA_ROOT: join(root, 'data') },
     stdio: ['ignore', 'pipe', 'pipe'],
   }));
+  // The server picks its own free port and prints it, so two test files that
+  // start together never race for one.
+  let port = null;
   let out = '';
   let chrome = null;
   // A start that fails leaves nothing running: the test fails at once
@@ -166,7 +157,7 @@ export async function start({ docs = {}, width = 1400, height = 900, folder = 'w
     throw err;
   };
   await within(new Promise((resolve, reject) => {
-    server.stdout.on('data', (chunk) => { out += chunk; if (out.includes('running')) resolve(); });
+    server.stdout.on('data', (chunk) => { out += chunk; port ||= Number(out.match(/running at http:\/\/[\d.]+:(\d+)\//)?.[1]) || null; if (port) resolve(); });
     server.stderr.on('data', (chunk) => { out += chunk; });
     server.once('exit', () => reject(new Error(out)));
   }), 30000, 'the server start').catch((err) => abandon(new Error(`${err.message}\n${out.trim()}`.trim())));

@@ -32,7 +32,7 @@ export function syncToolCursor(state = interactionState()) {
   svg.style.cursor = value;
 }
 
-// Chromium paints an image cursor only one time its bitmap has loaded, so each
+// Chromium paints an image cursor only after its bitmap has loaded, so each
 // variant is fetched up front and its Image kept alive to hold the decoded
 // bitmap in the memory cache: a swap never waits on a fetch. This does not
 // make a tool change visible under a parked pointer — the compositor repaints

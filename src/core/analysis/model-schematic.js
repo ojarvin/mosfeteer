@@ -18,6 +18,7 @@ import { rectsOverlap } from '../geometry.js';
 import { chooseFigure, figureBounds, newFigureId, packed, placeFigure, removeFigure, repackFigures, settlePlaced } from '../figures.js';
 import { createRationalOps } from './algebra-ops.js';
 import { renderExpression } from './present.js';
+import { compareNames } from '../compare-names.js';
 
 const AC_GROUND_NODE = '@AC_GROUND';
 
@@ -150,7 +151,7 @@ function elementLabel(element, symbol, options, nodeName) {
     return { text: controlTimes(gain, element.control, nodeName) };
   }
   if (element.parameter) return { text: textbookSymbol(element.parameter) };
-  let rendered = '';
+  let rendered;
   try { rendered = renderExpression(element.value, options.renderOptions || {}); }
   catch { rendered = ''; }
   if (element.kind === 'admittance') {
@@ -418,7 +419,7 @@ export function smallSignalSchematic(report, options = {}) {
   }
   for (const unit of units.values()) {
     // A ladder's rungs device by device (g_m9 over r_o9 over g_m10 ...).
-    if (unit.flat) unit.elements.sort((left, right) => String(left.metadata?.component || '').localeCompare(String(right.metadata?.component || ''), undefined, { numeric: true }));
+    if (unit.flat) unit.elements.sort((left, right) => compareNames(String(left.metadata?.component || ''), String(right.metadata?.component || '')));
     unit.elements.sort((left, right) => (unit.flat ? 0 : Number(SOURCE_KINDS.has(right.kind)) - Number(SOURCE_KINDS.has(left.kind))));
     unit.hi = level.get(unit.upper);
     unit.lo = level.get(unit.lower);

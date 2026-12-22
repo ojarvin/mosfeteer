@@ -103,7 +103,7 @@ export function holdButton(onHold, label = 'Hold this trace') {
 }
 
 /** A legend row's Hold (for a live trace) and ×, at the row's end. */
-export function legendActions(hold, remove) {
+function legendActions(hold, remove) {
   return el('span', { class: 'signal-flow-legend-actions' }, [...(hold ? [hold] : []), remove]);
 }
 

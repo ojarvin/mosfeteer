@@ -54,7 +54,7 @@ function pinMaps(component) {
 /** A circuit's parts by shape and each pin's electrical net, for searching
  *  it. A pin on no net gets a net of its own (`~ref.pin`), which no other
  *  pin shares. */
-export function topologyIndex(circuit) {
+function topologyIndex(circuit) {
   const pinNet = new Map();
   const netPins = new Map();
   for (const net of circuit.nets.values()) {

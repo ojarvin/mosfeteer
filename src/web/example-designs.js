@@ -16,7 +16,7 @@ const PREFIX = 'example:';
 
 /** The bundled designs no known document is named like, as document
  *  records whose `path` reads from the bundle (`loadDesign`). */
-export function exampleDocuments(known = []) {
+function exampleDocuments(known = []) {
   const names = new Set(known.map((doc) => String(doc.name).toLowerCase()));
   return reportExampleDesignNames()
     .filter((name) => !names.has(name.toLowerCase()))

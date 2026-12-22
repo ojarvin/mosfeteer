@@ -177,7 +177,7 @@ export function equalView(view, pane) {
  * at equal scales for `equal`. With `round` (the drawing's), a y axis
  * without a step is rounded out to its ticks.
  */
-export function specView(spec, pane, { round = false } = {}) {
+export function specView(spec, pane) {
   const xs = spec.x.scale || 'linear';
   const ys = spec.y.scale || 'linear';
   const x = spec.x.range ? spec.x.range.map((v) => toU(xs, v))

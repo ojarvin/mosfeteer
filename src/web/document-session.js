@@ -99,7 +99,7 @@ export function persistDraft() {
   editor.draftTimer = setTimeout(due, DRAFT_DELAY_MS);
 }
 
-// A failed draft write is reported after, until a write succeeds again.
+// A failed draft write is reported one time, until a write succeeds again.
 let draftFailureShown = false;
 
 export function flushDraft() {
@@ -110,7 +110,7 @@ export function flushDraft() {
     // document, never the disposable preview clone.
     const committed = editor.previewTransaction?.baseCircuit || editor.circuit;
     const state = committed.toJSON();
-    // A draft that matches its saved file stores the drawing after.
+    // A draft that matches its saved file stores the drawing one time.
     const clean = JSON.stringify(state) === editor.lastSavedSnapshot;
     windowSession.writeDraft({
       name: editor.currentCircuitName,
@@ -264,7 +264,7 @@ async function refreshCircuitList() {
 
 /**
  * Run a browser-only file operation, and when the browser needs permission
- * for the file or folder again (after a reload), explain and ask for it after.
+ * for the file or folder again (after a reload), explain and ask for it one time.
  * The explanation's button click is what lets the browser show its prompt.
  */
 async function withFileAccess(action) {
@@ -340,7 +340,7 @@ export async function restoreStartup() {
 
 const FOLDER_TIP_KEY = 'mosfeteer:folder-tip';
 
-/** After per browser, after a design is saved to a file of its own rather
+/** One time per browser, after a design is saved to a file of its own rather
  *  than into a folder: a folder keeps the designs together, and saves
  *  into it ask nothing. */
 function folderTipOnce() {
@@ -409,7 +409,7 @@ async function shareDesigns({ all = false } = {}) {
 }
 
 /** Save the open design. `overwriteNewer`: over a file changed on disk
- *  because, without asking again (the user chose to). */
+ *  after that, without asking again (the user chose to). */
 export async function saveCircuit({ saveAs = false, overwriteNewer = false } = {}) {
   let name = circuitNameEl.value.trim();
   let target;
@@ -462,7 +462,7 @@ export async function saveCircuit({ saveAs = false, overwriteNewer = false } = {
     const state = editor.circuit.toJSON();
     const written = JSON.stringify(state);
     // Saving over the open file sends the revision this window last saw: a
-    // file changed because is refused (code `changed`) and asked about below.
+    // file changed after that is refused (code `changed`) and asked about below.
     const baseRevision = !overwriteNewer && target.path && target.path === editor.currentDocumentPath ? editor.lastSeenRevision : null;
     const saveWith = (options) => withFileAccess(() => persistence.save(target, state, { ...options, savePoint: true, historyBase, baseRevision }));
     let data;
@@ -667,7 +667,7 @@ export async function saveWindowState() {
   try {
     editor.syncGeneration += 1;
     const sent = JSON.parse(text);
-    // Never over a file changed because: the windows' state waits for the
+    // Never over a file changed after that: the windows' state waits for the
     // reload or the next save (a refusal lands in the catch below).
     const data = await persistence.save({ path }, sent, { overwrite: true, historyBase, baseRevision: editor.lastSeenRevision });
     if (path !== editor.currentDocumentPath) return;
@@ -826,7 +826,7 @@ function requestCircuitLoad(path) {
 
 /** Open a document by path, after the unsaved-changes check. Resolves true
  *  after it is open, false when the load fails or the user keeps editing.
- *  With `gate`, the file is read immediately but applied only one time it settles
+ *  With `gate`, the file is read immediately but applied only after it settles
  *  -- not at all when it settles false (resolving false). */
 export function openDocumentPath(path, { gate = null } = {}) {
   if (isExamplePath(path)) return openExampleDesign(path);
@@ -1376,7 +1376,7 @@ async function syncActiveCircuitOnce() {
         logLine(`${editor.currentCircuitName} changed on disk, but this window has unsaved changes.`, 'error');
         editor.remoteConflictLogged = true;
       }
-      // Each newer version is offered after: take it, or keep this one.
+      // Each newer version is offered one time: take it, or keep this one.
       if (fresh) void offerDiskVersion(asked, remoteSnapshot, data, remoteRevision, remoteTag);
       return;
     }

@@ -13,7 +13,7 @@ import { editor } from './editor-state.js';
 import { activateSelect, onPartsPlaced, render } from './main.js';
 import { beginPlacing } from './insert-menu.js';
 
-export const PORT_KINDS = ['input', 'output', 'inputoutput'];
+const PORT_KINDS = ['input', 'output', 'inputoutput'];
 const KIND_NAMES = { input: 'input', output: 'output', inputoutput: 'inout' };
 
 // The names still to place, `{ names, index }`, or null: placed ports keep

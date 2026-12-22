@@ -94,7 +94,7 @@ export function onInsertKey(key, shiftKey = false) {
     else redo();
     return;
   }
-  // Arrow keys browse the picker; one time a ghost exists they move the cursor and ghost.
+  // Arrow keys browse the picker; after a ghost exists they move the cursor and ghost.
   const arrow = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[key];
   if (arrow && !editor.pendingPlace) {
     moveInsertHighlight(key);
@@ -167,7 +167,6 @@ export function onInsertKey(key, shiftKey = false) {
   if (key.length === 1) {
     editor.insertQuery += key;
     render();
-    return;
   }
 }
 
@@ -247,7 +246,7 @@ const symbolPreviewCache = new Map();
 /** Small cached drawing of a placeable type for the insert menu. */
 export function symbolPreviewSvg(type) {
   if (symbolPreviewCache.has(type)) return symbolPreviewCache.get(type);
-  let svg = '';
+  let svg;
   if (type === 'label') {
     svg = '<svg viewBox="0 0 24 24"><path d="M5 5h14M12 5v14M8 19h8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
   } else if (type === 'block') {
@@ -267,7 +266,7 @@ export function symbolPreviewSvg(type) {
 
 export function updateInsertMenu() {
   // The picker only needs to be visible when insert mode has no ghost selected;
-  // one time a placement (component/label) is pending it can just be in the way.
+  // after a placement (component/label) is pending it can just be in the way.
   if (editor.mode !== 'insert' || editor.pendingPlace) {
     if (!insertMenu) return;
     const typing = insertMenu.contains(document.activeElement);
@@ -671,7 +670,7 @@ export function openShapeSwapPicker(boxes) {
 }
 
 /** Draw each box in `ids` as `shape` (null for a box, 'circle'). */
-export function setBoxShapes(ids, shape) {
+function setBoxShapes(ids, shape) {
   const boxes = ids.map((id) => editor.circuit.labels.get(id)).filter(Boolean);
   const changed = commit(() => boxes.reduce((any, box) => editor.circuit.setBoxShape(box, shape) || any, false));
   logLine(changed ? boxes.length > 1 ? `${boxes.length} shapes drawn as ${shape ? 'circles' : 'boxes'}` : `${boxes[0].id} drawn as ${shape ? 'a circle' : 'a box'}` : 'no change', 'status');

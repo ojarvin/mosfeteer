@@ -55,7 +55,7 @@ function searchableTexts(circuit) {
       texts.push({ key: `block:${component.refdes}`, role: 'block', text: String(component.value), refdes: component.refdes });
     }
   }
-  // The nets a net label names. The search finds them after.
+  // The nets a net label names. The search finds them one time.
   const labelled = new Set([...circuit.labels.values()].map((label) => label.netId).filter(Boolean));
   for (const net of circuit.nets.values()) {
     if (net.name && !netNameShown(circuit, net, labelled)) texts.push({ key: `net:${net.id}`, role: 'net', text: net.name, netId: net.id });

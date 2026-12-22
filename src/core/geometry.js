@@ -10,18 +10,20 @@
  *   3. translate by (x, y)
  */
 
-export function applyTransform(t, x, y) {
-  let px = t.mirrorX ? -x : x;
-  let py = t.mirrorY ? -y : y;
-  const r = ((t.rotation % 360) + 360) % 360;
-  if (r === 90) {
-    [px, py] = [-py, px];
-  } else if (r === 180) {
-    [px, py] = [-px, -py];
-  } else if (r === 270) {
-    [px, py] = [py, -px];
+function turned(t, x, y) {
+  const px = t.mirrorX ? -x : x;
+  const py = t.mirrorY ? -y : y;
+  switch (((t.rotation % 360) + 360) % 360) {
+    case 90: return { x: -py, y: px };
+    case 180: return { x: -px, y: -py };
+    case 270: return { x: py, y: -px };
+    default: return { x: px, y: py };
   }
-  return { x: t.x + px, y: t.y + py };
+}
+
+export function applyTransform(t, x, y) {
+  const p = turned(t, x, y);
+  return { x: t.x + p.x, y: t.y + p.y };
 }
 
 /** A transform's linear part as text: the images of the unit vectors. Two
@@ -38,17 +40,7 @@ export function transformTurn(t) {
  *  mirror (flip the affected axis) then rotate, same order as applyTransform.
  *  Translations do not affect a direction. */
 export function applyDir(t, dx, dy) {
-  let px = t.mirrorX ? -dx : dx;
-  let py = t.mirrorY ? -dy : dy;
-  const r = ((t.rotation % 360) + 360) % 360;
-  if (r === 90) {
-    [px, py] = [-py, px];
-  } else if (r === 180) {
-    [px, py] = [-px, -py];
-  } else if (r === 270) {
-    [px, py] = [py, -px];
-  }
-  return { x: px, y: py };
+  return turned(t, dx, dy);
 }
 
 /** SVG transform attribute for a group wrapping symbol-local geometry. */
@@ -151,3 +143,9 @@ export function fmt(n) {
 export function pt(p) {
   return `${p.x} ${p.y}`;
 }
+
+/** Whether two points are the same place. */
+export const samePoint = (a, b) => a.x === b.x && a.y === b.y;
+
+/** Whether two rects {x,y,w,h} overlap or stand nearer than `gap`. */
+export const rectsNearer = (a, b, gap) => a.x < b.x + b.w + gap && b.x < a.x + a.w + gap && a.y < b.y + b.h + gap && b.y < a.y + a.h + gap;

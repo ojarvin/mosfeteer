@@ -21,7 +21,7 @@ import { calculate } from './calculator.js';
 import { plotTextMarkup } from './tex-markup.js';
 
 export const MAX_PLOT_CURSORS = 8;
-export const CURSOR_KINDS = ['point', 'vertical', 'horizontal'];
+const CURSOR_KINDS = ['point', 'vertical', 'horizontal'];
 export const MAX_CURSOR_LABEL = 60;
 
 const precise = (v) => Number(v.toPrecision(9));
@@ -78,7 +78,7 @@ export function cursorCurves(spec) {
 
 /** A curve's value (u) at `u`, straight between its points (held, for
  *  stairs); the first where it passes `u` more than one time; null off it. */
-export function curveAt(curve, u) {
+function curveAt(curve, u) {
   const { points, stairs } = curve;
   for (let i = 1; i < points.length; i++) {
     const [a0, a1] = points[i - 1];

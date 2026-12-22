@@ -21,7 +21,7 @@ export function defineSymbol(def) {
 /**
  * An open absolute path that starts or ends on a terminal is a pin lead. The
  * renderer draws leads in the same single ink path as wires, so a lead and
- * the wire meeting it at the terminal are rasterized after, without a seam or
+ * the wire meeting it at the terminal are rasterized one time, without a seam or
  * doubled anti-aliased edges.
  */
 function markTerminalLeads(graphics, terminals) {

@@ -8,7 +8,6 @@ import {
   power,
   rationalFunction,
   substituteRational,
-  symbol,
 } from './rational.js';
 
 const ZERO = integer(0);
@@ -107,7 +106,7 @@ function scalingEntries(value) {
   const source = value.symbols || value.scale || value;
   const rawEntries = source instanceof Map ? [...source.entries()] : Object.entries(source);
   return rawEntries
-    .filter(([name, exponent]) => name !== 'gm' && name !== 'ro' && name !== 'go')
+    .filter(([name]) => name !== 'gm' && name !== 'ro' && name !== 'go')
     .map(([name, exponent]) => [String(name), Number(exponent)])
     .filter(([, exponent]) => Number.isInteger(exponent) && exponent !== 0);
 }

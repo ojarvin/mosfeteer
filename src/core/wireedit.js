@@ -1,3 +1,4 @@
+import { samePoint } from './geometry.js';
 import { GRID, snap } from './grid.js';
 
 /**
@@ -60,7 +61,7 @@ export function collapseCollinear(pts) {
 
 /** Index of a segment lying on the collinear run at perpendicular line `line`
  *  (a y for horizontal runs, an x for vertical runs), or -1 if none. */
-export function findRunLine(pts, orient, line) {
+function findRunLine(pts, orient, line) {
   for (let i = 1; i < pts.length; i++) {
     const onLine = orient === 'h' ? pts[i].y === line : pts[i].x === line;
     if (!onLine) continue;
@@ -93,13 +94,12 @@ export function moveJunctionEndpoint(paths, junctions, oldPoint, newPoint, endpo
           : oldVertical
             ? [{ x: newPoint.x, y: neighbor.y }, { x: neighbor.x, y: newPoint.y }]
             : [{ x: newPoint.x, y: neighbor.y }, { x: neighbor.x, y: newPoint.y }];
-        const same = (a, b) => a.x === b.x && a.y === b.y;
         const step = (a, b) => ({ x: Math.sign(b.x - a.x), y: Math.sign(b.y - a.y) });
         const incoming = (q) => i === 0 ? step(q, neighbor) : step(neighbor, q);
         const desired = otherMeta?.type === 'terminal' && otherMeta.dir
           ? { x: -otherMeta.dir.x, y: -otherMeta.dir.y } : null;
         const valid = candidates.filter((q) =>
-          !same(q, oldPoint) && !same(q, newPoint) && !same(q, neighbor)
+          !samePoint(q, oldPoint) && !samePoint(q, newPoint) && !samePoint(q, neighbor)
         );
         const elbow = valid.find((q) =>
           (!desired || (incoming(q).x === desired.x && incoming(q).y === desired.y))
@@ -110,13 +110,13 @@ export function moveJunctionEndpoint(paths, junctions, oldPoint, newPoint, endpo
           // Detour one extra grid cell outward from the terminal to preserve
           // pin conformity without retaining the junction coordinate.
           const sign = otherMeta.dir;
-          const distance = same({ x: neighbor.x + sign.x * GRID, y: neighbor.y + sign.y * GRID }, oldPoint) ? 2 : 1;
+          const distance = samePoint({ x: neighbor.x + sign.x * GRID, y: neighbor.y + sign.y * GRID }, oldPoint) ? 2 : 1;
           const pinLead = { x: neighbor.x + sign.x * GRID * distance, y: neighbor.y + sign.y * GRID * distance };
           const detours = newPoint.x === pinLead.x || newPoint.y === pinLead.y ? [] : [
             { x: newPoint.x, y: pinLead.y },
             { x: pinLead.x, y: newPoint.y },
           ];
-          const detour = detours.find((q) => !same(q, oldPoint) && !same(q, newPoint) && !same(q, pinLead));
+          const detour = detours.find((q) => !samePoint(q, oldPoint) && !samePoint(q, newPoint) && !samePoint(q, pinLead));
           const inserts = i === 0 ? [ ...(detour ? [detour] : []), pinLead ] : [ pinLead, ...(detour ? [detour] : []) ];
           path.splice(i === 0 ? 1 : i, 0, ...inserts);
         }

@@ -3,6 +3,7 @@ import { solveMNA } from './solve.js';
 import { compactRational } from './compact.js';
 import { applyApproximations, intrinsicallyDominates } from './approximation.js';
 import { renderExpression } from './present.js';
+import { compareNames } from '../compare-names.js';
 
 /** The work limit of the stage factoring. A differential pair with its tail and mirror needs this much. */
 const STAGE_OPERATIONS = 30000;
@@ -313,7 +314,7 @@ function branchOrder(a, b) {
   const name = (x) => (x?.kind === 'symbol' ? x.name
     : x?.kind === 'rational' && x.numerator?.kind === 'symbol' && x.denominator?.kind === 'number' && x.denominator.numerator === x.denominator.denominator ? x.numerator.name : null);
   const rank = (x) => (name(x) === null ? 2 : /^[a-z]/.test(name(x)) ? 0 : 1);
-  return rank(a) - rank(b) || (name(a) !== null && name(b) !== null ? name(a).localeCompare(name(b), undefined, { numeric: true }) : 0);
+  return rank(a) - rank(b) || (name(a) !== null && name(b) !== null ? compareNames(name(a), name(b)) : 0);
 }
 
 /**
@@ -340,7 +341,7 @@ export function stageDetails(pipeline, topology, options) {
       const raw = index >= 0 && (stage.blockNodes || []).length <= 1 ? nodeBranches(pipeline, index, ops) : null;
       let branches = null;
       let impedance;
-      let assumptions = [...gm.assumptions];
+      const assumptions = [...gm.assumptions];
       if (raw && raw.length > 1) {
         // A branch keeps its exact form when the approximation does not read
         // shorter: r_o (1 + g_m R) beside 1 + g_m (r_o || R) says less.

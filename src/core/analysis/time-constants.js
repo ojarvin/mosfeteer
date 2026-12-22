@@ -33,7 +33,7 @@ import { solveMNA } from './solve.js';
 import { AC_GROUND } from './context.js';
 
 /** Pairs past this many capacitors are not solved: b2 needs one solve per pair. */
-export const MAX_PAIR_CAPACITORS = 6;
+const MAX_PAIR_CAPACITORS = 6;
 
 /**
  * `pipeline` a built exact pipeline (unsolved is fine), `s` the frequency

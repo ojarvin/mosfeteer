@@ -5,11 +5,11 @@
  */
 
 /** A coefficient this fraction of the largest is round-off: zero. */
-export const ROUNDOFF = 1e-12;
+const ROUNDOFF = 1e-12;
 /** A pivot this fraction of the matrix's largest entry: singular. */
 export const SINGULAR = 1e-14;
 /** A root whose imaginary part is this fraction of its size (at least 1) is real. */
-export const REAL_ROOT = 1e-9;
+const REAL_ROOT = 1e-9;
 /** A root this fraction of the polynomial's scale is at the origin. */
 export const ZERO_ROOT = 1e-9;
 /** A zero and a pole this fraction of their size apart are one root:
@@ -18,11 +18,11 @@ export const ROOT_MATCH = 1e-7;
 /** The same, for roots found as eigenvalues, which meet only to about a part in 10^6. */
 export const EIGEN_ROOT_MATCH = 1e-6;
 /** A pole this close to the stability boundary is on it. */
-export const STABILITY_MARGIN = 1e-9;
+const STABILITY_MARGIN = 1e-9;
 /** Two instants this fraction of a sample period apart are one. */
 export const SAME_INSTANT = 1e-9;
 /** Two frequencies this fraction apart are one. */
-export const SAME_FREQUENCY = 1e-12;
+const SAME_FREQUENCY = 1e-12;
 
 /** Whether a root (as { re, im }) is real, its imaginary part round-off. */
 export const isRealRoot = (root) => Math.abs(root.im) <= REAL_ROOT * Math.max(1, Math.abs(root.re));
