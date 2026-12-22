@@ -6,7 +6,7 @@
  */
 
 import { noteTip } from './onboarding.js';
-import { INTERFACE_PIN_TYPES, MAX_IMAGE_DATA, Circuit, canonicalNetName, isShapeKind, normalizeComponentRefdes, transformWorldPoints } from '../core/model.js';
+import { INTERFACE_PIN_TYPES, MAX_IMAGE_DATA, canonicalNetName, isShapeKind, normalizeComponentRefdes, transformWorldPoints } from '../core/model.js';
 import { GRID, snap } from '../core/grid.js';
 import { newFigureId } from '../core/figures.js';
 import { addTable } from '../core/math-figure.js';
@@ -20,7 +20,7 @@ import { logLine } from './status-bar-ui.js';
 import { selectedStyleSource, pasteStyle } from './style-controls.js';
 import { beginNetLabelPaste } from './annotation-tools.js';
 import { editor } from './editor-state.js';
-import { applyJson, commit, keyToWire, markModelChanged, recordHistoryEntry, render, selectedComps, selectedLabel, selectedLabels, setLabelSelection, setSelection, setSymmetry, snapshot, spliceIfOnWire, syncSelectedWire, syncSymmetryOperation, transformMixedSelection, validateSelectedWires } from './main.js';
+import { reloadedCircuit, applyJson, commit, keyToWire, markModelChanged, recordHistoryEntry, render, selectedComps, selectedLabel, selectedLabels, setLabelSelection, setSelection, setSymmetry, snapshot, spliceIfOnWire, syncSelectedWire, syncSymmetryOperation, transformMixedSelection, validateSelectedWires } from './main.js';
 import { joinBranchEnds, junctionPoints } from '../core/wiring.js';
 import { captureNetGeometry, captureRouteGeometry, translateNetGeometry } from './net-geometry.js';
 
@@ -329,7 +329,7 @@ export function moveCopyGhost(w) {
   if (ghost.baseGeometry) {
     restoreCopyGhostGeometry(ghost);
   } else {
-    editor.circuit = Circuit.fromJSON(JSON.parse(ghost.baseSnapshot));
+    editor.circuit = reloadedCircuit(ghost.baseSnapshot);
   }
   // Aim the axis from the new cursor and, the first time it has a direction,
   // arm the mirror when the primary is still sitting at its base.
@@ -397,7 +397,7 @@ function armCopyGhostMirror() {
     beforeSnapshot,
   };
   if (!mirror.refs.length && !mirror.labels.length) {
-    editor.circuit = Circuit.fromJSON(JSON.parse(beforeSnapshot));
+    editor.circuit = reloadedCircuit(beforeSnapshot);
     editor.cursor = savedCursor;
     return false;
   }
@@ -405,7 +405,7 @@ function armCopyGhostMirror() {
   const moved = transformMixedSelection(editor.symmetry.operation, { recordHistory: false, center: editor.symmetry.pin });
   editor.cursor = savedCursor;
   if (moved === false) {
-    editor.circuit = Circuit.fromJSON(JSON.parse(beforeSnapshot));
+    editor.circuit = reloadedCircuit(beforeSnapshot);
     restoreCopyGhostSelection(ghost);
     logLine('Cannot make a mirrored copy of this selection.', 'error');
     return false;
@@ -427,7 +427,7 @@ export function dropCopyGhostMirror() {
   // translate the primary ghost before normal coincidence repair resumes.
   const beforeMirror = JSON.parse(ghost.mirror.beforeSnapshot);
   beforeMirror.topologyOnly = true;
-  editor.circuit = Circuit.fromJSON(beforeMirror);
+  editor.circuit = reloadedCircuit(beforeMirror);
   ghost.mirror = null;
   translateCopyGhost(ghost, dx, dy);
   restoreCopyGhostSelection(ghost);

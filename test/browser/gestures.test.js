@@ -222,6 +222,46 @@ describe('gestures', { skip: browserSkip() }, () => {
     assert.deepEqual(await ed(`[e.drag, !!e.previewTransaction, JSON.stringify(c.components.get('RCLICK').transform)]`), [null, false, before]);
   });
 
+  const main = (expression) => h.evaluate(`${h.module('main.js')}.then((m) => ${expression})`);
+  const snapshot = () => main('m.snapshot()');
+  const center = async (refdes) => {
+    const b = await ed(`c.components.get('${refdes}').bboxWorld()`);
+    return at(b.x + b.w / 2, b.y + b.h / 2);
+  };
+  const hover = (p) => h.mouse('mouseMoved', p.x, p.y, { button: 'none', buttons: 0 });
+  /** Take RD in hand with the Move (`m`) or the Copy (`c`) tool. */
+  const inHand = async (tool) => {
+    const p = await center('RD');
+    await h.tap(p.x, p.y);
+    await h.key(tool);
+    await h.tap(p.x, p.y);
+    await hover({ x: p.x + 150, y: p.y });
+    await h.settle();
+    assert.equal(await ed('e.drag?.mode'), tool === 'c' ? 'copyghost' : 'move');
+    return p;
+  };
+
+  test('a canceled copy and a click on a block handle keep the save history and the windows', async () => {
+    await h.evaluate(`window.__run('add block BL1 --at 1200 0')`);
+    await h.evaluate(`${h.module('canvas-view.js')}.then((m) => m.fitView())`);
+    await h.settle();
+    const kept = () => ed('({ history: c.history, windows: c.windows })');
+    await ed(`(c.history = [{ id: 'x1' }], c.windows = { beats: { x: 1 } }, 1)`);
+    const own = await kept();
+    await inHand('c');
+    await h.key('Escape');
+    await h.key('Escape');
+    assert.deepEqual(await kept(), own);
+    const p = await center('BL1');
+    await h.tap(p.x, p.y);
+    await h.settle();
+    const q = await h.evaluate(`(() => { const r = document.querySelector('[data-resize-handle]').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    await h.passTime(1000);
+    await h.tap(q.x, q.y);
+    await h.settle();
+    assert.deepEqual(await kept(), own);
+  });
+
   test('a zoom box fits clear of an open window, as F does', async () => {
     await h.key('N', { shiftKey: true });
     await h.until(`!!document.querySelector('.notes-window:not([hidden])')`);

@@ -598,6 +598,18 @@ function undoData() {
   return data;
 }
 
+/** The open document read from `data`, a snapshot of it: undo's data has no
+ *  save history, windows' state, or sketch, so they come from the circuit that
+ *  this one replaces. So do the measured text sizes. */
+export function reloadedCircuit(data) {
+  const next = loadDocument(typeof data === 'string' ? JSON.parse(data) : data);
+  next.windows = circuit.windows;
+  next.sketch = circuit.sketch;
+  next.history = circuit.history;
+  next.adoptTextMetrics(circuit);
+  return next;
+}
+
 /** The document's text as undo keeps it (undoData). */
 export function snapshot() {
   return JSON.stringify(undoData());
@@ -609,13 +621,7 @@ function beginPreviewTransaction(startSnapshot = snapshot()) {
     baseCircuit: circuit,
     startSnapshot,
   };
-  circuit = loadDocument(JSON.parse(startSnapshot));
-  // The working copy shares the windows' state and the save history: it is
-  // the same document.
-  circuit.windows = previewTransaction.baseCircuit.windows;
-  circuit.sketch = previewTransaction.baseCircuit.sketch;
-  circuit.history = previewTransaction.baseCircuit.history;
-  circuit.adoptTextMetrics(previewTransaction.baseCircuit);
+  circuit = reloadedCircuit(startSnapshot);
   previewRevision += 1;
   circuit.invalidateRoutingCache();
   return true;
@@ -1317,7 +1323,7 @@ function updateDiagonalSegmentDrag(world) {
   drag.tried = { dx, dy };
   cursor = { x: snap(world.x), y: snap(world.y) };
   const previous = circuit;
-  circuit = loadDocument(JSON.parse(drag.startSnapshot));
+  circuit = reloadedCircuit(drag.startSnapshot);
   if (circuit.moveDiagonalSegment(drag.netId, drag.branch, drag.seg, { dx, dy })) {
     drag.delta = { dx, dy };
   } else {
@@ -1601,7 +1607,7 @@ export function applyLayoutPlan(plan) {
   if (!moves.length) { logLine('selection is already aligned'); return false; }
   const before = snapshot();
   const original = circuit;
-  circuit = Circuit.fromJSON(JSON.parse(before));
+  circuit = reloadedCircuit(before);
   try {
     const refs = moves.filter(({ id }) => circuit.components.has(id)).map(({ id }) => id);
     const touched = netsTouching(refs);
@@ -2060,7 +2066,7 @@ export function transformMixedSelection(operation, { recordHistory = true, cente
     const keepMoveGhost = moveGhostActive() && !recordHistory;
     if (keepMoveGhost) {
       // Restore only the circuit payload so the move ghost can continue.
-      circuit = Circuit.fromJSON(JSON.parse(before));
+      circuit = reloadedCircuit(before);
       restoreSelection();
       rebaseMoveGhost();
     } else {
@@ -3513,13 +3519,13 @@ function cancelDrag() {
     return;
   }
   if (drag?.mode === 'blockresize') {
-    if (drag.startSnapshot) circuit = loadDocument(JSON.parse(drag.startSnapshot));
+    if (drag.startSnapshot) circuit = reloadedCircuit(drag.startSnapshot);
     drag = null;
     render();
     return;
   }
   if (drag?.mode === 'copyghost') {
-    circuit = Circuit.fromJSON(JSON.parse(drag.ghost.beforeSnapshot));
+    circuit = reloadedCircuit(drag.ghost.beforeSnapshot);
     markModelChanged();
     drag = null;
     copyPending = false;
@@ -4046,7 +4052,7 @@ function finishWireStroke(stroke) {
       circuit.wireTo(`${from.comp}.${from.term}`, end, path?.length >= 2 ? path.slice(1, -1) : [], wireRouteOptions());
     });
   } catch (err) {
-    circuit = loadDocument(JSON.parse(before));
+    circuit = reloadedCircuit(before);
     logLine(`Cannot connect the stroke: ${err.message || err}`);
     return;
   }
@@ -5846,13 +5852,13 @@ function dragBlockResize(ev, w, movedOut) {
   try {
     // Rebuild each preview from the immutable pointer-down snapshot. This
     // keeps corner drags reversible and avoids accumulating grid rounding.
-    circuit = loadDocument(JSON.parse(drag.startSnapshot));
+    circuit = reloadedCircuit(drag.startSnapshot);
     circuit.resizeBlock(drag.refdes, rect);
     drag.invalid = false;
     drag.previewRevision = (drag.previewRevision || 0) + 1;
     renderCanvas(`${modelRevision}:blockresize:${drag.previewRevision}`);
   } catch (error) {
-    circuit = loadDocument(JSON.parse(drag.startSnapshot));
+    circuit = reloadedCircuit(drag.startSnapshot);
     drag.invalid = true;
     drag.invalidReason = error.message;
     drag.previewRevision = (drag.previewRevision || 0) + 1;
@@ -6533,7 +6539,7 @@ function dropWireRuns() {
     // discarding a preview alone can keep the rejected geometry.
     if (previewTransaction) cancelPreviewTransaction();
     else {
-      circuit = Circuit.fromJSON(JSON.parse(drag.startSnapshot));
+      circuit = reloadedCircuit(drag.startSnapshot);
       markModelChanged();
     }
     logLine(`wire drag canceled: ${err.message}`, 'error');
@@ -6648,7 +6654,7 @@ function finishCanvasMouseUp(ev) {
       markModelChanged();
       logLine(`resized ${drag.refdes}`);
     } else if (drag.invalid || !drag.moved) {
-      circuit = loadDocument(JSON.parse(drag.startSnapshot));
+      circuit = reloadedCircuit(drag.startSnapshot);
     }
     drag = null;
     render();
