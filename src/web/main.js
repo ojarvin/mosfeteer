@@ -67,6 +67,7 @@ import { openRadialMenu, highlightRadial, closeRadialMenu, finishRadialMenu, inR
 import { logLine, hintLine, clearHint, applyLogDrawerEvent, openCommandLine, logCommand, announce, noteActionPrevented, renderStatus, installStatusBar } from './status-bar-ui.js';
 import { resetCheckState, clearCheckReport, clearDiagnosticFocus, renderCheckSummary, runCheck, installDesignCheckUi } from './design-check-ui.js';
 import { partialVertexPicks, selectAllNetIds } from '../core/selection.js';
+import { onSheetRoomChange } from './floating-window.js';
 import { paneSize, viewFromCenter, resizeView, syncViewToPane, minViewW, maxViewW, followCursor, cancelViewAnimation, finishViewAnimation, holdViewMoving, fitView, fitSelection, fitSelectionOrAll, zoomToPercent, refitIfFitted, applyCanvasViewport, clientToWorld, worldToClient, worldRect, rectContained, zoomToWorldRect, PAN_MARGIN, frameLike, paintMarginNow, paintedFrame, placeLayer, setPaintMargin, slideLayers } from './canvas-view.js';
 import { adoptDrawing, patchChildren, patchDrawing } from './svg-patch.js';
 import { syncAnalysisDock, setAnalysisPick, completeAnalysisPick, installAnalysisUi, toggleAnalysisDock } from './analysis-ui.js';
@@ -8810,6 +8811,10 @@ if (paneEl && typeof ResizeObserver !== 'undefined') {
   // A turn from one side to the other keeps the pane's size, but the camera
   // is at the other edge: a fitted drawing fits again.
   onCompactLayoutChange(() => {
+    if (refitIfFitted()) render();
+  });
+  // A sheet covers half of a phone: a fitted drawing fits in the room left.
+  onSheetRoomChange(() => {
     if (refitIfFitted()) render();
   });
 }

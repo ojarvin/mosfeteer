@@ -147,6 +147,14 @@ describe('browser-only, on a web host', { skip: browserSkip() }, () => {
     const before = await stored(name);
     await h.evaluate(`window.__run('add capacitor C41 --at 400 400')`);
     assert.equal(await h.evaluate(`document.getElementById('dirty-dot').hidden`), false);
+    // An edit stays unsaved until the user leaves the app.
+    await h.passTime(5000);
+    assert.equal(await h.evaluate(`document.getElementById('dirty-dot').hidden`), false, 'no write after each edit');
+    await h.evaluate(`(() => {
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+      document.dispatchEvent(new Event('visibilitychange'));
+      delete document.hidden;
+    })()`);
     await h.until(`document.getElementById('dirty-dot').hidden`, 8000);
     const after = await stored(name);
     assert.match(JSON.stringify(after.components), /C41/);

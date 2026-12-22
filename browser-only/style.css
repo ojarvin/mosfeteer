@@ -5346,6 +5346,61 @@ font-size: var(--text-sm);
 30% { opacity: 1; transform: scale(1.06); }
 100% { transform: none; }
 }
+.tutorial-fold {
+display: none;
+}
+:root[data-layout] .tutorial-card {
+top: var(--space-3);
+bottom: auto;
+left: var(--float-inset);
+right: var(--float-inset);
+width: auto;
+max-width: 28rem;
+max-height: 45%;
+margin-inline: auto;
+padding: var(--space-3) var(--space-5);
+}
+:root[data-layout] .tutorial-card:has(.tutorial-steps:not([hidden])) {
+max-height: 70%;
+}
+:root[data-layout] :is(.tutorial-fold, .tutorial-close) {
+display: inline-flex;
+flex: none;
+align-items: center;
+justify-content: center;
+width: 40px;
+height: 36px;
+min-height: 0;
+padding: 0;
+background: none;
+border-color: transparent;
+color: var(--text-dim);
+}
+:root[data-layout] .tutorial-head {
+gap: var(--space-2);
+}
+:root[data-layout] .tutorial-bar {
+margin: 0 0 var(--space-3);
+}
+:root[data-layout] .tutorial-fold svg {
+transform: rotate(180deg);
+}
+:root[data-layout] .tutorial-card[data-folded] .tutorial-fold svg {
+transform: none;
+}
+:root[data-layout] .tutorial-card[data-folded] :is(.tutorial-step p, .tutorial-steps, .tutorial-actions) {
+display: none;
+}
+:root[data-layout] .tutorial-actions {
+margin-top: var(--space-2);
+}
+:root[data-orientation="landscape"] .tutorial-card {
+left: calc(var(--compact-rail, 0px) + var(--float-gap));
+right: auto;
+width: min(320px, 38%);
+max-height: calc(100% - 2 * var(--space-3));
+margin-inline: 0;
+}
 :root[data-reduce-motion] .tutorial-cheer { animation: none; }
 :root[data-reduce-motion] .tutorial-bar span { transition: none; }
 .beat-strip {
@@ -8771,6 +8826,18 @@ width: 18px;
 :root[data-touch] .timing-edge::before {
 left: 8px;
 }
+:root[data-touch] .timing-pairs-matrix input {
+width: 28px;
+height: 28px;
+}
+:root[data-layout] .timing-note {
+flex-wrap: wrap;
+gap: var(--space-2);
+}
+:root[data-layout] .timing-note input {
+flex-basis: 5.5rem;
+min-width: 5.5rem;
+}
 :root:not([data-layout]) .compact-only {
 display: none !important;
 }
@@ -8902,7 +8969,7 @@ display: none;
 }
 :root[data-layout] .statusbar {
 position: fixed;
-top: calc(var(--compact-top, 52px) + var(--space-3));
+top: calc(var(--compact-top, 52px) + var(--tutorial-room, 0px) + var(--space-3));
 left: 0;
 right: 0;
 width: max-content;

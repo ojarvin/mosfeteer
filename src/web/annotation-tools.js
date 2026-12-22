@@ -3,6 +3,7 @@
  * text and equation annotations, lines, arrows, boxes, and net highlights.
  */
 
+import { compactLandscape, compactLayout } from './compact-layout.js';
 import { INTERFACE_PIN_TYPES, NET_HIGHLIGHT_COLORS, isReferenceMarker, referenceMarkerInfo } from '../core/model.js';
 import { cycleBeatHighlight, highlightsAt, setHighlightFrom } from '../core/beats.js';
 import { snap } from '../core/grid.js';
@@ -115,7 +116,10 @@ export function promptBox(title, at) {
   box.append(heading);
   const place = () => {
     const { top, height } = visibleSpan();
-    box.style.top = `${Math.max(top + 8, Math.min(top + height - 90, at.y + 12))}px`;
+    // In the touch layout the box is above the dock, whose tools stay in reach.
+    const dock = compactLayout() && !compactLandscape() ? document.querySelector('.mode-group.mode-toolbar')?.getBoundingClientRect() : null;
+    const bottom = Math.min(top + height, dock?.height ? dock.top : Infinity);
+    box.style.top = `${Math.max(top + 8, Math.min(bottom - 90, at.y + 12))}px`;
   };
   box.style.left = `${Math.max(8, Math.min(window.innerWidth - 300, at.x + 12))}px`;
   place();
@@ -156,7 +160,8 @@ export function promptText({ title, placeholder = '', value = '' }) {
     };
     // A press anywhere else closes it as Enter on an empty field does: the
     // tool stays armed, to type after placing. Only Esc leaves the tool.
-    const outside = (event) => { if (!box.contains(event.target) && !inMarkupBar(event.target)) finish(''); };
+    // A finger that goes on to the drawing keeps the text that it typed.
+    const outside = (event) => { if (!box.contains(event.target) && !inMarkupBar(event.target)) finish(event.pointerType === 'mouse' ? '' : input.value.trim()); };
     window.addEventListener('pointerdown', outside, true);
     input.addEventListener('keydown', (event) => {
       event.stopPropagation();

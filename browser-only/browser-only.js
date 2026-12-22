@@ -48145,6 +48145,7 @@ __exports.netLabelPastePreview = netLabelPastePreview;
 __exports.placeNetLabelAt = placeNetLabelAt;
 __exports.selectedLines = selectedLines;
 __exports.joinSelectedLines = joinSelectedLines;
+let compactLandscape, compactLayout; __bind(() => { ({ compactLandscape, compactLayout } = __require("src/web/compact-layout.js")); });
 let INTERFACE_PIN_TYPES, NET_HIGHLIGHT_COLORS, isReferenceMarker, referenceMarkerInfo; __bind(() => { ({ INTERFACE_PIN_TYPES, NET_HIGHLIGHT_COLORS, isReferenceMarker, referenceMarkerInfo } = __require("src/core/model.js")); });
 let cycleBeatHighlight, highlightsAt, setHighlightFrom; __bind(() => { ({ cycleBeatHighlight, highlightsAt, setHighlightFrom } = __require("src/core/beats.js")); });
 let snap; __bind(() => { ({ snap } = __require("src/core/grid.js")); });
@@ -48239,7 +48240,9 @@ heading.textContent = title;
 box.append(heading);
 const place = () => {
 const { top, height } = visibleSpan();
-box.style.top = `${Math.max(top + 8, Math.min(top + height - 90, at.y + 12))}px`;
+const dock = compactLayout() && !compactLandscape() ? document.querySelector('.mode-group.mode-toolbar')?.getBoundingClientRect() : null;
+const bottom = Math.min(top + height, dock?.height ? dock.top : Infinity);
+box.style.top = `${Math.max(top + 8, Math.min(bottom - 90, at.y + 12))}px`;
 };
 box.style.left = `${Math.max(8, Math.min(window.innerWidth - 300, at.x + 12))}px`;
 place();
@@ -48268,7 +48271,7 @@ close();
 window.removeEventListener('pointerdown', outside, true);
 resolve(value);
 };
-const outside = (event) => { if (!box.contains(event.target) && !inMarkupBar(event.target)) finish(''); };
+const outside = (event) => { if (!box.contains(event.target) && !inMarkupBar(event.target)) finish(event.pointerType === 'mouse' ? '' : input.value.trim()); };
 window.addEventListener('pointerdown', outside, true);
 input.addEventListener('keydown', (event) => {
 event.stopPropagation();
@@ -57664,6 +57667,7 @@ __exports.worldRect = worldRect;
 __exports.rectContained = rectContained;
 __exports.zoomToPercent = zoomToPercent;
 __exports.zoomToWorldRect = zoomToWorldRect;
+let tutorialRoom; __bind(() => { ({ tutorialRoom } = __require("src/web/onboarding.js")); });
 let linkBubbleFrames; __bind(() => { ({ linkBubbleFrames } = __require("src/web/hierarchy.js")); });
 let circuitPageGuideFrame, printPxPerUnit; __bind(() => { ({ circuitPageGuideFrame, printPxPerUnit } = __require("src/core/page-guide.js")); });
 let viewportFrame, viewportGridPath; __bind(() => { ({ viewportFrame, viewportGridPath } = __require("src/core/render.js")); });
@@ -57884,6 +57888,11 @@ add(r.x, r.y);
 add(r.x + r.w, r.y + r.h);
 rects.push(r);
 }
+const room = tutorialRoom();
+if (room) {
+add(room.x, room.y);
+add(room.x + room.w, room.y + room.h);
+}
 if (!Number.isFinite(x0)) {
 x0 = -600;
 y0 = -600;
@@ -57919,6 +57928,7 @@ if (left > FIT_MARGIN) strips.push({ x0: 0, y0: 0, x1: left - FIT_MARGIN, y1: pa
 if (right > FIT_MARGIN) strips.push({ x0: paneW - right + FIT_MARGIN, y0: 0, x1: paneW, y1: paneH });
 return strips;
 }
+const LEAST_FIT = 1 / 3;
 function fittedView(bounds, rects = []) {
 const paneRect = document.querySelector('.canvas-pane')?.getBoundingClientRect();
 const paneW = paneRect?.width || 1;
@@ -57926,7 +57936,14 @@ const paneH = paneRect?.height || 1;
 const box = { x: bounds.x, y: bounds.y, w: Math.max(1, bounds.w), h: Math.max(1, bounds.h) };
 const rail = paneRect ? paneObstacles(paneRect, document.querySelectorAll('.canvas-pane > .mode-toolbar')) : [];
 const windows = paneRect ? paneObstacles(paneRect, document.querySelectorAll('.canvas-pane .floating-window')) : [];
-const { scale, cx, cy } = fitPlacement(paneW, paneH, [...safeStrips(paneW, paneH), ...rail, ...windows], box, rects, FIT_MARGIN, { centred: !windows.length });
+const card = paneRect ? paneObstacles(paneRect, document.querySelectorAll(':root[data-layout] .tutorial-card')) : [];
+const place = (over) => fitPlacement(paneW, paneH, [...safeStrips(paneW, paneH), ...rail, ...over], box, rects, FIT_MARGIN, { centred: !over.length });
+let placement = place([...windows, ...card]);
+if (card.length && windows.length) {
+const clear = place(card);
+if (placement.scale < clear.scale * LEAST_FIT) placement = clear;
+}
+const { scale, cx, cy } = placement;
 const aspect = paneW / paneH;
 let tw = paneW / scale;
 let th = paneH / scale;
@@ -62482,7 +62499,6 @@ let draftAskedAt = 0;
 function persistDraft() {
 if (!editor.draftReady || editor.previewTransaction) return;
 draftAskedAt = Date.now();
-autosaveSoon();
 if (editor.draftTimer) return;
 const asked = draftAskedAt;
 const due = () => {
@@ -63004,20 +63020,9 @@ editor.syncGeneration += 1;
 renderSaveState();
 }
 }
-const AUTOSAVE_AFTER_MS = 1500;
-let autosaveTimer = 0;
 let autosaveRefused = null;
 const savesItself = () => keptInBrowser() && touchScreenOnly() && !!editor.currentDocumentPath && !savesAsCopy() && autosaveRefused !== editor.currentDocumentPath;
-function autosaveSoon() {
-window.clearTimeout(autosaveTimer);
-if (!savesItself()) return;
-autosaveTimer = window.setTimeout(() => {
-if (editor.drag || editor.previewTransaction || editor.saveInFlight) autosaveSoon();
-else void autosave();
-}, AUTOSAVE_AFTER_MS);
-}
 async function autosave() {
-window.clearTimeout(autosaveTimer);
 if (!savesItself() || editor.previewTransaction || !documentChanged()) return false;
 let history = null;
 if (!editor.circuit.history) {
@@ -65819,7 +65824,15 @@ if (front && !compactLandscape()) root.style.setProperty('--compact-sheet', `${f
 else root.style.removeProperty('--compact-sheet');
 if (front && compactLandscape()) root.style.setProperty('--compact-side', `${front.offsetWidth}px`);
 else root.style.removeProperty('--compact-side');
+const room = `${root.style.getPropertyValue('--compact-sheet')} ${root.style.getPropertyValue('--compact-side')}`;
+if (room !== sheetRoom) {
+sheetRoom = room;
+for (const listener of sheetRoomListeners) listener();
 }
+}
+let sheetRoom = ' ';
+const sheetRoomListeners = [];
+const onSheetRoomChange = (listener) => { sheetRoomListeners.push(listener); };
 let windowSerial = 0;
 const raisers = new WeakMap();
 const windowName = (el) => el.querySelector('.floating-window-title')?.textContent.trim() || el.getAttribute('aria-label') || 'Window';
@@ -66369,6 +66382,7 @@ const open = () => { show(); takeKeyboard(get().el); };
 return { shown, show, hide, toggle: () => (shown() ? hide() : open()) };
 }
 __exports.SHEET_DETENTS = SHEET_DETENTS;
+__exports.onSheetRoomChange = onSheetRoomChange;
 __exports.PLACE = PLACE;
 };
 
@@ -67318,7 +67332,7 @@ intro: 'Safari cannot write to a folder of the iPad. The web version keeps your 
 steps: [
 'Open the web version in Safari. Tap Share, then Add to Home Screen. Open Mosfeteer from the Home Screen.',
 'The app has a storage of its own. It does not see designs that you saved in Safari.',
-'Give a design a name to keep it. After that, the app saves each change by itself. The Atlas shows all the designs in the app.',
+'Give a design a name to keep it. After that, the app saves your changes when you leave the app or open a different design. The Atlas shows all the designs in the app.',
 'To keep a version in the history, open **More** and tap **Save**.',
 'The app also opens without a network. When a new version is ready, a message shows. Tap **Update** to use it.',
 'A PDF from the app has a picture for each page. For a PDF with text that you can select, use Safari or a computer.',
@@ -72256,6 +72270,7 @@ let openRadialMenu, highlightRadial, closeRadialMenu, finishRadialMenu, inRadial
 let logLine, hintLine, clearHint, applyLogDrawerEvent, openCommandLine, logCommand, announce, noteActionPrevented, renderStatus, installStatusBar; __bind(() => { ({ logLine, hintLine, clearHint, applyLogDrawerEvent, openCommandLine, logCommand, announce, noteActionPrevented, renderStatus, installStatusBar } = __require("src/web/status-bar-ui.js")); });
 let resetCheckState, clearCheckReport, clearDiagnosticFocus, renderCheckSummary, runCheck, installDesignCheckUi; __bind(() => { ({ resetCheckState, clearCheckReport, clearDiagnosticFocus, renderCheckSummary, runCheck, installDesignCheckUi } = __require("src/web/design-check-ui.js")); });
 let partialVertexPicks, selectAllNetIds; __bind(() => { ({ partialVertexPicks, selectAllNetIds } = __require("src/core/selection.js")); });
+let onSheetRoomChange; __bind(() => { ({ onSheetRoomChange } = __require("src/web/floating-window.js")); });
 let paneSize, viewFromCenter, resizeView, syncViewToPane, minViewW, maxViewW, followCursor, cancelViewAnimation, finishViewAnimation, holdViewMoving, fitView, fitSelection, fitSelectionOrAll, zoomToPercent, refitIfFitted, applyCanvasViewport, clientToWorld, worldToClient, worldRect, rectContained, zoomToWorldRect, PAN_MARGIN, frameLike, paintMarginNow, paintedFrame, placeLayer, setPaintMargin, slideLayers; __bind(() => { ({ paneSize, viewFromCenter, resizeView, syncViewToPane, minViewW, maxViewW, followCursor, cancelViewAnimation, finishViewAnimation, holdViewMoving, fitView, fitSelection, fitSelectionOrAll, zoomToPercent, refitIfFitted, applyCanvasViewport, clientToWorld, worldToClient, worldRect, rectContained, zoomToWorldRect, PAN_MARGIN, frameLike, paintMarginNow, paintedFrame, placeLayer, setPaintMargin, slideLayers } = __require("src/web/canvas-view.js")); });
 let adoptDrawing, patchChildren, patchDrawing; __bind(() => { ({ adoptDrawing, patchChildren, patchDrawing } = __require("src/web/svg-patch.js")); });
 let syncAnalysisDock, setAnalysisPick, completeAnalysisPick, installAnalysisUi, toggleAnalysisDock; __bind(() => { ({ syncAnalysisDock, setAnalysisPick, completeAnalysisPick, installAnalysisUi, toggleAnalysisDock } = __require("src/web/analysis-ui.js")); });
@@ -79342,6 +79357,9 @@ render();
 onCompactLayoutChange(() => {
 if (refitIfFitted()) render();
 });
+onSheetRoomChange(() => {
+if (refitIfFitted()) render();
+});
 }
 const zoomMenuEl = document.getElementById('zoom-menu');
 const zoomInputEl = document.getElementById('zoom-input');
@@ -80895,11 +80913,13 @@ __exports.tipStates = tipStates;
 __exports.tipWaiting = tipWaiting;
 __exports.tipsOn = tipsOn;
 __exports.tutorialTargetRects = tutorialTargetRects;
+__exports.tutorialRoom = tutorialRoom;
 __exports.syncTutorial = syncTutorial;
 __exports.openReportExample = openReportExample;
 __exports.offerTutorial = offerTutorial;
 __exports.dropTutorial = dropTutorial;
 __exports.installOnboarding = installOnboarding;
+let GRID; __bind(() => { ({ GRID } = __require("src/core/grid.js")); });
 let getSymbol; __bind(() => { ({ getSymbol } = __require("src/core/components/index.js")); });
 let TIP_MAX_SHOWS, TIPS, TipBook; __bind(() => { ({ TIP_MAX_SHOWS, TIPS, TipBook } = __require("src/web/tips.js")); });
 let openTutorialTargets, tutorialById, tutorialProgress, tutorialRuns; __bind(() => { ({ openTutorialTargets, tutorialById, tutorialProgress, tutorialRuns } = __require("src/web/tutorial.js")); });
@@ -80907,7 +80927,7 @@ let transformRect; __bind(() => { ({ transformRect } = __require("src/core/geome
 let canvasEl, circuitNameEl, tipCardEl, tipTextEl, tipsButton, tutorialCardEl, tutorialStepEl, tutorialStepsEl, tutorialCountEl, tutorialBarEl, tutorialSkipEl, tutorialStepsToggleEl; __bind(() => { ({ canvasEl, circuitNameEl, tipCardEl, tipTextEl, tipsButton, tutorialCardEl, tutorialStepEl, tutorialStepsEl, tutorialCountEl, tutorialBarEl, tutorialSkipEl, tutorialStepsToggleEl } = __require("src/web/elements.js")); });
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
 let logLine; __bind(() => { ({ logLine } = __require("src/web/status-bar-ui.js")); });
-let fitView, paneSize; __bind(() => { ({ fitView, paneSize } = __require("src/web/canvas-view.js")); });
+let fitView, refitIfFitted, paneSize; __bind(() => { ({ fitView, refitIfFitted, paneSize } = __require("src/web/canvas-view.js")); });
 let openStateAsNewDesign, renderSaveState, requestDocumentAction, startNewDocument; __bind(() => { ({ openStateAsNewDesign, renderSaveState, requestDocumentAction, startNewDocument } = __require("src/web/document-session.js")); });
 let reportExampleDesigns; __bind(() => { ({ reportExampleDesigns } = __require("src/web/examples/report-example.js")); });
 let showNotes; __bind(() => { ({ showNotes } = __require("src/web/notes-window.js")); });
@@ -80915,6 +80935,7 @@ let applyJson, render; __bind(() => { ({ applyJson, render } = __require("src/we
 let leaveAtlasNow; __bind(() => { ({ leaveAtlasNow } = __require("src/web/atlas.js")); });
 let setHidden; __bind(() => { ({ setHidden } = __require("src/web/dom.js")); });
 let usingTouch; __bind(() => { ({ usingTouch } = __require("src/web/touch-bar.js")); });
+let compactLayout; __bind(() => { ({ compactLayout } = __require("src/web/compact-layout.js")); });
 const TIPS_KEY = 'mosfeteer.tips';
 const tipBook = new TipBook((() => {
 try { return JSON.parse(localStorage.getItem(TIPS_KEY) || 'null'); } catch { return null; }
@@ -80984,18 +81005,30 @@ const ui = tutorialUi();
 const key = `${editor.tutorial.id}:${editor.modelRevision}:${[...editor.tutorial.skipped].join(',')}:${editor.circuit.netHighlights.size}:${JSON.stringify(ui)}`;
 if (key !== tutorialKey) {
 tutorialKey = key;
-tutorialState = tutorialProgress(editor.circuit, editor.tutorial.skipped, { tutorial: currentTutorial(), ui });
+tutorialState = tutorialProgress(editor.circuit, editor.tutorial.skipped, { tutorial: currentTutorial(), ui, seen: editor.tutorial.cheered });
 }
 return tutorialState;
+}
+function targetRect(target) {
+const def = getSymbol(target.type);
+const transform = { x: target.x, y: target.y, rotation: 0, mirrorX: target.mirrorX, mirrorY: !!def.defaultMirrorY };
+return { rect: transformRect(transform, def.bbox), caption: target.caption };
 }
 function tutorialTargetRects() {
 const progress = currentTutorialProgress();
 if (!progress?.current) return [];
-return openTutorialTargets(editor.circuit, progress.current, currentTutorial()).map((target) => {
-const def = getSymbol(target.type);
-const transform = { x: target.x, y: target.y, rotation: 0, mirrorX: target.mirrorX, mirrorY: !!def.defaultMirrorY };
-return { rect: transformRect(transform, def.bbox), caption: target.caption };
-});
+return openTutorialTargets(editor.circuit, progress.current, currentTutorial()).map(targetRect);
+}
+function tutorialRoom() {
+const tutorial = currentTutorial();
+if (!tutorial?.targets || !compactLayout()) return null;
+const rects = Object.values(tutorial.targets).flat().map((target) => targetRect(target).rect);
+const PORTS = 6 * GRID;
+const RAILS = 4 * GRID;
+const x = Math.min(...rects.map((r) => r.x)) - PORTS;
+const HINT = 4 * GRID;
+const y = Math.min(...rects.map((r) => r.y)) - RAILS - HINT;
+return { x, y, w: Math.max(...rects.map((r) => r.x + r.w)) + PORTS - x, h: Math.max(...rects.map((r) => r.y + r.h)) + RAILS - y };
 }
 function appendTutorialText(parent, text) {
 for (const run of tutorialRuns(text)) {
@@ -81036,11 +81069,11 @@ const heading = document.createElement('h3');
 const body = document.createElement('p');
 if (progress.current) {
 heading.textContent = progress.current.title;
-appendTutorialText(body, progress.current.text);
+appendTutorialText(body, usingTouch() ? progress.current.touch : progress.current.text);
 } else {
 const skippedCount = progress.steps.filter((step) => step.skipped).length;
 heading.textContent = skippedCount ? 'Through the tutorial' : tutorial.done;
-appendTutorialText(body, `${skippedCount ? `All steps visited in ${tutorialElapsed()}; skipped ones tick off whenever you finish them.` : `Done in ${tutorialElapsed()}.`} ${tutorial.finish}`);
+appendTutorialText(body, `${skippedCount ? `All steps visited in ${tutorialElapsed()}; skipped ones tick off whenever you finish them.` : `Done in ${tutorialElapsed()}.`} ${usingTouch() ? tutorial.finishTouch : tutorial.finish}`);
 }
 tutorialStepEl.append(heading, body);
 tutorialStepsEl.hidden = !editor.tutorial.showSteps;
@@ -81084,6 +81117,14 @@ currentTutorialProgress();
 if (tutorialKey !== before) render();
 }, 400);
 hideTip();
+if (compactLayout()) {
+foldTutorial(false);
+syncTutorial();
+fitView();
+canvasEl.focus({ preventScroll: true });
+logLine(`Started the tutorial (${tutorial.card}). Follow the card. You can close the card at any time.`, 'status');
+return;
+}
 fitView();
 const pane = paneSize();
 if (pane && tutorialCardEl) {
@@ -81098,6 +81139,15 @@ editor.view = { ...editor.view, x: editor.view.x - cardWorld, y: editor.view.y -
 render();
 canvasEl.focus();
 logLine(`Started the tutorial (${tutorial.card}). Follow the card at the bottom left. You can close the card at any time.`, 'status');
+}
+let tutorialRoomHeld = 0;
+function foldTutorial(fold) {
+tutorialCardEl.toggleAttribute('data-folded', fold);
+const button = document.getElementById('tutorial-fold');
+const name = fold ? 'Open the tutorial' : 'Fold the tutorial';
+button.setAttribute('aria-expanded', String(!fold));
+button.setAttribute('aria-label', name);
+button.title = name;
 }
 function dropTutorial() {
 editor.tutorial = null;
@@ -81134,6 +81184,16 @@ saveTips();
 syncTipsButton();
 });
 syncTipsButton();
+document.getElementById('tutorial-fold')?.addEventListener('click', () => foldTutorial(!tutorialCardEl.hasAttribute('data-folded')));
+if (tutorialCardEl) {
+new ResizeObserver(() => {
+const room = tutorialCardEl.hidden ? 0 : tutorialCardEl.offsetHeight + tutorialCardEl.offsetTop;
+const grown = room > tutorialRoomHeld;
+tutorialRoomHeld = room;
+document.documentElement.style.setProperty('--tutorial-room', `${room}px`);
+if (grown && !editor.tutorial?.showSteps && compactLayout() && refitIfFitted()) render();
+}).observe(tutorialCardEl);
+}
 document.getElementById('tutorial-close')?.addEventListener('click', endTutorial);
 tutorialStepsToggleEl?.addEventListener('click', () => {
 if (!editor.tutorial) return;
@@ -93726,6 +93786,7 @@ const TUTORIAL_STEPS = Object.freeze([
 id: 'tail',
 title: 'Place the tail transistor',
 text: 'Press **i** and type **nmos**. Click the marked position at the bottom. To see all keys, press **?** at any time.',
+touch: 'Tap **Insert** and then **NMOS transistor**. Drag on the drawing to move the part. Let go when the part is on the marked position.',
 targets: 'tail',
 done: (circuit, roles) => roles.nmos.length >= 1,
 },
@@ -93733,6 +93794,7 @@ done: (circuit, roles) => roles.nmos.length >= 1,
 id: 'pair',
 title: 'Place the input pair',
 text: 'Put two more NMOS in one row above the tail. To put a mirrored pair, hold **Alt** when you put the part. Move away from the axis and click one time.',
+touch: 'Insert two more NMOS in one row above the tail. For the right one, tap **Mirror** above the tools before you drag it.',
 targets: 'pair',
 done: (circuit, roles) => !!roles.pair,
 },
@@ -93740,6 +93802,7 @@ done: (circuit, roles) => !!roles.pair,
 id: 'loads',
 title: 'Place the PMOS loads',
 text: 'Put two PMOS in one row at the top, with their gates toward each other. You can use **Alt** again. You can also mirror a part with **Shift+R**.',
+touch: 'Insert two **PMOS transistor** parts in one row at the top. Their gates must be toward each other. Tap **Mirror** for the left one.',
 targets: 'loads',
 done: (circuit, roles) => !!roles.loads,
 },
@@ -93747,6 +93810,7 @@ done: (circuit, roles) => !!roles.loads,
 id: 'tail-wire',
 title: 'Wire the tail',
 text: 'Press **w**. Connect the sources of the pair to the drain of the tail. If you hold **Alt**, the cursor goes to the nearest pin.',
+touch: 'Tap **Wire**. Drag from the source of each pair transistor to the drain of the tail. Two fingers zoom and move the drawing.',
 done: (circuit, { pair, tail }) => {
 const net = netId(circuit, tail, 'd');
 return !!net && netId(circuit, pair?.[0], 's') === net && netId(circuit, pair?.[1], 's') === net;
@@ -93756,6 +93820,7 @@ return !!net && netId(circuit, pair?.[0], 's') === net && netId(circuit, pair?.[
 id: 'load-wires',
 title: 'Wire the loads',
 text: 'Connect the drain of each pair transistor to the PMOS drain above it. You can also drag from a pin to start a wire.',
+touch: 'Drag from the drain of each pair transistor to the PMOS drain above it.',
 done: (circuit, { pair, loads }) => {
 const left = netId(circuit, pair?.[0], 'd');
 const right = netId(circuit, pair?.[1], 'd');
@@ -93767,6 +93832,7 @@ return !!left && !!right && left !== right
 id: 'mirror',
 title: 'Make the current mirror',
 text: 'Connect the two PMOS gates together. Then connect them to the drain of the left PMOS.',
+touch: 'Drag from one PMOS gate to the other. Then drag from a gate to the drain of the left PMOS.',
 done: (circuit, { loads }) => {
 const gates = netId(circuit, loads?.[0], 'g');
 return !!gates && gates === netId(circuit, loads?.[1], 'g')
@@ -93777,6 +93843,7 @@ return !!gates && gates === netId(circuit, loads?.[1], 'g')
 id: 'rails',
 title: 'Add the supply and ground',
 text: 'Insert a **supply** above the PMOS sources and a **ground** below the tail source. Connect them with wires.',
+touch: 'Insert a **Supply** above each PMOS and a **Ground** below the tail. Then tap **Wire** and connect them to the sources.',
 done: (circuit, { loads, tail }) => !!loads
 && loads.every((load) => netHas(circuit, netId(circuit, load, 's'), SUPPLY))
 && netHas(circuit, netId(circuit, tail, 's'), GROUND),
@@ -93785,6 +93852,7 @@ done: (circuit, { loads, tail }) => !!loads
 id: 'pins',
 title: 'Add the pins',
 text: 'Insert **port**, **input**, or **output** pins on the two input gates and on the tail gate (the bias). Also insert one on the output, the right drain.',
+touch: 'Insert an **Input port** for the two input gates and for the tail gate (the bias). Insert an **Output port** for the right drain. Connect them with wires.',
 done: (circuit, { pair, tail, loads }) => {
 if (!pair || !tail || !loads) return false;
 const gates = netId(circuit, loads[0], 'g');
@@ -93797,12 +93865,14 @@ return [netId(circuit, pair[0], 'g'), netId(circuit, pair[1], 'g'), netId(circui
 id: 'label',
 title: 'Name a net',
 text: 'Press **l** and click a wire to put a net label. Then type a name, for example **X** for the mirror node.',
+touch: 'Hold **Labels** and tap **Net label**. Type a name, for example **X**. Then tap the wire of the mirror node.',
 done: (circuit) => [...circuit.labels.values()].some((label) => label.netId),
 },
 {
 id: 'highlight',
 title: 'Highlight a net',
 text: 'Press **9** and click a wire. The full net shows in a color. Click again to change the color. Press **8** to remove the colors.',
+touch: 'Tap **Tools → Highlight** and tap a wire. The full net shows in a color. Tap again to change the color.',
 done: (circuit) => circuit.netHighlights.size > 0,
 },
 ]);
@@ -93838,12 +93908,14 @@ const SC_STEPS = Object.freeze([
 id: 'phases',
 title: 'Give the switches their phases',
 text: 'S1 and S3 sample V_IN onto C_S. S2 and S4 move the charge into the virtual ground. Select S1 and S3. Right-click one of them and choose **Phase → New phase…**. Type **$\\varphi_1$**. Then give S2 and S4 the phase **$\\varphi_2$** in the same way.',
+touch: 'S1 and S3 sample V_IN onto C_S. Then S2 and S4 move the charge. Tap **Tools → Select more**, S1, and S3. Tap **⋯** above the tools and **Phase → New phase…**. Type **P1**. Tap **⊗** to clear the selection. Give S2 and S4 the phase **P2** in the same way.',
 done: (circuit) => !!scPhases(circuit),
 },
 {
 id: 'clock',
 title: 'Draw the clock',
 text: 'Press **Shift+K** to open the timing editor. It has one row for each phase. Click a slot to make it high or low. Make φ1 high in the first slot and φ2 high in the second slot. Under **Non-overlap**, tick the pair φ1 and φ2. Then press **Annotate**. The clock shows below the drawing, with a gap between the phases.',
+touch: 'Tap **⋯** at the top, then **Windows and beats → Timing diagram**. Tap the first slot of P1. Tap the empty slot after it in row P2, then **High**. Tap the second slot of P1 to make it low. Below, tick P1 and P2 under **Non-overlap**. Then tap **Annotate**.',
 done: (circuit) => {
 const phases = scPhases(circuit);
 const states = phases && timingStates(circuit);
@@ -93856,30 +93928,37 @@ return !!states && states.some((state) => state.closed.has(phases.sample)) && st
 id: 'span',
 title: 'Show the non-overlap time',
 text: 'Click the bar where φ1 goes low, between its slots. Press **s**, then click where φ2 goes high. This adds a span between the two edges. Type **$t_{nov}$** in the field of the span in the list of the editor.',
+touch: 'Tap the line between the two slots of P1, where P1 goes low. Tap **Span** below. Then tap the same line in row P2. Type **tnov** in the field of the span.',
 done: (circuit) => (drawnTimingDiagram(circuit)?.spans.length || 0) > 0,
 },
 {
 id: 'beats',
 title: 'Make the beats',
 text: 'Press **Make beats** in the timing editor. This makes one beat for each state of the clock. Each beat closes the switches of the phases that are high.',
+touch: 'Tap **Make beats** at the end of the timing editor. This makes one beat for each state of the clock. Each beat closes the switches of the phases that are high.',
 done: (circuit) => (circuit.beats?.length || 0) >= 2,
 },
 {
 id: 'step',
 title: 'Step through the clock',
 text: 'Close the timing editor with **Shift+K**. Go through the beats with **Alt+→**. Open switches show as open. The parts that they disconnect are dim.',
+touch: 'Tap beat **1** and then beat **2** in the **Beats** window. Open switches show as open. The parts that they disconnect are dim.',
+shown: true,
 done: (circuit, roles, ui) => (ui.activeBeat ?? -1) >= 1,
 },
 {
 id: 'derive',
 title: 'Find H(z)',
 text: 'Press **Shift+S**. The analysis window opens in **Switched-cap** mode and shows the states of the clock. Press **Derive** to find the exact H(z).',
+touch: 'Tap **⋯** at the top, then **Windows and beats → Analysis**. The window opens in **Switched-cap** mode. Tap **Derive**. To see the exact H(z), tap **Switched-capacitor analysis** above the window and scroll down.',
+shown: true,
 done: (circuit, roles, ui) => !!ui.scEquation,
 },
 {
 id: 'finite-gain',
 title: 'Give the op-amp a finite gain',
 text: 'Right-click the op-amp. Choose **Small-signal attributes → Opamp model → Finite gain A**. Press **Derive** again. Now H(z) contains A. The integrator leaks, and its pole is inside the unit circle.',
+touch: 'Tap the title of the window to fold it. Tap the op-amp, then **⋯** above the tools. Choose **Small-signal attributes → Opamp model → Finite gain A**. Tap the title again and press **Derive**. Now H(z) contains A.',
 done: (circuit, roles, ui) => circuit.components.get('U1')?.analysis?.model === 'finite-gain' && /A/.test(ui.scEquation || ''),
 },
 ]);
@@ -93897,6 +93976,7 @@ const SDM_STEPS = Object.freeze([
 id: 'forward',
 title: 'Wire the forward path',
 text: 'Connect the output of the sum to the gain **a**. Connect the gain to the integrator H(z), and the integrator to the quantizer. Drag from a pin, or press **w**.',
+touch: 'Tap **Wire**. Drag from the output of the sum to the gain **a**. Then connect the gain to the integrator H(z), and the integrator to the quantizer. Two fingers zoom the drawing.',
 done: (circuit) => {
 const net = (ref, term) => (circuit.components.get(ref) ? netId(circuit, circuit.components.get(ref), term) : null);
 const joined = (a, b) => !!a && a === b;
@@ -93907,6 +93987,7 @@ return joined(net('S1', 'e'), net('K1', 'in')) && joined(net('K1', 'out'), net('
 id: 'feedback',
 title: 'Close the loop with negative feedback',
 text: 'Connect the output back to the lower (south) input of the sum. A sum adds its inputs, but the feedback must be negative. Right-click the sum and choose **Input polarity → s input → Negative**. A − shows next to the input.',
+touch: 'Drag from the output V to the lower input of the sum. The feedback must be negative. Tap **Select** and then the sum. Tap **⋯** above the tools and choose **Input polarity → s input → Negative**.',
 done: (circuit) => {
 const quantizer = circuit.components.get('QZ1');
 const sum = circuit.components.get('S1');
@@ -93918,12 +93999,15 @@ return !!out && out === (sum && netId(circuit, sum, 's')) && !!sum.negativeInput
 id: 'derive',
 title: 'Find the STF and the NTF',
 text: 'Press **Shift+S**. The analysis window opens in **Signal flow** mode. Press **Derive**. You get the signal transfer function from U and the noise transfer function from the quantizer error, **E_QZ1**.',
+touch: 'Tap **⋯** at the top, then **Windows and beats → Analysis**. The window opens in **Signal flow** mode. Tap **Derive**. You get the STF from U and the NTF from the quantizer error, **E_QZ1**.',
+shown: true,
 done: (circuit, roles, ui) => (ui.signalFlowResults || 0) >= 2,
 },
 {
 id: 'coefficient',
 title: 'Move a coefficient',
 text: 'Under **Coefficients**, drag the slider of **a**. The poles move and the plots change. The equations stay symbolic. When a = 1, the NTF is 1 − z⁻¹.',
+touch: 'Tap **Signal-flow analysis** above the window. Scroll down to **Coefficients** and drag the slider of **a**. The poles move and the plots change. When a = 1, the NTF is 1 − z⁻¹.',
 done: (circuit) => {
 const value = circuit.analysisValues?.coefficients?.a;
 return Number.isFinite(value) && value !== 1;
@@ -93933,12 +94017,15 @@ return Number.isFinite(value) && value !== 1;
 id: 'time',
 title: 'See the signals in time',
 text: 'In the Plots window (**Shift+W**), open the **Time** tab. It shows a sine wave through the modulator and the output of the quantizer around it.',
+touch: 'Tap **Plots** above the window and open the **Time** tab. It shows a sine wave through the modulator and the output of the quantizer around it.',
+shown: true,
 done: (circuit, roles, ui) => ui.plotsTab === 'Time',
 },
 {
 id: 'annotate',
 title: 'Put the graph on the drawing',
 text: 'Go back to **Magnitude** and press **Annotate**. The responses show below the drawing, with their names in their colors.',
+touch: 'Go back to **Magnitude**. Scroll down and tap **Annotate**. The responses show below the drawing, with their names in their colors.',
 done: (circuit) => [...circuit.labels.values()].some((label) => label.plot?.kind === 'response'),
 },
 ]);
@@ -93954,6 +94041,7 @@ targets: TUTORIAL_TARGETS,
 roles: tutorialRoles,
 done: 'You drew a 5T OTA!',
 finish: 'Next, press **x** for a design check. To find the gain and the output impedance with **Analysis** (Shift+S), make the tail node and the mirror node AC ground. Right-click each wire and choose **Small-signal attributes → DC bias / AC ground**. **?** shows all keys.',
+finishTouch: 'Next, tap **⋯** at the top and **Check the design**. To find the gain with **Analysis**, make the tail node and the mirror node AC ground. Tap each wire, then **⋯** above the tools and **Small-signal attributes → DC bias / AC ground**.',
 },
 {
 id: 'switched-cap',
@@ -93965,6 +94053,7 @@ start: scIntegratorDrawing,
 steps: SC_STEPS,
 done: 'You clocked and analyzed an SC integrator!',
 finish: 'To see the kT/C noise, tick **Noise** in the analysis window. To present the beats, press **Shift+F5**.',
+finishTouch: 'To see the kT/C noise, tick **Noise** in the analysis window. To present the beats, tap **Present** in the **Beats** window.',
 },
 {
 id: 'sdm',
@@ -93976,16 +94065,18 @@ start: sdmDrawing,
 steps: SDM_STEPS,
 done: 'You analyzed a ΣΔ modulator!',
 finish: 'Look at the **Swing** and **Loop** tabs. You can also add a second integrator to make a second-order loop.',
+finishTouch: 'Look at the **Swing** and **Loop** tabs. You can also add a second integrator to make a second-order loop.',
 },
 ]);
 function tutorialById(id) {
 return TUTORIALS.find((tutorial) => tutorial.id === id) || TUTORIALS[0];
 }
-function tutorialProgress(circuit, skipped = new Set(), { tutorial = TUTORIALS[0], ui = {} } = {}) {
+function tutorialProgress(circuit, skipped = new Set(), { tutorial = TUTORIALS[0], ui = {}, seen = new Set() } = {}) {
 const roles = tutorial.roles ? tutorial.roles(circuit) : {};
 const steps = tutorial.steps.map((step) => {
 let done = false;
 try { done = !!step.done(circuit, roles, ui); } catch { done = false; }
+if (step.shown && seen.has(step.id)) done = true;
 return { id: step.id, done, skipped: !done && skipped.has(step.id) };
 });
 const current = steps.find((step) => !step.done && !step.skipped) || null;

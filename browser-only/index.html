@@ -9,7 +9,7 @@
   <link rel="apple-touch-icon" href="icon-180.png" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-title" content="Mosfeteer" />
-  <link rel="stylesheet" href="style.css?v=600c6a3808ad" />
+  <link rel="stylesheet" href="style.css?v=2dea12d4b9e3" />
 </head>
 <body>
   <div class="screen-top-band" aria-hidden="true"></div>
@@ -331,7 +331,7 @@
         </div>
       </section>
       <section id="help-panel-tutorial" class="help-panel help-panel-text" role="tabpanel" data-help-panel="tutorial" hidden>
-        <p class="help-panel-lead">Each tutorial opens a new document. A card at the bottom left shows the steps. You can close the card at any time. The drawing stays.</p>
+        <p class="help-panel-lead">Each tutorial opens a new document. A card shows the steps. You can close the card at any time. The drawing stays.</p>
         <!-- One entry per tutorial (src/web/tutorial.js), built by help.js. -->
         <div id="help-tutorials" class="help-tutorials"></div>
       </section>
@@ -452,6 +452,7 @@
         <header class="tutorial-head">
           <span id="tutorial-title" class="tutorial-title">Tutorial · 5T OTA</span>
           <span id="tutorial-count" class="tutorial-count"></span>
+          <button type="button" id="tutorial-fold" class="tutorial-fold" data-icon="chevron-down" aria-expanded="true" aria-label="Fold the tutorial" title="Fold the tutorial"></button>
           <button type="button" id="tutorial-close" class="tutorial-close" aria-label="Leave the tutorial" title="Leave the tutorial">×</button>
         </header>
         <div class="tutorial-bar" aria-hidden="true"><span id="tutorial-bar-fill"></span></div>
@@ -800,6 +801,6 @@
   <!-- Modules split out of main.js import it as ./main.js, so the page must
        load it by that exact URL (a query string loads a second copy). -->
   <script src="fonts.js?v=22434f9f5153"></script>
-  <script src="browser-only.js?v=fb9307066abb"></script>
+  <script src="browser-only.js?v=08b481de99b3"></script>
 </body>
 </html>

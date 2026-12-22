@@ -104,7 +104,20 @@ export function syncSheets() {
   else root.style.removeProperty('--compact-sheet');
   if (front && compactLandscape()) root.style.setProperty('--compact-side', `${front.offsetWidth}px`);
   else root.style.removeProperty('--compact-side');
+  const room = `${root.style.getPropertyValue('--compact-sheet')} ${root.style.getPropertyValue('--compact-side')}`;
+  if (room !== sheetRoom) {
+    sheetRoom = room;
+    for (const listener of sheetRoomListeners) listener();
+  }
 }
+
+// The room that the sheet takes, and what runs when it changes.
+let sheetRoom = ' ';
+const sheetRoomListeners = [];
+
+/** Call `listener` when the sheet of the touch layout opens, closes, or
+ *  changes its height. */
+export const onSheetRoomChange = (listener) => { sheetRoomListeners.push(listener); };
 
 /** The function that brings each window to the front. */
 let windowSerial = 0;

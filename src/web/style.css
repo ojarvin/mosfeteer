@@ -6676,6 +6676,76 @@ html.dark .net-beam-mid { stop-opacity: 0.26; }
   100% { transform: none; }
 }
 
+/* The touch layout has the dock, the selection bar, and the sheets at the
+   bottom: the card is at the top, and folds to the name of its step. */
+.tutorial-fold {
+  display: none;
+}
+
+:root[data-layout] .tutorial-card {
+  top: var(--space-3);
+  bottom: auto;
+  left: var(--float-inset);
+  right: var(--float-inset);
+  width: auto;
+  max-width: 28rem;
+  max-height: 45%;
+  margin-inline: auto;
+  padding: var(--space-3) var(--space-5);
+}
+
+:root[data-layout] .tutorial-card:has(.tutorial-steps:not([hidden])) {
+  max-height: 70%;
+}
+
+:root[data-layout] :is(.tutorial-fold, .tutorial-close) {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 36px;
+  min-height: 0;
+  padding: 0;
+  background: none;
+  border-color: transparent;
+  color: var(--text-dim);
+}
+
+:root[data-layout] .tutorial-head {
+  gap: var(--space-2);
+}
+
+:root[data-layout] .tutorial-bar {
+  margin: 0 0 var(--space-3);
+}
+
+:root[data-layout] .tutorial-fold svg {
+  transform: rotate(180deg);
+}
+
+:root[data-layout] .tutorial-card[data-folded] .tutorial-fold svg {
+  transform: none;
+}
+
+:root[data-layout] .tutorial-card[data-folded] :is(.tutorial-step p, .tutorial-steps, .tutorial-actions) {
+  display: none;
+}
+
+:root[data-layout] .tutorial-actions {
+  margin-top: var(--space-2);
+}
+
+/* On its side the windows are at the right: the card is at the left, next to
+   the dock. */
+:root[data-orientation="landscape"] .tutorial-card {
+  left: calc(var(--compact-rail, 0px) + var(--float-gap));
+  right: auto;
+  width: min(320px, 38%);
+  max-height: calc(100% - 2 * var(--space-3));
+  margin-inline: 0;
+}
+
 /* Reduced motion: the system preference or Settings (motion.js). */
 :root[data-reduce-motion] .tutorial-cheer { animation: none; }
 :root[data-reduce-motion] .tutorial-bar span { transition: none; }
@@ -11032,6 +11102,22 @@ html.dark[data-accent] {
   left: 8px;
 }
 
+:root[data-touch] .timing-pairs-matrix input {
+  width: 28px;
+  height: 28px;
+}
+
+/* On a phone, the text of an arrow or a span goes under its two edges. */
+:root[data-layout] .timing-note {
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+:root[data-layout] .timing-note input {
+  flex-basis: 5.5rem;
+  min-width: 5.5rem;
+}
+
 /* ----- the small-screen layout (compact-layout.js) ---------------------
    A phone, or a narrow window of a tablet. The drawing has the whole screen
    between a top bar for the document and a dock for the tools at the bottom.
@@ -11201,7 +11287,7 @@ html.dark[data-accent] {
 /* The status line: a short hint under the top bar, only when it has one. */
 :root[data-layout] .statusbar {
   position: fixed;
-  top: calc(var(--compact-top, 52px) + var(--space-3));
+  top: calc(var(--compact-top, 52px) + var(--tutorial-room, 0px) + var(--space-3));
   left: 0;
   right: 0;
   width: max-content;
