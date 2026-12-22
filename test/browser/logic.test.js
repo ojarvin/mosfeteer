@@ -70,6 +70,10 @@ describe('logic analysis', { skip: browserSkip() }, () => {
     await annotate('Table');
     await h.settle();
     assert.equal(await h.evaluate(`window.__circuit().labels.filter((l) => l.figure?.source === 'logic').length`), 2);
+    // A table on the drawing changes no equation: the result stays current.
+    await h.click('#analysis-cancel');
+    await openWindow();
+    assert.equal(await h.evaluate(`document.querySelector('.logic-stale').hidden`), true);
   });
 
   test('a flip-flop makes a state table: the state on the left, its next state on the right, the clock named', async () => {

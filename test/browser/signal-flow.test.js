@@ -925,4 +925,17 @@ describe('signal-flow analysis and plots', { skip: browserSkip() }, () => {
     // The range is so small that all the points are near one value.
     assert.ok(Math.max(...sndr) - Math.min(...sndr) < 8, sndr.map((v) => v.toFixed(1)).join(' '));
   });
+
+  test('annotated equations leave the results current; a changed diagram does not', async () => {
+    await openAnalysis('modulator');
+    await derive();
+    await annotate('Equations');
+    await h.until(`window.__circuit().labels.some((l) => l.figure?.kind === 'equations')`);
+    const again = async () => { await h.click('#analysis-cancel'); await h.key('S'); await h.until(`!document.getElementById('analysis-dialog').hidden`); };
+    await again();
+    assert.equal(await shown('.signal-flow-stale'), false);
+    await h.evaluate(`window.__run('add gain K9 --at 0 2000')`);
+    await again();
+    assert.equal(await shown('.signal-flow-stale'), true);
+  });
 });

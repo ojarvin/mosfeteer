@@ -34,7 +34,7 @@ import { annotateMathFigure } from './figure-annotate.js';
 import { switchedCapTable } from '../core/analysis/annotation-tables.js';
 import { registerAnnotations } from './annotate-menu.js';
 import { bodeGraphFooter, bodeGraphPair, showBodeGraphs } from './bode-actions.js';
-import { analyzeInThread, deriving, stopDerive } from './analysis-busy.js';
+import { analyzeInThread, deriving, readDrawing, readingCurrent, stopDerive } from './analysis-busy.js';
 import { differing, differingNames, freeTraceColor, heldName, heldTraces, holdKey, liveName } from './trace-hold.js';
 import { siText } from '../core/number-text.js';
 import { numberText } from '../core/number-text.js';
@@ -64,7 +64,7 @@ function joinDesign() {
 }
 
 let section = null;
-let latest = null; // { revision, result }
+let latest = null; // { reading, result, strays }
 // The graph's traces, as the Bode graph keeps them: each Derive's result,
 // { id, label, color, value, on }.
 let traces = [];
@@ -234,24 +234,32 @@ async function derive() {
   const ports = { input: s.input || undefined, output: s.output || undefined, readout: s.readout || undefined, sampling: s.sampling === 'slot' ? 'slot' : undefined };
   const options = { ...ports, noise: !!s.noise };
   const circuit = editor.circuit;
-  const revision = editor.modelRevision;
+  const reading = readDrawing(phaseSignature);
   const outcome = await analyzeInThread({ type: 'switched-cap', circuit: circuit.toJSON(), options, strays: !!s.strays }, analysisDialog.querySelector('.sc-derive'));
   if (outcome.stopped || editor.circuit !== circuit) return;
   if (outcome.here) {
     deriving(() => {
       const result = analyzeSwitchedCap(editor.circuit, options);
       // The plates' strays, when asked for: H(z) again per plate node.
-      showDerived(result, result.ok && s.strays ? switchedCapStrays(editor.circuit, ports) : null, editor.modelRevision);
+      showDerived(result, result.ok && s.strays ? switchedCapStrays(editor.circuit, ports) : null, readDrawing(phaseSignature));
     });
     return;
   }
-  if (outcome.error) showDerived({ ok: false, error: `analysis failed: ${outcome.error}` }, null, revision);
-  else showDerived(outcome.result.result, outcome.result.strays, revision);
+  if (outcome.error) showDerived({ ok: false, error: `analysis failed: ${outcome.error}` }, null, reading);
+  else showDerived(outcome.result.result, outcome.result.strays, reading);
 }
 
-/** Show a derived `result` and its `strays`, of the drawing at `revision`. */
-function showDerived(result, strays, revision) {
-  latest = { revision, result, strays };
+/** The phases as one string: the analysis reads them too, beside what
+ *  analysisSignature holds. */
+function phaseSignature(circuit) {
+  const phases = switchedCapPhases(circuit);
+  return JSON.stringify(phases.ok ? [phases.slots, phases.states.map((state) => [state.name, state.end, [...state.closed].sort()])] : phases.error);
+}
+
+/** Show a derived `result` and its `strays`, of the drawing at `reading`
+ *  (readDrawing). */
+function showDerived(result, strays, reading) {
+  latest = { reading, result, strays };
   if (result.ok) addTrace(result);
   renderResult();
   runCalculator();
@@ -280,7 +288,7 @@ function addTrace(result) {
  *  and zeros at the capacitances' numbers. */
 function renderResult() {
   const host = section.querySelector('.sc-results');
-  section.querySelector('.sc-stale').hidden = !latest || latest.revision === editor.modelRevision;
+  section.querySelector('.sc-stale').hidden = !latest || readingCurrent(latest.reading, phaseSignature);
   renderNoise();
   renderStrays();
   if (!latest) { host.replaceChildren(); renderValues(); return; }
@@ -658,14 +666,6 @@ function annotate() {
 
 // ----- install ---------------------------------------------------------------------------
 
-export function installSwitchedCapUi() {
-  const select = (id, key) => el('select', { id, onchange: (ev) => { settings()[key] = ev.target.value; changed(); } });
-  const row = (label, id, control) => el('div', { class: 'signal-flow-source' }, [el('label', { for: id, class: 'signal-flow-source-name', text: label }), control]);
-  section = el('div', { id: 'analysis-switched-cap', class: 'signal-flow-section sc-section', hidden: true }, [
-    el('p', { class: 'analysis-intro', text: 'Derive gives the exact H(z) from the phases of the timing diagram. It also gives the kT/C noise if you tick it.' }),
-    el('fieldset', { class: 'analysis-approximations' }, [
-      el('legend', { text: 'Signals' }),
-      row('Input', 'sc-input', select('sc-input', 'input')),
 /** The settings came back from undo or redo: the form, the values, the
  *  plots, and the calculator show them again. */
 export function switchedCapSettingsRestored() {
@@ -679,6 +679,14 @@ export function switchedCapSettingsRestored() {
   renderPlots();
 }
 
+export function installSwitchedCapUi() {
+  const select = (id, key) => el('select', { id, onchange: (ev) => { settings()[key] = ev.target.value; changed(); } });
+  const row = (label, id, control) => el('div', { class: 'signal-flow-source' }, [el('label', { for: id, class: 'signal-flow-source-name', text: label }), control]);
+  section = el('div', { id: 'analysis-switched-cap', class: 'signal-flow-section sc-section', hidden: true }, [
+    el('p', { class: 'analysis-intro', text: 'Derive gives the exact H(z) from the phases of the timing diagram. It also gives the kT/C noise if you tick it.' }),
+    el('fieldset', { class: 'analysis-approximations' }, [
+      el('legend', { text: 'Signals' }),
+      row('Input', 'sc-input', select('sc-input', 'input')),
       row('Output', 'sc-output', select('sc-output', 'output')),
       row('Read at', 'sc-readout', select('sc-readout', 'readout')),
       el('p', { class: 'field-hint', text: 'A port of any kind, or any net.' }),
@@ -736,7 +744,7 @@ export function switchedCapSettingsRestored() {
   // The drawing can have changed when the window was open.
   const actions = [modeDerive(section, { className: 'sc-derive', derive, refill: () => {
     fillForm();
-    if (latest) section.querySelector('.sc-stale').hidden = latest.revision === editor.modelRevision;
+    if (latest) section.querySelector('.sc-stale').hidden = readingCurrent(latest.reading, phaseSignature);
   } })];
   registerAnalysisMode({
     mode: 'switched-cap',

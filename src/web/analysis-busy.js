@@ -18,6 +18,24 @@ import { afterPaint, busyIndicator } from './busy-indicator.js';
 import { startWorker } from './worker-thread.js';
 import { inputText } from './touch-bar.js';
 import { numberText } from '../core/number-text.js';
+import { analysisSignature } from '../core/model.js';
+import { editor } from './editor-state.js';
+import { revisionCurrent } from './main.js';
+
+/** What an analysis reads now, for readingCurrent: the drawing's revision
+ *  and its signature (model.js analysisSignature). `extra(circuit)` gives
+ *  what the mode reads beside it, as a string. */
+export function readDrawing(extra = () => '') {
+  return { revision: editor.modelRevision, signature: `${analysisSignature(editor.circuit)}\n${extra(editor.circuit)}` };
+}
+
+/** Whether a result derived at `reading` still describes the drawing: no
+ *  edit after it but settings changes, or none that an analysis reads (a
+ *  table annotated, a label or a part moved). */
+export function readingCurrent(reading, extra) {
+  if (!reading) return false;
+  return revisionCurrent(reading.revision) || readDrawing(extra).signature === reading.signature;
+}
 
 const SHOWN_AT_LEAST = 250; // ms
 const PROGRESS_SHOWN_MS = 1000; // a run this long shows its progress

@@ -42,7 +42,7 @@ import { registerAnnotations, setAnnotationMode } from './annotate-menu.js';
 import { editor } from './editor-state.js';
 import { analysisDialog } from './elements.js';
 import { labelsCorner } from '../core/label-column.js';
-import { alignLabelColumn, commit, markSettingsChanged, onDocumentShown, render, revisionCurrent, selectedLabels, setLabelSelection, setSelection } from './main.js';
+import { alignLabelColumn, commit, markSettingsChanged, onDocumentShown, render, selectedLabels, setLabelSelection, setSelection } from './main.js';
 import { logLine } from './status-bar-ui.js';
 import { buttonIcon } from './icons.js';
 import { optimizeSection, renderOptimize, resetOptimize } from './optimize-ui.js';
@@ -51,7 +51,7 @@ import { fractionText } from '../core/analysis/rounding.js';
 import { normalizeBand } from '../core/analysis/optimize-setup.js';
 import { controlPair, element as el, mathSpan, onFieldCommit } from './dom.js';
 import { netPicker } from './net-picker.js';
-import { analyzeInThread, deriving, stopDerive } from './analysis-busy.js';
+import { analyzeInThread, deriving, readDrawing, readingCurrent, stopDerive } from './analysis-busy.js';
 import { latestRunner } from './worker-thread.js';
 import { differing, differingNames, freeTraceColor, heldName, heldNumber, heldTraces, holdButton, holdKey, liveName, traceLegendRow } from './trace-hold.js';
 import { installSweepPlot, progressText, showSweep, sweepPlotPoints, sweepPlotProblem, sweepPlotUpdate, sweepSection } from './sweep-plot.js';
@@ -113,7 +113,7 @@ let modeBar = null;
 let section = null;
 let plots = null; // the Plots window's content (plots-window.js)
 let actions = null; // this mode's buttons, in the window's own footer
-let derivedRevision = -1;
+let derivedReading = null; // readDrawing's, for the result shown
 
 
 // The window's plots (plot-view.js). They stay across redraws so a zoomed view
@@ -307,7 +307,7 @@ function fillForm() {
   const problems = section.querySelector('.signal-flow-issues');
   problems.replaceChildren(...issues.map((issue) => el('p', { class: 'analysis-error', text: issue.message })));
   problems.hidden = !issues.length;
-  section.querySelector('.signal-flow-stale').hidden = !latest || revisionCurrent(derivedRevision);
+  section.querySelector('.signal-flow-stale').hidden = !latest || readingCurrent(derivedReading);
   section.querySelector('.signal-flow-band-host').replaceChildren(bandControls());
   fillSwingSources(sources);
   renderOptimize();
@@ -1827,22 +1827,22 @@ function rootRow(label, roots, variable, at = '') {
 async function derive() {
   if (stopDerive()) return;
   const circuit = editor.circuit;
-  const revision = editor.modelRevision;
+  const reading = readDrawing();
   const options = { output: flow().output, sources: flow().sources, values: resolved() };
   const outcome = await analyzeInThread({ type: 'signal-flow', circuit: circuit.toJSON(), options }, analysisDialog.querySelector('.signal-flow-derive'));
   if (outcome.stopped || editor.circuit !== circuit) return;
   if (outcome.here) {
-    deriving(() => showDerived(analyzeSignalFlow(editor.circuit, options), editor.modelRevision));
+    deriving(() => showDerived(analyzeSignalFlow(editor.circuit, options), readDrawing()));
     return;
   }
-  showDerived(outcome.result || { ok: false, error: `analysis failed: ${outcome.error}` }, revision);
+  showDerived(outcome.result || { ok: false, error: `analysis failed: ${outcome.error}` }, reading);
 }
 
-/** Show a derived `result`, of the drawing at `revision`. */
-function showDerived(result, revision) {
+/** Show a derived `result`, of the drawing at `reading` (readDrawing). */
+function showDerived(result, reading) {
   latest = result;
-  derivedRevision = revision;
-  section.querySelector('.signal-flow-stale').hidden = revisionCurrent(revision);
+  derivedReading = reading;
+  section.querySelector('.signal-flow-stale').hidden = readingCurrent(reading);
   // Each new response joins the graph, beside those already there.
   if (latest.ok) for (const entry of latest.entries) addTrace(entry, latest.variable, latest.output);
   renderCoefficients();

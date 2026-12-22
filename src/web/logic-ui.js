@@ -18,13 +18,13 @@ import { element as el, mathSpan } from './dom.js';
 import { annotateMathFigure } from './figure-annotate.js';
 import { logicColumns, logicEquations, logicTable, logicTableFits } from '../core/analysis/annotation-tables.js';
 import { registerAnnotations } from './annotate-menu.js';
-import { deriving } from './analysis-busy.js';
+import { deriving, readDrawing, readingCurrent } from './analysis-busy.js';
 
 const LOGIC_TYPES = /^(inverter|buffer|tristate_inverter|tristate_buffer|mux|(and|nand|or|nor|xor|xnor)[23]_gate|dff.*|latch.*)$/;
 const ANALOG_TYPES = /^(nmos|pmos|nmosb|pmosb|npn|pnp|resistor|capacitor|inductor|transformer|current_source|voltage_source|vccs|vcvs|opamp.*|gm.*|diode|switch_.*|tf_.*|gain|signal_.*)$/;
 
 let section = null;
-let latest = null; // { revision, result }
+let latest = null; // { reading, result }
 
 // The clock input, where the drawing leaves it open: saved with the design
 // (analysisValues.logic) after chosen.
@@ -83,7 +83,7 @@ function derive() {
 
 function deriveNow() {
   const result = analyzed();
-  latest = { revision: editor.modelRevision, result };
+  latest = { reading: readDrawing(), result };
   renderResult();
   if (!result.ok) logLine(`Logic analysis: ${result.error}`, 'error');
 }
@@ -91,7 +91,7 @@ function deriveNow() {
 function renderResult() {
   if (!section) return;
   const host = section.querySelector('.logic-results');
-  section.querySelector('.logic-stale').hidden = !latest || latest.revision === editor.modelRevision;
+  section.querySelector('.logic-stale').hidden = !latest || readingCurrent(latest.reading);
   if (!latest) { host.replaceChildren(); return; }
   const { result } = latest;
   if (!result.ok) {
@@ -154,7 +154,7 @@ export function installLogicUi() {
   // The drawing can have changed when the window was open.
   const actions = [modeDerive(section, { className: 'logic-derive', derive, refill: () => {
     renderSignals();
-    if (latest) section.querySelector('.logic-stale').hidden = latest.revision === editor.modelRevision;
+    if (latest) section.querySelector('.logic-stale').hidden = readingCurrent(latest.reading);
   } })];
   registerAnalysisMode({
     mode: 'logic',

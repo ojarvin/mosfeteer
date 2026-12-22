@@ -4,13 +4,13 @@
 
 import { describe, before, after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { start, browserSkip } from './harness.js';
+import { start, sleep, browserSkip } from './harness.js';
 import { scIntegrator } from './fixtures.js';
 
 describe('switched-capacitor analysis', { skip: browserSkip() }, () => {
   let h;
   before(async () => {
-    h = await start({ docs: { integrator: scIntegrator(), unclocked: scIntegrator({ timing: false }) } });
+    h = await start({ docs: { integrator: scIntegrator(), unclocked: scIntegrator({ timing: false }), typed: scIntegrator() } });
   });
   after(async () => { const errors = h.exceptions(); await h.stop(); assert.deepEqual(errors, []); });
   // The analysis window's Annotate menu: open it, choose `label`.
@@ -253,4 +253,39 @@ describe('switched-capacitor analysis', { skip: browserSkip() }, () => {
     await h.until(`!document.querySelector('.sc-stray-result table')`);
   });
 
+
+  test('each typed value is one undo step, undo shows the value again, and the result stays current', async () => {
+    await h.open('typed');
+    await openWindow();
+    await h.click('.sc-derive');
+    await h.until(`!!document.querySelector('.sc-equation')`);
+    const field = `document.querySelector('.sc-values .signal-flow-coefficient-value[aria-label="CS: value"]')`;
+    // A value typed: the press opens the adjustment, the change closes it.
+    // The next frame comes late, as on a busy page.
+    const typed = async (text) => {
+      await h.evaluate(`(() => { const frame = window.requestAnimationFrame; window.requestAnimationFrame = (run) => setTimeout(() => frame(run), 60); setTimeout(() => { window.requestAnimationFrame = frame; }, 30); const f = ${field}; f.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); f.value = '${text}'; f.dispatchEvent(new Event('input', { bubbles: true })); f.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+      await sleep(150);
+      await h.settle();
+    };
+    await typed('4');
+    await typed('7');
+    await h.key('u');
+    await h.settle();
+    assert.equal(await h.evaluate(`${field}.value`), '4');
+    await h.key('u');
+    await h.settle();
+    assert.equal(await h.evaluate(`${field}.value`), '1');
+    const stale = async () => {
+      await h.click('#analysis-cancel');
+      await openWindow();
+      return h.evaluate(`!document.querySelector('.sc-stale').hidden`);
+    };
+    assert.equal(await stale(), false, 'a value changes no equation');
+    await annotate('Equations');
+    await h.until(`window.__circuit().labels.some((l) => l.figure?.kind === 'equations')`);
+    assert.equal(await stale(), false, 'a table changes no equation');
+    // The phases are part of what the analysis reads.
+    await h.evaluate(`window.__run('timing 1=100 2=010')`);
+    assert.equal(await stale(), true, 'other phases can change it');
+  });
 });
