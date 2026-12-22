@@ -1149,3 +1149,64 @@ test('a transfer function zero at its values (a MASH stage canceled by its links
   assert.ok(free);
   assert.ok(Math.abs(numericResponseAt(free.at({ k_1: 0.7, k_2: 0.4 }), 0.1).re - 0.3) < 1e-12);
 });
+
+test('an inner loop with a gain of 1 is not a refusal when the diagram has one solution', () => {
+  // S1 = U + S1 + Y, so Y = -U, whatever H1 is.
+  const circuit = diagram([
+    'add input U --at -1200 0', 'add signal_sum S1 --at -600 0', 'add tf_z H1 --at 0 0', 'add output Y --at 800 0',
+    'connect U.p S1.w', 'connect S1.e H1.in', 'connect S1.e S1.s', 'connect H1.out Y.p', 'connect H1.out S1.n',
+    'value H1 tf([0.5 0.2], [1 -0.4])',
+  ]);
+  const report = analyzeSignalFlow(circuit, { output: 'Y', sources: { U: 'input' } });
+  assert.equal(report.ok, true, report.error);
+  assert.equal(report.entries[0].equation, '\\frac{Y}{U} = -1');
+  // With no other way round the loop, S1 has no solution.
+  runCommand(circuit, 'disconnect S1.n');
+  assert.equal(analyzeSignalFlow(circuit, { output: 'Y', sources: { U: 'input' } }).ok, false);
+});
+
+test('a filter in rad/s has the poles and the step response of the same filter at 1 rad/s', () => {
+  const filter = (w) => blockTransferFunction(new Circuit().addComponent('tf_s', { value: `tf([${w ** 4}], [1 ${2.613 * w} ${3.414 * w ** 2} ${2.613 * w ** 3} ${w ** 4}])` }));
+  const reference = stepResponse(filter(1)).points;
+  for (const w of [1e6, 1e9]) {
+    const roots = polynomialRoots([w ** 4, 2.613 * w ** 3, 3.414 * w ** 2, 2.613 * w, 1]);
+    assert.equal(roots.length, 4, `at ${w} rad/s`);
+    for (const root of roots) assert.ok(Math.abs(Math.hypot(root.re, root.im) / w - 1) < 1e-3, JSON.stringify(root));
+    const { points } = stepResponse(filter(w));
+    assert.equal(points.length, reference.length);
+    points.forEach((p, i) => assert.ok(Math.abs(p.y - reference[i].y) < 1e-6, `${p.y} for ${reference[i].y} at ${w} rad/s`));
+  }
+});
+
+test('a sampled path at 1 GHz is the one of the same path at 1 Hz', () => {
+  // A pulse through w^3 / ((s^2 + 0.05 w s + w^2) (s + 0.5 w)), half a period late.
+  const path = (T) => {
+    const w = 1 / T;
+    return samplePath({ den: [0, 0.5 * w ** 3, 1.025 * w ** 2, 0.55 * w, 1], terms: [{ delay: T / 2, num: [w ** 3] }, { delay: 1.5 * T, num: [-(w ** 3)] }] }, T);
+  };
+  const slow = path(1);
+  const fast = path(1e-9);
+  for (const part of ['num', 'den']) {
+    assert.equal(fast[part].length, slow[part].length);
+    fast[part].forEach((v, i) => assert.ok(Math.abs(v - slow[part][i]) < 1e-9, `${part}: ${fast[part]} for ${slow[part]}`));
+  }
+});
+
+test('a continuous-time loop simulated at 1 GHz has the tone that it has at 1 Hz', () => {
+  const loop = (T) => {
+    const w = 1 / T;
+    const circuit = diagram([
+      'add input U --at -3200 0', 'add signal_sum S1 --at -2800 0', 'add tf_s H1 --at -1600 0', 'add tf_s H2 --at 0 0', 'add sampler SMP1 --at 1600 0', 'add output Y --at 2400 0', 'add tf_s D1 --at 0 1200 --rot 180',
+      `value SMP1 ${T}`, `value H1 tf([${0.3 * w}], [1 ${0.2 * w}])`, `value H2 tf([${0.5 * w * w}], [1 ${0.4 * w} ${w * w}])`, `value D1 (1 - exp(-s*${T}))/s`,
+      'connect U.p S1.w', 'connect S1.e H1.in', 'connect H1.out H2.in', 'connect H2.out SMP1.in', 'connect SMP1.out Y.p', 'connect SMP1.out D1.in', 'connect D1.out S1.s',
+    ], [['S1', 's']]);
+    const simulation = prepareSimulation(circuit, { input: 'U', output: 'name:Y', frequency: 37 / 1024, samples: 1024, warmup: 2000 });
+    assert.equal(simulation.ok, true, simulation.error);
+    const run = simulation.run(0);
+    assert.equal(run.overloaded, false);
+    return run.tone;
+  };
+  const slow = loop(1);
+  assert.ok(slow > 0.1);
+  assert.ok(Math.abs(loop(1e-9) / slow - 1) < 1e-9);
+});

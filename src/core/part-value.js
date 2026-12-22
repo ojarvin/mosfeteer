@@ -36,8 +36,9 @@ const UNITS = {
 };
 
 // A value's SI prefix as typed, read and shown as si.js has them (M and
-// meg are mega, m milli, u micro).
-const VALUE = /^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)\s*(meg|Meg|MEG|[afpnuµμmkKMGT]?)\s*(?:Ω|ohms?|F|H|A|V)?$/i;
+// meg are mega, m milli, u micro). A capital F or A alone is the unit: 10F
+// is 10 farads, 10f is 10 femtofarads.
+const VALUE = /^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)\s*([mM][eE][gG]|[afpnuµμmkPNUKMGT]|[FA](?=[fFhHaAvVΩ])|)\s*(?:Ω|[oO][hH][mM][sS]?|[fFhHaAvV])?$/;
 
 /** A value as the table shows it: the number as typed, then its unit, 8p
  *  as 8 pF, 1.5n as 1.5 nF, 1M as 1 MΩ. Anything that is not a number
@@ -58,7 +59,8 @@ export function valueNumber(value) {
   const match = String(value ?? '').trim().match(VALUE);
   if (!match) return NaN;
   const exponent = prefixExponent(match[2]);
-  return exponent === undefined ? NaN : Number(`${match[1]}e${exponent}`);
+  const [digits, typed = '0'] = match[1].split(/e/i);
+  return exponent === undefined ? NaN : Number(`${digits}e${Number(typed) + exponent}`);
 }
 
 /** The unit a part's value is in (Ω, F, H, A, V), or null. */

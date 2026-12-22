@@ -110,3 +110,11 @@ test('a transfer-function block turned upright keeps the box its level equation 
   const [input, output] = upright.worldTerminals();
   assert.deepEqual([input.x, input.y, output.x, output.y], [800, -size(flat).h / 2, 800, size(flat).h / 2]);
 });
+
+test('a power of a fraction, a power, or a delay has its base in brackets', () => {
+  assert.equal(transferFunctionTex('(k/s)^2', 's'), '\\left(\\frac{k}{s}\\right)^{2}');
+  assert.equal(transferFunctionTex('(s^2)^3', 's'), '\\left(s^{2}\\right)^{3}');
+  assert.equal(transferFunctionTex('exp(-s*T)^2', 's'), '\\left(e^{-s\\,T}\\right)^{2}');
+  assert.equal(transferFunctionTex('(s + 1)^2', 's'), '\\left(s + 1\\right)^{2}');
+  assert.equal(transferFunctionTex('s^2', 's'), 's^{2}');
+});

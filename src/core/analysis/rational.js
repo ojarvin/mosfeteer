@@ -58,6 +58,61 @@ export function isZero(value) {
   return isNumber(value) && value.numerator === 0n;
 }
 
+// A prime for the zero test of an unexpanded expression, and each node's
+// residue at one fixed point. A symbol's place in the point comes from its name.
+const PRIME = (1n << 89n) - 1n;
+const RESIDUES = new WeakMap();
+const NAME_RESIDUES = new Map();
+
+function powerResidue(base, exponent) {
+  let result = 1n;
+  for (let square = base, rest = exponent; rest > 0n; rest >>= 1n) {
+    if (rest & 1n) result = result * square % PRIME;
+    square = square * square % PRIME;
+  }
+  return result;
+}
+
+function nameResidue(name) {
+  let value = NAME_RESIDUES.get(name);
+  if (value === undefined) {
+    value = 0x9e3779b97f4a7c15n;
+    for (const char of name) value = powerResidue(value + BigInt(char.codePointAt(0)) + 1n, 5n);
+    NAME_RESIDUES.set(name, value);
+  }
+  return value;
+}
+
+function residue(value) {
+  let result = RESIDUES.get(value);
+  if (result === undefined) {
+    result = residueOfNode(value);
+    RESIDUES.set(value, result);
+  }
+  return result;
+}
+
+function residueOfNode(value) {
+  switch (value.kind) {
+    case 'number': return (value.numerator * powerResidue(value.denominator, PRIME - 2n) % PRIME + PRIME) % PRIME;
+    case 'symbol': return nameResidue(value.name);
+    case 'power': {
+      const base = powerResidue(residue(value.base), BigInt(Math.abs(value.exponent)));
+      return value.exponent < 0 ? powerResidue(base, PRIME - 2n) : base;
+    }
+    case 'multiply': return value.factors.reduce((product, factor) => product * residue(factor) % PRIME, 1n);
+    case 'add': return value.terms.reduce((sum, term) => sum + residue(term), 0n) % PRIME;
+    default: return 1n;
+  }
+}
+
+/** True for an expression that is zero for all values of its symbols, also
+ *  when its products are not expanded: `a (b + 1) - a b - a`. A nonzero
+ *  polynomial is zero at the fixed point with a chance near 1e-25. */
+function vanishes(value) {
+  return isZero(value) || ((value?.kind === 'add' || value?.kind === 'multiply') && residue(value) === 0n);
+}
+
 function isInfinity(value) {
   return value?.kind === 'infinity';
 }
@@ -459,7 +514,7 @@ function canonicalRational(numerator, denominator, variable, budgetExceeded = fa
   if (isZero(denominator)) throw new RangeError('rational denominator must not be zero');
   budget?.step();
   let [n, d] = cancelFactors(numerator, denominator, budget);
-  if (isZero(n)) return fallbackRational(ZERO, ONE, variable, budgetExceeded);
+  if (vanishes(n)) return fallbackRational(ZERO, ONE, variable, budgetExceeded);
   const nc = splitNumericFactor(n);
   const dc = splitNumericFactor(d);
   const coefficient = numericMultiply(nc.coefficient, exactNumber(dc.coefficient.denominator, dc.coefficient.numerator));
@@ -561,7 +616,7 @@ function polynomialExpression(coefficients, variable) {
 
 function coefficientsFromMap(map) {
   return Object.freeze([...map.entries()]
-    .filter(([, coefficient]) => !isZero(coefficient))
+    .filter(([, coefficient]) => !vanishes(coefficient))
     .sort(([left], [right]) => right - left)
     .map(([powerValue, coefficient]) => Object.freeze({ power: powerValue, coefficient })));
 }

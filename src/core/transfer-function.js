@@ -383,7 +383,12 @@ function expressionTex(node, parent = 0) {
     }
     case 'mul': return wrap(node.factors.map((f) => expressionTex(f, 2)).join('\\,'), parent >= 3);
     case 'div': return `\\frac{${expressionTex(node.num)}}{${expressionTex(node.den)}}`;
-    case 'pow': return `${expressionTex(node.base, 3)}^{${node.n}}`;
+    case 'pow': {
+      // A base with a fraction bar or an exponent of its own takes brackets.
+      const { t, v } = node.base;
+      const tall = t === 'div' || t === 'pow' || t === 'exp' || (t === 'num' && /e/i.test(v));
+      return `${wrap(expressionTex(node.base, tall ? 0 : 3), tall)}^{${node.n}}`;
+    }
     default: return '?';
   }
 }

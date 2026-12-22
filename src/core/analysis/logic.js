@@ -576,7 +576,8 @@ export function minimalCover(ones, dontCares, n) {
     }
     p.gain = p.covers.length;
   }
-  // Essential primes first, then the one covering the most still left.
+  // Essential primes first, then the one covering the most still left. That
+  // cover is the bound for a search for one with fewer products.
   const left = new Set(ones);
   const chosen = new Set();
   const choose = (p) => {
@@ -584,10 +585,13 @@ export function minimalCover(ones, dontCares, n) {
     for (const m of p.covers) if (left.delete(m)) for (const other of coveredBy.get(m)) other.gain -= 1;
   };
   for (const covering of coveredBy.values()) if (covering.length === 1 && !chosen.has(covering[0])) choose(covering[0]);
+  const essential = [...chosen];
+  const rest = [...left];
   while (left.size) {
     choose(primes.reduce((best, p) => ((p.gain - best.gain || p.size - best.size || best.value - p.value || best.mask - p.mask) > 0 ? p : best)));
   }
-  return [...chosen].map((p) => {
+  const fewer = smallerCover(rest, coveredBy, chosen.size - essential.length);
+  return [...(fewer ? [...essential, ...fewer] : chosen)].map((p) => {
     const literals = [];
     for (let k = 0; k < n; k++) {
       const bit = 1 << (n - 1 - k);
@@ -595,6 +599,45 @@ export function minimalCover(ones, dontCares, n) {
     }
     return literals;
   }).sort((a, b) => a.length - b.length || compareProducts(a, b));
+}
+
+/** The steps of a search for a smaller cover. A search that is longer keeps
+ *  the best cover so far. */
+const COVER_STEPS = 200000;
+
+/** The fewest primes that cover `rows`, or null when no cover has fewer than
+ *  `limit` primes. Each step takes the row with the fewest primes, and tries
+ *  each of them. */
+function smallerCover(rows, coveredBy, limit) {
+  if (limit < 3) return null; // one prime for all rows is the first choice already
+  const open = new Set(rows);
+  const picked = [];
+  let best = null;
+  let steps = 0;
+  const gain = (p) => p.covers.reduce((count, m) => count + (open.has(m) ? 1 : 0), 0);
+  const visit = () => {
+    if (!open.size) { best = [...picked]; limit = picked.length; return; }
+    if (++steps > COVER_STEPS) return;
+    let row = null;
+    let most = 0;
+    for (const m of open) {
+      const primes = coveredBy.get(m);
+      if (row === null || primes.length < coveredBy.get(row).length) row = m;
+      for (const p of primes) most = Math.max(most, p.covers.length);
+    }
+    if (picked.length + Math.ceil(open.size / most) >= limit) return;
+    const choices = coveredBy.get(row).map((p) => [p, gain(p)]).sort((a, b) => b[1] - a[1] || b[0].size - a[0].size);
+    for (const [p] of choices) {
+      const removed = p.covers.filter((m) => open.delete(m));
+      picked.push(p);
+      visit();
+      picked.pop();
+      for (const m of removed) open.add(m);
+      if (steps > COVER_STEPS) return;
+    }
+  };
+  visit();
+  return best;
 }
 
 function popcount(x) { let c = 0; while (x) { c += x & 1; x >>= 1; } return c; }

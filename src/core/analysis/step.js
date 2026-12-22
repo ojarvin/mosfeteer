@@ -111,14 +111,15 @@ function mixedStep(value, count) {
 /** An s rational's step response at times 0, h, 2h, ... (count samples),
  *  exact: the state stepped with e^{[A B; 0 0] h}. */
 function sStep(num, den, h, count) {
-  const model = realize(num, den);
+  // In steps of h, so the states of a filter in rad/s keep their digits.
+  const model = realize(num, den, h);
   const n = model.n;
   if (!n) return Array(count).fill(model.D);
   const aug = Array.from({ length: n + 1 }, (_, i) => Array.from({ length: n + 1 }, (_, j) => {
     if (i === n) return 0;
     if (j === n) return i === n - 1 ? 1 : 0;
-    return model.A[i][j] * 1;
-  })).map((row) => row.map((v) => v * h));
+    return model.A[i][j];
+  }));
   const phi = expm(aug);
   let x = new Array(n).fill(0);
   const y = [];
