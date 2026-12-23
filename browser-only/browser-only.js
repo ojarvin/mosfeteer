@@ -57928,20 +57928,64 @@ request = action(transaction) || null;
 };
 
 __modules["src/web/busy-indicator.js"] = function (__require, __exports) {
+__exports.busyDot = busyDot;
 __exports.busyIndicator = busyIndicator;
 __exports.afterPaint = afterPaint;
 let el; __bind(() => { ({ element: el } = __require("src/web/dom.js")); });
+let reducedMotion; __bind(() => { ({ reducedMotion } = __require("src/web/motion.js")); });
+const COLUMNS = 7;
+const RADIUS = 5.5;
+const PITCH = 4.6;
+const LOOP_MS = 6400;
+const TURNS = 4;
+const SAMPLES = 128;
+const CIRCLE_STEP = Math.PI / COLUMNS;
+const WAVE_STEP = 0.9;
+const STILL = 0.5;
+const mix = (a, b, t) => a + (b - a) * t;
+const smooth = (t) => { const u = Math.min(1, Math.max(0, t)); return u * u * u * (u * (6 * u - 15) + 10); };
+const unrolled = (t) => smooth((t - 0.14) / 0.2) - smooth((t - 0.74) / 0.2);
+function busyDot(index, t) {
+const column = index % COLUMNS;
+const strand = Math.floor(index / COLUMNS);
+const open = unrolled(t);
+const angle = 2 * Math.PI * TURNS * t - column * mix(CIRCLE_STEP, WAVE_STEP, open) - strand * Math.PI;
+const x = RADIUS + mix(RADIUS * Math.cos(angle), column * PITCH, open);
+const y = RADIUS * Math.sin(angle);
+const near = (1 + Math.cos(angle)) / 2;
+const head = 1 - index / (2 * COLUMNS - 1);
+const light = mix(head, near, open);
+return { x, y, scale: mix(0.35, 1.1, light), opacity: mix(0.25, 1, light) };
+}
+const style = ({ x, y, scale, opacity }) => ({
+transform: `translate(${x.toFixed(2)}px, ${y.toFixed(2)}px) scale(${scale.toFixed(3)})`,
+opacity: opacity.toFixed(3),
+});
+let loops = null;
+const dotLoops = () => (loops ||= Array.from({ length: 2 * COLUMNS }, (_, index) => (
+Array.from({ length: SAMPLES + 1 }, (_unused, k) => style(busyDot(index, k / SAMPLES))))));
 function busyIndicator({ label = 'Simulating' } = {}) {
-const node = el('span', { class: 'busy-dots', role: 'status', 'aria-label': label, title: label, hidden: true }, [
-el('span'), el('span'), el('span'),
-]);
+const dots = Array.from({ length: 2 * COLUMNS }, () => el('span'));
+const node = el('span', { class: 'busy-dots', role: 'status', 'aria-label': label, title: label, hidden: true }, dots);
 const running = new Set();
+let animations = [];
+const move = (on) => {
+for (const animation of animations) animation.cancel();
+animations = [];
+if (!on) return;
+dots.forEach((dot, index) => Object.assign(dot.style, style(busyDot(index, STILL))));
+if (reducedMotion()) return;
+animations = dots.map((dot, index) => dot.animate(dotLoops()[index], { duration: LOOP_MS, iterations: Infinity }));
+};
 return {
 el: node,
 set(key, on) {
 if (on) running.add(key);
 else running.delete(key);
-node.hidden = !running.size;
+const show = running.size > 0;
+if (show !== node.hidden) return;
+node.hidden = !show;
+move(show);
 },
 busy: () => running.size > 0,
 };

@@ -81,4 +81,25 @@ describe('motion that never waits', { skip: browserSkip() }, () => {
     assert.equal(await h.evaluate(`document.documentElement.hasAttribute('data-view-moving')`), false);
     assert.notEqual(await h.evaluate(`getComputedStyle(document.querySelector('.mode-toolbar')).backdropFilter`), 'none');
   });
+
+  test('the busy dots move during the work, stop after it, and stay still with reduced motion', async () => {
+    const counts = () => h.evaluate(`${h.module('busy-indicator.js')}.then((m) => {
+      const busy = m.busyIndicator();
+      document.body.append(busy.el);
+      const count = () => busy.el.getAnimations({ subtree: true }).length;
+      busy.set('a', true);
+      busy.set('b', true);
+      const during = count();
+      busy.set('a', false);
+      const still = count();
+      busy.set('b', false);
+      const after = [count(), busy.el.hidden];
+      busy.el.remove();
+      return { during, still, after };
+    })`);
+    assert.deepEqual(await counts(), { during: 14, still: 14, after: [0, true] });
+    await h.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+    assert.deepEqual(await counts(), { during: 0, still: 0, after: [0, true] });
+    await h.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
+  });
 });

@@ -133,7 +133,8 @@ row the same slots, so the rows stand in columns; narrow, the slots go to
 two lines at the same places. Equations and table text start at the left;
 only columns of numbers are right-aligned.
 While a window works, busy dots sit right after its title
-(`src/web/busy-indicator.js`): the Plots window's while it simulates (the
+(`src/web/busy-indicator.js`, a phasor that unrolls into two waves,
+still with reduced motion): the Plots window's while it simulates (the
 spectrum, in a worker thread, `worker-thread.js`; the swing; the time view), the analysis window's while it
 derives (shown at least 250 ms, `analysis-busy.js`), and the optimizer's
 run window's while it runs.
