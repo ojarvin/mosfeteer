@@ -3481,8 +3481,8 @@ function deferLabelEdit(label, world) {
 }
 let lastLineClick = null;
 let lastWireClick = null; // { key, x, y, at } of the previous wire click (for double-click fallback)
-let lastNetClick = null; // { netId, x, y, at } of the previous nets-list click (for double-click fallback)
-let lastComponentClick = null; // { refdes, x, y, at } of the previous component-list click
+let lastNetClick = null; // { key, x, y, at } of the previous nets-list click (for double-click fallback)
+let lastComponentClick = null; // { key, x, y, at } of the previous component-list click
 let lastSchematicComponentClick = null; // { refdes, x, y, at } for canvas double-click fallback
 
 /** A press becomes a drag after the pointer has moved BOTH more than the pixel
@@ -4116,6 +4116,7 @@ function finishWireStroke(stroke) {
     });
   } catch (err) {
     circuit = reloadedCircuit(before);
+    markModelChanged();
     logLine(`Cannot connect the stroke: ${err.message || err}`);
     return;
   }
@@ -6707,13 +6708,13 @@ function finishCanvasMouseUp(ev) {
   const w = wire && terminalSnap ? terminalSnapWorld(releaseWorld) : releaseWorld;
   const movedWorld = constrainedWorld(drag.startWorld, w, ev.shiftKey);
   if (drag.mode === 'blockresize') {
-    if (drag.moved && !drag.invalid && snapshot() !== drag.startSnapshot) {
+    if (drag.invalid) circuit = reloadedCircuit(drag.startSnapshot);
+    if (snapshot() !== drag.startSnapshot) {
       recordHistoryEntry(drag.startSnapshot);
-      markModelChanged();
       logLine(`resized ${drag.refdes}`);
-    } else if (drag.invalid || !drag.moved) {
-      circuit = reloadedCircuit(drag.startSnapshot);
     }
+    // Each frame of the drag replaced the document.
+    if (drag.moved) markModelChanged();
     drag = null;
     render();
     return;
@@ -8200,7 +8201,8 @@ function hasModalPlacement() {
 
 /** Drop whatever the current tool has not committed -- a half-drawn wire, a
  *  placement ghost, a pending move or copy, a box selection -- as Escape can,
- *  so any tool can be picked straight from any other. */
+ *  so any tool can be picked straight from any other. The mode is normal
+ *  afterwards. */
 function leaveActiveInteraction() {
   if (quickAdd) closeQuickAdd();
   putBackGhost();
@@ -8257,11 +8259,6 @@ function toolSwitchForKey(key, shiftKey = false) {
 function activateLabelPlacement(kind) {
   leaveActiveInteraction();
   clearNetLabelPaste();
-  mode = 'normal';
-  terminalSnap = false;
-  pendingPlace = null;
-  clearSymmetry();
-  insertQuery = '';
   disarmTools();
   labelMode = kind;
   annotationStart = null;
@@ -8377,23 +8374,15 @@ export function activatePlace() {
   leaveActiveInteraction();
   disarmTools();
   mode = 'insert';
-  terminalSnap = false;
-  pendingPlace = null;
-  clearSymmetry();
-  insertQuery = '';
   render();
 }
 
 export function activateSelect() {
   leaveActiveInteraction();
-  mode = 'normal';
-  terminalSnap = false;
-  pendingPlace = null;
-  clearSymmetry();
-  insertQuery = '';
   disarmTools();
   render();
 }
+
 export function activateDelete() {
   leaveActiveInteraction();
   if (copySelectionExists()) {
@@ -8402,8 +8391,6 @@ export function activateDelete() {
     render();
     return;
   }
-  mode = 'normal';
-  terminalSnap = false;
   disarmTools();
   deleteMode = true;
   render();
@@ -8415,7 +8402,6 @@ export function activateWire() {
   if (hasWireDraft()) { logLine('active interaction retained'); render(); return; }
   leaveActiveInteraction();
   disarmTools();
-  mode = 'normal';
   terminalSnap = !!altHeld;
   // F3 changes the route style of this same managed workflow.  Diagonal wires
   // never become direct/fixed nets.
@@ -8428,8 +8414,6 @@ export function activateWire() {
 export function activateMove(kind = 'connected') {
   leaveActiveInteraction();
   noteTip('move-start');
-  mode = 'normal';
-  terminalSnap = false;
   disarmTools();
   moveMode = kind === 'detached' ? 'detached' : 'connected';
   render();
@@ -8437,8 +8421,6 @@ export function activateMove(kind = 'connected') {
 
 export function activateCopy() {
   leaveActiveInteraction();
-  mode = 'normal';
-  terminalSnap = false;
   disarmTools();
   copyMode = true; // source click and placement are handled by the canvas
   hintLine('COPY: click an object, move the copy, then click · Esc exits');
@@ -8447,7 +8429,6 @@ export function activateCopy() {
 
 export function activateAlign() {
   leaveActiveInteraction();
-  terminalSnap = false;
   disarmTools();
   alignTool = { source: null, hover: null };
   hintLine(ALIGN_SOURCE_HINT);
@@ -8546,6 +8527,8 @@ function editorKeyName(ev) {
   return null;
 }
 
+const FIELD_TAGS = new Set(['INPUT', 'TEXTAREA', 'SELECT']);
+
 function typingTarget(target) {
   if (!target?.closest) return false;
   if (target.closest('textarea, select, [contenteditable="true"]')) return true;
@@ -8586,11 +8569,13 @@ window.addEventListener('keydown', (ev) => {
     scheduleInteractionRender();
     return;
   }
+  const inField = inlineInput || FIELD_TAGS.has(ev.target?.tagName);
+  // The letter of a Ctrl/Cmd shortcut, with no Alt.
+  const ctrlLetter = (ev.ctrlKey || ev.metaKey) && !ev.altKey ? ev.key.toLowerCase() : null;
   // Shift+Backspace steps back from the drawing to the whole workspace.
   // (Shift+Esc too, where the browser lets it through: Chromium keeps it
   // for its task manager.)
-  if ((ev.key === 'Backspace' || ev.key === 'Escape') && ev.shiftKey && !ev.ctrlKey && !ev.metaKey && !ev.altKey &&
-      !inlineInput && !['INPUT', 'TEXTAREA', 'SELECT'].includes(ev.target?.tagName)) {
+  if ((ev.key === 'Backspace' || ev.key === 'Escape') && ev.shiftKey && !ev.ctrlKey && !ev.metaKey && !ev.altKey && !inField) {
     ev.preventDefault();
     openAtlas();
     return;
@@ -8602,7 +8587,7 @@ window.addEventListener('keydown', (ev) => {
   }
   // Alt+Left/Right (or PageUp/PageDown, as a presentation clicker sends)
   // steps through the beats. Alt+Left must not become browser Back.
-  const beatStep = !ev.ctrlKey && !ev.metaKey && !ev.shiftKey && !inlineInput && !['INPUT', 'TEXTAREA', 'SELECT'].includes(ev.target?.tagName)
+  const beatStep = !ev.ctrlKey && !ev.metaKey && !ev.shiftKey && !inField
     ? (ev.altKey ? { ArrowRight: 1, ArrowLeft: -1 } : { PageDown: 1, PageUp: -1 })[ev.key]
     : undefined;
   if (beatStep && !drag && !wire) {
@@ -8611,8 +8596,7 @@ window.addEventListener('keydown', (ev) => {
     return;
   }
   // Alt+Down enters a linked part's design, Alt+Up goes back up.
-  if (ev.altKey && !ev.ctrlKey && !ev.metaKey && !ev.shiftKey && !inlineInput && (ev.key === 'ArrowDown' || ev.key === 'ArrowUp')
-      && !['INPUT', 'TEXTAREA', 'SELECT'].includes(ev.target?.tagName) && !drag && !wire) {
+  if (ev.altKey && !ev.ctrlKey && !ev.metaKey && !ev.shiftKey && !inField && !drag && !wire && (ev.key === 'ArrowDown' || ev.key === 'ArrowUp')) {
     ev.preventDefault();
     if (ev.key === 'ArrowDown') void enterLinkedDesign();
     else void leaveLinkedDesign();
@@ -8624,34 +8608,27 @@ window.addEventListener('keydown', (ev) => {
     window.location.reload();
     return;
   }
-  if ((ev.ctrlKey || ev.metaKey) && !ev.shiftKey && !ev.altKey && ev.key.toLowerCase() === 'o' && !inlineInput) {
+  if (ctrlLetter === 'o' && !ev.shiftKey && !inlineInput) {
     ev.preventDefault();
     openDocumentDialog();
     return;
   }
-  if ((ev.ctrlKey || ev.metaKey) && ev.shiftKey && !ev.altKey && ev.key.toLowerCase() === 's' && !inlineInput) {
+  if (ctrlLetter === 's' && ev.shiftKey && !inlineInput) {
     ev.preventDefault();
-    saveCircuit({ saveAs: true });
+    if (!ev.repeat) saveCircuit({ saveAs: true });
     return;
   }
-  if ((ev.ctrlKey || ev.metaKey) && !ev.shiftKey && !ev.altKey && ev.key.toLowerCase() === 'e' && !inlineInput) {
+  if (ctrlLetter === 'e' && !ev.shiftKey && !inlineInput) {
     ev.preventDefault();
     exportCircuit();
     return;
   }
-  if ((ev.ctrlKey || ev.metaKey) && !ev.shiftKey && !ev.altKey && ev.key.toLowerCase() === 'h' && !inlineInput) {
+  if ((ctrlLetter === 'h' || ctrlLetter === 'f') && !ev.shiftKey && !inlineInput) {
     const filter = document.getElementById('panel-filter');
     if (filter && !filter.closest('[hidden]')) {
       ev.preventDefault();
-      openReplace();
-      return;
-    }
-  }
-  if ((ev.ctrlKey || ev.metaKey) && !ev.shiftKey && !ev.altKey && ev.key.toLowerCase() === 'f') {
-    const filter = document.getElementById('panel-filter');
-    if (filter && !filter.closest('[hidden]') && !inlineInput) {
-      ev.preventDefault();
-      openFind();
+      if (ctrlLetter === 'h') openReplace();
+      else openFind();
       return;
     }
   }
@@ -8681,8 +8658,7 @@ window.addEventListener('keydown', (ev) => {
     return;
   }
 
-  const tag = (ev.target && ev.target.tagName) || '';
-  if (['INPUT', 'TEXTAREA', 'SELECT'].includes(tag)) {
+  if (FIELD_TAGS.has(ev.target?.tagName)) {
     if (ev.target === cmdInput && ev.key === 'Escape') {
       cmdInput.value = '';
       cmdInput.blur();

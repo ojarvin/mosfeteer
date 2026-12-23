@@ -48,7 +48,7 @@ export function printHtml(html, { name = '' } = {}) {
           return;
         }
         // A browser that returns before the dialog closes still fires
-        // afterprint; one that never does is let go after a when.
+        // afterprint. Do not wait more than a minute for one that does not.
         setTimeout(done, 60_000);
       }, 0);
     }, { once: true });
