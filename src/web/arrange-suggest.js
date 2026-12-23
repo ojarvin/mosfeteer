@@ -139,7 +139,7 @@ export function acceptArrangeSuggestion() {
     render();
     return true;
   }
-  recordHistoryEntry(before, true);
+  recordHistoryEntry(before);
   markModelChanged();
   setSelection(standing.refs);
   logLine(`${standing.refs.join(', ')} arranged ${standing.text.replace(/^.*?: /, '')}`);

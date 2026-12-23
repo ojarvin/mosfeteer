@@ -182,6 +182,19 @@ describe('a file newer than its window', { skip: browserSkip() }, () => {
     assert.equal(await session('return m.hasUnsavedChanges();'), false);
   });
 
+  test('Ctrl+S held down saves one time', async () => {
+    await edited('twice');
+    await session(`
+      const { save } = m.persistence;
+      window.__saves = 0;
+      m.persistence.save = (...args) => { window.__saves += 1; return save(...args); };
+    `);
+    await h.key('s', { ctrlKey: true });
+    for (let i = 0; i < 5; i++) await h.key('s', { ctrlKey: true, repeat: true });
+    await session('await m.saveCircuit();');
+    assert.equal(await h.evaluate('window.__saves'), 2);
+  });
+
   test('a design that opens slowly does not replace the one asked for after it', async () => {
     for (const [then, path] of [[`m.openDocumentPath(${JSON.stringify(pathOf('next'))})`, pathOf('next')], ['m.startNewDocument()', null]]) {
       await h.open('clean');

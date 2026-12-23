@@ -371,4 +371,17 @@ describe('wiring', { skip: browserSkip() }, () => {
     await press([1200, 400], [1200, 560]);
     assert.deepEqual((await netOf('R2.b')).paths, [[{ x: 880, y: 400 }, { x: 880, y: 560 }, { x: 1200, y: 560 }]]);
   });
+
+  test('a wire takes no more undo steps than the limit', async () => {
+    const steps = await h.evaluate(`${h.module('editor-state.js')}.then(async ({ editor }) => {
+      const { snapshot } = await ${h.module('main.js')};
+      editor.history = Array.from({ length: 200 }, () => snapshot());
+      return editor.history.length;
+    })`);
+    await h.key('w');
+    await clickAt(80, 0); // R1.b
+    await clickAt(720, 400); // R2.a
+    assert.ok(await netOf('R1.b'));
+    assert.equal(await h.evaluate(`${h.module('editor-state.js')}.then((m) => m.editor.history.length)`), steps);
+  });
 });

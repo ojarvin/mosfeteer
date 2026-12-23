@@ -15,7 +15,7 @@ import { formatNotesTable } from '../core/tabular.js';
 import { keepTableCorner } from './table-editing.js';
 import { resolveCopySelection } from '../core/selection.js';
 import { encodeObjectClipboard, decodeObjectClipboard } from '../core/object-clipboard.js';
-import { copyableLabelPayload } from './selection.js';
+import { copyableLabelPayload, wireKeyOf } from './selection.js';
 import { logLine } from './status-bar-ui.js';
 import { selectedStyleSource, pasteStyle } from './style-controls.js';
 import { beginNetLabelPaste } from './annotation-tools.js';
@@ -26,7 +26,7 @@ import { captureNetGeometry, captureRouteGeometry, translateNetGeometry } from '
 
 export function copySelectionSource() {
   const wireKeys = new Set(editor.selectedWires);
-  if (editor.selectedWire) wireKeys.add(`${editor.selectedWire.netId}:${editor.selectedWire.branch}:${editor.selectedWire.segment}`);
+  if (editor.selectedWire) wireKeys.add(wireKeyOf(editor.selectedWire));
   return {
     refs: editor.multi, labels: selectedLabels(), netIds: editor.selectedNets, wireKeys,
   };

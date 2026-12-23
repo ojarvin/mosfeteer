@@ -153,7 +153,7 @@ export async function editValues() {
     return;
   }
   if (snapshot() !== before) {
-    recordHistoryEntry(before, true);
+    recordHistoryEntry(before);
     markModelChanged();
     logLine(`${items.length === 1 ? TITLES[items[0].kind].toLowerCase() : `${items.length} values`} set to ${v}`);
   }
