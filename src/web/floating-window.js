@@ -769,6 +769,13 @@ export function floatingWindow(el, { key, onClose, place = PLACE.topRight, resiz
   };
 }
 
+/** A window opened by hand takes the keyboard, as pressing it can: the
+ *  window itself, unless what it opened with already has it (a field
+ *  ready to type in). */
+export function takeKeyboard(el) {
+  if (el && !el.hidden && !el.contains(document.activeElement)) el.focus({ preventScroll: true });
+}
+
 /**
  * A tool window shown and hidden by its toolbar button: `get()` its window
  * ({ el }, null until `build()` makes it on first show); `onShow()` runs
@@ -777,13 +784,6 @@ export function floatingWindow(el, { key, onClose, place = PLACE.topRight, resiz
  * 'aria-pressed' unless given) that show whether it is open. Hiding it
  * gives the drawing the keys again. Returns { shown, show, hide, toggle }.
  */
-/** A window opened by hand takes the keyboard, as pressing it can: the
- *  window itself, unless what it opened with already has it (a field
- *  ready to type in). */
-export function takeKeyboard(el) {
-  if (el && !el.hidden && !el.contains(document.activeElement)) el.focus({ preventScroll: true });
-}
-
 export function windowToggle({ get, build, buttons, onShow = () => {}, onHide = () => {} }) {
   const shown = () => !!get() && !get().el.hidden;
   const sync = () => {
