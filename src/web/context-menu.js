@@ -23,6 +23,7 @@ import { MOS_SIZE_ROLE, MOS_SIZE_TYPES, formatMosSize } from '../core/mos-size.j
 import { PART_VALUE_ROLE, VALUE_TYPES, valueText, valueUnit } from '../core/part-value.js';
 import { setPartValue } from '../core/part-moves.js';
 import { editInSizing } from './sizing-window.js';
+import { flipInputSign, isJunction, signedInputs } from './signal-inputs.js';
 import { WAVEFORM_TYPES } from '../core/components/current.js';
 import { MUX_MAX_INPUTS, MUX_MIN_INPUTS } from '../core/components/mux.js';
 import { ditherValueText, parseDither } from '../core/transfer-function.js';
@@ -34,7 +35,7 @@ import { openSwapPicker } from './insert-menu.js';
 import { openArrangePicker } from './arrange-ui.js';
 import { shortPlacementLabel } from './toolbar.js';
 import { swapCandidates } from '../core/swap.js';
-import { appendMarkupText, componentDisplayName, setPanelCollapsed, sidePanelVisible, startComponentRename, startNetRename } from './side-panel.js';
+import { appendMarkupText, componentDisplayName, setPanelCollapsed, showPanelTab, sidePanelVisible, startComponentRename, startNetRename } from './side-panel.js';
 import { openPlotSettings } from './data-plot-ui.js';
 import { openPictureOptions } from './picture-options.js';
 import { updatablePlot, updatePlot } from './signal-flow-ui.js';
@@ -529,20 +530,17 @@ function appendValueMenu(menu, target) {
  *  negative, a choice of its own. */
 function appendSignalFlowPolarityMenu(menu, target) {
   const component = target.kind === 'component' ? target.value : null;
-  if (component?.type !== 'signal_sum' && component?.type !== 'signal_multiply') return;
-  const inputs = component.terminalDefs.filter((terminal) => terminal.signalRole === 'input');
-  const appendSigns = (submenu, terminal) => {
-    // A sign shows beside a wired input only.
-    const routed = !!editor.circuit.netOfTerminal({ comp: component.refdes, term: terminal.name });
-    const negative = component.negativeInputs?.has(terminal.name) || false;
+  if (!isJunction(component)) return;
+  const inputs = signedInputs(component);
+  const appendSigns = (submenu, { name, wired, negative }) => {
     for (const [label, sign] of [['Positive', false], ['Negative', true]]) {
       appendContextItem(submenu, label, () => {
-        if (sign !== negative) commit(() => editor.circuit.setSignalInputNegative(component.refdes, terminal.name, sign));
-      }, { disabled: !routed, active: routed && sign === negative });
+        if (sign !== negative) flipInputSign(component.refdes, name);
+      }, { disabled: !wired, active: wired && sign === negative });
     }
   };
   appendContextSubmenu(menu, 'Input polarity', (submenu) => {
-    for (const terminal of inputs) appendContextSubmenu(submenu, `${terminal.name} input`, (signs) => appendSigns(signs, terminal));
+    for (const input of inputs) appendContextSubmenu(submenu, `${input.name} input`, (signs) => appendSigns(signs, input));
   });
 }
 
@@ -914,6 +912,7 @@ function renameFromPanel(listEl, selector, title, start) {
   }
   const section = listEl.closest('.panel-group');
   if (section?.classList.contains('collapsed')) setPanelCollapsed(section.dataset.panel, false);
+  if (section) showPanelTab(section.dataset.panel);
   let row = listEl.querySelector(selector);
   if (!row && panelFilterEl?.value) {
     panelFilterEl.value = '';

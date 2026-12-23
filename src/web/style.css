@@ -3898,6 +3898,16 @@ button.app-mark-button:active {
   font-size: var(--text-sm);
 }
 
+/* A wide window shows all the sections in the column of the panel. The touch
+   layout shows one, under its tab (side-panel.js). */
+.panel-sections {
+  display: contents;
+}
+
+:root:not([data-layout]) .panel-tabs {
+  display: none;
+}
+
 /* Sections share the column: each shrinks toward its own scrolling list
    instead of pushing later sections off-screen. */
 .panel-group {
@@ -3929,7 +3939,7 @@ button.app-mark-button:active {
   padding-bottom: var(--space-1);
 }
 
-.panel-group.collapsed > :not(.panel-heading) {
+:root:not([data-layout]) .panel-group.collapsed > :not(.panel-heading) {
   display: none;
 }
 
@@ -4179,6 +4189,22 @@ button.app-mark-button:active {
 }
 
 .detail .pin-name {
+  font-weight: 600;
+}
+
+/* The pin's name is on the middle line of its button. */
+.pin-name:has(> .pin-sign) {
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+.pin-sign {
+  float: right;
+  width: 22px;
+  min-height: 0;
+  height: 20px;
+  margin-left: var(--space-3);
+  padding: 0;
   font-weight: 600;
 }
 
@@ -5552,6 +5578,102 @@ button.off {
 
 :root[data-layout] .side-panel-resizer {
   display: none;
+}
+
+/* In the touch layout one tab shows at a time, and only the part under the
+   tabs scrolls: no list has a scroller of its own. */
+:root[data-layout] .panel-filter {
+  padding: var(--space-6) var(--space-6) var(--space-2);
+}
+
+:root[data-layout] .panel-tabs {
+  display: flex;
+  flex: none;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-6);
+  border-bottom: 1px solid var(--border);
+}
+
+:root[data-layout] .panel-tabs button {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  height: 40px;
+  padding: 0 var(--space-2);
+  color: var(--text-dim);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-pill);
+  font-size: var(--text-md);
+  font-weight: 500;
+}
+
+:root[data-layout] .panel-tabs button[aria-selected="true"] {
+  color: var(--accent);
+  background: var(--accent-tint);
+}
+
+:root[data-layout] .side-panel[data-finding] .panel-tabs,
+:root[data-layout] .side-panel:not([data-finding]) .panel-group:not(.tab-shown),
+:root[data-layout] .side-panel[data-finding] .panel-group:is([data-panel="terminals"], [data-panel="check-summary"]) {
+  display: none;
+}
+
+:root[data-layout] .panel-sections {
+  display: block;
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-2) var(--space-2) var(--space-6);
+}
+
+:root[data-layout] .side-panel .panel-group:not([hidden]) {
+  min-height: 0;
+  border-bottom: 0;
+}
+
+:root[data-layout] .side-panel .panel-group > :is(.list, .detail, .check-summary-body) {
+  max-height: none;
+  overflow: visible;
+}
+
+/* The tab names its section, and the section does not fold. The heading of
+   the check keeps its buttons. */
+:root[data-layout] .side-panel:not([data-finding]) .panel-group:not([data-panel="check-summary"]) > .panel-heading,
+:root[data-layout] .side-panel .panel-toggle::before {
+  display: none;
+}
+
+:root[data-layout] .side-panel .panel-toggle {
+  pointer-events: none;
+}
+
+:root[data-layout] .side-panel .row {
+  min-height: 44px;
+  padding-inline: var(--space-5);
+  font-size: var(--text-lg);
+}
+
+:root[data-layout] .side-panel .row .meta,
+:root[data-layout] .side-panel .detail :is(th, td) {
+  font-size: var(--text-md);
+}
+
+:root[data-layout] .side-panel .detail :is(th, td) {
+  height: 40px;
+}
+
+:root[data-layout] .side-panel .pin-name:has(> .pin-sign) {
+  line-height: 36px;
+}
+
+:root[data-layout] .pin-sign {
+  width: 44px;
+  height: 36px;
+  font-size: var(--text-lg);
 }
 
 /* A short window keeps only the mode, the message, the check result, and help
@@ -8763,11 +8885,11 @@ body.chrome-away [data-editor-edge="right"] {
   flex: 0 0 var(--dock-height);
 }
 
-.side-panel:has(> .floating-window.docked[data-dock-sized]:not([hidden], .folded)) > .panel-group:is([data-panel="components"], [data-panel="nets"]):not(.collapsed) {
+.side-panel:has(> .floating-window.docked[data-dock-sized]:not([hidden], .folded)) .panel-group:is([data-panel="components"], [data-panel="nets"]):not(.collapsed) {
   flex-grow: 1;
 }
 
-.side-panel:not(:has(> .panel-group:is([data-panel="components"], [data-panel="nets"]):not(.collapsed))) > .floating-window.docked[data-dock-sized] {
+.side-panel:not(:has(.panel-group:is([data-panel="components"], [data-panel="nets"]):not(.collapsed))) > .floating-window.docked[data-dock-sized] {
   flex-grow: 1;
 }
 

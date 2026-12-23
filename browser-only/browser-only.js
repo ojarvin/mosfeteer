@@ -59716,6 +59716,7 @@ let MOS_SIZE_ROLE, MOS_SIZE_TYPES, formatMosSize; __bind(() => { ({ MOS_SIZE_ROL
 let PART_VALUE_ROLE, VALUE_TYPES, valueText, valueUnit; __bind(() => { ({ PART_VALUE_ROLE, VALUE_TYPES, valueText, valueUnit } = __require("src/core/part-value.js")); });
 let setPartValue; __bind(() => { ({ setPartValue } = __require("src/core/part-moves.js")); });
 let editInSizing; __bind(() => { ({ editInSizing } = __require("src/web/sizing-window.js")); });
+let flipInputSign, isJunction, signedInputs; __bind(() => { ({ flipInputSign, isJunction, signedInputs } = __require("src/web/signal-inputs.js")); });
 let WAVEFORM_TYPES; __bind(() => { ({ WAVEFORM_TYPES } = __require("src/core/components/current.js")); });
 let MUX_MAX_INPUTS, MUX_MIN_INPUTS; __bind(() => { ({ MUX_MAX_INPUTS, MUX_MIN_INPUTS } = __require("src/core/components/mux.js")); });
 let ditherValueText, parseDither; __bind(() => { ({ ditherValueText, parseDither } = __require("src/core/transfer-function.js")); });
@@ -59727,7 +59728,7 @@ let openSwapPicker; __bind(() => { ({ openSwapPicker } = __require("src/web/inse
 let openArrangePicker; __bind(() => { ({ openArrangePicker } = __require("src/web/arrange-ui.js")); });
 let shortPlacementLabel; __bind(() => { ({ shortPlacementLabel } = __require("src/web/toolbar.js")); });
 let swapCandidates; __bind(() => { ({ swapCandidates } = __require("src/core/swap.js")); });
-let appendMarkupText, componentDisplayName, setPanelCollapsed, sidePanelVisible, startComponentRename, startNetRename; __bind(() => { ({ appendMarkupText, componentDisplayName, setPanelCollapsed, sidePanelVisible, startComponentRename, startNetRename } = __require("src/web/side-panel.js")); });
+let appendMarkupText, componentDisplayName, setPanelCollapsed, showPanelTab, sidePanelVisible, startComponentRename, startNetRename; __bind(() => { ({ appendMarkupText, componentDisplayName, setPanelCollapsed, showPanelTab, sidePanelVisible, startComponentRename, startNetRename } = __require("src/web/side-panel.js")); });
 let openPlotSettings; __bind(() => { ({ openPlotSettings } = __require("src/web/data-plot-ui.js")); });
 let openPictureOptions; __bind(() => { ({ openPictureOptions } = __require("src/web/picture-options.js")); });
 let updatablePlot, updatePlot; __bind(() => { ({ updatablePlot, updatePlot } = __require("src/web/signal-flow-ui.js")); });
@@ -60150,19 +60151,17 @@ appendLabelPlacement(submenu, parts.filter(valued),
 }
 function appendSignalFlowPolarityMenu(menu, target) {
 const component = target.kind === 'component' ? target.value : null;
-if (component?.type !== 'signal_sum' && component?.type !== 'signal_multiply') return;
-const inputs = component.terminalDefs.filter((terminal) => terminal.signalRole === 'input');
-const appendSigns = (submenu, terminal) => {
-const routed = !!editor.circuit.netOfTerminal({ comp: component.refdes, term: terminal.name });
-const negative = component.negativeInputs?.has(terminal.name) || false;
+if (!isJunction(component)) return;
+const inputs = signedInputs(component);
+const appendSigns = (submenu, { name, wired, negative }) => {
 for (const [label, sign] of [['Positive', false], ['Negative', true]]) {
 appendContextItem(submenu, label, () => {
-if (sign !== negative) commit(() => editor.circuit.setSignalInputNegative(component.refdes, terminal.name, sign));
-}, { disabled: !routed, active: routed && sign === negative });
+if (sign !== negative) flipInputSign(component.refdes, name);
+}, { disabled: !wired, active: wired && sign === negative });
 }
 };
 appendContextSubmenu(menu, 'Input polarity', (submenu) => {
-for (const terminal of inputs) appendContextSubmenu(submenu, `${terminal.name} input`, (signs) => appendSigns(signs, terminal));
+for (const input of inputs) appendContextSubmenu(submenu, `${input.name} input`, (signs) => appendSigns(signs, input));
 });
 }
 function appendDitherShapeMenu(menu, target) {
@@ -60473,6 +60472,7 @@ return;
 }
 const section = listEl.closest('.panel-group');
 if (section?.classList.contains('collapsed')) setPanelCollapsed(section.dataset.panel, false);
+if (section) showPanelTab(section.dataset.panel);
 let row = listEl.querySelector(selector);
 if (!row && panelFilterEl?.value) {
 panelFilterEl.value = '';
@@ -62555,7 +62555,7 @@ let statusCheckEl, checkSummaryBodyEl, clearCheckButtonEl; __bind(() => { ({ sta
 let logLine; __bind(() => { ({ logLine } = __require("src/web/status-bar-ui.js")); });
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
 let animateViewTo, maxViewW, minViewW, paneSize; __bind(() => { ({ animateViewTo, maxViewW, minViewW, paneSize } = __require("src/web/canvas-view.js")); });
-let setPanelCollapsed, setSidePanelVisible, sidePanelVisible; __bind(() => { ({ setPanelCollapsed, setSidePanelVisible, sidePanelVisible } = __require("src/web/side-panel.js")); });
+let setPanelCollapsed, showPanelTab, setSidePanelVisible, sidePanelVisible; __bind(() => { ({ setPanelCollapsed, showPanelTab, setSidePanelVisible, sidePanelVisible } = __require("src/web/side-panel.js")); });
 let commit, render, setLabelSelection, setSelection; __bind(() => { ({ commit, render, setLabelSelection, setSelection } = __require("src/web/main.js")); });
 let fixAllIssues, issueFix; __bind(() => { ({ fixAllIssues, issueFix } = __require("src/core/tidy.js")); });
 let openDesignBrokenLinks; __bind(() => { ({ openDesignBrokenLinks } = __require("src/web/hierarchy.js")); });
@@ -62873,6 +62873,7 @@ if (clearCheckButtonEl) clearCheckButtonEl.hidden = pending;
 function focusCheckSummary() {
 if (!sidePanelVisible()) setSidePanelVisible(true);
 setPanelCollapsed('check-summary', false);
+showPanelTab('check-summary');
 const section = document.getElementById('check-summary');
 section?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 (section?.querySelector('.check-issue') || document.getElementById('check-summary-heading'))?.focus();
@@ -62888,6 +62889,7 @@ report.issues = [...(report.issues || []), ...links];
 editor.lastCheckReport = report;
 diagnosticFromReport(report);
 setPanelCollapsed('check-summary', false);
+showPanelTab('check-summary');
 renderCheckSummary();
 document.getElementById('check-summary')?.scrollIntoView({ block: 'nearest' });
 const hasProblems = report.ok === false || CHECK_CATEGORIES.map(([key]) => key)
@@ -67986,6 +67988,7 @@ steps: [
 'Connect the blocks with wires. Put an input port on each input and an output port on the output.',
 'To type the transfer function or the gain of a block, double-click the block. An example is ``1/s``.',
 'To make an input of a sum junction negative, right-click the junction and choose **Input polarity**.',
+'You can also hold the right button on the junction and choose **Signs** in the ring. On a touch screen, hold a finger on it.',
 'For a fixed value, insert a **Constant**. On a multiply junction it is a gain. On a sum junction it adds an offset.',
 'Press `Shift+S`. Choose **Signal flow** at the top of the window.',
 'Select the **Output**. Set each source to **Input**, **Zero**, or **Constant**. Then click **Derive**.',
@@ -72858,6 +72861,7 @@ let FINGER_PIN_REACH; __bind(() => { ({ FINGER_PIN_REACH } = __require("src/web/
 let hideLoupe, showLoupe; __bind(() => { ({ hideLoupe, showLoupe } = __require("src/web/loupe.js")); });
 let installTouchTips; __bind(() => { ({ installTouchTips } = __require("src/web/touch-tips.js")); });
 let installMarkupBar; __bind(() => { ({ installMarkupBar } = __require("src/web/markup-bar.js")); });
+let flipInputSign, isJunction, signedInputs; __bind(() => { ({ flipInputSign, isJunction, signedInputs } = __require("src/web/signal-inputs.js")); });
 let installScreenKeyboard; __bind(() => { ({ installScreenKeyboard } = __require("src/web/screen-keyboard.js")); });
 let installWebApp; __bind(() => { ({ installWebApp } = __require("src/web/web-app.js")); });
 let boxState, restoreBoxState, openComponentChildLabelEditor, inlineEditLabel; __bind(() => { ({ boxState, restoreBoxState, openComponentChildLabelEditor, inlineEditLabel } = __require("src/web/label-editor.js")); });
@@ -78591,7 +78595,8 @@ cancelDrag();
 },
 doubleTap(ev) {
 const w = clientToWorld(ev.clientX, ev.clientY);
-if (!linkBubbleAt(w) && editorIdle() && editTextOf(targetAt(w), w)) return;
+const target = targetAt(w);
+if (!linkBubbleAt(w) && editorIdle() && !isJunction(circuit.components.get(target?.refdes)) && editTextOf(target, w)) return;
 if (hasSelectableObjectAt(w) || linkBubbleAt(w)) {
 openContextMenuAt(ev.clientX, ev.clientY);
 return;
@@ -79007,19 +79012,16 @@ render();
 function flipSignalInputAtCursor() {
 const hit = pinUnderCursor();
 const part = hit && circuit.components.get(hit.refdes);
-const input = part && (part.type === 'signal_sum' || part.type === 'signal_multiply')
-&& part.terminalDefs.some((terminal) => terminal.name === hit.term && terminal.signalRole === 'input');
+const input = signedInputs(part).find((one) => one.name === hit.term);
 if (!input) {
 hintLine('-: point at an input of a sum or multiply junction to flip its sign');
 return;
 }
-if (!circuit.netOfTerminal({ comp: hit.refdes, term: hit.term })) {
+if (!input.wired) {
 hintLine(`${hit.refdes}.${hit.term} is not wired: wire it first, then - flips its sign`);
 return;
 }
-const negative = !part.negativeInputs?.has(hit.term);
-commit(() => circuit.setSignalInputNegative(hit.refdes, hit.term, negative));
-logLine(`${hit.refdes}.${hit.term}: ${negative ? 'negative' : 'positive'}`);
+flipInputSign(hit.refdes, hit.term);
 render();
 }
 const EDIT_KEYS = new Set([...'8hHs+zTJQ-gvqpt=']);
@@ -85400,7 +85402,8 @@ let quickAddPlacement; __bind(() => { ({ quickAddPlacement } = __require("src/we
 let noteTip; __bind(() => { ({ noteTip } = __require("src/web/onboarding.js")); });
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
 let clientToWorld; __bind(() => { ({ clientToWorld } = __require("src/web/canvas-view.js")); });
-let selectContextTarget, setSwitchPhase; __bind(() => { ({ selectContextTarget, setSwitchPhase } = __require("src/web/context-menu.js")); });
+let flipInputSign, isJunction, signedInputs; __bind(() => { ({ flipInputSign, isJunction, signedInputs } = __require("src/web/signal-inputs.js")); });
+let openComponentContextMenu, selectContextTarget, setSwitchPhase; __bind(() => { ({ openComponentContextMenu, selectContextTarget, setSwitchPhase } = __require("src/web/context-menu.js")); });
 let PLACEMENT_LABELS, shortPlacementLabel; __bind(() => { ({ PLACEMENT_LABELS, shortPlacementLabel } = __require("src/web/toolbar.js")); });
 let beginPlacing, openQuickAdd, placeAtWireEnd, swapParts; __bind(() => { ({ beginPlacing, openQuickAdd, placeAtWireEnd, swapParts } = __require("src/web/insert-menu.js")); });
 let placeNetLabelAt; __bind(() => { ({ placeNetLabelAt } = __require("src/web/annotation-tools.js")); });
@@ -85535,6 +85538,11 @@ NAME_NET, NET_LABEL, HIGHLIGHT,
 { label: 'Disconnect', icon: 'detach', danger: true, enabled: (radial) => !!pinRun(editor.circuit, radial.ref), run: disconnectPin },
 SELECT_NET, WIRE_FROM,
 ];
+function connectedPinRing(radial) {
+const input = signedInputs(editor.circuit.components.get(radial.refdes)).find((one) => one.name === radial.term);
+if (!input) return CONNECTED_PIN_RING;
+return [...CONNECTED_PIN_RING, { ...signItem(radial.refdes, input), label: input.negative ? 'Positive' : 'Negative' }];
+}
 const WIRE_RING = [
 NAME_NET, NET_LABEL, HIGHLIGHT,
 { label: 'Tidy', icon: 'route-orthogonal', run: (radial) => {
@@ -85587,6 +85595,18 @@ if (label) inlineEditLabel(label);
 { label: 'None', icon: 'x-circle', run: () => setSwitchPhase(switches, '') },
 ] };
 }
+const signItem = (refdes, { name, side, wired, negative }) => ({
+label: `${side} to ${negative ? '+' : '−'}`,
+title: `Make the ${side.toLowerCase()} input (${name}) ${negative ? 'positive' : 'negative'}`,
+glyph: negative ? '+' : '−',
+enabled: () => wired,
+run: () => { flipInputSign(refdes, name); render(); },
+});
+const RING_SIDES = ['Left', 'Top', 'Right', 'Bottom'];
+const signsItem = (part) => ({
+label: 'Signs', title: 'Input signs', glyph: '±', enabled: () => signedInputs(part).some(({ wired }) => wired),
+children: signedInputs(part).sort((a, b) => RING_SIDES.indexOf(a.side) - RING_SIDES.indexOf(b.side)).map((input) => signItem(part.refdes, input)),
+});
 function partRing(radial) {
 const part = editor.circuit.components.get(radial.refdes);
 const type = typeItem(part, (next) => swapParts(selectedComps().map((c) => c.refdes), next));
@@ -85595,13 +85615,14 @@ return [
 TURN, MIRROR,
 isSwitch ? { label: selectedSwitchesClosed() ? 'Open' : 'Close', symbol: selectedSwitchesClosed() ? 'switch_open' : 'switch_closed', run: () => flipSelectedSwitches() } : type,
 COPY, DELETE, MOVE,
-isSwitch ? phaseItem(part) : valueItem(part),
+isSwitch ? phaseItem(part) : isJunction(part) ? signsItem(part) : valueItem(part),
 { label: 'More', icon: 'more', children: [
-...(isSwitch ? [type] : []),
+...(isSwitch ? [type] : isJunction(part) ? [valueItem(part)] : []),
 { label: 'Wire stubs', icon: 'stub', run: () => stubSelection() },
 { label: 'Align', icon: 'align', run: () => activateAlign() },
 { label: 'Arrange like', icon: 'sparkle', enabled: () => selectedComps().length > 1, run: () => void openArrangePicker() },
 FRONT, BACK,
+{ label: 'Menu…', title: 'Open the menu of the part', icon: 'more', run: ({ startClient }) => openComponentContextMenu({ kind: 'component', value: part }, startClient.x, startClient.y) },
 ] },
 ];
 }
@@ -85694,7 +85715,7 @@ const { circuit } = editor;
 if (radial.kind === 'paper') return { items: paletteItems(drawingDomain(circuit)), hub: 'Insert' };
 if (radial.kind === 'ghost') return { items: ghostRing(), hub: shortPlacementLabel(editor.pendingPlace.type) };
 if (radial.kind === 'drop') return { items: wireEndItems(radial), hub: 'Wire to' };
-if (radial.kind === 'pin') return { items: radial.netId ? CONNECTED_PIN_RING : PIN_RING, hub: `${radial.refdes}.${radial.term}` };
+if (radial.kind === 'pin') return { items: radial.netId ? connectedPinRing(radial) : PIN_RING, hub: `${radial.refdes}.${radial.term}` };
 if (radial.kind === 'wire') return { items: WIRE_RING, hub: plainMarkup(circuit.nets.get(radial.netId)?.name || 'net') };
 const count = selectedComps().length + selectedLabels().length;
 if (radial.kind === 'label') {
@@ -86549,7 +86570,7 @@ window.addEventListener('focusout', () => requestAnimationFrame(settle));
 
 __modules["src/web/scroll-edges.js"] = function (__require, __exports) {
 __exports.watchScrollEdges = watchScrollEdges;
-const SCROLLERS = '.analysis-scroll, .timing-dialog-body, .plots-body, .sizing-grid, .calculator-list, .notes-view, .history-list, .run-window-body';
+const SCROLLERS = '.analysis-scroll, .timing-dialog-body, .plots-body, .sizing-grid, .calculator-list, .notes-view, .history-list, .run-window-body, .panel-sections';
 const REST_PX = 2;
 function sync(el) {
 const rest = el.scrollHeight - el.clientHeight;
@@ -86749,6 +86770,7 @@ __exports.startComponentRename = startComponentRename;
 __exports.startNetRename = startNetRename;
 __exports.renderDetail = renderDetail;
 __exports.setPanelCollapsed = setPanelCollapsed;
+__exports.showPanelTab = showPanelTab;
 __exports.sidePanelVisible = sidePanelVisible;
 __exports.setSidePanelVisible = setSidePanelVisible;
 __exports.toggleSidePanel = toggleSidePanel;
@@ -86777,6 +86799,8 @@ let bindHoverPreview; __bind(() => { ({ bindHoverPreview } = __require("src/web/
 let linkDot; __bind(() => { ({ linkDot } = __require("src/web/hierarchy.js")); });
 let commit, isTransientCopyGhostRef, namedGroupNets, rangeValues, render, selectedComp, selectedLabel, setSelection, sortedComps, transientCopyGhostNetIds, visibleNets; __bind(() => { ({ commit, isTransientCopyGhostRef, namedGroupNets, rangeValues, render, selectedComp, selectedLabel, setSelection, sortedComps, transientCopyGhostNetIds, visibleNets } = __require("src/web/main.js")); });
 let bindResizer; __bind(() => { ({ bindResizer } = __require("src/web/resizer.js")); });
+let watchScrollEdges; __bind(() => { ({ watchScrollEdges } = __require("src/web/scroll-edges.js")); });
+let flipInputSign, signedInputs; __bind(() => { ({ flipInputSign, signedInputs } = __require("src/web/signal-inputs.js")); });
 let TEXT_MATH; __bind(() => { ({ TEXT_MATH } = __require("src/core/tex-markup.js")); });
 let panelFilter = '';
 let lastRevealedRow = '';
@@ -87252,12 +87276,14 @@ const thead = document.createElement('thead');
 thead.innerHTML = '<tr><th>Pin</th><th>Net</th><th>Position</th></tr>';
 table.appendChild(thead);
 const tbody = document.createElement('tbody');
+const signs = new Map(signedInputs(comp).map((input) => [input.name, input]));
 for (const t of comp.worldTerminals()) {
 const tr = document.createElement('tr');
 const net = editor.circuit.netOfTerminal(`${comp.refdes}.${t.name}`);
 const nameTd = document.createElement('td');
 nameTd.textContent = t.name;
 nameTd.className = 'pin-name';
+if (signs.has(t.name)) nameTd.append(signButton(comp.refdes, signs.get(t.name)));
 const netTd = document.createElement('td');
 if (net) {
 appendMarkupText(netTd, net.name || net.id);
@@ -87278,6 +87304,15 @@ tbody.appendChild(tr);
 }
 table.appendChild(tbody);
 detailEl.appendChild(table);
+}
+function signButton(refdes, { name, wired, negative }) {
+const button = el('button', {
+type: 'button', class: 'pin-sign', text: negative ? '−' : '+', disabled: !wired,
+'aria-label': `Input ${name}: ${negative ? 'negative' : 'positive'}`,
+title: wired ? 'Flip the sign of the input' : 'Connect a wire to the input first',
+});
+button.addEventListener('click', () => { flipInputSign(refdes, name); render(); });
+return button;
 }
 function attributeSummary(analysis = {}) {
 const words = {
@@ -87352,6 +87387,31 @@ section.querySelector('.panel-toggle')?.setAttribute('aria-expanded', String(!co
 if (collapsed) collapsedPanels.add(name); else collapsedPanels.delete(name);
 try { localStorage.setItem(PANEL_COLLAPSED_KEY, JSON.stringify([...collapsedPanels])); } catch { }
 }
+function showPanelTab(name) {
+for (const tab of document.querySelectorAll('#panel-tabs [data-panel-tab]')) {
+const on = tab.dataset.panelTab === name;
+tab.setAttribute('aria-selected', String(on));
+panelSection(tab.dataset.panelTab)?.classList.toggle('tab-shown', on);
+}
+const scroller = document.querySelector('.panel-sections');
+if (!scroller) return;
+scroller.scrollTop = 0;
+if (compactLayout()) panelSection(name)?.querySelector('.row.selected')?.scrollIntoView({ block: 'nearest' });
+}
+function installPanelTabs() {
+const tabs = [...document.querySelectorAll('#panel-tabs [data-panel-tab]')];
+for (const tab of tabs) {
+tab.addEventListener('click', () => showPanelTab(tab.dataset.panelTab));
+const from = panelSection(tab.dataset.panelTab)?.querySelector('.panel-count');
+const to = tab.querySelector('.panel-count');
+if (!from || !to || from.id === 'align-count') continue;
+const copy = () => { to.textContent = from.textContent; to.className = from.className; };
+new MutationObserver(copy).observe(from, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+copy();
+}
+showPanelTab('components');
+if (sidePanelEl) watchScrollEdges(sidePanelEl);
+}
 const SIDE_PANEL_COLLAPSED_KEY = 'mosfeteer.sidePanelCollapsed';
 function sidePanelVisible() {
 return compactLayout()
@@ -87391,8 +87451,10 @@ toggle.addEventListener('click', () => setPanelCollapsed(name, !section.classLis
 panelFilterEl?.addEventListener('input', () => {
 panelFilter = panelFilterEl.value.trim().replace(/[_^{}]/g, '').toLowerCase();
 editor.panelStateKey = '';
+sidePanelEl?.toggleAttribute('data-finding', !!panelFilter);
 render();
 });
+installPanelTabs();
 panelFilterEl?.addEventListener('keydown', (ev) => {
 if (ev.key !== 'Escape') return;
 ev.preventDefault();
@@ -88990,6 +89052,40 @@ setMode(chosenThisSession && mode ? mode : suggestedMode());
 }).observe(analysisDialog, { attributes: true, attributeFilter: ['hidden'] });
 setMode('circuit');
 }
+};
+
+__modules["src/web/signal-inputs.js"] = function (__require, __exports) {
+__exports.signedInputs = signedInputs;
+__exports.flipInputSign = flipInputSign;
+let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
+let commit; __bind(() => { ({ commit } = __require("src/web/main.js")); });
+let logLine; __bind(() => { ({ logLine } = __require("src/web/status-bar-ui.js")); });
+const JUNCTION_TYPES = new Set(['signal_sum', 'signal_multiply']);
+const isJunction = (component) => JUNCTION_TYPES.has(component?.type);
+function sideOf(component, name) {
+const pin = component.terminalWorld(name);
+const dx = pin.x - component.transform.x;
+const dy = pin.y - component.transform.y;
+if (Math.abs(dx) > Math.abs(dy)) return dx < 0 ? 'Left' : 'Right';
+return dy < 0 ? 'Top' : 'Bottom';
+}
+function signedInputs(component) {
+if (!isJunction(component)) return [];
+return component.terminalDefs.filter((terminal) => terminal.signalRole === 'input').map(({ name }) => ({
+name,
+side: sideOf(component, name),
+wired: !!editor.circuit.netOfTerminal({ comp: component.refdes, term: name }),
+negative: !!component.negativeInputs?.has(name),
+}));
+}
+function flipInputSign(refdes, name) {
+const input = signedInputs(editor.circuit.components.get(refdes)).find((one) => one.name === name);
+if (!input?.wired) return;
+const negative = !input.negative;
+commit(() => editor.circuit.setSignalInputNegative(refdes, name, negative));
+logLine(`${refdes}.${name}: ${negative ? 'negative' : 'positive'}`);
+}
+__exports.isJunction = isJunction;
 };
 
 __modules["src/web/sizing-window.js"] = function (__require, __exports) {

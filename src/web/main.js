@@ -83,6 +83,7 @@ import { FINGER_PIN_REACH } from './touch-input.js';
 import { hideLoupe, showLoupe } from './loupe.js';
 import { installTouchTips } from './touch-tips.js';
 import { installMarkupBar } from './markup-bar.js';
+import { flipInputSign, isJunction, signedInputs } from './signal-inputs.js';
 import { installScreenKeyboard } from './screen-keyboard.js';
 import { installWebApp } from './web-app.js';
 import { boxState, restoreBoxState, openComponentChildLabelEditor, inlineEditLabel } from './label-editor.js';
@@ -7186,8 +7187,10 @@ const touchInput = touchSurface(canvasEl, {
   doubleTap(ev) {
     const w = clientToWorld(ev.clientX, ev.clientY);
     // A part or a text opens its text as a double-click does. The keyboard
-    // opens only from the tap itself: the edit does not wait.
-    if (!linkBubbleAt(w) && editorIdle() && editTextOf(targetAt(w), w)) return;
+    // opens only from the tap itself: the edit does not wait. A sum or a
+    // multiply junction shows no text: its menu opens, with its input signs.
+    const target = targetAt(w);
+    if (!linkBubbleAt(w) && editorIdle() && !isJunction(circuit.components.get(target?.refdes)) && editTextOf(target, w)) return;
     if (hasSelectableObjectAt(w) || linkBubbleAt(w)) {
       openContextMenuAt(ev.clientX, ev.clientY);
       return;
@@ -7686,20 +7689,17 @@ function railAtPointedPin(type) {
 function flipSignalInputAtCursor() {
   const hit = pinUnderCursor();
   const part = hit && circuit.components.get(hit.refdes);
-  const input = part && (part.type === 'signal_sum' || part.type === 'signal_multiply')
-    && part.terminalDefs.some((terminal) => terminal.name === hit.term && terminal.signalRole === 'input');
+  const input = signedInputs(part).find((one) => one.name === hit.term);
   if (!input) {
     hintLine('-: point at an input of a sum or multiply junction to flip its sign');
     return;
   }
   // The sign is drawn beside a wired input only, as its menu offers it.
-  if (!circuit.netOfTerminal({ comp: hit.refdes, term: hit.term })) {
+  if (!input.wired) {
     hintLine(`${hit.refdes}.${hit.term} is not wired: wire it first, then - flips its sign`);
     return;
   }
-  const negative = !part.negativeInputs?.has(hit.term);
-  commit(() => circuit.setSignalInputNegative(hit.refdes, hit.term, negative));
-  logLine(`${hit.refdes}.${hit.term}: ${negative ? 'negative' : 'positive'}`);
+  flipInputSign(hit.refdes, hit.term);
   render();
 }
 

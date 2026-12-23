@@ -28,6 +28,8 @@ import { bindHoverPreview } from './hover-preview.js';
 import { linkDot } from './hierarchy.js';
 import { commit, isTransientCopyGhostRef, namedGroupNets, rangeValues, render, selectedComp, selectedLabel, setSelection, sortedComps, transientCopyGhostNetIds, visibleNets } from './main.js';
 import { bindResizer } from './resizer.js';
+import { watchScrollEdges } from './scroll-edges.js';
+import { flipInputSign, signedInputs } from './signal-inputs.js';
 import { TEXT_MATH } from '../core/tex-markup.js';
 
 let panelFilter = '';
@@ -577,12 +579,14 @@ export function renderDetail() {
   thead.innerHTML = '<tr><th>Pin</th><th>Net</th><th>Position</th></tr>';
   table.appendChild(thead);
   const tbody = document.createElement('tbody');
+  const signs = new Map(signedInputs(comp).map((input) => [input.name, input]));
   for (const t of comp.worldTerminals()) {
     const tr = document.createElement('tr');
     const net = editor.circuit.netOfTerminal(`${comp.refdes}.${t.name}`);
     const nameTd = document.createElement('td');
     nameTd.textContent = t.name;
     nameTd.className = 'pin-name';
+    if (signs.has(t.name)) nameTd.append(signButton(comp.refdes, signs.get(t.name)));
     const netTd = document.createElement('td');
     if (net) {
       appendMarkupText(netTd, net.name || net.id);
@@ -603,6 +607,17 @@ export function renderDetail() {
   }
   table.appendChild(tbody);
   detailEl.appendChild(table);
+}
+
+/** The sign of a junction's input, beside its pin: a press flips it. */
+function signButton(refdes, { name, wired, negative }) {
+  const button = el('button', {
+    type: 'button', class: 'pin-sign', text: negative ? '−' : '+', disabled: !wired,
+    'aria-label': `Input ${name}: ${negative ? 'negative' : 'positive'}`,
+    title: wired ? 'Flip the sign of the input' : 'Connect a wire to the input first',
+  });
+  button.addEventListener('click', () => { flipInputSign(refdes, name); render(); });
+  return button;
 }
 
 /** What a part's small-signal attributes set, in short; empty for none. */
@@ -690,6 +705,37 @@ export function setPanelCollapsed(name, collapsed) {
   try { localStorage.setItem(PANEL_COLLAPSED_KEY, JSON.stringify([...collapsedPanels])); } catch { /* storage unavailable */ }
 }
 
+/** In the touch layout the panel shows one section at a time, under a row of
+ *  tabs, and that section scrolls as a whole. A search shows all the lists
+ *  together. A wide window has no tabs (style.css). */
+export function showPanelTab(name) {
+  for (const tab of document.querySelectorAll('#panel-tabs [data-panel-tab]')) {
+    const on = tab.dataset.panelTab === name;
+    tab.setAttribute('aria-selected', String(on));
+    panelSection(tab.dataset.panelTab)?.classList.toggle('tab-shown', on);
+  }
+  const scroller = document.querySelector('.panel-sections');
+  if (!scroller) return;
+  scroller.scrollTop = 0;
+  if (compactLayout()) panelSection(name)?.querySelector('.row.selected')?.scrollIntoView({ block: 'nearest' });
+}
+
+function installPanelTabs() {
+  const tabs = [...document.querySelectorAll('#panel-tabs [data-panel-tab]')];
+  for (const tab of tabs) {
+    tab.addEventListener('click', () => showPanelTab(tab.dataset.panelTab));
+    // The count of a section shows on its tab too.
+    const from = panelSection(tab.dataset.panelTab)?.querySelector('.panel-count');
+    const to = tab.querySelector('.panel-count');
+    if (!from || !to || from.id === 'align-count') continue;
+    const copy = () => { to.textContent = from.textContent; to.className = from.className; };
+    new MutationObserver(copy).observe(from, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+    copy();
+  }
+  showPanelTab('components');
+  if (sidePanelEl) watchScrollEdges(sidePanelEl);
+}
+
 // One toggle (button or P) at each size. A wide window docks the panel and the
 // toggle collapses it, remembered per browser. The small-screen layout
 // (compact-layout.js, style.css) slides it over the canvas as a drawer that
@@ -741,8 +787,11 @@ export function installSidePanel() {
   panelFilterEl?.addEventListener('input', () => {
     panelFilter = panelFilterEl.value.trim().replace(/[_^{}]/g, '').toLowerCase();
     editor.panelStateKey = '';
+    sidePanelEl?.toggleAttribute('data-finding', !!panelFilter);
     render();
   });
+
+  installPanelTabs();
 
   panelFilterEl?.addEventListener('keydown', (ev) => {
     if (ev.key !== 'Escape') return;

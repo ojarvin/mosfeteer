@@ -620,6 +620,14 @@
         </div>
       </div>
 
+      <div class="panel-tabs" id="panel-tabs" role="tablist" aria-label="Parts and nets">
+        <button type="button" role="tab" data-panel-tab="components" aria-selected="true">Parts <span class="panel-count"></span></button>
+        <button type="button" role="tab" data-panel-tab="nets" aria-selected="false">Nets <span class="panel-count"></span></button>
+        <button type="button" role="tab" data-panel-tab="terminals" aria-selected="false">Selection</button>
+        <button type="button" role="tab" data-panel-tab="check-summary" aria-selected="false">Check <span class="panel-count"></span></button>
+      </div>
+
+      <div class="panel-sections">
       <section class="panel-group" data-panel="text-matches" data-doc-kind="schematic" id="text-matches" hidden>
         <div class="panel-heading">
           <button type="button" class="panel-toggle" aria-expanded="true" aria-controls="text-matches-list">Text <span class="panel-count" id="text-matches-count"></span></button>
@@ -747,6 +755,7 @@
           <div class="check-summary-empty" data-check-state="empty">Run Check to review this schematic.</div>
         </div>
       </section>
+      </div>
 
     </aside>
   </main>

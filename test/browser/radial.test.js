@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { start, browserSkip } from './harness.js';
-import { amplifier } from './fixtures.js';
+import { amplifier, modulator } from './fixtures.js';
 
 describe('radial menu', { skip: browserSkip() }, () => {
   let h;
@@ -68,6 +68,28 @@ describe('radial menu', { skip: browserSkip() }, () => {
     assert.notEqual(await ed(`c.components.get('RD').transform.rotation`), before);
     await choose(await body('M1'), 'Delete');
     assert.equal(await ed(`c.components.has('M1')`), false);
+  });
+
+  test('the ring of a sum flips the sign of each wired input, the ring of an input pin flips its own, and More opens the menu', async () => {
+    await h.evaluate(`window.__load(${JSON.stringify(modulator())})`);
+    await fit();
+    const negative = () => ed(`[...c.components.get('S1').negativeInputs].sort()`);
+    assert.deepEqual(await negative(), ['s']);
+    await choose(await body('S1'), 'Signs');
+    assert.deepEqual((await tiles()).map((t) => t.label + (t.off ? ' off' : '')), ['Left to −', 'Top to − off', 'Bottom to +']);
+    await click('Left to −');
+    assert.deepEqual(await negative(), ['s', 'w']);
+    await choose(await at(-1240, 0), 'Positive');
+    assert.deepEqual(await negative(), ['s']);
+    // An output pin has no sign.
+    await press(await at(-1160, 0));
+    assert.ok(!(await labels()).some((label) => ['Positive', 'Negative'].includes(label)));
+    await h.key('Escape');
+    await release(await at(-1160, 0));
+    await choose(await body('S1'), 'More');
+    await click('Menu…');
+    assert.ok(await h.evaluate(`!document.getElementById('component-context-menu').hidden && [...document.querySelectorAll('#component-context-menu button')].some((b) => b.textContent.startsWith('Input polarity'))`));
+    await h.key('Escape');
   });
 
   test('Change type stays open for a click when it is let go, and has each type', async () => {

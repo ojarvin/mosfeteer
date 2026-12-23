@@ -31,7 +31,8 @@ import { quickAddPlacement } from './gestures.js';
 import { noteTip } from './onboarding.js';
 import { editor } from './editor-state.js';
 import { clientToWorld } from './canvas-view.js';
-import { selectContextTarget, setSwitchPhase } from './context-menu.js';
+import { flipInputSign, isJunction, signedInputs } from './signal-inputs.js';
+import { openComponentContextMenu, selectContextTarget, setSwitchPhase } from './context-menu.js';
 import { PLACEMENT_LABELS, shortPlacementLabel } from './toolbar.js';
 import { beginPlacing, openQuickAdd, placeAtWireEnd, swapParts } from './insert-menu.js';
 import { placeNetLabelAt } from './annotation-tools.js';
@@ -209,6 +210,14 @@ const CONNECTED_PIN_RING = [
   SELECT_NET, WIRE_FROM,
 ];
 
+/** The ring of a wired pin. An input of a sum or a multiply junction also
+ *  has its sign, after the others. */
+function connectedPinRing(radial) {
+  const input = signedInputs(editor.circuit.components.get(radial.refdes)).find((one) => one.name === radial.term);
+  if (!input) return CONNECTED_PIN_RING;
+  return [...CONNECTED_PIN_RING, { ...signItem(radial.refdes, input), label: input.negative ? 'Positive' : 'Negative' }];
+}
+
 const WIRE_RING = [
   NAME_NET, NET_LABEL, HIGHLIGHT,
   { label: 'Tidy', icon: 'route-orthogonal', run: (radial) => {
@@ -274,6 +283,25 @@ function phaseItem(part) {
   ] };
 }
 
+/** Flip the sign of one input: the item shows the sign that it gives. */
+const signItem = (refdes, { name, side, wired, negative }) => ({
+  label: `${side} to ${negative ? '+' : '−'}`,
+  title: `Make the ${side.toLowerCase()} input (${name}) ${negative ? 'positive' : 'negative'}`,
+  glyph: negative ? '+' : '−',
+  enabled: () => wired,
+  run: () => { flipInputSign(refdes, name); render(); },
+});
+
+/** The sides in the order of the ring that opens to the left: each input is
+ *  then on its own side in the ring. */
+const RING_SIDES = ['Left', 'Top', 'Right', 'Bottom'];
+
+/** The input signs of a sum or a multiply junction. */
+const signsItem = (part) => ({
+  label: 'Signs', title: 'Input signs', glyph: '±', enabled: () => signedInputs(part).some(({ wired }) => wired),
+  children: signedInputs(part).sort((a, b) => RING_SIDES.indexOf(a.side) - RING_SIDES.indexOf(b.side)).map((input) => signItem(part.refdes, input)),
+});
+
 function partRing(radial) {
   const part = editor.circuit.components.get(radial.refdes);
   const type = typeItem(part, (next) => swapParts(selectedComps().map((c) => c.refdes), next));
@@ -282,13 +310,14 @@ function partRing(radial) {
     TURN, MIRROR,
     isSwitch ? { label: selectedSwitchesClosed() ? 'Open' : 'Close', symbol: selectedSwitchesClosed() ? 'switch_open' : 'switch_closed', run: () => flipSelectedSwitches() } : type,
     COPY, DELETE, MOVE,
-    isSwitch ? phaseItem(part) : valueItem(part),
+    isSwitch ? phaseItem(part) : isJunction(part) ? signsItem(part) : valueItem(part),
     { label: 'More', icon: 'more', children: [
-      ...(isSwitch ? [type] : []),
+      ...(isSwitch ? [type] : isJunction(part) ? [valueItem(part)] : []),
       { label: 'Wire stubs', icon: 'stub', run: () => stubSelection() },
       { label: 'Align', icon: 'align', run: () => activateAlign() },
       { label: 'Arrange like', icon: 'sparkle', enabled: () => selectedComps().length > 1, run: () => void openArrangePicker() },
       FRONT, BACK,
+      { label: 'Menu…', title: 'Open the menu of the part', icon: 'more', run: ({ startClient }) => openComponentContextMenu({ kind: 'component', value: part }, startClient.x, startClient.y) },
     ] },
   ];
 }
@@ -407,7 +436,7 @@ function ringFor(radial) {
   if (radial.kind === 'paper') return { items: paletteItems(drawingDomain(circuit)), hub: 'Insert' };
   if (radial.kind === 'ghost') return { items: ghostRing(), hub: shortPlacementLabel(editor.pendingPlace.type) };
   if (radial.kind === 'drop') return { items: wireEndItems(radial), hub: 'Wire to' };
-  if (radial.kind === 'pin') return { items: radial.netId ? CONNECTED_PIN_RING : PIN_RING, hub: `${radial.refdes}.${radial.term}` };
+  if (radial.kind === 'pin') return { items: radial.netId ? connectedPinRing(radial) : PIN_RING, hub: `${radial.refdes}.${radial.term}` };
   if (radial.kind === 'wire') return { items: WIRE_RING, hub: plainMarkup(circuit.nets.get(radial.netId)?.name || 'net') };
   const count = selectedComps().length + selectedLabels().length;
   if (radial.kind === 'label') {

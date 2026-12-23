@@ -1066,3 +1066,66 @@ test('on a phone the optimizer shows its menus in full, and its run window keeps
     await h.stop();
   }
 });
+
+test('on a phone Parts and nets has one list for each tab, with one scroller, and a search shows all that it found', async () => {
+  const h = await start({ docs: { modulator: modulator() }, ...PHONE });
+  try {
+    await phone(h);
+    await h.open('modulator');
+    const { tap } = helpers(h);
+    const shown = () => h.evaluate(`[...document.querySelectorAll('.side-panel .panel-group')].filter((e) => e.offsetHeight).map((e) => e.dataset.panel)`);
+    await tap('#btn-document-menu');
+    await tap('#document-menu [data-proxy-for="btn-side-panel"]');
+    await h.passTime(400);
+    assert.deepEqual(await shown(), ['components']);
+    // The list fills the panel, and nothing in it scrolls alone.
+    const list = await h.evaluate(`(() => {
+      const box = document.querySelector('.panel-sections');
+      const rows = [...document.querySelectorAll('#components-list .row')];
+      const r = box.getBoundingClientRect();
+      return { height: r.height, panel: document.getElementById('side-panel').clientHeight, scrolls: box.scrollHeight > box.clientHeight,
+        inner: [...box.querySelectorAll('*')].filter((e) => e.scrollHeight > e.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(e).overflowY)).length,
+        row: Math.min(...rows.map((e) => e.offsetHeight)), visible: rows.filter((e) => e.getBoundingClientRect().bottom <= r.bottom).length };
+    })()`);
+    assert.ok(list.height > list.panel * 0.65 && list.scrolls && list.inner === 0 && list.row >= 44 && list.visible >= 6, JSON.stringify(list));
+    await tap('#components-list [data-refdes="S1"]');
+    await tap('#panel-tabs [data-panel-tab="nets"]');
+    assert.deepEqual(await shown(), ['nets']);
+    await tap('#panel-tabs [data-panel-tab="terminals"]');
+    assert.deepEqual(await shown(), ['terminals']);
+    // The pins of a sum have their signs: an input with no wire has none to flip.
+    const signs = () => h.evaluate(`[...document.querySelectorAll('#detail .pin-sign')].map((b) => b.getAttribute('aria-label') + (b.disabled ? ' off' : ''))`);
+    assert.deepEqual((await signs()).sort(), ['Input n: positive off', 'Input s: negative', 'Input w: positive']);
+    await tap('#detail .pin-sign[aria-label^="Input w"]');
+    assert.deepEqual((await signs()).sort(), ['Input n: positive off', 'Input s: negative', 'Input w: negative']);
+    const find = (text) => h.evaluate(`(() => { const f = document.getElementById('panel-filter'); f.value = '${text}'; f.dispatchEvent(new Event('input')); })()`);
+    await find('V');
+    await h.settle();
+    assert.deepEqual((await shown()).filter((name) => name !== 'text-matches'), ['components', 'nets']);
+    await find('');
+    await h.settle();
+    assert.deepEqual(await shown(), ['terminals']);
+    assert.deepEqual(h.exceptions(), []);
+  } finally {
+    await h.stop();
+  }
+});
+
+test('on a phone a double tap on a sum opens its menu, with its input signs', async () => {
+  const h = await start({ docs: { modulator: modulator() }, ...PHONE });
+  try {
+    await phone(h);
+    await h.open('modulator');
+    const { world } = helpers(h);
+    const p = await world(-1200, 0);
+    for (let i = 0; i < 2; i += 1) {
+      await h.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...p, id: 0 }] });
+      await h.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    }
+    await h.settle();
+    assert.ok(await h.evaluate(`!document.getElementById('component-context-menu').hidden && [...document.querySelectorAll('#component-context-menu button')].some((b) => b.textContent.startsWith('Input polarity'))`));
+    assert.deepEqual(h.exceptions(), []);
+  } finally {
+    await h.stop();
+  }
+});

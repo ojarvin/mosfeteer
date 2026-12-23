@@ -277,8 +277,8 @@ edits on any object and boxes on paper. A tool that
 places (a ghost, a wire's next point, a label) aims while the finger is down
 and acts where it lifts; with the Wire tool a drag draws from its press. A
 double tap on a part or a text edits its text as a double-click does
-(`editTextOf`, in the tap so the keyboard opens); on a different object it
-opens the context menu, and on paper the insert menu. The touch bar's More
+(`editTextOf`, in the tap so the keyboard opens); on a sum or a multiply
+junction, which shows no text, and on a different object it opens the context menu, and on paper the insert menu. The touch bar's More
 opens the selection's menu. A hold
 opens the radial menu, which stays open when it is let go in the center
 (`keepRadialMenu`); with a ghost in hand it aims. A drag that follows a tap at the same place boxes where
@@ -557,7 +557,9 @@ the same unit (Ω, F, H, A, V). Neither has a key.
 
 A part's options with a few fixed choices sit in one group of its canvas
 menu, after the actions: a sum's or multiplier's **Input polarity** (each
-input Positive or Negative), a dither's **Dither shape**, a switch's
+input Positive or Negative; the `-` key, **Signs** in the ring of the part, the ring
+of an input pin, and the +/− buttons in the panel's pin table flip it too, all
+through `src/web/signal-inputs.js`), a dither's **Dither shape**, a switch's
 **Phase**, a voltage source's **Waveform**, and a supply's **Join supply
 bars**. A choice applies to the selected parts of that kind (input polarity to the one part); free-form
 values (a quantizer's levels, a gain) are edited as values.
@@ -569,6 +571,12 @@ Value, each applied on Enter or leaving the field as one undo step (a text
 that does not read is refused and the field shows the part again), and its
 small-signal attributes, summed up on a button that opens the context
 menu's Small-signal attributes.
+
+In the touch layout the side panel shows one section at a time under tabs
+(`#panel-tabs`, `showPanelTab`): `.panel-sections` is its one scroller, no
+list scrolls inside it, and no section folds. A search hides the tabs and
+shows the found text, parts, and nets in one list. A row that must show
+(a rename) opens its tab first.
 
 The toolbar's History, More → History, or `Shift+Y` (`:history`) lists the design's save points and checkpoints,
 kept in its file ([`docs/notes-and-history.md`](notes-and-history.md)).

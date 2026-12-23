@@ -10,7 +10,7 @@ import { statusCheckEl, checkSummaryBodyEl, clearCheckButtonEl } from './element
 import { logLine } from './status-bar-ui.js';
 import { editor } from './editor-state.js';
 import { animateViewTo, maxViewW, minViewW, paneSize } from './canvas-view.js';
-import { setPanelCollapsed, setSidePanelVisible, sidePanelVisible } from './side-panel.js';
+import { setPanelCollapsed, showPanelTab, setSidePanelVisible, sidePanelVisible } from './side-panel.js';
 import { commit, render, setLabelSelection, setSelection } from './main.js';
 import { fixAllIssues, issueFix } from '../core/tidy.js';
 import { openDesignBrokenLinks } from './hierarchy.js';
@@ -368,6 +368,7 @@ function syncCheckChip(count) {
 function focusCheckSummary() {
   if (!sidePanelVisible()) setSidePanelVisible(true);
   setPanelCollapsed('check-summary', false);
+  showPanelTab('check-summary');
   const section = document.getElementById('check-summary');
   section?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   (section?.querySelector('.check-issue') || document.getElementById('check-summary-heading'))?.focus();
@@ -385,6 +386,7 @@ export function runCheck() {
     editor.lastCheckReport = report;
     diagnosticFromReport(report);
     setPanelCollapsed('check-summary', false);
+    showPanelTab('check-summary');
     renderCheckSummary();
     document.getElementById('check-summary')?.scrollIntoView({ block: 'nearest' });
     const hasProblems = report.ok === false || CHECK_CATEGORIES.map(([key]) => key)

@@ -203,6 +203,7 @@ export const GUIDES = Object.freeze([
       'Connect the blocks with wires. Put an input port on each input and an output port on the output.',
       'To type the transfer function or the gain of a block, double-click the block. An example is ``1/s``.',
       'To make an input of a sum junction negative, right-click the junction and choose **Input polarity**.',
+      'You can also hold the right button on the junction and choose **Signs** in the ring. On a touch screen, hold a finger on it.',
       'For a fixed value, insert a **Constant**. On a multiply junction it is a gain. On a sum junction it adds an offset.',
       'Press `Shift+S`. Choose **Signal flow** at the top of the window.',
       'Select the **Output**. Set each source to **Input**, **Zero**, or **Constant**. Then click **Derive**.',

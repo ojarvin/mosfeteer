@@ -9,7 +9,7 @@
   <link rel="apple-touch-icon" href="icon-180.png" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-title" content="Mosfeteer" />
-  <link rel="stylesheet" href="style.css?v=dac2041a9fa1" />
+  <link rel="stylesheet" href="style.css?v=d867383ca06a" />
 </head>
 <body>
   <div class="screen-top-band" aria-hidden="true"></div>
@@ -624,6 +624,14 @@
         </div>
       </div>
 
+      <div class="panel-tabs" id="panel-tabs" role="tablist" aria-label="Parts and nets">
+        <button type="button" role="tab" data-panel-tab="components" aria-selected="true">Parts <span class="panel-count"></span></button>
+        <button type="button" role="tab" data-panel-tab="nets" aria-selected="false">Nets <span class="panel-count"></span></button>
+        <button type="button" role="tab" data-panel-tab="terminals" aria-selected="false">Selection</button>
+        <button type="button" role="tab" data-panel-tab="check-summary" aria-selected="false">Check <span class="panel-count"></span></button>
+      </div>
+
+      <div class="panel-sections">
       <section class="panel-group" data-panel="text-matches" data-doc-kind="schematic" id="text-matches" hidden>
         <div class="panel-heading">
           <button type="button" class="panel-toggle" aria-expanded="true" aria-controls="text-matches-list">Text <span class="panel-count" id="text-matches-count"></span></button>
@@ -751,6 +759,7 @@
           <div class="check-summary-empty" data-check-state="empty">Run Check to review this schematic.</div>
         </div>
       </section>
+      </div>
 
     </aside>
   </main>
@@ -801,6 +810,6 @@
   <!-- Modules split out of main.js import it as ./main.js, so the page must
        load it by that exact URL (a query string loads a second copy). -->
   <script src="fonts.js?v=22434f9f5153"></script>
-  <script src="browser-only.js?v=bbb120470988"></script>
+  <script src="browser-only.js?v=b1945c7bf855"></script>
 </body>
 </html>
