@@ -46,7 +46,7 @@ function hideTip() {
 export function noteTip(event) {
   // The tutorial teaches the same things: with it, tips still retire, but
   // stay quiet.
-  const tip = editor.tutorial ? (tipBook.note(event, -Infinity), null) : tipBook.note(event, Date.now(), { touch: usingTouch() });
+  const tip = tipBook.note(event, Date.now(), { touch: usingTouch(), quiet: !!editor.tutorial });
   // Using the feature a visible tip describes answers it.
   if (shownTip && tipBook.state.retired.includes(shownTip.id)) hideTip();
   saveTips();
@@ -217,9 +217,6 @@ export function syncTutorial() {
   tutorialSkipEl.hidden = !progress.current;
 }
 
-/** Begin a tutorial (the OTA unless `id` names another) in a fresh
- *  document, from its own drawing if it has one (after the usual
- *  unsaved-changes check). */
 /**
  * Learn's report example (examples/report-example.js): its first design
  * opened as a new, unsaved design in the editor, its notes shown. No file is
@@ -235,6 +232,9 @@ export async function openReportExample() {
   showNotes();
 }
 
+/** Begin a tutorial (the OTA unless `id` names another) in a fresh
+ *  document, from its own drawing if it has one (after the usual
+ *  unsaved-changes check). */
 export function offerTutorial(id = 'ota') {
   const tutorial = tutorialById(id);
   requestDocumentAction('Starting the tutorial', () => {

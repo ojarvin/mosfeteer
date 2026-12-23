@@ -117,7 +117,6 @@ const LINKS_KEY = 'mosfeteer.atlas.links';
 // until each file changes.
 const DRAWING_CACHE = 'svg-v4';
 const IMAGE_CACHE = 'v5';
-// The editor's Settings (theme, animations, scrolling, ...) and where they live.
 
 /** The workspace search outlives one visit, so a design found, opened, and
  *  left can be followed by the next match. Session state only. */
@@ -136,7 +135,6 @@ const isSheet = (source) => source === 'symbols' || source === 'drawings';
 
 /** Live SVGs at most immediately; the rest stay on their large images. */
 const MAX_VECTOR_TILES = 6;
-/** Large images decoded immediately (each is up to ~6 MB of pixels). */
 /** The most images of each level above the small kept immediately: past it,
  *  those nearest the middle of the screen have theirs. A screen at rest
  *  holds no more medium ones than this (each covers over 320 device px). */
@@ -393,8 +391,6 @@ function drawingSvg(circuit) {
 
 const EMPTY_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="${8 * GRID}" height="${4 * GRID}" viewBox="0 0 ${8 * GRID} ${4 * GRID}"></svg>`;
 
-/** The design as it stands: the open one from the editor, unsaved edits and
- *  all; the others from their files, through the cache. */
 /**
  * The open design as the desk draws it: through its saved form, as its file
  * is drawn. The browser measures an open design's math labels tighter
@@ -761,16 +757,20 @@ async function prepareStartupImages(generation, target) {
 
 /** Bake what the frame asked for, nearest the middle of the screen first. */
 async function pump() {
-  if (!state || state.baking) return;
-  state.baking = true;
+  const desk = state;
+  if (!desk || desk.baking) return;
+  desk.baking = true;
   try {
-    while (state && state.wanted.length) {
-      const { entry, level, key } = state.wanted.shift();
-      if (state.bitmaps.has(key) || state.failed.has(key)) continue;
-      const generation = state.generation;
+    while (state === desk && desk.wanted.length) {
+      const { entry, level, key } = desk.wanted.shift();
+      if (desk.bitmaps.has(key) || desk.failed.has(key)) continue;
       try {
         const bitmap = await bake(entry, level);
-        if (!state || state.generation !== generation) return;
+        // Closed or laid out again meanwhile: another desk bakes its own.
+        if (state !== desk) {
+          bitmap?.close?.();
+          return;
+        }
         state.baked = (state.baked || 0) + 1;
         state.bitmaps.set(key, bitmap);
         // An image that arrives after the desk shows fades in (see draw); the
@@ -779,11 +779,11 @@ async function pump() {
         if (level !== 'small') evictBitmaps(level, key);
         requestDraw();
       } catch {
-        state?.failed.add(key);
+        desk.failed.add(key);
       }
     }
   } finally {
-    if (state) state.baking = false;
+    desk.baking = false;
   }
 }
 
@@ -830,12 +830,12 @@ onAccelerationChange(() => {
   gpuTried = false;
   deskEl.hidden = false;
   if (state) {
-    for (const bitmap of state.bitmaps.values()) bitmap.close?.();
-    state.bitmaps.clear();
+    dropBitmaps();
     state.failed.clear();
     requestDraw();
   }
 });
+
 function startGpuDesk() {
   gpuTried = true;
   const canvas = document.createElement('canvas');
@@ -865,19 +865,13 @@ function startGpuDesk() {
     deskEl.hidden = false;
     canvas.hidden = true;
     // Their pixels went with the textures: bake them again.
-    if (state) {
-      for (const bitmap of state.bitmaps.values()) bitmap.close?.();
-      state.bitmaps.clear();
-    }
+    if (state) dropBitmaps();
     requestDraw();
   });
   canvas.addEventListener('webglcontextrestored', () => {
     try { build(); } catch { return; }
     // The 2D canvas's whole-drawing images give way to text images again.
-    if (state) {
-      for (const bitmap of state.bitmaps.values()) bitmap.close?.();
-      state.bitmaps.clear();
-    }
+    if (state) dropBitmaps();
     requestDraw();
   });
 }
@@ -887,9 +881,15 @@ function painter() {
   return gpuDesk || canvasDesk;
 }
 
+/** Close each baked image. The desk bakes again what it draws. */
+function dropBitmaps() {
+  for (const bitmap of state.bitmaps.values()) bitmap.close?.();
+  state.bitmaps.clear();
+}
+
 /** Let go of each image the desk holds. */
 function releaseImages() {
-  for (const bitmap of state.bitmaps.values()) bitmap.close?.();
+  dropBitmaps();
   gpuDesk?.clearImages();
   canvasDesk.clearImages();
 }
@@ -901,7 +901,8 @@ function requestDraw() {
   drawQueued = true;
   requestAnimationFrame(() => {
     drawQueued = false;
-    if (state) draw();
+    // An animation draws each frame itself.
+    if (state && !state.animation) draw();
   });
 }
 
@@ -2003,14 +2004,7 @@ function pickListRow(row) {
 /** Ctrl/Cmd+click: a row's design into the pick, or out of it. */
 function toggleListRow(row) {
   const id = row.dataset.id;
-  state.picked = new Set(pickedIds());
-  if (state.picked.has(id)) {
-    state.picked.delete(id);
-    state.selected = [...state.picked].at(-1) || null;
-  } else {
-    state.picked.add(id);
-    state.selected = id;
-  }
+  togglePicked(id);
   state.listAnchor = id;
   markListRows();
   requestDraw();
@@ -2159,7 +2153,7 @@ function arrangeDesk({ animate = true } = {}) {
   let layout = state.layouts.get(key);
   // The whole workspace keeps its remembered places; what a search finds
   // packs tight.
-  const whole = state.source === 'workspace' && !state.matches;
+  const whole = state.source === 'workspace' && shown.length === state.entries.size;
   if (!layout) {
     layout = placeDrawings(shown.map((id) => state.entries.get(id)), whole ? rememberedSlots(state.folder) : null, { desk: whole });
     if (state.layouts.size >= 16) state.layouts.delete(state.layouts.keys().next().value);
@@ -2258,6 +2252,14 @@ function exportDesk() {
 }
 
 // ----- copy as image ----------------------------------------------------------------
+
+/** Take a design into the pick, or out of it. One left is a plain pick. */
+function togglePicked(id) {
+  const picked = new Set(pickedIds());
+  if (!picked.delete(id)) picked.add(id);
+  state.selected = [...picked].at(-1) || null;
+  state.picked = picked.size > 1 ? picked : null;
+}
 
 /** The designs picked: the multi-pick with the picked one, else that one. */
 function pickedIds() {
@@ -2385,9 +2387,10 @@ async function deletePicked() {
   const entries = pickedIds().map((id) => state.entries.get(id)).filter(Boolean);
   if (!entries.length || state.source !== 'workspace') return;
   if (!(await deleteDocuments(entries.map((entry) => entry.path)))) return;
+  if (!state) return;
   state.picked = null;
   state.selected = null;
-  if (state) await reloadDesk({ quiet: true });
+  await reloadDesk({ quiet: true });
 }
 
 /** A design's menu, as the editor's right-click menu: for one design Edit,
@@ -2503,9 +2506,12 @@ async function saveTags(entry, text) {
         for (const level of IMAGE_LEVELS) {
           const bitmap = state?.bitmaps.get(bitmapKey(entry, level));
           if (!bitmap) continue;
-          const key = `${bitmapStem(entry, revision)}\n${level}`;
+          const [old, key] = [bitmapKey(entry, level), `${bitmapStem(entry, revision)}\n${level}`];
+          if (key === old) continue;
+          // Under one key alone: an image let go under one is closed under both.
+          state.bitmaps.delete(old);
           state.bitmaps.set(key, bitmap);
-          painter().rename(bitmapKey(entry, level), key);
+          painter().rename(old, key);
         }
       }
       entry.revision = revision;
@@ -3120,13 +3126,14 @@ function deskState(generation, source, startup = false) {
 }
 
 /** Lay the desk out again from the document list, after another folder or
- *  more files were opened over it. Resolves false when the Atlas is closed. */
-/** `quiet` (after a rename from the listing): the view, the pick (`pick`,
+ *  more files were opened over it. Resolves false when the Atlas is closed.
+ *  `quiet` (after a rename from the listing): the view, the pick (`pick`,
  *  an id), and the designs stay as they are, without a reveal. */
 async function reloadDesk({ quiet = false, pick = null } = {}) {
   if (!state || state.source !== 'workspace') return false;
   stopAnimation();
   clearTimeout(state.arrangeTimer);
+  dropDrag();
   releaseImages();
   overlayEl.replaceChildren();
   const generation = (openAtlas.generation += 1);
@@ -3255,7 +3262,6 @@ async function openOntoDesk(kind) {
   rootEl.focus({ preventScroll: true });
 }
 
-/** Shift+Backspace: step back from the drawing to the whole workspace. */
 /** The top bar is one for the editor and the Atlas: open (`on`), the
  *  Atlas's own controls take the places of the editor's equivalents (Back
  *  for Atlas, its New and Export for the editor's) and the rest -- the mark,
@@ -3538,12 +3544,12 @@ function finishClose({ animate = true, again = false } = {}) {
   rememberDesk();
   stopAnimation();
   clearTimeout(state.arrangeTimer);
+  dropDrag();
   releaseImages();
   // The keys typed on the way go to the editor (an Enter can only open
   // what has just opened), after whatever follows the close has run.
   const keys = (state.queued || []).filter((init) => init.key !== 'Enter');
   state = null;
-  syncZoomBox();
   if (keys.length) setTimeout(() => { if (!state) replayKeys(canvasEl, keys); });
   // From here the editor takes the pointer, though the desk still shows,
   // and the top bar is the editor's again.
@@ -3775,6 +3781,8 @@ export function onAtlasKey(ev) {
     state.selected = null;
     requestDraw();
   } else if (key === 'Backspace') void closeAtlas();
+  // A letter with Ctrl, Cmd, or Alt is a key of the browser, not of the desk.
+  else if ((ev.ctrlKey || ev.metaKey || ev.altKey) && /^[a-z]$/i.test(key)) return;
   // Enter opens the picked design; with none picked, back to the editor.
   else if (key === 'Enter') void (selected ? openTile(selected) : closeAtlas());
   else if (arrows[key]) {
@@ -3908,6 +3916,15 @@ function endPan(drag) {
   if (drag?.moved) holdViewMoving(false);
 }
 
+/** Let go of a press still down: the desk closes, or is laid out again. */
+function dropDrag() {
+  const drag = state.drag;
+  clearTimeout(drag?.holdTimer);
+  if (drag?.radial) closeRadialMenu();
+  endPan(drag);
+  syncZoomBox();
+}
+
 function onPointerUp(ev) {
   if (!state || isFinger(ev)) return;
   const drag = state.drag;
@@ -3950,17 +3967,10 @@ function pickAt(ev) {
   // Ctrl- or Shift-click adds a design to the pick or takes it out; a plain
   // click picks one.
   if ((ev.ctrlKey || ev.metaKey || ev.shiftKey) && hit && state.source === 'workspace') {
-    state.picked ||= new Set();
-    if (state.selected && state.selected !== hit.id) state.picked.add(state.selected);
-    if (state.picked.has(hit.id)) {
-      state.picked.delete(hit.id);
-      state.selected = [...state.picked].at(-1) || null;
-    } else {
-      state.picked.add(hit.id);
-      state.selected = hit.id;
-    }
+    togglePicked(hit.id);
     const count = pickedIds().length;
-    flashStatus(`${count} design${count === 1 ? '' : 's'} picked · Ctrl+Shift+C copies ${count === 1 ? 'it' : 'them'} as an image`);
+    if (!count) endFlash();
+    else flashStatus(`${count} design${count === 1 ? '' : 's'} picked · Ctrl+Shift+C copies ${count === 1 ? 'it' : 'them'} as an image`);
   } else {
     state.picked = null;
     state.selected = hit?.id || null;

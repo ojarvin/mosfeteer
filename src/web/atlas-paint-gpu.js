@@ -727,14 +727,6 @@ export function createGpuDesk(canvas, gl) {
       inks.set(key, entry);
       return true;
     },
-    /** The same ink under a new key (a design just saved). */
-    renameInk(from, to) {
-      const entry = inks.get(from);
-      if (!entry || from === to) return;
-      inks.delete(from);
-      dropInk(to);
-      inks.set(to, entry);
-    },
     /** Drop the ink of designs the desk no longer holds (`keys`: those it does). */
     sweepInk(keys) {
       for (const key of [...inks.keys()]) if (!keys.has(key)) dropInk(key);

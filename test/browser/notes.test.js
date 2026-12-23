@@ -122,6 +122,25 @@ describe('design notes', { skip: browserSkip() }, () => {
     await h.until(`!document.querySelector('.notes-view img.note-picture')`);
   });
 
+  test('a picture still being read when another design opens goes into neither design', async () => {
+    await h.click('.notes-edit');
+    await h.evaluate(`(() => {
+      const read = FileReader.prototype.readAsDataURL;
+      FileReader.prototype.readAsDataURL = function (file) { window.__read = () => { FileReader.prototype.readAsDataURL = read; read.call(this, file); }; };
+      const bytes = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='), (c) => c.charCodeAt(0));
+      const data = new DataTransfer();
+      data.items.add(new File([bytes], 'dot.png', { type: 'image/png' }));
+      document.querySelector('.notes-source').dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+    })()`);
+    await h.until(`!!window.__read`);
+    await h.open('child');
+    await h.evaluate(`window.__read()`);
+    await h.until(`/did not go into the notes/.test(document.getElementById('log').textContent)`);
+    assert.deepEqual([await editor('editor.circuit.notes'), await editor('Object.keys(editor.circuit.pictures || {}).length')], ['', 0]);
+    await h.open('amp');
+    assert.doesNotMatch(await editor('editor.circuit.notes'), /picture:2/);
+  });
+
   test('Copy puts the notes on the clipboard as plain Markdown', async () => {
     await h.click('.notes-edit');
     await typeNotes('Gain from @M1 into @V_{SS}, see [[child]]');

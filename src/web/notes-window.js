@@ -54,6 +54,7 @@ let win = null; // { el, view, source, edit, copy, empty, chrome }
 let editing = false;
 let pauseTimer = null;
 let shownKey = null; // what the rendered view was drawn from
+let documentsShown = 0; // how many designs the window followed
 
 const notes = () => editor.circuit.notes || '';
 
@@ -203,8 +204,13 @@ function onSourcePaste(ev) {
   }
   const field = win.source;
   const [start, end] = [field.selectionStart, field.selectionEnd];
+  const design = documentsShown;
   storedImage(file).then(({ src }) => {
-    if (!win || field !== win.source) return;
+    // The read of the picture takes time: these can be the notes of another design now.
+    if (design !== documentsShown) {
+      logLine('The picture did not go into the notes. A different design is open now.', 'error');
+      return;
+    }
     const pictures = (editor.circuit.pictures ||= {});
     const id = String(Math.max(0, ...Object.keys(pictures).map(Number)) + 1);
     pictures[id] = src;
@@ -924,6 +930,7 @@ export function installNotes() {
 
 /** Another design shown: its own notes, not mid-edit in the last one's. */
 export function notesDocumentShown() {
+  documentsShown += 1;
   if (!win) return;
   if (editing) {
     clearTimeout(pauseTimer);

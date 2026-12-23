@@ -651,7 +651,6 @@ function syncTimingToggle() {
 // The beats float over the drawing, at the bottom until moved.
 let beatWindow = null;
 
-/** The editor follows the drawing: an undo or a script under it. */
 /** A timing row's or annotation's color button: the ink, or a palette
  *  color (`color`, a token). `pick(token)` hears the one chosen, '' for the
  *  ink. */
@@ -665,6 +664,7 @@ function colorSwatch(color, label, pick) {
   return swatch;
 }
 
+/** The editor follows the drawing: an undo or a script under it. */
 export function syncTimingEditor() {
   timingEditor?.follow();
 }
@@ -1453,6 +1453,9 @@ function openTimingDialog() {
     return true;
   };
   grid.addEventListener('keydown', (event) => {
+    // A character with Ctrl or Cmd is a key of the browser or the editor
+    // (with Alt too, it is a character of the keyboard's layout).
+    if (event.key.length === 1 && (event.ctrlKey || event.metaKey) && !event.altKey) return;
     // A number being typed takes its keys; one it does not take (an arrow)
     // sets it and goes on to do what it does.
     if (state.entry !== null && onEntryKey(event)) return;
@@ -1577,7 +1580,6 @@ function openTimingDialog() {
     });
     change();
   });
-  if (!editor.circuit.beats.length) fromBeats.disabled = true;
   // Annotate draws the diagram; after drawn it follows each change where it
   // stands, and Move under drawing puts it where the drawing has room again
   // (after the drawing grew into it, say).
@@ -1588,6 +1590,7 @@ function openTimingDialog() {
     annotateButton.hidden = drawn;
     annotateButton.disabled = !rows.length;
     replace.disabled = !drawn;
+    fromBeats.disabled = !editor.circuit.beats.length;
   };
   // The timing is where the beats come from: one beat per state.
   const makeBeats = button('Make beats', 'Make beats from the timing', () => {

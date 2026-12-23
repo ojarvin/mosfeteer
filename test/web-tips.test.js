@@ -46,6 +46,16 @@ test('tips stay scarce: a cooldown, a session cap, and a lifetime cap', () => {
   assert.equal(state.shown['wire-alt'], TIP_MAX_SHOWS);
 });
 
+test('a quiet note counts the event and shows no tip as shown', () => {
+  const book = new TipBook();
+  for (let i = 0; i < 4; i += 1) assert.equal(book.note('wire-start', 0, { quiet: true }), null);
+  assert.deepEqual(book.toJSON().shown, {});
+  assert.deepEqual(book.sessionShown, []);
+  book.note('pin-drag', 0, { quiet: true });
+  assert.ok(book.state.retired.includes('pin-drag'), 'a feature used still retires its tip');
+  assert.equal(book.note('wire-start', 0)?.id, 'wire-alt', 'the tip is due as soon as tips can show');
+});
+
 test('turning tips off silences them, and stored junk is ignored', () => {
   const book = new TipBook({ off: true });
   book.note('wire-start', 0);

@@ -511,4 +511,37 @@ describe('a desk of more designs than large images comes to rest', { skip: brows
     await h.settle();
     assert.equal(await h.until(done), baked);
   });
+
+  test('new tags on a design shown large keep its images whole after others take their room', async () => {
+    const name = 'd0';
+    await h.evaluate(`(() => {
+      window.__closed = new WeakSet();
+      window.__closes = 0;
+      window.__closedDrawn = 0;
+      const close = ImageBitmap.prototype.close;
+      ImageBitmap.prototype.close = function () { window.__closed.add(this); window.__closes += 1; close.call(this); };
+      const draw = CanvasRenderingContext2D.prototype.drawImage;
+      CanvasRenderingContext2D.prototype.drawImage = function (image, ...rest) {
+        if (window.__closed.has(image)) { window.__closedDrawn += 1; return; }
+        draw.call(this, image, ...rest);
+      };
+    })()`);
+    const key = (value, init = {}) => h.evaluate(`document.getElementById('atlas').dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(value)}, bubbles: true, ...${JSON.stringify(init)} }))`);
+    const selected = () => h.evaluate(`${h.module('atlas.js')}.then((m) => m.atlasSnapshot().tiles.find((t) => t.selected)?.name)`);
+    const baked = async () => { await h.settle(); await h.until(`${h.module('atlas.js')}.then((m) => !m.atlasSnapshot().baking)`, 20000); };
+    for (let i = 0; i < 40 && await selected() !== name; i++) await key('Tab');
+    await key('z');
+    await baked();
+    await key('#');
+    await h.evaluate(`(() => { const field = document.querySelector('.atlas-tags input') || document.querySelector('input.atlas-tags') || document.activeElement; field.value = 'filters'; field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); })()`);
+    await h.until(`${h.module('atlas.js')}.then(() => /#filters/.test(document.getElementById('atlas-hint').textContent))`);
+    // Large images of the others, until the first image is let go.
+    let steps = 0;
+    while (steps < 39 && !await h.evaluate('window.__closes')) { await key('Tab'); await baked(); steps += 1; }
+    assert.ok(await h.evaluate('window.__closes'), 'an image gave way');
+    for (let i = 0; i < steps; i++) await key('Tab', { shiftKey: true });
+    assert.equal(await selected(), name);
+    await baked();
+    assert.equal(await h.evaluate('window.__closedDrawn'), 0, 'no image that was let go is drawn');
+  });
 });
