@@ -83,7 +83,7 @@ describe('source waveforms', { skip: browserSkip() }, () => {
     const group = await h.evaluate(`[...document.querySelectorAll('.component-context-menu > .context-menu-group')].map((g) => [...g.querySelectorAll(':scope > button')].map((b) => b.firstChild.textContent.trim()))`);
     assert.ok(group.some((items) => items.join() === 'Dither shape'), JSON.stringify(group));
     const shapes = await choose('Dither shape', 'Triangular');
-    assert.deepEqual(shapes, ['Rectangular✓', 'Triangular', 'Binary', 'Ternary']);
+    assert.deepEqual(shapes, ['Rectangular✓', 'Triangular', 'Binary', 'Ternary', 'Gaussian']);
     assert.equal(await value('DTH1'), 'tri 0.5');
   });
 
