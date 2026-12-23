@@ -34,6 +34,7 @@ import { sourceNames } from '../transfer-function.js';
 import { evaluateCoefficientExpression, parseCoefficientLink, resolveCoefficients } from './coefficient-links.js';
 import { createCmaes, seededRandom } from './cmaes.js';
 import { POLE_MEASURES, normalizeOptimizeSetup } from './optimize-setup.js';
+import { limitSymbols } from './circuit-limits.js';
 import { naturalFrequency, readsHertz, simulationClock, swingTestFrequency } from './test-frequency.js';
 import { cfinite } from './complex.js';
 import { SILENT_DB, amplitudeDb, dbfs, powerDb } from './frequency.js';
@@ -69,6 +70,7 @@ export function optimizationParameters(circuit, { values = {}, links = {}, setup
   // A dither or tone source's own amplitude and f/fs are what the loop
   // meets, not what it is designed with: fixed unless set free, as the timing is.
   for (const part of circuit.components.values()) for (const name of sourceNames(part)) timing.add(name);
+  for (const name of limitSymbols(circuit)) timing.add(name);
   const free = [];
   const fixed = [];
   const linked = [];
@@ -390,10 +392,11 @@ export function prepareObjective(circuit, problem = {}) {
    * measure, the limited nets), runs, held, marginRuns, marginHeld }, error }`.
    */
   const swingTest = (values, { samples, phases, marginPhases, guard }) => {
-    // The numbers' own clock: a filter's coefficients do not change it.
+    // A net's swing is what the limits test: they do not clip it here.
+    // The clock is the numbers' own.
     const simulate = (frequency) => {
       const clock = simulationClock(circuit, frequency, values);
-      return prepareSimulation(circuit, { values, sources: problem.sources, input: swing.input, output: problem.output, frequency: frequency * clock, clock, samples, warmup: samples / 4 });
+      return prepareSimulation(circuit, { values, sources: problem.sources, input: swing.input, output: problem.output, frequency: frequency * clock, clock, limits: null, samples, warmup: samples / 4 });
     };
     const first = simulate(swing.frequencies[0]);
     // A tone source as the input has one frequency and its own amplitude.

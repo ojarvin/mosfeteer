@@ -1192,8 +1192,41 @@ __exports.DEFAULT_INTRINSIC_GAIN = DEFAULT_INTRINSIC_GAIN;
 __exports.DEFAULT_PARASITIC_RATIO = DEFAULT_PARASITIC_RATIO;
 };
 
+__modules["src/core/analysis/circuit-limits.js"] = function (__require, __exports) {
+__exports.limitText = limitText;
+__exports.normalizeLimits = normalizeLimits;
+__exports.limitsOf = limitsOf;
+__exports.limitSymbols = limitSymbols;
+let frequencyNumber; __bind(() => { ({ frequencyNumber } = __require("src/core/analysis/optimize-setup.js")); });
+const NAME = /^[A-Za-z]\w{0,40}$/;
+function limitText(text) {
+const raw = String(text ?? '').trim();
+if (NAME.test(raw)) return raw;
+return raw.length <= 40 && frequencyNumber(raw) >= 0 ? raw : null;
+}
+function normalizeLimits(raw) {
+if (!raw || typeof raw !== 'object') return null;
+const jitter = limitText(raw.jitter);
+const outputs = Object.fromEntries(Object.entries(raw.outputs || {})
+.map(([refdes, text]) => [refdes, limitText(text)]).filter(([refdes, text]) => refdes.length <= 80 && text));
+if (!jitter && !Object.keys(outputs).length) return null;
+return { ...(jitter ? { jitter } : {}), ...(Object.keys(outputs).length ? { outputs } : {}) };
+}
+function limitsOf(circuit) {
+const { jitter, outputs = {} } = circuit.analysisValues?.flow?.limits || {};
+return { jitter: jitter || null, outputs: Object.entries(outputs).filter(([refdes]) => circuit.components.has(refdes)) };
+}
+const limitNumber = (text, values = {}) => (NAME.test(text) ? values[text] ?? 1 : frequencyNumber(text));
+function limitSymbols(circuit) {
+const { jitter, outputs } = limitsOf(circuit);
+return [jitter, ...outputs.map(([, text]) => text)].filter((text) => text && NAME.test(text));
+}
+__exports.limitNumber = limitNumber;
+};
+
 __modules["src/core/analysis/cmaes.js"] = function (__require, __exports) {
 __exports.seededRandom = seededRandom;
+__exports.normalSampler = normalSampler;
 __exports.symmetricEigen = symmetricEigen;
 __exports.createCmaes = createCmaes;
 function seededRandom(seed = 1) {
@@ -8809,6 +8842,7 @@ let sourceNames; __bind(() => { ({ sourceNames } = __require("src/core/transfer-
 let evaluateCoefficientExpression, parseCoefficientLink, resolveCoefficients; __bind(() => { ({ evaluateCoefficientExpression, parseCoefficientLink, resolveCoefficients } = __require("src/core/analysis/coefficient-links.js")); });
 let createCmaes, seededRandom; __bind(() => { ({ createCmaes, seededRandom } = __require("src/core/analysis/cmaes.js")); });
 let POLE_MEASURES, normalizeOptimizeSetup; __bind(() => { ({ POLE_MEASURES, normalizeOptimizeSetup } = __require("src/core/analysis/optimize-setup.js")); });
+let limitSymbols; __bind(() => { ({ limitSymbols } = __require("src/core/analysis/circuit-limits.js")); });
 let naturalFrequency, readsHertz, simulationClock, swingTestFrequency; __bind(() => { ({ naturalFrequency, readsHertz, simulationClock, swingTestFrequency } = __require("src/core/analysis/test-frequency.js")); });
 let cfinite; __bind(() => { ({ cfinite } = __require("src/core/analysis/complex.js")); });
 let SILENT_DB, amplitudeDb, dbfs, powerDb; __bind(() => { ({ SILENT_DB, amplitudeDb, dbfs, powerDb } = __require("src/core/analysis/frequency.js")); });
@@ -8827,6 +8861,7 @@ function optimizationParameters(circuit, { values = {}, links = {}, setup: rawSe
 const setup = normalizeOptimizeSetup(rawSetup);
 const timing = new Set(timingSymbols(circuit));
 for (const part of circuit.components.values()) for (const name of sourceNames(part)) timing.add(name);
+for (const name of limitSymbols(circuit)) timing.add(name);
 const free = [];
 const fixed = [];
 const linked = [];
@@ -9051,7 +9086,7 @@ if (swing && !swing.input) return failure('pick the source the swing test\'s sin
 const swingTest = (values, { samples, phases, marginPhases, guard }) => {
 const simulate = (frequency) => {
 const clock = simulationClock(circuit, frequency, values);
-return prepareSimulation(circuit, { values, sources: problem.sources, input: swing.input, output: problem.output, frequency: frequency * clock, clock, samples, warmup: samples / 4 });
+return prepareSimulation(circuit, { values, sources: problem.sources, input: swing.input, output: problem.output, frequency: frequency * clock, clock, limits: null, samples, warmup: samples / 4 });
 };
 const first = simulate(swing.frequencies[0]);
 const sims = first.ok && first.toneInput ? [first] : [first, ...swing.frequencies.slice(1).map(simulate)];
@@ -13807,6 +13842,7 @@ __exports.sampledEquation = sampledEquation;
 __exports.transferTex = transferTex;
 __exports.complexText = complexText;
 __exports.rootPairs = rootPairs;
+__exports.noiseBandwidth = noiseBandwidth;
 __exports.denseCoefficients = denseCoefficients;
 __exports.responseCurve = responseCurve;
 __exports.aliasRejection = aliasRejection;
@@ -13824,6 +13860,7 @@ __exports.numericResponseAt = numericResponseAt;
 __exports.numericRootsOf = numericRootsOf;
 __exports.timingSymbols = timingSymbols;
 __exports.responseAt = responseAt;
+let limitSymbols; __bind(() => { ({ limitSymbols } = __require("src/core/analysis/circuit-limits.js")); });
 let ONE, add, integer, keyOf, multiply, negate, polynomialCoefficients, power, rational, rationalAdd, rationalDivide, rationalFunction, rationalMultiply, substitute, substituteRational, symbol; __bind(() => { ({ ONE, add, integer, keyOf, multiply, negate, polynomialCoefficients, power, rational, rationalAdd, rationalDivide, rationalFunction, rationalMultiply, substitute, substituteRational, symbol } = __require("src/core/analysis/rational.js")); });
 let createRationalOps; __bind(() => { ({ createRationalOps } = __require("src/core/analysis/algebra-ops.js")); });
 let parseCoefficientLink, resolveCoefficients; __bind(() => { ({ parseCoefficientLink, resolveCoefficients } = __require("src/core/analysis/coefficient-links.js")); });
@@ -14935,6 +14972,28 @@ return { w, q: Math.abs(sigma) < SPLIT_ROOT ** 2 * w ? Infinity : -w / (2 * sigm
 }).filter(Boolean).sort((a, b) => a.w - b.w);
 }
 const SPLIT_ROOT = 1e-3;
+function noiseBandwidth(value) {
+if (value?.kind !== 'rational' || value.variable !== 's' || hasDelays(value)) return null;
+const num = denseCoefficients(value.numerator, 's');
+const den = denseCoefficients(value.denominator, 's');
+if (!num || !den) return null;
+const n = den.length - 1;
+if (n < 1 || num.length > n || !den[0]) return null;
+const unit = Math.abs(den[0] / den[n]) ** (1 / n);
+let a = den.map((v, k) => (v * unit ** (k - n)) / den[n]).reverse();
+let b = Array.from({ length: n }, (_, k) => ((num[k] || 0) * unit ** (k - n)) / den[n]).reverse();
+let sum = 0;
+for (let k = n; k > 0; k--) {
+if (!(a[0] > 0 && a[1] > 0)) return null;
+const alpha = a[0] / a[1];
+const beta = b[0] / a[1];
+sum += beta ** 2 / (2 * alpha);
+const [a0, b0] = [a, b];
+a = Array.from({ length: k }, (_, i) => a0[i + 1] - (i % 2 ? alpha * (a0[i + 2] || 0) : 0));
+b = Array.from({ length: k - 1 }, (_, i) => b0[i + 1] - (i % 2 ? beta * (a0[i + 2] || 0) : 0));
+}
+return (sum * unit) / 2;
+}
 function present(value, variable, source, output) {
 const tex = transferTex(value, variable);
 const label = `\\frac{${texName(output.display)}}{${texName(source.name)}}`;
@@ -15192,6 +15251,7 @@ const noise = 2 * (1 / 3) * inBand;
 const signal = (levels - 1) ** 2 / 2;
 return noise > 0 ? powerDb(signal / noise) : Infinity;
 }
+const holdDb = (f) => powerDb((Math.sin(Math.PI * f) / (Math.PI * f)) ** 2);
 const powerSumDb = (db, others) => powerDb(others.reduce((sum, level) => sum + 10 ** (level / 10), 10 ** (db / 10)));
 function curveDbAt(points, f) {
 const hi = points.findIndex((point) => point.f >= f);
@@ -15254,9 +15314,9 @@ traces: [
 ...curves.map(({ trace, curve }) => {
 const inDbfs = dbfs && quantity !== 'phase' && curveAxis === 'normalized';
 const offset = inDbfs ? dbfs.offset(trace) : 0;
-const added = inDbfs ? (trace.addedNoise || []).flatMap(({ value, offset: level }) => {
+const added = inDbfs ? (trace.addedNoise || []).flatMap(({ value, offset: level, held }) => {
 const other = responseCurve(value, trace.variable, { sAxis: axis, at: bandPoints(trace.variable) });
-return other?.points.length ? [{ points: other.points, level }] : [];
+return other?.points.length ? [{ points: held ? other.points.map((p) => ({ ...p, db: p.db + holdDb(p.f) })) : other.points, level }] : [];
 }) : [];
 const dbAt = (f, db) => (added.length ? powerSumDb(db + offset, added.map(({ points, level }) => curveDbAt(points, f) + level)) : db + offset);
 const fold = inDbfs && trace.noise && trace.decimation > 1 ? trace.decimation : 1;
@@ -15321,6 +15381,7 @@ for (const name of sourceNames(component)) expressionSymbols(coefficientValue(na
 }
 } catch { }
 }
+for (const name of limitSymbols(circuit)) out.add(name);
 return [...out].sort(compareNames);
 }
 function withCoefficients(value, values) {
@@ -15453,15 +15514,18 @@ __exports.MUTED_TRACE_COLOR = MUTED_TRACE_COLOR;
 __modules["src/core/analysis/simulate.js"] = function (__require, __exports) {
 __exports.quantize = quantize;
 __exports.realize = realize;
+__exports.limitableBlocks = limitableBlocks;
 __exports.prepareSimulation = prepareSimulation;
 __exports.sweepAmplitudes = sweepAmplitudes;
+let compareNames; __bind(() => { ({ compareNames } = __require("src/core/compare-names.js")); });
 let blockTransferFunction, coefficientValue, delayTermsOf, denseCoefficients, hasDelays, mixedPeriods, signalDomains, signalFlowGraph, signalRates, sourceSetting, withCoefficients; __bind(() => { ({ blockTransferFunction, coefficientValue, delayTermsOf, denseCoefficients, hasDelays, mixedPeriods, signalDomains, signalFlowGraph, signalRates, sourceSetting, withCoefficients } = __require("src/core/analysis/signal-flow.js")); });
 let expm; __bind(() => { ({ expm } = __require("src/core/analysis/sampling.js")); });
 let aliasedFrequency; __bind(() => { ({ aliasedFrequency } = __require("src/core/analysis/spectrum.js")); });
 let evaluateExpression; __bind(() => { ({ evaluateExpression } = __require("src/core/analysis/bode.js")); });
 let TRANSFER_FUNCTION_TYPES, ditherVariance, isBlockIn, isRateChanger, parseDither, parseGain, parseLevels, parseTone; __bind(() => { ({ TRANSFER_FUNCTION_TYPES, ditherVariance, isBlockIn, isRateChanger, parseDither, parseGain, parseLevels, parseTone } = __require("src/core/transfer-function.js")); });
 let analyzedCircuit, canonicalNetName; __bind(() => { ({ analyzedCircuit, canonicalNetName } = __require("src/core/model.js")); });
-let seededRandom; __bind(() => { ({ seededRandom } = __require("src/core/analysis/cmaes.js")); });
+let normalSampler, seededRandom; __bind(() => { ({ normalSampler, seededRandom } = __require("src/core/analysis/cmaes.js")); });
+let limitNumber, limitsOf; __bind(() => { ({ limitNumber, limitsOf } = __require("src/core/analysis/circuit-limits.js")); });
 let rationalMultiply; __bind(() => { ({ rationalMultiply } = __require("src/core/analysis/rational.js")); });
 let solveReal; __bind(() => { ({ solveReal } = __require("src/core/analysis/linear.js")); });
 let SAME_INSTANT, trimPolynomial; __bind(() => { ({ SAME_INSTANT, trimPolynomial } = __require("src/core/analysis/tolerance.js")); });
@@ -15506,6 +15570,28 @@ ticks *= 2;
 }
 return null;
 }
+const canClip = ({ C, D, n }, sampled) => (sampled && D !== 0) || (n === 1 && D === 0 && C[0] !== 0);
+function limitableBlocks(circuit, values = {}) {
+circuit = analyzedCircuit(circuit);
+const { signals } = signalFlowGraph(circuit);
+const sampledDrive = (component) => {
+const input = [...signals.values()].find((s) => s.readers.some((r) => r.comp === component.refdes));
+const found = signalDomains({ circuit, signals });
+return !!input && found.ok && found.domain.get(input.key) === 'z';
+};
+return [...circuit.components.values()].filter((component) => {
+const variable = TRANSFER_FUNCTION_TYPES[component.type];
+if (!variable) return false;
+try {
+const value = withCoefficients(blockTransferFunction(component), values);
+if (hasDelays(value)) return false;
+const model = realize(denseCoefficients(value.numerator, variable), denseCoefficients(value.denominator, variable));
+return canClip(model, variable === 'z') && !(variable === 's' && sampledDrive(component));
+} catch { return false; }
+}).map((component) => component.refdes).sort(compareNames);
+}
+const MOST_JITTER = 0.1;
+const CLIP_STEPS = 32;
 const gcd = (a, b) => (b ? gcd(b, a % b) : a);
 const dot = (row, x) => {
 let sum = 0;
@@ -15681,7 +15767,10 @@ const OSC_S = m + 1;
 const ONE = m + 2;
 const tones = cont.filter((s) => sourceValue.get(s.key)?.dither?.shape === 'sine')
 .map((s, k) => ({ key: s.key, c: m + 3 + 2 * k, s: m + 4 + 2 * k, ...sourceValue.get(s.key).dither }));
-const size = m + 3 + 2 * tones.length;
+const holds = cont.filter((s) => { const d = sourceValue.get(s.key)?.dither; return d && d.shape !== 'sine'; })
+.map((s, k) => ({ key: s.key, at: m + 3 + 2 * tones.length + k }));
+if (holds.length && continuous) return failure('no-clock', `${sources.find((s) => s.key === holds[0].key).id} gives one value for each sample, and this diagram has no sample rate. Delete it, or put a sampler after the filter.`);
+const size = m + 3 + 2 * tones.length + holds.length;
 const zero = (rows, cols) => Array.from({ length: rows }, () => new Array(cols).fill(0));
 const Gc = zero(cont.length, cont.length);
 const Hc = zero(cont.length, size);
@@ -15691,7 +15780,8 @@ const source = sourceValue.get(signal.key);
 if (source) {
 const tone = tones.find((t) => t.key === signal.key);
 if (tone) { Hc[i][tone.s] = 1; continue; }
-if (source.dither) throw new Error(`the dither on ${signal.display} goes into continuous signals. The dither gives one value for each sample. Connect it to a sum after the sampler, not through a separate sampler.`);
+const hold = holds.find((h) => h.key === signal.key);
+if (hold) { Hc[i][hold.at] = 1; continue; }
 if (source.driven) Hc[i][OSC_S] = 1;
 else Hc[i][ONE] = source.constant;
 continue;
@@ -15738,6 +15828,29 @@ md += model.n;
 } catch (err) {
 return failure('unsimulatable', `${err.message.includes(':') ? '' : 'an H(z) block '}${err.message}`);
 }
+const limits = options.limits === null ? { jitter: null, outputs: [] } : limitsOf(circuit);
+const jitter = limits.jitter && samplers.length ? limitNumber(limits.jitter, values) : 0;
+if (!(jitter >= 0 && jitter <= MOST_JITTER)) return failure('bad-limit', `the clock jitter is ${jitter} of the period: it must be from 0 to ${MOST_JITTER}`);
+const clamps = [];
+const clipped = [];
+for (const [refdes, text] of limits.outputs) {
+const level = limitNumber(text, values);
+if (!(level > 0 && Number.isFinite(level))) return failure('bad-limit', `${refdes}: the output limit is ${level}: it must be more than 0`);
+const limit = level * fullScale;
+const block = [...blocks, ...zblocks].find((b) => b.component.refdes === refdes);
+if (!block) {
+const part = circuit.components.get(refdes);
+if (!isBlockIn(part, 's') && !isBlockIn(part, 'z')) continue;
+return failure('bad-limit', `${refdes} is a DAC here: its output has no limit to set`);
+}
+const sampled = zblocks.includes(block);
+const { C, D } = block.model;
+if (!canClip(block.model, sampled)) return failure('bad-limit', `${refdes} cannot clip: ${D ? 'it has a direct path from its input to its output. Draw that path as a gain into a sum' : 'only a first-order block can. Draw it as integrators'}`);
+if (sampled && D) clipped.push({ block, limit });
+else clamps.push({ at: block.offset, limit: limit / Math.abs(C[0]), sampled });
+}
+const heldStates = clamps.filter((c) => !c.sampled);
+const heldSamples = clamps.filter((c) => c.sampled);
 const discreteSources = disc.filter((s) => sourceValue.has(s.key));
 const products = disc.map((signal) => {
 const component = signal.driver && !signal.driver.source ? circuit.components.get(signal.driver.comp) : null;
@@ -15749,7 +15862,8 @@ const pSampler = new Map(samplers.map((c, k) => [c.refdes, k]));
 const pSource = new Map(discreteSources.map((s, k) => [s.key, samplers.length + k]));
 const pQuant = new Map(quantizers.map((c, k) => [c.refdes, samplers.length + discreteSources.length + k]));
 const pProduct = new Map(products.map((product, k) => [product.out, samplers.length + discreteSources.length + quantizers.length + k]));
-const pSize = samplers.length + discreteSources.length + quantizers.length + products.length;
+const pClip = new Map(clipped.map(({ block }, k) => [block, samplers.length + discreteSources.length + quantizers.length + products.length + k]));
+const pSize = samplers.length + discreteSources.length + quantizers.length + products.length + clipped.length;
 const period = disc.map((signal) => ticksOf(signal.key));
 const held = multirate ? disc.length : 0;
 const width = md + pSize + held;
@@ -15765,6 +15879,7 @@ const component = circuit.components.get(signal.driver.comp);
 const feed = (gain, from) => { if (from && di.has(from.key)) Gd[i][di.get(from.key)] += gain; };
 if (isBlockIn(component, 'z')) {
 const block = zblocks.find((b) => b.out === signal.key);
+if (pClip.has(block)) { Hd[i][md + pClip.get(block)] = 1; continue; }
 block.model.C.forEach((c, j) => { Hd[i][block.offset + j] += c; });
 if (block.input) feed(block.model.D, { key: block.input });
 } else if (component.type === 'sampler') Hd[i][md + pSampler.get(component.refdes)] = 1;
@@ -15787,6 +15902,7 @@ const rowOf = (key) => (key && di.has(key) ? Md[di.get(key)] : null);
 const nodes = [
 ...quantizers.filter((q) => active(outputIndexOf(q))).map((q) => ({ refdes: q.refdes, levels: levels.get(q.refdes), rows: [rowOf(signalAt(q, 'in')?.key)], p: md + pQuant.get(q.refdes) })),
 ...products.filter((product) => active(di.get(product.out))).map((product) => ({ refdes: product.component.refdes, product: true, gain: product.gain, rows: product.inputs.map(rowOf), p: md + pProduct.get(product.out) })),
+...clipped.filter(({ block }) => active(di.get(block.out))).map(({ block, limit }) => ({ refdes: block.component.refdes, block, limit, rows: [rowOf(block.input)], p: md + pClip.get(block) })),
 ];
 const order = [];
 const pending = new Set(nodes);
@@ -15820,7 +15936,7 @@ patternAt[n] = maps.get(key);
 return failure('unsimulatable', err.message);
 }
 const mapAt = (n) => patternAt[n % cycle];
-const rounding = mapAt(0).order.filter((node) => !node.product);
+const rounding = mapAt(0).order.filter((node) => node.levels);
 const decimation = di.has(options.output) ? ticksOf(options.output) : 1;
 const window = Math.max(64, Math.round(options.samples || 4096));
 const warmup = Math.max(0, Math.round(options.warmup ?? window / 4));
@@ -15853,7 +15969,7 @@ F[tone.c][tone.s] = -2 * Math.PI * tone.f;
 F[tone.s][tone.c] = 2 * Math.PI * tone.f;
 }
 const fastest = Math.max(driven && domain.get(driven.key) === 's' ? frequency : 0, ...tones.map((tone) => tone.f));
-const subSteps = Math.max(1, Math.round(options.subSteps || Math.min(256, Math.max(8, Math.ceil(8 * fastest)))));
+const subSteps = Math.max(1, Math.round(options.subSteps || Math.min(256, Math.max(heldStates.length ? CLIP_STEPS : 8, Math.ceil(8 * fastest)))));
 const offsets = new Set(Array.from({ length: subSteps }, (_, k) => k / subSteps));
 for (const term of terms) {
 let shift = Math.floor(term.delay / T + SAME_INSTANT);
@@ -15870,6 +15986,19 @@ start,
 phi: expm(F.map((row) => row.map((v) => v * ((starts[i + 1] ?? 1) - start)))),
 impulses: terms.filter((term) => Math.abs(term.frac - start) < SAME_INSTANT),
 }));
+const jittered = jitter > 0;
+const powers = (vector, step) => {
+const list = [vector];
+for (let k = 1; k <= 3; k++) list.push(step(list[k - 1]).map((v) => v / k));
+return list;
+};
+if (jittered) {
+for (const term of terms) {
+const full = new Array(size).fill(0);
+term.B.forEach((v, j) => { full[term.dac.offset + j] = v; });
+term.powers = powers(full, (v) => F.map((row) => -dot(row, v)));
+}
+}
 const settling = continuous ? settledStep(F, m) : null;
 const maxShift = Math.max(0, ...terms.map((t) => t.shift));
 const dacInputs = [...new Set(terms.map((t) => t.input))];
@@ -15908,6 +16037,7 @@ const samplerRows = samplers.map((c) => {
 const input = signalAt(c, 'in');
 return input && ci.has(input.key) ? Mc[ci.get(input.key)] : null;
 });
+const samplerPowers = jittered ? samplerRows.map((row) => row && powers(row, (v) => F[0].map((_, c) => F.reduce((sum, from, r) => sum + v[r] * from[c], 0)))) : null;
 const run = (amplitudeDb, { record = false, levels = false, phase = 0, waves = [], stats = false, nets = [] } = {}) => {
 const traced = waves.filter((i) => i >= 0 && i < signalList.length).map((index) => ({ index, continuous: index < cont.length, ticks: index < cont.length ? 1 : period[index - cont.length], t: [], v: [] }));
 const traceSample = (n) => {
@@ -15968,7 +16098,8 @@ const halves = [new Float64Array(m + md), new Float64Array(m + md)];
 let re = 0;
 let im = 0;
 const total = warmupTicks + windowTicks;
-const sourceDither = new Map([...pSource.keys()].filter((key) => sourceValue.get(key).dither).map((key, i) => {
+const drawn = [...pSource.keys()].filter((key) => sourceValue.get(key).dither).concat(holds.map((hold) => hold.key));
+const sourceDither = new Map(drawn.map((key, i) => {
 const { shape } = sourceValue.get(key).dither;
 const a = sourceValue.get(key).dither.amplitude * fullScale;
 const draw = seededRandom(0xd17e + 7919 * i);
@@ -15980,12 +16111,16 @@ const f = Math.max(1, Math.round(set * coherent)) / coherent;
 const start = (sourceValue.get(key).dither.phase * Math.PI) / 180;
 return [key, (n) => a * Math.sin(2 * Math.PI * f * n + start)];
 }
+if (shape === 'gauss') { const normal = normalSampler(draw); return [key, () => a * normal()]; }
 return [key, shape === 'rect' ? () => a * (2 * draw() - 1)
 : shape === 'tri' ? () => a * (draw() - draw())
 : shape === 'bin' ? () => a * coin()
 : () => (a * (coin() + coin())) / 2];
 }));
 const fits = new Map(rounding.map((node) => [node.refdes, { vy: 0, vv: 0, yy: 0, count: 0 }]));
+const edgeTime = jittered ? normalSampler(seededRandom(0x3177e6)) : null;
+const clip = (state, held) => { for (const { at, limit } of held) state[at] = Math.max(-limit, Math.min(limit, state[at])); };
+const clippedInput = new Map();
 const limit = 1e3 * fullScale;
 const away = continuous
 ? () => Yc.some((v) => !(Math.abs(v) < limit * FILTER_GAIN))
@@ -15999,7 +16134,10 @@ for (let n = 0; n < total; n++) {
 const measuring = n >= warmupTicks;
 const map = mapAt(n);
 const sample = measuring && !(n % decimation);
-samplerRows.forEach((row, k) => { p[k] = row ? dot(row, X) : 0; });
+const late = jittered ? jitter * edgeTime() : 0;
+samplerRows.forEach((row, k) => {
+p[k] = !row ? 0 : jittered ? samplerPowers[k].reduceRight((sum, power) => sum * late + dot(power, X), 0) : dot(row, X);
+});
 for (const [key, k] of pSource) {
 if (multirate && n % ticksOf(key)) continue;
 const source = sourceValue.get(key);
@@ -16016,6 +16154,14 @@ state[node.p] = v;
 continue;
 }
 const y = node.rows[0] ? dot(node.rows[0], state) : 0;
+if (node.block) {
+const { model, offset } = node.block;
+const free = model.C.reduce((sum, c, j) => sum + c * xd[offset + j], 0);
+const out = Math.max(-node.limit, Math.min(node.limit, free + model.D * y));
+state[node.p] = out;
+clippedInput.set(node.block, (out - free) / model.D);
+continue;
+}
 state[node.p] = quantize(y, node.levels);
 if (measuring) {
 const fit = fits.get(node.refdes);
@@ -16053,7 +16199,7 @@ if (multirate && n % ticksOf(block.out)) {
 for (let r = 0; r < order2; r++) nextXd[block.offset + r] = xd[block.offset + r];
 continue;
 }
-const u = block.input && di.has(block.input) ? Yd[di.get(block.input)] : 0;
+const u = clippedInput.get(block) ?? (block.input && di.has(block.input) ? Yd[di.get(block.input)] : 0);
 for (let r = 0; r < order2; r++) {
 let v = 0;
 for (let c = 0; c < order2; c++) v += A[r][c] * xd[block.offset + c];
@@ -16061,13 +16207,20 @@ nextXd[block.offset + r] = v + (r === order2 - 1 ? u : 0);
 }
 }
 xd = nextXd;
+clip(xd, heldSamples);
+for (const hold of holds) X[hold.at] = sourceDither.get(hold.key)(n);
 for (const [key, buffer] of history) {
 buffer.copyWithin(1, 0, buffer.length - 1);
 buffer[0] = di.has(key) ? Yd[di.get(key)] : 0;
 }
 for (const segment of segments) {
+const edge = !jittered || !segment.impulses.length ? 0 : segment.start === 0 ? late : jitter * edgeTime();
 for (const term of segment.impulses) {
 const v = history.get(term.input)[term.shift];
+if (jittered) {
+for (let j = 0; j < size; j++) X[j] += v * term.powers.reduceRight((sum, power) => sum * edge + power[j], 0);
+continue;
+}
 for (let j = 0; j < term.dac.n; j++) X[term.dac.offset + j] += term.B[j] * v;
 }
 if (segment.start > 0 || segment.impulses.length) {
@@ -16076,6 +16229,7 @@ if (measuring && segment.start > 0 && traced.length) traceBetween(n - warmupTick
 }
 matVec(segment.phi, X, next);
 [X, next] = [next, X];
+clip(X, heldStates);
 }
 if (away()) {
 return { peaks: peaks.map(() => Infinity), tone: Infinity, overloaded: true, ...wavesOut() };
@@ -16099,7 +16253,7 @@ return { peaks: Array.from(peaks), tone, overloaded: false, quantizers: quantize
 };
 const dithers = sources.flatMap((source) => {
 const set = sourceValue.get(source.key)?.dither;
-return set && set.shape !== 'sine' ? [{ id: source.id, variance: ditherVariance(set.shape, set.amplitude * fullScale) }] : [];
+return set && set.shape !== 'sine' ? [{ id: source.id, variance: ditherVariance(set.shape, set.amplitude * fullScale), ...(holds.some((hold) => hold.key === source.key) ? { held: true } : {}) }] : [];
 });
 const toneInput = inputTone ? { id: driven.id, amplitudeDb: amplitudeDb(inputTone.amplitude, -Infinity) } : null;
 return { ok: true, fullScale, frequency, period: T, ...(decimation > 1 ? { decimation } : {}), ...(toneInput ? { toneInput } : {}), signals: signalList, dithers, run };
@@ -24794,7 +24948,7 @@ const upsample = rateChanger('upsample', 'Upsampler (L - 1 zeros after each samp
 const dither = defineSymbol({
 ...SIGNAL_SOURCE,
 type: 'dither',
-description: 'Dither source (rectangular or triangular)',
+description: 'Dither or noise source (rectangular, triangular, or Gaussian)',
 refPrefix: 'DTH',
 graphics: [
 { kind: 'circle', cx: 0, cy: 0, r: 40, style: 'emph' },
@@ -28020,6 +28174,7 @@ let normalizeSketch, sketchJSON; __bind(() => { ({ normalizeSketch, sketchJSON }
 let normalizeNotes, notePictureIds, renameMentions, resolveMention; __bind(() => { ({ normalizeNotes, notePictureIds, renameMentions, resolveMention } = __require("src/core/notes.js")); });
 let normalizeHistory; __bind(() => { ({ normalizeHistory } = __require("src/core/save-history.js")); });
 let normalizeBand, normalizeOptimizeSetup; __bind(() => { ({ normalizeBand, normalizeOptimizeSetup } = __require("src/core/analysis/optimize-setup.js")); });
+let normalizeLimits; __bind(() => { ({ normalizeLimits } = __require("src/core/analysis/circuit-limits.js")); });
 let applyTransform, applyDir, inverseTransform, rectFromPoints, rectsOverlap, rectUnion, transformRect, samePoint; __bind(() => { ({ applyTransform, applyDir, inverseTransform, rectFromPoints, rectsOverlap, rectUnion, transformRect, samePoint } = __require("src/core/geometry.js")); });
 let snap, snapPoint, GRID, floorGrid; __bind(() => { ({ snap, snapPoint, GRID, floorGrid } = __require("src/core/grid.js")); });
 let getSymbol, seriesTerminalNames; __bind(() => { ({ getSymbol, seriesTerminalNames } = __require("src/core/components/index.js")); });
@@ -28864,6 +29019,7 @@ const rawBand = value?.band;
 const band = normalizeBand(rawBand);
 const rawFlow = value?.flow;
 const text = (v) => (typeof v === 'string' ? v.slice(0, 200) : '');
+const limits = normalizeLimits(rawFlow?.limits);
 const flow = rawFlow && typeof rawFlow === 'object' ? {
 output: text(rawFlow.output),
 sources: Object.fromEntries(Object.entries(rawFlow.sources || {}).filter(([k, v]) => k.length <= 200 && (['input', 'zero'].includes(v) || (v && typeof v === 'object' && typeof v.constant === 'string'))).map(([k, v]) => [k, typeof v === 'object' ? { constant: v.constant.slice(0, 100) } : v])),
@@ -28871,6 +29027,7 @@ swingInput: text(rawFlow.swingInput),
 swingFrequency: text(rawFlow.swingFrequency),
 ...(['phase', 'step', 'locus', 'swing', 'loop', 'time', 'spectrum', 'sweep'].includes(rawFlow.graphView) ? { graphView: rawFlow.graphView } : {}),
 ...(rawFlow.past === true ? { past: true } : {}),
+...(limits ? { limits } : {}),
 ...(typeof rawFlow.loopAt === 'string' && rawFlow.loopAt ? { loopAt: rawFlow.loopAt.slice(0, 200) } : {}),
 ...(rawFlow.spectrum && typeof rawFlow.spectrum === 'object' ? { spectrum: { on: !!rawFlow.spectrum.on, amplitude: text(String(rawFlow.spectrum.amplitude ?? '-6')), ...(rawFlow.spectrum.frequency ? { frequency: text(String(rawFlow.spectrum.frequency)) } : {}) } } : {}),
 ...(rawFlow.optimize && typeof rawFlow.optimize === 'object' ? { optimize: normalizeOptimizeSetup(rawFlow.optimize) } : {}),
@@ -28930,7 +29087,7 @@ const sAxis = S_AXES.includes(values?.sAxis);
 const links = values?.links || {};
 const fractions = values?.fractions || {};
 const band = normalizeBand(values?.band);
-const flow = values?.flow && (values.flow.output || Object.keys(values.flow.sources || {}).length || values.flow.swingInput || values.flow.swingFrequency || values.flow.graphView || values.flow.past || values.flow.spectrum || values.flow.optimize) ? values.flow : null;
+const flow = values?.flow && (values.flow.output || Object.keys(values.flow.sources || {}).length || values.flow.swingInput || values.flow.swingFrequency || values.flow.graphView || values.flow.past || normalizeLimits(values.flow.limits) || values.flow.spectrum || values.flow.optimize) ? values.flow : null;
 const sc = values?.sc && (values.sc.input || values.sc.output || values.sc.readout || Object.keys(values.sc.values || {}).length || values.sc.noise || values.sc.calc) ? values.sc : null;
 const logic = values?.logic?.clock ? { clock: values.logic.clock } : null;
 const synthesis = normalizeSynthesisValues(values?.synthesis);
@@ -30441,6 +30598,8 @@ if (terminal.comp === current) terminal.comp = next;
 }
 }
 renameBeatObject(this, current, next);
+const clipped = this.analysisValues?.flow?.limits?.outputs;
+if (clipped?.[current]) { clipped[next] = clipped[current]; delete clipped[current]; }
 this._ownerIndex = null;
 for (const label of ownedLabels) {
 label.owner = next;
@@ -30697,7 +30856,7 @@ const quantizer = component.type === 'quantizer';
 const dither = component.type === 'dither';
 const tone = component.type === 'tone';
 const sourceTex = (v) => (typeof v === 'string' ? v : Number(v.toPrecision(6)));
-const ditherTex = () => { const { shape, amplitude } = parseDither(component.value); return `\\text{${shape}} \\pm ${sourceTex(amplitude)}\\text{ FS}`; };
+const ditherTex = () => { const { shape, amplitude } = parseDither(component.value); return shape === 'gauss' ? `\\text{gauss } ${sourceTex(amplitude)}\\text{ FS rms}` : `\\text{${shape}} \\pm ${sourceTex(amplitude)}\\text{ FS}`; };
 const toneTex = () => {
 const { amplitude, frequency, phase } = parseTone(component.value);
 const phaseTex = phase === 0 ? '' : `\\text{, }\\varphi = ${sourceTex(phase)}${typeof phase === 'string' ? '' : '\\degree'}`;
@@ -45318,10 +45477,11 @@ if (/^(rect|rectangular|uniform|rnd)$/.test(lower)) shape = 'rect';
 else if (/^(tri|triangular|tpdf)$/.test(lower)) shape = 'tri';
 else if (/^(bin|binary|2-level|two-level|1-bit)$/.test(lower)) shape = 'bin';
 else if (/^(tern|ternary|3-level|three-level)$/.test(lower)) shape = 'tern';
-else if (/^(amplitude|fs)$/.test(lower)) continue;
-else numbers.push(sourceNumber(word, 'a dither source is a shape and an amplitude: rect 1, tri 0.5, bin 1, tern 1, tri a_d'));
+else if (/^(gauss|gaussian|normal|noise)$/.test(lower)) shape = 'gauss';
+else if (/^(amplitude|fs|rms)$/.test(lower)) continue;
+else numbers.push(sourceNumber(word, 'a dither source is a shape and an amplitude: rect 1, tri 0.5, bin 1, tern 1, gauss 0.01, tri a_d'));
 }
-if (numbers.length > 1) throw new Error('a dither source is a shape and an amplitude: rect 1, tri 0.5, bin 1, tern 1, tri a_d');
+if (numbers.length > 1) throw new Error('a dither source is a shape and an amplitude: rect 1, tri 0.5, bin 1, tern 1, gauss 0.01, tri a_d');
 const [amplitude] = numbers;
 if (typeof amplitude !== 'string' && !(amplitude > 0 && Number.isFinite(amplitude))) throw new Error('a dither source needs an amplitude above 0: rect 1, tri 0.5');
 return { shape, amplitude };
@@ -45350,7 +45510,7 @@ return Number(match[1]) / (match[2] ? Number(match[2]) : 1);
 }
 const sourceText = (value) => (typeof value === 'string' ? value : Number(value.toPrecision(12)));
 function ditherVariance(shape, a) {
-return a * a * ({ rect: 1 / 3, tri: 1 / 6, bin: 1, tern: 1 / 2 }[shape] ?? 0);
+return a * a * ({ rect: 1 / 3, tri: 1 / 6, bin: 1, tern: 1 / 2, gauss: 1 }[shape] ?? 0);
 }
 const ditherValueText = ({ shape, amplitude }) => `${shape} ${sourceText(amplitude)}`;
 const toneValueText = ({ amplitude, frequency, phase = 0 }) => `${sourceText(amplitude)} ${sourceText(frequency)}${phase === 0 ? '' : ` ${sourceText(phase)}`}`;
@@ -60407,7 +60567,7 @@ const dithers = selectedComps().filter((c) => c.type === 'dither');
 const scope = dithers.length ? dithers : [component];
 const read = (c) => { try { return parseDither(c.value); } catch { return { shape: null, amplitude: 1 }; } };
 appendContextSubmenu(menu, 'Dither shape', (submenu) => {
-for (const [label, shape] of [['Rectangular', 'rect'], ['Triangular', 'tri'], ['Binary', 'bin'], ['Ternary', 'tern']]) {
+for (const [label, shape] of [['Rectangular', 'rect'], ['Triangular', 'tri'], ['Binary', 'bin'], ['Ternary', 'tern'], ['Gaussian', 'gauss']]) {
 appendContextItem(submenu, label, () => {
 commit(() => { for (const c of scope) editor.circuit.setValue(c.refdes, ditherValueText({ ...read(c), shape })); });
 logLine(`${scope.map((c) => c.refdes).join(', ')} ${label.toLowerCase()}`);
@@ -68263,8 +68423,11 @@ steps: [
 'A filter with only **H(s)** blocks needs no sampler. Its frequencies are in hertz: type ``1.5M`` for 1.5 MHz.',
 'To see the frequency response in hertz, click **Hz** above the graph. The results show the natural frequency and the Q of each pole pair.',
 'For a continuous-time delta-sigma modulator, click **Past fₛ** above the graph. The graph then shows the signals that alias into the band.',
+'To add the limits of a real circuit, open **Circuit limits** in the analysis window. Set the clock jitter and the level that each integrator clips at. Only the simulations use them.',
+'To see the effect of a limit, type a coefficient name in its field, for example ``j``. Then sweep that coefficient in the **Sweep** view.',
+'For circuit noise, insert a **Dither** source, right-click it, and choose **Dither shape**, then **Gaussian**.',
 ],
-keywords: 'continuous time filter biquad hertz q pole pair alias block diagram signal flow loop delta sigma modulator ntf stf transfer function sampler quantizer gain sum constant offset integrator downsampler upsampler decimation interpolation multirate',
+keywords: 'continuous time filter biquad hertz q pole pair alias jitter noise clip saturation limit block diagram signal flow loop delta sigma modulator ntf stf transfer function sampler quantizer gain sum constant offset integrator downsampler upsampler decimation interpolation multirate',
 tutorial: 'sdm',
 doc: 'signal-flow-analysis.md',
 },
@@ -71493,7 +71656,7 @@ input.className = `label-inline-editor block-inline-editor${transfer ? ' tf-inli
 if (transfer) input.title = component.type === 'quantizer'
 ? 'The number of levels N (2 is single-bit; levels at the odd or even integers up to N - 1). Enter applies, Esc cancels.'
 : component.type === 'dither'
-? 'The shape and the amplitude A in full scale: rect 1 (uniform over +-FS), tri 0.5 (triangular over +-FS/2), bin 1 (two levels, +-FS: an LFSR bit), or tern 1 (three levels, -FS, 0, +FS); A can be a coefficient (tri a_d). Scale it into the loop with a gain after it. Enter applies, Esc cancels.'
+? 'The shape and the amplitude A in full scale: rect 1 (uniform over +-FS), tri 0.5 (triangular over +-FS/2), bin 1 (two levels, +-FS: an LFSR bit), tern 1 (three levels, -FS, 0, +FS), or gauss 0.01 (Gaussian noise, A is its rms); A can be a coefficient (tri a_d). Scale it into the loop with a gain after it. Enter applies, Esc cancels.'
 : component.type === 'tone'
 ? 'The amplitude A in full scale, the f/fs, and a phase in degrees (optional): 0.01 0.37, or 0.5 0.25 90 for a cosine. f/fs 0 is an offset. Each value is a number or a coefficient (a_r f_r p_r). Enter applies, Esc cancels.'
 : isRateChanger(component)
@@ -88232,7 +88395,7 @@ __exports.updatePlot = updatePlot;
 __exports.installSignalFlowUi = installSignalFlowUi;
 let dbfs, powerDb; __bind(() => { ({ dbfs, powerDb } = __require("src/core/analysis/frequency.js")); });
 let poleGrows; __bind(() => { ({ poleGrows } = __require("src/core/analysis/tolerance.js")); });
-let MUTED_TRACE_COLOR, TRACE_COLORS, ditherSymbols, outputChoices, aliasRejection, analyzeSignalFlow, bandEdges, bandSqnr, complexText, defaultSineSource, diagramSymbols, hasSignalFlow, isSignalInput, isSineSource, loopBreakSignals, sineSourceText, loopGain, loopMargins, responseCurve, transferTex, numericRootsOf, responsePlot, resultSymbols, rootPairs, sampledEquation, signalFlowGraph, withCoefficients; __bind(() => { ({ MUTED_TRACE_COLOR, TRACE_COLORS, ditherSymbols, outputChoices, aliasRejection, analyzeSignalFlow, bandEdges, bandSqnr, complexText, defaultSineSource, diagramSymbols, hasSignalFlow, isSignalInput, isSineSource, loopBreakSignals, sineSourceText, loopGain, loopMargins, responseCurve, transferTex, numericRootsOf, responsePlot, resultSymbols, rootPairs, sampledEquation, signalFlowGraph, withCoefficients } = __require("src/core/analysis/signal-flow.js")); });
+let MUTED_TRACE_COLOR, TRACE_COLORS, ditherSymbols, outputChoices, aliasRejection, analyzeSignalFlow, bandEdges, bandSqnr, complexText, defaultSineSource, diagramSymbols, hasSignalFlow, isSignalInput, isSineSource, loopBreakSignals, sineSourceText, loopGain, loopMargins, responseCurve, transferTex, numericRootsOf, responsePlot, resultSymbols, noiseBandwidth, rootPairs, sampledEquation, signalFlowGraph, withCoefficients; __bind(() => { ({ MUTED_TRACE_COLOR, TRACE_COLORS, ditherSymbols, outputChoices, aliasRejection, analyzeSignalFlow, bandEdges, bandSqnr, complexText, defaultSineSource, diagramSymbols, hasSignalFlow, isSignalInput, isSineSource, loopBreakSignals, sineSourceText, loopGain, loopMargins, responseCurve, transferTex, numericRootsOf, responsePlot, resultSymbols, noiseBandwidth, rootPairs, sampledEquation, signalFlowGraph, withCoefficients } = __require("src/core/analysis/signal-flow.js")); });
 let symbolText; __bind(() => { ({ symbolText } = __require("src/core/analysis/present.js")); });
 let linkMakesCycle, parseCoefficientLink, parseCoefficientNumber, parseCoefficientVectors, resolveCoefficients; __bind(() => { ({ linkMakesCycle, parseCoefficientLink, parseCoefficientNumber, parseCoefficientVectors, resolveCoefficients } = __require("src/core/analysis/coefficient-links.js")); });
 let PER_DECADE, indexE24; __bind(() => { ({ PER_DECADE, indexE24 } = __require("src/web/e-series.js")); });
@@ -88244,7 +88407,7 @@ let installPlotsWindow, offerPlots, plotsBusy, plotsShown, setPlotsMode, showPlo
 let stepPlot; __bind(() => { ({ stepPlot } = __require("src/core/analysis/step.js")); });
 let locusPlot, locusSteps, rootLocus; __bind(() => { ({ locusPlot, locusSteps, rootLocus } = __require("src/core/analysis/locus.js")); });
 let dbfsOffset, dbfsSpectrum, inBand, plotSpectrum; __bind(() => { ({ dbfsOffset, dbfsSpectrum, inBand, plotSpectrum } = __require("src/core/analysis/spectrum.js")); });
-let prepareSimulation, sweepAmplitudes; __bind(() => { ({ prepareSimulation, sweepAmplitudes } = __require("src/core/analysis/simulate.js")); });
+let limitableBlocks, prepareSimulation, sweepAmplitudes; __bind(() => { ({ limitableBlocks, prepareSimulation, sweepAmplitudes } = __require("src/core/analysis/simulate.js")); });
 let parseLabelRuns; __bind(() => { ({ parseLabelRuns } = __require("src/core/model.js")); });
 let replaceDataPlotTraces, writeCorePlot; __bind(() => { ({ replaceDataPlotTraces, writePlot: writeCorePlot } = __require("src/core/data-plot.js")); });
 let texToMathML; __bind(() => { ({ texToMathML } = __require("src/core/render.js")); });
@@ -88260,6 +88423,7 @@ let logLine; __bind(() => { ({ logLine } = __require("src/web/status-bar-ui.js")
 let buttonIcon; __bind(() => { ({ buttonIcon } = __require("src/web/icons.js")); });
 let optimizeSection, refreshOptimizeNumbers, renderOptimize, resetOptimize; __bind(() => { ({ optimizeSection, refreshOptimizeNumbers, renderOptimize, resetOptimize } = __require("src/web/optimize-ui.js")); });
 let blankFrequency, clockedSine, frequencyShown, frequencyUnit, readsHertz, typedFraction, wholeCycles; __bind(() => { ({ blankFrequency, clockedSine, frequencyShown, frequencyUnit, readsHertz, typedFraction, wholeCycles } = __require("src/core/analysis/test-frequency.js")); });
+let limitText, normalizeLimits; __bind(() => { ({ limitText, normalizeLimits } = __require("src/core/analysis/circuit-limits.js")); });
 let refreshFrequencyFields; __bind(() => { ({ refreshFrequencyFields } = __require("src/web/frequency-fields.js")); });
 let fractionText; __bind(() => { ({ fractionText } = __require("src/core/analysis/rounding.js")); });
 let normalizeBand; __bind(() => { ({ normalizeBand } = __require("src/core/analysis/optimize-setup.js")); });
@@ -88290,10 +88454,11 @@ const holdsChanged = (records = holds()) => saveHeld(records);
 let liveSpectrumOn = true;
 const coefficients = () => editor.circuit.analysisValues.coefficients;
 const links = () => (editor.circuit.analysisValues.links ||= {});
-let symbolDefaults = { circuit: null, revision: -1, values: {} };
+let symbolDefaults = { circuit: null, revision: -1, limits: null, values: {} };
 function defaultCoefficients() {
-if (symbolDefaults.circuit !== editor.circuit || symbolDefaults.revision !== editor.modelRevision) {
-symbolDefaults = { circuit: editor.circuit, revision: editor.modelRevision, values: Object.fromEntries(diagramSymbols(editor.circuit).map((name) => [name, 1])) };
+const limits = editor.circuit.analysisValues.flow?.limits;
+if (symbolDefaults.circuit !== editor.circuit || symbolDefaults.revision !== editor.modelRevision || symbolDefaults.limits !== limits) {
+symbolDefaults = { circuit: editor.circuit, revision: editor.modelRevision, limits, values: Object.fromEntries(diagramSymbols(editor.circuit).map((name) => [name, 1])) };
 }
 return symbolDefaults.values;
 }
@@ -88454,6 +88619,7 @@ problems.hidden = !issues.length;
 section.querySelector('.signal-flow-stale').hidden = !latest || readingCurrent(derivedReading);
 section.querySelector('.signal-flow-band-host').replaceChildren(bandControls());
 fillSwingSources(sources);
+renderLimits();
 renderOptimize();
 timeChanged();
 }
@@ -89000,7 +89166,8 @@ const error = powerDb(fit?.errorVariance * 3, 0);
 return dbfsOffset(spectrum.raw, spectrum.fullScale, { noise: trace.noise, amplitude: spectrum.amplitude }) + error;
 };
 const ditherNoise = (trace) => (trace.noise && measuredValue(trace) && spectrum.dither?.length
-? spectrum.dither.map(({ value, variance }) => ({
+? spectrum.dither.map(({ value, variance, held }) => ({
+held,
 value: numeric(value, trace.variable),
 offset: dbfsOffset(spectrum.raw, spectrum.fullScale, { noise: true }) + powerDb(variance * 3),
 }))
@@ -89162,9 +89329,9 @@ values: request.numbers,
 quantizerGains: Object.fromEntries(quantizers.map((q) => [q.refdes, Number(q.gain.toPrecision(6))])),
 });
 if (!solved.ok) return [];
-return dithers.flatMap(({ id, variance }) => {
+return dithers.flatMap(({ id, variance, held }) => {
 const value = solved.entries.find((entry) => entry.input === id)?.value;
-return value && variance > 0 ? [{ value, variance }] : [];
+return value && variance > 0 ? [{ value, variance, held }] : [];
 });
 }
 function showSpectrum(request, result) {
@@ -89614,6 +89781,8 @@ const roots = symbolic ? numericRootsOf(numeric(entry.value, latest.variable)) :
 const at = symbolic ? ' at the coefficients below' : '';
 if (roots.zeros?.length) block.append(...rootRows('Zeros', roots.zeros, latest.variable, at));
 if (roots.poles?.length) block.append(...rootRows('Poles', roots.poles, latest.variable, at));
+const bandwidth = latest.variable === 's' ? noiseBandwidth(numeric(entry.value, 's')) : null;
+if (bandwidth) block.append(numberRow('Noise bandwidth', sAxisSetting() === 'hertz' ? siText(bandwidth, 'Hz') : numberText(bandwidth), 'The integral of |H|² over f. White noise at this input, times this bandwidth, is the noise power at the output.'));
 if (latest.variable === 'z') appendSqnr(block, entry, numeric(entry.value, latest.variable), roots.poles);
 appendTraceButton(block, entry);
 host.append(block);
@@ -89685,6 +89854,33 @@ equationLabel(`${label}${at}${unit}`),
 el('div', { class: 'signal-flow-roots', text: roots.map(complexText).join(',  ') }),
 ]);
 }
+function renderLimits() {
+const host = section.querySelector('.signal-flow-limits');
+const blocks = limitableBlocks(editor.circuit, diagramValues());
+const sampled = [...editor.circuit.components.values()].some((c) => c.type === 'sampler');
+const current = () => flow().limits || {};
+host.hidden = !blocks.length && !sampled;
+const field = (label, title, value, set) => {
+const input = el('input', { type: 'text', class: 'signal-flow-limit-field', value: value || '', placeholder: 'none', 'aria-label': label, title });
+onFieldCommit(input, () => {
+const text = input.value.trim();
+const bad = !!text && !limitText(text);
+input.classList.toggle('invalid', bad);
+if (bad) return;
+flow().limits = normalizeLimits(set(text)) || undefined;
+renderCoefficients({ force: true });
+renderOptimize();
+coefficientsChanged();
+coefficientsSettled();
+});
+return input;
+};
+host.querySelector('.signal-flow-limit-rows').replaceChildren(
+...(sampled ? [controlPair('Clock jitter', field('Clock jitter, rms, of a period', 'The rms jitter of the clock edges as a fraction of the period, for example 0.001', current().jitter, (jitter) => ({ ...current(), jitter })), 'Tₛ rms')] : []),
+...blocks.map((refdes) => controlPair(`${refdes} clips at`, field(`${refdes} output limit, full scales`, 'The largest output of the integrator, in full scales, for example 1', current().outputs?.[refdes], (text) => ({ ...current(), outputs: { ...current().outputs, [refdes]: text } })), 'FS')),
+);
+if (normalizeLimits(flow().limits)) host.open = true;
+}
 async function derive() {
 if (stopDerive()) return;
 const circuit = editor.circuit;
@@ -89747,6 +89943,11 @@ el('legend', { text: 'Coefficients' }),
 el('div', { class: 'signal-flow-coefficient-rows' }),
 el('p', { class: 'field-hint', text: 'The plots, the poles, and the zeros use these values. The equations stay symbolic. To make a value follow other values, type = b_1, = 2*b_1, or = T/2.' }),
 pasteCoefficients(),
+]),
+el('details', { class: 'signal-flow-limits', hidden: true }, [
+el('summary', { text: 'Circuit limits' }),
+el('div', { class: 'signal-flow-limit-rows' }),
+el('p', { class: 'field-hint', text: 'Only the simulations use these limits. Each value is a number or a coefficient, which you can sweep. An empty field has no limit.' }),
 ]),
 optimizeSection({
 circuit: () => editor.circuit,

@@ -22,7 +22,7 @@ export function seededRandom(seed = 1) {
 }
 
 /** Standard normal samples from a uniform generator (Box-Muller). */
-function normalSampler(random) {
+export function normalSampler(random) {
   let spare = null;
   return () => {
     if (spare !== null) { const v = spare; spare = null; return v; }

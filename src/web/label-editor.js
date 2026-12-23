@@ -72,7 +72,7 @@ export function inlineEditSchematicBlock(component) {
   if (transfer) input.title = component.type === 'quantizer'
     ? 'The number of levels N (2 is single-bit; levels at the odd or even integers up to N - 1). Enter applies, Esc cancels.'
     : component.type === 'dither'
-    ? 'The shape and the amplitude A in full scale: rect 1 (uniform over +-FS), tri 0.5 (triangular over +-FS/2), bin 1 (two levels, +-FS: an LFSR bit), or tern 1 (three levels, -FS, 0, +FS); A can be a coefficient (tri a_d). Scale it into the loop with a gain after it. Enter applies, Esc cancels.'
+    ? 'The shape and the amplitude A in full scale: rect 1 (uniform over +-FS), tri 0.5 (triangular over +-FS/2), bin 1 (two levels, +-FS: an LFSR bit), tern 1 (three levels, -FS, 0, +FS), or gauss 0.01 (Gaussian noise, A is its rms); A can be a coefficient (tri a_d). Scale it into the loop with a gain after it. Enter applies, Esc cancels.'
     : component.type === 'tone'
     ? 'The amplitude A in full scale, the f/fs, and a phase in degrees (optional): 0.01 0.37, or 0.5 0.25 90 for a cosine. f/fs 0 is an offset. Each value is a number or a coefficient (a_r f_r p_r). Enter applies, Esc cancels.'
     : isRateChanger(component)

@@ -19,7 +19,7 @@
 
 import { dbfs, powerDb } from '../core/analysis/frequency.js';
 import { poleGrows } from '../core/analysis/tolerance.js';
-import { MUTED_TRACE_COLOR, TRACE_COLORS, ditherSymbols, outputChoices, aliasRejection, analyzeSignalFlow, bandEdges, bandSqnr, complexText, defaultSineSource, diagramSymbols, hasSignalFlow, isSignalInput, isSineSource, loopBreakSignals, sineSourceText, loopGain, loopMargins, responseCurve, transferTex, numericRootsOf, responsePlot, resultSymbols, rootPairs, sampledEquation, signalFlowGraph, withCoefficients } from '../core/analysis/signal-flow.js';
+import { MUTED_TRACE_COLOR, TRACE_COLORS, ditherSymbols, outputChoices, aliasRejection, analyzeSignalFlow, bandEdges, bandSqnr, complexText, defaultSineSource, diagramSymbols, hasSignalFlow, isSignalInput, isSineSource, loopBreakSignals, sineSourceText, loopGain, loopMargins, responseCurve, transferTex, numericRootsOf, responsePlot, resultSymbols, noiseBandwidth, rootPairs, sampledEquation, signalFlowGraph, withCoefficients } from '../core/analysis/signal-flow.js';
 import { symbolText } from '../core/analysis/present.js';
 import { linkMakesCycle, parseCoefficientLink, parseCoefficientNumber, parseCoefficientVectors, resolveCoefficients } from '../core/analysis/coefficient-links.js';
 import { PER_DECADE, indexE24 } from './e-series.js';
@@ -31,7 +31,7 @@ import { installPlotsWindow, offerPlots, plotsBusy, plotsShown, setPlotsMode, sh
 import { stepPlot } from '../core/analysis/step.js';
 import { locusPlot, locusSteps, rootLocus } from '../core/analysis/locus.js';
 import { dbfsOffset, dbfsSpectrum, inBand, plotSpectrum } from '../core/analysis/spectrum.js';
-import { prepareSimulation, sweepAmplitudes } from '../core/analysis/simulate.js';
+import { limitableBlocks, prepareSimulation, sweepAmplitudes } from '../core/analysis/simulate.js';
 import { parseLabelRuns } from '../core/model.js';
 import { replaceDataPlotTraces, writePlot as writeCorePlot } from '../core/data-plot.js';
 import { texToMathML } from '../core/render.js';
@@ -47,6 +47,7 @@ import { logLine } from './status-bar-ui.js';
 import { buttonIcon } from './icons.js';
 import { optimizeSection, refreshOptimizeNumbers, renderOptimize, resetOptimize } from './optimize-ui.js';
 import { blankFrequency, clockedSine, frequencyShown, frequencyUnit, readsHertz, typedFraction, wholeCycles } from '../core/analysis/test-frequency.js';
+import { limitText, normalizeLimits } from '../core/analysis/circuit-limits.js';
 import { refreshFrequencyFields } from './frequency-fields.js';
 import { fractionText } from '../core/analysis/rounding.js';
 import { normalizeBand } from '../core/analysis/optimize-setup.js';
@@ -99,10 +100,11 @@ const coefficients = () => editor.circuit.analysisValues.coefficients;
 const links = () => (editor.circuit.analysisValues.links ||= {});
 // Each symbol the diagram reads has a number: one never set shows 1 on its
 // slider, so it is 1 here too (a fresh diagram simulates and optimizes as shown).
-let symbolDefaults = { circuit: null, revision: -1, values: {} };
+let symbolDefaults = { circuit: null, revision: -1, limits: null, values: {} };
 function defaultCoefficients() {
-  if (symbolDefaults.circuit !== editor.circuit || symbolDefaults.revision !== editor.modelRevision) {
-    symbolDefaults = { circuit: editor.circuit, revision: editor.modelRevision, values: Object.fromEntries(diagramSymbols(editor.circuit).map((name) => [name, 1])) };
+  const limits = editor.circuit.analysisValues.flow?.limits;
+  if (symbolDefaults.circuit !== editor.circuit || symbolDefaults.revision !== editor.modelRevision || symbolDefaults.limits !== limits) {
+    symbolDefaults = { circuit: editor.circuit, revision: editor.modelRevision, limits, values: Object.fromEntries(diagramSymbols(editor.circuit).map((name) => [name, 1])) };
   }
   return symbolDefaults.values;
 }
@@ -317,6 +319,7 @@ function fillForm() {
   section.querySelector('.signal-flow-stale').hidden = !latest || readingCurrent(derivedReading);
   section.querySelector('.signal-flow-band-host').replaceChildren(bandControls());
   fillSwingSources(sources);
+  renderLimits();
   renderOptimize();
   timeChanged();
 }
@@ -986,7 +989,8 @@ const dbfsOffsetOf = (trace) => {
 // over a spectrum, a quantizer's noise curve adds it, each term numbers
 // already at the sliders and the gains measured.
 const ditherNoise = (trace) => (trace.noise && measuredValue(trace) && spectrum.dither?.length
-  ? spectrum.dither.map(({ value, variance }) => ({
+  ? spectrum.dither.map(({ value, variance, held }) => ({
+    held,
     value: numeric(value, trace.variable),
     offset: dbfsOffset(spectrum.raw, spectrum.fullScale, { noise: true }) + powerDb(variance * 3),
   }))
@@ -1200,9 +1204,9 @@ function ditherResponses(request, { quantizers = [], dithers = [] }) {
     quantizerGains: Object.fromEntries(quantizers.map((q) => [q.refdes, Number(q.gain.toPrecision(6))])),
   });
   if (!solved.ok) return [];
-  return dithers.flatMap(({ id, variance }) => {
+  return dithers.flatMap(({ id, variance, held }) => {
     const value = solved.entries.find((entry) => entry.input === id)?.value;
-    return value && variance > 0 ? [{ value, variance }] : [];
+    return value && variance > 0 ? [{ value, variance, held }] : [];
   });
 }
 
@@ -1801,6 +1805,8 @@ function renderResults() {
     const at = symbolic ? ' at the coefficients below' : '';
     if (roots.zeros?.length) block.append(...rootRows('Zeros', roots.zeros, latest.variable, at));
     if (roots.poles?.length) block.append(...rootRows('Poles', roots.poles, latest.variable, at));
+      const bandwidth = latest.variable === 's' ? noiseBandwidth(numeric(entry.value, 's')) : null;
+      if (bandwidth) block.append(numberRow('Noise bandwidth', sAxisSetting() === 'hertz' ? siText(bandwidth, 'Hz') : numberText(bandwidth), 'The integral of |H|² over f. White noise at this input, times this bandwidth, is the noise power at the output.'));
     if (latest.variable === 'z') appendSqnr(block, entry, numeric(entry.value, latest.variable), roots.poles);
     appendTraceButton(block, entry);
     host.append(block);
@@ -1889,6 +1895,36 @@ function rootRow(label, roots, variable, at = '') {
   ]);
 }
 
+/** The limits of the real circuits (circuit-limits.js): the clock's jitter,
+ *  with a sampler, and the level that each integrator clips at. */
+function renderLimits() {
+  const host = section.querySelector('.signal-flow-limits');
+  const blocks = limitableBlocks(editor.circuit, diagramValues());
+  const sampled = [...editor.circuit.components.values()].some((c) => c.type === 'sampler');
+  const current = () => flow().limits || {};
+  host.hidden = !blocks.length && !sampled;
+  const field = (label, title, value, set) => {
+    const input = el('input', { type: 'text', class: 'signal-flow-limit-field', value: value || '', placeholder: 'none', 'aria-label': label, title });
+    onFieldCommit(input, () => {
+      const text = input.value.trim();
+      const bad = !!text && !limitText(text);
+      input.classList.toggle('invalid', bad);
+      if (bad) return;
+      flow().limits = normalizeLimits(set(text)) || undefined;
+      renderCoefficients({ force: true });
+      renderOptimize();
+      coefficientsChanged();
+      coefficientsSettled();
+    });
+    return input;
+  };
+  host.querySelector('.signal-flow-limit-rows').replaceChildren(
+    ...(sampled ? [controlPair('Clock jitter', field('Clock jitter, rms, of a period', 'The rms jitter of the clock edges as a fraction of the period, for example 0.001', current().jitter, (jitter) => ({ ...current(), jitter })), 'Tₛ rms')] : []),
+    ...blocks.map((refdes) => controlPair(`${refdes} clips at`, field(`${refdes} output limit, full scales`, 'The largest output of the integrator, in full scales, for example 1', current().outputs?.[refdes], (text) => ({ ...current(), outputs: { ...current().outputs, [refdes]: text } })), 'FS')),
+  );
+  if (normalizeLimits(flow().limits)) host.open = true;
+}
+
 /** Derive in the worker thread (analysis-busy.js), with its Stop and
  *  progress. Where no worker starts, derive here. A run that goes on
  *  stops instead. */
@@ -1972,6 +2008,11 @@ export function installSignalFlowUi() {
       el('div', { class: 'signal-flow-coefficient-rows' }),
       el('p', { class: 'field-hint', text: 'The plots, the poles, and the zeros use these values. The equations stay symbolic. To make a value follow other values, type = b_1, = 2*b_1, or = T/2.' }),
       pasteCoefficients(),
+    ]),
+    el('details', { class: 'signal-flow-limits', hidden: true }, [
+      el('summary', { text: 'Circuit limits' }),
+      el('div', { class: 'signal-flow-limit-rows' }),
+      el('p', { class: 'field-hint', text: 'Only the simulations use these limits. Each value is a number or a coefficient, which you can sweep. An empty field has no limit.' }),
     ]),
     optimizeSection({
       circuit: () => editor.circuit,

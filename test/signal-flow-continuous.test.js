@@ -8,12 +8,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Circuit } from '../src/core/model.js';
 import { runCommand } from '../src/core/commands.js';
-import { aliasRejection, analyzeSignalFlow, numericRootsOf, responseCurve, responsePlot, rootPairs, withCoefficients } from '../src/core/analysis/signal-flow.js';
-import { prepareSimulation } from '../src/core/analysis/simulate.js';
-import { runOptimization, specIntervals } from '../src/core/analysis/optimize.js';
+import { aliasRejection, analyzeSignalFlow, diagramSymbols, noiseBandwidth, numericRootsOf, responseCurve, responsePlot, rootPairs, withCoefficients } from '../src/core/analysis/signal-flow.js';
+import { limitableBlocks, prepareSimulation } from '../src/core/analysis/simulate.js';
+import { optimizationParameters, runOptimization, specIntervals } from '../src/core/analysis/optimize.js';
 import { frequencyNumber, normalizeBand } from '../src/core/analysis/optimize-setup.js';
 import { blankFrequency, clockedSine, frequencyShown, frequencyUnit, readsHertz, wholeCycles } from '../src/core/analysis/test-frequency.js';
-import { simulatedSpectra, spectraPlot } from '../src/core/analysis/spectrum-run.js';
+import { simulatedMeasures, simulatedSpectra, spectraPlot } from '../src/core/analysis/spectrum-run.js';
 
 function diagram(lines, negatives = []) {
   const circuit = new Circuit();
@@ -158,4 +158,103 @@ test('a continuous input\'s response runs past the sample rate, with nulls at it
   assert.ok(Math.abs(worst.db - 40 * Math.log10((1 - 1 / 64) * 64)) < 0.01, `${worst.db}`);
   assert.equal(aliasRejection(ntf, band), null);
   assert.equal(aliasRejection(stf, null), null);
+});
+
+test('the noise bandwidth is the integral of |H|^2 over f, and none for a result with none', () => {
+  const of = (h) => noiseBandwidth(analyzeSignalFlow(diagram(['add input U --at -400 0', `add tf_s H1 --at 0 0 --value "${h}"`, 'add output V --at 400 0', 'connect U.p H1.in', 'connect H1.out V.p']), { output: 'V', sources: { U: 'input' } }).entries[0].value);
+  const filter = analyzeSignalFlow(biquad(), { output: 'V', sources: { U: 'input' } }).entries[0].value;
+  assert.ok(Math.abs(noiseBandwidth(withCoefficients(filter, VALUES)) / (Math.PI / 2 * 2 * F0) - 1) < 1e-9, 'pi/2 Q f0');
+  // Against the integral worked out numerically.
+  assert.ok(Math.abs(of('(s^2+2*s+3)/(s^5+4*s^4+9*s^3+11*s^2+7*s+2)') - 0.23326032) < 1e-6);
+  assert.ok(Math.abs(of('1/(s+1)') - 0.25) < 1e-12);
+  for (const h of ['1/s', '1/(s-1)', 's/(s+1)']) assert.equal(of(h), null, h);
+});
+
+const BAND_EDGE = 1 / 64;
+/** The band's SNDR of `modulator` with `limits`, a sine of -3 dBFS. */
+function sndrWith(limits, circuit = modulator(), values = LOOP) {
+  if (limits) circuit.analysisValues.flow = { output: 'name:V', sources: {}, limits };
+  const result = simulatedMeasures({ circuit: circuit.toJSON(), options: { values, input: 'U', output: 'name:V', frequency: 21 / 8192, samples: 32768, segment: 8192 }, amplitude: -3, segment: 8192, edges: [BAND_EDGE] });
+  assert.equal(result.error, undefined);
+  return result.measures.sndr;
+}
+
+test('clock jitter moves the DAC\'s edges: its noise is the steps\' size times the time', () => {
+  const quiet = sndrWith(null);
+  assert.ok(quiet > 78, `${quiet}`);
+  assert.equal(sndrWith({ jitter: '0' }), quiet, 'no jitter is the loop as it was');
+  // NRZ: the error is the output's step times the edge's time, white, 1/OSR of it in band.
+  const circuit = modulator();
+  circuit.analysisValues.flow = { output: 'name:V', sources: {}, limits: { jitter: '0.01' } };
+  const { samples } = prepareSimulation(circuit, { values: LOOP, input: 'U', output: 'name:V', frequency: 21 / 8192, samples: 32768 }).run(-3, { record: true });
+  let steps = 0;
+  for (let i = 1; i < samples.length; i++) steps += (samples[i] - samples[i - 1]) ** 2 / (samples.length - 1);
+  const signal = (8 * 10 ** (-3 / 20)) ** 2 / 2;
+  const theory = 10 * Math.log10(signal / (steps * 0.01 ** 2 * 2 * BAND_EDGE));
+  assert.ok(Math.abs(sndrWith({ jitter: '0.01' }) - theory) < 1, `${theory}`);
+  // A coefficient sets it, and has a slider as any other.
+  assert.ok(diagramSymbols(circuit).includes('sigma_j') === false);
+  circuit.analysisValues.flow.limits = { jitter: 'sigma_j' };
+  assert.ok(diagramSymbols(circuit).includes('sigma_j'));
+  assert.equal(sndrWith({ jitter: 'sigma_j' }, modulator(), { ...LOOP, sigma_j: 0.01 }), sndrWith({ jitter: '10m' }));
+  assert.deepEqual(optimizationParameters(circuit).free.map((p) => p.name).includes('sigma_j'), false, 'the optimizer does not move it');
+});
+
+test('a sampler with jitter reads a fast sine wrong by its slope: -20 log(2 pi f sigma)', () => {
+  const circuit = diagram(['add input U --at -400 0', 'add sampler SMP1 --at 0 0 --value T', 'add output V --at 400 0', 'connect U.p SMP1.in', 'connect SMP1.out V.p']);
+  circuit.analysisValues.flow = { output: 'name:V', sources: {}, limits: { jitter: '1m' } };
+  const frequency = 1601 / 8192;
+  const { measures } = simulatedMeasures({ circuit: circuit.toJSON(), options: { values: { T: 1 }, input: 'U', output: 'name:V', frequency, samples: 32768, segment: 8192 }, amplitude: 0, segment: 8192, edges: [0.5] });
+  assert.ok(Math.abs(measures.sndr + 20 * Math.log10(2 * Math.PI * frequency * 1e-3)) < 0.3, `${measures.sndr}`);
+});
+
+test('an integrator clips at its limit and leaves it at once; a limit above its swing changes nothing', () => {
+  const peaksWith = (limit) => {
+    const circuit = modulator();
+    circuit.analysisValues.flow = { output: 'name:V', sources: {}, limits: { outputs: { H1: limit } } };
+    const sim = prepareSimulation(circuit, { values: LOOP, input: 'U', output: 'name:V', frequency: 21 / 8192 });
+    assert.equal(sim.ok, true, sim.error);
+    return sim.run(-3).peaks[sim.signals.findIndex((s) => s.name === 'H_{1}')] / 8;
+  };
+  assert.ok(peaksWith('4') > 1.2 && peaksWith('4') < 1.4);
+  assert.ok(Math.abs(peaksWith('0.7') - 0.7) < 1e-12);
+  assert.ok(Math.abs(sndrWith({ outputs: { H1: '4', H2: '4' } }) - sndrWith(null)) < 0.01);
+  assert.ok(sndrWith({ outputs: { H1: '1' } }) < 60, 'the noise shaping stops where it clips');
+  // An integrator with no loop: a constant drives it to the limit, and it
+  // comes back from there, not from where it would have been.
+  const circuit = diagram(['add input U --at -400 0', 'add tf_z H1 --at 0 0 --value "tf([1 0], [1 -1])"', 'add output V --at 400 0', 'connect U.p H1.in', 'connect H1.out V.p']);
+  circuit.analysisValues.flow = { output: 'name:V', sources: {}, limits: { outputs: { H1: '1' } } };
+  const run = prepareSimulation(circuit, { input: 'U', output: 'name:V', frequency: 1 / 64, samples: 64, warmup: 64 }).run(0, { record: true });
+  const input = Array.from({ length: 64 }, (_, n) => Math.sin(2 * Math.PI * n / 64));
+  assert.equal(Math.max(...run.samples), 1);
+  const turn = 33; // the first negative input
+  assert.ok(Math.abs(run.samples[turn] - (1 + input[turn])) < 1e-9, `${run.samples[turn]}`);
+});
+
+test('a limit is only on what can clip, and says why not', () => {
+  assert.deepEqual(limitableBlocks(modulator(), LOOP), ['H1', 'H2'], 'not the DAC');
+  const circuit = modulator();
+  const fails = (limits) => { circuit.analysisValues.flow = { limits }; return prepareSimulation(circuit, { values: LOOP, input: 'U' }).error; };
+  assert.match(fails({ outputs: { D1: '1' } }), /D1 is a DAC/);
+  assert.match(fails({ jitter: '0.5' }), /from 0 to 0\.1/);
+  const second = diagram(['add input U --at -400 0', 'add tf_s H1 --at 0 0 --value "1/(s^2+s+1)"', 'add output V --at 400 0', 'connect U.p H1.in', 'connect H1.out V.p']);
+  second.analysisValues.flow = { limits: { outputs: { H1: '1' } } };
+  assert.match(prepareSimulation(second, { input: 'U' }).error, /first-order/);
+  assert.deepEqual(limitableBlocks(second), []);
+  // Kept with the design, checked, and with the block when it gets a name.
+  circuit.analysisValues.flow = { limits: { jitter: '500u', outputs: { H1: '1/2', H2: 'fast car' } } };
+  circuit.renameComponent('H1', 'H7');
+  const loaded = Circuit.fromJSON(JSON.parse(JSON.stringify(circuit.toJSON())));
+  assert.deepEqual(loaded.analysisValues.flow.limits, { jitter: '500u', outputs: { H7: '1/2' } });
+});
+
+test('noise on a continuous signal holds each number for a period; a filter alone has no period', () => {
+  const noisy = modulator(['add dither DTH1 --at -1200 -800 --value "noise 0.01"', 'connect DTH1.out S1.n']);
+  noisy.setValue('DTH1', 'noise 0.01');
+  assert.equal(noisy.components.get('DTH1').value, 'gauss 0.01');
+  // Noise of rms A over 0 to fs/2, the band's share of it at the output.
+  const theory = 10 * Math.log10((10 ** (-3 / 20)) ** 2 / 2 / (0.01 ** 2 * 2 * BAND_EDGE));
+  assert.ok(Math.abs(sndrWith(null, noisy) - theory) < 1, `${theory}`);
+  const filter = diagram(['add input U --at -800 0', 'add dither DTH1 --at -800 400', 'add signal_sum S1 --at -400 0', 'add tf_s H1 --at 0 0 --value "1/(s+1)"', 'add output V --at 400 0', 'connect U.p S1.w', 'connect DTH1.out S1.s', 'connect S1.e H1.in', 'connect H1.out V.p']);
+  assert.match(prepareSimulation(filter, { input: 'U' }).error, /no sample rate/);
 });

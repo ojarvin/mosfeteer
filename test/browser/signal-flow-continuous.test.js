@@ -36,6 +36,7 @@ describe('signal-flow analysis of continuous-time diagrams', { skip: browserSkip
     assert.deepEqual(await h.evaluate(`[...document.querySelectorAll('.signal-flow-band .control-unit')].map((u) => u.textContent)`), ['Hz', 'Hz']);
     await type('.signal-flow-band-field[data-key="bw"]', '2M');
     assert.equal(await h.evaluate(`document.querySelector('.signal-flow-band-field[data-key="bw"]').value`), '2M');
+    assert.match(await results(), /Noise bandwidth\s*3\.142 MHz/);
     await tab('Time');
     // A blank frequency is the band's middle: 1 MHz, where the gain is Q.
     await h.until(`/1 MHz/.test(document.querySelector('.time-status')?.textContent || '')`, 10000);
@@ -46,6 +47,29 @@ describe('signal-flow analysis of continuous-time diagrams', { skip: browserSkip
     await tab('Swing');
     await h.click('.plots-window .signal-flow-swing-run');
     await h.until(`/1 MHz/.test(document.querySelector('.plots-window .signal-flow-swing').textContent)`, 15000);
+  });
+
+  test('the circuit limits clip an integrator and move the clock\'s edges, and one can be a coefficient', async () => {
+    await derive('modulator');
+    const labels = () => h.evaluate(`[...document.querySelectorAll('.signal-flow-limits .control-pair label')].map((l) => l.textContent)`);
+    assert.deepEqual(await labels(), ['Clock jitter', 'H1 clips at', 'H2 clips at']);
+    const limits = () => h.evaluate(`${h.module('editor-state.js')}.then((s) => s.editor.circuit.analysisValues.flow.limits)`);
+    const field = (n) => `.signal-flow-limits .control-pair:nth-child(${n}) input`;
+    await type(field(2), 'fast car');
+    assert.equal(await h.evaluate(`document.querySelector(${JSON.stringify(field(2))}).classList.contains('invalid')`), true);
+    await type(field(2), '0.5');
+    await type(field(1), 'sigma_j');
+    assert.deepEqual(await limits(), { jitter: 'sigma_j', outputs: { H1: '0.5' } });
+    // The name has a slider, set as any other.
+    await h.until(`[...document.querySelectorAll('.signal-flow-coefficient-rows input')].some((i) => /sigma_j/.test(i.getAttribute('aria-label') || i.title || ''))`);
+    await h.evaluate(`${h.module('editor-state.js')}.then((s) => { s.editor.circuit.analysisValues.coefficients.sigma_j = 0.001; })`);
+    await tab('Swing');
+    await h.click('.plots-window .signal-flow-swing-run');
+    await h.until(`!!document.querySelector('.plots-window .signal-flow-swing .net-picker')`, 20000);
+    // Empty again: no limits are saved.
+    await type(field(1), '');
+    await type(field(2), '');
+    assert.equal(await limits(), undefined);
   });
 
   test('a modulator shows its alias rejection, its response past the sample rate, and no peak SQNR when it is unstable', async () => {

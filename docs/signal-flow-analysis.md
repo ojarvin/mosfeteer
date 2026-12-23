@@ -356,7 +356,37 @@ the spectrum in hertz. The optimizer's Outside band and Everywhere run to
 200 times the band's top (or the natural frequency), not to 1/2.
 
 A complex pole or zero pair is shown with its natural frequency and Q under
-the roots (`rootPairs`), a z root read as s = ln z.
+the roots (`rootPairs`), a z root read as s = ln z. A stable s result that falls
+at high frequency shows its **noise bandwidth**, the integral of |H|^2 over
+f (`noiseBandwidth`): a one-sided white density at the input times it is the
+output's noise power.
+
+## Circuit limits
+
+**Circuit limits** under the coefficients (`analysisValues.flow.limits`,
+`circuit-limits.js`) are what each simulation adds to the ideal diagram; the
+transfer functions, and the optimizer's swing test, keep it ideal. Each value
+is a number (`0.001`, `500u`) or a coefficient, which is then a slider and can
+be swept (SNDR against jitter), and which the optimizer holds fixed.
+
+- **H1 clips at**, in full scales: the block's state is held at the limit
+  after each sub-step (32 a period), so it leaves the limit as soon as its
+  input turns. Only a first-order block with no direct path can (`canClip`);
+  a sampled block with a direct path steps with the input its clipped output
+  has, and is worked out in order, as a quantizer is. A DAC, a second-order
+  block, and a continuous block with a direct path are refused by name.
+- **Clock jitter**, rms, a fraction of the period (to 0.1), Gaussian, the same
+  sequence each run: one time per clock edge, shared by the DAC edges at one
+  instant and, at the period's start, the samplers. An edge e late enters as
+  e^{-Fe} B, a sampler reads e^{Fe} X, both to the third order. For an NRZ DAC it
+  is the output's step times e, white, 1/OSR of it in band; for a sampled sine
+  -20 log(2 pi f sigma).
+
+**Noise** is a dither source of shape `gauss` (A its rms). Any dither source
+drives a continuous signal too: it holds each number for a period, so its rms
+A is over 0 to fs/2, a one-sided density of A sqrt(2/fs), and a
+spectrum's predicted curve has its sinc. A diagram with no sampler refuses it:
+it has no period, and there the noise bandwidth answers.
 
 ## Swing
 
@@ -612,7 +642,7 @@ drawn with them (the input times a 0 and a 90 degree tone, each product
 low-pass filtered) gives its I and Q exactly at DC. A dither or tone source's coefficients get sliders as any
 coefficient does, and the optimizer holds them fixed unless set free.
 Otherwise a tone source is a dither source: a source in the transfer
-functions, **Zero** at first. A dither source is sampled side only.
+functions, **Zero** at first.
 
 A **product of two sampled signals** (a multiply junction with two or more
 inputs that are not constants, a dither or tone source's among them) is

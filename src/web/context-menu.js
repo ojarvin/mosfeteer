@@ -552,7 +552,7 @@ function appendDitherShapeMenu(menu, target) {
   const scope = dithers.length ? dithers : [component];
   const read = (c) => { try { return parseDither(c.value); } catch { return { shape: null, amplitude: 1 }; } };
   appendContextSubmenu(menu, 'Dither shape', (submenu) => {
-    for (const [label, shape] of [['Rectangular', 'rect'], ['Triangular', 'tri'], ['Binary', 'bin'], ['Ternary', 'tern']]) {
+    for (const [label, shape] of [['Rectangular', 'rect'], ['Triangular', 'tri'], ['Binary', 'bin'], ['Ternary', 'tern'], ['Gaussian', 'gauss']]) {
       appendContextItem(submenu, label, () => {
         commit(() => { for (const c of scope) editor.circuit.setValue(c.refdes, ditherValueText({ ...read(c), shape })); });
         logLine(`${scope.map((c) => c.refdes).join(', ')} ${label.toLowerCase()}`);

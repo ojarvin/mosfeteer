@@ -32,15 +32,26 @@
  * A filter of H(s) blocks with no sampler has no clock: `clock` gives the
  * period it steps at (test-frequency.js simulationClock). It is linear, so a
  * run starts settled, from the state that e^{F n} gives for a large n.
+ *
+ * The circuit's limits (circuit-limits.js) enter here alone. An integrator
+ * clips: its state is held at the limit after each sub-step, so it leaves the
+ * limit when its input turns, as an amplifier that saturates does. A
+ * sampled block with a direct path is worked out in the order its input needs
+ * it, as a quantizer is, and steps with the input that the clipped output
+ * has. Clock jitter moves each clock edge by its own Gaussian time: an
+ * impulse that comes e late is e^{-F e} B, a sampler that reads e late sees
+ * e^{F e} X, both to the third order in e.
  */
 
+import { compareNames } from '../compare-names.js';
 import { blockTransferFunction, coefficientValue, delayTermsOf, denseCoefficients, hasDelays, mixedPeriods, signalDomains, signalFlowGraph, signalRates, sourceSetting, withCoefficients } from './signal-flow.js';
 import { expm } from './sampling.js';
 import { aliasedFrequency } from './spectrum.js';
 import { evaluateExpression } from './bode.js';
 import { TRANSFER_FUNCTION_TYPES, ditherVariance, isBlockIn, isRateChanger, parseDither, parseGain, parseLevels, parseTone } from '../transfer-function.js';
 import { analyzedCircuit, canonicalNetName } from '../model.js';
-import { seededRandom } from './cmaes.js';
+import { normalSampler, seededRandom } from './cmaes.js';
+import { limitNumber, limitsOf } from './circuit-limits.js';
 import { rationalMultiply } from './rational.js';
 import { solveReal } from './linear.js';
 import { SAME_INSTANT, trimPolynomial } from './tolerance.js';
@@ -107,6 +118,37 @@ function settledStep(F, m) {
   return null;
 }
 
+/** Whether a block's output can clip: its one state is the output, or, for a
+ *  sampled block, a direct path gives the input that a clipped output has. */
+const canClip = ({ C, D, n }, sampled) => (sampled && D !== 0) || (n === 1 && D === 0 && C[0] !== 0);
+
+/** The refdes of each block that an output limit can be set on, at the
+ *  coefficients' `values`: not a DAC, which reads samples. */
+export function limitableBlocks(circuit, values = {}) {
+  circuit = analyzedCircuit(circuit);
+  const { signals } = signalFlowGraph(circuit);
+  const sampledDrive = (component) => {
+    const input = [...signals.values()].find((s) => s.readers.some((r) => r.comp === component.refdes));
+    const found = signalDomains({ circuit, signals });
+    return !!input && found.ok && found.domain.get(input.key) === 'z';
+  };
+  return [...circuit.components.values()].filter((component) => {
+    const variable = TRANSFER_FUNCTION_TYPES[component.type];
+    if (!variable) return false;
+    try {
+      const value = withCoefficients(blockTransferFunction(component), values);
+      if (hasDelays(value)) return false;
+      const model = realize(denseCoefficients(value.numerator, variable), denseCoefficients(value.denominator, variable));
+      return canClip(model, variable === 'z') && !(variable === 's' && sampledDrive(component));
+    } catch { return false; }
+  }).map((component) => component.refdes).sort(compareNames);
+}
+
+/** The most clock jitter that the third-order edge holds for, rms of a period. */
+const MOST_JITTER = 0.1;
+/** The sub-steps a period where a continuous integrator clips. */
+const CLIP_STEPS = 32;
+
 const gcd = (a, b) => (b ? gcd(b, a % b) : a);
 
 const dot = (row, x) => {
@@ -133,7 +175,8 @@ function matVec(M, x, out) {
  * `segment` (a whole number of cycles of each tone source in each run of
  * this many samples: the spectrum's segment; the window by default),
  * `warmup`, `subSteps`, `clock` (the period of a tick, for a diagram with
- * no sampler; its `frequency` stays in cycles a tick). Dither is a dither source in the diagram: each
+ * no sampler; its `frequency` stays in cycles a tick), `limits` (null: no
+ * clipping and no jitter, else the circuit's). Dither is a dither source in the diagram: each
  * draws its own sequence, the same each run.
  * Returns `{ ok, fullScale, frequency, period, decimation?, signals, run }`:
  * `signals` `[{ key, name, domain, role, ticks? }]` (`ticks` a slower
@@ -339,7 +382,13 @@ export function prepareSimulation(circuit, options = {}) {
   // is: an oscillator pair of its own.
   const tones = cont.filter((s) => sourceValue.get(s.key)?.dither?.shape === 'sine')
     .map((s, k) => ({ key: s.key, c: m + 3 + 2 * k, s: m + 4 + 2 * k, ...sourceValue.get(s.key).dither }));
-  const size = m + 3 + 2 * tones.length;
+
+  // A dither source on a continuous signal holds each of its numbers for a
+  // period, in a state of its own.
+  const holds = cont.filter((s) => { const d = sourceValue.get(s.key)?.dither; return d && d.shape !== 'sine'; })
+    .map((s, k) => ({ key: s.key, at: m + 3 + 2 * tones.length + k }));
+  if (holds.length && continuous) return failure('no-clock', `${sources.find((s) => s.key === holds[0].key).id} gives one value for each sample, and this diagram has no sample rate. Delete it, or put a sampler after the filter.`);
+  const size = m + 3 + 2 * tones.length + holds.length;
 
   const zero = (rows, cols) => Array.from({ length: rows }, () => new Array(cols).fill(0));
   // Continuous signals: Y = G Y + H X.
@@ -351,7 +400,8 @@ export function prepareSimulation(circuit, options = {}) {
       if (source) {
         const tone = tones.find((t) => t.key === signal.key);
         if (tone) { Hc[i][tone.s] = 1; continue; }
-        if (source.dither) throw new Error(`the dither on ${signal.display} goes into continuous signals. The dither gives one value for each sample. Connect it to a sum after the sampler, not through a separate sampler.`);
+        const hold = holds.find((h) => h.key === signal.key);
+        if (hold) { Hc[i][hold.at] = 1; continue; }
         if (source.driven) Hc[i][OSC_S] = 1;
         else Hc[i][ONE] = source.constant;
         continue;
@@ -400,6 +450,30 @@ export function prepareSimulation(circuit, options = {}) {
   } catch (err) {
     return failure('unsimulatable', `${err.message.includes(':') ? '' : 'an H(z) block '}${err.message}`);
   }
+  // ----- the circuit's limits.
+  const limits = options.limits === null ? { jitter: null, outputs: [] } : limitsOf(circuit);
+  const jitter = limits.jitter && samplers.length ? limitNumber(limits.jitter, values) : 0;
+  if (!(jitter >= 0 && jitter <= MOST_JITTER)) return failure('bad-limit', `the clock jitter is ${jitter} of the period: it must be from 0 to ${MOST_JITTER}`);
+  const clamps = []; // states held at a limit: `{ at, limit }` in X, or `{ at, limit, sampled }` in the sampled states
+  const clipped = []; // sampled blocks with a direct path
+  for (const [refdes, text] of limits.outputs) {
+    const level = limitNumber(text, values);
+    if (!(level > 0 && Number.isFinite(level))) return failure('bad-limit', `${refdes}: the output limit is ${level}: it must be more than 0`);
+    const limit = level * fullScale;
+    const block = [...blocks, ...zblocks].find((b) => b.component.refdes === refdes);
+    if (!block) {
+      const part = circuit.components.get(refdes);
+      if (!isBlockIn(part, 's') && !isBlockIn(part, 'z')) continue;
+      return failure('bad-limit', `${refdes} is a DAC here: its output has no limit to set`);
+    }
+    const sampled = zblocks.includes(block);
+    const { C, D } = block.model;
+    if (!canClip(block.model, sampled)) return failure('bad-limit', `${refdes} cannot clip: ${D ? 'it has a direct path from its input to its output. Draw that path as a gain into a sum' : 'only a first-order block can. Draw it as integrators'}`);
+    if (sampled && D) clipped.push({ block, limit });
+    else clamps.push({ at: block.offset, limit: limit / Math.abs(C[0]), sampled });
+  }
+  const heldStates = clamps.filter((c) => !c.sampled);
+  const heldSamples = clamps.filter((c) => c.sampled);
   const discreteSources = disc.filter((s) => sourceValue.has(s.key));
   // Sampled products of two or more signals, each worked out a sample at a time.
   const products = disc.map((signal) => {
@@ -412,7 +486,8 @@ export function prepareSimulation(circuit, options = {}) {
   const pSource = new Map(discreteSources.map((s, k) => [s.key, samplers.length + k]));
   const pQuant = new Map(quantizers.map((c, k) => [c.refdes, samplers.length + discreteSources.length + k]));
   const pProduct = new Map(products.map((product, k) => [product.out, samplers.length + discreteSources.length + quantizers.length + k]));
-  const pSize = samplers.length + discreteSources.length + quantizers.length + products.length;
+  const pClip = new Map(clipped.map(({ block }, k) => [block, samplers.length + discreteSources.length + quantizers.length + products.length + k]));
+  const pSize = samplers.length + discreteSources.length + quantizers.length + products.length + clipped.length;
   // A slower signal holds its value between its samples: the map takes its
   // last value (`held`, after the states and p) where it has none. Each
   // pattern of the rates that have a sample at a tick is its own map.
@@ -431,6 +506,7 @@ export function prepareSimulation(circuit, options = {}) {
       const feed = (gain, from) => { if (from && di.has(from.key)) Gd[i][di.get(from.key)] += gain; };
       if (isBlockIn(component, 'z')) {
         const block = zblocks.find((b) => b.out === signal.key);
+        if (pClip.has(block)) { Hd[i][md + pClip.get(block)] = 1; continue; }
         block.model.C.forEach((c, j) => { Hd[i][block.offset + j] += c; });
         if (block.input) feed(block.model.D, { key: block.input });
       } else if (component.type === 'sampler') Hd[i][md + pSampler.get(component.refdes)] = 1;
@@ -458,6 +534,7 @@ export function prepareSimulation(circuit, options = {}) {
     const nodes = [
       ...quantizers.filter((q) => active(outputIndexOf(q))).map((q) => ({ refdes: q.refdes, levels: levels.get(q.refdes), rows: [rowOf(signalAt(q, 'in')?.key)], p: md + pQuant.get(q.refdes) })),
       ...products.filter((product) => active(di.get(product.out))).map((product) => ({ refdes: product.component.refdes, product: true, gain: product.gain, rows: product.inputs.map(rowOf), p: md + pProduct.get(product.out) })),
+      ...clipped.filter(({ block }) => active(di.get(block.out))).map(({ block, limit }) => ({ refdes: block.component.refdes, block, limit, rows: [rowOf(block.input)], p: md + pClip.get(block) })),
     ];
     const order = [];
     const pending = new Set(nodes);
@@ -493,7 +570,7 @@ export function prepareSimulation(circuit, options = {}) {
   }
   const mapAt = (n) => patternAt[n % cycle];
   // At tick 0 each rate has a sample: each quantizer rounds.
-  const rounding = mapAt(0).order.filter((node) => !node.product);
+  const rounding = mapAt(0).order.filter((node) => node.levels);
 
   // ----- the continuous dynamics, F, and the period's segments.
   // The window and the warmup count the output's samples: a downsampled
@@ -535,7 +612,7 @@ export function prepareSimulation(circuit, options = {}) {
   }
   // Eight sub-steps a cycle of the fastest continuous sine, at least eight a period.
   const fastest = Math.max(driven && domain.get(driven.key) === 's' ? frequency : 0, ...tones.map((tone) => tone.f));
-  const subSteps = Math.max(1, Math.round(options.subSteps || Math.min(256, Math.max(8, Math.ceil(8 * fastest)))));
+  const subSteps = Math.max(1, Math.round(options.subSteps || Math.min(256, Math.max(heldStates.length ? CLIP_STEPS : 8, Math.ceil(8 * fastest)))));
   const offsets = new Set(Array.from({ length: subSteps }, (_, k) => k / subSteps));
   for (const term of terms) {
     let shift = Math.floor(term.delay / T + SAME_INSTANT);
@@ -552,6 +629,20 @@ export function prepareSimulation(circuit, options = {}) {
     phi: expm(F.map((row) => row.map((v) => v * ((starts[i + 1] ?? 1) - start)))),
     impulses: terms.filter((term) => Math.abs(term.frac - start) < SAME_INSTANT),
   }));
+  // Jitter: what an edge or a sampler takes more of for each power of its time.
+  const jittered = jitter > 0;
+  const powers = (vector, step) => {
+    const list = [vector];
+    for (let k = 1; k <= 3; k++) list.push(step(list[k - 1]).map((v) => v / k));
+    return list;
+  };
+  if (jittered) {
+    for (const term of terms) {
+      const full = new Array(size).fill(0);
+      term.B.forEach((v, j) => { full[term.dac.offset + j] = v; });
+      term.powers = powers(full, (v) => F.map((row) => -dot(row, v)));
+    }
+  }
   const settling = continuous ? settledStep(F, m) : null;
   const maxShift = Math.max(0, ...terms.map((t) => t.shift));
   const dacInputs = [...new Set(terms.map((t) => t.input))];
@@ -595,6 +686,7 @@ export function prepareSimulation(circuit, options = {}) {
     const input = signalAt(c, 'in');
     return input && ci.has(input.key) ? Mc[ci.get(input.key)] : null;
   });
+  const samplerPowers = jittered ? samplerRows.map((row) => row && powers(row, (v) => F[0].map((_, c) => F.reduce((sum, from, r) => sum + v[r] * from[c], 0)))) : null;
 
   /** One amplitude's run; `record` keeps the output's samples over the
    *  window, `levels` (true, or a list of signal indices) those nets'
@@ -679,7 +771,8 @@ export function prepareSimulation(circuit, options = {}) {
     const total = warmupTicks + windowTicks;
     // Each dither source its own sequence, the same each run: amplitudes
     // compare like for like.
-    const sourceDither = new Map([...pSource.keys()].filter((key) => sourceValue.get(key).dither).map((key, i) => {
+    const drawn = [...pSource.keys()].filter((key) => sourceValue.get(key).dither).concat(holds.map((hold) => hold.key));
+    const sourceDither = new Map(drawn.map((key, i) => {
       // A in full scale: rect 1 is +-FS (N - 1 of the largest quantizer).
       const { shape } = sourceValue.get(key).dither;
       const a = sourceValue.get(key).dither.amplitude * fullScale;
@@ -695,6 +788,7 @@ export function prepareSimulation(circuit, options = {}) {
         const start = (sourceValue.get(key).dither.phase * Math.PI) / 180;
         return [key, (n) => a * Math.sin(2 * Math.PI * f * n + start)];
       }
+      if (shape === 'gauss') { const normal = normalSampler(draw); return [key, () => a * normal()]; }
       return [key, shape === 'rect' ? () => a * (2 * draw() - 1)
         : shape === 'tri' ? () => a * (draw() - draw())
           : shape === 'bin' ? () => a * coin()
@@ -702,6 +796,12 @@ export function prepareSimulation(circuit, options = {}) {
     }));
     // Each quantizer's output against its input, for its effective gain.
     const fits = new Map(rounding.map((node) => [node.refdes, { vy: 0, vv: 0, yy: 0, count: 0 }]));
+    // The clock's edges, each at its own time: the sampler's is that of a
+    // DAC edge with no delay.
+    const edgeTime = jittered ? normalSampler(seededRandom(0x3177e6)) : null;
+    const clip = (state, held) => { for (const { at, limit } of held) state[at] = Math.max(-limit, Math.min(limit, state[at])); };
+    // The input that each clipped block has with its output at the limit.
+    const clippedInput = new Map();
     // A state a thousand times full scale: the loop has run away.
     const limit = 1e3 * fullScale;
     // A filter's state is not of its signals' size: the signals are read.
@@ -719,7 +819,10 @@ export function prepareSimulation(circuit, options = {}) {
       // The output has a sample at this tick.
       const sample = measuring && !(n % decimation);
       // Just before t = nT: the samplers read.
-      samplerRows.forEach((row, k) => { p[k] = row ? dot(row, X) : 0; });
+      const late = jittered ? jitter * edgeTime() : 0;
+      samplerRows.forEach((row, k) => {
+        p[k] = !row ? 0 : jittered ? samplerPowers[k].reduceRight((sum, power) => sum * late + dot(power, X), 0) : dot(row, X);
+      });
       for (const [key, k] of pSource) {
         // A slower source draws only at its own samples.
         if (multirate && n % ticksOf(key)) continue;
@@ -737,6 +840,14 @@ export function prepareSimulation(circuit, options = {}) {
           continue;
         }
         const y = node.rows[0] ? dot(node.rows[0], state) : 0;
+        if (node.block) {
+          const { model, offset } = node.block;
+          const free = model.C.reduce((sum, c, j) => sum + c * xd[offset + j], 0);
+          const out = Math.max(-node.limit, Math.min(node.limit, free + model.D * y));
+          state[node.p] = out;
+          clippedInput.set(node.block, (out - free) / model.D);
+          continue;
+        }
         state[node.p] = quantize(y, node.levels);
         if (measuring) {
           const fit = fits.get(node.refdes);
@@ -777,7 +888,7 @@ export function prepareSimulation(circuit, options = {}) {
           for (let r = 0; r < order2; r++) nextXd[block.offset + r] = xd[block.offset + r];
           continue;
         }
-        const u = block.input && di.has(block.input) ? Yd[di.get(block.input)] : 0;
+        const u = clippedInput.get(block) ?? (block.input && di.has(block.input) ? Yd[di.get(block.input)] : 0);
         for (let r = 0; r < order2; r++) {
           let v = 0;
           for (let c = 0; c < order2; c++) v += A[r][c] * xd[block.offset + c];
@@ -785,14 +896,22 @@ export function prepareSimulation(circuit, options = {}) {
         }
       }
       xd = nextXd;
+      clip(xd, heldSamples);
+      for (const hold of holds) X[hold.at] = sourceDither.get(hold.key)(n);
       for (const [key, buffer] of history) {
         buffer.copyWithin(1, 0, buffer.length - 1);
         buffer[0] = di.has(key) ? Yd[di.get(key)] : 0;
       }
       // Through the period: impulses at their offsets, e^{F h} between.
       for (const segment of segments) {
+        // The edges at one instant are one clock edge.
+        const edge = !jittered || !segment.impulses.length ? 0 : segment.start === 0 ? late : jitter * edgeTime();
         for (const term of segment.impulses) {
           const v = history.get(term.input)[term.shift];
+          if (jittered) {
+            for (let j = 0; j < size; j++) X[j] += v * term.powers.reduceRight((sum, power) => sum * edge + power[j], 0);
+            continue;
+          }
           for (let j = 0; j < term.dac.n; j++) X[term.dac.offset + j] += term.B[j] * v;
         }
         if (segment.start > 0 || segment.impulses.length) {
@@ -801,6 +920,7 @@ export function prepareSimulation(circuit, options = {}) {
         }
         matVec(segment.phi, X, next);
         [X, next] = [next, X];
+        clip(X, heldStates);
       }
       if (away()) {
         return { peaks: peaks.map(() => Infinity), tone: Infinity, overloaded: true, ...wavesOut() };
@@ -827,7 +947,7 @@ export function prepareSimulation(circuit, options = {}) {
   // The random sources: what each adds to the output's noise floor.
   const dithers = sources.flatMap((source) => {
     const set = sourceValue.get(source.key)?.dither;
-    return set && set.shape !== 'sine' ? [{ id: source.id, variance: ditherVariance(set.shape, set.amplitude * fullScale) }] : [];
+    return set && set.shape !== 'sine' ? [{ id: source.id, variance: ditherVariance(set.shape, set.amplitude * fullScale), ...(holds.some((hold) => hold.key === source.key) ? { held: true } : {}) }] : [];
   });
   // A tone source as the input gives its amplitude in dBFS: a run at it is the tone as drawn.
   const toneInput = inputTone ? { id: driven.id, amplitudeDb: amplitudeDb(inputTone.amplitude, -Infinity) } : null;

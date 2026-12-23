@@ -5,6 +5,7 @@ import { normalizeSketch, sketchJSON } from './sketch.js';
 import { normalizeNotes, notePictureIds, renameMentions, resolveMention } from './notes.js';
 import { normalizeHistory } from './save-history.js';
 import { normalizeBand, normalizeOptimizeSetup } from './analysis/optimize-setup.js';
+import { normalizeLimits } from './analysis/circuit-limits.js';
 import { applyTransform, applyDir, inverseTransform, rectFromPoints, rectsOverlap, rectUnion, transformRect, samePoint } from './geometry.js';
 import { snap, snapPoint, GRID, floorGrid } from './grid.js';
 import { getSymbol, seriesTerminalNames } from './components/index.js';
@@ -1229,6 +1230,7 @@ function normalizeAnalysisValues(value) {
   // The signal-flow mode's settings: output, sources' modes, the swing's source and frequency.
   const rawFlow = value?.flow;
   const text = (v) => (typeof v === 'string' ? v.slice(0, 200) : '');
+  const limits = normalizeLimits(rawFlow?.limits);
   const flow = rawFlow && typeof rawFlow === 'object' ? {
     output: text(rawFlow.output),
     sources: Object.fromEntries(Object.entries(rawFlow.sources || {}).filter(([k, v]) => k.length <= 200 && (['input', 'zero'].includes(v) || (v && typeof v === 'object' && typeof v.constant === 'string'))).map(([k, v]) => [k, typeof v === 'object' ? { constant: v.constant.slice(0, 100) } : v])),
@@ -1237,6 +1239,8 @@ function normalizeAnalysisValues(value) {
     ...(['phase', 'step', 'locus', 'swing', 'loop', 'time', 'spectrum', 'sweep'].includes(rawFlow.graphView) ? { graphView: rawFlow.graphView } : {}),
     // The graph runs past the sample rate.
     ...(rawFlow.past === true ? { past: true } : {}),
+    // The simulations' jitter and clipping (analysis/circuit-limits.js).
+    ...(limits ? { limits } : {}),
     ...(typeof rawFlow.loopAt === 'string' && rawFlow.loopAt ? { loopAt: rawFlow.loopAt.slice(0, 200) } : {}),
     ...(rawFlow.spectrum && typeof rawFlow.spectrum === 'object' ? { spectrum: { on: !!rawFlow.spectrum.on, amplitude: text(String(rawFlow.spectrum.amplitude ?? '-6')), ...(rawFlow.spectrum.frequency ? { frequency: text(String(rawFlow.spectrum.frequency)) } : {}) } } : {}),
     // The coefficient optimizer's setup (analysis/optimize-setup.js).
@@ -1310,7 +1314,7 @@ function analysisValuesJSON(values) {
   const links = values?.links || {};
   const fractions = values?.fractions || {};
   const band = normalizeBand(values?.band);
-  const flow = values?.flow && (values.flow.output || Object.keys(values.flow.sources || {}).length || values.flow.swingInput || values.flow.swingFrequency || values.flow.graphView || values.flow.past || values.flow.spectrum || values.flow.optimize) ? values.flow : null;
+  const flow = values?.flow && (values.flow.output || Object.keys(values.flow.sources || {}).length || values.flow.swingInput || values.flow.swingFrequency || values.flow.graphView || values.flow.past || normalizeLimits(values.flow.limits) || values.flow.spectrum || values.flow.optimize) ? values.flow : null;
   const sc = values?.sc && (values.sc.input || values.sc.output || values.sc.readout || Object.keys(values.sc.values || {}).length || values.sc.noise || values.sc.calc) ? values.sc : null;
   const logic = values?.logic?.clock ? { clock: values.logic.clock } : null;
   const synthesis = normalizeSynthesisValues(values?.synthesis);
@@ -3335,6 +3339,8 @@ export class Circuit {
       }
     }
     renameBeatObject(this, current, next);
+    const clipped = this.analysisValues?.flow?.limits?.outputs;
+    if (clipped?.[current]) { clipped[next] = clipped[current]; delete clipped[current]; }
     // The owner index cannot see owners change hands.
     this._ownerIndex = null;
     for (const label of ownedLabels) {
@@ -3647,7 +3653,7 @@ export class Circuit {
     // A number to six digits, a coefficient as written; the spaces in text,
     // which keeps them, so a name (amp) stays apart from FS.
     const sourceTex = (v) => (typeof v === 'string' ? v : Number(v.toPrecision(6)));
-    const ditherTex = () => { const { shape, amplitude } = parseDither(component.value); return `\\text{${shape}} \\pm ${sourceTex(amplitude)}\\text{ FS}`; };
+    const ditherTex = () => { const { shape, amplitude } = parseDither(component.value); return shape === 'gauss' ? `\\text{gauss } ${sourceTex(amplitude)}\\text{ FS rms}` : `\\text{${shape}} \\pm ${sourceTex(amplitude)}\\text{ FS}`; };
     const toneTex = () => {
       const { amplitude, frequency, phase } = parseTone(component.value);
       // A phase of 0 is not shown; a number has its degree sign, a coefficient has none.

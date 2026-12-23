@@ -9624,8 +9624,12 @@ body.chrome-away [data-editor-edge="right"] {
 
 /* The coefficient optimizer (optimize-ui.js). */
 .signal-flow-optimize {
-  margin: 0;
   container: optimize / inline-size;
+}
+
+.signal-flow-optimize,
+.signal-flow-limits {
+  margin: 0;
   min-width: 0;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
@@ -9640,13 +9644,18 @@ body.chrome-away [data-editor-edge="right"] {
   gap: var(--space-3);
 }
 
-.signal-flow-optimize > summary {
+.signal-flow-optimize > summary,
+.signal-flow-limits > summary {
   cursor: pointer;
   color: var(--text-dim);
   font-size: var(--text-xs);
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
+}
+
+.signal-flow-limits[open] > summary {
+  margin-bottom: var(--space-4);
 }
 
 .signal-flow-optimize-body {
@@ -9899,7 +9908,8 @@ body.chrome-away [data-editor-edge="right"] {
 /* A settings list: one setting a row, its name in the names' column,
    then its field (controlPair, dom.js). */
 .signal-flow-swing-controls,
-.signal-flow-band {
+.signal-flow-band,
+.signal-flow-limit-rows {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-items: center;

@@ -63,7 +63,8 @@ export function parseRate(text) {
  * over +-A; `uniform`, `rectangular`), `tri 0.5` (triangular over +-A),
  * `bin 1` (two levels, +-A, as an LFSR bit through a DAC; `binary`), or
  * `tern 1` (three levels, -A, 0, +A at 1/4, 1/2, 1/4: two such bits added;
- * `ternary`),
+ * `ternary`), or `gauss 0.01` (Gaussian of rms A, as thermal noise is;
+ * `gaussian`, `noise`),
  * A a positive number in full scale (1 is +-FS, N - 1 of the largest
  * quantizer; `1/2` too; a `±` and a trailing `FS` are read past), or a
  * coefficient (`tri a_d`), its number set as any other's. Returns
@@ -78,10 +79,11 @@ export function parseDither(text) {
     else if (/^(tri|triangular|tpdf)$/.test(lower)) shape = 'tri';
     else if (/^(bin|binary|2-level|two-level|1-bit)$/.test(lower)) shape = 'bin';
     else if (/^(tern|ternary|3-level|three-level)$/.test(lower)) shape = 'tern';
-    else if (/^(amplitude|fs)$/.test(lower)) continue;
-    else numbers.push(sourceNumber(word, 'a dither source is a shape and an amplitude: rect 1, tri 0.5, bin 1, tern 1, tri a_d'));
+    else if (/^(gauss|gaussian|normal|noise)$/.test(lower)) shape = 'gauss';
+    else if (/^(amplitude|fs|rms)$/.test(lower)) continue;
+    else numbers.push(sourceNumber(word, 'a dither source is a shape and an amplitude: rect 1, tri 0.5, bin 1, tern 1, gauss 0.01, tri a_d'));
   }
-  if (numbers.length > 1) throw new Error('a dither source is a shape and an amplitude: rect 1, tri 0.5, bin 1, tern 1, tri a_d');
+  if (numbers.length > 1) throw new Error('a dither source is a shape and an amplitude: rect 1, tri 0.5, bin 1, tern 1, gauss 0.01, tri a_d');
   const [amplitude] = numbers;
   if (typeof amplitude !== 'string' && !(amplitude > 0 && Number.isFinite(amplitude))) throw new Error('a dither source needs an amplitude above 0: rect 1, tri 0.5');
   return { shape, amplitude };
@@ -127,7 +129,7 @@ const sourceText = (value) => (typeof value === 'string' ? value : Number(value.
 
 /** The variance of the numbers a dither source of amplitude `a` draws. */
 export function ditherVariance(shape, a) {
-  return a * a * ({ rect: 1 / 3, tri: 1 / 6, bin: 1, tern: 1 / 2 }[shape] ?? 0);
+  return a * a * ({ rect: 1 / 3, tri: 1 / 6, bin: 1, tern: 1 / 2, gauss: 1 }[shape] ?? 0);
 }
 
 /** A dither source's value as stored: `rect 1`, `tri a_d`. */

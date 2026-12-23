@@ -552,8 +552,8 @@ test('a continuous loop takes dither in a sum between its sampler and quantizer'
   const summed = prepareSimulation(diagram([...lines, 'connect SMP1.out S2.w', 'connect KD.out S2.n'], [['S1', 's']]), options);
   assert.ok(summed.ok, summed.error);
   const sampled = prepareSimulation(diagram([...lines, 'add sampler SMP2 --at 400 -480 --rot 90', 'connect SMP1.out S2.w', 'connect KD.out SMP2.in', 'connect SMP2.out S2.n'], [['S1', 's']]), options);
-  assert.equal(sampled.ok, false);
-  assert.match(sampled.error, /to a sum after the sampler/);
+  // Before a sampler of its own it is held, and read one period later.
+  assert.ok(sampled.ok, sampled.error);
 });
 
 test('a swing limit aimed at is a goal too: each dB a net stays under it is lost', () => {
@@ -655,10 +655,11 @@ test('a tone on a continuous signal is a sine in time: past fs/2 a sampler alias
   const peak = spectrum.points.reduce((best, p) => (p.db > best.db ? p : best));
   assert.ok(Math.abs(peak.f - 0.4) < 2 / 512, `${peak.f}`);
   assert.ok(inBand(spectrum, 0.6, [0.35, 0.45]).sndr > 40);
-  // A dither on a continuous signal still draws a value a sample.
+  // A dither on a continuous signal draws a value a sample, and holds it.
   const dither = prepareSimulation(diagram(lines(0.6).map((l) => l.replace('add tone TONE1', 'add dither TONE1').replace('"0.5 0.6"', '"rect 0.5"'))), options);
-  assert.equal(dither.ok, false);
-  assert.match(dither.error, /dither on .* gives one value for each sample/);
+  assert.ok(dither.ok, dither.error);
+  const between = dither.run(-60, { waves: [dither.signals.findIndex((s) => s.role === 'source' && s.name !== 'U')] }).waves[0];
+  assert.equal(new Set(between.v).size, 1025, 'zero before the first, then one a period');
 });
 
 test('a tone source takes a phase in degrees as an optional third number', async () => {

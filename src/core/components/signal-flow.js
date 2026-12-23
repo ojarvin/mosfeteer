@@ -228,9 +228,10 @@ export const downsample = rateChanger('downsample', 'Downsampler (keeps one samp
 export const upsample = rateChanger('upsample', 'Upsampler (L - 1 zeros after each sample)', 'INT');
 
 /**
- * A dither source: random numbers into a sampled signal, one a sample --
+ * A dither source: random numbers into a signal, one a sample --
  * rectangular (uniform over +-A) or triangular (two uniforms added, over
- * +-A, peaking at 0), or two or three levels. Its value is the shape and A in full scale (`rect 1`
+ * +-A, peaking at 0), two or three levels, or Gaussian of rms A (a circuit's
+ * noise). On a continuous signal it holds each number for a period. Its value is the shape and A in full scale (`rect 1`
  * is +-FS, the largest quantizer's N - 1), drawn beside it; how much
  * reaches the loop is a gain after it, a
  * coefficient like any other. The transfer functions take it as a source
@@ -240,7 +241,7 @@ export const upsample = rateChanger('upsample', 'Upsampler (L - 1 zeros after ea
 export const dither = defineSymbol({
   ...SIGNAL_SOURCE,
   type: 'dither',
-  description: 'Dither source (rectangular or triangular)',
+  description: 'Dither or noise source (rectangular, triangular, or Gaussian)',
   refPrefix: 'DTH',
   graphics: [
     { kind: 'circle', cx: 0, cy: 0, r: 40, style: 'emph' },

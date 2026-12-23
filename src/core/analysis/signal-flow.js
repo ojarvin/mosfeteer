@@ -16,6 +16,7 @@
  * signal wire. Nothing is guessed.
  */
 
+import { limitSymbols } from './circuit-limits.js';
 import { ONE, add, integer, keyOf, multiply, negate, polynomialCoefficients, power, rational, rationalAdd, rationalDivide, rationalFunction, rationalMultiply, substitute, substituteRational, symbol } from './rational.js';
 import { createRationalOps } from './algebra-ops.js';
 import { parseCoefficientLink, resolveCoefficients } from './coefficient-links.js';
@@ -1466,6 +1467,37 @@ export function rootPairs(roots, variable) {
 /** A root split from the real axis by less than this fraction is real. */
 const SPLIT_ROOT = 1e-3;
 
+/**
+ * The noise bandwidth of an s result: the integral of |H|^2 over f from 0 up,
+ * so white noise of a one-sided density S at the input gives S times it at
+ * the output. Null for a result that is sampled, delayed, not stable, or
+ * does not fall at high frequency. By the recursion of Astrom, Jury, and Agniel
+ * on the Routh table, exact at any Q.
+ */
+export function noiseBandwidth(value) {
+  if (value?.kind !== 'rational' || value.variable !== 's' || hasDelays(value)) return null;
+  const num = denseCoefficients(value.numerator, 's');
+  const den = denseCoefficients(value.denominator, 's');
+  if (!num || !den) return null;
+  const n = den.length - 1;
+  if (n < 1 || num.length > n || !den[0]) return null;
+  // In units of the poles' own size, the powers of s stay near 1.
+  const unit = Math.abs(den[0] / den[n]) ** (1 / n);
+  let a = den.map((v, k) => (v * unit ** (k - n)) / den[n]).reverse();
+  let b = Array.from({ length: n }, (_, k) => ((num[k] || 0) * unit ** (k - n)) / den[n]).reverse();
+  let sum = 0;
+  for (let k = n; k > 0; k--) {
+    if (!(a[0] > 0 && a[1] > 0)) return null;
+    const alpha = a[0] / a[1];
+    const beta = b[0] / a[1];
+    sum += beta ** 2 / (2 * alpha);
+    const [a0, b0] = [a, b];
+    a = Array.from({ length: k }, (_, i) => a0[i + 1] - (i % 2 ? alpha * (a0[i + 2] || 0) : 0));
+    b = Array.from({ length: k - 1 }, (_, i) => b0[i + 1] - (i % 2 ? beta * (a0[i + 2] || 0) : 0));
+  }
+  return (sum * unit) / 2;
+}
+
 function present(value, variable, source, output) {
   const tex = transferTex(value, variable);
   const label = `\\frac{${texName(output.display)}}{${texName(source.name)}}`;
@@ -1812,7 +1844,7 @@ export function bandEdges(band) {
  * the output through `ntf` (a number-valued rational in z), over the signal
  * band: a full-scale sine (amplitude N - 1, Schreier's levels) against the
  * error taken as white, of variance Delta^2/12 = 1/3 (levels 2 apart)
- * spread over f/fs NTF(e^{j 2 pi f})|^2 in band.|in (-1/2, 1/2). |NTF(e^{j 2 pi f})|^2 shapes it in band.|NTF(e^{j 2 pi f})|^2 in band.
+ * spread over f/fs in (-1/2, 1/2), shaped by |NTF(e^{j 2 pi f})|^2 in band.
  * Null without a band or a number-valued z result.
  */
 export function bandSqnr(ntf, levels, band) {
@@ -1839,6 +1871,9 @@ export function bandSqnr(ntf, levels, band) {
 
 /** `quantity` 'phase' plots each trace's phase (degrees) in place of its
  *  magnitude (dB), on the same frequency axis. */
+/** What holding each number for a period does to it: 20 log|sinc f|. */
+const holdDb = (f) => powerDb((Math.sin(Math.PI * f) / (Math.PI * f)) ** 2);
+
 /** `dbfs`, with a simulated spectrum: `{ offset(trace) }`, each trace's |H|
  *  moved into the spectrum's dBFS (a noise level, or a tone's level). */
 /** `detail`, a [low, high] frequency range on the plot's axis (a zoomed
@@ -1931,9 +1966,9 @@ export function responsePlot(traces, variable, { sAxis = 'omega', band = null, q
         const inDbfs = dbfs && quantity !== 'phase' && curveAxis === 'normalized';
         const offset = inDbfs ? dbfs.offset(trace) : 0;
         // Noise of other sources. It adds to this one's as powers.
-        const added = inDbfs ? (trace.addedNoise || []).flatMap(({ value, offset: level }) => {
+        const added = inDbfs ? (trace.addedNoise || []).flatMap(({ value, offset: level, held }) => {
           const other = responseCurve(value, trace.variable, { sAxis: axis, at: bandPoints(trace.variable) });
-          return other?.points.length ? [{ points: other.points, level }] : [];
+          return other?.points.length ? [{ points: held ? other.points.map((p) => ({ ...p, db: p.db + holdDb(p.f) })) : other.points, level }] : [];
         }) : [];
         const dbAt = (f, db) => (added.length ? powerSumDb(db + offset, added.map(({ points, level }) => curveDbAt(points, f) + level)) : db + offset);
         // A downsampled output's noise over its spectrum: what it has at
@@ -2001,7 +2036,8 @@ export function ditherSymbols(circuit) {
 }
 
 /** Each coefficient a diagram's parts name: its blocks' (a delay's T
- *  included), its gains', its samplers' periods, its dither and tone sources'. */
+ *  included), its gains', its samplers' periods, its dither and tone sources',
+ *  and the simulations' limits' (circuit-limits.js). */
 export function diagramSymbols(circuit) {
   const out = new Set();
   for (const component of circuit.components.values()) {
@@ -2015,6 +2051,7 @@ export function diagramSymbols(circuit) {
       }
     } catch { /* a part that does not read names nothing */ }
   }
+  for (const name of limitSymbols(circuit)) out.add(name);
   return [...out].sort(compareNames);
 }
 
