@@ -63,13 +63,17 @@ describe('motion that never waits', { skip: browserSkip() }, () => {
     // Held still, it is still a pan: the blur stays off until the release.
     await new Promise((resolve) => setTimeout(resolve, 400));
     assert.equal((await glass()).moving, true, 'held: still moving');
+    // Sampled from before the release: a busy machine can take as long as
+    // the fade to answer the questions in between.
+    await h.evaluate(`(() => { const values = window.__blurs = []; const step = () => { values.push(parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--glass-blur'))); if (window.__blurs) requestAnimationFrame(step); }; step(); })()`);
     await h.mouse('mouseReleased', at.x + 60, at.y + 20, { button: 'middle', buttons: 0 });
     // At rest the mark goes; the blur then rises through values between,
     // a fade rather than a switch, to its full 8 px.
     // At the release, with the dimmed chrome: no rest to wait out.
     assert.equal((await glass()).moving, false, 'released: at once');
     assert.equal(await h.evaluate(`document.documentElement.hasAttribute('data-chrome-quiet')`), false, 'back after the release');
-    const seen = await h.evaluate(`new Promise((resolve) => { const values = []; const start = performance.now(); const step = () => { values.push(parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--glass-blur'))); if (performance.now() - start < 400) requestAnimationFrame(step); else resolve(values); }; step(); })`);
+    await h.until('window.__blurs.at(-1) === 8', 3000);
+    const seen = await h.evaluate('(() => { const values = window.__blurs; window.__blurs = null; return values; })()');
     assert.ok(seen.some((v) => v > 0.5 && v < 7.5), `in between: ${seen.map((v) => v.toFixed(1)).join(' ')}`);
     assert.equal(seen.at(-1), 8);
     for (let i = 1; i < seen.length; i++) assert.ok(seen[i] >= seen[i - 1] - 1e-6, 'it only rises');

@@ -52384,6 +52384,7 @@ let logLine; __bind(() => { ({ logLine } = __require("src/web/status-bar-ui.js")
 let canvasEl; __bind(() => { ({ canvasEl } = __require("src/web/elements.js")); });
 let commit, render, setLabelSelection, setSelection; __bind(() => { ({ commit, render, setLabelSelection, setSelection } = __require("src/web/main.js")); });
 let setDocumentTags; __bind(() => { ({ setDocumentTags } = __require("src/web/tags-ui.js")); });
+let DARK, powerOn; __bind(() => { ({ DARK, powerOn } = __require("src/web/power-on.js")); });
 let revealStartup; __bind(() => { ({ revealStartup } = __require("src/web/startup.js")); });
 let exportAtlasSheet, exportPngDpi, exportPngScale; __bind(() => { ({ exportAtlasSheet, exportPngDpi, exportPngScale } = __require("src/web/export-ui.js")); });
 let atlasSheetSvg, sheetCaption; __bind(() => { ({ atlasSheetSvg, sheetCaption } = __require("src/web/atlas-sheet.js")); });
@@ -52465,6 +52466,7 @@ const REVEAL_SPREAD_MS = 520;
 const WHEEL_SETTLE_MS = 150;
 const ARRIVE_MS = 160;
 const LEAVE_MS = 180;
+const AGAIN_PACE = 0.6;
 const ARRANGE_DELAY_MS = 400;
 const ARRANGE_MS = 300;
 let state = null;
@@ -54573,6 +54575,7 @@ if (next === state.view) requestDraw();
 else void animateView(next);
 }
 const FLIGHT_PUSH = 0.1;
+const FADE_STRETCH = 1.4;
 let lastDesk = null;
 const smoothstep = (t) => { const x = Math.max(0, Math.min(1, t)); return x * x * (3 - 2 * x); };
 function liftedBy(rect, lift, dx = 0, dy = 0) {
@@ -54612,7 +54615,7 @@ function startFlight(tile, screen) {
 const { lift, dx = 0, dy = 0 } = liftOf(tile.id);
 state.flight = {
 id: tile.id, depth: 0, screen, from: { lift, dx, dy },
-rest: { ...state.view }, about: { x: tile.x + tile.w / 2, y: tile.y + tile.h / 2 },
+rest: { ...state.view }, about: { x: tile.x + tile.w / 2, y: tile.y + tile.h / 2 }, unplugged: true,
 };
 }
 function flyTo(goal) {
@@ -54626,8 +54629,9 @@ function steer(goal) {
 const flight = state.flight;
 flight.goal = goal;
 const from = flight.depth;
-const duration = flightMs(flight) * Math.max(0.3, Math.min(1, Math.abs(goal - from)));
-const ease = goal === 0 ? easeSpring : easeInOut;
+const fades = goal === 1 && flight.unplugged;
+const duration = flightMs(flight) * (fades ? FADE_STRETCH : 1) * Math.max(0.3, Math.min(1, Math.abs(goal - from)));
+const ease = goal === 0 ? easeSpring : fades ? smoothstep : easeInOut;
 void animate(duration, (t) => {
 if (state.flight !== flight) return;
 flight.depth = from + (goal - from) * ease(t);
@@ -54663,6 +54667,7 @@ const dark = theme() === 'dark';
 const tile = flight.id ? tileById(flight.id) : null;
 const entry = tile && state.entries.get(tile.id);
 paint.box({ rect: { x: 0, y: 0, w, h }, fill: dark ? '#000' : 'rgb(20, 24, 34)', fillAlpha: (dark ? 0.62 : 0.32) * smoothstep(near) });
+const power = flight.unplugged ? 1 - DARK * near : 1;
 const pane = { x: 0, y: 0, w, h };
 let design = null;
 let card;
@@ -54689,13 +54694,13 @@ grid = { x: tile.x - design.x / k, y: tile.y - design.y / k, k };
 const k = flight.grid.k * sheet.w / w;
 grid = { x: flight.grid.x - sheet.x / k, y: flight.grid.y - sheet.y / k, k };
 }
-if (grid) drawGrid(paint, palette, grid, grid.k, { alpha: alpha * smoothstep(near * 1.25), clip: { ...sheet, radius } });
+if (grid) drawGrid(paint, palette, grid, grid.k, { alpha: alpha * power * smoothstep(near * 1.25), clip: { ...sheet, radius } });
 if (design) {
 const ink = paint.vector ? inkOf(entry, true) : null;
-if (ink && paint.inkReady(ink.key, () => inkMesh(entry))) paint.ink(ink.key, entry.box, design, 1);
+if (ink && paint.inkReady(ink.key, () => inkMesh(entry))) paint.ink(ink.key, entry.box, design, power);
 const key = paint.vector && !ink?.picturesSvg ? null
 : IMAGE_LEVELS.slice().reverse().map((level) => bitmapKey(entry, level)).find((candidate) => paint.ready(candidate, state.bitmaps.get(candidate)));
-if (key) paint.image(key, design, 1);
+if (key) paint.image(key, design, power);
 }
 const glow = Math.sin(Math.PI * near) * (dark ? 0.55 : 0.35);
 if (glow > 0.01) paint.box({ rect: sheet, radius, stroke: palette.accent, strokeAlpha: alpha * glow, strokeWidth: 1.5, glow: palette.accent, glowBlur: 24, additive: dark });
@@ -55027,10 +55032,11 @@ stayOnDesk();
 return;
 }
 }
-finishClose({ animate: !!back });
+finishClose({ animate: !!back, again: true });
 }
-function finishClose({ animate = true } = {}) {
+function finishClose({ animate = true, again = false } = {}) {
 if (!state) return;
+const dark = animate && !state.hurry && !!state.flight?.unplugged;
 rememberDesk();
 stopAnimation();
 clearTimeout(state.arrangeTimer);
@@ -55045,7 +55051,12 @@ overlayEl.replaceChildren();
 rootEl.querySelector('.atlas-empty')?.remove();
 rootEl.style.animation = '';
 canvasEl.focus({ preventScroll: true });
-void slideChrome(document.body, false, { animate }).then(() => {
+const slid = slideChrome(document.body, false, { animate });
+if (dark) {
+rootEl.classList.add('leaving');
+powerOn({ pace: again ? AGAIN_PACE : 1 });
+}
+void slid.then(() => {
 if (state) return;
 rootEl.classList.add('leaving');
 setTimeout(() => {
@@ -69118,6 +69129,7 @@ const nodes = new Map();
 const pictures = new Map();
 let trail = [];
 let navigating = false;
+const openingLink = () => navigating;
 function knownDesigns(state = editor.workspaceState || {}) {
 const docs = [...(state.documents || []), ...(state.recent || [])].filter((doc) => doc.kind === 'circuit' || !doc.kind);
 return [...docs, ...namedExamples(editor.circuit, docs)];
@@ -69758,6 +69770,7 @@ menu.querySelector('button:not(:disabled)')?.focus();
 }
 function installHierarchy() {
 }
+__exports.openingLink = openingLink;
 };
 
 __modules["src/web/hints.js"] = function (__require, __exports) {
@@ -85216,29 +85229,31 @@ return { runs, parts: arrivals, end };
 };
 
 __modules["src/web/power-on.js"] = function (__require, __exports) {
+__exports.powerOn = powerOn;
 __exports.installPowerOn = installPowerOn;
 let canvasEl; __bind(() => { ({ canvasEl } = __require("src/web/elements.js")); });
+let atlasOpen; __bind(() => { ({ atlasOpen } = __require("src/web/atlas.js")); });
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
+let openingLink; __bind(() => { ({ openingLink } = __require("src/web/hierarchy.js")); });
 let onDocumentShown; __bind(() => { ({ onDocumentShown } = __require("src/web/main.js")); });
 let reducedMotion; __bind(() => { ({ reducedMotion } = __require("src/web/motion.js")); });
 let easeInOut, easeOut; __bind(() => { ({ easeInOut, easeOut } = __require("src/web/easing.js")); });
 let currentWay, inkLines; __bind(() => { ({ currentWay, inkLines } = __require("src/web/power-on-path.js")); });
-const DELAY_MS = 120;
-const DIM_MS = 200;
+const HOLD_MS = 80;
 const RUN_MIN_MS = 1000;
 const RUN_MAX_MS = 1900;
 const RUN_MS_PER_UNIT = 0.35;
 const COOL_MS = 520;
 const LIGHT_MS = 300;
 const RING_MS = 460;
-const VEIL = 0.88;
+const DARK = 0.88;
 const HEATS = 8;
 const MAX_PIECES = 5000;
 let show = null;
+let shownPath = null;
 function stop({ fade = false } = {}) {
 if (!show) return;
 cancelAnimationFrame(show.frame);
-clearTimeout(show.timer);
 const { layer } = show;
 if (layer && fade) {
 layer.style.transition = 'opacity 120ms ease-out';
@@ -85279,7 +85294,7 @@ else if (label.netId) nets.set(label.netId, [...(nets.get(label.netId) || []), b
 }
 return { parts, nets };
 }
-function score() {
+function score(pace) {
 const svg = editor.canvasSvgEl;
 const { circuit } = editor;
 const inks = [...svg.querySelectorAll('path.wire-ink')];
@@ -85288,7 +85303,7 @@ if (!lines.length) return null;
 const parts = [...circuit.components.values()].map((part) => ({ ref: part.refdes, type: part.type, pins: part.worldTerminals().map(({ x, y }) => ({ x, y })) }));
 const way = currentWay(lines, parts);
 if (!(way.end > 0)) return null;
-const runMs = Math.min(RUN_MAX_MS, Math.max(RUN_MIN_MS, way.end * RUN_MS_PER_UNIT));
+const runMs = pace * Math.min(RUN_MAX_MS, Math.max(RUN_MIN_MS, way.end * RUN_MS_PER_UNIT));
 const when = (distance) => (distance / way.end) * runMs;
 const total = way.runs.reduce((sum, run) => sum + run.to - run.from, 0);
 const size = Math.max(way.end / 90, total / MAX_PIECES);
@@ -85324,7 +85339,7 @@ const ink = Math.max(...inks.map((el) => parseFloat(el.getAttribute('stroke-widt
 return { pieces, lights, ink, runMs };
 }
 function paint(now) {
-const { layer, ctx, play, colors } = show;
+const { layer, ctx, play, colors, lit, hold } = show;
 const ratio = window.devicePixelRatio || 1;
 const pane = canvasEl.getBoundingClientRect();
 const frame = editor.canvasSvgEl.getScreenCTM();
@@ -85333,13 +85348,13 @@ const height = Math.round(pane.height * ratio);
 if (layer.width !== width || layer.height !== height) Object.assign(layer, { width, height });
 const scale = frame.a * ratio;
 const px = 1 / scale;
-const time = now - DIM_MS;
+const time = now - hold;
 const { runMs, pieces, lights } = play;
 const ink = Math.max(play.ink, 1.5 * px);
 ctx.setTransform(1, 0, 0, 1, 0, 0);
 ctx.globalCompositeOperation = 'source-over';
 ctx.clearRect(0, 0, width, height);
-ctx.globalAlpha = VEIL * easeOut(now / DIM_MS) * (1 - easeInOut((time - runMs * 0.55) / (runMs * 0.45 + LIGHT_MS)));
+ctx.globalAlpha = lit ? 0 : DARK * (1 - easeInOut((time - runMs * 0.55) / (runMs * 0.45 + LIGHT_MS)));
 ctx.fillStyle = colors.paper;
 ctx.fillRect(0, 0, width, height);
 if (time < 0) return;
@@ -85425,11 +85440,14 @@ ctx.fill();
 }
 }
 function begin() {
-const play = editor.canvasSvgEl ? score() : null;
+const play = editor.canvasSvgEl ? score(show.pace) : null;
 if (!play) {
 stop();
 return;
 }
+const { currentDocumentPath: path } = editor;
+if (path && path === shownPath) show.lit ||= !show.asked;
+shownPath = path;
 const layer = document.createElement('canvas');
 layer.className = 'power-on';
 layer.setAttribute('aria-hidden', 'true');
@@ -85437,7 +85455,7 @@ canvasEl.appendChild(layer);
 const style = getComputedStyle(canvasEl);
 const color = (name) => style.getPropertyValue(name).trim();
 Object.assign(show, { layer, play, ctx: layer.getContext('2d'), colors: { accent: color('--accent'), paper: color('--paper') } });
-const life = DIM_MS + play.runMs + LIGHT_MS + COOL_MS;
+const life = show.hold + play.runMs + LIGHT_MS + COOL_MS;
 const started = performance.now();
 const step = () => {
 if (show?.layer !== layer) return;
@@ -85451,18 +85469,19 @@ show.frame = requestAnimationFrame(step);
 };
 step();
 }
-function powerOn() {
+function powerOn({ lit = false, pace = 1, asked = true } = {}) {
 stop();
 if (reducedMotion()) return;
-show = { layer: null, frame: 0, timer: setTimeout(begin, DELAY_MS) };
+show = { layer: null, lit, pace, asked, hold: asked ? 0 : HOLD_MS, frame: requestAnimationFrame(begin) };
 const end = () => stop({ fade: true });
 const events = ['pointerdown', 'keydown', 'wheel'];
 for (const type of events) window.addEventListener(type, end, { capture: true, passive: true });
 show.unlisten = () => { for (const type of events) window.removeEventListener(type, end, { capture: true }); };
 }
 function installPowerOn() {
-onDocumentShown(powerOn);
+onDocumentShown(() => { if (!atlasOpen()) powerOn({ lit: openingLink(), asked: false }); });
 }
+__exports.DARK = DARK;
 };
 
 __modules["src/web/press.js"] = function (__require, __exports) {

@@ -1,9 +1,16 @@
 /**
- * A design shown in the editor switches on. The drawing dims, as with its
- * power off, and then the current comes: it leaves the supplies and the
- * inputs, follows the wires at one speed, divides at each junction, and goes
- * through the parts (power-on-path.js). Behind it the wires glow and cool to
- * their ink. Each part lights up from the pin where the current arrives.
+ * A design shown in the editor switches on. It is there dark at first, as
+ * with its power off, and then the current comes: it leaves the supplies and
+ * the inputs, follows the wires at one speed, divides at each junction, and
+ * goes through the parts (power-on-path.js). Behind it the wires glow and
+ * cool to their ink. Each part lights up from the pin where the current
+ * arrives.
+ *
+ * A design never goes dark in the editor after it showed lit. From the
+ * Atlas, it goes dark on its flight up (atlas.js drawFlight, DARK), and the
+ * Atlas calls powerOn as it gives way to the editor. Where the view zooms
+ * through a lit picture of the design (a linked design), or the design is on
+ * screen already, the current runs over the lit drawing.
  *
  * All of it is on one canvas over the drawing: a veil of the paper that the
  * current cuts away, and the glow over it. The drawing itself does not
@@ -12,15 +19,17 @@
  */
 
 import { canvasEl } from './elements.js';
+import { atlasOpen } from './atlas.js';
 import { editor } from './editor-state.js';
+import { openingLink } from './hierarchy.js';
 import { onDocumentShown } from './main.js';
 import { reducedMotion } from './motion.js';
 import { easeInOut, easeOut } from './easing.js';
 import { currentWay, inkLines } from './power-on-path.js';
 
-/** How long after the design shows it dims, and how long it takes to dim. */
-const DELAY_MS = 120;
-const DIM_MS = 200;
+/** How long the design stays dark before the current comes. From the Atlas,
+ *  it is dark before it gets here, and there is no wait. */
+const HOLD_MS = 80;
 /** How long the current runs: longer for a longer way, within limits. */
 const RUN_MIN_MS = 1000;
 const RUN_MAX_MS = 1900;
@@ -31,19 +40,20 @@ const COOL_MS = 520;
 const LIGHT_MS = 300;
 /** The ring that leaves a part or a junction as the current arrives. */
 const RING_MS = 460;
-/** How much of the drawing the veil hides. */
-const VEIL = 0.88;
+/** How much of the ink is gone in a design with its power off. */
+export const DARK = 0.88;
 /** The glow is drawn in this many steps of heat. */
 const HEATS = 8;
 /** The most pieces that the wires are cut into for the glow. */
 const MAX_PIECES = 5000;
 
 let show = null;
+/** The file of the design that switched on last. */
+let shownPath = null;
 
 function stop({ fade = false } = {}) {
   if (!show) return;
   cancelAnimationFrame(show.frame);
-  clearTimeout(show.timer);
   const { layer } = show;
   if (layer && fade) {
     layer.style.transition = 'opacity 120ms ease-out';
@@ -91,7 +101,7 @@ function litBoxes(circuit) {
 }
 
 /** What the animation plays, from the drawing on screen, or null. */
-function score() {
+function score(pace) {
   const svg = editor.canvasSvgEl;
   const { circuit } = editor;
   const inks = [...svg.querySelectorAll('path.wire-ink')];
@@ -100,7 +110,7 @@ function score() {
   const parts = [...circuit.components.values()].map((part) => ({ ref: part.refdes, type: part.type, pins: part.worldTerminals().map(({ x, y }) => ({ x, y })) }));
   const way = currentWay(lines, parts);
   if (!(way.end > 0)) return null;
-  const runMs = Math.min(RUN_MAX_MS, Math.max(RUN_MIN_MS, way.end * RUN_MS_PER_UNIT));
+  const runMs = pace * Math.min(RUN_MAX_MS, Math.max(RUN_MIN_MS, way.end * RUN_MS_PER_UNIT));
   const when = (distance) => (distance / way.end) * runMs;
 
   // The runs in short pieces, each with one heat at a time.
@@ -140,9 +150,9 @@ function score() {
   return { pieces, lights, ink, runMs };
 }
 
-/** One frame, `now` ms after the drawing starts to dim. */
+/** One frame, `now` ms after the design shows. */
 function paint(now) {
-  const { layer, ctx, play, colors } = show;
+  const { layer, ctx, play, colors, lit, hold } = show;
   const ratio = window.devicePixelRatio || 1;
   const pane = canvasEl.getBoundingClientRect();
   const frame = editor.canvasSvgEl.getScreenCTM();
@@ -151,7 +161,7 @@ function paint(now) {
   if (layer.width !== width || layer.height !== height) Object.assign(layer, { width, height });
   const scale = frame.a * ratio;
   const px = 1 / scale;
-  const time = now - DIM_MS;
+  const time = now - hold;
   const { runMs, pieces, lights } = play;
   const ink = Math.max(play.ink, 1.5 * px);
 
@@ -160,7 +170,7 @@ function paint(now) {
   ctx.clearRect(0, 0, width, height);
   // The veil thins as the current gets to the far end, so that what no
   // wire reaches (a note, a table) comes back with it.
-  ctx.globalAlpha = VEIL * easeOut(now / DIM_MS) * (1 - easeInOut((time - runMs * 0.55) / (runMs * 0.45 + LIGHT_MS)));
+  ctx.globalAlpha = lit ? 0 : DARK * (1 - easeInOut((time - runMs * 0.55) / (runMs * 0.45 + LIGHT_MS)));
   ctx.fillStyle = colors.paper;
   ctx.fillRect(0, 0, width, height);
   if (time < 0) return;
@@ -256,11 +266,14 @@ function paint(now) {
 }
 
 function begin() {
-  const play = editor.canvasSvgEl ? score() : null;
+  const play = editor.canvasSvgEl ? score(show.pace) : null;
   if (!play) {
     stop();
     return;
   }
+  const { currentDocumentPath: path } = editor;
+  if (path && path === shownPath) show.lit ||= !show.asked;
+  shownPath = path;
   const layer = document.createElement('canvas');
   layer.className = 'power-on';
   layer.setAttribute('aria-hidden', 'true');
@@ -268,7 +281,7 @@ function begin() {
   const style = getComputedStyle(canvasEl);
   const color = (name) => style.getPropertyValue(name).trim();
   Object.assign(show, { layer, play, ctx: layer.getContext('2d'), colors: { accent: color('--accent'), paper: color('--paper') } });
-  const life = DIM_MS + play.runMs + LIGHT_MS + COOL_MS;
+  const life = show.hold + play.runMs + LIGHT_MS + COOL_MS;
   const started = performance.now();
   const step = () => {
     if (show?.layer !== layer) return;
@@ -283,11 +296,13 @@ function begin() {
   step();
 }
 
-/** Switch on the design now shown. */
-function powerOn() {
+/** Switch on the design now shown, dark from its first frame, or `lit`: the
+ *  current runs over the lit drawing. `pace` is a factor on its time. */
+export function powerOn({ lit = false, pace = 1, asked = true } = {}) {
   stop();
   if (reducedMotion()) return;
-  show = { layer: null, frame: 0, timer: setTimeout(begin, DELAY_MS) };
+  // Before the browser paints the design for the first time.
+  show = { layer: null, lit, pace, asked, hold: asked ? 0 : HOLD_MS, frame: requestAnimationFrame(begin) };
   // A decoration, never in the way: any press, key, or wheel ends it.
   const end = () => stop({ fade: true });
   const events = ['pointerdown', 'keydown', 'wheel'];
@@ -296,5 +311,6 @@ function powerOn() {
 }
 
 export function installPowerOn() {
-  onDocumentShown(powerOn);
+  // Behind the Atlas, a design waits for the Atlas to give way.
+  onDocumentShown(() => { if (!atlasOpen()) powerOn({ lit: openingLink(), asked: false }); });
 }

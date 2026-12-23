@@ -398,6 +398,42 @@ describe('Atlas and linked designs', { skip: browserSkip() }, () => {
     }
   });
 
+  test('a design opened from the desk is dark at the glass and in the editor, then the current lights it; on its way back it stays lit', async () => {
+    await motion();
+    try {
+      await h.until(`!document.querySelector('canvas.power-on')`, 10000);
+      // Each canvas the editor adds, and how much of the drawing its first frame hides.
+      await h.evaluate(`(() => {
+        window.__veils = [];
+        const seen = new WeakSet();
+        const look = () => {
+          const layer = document.querySelector('canvas.power-on');
+          if (layer && !seen.has(layer) && layer.width) {
+            seen.add(layer);
+            window.__veils.push({ veil: layer.getContext('2d').getImageData(0, layer.height - 1, 1, 1).data[3] / 255, leaving: document.getElementById('atlas').classList.contains('leaving') });
+          }
+          if (window.__veils) requestAnimationFrame(look);
+        };
+        requestAnimationFrame(look);
+      })()`);
+      await h.key('Backspace', { shiftKey: true });
+      await h.until(`${h.module('atlas.js')}.then((m) => { const s = m.atlasSnapshot(); return !!s && !s.busy; })`, 10000);
+      assert.deepEqual(await h.evaluate('window.__veils'), [], 'nothing switches on behind the desk');
+      assert.ok(await pick('child'));
+      await atlasKey('Enter');
+      await h.until('window.__veils.length > 0', 10000);
+      const [first] = await h.evaluate('window.__veils');
+      const DARK = await h.evaluate(`${h.module('power-on.js')}.then((m) => m.DARK)`);
+      assert.ok(Math.abs(first.veil - DARK) < 0.03, `as dark as at the glass: ${JSON.stringify(first)}`);
+      assert.equal(first.leaving, true, 'the desk gives way as the current starts');
+      await h.until(`${h.module('atlas.js')}.then((m) => !m.atlasSnapshot()) && document.getElementById('atlas').hidden`, 10000);
+      assert.equal(await h.evaluate('window.__veils.length'), 1, 'one time');
+    } finally {
+      await h.evaluate('window.__veils = null');
+      await stillness();
+    }
+  });
+
   test('Shift+Backspace mid-flight turns the flight around from where it is, every way', async () => {
     await h.open('top');
     await closeDesk();

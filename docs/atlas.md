@@ -84,7 +84,14 @@ on the desk picked, floating, with a small bounce. Opening a design carries its 
 exactly where the editor shows it. The path is a straight line in space
 seen in perspective (`throughDepth` in `src/web/atlas-layout.js`), so a
 design shrinks quickly as it leaves the glass and grows quickly as it
-nears it. Meanwhile the desk stays where it is: it falls into shadow and
+nears it. On its way up it loses its light
+(`flight.unplugged`: its ink and grid fade with the depth, turned around they
+come back) and it is at the glass exactly as dark as the editor shows a
+design with its power off (`DARK`, `src/web/power-on.js`). The desk then
+gives way immediately, and the current runs in the editor (`finishClose`,
+`powerOn`; in 0.6 of the time for the design that was open before). On its
+way back to the desk a design stays lit: nothing goes dark on screen to light
+up again in the same place. A hurried flight switches nothing on. Meanwhile the desk stays where it is: it falls into shadow and
 draws back a little while a design is near the glass, the page's shadow
 spreads and softens with height, and its edge catches the light midway.
 The other designs appear around the landing one, nearest first. The desk
@@ -94,7 +101,7 @@ moved only as far as it takes to show the landing design.
 Each move runs in three parts (`src/web/chrome-slide.js`): the toolbars on
 screen slide off toward their edges as the design flies (the flight does not
 wait for them), and the next view's toolbars slide in. A flight takes 180 to
-300 ms by how far it goes, so it decorates the change rather than delaying
+300 ms by how far it goes (up, 1.4 times that, for its light to fade), so it decorates the change rather than delaying
 it; the image warm-ups before it take at most 120 and 160 ms. Leaving the editor, its focus hairline and selection go
 first and the desk takes the drawing's place unseen, so the toolbars and
 panels (side panel included) slide off over paper and grid; the desk's

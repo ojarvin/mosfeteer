@@ -430,7 +430,8 @@ on a layer of its own (`svg.landing-layer`, commit-flash.js), never a mask
 over the drawing's wires.
 
 A design shown in the editor (opened, from the Atlas or a file) switches on
-(`src/web/power-on.js`): it dims, and then a current leaves the supplies,
+(`src/web/power-on.js`): it is there dark from its first frame, and then a
+current leaves the supplies,
 inputs, and sources, follows the wires at one speed, divides at the
 junctions, goes through the parts, and lights up each part and its labels
 from the pin where it arrives (`power-on-path.js`, a shortest way over the
@@ -438,7 +439,10 @@ wires' ink; a crossing does not connect). It is one canvas over the
 drawing, a veil of the paper that the current cuts away and its glow in the
 accent, so the drawing itself never changes. A run takes 1 to 1.9 s and
 goes at the first press, key, or wheel (a short fade). Reduced motion skips
-it.
+it. A design never goes dark after it showed lit in the same place: from the
+Atlas it loses its light on the flight up ([`atlas.md`](atlas.md)); through
+a link, whose zoom goes into its lit picture, and for a file read again, the
+current runs over the lit drawing with no veil.
 
 Motion decorates a change and never holds its result back. A view move
 (`f`, a zoom into a linked design's bubble) lands at once at the first

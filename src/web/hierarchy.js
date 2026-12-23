@@ -59,6 +59,9 @@ let trail = [];
 // it; checking it then can take the move for leaving the hierarchy.
 let navigating = false;
 
+/** Whether a design is being opened through a link to it, or left. */
+export const openingLink = () => navigating;
+
 // ----- finding a linked design -----------------------------------------------------
 
 /** Each design the editor knows of: the workspace's, then recent ones,

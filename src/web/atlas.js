@@ -42,6 +42,7 @@ import { logLine } from './status-bar-ui.js';
 import { canvasEl } from './elements.js';
 import { commit, render, setLabelSelection, setSelection } from './main.js';
 import { setDocumentTags } from './tags-ui.js';
+import { DARK, powerOn } from './power-on.js';
 import { revealStartup } from './startup.js';
 import { exportAtlasSheet, exportPngDpi, exportPngScale } from './export-ui.js';
 import { atlasSheetSvg, sheetCaption } from './atlas-sheet.js';
@@ -153,6 +154,8 @@ const WHEEL_SETTLE_MS = 150;
 const ARRIVE_MS = 160;
 /** The desk's fade into the editor (style.css .atlas.leaving). */
 const LEAVE_MS = 180;
+/** A design that was open before switches on in this part of the time. */
+const AGAIN_PACE = 0.6;
 /** A search packs the designs it found together after typing pauses this
  *  long; each keystroke only marks and fades. */
 const ARRANGE_DELAY_MS = 400;
@@ -2920,6 +2923,8 @@ function focusTile(tile, { zoom = false } = {}) {
 
 /** How far the desk draws back when a design is at the glass. */
 const FLIGHT_PUSH = 0.1;
+/** A flight on which the design loses its light takes this much longer. */
+const FADE_STRETCH = 1.4;
 /** The desk view left last in this page, per workspace: coming back from the
  *  editor, the design lands on the desk as it was left. */
 let lastDesk = null;
@@ -2972,12 +2977,13 @@ function pushedView(rest, depth, about) {
 }
 
 /** Lift `tile` off the desk toward the glass, where it will show at `screen`
- *  (screen pixels). It starts as it lies now. */
+ *  (screen pixels). It starts as it lies now. On its way up it loses its
+ *  power, and the editor switches it on (finishClose). */
 function startFlight(tile, screen) {
   const { lift, dx = 0, dy = 0 } = liftOf(tile.id);
   state.flight = {
     id: tile.id, depth: 0, screen, from: { lift, dx, dy },
-    rest: { ...state.view }, about: { x: tile.x + tile.w / 2, y: tile.y + tile.h / 2 },
+    rest: { ...state.view }, about: { x: tile.x + tile.w / 2, y: tile.y + tile.h / 2 }, unplugged: true,
   };
 }
 
@@ -3000,8 +3006,10 @@ function steer(goal) {
   const flight = state.flight;
   flight.goal = goal;
   const from = flight.depth;
-  const duration = flightMs(flight) * Math.max(0.3, Math.min(1, Math.abs(goal - from)));
-  const ease = goal === 0 ? easeSpring : easeInOut;
+  // Up to the glass it goes at a more even speed: its light fades all the way.
+  const fades = goal === 1 && flight.unplugged;
+  const duration = flightMs(flight) * (fades ? FADE_STRETCH : 1) * Math.max(0.3, Math.min(1, Math.abs(goal - from)));
+  const ease = goal === 0 ? easeSpring : fades ? smoothstep : easeInOut;
   void animate(duration, (t) => {
     if (state.flight !== flight) return;
     flight.depth = from + (goal - from) * ease(t);
@@ -3052,6 +3060,8 @@ function drawFlight(paint, palette, w, h) {
   const tile = flight.id ? tileById(flight.id) : null;
   const entry = tile && state.entries.get(tile.id);
   paint.box({ rect: { x: 0, y: 0, w, h }, fill: dark ? '#000' : 'rgb(20, 24, 34)', fillAlpha: (dark ? 0.62 : 0.32) * smoothstep(near) });
+  // How much of its ink shows: at the glass, that of a dark design (power-on.js).
+  const power = flight.unplugged ? 1 - DARK * near : 1;
   const pane = { x: 0, y: 0, w, h };
   let design = null;
   let card;
@@ -3080,14 +3090,14 @@ function drawFlight(paint, palette, w, h) {
     const k = flight.grid.k * sheet.w / w;
     grid = { x: flight.grid.x - sheet.x / k, y: flight.grid.y - sheet.y / k, k };
   }
-  if (grid) drawGrid(paint, palette, grid, grid.k, { alpha: alpha * smoothstep(near * 1.25), clip: { ...sheet, radius } });
+  if (grid) drawGrid(paint, palette, grid, grid.k, { alpha: alpha * power * smoothstep(near * 1.25), clip: { ...sheet, radius } });
   if (design) {
     // On the GPU its ink stays sharp all the way to the glass.
     const ink = paint.vector ? inkOf(entry, true) : null;
-    if (ink && paint.inkReady(ink.key, () => inkMesh(entry))) paint.ink(ink.key, entry.box, design, 1);
+    if (ink && paint.inkReady(ink.key, () => inkMesh(entry))) paint.ink(ink.key, entry.box, design, power);
     const key = paint.vector && !ink?.picturesSvg ? null
       : IMAGE_LEVELS.slice().reverse().map((level) => bitmapKey(entry, level)).find((candidate) => paint.ready(candidate, state.bitmaps.get(candidate)));
-    if (key) paint.image(key, design, 1);
+    if (key) paint.image(key, design, power);
   }
   // In flight its edge catches the light, most of all midway.
   const glow = Math.sin(Math.PI * near) * (dark ? 0.55 : 0.35);
@@ -3516,13 +3526,15 @@ async function closeAtlas({ animate = true } = {}) {
       return;
     }
   }
-  finishClose({ animate: !!back });
+  finishClose({ animate: !!back, again: true });
 }
 
 /** Hand back to the editor; its toolbars slide in (immediately without
- *  `animate`). */
-function finishClose({ animate = true } = {}) {
+ *  `animate`). A design that came up dark switches on there (power-on.js),
+ *  in less time when it was open before (`again`). */
+function finishClose({ animate = true, again = false } = {}) {
   if (!state) return;
+  const dark = animate && !state.hurry && !!state.flight?.unplugged;
   rememberDesk();
   stopAnimation();
   clearTimeout(state.arrangeTimer);
@@ -3545,8 +3557,14 @@ function finishClose({ animate = true } = {}) {
   // way to the editor beneath, the same drawing in the same place. A short
   // fade covers what differs between a tile and the live canvas (the grid,
   // pin dots); with reduced motion it is the whole transition. Reopened
-  // meanwhile, the Atlas keeps its desk.
-  void slideChrome(document.body, false, { animate }).then(() => {
+  // meanwhile, the Atlas keeps its desk. A dark design is the same on both,
+  // so the desk gives way immediately, for the current to show.
+  const slid = slideChrome(document.body, false, { animate });
+  if (dark) {
+    rootEl.classList.add('leaving');
+    powerOn({ pace: again ? AGAIN_PACE : 1 });
+  }
+  void slid.then(() => {
     if (state) return;
     rootEl.classList.add('leaving');
     setTimeout(() => {
