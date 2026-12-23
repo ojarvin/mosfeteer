@@ -10,6 +10,10 @@ import {
   symbol,
 } from '../src/core/analysis/rational.js';
 import { applyApproximations } from '../src/core/analysis/approximation.js';
+import { evaluateExpression } from '../src/core/analysis/bode.js';
+import { analyzeSmallSignalV2 } from '../src/core/analysis/engine.js';
+import { runCommand } from '../src/core/commands.js';
+import { Circuit } from '../src/core/model.js';
 
 const s = symbol('s');
 
@@ -102,4 +106,20 @@ test('an r_o dominates the 1/g_m beside it: a reciprocal counts in the g_m r_o >
   assert.deepEqual(verdict, { dominated: true, devices: ['M3'] });
   // A resistor is not an r_o: g_m R_D >> 1 does not follow.
   assert.equal(intrinsicallyDominates(symbol('RD'), power(symbol('gm3'), -1), { devices, gmroLarge: true }).dominated, false);
+});
+
+test('g_m r_o >> 1 keeps a term that counts when larger terms cancel each other', () => {
+  // Two common-gate devices in a cascode, seen from the source of a third: the solve
+  // gives the denominator as a difference of products with equal leading terms.
+  const circuit = new Circuit();
+  for (const line of ['add nmos M1 --at 0 0', 'add nmos M3 --at 400 0', 'add nmos M2 --at 800 0', 'add resistor R1 --at 0 400 --rot 90', 'add input IN --at 600 400', 'add output OUT --at 1200 0',
+    'add ground GND --at 0 800', 'add supply VDD --at 400 -400',
+    'connect M1.g GND.gnd', 'connect R1.b GND.gnd', 'connect M1.s R1.a', 'connect M1.d M3.s', 'connect M3.g VDD.p', 'connect M2.g VDD.p', 'connect M3.d M2.d', 'connect M2.d OUT.p', 'connect M2.s IN.p']) runCommand(circuit, line);
+  const options = { input: 'IN', output: 'OUT', ignoreBodyEffect: true, millerApproximation: false };
+  const { input } = analyzeSmallSignalV2(circuit, options);
+  const values = { R1: 50, gm1: 1, gm2: 2, gm3: 3, ro1: 1e7, ro2: 2e7, ro3: 3e7 };
+  const exact = evaluateExpression(input.exact.expression, values);
+  const approximate = evaluateExpression(input.expression, values);
+  assert.ok(Math.abs(approximate / exact - 1) < 1e-5, `${input.equations[0]}: ${approximate}, exact ${exact}`);
+  assert.notEqual(input.equations[0], analyzeSmallSignalV2(circuit, { ...options, gmroLarge: false }).input.equations[0]);
 });
