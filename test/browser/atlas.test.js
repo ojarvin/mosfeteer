@@ -434,6 +434,85 @@ describe('Atlas and linked designs', { skip: browserSkip() }, () => {
     }
   });
 
+  test('an animation draws the desk one time a frame', async () => {
+    await h.open('top');
+    await openDesk();
+    await stillDesk(h);
+    await motion();
+    try {
+      // The desk's first act in each drawing is to fill its canvas.
+      const counts = await h.evaluate(`new Promise((resolve) => {
+        const canvas = document.getElementById('atlas-desk');
+        const fill = CanvasRenderingContext2D.prototype.fillRect;
+        let drawn = 0;
+        CanvasRenderingContext2D.prototype.fillRect = function (x, y, w, h) {
+          if (this.canvas === canvas && x === 0 && y === 0 && w === canvas.clientWidth && h === canvas.clientHeight) drawn += 1;
+          return fill.call(this, x, y, w, h);
+        };
+        const counts = [];
+        const step = () => {
+          counts.push(drawn);
+          drawn = 0;
+          if (counts.length < 12) requestAnimationFrame(step);
+          else { CanvasRenderingContext2D.prototype.fillRect = fill; resolve(counts); }
+        };
+        document.getElementById('atlas').dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+        document.getElementById('atlas').dispatchEvent(new KeyboardEvent('keydown', { key: 'z', bubbles: true }));
+        requestAnimationFrame(step);
+      })`);
+      assert.ok(counts.slice(2).some((n) => n > 0), `the view moves: ${counts.join(' ')}`);
+      assert.ok(counts.slice(2, 10).every((n) => n <= 1), `one drawing a frame: ${counts.join(' ')}`);
+    } finally {
+      await stillness();
+      await atlasKey('f');
+    }
+  });
+
+  test('a Ctrl+click takes the one picked design out of the pick; a Ctrl key of the browser changes nothing on the desk', async () => {
+    await h.open('top');
+    await openDesk();
+    await atlasKey('Escape');
+    const click = async (name) => {
+      const { screen } = (await snapshot()).tiles.find((t) => t.name === name);
+      const [x, y] = [screen.x + screen.w / 2, screen.y + screen.h / 2];
+      await h.mouse('mousePressed', x, y, { modifiers: 2 });
+      await h.mouse('mouseReleased', x, y, { modifiers: 2 });
+    };
+    const picked = async () => (await snapshot()).tiles.filter((t) => t.selected).map((t) => t.name);
+    await click('alpha');
+    assert.deepEqual(await picked(), ['alpha']);
+    await click('alpha');
+    assert.deepEqual(await picked(), [], 'the same click takes it out');
+    // Two picked and one taken out: one Esc lets go of the one left.
+    await click('alpha');
+    await stillDesk(h);
+    await click('beta');
+    await stillDesk(h);
+    await click('beta');
+    assert.deepEqual(await picked(), ['alpha']);
+    await atlasKey('Escape');
+    assert.deepEqual(await picked(), []);
+    const links = () => h.evaluate(`document.getElementById('atlas-links').getAttribute('aria-checked')`);
+    const before = await links();
+    await atlasKey('l', { ctrlKey: true });
+    assert.equal(await links(), before);
+  });
+
+  test('the Atlas left in the middle of a drag keeps nothing of the drag', async () => {
+    await h.open('top');
+    await openDesk();
+    const pressed = async (button) => {
+      await h.mouse('mousePressed', 700, 500, { button });
+      await h.mouse('mouseMoved', 760, 560, { button });
+    };
+    await pressed('left');
+    assert.equal(await h.evaluate(`document.getElementById('atlas').classList.contains('panning')`), true);
+    await atlasKey('Backspace');
+    await h.until(`${h.module('atlas.js')}.then((m) => !m.atlasSnapshot())`, 10000);
+    await h.mouse('mouseReleased', 760, 560);
+    assert.equal(await h.evaluate(`document.getElementById('atlas').classList.contains('panning')`), false);
+  });
+
   test('Shift+Backspace mid-flight turns the flight around from where it is, every way', async () => {
     await h.open('top');
     await closeDesk();

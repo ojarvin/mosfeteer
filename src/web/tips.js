@@ -185,13 +185,14 @@ export class TipBook {
 
   /** Record that `event` happened at `now` (ms). Returns the tip to show, or
    *  null. Using a feature retires its tip before anything else is decided.
-   *  `touch`: the user works with a finger or a pen. */
-  note(event, now, { touch = false } = {}) {
+   *  `touch`: the user works with a finger or a pen. `quiet`: no tip can
+   *  show now, so none is counted as shown. */
+  note(event, now, { touch = false, quiet = false } = {}) {
     if (!TIP_EVENTS.has(event)) return null;
     const { state } = this;
     state.seen[event] = (state.seen[event] || 0) + 1;
     for (const tip of TIPS) if (tip.retiredBy === event) this.retire(tip.id);
-    if (state.off || this.sessionShown.length >= TIPS_PER_SESSION || now - this.lastShownAt < TIP_COOLDOWN_MS) return null;
+    if (quiet || state.off || this.sessionShown.length >= TIPS_PER_SESSION || now - this.lastShownAt < TIP_COOLDOWN_MS) return null;
     const tip = TIPS.find((candidate) => candidate.trigger === event
       && !!candidate.touch === touch
       && !state.retired.includes(candidate.id)

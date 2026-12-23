@@ -64,11 +64,24 @@ function setSelectedLabelAlign(align) {
   render();
 }
 
-function selectedWireTargets() {
-  return [...editor.selectedWires].map((key) => {
-    const wire = keyToWire(key);
-    return wire ? { net: editor.circuit.nets.get(wire.netId), key: `${wire.branch}:${wire.segment}` } : null;
-  }).filter((item) => item?.net);
+function selectedWireTargetKeys() {
+  const keys = new Set(editor.selectedWires);
+  if (editor.selectedWire) keys.add(`${editor.selectedWire.netId}:${editor.selectedWire.branch}:${editor.selectedWire.segment}`);
+  return [...keys];
+}
+
+const selectedNets = () => [...editor.selectedNets].map((id) => editor.circuit.nets.get(id)).filter(Boolean);
+
+/** What a style goes on: the selected parts, labels, and nets (`objects`),
+ *  and each selected wire segment as its net and its key there. */
+function styleTargets() {
+  return {
+    objects: [...selectedComps(), ...selectedLabels(), ...selectedNets()],
+    wireTargets: selectedWireTargetKeys().map((id) => {
+      const wire = keyToWire(id);
+      return wire ? { net: editor.circuit.nets.get(wire.netId), key: `${wire.branch}:${wire.segment}` } : null;
+    }).filter((item) => item?.net),
+  };
 }
 
 export function styleDefaults(field) {
@@ -151,16 +164,10 @@ function applyWireTargetStyle(net, key, style) {
   }
 }
 
-function selectedWireTargetKeys() {
-  const keys = new Set(editor.selectedWires);
-  if (editor.selectedWire) keys.add(`${editor.selectedWire.netId}:${editor.selectedWire.branch}:${editor.selectedWire.segment}`);
-  return [...keys];
-}
-
 export function selectedStyleSource() {
   const comps = selectedComps();
   const labels = selectedLabels();
-  const nets = [...editor.selectedNets].map((id) => editor.circuit.nets.get(id)).filter(Boolean);
+  const nets = selectedNets();
   const wireKeys = selectedWireTargetKeys();
   const total = comps.length + labels.length + nets.length + wireKeys.length;
   if (total !== 1) return null;
@@ -214,8 +221,8 @@ const TEXT_FIELDS = ['bold', 'italic', 'mono', 'align'];
 export function pasteStyleChoices() {
   const style = editor.clipboard?.style;
   if (!style) return [];
-  const objects = [...selectedComps(), ...selectedLabels(), ...[...editor.selectedNets].map((id) => editor.circuit.nets.get(id)).filter(Boolean)];
-  const wires = selectedWireTargets().length > 0 || !!editor.selectedWire;
+  const { objects, wireTargets } = styleTargets();
+  const wires = wireTargets.length > 0;
   const text = selectedTextTargets().labels.length > 0;
   const takes = (field) => {
     if (TEXT_FIELDS.includes(field)) return text;
@@ -239,15 +246,7 @@ export function pasteStyleFields(fields) {
 }
 
 function applyStyleToSelected(style) {
-  const comps = selectedComps();
-  const labels = selectedLabels();
-  const wireTargets = selectedWireTargets();
-  const nets = [...editor.selectedNets].map((id) => editor.circuit.nets.get(id)).filter(Boolean);
-  if (editor.selectedWire) {
-    const net = editor.circuit.nets.get(editor.selectedWire.netId);
-    if (net) wireTargets.push({ net, key: `${editor.selectedWire.branch}:${editor.selectedWire.segment}` });
-  }
-  const objects = [...comps, ...labels, ...nets];
+  const { objects, wireTargets } = styleTargets();
   if (!objects.length && !wireTargets.length) {
     logLine('nothing selected for style paste');
     return false;
@@ -293,15 +292,7 @@ export function pasteStyle() {
 
 /** Set one style field on each object of the selection that has it. */
 export function applySelectedStyle(field, value) {
-  const comps = selectedComps();
-  const labels = selectedLabels();
-  const wireTargets = selectedWireTargets();
-  const nets = [...editor.selectedNets].map((id) => editor.circuit.nets.get(id)).filter(Boolean);
-  if (editor.selectedWire) {
-    const net = editor.circuit.nets.get(editor.selectedWire.netId);
-    if (net) wireTargets.push({ net, key: `${editor.selectedWire.branch}:${editor.selectedWire.segment}` });
-  }
-  const objects = [...comps, ...labels, ...nets];
+  const { objects, wireTargets } = styleTargets();
   if (!objects.length && !wireTargets.length) return;
   if (field === 'color' || field === 'width') noteTip('style-set');
   const next = value || styleDefaults(field);
@@ -323,12 +314,7 @@ export function applySelectedStyle(field, value) {
 /** The selection's shared style, or null when nothing styleable is selected.
  * A field the selection disagrees on reads as ''. */
 export function selectionStyleState() {
-  const wireTargets = selectedWireTargets();
-  if (editor.selectedWire) {
-    const net = editor.circuit.nets.get(editor.selectedWire.netId);
-    if (net) wireTargets.push({ net, key: `${editor.selectedWire.branch}:${editor.selectedWire.segment}` });
-  }
-  const objects = [...selectedComps(), ...selectedLabels(), ...[...editor.selectedNets].map((id) => editor.circuit.nets.get(id)).filter(Boolean)];
+  const { objects, wireTargets } = styleTargets();
   if (!objects.length && !wireTargets.length) return null;
   const hasWireSelection = wireTargets.length > 0 || editor.selectedNets.size > 0;
   const common = (values) => (values.length && values.every((v) => v === values[0]) ? values[0] : '');
@@ -354,10 +340,10 @@ export function selectionStyleState() {
   };
 }
 
-/** Reflect a selection style in one set of style controls: the side panel's
- * or the context menu's strip, which share their data attributes. */
 const sameColor = (a, b) => a === b || (!!colorToken(a) && colorToken(a) === colorToken(b));
 
+/** Reflect a selection style in one set of style controls: the side panel's
+ * or the context menu's strip, which share their data attributes. */
 export function syncStyleControls(root, state) {
   const pressed = (button, on) => button.setAttribute('aria-pressed', String(on));
   const lineRow = root.querySelector('[data-style-row="line"]');

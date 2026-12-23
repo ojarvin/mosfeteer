@@ -21,7 +21,7 @@ import { syncThemeColor } from './web-app.js';
 import { saveCircuit } from './document-session.js';
 import { editor } from './editor-state.js';
 import { removeAllNetHighlights } from './annotation-tools.js';
-import { activateAlign, activateAnnotation, activateCopy, activateDelete, activateHighlight, activateSketch, activateMove, activateNetLabel, activatePlace, activateSelect, activateShapeAnnotation, activateTable, activateWire, hasWireDraft, interactionState, render, restackSelected, selectedTransform } from './main.js';
+import { activateAlign, activateAnnotation, activateCopy, activateDelete, activateHighlight, activateSketch, activateMove, activateNetLabel, activatePlace, activateSelect, activateShapeAnnotation, activateTable, activateWire, hasWireDraft, interactionState, render } from './main.js';
 import { setAttr, darkTheme } from './dom.js';
 
 // The top toolbar drops button text in stages as its row runs out of space (see
@@ -95,49 +95,28 @@ function openHighlightToolMenu(x, y) {
   (menu.querySelector('.context-menu-group button:not(:disabled)') || menu.querySelector('button:not(:disabled)'))?.focus();
 }
 
-const TOOLBAR_IDS = {
-  normal: ['btn-mode-select', 'btn-select', 'mode-select'],
-  place: ['btn-place', 'btn-insert', 'btn-mode-place', 'tool-place', 'tool-insert', 'mode-place'],
-  wire: ['btn-wire', 'btn-mode-wire', 'tool-wire', 'mode-wire'],
-  move: ['btn-move', 'btn-mode-move', 'tool-move', 'mode-move'],
-  'move-detached': ['btn-move-detached', 'btn-detach-move', 'btn-mode-detach-move', 'btn-detached-move', 'tool-move-detached', 'mode-detached-move'],
-  copy: ['btn-copy', 'btn-mode-copy', 'tool-copy', 'mode-copy'],
-  delete: ['btn-delete', 'btn-mode-delete', 'tool-delete', 'mode-delete'],
-  'send-back': ['btn-send-back'],
-  'bring-front': ['btn-bring-front'],
-  'net-label': ['btn-net-label', 'btn-mode-net-label', 'tool-net-label', 'mode-net-label'],
-  highlight: ['btn-mode-highlight'],
-  sketch: ['btn-mode-sketch'],
-  annotation: ['btn-annotation', 'btn-mode-annotation', 'tool-annotation', 'mode-annotation'],
-  arrow: ['btn-arrow', 'btn-mode-arrow', 'tool-arrow', 'mode-arrow'],
-  box: ['btn-box', 'btn-mode-box', 'tool-box', 'mode-box'],
-  circle: ['btn-mode-circle'],
-  line: ['btn-line', 'btn-mode-line', 'tool-line', 'mode-line'],
-  rotate: ['btn-rotate', 'tool-rotate'],
-  'mirror-x': ['btn-mirror-x', 'btn-mirror-horizontal', 'tool-mirror-x', 'tool-mirror-horizontal'],
-  'mirror-y': ['btn-mirror-y', 'btn-mirror-vertical', 'tool-mirror-y', 'tool-mirror-vertical'],
-  check: ['btn-check', 'btn-evaluate', 'tool-check'],
-  save: ['btn-save', 'btn-save-circuit', 'tool-save'],
-};
+/** The rail button of each tool (`interactionState().toolbar`). */
+const TOOL_BUTTONS = new Map(Object.entries({
+  normal: 'btn-mode-select',
+  place: 'btn-mode-place',
+  wire: 'btn-mode-wire',
+  move: 'btn-mode-move',
+  'move-detached': 'btn-mode-detach-move',
+  copy: 'btn-mode-copy',
+  align: 'btn-mode-align',
+  delete: 'btn-mode-delete',
+  'net-label': 'btn-mode-net-label',
+  highlight: 'btn-mode-highlight',
+  sketch: 'btn-mode-sketch',
+  annotation: 'btn-mode-annotation',
+  arrow: 'btn-mode-arrow',
+  box: 'btn-mode-box',
+  circle: 'btn-mode-circle',
+  line: 'btn-mode-line',
+}).map(([tool, id]) => [tool, document.getElementById(id)]).filter(([, button]) => button));
 
-/** Elements matched by `selectors`, cached: the toolbars are static markup and
- * each repaint syncs them, so re-query only after a cached node was removed. */
-const staticElementCache = new Map();
-
-function staticElements(key, selectors) {
-  const cached = staticElementCache.get(key);
-  if (cached && cached.every((el) => el.isConnected)) return cached;
-  const found = [...new Set(selectors().flatMap((selector) => [...document.querySelectorAll(selector)]))];
-  staticElementCache.set(key, found);
-  return found;
-}
-
-function toolbarElements(action) {
-  return staticElements(`toolbar:${action}`, () => [
-    ...(TOOLBAR_IDS[action] || []).map((id) => `#${id}`),
-    `[data-interaction="${action}"]`, `[data-tool="${action}"]`, `[data-mode="${action}"]`, `[data-action="${action}"]`,
-  ]);
-}
+/** The button of each wire shape. */
+const ROUTE_BUTTONS = new Map(['orthogonal', 'diagonal'].map((shape) => [shape, document.getElementById(`btn-route-${shape}`)]).filter(([, button]) => button));
 
 /** Briefly pulse a rail button to confirm a tool or wire-shape change. */
 function flashToolButton(button) {
@@ -153,46 +132,35 @@ let lastToolbarState = null;
 let lastModeToolbarControl = null;
 
 function modeToolbarControlFor(state) {
-  if (!modeToolbarEl) return null;
-  const direct = toolbarElements(state.toolbar).find((el) => (
-    el.classList.contains('mode-control')
-    && !el.hidden
-    && el.closest('.mode-toolbar') === modeToolbarEl
-  ));
-  if (direct) return direct;
+  const button = TOOL_BUTTONS.get(state.toolbar);
+  if (!modeToolbarEl || !button) return null;
+  if (!button.hidden && modeToolbarEl.contains(button)) return button;
   // A tool in a strip shows on the strip's slot.
-  const held = toolbarElements(state.toolbar);
-  return railFlyouts.find(({ flyout }) => held.some((el) => flyout.contains(el)))?.proxy || null;
+  return railFlyouts.find(({ flyout }) => flyout.contains(button))?.proxy || null;
 }
 
 // Text, arrow, box, and line share one rail slot. The slot shows the last-used
 // tool and activates it on click; hover, right-click, or a long press opens
 // the strip with all of them. The real tool buttons live in the strip, so their
-// bindings and pressed state are unchanged.
-const RAIL_FLYOUT_TOOLS = ['annotation', 'arrow', 'box', 'circle', 'line'];
-
+// bindings and pressed state are unchanged. The small-screen layout puts the net
+// label in the strip too (compact-layout.js).
 let railFlyoutTool = 'annotation';
 
-function railFlyoutButton(tool) {
-  return railFlyoutEl?.querySelector(`[data-action="${tool}"]`) || null;
-}
-
 function syncRailFlyout(state) {
-  if (!railFlyoutProxyEl) return;
-  // The small-screen layout puts the net label in the strip too (compact-layout.js).
-  const inStrip = RAIL_FLYOUT_TOOLS.includes(state.toolbar) || toolbarElements(state.toolbar).some((el) => railFlyoutEl?.contains(el));
-  if (inStrip) railFlyoutTool = state.toolbar;
-  const active = inStrip;
+  if (!railFlyoutProxyEl || !railFlyoutEl) return;
+  const button = TOOL_BUTTONS.get(state.toolbar);
+  const active = !!button && railFlyoutEl.contains(button);
+  if (active) railFlyoutTool = state.toolbar;
   const tools = document.getElementById('btn-rail-tools');
   const toolsFlyout = document.getElementById('tools-flyout');
   if (tools && toolsFlyout) {
-    const inTools = toolbarElements(state.toolbar).some((el) => toolsFlyout.contains(el));
+    const inTools = !!button && toolsFlyout.contains(button);
     setAttr(tools, 'aria-pressed', String(inTools));
     tools.classList.toggle('active', inTools);
   }
   setAttr(railFlyoutProxyEl, 'aria-pressed', String(active));
   railFlyoutProxyEl.classList.toggle('active', active);
-  const source = railFlyoutButton(railFlyoutTool);
+  const source = TOOL_BUTTONS.get(railFlyoutTool);
   const icon = railFlyoutProxyEl.querySelector('.button-icon');
   if (source && icon && railFlyoutProxyEl.dataset.icon !== source.dataset.icon) {
     railFlyoutProxyEl.dataset.icon = source.dataset.icon;
@@ -330,87 +298,37 @@ function revealModeToolbarControl(control) {
   }
 }
 
+function setPressed(button, on) {
+  setAttr(button, 'aria-pressed', String(on));
+  setAttr(button, 'aria-current', String(on));
+  button.classList.toggle('active', on);
+}
+
+let canvasModeClass = null; // the class of the mode that the canvas has now
+
 /** Apply all interaction affordances from one derived state. */
 export function syncInteractionUI() {
   const state = interactionState();
   const modeControl = modeToolbarControlFor(state);
-  if (lastToolbarState !== null && state.toolbar !== lastToolbarState) {
-    for (const el of toolbarElements(state.toolbar)) {
-      if (el.classList.contains('mode-control') && !el.hidden) flashToolButton(el);
-    }
-  }
+  if (lastToolbarState !== null && state.toolbar !== lastToolbarState) flashToolButton(TOOL_BUTTONS.get(state.toolbar));
   if (modeControl && modeControl !== lastModeToolbarControl) revealModeToolbarControl(modeControl);
   lastToolbarState = state.toolbar;
   lastModeToolbarControl = modeControl;
-  for (const action of Object.keys(TOOLBAR_IDS)) {
-    const active = state.toolbar === action;
-    for (const el of toolbarElements(action)) {
-      setAttr(el, 'aria-pressed', String(active));
-      setAttr(el, 'aria-current', String(active));
-      el.classList.toggle('active', active);
-    }
-  }
-  for (const kind of ['orthogonal', 'diagonal']) {
-    // Like the annotation strip, a shape reads as pressed only when it is the
-    // tool in use.
-    const active = editor.routeMode === kind && state.toolbar === 'wire';
-    for (const el of routeModeElements(kind)) {
-      setAttr(el, 'aria-pressed', String(active));
-      setAttr(el, 'aria-current', String(active));
-      if (el.tagName === 'INPUT') el.checked = active;
-      el.classList.toggle('active', active);
-    }
-  }
-  for (const id of ['routing-mode', 'route-mode', 'route-mode-select', 'route-choice']) {
-    const select = document.getElementById(id);
-    if (select?.tagName === 'SELECT') select.value = editor.routeMode;
-  }
+  for (const [tool, button] of TOOL_BUTTONS) setPressed(button, state.toolbar === tool);
+  // Like the annotation strip, a shape reads as pressed only when it is the
+  // tool in use.
+  for (const [shape, button] of ROUTE_BUTTONS) setPressed(button, editor.routeMode === shape && state.toolbar === 'wire');
   // Toggle only real changes: rewriting the canvas class invalidates style
   // for the whole drawing, and this runs on each repaint.
-  for (const name of ['mode-normal', 'mode-place', 'mode-insert', 'mode-wire', 'mode-move', 'mode-detached-move', 'mode-copy', 'mode-delete', 'mode-net-label', 'mode-highlight', 'mode-sketch', 'mode-annotation']) {
-    canvasEl.classList.toggle(name, name === state.canvasClass);
+  if (state.canvasClass !== canvasModeClass) {
+    if (canvasModeClass) canvasEl.classList.remove(canvasModeClass);
+    canvasModeClass = state.canvasClass;
+    canvasEl.classList.add(canvasModeClass);
   }
-  canvasEl.classList.toggle(state.canvasClass, true);
   canvasEl.classList.toggle('wire-mode', !!editor.wire || state.canvasClass === 'wire-mode');
   syncRailFlyout(state);
   syncToolCursor(state);
   return state;
-}
-
-const ROUTE_MODE_IDS = {
-  orthogonal: ['route-orthogonal', 'route-mode-orthogonal', 'btn-route-orthogonal', 'btn-route-ortho', 'btn-orthogonal-route'],
-  diagonal: ['route-diagonal', 'route-mode-diagonal', 'btn-route-diagonal', 'btn-diagonal-route'],
-};
-
-function routeModeElements(kind) {
-  return staticElements(`route:${kind}`, () => [
-    ...(ROUTE_MODE_IDS[kind] || []).map((id) => `#${id}`),
-    `[data-route-mode="${kind}"]`, `[data-route="${kind}"]`,
-  ]);
-}
-
-function routeChoiceContainers() {
-  return ['route-mode-controls', 'route-controls', 'route-choice', 'route-mode']
-    .map((id) => document.getElementById(id)).filter(Boolean)
-    .filter((el) => !['SELECT', 'INPUT', 'BUTTON'].includes(el.tagName));
-}
-
-function exposeRouteChoice() {
-  editor.routeChoiceExposed = true;
-  for (const el of routeChoiceContainers()) {
-    el.hidden = false;
-    el.classList.add('exposed');
-    el.setAttribute('aria-expanded', 'true');
-  }
-  for (const kind of ['orthogonal', 'diagonal']) for (const el of routeModeElements(kind)) el.hidden = false;
-  for (const id of ['btn-route-mode', 'route-mode-toggle', 'btn-route-choice']) {
-    const el = document.getElementById(id);
-    if (el) el.setAttribute('aria-expanded', 'true');
-  }
-  for (const id of ['routing-mode', 'route-mode', 'route-mode-select', 'route-choice']) {
-    const el = document.getElementById(id);
-    if (el) el.hidden = false;
-  }
 }
 
 function setRouteMode(next, announce = true) {
@@ -423,13 +341,6 @@ function setRouteMode(next, announce = true) {
     // status text or a preview.
     editor.wire.routeStyle = wanted;
     editor.wire.allowDiagonal = wanted === 'diagonal';
-  }
-  exposeRouteChoice();
-  for (const kind of ['orthogonal', 'diagonal']) {
-    for (const el of routeModeElements(kind)) {
-      if (el.tagName === 'INPUT') el.checked = kind === wanted;
-      el.setAttribute('aria-pressed', kind === wanted ? 'true' : 'false');
-    }
   }
   syncWireButtonRouteMode(announce);
   if (announce) logLine(`Route mode: ${wanted}.${hasWireDraft() ? ' The current wire changed too.' : ''}`);
@@ -448,7 +359,6 @@ function syncWireButtonRouteMode(flash = false) {
 }
 
 export function toggleRouteMode() {
-  exposeRouteChoice();
   setRouteMode(editor.routeMode === 'orthogonal' ? 'diagonal' : 'orthogonal');
 }
 
@@ -460,12 +370,9 @@ function bindInteractionControls() {
     wire: activateWire,
     move: () => activateMove('connected'),
     'move-detached': () => activateMove('detached'),
-    'detach-move': () => activateMove('detached'),
     copy: activateCopy,
     delete: activateDelete,
     align: activateAlign,
-    'send-back': () => restackSelected('back'),
-    'bring-front': () => restackSelected('front'),
     'net-label': activateNetLabel,
     highlight: activateHighlight,
     // The Sketch button, like j, arms the tool or leaves it.
@@ -475,44 +382,12 @@ function bindInteractionControls() {
     box: () => activateShapeAnnotation('box'),
     circle: () => activateShapeAnnotation('circle'),
     line: () => activateShapeAnnotation('line'),
-    rotate: () => selectedTransform('rotate'),
-    'mirror-x': () => selectedTransform('mirror-x'),
-    'mirror-y': () => selectedTransform('mirror-y'),
-    check: runCheck,
-    save: saveCircuit,
   };
-  for (const [action, fn] of Object.entries(actions)) {
-    for (const el of toolbarElements(action)) {
-      if (el.dataset.interactionBound) continue;
-      el.dataset.interactionBound = 'true';
-      el.addEventListener('click', (ev) => { ev.preventDefault(); fn(); });
-    }
+  for (const [tool, button] of TOOL_BUTTONS) button.addEventListener('click', (ev) => { ev.preventDefault(); actions[tool](); });
+  for (const [id, action] of [['btn-save', saveCircuit], ['btn-check', runCheck]]) {
+    document.getElementById(id)?.addEventListener('click', (ev) => { ev.preventDefault(); action(); });
   }
-
-  for (const kind of ['orthogonal', 'diagonal']) {
-    for (const el of routeModeElements(kind)) {
-      if (el.tagName === 'INPUT' && el.checked) editor.routeMode = kind;
-      if (el.dataset.routeBound) continue;
-      el.dataset.routeBound = 'true';
-      el.addEventListener('click', (ev) => { ev.preventDefault(); setRouteMode(kind); });
-      if (el.tagName === 'INPUT') el.addEventListener('change', () => { if (el.checked) setRouteMode(kind); });
-    }
-  }
-  const select = ['routing-mode', 'route-mode', 'route-mode-select', 'route-choice'].map((id) => document.getElementById(id)).find((el) => el?.tagName === 'SELECT');
-  if (select && !select.dataset.routeBound) {
-    if (select.value === 'diagonal' || select.value === 'orthogonal') editor.routeMode = select.value;
-    select.dataset.routeBound = 'true';
-    select.addEventListener('change', () => setRouteMode(select.value));
-  }
-  for (const el of ['btn-route-mode', 'route-mode-toggle', 'btn-route-choice', 'route-mode']
-    .map((id) => document.getElementById(id)).filter(Boolean)) {
-    if (el.dataset.routeBound) continue;
-    el.dataset.routeBound = 'true';
-    el.addEventListener('click', (ev) => { ev.preventDefault(); toggleRouteMode(); });
-  }
-  // Normalize each route control after reading the initial choice so the
-  // selector, radio/button affordances, and the persistent draft state start
-  // from one value.
+  for (const [shape, button] of ROUTE_BUTTONS) button.addEventListener('click', (ev) => { ev.preventDefault(); setRouteMode(shape); });
   setRouteMode(editor.routeMode, false);
 }
 
@@ -773,7 +648,7 @@ export function installToolbarUi() {
 
   railFlyoutProxyEl?.addEventListener('click', (ev) => {
     ev.preventDefault();
-    railFlyoutButton(railFlyoutTool)?.click();
+    TOOL_BUTTONS.get(railFlyoutTool)?.click();
   });
 
   // The wire shapes share the Wire rail slot the way the annotation tools share

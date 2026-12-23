@@ -596,6 +596,22 @@ describe('timing diagram arrows, marks and spans', { skip: browserSkip() }, () =
     assert.deepEqual(edges, edges.map(() => edges[0]));
   });
 
+  test('Read beats follows the beats of the design; a browser key with Ctrl changes no slot', async () => {
+    await h.open('phased');
+    if (!await h.evaluate(`!!document.querySelector('.timing-dialog')`)) await h.key('K', { shiftKey: true });
+    await h.until(`!!document.querySelector('.timing-grid')`);
+    const disabled = () => h.evaluate(`[...document.querySelectorAll('.timing-dialog button')].find((b) => b.textContent.trim() === 'Read beats' || b.getAttribute('aria-label') === 'Read beats').disabled`);
+    assert.equal(await disabled(), true);
+    await h.evaluate(`[...document.querySelectorAll('.timing-dialog button')].find((b) => b.textContent.trim() === 'Make beats').click()`);
+    await h.until(`${h.module('editor-state.js')}.then((m) => m.editor.circuit.beats.length > 0)`);
+    await h.settle();
+    assert.equal(await disabled(), false, 'beats made here can be read');
+    const before = JSON.stringify(await spec());
+    await h.evaluate(`(() => { const grid = document.querySelector('.timing-grid'); grid.focus(); for (const key of ['0', '1', 'l', '+', '[']) grid.dispatchEvent(new KeyboardEvent('keydown', { key, ctrlKey: true, bubbles: true, cancelable: true })); })()`);
+    assert.equal(JSON.stringify(await spec()), before);
+    await h.key('Escape');
+  });
+
   test('Space in a diagram with no rows does nothing', async () => {
     await h.evaluate(`window.__load(${JSON.stringify(new Circuit().toJSON())})`);
     await h.evaluate(`document.querySelector('.timing-grid')?.getClientRects().length || document.getElementById('btn-window-timing').click()`);
