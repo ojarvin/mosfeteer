@@ -13,7 +13,7 @@ import {
   stripProvenanceMarkers,
   structuralKey,
 } from './present.js';
-import { add, infinity, integer, multiply, polynomialCoefficients, power, rationalFunction, rationalMultiply, symbol } from './rational.js';
+import { add, infinity, integer, isMinusOne, isOne, isZero, mentions, multiply, polynomialCoefficients, power, rationalFunction, rationalMultiply, symbol } from './rational.js';
 import { chooseDefinitions, nameDefinitions, symbolsIn } from './definitions.js';
 
 const QUANTITIES = Object.freeze([
@@ -483,17 +483,9 @@ const PROVENANCE_SPLIT = '\u0000';
 
 /** A term whose own top level is a sum needs parentheses after a prefix. */
 function topLevelSum(value) {
-  if (value?.kind === 'add') return true;
-  return value?.kind === 'rational' && value.denominator?.kind === 'number'
-    && value.denominator.numerator === value.denominator.denominator && value.numerator?.kind === 'add';
+  return plainValue(value)?.kind === 'add';
 }
 
-/**
- * One noise density row: the row's prefix (`4kT` or `1/f`) times one term
- * per generator, kept apart so each device's share stays readable. The
- * provenance render joins the terms' own renders, so it always describes the
- * displayed string.
- */
 /** `[base, exponent]` pairs of a product or quotient; numbers stay out. */
 function factorPairs(value, sign = 1) {
   if (value?.kind === 'rational') return [...factorPairs(value.numerator, sign), ...factorPairs(value.denominator, -sign)];
@@ -578,10 +570,15 @@ function carriesAddition(value) {
 function worthFactoring(factored, row) {
   if (!factored) return null;
   const { numerator } = factored.common;
-  const unitNumerator = numerator?.kind === 'number' && numerator.numerator === numerator.denominator;
-  return row.kind === 'flicker' || carriesAddition(factored.common) || !unitNumerator ? factored : null;
+  return row.kind === 'flicker' || carriesAddition(factored.common) || !isOne(numerator) ? factored : null;
 }
 
+/**
+ * One noise density row: the row's prefix (`4kT` or `1/f`) times one term
+ * per generator, kept apart so each device's share stays readable. The
+ * provenance render joins the terms' own renders, so it always describes the
+ * displayed string.
+ */
 function noiseRow(row, presentation = {}) {
   const approximate = row.terms.some(({ expression, exactExpression }) => !sameValue(expression, exactExpression));
   const relation = approximate ? '\\approx' : '=';
@@ -834,7 +831,6 @@ function definitionEntry(presentation, report = {}) {
   };
 }
 
-/** The expressions a displayed row renders. */
 /** Whether an expression reads with a minus in front. */
 function readsNegative(value) {
   if (value?.kind === 'number') return value.numerator < 0n;
@@ -847,7 +843,7 @@ const factorList = (value) => (value?.kind === 'multiply' ? value.factors : [val
 
 /** A rational over one as its numerator. */
 function plainValue(value) {
-  return value?.kind === 'rational' && value.denominator?.kind === 'number' && value.denominator.numerator === value.denominator.denominator ? value.numerator : value;
+  return value?.kind === 'rational' && isOne(value.denominator) ? value.numerator : value;
 }
 
 /**
@@ -858,10 +854,13 @@ function plainValue(value) {
  * The pieces of `pieceRow`.
  */
 function powerPieces(polynomial, variable = 's') {
-  const factors = factorList(plainValue(polynomial));
-  const constant = factors.filter((factor) => !carriesVariable(factor, variable));
+  const whole = plainValue(polynomial);
+  // With no s it is one value, shown as each other value is: -g_{m1} R_{D}.
+  if (!mentions(whole, variable)) return isZero(whole) ? null : { pieces: [{ value: whole }], values: [whole], count: 1 };
+  const factors = factorList(whole);
+  const constant = factors.filter((factor) => !mentions(factor, variable));
   let byPower = new Map([[0, integer(1)]]);
-  for (const factor of factors.filter((f) => carriesVariable(f, variable))) {
+  for (const factor of factors.filter((f) => mentions(f, variable))) {
     const coefficients = polynomialCoefficients(factor, variable);
     if (!coefficients?.length) return null;
     const next = new Map();
@@ -873,12 +872,14 @@ function powerPieces(polynomial, variable = 's') {
     }
     byPower = next;
   }
-  const powers = [...byPower].filter(([, c]) => !(c?.kind === 'number' && c.numerator === 0n)).sort((a, b) => b[0] - a[0]);
+  const powers = [...byPower].filter(([, c]) => !isZero(c)).sort((a, b) => b[0] - a[0]);
   if (!powers.length) return null;
   const pieces = [];
   const values = [];
-  // K factor by factor, each sum in parentheses: never multiplied out.
-  const k = constant.filter((factor) => !(factor?.kind === 'number' && factor.numerator === factor.denominator));
+  // K factor by factor, each sum in parentheses: never multiplied out. A
+  // -1 in it is a minus sign in front.
+  if (constant.some((factor) => isMinusOne(factor))) pieces.push('-');
+  const k = constant.filter((factor) => !isOne(factor) && !isMinusOne(factor));
   const wrap = k.length > 0 && powers.length > 1;
   for (const factor of k) { pieces.push({ value: factor, paren: true }, ' \\, '); values.push(factor); }
   if (wrap) pieces.push('\\left(');
@@ -894,8 +895,7 @@ function powerPieces(polynomial, variable = 's') {
       value = value.factors.length === 2 ? value.factors[1] : { ...value, factors: value.factors.slice(1) };
     }
     if (exponent > 0) pieces.push(exponent === 1 ? `${variable} \\, ` : `${variable}^{${exponent}} \\, `);
-    const one = value?.kind === 'number' && value.numerator === value.denominator;
-    if (!(one && exponent > 0)) pieces.push({ value, paren: exponent > 0 });
+    if (!(isOne(value) && exponent > 0)) pieces.push({ value, paren: exponent > 0 });
     else pieces.push(''); // s alone
     values.push(value);
   });
@@ -917,7 +917,7 @@ function fractionRows(label, title, value, approximate, presentation = {}) {
   const variable = value.variable || 's';
   const top = powerPieces(value.numerator, variable);
   const bottom = powerPieces(value.denominator, variable);
-  if (!top || !bottom || !carriesVariable(value, variable)) return null;
+  if (!top || !bottom || !mentions(value, variable)) return null;
   // A short one (1/(s C), g_m R/(1 + s R C)) reads best as it is: N and D
   // only from two poles, or a pole and a zero, on (four powers of s in all).
   if (top.count + bottom.count < FRACTION_ROW_POWERS) return null;
@@ -938,27 +938,21 @@ function splitPoleRow(values, presentation, first = 0) {
   return { ...pieceRow(pieces, values), roots: true, separated: true };
 }
 
-/** Whether a value depends on the frequency variable. */
-function carriesVariable(value, variable = 's') {
-  if (!value || typeof value !== 'object') return false;
-  if (value.kind === 'symbol') return value.name === variable;
-  return [...(value.terms || []), ...(value.factors || []), value.base, value.numerator, value.denominator].some((child) => carriesVariable(child, variable));
-}
-
 /** The symbol of the impedance at a node: Z_{O1} at V_{O1}, Z_{N13} at N13. */
 function nodeImpedanceSymbol(name) {
   const inner = /^V_\{(.+)\}$/.exec(name)?.[1] ?? name;
   return `Z_{${labelMarkupTex(String(inner).replace(/[{}]/g, ''))}}`;
 }
 
-/** Whether TeX has a + or - outside its braces and parentheses: a sum, not one named symbol. */
+/** Whether TeX has a +, a -, or a parallel outside its braces and
+ *  parentheses: a factor beside it needs parentheses around it. */
 function sumAtTop(tex) {
   let depth = 0;
   for (let i = 0; i < tex.length; i++) {
     const c = tex[i];
     if (c === '{' || c === '(') depth += 1;
     else if (c === '}' || c === ')') depth -= 1;
-    else if (depth === 0 && i > 0 && (c === '+' || c === '-')) return true;
+    else if (depth === 0 && i > 0 && (c === '+' || c === '-' || tex.startsWith('\\parallel', i))) return true;
   }
   return false;
 }
@@ -972,7 +966,8 @@ function pieceRow(pieces, expressions) {
   const parts = pieces.map((piece) => {
     if (typeof piece === 'string') return { tex: piece, nodes: [] };
     const rendered = renderExpressionWithProvenance(piece.value, piece.options);
-    const paren = piece.paren && piece.value?.kind === 'add' && sumAtTop(stripProvenanceMarkers(rendered.tex));
+    // A product can render as a sum too: r_o (g_m R + 1) as g_m r_o R + r_o.
+    const paren = piece.paren && sumAtTop(stripProvenanceMarkers(rendered.tex));
     return paren ? { tex: `\\left(${rendered.tex}\\right)`, nodes: rendered.nodes } : rendered;
   });
   const joined = joinProvenanceRenders(parts, '');
@@ -1020,7 +1015,7 @@ function loopStageEntries(report, presentation = {}) {
 function cascadeEntries(stages, presentation, { gain: letter, stageTitle, nodeSuffix = '', shown = new Map(), total }) {
   if (stages.length < 2) return [];
   const entries = [];
-  const dynamicAll = stages.some((stage) => carriesVariable(stage.impedance) || carriesVariable(stage.transadmittance));
+  const dynamicAll = stages.some((stage) => mentions(stage.impedance, 's') || mentions(stage.transadmittance, 's'));
   // Poles and zeros are numbered on from stage to stage: p_0 at the first node, p_1 at the next.
   let pole = 0;
   let zero = 0;
@@ -1030,7 +1025,7 @@ function cascadeEntries(stages, presentation, { gain: letter, stageTitle, nodeSu
     const z = nodeImpedanceSymbol(stage.toName);
     const relation = stage.assumptions?.length ? '\\approx' : '=';
     // A stage with no s (a DC circuit) is one equation, with no (s) and (0).
-    const dynamic = carriesVariable(stage.impedance) || carriesVariable(stage.transadmittance);
+    const dynamic = mentions(stage.impedance, 's') || mentions(stage.transadmittance, 's');
     const at = dynamic ? '(s)' : '';
     const gain = [`${letter}_{${k}}${at} ${relation} `, { value: stage.transadmittance, options: presentation, paren: true }, ` \\, ${z}${at}`];
     if (stage.gainDc) gain.push(dynamic ? `,\\quad ${letter}_{${k}}(0) ${relation} ` : ` ${relation} `, { value: stage.gainDc, options: presentation });
@@ -1064,11 +1059,12 @@ function cascadeEntries(stages, presentation, { gain: letter, stageTitle, nodeSu
     }
   });
   const at = dynamicAll ? '(s)' : '';
-  const row = total(at, stages.map((stage, index) => `${letter}_{${index + 1}}${carriesVariable(stage.impedance) || carriesVariable(stage.transadmittance) ? '(s)' : ''}`));
+  const row = total(at, stages.map((stage, index) => `${letter}_{${index + 1}}${mentions(stage.impedance, 's') || mentions(stage.transadmittance, 's') ? '(s)' : ''}`));
   entries.push({ title: row.title, result: { ok: true, definition: true, equation: row.equation } });
   return entries;
 }
 
+/** The expressions a displayed row renders. */
 function displayedExpressions(result) {
   if (result?.definition) return [];
   if (Array.isArray(result?.terms)) return result.terms.map(({ expression }) => expression);

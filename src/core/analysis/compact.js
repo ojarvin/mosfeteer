@@ -1,4 +1,6 @@
-import { add, integer, multiply, rationalFunction } from './rational.js';
+import { createRationalOps } from './algebra-ops.js';
+import { cancelCommonPolynomialFactor } from './polynomial-gcd.js';
+import { add, expressionSymbols, integer, multiply, rationalFunction } from './rational.js';
 
 /** Cancel local distributive identities without expanding a huge transfer. */
 export function compactRational(value, ops) {
@@ -36,4 +38,19 @@ export function compactRational(value, ops) {
   } catch {
     return value;
   }
+}
+
+/**
+ * Cancel the common polynomial factors of a ratio in its parameters, such as
+ * the `R_D + r_o` a degenerated stage's load noise and its gain share. The
+ * GCD helper looks only for factors in one named variable, so try each symbol.
+ */
+export function cancelParameterFactors(value) {
+  if (value?.kind !== 'rational') return value;
+  let current = value;
+  for (const name of expressionSymbols(value, null)) {
+    const next = cancelCommonPolynomialFactor(current, { variable: name });
+    if (next !== current) current = compactRational(next, createRationalOps({ variable: value.variable, maxOperations: 12000 }));
+  }
+  return current;
 }

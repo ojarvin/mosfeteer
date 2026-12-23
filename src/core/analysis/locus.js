@@ -6,18 +6,11 @@
  */
 
 import { COLOR_PALETTE } from '../style.js';
-
 import { numericRootsOf } from './signal-flow.js';
 import { poleGrows } from './tolerance.js';
 
 const unstable = (variable, poles) => poles.some((p) => poleGrows(p, variable));
 
-/**
- * `evaluate(k)` gives the number-valued result with the coefficient at k.
- * Returns `{ variable, steps: [{ k, poles }], current: { k, poles },
- * crossings: [{ k, becomes: 'unstable' | 'stable' }] }`, or null when the
- * result has no numeric poles.
- */
 /** The values a sweep from `from` to `to` takes: logarithmic, the sign kept. */
 export function locusSteps(from, to, steps = 120) {
   const sign = Math.sign(from || to || 1) || 1;
@@ -27,6 +20,12 @@ export function locusSteps(from, to, steps = 120) {
   return Array.from({ length: steps + 1 }, (_, i) => sign * Math.exp(a + ((b - a) * i) / steps));
 }
 
+/**
+ * `evaluate(k)` gives the number-valued result with the coefficient at k.
+ * Returns `{ variable, steps: [{ k, poles }], current: { k, poles },
+ * crossings: [{ k, becomes: 'unstable' | 'stable' }] }`, or null when the
+ * result has no numeric poles.
+ */
 export function rootLocus(evaluate, { from, to, current, steps = 120, ks = locusSteps(from, to, steps) } = {}) {
   if (!ks.length) return null;
   const out = [];

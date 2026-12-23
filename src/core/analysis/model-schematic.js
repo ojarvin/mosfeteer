@@ -308,7 +308,6 @@ function placeNetName(circuit, net, boxes) {
   return null;
 }
 
-
 /** Each wire segment of each net, as thin boxes a label must not cover. */
 function wireBoxes(circuit, except = null) {
   const boxes = [];
@@ -339,7 +338,6 @@ function mathFootprint(text) {
   probe.setRenderedTextBounds(probe.textWidth() * MATH_WIDTH_DRAWN + 2 * MATH_LABEL_PAD, probe.textHeight());
   return { w: probe.bbox().w, h: pair(probe.textHeight()) };
 }
-
 
 /**
  * Build the drawn model.

@@ -44,9 +44,9 @@
  */
 
 import { compareNames } from '../compare-names.js';
-import { blockTransferFunction, coefficientValue, delayTermsOf, denseCoefficients, hasDelays, mixedPeriods, signalDomains, signalFlowGraph, signalRates, sourceSetting, withCoefficients } from './signal-flow.js';
-import { expm } from './sampling.js';
-import { aliasedFrequency } from './spectrum.js';
+import { JUNCTION_INPUTS, blockTransferFunction, coefficientValue, delayTermsOf, denseCoefficients, hasDelays, mixedPeriods, refdesTex, signalDomains, signalFlowGraph, signalRates, signalRead, sourceSetting, withCoefficients } from './signal-flow.js';
+import { expm, matMul } from './sampling.js';
+import { lineAmplitude } from './spectrum.js';
 import { evaluateExpression } from './bode.js';
 import { TRANSFER_FUNCTION_TYPES, ditherVariance, isBlockIn, isRateChanger, parseDither, parseGain, parseLevels, parseTone } from '../transfer-function.js';
 import { analyzedCircuit, canonicalNetName } from '../model.js';
@@ -55,10 +55,8 @@ import { limitNumber, limitsOf } from './circuit-limits.js';
 import { rationalMultiply } from './rational.js';
 import { solveReal } from './linear.js';
 import { SAME_INSTANT, trimPolynomial } from './tolerance.js';
-import { analysisFailure } from './shared.js';
+import { analysisFailure, lcm } from './shared.js';
 import { amplitudeDb } from './frequency.js';
-
-const JUNCTION_INPUTS = ['n', 's', 'w'];
 
 /** Schreier's quantizer (ds_quantize): odd levels for even N, even levels
  *  (with 0) for odd N. The limit is +-(N - 1). */
@@ -70,8 +68,8 @@ export function quantize(y, levels) {
 
 const failure = analysisFailure;
 
-/** num/den (low power first) in controllable canonical form `{ A, B, C, D, n }`
- *  (B the last unit vector); throws when not proper. In s, `unit` is the
+/** num/den (low power first) in controllable canonical form `{ A, C, D, n }`
+ *  (B is the last unit vector); throws when not proper. In s, `unit` is the
  *  time that A's rates are counted in (a sample period), so each state is
  *  of the signal's size and keeps its digits whatever the units of s. */
 export function realize(num, den, unit = 1) {
@@ -89,7 +87,6 @@ export function realize(num, den, unit = 1) {
   return { A, C, D, n };
 }
 
-/** Solve (I - G) M = H for M (Gaussian elimination, partial pivoting). */
 /** X with (I - G) X = H: a loop's signals in terms of its inputs; null when singular. */
 function solveLoop(G, H) {
   return solveReal(G.map((row, i) => row.map((g, j) => (i === j ? 1 : 0) - g)), H);
@@ -105,14 +102,13 @@ const LONGEST_JUMP = 40;
  *  first `m` states, those of the blocks, decayed. Null when they do not
  *  decay (an integrator, or a loop that grows). */
 function settledStep(F, m) {
-  const product = (a, b) => a.map((row) => b[0].map((_, j) => row.reduce((sum, v, k) => sum + v * b[k][j], 0)));
   let phi = expm(F);
   let ticks = 1;
   for (let k = 0; k < LONGEST_JUMP; k++) {
     const left = Math.max(0, ...phi.slice(0, m).flatMap((row) => row.slice(0, m).map(Math.abs)));
     if (!(left < 1e12)) return null;
     if (left < 1e-12) return { ticks, phi };
-    phi = product(phi, phi);
+    phi = matMul(phi, phi);
     ticks *= 2;
   }
   return null;
@@ -127,11 +123,8 @@ const canClip = ({ C, D, n }, sampled) => (sampled && D !== 0) || (n === 1 && D 
 export function limitableBlocks(circuit, values = {}) {
   circuit = analyzedCircuit(circuit);
   const { signals } = signalFlowGraph(circuit);
-  const sampledDrive = (component) => {
-    const input = [...signals.values()].find((s) => s.readers.some((r) => r.comp === component.refdes));
-    const found = signalDomains({ circuit, signals });
-    return !!input && found.ok && found.domain.get(input.key) === 'z';
-  };
+  const found = signalDomains({ circuit, signals });
+  const readsSamples = (component) => found.ok && found.domain.get(signalRead(signals, component, 'in')?.key) === 'z';
   return [...circuit.components.values()].filter((component) => {
     const variable = TRANSFER_FUNCTION_TYPES[component.type];
     if (!variable) return false;
@@ -139,7 +132,7 @@ export function limitableBlocks(circuit, values = {}) {
       const value = withCoefficients(blockTransferFunction(component), values);
       if (hasDelays(value)) return false;
       const model = realize(denseCoefficients(value.numerator, variable), denseCoefficients(value.denominator, variable));
-      return canClip(model, variable === 'z') && !(variable === 's' && sampledDrive(component));
+      return canClip(model, variable === 'z') && !(variable === 's' && readsSamples(component));
     } catch { return false; }
   }).map((component) => component.refdes).sort(compareNames);
 }
@@ -149,23 +142,33 @@ const MOST_JITTER = 0.1;
 /** The sub-steps a period where a continuous integrator clips. */
 const CLIP_STEPS = 32;
 
-const gcd = (a, b) => (b ? gcd(b, a % b) : a);
-
 const dot = (row, x) => {
   let sum = 0;
   for (let i = 0; i < row.length; i++) sum += row[i] * x[i];
   return sum;
 };
 
-/** Whether a value is as large as `limit`, or is no number. */
-function beyond(list, limit) {
-  for (let i = 0; i < list.length; i++) if (!(Math.abs(list[i]) < limit)) return true;
-  return false;
-}
-
 function matVec(M, x, out) {
   for (let i = 0; i < M.length; i++) out[i] = dot(M[i], x);
   return out;
+}
+
+/** Whether a value is as large as `limit`, or is no number. With `scale`, the
+ *  first values are read, each times its own scale. */
+function beyond(list, limit, scale = null) {
+  const count = scale ? scale.length : list.length;
+  for (let i = 0; i < count; i++) if (!(Math.abs(scale ? list[i] * scale[i] : list[i]) < limit)) return true;
+  return false;
+}
+
+/** The scales that read the states of `blocks` at the size of their signals. The
+ *  state of a narrow filter is 1/den of its input: a million times its output. */
+function stateScales(blocks, count) {
+  const scales = new Float64Array(count).fill(1);
+  for (const { model: { C, n }, offset } of blocks) {
+    scales.fill(Math.min(1, C.reduce((sum, v) => sum + Math.abs(v), 0)), offset, offset + n);
+  }
+  return scales;
 }
 
 /** A matrix without its zeros, which are most of a diagram's: `starts` of
@@ -314,7 +317,7 @@ export function prepareSimulation(circuit, options = {}) {
     }
   }
 
-  const signalAt = (component, term) => [...signals.values()].find((signal) => signal.readers.some((r) => r.comp === component.refdes && r.term === term)) || null;
+  const signalAt = (component, term) => signalRead(signals, component, term);
   const numeric = (component) => withCoefficients(blockTransferFunction(component), values);
   const gainOf = (component) => num(parseGain(component.value));
   // A multiply junction: a gain of its constant inputs on the signals it
@@ -510,6 +513,8 @@ export function prepareSimulation(circuit, options = {}) {
     if (sampled && D) clipped.push({ block, limit });
     else clamps.push({ at: block.offset, limit: limit / Math.abs(C[0]), sampled });
   }
+  const scaleX = stateScales(blocks, m);
+  const scaleXd = stateScales(zblocks, md);
   const heldStates = clamps.filter((c) => !c.sampled);
   const heldSamples = clamps.filter((c) => c.sampled);
   const discreteSources = disc.filter((s) => sourceValue.has(s.key));
@@ -590,7 +595,7 @@ export function prepareSimulation(circuit, options = {}) {
   };
   // Each pattern a run meets: one per tick of the rates' common period.
   const distinct = [...new Set(period)].sort((a, b) => a - b);
-  const cycle = distinct.reduce((l, p) => (l * p) / gcd(l, p), 1);
+  const cycle = distinct.reduce(lcm, 1);
   if (cycle > 65536) return failure('unsimulatable', 'the rates repeat only after ' + cycle + ' ticks: too many to simulate');
   const maps = new Map();
   const patternAt = new Array(cycle);
@@ -691,9 +696,8 @@ export function prepareSimulation(circuit, options = {}) {
     const net = signal.netIds.map((id) => circuit.nets.get(id)).find((n) => n?.name);
     if (net) return net.name;
     const driver = signal.driver && !signal.driver.source ? signal.driver.comp : null;
-    // An unnamed net goes by the part driving it, as math: H1 -> H_{1}.
-    const tex = (refdes) => refdes.replace(/^([A-Za-z]+)_?(\d+)$/, (m, letters, digits) => `${letters}_{${digits}}`);
-    return driver ? (circuit.labelOf(driver)?.text || tex(driver)) : signal.display;
+    // An unnamed net goes by the part driving it.
+    return driver ? (circuit.labelOf(driver)?.text || refdesTex(driver)) : signal.display;
   };
   const roleOf = (signal) => {
     if (sourceValue.has(signal.key)) return 'source';
@@ -846,12 +850,12 @@ export function prepareSimulation(circuit, options = {}) {
     const clip = (state, held) => { for (const { at, limit } of held) state[at] = Math.max(-limit, Math.min(limit, state[at])); };
     // The input that each clipped block has with its output at the limit.
     const clippedInput = new Map();
-    // A state a thousand times full scale: the loop has run away.
+    // A state at a thousand times full scale: the loop has run away.
     const limit = 1e3 * fullScale;
     // A filter's state is not of its signals' size: the signals are read.
     const away = continuous
       ? () => beyond(Yc, limit * FILTER_GAIN)
-      : () => beyond(X, limit) || beyond(xd, limit);
+      : () => beyond(X, limit, scaleX) || beyond(xd, limit, scaleXd);
     const track = (measuring) => {
       if (!measuring || atSamples) return;
       sparseTimes(McSparse, X, Yc);
@@ -970,14 +974,14 @@ export function prepareSimulation(circuit, options = {}) {
       }
       if (measuring) {
         const half = halves[n - warmupTicks < windowTicks / 2 ? 0 : 1];
-        for (let i = 0; i < m; i++) { const v = Math.abs(X[i]); if (v > half[i]) half[i] = v; }
-        for (let i = 0; i < md; i++) { const v = Math.abs(xd[i]); if (v > half[m + i]) half[m + i] = v; }
+        for (let i = 0; i < m; i++) { const v = Math.abs(X[i]) * scaleX[i]; if (v > half[i]) half[i] = v; }
+        for (let i = 0; i < md; i++) { const v = Math.abs(xd[i]) * scaleXd[i]; if (v > half[m + i]) half[m + i] = v; }
       }
     }
     for (let i = 0; i < m + md; i++) {
       if (halves[1][i] > 2 * fullScale && halves[1][i] > 2 * halves[0][i]) return { peaks: Array.from(peaks), tone: null, overloaded: true, ...wavesOut() };
     }
-    const tone = outputIndex >= 0 && !atSamples ? ((aliasedFrequency(frequency) === 0 ? 1 : 2) * Math.hypot(re, im)) / window : null;
+    const tone = outputIndex >= 0 && !atSamples ? lineAmplitude(Math.hypot(re, im), window, frequency * decimation) : null;
     // y = k v + e, k by least squares: e is then uncorrelated with v.
     const quantizerFits = rounding.map((q) => {
       const { vy, vv, yy, count } = fits.get(q.refdes);

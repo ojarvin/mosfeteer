@@ -22,7 +22,7 @@
  * when no rule applies.
  */
 
-import { add, bigGcd, multiply, power, rational, rationalFunction, symbol, isNumber, keyOf } from './rational.js';
+import { add, bigGcd, expressionSymbols, multiply, power, rational, rationalFunction, symbol, isNumber, keyOf } from './rational.js';
 import { dimensionOf } from './definitions.js';
 import { compareNames } from '../compare-names.js';
 
@@ -164,13 +164,6 @@ function collapse(p) {
 }
 
 // ----- factors and patterns --------------------------------------------------------
-
-/** The symbol names in a value. */
-function symbolNames(node, out = new Set()) {
-  if (node?.kind === 'symbol') out.add(node.name);
-  for (const child of [...(node?.terms || []), ...(node?.factors || []), node?.base, node?.numerator, node?.denominator]) if (child && typeof child === 'object') symbolNames(child, out);
-  return out;
-}
 
 const keyOfNode = (node) => {
   try {
@@ -339,7 +332,7 @@ function admittanceBranches(sum, candidates, variable) {
 
 /** The resistance pairs of a sum's symbols, in textbook order (at most 15). */
 function pairsIn(sum) {
-  const names = [...symbolNames(sum)].map((name) => symbol(name)).filter(isResistance).sort(byName).slice(0, 6);
+  const names = [...expressionSymbols(sum, null)].map((name) => symbol(name)).filter(isResistance).sort(byName).slice(0, 6);
   const pairs = [];
   for (let i = 0; i < names.length; i++) for (let j = i + 1; j < names.length; j++) pairs.push([names[i], names[j]]);
   return pairs;
@@ -387,7 +380,7 @@ function groupFraction(top, bottom, variable, proofs) {
 
   // Factor: a sum on one side divided by a pair sum whose product is on the other side.
   const factorSums = (side, other) => {
-    const deep = new Set(other.flatMap((factor) => [...symbolNames(factor)]));
+    const deep = new Set(other.flatMap((factor) => [...expressionSymbols(factor, null)]));
     const names = [...deep].map((name) => symbol(name)).filter(isResistance).sort(byName);
     const pairs = [];
     for (let i = 0; i < names.length; i++) {
@@ -463,7 +456,7 @@ function groupFraction(top, bottom, variable, proofs) {
   // admittances (1/x_i, s C, g_m) is those branches in parallel:
   // R r / (s C R r + R + r) is r || R || 1/(s C).
   for (let i = 0; i < bottom.length; i++) {
-    const inSum = symbolNames(bottom[i]);
+    const inSum = expressionSymbols(bottom[i], null);
     const found = admittanceBranches(bottom[i], symbolsIn(top).filter((x) => isResistance(x) && inSum.has(x.name)), variable);
     if (!found) continue;
     const rest = without(top, found.resistances);
@@ -471,7 +464,7 @@ function groupFraction(top, bottom, variable, proofs) {
     // g_m (1/g_m || R) says less than g_m R / (1 + g_m R): a branch made of a
     // factor outside the parallel keeps the fraction.
     const outside = new Set(rest.filter((f) => f?.kind === 'symbol').map((f) => f.name));
-    if (found.branches.some((branch) => branch?.kind === 'rational' && [...symbolNames(branch.denominator)].some((name) => outside.has(name)))) continue;
+    if (found.branches.some((branch) => branch?.kind === 'rational' && [...expressionSymbols(branch.denominator, null)].some((name) => outside.has(name)))) continue;
     const node = { kind: 'rational', numerator: product(found.resistances), denominator: bottom[i], variable };
     proofs.push({ kind: 'parallel-resistance', proven: true, equivalent: node, operands: found.branches });
     top = [...rest, node];

@@ -20,7 +20,7 @@ import { coupledSubgraph } from './graph.js';
 import { solveMNA } from './solve.js';
 import { resolveValue, toMnaPrimitives } from './pipeline.js';
 import { compactRational } from './compact.js';
-import { integer, substituteRational } from './rational.js';
+import { integer, mentions, substituteRational } from './rational.js';
 
 function findGmBranches(primitives) {
   return primitives.filter((primitive) => primitive.kind === 'vccs' && String(primitive.id || '').endsWith('.gm'));
@@ -150,14 +150,6 @@ function localGain(primitives, bridge, gate, drain, context, options, ops) {
     });
     return { gain, outputImpedance, transadmittance: compactRational(ops.div(gain, outputImpedance), ops), loadOperands };
   } catch { return null; }
-}
-
-/** Whether `value` mentions the symbol `name`. */
-function mentions(value, name) {
-  if (!value || typeof value !== 'object') return false;
-  if (value.kind === 'symbol') return value.name === name;
-  return ['terms', 'factors'].some((key) => (value[key] || []).some((item) => mentions(item, name)))
-    || ['base', 'numerator', 'denominator'].some((key) => mentions(value[key], name));
 }
 
 /**

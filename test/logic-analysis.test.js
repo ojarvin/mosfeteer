@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Circuit } from '../src/core/model.js';
+import { Circuit, Net } from '../src/core/model.js';
 import { runCommand } from '../src/core/commands.js';
 import { analyzeLogic, logicNameTex, sumOfProducts } from '../src/core/analysis/logic.js';
 
@@ -246,4 +246,38 @@ test('the chosen clock is saved with the design', () => {
   const again = Circuit.fromJSON(JSON.parse(JSON.stringify(circuit.toJSON())));
   assert.deepEqual(again.analysisValues.logic, { clock: 'CLK' });
   assert.equal(Circuit.fromJSON({ ...circuit.toJSON(), analysisValues: { logic: { clock: 7 } } }).analysisValues.logic, undefined);
+});
+
+/** Logic on nets with no drawn wires: `parts` are [type, refdes], `nets`
+ *  the pins of each name. */
+function logicOf(parts, nets) {
+  const circuit = new Circuit();
+  parts.forEach(([type, refdes], i) => circuit.addComponent(type, { refdes, x: 800 * i, y: 0 }));
+  for (const [name, pins] of Object.entries(nets)) {
+    const net = new Net(circuit, { name });
+    net.terminals.push(...pins.split(' ').map((pin) => ({ comp: pin.split('.')[0], term: pin.split('.')[1] })));
+    circuit.nets.set(net.id, net);
+  }
+  return analyzeLogic(circuit);
+}
+
+test('a reset from gates acts after the gates: the state is read until then, and what reads Q sees the 0', () => {
+  for (const [type, pin, active] of [['dff_rstb', 'RSTB', 0], ['dff_rst', 'RST', 1]]) {
+    const result = logicOf([[type, 'U1'], ['buffer', 'U2'], ['inverter', 'U3']],
+      { R: 'U2.a', N: `U2.y U1.${pin}`, CLK: 'U1.CLK', D: 'U1.D', Q: 'U1.Q U3.a', Y: 'U3.y' });
+    assert.equal(result.ok, true, result.error);
+    for (const { states: [q], inputs: [d, r], next, outputs } of result.rows) {
+      const reset = r === active;
+      assert.deepEqual([next[0], outputs[0]], reset ? [0, 1] : [d, 1 - q], `${type} Q=${q} D=${d} R=${r}`);
+    }
+  }
+});
+
+test('a counter that resets itself: the state that asks for the reset is 0 at once, and the count goes on from there', () => {
+  // Two ripple stages, cleared where both are 1: it counts 0, 1, 2.
+  const result = logicOf([['dff_rst_qb', 'U0'], ['dff_rst_qb', 'U1'], ['and2_gate', 'U2']],
+    { CLK: 'U0.CLK', A: 'U0.QB U0.D U1.CLK', B: 'U1.QB U1.D', Q0: 'U0.Q U2.a', Q1: 'U1.Q U2.b', R: 'U2.y U0.RST U1.RST' });
+  assert.equal(result.ok, true, result.error);
+  assert.deepEqual(result.states.map((s) => s.name), ['Q0', 'Q1']);
+  assert.deepEqual(table(result), ['00|10', '01|00', '10|01', '11|10']);
 });

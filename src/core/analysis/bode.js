@@ -14,9 +14,12 @@
  */
 
 import { symbolText } from './present.js';
+import { expressionSymbols } from './rational.js';
 import { c, cabs, cadd, cdiv, cmul, csub, horner, polyAt } from './complex.js';
 import { POINTS_PER_DECADE, logFrequencies, responsePoints } from './frequency.js';
 import { EIGEN_ROOT_MATCH, ROOT_MATCH, ZERO_ROOT, isRealRoot, trimPolynomial } from './tolerance.js';
+
+export { expressionSymbols };
 
 export const DEFAULT_INTRINSIC_GAIN = 30;
 /** A capacitor on the output node starts this many units: loads dominate. */
@@ -68,18 +71,6 @@ export function sketchValues(parameters, { intrinsicGain = DEFAULT_INTRINSIC_GAI
   return values;
 }
 
-/** The symbols an expression uses, `s` aside. */
-export function expressionSymbols(value, variable = 's', out = new Set()) {
-  if (!value || typeof value !== 'object') return out;
-  if (value.kind === 'symbol') {
-    if (value.name !== variable) out.add(value.name);
-    return out;
-  }
-  for (const key of ['terms', 'factors']) for (const item of value[key] || []) expressionSymbols(item, variable, out);
-  for (const key of ['base', 'numerator', 'denominator', 'coefficient']) expressionSymbols(value[key], variable, out);
-  return out;
-}
-
 /** An expression's value with each symbol given a number. */
 export function evaluateExpression(value, values) {
   switch (value?.kind) {
@@ -127,8 +118,6 @@ export function numericCoefficients(list, values) {
   }
   return out;
 }
-
-
 
 /**
  * Each root of a real polynomial (coefficients low power first), by the

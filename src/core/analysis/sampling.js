@@ -26,7 +26,8 @@ const EXACT = { relative: false };
 /** n x n identity. */
 const identity = (n) => Array.from({ length: n }, (_, i) => Array.from({ length: n }, (_, j) => (i === j ? 1 : 0)));
 
-function matMul(a, b) {
+/** The product of two matrices, as arrays of rows. */
+export function matMul(a, b) {
   const n = a.length;
   const m = b[0].length;
   const out = Array.from({ length: n }, () => Array(m).fill(0));
@@ -157,5 +158,3 @@ function cancelCommonRoots(num, den) {
   const lead = d[0] || 1;
   return { num: cleanPolynomial(n.map((v) => v / lead)), den: cleanPolynomial(d.map((v) => v / lead)) };
 }
-
-

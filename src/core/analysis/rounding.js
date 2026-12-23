@@ -115,6 +115,9 @@ const unitsOf = (v, n, multiple) => {
   return m === 0 && v !== 0 ? Math.sign(v) * multiple : m;
 };
 
+/** Whether a value is in a parameter's range. */
+const inRange = (p, v) => (p.min === null || v >= p.min - 1e-12) && (p.max === null || v <= p.max + 1e-12);
+
 /** How far a group's numbers move over n: their average relative error. */
 const errorAt = (numbers, n, multiple) => numbers.reduce((sum, v) => sum + (v ? Math.abs(unitsOf(v, n, multiple) / n - v) / Math.abs(v) : 0), 0) / numbers.length;
 
@@ -152,7 +155,6 @@ export function fractionSnapper(parameters, { denominator = 32, fixed = false, d
     const set = group.names.map((name) => exact[name]).filter((n) => n >= 1);
     return set.length ? Math.max(...set) : fixed ? maxOf(group) : null;
   };
-  const inRange = (p, v) => (p.min === null || v >= p.min - 1e-12) && (p.max === null || v <= p.max + 1e-12);
   return (values) => {
     const own = { ...values };
     const fractions = {};
@@ -184,7 +186,6 @@ export function fractionSnapper(parameters, { denominator = 32, fixed = false, d
  */
 export function* polishSearch(parameters, { own: found, snapped, links = {}, passes = 4 } = {}) {
   const byName = new Map(parameters.free.map((p) => [p.name, p]));
-  const inRange = (p, v) => (p.min === null || v >= p.min - 1e-12) && (p.max === null || v <= p.max + 1e-12);
   const { multiple = 1 } = snapped;
   const own = { ...found };
   const fractions = { ...snapped.fractions };
@@ -215,5 +216,10 @@ export function* polishSearch(parameters, { own: found, snapped, links = {}, pas
     current = { score: scores[best], fitness: fitnessOf(scores[best]) };
   }
   const [finalScore] = yield { batch: [{ verify: resolvedOf(own) }], phase: 'verify', step: passes, steps: passes };
+  // The quick test ranks the steps. Where the long one says that they lost, the
+  // start stays.
+  if (fitnessOf(finalScore) > fitnessOf(startScore)) {
+    return { own: { ...found }, values: resolvedOf(found), score: startScore, fitness: fitnessOf(startScore), fractions: { ...snapped.fractions }, groups: snapped.groups, start: startScore };
+  }
   return { own, values: resolvedOf(own), score: finalScore, fitness: fitnessOf(finalScore), fractions, groups: snapped.groups, start: startScore };
 }

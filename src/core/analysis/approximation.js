@@ -1,7 +1,9 @@
 import { OWN } from './shared.js';
+import { cancelParameterFactors } from './compact.js';
 import {
   add,
   equals,
+  expressionSymbols,
   integer,
   multiply,
   polynomialCoefficients,
@@ -303,6 +305,66 @@ export function intrinsicallyDominates(large, small, options = {}) {
 
 function intrinsicProductReduction(current, records, global, options) {
   const pairs = intrinsicPairs(records, global, options);
+  if (!pairs.length) return { selected: current, assumptions: [] };
+  const reduced = reduceIntrinsicProducts(current, pairs);
+  if (tendsTo(reduced.selected, current, pairs)) return reduced;
+  // The leading terms canceled each other in part: what was dropped counts.
+  // That is an expression with a factor common to its two sides: a
+  // difference of products. Without the factor it can reduce.
+  const canceled = cancelParameterFactors(current);
+  const second = reduceIntrinsicProducts(canceled, pairs);
+  return tendsTo(second.selected, current, pairs) ? second : { selected: current, assumptions: [] };
+}
+
+/** How large a g_m r_o the check of an approximation takes, and how near the
+ *  approximation must then be. A term dropped correctly is smaller than its
+ *  neighbor by one g_m r_o or more, 1e12 here. */
+const CHECK_SCALE = 10n ** 6n;
+const CHECK_TOLERANCE = 1e-3;
+
+/** An expression as an exact fraction [n, d], each symbol a BigInt. */
+function fractionAt(value, numberOf) {
+  const product = ([a, b], [c, d]) => [a * c, b * d];
+  switch (value.kind) {
+    case 'number': return [value.numerator, value.denominator];
+    case 'symbol': return [numberOf(value.name), 1n];
+    case 'power': {
+      const [n, d] = fractionAt(value.base, numberOf);
+      const exponent = BigInt(Math.abs(value.exponent));
+      return value.exponent < 0 ? [d ** exponent, n ** exponent] : [n ** exponent, d ** exponent];
+    }
+    case 'multiply': return value.factors.map((factor) => fractionAt(factor, numberOf)).reduce(product);
+    case 'add': return value.terms.map((term) => fractionAt(term, numberOf))
+      .reduce(([a, b], [c, d]) => (b === d ? [a + c, b] : [a * d + c * b, b * d]));
+    case 'rational': {
+      const [n, d] = fractionAt(value.denominator, numberOf);
+      return product(fractionAt(value.numerator, numberOf), [d, n]);
+    }
+    default: throw new TypeError(`no value for ${value.kind}`);
+  }
+}
+
+/** Whether `approximate` tends to `exact` as each g_m r_o of `pairs` grows:
+ *  the two at one point where they are large. */
+function tendsTo(approximate, exact, pairs) {
+  if (rationalEqual(approximate, exact)) return true;
+  const large = new Set(pairs.flatMap(({ gm, ro }) => [gm, ro]));
+  const names = [...expressionSymbols(exact, null)].sort();
+  const numbers = new Map(names.map((name, i) => {
+    const own = BigInt(101 + (i * 37) % 97);
+    return [name, large.has(name) ? own * CHECK_SCALE : own];
+  }));
+  const numberOf = (name) => numbers.get(name);
+  const [an, ad] = fractionAt(approximate, numberOf);
+  const [en, ed] = fractionAt(exact, numberOf);
+  const [a, e] = [an * ed, en * ad];
+  if (e === 0n || ad === 0n || ed === 0n) return a === e;
+  const scale = BigInt(1 / CHECK_TOLERANCE);
+  const magnitude = (n) => (n < 0n ? -n : n);
+  return magnitude(a - e) * scale <= magnitude(e);
+}
+
+function reduceIntrinsicProducts(current, pairs) {
   const used = new Set();
   function reduce(value) {
     if (value.kind === 'multiply') return multiply(value.factors.map(reduce));
@@ -356,12 +418,6 @@ function intrinsicScales(options, records, global) {
   return { scales, hasProof };
 }
 
-/**
- * `r_o -> infinity` (ignore channel-length modulation) is the same
- * leading-term limit as the intrinsic-gain reduction above. Its scope is only
- * the flagged devices' own `r_o` symbol: declaring it the sole growing
- * quantity and keeping only the dominant additive term wherever it appears.
- */
 // Unlike `deviceScaling` (which collapses a joint gm*ro proof into one flat
 // list), this distinguishes "no scaling info given" (default to degree 1,
 // r_o -> infinity is trusted at face value) from "explicitly declared 0"
@@ -377,6 +433,12 @@ function declaredExponent(source, genericName, specificName) {
   return undefined;
 }
 
+/**
+ * `r_o -> infinity` (ignore channel-length modulation) is the same
+ * leading-term limit as the intrinsic-gain reduction above. Its scope is only
+ * the flagged devices' own `r_o` symbol: declaring it the sole growing
+ * quantity and keeping only the dominant additive term wherever it appears.
+ */
 function outputScales(options, records, global) {
   const scales = new Map();
   let hasProof = false;

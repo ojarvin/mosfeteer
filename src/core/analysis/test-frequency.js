@@ -24,7 +24,7 @@ const UNDER_NATURAL = 4;
 const DEFAULT_F = 1 / 256;
 
 /** Whether a diagram is a filter of H(s) blocks with no sample rate. */
-export function continuousOnly(circuit) {
+function continuousOnly(circuit) {
   const parts = [...analyzedCircuit(circuit).components.values()];
   return parts.some((c) => isBlockIn(c, 's')) && !parts.some((c) => c.type === 'sampler' || isBlockIn(c, 'z'));
 }

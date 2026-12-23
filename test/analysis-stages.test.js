@@ -192,3 +192,27 @@ test('without the dominant-pole approximation a stage shows its exact poles: two
   assert.match(rows['Poles at VOUT'], /^p_\{1,2\} = \\frac\{.*\\pm \\sqrt\{/);
   assert.ok(!gui.assumptions.includes('dominant-pole approximation'));
 });
+
+
+test('the rows of N(s) and D(s): a constant numerator is one value, and a sum beside a power of s is in parentheses', () => {
+  const circuit = new Circuit();
+  for (const line of ['add nmos M1 --at 0 0', 'add resistor R1 --at -320 0', 'add resistor R2 --at 0 -200 --rot 90', 'add nmos M2 --at 600 0', 'add resistor R3 --at 600 -200 --rot 90',
+    'add capacitor C1 --at -200 160 --rot 90', 'add capacitor C2 --at 280 160 --rot 90', 'add capacitor C3 --at 800 160 --rot 90', 'add supply VDD --at 300 -480', 'add ground GND --at 300 320',
+    'add input VIN --at -600 0', 'add output VOUT --at 960 -80',
+    'connect VIN.p R1.a', 'connect R1.b M1.g C1.a', 'connect M1.d R2.b M2.g C2.a', 'connect M2.d R3.b C3.a VOUT.p', 'connect M1.s M2.s C1.b C2.b C3.b GND.gnd', 'connect R2.a R3.a VDD.p']) runCommand(circuit, line);
+  const report = analyzeSmallSignalV2(circuit, { input: 'VIN', output: 'VOUT', gmroLarge: false, dominantPoleApproximation: false, millerApproximation: false });
+  assert.equal(report.ok, true, report.error || '');
+  const rows = Object.fromEntries(adaptCombinedReport(report, { nameSubexpressions: false }).equationEntries.map((entry) => [entry.title, entry.result.equation]));
+  assert.equal(rows['Numerator of A_v'], 'N_{A_v}(s) = g_{m1} \\, r_{o1} \\, g_{m2} \\, r_{o2} \\, R_{2} \\, R_{3}');
+  const denominator = rows['Denominator of A_v'];
+  // Outside all parentheses, each + is before a power of s or the constant term.
+  let depth = 0;
+  const pieces = [''];
+  for (const c of denominator.split(' = ')[1]) {
+    if (c === '(') depth += 1;
+    if (c === ')') depth -= 1;
+    if (c === '+' && !depth) pieces.push('');
+    else pieces[pieces.length - 1] += c;
+  }
+  assert.deepEqual(pieces.map((piece) => /^\s*(s(?:\^\{\d\})?) /.exec(piece)?.[1] ?? '1').slice(0, 3), ['s^{3}', 's^{2}', 's'], denominator);
+});

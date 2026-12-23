@@ -63,7 +63,9 @@ where each period settles.
 
 A latch's next state is what it holds once its enable has been and gone
 (Q⁺ = EN·L + EN̄·Q). A reset (`RST`, active-low `RSTB`) forces the state,
-and Q, to 0.
+and Q, to 0. A reset can come from gates, and from the states: a state it
+clears stays 0 after the reset goes, so a counter that clears itself goes on
+from 0.
 
 ## What it refuses
 

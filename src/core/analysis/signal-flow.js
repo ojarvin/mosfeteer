@@ -30,12 +30,12 @@ import { samplePath } from './sampling.js';
 import { c, cadd, cdiv, cexpi, cmul, cpow, polyAt } from './complex.js';
 import { LOWEST_NORMALIZED_F, POINTS_PER_DECADE, RIPPLE_POINTS_PER_DECADE, logBinCenters, logFrequencies, powerDb, responsePoint, responsePoints } from './frequency.js';
 import { sameFrequency, trimPolynomial } from './tolerance.js';
-import { analysisFailure, chopperShortedNets } from './shared.js';
+import { analysisFailure, chopperShortedNets, gcd, lcm } from './shared.js';
 import { numberTex, numberText } from '../number-text.js';
 import { compareNames } from '../compare-names.js';
 
 const JUNCTIONS = new Set(['signal_sum', 'signal_multiply', 'gain']);
-const JUNCTION_INPUTS = ['n', 's', 'w'];
+export const JUNCTION_INPUTS = ['n', 's', 'w'];
 // Parts that drive a signal from outside the diagram: an input port, a dither or tone source, a constant.
 const SOURCE_TYPES = new Set(['input', 'dither', 'tone', 'constant']);
 
@@ -151,7 +151,7 @@ export function signalFlowGraph(circuit) {
     const ditherPart = sourceType === 'dither' || sourceType === 'tone';
     // A dither or tone source's unnamed wire goes by the source, as math:
     // DTH1 -> DTH_{1}. Both are `dither`: the simulations draw their values.
-    if (ditherPart) sources.push({ id: port.comp, key: signal.key, name: signal.display === signal.netIds[0] ? port.comp.replace(/^([A-Za-z]+)_?(\d+)$/, '$1_{$2}') : signal.display, dither: true, ...(sourceType === 'tone' ? { tone: true } : {}) });
+    if (ditherPart) sources.push({ id: port.comp, key: signal.key, name: signal.display === signal.netIds[0] ? refdesTex(port.comp) : signal.display, dither: true, ...(sourceType === 'tone' ? { tone: true } : {}) });
     else if (sourceType === 'constant') sources.push({ id: port.comp, key: signal.key, name: signal.display, constant: circuit.components.get(port.comp).value });
     else if (port) sources.push({ id: port.comp, key: signal.key, name: signal.display });
     else if (!signal.drivers.length && signal.readers.length) sources.push({ id: signal.display, key: signal.key, name: signal.display, wire: true });
@@ -165,6 +165,22 @@ export function signalFlowGraph(circuit) {
   sources.sort((a, b) => compareNames(a.name, b.name));
   return { signals, sources, issues };
 }
+
+/** A refdes as math: H1 -> H_{1}. */
+export const refdesTex = (refdes) => refdes.replace(/^([A-Za-z]+)_?(\d+)$/, '$1_{$2}');
+
+/** The signal that a part reads at the terminal `term`, or null. */
+export const signalRead = (signals, component, term) => [...signals.values()].find((signal) => signal.readers.some((reader) => reader.comp === component.refdes && reader.term === term)) || null;
+/** Each signal that a part reads. */
+const signalsRead = (signals, component) => [...signals.values()].filter((signal) => signal.readers.some((reader) => reader.comp === component.refdes));
+/** The signal that a part drives, or undefined. */
+const drivenBy = (signals, component) => [...signals.values()].find((signal) => signal.driver?.comp === component.refdes && !signal.driver.source);
+
+const netName = (circuit, signal) => signal.netIds.map((id) => circuit.nets.get(id)).find((net) => net?.name)?.name;
+/** The pin that drives a signal, `K1.out`; null for a source. */
+const driverPin = ({ driver }) => (driver && !driver.source ? `${driver.comp}.${driver.term}` : null);
+/** A signal as a message names it: its net's name, else the pin that drives it. */
+const signalName = (circuit, signal) => netName(circuit, signal) || driverPin(signal) || signal.display;
 
 // ----- coefficients -------------------------------------------------------------------
 
@@ -421,7 +437,6 @@ export function loopBreakSignals(circuit) {
  * T, an exact rational, or for a sampled loop a sampled result -- or a
  * failure.
  */
-
 export function loopGain(circuit, { breakAt, values = {} } = {}) {
   const graph = signalFlowGraph(circuit);
   if (graph.issues.length) return failure(graph.issues[0].code, graph.issues[0].message, graph.issues);
@@ -516,12 +531,7 @@ function linearSystem({ circuit, signals, sourceBySignal, quantizerGains = {}, r
   const B = Array.from({ length: n }, () => Array(inputKeys.length).fill(ops.zero));
   const inputColumn = new Map(inputKeys.map((key, column) => [key, column]));
   const toRational = (value) => (value?.kind === 'rational' ? value : rationalFunction(value, integer(1), { variable }));
-  const signalAt = (component, term) => {
-    for (const signal of signals.values()) {
-      if (signal.readers.some((reader) => reader.comp === component.refdes && reader.term === term)) return signal;
-    }
-    return null;
-  };
+  const signalAt = (component, term) => signalRead(signals, component, term);
   // y = sum of gain * x over its inputs: x unknown -> into A; x an input
   // -> into B; zero and constant sources drop out (superposition).
   const feed = (row, gain, signal) => {
@@ -611,8 +621,8 @@ export function signalDomains({ circuit, signals }) {
   // when two domains meet.
   const origin = new Map();
   const readersOf = (signal) => signal.readers.map((reader) => ({ reader, component: circuit.components.get(reader.comp) }));
-  const junctionInputs = (component) => [...signals.values()].filter((signal) => signal.readers.some((reader) => reader.comp === component.refdes));
-  const outputOf = (component) => [...signals.values()].find((signal) => signal.driver?.comp === component.refdes && !signal.driver.source);
+  const junctionInputs = (component) => signalsRead(signals, component);
+  const outputOf = (component) => drivenBy(signals, component);
   // A signal that says its domain keeps it (a broken loop's injected copy).
   for (const signal of signals.values()) if (signal.domain) domain.set(signal.key, signal.domain);
   for (const signal of signals.values()) {
@@ -653,13 +663,6 @@ export function signalDomains({ circuit, signals }) {
   for (const component of circuit.components.values()) {
     if (component.type === 'quantizer') domain.set(quantizerErrorKey(component.refdes), domain.get(outputOf(component)?.key) || 's');
   }
-  // A signal as the message names it: its net name, else its driver's pin.
-  const nameOf = (signal) => {
-    const named = signal.netIds.map((id) => circuit.nets.get(id)).find((net) => net?.name);
-    if (named) return named.name;
-    if (signal.driver && !signal.driver.source) return `${signal.driver.comp}.${signal.driver.term}`;
-    return signal.display;
-  };
   const partKind = (refdes) => {
     const type = circuit.components.get(refdes)?.type;
     return type === 'sampler' ? 'a sampler' : isRateChanger({ type }) ? 'a rate changer' : TRANSFER_FUNCTION_TYPES[type] === 'z' ? 'an H(z) block' : TRANSFER_FUNCTION_TYPES[type] === 's' ? 'an H(s) block' : 'a part';
@@ -670,12 +673,12 @@ export function signalDomains({ circuit, signals }) {
     const reason = !why ? 'nothing makes it sampled'
       : why.kind === 'drives' ? `${why.comp}, ${partKind(why.comp)}, drives it${why.comp === signal.driver?.comp ? '' : ' through junctions'}`
       : `${why.comp}, ${partKind(why.comp)}, reads it`;
-    return `${nameOf(signal)} is ${sampled ? 'sampled' : 'continuous'} (${reason})`;
+    return `${signalName(circuit, signal)} is ${sampled ? 'sampled' : 'continuous'} (${reason})`;
   };
   // Where the domains meet, only a sampler (s to z) or an H(s) block (z to s) can stand.
   for (const component of circuit.components.values()) {
     if (component.type === 'sampler' || isBlockIn(component, 'z') || isRateChanger(component)) {
-      const input = [...signals.values()].find((signal) => signal.readers.some((reader) => reader.comp === component.refdes));
+      const [input] = junctionInputs(component);
       if (input && domain.get(input.key) !== (component.type === 'sampler' ? 's' : 'z')) {
         return failure('mixed-domains', component.type === 'sampler'
           ? `${component.refdes} samples a signal that is already sampled: ${describe(input)}`
@@ -697,8 +700,6 @@ export function signalDomains({ circuit, signals }) {
   return { ok: true, domain };
 }
 
-const gcd = (a, b) => (b ? gcd(b, a % b) : Math.abs(a));
-
 /**
  * Each sampled signal's period, in ticks of the fastest rate: 1 for a
  * diagram of one rate. A downsampler's output is M times its input's
@@ -716,15 +717,18 @@ export function signalRates({ circuit, signals }, domain = null) {
   const sampled = (signal) => signal && (!domain || domain.get(signal.key) === 'z');
   const rate = new Map();
   const changers = [...circuit.components.values()].filter(isRateChanger);
-  const set = () => {
-    for (const signal of signals.values()) if (sampled(signal)) rate.set(signal.key, 1);
+  const outputOf = (component) => drivenBy(signals, component);
+  // A quantizer's error has the rate of its output.
+  const setErrors = () => {
     for (const component of circuit.components.values()) {
       if (component.type === 'quantizer') rate.set(quantizerErrorKey(component.refdes), rate.get(outputOf(component)?.key) || 1);
     }
   };
-  const outputOf = (component) => [...signals.values()].find((signal) => signal.driver?.comp === component.refdes && !signal.driver.source);
-  const inputsOf = (component) => [...signals.values()].filter((signal) => signal.readers.some((reader) => reader.comp === component.refdes));
-  if (!changers.length) { set(); return { ok: true, rate, multirate: false }; }
+  if (!changers.length) {
+    for (const signal of signals.values()) if (sampled(signal)) rate.set(signal.key, 1);
+    setErrors();
+    return { ok: true, rate, multirate: false };
+  }
   for (const component of changers) {
     try { parseRate(component.value); } catch (err) { return failure('bad-rate', `${component.refdes}: ${err.message}`); }
   }
@@ -764,7 +768,7 @@ export function signalRates({ circuit, signals }, domain = null) {
   const anchors = new Set();
   for (const component of circuit.components.values()) {
     const out = outputOf(component);
-    const ins = inputsOf(component);
+    const ins = signalsRead(signals, component);
     if (component.type === 'sampler') { if (sampled(out)) anchors.add(out.key); continue; }
     if (isBlockIn(component, 's')) { for (const input of ins) if (sampled(input)) anchors.add(input.key); continue; }
     if (isRateChanger(component)) {
@@ -777,11 +781,7 @@ export function signalRates({ circuit, signals }, domain = null) {
       for (const other of touching.slice(1)) link(touching[0], other, 1, 1, component);
     }
   }
-  const nameOf = (key) => {
-    const signal = signals.get(key);
-    const named = signal?.netIds.map((id) => circuit.nets.get(id)).find((net) => net?.name);
-    return named ? named.name : signal?.driver && !signal.driver.source ? `${signal.driver.comp}.${signal.driver.term}` : signal?.display || key;
-  };
+  const nameOf = (key) => signalName(circuit, signals.get(key));
   const fraction = new Map();
   for (const start of signals.keys()) {
     if (fraction.has(start) || !sampled(signals.get(start))) continue;
@@ -803,8 +803,8 @@ export function signalRates({ circuit, signals }, domain = null) {
     // the fastest signal's.
     const anchor = group.find((key) => anchors.has(key));
     const [an, ad] = anchor ? fraction.get(anchor) : [0, 0];
-    const lcm = group.reduce((l, key) => (l * fraction.get(key)[1]) / gcd(l, fraction.get(key)[1]), 1);
-    const whole = group.map((key) => (fraction.get(key)[0] * lcm) / fraction.get(key)[1]);
+    const scale = group.reduce((l, key) => lcm(l, fraction.get(key)[1]), 1);
+    const whole = group.map((key) => (fraction.get(key)[0] * scale) / fraction.get(key)[1]);
     const common = whole.reduce((g, v) => gcd(g, v), 0);
     for (const [k, key] of group.entries()) {
       if (anchor) {
@@ -821,9 +821,7 @@ export function signalRates({ circuit, signals }, domain = null) {
       } else rate.set(key, whole[k] / common);
     }
   }
-  for (const component of circuit.components.values()) {
-    if (component.type === 'quantizer') rate.set(quantizerErrorKey(component.refdes), rate.get(outputOf(component)?.key) || 1);
-  }
+  setErrors();
   return { ok: true, rate, multirate: new Set([...rate.values()]).size > 1 || changers.length > 0 };
 }
 
@@ -976,10 +974,22 @@ function analyzeSampled(context, output, inputs, initialValues) {
   for (const row of [...zProbe.A, ...zProbe.B]) for (const value of row) for (const name of resultSymbols(value, 'z')) symbols.add(name);
   const symbolList = [...symbols].sort(compareNames);
 
+  /** The sampled side's equations: `pathOf(i, k)` the path from the k-th DAC
+   *  input to the i-th sampler as a rational in z, or null for none. */
+  const sampledSystem = (pathOf) => linearSystem(context, discrete, [...zInputs.map((s) => s.key), ...pseudo], 'z', (signal, row, feed) => {
+    const i = samplers.findIndex((component) => component.refdes === signal.driver.comp);
+    if (i < 0) return { ok: true };
+    dacInputs.forEach((input, k) => { const path = pathOf(i, k); if (path) feed(row, path, input); });
+    feed(row, integer(1), { key: pseudo[i] });
+    return { ok: true };
+  });
+  /** The number of each symbol, 1 for one with none. */
+  const numbersOf = (values) => Object.fromEntries(symbolList.map((name) => [name, Number.isFinite(values?.[name]) ? values[name] : 1]));
+
   let memo = null;
   /** Each input's result at these numbers: `{ ok, columns }` or a failure. */
   const at = (values) => {
-    const given = Object.fromEntries(symbolList.map((name) => [name, Number.isFinite(values?.[name]) ? values[name] : 1]));
+    const given = numbersOf(values);
     const key = JSON.stringify(given);
     if (memo?.key === key) return memo.result;
     const result = solveSampledAt(given);
@@ -996,7 +1006,7 @@ function analyzeSampled(context, output, inputs, initialValues) {
       const fd = [];
       for (const f of path.f) {
         const numericF = withCoefficients(f, given);
-        if (!numericF.numerator || (numericF.numerator.kind === 'number' && numericF.numerator.numerator === 0n)) { fd.push(null); continue; }
+        if (isZeroRational(numericF)) { fd.push(null); continue; }
         const split = delayTermsOf(numericF);
         if (!split.ok) return failure('unsampleable', `${path.component.refdes}: ${split.error}`);
         try {
@@ -1014,14 +1024,7 @@ function analyzeSampled(context, output, inputs, initialValues) {
     if (!sampling.ok) return sampling;
     const { T } = sampling;
     const sampled = sampling.sampled.map((fd) => fd.map((part) => part && sampledRational(part)));
-    const sampler = new Map(samplers.map((component, i) => [component.refdes, i]));
-    const zSystem = linearSystem(context, discrete, [...zInputs.map((s) => s.key), ...pseudo], 'z', (signal, row, feed) => {
-      const i = sampler.get(signal.driver.comp);
-      if (i === undefined) return { ok: true };
-      sampled[i].forEach((fd, k) => { if (fd) feed(row, fd, dacInputs[k]); });
-      feed(row, integer(1), { key: pseudo[i] });
-      return { ok: true };
-    });
+    const zSystem = sampledSystem((i, k) => sampled[i][k]);
     if (!zSystem.ok) return zSystem;
     const numericEntry = (value) => withCoefficients(value, given);
     const A = zSystem.A.map((row) => row.map(numericEntry));
@@ -1038,7 +1041,7 @@ function analyzeSampled(context, output, inputs, initialValues) {
     const out = inputs.map((source) => {
       if (zColumn.has(source.key)) return zColumn.get(source.key);
       const j = sInputs.findIndex((s) => s.key === source.key);
-      const terms = paths.map((path, i) => ({ z: columns[zInputs.length + i], s: withCoefficients(path.g[j], given) }))
+      const terms = paths.map((path, i) => ({ z: columns[zInputs.length + i], s: withCoefficients(path.g[j], given), path: i }))
         .filter(({ z, s }) => !isZeroRational(z) && !isZeroRational(s));
       return { kind: 'mixed', terms, period: T[0] };
     });
@@ -1069,7 +1072,7 @@ function analyzeSampled(context, output, inputs, initialValues) {
   const COMPILE_WORK = 20_000;
   const compiledFor = new Map();
   const compile = (links) => {
-    const given = Object.fromEntries(symbolList.map((name) => [name, Number.isFinite(initialValues?.[name]) ? initialValues[name] : 1]));
+    const given = numbersOf(initialValues);
     const start = samplePaths(given);
     if (!start.ok) return null;
     const z = symbol('z');
@@ -1079,14 +1082,7 @@ function analyzeSampled(context, output, inputs, initialValues) {
       const polynomial = (list, kind) => add(...list.map((_, j) => multiply(symbol(pathSymbol(i, k, kind, j)), power(z, m - j))));
       return rationalFunction(polynomial(part.num, 'n'), polynomial(part.den, 'd'), { variable: 'z' });
     }));
-    const sampler = new Map(samplers.map((component, i) => [component.refdes, i]));
-    const zSystem = linearSystem(context, discrete, [...zInputs.map((s) => s.key), ...pseudo], 'z', (signal, row, feed) => {
-      const i = sampler.get(signal.driver.comp);
-      if (i === undefined) return { ok: true };
-      template[i].forEach((fd, k) => { if (fd) feed(row, fd, dacInputs[k]); });
-      feed(row, integer(1), { key: pseudo[i] });
-      return { ok: true };
-    });
+    const zSystem = sampledSystem((i, k) => template[i][k]);
     if (!zSystem.ok || !zSystem.index.has(output.key)) return null;
     // Its cancellations kept short: a factor left in shows at the check
     // against the exact solve (numericTransferFunction), which then refuses.
@@ -1108,7 +1104,7 @@ function analyzeSampled(context, output, inputs, initialValues) {
     if (!compiledFor.has(key)) compiledFor.set(key, compile(links));
     const compiled = compiledFor.get(key);
     if (!compiled) return null;
-    const given = Object.fromEntries(symbolList.map((name) => [name, Number.isFinite(values?.[name]) ? values[name] : 1]));
+    const given = numbersOf(values);
     const now = samplePaths(given);
     if (!now.ok || shapeOf(now.sampled) !== compiled.shape) return null;
     const all = { ...given, ...pathNumbers(now.sampled) };
@@ -1137,8 +1133,8 @@ const isZeroRational = (value) => !value || (value.numerator?.kind === 'number' 
 /**
  * A sampled result: worked out for each set of coefficient numbers.
  * `withCoefficients` gives its number-valued form -- a rational in z for a
- * sampled source, or `{ kind: 'mixed', terms: [{ z, s }], period }` for a
- * continuous one -- and `resultSymbols` its symbols.
+ * sampled source, or `{ kind: 'mixed', terms: [{ z, s, path }], period }` for a
+ * continuous one (`path` the index in `paths` of the term's s part) -- and `resultSymbols` its symbols.
  */
 function sampledResult(spec) {
   return Object.freeze({ kind: 'sampled', ...spec });
@@ -1161,8 +1157,8 @@ export function sampledEquation(entry, values) {
     return { tex, equation: `${entry.label} = ${tex}`, ...numericRootsOf(numericValue) };
   }
   // A continuous input: the sampled loop's part, times its path to the sampler.
-  const tex = numericValue.terms.map(({ z }, i) => {
-    const path = entry.value.paths[i];
+  const tex = numericValue.terms.map(({ z, path: at }) => {
+    const path = entry.value.paths[at];
     const pathTex = path ? transferTex(path, 's') : '1';
     const zTex = transferTex(z, 'z', { digits: 4 });
     const wrap = (t) => (/^\\frac|^[^+-]*$/.test(t.replace(/^-/, '')) && !/ [+-] /.test(t) ? t : `\\left(${t}\\right)`);
@@ -1376,12 +1372,6 @@ function sumTex(terms) {
   return terms.map((t, i) => (i === 0 ? `${t.negative ? '-' : ''}${t.tex}` : ` ${t.negative ? '-' : '+'} ${t.tex}`)).join('');
 }
 
-/**
- * A transfer function as textbook TeX: in s, descending powers with a monic
- * denominator; in z, ascending powers of z^-1 with the constant term of the
- * denominator 1 (when it is a number).
- */
-
 /** One term: a number, a symbol, or a product (and powers) of those. */
 function isMonomial(value) {
   if (!value) return false;
@@ -1391,7 +1381,12 @@ function isMonomial(value) {
   return false;
 }
 
-/** `delays`: written in delays, as z is (z^-1, z^-2; the default in z). */
+/**
+ * A transfer function as textbook TeX: in s, descending powers with a monic
+ * denominator; in z, ascending powers of z^-1 with the constant term of the
+ * denominator 1 (when it is a number). `delays`: written in delays, as z is
+ * (z^-1, z^-2; the default in z).
+ */
 export function transferTex(value, variable, { digits = 0, symbolicLead = false, delays = variable === 'z' } = {}) {
   const numerator = coefficientList(value.numerator, variable);
   const denominator = coefficientList(value.denominator, variable);
@@ -1455,14 +1450,13 @@ export function complexText(root) {
  */
 export function rootPairs(roots, variable) {
   const z = variable === 'z';
-  return roots.filter((p) => p.im > 0 && Math.hypot(p.re, p.im) > 0).map((p) => {
+  // Round-off splits a repeated real root by up to about SPLIT_ROOT.
+  return roots.filter((p) => p.im >= SPLIT_ROOT * Math.hypot(p.re, p.im) && p.im > 0).map((p) => {
     const size = Math.hypot(p.re, p.im);
     const [sigma, omega] = z ? [Math.log(size), Math.atan2(p.im, p.re)] : [p.re, p.im];
     const w = Math.hypot(sigma, omega);
-    // Round-off splits a double root at z = 1 by up to about this.
-    if (omega < SPLIT_ROOT * (z ? 1 : size)) return null;
     return { w, q: Math.abs(sigma) < SPLIT_ROOT ** 2 * w ? Infinity : -w / (2 * sigma) };
-  }).filter(Boolean).sort((a, b) => a.w - b.w);
+  }).sort((a, b) => a.w - b.w);
 }
 /** A root split from the real axis by less than this fraction is real. */
 const SPLIT_ROOT = 1e-3;
@@ -1770,10 +1764,10 @@ const ALIAS_IMAGES = 3;
  * ratio, over the band and the first multiples k of the sample rate, of the
  * response at f to the one at k fs - f and k fs + f, which land on f.
  * `{ db, image }` (`image` the k of the worst), or null without a band or
- * for a result with no continuous path (its response repeats).
+ * for a result with no continuous path (its response repeats, or is zero).
  */
 export function aliasRejection(value, band) {
-  if (value?.kind !== 'mixed') return null;
+  if (value?.kind !== 'mixed' || !value.terms.length) return null;
   const edges = bandEdges(band);
   const inBand = [...edges, ...bandGrid(band)].filter((f) => f > 0 && f < 0.5);
   let worst = null;
@@ -1801,29 +1795,16 @@ export function aliasRejection(value, band) {
 export const TRACE_COLORS = Object.freeze(['cobalt', 'red', 'emerald', 'orange', 'purple', 'teal', 'pink', 'brown'].map((token) => COLOR_PALETTE[token]));
 export const MUTED_TRACE_COLOR = COLOR_PALETTE.gray;
 
-/**
- * A plot of several magnitude responses on one pair of axes, as a plot
- * annotation keeps it (model.js normalizePlot): `traces` are
- * `{ label (TeX), color, value (exact rational), variable? }` (`variable`
- * the default). On f/fs (`sAxis: 'normalized'`, or any z trace) s and z
- * results share the axis; on ω only s results plot. The frequency range
- * covers each trace. Null when none can be plotted.
- */
+/** The axis that `traces` share: f/fs with a z trace or when asked, else hertz or ω. */
 function plotAxis(traces, sAxis = 'omega') {
   return traces.some((trace) => trace.variable === 'z') || sAxis === 'normalized' ? 'normalized' : sAxis === 'hertz' ? 'hertz' : 'omega';
 }
 
-/**
- * The signal band's edges in f/fs: `bw` from DC when `f0` is 0 (one line at
- * bw), else `f0 +- bw/2` (two). Empty when no bandwidth is set.
- */
 /** A signal as the editor names it: its net's name, or an unnamed net's id
  *  with the pin driving it (`N1 (K1.out)`). */
 function signalLabel(circuit, signal) {
-  const named = signal.netIds.map((id) => circuit.nets.get(id)).find((net) => net?.name);
-  if (named) return named.name;
-  const driver = signal.driver && !signal.driver.source ? ` (${signal.driver.comp}.${signal.driver.term})` : '';
-  return `${signal.display}${driver}`;
+  const pin = driverPin(signal);
+  return netName(circuit, signal) || `${signal.display}${pin ? ` (${pin})` : ''}`;
 }
 
 /**
@@ -1854,7 +1835,6 @@ function bandFrequencies(band) {
   return [...bandEdges(band), ...(f0 > 0 && bandEdges(band).length ? [f0] : [])];
 }
 
-
 /** Frequencies (f/fs) across the signal band, to sample a response in it
  *  densely: evenly across a bandpass's band, on a log axis up a lowpass's. */
 export function bandGrid(band, count = 96) {
@@ -1864,6 +1844,10 @@ export function bandGrid(band, count = 96) {
   return [];
 }
 
+/**
+ * The signal band's edges in f/fs: `bw` from DC when `f0` is 0 (one line at
+ * bw), else `f0 +- bw/2` (two). Empty when no bandwidth is set.
+ */
 export function bandEdges(band) {
   const f0 = Number(band?.f0) || 0;
   const bw = Number(band?.bw);
@@ -1901,15 +1885,9 @@ export function bandSqnr(ntf, levels, band) {
   return noise > 0 ? powerDb(signal / noise) : Infinity;
 }
 
-/** `quantity` 'phase' plots each trace's phase (degrees) in place of its
- *  magnitude (dB), on the same frequency axis. */
 /** What holding each number for a period does to it: 20 log|sinc f|. */
 const holdDb = (f) => powerDb((Math.sin(Math.PI * f) / (Math.PI * f)) ** 2);
 
-/** `dbfs`, with a simulated spectrum: `{ offset(trace) }`, each trace's |H|
- *  moved into the spectrum's dBFS (a noise level, or a tone's level). */
-/** `detail`, a [low, high] frequency range on the plot's axis (a zoomed
- *  view), samples each curve densely there too. */
 /** Levels in dB added as powers. */
 const powerSumDb = (db, others) => powerDb(others.reduce((sum, level) => sum + 10 ** (level / 10), 10 ** (db / 10)));
 
@@ -1955,6 +1933,20 @@ function foldedPoints(trace, points, q, dbAt) {
   });
 }
 
+/**
+ * A plot of several magnitude responses on one pair of axes, as a plot
+ * annotation keeps it (model.js normalizePlot): `traces` are
+ * `{ label (TeX), color, value (exact rational), variable? }` (`variable`
+ * the default). On f/fs (`sAxis: 'normalized'`, or any z trace) s and z
+ * results share the axis; on ω only s results plot. The frequency range
+ * covers each trace. Null when none can be plotted.
+ * `quantity` 'phase' plots each trace's phase (degrees) in place of its
+ * magnitude (dB), on the same frequency axis. `dbfs`, with a simulated
+ * spectrum: `{ offset(trace) }`, each trace's |H| moved into the spectrum's
+ * dBFS (a noise level, or a tone's level). `detail`, a [low, high] frequency
+ * range on the plot's axis (a zoomed view), samples each curve densely there
+ * too. `past` runs a continuous input's curve to PAST_F.
+ */
 export function responsePlot(traces, variable, { sAxis = 'omega', band = null, quantity = 'magnitude', background = [], dbfs = null, detail = null, past = false } = {}) {
   const withVariable = traces.map((trace) => ({ ...trace, variable: trace.variable || variable }));
   const axis = plotAxis(withVariable, sAxis);
@@ -2093,7 +2085,7 @@ export function withCoefficients(value, values) {
   if (value?.kind === 'sampled') return value.at(values || {});
   const replacements = new Map();
   for (const [name, number] of Object.entries(values || {})) {
-    if (Number.isFinite(number)) replacements.set(name, coefficientValue(String(Number(number.toPrecision(12)))));
+    if (Number.isFinite(number)) replacements.set(name, exactFloat(number));
   }
   if (!replacements.size) return value;
   const found = new Set();

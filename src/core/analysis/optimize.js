@@ -225,14 +225,6 @@ function measureOf(hAt, grid, measure) {
   return Math.max(powerDb(power), SILENT_DB);
 }
 
-/**
- * A transfer function's poles as numbers: `q`, the highest Q of a complex
- * pair (0.5 with none: a real pole is no resonance), and `radius`, the
- * largest |z| (null in s). A z-plane pole maps to s = ln z (per sample), so
- * Q = |s| / (2 |Re s|) -- the same measure in both planes, independent of
- * the pole's frequency, where a radius means less damping the higher the
- * frequency.
- */
 /** A spec's value as dB, as the search ranks it: a magnitude already is;
  *  a pole Q as 20 log Q, a radius by its distance to the unit circle
  *  (20 log 1/(1 - r)). Null for no value. */
@@ -243,6 +235,14 @@ export function specDb(measure, value) {
   return value;
 }
 
+/**
+ * A transfer function's poles as numbers: `q`, the highest Q of a complex
+ * pair (0.5 with none: a real pole is no resonance), and `radius`, the
+ * largest |z| (null in s). A z-plane pole maps to s = ln z (per sample), so
+ * Q = |s| / (2 |Re s|) -- the same measure in both planes, independent of
+ * the pole's frequency, where a radius means less damping the higher the
+ * frequency.
+ */
 export function poleMeasures(poles, z) {
   let q = 0.5;
   let radius = 0;

@@ -51,23 +51,6 @@ function polynomialInfo(expression, variable, options) {
   });
 }
 
-function limitAtZero(numeratorInfo, denominatorInfo) {
-  if (!numeratorInfo || !denominatorInfo) {
-    return Object.freeze({ kind: 'unknown', value: null, order: null, coefficient: null });
-  }
-  if (numeratorInfo.valuation === null) {
-    return Object.freeze({ kind: 'zero', value: ZERO, order: null, coefficient: ZERO });
-  }
-  if (denominatorInfo.valuation === null) {
-    return Object.freeze({ kind: 'unknown', value: null, order: null, coefficient: null });
-  }
-
-  const numeratorCoefficient = coefficientAt(numeratorInfo.coefficients, numeratorInfo.valuation);
-  const denominatorCoefficient = coefficientAt(denominatorInfo.coefficients, denominatorInfo.valuation);
-  const order = denominatorInfo.valuation - numeratorInfo.valuation;
-  return limitOfOrder(order, numeratorCoefficient, denominatorCoefficient);
-}
-
 /** A limit from its order -- the power of s (or 1/s) the ratio grows by:
  *  a pole when it grows, a zero when it shrinks, else the finite ratio of
  *  the leading coefficients. */
@@ -78,21 +61,21 @@ function limitOfOrder(order, numeratorCoefficient, denominatorCoefficient) {
   return Object.freeze({ kind: coefficient === ZERO ? 'zero' : 'finite', value: coefficient, order: 0, coefficient });
 }
 
-function limitAtInfinity(numeratorInfo, denominatorInfo) {
-  if (!numeratorInfo || !denominatorInfo) {
+/** The limit at s = 0 (`end` 'valuation': the lowest powers lead) or at
+ *  infinity ('degree': the highest). */
+function limitAt(end, numeratorInfo, denominatorInfo) {
+  const numeratorPower = numeratorInfo?.[end];
+  const denominatorPower = denominatorInfo?.[end];
+  if (denominatorInfo && numeratorPower === null) return Object.freeze({ kind: 'zero', value: ZERO, order: null, coefficient: ZERO });
+  if (!numeratorInfo || !denominatorInfo || denominatorPower === null) {
     return Object.freeze({ kind: 'unknown', value: null, order: null, coefficient: null });
   }
-  if (numeratorInfo.degree === null) {
-    return Object.freeze({ kind: 'zero', value: ZERO, order: null, coefficient: ZERO });
-  }
-  if (denominatorInfo.degree === null) {
-    return Object.freeze({ kind: 'unknown', value: null, order: null, coefficient: null });
-  }
-
-  const numeratorCoefficient = coefficientAt(numeratorInfo.coefficients, numeratorInfo.degree);
-  const denominatorCoefficient = coefficientAt(denominatorInfo.coefficients, denominatorInfo.degree);
-  const order = numeratorInfo.degree - denominatorInfo.degree;
-  return limitOfOrder(order, numeratorCoefficient, denominatorCoefficient);
+  const growth = numeratorPower - denominatorPower;
+  return limitOfOrder(
+    end === 'degree' ? growth : -growth,
+    coefficientAt(numeratorInfo.coefficients, numeratorPower),
+    coefficientAt(denominatorInfo.coefficients, denominatorPower),
+  );
 }
 
 function polynomialExpression(coefficients, variable) {
@@ -255,8 +238,8 @@ function responseRecord(value, options = {}) {
     numeratorValuation: numeratorInfo?.valuation ?? null,
     denominatorValuation: denominatorInfo?.valuation ?? null,
     degrees: Object.freeze({ numerator: numeratorInfo?.degree ?? null, denominator: denominatorInfo?.degree ?? null }),
-    dc: limitAtZero(numeratorInfo, denominatorInfo),
-    infinity: limitAtInfinity(numeratorInfo, denominatorInfo),
+    dc: limitAt('valuation', numeratorInfo, denominatorInfo),
+    infinity: limitAt('degree', numeratorInfo, denominatorInfo),
     hasFrequency,
     poles: hasFrequency ? rootRecords(denominatorInfo?.coefficients, 'pole', variable) : [],
     zeros: hasFrequency ? rootRecords(numeratorInfo?.coefficients, 'zero', variable) : [],
