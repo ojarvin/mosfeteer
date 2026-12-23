@@ -72,3 +72,19 @@ test('a layout that reaches fewer pins does not replace the drawing', () => {
   assert.doesNotMatch(runCommand(circuit, 'fix').text, /warning/);
   assert.deepEqual(refs(circuit), []);
 });
+
+test('a reopened drawing turns and mirrors a part as the open drawing does', () => {
+  const lines = ['add inverter P0 --at 200 160', 'add resistor P1 --at 440 240', 'add inverter P2 --at 200 360', 'add capacitor P3 --at 400 320',
+    'connect P0.y P1.a', 'connect P1.b P1.a'];
+  for (const command of ['rotate P1', 'mirror P1 x', 'mirror P1 y', 'rotate P0']) {
+    const open = new Circuit();
+    for (const line of lines) runCommand(open, line);
+    const reopened = Circuit.fromJSON(JSON.parse(JSON.stringify(open.toJSON())));
+    const members = (circuit) => [...circuit.nets.values()].map((net) => net.terminals.map((t) => `${t.comp}.${t.term}`).sort());
+    const before = members(reopened);
+    runCommand(open, command);
+    runCommand(reopened, command);
+    assert.deepEqual(members(reopened), before, command);
+    assert.deepEqual(refs(reopened), refs(open), command);
+  }
+});

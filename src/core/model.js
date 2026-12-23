@@ -5281,6 +5281,7 @@ export class Circuit {
       // position. Drop them and let the reroute find where the arms meet now;
       // `_resyncJunctions` records that below. A branch whose endpoints both
       // ride the moved component can then translate with it, as it must.
+      const drawnJunctions = net.junctions;
       if (moved && moved !== 'refresh' && moved.size > 0) net.junctions = [];
       const rerouted = net.branches.map((b) => this._reroutePolyline(net, b, moved, env, following, parted));
       for (const { from, to } of parted.values()) {
@@ -5292,7 +5293,7 @@ export class Circuit {
       if (following.size && (rerouted.some((b) => !b) || hasPositiveBranchOverlap(rerouted, net.allowDiagonal)) &&
           this._layoutNetFresh(net, env, previousPaths)) return true;
       if (rerouted.some((b) => !b)) {
-        return this._rerouteFailure(net, moved);
+        return this._layoutTurned(net, env, previousPaths, moved, drawnJunctions) || this._rerouteFailure(net, moved);
       }
       net.branches = rerouted.map((p) => clonePath(p, net.allowDiagonal));
       net.route = net.branches[0] ? clonePath(net.branches[0], net.allowDiagonal) : null;
@@ -5315,7 +5316,7 @@ export class Circuit {
     if (net.route && net.route.length >= 2) {
       const rerouted = this._reroutePolyline(net, net.route, moved, env);
       if (!rerouted) {
-        return this._rerouteFailure(net, moved);
+        return this._layoutTurned(net, env, previousPaths, moved) || this._rerouteFailure(net, moved);
       }
       net.route = clonePath(rerouted, net.allowDiagonal);
       if (moved && moved.size > 0) this._pruneDanglingBranches(net);
@@ -5450,6 +5451,22 @@ export class Circuit {
     this._reanchorWireArrowheads(net, previousPaths, net.paths());
     this._repairNetLabels(net);
     return true;
+  }
+
+  /** A turned, mirrored, or resized part moves its pins apart, and a drawn
+   *  branch cannot always follow. The net then gets a new layout, whether or
+   *  not its branches end at the junctions, as they do in a reopened design.
+   *  A move keeps the refusal, and so does authored diagonal wire. */
+  _layoutTurned(net, env, previousPaths, moved, junctions = net.junctions) {
+    if (net.allowDiagonal || !(moved instanceof Map)) return false;
+    const turned = net.terminals.some(({ comp, term }) => {
+      const part = moved.get(comp);
+      const pin = part?.terminals?.get(term);
+      return pin && (pin.after.x - pin.before.x !== part.dx || pin.after.y - pin.before.y !== part.dy);
+    });
+    if (!turned) return false;
+    net.junctions = junctions;
+    return this._layoutNetFresh(net, env, previousPaths);
   }
 
   _rerouteFailure(net, moved) {

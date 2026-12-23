@@ -416,6 +416,10 @@ warning reads that list: the text and `warnings` of the command that left one
 the Design Check error `unrouted-pin`, which offers Reroute. A fresh layout
 never replaces a drawing that reaches more pins (`_layoutNetFresh`).
 
+When a drawn branch cannot follow a part that turns, mirrors, or resizes, the
+net gets a new layout (`_layoutTurned`), and the action is refused only when
+there is none. A move, and a net with authored diagonal wire, keep the refusal.
+
 HTML in a `foreignObject` (math labels, tables) has no `position`, `transform`,
 `opacity`, or `filter`: Safari draws such an element at a wrong place and size,
 fixed to the screen. Move it with a margin (`mathTableHtml`,
