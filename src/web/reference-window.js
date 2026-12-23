@@ -126,6 +126,9 @@ async function loadInto(win, { force = false } = {}) {
   } catch (err) {
     if (win.doc !== doc) return;
     win.picture = null;
+    // Read in full at the next try: the file can be the same as before.
+    win.etag = null;
+    win.revision = null;
     showMessage(win, err.status === 404 ? `${doc.name} is no longer in the workspace` : `${doc.name} cannot be read: ${err.message}`);
   }
 }
@@ -334,7 +337,7 @@ function createWindow(doc = null, { model = false } = {}) {
   const clear = document.createElement('button');
   clear.type = 'button';
   clear.className = 'window-clear window-action';
-    clear.textContent = 'Clear';
+  clear.textContent = 'Clear';
   const close = document.createElement('button');
   close.type = 'button';
   close.className = 'floating-window-close';
@@ -504,7 +507,6 @@ export function refreshModelWindow(circuit) {
   void setModel(modelWindow, circuit);
 }
 
-/** Open a reference window on `state` (a save point), titled `title`. */
 /** A window on design `doc` ({ path, name }): the one showing it already,
  *  else an empty one, else a new one. */
 export function showDesignInReference(doc) {
@@ -526,6 +528,7 @@ export function showDesignInReference(doc) {
   return true;
 }
 
+/** Open a reference window on `state` (a save point), titled `title`. */
 export function showStateInReference(title, state) {
   if (hidden) toggleReferenceWindows();
   const win = createWindow();
