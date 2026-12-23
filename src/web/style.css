@@ -1138,13 +1138,18 @@ button:disabled {
   padding: var(--space-4) var(--space-8) var(--space-8);
 }
 
-/* The status keeps room for two lines, so the plot keeps its height when the
-   text grows. */
+/* The status has a fixed height with room for its longest progress text, so
+   the plot keeps its size when the text changes. A longer message scrolls. */
 .run-window-status {
   flex: 1 1 0;
   min-width: 0;
-  min-height: 2lh;
+  height: 3lh;
+  overflow: hidden auto;
   font-variant-numeric: tabular-nums;
+}
+
+:root[data-layout] .run-window-status {
+  height: 4lh;
 }
 
 .run-window-stop {

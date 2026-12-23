@@ -1056,6 +1056,17 @@ test('on a phone the optimizer shows its menus in full, and its run window keeps
       assert.ok(box.status.top >= box.body.bottom - 1 && box.status.bottom <= box.win.bottom, `the status is below the plot, ${at}`);
       assert.ok(box.stop.top >= box.body.bottom - 1 && box.stop.bottom <= box.win.bottom, `Stop is in the window, ${at}`);
       assert.ok(box.status.right <= box.stop.left, `the status is clear of Stop, ${at}`);
+      // The plot keeps its size for each length of the text, and a long progress text fits.
+      const sizes = await h.evaluate(`(() => {
+        const status = document.querySelector('.run-window-status');
+        const text = status.textContent;
+        const long = '1500 of 2000 candidates on 8 threads, restart 2, 12 verified at length (verifies a new best) -- best: all limits met, goal -93.2 dB';
+        const seen = ['Preparing...', long, long + long + long].map((t) => { status.textContent = t; return [document.querySelector('.run-window .plot-view').offsetHeight, status.scrollHeight - status.clientHeight]; });
+        status.textContent = text;
+        return { heights: [...new Set(seen.map(([height]) => height))].length, over: seen[1][1] };
+      })()`);
+      assert.equal(sizes.heights, 1, `the plot keeps its size, ${width}x${height}`);
+      if (width >= 375) assert.ok(sizes.over <= 1, `the text is ${sizes.over} px too long, ${width}x${height}`);
     }
     await h.evaluate(`document.querySelector('.run-window-stop').click()`);
     await h.until(`document.querySelector('.run-window-stop')?.textContent === 'Close'`, 60000);
