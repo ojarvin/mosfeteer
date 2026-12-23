@@ -79,7 +79,8 @@ function chopperSpan(value) {
 const SIGNAL_FLOW_TYPES = new Set(['signal_sum', 'signal_multiply']);
 const SIGNAL_INPUT_SIGN_ROLE = 'signal-input-sign';
 
-function isSignalFlowComponent(component) {
+/** Whether a part is a sum or a multiply junction, with input signs. */
+export function isSignalFlowComponent(component) {
   return !!component && SIGNAL_FLOW_TYPES.has(component.type);
 }
 

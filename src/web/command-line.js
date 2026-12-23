@@ -130,6 +130,7 @@ export const DOCUMENT_COMMANDS = [
   { name: 'link', aliases: ['unlink'], help: 'link <refdes> [design] — link a part to another design; unlink <refdes>' },
   { name: 'rename', help: 'rename <refdes> <new>' },
   { name: 'inputs', help: 'inputs <refdes> [2..8] (a multiplexer\'s data inputs; past 2 its select is a bus, S[1:0])' },
+  { name: 'polarity', aliases: ['sign', 'invert', 'negate'], help: 'polarity <refdes> [INPUT,... +|-] (the sign of an input of a sum or multiply junction, for example polarity S1 s -)' },
   { name: 'waveform', aliases: ['sine', 'pulse-source', 'noise-source'], help: 'waveform <refdes> [sine|pulse|noise|none] (what a voltage source shows in its circle)' },
   { name: 'drawing-only', aliases: ['drawingonly', 'no-analysis'], help: 'drawing-only <refdes>[,refdes...] [on|off] (the editor draws and checks the part; no analysis reads it)' },
   { name: 'size', aliases: ['wl', 'transistor-size'], help: 'size <refdes>[,refdes...] [W/L] [xM] [replace|beside|hide] (a transistor\'s W/L and its label; off removes it)' },

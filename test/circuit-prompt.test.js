@@ -118,3 +118,38 @@ test('a correction prompt lists the problems and asks for the complete script ag
   assert.match(text, /write the complete script again/);
   assert.match(text, new RegExp(`%%% COMMANDS ${circuitFingerprint(circuit)}`));
 });
+
+test('for a block diagram, the prompt tells how to set a gain and an input sign, and shows them; a script that does so subtracts', () => {
+  const empty = new Circuit();
+  const prompt = circuitPrompt(empty, { request: 'Draw a first-order modulator.' });
+  assert.match(prompt, /## Block diagrams\n/);
+  assert.match(prompt, /add gain A1 --at X Y --value a_1/);
+  assert.match(prompt, /polarity S1 s -/);
+  assert.match(prompt, /Never write a minus sign as a label/);
+  const script = ['add input U --at 0 0', 'add signal_sum S1 --at 400 0', 'add tf_z H1 --at 800 0 --value "tf([0 1], [1 -1])"', 'add gain A1 --at 1200 0 --value a_1', 'add output V --at 1600 0',
+    'connect U.p S1.w', 'connect S1.e H1.in', 'connect H1.out A1.in', 'connect A1.out V.p --name V', 'connect S1.s V.p --via 400,280;1440,280', 'polarity S1 s -'];
+  const trial = trialCircuitAnswer(empty, readCircuitAnswer(answer(circuitFingerprint(empty), script)));
+  assert.equal(trial.ok, true, trial.error);
+  const solved = runCommand(trial.circuit, 'analyze signal-flow --output V --input U').text;
+  assert.match(solved, /\\left\(-1 \+ a_\{1\}\\right\)/, 'the loop subtracts: 1 + (a_1 - 1) z^-1');
+  const next = circuitPrompt(trial.circuit, { request: 'x' });
+  assert.match(next, /^- A1: gain at \(1200,0\); value a_1; pins /m);
+  assert.match(next, /^- S1: signal_sum at \(400,0\); negative inputs s; pins /m);
+  assert.match(next, /^- H1: tf_z at \(800,0\); value tf\(\[0 1\], \[1 -1\]\); pins /m);
+});
+
+test('polarity sets and shows the signs of connected inputs, and refuses what has none', () => {
+  const circuit = new Circuit();
+  run(circuit, 'add input U --at 0 0', 'add signal_sum S1 --at 400 0', 'add output V --at 800 0', 'add input W --at 0 400', 'connect U.p S1.w', 'connect W.p S1.s', 'connect S1.e V.p');
+  const signs = () => [...circuit.getComponent('S1').negativeInputs].sort();
+  assert.equal(runCommand(circuit, 'polarity S1').mutated, false);
+  assert.match(runCommand(circuit, 'polarity S1 s,w -').text, /negative inputs: s, w/);
+  assert.deepEqual(signs(), ['s', 'w']);
+  runCommand(circuit, 'polarity S1 w +');
+  assert.deepEqual(signs(), ['s']);
+  assert.throws(() => runCommand(circuit, 'polarity S1 w,n -'), /S1\.n is not connected\. Connect the input first/);
+  assert.deepEqual(signs(), ['s'], 'an error changes nothing');
+  assert.throws(() => runCommand(circuit, 'polarity S1 e -'), /no input "e"/);
+  assert.throws(() => runCommand(circuit, 'polarity S1 s'), /usage: polarity/);
+  assert.throws(() => runCommand(circuit, 'polarity U p -'), /Only signal_sum and signal_multiply/);
+});

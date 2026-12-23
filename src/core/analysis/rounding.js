@@ -12,8 +12,10 @@
  * numbers that can be built, and the best it finds is one. The gains into
  * one block share its n (coefficientGroups), so a block's coefficients read
  * m_1/n, m_2/n, ...; a block's n is the one (up to its largest) that its
- * gains snap to most accurately, or the n set for it exactly. After the
- * search, `polishSearch` moves each by one unit when that helps.
+ * gains snap to most accurately, or the n set for it exactly. The m can be
+ * kept a multiple of a number (2, 4, ...), which splits its units into equal
+ * parts. After the search, `polishSearch` moves each by one step of m when
+ * that helps.
  */
 
 import { fitnessOf } from './optimize.js';
@@ -105,22 +107,23 @@ export function coefficientGroups(circuit, names) {
   return [...groups.values()];
 }
 
-/** m for a value over n: the nearest, but never zero for a value that is
- *  not (a path rounded away is a different diagram), its sign kept. */
-const unitsOf = (v, n) => {
-  const m = Math.round(v * n);
-  return m === 0 && v !== 0 ? Math.sign(v) : m;
+/** m for a value over n: the nearest multiple of `multiple`, but never zero
+ *  for a value that is not (a path rounded away is a different diagram), its
+ *  sign kept. */
+const unitsOf = (v, n, multiple) => {
+  const m = Math.round((v * n) / multiple) * multiple;
+  return m === 0 && v !== 0 ? Math.sign(v) * multiple : m;
 };
 
 /** How far a group's numbers move over n: their average relative error. */
-const errorAt = (numbers, n) => numbers.reduce((sum, v) => sum + (v ? Math.abs(unitsOf(v, n) / n - v) / Math.abs(v) : 0), 0) / numbers.length;
+const errorAt = (numbers, n, multiple) => numbers.reduce((sum, v) => sum + (v ? Math.abs(unitsOf(v, n, multiple) / n - v) / Math.abs(v) : 0), 0) / numbers.length;
 
 /** A group's most accurate n up to its largest (or its powers of two): the
  *  least average relative error over its members, the smaller n on a tie. */
-function bestDenominator(numbers, maxDenominator, powersOfTwo) {
+function bestDenominator(numbers, maxDenominator, powersOfTwo, multiple) {
   let best = { n: 1, error: Infinity };
   for (let n = 1; n <= maxDenominator; n = powersOfTwo ? n * 2 : n + 1) {
-    const error = errorAt(numbers, n);
+    const error = errorAt(numbers, n, multiple);
     if (error < best.error - 1e-12) best = { n, error };
   }
   return best;
@@ -131,14 +134,15 @@ function bestDenominator(numbers, maxDenominator, powersOfTwo) {
  * (optimizationParameters). `options`: `denominator` (the largest n; with
  * `fixed`, the n), `denominators` (per coefficient: its group's largest is
  * the smallest of its members'), `exact` (per coefficient, an n its group
- * must have: the largest of its members'), `powersOfTwo`, `groups`
+ * must have: the largest of its members'), `powersOfTwo`, `multiple` (what
+ * divides each m: 1 is any m), `groups`
  * (coefficientGroups; each coefficient alone when omitted). Returns
  * `snap(own)` giving `{ own (the free ones snapped, the rest as they were),
- * fractions: { name: { m, n } }, groups: [{ into, names, n }] }`. A number
+ * fractions: { name: { m, n } }, groups: [{ into, names, n }], multiple }`. A number
  * that is not zero never snaps to zero (that is another diagram), nor
  * across it, and stays within its range where a neighboring m allows.
  */
-export function fractionSnapper(parameters, { denominator = 32, fixed = false, denominators = {}, exact = {}, powersOfTwo = false, groups: rawGroups = null } = {}) {
+export function fractionSnapper(parameters, { denominator = 32, fixed = false, denominators = {}, exact = {}, powersOfTwo = false, multiple = 1, groups: rawGroups = null } = {}) {
   const byName = new Map(parameters.free.map((p) => [p.name, p]));
   const groups = (rawGroups || parameters.free.map((p) => ({ into: null, names: [p.name] })))
     .map((g) => ({ into: g.into, names: g.names.filter((name) => byName.has(name)) }))
@@ -154,33 +158,34 @@ export function fractionSnapper(parameters, { denominator = 32, fixed = false, d
     const fractions = {};
     const out = groups.map((group) => {
       const numbers = group.names.map((name) => own[name]);
-      const n = exactOf(group) || bestDenominator(numbers, maxOf(group), powersOfTwo).n;
+      const n = exactOf(group) || bestDenominator(numbers, maxOf(group), powersOfTwo, multiple).n;
       for (const name of group.names) {
         const p = byName.get(name);
-        let m = unitsOf(own[name], n);
-        if (!inRange(p, m / n) && own[name] !== 0) m = inRange(p, (m + 1) / n) && m + 1 !== 0 ? m + 1 : inRange(p, (m - 1) / n) && m - 1 !== 0 ? m - 1 : m;
+        let m = unitsOf(own[name], n, multiple);
+        if (!inRange(p, m / n) && own[name] !== 0) m = [m + multiple, m - multiple].find((next) => next !== 0 && inRange(p, next / n)) ?? m;
         own[name] = m / n;
         fractions[name] = { m, n };
       }
       return { into: group.into, names: group.names, n };
     });
-    return { own, fractions, groups: out };
+    return { own, fractions, groups: out, multiple };
   };
 }
 
 /**
- * After a search on fractions: each coefficient moved by one unit (1/n)
- * up or down when that helps, never to zero nor across it. A generator of
+ * After a search on fractions: each coefficient moved by one step (1/n, or
+ * `multiple`/n) up or down when that helps, never to zero nor across it. A generator of
  * batches to score, as the optimizer's: it yields `{ batch, phase, step,
  * steps }` and takes the scores back -- a batch item is the numbers (the
  * quick test) or `{ verify: numbers }` (the long one: the start and the
  * result). `own` are the numbers found (on fractions), `snapped` the
- * snapper's `{ fractions, groups }` for them. Returns `{ own, values, score,
+ * snapper's `{ fractions, groups, multiple }` for them. Returns `{ own, values, score,
  * fitness, fractions, groups, start }`.
  */
 export function* polishSearch(parameters, { own: found, snapped, links = {}, passes = 4 } = {}) {
   const byName = new Map(parameters.free.map((p) => [p.name, p]));
   const inRange = (p, v) => (p.min === null || v >= p.min - 1e-12) && (p.max === null || v <= p.max + 1e-12);
+  const { multiple = 1 } = snapped;
   const own = { ...found };
   const fractions = { ...snapped.fractions };
   const resolvedOf = (numbers) => resolveCoefficients(numbers, links);
@@ -192,7 +197,7 @@ export function* polishSearch(parameters, { own: found, snapped, links = {}, pas
       for (const name of group.names) {
         const f = fractions[name];
         if (!f || f.m === 0) continue;
-        for (const dm of [-1, 1]) {
+        for (const dm of [-multiple, multiple]) {
           const m = f.m + dm;
           if (m === 0 || Math.sign(m) !== Math.sign(f.m)) continue;
           if (inRange(byName.get(name), m / f.n)) trials.push({ name, m, n: f.n });

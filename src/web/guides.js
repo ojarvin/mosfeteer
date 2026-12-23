@@ -443,6 +443,7 @@ export const GUIDES = Object.freeze([
           'The answer is a script of editor commands, the same commands as the command line. It can also have new notes.',
           'The AI places each part. The editor does not move the parts or change the routes of the script.',
           'The prompt contains the part types with their pins, the rules of a good drawing, and the commands.',
+          'For a block diagram, the prompt tells the AI how to set the coefficient of a gain and the sign of an input.',
           'If the design has parts, the prompt also contains the place of each part, pin, and wire.',
           'The editor tries the script on a copy first. If a command fails, the editor applies nothing and shows the line.',
           'The editor also lists new problems that the Design Check finds in the drawing.',
@@ -758,6 +759,7 @@ export const GUIDES = Object.freeze([
         items: [
           'If you close the run window, the run continues. The analysis window shows its progress.',
           'To make the free coefficients simple fractions, tick **Make the free coefficients fractions m/n**.',
+          'To make each numerator divisible by 2, 4, or a different number, select it in the **m** list.',
         ],
       },
     ],

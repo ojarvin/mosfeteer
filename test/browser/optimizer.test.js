@@ -31,6 +31,9 @@ describe('optimizer', { skip: browserSkip() }, () => {
     assert.ok(await h.evaluate(`[...document.querySelectorAll('.signal-flow-optimize summary')].some((s) => s.textContent.startsWith('n per coefficient'))`));
     const kinds = await h.evaluate(`[...${optimizer('.signal-flow-optimize-nkind')}.options].map((o) => o.value + ':' + o.textContent)`);
     assert.deepEqual(kinds, ['max:≤', 'fixed:=']);
+    // m a multiple of a number: saved with the design.
+    await h.evaluate(`(() => { const m = document.querySelector('.signal-flow-optimize [aria-label="Numerator m"]'); m.value = '4'; m.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    assert.equal(await h.evaluate(`${h.module('editor-state.js')}.then((m) => m.editor.circuit.toJSON().analysisValues.flow.optimize.rounding.multiple)`), 4);
   });
 
   test('the specs stand in columns, a slot each part; the swing test\'s settings and the run share one field edge', async () => {
@@ -105,6 +108,8 @@ describe('optimizer', { skip: browserSkip() }, () => {
     const heads = await h.evaluate(`[...document.querySelectorAll('.signal-flow-optimize-result table thead')].map((head) => [...head.querySelectorAll('th')].map((th) => th.textContent.trim()))`);
     // Kept to fractions: the fractions found, then each spec at the start and at them.
     assert.deepEqual(heads.slice(0, 2), [['', 'm/n', 'Value'], ['', 'Start', 'Fractions']]);
+    const numerators = await h.evaluate(`[...document.querySelectorAll('.signal-flow-optimize-result table')][0].textContent.match(/-?\\d+(?=\\/\\d)/g).map(Number)`);
+    assert.ok(numerators.length && numerators.every((m) => m !== 0 && m % 4 === 0), String(numerators));
   });
 
   test('a run that another design stops gives that design no result', async () => {

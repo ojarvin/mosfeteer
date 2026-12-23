@@ -5,14 +5,13 @@
  * a wired input can change its sign.
  */
 
+import { isSignalFlowComponent } from '../core/model.js';
 import { editor } from './editor-state.js';
 import { commit } from './main.js';
 import { logLine } from './status-bar-ui.js';
 
-const JUNCTION_TYPES = new Set(['signal_sum', 'signal_multiply']);
-
 /** Whether a part has input signs. */
-export const isJunction = (component) => JUNCTION_TYPES.has(component?.type);
+export const isJunction = isSignalFlowComponent;
 
 /** The side of a part that a pin is on in the drawing, turned as the part is. */
 function sideOf(component, name) {

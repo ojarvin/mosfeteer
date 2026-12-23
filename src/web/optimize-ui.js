@@ -18,7 +18,7 @@ import { MUTED_TRACE_COLOR, TRACE_COLORS, analyzeSignalFlow, diagramSymbols, isS
 import { openRunWindow } from './optimize-window.js';
 import { arriving } from './motion.js';
 import { createOptimizer, isFeasible, optimizationParameters, parseConstraints, prepareObjective, scoreRequest, swingTestFrequency } from '../core/analysis/optimize.js';
-import { POLE_MEASURES, normalizeOptimizeSetup } from '../core/analysis/optimize-setup.js';
+import { NUMERATOR_MULTIPLES, POLE_MEASURES, normalizeOptimizeSetup } from '../core/analysis/optimize-setup.js';
 import { coefficientGroups, fractionSnapper, polishSearch } from '../core/analysis/rounding.js';
 import { SENSITIVE_DB, isSensitive, pruneCandidates, pruneSearch, sensitivitySearch } from '../core/analysis/refine.js';
 import { prepareSimulation } from '../core/analysis/simulate.js';
@@ -32,7 +32,7 @@ import { numberText, rounded } from '../core/number-text.js';
 let api = null;
 let root = null;
 let running = null; // { stop(), optimizer }
-let found = null; // { own (the best free numbers), score, start (its score), feasible, specs, fractions?, groups?, before?, shared? }
+let found = null; // { own (the best free numbers), score, start (its score), feasible, specs, fractions?, groups?, multiple?, before?, shared? }
 let reverting = null; // { coefficients, fractions } before the last Apply
 
 
@@ -510,7 +510,7 @@ function fractionsFor(circuit, parameters, current) {
       else denominators[name] = n;
     }
   }
-  return fractionSnapper(parameters, { denominator: options.denominator, fixed: options.fixed, denominators, exact, powersOfTwo: options.powersOfTwo, groups });
+  return fractionSnapper(parameters, { denominator: options.denominator, fixed: options.fixed, denominators, exact, powersOfTwo: options.powersOfTwo, multiple: options.multiple, groups });
 }
 
 /** Drive a refine generator (refine.js), scoring its batches with `pool`. */
@@ -563,6 +563,10 @@ function fractionsBlock(current) {
       placeholder: '32', label: 'All blocks',
       onChange: ({ n, fixed }) => { if (n) options.denominator = n; options.fixed = fixed; changed(); renderOptimize(); },
     });
+    const multiple = el('select', { 'aria-label': 'Numerator m', title: 'Each m is divisible by this number, for example to split its units into equal parts' },
+      NUMERATOR_MULTIPLES.map((k) => el('option', { value: String(k), text: k === 1 ? 'any' : `multiple of ${k}` })));
+    multiple.value = String(options.multiple);
+    multiple.addEventListener('change', () => { options.multiple = Number(multiple.value); changed(); });
     // Each free coefficient's own n, beside the setting it overrides.
     const circuit = api.circuit();
     const free = optimizationParameters(circuit, { values: api.resolved(), links: api.links(), setup: current }).free.map((p) => p.name);
@@ -582,8 +586,8 @@ function fractionsBlock(current) {
     };
     const setCount = free.filter((name) => current.coefficients[name]?.denominator).length;
     children.push(
-      el('div', { class: 'signal-flow-swing-controls' }, [controlPair('n', kind, field)]),
-      check('powersOfTwo', 'powers of two', 'n = 1, 2, 4, 8, …: shifts, or binary-weighted unit arrays (with ≤)'),
+      el('div', { class: 'signal-flow-swing-controls' }, [controlPair('n', kind, field), controlPair('m', multiple)]),
+      check('powersOfTwo', 'n is a power of two', 'n = 1, 2, 4, 8, …: shifts, or binary-weighted unit arrays (with ≤)'),
       check('shared', 'one n per block', 'Gains into the same block (through sums) share one n; off, each coefficient has its own'),
       ...(free.length ? [el('details', { class: 'signal-flow-paste-box signal-flow-round-limits', ...(setCount ? { open: '' } : {}) }, [
         el('summary', { text: `n per coefficient (${setCount} set)` }),
@@ -594,7 +598,7 @@ function fractionsBlock(current) {
       ])] : []),
     );
   }
-  children.push(el('p', { class: 'field-hint', text: 'Each free coefficient stays a fraction m/n. The optimizer changes each candidate to fractions before it calculates the score. This makes sure that the limits and the goals use values that you can build. Then each coefficient changes by one unit if this gives a better result. The gains into one block use the same n (m1/n, m2/n, …), the largest n of them. With n ≤, the optimizer finds the best n up to that value. With n =, it uses that value.' }));
+  children.push(el('p', { class: 'field-hint', text: 'Each free coefficient stays a fraction m/n. The optimizer changes each candidate to fractions before it calculates the score. This makes sure that the limits and the goals use values that you can build. Then each coefficient changes by one step of m if this gives a better result. The gains into one block use the same n (m1/n, m2/n, …), the largest n of them. With n ≤, the optimizer finds the best n up to that value. With n =, it uses that value. If m is a multiple of 2, the steps are 2/n. To get finer steps, use a larger n.' }));
   return el('div', { class: 'signal-flow-optimize-group' }, children);
 }
 
@@ -609,7 +613,7 @@ function fractionsTable(result) {
       const f = result.fractions[name];
       if (!f) continue;
       // One unit beside a far larger block-mate: its n leaves it no finer step.
-      if (Math.abs(f.m) === 1 && group.names.some((other) => Math.abs(result.fractions[other]?.m || 0) >= 8)) coarse.push({ name, n: f.n });
+      if (Math.abs(f.m) === result.multiple && group.names.some((other) => Math.abs(result.fractions[other]?.m || 0) >= 8 * result.multiple)) coarse.push({ name, n: f.n });
       rows.push(el('div', { class: 'signal-flow-optimize-fraction' }, [
         math(symbolText(name)),
         el('span', { class: 'signal-flow-optimize-number signal-flow-optimize-found', text: `${f.m}/${f.n}` }),
@@ -617,7 +621,7 @@ function fractionsTable(result) {
       ]));
     }
   }
-  const notes = coarse.map(({ name, n }) => el('p', { class: 'field-hint', text: `${plainName(name)} is one unit of n = ${n}. This is much smaller than the coefficients near it. A larger n for its block gives a finer value.` }));
+  const notes = coarse.map(({ name, n }) => el('p', { class: 'field-hint', text: `${plainName(name)} is one step of m, with n = ${n}. This is much smaller than the coefficients near it. A larger n for its block gives a finer value.` }));
   return [gridTable(['', 'm/n', 'Value'], rows), ...notes];
 }
 
@@ -854,18 +858,19 @@ function run() {
           final = await driveSearch(pruneSearch(candidates, { own: best.own, start: best.score, links }), pool);
         }
       }
-      // On fractions: each moved a unit at a time when that helps.
+      // On fractions: each moved a step at a time when that helps.
       let fractioned = null;
       if (snap && !stopped()) {
-        say('Fractions: fine-tuning each by one unit...');
-        const result = await driveSearch(polishSearch(parameters, { own: final.own, snapped: snap(final.own), links }), pool);
-        fractioned = result;
+        say('Fractions: fine-tuning each by one step...');
+        const snapped = snap(final.own);
+        const result = await driveSearch(polishSearch(parameters, { own: final.own, snapped, links }), pool);
+        fractioned = { ...result, multiple: snapped.multiple };
         final = { ...final, own: { ...final.own, ...result.own }, score: result.score };
         showBest(result.values);
       } else if (snap) {
         // Stopped first: the best is on fractions all the same; it reads as them.
         const snapped = snap(final.own);
-        fractioned = { fractions: snapped.fractions, groups: snapped.groups, fitness: best.fitness };
+        fractioned = { fractions: snapped.fractions, groups: snapped.groups, multiple: snapped.multiple, fitness: best.fitness };
       }
       // How much each spec moves per 1% of each coefficient.
       let sensitivity = [];
@@ -883,7 +888,7 @@ function run() {
         feasible,
         specs: objectiveSpecs,
         swing: normalizeOptimizeSetup(current).swing.on,
-        ...(fractioned ? { fractions: fractioned.fractions, groups: fractioned.groups, shared: current.rounding.shared } : {}),
+        ...(fractioned ? { fractions: fractioned.fractions, groups: fractioned.groups, multiple: fractioned.multiple, shared: current.rounding.shared } : {}),
       };
       const zeroedText = final.zeroed.length ? `; ${final.zeroed.length === 1 ? 'one coefficient' : `${final.zeroed.length} coefficients`} set to zero` : '';
       const fractionText = snap ? ', all on fractions' : '';

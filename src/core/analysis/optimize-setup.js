@@ -13,6 +13,8 @@ export const POLE_MEASURES = Object.freeze(['q', 'radius']);
 const SPEC_BANDS = Object.freeze(['signal', 'outside', 'all', 'custom']);
 const DEFAULT_EVALUATIONS = 3000;
 const MAX_DENOMINATOR = 1024;
+/** What can divide each numerator m of the fractions; 1 is any m. */
+export const NUMERATOR_MULTIPLES = [1, 2, 3, 4, 5, 6, 8, 10, 12, 16];
 const SWING_LEVELS = Object.freeze(['sigma3', 'sigma4', 'peak']);
 
 const finite = (value) => typeof value === 'number' && Number.isFinite(value);
@@ -121,13 +123,14 @@ export function normalizeOptimizeSetup(raw) {
     constraints: short(value.constraints, 400),
     // The free coefficients made fractions m/n as part of a run (`on`): n up
     // to `denominator` (exactly it with `fixed`), powers of two only, one n
-    // per block.
+    // per block, and each m a multiple of `multiple`.
     rounding: {
       on: rawRounding.on === true,
       denominator: denominator >= 1 && denominator <= MAX_DENOMINATOR ? denominator : 32,
       fixed: rawRounding.fixed === true,
       powersOfTwo: rawRounding.powersOfTwo === true,
       shared: rawRounding.shared !== false,
+      multiple: NUMERATOR_MULTIPLES.includes(rawRounding.multiple) ? rawRounding.multiple : 1,
     },
   };
 }

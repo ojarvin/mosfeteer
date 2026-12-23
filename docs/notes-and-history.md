@@ -257,9 +257,12 @@ a part, arranges, or tidies. The answer is a script of `runCommand` lines.
 
 - **The prompt** (`circuitPrompt`, `src/core/circuit-prompt.js`): the
   request, the rules, how to draw (the grid, the turn and mirror of a
-  part, and the placement rules of `guidelines/style-guide.md` in short),
+  part, and the placement rules of `guidelines/style-guide.md` in short), how to draw a block
+  diagram (a gain's coefficient is its value, an input's sign is a
+  `polarity` command and never a label),
   each part type with its pins and body at the origin, the drawing with
-  the place of each part, pin, wire, and label (none for an empty design),
+  the place of each part, pin, wire, and label, each block's value and
+  negative inputs (none for an empty design),
   the notes, their syntax, `commandHelp()`, and the form of the answer.
 - **The answer** (`readCircuitAnswer`) is a script between
   `%%% COMMANDS <fingerprint>` and `%%% END`, one command a line, `#`

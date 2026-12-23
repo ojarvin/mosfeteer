@@ -48,7 +48,7 @@ test('CMA-ES finds the minimum of a curved valley, the same run for the same see
 });
 
 test('the setup normalizes, and only free coefficients move: linked follow, timing stays', () => {
-  assert.deepEqual(normalizeOptimizeSetup(null), { coefficients: {}, specs: [], swing: { on: false, amplitude: -6, input: '', frequency: '', limits: {}, targets: {}, measure: 'sigma3' }, evaluations: 3000, prune: true, constraints: '', rounding: { on: false, denominator: 32, fixed: false, powersOfTwo: false, shared: true } });
+  assert.deepEqual(normalizeOptimizeSetup(null), { coefficients: {}, specs: [], swing: { on: false, amplitude: -6, input: '', frequency: '', limits: {}, targets: {}, measure: 'sigma3' }, evaluations: 3000, prune: true, constraints: '', rounding: { on: false, denominator: 32, fixed: false, powersOfTwo: false, shared: true, multiple: 1 } });
   const setup = normalizeOptimizeSetup({ coefficients: { a: { fixed: true }, b: { min: '0.1', max: 'x' } }, specs: [{ action: 'below', measure: 'peak', input: 'QZ1', band: 'all', value: '3.5' }, { action: 'bogus', band: 'custom', f1: 0.1, f2: 0.2 }], swing: { on: true, amplitude: '-2', limits: { 'net:N1': '-6', 'net:N2': 'none' } }, evaluations: 20 });
   assert.deepEqual(setup.coefficients, { a: { fixed: true }, b: { min: 0.1 } });
   assert.deepEqual(setup.specs, [{ action: 'below', measure: 'peak', input: 'QZ1', band: 'all', value: 3.5 }, { action: 'minimize', measure: 'average', input: '', band: 'custom', f1: 0.1, f2: 0.2 }]);
@@ -251,6 +251,37 @@ test('fractions: a block\'s gains snap over its one n -- the most accurate up to
   assert.equal(fractionSnapper(parameters, { denominator: 4, fixed: true })({ ...own, c_1: 0.01 }).fractions.c_1.m, 1);
 });
 
+test('fractions: each numerator a multiple of a number, in the snapping, the choice of n, the range, and the polishing', () => {
+  const circuit = scaledModulator();
+  const own = { b_1: 0.43, k_1: 0.43, c_1: 0.71, k_2: 1.37 };
+  const parameters = optimizationParameters(circuit, { values: own });
+  const groups = coefficientGroups(circuit, parameters.free.map((p) => p.name));
+  for (const multiple of [2, 4]) {
+    const snapped = fractionSnapper(parameters, { denominator: 32, multiple, groups })(own);
+    for (const [name, f] of Object.entries(snapped.fractions)) {
+      assert.ok(f.m !== 0 && f.m % multiple === 0, `${name} = ${f.m}/${f.n}`);
+      assert.ok(Math.abs(f.m / f.n - own[name]) < 0.08, `${name} = ${f.m}/${f.n}`);
+    }
+    // Snapping the result again changes nothing.
+    assert.deepEqual(fractionSnapper(parameters, { denominator: 32, multiple, groups })(snapped.own).own, snapped.own);
+  }
+  const over16 = (values, options = {}) => fractionSnapper(options.parameters || parameters, { denominator: 16, fixed: true, multiple: 4 })(values).fractions;
+  assert.deepEqual(over16(own).b_1, { m: 8, n: 16 });
+  // Never to zero: a tiny gain keeps one step, with its sign.
+  assert.equal(over16({ ...own, c_1: 0.01 }).c_1.m, 4);
+  assert.equal(over16({ ...own, c_1: -0.01 }).c_1.m, -4);
+  // Out of its range, it takes the neighbor multiple.
+  const ranged = { ...parameters, free: parameters.free.map((p) => (p.name === 'b_1' ? { ...p, max: 0.45 } : p)) };
+  assert.equal(over16(own, { parameters: ranged }).b_1.m, 4);
+  // Polishing tries only multiples, a step each way.
+  const snapped = fractionSnapper(parameters, { denominator: 16, fixed: true, multiple: 4, groups })(own);
+  const search = polishSearch(parameters, { own: snapped.own, snapped });
+  search.next();
+  const { batch } = search.next([{ violation: 0, objective: 0 }]).value;
+  assert.ok(batch.length > 4);
+  for (const values of batch) for (const name of Object.keys(own)) assert.equal(Math.abs((values[name] * 16) % 4), 0, `${name} = ${values[name]}`);
+});
+
 test('a search kept to fractions weighs only fractions, and finds one that meets the specs; polishing moves a unit at a time', () => {
   const circuit = scaledModulator();
   const values = { b_1: 0.43, k_1: 0.43, c_1: 0.71, k_2: 1.37 };
@@ -282,7 +313,9 @@ test('a coefficient written as a fraction is saved as one, while it is still its
   assert.deepEqual(back.analysisValues.fractions, { k_1: '3/16' });
   const setup = normalizeOptimizeSetup({ coefficients: { k_1: { denominator: 64 }, k_2: { denominator: 8, denominatorFixed: true } }, rounding: { on: true, denominator: 16, powersOfTwo: true, shared: false } });
   assert.deepEqual(setup.coefficients, { k_1: { denominator: 64 }, k_2: { denominator: 8, denominatorFixed: true } });
-  assert.deepEqual(setup.rounding, { on: true, denominator: 16, fixed: false, powersOfTwo: true, shared: false });
+  assert.deepEqual(setup.rounding, { on: true, denominator: 16, fixed: false, powersOfTwo: true, shared: false, multiple: 1 });
+  assert.equal(normalizeOptimizeSetup({ rounding: { multiple: 4 } }).rounding.multiple, 4);
+  for (const multiple of [0, -2, 2.5, 7, '4']) assert.equal(normalizeOptimizeSetup({ rounding: { multiple } }).rounding.multiple, 1);
 });
 
 test('the swing test takes the worst of runs at two in-band frequencies, and keeps a half-dB guard under each limit', () => {

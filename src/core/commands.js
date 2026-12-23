@@ -13,7 +13,7 @@ import { logicEquations, logicTable, signalFlowTable, smallSignalTable, switched
 import { addTable, writeMathFigure } from './math-figure.js';
 import { siResult } from './calculator.js';
 import { moveWireSegment } from './wire-move.js';
-import { Circuit, canonicalNetName, componentNameIdentity, isShapeKind, muxInputCount, normalizeTags, parseTermRef, transformComponentWorld } from './model.js';
+import { Circuit, canonicalNetName, componentNameIdentity, isShapeKind, isSignalFlowComponent, muxInputCount, normalizeTags, parseTermRef, transformComponentWorld } from './model.js';
 import { captureComponentTerminalPositions, captureNetTerminalPositions, componentTerminalMoves, rerouteTouchedNets, setPartValue } from './part-moves.js';
 import { TRANSFER_FUNCTION_ROLE, isTransferFunction } from './transfer-function.js';
 import { getSymbol, symbolTypeNames } from './components/index.js';
@@ -568,6 +568,8 @@ export function commandHelp() {
     '                                   tf([1 -1], [1]) is 1 - z^-1. For decreasing powers of z, write tf([1], [1 -1], \'Variable\', \'z\').',
     '  link <refdes> [DESIGN]         - Link a part to a different design of the workspace. The editor can show or open it. unlink <refdes> removes the link.',
     '  inputs <refdes> [2..8]         - Set the number of data inputs of a multiplexer. With more than 2 inputs, the select is a bus (S[1:0] for 3-4, S[2:0] for 5-8).',
+    '  polarity <refdes> [INPUT,... +|-] - Set the sign of connected inputs of a signal_sum or a signal_multiply. polarity S1 s - subtracts input s.',
+    '                                   The junction then shows a minus sign at the input, and the analysis uses it. Connect the input first.',
     '  waveform <refdes> [sine|pulse|noise|none] - Draw a sine, a pulse, or noise in the circle of a voltage source. This is only a drawing.',
     '  drawing-only <refdes>[,refdes...] [on|off] - Mark parts as drawing only. The check reads them, but no analysis uses them (for example a placed small-signal model).',
     '  size <refdes>[,refdes...] [W/L] [xM] [replace|beside|hide] - Set the size of a transistor and its label. W/L = M·W/L, for example 2u/400n x4.',
@@ -1369,6 +1371,24 @@ function dispatch(circuit, cmd, pos, flags, io) {
     if (!pos[1]) return result(`${c.refdes} shows ${c.waveform || 'no waveform'}`, { refdes: c.refdes, waveform: c.waveform });
     circuit.setWaveform(c.refdes, pos[1]);
     return result(`${c.refdes} shows ${c.waveform || 'no waveform'}`, { refdes: c.refdes, waveform: c.waveform }, true);
+  }
+  if (cmd === 'polarity') {
+    const usage = 'usage: polarity <refdes> [INPUT,... +|-], for example: polarity S1 s -';
+    if (!pos[0] || pos.length === 2 || pos.length > 3 || (pos[2] && !['+', '-'].includes(pos[2]))) throw new Error(usage);
+    const c = circuit.getComponent(pos[0]);
+    if (!isSignalFlowComponent(c)) throw new Error(`${c.refdes} is a ${c.type}. Only signal_sum and signal_multiply have input signs.`);
+    if (pos[1]) {
+      const inputs = c.terminalDefs.filter((t) => t.signalRole === 'input').map((t) => t.name);
+      const names = pos[1].split(',').filter(Boolean);
+      // Each input is examined before any is changed.
+      for (const name of names) {
+        if (!inputs.includes(name)) throw new Error(`${c.refdes} has no input "${name}". Its inputs are ${inputs.join(', ')}.`);
+        if (!circuit.netOfTerminal({ comp: c.refdes, term: name })) throw new Error(`${c.refdes}.${name} is not connected. Connect the input first, then set its sign.`);
+      }
+      for (const name of names) circuit.setSignalInputNegative(c.refdes, name, pos[2] === '-');
+    }
+    const negative = [...c.negativeInputs];
+    return result(`${c.refdes} negative inputs: ${negative.join(', ') || 'none'}`, { refdes: c.refdes, negativeInputs: negative }, !!pos[1]);
   }
   if (cmd === 'inputs') {
     if (!pos[0]) throw new Error('usage: inputs <refdes> [2..8]');

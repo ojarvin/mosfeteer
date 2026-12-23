@@ -33,7 +33,7 @@ Each wire is one signal. The parts are:
   one, kept so through rotations (`gainFitsInside`).
 - **Sum junctions** `signal_sum`: `e = ± n ± s ± w` over the connected
   inputs, the signs from the junction's negative inputs (`-` with the
-  cursor on a wired input flips its sign; or right-click → **Input
+  cursor on a wired input flips its sign; the command is `polarity S1 s -`; or right-click → **Input
   polarity → w input → Positive/Negative**).
 - **Multiply junctions** `signal_multiply`: a gain. All inputs but one must
   be constants (a constant part, or a source set to *zero* or *constant*,
@@ -796,8 +796,13 @@ exactly. A coefficient that is not zero never snaps to zero (that would be
 another diagram), nor across it. The search moves on in the continuous
 coordinates underneath, so flat stretches between fractions only slow it.
 
-After the search (and the zeroing), `polishSearch` moves each by one unit,
-1/n, while that helps, the start and the result verified with the long
+**m** (`rounding.multiple`, one of `NUMERATOR_MULTIPLES`) keeps each m a
+multiple of 2, 4, ..., so the units of a gain split into equal parts. The
+snapping and its choice of n read it, the smallest gain is then multiple/n,
+and the text keeps it (4/32, never 1/8).
+
+After the search (and the zeroing), `polishSearch` moves each by one step,
+1/n or multiple/n, while that helps, the start and the result verified with the long
 test. The result lists each block's n and each coefficient's fraction and
 value, and names a single unit far smaller than a gain beside it (a larger
 n would set it finer). **Apply** writes the fractions exactly; a
