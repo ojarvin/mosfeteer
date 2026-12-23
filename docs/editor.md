@@ -235,7 +235,9 @@ the Atlas's in `atlas.js`; the geometry is in `gestures.js`. Rules:
   cancels. Children open when the pointer goes out past the tile, rests on
   it (380 ms), or lets go on a parent with no action (the ring then stays
   for clicks). The first child is in its parent's direction, so a flick that
-  goes too far does what the parent stands for. More than ten items page.
+  goes too far does what the parent stands for. One stroke opens one ring:
+  a ring of children opens its own only after the pointer turns more than
+  45°, or stops and moves again (`strokeEnded`). More than ten items page.
 - The whole ring stays in the window. The ring moves from the edge, but a
   flick is still measured from the press (`radialPick`).
 - What is on the paper picks the palette: `drawingDomain`.

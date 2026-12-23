@@ -31792,6 +31792,7 @@ const following = moved && moved !== 'refresh' && moved.size > 0
 const parted = this._partedPins(net, moved);
 if (parted.size && !net.branches?.length && net.route?.length >= 2) net.branches = [clonePath(net.route, net.allowDiagonal)];
 if (net.branches && net.branches.length) {
+const drawnJunctions = net.junctions;
 if (moved && moved !== 'refresh' && moved.size > 0) net.junctions = [];
 const rerouted = net.branches.map((b) => this._reroutePolyline(net, b, moved, env, following, parted));
 for (const { from, to } of parted.values()) {
@@ -31800,7 +31801,7 @@ for (const pin of to) rerouted.push(smartRoute(from, pin, { ...env, preferMidpoi
 if (following.size && (rerouted.some((b) => !b) || hasPositiveBranchOverlap(rerouted, net.allowDiagonal)) &&
 this._layoutNetFresh(net, env, previousPaths)) return true;
 if (rerouted.some((b) => !b)) {
-return this._rerouteFailure(net, moved);
+return this._layoutTurned(net, env, previousPaths, moved, drawnJunctions) || this._rerouteFailure(net, moved);
 }
 net.branches = rerouted.map((p) => clonePath(p, net.allowDiagonal));
 net.route = net.branches[0] ? clonePath(net.branches[0], net.allowDiagonal) : null;
@@ -31820,7 +31821,7 @@ return this._rerouted(net, previousPaths);
 if (net.route && net.route.length >= 2) {
 const rerouted = this._reroutePolyline(net, net.route, moved, env);
 if (!rerouted) {
-return this._rerouteFailure(net, moved);
+return this._layoutTurned(net, env, previousPaths, moved) || this._rerouteFailure(net, moved);
 }
 net.route = clonePath(rerouted, net.allowDiagonal);
 if (moved && moved.size > 0) this._pruneDanglingBranches(net);
@@ -31928,6 +31929,17 @@ net.junctions = this._netJunctions(net, net.branches);
 this._reanchorWireArrowheads(net, previousPaths, net.paths());
 this._repairNetLabels(net);
 return true;
+}
+_layoutTurned(net, env, previousPaths, moved, junctions = net.junctions) {
+if (net.allowDiagonal || !(moved instanceof Map)) return false;
+const turned = net.terminals.some(({ comp, term }) => {
+const part = moved.get(comp);
+const pin = part?.terminals?.get(term);
+return pin && (pin.after.x - pin.before.x !== part.dx || pin.after.y - pin.before.y !== part.dy);
+});
+if (!turned) return false;
+net.junctions = junctions;
+return this._layoutNetFresh(net, env, previousPaths);
 }
 _rerouteFailure(net, moved) {
 if (this._componentEdit?.pending.has(net.id)) this._rollbackComponentEdit();
@@ -67822,6 +67834,7 @@ steps: [
 'Hold the right mouse button on an object or on the paper. With touch, hold a finger there.',
 'Move to an item and let go. To close the ring with no action, let go in the center.',
 'An arrow on an item shows that it has more items. To open them, move past the item, or stay on it.',
+'One movement opens one ring. To go one ring further, turn to an item, or stop and move again.',
 'You can also let go on such an item. Then the ring stays open for a click.',
 'On the paper, the ring adds parts. It shows circuit parts, blocks, or gates, as the drawing has. **More** has the others.',
 'On a part, the ring turns, copies, moves, and deletes it. **Change type** has all types that it can become.',
@@ -85019,6 +85032,9 @@ const GAP = 10;
 const DEAD_ZONE = 22;
 const DWELL_MS = 380;
 const PAST = 6;
+const TURN = 45;
+const STOP_MS = 150;
+const STILL = 4;
 const RING_MAX = 10;
 let open = null;
 let menuEl = null;
@@ -85060,7 +85076,7 @@ function ringOf(radial, items, { hub, point, press = point, turn = 0, parent = n
 const listed = pages(items);
 const radius = radialRingRadius(Math.max(listed.length, 6), TILE, GAP);
 const center = radialCenter(point, radius + TILE / 2, { w: window.innerWidth, h: window.innerHeight });
-return { items: listed, enabled: listed.map((item) => !item.enabled || !!item.enabled(radial)), hub, radius, center, press, turn, parent, active: -1, fresh: true, armed: false };
+return { items: listed, enabled: listed.map((item) => !item.enabled || !!item.enabled(radial)), hub, radius, center, press, turn, parent, active: -1, fresh: true, armed: false, locked: !!parent, still: null };
 }
 function drawRing(radial) {
 const { ring } = radial;
@@ -85084,14 +85100,30 @@ const { ring } = radial;
 const parent = ring.items[index];
 radial.stack.push(ring);
 radial.ring = ringOf(radial, childrenOf(radial, parent), { hub: parent.label, point: client || ring.center, press: client || ring.press, turn: angleOf(ring, index), parent });
+radial.ring.still = { at: client || radial.at || ring.center, time: Date.now() };
 if (radial.kept) radial.ring.press = radial.ring.center;
 drawRing(radial);
 }
 function goBack(radial) {
 radial.ring = radial.stack.pop();
-Object.assign(radial.ring, { armed: false, fresh: false });
+Object.assign(radial.ring, { armed: false, fresh: false, locked: false });
 if (radial.kept) radial.ring.press = radial.ring.center;
 drawRing(radial);
+}
+function strokeEnded(ring, client) {
+const { still, press } = ring;
+const now = Date.now();
+const apart = Math.hypot(client.x - still.at.x, client.y - still.at.y);
+if (!still.stopped && now - still.time >= STOP_MS) still.stopped = true;
+if (still.stopped) {
+if (apart >= DEAD_ZONE) return true;
+} else if (apart > STILL) ring.still = { at: client, time: now };
+const dx = client.x - press.x;
+const dy = client.y - press.y;
+const far = Math.hypot(dx, dy);
+const turn = (ring.turn * Math.PI) / 180;
+const along = dx * Math.sin(turn) - dy * Math.cos(turn);
+return far >= DEAD_ZONE && along < far * Math.cos((TURN * Math.PI) / 180);
 }
 function sectorAt({ ring }, client) {
 const sector = radialPick(client, { ...ring, count: ring.items.length, tile: TILE, deadZone: DEAD_ZONE });
@@ -85117,20 +85149,23 @@ document.body.appendChild(menuEl);
 function moveRadialMenu(radial, client) {
 if (open !== radial || radial.kept) return;
 const { ring } = radial;
+radial.at = client;
 drawTrail(ring, client);
+const unlocked = ring.locked && strokeEnded(ring, client);
+if (unlocked) ring.locked = false;
 if (Math.hypot(client.x - ring.press.x, client.y - ring.press.y) >= DEAD_ZONE) ring.fresh = false;
 const sector = sectorAt(radial, client);
 const inside = from(ring, client) <= reachOf(ring);
 if (inside) ring.armed = true;
-if (!inside && ring.armed && sector >= 0 && ring.items[sector].children && from(ring, client) > reachOf(ring) + PAST) {
+if (!ring.locked && !inside && ring.armed && sector >= 0 && ring.items[sector].children && from(ring, client) > reachOf(ring) + PAST) {
 openChildren(radial, sector, client);
 return;
 }
-if (sector === ring.active) return;
+if (sector === ring.active && !unlocked) return;
 light(radial, sector);
 window.clearTimeout(radial.dwellTimer);
 const rest = (action) => { radial.dwellTimer = window.setTimeout(() => { if (open === radial && radial.ring === ring && ring.active === sector) action(); }, DWELL_MS); };
-if (ring.items[sector]?.children) rest(() => openChildren(radial, sector));
+if (ring.items[sector]?.children && !ring.locked) rest(() => openChildren(radial, sector));
 else if (sector < 0 && radial.stack.length && !ring.fresh) rest(() => goBack(radial));
 }
 function closeRadialMenu() {

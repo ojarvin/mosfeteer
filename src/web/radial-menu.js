@@ -11,6 +11,10 @@
  *   rest on the tile          around the same center
  *   let go on the tile        when the item has no action of its own
  *
+ * One stroke opens one ring. A ring of children opens its own children only
+ * after the pointer turns, or stops and moves again (strokeEnded): a long
+ * flick leaves the second ring on the screen to be read.
+ *
  * The first of the children is in the direction of its parent, so a flick that
  * goes too far still picks what the parent stands for. Sector 0 of the first
  * ring is up and indices run clockwise: a practiced flick needs no reading.
@@ -36,6 +40,11 @@ const DEAD_ZONE = 22;
 const DWELL_MS = 380;
 // How far past the outside of the tiles the pointer goes to open the children.
 const PAST = 6;
+// A new stroke: a turn of this many degrees from the direction that opened the
+// ring, or a stop of this long (within STILL px) and a move of DEAD_ZONE.
+const TURN = 45;
+const STOP_MS = 150;
+const STILL = 4;
 /** The most tiles in a ring: they fit across a phone. */
 const RING_MAX = 10;
 
@@ -86,7 +95,7 @@ function ringOf(radial, items, { hub, point, press = point, turn = 0, parent = n
   const listed = pages(items);
   const radius = radialRingRadius(Math.max(listed.length, 6), TILE, GAP);
   const center = radialCenter(point, radius + TILE / 2, { w: window.innerWidth, h: window.innerHeight });
-  return { items: listed, enabled: listed.map((item) => !item.enabled || !!item.enabled(radial)), hub, radius, center, press, turn, parent, active: -1, fresh: true, armed: false };
+  return { items: listed, enabled: listed.map((item) => !item.enabled || !!item.enabled(radial)), hub, radius, center, press, turn, parent, active: -1, fresh: true, armed: false, locked: !!parent, still: null };
 }
 
 /** Draw the ring that is on top. */
@@ -117,6 +126,7 @@ function openChildren(radial, index, client = null) {
   const parent = ring.items[index];
   radial.stack.push(ring);
   radial.ring = ringOf(radial, childrenOf(radial, parent), { hub: parent.label, point: client || ring.center, press: client || ring.press, turn: angleOf(ring, index), parent });
+  radial.ring.still = { at: client || radial.at || ring.center, time: Date.now() };
   if (radial.kept) radial.ring.press = radial.ring.center;
   drawRing(radial);
 }
@@ -124,9 +134,27 @@ function openChildren(radial, index, client = null) {
 function goBack(radial) {
   radial.ring = radial.stack.pop();
   // The pointer comes back to this ring before it can open children by going out.
-  Object.assign(radial.ring, { armed: false, fresh: false });
+  Object.assign(radial.ring, { armed: false, fresh: false, locked: false });
   if (radial.kept) radial.ring.press = radial.ring.center;
   drawRing(radial);
+}
+
+/** Whether the stroke that opened `ring` is over and a new one began: the
+ *  pointer turned from its direction, or stopped and moved again. */
+function strokeEnded(ring, client) {
+  const { still, press } = ring;
+  const now = Date.now();
+  const apart = Math.hypot(client.x - still.at.x, client.y - still.at.y);
+  if (!still.stopped && now - still.time >= STOP_MS) still.stopped = true;
+  if (still.stopped) {
+    if (apart >= DEAD_ZONE) return true;
+  } else if (apart > STILL) ring.still = { at: client, time: now };
+  const dx = client.x - press.x;
+  const dy = client.y - press.y;
+  const far = Math.hypot(dx, dy);
+  const turn = (ring.turn * Math.PI) / 180;
+  const along = dx * Math.sin(turn) - dy * Math.cos(turn);
+  return far >= DEAD_ZONE && along < far * Math.cos((TURN * Math.PI) / 180);
 }
 
 function sectorAt({ ring }, client) {
@@ -155,24 +183,27 @@ export function openRadialMenu(radial, { items, hub }) {
 }
 
 /** Follow the pointer: light its sector, and open the children of one that it
- *  goes past or rests on. In the center of children, a rest goes back. */
+ *  goes past or rests on, one ring for each stroke. In the center of children, a rest goes back. */
 export function moveRadialMenu(radial, client) {
   if (open !== radial || radial.kept) return;
   const { ring } = radial;
+  radial.at = client;
   drawTrail(ring, client);
+  const unlocked = ring.locked && strokeEnded(ring, client);
+  if (unlocked) ring.locked = false;
   if (Math.hypot(client.x - ring.press.x, client.y - ring.press.y) >= DEAD_ZONE) ring.fresh = false;
   const sector = sectorAt(radial, client);
   const inside = from(ring, client) <= reachOf(ring);
   if (inside) ring.armed = true;
-  if (!inside && ring.armed && sector >= 0 && ring.items[sector].children && from(ring, client) > reachOf(ring) + PAST) {
+  if (!ring.locked && !inside && ring.armed && sector >= 0 && ring.items[sector].children && from(ring, client) > reachOf(ring) + PAST) {
     openChildren(radial, sector, client);
     return;
   }
-  if (sector === ring.active) return;
+  if (sector === ring.active && !unlocked) return;
   light(radial, sector);
   window.clearTimeout(radial.dwellTimer);
   const rest = (action) => { radial.dwellTimer = window.setTimeout(() => { if (open === radial && radial.ring === ring && ring.active === sector) action(); }, DWELL_MS); };
-  if (ring.items[sector]?.children) rest(() => openChildren(radial, sector));
+  if (ring.items[sector]?.children && !ring.locked) rest(() => openChildren(radial, sector));
   else if (sector < 0 && radial.stack.length && !ring.fresh) rest(() => goBack(radial));
 }
 

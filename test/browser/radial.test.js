@@ -109,6 +109,49 @@ describe('radial menu', { skip: browserSkip() }, () => {
     await h.key('Escape');
   });
 
+  test('one stroke opens one ring: the next opens after a turn, or a stop and a new move', async () => {
+    await h.evaluate(`window.__run('delete M1')`);
+    await h.evaluate(`window.__run('delete RD')`);
+    await h.settle();
+    const paper = { x: 1050, y: 540 };
+    // The palette's More has rings of its own: More, then a palette.
+    const second = async () => {
+      await press(paper);
+      const more = await tile('More');
+      const d = Math.hypot(more.x - paper.x, more.y - paper.y);
+      const out = (n) => ({ x: paper.x + ((more.x - paper.x) / d) * n, y: paper.y + ((more.y - paper.y) / d) * n });
+      const first = await labels();
+      await move(out(100));
+      await move(out(150));
+      const ring = await labels();
+      assert.notDeepEqual(ring, first);
+      return { out, ring };
+    };
+    const { out, ring } = await second();
+    for (const n of [200, 250, 290, 330, 370]) await move(out(n));
+    assert.deepEqual(await labels(), ring, 'the same stroke goes on');
+    await h.runTimers(1000);
+    assert.deepEqual(await labels(), ring, 'a stop to read the ring');
+    await h.passTime(200);
+    await move(out(372));
+    assert.deepEqual(await labels(), ring, 'a tremble is not a move');
+    await move(out(400));
+    assert.notDeepEqual(await labels(), ring, 'a new move after the stop');
+    await h.key('Escape');
+    await release(out(400));
+    // A turn needs no stop.
+    const again = await second();
+    const start = again.out(150);
+    const turned = (await tiles()).find((t) => t.off === false && Math.abs((t.x - start.x) * (paper.y - start.y) - (t.y - start.y) * (paper.x - start.x)) > 3000);
+    const past = (n) => ({ x: start.x + (turned.x - start.x) * n, y: start.y + (turned.y - start.y) * n });
+    await move(past(0.6));
+    await move(past(1));
+    await move(past(1.8));
+    assert.notDeepEqual(await labels(), again.ring, `past ${turned.label}`);
+    await h.key('Escape');
+    await release(past(1.8));
+  });
+
   test('at a corner of the page the whole ring shows, and a small move cancels', async () => {
     const corner = await h.evaluate(`(() => { const r = document.querySelector('#canvas').getBoundingClientRect(); for (let d = 6; d < 200; d += 6) { const p = { x: r.right - d, y: Math.min(r.bottom, 900) - d }; if (document.elementFromPoint(p.x, p.y)?.closest('#canvas')) return p; } return null; })()`);
     assert.ok(corner.x > 1270 || corner.y > 770, JSON.stringify(corner));
