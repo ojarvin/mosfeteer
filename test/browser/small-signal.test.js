@@ -67,7 +67,7 @@ function foldedCascode() {
 
 describe('small-signal analysis', { skip: browserSkip() }, () => {
   let h;
-  before(async () => { h = await start({ docs: { amp: amplifier(), options: amplifier(), other: amplifier(), scripted: amplifier(), miller: millerBuffer(), loaded: loadedAmplifier(), cg: commonGate(), pair: twoInputs().data, folded: foldedCascode() }, width: 1500, height: 950 }); });
+  before(async () => { h = await start({ docs: { amp: amplifier(), options: amplifier(), fresh: amplifier(), other: amplifier(), scripted: amplifier(), miller: millerBuffer(), loaded: loadedAmplifier(), cg: commonGate(), pair: twoInputs().data, folded: foldedCascode() }, width: 1500, height: 950 }); });
   after(async () => { const errors = h.exceptions(); await h.stop(); assert.deepEqual(errors, []); });
   // The analysis window's Annotate menu: open it, choose `label`.
   const annotate = async (label) => {
@@ -650,5 +650,52 @@ describe('small-signal analysis', { skip: browserSkip() }, () => {
     await h.until(`document.getElementById('analysis-submit').textContent.trim() === 'Derive'`);
     assert.equal(await h.evaluate(`document.getElementById('analysis-progress').hidden`), true);
     assert.match(await status(), /Stopped the derivation\./);
+  });
+
+  test('a noise source that is not ticked stays so after an edit of the drawing, and a new device joins ticked', async () => {
+    await h.open('options');
+    if (await h.evaluate(`document.getElementById('analysis-dialog').hidden`)) await h.click('#btn-analysis');
+    if (!await checked('analysis-noise-thermal')) await h.evaluate(`document.getElementById('analysis-noise-thermal').click()`);
+    await h.evaluate(`document.querySelector('[data-noise-source="RD"]').click()`);
+    const sources = () => h.evaluate(`Object.fromEntries([...document.querySelectorAll('[data-noise-source]')].map((i) => [i.dataset.noiseSource, i.checked]))`);
+    assert.deepEqual(await sources(), { M1: true, RD: false });
+    await h.evaluate(`window.__run('add resistor R9 --at 2000 0')`);
+    await h.until(`!!document.querySelector('[data-noise-source="R9"]')`);
+    assert.deepEqual(await sources(), { M1: true, R9: true, RD: false });
+  });
+
+  test('the loop break of one design does not go to a design with no saved form', async () => {
+    await h.open('options');
+    await h.evaluate(`(() => { const f = document.getElementById('analysis-loop-element'); f.value = 'M1.g'; f.dispatchEvent(new Event('input', { bubbles: true })); f.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await h.open('fresh');
+    await h.until(`!document.getElementById('analysis-dialog').hidden`);
+    assert.equal(await value('analysis-loop-element'), '');
+  });
+
+  test('another design stops a Derive that runs; an undo of an edit it does not read keeps the result', async () => {
+    await h.open('folded');
+    await h.until(`!document.getElementById('analysis-dialog').hidden`);
+    await select('analysis-input', 'IN');
+    await select('analysis-target', 'OUT');
+    await h.click('#analysis-submit');
+    await h.until(`document.getElementById('analysis-submit').textContent.trim() === 'Stop'`);
+    await h.open('amp');
+    await h.until(`document.getElementById('analysis-submit').textContent.trim() === 'Derive'`, 3000);
+    await select('analysis-input', 'VIN');
+    await select('analysis-target', 'VOUT');
+    await h.evaluate(`window.__run('move RD --by 40 0')`);
+    await h.evaluate(`Promise.all([${h.module('main.js')}]).then(([m]) => { document.getElementById('analysis-submit').click(); m.undo(); })`);
+    await derived();
+    await h.until(`document.querySelectorAll('#analysis-equation .analysis-equation-row').length > 0`, 5000);
+  });
+
+  test('after a command changes the input, a new choice of the input grounds the port that the command used', async () => {
+    await h.open('pair');
+    if (await h.evaluate(`document.getElementById('analysis-dialog').hidden`)) await h.click('#btn-analysis');
+    await h.until(`!document.getElementById('analysis-dialog').hidden`);
+    await h.evaluate(`window.__run('analyze equations VOUT --input VA --annotate')`);
+    await h.until(`/^VA/.test(document.getElementById('analysis-input').selectedOptions[0].textContent)`);
+    await select('analysis-input', 'VB');
+    assert.deepEqual((await value('analysis-ac-grounds')).split(' ').filter((name) => /^V[AB]$/.test(name)), ['VA']);
   });
 });
