@@ -64,7 +64,6 @@ function xor(values) {
   return values.reduce((a, b) => a ^ b, 0);
 }
 
-
 /** A sequential part's pins: data, clock or enable, reset, and whether
  *  each acts inverted. */
 function sequentialPins(component) {
@@ -366,26 +365,15 @@ export function analyzeLogic(source, options = {}) {
 
   // Each signal's value with the inputs and the states set, and the clock
   // at `clockValue`. The function works it out gate by gate.
-  const settle = (inputValues, stateValues, clockValue = 0) => {
+  const settleGates = (inputValues, stateValues, clockValue) => {
     const value = new Map();
     for (const signal of signals.values()) if (signal.constant !== null) value.set(signal, signal.constant);
     inputs.forEach((signal, i) => value.set(signal, inputValues[i]));
     if (clock) value.set(clock, clockValue);
-    const resetOf = (e) => {
-      if (!e.reset) return 0;
-      const r = value.get(e.signals[e.reset]);
-      const v = r === undefined ? 0 : r;
-      return e.resetLow ? not(v) : known(v);
-    };
-    // A sequential part's outputs: its state, or 0 when reset (which can
-    // depend on logic, so settled after the gates below).
-    const setStates = () => states.forEach(({ element }, i) => {
-      const r = resetOf(element);
-      const q = r === 1 ? 0 : r === 0 ? stateValues[i] : 'X';
-      value.set(element.signals.Q, q);
-      if (element.signals.QB) value.set(element.signals.QB, not(q));
+    states.forEach(({ element }, i) => {
+      value.set(element.signals.Q, stateValues[i]);
+      if (element.signals.QB) value.set(element.signals.QB, not(stateValues[i]));
     });
-    setStates();
     const read = (signal) => (value.has(signal) ? value.get(signal) : 'X');
     const resolve = (signal, driven) => {
       // Tri-state drivers on one signal: the one driving, Z if none.
@@ -414,8 +402,29 @@ export function analyzeLogic(source, options = {}) {
       resolve(gate.output, out);
     }
     for (const signal of signals.values()) delete signal.drivenBy;
-    setStates();
-    return { read, resetOf };
+    return read;
+  };
+
+  // 1 when a part is in reset, 0 when it is not.
+  const resetOf = (e, read) => {
+    if (!e.reset) return 0;
+    return e.resetLow ? not(read(e.signals[e.reset])) : known(read(e.signals[e.reset]));
+  };
+  // The state after a reset `r`: 0, the state, or X where the reset is unknown.
+  const afterReset = (r, q) => (r === 0 || q === 0 ? q : r === 1 ? 0 : 'X');
+
+  // The signals and the states after each reset acts. A reset can come from
+  // gates, and from the states themselves: a state that a reset clears
+  // stays 0 after the reset goes. Each pass clears one state or more,
+  // or is the last.
+  const settle = (inputValues, stateValues, clockValue = 0) => {
+    let state = stateValues;
+    for (;;) {
+      const read = settleGates(inputValues, state, clockValue);
+      const next = state.map((q, i) => afterReset(resetOf(states[i].element, read), q));
+      if (next.every((q, i) => q === state[i])) return { read, state };
+      state = next;
+    }
   };
 
   // A row: the outputs in the present state; a latch's next state what it
@@ -425,23 +434,23 @@ export function analyzeLogic(source, options = {}) {
   // edges ripple through.
   const evaluate = (inputValues, stateValues) => {
     const present = settle(inputValues, stateValues, 0);
-    const next = [...stateValues];
+    const next = [...present.state];
     states.forEach(({ element }, i) => {
       if (!element.latch) return;
-      const r = present.resetOf(element);
+      const held = present.state[i];
       const d = present.read(element.signals[element.data]);
       const en = present.read(element.signals[element.clock]);
       const enabled = element.falling ? not(en) : known(en);
-      const q = enabled === 1 ? known(d) : enabled === 0 ? stateValues[i] : (known(d) === stateValues[i] ? stateValues[i] : 'X');
-      next[i] = r === 1 ? 0 : r === 0 ? q : (q === 0 ? 0 : 'X');
+      const q = enabled === 1 ? known(d) : enabled === 0 || known(d) === held ? held : 'X';
+      next[i] = afterReset(resetOf(element, present.read), q);
     });
     if (flipFlops.length) {
-      const state = [...stateValues];
       let before = present;
       for (const level of [1, 0]) {
-        let now = settle(inputValues, state, level);
+        let now = settle(inputValues, before.state, level);
         for (let round = 0; round <= flipFlops.length; round += 1) {
-          const taken = [];
+          const state = [...now.state];
+          let taken = false;
           states.forEach(({ element }, i) => {
             if (element.latch) return;
             const signal = element.signals[element.clock];
@@ -451,21 +460,16 @@ export function analyzeLogic(source, options = {}) {
             const unknown = a === 'X' || b === 'X' || a === 'Z' || b === 'Z';
             if (!edge && !unknown) return;
             const d = known(now.read(element.signals.D));
-            taken.push([i, edge ? d : d === state[i] ? d : 'X']);
+            state[i] = edge || d === state[i] ? d : 'X';
+            taken = true;
           });
-          if (!taken.length) break;
-          for (const [i, q] of taken) state[i] = q;
+          if (!taken) break;
           before = now;
           now = settle(inputValues, state, level);
         }
         before = now;
       }
-      states.forEach(({ element }, i) => {
-        if (element.latch) return;
-        // A reset holds the state at 0 whatever the clock did.
-        const r = before.resetOf(element);
-        next[i] = r === 1 ? 0 : r === 0 ? state[i] : (state[i] === 0 ? 0 : 'X');
-      });
+      states.forEach(({ element }, i) => { if (!element.latch) next[i] = before.state[i]; });
     }
     return { next, outputs: outputs.map((signal) => present.read(signal)) };
   };
