@@ -130,17 +130,17 @@ export function placeDataPlot(circuit, plot, { at = null, math = false } = {}) {
   return { box, legend };
 }
 
-/**
- * Write a plot into `target` (its data and legend swapped, its place, size,
- * and style kept) or a new box under the drawing; inside a commit. Returns
- * `{ box, ids, left, top }` for the legend's column.
- */
 /** The legend entry of a trace an analysis draws: the name its settings
  *  gave it (text, $...$ math in it), else the analysis's TeX. */
 function legendEntry(trace) {
   return trace.name ? { text: trace.name, math: false } : { text: `$${trace.label}$`, math: true };
 }
 
+/**
+ * Write a plot into `target` (its data and legend swapped, its place, size,
+ * and style kept) or a new box under the drawing; inside a commit. Returns
+ * `{ box, ids, left, top }` for the legend's column.
+ */
 export function writePlot(circuit, target, plot, shown, { identity = null } = {}) {
   let box = target;
   let left;
@@ -286,6 +286,35 @@ function dataPlotOf(box) {
   return box.plot;
 }
 
+/** The plot of `box`, a plot that can have panes. */
+function panePlotOf(box) {
+  if (!takesFileTraces(box)) throw new Error(`"${box?.id}" has no panes`);
+  return box.plot;
+}
+
+/** The layout of a plot that has two panes or more. */
+function severalPanes(plot) {
+  const layout = paneLayout(plot);
+  if (layout.panes.length < 2) throw new Error('the plot has one pane: move a trace to a pane of its own first');
+  return layout;
+}
+
+/** Give `box` the plot `plot`. Returns whether that changed it. */
+function installPlot(box, plot) {
+  const next = normalizePlot(plot);
+  if (!next || JSON.stringify(next) === JSON.stringify(box.plot)) return false;
+  box.plot = next;
+  return true;
+}
+
+/** installPlot for a change of the panes: the legend follows the rows. */
+function installPanes(box, plot) {
+  const had = hasPanes(box.plot);
+  if (!installPlot(box, plot)) return false;
+  restackRows(box.circuit, box, had);
+  return true;
+}
+
 /** Name an axis ('x' or 'y') of a data plot, or set its scale ('linear',
  *  'log'). A zoom the new scale cannot show (at or under zero on log) goes.
  *  Returns whether anything changed. */
@@ -296,10 +325,7 @@ export function setDataPlotAxis(box, axis, { label, scale, pane = 0 } = {}) {
   const layout = paneOf(plot, pane);
   const own = layout.panes[pane];
   own[axis] = { ...own[axis], ...(label !== undefined ? { label } : {}), ...(scale ? { scale } : {}) };
-  const next = normalizePlot(withPaneLayout(plot, layout));
-  if (JSON.stringify(next) === JSON.stringify(plot)) return false;
-  box.plot = next;
-  return true;
+  return installPlot(box, withPaneLayout(plot, layout));
 }
 
 /** Zoom a data plot's axis to [low, high] in its data's units, or with
@@ -316,10 +342,7 @@ export function setDataPlotView(box, axis, range, { pane = 0 } = {}) {
   if (range) view[axis] = range;
   else delete view[axis];
   own.view = Object.keys(view).length ? view : undefined;
-  const next = normalizePlot(withPaneLayout(plot, layout));
-  if (JSON.stringify(next) === JSON.stringify(plot)) return false;
-  box.plot = next;
-  return true;
+  return installPlot(box, withPaneLayout(plot, layout));
 }
 
 /** `plot`'s working layout (plot-panes.js), checked to have pane `pane` (from 0). */
@@ -337,65 +360,39 @@ function paneOf(plot, pane) {
  * axes, its y named after the trace. Returns whether anything changed.
  */
 export function placePlotTrace(box, id, target, side = 'into') {
-  const plot = box?.plot;
-  if (!takesFileTraces(box)) throw new Error(`"${box?.id}" has no panes`);
+  const plot = panePlotOf(box);
   const count = traceIdCount(plot);
   if (!Number.isInteger(id) || id < 0 || id >= count) throw new Error(`no trace ${id + 1} (the plot has ${count})`);
   if (plot.kind === 'response' && plot.traces[id]?.phaseOf !== undefined) throw new Error(`trace ${id + 1} is a phase: it stays in its pane`);
   const layout = paneOf(plot, target);
   const trace = id < ownTraceCount(plot) ? (plot.traces || [])[id] : plot.extra[id - ownTraceCount(plot)];
   const label = plot.kind === 'data' ? trace?.label || '' : null;
-  const next = normalizePlot(withPaneLayout(plot, placeTrace(layout, id, target, side, { yLabel: label }).layout));
-  if (JSON.stringify(next) === JSON.stringify(plot)) return false;
-  const had = hasPanes(box.plot);
-  box.plot = next;
-  restackRows(box.circuit, box, had);
-  return true;
+  return installPanes(box, withPaneLayout(plot, placeTrace(layout, id, target, side, { yLabel: label }).layout));
 }
 
 /** Swap panes `a` and `b` (from 0, in reading order) of a plot: each
  *  takes the other's place with its traces, axes, zoom, and markers.
  *  Returns whether anything changed. */
 export function swapPlotPanes(box, a, b) {
-  const plot = box?.plot;
-  if (!takesFileTraces(box)) throw new Error(`"${box?.id}" has no panes`);
-  const layout = paneLayout(plot);
-  if (layout.panes.length < 2) throw new Error('the plot has one pane: move a trace to a pane of its own first');
-  const next = normalizePlot(withPaneLayout(plot, swapPanes(layout, a, b).layout));
-  if (JSON.stringify(next) === JSON.stringify(plot)) return false;
-  const had = hasPanes(box.plot);
-  box.plot = next;
-  restackRows(box.circuit, box, had);
-  return true;
+  const plot = panePlotOf(box);
+  const layout = severalPanes(plot);
+  return installPanes(box, withPaneLayout(plot, swapPanes(layout, a, b).layout));
 }
 
 /** Share a plot's x and y axes among its panes (`{ x, y }`, each on or
  *  off; one left out stays). Returns whether anything changed. */
 export function setPlotShare(box, { x, y } = {}) {
-  const plot = box?.plot;
-  if (!takesFileTraces(box)) throw new Error(`"${box?.id}" has no panes`);
-  const layout = paneLayout(plot);
-  if (layout.panes.length < 2) throw new Error('the plot has one pane: move a trace to a pane of its own first');
+  const plot = panePlotOf(box);
+  const layout = severalPanes(plot);
   layout.share = { x: x ?? layout.share.x, y: y ?? layout.share.y };
-  const next = normalizePlot(withPaneLayout(plot, layout));
-  if (JSON.stringify(next) === JSON.stringify(plot)) return false;
-  const had = hasPanes(box.plot);
-  box.plot = next;
-  restackRows(box.circuit, box, had);
-  return true;
+  return installPanes(box, withPaneLayout(plot, layout));
 }
 
 /** Set a plot's whole layout (plot-panes.js paneLayout's shape), as its
  *  settings window left it. Returns whether anything changed. */
 export function setPlotLayout(box, layout) {
-  const plot = box?.plot;
-  if (!takesFileTraces(box)) throw new Error(`"${box?.id}" has no panes`);
-  const next = normalizePlot(withPaneLayout(plot, layout));
-  if (!next || JSON.stringify(next) === JSON.stringify(plot)) return false;
-  const had = hasPanes(box.plot);
-  box.plot = next;
-  restackRows(box.circuit, box, had);
-  return true;
+  const plot = panePlotOf(box);
+  return installPanes(box, withPaneLayout(plot, layout));
 }
 
 /**
@@ -652,10 +649,7 @@ export function setPlotCursors(box, cursors) {
   const plot = box?.plot;
   if (!plot || !takesFileTraces(box)) throw new Error(`"${box?.id}" takes no markers`);
   const { cursors: _cursors, cursorValues: _values, ...rest } = plot;
-  const next = normalizePlot({ ...rest, cursors });
-  if (JSON.stringify(next) === JSON.stringify(plot)) return false;
-  box.plot = next;
-  return true;
+  return installPlot(box, { ...rest, cursors });
 }
 
 /** The names of the files a plot's traces came from, each one time. */

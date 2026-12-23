@@ -2107,11 +2107,6 @@ export class LabelInstance {
   }
 
   /**
-   * Where to draw the text and its text-anchor so the text is horizontally
-   * aligned within the box (left/center/right) and vertically centered in it.
-   * Returns {x, y, anchor} for an SVG <text> element.
-   */
-  /**
    * The rectangle the label visibly covers, for framing a drawing: the text
    * itself rather than its grid-rounded box, and a shape's own geometry.
    * A math label not yet measured by a browser falls back to its box.
@@ -2156,6 +2151,11 @@ export class LabelInstance {
     return { x: left, y: top, w, h: bottom - top };
   }
 
+  /**
+   * Where to draw the text and its text-anchor so the text is horizontally
+   * aligned within the box (left/center/right) and vertically centered in it.
+   * Returns {x, y, anchor} for an SVG <text> element.
+   */
   textPos() {
     const b = this.bbox();
     const centerX = b.x + b.w / 2;
@@ -3367,6 +3367,9 @@ export class Circuit {
     this._ownerIndex = null;
     for (const label of ownedLabels) {
       label.owner = next;
+      // A size, a value, or a coefficient keeps its text, also when it is
+      // spelled as the old name (a gain K1 with the coefficient K1).
+      if (label.role) continue;
       // Reference-marker labels can be local rail names, so preserve those
       // custom values. Interface pins participate in the same component
       // name/label contract as all the other symbols; their connected net is
@@ -3389,9 +3392,6 @@ export class Circuit {
       }
     }
     if (interfacePin && interfaceNet && interfacePinCount <= 1) {
-      // A size, a value, or a coefficient keeps its text, also when it is
-      // spelled as the old name (a gain K1 with the coefficient K1).
-      if (label.role) continue;
       const renamedNet = this.netOfTerminal({ comp: next, term: 'p' });
       const label = this.labelOf(next);
       if (label) {
@@ -3611,18 +3611,32 @@ export class Circuit {
     return null;
   }
 
+  /** The one label of `component` with `role`, which shows a value of the
+   *  part. More of them, and each of them when it is not `shown`, go. */
+  _derivedLabel(component, role, shown) {
+    let label = null;
+    for (const candidate of [...this.labels.values()]) {
+      if (candidate.owner !== component.refdes || candidate.role !== role) continue;
+      if (label || !shown) this.labels.delete(candidate.id);
+      else label = candidate;
+    }
+    return label;
+  }
+
+  _setDerivedText(label, text) {
+    if (label._text === text) return;
+    label._text = text;
+    label._mathBox = null;
+    label.clearRenderedTextBounds();
+  }
+
   /** Keep a value label an idempotent projection of the value: one label
    *  when the part shows its value and has one, its TeX from the value. A new one stands in the name's place, or a step past
    *  the name, away from the part. */
   _syncValueLabel(component) {
     if (!component || !VALUE_TYPES.has(component.type)) return null;
     const shown = !!component.valueLabel && !!String(component.value ?? '').trim();
-    let label = null;
-    for (const candidate of [...this.labels.values()]) {
-      if (candidate.owner !== component.refdes || candidate.role !== PART_VALUE_ROLE) continue;
-      if (label || !shown) this.labels.delete(candidate.id);
-      else label = candidate;
-    }
+    let label = this._derivedLabel(component, PART_VALUE_ROLE, shown);
     if (!shown) return null;
     const name = this.labelOf(component.refdes);
     const text = valueLabelTex(component);
@@ -3643,11 +3657,7 @@ export class Circuit {
         const up = at.y < center.y && Math.abs(at.y - center.y) >= Math.abs(at.x - center.x);
         label.moveTo(at.x, at.y + (up ? -2 : 2) * GRID);
       }
-    } else if (label._text !== text) {
-      label._text = text;
-      label._mathBox = null;
-      label.clearRenderedTextBounds();
-    }
+    } else this._setDerivedText(label, text);
     this.invalidateRoutingCache();
     return label;
   }
@@ -3665,12 +3675,7 @@ export class Circuit {
     if (!component) return null;
     const gain = isCoefficientBlock(component);
     const variable = TRANSFER_FUNCTION_TYPES[component.type] || (gain ? 'gain' : null);
-    let label = null;
-    for (const candidate of [...this.labels.values()]) {
-      if (candidate.owner !== component.refdes || candidate.role !== TRANSFER_FUNCTION_ROLE) continue;
-      if (label || !variable) this.labels.delete(candidate.id);
-      else label = candidate;
-    }
+    let label = this._derivedLabel(component, TRANSFER_FUNCTION_ROLE, !!variable);
     if (!variable) return null;
     const quantizer = component.type === 'quantizer';
     const dither = component.type === 'dither';
@@ -3714,11 +3719,7 @@ export class Circuit {
         offset, align, selectable: false,
         style: { color: component.style.color, width },
       });
-    } else if (label._text !== text) {
-      label._text = text;
-      label._mathBox = null;
-      label.clearRenderedTextBounds();
-    }
+    } else this._setDerivedText(label, text);
     label.offset = offset;
     label.align = align;
     if (label.style.width !== width) {
@@ -3733,13 +3734,9 @@ export class Circuit {
    * one label, its TeX derived from the size. */
   _syncSizeLabel(component) {
     if (!component) return null;
-    let label = null;
-    for (const candidate of [...this.labels.values()]) {
-      if (candidate.owner !== component.refdes || candidate.role !== MOS_SIZE_ROLE) continue;
-      if (label || !component.size || component.size.hidden) this.labels.delete(candidate.id);
-      else label = candidate;
-    }
-    if (!component.size || component.size.hidden) return null;
+    const shown = !!component.size && !component.size.hidden;
+    let label = this._derivedLabel(component, MOS_SIZE_ROLE, shown);
+    if (!shown) return null;
     const text = mosSizeTex(component.size);
     if (!label) {
       label = this.addLabel({
@@ -3751,11 +3748,7 @@ export class Circuit {
         align: 'parent',
         style: { color: component.style.color },
       });
-    } else if (label._text !== text) {
-      label._text = text;
-      label._mathBox = null;
-      label.clearRenderedTextBounds();
-    }
+    } else this._setDerivedText(label, text);
     this.invalidateRoutingCache();
     return label;
   }
@@ -4409,6 +4402,8 @@ export class Circuit {
     }
     this._syncInterfacePinLabels(net);
     this._syncReferenceMarkerLabels(net);
+    // A label of a different width can lose its wire.
+    this._repairNetLabels(net);
     this.netNameWarnings = this.netNameWarnings.filter((warning) => warning.netId !== net.id);
     this._carryNetHighlight(previousGroup, this.netGroupKey(net));
     this._renameNetMentions(previousName, canonical);
@@ -4424,8 +4419,6 @@ export class Circuit {
     if (resolveMention(this, from)) return;
     this.notes = renameMentions(this.notes, from, to);
   }
-    // A label of a different width can lose its wire.
-    this._repairNetLabels(net);
 
   /** Rename a net together with each net in its electrical group (equally
    *  named nets, or each net on one unnamed rail), so a virtual connection
@@ -4747,6 +4740,8 @@ export class Circuit {
       this.labels.delete(label.id);
       throw new Error('a net label must touch its net\'s wire');
     }
+    // A side that puts the wire through the text gives way.
+    this._repairNetLabels(net);
     return label;
   }
 
@@ -4763,8 +4758,6 @@ export class Circuit {
       label.anchor = saved.anchor;
       label.netSide = saved.netSide;
     }
-    // A side that puts the wire through the text gives way.
-    this._repairNetLabels(net);
   }
 
   /**
@@ -4949,9 +4942,6 @@ export class Circuit {
     return [...this.labels.values()].filter((label) => label.parent === box.id && (label.role === PLOT_LEGEND_ROLE || (label.math && !label.role)));
   }
 
-  /** Draw a plot's traces in their colors (`on`) or in black, told apart by
-   *  dash. Its legend moves aside by the room its line samples take in
-   *  black, and back; its notes stay. Returns whether anything changed. */
   /** Stack a plain box annotation (box-stack.js), or with null unstack it.
    *  Returns whether it changed. */
   setBoxStack(box, stack) {
@@ -5029,6 +5019,9 @@ export class Circuit {
     return true;
   }
 
+  /** Draw a plot's traces in their colors (`on`) or in black, told apart by
+   *  dash. Its legend moves aside by the room its line samples take in
+   *  black, and back; its notes stay. Returns whether anything changed. */
   setPlotTraceColors(box, on) {
     if (!box?.plot) throw new Error(`"${box?.id}" is not a plot`);
     if (!box.style.blackTraces === !!on) return false;
@@ -5878,6 +5871,13 @@ export class Circuit {
 
   /** Net whose terminal list contains the given terminal, if any. */
   netOfTerminal(ref) {
+    const { comp, term } = typeof ref === 'string' ? parseTermRef(ref) : ref;
+    for (const net of this.nets.values()) {
+      if (net.terminals.some((t) => t.comp === comp && t.term === term)) return net;
+    }
+    return null;
+  }
+
   /** Each connected pin, `COMP.TERM`, with its net: netOfTerminal for many pins. */
   netsByPin() {
     const nets = new Map();
@@ -5885,13 +5885,6 @@ export class Circuit {
       for (const { comp, term } of net.terminals) if (!nets.has(`${comp}.${term}`)) nets.set(`${comp}.${term}`, net);
     }
     return nets;
-  }
-
-    const { comp, term } = typeof ref === 'string' ? parseTermRef(ref) : ref;
-    for (const net of this.nets.values()) {
-      if (net.terminals.some((t) => t.comp === comp && t.term === term)) return net;
-    }
-    return null;
   }
 
   _createNet(name) {
@@ -7606,6 +7599,8 @@ export class Circuit {
       n.branches = comp.paths.length ? comp.paths.map((p) => clonePath(p, n.allowDiagonal)) : null;
       n.route = n.branches && n.branches.length ? clonePath(n.branches[0], n.allowDiagonal) : null;
       n.junctions = this._netJunctions(n, comp.paths);
+      // Wire that no pin reaches stays until it is deleted.
+      if (!n.terminals.length) n.preserveEmpty = true;
     };
     apply(net, components[0]);
     const children = [net];
@@ -7631,8 +7626,6 @@ export class Circuit {
     // What gives a piece its name: a port called that, a rail marker of that
     // rail (its own value, or the rail's global name), or a net label.
     const givesName = (piece) => piece.terminals.some(({ comp }) => {
-      // Wire that no pin reaches stays until it is deleted.
-      if (!n.terminals.length) n.preserveEmpty = true;
       const component = this.components.get(comp);
       if (!component) return false;
       if (INTERFACE_PIN_TYPES.has(component.type)) return canonicalNetName(this.labelOf(component.refdes)?._text || component.refdes) === canonicalNetName(piece.name);
@@ -7668,7 +7661,6 @@ export class Circuit {
           for (const point of [path[0], path.at(-1)]) {
             const key = `${point.x},${point.y}`;
             if (!endpointNets.has(key)) endpointNets.set(key, []);
-      const connected = this.netsByPin();
             endpointNets.get(key).push(net);
           }
         }
@@ -7676,6 +7668,7 @@ export class Circuit {
       // A detached move can leave a wire endpoint floating without a terminal
       // in its net. Landing that terminal back on the endpoint restores the
       // endpoint membership before distinct net pieces are merged.
+      const connected = this.netsByPin();
       for (const component of this.components.values()) {
         for (const terminal of component.worldTerminals()) {
           if (connected.has(`${component.refdes}.${terminal.name}`)) continue;
@@ -7915,12 +7908,6 @@ export class Circuit {
   /**
    * The routing algorithm places an ACTUAL `solder` component at each junction
    * where >=3 branches of a net meet (the shared point of the balanced path
-    const labelsOf = new Map();
-    for (const label of this.labels.values()) {
-      if (!label.netId) continue;
-      if (!labelsOf.has(label.netId)) labelsOf.set(label.netId, []);
-      labelsOf.get(label.netId).push(label);
-    }
    * layout). Idempotent: a point already carrying a solder (manual or prior) is
    * left alone. Auto-placed solders are tagged with value "junction" so a later
    * pass can drop the ones whose junction no longer exists (for example after moving
@@ -7928,6 +7915,12 @@ export class Circuit {
    * Returns the newly added solders.
    */
   syncJunctionSolders() {
+    const labelsOf = new Map();
+    for (const label of this.labels.values()) {
+      if (!label.netId) continue;
+      if (!labelsOf.has(label.netId)) labelsOf.set(label.netId, []);
+      labelsOf.get(label.netId).push(label);
+    }
     for (const net of this.nets.values()) {
       this._repairNetLabels(net, labelsOf.get(net.id) || []);
       // Diagonal permission is a property of the drawn segments, not a sticky
@@ -8014,13 +8007,11 @@ export class Circuit {
 
   // ----- queries used by renderer / agent ----------------------------
 
-  /** Bounds of everything drawable (components + nets + labels), with margin. */
   /** The drawing's visible extent: parts by their drawn symbols, wires, and
    * labels by their text rather than their grid-rounded boxes
    * (symbolInkRect, LabelInstance#inkRect). Used
    * to frame exports and fit the view, so a label at the edge adds no
-   * empty cells. */
-  /** `labels` picks the labels that count (all by default). */
+   * empty cells. `labels` picks the labels that count (all by default). */
   inkBounds(margin = 0, { labels = null } = {}) {
     const rects = this.inkRects({ labels });
     if (rects.length === 0) return { x: 0, y: 0, w: 0, h: 0 };
@@ -8049,6 +8040,7 @@ export class Circuit {
     return rects;
   }
 
+  /** Bounds of everything drawable (components + nets + labels), with margin. */
   bounds(margin = 0) {
     const rects = [];
     for (const c of this.components.values()) rects.push(c.bboxWorld());
@@ -8268,7 +8260,7 @@ export class Circuit {
       circuit._syncAnalysisAttributes(net);
       circuit._syncInterfacePinLabels(net, { enforceName: !net.name, preserveSource: true });
     }
-    // each junction is a real vertex, drop duplicate branches, and reduce each
+    // Each junction is a real vertex: drop duplicate branches, and reduce each
     // net to a minimal connected structure (no parallel wires, no loops).
     for (const net of circuit.nets.values()) circuit._reduceNet(net);
     circuit.syncJunctionSolders();

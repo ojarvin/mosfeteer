@@ -40,8 +40,6 @@ import { compareNames } from './compare-names.js';
  *  design index. */
 export const searchKey = (text) => String(text ?? '').toLowerCase().replace(/[\s$\\_^{}]/g, '');
 
-/** Names in order, M2 before M10. */
-
 /** A picture placed in the notes: `![caption](picture:N)`. */
 export const PICTURE = /!\[([^\]\n]*)\]\(picture:(\d+)\)/g;
 /** A line that is one picture, and nothing else: a numbered figure. */

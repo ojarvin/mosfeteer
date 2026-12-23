@@ -976,6 +976,7 @@ function addInputs(type, value) {
 
 function dispatch(circuit, cmd, pos, flags, io) {
   const result = (text, data, mutated = false) => ({ text, json: data, mutated });
+  if (cmd === 'analysis') cmd = 'analyze';
 
   // ---------- meta / state ----------
   if (cmd === 'help') return result(commandHelp(), null);
@@ -1029,7 +1030,7 @@ function dispatch(circuit, cmd, pos, flags, io) {
     }
     return result(lines.join('\n'), rep, false);
   }
-  if ((cmd === 'analyze' || cmd === 'analysis') && ['signal-flow', 'signalflow', 'sfg'].includes(pos[0])) {
+  if (cmd === 'analyze' && ['signal-flow', 'signalflow', 'sfg'].includes(pos[0])) {
     const output = flags.output?.[0] || pos[1];
     const sources = {};
     for (const ref of list(flags.input)) sources[ref] = 'input';
@@ -1055,7 +1056,7 @@ function dispatch(circuit, cmd, pos, flags, io) {
     ]);
     return result([...lines, ...annotated].join('\n'), { variable: report.variable, output: report.output, entries: report.entries.map(({ value, ...entry }) => entry) }, annotated.length > 0);
   }
-  if ((cmd === 'analyze' || cmd === 'analysis') && pos[0] === 'logic') {
+  if (cmd === 'analyze' && pos[0] === 'logic') {
     if (pos.length > 1) throw new Error('usage: analyze logic [--clock NET] [--annotate]');
     const report = analyzeLogic(circuit, { clock: flags.clock?.[0] });
     if (!report.ok) throw new Error(report.error);
@@ -1109,21 +1110,20 @@ function dispatch(circuit, cmd, pos, flags, io) {
     if (flags.print && flags.annotate) throw new Error('--print draws nothing: leave out --annotate, or --print');
     if (flags.print) return result([...lines, summary].join('\n'), listing);
     const annotated = flags.annotate ? annotateTables(circuit, [synthesisTable(spec), synthesisEquations(synthesized)], ['the table does not fit on the drawing (64 rows, 16 columns at most)', 'no output has an expression']) : [];
-    const at = flags.at ? { x: Number(flags.at[0]), y: Number(flags.at[1]) } : null;
-    if (at && !(Number.isFinite(at.x) && Number.isFinite(at.y))) throw new Error('--at takes X Y');
+    const at = atFlag(flags);
     const { refs } = drawSynthesis(circuit, synthesized, { at });
     return result([...lines, `drew ${summary}`, ...annotated].join('\n'), { ...listing, refs }, true);
   }
-  if ((cmd === 'analyze' || cmd === 'analysis') && ['switched-cap', 'switchedcap', 'sc'].includes(pos[0])) {
+  if (cmd === 'analyze' && ['switched-cap', 'switchedcap', 'sc'].includes(pos[0])) {
     return switchedCapCommand(circuit, pos.slice(1), flags, result);
   }
-  if ((cmd === 'analyze' || cmd === 'analysis') && pos[0] === 'bode') {
+  if (cmd === 'analyze' && pos[0] === 'bode') {
     return bodeCommand(circuit, pos.slice(1), flags, result);
   }
-  if ((cmd === 'analyze' || cmd === 'analysis') && ['equations', 'all'].includes(pos[0])) {
+  if (cmd === 'analyze' && ['equations', 'all'].includes(pos[0])) {
     return smallSignalEquationsCommand(circuit, pos.slice(1), flags, result);
   }
-  if (cmd === 'analyze' || cmd === 'analysis') {
+  if (cmd === 'analyze') {
     const subject = pos.shift();
     const quantity = {
       'input-impedance': 'input', rin: 'input', zin: 'input',
@@ -1140,21 +1140,13 @@ function dispatch(circuit, cmd, pos, flags, io) {
     if (!quantity) throw new Error(usage);
     const target = pos.shift();
     if (!target || pos.length) throw new Error(usage);
-    const deviceRegions = {};
-    for (const entry of list(flags['device-region'])) {
-      const match = entry.match(/^([^:=\s]+)\s*[:=]\s*([^:=\s]+)$/);
-      if (!match || match[2].toLowerCase() !== 'triode') {
-        throw new Error('--device-region expects REF=triode');
-      }
-      deviceRegions[match[1]] = { region: 'triode' };
-    }
     const analysisOptions = {
       input: quantity === 'input' ? target : flags.input?.[0],
       output: quantity === 'input' || quantity === 'loop' ? flags.output?.[0] : target,
       ...(quantity === 'loop' ? { loopGain: { at: target } } : {}),
       ...(flags.reference ? { reference: flags.reference[0] } : {}),
       ...(flags['ac-ground'] ? { acGrounds: list(flags['ac-ground']) } : {}),
-      ...(Object.keys(deviceRegions).length ? { deviceRegions } : {}),
+      ...(flags['device-region'] ? { deviceRegions: deviceRegionsFlag(flags) } : {}),
       ...(flags['ignore-channel-length-modulation'] ? { neglectChannelLengthModulation: true } : {}),
       ...(flags['ignore-body-effect'] ? { neglectBodyEffect: true } : {}),
       ...(flags['gmro-large'] ? { highIntrinsicGain: true } : {}),
@@ -1217,13 +1209,8 @@ function dispatch(circuit, cmd, pos, flags, io) {
     const type = pos[0];
     getSymbol(type); // refuses an unknown type before anything changes
     const refdes = pos[1];
-    let x;
-    let y;
-    if (flags.at) {
-      x = Number(flags.at[0]);
-      y = Number(flags.at[1]);
-      if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error('--at expects numeric X Y');
-    } else {
+    let { x, y } = atFlag(flags) || {};
+    if (!flags.at) {
       const b = circuit.bounds();
       x = b.w > 0 || b.h > 0 ? ceilGrid(b.x + b.w) + GRID : 0;
       y = b.w > 0 || b.h > 0 ? snap(b.y) : 0;
@@ -1409,8 +1396,7 @@ function dispatch(circuit, cmd, pos, flags, io) {
   }
   if (cmd === 'partstable') {
     const parts = pos.flatMap((word) => word.split(',')).filter((word) => word && word.toLowerCase() !== 'all');
-    const at = flags.at ? { x: Number(flags.at[0]), y: Number(flags.at[1]) } : null;
-    if (at && !(Number.isFinite(at.x) && Number.isFinite(at.y))) throw new Error('usage: partstable [refdes ...] [--at X Y]');
+    const at = atFlag(flags);
     const box = addPartsTable(circuit, { parts, at });
     const listed = partsTableParts(circuit, box.table).map((c) => c.refdes);
     return result(`parts table ${box.id} at ${pp(box.anchor.x, box.anchor.y)}: ${listed.join(', ') || 'no sized parts yet'}`, { id: box.id, parts: listed }, true);
@@ -1735,24 +1721,13 @@ function dispatch(circuit, cmd, pos, flags, io) {
   }
   if (cmd === 'timing') {
     // --rename OLD=NEW: first, so that the other flags can use the new name.
-    // If a different flag fails, the old name comes back.
     const renamed = [];
     for (const item of flags.rename ? String(flags.rename[0]).split(',').map((text) => text.trim()).filter(Boolean) : []) {
       const at = item.indexOf('=');
       if (at <= 0) throw new Error(`--rename takes OLD=NEW, not "${item}"`);
-      try {
-        renamed.push(renameTimingSignal(circuit, item.slice(0, at).trim(), item.slice(at + 1).trim()));
-      } catch (err) {
-        for (const { from, to } of renamed.reverse()) renameTimingSignal(circuit, to, from);
-        throw err;
-      }
+      renamed.push(renameTimingSignal(circuit, item.slice(0, at).trim(), item.slice(at + 1).trim()));
     }
-    try {
-      return timingCommand(circuit, pos, flags, renamed);
-    } catch (err) {
-      for (const { from, to } of renamed.reverse()) renameTimingSignal(circuit, to, from);
-      throw err;
-    }
+    return timingCommand(circuit, pos, flags, renamed);
   }
   if (cmd === 'switch') {
     const [ref, state] = pos;
@@ -1810,6 +1785,23 @@ function annotateTables(circuit, tables, missing = []) {
 
 const list = (values) => (values || []).flatMap((value) => value.split(',')).map((value) => value.trim()).filter(Boolean);
 
+/** The point of --at X Y, or null without the flag. */
+function atFlag(flags) {
+  if (!flags.at) return null;
+  const [x, y] = flags.at.map(Number);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error('--at X Y takes two numbers');
+  return { x, y };
+}
+
+/** The operating regions of --device-region REF=triode,... by device. */
+function deviceRegionsFlag(flags) {
+  return Object.fromEntries(list(flags['device-region']).map((entry) => {
+    const match = entry.match(/^([^:=\s]+)\s*[:=]\s*([^:=\s]+)$/);
+    if (!match || match[2].toLowerCase() !== 'triode') throw new Error('--device-region expects REF=triode');
+    return [match[1], { region: 'triode' }];
+  }));
+}
+
 const EQUATIONS_USAGE = 'usage: analyze equations OUTPUT --input NET [--ac-ground NET,...] [--device-region REF=triode,...] [--transfer Av,Zm,Gm,Ai] [--noise thermal,flicker,output] [--noise-sources REF,...] [--loop AT] [--set OPTION=on|off,...] [--ignore-channel-length-modulation] [--ignore-body-effect] [--gmro-large] [--dominant-pole] [--exclude TITLE,...] [--annotate]';
 
 /** The window's boolean options by their --set names. */
@@ -1817,13 +1809,6 @@ const SET_OPTIONS = Object.fromEntries(Object.keys(ANALYSIS_OPTION_DEFAULTS)
   .filter((name) => typeof ANALYSIS_OPTION_DEFAULTS[name] === 'boolean')
   .map((name) => [name.toLowerCase(), name]));
 
-/**
- * `analyze equations OUTPUT --input NET`: the small-signal analysis as the
- * analysis window derives it (analysis/derive.js), from the window's
- * defaults and these flags; each row it shows. --annotate writes its table
- * on the drawing and keeps the form with the design, so the window opens
- * on the same analysis.
- */
 /** The analysis window's form from a command's OUTPUT and flags: the
  *  window's defaults. The flags change them. */
 function smallSignalForm(pos, flags, usage) {
@@ -1853,16 +1838,17 @@ function smallSignalForm(pos, flags, usage) {
     if (unknown) throw new Error(`--transfer: "${unknown}" is not one of Av, Zm, Gm, Ai`);
     options.transferFunctions = names;
   }
-  const deviceRegions = {};
-  for (const entry of list(flags['device-region'])) {
-    const match = entry.match(/^([^:=\s]+)\s*[:=]\s*([^:=\s]+)$/);
-    if (!match || match[2].toLowerCase() !== 'triode') throw new Error('--device-region expects REF=triode');
-    deviceRegions[match[1]] = { region: 'triode' };
-  }
-  options.deviceRegions = deviceRegions;
+  options.deviceRegions = deviceRegionsFlag(flags);
   return { input, output, acGrounds: list(flags['ac-ground']), options };
 }
 
+/**
+ * `analyze equations OUTPUT --input NET`: the small-signal analysis as the
+ * analysis window derives it (analysis/derive.js), from the window's
+ * defaults and these flags; each row it shows. --annotate writes its table
+ * on the drawing and keeps the form with the design, so the window opens
+ * on the same analysis.
+ */
 function smallSignalEquationsCommand(circuit, pos, flags, result) {
   const { input, output, acGrounds, options } = smallSignalForm(pos, flags, EQUATIONS_USAGE);
   const loopElement = flags.loop?.[0] || '';
@@ -2285,8 +2271,7 @@ function annotationCommand(circuit, pos, result, flags = {}, io) {
       appendPlotTraces(circuit, box, traces, { file: plot.file });
       return result(`added ${plot.traces.length} trace${plot.traces.length === 1 ? '' : 's'} from ${plot.file || file} to ${box.id}`, box.toJSON(), true);
     }
-    const at = flags.at ? { x: Number(flags.at[0]), y: Number(flags.at[1]) } : null;
-    if (at && !(Number.isFinite(at.x) && Number.isFinite(at.y))) throw new Error('--at X Y takes two numbers');
+    const at = atFlag(flags);
     const { box } = placeDataPlot(circuit, plot, { at });
     return result(`plotted ${plot.traces.length} trace${plot.traces.length === 1 ? '' : 's'} from ${plot.file || file} as ${box.id}`, box.toJSON(), true);
   }
@@ -2310,8 +2295,7 @@ function annotationCommand(circuit, pos, result, flags = {}, io) {
       appendPlotTraces(circuit, into, [trace]);
       return result(`added ${trace.label} to ${into.id}: ${trace.points.length} points`, into.toJSON(), true);
     }
-    const at = flags.at ? { x: Number(flags.at[0]), y: Number(flags.at[1]) } : null;
-    if (at && !(Number.isFinite(at.x) && Number.isFinite(at.y))) throw new Error('--at X Y takes two numbers');
+    const at = atFlag(flags);
     const { box } = placeDataPlot(circuit, expressionPlot([trace]), { at });
     return result(`plotted ${trace.label} as ${box.id}: ${trace.points.length} points`, box.toJSON(), true);
   }

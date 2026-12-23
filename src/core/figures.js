@@ -175,8 +175,6 @@ export function coreBounds(circuit, figures = listFigures(circuit)) {
 /** The zone a kind of figure goes in: 'right' or 'below'. */
 const figureZone = (kind) => ZONES[kind] || 'below';
 
-/** Two rects closer than `gap` on both axes. */
-
 /** A figure's top-left corner as drawn. */
 function cornerOf(circuit, figure) {
   const box = figureBounds(circuit, figure);
