@@ -1223,9 +1223,12 @@ function showDerived(form, report) {
   renderAnalysisResult(report);
   arriving(analysisEquation);
   requestAnimationFrame(() => analysisResult?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
-  logLine(report.complete ? 'derived the selected transfer functions and the input and output impedances' : 'some requested analyses are unavailable', report.complete ? 'status' : 'error');
-  for (const { title, result } of report.equationEntries || []) logLine(`${title}: ${result.equation}`, 'status');
-  for (const assumption of report.assumptions || []) logLine(`Assumption: ${assumption}`, 'status');
+  const summary = report.complete ? 'derived the selected transfer functions and the input and output impedances' : 'some requested analyses are unavailable';
+  // The log keeps the equations as TeX. The status bar shows no TeX.
+  const shown = { status: report.complete ? 'Derived the equations.' : summary };
+  logLine(summary, report.complete ? 'status' : 'error', shown);
+  for (const { title, result } of report.equationEntries || []) logLine(`${title}: ${result.equation}`, 'status', shown);
+  for (const assumption of report.assumptions || []) logLine(`Assumption: ${assumption}`, 'status', shown);
 }
 
 export function installAnalysisUi() {

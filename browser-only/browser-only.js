@@ -13881,7 +13881,7 @@ let COLOR_PALETTE; __bind(() => { ({ COLOR_PALETTE } = __require("src/core/style
 let samplePath; __bind(() => { ({ samplePath } = __require("src/core/analysis/sampling.js")); });
 let c, cadd, cdiv, cexpi, cmul, cpow, polyAt; __bind(() => { ({ c, cadd, cdiv, cexpi, cmul, cpow, polyAt } = __require("src/core/analysis/complex.js")); });
 let LOWEST_NORMALIZED_F, POINTS_PER_DECADE, RIPPLE_POINTS_PER_DECADE, logBinCenters, logFrequencies, powerDb, responsePoint, responsePoints; __bind(() => { ({ LOWEST_NORMALIZED_F, POINTS_PER_DECADE, RIPPLE_POINTS_PER_DECADE, logBinCenters, logFrequencies, powerDb, responsePoint, responsePoints } = __require("src/core/analysis/frequency.js")); });
-let sameFrequency, trimPolynomial; __bind(() => { ({ sameFrequency, trimPolynomial } = __require("src/core/analysis/tolerance.js")); });
+let SINGULAR, sameFrequency, trimPolynomial; __bind(() => { ({ SINGULAR, sameFrequency, trimPolynomial } = __require("src/core/analysis/tolerance.js")); });
 let analysisFailure, chopperShortedNets, gcd, lcm; __bind(() => { ({ analysisFailure, chopperShortedNets, gcd, lcm } = __require("src/core/analysis/shared.js")); });
 let numberTex, numberText; __bind(() => { ({ numberTex, numberText } = __require("src/core/number-text.js")); });
 let compareNames; __bind(() => { ({ compareNames } = __require("src/core/compare-names.js")); });
@@ -14972,7 +14972,7 @@ let a = den.map((v, k) => (v * unit ** (k - n)) / den[n]).reverse();
 let b = Array.from({ length: n }, (_, k) => ((num[k] || 0) * unit ** (k - n)) / den[n]).reverse();
 let sum = 0;
 for (let k = n; k > 0; k--) {
-if (!(a[0] > 0 && a[1] > 0)) return null;
+if (!(a[0] > SINGULAR && a[1] > SINGULAR)) return null;
 const alpha = a[0] / a[1];
 const beta = b[0] / a[1];
 sum += beta ** 2 / (2 * alpha);
@@ -48648,9 +48648,11 @@ if (stale) stale.hidden = true;
 renderAnalysisResult(report);
 arriving(analysisEquation);
 requestAnimationFrame(() => analysisResult?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
-logLine(report.complete ? 'derived the selected transfer functions and the input and output impedances' : 'some requested analyses are unavailable', report.complete ? 'status' : 'error');
-for (const { title, result } of report.equationEntries || []) logLine(`${title}: ${result.equation}`, 'status');
-for (const assumption of report.assumptions || []) logLine(`Assumption: ${assumption}`, 'status');
+const summary = report.complete ? 'derived the selected transfer functions and the input and output impedances' : 'some requested analyses are unavailable';
+const shown = { status: report.complete ? 'Derived the equations.' : summary };
+logLine(summary, report.complete ? 'status' : 'error', shown);
+for (const { title, result } of report.equationEntries || []) logLine(`${title}: ${result.equation}`, 'status', shown);
+for (const assumption of report.assumptions || []) logLine(`Assumption: ${assumption}`, 'status', shown);
 }
 function installAnalysisUi() {
 onDocumentShown(showDocumentAnalysis);
@@ -80995,11 +80997,12 @@ let texToMathML; __bind(() => { ({ texToMathML } = __require("src/core/render.js
 let el; __bind(() => { ({ element: el } = __require("src/web/dom.js")); });
 function netPicker(items, onToggle) {
 return el('div', { class: 'net-picker' }, items.map((item) => {
-const check = el('input', { type: 'checkbox', 'aria-label': `Show ${item.label}` });
+const check = el('input', { type: 'checkbox', 'aria-label': `Show ${item.text ?? item.label}` });
 check.checked = !!item.checked;
 check.addEventListener('change', () => onToggle(item.key, check.checked));
 const name = el('span', { class: 'net-pick-name' });
-name.innerHTML = texToMathML(item.label);
+if (item.text) name.textContent = item.text;
+else name.innerHTML = texToMathML(item.label);
 if (item.checked && item.color) name.style.color = item.color;
 const swatch = el('span', { class: 'net-pick-swatch', style: item.checked && item.color ? `background:${item.color}` : '' });
 return el('label', { class: 'net-pick', title: item.title || '' }, [check, swatch, name]);
@@ -92063,7 +92066,7 @@ const netKeys = measuredNets(signalList).map((s) => s.key);
 const metricKeys = SWEEP_METRICS.map((m) => m.key);
 const colorOf = (metric, net) => colors.get(measureKey(metric, net, outputKey()));
 const netItems = measuredNets(signalList).map((s) => ({ key: s.key, label: s.name, checked: nets.includes(s.key), color: metrics.length === 1 ? colorOf(metrics[0], s.key) : null }));
-const metricItems = SWEEP_METRICS.map((m) => ({ key: m.key, label: `\\text{${m.text} (${m.unit})}`, checked: metrics.includes(m.key), color: nets.length === 1 ? colorOf(m.key, nets[0]) : null }));
+const metricItems = SWEEP_METRICS.map((m) => ({ key: m.key, text: `${m.text} (${m.unit})`, checked: metrics.includes(m.key), color: nets.length === 1 ? colorOf(m.key, nets[0]) : null }));
 const legend = nets.length > 1 && metrics.length > 1 && traces.length
 ? [el('div', { class: 'sweep-pick' }, [el('span', { class: 'sweep-pick-name', text: 'Traces' }), traceLegend(traces.map(([key, label]) => ({ label, color: colors.get(key) })))])]
 : [];
@@ -93435,7 +93438,11 @@ if (api?.visible() && api.spectral()) { drawSpectra(); return; }
 runner.drop();
 try { drawTime(); } finally { plotsBusy.set('time', false); }
 }
-const say = (text, error = false) => { parts.status.textContent = text; parts.status.classList.toggle('analysis-error', error); };
+const say = (text, error = false) => {
+parts.status.textContent = text;
+parts.status.classList.toggle('analysis-error', error);
+parts.el.classList.toggle('plot-refused', error && !last);
+};
 function stimulus(input, amplitude, frequency) {
 const real = signalFlowGraph(editor.circuit).sources.filter(isSineSource);
 const source = real.find((s) => s.id === input);

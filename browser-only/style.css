@@ -688,6 +688,15 @@ margin-left: auto;
 background-color: var(--accent);
 background-position: right center;
 }
+:where(:root:not([data-touch])) .toolbar-menu [role="menuitemcheckbox"]:hover:not(:disabled)::after,
+.toolbar-menu [role="menuitemcheckbox"]:focus-visible::after {
+background-color: color-mix(in srgb, var(--on-accent) 35%, transparent);
+}
+:where(:root:not([data-touch])) .toolbar-menu [role="menuitemcheckbox"][aria-checked="true"]:hover:not(:disabled)::after,
+.toolbar-menu [role="menuitemcheckbox"][aria-checked="true"]:focus-visible::after {
+background-color: var(--on-accent);
+background-image: radial-gradient(circle, var(--accent) 5.5px, transparent 6px);
+}
 :root[data-reduce-motion] .toolbar-menu [role="menuitemcheckbox"]::after {
 transition: none;
 }
@@ -961,9 +970,16 @@ height: 10px;
 border-radius: 2px;
 }
 .net-pick-name {
+padding-right: 0.2em;
 overflow: hidden;
 text-overflow: ellipsis;
 white-space: nowrap;
+}
+.plot-refused .time-plot {
+display: none;
+}
+.plot-refused .time-nets {
+order: 1;
 }
 .time-status {
 flex: 1 1 auto;
@@ -1407,11 +1423,12 @@ display: flex;
 flex-wrap: wrap;
 gap: var(--space-4) var(--space-8);
 }
-.export-dialog .export-dpi {
-margin-left: -10px;
+.export-dialog .export-png-group {
+display: flex;
+align-items: center;
+gap: var(--space-3);
 }
-.export-dialog[data-target="atlas"] .export-png,
-.export-dialog[data-target="atlas"] .export-dpi,
+.export-dialog[data-target="atlas"] .export-png-group,
 .export-dialog[data-target="atlas"] .export-selection-row,
 .export-dialog[data-target="atlas"] .export-beat-row,
 .export-dialog[data-target="atlas"] .export-page-guide-row {
@@ -1430,7 +1447,7 @@ margin-top: var(--space-2);
 color: var(--danger);
 }
 .export-dialog:not([data-content="report"]) :is(.export-html, .export-report-summary),
-.export-dialog[data-content="report"] :is(.export-png, .export-dpi, .export-svg, .export-drawing-only, .export-selection-row, .export-beat-row),
+.export-dialog[data-content="report"] :is(.export-png-group, .export-svg, .export-drawing-only, .export-selection-row, .export-beat-row),
 .export-dialog[data-target="atlas"] .export-content-choice {
 display: none;
 }
@@ -1893,7 +1910,17 @@ text-align: left;
 vertical-align: middle;
 border-bottom: 1px solid var(--border);
 }
+.help-math-table code {
+overflow-wrap: anywhere;
+}
+:root[data-layout] .help-math-table {
+width: 100%;
+}
+:root[data-layout] .help-math-table td:first-child {
+width: 45%;
+}
 .help-math-table td:last-child {
+padding-right: 0;
 color: var(--text-dim);
 }
 .help-math-drawn math {
@@ -2420,6 +2447,8 @@ flex: 1 1 auto;
 .analysis-tab-panel {
 flex: 1 1 auto;
 min-width: 0;
+margin-inline: calc(-1 * var(--space-3));
+padding-inline: var(--space-3);
 overflow: auto hidden;
 }
 .analysis-equation {
@@ -5489,7 +5518,9 @@ align-items: center;
 gap: var(--space-2);
 min-width: 0;
 overflow-x: auto;
-scrollbar-width: thin;
+}
+:root[data-touch] .beat-list {
+scrollbar-width: none;
 }
 .beat-chip-group {
 display: inline-flex;
@@ -7292,7 +7323,8 @@ gap: var(--space-3);
 .signal-flow-issues[hidden] {
 display: none;
 }
-.signal-flow-entry {
+.signal-flow-entry,
+.sc-results:has(.sc-equation) {
 border: 1px solid var(--border);
 border-radius: var(--radius-md);
 background: var(--card-bg);
@@ -9430,7 +9462,10 @@ min-width: 0;
 padding: 0;
 justify-content: center;
 }
-:root[data-layout] body.atlas-mode .toolbar :is(#atlas-close, .file-cluster button) {
+:root[data-layout] body.atlas-mode .toolbar .file-cluster {
+gap: var(--space-1);
+}
+:root[data-layout] body.atlas-mode .toolbar :is(#atlas-close, .file-cluster button:not(.toolbar-menu button)) {
 width: 40px;
 min-width: 0;
 padding: 0;
@@ -9438,7 +9473,7 @@ justify-content: center;
 gap: 0;
 font-size: 0;
 }
-:root[data-layout] body.atlas-mode .toolbar :is(#atlas-close, .file-cluster button) .button-icon {
+:root[data-layout] body.atlas-mode .toolbar :is(#atlas-close, .file-cluster button:not(.toolbar-menu button)) .button-icon {
 margin: 0;
 width: 20px;
 height: 20px;

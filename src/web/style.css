@@ -919,6 +919,19 @@ button:focus-visible {
   background-position: right center;
 }
 
+/* On the accent of the row under the pointer or the focus, the switch turns
+   its colors around, so that its state stays visible. */
+:where(:root:not([data-touch])) .toolbar-menu [role="menuitemcheckbox"]:hover:not(:disabled)::after,
+.toolbar-menu [role="menuitemcheckbox"]:focus-visible::after {
+  background-color: color-mix(in srgb, var(--on-accent) 35%, transparent);
+}
+
+:where(:root:not([data-touch])) .toolbar-menu [role="menuitemcheckbox"][aria-checked="true"]:hover:not(:disabled)::after,
+.toolbar-menu [role="menuitemcheckbox"][aria-checked="true"]:focus-visible::after {
+  background-color: var(--on-accent);
+  background-image: radial-gradient(circle, var(--accent) 5.5px, transparent 6px);
+}
+
 :root[data-reduce-motion] .toolbar-menu [role="menuitemcheckbox"]::after {
   transition: none;
 }
@@ -1266,9 +1279,20 @@ button:disabled {
 }
 
 .net-pick-name {
+  /* Room for the end of an italic letter, which leans out of its box. */
+  padding-right: 0.2em;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* No plot: the reason takes its place, above the nets. */
+.plot-refused .time-plot {
+  display: none;
+}
+
+.plot-refused .time-nets {
+  order: 1;
 }
 
 .time-status {
@@ -1814,15 +1838,16 @@ html.dark.invert-pictures .light-picture {
   gap: var(--space-4) var(--space-8);
 }
 
-/* The DPI choice reads as part of the PNG option before it. */
-.export-dialog .export-dpi {
-  margin-left: -10px;
+/* The DPI choice reads as part of the PNG option, and wraps with it. */
+.export-dialog .export-png-group {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
 }
 
 /* The Atlas sheet exports as vectors only (one image of a whole workspace
    can outgrow a canvas) and always holds the designs on the desk. */
-.export-dialog[data-target="atlas"] .export-png,
-.export-dialog[data-target="atlas"] .export-dpi,
+.export-dialog[data-target="atlas"] .export-png-group,
 .export-dialog[data-target="atlas"] .export-selection-row,
 .export-dialog[data-target="atlas"] .export-beat-row,
 .export-dialog[data-target="atlas"] .export-page-guide-row {
@@ -1847,7 +1872,7 @@ html.dark.invert-pictures .light-picture {
 }
 
 .export-dialog:not([data-content="report"]) :is(.export-html, .export-report-summary),
-.export-dialog[data-content="report"] :is(.export-png, .export-dpi, .export-svg, .export-drawing-only, .export-selection-row, .export-beat-row),
+.export-dialog[data-content="report"] :is(.export-png-group, .export-svg, .export-drawing-only, .export-selection-row, .export-beat-row),
 .export-dialog[data-target="atlas"] .export-content-choice {
   display: none;
 }
@@ -2408,7 +2433,21 @@ html.dark.invert-pictures .light-picture {
   border-bottom: 1px solid var(--border);
 }
 
+.help-math-table code {
+  overflow-wrap: anywhere;
+}
+
+/* On a phone a long command wraps, and a normal one has room. */
+:root[data-layout] .help-math-table {
+  width: 100%;
+}
+
+:root[data-layout] .help-math-table td:first-child {
+  width: 45%;
+}
+
 .help-math-table td:last-child {
+  padding-right: 0;
   color: var(--text-dim);
 }
 
@@ -3061,6 +3100,9 @@ html.dark.invert-pictures .light-picture {
 .analysis-tab-panel {
   flex: 1 1 auto;
   min-width: 0;
+  /* Room for a fold's hover, which reaches out past its text. */
+  margin-inline: calc(-1 * var(--space-3));
+  padding-inline: var(--space-3);
   overflow: auto hidden;
 }
 
@@ -6870,7 +6912,11 @@ html.dark .net-beam-mid { stop-opacity: 0.26; }
   gap: var(--space-2);
   min-width: 0;
   overflow-x: auto;
-  scrollbar-width: thin;
+}
+
+/* A finger scrolls the chips without a bar across them. */
+:root[data-touch] .beat-list {
+  scrollbar-width: none;
 }
 
 .beat-chip-group {
@@ -9177,7 +9223,8 @@ body.chrome-away [data-editor-edge="right"] {
   display: none;
 }
 
-.signal-flow-entry {
+.signal-flow-entry,
+.sc-results:has(.sc-equation) {
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--card-bg);
@@ -11888,7 +11935,11 @@ html.dark[data-accent] {
   justify-content: center;
 }
 
-:root[data-layout] body.atlas-mode .toolbar :is(#atlas-close, .file-cluster button) {
+:root[data-layout] body.atlas-mode .toolbar .file-cluster {
+  gap: var(--space-1);
+}
+
+:root[data-layout] body.atlas-mode .toolbar :is(#atlas-close, .file-cluster button:not(.toolbar-menu button)) {
   width: 40px;
   min-width: 0;
   padding: 0;
@@ -11897,7 +11948,7 @@ html.dark[data-accent] {
   font-size: 0;
 }
 
-:root[data-layout] body.atlas-mode .toolbar :is(#atlas-close, .file-cluster button) .button-icon {
+:root[data-layout] body.atlas-mode .toolbar :is(#atlas-close, .file-cluster button:not(.toolbar-menu button)) .button-icon {
   margin: 0;
   width: 20px;
   height: 20px;

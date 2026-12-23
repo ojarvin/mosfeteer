@@ -462,7 +462,7 @@ function sweepEditor({ settings, save, plot = null, actions = [], held = () => [
     const metricKeys = SWEEP_METRICS.map((m) => m.key);
     const colorOf = (metric, net) => colors.get(measureKey(metric, net, outputKey()));
     const netItems = measuredNets(signalList).map((s) => ({ key: s.key, label: s.name, checked: nets.includes(s.key), color: metrics.length === 1 ? colorOf(metrics[0], s.key) : null }));
-    const metricItems = SWEEP_METRICS.map((m) => ({ key: m.key, label: `\\text{${m.text} (${m.unit})}`, checked: metrics.includes(m.key), color: nets.length === 1 ? colorOf(m.key, nets[0]) : null }));
+    const metricItems = SWEEP_METRICS.map((m) => ({ key: m.key, text: `${m.text} (${m.unit})`, checked: metrics.includes(m.key), color: nets.length === 1 ? colorOf(m.key, nets[0]) : null }));
     const legend = nets.length > 1 && metrics.length > 1 && traces.length
       ? [el('div', { class: 'sweep-pick' }, [el('span', { class: 'sweep-pick-name', text: 'Traces' }), traceLegend(traces.map(([key, label]) => ({ label, color: colors.get(key) })))])]
       : [];

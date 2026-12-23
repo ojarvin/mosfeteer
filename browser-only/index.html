@@ -9,7 +9,7 @@
   <link rel="apple-touch-icon" href="icon-180.png" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-title" content="Mosfeteer" />
-  <link rel="stylesheet" href="style.css?v=5d217be4a089" />
+  <link rel="stylesheet" href="style.css?v=a916463e83c2" />
 </head>
 <body>
   <div class="screen-top-band" aria-hidden="true"></div>
@@ -257,15 +257,17 @@
         <legend>Formats</legend>
         <label class="export-svg"><input type="checkbox" name="format" value="svg" checked /> SVG</label>
         <label><input type="checkbox" name="format" value="pdf" checked /> PDF</label>
-        <label class="export-png"><input type="checkbox" name="format" value="png" checked /> PNG</label>
+        <div class="export-png-group">
+          <label class="export-png"><input type="checkbox" name="format" value="png" checked /> PNG</label>
+          <label class="export-dpi" title="PNG resolution">at
+            <select name="pngDpi">
+              <option value="150">150 dpi</option>
+              <option value="300" selected>300 dpi</option>
+              <option value="600">600 dpi</option>
+            </select>
+          </label>
+        </div>
         <label class="export-html"><input type="checkbox" name="format" value="html" /> HTML</label>
-        <label class="export-dpi" title="PNG resolution">at
-          <select name="pngDpi">
-            <option value="150">150 dpi</option>
-            <option value="300" selected>300 dpi</option>
-            <option value="600">600 dpi</option>
-          </select>
-        </label>
       </fieldset>
       <fieldset>
         <legend>Appearance</legend>
@@ -810,6 +812,6 @@
   <!-- Modules split out of main.js import it as ./main.js, so the page must
        load it by that exact URL (a query string loads a second copy). -->
   <script src="fonts.js?v=22434f9f5153"></script>
-  <script src="browser-only.js?v=bdffea4932a4"></script>
+  <script src="browser-only.js?v=6ad0b3f92522"></script>
 </body>
 </html>

@@ -29,7 +29,7 @@ import { COLOR_PALETTE } from '../style.js';
 import { samplePath } from './sampling.js';
 import { c, cadd, cdiv, cexpi, cmul, cpow, polyAt } from './complex.js';
 import { LOWEST_NORMALIZED_F, POINTS_PER_DECADE, RIPPLE_POINTS_PER_DECADE, logBinCenters, logFrequencies, powerDb, responsePoint, responsePoints } from './frequency.js';
-import { sameFrequency, trimPolynomial } from './tolerance.js';
+import { SINGULAR, sameFrequency, trimPolynomial } from './tolerance.js';
 import { analysisFailure, chopperShortedNets, gcd, lcm } from './shared.js';
 import { numberTex, numberText } from '../number-text.js';
 import { compareNames } from '../compare-names.js';
@@ -1463,7 +1463,8 @@ const SPLIT_ROOT = 1e-3;
 
 /**
  * 1/(2 pi) times the integral over w of |N(jw)/D(jw)|^2, for polynomials with
- * the low power first and N below D in degree; null when D is not stable. By the
+ * the low power first and N below D in degree; null when D is not stable, or
+ * has a root on the axis (a row of the table is then only round-off). By the
  * recursion of Astrom, Jury, and Agniel on the Routh table, exact at any Q.
  */
 function squareIntegral(num, den) {
@@ -1475,7 +1476,7 @@ function squareIntegral(num, den) {
   let b = Array.from({ length: n }, (_, k) => ((num[k] || 0) * unit ** (k - n)) / den[n]).reverse();
   let sum = 0;
   for (let k = n; k > 0; k--) {
-    if (!(a[0] > 0 && a[1] > 0)) return null;
+    if (!(a[0] > SINGULAR && a[1] > SINGULAR)) return null;
     const alpha = a[0] / a[1];
     const beta = b[0] / a[1];
     sum += beta ** 2 / (2 * alpha);

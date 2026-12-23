@@ -56,6 +56,8 @@ describe('analysis window spacing', { skip: browserSkip() }, () => {
         const result = { circuit: '#analysis-result:not([hidden])', 'signal-flow': '.signal-flow-results:not(:empty)', 'switched-cap': '.sc-calc-result table' }[mode];
         await h.until(`!!document.querySelector(${JSON.stringify(result)})`, 20000);
         await check(`${doc} ${mode} derived`);
+        assert.deepEqual(await h.evaluate(`[...document.querySelectorAll('#analysis-dialog .analysis-tab-panel')].filter((p) => p.scrollWidth > p.clientWidth).map((p) => p.id)`), [], `${doc} ${mode}: no bar under the equations`);
+        assert.doesNotMatch(await h.evaluate(`document.getElementById('status-message').textContent`), /\\/, `${doc} ${mode}: no TeX in the status bar`);
       }
     }
   });
@@ -75,5 +77,21 @@ describe('analysis window spacing', { skip: browserSkip() }, () => {
       return { arrow, content };
     })()`);
     assert.ok(Math.abs(edges.arrow - edges.content) <= 1, JSON.stringify(edges));
+  });
+
+  test('a spectrum that cannot be shown gives its reason in place of the plot', async () => {
+    await h.open('mod');
+    if (await h.evaluate(`document.getElementById('analysis-dialog').hidden`)) await h.key('S');
+    await h.evaluate(`document.querySelector('.analysis-mode [data-mode="signal-flow"]').click()`);
+    await h.evaluate(`document.querySelector('.signal-flow-derive').click()`);
+    await h.until(`!!document.querySelector('.signal-flow-results:not(:empty)')`, 20000);
+    await h.evaluate(`document.querySelector('.plots-window')?.offsetParent || [...document.querySelectorAll('#analysis-dialog button')].find((b) => b.offsetParent && b.textContent.trim() === 'Plots').click()`);
+    await h.until(`!!document.querySelector('.plots-window .signal-flow-view')?.offsetParent`);
+    const view = (name) => h.evaluate(`[...document.querySelectorAll('.plots-window .signal-flow-view button')].find((b) => b.textContent === '${name}').click()`);
+    await view('Spectrum');
+    await h.until(`/ran away/.test(document.querySelector('.time-status').textContent)`, 20000);
+    assert.equal(await h.evaluate(`!!document.querySelector('.time-plot').offsetParent`), false);
+    await view('Time');
+    await h.until(`!!document.querySelector('.time-plot').offsetParent`, 20000);
   });
 });

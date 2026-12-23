@@ -1266,3 +1266,32 @@ test('on a phone Plots in the analysis window brings the open Plots window to th
     await h.stop();
   }
 });
+
+test('the phone dialogs keep their rows, their headings, and their width', async () => {
+  const h = await start({ docs: { amp: amplifier(), beats: withBeats() }, ...PHONE });
+  try {
+    await phone(h);
+    await h.open('amp');
+    await helpers(h).tapAt({ x: 200, y: 100 });
+    await h.evaluate(`document.getElementById('btn-export').click()`);
+    await h.until(`!!document.querySelector('.export-dialog[open]')`);
+    const [png, dpi] = await h.evaluate(`['.export-png', '.export-dpi'].map((q) => { const r = document.querySelector('.export-dialog ' + q).getBoundingClientRect(); return { mid: r.top + r.height / 2, left: r.left, right: r.right }; })`);
+    assert.ok(Math.abs(png.mid - dpi.mid) <= 1 && dpi.left >= png.right, 'the resolution stands beside PNG');
+    await h.evaluate(`document.querySelector('.export-dialog').close()`);
+
+    await h.evaluate(`document.getElementById('btn-help').click()`);
+    await h.evaluate(`[...document.querySelectorAll('#help-dialog [role=tab]')].find((tab) => tab.textContent.trim() === 'Math').click()`);
+    await h.until(`!!document.querySelector('.help-math-table')?.offsetParent`);
+    assert.ok(await h.evaluate(`(() => { const box = document.getElementById('help-math'); return box.scrollWidth <= box.clientWidth; })()`), 'the math tables fit');
+    await h.evaluate(`document.getElementById('help-dialog').close()`);
+
+    await h.evaluate(`document.getElementById('btn-atlas').click()`);
+    await h.until(`!!document.getElementById('atlas-list').offsetParent`, 10000);
+    await h.evaluate(`document.getElementById('atlas-list').click()`);
+    await h.until(`!!document.querySelector('.atlas-list-sort')?.offsetParent`);
+    assert.ok(await h.evaluate(`[...document.querySelectorAll('.atlas-list-sort')].every((b) => parseFloat(getComputedStyle(b).fontSize) >= 9)`), 'the list shows its sort headings');
+    assert.deepEqual(h.exceptions(), []);
+  } finally {
+    await h.stop();
+  }
+});

@@ -232,7 +232,12 @@ export function runTime() {
   try { drawTime(); } finally { plotsBusy.set('time', false); }
 }
 
-const say = (text, error = false) => { parts.status.textContent = text; parts.status.classList.toggle('analysis-error', error); };
+const say = (text, error = false) => {
+  parts.status.textContent = text;
+  parts.status.classList.toggle('analysis-error', error);
+  // With no plot to show, the reason stands in its place.
+  parts.el.classList.toggle('plot-refused', error && !last);
+};
 
 /** What drives the diagram, and where it is set: the picked `input`, and the
  *  tone sources that add their own sines beside it. */

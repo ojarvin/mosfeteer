@@ -263,5 +263,7 @@ test('the noise gain is the sum of the squared impulse response', () => {
   const of = (h) => noiseGain(analyzeSignalFlow(diagram(['add input U --at -400 0', `add tf_z H1 --at 0 0 --value "${h}"`, 'add output V --at 400 0', 'connect U.p H1.in', 'connect H1.out V.p']), { output: 'V', sources: { U: 'input' } }).entries[0].value);
   for (const [h, gain] of [['tf([1 -2 1], [1])', 6], ['tf([0 1], [1])', 1], ['tf([1], [1 -0.5])', 4 / 3], ['tf([0 1], [1 0.9])', 1 / 0.19]]) assert.ok(Math.abs(of(h) / gain - 1) < 1e-9, `${h}: ${of(h)}`);
   assert.equal(of('tf([1], [1 -1])'), null, 'an integrator has none');
+  // Poles on the unit circle leave only round-off in the table: no number of it.
+  for (const c of [1, 0.3, 0.7, 1.1, 1.7]) assert.equal(of(`tf([1 -2 1], [1 -${c} 1])`), null, `a resonator with 2 cos w = ${c} has none`);
   assert.equal(noiseBandwidth(null), null);
 });
