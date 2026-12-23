@@ -5,7 +5,7 @@
 
 import { describe, before, after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { start, browserSkip } from './harness.js';
+import { start, browserSkip, sleep } from './harness.js';
 
 describe('the switched-cap and delta-sigma tutorials', { skip: browserSkip() }, () => {
   let h;
@@ -132,6 +132,9 @@ describe('the tutorials on a phone', { skip: browserSkip() }, () => {
     });
     await h.settle();
     await h.passTime(900);
+    // Chromium drops a tap that comes some 40 ms after a drag, as one that
+    // stops a fling. A finger is not that fast.
+    await sleep(400);
   };
   const pin = async (name) => {
     const [ref, term] = name.split('.');
