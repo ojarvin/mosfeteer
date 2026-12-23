@@ -45,7 +45,8 @@ if (major < 18) {
 
 const linuxDesktopFile = () => join(process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share'), 'applications', 'mosfeteer.desktop');
 const macAppBundle = () => join(homedir(), 'Applications', `${APP_NAME}.app`);
-const quoteDesktopArg = (value) => `"${String(value).replace(/(["`$\\])/g, '\\$1')}"`;
+// A percent sign starts a field code there, so it is written two times.
+const quoteDesktopArg = (value) => `"${String(value).replace(/(["`$\\])/g, '\\$1').replace(/%/g, '%%')}"`;
 const quoteShell = (value) => `'${String(value).replace(/'/g, `'\\''`)}'`;
 
 async function install() {
@@ -161,7 +162,7 @@ async function main() {
   let workspace = null;
   let openPath = null;
   if (target) {
-    const path = resolve(target.replace(/^file:\/\//, ''));
+    const path = target.startsWith('file://') ? fileURLToPath(target) : resolve(target);
     if (existsSync(path) && statSync(path).isDirectory()) workspace = path;
     else if (existsSync(path)) openPath = path;
     else throw new Error(`"${path}" does not exist`);
@@ -185,7 +186,8 @@ async function main() {
       }
       url = `http://127.0.0.1:${port}/`;
       if (workspace) {
-        await fetch(`${url}api/workspace`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: workspace }) });
+        const response = await fetch(`${url}api/workspace`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: workspace }) });
+        if (!response.ok) throw new Error(`cannot use "${workspace}" as the workspace: ${await response.text()}`);
       }
       log(`${APP_NAME} is already running at ${url}`);
       break;

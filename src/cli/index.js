@@ -20,7 +20,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 
-const SERVER = process.env.SP_SERVER || 'http://127.0.0.1:47280';
+const SERVER = (process.env.SP_SERVER || 'http://127.0.0.1:47280').replace(/\/+$/, '');
 
 function usage() {
   return [
@@ -85,11 +85,12 @@ async function postCommand(circuit, cmd) {
   } catch (err) {
     throw new Error(`cannot reach server at ${SERVER}: ${err.message}`);
   }
+  const text = await response.text();
   let data;
   try {
-    data = await response.json();
-  } catch (err) {
-    throw new Error(`server returned non-JSON (status ${response.status}): ${await response.text().catch(() => '')}`);
+    data = JSON.parse(text);
+  } catch {
+    throw new Error(`server returned non-JSON (status ${response.status}): ${text}`);
   }
   if (!response.ok) {
     const msg = data && data.error ? data.error : `server returned ${response.status}`;
@@ -145,16 +146,6 @@ async function runOnce(circuit, line) {
   writeSvgFiles(String(line).split('\n').map((l) => l.trim()).filter(Boolean), data);
   printResponse(data);
   if ((data.results || []).some((result) => !result.ok)) process.exitCode = 1;
-  return data.mutated;
-}
-
-async function runOnceBatch(circuit, lines) {
-  let mutated = false;
-  for (const line of lines) {
-    const lineMutated = await runOnce(circuit, line);
-    if (lineMutated) mutated = true;
-  }
-  return mutated;
 }
 
 async function repl(circuit) {
@@ -200,7 +191,7 @@ async function main() {
       await runOnce(circuit, lines.join('\n'));
       return;
     }
-    await runOnceBatch(circuit, rest);
+    for (const line of rest) await runOnce(circuit, line);
   } catch (err) {
     process.stderr.write(`error: ${err.message}\n`);
     process.exitCode = 1;

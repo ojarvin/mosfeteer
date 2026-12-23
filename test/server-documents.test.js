@@ -1,4 +1,4 @@
-import { lstat, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
@@ -635,4 +635,18 @@ serverTest('a request body that is not an object is refused as a bad request', a
       assert.equal(response.status, 400, `${method} ${path} ${body}`);
     }
   }
+});
+
+serverTest('a link that goes round in a circle does not hide the other designs, and a save keeps the permissions', { skip: process.platform === 'win32' }, async (t) => {
+  const app = await startServer();
+  t.after(() => app.stop());
+  const state = new Circuit().toJSON();
+  assert.equal((await app.request('/api/document', { method: 'PUT', body: { name: 'private', state } })).status, 200);
+  await chmod(app.file('private'), 0o600);
+  await symlink(app.file('loop'), app.file('loop'));
+  const workspace = await app.request('/api/workspace');
+  assert.equal(workspace.status, 200);
+  assert.deepEqual((await workspace.json()).documents.map((doc) => doc.name), ['private']);
+  assert.equal((await app.request('/api/document', { method: 'PUT', body: { path: app.file('private'), state, overwrite: true } })).status, 200);
+  assert.equal((await stat(app.file('private'))).mode & 0o777, 0o600);
 });
