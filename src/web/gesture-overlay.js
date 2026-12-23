@@ -10,7 +10,7 @@ import { GRID } from '../core/grid.js';
 import { knifeCrossings, pinHandleRadius, strokeCrossesPolyline, strokeCrossesRect } from './gestures.js';
 import { noteTip } from './onboarding.js';
 import { logLine, hintLine } from './status-bar-ui.js';
-import { paneSize } from './canvas-view.js';
+import { worldPerPixel } from './canvas-view.js';
 import { netMarkerRefs } from './hover-preview.js';
 import { editor } from './editor-state.js';
 import { deleteSelection, nearestTerminal, wireSegmentAt, placementJoinPoints, setLabelSelection, setSelection, splicePreviewTarget, syncSelectedWire } from './main.js';
@@ -127,8 +127,7 @@ export function withGestureOverlay(svg, ghost) {
   }
   const pinsComp = !editor.drag && editor.hoverPinsRef ? editor.circuit.components.get(editor.hoverPinsRef) : null;
   if (pinsComp) {
-    const p = paneSize();
-    const r = pinHandleRadius(p ? editor.view.w / p.w : 1);
+    const r = pinHandleRadius(worldPerPixel());
     for (const t of pinsComp.worldTerminals()) parts.push(`<circle class="gesture-pin" cx="${t.x}" cy="${t.y}" r="${r}" vector-effect="non-scaling-stroke"/>`);
   }
   // The canvas already shows the part under the pointer; only a panel hover

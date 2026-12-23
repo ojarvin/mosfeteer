@@ -62,7 +62,7 @@ import {
 } from './elements.js';
 import { installIcons } from './icons.js';
 import { noteTip, tutorialTargetRects, syncTutorial, installOnboarding } from './onboarding.js';
-import { ALIGN_SOURCE_HINT, worldPerPixel, alignOverlay, keptAlignSelection, alignMouseDown, installAlignPanel } from './align-tool.js';
+import { ALIGN_SOURCE_HINT, alignOverlay, keptAlignSelection, alignMouseDown, installAlignPanel } from './align-tool.js';
 import { renderHelpSearch, showHelp, installHelp } from './help.js';
 import { closeRadialMenu, moveRadialMenu, releaseRadialMenu } from './radial-menu.js';
 import { openCanvasRing, openWireEndRing } from './radial-rings.js';
@@ -70,7 +70,7 @@ import { logLine, hintLine, clearHint, applyLogDrawerEvent, openCommandLine, log
 import { resetCheckState, clearCheckReport, clearDiagnosticFocus, renderCheckSummary, runCheck, installDesignCheckUi } from './design-check-ui.js';
 import { partialVertexPicks, selectAllNetIds } from '../core/selection.js';
 import { onSheetRoomChange } from './floating-window.js';
-import { paneSize, viewFromCenter, resizeView, syncViewToPane, minViewW, maxViewW, followCursor, cancelViewAnimation, finishViewAnimation, holdViewMoving, fitView, fitSelection, fitSelectionOrAll, zoomToPercent, refitIfFitted, applyCanvasViewport, clientToWorld, worldToClient, worldRect, rectContained, zoomToWorldRect, PAN_MARGIN, frameLike, paintMarginNow, paintedFrame, placeLayer, setPaintMargin, slideLayers } from './canvas-view.js';
+import { paneSize, worldPerPixel, viewFromCenter, resizeView, syncViewToPane, minViewW, maxViewW, followCursor, cancelViewAnimation, finishViewAnimation, holdViewMoving, fitView, fitSelection, fitSelectionOrAll, zoomToPercent, refitIfFitted, applyCanvasViewport, clientToWorld, worldToClient, worldRect, rectContained, zoomToWorldRect, PAN_MARGIN, frameLike, paintMarginNow, paintedFrame, placeLayer, setPaintMargin, slideLayers } from './canvas-view.js';
 import { adoptDrawing, patchChildren, patchDrawing } from './svg-patch.js';
 import { syncAnalysisDock, setAnalysisPick, completeAnalysisPick, installAnalysisUi, toggleAnalysisDock } from './analysis-ui.js';
 import { closeComponentContextMenu, openContextMenuAt, installContextMenu } from './context-menu.js';
@@ -1099,11 +1099,9 @@ function matchAt(x, y) {
  * (far from any pin) keep working for segment dragging.
  */
 export function nearestTerminal(w, { anyDistance = false } = {}) {
-  const p = paneSize();
-  const unitsPerPx = p ? view.w / p.w : 1;
   // A finger covers more of the screen than a mouse. At most one cell: a
   // press on a wire beside a pin stays on the wire.
-  const tol = Math.max(GRID / 2, Math.min(GRID, (usingTouch() ? FINGER_PIN_REACH : 12) * unitsPerPx));
+  const tol = Math.max(GRID / 2, Math.min(GRID, (usingTouch() ? FINGER_PIN_REACH : WIRE_REACH_PX) * worldPerPixel()));
   const candidates = sortedComps().flatMap((c) => c.worldTerminals()
     .map((t) => ({ refdes: c.refdes, term: t.name, x: t.x, y: t.y })));
   const best = nearestPoint(w, candidates);
@@ -1115,8 +1113,7 @@ export function nearestTerminal(w, { anyDistance = false } = {}) {
  * net merely because it happened to render first. */
 function exactWireTargetAt(w, excludeNetId = null, sourceEndpoint = null) {
   const point = { x: snap(w.x), y: snap(w.y) };
-  const p = paneSize();
-  const tol = 12 / (p ? view.w / p.w : 1);
+  const tol = wireReach();
   const candidates = [];
   const onSegment = (a, b) => pointOnPath(point, [a, b]);
   for (const net of circuit.nets.values()) {
@@ -1471,10 +1468,7 @@ function labelsAt(w) {
 }
 
 /** Four screen pixels in world units: the reach around a label's text. */
-function labelTextTolerance() {
-  const p = paneSize();
-  return 4 / (p ? view.w / p.w : 1);
-}
+const labelTextTolerance = () => 4 * worldPerPixel();
 
 /** A label under a point, where a wire there goes first: a wire next to a
  *  label's box, but not on its text, is what the click aims at. */
@@ -3752,22 +3746,25 @@ export function supplyBarGroup(refdes) {
  *  between two supplies belongs to no symbol, so it is tested separately
  *  (with the wire hit tolerance) rather than through `matchAt`. */
 function supplyBarHit(w) {
-  const p = paneSize();
-  const tol = Math.max(GRID / 4, 12 / (p ? view.w / p.w : 1));
+  const tol = Math.max(GRID / 4, wireReach());
   const bar = supplyBars(circuit).find(({ rect: r }) => w.x >= r.x - tol && w.x <= r.x + r.w + tol
     && w.y >= r.y - tol && w.y <= r.y + r.h + tol);
   return bar ? { refdes: bar.refs[0] } : null;
 }
 
+const WIRE_REACH_PX = 12;
+
+/** How far from a wire a click still takes it: the same distance on the screen
+ *  at each zoom, but at most the half cell that the pointer snaps over. */
+const wireReach = () => Math.min(GRID / 2, WIRE_REACH_PX * worldPerPixel());
+
 /** Each wire segment within the screen-sized hit area of a point. */
 function wireHitsAt(w) {
-  const p = paneSize();
-  const tol = 12 / (p ? view.w / p.w : 1);
   if (wireHitIndexRevision !== modelRevision) {
     wireHitIndex = buildWireHitIndex(circuit.nets.values());
     wireHitIndexRevision = modelRevision;
   }
-  return queryWireHitIndex(wireHitIndex, w, { x: snap(w.x), y: snap(w.y) }, tol);
+  return queryWireHitIndex(wireHitIndex, w, { x: snap(w.x), y: snap(w.y) }, wireReach());
 }
 
 // ----- click-to-cycle through stacked objects ----------------------------------
@@ -5207,8 +5204,7 @@ function canvasMouseDown(ev) {
     // Alt-click without a drag stays the snapped click.
     // Pins are caught within 1.75 cells, or STROKE_REACH_PX zoomed out where
     // pins have room; each point's time tells where the stroke slowed down.
-    const pane = paneSize();
-    const stroke = new StrokeWiring(circuit, { radius: Math.max(1.75 * GRID, STROKE_REACH_PX * (pane ? view.w / pane.w : 1)) });
+    const stroke = new StrokeWiring(circuit, { radius: Math.max(1.75 * GRID, STROKE_REACH_PX * worldPerPixel()) });
     stroke.add({ ...rawStartWorld, t: ev.timeStamp });
     drag = { mode: 'wirestroke', startClient, startWorld, rubber: null, terminalHit: nearestTerminal(startWorld), stroke, moved: false };
     return;
@@ -7426,8 +7422,7 @@ canvasEl.addEventListener(
     cancelViewAnimation();
     const scale = ev.deltaMode === 1 ? 16 : ev.deltaMode === 2 ? 400 : 1;
     if (wheelIntent(ev, scrollScheme) === 'pan') {
-      const p = paneSize();
-      const unitsPerPx = p ? view.w / p.w : 1;
+      const unitsPerPx = worldPerPixel();
       view.x += ev.deltaX * scale * unitsPerPx;
       view.y += ev.deltaY * scale * unitsPerPx;
       scheduleInteractionRender();

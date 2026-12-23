@@ -87,6 +87,12 @@ export function syncViewToPane() {
  *  ~120px on screen — beyond that the grid-snapped cursor can sit a screen away
  *  from the mouse with no way to bring it back. And never zoom out so far that
  *  the drawn grid line count explodes (keeps the SVG light over a huge canvas). */
+/** World units per screen pixel, for hit radii that keep their on-screen size. */
+export function worldPerPixel() {
+  const p = paneSize();
+  return p ? editor.view.w / p.w : 1;
+}
+
 export function minViewW() {
   const p = paneSize();
   const cellPx = 120;
