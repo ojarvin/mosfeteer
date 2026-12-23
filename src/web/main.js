@@ -130,7 +130,7 @@ import { renderedLabelTextBounds } from './label-measure.js';
 import { syncChromeQuiet } from './chrome-quiet.js';
 import { captureNetGeometry, captureRunNetGeometry, cloneWireStyles, translateNetGeometry } from './net-geometry.js';
 import { copyHoveredReference, fitHoveredReference, installReferenceWindows, toggleReferenceWindows } from './reference-window.js';
-import { enterLinkedDesign, installHierarchy, leaveLinkedDesign, linkBubbleAt, linkBubbleFrame, moveLinkBubble, mountLinkBubbles, syncLinkBubbles, toggleAllLinkBubbles, toggleLinkBubbles } from './hierarchy.js';
+import { enterLinkedDesign, leaveLinkedDesign, linkBubbleAt, linkBubbleFrame, moveLinkBubble, mountLinkBubbles, syncLinkBubbles, toggleAllLinkBubbles, toggleLinkBubbles } from './hierarchy.js';
 import { askAnnotationText, askNetLabelNames, moveLabelSafely, placeAnnotationAt, placeEquationAt, placeTableAt, draftPointAt, commitLineAnnotation, commitArrowAnnotation, placeShapeAnnotation, highlightNetAt, removeAllNetHighlights, placeNetLabelAt, beginNetLabelPaste, clearNetLabelPaste, netLabelPastePreview, joinSelectedLines } from './annotation-tools.js';
 import { refreshCopyGhostBase, copySelection, startCopyGhost, moveCopyGhost, dropCopyGhostMirror, commitCopyGhost, publishObjectClipboard, armObjectPaste, pasteClipboard, installCopyPaste } from './copy-paste.js';
 import { hoverMoves, netMarkerRefs, setHoverTarget, updateCanvasHover } from './hover-preview.js';
@@ -598,7 +598,7 @@ export function commit(fn) {
     return false;
   }
   if (snapshot() === before) return result;
-  recordHistoryEntry(before, true, 'defer');
+  recordHistoryEntry(before, 'defer');
   markModelChanged();
   noteNewUnrouted();
   return result;
@@ -686,10 +686,9 @@ let suppressNetNameChoice = false;
  * Record an undoable edit. `feedback` says when the committed result can be
  * compared with `startSnapshot`: 'now' for callers that record after mutating,
  * 'defer' for callers that record before the mutation or gesture finishes, and
- * 'none' for direct-manipulation wire drags, which get no flash. The second
- * argument has no effect.
+ * 'none' for direct-manipulation wire drags, which get no flash.
  */
-export function recordHistoryEntry(startSnapshot, _trim = true, feedback = 'now') {
+export function recordHistoryEntry(startSnapshot, feedback = 'now') {
   if (!startSnapshot) return;
   // A drawing edit ends any settings adjustment open beside it: notes typed
   // just before the edit are an undo step of their own.
@@ -1382,7 +1381,7 @@ function finishDiagonalSegmentDrag() {
     cancelPreviewTransaction();
     logLine(`Canceled the wire drag, because the wire overlaps net ${collision}.`, 'error');
   } else if (snapshot() !== drag.startSnapshot) {
-    recordHistoryEntry(drag.startSnapshot, true, 'none');
+    recordHistoryEntry(drag.startSnapshot, 'none');
     commitPreviewTransaction();
   } else {
     cancelPreviewTransaction();
@@ -5754,7 +5753,7 @@ function commitModalMove() {
   if (drag.moved) {
     finishMoveMutation(drag);
     if (previewTransaction) {
-      if (snapshot() !== drag.startSnapshot) recordHistoryEntry(drag.startSnapshot, true, 'none');
+      if (snapshot() !== drag.startSnapshot) recordHistoryEntry(drag.startSnapshot, 'none');
       commitPreviewTransaction();
     }
   } else {
@@ -6584,7 +6583,7 @@ function dropWireRuns() {
     if (bodyViolation) throw new Error(bodyViolation);
     if (snapshot() !== drag.startSnapshot) {
       markModelChanged(); // committed wire drag changed net geometry
-      recordHistoryEntry(drag.startSnapshot, true, 'none');
+      recordHistoryEntry(drag.startSnapshot, 'none');
       commitPreviewTransaction();
     } else {
       cancelPreviewTransaction();
@@ -6663,7 +6662,7 @@ function dropFloatingWire() {
     circuit.syncJunctionSolders();
     if (snapshot() !== drag.startSnapshot) {
       markModelChanged();
-      recordHistoryEntry(drag.startSnapshot, true, 'none');
+      recordHistoryEntry(drag.startSnapshot, 'none');
       commitPreviewTransaction();
     } else {
       cancelPreviewTransaction();
@@ -6720,7 +6719,7 @@ function finishCanvasMouseUp(ev) {
     drag = null;
     if (trim && previewTransaction) {
       markModelChanged();
-      recordHistoryEntry(startSnapshot, true, 'none');
+      recordHistoryEntry(startSnapshot, 'none');
       commitPreviewTransaction();
       endGestureWire();
       render();
@@ -7303,7 +7302,6 @@ canvasEl.addEventListener('mouseleave', () => {
 // on release.
 installRightPress();
 installContextMenu();
-installHierarchy();
 installReferenceWindows();
 installCalculator();
 installPortTool();
@@ -8597,9 +8595,10 @@ window.addEventListener('keydown', (ev) => {
     openDocumentDialog();
     return;
   }
-  if (ctrlLetter === 's' && ev.shiftKey && !inlineInput) {
+  // A field or a control with the focus does not hold back a save.
+  if (ctrlLetter === 's' && !inlineInput && (ev.shiftKey || inField || isKeyboardSurfaceTarget(ev.target))) {
     ev.preventDefault();
-    if (!ev.repeat) saveCircuit({ saveAs: true });
+    if (!ev.repeat) saveCircuit({ saveAs: ev.shiftKey });
     return;
   }
   if (ctrlLetter === 'e' && !ev.shiftKey && !inlineInput) {

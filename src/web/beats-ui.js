@@ -836,7 +836,7 @@ function openTimingDialog() {
     syncAnnotate();
     if (snapshot() === start) return;
     // One undo entry for the session, unless something else was edited after that.
-    if (!state.session || state.session.revision !== editor.modelRevision) recordHistoryEntry(start, true, 'none');
+    if (!state.session || state.session.revision !== editor.modelRevision) recordHistoryEntry(start, 'none');
     markModelChanged();
     if (!state.session) noteTip('timing-drawn');
     state.session = { revision: editor.modelRevision };
@@ -859,7 +859,7 @@ function openTimingDialog() {
     renderNotes();
     syncAnnotate();
     if (snapshot() === start) return;
-    recordHistoryEntry(start, true, 'none');
+    recordHistoryEntry(start, 'none');
     markModelChanged();
     state.session = null;
     state.seen = { circuit: editor.circuit, revision: editor.modelRevision };
@@ -1084,7 +1084,7 @@ function openTimingDialog() {
     }
     status.textContent = '';
     if (snapshot() === start) return false;
-    recordHistoryEntry(start, true, 'none');
+    recordHistoryEntry(start, 'none');
     markModelChanged();
     state.session = null;
     reread();

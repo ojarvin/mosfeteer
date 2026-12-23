@@ -638,7 +638,7 @@ export function placeAtWireEnd(type, point, { fromWire = true } = {}) {
       connectWireToTerminal({ refdes: comp.refdes, term: placement.terminal, x: point.x, y: point.y }, before);
     } else {
       editor.circuit.connectCoincident(comp.refdes);
-      recordHistoryEntry(before, true);
+      recordHistoryEntry(before);
     }
     rememberInsertType(type);
     logLine(`placed ${comp.refdes} (${type}) at the wire end`);
@@ -714,7 +714,7 @@ export function swapParts(refs, type) {
     logLine(`No selected part can change to ${PLACEMENT_LABELS[type] || type}.`, 'error');
     return null;
   }
-  recordHistoryEntry(before, true);
+  recordHistoryEntry(before);
   markModelChanged();
   const renamed = new Map(swapped);
   const selection = refs.map((refdes) => renamed.get(refdes) || refdes).filter((refdes) => editor.circuit.components.has(refdes));

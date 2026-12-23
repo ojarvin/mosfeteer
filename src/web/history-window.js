@@ -121,7 +121,7 @@ async function restore(entry) {
   const before = snapshot();
   // An older version of the file loads as a file does.
   applyJson(JSON.stringify(restored), { settled: false });
-  if (snapshot() !== before) recordHistoryEntry(before, true, 'none');
+  if (snapshot() !== before) recordHistoryEntry(before, 'none');
   render();
   // The drawing the file had stays in its history: a save point, when it
   // is none yet (written by a script after the last Save).

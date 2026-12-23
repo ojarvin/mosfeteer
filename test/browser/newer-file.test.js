@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { start, sleep, stillDesk, browserSkip } from './harness.js';
 import { twoResistors } from './fixtures.js';
 
-const DESIGNS = ['switched', 'program', 'renamed', 'tagged', 'pinned', 'drafted', 'clean', 'system', 'part', 'slow', 'next', 'twice'];
+const DESIGNS = ['switched', 'program', 'renamed', 'tagged', 'pinned', 'drafted', 'clean', 'system', 'part', 'slow', 'next', 'twice', 'typed'];
 
 describe('a file newer than its window', { skip: browserSkip() }, () => {
   let h;
@@ -249,6 +249,14 @@ describe('a file newer than its window', { skip: browserSkip() }, () => {
     outside('clean');
     await again();
     await h.until(`${h.module('editor-state.js')}.then((m) => m.editor.circuit.notes === 'Written outside')`);
+  });
+
+  test('Ctrl+S saves with the focus in a field too', async () => {
+    await edited('typed');
+    await h.evaluate(`(() => { const input = document.getElementById('circuit-name'); input.focus(); input.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true, bubbles: true, cancelable: true })); })()`);
+    const saved = () => file('typed').components.some((c) => c.refdes === 'R9');
+    for (let i = 0; i < 50 && !saved(); i++) await sleep(50);
+    assert.ok(saved());
   });
 
   test('browser-only: a file changed while the page was closed is loaded, or Save asks', async () => {

@@ -864,6 +864,3 @@ export function openLinkBubbleMenu(refdes, x, y) {
   menu.appendChild(group);
   menu.querySelector('button:not(:disabled)')?.focus();
 }
-
-export function installHierarchy() {
-}
