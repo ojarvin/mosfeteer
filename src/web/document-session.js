@@ -6,7 +6,7 @@
  */
 
 import { compactLayout } from './compact-layout.js';
-import { Circuit, nextSavedNames } from '../core/model.js';
+import { nextSavedNames } from '../core/model.js';
 import { createDocument, loadDocument, relinkDocumentState } from '../core/document.js';
 import { historyText, textHash } from '../core/save-history.js';
 import { createPersistenceAdapter, validDocumentName } from './persistence.js';
@@ -20,12 +20,11 @@ import { isExamplePath, loadDesign, namedExamples } from './example-designs.js';
 import { formatModifiedTime, modifiedRefreshMs, revisionTime } from './modified-time.js';
 import { hintLine, logLine } from './status-bar-ui.js';
 import { carryDeskPlace } from './atlas-layout.js';
-import { resetCheckState } from './design-check-ui.js';
 import { viewFromCenter, fitView } from './canvas-view.js';
 import { clearLatestAnalysisResult, migrateAnalysisFormStorage, analysisFormScope } from './analysis-ui.js';
 import { editor } from './editor-state.js';
 import { closeToolbarMenu, scheduleToolbarFit, toolbarMenus } from './toolbar-ui.js';
-import { putBackGhost, applyJson, cancelPreviewTransaction, clearSymmetry, markModelChanged, render, setSelection } from './main.js';
+import { putBackGhost, applyJson, markModelChanged, render, setSelection } from './main.js';
 import { setAttr } from './dom.js';
 import { promptText } from './annotation-tools.js';
 import { HOME_SCREEN_ADVICE, wantsHomeScreen, writesPicturePdf } from './web-app.js';
@@ -395,6 +394,79 @@ let skippedTag = null;
 // one opened says nothing about the design now open.
 let openedCount = 0;
 
+// Counts the designs asked for. A design that arrives after the next one was
+// asked for does not replace it.
+let askedCount = 0;
+
+/** Show a design in place of the open one. What belongs to the design before
+ *  it goes: the undo steps, the selection, the analysis, the newer file seen.
+ *  Without a `path` the design has no file, and the live sync leaves it alone. */
+function showDesign(state, { name = '', path = null, dir = null, typedName = name, revision = null, etag = null } = {}) {
+  // A design that does not load throws here, and the open one stays whole.
+  applyJson(JSON.stringify(state), { document: true });
+  askedCount += 1;
+  openedCount += 1;
+  // A sync that started before this answers for what was shown then.
+  editor.syncGeneration += 1;
+  // A document owns its undo history. Navigation must not make Undo
+  // restore a different document.
+  editor.history = [];
+  editor.future = [];
+  historyBase = historyText(state);
+  clearLatestAnalysisResult();
+  setSelection([]);
+  editor.cursor = { x: 0, y: 0 };
+  editor.currentCircuitName = name;
+  editor.currentDocumentPath = path;
+  editor.currentDocumentDir = dir;
+  editor.activeSyncSuspended = !path;
+  editor.remoteConflictLogged = false;
+  circuitNameEl.value = typedName;
+  circuitSelectEl.value = path || '';
+  editor.lastSavedSnapshot = documentText();
+  // The server's active document is what it was, and so is what the sync last
+  // saw of it (lastSeenActive): a design without a file that is saved before
+  // the next poll must not lose its place to the active one.
+  editor.lastSeenRevision = revision;
+  editor.lastCircuitTag = etag;
+  skippedRevision = null;
+  skippedTag = null;
+}
+
+/** A blank design has no file and no history for its first save to continue. */
+function showBlankDesign() {
+  showDesign(createDocument().toJSON());
+  historyBase = null;
+}
+
+/** Show another version of the open design's file (`data` as read), which is
+ *  now the version that this window is based on. */
+function showFileVersion(state, data, { revision = data.revision, etag = data.etag } = {}) {
+  applyJson(JSON.stringify(state), { document: true });
+  historyBase = historyText(data.state);
+  editor.lastSavedSnapshot = documentText();
+  editor.lastSeenRevision = revision || null;
+  editor.lastCircuitTag = etag || null;
+  editor.remoteConflictLogged = false;
+  skippedTag = null;
+}
+
+// The writes of this window go one after the other. Each one sends the
+// revision that the one before it wrote, so the file is never newer than
+// this window by its own hand.
+let lastWrite = Promise.resolve();
+
+/** Run `write` after the writes asked for before it. */
+function inTurn(write) {
+  const done = lastWrite.then(write);
+  lastWrite = done.catch(() => {});
+  return done;
+}
+
+/** Write what the windows show, but not behind a save: the design that opens
+ *  next does not wait for a slow save. */
+const windowStateInTurn = (write) => (editor.saveInFlight ? Promise.resolve() : inTurn(write));
+
 /** The history a write stored, and the drawing it is now read against. */
 function adoptWrittenHistory(sent, data) {
   const history = data.history ?? data.state?.history ?? null;
@@ -436,37 +508,40 @@ async function shareDesigns({ all = false } = {}) {
   }
 }
 
+/** The name and folder that the user picks in Save as, or null. */
+async function chooseSaveTarget() {
+  const name = validDocumentName(circuitNameEl.value.trim()) || editor.currentCircuitName || '';
+  if (keptInBrowser()) {
+    // The browser has no file dialog for its own folder: only a name.
+    const typed = await promptText({ title: 'Save as', placeholder: 'New name', value: name });
+    return typed ? { dir: editor.workspaceState.folder.name, name: typed } : null;
+  }
+  try {
+    return await showFileDialog(persistence, {
+      mode: 'save',
+      dir: editor.currentDocumentDir || editor.workspaceState?.workspace || '',
+      name,
+    });
+  } catch (err) {
+    logLine(`Cannot choose a save file: ${err.message}`, 'error');
+    return null;
+  }
+}
+
 /** Save the open design. `overwriteNewer`: over a file changed on disk
  *  after that, without asking again (the user chose to). */
 export async function saveCircuit({ saveAs = false, overwriteNewer = false } = {}) {
   putBackGhost();
-  let name = circuitNameEl.value.trim();
-  let target;
-  if (saveAs && keptInBrowser()) {
-    // The browser has no file dialog for its own folder: only a name.
-    name = await promptText({ title: 'Save as', placeholder: 'New name', value: validDocumentName(name) || editor.currentCircuitName || '' });
-    if (!name) return false;
-    target = { dir: editor.workspaceState.folder.name, name };
-  } else if (saveAs) {
-    let choice;
-    try {
-      choice = await showFileDialog(persistence, {
-        mode: 'save',
-        dir: editor.currentDocumentDir || editor.workspaceState?.workspace || '',
-        name: validDocumentName(name) || editor.currentCircuitName || '',
-      });
-    } catch (err) {
-      logLine(`Cannot choose a save file: ${err.message}`, 'error');
-      return false;
-    }
-    if (!choice) return false;
-    ({ name } = choice);
-    target = choice;
-  } else if (editor.currentDocumentPath && name === editor.currentCircuitName) {
-    target = { path: editor.currentDocumentPath };
-  } else {
-    target = { ...(editor.currentDocumentDir ? { dir: editor.currentDocumentDir } : {}), name };
-  }
+  const chosen = saveAs ? await chooseSaveTarget() : null;
+  if (saveAs && !chosen) return false;
+  return inTurn(() => writeCircuit(chosen, overwriteNewer));
+}
+
+async function writeCircuit(chosen, overwriteNewer) {
+  let name = chosen ? chosen.name : circuitNameEl.value.trim();
+  let target = chosen;
+  if (!target && editor.currentDocumentPath && name === editor.currentCircuitName) target = { path: editor.currentDocumentPath };
+  target ||= { ...(editor.currentDocumentDir ? { dir: editor.currentDocumentDir } : {}), name };
   if (!name && !target.path) {
     // A new design not named yet. Where Save picks a file anyway, its picker
     // asks for the name; elsewhere the name field asks, gently.
@@ -562,12 +637,15 @@ export async function saveCircuit({ saveAs = false, overwriteNewer = false } = {
 async function loadCircuit(path, quiet = false, options = {}) {
   if (!path) return false;
   const { syncGeneration: expectedGeneration, gate, ...loadOptions } = options;
+  if (loadOptions.open) askedCount += 1;
+  const asked = askedCount;
   try {
     // Only an interactive open can ask the browser for file access again.
     const data = await (loadOptions.open ? withFileAccess(() => persistence.load(path, loadOptions)) : persistence.load(path, loadOptions));
     // The Atlas fetches when it flies, and lets the document in after it
     // lands -- or not at all, when the flight turns back (the gate gives false).
     if (gate && (await gate) === false) return false;
+    if (asked !== askedCount) return false;
     // The live sync never replaces an edit made after it asked.
     if (expectedGeneration !== undefined && (editor.saveInFlight || expectedGeneration !== editor.syncGeneration || documentChanged())) return false;
     if (data.notModified) {
@@ -578,28 +656,7 @@ async function loadCircuit(path, quiet = false, options = {}) {
     // Sync re-applies the same document after outside edits; only a
     // different one ends the tutorial.
     if (data.path !== editor.currentDocumentPath) dropTutorial();
-    // A document owns its undo history. Navigation must not make Undo
-    // restore a different document kind.
-    editor.history = [];
-    editor.future = [];
-    applyJson(JSON.stringify(data.state), { document: true });
-    openedCount += 1;
-    // A sync that started before this load answers for what was shown then.
-    editor.syncGeneration += 1;
-    historyBase = historyText(data.state);
-    clearLatestAnalysisResult();
-    setSelection([]);
-    editor.cursor = { x: 0, y: 0 };
-    editor.currentCircuitName = data.name;
-    editor.currentDocumentPath = data.path;
-    editor.currentDocumentDir = data.dir;
-    editor.activeSyncSuspended = false;
-    editor.remoteConflictLogged = false;
-    circuitNameEl.value = data.name;
-    editor.lastSavedSnapshot = documentText();
-    editor.lastSeenRevision = data.revision || null;
-    editor.lastCircuitTag = data.etag || null;
-    skippedTag = null;
+    showDesign(data.state, { name: data.name, path: data.path, dir: data.dir, revision: data.revision || null, etag: data.etag || null });
     fitView();
     renderSaveState();
     void refreshCircuitList();
@@ -625,25 +682,7 @@ export function openStateAsNewDesign(state, name, message) {
 /** Open document contents that have no file path (a dropped file). Saving puts it in the workspace. */
 function openUnsavedDocument(state, name, message = null) {
   dropTutorial();
-  editor.history = [];
-  editor.future = [];
-  applyJson(JSON.stringify(state), { document: true });
-  openedCount += 1;
-  historyBase = historyText(state);
-  clearLatestAnalysisResult();
-  setSelection([]);
-  editor.cursor = { x: 0, y: 0 };
-  editor.currentCircuitName = '';
-  editor.currentDocumentPath = null;
-  editor.currentDocumentDir = null;
-  editor.activeSyncSuspended = true;
-  editor.remoteConflictLogged = false;
-  // The server's active document is what it was (see startNewDocument).
-  editor.lastSeenRevision = null;
-  editor.lastCircuitTag = null;
-  circuitNameEl.value = validDocumentName(name) || '';
-  circuitSelectEl.value = '';
-  editor.lastSavedSnapshot = documentText();
+  showDesign(state, { typedName: validDocumentName(name) || '' });
   fitView();
   renderSaveState();
   persistDraft();
@@ -699,9 +738,11 @@ function windowsChanged() {
  * changed: the windows follow the design without ever making it unsaved.
  * Done as the design is left or the window hidden. Resolves when written.
  */
-export async function saveWindowState() {
+export const saveWindowState = () => windowStateInTurn(writeWindowState);
+
+async function writeWindowState() {
   const path = editor.currentDocumentPath;
-  if (!path || editor.saveInFlight || !windowsChanged()) return;
+  if (!path || !windowsChanged()) return;
   const text = documentText();
   try {
     editor.syncGeneration += 1;
@@ -724,9 +765,11 @@ export async function saveWindowState() {
  * own drawing (as last saved) written again with the windows as they are
  * now. Window state is no edit, so it is never discarded with the edits.
  */
-async function keepWindowStateOnDiscard() {
+const keepWindowStateOnDiscard = () => windowStateInTurn(writeDiscardedWindowState);
+
+async function writeDiscardedWindowState() {
   const path = editor.currentDocumentPath;
-  if (!path || editor.saveInFlight || !editor.lastSavedSnapshot) return;
+  if (!path || !editor.lastSavedSnapshot) return;
   let saved;
   let now;
   try {
@@ -752,9 +795,11 @@ async function keepWindowStateOnDiscard() {
  * `history`, stored against `base` (the file's drawing as read), goes in
  * place of the design's. Resolves to whether it was written.
  */
-export async function writeDrawingAsSaved({ history = null, base = historyBase } = {}) {
+export const writeDrawingAsSaved = (options) => inTurn(() => writeSavedDrawing(options));
+
+async function writeSavedDrawing({ history = null, base = historyBase } = {}) {
   const path = editor.currentDocumentPath;
-  if (!path || editor.saveInFlight) return false;
+  if (!path) return false;
   const text = documentText();
   editor.syncGeneration += 1;
   editor.saveInFlight += 1;
@@ -783,9 +828,6 @@ export async function writeDrawingAsSaved({ history = null, base = historyBase }
 // the model (its revision, or a preview's), the document, or a save.
 let changedCache = null;
 
-/** Whether the document differs from what was last saved. `cached` reuses
- *  the answer when nothing it depends on changed: for the per-frame dirty
- *  dot, not for deciding whether work is lost. */
 /** Whether the open design matches its file (nothing unsaved). */
 export const documentIsClean = () => !!editor.lastSavedSnapshot && !documentChanged({ cached: true });
 
@@ -797,6 +839,9 @@ export function adoptMeasuredBaseline() {
   renderSaveState();
 }
 
+/** Whether the document differs from what was last saved. `cached` reuses
+ *  the answer when nothing it depends on changed: for the per-frame dirty
+ *  dot, not for deciding whether work is lost. */
 function documentChanged({ cached = false } = {}) {
   // The dirty dot (cached) shows the committed design: a drag's preview
   // copy changes at each step, and it is committed or dropped at the end.
@@ -815,6 +860,13 @@ export function hasUnsavedChanges({ cached = false } = {}) {
 }
 
 let pendingDocumentAction = null;
+
+/** Open a dialog with no answer yet: Escape can close it with the answer that
+ *  it gave the last time. */
+function askWithDialog(dialog) {
+  dialog.returnValue = '';
+  if (!dialog.open) dialog.showModal();
+}
 
 /** The bundled examples the design just saved names (example-designs.js),
  *  saved beside it where the workspace has none of their name, so its links
@@ -850,12 +902,14 @@ export function requestDocumentAction(description, run, cancel = null) {
     else run();
     return;
   }
+  // The dialog asks about one action: an earlier one that waits is canceled.
+  pendingDocumentAction?.cancel?.();
   pendingDocumentAction = { run, cancel };
   if (switchDialogMessage) {
     switchDialogMessage.textContent = `"${editor.currentCircuitName || circuitNameEl.value.trim() || 'This design'}" has unsaved changes. Save them before ${description.charAt(0).toLowerCase()}${description.slice(1)}, or discard them?`;
   }
   circuitSelectEl.value = editor.currentDocumentPath || '';
-  switchDialog?.showModal();
+  if (switchDialog) askWithDialog(switchDialog);
 }
 
 function requestCircuitLoad(path) {
@@ -1088,11 +1142,6 @@ function endDocumentRename() {
   renderSaveState();
 }
 
-/**
- * Rename the open document's file to `name`, next to where it is: its saved
- * content is written under the new name, then the old file goes. Unsaved
- * edits stay unsaved. A name already taken is refused.
- */
 /** The editor's rename (the name field, More → Rename…): the
  *  open design's file, in its folder. */
 async function renameDocument(name) {
@@ -1107,7 +1156,9 @@ async function renameDocument(name) {
  * The editor's rename and the Atlas's listing both rename this way.
  * Resolves the saved document ({ name, path, dir }), or null.
  */
-export async function renameDesign(oldPath, name, { dir = null } = {}) {
+export const renameDesign = (oldPath, name, options) => inTurn(() => writeRenamedDesign(oldPath, name, options));
+
+async function writeRenamedDesign(oldPath, name, { dir = null } = {}) {
   const current = !!oldPath && oldPath === editor.currentDocumentPath;
   const oldName = current ? editor.currentCircuitName : documentNameForPath(oldPath);
   if (!oldPath || name === oldName) return null;
@@ -1203,47 +1254,12 @@ async function relinkWorkspace(from, to, renamedPath) {
 }
 
 /** The open design's file is gone: the editor starts a blank one. */
-async function clearDeletedCurrent() {
-  editor.history = [];
-  editor.future = [];
-  cancelPreviewTransaction();
+function clearDeletedCurrent() {
   dropTutorial();
-  editor.circuit = new Circuit();
-  openedCount += 1;
-  clearLatestAnalysisResult();
-  markModelChanged(false);
-  resetCheckState();
-  editor.wire = null;
-  editor.terminalSnap = false;
-  clearSymmetry();
-  editor.drag = null;
-  editor.moveMode = null;
-  editor.copyMode = false;
-  editor.deleteMode = false;
-  editor.alignTool = null;
-  editor.movePending = false;
-  editor.copyPending = false;
-  editor.pendingPlace = null;
-  clearSymmetry();
-  editor.labelMode = null;
-  editor.annotationPoints = [];
-  setSelection([]);
-  editor.selectedNets.clear();
-  editor.cursor = { x: 0, y: 0 };
+  showBlankDesign();
   editor.view = viewFromCenter(0, 0);
-  editor.currentCircuitName = '';
-  editor.currentDocumentPath = null;
-  editor.currentDocumentDir = null;
-  editor.activeSyncSuspended = true;
-  circuitNameEl.value = '';
-  circuitSelectEl.value = '';
-  editor.lastSavedSnapshot = documentText();
-  lastSeenActive = null;
-  lastFailedActive = null;
-  editor.lastSeenRevision = null;
-  editor.lastCircuitTag = null;
   editor.restoredDraftPath = null;
-  editor.remoteConflictLogged = false;
+  lastFailedActive = null;
   windowSession.clearDraft();
   render();
 }
@@ -1268,7 +1284,7 @@ export function deleteDocuments(paths) {
   if (title) title.textContent = forget ? 'Remove from the list?' : list.length === 1 ? 'Delete document file?' : `Delete ${list.length} document files?`;
   const confirm = document.getElementById('confirm-delete');
   if (confirm) setButtonText(confirm, forget ? 'Remove from list' : list.length === 1 ? 'Delete file' : 'Delete files');
-  deleteDialog.showModal();
+  askWithDialog(deleteDialog);
   return new Promise((resolve) => { pendingDelete = { paths: list, resolve, forget }; });
 }
 
@@ -1281,7 +1297,7 @@ async function runDelete(paths, forget) {
       try {
         await withFileAccess(() => persistence.delete(path));
         done.push(path);
-        if (path === editor.currentDocumentPath) await clearDeletedCurrent();
+        if (path === editor.currentDocumentPath) clearDeletedCurrent();
       } catch (err) {
         logLine(`Cannot delete ${documentNameForPath(path)}: ${err.message}`, 'error');
       }
@@ -1334,7 +1350,6 @@ async function syncActiveCircuitOnce() {
     // already-active file as a change and replacing the unsaved document.
     if (activeResponseSucceeded) {
       lastSeenActive = active;
-      editor.lastSeenRevision = activeRevision;
       lastFailedActive = null;
     }
     return;
@@ -1405,7 +1420,8 @@ async function syncActiveCircuitOnce() {
     // compare and record the canonical representation rather than the raw
     // JSON on disk. Otherwise a clean design can become permanently dirty
     // after the first poll of a normalized save.
-    const remoteSnapshot = JSON.stringify(loadDocument(data.state).toJSON());
+    const remoteState = loadDocument(data.state).toJSON();
+    const remoteSnapshot = JSON.stringify(remoteState);
     const remoteRevision = data.revision || activeRevision;
     const remoteTag = data.etag || editor.lastCircuitTag;
     const currentSnapshot = documentText();
@@ -1444,13 +1460,10 @@ async function syncActiveCircuitOnce() {
         editor.remoteConflictLogged = true;
       }
       // Each newer version is offered one time: take it, or keep this one.
-      if (fresh) void offerDiskVersion(asked, remoteSnapshot, data, remoteRevision, remoteTag);
+      if (fresh) void offerDiskVersion(asked, remoteState, data, { revision: remoteRevision, etag: remoteTag });
       return;
     }
-    applyJson(remoteSnapshot, { document: true });
-    historyBase = historyText(data.state);
-    editor.lastSavedSnapshot = documentText();
-    editor.remoteConflictLogged = false;
+    showFileVersion(remoteState, data, { revision: remoteRevision, etag: remoteTag });
     fitView();
     logLine(`Loaded ${editor.currentCircuitName} again, because the file changed on disk.`);
   } catch {
@@ -1472,27 +1485,7 @@ export function startNewDocument() {
   try { localStorage.removeItem(analysisFormStorageKey('new')); } catch { /* storage unavailable */ }
   // Starting the tutorial restarts it right after this.
   dropTutorial();
-  editor.syncGeneration += 1;
-  editor.activeSyncSuspended = true;
-  circuitNameEl.value = '';
-  circuitSelectEl.value = '';
-  editor.currentCircuitName = '';
-  editor.currentDocumentPath = null;
-  editor.currentDocumentDir = null;
-  editor.history = [];
-  editor.future = [];
-  applyJson(JSON.stringify(createDocument().toJSON()), { document: true });
-  openedCount += 1;
-  historyBase = null;
-  clearLatestAnalysisResult();
-  editor.lastSavedSnapshot = documentText();
-  // A new document leaves the server's active one as it was, and so what
-  // the sync last saw of it: forgotten, a document saved before the next
-  // poll can see the active one as newly chosen and be replaced by it.
-  editor.lastSeenRevision = null;
-  editor.lastCircuitTag = null;
-  editor.remoteConflictLogged = false;
-  editor.cursor = { x: 0, y: 0 };
+  showBlankDesign();
   editor.view = viewFromCenter(0, 0);
   render();
   // In the touch layout a focused field opens the keyboard over the drawing.
@@ -1539,7 +1532,7 @@ let diskOfferOpen = false;
  * overwrite it with this window's version. Deciding later leaves both as
  * they are; Save then asks again.
  */
-async function offerDiskVersion(path, remoteSnapshot, data, remoteRevision, remoteTag) {
+async function offerDiskVersion(path, state, data, version) {
   if (diskOfferOpen) return;
   diskOfferOpen = true;
   try {
@@ -1554,13 +1547,7 @@ async function offerDiskVersion(path, remoteSnapshot, data, remoteRevision, remo
     });
     if (path !== editor.currentDocumentPath) return;
     if (choice === 'reload') {
-      applyJson(remoteSnapshot, { document: true });
-      historyBase = historyText(data.state);
-      editor.lastSavedSnapshot = documentText();
-      editor.lastSeenRevision = remoteRevision || null;
-      editor.lastCircuitTag = remoteTag || null;
-      skippedTag = null;
-      editor.remoteConflictLogged = false;
+      showFileVersion(state, data, version);
       fitView();
       render();
       renderSaveState();
@@ -1586,9 +1573,12 @@ async function checkOpenFileChanged() {
   const revision = await persistence.revision(path);
   if (!revision || revision === editor.lastSeenRevision || path !== editor.currentDocumentPath || editor.saveInFlight) return;
   let data;
-  try { data = await persistence.load(path); } catch { return; }
+  let state;
+  try {
+    data = await persistence.load(path);
+    state = loadDocument(data.state).toJSON();
+  } catch { return; } // The file is gone, or it is no design now.
   if (path !== editor.currentDocumentPath || editor.saveInFlight) return;
-  const state = loadDocument(data.state).toJSON();
   // The drawing is the one that this window has: no newer version.
   if (drawingTextOf(state) === savedDrawingText()) {
     editor.circuit.history = state.history ?? null;
@@ -1603,11 +1593,7 @@ async function checkOpenFileChanged() {
     }
     return;
   }
-  applyJson(JSON.stringify(state), { document: true });
-  historyBase = historyText(data.state);
-  editor.lastSavedSnapshot = documentText();
-  editor.lastSeenRevision = data.revision || null;
-  editor.remoteConflictLogged = false;
+  showFileVersion(state, data);
   render();
   renderSaveState();
   logLine(`Loaded ${editor.currentCircuitName} again, because the file changed on disk.`);

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { ROOT, serverTest, startServer } from './helpers/server.js';
 
@@ -69,4 +70,26 @@ serverTest('the prompt runs piped lines in order, and nothing after quit', async
   assert.deepEqual([...done.stdout.matchAll(/added (\w+)/g)].map((match) => match[1]), refs);
   const saved = JSON.parse(await readFile(join(app.workspace, 'prompt.json'), 'utf8'));
   assert.deepEqual(saved.components.map((part) => part.refdes), refs);
+});
+
+serverTest('the server address can end with a slash, and an answer that is no JSON is shown', async (t) => {
+  const app = await startServer();
+  t.after(() => app.stop());
+  const done = await cli({ ...app, base: `${app.base}/` }, ['slash', 'add resistor R1 --at 0 0']);
+  assert.equal(done.code, 0, done.stdout + done.stderr);
+  const other = createServer((_req, res) => { res.writeHead(403); res.end('Forbidden: other host'); });
+  await new Promise((resolve) => { other.listen(0, '127.0.0.1', resolve); });
+  t.after(() => other.close());
+  const refused = await cli({ ...app, base: `http://127.0.0.1:${other.address().port}` }, ['x', 'help']);
+  assert.equal(refused.code, 1);
+  assert.match(refused.stderr, /status 403\): Forbidden: other host/);
+});
+
+serverTest('the launcher reads a file address as the path it names', async (t) => {
+  const app = await startServer();
+  t.after(() => app.stop());
+  const output = await new Promise((resolve) => {
+    execFile(process.execPath, [join(ROOT, 'launch.mjs'), '--no-browser', 'file:///no%20such/design.json'], { env: { ...process.env, DATA_ROOT: join(app.root, 'launcher') } }, (_error, stdout) => resolve(stdout));
+  });
+  assert.match(output, /no such.design\.json" does not exist/);
 });

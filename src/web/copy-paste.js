@@ -15,18 +15,18 @@ import { formatNotesTable } from '../core/tabular.js';
 import { keepTableCorner } from './table-editing.js';
 import { resolveCopySelection } from '../core/selection.js';
 import { encodeObjectClipboard, decodeObjectClipboard } from '../core/object-clipboard.js';
-import { copyableLabelPayload } from './selection.js';
+import { copyableLabelPayload, wireKeyOf } from './selection.js';
 import { logLine } from './status-bar-ui.js';
 import { selectedStyleSource, pasteStyle } from './style-controls.js';
 import { beginNetLabelPaste } from './annotation-tools.js';
 import { editor } from './editor-state.js';
 import { reloadedCircuit, applyJson, commit, keyToWire, markModelChanged, recordHistoryEntry, render, selectedComps, selectedLabel, selectedLabels, setLabelSelection, setSelection, setSymmetry, snapshot, spliceIfOnWire, syncSelectedWire, syncSymmetryOperation, transformMixedSelection, validateSelectedWires } from './main.js';
-import { joinBranchEnds, junctionPoints } from '../core/wiring.js';
+import { joinBranchEnds, junctionPoints, pointOnPath } from '../core/wiring.js';
 import { captureNetGeometry, captureRouteGeometry, translateNetGeometry } from './net-geometry.js';
 
 export function copySelectionSource() {
   const wireKeys = new Set(editor.selectedWires);
-  if (editor.selectedWire) wireKeys.add(`${editor.selectedWire.netId}:${editor.selectedWire.branch}:${editor.selectedWire.segment}`);
+  if (editor.selectedWire) wireKeys.add(wireKeyOf(editor.selectedWire));
   return {
     refs: editor.multi, labels: selectedLabels(), netIds: editor.selectedNets, wireKeys,
   };
@@ -125,6 +125,31 @@ function restoreCopyGhostGeometry(ghost) {
   editor.circuit.invalidateRoutingCache();
 }
 
+/** How a net's wires look, for its copy: the net's own style, and each segment
+ *  with a style of its own by its two ends. A copied piece has other branches,
+ *  so the ends tell which segments these are. */
+function copiedWireLook(net) {
+  const paths = net.paths();
+  const styledRuns = Object.entries(net.wireStyles).flatMap(([key, style]) => {
+    const [branch, segment] = key.split(':').map(Number);
+    const [from, to] = [paths[branch]?.[segment - 1], paths[branch]?.[segment]];
+    return from && to ? [{ from, to, style: { ...style } }] : [];
+  });
+  return { style: { ...net.style }, ...(styledRuns.length ? { styledRuns } : {}) };
+}
+
+/** Give a pasted net's segments the styles of the copied ones, moved by (dx, dy). */
+function pasteStyledRuns(net, copied, dx, dy) {
+  for (const { from, to, style } of copied.styledRuns || []) {
+    const run = [from, to].map((p) => ({ x: p.x + dx, y: p.y + dy }));
+    net.paths().forEach((path, branch) => {
+      for (let segment = 1; segment < path.length; segment++) {
+        if (pointOnPath(path[segment - 1], run) && pointOnPath(path[segment], run)) net.wireStyles[`${branch}:${segment}`] = { ...style };
+      }
+    });
+  }
+}
+
 /** `alone`: the parts without the nets they hold whole (a transistor's
  *  gate-drain wire) -- what the copy tool picks with a click. */
 export function copySelection({ quiet = false, alone = false } = {}) {
@@ -169,12 +194,15 @@ export function copySelection({ quiet = false, alone = false } = {}) {
     // can read them as broken orthogonal wire.
     allowDiagonal: net.allowDiagonal,
     drawOrder: net.drawOrder,
+    ...copiedWireLook(net),
+    ...(net.busCount ? { busCount: true } : {}),
+    ...(net.busSlashHidden ? { busSlashHidden: true } : {}),
     terminals: net.terminals.map((t) => ({ comp: t.comp, term: t.term })),
     ...captureRouteGeometry(net),
     netLabels: editor.circuit.netLabels(net).map(netLabelPayload),
   }));
   const fragments = parts.fragments.map(({ net, paths, junctions, netLabels = [] }) => ({
-    name: net.name, allowDiagonal: net.allowDiagonal,
+    name: net.name, allowDiagonal: net.allowDiagonal, ...copiedWireLook(net),
     drawOrder: net.drawOrder, paths, junctions, netLabels: netLabels.map(netLabelPayload),
   }));
   // Grid-snapped anchor = bbox center of the selection, so paste re-centers it
@@ -221,6 +249,7 @@ export function copySelection({ quiet = false, alone = false } = {}) {
       style: { ...(c.style || {}) },
       // The value: a resistance, a switch's phase.
       value: c.value,
+      ...(c.valueLabel ? { valueLabel: c.valueLabel } : {}),
     })),
     labels: freeLabels.map(copyableLabelPayload),
     nets,
@@ -692,6 +721,7 @@ export function pasteClipboard({ recordHistory = true, connect = true } = {}) {
           style: c.style,
           value: c.value,
         });
+        if (c.valueLabel) editor.circuit.setValueLabel(comp.refdes, c.valueLabel);
         refMap.set(c.origRef, comp.refdes);
         addedComps.push(comp.refdes);
       }
@@ -723,7 +753,9 @@ export function pasteClipboard({ recordHistory = true, connect = true } = {}) {
       }
       const netMap = new Map();
       for (const n of editor.clipboard.nets) {
-      const net = editor.circuit.createWireNet({ name: pastedNetName(n, refMap), allowDiagonal: n.allowDiagonal, drawOrder: n.drawOrder });
+      const net = editor.circuit.createWireNet({ name: pastedNetName(n, refMap), allowDiagonal: n.allowDiagonal, drawOrder: n.drawOrder, style: n.style });
+      if (n.busCount) net.busCount = { offsets: {} };
+      net.busSlashHidden = !!n.busSlashHidden;
       netMap.set(n.id, net);
       addedNets.push(net.id);
       for (const t of n.terminals) {
@@ -733,6 +765,7 @@ export function pasteClipboard({ recordHistory = true, connect = true } = {}) {
         net.route = n.route ? n.route.map((p) => ({ x: p.x + dx, y: p.y + dy })) : null;
         net.junctions = n.junctions.map((p) => ({ x: p.x + dx, y: p.y + dy }));
         net.branches = n.branches ? n.branches.map((b) => b.map((p) => ({ x: p.x + dx, y: p.y + dy }))) : null;
+        pasteStyledRuns(net, n, dx, dy);
         for (const label of n.netLabels || []) {
           const anchor = { x: label.x + dx, y: label.y + dy };
           const targetNet = netMap.get(label.netId) || net;
@@ -753,7 +786,8 @@ export function pasteClipboard({ recordHistory = true, connect = true } = {}) {
       const real = new Set(junctionPoints(moved, pins, fragment.allowDiagonal).map((p) => `${p.x},${p.y}`));
       const paths = joinBranchEnds(moved, [...pins, ...[...real].map((key) => { const [x, y] = key.split(',').map(Number); return { x, y }; })], fragment.allowDiagonal);
       const junctions = fragment.junctions.map((p) => ({ x: p.x + dx, y: p.y + dy })).filter((p) => real.has(`${p.x},${p.y}`));
-      const net = editor.circuit.createWireNet({ name: fragment.name, allowDiagonal: fragment.allowDiagonal, drawOrder: fragment.drawOrder, branches: paths, route: paths[0], junctions });
+      const net = editor.circuit.createWireNet({ name: fragment.name, allowDiagonal: fragment.allowDiagonal, drawOrder: fragment.drawOrder, style: fragment.style, branches: paths, route: paths[0], junctions });
+        pasteStyledRuns(net, fragment, dx, dy);
         addedNets.push(net.id);
         for (let branch = 0; branch < paths.length; branch++) {
           for (let segment = 1; segment < paths[branch].length; segment++) {

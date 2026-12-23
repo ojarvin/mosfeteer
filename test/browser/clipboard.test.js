@@ -106,6 +106,30 @@ describe('copy and paste', { skip: browserSkip() }, () => {
     assert.deepEqual(await ed('[...c.nets.values()].map((n) => n.allowDiagonal)'), [true, true, true, true]);
   });
 
+  test('a copied wire keeps its color and its segment styles, and a part its value label', async () => {
+    const circuit = new Circuit();
+    for (const line of ['add resistor R1 --at 0 0 --value 10k', 'add resistor R2 --at 400 200', 'connect R1.b R2.a']) runCommand(circuit, line);
+    circuit.setValueLabel('R1', 'beside');
+    const [net] = circuit.nets.values();
+    net.setColor('#ff0000');
+    net.wireStyles['0:1'] = { color: '#ff0000', lineStyle: 'dashed' };
+    const look = `[...c.nets.values()].map((n) => [n.style.color, n.wireStyles['0:1']?.lineStyle])`;
+    for (const what of ['m.selectAll()', `m.setSelection([]); (await import(new URL('editor-state.js', document.querySelector('script[src="main.js"]').src).href)).editor.selectedWires = new Set(['${net.id}:0:1', '${net.id}:0:2', '${net.id}:0:3'])`]) {
+      await h.evaluate(`window.__load(${JSON.stringify(circuit.toJSON())})`);
+      await h.evaluate(`${h.module('main.js')}.then(async (m) => { ${what}; m.render(); })`);
+      const text = await copy();
+      await h.evaluate(`${h.module('editor-state.js')}.then((m) => { m.editor.cursor = { x: 2000, y: 0 }; })`);
+      await paste(text);
+      await h.until(`${h.module('editor-state.js')}.then((m) => m.editor.circuit.nets.size === 2)`);
+      assert.deepEqual(await ed(look), [['#ff0000', 'dashed'], ['#ff0000', 'dashed']], what);
+    }
+    await h.evaluate(`window.__load(${JSON.stringify(circuit.toJSON())})`);
+    await select(['R1']);
+    await paste(await copy());
+    await h.until(`${h.module('editor-state.js')}.then((m) => m.editor.circuit.components.size === 3)`);
+    assert.deepEqual(await ed(`[...c.components.values()].filter((r) => r.type === 'resistor').map((r) => [r.value, r.valueLabel])`), [['10k', 'beside'], ['', null], ['10k', 'beside']]);
+  });
+
   test('a resized block pastes at its size, with the terminals its wires end on', async () => {
     const circuit = new Circuit();
     runCommand(circuit, 'add block B1 --at 0 0');

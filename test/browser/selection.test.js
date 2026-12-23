@@ -628,4 +628,16 @@ describe('selection and editing', { skip: browserSkip() }, () => {
     })`);
     assert.deepEqual(chosen, { parts: ['RA', 'RB', 'RC'], first: 'RA', gone: true });
   });
+
+  test('a click takes a wire from the same small distance at each zoom', async () => {
+    const circuit = new Circuit();
+    circuit.createWireNet({ route: [{ x: -400, y: 0 }, { x: 400, y: 0 }] });
+    await h.evaluate(`window.__load(${JSON.stringify(circuit.toJSON())})`);
+    const picked = (y) => h.evaluate(`${h.module('main.js')}.then((m) => !!m.pickWire({ x: 0, y: ${y} }))`);
+    for (const percent of [10000, 100]) {
+      await h.evaluate(`${h.module('canvas-view.js')}.then((m) => m.zoomToPercent(${percent}))`);
+      assert.equal(await picked(6), true, `on the wire at ${percent}%`);
+      assert.equal(await picked(28), false, `beside the wire at ${percent}%`);
+    }
+  });
 });

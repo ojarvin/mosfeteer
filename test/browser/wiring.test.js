@@ -371,4 +371,54 @@ describe('wiring', { skip: browserSkip() }, () => {
     await press([1200, 400], [1200, 560]);
     assert.deepEqual((await netOf('R2.b')).paths, [[{ x: 880, y: 400 }, { x: 880, y: 560 }, { x: 1200, y: 560 }]]);
   });
+
+  test('a wire takes no more undo steps than the limit', async () => {
+    const steps = await h.evaluate(`${h.module('editor-state.js')}.then(async ({ editor }) => {
+      const { snapshot } = await ${h.module('main.js')};
+      editor.history = Array.from({ length: 200 }, () => snapshot());
+      return editor.history.length;
+    })`);
+    await h.key('w');
+    await clickAt(80, 0); // R1.b
+    await clickAt(720, 400); // R2.a
+    assert.ok(await netOf('R1.b'));
+    assert.equal(await h.evaluate(`${h.module('editor-state.js')}.then((m) => m.editor.history.length)`), steps);
+  });
+
+  test('a click on a resize handle leaves the wires that a click finds in the document', async () => {
+    await h.evaluate("window.__run('wire R1.b R2.a')");
+    await h.evaluate("window.__run('add block B1 --at 400 800')");
+    await h.evaluate(`${h.module('canvas-view.js')}.then((m) => m.fitView())`);
+    const found = () => h.evaluate(`Promise.all([${h.module('editor-state.js')}, ${h.module('main.js')}]).then(([{ editor }, m]) => {
+      const net = editor.circuit.netOfTerminal({ comp: 'R1', term: 'b' });
+      const [a, b] = net.paths()[0];
+      return m.pickWire({ x: (a.x + b.x) / 2, y: a.y })?.net === net;
+    })`);
+    assert.equal(await found(), true);
+    await h.evaluate(`${h.module('main.js')}.then((m) => { m.setSelection(['B1']); m.render(); })`);
+    await h.settle();
+    const handle = await h.evaluate(`(() => { const r = document.querySelector('[data-resize-handle="se"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    const press = async (dx) => {
+      await h.mouse('mousePressed', handle.x, handle.y);
+      if (dx) { await h.mouse('mouseMoved', handle.x + dx, handle.y); await h.mouse('mouseMoved', handle.x, handle.y); }
+      await h.mouse('mouseReleased', handle.x, handle.y);
+      await h.settle();
+    };
+    await press(0);
+    assert.equal(await found(), true);
+    await press(80);
+    assert.equal(await found(), true);
+  });
+
+  test('a box with no area is not added, and the message log does not tell that it was', async () => {
+    await h.evaluate("window.__run('clear')");
+    await h.key('b');
+    await clickAt(400, 400);
+    await clickAt(400, 400);
+    assert.equal(await h.evaluate('window.__circuit().labels.length'), 0);
+    assert.doesNotMatch(await h.evaluate(`document.querySelector('#log').textContent`), /Added a box/);
+    await clickAt(400, 400);
+    await clickAt(560, 560);
+    assert.equal(await h.evaluate(`window.__circuit().labels.filter((label) => label.kind === 'box').length`), 1);
+  });
 });

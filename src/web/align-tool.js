@@ -7,7 +7,7 @@ import { alignCompatible, alignFeatureAt, alignFeatures, alignToDelta, component
 import { alignPanelEl } from './elements.js';
 import { editor } from './editor-state.js';
 import { hintLine } from './status-bar-ui.js';
-import { paneSize, worldToClient } from './canvas-view.js';
+import { worldPerPixel, worldToClient } from './canvas-view.js';
 import { annotationEndpointAt, annotationGeometryAt, annotationTextAt, applyEditorSelection, applyLayoutPlan, beginMarqueeSelection, beginObjectMove, canvasMouseMove, canvasMouseUp, layoutPlan, layoutSelection, pickAt, pickLabel, render, renderCanvas, scheduleInteractionRender, selectedComps, selectedLabels, setLabelSelection, setSelection, updateAlignControls } from './main.js';
 
 // ----- Align to -------------------------------------------------------------
@@ -17,12 +17,6 @@ import { annotationEndpointAt, annotationGeometryAt, annotationTextAt, applyEdit
 
 export const ALIGN_SOURCE_HINT = 'ALIGN: click an edge or point of the selection · Esc exits';
 const ALIGN_POINT_PX = 10;
-
-/** World units per screen pixel, for hit radii that keep their on-screen size. */
-export function worldPerPixel() {
-  const p = paneSize();
-  return p ? editor.view.w / p.w : 1;
-}
 
 /** The selection's outline: parts and free or owned text, not wires, which
  * follow their parts. */

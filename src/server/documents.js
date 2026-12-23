@@ -5,7 +5,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { lstat, mkdir, readFile, readdir, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdir, readFile, readdir, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, parse, resolve } from 'node:path';
 import { documentKind, loadDocument, validDocumentName } from '../core/document.js';
 export { validDocumentName } from '../core/document.js';
@@ -111,9 +111,12 @@ export async function writeFileAtomic(path, content, { overwrite = true } = {}) 
   }
   // A link stays a link: the new contents go to the file that it points to.
   const target = await realpath(path).catch(() => path);
+  // A file keeps its permissions: a private one stays private.
+  const mode = await stat(target).then((info) => info.mode & 0o777, () => null);
   const temp = join(dirname(target), `.${basename(target)}.${randomUUID()}.tmp`);
   try {
     await writeFile(temp, content, { flag: 'wx' });
+    if (mode !== null) await chmod(temp, mode).catch(() => {});
     await rename(temp, target);
   } finally {
     await rm(temp, { force: true }).catch(() => {});
@@ -157,7 +160,8 @@ const kindCache = new Map();
  *  name find it (core/workspace-check.js). A file's kind and names are kept
  *  until its revision changes: a listing loads only the files that changed. */
 export async function describeDocument(path) {
-  const revision = await fileRevision(path);
+  // A file that cannot be read (a link that goes round in a circle) is no document.
+  const revision = await fileRevision(path).catch(() => null);
   let known = kindCache.get(path);
   if (!known || known.revision !== revision) {
     known = { revision, ...(await documentKindOf(path)) };

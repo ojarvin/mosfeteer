@@ -13,7 +13,7 @@ import { beamShape, netBeams } from '../core/net-beams.js';
 import { canvasEl, netBeamsButton } from './elements.js';
 import { createShapes, gpuContext, onAccelerationChange } from './gpu.js';
 import { hintLine } from './status-bar-ui.js';
-import { worldPerPixel } from './align-tool.js';
+import { worldPerPixel } from './canvas-view.js';
 import { editor } from './editor-state.js';
 import { beamGrowth } from './atlas-layout.js';
 import { reducedMotion } from './motion.js';

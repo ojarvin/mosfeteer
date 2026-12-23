@@ -326,6 +326,11 @@ export function placeShapeAnnotation(world, endOverride = null) {
     });
     annotationLabel = [...editor.circuit.labels.values()].find((label) => label.parent === annotation.id);
   });
+  if (!annotation) { // rejected (no area): the next click starts again
+    editor.annotationStart = null;
+    render();
+    return false;
+  }
   setSelection([]);
   // The box tool picks what to box by selection: a box placed leaves none,
   // so the next one starts afresh.

@@ -2,6 +2,12 @@ import { snap } from '../core/grid.js';
 import { isShapeKind } from '../core/model.js';
 export { copySelectionParts } from '../core/selection.js';
 
+/** The selection key of a wire segment (main.js keyToWire reads it back). */
+export const wireKeyOf = ({ netId, branch, segment }) => `${netId}:${branch}:${segment}`;
+
+/** The selection key of the wire segment that a hit test gave. */
+export const hitKeyOf = ({ net, branch, seg }) => `${net.id}:${branch}:${seg}`;
+
 /** Convert any standalone visual label, including a net label, to the
  * label-only clipboard shape. Deliberately omits owner/netId so the pasted
  * object is a floating annotation rather than electrical topology. */
@@ -58,7 +64,7 @@ export function selectedSetMoveSource({
   const refs = [...selectedRefs];
   const hasDesignComponent = refs.some((refdes) => components.get(refdes)?.type !== 'solder');
   if (!hasDesignComponent) return null;
-  const wireKey = wire ? `${wire.net.id}:${wire.branch}:${wire.seg}` : null;
+  const wireKey = wire ? hitKeyOf(wire) : null;
   const wireMember = wire && (
     selectedWireKeys.has(wireKey) ||
     selectedNetIds.has(wire.net.id) ||

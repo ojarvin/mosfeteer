@@ -132,7 +132,7 @@ function choose(index = picker?.index) {
   const { before, refs, candidates } = picker;
   const chosen = candidates[index];
   close();
-  recordHistoryEntry(before, true);
+  recordHistoryEntry(before);
   setSelection(refs);
   noteTip('arrange');
   logLine(chosen.cells

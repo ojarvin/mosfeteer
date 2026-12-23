@@ -11,7 +11,7 @@
 import { noteTip } from './onboarding.js';
 import { GRID } from '../core/grid.js';
 import { mirrorEdit } from '../core/symmetry.js';
-import { worldPerPixel } from './align-tool.js';
+import { worldPerPixel } from './canvas-view.js';
 import { editor } from './editor-state.js';
 import { clearSymmetry, markModelChanged, render, selectedComps } from './main.js';
 import { snapshotCircuit } from './snapshot-circuit.js';

@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { start, sleep, stillDesk, browserSkip } from './harness.js';
 import { twoResistors } from './fixtures.js';
 
-const DESIGNS = ['switched', 'program', 'renamed', 'tagged', 'pinned', 'drafted', 'clean', 'system', 'part', 'slow', 'next'];
+const DESIGNS = ['switched', 'program', 'renamed', 'tagged', 'pinned', 'drafted', 'clean', 'system', 'part', 'slow', 'next', 'twice'];
 
 describe('a file newer than its window', { skip: browserSkip() }, () => {
   let h;
@@ -169,6 +169,69 @@ describe('a file newer than its window', { skip: browserSkip() }, () => {
       assert.equal(await session('return m.hasUnsavedChanges();'), false);
     }
     assert.ok(file('slow2').components.some((c) => c.refdes === 'R9'), 'the save went in');
+  });
+
+  test('two saves at once follow each other: Save does not ask about its own file', async () => {
+    await edited('twice');
+    const both = await session(`
+      const saves = Promise.all([m.saveCircuit(), m.saveCircuit()]);
+      return Promise.race([saves, new Promise((resolve) => setTimeout(resolve, 3000, 'no answer'))]);
+    `);
+    assert.equal(await title(), '');
+    assert.deepEqual(both, [true, true]);
+    assert.equal(await session('return m.hasUnsavedChanges();'), false);
+  });
+
+  test('Ctrl+S held down saves one time', async () => {
+    await edited('twice');
+    await session(`
+      const { save } = m.persistence;
+      window.__saves = 0;
+      m.persistence.save = (...args) => { window.__saves += 1; return save(...args); };
+    `);
+    await h.key('s', { ctrlKey: true });
+    for (let i = 0; i < 5; i++) await h.key('s', { ctrlKey: true, repeat: true });
+    await session('await m.saveCircuit();');
+    assert.equal(await h.evaluate('window.__saves'), 2);
+  });
+
+  test('a design that opens slowly does not replace the one asked for after it', async () => {
+    for (const [then, path] of [[`m.openDocumentPath(${JSON.stringify(pathOf('next'))})`, pathOf('next')], ['m.startNewDocument()', null]]) {
+      await h.open('clean');
+      const opened = await session(`
+        const { load } = m.persistence;
+        let release;
+        const held = new Promise((resolve) => { release = resolve; });
+        m.persistence.load = async (...args) => { m.persistence.load = load; const answer = await load(...args); await held; return answer; };
+        const slow = m.openDocumentPath(${JSON.stringify(pathOf('switched'))});
+        await ${then};
+        release();
+        return slow;
+      `);
+      assert.equal(opened, false);
+      assert.equal(await design('editor.currentDocumentPath'), path);
+    }
+  });
+
+  test('a new design does not show the time of the active design\'s file', async () => {
+    await h.open('clean');
+    await fetch(`http://127.0.0.1:${h.port}/api/active`, { method: 'PUT', body: JSON.stringify({ active: 'clean' }) });
+    await synced();
+    await session('m.startNewDocument();');
+    await synced();
+    await session('m.renderSaveState();');
+    assert.equal(await design('editor.lastSeenRevision'), null);
+    assert.equal(await h.evaluate(`document.getElementById('status-modified').hidden`), true);
+  });
+
+  test('the unsaved-changes prompt closed without an answer keeps the design, after an earlier Discard', async () => {
+    await edited('clean');
+    await h.open('next');
+    await edited('clean');
+    await h.click('#btn-new-document');
+    await h.evaluate(`document.getElementById('switch-dialog').close()`);
+    await h.settle();
+    assert.equal(await design(`editor.circuit.components.has('R9')`), true);
   });
 
   test('a file changed while the window was closed: the draft is kept, and the newer version is offered', async () => {

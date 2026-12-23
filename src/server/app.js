@@ -407,9 +407,7 @@ export async function startApp({
       return;
     }
 
-    if (pathname.startsWith('/api/')) {
-      json(res, 404, { error: 'unknown API endpoint' });
-    }
+    json(res, 404, { error: 'unknown API endpoint' });
   }
 
   /**
@@ -423,7 +421,7 @@ export async function startApp({
     const name = validDocumentName(body.name);
     if (!name) throw httpError('invalid export file name');
     if (typeof body.report === 'string') return exportReport(body, dir, name);
-    const formats = [...new Set((Array.isArray(body.formats) ? body.formats : []).filter((format) => ['svg', 'png', 'pdf'].includes(format)))];
+    const formats = exportFormats(body, ['svg', 'png', 'pdf']);
     if (!formats.length) throw httpError('choose at least one export format');
     const svg = typeof body.svg === 'string' ? body.svg : '';
     if (!/^\s*<svg\b/i.test(svg)) throw httpError('export is missing its SVG rendering');
@@ -442,8 +440,7 @@ export async function startApp({
     if (pdfPngPages && (pdfPngPages.length !== pdfPages?.length || pdfPngPages.some((page) => !page))) throw httpError('each PDF page needs its PNG rendering');
     if (formats.includes('png') && !png) throw httpError('export is missing its PNG rendering');
 
-    const paths = Object.fromEntries(formats.map((format) => [format, join(dir, `${name}.${format}`)]));
-    if (body.overwrite !== true) await refuseExisting(Object.values(paths));
+    const paths = await exportPaths(body, dir, name, formats);
 
     // Render everything before writing, so a failed PDF leaves no partial export.
     const contents = {};
@@ -467,30 +464,39 @@ export async function startApp({
           : `PDF contains a high-resolution image because vector printing failed: ${error.message}`);
       }
     }
-    await mkdir(dir, { recursive: true });
-    for (const [format, path] of Object.entries(paths)) await writeFileAtomic(path, contents[format]);
-    return { dir, paths: Object.values(paths), notes };
+    return writeExport(dir, paths, contents, notes);
   }
 
-  async function refuseExisting(paths) {
+  const exportFormats = (body, known) => [...new Set((Array.isArray(body.formats) ? body.formats : []).filter((format) => known.includes(format)))];
+
+  /** The file of each format, { format: path }. A file that is there is
+   *  refused, unless the request overwrites it. */
+  async function exportPaths(body, dir, name, formats) {
+    const paths = Object.fromEntries(formats.map((format) => [format, join(dir, `${name}.${format}`)]));
+    if (body.overwrite === true) return paths;
     const existing = [];
-    for (const path of paths) {
+    for (const path of Object.values(paths)) {
       try { await stat(path); existing.push(path); } catch { /* free */ }
     }
     if (existing.length) {
       throw Object.assign(httpError(`${existing.length === 1 ? 'a file' : 'files'} with this name already exist${existing.length === 1 ? 's' : ''}`, 409, 'exists'), { existing });
     }
+    return paths;
+  }
+
+  async function writeExport(dir, paths, contents, notes = []) {
+    for (const [format, path] of Object.entries(paths)) await writeFileAtomic(path, contents[format]);
+    return { dir, paths: Object.values(paths), notes };
   }
 
   /** A report (core/report.js): its HTML, and a PDF printed from it by
    *  headless Chromium, its contents' page numbers put in from the print
    *  (both files then carry them). A report has no image to fall back on. */
   async function exportReport(body, dir, name) {
-    const formats = [...new Set((Array.isArray(body.formats) ? body.formats : []).filter((format) => ['html', 'pdf'].includes(format)))];
+    const formats = exportFormats(body, ['html', 'pdf']);
     if (!formats.length) throw httpError('choose PDF or HTML for a report');
     if (!/^\s*<!doctype html>/i.test(body.report)) throw httpError('the report is not an HTML document');
-    const paths = Object.fromEntries(formats.map((format) => [format, join(dir, `${name}.${format}`)]));
-    if (body.overwrite !== true) await refuseExisting(Object.values(paths));
+    const paths = await exportPaths(body, dir, name, formats);
     const contents = { html: body.report };
     if (paths.pdf) {
       try {
@@ -501,9 +507,7 @@ export async function startApp({
           : `cannot create the report's PDF: ${error.message}`, 500);
       }
     }
-    await mkdir(dir, { recursive: true });
-    for (const [format, path] of Object.entries(paths)) await writeFileAtomic(path, contents[format]);
-    return { dir, paths: Object.values(paths), notes: [] };
+    return writeExport(dir, paths, contents);
   }
 
   /** The workspace's other designs, newest first, for `arrange` to search

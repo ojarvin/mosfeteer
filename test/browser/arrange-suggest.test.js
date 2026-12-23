@@ -54,6 +54,7 @@ describe('arrange suggestions', { skip: browserSkip() }, () => {
     assert.deepEqual(await places(), before, 'nothing moves until Tab');
     await h.key('Tab');
     await h.until(`${h.module('editor-state.js')}.then((m) => m.editor.circuit.components.get('MA').transform.mirrorX === true)`);
+    assert.match(await h.evaluate(`document.querySelector('#log').textContent`), /Arranged MA, MB like M1, M2 in bias\./);
     const shown = await places();
     assert.equal(shown[1][0] - shown[0][0], 400);
     assert.equal(shown[1][1] - shown[0][1], 0);
