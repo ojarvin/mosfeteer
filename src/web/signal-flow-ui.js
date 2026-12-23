@@ -147,7 +147,7 @@ function circuitParts() {
 
 // Modes of their own beside these two, each from its module
 // (switched-cap-ui.js): { mode, label, hint, title, section, actions,
-// suggested(circuit), shown() }.
+// suggested(circuit), shown(), restored() (an undo changed the settings) }.
 const extraModes = [];
 
 /** A mode's Derive: its footer button (`className`), and Enter in a field
@@ -209,7 +209,7 @@ function setMode(next, { user = false } = {}) {
   for (const child of circuitChildren()) child.classList.toggle('analysis-mode-hidden', !circuit);
   // One footer: Plots, each mode's, then the circuit's buttons there, or
   // this mode's.
-  for (const id of ['analysis-submit']) document.getElementById(id)?.classList.toggle('analysis-mode-hidden', !circuit);
+  document.getElementById('analysis-submit')?.classList.toggle('analysis-mode-hidden', !circuit);
   for (const button of actions) button.classList.toggle('analysis-mode-hidden', !flow);
   section.hidden = !flow;
   for (const spec of extraModes) {
@@ -324,6 +324,8 @@ function fillForm() {
   section.querySelector('.signal-flow-stale').hidden = !latest || readingCurrent(derivedReading);
   section.querySelector('.signal-flow-band-host').replaceChildren(bandControls());
   fillSwingSources(sources);
+  // The gains drawn after the last fill have their sliders too.
+  renderCoefficients();
   renderLimits();
   renderOptimize();
   timeChanged();
@@ -350,6 +352,7 @@ function clearResults() {
   spectrumRunner.drop(); // and a spectrum waiting to run
   for (const key of ['swing', 'spectrum']) plotsBusy.set(key, false);
   swing = null;
+  swingOld = false;
   swingShown = null;
   swingProblem = null;
   for (const name of ['swing', 'locus']) {
@@ -593,6 +596,7 @@ let swing = null;
 let swingRun = 0; // a sweep in progress stops when a newer one starts
 let swingShown = null; // keys of the nets on the plot
 let swingTimer = 0;
+let swingOld = false; // the sliders moved after the sweep, when the view was not shown
 const swingColors = new Map();
 const SWING_TONE = '\u0000tone';
 
@@ -678,6 +682,7 @@ function sweepSwing(done) {
     samples: SWING_WINDOW,
   });
   const run = ++swingRun;
+  swingOld = false;
   swingProblem = sim.ok ? null : sim.error;
   if (!sim.ok) {
     swing = null;
@@ -724,11 +729,13 @@ function sweepSwing(done) {
   step();
 }
 
-/** The sliders moved: run the sweep again after they settle. */
+/** The sliders moved: run the sweep again after they settle. When the view
+ *  is not on the screen, the sweep waits until it is (renderPlots). */
 function swingCoefficientsChanged() {
   if (!swing) return;
   clearTimeout(swingTimer);
-  swingTimer = setTimeout(runSwing, 350);
+  if (plotsShown() && graphView() === 'swing') swingTimer = setTimeout(runSwing, 350);
+  else swingOld = true;
 }
 
 function swingTraces() {
@@ -832,6 +839,7 @@ let redrawFrame = 0;
 /** The settings came back from undo or redo: the form, the sliders, and
  *  the plots show them again (what was derived still holds). */
 export function signalFlowSettingsRestored() {
+  extraModes.find((spec) => spec.mode === mode)?.restored?.();
   if (!section || mode !== 'signal-flow') return;
   fillForm();
   renderCoefficients({ force: true });
@@ -1346,6 +1354,7 @@ function renderPlots() {
   if (GRAPH_VIEWS.has(view)) renderGraph();
   if (view === 'locus') fillLocus();
   if (view === 'loop') renderLoop();
+  if (view === 'swing' && swingOld && plotsShown()) runSwing();
   if (TIME_VIEWS.has(view)) runTime();
   if (view === 'sweep') showSweep();
 }
@@ -1944,11 +1953,10 @@ function renderLimits() {
  *  stops instead. */
 async function derive() {
   if (stopDerive()) return;
-  const circuit = editor.circuit;
   const reading = readDrawing();
   const options = { output: flow().output, sources: flow().sources, values: resolved() };
-  const outcome = await analyzeInThread({ type: 'signal-flow', circuit: circuit.toJSON(), options }, analysisDialog.querySelector('.signal-flow-derive'));
-  if (outcome.stopped || editor.circuit !== circuit) return;
+  const outcome = await analyzeInThread({ type: 'signal-flow', circuit: editor.circuit.toJSON(), options }, analysisDialog.querySelector('.signal-flow-derive'));
+  if (outcome.stopped) return;
   if (outcome.here) {
     deriving(() => showDerived(analyzeSignalFlow(editor.circuit, options), readDrawing()));
     return;

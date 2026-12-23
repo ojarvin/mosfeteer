@@ -493,7 +493,6 @@ function sweepEditor({ settings, save, plot = null, actions = [], held = () => [
     const runs = [...held(), spec.run];
     const total = pointCount(runs);
     const measured = shownMeasures(settings());
-    const circuit = editor.circuit;
     const told = { name: spec.name, run: spec.run, scheduled: runs.length };
     if (busyKey) plotsBusy.set(busyKey, true);
     go.dataset.running = '1';
@@ -514,7 +513,6 @@ function sweepEditor({ settings, save, plot = null, actions = [], held = () => [
     started.done.then((outcome) => {
       if (job !== started) return;
       finish();
-      if (circuit !== editor.circuit) return;
       say(doneText(outcome, total), !outcome.stopped && !!(outcome.error || outcome.runs.flatMap((r) => r.points).some((p) => p.error)));
       onDone({ ...outcome, ...told });
     });

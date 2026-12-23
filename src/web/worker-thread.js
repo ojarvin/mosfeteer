@@ -28,7 +28,7 @@ export function startWorker() {
  * the latest ask winning: a run still going for an older one is stopped.
  * `here(request)` does the work in this thread where no worker can run,
  * after the page paints. `ask(request, done)` runs one, `done(result)`
- * called only when no other ask came after it; `drop()` forgets the run.
+ * called only when no other ask came after it; `drop()` stops the run and forgets it.
  */
 export function latestRunner(type, here) {
   let latest = 0;
@@ -36,7 +36,10 @@ export function latestRunner(type, here) {
   let busy = false;
   const stop = () => { worker?.terminate(); worker = null; busy = false; };
   return {
-    drop() { latest += 1; },
+    drop() {
+      latest += 1;
+      if (busy) stop();
+    },
     ask(request, done) {
       const run = ++latest;
       const finish = (result) => { if (run === latest) done(result); };

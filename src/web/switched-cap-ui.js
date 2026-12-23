@@ -233,10 +233,9 @@ async function derive() {
   const s = settings();
   const ports = { input: s.input || undefined, output: s.output || undefined, readout: s.readout || undefined, sampling: s.sampling === 'slot' ? 'slot' : undefined };
   const options = { ...ports, noise: !!s.noise };
-  const circuit = editor.circuit;
   const reading = readDrawing(phaseSignature);
-  const outcome = await analyzeInThread({ type: 'switched-cap', circuit: circuit.toJSON(), options, strays: !!s.strays }, analysisDialog.querySelector('.sc-derive'));
-  if (outcome.stopped || editor.circuit !== circuit) return;
+  const outcome = await analyzeInThread({ type: 'switched-cap', circuit: editor.circuit.toJSON(), options, strays: !!s.strays }, analysisDialog.querySelector('.sc-derive'));
+  if (outcome.stopped) return;
   if (outcome.here) {
     deriving(() => {
       const result = analyzeSwitchedCap(editor.circuit, options);
