@@ -6850,8 +6850,11 @@ font-variant-numeric: tabular-nums;
 flex: 1 1 6rem;
 min-width: 0;
 }
-.timing-note .icon-button {
-margin-left: auto;
+.timing-note-edges:not(:has(+ input)) {
+margin-right: auto;
+}
+.timing-note > button {
+flex: none;
 }
 .timing-note.missing .timing-note-edges {
 color: var(--text-dim);
@@ -8923,6 +8926,9 @@ left: 8px;
 :root[data-touch] .timing-pairs-matrix input {
 width: 28px;
 height: 28px;
+}
+:root[data-layout] .timing-note-edges {
+margin-right: auto;
 }
 :root[data-layout] .timing-note {
 flex-wrap: wrap;

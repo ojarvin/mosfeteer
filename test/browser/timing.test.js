@@ -584,6 +584,18 @@ describe('timing diagram arrows, marks and spans', { skip: browserSkip() }, () =
     await h.key('K', { shiftKey: true });
   });
 
+  test('the color of each annotation is in one column at the right, with a text field or without one', async () => {
+    const circuit = Circuit.fromJSON(clockAndQ()).toJSON();
+    const [CLK, Q] = [(at) => ({ row: 'CLK', at }), (at) => ({ row: 'Q', at })];
+    Object.assign(circuit.timing, { arrows: [{ from: CLK(1), to: Q(2) }], marks: [CLK(1)], spans: [{ from: CLK(1), to: CLK(3) }] });
+    await h.evaluate(`window.__load(${JSON.stringify(circuit)})`);
+    await h.evaluate(`document.querySelector('.timing-grid')?.getClientRects().length || document.getElementById('btn-window-timing').click()`);
+    await h.until(`document.querySelectorAll('.timing-note').length === 3`);
+    const edges = await h.evaluate(`[...document.querySelectorAll('.timing-note')].map((note) => [...note.querySelectorAll(':scope > button')].map((b) => Math.round(b.getBoundingClientRect().right * 10) / 10))`);
+    assert.equal(edges[0].length, 2, JSON.stringify(edges));
+    assert.deepEqual(edges, edges.map(() => edges[0]));
+  });
+
   test('Space in a diagram with no rows does nothing', async () => {
     await h.evaluate(`window.__load(${JSON.stringify(new Circuit().toJSON())})`);
     await h.evaluate(`document.querySelector('.timing-grid')?.getClientRects().length || document.getElementById('btn-window-timing').click()`);

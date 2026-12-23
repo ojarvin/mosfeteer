@@ -8594,8 +8594,14 @@ dialog.data-plot-dialog {
   min-width: 0;
 }
 
-.timing-note .icon-button {
-  margin-left: auto;
+/* The controls at the end of each row line up at the right, also with no
+   text field to fill the row. */
+.timing-note-edges:not(:has(+ input)) {
+  margin-right: auto;
+}
+
+.timing-note > button {
+  flex: none;
 }
 
 .timing-note.missing .timing-note-edges {
@@ -11241,6 +11247,10 @@ html.dark[data-accent] {
 }
 
 /* On a phone, the text of an arrow or a span goes under its two edges. */
+:root[data-layout] .timing-note-edges {
+  margin-right: auto;
+}
+
 :root[data-layout] .timing-note {
   flex-wrap: wrap;
   gap: var(--space-2);
