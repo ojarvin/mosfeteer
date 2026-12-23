@@ -387,7 +387,7 @@ describe('documents and sessions', { skip: browserSkip() }, () => {
       await h.click('.notes-report');
       await h.until(`document.getElementById('export-dialog').open && document.getElementById('export-dialog').dataset.content === 'report'`);
       const dialog = await h.evaluate(`(() => {
-        const shown = (selector) => getComputedStyle(document.querySelector(selector)).display !== 'none';
+        const shown = (selector) => document.querySelector(selector).getClientRects().length > 0;
         return { svg: shown('.export-svg'), png: shown('.export-png'), html: shown('.export-html'), beats: shown('.export-selection-row'), guide: document.getElementById('export-page-guide').value, summary: document.getElementById('export-report-summary').textContent };
       })()`);
       assert.deepEqual(dialog, { svg: false, png: false, html: true, beats: false, guide: 'custom', summary: 'The notes with 1 figure. The size is for Custom (12 cm, 9 pt).' });
