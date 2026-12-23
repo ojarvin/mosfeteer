@@ -1399,29 +1399,15 @@ export function selectedLabels() {
 export function selectedLabel() {
   return selLabel && circuit.labels.has(selLabel) ? circuit.labels.get(selLabel) : null;
 }
-/** Move each recorded label from its origin, parents before children; a
- *  parent's move already carries its descendants, so skip those. */
+/** Move each recorded label from its origin. The move of a parent carries its
+ *  descendants, so those are left out. */
 function moveLabelTree(origins, move) {
-  const pending = new Map(origins);
-  while (pending.size) {
-    const entry = [...pending].find(([id]) => {
-      const label = circuit.labels.get(id);
-      return !label?.parent || !pending.has(label.parent);
-    });
-    if (!entry) break;
-    const [id, origin] = entry;
+  const isMoved = (id) => origins.has(id) && circuit.labels.has(id);
+  for (const [id, origin] of origins) {
     const label = circuit.labels.get(id);
-    if (label) {
-      move(label, origin);
-      for (const [childId] of pending) {
-        let parent = circuit.labels.get(childId)?.parent;
-        while (parent) {
-          if (parent === id) { pending.delete(childId); break; }
-          parent = circuit.labels.get(parent)?.parent;
-        }
-      }
-    }
-    pending.delete(id);
+    let above = label?.parent;
+    while (above && !isMoved(above)) above = circuit.labels.get(above)?.parent;
+    if (label && !above) move(label, origin);
   }
 }
 
@@ -2109,9 +2095,6 @@ function rerouteTouchedNets(refs, moved, options = {}) {
   if (id !== null) throw new Error(`unable to reroute net ${id} safely`);
 }
 
-/** Delete all selected objects together in one undo step.  Selected whole nets
- *  are removed before segment cuts, so selecting both cannot leave fragments;
- *  touched-but-unselected nets are rerouted afterward. */
 /** A box that catches only some vertices of lines or arrows, and no whole
  *  object, picks those vertices, of any number of lines; Shift adds to the
  *  picks. Anything else is an ordinary selection box. */
@@ -2132,6 +2115,9 @@ function pickVerticesInBox(box, add) {
   return true;
 }
 
+/** Delete all selected objects together in one undo step.  Selected whole nets
+ *  are removed before segment cuts, so selecting both cannot leave fragments;
+ *  touched-but-unselected nets are rerouted afterward. */
 export function deleteSelection() {
   // A copy in hand goes, and its original stays. A move in hand goes back
   // first, so that undo gives the objects at their old place.
@@ -5927,6 +5913,15 @@ function dragBlockResize(ev, w, movedOut) {
   }
 }
 
+/** Move a box annotation and its child labels by (dx, dy). */
+function shiftBoxGroup(box, dx, dy) {
+  const by = (p) => (p ? { x: p.x + dx, y: p.y + dy } : p);
+  box.anchor = by(box.anchor);
+  box.end = by(box.end);
+  if (box.textAnchor) box.textAnchor = by(box.textAnchor);
+  for (const label of circuit.labels.values()) if (label.parent === box.id) label.anchor = by(label.anchor);
+}
+
 /** One frame of a box's resize, with the other selected boxes alike. */
 function dragBoxResize(ev, w, movedOut) {
   if (!movedOut && !drag.moved) return;
@@ -7525,7 +7520,6 @@ export function transformPendingComponent(operation) {
   return true;
 }
 
-/** Arrow keys grow the selection box; Enter commits it and Escape cancels. */
 /** Looking at the drawing is not a mode. The grid, guides, crosshair, theme,
  *  fit and help change what is on screen rather than what is in the document,
  *  so they answer when a ghost is armed, a wire is half drawn, or a marquee
@@ -8455,17 +8449,6 @@ clearCheckButtonEl?.addEventListener('click', () => {
   render();
 });
 
-/**
- * Show the drawn small-signal model over the whole drawing area. It is a
- * figure, not a document: closing it puts the schematic back exactly as it
- * was, because nothing was ever replaced.
- */
-// ----- the full-size figure's own view -------------------------------------
-// The figure reads like the canvas: wheel zooms about the pointer, the middle
-// button pans, and a right-drag zooms to a box (a right-click alone zooms
-// out). It is a view over one static drawing, so all of it is the SVG's own
-// viewBox -- nothing re-renders, and the model is never mutated.
-
 // The toolbar's initial sync renders, so it waits until the render state
 // above has been declared.
 installToolbarUi();
@@ -8965,12 +8948,3 @@ zoomInputEl?.addEventListener('keydown', (ev) => {
   zoomToPercent(percent, { animate: true });
   canvasEl.focus({ preventScroll: true });
 });
-
-/** Move a box annotation and its child labels by (dx, dy). */
-function shiftBoxGroup(box, dx, dy) {
-  const by = (p) => (p ? { x: p.x + dx, y: p.y + dy } : p);
-  box.anchor = by(box.anchor);
-  box.end = by(box.end);
-  if (box.textAnchor) box.textAnchor = by(box.textAnchor);
-  for (const label of circuit.labels.values()) if (label.parent === box.id) label.anchor = by(label.anchor);
-}
