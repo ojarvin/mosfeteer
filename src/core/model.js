@@ -3367,6 +3367,9 @@ export class Circuit {
       }
     }
     if (interfacePin && interfaceNet && interfacePinCount <= 1) {
+      // A size, a value, or a coefficient keeps its text, also when it is
+      // spelled as the old name (a gain K1 with the coefficient K1).
+      if (label.role) continue;
       const renamedNet = this.netOfTerminal({ comp: next, term: 'p' });
       const label = this.labelOf(next);
       if (label) {
@@ -4399,6 +4402,8 @@ export class Circuit {
     if (resolveMention(this, from)) return;
     this.notes = renameMentions(this.notes, from, to);
   }
+    // A label of a different width can lose its wire.
+    this._repairNetLabels(net);
 
   /** Rename a net together with each net in its electrical group (equally
    *  named nets, or each net on one unnamed rail), so a virtual connection
@@ -4735,6 +4740,8 @@ export class Circuit {
       label.anchor = saved.anchor;
       label.netSide = saved.netSide;
     }
+    // A side that puts the wire through the text gives way.
+    this._repairNetLabels(net);
   }
 
   /**
@@ -5031,9 +5038,9 @@ export class Circuit {
   }
 
   /** Make this circuit the one that `state` (a toJSON) describes, in place:
-   *  whoever holds the circuit keeps it. */
-  become(state) {
-    const next = Circuit.fromJSON(state);
+   *  whoever holds the circuit keeps it. `settled` as for fromJSON. */
+  become(state, options) {
+    const next = Circuit.fromJSON(state, options);
     next.adoptTextMetrics(this);
     for (const key of Object.keys(this)) if (!(key in next)) delete this[key];
     Object.assign(this, next);
@@ -7592,6 +7599,8 @@ export class Circuit {
     // What gives a piece its name: a port called that, a rail marker of that
     // rail (its own value, or the rail's global name), or a net label.
     const givesName = (piece) => piece.terminals.some(({ comp }) => {
+      // Wire that no pin reaches stays until it is deleted.
+      if (!n.terminals.length) n.preserveEmpty = true;
       const component = this.components.get(comp);
       if (!component) return false;
       if (INTERFACE_PIN_TYPES.has(component.type)) return canonicalNetName(this.labelOf(component.refdes)?._text || component.refdes) === canonicalNetName(piece.name);
@@ -7603,7 +7612,7 @@ export class Circuit {
     const keep = new Set(holders.length ? holders : [named[0]]);
     for (const piece of named) {
       if (keep.has(piece)) continue;
-      piece.name = null;
+      piece.name = '';
       // A port of its own names it again.
       this._syncInterfacePinLabels(piece);
     }
@@ -8053,7 +8062,10 @@ export class Circuit {
     return entries.length ? { netHighlights: Object.fromEntries(entries) } : {};
   }
 
-  static fromJSON(data) {
+  /** The circuit that `data` (a toJSON) describes. A load settles the drawing:
+   *  it drops loops, joins the pins that touch, and names the nets. With
+   *  `settled`, the drawing is exactly the one that toJSON read. */
+  static fromJSON(data, { settled = false } = {}) {
     if (!data || ![1, 2].includes(data.version)) throw new Error('unsupported state version');
     const circuit = new Circuit();
     circuit.suppressedJunctions = new Set(data.suppressedJunctions || []);
@@ -8119,9 +8131,10 @@ export class Circuit {
       for (const t of n.terminals) {
         net.terminals.push({ ...t });
       }
-      net.route = n.route ? clonePath(n.route, net.allowDiagonal) : null;
+      const drawnPath = (path) => (settled ? path.map((p) => ({ ...p })) : clonePath(path, net.allowDiagonal));
+      net.route = n.route ? drawnPath(n.route) : null;
       if (Array.isArray(n.junctions)) net.junctions = n.junctions.map((p) => ({ x: p.x, y: p.y }));
-      if (Array.isArray(n.branches)) net.branches = n.branches.map((p) => clonePath(p, net.allowDiagonal));
+      if (Array.isArray(n.branches)) net.branches = n.branches.map(drawnPath);
       circuit.nets.set(net.id, net);
       const num = parseInt(String(n.id).replace(/\D/g, ''), 10) || 0;
       if (num > maxNetId) maxNetId = num;
@@ -8139,7 +8152,7 @@ export class Circuit {
       .filter((warning) => warning.names.length > 1);
     // A secondary name on a separate current net is a stale warning from a
     // merge that was later split.
-    circuit.netNameWarnings = circuit.netNameWarnings.filter((warning) => !warning.names.slice(1).some((name) =>
+    if (!settled) circuit.netNameWarnings = circuit.netNameWarnings.filter((warning) => !warning.names.slice(1).some((name) =>
       [...circuit.nets].some(([id, net]) => id !== warning.netId && canonicalNetName(net.name) === canonicalNetName(name))));
     const loadedLabelIds = new Set();
     for (const l of data.labels || []) {
@@ -8189,7 +8202,11 @@ export class Circuit {
         continue;
       }
       if (label.owner && !circuit.components.has(label.owner)) circuit.labels.delete(label.id);
-      if (label.netId && !circuit._netLabelAnchorOnPath(label.netId, label.anchorWorld()) && !circuit.netLabelFits(label)) circuit.labels.delete(label.id);
+      if (!settled && label.netId && !circuit._netLabelAnchorOnPath(label.netId, label.anchorWorld()) && !circuit.netLabelFits(label)) circuit.labels.delete(label.id);
+    }
+    if (settled) {
+      circuit._loading = false;
+      return circuit;
     }
     for (const component of circuit.components.values()) {
       circuit._syncSignalInputLabels(component);

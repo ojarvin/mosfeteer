@@ -790,7 +790,7 @@ export function runCommand(circuit, line, io) {
     return withUnroutedWarning(circuit, runLine(circuit, line, io), unroutedBefore);
   } catch (error) {
     // A command that fails changes nothing.
-    if (JSON.stringify(circuit.toJSON()) !== before) circuit.become(JSON.parse(before));
+    if (JSON.stringify(circuit.toJSON()) !== before) circuit.become(JSON.parse(before), { settled: true });
     throw error;
   }
 }
@@ -1804,12 +1804,8 @@ function dispatch(circuit, cmd, pos, flags, io) {
     const file = flags.file ? flags.file[0] : pos[0];
     if (!file) throw new Error('usage: load <file>');
     if (!io?.readTextFile) return result('load requires CLI (file I/O)', null);
-    const data = JSON.parse(io.readTextFile(file));
-    const fresh = Circuit.fromJSON(data);
-    circuit.components = fresh.components;
-    circuit.nets = fresh.nets;
-    circuit.labels = fresh.labels;
-    return result(`loaded state from ${file}`, fresh.toJSON(), true);
+    circuit.become(JSON.parse(io.readTextFile(file)));
+    return result(`loaded state from ${file}`, circuit.toJSON(), true);
   }
 
   throw new Error(`unknown command "${cmd}" (try: help)`);

@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { GRID } from '../src/core/grid.js';
 import { Circuit } from '../src/core/model.js';
-import { runCommand } from '../src/core/commands.js';
+import { evaluate, runCommand } from '../src/core/commands.js';
 import { analyzeLogic, minimalCover } from '../src/core/analysis/logic.js';
 import { renderNotes } from '../src/core/notes-markdown.js';
 import { breakTex, estimateTexWidth } from '../src/core/tex-break.js';
@@ -245,4 +245,55 @@ test('a port that lands on the end of a named wire has one name with it, before 
   run(circuit, 'add input X1 --at -40 -160 --mirrorX', 'connect X1.p --at 440 440', 'move X1 -80 -160', 'disconnect X1.p', 'netlabel add N1 OUT -120 -160', 'mirror X1 x');
   const names = (drawn) => [[...drawn.components.keys()], [...drawn.nets.values()].map((net) => net.name)];
   assert.deepEqual(names(circuit), names(reload(circuit)));
+});
+
+test('a wire that lost its pins stays when another part goes', () => {
+  const circuit = new Circuit();
+  run(circuit, 'add chopper A --at 200 960 --mirrorX', 'add gain B --at 520 1160 --rot 270', 'connect A.op B.in',
+    'net N1 segment-rm 0 1', 'net N1 segment-rm 0 2', 'add resistor R1 --at 2000 0');
+  const islands = [...circuit.nets.values()].filter((net) => !net.terminals.length).map((net) => net.id);
+  assert.equal(islands.length, 1);
+  run(circuit, 'rm R1');
+  assert.ok(circuit.nets.has(islands[0]));
+});
+
+test('a rename of a gain leaves the coefficient that has the same text', () => {
+  const circuit = new Circuit();
+  run(circuit, 'add gain K1 --at 0 0 --value K1');
+  const coefficient = () => [...circuit.labels.values()].find((label) => label.owner && label.role)?.text;
+  const before = coefficient();
+  run(circuit, 'rename K1 K2');
+  assert.equal(circuit.components.get('K2').value, 'K1');
+  assert.equal(coefficient(), before);
+});
+
+test('a net label stays on its wire when a second label renames the net', () => {
+  const circuit = new Circuit();
+  run(circuit, 'add output --at 640 1000', 'add capacitor --at 160 560 --mirrorX', 'mirror VO1 x', 'add capacitor --at 1080 1080',
+    'connect C2.b C1.b', 'rotate VO1 270', 'add chopper --at 1040 920', 'connect C2.a CH1.om VO1.p',
+    'netlabel add N2 OUT 640 960', 'net N2 name X', 'move X 560 960', 'netlabel add N2 V_{IN} 560 920');
+  assert.deepEqual(evaluate(circuit).issues.filter((issue) => issue.kind === 'malformed-net-label'), []);
+});
+
+test('a command that fails gives back a wire loop and the solder names', () => {
+  const circuit = new Circuit();
+  run(circuit, 'add input A --at 0 0', 'add resistor R1 --at 400 0', 'connect A.p R1.a');
+  const net = [...circuit.nets.values()][0];
+  // A loop as a load drops it: a drawn wire, not a part of the connection.
+  const [start, end] = [net.paths()[0][0], net.paths()[0].at(-1)];
+  net.branches = [[start, end], [start, { x: start.x, y: start.y + 160 }, { x: end.x, y: start.y + 160 }, end]];
+  net.route = net.branches[0];
+  const before = JSON.stringify(circuit.toJSON());
+  assert.notEqual(JSON.stringify(reload(circuit).toJSON()), before);
+  assert.throws(() => run(circuit, 'synthesize logic A B Y=0110 --annotate'), /already has a part named A/);
+  assert.equal(JSON.stringify(circuit.toJSON()), before);
+});
+
+test('load brings the beats, the timing, and the notes of the file', () => {
+  const drawn = new Circuit();
+  run(drawn, 'add resistor R1 --at 0 0', 'beat add', 'timing --add CLK', 'notes set hello');
+  const text = JSON.stringify(drawn.toJSON());
+  const circuit = new Circuit();
+  runCommand(circuit, 'load a.json', { readTextFile: () => text });
+  assert.deepEqual(circuit.toJSON(), Circuit.fromJSON(JSON.parse(text)).toJSON());
 });
