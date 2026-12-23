@@ -236,9 +236,10 @@ export function specDb(measure, value) {
 }
 
 /**
- * A transfer function's poles as numbers: `q`, the highest Q of a complex
- * pair (0.5 with none: a real pole is no resonance), and `radius`, the
- * largest |z| (null in s). A z-plane pole maps to s = ln z (per sample), so
+ * A transfer function's poles as numbers: `q`, the highest Q (0.5 for a real
+ * pole, which does not ring), and `radius`, the largest |z| (null in s). A
+ * negative real z pole does ring, at fs/2: it has the Q of the pair that
+ * meets there, so a pair cannot hide its ringing as two real poles. A z-plane pole maps to s = ln z (per sample), so
  * Q = |s| / (2 |Re s|) -- the same measure in both planes, independent of
  * the pole's frequency, where a radius means less damping the higher the
  * frequency.

@@ -371,6 +371,10 @@ test('pole specs: the highest Q of a pole pair, the same in z and s, and the lar
   assert.ok(poleMeasures([{ re: 0.954 * Math.cos(low), im: 0.954 * Math.sin(low) }], true).q < q);
   // Real poles only: 0.5. An s pair -1 +- j: Q = sqrt(2)/2.
   assert.equal(poleMeasures([{ re: 0.5, im: 0 }], true).q, 0.5);
+  // A negative real z pole rings at fs/2: the Q of the pair that meets there.
+  const real = poleMeasures([{ re: -0.9, im: 0 }], true).q;
+  const near = poleMeasures([{ re: -0.9, im: 1e-6 }, { re: -0.9, im: -1e-6 }], true).q;
+  assert.ok(real > 14 && Math.abs(real / near - 1) < 1e-5, `${real}, ${near}`);
   assert.ok(Math.abs(poleMeasures([{ re: -1, im: 1 }, { re: -1, im: -1 }], false).q - Math.SQRT1_2) < 1e-12);
   assert.equal(poleMeasures([{ re: -1, im: 1 }], false).radius, null);
 });

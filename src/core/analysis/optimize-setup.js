@@ -8,8 +8,8 @@
 import { prefixExponent } from '../si.js';
 
 const SPEC_ACTIONS = Object.freeze(['minimize', 'maximize', 'below', 'above']);
-// A band's average, peak, or lowest |H| (dB); or its poles: the highest Q of
-// a complex pair, or the largest radius (optimize.js poleMeasures).
+// A band's average, peak, or lowest |H| (dB); or its poles: the highest Q,
+// or the largest radius (optimize.js poleMeasures).
 const SPEC_MEASURES = Object.freeze(['average', 'peak', 'lowest', 'q', 'radius']);
 export const POLE_MEASURES = Object.freeze(['q', 'radius']);
 const SPEC_BANDS = Object.freeze(['signal', 'outside', 'all', 'custom']);

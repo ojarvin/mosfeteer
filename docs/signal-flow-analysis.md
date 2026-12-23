@@ -757,10 +757,11 @@ The criteria:
   for a modulator is a limit: the NTF's peak below 3.5 dB over every
   frequency.
 - **Pole specs**: a transfer function's poles (`poleMeasures`), as the
-  highest **Q** of a complex pair or the largest **radius** |z|. A z pole is
+  highest **Q** or the largest **radius** |z|. A z pole is
   read as s = ln z, so Q = |s| / (2 |Re s|): how much it rings, whatever its
-  frequency (0.5 for real poles, 0.707 a Butterworth pair), where the same
-  radius rings more the higher its frequency. Searched for in-band noise
+  frequency (0.5 for a real pole, 0.707 a Butterworth pair), where the same
+  radius rings more the higher its frequency. A negative real z pole rings at
+  fs/2 and has the Q of the pair that meets there (-0.9: about 15). Searched for in-band noise
   alone, a loop's NTF tends to high-Q poles just past the band -- the
   steepest rise for its out-of-band gain, at the price of ringing, a peaking
   STF, and sensitivity to its coefficients; a limit on Q trades some

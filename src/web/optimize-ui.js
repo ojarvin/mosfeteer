@@ -204,7 +204,7 @@ function specList(current, sources) {
     const slot = (name, children) => el('div', { class: `signal-flow-optimize-slot spec-${name}` }, children);
     return el('div', { class: 'signal-flow-optimize-spec' }, [
       slot('goal', [select('action', [['minimize', 'Minimize'], ['maximize', 'Maximize'], ['below', 'Keep below'], ['above', 'Keep above']], 'Goal or limit')]),
-      slot('measure', [select('measure', [['average', 'average'], ['peak', 'peak'], ['lowest', 'lowest'], ['q', 'pole Q'], ['radius', 'pole radius']], 'Measure: |H| over a band, or the poles (highest pair Q, largest |z|)')]),
+      slot('measure', [select('measure', [['average', 'average'], ['peak', 'peak'], ['lowest', 'lowest'], ['q', 'pole Q'], ['radius', 'pole radius']], 'Measure: |H| over a band, or the poles (highest Q, largest |z|)')]),
       slot('word', [el('span', { class: 'signal-flow-optimize-word', text: poles ? 'of H from' : '|H| from' })]),
       slot('source', [select('input', inputs.length ? inputs : [['', '(no source)']], 'Source')]),
       slot('band', [
@@ -230,7 +230,7 @@ function specList(current, sources) {
     ...(rows.length ? rows : [el('p', { class: 'field-hint', text: 'No specs: add one, or use the swing test alone.' })]),
     el('div', { class: 'signal-flow-graph-actions' }, [el('button', { type: 'button', text: 'Add spec', onclick: add })]),
     el('p', { class: 'field-hint', text: '|H| is the gain from the source to the selected output, in dB over f/fs (s in units of 1/Ts), or over hertz without a sampler. The band is the signal band that you set above the plots. Average is the power average, for example the in-band noise. Peak and lowest are the extremes. The transfer functions in the specs must stay stable. For a modulator, Lee\'s rule is an NTF peak below 3.5 dB (1.5).' }),
-    el('p', { class: 'field-hint', text: 'Pole Q is the highest Q of all pole pairs, with a z pole read as s = ln z. A higher Q rings more. Real poles have a Q of 0.5. A Butterworth pair has 0.707. Pole radius is the largest |z|. At the same radius, a higher frequency rings more. The NTF and the STF of a loop have the same poles.' }),
+    el('p', { class: 'field-hint', text: 'Pole Q is the highest Q of the poles, with a z pole read as s = ln z. A higher Q rings more. A real pole has a Q of 0.5, but a negative real z pole rings at fs/2 and has a higher Q. A Butterworth pair has 0.707. Pole radius is the largest |z|. At the same radius, a higher frequency rings more. The NTF and the STF of a loop have the same poles.' }),
   ]);
 }
 
