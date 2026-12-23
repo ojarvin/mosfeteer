@@ -541,6 +541,36 @@ describe('editor chrome', { skip: browserSkip() }, () => {
     assert.equal(await h.evaluate(`document.getElementById('style-panel').closest('[data-panel]').dataset.panel`), 'terminals');
   });
 
+  test('each tool of the rail shows as pressed when it is on, and only that one', async () => {
+    await h.open('amplifier');
+    const tools = ['align', 'select', 'place', 'wire', 'net-label', 'annotation', 'arrow', 'box', 'line', 'highlight'];
+    for (const tool of tools) {
+      await h.evaluate(`document.getElementById('btn-mode-${tool}').click()`);
+      await h.settle();
+      const pressed = await h.evaluate(`[...document.querySelectorAll('[id^="btn-mode-"][aria-pressed="true"]')].map((b) => b.id)`);
+      assert.deepEqual(pressed, [`btn-mode-${tool}`]);
+    }
+    await h.key('Escape');
+  });
+
+  test('a side panel width kept from a larger window leaves room for the drawing', async () => {
+    // A new page reads the width; the editor starts on the Atlas.
+    const reload = async () => {
+      await h.evaluate(`window.__oldPage = true`);
+      await h.send('Page.reload');
+      await h.until(`!window.__oldPage && document.readyState === 'complete' && typeof window.__run === 'function' && !document.getElementById('startup-cover')`);
+      await h.evaluate(`document.getElementById('atlas').hidden || document.getElementById('atlas-close').click()`);
+      await h.open('amplifier');
+    };
+    await h.open('amplifier');
+    await h.evaluate(`localStorage.setItem('mosfeteer:panel-width', '1400')`);
+    await reload();
+    const panel = await h.evaluate(`document.getElementById('side-panel').getBoundingClientRect().width / window.innerWidth`);
+    await h.evaluate(`localStorage.removeItem('mosfeteer:panel-width')`);
+    await reload();
+    assert.ok(panel <= 0.61, `the panel takes ${panel} of the window`);
+  });
+
   test('Ctrl+Z undoes and Ctrl+Shift+Z redoes', async () => {
     await h.open('amplifier');
     const has = () => h.evaluate(`${h.module('editor-state.js')}.then((m) => m.editor.circuit.components.has('R9'))`);

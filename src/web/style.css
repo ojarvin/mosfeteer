@@ -446,7 +446,7 @@ button:focus-visible {
 .toolbar {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: var(--space-3) var(--space-8);
   padding: calc(var(--space-3) + var(--safe-top)) var(--space-5) var(--space-3);
   background: var(--bg-panel);
@@ -744,23 +744,17 @@ button:focus-visible {
   font-family: var(--font-mono);
   font-size: var(--text-2xs);
   font-weight: 700;
+  white-space: nowrap;
 }
 
 .mode-control[aria-pressed="true"] kbd {
   color: var(--accent);
 }
 
-.mode-control kbd {
-  white-space: nowrap;
-}
-
 .mode-control[data-action="delete"][aria-pressed="true"] {
   color: var(--danger);
   background: color-mix(in srgb, var(--danger) 10%, var(--bg-panel));
   border-color: var(--danger);
-}
-
-.mode-control[data-action="delete"][aria-pressed="true"] {
   outline-color: var(--danger-strong);
   box-shadow: 0 0 0 1px var(--danger), 0 2px 6px var(--danger-mid);
 }
@@ -792,6 +786,7 @@ button:focus-visible {
    the workspace documents, and a dot marks unsaved changes. */
 .circuit-picker {
   display: flex;
+  flex: 0 1 auto;
   align-items: center;
   gap: var(--space-1);
   min-width: 0;
@@ -890,19 +885,11 @@ button:focus-visible {
   }
 }
 
-.toolbar {
-  flex-wrap: nowrap;
-}
-
 .toolbar > :not(.document-cluster, .toolbar-spacer) {
   flex-shrink: 0;
 }
 
 .document-cluster {
-  flex: 0 1 auto;
-}
-
-.circuit-picker {
   flex: 0 1 auto;
 }
 
@@ -1047,16 +1034,13 @@ button:disabled {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-4);
+  margin: 0 0 var(--space-4);
 }
 
 .confirm-dialog h2 {
   margin: 0 0 var(--space-4);
   font-size: var(--text-lg);
   font-weight: 600;
-}
-
-.export-dialog-head {
-  margin: 0 0 var(--space-4);
 }
 
 .confirm-dialog .export-dialog-head h2 {
@@ -1362,7 +1346,8 @@ button:disabled {
   flex: 1 1 auto;
 }
 
-.calculator-body {
+.calculator-body,
+.sizing-body {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
@@ -2345,7 +2330,8 @@ html.dark.invert-pictures .light-picture {
   text-align: left;
 }
 
-.help-symbol-group h3 {
+.help-symbol-group h3,
+.help-section h3 {
   margin: 0 0 var(--space-3);
   padding-bottom: var(--space-2);
   border-bottom: 1px solid var(--border);
@@ -2498,17 +2484,6 @@ html.dark.invert-pictures .light-picture {
 .help-section {
   break-inside: avoid;
   margin: 0 0 var(--space-8);
-}
-
-.help-section h3 {
-  margin: 0 0 var(--space-3);
-  padding-bottom: var(--space-2);
-  border-bottom: 1px solid var(--border);
-  color: var(--text-dim);
-  font-size: var(--text-xs);
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
 }
 
 .help-row {
@@ -2918,9 +2893,6 @@ html.dark.invert-pictures .light-picture {
 :is(.analysis-dock, .plots-window) label {
   color: var(--text-dim);
   font-size: var(--text-sm);
-}
-
-:is(.analysis-dock, .plots-window) label {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
@@ -3869,6 +3841,9 @@ button.app-mark-button:active {
   --side-panel-width: clamp(220px, 20vw, 300px);
   position: relative;
   width: var(--side-panel-width);
+  /* The most that its edge can be dragged to (side-panel.js): a width kept
+     from a larger window leaves room for the drawing. */
+  max-width: 60vw;
   flex: none;
   /* Clear beside the drawing, whose sheet draws the line (.canvas). */
   border-left: 1px solid transparent;
@@ -3926,7 +3901,7 @@ button.app-mark-button:active {
 .panel-group {
   display: flex;
   flex-direction: column;
-  flex: 0 1 auto;
+  flex: 0 0 auto;
   min-height: 0;
   padding: var(--space-1) var(--space-4) var(--space-3);
   border-bottom: 1px solid var(--border);
@@ -3936,10 +3911,6 @@ button.app-mark-button:active {
 .panel-group[data-panel="nets"]:not(.collapsed) {
   flex-shrink: 1;
   min-height: 6.5rem;
-}
-
-.panel-group {
-  flex-shrink: 0;
 }
 
 .panel-group > .detail,
@@ -5040,11 +5011,8 @@ button.app-mark-button:active {
   padding: var(--space-2) var(--space-4);
   color: var(--text-dim);
   font-size: var(--text-xs);
-}
-
-.context-menu-heading {
-  border-bottom: 1px solid var(--glass-rule);
   font-weight: 600;
+  border-bottom: 1px solid var(--glass-rule);
 }
 
 .component-context-menu.opens-left .context-submenu {
@@ -5574,6 +5542,7 @@ button.off {
   right: var(--float-inset);
   bottom: var(--float-bottom);
   width: auto;
+  max-width: none;
   height: 60%;
   max-height: calc(100% - var(--float-bottom) - var(--float-gap));
   overflow: hidden;
@@ -8741,7 +8710,9 @@ body.chrome-away [data-editor-edge="right"] {
   background: var(--bg-hover);
 }
 
-.reference-button {
+.reference-button,
+.floating-window-dock,
+.floating-window-help {
   display: inline-grid;
   flex: none;
   place-items: center;
@@ -8823,21 +8794,6 @@ body.chrome-away [data-editor-edge="right"] {
    A docked window is a section of the side panel: full width, sharing the
    column's height with the panel's own sections, its title bar a heading
    that folds it. */
-.floating-window-dock,
-.floating-window-help {
-  display: inline-grid;
-  flex: none;
-  place-items: center;
-  width: var(--control-h-sm);
-  height: var(--control-h-sm);
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-sm);
-  color: var(--text-dim);
-  background: transparent;
-  cursor: pointer;
-}
-
 :where(:root:not([data-touch])) .floating-window-dock:hover,
 .floating-window-dock:focus-visible,
 :where(:root:not([data-touch])) .floating-window-help:hover,
@@ -10290,15 +10246,6 @@ body.chrome-away [data-editor-edge="right"] {
   min-height: 0;
 }
 
-.sizing-body {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  gap: var(--space-4);
-  min-height: 0;
-  padding: var(--space-5) var(--space-6) var(--space-6);
-}
-
 .sizing-tools {
   display: flex;
   flex: none;
@@ -10342,6 +10289,7 @@ body.chrome-away [data-editor-edge="right"] {
 
 .sizing-table {
   width: 100%;
+  min-width: 100%;
   table-layout: fixed;
   border-collapse: collapse;
   font-size: var(--text-sm);
@@ -10420,7 +10368,9 @@ th[aria-sort="descending"] .sizing-sort { color: var(--text); }
 .sizing-cell {
   height: var(--control-h-sm);
   padding: 0 var(--space-4);
+  overflow: hidden;
   text-align: right;
+  text-overflow: ellipsis;
   white-space: nowrap;
   cursor: cell;
 }
@@ -10429,7 +10379,6 @@ th[aria-sort="descending"] .sizing-sort { color: var(--text); }
 
 /* Each column as wide as it was made (sizing-window.js applyWidths); the
    empty last one takes the room left. */
-.sizing-table { min-width: 100%; }
 .sizing-table .sizing-fill { padding: 0; }
 
 /* Inside its heading: the next heading, drawn later, can cover any of it
@@ -10464,7 +10413,6 @@ th[aria-sort="descending"] .sizing-sort { color: var(--text); }
 .sizing-window.sizing-resizing,
 .sizing-window.sizing-resizing * { cursor: col-resize !important; }
 
-.sizing-cell { overflow: hidden; text-overflow: ellipsis; }
 .sizing-cell.sizing-label:not(.sizing-none) { cursor: pointer; }
 /* The choice gives way to its menu's mark, cut short rather than wrapped. */
 .sizing-choice {
