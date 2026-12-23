@@ -3,11 +3,11 @@ import { solveMNA } from './solve.js';
 import { compactRational } from './compact.js';
 import { applyApproximations, intrinsicallyDominates } from './approximation.js';
 import { renderExpression } from './present.js';
+import { expressionSymbols } from './rational.js';
 import { compareNames } from '../compare-names.js';
 
 /** The work limit of the stage factoring. A differential pair with its tail and mirror needs this much. */
 const STAGE_OPERATIONS = 30000;
-
 
 function reachable(edges, start, excluded = -1) {
   const seen = new Set();
@@ -54,27 +54,31 @@ function findSignalCuts(pipeline, ops) {
   return { input, output, cuts, edges, reverse };
 }
 
+/** The unknowns coupled with unknown `index` in both directions, itself included. */
+function coupledBlock(graph, index) {
+  const backward = reachable(graph.reverse, index);
+  return [...reachable(graph.edges, index)].filter((node) => backward.has(node));
+}
+
+/** The compact solution of `unknown` in the system of `rows` alone, for one right side. */
+function solveBlock(pipeline, rows, rhs, unknown, ops) {
+  const solved = solveMNA({
+    A: rows.map((row) => rows.map((column) => pipeline.system.A[row][column])),
+    B: rows.map((row) => [rhs(row)]),
+    unknowns: rows.map((row) => pipeline.system.unknowns[row]),
+  }, { ops });
+  return solved.ok ? compactRational(solved.columns[0][rows.indexOf(unknown)], ops) : null;
+}
+
 function drivingImpedance(pipeline, index, graph, ops) {
   if (index === graph.output) return pipeline.queries.outputImpedance.branchValue || pipeline.queries.outputImpedance.value;
-  const forward = reachable(graph.edges, index);
-  const backward = reachable(graph.reverse, index);
-  const block = [...forward].filter((node) => backward.has(node));
-  const local = block.indexOf(index);
-  const system = {
-    A: block.map((row) => block.map((column) => pipeline.system.A[row][column])),
-    B: block.map((_, row) => [row === local ? ops.one : ops.zero]),
-    unknowns: block.map((row) => pipeline.system.unknowns[row]),
-  };
-  const solved = solveMNA(system, { ops });
-  return solved.ok ? compactRational(solved.columns[0][local], ops) : null;
+  return solveBlock(pipeline, coupledBlock(graph, index), (row) => (row === index ? ops.one : ops.zero), index, ops);
 }
 
 /** The block of the node of unknown `index`, and the current that the nodes
  *  outside it drive into a row, per volt at unknown `previous`. */
 function stageBlock(pipeline, index, previous, graph, ops) {
-  const forward = reachable(graph.edges, index);
-  const backward = reachable(graph.reverse, index);
-  const block = [...forward].filter((node) => backward.has(node));
+  const block = coupledBlock(graph, index);
   const upstream = pipeline.solution.columns[0][previous];
   const rhs = (row) => pipeline.system.A[row].reduce((sum, coefficient, column) => {
     if (block.includes(column) || ops.isZero(coefficient)) return sum;
@@ -94,13 +98,7 @@ function stageBlock(pipeline, index, previous, graph, ops) {
  */
 function blockGain(pipeline, index, previous, graph, ops) {
   const { block, rhs } = stageBlock(pipeline, index, previous, graph, ops);
-  const system = {
-    A: block.map((row) => block.map((column) => pipeline.system.A[row][column])),
-    B: block.map((row) => [rhs(row)]),
-    unknowns: block.map((row) => pipeline.system.unknowns[row]),
-  };
-  const solved = solveMNA(system, { ops });
-  return solved.ok ? compactRational(solved.columns[0][block.indexOf(index)], ops) : null;
+  return solveBlock(pipeline, block, rhs, index, ops);
 }
 
 function shortCircuitTransadmittance(pipeline, index, previous, graph, ops) {
@@ -198,19 +196,6 @@ export function approximateTopology(topology, queries, options) {
   }
 }
 
-/** The symbol names in a value (a name as a string counts as one). */
-function symbolNames(value, out = new Set()) {
-  if (typeof value === 'string') out.add(value);
-  else if (value?.kind === 'symbol') out.add(value.name);
-  else if (value && typeof value === 'object') {
-    for (const key of ['terms', 'factors']) for (const item of value[key] || []) symbolNames(item, out);
-    for (const key of ['base', 'numerator', 'denominator']) symbolNames(value[key], out);
-  }
-  return out;
-}
-
-const namesAny = (value, names) => [...symbolNames(value)].some((name) => names.has(name));
-
 /**
  * Construct a hierarchy of exact port identities: stage gain = signed
  * short-circuit transadmittance times driving-point impedance, and total
@@ -227,7 +212,10 @@ export function buildTopologyIdentities(pipeline, options = {}) {
   try {
     const graph = findSignalCuts(pipeline, ops);
     const transconductances = new Set();
-    for (const primitive of pipeline.selectedMna) if (primitive.kind === 'vccs') symbolNames(primitive.value, transconductances);
+    for (const primitive of pipeline.selectedMna) if (primitive.kind === 'vccs') {
+      if (typeof primitive.value === 'string') transconductances.add(primitive.value);
+      else expressionSymbols(primitive.value, null, transconductances);
+    }
     const stages = [];
     const identities = [];
     const gains = [];
@@ -245,14 +233,12 @@ export function buildTopologyIdentities(pipeline, options = {}) {
       // g_m times what it drives reads as a textbook stage; a passive one
       // (a series input resistor, 1/R_1 times R_1/(1 + s C R_1)) reads
       // better as its gain.
-      const active = namesAny(transadmittance, transconductances);
+      const active = [...expressionSymbols(transadmittance, null)].some((name) => transconductances.has(name));
       if (active) identities.push({ kind: 'product', equivalent: product, operands: [transadmittance, impedance] });
       gains.push(gain);
       // The node voltages of the stage's coupled block: one, or several coupled
       // through a branch between them (C_M between V_O1 and V_OUT).
-      const forward = reachable(graph.edges, index);
-      const backward = reachable(graph.reverse, index);
-      const blockNodes = [...forward].filter((node) => backward.has(node)).map((node) => pipeline.system.unknowns[node]).filter((name) => name.startsWith('V('));
+      const blockNodes = coupledBlock(graph, index).map((node) => pipeline.system.unknowns[node]).filter((name) => name.startsWith('V('));
       stages.push({
         from: pipeline.system.unknowns[previous], to: pipeline.system.unknowns[index],
         gain, transadmittance, impedance, active, blockNodes,

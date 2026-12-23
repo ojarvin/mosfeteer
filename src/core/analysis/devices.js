@@ -110,6 +110,16 @@ function nodeFor(circuit, component, terminal, context, { required = true } = {}
   return { node, error: null };
 }
 
+/** The nodes of `terminals` by name, as a list, and an error for each that has none. */
+function terminalNodes(circuit, component, terminals, context) {
+  const results = terminals.map((terminal) => [terminal, nodeFor(circuit, component, terminal, context)]);
+  return {
+    nodes: Object.fromEntries(results.map(([terminal, { node }]) => [terminal, node])),
+    touched: results.map(([, { node }]) => node).filter(Boolean),
+    diagnostics: results.map(([, { error }]) => error).filter(Boolean),
+  };
+}
+
 function modelOverride(component, context) {
   const fromContext = lookupDeviceRegion(context.deviceRegions, component.refdes);
   if (fromContext) return normalizeModel(modelName(fromContext));
@@ -303,18 +313,10 @@ function convertMos(circuit, component, context) {
     return { primitives: [], diagnostics, nodes: [] };
   }
 
-  const nodeResults = ['d', 's', 'g'].map((terminal) => [terminal, nodeFor(circuit, component, terminal, context)]);
-  const nodes = Object.fromEntries(nodeResults.map(([terminal, result]) => [terminal, result.node]));
-  diagnostics.push(...nodeResults.map(([, result]) => result.error).filter(Boolean));
   const hasBulk = component.def.terminals.some((terminal) => terminal.name === 'b');
-  if (hasBulk) {
-    const bulk = nodeFor(circuit, component, 'b', context);
-    nodes.b = bulk.node;
-    if (bulk.error) diagnostics.push(bulk.error);
-  } else {
-    const rail = component.type.startsWith('pmos') ? 'VDD' : 'VSS';
-    nodes.b = referenceNode(context, rail);
-  }
+  const { nodes, diagnostics: missing } = terminalNodes(circuit, component, ['d', 's', 'g', ...(hasBulk ? ['b'] : [])], context);
+  diagnostics.push(...missing);
+  if (!hasBulk) nodes.b = referenceNode(context, component.type.startsWith('pmos') ? 'VDD' : 'VSS');
   if (diagnostics.length) return { primitives: [], diagnostics, nodes: Object.values(nodes).filter(Boolean) };
   const metadata = primitiveMetadata(component, context, model, override && typeof override === 'object'
     ? { deviceRegion: { ...override } }
@@ -358,10 +360,7 @@ export function opampModel(component) {
 
 function convertAmplifier(circuit, component, context) {
   const names = component.def.terminals.map((terminal) => terminal.name).filter((name) => name !== 'cmfb');
-  const results = names.map((terminal) => [terminal, nodeFor(circuit, component, terminal, context)]);
-  const diagnostics = results.map(([, result]) => result.error).filter(Boolean);
-  const nodes = Object.fromEntries(results.map(([terminal, result]) => [terminal, result.node]));
-  const touched = results.map(([, result]) => result.node).filter(Boolean);
+  const { nodes, touched, diagnostics } = terminalNodes(circuit, component, names, context);
   if (diagnostics.length) return { primitives: [], diagnostics, nodes: touched };
   const metadata = { component: component.refdes, device: component.type };
   if (GM_TYPES.has(component.type)) {
@@ -406,11 +405,9 @@ function convertAmplifier(circuit, component, context) {
  *  cathode, forward biased; marked off (`analysis.resistance` infinite: a
  *  reverse-biased clamp, say), it is open and adds nothing. */
 function convertDiode(circuit, component, context) {
-  const terminals = ['a', 'b'].map((terminal) => [terminal, nodeFor(circuit, component, terminal, context)]);
-  const diagnostics = terminals.map(([, result]) => result.error).filter(Boolean);
-  if (diagnostics.length) return { primitives: [], diagnostics, nodes: terminals.map(([, result]) => result.node).filter(Boolean) };
-  const nodes = Object.fromEntries(terminals.map(([terminal, result]) => [terminal, result.node]));
-  if (component.analysis?.resistance === 'infinite') return { primitives: [], diagnostics: [], nodes: [nodes.a, nodes.b] };
+  const { nodes, touched, diagnostics } = terminalNodes(circuit, component, ['a', 'b'], context);
+  if (diagnostics.length) return { primitives: [], diagnostics, nodes: touched };
+  if (component.analysis?.resistance === 'infinite') return { primitives: [], diagnostics: [], nodes: touched };
   return {
     primitives: [{
       kind: 'resistor',
@@ -420,7 +417,7 @@ function convertDiode(circuit, component, context) {
       metadata: { component: component.refdes, device: 'diode' },
     }],
     diagnostics: [],
-    nodes: [nodes.a, nodes.b],
+    nodes: touched,
   };
 }
 
@@ -430,30 +427,26 @@ function convertOneComponent(circuit, component, context) {
   if (MOS_TYPES.has(component.type)) return convertMos(circuit, component, context);
   if (OPAMP_TYPES.has(component.type) || GM_TYPES.has(component.type)) return convertAmplifier(circuit, component, context);
   if (component.type === 'voltage_source' || component.type === 'current_source') {
-    const terminals = ['a', 'b'].map((terminal) => [terminal, nodeFor(circuit, component, terminal, context)]);
-    const diagnostics = terminals.map(([, result]) => result.error).filter(Boolean);
-    if (diagnostics.length) return { primitives: [], diagnostics, nodes: terminals.map(([, result]) => result.node).filter(Boolean) };
-    const nodes = Object.fromEntries(terminals.map(([terminal, result]) => [terminal, result.node]));
+    const { nodes, touched, diagnostics } = terminalNodes(circuit, component, ['a', 'b'], context);
+    if (diagnostics.length) return { primitives: [], diagnostics, nodes: touched };
     return {
       primitives: [sourcePrimitive(component, component.type === 'voltage_source' ? 'voltage-source' : 'current-source', nodes.a, nodes.b)],
       diagnostics: [],
-      nodes: [nodes.a, nodes.b],
+      nodes: touched,
     };
   }
   const kind = PASSIVE_TYPES.get(component.type);
   if (kind) {
-    const terminals = ['a', 'b'].map((terminal) => [terminal, nodeFor(circuit, component, terminal, context)]);
-    const diagnostics = terminals.map(([, result]) => result.error).filter(Boolean);
-    if (diagnostics.length) return { primitives: [], diagnostics, nodes: terminals.map(([, result]) => result.node).filter(Boolean) };
-    const nodes = Object.fromEntries(terminals.map(([terminal, result]) => [terminal, result.node]));
+    const { nodes, touched, diagnostics } = terminalNodes(circuit, component, ['a', 'b'], context);
+    if (diagnostics.length) return { primitives: [], diagnostics, nodes: touched };
     // "Treat as R = infinity" (model.js `setComponentAnalysis`, a per-component
     // small-signal attribute, mirroring the MOS triode `analysis.model`
     // override) removes the branch entirely — an open circuit is exactly "no
     // primitive here", not a primitive carrying an infinite value.
     if (kind === 'resistor' && component.analysis?.resistance === 'infinite') {
-      return { primitives: [], diagnostics: [], nodes: [nodes.a, nodes.b] };
+      return { primitives: [], diagnostics: [], nodes: touched };
     }
-    return { primitives: [twoTerminalPrimitive(component, kind, nodes.a, nodes.b)], diagnostics: [], nodes: [nodes.a, nodes.b] };
+    return { primitives: [twoTerminalPrimitive(component, kind, nodes.a, nodes.b)], diagnostics: [], nodes: touched };
   }
   const terminals = component.def?.terminals
     ?.map((terminal) => nodeFor(circuit, component, terminal.name, context, { required: false }).node)

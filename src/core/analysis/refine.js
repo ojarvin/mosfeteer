@@ -34,7 +34,6 @@ const PRUNE_RATIO = 0.05;
 // The most the goals can lose (dB, summed) to a coefficient set to zero.
 const PRUNE_COST = 0.5;
 
-
 /**
  * Each free coefficient's sensitivity at `own` (each coefficient's own
  * number). `specs`: the objective's. Yields one batch: the specs at `own`,

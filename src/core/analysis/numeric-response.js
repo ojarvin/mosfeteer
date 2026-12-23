@@ -17,7 +17,6 @@ import { solveComplex } from './linear.js';
 import { EIGEN_ROOT_MATCH, ZERO_ROOT } from './tolerance.js';
 import { cancelCommonRoots } from './bode.js';
 
-
 /** X with (A0 + s A1) X = B at a complex s, each column; null if singular. */
 function solveAt(A0, A1, B, s) {
   return solveComplex(A0.map((row, i) => row.map((value, j) => cadd(c(value), cmul(s, c(A1[i][j]))))), B);
@@ -50,13 +49,6 @@ function evaluateRoots(roots, s) {
   return roots.reduce((product, root) => cmul(product, csub(s, root)), c(1));
 }
 
-/**
- * One quantity, `sign * x_num / x_den` of the solution's unknowns (`den`
- * null: divided by one, as Z_out's unit test current), as the Bode tab
- * plots it: `response(ω)` the exact complex value, `zeros` and `poles` its
- * roots, and dense real `numerator`/`denominator` coefficients built from
- * them with the gain that matches the response.
- */
 /** A root a billion times smaller than the largest (or than 1, the plots'
  *  values being relative) is at the origin: the eigenvalue solve leaves
  *  s = 0 at about 1e-16. Exactly there, the curve rises from DC rather than
@@ -67,6 +59,13 @@ export function atOrigin(zeros, poles) {
   return [zeros.map(snap), poles.map(snap)];
 }
 
+/**
+ * One quantity, `sign * x_num / x_den` of the solution's unknowns (`den`
+ * null: divided by one, as Z_out's unit test current), as the Bode tab
+ * plots it: `response(ω)` the exact complex value, `zeros` and `poles` its
+ * roots, and dense real `numerator`/`denominator` coefficients built from
+ * them with the gain that matches the response.
+ */
 function quantityOf(system, { num, den = null, sign = 1 }) {
   const { A0, A1, B } = system;
   const pick = (solution, ref) => (ref.index === null ? c(0) : solution[ref.index][ref.column]);

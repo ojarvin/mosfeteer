@@ -23,6 +23,7 @@
 import { buildMNA } from './mna.js';
 import { solveMNA } from './solve.js';
 import { AC_GROUND } from './context.js';
+import { MOS_TYPES } from './shared.js';
 import { Circuit, canonicalNetName } from '../model.js';
 
 /** The parts a circuit's loop can be broken at: opamps and transistors. */
@@ -124,7 +125,6 @@ export function feedbackParts(pipeline, element, ops) {
 
 // ----- breaking the loop where the drawing says ----------------------------------
 
-const MOS_TYPES = new Set(['nmos', 'pmos', 'nmosb', 'pmosb']);
 const AMPLIFIER_TYPES = new Set(['opamp', 'opamp_diff', 'opamp_diff_cmfb', 'gm', 'gm_cmfb']);
 /** The amplifiers a loop is broken at as a whole: T = A beta. */
 const ELEMENT_TYPES = new Set(['opamp', 'opamp_diff', 'opamp_diff_cmfb']);

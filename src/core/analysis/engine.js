@@ -7,17 +7,18 @@ import { applyApproximations } from './approximation.js';
 import { cancelCommonPolynomialFactor } from './polynomial-gcd.js';
 import { createRationalOps } from './algebra-ops.js';
 import { symbolProvenance } from './provenance.js';
-import { evaluateExpression, expressionSymbols, sketchParameters, sketchValues } from './bode.js';
+import { evaluateExpression, sketchParameters, sketchValues } from './bode.js';
 import { numericQuantities } from './numeric-response.js';
 import { buildExactAnalysisPipeline, transferFunctionList } from './pipeline.js';
 import { presentDiagnostics } from './diagnostics.js';
 import { describeSmallSignalNetlist } from './netlist.js';
 import { analyzeResponse, splitPoles } from './response.js';
 import { approximateTopology, buildTopologyIdentities, carriesSum, stageDetails } from './topology.js';
-import { compactRational } from './compact.js';
+import { cancelParameterFactors, compactRational } from './compact.js';
 import { buildNoiseReport, noiseProvenancePrimitives, noiseRequest } from './noise.js';
 import {
   DEFAULT_MAX_OPERATIONS,
+  expressionSymbols,
   infinity,
   integer,
   rational,
@@ -581,6 +582,13 @@ function analyzeTimeConstants(circuit, pipelineOptions, options, rawOptions = {}
 
 const TIME_CONSTANT_OPERATIONS = 400000;
 
+/** A loop gain made compact, its common factors in `variable` canceled. */
+const loopTidy = (variable) => (value) => {
+  const cleanupOps = createRationalOps({ variable, maxOperations: 12000 });
+  const compact = compactRational(value, cleanupOps);
+  return cancelCommonPolynomialFactor(cleanupOps.budget.exceeded ? value : compact, { variable, maxWork: EXACT_CANCELLATION_WORK });
+};
+
 /** T solved from the loop broken where the drawing says: -v(return) /
  *  v(drive), the drive net driven and each input at zero. */
 function brokenLoopReport(target, pipelineOptions, ops, options, approximationOptions) {
@@ -595,11 +603,7 @@ function brokenLoopReport(target, pipelineOptions, ops, options, approximationOp
   if (ops.budget?.exceeded) return tooLarge();
   if (!gain) return { ok: false, at, error: `the loop broken at ${at} does not solve` };
   if (ops.isZero(gain)) return { ok: false, at, error: `nothing comes back around a loop broken at ${at}: its loop gain is zero` };
-  const tidy = (value) => {
-    const cleanupOps = createRationalOps({ variable: approximationOptions.variable || 's', maxOperations: 12000 });
-    const compact = compactRational(value, cleanupOps);
-    return cancelCommonPolynomialFactor(cleanupOps.budget.exceeded ? value : compact, { variable: approximationOptions.variable || 's', maxWork: EXACT_CANCELLATION_WORK });
-  };
+  const tidy = loopTidy(approximationOptions.variable || 's');
   const exact = canonicalResponseValue(tidy(ops.neg(gain)), options);
   const approximation = applyApproximations(exact.expression, approximationOptions);
   const displayed = displayResponse('T', exact.expression, approximation, options, approximationOptions);
@@ -628,11 +632,7 @@ function elementLoopReport(circuit, pipeline, pipelineOptions, element, ops, opt
   if (ops.budget?.exceeded) return tooLarge();
   // No loop through it: its return ratio is exactly zero.
   if (ops.isZero(result.loop ?? result.beta)) return { ok: false, element, error: `${element} is in no feedback loop: its return ratio is zero` };
-  const tidy = (value) => {
-    const cleanupOps = createRationalOps({ variable: approximationOptions.variable || 's', maxOperations: 12000 });
-    const compact = compactRational(value, cleanupOps);
-    return cancelCommonPolynomialFactor(cleanupOps.budget.exceeded ? value : compact, { variable: approximationOptions.variable || 's', maxWork: EXACT_CANCELLATION_WORK });
-  };
+  const tidy = loopTidy(approximationOptions.variable || 's');
   const name = result.loop ? 'T' : 'beta';
   const exact = canonicalResponseValue(tidy(result.loop || result.beta), options);
   const approximation = applyApproximations(exact.expression, approximationOptions);
@@ -798,30 +798,6 @@ function analyzeNoise(queries, transfer, request, approximationOptions, rawOptio
   }
 }
 
-function symbolNamesOf(value, names = new Set()) {
-  if (!value || typeof value !== 'object') return names;
-  if (value.kind === 'symbol') names.add(value.name);
-  for (const child of [value.numerator, value.denominator, value.base, ...(value.terms || []), ...(value.factors || [])]) {
-    symbolNamesOf(child, names);
-  }
-  return names;
-}
-
-/**
- * Cancel common polynomial factors of a frequency-free ratio, such as the
- * `R_D + r_o` a degenerated stage's load noise and its gain share. The GCD
- * helper looks only for factors in one named variable, so try each symbol.
- */
-function cancelParameterFactors(value) {
-  if (value?.kind !== 'rational') return value;
-  let current = value;
-  for (const name of symbolNamesOf(value)) {
-    const next = cancelCommonPolynomialFactor(current, { variable: name });
-    if (next !== current) current = compactRational(next, createRationalOps({ variable: value.variable, maxOperations: 12000 }));
-  }
-  return current;
-}
-
 function noiseLog(noise) {
   if (!noise) return [];
   if (!noise.ok) return [`Noise: ${noise.error}`];
@@ -897,11 +873,6 @@ function failureReport(pipeline, options, error = null) {
 }
 
 /**
- * The budget is a real size limit, not a timeout: an exact symbolic solve of a
- * large reactive model grows faster than any budget worth waiting for. Say
- * what can be made smaller, because the form has no budget control.
- */
-/**
  * What the three quantities are a ratio of, in the drawing's own node names.
  * The quantity symbols stay canonical -- `A_v`, `Z_{in}`, `Z_{out}` -- and this
  * says which nodes they were taken between, which is the whole answer for a
@@ -946,6 +917,11 @@ function portDefinitions(context, transferFunctions = ['Av']) {
   ];
 }
 
+/**
+ * The budget is a real size limit, not a timeout: an exact symbolic solve of a
+ * large reactive model grows faster than any budget worth waiting for. Say
+ * what can be made smaller, because the form has no budget control.
+ */
 function budgetFailureReport(stage, budget, options) {
   return failureReport({
     ok: false,
@@ -957,10 +933,6 @@ function budgetFailureReport(stage, budget, options) {
   }, options);
 }
 
-/**
- * Run the topology-independent symbolic small-signal analysis pipeline.
- * Exact canonical responses are retained beside any selected approximation.
- */
 /** Plain floating-point arithmetic for the numeric model. */
 const FLOAT_OPS = Object.freeze({
   zero: 0,
@@ -1271,6 +1243,10 @@ function openLoopInput(circuit, options) {
   return options.loopGain?.at ? resolveLoopBreak(circuit, options.loopGain.at).openInput || null : null;
 }
 
+/**
+ * Run the topology-independent symbolic small-signal analysis pipeline.
+ * Exact canonical responses are retained beside any selected approximation.
+ */
 export function analyzeSmallSignalV2(circuit, options = {}) {
   if (!circuit) throw new TypeError('circuit is required');
   circuit = analyzedCircuit(circuit);

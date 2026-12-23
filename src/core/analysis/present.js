@@ -699,7 +699,6 @@ export function renderQuantityEquation(quantity, argument, value, options = {}) 
   return renderEquation(quantityLabel(quantity, argument), value, options);
 }
 
-
 /**
  * A rational in `variable` whose coefficients are all numbers (a loop gain
  * solved at numbers), in decimals: its denominator's lowest power's

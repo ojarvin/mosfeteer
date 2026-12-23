@@ -568,15 +568,15 @@ function failure(stage, error, details = {}) {
   };
 }
 
-/**
- * Run the exact numeric/symbolic v2 pipeline. The returned values are raw
- * solved query values; reduction, assumptions, and presentation belong later.
- */
 function deviceOption(devices, refdes, name) {
   const device = devices instanceof Map ? devices.get(refdes) : devices?.[refdes];
   return device?.[name] === true;
 }
 
+/**
+ * Run the exact numeric/symbolic v2 pipeline. The returned values are raw
+ * solved query values; reduction, assumptions, and presentation belong later.
+ */
 export function buildExactAnalysisPipeline(circuit, options = {}) {
   if (!circuit) throw new TypeError('circuit is required');
   circuit = analyzedCircuit(circuit);

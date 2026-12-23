@@ -12,7 +12,7 @@
  * division. Each stage is bounded; on any limit the value is returned
  * unchanged, so this is purely an exact simplification.
  */
-import { add, bigGcd, integer, isZero, multiply, polynomialCoefficients, power, rationalFunction, symbol } from './rational.js';
+import { add, bigGcd, integer, isZero, mentions, multiply, polynomialCoefficients, power, rationalFunction, symbol } from './rational.js';
 
 const MAX_TERMS = 3000;
 const MAX_WORK = 3_000_000;
@@ -36,7 +36,6 @@ function keyExponents(key) {
   for (let i = 0; i < key.length; i++) out[i] = key.charCodeAt(i);
   return out;
 }
-
 
 function modInverse(value, prime) {
   let [a, m, x0, x1] = [((value % prime) + prime) % prime, prime, 0n, 1n];
@@ -377,12 +376,6 @@ function nestedSum(terms, vars) {
   const rest = terms.filter(({ e }) => !(e[best] > 0));
   const taken = multiply(symbol(vars[best]), nestedSum(holding, vars));
   return rest.length ? add(taken, nestedSum(rest, vars)) : taken;
-}
-
-function mentions(node, name) {
-  if (!node || typeof node !== 'object') return false;
-  if (node.kind === 'symbol') return node.name === name;
-  return [node.base, node.numerator, node.denominator, ...(node.terms || []), ...(node.factors || [])].some((child) => mentions(child, name));
 }
 
 /** A product's factors that do not mention `variable`, and the rest. Only

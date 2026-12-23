@@ -1,6 +1,7 @@
 /** Canonical small-signal form options and the form as saved with a design. */
 
 import { nameList } from '../bus.js';
+import { MOS_TYPES } from './shared.js';
 
 export const ANALYSIS_OPTION_DEFAULTS = Object.freeze({
   // Model simplifications: they change the small-signal model itself.
@@ -218,14 +219,12 @@ export function annotationConditions(report) {
   return lines;
 }
 
-const ANALYZED_TRANSISTORS = new Set(['nmos', 'pmos', 'nmosb', 'pmosb']);
-
 /** Per-transistor overrides of the form's approximations, from each part's
  *  own `analysis` settings (its context menu): `{ refdes: options }`. */
 export function analysisDeviceOptions(circuit) {
   const devices = {};
   for (const component of circuit.components.values()) {
-    if (!ANALYZED_TRANSISTORS.has(component.type)) continue;
+    if (!MOS_TYPES.has(component.type)) continue;
     const source = component.analysis || {};
     const options = {};
     if (typeof source.ignoreBodyEffect === 'boolean') options.neglectBodyEffect = source.ignoreBodyEffect;

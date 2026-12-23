@@ -117,11 +117,11 @@ function isInfinity(value) {
   return value?.kind === 'infinity';
 }
 
-function isOne(value) {
+export function isOne(value) {
   return isNumber(value) && value.numerator === 1n && value.denominator === 1n;
 }
 
-function isMinusOne(value) {
+export function isMinusOne(value) {
   return value === MINUS_ONE;
 }
 
@@ -856,6 +856,25 @@ export function infinity(sign = 1) {
 /** Test the exact infinity sentinel. */
 export function isInfinite(value) {
   return isInfinity(value);
+}
+
+/** The parts of an expression, in reading order. */
+const partsOf = (value) => [value.numerator, value.denominator, value.base, ...(value.terms || []), ...(value.factors || [])];
+
+/** Whether an expression uses the symbol `name`. */
+export function mentions(value, name) {
+  if (!value || typeof value !== 'object') return false;
+  if (value.kind === 'symbol') return value.name === name;
+  return partsOf(value).some((part) => mentions(part, name));
+}
+
+/** The symbols an expression uses, `variable` aside. */
+export function expressionSymbols(value, variable = 's', out = new Set()) {
+  if (!value || typeof value !== 'object') return out;
+  if (value.kind === 'symbol') {
+    if (value.name !== variable) out.add(value.name);
+  } else for (const part of partsOf(value)) expressionSymbols(part, variable, out);
+  return out;
 }
 
 /** Create the finite mutable budget shared by one exact analysis. */
