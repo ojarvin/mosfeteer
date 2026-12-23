@@ -112,26 +112,12 @@ function fillAnalysisDialog(targetNetId) {
     componentInputNetIds: portNetIds(nets, 'input', 'input'),
     componentOutputNetIds: portNetIds(nets, 'output', 'output'),
   });
-  analysisTarget.replaceChildren();
   const shared = sharedNetNames(nets);
   const ordered = analysisNetOrder(nets);
-  for (const net of ordered) {
-    const option = document.createElement('option');
-    option.value = net.id;
-    option.textContent = analysisNetOptionText(net, { shared: shared.has(net.name) });
-    analysisTarget.appendChild(option);
-  }
-  if (defaults.target) analysisTarget.value = defaults.target;
-
-  if (analysisInput) {
-    analysisInput.replaceChildren();
-    for (const net of ordered) {
-      const option = document.createElement('option');
-      option.value = net.id;
-      option.textContent = analysisNetOptionText(net, { shared: shared.has(net.name) });
-      analysisInput.appendChild(option);
-    }
-    if (defaults.input) analysisInput.value = defaults.input;
+  for (const [select, value] of [[analysisTarget, defaults.target], [analysisInput, defaults.input]]) {
+    if (!select) continue;
+    select.replaceChildren(...ordered.map((net) => Object.assign(document.createElement('option'), { value: net.id, textContent: analysisNetOptionText(net, { shared: shared.has(net.name) }) })));
+    if (value) select.value = value;
   }
   fillNoiseSources();
   fillLoopElements();

@@ -724,11 +724,6 @@ function localPool(circuit, problem) {
 }
 
 /**
- * A search in worker threads, its button turned to Stop: `work({ pool, say,
- * progress, stopped })` returns the closing message (text, or `{ text, error,
- * found }`, `found` the result to show).
- */
-/**
  * The run window's plot: each spec's transfer function at the numbers the
  * run started from (gray) and at its best so far (in color). The diagram
  * is solved one time a run (`solved`); each set of numbers only evaluates it.
@@ -766,6 +761,11 @@ function runPlotter() {
   };
 }
 
+/**
+ * A search in worker threads, its button turned to Stop: `work({ pool, say,
+ * progress, stopped })` returns the closing message (text, or `{ text, error,
+ * found }`, `found` the result to show).
+ */
 async function startRun({ title, button: buttonSelector, status: statusSelector, progress: progressSelector, parameters, work }) {
   const circuit = api.circuit();
   const current = setup();

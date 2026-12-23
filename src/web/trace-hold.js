@@ -72,9 +72,7 @@ export const heldNumber = (value) => numberText(Number(value));
 /** The numbers a trace was held at (`held`, by name) that differ from the
  *  sliders' now (`current(name)`), each as `tex(name) = format(value)`. */
 export function differing(held, current, { tex = (name) => name, format = (_, value) => heldNumber(value) } = {}) {
-  return Object.entries(held || {})
-    .filter(([name, value]) => Math.abs(value - current(name)) > 1e-12 * Math.max(1, Math.abs(value)))
-    .map(([name, value]) => `${tex(name)} = ${format(name, value)}`);
+  return differingNames(held, current).map((name) => `${tex(name)} = ${format(name, held[name])}`);
 }
 
 /** The names among a held trace's numbers (`held`) that differ from the

@@ -11,9 +11,8 @@ import { nameList } from '../core/bus.js';
 import { plainTexText } from '../core/tex-markup.js';
 import { naturalCompare } from './toolbar.js';
 
-/** Native <option> text cannot render sub/superscripts, so node choices show
- * the net name without `_{…}`/`^{…}` markup, and then its physical id. */
-/** A net as the analysis menus list it: its name as read (V_{IN} as VIN);
+/** A net as the analysis menus list it: its name as read (V_{IN} as VIN: an
+ *  <option> has no subscripts);
  *  its id only where the name does not tell it apart -- no name, or a name
  *  `shared` with another net listed. */
 export function analysisNetOptionText(net, { shared = false } = {}) {

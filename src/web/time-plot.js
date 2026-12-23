@@ -24,7 +24,7 @@
  */
 
 import { prepareSimulation } from '../core/analysis/simulate.js';
-import { TRACE_COLORS, bandEdges, defaultSineSource, diagramSymbols, hasSignalFlow, isSineSource, signalFlowGraph, sineSourceText } from '../core/analysis/signal-flow.js';
+import { TRACE_COLORS, bandEdges, defaultSineSource, hasSignalFlow, isSineSource, signalFlowGraph, sineSourceText } from '../core/analysis/signal-flow.js';
 import { SPECTRUM_SEGMENT, SPECTRUM_SEGMENTS, simulatedSpectra, spectraPlot, spectrumScale, testSine } from '../core/analysis/spectrum-run.js';
 import { responseSpec } from '../core/plot-spec.js';
 import { latestRunner } from './worker-thread.js';
@@ -121,7 +121,7 @@ function fill(sim, clock = 1) {
   parts.input.replaceChildren(el('option', { value: '', text: 'None' }), ...real.map((s) => el('option', { value: s.id, text: sineSourceText(s) })));
   parts.input.value = sineInput(settings, real);
   fillSineFields(parts, settings, parts.input.value, sim?.toneInput ? { amplitude: sim.toneInput.amplitudeDb, frequency: sim.frequency / clock } : null);
-  refreshFrequencyFields(parts.el, diagramValues());
+  refreshFrequencyFields(parts.el, api.diagramValues());
   const spectral = api.spectral();
   const choices = spectral ? SPECTRUM_SEGMENTS : TIME_SAMPLES;
   parts.samples.replaceChildren(...choices.map((n) => el('option', { value: String(n), text: `${n}` })));
@@ -152,13 +152,7 @@ const scaleOf = (settings) => settings.scale || spectrumScale(segmentOf(settings
 /** The frequency the sine is set to, 0 a constant input; blank or no number, in the band. */
 function setFrequency(settings) {
   const typed = String(settings.frequency ?? '').trim() ? typedFraction(settings.frequency) : NaN;
-  return typed >= 0 && Number.isFinite(typed) ? typed : blankFrequency(editor.circuit, diagramValues());
-}
-
-/** Each coefficient of the diagram with its number (1 until set). */
-function diagramValues() {
-  const numbers = api.resolved();
-  return Object.fromEntries(diagramSymbols(editor.circuit).map((name) => [name, numbers[name] ?? 1]));
+  return typed >= 0 && Number.isFinite(typed) ? typed : blankFrequency(editor.circuit, api.diagramValues());
 }
 
 /** The amplitude set, dBFS (-6 when blank or no number). */
@@ -199,7 +193,7 @@ function schedule() {
 function simulateTime(keys = null) {
   const settings = state();
   if (!hasSignalFlow(editor.circuit)) return { error: 'The time-domain plot shows a signal-flow diagram\'s nets: draw one (H(s), H(z), sums, gains, quantizers).', quiet: true };
-  const values = diagramValues();
+  const values = api.diagramValues();
   const { sources } = signalFlowGraph(editor.circuit);
   const real = sources.filter(isSineSource);
   const input = sineInput(settings, real);
@@ -271,7 +265,7 @@ function sayNone({ error, quiet = false }) {
 function spectraRequest(keys = null, scale = scaleOf(state())) {
   const settings = state();
   if (!hasSignalFlow(editor.circuit)) return { error: 'The spectrum shows the nets of a signal-flow diagram: draw one (H(s), H(z), sums, gains, quantizers).', quiet: true };
-  const values = diagramValues();
+  const values = api.diagramValues();
   const real = signalFlowGraph(editor.circuit).sources.filter(isSineSource);
   const input = sineInput(settings, real);
   const segment = segmentOf(settings);
