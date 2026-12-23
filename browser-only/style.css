@@ -838,11 +838,15 @@ flex-direction: column;
 gap: var(--space-4);
 min-height: 0;
 padding: var(--space-6) var(--space-8) var(--space-2);
+overflow-y: auto;
+}
+.run-window-body > :not(.run-window-plot) {
+flex: none;
 }
 .run-window-plot {
 display: flex;
 flex: 1 1 auto;
-min-height: 140px;
+min-height: 84px;
 }
 .run-window-plot > .plot-view {
 flex: 1 1 auto;
@@ -851,7 +855,18 @@ flex: 1 1 auto;
 width: 100%;
 }
 .run-window-actions {
+flex: none;
+align-items: center;
 padding: var(--space-4) var(--space-8) var(--space-8);
+}
+.run-window-status {
+flex: 1 1 0;
+min-width: 0;
+min-height: 2lh;
+font-variant-numeric: tabular-nums;
+}
+.run-window-stop {
+flex: none;
 }
 .plots-window {
 width: min(40rem, calc(100% - 16px));
@@ -7682,6 +7697,12 @@ grid-template-areas: "goal measure word remove" "source band limit limit";
 justify-content: stretch;
 padding-bottom: var(--space-3);
 border-bottom: 1px solid var(--glass-rule);
+}
+}
+@container optimize (max-width: 420px) {
+.signal-flow-optimize-spec {
+grid-template-columns: 4.5rem minmax(0, 1fr) 1.25rem minmax(0, 1.2fr) 1.5rem;
+grid-template-areas: "goal goal measure measure remove" "word source source source source" "band band band limit limit";
 }
 }
 .spec-goal { grid-area: goal; }

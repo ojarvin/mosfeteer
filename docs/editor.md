@@ -350,7 +350,8 @@ on the `touch` guide after touch input.
 In that layout a floating window is a sheet above the dock
 (`floating-window.js`): a floating card, at one of `SHEET_DETENTS`
 (its title bar, half of the pane, or all of it), kept per window with its
-place. A drag on the title bar sets the height and lets go at the nearest
+place. A window whose content needs more than half of a small pane gives
+its half sheet a least height (`sheetMin`, the run window). A drag on the title bar sets the height and lets go at the nearest
 detent; a tap folds it to the title bar or opens it. One sheet shows, the
 last one raised (`syncSheets`), and `--compact-sheet` holds its height and
 `--float-gap` so the selection bar stays above it. With two or more open, a row of tabs

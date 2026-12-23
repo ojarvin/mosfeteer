@@ -219,10 +219,11 @@ const DOCK_ICON = '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d=
  * window's guide in Learn (guides.js), or a function giving it (a window
  * whose guide follows its mode): its ? button, before the dock button,
  * opens that guide. A `short` window is only as high as what it
- * holds, also as a sheet: the user sets its width alone. Returns { place() }, to call after showing it (it also comes to
+ * holds, also as a sheet: the user sets its width alone. `sheetMin` is the least height of its half sheet, in px,
+ * for a small screen where half of the pane is too low. Returns { place() }, to call after showing it (it also comes to
  * the front, popping into place), and dispose(), for a window that is removed rather than hidden.
  */
-export function floatingWindow(el, { key, onClose, place = PLACE.topRight, resizable = true, toggleKey = null, help = null, typeInto = null, short = false }) {
+export function floatingWindow(el, { key, onClose, place = PLACE.topRight, resizable = true, toggleKey = null, help = null, typeInto = null, short = false, sheetMin = 0 }) {
   const pane = el.closest('.canvas-pane') || el.parentElement;
   const panel = document.getElementById('side-panel');
   const header = el.querySelector('.floating-window-header');
@@ -259,7 +260,8 @@ export function floatingWindow(el, { key, onClose, place = PLACE.topRight, resiz
     const dockTop = compactLandscape() || !rail ? pane.getBoundingClientRect().bottom : rail.getBoundingClientRect().top;
     const room = dockTop - pane.getBoundingClientRect().top - 2 * floatGap();
     const peek = (header?.offsetHeight || 40) + 2;
-    return { peek, half: Math.max(peek, Math.round(room / 2)), full: Math.max(peek, room - MARGIN) };
+    const full = Math.max(peek, room - MARGIN);
+    return { peek, half: Math.min(full, Math.max(peek, sheetMin, Math.round(room / 2))), full };
   };
   const detent = () => (SHEET_DETENTS.includes(stored?.detent) ? stored.detent : 'half');
   const applySheet = () => {

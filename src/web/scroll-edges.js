@@ -6,7 +6,7 @@
  */
 
 /** The part of each window that scrolls up and down. */
-const SCROLLERS = '.analysis-scroll, .timing-dialog-body, .plots-body, .sizing-grid, .calculator-list, .notes-view, .history-list';
+const SCROLLERS = '.analysis-scroll, .timing-dialog-body, .plots-body, .sizing-grid, .calculator-list, .notes-view, .history-list, .run-window-body';
 /** Part of a pixel is no more content. */
 const REST_PX = 2;
 

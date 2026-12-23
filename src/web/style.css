@@ -1111,12 +1111,17 @@ button:disabled {
   gap: var(--space-4);
   min-height: 0;
   padding: var(--space-6) var(--space-8) var(--space-2);
+  overflow-y: auto;
+}
+
+.run-window-body > :not(.run-window-plot) {
+  flex: none;
 }
 
 .run-window-plot {
   display: flex;
   flex: 1 1 auto;
-  min-height: 140px;
+  min-height: 84px;
 }
 
 .run-window-plot > .plot-view {
@@ -1128,7 +1133,22 @@ button:disabled {
 }
 
 .run-window-actions {
+  flex: none;
+  align-items: center;
   padding: var(--space-4) var(--space-8) var(--space-8);
+}
+
+/* The status keeps room for two lines, so the plot keeps its height when the
+   text grows. */
+.run-window-status {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 2lh;
+  font-variant-numeric: tabular-nums;
+}
+
+.run-window-stop {
+  flex: none;
 }
 
 /* The Plots window (plots-window.js): a signal-flow diagram's plots, a tab
@@ -9648,6 +9668,15 @@ body.chrome-away [data-editor-edge="right"] {
     justify-content: stretch;
     padding-bottom: var(--space-3);
     border-bottom: 1px solid var(--glass-rule);
+  }
+}
+
+/* On a phone, three lines: the goal and its measure, the source, then the
+   band and the limit, each menu wide enough for its text. */
+@container optimize (max-width: 420px) {
+  .signal-flow-optimize-spec {
+    grid-template-columns: 4.5rem minmax(0, 1fr) 1.25rem minmax(0, 1.2fr) 1.5rem;
+    grid-template-areas: "goal goal measure measure remove" "word source source source source" "band band band limit limit";
   }
 }
 

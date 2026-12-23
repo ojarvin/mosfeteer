@@ -15,6 +15,9 @@ import { createPlotView } from './plot-view.js';
 import { element as el } from './dom.js';
 import { busyIndicator } from './busy-indicator.js';
 
+/** The least height of the window as a half sheet on a phone, in px: room for
+ *  a plot that is easy to read above the progress, the status, and Stop. */
+const SHEET_MIN_PX = 320;
 
 let open = null;
 
@@ -46,8 +49,9 @@ export function openRunWindow({ title, plotAt, onStop, onClose = () => {}, legen
       busy.el,
       el('button', { type: 'button', class: 'floating-window-close', 'aria-label': `Close the ${title.toLowerCase()} window`, title: 'Close', text: '×' }),
     ]),
-    el('div', { class: 'run-window-body' }, [plot, legend, bar, status]),
-    el('div', { class: 'dialog-actions run-window-actions' }, [stop]),
+    el('div', { class: 'run-window-body' }, [plot, legend, bar]),
+    // The status is beside Stop: the two stay in view in a short sheet.
+    el('div', { class: 'dialog-actions run-window-actions' }, [status, stop]),
   ]);
   let closed = false;
   function dispose() {
@@ -63,7 +67,7 @@ export function openRunWindow({ title, plotAt, onStop, onClose = () => {}, legen
     if (event.key === 'Escape') dispose();
   });
   canvasEl.closest('.canvas-pane').append(dialog);
-  const handle = floatingWindow(dialog, { key: 'run', onClose: dispose, place: PLACE.topCenter, resizable: true, help: 'optimize' });
+  const handle = floatingWindow(dialog, { key: 'run', onClose: dispose, place: PLACE.topCenter, resizable: true, help: 'optimize', sheetMin: SHEET_MIN_PX });
   handle.place();
   open = { dialog, dispose };
 

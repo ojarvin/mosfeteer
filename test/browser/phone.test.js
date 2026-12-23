@@ -1020,3 +1020,49 @@ test('on a phone, Help opens the guide of the gestures, the menus are short, and
     await h.stop();
   }
 });
+
+test('on a phone the optimizer shows its menus in full, and its run window keeps the plot, the status, and Stop apart', async () => {
+  const h = await start({ docs: { modulator: modulator() }, width: 390, height: 664 });
+  try {
+    await phone(h, { width: 390, height: 664 });
+    await h.open('modulator');
+    const { tapAt } = helpers(h);
+    await tapAt({ x: 200, y: 100 });
+    await h.key('S');
+    await h.until(`!document.getElementById('analysis-dialog').hidden`);
+    await h.evaluate(`document.querySelector('.signal-flow-derive').click()`);
+    await h.until(`!document.querySelector('.signal-flow-derive').classList.contains('is-busy')`);
+    await h.evaluate(`[...document.querySelectorAll('#sheet-tabs button')].find((b) => b.textContent.startsWith('Signal-flow')).click()`);
+    await h.evaluate(`(() => { const bw = document.querySelector('.signal-flow-band-field[data-key="bw"]'); bw.value = '1/64'; bw.dispatchEvent(new Event('change', { bubbles: true })); document.querySelector('.signal-flow-optimize').open = true; })()`);
+    await h.settle();
+    // The text of each short menu of a spec, and the menu's arrow, fit in it.
+    const cut = await h.evaluate(`[...document.querySelectorAll('.signal-flow-optimize-spec :is(.spec-goal, .spec-measure, .spec-band) select')].filter((s) => {
+      const cs = getComputedStyle(s);
+      const pen = document.createElement('canvas').getContext('2d');
+      pen.font = cs.fontWeight + ' ' + cs.fontSize + ' ' + cs.fontFamily;
+      return pen.measureText(s.selectedOptions[0].textContent).width + parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight) + 16 > s.offsetWidth;
+    }).map((s) => s.selectedOptions[0].textContent + ' in ' + s.offsetWidth)`);
+    assert.deepEqual(cut, []);
+    await h.evaluate(`document.querySelector('.signal-flow-optimize-run').click()`);
+    await h.until(`/best: (all|still)/.test(document.querySelector('.run-window-status')?.textContent)`, 60000);
+    for (const [width, height] of [[390, 664], [375, 548], [320, 568], [844, 390], [667, 375]]) {
+      await phone(h, { width, height });
+      const box = await h.evaluate(`(() => {
+        const r = (sel) => { const b = document.querySelector('.run-window' + sel).getBoundingClientRect(); return { left: b.left, top: b.top, right: b.right, bottom: b.bottom }; };
+        return { win: r(''), body: r(' .run-window-body'), plot: r(' .plot-view'), status: r(' .run-window-status'), stop: r(' .run-window-stop') };
+      })()`);
+      const at = `${width}x${height}: ${JSON.stringify(box)}`;
+      assert.ok(box.plot.bottom - box.plot.top >= 80 && box.plot.bottom <= box.body.bottom + 1, `the plot is in view, ${at}`);
+      assert.ok(box.status.top >= box.body.bottom - 1 && box.status.bottom <= box.win.bottom, `the status is below the plot, ${at}`);
+      assert.ok(box.stop.top >= box.body.bottom - 1 && box.stop.bottom <= box.win.bottom, `Stop is in the window, ${at}`);
+      assert.ok(box.status.right <= box.stop.left, `the status is clear of Stop, ${at}`);
+    }
+    await h.evaluate(`document.querySelector('.run-window-stop').click()`);
+    await h.until(`document.querySelector('.run-window-stop')?.textContent === 'Close'`, 60000);
+    await h.evaluate(`document.querySelector('.run-window-stop').click()`);
+    await h.until(`document.querySelector('[data-sheet-front] .floating-window-title')?.textContent === 'Signal-flow analysis'`);
+    assert.deepEqual(h.exceptions(), []);
+  } finally {
+    await h.stop();
+  }
+});

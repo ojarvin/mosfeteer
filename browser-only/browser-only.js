@@ -66379,7 +66379,7 @@ svg.innerHTML = paths;
 return svg;
 }
 const DOCK_ICON = '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M14.5 4.5v15"/><path d="M15 8h4M15 11h4" stroke-width="1.2"/>';
-function floatingWindow(el, { key, onClose, place = PLACE.topRight, resizable = true, toggleKey = null, help = null, typeInto = null, short = false }) {
+function floatingWindow(el, { key, onClose, place = PLACE.topRight, resizable = true, toggleKey = null, help = null, typeInto = null, short = false, sheetMin = 0 }) {
 const pane = el.closest('.canvas-pane') || el.parentElement;
 const panel = document.getElementById('side-panel');
 const header = el.querySelector('.floating-window-header');
@@ -66406,7 +66406,8 @@ const sheetHeights = () => {
 const dockTop = compactLandscape() || !rail ? pane.getBoundingClientRect().bottom : rail.getBoundingClientRect().top;
 const room = dockTop - pane.getBoundingClientRect().top - 2 * floatGap();
 const peek = (header?.offsetHeight || 40) + 2;
-return { peek, half: Math.max(peek, Math.round(room / 2)), full: Math.max(peek, room - MARGIN) };
+const full = Math.max(peek, room - MARGIN);
+return { peek, half: Math.min(full, Math.max(peek, sheetMin, Math.round(room / 2))), full };
 };
 const detent = () => (SHEET_DETENTS.includes(stored?.detent) ? stored.detent : 'half');
 const applySheet = () => {
@@ -82619,6 +82620,7 @@ let PLACE, floatingWindow; __bind(() => { ({ PLACE, floatingWindow } = __require
 let createPlotView; __bind(() => { ({ createPlotView } = __require("src/web/plot-view.js")); });
 let el; __bind(() => { ({ element: el } = __require("src/web/dom.js")); });
 let busyIndicator; __bind(() => { ({ busyIndicator } = __require("src/web/busy-indicator.js")); });
+const SHEET_MIN_PX = 320;
 let open = null;
 function openRunWindow({ title, plotAt, onStop, onClose = () => {}, legend: legendText = 'Gray: where it started. Color: the best so far.' }) {
 open?.dispose();
@@ -82638,8 +82640,8 @@ el('h2', { id: 'run-window-title', class: 'floating-window-title', text: title }
 busy.el,
 el('button', { type: 'button', class: 'floating-window-close', 'aria-label': `Close the ${title.toLowerCase()} window`, title: 'Close', text: '×' }),
 ]),
-el('div', { class: 'run-window-body' }, [plot, legend, bar, status]),
-el('div', { class: 'dialog-actions run-window-actions' }, [stop]),
+el('div', { class: 'run-window-body' }, [plot, legend, bar]),
+el('div', { class: 'dialog-actions run-window-actions' }, [status, stop]),
 ]);
 let closed = false;
 function dispose() {
@@ -82655,7 +82657,7 @@ event.stopPropagation();
 if (event.key === 'Escape') dispose();
 });
 canvasEl.closest('.canvas-pane').append(dialog);
-const handle = floatingWindow(dialog, { key: 'run', onClose: dispose, place: PLACE.topCenter, resizable: true, help: 'optimize' });
+const handle = floatingWindow(dialog, { key: 'run', onClose: dispose, place: PLACE.topCenter, resizable: true, help: 'optimize', sheetMin: SHEET_MIN_PX });
 handle.place();
 open = { dialog, dispose };
 const draw = (values) => {
@@ -86503,7 +86505,7 @@ window.addEventListener('focusout', () => requestAnimationFrame(settle));
 
 __modules["src/web/scroll-edges.js"] = function (__require, __exports) {
 __exports.watchScrollEdges = watchScrollEdges;
-const SCROLLERS = '.analysis-scroll, .timing-dialog-body, .plots-body, .sizing-grid, .calculator-list, .notes-view, .history-list';
+const SCROLLERS = '.analysis-scroll, .timing-dialog-body, .plots-body, .sizing-grid, .calculator-list, .notes-view, .history-list, .run-window-body';
 const REST_PX = 2;
 function sync(el) {
 const rest = el.scrollHeight - el.clientHeight;
