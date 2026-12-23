@@ -245,7 +245,10 @@ function swingBlock(circuit, current, sources) {
   else if (real.length) { swing.input = (real.find((s) => !s.tone) || real[0]).id; }
   // A tone source's own sine sets the amplitude and the frequency.
   const own = !!real.find((s) => s.id === swing.input)?.tone;
-  const amplitude = el('input', { type: 'text', class: 'signal-flow-optimize-field', 'aria-label': 'Amplitude, dBFS', value: String(swing.amplitude), onchange: (ev) => { const v = Number(ev.target.value); if (Number.isFinite(v)) { swing.amplitude = v; changed(); } } });
+  const amplitude = el('input', { type: 'text', class: 'signal-flow-optimize-field', 'aria-label': 'Amplitude, dBFS', value: String(swing.amplitude), onchange: (ev) => {
+    const v = Number(ev.target.value);
+    if (ev.target.value.trim() && Number.isFinite(v)) { swing.amplitude = v; changed(); } else ev.target.value = String(swing.amplitude);
+  } });
   const measure = el('select', { 'aria-label': 'What a limit compares with', title: 'What each limit compares with', onchange: (ev) => { swing.measure = ev.target.value; changed(); renderOptimize(); } }, [
     el('option', { value: 'sigma3', text: '3σ level' }), el('option', { value: 'sigma4', text: '4σ level' }), el('option', { value: 'peak', text: 'highest peak' }),
   ]);
