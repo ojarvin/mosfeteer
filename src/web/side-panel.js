@@ -11,7 +11,7 @@ import { isTexSource, switchPhase } from '../core/beats.js';
 import { resolveColor } from '../core/style.js';
 import { texToLabelMarkup } from '../core/render.js';
 import { GRID } from '../core/grid.js';
-import { MOS_SIZE_TYPES, formatMosSize } from '../core/mos-size.js';
+import { MOS_TYPES, formatMosSize } from '../core/mos-size.js';
 import { VALUE_TYPES } from '../core/part-value.js';
 import { setPartValue } from '../core/part-moves.js';
 import { element as el, onFieldCommit } from './dom.js';
@@ -614,7 +614,7 @@ function detailProperties(comp) {
     });
     rows.push([name, input]);
   };
-  if (MOS_SIZE_TYPES.has(comp.type)) {
+  if (MOS_TYPES.has(comp.type)) {
     field('Size', formatMosSize(comp.size), 'W/L, for example 2u/180n x4', (text) => editor.circuit.setComponentSize(comp.refdes, text || null));
   }
   if (VALUE_TYPES.has(comp.type)) {

@@ -29,7 +29,7 @@
 
 import { scrolled } from './scroll-edges.js';
 import { addFindScope } from './find-scope.js';
-import { MOS_SIZE_TYPES, parseLength, parseMosSize, parseMultiplier } from '../core/mos-size.js';
+import { MOS_TYPES, parseLength, parseMosSize, parseMultiplier } from '../core/mos-size.js';
 import { addPartsTable, groupPartRows, partKind, partLabelMode, partsTableFigure, sortPartRows, tableParts } from '../core/parts-table.js';
 import { chooseFigure } from '../core/figures.js';
 import { setPartValue } from '../core/part-moves.js';
@@ -282,7 +282,7 @@ function buildRows() {
   // Drafts of parts gone, or sized after that by other means, are dropped.
   for (const refdes of drafts.keys()) {
     const c = editor.circuit.components.get(refdes);
-    if (!c || !MOS_SIZE_TYPES.has(c.type) || c.size) drafts.delete(refdes);
+    if (!c || !MOS_TYPES.has(c.type) || c.size) drafts.delete(refdes);
   }
   const body = win.body;
   const groupRow = (c) => (groupStarts.has(c.refdes)

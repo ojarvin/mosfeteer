@@ -9,7 +9,7 @@
 
 import { getSymbol, symbolTypeNames } from './components/index.js';
 import { SYMBOL_CATEGORY_RULES } from './components/categories.js';
-import { ComponentInstance, MOS_ANALYSIS_TYPES, REFERENCE_MARKER_TYPES, isReferenceMarker, isReferenceMarkerGlobalName, referenceMarkerInfo, referenceMarkerName } from './model.js';
+import { ComponentInstance, REFERENCE_MARKER_TYPES, isReferenceMarker, isReferenceMarkerGlobalName, referenceMarkerInfo, referenceMarkerName } from './model.js';
 import { switchState } from './beats.js';
 import { PIN_RAIL_TYPES, railHang, railRotation } from './pin-rails.js';
 import { TRANSFER_FUNCTION_TYPES, parseDither, parseGain, parseLevels, parseRate, parseTone, readTransferFunction } from './transfer-function.js';
@@ -29,7 +29,7 @@ function valueReads(type, value) {
     return false;
   }
 }
-import { MOS_SIZE_OFFSET, MOS_SIZE_TYPES } from './mos-size.js';
+import { MOS_SIZE_OFFSET, MOS_TYPES } from './mos-size.js';
 import { WAVEFORM_TYPES } from './components/current.js';
 import { samePoint } from './geometry.js';
 
@@ -60,8 +60,8 @@ export function swapTerminalMap(fromType, toType) {
   const from = getSymbol(fromType).terminals.map((t) => t.name);
   const to = new Set(getSymbol(toType).terminals.map((t) => t.name));
   let roles = null;
-  if (MOS_ANALYSIS_TYPES.has(fromType) && BJT_TYPES.has(toType)) roles = MOS_TO_BJT;
-  else if (BJT_TYPES.has(fromType) && MOS_ANALYSIS_TYPES.has(toType)) roles = BJT_TO_MOS;
+  if (MOS_TYPES.has(fromType) && BJT_TYPES.has(toType)) roles = MOS_TO_BJT;
+  else if (BJT_TYPES.has(fromType) && MOS_TYPES.has(toType)) roles = BJT_TO_MOS;
   else if (REFERENCE_MARKER_TYPES.includes(fromType) && REFERENCE_MARKER_TYPES.includes(toType)) {
     roles = { [referenceMarkerInfo(fromType).terminal]: referenceMarkerInfo(toType).terminal };
   }
@@ -192,7 +192,7 @@ export function swapComponentType(circuit, refdes, type) {
       Object.assign(component.transform, { rotation: railRotation(type, hang), mirrorX: false, mirrorY: false });
     }
     if (component.value === fromDef.defaultValue || !valueReads(type, component.value)) component.value = toDef.defaultValue;
-    const sameFamily = (MOS_ANALYSIS_TYPES.has(fromType) && MOS_ANALYSIS_TYPES.has(type)) || categoryOf(fromType) === categoryOf(type);
+    const sameFamily = (MOS_TYPES.has(fromType) && MOS_TYPES.has(type)) || categoryOf(fromType) === categoryOf(type);
     if (!sameFamily) component.analysis = fresh.analysis;
     const inputs = new Set(toDef.terminals.filter((t) => t.signalRole === 'input').map((t) => t.name));
     component.negativeInputs = new Set([...component.negativeInputs].filter((name) => inputs.has(name)));
@@ -249,7 +249,7 @@ export function swapComponentType(circuit, refdes, type) {
   circuit._ensureComponentInstanceLabel(component);
   // A size stays with a transistor swapped for another, under its name
   // label's new slot unless it was moved; any other part drops it.
-  if (!MOS_SIZE_TYPES.has(type)) component.size = null;
+  if (!MOS_TYPES.has(type)) component.size = null;
   // So does a voltage source's waveform.
   if (!WAVEFORM_TYPES.has(type)) component.waveform = null;
   const sizeLabel = circuit.sizeLabelOf(component.refdes);

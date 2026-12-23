@@ -337,7 +337,8 @@ __modules["src/core/analysis/approximation.js"] = function (__require, __exports
 __exports.intrinsicallyDominates = intrinsicallyDominates;
 __exports.applyApproximations = applyApproximations;
 let OWN; __bind(() => { ({ OWN } = __require("src/core/analysis/shared.js")); });
-let add, equals, integer, multiply, polynomialCoefficients, power, rationalFunction, substituteRational; __bind(() => { ({ add, equals, integer, multiply, polynomialCoefficients, power, rationalFunction, substituteRational } = __require("src/core/analysis/rational.js")); });
+let cancelParameterFactors; __bind(() => { ({ cancelParameterFactors } = __require("src/core/analysis/compact.js")); });
+let add, equals, expressionSymbols, integer, multiply, polynomialCoefficients, power, rationalFunction, substituteRational; __bind(() => { ({ add, equals, expressionSymbols, integer, multiply, polynomialCoefficients, power, rationalFunction, substituteRational } = __require("src/core/analysis/rational.js")); });
 const ZERO = integer(0);
 function entries(value) {
 if (!value) return [];
@@ -573,6 +574,53 @@ return dominates(monomialTerms(large), monomialTerms(small), pairs);
 }
 function intrinsicProductReduction(current, records, global, options) {
 const pairs = intrinsicPairs(records, global, options);
+if (!pairs.length) return { selected: current, assumptions: [] };
+const reduced = reduceIntrinsicProducts(current, pairs);
+if (tendsTo(reduced.selected, current, pairs)) return reduced;
+const canceled = cancelParameterFactors(current);
+const second = reduceIntrinsicProducts(canceled, pairs);
+return tendsTo(second.selected, current, pairs) ? second : { selected: current, assumptions: [] };
+}
+const CHECK_SCALE = 10n ** 6n;
+const CHECK_TOLERANCE = 1e-3;
+function fractionAt(value, numberOf) {
+const product = ([a, b], [c, d]) => [a * c, b * d];
+switch (value.kind) {
+case 'number': return [value.numerator, value.denominator];
+case 'symbol': return [numberOf(value.name), 1n];
+case 'power': {
+const [n, d] = fractionAt(value.base, numberOf);
+const exponent = BigInt(Math.abs(value.exponent));
+return value.exponent < 0 ? [d ** exponent, n ** exponent] : [n ** exponent, d ** exponent];
+}
+case 'multiply': return value.factors.map((factor) => fractionAt(factor, numberOf)).reduce(product);
+case 'add': return value.terms.map((term) => fractionAt(term, numberOf))
+.reduce(([a, b], [c, d]) => (b === d ? [a + c, b] : [a * d + c * b, b * d]));
+case 'rational': {
+const [n, d] = fractionAt(value.denominator, numberOf);
+return product(fractionAt(value.numerator, numberOf), [d, n]);
+}
+default: throw new TypeError(`no value for ${value.kind}`);
+}
+}
+function tendsTo(approximate, exact, pairs) {
+if (rationalEqual(approximate, exact)) return true;
+const large = new Set(pairs.flatMap(({ gm, ro }) => [gm, ro]));
+const names = [...expressionSymbols(exact, null)].sort();
+const numbers = new Map(names.map((name, i) => {
+const own = BigInt(101 + (i * 37) % 97);
+return [name, large.has(name) ? own * CHECK_SCALE : own];
+}));
+const numberOf = (name) => numbers.get(name);
+const [an, ad] = fractionAt(approximate, numberOf);
+const [en, ed] = fractionAt(exact, numberOf);
+const [a, e] = [an * ed, en * ad];
+if (e === 0n || ad === 0n || ed === 0n) return a === e;
+const scale = BigInt(1 / CHECK_TOLERANCE);
+const magnitude = (n) => (n < 0n ? -n : n);
+return magnitude(a - e) * scale <= magnitude(e);
+}
+function reduceIntrinsicProducts(current, pairs) {
 const used = new Set();
 function reduce(value) {
 if (value.kind === 'multiply') return multiply(value.factors.map(reduce));
@@ -931,7 +979,6 @@ __exports.bodeAsymptotesShown = bodeAsymptotesShown;
 __modules["src/core/analysis/bode.js"] = function (__require, __exports) {
 __exports.sketchParameters = sketchParameters;
 __exports.sketchValues = sketchValues;
-__exports.expressionSymbols = expressionSymbols;
 __exports.evaluateExpression = evaluateExpression;
 __exports.withDerivedValues = withDerivedValues;
 __exports.baseSymbols = baseSymbols;
@@ -942,6 +989,7 @@ __exports.bodeSketch = bodeSketch;
 __exports.cancelCommonRoots = cancelCommonRoots;
 __exports.extendAsymptote = extendAsymptote;
 let symbolText; __bind(() => { ({ symbolText } = __require("src/core/analysis/present.js")); });
+let expressionSymbols; __bind(() => { ({ expressionSymbols } = __require("src/core/analysis/rational.js")); });
 let c, cabs, cadd, cdiv, cmul, csub, horner, polyAt; __bind(() => { ({ c, cabs, cadd, cdiv, cmul, csub, horner, polyAt } = __require("src/core/analysis/complex.js")); });
 let POINTS_PER_DECADE, logFrequencies, responsePoints; __bind(() => { ({ POINTS_PER_DECADE, logFrequencies, responsePoints } = __require("src/core/analysis/frequency.js")); });
 let EIGEN_ROOT_MATCH, ROOT_MATCH, ZERO_ROOT, isRealRoot, trimPolynomial; __bind(() => { ({ EIGEN_ROOT_MATCH, ROOT_MATCH, ZERO_ROOT, isRealRoot, trimPolynomial } = __require("src/core/analysis/tolerance.js")); });
@@ -980,16 +1028,6 @@ else if (parameter.load) base = OUTPUT_CAPACITANCE;
 values[parameter.name] = base * (multipliers[parameter.name] ?? 1);
 }
 return values;
-}
-function expressionSymbols(value, variable = 's', out = new Set()) {
-if (!value || typeof value !== 'object') return out;
-if (value.kind === 'symbol') {
-if (value.name !== variable) out.add(value.name);
-return out;
-}
-for (const key of ['terms', 'factors']) for (const item of value[key] || []) expressionSymbols(item, variable, out);
-for (const key of ['base', 'numerator', 'denominator', 'coefficient']) expressionSymbols(value[key], variable, out);
-return out;
 }
 function evaluateExpression(value, values) {
 switch (value?.kind) {
@@ -1188,6 +1226,7 @@ return { w: 10 ** logW, phase: a.phase + t * (b.phase - a.phase) };
 }
 return null;
 }
+__exports.expressionSymbols = expressionSymbols;
 __exports.DEFAULT_INTRINSIC_GAIN = DEFAULT_INTRINSIC_GAIN;
 __exports.DEFAULT_PARASITIC_RATIO = DEFAULT_PARASITIC_RATIO;
 };
@@ -1503,7 +1542,10 @@ return { values, vectors };
 
 __modules["src/core/analysis/compact.js"] = function (__require, __exports) {
 __exports.compactRational = compactRational;
-let add, integer, multiply, rationalFunction; __bind(() => { ({ add, integer, multiply, rationalFunction } = __require("src/core/analysis/rational.js")); });
+__exports.cancelParameterFactors = cancelParameterFactors;
+let createRationalOps; __bind(() => { ({ createRationalOps } = __require("src/core/analysis/algebra-ops.js")); });
+let cancelCommonPolynomialFactor; __bind(() => { ({ cancelCommonPolynomialFactor } = __require("src/core/analysis/polynomial-gcd.js")); });
+let add, expressionSymbols, integer, multiply, rationalFunction; __bind(() => { ({ add, expressionSymbols, integer, multiply, rationalFunction } = __require("src/core/analysis/rational.js")); });
 function compactRational(value, ops) {
 if (value?.kind !== 'rational' || value.budgetExceeded) return value;
 const limit = 128;
@@ -1539,6 +1581,15 @@ return weight(compact) <= weight(value) ? compact : value;
 } catch {
 return value;
 }
+}
+function cancelParameterFactors(value) {
+if (value?.kind !== 'rational') return value;
+let current = value;
+for (const name of expressionSymbols(value, null)) {
+const next = cancelCommonPolynomialFactor(current, { variable: name });
+if (next !== current) current = compactRational(next, createRationalOps({ variable: value.variable, maxOperations: 12000 }));
+}
+return current;
 }
 };
 
@@ -2333,6 +2384,14 @@ component,
 }
 return { node, error: null };
 }
+function terminalNodes(circuit, component, terminals, context) {
+const results = terminals.map((terminal) => [terminal, nodeFor(circuit, component, terminal, context)]);
+return {
+nodes: Object.fromEntries(results.map(([terminal, { node }]) => [terminal, node])),
+touched: results.map(([, { node }]) => node).filter(Boolean),
+diagnostics: results.map(([, { error }]) => error).filter(Boolean),
+};
+}
 function modelOverride(component, context) {
 const fromContext = lookupDeviceRegion(context.deviceRegions, component.refdes);
 if (fromContext) return normalizeModel(modelName(fromContext));
@@ -2500,18 +2559,10 @@ if (model && !TRIODE_MODELS.has(model) && !['ro', 'r-o', 'output-resistance', 's
 diagnostics.push(diagnostic(`unknown-mos-model`, `unknown MOS small-signal model override "${model}"`, component));
 return { primitives: [], diagnostics, nodes: [] };
 }
-const nodeResults = ['d', 's', 'g'].map((terminal) => [terminal, nodeFor(circuit, component, terminal, context)]);
-const nodes = Object.fromEntries(nodeResults.map(([terminal, result]) => [terminal, result.node]));
-diagnostics.push(...nodeResults.map(([, result]) => result.error).filter(Boolean));
 const hasBulk = component.def.terminals.some((terminal) => terminal.name === 'b');
-if (hasBulk) {
-const bulk = nodeFor(circuit, component, 'b', context);
-nodes.b = bulk.node;
-if (bulk.error) diagnostics.push(bulk.error);
-} else {
-const rail = component.type.startsWith('pmos') ? 'VDD' : 'VSS';
-nodes.b = referenceNode(context, rail);
-}
+const { nodes, diagnostics: missing } = terminalNodes(circuit, component, ['d', 's', 'g', ...(hasBulk ? ['b'] : [])], context);
+diagnostics.push(...missing);
+if (!hasBulk) nodes.b = referenceNode(context, component.type.startsWith('pmos') ? 'VDD' : 'VSS');
 if (diagnostics.length) return { primitives: [], diagnostics, nodes: Object.values(nodes).filter(Boolean) };
 const metadata = primitiveMetadata(component, context, model, override && typeof override === 'object'
 ? { deviceRegion: { ...override } }
@@ -2543,10 +2594,7 @@ return { model: 'ideal', parameter: null };
 }
 function convertAmplifier(circuit, component, context) {
 const names = component.def.terminals.map((terminal) => terminal.name).filter((name) => name !== 'cmfb');
-const results = names.map((terminal) => [terminal, nodeFor(circuit, component, terminal, context)]);
-const diagnostics = results.map(([, result]) => result.error).filter(Boolean);
-const nodes = Object.fromEntries(results.map(([terminal, result]) => [terminal, result.node]));
-const touched = results.map(([, result]) => result.node).filter(Boolean);
+const { nodes, touched, diagnostics } = terminalNodes(circuit, component, names, context);
 if (diagnostics.length) return { primitives: [], diagnostics, nodes: touched };
 const metadata = { component: component.refdes, device: component.type };
 if (GM_TYPES.has(component.type)) {
@@ -2586,11 +2634,9 @@ nodes: touched,
 };
 }
 function convertDiode(circuit, component, context) {
-const terminals = ['a', 'b'].map((terminal) => [terminal, nodeFor(circuit, component, terminal, context)]);
-const diagnostics = terminals.map(([, result]) => result.error).filter(Boolean);
-if (diagnostics.length) return { primitives: [], diagnostics, nodes: terminals.map(([, result]) => result.node).filter(Boolean) };
-const nodes = Object.fromEntries(terminals.map(([terminal, result]) => [terminal, result.node]));
-if (component.analysis?.resistance === 'infinite') return { primitives: [], diagnostics: [], nodes: [nodes.a, nodes.b] };
+const { nodes, touched, diagnostics } = terminalNodes(circuit, component, ['a', 'b'], context);
+if (diagnostics.length) return { primitives: [], diagnostics, nodes: touched };
+if (component.analysis?.resistance === 'infinite') return { primitives: [], diagnostics: [], nodes: touched };
 return {
 primitives: [{
 kind: 'resistor',
@@ -2600,7 +2646,7 @@ value: parameterName('rd', component.refdes, 'D'),
 metadata: { component: component.refdes, device: 'diode' },
 }],
 diagnostics: [],
-nodes: [nodes.a, nodes.b],
+nodes: touched,
 };
 }
 function convertOneComponent(circuit, component, context) {
@@ -2609,26 +2655,22 @@ if (component.type === 'diode') return convertDiode(circuit, component, context)
 if (MOS_TYPES.has(component.type)) return convertMos(circuit, component, context);
 if (OPAMP_TYPES.has(component.type) || GM_TYPES.has(component.type)) return convertAmplifier(circuit, component, context);
 if (component.type === 'voltage_source' || component.type === 'current_source') {
-const terminals = ['a', 'b'].map((terminal) => [terminal, nodeFor(circuit, component, terminal, context)]);
-const diagnostics = terminals.map(([, result]) => result.error).filter(Boolean);
-if (diagnostics.length) return { primitives: [], diagnostics, nodes: terminals.map(([, result]) => result.node).filter(Boolean) };
-const nodes = Object.fromEntries(terminals.map(([terminal, result]) => [terminal, result.node]));
+const { nodes, touched, diagnostics } = terminalNodes(circuit, component, ['a', 'b'], context);
+if (diagnostics.length) return { primitives: [], diagnostics, nodes: touched };
 return {
 primitives: [sourcePrimitive(component, component.type === 'voltage_source' ? 'voltage-source' : 'current-source', nodes.a, nodes.b)],
 diagnostics: [],
-nodes: [nodes.a, nodes.b],
+nodes: touched,
 };
 }
 const kind = PASSIVE_TYPES.get(component.type);
 if (kind) {
-const terminals = ['a', 'b'].map((terminal) => [terminal, nodeFor(circuit, component, terminal, context)]);
-const diagnostics = terminals.map(([, result]) => result.error).filter(Boolean);
-if (diagnostics.length) return { primitives: [], diagnostics, nodes: terminals.map(([, result]) => result.node).filter(Boolean) };
-const nodes = Object.fromEntries(terminals.map(([terminal, result]) => [terminal, result.node]));
+const { nodes, touched, diagnostics } = terminalNodes(circuit, component, ['a', 'b'], context);
+if (diagnostics.length) return { primitives: [], diagnostics, nodes: touched };
 if (kind === 'resistor' && component.analysis?.resistance === 'infinite') {
-return { primitives: [], diagnostics: [], nodes: [nodes.a, nodes.b] };
+return { primitives: [], diagnostics: [], nodes: touched };
 }
-return { primitives: [twoTerminalPrimitive(component, kind, nodes.a, nodes.b)], diagnostics: [], nodes: [nodes.a, nodes.b] };
+return { primitives: [twoTerminalPrimitive(component, kind, nodes.a, nodes.b)], diagnostics: [], nodes: touched };
 }
 const terminals = component.def?.terminals
 ?.map((terminal) => nodeFor(circuit, component, terminal.name, context, { required: false }).node)
@@ -3222,16 +3264,16 @@ let applyApproximations; __bind(() => { ({ applyApproximations } = __require("sr
 let cancelCommonPolynomialFactor; __bind(() => { ({ cancelCommonPolynomialFactor } = __require("src/core/analysis/polynomial-gcd.js")); });
 let createRationalOps; __bind(() => { ({ createRationalOps } = __require("src/core/analysis/algebra-ops.js")); });
 let symbolProvenance; __bind(() => { ({ symbolProvenance } = __require("src/core/analysis/provenance.js")); });
-let evaluateExpression, expressionSymbols, sketchParameters, sketchValues; __bind(() => { ({ evaluateExpression, expressionSymbols, sketchParameters, sketchValues } = __require("src/core/analysis/bode.js")); });
+let evaluateExpression, sketchParameters, sketchValues; __bind(() => { ({ evaluateExpression, sketchParameters, sketchValues } = __require("src/core/analysis/bode.js")); });
 let numericQuantities; __bind(() => { ({ numericQuantities } = __require("src/core/analysis/numeric-response.js")); });
 let buildExactAnalysisPipeline, transferFunctionList; __bind(() => { ({ buildExactAnalysisPipeline, transferFunctionList } = __require("src/core/analysis/pipeline.js")); });
 let presentDiagnostics; __bind(() => { ({ presentDiagnostics } = __require("src/core/analysis/diagnostics.js")); });
 let describeSmallSignalNetlist; __bind(() => { ({ describeSmallSignalNetlist } = __require("src/core/analysis/netlist.js")); });
 let analyzeResponse, splitPoles; __bind(() => { ({ analyzeResponse, splitPoles } = __require("src/core/analysis/response.js")); });
 let approximateTopology, buildTopologyIdentities, carriesSum, stageDetails; __bind(() => { ({ approximateTopology, buildTopologyIdentities, carriesSum, stageDetails } = __require("src/core/analysis/topology.js")); });
-let compactRational; __bind(() => { ({ compactRational } = __require("src/core/analysis/compact.js")); });
+let cancelParameterFactors, compactRational; __bind(() => { ({ cancelParameterFactors, compactRational } = __require("src/core/analysis/compact.js")); });
 let buildNoiseReport, noiseProvenancePrimitives, noiseRequest; __bind(() => { ({ buildNoiseReport, noiseProvenancePrimitives, noiseRequest } = __require("src/core/analysis/noise.js")); });
-let DEFAULT_MAX_OPERATIONS, infinity, integer, rational, rationalFunction, substituteRational; __bind(() => { ({ DEFAULT_MAX_OPERATIONS, infinity, integer, rational, rationalFunction, substituteRational } = __require("src/core/analysis/rational.js")); });
+let DEFAULT_MAX_OPERATIONS, expressionSymbols, infinity, integer, rational, rationalFunction, substituteRational; __bind(() => { ({ DEFAULT_MAX_OPERATIONS, expressionSymbols, infinity, integer, rational, rationalFunction, substituteRational } = __require("src/core/analysis/rational.js")); });
 let equivalenceTable, provenParallel, provenProduct, provenQuotient, provenSum, renderEquation, renderExpression, renderQuantityEquation, renderRootEquation; __bind(() => { ({ equivalenceTable, provenParallel, provenProduct, provenQuotient, provenSum, renderEquation, renderExpression, renderQuantityEquation, renderRootEquation } = __require("src/core/analysis/present.js")); });
 const DERIVED_TRANSFERS = Object.freeze({ Zm: 'transimpedance', Gm: 'transconductance', Ai: 'currentGain' });
 const DEFAULTS = Object.freeze({
@@ -3671,6 +3713,11 @@ return /budget/i.test(error.message) ? tooLarge : { ok: false, error: error.mess
 }
 }
 const TIME_CONSTANT_OPERATIONS = 400000;
+const loopTidy = (variable) => (value) => {
+const cleanupOps = createRationalOps({ variable, maxOperations: 12000 });
+const compact = compactRational(value, cleanupOps);
+return cancelCommonPolynomialFactor(cleanupOps.budget.exceeded ? value : compact, { variable, maxWork: EXACT_CANCELLATION_WORK });
+};
 function brokenLoopReport(target, pipelineOptions, ops, options, approximationOptions) {
 const at = target.label;
 const tooLarge = () => ({ ok: false, at, tooLarge: true, error: `the loop gain at ${at} is too large to solve exactly. Simplify the model (r_o -> infinity on bias devices, fewer capacitances).` });
@@ -3683,11 +3730,7 @@ const gain = model.queries?.transfer?.value;
 if (ops.budget?.exceeded) return tooLarge();
 if (!gain) return { ok: false, at, error: `the loop broken at ${at} does not solve` };
 if (ops.isZero(gain)) return { ok: false, at, error: `nothing comes back around a loop broken at ${at}: its loop gain is zero` };
-const tidy = (value) => {
-const cleanupOps = createRationalOps({ variable: approximationOptions.variable || 's', maxOperations: 12000 });
-const compact = compactRational(value, cleanupOps);
-return cancelCommonPolynomialFactor(cleanupOps.budget.exceeded ? value : compact, { variable: approximationOptions.variable || 's', maxWork: EXACT_CANCELLATION_WORK });
-};
+const tidy = loopTidy(approximationOptions.variable || 's');
 const exact = canonicalResponseValue(tidy(ops.neg(gain)), options);
 const approximation = applyApproximations(exact.expression, approximationOptions);
 const displayed = displayResponse('T', exact.expression, approximation, options, approximationOptions);
@@ -3712,11 +3755,7 @@ if (!result.ok) return { ok: false, element, error: result.error, tooLarge: /bud
 const tooLarge = () => ({ ok: false, element, tooLarge: true, error: `the loop gain at ${element} is too large to solve exactly. Simplify the model (r_o -> infinity on bias devices, fewer capacitances), or break the loop at a smaller part of it.` });
 if (ops.budget?.exceeded) return tooLarge();
 if (ops.isZero(result.loop ?? result.beta)) return { ok: false, element, error: `${element} is in no feedback loop: its return ratio is zero` };
-const tidy = (value) => {
-const cleanupOps = createRationalOps({ variable: approximationOptions.variable || 's', maxOperations: 12000 });
-const compact = compactRational(value, cleanupOps);
-return cancelCommonPolynomialFactor(cleanupOps.budget.exceeded ? value : compact, { variable: approximationOptions.variable || 's', maxWork: EXACT_CANCELLATION_WORK });
-};
+const tidy = loopTidy(approximationOptions.variable || 's');
 const name = result.loop ? 'T' : 'beta';
 const exact = canonicalResponseValue(tidy(result.loop || result.beta), options);
 const approximation = applyApproximations(exact.expression, approximationOptions);
@@ -3860,23 +3899,6 @@ return { ok: true, ...report };
 } catch (error) {
 return { ok: false, request, error: error?.message || String(error), rows: [], assumptions: [] };
 }
-}
-function symbolNamesOf(value, names = new Set()) {
-if (!value || typeof value !== 'object') return names;
-if (value.kind === 'symbol') names.add(value.name);
-for (const child of [value.numerator, value.denominator, value.base, ...(value.terms || []), ...(value.factors || [])]) {
-symbolNamesOf(child, names);
-}
-return names;
-}
-function cancelParameterFactors(value) {
-if (value?.kind !== 'rational') return value;
-let current = value;
-for (const name of symbolNamesOf(value)) {
-const next = cancelCommonPolynomialFactor(current, { variable: name });
-if (next !== current) current = compactRational(next, createRationalOps({ variable: value.variable, maxOperations: 12000 }));
-}
-return current;
 }
 function noiseLog(noise) {
 if (!noise) return [];
@@ -4699,7 +4721,7 @@ diagnostics: rootNodes.length ? [] : [{ code: 'missing-roots', message: 'at leas
 __modules["src/core/analysis/group.js"] = function (__require, __exports) {
 __exports.groupForDisplay = groupForDisplay;
 __exports.withCommonFactor = withCommonFactor;
-let add, bigGcd, multiply, power, rational, rationalFunction, symbol, isNumber, keyOf; __bind(() => { ({ add, bigGcd, multiply, power, rational, rationalFunction, symbol, isNumber, keyOf } = __require("src/core/analysis/rational.js")); });
+let add, bigGcd, expressionSymbols, multiply, power, rational, rationalFunction, symbol, isNumber, keyOf; __bind(() => { ({ add, bigGcd, expressionSymbols, multiply, power, rational, rationalFunction, symbol, isNumber, keyOf } = __require("src/core/analysis/rational.js")); });
 let dimensionOf; __bind(() => { ({ dimensionOf } = __require("src/core/analysis/definitions.js")); });
 let compareNames; __bind(() => { ({ compareNames } = __require("src/core/compare-names.js")); });
 const MAX_TERMS = 400;
@@ -4812,11 +4834,6 @@ function collapse(p) {
 if (!p.size) return rational(0n);
 return add(...[...p.values()].map(({ c, vars }) => multiply(rational(c[0], c[1]),
 ...[...vars].sort(([a], [b]) => (a < b ? -1 : 1)).map(([name, e]) => power(symbol(name), e)))));
-}
-function symbolNames(node, out = new Set()) {
-if (node?.kind === 'symbol') out.add(node.name);
-for (const child of [...(node?.terms || []), ...(node?.factors || []), node?.base, node?.numerator, node?.denominator]) if (child && typeof child === 'object') symbolNames(child, out);
-return out;
 }
 const keyOfNode = (node) => {
 try {
@@ -4947,7 +4964,7 @@ resistances = resistances.filter((x) => !missing.includes(x.name));
 return null;
 }
 function pairsIn(sum) {
-const names = [...symbolNames(sum)].map((name) => symbol(name)).filter(isResistance).sort(byName).slice(0, 6);
+const names = [...expressionSymbols(sum, null)].map((name) => symbol(name)).filter(isResistance).sort(byName).slice(0, 6);
 const pairs = [];
 for (let i = 0; i < names.length; i++) for (let j = i + 1; j < names.length; j++) pairs.push([names[i], names[j]]);
 return pairs;
@@ -4982,7 +4999,7 @@ return node;
 };
 const symbolsIn = (factors) => factors.filter((factor) => factor?.kind === 'symbol');
 const factorSums = (side, other) => {
-const deep = new Set(other.flatMap((factor) => [...symbolNames(factor)]));
+const deep = new Set(other.flatMap((factor) => [...expressionSymbols(factor, null)]));
 const names = [...deep].map((name) => symbol(name)).filter(isResistance).sort(byName);
 const pairs = [];
 for (let i = 0; i < names.length; i++) {
@@ -5047,13 +5064,13 @@ return [newS, [...tSide.slice(0, j), opened.value, ...tSide.slice(j + 1)]];
 return null;
 };
 for (let i = 0; i < bottom.length; i++) {
-const inSum = symbolNames(bottom[i]);
+const inSum = expressionSymbols(bottom[i], null);
 const found = admittanceBranches(bottom[i], symbolsIn(top).filter((x) => isResistance(x) && inSum.has(x.name)), variable);
 if (!found) continue;
 const rest = without(top, found.resistances);
 if (!rest) continue;
 const outside = new Set(rest.filter((f) => f?.kind === 'symbol').map((f) => f.name));
-if (found.branches.some((branch) => branch?.kind === 'rational' && [...symbolNames(branch.denominator)].some((name) => outside.has(name)))) continue;
+if (found.branches.some((branch) => branch?.kind === 'rational' && [...expressionSymbols(branch.denominator, null)].some((name) => outside.has(name)))) continue;
 const node = { kind: 'rational', numerator: product(found.resistances), denominator: bottom[i], variable };
 proofs.push({ kind: 'parallel-resistance', proven: true, equivalent: node, operands: found.branches });
 top = [...rest, node];
@@ -6552,24 +6569,15 @@ return { ok: false, error: names.length === 1 ? `${names[0]} clocks itself: it r
 }
 }
 }
-const settle = (inputValues, stateValues, clockValue = 0) => {
+const settleGates = (inputValues, stateValues, clockValue) => {
 const value = new Map();
 for (const signal of signals.values()) if (signal.constant !== null) value.set(signal, signal.constant);
 inputs.forEach((signal, i) => value.set(signal, inputValues[i]));
 if (clock) value.set(clock, clockValue);
-const resetOf = (e) => {
-if (!e.reset) return 0;
-const r = value.get(e.signals[e.reset]);
-const v = r === undefined ? 0 : r;
-return e.resetLow ? not(v) : known(v);
-};
-const setStates = () => states.forEach(({ element }, i) => {
-const r = resetOf(element);
-const q = r === 1 ? 0 : r === 0 ? stateValues[i] : 'X';
-value.set(element.signals.Q, q);
-if (element.signals.QB) value.set(element.signals.QB, not(q));
+states.forEach(({ element }, i) => {
+value.set(element.signals.Q, stateValues[i]);
+if (element.signals.QB) value.set(element.signals.QB, not(stateValues[i]));
 });
-setStates();
 const read = (signal) => (value.has(signal) ? value.get(signal) : 'X');
 const resolve = (signal, driven) => {
 const all = [...(signal.drivenBy || []), driven].filter((v) => v !== 'Z');
@@ -6595,28 +6603,41 @@ out = values.every((v) => v === values[0]) ? values[0] : 'X';
 resolve(gate.output, out);
 }
 for (const signal of signals.values()) delete signal.drivenBy;
-setStates();
-return { read, resetOf };
+return read;
+};
+const resetOf = (e, read) => {
+if (!e.reset) return 0;
+return e.resetLow ? not(read(e.signals[e.reset])) : known(read(e.signals[e.reset]));
+};
+const afterReset = (r, q) => (r === 0 || q === 0 ? q : r === 1 ? 0 : 'X');
+const settle = (inputValues, stateValues, clockValue = 0) => {
+let state = stateValues;
+for (;;) {
+const read = settleGates(inputValues, state, clockValue);
+const next = state.map((q, i) => afterReset(resetOf(states[i].element, read), q));
+if (next.every((q, i) => q === state[i])) return { read, state };
+state = next;
+}
 };
 const evaluate = (inputValues, stateValues) => {
 const present = settle(inputValues, stateValues, 0);
-const next = [...stateValues];
+const next = [...present.state];
 states.forEach(({ element }, i) => {
 if (!element.latch) return;
-const r = present.resetOf(element);
+const held = present.state[i];
 const d = present.read(element.signals[element.data]);
 const en = present.read(element.signals[element.clock]);
 const enabled = element.falling ? not(en) : known(en);
-const q = enabled === 1 ? known(d) : enabled === 0 ? stateValues[i] : (known(d) === stateValues[i] ? stateValues[i] : 'X');
-next[i] = r === 1 ? 0 : r === 0 ? q : (q === 0 ? 0 : 'X');
+const q = enabled === 1 ? known(d) : enabled === 0 || known(d) === held ? held : 'X';
+next[i] = afterReset(resetOf(element, present.read), q);
 });
 if (flipFlops.length) {
-const state = [...stateValues];
 let before = present;
 for (const level of [1, 0]) {
-let now = settle(inputValues, state, level);
+let now = settle(inputValues, before.state, level);
 for (let round = 0; round <= flipFlops.length; round += 1) {
-const taken = [];
+const state = [...now.state];
+let taken = false;
 states.forEach(({ element }, i) => {
 if (element.latch) return;
 const signal = element.signals[element.clock];
@@ -6626,20 +6647,16 @@ const edge = element.falling ? a === 1 && b === 0 : a === 0 && b === 1;
 const unknown = a === 'X' || b === 'X' || a === 'Z' || b === 'Z';
 if (!edge && !unknown) return;
 const d = known(now.read(element.signals.D));
-taken.push([i, edge ? d : d === state[i] ? d : 'X']);
+state[i] = edge || d === state[i] ? d : 'X';
+taken = true;
 });
-if (!taken.length) break;
-for (const [i, q] of taken) state[i] = q;
+if (!taken) break;
 before = now;
 now = settle(inputValues, state, level);
 }
 before = now;
 }
-states.forEach(({ element }, i) => {
-if (element.latch) return;
-const r = before.resetOf(element);
-next[i] = r === 1 ? 0 : r === 0 ? state[i] : (state[i] === 0 ? 0 : 'X');
-});
+states.forEach(({ element }, i) => { if (!element.latch) next[i] = before.state[i]; });
 }
 return { next, outputs: outputs.map((signal) => present.read(signal)) };
 };
@@ -6793,8 +6810,9 @@ __exports.resolveLoopBreak = resolveLoopBreak;
 let buildMNA; __bind(() => { ({ buildMNA } = __require("src/core/analysis/mna.js")); });
 let solveMNA; __bind(() => { ({ solveMNA } = __require("src/core/analysis/solve.js")); });
 let AC_GROUND; __bind(() => { ({ AC_GROUND } = __require("src/core/analysis/context.js")); });
+let MOS_TYPES; __bind(() => { ({ MOS_TYPES } = __require("src/core/analysis/shared.js")); });
 let Circuit, canonicalNetName; __bind(() => { ({ Circuit, canonicalNetName } = __require("src/core/model.js")); });
-const LOOP_ELEMENT_TYPES = new Set(['opamp', 'opamp_diff', 'opamp_diff_cmfb', 'nmos', 'pmos', 'nmosb', 'pmosb']);
+const LOOP_ELEMENT_TYPES = new Set(['opamp', 'opamp_diff', 'opamp_diff_cmfb', ...MOS_TYPES]);
 function returnRatio(pipeline, element, ops) {
 const primitives = pipeline.selectedMna || [];
 const opamp = primitives.find((p) => p.kind === 'opamp' && p.metadata?.component === element);
@@ -6863,7 +6881,6 @@ gain: gainOf(primitives, 'the closed loop'),
 return { ok: false, error: error.message };
 }
 }
-const MOS_TYPES = new Set(['nmos', 'pmos', 'nmosb', 'pmosb']);
 const AMPLIFIER_TYPES = new Set(['opamp', 'opamp_diff', 'opamp_diff_cmfb', 'gm', 'gm_cmfb']);
 const ELEMENT_TYPES = new Set(['opamp', 'opamp_diff', 'opamp_diff_cmfb']);
 function drawsNoCurrent(component, terminal, parasitics) {
@@ -6957,7 +6974,7 @@ let coupledSubgraph; __bind(() => { ({ coupledSubgraph } = __require("src/core/a
 let solveMNA; __bind(() => { ({ solveMNA } = __require("src/core/analysis/solve.js")); });
 let resolveValue, toMnaPrimitives; __bind(() => { ({ resolveValue, toMnaPrimitives } = __require("src/core/analysis/pipeline.js")); });
 let compactRational; __bind(() => { ({ compactRational } = __require("src/core/analysis/compact.js")); });
-let integer, substituteRational; __bind(() => { ({ integer, substituteRational } = __require("src/core/analysis/rational.js")); });
+let integer, mentions, substituteRational; __bind(() => { ({ integer, mentions, substituteRational } = __require("src/core/analysis/rational.js")); });
 function findGmBranches(primitives) {
 return primitives.filter((primitive) => primitive.kind === 'vccs' && String(primitive.id || '').endsWith('.gm'));
 }
@@ -7072,12 +7089,6 @@ return [];
 });
 return { gain, outputImpedance, transadmittance: compactRational(ops.div(gain, outputImpedance), ops), loadOperands };
 } catch { return null; }
-}
-function mentions(value, name) {
-if (!value || typeof value !== 'object') return false;
-if (value.kind === 'symbol') return value.name === name;
-return ['terms', 'factors'].some((key) => (value[key] || []).some((item) => mentions(item, name)))
-|| ['base', 'numerator', 'denominator'].some((key) => mentions(value[key], name));
 }
 function millerShunt(id, node, admittance, metadata, ops) {
 const shunt = { kind: 'admittance', id, terminals: { a: node, b: AC_GROUND }, value: admittance, metadata };
@@ -9345,6 +9356,7 @@ __exports.annotationAssumptions = annotationAssumptions;
 __exports.annotationConditions = annotationConditions;
 __exports.analysisDeviceOptions = analysisDeviceOptions;
 let nameList; __bind(() => { ({ nameList } = __require("src/core/bus.js")); });
+let MOS_TYPES; __bind(() => { ({ MOS_TYPES } = __require("src/core/analysis/shared.js")); });
 const ANALYSIS_OPTION_DEFAULTS = Object.freeze({
 neglectBodyEffect: true,
 neglectChannelLengthModulation: false,
@@ -9510,11 +9522,10 @@ lines.push('T(s) without the Miller split; the loop stages with it');
 }
 return lines;
 }
-const ANALYZED_TRANSISTORS = new Set(['nmos', 'pmos', 'nmosb', 'pmosb']);
 function analysisDeviceOptions(circuit) {
 const devices = {};
 for (const component of circuit.components.values()) {
-if (!ANALYZED_TRANSISTORS.has(component.type)) continue;
+if (!MOS_TYPES.has(component.type)) continue;
 const source = component.analysis || {};
 const options = {};
 if (typeof source.ignoreBodyEffect === 'boolean') options.neglectBodyEffect = source.ignoreBodyEffect;
@@ -10181,7 +10192,7 @@ __exports.denseExpressions = denseExpressions;
 __exports.divideCommonSmallRoots = divideCommonSmallRoots;
 __exports.cancelCommonPolynomialFactor = cancelCommonPolynomialFactor;
 __exports.cancelKnownFactors = cancelKnownFactors;
-let add, bigGcd, integer, isZero, multiply, polynomialCoefficients, power, rationalFunction, symbol; __bind(() => { ({ add, bigGcd, integer, isZero, multiply, polynomialCoefficients, power, rationalFunction, symbol } = __require("src/core/analysis/rational.js")); });
+let add, bigGcd, integer, isZero, mentions, multiply, polynomialCoefficients, power, rationalFunction, symbol; __bind(() => { ({ add, bigGcd, integer, isZero, mentions, multiply, polynomialCoefficients, power, rationalFunction, symbol } = __require("src/core/analysis/rational.js")); });
 const MAX_TERMS = 3000;
 const MAX_WORK = 3_000_000;
 const PRIME = 2147483647n;
@@ -10506,11 +10517,6 @@ const holding = terms.filter(({ e }) => e[best] > 0).map(({ c, e }) => ({ c, e: 
 const rest = terms.filter(({ e }) => !(e[best] > 0));
 const taken = multiply(symbol(vars[best]), nestedSum(holding, vars));
 return rest.length ? add(taken, nestedSum(rest, vars)) : taken;
-}
-function mentions(node, name) {
-if (!node || typeof node !== 'object') return false;
-if (node.kind === 'symbol') return node.name === name;
-return [node.base, node.numerator, node.denominator, ...(node.terms || []), ...(node.factors || [])].some((child) => mentions(child, name));
 }
 function splitFree(node, variable) {
 const factors = node.kind === 'multiply' ? node.factors : [node];
@@ -11317,6 +11323,8 @@ __exports.watchOperationSteps = watchOperationSteps;
 __exports.bigGcd = bigGcd;
 __exports.isNumber = isNumber;
 __exports.isZero = isZero;
+__exports.isOne = isOne;
+__exports.isMinusOne = isMinusOne;
 __exports.rational = rational;
 __exports.integer = integer;
 __exports.symbol = symbol;
@@ -11338,6 +11346,8 @@ __exports.formatExpression = formatExpression;
 __exports.keyOf = keyOf;
 __exports.infinity = infinity;
 __exports.isInfinite = isInfinite;
+__exports.mentions = mentions;
+__exports.expressionSymbols = expressionSymbols;
 __exports.createOperationBudget = createOperationBudget;
 const ZERO = Object.freeze({ kind: 'number', numerator: 0n, denominator: 1n });
 const ONE = Object.freeze({ kind: 'number', numerator: 1n, denominator: 1n });
@@ -12070,6 +12080,19 @@ return Object.freeze({ kind: 'infinity', sign: sign < 0 ? -1 : 1 });
 function isInfinite(value) {
 return isInfinity(value);
 }
+const partsOf = (value) => [value.numerator, value.denominator, value.base, ...(value.terms || []), ...(value.factors || [])];
+function mentions(value, name) {
+if (!value || typeof value !== 'object') return false;
+if (value.kind === 'symbol') return value.name === name;
+return partsOf(value).some((part) => mentions(part, name));
+}
+function expressionSymbols(value, variable = 's', out = new Set()) {
+if (!value || typeof value !== 'object') return out;
+if (value.kind === 'symbol') {
+if (value.name !== variable) out.add(value.name);
+} else for (const part of partsOf(value)) expressionSymbols(part, variable, out);
+return out;
+}
 function createOperationBudget(limit = DEFAULT_MAX_OPERATIONS) {
 return new OperationBudget(limit);
 }
@@ -12305,7 +12328,7 @@ let labelMarkupTex; __bind(() => { ({ labelMarkupTex } = __require("src/core/tex
 let withCommonFactor; __bind(() => { ({ withCommonFactor } = __require("src/core/analysis/group.js")); });
 let analyzeResponse, splitPoles; __bind(() => { ({ analyzeResponse, splitPoles } = __require("src/core/analysis/response.js")); });
 let joinProvenanceRenders, renderEquation, renderEquationWithProvenance, renderExpression, renderExpressionWithProvenance, renderRootEquation, renderRootEquationWithProvenance, stripProvenanceMarkers, structuralKey; __bind(() => { ({ joinProvenanceRenders, renderEquation, renderEquationWithProvenance, renderExpression, renderExpressionWithProvenance, renderRootEquation, renderRootEquationWithProvenance, stripProvenanceMarkers, structuralKey } = __require("src/core/analysis/present.js")); });
-let add, infinity, integer, multiply, polynomialCoefficients, power, rationalFunction, rationalMultiply, symbol; __bind(() => { ({ add, infinity, integer, multiply, polynomialCoefficients, power, rationalFunction, rationalMultiply, symbol } = __require("src/core/analysis/rational.js")); });
+let add, infinity, integer, isMinusOne, isOne, isZero, mentions, multiply, polynomialCoefficients, power, rationalFunction, rationalMultiply, symbol; __bind(() => { ({ add, infinity, integer, isMinusOne, isOne, isZero, mentions, multiply, polynomialCoefficients, power, rationalFunction, rationalMultiply, symbol } = __require("src/core/analysis/rational.js")); });
 let chooseDefinitions, nameDefinitions, symbolsIn; __bind(() => { ({ chooseDefinitions, nameDefinitions, symbolsIn } = __require("src/core/analysis/definitions.js")); });
 const QUANTITIES = Object.freeze([
 ['input', 'Zin', 'input-impedance', 'Z_{in}'],
@@ -12703,9 +12726,7 @@ expressions: roots.map((root) => root.root || root.expression).filter((value) =>
 const NOISE_SEPARATOR = ' + ';
 const PROVENANCE_SPLIT = '\u0000';
 function topLevelSum(value) {
-if (value?.kind === 'add') return true;
-return value?.kind === 'rational' && value.denominator?.kind === 'number'
-&& value.denominator.numerator === value.denominator.denominator && value.numerator?.kind === 'add';
+return plainValue(value)?.kind === 'add';
 }
 function factorPairs(value, sign = 1) {
 if (value?.kind === 'rational') return [...factorPairs(value.numerator, sign), ...factorPairs(value.denominator, -sign)];
@@ -12773,8 +12794,7 @@ default: return false;
 function worthFactoring(factored, row) {
 if (!factored) return null;
 const { numerator } = factored.common;
-const unitNumerator = numerator?.kind === 'number' && numerator.numerator === numerator.denominator;
-return row.kind === 'flicker' || carriesAddition(factored.common) || !unitNumerator ? factored : null;
+return row.kind === 'flicker' || carriesAddition(factored.common) || !isOne(numerator) ? factored : null;
 }
 function noiseRow(row, presentation = {}) {
 const approximate = row.terms.some(({ expression, exactExpression }) => !sameValue(expression, exactExpression));
@@ -12990,13 +13010,15 @@ return false;
 }
 const factorList = (value) => (value?.kind === 'multiply' ? value.factors : [value]);
 function plainValue(value) {
-return value?.kind === 'rational' && value.denominator?.kind === 'number' && value.denominator.numerator === value.denominator.denominator ? value.numerator : value;
+return value?.kind === 'rational' && isOne(value.denominator) ? value.numerator : value;
 }
 function powerPieces(polynomial, variable = 's') {
-const factors = factorList(plainValue(polynomial));
-const constant = factors.filter((factor) => !carriesVariable(factor, variable));
+const whole = plainValue(polynomial);
+if (!mentions(whole, variable)) return isZero(whole) ? null : { pieces: [{ value: whole }], values: [whole], count: 1 };
+const factors = factorList(whole);
+const constant = factors.filter((factor) => !mentions(factor, variable));
 let byPower = new Map([[0, integer(1)]]);
-for (const factor of factors.filter((f) => carriesVariable(f, variable))) {
+for (const factor of factors.filter((f) => mentions(f, variable))) {
 const coefficients = polynomialCoefficients(factor, variable);
 if (!coefficients?.length) return null;
 const next = new Map();
@@ -13008,11 +13030,12 @@ next.set(p + q, next.has(p + q) ? add(next.get(p + q), term) : term);
 }
 byPower = next;
 }
-const powers = [...byPower].filter(([, c]) => !(c?.kind === 'number' && c.numerator === 0n)).sort((a, b) => b[0] - a[0]);
+const powers = [...byPower].filter(([, c]) => !isZero(c)).sort((a, b) => b[0] - a[0]);
 if (!powers.length) return null;
 const pieces = [];
 const values = [];
-const k = constant.filter((factor) => !(factor?.kind === 'number' && factor.numerator === factor.denominator));
+if (constant.some((factor) => isMinusOne(factor))) pieces.push('-');
+const k = constant.filter((factor) => !isOne(factor) && !isMinusOne(factor));
 const wrap = k.length > 0 && powers.length > 1;
 for (const factor of k) { pieces.push({ value: factor, paren: true }, ' \\, '); values.push(factor); }
 if (wrap) pieces.push('\\left(');
@@ -13027,8 +13050,7 @@ pieces.push(`${lead.numerator} \\, `);
 value = value.factors.length === 2 ? value.factors[1] : { ...value, factors: value.factors.slice(1) };
 }
 if (exponent > 0) pieces.push(exponent === 1 ? `${variable} \\, ` : `${variable}^{${exponent}} \\, `);
-const one = value?.kind === 'number' && value.numerator === value.denominator;
-if (!(one && exponent > 0)) pieces.push({ value, paren: exponent > 0 });
+if (!(isOne(value) && exponent > 0)) pieces.push({ value, paren: exponent > 0 });
 else pieces.push('');
 values.push(value);
 });
@@ -13041,7 +13063,7 @@ if (value?.kind !== 'rational' || !value.denominator) return null;
 const variable = value.variable || 's';
 const top = powerPieces(value.numerator, variable);
 const bottom = powerPieces(value.denominator, variable);
-if (!top || !bottom || !carriesVariable(value, variable)) return null;
+if (!top || !bottom || !mentions(value, variable)) return null;
 if (top.count + bottom.count < FRACTION_ROW_POWERS) return null;
 const withOptions = (pieces) => pieces.map((piece) => (typeof piece === 'string' ? piece : { ...piece, options: presentation }));
 const n = `N_{${label}}(${variable})`;
@@ -13057,11 +13079,6 @@ const pieces = values.flatMap((value, n) => [`${n ? ROOT_SEPARATOR : ''}p_{${fir
 pieces.push(` \\quad (${values.map((_, n) => `|p_{${first + n}}|`).join(' \\ll ')})`);
 return { ...pieceRow(pieces, values), roots: true, separated: true };
 }
-function carriesVariable(value, variable = 's') {
-if (!value || typeof value !== 'object') return false;
-if (value.kind === 'symbol') return value.name === variable;
-return [...(value.terms || []), ...(value.factors || []), value.base, value.numerator, value.denominator].some((child) => carriesVariable(child, variable));
-}
 function nodeImpedanceSymbol(name) {
 const inner = /^V_\{(.+)\}$/.exec(name)?.[1] ?? name;
 return `Z_{${labelMarkupTex(String(inner).replace(/[{}]/g, ''))}}`;
@@ -13072,7 +13089,7 @@ for (let i = 0; i < tex.length; i++) {
 const c = tex[i];
 if (c === '{' || c === '(') depth += 1;
 else if (c === '}' || c === ')') depth -= 1;
-else if (depth === 0 && i > 0 && (c === '+' || c === '-')) return true;
+else if (depth === 0 && i > 0 && (c === '+' || c === '-' || tex.startsWith('\\parallel', i))) return true;
 }
 return false;
 }
@@ -13080,7 +13097,7 @@ function pieceRow(pieces, expressions) {
 const parts = pieces.map((piece) => {
 if (typeof piece === 'string') return { tex: piece, nodes: [] };
 const rendered = renderExpressionWithProvenance(piece.value, piece.options);
-const paren = piece.paren && piece.value?.kind === 'add' && sumAtTop(stripProvenanceMarkers(rendered.tex));
+const paren = piece.paren && sumAtTop(stripProvenanceMarkers(rendered.tex));
 return paren ? { tex: `\\left(${rendered.tex}\\right)`, nodes: rendered.nodes } : rendered;
 });
 const joined = joinProvenanceRenders(parts, '');
@@ -13106,7 +13123,7 @@ total: (at, gains) => ({ title: 'Loop gain, from the stages', equation: `T${at} 
 function cascadeEntries(stages, presentation, { gain: letter, stageTitle, nodeSuffix = '', shown = new Map(), total }) {
 if (stages.length < 2) return [];
 const entries = [];
-const dynamicAll = stages.some((stage) => carriesVariable(stage.impedance) || carriesVariable(stage.transadmittance));
+const dynamicAll = stages.some((stage) => mentions(stage.impedance, 's') || mentions(stage.transadmittance, 's'));
 let pole = 0;
 let zero = 0;
 const count = (roots) => roots.reduce((sum, root) => sum + (root.root === undefined && root.polynomial?.kind ? Math.max(1, root.order || 1) : 1), 0);
@@ -13114,7 +13131,7 @@ stages.forEach((stage, index) => {
 const k = index + 1;
 const z = nodeImpedanceSymbol(stage.toName);
 const relation = stage.assumptions?.length ? '\\approx' : '=';
-const dynamic = carriesVariable(stage.impedance) || carriesVariable(stage.transadmittance);
+const dynamic = mentions(stage.impedance, 's') || mentions(stage.transadmittance, 's');
 const at = dynamic ? '(s)' : '';
 const gain = [`${letter}_{${k}}${at} ${relation} `, { value: stage.transadmittance, options: presentation, paren: true }, ` \\, ${z}${at}`];
 if (stage.gainDc) gain.push(dynamic ? `,\\quad ${letter}_{${k}}(0) ${relation} ` : ` ${relation} `, { value: stage.gainDc, options: presentation });
@@ -13144,7 +13161,7 @@ zero += count(stage.zeros);
 }
 });
 const at = dynamicAll ? '(s)' : '';
-const row = total(at, stages.map((stage, index) => `${letter}_{${index + 1}}${carriesVariable(stage.impedance) || carriesVariable(stage.transadmittance) ? '(s)' : ''}`));
+const row = total(at, stages.map((stage, index) => `${letter}_{${index + 1}}${mentions(stage.impedance, 's') || mentions(stage.transadmittance, 's') ? '(s)' : ''}`));
 entries.push({ title: row.title, result: { ok: true, definition: true, equation: row.equation } });
 return entries;
 }
@@ -13317,41 +13334,25 @@ degree: coefficients.length ? coefficients[0].power : null,
 valuation: coefficients.length ? coefficients[coefficients.length - 1].power : null,
 });
 }
-function limitAtZero(numeratorInfo, denominatorInfo) {
-if (!numeratorInfo || !denominatorInfo) {
-return Object.freeze({ kind: 'unknown', value: null, order: null, coefficient: null });
-}
-if (numeratorInfo.valuation === null) {
-return Object.freeze({ kind: 'zero', value: ZERO, order: null, coefficient: ZERO });
-}
-if (denominatorInfo.valuation === null) {
-return Object.freeze({ kind: 'unknown', value: null, order: null, coefficient: null });
-}
-const numeratorCoefficient = coefficientAt(numeratorInfo.coefficients, numeratorInfo.valuation);
-const denominatorCoefficient = coefficientAt(denominatorInfo.coefficients, denominatorInfo.valuation);
-const order = denominatorInfo.valuation - numeratorInfo.valuation;
-return limitOfOrder(order, numeratorCoefficient, denominatorCoefficient);
-}
 function limitOfOrder(order, numeratorCoefficient, denominatorCoefficient) {
 const coefficient = quotient(numeratorCoefficient, denominatorCoefficient);
 if (order > 0) return Object.freeze({ kind: 'pole', value: null, order, coefficient });
 if (order < 0) return Object.freeze({ kind: 'zero', value: ZERO, order: -order, coefficient });
 return Object.freeze({ kind: coefficient === ZERO ? 'zero' : 'finite', value: coefficient, order: 0, coefficient });
 }
-function limitAtInfinity(numeratorInfo, denominatorInfo) {
-if (!numeratorInfo || !denominatorInfo) {
+function limitAt(end, numeratorInfo, denominatorInfo) {
+const numeratorPower = numeratorInfo?.[end];
+const denominatorPower = denominatorInfo?.[end];
+if (denominatorInfo && numeratorPower === null) return Object.freeze({ kind: 'zero', value: ZERO, order: null, coefficient: ZERO });
+if (!numeratorInfo || !denominatorInfo || denominatorPower === null) {
 return Object.freeze({ kind: 'unknown', value: null, order: null, coefficient: null });
 }
-if (numeratorInfo.degree === null) {
-return Object.freeze({ kind: 'zero', value: ZERO, order: null, coefficient: ZERO });
-}
-if (denominatorInfo.degree === null) {
-return Object.freeze({ kind: 'unknown', value: null, order: null, coefficient: null });
-}
-const numeratorCoefficient = coefficientAt(numeratorInfo.coefficients, numeratorInfo.degree);
-const denominatorCoefficient = coefficientAt(denominatorInfo.coefficients, denominatorInfo.degree);
-const order = numeratorInfo.degree - denominatorInfo.degree;
-return limitOfOrder(order, numeratorCoefficient, denominatorCoefficient);
+const growth = numeratorPower - denominatorPower;
+return limitOfOrder(
+end === 'degree' ? growth : -growth,
+coefficientAt(numeratorInfo.coefficients, numeratorPower),
+coefficientAt(denominatorInfo.coefficients, denominatorPower),
+);
 }
 function polynomialExpression(coefficients, variable) {
 return add(coefficients.map(({ power: exponent, coefficient }) => (
@@ -13493,8 +13494,8 @@ denominatorDegree: denominatorInfo?.degree ?? null,
 numeratorValuation: numeratorInfo?.valuation ?? null,
 denominatorValuation: denominatorInfo?.valuation ?? null,
 degrees: Object.freeze({ numerator: numeratorInfo?.degree ?? null, denominator: denominatorInfo?.degree ?? null }),
-dc: limitAtZero(numeratorInfo, denominatorInfo),
-infinity: limitAtInfinity(numeratorInfo, denominatorInfo),
+dc: limitAt('valuation', numeratorInfo, denominatorInfo),
+infinity: limitAt('degree', numeratorInfo, denominatorInfo),
 hasFrequency,
 poles: hasFrequency ? rootRecords(denominatorInfo?.coefficients, 'pole', variable) : [],
 zeros: hasFrequency ? rootRecords(numeratorInfo?.coefficients, 'zero', variable) : [],
@@ -13601,6 +13602,7 @@ const unitsOf = (v, n, multiple) => {
 const m = Math.round((v * n) / multiple) * multiple;
 return m === 0 && v !== 0 ? Math.sign(v) * multiple : m;
 };
+const inRange = (p, v) => (p.min === null || v >= p.min - 1e-12) && (p.max === null || v <= p.max + 1e-12);
 const errorAt = (numbers, n, multiple) => numbers.reduce((sum, v) => sum + (v ? Math.abs(unitsOf(v, n, multiple) / n - v) / Math.abs(v) : 0), 0) / numbers.length;
 function bestDenominator(numbers, maxDenominator, powersOfTwo, multiple) {
 let best = { n: 1, error: Infinity };
@@ -13620,7 +13622,6 @@ const exactOf = (group) => {
 const set = group.names.map((name) => exact[name]).filter((n) => n >= 1);
 return set.length ? Math.max(...set) : fixed ? maxOf(group) : null;
 };
-const inRange = (p, v) => (p.min === null || v >= p.min - 1e-12) && (p.max === null || v <= p.max + 1e-12);
 return (values) => {
 const own = { ...values };
 const fractions = {};
@@ -13641,7 +13642,6 @@ return { own, fractions, groups: out, multiple };
 }
 function* polishSearch(parameters, { own: found, snapped, links = {}, passes = 4 } = {}) {
 const byName = new Map(parameters.free.map((p) => [p.name, p]));
-const inRange = (p, v) => (p.min === null || v >= p.min - 1e-12) && (p.max === null || v <= p.max + 1e-12);
 const { multiple = 1 } = snapped;
 const own = { ...found };
 const fractions = { ...snapped.fractions };
@@ -13672,11 +13672,15 @@ fractions[t.name] = { m: t.m, n: t.n };
 current = { score: scores[best], fitness: fitnessOf(scores[best]) };
 }
 const [finalScore] = yield { batch: [{ verify: resolvedOf(own) }], phase: 'verify', step: passes, steps: passes };
+if (fitnessOf(finalScore) > fitnessOf(startScore)) {
+return { own: { ...found }, values: resolvedOf(found), score: startScore, fitness: fitnessOf(startScore), fractions: { ...snapped.fractions }, groups: snapped.groups, start: startScore };
+}
 return { own, values: resolvedOf(own), score: finalScore, fitness: fitnessOf(finalScore), fractions, groups: snapped.groups, start: startScore };
 }
 };
 
 __modules["src/core/analysis/sampling.js"] = function (__require, __exports) {
+__exports.matMul = matMul;
 __exports.expm = expm;
 __exports.samplePath = samplePath;
 let polynomialRoots; __bind(() => { ({ polynomialRoots } = __require("src/core/analysis/bode.js")); });
@@ -13794,6 +13798,8 @@ __exports.chopperShortedNets = chopperShortedNets;
 function analysisFailure(code, error, details = {}) {
 return { ok: false, code, error, ...details };
 }
+const gcd = (a, b) => (b ? gcd(b, a % b) : Math.abs(a));
+const lcm = (a, b) => (a * b) / gcd(a, b);
 function firstDefined(...values) {
 return values.find((value) => value !== undefined && value !== null);
 }
@@ -13802,7 +13808,6 @@ if (value === undefined || value === null || value === '') return [];
 return value instanceof Set || Array.isArray(value) ? [...value] : [value];
 }
 const OWN = Object.prototype.hasOwnProperty;
-const MOS_TYPES = new Set(['nmos', 'pmos', 'nmosb', 'pmosb']);
 const PASSIVE_KINDS = new Set(['resistor', 'capacitor', 'inductor', 'conductance', 'admittance']);
 const CHOPPER_SHORTS = [['ip', 'op'], ['im', 'om']];
 function chopperShortedNets(circuit) {
@@ -13817,8 +13822,10 @@ if (left && right && left !== right) pairs.push([left, right]);
 }
 return pairs;
 }
+__exports.MOS_TYPES = __require("src/core/mos-size.js").MOS_TYPES;
+__exports.gcd = gcd;
+__exports.lcm = lcm;
 __exports.OWN = OWN;
-__exports.MOS_TYPES = MOS_TYPES;
 __exports.PASSIVE_KINDS = PASSIVE_KINDS;
 };
 
@@ -13875,7 +13882,7 @@ let samplePath; __bind(() => { ({ samplePath } = __require("src/core/analysis/sa
 let c, cadd, cdiv, cexpi, cmul, cpow, polyAt; __bind(() => { ({ c, cadd, cdiv, cexpi, cmul, cpow, polyAt } = __require("src/core/analysis/complex.js")); });
 let LOWEST_NORMALIZED_F, POINTS_PER_DECADE, RIPPLE_POINTS_PER_DECADE, logBinCenters, logFrequencies, powerDb, responsePoint, responsePoints; __bind(() => { ({ LOWEST_NORMALIZED_F, POINTS_PER_DECADE, RIPPLE_POINTS_PER_DECADE, logBinCenters, logFrequencies, powerDb, responsePoint, responsePoints } = __require("src/core/analysis/frequency.js")); });
 let sameFrequency, trimPolynomial; __bind(() => { ({ sameFrequency, trimPolynomial } = __require("src/core/analysis/tolerance.js")); });
-let analysisFailure, chopperShortedNets; __bind(() => { ({ analysisFailure, chopperShortedNets } = __require("src/core/analysis/shared.js")); });
+let analysisFailure, chopperShortedNets, gcd, lcm; __bind(() => { ({ analysisFailure, chopperShortedNets, gcd, lcm } = __require("src/core/analysis/shared.js")); });
 let numberTex, numberText; __bind(() => { ({ numberTex, numberText } = __require("src/core/number-text.js")); });
 let compareNames; __bind(() => { ({ compareNames } = __require("src/core/compare-names.js")); });
 const JUNCTIONS = new Set(['signal_sum', 'signal_multiply', 'gain']);
@@ -13951,7 +13958,7 @@ signal.driver = signal.drivers.length === 1 ? signal.drivers[0] : null;
 const port = signal.drivers.find((driver) => driver.source);
 const sourceType = port && circuit.components.get(port.comp)?.type;
 const ditherPart = sourceType === 'dither' || sourceType === 'tone';
-if (ditherPart) sources.push({ id: port.comp, key: signal.key, name: signal.display === signal.netIds[0] ? port.comp.replace(/^([A-Za-z]+)_?(\d+)$/, '$1_{$2}') : signal.display, dither: true, ...(sourceType === 'tone' ? { tone: true } : {}) });
+if (ditherPart) sources.push({ id: port.comp, key: signal.key, name: signal.display === signal.netIds[0] ? refdesTex(port.comp) : signal.display, dither: true, ...(sourceType === 'tone' ? { tone: true } : {}) });
 else if (sourceType === 'constant') sources.push({ id: port.comp, key: signal.key, name: signal.display, constant: circuit.components.get(port.comp).value });
 else if (port) sources.push({ id: port.comp, key: signal.key, name: signal.display });
 else if (!signal.drivers.length && signal.readers.length) sources.push({ id: signal.display, key: signal.key, name: signal.display, wire: true });
@@ -13964,6 +13971,13 @@ if (component.type === 'quantizer') sources.push({ id: component.refdes, key: qu
 sources.sort((a, b) => compareNames(a.name, b.name));
 return { signals, sources, issues };
 }
+const refdesTex = (refdes) => refdes.replace(/^([A-Za-z]+)_?(\d+)$/, '$1_{$2}');
+const signalRead = (signals, component, term) => [...signals.values()].find((signal) => signal.readers.some((reader) => reader.comp === component.refdes && reader.term === term)) || null;
+const signalsRead = (signals, component) => [...signals.values()].filter((signal) => signal.readers.some((reader) => reader.comp === component.refdes));
+const drivenBy = (signals, component) => [...signals.values()].find((signal) => signal.driver?.comp === component.refdes && !signal.driver.source);
+const netName = (circuit, signal) => signal.netIds.map((id) => circuit.nets.get(id)).find((net) => net?.name)?.name;
+const driverPin = ({ driver }) => (driver && !driver.source ? `${driver.comp}.${driver.term}` : null);
+const signalName = (circuit, signal) => netName(circuit, signal) || driverPin(signal) || signal.display;
 function exactDecimal(text) {
 const match = text.match(/^(\d*)(?:\.(\d*))?(?:e([-+]?\d+))?$/i);
 const digits = `${match[1] || ''}${match[2] || ''}` || '0';
@@ -14208,12 +14222,7 @@ const A = Array.from({ length: n }, () => Array(n).fill(ops.zero));
 const B = Array.from({ length: n }, () => Array(inputKeys.length).fill(ops.zero));
 const inputColumn = new Map(inputKeys.map((key, column) => [key, column]));
 const toRational = (value) => (value?.kind === 'rational' ? value : rationalFunction(value, integer(1), { variable }));
-const signalAt = (component, term) => {
-for (const signal of signals.values()) {
-if (signal.readers.some((reader) => reader.comp === component.refdes && reader.term === term)) return signal;
-}
-return null;
-};
+const signalAt = (component, term) => signalRead(signals, component, term);
 const feed = (row, gain, signal) => {
 if (!signal) return;
 const g = toRational(gain);
@@ -14283,8 +14292,8 @@ function signalDomains({ circuit, signals }) {
 const domain = new Map();
 const origin = new Map();
 const readersOf = (signal) => signal.readers.map((reader) => ({ reader, component: circuit.components.get(reader.comp) }));
-const junctionInputs = (component) => [...signals.values()].filter((signal) => signal.readers.some((reader) => reader.comp === component.refdes));
-const outputOf = (component) => [...signals.values()].find((signal) => signal.driver?.comp === component.refdes && !signal.driver.source);
+const junctionInputs = (component) => signalsRead(signals, component);
+const outputOf = (component) => drivenBy(signals, component);
 for (const signal of signals.values()) if (signal.domain) domain.set(signal.key, signal.domain);
 for (const signal of signals.values()) {
 if (!signal.driver || signal.driver.source || domain.has(signal.key)) continue;
@@ -14321,12 +14330,6 @@ for (const signal of signals.values()) if (!domain.has(signal.key)) domain.set(s
 for (const component of circuit.components.values()) {
 if (component.type === 'quantizer') domain.set(quantizerErrorKey(component.refdes), domain.get(outputOf(component)?.key) || 's');
 }
-const nameOf = (signal) => {
-const named = signal.netIds.map((id) => circuit.nets.get(id)).find((net) => net?.name);
-if (named) return named.name;
-if (signal.driver && !signal.driver.source) return `${signal.driver.comp}.${signal.driver.term}`;
-return signal.display;
-};
 const partKind = (refdes) => {
 const type = circuit.components.get(refdes)?.type;
 return type === 'sampler' ? 'a sampler' : isRateChanger({ type }) ? 'a rate changer' : TRANSFER_FUNCTION_TYPES[type] === 'z' ? 'an H(z) block' : TRANSFER_FUNCTION_TYPES[type] === 's' ? 'an H(s) block' : 'a part';
@@ -14337,11 +14340,11 @@ const why = origin.get(signal.key);
 const reason = !why ? 'nothing makes it sampled'
 : why.kind === 'drives' ? `${why.comp}, ${partKind(why.comp)}, drives it${why.comp === signal.driver?.comp ? '' : ' through junctions'}`
 : `${why.comp}, ${partKind(why.comp)}, reads it`;
-return `${nameOf(signal)} is ${sampled ? 'sampled' : 'continuous'} (${reason})`;
+return `${signalName(circuit, signal)} is ${sampled ? 'sampled' : 'continuous'} (${reason})`;
 };
 for (const component of circuit.components.values()) {
 if (component.type === 'sampler' || isBlockIn(component, 'z') || isRateChanger(component)) {
-const input = [...signals.values()].find((signal) => signal.readers.some((reader) => reader.comp === component.refdes));
+const [input] = junctionInputs(component);
 if (input && domain.get(input.key) !== (component.type === 'sampler' ? 's' : 'z')) {
 return failure('mixed-domains', component.type === 'sampler'
 ? `${component.refdes} samples a signal that is already sampled: ${describe(input)}`
@@ -14360,20 +14363,21 @@ return failure('mixed-domains', `${component.refdes} joins a continuous and a sa
 }
 return { ok: true, domain };
 }
-const gcd = (a, b) => (b ? gcd(b, a % b) : Math.abs(a));
 function signalRates({ circuit, signals }, domain = null) {
 const sampled = (signal) => signal && (!domain || domain.get(signal.key) === 'z');
 const rate = new Map();
 const changers = [...circuit.components.values()].filter(isRateChanger);
-const set = () => {
-for (const signal of signals.values()) if (sampled(signal)) rate.set(signal.key, 1);
+const outputOf = (component) => drivenBy(signals, component);
+const setErrors = () => {
 for (const component of circuit.components.values()) {
 if (component.type === 'quantizer') rate.set(quantizerErrorKey(component.refdes), rate.get(outputOf(component)?.key) || 1);
 }
 };
-const outputOf = (component) => [...signals.values()].find((signal) => signal.driver?.comp === component.refdes && !signal.driver.source);
-const inputsOf = (component) => [...signals.values()].filter((signal) => signal.readers.some((reader) => reader.comp === component.refdes));
-if (!changers.length) { set(); return { ok: true, rate, multirate: false }; }
+if (!changers.length) {
+for (const signal of signals.values()) if (sampled(signal)) rate.set(signal.key, 1);
+setErrors();
+return { ok: true, rate, multirate: false };
+}
 for (const component of changers) {
 try { parseRate(component.value); } catch (err) { return failure('bad-rate', `${component.refdes}: ${err.message}`); }
 }
@@ -14408,7 +14412,7 @@ edges.get(from.key).push({ to: to.key, num, den, part });
 const anchors = new Set();
 for (const component of circuit.components.values()) {
 const out = outputOf(component);
-const ins = inputsOf(component);
+const ins = signalsRead(signals, component);
 if (component.type === 'sampler') { if (sampled(out)) anchors.add(out.key); continue; }
 if (isBlockIn(component, 's')) { for (const input of ins) if (sampled(input)) anchors.add(input.key); continue; }
 if (isRateChanger(component)) {
@@ -14421,11 +14425,7 @@ const touching = [out, ...ins].filter(Boolean);
 for (const other of touching.slice(1)) link(touching[0], other, 1, 1, component);
 }
 }
-const nameOf = (key) => {
-const signal = signals.get(key);
-const named = signal?.netIds.map((id) => circuit.nets.get(id)).find((net) => net?.name);
-return named ? named.name : signal?.driver && !signal.driver.source ? `${signal.driver.comp}.${signal.driver.term}` : signal?.display || key;
-};
+const nameOf = (key) => signalName(circuit, signals.get(key));
 const fraction = new Map();
 for (const start of signals.keys()) {
 if (fraction.has(start) || !sampled(signals.get(start))) continue;
@@ -14445,8 +14445,8 @@ return failure('mixed-rates', `${edge.part.refdes} joins signals of two rates: $
 }
 const anchor = group.find((key) => anchors.has(key));
 const [an, ad] = anchor ? fraction.get(anchor) : [0, 0];
-const lcm = group.reduce((l, key) => (l * fraction.get(key)[1]) / gcd(l, fraction.get(key)[1]), 1);
-const whole = group.map((key) => (fraction.get(key)[0] * lcm) / fraction.get(key)[1]);
+const scale = group.reduce((l, key) => lcm(l, fraction.get(key)[1]), 1);
+const whole = group.map((key) => (fraction.get(key)[0] * scale) / fraction.get(key)[1]);
 const common = whole.reduce((g, v) => gcd(g, v), 0);
 for (const [k, key] of group.entries()) {
 if (anchor) {
@@ -14462,9 +14462,7 @@ rate.set(key, Math.round(ticks));
 } else rate.set(key, whole[k] / common);
 }
 }
-for (const component of circuit.components.values()) {
-if (component.type === 'quantizer') rate.set(quantizerErrorKey(component.refdes), rate.get(outputOf(component)?.key) || 1);
-}
+setErrors();
 return { ok: true, rate, multirate: new Set([...rate.values()]).size > 1 || changers.length > 0 };
 }
 const exactFloat = (x) => coefficientValue(String(Number(x.toPrecision(12))));
@@ -14585,9 +14583,17 @@ const zProbe = linearSystem(context, discrete, [...zInputs.map((s) => s.key), ..
 if (!zProbe.ok) return zProbe;
 for (const row of [...zProbe.A, ...zProbe.B]) for (const value of row) for (const name of resultSymbols(value, 'z')) symbols.add(name);
 const symbolList = [...symbols].sort(compareNames);
+const sampledSystem = (pathOf) => linearSystem(context, discrete, [...zInputs.map((s) => s.key), ...pseudo], 'z', (signal, row, feed) => {
+const i = samplers.findIndex((component) => component.refdes === signal.driver.comp);
+if (i < 0) return { ok: true };
+dacInputs.forEach((input, k) => { const path = pathOf(i, k); if (path) feed(row, path, input); });
+feed(row, integer(1), { key: pseudo[i] });
+return { ok: true };
+});
+const numbersOf = (values) => Object.fromEntries(symbolList.map((name) => [name, Number.isFinite(values?.[name]) ? values[name] : 1]));
 let memo = null;
 const at = (values) => {
-const given = Object.fromEntries(symbolList.map((name) => [name, Number.isFinite(values?.[name]) ? values[name] : 1]));
+const given = numbersOf(values);
 const key = JSON.stringify(given);
 if (memo?.key === key) return memo.result;
 const result = solveSampledAt(given);
@@ -14602,7 +14608,7 @@ for (const [i, path] of paths.entries()) {
 const fd = [];
 for (const f of path.f) {
 const numericF = withCoefficients(f, given);
-if (!numericF.numerator || (numericF.numerator.kind === 'number' && numericF.numerator.numerator === 0n)) { fd.push(null); continue; }
+if (isZeroRational(numericF)) { fd.push(null); continue; }
 const split = delayTermsOf(numericF);
 if (!split.ok) return failure('unsampleable', `${path.component.refdes}: ${split.error}`);
 try {
@@ -14620,14 +14626,7 @@ const sampling = samplePaths(given);
 if (!sampling.ok) return sampling;
 const { T } = sampling;
 const sampled = sampling.sampled.map((fd) => fd.map((part) => part && sampledRational(part)));
-const sampler = new Map(samplers.map((component, i) => [component.refdes, i]));
-const zSystem = linearSystem(context, discrete, [...zInputs.map((s) => s.key), ...pseudo], 'z', (signal, row, feed) => {
-const i = sampler.get(signal.driver.comp);
-if (i === undefined) return { ok: true };
-sampled[i].forEach((fd, k) => { if (fd) feed(row, fd, dacInputs[k]); });
-feed(row, integer(1), { key: pseudo[i] });
-return { ok: true };
-});
+const zSystem = sampledSystem((i, k) => sampled[i][k]);
 if (!zSystem.ok) return zSystem;
 const numericEntry = (value) => withCoefficients(value, given);
 const A = zSystem.A.map((row) => row.map(numericEntry));
@@ -14644,7 +14643,7 @@ const zColumn = new Map(zInputs.map((source, c) => [source.key, columns[c]]));
 const out = inputs.map((source) => {
 if (zColumn.has(source.key)) return zColumn.get(source.key);
 const j = sInputs.findIndex((s) => s.key === source.key);
-const terms = paths.map((path, i) => ({ z: columns[zInputs.length + i], s: withCoefficients(path.g[j], given) }))
+const terms = paths.map((path, i) => ({ z: columns[zInputs.length + i], s: withCoefficients(path.g[j], given), path: i }))
 .filter(({ z, s }) => !isZeroRational(z) && !isZeroRational(s));
 return { kind: 'mixed', terms, period: T[0] };
 });
@@ -14666,7 +14665,7 @@ const shapeOf = (sampled) => sampled.map((fd) => fd.map((part) => (part ? `${par
 const COMPILE_WORK = 20_000;
 const compiledFor = new Map();
 const compile = (links) => {
-const given = Object.fromEntries(symbolList.map((name) => [name, Number.isFinite(initialValues?.[name]) ? initialValues[name] : 1]));
+const given = numbersOf(initialValues);
 const start = samplePaths(given);
 if (!start.ok) return null;
 const z = symbol('z');
@@ -14676,14 +14675,7 @@ const m = Math.max(part.num.length, part.den.length) - 1;
 const polynomial = (list, kind) => add(...list.map((_, j) => multiply(symbol(pathSymbol(i, k, kind, j)), power(z, m - j))));
 return rationalFunction(polynomial(part.num, 'n'), polynomial(part.den, 'd'), { variable: 'z' });
 }));
-const sampler = new Map(samplers.map((component, i) => [component.refdes, i]));
-const zSystem = linearSystem(context, discrete, [...zInputs.map((s) => s.key), ...pseudo], 'z', (signal, row, feed) => {
-const i = sampler.get(signal.driver.comp);
-if (i === undefined) return { ok: true };
-template[i].forEach((fd, k) => { if (fd) feed(row, fd, dacInputs[k]); });
-feed(row, integer(1), { key: pseudo[i] });
-return { ok: true };
-});
+const zSystem = sampledSystem((i, k) => template[i][k]);
 if (!zSystem.ok || !zSystem.index.has(output.key)) return null;
 const solved = eliminateSignals(zSystem.A, zSystem.B, zSystem.index.get(output.key), zSystem.ops, 'z', { maxWork: COMPILE_WORK });
 if (!solved.ok) return null;
@@ -14702,7 +14694,7 @@ const key = JSON.stringify(links || {});
 if (!compiledFor.has(key)) compiledFor.set(key, compile(links));
 const compiled = compiledFor.get(key);
 if (!compiled) return null;
-const given = Object.fromEntries(symbolList.map((name) => [name, Number.isFinite(values?.[name]) ? values[name] : 1]));
+const given = numbersOf(values);
 const now = samplePaths(given);
 if (!now.ok || shapeOf(now.sampled) !== compiled.shape) return null;
 const all = { ...given, ...pathNumbers(now.sampled) };
@@ -14741,8 +14733,8 @@ if (numericValue.kind !== 'mixed') {
 const tex = transferTex(numericValue, 'z', { digits: 4 });
 return { tex, equation: `${entry.label} = ${tex}`, ...numericRootsOf(numericValue) };
 }
-const tex = numericValue.terms.map(({ z }, i) => {
-const path = entry.value.paths[i];
+const tex = numericValue.terms.map(({ z, path: at }) => {
+const path = entry.value.paths[at];
 const pathTex = path ? transferTex(path, 's') : '1';
 const zTex = transferTex(z, 'z', { digits: 4 });
 const wrap = (t) => (/^\\frac|^[^+-]*$/.test(t.replace(/^-/, '')) && !/ [+-] /.test(t) ? t : `\\left(${t}\\right)`);
@@ -14964,13 +14956,12 @@ return re ? `${re} ${root.im < 0 ? '-' : '+'} ${im}` : `${root.im < 0 ? '-' : ''
 }
 function rootPairs(roots, variable) {
 const z = variable === 'z';
-return roots.filter((p) => p.im > 0 && Math.hypot(p.re, p.im) > 0).map((p) => {
+return roots.filter((p) => p.im >= SPLIT_ROOT * Math.hypot(p.re, p.im) && p.im > 0).map((p) => {
 const size = Math.hypot(p.re, p.im);
 const [sigma, omega] = z ? [Math.log(size), Math.atan2(p.im, p.re)] : [p.re, p.im];
 const w = Math.hypot(sigma, omega);
-if (omega < SPLIT_ROOT * (z ? 1 : size)) return null;
 return { w, q: Math.abs(sigma) < SPLIT_ROOT ** 2 * w ? Infinity : -w / (2 * sigma) };
-}).filter(Boolean).sort((a, b) => a.w - b.w);
+}).sort((a, b) => a.w - b.w);
 }
 const SPLIT_ROOT = 1e-3;
 function squareIntegral(num, den) {
@@ -15190,7 +15181,7 @@ return points && { variable: 'z', axis: 'normalized', points };
 const PAST_F = 4;
 const ALIAS_IMAGES = 3;
 function aliasRejection(value, band) {
-if (value?.kind !== 'mixed') return null;
+if (value?.kind !== 'mixed' || !value.terms.length) return null;
 const edges = bandEdges(band);
 const inBand = [...edges, ...bandGrid(band)].filter((f) => f > 0 && f < 0.5);
 let worst = null;
@@ -15214,10 +15205,8 @@ function plotAxis(traces, sAxis = 'omega') {
 return traces.some((trace) => trace.variable === 'z') || sAxis === 'normalized' ? 'normalized' : sAxis === 'hertz' ? 'hertz' : 'omega';
 }
 function signalLabel(circuit, signal) {
-const named = signal.netIds.map((id) => circuit.nets.get(id)).find((net) => net?.name);
-if (named) return named.name;
-const driver = signal.driver && !signal.driver.source ? ` (${signal.driver.comp}.${signal.driver.term})` : '';
-return `${signal.display}${driver}`;
+const pin = driverPin(signal);
+return netName(circuit, signal) || `${signal.display}${pin ? ` (${pin})` : ''}`;
 }
 function outputChoices(circuit) {
 const graph = signalFlowGraph(circuit);
@@ -15407,7 +15396,7 @@ function withCoefficients(value, values) {
 if (value?.kind === 'sampled') return value.at(values || {});
 const replacements = new Map();
 for (const [name, number] of Object.entries(values || {})) {
-if (Number.isFinite(number)) replacements.set(name, coefficientValue(String(Number(number.toPrecision(12)))));
+if (Number.isFinite(number)) replacements.set(name, exactFloat(number));
 }
 if (!replacements.size) return value;
 const found = new Set();
@@ -15522,10 +15511,13 @@ if (!value) return null;
 if (value.kind === 'mixed') return mixedAt(value, f);
 return variable === 'z' ? rationalAt(value, cexpi(theta), 'z', 0) : rationalAt(value, c(0, theta), 's', theta);
 }
+__exports.JUNCTION_INPUTS = JUNCTION_INPUTS;
 __exports.isSignalInput = isSignalInput;
 __exports.isSineSource = isSineSource;
 __exports.sineSourceText = sineSourceText;
 __exports.sourceSetting = sourceSetting;
+__exports.refdesTex = refdesTex;
+__exports.signalRead = signalRead;
 __exports.TRACE_COLORS = TRACE_COLORS;
 __exports.MUTED_TRACE_COLOR = MUTED_TRACE_COLOR;
 };
@@ -15537,9 +15529,9 @@ __exports.limitableBlocks = limitableBlocks;
 __exports.prepareSimulation = prepareSimulation;
 __exports.sweepAmplitudes = sweepAmplitudes;
 let compareNames; __bind(() => { ({ compareNames } = __require("src/core/compare-names.js")); });
-let blockTransferFunction, coefficientValue, delayTermsOf, denseCoefficients, hasDelays, mixedPeriods, signalDomains, signalFlowGraph, signalRates, sourceSetting, withCoefficients; __bind(() => { ({ blockTransferFunction, coefficientValue, delayTermsOf, denseCoefficients, hasDelays, mixedPeriods, signalDomains, signalFlowGraph, signalRates, sourceSetting, withCoefficients } = __require("src/core/analysis/signal-flow.js")); });
-let expm; __bind(() => { ({ expm } = __require("src/core/analysis/sampling.js")); });
-let aliasedFrequency; __bind(() => { ({ aliasedFrequency } = __require("src/core/analysis/spectrum.js")); });
+let JUNCTION_INPUTS, blockTransferFunction, coefficientValue, delayTermsOf, denseCoefficients, hasDelays, mixedPeriods, refdesTex, signalDomains, signalFlowGraph, signalRates, signalRead, sourceSetting, withCoefficients; __bind(() => { ({ JUNCTION_INPUTS, blockTransferFunction, coefficientValue, delayTermsOf, denseCoefficients, hasDelays, mixedPeriods, refdesTex, signalDomains, signalFlowGraph, signalRates, signalRead, sourceSetting, withCoefficients } = __require("src/core/analysis/signal-flow.js")); });
+let expm, matMul; __bind(() => { ({ expm, matMul } = __require("src/core/analysis/sampling.js")); });
+let lineAmplitude; __bind(() => { ({ lineAmplitude } = __require("src/core/analysis/spectrum.js")); });
 let evaluateExpression; __bind(() => { ({ evaluateExpression } = __require("src/core/analysis/bode.js")); });
 let TRANSFER_FUNCTION_TYPES, ditherVariance, isBlockIn, isRateChanger, parseDither, parseGain, parseLevels, parseTone; __bind(() => { ({ TRANSFER_FUNCTION_TYPES, ditherVariance, isBlockIn, isRateChanger, parseDither, parseGain, parseLevels, parseTone } = __require("src/core/transfer-function.js")); });
 let analyzedCircuit, canonicalNetName; __bind(() => { ({ analyzedCircuit, canonicalNetName } = __require("src/core/model.js")); });
@@ -15548,9 +15540,8 @@ let limitNumber, limitsOf; __bind(() => { ({ limitNumber, limitsOf } = __require
 let rationalMultiply; __bind(() => { ({ rationalMultiply } = __require("src/core/analysis/rational.js")); });
 let solveReal; __bind(() => { ({ solveReal } = __require("src/core/analysis/linear.js")); });
 let SAME_INSTANT, trimPolynomial; __bind(() => { ({ SAME_INSTANT, trimPolynomial } = __require("src/core/analysis/tolerance.js")); });
-let analysisFailure; __bind(() => { ({ analysisFailure } = __require("src/core/analysis/shared.js")); });
+let analysisFailure, lcm; __bind(() => { ({ analysisFailure, lcm } = __require("src/core/analysis/shared.js")); });
 let amplitudeDb; __bind(() => { ({ amplitudeDb } = __require("src/core/analysis/frequency.js")); });
-const JUNCTION_INPUTS = ['n', 's', 'w'];
 function quantize(y, levels) {
 const v = levels % 2 === 0 ? 2 * Math.floor(0.5 * y) + 1 : 2 * Math.floor(0.5 * (y + 1));
 const limit = levels - 1;
@@ -15577,14 +15568,13 @@ return solveReal(G.map((row, i) => row.map((g, j) => (i === j ? 1 : 0) - g)), H)
 const FILTER_GAIN = 1e6;
 const LONGEST_JUMP = 40;
 function settledStep(F, m) {
-const product = (a, b) => a.map((row) => b[0].map((_, j) => row.reduce((sum, v, k) => sum + v * b[k][j], 0)));
 let phi = expm(F);
 let ticks = 1;
 for (let k = 0; k < LONGEST_JUMP; k++) {
 const left = Math.max(0, ...phi.slice(0, m).flatMap((row) => row.slice(0, m).map(Math.abs)));
 if (!(left < 1e12)) return null;
 if (left < 1e-12) return { ticks, phi };
-phi = product(phi, phi);
+phi = matMul(phi, phi);
 ticks *= 2;
 }
 return null;
@@ -15593,11 +15583,8 @@ const canClip = ({ C, D, n }, sampled) => (sampled && D !== 0) || (n === 1 && D 
 function limitableBlocks(circuit, values = {}) {
 circuit = analyzedCircuit(circuit);
 const { signals } = signalFlowGraph(circuit);
-const sampledDrive = (component) => {
-const input = [...signals.values()].find((s) => s.readers.some((r) => r.comp === component.refdes));
 const found = signalDomains({ circuit, signals });
-return !!input && found.ok && found.domain.get(input.key) === 'z';
-};
+const readsSamples = (component) => found.ok && found.domain.get(signalRead(signals, component, 'in')?.key) === 'z';
 return [...circuit.components.values()].filter((component) => {
 const variable = TRANSFER_FUNCTION_TYPES[component.type];
 if (!variable) return false;
@@ -15605,25 +15592,32 @@ try {
 const value = withCoefficients(blockTransferFunction(component), values);
 if (hasDelays(value)) return false;
 const model = realize(denseCoefficients(value.numerator, variable), denseCoefficients(value.denominator, variable));
-return canClip(model, variable === 'z') && !(variable === 's' && sampledDrive(component));
+return canClip(model, variable === 'z') && !(variable === 's' && readsSamples(component));
 } catch { return false; }
 }).map((component) => component.refdes).sort(compareNames);
 }
 const MOST_JITTER = 0.1;
 const CLIP_STEPS = 32;
-const gcd = (a, b) => (b ? gcd(b, a % b) : a);
 const dot = (row, x) => {
 let sum = 0;
 for (let i = 0; i < row.length; i++) sum += row[i] * x[i];
 return sum;
 };
-function beyond(list, limit) {
-for (let i = 0; i < list.length; i++) if (!(Math.abs(list[i]) < limit)) return true;
-return false;
-}
 function matVec(M, x, out) {
 for (let i = 0; i < M.length; i++) out[i] = dot(M[i], x);
 return out;
+}
+function beyond(list, limit, scale = null) {
+const count = scale ? scale.length : list.length;
+for (let i = 0; i < count; i++) if (!(Math.abs(scale ? list[i] * scale[i] : list[i]) < limit)) return true;
+return false;
+}
+function stateScales(blocks, count) {
+const scales = new Float64Array(count).fill(1);
+for (const { model: { C, n }, offset } of blocks) {
+scales.fill(Math.min(1, C.reduce((sum, v) => sum + Math.abs(v), 0)), offset, offset + n);
+}
+return scales;
 }
 function sparse(M) {
 const starts = new Int32Array(M.length + 1);
@@ -15724,7 +15718,7 @@ sourceValue.set(source.key, { driven: false, constant: 0, dither: set });
 return failure('bad-dither', `${source.id}: ${err.message}`);
 }
 }
-const signalAt = (component, term) => [...signals.values()].find((signal) => signal.readers.some((r) => r.comp === component.refdes && r.term === term)) || null;
+const signalAt = (component, term) => signalRead(signals, component, term);
 const numeric = (component) => withCoefficients(blockTransferFunction(component), values);
 const gainOf = (component) => num(parseGain(component.value));
 const multiplyOf = (component) => {
@@ -15896,6 +15890,8 @@ if (!canClip(block.model, sampled)) return failure('bad-limit', `${refdes} canno
 if (sampled && D) clipped.push({ block, limit });
 else clamps.push({ at: block.offset, limit: limit / Math.abs(C[0]), sampled });
 }
+const scaleX = stateScales(blocks, m);
+const scaleXd = stateScales(zblocks, md);
 const heldStates = clamps.filter((c) => !c.sampled);
 const heldSamples = clamps.filter((c) => c.sampled);
 const discreteSources = disc.filter((s) => sourceValue.has(s.key));
@@ -15966,7 +15962,7 @@ for (const node of order) node.reads = sparse(node.rows.map((row) => row || []))
 return { ok: true, Md: sparse(Md), order };
 };
 const distinct = [...new Set(period)].sort((a, b) => a - b);
-const cycle = distinct.reduce((l, p) => (l * p) / gcd(l, p), 1);
+const cycle = distinct.reduce(lcm, 1);
 if (cycle > 65536) return failure('unsimulatable', 'the rates repeat only after ' + cycle + ' ticks: too many to simulate');
 const maps = new Map();
 const patternAt = new Array(cycle);
@@ -16055,8 +16051,7 @@ const named = (signal) => {
 const net = signal.netIds.map((id) => circuit.nets.get(id)).find((n) => n?.name);
 if (net) return net.name;
 const driver = signal.driver && !signal.driver.source ? signal.driver.comp : null;
-const tex = (refdes) => refdes.replace(/^([A-Za-z]+)_?(\d+)$/, (m, letters, digits) => `${letters}_{${digits}}`);
-return driver ? (circuit.labelOf(driver)?.text || tex(driver)) : signal.display;
+return driver ? (circuit.labelOf(driver)?.text || refdesTex(driver)) : signal.display;
 };
 const roleOf = (signal) => {
 if (sourceValue.has(signal.key)) return 'source';
@@ -16176,7 +16171,7 @@ const clippedInput = new Map();
 const limit = 1e3 * fullScale;
 const away = continuous
 ? () => beyond(Yc, limit * FILTER_GAIN)
-: () => beyond(X, limit) || beyond(xd, limit);
+: () => beyond(X, limit, scaleX) || beyond(xd, limit, scaleXd);
 const track = (measuring) => {
 if (!measuring || atSamples) return;
 sparseTimes(McSparse, X, Yc);
@@ -16287,14 +16282,14 @@ return { peaks: peaks.map(() => Infinity), tone: Infinity, overloaded: true, ...
 }
 if (measuring) {
 const half = halves[n - warmupTicks < windowTicks / 2 ? 0 : 1];
-for (let i = 0; i < m; i++) { const v = Math.abs(X[i]); if (v > half[i]) half[i] = v; }
-for (let i = 0; i < md; i++) { const v = Math.abs(xd[i]); if (v > half[m + i]) half[m + i] = v; }
+for (let i = 0; i < m; i++) { const v = Math.abs(X[i]) * scaleX[i]; if (v > half[i]) half[i] = v; }
+for (let i = 0; i < md; i++) { const v = Math.abs(xd[i]) * scaleXd[i]; if (v > half[m + i]) half[m + i] = v; }
 }
 }
 for (let i = 0; i < m + md; i++) {
 if (halves[1][i] > 2 * fullScale && halves[1][i] > 2 * halves[0][i]) return { peaks: Array.from(peaks), tone: null, overloaded: true, ...wavesOut() };
 }
-const tone = outputIndex >= 0 && !atSamples ? ((aliasedFrequency(frequency) === 0 ? 1 : 2) * Math.hypot(re, im)) / window : null;
+const tone = outputIndex >= 0 && !atSamples ? lineAmplitude(Math.hypot(re, im), window, frequency * decimation) : null;
 const quantizerFits = rounding.map((q) => {
 const { vy, vv, yy, count } = fits.get(q.refdes);
 const gain = vv > 0 ? vy / vv : 1;
@@ -16692,13 +16687,13 @@ __exports.sweepLabels = sweepLabels;
 __exports.sweepValues = sweepValues;
 let Circuit; __bind(() => { ({ Circuit } = __require("src/core/model.js")); });
 let prepareSimulation; __bind(() => { ({ prepareSimulation } = __require("src/core/analysis/simulate.js")); });
-let aliasedFrequency, dbfsSpectrum, inBand, outputSpectrum, plotSpectrum, sineOnBin; __bind(() => { ({ aliasedFrequency, dbfsSpectrum, inBand, outputSpectrum, plotSpectrum, sineOnBin } = __require("src/core/analysis/spectrum.js")); });
+let dbfsSpectrum, inBand, lineAmplitude, outputSpectrum, plotSpectrum, sineOnBin; __bind(() => { ({ dbfsSpectrum, inBand, lineAmplitude, outputSpectrum, plotSpectrum, sineOnBin } = __require("src/core/analysis/spectrum.js")); });
 let dbfs; __bind(() => { ({ dbfs } = __require("src/core/analysis/frequency.js")); });
+let lcm; __bind(() => { ({ lcm } = __require("src/core/analysis/shared.js")); });
 const SPECTRUM_SEGMENTS = Object.freeze([4096, 8192, 16384, 32768, 65536]);
 const SPECTRUM_SEGMENT = 8192;
 const SPECTRUM_AVERAGES = 4;
 const testSine = (circuit, frequency, segment) => sineOnBin(frequency, segment, { exact: [...circuit.components.values()].some((c) => c.type === 'tone') });
-const gcd = (a, b) => (b ? gcd(b, a % b) : a);
 const NOISELESS_DB = 200;
 function simulatedSpectra({ circuit, options, amplitude, segment, nets, edges: band = [], scale = 'log' }) {
 const edges = band.map((f) => f * (options.clock || 1));
@@ -16708,7 +16703,7 @@ const all = { ...options, output: '', segment };
 const probe = prepareSimulation(drawing, all);
 if (!probe.ok) return { error: probe.error };
 const picked = nets.map((key) => probe.signals.findIndex((s) => s.key === key)).filter((i) => i >= 0);
-const slowest = picked.reduce((l, i) => { const t = probe.signals[i].ticks || 1; return (l * t) / gcd(l, t); }, 1);
+const slowest = picked.reduce((l, i) => lcm(l, probe.signals[i].ticks || 1), 1);
 const samples = SPECTRUM_AVERAGES * segment * slowest;
 const sim = prepareSimulation(drawing, { ...all, samples, warmup: samples / 4 });
 if (!sim.ok) return { error: sim.error };
@@ -16787,7 +16782,7 @@ const phase = 2 * Math.PI * frequency * k * decimation;
 re += samples[k] * Math.cos(phase);
 im -= samples[k] * Math.sin(phase);
 }
-return ((aliasedFrequency(frequency) === 0 ? 1 : 2) * Math.hypot(re, im)) / samples.length;
+return lineAmplitude(Math.hypot(re, im), samples.length, frequency * decimation);
 }
 function tallyMeasures(tally, fullScale) {
 const mean = tally.sum / tally.count;
@@ -16919,6 +16914,8 @@ function aliasedFrequency(frequency) {
 const r = frequency - Math.floor(frequency);
 return Math.min(r, 1 - r);
 }
+const oneSided = (frequency) => { const f = aliasedFrequency(frequency); return f === 0 || f === 0.5; };
+const lineAmplitude = (size, count, frequency) => ((oneSided(frequency) ? 1 : 2) * size) / count;
 function dbfsSpectrum(spectrum, fullScale) {
 const reference = (fullScale * spectrum.w1 / 2) ** 2;
 const q = spectrum.decimation || 1;
@@ -16934,16 +16931,17 @@ const { power, n, w2 } = spectrum;
 const q = spectrum.decimation || 1;
 const [f1, f2] = edges.length === 2 ? edges : [0, edges[0]];
 const tone = Math.round(aliasedFrequency(frequency * q) * n);
+const edge = !tone || tone === n / 2;
 let signal = 0;
 let noise = 0;
 for (let k = Math.max(tone ? 1 : 0, Math.ceil(f1 * q * n)); k <= Math.min(n / 2, Math.floor(f2 * q * n)); k++) {
-if (Math.abs(k - tone) <= 3) signal += tone || !k ? power[k] : 2 * power[k];
+if (Math.abs(k - tone) <= 3) signal += edge && k !== tone ? 2 * power[k] : power[k];
 else if (k > 2) noise += power[k];
 }
 if (!(noise > 0)) return null;
 const noiseDb = powerDb((4 * noise) / (n * w2 * fullScale ** 2));
 if (!(signal > 0)) return { sndr: null, enob: null, noiseDb };
-const sndr = powerDb(tone ? signal / noise : signal / (2 * noise));
+const sndr = powerDb(signal / (edge ? 2 * noise : noise));
 return { sndr, enob: (sndr - 1.76) / 6.02, noiseDb };
 }
 function plotSpectrum(spectrum, frequency, { bins = 600, scale = 'log' } = {}) {
@@ -16983,6 +16981,7 @@ bucket.push(point);
 flush();
 return out;
 }
+__exports.lineAmplitude = lineAmplitude;
 };
 
 __modules["src/core/analysis/step.js"] = function (__require, __exports) {
@@ -16991,7 +16990,7 @@ __exports.stepPlot = stepPlot;
 let delayTermsOf, denseCoefficients, hasDelays, numericRootsOf; __bind(() => { ({ delayTermsOf, denseCoefficients, hasDelays, numericRootsOf } = __require("src/core/analysis/signal-flow.js")); });
 let realize; __bind(() => { ({ realize } = __require("src/core/analysis/simulate.js")); });
 let expm, samplePath; __bind(() => { ({ expm, samplePath } = __require("src/core/analysis/sampling.js")); });
-let poleSettles; __bind(() => { ({ poleSettles } = __require("src/core/analysis/tolerance.js")); });
+let SAME_INSTANT, poleSettles; __bind(() => { ({ SAME_INSTANT, poleSettles } = __require("src/core/analysis/tolerance.js")); });
 const MAX_SAMPLES = 4000;
 function settlingSpan(value) {
 const { poles } = numericRootsOf(value);
@@ -16999,25 +16998,10 @@ if (!poles?.length) return null;
 if (!poles.every((p) => poleSettles(p, value.variable))) return null;
 if (value.variable === 'z') {
 const radius = Math.max(...poles.map((p) => Math.hypot(p.re, p.im)));
-return radius < 1e-6 ? 4 : Math.log(1e-3) / Math.log(radius);
+const delays = poles.filter((p) => Math.hypot(p.re, p.im) < 1e-6).length;
+return delays + (radius < 1e-6 ? 4 : Math.log(1e-3) / Math.log(radius));
 }
 return Math.log(1e3) / -Math.max(...poles.map((p) => p.re));
-}
-function zStep(value, count) {
-const num = denseCoefficients(value.numerator, 'z');
-const den = denseCoefficients(value.denominator, 'z');
-if (!num || !den || num.length > den.length) return null;
-const order = den.length - 1;
-const a = den.slice().reverse();
-const b = Array.from({ length: order + 1 }, (_, k) => num[order - k] || 0);
-const y = [];
-for (let n = 0; n < count; n++) {
-let acc = 0;
-for (let k = 0; k <= order; k++) if (n - k >= 0) acc += b[k];
-for (let k = 1; k <= order; k++) if (n - k >= 0) acc -= a[k] * y[n - k];
-y.push(acc / a[0]);
-}
-return y;
 }
 function filter(b, a, x) {
 const y = [];
@@ -17036,27 +17020,34 @@ if (!num || !den || num.length > den.length) return null;
 const order = den.length - 1;
 return { b: Array.from({ length: order + 1 }, (_, k) => num[order - k] || 0), a: den.slice().reverse() };
 }
+function zStep(value, count) {
+const z = zCoefficients(value);
+return z && filter(z.b, z.a, new Array(count).fill(1));
+}
+function sTerms(value) {
+if (hasDelays(value)) {
+const split = delayTermsOf(value);
+return split.ok ? split : null;
+}
+const den = denseCoefficients(value.denominator, 's');
+const num = denseCoefficients(value.numerator, 's');
+return den && num && { den, terms: [{ delay: 0, num }] };
+}
+function sampledStep(settle, span, stepOf) {
+const y = stepOf(Math.min(MAX_SAMPLES, Math.max(32, Math.ceil(span === null ? (settle === null ? 64 : 1.5 * settle) : span + 1))));
+return y && { unit: 'n', stairs: true, points: y.map((v, n) => ({ t: n, y: v })) };
+}
 function mixedStep(value, count) {
 const total = new Array(count).fill(0);
 const impulse = Array.from({ length: count }, (_, n) => (n === 0 ? 1 : 0));
 for (const term of value.terms) {
 const z = zCoefficients(term.z);
 if (!z || !term.s) return null;
-let den;
-let terms;
-if (hasDelays(term.s)) {
-const split = delayTermsOf(term.s);
-if (!split.ok) return null;
-({ den, terms } = split);
-} else {
-den = denseCoefficients(term.s.denominator, 's');
-const num = denseCoefficients(term.s.numerator, 's');
-if (!den || !num) return null;
-terms = [{ delay: 0, num }];
-}
+const path = sTerms(term.s);
+if (!path) return null;
 let sampled;
 try {
-sampled = samplePath({ den: [0, ...den], terms }, value.period);
+sampled = samplePath({ den: [0, ...path.den], terms: path.terms }, value.period);
 } catch {
 return null;
 }
@@ -17065,7 +17056,7 @@ filter(z.b, z.a, v).forEach((y, n) => { total[n] += y; });
 }
 return total.every(Number.isFinite) ? total : null;
 }
-function sStep(num, den, h, count) {
+function sStep(num, den, h, count, from) {
 const model = realize(num, den, h);
 const n = model.n;
 if (!n) return Array(count).fill(model.D);
@@ -17075,7 +17066,7 @@ if (j === n) return i === n - 1 ? 1 : 0;
 return model.A[i][j];
 }));
 const phi = expm(aug);
-let x = new Array(n).fill(0);
+let x = expm(aug.map((row) => row.map((v) => v * from))).slice(0, n).map((row) => row[n]);
 const y = [];
 for (let k = 0; k < count; k++) {
 y.push(model.C.reduce((sum, c, j) => sum + c * x[j], 0) + model.D);
@@ -17093,41 +17084,24 @@ function stepResponse(value, { span = null } = {}) {
 if (value?.kind === 'mixed') {
 const spans = value.terms.map((term) => settlingSpan(term.z));
 const settle = spans.some((span) => span === null) ? null : Math.max(0, ...spans);
-const count = Math.min(MAX_SAMPLES, Math.max(32, Math.ceil(span ?? (settle === null ? 64 : 1.5 * settle))));
-const y = mixedStep(value, count);
-return y && { unit: 'n', stairs: true, points: y.map((v, n) => ({ t: n, y: v })) };
+return sampledStep(settle, span, (count) => mixedStep(value, count));
 }
 if (!value || !value.numerator) return null;
-if (value.variable === 'z') {
-const settle = settlingSpan(value);
-const count = Math.min(MAX_SAMPLES, Math.max(32, Math.ceil(span ?? (settle === null ? 64 : 1.5 * settle))));
-const y = zStep(value, count);
-return y && { unit: 'n', stairs: true, points: y.map((v, n) => ({ t: n, y: v })) };
-}
-let terms;
-let den;
-if (hasDelays(value)) {
-const split = delayTermsOf(value);
-if (!split.ok) return null;
-den = split.den;
-terms = split.terms;
-} else {
-den = denseCoefficients(value.denominator, 's');
-const num = denseCoefficients(value.numerator, 's');
-if (!den || !num) return null;
-terms = [{ delay: 0, num }];
-}
+if (value.variable === 'z') return sampledStep(settlingSpan(value), span, (count) => zStep(value, count));
+const numbers = sTerms(value);
+if (!numbers) return null;
+const { den, terms } = numbers;
 if (terms.some((term) => term.num.length > den.length)) return null;
 const settle = settlingSpan({ ...value, numerator: value.denominator });
 const longest = Math.max(0, ...terms.map((term) => term.delay));
-const end = span ?? (settle === null ? 10 * Math.max(1, longest) : 1.5 * settle + longest);
+const end = span ?? (settle === null ? 10 * (longest || 1) : 1.5 * settle + longest);
 const count = 600;
 const h = end / (count - 1);
 const total = new Array(count).fill(0);
 for (const term of terms) {
-const y = sStep(term.num, den, h, count);
-const shift = Math.round(term.delay / h);
-for (let k = shift; k < count; k++) total[k] += y[k - shift];
+const first = Math.min(count, Math.max(0, Math.ceil(term.delay / h - SAME_INSTANT)));
+const y = sStep(term.num, den, h, count - first, Math.max(0, first - term.delay / h));
+y.forEach((v, k) => { total[first + k] += v; });
 }
 return { unit: 't', stairs: false, points: total.map((v, k) => ({ t: k * h, y: v })) };
 }
@@ -17409,8 +17383,7 @@ let resolveAnalysisContext, AC_GROUND; __bind(() => { ({ resolveAnalysisContext,
 let createRationalOps; __bind(() => { ({ createRationalOps } = __require("src/core/analysis/algebra-ops.js")); });
 let solveLinearSystem; __bind(() => { ({ solveLinearSystem } = __require("src/core/analysis/solve.js")); });
 let cancelCommonPolynomialFactor; __bind(() => { ({ cancelCommonPolynomialFactor } = __require("src/core/analysis/polynomial-gcd.js")); });
-let integer, polynomialCoefficients, rational, rationalFunction, substitute, symbol; __bind(() => { ({ integer, polynomialCoefficients, rational, rationalFunction, substitute, symbol } = __require("src/core/analysis/rational.js")); });
-let expressionSymbols; __bind(() => { ({ expressionSymbols } = __require("src/core/analysis/bode.js")); });
+let expressionSymbols, integer, polynomialCoefficients, rational, rationalFunction, substitute, symbol; __bind(() => { ({ expressionSymbols, integer, polynomialCoefficients, rational, rationalFunction, substitute, symbol } = __require("src/core/analysis/rational.js")); });
 let coefficientValue, numericRootsOf, transferTex; __bind(() => { ({ coefficientValue, numericRootsOf, transferTex } = __require("src/core/analysis/signal-flow.js")); });
 let parseGain; __bind(() => { ({ parseGain } = __require("src/core/transfer-function.js")); });
 let timingStateEnds, timingStates; __bind(() => { ({ timingStateEnds, timingStates } = __require("src/core/timing-diagram.js")); });
@@ -17816,7 +17789,6 @@ __exports.STRAY = STRAY;
 };
 
 __modules["src/core/analysis/test-frequency.js"] = function (__require, __exports) {
-__exports.continuousOnly = continuousOnly;
 __exports.swingTestFrequency = swingTestFrequency;
 __exports.naturalFrequency = naturalFrequency;
 __exports.blankFrequency = blankFrequency;
@@ -18176,6 +18148,7 @@ let solveMNA; __bind(() => { ({ solveMNA } = __require("src/core/analysis/solve.
 let compactRational; __bind(() => { ({ compactRational } = __require("src/core/analysis/compact.js")); });
 let applyApproximations, intrinsicallyDominates; __bind(() => { ({ applyApproximations, intrinsicallyDominates } = __require("src/core/analysis/approximation.js")); });
 let renderExpression; __bind(() => { ({ renderExpression } = __require("src/core/analysis/present.js")); });
+let expressionSymbols; __bind(() => { ({ expressionSymbols } = __require("src/core/analysis/rational.js")); });
 let compareNames; __bind(() => { ({ compareNames } = __require("src/core/compare-names.js")); });
 const STAGE_OPERATIONS = 30000;
 function reachable(edges, start, excluded = -1) {
@@ -18212,24 +18185,24 @@ const cuts = [...fromInput].filter((index) => index !== input && index !== outpu
 cuts.sort((a, b) => reachable(edges, a).has(b) ? -1 : 1);
 return { input, output, cuts, edges, reverse };
 }
+function coupledBlock(graph, index) {
+const backward = reachable(graph.reverse, index);
+return [...reachable(graph.edges, index)].filter((node) => backward.has(node));
+}
+function solveBlock(pipeline, rows, rhs, unknown, ops) {
+const solved = solveMNA({
+A: rows.map((row) => rows.map((column) => pipeline.system.A[row][column])),
+B: rows.map((row) => [rhs(row)]),
+unknowns: rows.map((row) => pipeline.system.unknowns[row]),
+}, { ops });
+return solved.ok ? compactRational(solved.columns[0][rows.indexOf(unknown)], ops) : null;
+}
 function drivingImpedance(pipeline, index, graph, ops) {
 if (index === graph.output) return pipeline.queries.outputImpedance.branchValue || pipeline.queries.outputImpedance.value;
-const forward = reachable(graph.edges, index);
-const backward = reachable(graph.reverse, index);
-const block = [...forward].filter((node) => backward.has(node));
-const local = block.indexOf(index);
-const system = {
-A: block.map((row) => block.map((column) => pipeline.system.A[row][column])),
-B: block.map((_, row) => [row === local ? ops.one : ops.zero]),
-unknowns: block.map((row) => pipeline.system.unknowns[row]),
-};
-const solved = solveMNA(system, { ops });
-return solved.ok ? compactRational(solved.columns[0][local], ops) : null;
+return solveBlock(pipeline, coupledBlock(graph, index), (row) => (row === index ? ops.one : ops.zero), index, ops);
 }
 function stageBlock(pipeline, index, previous, graph, ops) {
-const forward = reachable(graph.edges, index);
-const backward = reachable(graph.reverse, index);
-const block = [...forward].filter((node) => backward.has(node));
+const block = coupledBlock(graph, index);
 const upstream = pipeline.solution.columns[0][previous];
 const rhs = (row) => pipeline.system.A[row].reduce((sum, coefficient, column) => {
 if (block.includes(column) || ops.isZero(coefficient)) return sum;
@@ -18242,13 +18215,7 @@ return { block, rhs };
 }
 function blockGain(pipeline, index, previous, graph, ops) {
 const { block, rhs } = stageBlock(pipeline, index, previous, graph, ops);
-const system = {
-A: block.map((row) => block.map((column) => pipeline.system.A[row][column])),
-B: block.map((row) => [rhs(row)]),
-unknowns: block.map((row) => pipeline.system.unknowns[row]),
-};
-const solved = solveMNA(system, { ops });
-return solved.ok ? compactRational(solved.columns[0][block.indexOf(index)], ops) : null;
+return solveBlock(pipeline, block, rhs, index, ops);
 }
 function shortCircuitTransadmittance(pipeline, index, previous, graph, ops) {
 const { block, rhs } = stageBlock(pipeline, index, previous, graph, ops);
@@ -18327,16 +18294,6 @@ assumptions: [...new Set(stages.flatMap((stage) => [...stage.gm.assumptions, ...
 return null;
 }
 }
-function symbolNames(value, out = new Set()) {
-if (typeof value === 'string') out.add(value);
-else if (value?.kind === 'symbol') out.add(value.name);
-else if (value && typeof value === 'object') {
-for (const key of ['terms', 'factors']) for (const item of value[key] || []) symbolNames(item, out);
-for (const key of ['base', 'numerator', 'denominator']) symbolNames(value[key], out);
-}
-return out;
-}
-const namesAny = (value, names) => [...symbolNames(value)].some((name) => names.has(name));
 function buildTopologyIdentities(pipeline, options = {}) {
 const empty = { identities: [], stages: [] };
 if (options.topologicalPresentation === false || pipeline.queries.transfer.value?.kind !== 'rational'
@@ -18346,7 +18303,10 @@ const ops = createRationalOps({ variable: options.variable || 's', maxOperations
 try {
 const graph = findSignalCuts(pipeline, ops);
 const transconductances = new Set();
-for (const primitive of pipeline.selectedMna) if (primitive.kind === 'vccs') symbolNames(primitive.value, transconductances);
+for (const primitive of pipeline.selectedMna) if (primitive.kind === 'vccs') {
+if (typeof primitive.value === 'string') transconductances.add(primitive.value);
+else expressionSymbols(primitive.value, null, transconductances);
+}
 const stages = [];
 const identities = [];
 const gains = [];
@@ -18361,12 +18321,10 @@ const transadmittance = shortCircuitTransadmittance(pipeline, index, previous, g
 if (!transadmittance) return empty;
 const product = ops.mul(transadmittance, impedance);
 const gain = blockGain(pipeline, index, previous, graph, ops) || product;
-const active = namesAny(transadmittance, transconductances);
+const active = [...expressionSymbols(transadmittance, null)].some((name) => transconductances.has(name));
 if (active) identities.push({ kind: 'product', equivalent: product, operands: [transadmittance, impedance] });
 gains.push(gain);
-const forward = reachable(graph.edges, index);
-const backward = reachable(graph.reverse, index);
-const blockNodes = [...forward].filter((node) => backward.has(node)).map((node) => pipeline.system.unknowns[node]).filter((name) => name.startsWith('V('));
+const blockNodes = coupledBlock(graph, index).map((node) => pipeline.system.unknowns[node]).filter((name) => name.startsWith('V('));
 stages.push({
 from: pipeline.system.unknowns[previous], to: pipeline.system.unknowns[index],
 gain, transadmittance, impedance, active, blockNodes,
@@ -18582,13 +18540,6 @@ byOwner.get(label.owner).push(label);
 }
 return byOwner;
 }
-function pinNets(circuit) {
-const nets = new Map();
-for (const net of circuit.nets.values()) {
-for (const t of net.terminals) if (!nets.has(`${t.comp}.${t.term}`)) nets.set(`${t.comp}.${t.term}`, net);
-}
-return nets;
-}
 function drawingOf(circuit, refs, source, match, context) {
 const parts = new Map();
 const labels = new Map();
@@ -18664,7 +18615,7 @@ const netCache = new Map();
 const wanted = new Set(refs);
 return {
 labelsOf: (c) => { if (!labelCache.has(c)) labelCache.set(c, ownedLabels(c)); return labelCache.get(c); },
-netsOf: (c) => { if (!netCache.has(c)) netCache.set(c, pinNets(c)); return netCache.get(c); },
+netsOf: (c) => { if (!netCache.has(c)) netCache.set(c, c.netsByPin()); return netCache.get(c); },
 targetNets: [...circuit.nets.values()].filter((net) => net.terminals.some((t) => wanted.has(t.comp))),
 };
 }
@@ -18951,7 +18902,7 @@ for (const ref of found) used.add(ref);
 cells.push({ name: pattern.name, pattern, map, refs: found });
 }
 }
-const nets = pinNets(circuit);
+const nets = circuit.netsByPin();
 for (const ref of parts) {
 const component = circuit.components.get(ref);
 if (used.has(ref) || !isReferenceMarker(component)) continue;
@@ -18988,9 +18939,9 @@ if (net.terminals.some((t) => isReferenceMarker(circuit.components.get(t.comp)))
 return rails;
 }
 function railsAgree(pattern, match, circuit) {
-const patternNets = pinNets(pattern.circuit);
+const patternNets = pattern.circuit.netsByPin();
 const patternRails = railGroups(pattern.circuit);
-const nets = pinNets(circuit);
+const nets = circuit.netsByPin();
 const rails = railGroups(circuit);
 for (const ref of pattern.refs) {
 const to = match.parts.get(ref);
@@ -19016,7 +18967,7 @@ return pairs;
 function cellDrawing(circuit, cell, sources, { exact = false } = {}) {
 const cellParts = [...cell.map.values()];
 const rails = cell.refs.filter((ref) => !cellParts.includes(ref));
-const nets = pinNets(circuit);
+const nets = circuit.netsByPin();
 const pins = cellParts.flatMap((ref) => circuit.components.get(ref).terminalDefs.map((t) => `${ref}.${t.name}`));
 const ownNet = (pin) => (nets.has(pin) ? circuit.netGroupKey(nets.get(pin)) : null);
 const ownPairs = pinPairs(pins, ownNet);
@@ -19024,7 +18975,7 @@ const ownRails = railGroups(circuit);
 const ways = [];
 for (const [rank, source] of sources.entries()) {
 const exclude = source.circuit === circuit ? cell.refs : [];
-const sourceNets = pinNets(source.circuit);
+const sourceNets = source.circuit.netsByPin();
 const sourceRails = railGroups(source.circuit);
 for (const match of findTopology(cell.pattern.circuit, cell.pattern.refs, source.circuit, { exclude })) {
 if (!railsAgree(cell.pattern, match, source.circuit)) continue;
@@ -21187,14 +21138,14 @@ let captureComponentTerminalPositions, captureNetTerminalPositions, componentTer
 let TRANSFER_FUNCTION_ROLE, isTransferFunction; __bind(() => { ({ TRANSFER_FUNCTION_ROLE, isTransferFunction } = __require("src/core/transfer-function.js")); });
 let getSymbol, symbolTypeNames; __bind(() => { ({ getSymbol, symbolTypeNames } = __require("src/core/components/index.js")); });
 let GRID, onGrid, snap, ceilGrid; __bind(() => { ({ GRID, onGrid, snap, ceilGrid } = __require("src/core/grid.js")); });
-let applyTransform, fmt, rectsOverlap; __bind(() => { ({ applyTransform, fmt, rectsOverlap } = __require("src/core/geometry.js")); });
+let fmt, rectsOverlap; __bind(() => { ({ fmt, rectsOverlap } = __require("src/core/geometry.js")); });
 let balancedCrossCoupling, gateBodyCrossingAllowed, segThroughInterior, smartRoute; __bind(() => { ({ balancedCrossCoupling, gateBodyCrossingAllowed, segThroughInterior, smartRoute } = __require("src/core/router.js")); });
 let crossNetOverlaps; __bind(() => { ({ crossNetOverlaps } = __require("src/core/wiring.js")); });
 let unroutedPins, unroutedText; __bind(() => { ({ unroutedPins, unroutedText } = __require("src/core/unrouted-pins.js")); });
 let plainTexText, svgString; __bind(() => { ({ plainTexText, svgString } = __require("src/core/render.js")); });
 let plainNameText; __bind(() => { ({ plainNameText } = __require("src/core/tex-markup.js")); });
 let hiddenSupplyBarLabels; __bind(() => { ({ hiddenSupplyBarLabels } = __require("src/core/supply-bars.js")); });
-let MOS_SIZE_TYPES, formatMosSize, parseMosSize; __bind(() => { ({ MOS_SIZE_TYPES, formatMosSize, parseMosSize } = __require("src/core/mos-size.js")); });
+let MOS_TYPES, formatMosSize, parseMosSize; __bind(() => { ({ MOS_TYPES, formatMosSize, parseMosSize } = __require("src/core/mos-size.js")); });
 let VALUE_TYPES, replacedNameLabels, valueNumber; __bind(() => { ({ VALUE_TYPES, replacedNameLabels, valueNumber } = __require("src/core/part-value.js")); });
 let analyzeSmallSignal; __bind(() => { ({ analyzeSmallSignal } = __require("src/core/analysis/index.js")); });
 let placeSmallSignalModel, smallSignalSchematic; __bind(() => { ({ placeSmallSignalModel, smallSignalSchematic } = __require("src/core/analysis/model-schematic.js")); });
@@ -21228,13 +21179,6 @@ if (circuit.rerouteNet(net, 'refresh') === false) throw new Error('unable to rou
 }
 function rerouteNetsFor(circuit, refs, moved, options = {}) {
 if (rerouteTouchedNets(circuit, refs, moved, options) !== null) throw new Error('unable to route wire safely');
-}
-function pinDir(c, wx, wy) {
-const t = c.terminalDefs.find((term) => {
-const p = applyTransform(c.transform, term.x, term.y);
-return p.x === wx && p.y === wy;
-});
-return c.circuit._pinDir(c, t || {}, wx, wy);
 }
 const FLAG_ARITY = {
 caption: 1, missing: 0,
@@ -21443,7 +21387,12 @@ groups,
 }
 function evaluate(circuit) {
 const comps = [...circuit.components.values()];
-const annotated = (c) => c.type === 'solder';
+const parts = comps.filter((c) => c.type !== 'solder').map((comp) => ({ comp, body: comp.bboxWorld(), ink: comp.inkRectWorld() }));
+const netOfPin = circuit.netsByPin();
+const overlapPoints = (a, b) => [
+{ x: Math.max(a.x, b.x), y: Math.max(a.y, b.y) },
+{ x: Math.min(a.x + a.w, b.x + b.w), y: Math.min(a.y + a.h, b.y + b.h) },
+];
 const terminals = [];
 const dangling = [];
 const issues = [];
@@ -21457,8 +21406,8 @@ const violations = [];
 for (const c of comps) {
 for (const t of c.terminalDefs) {
 const w = c.terminalWorld(t.name);
-const net = circuit.netOfTerminal({ comp: c.refdes, term: t.name });
 const ref = `${c.refdes}.${t.name}`;
+const net = netOfPin.get(ref);
 const point = pointCopy(w);
 const pointKey = `${w.x},${w.y}`;
 if (!terminalRefsByPoint.has(pointKey)) terminalRefsByPoint.set(pointKey, []);
@@ -21468,7 +21417,7 @@ const message = `${ref}@(${w.x},${w.y}) off-grid`;
 violations.push(message);
 addIssue('grid-violation', message, { refs: [ref], points: [point], location: 'terminal' });
 }
-terminals.push({ ref: `${c.refdes}.${t.name}`, x: w.x, y: w.y, net: net ? net.id : null });
+terminals.push({ ref, x: w.x, y: w.y, net: net ? net.id : null });
 if (!net && !c.def.allowFloatingTerminals) {
 const message = `${ref}@(${w.x},${w.y})`;
 dangling.push(message);
@@ -21493,23 +21442,14 @@ addIssue('unrouted-pin', `no wire to ${message} on net ${netId}`, { refs: [ref],
 return message;
 });
 const overlaps = [];
-for (let i = 0; i < comps.length; i++) {
-for (let j = i + 1; j < comps.length; j++) {
-if (annotated(comps[i]) || annotated(comps[j])) continue;
-const a = comps[i].bboxWorld();
-const b = comps[j].bboxWorld();
-if (rectsOverlap(a, b)) {
-const refs = [comps[i].refdes, comps[j].refdes];
+for (let i = 0; i < parts.length; i++) {
+for (let j = i + 1; j < parts.length; j++) {
+const [a, b] = [parts[i], parts[j]];
+if (!rectsOverlap(a.body, b.body)) continue;
+const refs = [a.comp.refdes, b.comp.refdes];
 const message = refs.join('/');
 overlaps.push(message);
-addIssue('component-overlap', `overlapping bboxes ${message}`, {
-refs,
-points: [
-{ x: Math.max(a.x, b.x), y: Math.max(a.y, b.y) },
-{ x: Math.min(a.x + a.w, b.x + b.w), y: Math.min(a.y + a.h, b.y + b.h) },
-],
-});
-}
+addIssue('component-overlap', `overlapping bboxes ${message}`, { refs, points: overlapPoints(a.body, b.body) });
 }
 }
 const barHidden = hiddenSupplyBarLabels(circuit);
@@ -21537,34 +21477,30 @@ else if (!circuit._netLabelAnchorOnPath(net, label.anchorWorld()) && !circuit.ne
 malformed(`net label ${label.id} does not touch drawable net ${net.id}`);
 }
 }
-const overlapPoints = (a, b) => [
-{ x: Math.max(a.x, b.x), y: Math.max(a.y, b.y) },
-{ x: Math.min(a.x + a.w, b.x + b.w), y: Math.min(a.y + a.h, b.y + b.h) },
-];
-for (const label of labels) {
-const labelBox = label.inkRect();
-for (const comp of comps) {
-if (annotated(comp)) continue;
+const labelBoxes = labels.map((label) => label.inkRect());
+labels.forEach((label, index) => {
+const labelBox = labelBoxes[index];
+for (const { comp, ink } of parts) {
+if (!rectsOverlap(labelBox, ink)) continue;
 if (label.role === TRANSFER_FUNCTION_ROLE && label.owner === comp.refdes) continue;
 if (!comp.inkTouches(labelBox)) continue;
-const compBox = comp.inkRectWorld();
 const message = `label ${label.id} overlaps ${comp.refdes}(${comp.type})`;
 labelComponentOverlaps.push(message);
 addIssue('label-component-overlap', message, {
 refs: [label.id, comp.refdes],
-points: overlapPoints(labelBox, compBox),
+points: overlapPoints(labelBox, ink),
 labelId: label.id,
 componentRef: comp.refdes,
 });
 }
-}
+});
 for (let i = 0; i < labels.length; i++) {
 const a = labels[i];
-const aBox = a.inkRect();
+const aBox = labelBoxes[i];
 for (let j = i + 1; j < labels.length; j++) {
-const b = labels[j];
-const bBox = b.inkRect();
+const bBox = labelBoxes[j];
 if (!rectsOverlap(aBox, bBox)) continue;
+const b = labels[j];
 const refs = [a.id, b.id];
 const message = `labels ${refs.join('/')} overlap`;
 labelOverlaps.push(message);
@@ -21584,22 +21520,19 @@ const nets = [];
 for (const net of circuit.nets.values()) {
 nets.push({ id: net.id, name: net.name, n: net.terminals.length, length: net.length() });
 }
-const gatePassagesForNet = (net) => {
-const passages = [];
-for (const comp of comps) {
+const gatesOfNet = new Map();
+for (const { comp, body } of parts) {
 const gate = comp.terminalDefs.find((t) => t.direction === 'gate');
-if (!gate) continue;
-const gateNet = circuit.netOfTerminal({ comp: comp.refdes, term: gate.name });
-if (gateNet?.id !== net.id) continue;
+const net = gate && netOfPin.get(`${comp.refdes}.${gate.name}`);
+if (!net) continue;
 const point = comp.terminalWorld(gate.name);
-passages.push({ rect: comp.bboxWorld(), point, dir: pinDir(comp, point.x, point.y) });
+if (!gatesOfNet.has(net)) gatesOfNet.set(net, []);
+gatesOfNet.get(net).push({ rect: body, point, dir: circuit._pinDir(comp, gate, point.x, point.y) });
 }
-return passages.length >= 2 ? passages : [];
-};
 const boxViolations = [];
 const diagonalViolations = [];
 for (const net of circuit.nets.values()) {
-const gateEnv = { gatePassages: gatePassagesForNet(net) };
+const gateEnv = { gatePassages: gatesOfNet.get(net) || [] };
 for (const pts of evaluationPaths(net)) {
 for (let i = 1; i < pts.length; i++) {
 const a = pts[i - 1];
@@ -21614,11 +21547,8 @@ points: [pointCopy(a), pointCopy(b)],
 netId: net.id,
 });
 }
-for (const comp of comps) {
-if (annotated(comp) || comp.behindWires) continue;
-const compBox = comp.bboxWorld();
-if (segThroughInterior(a, b, compBox) &&
-!gateBodyCrossingAllowed(a, b, compBox, gateEnv)) {
+for (const { comp, body } of parts) {
+if (segThroughInterior(a, b, body) && !comp.behindWires && !gateBodyCrossingAllowed(a, b, body, gateEnv)) {
 const message = `net ${net.id} seg (${a.x},${a.y})-(${b.x},${b.y}) through ${comp.refdes}(${comp.type}) bbox`;
 boxViolations.push(message);
 addIssue('wire-through-body', message, {
@@ -21913,7 +21843,7 @@ const unroutedBefore = new Set(unroutedPins(circuit).map(({ ref }) => ref));
 try {
 return withUnroutedWarning(circuit, runLine(circuit, line, io), unroutedBefore);
 } catch (error) {
-if (JSON.stringify(circuit.toJSON()) !== before) circuit.become(JSON.parse(before));
+if (JSON.stringify(circuit.toJSON()) !== before) circuit.become(JSON.parse(before), { settled: true });
 throw error;
 }
 }
@@ -22078,6 +22008,7 @@ return muxInputCount(value);
 }
 function dispatch(circuit, cmd, pos, flags, io) {
 const result = (text, data, mutated = false) => ({ text, json: data, mutated });
+if (cmd === 'analysis') cmd = 'analyze';
 if (cmd === 'help') return result(commandHelp(), null);
 if (cmd === 'version') return result(`Mosfeteer 0.1.0 (grid = ${GRID})`, null);
 if (cmd === 'clear') {
@@ -22129,7 +22060,7 @@ lines.push('no dangling terminals, no bbox overlaps, all on grid');
 }
 return result(lines.join('\n'), rep, false);
 }
-if ((cmd === 'analyze' || cmd === 'analysis') && ['signal-flow', 'signalflow', 'sfg'].includes(pos[0])) {
+if (cmd === 'analyze' && ['signal-flow', 'signalflow', 'sfg'].includes(pos[0])) {
 const output = flags.output?.[0] || pos[1];
 const sources = {};
 for (const ref of list(flags.input)) sources[ref] = 'input';
@@ -22155,7 +22086,7 @@ entry.equation,
 ]);
 return result([...lines, ...annotated].join('\n'), { variable: report.variable, output: report.output, entries: report.entries.map(({ value, ...entry }) => entry) }, annotated.length > 0);
 }
-if ((cmd === 'analyze' || cmd === 'analysis') && pos[0] === 'logic') {
+if (cmd === 'analyze' && pos[0] === 'logic') {
 if (pos.length > 1) throw new Error('usage: analyze logic [--clock NET] [--annotate]');
 const report = analyzeLogic(circuit, { clock: flags.clock?.[0] });
 if (!report.ok) throw new Error(report.error);
@@ -22205,21 +22136,20 @@ const listing = { outputs: synthesized.outputs.map(({ name, tex, enableTex }) =>
 if (flags.print && flags.annotate) throw new Error('--print draws nothing: leave out --annotate, or --print');
 if (flags.print) return result([...lines, summary].join('\n'), listing);
 const annotated = flags.annotate ? annotateTables(circuit, [synthesisTable(spec), synthesisEquations(synthesized)], ['the table does not fit on the drawing (64 rows, 16 columns at most)', 'no output has an expression']) : [];
-const at = flags.at ? { x: Number(flags.at[0]), y: Number(flags.at[1]) } : null;
-if (at && !(Number.isFinite(at.x) && Number.isFinite(at.y))) throw new Error('--at takes X Y');
+const at = atFlag(flags);
 const { refs } = drawSynthesis(circuit, synthesized, { at });
 return result([...lines, `drew ${summary}`, ...annotated].join('\n'), { ...listing, refs }, true);
 }
-if ((cmd === 'analyze' || cmd === 'analysis') && ['switched-cap', 'switchedcap', 'sc'].includes(pos[0])) {
+if (cmd === 'analyze' && ['switched-cap', 'switchedcap', 'sc'].includes(pos[0])) {
 return switchedCapCommand(circuit, pos.slice(1), flags, result);
 }
-if ((cmd === 'analyze' || cmd === 'analysis') && pos[0] === 'bode') {
+if (cmd === 'analyze' && pos[0] === 'bode') {
 return bodeCommand(circuit, pos.slice(1), flags, result);
 }
-if ((cmd === 'analyze' || cmd === 'analysis') && ['equations', 'all'].includes(pos[0])) {
+if (cmd === 'analyze' && ['equations', 'all'].includes(pos[0])) {
 return smallSignalEquationsCommand(circuit, pos.slice(1), flags, result);
 }
-if (cmd === 'analyze' || cmd === 'analysis') {
+if (cmd === 'analyze') {
 const subject = pos.shift();
 const quantity = {
 'input-impedance': 'input', rin: 'input', zin: 'input',
@@ -22236,21 +22166,13 @@ const usage = 'usage: analyze <model|input-impedance|output-impedance|transfer-f
 if (!quantity) throw new Error(usage);
 const target = pos.shift();
 if (!target || pos.length) throw new Error(usage);
-const deviceRegions = {};
-for (const entry of list(flags['device-region'])) {
-const match = entry.match(/^([^:=\s]+)\s*[:=]\s*([^:=\s]+)$/);
-if (!match || match[2].toLowerCase() !== 'triode') {
-throw new Error('--device-region expects REF=triode');
-}
-deviceRegions[match[1]] = { region: 'triode' };
-}
 const analysisOptions = {
 input: quantity === 'input' ? target : flags.input?.[0],
 output: quantity === 'input' || quantity === 'loop' ? flags.output?.[0] : target,
 ...(quantity === 'loop' ? { loopGain: { at: target } } : {}),
 ...(flags.reference ? { reference: flags.reference[0] } : {}),
 ...(flags['ac-ground'] ? { acGrounds: list(flags['ac-ground']) } : {}),
-...(Object.keys(deviceRegions).length ? { deviceRegions } : {}),
+...(flags['device-region'] ? { deviceRegions: deviceRegionsFlag(flags) } : {}),
 ...(flags['ignore-channel-length-modulation'] ? { neglectChannelLengthModulation: true } : {}),
 ...(flags['ignore-body-effect'] ? { neglectBodyEffect: true } : {}),
 ...(flags['gmro-large'] ? { highIntrinsicGain: true } : {}),
@@ -22312,13 +22234,8 @@ if (cmd === 'add') {
 const type = pos[0];
 getSymbol(type);
 const refdes = pos[1];
-let x;
-let y;
-if (flags.at) {
-x = Number(flags.at[0]);
-y = Number(flags.at[1]);
-if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error('--at expects numeric X Y');
-} else {
+let { x, y } = atFlag(flags) || {};
+if (!flags.at) {
 const b = circuit.bounds();
 x = b.w > 0 || b.h > 0 ? ceilGrid(b.x + b.w) + GRID : 0;
 y = b.w > 0 || b.h > 0 ? snap(b.y) : 0;
@@ -22473,7 +22390,7 @@ const spec = words.join(' ');
 const off = spec.toLowerCase() === 'off';
 if (spec && !off) parseMosSize(spec);
 for (const c of parts) {
-if (!MOS_SIZE_TYPES.has(c.type)) throw new Error(`${c.refdes} is not a transistor. Only MOS parts have a size.`);
+if (!MOS_TYPES.has(c.type)) throw new Error(`${c.refdes} is not a transistor. Only MOS parts have a size.`);
 if (!spec && placement && !c.size) throw new Error(`${c.refdes} has no size to show. Give it a size, for example size ${c.refdes} 2u/400n.`);
 }
 const describe = (c) => (c.size
@@ -22491,8 +22408,7 @@ return report();
 }
 if (cmd === 'partstable') {
 const parts = pos.flatMap((word) => word.split(',')).filter((word) => word && word.toLowerCase() !== 'all');
-const at = flags.at ? { x: Number(flags.at[0]), y: Number(flags.at[1]) } : null;
-if (at && !(Number.isFinite(at.x) && Number.isFinite(at.y))) throw new Error('usage: partstable [refdes ...] [--at X Y]');
+const at = atFlag(flags);
 const box = addPartsTable(circuit, { parts, at });
 const listed = partsTableParts(circuit, box.table).map((c) => c.refdes);
 return result(`parts table ${box.id} at ${pp(box.anchor.x, box.anchor.y)}: ${listed.join(', ') || 'no sized parts yet'}`, { id: box.id, parts: listed }, true);
@@ -22811,19 +22727,9 @@ const renamed = [];
 for (const item of flags.rename ? String(flags.rename[0]).split(',').map((text) => text.trim()).filter(Boolean) : []) {
 const at = item.indexOf('=');
 if (at <= 0) throw new Error(`--rename takes OLD=NEW, not "${item}"`);
-try {
 renamed.push(renameTimingSignal(circuit, item.slice(0, at).trim(), item.slice(at + 1).trim()));
-} catch (err) {
-for (const { from, to } of renamed.reverse()) renameTimingSignal(circuit, to, from);
-throw err;
 }
-}
-try {
 return timingCommand(circuit, pos, flags, renamed);
-} catch (err) {
-for (const { from, to } of renamed.reverse()) renameTimingSignal(circuit, to, from);
-throw err;
-}
 }
 if (cmd === 'switch') {
 const [ref, state] = pos;
@@ -22852,12 +22758,8 @@ if (cmd === 'load') {
 const file = flags.file ? flags.file[0] : pos[0];
 if (!file) throw new Error('usage: load <file>');
 if (!io?.readTextFile) return result('load requires CLI (file I/O)', null);
-const data = JSON.parse(io.readTextFile(file));
-const fresh = Circuit.fromJSON(data);
-circuit.components = fresh.components;
-circuit.nets = fresh.nets;
-circuit.labels = fresh.labels;
-return result(`loaded state from ${file}`, fresh.toJSON(), true);
+circuit.become(JSON.parse(io.readTextFile(file)));
+return result(`loaded state from ${file}`, circuit.toJSON(), true);
 }
 throw new Error(`unknown command "${cmd}" (try: help)`);
 }
@@ -22874,6 +22776,19 @@ lines.push(`${updated ? 'updated' : 'annotated'} the ${table.source} ${table.kin
 return lines;
 }
 const list = (values) => (values || []).flatMap((value) => value.split(',')).map((value) => value.trim()).filter(Boolean);
+function atFlag(flags) {
+if (!flags.at) return null;
+const [x, y] = flags.at.map(Number);
+if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error('--at X Y takes two numbers');
+return { x, y };
+}
+function deviceRegionsFlag(flags) {
+return Object.fromEntries(list(flags['device-region']).map((entry) => {
+const match = entry.match(/^([^:=\s]+)\s*[:=]\s*([^:=\s]+)$/);
+if (!match || match[2].toLowerCase() !== 'triode') throw new Error('--device-region expects REF=triode');
+return [match[1], { region: 'triode' }];
+}));
+}
 const EQUATIONS_USAGE = 'usage: analyze equations OUTPUT --input NET [--ac-ground NET,...] [--device-region REF=triode,...] [--transfer Av,Zm,Gm,Ai] [--noise thermal,flicker,output] [--noise-sources REF,...] [--loop AT] [--set OPTION=on|off,...] [--ignore-channel-length-modulation] [--ignore-body-effect] [--gmro-large] [--dominant-pole] [--exclude TITLE,...] [--annotate]';
 const SET_OPTIONS = Object.fromEntries(Object.keys(ANALYSIS_OPTION_DEFAULTS)
 .filter((name) => typeof ANALYSIS_OPTION_DEFAULTS[name] === 'boolean')
@@ -22905,13 +22820,7 @@ const unknown = names.find((name) => !['Av', 'Zm', 'Gm', 'Ai'].includes(name));
 if (unknown) throw new Error(`--transfer: "${unknown}" is not one of Av, Zm, Gm, Ai`);
 options.transferFunctions = names;
 }
-const deviceRegions = {};
-for (const entry of list(flags['device-region'])) {
-const match = entry.match(/^([^:=\s]+)\s*[:=]\s*([^:=\s]+)$/);
-if (!match || match[2].toLowerCase() !== 'triode') throw new Error('--device-region expects REF=triode');
-deviceRegions[match[1]] = { region: 'triode' };
-}
-options.deviceRegions = deviceRegions;
+options.deviceRegions = deviceRegionsFlag(flags);
 return { input, output, acGrounds: list(flags['ac-ground']), options };
 }
 function smallSignalEquationsCommand(circuit, pos, flags, result) {
@@ -23289,8 +23198,7 @@ const traces = inPlotUnits(box.plot, plot.traces.map(({ label, points }) => ({ l
 appendPlotTraces(circuit, box, traces, { file: plot.file });
 return result(`added ${plot.traces.length} trace${plot.traces.length === 1 ? '' : 's'} from ${plot.file || file} to ${box.id}`, box.toJSON(), true);
 }
-const at = flags.at ? { x: Number(flags.at[0]), y: Number(flags.at[1]) } : null;
-if (at && !(Number.isFinite(at.x) && Number.isFinite(at.y))) throw new Error('--at X Y takes two numbers');
+const at = atFlag(flags);
 const { box } = placeDataPlot(circuit, plot, { at });
 return result(`plotted ${plot.traces.length} trace${plot.traces.length === 1 ? '' : 's'} from ${plot.file || file} as ${box.id}`, box.toJSON(), true);
 }
@@ -23313,8 +23221,7 @@ if (into) {
 appendPlotTraces(circuit, into, [trace]);
 return result(`added ${trace.label} to ${into.id}: ${trace.points.length} points`, into.toJSON(), true);
 }
-const at = flags.at ? { x: Number(flags.at[0]), y: Number(flags.at[1]) } : null;
-if (at && !(Number.isFinite(at.x) && Number.isFinite(at.y))) throw new Error('--at X Y takes two numbers');
+const at = atFlag(flags);
 const { box } = placeDataPlot(circuit, expressionPlot([trace]), { at });
 return result(`plotted ${trace.label} as ${box.id}: ${trace.points.length} points`, box.toJSON(), true);
 }
@@ -25637,6 +25544,27 @@ function dataPlotOf(box) {
 if (box?.plot?.kind !== 'data') throw new Error(`"${box?.id}" is not a data plot`);
 return box.plot;
 }
+function panePlotOf(box) {
+if (!takesFileTraces(box)) throw new Error(`"${box?.id}" has no panes`);
+return box.plot;
+}
+function severalPanes(plot) {
+const layout = paneLayout(plot);
+if (layout.panes.length < 2) throw new Error('the plot has one pane: move a trace to a pane of its own first');
+return layout;
+}
+function installPlot(box, plot) {
+const next = normalizePlot(plot);
+if (!next || JSON.stringify(next) === JSON.stringify(box.plot)) return false;
+box.plot = next;
+return true;
+}
+function installPanes(box, plot) {
+const had = hasPanes(box.plot);
+if (!installPlot(box, plot)) return false;
+restackRows(box.circuit, box, had);
+return true;
+}
 function setDataPlotAxis(box, axis, { label, scale, pane = 0 } = {}) {
 const plot = dataPlotOf(box);
 if (axis !== 'x' && axis !== 'y') throw new Error('the axis is x or y');
@@ -25644,10 +25572,7 @@ if (scale !== undefined && scale !== 'log' && scale !== 'linear') throw new Erro
 const layout = paneOf(plot, pane);
 const own = layout.panes[pane];
 own[axis] = { ...own[axis], ...(label !== undefined ? { label } : {}), ...(scale ? { scale } : {}) };
-const next = normalizePlot(withPaneLayout(plot, layout));
-if (JSON.stringify(next) === JSON.stringify(plot)) return false;
-box.plot = next;
-return true;
+return installPlot(box, withPaneLayout(plot, layout));
 }
 function setDataPlotView(box, axis, range, { pane = 0 } = {}) {
 const plot = dataPlotOf(box);
@@ -25660,10 +25585,7 @@ const view = { ...(own.view || {}) };
 if (range) view[axis] = range;
 else delete view[axis];
 own.view = Object.keys(view).length ? view : undefined;
-const next = normalizePlot(withPaneLayout(plot, layout));
-if (JSON.stringify(next) === JSON.stringify(plot)) return false;
-box.plot = next;
-return true;
+return installPlot(box, withPaneLayout(plot, layout));
 }
 function paneOf(plot, pane) {
 const layout = paneLayout(plot);
@@ -25671,55 +25593,29 @@ if (!Number.isInteger(pane) || !layout.panes[pane]) throw new Error(`no pane ${p
 return layout;
 }
 function placePlotTrace(box, id, target, side = 'into') {
-const plot = box?.plot;
-if (!takesFileTraces(box)) throw new Error(`"${box?.id}" has no panes`);
+const plot = panePlotOf(box);
 const count = traceIdCount(plot);
 if (!Number.isInteger(id) || id < 0 || id >= count) throw new Error(`no trace ${id + 1} (the plot has ${count})`);
 if (plot.kind === 'response' && plot.traces[id]?.phaseOf !== undefined) throw new Error(`trace ${id + 1} is a phase: it stays in its pane`);
 const layout = paneOf(plot, target);
 const trace = id < ownTraceCount(plot) ? (plot.traces || [])[id] : plot.extra[id - ownTraceCount(plot)];
 const label = plot.kind === 'data' ? trace?.label || '' : null;
-const next = normalizePlot(withPaneLayout(plot, placeTrace(layout, id, target, side, { yLabel: label }).layout));
-if (JSON.stringify(next) === JSON.stringify(plot)) return false;
-const had = hasPanes(box.plot);
-box.plot = next;
-restackRows(box.circuit, box, had);
-return true;
+return installPanes(box, withPaneLayout(plot, placeTrace(layout, id, target, side, { yLabel: label }).layout));
 }
 function swapPlotPanes(box, a, b) {
-const plot = box?.plot;
-if (!takesFileTraces(box)) throw new Error(`"${box?.id}" has no panes`);
-const layout = paneLayout(plot);
-if (layout.panes.length < 2) throw new Error('the plot has one pane: move a trace to a pane of its own first');
-const next = normalizePlot(withPaneLayout(plot, swapPanes(layout, a, b).layout));
-if (JSON.stringify(next) === JSON.stringify(plot)) return false;
-const had = hasPanes(box.plot);
-box.plot = next;
-restackRows(box.circuit, box, had);
-return true;
+const plot = panePlotOf(box);
+const layout = severalPanes(plot);
+return installPanes(box, withPaneLayout(plot, swapPanes(layout, a, b).layout));
 }
 function setPlotShare(box, { x, y } = {}) {
-const plot = box?.plot;
-if (!takesFileTraces(box)) throw new Error(`"${box?.id}" has no panes`);
-const layout = paneLayout(plot);
-if (layout.panes.length < 2) throw new Error('the plot has one pane: move a trace to a pane of its own first');
+const plot = panePlotOf(box);
+const layout = severalPanes(plot);
 layout.share = { x: x ?? layout.share.x, y: y ?? layout.share.y };
-const next = normalizePlot(withPaneLayout(plot, layout));
-if (JSON.stringify(next) === JSON.stringify(plot)) return false;
-const had = hasPanes(box.plot);
-box.plot = next;
-restackRows(box.circuit, box, had);
-return true;
+return installPanes(box, withPaneLayout(plot, layout));
 }
 function setPlotLayout(box, layout) {
-const plot = box?.plot;
-if (!takesFileTraces(box)) throw new Error(`"${box?.id}" has no panes`);
-const next = normalizePlot(withPaneLayout(plot, layout));
-if (!next || JSON.stringify(next) === JSON.stringify(plot)) return false;
-const had = hasPanes(box.plot);
-box.plot = next;
-restackRows(box.circuit, box, had);
-return true;
+const plot = panePlotOf(box);
+return installPanes(box, withPaneLayout(plot, layout));
 }
 function traceSlot(box, circuit, id) {
 const plot = box?.plot;
@@ -25888,10 +25784,7 @@ function setPlotCursors(box, cursors) {
 const plot = box?.plot;
 if (!plot || !takesFileTraces(box)) throw new Error(`"${box?.id}" takes no markers`);
 const { cursors: _cursors, cursorValues: _values, ...rest } = plot;
-const next = normalizePlot({ ...rest, cursors });
-if (JSON.stringify(next) === JSON.stringify(plot)) return false;
-box.plot = next;
-return true;
+return installPlot(box, { ...rest, cursors });
 }
 function joinFiles(...names) {
 const files = [...new Set(names.flatMap((name) => String(name || '').split(', ')).filter(Boolean))];
@@ -26610,9 +26503,9 @@ function createDocument(kind = 'circuit') {
 if (kind === 'circuit' || kind === 'schematic') return new Circuit();
 throw new Error(`unknown document kind "${kind}"`);
 }
-function loadDocument(data) {
+function loadDocument(data, options) {
 documentKind(data);
-return Circuit.fromJSON(data);
+return Circuit.fromJSON(data, options);
 }
 function renderDocument(document, options = {}) { return svgString(document, options); }
 function relinkDocumentState(state, from, to) {
@@ -28213,6 +28106,7 @@ __exports.componentLabelText = componentLabelText;
 __exports.normalizeImage = normalizeImage;
 __exports.pictureName = pictureName;
 __exports.normalizeTimingSpec = normalizeTimingSpec;
+__exports.renamedTimingRow = renamedTimingRow;
 __exports.normalizePlot = normalizePlot;
 __exports.leastEvery = leastEvery;
 __exports.diagonalDraftPath = diagonalDraftPath;
@@ -28240,14 +28134,14 @@ let busGroupName, busGroupsWithin, busWidth, isBusName, netNameParts, netNameSpe
 let DEFAULT_INK, LABEL_FONT_SIZES, TABLE_RULE_ROOM_EM, colorToken, labelFontSize, strokeWidth; __bind(() => { ({ DEFAULT_INK, LABEL_FONT_SIZES, TABLE_RULE_ROOM_EM, colorToken, labelFontSize, strokeWidth } = __require("src/core/style.js")); });
 let cloneLiteralPath, clonePath, crossNetOverlaps, hasPositiveBranchOverlap, joinBranchEnds, junctionPoints, normalizePath, pathLength, pointOnPath, reduceBranches, samePolylineSet, splitBranchAt, splitByComponent, validateWiring, wireSegments; __bind(() => { ({ cloneLiteralPath, clonePath, crossNetOverlaps, hasPositiveBranchOverlap, joinBranchEnds, junctionPoints, normalizePath, pathLength, pointOnPath, reduceBranches, samePolylineSet, splitBranchAt, splitByComponent, validateWiring, wireSegments } = __require("src/core/wiring.js")); });
 let bentPolyline, curvedArrowGeometry, defaultArrowhead, normalizeArrowhead, polylineArrowheadStyles, polylineArrowheadValue, timingBreakGeometry; __bind(() => { ({ bentPolyline, curvedArrowGeometry, defaultArrowhead, normalizeArrowhead, polylineArrowheadStyles, polylineArrowheadValue, timingBreakGeometry } = __require("src/core/line-style.js")); });
-let SWITCH_TYPES, beatsFromJSON, beatsToJSON, renameBeatHighlightKey, renameBeatObject, carryBeatSwitchKey, isTexSource, switchGroupKey, switchKeyFor, switchState, switchesOf, complementSwitches, invertBeatSwitchKey; __bind(() => { ({ SWITCH_TYPES, beatsFromJSON, beatsToJSON, renameBeatHighlightKey, renameBeatObject, carryBeatSwitchKey, isTexSource, switchGroupKey, switchKeyFor, switchState, switchesOf, complementSwitches, invertBeatSwitchKey } = __require("src/core/beats.js")); });
+let SWITCH_TYPES, beatsFromJSON, beatsToJSON, renameBeatHighlightKey, renameBeatObject, carryBeatSwitchKey, isTexSource, samePhase, switchGroupKey, switchKeyFor, switchState, switchesOf, complementSwitches, invertBeatSwitchKey; __bind(() => { ({ SWITCH_TYPES, beatsFromJSON, beatsToJSON, renameBeatHighlightKey, renameBeatObject, carryBeatSwitchKey, isTexSource, samePhase, switchGroupKey, switchKeyFor, switchState, switchesOf, complementSwitches, invertBeatSwitchKey } = __require("src/core/beats.js")); });
 let TRANSFER_FUNCTION_ROLE, TRANSFER_FUNCTION_TYPES, ditherValueText, gainDisplay, gainFitsInside, isCoefficientBlock, isRateChanger, parseDither, parseGain, parseLevels, parseRate, parseTone, readTransferFunction, toneValueText, transferFunctionDisplay, transferFunctionLines; __bind(() => { ({ TRANSFER_FUNCTION_ROLE, TRANSFER_FUNCTION_TYPES, ditherValueText, gainDisplay, gainFitsInside, isCoefficientBlock, isRateChanger, parseDither, parseGain, parseLevels, parseRate, parseTone, readTransferFunction, toneValueText, transferFunctionDisplay, transferFunctionLines } = __require("src/core/transfer-function.js")); });
 let normalizePartsTable, partsTableKey, partsTableLayout; __bind(() => { ({ normalizePartsTable, partsTableKey, partsTableLayout } = __require("src/core/parts-table.js")); });
 let normalizeFigure; __bind(() => { ({ normalizeFigure } = __require("src/core/figures.js")); });
 let cellText, parseTabular; __bind(() => { ({ cellText, parseTabular } = __require("src/core/tabular.js")); });
 let fanStacks, normalizeStack, segmentEnters, stackRects, stackedBoxes, wireEchoes; __bind(() => { ({ fanStacks, normalizeStack, segmentEnters, stackRects, stackedBoxes, wireEchoes } = __require("src/core/box-stack.js")); });
 let PART_VALUE_ROLE, VALUE_LABEL_MODES, VALUE_TYPES, valueLabelTex; __bind(() => { ({ PART_VALUE_ROLE, VALUE_LABEL_MODES, VALUE_TYPES, valueLabelTex } = __require("src/core/part-value.js")); });
-let MOS_SIZE_OFFSET, MOS_SIZE_ROLE, MOS_SIZE_TYPES, mosSizeTex, normalizeMosSize, parseMosSize; __bind(() => { ({ MOS_SIZE_OFFSET, MOS_SIZE_ROLE, MOS_SIZE_TYPES, mosSizeTex, normalizeMosSize, parseMosSize } = __require("src/core/mos-size.js")); });
+let MOS_SIZE_OFFSET, MOS_SIZE_ROLE, MOS_TYPES, mosSizeTex, normalizeMosSize, parseMosSize; __bind(() => { ({ MOS_SIZE_OFFSET, MOS_SIZE_ROLE, MOS_TYPES, mosSizeTex, normalizeMosSize, parseMosSize } = __require("src/core/mos-size.js")); });
 let cursorsOf; __bind(() => { ({ cursorsOf } = __require("src/core/plot-cursors.js")); });
 let readPanes, traceIdCount; __bind(() => { ({ readPanes, traceIdCount } = __require("src/core/plot-panes.js")); });
 let MAX_DATA_TRACES; __bind(() => { ({ MAX_DATA_TRACES } = __require("src/core/csv-data.js")); });
@@ -28870,7 +28764,6 @@ return String(value ?? '')
 .replace(/(^|[^\\])\|\|/g, '$1\\|\\|');
 }
 const INTERFACE_PIN_TYPES = new Set(['input', 'output', 'inputoutput', 'port']);
-const MOS_ANALYSIS_TYPES = new Set(['nmos', 'pmos', 'nmosb', 'pmosb']);
 function normalizeComponentRefdes(value) {
 const raw = String(value ?? '').trim();
 if (!raw) return '';
@@ -28937,6 +28830,19 @@ const { slot, gaps, lead, arrows, marks, spans, breaks, analog: curve, busWave: 
 return [{ source: row.source.slice(0, 200), ...own }];
 });
 return { ...settings, rows };
+}
+function renamedTimingRow(spec, from, to, source) {
+const row = (key) => (samePhase(key, from) ? to : key);
+const edge = (ref) => ({ ...ref, row: row(ref.row) });
+const ends = (item) => ({ ...item, from: edge(item.from), to: edge(item.to) });
+return normalizeTimingSpec({
+...spec,
+rows: spec.rows.map((item) => (samePhase(item.phase, from) ? { ...item, source, phase: to } : item)),
+...(Array.isArray(spec.gaps) ? { gaps: spec.gaps.map((pair) => pair.map(row)) } : {}),
+...(spec.arrows ? { arrows: spec.arrows.map(ends) } : {}),
+...(spec.spans ? { spans: spec.spans.map(ends) } : {}),
+...(spec.marks ? { marks: spec.marks.map(edge) } : {}),
+});
 }
 function normalizeTiming(timing) {
 if (!timing || typeof timing !== 'object' || typeof timing.phase !== 'string' || !timing.phase) return null;
@@ -30015,7 +29921,7 @@ this.negativeInputs = new Set(
 .filter((name) => signalInputNames.has(name)),
 );
 this.link = normalizeDesignLink(opts.link);
-this.size = MOS_SIZE_TYPES.has(type) ? normalizeMosSize(opts.size) : null;
+this.size = MOS_TYPES.has(type) ? normalizeMosSize(opts.size) : null;
 this.valueLabel = VALUE_TYPES.has(type) && VALUE_LABEL_MODES.has(opts.valueLabel) ? opts.valueLabel : null;
 this.waveform = WAVEFORM_TYPES.has(type) && Object.hasOwn(SOURCE_WAVEFORMS, opts.waveform) ? opts.waveform : null;
 const span = opts.blockTerminals ? (v) => Math.max(2 * GRID, snap(v)) : blockSpan;
@@ -30588,6 +30494,10 @@ label.clearRenderedTextBounds();
 }
 const after = switchGroupKey(component);
 if (after !== before) {
+const rows = phase && !switchesOf(this, before).length ? this.timing?.rows || [] : [];
+if (rows.some((row) => !row.signal && samePhase(row.phase, before)) && !rows.some((row) => samePhase(row.phase, after))) {
+this.timing = renamedTimingRow(this.timing, before, after, phase);
+}
 const peers = switchesOf(this, after).filter((other) => other !== component);
 const inverse = peers.length || !component.value ? [] : complementSwitches(this, after).filter((other) => other !== component);
 if (peers.length) {
@@ -30654,6 +30564,7 @@ if (clipped?.[current]) { clipped[next] = clipped[current]; delete clipped[curre
 this._ownerIndex = null;
 for (const label of ownedLabels) {
 label.owner = next;
+if (label.role) continue;
 const isRefdesLabel = labelMatchesRefdes(label._text, current);
 if (referenceMarker) {
 if (isRefdesLabel) {
@@ -30810,7 +30721,7 @@ return component;
 }
 setComponentSize(refdes, size, { replacesName, hidden } = {}) {
 const component = this.getComponent(refdes);
-if (!MOS_SIZE_TYPES.has(component.type)) throw new Error(`${component.refdes} is not a transistor. Only MOS parts have a size.`);
+if (!MOS_TYPES.has(component.type)) throw new Error(`${component.refdes} is not a transistor. Only MOS parts have a size.`);
 const previous = component.size;
 if (size === null || size === undefined || size === '') {
 component.size = null;
@@ -30850,15 +30761,25 @@ valueLabelOf(refdes) {
 for (const label of this.labels.values()) if (label.owner === refdes && label.role === PART_VALUE_ROLE) return label;
 return null;
 }
-_syncValueLabel(component) {
-if (!component || !VALUE_TYPES.has(component.type)) return null;
-const shown = !!component.valueLabel && !!String(component.value ?? '').trim();
+_derivedLabel(component, role, shown) {
 let label = null;
 for (const candidate of [...this.labels.values()]) {
-if (candidate.owner !== component.refdes || candidate.role !== PART_VALUE_ROLE) continue;
+if (candidate.owner !== component.refdes || candidate.role !== role) continue;
 if (label || !shown) this.labels.delete(candidate.id);
 else label = candidate;
 }
+return label;
+}
+_setDerivedText(label, text) {
+if (label._text === text) return;
+label._text = text;
+label._mathBox = null;
+label.clearRenderedTextBounds();
+}
+_syncValueLabel(component) {
+if (!component || !VALUE_TYPES.has(component.type)) return null;
+const shown = !!component.valueLabel && !!String(component.value ?? '').trim();
+let label = this._derivedLabel(component, PART_VALUE_ROLE, shown);
 if (!shown) return null;
 const name = this.labelOf(component.refdes);
 const text = valueLabelTex(component);
@@ -30878,11 +30799,7 @@ const center = component.transform;
 const up = at.y < center.y && Math.abs(at.y - center.y) >= Math.abs(at.x - center.x);
 label.moveTo(at.x, at.y + (up ? -2 : 2) * GRID);
 }
-} else if (label._text !== text) {
-label._text = text;
-label._mathBox = null;
-label.clearRenderedTextBounds();
-}
+} else this._setDerivedText(label, text);
 this.invalidateRoutingCache();
 return label;
 }
@@ -30896,12 +30813,7 @@ _syncTransferFunctionLabel(component) {
 if (!component) return null;
 const gain = isCoefficientBlock(component);
 const variable = TRANSFER_FUNCTION_TYPES[component.type] || (gain ? 'gain' : null);
-let label = null;
-for (const candidate of [...this.labels.values()]) {
-if (candidate.owner !== component.refdes || candidate.role !== TRANSFER_FUNCTION_ROLE) continue;
-if (label || !variable) this.labels.delete(candidate.id);
-else label = candidate;
-}
+let label = this._derivedLabel(component, TRANSFER_FUNCTION_ROLE, !!variable);
 if (!variable) return null;
 const quantizer = component.type === 'quantizer';
 const dither = component.type === 'dither';
@@ -30934,11 +30846,7 @@ text, math: true, owner: component.refdes, role: TRANSFER_FUNCTION_ROLE,
 offset, align, selectable: false,
 style: { color: component.style.color, width },
 });
-} else if (label._text !== text) {
-label._text = text;
-label._mathBox = null;
-label.clearRenderedTextBounds();
-}
+} else this._setDerivedText(label, text);
 label.offset = offset;
 label.align = align;
 if (label.style.width !== width) {
@@ -30950,13 +30858,9 @@ return label;
 }
 _syncSizeLabel(component) {
 if (!component) return null;
-let label = null;
-for (const candidate of [...this.labels.values()]) {
-if (candidate.owner !== component.refdes || candidate.role !== MOS_SIZE_ROLE) continue;
-if (label || !component.size || component.size.hidden) this.labels.delete(candidate.id);
-else label = candidate;
-}
-if (!component.size || component.size.hidden) return null;
+const shown = !!component.size && !component.size.hidden;
+let label = this._derivedLabel(component, MOS_SIZE_ROLE, shown);
+if (!shown) return null;
 const text = mosSizeTex(component.size);
 if (!label) {
 label = this.addLabel({
@@ -30968,11 +30872,7 @@ offset: this._defaultSizeOffset(component),
 align: 'parent',
 style: { color: component.style.color },
 });
-} else if (label._text !== text) {
-label._text = text;
-label._mathBox = null;
-label.clearRenderedTextBounds();
-}
+} else this._setDerivedText(label, text);
 this.invalidateRoutingCache();
 return label;
 }
@@ -31357,7 +31257,7 @@ throw new Error(`unknown parasitics override "${value}"`);
 };
 const normalizedParasitics = normalizeParasitics(parasiticsValue);
 if (normalizedParasitics !== undefined && normalizedParasitics !== null
-&& !MOS_ANALYSIS_TYPES.has(component.type)) {
+&& !MOS_TYPES.has(component.type)) {
 throw new Error(`parasitics overrides apply only to MOS components, not ${component.type}`);
 }
 const normalizedModel = model === undefined ? undefined : normalizeSmallSignalDeviceModel(model);
@@ -31542,6 +31442,7 @@ if (label.netId === net.id) label.clearRenderedTextBounds();
 }
 this._syncInterfacePinLabels(net);
 this._syncReferenceMarkerLabels(net);
+this._repairNetLabels(net);
 this.netNameWarnings = this.netNameWarnings.filter((warning) => warning.netId !== net.id);
 this._carryNetHighlight(previousGroup, this.netGroupKey(net));
 this._renameNetMentions(previousName, canonical);
@@ -31612,7 +31513,8 @@ applyNetProbe(this.netHighlights, this.netGroupKey(this._resolveNet(netOrId)), c
 return color;
 }
 clearNetHighlights() {
-const count = [...this.netHighlights.keys()].filter((key) => this._liveNetGroups().has(key)).length;
+const live = this._liveNetGroups();
+const count = [...this.netHighlights.keys()].filter((key) => live.has(key)).length;
 this.netHighlights.clear();
 return count;
 }
@@ -31787,6 +31689,7 @@ if (!onPath && !this.netLabelFits(label)) {
 this.labels.delete(label.id);
 throw new Error('a net label must touch its net\'s wire');
 }
+this._repairNetLabels(net);
 return label;
 }
 netLabelFits(label, anchor = label.anchorWorld(), side = label.netSide, net = this.nets.get(label.netId)) {
@@ -32031,8 +31934,8 @@ term === referenceMarkerInfo(other.type).terminal && referenceMarkerName(other);
 })) return;
 this.renameNet(net, info.globalName);
 }
-become(state) {
-const next = Circuit.fromJSON(state);
+become(state, options) {
+const next = Circuit.fromJSON(state, options);
 next.adoptTextMetrics(this);
 for (const key of Object.keys(this)) if (!(key in next)) delete this[key];
 Object.assign(this, next);
@@ -32090,10 +31993,7 @@ const roomRects = [];
 const roomPins = new Set();
 const gateCandidates = [];
 const gateCounts = new Map();
-const netOfPin = new Map();
-for (const n of this.nets.values()) {
-for (const t of n.terminals) if (!netOfPin.has(`${t.comp}.${t.term}`)) netOfPin.set(`${t.comp}.${t.term}`, n);
-}
+const netOfPin = this.netsByPin();
 for (const c of this.components.values()) {
 if (c.type === 'solder') continue;
 const body = c.bboxWorld();
@@ -32646,6 +32546,13 @@ for (const net of this.nets.values()) {
 if (net.terminals.some((t) => t.comp === comp && t.term === term)) return net;
 }
 return null;
+}
+netsByPin() {
+const nets = new Map();
+for (const net of this.nets.values()) {
+for (const { comp, term } of net.terminals) if (!nets.has(`${comp}.${term}`)) nets.set(`${comp}.${term}`, net);
+}
+return nets;
 }
 _createNet(name) {
 this.invalidateRoutingCache();
@@ -34013,10 +33920,10 @@ best = { point: { ...candidate }, side };
 }
 return best;
 }
-_repairNetLabels(net) {
+_repairNetLabels(net, labels = [...this.labels.values()].filter((label) => label.netId === net.id)) {
+if (!labels.length) return;
 const paths = net.paths().filter((path) => path.length >= 2);
-for (const label of [...this.labels.values()]) {
-if (label.netId !== net.id) continue;
+for (const label of labels) {
 const anchor = label.anchorWorld();
 if (paths.length && this.netLabelFits(label, anchor, label.netSide, net)) continue;
 const replacement = this._nearestNetPathAttachment(net, anchor, label.netSide);
@@ -34052,6 +33959,7 @@ n.terminals = comp.terminals.map(({ comp, term }) => ({ comp, term }));
 n.branches = comp.paths.length ? comp.paths.map((p) => clonePath(p, n.allowDiagonal)) : null;
 n.route = n.branches && n.branches.length ? clonePath(n.branches[0], n.allowDiagonal) : null;
 n.junctions = this._netJunctions(n, comp.paths);
+if (!n.terminals.length) n.preserveEmpty = true;
 };
 apply(net, components[0]);
 const children = [net];
@@ -34079,7 +33987,7 @@ const holders = named.filter(givesName);
 const keep = new Set(holders.length ? holders : [named[0]]);
 for (const piece of named) {
 if (keep.has(piece)) continue;
-piece.name = null;
+piece.name = '';
 this._syncInterfacePinLabels(piece);
 }
 }
@@ -34101,9 +34009,10 @@ endpointNets.get(key).push(net);
 }
 }
 }
+const connected = this.netsByPin();
 for (const component of this.components.values()) {
 for (const terminal of component.worldTerminals()) {
-if (this.netOfTerminal({ comp: component.refdes, term: terminal.name })) continue;
+if (connected.has(`${component.refdes}.${terminal.name}`)) continue;
 const candidates = endpointNets.get(`${terminal.x},${terminal.y}`) || [];
 const target = candidates.find((net) => this.nets.get(net.id) === net);
 if (!target) continue;
@@ -34302,8 +34211,14 @@ _netHasGeometry(net) {
 return !!net && net.paths().some((path) => path && path.length >= 2);
 }
 syncJunctionSolders() {
+const labelsOf = new Map();
+for (const label of this.labels.values()) {
+if (!label.netId) continue;
+if (!labelsOf.has(label.netId)) labelsOf.set(label.netId, []);
+labelsOf.get(label.netId).push(label);
+}
 for (const net of this.nets.values()) {
-this._repairNetLabels(net);
+this._repairNetLabels(net, labelsOf.get(net.id) || []);
 net.allowDiagonal = this._explicitBranches(net).some(pathHasDiagonal);
 }
 const at = (c) => `${c.transform.x},${c.transform.y}`;
@@ -34439,7 +34354,7 @@ const live = this._liveNetGroups();
 const entries = [...this.netHighlights].filter(([key]) => live.has(key));
 return entries.length ? { netHighlights: Object.fromEntries(entries) } : {};
 }
-static fromJSON(data) {
+static fromJSON(data, { settled = false } = {}) {
 if (!data || ![1, 2].includes(data.version)) throw new Error('unsupported state version');
 const circuit = new Circuit();
 circuit.suppressedJunctions = new Set(data.suppressedJunctions || []);
@@ -34502,9 +34417,10 @@ net.id = n.id;
 for (const t of n.terminals) {
 net.terminals.push({ ...t });
 }
-net.route = n.route ? clonePath(n.route, net.allowDiagonal) : null;
+const drawnPath = (path) => (settled ? path.map((p) => ({ ...p })) : clonePath(path, net.allowDiagonal));
+net.route = n.route ? drawnPath(n.route) : null;
 if (Array.isArray(n.junctions)) net.junctions = n.junctions.map((p) => ({ x: p.x, y: p.y }));
-if (Array.isArray(n.branches)) net.branches = n.branches.map((p) => clonePath(p, net.allowDiagonal));
+if (Array.isArray(n.branches)) net.branches = n.branches.map(drawnPath);
 circuit.nets.set(net.id, net);
 const num = parseInt(String(n.id).replace(/\D/g, ''), 10) || 0;
 if (num > maxNetId) maxNetId = num;
@@ -34518,7 +34434,7 @@ names: [...new Set(warning.names.filter(Boolean))],
 message: warning.message || `merged nets with names ${warning.names.join(', ')}`,
 }))
 .filter((warning) => warning.names.length > 1);
-circuit.netNameWarnings = circuit.netNameWarnings.filter((warning) => !warning.names.slice(1).some((name) =>
+if (!settled) circuit.netNameWarnings = circuit.netNameWarnings.filter((warning) => !warning.names.slice(1).some((name) =>
 [...circuit.nets].some(([id, net]) => id !== warning.netId && canonicalNetName(net.name) === canonicalNetName(name))));
 const loadedLabelIds = new Set();
 for (const l of data.labels || []) {
@@ -34568,7 +34484,11 @@ drawOrder: l.drawOrder,
 continue;
 }
 if (label.owner && !circuit.components.has(label.owner)) circuit.labels.delete(label.id);
-if (label.netId && !circuit._netLabelAnchorOnPath(label.netId, label.anchorWorld()) && !circuit.netLabelFits(label)) circuit.labels.delete(label.id);
+if (!settled && label.netId && !circuit._netLabelAnchorOnPath(label.netId, label.anchorWorld()) && !circuit.netLabelFits(label)) circuit.labels.delete(label.id);
+}
+if (settled) {
+circuit._loading = false;
+return circuit;
 }
 for (const component of circuit.components.values()) {
 circuit._syncSignalInputLabels(component);
@@ -34635,7 +34555,6 @@ __exports.PLOT_LEGEND_ROLE = PLOT_LEGEND_ROLE;
 __exports.PLOT_LEGEND_SAMPLE_ROOM = PLOT_LEGEND_SAMPLE_ROOM;
 __exports.MATH_WIDTH_DRAWN = MATH_WIDTH_DRAWN;
 __exports.INTERFACE_PIN_TYPES = INTERFACE_PIN_TYPES;
-__exports.MOS_ANALYSIS_TYPES = MOS_ANALYSIS_TYPES;
 __exports.MAX_IMAGE_DATA = MAX_IMAGE_DATA;
 __exports.MAX_NOTE_PICTURES = MAX_NOTE_PICTURES;
 __exports.MAX_PLOT_EXTRA = MAX_PLOT_EXTRA;
@@ -34657,7 +34576,7 @@ __exports.mosSizeTex = mosSizeTex;
 __exports.sizeReplacedNameLabels = sizeReplacedNameLabels;
 let SI_LETTER, prefixExponent, shownPrefix; __bind(() => { ({ SI_LETTER, prefixExponent, shownPrefix } = __require("src/core/si.js")); });
 const MOS_SIZE_ROLE = 'mos-size';
-const MOS_SIZE_TYPES = new Set(['nmos', 'pmos', 'nmosb', 'pmosb']);
+const MOS_TYPES = new Set(['nmos', 'pmos', 'nmosb', 'pmosb']);
 const MOS_SIZE_OFFSET = Object.freeze({ x: 40, y: 120 });
 const LENGTH = /^(\d+(?:\.\d*)?|\.\d+)(?:e([+-]?\d+))?\s*([fpnuµμm]?)m?$/i;
 function parseLength(text, what = 'length') {
@@ -34730,7 +34649,7 @@ if (name) hidden.add(name.id);
 return hidden;
 }
 __exports.MOS_SIZE_ROLE = MOS_SIZE_ROLE;
-__exports.MOS_SIZE_TYPES = MOS_SIZE_TYPES;
+__exports.MOS_TYPES = MOS_TYPES;
 __exports.MOS_SIZE_OFFSET = MOS_SIZE_OFFSET;
 };
 
@@ -36142,6 +36061,8 @@ if (['line', 'arrow'].includes(label.kind) && !optional(label.points, path)) ret
 if (!optional(label.style, isObject)) return 'a label has a bad style';
 return null;
 }
+const styledRun = (run) => isObject(run) && point(run.from) && point(run.to) && isObject(run.style);
+const lookValid = (wire) => optional(wire.style, isObject) && optional(wire.styledRuns, (runs) => Array.isArray(runs) && runs.every(styledRun));
 const netLabelsValid = (labels) => Array.isArray(labels) && labels.every((label) => isObject(label) && finite(label.x) && finite(label.y));
 function netProblem(net) {
 if (!isObject(net)) return 'a net is not an object';
@@ -36150,6 +36071,7 @@ if (!optional(net.name, text)) return `net ${net.id} has a bad name`;
 if (!Array.isArray(net.terminals) || !net.terminals.every(endpoint)) return `net ${net.id} has bad terminals`;
 if (!optional(net.route, path) || !optional(net.branches, (branches) => Array.isArray(branches) && branches.every(path))) return `net ${net.id} has bad wires`;
 if (!Array.isArray(net.junctions) || !net.junctions.every(point)) return `net ${net.id} has bad junctions`;
+if (!lookValid(net)) return `net ${net.id} has a bad style`;
 if (!optional(net.netLabels, netLabelsValid)) return `net ${net.id} has bad labels`;
 return null;
 }
@@ -36158,6 +36080,7 @@ if (!isObject(fragment)) return 'a wire is not an object';
 if (!Array.isArray(fragment.paths) || !fragment.paths.length || !fragment.paths.every(path)) return 'a wire has bad points';
 if (!Array.isArray(fragment.junctions) || !fragment.junctions.every(point)) return 'a wire has bad junctions';
 if (!optional(fragment.name, text)) return 'a wire has a bad net name';
+if (!lookValid(fragment)) return 'a wire has a bad style';
 if (!optional(fragment.netLabels, netLabelsValid)) return 'a wire has bad labels';
 return null;
 }
@@ -36486,7 +36409,7 @@ __exports.partsTableLayout = partsTableLayout;
 __exports.addPartsTable = addPartsTable;
 __exports.partsTableRowAt = partsTableRowAt;
 let GRID, ceilGrid, floorGrid; __bind(() => { ({ GRID, ceilGrid, floorGrid } = __require("src/core/grid.js")); });
-let MOS_SIZE_TYPES, lengthMeters; __bind(() => { ({ MOS_SIZE_TYPES, lengthMeters } = __require("src/core/mos-size.js")); });
+let MOS_TYPES, lengthMeters; __bind(() => { ({ MOS_TYPES, lengthMeters } = __require("src/core/mos-size.js")); });
 let parseLabelRuns; __bind(() => { ({ parseLabelRuns } = __require("src/core/model.js")); });
 let newFigureId, placeFigure, settlePlaced; __bind(() => { ({ newFigureId, placeFigure, settlePlaced } = __require("src/core/figures.js")); });
 let TABLE_RULE_ROOM_EM, labelFontSize; __bind(() => { ({ TABLE_RULE_ROOM_EM, labelFontSize } = __require("src/core/style.js")); });
@@ -36494,7 +36417,7 @@ let THIN_SPACE, VALUE_TYPES, isNumberValue, valueMarkup, valueNumber, valueText,
 let shownPrefix; __bind(() => { ({ shownPrefix } = __require("src/core/si.js")); });
 function partKind(component) {
 if (!component) return null;
-if (MOS_SIZE_TYPES.has(component.type)) return 'size';
+if (MOS_TYPES.has(component.type)) return 'size';
 if (VALUE_TYPES.has(component.type)) return 'value';
 return null;
 }
@@ -38094,7 +38017,7 @@ __exports.viewportGridPath = viewportGridPath;
 __exports.svgString = svgString;
 __exports.signalDirectionSvg = signalDirectionSvg;
 __exports.editorOverlay = editorOverlay;
-let applyTransform, fmt, transformRect, transformToSvg; __bind(() => { ({ applyTransform, fmt, transformRect, transformToSvg } = __require("src/core/geometry.js")); });
+let applyTransform, fmt, rectUnion, transformRect, transformToSvg; __bind(() => { ({ applyTransform, fmt, rectUnion, transformRect, transformToSvg } = __require("src/core/geometry.js")); });
 let sketchBounds, sketchSvg; __bind(() => { ({ sketchBounds, sketchSvg } = __require("src/core/sketch.js")); });
 let weightedGraphics; __bind(() => { ({ weightedGraphics } = __require("src/core/stroke-weight.js")); });
 let ceilGrid, floorGrid, GRID; __bind(() => { ({ ceilGrid, floorGrid, GRID } = __require("src/core/grid.js")); });
@@ -38988,23 +38911,10 @@ const labelOpacity = (id) => (ghostLabels.has(id) ? GHOST : '');
 const shapeOpacity = (id) => labelOpacity(id) || (beatHiddenLabel(id) ? FADED : beat?.dimLabels.has(id) ? DIMMED : '');
 const refTextOpacity = (ref) => refOpacity(ref) || (beatHiddenRef(ref) ? FADED : beat?.dimRefs.has(ref) ? DIMMED : '');
 let b = o.grid ? circuit.bounds(0) : circuit.inkBounds(o.background ? 0 : 20);
-for (const r of o.extras?.bounds || []) {
-if (b.w <= 0 && b.h <= 0) b = { ...r };
-else {
-const x = Math.min(b.x, r.x);
-const y = Math.min(b.y, r.y);
-b = { x, y, w: Math.max(b.x + b.w, r.x + r.w) - x, h: Math.max(b.y + b.h, r.y + r.h) - y };
-}
-}
+const widen = (r) => { b = b.w <= 0 && b.h <= 0 ? { ...r } : rectUnion([b, r]); };
+(o.extras?.bounds || []).forEach(widen);
 const sketchBox = o.sketch && o.sketchFrame !== false ? sketchBounds(circuit.sketch) : null;
-if (sketchBox) {
-if (b.w <= 0 && b.h <= 0) b = { ...sketchBox };
-else {
-const x = Math.min(b.x, sketchBox.x);
-const y = Math.min(b.y, sketchBox.y);
-b = { x, y, w: Math.max(b.x + b.w, sketchBox.x + sketchBox.w) - x, h: Math.max(b.y + b.h, sketchBox.y + sketchBox.h) - y };
-}
-}
+if (sketchBox) widen(sketchBox);
 if (beat?.frame) b = { ...beat.frame };
 const vp = o.viewport;
 const empty = b.w <= 0 && b.h <= 0;
@@ -40494,7 +40404,7 @@ __exports.bodyClearanceSafe = bodyClearanceSafe;
 __exports.smartRoute = smartRoute;
 let GRID, snap; __bind(() => { ({ GRID, snap } = __require("src/core/grid.js")); });
 let junctionPoints, normalizeBranches, pointKey, reduceBranches; __bind(() => { ({ junctionPoints, normalizeBranches, pointKey, reduceBranches } = __require("src/core/wiring.js")); });
-let samePoint; __bind(() => { ({ samePoint } = __require("src/core/geometry.js")); });
+let rectFromPoints, samePoint; __bind(() => { ({ rectFromPoints, samePoint } = __require("src/core/geometry.js")); });
 function snapP(p) {
 return { x: snap(p.x), y: snap(p.y) };
 }
@@ -41070,6 +40980,18 @@ return out;
 const MAX_EXACT_VERTICES = 25_000;
 const MAX_EXACT_WORK = 120e6;
 const MAX_EXACT_STATE_CELLS = 2_000_000;
+function envNear(env, box) {
+const reach = 2 * STEP;
+const near = (r) => r.x <= box.x + box.w + reach && r.x + r.w >= box.x - reach &&
+r.y <= box.y + box.h + reach && r.y + r.h >= box.y - reach;
+return {
+...env,
+rects: env.rects?.filter(near),
+labelRects: env.labelRects?.filter(near),
+roomRects: env.roomRects?.filter(near),
+wires: env.wires?.filter((wire) => wire.length && near(rectFromPoints(wire))),
+};
+}
 function steinerTree(terminals, env) {
 const canceled = () => env?.signal?.aborted || env?.canceled?.() === true;
 const k = terminals.length;
@@ -41097,7 +41019,8 @@ const splitCost = ((Math.pow(3, k) - Math.pow(2, k)) / 2) * V;
 const relaxCost = Math.pow(2, k) * V;
 if (k > 10 || V > MAX_EXACT_VERTICES || splitCost + relaxCost > MAX_EXACT_WORK ||
 Math.pow(2, k) * V > MAX_EXACT_STATE_CELLS) return null;
-const graph = buildGridGraph(x0, y0, x1, y1, terminals, env, canceled);
+const graph = buildGridGraph(x0, y0, x1, y1, terminals,
+envNear(env, { x: x0 * GRID, y: y0 * GRID, w: (x1 - x0) * GRID, h: (y1 - y0) * GRID }), canceled);
 if (!graph) return null;
 if (graphConnected(graph.adj, graph.V, graph.terminalIds, canceled)) {
 if (canceled()) return null;
@@ -41264,7 +41187,7 @@ const y0 = Math.min(a.y, b.y);
 const y1 = Math.max(a.y, b.y);
 const dx = x0 > r.x + r.w ? x0 - (r.x + r.w) : x1 < r.x ? r.x - x1 : 0;
 const dy = y0 > r.y + r.h ? y0 - (r.y + r.h) : y1 < r.y ? r.y - y1 : 0;
-return Math.hypot(dx, dy);
+return dx && dy ? Math.hypot(dx, dy) : dx + dy;
 }
 function clearanceScore(pts, env) {
 let n = 0;
@@ -42996,11 +42919,11 @@ __exports.swapCandidates = swapCandidates;
 __exports.swapComponentType = swapComponentType;
 let getSymbol, symbolTypeNames; __bind(() => { ({ getSymbol, symbolTypeNames } = __require("src/core/components/index.js")); });
 let SYMBOL_CATEGORY_RULES; __bind(() => { ({ SYMBOL_CATEGORY_RULES } = __require("src/core/components/categories.js")); });
-let ComponentInstance, MOS_ANALYSIS_TYPES, REFERENCE_MARKER_TYPES, isReferenceMarker, isReferenceMarkerGlobalName, referenceMarkerInfo, referenceMarkerName; __bind(() => { ({ ComponentInstance, MOS_ANALYSIS_TYPES, REFERENCE_MARKER_TYPES, isReferenceMarker, isReferenceMarkerGlobalName, referenceMarkerInfo, referenceMarkerName } = __require("src/core/model.js")); });
+let ComponentInstance, REFERENCE_MARKER_TYPES, isReferenceMarker, isReferenceMarkerGlobalName, referenceMarkerInfo, referenceMarkerName; __bind(() => { ({ ComponentInstance, REFERENCE_MARKER_TYPES, isReferenceMarker, isReferenceMarkerGlobalName, referenceMarkerInfo, referenceMarkerName } = __require("src/core/model.js")); });
 let switchState; __bind(() => { ({ switchState } = __require("src/core/beats.js")); });
 let PIN_RAIL_TYPES, railHang, railRotation; __bind(() => { ({ PIN_RAIL_TYPES, railHang, railRotation } = __require("src/core/pin-rails.js")); });
 let TRANSFER_FUNCTION_TYPES, parseDither, parseGain, parseLevels, parseRate, parseTone, readTransferFunction; __bind(() => { ({ TRANSFER_FUNCTION_TYPES, parseDither, parseGain, parseLevels, parseRate, parseTone, readTransferFunction } = __require("src/core/transfer-function.js")); });
-let MOS_SIZE_OFFSET, MOS_SIZE_TYPES; __bind(() => { ({ MOS_SIZE_OFFSET, MOS_SIZE_TYPES } = __require("src/core/mos-size.js")); });
+let MOS_SIZE_OFFSET, MOS_TYPES; __bind(() => { ({ MOS_SIZE_OFFSET, MOS_TYPES } = __require("src/core/mos-size.js")); });
 let WAVEFORM_TYPES; __bind(() => { ({ WAVEFORM_TYPES } = __require("src/core/components/current.js")); });
 let samePoint; __bind(() => { ({ samePoint } = __require("src/core/geometry.js")); });
 function valueReads(type, value) {
@@ -43035,8 +42958,8 @@ function swapTerminalMap(fromType, toType) {
 const from = getSymbol(fromType).terminals.map((t) => t.name);
 const to = new Set(getSymbol(toType).terminals.map((t) => t.name));
 let roles = null;
-if (MOS_ANALYSIS_TYPES.has(fromType) && BJT_TYPES.has(toType)) roles = MOS_TO_BJT;
-else if (BJT_TYPES.has(fromType) && MOS_ANALYSIS_TYPES.has(toType)) roles = BJT_TO_MOS;
+if (MOS_TYPES.has(fromType) && BJT_TYPES.has(toType)) roles = MOS_TO_BJT;
+else if (BJT_TYPES.has(fromType) && MOS_TYPES.has(toType)) roles = BJT_TO_MOS;
 else if (REFERENCE_MARKER_TYPES.includes(fromType) && REFERENCE_MARKER_TYPES.includes(toType)) {
 roles = { [referenceMarkerInfo(fromType).terminal]: referenceMarkerInfo(toType).terminal };
 }
@@ -43139,7 +43062,7 @@ if (hang && PIN_RAIL_TYPES.includes(type)) {
 Object.assign(component.transform, { rotation: railRotation(type, hang), mirrorX: false, mirrorY: false });
 }
 if (component.value === fromDef.defaultValue || !valueReads(type, component.value)) component.value = toDef.defaultValue;
-const sameFamily = (MOS_ANALYSIS_TYPES.has(fromType) && MOS_ANALYSIS_TYPES.has(type)) || categoryOf(fromType) === categoryOf(type);
+const sameFamily = (MOS_TYPES.has(fromType) && MOS_TYPES.has(type)) || categoryOf(fromType) === categoryOf(type);
 if (!sameFamily) component.analysis = fresh.analysis;
 const inputs = new Set(toDef.terminals.filter((t) => t.signalRole === 'input').map((t) => t.name));
 component.negativeInputs = new Set([...component.negativeInputs].filter((name) => inputs.has(name)));
@@ -43185,7 +43108,7 @@ if (fromPrefix !== toPrefix && automaticName(component.refdes, fromPrefix)) {
 circuit.renameComponent(component.refdes, circuit.nextRefdes(toPrefix, { reserveLabels: !!toDef.labelOffset }));
 }
 circuit._ensureComponentInstanceLabel(component);
-if (!MOS_SIZE_TYPES.has(type)) component.size = null;
+if (!MOS_TYPES.has(type)) component.size = null;
 if (!WAVEFORM_TYPES.has(type)) component.waveform = null;
 const sizeLabel = circuit.sizeLabelOf(component.refdes);
 if (sizeLabel && fromDef.labelOffset && toDef.labelOffset && component.size) {
@@ -44386,7 +44309,7 @@ let GRID, ceilGrid, floorGrid, snap; __bind(() => { ({ GRID, ceilGrid, floorGrid
 let complementKey, isComplementPhase, isTexSource, phaseKey, samePhase, switchPhases, switchStateAt, switchesOf; __bind(() => { ({ complementKey, isComplementPhase, isTexSource, phaseKey, samePhase, switchPhases, switchStateAt, switchesOf } = __require("src/core/beats.js")); });
 let plainTexText; __bind(() => { ({ plainTexText } = __require("src/core/render.js")); });
 let plainNameText; __bind(() => { ({ plainNameText } = __require("src/core/tex-markup.js")); });
-let LabelInstance, normalizeTimingSpec; __bind(() => { ({ LabelInstance, normalizeTimingSpec } = __require("src/core/model.js")); });
+let LabelInstance, normalizeTimingSpec, renamedTimingRow; __bind(() => { ({ LabelInstance, normalizeTimingSpec, renamedTimingRow } = __require("src/core/model.js")); });
 let coreBounds; __bind(() => { ({ coreBounds } = __require("src/core/figures.js")); });
 let COLOR_PALETTE, colorToken; __bind(() => { ({ COLOR_PALETTE, colorToken } = __require("src/core/style.js")); });
 const WAVE_HEIGHT = 2 * GRID;
@@ -44950,18 +44873,7 @@ const key = phaseKey(source);
 const taken = phases.find((other) => other !== phase && samePhase(other.key, key));
 if (taken) throw new Error(`the diagram has ${plainNameText(taken.source)} already`);
 if (!circuit.timing) setTimingDiagram(circuit);
-const spec = circuit.timing;
-const ours = (row) => samePhase(row, phase.key);
-const edge = (ref) => (ours(ref.row) ? { ...ref, row: key } : ref);
-const ends = (item) => ({ ...item, from: edge(item.from), to: edge(item.to) });
-circuit.timing = normalizeTimingSpec({
-...spec,
-rows: spec.rows.map((row) => (ours(row.phase) ? { ...row, source, phase: key } : row)),
-...(Array.isArray(spec.gaps) ? { gaps: spec.gaps.map((pair) => pair.map((row) => (ours(row) ? key : row))) } : {}),
-...(spec.arrows ? { arrows: spec.arrows.map(ends) } : {}),
-...(spec.spans ? { spans: spec.spans.map(ends) } : {}),
-...(spec.marks ? { marks: spec.marks.map(edge) } : {}),
-});
+circuit.timing = renamedTimingRow(circuit.timing, phase.key, key, source);
 if (drawnTimingDiagram(circuit)) annotateTimingDiagram(circuit);
 return { from: phase.source, to: source };
 }
@@ -45207,7 +45119,7 @@ shape('line', [at({ x, y: -GRID }), at({ x, y: bottom })], kind, kind === 'mark'
 }
 for (const { index, text, x0, x1, y, place } of layout.spans) {
 const ref = notes.spans[index].from;
-const narrow = x1 - x0 < 3 * GRID;
+const narrow = isNarrow({ x0, x1 });
 const color = ink(notes.spans[index]);
 if (!narrow) shape('line', [at({ x: x0, y }), at({ x: x1, y })], 'span', ref, index, { arrowhead: 'both', ...color });
 else {
@@ -47325,7 +47237,6 @@ document.getElementById('btn-ai')?.addEventListener('click', () => openAiDialog(
 };
 
 __modules["src/web/align-tool.js"] = function (__require, __exports) {
-__exports.worldPerPixel = worldPerPixel;
 __exports.updateAlignHover = updateAlignHover;
 __exports.alignOverlay = alignOverlay;
 __exports.keptAlignSelection = keptAlignSelection;
@@ -47336,14 +47247,10 @@ let alignCompatible, alignFeatureAt, alignFeatures, alignToDelta, componentLayou
 let alignPanelEl; __bind(() => { ({ alignPanelEl } = __require("src/web/elements.js")); });
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
 let hintLine; __bind(() => { ({ hintLine } = __require("src/web/status-bar-ui.js")); });
-let paneSize, worldToClient; __bind(() => { ({ paneSize, worldToClient } = __require("src/web/canvas-view.js")); });
+let worldPerPixel, worldToClient; __bind(() => { ({ worldPerPixel, worldToClient } = __require("src/web/canvas-view.js")); });
 let annotationEndpointAt, annotationGeometryAt, annotationTextAt, applyEditorSelection, applyLayoutPlan, beginMarqueeSelection, beginObjectMove, canvasMouseMove, canvasMouseUp, layoutPlan, layoutSelection, pickAt, pickLabel, render, renderCanvas, scheduleInteractionRender, selectedComps, selectedLabels, setLabelSelection, setSelection, updateAlignControls; __bind(() => { ({ annotationEndpointAt, annotationGeometryAt, annotationTextAt, applyEditorSelection, applyLayoutPlan, beginMarqueeSelection, beginObjectMove, canvasMouseMove, canvasMouseUp, layoutPlan, layoutSelection, pickAt, pickLabel, render, renderCanvas, scheduleInteractionRender, selectedComps, selectedLabels, setLabelSelection, setSelection, updateAlignControls } = __require("src/web/main.js")); });
 const ALIGN_SOURCE_HINT = 'ALIGN: click an edge or point of the selection · Esc exits';
 const ALIGN_POINT_PX = 10;
-function worldPerPixel() {
-const p = paneSize();
-return p ? editor.view.w / p.w : 1;
-}
 function alignOutline() {
 const labels = selectedLabels().filter((label) => !label.owner || !editor.multi.has(label.owner));
 return outlineOf([...selectedComps().map(componentLayoutItem), ...labels.map(labelLayoutItem)]);
@@ -47804,12 +47711,13 @@ for (const [key, panel] of analysisTabPanels) panel.hidden = key !== requested;
 }
 function fillNoiseSources() {
 if (!analysisNoiseSources) return;
+const off = new Set(noiseSourceInputs().filter((input) => !input.checked).map((input) => input.dataset.noiseSource));
 analysisNoiseSources.replaceChildren(...noiseCandidates(editor.circuit).map((refdes) => {
 const label = document.createElement('label');
 const input = document.createElement('input');
 input.name = 'analysis-option';
 input.type = 'checkbox';
-input.checked = true;
+input.checked = !off.has(refdes);
 input.dataset.noiseSource = refdes;
 label.append(input, ` ${refdes}`);
 return label;
@@ -47851,25 +47759,12 @@ targetNetId,
 componentInputNetIds: portNetIds(nets, 'input', 'input'),
 componentOutputNetIds: portNetIds(nets, 'output', 'output'),
 });
-analysisTarget.replaceChildren();
 const shared = sharedNetNames(nets);
 const ordered = analysisNetOrder(nets);
-for (const net of ordered) {
-const option = document.createElement('option');
-option.value = net.id;
-option.textContent = analysisNetOptionText(net, { shared: shared.has(net.name) });
-analysisTarget.appendChild(option);
-}
-if (defaults.target) analysisTarget.value = defaults.target;
-if (analysisInput) {
-analysisInput.replaceChildren();
-for (const net of ordered) {
-const option = document.createElement('option');
-option.value = net.id;
-option.textContent = analysisNetOptionText(net, { shared: shared.has(net.name) });
-analysisInput.appendChild(option);
-}
-if (defaults.input) analysisInput.value = defaults.input;
+for (const [select, value] of [[analysisTarget, defaults.target], [analysisInput, defaults.input]]) {
+if (!select) continue;
+select.replaceChildren(...ordered.map((net) => Object.assign(document.createElement('option'), { value: net.id, textContent: analysisNetOptionText(net, { shared: shared.has(net.name) }) })));
+if (value) select.value = value;
 }
 fillNoiseSources();
 fillLoopElements();
@@ -47900,13 +47795,15 @@ return MODE_GUIDES[mode] || 'small-signal';
 function clearLatestAnalysisResult() {
 latestAnalysisReport = null;
 analysisReportSignature = null;
-if (analysisResult) {
+emptyResultText();
+}
+function emptyResultText() {
+if (!analysisResult) return;
 analysisResult.hidden = true;
 if (analysisEquation) analysisEquation.replaceChildren();
 if (analysisDetails) analysisDetails.textContent = '';
 if (analysisNetlist) analysisNetlist.textContent = '';
 if (analysisNetlistPanel) analysisNetlistPanel.hidden = true;
-}
 }
 function analysisFormOptions() {
 return normalizeAnalysisOptions({
@@ -47978,18 +47875,10 @@ const saved = savedAnalysisForm();
 formShown = savedFormKey();
 if (!saved) {
 const options = analysisOptionDefaults();
+if (analysisLoopElement) analysisLoopElement.value = '';
 if (analysisAcGrounds) analysisAcGrounds.value = '';
 if (analysisDeviceRegions) analysisDeviceRegions.value = '';
-if (analysisApproxRo) analysisApproxRo.checked = options.neglectChannelLengthModulation;
-if (analysisApproxBody) analysisApproxBody.checked = options.neglectBodyEffect;
-if (analysisApproxMiller) analysisApproxMiller.checked = options.millerApproximation;
-if (analysisParasitics) analysisParasitics.checked = options.parasitics;
-if (analysisApproxGmRo) analysisApproxGmRo.checked = options.highIntrinsicGain;
-if (analysisApproxDominantPole) analysisApproxDominantPole.checked = options.dominantPole;
-if (analysisTimeConstants) analysisTimeConstants.checked = options.timeConstants;
-if (analysisNameSubexpressions) analysisNameSubexpressions.checked = options.nameSubexpressions;
-setAnalysisTransferInputs(options.transferFunctions);
-setNoiseInputs(options);
+setOptionInputs(options);
 annotationExcluded = new Set();
 collapsedGroups = new Set();
 optionsSummarySync();
@@ -48011,23 +47900,23 @@ state.deviceRegions,
 sortedComps().map((component) => component.refdes),
 ));
 }
-if (analysisApproxRo) analysisApproxRo.checked = state.options.neglectChannelLengthModulation;
-if (analysisApproxBody) analysisApproxBody.checked = state.options.neglectBodyEffect;
-if (analysisApproxMiller) analysisApproxMiller.checked = state.options.millerApproximation;
-if (analysisParasitics) analysisParasitics.checked = state.options.parasitics;
-if (analysisApproxGmRo) analysisApproxGmRo.checked = state.options.highIntrinsicGain;
-if (analysisApproxDominantPole) analysisApproxDominantPole.checked = state.options.dominantPole;
-if (analysisTimeConstants) analysisTimeConstants.checked = state.options.timeConstants;
-if (analysisNameSubexpressions) analysisNameSubexpressions.checked = state.options.nameSubexpressions;
-setAnalysisTransferInputs(state.options.transferFunctions);
-setNoiseInputs(state.options);
+setOptionInputs(state.options);
 annotationExcluded = new Set(state.annotationExcluded);
 collapsedGroups = new Set(state.collapsedGroups);
 optionsSummarySync();
 return true;
 }
-function setAnalysisTransferInputs(names) {
-for (const input of analysisTransferInputs) input.checked = names.includes(input.dataset.transferFunction);
+function setOptionInputs(options) {
+if (analysisApproxRo) analysisApproxRo.checked = options.neglectChannelLengthModulation;
+if (analysisApproxBody) analysisApproxBody.checked = options.neglectBodyEffect;
+if (analysisApproxMiller) analysisApproxMiller.checked = options.millerApproximation;
+if (analysisParasitics) analysisParasitics.checked = options.parasitics;
+if (analysisApproxGmRo) analysisApproxGmRo.checked = options.highIntrinsicGain;
+if (analysisApproxDominantPole) analysisApproxDominantPole.checked = options.dominantPole;
+if (analysisTimeConstants) analysisTimeConstants.checked = options.timeConstants;
+if (analysisNameSubexpressions) analysisNameSubexpressions.checked = options.nameSubexpressions;
+for (const input of analysisTransferInputs) input.checked = options.transferFunctions.includes(input.dataset.transferFunction);
+setNoiseInputs(options);
 }
 const isMarkedGround = (net) => !!(net.analysis?.acGround || net.analysis?.role === 'dc-bias');
 function markedGroundNames() {
@@ -48412,10 +48301,7 @@ function renderAnalysisResult(report) {
 if (!analysisResult) return;
 analysisResult.hidden = !report;
 if (!report) {
-if (analysisEquation) analysisEquation.replaceChildren();
-if (analysisDetails) analysisDetails.textContent = '';
-if (analysisNetlist) analysisNetlist.textContent = '';
-if (analysisNetlistPanel) analysisNetlistPanel.hidden = true;
+emptyResultText();
 renderSmallSignalModel(null);
 if (analysisModelPanel) analysisModelPanel.hidden = true;
 renderBode(null);
@@ -48554,6 +48440,7 @@ if (savedFormKey() !== formShown) {
 restoreAnalysisForm();
 optionsSummarySync();
 }
+analysisInputPrevious = analysisInput?.value || '';
 followGroundMarks();
 syncStale();
 }
@@ -48628,7 +48515,6 @@ if (net) return net.id;
 }
 return '';
 }
-const SMALL_SIGNAL_TRANSISTOR_TYPES = new Set(['nmos', 'pmos', 'nmosb', 'pmosb']);
 const SMALL_SIGNAL_RESISTOR_TYPES = new Set(['resistor', 'variable_resistor']);
 const SMALL_SIGNAL_OPAMP_TYPES = new Set(['opamp', 'opamp_diff', 'opamp_diff_cmfb']);
 const SMALL_SIGNAL_PORT_TYPES = INTERFACE_PIN_TYPES;
@@ -48700,7 +48586,9 @@ sync();
 optionsSummarySync = sync;
 }
 function showDocumentAnalysis() {
+stopDerive();
 clearLatestAnalysisResult();
+renderAnalysisResult(null);
 setAnalysisPick(null);
 clearEquationEmphasis();
 if (!isAnalysisDockOpen()) return;
@@ -48709,7 +48597,6 @@ const restored = restoreAnalysisForm(defaults);
 prefillAnalysisAttributes();
 if (!restored) groundUnusedInputPorts(null, analysisInput?.value);
 analysisInputPrevious = analysisInput?.value || '';
-renderAnalysisResult(null);
 analysisDockRevision = editor.modelRevision;
 }
 async function deriveAndShow(form) {
@@ -48720,7 +48607,7 @@ if (outcome.stopped) {
 logLine('Stopped the derivation.', 'status');
 return;
 }
-if (editor.circuit !== circuit || analysisSignature(circuit) !== signature) {
+if (analysisSignature(editor.circuit) !== signature) {
 logLine('The drawing changed during the derivation. Derive again.', 'status');
 return;
 }
@@ -48872,7 +48759,6 @@ if (editor.analysisPick) setAnalysisPick(null);
 else closeAnalysisDock();
 });
 }
-__exports.SMALL_SIGNAL_TRANSISTOR_TYPES = SMALL_SIGNAL_TRANSISTOR_TYPES;
 __exports.SMALL_SIGNAL_RESISTOR_TYPES = SMALL_SIGNAL_RESISTOR_TYPES;
 __exports.SMALL_SIGNAL_OPAMP_TYPES = SMALL_SIGNAL_OPAMP_TYPES;
 __exports.SMALL_SIGNAL_PORT_TYPES = SMALL_SIGNAL_PORT_TYPES;
@@ -49222,6 +49108,11 @@ text: 'label',
 });
 annotationLabel = [...editor.circuit.labels.values()].find((label) => label.parent === annotation.id);
 });
+if (!annotation) {
+editor.annotationStart = null;
+render();
+return false;
+}
 setSelection([]);
 setLabelSelection(editor.labelMode === 'box' ? [] : [annotation.id]);
 logLine(`Added a ${editor.labelMode === 'box' && editor.boxShape ? editor.boxShape : editor.labelMode}.`);
@@ -49605,6 +49496,7 @@ try { applyArrangement(preview, best.refs, best.candidate); } catch { continue; 
 const { candidate } = best;
 const own = new Set(cell.map.values());
 const names = (list) => best.refs.map((ref, i) => [ref, list[i]]).filter(([ref]) => own.has(ref)).map(([, name]) => name).join(', ');
+const like = `like ${names(candidate.parts)} in ${candidate.source.current ? 'this design' : candidate.source.name}`;
 suggestion = {
 key: cellKey(cell),
 circuit,
@@ -49612,7 +49504,8 @@ revision,
 refs: best.refs,
 candidate,
 preview,
-text: `${names(best.refs)} make a ${cell.name.replace(/^(N|P)MOS /, '')}. Arrange them like ${names(candidate.parts)} in ${candidate.source.current ? 'this design' : candidate.source.name}`,
+text: `${names(best.refs)} make a ${cell.name.replace(/^(N|P)MOS /, '')}. Arrange them ${like}`,
+done: `Arranged ${names(best.refs)} ${like}.`,
 };
 render();
 return;
@@ -49634,10 +49527,10 @@ logLine(`Cannot arrange ${standing.refs.join(', ')}: ${error.message}`, 'error')
 render();
 return true;
 }
-recordHistoryEntry(before, true);
+recordHistoryEntry(before);
 markModelChanged();
 setSelection(standing.refs);
-logLine(`${standing.refs.join(', ')} arranged ${standing.text.replace(/^.*?: /, '')}`);
+logLine(standing.done);
 render();
 return true;
 }
@@ -49803,7 +49696,7 @@ if (picker.failed) return;
 const { before, refs, candidates } = picker;
 const chosen = candidates[index];
 close();
-recordHistoryEntry(before, true);
+recordHistoryEntry(before);
 setSelection(refs);
 noteTip('arrange');
 logLine(chosen.cells
@@ -52322,13 +52215,6 @@ shapes.invalidate();
 inks.set(key, entry);
 return true;
 },
-renameInk(from, to) {
-const entry = inks.get(from);
-if (!entry || from === to) return;
-inks.delete(from);
-dropInk(to);
-inks.set(to, entry);
-},
 sweepInk(keys) {
 for (const key of [...inks.keys()]) if (!keys.has(key)) dropInk(key);
 },
@@ -53287,27 +53173,30 @@ stale: () => !state || state.generation !== generation,
 });
 }
 async function pump() {
-if (!state || state.baking) return;
-state.baking = true;
+const desk = state;
+if (!desk || desk.baking) return;
+desk.baking = true;
 try {
-while (state && state.wanted.length) {
-const { entry, level, key } = state.wanted.shift();
-if (state.bitmaps.has(key) || state.failed.has(key)) continue;
-const generation = state.generation;
+while (state === desk && desk.wanted.length) {
+const { entry, level, key } = desk.wanted.shift();
+if (desk.bitmaps.has(key) || desk.failed.has(key)) continue;
 try {
 const bitmap = await bake(entry, level);
-if (!state || state.generation !== generation) return;
+if (state !== desk) {
+bitmap?.close?.();
+return;
+}
 state.baked = (state.baked || 0) + 1;
 state.bitmaps.set(key, bitmap);
 if (!entry.current && !rootEl.classList.contains('preparing')) state.arrived.set(key, performance.now());
 if (level !== 'small') evictBitmaps(level, key);
 requestDraw();
 } catch {
-state?.failed.add(key);
+desk.failed.add(key);
 }
 }
 } finally {
-if (state) state.baking = false;
+desk.baking = false;
 }
 }
 const imageLevel = (detail) => (detail === 'vector' ? 'large' : detail);
@@ -53339,8 +53228,7 @@ canvas.remove();
 gpuTried = false;
 deskEl.hidden = false;
 if (state) {
-for (const bitmap of state.bitmaps.values()) bitmap.close?.();
-state.bitmaps.clear();
+dropBitmaps();
 state.failed.clear();
 requestDraw();
 }
@@ -53373,18 +53261,12 @@ ev.preventDefault();
 gpuDesk = null;
 deskEl.hidden = false;
 canvas.hidden = true;
-if (state) {
-for (const bitmap of state.bitmaps.values()) bitmap.close?.();
-state.bitmaps.clear();
-}
+if (state) dropBitmaps();
 requestDraw();
 });
 canvas.addEventListener('webglcontextrestored', () => {
 try { build(); } catch { return; }
-if (state) {
-for (const bitmap of state.bitmaps.values()) bitmap.close?.();
-state.bitmaps.clear();
-}
+if (state) dropBitmaps();
 requestDraw();
 });
 }
@@ -53392,8 +53274,12 @@ function painter() {
 if (!gpuTried) startGpuDesk();
 return gpuDesk || canvasDesk;
 }
-function releaseImages() {
+function dropBitmaps() {
 for (const bitmap of state.bitmaps.values()) bitmap.close?.();
+state.bitmaps.clear();
+}
+function releaseImages() {
+dropBitmaps();
 gpuDesk?.clearImages();
 canvasDesk.clearImages();
 }
@@ -53403,7 +53289,7 @@ if (drawQueued || !state) return;
 drawQueued = true;
 requestAnimationFrame(() => {
 drawQueued = false;
-if (state) draw();
+if (state && !state.animation) draw();
 });
 }
 function translucent(color, alpha) {
@@ -54246,14 +54132,7 @@ row.scrollIntoView({ block: 'nearest' });
 }
 function toggleListRow(row) {
 const id = row.dataset.id;
-state.picked = new Set(pickedIds());
-if (state.picked.has(id)) {
-state.picked.delete(id);
-state.selected = [...state.picked].at(-1) || null;
-} else {
-state.picked.add(id);
-state.selected = id;
-}
+togglePicked(id);
 state.listAnchor = id;
 markListRows();
 requestDraw();
@@ -54371,7 +54250,7 @@ const key = [...shown].sort().join('\n');
 if (key === state.arranged) return;
 state.arranged = key;
 let layout = state.layouts.get(key);
-const whole = state.source === 'workspace' && !state.matches;
+const whole = state.source === 'workspace' && shown.length === state.entries.size;
 if (!layout) {
 layout = placeDrawings(shown.map((id) => state.entries.get(id)), whole ? rememberedSlots(state.folder) : null, { desk: whole });
 if (state.layouts.size >= 16) state.layouts.delete(state.layouts.keys().next().value);
@@ -54453,6 +54332,12 @@ onStatus: (text) => {
 if (state?.generation === generation) flashStatus(text);
 },
 });
+}
+function togglePicked(id) {
+const picked = new Set(pickedIds());
+if (!picked.delete(id)) picked.add(id);
+state.selected = [...picked].at(-1) || null;
+state.picked = picked.size > 1 ? picked : null;
 }
 function pickedIds() {
 const ids = new Set(state.picked || []);
@@ -54558,9 +54443,10 @@ async function deletePicked() {
 const entries = pickedIds().map((id) => state.entries.get(id)).filter(Boolean);
 if (!entries.length || state.source !== 'workspace') return;
 if (!(await deleteDocuments(entries.map((entry) => entry.path)))) return;
+if (!state) return;
 state.picked = null;
 state.selected = null;
-if (state) await reloadDesk({ quiet: true });
+await reloadDesk({ quiet: true });
 }
 function openDesignMenu(tile, clientX, clientY) {
 if (!state || state.source !== 'workspace' || !tile) return;
@@ -54660,9 +54546,11 @@ await cachePut(renderingKey(entry.path, revision, INDEX_CACHE), index);
 for (const level of IMAGE_LEVELS) {
 const bitmap = state?.bitmaps.get(bitmapKey(entry, level));
 if (!bitmap) continue;
-const key = `${bitmapStem(entry, revision)}\n${level}`;
+const [old, key] = [bitmapKey(entry, level), `${bitmapStem(entry, revision)}\n${level}`];
+if (key === old) continue;
+state.bitmaps.delete(old);
 state.bitmaps.set(key, bitmap);
-painter().rename(bitmapKey(entry, level), key);
+painter().rename(old, key);
 }
 }
 entry.revision = revision;
@@ -55107,6 +54995,7 @@ async function reloadDesk({ quiet = false, pick = null } = {}) {
 if (!state || state.source !== 'workspace') return false;
 stopAnimation();
 clearTimeout(state.arrangeTimer);
+dropDrag();
 releaseImages();
 overlayEl.replaceChildren();
 const generation = (openAtlas.generation += 1);
@@ -55427,10 +55316,10 @@ const dark = animate && !state.hurry && !!state.flight?.unplugged;
 rememberDesk();
 stopAnimation();
 clearTimeout(state.arrangeTimer);
+dropDrag();
 releaseImages();
 const keys = (state.queued || []).filter((init) => init.key !== 'Enter');
 state = null;
-syncZoomBox();
 if (keys.length) setTimeout(() => { if (!state) replayKeys(canvasEl, keys); });
 rootEl.classList.add('passing');
 setBarMode(false);
@@ -55610,6 +55499,7 @@ else if (key === 'Escape') {
 state.selected = null;
 requestDraw();
 } else if (key === 'Backspace') void closeAtlas();
+else if ((ev.ctrlKey || ev.metaKey || ev.altKey) && /^[a-z]$/i.test(key)) return;
 else if (key === 'Enter') void (selected ? openTile(selected) : closeAtlas());
 else if (arrows[key]) {
 const tiles = navigableTiles();
@@ -55726,6 +55616,13 @@ state.drag = null;
 rootEl.classList.remove('panning');
 if (drag?.moved) holdViewMoving(false);
 }
+function dropDrag() {
+const drag = state.drag;
+clearTimeout(drag?.holdTimer);
+if (drag?.radial) closeRadialMenu();
+endPan(drag);
+syncZoomBox();
+}
 function onPointerUp(ev) {
 if (!state || isFinger(ev)) return;
 const drag = state.drag;
@@ -55762,17 +55659,10 @@ pickAt(ev);
 function pickAt(ev) {
 const hit = tileUnder(clientToWorld(ev.clientX, ev.clientY));
 if ((ev.ctrlKey || ev.metaKey || ev.shiftKey) && hit && state.source === 'workspace') {
-state.picked ||= new Set();
-if (state.selected && state.selected !== hit.id) state.picked.add(state.selected);
-if (state.picked.has(hit.id)) {
-state.picked.delete(hit.id);
-state.selected = [...state.picked].at(-1) || null;
-} else {
-state.picked.add(hit.id);
-state.selected = hit.id;
-}
+togglePicked(hit.id);
 const count = pickedIds().length;
-flashStatus(`${count} design${count === 1 ? '' : 's'} picked · Ctrl+Shift+C copies ${count === 1 ? 'it' : 'them'} as an image`);
+if (!count) endFlash();
+else flashStatus(`${count} design${count === 1 ? '' : 's'} picked · Ctrl+Shift+C copies ${count === 1 ? 'it' : 'them'} as an image`);
 } else {
 state.picked = null;
 state.selected = hit?.id || null;
@@ -56626,7 +56516,7 @@ status.textContent = '';
 renderNotes();
 syncAnnotate();
 if (snapshot() === start) return;
-if (!state.session || state.session.revision !== editor.modelRevision) recordHistoryEntry(start, true, 'none');
+if (!state.session || state.session.revision !== editor.modelRevision) recordHistoryEntry(start, 'none');
 markModelChanged();
 if (!state.session) noteTip('timing-drawn');
 state.session = { revision: editor.modelRevision };
@@ -56647,7 +56537,7 @@ status.textContent = '';
 renderNotes();
 syncAnnotate();
 if (snapshot() === start) return;
-recordHistoryEntry(start, true, 'none');
+recordHistoryEntry(start, 'none');
 markModelChanged();
 state.session = null;
 state.seen = { circuit: editor.circuit, revision: editor.modelRevision };
@@ -56845,7 +56735,7 @@ return false;
 }
 status.textContent = '';
 if (snapshot() === start) return false;
-recordHistoryEntry(start, true, 'none');
+recordHistoryEntry(start, 'none');
 markModelChanged();
 state.session = null;
 reread();
@@ -57174,6 +57064,7 @@ renderGrid();
 return true;
 };
 grid.addEventListener('keydown', (event) => {
+if (event.key.length === 1 && (event.ctrlKey || event.metaKey) && !event.altKey) return;
 if (state.entry !== null && onEntryKey(event)) return;
 if ((event.key === '.' || event.key === '-' || event.key === 'F2') && !event.ctrlKey && !event.metaKey && !event.altKey) {
 const current = rows[state.cursor.row];
@@ -57282,7 +57173,6 @@ if (row.baseKey !== undefined) { row.follows = true; row.wave = []; } else row.w
 });
 change();
 });
-if (!editor.circuit.beats.length) fromBeats.disabled = true;
 const annotateButton = button('Annotate', 'Put the timing diagram on the drawing', () => annotate(), { className: 'timing-annotate' });
 const replace = button('Move under drawing', 'Move under the drawing', () => annotate(true), { className: 'timing-place' });
 const syncAnnotate = () => {
@@ -57290,6 +57180,7 @@ const drawn = !!drawnTimingDiagram(editor.circuit);
 annotateButton.hidden = drawn;
 annotateButton.disabled = !rows.length;
 replace.disabled = !drawn;
+fromBeats.disabled = !editor.circuit.beats.length;
 };
 const makeBeats = button('Make beats', 'Make beats from the timing', () => {
 if (!editor.circuit.timing && rows.length) redraw();
@@ -57861,6 +57752,7 @@ state,
 };
 
 __modules["src/web/bode-ui.js"] = function (__require, __exports) {
+__exports.emphasizeParts = emphasizeParts;
 __exports.renderBode = renderBode;
 __exports.bodeSettingsRestored = bodeSettingsRestored;
 __exports.installBodeUi = installBodeUi;
@@ -58174,12 +58066,12 @@ if (list) list.style.minHeight = '';
 },
 });
 if (components.length) {
-row.addEventListener('pointerenter', () => emphasize(components));
-row.addEventListener('pointerleave', () => emphasize([]));
+row.addEventListener('pointerenter', () => emphasizeParts(components));
+row.addEventListener('pointerleave', () => emphasizeParts([]));
 }
 return row;
 }
-function emphasize(components) {
+function emphasizeParts(components) {
 const next = components.filter(Boolean);
 if (next.join(' ') === editor.equationEmphasis.join(' ')) return;
 editor.equationEmphasis = next;
@@ -58350,14 +58242,23 @@ let database = null;
 const open = () => (database ||= new Promise((resolve, reject) => {
 const request = indexedDBImpl.open(name, 1);
 request.onupgradeneeded = () => { for (const store of stores) request.result.createObjectStore(store); };
-request.onsuccess = () => resolve(request.result);
+request.onsuccess = () => {
+request.result.onclose = () => { database = null; };
+resolve(request.result);
+};
 request.onerror = () => { database = null; reject(request.error); };
 }));
 return {
 async run(names, mode, action) {
-const db = await open();
+let transaction;
+try {
+transaction = (await open()).transaction(names, mode);
+} catch (error) {
+if (error?.name !== 'InvalidStateError') throw error;
+database = null;
+transaction = (await open()).transaction(names, mode);
+}
 return new Promise((resolve, reject) => {
-const transaction = db.transaction(names, mode);
 let request = null;
 transaction.oncomplete = () => resolve(request?.result);
 transaction.onerror = () => reject(transaction.error);
@@ -58579,6 +58480,7 @@ __exports.paneSize = paneSize;
 __exports.viewFromCenter = viewFromCenter;
 __exports.resizeView = resizeView;
 __exports.syncViewToPane = syncViewToPane;
+__exports.worldPerPixel = worldPerPixel;
 __exports.minViewW = minViewW;
 __exports.maxViewW = maxViewW;
 __exports.followCursor = followCursor;
@@ -58668,6 +58570,10 @@ const p = paneSize();
 if (!p) return;
 if (editor.viewPane && (Math.abs(p.w - editor.viewPane.w) > 0.5 || Math.abs(p.h - editor.viewPane.h) > 0.5)) resizeView();
 editor.viewPane = p;
+}
+function worldPerPixel() {
+const p = paneSize();
+return p ? editor.view.w / p.w : 1;
 }
 function minViewW() {
 const p = paneSize();
@@ -60156,10 +60062,10 @@ let figureDescription; __bind(() => { ({ figureDescription } = __require("src/co
 let canvasEl, componentContextMenuEl, componentsListEl, netsListEl, panelFilterEl; __bind(() => { ({ canvasEl, componentContextMenuEl, componentsListEl, netsListEl, panelFilterEl } = __require("src/web/elements.js")); });
 let logLine; __bind(() => { ({ logLine } = __require("src/web/status-bar-ui.js")); });
 let clientToWorld; __bind(() => { ({ clientToWorld } = __require("src/web/canvas-view.js")); });
-let SMALL_SIGNAL_TRANSISTOR_TYPES, SMALL_SIGNAL_RESISTOR_TYPES, SMALL_SIGNAL_OPAMP_TYPES, SMALL_SIGNAL_PORT_TYPES, analysisComponentTargets, analysisNetTargets, applyComponentAnalysis, applyNetAnalysis; __bind(() => { ({ SMALL_SIGNAL_TRANSISTOR_TYPES, SMALL_SIGNAL_RESISTOR_TYPES, SMALL_SIGNAL_OPAMP_TYPES, SMALL_SIGNAL_PORT_TYPES, analysisComponentTargets, analysisNetTargets, applyComponentAnalysis, applyNetAnalysis } = __require("src/web/analysis-ui.js")); });
+let SMALL_SIGNAL_RESISTOR_TYPES, SMALL_SIGNAL_OPAMP_TYPES, SMALL_SIGNAL_PORT_TYPES, analysisComponentTargets, analysisNetTargets, applyComponentAnalysis, applyNetAnalysis; __bind(() => { ({ SMALL_SIGNAL_RESISTOR_TYPES, SMALL_SIGNAL_OPAMP_TYPES, SMALL_SIGNAL_PORT_TYPES, analysisComponentTargets, analysisNetTargets, applyComponentAnalysis, applyNetAnalysis } = __require("src/web/analysis-ui.js")); });
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
 let editComponentSize, inlineEditLabel; __bind(() => { ({ editComponentSize, inlineEditLabel } = __require("src/web/label-editor.js")); });
-let MOS_SIZE_ROLE, MOS_SIZE_TYPES, formatMosSize; __bind(() => { ({ MOS_SIZE_ROLE, MOS_SIZE_TYPES, formatMosSize } = __require("src/core/mos-size.js")); });
+let MOS_SIZE_ROLE, MOS_TYPES, formatMosSize; __bind(() => { ({ MOS_SIZE_ROLE, MOS_TYPES, formatMosSize } = __require("src/core/mos-size.js")); });
 let PART_VALUE_ROLE, VALUE_TYPES, valueText, valueUnit; __bind(() => { ({ PART_VALUE_ROLE, VALUE_TYPES, valueText, valueUnit } = __require("src/core/part-value.js")); });
 let setPartValue; __bind(() => { ({ setPartValue } = __require("src/core/part-moves.js")); });
 let editInSizing; __bind(() => { ({ editInSizing } = __require("src/web/sizing-window.js")); });
@@ -60545,9 +60451,9 @@ const listNames = (parts) => parts.map((c) => c.refdes).join(', ');
 function appendSizingMenu(menu, target) {
 const component = target.kind === 'component' ? target.value
 : target.value?.role === MOS_SIZE_ROLE ? editor.circuit.components.get(target.value.owner) : null;
-if (!component || !MOS_SIZE_TYPES.has(component.type)) return;
+if (!component || !MOS_TYPES.has(component.type)) return;
 const { refdes, size } = component;
-const parts = partsLike(component, (c) => MOS_SIZE_TYPES.has(c.type) && c.size);
+const parts = partsLike(component, (c) => MOS_TYPES.has(c.type) && c.size);
 appendContextSubmenu(menu, 'Sizing', (submenu) => {
 appendContextItem(submenu, size ? 'Edit W/L…' : 'Add W/L…', afterMenu(() => editComponentSize(editor.circuit.components.get(refdes))));
 appendContextItem(submenu, 'Copy size', () => {
@@ -60555,7 +60461,7 @@ copiedSize = { ...size };
 copyText(formatMosSize(size));
 logLine(`Copied ${refdes}'s size ${formatMosSize(size)}`);
 }, { disabled: !size });
-const targets = partsLike(component, (c) => MOS_SIZE_TYPES.has(c.type));
+const targets = partsLike(component, (c) => MOS_TYPES.has(c.type));
 const pasted = copiedSize;
 appendContextItem(submenu, pasted ? `Paste size ${formatMosSize(pasted)}` : 'Paste size', () => {
 commit(() => targets.forEach((c) => editor.circuit.setComponentSize(c.refdes, pasted, c.size ? {} : { replacesName: !!pasted.replacesName, hidden: !!pasted.hidden })));
@@ -60657,91 +60563,46 @@ return;
 if (!hasComponentAttributes(component)) return;
 appendContextSubmenu(menu, 'Small-signal attributes', (submenu) => appendComponentAttributes(submenu, component));
 }
+const TRANSISTOR_ATTRIBUTES = [
+['Device model', 'model', [['Triode device (r_ds resistor)', 'triode'], ['Clear device model', null]]],
+['Output resistance', 'channelLengthModulation', [['Ignore channel-length modulation (r_o → ∞)', 'ignore'], ['Retain finite r_o', 'finite'], ['Clear r_o override', null]]],
+['Intrinsic gain', 'gmroLarge', [['Assume g_m r_o ≫ 1', true], ['Retain finite g_m r_o', false], ['Clear g_m r_o override', null]]],
+['Body effect', 'ignoreBodyEffect', [['Ignore body effect (V_BS = 0)', true], ['Retain body effect', false], ['Clear body-effect override', null]]],
+['Device capacitances', 'parasitics', [['Include C_gs and C_gd', 'include'], ['Omit device capacitances', 'omit'], ['Use the analysis window setting', null]]],
+];
+const COMPONENT_ATTRIBUTES = [
+{ is: (part) => MOS_TYPES.has(part.type), menus: TRANSISTOR_ATTRIBUTES },
+{ is: (part) => SMALL_SIGNAL_RESISTOR_TYPES.has(part.type), menus: [
+['Resistance', 'resistance', [['Treat as R = ∞', 'infinite'], ['Retain finite R', 'finite'], ['Clear resistance override', null]]],
+] },
+{ is: (part) => part.type === 'diode', menus: [
+['Diode bias', 'resistance', [['Forward biased (r_d)', null], ['Off (open)', 'infinite']], (value) => value !== 'infinite'],
+] },
+{ is: (part) => SMALL_SIGNAL_OPAMP_TYPES.has(part.type), menus: [
+['Opamp model', 'model', [['Ideal (infinite gain)', null], ['Finite gain A', 'finite-gain'], ['Single pole (A = ω_t / s)', 'gbw']], (value) => !value],
+] },
+{ is: (part) => SMALL_SIGNAL_PORT_TYPES.has(part.type), menus: [
+['Port role', 'role', [['DC bias / AC ground', 'dc-bias'], ['Input node', 'input'], ['Output node', 'output'], ['Clear port role', null]]],
+] },
+];
 function hasComponentAttributes(component) {
-return [SMALL_SIGNAL_TRANSISTOR_TYPES, SMALL_SIGNAL_RESISTOR_TYPES, SMALL_SIGNAL_PORT_TYPES, SMALL_SIGNAL_OPAMP_TYPES].some((types) => types.has(component.type)) || component.type === 'diode';
+return COMPONENT_ATTRIBUTES.some(({ is }) => is(component));
 }
 function appendComponentAttributes(submenu, component) {
-const transistor = SMALL_SIGNAL_TRANSISTOR_TYPES.has(component.type);
-const resistor = SMALL_SIGNAL_RESISTOR_TYPES.has(component.type);
-const port = SMALL_SIGNAL_PORT_TYPES.has(component.type);
-const opamp = SMALL_SIGNAL_OPAMP_TYPES.has(component.type);
-const diode = component.type === 'diode';
-if (transistor) {
-const transistorTargets = analysisComponentTargets(component, (candidate) => SMALL_SIGNAL_TRANSISTOR_TYPES.has(candidate.type));
-appendContextSubmenu(submenu, 'Device model', (modelMenu) => {
-appendContextItem(modelMenu, 'Triode device (r_ds resistor)', () => applyComponentAnalysis(component, { model: 'triode' }, (candidate) => SMALL_SIGNAL_TRANSISTOR_TYPES.has(candidate.type)), analysisChoiceState(transistorTargets, (candidate) => candidate.analysis?.model, 'triode'));
-appendContextItem(modelMenu, 'Clear device model', () => applyComponentAnalysis(component, { model: null }, (candidate) => SMALL_SIGNAL_TRANSISTOR_TYPES.has(candidate.type)), {
-disabled: !transistorTargets.some((candidate) => candidate.analysis?.model),
-});
-});
-appendContextSubmenu(submenu, 'Output resistance', (roMenu) => {
-appendContextItem(roMenu, 'Ignore channel-length modulation (r_o → ∞)', () => applyComponentAnalysis(component, { channelLengthModulation: 'ignore' }, (candidate) => SMALL_SIGNAL_TRANSISTOR_TYPES.has(candidate.type)), analysisChoiceState(transistorTargets, (candidate) => candidate.analysis?.channelLengthModulation, 'ignore'));
-appendContextItem(roMenu, 'Retain finite r_o', () => applyComponentAnalysis(component, { channelLengthModulation: 'finite' }, (candidate) => SMALL_SIGNAL_TRANSISTOR_TYPES.has(candidate.type)), analysisChoiceState(transistorTargets, (candidate) => candidate.analysis?.channelLengthModulation, 'finite'));
-appendContextItem(roMenu, 'Clear r_o override', () => applyComponentAnalysis(component, { channelLengthModulation: null }, (candidate) => SMALL_SIGNAL_TRANSISTOR_TYPES.has(candidate.type)), {
-disabled: !transistorTargets.some((candidate) => candidate.analysis?.channelLengthModulation),
-});
-});
-appendContextSubmenu(submenu, 'Intrinsic gain', (gmroMenu) => {
-appendContextItem(gmroMenu, 'Assume g_m r_o ≫ 1', () => applyComponentAnalysis(component, { gmroLarge: true }, (candidate) => SMALL_SIGNAL_TRANSISTOR_TYPES.has(candidate.type)), analysisChoiceState(transistorTargets, (candidate) => candidate.analysis?.gmroLarge, true));
-appendContextItem(gmroMenu, 'Retain finite g_m r_o', () => applyComponentAnalysis(component, { gmroLarge: false }, (candidate) => SMALL_SIGNAL_TRANSISTOR_TYPES.has(candidate.type)), analysisChoiceState(transistorTargets, (candidate) => candidate.analysis?.gmroLarge, false));
-appendContextItem(gmroMenu, 'Clear g_m r_o override', () => applyComponentAnalysis(component, { gmroLarge: null }, (candidate) => SMALL_SIGNAL_TRANSISTOR_TYPES.has(candidate.type)), {
-disabled: !transistorTargets.some((candidate) => candidate.analysis?.gmroLarge !== null && candidate.analysis?.gmroLarge !== undefined),
-});
-});
-appendContextSubmenu(submenu, 'Body effect', (bodyMenu) => {
-appendContextItem(bodyMenu, 'Ignore body effect (V_BS = 0)', () => applyComponentAnalysis(component, { ignoreBodyEffect: true }, (candidate) => SMALL_SIGNAL_TRANSISTOR_TYPES.has(candidate.type)), analysisChoiceState(transistorTargets, (candidate) => candidate.analysis?.ignoreBodyEffect, true));
-appendContextItem(bodyMenu, 'Retain body effect', () => applyComponentAnalysis(component, { ignoreBodyEffect: false }, (candidate) => SMALL_SIGNAL_TRANSISTOR_TYPES.has(candidate.type)), analysisChoiceState(transistorTargets, (candidate) => candidate.analysis?.ignoreBodyEffect, false));
-appendContextItem(bodyMenu, 'Clear body-effect override', () => applyComponentAnalysis(component, { ignoreBodyEffect: null }, (candidate) => SMALL_SIGNAL_TRANSISTOR_TYPES.has(candidate.type)), {
-disabled: !transistorTargets.some((candidate) => candidate.analysis?.ignoreBodyEffect !== null && candidate.analysis?.ignoreBodyEffect !== undefined),
-});
-});
-appendContextSubmenu(submenu, 'Device capacitances', (capMenu) => {
-appendContextItem(capMenu, 'Include C_gs and C_gd', () => applyComponentAnalysis(component, { parasitics: 'include' }, (candidate) => SMALL_SIGNAL_TRANSISTOR_TYPES.has(candidate.type)), analysisChoiceState(transistorTargets, (candidate) => candidate.analysis?.parasitics, 'include'));
-appendContextItem(capMenu, 'Omit device capacitances', () => applyComponentAnalysis(component, { parasitics: 'omit' }, (candidate) => SMALL_SIGNAL_TRANSISTOR_TYPES.has(candidate.type)), analysisChoiceState(transistorTargets, (candidate) => candidate.analysis?.parasitics, 'omit'));
-appendContextItem(capMenu, 'Use the analysis window setting', () => applyComponentAnalysis(component, { parasitics: null }, (candidate) => SMALL_SIGNAL_TRANSISTOR_TYPES.has(candidate.type)), {
-disabled: !transistorTargets.some((candidate) => candidate.analysis?.parasitics),
-});
+for (const { is, menus } of COMPONENT_ATTRIBUTES) {
+if (!is(component)) continue;
+const targets = analysisComponentTargets(component, is);
+for (const [title, key, choices, unset] of menus) {
+const read = (part) => part.analysis?.[key];
+appendContextSubmenu(submenu, title, (menu) => {
+for (const [label, value] of choices) {
+const state = value !== null ? analysisChoiceState(targets, read, value)
+: unset ? analysisChoiceState(targets, (part) => unset(read(part)), true)
+: { disabled: targets.every((part) => (read(part) ?? null) === null) };
+appendContextItem(menu, label, () => applyComponentAnalysis(component, { [key]: value }, is), state);
+}
 });
 }
-if (resistor) {
-const resistorTargets = analysisComponentTargets(component, (candidate) => SMALL_SIGNAL_RESISTOR_TYPES.has(candidate.type));
-appendContextSubmenu(submenu, 'Resistance', (resistanceMenu) => {
-appendContextItem(resistanceMenu, 'Treat as R = ∞', () => applyComponentAnalysis(component, { resistance: 'infinite' }, (candidate) => SMALL_SIGNAL_RESISTOR_TYPES.has(candidate.type)), analysisChoiceState(resistorTargets, (candidate) => candidate.analysis?.resistance, 'infinite'));
-appendContextItem(resistanceMenu, 'Retain finite R', () => applyComponentAnalysis(component, { resistance: 'finite' }, (candidate) => SMALL_SIGNAL_RESISTOR_TYPES.has(candidate.type)), analysisChoiceState(resistorTargets, (candidate) => candidate.analysis?.resistance, 'finite'));
-appendContextItem(resistanceMenu, 'Clear resistance override', () => applyComponentAnalysis(component, { resistance: null }, (candidate) => SMALL_SIGNAL_RESISTOR_TYPES.has(candidate.type)), {
-disabled: !resistorTargets.some((candidate) => candidate.analysis?.resistance !== null && candidate.analysis?.resistance !== undefined),
-});
-});
-}
-if (diode) {
-const isDiode = (candidate) => candidate.type === 'diode';
-const diodeTargets = analysisComponentTargets(component, isDiode);
-const off = (candidate) => (candidate.analysis?.resistance === 'infinite' ? 'off' : 'on');
-appendContextSubmenu(submenu, 'Diode bias', (biasMenu) => {
-appendContextItem(biasMenu, 'Forward biased (r_d)', () => applyComponentAnalysis(component, { resistance: null }, isDiode), analysisChoiceState(diodeTargets, off, 'on'));
-appendContextItem(biasMenu, 'Off (open)', () => applyComponentAnalysis(component, { resistance: 'infinite' }, isDiode), analysisChoiceState(diodeTargets, off, 'off'));
-});
-}
-if (opamp) {
-const isOpamp = (candidate) => SMALL_SIGNAL_OPAMP_TYPES.has(candidate.type);
-const opampTargets = analysisComponentTargets(component, isOpamp);
-const modelOf = (candidate) => candidate.analysis?.model || 'ideal';
-appendContextSubmenu(submenu, 'Opamp model', (opampMenu) => {
-appendContextItem(opampMenu, 'Ideal (infinite gain)', () => applyComponentAnalysis(component, { model: null }, isOpamp), analysisChoiceState(opampTargets, modelOf, 'ideal'));
-appendContextItem(opampMenu, 'Finite gain A', () => applyComponentAnalysis(component, { model: 'finite-gain' }, isOpamp), analysisChoiceState(opampTargets, modelOf, 'finite-gain'));
-appendContextItem(opampMenu, 'Single pole (A = ω_t / s)', () => applyComponentAnalysis(component, { model: 'gbw' }, isOpamp), analysisChoiceState(opampTargets, modelOf, 'gbw'));
-});
-}
-if (port) {
-const portTargets = analysisComponentTargets(component, (candidate) => SMALL_SIGNAL_PORT_TYPES.has(candidate.type));
-appendContextSubmenu(submenu, 'Port role', (roleMenu) => {
-appendContextItem(roleMenu, 'DC bias / AC ground', () => applyComponentAnalysis(component, { role: 'dc-bias' }, (candidate) => SMALL_SIGNAL_PORT_TYPES.has(candidate.type)), analysisChoiceState(portTargets, (candidate) => candidate.analysis?.role, 'dc-bias'));
-appendContextItem(roleMenu, 'Input node', () => applyComponentAnalysis(component, { role: 'input' }, (candidate) => SMALL_SIGNAL_PORT_TYPES.has(candidate.type)), analysisChoiceState(portTargets, (candidate) => candidate.analysis?.role, 'input'));
-appendContextItem(roleMenu, 'Output node', () => applyComponentAnalysis(component, { role: 'output' }, (candidate) => SMALL_SIGNAL_PORT_TYPES.has(candidate.type)), analysisChoiceState(portTargets, (candidate) => candidate.analysis?.role, 'output'));
-appendContextItem(roleMenu, 'Clear port role', () => applyComponentAnalysis(component, { role: null }, (candidate) => SMALL_SIGNAL_PORT_TYPES.has(candidate.type)), {
-disabled: !portTargets.some((candidate) => candidate.analysis?.role),
-});
-});
 }
 }
 function openComponentAttributesMenu(component, x, y) {
@@ -61239,17 +61100,17 @@ let formatNotesTable; __bind(() => { ({ formatNotesTable } = __require("src/core
 let keepTableCorner; __bind(() => { ({ keepTableCorner } = __require("src/web/table-editing.js")); });
 let resolveCopySelection; __bind(() => { ({ resolveCopySelection } = __require("src/core/selection.js")); });
 let encodeObjectClipboard, decodeObjectClipboard; __bind(() => { ({ encodeObjectClipboard, decodeObjectClipboard } = __require("src/core/object-clipboard.js")); });
-let copyableLabelPayload; __bind(() => { ({ copyableLabelPayload } = __require("src/web/selection.js")); });
+let copyableLabelPayload, wireKeyOf; __bind(() => { ({ copyableLabelPayload, wireKeyOf } = __require("src/web/selection.js")); });
 let logLine; __bind(() => { ({ logLine } = __require("src/web/status-bar-ui.js")); });
 let selectedStyleSource, pasteStyle; __bind(() => { ({ selectedStyleSource, pasteStyle } = __require("src/web/style-controls.js")); });
 let beginNetLabelPaste; __bind(() => { ({ beginNetLabelPaste } = __require("src/web/annotation-tools.js")); });
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
 let reloadedCircuit, applyJson, commit, keyToWire, markModelChanged, recordHistoryEntry, render, selectedComps, selectedLabel, selectedLabels, setLabelSelection, setSelection, setSymmetry, snapshot, spliceIfOnWire, syncSelectedWire, syncSymmetryOperation, transformMixedSelection, validateSelectedWires; __bind(() => { ({ reloadedCircuit, applyJson, commit, keyToWire, markModelChanged, recordHistoryEntry, render, selectedComps, selectedLabel, selectedLabels, setLabelSelection, setSelection, setSymmetry, snapshot, spliceIfOnWire, syncSelectedWire, syncSymmetryOperation, transformMixedSelection, validateSelectedWires } = __require("src/web/main.js")); });
-let joinBranchEnds, junctionPoints; __bind(() => { ({ joinBranchEnds, junctionPoints } = __require("src/core/wiring.js")); });
+let joinBranchEnds, junctionPoints, pointOnPath; __bind(() => { ({ joinBranchEnds, junctionPoints, pointOnPath } = __require("src/core/wiring.js")); });
 let captureNetGeometry, captureRouteGeometry, translateNetGeometry; __bind(() => { ({ captureNetGeometry, captureRouteGeometry, translateNetGeometry } = __require("src/web/net-geometry.js")); });
 function copySelectionSource() {
 const wireKeys = new Set(editor.selectedWires);
-if (editor.selectedWire) wireKeys.add(`${editor.selectedWire.netId}:${editor.selectedWire.branch}:${editor.selectedWire.segment}`);
+if (editor.selectedWire) wireKeys.add(wireKeyOf(editor.selectedWire));
 return {
 refs: editor.multi, labels: selectedLabels(), netIds: editor.selectedNets, wireKeys,
 };
@@ -61335,6 +61196,25 @@ if (net) translateNetGeometry(net, origin, 0, 0);
 }
 editor.circuit.invalidateRoutingCache();
 }
+function copiedWireLook(net) {
+const paths = net.paths();
+const styledRuns = Object.entries(net.wireStyles).flatMap(([key, style]) => {
+const [branch, segment] = key.split(':').map(Number);
+const [from, to] = [paths[branch]?.[segment - 1], paths[branch]?.[segment]];
+return from && to ? [{ from, to, style: { ...style } }] : [];
+});
+return { style: { ...net.style }, ...(styledRuns.length ? { styledRuns } : {}) };
+}
+function pasteStyledRuns(net, copied, dx, dy) {
+for (const { from, to, style } of copied.styledRuns || []) {
+const run = [from, to].map((p) => ({ x: p.x + dx, y: p.y + dy }));
+net.paths().forEach((path, branch) => {
+for (let segment = 1; segment < path.length; segment++) {
+if (pointOnPath(path[segment - 1], run) && pointOnPath(path[segment], run)) net.wireStyles[`${branch}:${segment}`] = { ...style };
+}
+});
+}
+}
 function copySelection({ quiet = false, alone = false } = {}) {
 const parts = resolveCopySelection(editor.circuit, copySelectionSource());
 if (alone) {
@@ -61373,12 +61253,15 @@ id: net.id,
 name: net.name,
 allowDiagonal: net.allowDiagonal,
 drawOrder: net.drawOrder,
+...copiedWireLook(net),
+...(net.busCount ? { busCount: true } : {}),
+...(net.busSlashHidden ? { busSlashHidden: true } : {}),
 terminals: net.terminals.map((t) => ({ comp: t.comp, term: t.term })),
 ...captureRouteGeometry(net),
 netLabels: editor.circuit.netLabels(net).map(netLabelPayload),
 }));
 const fragments = parts.fragments.map(({ net, paths, junctions, netLabels = [] }) => ({
-name: net.name, allowDiagonal: net.allowDiagonal,
+name: net.name, allowDiagonal: net.allowDiagonal, ...copiedWireLook(net),
 drawOrder: net.drawOrder, paths, junctions, netLabels: netLabels.map(netLabelPayload),
 }));
 let x0 = Infinity;
@@ -61420,6 +61303,7 @@ joinBar: !!c.joinBar,
 ...(c.drawingOnly ? { drawingOnly: true } : {}),
 style: { ...(c.style || {}) },
 value: c.value,
+...(c.valueLabel ? { valueLabel: c.valueLabel } : {}),
 })),
 labels: freeLabels.map(copyableLabelPayload),
 nets,
@@ -61802,6 +61686,7 @@ drawingOnly: c.drawingOnly,
 style: c.style,
 value: c.value,
 });
+if (c.valueLabel) editor.circuit.setValueLabel(comp.refdes, c.valueLabel);
 refMap.set(c.origRef, comp.refdes);
 addedComps.push(comp.refdes);
 }
@@ -61832,7 +61717,9 @@ addedLabels.push(nl.id);
 }
 const netMap = new Map();
 for (const n of editor.clipboard.nets) {
-const net = editor.circuit.createWireNet({ name: pastedNetName(n, refMap), allowDiagonal: n.allowDiagonal, drawOrder: n.drawOrder });
+const net = editor.circuit.createWireNet({ name: pastedNetName(n, refMap), allowDiagonal: n.allowDiagonal, drawOrder: n.drawOrder, style: n.style });
+if (n.busCount) net.busCount = { offsets: {} };
+net.busSlashHidden = !!n.busSlashHidden;
 netMap.set(n.id, net);
 addedNets.push(net.id);
 for (const t of n.terminals) {
@@ -61842,6 +61729,7 @@ if (newRef) net.terminals.push({ comp: newRef, term: t.term });
 net.route = n.route ? n.route.map((p) => ({ x: p.x + dx, y: p.y + dy })) : null;
 net.junctions = n.junctions.map((p) => ({ x: p.x + dx, y: p.y + dy }));
 net.branches = n.branches ? n.branches.map((b) => b.map((p) => ({ x: p.x + dx, y: p.y + dy }))) : null;
+pasteStyledRuns(net, n, dx, dy);
 for (const label of n.netLabels || []) {
 const anchor = { x: label.x + dx, y: label.y + dy };
 const targetNet = netMap.get(label.netId) || net;
@@ -61858,7 +61746,8 @@ const moved = fragment.paths.map((path) => path.map((p) => ({ x: p.x + dx, y: p.
 const real = new Set(junctionPoints(moved, pins, fragment.allowDiagonal).map((p) => `${p.x},${p.y}`));
 const paths = joinBranchEnds(moved, [...pins, ...[...real].map((key) => { const [x, y] = key.split(',').map(Number); return { x, y }; })], fragment.allowDiagonal);
 const junctions = fragment.junctions.map((p) => ({ x: p.x + dx, y: p.y + dy })).filter((p) => real.has(`${p.x},${p.y}`));
-const net = editor.circuit.createWireNet({ name: fragment.name, allowDiagonal: fragment.allowDiagonal, drawOrder: fragment.drawOrder, branches: paths, route: paths[0], junctions });
+const net = editor.circuit.createWireNet({ name: fragment.name, allowDiagonal: fragment.allowDiagonal, drawOrder: fragment.drawOrder, style: fragment.style, branches: paths, route: paths[0], junctions });
+pasteStyledRuns(net, fragment, dx, dy);
 addedNets.push(net.id);
 for (let branch = 0; branch < paths.length; branch++) {
 for (let segment = 1; segment < paths[branch].length; segment++) {
@@ -63367,8 +63256,6 @@ __exports.restoreStartup = restoreStartup;
 __exports.followOwnWrite = followOwnWrite;
 __exports.saveCircuit = saveCircuit;
 __exports.openStateAsNewDesign = openStateAsNewDesign;
-__exports.saveWindowState = saveWindowState;
-__exports.writeDrawingAsSaved = writeDrawingAsSaved;
 __exports.adoptMeasuredBaseline = adoptMeasuredBaseline;
 __exports.hasUnsavedChanges = hasUnsavedChanges;
 __exports.requestDocumentAction = requestDocumentAction;
@@ -63377,14 +63264,13 @@ __exports.openDocumentDialog = openDocumentDialog;
 __exports.chooseWorkspaceFolder = chooseWorkspaceFolder;
 __exports.addDocumentFiles = addDocumentFiles;
 __exports.renderSaveState = renderSaveState;
-__exports.renameDesign = renameDesign;
 __exports.deleteDocuments = deleteDocuments;
 __exports.syncActiveCircuit = syncActiveCircuit;
 __exports.startNewDocument = startNewDocument;
 __exports.startSessionHeartbeat = startSessionHeartbeat;
 __exports.installDocumentSession = installDocumentSession;
 let compactLayout; __bind(() => { ({ compactLayout } = __require("src/web/compact-layout.js")); });
-let Circuit, nextSavedNames; __bind(() => { ({ Circuit, nextSavedNames } = __require("src/core/model.js")); });
+let nextSavedNames; __bind(() => { ({ nextSavedNames } = __require("src/core/model.js")); });
 let createDocument, loadDocument, relinkDocumentState; __bind(() => { ({ createDocument, loadDocument, relinkDocumentState } = __require("src/core/document.js")); });
 let historyText, textHash; __bind(() => { ({ historyText, textHash } = __require("src/core/save-history.js")); });
 let createPersistenceAdapter, validDocumentName; __bind(() => { ({ createPersistenceAdapter, validDocumentName } = __require("src/web/persistence.js")); });
@@ -63398,12 +63284,11 @@ let isExamplePath, loadDesign, namedExamples; __bind(() => { ({ isExamplePath, l
 let formatModifiedTime, modifiedRefreshMs, revisionTime; __bind(() => { ({ formatModifiedTime, modifiedRefreshMs, revisionTime } = __require("src/web/modified-time.js")); });
 let hintLine, logLine; __bind(() => { ({ hintLine, logLine } = __require("src/web/status-bar-ui.js")); });
 let carryDeskPlace; __bind(() => { ({ carryDeskPlace } = __require("src/web/atlas-layout.js")); });
-let resetCheckState; __bind(() => { ({ resetCheckState } = __require("src/web/design-check-ui.js")); });
 let viewFromCenter, fitView; __bind(() => { ({ viewFromCenter, fitView } = __require("src/web/canvas-view.js")); });
 let clearLatestAnalysisResult, migrateAnalysisFormStorage, analysisFormScope; __bind(() => { ({ clearLatestAnalysisResult, migrateAnalysisFormStorage, analysisFormScope } = __require("src/web/analysis-ui.js")); });
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
 let closeToolbarMenu, scheduleToolbarFit, toolbarMenus; __bind(() => { ({ closeToolbarMenu, scheduleToolbarFit, toolbarMenus } = __require("src/web/toolbar-ui.js")); });
-let putBackGhost, applyJson, cancelPreviewTransaction, clearSymmetry, markModelChanged, render, setSelection; __bind(() => { ({ putBackGhost, applyJson, cancelPreviewTransaction, clearSymmetry, markModelChanged, render, setSelection } = __require("src/web/main.js")); });
+let putBackGhost, applyJson, markModelChanged, render, setSelection; __bind(() => { ({ putBackGhost, applyJson, markModelChanged, render, setSelection } = __require("src/web/main.js")); });
 let setAttr; __bind(() => { ({ setAttr } = __require("src/web/dom.js")); });
 let promptText; __bind(() => { ({ promptText } = __require("src/web/annotation-tools.js")); });
 let HOME_SCREEN_ADVICE, wantsHomeScreen, writesPicturePdf; __bind(() => { ({ HOME_SCREEN_ADVICE, wantsHomeScreen, writesPicturePdf } = __require("src/web/web-app.js")); });
@@ -63686,6 +63571,51 @@ let historyBase = null;
 let skippedRevision = null;
 let skippedTag = null;
 let openedCount = 0;
+let askedCount = 0;
+function showDesign(state, { name = '', path = null, dir = null, typedName = name, revision = null, etag = null } = {}) {
+applyJson(JSON.stringify(state), { document: true });
+askedCount += 1;
+openedCount += 1;
+editor.syncGeneration += 1;
+editor.history = [];
+editor.future = [];
+historyBase = historyText(state);
+clearLatestAnalysisResult();
+setSelection([]);
+editor.cursor = { x: 0, y: 0 };
+editor.currentCircuitName = name;
+editor.currentDocumentPath = path;
+editor.currentDocumentDir = dir;
+editor.activeSyncSuspended = !path;
+editor.remoteConflictLogged = false;
+circuitNameEl.value = typedName;
+circuitSelectEl.value = path || '';
+editor.lastSavedSnapshot = documentText();
+editor.lastSeenRevision = revision;
+editor.lastCircuitTag = etag;
+skippedRevision = null;
+skippedTag = null;
+}
+function showBlankDesign() {
+showDesign(createDocument().toJSON());
+historyBase = null;
+}
+function showFileVersion(state, data, { revision = data.revision, etag = data.etag } = {}) {
+applyJson(JSON.stringify(state), { document: true });
+historyBase = historyText(data.state);
+editor.lastSavedSnapshot = documentText();
+editor.lastSeenRevision = revision || null;
+editor.lastCircuitTag = etag || null;
+editor.remoteConflictLogged = false;
+skippedTag = null;
+}
+let lastWrite = Promise.resolve();
+function inTurn(write) {
+const done = lastWrite.then(write);
+lastWrite = done.catch(() => {});
+return done;
+}
+const windowStateInTurn = (write) => (editor.saveInFlight ? Promise.resolve() : inTurn(write));
 function adoptWrittenHistory(sent, data) {
 const history = data.history ?? data.state?.history ?? null;
 if (history) editor.circuit.history = history;
@@ -63714,34 +63644,34 @@ else logLine(`${way === 'shared' ? 'Copied' : 'Downloaded'} ${all ? `${count} de
 if (err.code !== 'canceled') logLine(`Cannot copy the designs: ${err.message}`, 'error');
 }
 }
-async function saveCircuit({ saveAs = false, overwriteNewer = false } = {}) {
-putBackGhost();
-let name = circuitNameEl.value.trim();
-let target;
-if (saveAs && keptInBrowser()) {
-name = await promptText({ title: 'Save as', placeholder: 'New name', value: validDocumentName(name) || editor.currentCircuitName || '' });
-if (!name) return false;
-target = { dir: editor.workspaceState.folder.name, name };
-} else if (saveAs) {
-let choice;
+async function chooseSaveTarget() {
+const name = validDocumentName(circuitNameEl.value.trim()) || editor.currentCircuitName || '';
+if (keptInBrowser()) {
+const typed = await promptText({ title: 'Save as', placeholder: 'New name', value: name });
+return typed ? { dir: editor.workspaceState.folder.name, name: typed } : null;
+}
 try {
-choice = await showFileDialog(persistence, {
+return await showFileDialog(persistence, {
 mode: 'save',
 dir: editor.currentDocumentDir || editor.workspaceState?.workspace || '',
-name: validDocumentName(name) || editor.currentCircuitName || '',
+name,
 });
 } catch (err) {
 logLine(`Cannot choose a save file: ${err.message}`, 'error');
-return false;
+return null;
 }
-if (!choice) return false;
-({ name } = choice);
-target = choice;
-} else if (editor.currentDocumentPath && name === editor.currentCircuitName) {
-target = { path: editor.currentDocumentPath };
-} else {
-target = { ...(editor.currentDocumentDir ? { dir: editor.currentDocumentDir } : {}), name };
 }
+async function saveCircuit({ saveAs = false, overwriteNewer = false } = {}) {
+putBackGhost();
+const chosen = saveAs ? await chooseSaveTarget() : null;
+if (saveAs && !chosen) return false;
+return inTurn(() => writeCircuit(chosen, overwriteNewer));
+}
+async function writeCircuit(chosen, overwriteNewer) {
+let name = chosen ? chosen.name : circuitNameEl.value.trim();
+let target = chosen;
+if (!target && editor.currentDocumentPath && name === editor.currentCircuitName) target = { path: editor.currentDocumentPath };
+target ||= { ...(editor.currentDocumentDir ? { dir: editor.currentDocumentDir } : {}), name };
 if (!name && !target.path) {
 if (persistence.browserOnly && !editor.workspaceState?.folder?.writable && typeof window.showSaveFilePicker === 'function') {
 name = 'untitled';
@@ -63829,9 +63759,12 @@ renderSaveState();
 async function loadCircuit(path, quiet = false, options = {}) {
 if (!path) return false;
 const { syncGeneration: expectedGeneration, gate, ...loadOptions } = options;
+if (loadOptions.open) askedCount += 1;
+const asked = askedCount;
 try {
 const data = await (loadOptions.open ? withFileAccess(() => persistence.load(path, loadOptions)) : persistence.load(path, loadOptions));
 if (gate && (await gate) === false) return false;
+if (asked !== askedCount) return false;
 if (expectedGeneration !== undefined && (editor.saveInFlight || expectedGeneration !== editor.syncGeneration || documentChanged())) return false;
 if (data.notModified) {
 if (data.revision) editor.lastSeenRevision = data.revision;
@@ -63839,25 +63772,7 @@ if (data.etag) editor.lastCircuitTag = data.etag;
 return true;
 }
 if (data.path !== editor.currentDocumentPath) dropTutorial();
-editor.history = [];
-editor.future = [];
-applyJson(JSON.stringify(data.state), { document: true });
-openedCount += 1;
-editor.syncGeneration += 1;
-historyBase = historyText(data.state);
-clearLatestAnalysisResult();
-setSelection([]);
-editor.cursor = { x: 0, y: 0 };
-editor.currentCircuitName = data.name;
-editor.currentDocumentPath = data.path;
-editor.currentDocumentDir = data.dir;
-editor.activeSyncSuspended = false;
-editor.remoteConflictLogged = false;
-circuitNameEl.value = data.name;
-editor.lastSavedSnapshot = documentText();
-editor.lastSeenRevision = data.revision || null;
-editor.lastCircuitTag = data.etag || null;
-skippedTag = null;
+showDesign(data.state, { name: data.name, path: data.path, dir: data.dir, revision: data.revision || null, etag: data.etag || null });
 fitView();
 renderSaveState();
 void refreshCircuitList();
@@ -63876,24 +63791,7 @@ requestDocumentAction('Starting a new design', () => { openUnsavedDocument(state
 }
 function openUnsavedDocument(state, name, message = null) {
 dropTutorial();
-editor.history = [];
-editor.future = [];
-applyJson(JSON.stringify(state), { document: true });
-openedCount += 1;
-historyBase = historyText(state);
-clearLatestAnalysisResult();
-setSelection([]);
-editor.cursor = { x: 0, y: 0 };
-editor.currentCircuitName = '';
-editor.currentDocumentPath = null;
-editor.currentDocumentDir = null;
-editor.activeSyncSuspended = true;
-editor.remoteConflictLogged = false;
-editor.lastSeenRevision = null;
-editor.lastCircuitTag = null;
-circuitNameEl.value = validDocumentName(name) || '';
-circuitSelectEl.value = '';
-editor.lastSavedSnapshot = documentText();
+showDesign(state, { typedName: validDocumentName(name) || '' });
 fitView();
 renderSaveState();
 persistDraft();
@@ -63924,9 +63822,10 @@ try { const data = JSON.parse(text); return JSON.stringify([data.windows ?? null
 };
 return windowsOf(documentText()) !== windowsOf(editor.lastSavedSnapshot);
 }
-async function saveWindowState() {
+const saveWindowState = () => windowStateInTurn(writeWindowState);
+async function writeWindowState() {
 const path = editor.currentDocumentPath;
-if (!path || editor.saveInFlight || !windowsChanged()) return;
+if (!path || !windowsChanged()) return;
 const text = documentText();
 try {
 editor.syncGeneration += 1;
@@ -63941,9 +63840,10 @@ editor.lastCircuitTag = data.etag || null;
 editor.syncGeneration += 1;
 }
 }
-async function keepWindowStateOnDiscard() {
+const keepWindowStateOnDiscard = () => windowStateInTurn(writeDiscardedWindowState);
+async function writeDiscardedWindowState() {
 const path = editor.currentDocumentPath;
-if (!path || editor.saveInFlight || !editor.lastSavedSnapshot) return;
+if (!path || !editor.lastSavedSnapshot) return;
 let saved;
 let now;
 try {
@@ -63962,9 +63862,10 @@ await persistence.save({ path }, saved, { overwrite: true, historyBase, baseRevi
 editor.syncGeneration += 1;
 }
 }
-async function writeDrawingAsSaved({ history = null, base = historyBase } = {}) {
+const writeDrawingAsSaved = (options) => inTurn(() => writeSavedDrawing(options));
+async function writeSavedDrawing({ history = null, base = historyBase } = {}) {
 const path = editor.currentDocumentPath;
-if (!path || editor.saveInFlight) return false;
+if (!path) return false;
 const text = documentText();
 editor.syncGeneration += 1;
 editor.saveInFlight += 1;
@@ -64007,6 +63908,10 @@ return documentChanged({ cached }) ||
 (!editor.currentDocumentPath && !!validDocumentName(circuitNameEl.value));
 }
 let pendingDocumentAction = null;
+function askWithDialog(dialog) {
+dialog.returnValue = '';
+if (!dialog.open) dialog.showModal();
+}
 async function saveNamedExamples(dir) {
 const known = [...(editor.workspaceState?.documents || []), ...(editor.workspaceState?.recent || [])];
 const saved = [];
@@ -64033,12 +63938,13 @@ if (windowsChanged()) void saveWindowState().then(run);
 else run();
 return;
 }
+pendingDocumentAction?.cancel?.();
 pendingDocumentAction = { run, cancel };
 if (switchDialogMessage) {
 switchDialogMessage.textContent = `"${editor.currentCircuitName || circuitNameEl.value.trim() || 'This design'}" has unsaved changes. Save them before ${description.charAt(0).toLowerCase()}${description.slice(1)}, or discard them?`;
 }
 circuitSelectEl.value = editor.currentDocumentPath || '';
-switchDialog?.showModal();
+if (switchDialog) askWithDialog(switchDialog);
 }
 function requestCircuitLoad(path) {
 if (!path) return;
@@ -64227,7 +64133,8 @@ renderSaveState();
 async function renameDocument(name) {
 return !!await renameDesign(editor.currentDocumentPath, name, { dir: editor.currentDocumentDir });
 }
-async function renameDesign(oldPath, name, { dir = null } = {}) {
+const renameDesign = (oldPath, name, options) => inTurn(() => writeRenamedDesign(oldPath, name, options));
+async function writeRenamedDesign(oldPath, name, { dir = null } = {}) {
 const current = !!oldPath && oldPath === editor.currentDocumentPath;
 const oldName = current ? editor.currentCircuitName : documentNameForPath(oldPath);
 if (!oldPath || name === oldName) return null;
@@ -64313,47 +64220,12 @@ logLine(`In ${relinked.join(', ')}, the links to ${from} now go to ${to}.`);
 await refreshCircuitList();
 }
 }
-async function clearDeletedCurrent() {
-editor.history = [];
-editor.future = [];
-cancelPreviewTransaction();
+function clearDeletedCurrent() {
 dropTutorial();
-editor.circuit = new Circuit();
-openedCount += 1;
-clearLatestAnalysisResult();
-markModelChanged(false);
-resetCheckState();
-editor.wire = null;
-editor.terminalSnap = false;
-clearSymmetry();
-editor.drag = null;
-editor.moveMode = null;
-editor.copyMode = false;
-editor.deleteMode = false;
-editor.alignTool = null;
-editor.movePending = false;
-editor.copyPending = false;
-editor.pendingPlace = null;
-clearSymmetry();
-editor.labelMode = null;
-editor.annotationPoints = [];
-setSelection([]);
-editor.selectedNets.clear();
-editor.cursor = { x: 0, y: 0 };
+showBlankDesign();
 editor.view = viewFromCenter(0, 0);
-editor.currentCircuitName = '';
-editor.currentDocumentPath = null;
-editor.currentDocumentDir = null;
-editor.activeSyncSuspended = true;
-circuitNameEl.value = '';
-circuitSelectEl.value = '';
-editor.lastSavedSnapshot = documentText();
-lastSeenActive = null;
-lastFailedActive = null;
-editor.lastSeenRevision = null;
-editor.lastCircuitTag = null;
 editor.restoredDraftPath = null;
-editor.remoteConflictLogged = false;
+lastFailedActive = null;
 windowSession.clearDraft();
 render();
 }
@@ -64372,7 +64244,7 @@ const title = document.getElementById('delete-dialog-title');
 if (title) title.textContent = forget ? 'Remove from the list?' : list.length === 1 ? 'Delete document file?' : `Delete ${list.length} document files?`;
 const confirm = document.getElementById('confirm-delete');
 if (confirm) setButtonText(confirm, forget ? 'Remove from list' : list.length === 1 ? 'Delete file' : 'Delete files');
-deleteDialog.showModal();
+askWithDialog(deleteDialog);
 return new Promise((resolve) => { pendingDelete = { paths: list, resolve, forget }; });
 }
 async function runDelete(paths, forget) {
@@ -64384,7 +64256,7 @@ for (const path of paths) {
 try {
 await withFileAccess(() => persistence.delete(path));
 done.push(path);
-if (path === editor.currentDocumentPath) await clearDeletedCurrent();
+if (path === editor.currentDocumentPath) clearDeletedCurrent();
 } catch (err) {
 logLine(`Cannot delete ${documentNameForPath(path)}: ${err.message}`, 'error');
 }
@@ -64423,7 +64295,6 @@ if (editor.saveInFlight || generation !== editor.syncGeneration) return;
 if (editor.activeSyncSuspended) {
 if (activeResponseSucceeded) {
 lastSeenActive = active;
-editor.lastSeenRevision = activeRevision;
 lastFailedActive = null;
 }
 return;
@@ -64473,7 +64344,8 @@ if (data.revision) editor.lastSeenRevision = data.revision;
 if (data.etag) editor.lastCircuitTag = data.etag;
 return;
 }
-const remoteSnapshot = JSON.stringify(loadDocument(data.state).toJSON());
+const remoteState = loadDocument(data.state).toJSON();
+const remoteSnapshot = JSON.stringify(remoteState);
 const remoteRevision = data.revision || activeRevision;
 const remoteTag = data.etag || editor.lastCircuitTag;
 const currentSnapshot = documentText();
@@ -64502,13 +64374,10 @@ if (!editor.remoteConflictLogged) {
 logLine(`${editor.currentCircuitName} changed on disk, but this window has unsaved changes.`, 'error');
 editor.remoteConflictLogged = true;
 }
-if (fresh) void offerDiskVersion(asked, remoteSnapshot, data, remoteRevision, remoteTag);
+if (fresh) void offerDiskVersion(asked, remoteState, data, { revision: remoteRevision, etag: remoteTag });
 return;
 }
-applyJson(remoteSnapshot, { document: true });
-historyBase = historyText(data.state);
-editor.lastSavedSnapshot = documentText();
-editor.remoteConflictLogged = false;
+showFileVersion(remoteState, data, { revision: remoteRevision, etag: remoteTag });
 fitView();
 logLine(`Loaded ${editor.currentCircuitName} again, because the file changed on disk.`);
 } catch {
@@ -64523,24 +64392,7 @@ return editor.syncInFlight;
 function startNewDocument() {
 try { localStorage.removeItem(analysisFormStorageKey('new')); } catch { }
 dropTutorial();
-editor.syncGeneration += 1;
-editor.activeSyncSuspended = true;
-circuitNameEl.value = '';
-circuitSelectEl.value = '';
-editor.currentCircuitName = '';
-editor.currentDocumentPath = null;
-editor.currentDocumentDir = null;
-editor.history = [];
-editor.future = [];
-applyJson(JSON.stringify(createDocument().toJSON()), { document: true });
-openedCount += 1;
-historyBase = null;
-clearLatestAnalysisResult();
-editor.lastSavedSnapshot = documentText();
-editor.lastSeenRevision = null;
-editor.lastCircuitTag = null;
-editor.remoteConflictLogged = false;
-editor.cursor = { x: 0, y: 0 };
+showBlankDesign();
 editor.view = viewFromCenter(0, 0);
 render();
 if (!compactLayout()) circuitNameEl.focus();
@@ -64571,7 +64423,7 @@ if (result.paths.length > 1) logLine(`Added ${result.paths.length} documents to 
 requestCircuitLoad(result.paths[0]);
 }
 let diskOfferOpen = false;
-async function offerDiskVersion(path, remoteSnapshot, data, remoteRevision, remoteTag) {
+async function offerDiskVersion(path, state, data, version) {
 if (diskOfferOpen) return;
 diskOfferOpen = true;
 try {
@@ -64586,13 +64438,7 @@ choices: [
 });
 if (path !== editor.currentDocumentPath) return;
 if (choice === 'reload') {
-applyJson(remoteSnapshot, { document: true });
-historyBase = historyText(data.state);
-editor.lastSavedSnapshot = documentText();
-editor.lastSeenRevision = remoteRevision || null;
-editor.lastCircuitTag = remoteTag || null;
-skippedTag = null;
-editor.remoteConflictLogged = false;
+showFileVersion(state, data, version);
 fitView();
 render();
 renderSaveState();
@@ -64612,9 +64458,12 @@ if (!persistence.browserOnly || !path || editor.saveInFlight || !editor.lastSeen
 const revision = await persistence.revision(path);
 if (!revision || revision === editor.lastSeenRevision || path !== editor.currentDocumentPath || editor.saveInFlight) return;
 let data;
-try { data = await persistence.load(path); } catch { return; }
+let state;
+try {
+data = await persistence.load(path);
+state = loadDocument(data.state).toJSON();
+} catch { return; }
 if (path !== editor.currentDocumentPath || editor.saveInFlight) return;
-const state = loadDocument(data.state).toJSON();
 if (drawingTextOf(state) === savedDrawingText()) {
 editor.circuit.history = state.history ?? null;
 historyBase = historyText(data.state);
@@ -64628,11 +64477,7 @@ editor.remoteConflictLogged = true;
 }
 return;
 }
-applyJson(JSON.stringify(state), { document: true });
-historyBase = historyText(data.state);
-editor.lastSavedSnapshot = documentText();
-editor.lastSeenRevision = data.revision || null;
-editor.remoteConflictLogged = false;
+showFileVersion(state, data);
 render();
 renderSaveState();
 logLine(`Loaded ${editor.currentCircuitName} again, because the file changed on disk.`);
@@ -64786,7 +64631,10 @@ ev.returnValue = 'You have unsaved schematic changes.';
 });
 }
 __exports.persistence = persistence;
+__exports.saveWindowState = saveWindowState;
+__exports.writeDrawingAsSaved = writeDrawingAsSaved;
 __exports.documentIsClean = documentIsClean;
+__exports.renameDesign = renameDesign;
 };
 
 __modules["src/web/dom.js"] = function (__require, __exports) {
@@ -67401,7 +67249,7 @@ let GRID; __bind(() => { ({ GRID } = __require("src/core/grid.js")); });
 let knifeCrossings, pinHandleRadius, strokeCrossesPolyline, strokeCrossesRect; __bind(() => { ({ knifeCrossings, pinHandleRadius, strokeCrossesPolyline, strokeCrossesRect } = __require("src/web/gestures.js")); });
 let noteTip; __bind(() => { ({ noteTip } = __require("src/web/onboarding.js")); });
 let logLine, hintLine; __bind(() => { ({ logLine, hintLine } = __require("src/web/status-bar-ui.js")); });
-let paneSize; __bind(() => { ({ paneSize } = __require("src/web/canvas-view.js")); });
+let worldPerPixel; __bind(() => { ({ worldPerPixel } = __require("src/web/canvas-view.js")); });
 let netMarkerRefs; __bind(() => { ({ netMarkerRefs } = __require("src/web/hover-preview.js")); });
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
 let deleteSelection, nearestTerminal, wireSegmentAt, placementJoinPoints, setLabelSelection, setSelection, splicePreviewTarget, syncSelectedWire; __bind(() => { ({ deleteSelection, nearestTerminal, wireSegmentAt, placementJoinPoints, setLabelSelection, setSelection, splicePreviewTarget, syncSelectedWire } = __require("src/web/main.js")); });
@@ -67494,8 +67342,7 @@ parts.push(`<g class="selection-glow gesture-hover-marker" pointer-events="none"
 }
 const pinsComp = !editor.drag && editor.hoverPinsRef ? editor.circuit.components.get(editor.hoverPinsRef) : null;
 if (pinsComp) {
-const p = paneSize();
-const r = pinHandleRadius(p ? editor.view.w / p.w : 1);
+const r = pinHandleRadius(worldPerPixel());
 for (const t of pinsComp.worldTerminals()) parts.push(`<circle class="gesture-pin" cx="${t.x}" cy="${t.y}" r="${r}" vector-effect="non-scaling-stroke"/>`);
 }
 if (editor.hoverTarget?.kind === 'component' && editor.hoverFromPanel) {
@@ -69480,7 +69327,7 @@ Object.assign(document.createElement('p'), { textContent: tutorial.blurb }),
 start,
 );
 return entry;
-}) || [], reportExampleEntry());
+}), reportExampleEntry());
 document.getElementById('btn-symbols')?.addEventListener('click', () => helpDialog.close(), true);
 document.getElementById('btn-built-in-drawings')?.addEventListener('click', () => helpDialog.close(), true);
 }
@@ -69504,7 +69351,6 @@ __exports.appendDesignChoices = appendDesignChoices;
 __exports.openDesignBrokenLinks = openDesignBrokenLinks;
 __exports.workspaceDesigns = workspaceDesigns;
 __exports.openLinkBubbleMenu = openLinkBubbleMenu;
-__exports.installHierarchy = installHierarchy;
 let loadDocument; __bind(() => { ({ loadDocument } = __require("src/core/document.js")); });
 let GRID; __bind(() => { ({ GRID } = __require("src/core/grid.js")); });
 let designIndex, searchKey; __bind(() => { ({ designIndex, searchKey } = __require("src/core/design-index.js")); });
@@ -70179,8 +70025,6 @@ appendDesignPicker(group, parts, component.link);
 menu.appendChild(group);
 menu.querySelector('button:not(:disabled)')?.focus();
 }
-function installHierarchy() {
-}
 __exports.openingLink = openingLink;
 };
 
@@ -70342,8 +70186,8 @@ const restored = {
 ...(current.savedNames.length ? { names: [...current.savedNames] } : {}),
 };
 const before = snapshot();
-applyJson(JSON.stringify(restored));
-if (snapshot() !== before) recordHistoryEntry(before, true, 'none');
+applyJson(JSON.stringify(restored), { settled: false });
+if (snapshot() !== before) recordHistoryEntry(before, 'none');
 render();
 const history = settledHistory(file.state, { previous: file.state, savePoint: true });
 busy = true;
@@ -71339,7 +71183,7 @@ if (fromWire && editor.wire?.source && placement.terminal) {
 connectWireToTerminal({ refdes: comp.refdes, term: placement.terminal, x: point.x, y: point.y }, before);
 } else {
 editor.circuit.connectCoincident(comp.refdes);
-recordHistoryEntry(before, true);
+recordHistoryEntry(before);
 }
 rememberInsertType(type);
 logLine(`placed ${comp.refdes} (${type}) at the wire end`);
@@ -71400,7 +71244,7 @@ if (!swapped.length) {
 logLine(`No selected part can change to ${PLACEMENT_LABELS[type] || type}.`, 'error');
 return null;
 }
-recordHistoryEntry(before, true);
+recordHistoryEntry(before);
 markModelChanged();
 const renamed = new Map(swapped);
 const selection = refs.map((refdes) => renamed.get(refdes) || refdes).filter((refdes) => editor.circuit.components.has(refdes));
@@ -72957,6 +72801,11 @@ title: 'Logic synthesis',
 section,
 actions,
 shown: refresh,
+restored: () => {
+const { row, output } = document.activeElement?.closest?.('.synthesis-cell')?.dataset || {};
+refresh();
+if (row) section.querySelector(`.synthesis-cell[data-row="${row}"][data-output="${output}"]`)?.focus();
+},
 });
 onDocumentShown(() => {
 unchecked.clear();
@@ -73027,7 +72876,7 @@ deriving(deriveNow);
 }
 function deriveNow() {
 const result = analyzed();
-latest = { reading: readDrawing(), result };
+latest = { reading: readDrawing(), clock: chosenClock(), result };
 renderResult();
 if (!result.ok) logLine(`Logic analysis: ${result.error}`, 'error');
 }
@@ -73100,6 +72949,10 @@ section,
 actions,
 suggested,
 shown: () => { renderSignals(); renderResult(); },
+restored: () => {
+renderSignals();
+if (latest && latest.clock !== chosenClock()) derive();
+},
 });
 onDocumentShown(() => {
 latest = null;
@@ -73316,7 +73169,7 @@ let coreManagedEndpointMeta, managedWireBreaks, coreMoveManagedWireRun; __bind((
 let crossNetOverlaps, pointOnPath; __bind(() => { ({ crossNetOverlaps, pointOnPath } = __require("src/core/wiring.js")); });
 let unroutedPins, unroutedText; __bind(() => { ({ unroutedPins, unroutedText } = __require("src/core/unrouted-pins.js")); });
 let StrokeWiring, applyStrokePlan; __bind(() => { ({ StrokeWiring, applyStrokePlan } = __require("src/core/stroke-wiring.js")); });
-let selectedSetMoveSource, selectedCompleteNetIds, chooseWireHitCandidate, labelTextHolds, labelsUnderPoint, nextStackedSelection, componentPressSelection; __bind(() => { ({ selectedSetMoveSource, completeSelectedNetIds: selectedCompleteNetIds, chooseWireHitCandidate, labelTextHolds, labelsUnderPoint, nextStackedSelection, componentPressSelection } = __require("src/web/selection.js")); });
+let selectedSetMoveSource, selectedCompleteNetIds, chooseWireHitCandidate, labelTextHolds, labelsUnderPoint, nextStackedSelection, componentPressSelection, hitKeyOf, wireKeyOf; __bind(() => { ({ selectedSetMoveSource, completeSelectedNetIds: selectedCompleteNetIds, chooseWireHitCandidate, labelTextHolds, labelsUnderPoint, nextStackedSelection, componentPressSelection, hitKeyOf, wireKeyOf } = __require("src/web/selection.js")); });
 let buildWireHitIndex, queryWireHitIndex; __bind(() => { ({ buildWireHitIndex, queryWireHitIndex } = __require("src/web/wire-index.js")); });
 let EDITOR_KEYS, layerActionForKey, layoutAlignKey, naturalCompare; __bind(() => { ({ EDITOR_KEYS, layerActionForKey, layoutAlignKey, naturalCompare } = __require("src/web/toolbar.js")); });
 let alignedAnchorShift, attachedEdgeShift, compatibilityMoveFilter, constrainAxis, isKeyboardSurfaceTarget, isSelectionModifier, moveAnnotationEndpoint, nearestPoint, resizeRect, shouldForwardCanvasMove, symmetryOperation, worldAndCursorFromClient; __bind(() => { ({ alignedAnchorShift, attachedEdgeShift, compatibilityMoveFilter, constrainAxis, isKeyboardSurfaceTarget, isSelectionModifier, moveAnnotationEndpoint, nearestPoint, resizeRect, shouldForwardCanvasMove, symmetryOperation, worldAndCursorFromClient } = __require("src/web/interaction.js")); });
@@ -73328,7 +73181,7 @@ let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); 
 let canvasEl, cmdInput, statusZoomEl, clearCheckButtonEl, helpDialog, helpSearch, paneEl; __bind(() => { ({ canvasEl, cmdInput, statusZoomEl, clearCheckButtonEl, helpDialog, helpSearch, paneEl } = __require("src/web/elements.js")); });
 let installIcons; __bind(() => { ({ installIcons } = __require("src/web/icons.js")); });
 let noteTip, tutorialTargetRects, syncTutorial, installOnboarding; __bind(() => { ({ noteTip, tutorialTargetRects, syncTutorial, installOnboarding } = __require("src/web/onboarding.js")); });
-let ALIGN_SOURCE_HINT, worldPerPixel, alignOverlay, keptAlignSelection, alignMouseDown, installAlignPanel; __bind(() => { ({ ALIGN_SOURCE_HINT, worldPerPixel, alignOverlay, keptAlignSelection, alignMouseDown, installAlignPanel } = __require("src/web/align-tool.js")); });
+let ALIGN_SOURCE_HINT, alignOverlay, keptAlignSelection, alignMouseDown, installAlignPanel; __bind(() => { ({ ALIGN_SOURCE_HINT, alignOverlay, keptAlignSelection, alignMouseDown, installAlignPanel } = __require("src/web/align-tool.js")); });
 let renderHelpSearch, showHelp, installHelp; __bind(() => { ({ renderHelpSearch, showHelp, installHelp } = __require("src/web/help.js")); });
 let closeRadialMenu, moveRadialMenu, releaseRadialMenu; __bind(() => { ({ closeRadialMenu, moveRadialMenu, releaseRadialMenu } = __require("src/web/radial-menu.js")); });
 let openCanvasRing, openWireEndRing; __bind(() => { ({ openCanvasRing, openWireEndRing } = __require("src/web/radial-rings.js")); });
@@ -73336,7 +73189,7 @@ let logLine, hintLine, clearHint, applyLogDrawerEvent, openCommandLine, logComma
 let resetCheckState, clearCheckReport, clearDiagnosticFocus, renderCheckSummary, runCheck, installDesignCheckUi; __bind(() => { ({ resetCheckState, clearCheckReport, clearDiagnosticFocus, renderCheckSummary, runCheck, installDesignCheckUi } = __require("src/web/design-check-ui.js")); });
 let partialVertexPicks, selectAllNetIds; __bind(() => { ({ partialVertexPicks, selectAllNetIds } = __require("src/core/selection.js")); });
 let onSheetRoomChange; __bind(() => { ({ onSheetRoomChange } = __require("src/web/floating-window.js")); });
-let paneSize, viewFromCenter, resizeView, syncViewToPane, minViewW, maxViewW, followCursor, cancelViewAnimation, finishViewAnimation, holdViewMoving, fitView, fitSelection, fitSelectionOrAll, zoomToPercent, refitIfFitted, applyCanvasViewport, clientToWorld, worldToClient, worldRect, rectContained, zoomToWorldRect, PAN_MARGIN, frameLike, paintMarginNow, paintedFrame, placeLayer, setPaintMargin, slideLayers; __bind(() => { ({ paneSize, viewFromCenter, resizeView, syncViewToPane, minViewW, maxViewW, followCursor, cancelViewAnimation, finishViewAnimation, holdViewMoving, fitView, fitSelection, fitSelectionOrAll, zoomToPercent, refitIfFitted, applyCanvasViewport, clientToWorld, worldToClient, worldRect, rectContained, zoomToWorldRect, PAN_MARGIN, frameLike, paintMarginNow, paintedFrame, placeLayer, setPaintMargin, slideLayers } = __require("src/web/canvas-view.js")); });
+let paneSize, worldPerPixel, viewFromCenter, resizeView, syncViewToPane, minViewW, maxViewW, followCursor, cancelViewAnimation, finishViewAnimation, holdViewMoving, fitView, fitSelection, fitSelectionOrAll, zoomToPercent, refitIfFitted, applyCanvasViewport, clientToWorld, worldToClient, worldRect, rectContained, zoomToWorldRect, PAN_MARGIN, frameLike, paintMarginNow, paintedFrame, placeLayer, setPaintMargin, slideLayers; __bind(() => { ({ paneSize, worldPerPixel, viewFromCenter, resizeView, syncViewToPane, minViewW, maxViewW, followCursor, cancelViewAnimation, finishViewAnimation, holdViewMoving, fitView, fitSelection, fitSelectionOrAll, zoomToPercent, refitIfFitted, applyCanvasViewport, clientToWorld, worldToClient, worldRect, rectContained, zoomToWorldRect, PAN_MARGIN, frameLike, paintMarginNow, paintedFrame, placeLayer, setPaintMargin, slideLayers } = __require("src/web/canvas-view.js")); });
 let adoptDrawing, patchChildren, patchDrawing; __bind(() => { ({ adoptDrawing, patchChildren, patchDrawing } = __require("src/web/svg-patch.js")); });
 let syncAnalysisDock, setAnalysisPick, completeAnalysisPick, installAnalysisUi, toggleAnalysisDock; __bind(() => { ({ syncAnalysisDock, setAnalysisPick, completeAnalysisPick, installAnalysisUi, toggleAnalysisDock } = __require("src/web/analysis-ui.js")); });
 let closeComponentContextMenu, openContextMenuAt, installContextMenu; __bind(() => { ({ closeComponentContextMenu, openContextMenuAt, installContextMenu } = __require("src/web/context-menu.js")); });
@@ -73396,7 +73249,7 @@ let renderedLabelTextBounds; __bind(() => { ({ renderedLabelTextBounds } = __req
 let syncChromeQuiet; __bind(() => { ({ syncChromeQuiet } = __require("src/web/chrome-quiet.js")); });
 let captureNetGeometry, captureRunNetGeometry, cloneWireStyles, translateNetGeometry; __bind(() => { ({ captureNetGeometry, captureRunNetGeometry, cloneWireStyles, translateNetGeometry } = __require("src/web/net-geometry.js")); });
 let copyHoveredReference, fitHoveredReference, installReferenceWindows, toggleReferenceWindows; __bind(() => { ({ copyHoveredReference, fitHoveredReference, installReferenceWindows, toggleReferenceWindows } = __require("src/web/reference-window.js")); });
-let enterLinkedDesign, installHierarchy, leaveLinkedDesign, linkBubbleAt, linkBubbleFrame, moveLinkBubble, mountLinkBubbles, syncLinkBubbles, toggleAllLinkBubbles, toggleLinkBubbles; __bind(() => { ({ enterLinkedDesign, installHierarchy, leaveLinkedDesign, linkBubbleAt, linkBubbleFrame, moveLinkBubble, mountLinkBubbles, syncLinkBubbles, toggleAllLinkBubbles, toggleLinkBubbles } = __require("src/web/hierarchy.js")); });
+let enterLinkedDesign, leaveLinkedDesign, linkBubbleAt, linkBubbleFrame, moveLinkBubble, mountLinkBubbles, syncLinkBubbles, toggleAllLinkBubbles, toggleLinkBubbles; __bind(() => { ({ enterLinkedDesign, leaveLinkedDesign, linkBubbleAt, linkBubbleFrame, moveLinkBubble, mountLinkBubbles, syncLinkBubbles, toggleAllLinkBubbles, toggleLinkBubbles } = __require("src/web/hierarchy.js")); });
 let askAnnotationText, askNetLabelNames, moveLabelSafely, placeAnnotationAt, placeEquationAt, placeTableAt, draftPointAt, commitLineAnnotation, commitArrowAnnotation, placeShapeAnnotation, highlightNetAt, removeAllNetHighlights, placeNetLabelAt, beginNetLabelPaste, clearNetLabelPaste, netLabelPastePreview, joinSelectedLines; __bind(() => { ({ askAnnotationText, askNetLabelNames, moveLabelSafely, placeAnnotationAt, placeEquationAt, placeTableAt, draftPointAt, commitLineAnnotation, commitArrowAnnotation, placeShapeAnnotation, highlightNetAt, removeAllNetHighlights, placeNetLabelAt, beginNetLabelPaste, clearNetLabelPaste, netLabelPastePreview, joinSelectedLines } = __require("src/web/annotation-tools.js")); });
 let refreshCopyGhostBase, copySelection, startCopyGhost, moveCopyGhost, dropCopyGhostMirror, commitCopyGhost, publishObjectClipboard, armObjectPaste, pasteClipboard, installCopyPaste; __bind(() => { ({ refreshCopyGhostBase, copySelection, startCopyGhost, moveCopyGhost, dropCopyGhostMirror, commitCopyGhost, publishObjectClipboard, armObjectPaste, pasteClipboard, installCopyPaste } = __require("src/web/copy-paste.js")); });
 let hoverMoves, netMarkerRefs, setHoverTarget, updateCanvasHover; __bind(() => { ({ hoverMoves, netMarkerRefs, setHoverTarget, updateCanvasHover } = __require("src/web/hover-preview.js")); });
@@ -73708,7 +73561,7 @@ settingsBefore = null;
 if (!before) return;
 const after = snapshot();
 if (!settingsStep(after, before)) return;
-rememberHistory(before, true);
+rememberHistory(before);
 future.length = 0;
 }
 function revisionCurrent(revision) {
@@ -73739,7 +73592,7 @@ noteActionPrevented(error);
 return false;
 }
 if (snapshot() === before) return result;
-recordHistoryEntry(before, true, 'defer');
+recordHistoryEntry(before, 'defer');
 markModelChanged();
 noteNewUnrouted();
 return result;
@@ -73749,7 +73602,7 @@ const { history, ...data } = circuit.toJSON();
 return data;
 }
 function reloadedCircuit(data) {
-const next = loadDocument(typeof data === 'string' ? JSON.parse(data) : data);
+const next = loadDocument(typeof data === 'string' ? JSON.parse(data) : data, { settled: true });
 next.windows = circuit.windows;
 next.sketch = circuit.sketch;
 next.history = circuit.history;
@@ -73792,17 +73645,17 @@ previewRevision += 1;
 return true;
 }
 const HISTORY_LIMIT = 200;
-function rememberHistory(state, trim = true) {
+function rememberHistory(state) {
 history.push(state);
-if (trim && history.length > HISTORY_LIMIT) history.shift();
+if (history.length > HISTORY_LIMIT) history.shift();
 }
 let pendingNetNameChoice = null;
 let suppressNetNameChoice = false;
-function recordHistoryEntry(startSnapshot, trim = true, feedback = 'now') {
+function recordHistoryEntry(startSnapshot, feedback = 'now') {
 if (!startSnapshot) return;
-if (settingsBefore && settingsStep(startSnapshot, settingsBefore)) rememberHistory(settingsBefore, trim);
+if (settingsBefore && settingsStep(startSnapshot, settingsBefore)) rememberHistory(settingsBefore);
 settingsBefore = null;
-rememberHistory(startSnapshot, trim);
+rememberHistory(startSnapshot);
 future.length = 0;
 queueCommitFeedback(startSnapshot, feedback);
 askNameForNewNetNameConflict(startSnapshot);
@@ -73855,7 +73708,7 @@ renderFrame = requestAnimationFrame(() => { renderFrame = null; render(); });
 let clipboard = null;
 installCopyPaste();
 let toolbarFitKey = '';
-function applyJson(blob, { document: replacesDocument = false } = {}) {
+function applyJson(blob, { document: replacesDocument = false, settled = !replacesDocument } = {}) {
 if (previewTransaction) cancelPreviewTransaction();
 if (drag?.mode === 'radial') closeRadialMenu();
 settingsBefore = null;
@@ -73869,7 +73722,7 @@ if (alignTool) alignTool = { source: null, hover: null };
 mode = 'normal';
 resetCheckState();
 const previous = circuit;
-circuit = loadDocument(JSON.parse(blob));
+circuit = loadDocument(JSON.parse(blob), { settled });
 if (!replacesDocument && previous) {
 circuit.windows = previous.windows;
 circuit.sketch = previous.sketch;
@@ -73954,7 +73807,7 @@ return;
 }
 const kept = alignTool && keptAlignSelection();
 const currentData = undoData();
-rememberHistory(JSON.stringify(currentData), false);
+rememberHistory(JSON.stringify(currentData));
 const target = future.pop();
 applyJson(target);
 settingsRestored(currentData, target);
@@ -74105,9 +73958,7 @@ if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) return { refdes: c
 return null;
 }
 function nearestTerminal(w, { anyDistance = false } = {}) {
-const p = paneSize();
-const unitsPerPx = p ? view.w / p.w : 1;
-const tol = Math.max(GRID / 2, Math.min(GRID, (usingTouch() ? FINGER_PIN_REACH : 12) * unitsPerPx));
+const tol = Math.max(GRID / 2, Math.min(GRID, (usingTouch() ? FINGER_PIN_REACH : WIRE_REACH_PX) * worldPerPixel()));
 const candidates = sortedComps().flatMap((c) => c.worldTerminals()
 .map((t) => ({ refdes: c.refdes, term: t.name, x: t.x, y: t.y })));
 const best = nearestPoint(w, candidates);
@@ -74115,8 +73966,7 @@ return best && (anyDistance || best.distance <= tol) ? best : null;
 }
 function exactWireTargetAt(w, excludeNetId = null, sourceEndpoint = null) {
 const point = { x: snap(w.x), y: snap(w.y) };
-const p = paneSize();
-const tol = 12 / (p ? view.w / p.w : 1);
+const tol = wireReach();
 const candidates = [];
 const onSegment = (a, b) => pointOnPath(point, [a, b]);
 for (const net of circuit.nets.values()) {
@@ -74216,6 +74066,7 @@ function keyToWire(key) {
 const [netId, branch, segment] = String(key).split(':');
 return { netId, branch: Number(branch), segment: Number(segment) };
 }
+const selectedWireKeys = () => new Set([...selectedWires, ...(selectedWire ? [wireKeyOf(selectedWire)] : [])]);
 function netWireKeys(netId) {
 const keys = [];
 (circuit.nets.get(netId)?.paths() || []).forEach((path, branch) => {
@@ -74271,7 +74122,7 @@ function validateSelectedWires() {
 const valid = new Set([...selectedWires].filter((key) => wireSegmentAt(key)));
 selectedWires = valid;
 if (selectedWire) {
-const key = `${selectedWire.netId}:${selectedWire.branch}:${selectedWire.segment}`;
+const key = wireKeyOf(selectedWire);
 if (!valid.has(key)) selectedWire = null;
 }
 if (!selectedWire) syncSelectedWire();
@@ -74281,7 +74132,7 @@ const segment = wireSegmentAt(key);
 return !!segment && segment.a.x !== segment.b.x && segment.a.y !== segment.b.y;
 }
 function diagonalSegmentDragAt(hit, startWorld, startClient, ev, { modal = false, doubleWireClick = false } = {}) {
-const key = `${hit.net.id}:${hit.branch}:${hit.seg}`;
+const key = hitKeyOf(hit);
 if (!isDiagonalWireKey(key)) return false;
 const startSnapshot = snapshot();
 beginPreviewTransaction(startSnapshot);
@@ -74327,7 +74178,7 @@ if (collision) {
 cancelPreviewTransaction();
 logLine(`Canceled the wire drag, because the wire overlaps net ${collision}.`, 'error');
 } else if (snapshot() !== drag.startSnapshot) {
-recordHistoryEntry(drag.startSnapshot, true, 'none');
+recordHistoryEntry(drag.startSnapshot, 'none');
 commitPreviewTransaction();
 } else {
 cancelPreviewTransaction();
@@ -74344,26 +74195,12 @@ function selectedLabel() {
 return selLabel && circuit.labels.has(selLabel) ? circuit.labels.get(selLabel) : null;
 }
 function moveLabelTree(origins, move) {
-const pending = new Map(origins);
-while (pending.size) {
-const entry = [...pending].find(([id]) => {
+const isMoved = (id) => origins.has(id) && circuit.labels.has(id);
+for (const [id, origin] of origins) {
 const label = circuit.labels.get(id);
-return !label?.parent || !pending.has(label.parent);
-});
-if (!entry) break;
-const [id, origin] = entry;
-const label = circuit.labels.get(id);
-if (label) {
-move(label, origin);
-for (const [childId] of pending) {
-let parent = circuit.labels.get(childId)?.parent;
-while (parent) {
-if (parent === id) { pending.delete(childId); break; }
-parent = circuit.labels.get(parent)?.parent;
-}
-}
-}
-pending.delete(id);
+let above = label?.parent;
+while (above && !isMoved(above)) above = circuit.labels.get(above)?.parent;
+if (label && !above) move(label, origin);
 }
 }
 function moveLabelOriginsOnce(origins, dx, dy) {
@@ -74402,10 +74239,7 @@ const hidden = hiddenSupplyBarLabels(circuit);
 for (const id of replacedNameLabels(circuit)) hidden.add(id);
 return labelsUnderPoint(labels(), w, { tolerance: labelTextTolerance(), hidden });
 }
-function labelTextTolerance() {
-const p = paneSize();
-return 4 / (p ? view.w / p.w : 1);
-}
+const labelTextTolerance = () => 4 * worldPerPixel();
 function labelBeforeWire(label, w) {
 return !label || labelTextHolds(label, w, labelTextTolerance()) || !pickWire(w);
 }
@@ -74510,7 +74344,7 @@ function updateAlignControls() {
 const panel = document.getElementById('align-panel');
 if (!panel) return;
 const measure = document.getElementById('align-measure')?.value || 'gaps';
-const wireKey = selectedWire ? `${selectedWire.netId}:${selectedWire.branch}:${selectedWire.segment}` : '';
+const wireKey = selectedWire ? wireKeyOf(selectedWire) : '';
 const key = { circuit, text: [modelRevision, previewRevision, selected, selLabel, [...multi], [...selLabels], [...selectedNets], [...selectedWires], wireKey, measure].join('|') };
 if (alignControlsKey?.circuit === key.circuit && alignControlsKey.text === key.text) return;
 alignControlsKey = key;
@@ -74762,8 +74596,7 @@ const delta = translation && Number.isFinite(translation.dx) && Number.isFinite(
 if (translation && (!delta || (delta.dx === 0 && delta.dy === 0))) return false;
 validateSelectedWires();
 const movingComponentSet = moveGhostActive() && selectedComps().length > 1;
-const keys = movingComponentSet ? new Set() : new Set(selectedWires);
-if (!movingComponentSet && selectedWire) keys.add(`${selectedWire.netId}:${selectedWire.branch}:${selectedWire.segment}`);
+const keys = movingComponentSet ? new Set() : selectedWireKeys();
 const byNet = new Map();
 for (const key of keys) {
 const w = keyToWire(key);
@@ -74971,8 +74804,7 @@ return true;
 }
 const comps = selectedComps();
 const labels = selectedLabels();
-const keys = new Set(selectedWires);
-if (selectedWire) keys.add(`${selectedWire.netId}:${selectedWire.branch}:${selectedWire.segment}`);
+const keys = selectedWireKeys();
 const netIds = [...selectedNets];
 if (!comps.length && !labels.length && !keys.size && !netIds.length) return false;
 const touched = netsTouching(comps.map((c) => c.refdes));
@@ -75370,9 +75202,7 @@ const paths = net.paths();
 for (const path of paths) for (const point of path || []) includePoint(point);
 if (!paths.length) for (const point of net.terminalWorlds?.() || []) includePoint(point);
 }
-const wireKeys = new Set(selectedWires);
-if (selectedWire) wireKeys.add(`${selectedWire.netId}:${selectedWire.branch}:${selectedWire.segment}`);
-for (const key of wireKeys) {
+for (const key of selectedWireKeys()) {
 const wire = keyToWire(key);
 const path = circuit.nets.get(wire.netId)?.paths()?.[wire.branch];
 const a = path?.[wire.segment - 1];
@@ -75859,7 +75689,7 @@ centerGuides: placementGuide?.guides.length || alignTool ? null : selectionCente
 layoutPreviewRects,
 placementGuide,
 wireSegments: segmentEnds(selectedWires.size ? [...selectedWires]
-: selectedWire ? [`${selectedWire.netId}:${selectedWire.branch}:${selectedWire.segment}`] : []),
+: selectedWire ? [wireKeyOf(selectedWire)] : []),
 previewWireSegments: segmentEnds(previewSelection?.wires || []),
 fixedDrag: drag && drag.mode === 'fixedwire'
 ? { x: cursor.x, y: cursor.y, junction: drag.junction >= 0 }
@@ -76181,20 +76011,19 @@ if (circuit.components.get(refdes)?.type !== 'supply') return [refdes];
 return supplyBars(circuit).find((bar) => bar.refs.includes(refdes))?.refs || [refdes];
 }
 function supplyBarHit(w) {
-const p = paneSize();
-const tol = Math.max(GRID / 4, 12 / (p ? view.w / p.w : 1));
+const tol = Math.max(GRID / 4, wireReach());
 const bar = supplyBars(circuit).find(({ rect: r }) => w.x >= r.x - tol && w.x <= r.x + r.w + tol
 && w.y >= r.y - tol && w.y <= r.y + r.h + tol);
 return bar ? { refdes: bar.refs[0] } : null;
 }
+const WIRE_REACH_PX = 12;
+const wireReach = () => Math.min(GRID / 2, WIRE_REACH_PX * worldPerPixel());
 function wireHitsAt(w) {
-const p = paneSize();
-const tol = 12 / (p ? view.w / p.w : 1);
 if (wireHitIndexRevision !== modelRevision) {
 wireHitIndex = buildWireHitIndex(circuit.nets.values());
 wireHitIndexRevision = modelRevision;
 }
-return queryWireHitIndex(wireHitIndex, w, { x: snap(w.x), y: snap(w.y) }, tol);
+return queryWireHitIndex(wireHitIndex, w, { x: snap(w.x), y: snap(w.y) }, wireReach());
 }
 function* targetsAt(w) {
 const endpoint = annotationEndpointAt(w);
@@ -76247,7 +76076,7 @@ const isAnnotationTarget = (target) => !!target && target.kind.startsWith('annot
 function targetKey(target) {
 if (target.kind === 'label') return `label:${target.label.id}`;
 if (target.kind === 'pin' || target.kind === 'part') return `component:${target.refdes}`;
-if (target.kind === 'wire') return `wire:${target.hit.net.id}:${target.hit.branch}:${target.hit.seg}`;
+if (target.kind === 'wire') return `wire:${hitKeyOf(target.hit)}`;
 return null;
 }
 function stackedSelectionCandidates(w) {
@@ -76259,8 +76088,7 @@ if (key && !keys.includes(key)) keys.push(key);
 return keys;
 }
 function currentSelectionKey() {
-const wires = new Set(selectedWires);
-if (selectedWire) wires.add(`${selectedWire.netId}:${selectedWire.branch}:${selectedWire.segment}`);
+const wires = selectedWireKeys();
 if (multi.size && !selLabels.size && !wires.size) {
 const group = supplyBarGroup(selected);
 const single = multi.size === 1 || (group.length === multi.size && group.every((ref) => multi.has(ref)));
@@ -76327,7 +76155,7 @@ return false;
 drag = {
 mode: 'floatingwire', fragments, startWorld, startClient, moved: false,
 committed: false, startSnapshot, shift: ev.shiftKey, extend: isSelectionModifier(ev),
-key: `${hit.net.id}:${hit.branch}:${hit.seg}`,
+key: hitKeyOf(hit),
 };
 cursor = { x: snap(startWorld.x), y: snap(startWorld.y) };
 render();
@@ -76436,7 +76264,7 @@ function connectTwo(src, dst, points, before = snapshot()) {
 const meet = circuit.components.get(dst.refdes).terminalWorld(dst.term);
 const net = circuit.wireTo(`${src.refdes}.${src.term}`, meet, points, wireRouteOptions());
 markModelChanged();
-recordHistoryEntry(before, false);
+recordHistoryEntry(before);
 wire = newWireDraft();
 setSelection([]);
 selectedNets = new Set();
@@ -76459,11 +76287,12 @@ circuit.wireTo(`${from.comp}.${from.term}`, end, path?.length >= 2 ? path.slice(
 });
 } catch (err) {
 circuit = reloadedCircuit(before);
+markModelChanged();
 logLine(`Cannot connect the stroke: ${err.message || err}`);
 return;
 }
 markModelChanged();
-recordHistoryEntry(before, false);
+recordHistoryEntry(before);
 noteTip('wire-stroke');
 wire = newWireDraft();
 setSelection([]);
@@ -76639,7 +76468,7 @@ const net = wire.source.refdes
 ? circuit.wireTo(`${wire.source.refdes}.${wire.source.term}`, path[path.length - 1], points, wireRouteOptions())
 : circuit.wirePointTo(wire.source, path[path.length - 1], points, wire.source.netId, wireRouteOptions());
 markModelChanged();
-recordHistoryEntry(before, false);
+recordHistoryEntry(before);
 wire = newWireDraft();
 selectedNets = new Set();
 logLine(`Added a wire with an open end to net ${net.id}.`);
@@ -76665,7 +76494,7 @@ return;
 const start = before || snapshot();
 const net = circuit.wirePointTo({ x: src.x, y: src.y }, end, points, src.netId, wireRouteOptions());
 markModelChanged();
-recordHistoryEntry(start, false);
+recordHistoryEntry(start);
 wire = newWireDraft();
 selectedNets = new Set();
 logLine(`Connected the wire to net ${net.id} at ${dst.refdes}.${dst.term}.`);
@@ -76725,7 +76554,7 @@ const net = src.refdes
 ? circuit.wireTo(`${src.refdes}.${src.term}`, P, points, wireRouteOptions(targetIdentity))
 : circuit.wirePointTo(src, P, points, src.netId, wireRouteOptions(targetIdentity));
 markModelChanged();
-recordHistoryEntry(before, false);
+recordHistoryEntry(before);
 wire = newWireDraft();
 selectedNets = new Set();
 logLine(`joined into net ${net.id} at (${P.x},${P.y})`);
@@ -76846,7 +76675,7 @@ const component = circuit.components.get(target.refdes);
 return isPinDragCandidate(component?.def) ? { kind: 'pin', refdes: target.refdes, term: target.term } : { kind: 'part', refdes: target.refdes };
 }
 if (target.kind === 'part') return { kind: 'part', refdes: target.refdes };
-if (target.kind === 'wire') return { kind: 'wire', netId: target.hit.net.id, wireKey: `${target.hit.net.id}:${target.hit.branch}:${target.hit.seg}` };
+if (target.kind === 'wire') return { kind: 'wire', netId: target.hit.net.id, wireKey: hitKeyOf(target.hit) };
 return target.label ? { kind: 'label', labelId: target.label.id } : null;
 }
 function openRadial(press, show = openCanvasRing) {
@@ -77032,7 +76861,7 @@ cancelPreviewTransaction();
 return;
 }
 const previewHit = { ...moveWireHit, net: previewHitNet };
-const key = `${moveWireHit.net.id}:${moveWireHit.branch}:${moveWireHit.seg}`;
+const key = hitKeyOf(moveWireHit);
 const selected = ev.shiftKey || selectedWires.has(key)
 ? new Set([...selectedWires, key])
 : new Set([key]);
@@ -77067,7 +76896,7 @@ return;
 cancelPreviewTransaction();
 }
 if (moveWireHit && moveWireHit.net.terminals.length === 0) {
-const key = `${moveWireHit.net.id}:${moveWireHit.branch}:${moveWireHit.seg}`;
+const key = hitKeyOf(moveWireHit);
 if (floatingWireDragAt(moveWireHit, startWorld, startClient, ev, new Set([key]))) {
 drag.modal = true;
 movePending = true;
@@ -77131,12 +76960,11 @@ render();
 return;
 }
 const selectedMember = selLabels.has(labelHit.id);
-const duplicateLabel = false;
-if (!duplicateLabel && !selectedMember) {
+if (!selectedMember) {
 setSelection([]);
 setLabelSelection([labelHit.id]);
 }
-if (!duplicateLabel && selectedMember && multi.size) {
+if (selectedMember && multi.size) {
 beginObjectMove([...multi], [...selLabels], startWorld, startClient);
 return;
 }
@@ -77154,19 +76982,19 @@ startAnchors,
 moved: false,
 committed: false,
 rubber: null,
-duplicate: duplicateLabel,
+duplicate: false,
 };
 render();
 }
 function pressOnWire(wireHit, ev, startWorld, startClient) {
 const net = wireHit.net;
 if (net.terminals.length === 0) {
-const floatingKey = `${net.id}:${wireHit.branch}:${wireHit.seg}`;
+const floatingKey = hitKeyOf(wireHit);
 const floatingKeys = isSelectionModifier(ev) || selectedWires.has(floatingKey)
 ? new Set([...selectedWires, floatingKey]) : new Set([floatingKey]);
 if (floatingWireDragAt(wireHit, startWorld, startClient, ev, floatingKeys)) return;
 }
-const key = `${net.id}:${wireHit.branch}:${wireHit.seg}`;
+const key = hitKeyOf(wireHit);
 const now = Date.now();
 const prevWireClick = lastWireClick;
 lastWireClick = { key, x: startWorld.x, y: startWorld.y, at: now };
@@ -77377,8 +77205,7 @@ drag = { mode: 'labelplace', startClient, startWorld, moved: false, rubber: null
 return;
 }
 if (wire && ev.altKey && !wire.source) {
-const pane = paneSize();
-const stroke = new StrokeWiring(circuit, { radius: Math.max(1.75 * GRID, STROKE_REACH_PX * (pane ? view.w / pane.w : 1)) });
+const stroke = new StrokeWiring(circuit, { radius: Math.max(1.75 * GRID, STROKE_REACH_PX * worldPerPixel()) });
 stroke.add({ ...rawStartWorld, t: ev.timeStamp });
 drag = { mode: 'wirestroke', startClient, startWorld, rubber: null, terminalHit: nearestTerminal(startWorld), stroke, moved: false };
 return;
@@ -77394,10 +77221,8 @@ if (!wire.source && !terminalHit && wireHit) {
 drag = { mode: 'wirepick', startClient, startWorld, rubber: null, wireHit };
 return;
 }
-if (terminalHit || !wireHit) {
-drag = { mode: 'wirepick', startClient, startWorld, rubber: null, terminalHit: terminalHit || null };
+drag = { mode: 'wirepick', startClient, startWorld, rubber: null, terminalHit };
 return;
-}
 }
 if (moveMode) {
 pressInMoveMode(ev, startWorld, startClient);
@@ -77524,7 +77349,7 @@ beginComponentDrag({ refdes: preferred.slice('component:'.length) }, startWorld,
 return;
 }
 const preferredWire = preferred?.startsWith('wire:')
-? wireHitsAt(startWorld).find((hit) => `wire:${hit.net.id}:${hit.branch}:${hit.seg}` === preferred) || null
+? wireHitsAt(startWorld).find((hit) => `wire:${hitKeyOf(hit)}` === preferred) || null
 : null;
 const pick = preferredWire ? { kind: 'wire', hit: preferredWire } : top;
 const labelHit = pick?.kind === 'label' ? pick.label : null;
@@ -77854,7 +77679,7 @@ shiftKey: drag.shift,
 if (drag.moved) {
 finishMoveMutation(drag);
 if (previewTransaction) {
-if (snapshot() !== drag.startSnapshot) recordHistoryEntry(drag.startSnapshot, true, 'none');
+if (snapshot() !== drag.startSnapshot) recordHistoryEntry(drag.startSnapshot, 'none');
 commitPreviewTransaction();
 }
 } else {
@@ -77887,7 +77712,7 @@ alone = true;
 } else if (label) {
 setLabelSelection([label.id]);
 } else if (wireHit) {
-const key = `${wireHit.net.id}:${wireHit.branch}:${wireHit.seg}`;
+const key = hitKeyOf(wireHit);
 selectedWire = keyToWire(key);
 selectedWires = new Set([key]);
 selectedNets.clear();
@@ -77995,6 +77820,13 @@ drag.invalidReason = error.message;
 drag.previewRevision = (drag.previewRevision || 0) + 1;
 renderCanvas(`${modelRevision}:blockresize:${drag.previewRevision}`);
 }
+}
+function shiftBoxGroup(box, dx, dy) {
+const by = (p) => (p ? { x: p.x + dx, y: p.y + dy } : p);
+box.anchor = by(box.anchor);
+box.end = by(box.end);
+if (box.textAnchor) box.textAnchor = by(box.textAnchor);
+for (const label of circuit.labels.values()) if (label.parent === box.id) label.anchor = by(label.anchor);
 }
 function dragBoxResize(ev, w, movedOut) {
 if (!movedOut && !drag.moved) return;
@@ -78307,7 +78139,7 @@ return;
 }
 if (drag.mode === 'wirepick' && drag.wireHit && movedOut) {
 const hit = drag.wireHit;
-if (hit.net.terminals.length === 0 && floatingWireDragAt(hit, drag.startWorld, drag.startClient, ev, new Set([`${hit.net.id}:${hit.branch}:${hit.seg}`]))) {
+if (hit.net.terminals.length === 0 && floatingWireDragAt(hit, drag.startWorld, drag.startClient, ev, new Set([hitKeyOf(hit)]))) {
 canvasMouseMove(ev);
 } else if (managedWireDragAt(hit, drag.startWorld, drag.startClient, ev, false)) {
 canvasMouseMove(ev);
@@ -78571,7 +78403,7 @@ const bodyViolation = newWireBodyViolation(drag.startSnapshot, touchedNets);
 if (bodyViolation) throw new Error(bodyViolation);
 if (snapshot() !== drag.startSnapshot) {
 markModelChanged();
-recordHistoryEntry(drag.startSnapshot, true, 'none');
+recordHistoryEntry(drag.startSnapshot, 'none');
 commitPreviewTransaction();
 } else {
 cancelPreviewTransaction();
@@ -78642,7 +78474,7 @@ logLine('The wire end is on a crossing, and wires that cross do not connect. Cli
 circuit.syncJunctionSolders();
 if (snapshot() !== drag.startSnapshot) {
 markModelChanged();
-recordHistoryEntry(drag.startSnapshot, true, 'none');
+recordHistoryEntry(drag.startSnapshot, 'none');
 commitPreviewTransaction();
 } else {
 cancelPreviewTransaction();
@@ -78679,13 +78511,12 @@ const movedOut = dragMoved(drag.startWorld, drag.startClient, releaseWorld, ev);
 const w = wire && terminalSnap ? terminalSnapWorld(releaseWorld) : releaseWorld;
 const movedWorld = constrainedWorld(drag.startWorld, w, ev.shiftKey);
 if (drag.mode === 'blockresize') {
-if (drag.moved && !drag.invalid && snapshot() !== drag.startSnapshot) {
+if (drag.invalid) circuit = reloadedCircuit(drag.startSnapshot);
+if (snapshot() !== drag.startSnapshot) {
 recordHistoryEntry(drag.startSnapshot);
-markModelChanged();
 logLine(`resized ${drag.refdes}`);
-} else if (drag.invalid || !drag.moved) {
-circuit = reloadedCircuit(drag.startSnapshot);
 }
+if (drag.moved) markModelChanged();
 drag = null;
 render();
 return;
@@ -78695,7 +78526,7 @@ const { fromEnd, trim, startSnapshot } = drag;
 drag = null;
 if (trim && previewTransaction) {
 markModelChanged();
-recordHistoryEntry(startSnapshot, true, 'none');
+recordHistoryEntry(startSnapshot, 'none');
 commitPreviewTransaction();
 endGestureWire();
 render();
@@ -79194,7 +79025,6 @@ scheduleInteractionRender();
 });
 installRightPress();
 installContextMenu();
-installHierarchy();
 installReferenceWindows();
 installCalculator();
 installPortTool();
@@ -79289,8 +79119,7 @@ ev.preventDefault();
 cancelViewAnimation();
 const scale = ev.deltaMode === 1 ? 16 : ev.deltaMode === 2 ? 400 : 1;
 if (wheelIntent(ev, scrollScheme) === 'pan') {
-const p = paneSize();
-const unitsPerPx = p ? view.w / p.w : 1;
+const unitsPerPx = worldPerPixel();
 view.x += ev.deltaX * scale * unitsPerPx;
 view.y += ev.deltaY * scale * unitsPerPx;
 scheduleInteractionRender();
@@ -79488,7 +79317,7 @@ return;
 const before = snapshot();
 try {
 const marker = addPinRail(circuit, ref, type);
-recordHistoryEntry(before, true);
+recordHistoryEntry(before);
 markModelChanged();
 logLine(`${marker.refdes} (${type}) on ${hit.refdes}.${hit.term}`);
 } catch (err) {
@@ -79960,11 +79789,6 @@ return tools[key] || null;
 function activateLabelPlacement(kind) {
 leaveActiveInteraction();
 clearNetLabelPaste();
-mode = 'normal';
-terminalSnap = false;
-pendingPlace = null;
-clearSymmetry();
-insertQuery = '';
 disarmTools();
 labelMode = kind;
 annotationStart = null;
@@ -80056,19 +79880,10 @@ function activatePlace() {
 leaveActiveInteraction();
 disarmTools();
 mode = 'insert';
-terminalSnap = false;
-pendingPlace = null;
-clearSymmetry();
-insertQuery = '';
 render();
 }
 function activateSelect() {
 leaveActiveInteraction();
-mode = 'normal';
-terminalSnap = false;
-pendingPlace = null;
-clearSymmetry();
-insertQuery = '';
 disarmTools();
 render();
 }
@@ -80080,8 +79895,6 @@ deleteMode = false;
 render();
 return;
 }
-mode = 'normal';
-terminalSnap = false;
 disarmTools();
 deleteMode = true;
 render();
@@ -80090,7 +79903,6 @@ function activateWire() {
 if (hasWireDraft()) { logLine('active interaction retained'); render(); return; }
 leaveActiveInteraction();
 disarmTools();
-mode = 'normal';
 terminalSnap = !!altHeld;
 wire = newWireDraft();
 gestureWire = false;
@@ -80100,16 +79912,12 @@ render();
 function activateMove(kind = 'connected') {
 leaveActiveInteraction();
 noteTip('move-start');
-mode = 'normal';
-terminalSnap = false;
 disarmTools();
 moveMode = kind === 'detached' ? 'detached' : 'connected';
 render();
 }
 function activateCopy() {
 leaveActiveInteraction();
-mode = 'normal';
-terminalSnap = false;
 disarmTools();
 copyMode = true;
 hintLine('COPY: click an object, move the copy, then click · Esc exits');
@@ -80117,7 +79925,6 @@ render();
 }
 function activateAlign() {
 leaveActiveInteraction();
-terminalSnap = false;
 disarmTools();
 alignTool = { source: null, hover: null };
 hintLine(ALIGN_SOURCE_HINT);
@@ -80183,6 +79990,7 @@ if (ev.shiftKey && ev.key === 'Backspace') return 'Shift+Backspace';
 if (ev.shiftKey && /^[A-Z]$/.test(ev.key)) return `Shift+${ev.key}`;
 return null;
 }
+const FIELD_TAGS = new Set(['INPUT', 'TEXTAREA', 'SELECT']);
 function typingTarget(target) {
 if (!target?.closest) return false;
 if (target.closest('textarea, select, [contenteditable="true"]')) return true;
@@ -80217,8 +80025,9 @@ drag.stroke.dropLast();
 scheduleInteractionRender();
 return;
 }
-if ((ev.key === 'Backspace' || ev.key === 'Escape') && ev.shiftKey && !ev.ctrlKey && !ev.metaKey && !ev.altKey &&
-!inlineInput && !['INPUT', 'TEXTAREA', 'SELECT'].includes(ev.target?.tagName)) {
+const inField = inlineInput || FIELD_TAGS.has(ev.target?.tagName);
+const ctrlLetter = (ev.ctrlKey || ev.metaKey) && !ev.altKey ? ev.key.toLowerCase() : null;
+if ((ev.key === 'Backspace' || ev.key === 'Escape') && ev.shiftKey && !ev.ctrlKey && !ev.metaKey && !ev.altKey && !inField) {
 ev.preventDefault();
 openAtlas();
 return;
@@ -80228,7 +80037,7 @@ ev.preventDefault();
 openPresenter();
 return;
 }
-const beatStep = !ev.ctrlKey && !ev.metaKey && !ev.shiftKey && !inlineInput && !['INPUT', 'TEXTAREA', 'SELECT'].includes(ev.target?.tagName)
+const beatStep = !ev.ctrlKey && !ev.metaKey && !ev.shiftKey && !inField
 ? (ev.altKey ? { ArrowRight: 1, ArrowLeft: -1 } : { PageDown: 1, PageUp: -1 })[ev.key]
 : undefined;
 if (beatStep && !drag && !wire) {
@@ -80236,8 +80045,7 @@ ev.preventDefault();
 stepBeat(beatStep);
 return;
 }
-if (ev.altKey && !ev.ctrlKey && !ev.metaKey && !ev.shiftKey && !inlineInput && (ev.key === 'ArrowDown' || ev.key === 'ArrowUp')
-&& !['INPUT', 'TEXTAREA', 'SELECT'].includes(ev.target?.tagName) && !drag && !wire) {
+if (ev.altKey && !ev.ctrlKey && !ev.metaKey && !ev.shiftKey && !inField && !drag && !wire && (ev.key === 'ArrowDown' || ev.key === 'ArrowUp')) {
 ev.preventDefault();
 if (ev.key === 'ArrowDown') void enterLinkedDesign();
 else void leaveLinkedDesign();
@@ -80249,34 +80057,27 @@ flushDraft();
 window.location.reload();
 return;
 }
-if ((ev.ctrlKey || ev.metaKey) && !ev.shiftKey && !ev.altKey && ev.key.toLowerCase() === 'o' && !inlineInput) {
+if (ctrlLetter === 'o' && !ev.shiftKey && !inlineInput) {
 ev.preventDefault();
 openDocumentDialog();
 return;
 }
-if ((ev.ctrlKey || ev.metaKey) && ev.shiftKey && !ev.altKey && ev.key.toLowerCase() === 's' && !inlineInput) {
+if (ctrlLetter === 's' && !inlineInput && (ev.shiftKey || inField || isKeyboardSurfaceTarget(ev.target))) {
 ev.preventDefault();
-saveCircuit({ saveAs: true });
+if (!ev.repeat) saveCircuit({ saveAs: ev.shiftKey });
 return;
 }
-if ((ev.ctrlKey || ev.metaKey) && !ev.shiftKey && !ev.altKey && ev.key.toLowerCase() === 'e' && !inlineInput) {
+if (ctrlLetter === 'e' && !ev.shiftKey && !inlineInput) {
 ev.preventDefault();
 exportCircuit();
 return;
 }
-if ((ev.ctrlKey || ev.metaKey) && !ev.shiftKey && !ev.altKey && ev.key.toLowerCase() === 'h' && !inlineInput) {
+if ((ctrlLetter === 'h' || ctrlLetter === 'f') && !ev.shiftKey && !inlineInput) {
 const filter = document.getElementById('panel-filter');
 if (filter && !filter.closest('[hidden]')) {
 ev.preventDefault();
-openReplace();
-return;
-}
-}
-if ((ev.ctrlKey || ev.metaKey) && !ev.shiftKey && !ev.altKey && ev.key.toLowerCase() === 'f') {
-const filter = document.getElementById('panel-filter');
-if (filter && !filter.closest('[hidden]') && !inlineInput) {
-ev.preventDefault();
-openFind();
+if (ctrlLetter === 'h') openReplace();
+else openFind();
 return;
 }
 }
@@ -80305,8 +80106,7 @@ ev.preventDefault();
 setAnalysisPick(null);
 return;
 }
-const tag = (ev.target && ev.target.tagName) || '';
-if (['INPUT', 'TEXTAREA', 'SELECT'].includes(tag)) {
+if (FIELD_TAGS.has(ev.target?.tagName)) {
 if (ev.target === cmdInput && ev.key === 'Escape') {
 cmdInput.value = '';
 cmdInput.blur();
@@ -80398,7 +80198,7 @@ if (copySelection()) publishObjectClipboard();
 armObjectPaste(ev.shiftKey ? 'style' : 'objects');
 } else if (k === 's') {
 ev.preventDefault();
-saveCircuit();
+if (!ev.repeat) saveCircuit();
 }
 return;
 }
@@ -80560,13 +80360,6 @@ closeToolbarMenu(statusZoomEl, zoomMenuEl);
 zoomToPercent(percent, { animate: true });
 canvasEl.focus({ preventScroll: true });
 });
-function shiftBoxGroup(box, dx, dy) {
-const by = (p) => (p ? { x: p.x + dx, y: p.y + dy } : p);
-box.anchor = by(box.anchor);
-box.end = by(box.end);
-if (box.textAnchor) box.textAnchor = by(box.textAnchor);
-for (const label of circuit.labels.values()) if (label.parent === box.id) label.anchor = by(label.anchor);
-}
 __exports.isAnnotationTarget = isAnnotationTarget;
 };
 
@@ -80735,7 +80528,7 @@ let beamShape, netBeams; __bind(() => { ({ beamShape, netBeams } = __require("sr
 let canvasEl, netBeamsButton; __bind(() => { ({ canvasEl, netBeamsButton } = __require("src/web/elements.js")); });
 let createShapes, gpuContext, onAccelerationChange; __bind(() => { ({ createShapes, gpuContext, onAccelerationChange } = __require("src/web/gpu.js")); });
 let hintLine; __bind(() => { ({ hintLine } = __require("src/web/status-bar-ui.js")); });
-let worldPerPixel; __bind(() => { ({ worldPerPixel } = __require("src/web/align-tool.js")); });
+let worldPerPixel; __bind(() => { ({ worldPerPixel } = __require("src/web/canvas-view.js")); });
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
 let beamGrowth; __bind(() => { ({ beamGrowth } = __require("src/web/atlas-layout.js")); });
 let reducedMotion; __bind(() => { ({ reducedMotion } = __require("src/web/motion.js")); });
@@ -81383,6 +81176,7 @@ let win = null;
 let editing = false;
 let pauseTimer = null;
 let shownKey = null;
+let documentsShown = 0;
 const notes = () => editor.circuit.notes || '';
 function designNamed(name) {
 const key = figureKey(name);
@@ -81493,8 +81287,12 @@ return;
 }
 const field = win.source;
 const [start, end] = [field.selectionStart, field.selectionEnd];
+const design = documentsShown;
 storedImage(file).then(({ src }) => {
-if (!win || field !== win.source) return;
+if (design !== documentsShown) {
+logLine('The picture did not go into the notes. A different design is open now.', 'error');
+return;
+}
 const pictures = (editor.circuit.pictures ||= {});
 const id = String(Math.max(0, ...Object.keys(pictures).map(Number)) + 1);
 pictures[id] = src;
@@ -82066,6 +81864,7 @@ function installNotes() {
 document.getElementById('btn-window-notes')?.addEventListener('click', toggleNotes);
 }
 function notesDocumentShown() {
+documentsShown += 1;
 if (!win) return;
 if (editing) {
 clearTimeout(pauseTimer);
@@ -82124,7 +81923,7 @@ shownTip = null;
 if (tipCardEl) tipCardEl.hidden = true;
 }
 function noteTip(event) {
-const tip = editor.tutorial ? (tipBook.note(event, -Infinity), null) : tipBook.note(event, Date.now(), { touch: usingTouch() });
+const tip = tipBook.note(event, Date.now(), { touch: usingTouch(), quiet: !!editor.tutorial });
 if (shownTip && tipBook.state.retired.includes(shownTip.id)) hideTip();
 saveTips();
 if (!tip || !tipCardEl) return;
@@ -82584,7 +82383,10 @@ const source = el('select', { 'aria-label': 'The input signal', onchange: (ev) =
 if (real.some((s) => s.id === swing.input)) source.value = swing.input;
 else if (real.length) { swing.input = (real.find((s) => !s.tone) || real[0]).id; }
 const own = !!real.find((s) => s.id === swing.input)?.tone;
-const amplitude = el('input', { type: 'text', class: 'signal-flow-optimize-field', 'aria-label': 'Amplitude, dBFS', value: String(swing.amplitude), onchange: (ev) => { const v = Number(ev.target.value); if (Number.isFinite(v)) { swing.amplitude = v; changed(); } } });
+const amplitude = el('input', { type: 'text', class: 'signal-flow-optimize-field', 'aria-label': 'Amplitude, dBFS', value: String(swing.amplitude), onchange: (ev) => {
+const v = Number(ev.target.value);
+if (ev.target.value.trim() && Number.isFinite(v)) { swing.amplitude = v; changed(); } else ev.target.value = String(swing.amplitude);
+} });
 const measure = el('select', { 'aria-label': 'What a limit compares with', title: 'What each limit compares with', onchange: (ev) => { swing.measure = ev.target.value; changed(); renderOptimize(); } }, [
 el('option', { value: 'sigma3', text: '3σ level' }), el('option', { value: 'sigma4', text: '4σ level' }), el('option', { value: 'peak', text: 'highest peak' }),
 ]);
@@ -86780,6 +86582,8 @@ else draw(win);
 } catch (err) {
 if (win.doc !== doc) return;
 win.picture = null;
+win.etag = null;
+win.revision = null;
 showMessage(win, err.status === 404 ? `${doc.name} is no longer in the workspace` : `${doc.name} cannot be read: ${err.message}`);
 }
 }
@@ -87557,6 +87361,8 @@ __exports.labelTextHolds = labelTextHolds;
 __exports.labelsUnderPoint = labelsUnderPoint;
 let snap; __bind(() => { ({ snap } = __require("src/core/grid.js")); });
 let isShapeKind; __bind(() => { ({ isShapeKind } = __require("src/core/model.js")); });
+const wireKeyOf = ({ netId, branch, segment }) => `${netId}:${branch}:${segment}`;
+const hitKeyOf = ({ net, branch, seg }) => `${net.id}:${branch}:${seg}`;
 function copyableLabelPayload(label) {
 if (!label || label.owner) return null;
 const anchor = typeof label.anchorWorld === 'function' ? label.anchorWorld() : label.anchor;
@@ -87599,7 +87405,7 @@ selectedLabelIds = new Set(),
 const refs = [...selectedRefs];
 const hasDesignComponent = refs.some((refdes) => components.get(refdes)?.type !== 'solder');
 if (!hasDesignComponent) return null;
-const wireKey = wire ? `${wire.net.id}:${wire.branch}:${wire.seg}` : null;
+const wireKey = wire ? hitKeyOf(wire) : null;
 const wireMember = wire && (
 selectedWireKeys.has(wireKey) ||
 selectedNetIds.has(wire.net.id) ||
@@ -87667,6 +87473,8 @@ if (!(x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h)) continue;
 return [...onText, ...inBox];
 }
 __exports.copySelectionParts = __require("src/core/selection.js").copySelectionParts;
+__exports.wireKeyOf = wireKeyOf;
+__exports.hitKeyOf = hitKeyOf;
 };
 
 __modules["src/web/share-files.js"] = function (__require, __exports) {
@@ -87727,7 +87535,7 @@ let isTexSource, switchPhase; __bind(() => { ({ isTexSource, switchPhase } = __r
 let resolveColor; __bind(() => { ({ resolveColor } = __require("src/core/style.js")); });
 let texToLabelMarkup; __bind(() => { ({ texToLabelMarkup } = __require("src/core/render.js")); });
 let GRID; __bind(() => { ({ GRID } = __require("src/core/grid.js")); });
-let MOS_SIZE_TYPES, formatMosSize; __bind(() => { ({ MOS_SIZE_TYPES, formatMosSize } = __require("src/core/mos-size.js")); });
+let MOS_TYPES, formatMosSize; __bind(() => { ({ MOS_TYPES, formatMosSize } = __require("src/core/mos-size.js")); });
 let VALUE_TYPES; __bind(() => { ({ VALUE_TYPES } = __require("src/core/part-value.js")); });
 let setPartValue; __bind(() => { ({ setPartValue } = __require("src/core/part-moves.js")); });
 let el, onFieldCommit; __bind(() => { ({ element: el, onFieldCommit } = __require("src/web/dom.js")); });
@@ -87791,6 +87599,36 @@ ev.preventDefault();
 row.click();
 });
 }
+function isSecondClick(last, key, ev) {
+const prev = editor[last];
+const at = Date.now();
+editor[last] = { key, x: ev.clientX, y: ev.clientY, at };
+return !ev.shiftKey && !!prev && prev.key === key && at - prev.at < 500
+&& Math.abs(ev.clientX - prev.x) <= 6 && Math.abs(ev.clientY - prev.y) <= 6;
+}
+function bindRowMenu(row, target) {
+row.toggleAttribute('data-hold-menu', true);
+row.addEventListener('contextmenu', (ev) => {
+ev.preventDefault();
+ev.stopPropagation();
+selectContextTarget(target);
+render();
+openComponentContextMenu(target, ev.clientX, ev.clientY);
+});
+}
+function openRenameField(ref, value, placeholder) {
+const input = el('input', { type: 'text', name: 'rename', class: 'rename-input', autocomplete: 'off', value, placeholder, spellcheck: 'false' });
+ref.replaceWith(input);
+input.focus();
+input.select();
+return input;
+}
+function carrySelection(previous, next) {
+if (previous === next) return;
+if (editor.componentRangeAnchor === previous) editor.componentRangeAnchor = next;
+if (editor.selected === previous) editor.selected = next;
+if (editor.multi.delete(previous)) editor.multi.add(next);
+}
 function isConnectorSymbol(comp) {
 return REFERENCE_MARKER_TYPES.includes(comp.type) || INTERFACE_PIN_TYPES.has(comp.type) || comp.type === 'solder';
 }
@@ -87853,30 +87691,16 @@ if (switchPhase(comp)) analysisTags.unshift(plainMarkup(switchPhase(comp)));
 meta.textContent = `${shortPlacementLabel(comp.type)}${analysisTags.map((tag) => ` · ${tag}`).join('')}`;
 row.appendChild(ref);
 row.appendChild(meta);
-row.toggleAttribute('data-hold-menu', true);
-row.addEventListener('contextmenu', (ev) => {
-ev.preventDefault();
-ev.stopPropagation();
-selectContextTarget({ kind: 'component', value: comp });
-render();
-openComponentContextMenu({ kind: 'component', value: comp }, ev.clientX, ev.clientY);
-});
-row.addEventListener('click', (ev) => {
-editor.cursor = { x: comp.transform.x, y: comp.transform.y };
-const now = Date.now();
-const prev = editor.lastComponentClick;
-const doubleClick =
-!ev.shiftKey &&
-prev &&
-prev.refdes === comp.refdes &&
-now - prev.at < 500 &&
-Math.abs(ev.clientX - prev.x) <= 6 &&
-Math.abs(ev.clientY - prev.y) <= 6;
-editor.lastComponentClick = { refdes: comp.refdes, x: ev.clientX, y: ev.clientY, at: now };
-if (doubleClick) {
+bindRowMenu(row, { kind: 'component', value: comp });
+const openEditor = () => {
 if (isReferenceMarker(comp)) openReferenceMarkerEditor(comp);
 else if (comp.type === 'block') inlineEditSchematicBlock(comp);
 else startComponentRename(comp, ref);
+};
+row.addEventListener('click', (ev) => {
+editor.cursor = { x: comp.transform.x, y: comp.transform.y };
+if (isSecondClick('lastComponentClick', comp.refdes, ev)) {
+openEditor();
 return;
 }
 if (ev.shiftKey) {
@@ -87895,11 +87719,7 @@ if (!ev.shiftKey) editor.componentRangeAnchor = comp.refdes;
 editor.netRangeAnchor = null;
 render();
 });
-row.addEventListener('dblclick', () => {
-if (isReferenceMarker(comp)) openReferenceMarkerEditor(comp);
-else if (comp.type === 'block') inlineEditSchematicBlock(comp);
-else startComponentRename(comp, ref);
-});
+row.addEventListener('dblclick', openEditor);
 bindListboxRowKeys(componentsListEl, row);
 componentsListEl.appendChild(row);
 }
@@ -87977,27 +87797,10 @@ const wireLength = groupedNets.reduce((total, grouped) => total + grouped.length
 row.title = `${groupedNets.map((grouped) => grouped.id).join(', ')} · ${pins} ${pins === 1 ? 'terminal' : 'terminals'} · ${wireLength} units of wire${analysisNet.analysis?.acGround ? ' · DC bias / AC ground' : ''}`;
 row.appendChild(ref);
 row.appendChild(meta);
-row.toggleAttribute('data-hold-menu', true);
-row.addEventListener('contextmenu', (ev) => {
-ev.preventDefault();
-ev.stopPropagation();
-selectContextTarget({ kind: 'net', value: net });
-render();
-openComponentContextMenu({ kind: 'net', value: net }, ev.clientX, ev.clientY);
-});
+bindRowMenu(row, { kind: 'net', value: net });
 row.addEventListener('click', (ev) => {
 clearDiagnosticFocus();
-const now = Date.now();
-const prev = editor.lastNetClick;
-const doubleClick =
-!ev.shiftKey &&
-prev &&
-prev.netId === net.id &&
-now - prev.at < 500 &&
-Math.abs(ev.clientX - prev.x) <= 6 &&
-Math.abs(ev.clientY - prev.y) <= 6;
-editor.lastNetClick = { netId: net.id, x: ev.clientX, y: ev.clientY, at: now };
-if (doubleClick) {
+if (isSecondClick('lastNetClick', net.id, ev)) {
 startNetRename(net, ref);
 return;
 }
@@ -88022,9 +87825,7 @@ const pt = net.points()[Math.floor(net.points().length / 2)];
 if (pt) editor.cursor = { x: pt.x, y: pt.y };
 render();
 });
-row.addEventListener('dblclick', () => {
-startNetRename(net, ref);
-});
+row.addEventListener('dblclick', () => startNetRename(net, ref));
 bindListboxRowKeys(netsListEl, row);
 netsListEl.appendChild(row);
 }
@@ -88047,20 +87848,11 @@ input.dispatchEvent(new Event('input', { bubbles: true }));
 }
 function startComponentRename(comp, ref) {
 if (!comp || editor.inlineInput) return;
-const input = document.createElement('input');
-input.name = 'rename';
-input.autocomplete = 'off';
-input.type = 'text';
-input.className = 'rename-input';
 const ordinaryInstance = !isReferenceMarker(comp);
 const currentLabel = ordinaryInstance && !switchPhase(comp) ? editor.circuit.labelOf(comp.refdes) : null;
-input.value = currentLabel?.text || (ordinaryInstance ? componentLabelText(comp.refdes) : comp.refdes);
-input.placeholder = input.value;
-input.spellcheck = false;
-ref.replaceWith(input);
+const name = currentLabel?.text || (ordinaryInstance ? componentLabelText(comp.refdes) : comp.refdes);
+const input = openRenameField(ref, name, name);
 editor.inlineInput = input;
-input.focus();
-input.select();
 let closed = false;
 let prompting = false;
 const done = async (applyText) => {
@@ -88096,12 +87888,7 @@ if (applyText && next && (next !== comp.refdes || relabel) &&
 const previous = comp.refdes;
 const displayLabel = value;
 commit(() => editor.circuit.renameComponent(previous, next, { displayLabel }));
-if (editor.componentRangeAnchor === previous) editor.componentRangeAnchor = next;
-if (editor.selected === previous) editor.selected = next;
-if (editor.multi.has(previous)) {
-editor.multi.delete(previous);
-editor.multi.add(next);
-}
+carrySelection(previous, next);
 } else if (applyText && next && next !== comp.refdes) {
 logLine(!/^[A-Za-z][A-Za-z0-9_]*$/.test(next)
 ? `Invalid component name "${value}".`
@@ -88115,17 +87902,7 @@ function startNetRename(net, ref) {
 editor.selectedNets = new Set([net.id]);
 editor.netRangeAnchor = net.id;
 editor.componentRangeAnchor = null;
-const input = document.createElement('input');
-input.name = 'rename';
-input.autocomplete = 'off';
-input.type = 'text';
-input.className = 'rename-input';
-input.value = net.name || '';
-input.placeholder = net.id;
-input.spellcheck = false;
-ref.replaceWith(input);
-input.focus();
-input.select();
+const input = openRenameField(ref, net.name || '', net.id);
 let closed = false;
 let prompting = false;
 const done = async (applyText) => {
@@ -88160,16 +87937,7 @@ for (const port of solePorts(member)) before.set(port, port.refdes);
 commit(() => {
 editor.circuit.renameNetGroup(net.id, v);
 });
-for (const [port, previous] of before) {
-const renamed = port.refdes !== previous ? port.refdes : null;
-if (!renamed) continue;
-if (editor.componentRangeAnchor === previous) editor.componentRangeAnchor = renamed;
-if (editor.selected === previous) editor.selected = renamed;
-if (editor.multi.has(previous)) {
-editor.multi.delete(previous);
-editor.multi.add(renamed);
-}
-}
+for (const [port, previous] of before) carrySelection(previous, port.refdes);
 }
 render();
 };
@@ -88274,7 +88042,7 @@ return Object.entries(words).map(([key, names]) => names[String(analysis?.[key])
 function detailProperties(comp) {
 const rows = [];
 const field = (name, value, placeholder, apply) => {
-const input = el('input', { type: 'text', class: 'detail-field', value, placeholder, spellcheck: false, autocomplete: 'off', 'aria-label': `${comp.refdes} ${name.toLowerCase()}` });
+const input = el('input', { type: 'text', class: 'detail-field', value, placeholder, spellcheck: 'false', autocomplete: 'off', 'aria-label': `${comp.refdes} ${name.toLowerCase()}` });
 onFieldCommit(input, (text) => {
 if (commit(() => apply(text.trim())) === false) input.value = value;
 render();
@@ -88285,7 +88053,7 @@ if (ev.key === 'Escape') { input.value = value; canvasEl.focus({ preventScroll: 
 });
 rows.push([name, input]);
 };
-if (MOS_SIZE_TYPES.has(comp.type)) {
+if (MOS_TYPES.has(comp.type)) {
 field('Size', formatMosSize(comp.size), 'W/L, for example 2u/180n x4', (text) => editor.circuit.setComponentSize(comp.refdes, text || null));
 }
 if (VALUE_TYPES.has(comp.type)) {
@@ -88572,12 +88340,15 @@ if (!current) refill();
 section.addEventListener('pointerenter', () => afterPress(update));
 return el('button', { type: 'button', class: `primary-action ${className}`, 'data-icon': 'check', text: 'Derive', title: 'Derive (Enter)', onclick: derive });
 }
+function addButtonIcons(buttons) {
+for (const button of buttons) if (button.dataset.icon && !button.querySelector('.button-icon')) button.prepend(buttonIcon(button.dataset.icon));
+}
 function registerAnalysisMode(spec) {
 extraModes.push(spec);
 modeBar.append(el('button', { type: 'button', 'data-mode': spec.mode, text: spec.label, title: spec.hint, onclick: () => setMode(spec.mode, { user: true }) }));
 const after = extraModes.length > 1 ? extraModes.at(-2).section : section;
 after.after(spec.section);
-for (const button of spec.actions) if (button.dataset.icon && !button.querySelector('.button-icon')) button.prepend(buttonIcon(button.dataset.icon));
+addButtonIcons(spec.actions);
 document.getElementById('analysis-submit')?.before(...spec.actions);
 setMode(mode || 'circuit');
 }
@@ -88598,7 +88369,7 @@ const flow = mode === 'signal-flow';
 const extra = extraModes.find((spec) => spec.mode === mode) || null;
 const circuit = !flow && !extra;
 for (const child of circuitChildren()) child.classList.toggle('analysis-mode-hidden', !circuit);
-for (const id of ['analysis-submit']) document.getElementById(id)?.classList.toggle('analysis-mode-hidden', !circuit);
+document.getElementById('analysis-submit')?.classList.toggle('analysis-mode-hidden', !circuit);
 for (const button of actions) button.classList.toggle('analysis-mode-hidden', !flow);
 section.hidden = !flow;
 for (const spec of extraModes) {
@@ -88691,6 +88462,7 @@ problems.hidden = !issues.length;
 section.querySelector('.signal-flow-stale').hidden = !latest || readingCurrent(derivedReading);
 section.querySelector('.signal-flow-band-host').replaceChildren(bandControls());
 fillSwingSources(sources);
+renderCoefficients();
 renderLimits();
 renderOptimize();
 timeChanged();
@@ -88709,6 +88481,7 @@ locusRun++;
 spectrumRunner.drop();
 for (const key of ['swing', 'spectrum']) plotsBusy.set(key, false);
 swing = null;
+swingOld = false;
 swingShown = null;
 swingProblem = null;
 for (const name of ['swing', 'locus']) {
@@ -88855,9 +88628,7 @@ body.replaceChildren();
 if (!candidates.length) { body.append(el('p', { class: 'field-hint', text: 'There is no loop to break. No signal comes from a part.' })); return; }
 const key = select.value;
 if (!loop || loop.key !== key || loop.circuit !== editor.circuit || loop.revision !== editor.modelRevision) {
-const numbers = resolved();
-const values = Object.fromEntries(diagramSymbols(editor.circuit).map((name) => [name, numbers[name] ?? 1]));
-loop = { key, circuit: editor.circuit, revision: editor.modelRevision, result: loopGain(editor.circuit, { breakAt: key, values }) };
+loop = { key, circuit: editor.circuit, revision: editor.modelRevision, result: loopGain(editor.circuit, { breakAt: key, values: diagramValues() }) };
 }
 const data = loopData(key, loop.result);
 const result = loop.result;
@@ -88892,11 +88663,7 @@ el('button', { type: 'button', text: 'Annotate', title: 'Put the magnitude of th
 }
 function loopData(key, result) {
 if (!key) return null;
-if (!result) {
-const numbers = resolved();
-const values = Object.fromEntries(diagramSymbols(editor.circuit).map((name) => [name, numbers[name] ?? 1]));
-result = loopGain(editor.circuit, { breakAt: key, values });
-}
+result ||= loopGain(editor.circuit, { breakAt: key, values: diagramValues() });
 if (!result.ok) return null;
 const t = result.value?.kind === 'sampled' ? result.value.at(valuesFor(result.value, result.variable)) : numeric(result.value, result.variable);
 const symbolic = result.value?.kind !== 'sampled';
@@ -88918,6 +88685,7 @@ let swing = null;
 let swingRun = 0;
 let swingShown = null;
 let swingTimer = 0;
+let swingOld = false;
 const swingColors = new Map();
 const SWING_TONE = '\u0000tone';
 function swingSection() {
@@ -88981,6 +88749,7 @@ output: flow().output,
 samples: SWING_WINDOW,
 });
 const run = ++swingRun;
+swingOld = false;
 swingProblem = sim.ok ? null : sim.error;
 if (!sim.ok) {
 swing = null;
@@ -89025,7 +88794,8 @@ step();
 function swingCoefficientsChanged() {
 if (!swing) return;
 clearTimeout(swingTimer);
-swingTimer = setTimeout(runSwing, 350);
+if (plotsShown() && graphView() === 'swing') swingTimer = setTimeout(runSwing, 350);
+else swingOld = true;
 }
 function swingTraces() {
 if (!swing) return [];
@@ -89107,6 +88877,7 @@ return withCoefficients(value, valuesFor(value, variable));
 }
 let redrawFrame = 0;
 function signalFlowSettingsRestored() {
+extraModes.find((spec) => spec.mode === mode)?.restored?.();
 if (!section || mode !== 'signal-flow') return;
 fillForm();
 renderCoefficients({ force: true });
@@ -89124,7 +88895,7 @@ renderResults();
 refreshOptimizeNumbers();
 swingCoefficientsChanged();
 timeChanged();
-if (graphView() === 'loop') { loop = null; renderLoop(); }
+if (graphView() === 'loop') renderLoop();
 });
 }
 let settleTimer = 0;
@@ -89295,9 +89066,7 @@ held: { values: record.values, base: record.base, key: record.key, of: record.of
 }
 function holdSpectrum() {
 if (!spectrumShown()) return;
-const numbers = resolved();
-const values = Object.fromEntries(diagramSymbols(editor.circuit).map((name) => [name, numbers[name] ?? 1]));
-holdsChanged([...holds(), { key: holdKey(), kind: 'spectrum', points: spectrum.points, values, amplitude: spectrum.amplitude, color: nextTraceColor() }]);
+holdsChanged([...holds(), { key: holdKey(), kind: 'spectrum', points: spectrum.points, values: diagramValues(), amplitude: spectrum.amplitude, color: nextTraceColor() }]);
 renderGraph();
 }
 let spectrum = null;
@@ -89378,27 +89147,26 @@ function spectrumRequest() {
 const settings = flow().spectrum || {};
 const amplitude = Number(settings.amplitude ?? -6);
 if (!Number.isFinite(amplitude)) return { error: 'the amplitude is a number of dBFS' };
-const numbers = resolved();
-const values = Object.fromEntries(diagramSymbols(editor.circuit).map((name) => [name, numbers[name] ?? 1]));
 const { sources } = signalFlowGraph(editor.circuit);
 const input = plots.querySelector('.signal-flow-swing-source')?.value || flow().swingInput || sources.find(isSignalInput)?.id || sources.find(isSineSource)?.id;
 const segment = spectrumSegment();
 const frequency = testSine(editor.circuit, spectrumFrequency(settings.frequency), segment);
 return {
 circuit: editor.circuit.toJSON(),
-options: { values, sources: flow().sources, input, output: flow().output, frequency, samples: SPECTRUM_AVERAGES * segment, segment },
+options: { values: diagramValues(), sources: flow().sources, input, output: flow().output, frequency, samples: SPECTRUM_AVERAGES * segment, segment },
 amplitude,
 segment,
-numbers,
+numbers: resolved(),
 };
 }
+const measuredGains = (quantizers) => Object.fromEntries(quantizers.map((q) => [q.refdes, Number(q.gain.toPrecision(6))]));
 function ditherResponses(request, { quantizers = [], dithers = [] }) {
 if (!quantizers.length || !dithers.length) return [];
 const solved = analyzeSignalFlow(editor.circuit, {
 output: flow().output,
 sources: { ...flow().sources, ...Object.fromEntries(dithers.map((source) => [source.id, 'input'])) },
 values: request.numbers,
-quantizerGains: Object.fromEntries(quantizers.map((q) => [q.refdes, Number(q.gain.toPrecision(6))])),
+quantizerGains: measuredGains(quantizers),
 });
 if (!solved.ok) return [];
 return dithers.flatMap(({ id, variance, held }) => {
@@ -89412,7 +89180,7 @@ if (result.error) spectrum = { error: result.error };
 else if (!raw) spectrum = { error: result.overloaded ? `the loop runs away at ${request.amplitude} dBFS` : 'no output to take the spectrum of' };
 else {
 const linear = quantizers.length
-? analyzeSignalFlow(editor.circuit, { output: flow().output, sources: flow().sources, values: request.numbers, quantizerGains: Object.fromEntries(quantizers.map((q) => [q.refdes, Number(q.gain.toPrecision(6))])) })
+? analyzeSignalFlow(editor.circuit, { output: flow().output, sources: flow().sources, values: request.numbers, quantizerGains: measuredGains(quantizers) })
 : null;
 spectrum = { raw, points: plotSpectrum({ ...raw, points: dbfsSpectrum(raw, result.fullScale) }, result.frequency), frequency: result.frequency, amplitude: request.amplitude, fullScale: result.fullScale, quantizers, linear, dither: ditherResponses(request, result) };
 }
@@ -89513,6 +89281,7 @@ if (!diagram) return;
 if (GRAPH_VIEWS.has(view)) renderGraph();
 if (view === 'locus') fillLocus();
 if (view === 'loop') renderLoop();
+if (view === 'swing' && swingOld && plotsShown()) runSwing();
 if (TIME_VIEWS.has(view)) runTime();
 if (view === 'sweep') showSweep();
 }
@@ -89961,11 +89730,10 @@ if (normalizeLimits(flow().limits)) host.open = true;
 }
 async function derive() {
 if (stopDerive()) return;
-const circuit = editor.circuit;
 const reading = readDrawing();
 const options = { output: flow().output, sources: flow().sources, values: resolved() };
-const outcome = await analyzeInThread({ type: 'signal-flow', circuit: circuit.toJSON(), options }, analysisDialog.querySelector('.signal-flow-derive'));
-if (outcome.stopped || editor.circuit !== circuit) return;
+const outcome = await analyzeInThread({ type: 'signal-flow', circuit: editor.circuit.toJSON(), options }, analysisDialog.querySelector('.signal-flow-derive'));
+if (outcome.stopped) return;
 if (outcome.here) {
 deriving(() => showDerived(analyzeSignalFlow(editor.circuit, options), readDrawing()));
 return;
@@ -90066,7 +89834,7 @@ updateAllItem(),
 ]);
 for (const other of ['circuit', 'switched-cap']) registerAnnotations(other, () => [updateAllItem()]);
 actions = [modeDerive(section, { className: 'signal-flow-derive', derive, refill: fillForm })];
-for (const button of actions) if (button.dataset.icon && !button.querySelector('.button-icon')) button.prepend(buttonIcon(button.dataset.icon));
+addButtonIcons(actions);
 document.getElementById('analysis-submit')?.before(...actions);
 scroll.prepend(modeBar);
 modeBar.after(section);
@@ -90081,7 +89849,7 @@ timeSection(),
 sweepSection(),
 ]);
 installPlotsWindow({ mode: 'signal-flow', view: plots, shown: refreshPlots });
-installTimePlot({ flow, resolved, placePlot: (plot, shown, options) => placePlot(plot, shown, options), visible: () => plotsShown() && TIME_VIEWS.has(graphView()), spectral: () => graphView() === 'spectrum' });
+installTimePlot({ flow, resolved, diagramValues, placePlot: (plot, shown, options) => placePlot(plot, shown, options), visible: () => plotsShown() && TIME_VIEWS.has(graphView()), spectral: () => graphView() === 'spectrum' });
 installSweepPlot({ flow, links, resolvedWith: (values) => resolveCoefficients({ ...defaultCoefficients(), ...coefficients(), ...values }, links()), visible: () => plotsShown() && graphView() === 'sweep' });
 onDocumentShown(() => {
 chosenThisSession = false;
@@ -90139,7 +89907,7 @@ __exports.installSizing = installSizing;
 __exports.sizingDocumentShown = sizingDocumentShown;
 let scrolled; __bind(() => { ({ scrolled } = __require("src/web/scroll-edges.js")); });
 let addFindScope; __bind(() => { ({ addFindScope } = __require("src/web/find-scope.js")); });
-let MOS_SIZE_TYPES, parseLength, parseMosSize, parseMultiplier; __bind(() => { ({ MOS_SIZE_TYPES, parseLength, parseMosSize, parseMultiplier } = __require("src/core/mos-size.js")); });
+let MOS_TYPES, parseLength, parseMosSize, parseMultiplier; __bind(() => { ({ MOS_TYPES, parseLength, parseMosSize, parseMultiplier } = __require("src/core/mos-size.js")); });
 let addPartsTable, groupPartRows, partKind, partLabelMode, partsTableFigure, sortPartRows, tableParts; __bind(() => { ({ addPartsTable, groupPartRows, partKind, partLabelMode, partsTableFigure, sortPartRows, tableParts } = __require("src/core/parts-table.js")); });
 let chooseFigure; __bind(() => { ({ chooseFigure } = __require("src/core/figures.js")); });
 let setPartValue; __bind(() => { ({ setPartValue } = __require("src/core/part-moves.js")); });
@@ -90332,7 +90100,7 @@ order = rows.map((c) => c.refdes);
 paintHeadings();
 for (const refdes of drafts.keys()) {
 const c = editor.circuit.components.get(refdes);
-if (!c || !MOS_SIZE_TYPES.has(c.type) || c.size) drafts.delete(refdes);
+if (!c || !MOS_TYPES.has(c.type) || c.size) drafts.delete(refdes);
 }
 const body = win.body;
 const groupRow = (c) => (groupStarts.has(c.refdes)
@@ -90580,6 +90348,10 @@ editor.multi.add(next);
 if (editor.componentRangeAnchor === previous) editor.componentRangeAnchor = next;
 for (const cell of [anchor, focus]) if (cell?.refdes === previous) cell.refdes = next;
 if (order) order = order.map((refdes) => (refdes === previous ? next : refdes));
+if (drafts.has(previous)) {
+drafts.set(next, drafts.get(previous));
+drafts.delete(previous);
+}
 if (groupStarts.has(previous)) {
 groupStarts.set(next, groupStarts.get(previous));
 groupStarts.delete(previous);
@@ -91619,11 +91391,20 @@ if (!labels.length) return;
 commit(() => labels.forEach((label) => label.setAlign(align)));
 render();
 }
-function selectedWireTargets() {
-return [...editor.selectedWires].map((key) => {
-const wire = keyToWire(key);
+function selectedWireTargetKeys() {
+const keys = new Set(editor.selectedWires);
+if (editor.selectedWire) keys.add(`${editor.selectedWire.netId}:${editor.selectedWire.branch}:${editor.selectedWire.segment}`);
+return [...keys];
+}
+const selectedNets = () => [...editor.selectedNets].map((id) => editor.circuit.nets.get(id)).filter(Boolean);
+function styleTargets() {
+return {
+objects: [...selectedComps(), ...selectedLabels(), ...selectedNets()],
+wireTargets: selectedWireTargetKeys().map((id) => {
+const wire = keyToWire(id);
 return wire ? { net: editor.circuit.nets.get(wire.netId), key: `${wire.branch}:${wire.segment}` } : null;
-}).filter((item) => item?.net);
+}).filter((item) => item?.net),
+};
 }
 function styleDefaults(field) {
 return field === 'color' ? DEFAULT_INK : field === 'lineStyle' ? 'solid' : field === 'arrowhead' ? 'none' : 'normal';
@@ -91689,15 +91470,10 @@ if (Object.keys(next).length) {
 net.wireStyles[key] = { ...(net.wireStyles[key] || {}), ...next };
 }
 }
-function selectedWireTargetKeys() {
-const keys = new Set(editor.selectedWires);
-if (editor.selectedWire) keys.add(`${editor.selectedWire.netId}:${editor.selectedWire.branch}:${editor.selectedWire.segment}`);
-return [...keys];
-}
 function selectedStyleSource() {
 const comps = selectedComps();
 const labels = selectedLabels();
-const nets = [...editor.selectedNets].map((id) => editor.circuit.nets.get(id)).filter(Boolean);
+const nets = selectedNets();
 const wireKeys = selectedWireTargetKeys();
 const total = comps.length + labels.length + nets.length + wireKeys.length;
 if (total !== 1) return null;
@@ -91745,8 +91521,8 @@ const TEXT_FIELDS = ['bold', 'italic', 'mono', 'align'];
 function pasteStyleChoices() {
 const style = editor.clipboard?.style;
 if (!style) return [];
-const objects = [...selectedComps(), ...selectedLabels(), ...[...editor.selectedNets].map((id) => editor.circuit.nets.get(id)).filter(Boolean)];
-const wires = selectedWireTargets().length > 0 || !!editor.selectedWire;
+const { objects, wireTargets } = styleTargets();
+const wires = wireTargets.length > 0;
 const text = selectedTextTargets().labels.length > 0;
 const takes = (field) => {
 if (TEXT_FIELDS.includes(field)) return text;
@@ -91767,15 +91543,7 @@ noteTip('style-paste');
 return applyStyleToSelected(Object.fromEntries(Object.entries(style).filter(([field]) => fields.includes(field))));
 }
 function applyStyleToSelected(style) {
-const comps = selectedComps();
-const labels = selectedLabels();
-const wireTargets = selectedWireTargets();
-const nets = [...editor.selectedNets].map((id) => editor.circuit.nets.get(id)).filter(Boolean);
-if (editor.selectedWire) {
-const net = editor.circuit.nets.get(editor.selectedWire.netId);
-if (net) wireTargets.push({ net, key: `${editor.selectedWire.branch}:${editor.selectedWire.segment}` });
-}
-const objects = [...comps, ...labels, ...nets];
+const { objects, wireTargets } = styleTargets();
 if (!objects.length && !wireTargets.length) {
 logLine('nothing selected for style paste');
 return false;
@@ -91818,15 +91586,7 @@ noteTip('style-paste');
 return applyStyleToSelected(editor.clipboard.style);
 }
 function applySelectedStyle(field, value) {
-const comps = selectedComps();
-const labels = selectedLabels();
-const wireTargets = selectedWireTargets();
-const nets = [...editor.selectedNets].map((id) => editor.circuit.nets.get(id)).filter(Boolean);
-if (editor.selectedWire) {
-const net = editor.circuit.nets.get(editor.selectedWire.netId);
-if (net) wireTargets.push({ net, key: `${editor.selectedWire.branch}:${editor.selectedWire.segment}` });
-}
-const objects = [...comps, ...labels, ...nets];
+const { objects, wireTargets } = styleTargets();
 if (!objects.length && !wireTargets.length) return;
 if (field === 'color' || field === 'width') noteTip('style-set');
 const next = value || styleDefaults(field);
@@ -91845,12 +91605,7 @@ applyWireTargetStyle(net, key, { [field]: next });
 render();
 }
 function selectionStyleState() {
-const wireTargets = selectedWireTargets();
-if (editor.selectedWire) {
-const net = editor.circuit.nets.get(editor.selectedWire.netId);
-if (net) wireTargets.push({ net, key: `${editor.selectedWire.branch}:${editor.selectedWire.segment}` });
-}
-const objects = [...selectedComps(), ...selectedLabels(), ...[...editor.selectedNets].map((id) => editor.circuit.nets.get(id)).filter(Boolean)];
+const { objects, wireTargets } = styleTargets();
 if (!objects.length && !wireTargets.length) return null;
 const hasWireSelection = wireTargets.length > 0 || editor.selectedNets.size > 0;
 const common = (values) => (values.length && values.every((v) => v === values[0]) ? values[0] : '');
@@ -92013,6 +91768,7 @@ let plotsBusy; __bind(() => { ({ plotsBusy } = __require("src/web/plots-window.j
 let afterPaint; __bind(() => { ({ afterPaint } = __require("src/web/busy-indicator.js")); });
 let startWorker; __bind(() => { ({ startWorker } = __require("src/web/worker-thread.js")); });
 let controlPair, el, onFieldCommit; __bind(() => { ({ controlPair, element: el, onFieldCommit } = __require("src/web/dom.js")); });
+let differingNames; __bind(() => { ({ differingNames } = __require("src/web/trace-hold.js")); });
 let netPicker; __bind(() => { ({ netPicker } = __require("src/web/net-picker.js")); });
 let texToMathML; __bind(() => { ({ texToMathML } = __require("src/core/render.js")); });
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
@@ -92078,7 +91834,7 @@ return normalizePlot({ kind: 'data', x: { label: live.name.replace(/_([A-Za-z0-9
 const AMPLITUDE = '\0amplitude';
 function heldChanges(h, live) {
 const now = live.values;
-const names = Object.entries(h.values).filter(([name, value]) => name !== h.name && Math.abs(value - (now[name] ?? 1)) > 1e-12 * Math.max(1, Math.abs(value))).map(([name]) => name);
+const names = differingNames(h.values, (name) => now[name] ?? 1).filter((name) => name !== h.name);
 return h.amplitude !== live.amplitude ? [...names, AMPLITUDE] : names;
 }
 function heldValues(h, live) {
@@ -92283,7 +92039,7 @@ input.replaceChildren(el('option', { value: '', text: 'None' }), ...real.map((s)
 input.value = inputOf(now);
 fillSineFields({ amplitude, frequency }, now, input.value);
 refreshFrequencyFields(node, api.resolvedWith({}));
-samples.value = String(SPECTRUM_SEGMENTS.includes(now.samples) ? now.samples : 8192);
+samples.value = String(SPECTRUM_SEGMENTS.includes(now.samples) ? now.samples : SPECTRUM_SEGMENT);
 drawMeasures();
 }
 function drawMeasures() {
@@ -92335,7 +92091,6 @@ if (spec.error) { say(spec.error, true); return; }
 const runs = [...held(), spec.run];
 const total = pointCount(runs);
 const measured = shownMeasures(settings());
-const circuit = editor.circuit;
 const told = { name: spec.name, run: spec.run, scheduled: runs.length };
 if (busyKey) plotsBusy.set(busyKey, true);
 go.dataset.running = '1';
@@ -92356,7 +92111,6 @@ onStart(told);
 started.done.then((outcome) => {
 if (job !== started) return;
 finish();
-if (circuit !== editor.circuit) return;
 say(doneText(outcome, total), !outcome.stopped && !!(outcome.error || outcome.runs.flatMap((r) => r.points).some((p) => p.error)));
 onDone({ ...outcome, ...told });
 });
@@ -92574,11 +92328,12 @@ let canonicalNetName; __bind(() => { ({ canonicalNetName } = __require("src/core
 let setPartValue; __bind(() => { ({ setPartValue } = __require("src/core/part-moves.js")); });
 let installPlotsWindow, offerPlots; __bind(() => { ({ installPlotsWindow, offerPlots } = __require("src/web/plots-window.js")); });
 let matchPlotTraces, modeDerive, placeResponsePlot, registerAnalysisMode, registerPlotUpdater; __bind(() => { ({ matchPlotTraces, modeDerive, placeResponsePlot, registerAnalysisMode, registerPlotUpdater } = __require("src/web/signal-flow-ui.js")); });
+let emphasizeParts; __bind(() => { ({ emphasizeParts } = __require("src/web/bode-ui.js")); });
 let valueRow; __bind(() => { ({ valueRow } = __require("src/web/value-row.js")); });
 let PER_DECADE; __bind(() => { ({ PER_DECADE } = __require("src/web/e-series.js")); });
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
 let analysisDialog; __bind(() => { ({ analysisDialog } = __require("src/web/elements.js")); });
-let commit, markSettingsChanged, onDocumentShown, render; __bind(() => { ({ commit, markSettingsChanged, onDocumentShown, render } = __require("src/web/main.js")); });
+let commit, markSettingsChanged, onDocumentShown; __bind(() => { ({ commit, markSettingsChanged, onDocumentShown } = __require("src/web/main.js")); });
 let logLine; __bind(() => { ({ logLine } = __require("src/web/status-bar-ui.js")); });
 let el, mathSpan, onFieldCommit; __bind(() => { ({ element: el, mathSpan, onFieldCommit } = __require("src/web/dom.js")); });
 let annotateMathFigure; __bind(() => { ({ annotateMathFigure } = __require("src/web/figure-annotate.js")); });
@@ -92587,8 +92342,7 @@ let registerAnnotations; __bind(() => { ({ registerAnnotations } = __require("sr
 let bodeGraphFooter, bodeGraphPair, showBodeGraphs; __bind(() => { ({ bodeGraphFooter, bodeGraphPair, showBodeGraphs } = __require("src/web/bode-actions.js")); });
 let analyzeInThread, deriving, readDrawing, readingCurrent, stopDerive; __bind(() => { ({ analyzeInThread, deriving, readDrawing, readingCurrent, stopDerive } = __require("src/web/analysis-busy.js")); });
 let differing, differingNames, freeTraceColor, heldName, heldTraces, holdKey, liveName; __bind(() => { ({ differing, differingNames, freeTraceColor, heldName, heldTraces, holdKey, liveName } = __require("src/web/trace-hold.js")); });
-let siText; __bind(() => { ({ siText } = __require("src/core/number-text.js")); });
-let numberText; __bind(() => { ({ numberText } = __require("src/core/number-text.js")); });
+let numberText, siText; __bind(() => { ({ numberText, siText } = __require("src/core/number-text.js")); });
 let inputText; __bind(() => { ({ inputText } = __require("src/web/touch-bar.js")); });
 let compareNames; __bind(() => { ({ compareNames } = __require("src/core/compare-names.js")); });
 const unsaved = new WeakMap();
@@ -92701,7 +92455,7 @@ joinDesign();
 if (saveFrame) return;
 saveFrame = requestAnimationFrame(() => {
 saveFrame = 0;
-changed();
+markSettingsChanged();
 });
 }
 let shownRows = '';
@@ -92733,10 +92487,9 @@ if (stopDerive()) return;
 const s = settings();
 const ports = { input: s.input || undefined, output: s.output || undefined, readout: s.readout || undefined, sampling: s.sampling === 'slot' ? 'slot' : undefined };
 const options = { ...ports, noise: !!s.noise };
-const circuit = editor.circuit;
 const reading = readDrawing(phaseSignature);
-const outcome = await analyzeInThread({ type: 'switched-cap', circuit: circuit.toJSON(), options, strays: !!s.strays }, analysisDialog.querySelector('.sc-derive'));
-if (outcome.stopped || editor.circuit !== circuit) return;
+const outcome = await analyzeInThread({ type: 'switched-cap', circuit: editor.circuit.toJSON(), options, strays: !!s.strays }, analysisDialog.querySelector('.sc-derive'));
+if (outcome.stopped) return;
 if (outcome.here) {
 deriving(() => {
 const result = analyzeSwitchedCap(editor.circuit, options);
@@ -92801,11 +92554,12 @@ const line = (label, items) => (items?.length ? el('p', { class: 'sc-root-line' 
 host.replaceChildren(...[line('Poles', roots.poles), line('Zeros', roots.zeros)].filter(Boolean));
 }
 const partsOf = (row) => [...row.switches, ...row.capacitors];
-function emphasize(parts) {
-const next = parts || [];
-if (next.length === editor.equationEmphasis.length && next.every((ref, i) => ref === editor.equationEmphasis[i])) return;
-editor.equationEmphasis = next;
-render();
+function emphasizeRows(table) {
+table.addEventListener('pointerover', (ev) => {
+const row = ev.target.closest?.('tr[data-components]');
+emphasizeParts(row ? row.dataset.components.split(' ') : []);
+});
+table.addEventListener('pointerleave', () => emphasizeParts([]));
 }
 function noiseTable(headers, rows, total, cells) {
 const th = (content, attrs = {}) => el('th', attrs, [content]);
@@ -92819,11 +92573,7 @@ el('td', {}, [phaseName(row.phaseName)]),
 ]));
 const totalRow = el('tr', { class: 'sc-noise-total' }, [th('Total', { scope: 'row', colspan: '3' }), ...cells(total).map(value)]);
 const table = el('table', {}, [el('thead', {}, [head]), el('tbody', {}, [...body, totalRow])]);
-table.addEventListener('pointerover', (ev) => {
-const row = ev.target.closest?.('tr[data-components]');
-emphasize(row ? row.dataset.components.split(' ') : []);
-});
-table.addEventListener('pointerleave', () => emphasize([]));
+emphasizeRows(table);
 return el('div', { class: 'analysis-noise-table sc-noise-table' }, [el('div', { class: 'analysis-noise-table-scroll' }, [table])]);
 }
 function renderNoise() {
@@ -92865,11 +92615,7 @@ const table = el('table', {}, [
 el('thead', {}, [el('tr', {}, [th('Node', { scope: 'col' }), th('Plates', { scope: 'col' }), th(el('span', {}, [math('H(z)'), ' with ', math(STRAY), ' there']), { scope: 'col' })])]),
 el('tbody', {}, body),
 ]);
-table.addEventListener('pointerover', (ev) => {
-const row = ev.target.closest?.('tr[data-components]');
-emphasize(row ? row.dataset.components.split(' ') : []);
-});
-table.addEventListener('pointerleave', () => emphasize([]));
+emphasizeRows(table);
 host.replaceChildren(el('div', { class: 'analysis-noise-table sc-stray-table' }, [el('div', { class: 'analysis-noise-table-scroll' }, [table])]));
 }
 const CALC_DEFAULTS = { capacitance: '1p', gain: '1000', celsius: '27', fs: '1M' };
@@ -93164,7 +92910,7 @@ __exports.syncSymmetryAxis = syncSymmetryAxis;
 let noteTip; __bind(() => { ({ noteTip } = __require("src/web/onboarding.js")); });
 let GRID; __bind(() => { ({ GRID } = __require("src/core/grid.js")); });
 let mirrorEdit; __bind(() => { ({ mirrorEdit } = __require("src/core/symmetry.js")); });
-let worldPerPixel; __bind(() => { ({ worldPerPixel } = __require("src/web/align-tool.js")); });
+let worldPerPixel; __bind(() => { ({ worldPerPixel } = __require("src/web/canvas-view.js")); });
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
 let clearSymmetry, markModelChanged, render, selectedComps; __bind(() => { ({ clearSymmetry, markModelChanged, render, selectedComps } = __require("src/web/main.js")); });
 let snapshotCircuit; __bind(() => { ({ snapshotCircuit } = __require("src/web/snapshot-circuit.js")); });
@@ -93525,7 +93271,7 @@ __exports.spectraPlotUpdate = spectraPlotUpdate;
 __exports.timeChanged = timeChanged;
 __exports.installTimePlot = installTimePlot;
 let prepareSimulation; __bind(() => { ({ prepareSimulation } = __require("src/core/analysis/simulate.js")); });
-let TRACE_COLORS, bandEdges, defaultSineSource, diagramSymbols, hasSignalFlow, isSineSource, signalFlowGraph, sineSourceText; __bind(() => { ({ TRACE_COLORS, bandEdges, defaultSineSource, diagramSymbols, hasSignalFlow, isSineSource, signalFlowGraph, sineSourceText } = __require("src/core/analysis/signal-flow.js")); });
+let TRACE_COLORS, bandEdges, defaultSineSource, hasSignalFlow, isSineSource, signalFlowGraph, sineSourceText; __bind(() => { ({ TRACE_COLORS, bandEdges, defaultSineSource, hasSignalFlow, isSineSource, signalFlowGraph, sineSourceText } = __require("src/core/analysis/signal-flow.js")); });
 let SPECTRUM_SEGMENT, SPECTRUM_SEGMENTS, simulatedSpectra, spectraPlot, spectrumScale, testSine; __bind(() => { ({ SPECTRUM_SEGMENT, SPECTRUM_SEGMENTS, simulatedSpectra, spectraPlot, spectrumScale, testSine } = __require("src/core/analysis/spectrum-run.js")); });
 let responseSpec; __bind(() => { ({ responseSpec } = __require("src/core/plot-spec.js")); });
 let latestRunner; __bind(() => { ({ latestRunner } = __require("src/web/worker-thread.js")); });
@@ -93605,7 +93351,7 @@ const real = sources.filter(isSineSource);
 parts.input.replaceChildren(el('option', { value: '', text: 'None' }), ...real.map((s) => el('option', { value: s.id, text: sineSourceText(s) })));
 parts.input.value = sineInput(settings, real);
 fillSineFields(parts, settings, parts.input.value, sim?.toneInput ? { amplitude: sim.toneInput.amplitudeDb, frequency: sim.frequency / clock } : null);
-refreshFrequencyFields(parts.el, diagramValues());
+refreshFrequencyFields(parts.el, api.diagramValues());
 const spectral = api.spectral();
 const choices = spectral ? SPECTRUM_SEGMENTS : TIME_SAMPLES;
 parts.samples.replaceChildren(...choices.map((n) => el('option', { value: String(n), text: `${n}` })));
@@ -93630,11 +93376,7 @@ const segmentOf = (settings) => (SPECTRUM_SEGMENTS.includes(settings.segment) ? 
 const scaleOf = (settings) => settings.scale || spectrumScale(segmentOf(settings));
 function setFrequency(settings) {
 const typed = String(settings.frequency ?? '').trim() ? typedFraction(settings.frequency) : NaN;
-return typed >= 0 && Number.isFinite(typed) ? typed : blankFrequency(editor.circuit, diagramValues());
-}
-function diagramValues() {
-const numbers = api.resolved();
-return Object.fromEntries(diagramSymbols(editor.circuit).map((name) => [name, numbers[name] ?? 1]));
+return typed >= 0 && Number.isFinite(typed) ? typed : blankFrequency(editor.circuit, api.diagramValues());
 }
 const setAmplitude = (settings) => (settings.amplitude && Number.isFinite(Number(settings.amplitude)) ? Number(settings.amplitude) : -6);
 function colorNets(keys) {
@@ -93660,7 +93402,7 @@ timer = setTimeout(runTime, 60);
 function simulateTime(keys = null) {
 const settings = state();
 if (!hasSignalFlow(editor.circuit)) return { error: 'The time-domain plot shows a signal-flow diagram\'s nets: draw one (H(s), H(z), sums, gains, quantizers).', quiet: true };
-const values = diagramValues();
+const values = api.diagramValues();
 const { sources } = signalFlowGraph(editor.circuit);
 const real = sources.filter(isSineSource);
 const input = sineInput(settings, real);
@@ -93715,7 +93457,7 @@ say(error, !quiet);
 function spectraRequest(keys = null, scale = scaleOf(state())) {
 const settings = state();
 if (!hasSignalFlow(editor.circuit)) return { error: 'The spectrum shows the nets of a signal-flow diagram: draw one (H(s), H(z), sums, gains, quantizers).', quiet: true };
-const values = diagramValues();
+const values = api.diagramValues();
 const real = signalFlowGraph(editor.circuit).sources.filter(isSineSource);
 const input = sineInput(settings, real);
 const segment = segmentOf(settings);
@@ -94043,12 +93785,12 @@ this.state = loadTipState(state);
 this.sessionShown = [];
 this.lastShownAt = -Infinity;
 }
-note(event, now, { touch = false } = {}) {
+note(event, now, { touch = false, quiet = false } = {}) {
 if (!TIP_EVENTS.has(event)) return null;
 const { state } = this;
 state.seen[event] = (state.seen[event] || 0) + 1;
 for (const tip of TIPS) if (tip.retiredBy === event) this.retire(tip.id);
-if (state.off || this.sessionShown.length >= TIPS_PER_SESSION || now - this.lastShownAt < TIP_COOLDOWN_MS) return null;
+if (quiet || state.off || this.sessionShown.length >= TIPS_PER_SESSION || now - this.lastShownAt < TIP_COOLDOWN_MS) return null;
 const tip = TIPS.find((candidate) => candidate.trigger === event
 && !!candidate.touch === touch
 && !state.retired.includes(candidate.id)
@@ -94183,7 +93925,7 @@ let syncThemeColor; __bind(() => { ({ syncThemeColor } = __require("src/web/web-
 let saveCircuit; __bind(() => { ({ saveCircuit } = __require("src/web/document-session.js")); });
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
 let removeAllNetHighlights; __bind(() => { ({ removeAllNetHighlights } = __require("src/web/annotation-tools.js")); });
-let activateAlign, activateAnnotation, activateCopy, activateDelete, activateHighlight, activateSketch, activateMove, activateNetLabel, activatePlace, activateSelect, activateShapeAnnotation, activateTable, activateWire, hasWireDraft, interactionState, render, restackSelected, selectedTransform; __bind(() => { ({ activateAlign, activateAnnotation, activateCopy, activateDelete, activateHighlight, activateSketch, activateMove, activateNetLabel, activatePlace, activateSelect, activateShapeAnnotation, activateTable, activateWire, hasWireDraft, interactionState, render, restackSelected, selectedTransform } = __require("src/web/main.js")); });
+let activateAlign, activateAnnotation, activateCopy, activateDelete, activateHighlight, activateSketch, activateMove, activateNetLabel, activatePlace, activateSelect, activateShapeAnnotation, activateTable, activateWire, hasWireDraft, interactionState, render; __bind(() => { ({ activateAlign, activateAnnotation, activateCopy, activateDelete, activateHighlight, activateSketch, activateMove, activateNetLabel, activatePlace, activateSelect, activateShapeAnnotation, activateTable, activateWire, hasWireDraft, interactionState, render } = __require("src/web/main.js")); });
 let setAttr, darkTheme; __bind(() => { ({ setAttr, darkTheme } = __require("src/web/dom.js")); });
 let toolbarFitFrame = 0;
 let titleMeasureContext = null;
@@ -94240,44 +93982,25 @@ if (rect.bottom > window.innerHeight - 4) menu.style.top = `${Math.max(4, window
 if (rect.right > window.innerWidth - 4) menu.style.left = `${Math.max(4, window.innerWidth - 4 - rect.width)}px`;
 (menu.querySelector('.context-menu-group button:not(:disabled)') || menu.querySelector('button:not(:disabled)'))?.focus();
 }
-const TOOLBAR_IDS = {
-normal: ['btn-mode-select', 'btn-select', 'mode-select'],
-place: ['btn-place', 'btn-insert', 'btn-mode-place', 'tool-place', 'tool-insert', 'mode-place'],
-wire: ['btn-wire', 'btn-mode-wire', 'tool-wire', 'mode-wire'],
-move: ['btn-move', 'btn-mode-move', 'tool-move', 'mode-move'],
-'move-detached': ['btn-move-detached', 'btn-detach-move', 'btn-mode-detach-move', 'btn-detached-move', 'tool-move-detached', 'mode-detached-move'],
-copy: ['btn-copy', 'btn-mode-copy', 'tool-copy', 'mode-copy'],
-delete: ['btn-delete', 'btn-mode-delete', 'tool-delete', 'mode-delete'],
-'send-back': ['btn-send-back'],
-'bring-front': ['btn-bring-front'],
-'net-label': ['btn-net-label', 'btn-mode-net-label', 'tool-net-label', 'mode-net-label'],
-highlight: ['btn-mode-highlight'],
-sketch: ['btn-mode-sketch'],
-annotation: ['btn-annotation', 'btn-mode-annotation', 'tool-annotation', 'mode-annotation'],
-arrow: ['btn-arrow', 'btn-mode-arrow', 'tool-arrow', 'mode-arrow'],
-box: ['btn-box', 'btn-mode-box', 'tool-box', 'mode-box'],
-circle: ['btn-mode-circle'],
-line: ['btn-line', 'btn-mode-line', 'tool-line', 'mode-line'],
-rotate: ['btn-rotate', 'tool-rotate'],
-'mirror-x': ['btn-mirror-x', 'btn-mirror-horizontal', 'tool-mirror-x', 'tool-mirror-horizontal'],
-'mirror-y': ['btn-mirror-y', 'btn-mirror-vertical', 'tool-mirror-y', 'tool-mirror-vertical'],
-check: ['btn-check', 'btn-evaluate', 'tool-check'],
-save: ['btn-save', 'btn-save-circuit', 'tool-save'],
-};
-const staticElementCache = new Map();
-function staticElements(key, selectors) {
-const cached = staticElementCache.get(key);
-if (cached && cached.every((el) => el.isConnected)) return cached;
-const found = [...new Set(selectors().flatMap((selector) => [...document.querySelectorAll(selector)]))];
-staticElementCache.set(key, found);
-return found;
-}
-function toolbarElements(action) {
-return staticElements(`toolbar:${action}`, () => [
-...(TOOLBAR_IDS[action] || []).map((id) => `#${id}`),
-`[data-interaction="${action}"]`, `[data-tool="${action}"]`, `[data-mode="${action}"]`, `[data-action="${action}"]`,
-]);
-}
+const TOOL_BUTTONS = new Map(Object.entries({
+normal: 'btn-mode-select',
+place: 'btn-mode-place',
+wire: 'btn-mode-wire',
+move: 'btn-mode-move',
+'move-detached': 'btn-mode-detach-move',
+copy: 'btn-mode-copy',
+align: 'btn-mode-align',
+delete: 'btn-mode-delete',
+'net-label': 'btn-mode-net-label',
+highlight: 'btn-mode-highlight',
+sketch: 'btn-mode-sketch',
+annotation: 'btn-mode-annotation',
+arrow: 'btn-mode-arrow',
+box: 'btn-mode-box',
+circle: 'btn-mode-circle',
+line: 'btn-mode-line',
+}).map(([tool, id]) => [tool, document.getElementById(id)]).filter(([, button]) => button));
+const ROUTE_BUTTONS = new Map(['orthogonal', 'diagonal'].map((shape) => [shape, document.getElementById(`btn-route-${shape}`)]).filter(([, button]) => button));
 function flashToolButton(button) {
 if (!button) return;
 button.classList.remove('tool-flash');
@@ -94288,36 +94011,27 @@ button.addEventListener('animationend', () => button.classList.remove('tool-flas
 let lastToolbarState = null;
 let lastModeToolbarControl = null;
 function modeToolbarControlFor(state) {
-if (!modeToolbarEl) return null;
-const direct = toolbarElements(state.toolbar).find((el) => (
-el.classList.contains('mode-control')
-&& !el.hidden
-&& el.closest('.mode-toolbar') === modeToolbarEl
-));
-if (direct) return direct;
-const held = toolbarElements(state.toolbar);
-return railFlyouts.find(({ flyout }) => held.some((el) => flyout.contains(el)))?.proxy || null;
+const button = TOOL_BUTTONS.get(state.toolbar);
+if (!modeToolbarEl || !button) return null;
+if (!button.hidden && modeToolbarEl.contains(button)) return button;
+return railFlyouts.find(({ flyout }) => flyout.contains(button))?.proxy || null;
 }
-const RAIL_FLYOUT_TOOLS = ['annotation', 'arrow', 'box', 'circle', 'line'];
 let railFlyoutTool = 'annotation';
-function railFlyoutButton(tool) {
-return railFlyoutEl?.querySelector(`[data-action="${tool}"]`) || null;
-}
 function syncRailFlyout(state) {
-if (!railFlyoutProxyEl) return;
-const inStrip = RAIL_FLYOUT_TOOLS.includes(state.toolbar) || toolbarElements(state.toolbar).some((el) => railFlyoutEl?.contains(el));
-if (inStrip) railFlyoutTool = state.toolbar;
-const active = inStrip;
+if (!railFlyoutProxyEl || !railFlyoutEl) return;
+const button = TOOL_BUTTONS.get(state.toolbar);
+const active = !!button && railFlyoutEl.contains(button);
+if (active) railFlyoutTool = state.toolbar;
 const tools = document.getElementById('btn-rail-tools');
 const toolsFlyout = document.getElementById('tools-flyout');
 if (tools && toolsFlyout) {
-const inTools = toolbarElements(state.toolbar).some((el) => toolsFlyout.contains(el));
+const inTools = !!button && toolsFlyout.contains(button);
 setAttr(tools, 'aria-pressed', String(inTools));
 tools.classList.toggle('active', inTools);
 }
 setAttr(railFlyoutProxyEl, 'aria-pressed', String(active));
 railFlyoutProxyEl.classList.toggle('active', active);
-const source = railFlyoutButton(railFlyoutTool);
+const source = TOOL_BUTTONS.get(railFlyoutTool);
 const icon = railFlyoutProxyEl.querySelector('.button-icon');
 if (source && icon && railFlyoutProxyEl.dataset.icon !== source.dataset.icon) {
 railFlyoutProxyEl.dataset.icon = source.dataset.icon;
@@ -94438,78 +94152,30 @@ if (Math.abs(nextScroll - modeToolbarEl.scrollLeft) > 0.5) modeToolbarEl.scrollL
 if (Math.abs(nextScroll - modeToolbarEl.scrollTop) > 0.5) modeToolbarEl.scrollTop = nextScroll;
 }
 }
+function setPressed(button, on) {
+setAttr(button, 'aria-pressed', String(on));
+setAttr(button, 'aria-current', String(on));
+button.classList.toggle('active', on);
+}
+let canvasModeClass = null;
 function syncInteractionUI() {
 const state = interactionState();
 const modeControl = modeToolbarControlFor(state);
-if (lastToolbarState !== null && state.toolbar !== lastToolbarState) {
-for (const el of toolbarElements(state.toolbar)) {
-if (el.classList.contains('mode-control') && !el.hidden) flashToolButton(el);
-}
-}
+if (lastToolbarState !== null && state.toolbar !== lastToolbarState) flashToolButton(TOOL_BUTTONS.get(state.toolbar));
 if (modeControl && modeControl !== lastModeToolbarControl) revealModeToolbarControl(modeControl);
 lastToolbarState = state.toolbar;
 lastModeToolbarControl = modeControl;
-for (const action of Object.keys(TOOLBAR_IDS)) {
-const active = state.toolbar === action;
-for (const el of toolbarElements(action)) {
-setAttr(el, 'aria-pressed', String(active));
-setAttr(el, 'aria-current', String(active));
-el.classList.toggle('active', active);
+for (const [tool, button] of TOOL_BUTTONS) setPressed(button, state.toolbar === tool);
+for (const [shape, button] of ROUTE_BUTTONS) setPressed(button, editor.routeMode === shape && state.toolbar === 'wire');
+if (state.canvasClass !== canvasModeClass) {
+if (canvasModeClass) canvasEl.classList.remove(canvasModeClass);
+canvasModeClass = state.canvasClass;
+canvasEl.classList.add(canvasModeClass);
 }
-}
-for (const kind of ['orthogonal', 'diagonal']) {
-const active = editor.routeMode === kind && state.toolbar === 'wire';
-for (const el of routeModeElements(kind)) {
-setAttr(el, 'aria-pressed', String(active));
-setAttr(el, 'aria-current', String(active));
-if (el.tagName === 'INPUT') el.checked = active;
-el.classList.toggle('active', active);
-}
-}
-for (const id of ['routing-mode', 'route-mode', 'route-mode-select', 'route-choice']) {
-const select = document.getElementById(id);
-if (select?.tagName === 'SELECT') select.value = editor.routeMode;
-}
-for (const name of ['mode-normal', 'mode-place', 'mode-insert', 'mode-wire', 'mode-move', 'mode-detached-move', 'mode-copy', 'mode-delete', 'mode-net-label', 'mode-highlight', 'mode-sketch', 'mode-annotation']) {
-canvasEl.classList.toggle(name, name === state.canvasClass);
-}
-canvasEl.classList.toggle(state.canvasClass, true);
 canvasEl.classList.toggle('wire-mode', !!editor.wire || state.canvasClass === 'wire-mode');
 syncRailFlyout(state);
 syncToolCursor(state);
 return state;
-}
-const ROUTE_MODE_IDS = {
-orthogonal: ['route-orthogonal', 'route-mode-orthogonal', 'btn-route-orthogonal', 'btn-route-ortho', 'btn-orthogonal-route'],
-diagonal: ['route-diagonal', 'route-mode-diagonal', 'btn-route-diagonal', 'btn-diagonal-route'],
-};
-function routeModeElements(kind) {
-return staticElements(`route:${kind}`, () => [
-...(ROUTE_MODE_IDS[kind] || []).map((id) => `#${id}`),
-`[data-route-mode="${kind}"]`, `[data-route="${kind}"]`,
-]);
-}
-function routeChoiceContainers() {
-return ['route-mode-controls', 'route-controls', 'route-choice', 'route-mode']
-.map((id) => document.getElementById(id)).filter(Boolean)
-.filter((el) => !['SELECT', 'INPUT', 'BUTTON'].includes(el.tagName));
-}
-function exposeRouteChoice() {
-editor.routeChoiceExposed = true;
-for (const el of routeChoiceContainers()) {
-el.hidden = false;
-el.classList.add('exposed');
-el.setAttribute('aria-expanded', 'true');
-}
-for (const kind of ['orthogonal', 'diagonal']) for (const el of routeModeElements(kind)) el.hidden = false;
-for (const id of ['btn-route-mode', 'route-mode-toggle', 'btn-route-choice']) {
-const el = document.getElementById(id);
-if (el) el.setAttribute('aria-expanded', 'true');
-}
-for (const id of ['routing-mode', 'route-mode', 'route-mode-select', 'route-choice']) {
-const el = document.getElementById(id);
-if (el) el.hidden = false;
-}
 }
 function setRouteMode(next, announce = true) {
 const wanted = next === 'diagonal' ? 'diagonal' : 'orthogonal';
@@ -94517,13 +94183,6 @@ editor.routeMode = wanted;
 if (editor.wire) {
 editor.wire.routeStyle = wanted;
 editor.wire.allowDiagonal = wanted === 'diagonal';
-}
-exposeRouteChoice();
-for (const kind of ['orthogonal', 'diagonal']) {
-for (const el of routeModeElements(kind)) {
-if (el.tagName === 'INPUT') el.checked = kind === wanted;
-el.setAttribute('aria-pressed', kind === wanted ? 'true' : 'false');
-}
 }
 syncWireButtonRouteMode(announce);
 if (announce) logLine(`Route mode: ${wanted}.${hasWireDraft() ? ' The current wire changed too.' : ''}`);
@@ -94539,7 +94198,6 @@ button.title = `Wire (w) · ${editor.routeMode}`;
 if (flash) flashToolButton(button);
 }
 function toggleRouteMode() {
-exposeRouteChoice();
 setRouteMode(editor.routeMode === 'orthogonal' ? 'diagonal' : 'orthogonal');
 }
 function bindInteractionControls() {
@@ -94549,12 +94207,9 @@ place: () => (editor.mode === 'insert' && !editor.pendingPlace ? activateSelect(
 wire: activateWire,
 move: () => activateMove('connected'),
 'move-detached': () => activateMove('detached'),
-'detach-move': () => activateMove('detached'),
 copy: activateCopy,
 delete: activateDelete,
 align: activateAlign,
-'send-back': () => restackSelected('back'),
-'bring-front': () => restackSelected('front'),
 'net-label': activateNetLabel,
 highlight: activateHighlight,
 sketch: () => (editor.labelMode === 'sketch' ? activateSelect() : activateSketch()),
@@ -94563,40 +94218,12 @@ arrow: () => activateShapeAnnotation('arrow'),
 box: () => activateShapeAnnotation('box'),
 circle: () => activateShapeAnnotation('circle'),
 line: () => activateShapeAnnotation('line'),
-rotate: () => selectedTransform('rotate'),
-'mirror-x': () => selectedTransform('mirror-x'),
-'mirror-y': () => selectedTransform('mirror-y'),
-check: runCheck,
-save: saveCircuit,
 };
-for (const [action, fn] of Object.entries(actions)) {
-for (const el of toolbarElements(action)) {
-if (el.dataset.interactionBound) continue;
-el.dataset.interactionBound = 'true';
-el.addEventListener('click', (ev) => { ev.preventDefault(); fn(); });
+for (const [tool, button] of TOOL_BUTTONS) button.addEventListener('click', (ev) => { ev.preventDefault(); actions[tool](); });
+for (const [id, action] of [['btn-save', saveCircuit], ['btn-check', runCheck]]) {
+document.getElementById(id)?.addEventListener('click', (ev) => { ev.preventDefault(); action(); });
 }
-}
-for (const kind of ['orthogonal', 'diagonal']) {
-for (const el of routeModeElements(kind)) {
-if (el.tagName === 'INPUT' && el.checked) editor.routeMode = kind;
-if (el.dataset.routeBound) continue;
-el.dataset.routeBound = 'true';
-el.addEventListener('click', (ev) => { ev.preventDefault(); setRouteMode(kind); });
-if (el.tagName === 'INPUT') el.addEventListener('change', () => { if (el.checked) setRouteMode(kind); });
-}
-}
-const select = ['routing-mode', 'route-mode', 'route-mode-select', 'route-choice'].map((id) => document.getElementById(id)).find((el) => el?.tagName === 'SELECT');
-if (select && !select.dataset.routeBound) {
-if (select.value === 'diagonal' || select.value === 'orthogonal') editor.routeMode = select.value;
-select.dataset.routeBound = 'true';
-select.addEventListener('change', () => setRouteMode(select.value));
-}
-for (const el of ['btn-route-mode', 'route-mode-toggle', 'btn-route-choice', 'route-mode']
-.map((id) => document.getElementById(id)).filter(Boolean)) {
-if (el.dataset.routeBound) continue;
-el.dataset.routeBound = 'true';
-el.addEventListener('click', (ev) => { ev.preventDefault(); toggleRouteMode(); });
-}
+for (const [shape, button] of ROUTE_BUTTONS) button.addEventListener('click', (ev) => { ev.preventDefault(); setRouteMode(shape); });
 setRouteMode(editor.routeMode, false);
 }
 const toolbarMenus = [
@@ -94799,7 +94426,7 @@ openHighlightToolMenu(ev.clientX, ev.clientY);
 bindRailFlyout(railFlyoutProxyEl, railFlyoutEl);
 railFlyoutProxyEl?.addEventListener('click', (ev) => {
 ev.preventDefault();
-railFlyoutButton(railFlyoutTool)?.click();
+TOOL_BUTTONS.get(railFlyoutTool)?.click();
 });
 bindRailFlyout(document.getElementById('btn-mode-wire'), document.getElementById('wire-flyout'));
 const tools = bindRailFlyout(document.getElementById('btn-rail-tools'), document.getElementById('tools-flyout'));
@@ -95976,9 +95603,7 @@ return TRACE_COLORS.find((candidate) => !used.has(candidate)) || TRACE_COLORS[co
 const holdKey = () => `h${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 const heldNumber = (value) => numberText(Number(value));
 function differing(held, current, { tex = (name) => name, format = (_, value) => heldNumber(value) } = {}) {
-return Object.entries(held || {})
-.filter(([name, value]) => Math.abs(value - current(name)) > 1e-12 * Math.max(1, Math.abs(value)))
-.map(([name, value]) => `${tex(name)} = ${format(name, value)}`);
+return differingNames(held, current).map((name) => `${tex(name)} = ${format(name, held[name])}`);
 }
 function differingNames(held, current) {
 return Object.entries(held || {}).filter(([name, value]) => Math.abs(value - current(name)) > 1e-12 * Math.max(1, Math.abs(value))).map(([name]) => name);
@@ -96529,7 +96154,7 @@ render();
 return;
 }
 if (snapshot() !== before) {
-recordHistoryEntry(before, true);
+recordHistoryEntry(before);
 markModelChanged();
 logLine(`${items.length === 1 ? TITLES[items[0].kind].toLowerCase() : `${items.length} values`} set to ${v}`);
 }
@@ -96914,7 +96539,10 @@ let worker = null;
 let busy = false;
 const stop = () => { worker?.terminate(); worker = null; busy = false; };
 return {
-drop() { latest += 1; },
+drop() {
+latest += 1;
+if (busy) stop();
+},
 ask(request, done) {
 const run = ++latest;
 const finish = (result) => { if (run === latest) done(result); };

@@ -16,10 +16,10 @@ import { figureDescription } from '../core/report.js';
 import { canvasEl, componentContextMenuEl, componentsListEl, netsListEl, panelFilterEl } from './elements.js';
 import { logLine } from './status-bar-ui.js';
 import { clientToWorld } from './canvas-view.js';
-import { SMALL_SIGNAL_TRANSISTOR_TYPES, SMALL_SIGNAL_RESISTOR_TYPES, SMALL_SIGNAL_OPAMP_TYPES, SMALL_SIGNAL_PORT_TYPES, analysisComponentTargets, analysisNetTargets, applyComponentAnalysis, applyNetAnalysis } from './analysis-ui.js';
+import { SMALL_SIGNAL_RESISTOR_TYPES, SMALL_SIGNAL_OPAMP_TYPES, SMALL_SIGNAL_PORT_TYPES, analysisComponentTargets, analysisNetTargets, applyComponentAnalysis, applyNetAnalysis } from './analysis-ui.js';
 import { editor } from './editor-state.js';
 import { editComponentSize, inlineEditLabel } from './label-editor.js';
-import { MOS_SIZE_ROLE, MOS_SIZE_TYPES, formatMosSize } from '../core/mos-size.js';
+import { MOS_SIZE_ROLE, MOS_TYPES, formatMosSize } from '../core/mos-size.js';
 import { PART_VALUE_ROLE, VALUE_TYPES, valueText, valueUnit } from '../core/part-value.js';
 import { setPartValue } from '../core/part-moves.js';
 import { editInSizing } from './sizing-window.js';
@@ -468,9 +468,9 @@ const listNames = (parts) => parts.map((c) => c.refdes).join(', ');
 function appendSizingMenu(menu, target) {
   const component = target.kind === 'component' ? target.value
     : target.value?.role === MOS_SIZE_ROLE ? editor.circuit.components.get(target.value.owner) : null;
-  if (!component || !MOS_SIZE_TYPES.has(component.type)) return;
+  if (!component || !MOS_TYPES.has(component.type)) return;
   const { refdes, size } = component;
-  const parts = partsLike(component, (c) => MOS_SIZE_TYPES.has(c.type) && c.size);
+  const parts = partsLike(component, (c) => MOS_TYPES.has(c.type) && c.size);
   appendContextSubmenu(menu, 'Sizing', (submenu) => {
     appendContextItem(submenu, size ? 'Edit W/L…' : 'Add W/L…', afterMenu(() => editComponentSize(editor.circuit.components.get(refdes))));
     appendContextItem(submenu, 'Copy size', () => {
@@ -480,7 +480,7 @@ function appendSizingMenu(menu, target) {
     }, { disabled: !size });
     // Onto each selected transistor; one without a size takes the copied
     // one's label placement too.
-    const targets = partsLike(component, (c) => MOS_SIZE_TYPES.has(c.type));
+    const targets = partsLike(component, (c) => MOS_TYPES.has(c.type));
     const pasted = copiedSize;
     appendContextItem(submenu, pasted ? `Paste size ${formatMosSize(pasted)}` : 'Paste size', () => {
       commit(() => targets.forEach((c) => editor.circuit.setComponentSize(c.refdes, pasted, c.size ? {} : { replacesName: !!pasted.replacesName, hidden: !!pasted.hidden })));
@@ -610,7 +610,7 @@ const TRANSISTOR_ATTRIBUTES = [
   ['Device capacitances', 'parasitics', [['Include C_gs and C_gd', 'include'], ['Omit device capacitances', 'omit'], ['Use the analysis window setting', null]]],
 ];
 const COMPONENT_ATTRIBUTES = [
-  { is: (part) => SMALL_SIGNAL_TRANSISTOR_TYPES.has(part.type), menus: TRANSISTOR_ATTRIBUTES },
+  { is: (part) => MOS_TYPES.has(part.type), menus: TRANSISTOR_ATTRIBUTES },
   { is: (part) => SMALL_SIGNAL_RESISTOR_TYPES.has(part.type), menus: [
     ['Resistance', 'resistance', [['Treat as R = ∞', 'infinite'], ['Retain finite R', 'finite'], ['Clear resistance override', null]]],
   ] },

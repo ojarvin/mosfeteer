@@ -25,7 +25,7 @@ import { unroutedPins, unroutedText } from './unrouted-pins.js';
 import { plainTexText, svgString } from './render.js';
 import { plainNameText } from './tex-markup.js';
 import { hiddenSupplyBarLabels } from './supply-bars.js';
-import { MOS_SIZE_TYPES, formatMosSize, parseMosSize } from './mos-size.js';
+import { MOS_TYPES, formatMosSize, parseMosSize } from './mos-size.js';
 import { VALUE_TYPES, replacedNameLabels, valueNumber } from './part-value.js';
 import { analyzeSmallSignal } from './analysis/index.js';
 import { placeSmallSignalModel, smallSignalSchematic } from './analysis/model-schematic.js';
@@ -1378,7 +1378,7 @@ function dispatch(circuit, cmd, pos, flags, io) {
     const off = spec.toLowerCase() === 'off';
     if (spec && !off) parseMosSize(spec);
     for (const c of parts) {
-      if (!MOS_SIZE_TYPES.has(c.type)) throw new Error(`${c.refdes} is not a transistor. Only MOS parts have a size.`);
+      if (!MOS_TYPES.has(c.type)) throw new Error(`${c.refdes} is not a transistor. Only MOS parts have a size.`);
       if (!spec && placement && !c.size) throw new Error(`${c.refdes} has no size to show. Give it a size, for example size ${c.refdes} 2u/400n.`);
     }
     const describe = (c) => (c.size

@@ -27,7 +27,7 @@ import { normalizeFigure } from './figures.js';
 import { cellText, parseTabular } from './tabular.js';
 import { fanStacks, normalizeStack, segmentEnters, stackRects, stackedBoxes, wireEchoes } from './box-stack.js';
 import { PART_VALUE_ROLE, VALUE_LABEL_MODES, VALUE_TYPES, valueLabelTex } from './part-value.js';
-import { MOS_SIZE_OFFSET, MOS_SIZE_ROLE, MOS_SIZE_TYPES, mosSizeTex, normalizeMosSize, parseMosSize } from './mos-size.js';
+import { MOS_SIZE_OFFSET, MOS_SIZE_ROLE, MOS_TYPES, mosSizeTex, normalizeMosSize, parseMosSize } from './mos-size.js';
 import { cursorsOf } from './plot-cursors.js';
 import { readPanes, traceIdCount } from './plot-panes.js';
 import { MAX_DATA_TRACES } from './csv-data.js';
@@ -915,9 +915,6 @@ function normalizeMathSource(value) {
  */
 /** Interface pins: an owned name label that also names the pin's net. */
 export const INTERFACE_PIN_TYPES = new Set(['input', 'output', 'inputoutput', 'port']);
-
-/** Symbols that carry a MOS small-signal model, and so device capacitances. */
-export const MOS_ANALYSIS_TYPES = new Set(['nmos', 'pmos', 'nmosb', 'pmosb']);
 
 export function normalizeComponentRefdes(value) {
   const raw = String(value ?? '').trim();
@@ -2531,7 +2528,7 @@ export class ComponentInstance {
     this.link = normalizeDesignLink(opts.link);
     // A transistor's optional W/L and multiplier (mos-size.js). They are drawn as an
     // owned math label.
-    this.size = MOS_SIZE_TYPES.has(type) ? normalizeMosSize(opts.size) : null;
+    this.size = MOS_TYPES.has(type) ? normalizeMosSize(opts.size) : null;
     // Whether a passive's or source's value draws a label (part-value.js):
     // 'beside' (below the name), 'replace' (in its place), or null (none).
     this.valueLabel = VALUE_TYPES.has(type) && VALUE_LABEL_MODES.has(opts.valueLabel) ? opts.valueLabel : null;
@@ -3561,7 +3558,7 @@ export class Circuit {
    * (a parts table shows the size instead). Both are kept when omitted. */
   setComponentSize(refdes, size, { replacesName, hidden } = {}) {
     const component = this.getComponent(refdes);
-    if (!MOS_SIZE_TYPES.has(component.type)) throw new Error(`${component.refdes} is not a transistor. Only MOS parts have a size.`);
+    if (!MOS_TYPES.has(component.type)) throw new Error(`${component.refdes} is not a transistor. Only MOS parts have a size.`);
     const previous = component.size;
     if (size === null || size === undefined || size === '') {
       component.size = null;
@@ -4193,7 +4190,7 @@ export class Circuit {
     };
     const normalizedParasitics = normalizeParasitics(parasiticsValue);
     if (normalizedParasitics !== undefined && normalizedParasitics !== null
-      && !MOS_ANALYSIS_TYPES.has(component.type)) {
+      && !MOS_TYPES.has(component.type)) {
       throw new Error(`parasitics overrides apply only to MOS components, not ${component.type}`);
     }
     const normalizedModel = model === undefined ? undefined : normalizeSmallSignalDeviceModel(model);

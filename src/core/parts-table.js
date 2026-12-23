@@ -12,7 +12,7 @@
  */
 
 import { GRID, ceilGrid, floorGrid } from './grid.js';
-import { MOS_SIZE_TYPES, lengthMeters } from './mos-size.js';
+import { MOS_TYPES, lengthMeters } from './mos-size.js';
 import { parseLabelRuns } from './model.js';
 import { newFigureId, placeFigure, settlePlaced } from './figures.js';
 import { TABLE_RULE_ROOM_EM, labelFontSize } from './style.js';
@@ -24,7 +24,7 @@ export { VALUE_TYPES, valueText };
 /** 'size' for a transistor, 'value' for a passive or source, else null. */
 export function partKind(component) {
   if (!component) return null;
-  if (MOS_SIZE_TYPES.has(component.type)) return 'size';
+  if (MOS_TYPES.has(component.type)) return 'size';
   if (VALUE_TYPES.has(component.type)) return 'value';
   return null;
 }

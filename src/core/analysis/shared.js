@@ -25,7 +25,7 @@ export function asList(value) {
 export const OWN = Object.prototype.hasOwnProperty;
 
 /** Component types modeled as MOS devices. */
-export const MOS_TYPES = new Set(['nmos', 'pmos', 'nmosb', 'pmosb']);
+export { MOS_TYPES } from '../mos-size.js';
 
 /** Primitive kinds that are plain two-terminal passives. */
 export const PASSIVE_KINDS = new Set(['resistor', 'capacitor', 'inductor', 'conductance', 'admittance']);

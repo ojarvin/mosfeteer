@@ -74,6 +74,7 @@ const RULES = [
   { what: 'a quote\'s marks in the notes: use withoutQuote (notes-code.js)', pattern: /\(\\s\*>\)\+/, home: ['src/core/notes-code.js'] },
   { what: 'math in a text: use TEXT_MATH, mathPieces (tex-markup.js)', pattern: /\\\$\(?\[\^\$(\\n)?\]\+\??\)?\\\$(?!\$?\/\.test|\$\/\))/, home: ['src/core/tex-markup.js', 'src/core/tabular.js'] },
   { what: 'text put in a field as typing does: use replaceFieldText (dom.js)', pattern: /execCommand\?\.\('insertText'/, home: ['src/web/dom.js'] },
+  { what: 'the MOS part types: use MOS_TYPES (mos-size.js)', pattern: /'nmos', 'pmos', 'nmosb', 'pmosb'/, home: ['src/core/mos-size.js'] },
   { what: 'names in reading order: use compareNames (compare-names.js)', pattern: /localeCompare\([^;]*undefined, \{ numeric: true \}\)/, home: ['src/core/compare-names.js'] },
   { what: 'whether two points are the same place: use samePoint (geometry.js)', pattern: /const \w+ = \(a, b\) => a\.x === b\.x && a\.y === b\.y;/, home: ['src/core/geometry.js'] },
   { what: 'rects nearer than a gap: use rectsNearer (geometry.js)', pattern: /const \w+ = \(a, b, gap\) => a\.x < b\.x \+ b\.w \+ gap/, home: ['src/core/geometry.js'] },

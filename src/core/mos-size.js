@@ -11,7 +11,8 @@
 import { SI_LETTER, prefixExponent, shownPrefix } from './si.js';
 
 export const MOS_SIZE_ROLE = 'mos-size';
-export const MOS_SIZE_TYPES = new Set(['nmos', 'pmos', 'nmosb', 'pmosb']);
+/** The MOS parts: each has a size, and a small-signal model with its own capacitances. */
+export const MOS_TYPES = new Set(['nmos', 'pmos', 'nmosb', 'pmosb']);
 /** Below the name label, beside the part's conduction column. */
 export const MOS_SIZE_OFFSET = Object.freeze({ x: 40, y: 120 });
 

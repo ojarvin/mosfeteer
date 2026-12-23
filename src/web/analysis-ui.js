@@ -1043,7 +1043,6 @@ function suggestedAnalysisTarget() {
   return '';
 }
 
-export const SMALL_SIGNAL_TRANSISTOR_TYPES = new Set(['nmos', 'pmos', 'nmosb', 'pmosb']);
 
 export const SMALL_SIGNAL_RESISTOR_TYPES = new Set(['resistor', 'variable_resistor']);
 export const SMALL_SIGNAL_OPAMP_TYPES = new Set(['opamp', 'opamp_diff', 'opamp_diff_cmfb']);
