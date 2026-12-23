@@ -614,9 +614,10 @@ function undoData() {
 
 /** The open document read from `data`, a snapshot of it: undo's data has no
  *  save history, windows' state, or sketch, so they come from the circuit that
- *  this one replaces. So do the measured text sizes. */
+ *  this one replaces. So do the measured text sizes. The drawing is exactly
+ *  the one of the snapshot: the tidying of a load is not a part of an undo. */
 export function reloadedCircuit(data) {
-  const next = loadDocument(typeof data === 'string' ? JSON.parse(data) : data);
+  const next = loadDocument(typeof data === 'string' ? JSON.parse(data) : data, { settled: true });
   next.windows = circuit.windows;
   next.sketch = circuit.sketch;
   next.history = circuit.history;
@@ -783,7 +784,7 @@ let toolbarFitKey = '';
  *  keep the windows' state (window-state.js) and the save history as they
  *  are; `document: true` is another document (or another version of it)
  *  shown, its own windows' and history with it. */
-export function applyJson(blob, { document: replacesDocument = false } = {}) {
+export function applyJson(blob, { document: replacesDocument = false, settled = !replacesDocument } = {}) {
   if (previewTransaction) cancelPreviewTransaction();
   // A ring acts on what was under its press, which goes with the old circuit.
   if (drag?.mode === 'radial') closeRadialMenu();
@@ -802,7 +803,7 @@ export function applyJson(blob, { document: replacesDocument = false } = {}) {
   mode = 'normal';
   resetCheckState();
   const previous = circuit;
-  circuit = loadDocument(JSON.parse(blob));
+  circuit = loadDocument(JSON.parse(blob), { settled });
   // The save history is the file's, never undone (core/save-history.js).
   if (!replacesDocument && previous) {
     circuit.windows = previous.windows;

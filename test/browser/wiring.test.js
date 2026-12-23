@@ -421,4 +421,25 @@ describe('wiring', { skip: browserSkip() }, () => {
     await clickAt(560, 560);
     assert.equal(await h.evaluate(`window.__circuit().labels.filter((label) => label.kind === 'box').length`), 1);
   });
+
+  test('an undo gives back a drawn wire loop', async () => {
+    await h.evaluate("window.__run('clear')");
+    await h.evaluate("window.__run('add resistor R1 --at 0 0 --rot 90')");
+    await h.evaluate("window.__run('add resistor R2 --at 480 0 --rot 90')");
+    const branches = () => h.evaluate(`JSON.stringify(window.__circuit().nets.flatMap((net) => net.branches || []))`);
+    await h.evaluate(`${h.module('editor-state.js')}.then(({ editor: { circuit } }) => {
+      const net = circuit.connect({ comp: 'R1', term: 'a' }, { comp: 'R2', term: 'b' }) || [...circuit.nets.values()][0];
+      const path = net.paths()[0];
+      const [start, end] = [path[0], path.at(-1)];
+      net.branches = [path, [start, { x: start.x, y: start.y + 320 }, { x: end.x, y: start.y + 320 }, end]];
+      net.route = path;
+    })`);
+    const before = await branches();
+    assert.equal(JSON.parse(before).length, 2, before);
+    await h.evaluate("window.__run('add capacitor C9 --at 0 1200')");
+    await h.key('u');
+    await h.settle();
+    assert.equal(await h.evaluate(`${h.module('editor-state.js')}.then((m) => m.editor.circuit.components.has('C9'))`), false);
+    assert.equal(await branches(), before);
+  });
 });

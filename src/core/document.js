@@ -19,10 +19,10 @@ export function createDocument(kind = 'circuit') {
   if (kind === 'circuit' || kind === 'schematic') return new Circuit();
   throw new Error(`unknown document kind "${kind}"`);
 }
-/** Load a saved document. */
-export function loadDocument(data) {
+/** Load a saved document; `options` as for Circuit.fromJSON. */
+export function loadDocument(data, options) {
   documentKind(data);
-  return Circuit.fromJSON(data);
+  return Circuit.fromJSON(data, options);
 }
 export function renderDocument(document, options = {}) { return svgString(document, options); }
 
