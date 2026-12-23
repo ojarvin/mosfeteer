@@ -37,7 +37,7 @@ import { componentNameIdentity, parseLabelRuns } from '../core/model.js';
 import { isNumberValue, valueMarkup } from '../core/part-value.js';
 import { canvasEl } from './elements.js';
 import { editor } from './editor-state.js';
-import { floatingWindow, windowToggle } from './floating-window.js';
+import { bringToFront, floatingWindow, windowToggle } from './floating-window.js';
 import { logLine } from './status-bar-ui.js';
 import { commit, markSettingsChanged, redo, render, setLabelSelection, setSelection, undo } from './main.js';
 import { appendContextItem, openMenuAt } from './context-menu.js';
@@ -1005,6 +1005,7 @@ export function editInSizing(refdes, key) {
  *  annotation's row double-clicked): it picks its first cell, and does not type in it. */
 export function showSizing(refdes = null) {
   if (!sizingShown()) show();
+  else bringToFront(win.el);
   if (!refdes) return;
   if (rowIndex(refdes) < 0 && win.filter.value) {
     win.filter.value = '';

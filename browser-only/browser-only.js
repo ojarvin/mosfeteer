@@ -66361,6 +66361,7 @@ const sheetRoomListeners = [];
 const onSheetRoomChange = (listener) => { sheetRoomListeners.push(listener); };
 let windowSerial = 0;
 const raisers = new WeakMap();
+const bringToFront = (el) => raisers.get(el)?.();
 const windowName = (el) => el.querySelector('.floating-window-title')?.textContent.trim() || el.getAttribute('aria-label') || 'Window';
 function syncSheetTabs(open, front) {
 let row = document.getElementById('sheet-tabs');
@@ -66377,7 +66378,7 @@ row.setAttribute('aria-label', 'Open windows');
 row.addEventListener('click', (ev) => {
 const tab = ev.target.closest('[data-window]');
 const el = tab && document.getElementById(tab.dataset.window);
-if (el) raisers.get(el)?.();
+if (el) bringToFront(el);
 });
 }
 if (row.parentElement !== front.parentElement) front.parentElement.append(row);
@@ -66909,6 +66910,7 @@ const open = () => { show(); takeKeyboard(get().el); };
 return { shown, show, hide, toggle: () => (shown() ? hide() : open()) };
 }
 __exports.onSheetRoomChange = onSheetRoomChange;
+__exports.bringToFront = bringToFront;
 __exports.PLACE = PLACE;
 };
 
@@ -80871,7 +80873,7 @@ let canvasEl; __bind(() => { ({ canvasEl } = __require("src/web/elements.js")); 
 let clientToWorld; __bind(() => { ({ clientToWorld } = __require("src/web/canvas-view.js")); });
 let figureBounds; __bind(() => { ({ figureBounds } = __require("src/core/figures.js")); });
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
-let floatingWindow, windowToggle; __bind(() => { ({ floatingWindow, windowToggle } = __require("src/web/floating-window.js")); });
+let bringToFront, floatingWindow, windowToggle; __bind(() => { ({ bringToFront, floatingWindow, windowToggle } = __require("src/web/floating-window.js")); });
 let setHoverTarget; __bind(() => { ({ setHoverTarget } = __require("src/web/hover-preview.js")); });
 let workspaceDesigns; __bind(() => { ({ workspaceDesigns } = __require("src/web/hierarchy.js")); });
 let openDocumentPath; __bind(() => { ({ openDocumentPath } = __require("src/web/document-session.js")); });
@@ -81571,6 +81573,7 @@ const notesShown = notesWindow.shown;
 const { show, hide } = notesWindow;
 function showNotes() {
 if (!notesShown()) show();
+else bringToFront(win.el);
 }
 const toggleNotes = notesWindow.toggle;
 function installNotes() {
@@ -84888,7 +84891,7 @@ __exports.installPlotsWindow = installPlotsWindow;
 __exports.setPlotsMode = setPlotsMode;
 let canvasEl; __bind(() => { ({ canvasEl } = __require("src/web/elements.js")); });
 let el; __bind(() => { ({ element: el } = __require("src/web/dom.js")); });
-let floatingWindow, takeKeyboard; __bind(() => { ({ floatingWindow, takeKeyboard } = __require("src/web/floating-window.js")); });
+let bringToFront, floatingWindow, takeKeyboard; __bind(() => { ({ bringToFront, floatingWindow, takeKeyboard } = __require("src/web/floating-window.js")); });
 let busyIndicator; __bind(() => { ({ busyIndicator } = __require("src/web/busy-indicator.js")); });
 let win = null;
 const plotsBusy = busyIndicator();
@@ -84924,7 +84927,7 @@ if (current().view && win.body.firstChild !== current().view) win.body.replaceCh
 if (win.el.hidden) {
 win.el.hidden = false;
 win.chrome.place();
-}
+} else bringToFront(win.el);
 current().shown();
 syncButton();
 }
@@ -85821,7 +85824,7 @@ __exports.installReferenceWindows = installReferenceWindows;
 let compactLayout; __bind(() => { ({ compactLayout } = __require("src/web/compact-layout.js")); });
 let loadDocument; __bind(() => { ({ loadDocument } = __require("src/core/document.js")); });
 let designPicture; __bind(() => { ({ designPicture } = __require("src/web/drawing-export.js")); });
-let floatingWindow; __bind(() => { ({ floatingWindow } = __require("src/web/floating-window.js")); });
+let bringToFront, floatingWindow; __bind(() => { ({ bringToFront, floatingWindow } = __require("src/web/floating-window.js")); });
 let pinchOf, pinchedView, wheelIntent; __bind(() => { ({ pinchOf, pinchedView, wheelIntent } = __require("src/web/gestures.js")); });
 let installPinch; __bind(() => { ({ installPinch } = __require("src/web/pinch-surface.js")); });
 let buttonIcon; __bind(() => { ({ buttonIcon } = __require("src/web/icons.js")); });
@@ -86229,6 +86232,7 @@ if (hidden) setHidden(false);
 if (!modelWindow) modelWindow = createWindow(null, { model: true });
 if (!modelWindow) return false;
 void setModel(modelWindow, circuit);
+bringToFront(modelWindow.el);
 modelWindow.el.focus({ preventScroll: true });
 return true;
 }
@@ -86248,6 +86252,7 @@ win = createWindow(doc);
 }
 if (!win) return false;
 win.el.hidden = false;
+bringToFront(win.el);
 win.el.focus?.({ preventScroll: true });
 remember();
 syncButton();
@@ -88983,7 +88988,7 @@ else addTrace(entry, latest.variable, latest.output);
 renderCoefficients();
 renderResults();
 renderGraph();
-if (!plotted) showPlots();
+if (!plotted && !plotsShown()) showPlots();
 },
 }),
 ]));
@@ -89178,7 +89183,7 @@ let componentNameIdentity, parseLabelRuns; __bind(() => { ({ componentNameIdenti
 let isNumberValue, valueMarkup; __bind(() => { ({ isNumberValue, valueMarkup } = __require("src/core/part-value.js")); });
 let canvasEl; __bind(() => { ({ canvasEl } = __require("src/web/elements.js")); });
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
-let floatingWindow, windowToggle; __bind(() => { ({ floatingWindow, windowToggle } = __require("src/web/floating-window.js")); });
+let bringToFront, floatingWindow, windowToggle; __bind(() => { ({ bringToFront, floatingWindow, windowToggle } = __require("src/web/floating-window.js")); });
 let logLine; __bind(() => { ({ logLine } = __require("src/web/status-bar-ui.js")); });
 let commit, markSettingsChanged, redo, render, setLabelSelection, setSelection, undo; __bind(() => { ({ commit, markSettingsChanged, redo, render, setLabelSelection, setSelection, undo } = __require("src/web/main.js")); });
 let appendContextItem, openMenuAt; __bind(() => { ({ appendContextItem, openMenuAt } = __require("src/web/context-menu.js")); });
@@ -89967,6 +89972,7 @@ startEditing();
 }
 function showSizing(refdes = null) {
 if (!sizingShown()) show();
+else bringToFront(win.el);
 if (!refdes) return;
 if (rowIndex(refdes) < 0 && win.filter.value) {
 win.filter.value = '';

@@ -27,7 +27,7 @@ import { canvasEl } from './elements.js';
 import { clientToWorld } from './canvas-view.js';
 import { figureBounds } from '../core/figures.js';
 import { editor } from './editor-state.js';
-import { floatingWindow, windowToggle } from './floating-window.js';
+import { bringToFront, floatingWindow, windowToggle } from './floating-window.js';
 import { setHoverTarget } from './hover-preview.js';
 import { workspaceDesigns } from './hierarchy.js';
 import { openDocumentPath } from './document-session.js';
@@ -909,9 +909,10 @@ const notesWindow = windowToggle({
 export const notesShown = notesWindow.shown;
 const { show, hide } = notesWindow;
 
-/** Show the notes, if they are not shown already. */
+/** Show the notes, in front of the other windows. */
 export function showNotes() {
   if (!notesShown()) show();
+  else bringToFront(win.el);
 }
 
 /** Shift+N: show or hide the notes. */

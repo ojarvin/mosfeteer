@@ -23,7 +23,7 @@
 import { compactLayout } from './compact-layout.js';
 import { loadDocument } from '../core/document.js';
 import { designPicture } from './drawing-export.js';
-import { floatingWindow } from './floating-window.js';
+import { bringToFront, floatingWindow } from './floating-window.js';
 import { pinchOf, pinchedView, wheelIntent } from './gestures.js';
 import { installPinch } from './pinch-surface.js';
 import { buttonIcon } from './icons.js';
@@ -493,6 +493,7 @@ export function showModelWindow(circuit) {
   if (!modelWindow) modelWindow = createWindow(null, { model: true });
   if (!modelWindow) return false;
   void setModel(modelWindow, circuit);
+  bringToFront(modelWindow.el);
   modelWindow.el.focus({ preventScroll: true });
   return true;
 }
@@ -518,6 +519,7 @@ export function showDesignInReference(doc) {
   }
   if (!win) return false;
   win.el.hidden = false;
+  bringToFront(win.el);
   win.el.focus?.({ preventScroll: true });
   remember();
   syncButton();

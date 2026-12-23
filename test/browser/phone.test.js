@@ -1193,3 +1193,37 @@ test('an edit in the analysis window keeps its place, and the press on Run after
     await h.stop();
   }
 });
+
+test('on a phone Plots in the analysis window brings the open Plots window to the front', async () => {
+  const h = await start({ docs: { modulator: modulator() }, ...PHONE });
+  try {
+    await phone(h);
+    await h.open('modulator');
+    const { tap, tapAt } = helpers(h);
+    await tapAt({ x: 200, y: 100 });
+    const front = () => h.evaluate(`document.querySelector('[data-sheet-front] .floating-window-title')?.textContent`);
+    await h.key('S');
+    await h.until(`!document.getElementById('analysis-dialog').hidden`);
+    await tap('#analysis-show-plots');
+    assert.equal(await front(), 'Plots');
+    await tap('#sheet-tabs [data-window="analysis-dialog"]');
+    assert.equal(await front(), 'Signal-flow analysis');
+    await tap('#analysis-show-plots');
+    assert.equal(await front(), 'Plots');
+    // The windows that a command shows come to the front in the same way.
+    for (const [file, show, title] of [['notes-window.js', 'showNotes', 'Notes'], ['sizing-window.js', 'showSizing', null]]) {
+      const run = () => h.evaluate(`${h.module(file)}.then((m) => { m.${show}(); })`);
+      await run();
+      await h.settle();
+      const name = await front();
+      if (title) assert.equal(name, title);
+      await tap('#sheet-tabs [data-window="analysis-dialog"]');
+      await run();
+      await h.settle();
+      assert.equal(await front(), name);
+    }
+    assert.deepEqual(h.exceptions(), []);
+  } finally {
+    await h.stop();
+  }
+});

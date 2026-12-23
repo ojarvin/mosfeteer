@@ -1816,7 +1816,8 @@ function appendTraceButton(block, entry) {
         renderCoefficients();
         renderResults();
         renderGraph();
-        if (!plotted) showPlots();
+        // Plots that are open stay where they are: more results can follow.
+        if (!plotted && !plotsShown()) showPlots();
       },
     }),
   ]));

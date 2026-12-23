@@ -11,7 +11,7 @@
 
 import { canvasEl } from './elements.js';
 import { element as el } from './dom.js';
-import { floatingWindow, takeKeyboard } from './floating-window.js';
+import { bringToFront, floatingWindow, takeKeyboard } from './floating-window.js';
 import { busyIndicator } from './busy-indicator.js';
 
 let win = null; // { el, body, chrome }
@@ -50,7 +50,7 @@ export function plotsShown() {
   return !!win && !win.el.hidden;
 }
 
-/** Show the window (built on first use) and draw its view. */
+/** Show the window (built on first use) in front, and draw its view. */
 export function showPlots() {
   if (!win) build();
   wanted = true;
@@ -58,7 +58,7 @@ export function showPlots() {
   if (win.el.hidden) {
     win.el.hidden = false;
     win.chrome.place();
-  }
+  } else bringToFront(win.el);
   current().shown();
   syncButton();
 }

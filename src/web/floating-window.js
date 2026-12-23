@@ -123,6 +123,10 @@ export const onSheetRoomChange = (listener) => { sheetRoomListeners.push(listene
 let windowSerial = 0;
 const raisers = new WeakMap();
 
+/** Bring an open window to the front of the others, as a tap on its tab does.
+ *  A command that shows a window calls it when the window is open already. */
+export const bringToFront = (el) => raisers.get(el)?.();
+
 /** A window's name for its tab: its title, else its label. */
 const windowName = (el) => el.querySelector('.floating-window-title')?.textContent.trim() || el.getAttribute('aria-label') || 'Window';
 
@@ -144,7 +148,7 @@ function syncSheetTabs(open, front) {
     row.addEventListener('click', (ev) => {
       const tab = ev.target.closest('[data-window]');
       const el = tab && document.getElementById(tab.dataset.window);
-      if (el) raisers.get(el)?.();
+      if (el) bringToFront(el);
     });
   }
   if (row.parentElement !== front.parentElement) front.parentElement.append(row);
