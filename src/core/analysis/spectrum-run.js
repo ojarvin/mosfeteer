@@ -7,8 +7,9 @@
 
 import { Circuit } from '../model.js';
 import { prepareSimulation } from './simulate.js';
-import { aliasedFrequency, dbfsSpectrum, inBand, outputSpectrum, plotSpectrum, sineOnBin } from './spectrum.js';
+import { dbfsSpectrum, inBand, lineAmplitude, outputSpectrum, plotSpectrum, sineOnBin } from './spectrum.js';
 import { dbfs } from './frequency.js';
+import { lcm } from './shared.js';
 
 /** The samples a segment of a spectrum can have, and how many it has when
  *  nothing says; a run is `SPECTRUM_AVERAGES` segments long (seven
@@ -21,7 +22,6 @@ export const SPECTRUM_AVERAGES = 4;
  *  at the sine's own f/fs (a demodulator's). */
 export const testSine = (circuit, frequency, segment) => sineOnBin(frequency, segment, { exact: [...circuit.components.values()].some((c) => c.type === 'tone') });
 
-const gcd = (a, b) => (b ? gcd(b, a % b) : a);
 /** An SNDR over this (dB) is the arithmetic's rounding: the net has no noise. */
 const NOISELESS_DB = 200;
 
@@ -45,7 +45,7 @@ export function simulatedSpectra({ circuit, options, amplitude, segment, nets, e
     if (!probe.ok) return { error: probe.error };
     const picked = nets.map((key) => probe.signals.findIndex((s) => s.key === key)).filter((i) => i >= 0);
     // The slowest net has its segments too, and each net's samples start with the window's.
-    const slowest = picked.reduce((l, i) => { const t = probe.signals[i].ticks || 1; return (l * t) / gcd(l, t); }, 1);
+    const slowest = picked.reduce((l, i) => lcm(l, probe.signals[i].ticks || 1), 1);
     const samples = SPECTRUM_AVERAGES * segment * slowest;
     const sim = prepareSimulation(drawing, { ...all, samples, warmup: samples / 4 });
     if (!sim.ok) return { error: sim.error };
@@ -159,7 +159,7 @@ function toneOf(samples, frequency, decimation) {
     re += samples[k] * Math.cos(phase);
     im -= samples[k] * Math.sin(phase);
   }
-  return ((aliasedFrequency(frequency) === 0 ? 1 : 2) * Math.hypot(re, im)) / samples.length;
+  return lineAmplitude(Math.hypot(re, im), samples.length, frequency * decimation);
 }
 
 /** A net's measures from its `tally` (the run's stats), in full scales. */

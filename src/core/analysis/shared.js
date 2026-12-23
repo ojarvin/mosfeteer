@@ -6,6 +6,10 @@ export function analysisFailure(code, error, details = {}) {
   return { ok: false, code, error, ...details };
 }
 
+/** The largest whole number that divides both, and the smallest that both divide. */
+export const gcd = (a, b) => (b ? gcd(b, a % b) : Math.abs(a));
+export const lcm = (a, b) => (a * b) / gcd(a, b);
+
 /** First value that is neither undefined nor null. */
 export function firstDefined(...values) {
   return values.find((value) => value !== undefined && value !== null);

@@ -89,6 +89,14 @@ export function aliasedFrequency(frequency) {
   return Math.min(r, 1 - r);
 }
 
+/** Whether a sine of `frequency` (f/fs) shows at DC or at half the sample rate:
+ *  its samples are then one line, with no mirrored half. */
+const oneSided = (frequency) => { const f = aliasedFrequency(frequency); return f === 0 || f === 0.5; };
+
+/** The amplitude of a line of `frequency` (f/fs of its samples) from the `size` of
+ *  its samples' sum against e^{-j 2 pi f k} over `count` of them. */
+export const lineAmplitude = (size, count, frequency) => ((oneSided(frequency) ? 1 : 2) * size) / count;
+
 /**
  * The spectrum in dBFS per bin: a full-scale sine (amplitude `fullScale`)
  * reads 0 dBFS in its bin -- the window's coherent gain taken out, so white
@@ -114,7 +122,7 @@ export function dbfsOffset(spectrum, fullScale, { noise, amplitude }) {
 /**
  * The simulated SNDR in band: the tone's bins (the input frequency's alias, a Hann
  * window spreading it over three either side) against each other bin of
- * the band (a tone at DC, f/fs 0, its power the DC's square). `band`
+ * the band (a tone at DC or at half the sample rate, its power the line's square). `band`
  * `{ f0, bw }` as bandEdges reads it; returns `{ sndr, enob, noiseDb }`
  * (`noiseDb` the band's noise, the tone left out, in dBFS of a sine of
  * amplitude `fullScale`; `sndr` null with no tone), or null.
@@ -126,12 +134,14 @@ export function inBand(spectrum, frequency, edges, { fullScale = 1 } = {}) {
   const q = spectrum.decimation || 1;
   const [f1, f2] = edges.length === 2 ? edges : [0, edges[0]];
   const tone = Math.round(aliasedFrequency(frequency * q) * n);
+  const edge = !tone || tone === n / 2;
   let signal = 0;
   let noise = 0;
   for (let k = Math.max(tone ? 1 : 0, Math.ceil(f1 * q * n)); k <= Math.min(n / 2, Math.floor(f2 * q * n)); k++) {
-    // A tone at DC: its bins either side counted twice, the mirrored half,
-    // so its power is the DC's square as a sine's is half its amplitude's.
-    if (Math.abs(k - tone) <= 3) signal += tone || !k ? power[k] : 2 * power[k];
+    // A tone at DC or at half the sample rate: its bins beside the line counted
+    // twice, the mirrored half, so its power is the line's square as a sine's is
+    // half its amplitude's.
+    if (Math.abs(k - tone) <= 3) signal += edge && k !== tone ? 2 * power[k] : power[k];
     // DC and the window's spread of it are not noise.
     else if (k > 2) noise += power[k];
   }
@@ -140,7 +150,7 @@ export function inBand(spectrum, frequency, edges, { fullScale = 1 } = {}) {
   // white noise sum to n w2 sigma^2 / 2, of a sine n w2 A^2 / 4).
   const noiseDb = powerDb((4 * noise) / (n * w2 * fullScale ** 2));
   if (!(signal > 0)) return { sndr: null, enob: null, noiseDb };
-  const sndr = powerDb(tone ? signal / noise : signal / (2 * noise));
+  const sndr = powerDb(signal / (edge ? 2 * noise : noise));
   return { sndr, enob: (sndr - 1.76) / 6.02, noiseDb };
 }
 

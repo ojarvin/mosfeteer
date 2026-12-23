@@ -13,7 +13,7 @@
 import { delayTermsOf, denseCoefficients, hasDelays, numericRootsOf } from './signal-flow.js';
 import { realize } from './simulate.js';
 import { expm, samplePath } from './sampling.js';
-import { poleSettles } from './tolerance.js';
+import { SAME_INSTANT, poleSettles } from './tolerance.js';
 
 const MAX_SAMPLES = 4000;
 
@@ -25,28 +25,11 @@ function settlingSpan(value) {
   if (!poles.every((p) => poleSettles(p, value.variable))) return null;
   if (value.variable === 'z') {
     const radius = Math.max(...poles.map((p) => Math.hypot(p.re, p.im)));
-    return radius < 1e-6 ? 4 : Math.log(1e-3) / Math.log(radius);
+    // Each pole at 0 is a delay of one sample: a FIR filter settles in its length.
+    const delays = poles.filter((p) => Math.hypot(p.re, p.im) < 1e-6).length;
+    return delays + (radius < 1e-6 ? 4 : Math.log(1e-3) / Math.log(radius));
   }
   return Math.log(1e3) / -Math.max(...poles.map((p) => p.re));
-}
-
-/** A z result's step response: y[n] for n = 0 .. count - 1. */
-function zStep(value, count) {
-  const num = denseCoefficients(value.numerator, 'z');
-  const den = denseCoefficients(value.denominator, 'z');
-  if (!num || !den || num.length > den.length) return null;
-  // In powers of z^-1: H = sum b_k z^-k / sum a_k z^-k.
-  const order = den.length - 1;
-  const a = den.slice().reverse();
-  const b = Array.from({ length: order + 1 }, (_, k) => num[order - k] || 0);
-  const y = [];
-  for (let n = 0; n < count; n++) {
-    let acc = 0;
-    for (let k = 0; k <= order; k++) if (n - k >= 0) acc += b[k];
-    for (let k = 1; k <= order; k++) if (n - k >= 0) acc -= a[k] * y[n - k];
-    y.push(acc / a[0]);
-  }
-  return y;
 }
 
 /** `x` through b/a (both ascending powers of z^-1). */
@@ -70,6 +53,30 @@ function zCoefficients(value) {
   return { b: Array.from({ length: order + 1 }, (_, k) => num[order - k] || 0), a: den.slice().reverse() };
 }
 
+/** A z result's step response: y[n] for n = 0 .. count - 1. */
+function zStep(value, count) {
+  const z = zCoefficients(value);
+  return z && filter(z.b, z.a, new Array(count).fill(1));
+}
+
+/** An s value's numbers, `{ den, terms: [{ delay, num }] }` with low powers first, or
+ *  null: without a delay, one term at 0. */
+function sTerms(value) {
+  if (hasDelays(value)) {
+    const split = delayTermsOf(value);
+    return split.ok ? split : null;
+  }
+  const den = denseCoefficients(value.denominator, 's');
+  const num = denseCoefficients(value.numerator, 's');
+  return den && num && { den, terms: [{ delay: 0, num }] };
+}
+
+/** A sampled step response as points: over 1.5 times the `settle` samples, or `span`. */
+function sampledStep(settle, span, stepOf) {
+  const y = stepOf(Math.min(MAX_SAMPLES, Math.max(32, Math.ceil(span === null ? (settle === null ? 64 : 1.5 * settle) : span + 1))));
+  return y && { unit: 'n', stairs: true, points: y.map((v, n) => ({ t: n, y: v })) };
+}
+
 /**
  * A continuous input's step through a sampled loop, y[n] for n = 0 ..
  * count - 1: for each term, the step into its continuous path S(s), read
@@ -83,22 +90,12 @@ function mixedStep(value, count) {
   for (const term of value.terms) {
     const z = zCoefficients(term.z);
     if (!z || !term.s) return null;
-    let den;
-    let terms;
-    if (hasDelays(term.s)) {
-      const split = delayTermsOf(term.s);
-      if (!split.ok) return null;
-      ({ den, terms } = split);
-    } else {
-      den = denseCoefficients(term.s.denominator, 's');
-      const num = denseCoefficients(term.s.numerator, 's');
-      if (!den || !num) return null;
-      terms = [{ delay: 0, num }];
-    }
+    const path = sTerms(term.s);
+    if (!path) return null;
     let sampled;
     try {
       // The step is S(s)/s: one more power of s under it.
-      sampled = samplePath({ den: [0, ...den], terms }, value.period);
+      sampled = samplePath({ den: [0, ...path.den], terms: path.terms }, value.period);
     } catch {
       return null;
     }
@@ -108,9 +105,9 @@ function mixedStep(value, count) {
   return total.every(Number.isFinite) ? total : null;
 }
 
-/** An s rational's step response at times 0, h, 2h, ... (count samples),
- *  exact: the state stepped with e^{[A B; 0 0] h}. */
-function sStep(num, den, h, count) {
+/** An s rational's step response at times from, from + h, from + 2h, ... (count
+ *  samples, `from` in steps of h), exact: the state stepped with e^{[A B; 0 0] h}. */
+function sStep(num, den, h, count, from) {
   // In steps of h, so the states of a filter in rad/s keep their digits.
   const model = realize(num, den, h);
   const n = model.n;
@@ -121,7 +118,7 @@ function sStep(num, den, h, count) {
     return model.A[i][j];
   }));
   const phi = expm(aug);
-  let x = new Array(n).fill(0);
+  let x = expm(aug.map((row) => row.map((v) => v * from))).slice(0, n).map((row) => row[n]);
   const y = [];
   for (let k = 0; k < count; k++) {
     y.push(model.C.reduce((sum, c, j) => sum + c * x[j], 0) + model.D);
@@ -146,41 +143,26 @@ export function stepResponse(value, { span = null } = {}) {
   if (value?.kind === 'mixed') {
     const spans = value.terms.map((term) => settlingSpan(term.z));
     const settle = spans.some((span) => span === null) ? null : Math.max(0, ...spans);
-    const count = Math.min(MAX_SAMPLES, Math.max(32, Math.ceil(span ?? (settle === null ? 64 : 1.5 * settle))));
-    const y = mixedStep(value, count);
-    return y && { unit: 'n', stairs: true, points: y.map((v, n) => ({ t: n, y: v })) };
+    return sampledStep(settle, span, (count) => mixedStep(value, count));
   }
   if (!value || !value.numerator) return null;
-  if (value.variable === 'z') {
-    const settle = settlingSpan(value);
-    const count = Math.min(MAX_SAMPLES, Math.max(32, Math.ceil(span ?? (settle === null ? 64 : 1.5 * settle))));
-    const y = zStep(value, count);
-    return y && { unit: 'n', stairs: true, points: y.map((v, n) => ({ t: n, y: v })) };
-  }
-  let terms;
-  let den;
-  if (hasDelays(value)) {
-    const split = delayTermsOf(value);
-    if (!split.ok) return null;
-    den = split.den;
-    terms = split.terms;
-  } else {
-    den = denseCoefficients(value.denominator, 's');
-    const num = denseCoefficients(value.numerator, 's');
-    if (!den || !num) return null;
-    terms = [{ delay: 0, num }];
-  }
+  if (value.variable === 'z') return sampledStep(settlingSpan(value), span, (count) => zStep(value, count));
+  const numbers = sTerms(value);
+  if (!numbers) return null;
+  const { den, terms } = numbers;
   if (terms.some((term) => term.num.length > den.length)) return null;
   const settle = settlingSpan({ ...value, numerator: value.denominator });
   const longest = Math.max(0, ...terms.map((term) => term.delay));
-  const end = span ?? (settle === null ? 10 * Math.max(1, longest) : 1.5 * settle + longest);
+  // With no end of its own, ten of its longest delay: 1 for a response without delays.
+  const end = span ?? (settle === null ? 10 * (longest || 1) : 1.5 * settle + longest);
   const count = 600;
   const h = end / (count - 1);
   const total = new Array(count).fill(0);
   for (const term of terms) {
-    const y = sStep(term.num, den, h, count);
-    const shift = Math.round(term.delay / h);
-    for (let k = shift; k < count; k++) total[k] += y[k - shift];
+    // From the first point at or after its delay.
+    const first = Math.min(count, Math.max(0, Math.ceil(term.delay / h - SAME_INSTANT)));
+    const y = sStep(term.num, den, h, count - first, Math.max(0, first - term.delay / h));
+    y.forEach((v, k) => { total[first + k] += v; });
   }
   return { unit: 't', stairs: false, points: total.map((v, k) => ({ t: k * h, y: v })) };
 }
