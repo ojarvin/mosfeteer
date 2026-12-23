@@ -176,6 +176,8 @@ describe('gestures', { skip: browserSkip() }, () => {
     await h.evaluate(`window.__run('annotation add NOTE1 Moved 400 400')`);
     const box = await ed(`c.labels.get('NOTE1').bbox()`);
     const from = { x: box.x + box.w / 2, y: box.y + box.h / 2 };
+    // The draft of the new note is written before the count starts.
+    await h.passTime(1000);
     await h.evaluate(`(() => {
       window.__drafts = 0;
       const set = Storage.prototype.setItem;
