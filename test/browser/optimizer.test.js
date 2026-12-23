@@ -108,8 +108,10 @@ describe('optimizer', { skip: browserSkip() }, () => {
     const heads = await h.evaluate(`[...document.querySelectorAll('.signal-flow-optimize-result table thead')].map((head) => [...head.querySelectorAll('th')].map((th) => th.textContent.trim()))`);
     // Kept to fractions: the fractions found, then each spec at the start and at them.
     assert.deepEqual(heads.slice(0, 2), [['', 'm/n', 'Value'], ['', 'Start', 'Fractions']]);
-    const numerators = await h.evaluate(`[...document.querySelectorAll('.signal-flow-optimize-result table')][0].textContent.match(/-?\\d+(?=\\/\\d)/g).map(Number)`);
-    assert.ok(numerators.length && numerators.every((m) => m !== 0 && m % 4 === 0), String(numerators));
+    // The fraction cells alone: the text of the table joins a subscript to the digits.
+    const texts = await h.evaluate(`[...document.querySelector('.signal-flow-optimize-result table').querySelectorAll('tbody td:nth-child(2)')].map((cell) => cell.textContent)`);
+    const numerators = texts.map((text) => Number(text.split('/')[0]));
+    assert.ok(numerators.length && numerators.every((m) => m !== 0 && m % 4 === 0), String(texts));
   });
 
   test('a run that another design stops gives that design no result', async () => {
