@@ -364,7 +364,9 @@ detent; a tap folds it to the title bar or opens it. One sheet shows, the
 last one raised (`syncSheets`), and `--compact-sheet` holds its height and
 `--float-gap` so the selection bar stays above it. With two or more open, a row of tabs
 (`#sheet-tabs`) above the sheet brings each to the front, a command that
-shows an open window does too (`bringToFront`), and
+shows an open window does too (`bringToFront`). A window's button or key
+brings it from behind first (`broughtFromBehind`) and closes it only from the
+front, and
 `--sheet-tabs-room` keeps a full sheet under them. A docked window is a sheet there and docks
 again in a wider window. The title bar cancels its `touchstart`: a fling
 from it would eat the next tap. A drag that starts on a button of the title

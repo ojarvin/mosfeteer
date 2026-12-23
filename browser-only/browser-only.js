@@ -47354,7 +47354,7 @@ let annotateMathFigure, selectedFigureMembers; __bind(() => { ({ annotateMathFig
 let openAnnotateMenu, registerAnnotations; __bind(() => { ({ openAnnotateMenu, registerAnnotations } = __require("src/web/annotate-menu.js")); });
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
 let applyJson, beginSettingsEdit, commit, endSettingsEdit, setSelection, snapshot, markSettingsChanged, namedGroupNets, onDocumentShown, nearestTerminal, pickWire, render, selectedComps, setLabelSelection, sortedComps, revisionCurrent, visibleNets; __bind(() => { ({ applyJson, beginSettingsEdit, commit, endSettingsEdit, setSelection, snapshot, markSettingsChanged, namedGroupNets, onDocumentShown, nearestTerminal, pickWire, render, selectedComps, setLabelSelection, sortedComps, revisionCurrent, visibleNets } = __require("src/web/main.js")); });
-let floatingWindow; __bind(() => { ({ floatingWindow } = __require("src/web/floating-window.js")); });
+let floatingWindow, broughtFromBehind; __bind(() => { ({ floatingWindow, broughtFromBehind } = __require("src/web/floating-window.js")); });
 let refreshModelWindow, showModelWindow; __bind(() => { ({ refreshModelWindow, showModelWindow } = __require("src/web/reference-window.js")); });
 let showPlots; __bind(() => { ({ showPlots } = __require("src/web/plots-window.js")); });
 let arriving; __bind(() => { ({ arriving } = __require("src/web/motion.js")); });
@@ -48042,8 +48042,9 @@ const stillAvailable = (selectedTab === 'netlist' && !netlist) || (selectedTab =
 setAnalysisResultTab(stillAvailable ? 'equations' : selectedTab);
 }
 function toggleAnalysisDock({ focus = true } = {}) {
-if (isAnalysisDockOpen()) closeAnalysisDock();
-else openAnalysisDialog(suggestedAnalysisTarget(), { focus });
+if (isAnalysisDockOpen()) {
+if (!broughtFromBehind(analysisDialog)) closeAnalysisDock();
+} else openAnalysisDialog(suggestedAnalysisTarget(), { focus });
 }
 function syncAnalysisButton(open) {
 analysisButton?.setAttribute('aria-pressed', String(open));
@@ -55524,7 +55525,7 @@ let appendMarkupText; __bind(() => { ({ appendMarkupText } = __require("src/web/
 let commit, markModelChanged, recordHistoryEntry, redo, render, selectedComps, selectedLabels, snapshot, undo; __bind(() => { ({ commit, markModelChanged, recordHistoryEntry, redo, render, selectedComps, selectedLabels, snapshot, undo } = __require("src/web/main.js")); });
 let noteTip; __bind(() => { ({ noteTip } = __require("src/web/onboarding.js")); });
 let chooseAction; __bind(() => { ({ chooseAction } = __require("src/web/file-dialog.js")); });
-let PLACE, floatingWindow, takeKeyboard; __bind(() => { ({ PLACE, floatingWindow, takeKeyboard } = __require("src/web/floating-window.js")); });
+let PLACE, floatingWindow, takeKeyboard, broughtFromBehind; __bind(() => { ({ PLACE, floatingWindow, takeKeyboard, broughtFromBehind } = __require("src/web/floating-window.js")); });
 let buttonIcon; __bind(() => { ({ buttonIcon } = __require("src/web/icons.js")); });
 let reducedMotion; __bind(() => { ({ reducedMotion } = __require("src/web/motion.js")); });
 let easeInOut; __bind(() => { ({ easeInOut } = __require("src/web/easing.js")); });
@@ -55637,6 +55638,7 @@ if (next !== index) setActiveBeat(next < 0 ? null : next);
 }
 function toggleBeatStrip() {
 const open = !beatStripVisible();
+if (!open && broughtFromBehind(beatStripEl)) return;
 editor.beatStripOpen = open;
 if (!open) setActiveBeat(null);
 else {
@@ -56055,6 +56057,7 @@ function syncTimingEditor() {
 timingEditor?.follow();
 }
 function toggleTimingDialog() {
+if (broughtFromBehind(timingEditor?.dialog)) return;
 if (timingEditor) timingEditor.close();
 else openTimingDialog();
 }
@@ -58689,6 +58692,10 @@ const checked = (button) => button?.getAttribute('aria-checked') === 'true';
 function toggleTo(state, current, flip) {
 if (state === undefined || state !== current) flip();
 }
+function windowTo(state, shown, flip) {
+toggleTo(state, shown(), flip);
+if (state === false && shown()) flip();
+}
 function openMenu(buttonId) {
 const button = document.getElementById(buttonId);
 if (button?.getAttribute('aria-expanded') !== 'true') button?.click();
@@ -58697,18 +58704,18 @@ const ACTIONS = {
 settings: () => openMenu('btn-settings'),
 more: () => openMenu('btn-document-menu'),
 panel: (state) => setSidePanelVisible(state ?? !sidePanelVisible()),
-analysis: (state) => toggleTo(state, !analysisDialog.hidden, () => toggleAnalysisDock()),
-reference: (state) => toggleTo(state, referenceWindowsShown(), toggleReferenceWindows),
-calculator: (state) => toggleTo(state, calculatorShown(), toggleCalculator),
-notes: (state) => toggleTo(state, notesShown(), toggleNotes),
-history: (state) => toggleTo(state, historyShown(), toggleHistory),
-sizing: (state) => toggleTo(state, sizingShown(), toggleSizing),
-plots: (state) => toggleTo(state, plotsShown(), togglePlots),
+analysis: (state) => windowTo(state, () => !analysisDialog.hidden, () => toggleAnalysisDock()),
+reference: (state) => windowTo(state, referenceWindowsShown, toggleReferenceWindows),
+calculator: (state) => windowTo(state, calculatorShown, toggleCalculator),
+notes: (state) => windowTo(state, notesShown, toggleNotes),
+history: (state) => windowTo(state, historyShown, toggleHistory),
+sizing: (state) => windowTo(state, sizingShown, toggleSizing),
+plots: (state) => windowTo(state, plotsShown, togglePlots),
 grid: (state) => setGrid(state ?? !editor.showGrid),
 guides: (state) => setGuides(state ?? !editor.guidesVisible),
 crosshair: (state) => setCrosshair(state ?? !editor.crosshairVisible),
 dark: (state) => toggleTo(state, darkTheme(), toggleTheme),
-beats: (state) => toggleTo(state, editor.beatStripOpen, toggleBeatStrip),
+beats: (state) => windowTo(state, () => editor.beatStripOpen, toggleBeatStrip),
 tips: (state) => toggleTo(state, checked(tipsButton), () => tipsButton?.click()),
 'reduce-motion': (state) => toggleTo(state, checked(reduceMotionButton), () => reduceMotionButton?.click()),
 'hardware-acceleration': (state) => toggleTo(state, checked(hardwareAccelerationButton), () => hardwareAccelerationButton?.click()),
@@ -66285,6 +66292,7 @@ return Math.min(max, Math.max(min, paneSpan / 2));
 __modules["src/web/floating-window.js"] = function (__require, __exports) {
 __exports.floatingWindowPosition = floatingWindowPosition;
 __exports.clearOfOthers = clearOfOthers;
+__exports.broughtFromBehind = broughtFromBehind;
 __exports.floatingWindow = floatingWindow;
 __exports.takeKeyboard = takeKeyboard;
 __exports.windowToggle = windowToggle;
@@ -66362,6 +66370,11 @@ const onSheetRoomChange = (listener) => { sheetRoomListeners.push(listener); };
 let windowSerial = 0;
 const raisers = new WeakMap();
 const bringToFront = (el) => raisers.get(el)?.();
+function broughtFromBehind(el) {
+if (!compactLayout() || !el || el.hidden || el.hasAttribute('data-sheet-front')) return false;
+bringToFront(el);
+return true;
+}
 const windowName = (el) => el.querySelector('.floating-window-title')?.textContent.trim() || el.getAttribute('aria-label') || 'Window';
 function syncSheetTabs(open, front) {
 let row = document.getElementById('sheet-tabs');
@@ -66881,6 +66894,7 @@ stopScrollEdges();
 shownWatch?.disconnect();
 document.removeEventListener('touch-bar', apply);
 observers.forEach((observer) => observer.disconnect());
+queueMicrotask(syncSheets);
 },
 };
 }
@@ -66907,7 +66921,11 @@ sync();
 document.getElementById('canvas')?.focus({ preventScroll: true });
 };
 const open = () => { show(); takeKeyboard(get().el); };
-return { shown, show, hide, toggle: () => (shown() ? hide() : open()) };
+const toggle = () => {
+if (!shown()) open();
+else if (!broughtFromBehind(get().el)) hide();
+};
+return { shown, show, hide, toggle };
 }
 __exports.onSheetRoomChange = onSheetRoomChange;
 __exports.bringToFront = bringToFront;
@@ -84891,7 +84909,7 @@ __exports.installPlotsWindow = installPlotsWindow;
 __exports.setPlotsMode = setPlotsMode;
 let canvasEl; __bind(() => { ({ canvasEl } = __require("src/web/elements.js")); });
 let el; __bind(() => { ({ element: el } = __require("src/web/dom.js")); });
-let bringToFront, floatingWindow, takeKeyboard; __bind(() => { ({ bringToFront, floatingWindow, takeKeyboard } = __require("src/web/floating-window.js")); });
+let bringToFront, floatingWindow, takeKeyboard, broughtFromBehind; __bind(() => { ({ bringToFront, floatingWindow, takeKeyboard, broughtFromBehind } = __require("src/web/floating-window.js")); });
 let busyIndicator; __bind(() => { ({ busyIndicator } = __require("src/web/busy-indicator.js")); });
 let win = null;
 const plotsBusy = busyIndicator();
@@ -84939,8 +84957,9 @@ syncButton();
 canvasEl.focus({ preventScroll: true });
 }
 function togglePlots() {
-if (plotsShown()) hidePlots();
-else {
+if (plotsShown()) {
+if (!broughtFromBehind(win.el)) hidePlots();
+} else {
 showPlots();
 takeKeyboard(win.el);
 }
@@ -85824,7 +85843,7 @@ __exports.installReferenceWindows = installReferenceWindows;
 let compactLayout; __bind(() => { ({ compactLayout } = __require("src/web/compact-layout.js")); });
 let loadDocument; __bind(() => { ({ loadDocument } = __require("src/core/document.js")); });
 let designPicture; __bind(() => { ({ designPicture } = __require("src/web/drawing-export.js")); });
-let bringToFront, floatingWindow; __bind(() => { ({ bringToFront, floatingWindow } = __require("src/web/floating-window.js")); });
+let bringToFront, floatingWindow, broughtFromBehind; __bind(() => { ({ bringToFront, floatingWindow, broughtFromBehind } = __require("src/web/floating-window.js")); });
 let pinchOf, pinchedView, wheelIntent; __bind(() => { ({ pinchOf, pinchedView, wheelIntent } = __require("src/web/gestures.js")); });
 let installPinch; __bind(() => { ({ installPinch } = __require("src/web/pinch-surface.js")); });
 let buttonIcon; __bind(() => { ({ buttonIcon } = __require("src/web/icons.js")); });
@@ -86401,6 +86420,7 @@ if (win) openPicker(win);
 remember();
 return;
 }
+if (!hidden && !windows.some((win) => win.el.hasAttribute('data-sheet-front')) && broughtFromBehind(windows.at(-1).el)) return;
 setHidden(!hidden);
 }
 function setHidden(on) {

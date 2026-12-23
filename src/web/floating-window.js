@@ -127,6 +127,15 @@ const raisers = new WeakMap();
  *  A command that shows a window calls it when the window is open already. */
 export const bringToFront = (el) => raisers.get(el)?.();
 
+/** In the touch layout an open window can be behind the sheet that shows.
+ *  Its button then brings it to the front, and closes it only from there.
+ *  Returns whether it did. */
+export function broughtFromBehind(el) {
+  if (!compactLayout() || !el || el.hidden || el.hasAttribute('data-sheet-front')) return false;
+  bringToFront(el);
+  return true;
+}
+
 /** A window's name for its tab: its title, else its label. */
 const windowName = (el) => el.querySelector('.floating-window-title')?.textContent.trim() || el.getAttribute('aria-label') || 'Window';
 
@@ -754,6 +763,8 @@ export function floatingWindow(el, { key, onClose, place = PLACE.topRight, resiz
       shownWatch?.disconnect();
       document.removeEventListener('touch-bar', apply);
       observers.forEach((observer) => observer.disconnect());
+      // The caller removes the window next. The sheet behind it then shows.
+      queueMicrotask(syncSheets);
     },
   };
 }
@@ -795,5 +806,9 @@ export function windowToggle({ get, build, buttons, onShow = () => {}, onHide = 
   // Its key or button opens it with the keyboard in it; shown otherwise (a
   // design's windows reopened), the drawing keeps the keyboard.
   const open = () => { show(); takeKeyboard(get().el); };
-  return { shown, show, hide, toggle: () => (shown() ? hide() : open()) };
+  const toggle = () => {
+    if (!shown()) open();
+    else if (!broughtFromBehind(get().el)) hide();
+  };
+  return { shown, show, hide, toggle };
 }

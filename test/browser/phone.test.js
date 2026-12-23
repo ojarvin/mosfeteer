@@ -1194,6 +1194,45 @@ test('an edit in the analysis window keeps its place, and the press on Run after
   }
 });
 
+test('on a phone the button of a window behind another brings it to the front, and closes it from there', async () => {
+  const h = await start({ docs: { modulator: modulator() }, ...PHONE });
+  try {
+    await phone(h);
+    await h.open('modulator');
+    const { tapAt } = helpers(h);
+    await tapAt({ x: 200, y: 100 });
+    const press = async (id) => { await h.evaluate(`document.getElementById('${id}').click()`); await h.settle(); };
+    const sheet = () => h.evaluate(`(() => { const el = document.querySelector('[data-sheet-front]'); return el && (el.querySelector('.floating-window-title')?.textContent.trim() || el.id); })()`);
+    const open = () => h.evaluate(`[...document.querySelectorAll('.canvas-pane > .floating-window')].filter((el) => !el.hidden).length`);
+    await press('btn-window-calculator');
+    const calculator = await sheet();
+    const buttons = await h.evaluate(`[...document.querySelectorAll('[id^="btn-window-"]')].map((b) => b.id).filter((id) => id !== 'btn-window-calculator')`);
+    assert.ok(buttons.length >= 6, buttons.join(' '));
+    for (const id of [...buttons, 'btn-analysis']) {
+      await press(id);
+      const name = await sheet();
+      assert.notEqual(name, calculator, `${id} opens its window`);
+      await press('btn-window-calculator');
+      assert.equal(await sheet(), calculator, `the calculator comes from behind ${name}`);
+      assert.equal(await open(), 2, id);
+      await press(id);
+      assert.equal(await sheet(), name, `${id} brings its window from behind`);
+      await press(id);
+      assert.equal(await sheet(), calculator, `${id} closes its window from the front`);
+      assert.equal(await open(), 1, id);
+    }
+    // The command with `off` closes a window behind another.
+    await press('btn-window-notes');
+    await h.evaluate(`${h.module('command-line-ui.js')}.then((m) => { m.ACTIONS.calculator(false); })`);
+    await h.settle();
+    assert.equal(await open(), 1);
+    assert.equal(await sheet(), 'Notes');
+    assert.deepEqual(h.exceptions(), []);
+  } finally {
+    await h.stop();
+  }
+});
+
 test('on a phone Plots in the analysis window brings the open Plots window to the front', async () => {
   const h = await start({ docs: { modulator: modulator() }, ...PHONE });
   try {

@@ -28,7 +28,7 @@ import { annotateMathFigure, selectedFigureMembers } from './figure-annotate.js'
 import { openAnnotateMenu, registerAnnotations } from './annotate-menu.js';
 import { editor } from './editor-state.js';
 import { applyJson, beginSettingsEdit, commit, endSettingsEdit, setSelection, snapshot, markSettingsChanged, namedGroupNets, onDocumentShown, nearestTerminal, pickWire, render, selectedComps, setLabelSelection, sortedComps, revisionCurrent, visibleNets } from './main.js';
-import { floatingWindow } from './floating-window.js';
+import { floatingWindow, broughtFromBehind } from './floating-window.js';
 import { refreshModelWindow, showModelWindow } from './reference-window.js';
 import { showPlots } from './plots-window.js';
 import { arriving } from './motion.js';
@@ -848,8 +848,9 @@ function renderAnalysisResult(report) {
 /** Open the analysis dock (targeting the suggested output net) or close it.
  *  `focus: false` opens it without moving focus into its first field. */
 export function toggleAnalysisDock({ focus = true } = {}) {
-  if (isAnalysisDockOpen()) closeAnalysisDock();
-  else openAnalysisDialog(suggestedAnalysisTarget(), { focus });
+  if (isAnalysisDockOpen()) {
+    if (!broughtFromBehind(analysisDialog)) closeAnalysisDock();
+  } else openAnalysisDialog(suggestedAnalysisTarget(), { focus });
 }
 
 function syncAnalysisButton(open) {

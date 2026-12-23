@@ -21,7 +21,7 @@ import { appendMarkupText } from './side-panel.js';
 import { commit, markModelChanged, recordHistoryEntry, redo, render, selectedComps, selectedLabels, snapshot, undo } from './main.js';
 import { noteTip } from './onboarding.js';
 import { chooseAction } from './file-dialog.js';
-import { PLACE, floatingWindow, takeKeyboard } from './floating-window.js';
+import { PLACE, floatingWindow, takeKeyboard, broughtFromBehind } from './floating-window.js';
 import { buttonIcon } from './icons.js';
 import { reducedMotion } from './motion.js';
 import { easeInOut } from './easing.js';
@@ -159,6 +159,7 @@ export function stepBeat(delta) {
 /** Shift+B: open or close the beat strip. Closing it shows the whole drawing. */
 export function toggleBeatStrip() {
   const open = !beatStripVisible();
+  if (!open && broughtFromBehind(beatStripEl)) return;
   editor.beatStripOpen = open;
   if (!open) setActiveBeat(null);
   else {
@@ -671,6 +672,7 @@ export function syncTimingEditor() {
 /** Shift+K and the menu item open the editor, or close it when it is open,
  * as the other panels' keys do. */
 export function toggleTimingDialog() {
+  if (broughtFromBehind(timingEditor?.dialog)) return;
   if (timingEditor) timingEditor.close();
   else openTimingDialog();
 }

@@ -49,6 +49,13 @@ function toggleTo(state, current, flip) {
   if (state === undefined || state !== current) flip();
 }
 
+/** The same for a window. The toggle first brings a window from behind the
+ *  others to the front: `off` closes it from there. */
+function windowTo(state, shown, flip) {
+  toggleTo(state, shown(), flip);
+  if (state === false && shown()) flip();
+}
+
 function openMenu(buttonId) {
   const button = document.getElementById(buttonId);
   if (button?.getAttribute('aria-expanded') !== 'true') button?.click();
@@ -59,18 +66,18 @@ export const ACTIONS = {
   settings: () => openMenu('btn-settings'),
   more: () => openMenu('btn-document-menu'),
   panel: (state) => setSidePanelVisible(state ?? !sidePanelVisible()),
-  analysis: (state) => toggleTo(state, !analysisDialog.hidden, () => toggleAnalysisDock()),
-  reference: (state) => toggleTo(state, referenceWindowsShown(), toggleReferenceWindows),
-  calculator: (state) => toggleTo(state, calculatorShown(), toggleCalculator),
-  notes: (state) => toggleTo(state, notesShown(), toggleNotes),
-  history: (state) => toggleTo(state, historyShown(), toggleHistory),
-  sizing: (state) => toggleTo(state, sizingShown(), toggleSizing),
-  plots: (state) => toggleTo(state, plotsShown(), togglePlots),
+  analysis: (state) => windowTo(state, () => !analysisDialog.hidden, () => toggleAnalysisDock()),
+  reference: (state) => windowTo(state, referenceWindowsShown, toggleReferenceWindows),
+  calculator: (state) => windowTo(state, calculatorShown, toggleCalculator),
+  notes: (state) => windowTo(state, notesShown, toggleNotes),
+  history: (state) => windowTo(state, historyShown, toggleHistory),
+  sizing: (state) => windowTo(state, sizingShown, toggleSizing),
+  plots: (state) => windowTo(state, plotsShown, togglePlots),
   grid: (state) => setGrid(state ?? !editor.showGrid),
   guides: (state) => setGuides(state ?? !editor.guidesVisible),
   crosshair: (state) => setCrosshair(state ?? !editor.crosshairVisible),
   dark: (state) => toggleTo(state, darkTheme(), toggleTheme),
-  beats: (state) => toggleTo(state, editor.beatStripOpen, toggleBeatStrip),
+  beats: (state) => windowTo(state, () => editor.beatStripOpen, toggleBeatStrip),
   tips: (state) => toggleTo(state, checked(tipsButton), () => tipsButton?.click()),
   'reduce-motion': (state) => toggleTo(state, checked(reduceMotionButton), () => reduceMotionButton?.click()),
   'hardware-acceleration': (state) => toggleTo(state, checked(hardwareAccelerationButton), () => hardwareAccelerationButton?.click()),

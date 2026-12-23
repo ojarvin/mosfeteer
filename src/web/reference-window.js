@@ -23,7 +23,7 @@
 import { compactLayout } from './compact-layout.js';
 import { loadDocument } from '../core/document.js';
 import { designPicture } from './drawing-export.js';
-import { bringToFront, floatingWindow } from './floating-window.js';
+import { bringToFront, floatingWindow, broughtFromBehind } from './floating-window.js';
 import { pinchOf, pinchedView, wheelIntent } from './gestures.js';
 import { installPinch } from './pinch-surface.js';
 import { buttonIcon } from './icons.js';
@@ -705,6 +705,8 @@ export function toggleReferenceWindows() {
     remember();
     return;
   }
+  // One of them in front: they all hide.
+  if (!hidden && !windows.some((win) => win.el.hasAttribute('data-sheet-front')) && broughtFromBehind(windows.at(-1).el)) return;
   setHidden(!hidden);
 }
 
