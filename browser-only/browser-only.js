@@ -67835,6 +67835,7 @@ steps: [
 'Move to an item and let go. To close the ring with no action, let go in the center.',
 'An arrow on an item shows that it has more items. To open them, move past the item, or stay on it.',
 'One movement opens one ring. To go one ring further, turn to an item, or stop and move again.',
+'To go back one ring, stay in the center. To go back again, move out to an item first.',
 'You can also let go on such an item. Then the ring stays open for a click.',
 'On the paper, the ring adds parts. It shows circuit parts, blocks, or gates, as the drawing has. **More** has the others.',
 'On a part, the ring turns, copies, moves, and deletes it. **Change type** has all types that it can become.',
@@ -70287,7 +70288,7 @@ let worldToClient; __bind(() => { ({ worldToClient } = __require("src/web/canvas
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
 let onVisibleSpan, visibleSpan; __bind(() => { ({ onVisibleSpan, visibleSpan } = __require("src/web/screen-keyboard.js")); });
 let placeNetLabelAt; __bind(() => { ({ placeNetLabelAt } = __require("src/web/annotation-tools.js")); });
-let activatePlace, applyJson, clearSymmetry, commit, setSelection, commitWireAtCursor, connectWireToTerminal, draftRoutePath, endGestureWire, markModelChanged, moveCursor, placePending, recordHistoryEntry, render, setSymmetry, snapshot, transformPendingComponent, redo, undo; __bind(() => { ({ activatePlace, applyJson, clearSymmetry, commit, setSelection, commitWireAtCursor, connectWireToTerminal, draftRoutePath, endGestureWire, markModelChanged, moveCursor, placePending, recordHistoryEntry, render, setSymmetry, snapshot, transformPendingComponent, redo, undo } = __require("src/web/main.js")); });
+let activatePlace, activateSelect, applyJson, clearSymmetry, commit, setSelection, commitWireAtCursor, connectWireToTerminal, draftRoutePath, endGestureWire, markModelChanged, moveCursor, placePending, recordHistoryEntry, render, setSymmetry, snapshot, transformPendingComponent, redo, undo; __bind(() => { ({ activatePlace, activateSelect, applyJson, clearSymmetry, commit, setSelection, commitWireAtCursor, connectWireToTerminal, draftRoutePath, endGestureWire, markModelChanged, moveCursor, placePending, recordHistoryEntry, render, setSymmetry, snapshot, transformPendingComponent, redo, undo } = __require("src/web/main.js")); });
 let cyclePortKind, endPortSequence; __bind(() => { ({ cyclePortKind, endPortSequence } = __require("src/web/port-tool.js")); });
 let usingTouch; __bind(() => { ({ usingTouch } = __require("src/web/touch-bar.js")); });
 const INSERT_COMPONENT_TYPES = [...symbolTypeNames];
@@ -70332,7 +70333,7 @@ return true;
 }
 function beginPlacing(type) {
 activatePlace();
-pickInsertType(type);
+if (pickInsertType(type)) editor.pendingPlace.direct = true;
 render();
 }
 function onInsertKey(key, shiftKey = false) {
@@ -70375,6 +70376,10 @@ commit(() => placePending());
 render();
 } else if (key === 'Escape' || key === 'Backspace') {
 endPortSequence();
+if (key === 'Escape' && editor.pendingPlace.direct) {
+activateSelect();
+return;
+}
 editor.pendingPlace = null;
 clearSymmetry();
 editor.insertQuery = '';
@@ -85031,6 +85036,8 @@ const TILE = 64;
 const GAP = 10;
 const DEAD_ZONE = 22;
 const DWELL_MS = 380;
+const BACK_MS = 550;
+const BACK_AGAIN_MS = 350;
 const PAST = 6;
 const TURN = 45;
 const STOP_MS = 150;
@@ -85105,8 +85112,11 @@ if (radial.kept) radial.ring.press = radial.ring.center;
 drawRing(radial);
 }
 function goBack(radial) {
+const { center } = radial.ring;
+const point = radial.kept ? center : radial.at || center;
 radial.ring = radial.stack.pop();
-Object.assign(radial.ring, { armed: false, fresh: false, locked: false });
+Object.assign(radial.ring, { center: radialCenter(point, reachOf(radial.ring), { w: window.innerWidth, h: window.innerHeight }), press: point, armed: false, fresh: false, locked: false, away: false });
+radial.ring.back = Date.now();
 if (radial.kept) radial.ring.press = radial.ring.center;
 drawRing(radial);
 }
@@ -85154,6 +85164,7 @@ drawTrail(ring, client);
 const unlocked = ring.locked && strokeEnded(ring, client);
 if (unlocked) ring.locked = false;
 if (Math.hypot(client.x - ring.press.x, client.y - ring.press.y) >= DEAD_ZONE) ring.fresh = false;
+if (from(ring, client) >= ring.radius - TILE / 2) ring.away = true;
 const sector = sectorAt(radial, client);
 const inside = from(ring, client) <= reachOf(ring);
 if (inside) ring.armed = true;
@@ -85164,9 +85175,9 @@ return;
 if (sector === ring.active && !unlocked) return;
 light(radial, sector);
 window.clearTimeout(radial.dwellTimer);
-const rest = (action) => { radial.dwellTimer = window.setTimeout(() => { if (open === radial && radial.ring === ring && ring.active === sector) action(); }, DWELL_MS); };
+const rest = (action, ms = DWELL_MS) => { radial.dwellTimer = window.setTimeout(() => { if (open === radial && radial.ring === ring && ring.active === sector) action(); }, ms); };
 if (ring.items[sector]?.children && !ring.locked) rest(() => openChildren(radial, sector));
-else if (sector < 0 && radial.stack.length && !ring.fresh) rest(() => goBack(radial));
+else if (sector < 0 && radial.stack.length && !ring.fresh && ring.away !== false) rest(() => goBack(radial), BACK_MS);
 }
 function closeRadialMenu() {
 if (!open) return;
@@ -85244,6 +85255,7 @@ const item = radial.ring.items[sector];
 light(radial, sector);
 if (item?.children) openChildren(radial, sector);
 else if (item) pick(radial, item, clientOf(ev));
+else if (from(radial.ring, clientOf(ev)) < DEAD_ZONE && Date.now() - (radial.ring.back || 0) < BACK_AGAIN_MS) return;
 else if (radial.stack.length && from(radial.ring, clientOf(ev)) < DEAD_ZONE) goBack(radial);
 else if (from(radial.ring, clientOf(ev)) < DEAD_ZONE || from(radial.ring, clientOf(ev)) > reachOf(radial.ring)) dismissRadialMenu(radial);
 });

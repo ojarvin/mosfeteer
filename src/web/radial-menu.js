@@ -38,6 +38,11 @@ const GAP = 10;
 const DEAD_ZONE = 22;
 // Resting this long on a sector with children opens them.
 const DWELL_MS = 380;
+// Resting this long in the center of children goes back one ring: longer, so
+// that a pointer on its way across the center stays.
+const BACK_MS = 550;
+// A tap in the center this soon after one that went back is the same tap.
+const BACK_AGAIN_MS = 350;
 // How far past the outside of the tiles the pointer goes to open the children.
 const PAST = 6;
 // A new stroke: a turn of this many degrees from the direction that opened the
@@ -131,10 +136,15 @@ function openChildren(radial, index, client = null) {
   drawRing(radial);
 }
 
+/** Back one ring. It shows where the ring of children was, so the pointer is
+ *  in its center and on none of its tiles. To go back again, the pointer goes
+ *  out to a tile first. */
 function goBack(radial) {
+  const { center } = radial.ring;
+  const point = radial.kept ? center : radial.at || center;
   radial.ring = radial.stack.pop();
-  // The pointer comes back to this ring before it can open children by going out.
-  Object.assign(radial.ring, { armed: false, fresh: false, locked: false });
+  Object.assign(radial.ring, { center: radialCenter(point, reachOf(radial.ring), { w: window.innerWidth, h: window.innerHeight }), press: point, armed: false, fresh: false, locked: false, away: false });
+  radial.ring.back = Date.now();
   if (radial.kept) radial.ring.press = radial.ring.center;
   drawRing(radial);
 }
@@ -192,6 +202,7 @@ export function moveRadialMenu(radial, client) {
   const unlocked = ring.locked && strokeEnded(ring, client);
   if (unlocked) ring.locked = false;
   if (Math.hypot(client.x - ring.press.x, client.y - ring.press.y) >= DEAD_ZONE) ring.fresh = false;
+  if (from(ring, client) >= ring.radius - TILE / 2) ring.away = true;
   const sector = sectorAt(radial, client);
   const inside = from(ring, client) <= reachOf(ring);
   if (inside) ring.armed = true;
@@ -202,9 +213,9 @@ export function moveRadialMenu(radial, client) {
   if (sector === ring.active && !unlocked) return;
   light(radial, sector);
   window.clearTimeout(radial.dwellTimer);
-  const rest = (action) => { radial.dwellTimer = window.setTimeout(() => { if (open === radial && radial.ring === ring && ring.active === sector) action(); }, DWELL_MS); };
+  const rest = (action, ms = DWELL_MS) => { radial.dwellTimer = window.setTimeout(() => { if (open === radial && radial.ring === ring && ring.active === sector) action(); }, ms); };
   if (ring.items[sector]?.children && !ring.locked) rest(() => openChildren(radial, sector));
-  else if (sector < 0 && radial.stack.length && !ring.fresh) rest(() => goBack(radial));
+  else if (sector < 0 && radial.stack.length && !ring.fresh && ring.away !== false) rest(() => goBack(radial), BACK_MS);
 }
 
 /** Take the ring away. Nothing runs. */
@@ -297,6 +308,7 @@ export function keepRadialMenu(radial) {
     light(radial, sector);
     if (item?.children) openChildren(radial, sector);
     else if (item) pick(radial, item, clientOf(ev));
+    else if (from(radial.ring, clientOf(ev)) < DEAD_ZONE && Date.now() - (radial.ring.back || 0) < BACK_AGAIN_MS) return;
     else if (radial.stack.length && from(radial.ring, clientOf(ev)) < DEAD_ZONE) goBack(radial);
     // A tap on a tile that is not available keeps the ring.
     else if (from(radial.ring, clientOf(ev)) < DEAD_ZONE || from(radial.ring, clientOf(ev)) > reachOf(radial.ring)) dismissRadialMenu(radial);

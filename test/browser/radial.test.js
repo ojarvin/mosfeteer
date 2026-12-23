@@ -152,6 +152,78 @@ describe('radial menu', { skip: browserSkip() }, () => {
     await release(past(1.8));
   });
 
+  test('a rest in the center goes back one ring only, around the pointer, and never falls through', async () => {
+    await h.evaluate(`window.__run('delete M1')`);
+    await h.evaluate(`window.__run('delete RD')`);
+    await h.settle();
+    const paper = { x: 1050, y: 540 };
+    await press(paper);
+    const first = await labels();
+    const hub = () => h.evaluate(`(() => { const r = document.querySelector('.radial-hub').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    // Two rings down, each opened by a rest on its tile.
+    await move(await tile('More'));
+    await h.runTimers(400);
+    const second = await labels();
+    assert.notDeepEqual(second, first);
+    const next = (await tiles()).find((t) => !['Text', 'Search…', 'More'].includes(t.label));
+    await h.passTime(200);
+    await move(paper);
+    await move(next);
+    await h.runTimers(400);
+    const third = await labels();
+    assert.notDeepEqual(third, second);
+    const c = await hub();
+    await move({ x: c.x + 60, y: c.y });
+    await move(c);
+    await h.runTimers(400);
+    assert.deepEqual(await labels(), third, 'a short stop in the center stays');
+    await h.runTimers(600);
+    assert.deepEqual(await labels(), second, 'back one ring');
+    assert.deepEqual(await hub(), c, 'around the pointer');
+    assert.deepEqual((await tiles()).filter((t) => t.lit), []);
+    for (const dx of [6, 30, 0, 12, 2]) { await move({ x: c.x + dx, y: c.y }); await h.runTimers(700); }
+    assert.deepEqual(await labels(), second, 'small moves in the center stay on this ring');
+    await move({ x: c.x + 90, y: c.y });
+    await move(c);
+    await h.runTimers(600);
+    assert.deepEqual(await labels(), first, 'out and in again goes back again');
+    await h.key('Escape');
+    await release(c);
+  });
+
+  test('two quick taps in the center go back one ring', async () => {
+    await choose(await body('RD'), 'Change type');
+    const first = await labels();
+    await click('More');
+    const hub = await h.evaluate(`(() => { const r = document.querySelector('.radial-hub').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    await h.tap(hub.x, hub.y);
+    await h.tap(hub.x, hub.y);
+    assert.deepEqual(await labels(), first);
+    await h.key('Escape');
+  });
+
+  test('Escape with a part from the ring ends insert mode; with one from the insert menu it goes back to the menu', async () => {
+    const paper = { x: 1000, y: 640 };
+    const state = () => ed('[e.mode, e.pendingPlace?.type ?? null]');
+    await press(paper);
+    await move({ x: 1000, y: 540 });
+    await release({ x: 1000, y: 540 });
+    assert.deepEqual(await state(), ['insert', 'nmos']);
+    await h.tap(1000, 640);
+    await h.settle();
+    assert.deepEqual(await state(), ['insert', 'nmos'], 'the next one is in hand');
+    await h.key('Escape');
+    assert.deepEqual(await state(), ['normal', null]);
+    await h.key('i');
+    await h.key('Enter');
+    assert.equal((await state())[0], 'insert');
+    assert.ok((await state())[1]);
+    await h.key('Escape');
+    assert.deepEqual(await state(), ['insert', null], 'the menu again');
+    await h.key('Escape');
+    assert.deepEqual(await state(), ['normal', null]);
+  });
+
   test('at a corner of the page the whole ring shows, and a small move cancels', async () => {
     const corner = await h.evaluate(`(() => { const r = document.querySelector('#canvas').getBoundingClientRect(); for (let d = 6; d < 200; d += 6) { const p = { x: r.right - d, y: Math.min(r.bottom, 900) - d }; if (document.elementFromPoint(p.x, p.y)?.closest('#canvas')) return p; } return null; })()`);
     assert.ok(corner.x > 1270 || corner.y > 770, JSON.stringify(corner));

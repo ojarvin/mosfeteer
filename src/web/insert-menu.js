@@ -21,7 +21,7 @@ import { worldToClient } from './canvas-view.js';
 import { editor } from './editor-state.js';
 import { onVisibleSpan, visibleSpan } from './screen-keyboard.js';
 import { placeNetLabelAt } from './annotation-tools.js';
-import { activatePlace, applyJson, clearSymmetry, commit, setSelection, commitWireAtCursor, connectWireToTerminal, draftRoutePath, endGestureWire, markModelChanged, moveCursor, placePending, recordHistoryEntry, render, setSymmetry, snapshot, transformPendingComponent, redo, undo } from './main.js';
+import { activatePlace, activateSelect, applyJson, clearSymmetry, commit, setSelection, commitWireAtCursor, connectWireToTerminal, draftRoutePath, endGestureWire, markModelChanged, moveCursor, placePending, recordHistoryEntry, render, setSymmetry, snapshot, transformPendingComponent, redo, undo } from './main.js';
 import { cyclePortKind, endPortSequence } from './port-tool.js';
 import { usingTouch } from './touch-bar.js';
 
@@ -80,10 +80,11 @@ function pickInsertType(type) {
   return true;
 }
 
-/** Insert mode with `type` already picked: its ghost follows the cursor. */
+/** Insert mode with `type` already picked: its ghost follows the cursor. The
+ *  menu did not open for it, so Escape leaves insert mode and opens none. */
 export function beginPlacing(type) {
   activatePlace();
-  pickInsertType(type);
+  if (pickInsertType(type)) editor.pendingPlace.direct = true;
   render();
 }
 
@@ -132,13 +133,18 @@ export function onInsertKey(key, shiftKey = false) {
   if (key === 'p' && cyclePortKind()) return;
 
   // A placement ghost is pending: Enter/click commits it; Esc drops it back to
-  // the search picker so a different component can be typed.
+  // the search picker so a different component can be typed, or ends insert
+  // mode when the ghost did not come from the picker (beginPlacing).
   if (editor.pendingPlace) {
     if (key === 'Enter') {
       commit(() => placePending());
       render();
     } else if (key === 'Escape' || key === 'Backspace') {
       endPortSequence();
+      if (key === 'Escape' && editor.pendingPlace.direct) {
+        activateSelect();
+        return;
+      }
       editor.pendingPlace = null;
       clearSymmetry();
       editor.insertQuery = '';

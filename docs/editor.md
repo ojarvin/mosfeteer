@@ -170,6 +170,10 @@ A reference window's × (or Escape) hides the last one shown, keeping its
 design for Shift+V, and closes any other; with the keyboard in it, `f`
 fits it, Ctrl+C copies its picture, and Shift+V hides the windows. Its
 Clear, as the calculator's, empties it to pick a design or paste a picture.
+A part picked in the ring or with the port tool (`beginPlacing`) did not open
+the insert menu, so Escape there ends insert mode; one picked in the menu goes
+back to the menu.
+
 Escape on the drawing lets go of one thing a press: a tool's draft or a
 pending key, then the selection, then the beat strip (showing the whole
 drawing). It closes no other window. Inside a window,
@@ -237,7 +241,9 @@ the Atlas's in `atlas.js`; the geometry is in `gestures.js`. Rules:
   for clicks). The first child is in its parent's direction, so a flick that
   goes too far does what the parent stands for. One stroke opens one ring:
   a ring of children opens its own only after the pointer turns more than
-  45°, or stops and moves again (`strokeEnded`). More than ten items page.
+  45°, or stops and moves again (`strokeEnded`). A rest in the center
+  (550 ms) goes back one ring, which then shows around the pointer; the next
+  one back needs a move out to its tiles first (`goBack`). More than ten items page.
 - The whole ring stays in the window. The ring moves from the edge, but a
   flick is still measured from the press (`radialPick`).
 - What is on the paper picks the palette: `drawingDomain`.

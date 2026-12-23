@@ -97,6 +97,7 @@ export const GUIDES = Object.freeze([
       'Move to an item and let go. To close the ring with no action, let go in the center.',
       'An arrow on an item shows that it has more items. To open them, move past the item, or stay on it.',
       'One movement opens one ring. To go one ring further, turn to an item, or stop and move again.',
+      'To go back one ring, stay in the center. To go back again, move out to an item first.',
       'You can also let go on such an item. Then the ring stays open for a click.',
       'On the paper, the ring adds parts. It shows circuit parts, blocks, or gates, as the drawing has. **More** has the others.',
       'On a part, the ring turns, copies, moves, and deletes it. **Change type** has all types that it can become.',
