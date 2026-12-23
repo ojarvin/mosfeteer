@@ -1,6 +1,6 @@
 import { GRID, snap } from './grid.js';
 import { junctionPoints, normalizeBranches, pointKey, reduceBranches } from './wiring.js';
-import { samePoint } from './geometry.js';
+import { rectFromPoints, samePoint } from './geometry.js';
 
 /**
  * Auto-routing helpers. All returned points are snapped to the 40-unit grid.
@@ -704,6 +704,21 @@ const MAX_EXACT_WORK = 120e6;
 // latter alone can admit a low-work, high-memory DP at the graph limit.
 const MAX_EXACT_STATE_CELLS = 2_000_000;
 
+/** `env` with only the bodies, labels, and wires that can have an effect in
+ *  `box`: edgeWeight reads nothing more than two cells from its edge. */
+function envNear(env, box) {
+  const reach = 2 * STEP;
+  const near = (r) => r.x <= box.x + box.w + reach && r.x + r.w >= box.x - reach &&
+    r.y <= box.y + box.h + reach && r.y + r.h >= box.y - reach;
+  return {
+    ...env,
+    rects: env.rects?.filter(near),
+    labelRects: env.labelRects?.filter(near),
+    roomRects: env.roomRects?.filter(near),
+    wires: env.wires?.filter((wire) => wire.length && near(rectFromPoints(wire))),
+  };
+}
+
 function steinerTree(terminals, env) {
   const canceled = () => env?.signal?.aborted || env?.canceled?.() === true;
   const k = terminals.length;
@@ -733,7 +748,8 @@ function steinerTree(terminals, env) {
     // its padded grid merely to discover that exact DP is over budget.
     if (k > 10 || V > MAX_EXACT_VERTICES || splitCost + relaxCost > MAX_EXACT_WORK ||
         Math.pow(2, k) * V > MAX_EXACT_STATE_CELLS) return null;
-    const graph = buildGridGraph(x0, y0, x1, y1, terminals, env, canceled);
+    const graph = buildGridGraph(x0, y0, x1, y1, terminals,
+      envNear(env, { x: x0 * GRID, y: y0 * GRID, w: (x1 - x0) * GRID, h: (y1 - y0) * GRID }), canceled);
     if (!graph) return null;
     if (graphConnected(graph.adj, graph.V, graph.terminalIds, canceled)) {
       if (canceled()) return null;
@@ -961,7 +977,7 @@ function segRectDist(a, b, r) {
   const y1 = Math.max(a.y, b.y);
   const dx = x0 > r.x + r.w ? x0 - (r.x + r.w) : x1 < r.x ? r.x - x1 : 0;
   const dy = y0 > r.y + r.h ? y0 - (r.y + r.h) : y1 < r.y ? r.y - y1 : 0;
-  return Math.hypot(dx, dy);
+  return dx && dy ? Math.hypot(dx, dy) : dx + dy;
 }
 
 /** Number of body segments that pass within a grid cell of a component bbox

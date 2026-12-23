@@ -18,7 +18,7 @@ import { captureComponentTerminalPositions, captureNetTerminalPositions, compone
 import { TRANSFER_FUNCTION_ROLE, isTransferFunction } from './transfer-function.js';
 import { getSymbol, symbolTypeNames } from './components/index.js';
 import { GRID, onGrid, snap, ceilGrid } from './grid.js';
-import { applyTransform, fmt, rectsOverlap } from './geometry.js';
+import { fmt, rectsOverlap } from './geometry.js';
 import { balancedCrossCoupling, gateBodyCrossingAllowed, segThroughInterior, smartRoute } from './router.js';
 import { crossNetOverlaps } from './wiring.js';
 import { unroutedPins, unroutedText } from './unrouted-pins.js';
@@ -68,16 +68,6 @@ function routeNet(circuit, net) {
  *  refusing the edit when one cannot follow. */
 function rerouteNetsFor(circuit, refs, moved, options = {}) {
   if (rerouteTouchedNets(circuit, refs, moved, options) !== null) throw new Error('unable to route wire safely');
-}
-
-/** Outward direction from a component body toward a world terminal pin
- *  (Circuit#_pinDir, by the pin at that point). */
-function pinDir(c, wx, wy) {
-  const t = c.terminalDefs.find((term) => {
-    const p = applyTransform(c.transform, term.x, term.y);
-    return p.x === wx && p.y === wy;
-  });
-  return c.circuit._pinDir(c, t || {}, wx, wy);
 }
 
 const FLAG_ARITY = {
@@ -299,7 +289,14 @@ function diagnosticExplanation(report) {
 /** Evaluation report used to judge whether the diagram "looks good". */
 export function evaluate(circuit) {
   const comps = [...circuit.components.values()];
-  const annotated = (c) => c.type === 'solder'; // pure annotation: no electrical body
+  // Each part with a body, and its boxes. A solder dot is an annotation: it has no body.
+  const parts = comps.filter((c) => c.type !== 'solder').map((comp) => ({ comp, body: comp.bboxWorld(), ink: comp.inkRectWorld() }));
+  const netOfPin = circuit.netsByPin();
+  // The points of the area that two boxes share.
+  const overlapPoints = (a, b) => [
+    { x: Math.max(a.x, b.x), y: Math.max(a.y, b.y) },
+    { x: Math.min(a.x + a.w, b.x + b.w), y: Math.min(a.y + a.h, b.y + b.h) },
+  ];
   const terminals = [];
   const dangling = [];
   const issues = [];
@@ -314,8 +311,8 @@ export function evaluate(circuit) {
   for (const c of comps) {
     for (const t of c.terminalDefs) {
       const w = c.terminalWorld(t.name);
-      const net = circuit.netOfTerminal({ comp: c.refdes, term: t.name });
       const ref = `${c.refdes}.${t.name}`;
+      const net = netOfPin.get(ref);
       const point = pointCopy(w);
       const pointKey = `${w.x},${w.y}`;
       if (!terminalRefsByPoint.has(pointKey)) terminalRefsByPoint.set(pointKey, []);
@@ -325,7 +322,7 @@ export function evaluate(circuit) {
         violations.push(message);
         addIssue('grid-violation', message, { refs: [ref], points: [point], location: 'terminal' });
       }
-      terminals.push({ ref: `${c.refdes}.${t.name}`, x: w.x, y: w.y, net: net ? net.id : null });
+      terminals.push({ ref, x: w.x, y: w.y, net: net ? net.id : null });
       // Symbols such as schematic blocks and signal-flow operators can expose
       // optional pins. Their bodies still participate in overlap/body checks.
       if (!net && !c.def.allowFloatingTerminals) {
@@ -352,23 +349,14 @@ export function evaluate(circuit) {
     return message;
   });
   const overlaps = [];
-  for (let i = 0; i < comps.length; i++) {
-    for (let j = i + 1; j < comps.length; j++) {
-      if (annotated(comps[i]) || annotated(comps[j])) continue;
-      const a = comps[i].bboxWorld();
-      const b = comps[j].bboxWorld();
-      if (rectsOverlap(a, b)) {
-        const refs = [comps[i].refdes, comps[j].refdes];
-        const message = refs.join('/');
-        overlaps.push(message);
-        addIssue('component-overlap', `overlapping bboxes ${message}`, {
-          refs,
-          points: [
-            { x: Math.max(a.x, b.x), y: Math.max(a.y, b.y) },
-            { x: Math.min(a.x + a.w, b.x + b.w), y: Math.min(a.y + a.h, b.y + b.h) },
-          ],
-        });
-      }
+  for (let i = 0; i < parts.length; i++) {
+    for (let j = i + 1; j < parts.length; j++) {
+      const [a, b] = [parts[i], parts[j]];
+      if (!rectsOverlap(a.body, b.body)) continue;
+      const refs = [a.comp.refdes, b.comp.refdes];
+      const message = refs.join('/');
+      overlaps.push(message);
+      addIssue('component-overlap', `overlapping bboxes ${message}`, { refs, points: overlapPoints(a.body, b.body) });
     }
   }
   // A joined supply bar shows one of its supplies' labels; the hidden ones
@@ -399,38 +387,34 @@ export function evaluate(circuit) {
       malformed(`net label ${label.id} does not touch drawable net ${net.id}`);
     }
   }
-  const overlapPoints = (a, b) => [
-    { x: Math.max(a.x, b.x), y: Math.max(a.y, b.y) },
-    { x: Math.min(a.x + a.w, b.x + b.w), y: Math.min(a.y + a.h, b.y + b.h) },
-  ];
   // Overlaps are what the reader sees: a label's text against a part's
   // strokes and shapes, or another label's text. Grid-rounded label boxes are placement
   // aids and routinely overlap without anything touching.
-  for (const label of labels) {
-    const labelBox = label.inkRect();
-    for (const comp of comps) {
-      if (annotated(comp)) continue;
+  const labelBoxes = labels.map((label) => label.inkRect());
+  labels.forEach((label, index) => {
+    const labelBox = labelBoxes[index];
+    for (const { comp, ink } of parts) {
+      if (!rectsOverlap(labelBox, ink)) continue;
       // A transfer function's equation is drawn inside its own box.
       if (label.role === TRANSFER_FUNCTION_ROLE && label.owner === comp.refdes) continue;
       if (!comp.inkTouches(labelBox)) continue;
-      const compBox = comp.inkRectWorld();
       const message = `label ${label.id} overlaps ${comp.refdes}(${comp.type})`;
       labelComponentOverlaps.push(message);
       addIssue('label-component-overlap', message, {
         refs: [label.id, comp.refdes],
-        points: overlapPoints(labelBox, compBox),
+        points: overlapPoints(labelBox, ink),
         labelId: label.id,
         componentRef: comp.refdes,
       });
     }
-  }
+  });
   for (let i = 0; i < labels.length; i++) {
     const a = labels[i];
-    const aBox = a.inkRect();
+    const aBox = labelBoxes[i];
     for (let j = i + 1; j < labels.length; j++) {
-      const b = labels[j];
-      const bBox = b.inkRect();
+      const bBox = labelBoxes[j];
       if (!rectsOverlap(aBox, bBox)) continue;
+      const b = labels[j];
       const refs = [a.id, b.id];
       const message = `labels ${refs.join('/')} overlap`;
       labelOverlaps.push(message);
@@ -454,25 +438,23 @@ export function evaluate(circuit) {
   for (const net of circuit.nets.values()) {
     nets.push({ id: net.id, name: net.name, n: net.terminals.length, length: net.length() });
   }
-  const gatePassagesForNet = (net) => {
-    const passages = [];
-    for (const comp of comps) {
-      const gate = comp.terminalDefs.find((t) => t.direction === 'gate');
-      if (!gate) continue;
-      const gateNet = circuit.netOfTerminal({ comp: comp.refdes, term: gate.name });
-      if (gateNet?.id !== net.id) continue;
-      const point = comp.terminalWorld(gate.name);
-      passages.push({ rect: comp.bboxWorld(), point, dir: pinDir(comp, point.x, point.y) });
-    }
-    return passages.length >= 2 ? passages : [];
-  };
+  // Each net's MOS gates: its passages through the bodies when it has two or more.
+  const gatesOfNet = new Map();
+  for (const { comp, body } of parts) {
+    const gate = comp.terminalDefs.find((t) => t.direction === 'gate');
+    const net = gate && netOfPin.get(`${comp.refdes}.${gate.name}`);
+    if (!net) continue;
+    const point = comp.terminalWorld(gate.name);
+    if (!gatesOfNet.has(net)) gatesOfNet.set(net, []);
+    gatesOfNet.get(net).push({ rect: body, point, dir: circuit._pinDir(comp, gate, point.x, point.y) });
+  }
   // Wires running through the strict interior of a component's bounding box.
   // A shared MOS gate bus is the intentional exception: it can enter the body
   // on a gate axis when at least two MOS gates belong to that same physical net.
   const boxViolations = [];
   const diagonalViolations = [];
   for (const net of circuit.nets.values()) {
-    const gateEnv = { gatePassages: gatePassagesForNet(net) };
+    const gateEnv = { gatePassages: gatesOfNet.get(net) || [] };
     for (const pts of evaluationPaths(net)) {
       for (let i = 1; i < pts.length; i++) {
         const a = pts[i - 1];
@@ -487,12 +469,9 @@ export function evaluate(circuit) {
             netId: net.id,
           });
         }
-        for (const comp of comps) {
+        for (const { comp, body } of parts) {
           // A part drawn under the wires lets them cross it.
-          if (annotated(comp) || comp.behindWires) continue;
-          const compBox = comp.bboxWorld();
-          if (segThroughInterior(a, b, compBox) &&
-              !gateBodyCrossingAllowed(a, b, compBox, gateEnv)) {
+          if (segThroughInterior(a, b, body) && !comp.behindWires && !gateBodyCrossingAllowed(a, b, body, gateEnv)) {
             const message = `net ${net.id} seg (${a.x},${a.y})-(${b.x},${b.y}) through ${comp.refdes}(${comp.type}) bbox`;
             boxViolations.push(message);
             addIssue('wire-through-body', message, {

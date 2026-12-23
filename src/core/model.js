@@ -4523,7 +4523,8 @@ export class Circuit {
 
   /** Remove each net highlight. Returns how many groups were highlighted. */
   clearNetHighlights() {
-    const count = [...this.netHighlights.keys()].filter((key) => this._liveNetGroups().has(key)).length;
+    const live = this._liveNetGroups();
+    const count = [...this.netHighlights.keys()].filter((key) => live.has(key)).length;
     this.netHighlights.clear();
     return count;
   }
@@ -5877,6 +5878,15 @@ export class Circuit {
 
   /** Net whose terminal list contains the given terminal, if any. */
   netOfTerminal(ref) {
+  /** Each connected pin, `COMP.TERM`, with its net: netOfTerminal for many pins. */
+  netsByPin() {
+    const nets = new Map();
+    for (const net of this.nets.values()) {
+      for (const { comp, term } of net.terminals) if (!nets.has(`${comp}.${term}`)) nets.set(`${comp}.${term}`, net);
+    }
+    return nets;
+  }
+
     const { comp, term } = typeof ref === 'string' ? parseTermRef(ref) : ref;
     for (const net of this.nets.values()) {
       if (net.terminals.some((t) => t.comp === comp && t.term === term)) return net;
@@ -7546,10 +7556,10 @@ export class Circuit {
     return best;
   }
 
-  _repairNetLabels(net) {
+  _repairNetLabels(net, labels = [...this.labels.values()].filter((label) => label.netId === net.id)) {
+    if (!labels.length) return;
     const paths = net.paths().filter((path) => path.length >= 2);
-    for (const label of [...this.labels.values()]) {
-      if (label.netId !== net.id) continue;
+    for (const label of labels) {
       const anchor = label.anchorWorld();
       if (paths.length && this.netLabelFits(label, anchor, label.netSide, net)) continue;
       const replacement = this._nearestNetPathAttachment(net, anchor, label.netSide);
@@ -7658,6 +7668,7 @@ export class Circuit {
           for (const point of [path[0], path.at(-1)]) {
             const key = `${point.x},${point.y}`;
             if (!endpointNets.has(key)) endpointNets.set(key, []);
+      const connected = this.netsByPin();
             endpointNets.get(key).push(net);
           }
         }
@@ -7667,7 +7678,7 @@ export class Circuit {
       // endpoint membership before distinct net pieces are merged.
       for (const component of this.components.values()) {
         for (const terminal of component.worldTerminals()) {
-          if (this.netOfTerminal({ comp: component.refdes, term: terminal.name })) continue;
+          if (connected.has(`${component.refdes}.${terminal.name}`)) continue;
           const candidates = endpointNets.get(`${terminal.x},${terminal.y}`) || [];
           const target = candidates.find((net) => this.nets.get(net.id) === net);
           if (!target) continue;
@@ -7904,6 +7915,12 @@ export class Circuit {
   /**
    * The routing algorithm places an ACTUAL `solder` component at each junction
    * where >=3 branches of a net meet (the shared point of the balanced path
+    const labelsOf = new Map();
+    for (const label of this.labels.values()) {
+      if (!label.netId) continue;
+      if (!labelsOf.has(label.netId)) labelsOf.set(label.netId, []);
+      labelsOf.get(label.netId).push(label);
+    }
    * layout). Idempotent: a point already carrying a solder (manual or prior) is
    * left alone. Auto-placed solders are tagged with value "junction" so a later
    * pass can drop the ones whose junction no longer exists (for example after moving
@@ -7912,7 +7929,7 @@ export class Circuit {
    */
   syncJunctionSolders() {
     for (const net of this.nets.values()) {
-      this._repairNetLabels(net);
+      this._repairNetLabels(net, labelsOf.get(net.id) || []);
       // Diagonal permission is a property of the drawn segments, not a sticky
       // net-wide mode: joins or edits that leave no diagonal clear it.
       net.allowDiagonal = this._explicitBranches(net).some(pathHasDiagonal);

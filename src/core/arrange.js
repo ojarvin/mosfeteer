@@ -38,15 +38,6 @@ function ownedLabels(circuit) {
   return byOwner;
 }
 
-/** A pin's net in `circuit`, or null. */
-function pinNets(circuit) {
-  const nets = new Map();
-  for (const net of circuit.nets.values()) {
-    for (const t of net.terminals) if (!nets.has(`${t.comp}.${t.term}`)) nets.set(`${t.comp}.${t.term}`, net);
-  }
-  return nets;
-}
-
 /**
  * How a match draws the parts `refs`: `{ parts, labels, nets, offset, cost }`.
  * `parts` maps each part to its transform there, `labels` each part to its
@@ -138,7 +129,7 @@ function searchContext(circuit, refs) {
   const wanted = new Set(refs);
   return {
     labelsOf: (c) => { if (!labelCache.has(c)) labelCache.set(c, ownedLabels(c)); return labelCache.get(c); },
-    netsOf: (c) => { if (!netCache.has(c)) netCache.set(c, pinNets(c)); return netCache.get(c); },
+    netsOf: (c) => { if (!netCache.has(c)) netCache.set(c, c.netsByPin()); return netCache.get(c); },
     targetNets: [...circuit.nets.values()].filter((net) => net.terminals.some((t) => wanted.has(t.comp))),
   };
 }
@@ -496,7 +487,7 @@ export function cellsIn(circuit, refs, patterns) {
     }
   }
   // A rail symbol goes with the cell it is wired to.
-  const nets = pinNets(circuit);
+  const nets = circuit.netsByPin();
   for (const ref of parts) {
     const component = circuit.components.get(ref);
     if (used.has(ref) || !isReferenceMarker(component)) continue;
@@ -544,9 +535,9 @@ function railGroups(circuit) {
  *  pattern has on rails (a pair's sources meet at a tail, never a rail; a
  *  mirror's meet at one). The pattern's unconnected pins say nothing. */
 function railsAgree(pattern, match, circuit) {
-  const patternNets = pinNets(pattern.circuit);
+  const patternNets = pattern.circuit.netsByPin();
   const patternRails = railGroups(pattern.circuit);
-  const nets = pinNets(circuit);
+  const nets = circuit.netsByPin();
   const rails = railGroups(circuit);
   for (const ref of pattern.refs) {
     const to = match.parts.get(ref);
@@ -589,7 +580,7 @@ function pinPairs(pins, netOf) {
 export function cellDrawing(circuit, cell, sources, { exact = false } = {}) {
   const cellParts = [...cell.map.values()];
   const rails = cell.refs.filter((ref) => !cellParts.includes(ref));
-  const nets = pinNets(circuit);
+  const nets = circuit.netsByPin();
   const pins = cellParts.flatMap((ref) => circuit.components.get(ref).terminalDefs.map((t) => `${ref}.${t.name}`));
   const ownNet = (pin) => (nets.has(pin) ? circuit.netGroupKey(nets.get(pin)) : null);
   const ownPairs = pinPairs(pins, ownNet);
@@ -597,7 +588,7 @@ export function cellDrawing(circuit, cell, sources, { exact = false } = {}) {
   const ways = [];
   for (const [rank, source] of sources.entries()) {
     const exclude = source.circuit === circuit ? cell.refs : [];
-    const sourceNets = pinNets(source.circuit);
+    const sourceNets = source.circuit.netsByPin();
     const sourceRails = railGroups(source.circuit);
     for (const match of findTopology(cell.pattern.circuit, cell.pattern.refs, source.circuit, { exclude })) {
       if (!railsAgree(cell.pattern, match, source.circuit)) continue;
