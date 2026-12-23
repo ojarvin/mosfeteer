@@ -20,7 +20,7 @@ import { GRID, ceilGrid, floorGrid, snap } from './grid.js';
 import { complementKey, isComplementPhase, isTexSource, phaseKey, samePhase, switchPhases, switchStateAt, switchesOf } from './beats.js';
 import { plainTexText } from './render.js';
 import { plainNameText } from './tex-markup.js';
-import { LabelInstance, normalizeTimingSpec } from './model.js';
+import { LabelInstance, normalizeTimingSpec, renamedTimingRow } from './model.js';
 import { coreBounds } from './figures.js';
 import { COLOR_PALETTE, colorToken } from './style.js';
 
@@ -539,17 +539,6 @@ export function timingPhaseNamed(phases, name) {
   return phase;
 }
 
-/**
- * The design's timing diagram: its rows' waves, edge shifts, analog values
- * and heights (Maps by phase key), their order, its own signals, its slot
- * width and non-overlap setting ('auto', 'none', or pairs of phase keys),
- * its arrows, marks, spans and breaks -- as the design keeps them
- * (`Circuit#timing`), else (a design from before) as drawn. With them, the
- * drawn diagram, if any (`drawn`): its annotations' `ids`, where it stands
- * ({ x, y }), and which of its notes wait for an edge that has gone
- * (`missing`). `drawing` reads the drawn diagram alone. Null when there is
- * none.
- */
 /** Each row's wave by its phase: bits, edge shifts, an analog row's values
  *  (and whether they hold), a bus row's words, a height, and a color. */
 function rowWaves(rows) {
@@ -570,6 +559,17 @@ function rowWaves(rows) {
   return waves;
 }
 
+/**
+ * The design's timing diagram: its rows' waves, edge shifts, analog values
+ * and heights (Maps by phase key), their order, its own signals, its slot
+ * width and non-overlap setting ('auto', 'none', or pairs of phase keys),
+ * its arrows, marks, spans and breaks -- as the design keeps them
+ * (`Circuit#timing`), else (a design from before) as drawn. With them, the
+ * drawn diagram, if any (`drawn`): its annotations' `ids`, where it stands
+ * ({ x, y }), and which of its notes wait for an edge that has gone
+ * (`missing`). `drawing` reads the drawn diagram alone. Null when there is
+ * none.
+ */
 export function existingTimingDiagram(circuit, { drawing = false } = {}) {
   const drawn = drawnTimingDiagram(circuit);
   const spec = drawing ? null : circuit.timing;
@@ -881,18 +881,7 @@ export function renameTimingSignal(circuit, from, to) {
   if (taken) throw new Error(`the diagram has ${plainNameText(taken.source)} already`);
   // A design from before keeps only the drawn diagram: set it first.
   if (!circuit.timing) setTimingDiagram(circuit);
-  const spec = circuit.timing;
-  const ours = (row) => samePhase(row, phase.key);
-  const edge = (ref) => (ours(ref.row) ? { ...ref, row: key } : ref);
-  const ends = (item) => ({ ...item, from: edge(item.from), to: edge(item.to) });
-  circuit.timing = normalizeTimingSpec({
-    ...spec,
-    rows: spec.rows.map((row) => (ours(row.phase) ? { ...row, source, phase: key } : row)),
-    ...(Array.isArray(spec.gaps) ? { gaps: spec.gaps.map((pair) => pair.map((row) => (ours(row) ? key : row))) } : {}),
-    ...(spec.arrows ? { arrows: spec.arrows.map(ends) } : {}),
-    ...(spec.spans ? { spans: spec.spans.map(ends) } : {}),
-    ...(spec.marks ? { marks: spec.marks.map(edge) } : {}),
-  });
+  circuit.timing = renamedTimingRow(circuit.timing, phase.key, key, source);
   if (drawnTimingDiagram(circuit)) annotateTimingDiagram(circuit);
   return { from: phase.source, to: source };
 }
@@ -1202,7 +1191,7 @@ function drawNotes(circuit, notes, layout, origin, settings) {
   for (const { index, text, x0, x1, y, place } of layout.spans) {
     const ref = notes.spans[index].from;
     // A narrow span is pointed at from outside, an arrow at each end.
-    const narrow = x1 - x0 < 3 * GRID;
+    const narrow = isNarrow({ x0, x1 });
     const color = ink(notes.spans[index]);
     if (!narrow) shape('line', [at({ x: x0, y }), at({ x: x1, y })], 'span', ref, index, { arrowhead: 'both', ...color });
     else {

@@ -20,7 +20,7 @@ import { busGroupName, busGroupsWithin, busWidth, isBusName, netNameParts, netNa
 import { DEFAULT_INK, LABEL_FONT_SIZES, TABLE_RULE_ROOM_EM, colorToken, labelFontSize, strokeWidth } from './style.js';
 import { cloneLiteralPath, clonePath, crossNetOverlaps, hasPositiveBranchOverlap, joinBranchEnds, junctionPoints, normalizePath, pathLength, pointOnPath, reduceBranches, samePolylineSet, splitBranchAt, splitByComponent, validateWiring, wireSegments } from './wiring.js';
 import { bentPolyline, curvedArrowGeometry, defaultArrowhead, normalizeArrowhead, polylineArrowheadStyles, polylineArrowheadValue, timingBreakGeometry } from './line-style.js';
-import { SWITCH_TYPES, beatsFromJSON, beatsToJSON, renameBeatHighlightKey, renameBeatObject, carryBeatSwitchKey, isTexSource, switchGroupKey, switchKeyFor, switchState, switchesOf, complementSwitches, invertBeatSwitchKey } from './beats.js';
+import { SWITCH_TYPES, beatsFromJSON, beatsToJSON, renameBeatHighlightKey, renameBeatObject, carryBeatSwitchKey, isTexSource, samePhase, switchGroupKey, switchKeyFor, switchState, switchesOf, complementSwitches, invertBeatSwitchKey } from './beats.js';
 import { TRANSFER_FUNCTION_ROLE, TRANSFER_FUNCTION_TYPES, ditherValueText, gainDisplay, gainFitsInside, isCoefficientBlock, isRateChanger, parseDither, parseGain, parseLevels, parseRate, parseTone, readTransferFunction, toneValueText, transferFunctionDisplay, transferFunctionLines } from './transfer-function.js';
 import { normalizePartsTable, partsTableKey, partsTableLayout } from './parts-table.js';
 import { normalizeFigure } from './figures.js';
@@ -1053,6 +1053,23 @@ export function normalizeTimingSpec(spec) {
     return [{ source: row.source.slice(0, 200), ...own }];
   });
   return { ...settings, rows };
+}
+
+/** A kept timing diagram (normalizeTimingSpec) whose row `from` has the name
+ *  `source` and its key `to`. The arrows, marks, spans, and non-overlap pairs
+ *  on the row go with it. */
+export function renamedTimingRow(spec, from, to, source) {
+  const row = (key) => (samePhase(key, from) ? to : key);
+  const edge = (ref) => ({ ...ref, row: row(ref.row) });
+  const ends = (item) => ({ ...item, from: edge(item.from), to: edge(item.to) });
+  return normalizeTimingSpec({
+    ...spec,
+    rows: spec.rows.map((item) => (samePhase(item.phase, from) ? { ...item, source, phase: to } : item)),
+    ...(Array.isArray(spec.gaps) ? { gaps: spec.gaps.map((pair) => pair.map(row)) } : {}),
+    ...(spec.arrows ? { arrows: spec.arrows.map(ends) } : {}),
+    ...(spec.spans ? { spans: spec.spans.map(ends) } : {}),
+    ...(spec.marks ? { marks: spec.marks.map(edge) } : {}),
+  });
 }
 
 /** A timing diagram row's data, as saved: its phase, its own wave (1s and
@@ -3266,6 +3283,11 @@ export class Circuit {
     }
     const after = switchGroupKey(component);
     if (after !== before) {
+      // The last switch that leaves a phase takes the row of the timing diagram along.
+      const rows = phase && !switchesOf(this, before).length ? this.timing?.rows || [] : [];
+      if (rows.some((row) => !row.signal && samePhase(row.phase, before)) && !rows.some((row) => samePhase(row.phase, after))) {
+        this.timing = renamedTimingRow(this.timing, before, after, phase);
+      }
       const peers = switchesOf(this, after).filter((other) => other !== component);
       // The drawing keeps the switch as drawn; in beats a new complement
       // stands opposite its phase.

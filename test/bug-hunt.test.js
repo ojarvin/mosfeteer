@@ -8,6 +8,7 @@ import { Circuit } from '../src/core/model.js';
 import { evaluate, runCommand } from '../src/core/commands.js';
 import { analyzeLogic, minimalCover } from '../src/core/analysis/logic.js';
 import { renderNotes } from '../src/core/notes-markdown.js';
+import { timingMissing } from '../src/core/timing-diagram.js';
 import { breakTex, estimateTexWidth } from '../src/core/tex-break.js';
 
 const reload = (circuit) => Circuit.fromJSON(JSON.parse(JSON.stringify(circuit.toJSON())));
@@ -296,4 +297,16 @@ test('load brings the beats, the timing, and the notes of the file', () => {
   const circuit = new Circuit();
   runCommand(circuit, 'load a.json', { readTextFile: () => text });
   assert.deepEqual(circuit.toJSON(), Circuit.fromJSON(JSON.parse(text)).toJSON());
+});
+
+test('a phase that gets a new name on its switches keeps its timing row', () => {
+  const circuit = new Circuit();
+  run(circuit, 'add switch_open S1 --at 0 0', 'add switch_open S2 --at 400 0', 'add switch_open S3 --at 800 0',
+    'value S1 φ1', 'value S3 φ1', 'value S2 φ2', 'timing φ1=0110 φ2=1001 --arrow φ1:2>φ2:4', 'value S1 φA', 'value S3 φA');
+  assert.deepEqual(circuit.timing.rows.map((row) => [row.phase, row.source, row.bits]), [['φA', 'φA', '0110'], ['φ2', 'φ2', '1001']]);
+  assert.equal(circuit.timing.arrows[0].from.row, 'φA');
+  assert.deepEqual(timingMissing(circuit), []);
+  // A phase that has a row of its own keeps that row.
+  run(circuit, 'value S2 φA');
+  assert.equal(circuit.timing.rows.find((row) => row.phase === 'φA').bits, '0110');
 });

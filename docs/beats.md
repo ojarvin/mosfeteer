@@ -54,7 +54,9 @@ one (`s`, or `switch φ_{1} closed`) flips them all, in the drawing and in
 beats. Beats store positions per phase, so a switch added to a phase later
 follows its beats without edits. A switch joining a phase takes the phase's
 position; a switch starting a new phase brings its old phase's beats, so a
-phase can be renamed one switch at a time. Labeling a switch with its own
+phase can be renamed one switch at a time. The last switch to leave a phase
+brings its timing row too (wave, arrows, marks, spans), unless the new phase
+has a row already. Labeling a switch with its own
 name (`S_{3}`) takes it out of any phase.
 
 A switch's right-click menu has **Phase**, to put the selected switches on an
