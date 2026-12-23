@@ -118,8 +118,9 @@ const LABEL_EPS = 0.1; // soft: prefer channels one cell clear of label boxes
 // cells along a pair of blocks costs three cells, one segment's ROOM_COST.
 const ROOM_EDGE_COST = 0.5;
 
-/** Minimal binary heap for Dijkstra's relaxation loop. */
-class MinHeap {
+/** Minimal binary heap for Dijkstra's relaxation loop: `push(priority, value)`,
+ *  and `pop()` gives the `[priority, value]` of the least priority. */
+export class MinHeap {
   constructor() {
     this.a = [];
   }

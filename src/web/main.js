@@ -106,7 +106,7 @@ import { beginPorts, installPortTool } from './port-tool.js';
 import { noteSelectionForTips, openArrangePicker } from './arrange-ui.js';
 import { toggleRouteMode, toggleTheme, setGrid, setCrosshair, setGuides, syncModeToolbarOverflow, installToolbarUi, closeRailFlyouts, closeToolbarMenu } from './toolbar-ui.js';
 import { installNetBeams, mountNetBeams, syncNetBeams } from './net-beams.js';
-import { installWireSweep } from './wire-sweep.js';
+import { installPowerOn } from './power-on.js';
 import { installPictureTheme } from './picture-theme.js';
 import { axisPlacement, cycleSymmetryAxis, mirrorRecordedEdit, mountSymmetryAxis, renderWaitsForMirror, syncSymmetryAxis } from './symmetry-axis.js';
 import { acceptArrangeSuggestion, dismissArrangeSuggestion, installArrangeSuggestions, mountArrangeSuggestion, noteDrawingEdit, noteDrawingReplaced, syncArrangeSuggestion } from './arrange-suggest.js';
@@ -8497,7 +8497,7 @@ clearCheckButtonEl?.addEventListener('click', () => {
 // above has been declared.
 installToolbarUi();
 installNetBeams();
-installWireSweep();
+installPowerOn();
 installPictureTheme();
 installArrangeSuggestions();
 

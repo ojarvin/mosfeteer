@@ -1,6 +1,6 @@
 /** Motion that decorates without making anyone wait, with animations on:
- *  a key or a press during a view's move lands it at once, and the wire
- *  sweep a design opens with gives way to the first press. */
+ *  a key or a press during a view's move lands it at once, and the
+ *  current a design opens with gives way to the first press. */
 
 import { describe, before, after, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -38,14 +38,14 @@ describe('motion that never waits', { skip: browserSkip() }, () => {
     assert.ok(near(await view(), await fitted()), 'landed at the fit');
   });
 
-  test('the wire sweep a design opens with gives way to the first press', async () => {
+  test('the current a design opens with gives way to the first press', async () => {
     await h.open('other');
-    await h.until(`!!document.querySelector('#canvas .wire-sweep')`, 3000);
+    await h.until(`!!document.querySelector('#canvas .power-on')`, 3000);
     const at = await h.evaluate(`(() => { const r = document.getElementById('canvas').getBoundingClientRect(); return { x: r.left + 40, y: r.bottom - 40 }; })()`);
     await h.mouse('mousePressed', at.x, at.y);
     await h.mouse('mouseReleased', at.x, at.y);
-    // Faded out, not run to its end: gone well before its 1.8 s crossing.
-    await h.until(`!document.querySelector('#canvas .wire-sweep')`, 600);
+    // Faded out, not run to its end: gone well before its end.
+    await h.until(`!document.querySelector('#canvas .power-on')`, 600);
   });
   test('a pan drops the glass blur from press to release, however still it is held, and the blur fades back in with the dimmed chrome', async () => {
     await h.open('amp');

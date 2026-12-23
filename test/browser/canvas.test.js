@@ -402,22 +402,25 @@ describe('canvas editing', { skip: browserSkip() }, () => {
   });
 });
 
-describe('the sweep along a design\'s wires', { skip: browserSkip() }, () => {
-  test('a design shown sweeps its wires once with light and leaves no trace; reduced motion skips it', async () => {
+describe('the current a design opens with', { skip: browserSkip() }, () => {
+  test('a design shown dims, the current lights it up along its wires, and nothing of it stays; reduced motion skips it', async () => {
     const h = await start({ docs: { amp: amplifier() } });
     try {
       await h.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
       await h.open('amp');
-      await h.until(`!!document.querySelector('svg.wire-sweep path[stroke^="url"]')`, 5000);
-      // It runs over the drawing's own wire ink, in the drawing's frame.
-      assert.equal(await h.evaluate(`document.querySelector('svg.wire-sweep path:last-child').getAttribute('d') === document.querySelector('#canvas svg path.wire-ink, .canvas svg path.wire-ink')?.getAttribute('d')`), true);
-      assert.equal(await h.evaluate(`document.querySelector('svg.wire-sweep').getAttribute('viewBox') === document.querySelector('svg.wire-sweep').parentNode.querySelector('svg:not(.wire-sweep):not(.math-layer)').getAttribute('viewBox')`), true);
-      await h.until(`!document.querySelector('svg.wire-sweep')`, 5000);
+      await h.until(`!!document.querySelector('.canvas canvas.power-on')`, 5000);
+      // Over the pane, in its pixels, and out of the pointer's way.
+      const layer = await h.evaluate(`(() => { const c = document.querySelector('canvas.power-on'); const r = c.getBoundingClientRect(); const p = document.getElementById('canvas').getBoundingClientRect(); return { size: [r.width, r.height], pane: [p.width, p.height], events: getComputedStyle(c).pointerEvents }; })()`);
+      assert.ok(Math.abs(layer.size[0] - layer.pane[0]) <= 2 && Math.abs(layer.size[1] - layer.pane[1]) <= 2, JSON.stringify(layer));
+      assert.equal(layer.events, 'none');
+      // The veil goes down, and the accent of the current shows on it.
+      await h.until(`(() => { const c = document.querySelector('canvas.power-on'); if (!c) return false; const { data } = c.getContext('2d').getImageData(0, 0, c.width, c.height); let glow = 0; for (let i = 0; i < data.length; i += 4) if (data[i + 3] > 200 && data[i + 1] - data[i] > 60) glow++; return data[3] > 200 && glow > 50; })()`, 3000);
+      await h.until(`!document.querySelector('canvas.power-on')`, 5000);
       await h.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
       await h.evaluate(`window.__load(${JSON.stringify(amplifier())})`);
       await h.runTimers(1000);
       await h.settle();
-      assert.equal(await h.evaluate(`!!document.querySelector('svg.wire-sweep')`), false);
+      assert.equal(await h.evaluate(`!!document.querySelector('canvas.power-on')`), false);
       assert.deepEqual(h.exceptions(), []);
     } finally {
       await h.stop();

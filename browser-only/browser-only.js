@@ -41104,6 +41104,7 @@ bestScore = s;
 }
 return best;
 }
+__exports.MinHeap = MinHeap;
 };
 
 __modules["src/core/save-history.js"] = function (__require, __exports) {
@@ -72947,7 +72948,7 @@ let beginPorts, installPortTool; __bind(() => { ({ beginPorts, installPortTool }
 let noteSelectionForTips, openArrangePicker; __bind(() => { ({ noteSelectionForTips, openArrangePicker } = __require("src/web/arrange-ui.js")); });
 let toggleRouteMode, toggleTheme, setGrid, setCrosshair, setGuides, syncModeToolbarOverflow, installToolbarUi, closeRailFlyouts, closeToolbarMenu; __bind(() => { ({ toggleRouteMode, toggleTheme, setGrid, setCrosshair, setGuides, syncModeToolbarOverflow, installToolbarUi, closeRailFlyouts, closeToolbarMenu } = __require("src/web/toolbar-ui.js")); });
 let installNetBeams, mountNetBeams, syncNetBeams; __bind(() => { ({ installNetBeams, mountNetBeams, syncNetBeams } = __require("src/web/net-beams.js")); });
-let installWireSweep; __bind(() => { ({ installWireSweep } = __require("src/web/wire-sweep.js")); });
+let installPowerOn; __bind(() => { ({ installPowerOn } = __require("src/web/power-on.js")); });
 let installPictureTheme; __bind(() => { ({ installPictureTheme } = __require("src/web/picture-theme.js")); });
 let axisPlacement, cycleSymmetryAxis, mirrorRecordedEdit, mountSymmetryAxis, renderWaitsForMirror, syncSymmetryAxis; __bind(() => { ({ axisPlacement, cycleSymmetryAxis, mirrorRecordedEdit, mountSymmetryAxis, renderWaitsForMirror, syncSymmetryAxis } = __require("src/web/symmetry-axis.js")); });
 let acceptArrangeSuggestion, dismissArrangeSuggestion, installArrangeSuggestions, mountArrangeSuggestion, noteDrawingEdit, noteDrawingReplaced, syncArrangeSuggestion; __bind(() => { ({ acceptArrangeSuggestion, dismissArrangeSuggestion, installArrangeSuggestions, mountArrangeSuggestion, noteDrawingEdit, noteDrawingReplaced, syncArrangeSuggestion } = __require("src/web/arrange-suggest.js")); });
@@ -79716,7 +79717,7 @@ render();
 });
 installToolbarUi();
 installNetBeams();
-installWireSweep();
+installPowerOn();
 installPictureTheme();
 installArrangeSuggestions();
 document.getElementById('empty-state')?.addEventListener('click', (ev) => {
@@ -85107,6 +85108,360 @@ setTimeout(() => { if (placingPort()) beginPorts(); }, 0);
 }
 function installPortTool() {
 onPartsPlaced(namePlacedPorts);
+}
+};
+
+__modules["src/web/power-on-path.js"] = function (__require, __exports) {
+__exports.inkLines = inkLines;
+__exports.currentWay = currentWay;
+let MinHeap; __bind(() => { ({ MinHeap } = __require("src/core/router.js")); });
+const SOURCES = new Set(['supply', 'input', 'inputoutput', 'voltage_source', 'current_source', 'oscillator', 'dither', 'tone', 'constant']);
+const THROUGH_PART = 160;
+const TOUCH = 1;
+const keyOf = (p) => `${Math.round(p.x / TOUCH)},${Math.round(p.y / TOUCH)}`;
+function inkLines(d) {
+const lines = [];
+let at = null;
+let start = null;
+for (const [, command, rest] of String(d || '').matchAll(/([MLCQAZ])([^MLCQAZ]*)/g)) {
+if (command === 'Z') {
+if (at && start) lines.push({ a: at, b: start });
+at = start;
+continue;
+}
+const numbers = (rest.match(/-?[\d.]+(?:e-?\d+)?/g) || []).map(Number);
+const step = { M: 2, L: 2, Q: 4, C: 6, A: 7 }[command];
+for (let i = step - 1; i < numbers.length; i += step) {
+const p = { x: numbers[i - 1], y: numbers[i] };
+if (command === 'M' && i === 1) start = p;
+else if (at && (at.x !== p.x || at.y !== p.y)) lines.push({ a: at, b: p });
+at = p;
+}
+}
+return lines;
+}
+function cutLines(lines, points) {
+const rows = new Map();
+const columns = new Map();
+const put = (map, key, value) => {
+if (!map.has(key)) map.set(key, new Set());
+map.get(key).add(value);
+};
+for (const p of [...points, ...lines.flatMap(({ a, b }) => [a, b])]) {
+put(rows, Math.round(p.y), p.x);
+put(columns, Math.round(p.x), p.y);
+}
+return lines.flatMap(({ a, b }) => {
+const level = Math.abs(a.y - b.y) < TOUCH;
+if (!level && Math.abs(a.x - b.x) >= TOUCH) return [{ a, b }];
+const [from, to] = level ? [a.x, b.x] : [a.y, b.y];
+const on = [...((level ? rows.get(Math.round(a.y)) : columns.get(Math.round(a.x))) || [])]
+.filter((v) => v > Math.min(from, to) + TOUCH && v < Math.max(from, to) - TOUCH)
+.sort((u, v) => (from < to ? u - v : v - u));
+const stops = [a, ...on.map((v) => (level ? { x: v, y: a.y } : { x: a.x, y: v })), b];
+return stops.slice(1).map((p, i) => ({ a: stops[i], b: p }));
+});
+}
+function currentWay(lines, parts) {
+const pieces = cutLines(lines, parts.flatMap((part) => part.pins));
+const nodes = new Map();
+const nodeOf = (p) => {
+const key = keyOf(p);
+if (!nodes.has(key)) nodes.set(key, { x: p.x, y: p.y, at: Infinity, links: [] });
+return nodes.get(key);
+};
+const link = (a, b, length) => { a.links.push([b, length]); b.links.push([a, length]); };
+const wires = pieces.map(({ a, b }) => {
+const wire = { a: nodeOf(a), b: nodeOf(b), length: Math.hypot(b.x - a.x, b.y - a.y) };
+link(wire.a, wire.b, wire.length);
+return wire;
+});
+const pinned = parts.map((part) => ({ ...part, pins: part.pins.map(nodeOf) }));
+for (const { pins } of pinned) {
+for (const pin of pins.slice(1)) link(pins[0], pin, Math.min(THROUGH_PART, Math.hypot(pin.x - pins[0].x, pin.y - pins[0].y)));
+}
+const flow = (starts) => {
+const heap = new MinHeap();
+for (const [node, at] of starts) if (at < node.at) { node.at = at; heap.push(at, node); }
+while (heap.size) {
+const [f, node] = heap.pop();
+if (f > node.at) continue;
+for (const [next, length] of node.links) {
+if (f + length >= next.at) continue;
+next.at = f + length;
+heap.push(next.at, next);
+}
+}
+};
+flow(pinned.filter((part) => SOURCES.has(part.type)).flatMap((part) => part.pins.map((pin) => [pin, 0])));
+const all = [...nodes.values()].sort((p, q) => p.x - q.x || p.y - q.y);
+const reached = all.reduce((most, node) => (node.at < Infinity ? Math.max(most, node.at) : most), 0);
+const left = all[0]?.x ?? 0;
+const width = (all.at(-1)?.x ?? 0) - left;
+for (const node of all) if (node.at === Infinity) flow([[node, width ? ((node.x - left) / width) * (reached / 2) : 0]]);
+const runs = [];
+for (const { a, b, length } of wires) {
+const met = Math.max(0, Math.min(length, (length + b.at - a.at) / 2));
+const middle = length ? { x: a.x + ((b.x - a.x) * met) / length, y: a.y + ((b.y - a.y) * met) / length } : a;
+if (met > 0) runs.push({ a: { x: a.x, y: a.y }, b: middle, from: a.at, to: a.at + met });
+if (met < length) runs.push({ a: { x: b.x, y: b.y }, b: middle, from: b.at, to: b.at + length - met });
+}
+const arrivals = new Map(pinned.filter((part) => part.pins.length).map((part) => {
+const first = part.pins.reduce((best, pin) => (pin.at < best.at ? pin : best));
+return [part.ref, { at: first.at, x: first.x, y: first.y }];
+}));
+const end = runs.reduce((most, run) => Math.max(most, run.to), all.reduce((most, node) => Math.max(most, node.at), 0));
+return { runs, parts: arrivals, end };
+}
+};
+
+__modules["src/web/power-on.js"] = function (__require, __exports) {
+__exports.installPowerOn = installPowerOn;
+let canvasEl; __bind(() => { ({ canvasEl } = __require("src/web/elements.js")); });
+let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
+let onDocumentShown; __bind(() => { ({ onDocumentShown } = __require("src/web/main.js")); });
+let reducedMotion; __bind(() => { ({ reducedMotion } = __require("src/web/motion.js")); });
+let easeInOut, easeOut; __bind(() => { ({ easeInOut, easeOut } = __require("src/web/easing.js")); });
+let currentWay, inkLines; __bind(() => { ({ currentWay, inkLines } = __require("src/web/power-on-path.js")); });
+const DELAY_MS = 120;
+const DIM_MS = 200;
+const RUN_MIN_MS = 1000;
+const RUN_MAX_MS = 1900;
+const RUN_MS_PER_UNIT = 0.35;
+const COOL_MS = 520;
+const LIGHT_MS = 300;
+const RING_MS = 460;
+const VEIL = 0.88;
+const HEATS = 8;
+const MAX_PIECES = 5000;
+let show = null;
+function stop({ fade = false } = {}) {
+if (!show) return;
+cancelAnimationFrame(show.frame);
+clearTimeout(show.timer);
+const { layer } = show;
+if (layer && fade) {
+layer.style.transition = 'opacity 120ms ease-out';
+layer.style.opacity = '0';
+setTimeout(() => layer.remove(), 120);
+} else layer?.remove();
+show.unlisten?.();
+show = null;
+}
+function shapePath(el, toDrawing) {
+const n = (name) => Number(el.getAttribute(name)) || 0;
+let path = null;
+if (el.tagName === 'path') path = new Path2D(el.getAttribute('d'));
+else if (el.tagName === 'polygon' || el.tagName === 'polyline') path = new Path2D(`M ${el.getAttribute('points')}${el.tagName === 'polygon' ? ' Z' : ''}`);
+else if (el.tagName === 'line') path = new Path2D(`M ${n('x1')} ${n('y1')} L ${n('x2')} ${n('y2')}`);
+else if (el.tagName === 'rect') {
+path = new Path2D();
+path.rect(n('x'), n('y'), n('width'), n('height'));
+} else if (el.tagName === 'circle' || el.tagName === 'ellipse') {
+path = new Path2D();
+path.ellipse(n('cx'), n('cy'), n('r') || n('rx'), n('r') || n('ry'), 0, 0, 2 * Math.PI);
+}
+const own = path && el.getScreenCTM();
+if (!own) return null;
+const placed = new Path2D();
+placed.addPath(path, toDrawing.multiply(own));
+return placed;
+}
+function litBoxes(circuit) {
+const parts = new Map([...circuit.components.values()].map((part) => [part.refdes, [part.bboxWorld()]]));
+const nets = new Map();
+for (const label of circuit.labels.values()) {
+let box = null;
+try { box = label.bbox(); } catch { }
+if (!box) continue;
+if (parts.has(label.owner)) parts.get(label.owner).push(box);
+else if (label.netId) nets.set(label.netId, [...(nets.get(label.netId) || []), box]);
+}
+return { parts, nets };
+}
+function score() {
+const svg = editor.canvasSvgEl;
+const { circuit } = editor;
+const inks = [...svg.querySelectorAll('path.wire-ink')];
+const lines = inks.flatMap((ink) => inkLines(ink.getAttribute('d')));
+if (!lines.length) return null;
+const parts = [...circuit.components.values()].map((part) => ({ ref: part.refdes, type: part.type, pins: part.worldTerminals().map(({ x, y }) => ({ x, y })) }));
+const way = currentWay(lines, parts);
+if (!(way.end > 0)) return null;
+const runMs = Math.min(RUN_MAX_MS, Math.max(RUN_MIN_MS, way.end * RUN_MS_PER_UNIT));
+const when = (distance) => (distance / way.end) * runMs;
+const total = way.runs.reduce((sum, run) => sum + run.to - run.from, 0);
+const size = Math.max(way.end / 90, total / MAX_PIECES);
+const pieces = way.runs.flatMap(({ a, b, from, to }) => {
+const count = Math.max(1, Math.ceil((to - from) / size));
+const at = (i) => ({ x: a.x + ((b.x - a.x) * i) / count, y: a.y + ((b.y - a.y) * i) / count });
+return Array.from({ length: count }, (_, i) => ({ a: at(i), b: at(i + 1), from: when(from + ((to - from) * i) / count), to: when(from + ((to - from) * (i + 1)) / count) }));
+}).sort((p, q) => p.from - q.from);
+const boxes = litBoxes(circuit);
+const toDrawing = svg.getScreenCTM().inverse();
+const shapes = new Map();
+for (const group of svg.querySelectorAll('g.sym[data-ref]')) {
+const list = shapes.get(group.dataset.ref) || [];
+for (const el of group.querySelectorAll('path, polygon, polyline, line, rect, circle, ellipse')) {
+const path = shapePath(el, toDrawing);
+if (path) list.push({ path, filled: el.getAttribute('fill') === 'currentColor' });
+}
+shapes.set(group.dataset.ref, list);
+}
+const lights = [...way.parts].map(([ref, arrival]) => {
+const type = circuit.components.get(ref).type;
+return { at: when(arrival.at), x: arrival.x, y: arrival.y, junction: type === 'solder', port: type === 'output', boxes: boxes.parts.get(ref) || [], shapes: shapes.get(ref) || [] };
+});
+for (const [id, list] of boxes.nets) {
+const net = circuit.nets.get(id);
+const at = Math.min(...(net?.terminals || []).map(({ comp }) => way.parts.get(comp)?.at ?? Infinity));
+if (at < Infinity) for (const box of list) lights.push({ at: when(at), x: box.x, y: box.y + box.h / 2, boxes: [box], shapes: [] });
+}
+for (const light of lights) {
+light.reach = Math.max(0, ...light.boxes.flatMap((box) => [box.x, box.x + box.w].flatMap((x) => [box.y, box.y + box.h].map((y) => Math.hypot(x - light.x, y - light.y)))));
+}
+const ink = Math.max(...inks.map((el) => parseFloat(el.getAttribute('stroke-width')) || 6));
+return { pieces, lights, ink, runMs };
+}
+function paint(now) {
+const { layer, ctx, play, colors } = show;
+const ratio = window.devicePixelRatio || 1;
+const pane = canvasEl.getBoundingClientRect();
+const frame = editor.canvasSvgEl.getScreenCTM();
+const width = Math.round(pane.width * ratio);
+const height = Math.round(pane.height * ratio);
+if (layer.width !== width || layer.height !== height) Object.assign(layer, { width, height });
+const scale = frame.a * ratio;
+const px = 1 / scale;
+const time = now - DIM_MS;
+const { runMs, pieces, lights } = play;
+const ink = Math.max(play.ink, 1.5 * px);
+ctx.setTransform(1, 0, 0, 1, 0, 0);
+ctx.globalCompositeOperation = 'source-over';
+ctx.clearRect(0, 0, width, height);
+ctx.globalAlpha = VEIL * easeOut(now / DIM_MS) * (1 - easeInOut((time - runMs * 0.55) / (runMs * 0.45 + LIGHT_MS)));
+ctx.fillStyle = colors.paper;
+ctx.fillRect(0, 0, width, height);
+if (time < 0) return;
+ctx.setTransform(scale, 0, 0, scale, (frame.e - pane.left) * ratio, (frame.f - pane.top) * ratio);
+ctx.lineCap = 'round';
+ctx.lineJoin = 'round';
+const live = new Path2D();
+const hot = Array.from({ length: HEATS }, () => new Path2D());
+const heads = [];
+for (const piece of pieces) {
+if (piece.from > time) break;
+const part = piece.to > time ? (time - piece.from) / (piece.to - piece.from) : 1;
+const x = piece.a.x + (piece.b.x - piece.a.x) * part;
+const y = piece.a.y + (piece.b.y - piece.a.y) * part;
+if (part < 1) heads.push({ x, y });
+const heat = 1 - (time - piece.from) / COOL_MS;
+for (const path of heat > 0 ? [live, hot[Math.min(HEATS - 1, Math.floor(heat * HEATS))]] : [live]) {
+path.moveTo(piece.a.x, piece.a.y);
+path.lineTo(x, y);
+}
+}
+ctx.globalCompositeOperation = 'destination-out';
+ctx.globalAlpha = 1;
+ctx.lineWidth = ink + 6 * px;
+ctx.stroke(live);
+for (const light of lights) {
+const t = (time - light.at) / LIGHT_MS;
+if (t <= 0) continue;
+ctx.save();
+if (t < 1) {
+ctx.beginPath();
+ctx.arc(light.x, light.y, light.reach * easeOut(t), 0, 2 * Math.PI);
+ctx.clip();
+}
+for (const box of light.boxes) ctx.fillRect(box.x - ink, box.y - ink, box.w + 2 * ink, box.h + 2 * ink);
+ctx.restore();
+}
+ctx.globalCompositeOperation = 'source-over';
+ctx.strokeStyle = colors.accent;
+ctx.fillStyle = colors.accent;
+const glow = new Path2D();
+for (let i = HEATS - 1; i >= 0; i--) {
+glow.addPath(hot[i]);
+for (const [wide, alpha] of [[ink + 24 * px, 0.022], [ink + 13 * px, 0.05], [ink + 2 * px, 0.36]]) {
+ctx.lineWidth = wide;
+ctx.globalAlpha = alpha;
+ctx.stroke(glow);
+}
+}
+for (const light of lights) {
+const age = time - light.at;
+if (age <= 0) continue;
+const heat = 1 - age / (COOL_MS + LIGHT_MS);
+if (heat > 0 && !light.junction) {
+for (const { path, filled } of light.shapes) {
+ctx.globalAlpha = 0.22 * heat;
+ctx.lineWidth = ink + 16 * px;
+ctx.stroke(path);
+ctx.globalAlpha = heat;
+ctx.lineWidth = ink;
+if (filled) ctx.fill(path);
+else ctx.stroke(path);
+}
+}
+if ((light.junction || light.port) && age < RING_MS) {
+const t = age / RING_MS;
+ctx.globalAlpha = 0.8 * (1 - t);
+ctx.lineWidth = 2.5 * px * (1 - t) + px;
+ctx.beginPath();
+ctx.arc(light.x, light.y, ink + (light.port ? 46 : 26) * px * easeOut(t), 0, 2 * Math.PI);
+ctx.stroke();
+}
+}
+for (const [radius, alpha, color] of [[13, 0.16, colors.accent], [8, 0.35, colors.accent], [4.5, 1, colors.accent], [2.2, 1, colors.paper]]) {
+ctx.globalAlpha = alpha;
+ctx.fillStyle = color;
+ctx.beginPath();
+for (const { x, y } of heads) {
+ctx.moveTo(x + radius * px, y);
+ctx.arc(x, y, radius * px, 0, 2 * Math.PI);
+}
+ctx.fill();
+}
+}
+function begin() {
+const play = editor.canvasSvgEl ? score() : null;
+if (!play) {
+stop();
+return;
+}
+const layer = document.createElement('canvas');
+layer.className = 'power-on';
+layer.setAttribute('aria-hidden', 'true');
+canvasEl.appendChild(layer);
+const style = getComputedStyle(canvasEl);
+const color = (name) => style.getPropertyValue(name).trim();
+Object.assign(show, { layer, play, ctx: layer.getContext('2d'), colors: { accent: color('--accent'), paper: color('--paper') } });
+const life = DIM_MS + play.runMs + LIGHT_MS + COOL_MS;
+const started = performance.now();
+const step = () => {
+if (show?.layer !== layer) return;
+const now = performance.now() - started;
+if (now >= life || !editor.canvasSvgEl) {
+stop();
+return;
+}
+paint(now);
+show.frame = requestAnimationFrame(step);
+};
+step();
+}
+function powerOn() {
+stop();
+if (reducedMotion()) return;
+show = { layer: null, frame: 0, timer: setTimeout(begin, DELAY_MS) };
+const end = () => stop({ fade: true });
+const events = ['pointerdown', 'keydown', 'wheel'];
+for (const type of events) window.addEventListener(type, end, { capture: true, passive: true });
+show.unlisten = () => { for (const type of events) window.removeEventListener(type, end, { capture: true }); };
+}
+function installPowerOn() {
+onDocumentShown(powerOn);
 }
 };
 
@@ -95987,98 +96342,6 @@ distance: distanceToSegment(point, record.a, record.b),
 })).filter(candidate => candidate.distance < tolerance);
 const rawHits = measure(raw);
 return rawHits.length ? rawHits : measure(snapped);
-}
-};
-
-__modules["src/web/wire-sweep.js"] = function (__require, __exports) {
-__exports.installWireSweep = installWireSweep;
-let canvasEl; __bind(() => { ({ canvasEl } = __require("src/web/elements.js")); });
-let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
-let afterRender, onDocumentShown; __bind(() => { ({ afterRender, onDocumentShown } = __require("src/web/main.js")); });
-let reducedMotion; __bind(() => { ({ reducedMotion } = __require("src/web/motion.js")); });
-let easeInOut; __bind(() => { ({ easeInOut } = __require("src/web/easing.js")); });
-const SVG = 'http://www.w3.org/2000/svg';
-const SWEEP_MS = 1800;
-const SWEEP_DELAY_MS = 220;
-const BAND = 0.18;
-let sweep = null;
-function stop({ fade = false } = {}) {
-if (!sweep) return;
-cancelAnimationFrame(sweep.frame);
-clearTimeout(sweep.timer);
-const layer = sweep.layer;
-if (layer && fade) {
-layer.style.transition = 'opacity 120ms ease-out';
-layer.style.opacity = '0';
-setTimeout(() => layer.remove(), 120);
-} else layer?.remove();
-sweep.unwatch?.();
-sweep.unlisten?.();
-sweep = null;
-}
-function follow() {
-const drawing = editor.canvasSvgEl;
-if (!sweep?.layer || !drawing) return;
-for (const name of ['width', 'height', 'viewBox']) sweep.layer.setAttribute(name, drawing.getAttribute(name));
-}
-function begin() {
-const ink = editor.canvasSvgEl?.querySelector('path.wire-ink');
-const d = ink?.getAttribute('d');
-if (!d) {
-stop();
-return;
-}
-const box = ink.getBBox();
-if (!(box.width > 0)) {
-stop();
-return;
-}
-const width = parseFloat(ink.getAttribute('stroke-width')) || 6;
-const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#4f9cf9';
-const layer = document.createElementNS(SVG, 'svg');
-layer.setAttribute('class', 'wire-sweep');
-layer.setAttribute('aria-hidden', 'true');
-layer.innerHTML = `<defs>
-      <linearGradient id="wire-sweep-band" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="1" y2="0">
-        <stop offset="0" stop-color="${accent}" stop-opacity="0"/>
-        <stop offset="0.5" stop-color="${accent}" stop-opacity="1"/>
-        <stop offset="1" stop-color="${accent}" stop-opacity="0"/>
-      </linearGradient>
-      <filter id="wire-sweep-glow" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="${width * 1.2}"/></filter>
-    </defs>
-    <path d="${d}" fill="none" stroke="url(#wire-sweep-band)" stroke-width="${width * 3}" stroke-linecap="round" stroke-linejoin="round" opacity="0.55" filter="url(#wire-sweep-glow)"/>
-    <path d="${d}" fill="none" stroke="url(#wire-sweep-band)" stroke-width="${width}" stroke-linecap="square" stroke-linejoin="miter"/>`;
-canvasEl.appendChild(layer);
-sweep.layer = layer;
-follow();
-const gradient = layer.querySelector('linearGradient');
-const band = Math.max(box.width * BAND, width * 12);
-const from = box.x - band;
-const to = box.x + box.width + band;
-const started = performance.now();
-const step = (now) => {
-if (!sweep || sweep.layer !== layer) return;
-const t = Math.min(1, (now - started) / SWEEP_MS);
-const middle = from + (to - from) * easeInOut(t);
-gradient.setAttribute('x1', String(middle - band / 2));
-gradient.setAttribute('x2', String(middle + band / 2));
-if (t < 1) sweep.frame = requestAnimationFrame(step);
-else stop();
-};
-sweep.frame = requestAnimationFrame(step);
-}
-function sweepWires() {
-stop();
-if (reducedMotion()) return;
-sweep = { layer: null, frame: 0, timer: 0, unwatch: afterRender(follow) };
-const end = () => stop({ fade: true });
-const events = ['pointerdown', 'keydown', 'wheel'];
-for (const type of events) window.addEventListener(type, end, { capture: true, passive: true });
-sweep.unlisten = () => { for (const type of events) window.removeEventListener(type, end, { capture: true }); };
-sweep.timer = setTimeout(begin, SWEEP_DELAY_MS);
-}
-function installWireSweep() {
-onDocumentShown(sweepWires);
 }
 };
 

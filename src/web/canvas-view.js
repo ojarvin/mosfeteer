@@ -469,7 +469,7 @@ export function applyCanvasViewport() {
   editor.canvasSvgEl.setAttribute('height', frame.height);
   editor.canvasSvgEl.setAttribute('viewBox', frame.viewBox);
   placeLayer(editor.canvasSvgEl);
-  // The other layers (math labels, feedback, the wire sweep) follow the drawing's frame.
+  // The other layers (math labels, feedback) follow the drawing's frame.
   for (const layer of drawingLayers()) if (layer !== editor.canvasSvgEl) frameLike(layer);
   const background = editor.canvasSvgEl.firstElementChild;
   if (background?.tagName !== 'rect') return;

@@ -429,11 +429,16 @@ and a new wire draws itself in under a stroke of the paper pulling back,
 on a layer of its own (`svg.landing-layer`, commit-flash.js), never a mask
 over the drawing's wires.
 
-A design shown in the editor (opened, from the Atlas or a file) greets with
-one sweep of light along its wires, left to right (`src/web/wire-sweep.js`):
-the drawing's own wire ink drawn again in the accent on a layer of its own,
-seen through a band that crosses the drawing, gone when it has, or at the
-first press, key, or wheel (a short fade). Reduced motion skips it.
+A design shown in the editor (opened, from the Atlas or a file) switches on
+(`src/web/power-on.js`): it dims, and then a current leaves the supplies,
+inputs, and sources, follows the wires at one speed, divides at the
+junctions, goes through the parts, and lights up each part and its labels
+from the pin where it arrives (`power-on-path.js`, a shortest way over the
+wires' ink; a crossing does not connect). It is one canvas over the
+drawing, a veil of the paper that the current cuts away and its glow in the
+accent, so the drawing itself never changes. A run takes 1 to 1.9 s and
+goes at the first press, key, or wheel (a short fade). Reduced motion skips
+it.
 
 Motion decorates a change and never holds its result back. A view move
 (`f`, a zoom into a linked design's bubble) lands at once at the first
