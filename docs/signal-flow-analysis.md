@@ -406,7 +406,7 @@ the input by more than 3 dB over the preceding 3 dB of sweep, or the run
 overloads -- a net tracking the input never trips it, and a quantizer's
 output, stepping between levels, is left out. The integrators' outputs, the quantizer's input, the
 output, and its tone are shown at first; any net can be checked. It runs at
-the coefficients' numbers and again as they move, and **Annotate**
+the coefficients' numbers, and **Annotate**
 puts it on the drawing like the graph (`plot.kind: 'swing'`). The sliders run
 it again after they settle; with the view not on the screen, it waits until
 the view shows.
