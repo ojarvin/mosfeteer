@@ -1446,6 +1446,26 @@ export function complexText(root) {
   return re ? `${re} ${root.im < 0 ? '-' : '+'} ${im}` : `${root.im < 0 ? '-' : ''}${im}`;
 }
 
+/**
+ * The complex pairs among `roots`: `[{ w, q }]`, each one's natural angular
+ * frequency and Q, lowest first. A z root is read as s = ln z, so its `w` is
+ * per sample. Q is Infinity on the axis (a notch) and negative for a pair
+ * that grows. A repeated real root that round-off split is no pair.
+ */
+export function rootPairs(roots, variable) {
+  const z = variable === 'z';
+  return roots.filter((p) => p.im > 0 && Math.hypot(p.re, p.im) > 0).map((p) => {
+    const size = Math.hypot(p.re, p.im);
+    const [sigma, omega] = z ? [Math.log(size), Math.atan2(p.im, p.re)] : [p.re, p.im];
+    const w = Math.hypot(sigma, omega);
+    // Round-off splits a double root at z = 1 by up to about this.
+    if (omega < SPLIT_ROOT * (z ? 1 : size)) return null;
+    return { w, q: Math.abs(sigma) < SPLIT_ROOT ** 2 * w ? Infinity : -w / (2 * sigma) };
+  }).filter(Boolean).sort((a, b) => a.w - b.w);
+}
+/** A root split from the real axis by less than this fraction is real. */
+const SPLIT_ROOT = 1e-3;
+
 function present(value, variable, source, output) {
   const tex = transferTex(value, variable);
   const label = `\\frac{${texName(output.display)}}{${texName(source.name)}}`;
@@ -1485,16 +1505,22 @@ export function denseCoefficients(value, variable) {
  * The magnitude (dB) and phase (degrees) of a numeric transfer function:
  * in s over ω in the coefficients' own units, around its corners (bode.js),
  * or -- `sAxis: 'normalized'`, s taken in units of 1/Ts -- over f/fs like a
- * z result, s = j 2 pi f; in z over normalized frequency f/fs from 10^-4 to
+ * z result, s = j 2 pi f, or -- 'hertz' -- over f = ω/2π (Hz for ω in rad/s)
+ * across the same range as ω; in z over normalized frequency f/fs from 10^-4 to
  * 1/2, z = e^{j 2 pi f}. Null when a coefficient is symbolic. `steps`: in z,
  * its steps a period of the axis's f_s (an SC circuit's input sampled each
- * slot: w, S a period): the curve then runs to S/2.
+ * slot: w, S a period): the curve then runs to S/2. `past`: a continuous
+ * input's curve through a sampler runs past f_s/2, to PAST_F.
  */
-export function responseCurve(value, variable, { pointsPerDecade = POINTS_PER_DECADE, sAxis = 'omega', at: extra = [], steps = 1 } = {}) {
+export function responseCurve(value, variable, { pointsPerDecade = POINTS_PER_DECADE, sAxis = 'omega', at: extra = [], steps = 1, past = false } = {}) {
   if (!value) return null;
+  if (sAxis === 'hertz' && variable === 's') {
+    const curve = responseCurve(value, variable, { pointsPerDecade, at: extra.map((f) => 2 * Math.PI * f) });
+    return curve && { ...curve, axis: 'hz', points: curve.points.map((point) => ({ ...point, f: point.f / (2 * Math.PI) })) };
+  }
   // `at`: frequencies on the curve's own axis to land on exactly (a band's
   // edges and center), where a grid can step past a peak or a notch.
-  if (value.kind === 'mixed') return withPointsAt(mixedCurve(value, { pointsPerDecade }), extra, (f) => mixedAt(value, f));
+  if (value.kind === 'mixed') return withPointsAt(mixedCurve(value, { pointsPerDecade, highest: past ? PAST_F : 0.5 }), extra, (f) => mixedAt(value, f));
   if (variable === 's' && hasDelays(value)) {
     const normalized = sAxis === 'normalized';
     return withPointsAt(delayedCurve(value, { pointsPerDecade, sAxis }), extra, (f) => sAt(value, normalized ? 2 * Math.PI * f : f));
@@ -1661,10 +1687,45 @@ function mixedAt(value, f) {
 }
 
 /** A continuous input's response through a sampled loop, over f/fs. */
-function mixedCurve(value, { pointsPerDecade }) {
-  const grid = logFrequencies(Math.log10(LOWEST_NORMALIZED_F), Math.log10(0.5), Math.max(pointsPerDecade, RIPPLE_POINTS_PER_DECADE));
+function mixedCurve(value, { pointsPerDecade, highest = 0.5 }) {
+  const low = Math.log10(LOWEST_NORMALIZED_F);
+  const perDecade = Math.max(pointsPerDecade, RIPPLE_POINTS_PER_DECADE);
+  const grid = logFrequencies(low, Math.log10(highest), perDecade);
+  if (grid.at(-1) < highest) grid.push(highest);
   const points = responsePoints(grid, (f) => mixedAt(value, f));
   return points && { variable: 'z', axis: 'normalized', points };
+}
+
+/** How far past the sample rate a continuous input's curve can run, f/fs. */
+const PAST_F = 4;
+/** The multiples of the sample rate that the alias rejection reads. */
+const ALIAS_IMAGES = 3;
+
+/**
+ * How well a sampled loop rejects what aliases into the band: the smallest
+ * ratio, over the band and the first multiples k of the sample rate, of the
+ * response at f to the one at k fs - f and k fs + f, which land on f.
+ * `{ db, image }` (`image` the k of the worst), or null without a band or
+ * for a result with no continuous path (its response repeats).
+ */
+export function aliasRejection(value, band) {
+  if (value?.kind !== 'mixed') return null;
+  const edges = bandEdges(band);
+  const inBand = [...edges, ...bandGrid(band)].filter((f) => f > 0 && f < 0.5);
+  let worst = null;
+  for (const f of inBand) {
+    const wanted = mixedAt(value, f);
+    if (!wanted) return null;
+    for (let image = 1; image <= ALIAS_IMAGES; image++) {
+      for (const g of [image - f, image + f]) {
+        const alias = mixedAt(value, g);
+        if (!alias) return null;
+        const db = powerDb((wanted.re ** 2 + wanted.im ** 2) / (alias.re ** 2 + alias.im ** 2));
+        if (!worst || db < worst.db) worst = { db, image };
+      }
+    }
+  }
+  return worst;
 }
 
 // ----- plots of several responses -----------------------------------------------------
@@ -1685,7 +1746,7 @@ export const MUTED_TRACE_COLOR = COLOR_PALETTE.gray;
  * covers each trace. Null when none can be plotted.
  */
 function plotAxis(traces, sAxis = 'omega') {
-  return traces.some((trace) => trace.variable === 'z') || sAxis === 'normalized' ? 'normalized' : 'omega';
+  return traces.some((trace) => trace.variable === 'z') || sAxis === 'normalized' ? 'normalized' : sAxis === 'hertz' ? 'hertz' : 'omega';
 }
 
 /**
@@ -1827,16 +1888,19 @@ function foldedPoints(trace, points, q, dbAt) {
   });
 }
 
-export function responsePlot(traces, variable, { sAxis = 'omega', band = null, quantity = 'magnitude', background = [], dbfs = null, detail = null } = {}) {
+export function responsePlot(traces, variable, { sAxis = 'omega', band = null, quantity = 'magnitude', background = [], dbfs = null, detail = null, past = false } = {}) {
   const withVariable = traces.map((trace) => ({ ...trace, variable: trace.variable || variable }));
   const axis = plotAxis(withVariable, sAxis);
   // Each curve lands exactly on the band's edges and center, and is sampled
   // densely across the band (on its own axis): a bandpass's in-band ripple
   // shows however narrow the band is.
   const detailed = detail && detail[0] > 0 && detail[1] > detail[0] ? logBinCenters(detail[0], detail[1], 240) : [];
-  const bandPoints = (variable) => [...bandFrequencies(band), ...bandGrid(band)].map((f) => (variable === 's' && axis !== 'normalized' ? 2 * Math.PI * f : f)).concat(detailed);
+  // Past the sample rate, the frequencies that alias into the band too.
+  const beyond = past && withVariable.some((trace) => trace.value?.kind === 'mixed');
+  const images = beyond ? [1, 2, 3].flatMap((k) => bandGrid(band).flatMap((f) => [k - f, k + f])) : [];
+  const bandPoints = (variable) => [...bandFrequencies(band), ...bandGrid(band), ...images].map((f) => (variable === 's' && axis === 'omega' ? 2 * Math.PI * f : f)).concat(detailed);
   const curves = withVariable
-    .map((trace) => ({ trace, curve: responseCurve(trace.value, trace.variable, { sAxis: axis, at: bandPoints(trace.variable), steps: trace.steps || 1 }) }))
+    .map((trace) => ({ trace, curve: responseCurve(trace.value, trace.variable, { sAxis: axis, at: bandPoints(trace.variable), steps: trace.steps || 1, past: beyond }) }))
     .filter(({ curve }) => curve && curve.points.length > 1);
   // A simulated spectrum plots alone too, on f/fs, its curves all off.
   const alone = !curves.length && quantity !== 'phase' && background.some((trace) => trace.points?.length) ? background : [];
@@ -1846,11 +1910,12 @@ export function responsePlot(traces, variable, { sAxis = 'omega', band = null, q
   const low = Math.floor(Math.log10(Math.min(...all)) + 1e-9);
   // A sampled system's frequencies end at f_s/2, where its curves do (at
   // S/2 for one stepping S times a period).
-  const high = curveAxis === 'normalized' ? Math.log10(Math.max(0.5, ...withVariable.map((trace) => (trace.steps || 1) / 2))) : Math.ceil(Math.log10(Math.max(...all)) - 1e-9);
+  const high = curveAxis === 'normalized' ? Math.log10(Math.max(beyond ? PAST_F : 0.5, ...withVariable.map((trace) => (trace.steps || 1) / 2))) : Math.ceil(Math.log10(Math.max(...all)) - 1e-9);
   // The band's edges on this axis: f/fs as they are, or omega = 2 pi f with
   // s in units of 1/Ts.
-  const edges = bandEdges(band).map((f) => (curveAxis === 'normalized' ? f : 2 * Math.PI * f));
+  const edges = bandEdges(band).map((f) => (curveAxis === 'relative' ? 2 * Math.PI * f : f));
   const markers = curveAxis === 'normalized' ? rateMarkers(curves.map(({ trace }) => trace.decimation || 1), bandEdges(band)) : [];
+  if (beyond) markers.push({ f: 1, label: 'fₛ' });
   return {
     kind: 'response',
     axis: curveAxis,

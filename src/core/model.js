@@ -1209,8 +1209,8 @@ function normalizeAnalysisValues(value) {
     const units = raw.units && positive(raw.units.g) && positive(raw.units.c) ? { g: raw.units.g, c: raw.units.c } : null;
     bode = { intrinsicGain: positive(raw.intrinsicGain), parasiticRatio: positive(raw.parasiticRatio), multipliers, ...(units ? { units } : {}) };
   }
-  // The graph's frequency axis for s results: ω, or f/fs with s in units of 1/Ts.
-  const sAxis = value?.sAxis === 'normalized' ? 'normalized' : null;
+  // The graph's frequency axis for s results: ω, f = ω/2π in hertz, or f/fs with s in units of 1/Ts.
+  const sAxis = S_AXES.includes(value?.sAxis) ? value.sAxis : null;
   // Linked coefficients: a name following an expression of others (c_1 = b_1).
   const links = {};
   for (const [name, text] of Object.entries(value?.links || {})) {
@@ -1235,6 +1235,8 @@ function normalizeAnalysisValues(value) {
     swingInput: text(rawFlow.swingInput),
     swingFrequency: text(rawFlow.swingFrequency),
     ...(['phase', 'step', 'locus', 'swing', 'loop', 'time', 'spectrum', 'sweep'].includes(rawFlow.graphView) ? { graphView: rawFlow.graphView } : {}),
+    // The graph runs past the sample rate.
+    ...(rawFlow.past === true ? { past: true } : {}),
     ...(typeof rawFlow.loopAt === 'string' && rawFlow.loopAt ? { loopAt: rawFlow.loopAt.slice(0, 200) } : {}),
     ...(rawFlow.spectrum && typeof rawFlow.spectrum === 'object' ? { spectrum: { on: !!rawFlow.spectrum.on, amplitude: text(String(rawFlow.spectrum.amplitude ?? '-6')), ...(rawFlow.spectrum.frequency ? { frequency: text(String(rawFlow.spectrum.frequency)) } : {}) } } : {}),
     // The coefficient optimizer's setup (analysis/optimize-setup.js).
@@ -1297,15 +1299,18 @@ function normalizeSynthesisValues(raw) {
   };
 }
 
+/** The frequency axes of an s result besides ω, which is not saved. */
+const S_AXES = ['normalized', 'hertz'];
+
 function analysisValuesJSON(values) {
   const coefficients = values?.coefficients || {};
   const bode = values?.bode;
   const hasBode = bode && (bode.intrinsicGain || bode.parasiticRatio || Object.keys(bode.multipliers || {}).length || bode.units);
-  const sAxis = values?.sAxis === 'normalized';
+  const sAxis = S_AXES.includes(values?.sAxis);
   const links = values?.links || {};
   const fractions = values?.fractions || {};
   const band = normalizeBand(values?.band);
-  const flow = values?.flow && (values.flow.output || Object.keys(values.flow.sources || {}).length || values.flow.swingInput || values.flow.swingFrequency || values.flow.graphView || values.flow.spectrum || values.flow.optimize) ? values.flow : null;
+  const flow = values?.flow && (values.flow.output || Object.keys(values.flow.sources || {}).length || values.flow.swingInput || values.flow.swingFrequency || values.flow.graphView || values.flow.past || values.flow.spectrum || values.flow.optimize) ? values.flow : null;
   const sc = values?.sc && (values.sc.input || values.sc.output || values.sc.readout || Object.keys(values.sc.values || {}).length || values.sc.noise || values.sc.calc) ? values.sc : null;
   const logic = values?.logic?.clock ? { clock: values.logic.clock } : null;
   const synthesis = normalizeSynthesisValues(values?.synthesis);
@@ -1319,7 +1324,7 @@ function analysisValuesJSON(values) {
     ...(flow ? { flow: { ...flow, sources: { ...flow.sources } } } : {}),
     ...(sc ? { sc: { ...sc, values: { ...sc.values }, ...(sc.calc ? { calc: { ...sc.calc, values: { ...sc.calc.values } } } : {}) } } : {}),
     ...(hasBode ? { bode: { ...bode, multipliers: { ...bode.multipliers }, ...(bode.units ? { units: { ...bode.units } } : {}) } } : {}),
-    ...(sAxis ? { sAxis: 'normalized' } : {}),
+    ...(sAxis ? { sAxis: values.sAxis } : {}),
     ...(logic ? { logic } : {}),
     ...(synthesis ? { synthesis } : {}),
   } };

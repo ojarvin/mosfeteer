@@ -17,7 +17,8 @@
 import { MUTED_TRACE_COLOR, TRACE_COLORS, analyzeSignalFlow, diagramSymbols, isSignalInput, isSineSource, responsePlot, sineSourceText, signalFlowGraph, withCoefficients } from '../core/analysis/signal-flow.js';
 import { openRunWindow } from './optimize-window.js';
 import { arriving } from './motion.js';
-import { createOptimizer, isFeasible, optimizationParameters, parseConstraints, prepareObjective, scoreRequest, swingTestFrequency } from '../core/analysis/optimize.js';
+import { createOptimizer, isFeasible, optimizationParameters, parseConstraints, prepareObjective, scoreRequest } from '../core/analysis/optimize.js';
+import { blankFrequency, frequencyFieldText, frequencyUnit, readsHertz } from '../core/analysis/test-frequency.js';
 import { NUMERATOR_MULTIPLES, POLE_MEASURES, normalizeOptimizeSetup } from '../core/analysis/optimize-setup.js';
 import { coefficientGroups, fractionSnapper, polishSearch } from '../core/analysis/rounding.js';
 import { SENSITIVE_DB, isSensitive, pruneCandidates, pruneSearch, sensitivitySearch } from '../core/analysis/refine.js';
@@ -184,6 +185,7 @@ function coefficientTable(circuit, current) {
 }
 
 function specList(current, sources) {
+  const hertz = readsHertz(api.circuit());
   const rows = current.specs.map((spec, index) => {
     const save = () => { current.specs[index] = normalizeOptimizeSetup({ specs: [spec] }).specs[0]; changed(); };
     const select = (key, options, label) => {
@@ -207,7 +209,7 @@ function specList(current, sources) {
       slot('source', [select('input', inputs.length ? inputs : [['', '(no source)']], 'Source')]),
       slot('band', [
         ...(poles ? [] : [select('band', [['signal', 'in the signal band'], ['outside', 'outside the band'], ['all', 'at all frequencies'], ['custom', 'from f1 to f2']], 'Band')]),
-        ...(!poles && spec.band === 'custom' ? [field('f1', 'f1/fs', 'Band start, f/fs'), field('f2', 'f2/fs', 'Band end, f/fs')] : []),
+        ...(!poles && spec.band === 'custom' ? [field('f1', hertz ? 'f1 Hz' : 'f1/fs', `Band start, ${hertz ? 'Hz' : 'f/fs'}`), field('f2', hertz ? 'f2 Hz' : 'f2/fs', `Band end, ${hertz ? 'Hz' : 'f/fs'}`)] : []),
       ]),
       slot('limit', limit ? [field('value', poles ? (spec.measure === 'q' ? 'Q' : '|z|') : 'dB', poles ? 'Limit' : 'Limit, dB'), el('span', { class: 'control-unit', text: poles ? '' : 'dB' })] : []),
       slot('remove', [el('button', { type: 'button', class: 'signal-flow-legend-remove', text: '×', title: 'Remove this spec', 'aria-label': 'Remove this spec', onclick: () => { current.specs.splice(index, 1); changed(); renderOptimize(); } })]),
@@ -227,7 +229,7 @@ function specList(current, sources) {
     el('div', { class: 'signal-flow-optimize-heading', text: 'Specs' }),
     ...(rows.length ? rows : [el('p', { class: 'field-hint', text: 'No specs: add one, or use the swing test alone.' })]),
     el('div', { class: 'signal-flow-graph-actions' }, [el('button', { type: 'button', text: 'Add spec', onclick: add })]),
-    el('p', { class: 'field-hint', text: '|H| is the gain from the source to the selected output, in dB over f/fs (s in units of 1/Ts). The band is the signal band that you set above the plots. Average is the power average, for example the in-band noise. Peak and lowest are the extremes. The transfer functions in the specs must stay stable. For a modulator, Lee\'s rule is an NTF peak below 3.5 dB (1.5).' }),
+    el('p', { class: 'field-hint', text: '|H| is the gain from the source to the selected output, in dB over f/fs (s in units of 1/Ts), or over hertz without a sampler. The band is the signal band that you set above the plots. Average is the power average, for example the in-band noise. Peak and lowest are the extremes. The transfer functions in the specs must stay stable. For a modulator, Lee\'s rule is an NTF peak below 3.5 dB (1.5).' }),
     el('p', { class: 'field-hint', text: 'Pole Q is the highest Q of all pole pairs, with a z pole read as s = ln z. A higher Q rings more. Real poles have a Q of 0.5. A Butterworth pair has 0.707. Pole radius is the largest |z|. At the same radius, a higher frequency rings more. The NTF and the STF of a loop have the same poles.' }),
   ]);
 }
@@ -248,7 +250,7 @@ function swingBlock(circuit, current, sources) {
     el('option', { value: 'sigma3', text: '3σ level' }), el('option', { value: 'sigma4', text: '4σ level' }), el('option', { value: 'peak', text: 'highest peak' }),
   ]);
   measure.value = swing.measure;
-  const frequency = el('input', { type: 'text', class: 'signal-flow-optimize-field', placeholder: `${numberText(swingTestFrequency({ frequency: '' }, api.band()))}`, 'aria-label': 'Sine frequency, f/fs', title: 'Test tone, f/fs', value: swing.frequency, onchange: (ev) => { swing.frequency = ev.target.value.trim(); changed(); } });
+  const frequency = el('input', { type: 'text', class: 'signal-flow-optimize-field', placeholder: frequencyFieldText(circuit, blankFrequency(circuit, api.resolved())), 'aria-label': `Sine frequency, ${frequencyUnit(circuit)}`, title: `Test tone, ${frequencyUnit(circuit)}`, value: swing.frequency, onchange: (ev) => { swing.frequency = ev.target.value.trim(); changed(); } });
   amplitude.disabled = own;
   frequency.disabled = own;
   // The sine's settings as the plots' swing and time views set theirs.
@@ -258,7 +260,7 @@ function swingBlock(circuit, current, sources) {
     el('div', { class: 'signal-flow-swing-controls' }, [
       controlPair('Input', source),
       controlPair('Amplitude', amplitude, 'dBFS'),
-      controlPair('Frequency', frequency, 'f/fs'),
+      controlPair('Frequency', frequency, frequencyUnit(circuit)),
       ...(swing.on ? [controlPair('Measure', measure)] : []),
     ]),
   ];
@@ -737,8 +739,9 @@ function runPlotter() {
   return ({ start, best }) => {
     const shown = [...traces(start, 'start'), ...traces(best, 'best')];
     if (!shown.length) return null;
-    const plot = responsePlot(shown, shown[0].variable, { sAxis: 'normalized', band: api.band() });
-    return plot ? api.plotSpec(plot, (range) => responsePlot(shown, shown[0].variable, { sAxis: 'normalized', band: api.band(), detail: range })) : null;
+    const sAxis = readsHertz(api.circuit()) ? 'hertz' : 'normalized';
+    const plot = responsePlot(shown, shown[0].variable, { sAxis, band: api.band() });
+    return plot ? api.plotSpec(plot, (range) => responsePlot(shown, shown[0].variable, { sAxis, band: api.band(), detail: range })) : null;
   };
 }
 

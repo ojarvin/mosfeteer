@@ -199,3 +199,25 @@ export function unityOta() {
     'add capacitor CL --at 880 200', 'add ground GND2 --at 880 440', 'connect CL.a VOUT.p', 'connect CL.b GND2.gnd',
   ]);
 }
+
+/** A continuous-time biquad of two integrators, no sampler: f0 at 1 MHz, Q = 2. */
+export function biquad() {
+  const design = build([
+    'add input U --at -1600 0', 'add signal_sum S1 --at -1200 0', 'add tf_s H1 --at -800 0 --value "w_0/s"', 'add tf_s H2 --at 0 0 --value "w_0/s"',
+    'add output V --at 800 0', 'add gain K1 --at -800 400 --rot 180 --value 1/Q',
+    'connect U.p S1.w', 'connect S1.e H1.in', 'connect H1.out H2.in', 'connect H2.out V.p', 'connect H1.out K1.in', 'connect K1.out S1.s', 'connect H2.out S1.n',
+  ], [['S1', 's'], ['S1', 'n']]);
+  return { ...design, analysisValues: { ...design.analysisValues, coefficients: { w_0: 2 * Math.PI * 1e6, Q: 2 } } };
+}
+
+/** A second-order continuous-time delta-sigma loop, nine levels, NRZ feedback. */
+export function continuousModulator() {
+  const design = build([
+    'add input U --at -1600 0', 'add signal_sum S1 --at -1200 0', 'add tf_s H1 --at -800 0 --value "1/(s*T)"', 'add signal_sum S3 --at -400 0', 'add tf_s H2 --at 0 0 --value "1/(s*T)"',
+    'add output V --at 1800 0', 'add gain K1 --at -800 400 --rot 180 --value k_1', 'add gain K2 --at 0 400 --rot 180 --value k_2', 'add sampler SMP1 --at 400 0 --value T',
+    'add tf_s D1 --at 400 640 --rot 180 --value "exp(-s*T_d)*(1 - exp(-s*T))/s"', 'add quantizer QZ1 --at 1200 0 --value 9',
+    'connect U.p S1.w', 'connect S1.e H1.in', 'connect H1.out S3.w', 'connect S3.e H2.in', 'connect K1.out S1.s', 'connect K2.out S3.s', 'connect H2.out SMP1.in',
+    'connect D1.out K1.in', 'connect D1.out K2.in', 'connect SMP1.out QZ1.in', 'connect QZ1.out V.p', 'connect V.p D1.in',
+  ], [['S1', 's'], ['S3', 's']]);
+  return { ...design, analysisValues: { ...design.analysisValues, coefficients: { T: 1, T_d: 0, k_1: 1, k_2: 1.5 }, band: { f0: 0, bw: 1 / 64 } } };
+}

@@ -28,6 +28,10 @@
  * stepping and its sources drawing only at its own, one linear map for
  * each pattern of rates with a sample at a tick; an upsampler gives its
  * input's sample, else zero.
+ *
+ * A filter of H(s) blocks with no sampler has no clock: `clock` gives the
+ * period it steps at (test-frequency.js simulationClock). It is linear, so a
+ * run starts settled, from the state that e^{F n} gives for a large n.
  */
 
 import { blockTransferFunction, coefficientValue, delayTermsOf, denseCoefficients, hasDelays, mixedPeriods, signalDomains, signalFlowGraph, signalRates, sourceSetting, withCoefficients } from './signal-flow.js';
@@ -80,6 +84,29 @@ function solveLoop(G, H) {
   return solveReal(G.map((row, i) => row.map((g, j) => (i === j ? 1 : 0) - g)), H);
 }
 
+/** A filter's signals can have this gain more than a loop's before they
+ *  count as run away. */
+const FILTER_GAIN = 1e6;
+/** The most that a filter's start jumps: 2^this ticks. */
+const LONGEST_JUMP = 40;
+
+/** The jump that settles a filter: `{ ticks, phi }`, phi = e^{F ticks} with its
+ *  first `m` states, those of the blocks, decayed. Null when they do not
+ *  decay (an integrator, or a loop that grows). */
+function settledStep(F, m) {
+  const product = (a, b) => a.map((row) => b[0].map((_, j) => row.reduce((sum, v, k) => sum + v * b[k][j], 0)));
+  let phi = expm(F);
+  let ticks = 1;
+  for (let k = 0; k < LONGEST_JUMP; k++) {
+    const left = Math.max(0, ...phi.slice(0, m).flatMap((row) => row.slice(0, m).map(Math.abs)));
+    if (!(left < 1e12)) return null;
+    if (left < 1e-12) return { ticks, phi };
+    phi = product(phi, phi);
+    ticks *= 2;
+  }
+  return null;
+}
+
 const gcd = (a, b) => (b ? gcd(b, a % b) : a);
 
 const dot = (row, x) => {
@@ -105,9 +132,10 @@ function matVec(M, x, out) {
  * `decimation` ticks each),
  * `segment` (a whole number of cycles of each tone source in each run of
  * this many samples: the spectrum's segment; the window by default),
- * `warmup`, `subSteps`. Dither is a dither source in the diagram: each
+ * `warmup`, `subSteps`, `clock` (the period of a tick, for a diagram with
+ * no sampler; its `frequency` stays in cycles a tick). Dither is a dither source in the diagram: each
  * draws its own sequence, the same each run.
- * Returns `{ ok, fullScale, frequency, decimation?, signals, run }`:
+ * Returns `{ ok, fullScale, frequency, period, decimation?, signals, run }`:
  * `signals` `[{ key, name, domain, role, ticks? }]` (`ticks` a slower
  * signal's period), `run(amplitude)` (dBFS) gives
  * `{ peaks (per signal, over the window), tone (the output's amplitude at
@@ -126,22 +154,23 @@ export function prepareSimulation(circuit, options = {}) {
   const samplers = parts.filter((c) => c.type === 'sampler');
   const quantizers = parts.filter((c) => c.type === 'quantizer');
   let domain;
-  if (samplers.length) {
+  const continuous = !samplers.length && parts.some((c) => isBlockIn(c, 's'));
+  if (samplers.length || continuous) {
     const found = signalDomains({ circuit, signals });
     if (!found.ok) return failure(found.code, found.error);
     domain = found.domain;
+    if (continuous && [...domain.values()].includes('z')) return failure('no-clock', 'a diagram with s and z needs a sampler to be simulated (it sets the clock)');
   } else {
-    if (parts.some((c) => isBlockIn(c, 's'))) return failure('no-clock', 'a continuous-time diagram needs a sampler to be simulated (it sets the clock)');
     domain = new Map([...signals.keys()].map((key) => [key, 'z']));
   }
   // Each sampled signal's period in ticks (the fastest rate's, the
   // sampler's where there is one): 1 for a diagram of one rate.
-  const rated = signalRates({ circuit, signals }, samplers.length ? domain : null);
+  const rated = signalRates({ circuit, signals }, samplers.length || continuous ? domain : null);
   if (!rated.ok) return failure(rated.code, rated.error);
   const ticksOf = (key) => rated.rate.get(key) || 1;
   const multirate = rated.multirate;
   const num = (expression) => evaluateExpression(coefficientValue(String(expression).replace(/\s/g, '')), values);
-  let T = 1;
+  let T = continuous && options.clock > 0 ? options.clock : 1;
   try {
     const mixed = mixedPeriods(samplers, samplers.map((c) => coefficientValue(String(parseGain(c.value || 'T')).replace(/\s/g, ''))));
     if (mixed) return mixed;
@@ -190,6 +219,8 @@ export function prepareSimulation(circuit, options = {}) {
       const set = { ...dither, amplitude: at(dither.amplitude), ...(dither.shape === 'sine' ? { frequency: at(dither.frequency), phase: at(dither.phase) } : {}) };
       if (!(set.amplitude >= 0 && Number.isFinite(set.amplitude))) throw new Error(`its amplitude ${dither.amplitude} is ${set.amplitude}: it must be 0 or more`);
       if (set.shape === 'sine' && !(set.frequency >= 0 && Number.isFinite(set.frequency))) throw new Error(`its f/fs ${dither.frequency} is ${set.frequency}: it must be 0 or more`);
+      // In cycles a tick.
+      if (set.shape === 'sine' && continuous) set.frequency *= T;
       if (set.shape === 'sine' && !Number.isFinite(set.phase)) throw new Error(`its phase ${dither.phase} is ${set.phase}: it must be a number of degrees`);
       if (source === driven) {
         inputTone = set;
@@ -521,6 +552,7 @@ export function prepareSimulation(circuit, options = {}) {
     phi: expm(F.map((row) => row.map((v) => v * ((starts[i + 1] ?? 1) - start)))),
     impulses: terms.filter((term) => Math.abs(term.frac - start) < SAME_INSTANT),
   }));
+  const settling = continuous ? settledStep(F, m) : null;
   const maxShift = Math.max(0, ...terms.map((t) => t.shift));
   const dacInputs = [...new Set(terms.map((t) => t.input))];
 
@@ -616,6 +648,21 @@ export function prepareSimulation(circuit, options = {}) {
       if (tone.f === 0) X[tone.s] = a;
       else { X[tone.c] = a * Math.cos(start); X[tone.s] = a * Math.sin(start); }
     }
+    // A filter starts settled: the sources start earlier by the jump, and the
+    // jump brings them to their phases at the window's start.
+    if (settling) {
+      const back = (c, s, f) => {
+        const turn = -2 * Math.PI * ((f * settling.ticks) % 1);
+        const [re, im] = [X[c], X[s]];
+        X[c] = re * Math.cos(turn) - im * Math.sin(turn);
+        X[s] = re * Math.sin(turn) + im * Math.cos(turn);
+        return () => { X[c] = re; X[s] = im; };
+      };
+      const sines = [back(OSC_C, OSC_S, frequency), ...tones.map((tone) => back(tone.c, tone.s, tone.f))];
+      X = matVec(settling.phi, X, new Float64Array(size));
+      for (const restore of sines) restore();
+      X[ONE] = 1;
+    }
     let xd = new Float64Array(md);
     const p = new Float64Array(pSize);
     const state = new Float64Array(width);
@@ -657,6 +704,10 @@ export function prepareSimulation(circuit, options = {}) {
     const fits = new Map(rounding.map((node) => [node.refdes, { vy: 0, vv: 0, yy: 0, count: 0 }]));
     // A state a thousand times full scale: the loop has run away.
     const limit = 1e3 * fullScale;
+    // A filter's state is not of its signals' size: the signals are read.
+    const away = continuous
+      ? () => Yc.some((v) => !(Math.abs(v) < limit * FILTER_GAIN))
+      : () => X.some((v) => !(Math.abs(v) < limit)) || xd.some((v) => !(Math.abs(v) < limit));
     const track = (measuring) => {
       if (!measuring) return;
       matVec(Mc, X, Yc);
@@ -751,7 +802,7 @@ export function prepareSimulation(circuit, options = {}) {
         matVec(segment.phi, X, next);
         [X, next] = [next, X];
       }
-      if (X.some((v) => !(Math.abs(v) < limit)) || xd.some((v) => !(Math.abs(v) < limit))) {
+      if (away()) {
         return { peaks: peaks.map(() => Infinity), tone: Infinity, overloaded: true, ...wavesOut() };
       }
       if (measuring) {

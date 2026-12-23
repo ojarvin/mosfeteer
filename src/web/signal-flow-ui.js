@@ -19,7 +19,7 @@
 
 import { dbfs, powerDb } from '../core/analysis/frequency.js';
 import { poleGrows } from '../core/analysis/tolerance.js';
-import { MUTED_TRACE_COLOR, TRACE_COLORS, ditherSymbols, outputChoices, analyzeSignalFlow, bandEdges, bandSqnr, complexText, defaultSineSource, diagramSymbols, hasSignalFlow, isSignalInput, isSineSource, loopBreakSignals, sineSourceText, loopGain, loopMargins, responseCurve, transferTex, numericRootsOf, responsePlot, resultSymbols, sampledEquation, signalFlowGraph, withCoefficients } from '../core/analysis/signal-flow.js';
+import { MUTED_TRACE_COLOR, TRACE_COLORS, ditherSymbols, outputChoices, aliasRejection, analyzeSignalFlow, bandEdges, bandSqnr, complexText, defaultSineSource, diagramSymbols, hasSignalFlow, isSignalInput, isSineSource, loopBreakSignals, sineSourceText, loopGain, loopMargins, responseCurve, transferTex, numericRootsOf, responsePlot, resultSymbols, rootPairs, sampledEquation, signalFlowGraph, withCoefficients } from '../core/analysis/signal-flow.js';
 import { symbolText } from '../core/analysis/present.js';
 import { linkMakesCycle, parseCoefficientLink, parseCoefficientNumber, parseCoefficientVectors, resolveCoefficients } from '../core/analysis/coefficient-links.js';
 import { PER_DECADE, indexE24 } from './e-series.js';
@@ -46,7 +46,8 @@ import { alignLabelColumn, commit, markSettingsChanged, onDocumentShown, render,
 import { logLine } from './status-bar-ui.js';
 import { buttonIcon } from './icons.js';
 import { optimizeSection, refreshOptimizeNumbers, renderOptimize, resetOptimize } from './optimize-ui.js';
-import { swingTestFrequency, typedFraction } from '../core/analysis/optimize.js';
+import { blankFrequency, clockedSine, frequencyShown, frequencyUnit, readsHertz, typedFraction, wholeCycles } from '../core/analysis/test-frequency.js';
+import { refreshFrequencyFields } from './frequency-fields.js';
 import { fractionText } from '../core/analysis/rounding.js';
 import { normalizeBand } from '../core/analysis/optimize-setup.js';
 import { controlPair, element as el, mathSpan, onFieldCommit } from './dom.js';
@@ -58,7 +59,7 @@ import { differing, differingNames, freeTraceColor, heldName, heldNumber, heldTr
 import { installSweepPlot, progressText, showSweep, sweepPlotPoints, sweepPlotProblem, sweepPlotUpdate, sweepSection } from './sweep-plot.js';
 import { openRunWindow } from './optimize-window.js';
 import { SPECTRUM_AVERAGES, SPECTRUM_SEGMENT, SPECTRUM_SEGMENTS, simulatedSpectrum, testSine } from '../core/analysis/spectrum-run.js';
-import { numberText } from '../core/number-text.js';
+import { numberText, siText } from '../core/number-text.js';
 import { valueRow } from './value-row.js';
 import { inputText } from './touch-bar.js';
 import { compareNames } from '../core/compare-names.js';
@@ -521,8 +522,8 @@ function renderLoop() {
   body.append(mathRow(data.symbolic ? 'Loop gain' : 'Loop gain, at the coefficients above', data.equation));
   if (!data.t) { body.append(el('p', { class: 'field-hint', text: 'This loop gain has no numbers to plot.' })); return; }
   const { margins } = data;
-  const unit = data.curve?.axis === 'normalized' ? 'f/fs' : 'ω';
-  const number = (v) => numberText(v);
+  const unit = { normalized: 'f/fs', hz: 'f' }[data.curve?.axis] || 'ω';
+  const number = (v) => (data.curve?.axis === 'hz' ? siText(v, 'Hz') : numberText(v));
   const summary = !margins?.crossover
     ? 'No crossover: |T| never passes 1 in this range.'
     : `Crossover at ${unit} = ${number(margins.crossover)}: phase margin ${margins.phaseMargin.toFixed(1)}°${margins.gainMargin !== null ? `, gain margin ${margins.gainMargin.toFixed(1)} dB` : ''}.`;
@@ -589,7 +590,7 @@ const SWING_TONE = '\u0000tone';
 
 function swingSection() {
   const source = el('select', { class: 'signal-flow-swing-source', 'aria-label': 'The input signal', onchange: (ev) => { flow().swingInput = ev.target.value; markSettingsChanged(); fillSwingSources(signalFlowGraph(editor.circuit).sources); } });
-  const frequency = el('input', { type: 'text', class: 'signal-flow-swing-frequency signal-flow-test-frequency', value: '', 'aria-label': 'Sine frequency, f/fs', title: 'The frequency of the sine wave as f/fs, for example 1/256 or 0.004. The editor adjusts it to a whole number of cycles. If empty, it is in the signal band above.' });
+  const frequency = el('input', { type: 'text', class: 'signal-flow-swing-frequency signal-flow-test-frequency', value: '', 'data-frequency': 'test', 'aria-label': 'Sine frequency, f/fs', title: 'The frequency of the sine wave: f/fs, for example 1/256, or hertz without a sampler, for example 1.5M. The run has a whole number of cycles. If empty, it is in the signal band above.' });
   onFieldCommit(frequency, (text) => { flow().swingFrequency = text.trim(); markSettingsChanged(); });
   return el('div', { class: 'signal-flow-swing', hidden: true }, [
     el('p', { class: 'field-hint', text: 'This simulates a sine wave into one source, with the coefficients above. It rounds at each quantizer (Schreier levels, full scale N - 1). It plots the peak of each net as the amplitude increases to overload.' }),
@@ -619,19 +620,22 @@ function fillSwingSources(sources) {
   refreshTestFrequencies();
 }
 
-/** A test's sine frequency (f/fs): the one typed, else inside the signal
- *  band (its middle, swingTestFrequency), else 1/256. */
+/** Each coefficient of the diagram with its number (1 until set). */
+function diagramValues() {
+  const numbers = resolved();
+  return Object.fromEntries(diagramSymbols(editor.circuit).map((name) => [name, numbers[name] ?? 1]));
+}
+
+/** A test's sine frequency (f/fs, or hertz for a filter with no sampler):
+ *  the one typed, else what a blank field means (blankFrequency). */
 function testFrequency(text) {
-  return swingTestFrequency({ frequency: text || '' }, editor.circuit.analysisValues.band);
+  const typed = typedFraction(text);
+  return typed > 0 && Number.isFinite(typed) ? typed : blankFrequency(editor.circuit, diagramValues());
 }
 
 /** The test frequencies' placeholders: what a blank field runs at, from the band. */
 function refreshTestFrequencies() {
-  const fallback = testFrequency('');
-  const text = `${numberText(fallback)}`;
-  for (const field of [section, plots].flatMap((root) => [...(root?.querySelectorAll('.signal-flow-test-frequency') || [])])) {
-    field.placeholder = text;
-  }
+  for (const root of [section, plots]) refreshFrequencyFields(root, diagramValues());
 }
 
 function swingFrequency() {
@@ -645,6 +649,9 @@ function runSwing() {
   return new Promise((resolve) => sweepSwing(resolve));
 }
 
+/** The samples in each run of the sweep. */
+const SWING_WINDOW = 4096;
+
 // Why the last swing has no values (its simulation's error), or null.
 let swingProblem = null;
 
@@ -652,14 +659,15 @@ function sweepSwing(done) {
   const status = plots.querySelector('.signal-flow-swing-status');
   // Before a Derive the source list is not filled yet: the swing needs none.
   if (!plots.querySelector('.signal-flow-swing-source').value) fillSwingSources(signalFlowGraph(editor.circuit).sources);
-  const numbers = resolved();
-  const values = Object.fromEntries(diagramSymbols(editor.circuit).map((name) => [name, numbers[name] ?? 1]));
+  const values = diagramValues();
+  const sine = clockedSine(editor.circuit, swingFrequency(), values, wholeCycles(SWING_WINDOW));
   const sim = prepareSimulation(editor.circuit, {
     values,
     sources: flow().sources,
     input: plots.querySelector('.signal-flow-swing-source').value,
     output: flow().output,
-    frequency: swingFrequency(),
+    ...sine,
+    samples: SWING_WINDOW,
   });
   const run = ++swingRun;
   swingProblem = sim.ok ? null : sim.error;
@@ -697,7 +705,7 @@ function sweepSwing(done) {
       ? `Simulating... ${swing.points.length} of ${amplitudes.length} amplitudes`
       : unstable
       ? `The loop runs away even at ${swing.points[0].a} dBFS: it is unstable at these coefficients, so there is no swing to plot. Derive and check its poles (a sampled loop needs them inside |z| = 1; the quantizer cannot hold a loop that is unstable already).`
-      : `Full scale ${sim.fullScale}; sine at f/fs = ${numberText(sim.frequency)}, ${Math.round(sim.frequency * 4096)} cycles in 4096 samples.${swing.points.find((p) => p.overloaded) ? ` Overloads from ${swing.points.find((p) => p.overloaded).a} dBFS.` : ''}`;
+      : `Full scale ${sim.fullScale}; sine at ${frequencyShown(editor.circuit, sim.frequency / sine.clock)}, ${Math.round(sim.frequency * SWING_WINDOW)} cycles in ${SWING_WINDOW} samples.${swing.points.find((p) => p.overloaded) ? ` Overloads from ${swing.points.find((p) => p.overloaded).a} dBFS.` : ''}`;
     renderSwing();
     if (index < amplitudes.length) requestAnimationFrame(step);
     else {
@@ -997,7 +1005,7 @@ const graphPlot = (list, view = graphView(), detail = null) => {
     : { ...trace, value: numeric(measuredValue(trace) ?? trace.value, trace.variable), addedNoise: ditherNoise(trace) }));
   if (view === 'step') return stepPlot(numbered);
   const dbfs = shown ? { offset: (trace) => (trace.held && Number.isFinite(trace.held.offset) ? trace.held.offset : dbfsOffsetOf(trace)) } : null;
-  return responsePlot(numbered, 's', { sAxis: sAxisSetting(), band: editor.circuit.analysisValues.band, quantity: view, background, dbfs, detail });
+  return responsePlot(numbered, 's', { sAxis: sAxisSetting(), band: editor.circuit.analysisValues.band, quantity: view, background, dbfs, detail, past: !!flow().past });
 };
 
 // ----- held traces ----------------------------------------------------------------------
@@ -1085,7 +1093,7 @@ function spectrumControls() {
   const check = el('input', { type: 'checkbox', 'aria-label': 'Simulated output spectrum' });
   check.checked = !!settings.on;
   const amplitude = el('input', { type: 'text', class: 'signal-flow-band-field', value: settings.amplitude ?? '-6', 'aria-label': 'Sine amplitude, dBFS' });
-  const frequency = el('input', { type: 'text', class: 'signal-flow-band-field signal-flow-test-frequency signal-flow-spectrum-frequency', value: settings.frequency ?? '', 'aria-label': 'Sine frequency, f/fs', title: 'Input f/fs (1/256, 0.004; 0 for DC); blank: in the band' });
+  const frequency = el('input', { type: 'text', class: 'signal-flow-band-field signal-flow-test-frequency signal-flow-spectrum-frequency', value: settings.frequency ?? '', 'data-frequency': 'test', 'aria-label': 'Sine frequency, f/fs', title: 'Input f/fs (1/256, 0.004; 0 for DC); blank: in the band' });
   const samples = el('select', { class: 'signal-flow-spectrum-samples', 'aria-label': 'Samples per segment', title: 'Samples per FFT segment; the run is four segments' },
     SPECTRUM_SEGMENTS.map((n) => el('option', { value: String(n), text: String(n) })));
   samples.value = String(spectrumSegment());
@@ -1261,11 +1269,14 @@ function bandControls() {
       renderOptimize();
     });
     input.dataset.key = key;
+    input.dataset.frequency = 'band';
     return input;
   };
+  const unit = frequencyUnit(editor.circuit);
+  const example = unit === 'Hz' ? 'in hertz (20k, 1.5M)' : 'as f/fs (1/128, 0.004)';
   const row = el('div', { class: 'signal-flow-band' }, [
-    controlPair('Band center', field('f0', 'Band center, f/fs', 'The band\'s center as f/fs; 0 for a baseband signal'), 'f/fs'),
-    controlPair('Bandwidth', field('bw', 'Bandwidth, f/fs', 'The bandwidth as f/fs (1/128, 0.004); empty for no band lines'), 'f/fs'),
+    controlPair('Band center', field('f0', `Band center, ${unit}`, `The band's center ${example}; 0 for a baseband signal`), unit),
+    controlPair('Bandwidth', field('bw', `Bandwidth, ${unit}`, `The bandwidth ${example}; empty for no band lines`), unit),
   ]);
   return row;
 }
@@ -1276,7 +1287,7 @@ function addTrace(entry, variable, output) {
   if (traces.some((trace) => trace.id === id)) return;
   const color = freeTraceColor(new Set(traces.map((trace) => trace.color)), traces.length);
   // A trace is named by its ratio (OUT/IN); the equation can be annotated on its own.
-  traces.push({ id, label: entry.label, equation: entry.equation, color, value: entry.value, variable, on: true, noise: !!entry.quantizer, input: entry.input, output: output.key, ...(output.decimation > 1 ? { decimation: output.decimation } : {}) });
+  traces.push({ id, label: entry.label, equation: entry.equation, color, value: entry.value, variable, on: true, noise: !!entry.quantizer, ...(entry.continuous ? { continuous: true } : {}), input: entry.input, output: output.key, ...(output.decimation > 1 ? { decimation: output.decimation } : {}) });
   // The design keeps its held copies, and they come back with it.
   restoreHolds();
 }
@@ -1348,13 +1359,18 @@ function renderGraph() {
   const plot = graphPlot(shownTraces());
   const head = el('div', { class: 'signal-flow-graph-head' });
   // With an s result on it, the frequency axis is a choice: ω in the
-  // coefficients' units, or f/fs reading s in units of 1/Ts (as a
-  // continuous-time loop filter normalized to its sample rate is written).
+  // coefficients' units, f = ω/2π in hertz, or f/fs reading s in units of 1/Ts
+  // (as a continuous-time loop filter normalized to its sample rate is written).
   if (view !== 'step' && traces.some((trace) => trace.variable === 's')) {
     const forced = traces.some((trace) => trace.variable === 'z');
     const choose = (value) => {
-      editor.circuit.analysisValues.sAxis = value === 'normalized' ? 'normalized' : undefined;
+      editor.circuit.analysisValues.sAxis = value === 'omega' ? undefined : value;
       markSettingsChanged();
+      // The unit of each frequency goes with the axis.
+      section.querySelector('.signal-flow-band-host').replaceChildren(bandControls());
+      refreshTestFrequencies();
+      renderOptimize();
+      renderResults();
       renderGraph();
     };
     const button = (value, text, title) => {
@@ -1363,8 +1379,17 @@ function renderGraph() {
     };
     head.append(el('div', { class: 'segmented signal-flow-axis', role: 'group', 'aria-label': 'Frequency axis' }, [
       button('omega', 'ω', 'ω, in the coefficients\' units'),
+      button('hertz', 'Hz', 'f = ω/2π: hertz for coefficients in rad/s'),
       button('normalized', 'f/fs', forced ? 'f/fs: a z result is plotted (s in units of 1/Ts)' : 'f/fs (s in units of 1/Ts; f/fs = ω/2π, up to ½)'),
     ]));
+  }
+  // A continuous input through a sampler: what aliases into the band is past f_s/2.
+  if (view !== 'step' && traces.some((trace) => trace.continuous)) {
+    const past = el('button', {
+      type: 'button', text: 'Past fₛ', title: 'Show the response of a continuous input to 4 fₛ, where it aliases', 'aria-pressed': String(!!flow().past),
+      onclick: () => { flow().past = !flow().past || undefined; markSettingsChanged(); renderGraph(); },
+    });
+    head.append(el('div', { class: 'segmented signal-flow-past' }, [past]));
   }
   if (head.children.length) host.append(head);
   // A simulated output spectrum shows a quantizer's noise; a linear diagram has none.
@@ -1753,10 +1778,12 @@ function renderResults() {
       const shown = sampledEquation(entry, valuesFor(entry.value, latest.variable));
       block.append(mathRow(`From ${entry.inputName}, at the coefficients below`, shown.equation));
       if (shown.mixed) block.append(el('p', { class: 'field-hint', text: `${entry.inputName} is continuous. Its path stays in s (s = jω, z = e^jωT). A tone at f comes out at f, except for the images.` }));
-      if (shown.zeros?.length) block.append(rootRow('Zeros', shown.zeros, 'z'));
-      if (shown.poles?.length) block.append(rootRow(shown.mixed ? 'Poles of the sampled loop' : 'Poles', shown.poles, 'z'));
+      if (shown.zeros?.length) block.append(...rootRows('Zeros', shown.zeros, 'z'));
+      if (shown.poles?.length) block.append(...rootRows(shown.mixed ? 'Poles of the sampled loop' : 'Poles', shown.poles, 'z'));
       if (shown.poles?.some((p) => poleGrows(p, 'z'))) block.append(el('p', { class: 'analysis-error', text: 'A pole is outside the unit circle. The loop is unstable at these values, also if the magnitude looks correct.' }));
-      appendSqnr(block, entry, entry.value.at(valuesFor(entry.value, latest.variable)));
+      const value = entry.value.at(valuesFor(entry.value, latest.variable));
+      appendSqnr(block, entry, value, shown.poles);
+      appendAliasRejection(block, value);
       appendTraceButton(block, entry);
       host.append(block);
       continue;
@@ -1772,16 +1799,33 @@ function renderResults() {
     const symbolic = !entry.delayed && (entry.poles === null || entry.zeros === null);
     const roots = symbolic ? numericRootsOf(numeric(entry.value, latest.variable)) : entry;
     const at = symbolic ? ' at the coefficients below' : '';
-    if (roots.zeros?.length) block.append(rootRow('Zeros', roots.zeros, latest.variable, at));
-    if (roots.poles?.length) block.append(rootRow('Poles', roots.poles, latest.variable, at));
-    if (latest.variable === 'z') appendSqnr(block, entry, numeric(entry.value, latest.variable));
+    if (roots.zeros?.length) block.append(...rootRows('Zeros', roots.zeros, latest.variable, at));
+    if (roots.poles?.length) block.append(...rootRows('Poles', roots.poles, latest.variable, at));
+    if (latest.variable === 'z') appendSqnr(block, entry, numeric(entry.value, latest.variable), roots.poles);
     appendTraceButton(block, entry);
     host.append(block);
   }
 }
 
-/** A quantizer's NTF, with a band set: the peak SQNR it predicts. */
-function appendSqnr(block, entry, ntf) {
+/** One result in words: its name and its value. */
+function numberRow(label, text, title = '') {
+  return el('div', { class: 'analysis-equation-row' }, [
+    el('div', { class: 'analysis-equation-label', text: label }),
+    el('div', { class: 'signal-flow-roots', text, title }),
+  ]);
+}
+
+/** A continuous input's result, with a band set: how much of what is near
+ *  a multiple of the sample rate comes into the band. */
+function appendAliasRejection(block, value) {
+  const worst = aliasRejection(value, editor.circuit.analysisValues.band);
+  if (!worst || !Number.isFinite(worst.db)) return;
+  block.append(numberRow('Alias rejection in band', `${worst.db.toFixed(1)} dB`, `The worst is near ${worst.image > 1 ? worst.image : ''}fₛ. It compares the response in the band with the response that aliases onto it, to 3fₛ.`));
+}
+
+/** A quantizer's NTF, with a band set: the peak SQNR it predicts. A loop
+ *  that is not stable has none. */
+function appendSqnr(block, entry, ntf, poles) {
   if (!entry.quantizer) return;
   const band = editor.circuit.analysisValues.band;
   const component = editor.circuit.components.get(entry.quantizer);
@@ -1792,11 +1836,12 @@ function appendSqnr(block, entry, ntf) {
   }
   const sqnr = bandSqnr(ntf, levels, band);
   if (sqnr === null) return;
+  if (poles?.some((p) => poleGrows(p, 'z'))) {
+    block.append(numberRow('Peak SQNR in band', 'none: the loop is unstable'));
+    return;
+  }
   const edges = bandEdges(band).map((f) => numberText(f));
-  block.append(el('div', { class: 'analysis-equation-row' }, [
-    el('div', { class: 'analysis-equation-label', text: 'Peak SQNR in band' }),
-    el('div', { class: 'signal-flow-roots', text: `${Number.isFinite(sqnr) ? sqnr.toFixed(1) : '∞'} dB`, title: `Full-scale sine, ${levels} levels, f/fs ${edges.length === 2 ? `${edges[0]} to ${edges[1]}` : `0 to ${edges[0]}`} (linear model)` }),
-  ]));
+  block.append(numberRow('Peak SQNR in band', `${Number.isFinite(sqnr) ? sqnr.toFixed(1) : '∞'} dB`, `Full-scale sine, ${levels} levels, f/fs ${edges.length === 2 ? `${edges[0]} to ${edges[1]}` : `0 to ${edges[0]}`} (linear model)`));
 }
 
 /** A result's switch: pressed when its response is on the graph, pressed
@@ -1821,6 +1866,19 @@ function appendTraceButton(block, entry) {
       },
     }),
   ]));
+}
+
+/** The roots, and under them each complex pair as a filter is designed: its
+ *  natural frequency, on the graph's axis, and its Q. */
+function rootRows(label, roots, variable, at = '') {
+  const rows = [rootRow(label, roots, variable, at)];
+  const pairs = rootPairs(roots, variable);
+  const frequency = (w) => (variable === 's' && sAxisSetting() === 'omega' ? `ω₀ = ${numberText(w)}`
+    : variable === 's' && sAxisSetting() === 'hertz' ? `f₀ = ${siText(w / (2 * Math.PI), 'Hz')}`
+    : `f₀/fₛ = ${numberText(w / (2 * Math.PI))}`);
+  const quality = (q) => (q === Infinity ? 'on the axis' : `Q = ${numberText(q)}`);
+  if (pairs.length) rows.push(numberRow(label === 'Zeros' ? 'Zero pairs' : 'Pole pairs', pairs.map(({ w, q }) => `${frequency(w)}, ${quality(q)}`).join(';  '), 'Each complex pair: its natural frequency and its Q. A z root is read as s = ln z.'));
+  return rows;
 }
 
 function rootRow(label, roots, variable, at = '') {

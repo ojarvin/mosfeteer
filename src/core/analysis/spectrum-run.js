@@ -35,7 +35,8 @@ const NOISELESS_DB = 200;
  * a continuous one at the sampler's. The points are averaged for an axis of
  * `scale` 'linear' or 'log'. Else `{ error }` or `{ overloaded }`.
  */
-export function simulatedSpectra({ circuit, options, amplitude, segment, nets, edges = [], scale = 'log' }) {
+export function simulatedSpectra({ circuit, options, amplitude, segment, nets, edges: band = [], scale = 'log' }) {
+  const edges = band.map((f) => f * (options.clock || 1));
   try {
     const drawing = Circuit.fromJSON(circuit);
     // Each net in the ticks (no output: its rate does not set the window's).
@@ -74,12 +75,14 @@ const LOG_DECADES = 4;
 export const spectrumScale = (segment) => (Math.log10(segment / 2) >= LOG_DECADES ? 'log' : 'linear');
 
 /** Spectra as one plot: `traces` `[{ label, color, points }]` on f/fs in
- *  dBFS, with the band's `edges`, on an axis of `scale`. Null with nothing to draw. */
-export function spectraPlot(traces, edges = [], scale = 'log') {
-  const drawn = traces.filter((trace) => trace.points.length > 1);
+ *  dBFS, with the band's `edges`, on an axis of `scale`. `clock` gives the period
+ *  of a tick to a filter in hertz: its axis is in Hz. Null with nothing to draw. */
+export function spectraPlot(traces, edges = [], scale = 'log', clock = null) {
+  const drawn = traces.filter((trace) => trace.points.length > 1)
+    .map((trace) => (clock ? { ...trace, points: trace.points.map((p) => ({ ...p, f: p.f / clock })) } : trace));
   if (!drawn.length) return null;
   const low = Math.floor(Math.log10(Math.min(...drawn.map((trace) => trace.points[0].f))) + 1e-9);
-  return { kind: 'response', role: 'spectrum', axis: 'normalized', units: 'dBFS', ...(scale === 'linear' ? { xScale: 'linear' } : {}), range: { low, high: Math.log10(0.5) }, ...(edges.length ? { band: edges } : {}), traces: drawn };
+  return { kind: 'response', role: 'spectrum', axis: clock ? 'hz' : 'normalized', units: 'dBFS', ...(scale === 'linear' ? { xScale: 'linear' } : {}), range: { low, high: Math.log10(0.5 / (clock || 1)) }, ...(edges.length ? { band: edges } : {}), traces: drawn };
 }
 
 /** One run of `options` (prepareSimulation's) at `amplitude` dBFS, and its
@@ -180,7 +183,8 @@ function tallyMeasures(tally, fullScale) {
  * that `measures` (keys) ask them of. `{ overloaded }` when the loop ran
  * away, or `{ error }`.
  */
-export function simulatedMeasures({ circuit, options, amplitude, segment, edges = [], measures: asked = [] }) {
+export function simulatedMeasures({ circuit, options, amplitude, segment, edges: band = [], measures: asked = [] }) {
+  const edges = band.map((f) => f * (options.clock || 1));
   try {
     const sim = prepareSimulation(Circuit.fromJSON(circuit), options);
     if (!sim.ok) return { error: sim.error };

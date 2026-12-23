@@ -28,7 +28,8 @@ import { TRACE_COLORS, bandEdges, defaultSineSource, diagramSymbols, hasSignalFl
 import { SPECTRUM_SEGMENT, SPECTRUM_SEGMENTS, simulatedSpectra, spectraPlot, spectrumScale, testSine } from '../core/analysis/spectrum-run.js';
 import { responseSpec } from '../core/plot-spec.js';
 import { latestRunner } from './worker-thread.js';
-import { swingTestFrequency, typedFraction } from '../core/analysis/optimize.js';
+import { blankFrequency, clockedSine, frequencyFieldText, frequencyShown, readsHertz, typedFraction, wholeCycles } from '../core/analysis/test-frequency.js';
+import { refreshFrequencyFields } from './frequency-fields.js';
 import { plotsBusy } from './plots-window.js';
 import { thinSeries } from '../core/plot-scale.js';
 import { texToMathML } from '../core/render.js';
@@ -76,9 +77,9 @@ export function fillSineFields({ amplitude, frequency }, settings, input, own = 
   amplitude.disabled = off;
   frequency.disabled = off;
   amplitude.value = tone && own ? numberText(own.amplitude, 4) : off ? '' : settings.amplitude || '';
-  frequency.value = tone && own ? numberText(own.frequency) : off ? '' : settings.frequency || '';
+  frequency.value = tone && own ? frequencyFieldText(editor.circuit, own.frequency) : off ? '' : settings.frequency || '';
   amplitude.title = tone ? `Set on ${input}: double-click it on the drawing` : 'The amplitude of the test sine in dB of full scale';
-  frequency.title = tone ? `Set on ${input}: double-click it on the drawing` : 'The frequency of the test sine as f/fs, for example 1/256; 0 for DC. If empty, it is in the signal band.';
+  frequency.title = tone ? `Set on ${input}: double-click it on the drawing` : 'The frequency of the test sine: f/fs, for example 1/256, or hertz without a sampler, for example 1.5M. 0 is for DC. If empty, it is in the signal band.';
 }
 
 /** The view's element: its stimulus, the plot, the nets, and Annotate. */
@@ -86,7 +87,7 @@ export function timeSection() {
   const plot = createPlotView({ fill: true, wheel: 'always', className: 'time-plot' });
   const input = el('select', { class: 'time-input', 'aria-label': 'The input signal', title: SINE_INPUT_TITLE, onchange: (ev) => save({ input: ev.target.value }) });
   const amplitude = el('input', { type: 'text', class: 'time-field', 'aria-label': 'Sine amplitude, dBFS', placeholder: '-6', title: 'The sine\'s amplitude in dB of full scale', onchange: (ev) => save({ amplitude: ev.target.value.trim() }) });
-  const frequency = el('input', { type: 'text', class: 'time-field', 'aria-label': 'Sine frequency, f/fs', title: 'Test tone, f/fs', onchange: (ev) => save({ frequency: ev.target.value.trim() }) });
+  const frequency = el('input', { type: 'text', class: 'time-field', 'data-frequency': 'test', 'aria-label': 'Sine frequency, f/fs', title: 'Test tone, f/fs', onchange: (ev) => save({ frequency: ev.target.value.trim() }) });
   const samples = el('select', { class: 'time-samples', 'aria-label': 'Samples to run', onchange: (ev) => save({ [api.spectral() ? 'segment' : 'samples']: Number(ev.target.value) }) });
   const scale = el('select', { class: 'time-scale', 'aria-label': 'Frequency axis', title: 'The scale of the frequency axis', onchange: (ev) => save({ scale: ev.target.value }) },
     [['linear', 'Linear'], ['log', 'Log']].map(([value, text]) => el('option', { value, text })));
@@ -113,14 +114,14 @@ export function timeSection() {
 }
 
 /** The controls from the design's settings, and the diagram's sources and nets. */
-function fill(sim) {
+function fill(sim, clock = 1) {
   const settings = state();
   const { sources } = signalFlowGraph(editor.circuit);
   const real = sources.filter(isSineSource);
   parts.input.replaceChildren(el('option', { value: '', text: 'None' }), ...real.map((s) => el('option', { value: s.id, text: sineSourceText(s) })));
   parts.input.value = sineInput(settings, real);
-  fillSineFields(parts, settings, parts.input.value, sim?.toneInput ? { amplitude: sim.toneInput.amplitudeDb, frequency: sim.frequency } : null);
-  parts.frequency.placeholder = numberText(swingTestFrequency({ frequency: '' }, editor.circuit.analysisValues.band));
+  fillSineFields(parts, settings, parts.input.value, sim?.toneInput ? { amplitude: sim.toneInput.amplitudeDb, frequency: sim.frequency / clock } : null);
+  refreshFrequencyFields(parts.el, diagramValues());
   const spectral = api.spectral();
   const choices = spectral ? SPECTRUM_SEGMENTS : TIME_SAMPLES;
   parts.samples.replaceChildren(...choices.map((n) => el('option', { value: String(n), text: `${n}` })));
@@ -148,10 +149,16 @@ const segmentOf = (settings) => (SPECTRUM_SEGMENTS.includes(settings.segment) ? 
 /** The frequency axis of the spectra: the one picked, else by their range. */
 const scaleOf = (settings) => settings.scale || spectrumScale(segmentOf(settings));
 
-/** The f/fs the sine is set to, 0 a constant input; blank or no number, in the band. */
+/** The frequency the sine is set to, 0 a constant input; blank or no number, in the band. */
 function setFrequency(settings) {
   const typed = String(settings.frequency ?? '').trim() ? typedFraction(settings.frequency) : NaN;
-  return typed >= 0 && Number.isFinite(typed) ? typed : swingTestFrequency({ frequency: '' }, editor.circuit.analysisValues.band);
+  return typed >= 0 && Number.isFinite(typed) ? typed : blankFrequency(editor.circuit, diagramValues());
+}
+
+/** Each coefficient of the diagram with its number (1 until set). */
+function diagramValues() {
+  const numbers = api.resolved();
+  return Object.fromEntries(diagramSymbols(editor.circuit).map((name) => [name, numbers[name] ?? 1]));
 }
 
 /** The amplitude set, dBFS (-6 when blank or no number). */
@@ -192,15 +199,14 @@ function schedule() {
 function simulateTime(keys = null) {
   const settings = state();
   if (!hasSignalFlow(editor.circuit)) return { error: 'The time-domain plot shows a signal-flow diagram\'s nets: draw one (H(s), H(z), sums, gains, quantizers).', quiet: true };
-  const numbers = api.resolved();
-  const values = Object.fromEntries(diagramSymbols(editor.circuit).map((name) => [name, numbers[name] ?? 1]));
+  const values = diagramValues();
   const { sources } = signalFlowGraph(editor.circuit);
   const real = sources.filter(isSineSource);
   const input = sineInput(settings, real);
-  const frequency = setFrequency(settings);
   const samples = settings.samples || 1024;
+  const sine = clockedSine(editor.circuit, setFrequency(settings), values, wholeCycles(samples));
   const sim = prepareSimulation(editor.circuit, {
-    values, sources: api.flow().sources, input, ...(input ? {} : { sine: false }), output: api.flow().output, frequency, samples, warmup: Math.min(samples, 1024),
+    values, sources: api.flow().sources, input, ...(input ? {} : { sine: false }), output: api.flow().output, ...sine, samples, warmup: Math.min(samples, 1024),
   });
   if (!sim.ok) return { error: sim.error };
   const shown = keys || shownKeys(sim);
@@ -209,6 +215,8 @@ function simulateTime(keys = null) {
   // A tone source as the input runs at its own amplitude.
   const amplitude = sim.toneInput ? sim.toneInput.amplitudeDb : setAmplitude(settings);
   const result = sim.run(amplitude, { waves: indices });
+  // A filter in hertz is drawn over seconds, the rest over samples.
+  const tick = readsHertz(editor.circuit) ? sine.clock : null;
   const series = (result.waves || []).map((wave) => {
     const signal = sim.signals[wave.index];
     return {
@@ -216,10 +224,10 @@ function simulateTime(keys = null) {
       color: colors.get(signal.key),
       role: 'curve',
       stairs: !wave.continuous,
-      points: wave.t.map((t, i) => [t, Number.isFinite(wave.v[i]) ? wave.v[i] : null]),
+      points: wave.t.map((t, i) => [t * (tick || 1), Number.isFinite(wave.v[i]) ? wave.v[i] : null]),
     };
   });
-  return { sim, result, samples, amplitude, series, input };
+  return { sim, result, samples, amplitude, series, input, clock: sine.clock, tick };
 }
 
 /** Run the diagram and draw what it gives (the view on screen); the busy
@@ -238,7 +246,7 @@ function stimulus(input, amplitude, frequency) {
   const real = signalFlowGraph(editor.circuit).sources.filter(isSineSource);
   const source = real.find((s) => s.id === input);
   const tones = real.filter((s) => s.tone && s !== source).map((s) => s.id);
-  const at = `${numberText(amplitude, 4)} dBFS at f/fs = ${numberText(frequency)}`;
+  const at = `${numberText(amplitude, 4)} dBFS at ${frequencyShown(editor.circuit, frequency)}`;
   const beside = tones.length ? ` ${tones.join(', ')} also ${tones.length > 1 ? 'add their' : 'adds its'} own sine.` : '';
   if (source?.tone) return `The tone source ${source.id} drives the diagram: ${at}. To change it, double-click ${source.id}.${beside}`;
   if (source) return `${sineSourceText(source)}: ${at}.${beside}`;
@@ -263,14 +271,13 @@ function sayNone({ error, quiet = false }) {
 function spectraRequest(keys = null, scale = scaleOf(state())) {
   const settings = state();
   if (!hasSignalFlow(editor.circuit)) return { error: 'The spectrum shows the nets of a signal-flow diagram: draw one (H(s), H(z), sums, gains, quantizers).', quiet: true };
-  const numbers = api.resolved();
-  const values = Object.fromEntries(diagramSymbols(editor.circuit).map((name) => [name, numbers[name] ?? 1]));
+  const values = diagramValues();
   const real = signalFlowGraph(editor.circuit).sources.filter(isSineSource);
   const input = sineInput(settings, real);
   const segment = segmentOf(settings);
   const options = {
     values, sources: api.flow().sources, input, ...(input ? {} : { sine: false }), output: api.flow().output,
-    frequency: testSine(editor.circuit, setFrequency(settings), segment), samples: segment, segment,
+    ...clockedSine(editor.circuit, setFrequency(settings), values, (f) => testSine(editor.circuit, f, segment)), samples: segment, segment,
   };
   const sim = prepareSimulation(editor.circuit, options);
   if (!sim.ok) return { error: sim.error };
@@ -285,7 +292,7 @@ function spectraRequest(keys = null, scale = scaleOf(state())) {
 /** A run's spectra as a plot, each net in its color. */
 function spectraPlotOf({ sim, request }, result) {
   const traces = result.spectra.map(({ key, points }) => ({ label: sim.signals.find((s) => s.key === key).name, color: colors.get(key), points }));
-  return spectraPlot(traces, request.edges, request.scale);
+  return spectraPlot(traces, request.edges, request.scale, readsHertz(editor.circuit) ? request.options.clock : null);
 }
 
 /** The spectra of the nets shown: the controls now, the plot when its run
@@ -299,7 +306,7 @@ function drawSpectra() {
     sayNone(run);
     return;
   }
-  fill(run.sim);
+  fill(run.sim, run.request.options.clock);
   if (!last?.spectra) { parts.plot.set(null); parts.measures.hidden = true; parts.annotate.disabled = true; say(''); }
   plotsBusy.set('time', true);
   runner.ask(run.request, (result) => {
@@ -333,9 +340,9 @@ function showSpectra(run, result) {
   parts.measures.replaceChildren(...measures);
   parts.measures.hidden = !measures.length;
   const averaged = `averages of ${request.segment} samples`;
-  const driven = stimulus(request.options.input, request.amplitude, result.frequency);
+  const driven = stimulus(request.options.input, request.amplitude, result.frequency / request.options.clock);
   if (!sine) { say(`${driven} For the SNDR, pick an Input. The spectra are ${averaged}.`); return; }
-  const over = request.edges.length ? 'in the signal band' : 'up to half the sample rate';
+  const over = request.edges.length ? 'in the signal band' : `up to ${readsHertz(editor.circuit) ? frequencyShown(editor.circuit, 0.5 / request.options.clock) : 'half the sample rate'}`;
   say(`${driven} SNDR and noise ${over}; ${averaged}.`);
 }
 
@@ -347,14 +354,14 @@ function drawTime() {
     sayNone(run);
     return;
   }
-  const { sim, result, samples, amplitude, series, input } = run;
-  fill(sim);
+  const { sim, result, samples, amplitude, series, input, clock, tick } = run;
+  fill(sim, clock);
   last = run;
   parts.measures.hidden = true;
   parts.plot.set({
-    key: 'time',
+    key: tick ? 'time:s' : 'time',
     title: 'Waveforms',
-    x: { scale: 'linear', label: 'n (t/T_{s})', range: [0, Math.max(1, samples - 1)] },
+    x: { scale: 'linear', label: tick ? 't (s)' : 'n (t/T_{s})', range: [0, Math.max(1, samples - 1) * (tick || 1)] },
     y: { scale: 'linear', label: 'value', include: [0] },
     series,
     vlines: [],
@@ -364,19 +371,19 @@ function drawTime() {
   const cycles = sim.frequency * samples;
   const settle = `after ${Math.min(samples, 1024)} to settle`;
   const length = `${input ? `${Math.round(cycles)} cycles in ` : ''}${samples} samples, ${settle}`;
-  say(`${result.overloaded ? 'The loop ran away: shown up to there. ' : ''}${stimulus(input, amplitude, sim.frequency)} ${length}; full scale ±${sim.fullScale}.`, result.overloaded);
+  say(`${result.overloaded ? 'The loop ran away: shown up to there. ' : ''}${stimulus(input, amplitude, sim.frequency / clock)} ${length}; full scale ±${sim.fullScale}.`, result.overloaded);
 }
 
-/** Waveforms as a plot annotation keeps them: over `range` (in samples),
+/** Waveforms as a plot annotation keeps them: over `range` (in samples, or seconds with `unit` 't'),
  *  each thinned to what a drawing shows. */
-function wavePlot(series, range) {
+function wavePlot(series, range, unit) {
   const [low, high] = range;
   const traces = series.map((s) => {
     const inside = s.points.filter(([t, v]) => t >= low && t <= high && v !== null);
     const thin = thinSeries(inside, low, high, 900);
     return { label: s.label, color: s.color, ...(s.stairs ? { stairs: true } : {}), points: thin.map(([t, y]) => ({ t, y })) };
   }).filter((trace) => trace.points.length > 1);
-  return traces.length ? { kind: 'wave', unit: 'n', range: { low, high }, traces } : null;
+  return traces.length ? { kind: 'wave', unit, range: { low, high }, traces } : null;
 }
 
 /** The waveforms shown, over the time in view, or the spectra, onto the drawing. */
@@ -387,8 +394,8 @@ function annotate() {
     return;
   }
   if (!last?.series?.length || !api.placePlot) return;
-  const range = parts.plot.xRange() || [0, last.samples - 1];
-  const plot = wavePlot(last.series, range);
+  const range = parts.plot.xRange() || [0, (last.samples - 1) * (last.tick || 1)];
+  const plot = wavePlot(last.series, range, last.tick ? 't' : 'n');
   if (!plot) return;
   api.placePlot(plot, plot.traces.map((t) => ({ label: t.label, color: t.color })), { view: parts.plot.zoom() });
 }
@@ -404,7 +411,7 @@ export function timePlotUpdate(plot) {
   plot.traces.forEach((trace, i) => colors.set(keys[i], trace.color));
   const run = simulateTime(keys);
   if (run.error) return null;
-  const next = wavePlot(run.series, [plot.range.low, plot.range.high]);
+  const next = wavePlot(run.series, [plot.range.low, plot.range.high], run.tick ? 't' : 'n');
   return next ? { plot: next, shown: next.traces.map((t) => ({ label: t.label, color: t.color })) } : null;
 }
 

@@ -227,7 +227,8 @@ what is over -200 dBFS (`SPECTRUM_FLOOR_DB`).
 Responses go onto one **graph** of magnitudes, a color per trace
 named by its ratio (`OUT/IN`) in that color, its dB axis fitted to the
 curves in whole 20 dB steps. With an s result on it, the frequency axis
-is a choice: **ω** in the coefficients' own units, or **f/fs**, which reads
+is a choice: **ω** in the coefficients' own units, **Hz** (f = ω/2π, hertz
+for coefficients in rad/s), or **f/fs**, which reads
 s in units of 1/Ts (a continuous-time loop filter normalized to its sample
 rate: f/fs = ω/2π, to 1/2). On f/fs, s and z results share one graph; a z
 result puts the whole graph there. The choice is saved with the document
@@ -332,6 +333,31 @@ each f, the power of the M frequencies landing on it, over M. The time
 view traces a slower net once a sample of its own. The optimizer's noise
 estimate reads an NTF in band unfolded.
 
+## Filters without a sampler
+
+A diagram of H(s) blocks with no sampler has no sample rate, so its
+frequencies are cycles per unit of time: hertz, with coefficients in rad/s
+(`readsHertz`, `src/core/analysis/test-frequency.js`; not with the graph's
+axis on f/fs, which reads s in units of 1/Ts). That module is the one place
+that says what a frequency field reads, its unit, and what blank means: the
+band's middle, else a quarter of the geometric mean of the blocks' corner
+frequencies (`blankFrequency`). `frequency-fields.js` sets the unit beside
+each field marked `data-frequency`.
+
+A simulation needs a clock, and takes it from the test (`simulationClock`,
+32 ticks a cycle of the fastest of the sine, a tone source, and the band's
+edges). It goes to `prepareSimulation` as `clock`, with `frequency` in cycles
+a tick; `clockedSine` moves the clock, not the sine, to fit whole cycles. The
+blocks are integrated exactly (a matrix exponential), so the clock is where
+the waves are read, not an accuracy. A linear filter has no need of a long
+warm-up: a run starts from the state that a jump of 2^n ticks gives
+(`settledStep`), at once at any frequency. Time is plotted in seconds and
+the spectrum in hertz. The optimizer's Outside band and Everywhere run to
+200 times the band's top (or the natural frequency), not to 1/2.
+
+A complex pole or zero pair is shown with its natural frequency and Q under
+the roots (`rootPairs`), a z root read as s = ln z.
+
 ## Swing
 
 **Swing** simulates the diagram in time (`simulate.js`): a sine into one
@@ -380,7 +406,14 @@ a band, a quantizer's NTF shows its **peak SQNR** (`bandSqnr`): a
 full-scale sine, amplitude N - 1, against the quantizer's error taken as
 white with variance 1/3 (levels 2 apart) over f/fs in (-1/2, 1/2), shaped by
 |NTF|^2 in band -- 30 log OSR - 3.4 dB for a single-bit first-order loop,
-50 log OSR - 11.1 dB for a second-order one.
+50 log OSR - 11.1 dB for a second-order one. A loop with a growing pole
+(`poleGrows`) says that it is unstable in its place.
+
+A continuous input's response through a sampler does not repeat, and its
+**alias rejection** in the band is shown (`aliasRejection`): the smallest
+ratio of the response at f to those at k fs +- f, k to 3, which land on f.
+**Past fₛ** on the graph runs such a trace to 4 fs (`flow.past`, saved);
+sampled traces stop at their own Nyquist.
 
 The plots share one area, its view picked at the top (saved with the
 document): **Magnitude**, **Phase**, **Step**, **Locus**, **Swing**, **Loop**,

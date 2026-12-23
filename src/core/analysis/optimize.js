@@ -34,6 +34,7 @@ import { sourceNames } from '../transfer-function.js';
 import { evaluateCoefficientExpression, parseCoefficientLink, resolveCoefficients } from './coefficient-links.js';
 import { createCmaes, seededRandom } from './cmaes.js';
 import { POLE_MEASURES, normalizeOptimizeSetup } from './optimize-setup.js';
+import { naturalFrequency, readsHertz, simulationClock, swingTestFrequency } from './test-frequency.js';
 import { cfinite } from './complex.js';
 import { SILENT_DB, amplitudeDb, dbfs, powerDb } from './frequency.js';
 import { poleGrowth, poleSettles } from './tolerance.js';
@@ -159,17 +160,22 @@ export function fitnessOf(score, penalty = 0) {
   return miss > 0 ? INFEASIBLE + miss : score.goal;
 }
 
-/** A band spec's intervals in f/fs, or null when it has none. */
-export function specIntervals(spec, band) {
+/** A filter in hertz has no sample rate: its specs run up to this many
+ *  times the band's top, or its own frequency. */
+const FILTER_SPAN = 200;
+
+/** A band spec's intervals, or null when it has none: in f/fs, or in hertz with
+ *  `rate` the frequency that f/fs = 1 is. */
+export function specIntervals(spec, band, rate = 1) {
   const edges = bandEdges(band);
   const signal = edges.length === 2 ? [edges[0], edges[1]] : edges.length === 1 ? [0, edges[0]] : null;
   switch (spec.band) {
     case 'signal': return signal ? [signal] : null;
     case 'outside': {
       if (!signal) return null;
-      return [[LOWEST_F, signal[0]], [signal[1], NYQUIST]].filter(([a, b]) => b > a);
+      return [[LOWEST_F * rate, signal[0]], [signal[1], NYQUIST * rate]].filter(([a, b]) => b > a);
     }
-    case 'all': return [[LOWEST_F, NYQUIST]];
+    case 'all': return [[LOWEST_F * rate, NYQUIST * rate]];
     case 'custom': {
       const f1 = Number(spec.f1);
       const f2 = Number(spec.f2);
@@ -182,7 +188,7 @@ export function specIntervals(spec, band) {
 /** Frequencies to read a band at: midpoints of an even grid (for the
  *  average, which integrates over f), and for the extremes a log grid as
  *  well, so a narrow notch or peak near DC is not missed. */
-function bandGrid(intervals, measure) {
+function bandGrid(intervals, measure, rate = 1) {
   const even = [];
   const all = [];
   for (const [a, b] of intervals) {
@@ -190,7 +196,7 @@ function bandGrid(intervals, measure) {
     const h = (b - a) / count;
     for (let i = 0; i < count; i++) even.push(a + (i + 0.5) * h);
     if (measure !== 'average') {
-      const low = Math.max(a, LOWEST_F);
+      const low = Math.max(a, LOWEST_F * rate);
       if (b > low) {
         const steps = Math.max(8, Math.ceil(Math.log10(b / low) * 60));
         for (let i = 0; i <= steps; i++) all.push(low * (b / low) ** (i / steps));
@@ -293,34 +299,16 @@ function levelOf(arrays, rarity) {
 
 /** The swing test's frequencies: the one set, and others in the band
  *  (halfway from it to the farther band edge, or at 1.37 times it). */
-export function swingTestFrequencies(first, band, count = SWING_RUNS) {
+export function swingTestFrequencies(first, band, count = SWING_RUNS, highest = 0.49) {
   const out = [first];
   const edges = bandEdges(band);
   const [low, high] = edges.length === 2 ? edges : edges.length === 1 ? [0, edges[0]] : [null, null];
   while (out.length < count) {
     const last = out[out.length - 1];
-    const next = low === null ? Math.min(0.49, last * 1.37) : last < (low + high) / 2 ? last + (high - last) / 2 : last - (last - low) / 2;
+    const next = low === null ? Math.min(highest, last * 1.37) : last < (low + high) / 2 ? last + (high - last) / 2 : last - (last - low) / 2;
     out.push(next);
   }
   return out;
-}
-
-/** A number typed as a fraction or as digits: 1/256, 0.004, .5, 3. NaN
- *  for other text. */
-export function typedFraction(text) {
-  const value = String(text ?? '').trim();
-  const match = value.match(/^(\d+\.?\d*|\.\d+)\s*\/\s*(\d+\.?\d*|\.\d+)$/);
-  return match ? Number(match[1]) / Number(match[2]) : Number(value);
-}
-
-/** The swing test's sine frequency: the one set, else the band's middle. */
-export function swingTestFrequency(swing, band) {
-  const set = typedFraction(swing.frequency || '');
-  if (set > 0 && Number.isFinite(set)) return set;
-  const edges = bandEdges(band);
-  if (edges.length === 2) return (edges[0] + edges[1]) / 2;
-  if (edges.length === 1) return edges[0] / 2;
-  return 1 / 256;
 }
 
 /**
@@ -362,6 +350,10 @@ export function prepareObjective(circuit, problem = {}) {
   // substitution and cancellation (withCoefficients, the fallback).
   const fast = new Map([...entries].map(([input, entry]) => [input, numericTransferFunction(entry.value, problem.values || {}, problem.links || null)]));
   const grids = [];
+  const hertz = readsHertz(circuit);
+  const values = problem.values || {};
+  const natural = hertz ? naturalFrequency(circuit, values) : null;
+  const rate = hertz ? FILTER_SPAN * Math.max(...(bandEdges(problem.band).length ? bandEdges(problem.band) : [natural])) : 1;
   for (const spec of specs) {
     if (POLE_MEASURES.includes(spec.measure)) {
       if ((spec.action === 'below' || spec.action === 'above') && !Number.isFinite(spec.value)) return failure(`a limit on the poles needs its ${spec.measure === 'q' ? 'Q' : 'radius'}`);
@@ -369,15 +361,15 @@ export function prepareObjective(circuit, problem = {}) {
       grids.push(null);
       continue;
     }
-    const intervals = specIntervals(spec, problem.band);
+    const intervals = specIntervals(spec, problem.band, rate);
     if (!intervals?.length) return failure(spec.band === 'custom' ? 'a spec\'s band needs f1 < f2' : 'set the signal band (bw, and f0 for a band-pass signal) on the graph for the specs that read it');
     if ((spec.action === 'below' || spec.action === 'above') && !Number.isFinite(spec.value)) return failure('a limit spec needs its value in dB');
-    grids.push(bandGrid(intervals, spec.measure));
+    grids.push(bandGrid(intervals, spec.measure, rate));
   }
   const swing = setup.swing.on ? {
     amplitude: setup.swing.amplitude,
     input: setup.swing.input,
-    frequencies: swingTestFrequencies(swingTestFrequency(setup.swing, problem.band), problem.band, problem.swingRuns ?? SWING_RUNS),
+    frequencies: swingTestFrequencies(hertz ? swingTestFrequency(setup.swing, problem.band, natural / 4) : swingTestFrequency(setup.swing, problem.band), problem.band, problem.swingRuns ?? SWING_RUNS, hertz ? Infinity : undefined),
     samples: problem.swingSamples ?? SWING_SAMPLES,
     phases: SWING_PHASES.slice(0, problem.swingPhases ?? SWING_PHASES.length),
     limits: setup.swing.limits,
@@ -398,9 +390,14 @@ export function prepareObjective(circuit, problem = {}) {
    * measure, the limited nets), runs, held, marginRuns, marginHeld }, error }`.
    */
   const swingTest = (values, { samples, phases, marginPhases, guard }) => {
-    const first = prepareSimulation(circuit, { values, sources: problem.sources, input: swing.input, output: problem.output, frequency: swing.frequencies[0], samples, warmup: samples / 4 });
+    // The numbers' own clock: a filter's coefficients do not change it.
+    const simulate = (frequency) => {
+      const clock = simulationClock(circuit, frequency, values);
+      return prepareSimulation(circuit, { values, sources: problem.sources, input: swing.input, output: problem.output, frequency: frequency * clock, clock, samples, warmup: samples / 4 });
+    };
+    const first = simulate(swing.frequencies[0]);
     // A tone source as the input has one frequency and its own amplitude.
-    const sims = first.ok && first.toneInput ? [first] : [first, ...swing.frequencies.slice(1).map((frequency) => prepareSimulation(circuit, { values, sources: problem.sources, input: swing.input, output: problem.output, frequency, samples, warmup: samples / 4 }))];
+    const sims = first.ok && first.toneInput ? [first] : [first, ...swing.frequencies.slice(1).map(simulate)];
     const broken = sims.find((sim) => !sim.ok);
     if (broken) return { error: broken.error };
     const [sim] = sims;

@@ -679,8 +679,8 @@ test('the swing simulation: the output tracks the input until the loop overloads
   // overload read into a stable loop (each edge integrating apart ramps).
   const long = prepareSimulation(quantizedModulator('ct'), { values: { T: 1, T_d: 0.3, k_1: 1, k_2: 1.5 }, input: 'U', output: 'name:V', samples: 16384 });
   assert.equal(long.run(-40).overloaded, false);
-  // No clock, no simulation; a quantizer on the continuous side is refused.
-  const unclocked = diagram(['add input U --at -400 0', 'add tf_s H1 --at 0 0 --value "1/s"', 'add output V --at 400 0', 'connect U.p H1.in', 'connect H1.out V.p']);
+  // Sampled numbers into an H(s) block with no sampler: no period, no simulation.
+  const unclocked = diagram(['add input U --at -800 0', 'add tf_zdelay H0 --at -400 0', 'add tf_s H1 --at 0 0 --value "1/s"', 'add output V --at 400 0', 'connect U.p H0.in', 'connect H0.out H1.in', 'connect H1.out V.p']);
   assert.equal(prepareSimulation(unclocked, { input: 'U' }).code, 'no-clock');
 });
 

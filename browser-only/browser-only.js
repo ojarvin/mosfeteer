@@ -8676,6 +8676,7 @@ __modules["src/core/analysis/optimize-setup.js"] = function (__require, __export
 __exports.frequencyNumber = frequencyNumber;
 __exports.normalizeBand = normalizeBand;
 __exports.normalizeOptimizeSetup = normalizeOptimizeSetup;
+let prefixExponent; __bind(() => { ({ prefixExponent } = __require("src/core/si.js")); });
 const SPEC_ACTIONS = Object.freeze(['minimize', 'maximize', 'below', 'above']);
 const SPEC_MEASURES = Object.freeze(['average', 'peak', 'lowest', 'q', 'radius']);
 const POLE_MEASURES = Object.freeze(['q', 'radius']);
@@ -8687,12 +8688,16 @@ const SWING_LEVELS = Object.freeze(['sigma3', 'sigma4', 'peak']);
 const finite = (value) => typeof value === 'number' && Number.isFinite(value);
 function frequencyNumber(text) {
 const raw = String(text ?? '').trim();
-const match = raw.match(/^(\d*\.?\d+)\s*\/\s*(\d*\.?\d+)$/);
-return match ? Number(match[1]) / Number(match[2]) : raw === '' ? NaN : Number(raw);
+if (raw === '') return NaN;
+const fraction = raw.match(/^(\d+\.?\d*|\.\d+)\s*\/\s*(\d+\.?\d*|\.\d+)$/);
+if (fraction) return Number(fraction[1]) / Number(fraction[2]);
+const prefixed = raw.match(/^(\d+\.?\d*|\.\d+)\s*(\p{L}*?)(?:Hz)?$/u);
+const exponent = prefixed ? prefixExponent(prefixed[2]) : undefined;
+return exponent === undefined ? Number(raw) : Number(`${prefixed[1]}e${exponent}`);
 }
 function frequencyText(text) {
 const raw = String(text ?? '').trim().replace(/\s+/g, '');
-return /^\d*\.?\d+\/\d*\.?\d+$/.test(raw) && raw.length <= 40 ? raw : null;
+return raw.length <= 40 && /[/\p{L}]/u.test(raw) && !/^[\d.]+e/i.test(raw) && Number.isFinite(frequencyNumber(raw)) ? raw : null;
 }
 function normalizeBand(raw) {
 const bw = Number(raw?.bw);
@@ -8794,8 +8799,6 @@ __exports.specIntervals = specIntervals;
 __exports.specDb = specDb;
 __exports.poleMeasures = poleMeasures;
 __exports.swingTestFrequencies = swingTestFrequencies;
-__exports.typedFraction = typedFraction;
-__exports.swingTestFrequency = swingTestFrequency;
 __exports.prepareObjective = prepareObjective;
 __exports.createOptimizer = createOptimizer;
 __exports.runOptimization = runOptimization;
@@ -8806,6 +8809,7 @@ let sourceNames; __bind(() => { ({ sourceNames } = __require("src/core/transfer-
 let evaluateCoefficientExpression, parseCoefficientLink, resolveCoefficients; __bind(() => { ({ evaluateCoefficientExpression, parseCoefficientLink, resolveCoefficients } = __require("src/core/analysis/coefficient-links.js")); });
 let createCmaes, seededRandom; __bind(() => { ({ createCmaes, seededRandom } = __require("src/core/analysis/cmaes.js")); });
 let POLE_MEASURES, normalizeOptimizeSetup; __bind(() => { ({ POLE_MEASURES, normalizeOptimizeSetup } = __require("src/core/analysis/optimize-setup.js")); });
+let naturalFrequency, readsHertz, simulationClock, swingTestFrequency; __bind(() => { ({ naturalFrequency, readsHertz, simulationClock, swingTestFrequency } = __require("src/core/analysis/test-frequency.js")); });
 let cfinite; __bind(() => { ({ cfinite } = __require("src/core/analysis/complex.js")); });
 let SILENT_DB, amplitudeDb, dbfs, powerDb; __bind(() => { ({ SILENT_DB, amplitudeDb, dbfs, powerDb } = __require("src/core/analysis/frequency.js")); });
 let poleGrowth, poleSettles; __bind(() => { ({ poleGrowth, poleSettles } = __require("src/core/analysis/tolerance.js")); });
@@ -8888,16 +8892,17 @@ function fitnessOf(score, penalty = 0) {
 const miss = score.violation + 10 * penalty;
 return miss > 0 ? INFEASIBLE + miss : score.goal;
 }
-function specIntervals(spec, band) {
+const FILTER_SPAN = 200;
+function specIntervals(spec, band, rate = 1) {
 const edges = bandEdges(band);
 const signal = edges.length === 2 ? [edges[0], edges[1]] : edges.length === 1 ? [0, edges[0]] : null;
 switch (spec.band) {
 case 'signal': return signal ? [signal] : null;
 case 'outside': {
 if (!signal) return null;
-return [[LOWEST_F, signal[0]], [signal[1], NYQUIST]].filter(([a, b]) => b > a);
+return [[LOWEST_F * rate, signal[0]], [signal[1], NYQUIST * rate]].filter(([a, b]) => b > a);
 }
-case 'all': return [[LOWEST_F, NYQUIST]];
+case 'all': return [[LOWEST_F * rate, NYQUIST * rate]];
 case 'custom': {
 const f1 = Number(spec.f1);
 const f2 = Number(spec.f2);
@@ -8906,7 +8911,7 @@ return f2 > f1 && f1 >= 0 ? [[f1, f2]] : null;
 default: return null;
 }
 }
-function bandGrid(intervals, measure) {
+function bandGrid(intervals, measure, rate = 1) {
 const even = [];
 const all = [];
 for (const [a, b] of intervals) {
@@ -8914,7 +8919,7 @@ const count = 256;
 const h = (b - a) / count;
 for (let i = 0; i < count; i++) even.push(a + (i + 0.5) * h);
 if (measure !== 'average') {
-const low = Math.max(a, LOWEST_F);
+const low = Math.max(a, LOWEST_F * rate);
 if (b > low) {
 const steps = Math.max(8, Math.ceil(Math.log10(b / low) * 60));
 for (let i = 0; i <= steps; i++) all.push(low * (b / low) ** (i / steps));
@@ -8980,29 +8985,16 @@ for (const a of arrays) { all.set(a, at); at += a.length; }
 all.sort();
 return all[Math.max(0, n - 1 - Math.floor(rarity * n))];
 }
-function swingTestFrequencies(first, band, count = SWING_RUNS) {
+function swingTestFrequencies(first, band, count = SWING_RUNS, highest = 0.49) {
 const out = [first];
 const edges = bandEdges(band);
 const [low, high] = edges.length === 2 ? edges : edges.length === 1 ? [0, edges[0]] : [null, null];
 while (out.length < count) {
 const last = out[out.length - 1];
-const next = low === null ? Math.min(0.49, last * 1.37) : last < (low + high) / 2 ? last + (high - last) / 2 : last - (last - low) / 2;
+const next = low === null ? Math.min(highest, last * 1.37) : last < (low + high) / 2 ? last + (high - last) / 2 : last - (last - low) / 2;
 out.push(next);
 }
 return out;
-}
-function typedFraction(text) {
-const value = String(text ?? '').trim();
-const match = value.match(/^(\d+\.?\d*|\.\d+)\s*\/\s*(\d+\.?\d*|\.\d+)$/);
-return match ? Number(match[1]) / Number(match[2]) : Number(value);
-}
-function swingTestFrequency(swing, band) {
-const set = typedFraction(swing.frequency || '');
-if (set > 0 && Number.isFinite(set)) return set;
-const edges = bandEdges(band);
-if (edges.length === 2) return (edges[0] + edges[1]) / 2;
-if (edges.length === 1) return edges[0] / 2;
-return 1 / 256;
 }
 function prepareObjective(circuit, problem = {}) {
 const setup = normalizeOptimizeSetup(problem.setup);
@@ -9026,6 +9018,10 @@ if (missing) return failure(`no transfer function from ${missing} to the output`
 }
 const fast = new Map([...entries].map(([input, entry]) => [input, numericTransferFunction(entry.value, problem.values || {}, problem.links || null)]));
 const grids = [];
+const hertz = readsHertz(circuit);
+const values = problem.values || {};
+const natural = hertz ? naturalFrequency(circuit, values) : null;
+const rate = hertz ? FILTER_SPAN * Math.max(...(bandEdges(problem.band).length ? bandEdges(problem.band) : [natural])) : 1;
 for (const spec of specs) {
 if (POLE_MEASURES.includes(spec.measure)) {
 if ((spec.action === 'below' || spec.action === 'above') && !Number.isFinite(spec.value)) return failure(`a limit on the poles needs its ${spec.measure === 'q' ? 'Q' : 'radius'}`);
@@ -9033,15 +9029,15 @@ if (spec.measure === 'radius' && variable !== 'z') return failure('a pole radius
 grids.push(null);
 continue;
 }
-const intervals = specIntervals(spec, problem.band);
+const intervals = specIntervals(spec, problem.band, rate);
 if (!intervals?.length) return failure(spec.band === 'custom' ? 'a spec\'s band needs f1 < f2' : 'set the signal band (bw, and f0 for a band-pass signal) on the graph for the specs that read it');
 if ((spec.action === 'below' || spec.action === 'above') && !Number.isFinite(spec.value)) return failure('a limit spec needs its value in dB');
-grids.push(bandGrid(intervals, spec.measure));
+grids.push(bandGrid(intervals, spec.measure, rate));
 }
 const swing = setup.swing.on ? {
 amplitude: setup.swing.amplitude,
 input: setup.swing.input,
-frequencies: swingTestFrequencies(swingTestFrequency(setup.swing, problem.band), problem.band, problem.swingRuns ?? SWING_RUNS),
+frequencies: swingTestFrequencies(hertz ? swingTestFrequency(setup.swing, problem.band, natural / 4) : swingTestFrequency(setup.swing, problem.band), problem.band, problem.swingRuns ?? SWING_RUNS, hertz ? Infinity : undefined),
 samples: problem.swingSamples ?? SWING_SAMPLES,
 phases: SWING_PHASES.slice(0, problem.swingPhases ?? SWING_PHASES.length),
 limits: setup.swing.limits,
@@ -9053,8 +9049,12 @@ margin: problem.swingMargin ?? SWING_MARGIN,
 } : null;
 if (swing && !swing.input) return failure('pick the source the swing test\'s sine drives');
 const swingTest = (values, { samples, phases, marginPhases, guard }) => {
-const first = prepareSimulation(circuit, { values, sources: problem.sources, input: swing.input, output: problem.output, frequency: swing.frequencies[0], samples, warmup: samples / 4 });
-const sims = first.ok && first.toneInput ? [first] : [first, ...swing.frequencies.slice(1).map((frequency) => prepareSimulation(circuit, { values, sources: problem.sources, input: swing.input, output: problem.output, frequency, samples, warmup: samples / 4 }))];
+const simulate = (frequency) => {
+const clock = simulationClock(circuit, frequency, values);
+return prepareSimulation(circuit, { values, sources: problem.sources, input: swing.input, output: problem.output, frequency: frequency * clock, clock, samples, warmup: samples / 4 });
+};
+const first = simulate(swing.frequencies[0]);
+const sims = first.ok && first.toneInput ? [first] : [first, ...swing.frequencies.slice(1).map(simulate)];
 const broken = sims.find((sim) => !sim.ok);
 if (broken) return { error: broken.error };
 const [sim] = sims;
@@ -13806,8 +13806,10 @@ __exports.delayTermsOf = delayTermsOf;
 __exports.sampledEquation = sampledEquation;
 __exports.transferTex = transferTex;
 __exports.complexText = complexText;
+__exports.rootPairs = rootPairs;
 __exports.denseCoefficients = denseCoefficients;
 __exports.responseCurve = responseCurve;
+__exports.aliasRejection = aliasRejection;
 __exports.outputChoices = outputChoices;
 __exports.bandGrid = bandGrid;
 __exports.bandEdges = bandEdges;
@@ -14922,6 +14924,17 @@ const re = Math.abs(root.re) < 1e-12 ? '' : fmt(root.re);
 const im = `${fmt(Math.abs(root.im))}j`;
 return re ? `${re} ${root.im < 0 ? '-' : '+'} ${im}` : `${root.im < 0 ? '-' : ''}${im}`;
 }
+function rootPairs(roots, variable) {
+const z = variable === 'z';
+return roots.filter((p) => p.im > 0 && Math.hypot(p.re, p.im) > 0).map((p) => {
+const size = Math.hypot(p.re, p.im);
+const [sigma, omega] = z ? [Math.log(size), Math.atan2(p.im, p.re)] : [p.re, p.im];
+const w = Math.hypot(sigma, omega);
+if (omega < SPLIT_ROOT * (z ? 1 : size)) return null;
+return { w, q: Math.abs(sigma) < SPLIT_ROOT ** 2 * w ? Infinity : -w / (2 * sigma) };
+}).filter(Boolean).sort((a, b) => a.w - b.w);
+}
+const SPLIT_ROOT = 1e-3;
 function present(value, variable, source, output) {
 const tex = transferTex(value, variable);
 const label = `\\frac{${texName(output.display)}}{${texName(source.name)}}`;
@@ -14948,9 +14961,13 @@ return dense;
 function denseCoefficients(value, variable) {
 return denseFrom(coefficientList(value, variable));
 }
-function responseCurve(value, variable, { pointsPerDecade = POINTS_PER_DECADE, sAxis = 'omega', at: extra = [], steps = 1 } = {}) {
+function responseCurve(value, variable, { pointsPerDecade = POINTS_PER_DECADE, sAxis = 'omega', at: extra = [], steps = 1, past = false } = {}) {
 if (!value) return null;
-if (value.kind === 'mixed') return withPointsAt(mixedCurve(value, { pointsPerDecade }), extra, (f) => mixedAt(value, f));
+if (sAxis === 'hertz' && variable === 's') {
+const curve = responseCurve(value, variable, { pointsPerDecade, at: extra.map((f) => 2 * Math.PI * f) });
+return curve && { ...curve, axis: 'hz', points: curve.points.map((point) => ({ ...point, f: point.f / (2 * Math.PI) })) };
+}
+if (value.kind === 'mixed') return withPointsAt(mixedCurve(value, { pointsPerDecade, highest: past ? PAST_F : 0.5 }), extra, (f) => mixedAt(value, f));
 if (variable === 's' && hasDelays(value)) {
 const normalized = sAxis === 'normalized';
 return withPointsAt(delayedCurve(value, { pointsPerDecade, sAxis }), extra, (f) => sAt(value, normalized ? 2 * Math.PI * f : f));
@@ -15084,15 +15101,39 @@ h = cadd(h, cmul(zPart, sPart));
 }
 return h;
 }
-function mixedCurve(value, { pointsPerDecade }) {
-const grid = logFrequencies(Math.log10(LOWEST_NORMALIZED_F), Math.log10(0.5), Math.max(pointsPerDecade, RIPPLE_POINTS_PER_DECADE));
+function mixedCurve(value, { pointsPerDecade, highest = 0.5 }) {
+const low = Math.log10(LOWEST_NORMALIZED_F);
+const perDecade = Math.max(pointsPerDecade, RIPPLE_POINTS_PER_DECADE);
+const grid = logFrequencies(low, Math.log10(highest), perDecade);
+if (grid.at(-1) < highest) grid.push(highest);
 const points = responsePoints(grid, (f) => mixedAt(value, f));
 return points && { variable: 'z', axis: 'normalized', points };
+}
+const PAST_F = 4;
+const ALIAS_IMAGES = 3;
+function aliasRejection(value, band) {
+if (value?.kind !== 'mixed') return null;
+const edges = bandEdges(band);
+const inBand = [...edges, ...bandGrid(band)].filter((f) => f > 0 && f < 0.5);
+let worst = null;
+for (const f of inBand) {
+const wanted = mixedAt(value, f);
+if (!wanted) return null;
+for (let image = 1; image <= ALIAS_IMAGES; image++) {
+for (const g of [image - f, image + f]) {
+const alias = mixedAt(value, g);
+if (!alias) return null;
+const db = powerDb((wanted.re ** 2 + wanted.im ** 2) / (alias.re ** 2 + alias.im ** 2));
+if (!worst || db < worst.db) worst = { db, image };
+}
+}
+}
+return worst;
 }
 const TRACE_COLORS = Object.freeze(['cobalt', 'red', 'emerald', 'orange', 'purple', 'teal', 'pink', 'brown'].map((token) => COLOR_PALETTE[token]));
 const MUTED_TRACE_COLOR = COLOR_PALETTE.gray;
 function plotAxis(traces, sAxis = 'omega') {
-return traces.some((trace) => trace.variable === 'z') || sAxis === 'normalized' ? 'normalized' : 'omega';
+return traces.some((trace) => trace.variable === 'z') || sAxis === 'normalized' ? 'normalized' : sAxis === 'hertz' ? 'hertz' : 'omega';
 }
 function signalLabel(circuit, signal) {
 const named = signal.netIds.map((id) => circuit.nets.get(id)).find((net) => net?.name);
@@ -15181,22 +15222,25 @@ if (Number.isFinite(db)) sum += 10 ** (db / 10);
 return { f, db: powerDb(sum / q) };
 });
 }
-function responsePlot(traces, variable, { sAxis = 'omega', band = null, quantity = 'magnitude', background = [], dbfs = null, detail = null } = {}) {
+function responsePlot(traces, variable, { sAxis = 'omega', band = null, quantity = 'magnitude', background = [], dbfs = null, detail = null, past = false } = {}) {
 const withVariable = traces.map((trace) => ({ ...trace, variable: trace.variable || variable }));
 const axis = plotAxis(withVariable, sAxis);
 const detailed = detail && detail[0] > 0 && detail[1] > detail[0] ? logBinCenters(detail[0], detail[1], 240) : [];
-const bandPoints = (variable) => [...bandFrequencies(band), ...bandGrid(band)].map((f) => (variable === 's' && axis !== 'normalized' ? 2 * Math.PI * f : f)).concat(detailed);
+const beyond = past && withVariable.some((trace) => trace.value?.kind === 'mixed');
+const images = beyond ? [1, 2, 3].flatMap((k) => bandGrid(band).flatMap((f) => [k - f, k + f])) : [];
+const bandPoints = (variable) => [...bandFrequencies(band), ...bandGrid(band), ...images].map((f) => (variable === 's' && axis === 'omega' ? 2 * Math.PI * f : f)).concat(detailed);
 const curves = withVariable
-.map((trace) => ({ trace, curve: responseCurve(trace.value, trace.variable, { sAxis: axis, at: bandPoints(trace.variable), steps: trace.steps || 1 }) }))
+.map((trace) => ({ trace, curve: responseCurve(trace.value, trace.variable, { sAxis: axis, at: bandPoints(trace.variable), steps: trace.steps || 1, past: beyond }) }))
 .filter(({ curve }) => curve && curve.points.length > 1);
 const alone = !curves.length && quantity !== 'phase' && background.some((trace) => trace.points?.length) ? background : [];
 if (!curves.length && !alone.length) return null;
 const all = curves.length ? curves.flatMap(({ curve }) => curve.points.map((point) => point.f)) : alone.flatMap((trace) => trace.points.map((point) => point.f)).filter((f) => f > 0 && f <= 0.5);
 const curveAxis = curves.length ? curves[0].curve.axis : 'normalized';
 const low = Math.floor(Math.log10(Math.min(...all)) + 1e-9);
-const high = curveAxis === 'normalized' ? Math.log10(Math.max(0.5, ...withVariable.map((trace) => (trace.steps || 1) / 2))) : Math.ceil(Math.log10(Math.max(...all)) - 1e-9);
-const edges = bandEdges(band).map((f) => (curveAxis === 'normalized' ? f : 2 * Math.PI * f));
+const high = curveAxis === 'normalized' ? Math.log10(Math.max(beyond ? PAST_F : 0.5, ...withVariable.map((trace) => (trace.steps || 1) / 2))) : Math.ceil(Math.log10(Math.max(...all)) - 1e-9);
+const edges = bandEdges(band).map((f) => (curveAxis === 'relative' ? 2 * Math.PI * f : f));
 const markers = curveAxis === 'normalized' ? rateMarkers(curves.map(({ trace }) => trace.decimation || 1), bandEdges(band)) : [];
+if (beyond) markers.push({ f: 1, label: 'fₛ' });
 return {
 kind: 'response',
 axis: curveAxis,
@@ -15447,6 +15491,21 @@ return { A, C, D, n };
 function solveLoop(G, H) {
 return solveReal(G.map((row, i) => row.map((g, j) => (i === j ? 1 : 0) - g)), H);
 }
+const FILTER_GAIN = 1e6;
+const LONGEST_JUMP = 40;
+function settledStep(F, m) {
+const product = (a, b) => a.map((row) => b[0].map((_, j) => row.reduce((sum, v, k) => sum + v * b[k][j], 0)));
+let phi = expm(F);
+let ticks = 1;
+for (let k = 0; k < LONGEST_JUMP; k++) {
+const left = Math.max(0, ...phi.slice(0, m).flatMap((row) => row.slice(0, m).map(Math.abs)));
+if (!(left < 1e12)) return null;
+if (left < 1e-12) return { ticks, phi };
+phi = product(phi, phi);
+ticks *= 2;
+}
+return null;
+}
 const gcd = (a, b) => (b ? gcd(b, a % b) : a);
 const dot = (row, x) => {
 let sum = 0;
@@ -15466,20 +15525,21 @@ const parts = [...circuit.components.values()];
 const samplers = parts.filter((c) => c.type === 'sampler');
 const quantizers = parts.filter((c) => c.type === 'quantizer');
 let domain;
-if (samplers.length) {
+const continuous = !samplers.length && parts.some((c) => isBlockIn(c, 's'));
+if (samplers.length || continuous) {
 const found = signalDomains({ circuit, signals });
 if (!found.ok) return failure(found.code, found.error);
 domain = found.domain;
+if (continuous && [...domain.values()].includes('z')) return failure('no-clock', 'a diagram with s and z needs a sampler to be simulated (it sets the clock)');
 } else {
-if (parts.some((c) => isBlockIn(c, 's'))) return failure('no-clock', 'a continuous-time diagram needs a sampler to be simulated (it sets the clock)');
 domain = new Map([...signals.keys()].map((key) => [key, 'z']));
 }
-const rated = signalRates({ circuit, signals }, samplers.length ? domain : null);
+const rated = signalRates({ circuit, signals }, samplers.length || continuous ? domain : null);
 if (!rated.ok) return failure(rated.code, rated.error);
 const ticksOf = (key) => rated.rate.get(key) || 1;
 const multirate = rated.multirate;
 const num = (expression) => evaluateExpression(coefficientValue(String(expression).replace(/\s/g, '')), values);
-let T = 1;
+let T = continuous && options.clock > 0 ? options.clock : 1;
 try {
 const mixed = mixedPeriods(samplers, samplers.map((c) => coefficientValue(String(parseGain(c.value || 'T')).replace(/\s/g, ''))));
 if (mixed) return mixed;
@@ -15519,6 +15579,7 @@ const at = (value) => (typeof value === 'string' ? num(value) : value);
 const set = { ...dither, amplitude: at(dither.amplitude), ...(dither.shape === 'sine' ? { frequency: at(dither.frequency), phase: at(dither.phase) } : {}) };
 if (!(set.amplitude >= 0 && Number.isFinite(set.amplitude))) throw new Error(`its amplitude ${dither.amplitude} is ${set.amplitude}: it must be 0 or more`);
 if (set.shape === 'sine' && !(set.frequency >= 0 && Number.isFinite(set.frequency))) throw new Error(`its f/fs ${dither.frequency} is ${set.frequency}: it must be 0 or more`);
+if (set.shape === 'sine' && continuous) set.frequency *= T;
 if (set.shape === 'sine' && !Number.isFinite(set.phase)) throw new Error(`its phase ${dither.phase} is ${set.phase}: it must be a number of degrees`);
 if (source === driven) {
 inputTone = set;
@@ -15809,6 +15870,7 @@ start,
 phi: expm(F.map((row) => row.map((v) => v * ((starts[i + 1] ?? 1) - start)))),
 impulses: terms.filter((term) => Math.abs(term.frac - start) < SAME_INSTANT),
 }));
+const settling = continuous ? settledStep(F, m) : null;
 const maxShift = Math.max(0, ...terms.map((t) => t.shift));
 const dacInputs = [...new Set(terms.map((t) => t.input))];
 const named = (signal) => {
@@ -15882,6 +15944,19 @@ const start = (tone.phase * Math.PI) / 180;
 if (tone.f === 0) X[tone.s] = a;
 else { X[tone.c] = a * Math.cos(start); X[tone.s] = a * Math.sin(start); }
 }
+if (settling) {
+const back = (c, s, f) => {
+const turn = -2 * Math.PI * ((f * settling.ticks) % 1);
+const [re, im] = [X[c], X[s]];
+X[c] = re * Math.cos(turn) - im * Math.sin(turn);
+X[s] = re * Math.sin(turn) + im * Math.cos(turn);
+return () => { X[c] = re; X[s] = im; };
+};
+const sines = [back(OSC_C, OSC_S, frequency), ...tones.map((tone) => back(tone.c, tone.s, tone.f))];
+X = matVec(settling.phi, X, new Float64Array(size));
+for (const restore of sines) restore();
+X[ONE] = 1;
+}
 let xd = new Float64Array(md);
 const p = new Float64Array(pSize);
 const state = new Float64Array(width);
@@ -15912,6 +15987,9 @@ return [key, shape === 'rect' ? () => a * (2 * draw() - 1)
 }));
 const fits = new Map(rounding.map((node) => [node.refdes, { vy: 0, vv: 0, yy: 0, count: 0 }]));
 const limit = 1e3 * fullScale;
+const away = continuous
+? () => Yc.some((v) => !(Math.abs(v) < limit * FILTER_GAIN))
+: () => X.some((v) => !(Math.abs(v) < limit)) || xd.some((v) => !(Math.abs(v) < limit));
 const track = (measuring) => {
 if (!measuring) return;
 matVec(Mc, X, Yc);
@@ -15999,7 +16077,7 @@ if (measuring && segment.start > 0 && traced.length) traceBetween(n - warmupTick
 matVec(segment.phi, X, next);
 [X, next] = [next, X];
 }
-if (X.some((v) => !(Math.abs(v) < limit)) || xd.some((v) => !(Math.abs(v) < limit))) {
+if (away()) {
 return { peaks: peaks.map(() => Infinity), tone: Infinity, overloaded: true, ...wavesOut() };
 }
 if (measuring) {
@@ -16417,7 +16495,8 @@ const SPECTRUM_AVERAGES = 4;
 const testSine = (circuit, frequency, segment) => sineOnBin(frequency, segment, { exact: [...circuit.components.values()].some((c) => c.type === 'tone') });
 const gcd = (a, b) => (b ? gcd(b, a % b) : a);
 const NOISELESS_DB = 200;
-function simulatedSpectra({ circuit, options, amplitude, segment, nets, edges = [], scale = 'log' }) {
+function simulatedSpectra({ circuit, options, amplitude, segment, nets, edges: band = [], scale = 'log' }) {
+const edges = band.map((f) => f * (options.clock || 1));
 try {
 const drawing = Circuit.fromJSON(circuit);
 const all = { ...options, output: '', segment };
@@ -16447,11 +16526,12 @@ return { error: error.message };
 }
 const LOG_DECADES = 4;
 const spectrumScale = (segment) => (Math.log10(segment / 2) >= LOG_DECADES ? 'log' : 'linear');
-function spectraPlot(traces, edges = [], scale = 'log') {
-const drawn = traces.filter((trace) => trace.points.length > 1);
+function spectraPlot(traces, edges = [], scale = 'log', clock = null) {
+const drawn = traces.filter((trace) => trace.points.length > 1)
+.map((trace) => (clock ? { ...trace, points: trace.points.map((p) => ({ ...p, f: p.f / clock })) } : trace));
 if (!drawn.length) return null;
 const low = Math.floor(Math.log10(Math.min(...drawn.map((trace) => trace.points[0].f))) + 1e-9);
-return { kind: 'response', role: 'spectrum', axis: 'normalized', units: 'dBFS', ...(scale === 'linear' ? { xScale: 'linear' } : {}), range: { low, high: Math.log10(0.5) }, ...(edges.length ? { band: edges } : {}), traces: drawn };
+return { kind: 'response', role: 'spectrum', axis: clock ? 'hz' : 'normalized', units: 'dBFS', ...(scale === 'linear' ? { xScale: 'linear' } : {}), range: { low, high: Math.log10(0.5 / (clock || 1)) }, ...(edges.length ? { band: edges } : {}), traces: drawn };
 }
 function simulatedSpectrum({ circuit, options, amplitude, segment }) {
 try {
@@ -16515,7 +16595,8 @@ std: Math.sqrt(variance) / fullScale,
 variance: variance / fullScale ** 2,
 };
 }
-function simulatedMeasures({ circuit, options, amplitude, segment, edges = [], measures: asked = [] }) {
+function simulatedMeasures({ circuit, options, amplitude, segment, edges: band = [], measures: asked = [] }) {
+const edges = band.map((f) => f * (options.clock || 1));
 try {
 const sim = prepareSimulation(Circuit.fromJSON(circuit), options);
 if (!sim.ok) return { error: sim.error };
@@ -17527,6 +17608,99 @@ if (!text) return 'V';
 return text.replace(/^\$+|\$+$/g, '');
 }
 __exports.STRAY = STRAY;
+};
+
+__modules["src/core/analysis/test-frequency.js"] = function (__require, __exports) {
+__exports.continuousOnly = continuousOnly;
+__exports.swingTestFrequency = swingTestFrequency;
+__exports.naturalFrequency = naturalFrequency;
+__exports.blankFrequency = blankFrequency;
+__exports.simulationClock = simulationClock;
+__exports.clockedSine = clockedSine;
+let bandEdges, blockTransferFunction, coefficientValue, denseCoefficients, withCoefficients; __bind(() => { ({ bandEdges, blockTransferFunction, coefficientValue, denseCoefficients, withCoefficients } = __require("src/core/analysis/signal-flow.js")); });
+let evaluateExpression; __bind(() => { ({ evaluateExpression } = __require("src/core/analysis/bode.js")); });
+let frequencyNumber; __bind(() => { ({ frequencyNumber } = __require("src/core/analysis/optimize-setup.js")); });
+let isBlockIn, parseTone; __bind(() => { ({ isBlockIn, parseTone } = __require("src/core/transfer-function.js")); });
+let analyzedCircuit; __bind(() => { ({ analyzedCircuit } = __require("src/core/model.js")); });
+let numberText, rounded, siText; __bind(() => { ({ numberText, rounded, siText } = __require("src/core/number-text.js")); });
+const SAMPLES_A_CYCLE = 32;
+const UNDER_NATURAL = 4;
+const DEFAULT_F = 1 / 256;
+function continuousOnly(circuit) {
+const parts = [...analyzedCircuit(circuit).components.values()];
+return parts.some((c) => isBlockIn(c, 's')) && !parts.some((c) => c.type === 'sampler' || isBlockIn(c, 'z'));
+}
+const readsHertz = (circuit) => circuit.analysisValues?.sAxis !== 'normalized' && continuousOnly(circuit);
+const frequencyUnit = (circuit) => (readsHertz(circuit) ? 'Hz' : 'f/fs');
+const frequencyFieldText = (circuit, f) => (readsHertz(circuit) ? siText(f, '', { space: '' }) : numberText(f));
+const frequencyShown = (circuit, f) => (readsHertz(circuit) ? siText(f, 'Hz') : `f/fs = ${numberText(f)}`);
+const typedFraction = (text) => (String(text ?? '').trim() ? frequencyNumber(text) : 0);
+function swingTestFrequency(swing, band, fallback = DEFAULT_F) {
+const set = typedFraction(swing.frequency || '');
+if (set > 0 && Number.isFinite(set)) return set;
+const edges = bandEdges(band);
+if (edges.length === 2) return (edges[0] + edges[1]) / 2;
+if (edges.length === 1) return edges[0] / 2;
+return fallback;
+}
+function cornerOf(component, values) {
+const value = withCoefficients(blockTransferFunction(component), values);
+const den = denseCoefficients(value.denominator, 's');
+const num = denseCoefficients(value.numerator, 's');
+if (!den || !num) return null;
+const n = den.length - 1;
+const low = den.findIndex((v) => v !== 0);
+const w = low < n
+? Math.abs(den[low] / den[n]) ** (1 / (n - low))
+: n > num.length - 1 ? Math.abs(num.at(-1) / den[n]) ** (1 / (n - num.length + 1)) : 0;
+return w > 0 && Number.isFinite(w) ? w : null;
+}
+function naturalFrequency(circuit, values) {
+const corners = [];
+for (const component of analyzedCircuit(circuit).components.values()) {
+if (!isBlockIn(component, 's')) continue;
+try {
+const w = cornerOf(component, values);
+if (w) corners.push(Math.log(w));
+} catch { }
+}
+return corners.length ? Math.exp(corners.reduce((sum, v) => sum + v, 0) / corners.length) / (2 * Math.PI) : 1;
+}
+function blankFrequency(circuit, values = {}) {
+const band = circuit.analysisValues?.band;
+const fallback = !bandEdges(band).length && readsHertz(circuit) ? rounded(naturalFrequency(circuit, values) / UNDER_NATURAL, 1) : DEFAULT_F;
+return swingTestFrequency({ frequency: '' }, band, fallback);
+}
+function toneFrequency(circuit, values) {
+let highest = 0;
+for (const component of circuit.components.values()) {
+if (component.type !== 'tone') continue;
+try {
+const { frequency } = parseTone(component.value);
+const f = typeof frequency === 'string' ? evaluateExpression(coefficientValue(frequency), values) : frequency;
+if (f > highest) highest = f;
+} catch { }
+}
+return highest;
+}
+function simulationClock(circuit, frequency, values = {}) {
+if (!readsHertz(circuit)) return 1;
+const highest = Math.max(frequency || 0, toneFrequency(circuit, values), ...bandEdges(circuit.analysisValues?.band));
+return 1 / (SAMPLES_A_CYCLE * (highest || naturalFrequency(circuit, values)));
+}
+function clockedSine(circuit, frequency, values, onGrid) {
+const clock = simulationClock(circuit, frequency, values);
+if (!readsHertz(circuit)) return { frequency: onGrid(frequency), clock };
+const ticks = onGrid(frequency * clock);
+return { frequency: ticks, clock: frequency > 0 ? ticks / frequency : clock };
+}
+const wholeCycles = (samples) => (f) => (f > 0 ? Math.max(1, Math.round(f * samples)) / samples : 0);
+__exports.readsHertz = readsHertz;
+__exports.frequencyUnit = frequencyUnit;
+__exports.frequencyFieldText = frequencyFieldText;
+__exports.frequencyShown = frequencyShown;
+__exports.typedFraction = typedFraction;
+__exports.wholeCycles = wholeCycles;
 };
 
 __modules["src/core/analysis/time-constants.js"] = function (__require, __exports) {
@@ -28676,7 +28850,7 @@ for (const [name, number] of Object.entries(raw.multipliers || {})) if (typeof n
 const units = raw.units && positive(raw.units.g) && positive(raw.units.c) ? { g: raw.units.g, c: raw.units.c } : null;
 bode = { intrinsicGain: positive(raw.intrinsicGain), parasiticRatio: positive(raw.parasiticRatio), multipliers, ...(units ? { units } : {}) };
 }
-const sAxis = value?.sAxis === 'normalized' ? 'normalized' : null;
+const sAxis = S_AXES.includes(value?.sAxis) ? value.sAxis : null;
 const links = {};
 for (const [name, text] of Object.entries(value?.links || {})) {
 if (/^[A-Za-z][\w]{0,40}$/.test(name) && typeof text === 'string' && text.trim() && text.length <= 120) links[name] = text.trim();
@@ -28696,6 +28870,7 @@ sources: Object.fromEntries(Object.entries(rawFlow.sources || {}).filter(([k, v]
 swingInput: text(rawFlow.swingInput),
 swingFrequency: text(rawFlow.swingFrequency),
 ...(['phase', 'step', 'locus', 'swing', 'loop', 'time', 'spectrum', 'sweep'].includes(rawFlow.graphView) ? { graphView: rawFlow.graphView } : {}),
+...(rawFlow.past === true ? { past: true } : {}),
 ...(typeof rawFlow.loopAt === 'string' && rawFlow.loopAt ? { loopAt: rawFlow.loopAt.slice(0, 200) } : {}),
 ...(rawFlow.spectrum && typeof rawFlow.spectrum === 'object' ? { spectrum: { on: !!rawFlow.spectrum.on, amplitude: text(String(rawFlow.spectrum.amplitude ?? '-6')), ...(rawFlow.spectrum.frequency ? { frequency: text(String(rawFlow.spectrum.frequency)) } : {}) } } : {}),
 ...(rawFlow.optimize && typeof rawFlow.optimize === 'object' ? { optimize: normalizeOptimizeSetup(rawFlow.optimize) } : {}),
@@ -28746,15 +28921,16 @@ gates: Array.isArray(raw.gates) ? gates.filter((gate) => raw.gates.includes(gate
 maxInputs: raw.maxInputs === 2 ? 2 : 3,
 };
 }
+const S_AXES = ['normalized', 'hertz'];
 function analysisValuesJSON(values) {
 const coefficients = values?.coefficients || {};
 const bode = values?.bode;
 const hasBode = bode && (bode.intrinsicGain || bode.parasiticRatio || Object.keys(bode.multipliers || {}).length || bode.units);
-const sAxis = values?.sAxis === 'normalized';
+const sAxis = S_AXES.includes(values?.sAxis);
 const links = values?.links || {};
 const fractions = values?.fractions || {};
 const band = normalizeBand(values?.band);
-const flow = values?.flow && (values.flow.output || Object.keys(values.flow.sources || {}).length || values.flow.swingInput || values.flow.swingFrequency || values.flow.graphView || values.flow.spectrum || values.flow.optimize) ? values.flow : null;
+const flow = values?.flow && (values.flow.output || Object.keys(values.flow.sources || {}).length || values.flow.swingInput || values.flow.swingFrequency || values.flow.graphView || values.flow.past || values.flow.spectrum || values.flow.optimize) ? values.flow : null;
 const sc = values?.sc && (values.sc.input || values.sc.output || values.sc.readout || Object.keys(values.sc.values || {}).length || values.sc.noise || values.sc.calc) ? values.sc : null;
 const logic = values?.logic?.clock ? { clock: values.logic.clock } : null;
 const synthesis = normalizeSynthesisValues(values?.synthesis);
@@ -28768,7 +28944,7 @@ return { analysisValues: {
 ...(flow ? { flow: { ...flow, sources: { ...flow.sources } } } : {}),
 ...(sc ? { sc: { ...sc, values: { ...sc.values }, ...(sc.calc ? { calc: { ...sc.calc, values: { ...sc.calc.values } } } : {}) } } : {}),
 ...(hasBode ? { bode: { ...bode, multipliers: { ...bode.multipliers }, ...(bode.units ? { units: { ...bode.units } } : {}) } } : {}),
-...(sAxis ? { sAxis: 'normalized' } : {}),
+...(sAxis ? { sAxis: values.sAxis } : {}),
 ...(logic ? { logic } : {}),
 ...(synthesis ? { synthesis } : {}),
 } };
@@ -66985,6 +67161,24 @@ __exports.bringToFront = bringToFront;
 __exports.PLACE = PLACE;
 };
 
+__modules["src/web/frequency-fields.js"] = function (__require, __exports) {
+__exports.refreshFrequencyFields = refreshFrequencyFields;
+let blankFrequency, frequencyFieldText, frequencyUnit; __bind(() => { ({ blankFrequency, frequencyFieldText, frequencyUnit } = __require("src/core/analysis/test-frequency.js")); });
+let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
+function refreshFrequencyFields(root, values) {
+const unit = frequencyUnit(editor.circuit);
+let blank = null;
+for (const field of root?.querySelectorAll('[data-frequency]') || []) {
+field.setAttribute('aria-label', field.getAttribute('aria-label').replace(/(f\/fs|Hz)$/, unit));
+const beside = field.closest('.control-pair')?.querySelector('.control-unit');
+if (beside) beside.textContent = unit;
+if (field.dataset.frequency !== 'test') continue;
+blank ??= frequencyFieldText(editor.circuit, blankFrequency(editor.circuit, values));
+field.placeholder = blank;
+}
+}
+};
+
 __modules["src/web/gesture-overlay.js"] = function (__require, __exports) {
 __exports.syncSnapPulse = syncSnapPulse;
 __exports.annotationReach = annotationReach;
@@ -68066,8 +68260,11 @@ steps: [
 'Press `Shift+S`. Choose **Signal flow** at the top of the window.',
 'Select the **Output**. Set each source to **Input**, **Zero**, or **Constant**. Then click **Derive**.',
 'Click **Plots** to see the responses. The **Time** and **Spectrum** views simulate the diagram with a test sine into the input port.',
+'A filter with only **H(s)** blocks needs no sampler. Its frequencies are in hertz: type ``1.5M`` for 1.5 MHz.',
+'To see the frequency response in hertz, click **Hz** above the graph. The results show the natural frequency and the Q of each pole pair.',
+'For a continuous-time delta-sigma modulator, click **Past fₛ** above the graph. The graph then shows the signals that alias into the band.',
 ],
-keywords: 'block diagram signal flow loop delta sigma modulator ntf stf transfer function sampler quantizer gain sum constant offset integrator downsampler upsampler decimation interpolation multirate',
+keywords: 'continuous time filter biquad hertz q pole pair alias block diagram signal flow loop delta sigma modulator ntf stf transfer function sampler quantizer gain sum constant offset integrator downsampler upsampler decimation interpolation multirate',
 tutorial: 'sdm',
 doc: 'signal-flow-analysis.md',
 },
@@ -81978,7 +82175,8 @@ __exports.resetOptimize = resetOptimize;
 let MUTED_TRACE_COLOR, TRACE_COLORS, analyzeSignalFlow, diagramSymbols, isSignalInput, isSineSource, responsePlot, sineSourceText, signalFlowGraph, withCoefficients; __bind(() => { ({ MUTED_TRACE_COLOR, TRACE_COLORS, analyzeSignalFlow, diagramSymbols, isSignalInput, isSineSource, responsePlot, sineSourceText, signalFlowGraph, withCoefficients } = __require("src/core/analysis/signal-flow.js")); });
 let openRunWindow; __bind(() => { ({ openRunWindow } = __require("src/web/optimize-window.js")); });
 let arriving; __bind(() => { ({ arriving } = __require("src/web/motion.js")); });
-let createOptimizer, isFeasible, optimizationParameters, parseConstraints, prepareObjective, scoreRequest, swingTestFrequency; __bind(() => { ({ createOptimizer, isFeasible, optimizationParameters, parseConstraints, prepareObjective, scoreRequest, swingTestFrequency } = __require("src/core/analysis/optimize.js")); });
+let createOptimizer, isFeasible, optimizationParameters, parseConstraints, prepareObjective, scoreRequest; __bind(() => { ({ createOptimizer, isFeasible, optimizationParameters, parseConstraints, prepareObjective, scoreRequest } = __require("src/core/analysis/optimize.js")); });
+let blankFrequency, frequencyFieldText, frequencyUnit, readsHertz; __bind(() => { ({ blankFrequency, frequencyFieldText, frequencyUnit, readsHertz } = __require("src/core/analysis/test-frequency.js")); });
 let NUMERATOR_MULTIPLES, POLE_MEASURES, normalizeOptimizeSetup; __bind(() => { ({ NUMERATOR_MULTIPLES, POLE_MEASURES, normalizeOptimizeSetup } = __require("src/core/analysis/optimize-setup.js")); });
 let coefficientGroups, fractionSnapper, polishSearch; __bind(() => { ({ coefficientGroups, fractionSnapper, polishSearch } = __require("src/core/analysis/rounding.js")); });
 let SENSITIVE_DB, isSensitive, pruneCandidates, pruneSearch, sensitivitySearch; __bind(() => { ({ SENSITIVE_DB, isSensitive, pruneCandidates, pruneSearch, sensitivitySearch } = __require("src/core/analysis/refine.js")); });
@@ -82118,6 +82316,7 @@ el('p', { class: 'field-hint', text: 'Timing values, for example the period of a
 ]);
 }
 function specList(current, sources) {
+const hertz = readsHertz(api.circuit());
 const rows = current.specs.map((spec, index) => {
 const save = () => { current.specs[index] = normalizeOptimizeSetup({ specs: [spec] }).specs[0]; changed(); };
 const select = (key, options, label) => {
@@ -82138,7 +82337,7 @@ slot('word', [el('span', { class: 'signal-flow-optimize-word', text: poles ? 'of
 slot('source', [select('input', inputs.length ? inputs : [['', '(no source)']], 'Source')]),
 slot('band', [
 ...(poles ? [] : [select('band', [['signal', 'in the signal band'], ['outside', 'outside the band'], ['all', 'at all frequencies'], ['custom', 'from f1 to f2']], 'Band')]),
-...(!poles && spec.band === 'custom' ? [field('f1', 'f1/fs', 'Band start, f/fs'), field('f2', 'f2/fs', 'Band end, f/fs')] : []),
+...(!poles && spec.band === 'custom' ? [field('f1', hertz ? 'f1 Hz' : 'f1/fs', `Band start, ${hertz ? 'Hz' : 'f/fs'}`), field('f2', hertz ? 'f2 Hz' : 'f2/fs', `Band end, ${hertz ? 'Hz' : 'f/fs'}`)] : []),
 ]),
 slot('limit', limit ? [field('value', poles ? (spec.measure === 'q' ? 'Q' : '|z|') : 'dB', poles ? 'Limit' : 'Limit, dB'), el('span', { class: 'control-unit', text: poles ? '' : 'dB' })] : []),
 slot('remove', [el('button', { type: 'button', class: 'signal-flow-legend-remove', text: '×', title: 'Remove this spec', 'aria-label': 'Remove this spec', onclick: () => { current.specs.splice(index, 1); changed(); renderOptimize(); } })]),
@@ -82157,7 +82356,7 @@ return el('div', { class: 'signal-flow-optimize-group' }, [
 el('div', { class: 'signal-flow-optimize-heading', text: 'Specs' }),
 ...(rows.length ? rows : [el('p', { class: 'field-hint', text: 'No specs: add one, or use the swing test alone.' })]),
 el('div', { class: 'signal-flow-graph-actions' }, [el('button', { type: 'button', text: 'Add spec', onclick: add })]),
-el('p', { class: 'field-hint', text: '|H| is the gain from the source to the selected output, in dB over f/fs (s in units of 1/Ts). The band is the signal band that you set above the plots. Average is the power average, for example the in-band noise. Peak and lowest are the extremes. The transfer functions in the specs must stay stable. For a modulator, Lee\'s rule is an NTF peak below 3.5 dB (1.5).' }),
+el('p', { class: 'field-hint', text: '|H| is the gain from the source to the selected output, in dB over f/fs (s in units of 1/Ts), or over hertz without a sampler. The band is the signal band that you set above the plots. Average is the power average, for example the in-band noise. Peak and lowest are the extremes. The transfer functions in the specs must stay stable. For a modulator, Lee\'s rule is an NTF peak below 3.5 dB (1.5).' }),
 el('p', { class: 'field-hint', text: 'Pole Q is the highest Q of all pole pairs, with a z pole read as s = ln z. A higher Q rings more. Real poles have a Q of 0.5. A Butterworth pair has 0.707. Pole radius is the largest |z|. At the same radius, a higher frequency rings more. The NTF and the STF of a loop have the same poles.' }),
 ]);
 }
@@ -82176,7 +82375,7 @@ const measure = el('select', { 'aria-label': 'What a limit compares with', title
 el('option', { value: 'sigma3', text: '3σ level' }), el('option', { value: 'sigma4', text: '4σ level' }), el('option', { value: 'peak', text: 'highest peak' }),
 ]);
 measure.value = swing.measure;
-const frequency = el('input', { type: 'text', class: 'signal-flow-optimize-field', placeholder: `${numberText(swingTestFrequency({ frequency: '' }, api.band()))}`, 'aria-label': 'Sine frequency, f/fs', title: 'Test tone, f/fs', value: swing.frequency, onchange: (ev) => { swing.frequency = ev.target.value.trim(); changed(); } });
+const frequency = el('input', { type: 'text', class: 'signal-flow-optimize-field', placeholder: frequencyFieldText(circuit, blankFrequency(circuit, api.resolved())), 'aria-label': `Sine frequency, ${frequencyUnit(circuit)}`, title: `Test tone, ${frequencyUnit(circuit)}`, value: swing.frequency, onchange: (ev) => { swing.frequency = ev.target.value.trim(); changed(); } });
 amplitude.disabled = own;
 frequency.disabled = own;
 const children = [
@@ -82185,7 +82384,7 @@ el('label', { class: 'signal-flow-spectrum-toggle' }, [toggle, el('span', { text
 el('div', { class: 'signal-flow-swing-controls' }, [
 controlPair('Input', source),
 controlPair('Amplitude', amplitude, 'dBFS'),
-controlPair('Frequency', frequency, 'f/fs'),
+controlPair('Frequency', frequency, frequencyUnit(circuit)),
 ...(swing.on ? [controlPair('Measure', measure)] : []),
 ]),
 ];
@@ -82606,8 +82805,9 @@ return value && { label: entry.label, color: role === 'start' ? MUTED_TRACE_COLO
 return ({ start, best }) => {
 const shown = [...traces(start, 'start'), ...traces(best, 'best')];
 if (!shown.length) return null;
-const plot = responsePlot(shown, shown[0].variable, { sAxis: 'normalized', band: api.band() });
-return plot ? api.plotSpec(plot, (range) => responsePlot(shown, shown[0].variable, { sAxis: 'normalized', band: api.band(), detail: range })) : null;
+const sAxis = readsHertz(api.circuit()) ? 'hertz' : 'normalized';
+const plot = responsePlot(shown, shown[0].variable, { sAxis, band: api.band() });
+return plot ? api.plotSpec(plot, (range) => responsePlot(shown, shown[0].variable, { sAxis, band: api.band(), detail: range })) : null;
 };
 }
 async function startRun({ title, button: buttonSelector, status: statusSelector, progress: progressSelector, parameters, work }) {
@@ -88032,7 +88232,7 @@ __exports.updatePlot = updatePlot;
 __exports.installSignalFlowUi = installSignalFlowUi;
 let dbfs, powerDb; __bind(() => { ({ dbfs, powerDb } = __require("src/core/analysis/frequency.js")); });
 let poleGrows; __bind(() => { ({ poleGrows } = __require("src/core/analysis/tolerance.js")); });
-let MUTED_TRACE_COLOR, TRACE_COLORS, ditherSymbols, outputChoices, analyzeSignalFlow, bandEdges, bandSqnr, complexText, defaultSineSource, diagramSymbols, hasSignalFlow, isSignalInput, isSineSource, loopBreakSignals, sineSourceText, loopGain, loopMargins, responseCurve, transferTex, numericRootsOf, responsePlot, resultSymbols, sampledEquation, signalFlowGraph, withCoefficients; __bind(() => { ({ MUTED_TRACE_COLOR, TRACE_COLORS, ditherSymbols, outputChoices, analyzeSignalFlow, bandEdges, bandSqnr, complexText, defaultSineSource, diagramSymbols, hasSignalFlow, isSignalInput, isSineSource, loopBreakSignals, sineSourceText, loopGain, loopMargins, responseCurve, transferTex, numericRootsOf, responsePlot, resultSymbols, sampledEquation, signalFlowGraph, withCoefficients } = __require("src/core/analysis/signal-flow.js")); });
+let MUTED_TRACE_COLOR, TRACE_COLORS, ditherSymbols, outputChoices, aliasRejection, analyzeSignalFlow, bandEdges, bandSqnr, complexText, defaultSineSource, diagramSymbols, hasSignalFlow, isSignalInput, isSineSource, loopBreakSignals, sineSourceText, loopGain, loopMargins, responseCurve, transferTex, numericRootsOf, responsePlot, resultSymbols, rootPairs, sampledEquation, signalFlowGraph, withCoefficients; __bind(() => { ({ MUTED_TRACE_COLOR, TRACE_COLORS, ditherSymbols, outputChoices, aliasRejection, analyzeSignalFlow, bandEdges, bandSqnr, complexText, defaultSineSource, diagramSymbols, hasSignalFlow, isSignalInput, isSineSource, loopBreakSignals, sineSourceText, loopGain, loopMargins, responseCurve, transferTex, numericRootsOf, responsePlot, resultSymbols, rootPairs, sampledEquation, signalFlowGraph, withCoefficients } = __require("src/core/analysis/signal-flow.js")); });
 let symbolText; __bind(() => { ({ symbolText } = __require("src/core/analysis/present.js")); });
 let linkMakesCycle, parseCoefficientLink, parseCoefficientNumber, parseCoefficientVectors, resolveCoefficients; __bind(() => { ({ linkMakesCycle, parseCoefficientLink, parseCoefficientNumber, parseCoefficientVectors, resolveCoefficients } = __require("src/core/analysis/coefficient-links.js")); });
 let PER_DECADE, indexE24; __bind(() => { ({ PER_DECADE, indexE24 } = __require("src/web/e-series.js")); });
@@ -88059,7 +88259,8 @@ let alignLabelColumn, commit, markSettingsChanged, onDocumentShown, render, revi
 let logLine; __bind(() => { ({ logLine } = __require("src/web/status-bar-ui.js")); });
 let buttonIcon; __bind(() => { ({ buttonIcon } = __require("src/web/icons.js")); });
 let optimizeSection, refreshOptimizeNumbers, renderOptimize, resetOptimize; __bind(() => { ({ optimizeSection, refreshOptimizeNumbers, renderOptimize, resetOptimize } = __require("src/web/optimize-ui.js")); });
-let swingTestFrequency, typedFraction; __bind(() => { ({ swingTestFrequency, typedFraction } = __require("src/core/analysis/optimize.js")); });
+let blankFrequency, clockedSine, frequencyShown, frequencyUnit, readsHertz, typedFraction, wholeCycles; __bind(() => { ({ blankFrequency, clockedSine, frequencyShown, frequencyUnit, readsHertz, typedFraction, wholeCycles } = __require("src/core/analysis/test-frequency.js")); });
+let refreshFrequencyFields; __bind(() => { ({ refreshFrequencyFields } = __require("src/web/frequency-fields.js")); });
 let fractionText; __bind(() => { ({ fractionText } = __require("src/core/analysis/rounding.js")); });
 let normalizeBand; __bind(() => { ({ normalizeBand } = __require("src/core/analysis/optimize-setup.js")); });
 let controlPair, el, mathSpan, onFieldCommit; __bind(() => { ({ controlPair, element: el, mathSpan, onFieldCommit } = __require("src/web/dom.js")); });
@@ -88071,7 +88272,7 @@ let differing, differingNames, freeTraceColor, heldName, heldNumber, heldTraces,
 let installSweepPlot, progressText, showSweep, sweepPlotPoints, sweepPlotProblem, sweepPlotUpdate, sweepSection; __bind(() => { ({ installSweepPlot, progressText, showSweep, sweepPlotPoints, sweepPlotProblem, sweepPlotUpdate, sweepSection } = __require("src/web/sweep-plot.js")); });
 let openRunWindow; __bind(() => { ({ openRunWindow } = __require("src/web/optimize-window.js")); });
 let SPECTRUM_AVERAGES, SPECTRUM_SEGMENT, SPECTRUM_SEGMENTS, simulatedSpectrum, testSine; __bind(() => { ({ SPECTRUM_AVERAGES, SPECTRUM_SEGMENT, SPECTRUM_SEGMENTS, simulatedSpectrum, testSine } = __require("src/core/analysis/spectrum-run.js")); });
-let numberText; __bind(() => { ({ numberText } = __require("src/core/number-text.js")); });
+let numberText, siText; __bind(() => { ({ numberText, siText } = __require("src/core/number-text.js")); });
 let valueRow; __bind(() => { ({ valueRow } = __require("src/web/value-row.js")); });
 let inputText; __bind(() => { ({ inputText } = __require("src/web/touch-bar.js")); });
 let compareNames; __bind(() => { ({ compareNames } = __require("src/core/compare-names.js")); });
@@ -88426,8 +88627,8 @@ if (!result.ok) { body.append(el('p', { class: 'analysis-error', text: result.er
 body.append(mathRow(data.symbolic ? 'Loop gain' : 'Loop gain, at the coefficients above', data.equation));
 if (!data.t) { body.append(el('p', { class: 'field-hint', text: 'This loop gain has no numbers to plot.' })); return; }
 const { margins } = data;
-const unit = data.curve?.axis === 'normalized' ? 'f/fs' : 'ω';
-const number = (v) => numberText(v);
+const unit = { normalized: 'f/fs', hz: 'f' }[data.curve?.axis] || 'ω';
+const number = (v) => (data.curve?.axis === 'hz' ? siText(v, 'Hz') : numberText(v));
 const summary = !margins?.crossover
 ? 'No crossover: |T| never passes 1 in this range.'
 : `Crossover at ${unit} = ${number(margins.crossover)}: phase margin ${margins.phaseMargin.toFixed(1)}°${margins.gainMargin !== null ? `, gain margin ${margins.gainMargin.toFixed(1)} dB` : ''}.`;
@@ -88483,7 +88684,7 @@ const swingColors = new Map();
 const SWING_TONE = '\u0000tone';
 function swingSection() {
 const source = el('select', { class: 'signal-flow-swing-source', 'aria-label': 'The input signal', onchange: (ev) => { flow().swingInput = ev.target.value; markSettingsChanged(); fillSwingSources(signalFlowGraph(editor.circuit).sources); } });
-const frequency = el('input', { type: 'text', class: 'signal-flow-swing-frequency signal-flow-test-frequency', value: '', 'aria-label': 'Sine frequency, f/fs', title: 'The frequency of the sine wave as f/fs, for example 1/256 or 0.004. The editor adjusts it to a whole number of cycles. If empty, it is in the signal band above.' });
+const frequency = el('input', { type: 'text', class: 'signal-flow-swing-frequency signal-flow-test-frequency', value: '', 'data-frequency': 'test', 'aria-label': 'Sine frequency, f/fs', title: 'The frequency of the sine wave: f/fs, for example 1/256, or hertz without a sampler, for example 1.5M. The run has a whole number of cycles. If empty, it is in the signal band above.' });
 onFieldCommit(frequency, (text) => { flow().swingFrequency = text.trim(); markSettingsChanged(); });
 return el('div', { class: 'signal-flow-swing', hidden: true }, [
 el('p', { class: 'field-hint', text: 'This simulates a sine wave into one source, with the coefficients above. It rounds at each quantizer (Schreier levels, full scale N - 1). It plots the peak of each net as the amplitude increases to overload.' }),
@@ -88508,15 +88709,16 @@ plots.querySelector('.signal-flow-swing-frequency').disabled = own;
 for (const field of document.querySelectorAll('.signal-flow-spectrum .signal-flow-band-field')) field.disabled = own;
 refreshTestFrequencies();
 }
+function diagramValues() {
+const numbers = resolved();
+return Object.fromEntries(diagramSymbols(editor.circuit).map((name) => [name, numbers[name] ?? 1]));
+}
 function testFrequency(text) {
-return swingTestFrequency({ frequency: text || '' }, editor.circuit.analysisValues.band);
+const typed = typedFraction(text);
+return typed > 0 && Number.isFinite(typed) ? typed : blankFrequency(editor.circuit, diagramValues());
 }
 function refreshTestFrequencies() {
-const fallback = testFrequency('');
-const text = `${numberText(fallback)}`;
-for (const field of [section, plots].flatMap((root) => [...(root?.querySelectorAll('.signal-flow-test-frequency') || [])])) {
-field.placeholder = text;
-}
+for (const root of [section, plots]) refreshFrequencyFields(root, diagramValues());
 }
 function swingFrequency() {
 return testFrequency(plots.querySelector('.signal-flow-swing-frequency').value.trim());
@@ -88525,18 +88727,20 @@ function runSwing() {
 plotsBusy.set('swing', true);
 return new Promise((resolve) => sweepSwing(resolve));
 }
+const SWING_WINDOW = 4096;
 let swingProblem = null;
 function sweepSwing(done) {
 const status = plots.querySelector('.signal-flow-swing-status');
 if (!plots.querySelector('.signal-flow-swing-source').value) fillSwingSources(signalFlowGraph(editor.circuit).sources);
-const numbers = resolved();
-const values = Object.fromEntries(diagramSymbols(editor.circuit).map((name) => [name, numbers[name] ?? 1]));
+const values = diagramValues();
+const sine = clockedSine(editor.circuit, swingFrequency(), values, wholeCycles(SWING_WINDOW));
 const sim = prepareSimulation(editor.circuit, {
 values,
 sources: flow().sources,
 input: plots.querySelector('.signal-flow-swing-source').value,
 output: flow().output,
-frequency: swingFrequency(),
+...sine,
+samples: SWING_WINDOW,
 });
 const run = ++swingRun;
 swingProblem = sim.ok ? null : sim.error;
@@ -88570,7 +88774,7 @@ status.textContent = index < amplitudes.length
 ? `Simulating... ${swing.points.length} of ${amplitudes.length} amplitudes`
 : unstable
 ? `The loop runs away even at ${swing.points[0].a} dBFS: it is unstable at these coefficients, so there is no swing to plot. Derive and check its poles (a sampled loop needs them inside |z| = 1; the quantizer cannot hold a loop that is unstable already).`
-: `Full scale ${sim.fullScale}; sine at f/fs = ${numberText(sim.frequency)}, ${Math.round(sim.frequency * 4096)} cycles in 4096 samples.${swing.points.find((p) => p.overloaded) ? ` Overloads from ${swing.points.find((p) => p.overloaded).a} dBFS.` : ''}`;
+: `Full scale ${sim.fullScale}; sine at ${frequencyShown(editor.circuit, sim.frequency / sine.clock)}, ${Math.round(sim.frequency * SWING_WINDOW)} cycles in ${SWING_WINDOW} samples.${swing.points.find((p) => p.overloaded) ? ` Overloads from ${swing.points.find((p) => p.overloaded).a} dBFS.` : ''}`;
 renderSwing();
 if (index < amplitudes.length) requestAnimationFrame(step);
 else {
@@ -88812,7 +89016,7 @@ const numbered = list.map((trace) => (trace.held
 : { ...trace, value: numeric(measuredValue(trace) ?? trace.value, trace.variable), addedNoise: ditherNoise(trace) }));
 if (view === 'step') return stepPlot(numbered);
 const dbfs = shown ? { offset: (trace) => (trace.held && Number.isFinite(trace.held.offset) ? trace.held.offset : dbfsOffsetOf(trace)) } : null;
-return responsePlot(numbered, 's', { sAxis: sAxisSetting(), band: editor.circuit.analysisValues.band, quantity: view, background, dbfs, detail });
+return responsePlot(numbered, 's', { sAxis: sAxisSetting(), band: editor.circuit.analysisValues.band, quantity: view, background, dbfs, detail, past: !!flow().past });
 };
 function heldLabel(held) {
 const numbers = resolved();
@@ -88867,7 +89071,7 @@ const settings = flow().spectrum || {};
 const check = el('input', { type: 'checkbox', 'aria-label': 'Simulated output spectrum' });
 check.checked = !!settings.on;
 const amplitude = el('input', { type: 'text', class: 'signal-flow-band-field', value: settings.amplitude ?? '-6', 'aria-label': 'Sine amplitude, dBFS' });
-const frequency = el('input', { type: 'text', class: 'signal-flow-band-field signal-flow-test-frequency signal-flow-spectrum-frequency', value: settings.frequency ?? '', 'aria-label': 'Sine frequency, f/fs', title: 'Input f/fs (1/256, 0.004; 0 for DC); blank: in the band' });
+const frequency = el('input', { type: 'text', class: 'signal-flow-band-field signal-flow-test-frequency signal-flow-spectrum-frequency', value: settings.frequency ?? '', 'data-frequency': 'test', 'aria-label': 'Sine frequency, f/fs', title: 'Input f/fs (1/256, 0.004; 0 for DC); blank: in the band' });
 const samples = el('select', { class: 'signal-flow-spectrum-samples', 'aria-label': 'Samples per segment', title: 'Samples per FFT segment; the run is four segments' },
 SPECTRUM_SEGMENTS.map((n) => el('option', { value: String(n), text: String(n) })));
 samples.value = String(spectrumSegment());
@@ -89015,11 +89219,14 @@ refreshTestFrequencies();
 renderOptimize();
 });
 input.dataset.key = key;
+input.dataset.frequency = 'band';
 return input;
 };
+const unit = frequencyUnit(editor.circuit);
+const example = unit === 'Hz' ? 'in hertz (20k, 1.5M)' : 'as f/fs (1/128, 0.004)';
 const row = el('div', { class: 'signal-flow-band' }, [
-controlPair('Band center', field('f0', 'Band center, f/fs', 'The band\'s center as f/fs; 0 for a baseband signal'), 'f/fs'),
-controlPair('Bandwidth', field('bw', 'Bandwidth, f/fs', 'The bandwidth as f/fs (1/128, 0.004); empty for no band lines'), 'f/fs'),
+controlPair('Band center', field('f0', `Band center, ${unit}`, `The band's center ${example}; 0 for a baseband signal`), unit),
+controlPair('Bandwidth', field('bw', `Bandwidth, ${unit}`, `The bandwidth ${example}; empty for no band lines`), unit),
 ]);
 return row;
 }
@@ -89027,7 +89234,7 @@ function addTrace(entry, variable, output) {
 const id = `${output.key}\n${entry.input}\n${entry.equation}`;
 if (traces.some((trace) => trace.id === id)) return;
 const color = freeTraceColor(new Set(traces.map((trace) => trace.color)), traces.length);
-traces.push({ id, label: entry.label, equation: entry.equation, color, value: entry.value, variable, on: true, noise: !!entry.quantizer, input: entry.input, output: output.key, ...(output.decimation > 1 ? { decimation: output.decimation } : {}) });
+traces.push({ id, label: entry.label, equation: entry.equation, color, value: entry.value, variable, on: true, noise: !!entry.quantizer, ...(entry.continuous ? { continuous: true } : {}), input: entry.input, output: output.key, ...(output.decimation > 1 ? { decimation: output.decimation } : {}) });
 restoreHolds();
 }
 const GRAPH_VIEWS = new Set(['magnitude', 'phase', 'step']);
@@ -89088,8 +89295,12 @@ const head = el('div', { class: 'signal-flow-graph-head' });
 if (view !== 'step' && traces.some((trace) => trace.variable === 's')) {
 const forced = traces.some((trace) => trace.variable === 'z');
 const choose = (value) => {
-editor.circuit.analysisValues.sAxis = value === 'normalized' ? 'normalized' : undefined;
+editor.circuit.analysisValues.sAxis = value === 'omega' ? undefined : value;
 markSettingsChanged();
+section.querySelector('.signal-flow-band-host').replaceChildren(bandControls());
+refreshTestFrequencies();
+renderOptimize();
+renderResults();
 renderGraph();
 };
 const button = (value, text, title) => {
@@ -89098,8 +89309,16 @@ return el('button', { type: 'button', text, title, 'aria-pressed': String(presse
 };
 head.append(el('div', { class: 'segmented signal-flow-axis', role: 'group', 'aria-label': 'Frequency axis' }, [
 button('omega', 'ω', 'ω, in the coefficients\' units'),
+button('hertz', 'Hz', 'f = ω/2π: hertz for coefficients in rad/s'),
 button('normalized', 'f/fs', forced ? 'f/fs: a z result is plotted (s in units of 1/Ts)' : 'f/fs (s in units of 1/Ts; f/fs = ω/2π, up to ½)'),
 ]));
+}
+if (view !== 'step' && traces.some((trace) => trace.continuous)) {
+const past = el('button', {
+type: 'button', text: 'Past fₛ', title: 'Show the response of a continuous input to 4 fₛ, where it aliases', 'aria-pressed': String(!!flow().past),
+onclick: () => { flow().past = !flow().past || undefined; markSettingsChanged(); renderGraph(); },
+});
+head.append(el('div', { class: 'segmented signal-flow-past' }, [past]));
 }
 if (head.children.length) host.append(head);
 if (view === 'magnitude' && hasQuantizer()) host.append(spectrumControls());
@@ -89373,10 +89592,12 @@ if (entry.sampled) {
 const shown = sampledEquation(entry, valuesFor(entry.value, latest.variable));
 block.append(mathRow(`From ${entry.inputName}, at the coefficients below`, shown.equation));
 if (shown.mixed) block.append(el('p', { class: 'field-hint', text: `${entry.inputName} is continuous. Its path stays in s (s = jω, z = e^jωT). A tone at f comes out at f, except for the images.` }));
-if (shown.zeros?.length) block.append(rootRow('Zeros', shown.zeros, 'z'));
-if (shown.poles?.length) block.append(rootRow(shown.mixed ? 'Poles of the sampled loop' : 'Poles', shown.poles, 'z'));
+if (shown.zeros?.length) block.append(...rootRows('Zeros', shown.zeros, 'z'));
+if (shown.poles?.length) block.append(...rootRows(shown.mixed ? 'Poles of the sampled loop' : 'Poles', shown.poles, 'z'));
 if (shown.poles?.some((p) => poleGrows(p, 'z'))) block.append(el('p', { class: 'analysis-error', text: 'A pole is outside the unit circle. The loop is unstable at these values, also if the magnitude looks correct.' }));
-appendSqnr(block, entry, entry.value.at(valuesFor(entry.value, latest.variable)));
+const value = entry.value.at(valuesFor(entry.value, latest.variable));
+appendSqnr(block, entry, value, shown.poles);
+appendAliasRejection(block, value);
 appendTraceButton(block, entry);
 host.append(block);
 continue;
@@ -89391,14 +89612,25 @@ el('div', { class: 'signal-flow-roots', text: 'infinitely many, from the delay; 
 const symbolic = !entry.delayed && (entry.poles === null || entry.zeros === null);
 const roots = symbolic ? numericRootsOf(numeric(entry.value, latest.variable)) : entry;
 const at = symbolic ? ' at the coefficients below' : '';
-if (roots.zeros?.length) block.append(rootRow('Zeros', roots.zeros, latest.variable, at));
-if (roots.poles?.length) block.append(rootRow('Poles', roots.poles, latest.variable, at));
-if (latest.variable === 'z') appendSqnr(block, entry, numeric(entry.value, latest.variable));
+if (roots.zeros?.length) block.append(...rootRows('Zeros', roots.zeros, latest.variable, at));
+if (roots.poles?.length) block.append(...rootRows('Poles', roots.poles, latest.variable, at));
+if (latest.variable === 'z') appendSqnr(block, entry, numeric(entry.value, latest.variable), roots.poles);
 appendTraceButton(block, entry);
 host.append(block);
 }
 }
-function appendSqnr(block, entry, ntf) {
+function numberRow(label, text, title = '') {
+return el('div', { class: 'analysis-equation-row' }, [
+el('div', { class: 'analysis-equation-label', text: label }),
+el('div', { class: 'signal-flow-roots', text, title }),
+]);
+}
+function appendAliasRejection(block, value) {
+const worst = aliasRejection(value, editor.circuit.analysisValues.band);
+if (!worst || !Number.isFinite(worst.db)) return;
+block.append(numberRow('Alias rejection in band', `${worst.db.toFixed(1)} dB`, `The worst is near ${worst.image > 1 ? worst.image : ''}fₛ. It compares the response in the band with the response that aliases onto it, to 3fₛ.`));
+}
+function appendSqnr(block, entry, ntf, poles) {
 if (!entry.quantizer) return;
 const band = editor.circuit.analysisValues.band;
 const component = editor.circuit.components.get(entry.quantizer);
@@ -89409,11 +89641,12 @@ return;
 }
 const sqnr = bandSqnr(ntf, levels, band);
 if (sqnr === null) return;
+if (poles?.some((p) => poleGrows(p, 'z'))) {
+block.append(numberRow('Peak SQNR in band', 'none: the loop is unstable'));
+return;
+}
 const edges = bandEdges(band).map((f) => numberText(f));
-block.append(el('div', { class: 'analysis-equation-row' }, [
-el('div', { class: 'analysis-equation-label', text: 'Peak SQNR in band' }),
-el('div', { class: 'signal-flow-roots', text: `${Number.isFinite(sqnr) ? sqnr.toFixed(1) : '∞'} dB`, title: `Full-scale sine, ${levels} levels, f/fs ${edges.length === 2 ? `${edges[0]} to ${edges[1]}` : `0 to ${edges[0]}`} (linear model)` }),
-]));
+block.append(numberRow('Peak SQNR in band', `${Number.isFinite(sqnr) ? sqnr.toFixed(1) : '∞'} dB`, `Full-scale sine, ${levels} levels, f/fs ${edges.length === 2 ? `${edges[0]} to ${edges[1]}` : `0 to ${edges[0]}`} (linear model)`));
 }
 function appendTraceButton(block, entry) {
 const id = `${latest.output.key}\n${entry.input}\n${entry.equation}`;
@@ -89434,6 +89667,16 @@ if (!plotted && !plotsShown()) showPlots();
 },
 }),
 ]));
+}
+function rootRows(label, roots, variable, at = '') {
+const rows = [rootRow(label, roots, variable, at)];
+const pairs = rootPairs(roots, variable);
+const frequency = (w) => (variable === 's' && sAxisSetting() === 'omega' ? `ω₀ = ${numberText(w)}`
+: variable === 's' && sAxisSetting() === 'hertz' ? `f₀ = ${siText(w / (2 * Math.PI), 'Hz')}`
+: `f₀/fₛ = ${numberText(w / (2 * Math.PI))}`);
+const quality = (q) => (q === Infinity ? 'on the axis' : `Q = ${numberText(q)}`);
+if (pairs.length) rows.push(numberRow(label === 'Zeros' ? 'Zero pairs' : 'Pole pairs', pairs.map(({ w, q }) => `${frequency(w)}, ${quality(q)}`).join(';  '), 'Each complex pair: its natural frequency and its Q. A z root is read as s = ln z.'));
+return rows;
 }
 function rootRow(label, roots, variable, at = '') {
 const unit = variable === 'z' && label === 'Poles' ? ' (stable inside |z| = 1)' : '';
@@ -91480,7 +91723,8 @@ __exports.installSweepPlot = installSweepPlot;
 let SINE_INPUT_TITLE, fillSineFields; __bind(() => { ({ SINE_INPUT_TITLE, fillSineFields } = __require("src/web/time-plot.js")); });
 let TRACE_COLORS, bandEdges, defaultSineSource, diagramSymbols, hasSignalFlow, isSineSource, signalFlowGraph, sineSourceText; __bind(() => { ({ TRACE_COLORS, bandEdges, defaultSineSource, diagramSymbols, hasSignalFlow, isSineSource, signalFlowGraph, sineSourceText } = __require("src/core/analysis/signal-flow.js")); });
 let SPECTRUM_AVERAGES, SPECTRUM_SEGMENT, SPECTRUM_SEGMENTS, SWEEP_METRICS, measureKey, measureParts, simulatedMeasures, simulationSignals, sweepLabels, sweepValues, testSine; __bind(() => { ({ SPECTRUM_AVERAGES, SPECTRUM_SEGMENT, SPECTRUM_SEGMENTS, SWEEP_METRICS, measureKey, measureParts, simulatedMeasures, simulationSignals, sweepLabels, sweepValues, testSine } = __require("src/core/analysis/spectrum-run.js")); });
-let swingTestFrequency; __bind(() => { ({ swingTestFrequency } = __require("src/core/analysis/optimize.js")); });
+let blankFrequency, clockedSine, readsHertz; __bind(() => { ({ blankFrequency, clockedSine, readsHertz } = __require("src/core/analysis/test-frequency.js")); });
+let refreshFrequencyFields; __bind(() => { ({ refreshFrequencyFields } = __require("src/web/frequency-fields.js")); });
 let normalizePlot; __bind(() => { ({ normalizePlot } = __require("src/core/model.js")); });
 let placeDataPlot; __bind(() => { ({ placeDataPlot } = __require("src/core/data-plot.js")); });
 let plotSpec; __bind(() => { ({ plotSpec } = __require("src/core/plot-spec.js")); });
@@ -91573,7 +91817,7 @@ if (settings.input === '') return '';
 const real = realSources();
 return (real.find((s) => s.id === settings.input) || real.find((s) => s.id === api?.flow().swingInput) || defaultSineSource(real))?.id || '';
 }
-const bandFrequency = () => swingTestFrequency({ frequency: '' }, editor.circuit.analysisValues.band);
+const bandFrequency = () => blankFrequency(editor.circuit, api.resolvedWith({}));
 function sweepOf(settings) {
 const names = sweepable();
 const name = names.includes(settings.name) ? settings.name : names[0];
@@ -91590,7 +91834,7 @@ if (!Number.isFinite(amplitude)) return { error: 'The amplitude is a number of d
 const samples = SPECTRUM_SEGMENTS.includes(settings.samples) ? settings.samples : SPECTRUM_SEGMENT;
 const typed = typedNumber(settings.frequency);
 const f = Number.isFinite(typed) && settings.frequency ? typed : bandFrequency();
-const frequency = testSine(editor.circuit, f, samples);
+const frequency = readsHertz(editor.circuit) ? f : testSine(editor.circuit, f, samples);
 return { name, run: { from, to, points, log, input: inputOf(settings), amplitude, frequency, samples } };
 }
 function settingsOfRun(name, measures, run) {
@@ -91600,7 +91844,7 @@ return { name, from: text(run.from), to: text(run.to), points: run.points, ...(r
 function request(values, { input, amplitude, frequency, samples: segment }, measures = []) {
 const diagram = Object.fromEntries(diagramSymbols(editor.circuit).map((name) => [name, values[name] ?? 1]));
 return {
-options: { values: diagram, sources: api.flow().sources, input, ...(input ? {} : { sine: false }), output: api.flow().output, frequency, samples: SPECTRUM_AVERAGES * segment, segment },
+options: { values: diagram, sources: api.flow().sources, input, ...(input ? {} : { sine: false }), output: api.flow().output, ...clockedSine(editor.circuit, frequency, diagram, readsHertz(editor.circuit) ? (f) => testSine(editor.circuit, f, segment) : (f) => f), samples: SPECTRUM_AVERAGES * segment, segment },
 amplitude,
 segment,
 edges: bandEdges(editor.circuit.analysisValues.band),
@@ -91710,7 +91954,8 @@ const scale = el('select', { class: 'sweep-scale', 'aria-label': 'Spacing', onch
 [['linear', 'Linear'], ['log', 'Log']].map(([value, text]) => el('option', { value, text })));
 const input = el('select', { class: 'time-input', 'aria-label': 'The input signal', title: SINE_INPUT_TITLE, onchange: (ev) => save({ input: ev.target.value }) });
 const amplitude = field('amplitude', 'Sine amplitude, dBFS', '-6', 'The sine\'s amplitude in dB of full scale');
-const frequency = field('frequency', 'Sine frequency, f/fs', '', 'Input f/fs (1/256, 0.004; 0 for DC); blank: in the band');
+const frequency = field('frequency', 'Sine frequency, f/fs', '', 'Input f/fs (1/256, 0.004; 0 for DC), or hertz without a sampler (1.5M); blank: in the band');
+frequency.dataset.frequency = 'test';
 const samples = el('select', { class: 'time-samples', 'aria-label': 'Samples per segment', title: 'Samples per FFT segment; each run is four segments', onchange: (ev) => save({ samples: Number(ev.target.value) }) },
 SPECTRUM_SEGMENTS.map((n) => el('option', { value: String(n), text: `${n}` })));
 const go = el('button', { type: 'button', class: 'primary-action sweep-run', text: 'Sweep', onclick: () => (running() ? stop() : run()) });
@@ -91758,7 +92003,7 @@ const real = realSources();
 input.replaceChildren(el('option', { value: '', text: 'None' }), ...real.map((s) => el('option', { value: s.id, text: sineSourceText(s) })));
 input.value = inputOf(now);
 fillSineFields({ amplitude, frequency }, now, input.value);
-frequency.placeholder = numberText(bandFrequency());
+refreshFrequencyFields(node, api.resolvedWith({}));
 samples.value = String(SPECTRUM_SEGMENTS.includes(now.samples) ? now.samples : 8192);
 drawMeasures();
 }
@@ -93005,7 +93250,8 @@ let TRACE_COLORS, bandEdges, defaultSineSource, diagramSymbols, hasSignalFlow, i
 let SPECTRUM_SEGMENT, SPECTRUM_SEGMENTS, simulatedSpectra, spectraPlot, spectrumScale, testSine; __bind(() => { ({ SPECTRUM_SEGMENT, SPECTRUM_SEGMENTS, simulatedSpectra, spectraPlot, spectrumScale, testSine } = __require("src/core/analysis/spectrum-run.js")); });
 let responseSpec; __bind(() => { ({ responseSpec } = __require("src/core/plot-spec.js")); });
 let latestRunner; __bind(() => { ({ latestRunner } = __require("src/web/worker-thread.js")); });
-let swingTestFrequency, typedFraction; __bind(() => { ({ swingTestFrequency, typedFraction } = __require("src/core/analysis/optimize.js")); });
+let blankFrequency, clockedSine, frequencyFieldText, frequencyShown, readsHertz, typedFraction, wholeCycles; __bind(() => { ({ blankFrequency, clockedSine, frequencyFieldText, frequencyShown, readsHertz, typedFraction, wholeCycles } = __require("src/core/analysis/test-frequency.js")); });
+let refreshFrequencyFields; __bind(() => { ({ refreshFrequencyFields } = __require("src/web/frequency-fields.js")); });
 let plotsBusy; __bind(() => { ({ plotsBusy } = __require("src/web/plots-window.js")); });
 let thinSeries; __bind(() => { ({ thinSeries } = __require("src/core/plot-scale.js")); });
 let texToMathML; __bind(() => { ({ texToMathML } = __require("src/core/render.js")); });
@@ -93040,15 +93286,15 @@ const off = tone || !input;
 amplitude.disabled = off;
 frequency.disabled = off;
 amplitude.value = tone && own ? numberText(own.amplitude, 4) : off ? '' : settings.amplitude || '';
-frequency.value = tone && own ? numberText(own.frequency) : off ? '' : settings.frequency || '';
+frequency.value = tone && own ? frequencyFieldText(editor.circuit, own.frequency) : off ? '' : settings.frequency || '';
 amplitude.title = tone ? `Set on ${input}: double-click it on the drawing` : 'The amplitude of the test sine in dB of full scale';
-frequency.title = tone ? `Set on ${input}: double-click it on the drawing` : 'The frequency of the test sine as f/fs, for example 1/256; 0 for DC. If empty, it is in the signal band.';
+frequency.title = tone ? `Set on ${input}: double-click it on the drawing` : 'The frequency of the test sine: f/fs, for example 1/256, or hertz without a sampler, for example 1.5M. 0 is for DC. If empty, it is in the signal band.';
 }
 function timeSection() {
 const plot = createPlotView({ fill: true, wheel: 'always', className: 'time-plot' });
 const input = el('select', { class: 'time-input', 'aria-label': 'The input signal', title: SINE_INPUT_TITLE, onchange: (ev) => save({ input: ev.target.value }) });
 const amplitude = el('input', { type: 'text', class: 'time-field', 'aria-label': 'Sine amplitude, dBFS', placeholder: '-6', title: 'The sine\'s amplitude in dB of full scale', onchange: (ev) => save({ amplitude: ev.target.value.trim() }) });
-const frequency = el('input', { type: 'text', class: 'time-field', 'aria-label': 'Sine frequency, f/fs', title: 'Test tone, f/fs', onchange: (ev) => save({ frequency: ev.target.value.trim() }) });
+const frequency = el('input', { type: 'text', class: 'time-field', 'data-frequency': 'test', 'aria-label': 'Sine frequency, f/fs', title: 'Test tone, f/fs', onchange: (ev) => save({ frequency: ev.target.value.trim() }) });
 const samples = el('select', { class: 'time-samples', 'aria-label': 'Samples to run', onchange: (ev) => save({ [api.spectral() ? 'segment' : 'samples']: Number(ev.target.value) }) });
 const scale = el('select', { class: 'time-scale', 'aria-label': 'Frequency axis', title: 'The scale of the frequency axis', onchange: (ev) => save({ scale: ev.target.value }) },
 [['linear', 'Linear'], ['log', 'Log']].map(([value, text]) => el('option', { value, text })));
@@ -93073,14 +93319,14 @@ el('div', { class: 'time-actions' }, [status, annotateButton]),
 parts = { el: node, plot, input, amplitude, frequency, samples, scale, scaleRow, status, nets, measures, annotate: annotateButton };
 return node;
 }
-function fill(sim) {
+function fill(sim, clock = 1) {
 const settings = state();
 const { sources } = signalFlowGraph(editor.circuit);
 const real = sources.filter(isSineSource);
 parts.input.replaceChildren(el('option', { value: '', text: 'None' }), ...real.map((s) => el('option', { value: s.id, text: sineSourceText(s) })));
 parts.input.value = sineInput(settings, real);
-fillSineFields(parts, settings, parts.input.value, sim?.toneInput ? { amplitude: sim.toneInput.amplitudeDb, frequency: sim.frequency } : null);
-parts.frequency.placeholder = numberText(swingTestFrequency({ frequency: '' }, editor.circuit.analysisValues.band));
+fillSineFields(parts, settings, parts.input.value, sim?.toneInput ? { amplitude: sim.toneInput.amplitudeDb, frequency: sim.frequency / clock } : null);
+refreshFrequencyFields(parts.el, diagramValues());
 const spectral = api.spectral();
 const choices = spectral ? SPECTRUM_SEGMENTS : TIME_SAMPLES;
 parts.samples.replaceChildren(...choices.map((n) => el('option', { value: String(n), text: `${n}` })));
@@ -93105,7 +93351,11 @@ const segmentOf = (settings) => (SPECTRUM_SEGMENTS.includes(settings.segment) ? 
 const scaleOf = (settings) => settings.scale || spectrumScale(segmentOf(settings));
 function setFrequency(settings) {
 const typed = String(settings.frequency ?? '').trim() ? typedFraction(settings.frequency) : NaN;
-return typed >= 0 && Number.isFinite(typed) ? typed : swingTestFrequency({ frequency: '' }, editor.circuit.analysisValues.band);
+return typed >= 0 && Number.isFinite(typed) ? typed : blankFrequency(editor.circuit, diagramValues());
+}
+function diagramValues() {
+const numbers = api.resolved();
+return Object.fromEntries(diagramSymbols(editor.circuit).map((name) => [name, numbers[name] ?? 1]));
 }
 const setAmplitude = (settings) => (settings.amplitude && Number.isFinite(Number(settings.amplitude)) ? Number(settings.amplitude) : -6);
 function colorNets(keys) {
@@ -93131,15 +93381,14 @@ timer = setTimeout(runTime, 60);
 function simulateTime(keys = null) {
 const settings = state();
 if (!hasSignalFlow(editor.circuit)) return { error: 'The time-domain plot shows a signal-flow diagram\'s nets: draw one (H(s), H(z), sums, gains, quantizers).', quiet: true };
-const numbers = api.resolved();
-const values = Object.fromEntries(diagramSymbols(editor.circuit).map((name) => [name, numbers[name] ?? 1]));
+const values = diagramValues();
 const { sources } = signalFlowGraph(editor.circuit);
 const real = sources.filter(isSineSource);
 const input = sineInput(settings, real);
-const frequency = setFrequency(settings);
 const samples = settings.samples || 1024;
+const sine = clockedSine(editor.circuit, setFrequency(settings), values, wholeCycles(samples));
 const sim = prepareSimulation(editor.circuit, {
-values, sources: api.flow().sources, input, ...(input ? {} : { sine: false }), output: api.flow().output, frequency, samples, warmup: Math.min(samples, 1024),
+values, sources: api.flow().sources, input, ...(input ? {} : { sine: false }), output: api.flow().output, ...sine, samples, warmup: Math.min(samples, 1024),
 });
 if (!sim.ok) return { error: sim.error };
 const shown = keys || shownKeys(sim);
@@ -93147,6 +93396,7 @@ colorNets(shown);
 const indices = shown.map((key) => sim.signals.findIndex((s) => s.key === key)).filter((i) => i >= 0);
 const amplitude = sim.toneInput ? sim.toneInput.amplitudeDb : setAmplitude(settings);
 const result = sim.run(amplitude, { waves: indices });
+const tick = readsHertz(editor.circuit) ? sine.clock : null;
 const series = (result.waves || []).map((wave) => {
 const signal = sim.signals[wave.index];
 return {
@@ -93154,10 +93404,10 @@ label: signal.name,
 color: colors.get(signal.key),
 role: 'curve',
 stairs: !wave.continuous,
-points: wave.t.map((t, i) => [t, Number.isFinite(wave.v[i]) ? wave.v[i] : null]),
+points: wave.t.map((t, i) => [t * (tick || 1), Number.isFinite(wave.v[i]) ? wave.v[i] : null]),
 };
 });
-return { sim, result, samples, amplitude, series, input };
+return { sim, result, samples, amplitude, series, input, clock: sine.clock, tick };
 }
 function runTime() {
 if (api?.visible() && api.spectral()) { drawSpectra(); return; }
@@ -93169,7 +93419,7 @@ function stimulus(input, amplitude, frequency) {
 const real = signalFlowGraph(editor.circuit).sources.filter(isSineSource);
 const source = real.find((s) => s.id === input);
 const tones = real.filter((s) => s.tone && s !== source).map((s) => s.id);
-const at = `${numberText(amplitude, 4)} dBFS at f/fs = ${numberText(frequency)}`;
+const at = `${numberText(amplitude, 4)} dBFS at ${frequencyShown(editor.circuit, frequency)}`;
 const beside = tones.length ? ` ${tones.join(', ')} also ${tones.length > 1 ? 'add their' : 'adds its'} own sine.` : '';
 if (source?.tone) return `The tone source ${source.id} drives the diagram: ${at}. To change it, double-click ${source.id}.${beside}`;
 if (source) return `${sineSourceText(source)}: ${at}.${beside}`;
@@ -93186,14 +93436,13 @@ say(error, !quiet);
 function spectraRequest(keys = null, scale = scaleOf(state())) {
 const settings = state();
 if (!hasSignalFlow(editor.circuit)) return { error: 'The spectrum shows the nets of a signal-flow diagram: draw one (H(s), H(z), sums, gains, quantizers).', quiet: true };
-const numbers = api.resolved();
-const values = Object.fromEntries(diagramSymbols(editor.circuit).map((name) => [name, numbers[name] ?? 1]));
+const values = diagramValues();
 const real = signalFlowGraph(editor.circuit).sources.filter(isSineSource);
 const input = sineInput(settings, real);
 const segment = segmentOf(settings);
 const options = {
 values, sources: api.flow().sources, input, ...(input ? {} : { sine: false }), output: api.flow().output,
-frequency: testSine(editor.circuit, setFrequency(settings), segment), samples: segment, segment,
+...clockedSine(editor.circuit, setFrequency(settings), values, (f) => testSine(editor.circuit, f, segment)), samples: segment, segment,
 };
 const sim = prepareSimulation(editor.circuit, options);
 if (!sim.ok) return { error: sim.error };
@@ -93206,7 +93455,7 @@ request: { circuit: editor.circuit.toJSON(), options, amplitude: sim.toneInput?.
 }
 function spectraPlotOf({ sim, request }, result) {
 const traces = result.spectra.map(({ key, points }) => ({ label: sim.signals.find((s) => s.key === key).name, color: colors.get(key), points }));
-return spectraPlot(traces, request.edges, request.scale);
+return spectraPlot(traces, request.edges, request.scale, readsHertz(editor.circuit) ? request.options.clock : null);
 }
 function drawSpectra() {
 const run = spectraRequest();
@@ -93217,7 +93466,7 @@ fill(null);
 sayNone(run);
 return;
 }
-fill(run.sim);
+fill(run.sim, run.request.options.clock);
 if (!last?.spectra) { parts.plot.set(null); parts.measures.hidden = true; parts.annotate.disabled = true; say(''); }
 plotsBusy.set('time', true);
 runner.ask(run.request, (result) => {
@@ -93249,9 +93498,9 @@ el('span', { text }),
 parts.measures.replaceChildren(...measures);
 parts.measures.hidden = !measures.length;
 const averaged = `averages of ${request.segment} samples`;
-const driven = stimulus(request.options.input, request.amplitude, result.frequency);
+const driven = stimulus(request.options.input, request.amplitude, result.frequency / request.options.clock);
 if (!sine) { say(`${driven} For the SNDR, pick an Input. The spectra are ${averaged}.`); return; }
-const over = request.edges.length ? 'in the signal band' : 'up to half the sample rate';
+const over = request.edges.length ? 'in the signal band' : `up to ${readsHertz(editor.circuit) ? frequencyShown(editor.circuit, 0.5 / request.options.clock) : 'half the sample rate'}`;
 say(`${driven} SNDR and noise ${over}; ${averaged}.`);
 }
 function drawTime() {
@@ -93262,14 +93511,14 @@ fill(null);
 sayNone(run);
 return;
 }
-const { sim, result, samples, amplitude, series, input } = run;
-fill(sim);
+const { sim, result, samples, amplitude, series, input, clock, tick } = run;
+fill(sim, clock);
 last = run;
 parts.measures.hidden = true;
 parts.plot.set({
-key: 'time',
+key: tick ? 'time:s' : 'time',
 title: 'Waveforms',
-x: { scale: 'linear', label: 'n (t/T_{s})', range: [0, Math.max(1, samples - 1)] },
+x: { scale: 'linear', label: tick ? 't (s)' : 'n (t/T_{s})', range: [0, Math.max(1, samples - 1) * (tick || 1)] },
 y: { scale: 'linear', label: 'value', include: [0] },
 series,
 vlines: [],
@@ -93279,16 +93528,16 @@ parts.annotate.disabled = !series.length;
 const cycles = sim.frequency * samples;
 const settle = `after ${Math.min(samples, 1024)} to settle`;
 const length = `${input ? `${Math.round(cycles)} cycles in ` : ''}${samples} samples, ${settle}`;
-say(`${result.overloaded ? 'The loop ran away: shown up to there. ' : ''}${stimulus(input, amplitude, sim.frequency)} ${length}; full scale ±${sim.fullScale}.`, result.overloaded);
+say(`${result.overloaded ? 'The loop ran away: shown up to there. ' : ''}${stimulus(input, amplitude, sim.frequency / clock)} ${length}; full scale ±${sim.fullScale}.`, result.overloaded);
 }
-function wavePlot(series, range) {
+function wavePlot(series, range, unit) {
 const [low, high] = range;
 const traces = series.map((s) => {
 const inside = s.points.filter(([t, v]) => t >= low && t <= high && v !== null);
 const thin = thinSeries(inside, low, high, 900);
 return { label: s.label, color: s.color, ...(s.stairs ? { stairs: true } : {}), points: thin.map(([t, y]) => ({ t, y })) };
 }).filter((trace) => trace.points.length > 1);
-return traces.length ? { kind: 'wave', unit: 'n', range: { low, high }, traces } : null;
+return traces.length ? { kind: 'wave', unit, range: { low, high }, traces } : null;
 }
 function annotate() {
 if (last?.spectra && api.placePlot) {
@@ -93297,8 +93546,8 @@ api.placePlot(spectra, spectra.traces.map((t) => ({ label: t.label, color: t.col
 return;
 }
 if (!last?.series?.length || !api.placePlot) return;
-const range = parts.plot.xRange() || [0, last.samples - 1];
-const plot = wavePlot(last.series, range);
+const range = parts.plot.xRange() || [0, (last.samples - 1) * (last.tick || 1)];
+const plot = wavePlot(last.series, range, last.tick ? 't' : 'n');
 if (!plot) return;
 api.placePlot(plot, plot.traces.map((t) => ({ label: t.label, color: t.color })), { view: parts.plot.zoom() });
 }
@@ -93311,7 +93560,7 @@ if (keys.some((key) => !key)) return null;
 plot.traces.forEach((trace, i) => colors.set(keys[i], trace.color));
 const run = simulateTime(keys);
 if (run.error) return null;
-const next = wavePlot(run.series, [plot.range.low, plot.range.high]);
+const next = wavePlot(run.series, [plot.range.low, plot.range.high], run.tick ? 't' : 'n');
 return next ? { plot: next, shown: next.traces.map((t) => ({ label: t.label, color: t.color })) } : null;
 }
 async function spectraPlotUpdate(plot) {

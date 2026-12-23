@@ -2,8 +2,10 @@
  * The coefficient optimizer's setup, as a document keeps it
  * (`analysisValues.flow.optimize`, model.js): which coefficients are free
  * and their ranges, the specs, the swing test, the budget. Normalizing only:
- * no imports, so the model can read it without the analysis.
+ * no analysis imports, so the model can read it without the analysis.
  */
+
+import { prefixExponent } from '../si.js';
 
 const SPEC_ACTIONS = Object.freeze(['minimize', 'maximize', 'below', 'above']);
 // A band's average, peak, or lowest |H| (dB); or its poles: the highest Q of
@@ -19,18 +21,23 @@ const SWING_LEVELS = Object.freeze(['sigma3', 'sigma4', 'peak']);
 
 const finite = (value) => typeof value === 'number' && Number.isFinite(value);
 
-/** A frequency as typed, f/fs: a number (0.004) or a fraction (1/256); NaN otherwise. */
+/** A frequency as typed: a number (0.004), a fraction (1/256), or a number
+ *  with an SI prefix (1.5M, 20 kHz); NaN otherwise. */
 export function frequencyNumber(text) {
   const raw = String(text ?? '').trim();
-  const match = raw.match(/^(\d*\.?\d+)\s*\/\s*(\d*\.?\d+)$/);
-  return match ? Number(match[1]) / Number(match[2]) : raw === '' ? NaN : Number(raw);
+  if (raw === '') return NaN;
+  const fraction = raw.match(/^(\d+\.?\d*|\.\d+)\s*\/\s*(\d+\.?\d*|\.\d+)$/);
+  if (fraction) return Number(fraction[1]) / Number(fraction[2]);
+  const prefixed = raw.match(/^(\d+\.?\d*|\.\d+)\s*(\p{L}*?)(?:Hz)?$/u);
+  const exponent = prefixed ? prefixExponent(prefixed[2]) : undefined;
+  return exponent === undefined ? Number(raw) : Number(`${prefixed[1]}e${exponent}`);
 }
 
-/** The text to keep beside a frequency's number: a fraction as typed
- *  (`1/256`), so a field shows it again; none for a plain number. */
+/** The text to keep beside a frequency's number: a fraction or a prefix as
+ *  typed (`1/256`, `1.5M`), so a field shows it again; none for a plain number. */
 function frequencyText(text) {
   const raw = String(text ?? '').trim().replace(/\s+/g, '');
-  return /^\d*\.?\d+\/\d*\.?\d+$/.test(raw) && raw.length <= 40 ? raw : null;
+  return raw.length <= 40 && /[/\p{L}]/u.test(raw) && !/^[\d.]+e/i.test(raw) && Number.isFinite(frequencyNumber(raw)) ? raw : null;
 }
 
 /** The signal band, `{ f0, bw }` in f/fs, each with its typed fraction
