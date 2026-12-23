@@ -1468,17 +1468,11 @@ export function rootPairs(roots, variable) {
 const SPLIT_ROOT = 1e-3;
 
 /**
- * The noise bandwidth of an s result: the integral of |H|^2 over f from 0 up,
- * so white noise of a one-sided density S at the input gives S times it at
- * the output. Null for a result that is sampled, delayed, not stable, or
- * does not fall at high frequency. By the recursion of Astrom, Jury, and Agniel
- * on the Routh table, exact at any Q.
+ * 1/(2 pi) times the integral over w of |N(jw)/D(jw)|^2, for polynomials with
+ * the low power first and N below D in degree; null when D is not stable. By the
+ * recursion of Astrom, Jury, and Agniel on the Routh table, exact at any Q.
  */
-export function noiseBandwidth(value) {
-  if (value?.kind !== 'rational' || value.variable !== 's' || hasDelays(value)) return null;
-  const num = denseCoefficients(value.numerator, 's');
-  const den = denseCoefficients(value.denominator, 's');
-  if (!num || !den) return null;
+function squareIntegral(num, den) {
   const n = den.length - 1;
   if (n < 1 || num.length > n || !den[0]) return null;
   // In units of the poles' own size, the powers of s stay near 1.
@@ -1495,7 +1489,45 @@ export function noiseBandwidth(value) {
     a = Array.from({ length: k }, (_, i) => a0[i + 1] - (i % 2 ? alpha * (a0[i + 2] || 0) : 0));
     b = Array.from({ length: k - 1 }, (_, i) => b0[i + 1] - (i % 2 ? beta * (a0[i + 2] || 0) : 0));
   }
-  return (sum * unit) / 2;
+  return sum * unit;
+}
+
+/** The numbers of a result in `variable`, low power first: `[num, den]`, or null. */
+function denseRatio(value, variable) {
+  if (value?.kind !== 'rational' || value.variable !== variable || hasDelays(value)) return null;
+  const ratio = [denseCoefficients(value.numerator, variable), denseCoefficients(value.denominator, variable)];
+  return ratio.every(Boolean) ? ratio : null;
+}
+
+/**
+ * The noise bandwidth of an s result: the integral of |H|^2 over f from 0 up,
+ * so white noise of a one-sided density S at the input gives S times it at
+ * the output. Null for a result that is sampled, delayed, not stable, or
+ * does not fall at high frequency.
+ */
+export function noiseBandwidth(value) {
+  const ratio = denseRatio(value, 's');
+  const integral = ratio && squareIntegral(...ratio);
+  return integral === null ? null : integral / 2;
+}
+
+/**
+ * The noise gain of a z result: the mean of |H|^2 to half the sample rate, the
+ * sum of its squared impulse response, so white noise of variance v at
+ * the input has v times it at the output. Null for one that is not stable.
+ */
+export function noiseGain(value) {
+  const ratio = denseRatio(value, 'z');
+  if (!ratio) return null;
+  // On z = (1 + w)/(1 - w), dz/z is 2 dw/(1 - w^2): an integral over jw.
+  const times = (p, [c, d]) => Array.from({ length: p.length + 1 }, (_, k) => c * (p[k] || 0) + d * (p[k - 1] || 0));
+  const degree = Math.max(...ratio.map((p) => p.length)) - 1;
+  const [num, den] = ratio.map((p) => p.reduce((sum, v, k) => {
+    let term = [v];
+    for (let i = 0; i < degree; i++) term = times(term, i < k ? [1, 1] : [1, -1]);
+    return sum.map((x, i) => x + term[i]);
+  }, new Array(degree + 1).fill(0)));
+  return squareIntegral(num.map((v) => v * Math.SQRT2), times(den, [1, 1]));
 }
 
 function present(value, variable, source, output) {

@@ -19,7 +19,7 @@
 
 import { dbfs, powerDb } from '../core/analysis/frequency.js';
 import { poleGrows } from '../core/analysis/tolerance.js';
-import { MUTED_TRACE_COLOR, TRACE_COLORS, ditherSymbols, outputChoices, aliasRejection, analyzeSignalFlow, bandEdges, bandSqnr, complexText, defaultSineSource, diagramSymbols, hasSignalFlow, isSignalInput, isSineSource, loopBreakSignals, sineSourceText, loopGain, loopMargins, responseCurve, transferTex, numericRootsOf, responsePlot, resultSymbols, noiseBandwidth, rootPairs, sampledEquation, signalFlowGraph, withCoefficients } from '../core/analysis/signal-flow.js';
+import { MUTED_TRACE_COLOR, TRACE_COLORS, ditherSymbols, outputChoices, aliasRejection, analyzeSignalFlow, bandEdges, bandSqnr, complexText, defaultSineSource, diagramSymbols, hasSignalFlow, isSignalInput, isSineSource, loopBreakSignals, sineSourceText, loopGain, loopMargins, responseCurve, transferTex, numericRootsOf, responsePlot, resultSymbols, noiseBandwidth, noiseGain, rootPairs, sampledEquation, signalFlowGraph, withCoefficients } from '../core/analysis/signal-flow.js';
 import { symbolText } from '../core/analysis/present.js';
 import { linkMakesCycle, parseCoefficientLink, parseCoefficientNumber, parseCoefficientVectors, resolveCoefficients } from '../core/analysis/coefficient-links.js';
 import { PER_DECADE, indexE24 } from './e-series.js';
@@ -250,7 +250,12 @@ function domainsGuide() {
   const tex = (value) => ({ tex: value });
   const shown = (value) => ({ tex: value, display: true });
   return el('details', { class: 'signal-flow-paste-box signal-flow-guide' }, [
-    el('summary', { text: 'Between s and z: samplers and DACs' }),
+    el('summary', { text: 'Filters in s, filters in z, and both' }),
+    el('div', { class: 'signal-flow-guide-head', text: 'What you can draw' }),
+    line(['Only H(s) blocks: a continuous filter. Its frequencies are in hertz, with coefficients in rad/s.']),
+    line(['Only H(z) blocks: a sampled filter. Its frequencies are fractions of the sample rate, f/fₛ.']),
+    line(['Both, for example a continuous-time delta-sigma modulator: connect them with a sampler and a DAC. The frequencies are f/fₛ.']),
+    line(['Each view in the Plots window operates for all three. For s in units of 1/Tₛ without a sampler, click f/fs above the graph.']),
     el('div', { class: 'signal-flow-guide-head', text: 's to z: the sampler, only' }),
     line(['An ideal sampler reads the signal just before each ', tex('t = nT'), ' and passes on ', tex('x[n]'), '. It has no hold and no anti-aliasing (not a sample-and-hold or ZOH). Its value is the period ', tex('T'), '; put an H(s) block before it to filter.']),
     el('div', { class: 'signal-flow-guide-head', text: 'z to s: any H(s) block reading a sampled signal is a DAC' }),
@@ -1784,8 +1789,8 @@ function renderResults() {
       if (shown.mixed) block.append(el('p', { class: 'field-hint', text: `${entry.inputName} is continuous. Its path stays in s (s = jω, z = e^jωT). A tone at f comes out at f, except for the images.` }));
       if (shown.zeros?.length) block.append(...rootRows('Zeros', shown.zeros, 'z'));
       if (shown.poles?.length) block.append(...rootRows(shown.mixed ? 'Poles of the sampled loop' : 'Poles', shown.poles, 'z'));
-      if (shown.poles?.some((p) => poleGrows(p, 'z'))) block.append(el('p', { class: 'analysis-error', text: 'A pole is outside the unit circle. The loop is unstable at these values, also if the magnitude looks correct.' }));
       const value = entry.value.at(valuesFor(entry.value, latest.variable));
+      if (value.kind !== 'mixed') appendNoise(block, value);
       appendSqnr(block, entry, value, shown.poles);
       appendAliasRejection(block, value);
       appendTraceButton(block, entry);
@@ -1805,8 +1810,7 @@ function renderResults() {
     const at = symbolic ? ' at the coefficients below' : '';
     if (roots.zeros?.length) block.append(...rootRows('Zeros', roots.zeros, latest.variable, at));
     if (roots.poles?.length) block.append(...rootRows('Poles', roots.poles, latest.variable, at));
-      const bandwidth = latest.variable === 's' ? noiseBandwidth(numeric(entry.value, 's')) : null;
-      if (bandwidth) block.append(numberRow('Noise bandwidth', sAxisSetting() === 'hertz' ? siText(bandwidth, 'Hz') : numberText(bandwidth), 'The integral of |H|² over f. White noise at this input, times this bandwidth, is the noise power at the output.'));
+    appendNoise(block, numeric(entry.value, latest.variable));
     if (latest.variable === 'z') appendSqnr(block, entry, numeric(entry.value, latest.variable), roots.poles);
     appendTraceButton(block, entry);
     host.append(block);
@@ -1819,6 +1823,16 @@ function numberRow(label, text, title = '') {
     el('div', { class: 'analysis-equation-label', text: label }),
     el('div', { class: 'signal-flow-roots', text, title }),
   ]);
+}
+
+/** What white noise at the input is at the output: in s its bandwidth, in z
+ *  its gain. None for a result that has neither. */
+function appendNoise(block, value) {
+  const hertz = sAxisSetting() !== 'normalized';
+  const bandwidth = noiseBandwidth(value);
+  if (bandwidth) block.append(numberRow('Noise bandwidth', hertz ? siText(bandwidth, 'Hz') : `${numberText(bandwidth)} fₛ`, 'The integral of |H|² over f. White noise at this input, times this bandwidth, is the noise power at the output.'));
+  const gain = latest.output.decimation > 1 ? null : noiseGain(value);
+  if (gain) block.append(numberRow('Noise gain', `${numberText(gain)} (${powerDb(gain).toFixed(1)} dB)`, 'The mean of |H|² to fₛ/2. White noise at this input, times this gain, is the noise power at the output.'));
 }
 
 /** A continuous input's result, with a band set: how much of what is near
@@ -1875,20 +1889,20 @@ function appendTraceButton(block, entry) {
 }
 
 /** The roots, and under them each complex pair as a filter is designed: its
- *  natural frequency, on the graph's axis, and its Q. */
+ *  natural frequency and its Q. Poles that grow say so. */
 function rootRows(label, roots, variable, at = '') {
   const rows = [rootRow(label, roots, variable, at)];
   const pairs = rootPairs(roots, variable);
-  const frequency = (w) => (variable === 's' && sAxisSetting() === 'omega' ? `ω₀ = ${numberText(w)}`
-    : variable === 's' && sAxisSetting() === 'hertz' ? `f₀ = ${siText(w / (2 * Math.PI), 'Hz')}`
+  const frequency = (w) => (variable === 's' && sAxisSetting() !== 'normalized' ? `f₀ = ${siText(w / (2 * Math.PI), 'Hz')} (ω₀ = ${numberText(w)})`
     : `f₀/fₛ = ${numberText(w / (2 * Math.PI))}`);
-  const quality = (q) => (q === Infinity ? 'on the axis' : `Q = ${numberText(q)}`);
+  const quality = (q) => (`Q = ${q === Infinity ? '∞' : numberText(q)}`);
   if (pairs.length) rows.push(numberRow(label === 'Zeros' ? 'Zero pairs' : 'Pole pairs', pairs.map(({ w, q }) => `${frequency(w)}, ${quality(q)}`).join(';  '), 'Each complex pair: its natural frequency and its Q. A z root is read as s = ln z.'));
+  if (label !== 'Zeros' && roots.some((p) => poleGrows(p, variable))) rows.push(el('p', { class: 'analysis-error', text: `A pole is ${variable === 'z' ? 'outside the unit circle' : 'in the right half-plane'}. The diagram is unstable at these values, also if the magnitude looks correct.` }));
   return rows;
 }
 
 function rootRow(label, roots, variable, at = '') {
-  const unit = variable === 'z' && label === 'Poles' ? ' (stable inside |z| = 1)' : '';
+  const unit = label !== 'Poles' ? '' : variable === 'z' ? ' (stable inside |z| = 1)' : ' (stable at Re s < 0)';
   return el('div', { class: 'analysis-equation-row' }, [
     equationLabel(`${label}${at}${unit}`),
     el('div', { class: 'signal-flow-roots', text: roots.map(complexText).join(',  ') }),

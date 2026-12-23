@@ -28,10 +28,10 @@ describe('signal-flow analysis of continuous-time diagrams', { skip: browserSkip
 
   test('a filter reads in hertz: its pole pair, its axis, its band, and its simulations', async () => {
     await derive('biquad');
-    assert.match(await results(), /Pole pairs\s*ω₀ = 6283000, Q = 2/);
+    assert.match(await results(), /stable at Re s < 0.*Pole pairs\s*f₀ = 1 MHz \(ω₀ = 6283000\), Q = 2.*Noise bandwidth\s*3\.142 MHz/s);
     await press('.signal-flow-axis', 'Hz');
     await h.settle();
-    assert.match(await results(), /Pole pairs\s*f₀ = 1 MHz, Q = 2/);
+    assert.match(await results(), /Pole pairs\s*f₀ = 1 MHz \(ω₀ = 6283000\), Q = 2/);
     assert.equal(await h.evaluate(`${h.module('editor-state.js')}.then((s) => s.editor.circuit.analysisValues.sAxis)`), 'hertz');
     assert.deepEqual(await h.evaluate(`[...document.querySelectorAll('.signal-flow-band .control-unit')].map((u) => u.textContent)`), ['Hz', 'Hz']);
     await type('.signal-flow-band-field[data-key="bw"]', '2M');
@@ -44,6 +44,11 @@ describe('signal-flow analysis of continuous-time diagrams', { skip: browserSkip
     assert.match(await h.evaluate(`document.querySelector('.plots-window .signal-flow-time').textContent`), /𝑡 \(𝑠/u);
     await tab('Spectrum');
     await h.until(`/1 MHz/.test(document.querySelector('.time-status')?.textContent || '') && /dBFS/.test(document.querySelector('.plots-window .signal-flow-time').textContent)`, 10000);
+    // A negative Q grows, and the result says so as in z.
+    await h.evaluate(`${h.module('editor-state.js')}.then((s) => { s.editor.circuit.analysisValues.coefficients.Q = -2; })`);
+    await h.click('.signal-flow-derive');
+    await h.until(`/in the right half-plane/.test(document.querySelector('.signal-flow-results').textContent)`, 10000);
+    await h.evaluate(`${h.module('editor-state.js')}.then((s) => { s.editor.circuit.analysisValues.coefficients.Q = 2; })`);
     await tab('Swing');
     await h.click('.plots-window .signal-flow-swing-run');
     await h.until(`/1 MHz/.test(document.querySelector('.plots-window .signal-flow-swing').textContent)`, 15000);
@@ -74,6 +79,7 @@ describe('signal-flow analysis of continuous-time diagrams', { skip: browserSkip
 
   test('a modulator shows its alias rejection, its response past the sample rate, and no peak SQNR when it is unstable', async () => {
     await derive('modulator');
+    assert.match(await results(), /Noise gain\s*6 \(7\.8 dB\)/);
     assert.match(await results(), /Alias rejection in band\s*7\d\.\d dB/);
     assert.match(await results(), /Peak SQNR in band\s*\d+\.\d dB/);
     await tab('Magnitude');

@@ -359,7 +359,8 @@ A complex pole or zero pair is shown with its natural frequency and Q under
 the roots (`rootPairs`), a z root read as s = ln z. A stable s result that falls
 at high frequency shows its **noise bandwidth**, the integral of |H|^2 over
 f (`noiseBandwidth`): a one-sided white density at the input times it is the
-output's noise power.
+output's noise power. A stable z result shows its **noise gain**, the mean of
+|H|^2 to fs/2 (`noiseGain`), the same for a variance.
 
 ## Circuit limits
 

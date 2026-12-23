@@ -8,7 +8,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Circuit } from '../src/core/model.js';
 import { runCommand } from '../src/core/commands.js';
-import { aliasRejection, analyzeSignalFlow, diagramSymbols, noiseBandwidth, numericRootsOf, responseCurve, responsePlot, rootPairs, withCoefficients } from '../src/core/analysis/signal-flow.js';
+import { aliasRejection, analyzeSignalFlow, diagramSymbols, noiseBandwidth, noiseGain, numericRootsOf, responseCurve, responsePlot, rootPairs, withCoefficients } from '../src/core/analysis/signal-flow.js';
 import { limitableBlocks, prepareSimulation } from '../src/core/analysis/simulate.js';
 import { optimizationParameters, runOptimization, specIntervals } from '../src/core/analysis/optimize.js';
 import { frequencyNumber, normalizeBand } from '../src/core/analysis/optimize-setup.js';
@@ -257,4 +257,11 @@ test('noise on a continuous signal holds each number for a period; a filter alon
   assert.ok(Math.abs(sndrWith(null, noisy) - theory) < 1, `${theory}`);
   const filter = diagram(['add input U --at -800 0', 'add dither DTH1 --at -800 400', 'add signal_sum S1 --at -400 0', 'add tf_s H1 --at 0 0 --value "1/(s+1)"', 'add output V --at 400 0', 'connect U.p S1.w', 'connect DTH1.out S1.s', 'connect S1.e H1.in', 'connect H1.out V.p']);
   assert.match(prepareSimulation(filter, { input: 'U' }).error, /no sample rate/);
+});
+
+test('the noise gain is the sum of the squared impulse response', () => {
+  const of = (h) => noiseGain(analyzeSignalFlow(diagram(['add input U --at -400 0', `add tf_z H1 --at 0 0 --value "${h}"`, 'add output V --at 400 0', 'connect U.p H1.in', 'connect H1.out V.p']), { output: 'V', sources: { U: 'input' } }).entries[0].value);
+  for (const [h, gain] of [['tf([1 -2 1], [1])', 6], ['tf([0 1], [1])', 1], ['tf([1], [1 -0.5])', 4 / 3], ['tf([0 1], [1 0.9])', 1 / 0.19]]) assert.ok(Math.abs(of(h) / gain - 1) < 1e-9, `${h}: ${of(h)}`);
+  assert.equal(of('tf([1], [1 -1])'), null, 'an integrator has none');
+  assert.equal(noiseBandwidth(null), null);
 });
