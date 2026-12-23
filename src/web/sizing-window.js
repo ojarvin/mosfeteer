@@ -570,6 +570,10 @@ function followRename(previous, next) {
   if (editor.componentRangeAnchor === previous) editor.componentRangeAnchor = next;
   for (const cell of [anchor, focus]) if (cell?.refdes === previous) cell.refdes = next;
   if (order) order = order.map((refdes) => (refdes === previous ? next : refdes));
+  if (drafts.has(previous)) {
+    drafts.set(next, drafts.get(previous));
+    drafts.delete(previous);
+  }
   if (groupStarts.has(previous)) {
     groupStarts.set(next, groupStarts.get(previous));
     groupStarts.delete(previous);
