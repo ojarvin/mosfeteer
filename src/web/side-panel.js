@@ -90,6 +90,46 @@ function bindListboxRowKeys(listEl, row) {
   });
 }
 
+/** Whether a click on the row of `key` is the second of a double click on it.
+ *  A plain click can replace the row before the browser sends its `dblclick`.
+ *  `last` is the property of `editor` that keeps the click. */
+function isSecondClick(last, key, ev) {
+  const prev = editor[last];
+  const at = Date.now();
+  editor[last] = { key, x: ev.clientX, y: ev.clientY, at };
+  return !ev.shiftKey && !!prev && prev.key === key && at - prev.at < 500
+    && Math.abs(ev.clientX - prev.x) <= 6 && Math.abs(ev.clientY - prev.y) <= 6;
+}
+
+/** The right-click menu of a row, on its object. */
+function bindRowMenu(row, target) {
+  row.toggleAttribute('data-hold-menu', true);
+  row.addEventListener('contextmenu', (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    selectContextTarget(target);
+    render();
+    openComponentContextMenu(target, ev.clientX, ev.clientY);
+  });
+}
+
+/** Put a text field in the place of a row's name. */
+function openRenameField(ref, value, placeholder) {
+  const input = el('input', { type: 'text', name: 'rename', class: 'rename-input', autocomplete: 'off', value, placeholder, spellcheck: 'false' });
+  ref.replaceWith(input);
+  input.focus();
+  input.select();
+  return input;
+}
+
+/** The selection follows a part to its new name. */
+function carrySelection(previous, next) {
+  if (previous === next) return;
+  if (editor.componentRangeAnchor === previous) editor.componentRangeAnchor = next;
+  if (editor.selected === previous) editor.selected = next;
+  if (editor.multi.delete(previous)) editor.multi.add(next);
+}
+
 /** A rail marker, a port, or a solder dot: a connection, not a part. */
 function isConnectorSymbol(comp) {
   return REFERENCE_MARKER_TYPES.includes(comp.type) || INTERFACE_PIN_TYPES.has(comp.type) || comp.type === 'solder';
@@ -159,31 +199,17 @@ export function renderComponents() {
     row.appendChild(ref);
     row.appendChild(meta);
 
-    row.toggleAttribute('data-hold-menu', true);
-    row.addEventListener('contextmenu', (ev) => {
-      ev.preventDefault();
-      ev.stopPropagation();
-      selectContextTarget({ kind: 'component', value: comp });
-      render();
-      openComponentContextMenu({ kind: 'component', value: comp }, ev.clientX, ev.clientY);
-    });
+    bindRowMenu(row, { kind: 'component', value: comp });
 
+    const openEditor = () => {
+      if (isReferenceMarker(comp)) openReferenceMarkerEditor(comp);
+      else if (comp.type === 'block') inlineEditSchematicBlock(comp);
+      else startComponentRename(comp, ref);
+    };
     row.addEventListener('click', (ev) => {
       editor.cursor = { x: comp.transform.x, y: comp.transform.y };
-      const now = Date.now();
-      const prev = editor.lastComponentClick;
-      const doubleClick =
-        !ev.shiftKey &&
-        prev &&
-        prev.refdes === comp.refdes &&
-        now - prev.at < 500 &&
-        Math.abs(ev.clientX - prev.x) <= 6 &&
-        Math.abs(ev.clientY - prev.y) <= 6;
-      editor.lastComponentClick = { refdes: comp.refdes, x: ev.clientX, y: ev.clientY, at: now };
-      if (doubleClick) {
-        if (isReferenceMarker(comp)) openReferenceMarkerEditor(comp);
-        else if (comp.type === 'block') inlineEditSchematicBlock(comp);
-        else startComponentRename(comp, ref);
+      if (isSecondClick('lastComponentClick', comp.refdes, ev)) {
+        openEditor();
         return;
       }
       if (ev.shiftKey) {
@@ -202,13 +228,7 @@ export function renderComponents() {
       editor.netRangeAnchor = null;
       render();
     });
-    row.addEventListener('dblclick', () => {
-      // Native dblclick backup for browsers that deliver it (manual detection
-      // in the click handler covers row replacement during the first click).
-      if (isReferenceMarker(comp)) openReferenceMarkerEditor(comp);
-      else if (comp.type === 'block') inlineEditSchematicBlock(comp);
-      else startComponentRename(comp, ref);
-    });
+    row.addEventListener('dblclick', openEditor);
     bindListboxRowKeys(componentsListEl, row);
 
     componentsListEl.appendChild(row);
@@ -301,31 +321,11 @@ export function renderNets() {
     row.appendChild(ref);
     row.appendChild(meta);
 
-    row.toggleAttribute('data-hold-menu', true);
-    row.addEventListener('contextmenu', (ev) => {
-      ev.preventDefault();
-      ev.stopPropagation();
-      selectContextTarget({ kind: 'net', value: net });
-      render();
-      openComponentContextMenu({ kind: 'net', value: net }, ev.clientX, ev.clientY);
-    });
+    bindRowMenu(row, { kind: 'net', value: net });
 
     row.addEventListener('click', (ev) => {
       clearDiagnosticFocus();
-      const now = Date.now();
-      const prev = editor.lastNetClick;
-      // A plain click re-renders the list, replacing this row node before the
-      // browser can fire a native `dblclick` on it, so a fast second click at
-      // the same position is detected here manually (like labels and wires).
-      const doubleClick =
-        !ev.shiftKey &&
-        prev &&
-        prev.netId === net.id &&
-        now - prev.at < 500 &&
-        Math.abs(ev.clientX - prev.x) <= 6 &&
-        Math.abs(ev.clientY - prev.y) <= 6;
-      editor.lastNetClick = { netId: net.id, x: ev.clientX, y: ev.clientY, at: now };
-      if (doubleClick) {
+      if (isSecondClick('lastNetClick', net.id, ev)) {
         startNetRename(net, ref);
         return;
       }
@@ -351,11 +351,7 @@ export function renderNets() {
       render();
     });
 
-    row.addEventListener('dblclick', () => {
-      // Native dblclick backup for browsers that deliver it (the manual
-      // detection above covers the row-replacing re-render case).
-      startNetRename(net, ref);
-    });
+    row.addEventListener('dblclick', () => startNetRename(net, ref));
     bindListboxRowKeys(netsListEl, row);
 
     netsListEl.appendChild(row);
@@ -363,8 +359,6 @@ export function renderNets() {
   syncNetSelection();
 }
 
-/** Open the inline refdes editor for a component row. Invalid or occupied
- * names are rejected before commit, leaving the model and selection untouched. */
 /** Ctrl/Cmd+, and Ctrl/Cmd+. toggle sub/superscript markup in any text
  * field or text area, wherever a name or label is typed: one handler for the
  * page, so a field added later has it too. It listens before the field
@@ -388,23 +382,16 @@ export function installMarkupShortcuts() {
   }, true);
 }
 
+/** Open the inline refdes editor for a component row. Invalid or occupied
+ * names are rejected before commit, leaving the model and selection untouched. */
 export function startComponentRename(comp, ref) {
   if (!comp || editor.inlineInput) return;
-  const input = document.createElement('input');
-  input.name = 'rename';
-  input.autocomplete = 'off';
-  input.type = 'text';
-  input.className = 'rename-input';
   const ordinaryInstance = !isReferenceMarker(comp);
   // A switch's label is its phase; renaming here renames the switch.
   const currentLabel = ordinaryInstance && !switchPhase(comp) ? editor.circuit.labelOf(comp.refdes) : null;
-  input.value = currentLabel?.text || (ordinaryInstance ? componentLabelText(comp.refdes) : comp.refdes);
-  input.placeholder = input.value;
-  input.spellcheck = false;
-  ref.replaceWith(input);
+  const name = currentLabel?.text || (ordinaryInstance ? componentLabelText(comp.refdes) : comp.refdes);
+  const input = openRenameField(ref, name, name);
   editor.inlineInput = input;
-  input.focus();
-  input.select();
   let closed = false;
   let prompting = false;
   const done = async (applyText) => {
@@ -442,12 +429,7 @@ export function startComponentRename(comp, ref) {
       const previous = comp.refdes;
       const displayLabel = value;
       commit(() => editor.circuit.renameComponent(previous, next, { displayLabel }));
-      if (editor.componentRangeAnchor === previous) editor.componentRangeAnchor = next;
-      if (editor.selected === previous) editor.selected = next;
-      if (editor.multi.has(previous)) {
-        editor.multi.delete(previous);
-        editor.multi.add(next);
-      }
+      carrySelection(previous, next);
     } else if (applyText && next && next !== comp.refdes) {
       logLine(!/^[A-Za-z][A-Za-z0-9_]*$/.test(next)
         ? `Invalid component name "${value}".`
@@ -465,17 +447,7 @@ export function startNetRename(net, ref) {
   editor.selectedNets = new Set([net.id]);
   editor.netRangeAnchor = net.id;
   editor.componentRangeAnchor = null;
-  const input = document.createElement('input');
-  input.name = 'rename';
-  input.autocomplete = 'off';
-  input.type = 'text';
-  input.className = 'rename-input';
-  input.value = net.name || '';
-  input.placeholder = net.id;
-  input.spellcheck = false;
-  ref.replaceWith(input);
-  input.focus();
-  input.select();
+  const input = openRenameField(ref, net.name || '', net.id);
   let closed = false;
   let prompting = false;
   const done = async (applyText) => {
@@ -515,16 +487,7 @@ export function startNetRename(net, ref) {
         // connection stays whole. Rail markers take no child labels.
         editor.circuit.renameNetGroup(net.id, v);
       });
-      for (const [port, previous] of before) {
-        const renamed = port.refdes !== previous ? port.refdes : null;
-        if (!renamed) continue;
-        if (editor.componentRangeAnchor === previous) editor.componentRangeAnchor = renamed;
-        if (editor.selected === previous) editor.selected = renamed;
-        if (editor.multi.has(previous)) {
-          editor.multi.delete(previous);
-          editor.multi.add(renamed);
-        }
-      }
+      for (const [port, previous] of before) carrySelection(previous, port.refdes);
     }
     render();
   };
@@ -640,7 +603,7 @@ function attributeSummary(analysis = {}) {
 function detailProperties(comp) {
   const rows = [];
   const field = (name, value, placeholder, apply) => {
-    const input = el('input', { type: 'text', class: 'detail-field', value, placeholder, spellcheck: false, autocomplete: 'off', 'aria-label': `${comp.refdes} ${name.toLowerCase()}` });
+    const input = el('input', { type: 'text', class: 'detail-field', value, placeholder, spellcheck: 'false', autocomplete: 'off', 'aria-label': `${comp.refdes} ${name.toLowerCase()}` });
     onFieldCommit(input, (text) => {
       if (commit(() => apply(text.trim())) === false) input.value = value;
       render();

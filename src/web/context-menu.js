@@ -596,99 +596,59 @@ function appendContextSmallSignalMenu(menu, target) {
   appendContextSubmenu(menu, 'Small-signal attributes', (submenu) => appendComponentAttributes(submenu, component));
 }
 
+/** The small-signal attributes of each kind of part: [title, key, choices],
+ *  a choice as [label, value]. The value `null` clears the attribute. With
+ *  a fourth item, a test of the value, the clear is a choice too, and the test
+ *  tells whether it is the chosen one. */
+const TRANSISTOR_ATTRIBUTES = [
+  ['Device model', 'model', [['Triode device (r_ds resistor)', 'triode'], ['Clear device model', null]]],
+  ['Output resistance', 'channelLengthModulation', [['Ignore channel-length modulation (r_o → ∞)', 'ignore'], ['Retain finite r_o', 'finite'], ['Clear r_o override', null]]],
+  ['Intrinsic gain', 'gmroLarge', [['Assume g_m r_o ≫ 1', true], ['Retain finite g_m r_o', false], ['Clear g_m r_o override', null]]],
+  ['Body effect', 'ignoreBodyEffect', [['Ignore body effect (V_BS = 0)', true], ['Retain body effect', false], ['Clear body-effect override', null]]],
+  // The device's own capacitances, per device: the analysis form carries
+  // the same choice for the whole circuit.
+  ['Device capacitances', 'parasitics', [['Include C_gs and C_gd', 'include'], ['Omit device capacitances', 'omit'], ['Use the analysis window setting', null]]],
+];
+const COMPONENT_ATTRIBUTES = [
+  { is: (part) => SMALL_SIGNAL_TRANSISTOR_TYPES.has(part.type), menus: TRANSISTOR_ATTRIBUTES },
+  { is: (part) => SMALL_SIGNAL_RESISTOR_TYPES.has(part.type), menus: [
+    ['Resistance', 'resistance', [['Treat as R = ∞', 'infinite'], ['Retain finite R', 'finite'], ['Clear resistance override', null]]],
+  ] },
+  // Forward biased, a diode is r_d; reverse biased (a clamp), it is open.
+  { is: (part) => part.type === 'diode', menus: [
+    ['Diode bias', 'resistance', [['Forward biased (r_d)', null], ['Off (open)', 'infinite']], (value) => value !== 'infinite'],
+  ] },
+  // Ideal (inputs held equal) unless a finite gain A or one pole, A = omega_t / s.
+  { is: (part) => SMALL_SIGNAL_OPAMP_TYPES.has(part.type), menus: [
+    ['Opamp model', 'model', [['Ideal (infinite gain)', null], ['Finite gain A', 'finite-gain'], ['Single pole (A = ω_t / s)', 'gbw']], (value) => !value],
+  ] },
+  { is: (part) => SMALL_SIGNAL_PORT_TYPES.has(part.type), menus: [
+    ['Port role', 'role', [['DC bias / AC ground', 'dc-bias'], ['Input node', 'input'], ['Output node', 'output'], ['Clear port role', null]]],
+  ] },
+];
+
 /** Whether a part has small-signal attributes to set. */
 export function hasComponentAttributes(component) {
-  return [SMALL_SIGNAL_TRANSISTOR_TYPES, SMALL_SIGNAL_RESISTOR_TYPES, SMALL_SIGNAL_PORT_TYPES, SMALL_SIGNAL_OPAMP_TYPES].some((types) => types.has(component.type)) || component.type === 'diode';
+  return COMPONENT_ATTRIBUTES.some(({ is }) => is(component));
 }
 
 /** A part's small-signal attributes, as menu items in `submenu`: the
  *  context menu's, and the side panel's Attributes… opens them too. */
 function appendComponentAttributes(submenu, component) {
-  const transistor = SMALL_SIGNAL_TRANSISTOR_TYPES.has(component.type);
-  const resistor = SMALL_SIGNAL_RESISTOR_TYPES.has(component.type);
-  const port = SMALL_SIGNAL_PORT_TYPES.has(component.type);
-  const opamp = SMALL_SIGNAL_OPAMP_TYPES.has(component.type);
-  const diode = component.type === 'diode';
-  if (transistor) {
-    const transistorTargets = analysisComponentTargets(component, (candidate) => SMALL_SIGNAL_TRANSISTOR_TYPES.has(candidate.type));
-    appendContextSubmenu(submenu, 'Device model', (modelMenu) => {
-      appendContextItem(modelMenu, 'Triode device (r_ds resistor)', () => applyComponentAnalysis(component, { model: 'triode' }, (candidate) => SMALL_SIGNAL_TRANSISTOR_TYPES.has(candidate.type)), analysisChoiceState(transistorTargets, (candidate) => candidate.analysis?.model, 'triode'));
-      appendContextItem(modelMenu, 'Clear device model', () => applyComponentAnalysis(component, { model: null }, (candidate) => SMALL_SIGNAL_TRANSISTOR_TYPES.has(candidate.type)), {
-        disabled: !transistorTargets.some((candidate) => candidate.analysis?.model),
+  for (const { is, menus } of COMPONENT_ATTRIBUTES) {
+    if (!is(component)) continue;
+    const targets = analysisComponentTargets(component, is);
+    for (const [title, key, choices, unset] of menus) {
+      const read = (part) => part.analysis?.[key];
+      appendContextSubmenu(submenu, title, (menu) => {
+        for (const [label, value] of choices) {
+          const state = value !== null ? analysisChoiceState(targets, read, value)
+            : unset ? analysisChoiceState(targets, (part) => unset(read(part)), true)
+            : { disabled: targets.every((part) => (read(part) ?? null) === null) };
+          appendContextItem(menu, label, () => applyComponentAnalysis(component, { [key]: value }, is), state);
+        }
       });
-    });
-    appendContextSubmenu(submenu, 'Output resistance', (roMenu) => {
-      appendContextItem(roMenu, 'Ignore channel-length modulation (r_o → ∞)', () => applyComponentAnalysis(component, { channelLengthModulation: 'ignore' }, (candidate) => SMALL_SIGNAL_TRANSISTOR_TYPES.has(candidate.type)), analysisChoiceState(transistorTargets, (candidate) => candidate.analysis?.channelLengthModulation, 'ignore'));
-      appendContextItem(roMenu, 'Retain finite r_o', () => applyComponentAnalysis(component, { channelLengthModulation: 'finite' }, (candidate) => SMALL_SIGNAL_TRANSISTOR_TYPES.has(candidate.type)), analysisChoiceState(transistorTargets, (candidate) => candidate.analysis?.channelLengthModulation, 'finite'));
-      appendContextItem(roMenu, 'Clear r_o override', () => applyComponentAnalysis(component, { channelLengthModulation: null }, (candidate) => SMALL_SIGNAL_TRANSISTOR_TYPES.has(candidate.type)), {
-        disabled: !transistorTargets.some((candidate) => candidate.analysis?.channelLengthModulation),
-      });
-    });
-    appendContextSubmenu(submenu, 'Intrinsic gain', (gmroMenu) => {
-      appendContextItem(gmroMenu, 'Assume g_m r_o ≫ 1', () => applyComponentAnalysis(component, { gmroLarge: true }, (candidate) => SMALL_SIGNAL_TRANSISTOR_TYPES.has(candidate.type)), analysisChoiceState(transistorTargets, (candidate) => candidate.analysis?.gmroLarge, true));
-      appendContextItem(gmroMenu, 'Retain finite g_m r_o', () => applyComponentAnalysis(component, { gmroLarge: false }, (candidate) => SMALL_SIGNAL_TRANSISTOR_TYPES.has(candidate.type)), analysisChoiceState(transistorTargets, (candidate) => candidate.analysis?.gmroLarge, false));
-      appendContextItem(gmroMenu, 'Clear g_m r_o override', () => applyComponentAnalysis(component, { gmroLarge: null }, (candidate) => SMALL_SIGNAL_TRANSISTOR_TYPES.has(candidate.type)), {
-        disabled: !transistorTargets.some((candidate) => candidate.analysis?.gmroLarge !== null && candidate.analysis?.gmroLarge !== undefined),
-      });
-    });
-    appendContextSubmenu(submenu, 'Body effect', (bodyMenu) => {
-      appendContextItem(bodyMenu, 'Ignore body effect (V_BS = 0)', () => applyComponentAnalysis(component, { ignoreBodyEffect: true }, (candidate) => SMALL_SIGNAL_TRANSISTOR_TYPES.has(candidate.type)), analysisChoiceState(transistorTargets, (candidate) => candidate.analysis?.ignoreBodyEffect, true));
-      appendContextItem(bodyMenu, 'Retain body effect', () => applyComponentAnalysis(component, { ignoreBodyEffect: false }, (candidate) => SMALL_SIGNAL_TRANSISTOR_TYPES.has(candidate.type)), analysisChoiceState(transistorTargets, (candidate) => candidate.analysis?.ignoreBodyEffect, false));
-      appendContextItem(bodyMenu, 'Clear body-effect override', () => applyComponentAnalysis(component, { ignoreBodyEffect: null }, (candidate) => SMALL_SIGNAL_TRANSISTOR_TYPES.has(candidate.type)), {
-        disabled: !transistorTargets.some((candidate) => candidate.analysis?.ignoreBodyEffect !== null && candidate.analysis?.ignoreBodyEffect !== undefined),
-      });
-    });
-    // The device's own capacitances, per device: the analysis form carries
-    // the same choice for the whole circuit.
-    appendContextSubmenu(submenu, 'Device capacitances', (capMenu) => {
-      appendContextItem(capMenu, 'Include C_gs and C_gd', () => applyComponentAnalysis(component, { parasitics: 'include' }, (candidate) => SMALL_SIGNAL_TRANSISTOR_TYPES.has(candidate.type)), analysisChoiceState(transistorTargets, (candidate) => candidate.analysis?.parasitics, 'include'));
-      appendContextItem(capMenu, 'Omit device capacitances', () => applyComponentAnalysis(component, { parasitics: 'omit' }, (candidate) => SMALL_SIGNAL_TRANSISTOR_TYPES.has(candidate.type)), analysisChoiceState(transistorTargets, (candidate) => candidate.analysis?.parasitics, 'omit'));
-      appendContextItem(capMenu, 'Use the analysis window setting', () => applyComponentAnalysis(component, { parasitics: null }, (candidate) => SMALL_SIGNAL_TRANSISTOR_TYPES.has(candidate.type)), {
-        disabled: !transistorTargets.some((candidate) => candidate.analysis?.parasitics),
-      });
-    });
-  }
-  if (resistor) {
-    const resistorTargets = analysisComponentTargets(component, (candidate) => SMALL_SIGNAL_RESISTOR_TYPES.has(candidate.type));
-    appendContextSubmenu(submenu, 'Resistance', (resistanceMenu) => {
-      appendContextItem(resistanceMenu, 'Treat as R = ∞', () => applyComponentAnalysis(component, { resistance: 'infinite' }, (candidate) => SMALL_SIGNAL_RESISTOR_TYPES.has(candidate.type)), analysisChoiceState(resistorTargets, (candidate) => candidate.analysis?.resistance, 'infinite'));
-      appendContextItem(resistanceMenu, 'Retain finite R', () => applyComponentAnalysis(component, { resistance: 'finite' }, (candidate) => SMALL_SIGNAL_RESISTOR_TYPES.has(candidate.type)), analysisChoiceState(resistorTargets, (candidate) => candidate.analysis?.resistance, 'finite'));
-      appendContextItem(resistanceMenu, 'Clear resistance override', () => applyComponentAnalysis(component, { resistance: null }, (candidate) => SMALL_SIGNAL_RESISTOR_TYPES.has(candidate.type)), {
-        disabled: !resistorTargets.some((candidate) => candidate.analysis?.resistance !== null && candidate.analysis?.resistance !== undefined),
-      });
-    });
-  }
-  if (diode) {
-    // Forward biased, a diode is r_d; reverse biased (a clamp), it is open.
-    const isDiode = (candidate) => candidate.type === 'diode';
-    const diodeTargets = analysisComponentTargets(component, isDiode);
-    const off = (candidate) => (candidate.analysis?.resistance === 'infinite' ? 'off' : 'on');
-    appendContextSubmenu(submenu, 'Diode bias', (biasMenu) => {
-      appendContextItem(biasMenu, 'Forward biased (r_d)', () => applyComponentAnalysis(component, { resistance: null }, isDiode), analysisChoiceState(diodeTargets, off, 'on'));
-      appendContextItem(biasMenu, 'Off (open)', () => applyComponentAnalysis(component, { resistance: 'infinite' }, isDiode), analysisChoiceState(diodeTargets, off, 'off'));
-    });
-  }
-  if (opamp) {
-    // Ideal (inputs held equal) unless a finite gain A or one pole, A = omega_t / s.
-    const isOpamp = (candidate) => SMALL_SIGNAL_OPAMP_TYPES.has(candidate.type);
-    const opampTargets = analysisComponentTargets(component, isOpamp);
-    const modelOf = (candidate) => candidate.analysis?.model || 'ideal';
-    appendContextSubmenu(submenu, 'Opamp model', (opampMenu) => {
-      appendContextItem(opampMenu, 'Ideal (infinite gain)', () => applyComponentAnalysis(component, { model: null }, isOpamp), analysisChoiceState(opampTargets, modelOf, 'ideal'));
-      appendContextItem(opampMenu, 'Finite gain A', () => applyComponentAnalysis(component, { model: 'finite-gain' }, isOpamp), analysisChoiceState(opampTargets, modelOf, 'finite-gain'));
-      appendContextItem(opampMenu, 'Single pole (A = ω_t / s)', () => applyComponentAnalysis(component, { model: 'gbw' }, isOpamp), analysisChoiceState(opampTargets, modelOf, 'gbw'));
-    });
-  }
-  if (port) {
-    const portTargets = analysisComponentTargets(component, (candidate) => SMALL_SIGNAL_PORT_TYPES.has(candidate.type));
-    appendContextSubmenu(submenu, 'Port role', (roleMenu) => {
-      appendContextItem(roleMenu, 'DC bias / AC ground', () => applyComponentAnalysis(component, { role: 'dc-bias' }, (candidate) => SMALL_SIGNAL_PORT_TYPES.has(candidate.type)), analysisChoiceState(portTargets, (candidate) => candidate.analysis?.role, 'dc-bias'));
-      appendContextItem(roleMenu, 'Input node', () => applyComponentAnalysis(component, { role: 'input' }, (candidate) => SMALL_SIGNAL_PORT_TYPES.has(candidate.type)), analysisChoiceState(portTargets, (candidate) => candidate.analysis?.role, 'input'));
-      appendContextItem(roleMenu, 'Output node', () => applyComponentAnalysis(component, { role: 'output' }, (candidate) => SMALL_SIGNAL_PORT_TYPES.has(candidate.type)), analysisChoiceState(portTargets, (candidate) => candidate.analysis?.role, 'output'));
-      appendContextItem(roleMenu, 'Clear port role', () => applyComponentAnalysis(component, { role: null }, (candidate) => SMALL_SIGNAL_PORT_TYPES.has(candidate.type)), {
-        disabled: !portTargets.some((candidate) => candidate.analysis?.role),
-      });
-    });
+    }
   }
 }
 
