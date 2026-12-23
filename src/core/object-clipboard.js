@@ -72,6 +72,8 @@ function labelProblem(label) {
   return null;
 }
 
+const styledRun = (run) => isObject(run) && point(run.from) && point(run.to) && isObject(run.style);
+const lookValid = (wire) => optional(wire.style, isObject) && optional(wire.styledRuns, (runs) => Array.isArray(runs) && runs.every(styledRun));
 const netLabelsValid = (labels) => Array.isArray(labels) && labels.every((label) => isObject(label) && finite(label.x) && finite(label.y));
 
 function netProblem(net) {
@@ -81,6 +83,7 @@ function netProblem(net) {
   if (!Array.isArray(net.terminals) || !net.terminals.every(endpoint)) return `net ${net.id} has bad terminals`;
   if (!optional(net.route, path) || !optional(net.branches, (branches) => Array.isArray(branches) && branches.every(path))) return `net ${net.id} has bad wires`;
   if (!Array.isArray(net.junctions) || !net.junctions.every(point)) return `net ${net.id} has bad junctions`;
+  if (!lookValid(net)) return `net ${net.id} has a bad style`;
   if (!optional(net.netLabels, netLabelsValid)) return `net ${net.id} has bad labels`;
   return null;
 }
@@ -90,6 +93,7 @@ function fragmentProblem(fragment) {
   if (!Array.isArray(fragment.paths) || !fragment.paths.length || !fragment.paths.every(path)) return 'a wire has bad points';
   if (!Array.isArray(fragment.junctions) || !fragment.junctions.every(point)) return 'a wire has bad junctions';
   if (!optional(fragment.name, text)) return 'a wire has a bad net name';
+  if (!lookValid(fragment)) return 'a wire has a bad style';
   if (!optional(fragment.netLabels, netLabelsValid)) return 'a wire has bad labels';
   return null;
 }
