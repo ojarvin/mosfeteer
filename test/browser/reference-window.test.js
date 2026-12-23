@@ -5,6 +5,8 @@
 
 import { describe, before, after, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { rename } from 'node:fs/promises';
+import { join } from 'node:path';
 import { start, browserSkip } from './harness.js';
 import { amplifier } from './fixtures.js';
 
@@ -82,5 +84,18 @@ describe('reference windows', { skip: browserSkip() }, () => {
     assert.match(await h.evaluate(`document.querySelector('.reference-window .reference-message').textContent`), /Pick a design from the title, or paste a picture/);
     assert.equal(await h.evaluate(`document.querySelector(${JSON.stringify(clear)}).disabled`), true);
     assert.deepEqual(await h.evaluate(`${h.module('editor-state.js')}.then((m) => m.editor.circuit.windows.references?.items ?? [])`), []);
+  });
+
+  test('a design whose file goes and comes back unchanged shows again', async () => {
+    await h.click('.reference-window .reference-title');
+    await h.until(`!!document.querySelector('#component-context-menu:not([hidden]) .reference-picker')`);
+    await h.evaluate(`[...document.querySelectorAll('.reference-picker button')].find((b) => b.textContent.trim() === 'design-03').click()`);
+    const pictured = `!document.querySelector('.reference-window .reference-picture').hidden`;
+    await h.until(pictured, 5000);
+    const file = join(h.workspace, 'design-03.json');
+    await rename(file, `${file}.away`);
+    await h.until(`/no longer in the workspace/.test(document.querySelector('.reference-window .reference-message').textContent)`, 8000);
+    await rename(`${file}.away`, file);
+    await h.until(pictured, 8000);
   });
 });

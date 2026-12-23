@@ -147,7 +147,7 @@ function circuitParts() {
 
 // Modes of their own beside these two, each from its module
 // (switched-cap-ui.js): { mode, label, hint, title, section, actions,
-// suggested(circuit), shown() }.
+// suggested(circuit), shown(), restored() (an undo changed the settings) }.
 const extraModes = [];
 
 /** A mode's Derive: its footer button (`className`), and Enter in a field
@@ -173,6 +173,11 @@ export function modeDerive(section, { className, derive, refill }) {
   return el('button', { type: 'button', class: `primary-action ${className}`, 'data-icon': 'check', text: 'Derive', title: 'Derive (Enter)', onclick: derive });
 }
 
+/** Each button's icon (`data-icon`), before its text. */
+function addButtonIcons(buttons) {
+  for (const button of buttons) if (button.dataset.icon && !button.querySelector('.button-icon')) button.prepend(buttonIcon(button.dataset.icon));
+}
+
 /** Add a mode to the window: its button on the mode bar, its section after
  *  the others, its buttons in the footer. */
 export function registerAnalysisMode(spec) {
@@ -180,7 +185,7 @@ export function registerAnalysisMode(spec) {
   modeBar.append(el('button', { type: 'button', 'data-mode': spec.mode, text: spec.label, title: spec.hint, onclick: () => setMode(spec.mode, { user: true }) }));
   const after = extraModes.length > 1 ? extraModes.at(-2).section : section;
   after.after(spec.section);
-  for (const button of spec.actions) if (button.dataset.icon && !button.querySelector('.button-icon')) button.prepend(buttonIcon(button.dataset.icon));
+  addButtonIcons(spec.actions);
   document.getElementById('analysis-submit')?.before(...spec.actions);
   setMode(mode || 'circuit');
 }
@@ -209,7 +214,7 @@ function setMode(next, { user = false } = {}) {
   for (const child of circuitChildren()) child.classList.toggle('analysis-mode-hidden', !circuit);
   // One footer: Plots, each mode's, then the circuit's buttons there, or
   // this mode's.
-  for (const id of ['analysis-submit']) document.getElementById(id)?.classList.toggle('analysis-mode-hidden', !circuit);
+  document.getElementById('analysis-submit')?.classList.toggle('analysis-mode-hidden', !circuit);
   for (const button of actions) button.classList.toggle('analysis-mode-hidden', !flow);
   section.hidden = !flow;
   for (const spec of extraModes) {
@@ -324,6 +329,8 @@ function fillForm() {
   section.querySelector('.signal-flow-stale').hidden = !latest || readingCurrent(derivedReading);
   section.querySelector('.signal-flow-band-host').replaceChildren(bandControls());
   fillSwingSources(sources);
+  // The gains drawn after the last fill have their sliders too.
+  renderCoefficients();
   renderLimits();
   renderOptimize();
   timeChanged();
@@ -350,6 +357,7 @@ function clearResults() {
   spectrumRunner.drop(); // and a spectrum waiting to run
   for (const key of ['swing', 'spectrum']) plotsBusy.set(key, false);
   swing = null;
+  swingOld = false;
   swingShown = null;
   swingProblem = null;
   for (const name of ['swing', 'locus']) {
@@ -520,9 +528,7 @@ function renderLoop() {
   if (!candidates.length) { body.append(el('p', { class: 'field-hint', text: 'There is no loop to break. No signal comes from a part.' })); return; }
   const key = select.value;
   if (!loop || loop.key !== key || loop.circuit !== editor.circuit || loop.revision !== editor.modelRevision) {
-    const numbers = resolved();
-    const values = Object.fromEntries(diagramSymbols(editor.circuit).map((name) => [name, numbers[name] ?? 1]));
-    loop = { key, circuit: editor.circuit, revision: editor.modelRevision, result: loopGain(editor.circuit, { breakAt: key, values }) };
+    loop = { key, circuit: editor.circuit, revision: editor.modelRevision, result: loopGain(editor.circuit, { breakAt: key, values: diagramValues() }) };
   }
   const data = loopData(key, loop.result);
   const result = loop.result;
@@ -563,11 +569,7 @@ function renderLoop() {
  */
 function loopData(key, result) {
   if (!key) return null;
-  if (!result) {
-    const numbers = resolved();
-    const values = Object.fromEntries(diagramSymbols(editor.circuit).map((name) => [name, numbers[name] ?? 1]));
-    result = loopGain(editor.circuit, { breakAt: key, values });
-  }
+  result ||= loopGain(editor.circuit, { breakAt: key, values: diagramValues() });
   if (!result.ok) return null;
   const t = result.value?.kind === 'sampled' ? result.value.at(valuesFor(result.value, result.variable)) : numeric(result.value, result.variable);
   const symbolic = result.value?.kind !== 'sampled';
@@ -593,6 +595,7 @@ let swing = null;
 let swingRun = 0; // a sweep in progress stops when a newer one starts
 let swingShown = null; // keys of the nets on the plot
 let swingTimer = 0;
+let swingOld = false; // the sliders moved after the sweep, when the view was not shown
 const swingColors = new Map();
 const SWING_TONE = '\u0000tone';
 
@@ -678,6 +681,7 @@ function sweepSwing(done) {
     samples: SWING_WINDOW,
   });
   const run = ++swingRun;
+  swingOld = false;
   swingProblem = sim.ok ? null : sim.error;
   if (!sim.ok) {
     swing = null;
@@ -724,11 +728,13 @@ function sweepSwing(done) {
   step();
 }
 
-/** The sliders moved: run the sweep again after they settle. */
+/** The sliders moved: run the sweep again after they settle. When the view
+ *  is not on the screen, the sweep waits until it is (renderPlots). */
 function swingCoefficientsChanged() {
   if (!swing) return;
   clearTimeout(swingTimer);
-  swingTimer = setTimeout(runSwing, 350);
+  if (plotsShown() && graphView() === 'swing') swingTimer = setTimeout(runSwing, 350);
+  else swingOld = true;
 }
 
 function swingTraces() {
@@ -832,6 +838,7 @@ let redrawFrame = 0;
 /** The settings came back from undo or redo: the form, the sliders, and
  *  the plots show them again (what was derived still holds). */
 export function signalFlowSettingsRestored() {
+  extraModes.find((spec) => spec.mode === mode)?.restored?.();
   if (!section || mode !== 'signal-flow') return;
   fillForm();
   renderCoefficients({ force: true });
@@ -850,7 +857,7 @@ function coefficientsChanged() {
     refreshOptimizeNumbers();
     swingCoefficientsChanged();
     timeChanged();
-    if (graphView() === 'loop') { loop = null; renderLoop(); }
+    if (graphView() === 'loop') renderLoop();
   });
 }
 
@@ -1077,9 +1084,7 @@ function heldFrom(record, live, value = live.value) {
  *  the live one. */
 function holdSpectrum() {
   if (!spectrumShown()) return;
-  const numbers = resolved();
-  const values = Object.fromEntries(diagramSymbols(editor.circuit).map((name) => [name, numbers[name] ?? 1]));
-  holdsChanged([...holds(), { key: holdKey(), kind: 'spectrum', points: spectrum.points, values, amplitude: spectrum.amplitude, color: nextTraceColor() }]);
+  holdsChanged([...holds(), { key: holdKey(), kind: 'spectrum', points: spectrum.points, values: diagramValues(), amplitude: spectrum.amplitude, color: nextTraceColor() }]);
   renderGraph();
 }
 
@@ -1181,8 +1186,6 @@ function spectrumRequest() {
   const settings = flow().spectrum || {};
   const amplitude = Number(settings.amplitude ?? -6);
   if (!Number.isFinite(amplitude)) return { error: 'the amplitude is a number of dBFS' };
-  const numbers = resolved();
-  const values = Object.fromEntries(diagramSymbols(editor.circuit).map((name) => [name, numbers[name] ?? 1]));
   const { sources } = signalFlowGraph(editor.circuit);
   const input = plots.querySelector('.signal-flow-swing-source')?.value || flow().swingInput || sources.find(isSignalInput)?.id || sources.find(isSineSource)?.id;
   // A whole number of cycles in each averaged segment, so the tone sits in its bins.
@@ -1190,12 +1193,15 @@ function spectrumRequest() {
   const frequency = testSine(editor.circuit, spectrumFrequency(settings.frequency), segment);
   return {
     circuit: editor.circuit.toJSON(),
-    options: { values, sources: flow().sources, input, output: flow().output, frequency, samples: SPECTRUM_AVERAGES * segment, segment },
+    options: { values: diagramValues(), sources: flow().sources, input, output: flow().output, frequency, samples: SPECTRUM_AVERAGES * segment, segment },
     amplitude,
     segment,
-    numbers,
+    numbers: resolved(),
   };
 }
+
+/** The gain that a run measured at each quantizer, by its name. */
+const measuredGains = (quantizers) => Object.fromEntries(quantizers.map((q) => [q.refdes, Number(q.gain.toPrecision(6))]));
 
 /** Each dither source's transfer function to the output at the gains a
  *  run measured, and the variance of its numbers: `[{ value, variance }]`.
@@ -1206,7 +1212,7 @@ function ditherResponses(request, { quantizers = [], dithers = [] }) {
     output: flow().output,
     sources: { ...flow().sources, ...Object.fromEntries(dithers.map((source) => [source.id, 'input'])) },
     values: request.numbers,
-    quantizerGains: Object.fromEntries(quantizers.map((q) => [q.refdes, Number(q.gain.toPrecision(6))])),
+    quantizerGains: measuredGains(quantizers),
   });
   if (!solved.ok) return [];
   return dithers.flatMap(({ id, variance, held }) => {
@@ -1224,7 +1230,7 @@ function showSpectrum(request, result) {
   else {
     // The linear model again, each quantizer at its measured gain.
     const linear = quantizers.length
-      ? analyzeSignalFlow(editor.circuit, { output: flow().output, sources: flow().sources, values: request.numbers, quantizerGains: Object.fromEntries(quantizers.map((q) => [q.refdes, Number(q.gain.toPrecision(6))])) })
+      ? analyzeSignalFlow(editor.circuit, { output: flow().output, sources: flow().sources, values: request.numbers, quantizerGains: measuredGains(quantizers) })
       : null;
     spectrum = { raw, points: plotSpectrum({ ...raw, points: dbfsSpectrum(raw, result.fullScale) }, result.frequency), frequency: result.frequency, amplitude: request.amplitude, fullScale: result.fullScale, quantizers, linear, dither: ditherResponses(request, result) };
   }
@@ -1346,6 +1352,7 @@ function renderPlots() {
   if (GRAPH_VIEWS.has(view)) renderGraph();
   if (view === 'locus') fillLocus();
   if (view === 'loop') renderLoop();
+  if (view === 'swing' && swingOld && plotsShown()) runSwing();
   if (TIME_VIEWS.has(view)) runTime();
   if (view === 'sweep') showSweep();
 }
@@ -1944,11 +1951,10 @@ function renderLimits() {
  *  stops instead. */
 async function derive() {
   if (stopDerive()) return;
-  const circuit = editor.circuit;
   const reading = readDrawing();
   const options = { output: flow().output, sources: flow().sources, values: resolved() };
-  const outcome = await analyzeInThread({ type: 'signal-flow', circuit: circuit.toJSON(), options }, analysisDialog.querySelector('.signal-flow-derive'));
-  if (outcome.stopped || editor.circuit !== circuit) return;
+  const outcome = await analyzeInThread({ type: 'signal-flow', circuit: editor.circuit.toJSON(), options }, analysisDialog.querySelector('.signal-flow-derive'));
+  if (outcome.stopped) return;
   if (outcome.here) {
     deriving(() => showDerived(analyzeSignalFlow(editor.circuit, options), readDrawing()));
     return;
@@ -2073,7 +2079,7 @@ export function installSignalFlowUi() {
   // The diagram can have changed when the window was open: the signals
   // and sources are read again when the pointer comes back to it.
   actions = [modeDerive(section, { className: 'signal-flow-derive', derive, refill: fillForm })];
-  for (const button of actions) if (button.dataset.icon && !button.querySelector('.button-icon')) button.prepend(buttonIcon(button.dataset.icon));
+  addButtonIcons(actions);
   document.getElementById('analysis-submit')?.before(...actions);
   scroll.prepend(modeBar);
   modeBar.after(section);
@@ -2088,7 +2094,7 @@ export function installSignalFlowUi() {
     sweepSection(),
   ]);
   installPlotsWindow({ mode: 'signal-flow', view: plots, shown: refreshPlots });
-  installTimePlot({ flow, resolved, placePlot: (plot, shown, options) => placePlot(plot, shown, options), visible: () => plotsShown() && TIME_VIEWS.has(graphView()), spectral: () => graphView() === 'spectrum' });
+  installTimePlot({ flow, resolved, diagramValues, placePlot: (plot, shown, options) => placePlot(plot, shown, options), visible: () => plotsShown() && TIME_VIEWS.has(graphView()), spectral: () => graphView() === 'spectrum' });
   // A sweep's values: the sliders', one of them (or more) set apart.
   installSweepPlot({ flow, links, resolvedWith: (values) => resolveCoefficients({ ...defaultCoefficients(), ...coefficients(), ...values }, links()), visible: () => plotsShown() && graphView() === 'sweep' });
   // Another document starts clean: its own mode, none of the last one's results.

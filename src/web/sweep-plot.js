@@ -35,6 +35,7 @@ import { plotsBusy } from './plots-window.js';
 import { afterPaint } from './busy-indicator.js';
 import { startWorker } from './worker-thread.js';
 import { controlPair, element as el, onFieldCommit } from './dom.js';
+import { differingNames } from './trace-hold.js';
 import { netPicker } from './net-picker.js';
 import { texToMathML } from '../core/render.js';
 import { editor } from './editor-state.js';
@@ -140,7 +141,7 @@ const AMPLITUDE = '\0amplitude';
  *  (but the swept one), and AMPLITUDE for the input's. */
 function heldChanges(h, live) {
   const now = live.values;
-  const names = Object.entries(h.values).filter(([name, value]) => name !== h.name && Math.abs(value - (now[name] ?? 1)) > 1e-12 * Math.max(1, Math.abs(value))).map(([name]) => name);
+  const names = differingNames(h.values, (name) => now[name] ?? 1).filter((name) => name !== h.name);
   return h.amplitude !== live.amplitude ? [...names, AMPLITUDE] : names;
 }
 
@@ -433,7 +434,7 @@ function sweepEditor({ settings, save, plot = null, actions = [], held = () => [
     input.value = inputOf(now);
     fillSineFields({ amplitude, frequency }, now, input.value);
     refreshFrequencyFields(node, api.resolvedWith({}));
-    samples.value = String(SPECTRUM_SEGMENTS.includes(now.samples) ? now.samples : 8192);
+    samples.value = String(SPECTRUM_SEGMENTS.includes(now.samples) ? now.samples : SPECTRUM_SEGMENT);
     drawMeasures();
   }
 
@@ -493,7 +494,6 @@ function sweepEditor({ settings, save, plot = null, actions = [], held = () => [
     const runs = [...held(), spec.run];
     const total = pointCount(runs);
     const measured = shownMeasures(settings());
-    const circuit = editor.circuit;
     const told = { name: spec.name, run: spec.run, scheduled: runs.length };
     if (busyKey) plotsBusy.set(busyKey, true);
     go.dataset.running = '1';
@@ -514,7 +514,6 @@ function sweepEditor({ settings, save, plot = null, actions = [], held = () => [
     started.done.then((outcome) => {
       if (job !== started) return;
       finish();
-      if (circuit !== editor.circuit) return;
       say(doneText(outcome, total), !outcome.stopped && !!(outcome.error || outcome.runs.flatMap((r) => r.points).some((p) => p.error)));
       onDone({ ...outcome, ...told });
     });

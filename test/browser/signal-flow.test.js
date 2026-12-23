@@ -961,4 +961,55 @@ describe('signal-flow analysis and plots', { skip: browserSkip() }, () => {
     assert.equal(await count(), before);
     await h.click('.run-window-stop');
   });
+
+  test('an undo during a sweep does not stop it: it finishes, and its plot shows', async () => {
+    await openAnalysis('modulator');
+    await h.evaluate(`window.__run('add gain K9 --at 0 2000')`);
+    await h.evaluate(`${h.module('editor-state.js')}.then((m) => { m.editor.circuit.windows.sweep = { name: 'k_1', from: '0.5', to: '1', points: 5, amplitude: '-20', samples: 8192, measures: [] }; })`);
+    await derive();
+    await tab('Sweep');
+    await h.settle();
+    await h.evaluate(`${h.module('main.js')}.then((m) => { document.querySelector('.plots-window .sweep-run').click(); m.undo(); })`);
+    await h.until(`!document.querySelector('.plots-window .sweep-run').dataset.running`, 30000);
+    await h.until(`/^5 points of k_1/.test(document.querySelector('.plots-window .sweep-status').textContent)`, 3000);
+    assert.equal(await h.evaluate(`document.querySelector('.plots-window .sweep-hold').disabled`), false);
+  });
+
+  test('an undo during a Derive keeps its result', async () => {
+    await openAnalysis('modulator');
+    await h.evaluate(`window.__run('add gain K9 --at 0 2000')`);
+    await h.evaluate(`${h.module('main.js')}.then((m) => { document.querySelector('.signal-flow-derive').click(); m.undo(); })`);
+    await h.until(`!document.querySelector('.signal-flow-derive').classList.contains('is-busy')`);
+    await h.until(`document.querySelectorAll('.signal-flow-results .signal-flow-entry').length > 0`, 3000);
+  });
+
+  test('a coefficient drawn when the window is open gets its slider with no Derive', async () => {
+    await openAnalysis('modulator');
+    const names = () => h.evaluate(`[...document.querySelectorAll('.signal-flow-coefficient')].map((r) => r.dataset.name)`);
+    assert.ok((await names()).includes('k_1'));
+    await h.evaluate(`window.__run('add gain K9 --at 0 2000 --value k_9')`);
+    await h.evaluate(`document.getElementById('analysis-signal-flow').dispatchEvent(new PointerEvent('pointerenter'))`);
+    await h.settle();
+    assert.ok((await names()).includes('k_9'), String(await names()));
+  });
+
+  test('a slider moved when the Swing view is not shown runs no sweep; the sweep runs when the view shows', async () => {
+    await openAnalysis('modulator');
+    await derive();
+    await tab('Swing');
+    await h.click('.plots-window .signal-flow-swing-run');
+    const status = () => h.evaluate(`document.querySelector('.plots-window .signal-flow-swing-status').textContent`);
+    const swept = `/^Full scale/.test(document.querySelector('.plots-window .signal-flow-swing-status').textContent)`;
+    await h.until(swept, 20000);
+    await tab('Magnitude');
+    // Each text the status shows from here on: a sweep tells its progress there.
+    await h.evaluate(`(() => { window.__swept = 0; new MutationObserver(() => { window.__swept += 1; }).observe(document.querySelector('.plots-window .signal-flow-swing-status'), { childList: true, characterData: true, subtree: true }); })()`);
+    await h.evaluate(`(() => { const f = document.querySelector('.signal-flow-coefficient[data-name="k_1"] .signal-flow-coefficient-value'); f.value = '0.7'; f.dispatchEvent(new Event('input', { bubbles: true })); f.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await h.settle();
+    await h.evaluate(`window.__passTime(1000)`);
+    await h.settle();
+    assert.equal(await h.evaluate(`window.__swept`), 0, await status());
+    await tab('Swing');
+    await h.until(`window.__swept > 0 && ${swept}`, 20000);
+  });
 });

@@ -252,8 +252,6 @@ function draw() {
   logLine(`drew ${result.outputs.map((output) => output.name).join(', ')}: ${gateSummary(result)}${joined}`);
 }
 
-/** A table this many rows long, or shorter, goes on the drawing (as the
- *  logic mode's: render.js holds 16 columns, one of them the gap). */
 /** The truth table on the drawing, as the logic mode draws one. */
 function annotateTable() {
   const table = synthesisTable(settings());
@@ -351,6 +349,12 @@ export function installLogicSynthesisUi() {
     section,
     actions,
     shown: refresh,
+    // An undo: the cell in use keeps the keyboard in the table made again.
+    restored: () => {
+      const { row, output } = document.activeElement?.closest?.('.synthesis-cell')?.dataset || {};
+      refresh();
+      if (row) section.querySelector(`.synthesis-cell[data-row="${row}"][data-output="${output}"]`)?.focus();
+    },
   });
   onDocumentShown(() => {
     unchecked.clear();

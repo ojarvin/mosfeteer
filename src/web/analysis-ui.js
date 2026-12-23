@@ -53,15 +53,17 @@ function setAnalysisResultTab(name = 'equations') {
   for (const [key, panel] of analysisTabPanels) panel.hidden = key !== requested;
 }
 
-/** One checkbox per device that can carry a noise generator, all checked. */
+/** One checkbox per device that can carry a noise generator. A device that
+ *  was not checked stays so: the list is made again after each edit. */
 function fillNoiseSources() {
   if (!analysisNoiseSources) return;
+  const off = new Set(noiseSourceInputs().filter((input) => !input.checked).map((input) => input.dataset.noiseSource));
   analysisNoiseSources.replaceChildren(...noiseCandidates(editor.circuit).map((refdes) => {
     const label = document.createElement('label');
     const input = document.createElement('input');
     input.name = 'analysis-option';
     input.type = 'checkbox';
-    input.checked = true;
+    input.checked = !off.has(refdes);
     input.dataset.noiseSource = refdes;
     label.append(input, ` ${refdes}`);
     return label;
@@ -110,26 +112,12 @@ function fillAnalysisDialog(targetNetId) {
     componentInputNetIds: portNetIds(nets, 'input', 'input'),
     componentOutputNetIds: portNetIds(nets, 'output', 'output'),
   });
-  analysisTarget.replaceChildren();
   const shared = sharedNetNames(nets);
   const ordered = analysisNetOrder(nets);
-  for (const net of ordered) {
-    const option = document.createElement('option');
-    option.value = net.id;
-    option.textContent = analysisNetOptionText(net, { shared: shared.has(net.name) });
-    analysisTarget.appendChild(option);
-  }
-  if (defaults.target) analysisTarget.value = defaults.target;
-
-  if (analysisInput) {
-    analysisInput.replaceChildren();
-    for (const net of ordered) {
-      const option = document.createElement('option');
-      option.value = net.id;
-      option.textContent = analysisNetOptionText(net, { shared: shared.has(net.name) });
-      analysisInput.appendChild(option);
-    }
-    if (defaults.input) analysisInput.value = defaults.input;
+  for (const [select, value] of [[analysisTarget, defaults.target], [analysisInput, defaults.input]]) {
+    if (!select) continue;
+    select.replaceChildren(...ordered.map((net) => Object.assign(document.createElement('option'), { value: net.id, textContent: analysisNetOptionText(net, { shared: shared.has(net.name) }) })));
+    if (value) select.value = value;
   }
   fillNoiseSources();
   fillLoopElements();
@@ -170,13 +158,17 @@ function analysisGuide() {
 export function clearLatestAnalysisResult() {
   latestAnalysisReport = null;
   analysisReportSignature = null;
-  if (analysisResult) {
-    analysisResult.hidden = true;
-    if (analysisEquation) analysisEquation.replaceChildren();
-    if (analysisDetails) analysisDetails.textContent = '';
-    if (analysisNetlist) analysisNetlist.textContent = '';
-    if (analysisNetlistPanel) analysisNetlistPanel.hidden = true;
-  }
+  emptyResultText();
+}
+
+/** Hide the result, with no equation, log, or netlist in it. */
+function emptyResultText() {
+  if (!analysisResult) return;
+  analysisResult.hidden = true;
+  if (analysisEquation) analysisEquation.replaceChildren();
+  if (analysisDetails) analysisDetails.textContent = '';
+  if (analysisNetlist) analysisNetlist.textContent = '';
+  if (analysisNetlistPanel) analysisNetlistPanel.hidden = true;
 }
 
 function analysisFormOptions() {
@@ -266,18 +258,10 @@ function restoreAnalysisForm(defaults = {}) {
   formShown = savedFormKey();
   if (!saved) {
     const options = analysisOptionDefaults();
+    if (analysisLoopElement) analysisLoopElement.value = '';
     if (analysisAcGrounds) analysisAcGrounds.value = '';
     if (analysisDeviceRegions) analysisDeviceRegions.value = '';
-    if (analysisApproxRo) analysisApproxRo.checked = options.neglectChannelLengthModulation;
-    if (analysisApproxBody) analysisApproxBody.checked = options.neglectBodyEffect;
-    if (analysisApproxMiller) analysisApproxMiller.checked = options.millerApproximation;
-    if (analysisParasitics) analysisParasitics.checked = options.parasitics;
-    if (analysisApproxGmRo) analysisApproxGmRo.checked = options.highIntrinsicGain;
-    if (analysisApproxDominantPole) analysisApproxDominantPole.checked = options.dominantPole;
-    if (analysisTimeConstants) analysisTimeConstants.checked = options.timeConstants;
-    if (analysisNameSubexpressions) analysisNameSubexpressions.checked = options.nameSubexpressions;
-    setAnalysisTransferInputs(options.transferFunctions);
-    setNoiseInputs(options);
+    setOptionInputs(options);
     annotationExcluded = new Set();
     collapsedGroups = new Set();
     optionsSummarySync();
@@ -299,16 +283,7 @@ function restoreAnalysisForm(defaults = {}) {
       sortedComps().map((component) => component.refdes),
     ));
   }
-  if (analysisApproxRo) analysisApproxRo.checked = state.options.neglectChannelLengthModulation;
-  if (analysisApproxBody) analysisApproxBody.checked = state.options.neglectBodyEffect;
-  if (analysisApproxMiller) analysisApproxMiller.checked = state.options.millerApproximation;
-  if (analysisParasitics) analysisParasitics.checked = state.options.parasitics;
-  if (analysisApproxGmRo) analysisApproxGmRo.checked = state.options.highIntrinsicGain;
-  if (analysisApproxDominantPole) analysisApproxDominantPole.checked = state.options.dominantPole;
-  if (analysisTimeConstants) analysisTimeConstants.checked = state.options.timeConstants;
-  if (analysisNameSubexpressions) analysisNameSubexpressions.checked = state.options.nameSubexpressions;
-  setAnalysisTransferInputs(state.options.transferFunctions);
-  setNoiseInputs(state.options);
+  setOptionInputs(state.options);
   annotationExcluded = new Set(state.annotationExcluded);
   collapsedGroups = new Set(state.collapsedGroups);
   // Filled without events: the folded Options say what is chosen now.
@@ -316,8 +291,18 @@ function restoreAnalysisForm(defaults = {}) {
   return true;
 }
 
-function setAnalysisTransferInputs(names) {
-  for (const input of analysisTransferInputs) input.checked = names.includes(input.dataset.transferFunction);
+/** Tick the form's options as `options` says. */
+function setOptionInputs(options) {
+  if (analysisApproxRo) analysisApproxRo.checked = options.neglectChannelLengthModulation;
+  if (analysisApproxBody) analysisApproxBody.checked = options.neglectBodyEffect;
+  if (analysisApproxMiller) analysisApproxMiller.checked = options.millerApproximation;
+  if (analysisParasitics) analysisParasitics.checked = options.parasitics;
+  if (analysisApproxGmRo) analysisApproxGmRo.checked = options.highIntrinsicGain;
+  if (analysisApproxDominantPole) analysisApproxDominantPole.checked = options.dominantPole;
+  if (analysisTimeConstants) analysisTimeConstants.checked = options.timeConstants;
+  if (analysisNameSubexpressions) analysisNameSubexpressions.checked = options.nameSubexpressions;
+  for (const input of analysisTransferInputs) input.checked = options.transferFunctions.includes(input.dataset.transferFunction);
+  setNoiseInputs(options);
 }
 
 // A net can be marked AC ground on the drawing (its context menu), and the
@@ -787,10 +772,7 @@ function renderAnalysisResult(report) {
   if (!analysisResult) return;
   analysisResult.hidden = !report;
   if (!report) {
-    if (analysisEquation) analysisEquation.replaceChildren();
-    if (analysisDetails) analysisDetails.textContent = '';
-    if (analysisNetlist) analysisNetlist.textContent = '';
-    if (analysisNetlistPanel) analysisNetlistPanel.hidden = true;
+    emptyResultText();
     renderSmallSignalModel(null);
     if (analysisModelPanel) analysisModelPanel.hidden = true;
     renderBode(null);
@@ -964,6 +946,8 @@ export function syncAnalysisDock() {
     restoreAnalysisForm();
     optionsSummarySync();
   }
+  // The input can be another one now, with no change event of the field.
+  analysisInputPrevious = analysisInput?.value || '';
   followGroundMarks();
   syncStale();
 }
@@ -1159,10 +1143,12 @@ function installOptionsSummary() {
   optionsSummarySync = sync;
 }
 
-/** Another document is shown: no result from the last one, and an open
- *  window shows this one's own form. */
+/** Another document is shown: no result from the last one, nor a Derive of
+ *  it that runs, and an open window shows this one's own form. */
 function showDocumentAnalysis() {
+  stopDerive();
   clearLatestAnalysisResult();
+  renderAnalysisResult(null);
   setAnalysisPick(null);
   clearEquationEmphasis();
   if (!isAnalysisDockOpen()) return;
@@ -1171,7 +1157,6 @@ function showDocumentAnalysis() {
   prefillAnalysisAttributes();
   if (!restored) groundUnusedInputPorts(null, analysisInput?.value);
   analysisInputPrevious = analysisInput?.value || '';
-  renderAnalysisResult(null);
   analysisDockRevision = editor.modelRevision;
 }
 
@@ -1185,8 +1170,9 @@ async function deriveAndShow(form) {
     logLine('Stopped the derivation.', 'status');
     return;
   }
-  // The circuit changed during the solve: the result is for a circuit that is gone.
-  if (editor.circuit !== circuit || analysisSignature(circuit) !== signature) {
+  // The circuit changed during the solve: the result is for a circuit that
+  // is gone. An undo replaces the object: what the analysis reads decides.
+  if (analysisSignature(editor.circuit) !== signature) {
     logLine('The drawing changed during the derivation. Derive again.', 'status');
     return;
   }

@@ -358,4 +358,20 @@ describe('sizing window', { skip: browserSkip() }, () => {
     assert.equal((await widths())[0], fitted, 'the name column as it was');
     await h.evaluate(`localStorage.removeItem('mosfeteer.sizing.columns')`);
   });
+
+  test('a part with half a size keeps it when it is renamed', async () => {
+    await h.evaluate(`window.__run('add nmos M20 --at 2000 0')`);
+    await h.until(`!!document.querySelector(${JSON.stringify(cell('M20', 'w'))})`);
+    await pickCell('M20', 'w');
+    await type('3u');
+    await h.until(`document.querySelector(${JSON.stringify(cell('M20', 'w'))}).textContent === '3u'`);
+    await h.evaluate(`(() => {
+      document.querySelector('.sizing-table tr[data-refdes="M20"] th.sizing-name').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+      const input = document.querySelector('.sizing-rename');
+      input.value = 'M21';
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    })()`);
+    await h.until(`!!document.querySelector(${JSON.stringify(cell('M21', 'w'))})`);
+    assert.equal(await h.evaluate(`document.querySelector(${JSON.stringify(cell('M21', 'w'))}).textContent`), '3u');
+  });
 });

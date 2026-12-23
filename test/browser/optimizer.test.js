@@ -124,4 +124,15 @@ describe('optimizer', { skip: browserSkip() }, () => {
     assert.equal(await h.evaluate(`document.querySelector('.signal-flow-optimize-result')?.textContent || ''`), '');
     assert.equal(await h.evaluate(`document.querySelector('.signal-flow-optimize-status').textContent`), '');
   });
+
+  test('an amplitude that is not a number shows the one in use again', async () => {
+    await h.evaluate(`document.querySelector('.signal-flow-optimize').open = true`);
+    const field = `document.querySelector('.signal-flow-optimize [aria-label="Amplitude, dBFS"]')`;
+    const before = await h.evaluate(`${field}.value`);
+    for (const text of ['', 'loud']) {
+      await h.evaluate(`(() => { const f = ${field}; f.value = '${text}'; f.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+      await h.settle();
+      assert.equal(await h.evaluate(`${field}.value`), before, text);
+    }
+  });
 });

@@ -116,4 +116,19 @@ describe('logic synthesis', { skip: browserSkip() }, () => {
     assert.equal(saved.style, 'nand');
     assert.match(await h.evaluate(`document.querySelector('.synthesis-results').textContent`), /driven when/);
   });
+
+  test('undo of a cell shows the table and the equation as they were', async () => {
+    const cell = '.synthesis-cell[data-output="0"][data-row="1"]';
+    const before = await cellValues();
+    const text = () => h.evaluate(`document.querySelector('.synthesis-results').textContent`);
+    const equation = await text();
+    const at = await h.evaluate(`(() => { const e = document.querySelector(${JSON.stringify(cell)}); e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    await h.tap(at.x, at.y);
+    await h.settle();
+    assert.notEqual(await cellValues(), before);
+    await h.evaluate(`${h.module('main.js')}.then((m) => m.undo())`);
+    await h.settle();
+    assert.equal(await cellValues(), before);
+    assert.equal(await text(), equation);
+  });
 });

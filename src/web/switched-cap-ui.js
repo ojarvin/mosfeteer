@@ -23,11 +23,12 @@ import { canonicalNetName } from '../core/model.js';
 import { setPartValue } from '../core/part-moves.js';
 import { installPlotsWindow, offerPlots } from './plots-window.js';
 import { matchPlotTraces, modeDerive, placeResponsePlot, registerAnalysisMode, registerPlotUpdater } from './signal-flow-ui.js';
+import { emphasizeParts } from './bode-ui.js';
 import { valueRow } from './value-row.js';
 import { PER_DECADE } from './e-series.js';
 import { editor } from './editor-state.js';
 import { analysisDialog } from './elements.js';
-import { commit, markSettingsChanged, onDocumentShown, render } from './main.js';
+import { commit, markSettingsChanged, onDocumentShown } from './main.js';
 import { logLine } from './status-bar-ui.js';
 import { element as el, mathSpan, onFieldCommit } from './dom.js';
 import { annotateMathFigure } from './figure-annotate.js';
@@ -36,8 +37,7 @@ import { registerAnnotations } from './annotate-menu.js';
 import { bodeGraphFooter, bodeGraphPair, showBodeGraphs } from './bode-actions.js';
 import { analyzeInThread, deriving, readDrawing, readingCurrent, stopDerive } from './analysis-busy.js';
 import { differing, differingNames, freeTraceColor, heldName, heldTraces, holdKey, liveName } from './trace-hold.js';
-import { siText } from '../core/number-text.js';
-import { numberText } from '../core/number-text.js';
+import { numberText, siText } from '../core/number-text.js';
 import { inputText } from './touch-bar.js';
 import { compareNames } from '../core/compare-names.js';
 
@@ -191,7 +191,7 @@ function saveValues() {
   if (saveFrame) return;
   saveFrame = requestAnimationFrame(() => {
     saveFrame = 0;
-    changed();
+    markSettingsChanged();
   });
 }
 
@@ -233,10 +233,9 @@ async function derive() {
   const s = settings();
   const ports = { input: s.input || undefined, output: s.output || undefined, readout: s.readout || undefined, sampling: s.sampling === 'slot' ? 'slot' : undefined };
   const options = { ...ports, noise: !!s.noise };
-  const circuit = editor.circuit;
   const reading = readDrawing(phaseSignature);
-  const outcome = await analyzeInThread({ type: 'switched-cap', circuit: circuit.toJSON(), options, strays: !!s.strays }, analysisDialog.querySelector('.sc-derive'));
-  if (outcome.stopped || editor.circuit !== circuit) return;
+  const outcome = await analyzeInThread({ type: 'switched-cap', circuit: editor.circuit.toJSON(), options, strays: !!s.strays }, analysisDialog.querySelector('.sc-derive'));
+  if (outcome.stopped) return;
   if (outcome.here) {
     deriving(() => {
       const result = analyzeSwitchedCap(editor.circuit, options);
@@ -324,12 +323,13 @@ function renderRoots() {
  *  noise table's devices do). */
 const partsOf = (row) => [...row.switches, ...row.capacitors];
 
-/** Light up `parts` on the drawing when a row is pointed at. */
-function emphasize(parts) {
-  const next = parts || [];
-  if (next.length === editor.equationEmphasis.length && next.every((ref, i) => ref === editor.equationEmphasis[i])) return;
-  editor.equationEmphasis = next;
-  render();
+/** Light up on the drawing the parts of the row of `table` pointed at. */
+function emphasizeRows(table) {
+  table.addEventListener('pointerover', (ev) => {
+    const row = ev.target.closest?.('tr[data-components]');
+    emphasizeParts(row ? row.dataset.components.split(' ') : []);
+  });
+  table.addEventListener('pointerleave', () => emphasizeParts([]));
 }
 
 /** A table in the small-signal noise table's style: a row per contributor
@@ -347,11 +347,7 @@ function noiseTable(headers, rows, total, cells) {
   ]));
   const totalRow = el('tr', { class: 'sc-noise-total' }, [th('Total', { scope: 'row', colspan: '3' }), ...cells(total).map(value)]);
   const table = el('table', {}, [el('thead', {}, [head]), el('tbody', {}, [...body, totalRow])]);
-  table.addEventListener('pointerover', (ev) => {
-    const row = ev.target.closest?.('tr[data-components]');
-    emphasize(row ? row.dataset.components.split(' ') : []);
-  });
-  table.addEventListener('pointerleave', () => emphasize([]));
+  emphasizeRows(table);
   return el('div', { class: 'analysis-noise-table sc-noise-table' }, [el('div', { class: 'analysis-noise-table-scroll' }, [table])]);
 }
 
@@ -399,11 +395,7 @@ function renderStrays() {
     el('thead', {}, [el('tr', {}, [th('Node', { scope: 'col' }), th('Plates', { scope: 'col' }), th(el('span', {}, [math('H(z)'), ' with ', math(STRAY), ' there']), { scope: 'col' })])]),
     el('tbody', {}, body),
   ]);
-  table.addEventListener('pointerover', (ev) => {
-    const row = ev.target.closest?.('tr[data-components]');
-    emphasize(row ? row.dataset.components.split(' ') : []);
-  });
-  table.addEventListener('pointerleave', () => emphasize([]));
+  emphasizeRows(table);
   host.replaceChildren(el('div', { class: 'analysis-noise-table sc-stray-table' }, [el('div', { class: 'analysis-noise-table-scroll' }, [table])]));
 }
 

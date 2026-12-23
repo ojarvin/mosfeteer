@@ -433,9 +433,9 @@ function bodePlotUpdate(plot) {
 let valuesEl = null;
 let shownRows = '';
 
-/** One value's row, as a signal-flow coefficient's: its name, a slider
- *  through the E24 steps, and a field for any positive number. */
-/** A Values row (value-row.js), its components emphasized when hovered. */
+/** A Values row (value-row.js): its name, a slider through the E24 steps,
+ *  and a field for any positive number, its components emphasized when
+ *  hovered. */
 function valueRow({ components = [], ...options }) {
   const row = sharedValueRow({
     ...options,
@@ -448,13 +448,14 @@ function valueRow({ components = [], ...options }) {
     },
   });
   if (components.length) {
-    row.addEventListener('pointerenter', () => emphasize(components));
-    row.addEventListener('pointerleave', () => emphasize([]));
+    row.addEventListener('pointerenter', () => emphasizeParts(components));
+    row.addEventListener('pointerleave', () => emphasizeParts([]));
   }
   return row;
 }
 
-function emphasize(components) {
+/** Light up `components` (names of parts) on the drawing. */
+export function emphasizeParts(components) {
   const next = components.filter(Boolean);
   if (next.join(' ') === editor.equationEmphasis.join(' ')) return;
   editor.equationEmphasis = next;

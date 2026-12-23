@@ -406,8 +406,10 @@ the input by more than 3 dB over the preceding 3 dB of sweep, or the run
 overloads -- a net tracking the input never trips it, and a quantizer's
 output, stepping between levels, is left out. The integrators' outputs, the quantizer's input, the
 output, and its tone are shown at first; any net can be checked. It runs at
-the coefficients' numbers and again as they move, and **Annotate**
-puts it on the drawing like the graph (`plot.kind: 'swing'`).
+the coefficients' numbers, and **Annotate**
+puts it on the drawing like the graph (`plot.kind: 'swing'`). The sliders run
+it again after they settle; with the view not on the screen, it waits until
+the view shows.
 
 The sampled side steps as state-space (H(z) blocks in controllable form,
 junctions and gains one linear map a step, quantizers in the order their
@@ -888,7 +890,8 @@ junctions, gains, and sources (input ports or any undriven wire), solved
 exactly with the same rational algebra (one RHS per input). Derive solves
 in the worker thread (`analysis-busy.js`, `optimize-worker.js`): the button
 is Stop during the run, a run past a second shows its time and steps, and
-without a worker the page solves. A `sampler`
+without a worker the page solves. Another design stops the run; an undo
+does not. A `sampler`
 splits a continuous-time loop from a sampled one: the continuous side is
 solved exactly, its paths from sampled signals are sampled exactly
 (`src/core/analysis/sampling.js`, the DAC pulse being part of the path, no

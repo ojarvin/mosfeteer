@@ -24,7 +24,7 @@ const LOGIC_TYPES = /^(inverter|buffer|tristate_inverter|tristate_buffer|mux|(an
 const ANALOG_TYPES = /^(nmos|pmos|nmosb|pmosb|npn|pnp|resistor|capacitor|inductor|transformer|current_source|voltage_source|vccs|vcvs|opamp.*|gm.*|diode|switch_.*|tf_.*|gain|signal_.*)$/;
 
 let section = null;
-let latest = null; // { reading, result }
+let latest = null; // { reading, clock, result }
 
 // The clock input, where the drawing leaves it open: saved with the design
 // (analysisValues.logic) after chosen.
@@ -83,7 +83,7 @@ function derive() {
 
 function deriveNow() {
   const result = analyzed();
-  latest = { reading: readDrawing(), result };
+  latest = { reading: readDrawing(), clock: chosenClock(), result };
   renderResult();
   if (!result.ok) logLine(`Logic analysis: ${result.error}`, 'error');
 }
@@ -121,7 +121,6 @@ function renderResult() {
   );
 }
 
-/** Whether the table fits a table on the drawing. */
 /** The table on the drawing: names over a rule, a row per combination,
  *  a gap between what goes in and what comes out. */
 function annotateTable() {
@@ -165,6 +164,11 @@ export function installLogicUi() {
     actions,
     suggested,
     shown: () => { renderSignals(); renderResult(); },
+    // An undo of the clock chosen: the table is for the clock before it.
+    restored: () => {
+      renderSignals();
+      if (latest && latest.clock !== chosenClock()) derive();
+    },
   });
   // Another design starts with none of this one's results.
   onDocumentShown(() => {

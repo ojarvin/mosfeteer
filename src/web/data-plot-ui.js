@@ -1017,8 +1017,6 @@ export function openDataPlotDialog(text, name, target = null, { mode = 'replace'
   place.focus();
 }
 
-/** The settings of the plot `box`: a data plot's, or an analysis plot's
- *  (the traces added to it from files, and its zoom). */
 // The plot settings window open: { box, close() }; one at a time.
 let settingsOpen = null;
 
