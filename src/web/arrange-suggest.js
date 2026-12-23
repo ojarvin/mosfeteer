@@ -105,6 +105,7 @@ async function look() {
     // Named by its transistors, here and there; the rail symbols go along.
     const own = new Set(cell.map.values());
     const names = (list) => best.refs.map((ref, i) => [ref, list[i]]).filter(([ref]) => own.has(ref)).map(([, name]) => name).join(', ');
+    const like = `like ${names(candidate.parts)} in ${candidate.source.current ? 'this design' : candidate.source.name}`;
     suggestion = {
       key: cellKey(cell),
       circuit,
@@ -112,7 +113,8 @@ async function look() {
       refs: best.refs,
       candidate,
       preview,
-      text: `${names(best.refs)} make a ${cell.name.replace(/^(N|P)MOS /, '')}. Arrange them like ${names(candidate.parts)} in ${candidate.source.current ? 'this design' : candidate.source.name}`,
+      text: `${names(best.refs)} make a ${cell.name.replace(/^(N|P)MOS /, '')}. Arrange them ${like}`,
+      done: `Arranged ${names(best.refs)} ${like}.`,
     };
     render();
     return;
@@ -142,7 +144,7 @@ export function acceptArrangeSuggestion() {
   recordHistoryEntry(before);
   markModelChanged();
   setSelection(standing.refs);
-  logLine(`${standing.refs.join(', ')} arranged ${standing.text.replace(/^.*?: /, '')}`);
+  logLine(standing.done);
   render();
   return true;
 }
