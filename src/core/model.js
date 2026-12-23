@@ -5142,11 +5142,7 @@ export class Circuit {
     const roomPins = new Set();
     const gateCandidates = [];
     const gateCounts = new Map();
-    // Each pin's net. The function looks it up one time, and does not scan each net per gate.
-    const netOfPin = new Map();
-    for (const n of this.nets.values()) {
-      for (const t of n.terminals) if (!netOfPin.has(`${t.comp}.${t.term}`)) netOfPin.set(`${t.comp}.${t.term}`, n);
-    }
+    const netOfPin = this.netsByPin();
     for (const c of this.components.values()) {
       if (c.type === 'solder') continue;
       const body = c.bboxWorld();

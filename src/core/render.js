@@ -1,4 +1,4 @@
-import { applyTransform, fmt, transformRect, transformToSvg } from './geometry.js';
+import { applyTransform, fmt, rectUnion, transformRect, transformToSvg } from './geometry.js';
 import { sketchBounds, sketchSvg } from './sketch.js';
 import { weightedGraphics } from './stroke-weight.js';
 import { ceilGrid, floorGrid, GRID } from './grid.js';
@@ -1318,24 +1318,11 @@ export function svgString(circuit, opts = {}) {
   let b = o.grid ? circuit.bounds(0) : circuit.inkBounds(o.background ? 0 : 20);
   // Extra drawing beside the circuit (an export's linked-design bubbles)
   // widens the frame like any other ink.
-  for (const r of o.extras?.bounds || []) {
-    if (b.w <= 0 && b.h <= 0) b = { ...r };
-    else {
-      const x = Math.min(b.x, r.x);
-      const y = Math.min(b.y, r.y);
-      b = { x, y, w: Math.max(b.x + b.w, r.x + r.w) - x, h: Math.max(b.y + b.h, r.y + r.h) - y };
-    }
-  }
+  const widen = (r) => { b = b.w <= 0 && b.h <= 0 ? { ...r } : rectUnion([b, r]); };
+  (o.extras?.bounds || []).forEach(widen);
   // A sketch drawn with it widens the frame like any other ink.
   const sketchBox = o.sketch && o.sketchFrame !== false ? sketchBounds(circuit.sketch) : null;
-  if (sketchBox) {
-    if (b.w <= 0 && b.h <= 0) b = { ...sketchBox };
-    else {
-      const x = Math.min(b.x, sketchBox.x);
-      const y = Math.min(b.y, sketchBox.y);
-      b = { x, y, w: Math.max(b.x + b.w, sketchBox.x + sketchBox.w) - x, h: Math.max(b.y + b.h, sketchBox.y + sketchBox.h) - y };
-    }
-  }
+  if (sketchBox) widen(sketchBox);
   // A framed beat shows its frame alone: the export or presenter frames it
   // as the whole drawing is framed otherwise (beats.js frameAt).
   if (beat?.frame) b = { ...beat.frame };
