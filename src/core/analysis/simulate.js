@@ -157,8 +157,45 @@ const dot = (row, x) => {
   return sum;
 };
 
+/** Whether a value is as large as `limit`, or is no number. */
+function beyond(list, limit) {
+  for (let i = 0; i < list.length; i++) if (!(Math.abs(list[i]) < limit)) return true;
+  return false;
+}
+
 function matVec(M, x, out) {
   for (let i = 0; i < M.length; i++) out[i] = dot(M[i], x);
+  return out;
+}
+
+/** A matrix without its zeros, which are most of a diagram's: `starts` of
+ *  each row in the columns `cols` and the numbers `vals`. */
+function sparse(M) {
+  const starts = new Int32Array(M.length + 1);
+  const cols = [];
+  const vals = [];
+  M.forEach((row, i) => {
+    row.forEach((v, j) => { if (v !== 0) { cols.push(j); vals.push(v); } });
+    starts[i + 1] = cols.length;
+  });
+  return { starts, cols: Int32Array.from(cols), vals: Float64Array.from(vals) };
+}
+
+/** One row of a sparse matrix times x. */
+function sparseDot({ starts, cols, vals }, i, x) {
+  let sum = 0;
+  for (let k = starts[i]; k < starts[i + 1]; k++) sum += vals[k] * x[cols[k]];
+  return sum;
+}
+
+/** A sparse matrix times x, into `out`. */
+function sparseTimes({ starts, cols, vals }, x, out) {
+  let k = 0;
+  for (let i = 0; i < starts.length - 1; i++) {
+    let sum = 0;
+    for (const end = starts[i + 1]; k < end; k++) sum += vals[k] * x[cols[k]];
+    out[i] = sum;
+  }
   return out;
 }
 
@@ -174,7 +211,8 @@ function matVec(M, x, out) {
  * `decimation` ticks each),
  * `segment` (a whole number of cycles of each tone source in each run of
  * this many samples: the spectrum's segment; the window by default),
- * `warmup`, `subSteps`, `clock` (the period of a tick, for a diagram with
+ * `warmup`, `subSteps`, `atSamples` (true: the signals only at the samples,
+ * not between them, and no output tone, for a quick test), `clock` (the period of a tick, for a diagram with
  * no sampler; its `frequency` stays in cycles a tick), `limits` (null: no
  * clipping and no jitter, else the circuit's). Dither is a dither source in the diagram: each
  * draws its own sequence, the same each run.
@@ -547,7 +585,8 @@ export function prepareSimulation(circuit, options = {}) {
       order.push(ready);
       pending.delete(ready);
     }
-    return { ok: true, Md, order };
+    for (const node of order) node.reads = sparse(node.rows.map((row) => row || []));
+    return { ok: true, Md: sparse(Md), order };
   };
   // Each pattern a run meets: one per tick of the rates' common period.
   const distinct = [...new Set(period)].sort((a, b) => a - b);
@@ -612,7 +651,8 @@ export function prepareSimulation(circuit, options = {}) {
   }
   // Eight sub-steps a cycle of the fastest continuous sine, at least eight a period.
   const fastest = Math.max(driven && domain.get(driven.key) === 's' ? frequency : 0, ...tones.map((tone) => tone.f));
-  const subSteps = Math.max(1, Math.round(options.subSteps || Math.min(256, Math.max(heldStates.length ? CLIP_STEPS : 8, Math.ceil(8 * fastest)))));
+  const atSamples = !!options.atSamples && !heldStates.length;
+  const subSteps = atSamples ? 1 : Math.max(1, Math.round(options.subSteps || Math.min(256, Math.max(heldStates.length ? CLIP_STEPS : 8, Math.ceil(8 * fastest)))));
   const offsets = new Set(Array.from({ length: subSteps }, (_, k) => k / subSteps));
   for (const term of terms) {
     let shift = Math.floor(term.delay / T + SAME_INSTANT);
@@ -626,7 +666,7 @@ export function prepareSimulation(circuit, options = {}) {
   const starts = [...offsets].sort((a, b) => a - b).filter((v, i, all) => i === 0 || v - all[i - 1] > SAME_INSTANT);
   const segments = starts.map((start, i) => ({
     start,
-    phi: expm(F.map((row) => row.map((v) => v * ((starts[i + 1] ?? 1) - start)))),
+    phi: sparse(expm(F.map((row) => row.map((v) => v * ((starts[i + 1] ?? 1) - start))))),
     impulses: terms.filter((term) => Math.abs(term.frac - start) < SAME_INSTANT),
   }));
   // Jitter: what an edge or a sampler takes more of for each power of its time.
@@ -687,6 +727,9 @@ export function prepareSimulation(circuit, options = {}) {
     return input && ci.has(input.key) ? Mc[ci.get(input.key)] : null;
   });
   const samplerPowers = jittered ? samplerRows.map((row) => row && powers(row, (v) => F[0].map((_, c) => F.reduce((sum, from, r) => sum + v[r] * from[c], 0)))) : null;
+
+  const McSparse = sparse(Mc);
+  const samplerReads = sparse(samplerRows.map((row) => row || []));
 
   /** One amplitude's run; `record` keeps the output's samples over the
    *  window, `levels` (true, or a list of signal indices) those nets'
@@ -756,6 +799,7 @@ export function prepareSimulation(circuit, options = {}) {
       X[ONE] = 1;
     }
     let xd = new Float64Array(md);
+    let nextXd = new Float64Array(md);
     const p = new Float64Array(pSize);
     const state = new Float64Array(width);
     const Yc = new Float64Array(cont.length);
@@ -806,11 +850,11 @@ export function prepareSimulation(circuit, options = {}) {
     const limit = 1e3 * fullScale;
     // A filter's state is not of its signals' size: the signals are read.
     const away = continuous
-      ? () => Yc.some((v) => !(Math.abs(v) < limit * FILTER_GAIN))
-      : () => X.some((v) => !(Math.abs(v) < limit)) || xd.some((v) => !(Math.abs(v) < limit));
+      ? () => beyond(Yc, limit * FILTER_GAIN)
+      : () => beyond(X, limit) || beyond(xd, limit);
     const track = (measuring) => {
-      if (!measuring) return;
-      matVec(Mc, X, Yc);
+      if (!measuring || atSamples) return;
+      sparseTimes(McSparse, X, Yc);
       for (let i = 0; i < cont.length; i++) { const v = Math.abs(Yc[i]); if (v > peaks[i]) peaks[i] = v; }
     };
     for (let n = 0; n < total; n++) {
@@ -820,9 +864,9 @@ export function prepareSimulation(circuit, options = {}) {
       const sample = measuring && !(n % decimation);
       // Just before t = nT: the samplers read.
       const late = jittered ? jitter * edgeTime() : 0;
-      samplerRows.forEach((row, k) => {
-        p[k] = !row ? 0 : jittered ? samplerPowers[k].reduceRight((sum, power) => sum * late + dot(power, X), 0) : dot(row, X);
-      });
+      for (let k = 0; k < samplerRows.length; k++) {
+        p[k] = jittered && samplerRows[k] ? samplerPowers[k].reduceRight((sum, power) => sum * late + dot(power, X), 0) : sparseDot(samplerReads, k, X);
+      }
       for (const [key, k] of pSource) {
         // A slower source draws only at its own samples.
         if (multirate && n % ticksOf(key)) continue;
@@ -835,11 +879,11 @@ export function prepareSimulation(circuit, options = {}) {
       for (const node of map.order) {
         if (node.product) {
           let v = node.gain;
-          for (const row of node.rows) v *= row ? dot(row, state) : 0;
+          for (let k = 0; k < node.rows.length; k++) v *= sparseDot(node.reads, k, state);
           state[node.p] = v;
           continue;
         }
-        const y = node.rows[0] ? dot(node.rows[0], state) : 0;
+        const y = sparseDot(node.reads, 0, state);
         if (node.block) {
           const { model, offset } = node.block;
           const free = model.C.reduce((sum, c, j) => sum + c * xd[offset + j], 0);
@@ -854,9 +898,9 @@ export function prepareSimulation(circuit, options = {}) {
           fit.vy += y * state[node.p]; fit.vv += y * y; fit.yy += state[node.p] ** 2; fit.count += 1;
         }
       }
-      matVec(map.Md, state, Yd);
+      sparseTimes(map.Md, state, Yd);
       // The continuous signals at nT^-, and the output, for the peaks and the tone.
-      matVec(Mc, X, Yc);
+      sparseTimes(McSparse, X, Yc);
       if (measuring) {
         for (let i = 0; i < cont.length; i++) { const v = Math.abs(Yc[i]); if (v > peaks[i]) peaks[i] = v; }
         for (let i = 0; i < disc.length; i++) { const v = Math.abs(Yd[i]); if (v > peaks[cont.length + i]) peaks[cont.length + i] = v; }
@@ -871,7 +915,7 @@ export function prepareSimulation(circuit, options = {}) {
         }
         if (sample) for (const r of netRecords) r.samples[(n - warmupTicks) / decimation] = r.index < cont.length ? Yc[r.index] : Yd[r.index - cont.length];
         traceSample(n - warmupTicks);
-        if (outputIndex >= 0 && sample) {
+        if (outputIndex >= 0 && sample && !atSamples) {
           const y = outputIndex < cont.length ? Yc[outputIndex] : Yd[outputIndex - cont.length];
           if (recorded) recorded[(n - warmupTicks) / decimation] = y;
           const phase = 2 * Math.PI * frequency * (n - warmupTicks);
@@ -880,7 +924,6 @@ export function prepareSimulation(circuit, options = {}) {
         }
       }
       // The sampled states step; the DACs take this sample.
-      const nextXd = new Float64Array(md);
       for (const block of zblocks) {
         const { A, n: order2 } = block.model;
         // A slower block steps only at its own samples.
@@ -895,11 +938,11 @@ export function prepareSimulation(circuit, options = {}) {
           nextXd[block.offset + r] = v + (r === order2 - 1 ? u : 0);
         }
       }
-      xd = nextXd;
+      [xd, nextXd] = [nextXd, xd];
       clip(xd, heldSamples);
       for (const hold of holds) X[hold.at] = sourceDither.get(hold.key)(n);
       for (const [key, buffer] of history) {
-        buffer.copyWithin(1, 0, buffer.length - 1);
+        if (maxShift) buffer.copyWithin(1, 0, buffer.length - 1);
         buffer[0] = di.has(key) ? Yd[di.get(key)] : 0;
       }
       // Through the period: impulses at their offsets, e^{F h} between.
@@ -918,7 +961,7 @@ export function prepareSimulation(circuit, options = {}) {
           track(measuring);
           if (measuring && segment.start > 0 && traced.length) traceBetween(n - warmupTicks + segment.start);
         }
-        matVec(segment.phi, X, next);
+        sparseTimes(segment.phi, X, next);
         [X, next] = [next, X];
         clip(X, heldStates);
       }
@@ -934,7 +977,7 @@ export function prepareSimulation(circuit, options = {}) {
     for (let i = 0; i < m + md; i++) {
       if (halves[1][i] > 2 * fullScale && halves[1][i] > 2 * halves[0][i]) return { peaks: Array.from(peaks), tone: null, overloaded: true, ...wavesOut() };
     }
-    const tone = outputIndex >= 0 ? ((aliasedFrequency(frequency) === 0 ? 1 : 2) * Math.hypot(re, im)) / window : null;
+    const tone = outputIndex >= 0 && !atSamples ? ((aliasedFrequency(frequency) === 0 ? 1 : 2) * Math.hypot(re, im)) / window : null;
     // y = k v + e, k by least squares: e is then uncorrelated with v.
     const quantizerFits = rounding.map((q) => {
       const { vy, vv, yy, count } = fits.get(q.refdes);

@@ -391,12 +391,12 @@ export function prepareObjective(circuit, problem = {}) {
    * swing: { overloaded, stableAt?, peaks (highest, dBFS), levels (by the
    * measure, the limited nets), runs, held, marginRuns, marginHeld }, error }`.
    */
-  const swingTest = (values, { samples, phases, marginPhases, guard }) => {
+  const swingTest = (values, { samples, phases, marginPhases, guard, atSamples = false }) => {
     // A net's swing is what the limits test: they do not clip it here.
     // The clock is the numbers' own.
     const simulate = (frequency) => {
       const clock = simulationClock(circuit, frequency, values);
-      return prepareSimulation(circuit, { values, sources: problem.sources, input: swing.input, output: problem.output, frequency: frequency * clock, clock, limits: null, samples, warmup: samples / 4 });
+      return prepareSimulation(circuit, { values, sources: problem.sources, input: swing.input, output: problem.output, frequency: frequency * clock, clock, limits: null, atSamples, samples, warmup: samples / 4 });
     };
     const first = simulate(swing.frequencies[0]);
     // A tone source as the input has one frequency and its own amplitude.
@@ -518,7 +518,7 @@ export function prepareObjective(circuit, problem = {}) {
     if (swing && withSwing) {
       const tested = swingTest(values, long ? {
         samples: problem.verifySamples ?? VERIFY_SAMPLES, phases: VERIFY_PHASES, marginPhases: VERIFY_MARGIN_PHASES, guard: 0,
-      } : { samples: swing.samples, phases: swing.phases, marginPhases: [0], guard: swing.guard });
+      } : { samples: swing.samples, phases: swing.phases, marginPhases: [0], guard: swing.guard, atSamples: true });
       if (tested.error) return { ...out, violation: violation + BROKEN, goal, error: tested.error };
       violation += tested.violation;
       goal += tested.goal || 0;

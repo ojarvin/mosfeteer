@@ -813,7 +813,11 @@ ones are ranked by their goals, summed in dB. The search is CMA-ES
 (`cmaes.js`) from the coefficients' numbers now, restarted from the best
 point with twice the population whenever a run settles, until the budget
 of candidates is spent; with no goal it ends at the first candidate that
-meets every limit. Run scores the candidates in worker threads
+meets every limit. The quick test reads its nets at the samples alone
+(`prepareSimulation` `atSamples`), where the levels are taken; the long one
+also finds the peaks between them. A run updates what it shows at most four
+times a second, and uses fewer threads when a batch is only some ms of work.
+Run scores the candidates in worker threads
 (`src/web/optimize-worker.js`; in this thread when the page is opened from a
 file). A run opens its own small
 window (`optimize-window.js`): the specs' transfer functions at the numbers

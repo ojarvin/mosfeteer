@@ -7,6 +7,7 @@ import { normalizeOptimizeSetup } from '../src/core/analysis/optimize-setup.js';
 import { fitnessOf, optimizationParameters, pointValues, prepareObjective, runOptimization, specIntervals, swingTestFrequencies } from '../src/core/analysis/optimize.js';
 import { swingTestFrequency, typedFraction } from '../src/core/analysis/test-frequency.js';
 import { prepareSimulation } from '../src/core/analysis/simulate.js';
+import { continuousModulator } from './browser/fixtures.js';
 
 // A short swing test, for the tests of the search itself.
 const QUICK = { swingRuns: 1, swingPhases: 1, swingSamples: 2048, verifySamples: 4096 };
@@ -1089,4 +1090,17 @@ test('typedFraction reads a fraction or digits, and NaN for other text', () => {
   assert.equal(typedFraction('.5'), 0.5);
   assert.ok(Number.isNaN(typedFraction('a/b')));
   assert.equal(swingTestFrequency({ frequency: '1/8' }, null), 0.125);
+});
+
+test('the quick swing test skips the signals between samples: the levels at the samples are the same', () => {
+  const circuit = Circuit.fromJSON(continuousModulator());
+  const { coefficients } = circuit.analysisValues;
+  const run = (atSamples) => {
+    const sim = prepareSimulation(circuit, { values: coefficients, input: 'U', output: 'V', frequency: 1 / 128, samples: 2048, atSamples });
+    assert.ok(sim.ok, sim.error);
+    return sim.run(-20, { levels: sim.signals.map((_, i) => i) });
+  };
+  const [full, quick] = [run(false), run(true)];
+  assert.equal(quick.overloaded, full.overloaded);
+  full.magnitudes.forEach((list, i) => list.forEach((v, k) => assert.ok(Math.abs(v - quick.magnitudes[i][k]) < 1e-6, `net ${i}, sample ${k}`)));
 });

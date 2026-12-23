@@ -9083,10 +9083,10 @@ guard: problem.swingGuard ?? SWING_GUARD[setup.swing.measure],
 margin: problem.swingMargin ?? SWING_MARGIN,
 } : null;
 if (swing && !swing.input) return failure('pick the source the swing test\'s sine drives');
-const swingTest = (values, { samples, phases, marginPhases, guard }) => {
+const swingTest = (values, { samples, phases, marginPhases, guard, atSamples = false }) => {
 const simulate = (frequency) => {
 const clock = simulationClock(circuit, frequency, values);
-return prepareSimulation(circuit, { values, sources: problem.sources, input: swing.input, output: problem.output, frequency: frequency * clock, clock, limits: null, samples, warmup: samples / 4 });
+return prepareSimulation(circuit, { values, sources: problem.sources, input: swing.input, output: problem.output, frequency: frequency * clock, clock, limits: null, atSamples, samples, warmup: samples / 4 });
 };
 const first = simulate(swing.frequencies[0]);
 const sims = first.ok && first.toneInput ? [first] : [first, ...swing.frequencies.slice(1).map(simulate)];
@@ -9196,7 +9196,7 @@ else violation += miss(spec.value - db);
 if (swing && withSwing) {
 const tested = swingTest(values, long ? {
 samples: problem.verifySamples ?? VERIFY_SAMPLES, phases: VERIFY_PHASES, marginPhases: VERIFY_MARGIN_PHASES, guard: 0,
-} : { samples: swing.samples, phases: swing.phases, marginPhases: [0], guard: swing.guard });
+} : { samples: swing.samples, phases: swing.phases, marginPhases: [0], guard: swing.guard, atSamples: true });
 if (tested.error) return { ...out, violation: violation + BROKEN, goal, error: tested.error };
 violation += tested.violation;
 goal += tested.goal || 0;
@@ -15617,8 +15617,36 @@ let sum = 0;
 for (let i = 0; i < row.length; i++) sum += row[i] * x[i];
 return sum;
 };
+function beyond(list, limit) {
+for (let i = 0; i < list.length; i++) if (!(Math.abs(list[i]) < limit)) return true;
+return false;
+}
 function matVec(M, x, out) {
 for (let i = 0; i < M.length; i++) out[i] = dot(M[i], x);
+return out;
+}
+function sparse(M) {
+const starts = new Int32Array(M.length + 1);
+const cols = [];
+const vals = [];
+M.forEach((row, i) => {
+row.forEach((v, j) => { if (v !== 0) { cols.push(j); vals.push(v); } });
+starts[i + 1] = cols.length;
+});
+return { starts, cols: Int32Array.from(cols), vals: Float64Array.from(vals) };
+}
+function sparseDot({ starts, cols, vals }, i, x) {
+let sum = 0;
+for (let k = starts[i]; k < starts[i + 1]; k++) sum += vals[k] * x[cols[k]];
+return sum;
+}
+function sparseTimes({ starts, cols, vals }, x, out) {
+let k = 0;
+for (let i = 0; i < starts.length - 1; i++) {
+let sum = 0;
+for (const end = starts[i + 1]; k < end; k++) sum += vals[k] * x[cols[k]];
+out[i] = sum;
+}
 return out;
 }
 function prepareSimulation(circuit, options = {}) {
@@ -15934,7 +15962,8 @@ return failure('delay-free-loop', `${stuck.refdes} sits in a loop with no delay:
 order.push(ready);
 pending.delete(ready);
 }
-return { ok: true, Md, order };
+for (const node of order) node.reads = sparse(node.rows.map((row) => row || []));
+return { ok: true, Md: sparse(Md), order };
 };
 const distinct = [...new Set(period)].sort((a, b) => a - b);
 const cycle = distinct.reduce((l, p) => (l * p) / gcd(l, p), 1);
@@ -15988,7 +16017,8 @@ F[tone.c][tone.s] = -2 * Math.PI * tone.f;
 F[tone.s][tone.c] = 2 * Math.PI * tone.f;
 }
 const fastest = Math.max(driven && domain.get(driven.key) === 's' ? frequency : 0, ...tones.map((tone) => tone.f));
-const subSteps = Math.max(1, Math.round(options.subSteps || Math.min(256, Math.max(heldStates.length ? CLIP_STEPS : 8, Math.ceil(8 * fastest)))));
+const atSamples = !!options.atSamples && !heldStates.length;
+const subSteps = atSamples ? 1 : Math.max(1, Math.round(options.subSteps || Math.min(256, Math.max(heldStates.length ? CLIP_STEPS : 8, Math.ceil(8 * fastest)))));
 const offsets = new Set(Array.from({ length: subSteps }, (_, k) => k / subSteps));
 for (const term of terms) {
 let shift = Math.floor(term.delay / T + SAME_INSTANT);
@@ -16002,7 +16032,7 @@ offsets.add(frac);
 const starts = [...offsets].sort((a, b) => a - b).filter((v, i, all) => i === 0 || v - all[i - 1] > SAME_INSTANT);
 const segments = starts.map((start, i) => ({
 start,
-phi: expm(F.map((row) => row.map((v) => v * ((starts[i + 1] ?? 1) - start)))),
+phi: sparse(expm(F.map((row) => row.map((v) => v * ((starts[i + 1] ?? 1) - start))))),
 impulses: terms.filter((term) => Math.abs(term.frac - start) < SAME_INSTANT),
 }));
 const jittered = jitter > 0;
@@ -16057,6 +16087,8 @@ const input = signalAt(c, 'in');
 return input && ci.has(input.key) ? Mc[ci.get(input.key)] : null;
 });
 const samplerPowers = jittered ? samplerRows.map((row) => row && powers(row, (v) => F[0].map((_, c) => F.reduce((sum, from, r) => sum + v[r] * from[c], 0)))) : null;
+const McSparse = sparse(Mc);
+const samplerReads = sparse(samplerRows.map((row) => row || []));
 const run = (amplitudeDb, { record = false, levels = false, phase = 0, waves = [], stats = false, nets = [] } = {}) => {
 const traced = waves.filter((i) => i >= 0 && i < signalList.length).map((index) => ({ index, continuous: index < cont.length, ticks: index < cont.length ? 1 : period[index - cont.length], t: [], v: [] }));
 const traceSample = (n) => {
@@ -16107,6 +16139,7 @@ for (const restore of sines) restore();
 X[ONE] = 1;
 }
 let xd = new Float64Array(md);
+let nextXd = new Float64Array(md);
 const p = new Float64Array(pSize);
 const state = new Float64Array(width);
 const Yc = new Float64Array(cont.length);
@@ -16142,11 +16175,11 @@ const clip = (state, held) => { for (const { at, limit } of held) state[at] = Ma
 const clippedInput = new Map();
 const limit = 1e3 * fullScale;
 const away = continuous
-? () => Yc.some((v) => !(Math.abs(v) < limit * FILTER_GAIN))
-: () => X.some((v) => !(Math.abs(v) < limit)) || xd.some((v) => !(Math.abs(v) < limit));
+? () => beyond(Yc, limit * FILTER_GAIN)
+: () => beyond(X, limit) || beyond(xd, limit);
 const track = (measuring) => {
-if (!measuring) return;
-matVec(Mc, X, Yc);
+if (!measuring || atSamples) return;
+sparseTimes(McSparse, X, Yc);
 for (let i = 0; i < cont.length; i++) { const v = Math.abs(Yc[i]); if (v > peaks[i]) peaks[i] = v; }
 };
 for (let n = 0; n < total; n++) {
@@ -16154,9 +16187,9 @@ const measuring = n >= warmupTicks;
 const map = mapAt(n);
 const sample = measuring && !(n % decimation);
 const late = jittered ? jitter * edgeTime() : 0;
-samplerRows.forEach((row, k) => {
-p[k] = !row ? 0 : jittered ? samplerPowers[k].reduceRight((sum, power) => sum * late + dot(power, X), 0) : dot(row, X);
-});
+for (let k = 0; k < samplerRows.length; k++) {
+p[k] = jittered && samplerRows[k] ? samplerPowers[k].reduceRight((sum, power) => sum * late + dot(power, X), 0) : sparseDot(samplerReads, k, X);
+}
 for (const [key, k] of pSource) {
 if (multirate && n % ticksOf(key)) continue;
 const source = sourceValue.get(key);
@@ -16168,11 +16201,11 @@ if (held) state.set(Yd, md + pSize);
 for (const node of map.order) {
 if (node.product) {
 let v = node.gain;
-for (const row of node.rows) v *= row ? dot(row, state) : 0;
+for (let k = 0; k < node.rows.length; k++) v *= sparseDot(node.reads, k, state);
 state[node.p] = v;
 continue;
 }
-const y = node.rows[0] ? dot(node.rows[0], state) : 0;
+const y = sparseDot(node.reads, 0, state);
 if (node.block) {
 const { model, offset } = node.block;
 const free = model.C.reduce((sum, c, j) => sum + c * xd[offset + j], 0);
@@ -16187,8 +16220,8 @@ const fit = fits.get(node.refdes);
 fit.vy += y * state[node.p]; fit.vv += y * y; fit.yy += state[node.p] ** 2; fit.count += 1;
 }
 }
-matVec(map.Md, state, Yd);
-matVec(Mc, X, Yc);
+sparseTimes(map.Md, state, Yd);
+sparseTimes(McSparse, X, Yc);
 if (measuring) {
 for (let i = 0; i < cont.length; i++) { const v = Math.abs(Yc[i]); if (v > peaks[i]) peaks[i] = v; }
 for (let i = 0; i < disc.length; i++) { const v = Math.abs(Yd[i]); if (v > peaks[cont.length + i]) peaks[cont.length + i] = v; }
@@ -16203,7 +16236,7 @@ if (v > t.max) t.max = v;
 }
 if (sample) for (const r of netRecords) r.samples[(n - warmupTicks) / decimation] = r.index < cont.length ? Yc[r.index] : Yd[r.index - cont.length];
 traceSample(n - warmupTicks);
-if (outputIndex >= 0 && sample) {
+if (outputIndex >= 0 && sample && !atSamples) {
 const y = outputIndex < cont.length ? Yc[outputIndex] : Yd[outputIndex - cont.length];
 if (recorded) recorded[(n - warmupTicks) / decimation] = y;
 const phase = 2 * Math.PI * frequency * (n - warmupTicks);
@@ -16211,7 +16244,6 @@ re += y * Math.cos(phase);
 im -= y * Math.sin(phase);
 }
 }
-const nextXd = new Float64Array(md);
 for (const block of zblocks) {
 const { A, n: order2 } = block.model;
 if (multirate && n % ticksOf(block.out)) {
@@ -16225,11 +16257,11 @@ for (let c = 0; c < order2; c++) v += A[r][c] * xd[block.offset + c];
 nextXd[block.offset + r] = v + (r === order2 - 1 ? u : 0);
 }
 }
-xd = nextXd;
+[xd, nextXd] = [nextXd, xd];
 clip(xd, heldSamples);
 for (const hold of holds) X[hold.at] = sourceDither.get(hold.key)(n);
 for (const [key, buffer] of history) {
-buffer.copyWithin(1, 0, buffer.length - 1);
+if (maxShift) buffer.copyWithin(1, 0, buffer.length - 1);
 buffer[0] = di.has(key) ? Yd[di.get(key)] : 0;
 }
 for (const segment of segments) {
@@ -16246,7 +16278,7 @@ if (segment.start > 0 || segment.impulses.length) {
 track(measuring);
 if (measuring && segment.start > 0 && traced.length) traceBetween(n - warmupTicks + segment.start);
 }
-matVec(segment.phi, X, next);
+sparseTimes(segment.phi, X, next);
 [X, next] = [next, X];
 clip(X, heldStates);
 }
@@ -16262,7 +16294,7 @@ for (let i = 0; i < md; i++) { const v = Math.abs(xd[i]); if (v > half[m + i]) h
 for (let i = 0; i < m + md; i++) {
 if (halves[1][i] > 2 * fullScale && halves[1][i] > 2 * halves[0][i]) return { peaks: Array.from(peaks), tone: null, overloaded: true, ...wavesOut() };
 }
-const tone = outputIndex >= 0 ? ((aliasedFrequency(frequency) === 0 ? 1 : 2) * Math.hypot(re, im)) / window : null;
+const tone = outputIndex >= 0 && !atSamples ? ((aliasedFrequency(frequency) === 0 ? 1 : 2) * Math.hypot(re, im)) / window : null;
 const quantizerFits = rounding.map((q) => {
 const { vy, vv, yy, count } = fits.get(q.refdes);
 const gain = vv > 0 ? vy / vv : 1;
@@ -82892,6 +82924,8 @@ el('span', { class: 'signal-flow-optimize-number', text: numberText(f.m / f.n), 
 const notes = coarse.map(({ name, n }) => el('p', { class: 'field-hint', text: `${plainName(name)} is one step of m, with n = ${n}. This is much smaller than the coefficients near it. A larger n for its block gives a finer value.` }));
 return [gridTable(['', 'm/n', 'Value'], rows), ...notes];
 }
+const SHOW_MS = 250;
+const THREAD_WORK_MS = 4;
 async function workerPool(circuitJson, problem) {
 if (typeof Worker === 'undefined') return null;
 const count = Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 2) - 1));
@@ -82921,10 +82955,14 @@ workers.forEach((w) => w.terminate());
 return { error: ready[0].error };
 }
 let id = 0;
+let each = Infinity;
 return {
 count,
-evaluate(batch) {
-const size = Math.ceil(batch.length / workers.length);
+async evaluate(batch) {
+const quick = !batch.some((request) => request?.verify);
+const used = quick ? Math.min(workers.length, Math.max(1, Math.ceil((batch.length * each) / THREAD_WORK_MS))) : workers.length;
+const size = Math.ceil(batch.length / used);
+const sent = performance.now();
 const parts = workers.map((worker, k) => batch.slice(k * size, (k + 1) * size)).map((part, k) => (part.length ? new Promise((resolve) => {
 const ticket = ++id;
 const listener = ({ data }) => {
@@ -82935,7 +82973,12 @@ resolve(data.scores);
 workers[k].addEventListener('message', listener);
 workers[k].postMessage({ type: 'evaluate', id: ticket, batch: part });
 }) : Promise.resolve([])));
-return Promise.all(parts).then((lists) => lists.flat());
+const lists = await Promise.all(parts);
+if (quick && batch.length) {
+const took = (performance.now() - sent) / size;
+each = Number.isFinite(each) ? Math.max(took, 0.9 * each) : took;
+}
+return lists.flat();
 },
 close() { workers.forEach((w) => w.terminate()); },
 };
@@ -83073,10 +83116,14 @@ const swingOn = normalizeOptimizeSetup(current).swing.on;
 const snap = current.rounding.on ? fractionsFor(circuit, parameters, current) : null;
 const optimizer = createOptimizer(parameters, { values: own, links, evaluations: current.evaluations, seed: Math.floor(Math.random() * 2 ** 31), stopEarly: !goals, verify: swingOn, snap });
 let shownBest = null;
+let shownAt = -Infinity;
 while (!optimizer.done && !stopped()) {
 const batch = optimizer.ask();
 const scores = await pool.evaluate(batch.map((c) => c.request));
 optimizer.tell(scores);
+const now = performance.now();
+if (now - shownAt < SHOW_MS && !optimizer.done) continue;
+shownAt = now;
 if (optimizer.best && optimizer.best !== shownBest) {
 shownBest = optimizer.best;
 showBest(shownBest.values);
@@ -83088,6 +83135,7 @@ const verifying = batch.some((c) => c.request?.verify);
 say(`${optimizer.evaluations} of ${optimizer.budget} candidates${pool.count ? ` on ${pool.count} threads` : ''}${optimizer.restarts ? `, restart ${optimizer.restarts}` : ''}${optimizer.verified ? `, ${optimizer.verified} verified at length` : ''}${verifying ? ' (verifies a new best)' : ''} -- best: ${!best ? 'none verified yet' : isFeasible(best) ? `all limits met${goalText ? `, goal ${goalText}` : ''}` : 'still missing a limit'}`);
 }
 const best = optimizer.best;
+if (best && best !== shownBest) showBest(best.values);
 if (!best) return { text: 'Stopped before any candidate was verified.', error: true };
 const names = parameters.free.map((p) => p.name);
 let final = { own: best.own, score: best.score, zeroed: [] };

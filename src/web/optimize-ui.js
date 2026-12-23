@@ -629,6 +629,13 @@ function fractionsTable(result) {
 
 // ----- the run --------------------------------------------------------------------------
 
+/** The least time between two updates of what a run shows, in ms: the eye
+ *  does not need more, and a phone's battery pays for each. */
+const SHOW_MS = 250;
+/** The least work for a thread to get, in ms: less than this costs more to
+ *  send than to do. */
+const THREAD_WORK_MS = 4;
+
 /** Score batches in worker threads; null where workers cannot run, and the
  *  run scores in this thread instead. */
 async function workerPool(circuitJson, problem) {
@@ -660,10 +667,16 @@ async function workerPool(circuitJson, problem) {
     return { error: ready[0].error };
   }
   let id = 0;
+  // The time of one quick candidate in a thread, by the last batches. It falls
+  // slowly: an unstable candidate costs little, and the next can cost more.
+  let each = Infinity;
   return {
     count,
-    evaluate(batch) {
-      const size = Math.ceil(batch.length / workers.length);
+    async evaluate(batch) {
+      const quick = !batch.some((request) => request?.verify);
+      const used = quick ? Math.min(workers.length, Math.max(1, Math.ceil((batch.length * each) / THREAD_WORK_MS))) : workers.length;
+      const size = Math.ceil(batch.length / used);
+      const sent = performance.now();
       const parts = workers.map((worker, k) => batch.slice(k * size, (k + 1) * size)).map((part, k) => (part.length ? new Promise((resolve) => {
         const ticket = ++id;
         const listener = ({ data }) => {
@@ -674,7 +687,12 @@ async function workerPool(circuitJson, problem) {
         workers[k].addEventListener('message', listener);
         workers[k].postMessage({ type: 'evaluate', id: ticket, batch: part });
       }) : Promise.resolve([])));
-      return Promise.all(parts).then((lists) => lists.flat());
+      const lists = await Promise.all(parts);
+      if (quick && batch.length) {
+        const took = (performance.now() - sent) / size;
+        each = Number.isFinite(each) ? Math.max(took, 0.9 * each) : took;
+      }
+      return lists.flat();
     },
     close() { workers.forEach((w) => w.terminate()); },
   };
@@ -833,11 +851,15 @@ function run() {
       const snap = current.rounding.on ? fractionsFor(circuit, parameters, current) : null;
       const optimizer = createOptimizer(parameters, { values: own, links, evaluations: current.evaluations, seed: Math.floor(Math.random() * 2 ** 31), stopEarly: !goals, verify: swingOn, snap });
       let shownBest = null;
+      let shownAt = -Infinity;
       while (!optimizer.done && !stopped()) {
         const batch = optimizer.ask();
         const scores = await pool.evaluate(batch.map((c) => c.request));
         optimizer.tell(scores);
-        // Each new best, verified, redraws the run window's plot.
+        const now = performance.now();
+        if (now - shownAt < SHOW_MS && !optimizer.done) continue;
+        shownAt = now;
+        // A new best, verified, redraws the run window's plot.
         if (optimizer.best && optimizer.best !== shownBest) {
           shownBest = optimizer.best;
           showBest(shownBest.values);
@@ -849,6 +871,7 @@ function run() {
         say(`${optimizer.evaluations} of ${optimizer.budget} candidates${pool.count ? ` on ${pool.count} threads` : ''}${optimizer.restarts ? `, restart ${optimizer.restarts}` : ''}${optimizer.verified ? `, ${optimizer.verified} verified at length` : ''}${verifying ? ' (verifies a new best)' : ''} -- best: ${!best ? 'none verified yet' : isFeasible(best) ? `all limits met${goalText ? `, goal ${goalText}` : ''}` : 'still missing a limit'}`);
       }
       const best = optimizer.best;
+      if (best && best !== shownBest) showBest(best.values);
       if (!best) return { text: 'Stopped before any candidate was verified.', error: true };
       const names = parameters.free.map((p) => p.name);
       let final = { own: best.own, score: best.score, zeroed: [] };
