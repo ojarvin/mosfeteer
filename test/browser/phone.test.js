@@ -1129,3 +1129,56 @@ test('on a phone a double tap on a sum opens its menu, with its input signs', as
     await h.stop();
   }
 });
+
+test('an edit in the analysis window keeps its place, and the press on Run after an edit starts the run', async () => {
+  const h = await start({ docs: { modulator: modulator() }, width: 390, height: 700 });
+  try {
+    await phone(h, { width: 390, height: 700 });
+    await h.open('modulator');
+    const { tap, tapAt } = helpers(h);
+    await tapAt({ x: 200, y: 100 });
+    await h.key('S');
+    await h.until(`!document.getElementById('analysis-dialog').hidden`);
+    // Safari lays out the page between the removal and the insertion of the new content.
+    await h.evaluate(`(() => {
+      const fill = Element.prototype.replaceChildren;
+      Element.prototype.replaceChildren = function (...nodes) { fill.call(this); void document.body.offsetHeight; document.querySelector('.analysis-scroll').scrollTop; fill.call(this, ...nodes); };
+      document.querySelector('.analysis-scroll').style.overflowAnchor = 'none';
+      const bw = document.querySelector('.signal-flow-band-field[data-key="bw"]'); bw.value = '1/64'; bw.dispatchEvent(new Event('change', { bubbles: true }));
+      document.querySelector('.signal-flow-optimize').open = true;
+    })()`);
+    await h.settle();
+    const top = () => h.evaluate(`document.querySelector('.analysis-scroll').scrollTop`);
+    const edit = async (label, text) => {
+      await h.evaluate(`document.querySelector('.signal-flow-optimize [aria-label="${label}"]').scrollIntoView({ block: 'center' })`);
+      await h.settle();
+      await tap(`.signal-flow-optimize [aria-label="${label}"]`);
+      await h.evaluate(`document.activeElement.select()`);
+      await h.send('Input.insertText', { text });
+    };
+    for (const label of ['k_1: Lowest value', 'Coefficient constraints', 'Amplitude, dBFS']) {
+      await edit(label, label.startsWith('Coef') ? 'k_1 >= 0.1' : label.startsWith('Amp') ? '-7' : '0.1');
+      const before = await top();
+      assert.ok(before > 300, `${label} is at ${before}`);
+      await tap('.signal-flow-optimize-spec .signal-flow-optimize-slot');
+      assert.ok(Math.abs(await top() - before) < 60, `${label}: from ${before} to ${await top()}`);
+    }
+    // A field that rebuilds the section when it applies: the press on Run counts.
+    const limit = await h.evaluate(`document.querySelector('.signal-flow-optimize-limit input[type=text]').getAttribute('aria-label')`);
+    await edit(limit.replaceAll('\\', '\\\\'), '-1');
+    await h.evaluate(`document.querySelector('.signal-flow-optimize-run').scrollIntoView({ block: 'center' })`);
+    await h.settle();
+    const before = await top();
+    await tap('.signal-flow-optimize-run');
+    await h.until(`!!document.querySelector('.run-window')`, 5000);
+    await h.until(`/best: (all|still)/.test(document.querySelector('.run-window-status')?.textContent)`, 60000);
+    await h.evaluate(`document.querySelector('.run-window-stop').click()`);
+    await h.until(`document.querySelector('.run-window-stop')?.textContent === 'Close'`, 60000);
+    await h.evaluate(`document.querySelector('.run-window-stop').click()`);
+    await h.settle();
+    assert.ok(Math.abs(await top() - before) < 60, `after the run: from ${before} to ${await top()}`);
+    assert.deepEqual(h.exceptions(), []);
+  } finally {
+    await h.stop();
+  }
+});

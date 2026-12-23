@@ -80860,6 +80860,7 @@ __exports.writeNoteAbout = writeNoteAbout;
 __exports.showNotes = showNotes;
 __exports.installNotes = installNotes;
 __exports.notesDocumentShown = notesDocumentShown;
+let scrolled; __bind(() => { ({ scrolled } = __require("src/web/scroll-edges.js")); });
 let addFindScope; __bind(() => { ({ addFindScope } = __require("src/web/find-scope.js")); });
 let MAX_NOTES, figureKey, markdownTable, normalizeNotes, noteFigures, notePictureIds, notesMarkdown, notesTable, pastedTableRows, resolveMention; __bind(() => { ({ MAX_NOTES, figureKey, markdownTable, normalizeNotes, noteFigures, notePictureIds, notesMarkdown, notesTable, pastedTableRows, resolveMention } = __require("src/core/notes.js")); });
 let MAX_NOTE_PICTURES; __bind(() => { ({ MAX_NOTE_PICTURES } = __require("src/core/model.js")); });
@@ -81413,6 +81414,7 @@ CSS.highlights.set(HIGHLIGHT_CURRENT, new Highlight(current));
 const box = current.getBoundingClientRect();
 const view = win.view.getBoundingClientRect();
 if (box.top < view.top || box.bottom > view.bottom) win.view.scrollTop += box.top - view.top - view.height / 3;
+scrolled(win.view);
 }
 function showCount(count) {
 findAt = count ? ((findAt % count) + count) % count : 0;
@@ -81893,7 +81895,7 @@ github?.addEventListener('click', () => window.open(github.dataset.href, '_blank
 
 __modules["src/web/optimize-ui.js"] = function (__require, __exports) {
 __exports.optimizeSection = optimizeSection;
-__exports.renderOptimize = renderOptimize;
+__exports.refreshOptimizeNumbers = refreshOptimizeNumbers;
 __exports.resetOptimize = resetOptimize;
 let MUTED_TRACE_COLOR, TRACE_COLORS, analyzeSignalFlow, diagramSymbols, isSignalInput, isSineSource, responsePlot, sineSourceText, signalFlowGraph, withCoefficients; __bind(() => { ({ MUTED_TRACE_COLOR, TRACE_COLORS, analyzeSignalFlow, diagramSymbols, isSignalInput, isSineSource, responsePlot, sineSourceText, signalFlowGraph, withCoefficients } = __require("src/core/analysis/signal-flow.js")); });
 let openRunWindow; __bind(() => { ({ openRunWindow } = __require("src/web/optimize-window.js")); });
@@ -81904,6 +81906,7 @@ let coefficientGroups, fractionSnapper, polishSearch; __bind(() => { ({ coeffici
 let SENSITIVE_DB, isSensitive, pruneCandidates, pruneSearch, sensitivitySearch; __bind(() => { ({ SENSITIVE_DB, isSensitive, pruneCandidates, pruneSearch, sensitivitySearch } = __require("src/core/analysis/refine.js")); });
 let prepareSimulation; __bind(() => { ({ prepareSimulation } = __require("src/core/analysis/simulate.js")); });
 let symbolText; __bind(() => { ({ symbolText } = __require("src/core/analysis/present.js")); });
+let afterPress; __bind(() => { ({ afterPress } = __require("src/web/press.js")); });
 let texToMathML; __bind(() => { ({ texToMathML } = __require("src/core/render.js")); });
 let controlPair, el; __bind(() => { ({ controlPair, element: el } = __require("src/web/dom.js")); });
 let startWorker; __bind(() => { ({ startWorker } = __require("src/web/worker-thread.js")); });
@@ -81956,8 +81959,21 @@ el('div', { class: 'signal-flow-optimize-body' }),
 root.addEventListener('toggle', () => { if (root.open) renderOptimize(); });
 return root;
 }
-function renderOptimize() {
+const renderOptimize = () => afterPress(rebuild);
+let shownLinks = '';
+function refreshOptimizeNumbers() {
 if (!root?.open || running) return;
+if (JSON.stringify(api.links()) !== shownLinks) { renderOptimize(); return; }
+const values = api.resolved();
+for (const cell of root.querySelectorAll('.signal-flow-optimize-now')) cell.textContent = numberText(values[cell.dataset.name] ?? 1);
+}
+const FIELDS = 'input, select, button, textarea';
+function rebuild() {
+if (!root?.open || running) return;
+const same = (node) => [...root.querySelectorAll(FIELDS)].filter((other) => other.getAttribute('aria-label') === node.getAttribute('aria-label') && other.textContent === node.textContent);
+const active = root.contains(document.activeElement) && document.activeElement.matches(FIELDS) ? document.activeElement : null;
+const place = active ? same(active).indexOf(active) : -1;
+shownLinks = JSON.stringify(api.links());
 const body = root.querySelector('.signal-flow-optimize-body');
 const circuit = api.circuit();
 const { sources } = signalFlowGraph(circuit);
@@ -81972,6 +81988,7 @@ fractionsBlock(current),
 runBlock(current),
 resultBlock(sources),
 );
+if (active && !active.isConnected) same(active)[place]?.focus({ preventScroll: true });
 }
 function coefficientTable(circuit, current) {
 const values = api.resolved();
@@ -82011,7 +82028,7 @@ math(symbolText(name)),
 mode,
 bound('min', 'Lowest value'),
 bound('max', 'Highest value'),
-el('span', { class: 'signal-flow-optimize-number', text: numberText(values[name] ?? 1), title: 'Its number now' }),
+el('span', { class: 'signal-flow-optimize-number signal-flow-optimize-now', 'data-name': name, text: numberText(values[name] ?? 1), title: 'Its number now' }),
 el('span', { class: 'signal-flow-optimize-number signal-flow-optimize-found', text: String(best), title: best === '' ? '' : 'The best number found' }),
 ]);
 });
@@ -82567,7 +82584,7 @@ running = null;
 latest = { text: message.text, error: !!message.error };
 runWindow.done(message.text, !!message.error);
 button.textContent = label;
-renderOptimize();
+rebuild();
 if (dropped) say('');
 else arriving(root.querySelector('.signal-flow-optimize-result'));
 if (!dropped && !runWindow.isOpen()) say(message.text, !!message.error);
@@ -82657,6 +82674,7 @@ running?.drop();
 found = null;
 reverting = null;
 }
+__exports.renderOptimize = renderOptimize;
 };
 
 __modules["src/web/optimize-window.js"] = function (__require, __exports) {
@@ -85022,6 +85040,40 @@ onPartsPlaced(namePlacedPorts);
 }
 };
 
+__modules["src/web/press.js"] = function (__require, __exports) {
+__exports.afterPress = afterPress;
+const CLICK_WAIT_MS = 400;
+let pressing = false;
+let timer = 0;
+const waiting = new Set();
+function release() {
+clearTimeout(timer);
+pressing = false;
+const runs = [...waiting];
+waiting.clear();
+for (const run of runs) run();
+}
+function releaseIn(ms) {
+clearTimeout(timer);
+timer = setTimeout(release, ms);
+}
+function press() {
+clearTimeout(timer);
+pressing = true;
+}
+if (typeof window !== 'undefined') {
+window.addEventListener('pointerdown', press, true);
+window.addEventListener('pointerup', () => releaseIn(CLICK_WAIT_MS), true);
+window.addEventListener('pointercancel', () => releaseIn(0), true);
+window.addEventListener('click', () => { if (pressing) releaseIn(0); }, true);
+window.addEventListener('keydown', (ev) => { if (ev.key === 'Tab') { press(); releaseIn(0); } }, true);
+}
+function afterPress(run) {
+if (pressing) waiting.add(run);
+else run();
+}
+};
+
 __modules["src/web/print-pdf.js"] = function (__require, __exports) {
 __exports.printHtml = printHtml;
 function printHtml(html, { name = '' } = {}) {
@@ -86569,6 +86621,7 @@ window.addEventListener('focusout', () => requestAnimationFrame(settle));
 };
 
 __modules["src/web/scroll-edges.js"] = function (__require, __exports) {
+__exports.scrolled = scrolled;
 __exports.watchScrollEdges = watchScrollEdges;
 const SCROLLERS = '.analysis-scroll, .timing-dialog-body, .plots-body, .sizing-grid, .calculator-list, .notes-view, .history-list, .run-window-body, .panel-sections';
 const REST_PX = 2;
@@ -86577,10 +86630,22 @@ const rest = el.scrollHeight - el.clientHeight;
 el.toggleAttribute('data-scrolls', rest > REST_PX);
 el.toggleAttribute('data-more-below', rest - el.scrollTop > REST_PX);
 }
+function scrolled(el) {
+el?.closest(SCROLLERS)?.dispatchEvent(new Event('scroll'));
+}
 function watchScrollEdges(windowEl) {
 if (typeof ResizeObserver !== 'function') return () => {};
 const stops = [...windowEl.querySelectorAll(SCROLLERS)].map((el) => {
-const update = () => sync(el);
+let place = el.scrollTop;
+const hold = () => { if (el.clientHeight && el.scrollTop < place) el.scrollTop = place; };
+const moved = () => { if (el.clientHeight) place = el.scrollTop; sync(el); };
+let shown = el.clientHeight > 0;
+const update = () => {
+const visible = el.clientHeight > 0;
+if (visible && !shown) hold();
+shown = visible;
+sync(el);
+};
 const sizes = new ResizeObserver(update);
 const observe = () => {
 sizes.disconnect();
@@ -86589,12 +86654,15 @@ for (const child of el.children) sizes.observe(child);
 };
 const children = new MutationObserver(observe);
 children.observe(el, { childList: true });
-el.addEventListener('scroll', update, { passive: true });
+const rebuilt = new MutationObserver(hold);
+rebuilt.observe(el, { childList: true, subtree: true });
+el.addEventListener('scroll', moved, { passive: true });
 observe();
 return () => {
 sizes.disconnect();
 children.disconnect();
-el.removeEventListener('scroll', update);
+rebuilt.disconnect();
+el.removeEventListener('scroll', moved);
 };
 });
 return () => stops.forEach((stop) => stop());
@@ -86799,7 +86867,7 @@ let bindHoverPreview; __bind(() => { ({ bindHoverPreview } = __require("src/web/
 let linkDot; __bind(() => { ({ linkDot } = __require("src/web/hierarchy.js")); });
 let commit, isTransientCopyGhostRef, namedGroupNets, rangeValues, render, selectedComp, selectedLabel, setSelection, sortedComps, transientCopyGhostNetIds, visibleNets; __bind(() => { ({ commit, isTransientCopyGhostRef, namedGroupNets, rangeValues, render, selectedComp, selectedLabel, setSelection, sortedComps, transientCopyGhostNetIds, visibleNets } = __require("src/web/main.js")); });
 let bindResizer; __bind(() => { ({ bindResizer } = __require("src/web/resizer.js")); });
-let watchScrollEdges; __bind(() => { ({ watchScrollEdges } = __require("src/web/scroll-edges.js")); });
+let scrolled, watchScrollEdges; __bind(() => { ({ scrolled, watchScrollEdges } = __require("src/web/scroll-edges.js")); });
 let flipInputSign, signedInputs; __bind(() => { ({ flipInputSign, signedInputs } = __require("src/web/signal-inputs.js")); });
 let TEXT_MATH; __bind(() => { ({ TEXT_MATH } = __require("src/core/tex-markup.js")); });
 let panelFilter = '';
@@ -87397,6 +87465,7 @@ const scroller = document.querySelector('.panel-sections');
 if (!scroller) return;
 scroller.scrollTop = 0;
 if (compactLayout()) panelSection(name)?.querySelector('.row.selected')?.scrollIntoView({ block: 'nearest' });
+scrolled(scroller);
 }
 function installPanelTabs() {
 const tabs = [...document.querySelectorAll('#panel-tabs [data-panel-tab]')];
@@ -87539,14 +87608,15 @@ let registerAnnotations, setAnnotationMode; __bind(() => { ({ registerAnnotation
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
 let analysisDialog; __bind(() => { ({ analysisDialog } = __require("src/web/elements.js")); });
 let labelsCorner; __bind(() => { ({ labelsCorner } = __require("src/core/label-column.js")); });
-let alignLabelColumn, commit, markSettingsChanged, onDocumentShown, render, selectedLabels, setLabelSelection, setSelection; __bind(() => { ({ alignLabelColumn, commit, markSettingsChanged, onDocumentShown, render, selectedLabels, setLabelSelection, setSelection } = __require("src/web/main.js")); });
+let alignLabelColumn, commit, markSettingsChanged, onDocumentShown, render, revisionCurrent, selectedLabels, setLabelSelection, setSelection; __bind(() => { ({ alignLabelColumn, commit, markSettingsChanged, onDocumentShown, render, revisionCurrent, selectedLabels, setLabelSelection, setSelection } = __require("src/web/main.js")); });
 let logLine; __bind(() => { ({ logLine } = __require("src/web/status-bar-ui.js")); });
 let buttonIcon; __bind(() => { ({ buttonIcon } = __require("src/web/icons.js")); });
-let optimizeSection, renderOptimize, resetOptimize; __bind(() => { ({ optimizeSection, renderOptimize, resetOptimize } = __require("src/web/optimize-ui.js")); });
+let optimizeSection, refreshOptimizeNumbers, renderOptimize, resetOptimize; __bind(() => { ({ optimizeSection, refreshOptimizeNumbers, renderOptimize, resetOptimize } = __require("src/web/optimize-ui.js")); });
 let swingTestFrequency, typedFraction; __bind(() => { ({ swingTestFrequency, typedFraction } = __require("src/core/analysis/optimize.js")); });
 let fractionText; __bind(() => { ({ fractionText } = __require("src/core/analysis/rounding.js")); });
 let normalizeBand; __bind(() => { ({ normalizeBand } = __require("src/core/analysis/optimize-setup.js")); });
 let controlPair, el, mathSpan, onFieldCommit; __bind(() => { ({ controlPair, element: el, mathSpan, onFieldCommit } = __require("src/web/dom.js")); });
+let afterPress; __bind(() => { ({ afterPress } = __require("src/web/press.js")); });
 let netPicker; __bind(() => { ({ netPicker } = __require("src/web/net-picker.js")); });
 let analyzeInThread, deriving, readDrawing, readingCurrent, stopDerive; __bind(() => { ({ analyzeInThread, deriving, readDrawing, readingCurrent, stopDerive } = __require("src/web/analysis-busy.js")); });
 let latestRunner; __bind(() => { ({ latestRunner } = __require("src/web/worker-thread.js")); });
@@ -87611,12 +87681,15 @@ if (ev.key !== 'Enter' || ev.target.tagName === 'BUTTON') return;
 ev.preventDefault();
 derive();
 });
-let filled = -1;
-section.addEventListener('pointerenter', () => {
-if (filled === editor.modelRevision) return;
+let filled = null;
+let filledCircuit = null;
+const update = () => {
+const current = filledCircuit === editor.circuit && revisionCurrent(filled);
 filled = editor.modelRevision;
-refill();
-});
+filledCircuit = editor.circuit;
+if (!current) refill();
+};
+section.addEventListener('pointerenter', () => afterPress(update));
 return el('button', { type: 'button', class: `primary-action ${className}`, 'data-icon': 'check', text: 'Derive', title: 'Derive (Enter)', onclick: derive });
 }
 function registerAnalysisMode(spec) {
@@ -88159,6 +88232,7 @@ redrawFrame = 0;
 markSettingsChanged();
 renderGraph();
 renderResults();
+refreshOptimizeNumbers();
 swingCoefficientsChanged();
 timeChanged();
 if (graphView() === 'loop') { loop = null; renderLoop(); }
@@ -89094,6 +89168,7 @@ __exports.editInSizing = editInSizing;
 __exports.showSizing = showSizing;
 __exports.installSizing = installSizing;
 __exports.sizingDocumentShown = sizingDocumentShown;
+let scrolled; __bind(() => { ({ scrolled } = __require("src/web/scroll-edges.js")); });
 let addFindScope; __bind(() => { ({ addFindScope } = __require("src/web/find-scope.js")); });
 let MOS_SIZE_TYPES, parseLength, parseMosSize, parseMultiplier; __bind(() => { ({ MOS_SIZE_TYPES, parseLength, parseMosSize, parseMultiplier } = __require("src/core/mos-size.js")); });
 let addPartsTable, groupPartRows, partKind, partLabelMode, partsTableFigure, sortPartRows, tableParts; __bind(() => { ({ addPartsTable, groupPartRows, partKind, partLabelMode, partsTableFigure, sortPartRows, tableParts } = __require("src/core/parts-table.js")); });
@@ -89378,6 +89453,7 @@ setSelection(refs);
 render();
 paintSelection();
 focusCellEl()?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+scrolled(focusCellEl());
 }
 function move(dr, dc, extend) {
 if (!rows.length) return;

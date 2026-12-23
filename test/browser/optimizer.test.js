@@ -49,6 +49,32 @@ describe('optimizer', { skip: browserSkip() }, () => {
     assert.equal(shape.fields, 1, JSON.stringify(shape));
   });
 
+  test('with a mouse, the press that applies a limit still reaches its button, and a new number shows in the Now column', async () => {
+    const field = '.signal-flow-optimize-limit input[type=text]';
+    const specs = () => h.evaluate(`document.querySelectorAll('.signal-flow-optimize-spec').length`);
+    const before = await specs();
+    const press = async (selector) => {
+      const p = await h.evaluate(`(() => { const e = document.querySelector('${selector}'); e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+      await h.settle();
+      await h.mouse('mouseMoved', p.x, p.y, { button: 'none', buttons: 0 });
+      await h.tap(p.x, p.y);
+    };
+    await press(field);
+    await h.send('Input.insertText', { text: '-1' });
+    await press('.signal-flow-optimize-spec .signal-flow-legend-remove');
+    await h.until(`document.querySelectorAll('.signal-flow-optimize-spec').length === ${before - 1}`);
+    assert.equal(await h.evaluate(`document.querySelector('${field}').value`), '-1');
+    // Tab goes on to the next control of the rebuilt section.
+    await press(field);
+    await h.evaluate(`document.activeElement.select()`);
+    await h.send('Input.insertText', { text: '-2' });
+    for (const type of ['rawKeyDown', 'keyUp']) await h.send('Input.dispatchKeyEvent', { type, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+    await h.settle();
+    assert.match(await h.evaluate(`document.activeElement.getAttribute('aria-label')`), /aim at the limit|limit, dBFS/);
+    await h.evaluate(`(() => { const f = document.querySelector('.signal-flow-coefficient[data-name="k_1"] input:not([type=range])'); f.focus(); f.value = '0.37'; f.dispatchEvent(new Event('input', { bubbles: true })); f.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await h.until(`document.querySelector('.signal-flow-optimize-now[data-name="k_1"]').textContent === '0.37'`);
+  });
+
   test('a run opens its own window with the start and progress; the explanations stay open while it searches; Stop leaves Close', async () => {
     await h.evaluate(`(() => { const f = document.querySelector('.signal-flow-optimize [aria-label="Evaluations"]'); f.value = '2000'; f.dispatchEvent(new Event('change', { bubbles: true })); })()`);
     await h.click('.signal-flow-optimize-run');

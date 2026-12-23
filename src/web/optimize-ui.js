@@ -23,6 +23,7 @@ import { coefficientGroups, fractionSnapper, polishSearch } from '../core/analys
 import { SENSITIVE_DB, isSensitive, pruneCandidates, pruneSearch, sensitivitySearch } from '../core/analysis/refine.js';
 import { prepareSimulation } from '../core/analysis/simulate.js';
 import { symbolText } from '../core/analysis/present.js';
+import { afterPress } from './press.js';
 import { texToMathML } from '../core/render.js';
 import { controlPair, element as el } from './dom.js';
 import { startWorker } from './worker-thread.js';
@@ -90,9 +91,31 @@ export function optimizeSection(hooks) {
   return root;
 }
 
-/** Rebuild the section's rows (not when a run is going: its numbers can jump). */
-export function renderOptimize() {
+/** Rebuild the section's rows (not when a run is going: its numbers can jump).
+ *  A press on one of its controls ends first. */
+export const renderOptimize = () => afterPress(rebuild);
+
+/** What the coefficient table shows apart from the numbers. */
+let shownLinks = '';
+
+/** The coefficients have new numbers: the table shows them in place. A new
+ *  link changes its rows. */
+export function refreshOptimizeNumbers() {
   if (!root?.open || running) return;
+  if (JSON.stringify(api.links()) !== shownLinks) { renderOptimize(); return; }
+  const values = api.resolved();
+  for (const cell of root.querySelectorAll('.signal-flow-optimize-now')) cell.textContent = numberText(values[cell.dataset.name] ?? 1);
+}
+
+const FIELDS = 'input, select, button, textarea';
+
+function rebuild() {
+  if (!root?.open || running) return;
+  // The control that has the focus keeps it: the new one has the same label.
+  const same = (node) => [...root.querySelectorAll(FIELDS)].filter((other) => other.getAttribute('aria-label') === node.getAttribute('aria-label') && other.textContent === node.textContent);
+  const active = root.contains(document.activeElement) && document.activeElement.matches(FIELDS) ? document.activeElement : null;
+  const place = active ? same(active).indexOf(active) : -1;
+  shownLinks = JSON.stringify(api.links());
   const body = root.querySelector('.signal-flow-optimize-body');
   const circuit = api.circuit();
   const { sources } = signalFlowGraph(circuit);
@@ -107,6 +130,7 @@ export function renderOptimize() {
     runBlock(current),
     resultBlock(sources),
   );
+  if (active && !active.isConnected) same(active)[place]?.focus({ preventScroll: true });
 }
 
 function coefficientTable(circuit, current) {
@@ -147,7 +171,7 @@ function coefficientTable(circuit, current) {
       mode,
       bound('min', 'Lowest value'),
       bound('max', 'Highest value'),
-      el('span', { class: 'signal-flow-optimize-number', text: numberText(values[name] ?? 1), title: 'Its number now' }),
+      el('span', { class: 'signal-flow-optimize-number signal-flow-optimize-now', 'data-name': name, text: numberText(values[name] ?? 1), title: 'Its number now' }),
       el('span', { class: 'signal-flow-optimize-number signal-flow-optimize-found', text: String(best), title: best === '' ? '' : 'The best number found' }),
     ]);
   });
@@ -773,7 +797,7 @@ async function startRun({ title, button: buttonSelector, status: statusSelector,
     latest = { text: message.text, error: !!message.error };
     runWindow.done(message.text, !!message.error);
     button.textContent = label;
-    renderOptimize();
+    rebuild();
     if (dropped) say('');
     else arriving(root.querySelector('.signal-flow-optimize-result'));
     if (!dropped && !runWindow.isOpen()) say(message.text, !!message.error);

@@ -16,6 +16,7 @@
  * it draws; Report… exports the notes with their figures (core/report.js).
  */
 
+import { scrolled } from './scroll-edges.js';
 import { addFindScope } from './find-scope.js';
 import { MAX_NOTES, figureKey, markdownTable, normalizeNotes, noteFigures, notePictureIds, notesMarkdown, notesTable, pastedTableRows, resolveMention } from '../core/notes.js';
 import { MAX_NOTE_PICTURES } from '../core/model.js';
@@ -708,6 +709,7 @@ function runFind({ move = true } = {}) {
   const box = current.getBoundingClientRect();
   const view = win.view.getBoundingClientRect();
   if (box.top < view.top || box.bottom > view.bottom) win.view.scrollTop += box.top - view.top - view.height / 3;
+  scrolled(win.view);
 }
 
 /** "2 of 5", wrapping the current match around. */

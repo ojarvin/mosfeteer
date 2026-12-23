@@ -42,14 +42,15 @@ import { registerAnnotations, setAnnotationMode } from './annotate-menu.js';
 import { editor } from './editor-state.js';
 import { analysisDialog } from './elements.js';
 import { labelsCorner } from '../core/label-column.js';
-import { alignLabelColumn, commit, markSettingsChanged, onDocumentShown, render, selectedLabels, setLabelSelection, setSelection } from './main.js';
+import { alignLabelColumn, commit, markSettingsChanged, onDocumentShown, render, revisionCurrent, selectedLabels, setLabelSelection, setSelection } from './main.js';
 import { logLine } from './status-bar-ui.js';
 import { buttonIcon } from './icons.js';
-import { optimizeSection, renderOptimize, resetOptimize } from './optimize-ui.js';
+import { optimizeSection, refreshOptimizeNumbers, renderOptimize, resetOptimize } from './optimize-ui.js';
 import { swingTestFrequency, typedFraction } from '../core/analysis/optimize.js';
 import { fractionText } from '../core/analysis/rounding.js';
 import { normalizeBand } from '../core/analysis/optimize-setup.js';
 import { controlPair, element as el, mathSpan, onFieldCommit } from './dom.js';
+import { afterPress } from './press.js';
 import { netPicker } from './net-picker.js';
 import { analyzeInThread, deriving, readDrawing, readingCurrent, stopDerive } from './analysis-busy.js';
 import { latestRunner } from './worker-thread.js';
@@ -148,19 +149,24 @@ const extraModes = [];
 
 /** A mode's Derive: its footer button (`className`), and Enter in a field
  *  of its `section` (never submitting the circuit form). `refill()` runs
- *  when the pointer comes back to the section after the drawing changed. */
+ *  when the pointer comes back to the section after the drawing changed. A
+ *  change to the settings alone came from the section: it needs no refill. A
+ *  touch comes back with a press, and the press ends first. */
 export function modeDerive(section, { className, derive, refill }) {
   section.addEventListener('keydown', (ev) => {
     if (ev.key !== 'Enter' || ev.target.tagName === 'BUTTON') return;
     ev.preventDefault();
     derive();
   });
-  let filled = -1;
-  section.addEventListener('pointerenter', () => {
-    if (filled === editor.modelRevision) return;
+  let filled = null;
+  let filledCircuit = null;
+  const update = () => {
+    const current = filledCircuit === editor.circuit && revisionCurrent(filled);
     filled = editor.modelRevision;
-    refill();
-  });
+    filledCircuit = editor.circuit;
+    if (!current) refill();
+  };
+  section.addEventListener('pointerenter', () => afterPress(update));
   return el('button', { type: 'button', class: `primary-action ${className}`, 'data-icon': 'check', text: 'Derive', title: 'Derive (Enter)', onclick: derive });
 }
 
@@ -825,6 +831,7 @@ function coefficientsChanged() {
     markSettingsChanged();
     renderGraph();
     renderResults();
+    refreshOptimizeNumbers();
     swingCoefficientsChanged();
     timeChanged();
     if (graphView() === 'loop') { loop = null; renderLoop(); }

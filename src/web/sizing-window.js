@@ -27,6 +27,7 @@
  * out from under the range; parts added, removed, or filtered take it again.
  */
 
+import { scrolled } from './scroll-edges.js';
 import { addFindScope } from './find-scope.js';
 import { MOS_SIZE_TYPES, parseLength, parseMosSize, parseMultiplier } from '../core/mos-size.js';
 import { addPartsTable, groupPartRows, partKind, partLabelMode, partsTableFigure, sortPartRows, tableParts } from '../core/parts-table.js';
@@ -385,6 +386,7 @@ function pick(cell, extend = false) {
   render();
   paintSelection();
   focusCellEl()?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  scrolled(focusCellEl());
 }
 
 function move(dr, dc, extend) {

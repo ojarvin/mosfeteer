@@ -28,7 +28,7 @@ import { bindHoverPreview } from './hover-preview.js';
 import { linkDot } from './hierarchy.js';
 import { commit, isTransientCopyGhostRef, namedGroupNets, rangeValues, render, selectedComp, selectedLabel, setSelection, sortedComps, transientCopyGhostNetIds, visibleNets } from './main.js';
 import { bindResizer } from './resizer.js';
-import { watchScrollEdges } from './scroll-edges.js';
+import { scrolled, watchScrollEdges } from './scroll-edges.js';
 import { flipInputSign, signedInputs } from './signal-inputs.js';
 import { TEXT_MATH } from '../core/tex-markup.js';
 
@@ -718,6 +718,7 @@ export function showPanelTab(name) {
   if (!scroller) return;
   scroller.scrollTop = 0;
   if (compactLayout()) panelSection(name)?.querySelector('.row.selected')?.scrollIntoView({ block: 'nearest' });
+  scrolled(scroller);
 }
 
 function installPanelTabs() {

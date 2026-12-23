@@ -323,6 +323,13 @@ scroller fades at its bottom edge when there is more below
 (`data-more-below`): iOS shows no scroll bar at rest. In one that scrolls
 (`data-scrolls`), a finger's vertical drag on a plot scrolls the window.
 
+A window keeps its place when an edit rebuilds a part of it
+(`scroll-edges.js`); code that scrolls a window up calls `scrolled()` after
+it. An edit applies when a press takes the focus from its field, so a
+rebuild of controls waits for the end of the press (`afterPress`,
+`src/web/press.js`): else the pressed control is gone before its click. A
+settings change does not refill an analysis form (`modeDerive`).
+
 The touch layout (`src/web/compact-layout.js`) is the one layout of a phone
 and a tablet: `COMPACT_QUERY` (a main pointer that is a finger,
 `TOUCH_DEVICE_QUERY`; or a window at most 600 px wide, or at most 500 px
