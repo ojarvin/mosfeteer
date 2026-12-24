@@ -149,7 +149,14 @@ export async function startApp({
   await settings.load();
   if (workspaceOverride) await settings.update({ workspace: resolve(workspaceOverride) });
   const workspace = () => settings.get().workspace || defaultWorkspace();
-  await mkdir(workspace(), { recursive: true });
+  try {
+    await mkdir(workspace(), { recursive: true });
+  } catch (error) {
+    // The folder of the last time can be on a disk that is out now. The
+    // editor starts, and a different folder can be chosen there.
+    if (workspaceOverride) throw error;
+    log(`Cannot open the workspace folder ${workspace()}: ${error.message}`);
+  }
 
   const locks = new Map();
   const withLock = (key, action) => {
