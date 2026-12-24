@@ -76,3 +76,9 @@ test('a net with arrowheads that the router drew gets a new layout when a wire j
   assert.deepEqual([...arrows.nets.values()][0].paths(), [...plain.nets.values()][0].paths());
   assert.deepEqual(headed(arrows), [pinName(arrows, 'B2.left')]);
 });
+
+test('a mirrored part gets a wire to each pin when the old wire of one net was in the way of the next net', () => {
+  const circuit = draw('add signal_sum S1 --at -200 400', 'add signal_sum S2 --at 1200 680', 'add block B1 --at 160 -1120', 'connect S2.w S1.n S1.e', 'connect B1.left S1.w');
+  assert.doesNotMatch(runCommand(circuit, 'mirror S1 x').text, /no room/);
+  assert.deepEqual(evaluate(circuit).issues, []);
+});

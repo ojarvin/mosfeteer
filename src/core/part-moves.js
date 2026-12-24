@@ -5,7 +5,10 @@
  * keyboard one reroute the same way.
  */
 
+import { samePoint } from './geometry.js';
 import { netTerminalPositionKey } from './model.js';
+import { setPinArrowhead } from './pin-arrowheads.js';
+import { netUnroutedPins } from './unrouted-pins.js';
 
 /** Ids of each net touching any of `refs`, in the parts' and their pins'
  *  order (reroutes run in it). Each pin's net comes from one pass over the
@@ -74,13 +77,31 @@ export function componentTerminalMoves(circuit, refs, before) {
  * pins instead. Returns the id of a net that cannot follow, else null.
  */
 export function rerouteTouchedNets(circuit, refs, moved, { fresh = false, beforeTerminals = null, terminalMoves = null } = {}) {
-  for (const id of netsTouching(circuit, refs)) {
+  const touched = netsTouching(circuit, refs);
+  const headed = [...touched].flatMap((id) => {
+    const net = circuit.nets.get(id);
+    const points = circuit._arrowheadPoints(net);
+    return net.terminals.filter((pin) => points.some((point) => samePoint(point, circuit._pinBefore(pin, terminalMoves || moved || new Map())?.before)));
+  });
+  for (const id of touched) {
     const net = circuit.nets.get(id);
     if (!net) continue;
     const unchanged = fresh && beforeTerminals?.has(id)
       && beforeTerminals.get(id) === netTerminalPositionKey(circuit, net);
     const routeArg = unchanged ? null : terminalMoves || (fresh ? 'refresh' : moved);
     if (circuit.rerouteNet(net, routeArg) === false) return id;
+  }
+  // The old wire of one net can be in the way of the next net. Now that the
+  // wires are at their new places, a pin with no wire can have room.
+  if (touched.size > 1) {
+    for (const id of touched) {
+      const net = circuit.nets.get(id);
+      if (!net || !netUnroutedPins(circuit, net).length) continue;
+      circuit.rerouteNet(net, 'refresh');
+      const unrouted = netUnroutedPins(circuit, net);
+      const here = ({ comp, term }) => (pin) => pin.comp === comp && pin.term === term;
+      for (const pin of headed) if (net.terminals.some(here(pin)) && !unrouted.some(here(pin))) setPinArrowhead(circuit, pin);
+    }
   }
   return null;
 }
