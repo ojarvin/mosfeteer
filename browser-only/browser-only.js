@@ -40500,7 +40500,13 @@ const warnings = [];
 const listed = [];
 let figureCount = 0;
 let tableCount = 0;
-const sections = new Map([[figureKey(name), { name, circuit, id: sectionId(name) }]]);
+const sections = new Map();
+const addSection = (key, entry) => {
+const id = sectionId(entry.name);
+const same = [...sections.values()].filter((other) => other.anchor === id).length;
+sections.set(key, { ...entry, anchor: id, id: same ? `${id}--${same + 1}` : id });
+};
+addSection(figureKey(name), { name, circuit });
 const lookup = (embed) => {
 const found = design(embed);
 return found?.circuit ? { name: found.name || embed, circuit: found.circuit } : null;
@@ -40518,7 +40524,7 @@ return lines.map((line, i) => {
 const embed = code[i] ? null : withoutQuote(line).match(FIGURE_EMBED_LINE);
 if (!embed || !isDesign(embed[1].trim()) || sections.has(figureKey(embed[1]))) return line;
 const found = lookup(embed[1].trim());
-sections.set(figureKey(embed[1]), { ...found, id: sectionId(found.name) });
+addSection(figureKey(embed[1]), found);
 return readingOrder(found.circuit);
 }).join('\n');
 };
@@ -41937,7 +41943,7 @@ function applyPatch(a, patch) {
 const out = [];
 let at = 0;
 for (const op of patch) {
-if (Array.isArray(op)) out.push(...op);
+if (Array.isArray(op)) for (const line of op) out.push(line);
 else if (op > 0) {
 if (at + op > a.length) throw new Error('patch runs past the text');
 for (let i = 0; i < op; i++) out.push(a[at + i]);
@@ -51456,8 +51462,7 @@ const order = neighborhoodOrder(items, affinity);
 const stretch = Math.sqrt(aspect);
 const placed = [];
 const distance2 = (x, y, w, h, to) => ((x + w / 2 - to.x) / stretch) ** 2 + ((y + h / 2 - to.y) * stretch) ** 2;
-const center = (slot) => ({ x: slot.x + slot.w / 2, y: slot.y + slot.h / 2 });
-const free = (x, y, w, h) => placed.every((p) =>
+const free = (x, y, w, h, near = placed) => near.every((p) =>
 x >= p.x + p.w + gap || p.x >= x + w + gap || y >= p.y + p.h + gap || p.y >= y + h + gap);
 const slotOf = (item) => ({ w: item.w, h: item.h + caption });
 const home = (item, w, h) => {
@@ -51490,12 +51495,17 @@ placed.push({ id: item.id, x: snap(at.x - w / 2), y: snap(at.y - h / 2), w, h })
 continue;
 }
 const target = home(item, w, h);
-const mates = placed.map((slot) => [slot, affinity(item.id, slot.id)]).filter(([, a]) => a >= RELATED);
-const pull = mates.reduce((sum, [, a]) => sum + a, 0);
-const strongest = Math.max(0, ...mates.map(([, a]) => a));
+const mates = placed.map((slot) => ({ x: slot.x + slot.w / 2, y: slot.y + slot.h / 2, a: affinity(item.id, slot.id) })).filter(({ a }) => a >= RELATED);
+const pull = mates.reduce((sum, { a }) => sum + a, 0);
+const strongest = Math.max(0, ...mates.map(({ a }) => a));
 const cost = (x, y) => distance2(x, y, w, h, target)
-+ (pull ? 4 * strongest * mates.reduce((sum, [slot, a]) => sum + a * distance2(x, y, w, h, center(slot)), 0) / pull : 0);
-const candidates = [];
++ (pull ? 4 * strongest * mates.reduce((sum, mate) => sum + mate.a * distance2(x, y, w, h, mate), 0) / pull : 0);
+let best = null;
+const consider = (x, y, near) => {
+if (!free(x, y, w, h, near) || !free(x, y, w, h)) return;
+const at = cost(x, y);
+if (!best || (at - best.cost || x - best.x || y - best.y) < 0) best = { cost: at, x, y };
+};
 for (const p of placed) {
 const near = placed.filter((q) => q.x < p.x + p.w + 2 * gap + w && p.x < q.x + q.w + 2 * gap + w &&
 q.y < p.y + p.h + 2 * gap + h && p.y < q.y + q.h + 2 * gap + h);
@@ -51507,16 +51517,14 @@ for (const x of [q.x, q.x + q.w - w, q.x + q.w + gap, q.x - gap - w]) xs.add(x);
 }
 for (const y of ys) {
 if (y + h + gap < p.y || y > p.y + p.h + gap) continue;
-for (const x of [p.x + p.w + gap, p.x - gap - w]) candidates.push([cost(x, y), x, y]);
+for (const x of [p.x + p.w + gap, p.x - gap - w]) consider(x, y, near);
 }
 for (const x of xs) {
 if (x + w + gap < p.x || x > p.x + p.w + gap) continue;
-for (const y of [p.y + p.h + gap, p.y - gap - h]) candidates.push([cost(x, y), x, y]);
+for (const y of [p.y + p.h + gap, p.y - gap - h]) consider(x, y, near);
 }
 }
-candidates.sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]);
-const spot = candidates.find(([, x, y]) => free(x, y, w, h));
-placed.push({ id: item.id, x: spot[1], y: spot[2], w, h });
+placed.push({ id: item.id, x: best.x, y: best.y, w, h });
 }
 settle(placed, gap);
 const byId = new Map(placed.map((slot) => [slot.id, slot]));
@@ -51572,18 +51580,19 @@ groups.get(root).push(item);
 const area = (group) => group.reduce((sum, item) => sum + item.w * item.h, 0);
 const order = [];
 for (const group of [...groups.values()].sort((a, b) => area(b) - area(a))) {
-const rest = [...group];
-const done = [rest.shift()];
+const rest = group.map((item) => ({ item, score: -1 }));
+let last = rest.shift().item;
+order.push(last);
 while (rest.length) {
 let best = 0;
 let bestScore = -1;
-rest.forEach((item, index) => {
-const score = Math.max(...done.map((other) => affinity(item.id, other.id)));
-if (score > bestScore + 1e-9) { best = index; bestScore = score; }
+rest.forEach((entry, index) => {
+entry.score = Math.max(entry.score, affinity(entry.item.id, last.id));
+if (entry.score > bestScore + 1e-9) { best = index; bestScore = entry.score; }
 });
-done.push(...rest.splice(best, 1));
+last = rest.splice(best, 1)[0].item;
+order.push(last);
 }
-order.push(...done);
 }
 return order;
 }
@@ -64229,7 +64238,7 @@ const text = documentText();
 try {
 editor.syncGeneration += 1;
 const sent = JSON.parse(text);
-const data = await persistence.save({ path }, sent, { overwrite: true, historyBase, baseRevision: editor.lastSeenRevision });
+const data = await persistence.save({ path }, sent, { overwrite: true, existing: true, historyBase, baseRevision: editor.lastSeenRevision });
 if (path !== editor.currentDocumentPath) return;
 adoptWrittenHistory(sent, data);
 editor.lastSavedSnapshot = text;
@@ -64256,7 +64265,7 @@ else delete saved[key];
 }
 try {
 editor.syncGeneration += 1;
-await persistence.save({ path }, saved, { overwrite: true, historyBase, baseRevision: editor.lastSeenRevision });
+await persistence.save({ path }, saved, { overwrite: true, existing: true, historyBase, baseRevision: editor.lastSeenRevision });
 } catch { } finally {
 editor.syncGeneration += 1;
 }
@@ -64571,7 +64580,7 @@ persistDraft();
 carryDeskPlace(oldPath, data.path);
 await refreshCircuitList();
 logLine(`Renamed ${displayPath(oldPath)} to ${displayPath(data.path)}.`);
-await relinkWorkspace(oldName, data.name, data.path);
+await relinkWorkspace(oldName, data.name, data.path, data.dir);
 return data;
 } catch (err) {
 if (err.code === 'canceled') logLine('Rename canceled.');
@@ -64597,16 +64606,17 @@ followOwnWrite(loaded, data);
 markModelChanged(false);
 render();
 }
-async function relinkWorkspace(from, to, renamedPath) {
+async function relinkWorkspace(from, to, renamedPath, dir) {
 const known = [...(editor.workspaceState?.documents || []), ...(editor.workspaceState?.recent || [])]
 .filter((doc) => (doc.kind === 'circuit' || !doc.kind) && !doc.missing && !doc.locked);
-if (known.some((doc) => doc.name === from && doc.path !== renamedPath)) return;
+const beside = async (doc) => known.some((other) => other.name === from && other.path !== renamedPath && other.dir === doc.dir)
+|| (!!doc.dir && doc.dir !== dir && (await persistence.browse(doc.dir)).entries.some((entry) => entry.type === 'document' && entry.name === from));
 const relinked = [];
 for (const doc of known) {
-if (doc.path === renamedPath || relinked.includes(doc.name)) continue;
+if (doc.path === renamedPath) continue;
 try {
 const loaded = await persistence.load(doc.path);
-if (!relinkDocumentState(loaded.state, from, to)) continue;
+if (!relinkDocumentState(loaded.state, from, to) || await beside(doc)) continue;
 const data = await persistence.save({ path: doc.path }, loaded.state, { overwrite: true, force: true });
 if (doc.path === editor.currentDocumentPath) relinkOpenDesign(from, to, loaded, data);
 relinked.push(doc.name);
@@ -65155,6 +65165,7 @@ return canvas;
 }
 async function svgToPngDataUrl(svg, scale = 4, { dpi = null } = {}) {
 const png = (await svgToCanvas(svg, scale)).toDataURL('image/png');
+if (png === 'data:,') throw new Error('the drawing is too large for a PNG at this resolution');
 return dpi ? pngDataUrlWithDensity(png, dpi) : png;
 }
 function pngDataUrlWithDensity(url, dpi) {
@@ -65856,6 +65867,11 @@ let clipboardNoticeTimer = null;
 let imageCopyInFlight = false;
 const PDF_FALLBACK_PNG_SCALE = 3;
 const PDF_FALLBACK_MAX_PX = 4096;
+const CANVAS_MAX_PX = 16000;
+function pdfFallbackPng(svg, maxPx = CANVAS_MAX_PX) {
+const { width, height } = svgPixelSize(svg);
+return svgToPngDataUrl(svg, Math.min(PDF_FALLBACK_PNG_SCALE, maxPx / Math.max(width, height)));
+}
 let exportContent = 'drawing';
 const EXPORT_GUIDES = { drawing: 'export', report: 'report' };
 let exportTarget = null;
@@ -65966,12 +65982,12 @@ if (printing) printed.push(svg);
 if (!job.formats.length) continue;
 const request = { dir, name: job.name, formats: job.formats, svg };
 if (job.formats.includes('png')) request.png = await svgToPngDataUrl(svg, exportPngScale(pngDpi), { dpi: pngDpi });
-if (job.formats.includes('pdf')) request.pdfPng = await svgToPngDataUrl(svg, PDF_FALLBACK_PNG_SCALE);
+if (job.formats.includes('pdf')) request.pdfPng = await pdfFallbackPng(svg);
 if (!await write(request)) return;
 }
 if (onePdf) {
 const pdfPngPages = [];
-for (const page of pages) pdfPngPages.push(await svgToPngDataUrl(page, PDF_FALLBACK_PNG_SCALE));
+for (const page of pages) pdfPngPages.push(await pdfFallbackPng(page));
 if (!await write({ dir, name, formats: ['pdf'], svg: pages[0], pdfPages: pages, pdfPngPages })) return;
 }
 if (paths.length) logLine(`Exported ${fileNames(paths)} to ${displayPath(folder)}.`);
@@ -66121,10 +66137,7 @@ await printPdf({ svgs: [svg] }, name);
 return;
 }
 const request = { dir, name, formats, svg };
-if (formats.includes('pdf')) {
-const { width, height } = svgPixelSize(svg);
-request.pdfPng = await svgToPngDataUrl(svg, Math.min(PDF_FALLBACK_PNG_SCALE, PDF_FALLBACK_MAX_PX / Math.max(width, height)));
-}
+if (formats.includes('pdf')) request.pdfPng = await pdfFallbackPng(svg, PDF_FALLBACK_MAX_PX);
 const result = await writeExportFiles(request, { prepared });
 if (!result) {
 report('Export canceled.');
@@ -84199,7 +84212,7 @@ return value && typeof value === 'object' ? value : null;
 return null;
 }
 }
-async function save(target = {}, state, { overwrite = false, force = false, savePoint = false, historyBase = null, baseRevision = null } = {}) {
+async function save(target = {}, state, { overwrite = false, existing = false, force = false, savePoint = false, historyBase = null, baseRevision = null } = {}) {
 await ready;
 const stamped = (name, previous) => {
 const next = { ...state, names: nextSavedNames(state?.names, name) };
@@ -84209,6 +84222,11 @@ return history ? { ...next, history } : next;
 };
 const contentFor = (saved) => `${JSON.stringify(saved, null, 2)}\n`;
 let record = target.path ? recordFor(target.path) : null;
+if (existing) {
+if (!record?.handle) throw Object.assign(new Error('the document has no file'), { status: 404 });
+await requireAccess(record, 'readwrite', true);
+try { await record.handle.getFile(); } catch (error) { throw missingFile(error, `${record.name}.json`); }
+}
 const name = validDocumentName(target.name || record?.name || documentNameFromFile({ name: browserName(target.path) })) || 'circuit';
 if (!record && writable() && (!target.dir || target.dir === folder.name)) {
 await requireAccess(null, 'readwrite', true);
@@ -84474,9 +84492,9 @@ reveal: (path) => httpJson(fetchImpl, '/api/reveal', jsonBody('POST', { path }))
 load: (path, { ifNoneMatch, open = false } = {}) => httpJson(fetchImpl, `/api/document?${query({ path, ...(open ? { open: '1' } : {}) })}`, {
 ...(ifNoneMatch ? { headers: { 'If-None-Match': ifNoneMatch } } : {}),
 }),
-save: (target, state, { overwrite = false, savePoint = false, historyBase = null, baseRevision = null, force = false } = {}) => httpJson(fetchImpl, '/api/document', jsonBody('PUT', {
+save: (target, state, { overwrite = false, existing = false, savePoint = false, historyBase = null, baseRevision = null, force = false } = {}) => httpJson(fetchImpl, '/api/document', jsonBody('PUT', {
 ...target, state, overwrite, ...(savePoint ? { savePoint: true } : {}), ...(typeof historyBase === 'string' ? { historyBase } : {}),
-...(typeof baseRevision === 'string' ? { baseRevision } : {}), ...(force ? { force: true } : {}),
+...(typeof baseRevision === 'string' ? { baseRevision } : {}), ...(force ? { force: true } : {}), ...(existing ? { existing: true } : {}),
 })),
 delete: (path) => httpJson(fetchImpl, `/api/document?${query({ path })}`, { method: 'DELETE' }),
 active: () => httpJson(fetchImpl, '/api/active'),

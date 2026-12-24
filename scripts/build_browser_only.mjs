@@ -20,7 +20,8 @@ const ENTRY = join(ROOT, 'src', 'web', 'main.js');
 // file cannot load a worker script, but it can start one from the bundle's
 // source.
 const WORKER_ENTRY = join(ROOT, 'src', 'web', 'optimize-worker.js');
-const OUTPUT_DIR = join(ROOT, 'browser-only');
+// A folder as an argument: the test builds there and compares (test/browser-only-build.test.js).
+const OUTPUT_DIR = process.argv[2] || join(ROOT, 'browser-only');
 let modules = new Map();
 
 function moduleId(file) {

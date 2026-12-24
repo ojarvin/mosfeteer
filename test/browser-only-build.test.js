@@ -2,6 +2,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { access, readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
+import { execFile } from 'node:child_process';
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 
 // The generated browser-only bundle, with its modules reachable but the DOM
 // entry point left unrun.
@@ -110,5 +116,20 @@ test('the service worker stores the files that the page of its version loads', a
   assert.equal(manifest.display, 'standalone');
   for (const file of [...files, ...manifest.icons.map(({ src }) => src), html.match(/apple-touch-icon" href="([^"]+)"/)[1]]) {
     await access(new URL(`../browser-only/${file.split('?')[0]}`, import.meta.url));
+  }
+});
+
+test('browser-only/ is the build of the present source (npm run browser-only)', async () => {
+  const committed = fileURLToPath(new URL('../browser-only', import.meta.url));
+  const built = await mkdtemp(join(tmpdir(), 'mosfeteer-build-'));
+  try {
+    await promisify(execFile)(process.execPath, [fileURLToPath(new URL('../scripts/build_browser_only.mjs', import.meta.url)), built]);
+    const files = (await readdir(built, { recursive: true, withFileTypes: true })).filter((entry) => entry.isFile()).map((entry) => join(entry.parentPath ?? entry.path, entry.name).slice(built.length + 1));
+    assert.ok(files.length > 5);
+    const stale = [];
+    for (const file of files) if (!(await readFile(join(built, file))).equals(await readFile(join(committed, file)).catch(() => Buffer.alloc(0)))) stale.push(file);
+    assert.deepEqual(stale, [], 'run npm run browser-only, and commit the result');
+  } finally {
+    await rm(built, { recursive: true, force: true });
   }
 });
