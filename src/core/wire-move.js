@@ -95,7 +95,8 @@ export function moveWireSegment(circuit, net, point, to, { evaluate }) {
   if (!hit) throw new Error(`no straight segment of ${net.id} passes through (${p.x},${p.y})`);
   const breaks = managedWireBreaks(net);
   const run = wireRunAt(hit.pts, hit.segment, breaks);
-  const before = JSON.stringify({ route: net.route, branches: net.branches, junctions: net.junctions });
+  const before = JSON.stringify({ route: net.route, branches: net.branches, junctions: net.junctions, wireStyles: net.wireStyles });
+  const pathsBefore = net.paths();
   const overlapsBefore = new Set(crossNetOverlaps([...circuit.nets.values()].map((n) => ({ id: n.id, paths: n.paths() })))
     .map((o) => [o.key.split(':')[0], o.otherKey.split(':')[0]].sort().join('|')));
   const bodyBefore = new Set(wireBodyIssues(evaluate, circuit, net.id));
@@ -112,11 +113,13 @@ export function moveWireSegment(circuit, net, point, to, { evaluate }) {
     net.route = saved.route;
     net.branches = saved.branches;
     net.junctions = saved.junctions;
+    net.wireStyles = saved.wireStyles;
     circuit.syncJunctionSolders();
   };
   const reached = moveManagedWireRun(circuit, live, snap(to));
   if (reached === run.val) throw new Error(`the ${run.orient === 'h' ? 'horizontal' : 'vertical'} run at ${run.val} cannot move to ${snap(to)}: a neighboring run or a pin is in the way`);
   if (net.branches?.length) net.route = net.branches[0].map((q) => ({ ...q }));
+  circuit._reanchorWireArrowheads(net, pathsBefore, net.paths());
   circuit._reduceNet(net);
   circuit.syncJunctionSolders();
   const collision = crossNetOverlaps([...circuit.nets.values()].map((n) => ({ id: n.id, paths: n.paths() })))

@@ -19,7 +19,7 @@ import { collapseCollinear } from './wireedit.js';
 import { busGroupName, busGroupsWithin, busWidth, isBusName, netNameParts, netNameSpelling, netNamesConnect } from './bus.js';
 import { DEFAULT_INK, LABEL_FONT_SIZES, TABLE_RULE_ROOM_EM, colorToken, labelFontSize, strokeWidth } from './style.js';
 import { cloneLiteralPath, clonePath, crossNetOverlaps, hasPositiveBranchOverlap, joinBranchEnds, junctionPoints, normalizePath, pathLength, pointOnPath, reduceBranches, samePolylineSet, splitBranchAt, splitByComponent, validateWiring, wireSegments } from './wiring.js';
-import { bentPolyline, curvedArrowGeometry, defaultArrowhead, normalizeArrowhead, polylineArrowheadStyles, polylineArrowheadValue, timingBreakGeometry } from './line-style.js';
+import { arrowheadEnds, arrowheadOf, bentPolyline, curvedArrowGeometry, defaultArrowhead, normalizeArrowhead, polylineArrowheadStyles, polylineArrowheadValue, timingBreakGeometry } from './line-style.js';
 import { SWITCH_TYPES, beatsFromJSON, beatsToJSON, renameBeatHighlightKey, renameBeatObject, carryBeatSwitchKey, isTexSource, samePhase, switchGroupKey, switchKeyFor, switchState, switchesOf, complementSwitches, invertBeatSwitchKey } from './beats.js';
 import { TRANSFER_FUNCTION_ROLE, TRANSFER_FUNCTION_TYPES, ditherValueText, gainDisplay, gainFitsInside, isCoefficientBlock, isRateChanger, parseDither, parseGain, parseLevels, parseRate, parseTone, readTransferFunction, toneValueText, transferFunctionDisplay, transferFunctionLines } from './transfer-function.js';
 import { normalizePartsTable, partsTableKey, partsTableLayout } from './parts-table.js';
@@ -340,6 +340,26 @@ function charWidth(c) {
   if (_NARROW_SET.has(c)) return _UNIT * 0.5;
   if (_WIDE_SET.has(c) || (c >= 'A' && c <= 'Z')) return _UNIT * 1.1;
   return _UNIT;
+}
+
+/** The style of a wire segment `a`-`b` on the piece of it from `start` to
+ *  `end`, in the same or the opposite direction. An arrowhead stays at its
+ *  end of the segment. */
+function styleOfPiece(style, { a, b }, start, end) {
+  if (style.arrowhead === undefined) return { ...style };
+  const heads = arrowheadEnds(style.arrowhead);
+  const headAt = (point) => (heads.start && samePoint(point, a)) || (heads.end && samePoint(point, b));
+  return { ...style, arrowhead: arrowheadOf(headAt(start), headAt(end)) };
+}
+
+/** The length that two segments on one straight line have in common. */
+function sharedLength(a, b, c, d) {
+  const [dx, dy] = [b.x - a.x, b.y - a.y];
+  const length = Math.hypot(dx, dy);
+  const off = (p) => dx * (p.y - a.y) - dy * (p.x - a.x);
+  if (!length || off(c) || off(d)) return 0;
+  const along = (p) => (dx * (p.x - a.x) + dy * (p.y - a.y)) / length;
+  return Math.min(length, Math.max(along(c), along(d))) - Math.max(0, Math.min(along(c), along(d)));
 }
 
 /** Whether a block's caption goes past its body: `{ w, h }` of the text, by the
@@ -5265,7 +5285,7 @@ export class Circuit {
     if (moved === 'refresh') {
       // A refresh can fail, but it never erases a route that was valid
       // merely because the new layout is unroutable.
-      return this._layoutNetFresh(net, env, previousPaths, { resync: false }) || this._rerouteFailure(net, moved);
+      return this._layoutNetFresh(net, env, previousPaths, moved, { resync: false }) || this._rerouteFailure(net, moved);
     }
     // A complete same-delta set move is a rigid translation, including
     // junction-ending branches whose second endpoint cannot be classified as
@@ -5319,7 +5339,7 @@ export class Circuit {
           x: p.x + delta.dx,
           y: p.y + delta.dy,
         }));
-        return this._rerouted(net, previousPaths);
+        return this._rerouted(net, previousPaths, moved);
       }
     }
     // A pin can be on the middle of a branch. The branch ends there
@@ -5362,13 +5382,13 @@ export class Circuit {
       // row another arm has just moved onto (a same-net overlap); only then
       // lay the net out again from the terminals it now has.
       if (following.size && (rerouted.some((b) => !b) || hasPositiveBranchOverlap(rerouted, net.allowDiagonal)) &&
-          this._layoutNetFresh(net, env, previousPaths)) return true;
+          this._layoutNetFresh(net, env, previousPaths, moved)) return true;
       if (rerouted.some((b) => !b)) {
         return this._layoutTurned(net, env, previousPaths, moved, drawnJunctions) || this._rerouteFailure(net, moved);
       }
       net.branches = rerouted.map((p) => clonePath(p, net.allowDiagonal));
       net.route = net.branches[0] ? clonePath(net.branches[0], net.allowDiagonal) : null;
-      if (moved && moved.size > 0) this._pruneDanglingBranches(net);
+      if (moved && moved.size > 0) previousPaths = this._pruneDanglingBranches(net, previousPaths);
       // The new wire can start along the wire that stays.
       if (parted.size && hasPositiveBranchOverlap(net.branches || [], net.allowDiagonal)) this._reduceNet(net);
       this._resyncJunctions(net);
@@ -5380,9 +5400,9 @@ export class Circuit {
         net.junctions = drawn.junctions;
         net.wireStyles = drawn.wireStyles;
         if (this._splitBranchesAt(net, drawn.junctions)) return this.rerouteNet(net, moved);
-        return this._layoutNetFresh(net, env, previousPaths) || this._rerouteFailure(net, moved);
+        return this._layoutNetFresh(net, env, previousPaths, moved) || this._rerouteFailure(net, moved);
       }
-      return this._rerouted(net, previousPaths);
+      return this._rerouted(net, previousPaths, moved);
     }
     if (net.route && net.route.length >= 2) {
       const rerouted = this._reroutePolyline(net, net.route, moved, env);
@@ -5390,9 +5410,9 @@ export class Circuit {
         return this._layoutTurned(net, env, previousPaths, moved) || this._rerouteFailure(net, moved);
       }
       net.route = clonePath(rerouted, net.allowDiagonal);
-      if (moved && moved.size > 0) this._pruneDanglingBranches(net);
+      if (moved && moved.size > 0) previousPaths = this._pruneDanglingBranches(net, previousPaths);
       this._resyncJunctions(net);
-      return this._rerouted(net, previousPaths);
+      return this._rerouted(net, previousPaths, moved);
     }
     // A one-terminal net can own a deliberate wire stub. Never erase that
     // geometry merely because it has no second electrical endpoint yet.
@@ -5404,13 +5424,13 @@ export class Circuit {
     // No drawn shape to preserve: lay out fresh from the anchors.
     const laidOut = this._layoutFresh(net, anchors, env);
     if (!laidOut) return this._rerouteFailure(net, moved);
-    return this._rerouted(net, previousPaths);
+    return this._rerouted(net, previousPaths, moved);
   }
 
   /** A net rerouted: its arrowheads on the paths it now has, its labels on
    *  its wire, and its part of the component edit done. */
-  _rerouted(net, previousPaths) {
-    this._reanchorWireArrowheads(net, previousPaths, net.paths());
+  _rerouted(net, previousPaths, moved) {
+    this._reanchorWireArrowheads(net, previousPaths, net.paths(), null, moved);
     this._repairNetLabels(net);
     this._completeComponentEdit(net.id);
     return true;
@@ -5418,12 +5438,32 @@ export class Circuit {
 
   /** Keep segment-local arrowheads attached to a branch's logical endpoints
    * when component movement inserts, removes, or reroutes bend segments. */
-  _reanchorWireArrowheads(net, previousPaths = [], nextPaths = [], savedStyles = null) {
+  _reanchorWireArrowheads(net, previousPaths = [], nextPaths = [], savedStyles = null, moved = null) {
     const sourceStyles = savedStyles || net.wireStyles || {};
     const rebuilt = { ...sourceStyles };
+    const pins = net.terminals.map((terminal) => this._pinBefore(terminal, moved instanceof Map ? moved : new Map())).filter(Boolean);
+    const pinOf = (point, time) => pins.findIndex((pin) => samePoint(pin[time], point));
+    // A new layout can have its branches in a different order. An arrowhead
+    // at a pin then goes to the branches that now end at this pin.
+    const headedPins = new Set();
     for (const [branch, previous] of previousPaths.entries()) {
       const current = nextPaths[branch];
-      if (!previous || previous.length < 2 || !current || current.length < 2) continue;
+      if (!previous || previous.length < 2) continue;
+      const pinsBefore = [previous[0], previous.at(-1)].map((point) => pinOf(point, 'before'));
+      const pinsNow = current?.length >= 2 ? [current[0], current.at(-1)].map((point) => pinOf(point, 'now')) : [];
+      if (pinsBefore.some((pin, end) => pin >= 0 && pin !== pinsNow[end])) {
+        const heads = arrowheadEnds(polylineArrowheadValue(sourceStyles, branch, previous));
+        if (heads.start) headedPins.add(pinsBefore[0]);
+        if (heads.end) headedPins.add(pinsBefore[1]);
+        for (const key of Object.keys(rebuilt)) {
+          if (!key.startsWith(`${branch}:`) || rebuilt[key].arrowhead === undefined) continue;
+          const { arrowhead: _, ...look } = rebuilt[key];
+          if (Object.keys(look).length) rebuilt[key] = look;
+          else delete rebuilt[key];
+        }
+        continue;
+      }
+      if (!current || current.length < 2) continue;
       const hasArrowheadStyle = Array.from({ length: previous.length - 1 }, (_, index) =>
         sourceStyles[`${branch}:${index + 1}`]?.arrowhead !== undefined).some(Boolean);
       if (!hasArrowheadStyle) continue;
@@ -5439,7 +5479,28 @@ export class Circuit {
       const value = polylineArrowheadValue(sourceStyles, branch, previous, net.style?.arrowhead);
       Object.assign(rebuilt, polylineArrowheadStyles(branchStyles, branch, current, value));
     }
+    headedPins.delete(-1);
     net.wireStyles = rebuilt;
+    this._addArrowheads(net, [...headedPins].map((pin) => pins[pin].now));
+  }
+
+  /** Put an arrowhead at each of `points` on the branches that end there. */
+  _addArrowheads(net, points) {
+    if (!points.length) return;
+    const isHeaded = (end) => points.some((point) => samePoint(point, end));
+    for (const [branch, path] of net.paths().entries()) {
+      const heads = arrowheadEnds(polylineArrowheadValue(net.wireStyles, branch, path));
+      const [start, end] = [isHeaded(path[0]), isHeaded(path.at(-1))];
+      if (start || end) net.wireStyles = polylineArrowheadStyles(net.wireStyles, branch, path, arrowheadOf(heads.start || start, heads.end || end));
+    }
+  }
+
+  /** The ends of the net's branches that have an arrowhead of their style. */
+  _arrowheadPoints(net) {
+    return net.paths().flatMap((path, branch) => {
+      const { start, end } = arrowheadEnds(polylineArrowheadValue(net.wireStyles, branch, path));
+      return [...(start ? [path[0]] : []), ...(end ? [path.at(-1)] : [])];
+    });
   }
 
   /** Lay a net out from its terminals without consulting any existing route. */
@@ -5537,7 +5598,7 @@ export class Circuit {
     });
     if (!turned) return false;
     net.junctions = junctions;
-    return this._layoutNetFresh(net, env, previousPaths);
+    return this._layoutNetFresh(net, env, previousPaths, moved);
   }
 
   _rerouteFailure(net, moved) {
@@ -5757,13 +5818,15 @@ export class Circuit {
    *  shared by >= 2 branches. Only called after an actual component move (a
    *  non-empty `moved` map); wire-run drags never invoke it. Nets with fewer
    *  than 2 terminals are left alone (the deliberate one-terminal wire stub
-   *  keeps its geometry), and for valid nets this is a no-op. */
-  _pruneDanglingBranches(net) {
-    if (net.terminals.length < 2) return;
+   *  keeps its geometry), and for valid nets this is a no-op. The styles of
+   *  the other branches, and their entries of `previousPaths` (returned), stay
+   *  with them. */
+  _pruneDanglingBranches(net, previousPaths) {
+    if (net.terminals.length < 2) return previousPaths;
     const paths = net.branches && net.branches.length
       ? net.branches
       : net.route && net.route.length >= 2 ? [net.route] : [];
-    if (paths.length === 0) return;
+    if (paths.length === 0) return previousPaths;
     const terminalKeys = new Set(
       net.terminals
         .map((t) => this.components.get(t.comp)?.terminalWorld(t.term))
@@ -5780,16 +5843,22 @@ export class Circuit {
     };
     const attached = (p) => terminalKeys.has(`${p.x},${p.y}`) || junctionKeys.has(`${p.x},${p.y}`) || countAt(p) >= 2;
     const kept = paths.filter((b) => attached(b[0]) && attached(b[b.length - 1]));
-    if (kept.length === paths.length) return;
+    if (kept.length === paths.length) return previousPaths;
+    const indexes = kept.map((path) => paths.indexOf(path));
+    net.wireStyles = Object.fromEntries(Object.entries(net.wireStyles).flatMap(([key, style]) => {
+      const [branch, segment] = key.split(':').map(Number);
+      return indexes.includes(branch) ? [[`${indexes.indexOf(branch)}:${segment}`, style]] : [];
+    }));
     if (kept.length === 0) {
       net.branches = null;
       net.route = null;
       net.junctions = [];
-      return;
+      return [];
     }
     net.branches = kept.map((p) => clonePath(p, net.allowDiagonal));
     net.route = clonePath(kept[0], net.allowDiagonal);
     net.junctions = this._netJunctions(net, kept);
+    return indexes.map((index) => previousPaths[index]);
   }
 
   /** A junction is where the drawn arms actually meet. Re-anchoring a net's
@@ -5874,7 +5943,7 @@ export class Circuit {
    * when carrying its junctions along a move cannot keep its drawn shape
    * (then, `resync`, its junctions are read again from the new paths).
    * Returns false, the net as it was, when that is unroutable too. */
-  _layoutNetFresh(net, env, previousPaths, { resync = true } = {}) {
+  _layoutNetFresh(net, env, previousPaths, moved, { resync = true } = {}) {
     const previous = {
       branches: net.branches?.map((p) => clonePath(p, net.allowDiagonal)) || null,
       route: net.route?.length >= 2 ? clonePath(net.route, net.allowDiagonal) : null,
@@ -5890,12 +5959,12 @@ export class Circuit {
     const worse = laidOut && netUnroutedPins(this, net).length > unrouted;
     if (laidOut && !worse) {
       if (resync) this._resyncJunctions(net);
-      return this._rerouted(net, previousPaths);
+      return this._rerouted(net, previousPaths, moved);
     }
     net.branches = previous.branches;
     net.route = previous.route;
     net.junctions = previous.junctions;
-    return worse ? this._rerouted(net, previousPaths) : false;
+    return worse ? this._rerouted(net, previousPaths, moved) : false;
   }
 
   resolveTerm(ref) {
@@ -6077,13 +6146,7 @@ export class Circuit {
     keep.allowDiagonal = keep.allowDiagonal || net.allowDiagonal || !!targetNet?.allowDiagonal;
     if (targetNet && targetNet !== net) this._mergeNets(keep, [net], unique, { allowNameConflict: true });
     else keep.terminals = unique;
-    const merged = allEntries.flatMap((entry, index) => {
-      if (!terminal && index < targetEntries.length) {
-        const split = splitBranchAt(entry.points, targetPoint, keep.allowDiagonal);
-        if (split) return split;
-      }
-      return [clonePath(entry.points, keep.allowDiagonal)];
-    });
+    const merged = this._splitBranchesPreservingStyles(keep, allEntries.map((entry) => clonePath(entry.points, keep.allowDiagonal)), terminal ? [] : [targetPoint]);
     keep.branches = merged;
     keep.route = merged[0] ? clonePath(merged[0], keep.allowDiagonal) : null;
     keep.junctions = this._netJunctions(keep, merged);
@@ -6125,6 +6188,7 @@ export class Circuit {
         route: net.route ? clonePath(net.route, net.allowDiagonal) : null,
         branches: net.branches ? net.branches.map((p) => clonePath(p, net.allowDiagonal)) : null,
         junctions: net.junctions.map((p) => ({ ...p })),
+        wireStyles: { ...net.wireStyles },
       })),
       labels: [...this.labels].map(([id, label]) => ({
         id,
@@ -6151,6 +6215,7 @@ export class Circuit {
       net.route = saved.route ? clonePath(saved.route, net.allowDiagonal) : null;
       net.branches = saved.branches ? saved.branches.map((p) => clonePath(p, net.allowDiagonal)) : null;
       net.junctions = saved.junctions.map((p) => ({ ...p }));
+      net.wireStyles = { ...saved.wireStyles };
       this.nets.set(saved.id, net);
     }
     this.labels.clear();
@@ -6270,6 +6335,17 @@ export class Circuit {
     }
     if (options.allowNameConflict) this._recordNetNameWarning(primary, sources);
     primary.name = name;
+    // Each caller puts the branches of the sources one after the other.
+    let offset = 0;
+    const wireStyles = {};
+    for (const source of sources) {
+      for (const [key, style] of Object.entries(source.wireStyles)) {
+        const [branch, segment] = key.split(':').map(Number);
+        wireStyles[`${offset + branch}:${segment}`] = { ...style };
+      }
+      offset += this._explicitBranches(source).length;
+    }
+    primary.wireStyles = wireStyles;
     if (sources.some((source) => source.analysis?.acGround || source.analysis?.role === 'dc-bias')) {
       primary.analysis = { ...(primary.analysis || {}), role: 'dc-bias', acGround: true };
     }
@@ -6633,7 +6709,11 @@ export class Circuit {
       .flatMap(({ a, b }) => [a, b]);
     const reduced = reduceBranches(paths, [...terminals, ...styleAnchors], net.allowDiagonal);
     if (!reduced.length || samePolylineSet(paths, reduced)) return;
+    const headedPins = this._arrowheadPoints(net).filter((point) => terminals.some((pin) => samePoint(pin, point)));
     this._installRestyledBranches(net, reduced, styledSegments);
+    // The wire to a pin that had an arrowhead can be a different one now.
+    const headed = this._arrowheadPoints(net);
+    this._addArrowheads(net, headedPins.filter((pin) => !headed.some((point) => samePoint(point, pin))));
     net.junctions = this._netJunctions(net, net.branches);
   }
 
@@ -6654,46 +6734,28 @@ export class Circuit {
       .sort((a, b) => a.branch - b.branch || a.segment - b.segment || a.order - b.order);
   }
 
+  /** Put `paths` on the net. Each segment takes the style of the old segment
+   *  that it covers the most, and the arrowheads at its own ends. */
   _installRestyledBranches(net, paths, styledSegments) {
-    const onSegment = (p, a, b) =>
-      (b.x - a.x) * (p.y - a.y) === (b.y - a.y) * (p.x - a.x) &&
-      p.x >= Math.min(a.x, b.x) && p.x <= Math.max(a.x, b.x) &&
-      p.y >= Math.min(a.y, b.y) && p.y <= Math.max(a.y, b.y);
-    const styledPoints = styledSegments.flatMap(({ a, b }) => [a, b]);
-    // Keep style boundaries as vertices of a path, but never as separate
-    // branches.  A color/dash/arrowhead boundary is not an electrical
-    // junction; retaining it in the polyline is enough for per-segment
-    // rendering and keeps ordinary elbows connected.
-    const restyledPaths = paths.map((path) => {
-      const expanded = [path[0]];
+    const branches = paths.map((p) => clonePath(p, net.allowDiagonal));
+    net.branches = branches.length ? branches : null;
+    net.route = branches.length ? clonePath(branches[0], net.allowDiagonal) : null;
+    net.wireStyles = {};
+    branches.forEach((path, branch) => {
       for (let i = 1; i < path.length; i++) {
-        const a = path[i - 1];
-        const b = path[i];
-        const dx = b.x - a.x;
-        const dy = b.y - a.y;
-        const boundaries = styledPoints
-          .filter((point) => !samePoint(point, a) && !samePoint(point, b) && onSegment(point, a, b))
-          .sort((left, right) =>
-            ((left.x - a.x) * dx + (left.y - a.y) * dy) -
-            ((right.x - a.x) * dx + (right.y - a.y) * dy));
-        for (const point of boundaries) {
-          if (!samePoint(expanded.at(-1), point)) expanded.push({ ...point });
-        }
-        if (!samePoint(expanded.at(-1), b)) expanded.push({ ...b });
-      }
-      return expanded;
-    });
-    const rebuiltStyles = {};
-    restyledPaths.forEach((path, branch) => {
-      for (let i = 1; i < path.length; i++) {
-        const match = styledSegments.find(({ a, b }) =>
-          onSegment(path[i - 1], a, b) && onSegment(path[i], a, b));
-        if (match) rebuiltStyles[`${branch}:${i}`] = { ...match.style };
+        const [start, end] = [path[i - 1], path[i]];
+        const covered = styledSegments
+          .map((segment) => ({ segment, shared: sharedLength(start, end, segment.a, segment.b) }))
+          .filter(({ shared }) => shared > 0)
+          .sort((p, q) => q.shared - p.shared);
+        if (!covered.length) continue;
+        const styles = covered.map(({ segment }) => styleOfPiece(segment.style, segment, start, end));
+        const heads = styles.filter(({ arrowhead }) => arrowhead !== undefined).map(({ arrowhead }) => arrowheadEnds(arrowhead));
+        const style = { ...styles[0] };
+        if (heads.length) style.arrowhead = arrowheadOf(heads.some((head) => head.start), heads.some((head) => head.end));
+        net.wireStyles[`${branch}:${i}`] = style;
       }
     });
-    net.wireStyles = rebuiltStyles;
-    net.branches = restyledPaths.map((p) => clonePath(p, net.allowDiagonal));
-    net.route = clonePath(restyledPaths[0], net.allowDiagonal);
   }
 
   /** Topology growth keeps authored branches, but a new branch that merely
@@ -6725,13 +6787,6 @@ export class Circuit {
       (b.x - a.x) * (p.y - a.y) === (b.y - a.y) * (p.x - a.x) &&
       p.x >= Math.min(a.x, b.x) && p.x <= Math.max(a.x, b.x) &&
       p.y >= Math.min(a.y, b.y) && p.y <= Math.max(a.y, b.y);
-    const splitArrowhead = (style, originalStart, originalEnd, pieceStart, pieceEnd) => {
-      if (style.arrowhead === undefined) return { ...style };
-      const value = normalizeArrowhead(style.arrowhead);
-      const start = (value === 'start' || value === 'both') && same(pieceStart, originalStart);
-      const end = (value === 'end' || value === 'both') && same(pieceEnd, originalEnd);
-      return { ...style, arrowhead: start && end ? 'both' : start ? 'start' : end ? 'end' : 'none' };
-    };
     const entries = [];
     for (const [branch, path] of paths.entries()) {
       const split = splitPoints
@@ -6752,7 +6807,7 @@ export class Circuit {
           const source = sourceStyles[`${branch}:${sourceSegment}`];
           if (!source) continue;
           styles[segment] = splitSegment === sourceSegment
-            ? splitArrowhead(source, path[sourceSegment - 1], path[sourceSegment], a, b)
+            ? styleOfPiece(source, { a: path[sourceSegment - 1], b: path[sourceSegment] }, a, b)
             : { ...source };
         }
         entries.push({ points, styles });
@@ -6842,34 +6897,16 @@ export class Circuit {
     const primary = nets.find((net) => name && canonicalNetName(net.name) === name) || nets[0];
     const others = nets.filter((net) => net !== primary);
     const allowDiagonal = nets.some((net) => net.allowDiagonal);
-    const splitAtPoint = (path) => {
-      const pieces = [];
-      let current = [path[0]];
-      for (let i = 1; i < path.length; i++) {
-        if (onInterior(path[i - 1], path[i])) {
-          current.push({ ...p });
-          pieces.push(current);
-          current = [{ ...p }];
-        }
-        current.push(path[i]);
-        if (samePoint(path[i], p) && i < path.length - 1) {
-          pieces.push(current);
-          current = [{ ...p }];
-        }
-      }
-      pieces.push(current);
-      return pieces.filter((piece) => piece.length >= 2)
-        .map((piece) => clonePath(piece, allowDiagonal));
-    };
     const junctions = nets.flatMap((net) => net.junctions);
     const uniquePoints = (points) => points.filter((q, index, all) => all.findIndex((other) => samePoint(other, q)) === index);
-    const branches = nets.flatMap((net) => this._explicitBranches(net)).flatMap(splitAtPoint);
+    const branches = [primary, ...others].flatMap((net) => this._explicitBranches(net));
     this._mergeNets(primary, others, null, { allowNameConflict: true });
     primary.name = name;
     primary.allowDiagonal = allowDiagonal;
     primary.branches = branches;
-    primary.route = branches.length ? clonePath(branches[0], allowDiagonal) : null;
-    primary.junctions = uniquePoints([...this._netJunctions(primary, branches), ...junctions, p]);
+    this._splitBranchesAt(primary, [p]);
+    primary.route = clonePath(primary.branches[0], allowDiagonal);
+    primary.junctions = uniquePoints([...this._netJunctions(primary, primary.branches), ...junctions, p]);
     this._syncJoinedNet(primary);
     return primary;
   }
@@ -7311,7 +7348,9 @@ export class Circuit {
    *  that a fresh layout of its pins draws (for two pins, also the editor's
    *  centred route between them, either way round). */
   _routerMade(net) {
-    if (net.allowDiagonal || Object.keys(net.wireStyles || {}).length || net.terminals.length < 2) return false;
+    // An arrowhead goes with its pin to a new layout.
+    const styled = Object.values(net.wireStyles).some((style) => Object.keys(style).some((key) => key !== 'arrowhead'));
+    if (net.allowDiagonal || styled || net.terminals.length < 2) return false;
     const anchors = net.terminalWorlds().filter(Boolean);
     if (anchors.length !== net.terminals.length) return false;
     const drawn = unitEdges(net.paths());
@@ -7474,8 +7513,7 @@ export class Circuit {
       if (last.length > 1) next.push(last);
     }
     if (next.length === 0) return this.removeNet(net);
-    net.branches = next.map((p) => clonePath(p, net.allowDiagonal));
-    net.route = net.branches?.[0] ? clonePath(net.branches[0], net.allowDiagonal) : null;
+    this._installRestyledBranches(net, next, this._styledSegments(net, paths));
     net.junctions = this._netJunctions(net, next);
     // Cut apart, the pieces are separate signals: the name stays with the
     // piece its label, port, or rail gives it to, and the rest are unnamed
@@ -7525,8 +7563,7 @@ export class Circuit {
     if (next.length === 0) {
       this.removeNet(net);
     } else {
-      net.branches = next.map((p) => clonePath(p, net.allowDiagonal));
-      net.route = clonePath(net.branches[0], net.allowDiagonal);
+      this._installRestyledBranches(net, next, this._styledSegments(net, paths));
       net.junctions = this._netJunctions(net, next);
       this._keepSplitNameAtSource(this._splitDisconnectedNet(net));
     }
@@ -7632,10 +7669,10 @@ export class Circuit {
     }
     // The net's terminals are regrouped, so a name clash from merging them is gone.
     this.netNameWarnings = this.netNameWarnings.filter((warning) => warning.netId !== net.id);
+    const styledSegments = this._styledSegments(net, paths);
     const apply = (n, comp) => {
       n.terminals = comp.terminals.map(({ comp, term }) => ({ comp, term }));
-      n.branches = comp.paths.length ? comp.paths.map((p) => clonePath(p, n.allowDiagonal)) : null;
-      n.route = n.branches && n.branches.length ? clonePath(n.branches[0], n.allowDiagonal) : null;
+      this._installRestyledBranches(n, comp.paths, styledSegments);
       n.junctions = this._netJunctions(n, comp.paths);
       // Wire that no pin reaches stays until it is deleted.
       if (!n.terminals.length) n.preserveEmpty = true;
@@ -7645,6 +7682,8 @@ export class Circuit {
     for (let i = 1; i < components.length; i++) {
       const child = this._createNet(net.name);
       child.allowDiagonal = net.allowDiagonal;
+      child.style = { ...net.style };
+      child.drawOrder = net.drawOrder;
       apply(child, components[i]);
       children.push(child);
     }

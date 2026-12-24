@@ -5,7 +5,7 @@
  * gets one automatically, in the direction of the wiring (`wireDirection`).
  */
 
-import { arrowheadEnds, polylineArrowheadStyles, polylineArrowheadValue } from './line-style.js';
+import { arrowheadEnds, arrowheadOf, polylineArrowheadStyles, polylineArrowheadValue } from './line-style.js';
 import { roomyType } from './components/categories.js';
 import { samePoint } from './geometry.js';
 import { TRANSFER_FUNCTION_TYPES } from './transfer-function.js';
@@ -55,8 +55,7 @@ export function setPinArrowhead(circuit, ref, on = true) {
     const heads = headsOf(net, each);
     const start = each.start ? on : heads.start;
     const end = each.end ? on : heads.end;
-    const value = start && end ? 'both' : start ? 'start' : end ? 'end' : 'none';
-    net.wireStyles = polylineArrowheadStyles(net.wireStyles, each.branch, each.path, value);
+    net.wireStyles = polylineArrowheadStyles(net.wireStyles, each.branch, each.path, arrowheadOf(start, end));
   }
   return pin;
 }
