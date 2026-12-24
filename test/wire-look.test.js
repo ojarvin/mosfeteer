@@ -82,3 +82,17 @@ test('a mirrored part gets a wire to each pin when the old wire of one net was i
   assert.doesNotMatch(runCommand(circuit, 'mirror S1 x').text, /no room/);
   assert.deepEqual(evaluate(circuit).issues, []);
 });
+
+test('a part with a wire at each side mirrors and turns by 180 degrees', () => {
+  for (const [type, left, right] of [['resistor', 'a', 'b'], ['gain', 'in', 'out'], ['block', 'left', 'right']]) {
+    for (const command of ['mirror X1 x', 'rotate X1 180']) {
+      const circuit = draw(`add ${type} X1 --at 0 0`, 'add block P --at -480 0', 'add block Q --at 480 0', `connect X1.${left} P.right`, `connect X1.${right} Q.left`);
+      const before = headed(circuit);
+      const pins = [...circuit.nets.values()].map((net) => net.terminals.map(({ comp, term }) => `${comp}.${term}`));
+      runCommand(circuit, command);
+      assert.deepEqual([...circuit.nets.values()].map((net) => net.terminals.map(({ comp, term }) => `${comp}.${term}`)), pins);
+      assert.deepEqual(headed(circuit), before, `${type}: ${command}`);
+      assert.deepEqual(evaluate(circuit).issues.filter(({ kind }) => kind !== 'unconnected-terminal'), []);
+    }
+  }
+});
