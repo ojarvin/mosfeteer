@@ -75918,7 +75918,7 @@ if (!rubberEl || rubberEl.parentNode !== canvasEl) {
 rubberEl = document.createElement('div');
 rubberEl.className = 'rubber-box';
 rubberEl.setAttribute('aria-hidden', 'true');
-rubberEl.innerHTML = '<svg class="rubber-zoom" aria-hidden="true"><rect x="0" y="0" width="100%" height="100%" opacity="0.12" stroke-width="1.4" stroke-dasharray="5 4"/></svg>';
+rubberEl.innerHTML = '<svg class="rubber-line" aria-hidden="true"><rect x="0" y="0" width="100%" height="100%" stroke-width="1.4" stroke-dasharray="5 4"/></svg>';
 canvasEl.appendChild(rubberEl);
 rubberKey = '';
 }

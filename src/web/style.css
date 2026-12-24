@@ -3415,22 +3415,14 @@ body:not(.atlas-mode) .toolbar {
   position: absolute;
   left: 0;
   top: 0;
-  box-sizing: border-box;
-  border: 1.4px dashed var(--accent);
-  background: var(--accent-tint);
   pointer-events: none;
   /* A layer of its own: moving it paints nothing of the drawing again. */
   will-change: transform;
 }
 
-/* The zoom box: the Atlas's (#atlas-zoom-box), drawn by its rect. */
-.canvas .rubber-box.neutral {
-  border: 0;
-  background: none;
-}
-
-.canvas .rubber-box .rubber-zoom {
-  display: none;
+/* A rect draws the box, so its four sides have the same dashes. A dashed CSS
+   border showed only its top and bottom sides on a user's device. */
+.canvas .rubber-box .rubber-line {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -3443,14 +3435,17 @@ body:not(.atlas-mode) .toolbar {
   pointer-events: none;
 }
 
-.canvas .rubber-box.neutral .rubber-zoom {
-  display: block;
+.canvas .rubber-box rect {
+  fill: var(--accent-tint);
+  stroke: var(--accent);
 }
 
-.canvas .rubber-box .rubber-zoom rect,
+/* The zoom box: the Atlas's (#atlas-zoom-box). */
+.canvas .rubber-box.neutral rect,
 #atlas-zoom-box {
   fill: var(--svg-faint);
   stroke: var(--svg-faint);
+  opacity: 0.12;
 }
 
 .canvas .rubber-box[hidden] {

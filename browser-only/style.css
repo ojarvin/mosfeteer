@@ -2704,18 +2704,10 @@ border-bottom-color: transparent;
 position: absolute;
 left: 0;
 top: 0;
-box-sizing: border-box;
-border: 1.4px dashed var(--accent);
-background: var(--accent-tint);
 pointer-events: none;
 will-change: transform;
 }
-.canvas .rubber-box.neutral {
-border: 0;
-background: none;
-}
-.canvas .rubber-box .rubber-zoom {
-display: none;
+.canvas .rubber-box .rubber-line {
 position: absolute;
 inset: 0;
 width: 100%;
@@ -2727,13 +2719,15 @@ border-radius: 0;
 box-shadow: none;
 pointer-events: none;
 }
-.canvas .rubber-box.neutral .rubber-zoom {
-display: block;
+.canvas .rubber-box rect {
+fill: var(--accent-tint);
+stroke: var(--accent);
 }
-.canvas .rubber-box .rubber-zoom rect,
+.canvas .rubber-box.neutral rect,
 #atlas-zoom-box {
 fill: var(--svg-faint);
 stroke: var(--svg-faint);
+opacity: 0.12;
 }
 .canvas .rubber-box[hidden] {
 display: none;

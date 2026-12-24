@@ -27,10 +27,16 @@ describe('editor feel', { skip: browserSkip() }, () => {
       const shown = !!first && !first.hidden;
       canvas.dispatchEvent(new MouseEvent('mousemove', at(220, r.height - 220)));
       const w2 = parseFloat(document.querySelector('#canvas .rubber-box')?.style.width);
+      // One rect with dashes draws the four sides, not a CSS border.
+      const line = first.querySelector('.rubber-line rect');
+      const rect = line.getBoundingClientRect(), whole = first.getBoundingClientRect(), style = getComputedStyle(line);
+      const sides = ['left', 'top', 'right', 'bottom'].every((side) => Math.abs(rect[side] - whole[side]) < 1.5);
+      const drawn = { sides, dashes: line.getAttribute('stroke-dasharray'), stroke: style.stroke !== 'none', opacity: style.opacity, border: getComputedStyle(first).borderLeftStyle };
       window.dispatchEvent(new MouseEvent('mouseup', at(220, r.height - 220)));
-      return { w1, w2, shown };
+      return { w1, w2, shown, drawn };
     })()`);
     assert.ok(box.w1 > 0 && box.shown, JSON.stringify(box));
+    assert.deepEqual(box.drawn, { sides: true, dashes: '5 4', stroke: true, opacity: '1', border: 'none' });
     assert.ok(Math.abs(box.w2 - 2 * box.w1) / box.w1 < 0.1, `twice as far, twice as wide: ${JSON.stringify(box)}`);
     await h.until(`document.querySelector('#canvas .rubber-box')?.hidden === true`);
   });
@@ -38,7 +44,7 @@ describe('editor feel', { skip: browserSkip() }, () => {
   test("the editor's zoom box is drawn as the Atlas's", async () => {
     await h.open('two');
     const look = (selector) => `(() => { const el = document.querySelector(${JSON.stringify(selector)}); const s = getComputedStyle(el);
-      return [s.fill, s.stroke, el.getAttribute('opacity'), el.getAttribute('stroke-width'), el.getAttribute('stroke-dasharray')]; })()`;
+      return [s.fill, s.stroke, s.opacity, el.getAttribute('stroke-width'), el.getAttribute('stroke-dasharray')]; })()`;
     const editor = await h.evaluate(`(() => {
       const canvas = document.getElementById('canvas');
       const r = canvas.getBoundingClientRect();
@@ -46,8 +52,8 @@ describe('editor feel', { skip: browserSkip() }, () => {
       canvas.dispatchEvent(new MouseEvent('mousedown', at(200, 200)));
       canvas.dispatchEvent(new MouseEvent('mousemove', at(320, 300)));
       const box = document.querySelector('#canvas .rubber-box');
-      const shown = !!box && !box.hidden && box.classList.contains('neutral') && box.querySelector('.rubber-zoom rect').getBoundingClientRect().width > 50;
-      const value = ${look('#canvas .rubber-box .rubber-zoom rect')};
+      const shown = !!box && !box.hidden && box.classList.contains('neutral') && box.querySelector('.rubber-line rect').getBoundingClientRect().width > 50;
+      const value = ${look('#canvas .rubber-box .rubber-line rect')};
       window.dispatchEvent(new MouseEvent('mouseup', at(320, 300)));
       return { shown, value };
     })()`);
