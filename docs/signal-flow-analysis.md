@@ -833,7 +833,7 @@ best; **Apply** puts them into the coefficients (four digits), **Revert**
 undoes that. The setup is saved with the document
 (`analysisValues.flow.optimize`, `optimize-setup.js`).
 
-After a run (`refine.js`), with **Zero coefficients that barely matter**
+After a run (`refine.js`), with **Set coefficients with almost no effect to zero**
 on (the default): a free coefficient under 5% of the largest into its block
 (`coefficientGroups`; one alone, of the largest free one) is tried at zero,
 smallest first, with the long test; it stays zero -- a part fewer -- if
