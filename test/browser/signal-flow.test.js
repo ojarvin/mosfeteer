@@ -175,13 +175,17 @@ describe('signal-flow analysis and plots', { skip: browserSkip() }, () => {
     await derive();
     await tab('Swing');
     const before = h.exceptions().length;
-    // Started, and another design shown on its first frame.
+    // Started, and another design shown on its first frame. A clock that
+    // passes a frame's time at each look keeps one run to a frame, on a fast computer too.
     const running = await h.evaluate(`new Promise((resolve) => {
+      const now = performance.now.bind(performance);
+      let looks = 0;
+      performance.now = () => now() + 40 * looks++;
       document.querySelector('.plots-window .signal-flow-swing-run').click();
       requestAnimationFrame(() => {
         const status = document.querySelector('.plots-window .signal-flow-swing-status').textContent;
         window.__load(${JSON.stringify(chain())});
-        resolve(/Simulating/.test(status));
+        setTimeout(() => { delete performance.now; resolve(/Simulating/.test(status)); }, 200);
       });
     })`);
     assert.ok(running, 'still sweeping when the design changed');
@@ -392,13 +396,16 @@ describe('signal-flow analysis and plots', { skip: browserSkip() }, () => {
     assert.equal(await h.evaluate(`document.querySelector('.data-plot-dialog .sweep-name').value`), 'k_1');
     assert.equal(await h.evaluate(`${field('Points')}.value`), '5');
     assert.equal(await h.evaluate(`${field('Sine amplitude, dBFS')}.value`), '-20');
+    await h.evaluate(`(() => { const f = document.querySelector('.data-plot-dialog .data-plot-trace-draw'); f.value = 'stairs'; f.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await h.evaluate(`document.querySelector('.data-plot-dialog .data-plot-trace .swatch').click()`);
+    const color = await h.evaluate(`(() => { const b = [...document.querySelectorAll('.data-plot-swatches button')].at(-1); b.click(); return document.querySelector('.data-plot-dialog .data-plot-trace .swatch').style.getPropertyValue('--swatch'); })()`);
     // Fewer points: Apply sweeps first, then applies.
     await h.evaluate(`(() => { const f = ${field('Points')}; f.value = '3'; f.dispatchEvent(new Event('input', { bubbles: true })); f.dispatchEvent(new Event('change', { bubbles: true })); })()`);
     assert.match(await h.evaluate(`document.querySelector('.data-plot-dialog .sweep-status').textContent`), /Apply sweeps first/);
     await h.evaluate(`[...document.querySelectorAll('.data-plot-dialog button')].find((b) => b.textContent === 'Apply').click()`);
     await h.until(`!document.querySelector('.data-plot-dialog')`, 60000);
-    const after = await h.evaluate(`${sweepBox}.then((b) => ({ points: b.plot.traces[0].points.length, run: b.plot.sweep.runs.at(-1).points, count: b.plot.sweep.count, traces: b.plot.traces.length, math: b.circuit.plotLegend(b).every((e) => e.math) }))`);
-    assert.deepEqual(after, { points: 3, run: 3, count: 1, traces: 1, math: true });
+    const after = await h.evaluate(`${sweepBox}.then((b) => ({ points: b.plot.traces[0].points.length, run: b.plot.sweep.runs.at(-1).points, count: b.plot.sweep.count, traces: b.plot.traces.length, draw: b.plot.traces[0].draw, color: b.plot.traces[0].color, math: b.circuit.plotLegend(b).every((e) => e.math) }))`);
+    assert.deepEqual(after, { points: 3, run: 3, count: 1, traces: 1, draw: 'stairs', color, math: true });
     // The Sweep view's own settings stay.
     assert.equal(await h.evaluate(`${h.module('editor-state.js')}.then((m) => m.editor.circuit.windows.sweep.points)`), 5);
     // Update plot, long: its run window shows the progress; Stop leaves it as it was.
@@ -420,8 +427,20 @@ describe('signal-flow analysis and plots', { skip: browserSkip() }, () => {
     await h.until(`document.querySelector('.run-window-stop')?.textContent === 'Close'`, 60000);
     assert.match(await h.evaluate(`document.querySelector('.run-window-status').textContent`), /Updated the sweep plot/);
     assert.match(await log(), /updated the sweep plot/);
+    assert.equal(await h.evaluate(`${sweepBox}.then((b) => b.plot.traces[0].draw)`), 'stairs');
     assert.notEqual(await h.evaluate(`${sweepBox}.then((b) => JSON.stringify(b.plot.traces))`), before);
     await h.evaluate(`document.querySelector('.run-window-stop').click()`);
+    // A swept trace in a subplot of its own stays there through a sweep in the settings.
+    const lower = `${sweepBox}.then((b) => b.plot.panes?.find((pane) => pane.row === 1)?.traces)`;
+    await h.evaluate(`Promise.all([${sweepBox}, ${h.module('../core/model.js')}]).then(([b, m]) => { b.plot = m.normalizePlot({ ...b.plot, traces: [...b.plot.traces, { label: 'line', color: '#df4d59', points: [[0.5, 1], [1.5, 2]] }], panes: [{ row: 0, col: 0, x: b.plot.x, y: b.plot.y, traces: [1] }, { row: 1, col: 0, x: b.plot.x, y: b.plot.y, traces: [0] }] }); })`);
+    assert.deepEqual(await h.evaluate(lower), [0]);
+    await plotMenu(find, 'Plot settings');
+    await h.until(`!!document.querySelector('.data-plot-dialog .sweep-figure')`);
+    await h.evaluate(`(() => { const f = ${field('Points')}; f.value = '4'; f.dispatchEvent(new Event('input', { bubbles: true })); f.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await h.evaluate(`[...document.querySelectorAll('.data-plot-dialog button')].find((b) => b.textContent === 'Apply').click()`);
+    await h.until(`!document.querySelector('.data-plot-dialog')`, 60000);
+    assert.equal(await h.evaluate(`${sweepBox}.then((b) => b.plot.traces[0].points[1][0])`), 0.833333);
+    assert.deepEqual(await h.evaluate(lower), [0]);
   });
 
   test('Update plot on a graph before any Derive says to derive first, and leaves it', async () => {

@@ -372,7 +372,7 @@ export function swingLimit(traces) {
 }
 
 /** A root locus's notes: the range it was swept over, then where it is
- *  stable (between its crossings), or no second one without crossings. */
+ *  stable or unstable (between its crossings), or no second one without crossings. */
 export function locusNotes(plot) {
   const number = (v) => numberText(v);
   const notes = [`${plot.parameter} ${number(plot.from)} … ${number(plot.to)}`];
@@ -381,7 +381,7 @@ export function locusNotes(plot) {
   const stableFrom = crossings.find((c) => c.becomes === 'stable');
   const unstableAt = crossings.find((c) => c.becomes === 'unstable' && (!stableFrom || c.k !== stableFrom.k));
   notes.push(stableFrom && unstableAt
-    ? `stable for ${plot.parameter} ${number(Math.min(stableFrom.k, unstableAt.k))} … ${number(Math.max(stableFrom.k, unstableAt.k))}`
+    ? `${crossings.indexOf(stableFrom) < crossings.indexOf(unstableAt) ? 'stable' : 'unstable'} for ${plot.parameter} ${number(Math.min(stableFrom.k, unstableAt.k))} … ${number(Math.max(stableFrom.k, unstableAt.k))}`
     : stableFrom ? `stable from ${plot.parameter} = ${number(stableFrom.k)}` : `unstable from ${plot.parameter} = ${number(unstableAt.k)}`);
   return notes;
 }

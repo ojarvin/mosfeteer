@@ -38,13 +38,26 @@ export function rootLocus(evaluate, { from, to, current, steps = 120, ks = locus
     out.push({ k, poles: roots.poles });
   }
   if (!out.length) return null;
+  // Where the stability changes between steps `a` and `b`, by halves: a step
+  // is some percent of k, more than the digits that the reader sees.
+  const limitBetween = (a, b, before) => {
+    for (let i = 0; i < 32; i++) {
+      const middle = (a + b) / 2;
+      const value = evaluate(middle);
+      const poles = value && value.kind !== 'mixed' ? numericRootsOf(value)?.poles : null;
+      if (!poles) break;
+      if (unstable(variable, poles) === before) a = middle;
+      else b = middle;
+    }
+    return b;
+  };
   const currentValue = current !== undefined ? evaluate(current) : null;
   const currentPoles = currentValue && currentValue.kind !== 'mixed' ? numericRootsOf(currentValue).poles : null;
   const crossings = [];
   for (let i = 1; i < out.length; i++) {
     const before = unstable(variable, out[i - 1].poles);
     const after = unstable(variable, out[i].poles);
-    if (before !== after) crossings.push({ k: out[i].k, becomes: after ? 'unstable' : 'stable' });
+    if (before !== after) crossings.push({ k: limitBetween(out[i - 1].k, out[i].k, before), becomes: after ? 'unstable' : 'stable' });
   }
   return { variable, steps: out, current: currentPoles ? { k: current, poles: currentPoles } : null, crossings };
 }

@@ -72,6 +72,13 @@ function traceLegend(items) {
 /** The output's signal key: a measure without a net is the output's. */
 const outputKey = () => api?.flow().output || '';
 
+/** The key under which sweep `run` (a result) keeps the measure `key`: the
+ *  output's key is for the output that the sweep ran at. */
+function keyIn(run, key) {
+  const { metric, net } = measureParts(key, outputKey());
+  return measureKey(metric, net, run.output ?? outputKey());
+}
+
 /** The measures `settings` show: each metric picked of each net picked,
  *  else the measures kept (a plot from before the two lists), else the
  *  output's SNDR (with a band) or its tone. */
@@ -128,7 +135,7 @@ function sweepPlotOf(live, held, keys, signals = live.signals) {
   const traces = notes.flatMap((run, r) => measures.map(([key], k) => ({
     label: labels[r][k],
     color: TRACE_COLORS[(shown.size * order[r] + k) % TRACE_COLORS.length],
-    points: run.of.points.filter((p) => Number.isFinite(p.measures?.[key])).map((p) => [p.x, p.measures[key]]),
+    points: run.of.points.map((p) => [p.x, p.measures?.[keyIn(run.of, key)]]).filter(([, y]) => Number.isFinite(y)),
   }))).filter((trace) => trace.points.length > 1);
   if (!traces.length) return null;
   // The coefficient as an axis names it: a_r as a sub-scripted r.
@@ -254,7 +261,7 @@ export const sweepPlotPoints = (plot) => pointCount(plot.sweep.runs);
  * each point, `runs` the results so far. Returns `{ done: promise, stop() }`;
  * the promise resolves to `{ runs, error?, stopped? }`, each result `{ name,
  * xs, from, to, log, points: [{ x, measures } | { x, overloaded } | { x,
- * error }], signals, values, amplitude, stimulus }`.
+ * error }], signals, values, amplitude, output, stimulus }`.
  */
 function runSweeps(name, runs, { onPoint = () => {}, measures = [] } = {}) {
   const circuit = editor.circuit.toJSON();
@@ -271,6 +278,7 @@ function runSweeps(name, runs, { onPoint = () => {}, measures = [] } = {}) {
   };
   // Each point's values are taken at the start: a slider that moves during
   // the sweep changes no point of it.
+  const output = outputKey();
   const asks = runs.map((run) => {
     const { values: held, ...stimulus } = run;
     const xs = sweepValues(run.from, run.to, run.points, run.log);
@@ -290,7 +298,7 @@ function runSweeps(name, runs, { onPoint = () => {}, measures = [] } = {}) {
     try {
       for (const [i, run] of runs.entries()) {
         const { xs, held, stimulus, values, points: requests } = asks[i];
-        const result = { name, xs, from: run.from, to: run.to, log: run.log, points: [], signals: null, values, amplitude: run.amplitude, stimulus, ...(held ? { held } : {}) };
+        const result = { name, xs, from: run.from, to: run.to, log: run.log, points: [], signals: null, values, amplitude: run.amplitude, output, stimulus, ...(held ? { held } : {}) };
         results.push(result);
         for (const [k, x] of xs.entries()) {
           if (stopped) return { runs: results, stopped: true };
@@ -562,7 +570,7 @@ export function sweepSection() {
     signals: () => result?.signals || null,
     busyKey: 'sweep',
     onStart: ({ name, run }) => {
-      result = { name, xs: sweepValues(run.from, run.to, run.points, run.log), from: run.from, to: run.to, log: run.log, points: [], signals: null, values: { ...api.resolvedWith({}) }, amplitude: run.amplitude, stimulus: run };
+      result = { name, xs: sweepValues(run.from, run.to, run.points, run.log), from: run.from, to: run.to, log: run.log, points: [], signals: null, values: { ...api.resolvedWith({}) }, amplitude: run.amplitude, output: outputKey(), stimulus: run };
       draw();
     },
     onProgress: ({ runs }) => { result = runs.at(-1); draw(); },
@@ -594,7 +602,7 @@ function draw() {
   view.editor.drawMeasures();
   // A net's spectrum is measured only when a sweep asks for it.
   const done = result && !view.editor.running() && result.points.length === result.xs.length;
-  const unmeasured = done && result.points.some((p) => p.measures) && shownMeasures(state()).some((key) => result.points.every((p) => !p.measures || !(key in p.measures)));
+  const unmeasured = done && result.points.some((p) => p.measures) && shownMeasures(state()).some((key) => result.points.every((p) => !p.measures || !(keyIn(result, key) in p.measures)));
   if (unmeasured) view.editor.say('Sweep again to measure the new picks.');
 }
 
@@ -645,8 +653,8 @@ export function sweepPlotProblem(plot) {
 /**
  * Sweep `results` (runSweeps's, of a sweep plot's runs: the held ones,
  * then the live one) as the plot's new traces: `{ traces, y?, count }` --
- * the sweep's. They have the colors of `plot`'s where they are as many, then the
- * plot's traces added after that -- or `{ error }`. `measures` the measures to
+ * the sweep's, with the color and the look (`draw`) of `plot`'s where they are as
+ * many, then the plot's traces added after that -- or `{ error }`. `measures` the measures to
  * show (the plot's by default).
  */
 function sweepTraces(plot, results, measures = plot.sweep.measures) {
@@ -659,10 +667,10 @@ function sweepTraces(plot, results, measures = plot.sweep.measures) {
   if (!next) return { error: 'its sweep gives no values now' };
   const same = measures.length === spec.measures.length && next.traces.length === spec.count;
   const own = plot.traces.slice(0, spec.count);
-  const traces = [...next.traces.map((trace, i) => ({ ...trace, color: (same && own[i]?.color) || trace.color })), ...plot.traces.slice(spec.count)];
+  const traces = [...next.traces.map((trace, i) => ({ ...trace, ...(same && own[i] ? { color: own[i].color, draw: own[i].draw } : {}) })), ...plot.traces.slice(spec.count)];
   // A plot from before the unit went on the axis had "dB" there: it takes
   // the axis its names now leave the unit to.
-  const y = plot.y?.label === 'dB' && next.y.label !== 'dB' ? { ...plot.y, label: next.y.label } : next.y.label !== plot.y?.label ? { ...plot.y, label: next.y.label } : null;
+  const y = next.y.label === plot.y?.label ? null : { ...plot.y, label: next.y.label };
   return { traces, count: next.traces.length, ...(y ? { y } : {}) };
 }
 

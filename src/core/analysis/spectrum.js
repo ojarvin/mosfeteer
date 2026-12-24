@@ -8,8 +8,14 @@
 
 import { SILENT_DB, powerDb } from './frequency.js';
 
-/** An in-place radix-2 FFT of `re`/`im` (length a power of two). */
-function fft(re, im) {
+/** An FFT's twiddle factors for length n: e^{-j 2 pi k/n}, k to n/2. */
+function twiddles(n) {
+  const angle = (_, k) => ((-2 * Math.PI) / n) * k;
+  return { cos: Float64Array.from({ length: n / 2 }, angle).map(Math.cos), sin: Float64Array.from({ length: n / 2 }, angle).map(Math.sin) };
+}
+
+/** An in-place radix-2 FFT of `re`/`im` (length a power of two), with its `twiddles`. */
+function fft(re, im, { cos, sin }) {
   const n = re.length;
   for (let i = 1, j = 0; i < n; i++) {
     let bit = n >> 1;
@@ -18,11 +24,11 @@ function fft(re, im) {
     if (i < j) { [re[i], re[j]] = [re[j], re[i]]; [im[i], im[j]] = [im[j], im[i]]; }
   }
   for (let size = 2; size <= n; size <<= 1) {
-    const step = (-2 * Math.PI) / size;
+    const stride = n / size;
     for (let start = 0; start < n; start += size) {
       for (let k = 0; k < size / 2; k++) {
-        const wr = Math.cos(step * k);
-        const wi = Math.sin(step * k);
+        const wr = cos[k * stride];
+        const wi = sin[k * stride];
         const a = start + k;
         const b = a + size / 2;
         const tr = re[b] * wr - im[b] * wi;
@@ -51,10 +57,11 @@ export function outputSpectrum(samples, { variance = 1 / 3, segment = samples.le
   const power = new Array(n / 2 + 1).fill(0);
   const re = new Float64Array(n);
   const im = new Float64Array(n);
+  const turns = twiddles(n);
   let averages = 0;
   for (let start = 0; start + n <= samples.length; start += n / 2) {
     for (let i = 0; i < n; i++) { re[i] = samples[start + i] * window[i]; im[i] = 0; }
-    fft(re, im);
+    fft(re, im, turns);
     for (let k = 0; k <= n / 2; k++) power[k] += re[k] ** 2 + im[k] ** 2;
     averages += 1;
   }

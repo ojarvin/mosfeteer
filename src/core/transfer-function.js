@@ -308,7 +308,9 @@ export function parseExpression(text) {
     }
     const number = source.slice(i).match(/^(\d+(?:\.\d*)?(?:e[-+]?\d+)?|\.\d+)/i);
     if (number) { i += number[0].length; return { t: 'num', v: number[0] }; }
-    const name = source.slice(i).match(/^\\?[A-Za-z]+(?:_\{?[A-Za-z0-9]+\}?)?/);
+    // A name as in a gain or a list: its digits are its own (p2), and a
+    // backslash stays (\omega_1).
+    const name = source.slice(i).match(/^\\?[A-Za-z][A-Za-z0-9]*(?:_\{?[A-Za-z0-9]+\}?)?/);
     if (!name) fail('expected a number, a name, or (');
     i += name[0].length;
     const word = name[0].replace(/^\\/, '');
@@ -321,7 +323,7 @@ export function parseExpression(text) {
       return { t: 'exp', delay: delayOf(inner) };
     }
     if (word === 's') return { t: 'var' };
-    return { t: 'sym', name: word.replace(/[{}]/g, '') };
+    return { t: 'sym', name: name[0].replace(/[{}]/g, '') };
   };
   const node = expression();
   if (peek() !== undefined) fail('unexpected text');
@@ -366,7 +368,7 @@ function delayValue(node, text) {
   return node;
 }
 
-const symbolTex = (name) => name.replace(/^([A-Za-z]+)_(\w+)$/, (m, base, sub) => `${base}_{${sub}}`);
+const symbolTex = (name) => name.replace(/^(\\?[A-Za-z][A-Za-z0-9]*)_(\w+)$/, (m, base, sub) => `${base}_{${sub}}`);
 
 /** An AST as TeX: a quotient as a fraction, delays as e^{-sT}. */
 function expressionTex(node, parent = 0) {

@@ -61,12 +61,16 @@ describe('traces from a file on an analysis plot', { skip: browserSkip() }, () =
         field.value = value;
         field.dispatchEvent(new Event('change'));
       }
+      const draw = document.querySelector('dialog[open] .data-plot-trace-draw');
+      draw.value = 'stems';
+      draw.dispatchEvent(new Event('change'));
     })()`);
     await h.evaluate(`${button('dialog[open]', 'Add to plot')}.click()`);
     await h.until(`!document.querySelector('dialog[open]')`);
     const after = await box();
     assert.equal(after.plot.traces.length, 1);
     assert.deepEqual(after.plot.extra.map((t) => t.label), ['sim']);
+    assert.equal(after.plot.extra[0].draw, 'stems');
     assert.notEqual(after.plot.extra[0].color, '#346dd8');
     assert.deepEqual(after.plot.extra[0].points.map(([x, y]) => [Number(x.toFixed(3)), y]), [[6.283, 0], [628.319, -20]]);
     assert.deepEqual(after.legend, ['$H$', 'sim']);

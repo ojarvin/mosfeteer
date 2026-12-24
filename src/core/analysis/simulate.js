@@ -153,11 +153,10 @@ function matVec(M, x, out) {
   return out;
 }
 
-/** Whether a value is as large as `limit`, or is no number. With `scale`, the
- *  first values are read, each times its own scale. */
-function beyond(list, limit, scale = null) {
-  const count = scale ? scale.length : list.length;
-  for (let i = 0; i < count; i++) if (!(Math.abs(scale ? list[i] * scale[i] : list[i]) < limit)) return true;
+/** Whether a value times its scale is as large as `limit`, or is no number. The
+ *  values after the last scale are not read. */
+function beyond(list, limit, scale) {
+  for (let i = 0; i < scale.length; i++) if (!(Math.abs(list[i] * scale[i]) < limit)) return true;
   return false;
 }
 
@@ -183,6 +182,11 @@ function sparse(M) {
   });
   return { starts, cols: Int32Array.from(cols), vals: Float64Array.from(vals) };
 }
+
+/** What an edge `late` periods late gives, from its vectors for each power of
+ *  that time: a sampler's reading of x, and an impulse's entry j. */
+const lateRead = (powers, late, x) => powers.reduceRight((sum, power) => sum * late + dot(power, x), 0);
+const lateEntry = (powers, late, j) => powers.reduceRight((sum, power) => sum * late + power[j], 0);
 
 /** One row of a sparse matrix times x. */
 function sparseDot({ starts, cols, vals }, i, x) {
@@ -515,6 +519,7 @@ export function prepareSimulation(circuit, options = {}) {
   }
   const scaleX = stateScales(blocks, m);
   const scaleXd = stateScales(zblocks, md);
+  const scaleY = new Float64Array(cont.length).fill(1);
   const heldStates = clamps.filter((c) => !c.sampled);
   const heldSamples = clamps.filter((c) => c.sampled);
   const discreteSources = disc.filter((s) => sourceValue.has(s.key));
@@ -615,6 +620,7 @@ export function prepareSimulation(circuit, options = {}) {
   const mapAt = (n) => patternAt[n % cycle];
   // At tick 0 each rate has a sample: each quantizer rounds.
   const rounding = mapAt(0).order.filter((node) => node.levels);
+  for (const { order } of maps.values()) for (const node of order) node.fit = rounding.findIndex((q) => q.refdes === node.refdes);
 
   // ----- the continuous dynamics, F, and the period's segments.
   // The window and the warmup count the output's samples: a downsampled
@@ -669,7 +675,8 @@ export function prepareSimulation(circuit, options = {}) {
     offsets.add(frac);
   }
   const starts = [...offsets].sort((a, b) => a - b).filter((v, i, all) => i === 0 || v - all[i - 1] > SAME_INSTANT);
-  const segments = starts.map((start, i) => ({
+  // With no continuous signal there is nothing to step between the samples.
+  const segments = !cont.length ? [] : starts.map((start, i) => ({
     start,
     phi: sparse(expm(F.map((row) => row.map((v) => v * ((starts[i + 1] ?? 1) - start))))),
     impulses: terms.filter((term) => Math.abs(term.frac - start) < SAME_INSTANT),
@@ -691,6 +698,10 @@ export function prepareSimulation(circuit, options = {}) {
   const settling = continuous ? settledStep(F, m) : null;
   const maxShift = Math.max(0, ...terms.map((t) => t.shift));
   const dacInputs = [...new Set(terms.map((t) => t.input))];
+  const dacFrom = dacInputs.map((key) => di.get(key));
+  for (const term of terms) term.from = dacInputs.indexOf(term.input);
+  // A sampled block's step: its state shifts, and `last` gives the new entry.
+  const steps = zblocks.map((block) => ({ block, offset: block.offset, order: block.model.n, last: Float64Array.from(block.model.A.at(-1) || []), from: di.get(block.input) ?? -1, ticks: ticksOf(block.out) }));
 
   const named = (signal) => {
     const net = signal.netIds.map((id) => circuit.nets.get(id)).find((n) => n?.name);
@@ -746,7 +757,10 @@ export function prepareSimulation(circuit, options = {}) {
    *  window's ticks (`stats`, by index); `nets` (signal indices) those
    *  nets' values at the output's samples (`records`, by index). */
   const run = (amplitudeDb, { record = false, levels = false, phase = 0, waves = [], stats = false, nets = [] } = {}) => {
-    const traced = waves.filter((i) => i >= 0 && i < signalList.length).map((index) => ({ index, continuous: index < cont.length, ticks: index < cont.length ? 1 : period[index - cont.length], t: [], v: [] }));
+    const traced = [];
+    for (const index of waves) {
+      if (index >= 0 && index < signalList.length) traced.push({ index, continuous: index < cont.length, ticks: index < cont.length ? 1 : period[index - cont.length], t: [], v: [] });
+    }
     // A slower net one time a sample of its own.
     const traceSample = (n) => {
       for (const wave of traced) {
@@ -774,41 +788,43 @@ export function prepareSimulation(circuit, options = {}) {
     // holds its peak: the amplitude itself.
     phase += inputPhase;
     if (frequency === 0) phase = Math.PI / 2;
-    let X = new Float64Array(size);
-    let next = new Float64Array(size);
+    let start = new Float64Array(size);
     // The oscillator's pair is (A cos, A sin) of the sine's phase.
-    if (driven && domain.get(driven.key) === 's') { X[OSC_C] = amplitude * Math.cos(phase); X[OSC_S] = amplitude * Math.sin(phase); }
-    X[ONE] = 1;
+    if (driven && domain.get(driven.key) === 's') { start[OSC_C] = amplitude * Math.cos(phase); start[OSC_S] = amplitude * Math.sin(phase); }
+    start[ONE] = 1;
     // A continuous tone starts as a sampled one does, at the sine of its
     // phase (at f/fs 0 its amplitude). The pair is (A cos, A sin) of the phase.
     for (const tone of tones) {
       const a = tone.amplitude * fullScale;
-      const start = (tone.phase * Math.PI) / 180;
-      if (tone.f === 0) X[tone.s] = a;
-      else { X[tone.c] = a * Math.cos(start); X[tone.s] = a * Math.sin(start); }
+      const turn = (tone.phase * Math.PI) / 180;
+      if (tone.f === 0) start[tone.s] = a;
+      else { start[tone.c] = a * Math.cos(turn); start[tone.s] = a * Math.sin(turn); }
     }
     // A filter starts settled: the sources start earlier by the jump, and the
     // jump brings them to their phases at the window's start.
     if (settling) {
       const back = (c, s, f) => {
         const turn = -2 * Math.PI * ((f * settling.ticks) % 1);
-        const [re, im] = [X[c], X[s]];
-        X[c] = re * Math.cos(turn) - im * Math.sin(turn);
-        X[s] = re * Math.sin(turn) + im * Math.cos(turn);
-        return () => { X[c] = re; X[s] = im; };
+        const [re, im] = [start[c], start[s]];
+        start[c] = re * Math.cos(turn) - im * Math.sin(turn);
+        start[s] = re * Math.sin(turn) + im * Math.cos(turn);
+        return () => { start[c] = re; start[s] = im; };
       };
       const sines = [back(OSC_C, OSC_S, frequency), ...tones.map((tone) => back(tone.c, tone.s, tone.f))];
-      X = matVec(settling.phi, X, new Float64Array(size));
+      start = matVec(settling.phi, start, new Float64Array(size));
       for (const restore of sines) restore();
-      X[ONE] = 1;
+      start[ONE] = 1;
     }
+    // No inner function reads X or xd: the loop is faster by half with them its own.
+    let X = start;
+    let next = new Float64Array(size);
     let xd = new Float64Array(md);
     let nextXd = new Float64Array(md);
-    const p = new Float64Array(pSize);
+    // What a map reads: the sampled states, then p, then the held values.
     const state = new Float64Array(width);
     const Yc = new Float64Array(cont.length);
     const Yd = new Float64Array(disc.length);
-    const history = new Map(dacInputs.map((key) => [key, new Float64Array(maxShift + 1)]));
+    const history = dacInputs.map(() => new Float64Array(maxShift + 1));
     const peaks = new Float64Array(signalList.length);
     // Each state's peak in each half of the window: a loop running away
     // grows from one half to the next, where a stable one repeats (the
@@ -842,8 +858,15 @@ export function prepareSimulation(circuit, options = {}) {
           : shape === 'bin' ? () => a * coin()
             : () => (a * (coin() + coin())) / 2];
     }));
-    // Each quantizer's output against its input, for its effective gain.
-    const fits = new Map(rounding.map((node) => [node.refdes, { vy: 0, vv: 0, yy: 0, count: 0 }]));
+    // The sources in p: a constant one is there for the whole run.
+    for (const [key, k] of pSource) state[md + k] = sourceValue.get(key).constant;
+    const draws = [...pSource].filter(([key]) => sourceDither.has(key)).map(([key, k]) => ({ at: md + k, ticks: ticksOf(key), draw: sourceDither.get(key) }));
+    const sineAt = pSource.has(driven?.key) ? md + pSource.get(driven.key) : -1;
+    const sineTicks = ticksOf(driven?.key);
+    // Each quantizer's output v against its input y, for its effective gain:
+    // the sums of v y, y^2, and v^2.
+    const fits = new Float64Array(3 * rounding.length);
+    const fitted = new Float64Array(rounding.length);
     // The clock's edges, each at its own time: the sampler's is that of a
     // DAC edge with no delay.
     const edgeTime = jittered ? normalSampler(seededRandom(0x3177e6)) : null;
@@ -853,12 +876,8 @@ export function prepareSimulation(circuit, options = {}) {
     // A state at a thousand times full scale: the loop has run away.
     const limit = 1e3 * fullScale;
     // A filter's state is not of its signals' size: the signals are read.
-    const away = continuous
-      ? () => beyond(Yc, limit * FILTER_GAIN)
-      : () => beyond(X, limit, scaleX) || beyond(xd, limit, scaleXd);
-    const track = (measuring) => {
-      if (!measuring || atSamples) return;
-      sparseTimes(McSparse, X, Yc);
+    const track = (x) => {
+      sparseTimes(McSparse, x, Yc);
       for (let i = 0; i < cont.length; i++) { const v = Math.abs(Yc[i]); if (v > peaks[i]) peaks[i] = v; }
     };
     for (let n = 0; n < total; n++) {
@@ -869,16 +888,12 @@ export function prepareSimulation(circuit, options = {}) {
       // Just before t = nT: the samplers read.
       const late = jittered ? jitter * edgeTime() : 0;
       for (let k = 0; k < samplerRows.length; k++) {
-        p[k] = jittered && samplerRows[k] ? samplerPowers[k].reduceRight((sum, power) => sum * late + dot(power, X), 0) : sparseDot(samplerReads, k, X);
+        state[md + k] = jittered && samplerRows[k] ? lateRead(samplerPowers[k], late, X) : sparseDot(samplerReads, k, X);
       }
-      for (const [key, k] of pSource) {
-        // A slower source draws only at its own samples.
-        if (multirate && n % ticksOf(key)) continue;
-        const source = sourceValue.get(key);
-        p[k] = source.driven ? amplitude * Math.sin(2 * Math.PI * frequency * n + phase) : source.dither ? sourceDither.get(key)(n) : source.constant;
-      }
-      state.set(xd, 0);
-      state.set(p, md);
+      // A slower source draws only at its own samples.
+      if (sineAt >= 0 && !(n % sineTicks)) state[sineAt] = amplitude * Math.sin(2 * Math.PI * frequency * n + phase);
+      for (const { at, ticks, draw } of draws) if (!(n % ticks)) state[at] = draw(n);
+      for (let i = 0; i < md; i++) state[i] = xd[i];
       if (held) state.set(Yd, md + pSize);
       for (const node of map.order) {
         if (node.product) {
@@ -898,8 +913,8 @@ export function prepareSimulation(circuit, options = {}) {
         }
         state[node.p] = quantize(y, node.levels);
         if (measuring) {
-          const fit = fits.get(node.refdes);
-          fit.vy += y * state[node.p]; fit.vv += y * y; fit.yy += state[node.p] ** 2; fit.count += 1;
+          const at = 3 * node.fit;
+          fits[at] += y * state[node.p]; fits[at + 1] += y * y; fits[at + 2] += state[node.p] ** 2; fitted[node.fit] += 1;
         }
       }
       sparseTimes(map.Md, state, Yd);
@@ -918,7 +933,7 @@ export function prepareSimulation(circuit, options = {}) {
           });
         }
         if (sample) for (const r of netRecords) r.samples[(n - warmupTicks) / decimation] = r.index < cont.length ? Yc[r.index] : Yd[r.index - cont.length];
-        traceSample(n - warmupTicks);
+        if (traced.length) traceSample(n - warmupTicks);
         if (outputIndex >= 0 && sample && !atSamples) {
           const y = outputIndex < cont.length ? Yc[outputIndex] : Yd[outputIndex - cont.length];
           if (recorded) recorded[(n - warmupTicks) / decimation] = y;
@@ -928,48 +943,51 @@ export function prepareSimulation(circuit, options = {}) {
         }
       }
       // The sampled states step; the DACs take this sample.
-      for (const block of zblocks) {
-        const { A, n: order2 } = block.model;
+      for (const { block, offset, order, last, from, ticks } of steps) {
         // A slower block steps only at its own samples.
-        if (multirate && n % ticksOf(block.out)) {
-          for (let r = 0; r < order2; r++) nextXd[block.offset + r] = xd[block.offset + r];
+        if (n % ticks) {
+          for (let r = offset; r < offset + order; r++) nextXd[r] = xd[r];
           continue;
         }
-        const u = clippedInput.get(block) ?? (block.input && di.has(block.input) ? Yd[di.get(block.input)] : 0);
-        for (let r = 0; r < order2; r++) {
-          let v = 0;
-          for (let c = 0; c < order2; c++) v += A[r][c] * xd[block.offset + c];
-          nextXd[block.offset + r] = v + (r === order2 - 1 ? u : 0);
-        }
+        if (!order) continue;
+        let v = 0;
+        for (let c = 0; c < order; c++) v += last[c] * xd[offset + c];
+        for (let r = offset; r < offset + order - 1; r++) nextXd[r] = xd[r + 1];
+        nextXd[offset + order - 1] = v + (clippedInput.get(block) ?? (from < 0 ? 0 : Yd[from]));
       }
-      [xd, nextXd] = [nextXd, xd];
+      const stepped = nextXd;
+      nextXd = xd;
+      xd = stepped;
       clip(xd, heldSamples);
       for (const hold of holds) X[hold.at] = sourceDither.get(hold.key)(n);
-      for (const [key, buffer] of history) {
+      for (let k = 0; k < history.length; k++) {
+        const buffer = history[k];
         if (maxShift) buffer.copyWithin(1, 0, buffer.length - 1);
-        buffer[0] = di.has(key) ? Yd[di.get(key)] : 0;
+        buffer[0] = Yd[dacFrom[k]] ?? 0;
       }
       // Through the period: impulses at their offsets, e^{F h} between.
       for (const segment of segments) {
         // The edges at one instant are one clock edge.
         const edge = !jittered || !segment.impulses.length ? 0 : segment.start === 0 ? late : jitter * edgeTime();
         for (const term of segment.impulses) {
-          const v = history.get(term.input)[term.shift];
+          const v = history[term.from][term.shift];
           if (jittered) {
-            for (let j = 0; j < size; j++) X[j] += v * term.powers.reduceRight((sum, power) => sum * edge + power[j], 0);
+            for (let j = 0; j < size; j++) X[j] += v * lateEntry(term.powers, edge, j);
             continue;
           }
           for (let j = 0; j < term.dac.n; j++) X[term.dac.offset + j] += term.B[j] * v;
         }
         if (segment.start > 0 || segment.impulses.length) {
-          track(measuring);
+          if (measuring && !atSamples) track(X);
           if (measuring && segment.start > 0 && traced.length) traceBetween(n - warmupTicks + segment.start);
         }
         sparseTimes(segment.phi, X, next);
-        [X, next] = [next, X];
+        const moved = next;
+        next = X;
+        X = moved;
         clip(X, heldStates);
       }
-      if (away()) {
+      if (continuous ? beyond(Yc, limit * FILTER_GAIN, scaleY) : beyond(X, limit, scaleX) || beyond(xd, limit, scaleXd)) {
         return { peaks: peaks.map(() => Infinity), tone: Infinity, overloaded: true, ...wavesOut() };
       }
       if (measuring) {
@@ -983,12 +1001,18 @@ export function prepareSimulation(circuit, options = {}) {
     }
     const tone = outputIndex >= 0 && !atSamples ? lineAmplitude(Math.hypot(re, im), window, frequency * decimation) : null;
     // y = k v + e, k by least squares: e is then uncorrelated with v.
-    const quantizerFits = rounding.map((q) => {
-      const { vy, vv, yy, count } = fits.get(q.refdes);
+    const quantizerFits = rounding.map((q, i) => {
+      const [vy, vv, yy] = fits.subarray(3 * i);
       const gain = vv > 0 ? vy / vv : 1;
-      return { refdes: q.refdes, levels: q.levels, gain, errorVariance: Math.max(0, yy - gain * vy) / Math.max(1, count) };
+      return { refdes: q.refdes, levels: q.levels, gain, errorVariance: Math.max(0, yy - gain * vy) / Math.max(1, fitted[i]) };
     });
-    return { peaks: Array.from(peaks), tone, overloaded: false, quantizers: quantizerFits, ...(recorded ? { samples: recorded } : {}), ...(magnitudes ? { magnitudes } : {}), ...(tallies ? { stats: tallies } : {}), ...(netRecords.length ? { records: Object.fromEntries(netRecords.map((r) => [r.index, r.samples])) } : {}), ...wavesOut() };
+    const result = { peaks: Array.from(peaks), tone, overloaded: false, quantizers: quantizerFits };
+    if (recorded) result.samples = recorded;
+    if (magnitudes) result.magnitudes = magnitudes;
+    if (tallies) result.stats = tallies;
+    if (netRecords.length) result.records = Object.fromEntries(netRecords.map((r) => [r.index, r.samples]));
+    if (traced.length) result.waves = traced;
+    return result;
   };
 
   // The random sources: what each adds to the output's noise floor.

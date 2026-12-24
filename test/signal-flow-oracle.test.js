@@ -7,7 +7,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Circuit, Net } from '../src/core/model.js';
 import { seededRandom } from '../src/core/analysis/cmaes.js';
-import { aliasRejection, analyzeSignalFlow, noiseGain, numericRootsOf, responseAt, rootPairs, sampledEquation, withCoefficients } from '../src/core/analysis/signal-flow.js';
+import { aliasRejection, analyzeSignalFlow, diagramSymbols, noiseGain, numericRootsOf, responseAt, rootPairs, sampledEquation, withCoefficients } from '../src/core/analysis/signal-flow.js';
+import { parseExpression } from '../src/core/transfer-function.js';
+import { resolveCoefficients } from '../src/core/analysis/coefficient-links.js';
+import { constraintMiss, parseConstraints } from '../src/core/analysis/optimize.js';
 import { prepareSimulation } from '../src/core/analysis/simulate.js';
 import { stepResponse } from '../src/core/analysis/step.js';
 import { inBand, outputSpectrum } from '../src/core/analysis/spectrum.js';
@@ -141,4 +144,33 @@ test('polishing keeps the start where the long test says that the steps lost', (
   assert.deepEqual(step.value.own, own);
   assert.deepEqual(step.value.fractions, { k: { m: 4, n: 8 } });
   assert.equal(step.value.fitness, -0.5);
+});
+
+test('a coefficient has one name in a gain, an H(s) expression, a link, and a constraint', () => {
+  // A digit is part of the name: p2 is not p times 2. A backslash is too.
+  for (const name of ['k1', 'p2', 'gm1_a', '\\omega_1']) {
+    const circuit = network([['input', 'U', null, { p: 'u' }], ['gain', 'K1', name, { in: 'u', out: 'x' }],
+      ['tf_s', 'H1', `2/(s + ${name})`, { in: 'x', out: 'v' }], ['output', 'V', null, { p: 'v' }]]);
+    assert.deepEqual(diagramSymbols(circuit), [name]);
+    const h = responseAt(withCoefficients(resultOf(circuit)[0].value, { [name]: 5 }), 's', 0);
+    assert.ok(Math.abs(h.re - 2) < 1e-9, `${name}: ${h.re}`);
+    assert.equal(resolveCoefficients({ [name]: 5 }, { c: name }).c, 5);
+    assert.equal(constraintMiss(parseConstraints(`${name} >= 4`)[0], { [name]: 5 }), 0);
+  }
+  // A number before a name still multiplies it, and s is s.
+  assert.deepEqual(parseExpression('2s'), { t: 'mul', factors: [{ t: 'num', v: '2' }, { t: 'var' }] });
+  assert.equal(parseExpression('\\exp(-s*T1)').delay.name, 'T1');
+});
+
+test('a sampled path keeps the poles and zeros of a filter much slower than the clock', () => {
+  // A 50 Hz notch sampled at 5 MHz: its poles and zeros are all within 1e-4 of z = 1.
+  const w = 6.2832e-5;
+  const circuit = network([['input', 'U', null, { p: 'u' }], ['tf_zdelay', 'H2', null, { in: 'u', out: 'uz' }], ['tf_dac', 'D1', null, { in: 'uz', out: 'd' }],
+    ['tf_s', 'H1', `tf([1 0 ${w * w}], [1 ${w} ${w * w}])`, { in: 'd', out: 'x' }], ['sampler', 'SMP1', 'T', { in: 'x', out: 'v' }], ['output', 'V', null, { p: 'v' }]]);
+  const [entry] = resultOf(circuit, { T: 1 });
+  const value = withCoefficients(entry.value, { T: 1 });
+  assert.equal(numericRootsOf(value).poles.filter((p) => Math.hypot(p.re, p.im) > 0.5).length, 2);
+  const size = (f) => { const h = responseAt(value, 'z', f); return Math.hypot(h.re, h.im); };
+  assert.ok(size(w / (2 * Math.PI)) < 1e-3, `at the notch: ${size(w / (2 * Math.PI))}`);
+  assert.ok(Math.abs(size(w / (4 * Math.PI)) - 0.75 / Math.hypot(0.75, 0.5)) < 1e-3, `an octave below: ${size(w / (4 * Math.PI))}`);
 });

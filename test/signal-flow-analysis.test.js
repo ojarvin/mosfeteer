@@ -702,7 +702,7 @@ test('coefficients paste from the delta-sigma toolbox: vectors name their entrie
 });
 
 import { bandEdges, responsePlot as bandedPlot } from '../src/core/analysis/signal-flow.js';
-import { swingFullScale, swingLimit, swingOverload, swingRunaway } from '../src/core/bode-figure.js';
+import { locusNotes, swingFullScale, swingLimit, swingOverload, swingRunaway } from '../src/core/bode-figure.js';
 import { plotFigure } from '../src/core/plot-figure.js';
 
 test('a simulated spectrum plots alone, its curves all off', () => {
@@ -884,6 +884,17 @@ test('the root locus finds where a loop becomes stable and unstable again', () =
   assert.ok(Math.abs(locus.crossings[0].k - 1) < 0.02 && Math.abs(locus.crossings[1].k - 2.5) < 0.02);
   const plot = locusPlot(locus, { parameter: 'k_2' });
   assert.ok(plotFigure(plot).items.some((item) => /^stable for k_2 1(\.0\d{1,2})? … 2\.5\d{0,2}$/.test(item.text || '')), plotFigure(plot).items.map((i) => i.text).filter(Boolean).join(' | '));
+});
+
+test('a root locus gives the limits of stability between its steps, and names the unstable range of one that is stable on both sides', () => {
+  // The Locus view's own sweep: a decade on each side of k_2 = 2, 120 steps.
+  const report = analyzeSignalFlow(quantizedModulator('dt'), { output: 'V', sources: { QZ1: 'input' } });
+  const [ntf] = report.entries;
+  const locus = rootLocus((k) => withCoefficients(ntf.value, { k_1: 1, k_2: k }), { from: 0.2, to: 20, current: 2 });
+  assert.deepEqual(locus.crossings.map((c) => [Number(c.k.toFixed(5)), c.becomes]), [[1, 'stable'], [2.5, 'unstable']]);
+  const plot = { parameter: 'k', from: 0.1, to: 10 };
+  assert.deepEqual(locusNotes({ ...plot, crossings: [{ k: 1, becomes: 'unstable' }, { k: 2, becomes: 'stable' }] })[1], 'unstable for k 1 … 2');
+  assert.deepEqual(locusNotes({ ...plot, crossings: [{ k: 1, becomes: 'stable' }, { k: 2, becomes: 'unstable' }] })[1], 'stable for k 1 … 2');
 });
 
 test('the simulated spectrum: shaped error on its |NTF|, the SNDR in band', () => {

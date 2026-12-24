@@ -32,14 +32,14 @@ function saveHolds(mode, records) {
 /**
  * A graph's held traces for analysis `mode`: `traces()` the graph's list;
  * `heldLabel(trace)` and `liveLabel(trace)` name a held and a live one;
- * `liveOf(trace)` is what a record's `of` names a live trace by;
+ * `isOf(record, trace)` tells whether a record was held from a live trace;
  * `heldFrom(record, live)` makes a held trace; `skip(record)` a record that
  * is not a trace of this list. Returns { holds, holdsChanged, label(trace),
  * shown(), restore() }: `shown()` the traces checked, each named, and
  * `restore()` the held traces whose live one is on the graph again (a
  * Derive brought it back). They are made from their records.
  */
-export function heldTraces(mode, { traces, heldLabel, liveLabel, liveOf, heldFrom, skip = () => false }) {
+export function heldTraces(mode, { traces, heldLabel, liveLabel, isOf, heldFrom, skip = () => false }) {
   const holds = () => savedHolds(mode);
   const label = (trace) => (trace.held ? heldLabel(trace) : liveLabel(trace));
   return {
@@ -51,7 +51,7 @@ export function heldTraces(mode, { traces, heldLabel, liveLabel, liveOf, heldFro
       const list = traces();
       for (const record of holds()) {
         if (skip(record) || list.some((trace) => trace.held?.key === record.key)) continue;
-        const live = list.find((trace) => !trace.held && liveOf(trace) === record.of);
+        const live = list.find((trace) => !trace.held && isOf(record, trace));
         if (live) list.push(heldFrom(record, live));
       }
     },

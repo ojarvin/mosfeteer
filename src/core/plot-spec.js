@@ -17,7 +17,7 @@
 
 import { locusNotes, swingLimit, swingLimitText } from './bode-figure.js';
 import { firstInRow, gridSize, hasPanes, highestInColumn, lowestInColumn, paneLayout, paneOfTrace, paneScales } from './plot-panes.js';
-import { fromU, specView } from './plot-scale.js';
+import { extentOf, fromU, specView } from './plot-scale.js';
 import { PLOT_FLOOR_DB, SPECTRUM_FLOOR_DB } from './analysis/frequency.js';
 import { textWithMathTex } from './tex-markup.js';
 
@@ -73,7 +73,7 @@ function onScales(spec, scales, series = spec.series) {
   if (scales.x !== spec.x.scale) {
     const { range, step: _step, include, ...x } = spec.x;
     const xs = series.flatMap((s) => s.points.map(([v]) => v)).filter((v) => v > 0 && Number.isFinite(v));
-    const low = range && xs.length ? Math.max(range[0], xs.reduce((a, b) => Math.min(a, b))) : null;
+    const low = range && xs.length ? Math.max(range[0], extentOf(xs)[0]) : null;
     next.x = { ...x, scale: scales.x, ...(scales.x === 'linear' ? { range: [0, range[1]], include } : low !== null && low < range[1] ? { range: [low, range[1]] } : {}) };
   }
   if (scales.y !== spec.y.scale) {
@@ -151,7 +151,8 @@ function withExtraRange(spec, plot) {
   const log = spec.x.scale === 'log';
   const xs = plot.extra.flatMap((trace) => trace.points.map((p) => p[0])).filter((v) => Number.isFinite(v) && (!log || v > 0));
   if (!xs.length) return spec;
-  const [low, high] = log ? [pow10(Math.floor(Math.log10(Math.min(...xs)) + 1e-9)), pow10(Math.ceil(Math.log10(Math.max(...xs)) - 1e-9))] : [Math.min(...xs), Math.max(...xs)];
+  const [least, most] = extentOf(xs);
+  const [low, high] = log ? [pow10(Math.floor(Math.log10(least) + 1e-9)), pow10(Math.ceil(Math.log10(most) - 1e-9))] : [least, most];
   return { ...spec, x: { ...spec.x, range: [Math.min(spec.x.range[0], low), Math.max(spec.x.range[1], high)] } };
 }
 

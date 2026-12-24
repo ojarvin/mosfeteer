@@ -5406,13 +5406,24 @@ variable = value.variable;
 out.push({ k, poles: roots.poles });
 }
 if (!out.length) return null;
+const limitBetween = (a, b, before) => {
+for (let i = 0; i < 32; i++) {
+const middle = (a + b) / 2;
+const value = evaluate(middle);
+const poles = value && value.kind !== 'mixed' ? numericRootsOf(value)?.poles : null;
+if (!poles) break;
+if (unstable(variable, poles) === before) a = middle;
+else b = middle;
+}
+return b;
+};
 const currentValue = current !== undefined ? evaluate(current) : null;
 const currentPoles = currentValue && currentValue.kind !== 'mixed' ? numericRootsOf(currentValue).poles : null;
 const crossings = [];
 for (let i = 1; i < out.length; i++) {
 const before = unstable(variable, out[i - 1].poles);
 const after = unstable(variable, out[i].poles);
-if (before !== after) crossings.push({ k: out[i].k, becomes: after ? 'unstable' : 'stable' });
+if (before !== after) crossings.push({ k: limitBetween(out[i - 1].k, out[i].k, before), becomes: after ? 'unstable' : 'stable' });
 }
 return { variable, steps: out, current: currentPoles ? { k: current, poles: currentPoles } : null, crossings };
 }
@@ -9025,11 +9036,23 @@ let top = 0;
 for (const a of arrays) for (let i = 0; i < a.length; i++) if (a[i] > top) top = a[i];
 return top;
 }
-const all = new Float64Array(n);
+const size = Math.min(n, 1 + Math.floor(rarity * n));
+const top = new Float64Array(size).fill(-1);
+for (const a of arrays) {
+for (let i = 0; i < a.length; i++) {
+const v = a[i];
+if (!(v > top[0])) continue;
 let at = 0;
-for (const a of arrays) { all.set(a, at); at += a.length; }
-all.sort();
-return all[Math.max(0, n - 1 - Math.floor(rarity * n))];
+for (let child = 1; child < size; child = 2 * at + 1) {
+if (child + 1 < size && top[child + 1] < top[child]) child += 1;
+if (top[child] >= v) break;
+top[at] = top[child];
+at = child;
+}
+top[at] = v;
+}
+}
+return top[0];
 }
 function swingTestFrequencies(first, band, count = SWING_RUNS, highest = 0.49) {
 const out = [first];
@@ -13733,6 +13756,7 @@ if (k < n) Ms.push(am.map((row, i) => row.map((v, j) => v + (i === j ? p[k] : 0)
 }
 const MB = Ms.map((M) => matMul(M, Bcol).map((row) => row[0]));
 const num = [];
+const inPeriods = [];
 for (const { delay, num: c } of terms) {
 if (delay < -1e-12) throw new Error('a path runs ahead of its input (a negative delay) and cannot be sampled');
 if (c.length > n || (c.length === n + 1 && Math.abs(c[n]) > 0)) throw new Error('Impulses reach the sampler. The path from the sampled signal needs a pulse, for example a DAC such as (1 - exp(-s*T))/s.');
@@ -13741,6 +13765,7 @@ const start = k + 1;
 const delta = Math.min(1, Math.max(0, start - delay / T));
 const ead = expm(A.map((row) => row.map((v) => v * delta)));
 const C = Array.from({ length: n }, (_, j) => ((c[j] || 0) / lead) * T ** (n - 1 - j));
+inPeriods.push({ delay: delay / T, num: C });
 const h = Array.from({ length: n }, (_, j) => C.reduce((sum, ci, i) => sum + ci * ead[i][j], 0));
 for (let i = 0; i < n; i++) {
 const q = h.reduce((sum, hj, j) => sum + hj * MB[i][j], 0);
@@ -13749,10 +13774,28 @@ while (num.length <= at) num.push(0);
 num[at] += q;
 }
 }
-return cancelCommonRoots(cleanPolynomial(num), cleanPolynomial(p));
+return cancelCommonRoots(cleanPolynomial(num), cleanPolynomial(p), sharedIntegrators(d, inPeriods));
 }
-function divide(poly, factor) {
-if (factor.length > poly.length) return { quotient: poly, exact: false };
+function sharedIntegrators(d, terms) {
+let order = 0;
+for (; order < d.length - 1 && d[order] === 0; order++) {
+let sum = 0;
+let size = 0;
+for (const { delay, num } of terms) {
+let weight = 1;
+for (let k = 0; k <= order; k++) {
+const v = (num[order - k] || 0) * weight;
+sum += v;
+size += Math.abs(v);
+weight *= -delay / (k + 1);
+}
+}
+if (Math.abs(sum) > SERIES_ZERO * size) break;
+}
+return order;
+}
+const SERIES_ZERO = 1e-12;
+function quotientOf(poly, factor) {
 const rem = [...poly];
 const out = Array(poly.length - factor.length + 1).fill(0);
 const lead = factor[factor.length - 1];
@@ -13761,29 +13804,40 @@ const q = rem[i + factor.length - 1] / lead;
 out[i] = q;
 for (let j = 0; j < factor.length; j++) rem[i + j] -= q * factor[j];
 }
-const scale = Math.max(...poly.map(Math.abs), 1e-300);
-const exact = rem.slice(0, factor.length - 1).every((r) => Math.abs(r) <= 1e-7 * scale);
-return { quotient: out, exact };
+return out;
 }
-function cancelCommonRoots(num, den) {
+function hasRoot(poly, root) {
+const shifted = [...poly];
+for (let i = 0; i < shifted.length; i++) for (let j = shifted.length - 2; j >= i; j--) shifted[j] += shifted[j + 1];
+const [x, y] = [root.re - 1, root.im];
+const u = Math.hypot(x, y);
+let [re, im, size] = [0, 0, 0];
+for (let j = shifted.length - 1; j >= 0; j--) {
+[re, im] = [re * x - im * y + shifted[j], re * y + im * x];
+size = size * u + Math.abs(shifted[j]);
+}
+const margin = 1e-7 * size;
+return margin > 1e-15 * Math.max(...poly.map(Math.abs)) && Math.hypot(re, im) <= margin;
+}
+function cancelCommonRoots(num, den, integrators) {
 let n = trimPolynomial(num, EXACT);
 let d = trimPolynomial(den, EXACT);
-const tryFactor = (factor) => {
-const top = divide(n, factor);
-const bottom = divide(d, factor);
-if (!top.exact || !bottom.exact) return false;
-n = trimPolynomial(top.quotient, EXACT);
-d = trimPolynomial(bottom.quotient, EXACT);
-return true;
+const divideBoth = (factor) => {
+if (factor.length > Math.min(n.length, d.length)) return;
+n = trimPolynomial(quotientOf(n, factor), EXACT);
+d = trimPolynomial(quotientOf(d, factor), EXACT);
 };
+for (let i = 0; i < integrators; i++) divideBoth([-1, 1]);
+const shared = (root) => hasRoot(n, root) && hasRoot(d, root);
 for (const root of polynomialRoots(d)) {
 const near = Math.abs(root.im) <= 1e-3 * Math.max(1, Math.hypot(root.re, root.im));
 if (near) {
 const candidates = [1e3, 1e4, 1e6].map((k) => Math.round(root.re * k) / k);
-if ([...new Set([...candidates, root.re])].some((r) => tryFactor([-r, 1]))) continue;
+const real = [...new Set([...candidates, root.re])].find((re) => shared({ re, im: 0 }));
+if (real !== undefined) { divideBoth([-real, 1]); continue; }
 }
 if (root.im <= 0) continue;
-tryFactor([root.re ** 2 + root.im ** 2, -2 * root.re, 1]);
+if (shared(root)) divideBoth([root.re ** 2 + root.im ** 2, -2 * root.re, 1]);
 }
 const lead = d[0] || 1;
 return { num: cleanPolynomial(n.map((v) => v / lead)), den: cleanPolynomial(d.map((v) => v / lead)) };
@@ -15607,9 +15661,8 @@ function matVec(M, x, out) {
 for (let i = 0; i < M.length; i++) out[i] = dot(M[i], x);
 return out;
 }
-function beyond(list, limit, scale = null) {
-const count = scale ? scale.length : list.length;
-for (let i = 0; i < count; i++) if (!(Math.abs(scale ? list[i] * scale[i] : list[i]) < limit)) return true;
+function beyond(list, limit, scale) {
+for (let i = 0; i < scale.length; i++) if (!(Math.abs(list[i] * scale[i]) < limit)) return true;
 return false;
 }
 function stateScales(blocks, count) {
@@ -15629,6 +15682,8 @@ starts[i + 1] = cols.length;
 });
 return { starts, cols: Int32Array.from(cols), vals: Float64Array.from(vals) };
 }
+const lateRead = (powers, late, x) => powers.reduceRight((sum, power) => sum * late + dot(power, x), 0);
+const lateEntry = (powers, late, j) => powers.reduceRight((sum, power) => sum * late + power[j], 0);
 function sparseDot({ starts, cols, vals }, i, x) {
 let sum = 0;
 for (let k = starts[i]; k < starts[i + 1]; k++) sum += vals[k] * x[cols[k]];
@@ -15892,6 +15947,7 @@ else clamps.push({ at: block.offset, limit: limit / Math.abs(C[0]), sampled });
 }
 const scaleX = stateScales(blocks, m);
 const scaleXd = stateScales(zblocks, md);
+const scaleY = new Float64Array(cont.length).fill(1);
 const heldStates = clamps.filter((c) => !c.sampled);
 const heldSamples = clamps.filter((c) => c.sampled);
 const discreteSources = disc.filter((s) => sourceValue.has(s.key));
@@ -15981,6 +16037,7 @@ return failure('unsimulatable', err.message);
 }
 const mapAt = (n) => patternAt[n % cycle];
 const rounding = mapAt(0).order.filter((node) => node.levels);
+for (const { order } of maps.values()) for (const node of order) node.fit = rounding.findIndex((q) => q.refdes === node.refdes);
 const decimation = di.has(options.output) ? ticksOf(options.output) : 1;
 const window = Math.max(64, Math.round(options.samples || 4096));
 const warmup = Math.max(0, Math.round(options.warmup ?? window / 4));
@@ -16026,7 +16083,7 @@ term.frac = frac;
 offsets.add(frac);
 }
 const starts = [...offsets].sort((a, b) => a - b).filter((v, i, all) => i === 0 || v - all[i - 1] > SAME_INSTANT);
-const segments = starts.map((start, i) => ({
+const segments = !cont.length ? [] : starts.map((start, i) => ({
 start,
 phi: sparse(expm(F.map((row) => row.map((v) => v * ((starts[i + 1] ?? 1) - start))))),
 impulses: terms.filter((term) => Math.abs(term.frac - start) < SAME_INSTANT),
@@ -16047,6 +16104,9 @@ term.powers = powers(full, (v) => F.map((row) => -dot(row, v)));
 const settling = continuous ? settledStep(F, m) : null;
 const maxShift = Math.max(0, ...terms.map((t) => t.shift));
 const dacInputs = [...new Set(terms.map((t) => t.input))];
+const dacFrom = dacInputs.map((key) => di.get(key));
+for (const term of terms) term.from = dacInputs.indexOf(term.input);
+const steps = zblocks.map((block) => ({ block, offset: block.offset, order: block.model.n, last: Float64Array.from(block.model.A.at(-1) || []), from: di.get(block.input) ?? -1, ticks: ticksOf(block.out) }));
 const named = (signal) => {
 const net = signal.netIds.map((id) => circuit.nets.get(id)).find((n) => n?.name);
 if (net) return net.name;
@@ -16085,7 +16145,10 @@ const samplerPowers = jittered ? samplerRows.map((row) => row && powers(row, (v)
 const McSparse = sparse(Mc);
 const samplerReads = sparse(samplerRows.map((row) => row || []));
 const run = (amplitudeDb, { record = false, levels = false, phase = 0, waves = [], stats = false, nets = [] } = {}) => {
-const traced = waves.filter((i) => i >= 0 && i < signalList.length).map((index) => ({ index, continuous: index < cont.length, ticks: index < cont.length ? 1 : period[index - cont.length], t: [], v: [] }));
+const traced = [];
+for (const index of waves) {
+if (index >= 0 && index < signalList.length) traced.push({ index, continuous: index < cont.length, ticks: index < cont.length ? 1 : period[index - cont.length], t: [], v: [] });
+}
 const traceSample = (n) => {
 for (const wave of traced) {
 if (n % wave.ticks) continue;
@@ -16110,36 +16173,36 @@ const leveled = magnitudes ? wanted.filter((i) => i >= 0 && i < signalList.lengt
 const amplitude = fullScale * 10 ** (amplitudeDb / 20);
 phase += inputPhase;
 if (frequency === 0) phase = Math.PI / 2;
-let X = new Float64Array(size);
-let next = new Float64Array(size);
-if (driven && domain.get(driven.key) === 's') { X[OSC_C] = amplitude * Math.cos(phase); X[OSC_S] = amplitude * Math.sin(phase); }
-X[ONE] = 1;
+let start = new Float64Array(size);
+if (driven && domain.get(driven.key) === 's') { start[OSC_C] = amplitude * Math.cos(phase); start[OSC_S] = amplitude * Math.sin(phase); }
+start[ONE] = 1;
 for (const tone of tones) {
 const a = tone.amplitude * fullScale;
-const start = (tone.phase * Math.PI) / 180;
-if (tone.f === 0) X[tone.s] = a;
-else { X[tone.c] = a * Math.cos(start); X[tone.s] = a * Math.sin(start); }
+const turn = (tone.phase * Math.PI) / 180;
+if (tone.f === 0) start[tone.s] = a;
+else { start[tone.c] = a * Math.cos(turn); start[tone.s] = a * Math.sin(turn); }
 }
 if (settling) {
 const back = (c, s, f) => {
 const turn = -2 * Math.PI * ((f * settling.ticks) % 1);
-const [re, im] = [X[c], X[s]];
-X[c] = re * Math.cos(turn) - im * Math.sin(turn);
-X[s] = re * Math.sin(turn) + im * Math.cos(turn);
-return () => { X[c] = re; X[s] = im; };
+const [re, im] = [start[c], start[s]];
+start[c] = re * Math.cos(turn) - im * Math.sin(turn);
+start[s] = re * Math.sin(turn) + im * Math.cos(turn);
+return () => { start[c] = re; start[s] = im; };
 };
 const sines = [back(OSC_C, OSC_S, frequency), ...tones.map((tone) => back(tone.c, tone.s, tone.f))];
-X = matVec(settling.phi, X, new Float64Array(size));
+start = matVec(settling.phi, start, new Float64Array(size));
 for (const restore of sines) restore();
-X[ONE] = 1;
+start[ONE] = 1;
 }
+let X = start;
+let next = new Float64Array(size);
 let xd = new Float64Array(md);
 let nextXd = new Float64Array(md);
-const p = new Float64Array(pSize);
 const state = new Float64Array(width);
 const Yc = new Float64Array(cont.length);
 const Yd = new Float64Array(disc.length);
-const history = new Map(dacInputs.map((key) => [key, new Float64Array(maxShift + 1)]));
+const history = dacInputs.map(() => new Float64Array(maxShift + 1));
 const peaks = new Float64Array(signalList.length);
 const halves = [new Float64Array(m + md), new Float64Array(m + md)];
 let re = 0;
@@ -16164,17 +16227,18 @@ return [key, shape === 'rect' ? () => a * (2 * draw() - 1)
 : shape === 'bin' ? () => a * coin()
 : () => (a * (coin() + coin())) / 2];
 }));
-const fits = new Map(rounding.map((node) => [node.refdes, { vy: 0, vv: 0, yy: 0, count: 0 }]));
+for (const [key, k] of pSource) state[md + k] = sourceValue.get(key).constant;
+const draws = [...pSource].filter(([key]) => sourceDither.has(key)).map(([key, k]) => ({ at: md + k, ticks: ticksOf(key), draw: sourceDither.get(key) }));
+const sineAt = pSource.has(driven?.key) ? md + pSource.get(driven.key) : -1;
+const sineTicks = ticksOf(driven?.key);
+const fits = new Float64Array(3 * rounding.length);
+const fitted = new Float64Array(rounding.length);
 const edgeTime = jittered ? normalSampler(seededRandom(0x3177e6)) : null;
 const clip = (state, held) => { for (const { at, limit } of held) state[at] = Math.max(-limit, Math.min(limit, state[at])); };
 const clippedInput = new Map();
 const limit = 1e3 * fullScale;
-const away = continuous
-? () => beyond(Yc, limit * FILTER_GAIN)
-: () => beyond(X, limit, scaleX) || beyond(xd, limit, scaleXd);
-const track = (measuring) => {
-if (!measuring || atSamples) return;
-sparseTimes(McSparse, X, Yc);
+const track = (x) => {
+sparseTimes(McSparse, x, Yc);
 for (let i = 0; i < cont.length; i++) { const v = Math.abs(Yc[i]); if (v > peaks[i]) peaks[i] = v; }
 };
 for (let n = 0; n < total; n++) {
@@ -16183,15 +16247,11 @@ const map = mapAt(n);
 const sample = measuring && !(n % decimation);
 const late = jittered ? jitter * edgeTime() : 0;
 for (let k = 0; k < samplerRows.length; k++) {
-p[k] = jittered && samplerRows[k] ? samplerPowers[k].reduceRight((sum, power) => sum * late + dot(power, X), 0) : sparseDot(samplerReads, k, X);
+state[md + k] = jittered && samplerRows[k] ? lateRead(samplerPowers[k], late, X) : sparseDot(samplerReads, k, X);
 }
-for (const [key, k] of pSource) {
-if (multirate && n % ticksOf(key)) continue;
-const source = sourceValue.get(key);
-p[k] = source.driven ? amplitude * Math.sin(2 * Math.PI * frequency * n + phase) : source.dither ? sourceDither.get(key)(n) : source.constant;
-}
-state.set(xd, 0);
-state.set(p, md);
+if (sineAt >= 0 && !(n % sineTicks)) state[sineAt] = amplitude * Math.sin(2 * Math.PI * frequency * n + phase);
+for (const { at, ticks, draw } of draws) if (!(n % ticks)) state[at] = draw(n);
+for (let i = 0; i < md; i++) state[i] = xd[i];
 if (held) state.set(Yd, md + pSize);
 for (const node of map.order) {
 if (node.product) {
@@ -16211,8 +16271,8 @@ continue;
 }
 state[node.p] = quantize(y, node.levels);
 if (measuring) {
-const fit = fits.get(node.refdes);
-fit.vy += y * state[node.p]; fit.vv += y * y; fit.yy += state[node.p] ** 2; fit.count += 1;
+const at = 3 * node.fit;
+fits[at] += y * state[node.p]; fits[at + 1] += y * y; fits[at + 2] += state[node.p] ** 2; fitted[node.fit] += 1;
 }
 }
 sparseTimes(map.Md, state, Yd);
@@ -16230,7 +16290,7 @@ if (v > t.max) t.max = v;
 });
 }
 if (sample) for (const r of netRecords) r.samples[(n - warmupTicks) / decimation] = r.index < cont.length ? Yc[r.index] : Yd[r.index - cont.length];
-traceSample(n - warmupTicks);
+if (traced.length) traceSample(n - warmupTicks);
 if (outputIndex >= 0 && sample && !atSamples) {
 const y = outputIndex < cont.length ? Yc[outputIndex] : Yd[outputIndex - cont.length];
 if (recorded) recorded[(n - warmupTicks) / decimation] = y;
@@ -16239,45 +16299,48 @@ re += y * Math.cos(phase);
 im -= y * Math.sin(phase);
 }
 }
-for (const block of zblocks) {
-const { A, n: order2 } = block.model;
-if (multirate && n % ticksOf(block.out)) {
-for (let r = 0; r < order2; r++) nextXd[block.offset + r] = xd[block.offset + r];
+for (const { block, offset, order, last, from, ticks } of steps) {
+if (n % ticks) {
+for (let r = offset; r < offset + order; r++) nextXd[r] = xd[r];
 continue;
 }
-const u = clippedInput.get(block) ?? (block.input && di.has(block.input) ? Yd[di.get(block.input)] : 0);
-for (let r = 0; r < order2; r++) {
+if (!order) continue;
 let v = 0;
-for (let c = 0; c < order2; c++) v += A[r][c] * xd[block.offset + c];
-nextXd[block.offset + r] = v + (r === order2 - 1 ? u : 0);
+for (let c = 0; c < order; c++) v += last[c] * xd[offset + c];
+for (let r = offset; r < offset + order - 1; r++) nextXd[r] = xd[r + 1];
+nextXd[offset + order - 1] = v + (clippedInput.get(block) ?? (from < 0 ? 0 : Yd[from]));
 }
-}
-[xd, nextXd] = [nextXd, xd];
+const stepped = nextXd;
+nextXd = xd;
+xd = stepped;
 clip(xd, heldSamples);
 for (const hold of holds) X[hold.at] = sourceDither.get(hold.key)(n);
-for (const [key, buffer] of history) {
+for (let k = 0; k < history.length; k++) {
+const buffer = history[k];
 if (maxShift) buffer.copyWithin(1, 0, buffer.length - 1);
-buffer[0] = di.has(key) ? Yd[di.get(key)] : 0;
+buffer[0] = Yd[dacFrom[k]] ?? 0;
 }
 for (const segment of segments) {
 const edge = !jittered || !segment.impulses.length ? 0 : segment.start === 0 ? late : jitter * edgeTime();
 for (const term of segment.impulses) {
-const v = history.get(term.input)[term.shift];
+const v = history[term.from][term.shift];
 if (jittered) {
-for (let j = 0; j < size; j++) X[j] += v * term.powers.reduceRight((sum, power) => sum * edge + power[j], 0);
+for (let j = 0; j < size; j++) X[j] += v * lateEntry(term.powers, edge, j);
 continue;
 }
 for (let j = 0; j < term.dac.n; j++) X[term.dac.offset + j] += term.B[j] * v;
 }
 if (segment.start > 0 || segment.impulses.length) {
-track(measuring);
+if (measuring && !atSamples) track(X);
 if (measuring && segment.start > 0 && traced.length) traceBetween(n - warmupTicks + segment.start);
 }
 sparseTimes(segment.phi, X, next);
-[X, next] = [next, X];
+const moved = next;
+next = X;
+X = moved;
 clip(X, heldStates);
 }
-if (away()) {
+if (continuous ? beyond(Yc, limit * FILTER_GAIN, scaleY) : beyond(X, limit, scaleX) || beyond(xd, limit, scaleXd)) {
 return { peaks: peaks.map(() => Infinity), tone: Infinity, overloaded: true, ...wavesOut() };
 }
 if (measuring) {
@@ -16290,12 +16353,18 @@ for (let i = 0; i < m + md; i++) {
 if (halves[1][i] > 2 * fullScale && halves[1][i] > 2 * halves[0][i]) return { peaks: Array.from(peaks), tone: null, overloaded: true, ...wavesOut() };
 }
 const tone = outputIndex >= 0 && !atSamples ? lineAmplitude(Math.hypot(re, im), window, frequency * decimation) : null;
-const quantizerFits = rounding.map((q) => {
-const { vy, vv, yy, count } = fits.get(q.refdes);
+const quantizerFits = rounding.map((q, i) => {
+const [vy, vv, yy] = fits.subarray(3 * i);
 const gain = vv > 0 ? vy / vv : 1;
-return { refdes: q.refdes, levels: q.levels, gain, errorVariance: Math.max(0, yy - gain * vy) / Math.max(1, count) };
+return { refdes: q.refdes, levels: q.levels, gain, errorVariance: Math.max(0, yy - gain * vy) / Math.max(1, fitted[i]) };
 });
-return { peaks: Array.from(peaks), tone, overloaded: false, quantizers: quantizerFits, ...(recorded ? { samples: recorded } : {}), ...(magnitudes ? { magnitudes } : {}), ...(tallies ? { stats: tallies } : {}), ...(netRecords.length ? { records: Object.fromEntries(netRecords.map((r) => [r.index, r.samples])) } : {}), ...wavesOut() };
+const result = { peaks: Array.from(peaks), tone, overloaded: false, quantizers: quantizerFits };
+if (recorded) result.samples = recorded;
+if (magnitudes) result.magnitudes = magnitudes;
+if (tallies) result.stats = tallies;
+if (netRecords.length) result.records = Object.fromEntries(netRecords.map((r) => [r.index, r.samples]));
+if (traced.length) result.waves = traced;
+return result;
 };
 const dithers = sources.flatMap((source) => {
 const set = sourceValue.get(source.key)?.dither;
@@ -16823,7 +16892,7 @@ return { error: error.message };
 function sweepLabels(measures, runs) {
 const unit = new Set(measures.map((m) => m.unit)).size === 1 ? measures[0]?.unit : null;
 const full = (m) => `${m.name}\\text{ (${m.unit})}`;
-const y = !unit ? 'dB' : measures.length === 1 ? full(measures[0]) : unit;
+const y = !unit ? (measures.every((m) => m.unit.startsWith('dB')) ? 'dB' : 'value') : measures.length === 1 ? full(measures[0]) : unit;
 const labels = runs.map(({ notes = [], held = false }) => measures.map((m) => {
 const head = unit && measures.length === 1 && notes.length ? [] : [unit ? m.name : full(m)];
 const label = [...head, ...notes].join(',\\ ');
@@ -16857,7 +16926,11 @@ __exports.dbfsOffset = dbfsOffset;
 __exports.inBand = inBand;
 __exports.plotSpectrum = plotSpectrum;
 let SILENT_DB, powerDb; __bind(() => { ({ SILENT_DB, powerDb } = __require("src/core/analysis/frequency.js")); });
-function fft(re, im) {
+function twiddles(n) {
+const angle = (_, k) => ((-2 * Math.PI) / n) * k;
+return { cos: Float64Array.from({ length: n / 2 }, angle).map(Math.cos), sin: Float64Array.from({ length: n / 2 }, angle).map(Math.sin) };
+}
+function fft(re, im, { cos, sin }) {
 const n = re.length;
 for (let i = 1, j = 0; i < n; i++) {
 let bit = n >> 1;
@@ -16866,11 +16939,11 @@ j ^= bit;
 if (i < j) { [re[i], re[j]] = [re[j], re[i]]; [im[i], im[j]] = [im[j], im[i]]; }
 }
 for (let size = 2; size <= n; size <<= 1) {
-const step = (-2 * Math.PI) / size;
+const stride = n / size;
 for (let start = 0; start < n; start += size) {
 for (let k = 0; k < size / 2; k++) {
-const wr = Math.cos(step * k);
-const wi = Math.sin(step * k);
+const wr = cos[k * stride];
+const wi = sin[k * stride];
 const a = start + k;
 const b = a + size / 2;
 const tr = re[b] * wr - im[b] * wi;
@@ -16890,10 +16963,11 @@ const w2 = window.reduce((sum, w) => sum + w * w, 0);
 const power = new Array(n / 2 + 1).fill(0);
 const re = new Float64Array(n);
 const im = new Float64Array(n);
+const turns = twiddles(n);
 let averages = 0;
 for (let start = 0; start + n <= samples.length; start += n / 2) {
 for (let i = 0; i < n; i++) { re[i] = samples[start + i] * window[i]; im[i] = 0; }
-fft(re, im);
+fft(re, im, turns);
 for (let k = 0; k <= n / 2; k++) power[k] += re[k] ** 2 + im[k] ** 2;
 averages += 1;
 }
@@ -20224,7 +20298,7 @@ if (!crossings.length) return notes;
 const stableFrom = crossings.find((c) => c.becomes === 'stable');
 const unstableAt = crossings.find((c) => c.becomes === 'unstable' && (!stableFrom || c.k !== stableFrom.k));
 notes.push(stableFrom && unstableAt
-? `stable for ${plot.parameter} ${number(Math.min(stableFrom.k, unstableAt.k))} … ${number(Math.max(stableFrom.k, unstableAt.k))}`
+? `${crossings.indexOf(stableFrom) < crossings.indexOf(unstableAt) ? 'stable' : 'unstable'} for ${plot.parameter} ${number(Math.min(stableFrom.k, unstableAt.k))} … ${number(Math.max(stableFrom.k, unstableAt.k))}`
 : stableFrom ? `stable from ${plot.parameter} = ${number(stableFrom.k)}` : `unstable from ${plot.parameter} = ${number(unstableAt.k)}`);
 return notes;
 }
@@ -37784,6 +37858,7 @@ __exports.tickText = tickText;
 __exports.siTicks = siTicks;
 __exports.axisTicks = axisTicks;
 __exports.logMinorGrid = logMinorGrid;
+__exports.extentOf = extentOf;
 __exports.fitRange = fitRange;
 __exports.seriesPoints = seriesPoints;
 __exports.equalView = equalView;
@@ -37808,7 +37883,8 @@ if (value === 0 || Math.abs(value) < Math.abs(step) * 1e-9) return '0';
 const magnitude = Math.abs(value);
 if (magnitude >= 1e5 || magnitude < 1e-3) {
 const exponent = Math.floor(Math.log10(magnitude) + 1e-12);
-const mantissa = Number((value / 10 ** exponent).toPrecision(3));
+const figures = step > 0 ? Math.min(12, exponent + 1 - Math.floor(Math.log10(step) + 1e-9)) : 0;
+const mantissa = Number((value / 10 ** exponent).toPrecision(Math.max(3, figures)));
 return mantissa === 1 ? `10^{${exponent}}` : mantissa === -1 ? `-10^{${exponent}}` : `${mantissa}·10^{${exponent}}`;
 }
 const decimals = step > 0 ? Math.max(0, Math.min(10, -Math.floor(Math.log10(step) + 1e-9))) : 3;
@@ -37881,11 +37957,19 @@ lines.push(u);
 }
 return lines;
 }
+function extentOf(values) {
+let low = Infinity;
+let high = -Infinity;
+for (const v of values) {
+if (v < low) low = v;
+if (v > high) high = v;
+}
+return [low, high];
+}
 function fitRange(values, { step = null, pad = 0.05, include = [] } = {}) {
 const finite = [...values, ...include].filter(Number.isFinite);
 if (!finite.length) return [-1, 1];
-let low = Math.min(...finite);
-let high = Math.max(...finite);
+const [low, high] = extentOf(finite);
 if (high - low < 1e-12) {
 const around = step || Math.max(Math.abs(low) * 0.1, 1);
 return [low - around, high + around];
@@ -38027,7 +38111,7 @@ __exports.plotSpec = plotSpec;
 __exports.paneSpecs = paneSpecs;
 let locusNotes, swingLimit, swingLimitText; __bind(() => { ({ locusNotes, swingLimit, swingLimitText } = __require("src/core/bode-figure.js")); });
 let firstInRow, gridSize, hasPanes, highestInColumn, lowestInColumn, paneLayout, paneOfTrace, paneScales; __bind(() => { ({ firstInRow, gridSize, hasPanes, highestInColumn, lowestInColumn, paneLayout, paneOfTrace, paneScales } = __require("src/core/plot-panes.js")); });
-let fromU, specView; __bind(() => { ({ fromU, specView } = __require("src/core/plot-scale.js")); });
+let extentOf, fromU, specView; __bind(() => { ({ extentOf, fromU, specView } = __require("src/core/plot-scale.js")); });
 let PLOT_FLOOR_DB, SPECTRUM_FLOOR_DB; __bind(() => { ({ PLOT_FLOOR_DB, SPECTRUM_FLOOR_DB } = __require("src/core/analysis/frequency.js")); });
 let textWithMathTex; __bind(() => { ({ textWithMathTex } = __require("src/core/tex-markup.js")); });
 const EMPTY_SPECTRUM_DB = -120;
@@ -38057,7 +38141,7 @@ const next = { ...spec };
 if (scales.x !== spec.x.scale) {
 const { range, step: _step, include, ...x } = spec.x;
 const xs = series.flatMap((s) => s.points.map(([v]) => v)).filter((v) => v > 0 && Number.isFinite(v));
-const low = range && xs.length ? Math.max(range[0], xs.reduce((a, b) => Math.min(a, b))) : null;
+const low = range && xs.length ? Math.max(range[0], extentOf(xs)[0]) : null;
 next.x = { ...x, scale: scales.x, ...(scales.x === 'linear' ? { range: [0, range[1]], include } : low !== null && low < range[1] ? { range: [low, range[1]] } : {}) };
 }
 if (scales.y !== spec.y.scale) {
@@ -38123,7 +38207,8 @@ if (!plot.extra || !spec.x.range) return spec;
 const log = spec.x.scale === 'log';
 const xs = plot.extra.flatMap((trace) => trace.points.map((p) => p[0])).filter((v) => Number.isFinite(v) && (!log || v > 0));
 if (!xs.length) return spec;
-const [low, high] = log ? [pow10(Math.floor(Math.log10(Math.min(...xs)) + 1e-9)), pow10(Math.ceil(Math.log10(Math.max(...xs)) - 1e-9))] : [Math.min(...xs), Math.max(...xs)];
+const [least, most] = extentOf(xs);
+const [low, high] = log ? [pow10(Math.floor(Math.log10(least) + 1e-9)), pow10(Math.ceil(Math.log10(most) - 1e-9))] : [least, most];
 return { ...spec, x: { ...spec.x, range: [Math.min(spec.x.range[0], low), Math.max(spec.x.range[1], high)] } };
 }
 const drawOf = (trace) => (trace.draw === 'stairs' ? { stairs: true } : trace.draw === 'stems' ? { stems: true } : {});
@@ -45973,7 +46058,7 @@ return inner;
 }
 const number = source.slice(i).match(/^(\d+(?:\.\d*)?(?:e[-+]?\d+)?|\.\d+)/i);
 if (number) { i += number[0].length; return { t: 'num', v: number[0] }; }
-const name = source.slice(i).match(/^\\?[A-Za-z]+(?:_\{?[A-Za-z0-9]+\}?)?/);
+const name = source.slice(i).match(/^\\?[A-Za-z][A-Za-z0-9]*(?:_\{?[A-Za-z0-9]+\}?)?/);
 if (!name) fail('expected a number, a name, or (');
 i += name[0].length;
 const word = name[0].replace(/^\\/, '');
@@ -45986,7 +46071,7 @@ i += 1;
 return { t: 'exp', delay: delayOf(inner) };
 }
 if (word === 's') return { t: 'var' };
-return { t: 'sym', name: word.replace(/[{}]/g, '') };
+return { t: 'sym', name: name[0].replace(/[{}]/g, '') };
 };
 const node = expression();
 if (peek() !== undefined) fail('unexpected text');
@@ -46023,7 +46108,7 @@ function delayValue(node, text) {
 if (hasVariable(node)) throw new Error(`a delay is a number or a symbol, not "${text}"`);
 return node;
 }
-const symbolTex = (name) => name.replace(/^([A-Za-z]+)_(\w+)$/, (m, base, sub) => `${base}_{${sub}}`);
+const symbolTex = (name) => name.replace(/^(\\?[A-Za-z][A-Za-z0-9]*)_(\w+)$/, (m, base, sub) => `${base}_{${sub}}`);
 function expressionTex(node, parent = 0) {
 const wrap = (tex, needed) => (needed ? `\\left(${tex}\\right)` : tex);
 switch (node.t) {
@@ -58263,7 +58348,7 @@ const current = (name) => now[name] ?? 1;
 return liveName(trace.label, traces.filter((t) => t.held?.of === trace.id).flatMap((t) => differingNames(heldRatios(t), current)), current, { tex: ratioTex() });
 }
 const { holds, holdsChanged, label: traceLabel, shown: shownTraces, restore: restoreHolds } = heldTraces('small-signal', {
-traces: () => traces, heldLabel, liveLabel, heldFrom, liveOf: (trace) => trace.id, skip: (record) => !record.ratios,
+traces: () => traces, heldLabel, liveLabel, heldFrom, isOf: (record, trace) => record.of === trace.id, skip: (record) => !record.ratios,
 });
 function holdTrace(trace) {
 const color = freeTraceColor(new Set(traces.map((t) => t.color)), traces.length);
@@ -62234,6 +62319,7 @@ let plainTex; __bind(() => { ({ plainTex } = __require("src/core/bode-figure.js"
 let createPaneGrid; __bind(() => { ({ createPaneGrid } = __require("src/web/plot-pane-grid.js")); });
 let expressionPoints, normalizeExpr; __bind(() => { ({ expressionPoints, normalizeExpr } = __require("src/core/expression-trace.js")); });
 let calculate; __bind(() => { ({ calculate } = __require("src/core/calculator.js")); });
+let extentOf; __bind(() => { ({ extentOf } = __require("src/core/plot-scale.js")); });
 let compactLayout, paneBeside, paneLayout, paneOfTrace, paneScales, placeTrace, remapCursorPanes, swapPanes, takesScales, withPaneLayout, withPaneScale; __bind(() => { ({ compactLayout, paneBeside, paneLayout, paneOfTrace, paneScales, placeTrace, remapCursorPanes, swapPanes, takesScales, withPaneLayout, withPaneScale } = __require("src/core/plot-panes.js")); });
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
 let logLine; __bind(() => { ({ logLine } = __require("src/web/status-bar-ui.js")); });
@@ -62685,7 +62771,7 @@ zoom: () => grid.zooms()[0] || null,
 layout,
 addExpression() {
 const xs = shown().flatMap((t) => t.points.map((p) => p[0]));
-const range = xs.length ? [Math.min(...xs), Math.max(...xs)] : [0, 1];
+const range = xs.length ? extentOf(xs) : [0, 1];
 const expr = normalizeExpr({ text: 'sin(2pi x)', from: range[0], to: range[1] }) || normalizeExpr({ text: 'sin(2pi x)', from: 0, to: 1 });
 const taken = new Set([...shown(), ...(draft.curves || [])].map((t) => t.color));
 const trace = { label: 'sin(2pi x)', color: DATA_TRACE_COLORS.find((c) => !taken.has(c)) || DATA_TRACE_COLORS[0], points: expressionPoints(expr), expr, removed: false, column: `expr${Date.now()}` };
@@ -63012,7 +63098,7 @@ commit(() => {
 if (adding) {
 applyDraft(editor.circuit, target, draft);
 const fresh = draft.traces.filter((t) => t.index === undefined);
-if (fresh.length) appendPlotTraces(editor.circuit, target, fresh.map(({ label, color, points }) => ({ label, color, points })), { file });
+if (fresh.length) appendPlotTraces(editor.circuit, target, fresh.map(({ label, color, points, draw }) => ({ label, color, points, draw })), { file });
 applyOrder(editor.circuit, target, draft, [...ownLeft(draft), ...fresh]);
 applyZoom(target, zoom);
 applyCursors(target, plotEdit);
@@ -63185,7 +63271,6 @@ const box = target();
 const count = box.plot.sweep.count;
 draft.traces.forEach((trace, i) => { if (i < count) trace.sweep = true; });
 let original = draft.traces.filter((trace) => trace.sweep);
-let colors = original.map((trace) => trace.color);
 let yLabel = box.plot.y.label;
 let fresh = false;
 let then = null;
@@ -63203,13 +63288,13 @@ const sweepEdit = sweepPlotEditor(box.plot, {
 onPlot: (next, { partial = false } = {}) => {
 if (gone) return;
 if (!next) { put(original); fresh = false; return; }
-const same = next.count === colors.length;
-put(next.traces.map((trace, i) => ({ column: `sweep${i}`, label: trace.label, color: same ? colors[i] : trace.color, points: trace.points, removed: false, sweep: true })));
+const looks = original.map(({ color, draw, pane }) => ({ color, draw, pane }));
+const same = next.count === looks.length;
+put(next.traces.map((trace, i) => ({ column: `sweep${i}`, label: trace.label, color: trace.color, ...(same ? looks[i] : {}), points: trace.points, removed: false, sweep: true })));
 if (next.y && draft.y.label === yLabel) { draft.y.label = next.y.label; plotEdit.refresh(); }
 if (!partial) {
 fresh = true;
 original = draft.traces.filter((trace) => trace.sweep);
-colors = original.map((trace) => trace.color);
 yLabel = draft.y.label;
 }
 },
@@ -63241,7 +63326,7 @@ if (!sweepEdit.running()) then = null;
 write(circuit) {
 const shown = draft.traces.filter((trace) => !trace.removed);
 const own = shown.filter((trace) => trace.sweep);
-const traces = [...own, ...shown.filter((trace) => !trace.sweep)].map(({ label, color, points }) => ({ label, color, points }));
+const traces = [...own, ...shown.filter((trace) => !trace.sweep)].map(({ label, color, points, draw }) => ({ label, color, points, draw }));
 const plotBox = target();
 replaceDataPlotTraces(circuit, plotBox, { traces }, { math: own.length });
 plotBox.plot = normalizePlot({ ...plotBox.plot, sweep: { ...sweepEdit.spec(), count: own.length } });
@@ -85292,7 +85377,11 @@ const scaleY = () => spec?.y.scale || 'linear';
 const top = () => margin.top + (cursorTitleRow(spec?.cursors) ? 15 : 0);
 const pane = () => ({ x: margin.left, y: top(), w: Math.max(10, size.w - margin.left - margin.right), h: Math.max(10, size.h - top() - margin.bottom) });
 const uY = (y) => toUY(scaleY(), y);
-const uPoints = (series) => seriesPoints(spec, series);
+const pointsInU = new WeakMap();
+const uPoints = (series) => {
+if (!pointsInU.has(series)) pointsInU.set(series, seriesPoints(spec, series));
+return pointsInU.get(series);
+};
 const autoView = () => specView(spec, pane());
 const X = (u) => { const p = pane(); return p.x + ((u - view.x[0]) / (view.x[1] - view.x[0])) * p.w; };
 const Y = (u) => { const p = pane(); return p.y + ((view.y[1] - u) / (view.y[1] - view.y[0])) * p.h; };
@@ -88824,7 +88913,7 @@ let alignLabelColumn, commit, markSettingsChanged, onDocumentShown, render, revi
 let logLine; __bind(() => { ({ logLine } = __require("src/web/status-bar-ui.js")); });
 let buttonIcon; __bind(() => { ({ buttonIcon } = __require("src/web/icons.js")); });
 let optimizeSection, refreshOptimizeNumbers, renderOptimize, resetOptimize; __bind(() => { ({ optimizeSection, refreshOptimizeNumbers, renderOptimize, resetOptimize } = __require("src/web/optimize-ui.js")); });
-let blankFrequency, clockedSine, frequencyShown, frequencyUnit, readsHertz, typedFraction, wholeCycles; __bind(() => { ({ blankFrequency, clockedSine, frequencyShown, frequencyUnit, readsHertz, typedFraction, wholeCycles } = __require("src/core/analysis/test-frequency.js")); });
+let blankFrequency, clockedSine, frequencyShown, frequencyUnit, typedFraction, wholeCycles; __bind(() => { ({ blankFrequency, clockedSine, frequencyShown, frequencyUnit, typedFraction, wholeCycles } = __require("src/core/analysis/test-frequency.js")); });
 let limitText, normalizeLimits; __bind(() => { ({ limitText, normalizeLimits } = __require("src/core/analysis/circuit-limits.js")); });
 let refreshFrequencyFields; __bind(() => { ({ refreshFrequencyFields } = __require("src/web/frequency-fields.js")); });
 let fractionText; __bind(() => { ({ fractionText } = __require("src/core/analysis/rounding.js")); });
@@ -88849,7 +88938,7 @@ const flow = () => (editor.circuit.analysisValues.flow ||= { output: '', sources
 let latest = null;
 let traces = [];
 const { holds, holdsChanged: saveHeld, label: traceLabel, shown: shownTraces, restore: restoreHolds } = heldTraces('signal-flow', {
-traces: () => traces, heldLabel, liveLabel, heldFrom, liveOf: (trace) => trace.id, skip: (record) => record.kind === 'spectrum',
+traces: () => traces, heldLabel, liveLabel, heldFrom, isOf: (record, trace) => [trace.id, trace.derivedId].includes(record.of), skip: (record) => record.kind === 'spectrum',
 });
 const heldSpectraList = () => holds().filter((record) => record.kind === 'spectrum');
 const holdsChanged = (records = holds()) => saveHeld(records);
@@ -89046,6 +89135,7 @@ swingRun++;
 clearTimeout(swingTimer);
 locusRun++;
 spectrumRunner.drop();
+spectrumSettled();
 for (const key of ['swing', 'spectrum']) plotsBusy.set(key, false);
 swing = null;
 swingOld = false;
@@ -89329,7 +89419,7 @@ return;
 }
 status.classList.remove('analysis-error');
 const amplitudes = sweepAmplitudes();
-swing = { signals: sim.signals, fullScale: sim.fullScale, frequency: sim.frequency, points: [] };
+swing = { signals: sim.signals, output: flow().output, fullScale: sim.fullScale, frequency: sim.frequency, points: [] };
 if (!swingShown) swingShown = new Set([...sim.signals.filter((s) => ['state', 'quantizer-input', 'output'].includes(s.role)).map((s) => s.key), SWING_TONE]);
 renderCoefficients();
 let index = 0;
@@ -89376,7 +89466,7 @@ color: TRACE_COLORS[i % TRACE_COLORS.length],
 points: swing.points.map((p) => ({ a: p.a, db: p.overloaded ? null : db(p.peaks[entry.index]) })),
 }));
 if (swing.points.some((p) => p.tone !== null && p.tone !== undefined)) {
-const output = swing.signals.find((s) => s.key === flow().output);
+const output = swing.signals.find((s) => s.key === swing.output);
 traces.push({ key: SWING_TONE, tone: true, label: `\\text{tone at } ${output?.name || 'out'}`, color: TRACE_COLORS[traces.length % TRACE_COLORS.length], points: swing.points.map((p) => ({ a: p.a, db: p.overloaded ? null : db(p.tone) })) });
 }
 return traces;
@@ -89628,7 +89718,7 @@ id: `${live.id}\n${record.key}`,
 value: withCoefficients(value, record.values),
 color: record.color,
 on: record.on !== false,
-held: { values: record.values, base: record.base, key: record.key, of: record.of, ...(Number.isFinite(record.offset) ? { offset: record.offset } : {}) },
+held: { values: record.values, base: record.base, key: record.key, of: live.id, ...(Number.isFinite(record.offset) ? { offset: record.offset } : {}) },
 };
 }
 function holdSpectrum() {
@@ -89692,23 +89782,29 @@ const sndr = measured.sndr === null ? '' : `SNDR ${measured.sndr.toFixed(1)} dB 
 return `In band: ${sndr}noise ${measured.noiseDb.toFixed(1)} dBFS; ${averaged}${curves}`;
 }
 const spectrumRunner = latestRunner('spectrum', simulatedSpectrum);
+let spectrumSettled = () => {};
 function runSpectrum() {
+const settledBefore = spectrumSettled;
+const settled = new Promise((resolve) => { spectrumSettled = resolve; });
+settledBefore(settled);
 const settings = flow().spectrum || {};
 if (!settings.on || !hasQuantizer()) {
 spectrumRunner.drop();
 plotsBusy.set('spectrum', false);
 spectrum = null;
 renderGraph();
-return;
+spectrumSettled();
+return settled;
 }
 plotsBusy.set('spectrum', true);
 const request = spectrumRequest();
 const finish = (result) => {
 plotsBusy.set('spectrum', false);
 showSpectrum(request, result);
+spectrumSettled();
 };
-if (request.error) { spectrumRunner.drop(); finish(request); return; }
-spectrumRunner.ask(request, finish);
+if (request.error) { spectrumRunner.drop(); finish(request); } else spectrumRunner.ask(request, finish);
+return settled;
 }
 function spectrumRequest() {
 const settings = flow().spectrum || {};
@@ -89804,11 +89900,17 @@ controlPair('Bandwidth', field('bw', `Bandwidth, ${unit}`, `The bandwidth ${exam
 ]);
 return row;
 }
+function traceId(entry, output) {
+const numberOf = (name) => 1 + [...name].reduce((hash, char) => (hash * 31 + char.charCodeAt(0)) % 997, 7) / 997;
+const own = entry.sampled && entry.value.at(Object.fromEntries(entry.value.symbols.map((name) => [name, numberOf(name)])));
+const { equation } = own ? sampledEquation({ ...entry, value: { ...entry.value, at: () => own } }) : entry;
+return `${output.key}\n${entry.input}\n${equation}`;
+}
 function addTrace(entry, variable, output) {
-const id = `${output.key}\n${entry.input}\n${entry.equation}`;
+const id = entry.traceId;
 if (traces.some((trace) => trace.id === id)) return;
 const color = freeTraceColor(new Set(traces.map((trace) => trace.color)), traces.length);
-traces.push({ id, label: entry.label, equation: entry.equation, color, value: entry.value, variable, on: true, noise: !!entry.quantizer, ...(entry.continuous ? { continuous: true } : {}), input: entry.input, output: output.key, ...(output.decimation > 1 ? { decimation: output.decimation } : {}) });
+traces.push({ id, derivedId: `${output.key}\n${entry.input}\n${entry.equation}`, label: entry.label, equation: entry.equation, color, value: entry.value, variable, on: true, noise: !!entry.quantizer, ...(entry.continuous ? { continuous: true } : {}), input: entry.input, output: output.key, ...(output.decimation > 1 ? { decimation: output.decimation } : {}) });
 restoreHolds();
 }
 const GRAPH_VIEWS = new Set(['magnitude', 'phase', 'step']);
@@ -90026,7 +90128,8 @@ if (updating) { logLine('The plots are updating. Click Stop first.', 'error'); r
 const job = { stopped: false, current: null, stop() { this.stopped = true; this.current?.stop(); } };
 updating = job;
 try {
-if (flow().spectrum?.on) runSpectrum();
+const spectrumRun = flow().spectrum?.on ? runSpectrum() : null;
+if (boxes.some((box) => plotKind(box) === 'magnitude')) await spectrumRun;
 if (boxes.some((box) => box.plot.kind === 'swing')) {
 logLine('Updating the plots. The swing sweep is in progress...');
 await runSwing();
@@ -90232,7 +90335,7 @@ const edges = bandEdges(band).map((f) => numberText(f));
 block.append(numberRow('Peak SQNR in band', `${Number.isFinite(sqnr) ? sqnr.toFixed(1) : '∞'} dB`, `Full-scale sine, ${levels} levels, f/fs ${edges.length === 2 ? `${edges[0]} to ${edges[1]}` : `0 to ${edges[0]}`} (linear model)`));
 }
 function appendTraceButton(block, entry) {
-const id = `${latest.output.key}\n${entry.input}\n${entry.equation}`;
+const id = entry.traceId;
 const plotted = traces.some((trace) => trace.id === id);
 block.append(el('div', { class: 'signal-flow-entry-actions' }, [
 el('button', {
@@ -90309,6 +90412,7 @@ showDerived(outcome.result || { ok: false, error: `analysis failed: ${outcome.er
 }
 function showDerived(result, reading) {
 latest = result;
+if (latest.ok) for (const entry of latest.entries) entry.traceId = traceId(entry, latest.output);
 derivedReading = reading;
 section.querySelector('.signal-flow-stale').hidden = readingCurrent(reading);
 if (latest.ok) for (const entry of latest.entries) addTrace(entry, latest.variable, latest.output);
@@ -92358,6 +92462,10 @@ return el('span', { class: 'net-pick' }, [el('span', { class: 'net-pick-swatch',
 }));
 }
 const outputKey = () => api?.flow().output || '';
+function keyIn(run, key) {
+const { metric, net } = measureParts(key, outputKey());
+return measureKey(metric, net, run.output ?? outputKey());
+}
 function shownMeasures(settings) {
 if (Array.isArray(settings.nets) && Array.isArray(settings.metrics)) {
 return settings.nets.flatMap((net) => settings.metrics.map((metric) => measureKey(metric, net, outputKey())));
@@ -92393,7 +92501,7 @@ const order = [...notes.keys()].slice(0, -1).map((n) => n + 1).concat(0);
 const traces = notes.flatMap((run, r) => measures.map(([key], k) => ({
 label: labels[r][k],
 color: TRACE_COLORS[(shown.size * order[r] + k) % TRACE_COLORS.length],
-points: run.of.points.filter((p) => Number.isFinite(p.measures?.[key])).map((p) => [p.x, p.measures[key]]),
+points: run.of.points.map((p) => [p.x, p.measures?.[keyIn(run.of, key)]]).filter(([, y]) => Number.isFinite(y)),
 }))).filter((trace) => trace.points.length > 1);
 if (!traces.length) return null;
 return normalizePlot({ kind: 'data', x: { label: live.name.replace(/_([A-Za-z0-9]+)$/, '_{$1}'), scale: live.log ? 'log' : 'linear' }, y: { label: plainTex(y), scale: 'linear' }, traces });
@@ -92480,6 +92588,7 @@ thread?.terminate();
 thread = null;
 waiting?.(null);
 };
+const output = outputKey();
 const asks = runs.map((run) => {
 const { values: held, ...stimulus } = run;
 const xs = sweepValues(run.from, run.to, run.points, run.log);
@@ -92499,7 +92608,7 @@ let count = 0;
 try {
 for (const [i, run] of runs.entries()) {
 const { xs, held, stimulus, values, points: requests } = asks[i];
-const result = { name, xs, from: run.from, to: run.to, log: run.log, points: [], signals: null, values, amplitude: run.amplitude, stimulus, ...(held ? { held } : {}) };
+const result = { name, xs, from: run.from, to: run.to, log: run.log, points: [], signals: null, values, amplitude: run.amplitude, output, stimulus, ...(held ? { held } : {}) };
 results.push(result);
 for (const [k, x] of xs.entries()) {
 if (stopped) return { runs: results, stopped: true };
@@ -92714,7 +92823,7 @@ actions: [holdButton, clearButton, annotateButton],
 signals: () => result?.signals || null,
 busyKey: 'sweep',
 onStart: ({ name, run }) => {
-result = { name, xs: sweepValues(run.from, run.to, run.points, run.log), from: run.from, to: run.to, log: run.log, points: [], signals: null, values: { ...api.resolvedWith({}) }, amplitude: run.amplitude, stimulus: run };
+result = { name, xs: sweepValues(run.from, run.to, run.points, run.log), from: run.from, to: run.to, log: run.log, points: [], signals: null, values: { ...api.resolvedWith({}) }, amplitude: run.amplitude, output: outputKey(), stimulus: run };
 draw();
 },
 onProgress: ({ runs }) => { result = runs.at(-1); draw(); },
@@ -92740,7 +92849,7 @@ view.hold.disabled = !plot || view.editor.running();
 view.clear.disabled = !held.length;
 view.editor.drawMeasures();
 const done = result && !view.editor.running() && result.points.length === result.xs.length;
-const unmeasured = done && result.points.some((p) => p.measures) && shownMeasures(state()).some((key) => result.points.every((p) => !p.measures || !(key in p.measures)));
+const unmeasured = done && result.points.some((p) => p.measures) && shownMeasures(state()).some((key) => result.points.every((p) => !p.measures || !(keyIn(result, key) in p.measures)));
 if (unmeasured) view.editor.say('Sweep again to measure the new picks.');
 }
 function sweep() {
@@ -92786,8 +92895,8 @@ const next = sweepPlotOf(live, results.slice(0, -1), measures);
 if (!next) return { error: 'its sweep gives no values now' };
 const same = measures.length === spec.measures.length && next.traces.length === spec.count;
 const own = plot.traces.slice(0, spec.count);
-const traces = [...next.traces.map((trace, i) => ({ ...trace, color: (same && own[i]?.color) || trace.color })), ...plot.traces.slice(spec.count)];
-const y = plot.y?.label === 'dB' && next.y.label !== 'dB' ? { ...plot.y, label: next.y.label } : next.y.label !== plot.y?.label ? { ...plot.y, label: next.y.label } : null;
+const traces = [...next.traces.map((trace, i) => ({ ...trace, ...(same && own[i] ? { color: own[i].color, draw: own[i].draw } : {}) })), ...plot.traces.slice(spec.count)];
+const y = next.y.label === plot.y?.label ? null : { ...plot.y, label: next.y.label };
 return { traces, count: next.traces.length, ...(y ? { y } : {}) };
 }
 function sweepPlotUpdate(plot, { onPoint = () => {} } = {}) {
@@ -93301,7 +93410,7 @@ function heldLabel(trace) {
 return heldName(trace.held.base, differing(trace.held.values, capacitance, { tex: symbolText }));
 }
 const { holds, holdsChanged, label: traceLabel, shown: shownTraces, restore: restoreHolds } = heldTraces('switched-cap', {
-traces: () => traces, heldLabel, liveLabel, heldFrom, liveOf: (trace) => trace.equation,
+traces: () => traces, heldLabel, liveLabel, heldFrom, isOf: (record, trace) => record.of === trace.equation,
 });
 function holdTrace(trace) {
 const values = Object.fromEntries(resultSymbols(trace.value, trace.variable || 'z').map((name) => [name, capacitance(name)]));
@@ -96148,7 +96257,7 @@ else delete holds[mode];
 editor.circuit.windows.holds = holds;
 markSettingsChanged();
 }
-function heldTraces(mode, { traces, heldLabel, liveLabel, liveOf, heldFrom, skip = () => false }) {
+function heldTraces(mode, { traces, heldLabel, liveLabel, isOf, heldFrom, skip = () => false }) {
 const holds = () => savedHolds(mode);
 const label = (trace) => (trace.held ? heldLabel(trace) : liveLabel(trace));
 return {
@@ -96160,7 +96269,7 @@ restore() {
 const list = traces();
 for (const record of holds()) {
 if (skip(record) || list.some((trace) => trace.held?.key === record.key)) continue;
-const live = list.find((trace) => !trace.held && liveOf(trace) === record.of);
+const live = list.find((trace) => !trace.held && isOf(record, trace));
 if (live) list.push(heldFrom(record, live));
 }
 },

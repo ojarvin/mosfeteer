@@ -87,6 +87,7 @@ export function samplePath({ den, terms }, T) {
   const MB = Ms.map((M) => matMul(M, Bcol).map((row) => row[0]));
   // num in z^-1: each delay's samples start N0 periods in, offset delta.
   const num = [];
+  const inPeriods = [];
   for (const { delay, num: c } of terms) {
     if (delay < -1e-12) throw new Error('a path runs ahead of its input (a negative delay) and cannot be sampled');
     if (c.length > n || (c.length === n + 1 && Math.abs(c[n]) > 0)) throw new Error('Impulses reach the sampler. The path from the sampled signal needs a pulse, for example a DAC such as (1 - exp(-s*T))/s.');
@@ -95,6 +96,7 @@ export function samplePath({ den, terms }, T) {
     const delta = Math.min(1, Math.max(0, start - delay / T));
     const ead = expm(A.map((row) => row.map((v) => v * delta)));
     const C = Array.from({ length: n }, (_, j) => ((c[j] || 0) / lead) * T ** (n - 1 - j));
+    inPeriods.push({ delay: delay / T, num: C });
     const h = Array.from({ length: n }, (_, j) => C.reduce((sum, ci, i) => sum + ci * ead[i][j], 0));
     // G = z^-start * sum_k (h M_k B) z^-k / (1 + p1 z^-1 + ... + pn z^-n).
     for (let i = 0; i < n; i++) {
@@ -104,13 +106,35 @@ export function samplePath({ den, terms }, T) {
       num[at] += q;
     }
   }
-  return cancelCommonRoots(cleanPolynomial(num), cleanPolynomial(p));
+  return cancelCommonRoots(cleanPolynomial(num), cleanPolynomial(p), sharedIntegrators(d, inPeriods));
 }
 
-/** `poly / factor` (both low power first): `{ quotient, exact }`, exact
- *  when the remainder is round-off next to the polynomial's size. */
-function divide(poly, factor) {
-  if (factor.length > poly.length) return { quotient: poly, exact: false };
+/** How many roots at s = 0 (z = 1) the path's numerator, the sum of N_tau e^{-s tau}, has
+ *  with a denominator `d` of its own there: the first terms of its series that
+ *  cancel. `terms` are `{ delay, num }` in units of the period. */
+function sharedIntegrators(d, terms) {
+  let order = 0;
+  for (; order < d.length - 1 && d[order] === 0; order++) {
+    let sum = 0;
+    let size = 0;
+    for (const { delay, num } of terms) {
+      let weight = 1; // (-delay)^k / k!
+      for (let k = 0; k <= order; k++) {
+        const v = (num[order - k] || 0) * weight;
+        sum += v;
+        size += Math.abs(v);
+        weight *= -delay / (k + 1);
+      }
+    }
+    if (Math.abs(sum) > SERIES_ZERO * size) break;
+  }
+  return order;
+}
+/** A term of that series this fraction of its parts is zero. */
+const SERIES_ZERO = 1e-12;
+
+/** `poly / factor` (both low power first), without the remainder. */
+function quotientOf(poly, factor) {
   const rem = [...poly];
   const out = Array(poly.length - factor.length + 1).fill(0);
   const lead = factor[factor.length - 1];
@@ -119,40 +143,53 @@ function divide(poly, factor) {
     out[i] = q;
     for (let j = 0; j < factor.length; j++) rem[i + j] -= q * factor[j];
   }
-  const scale = Math.max(...poly.map(Math.abs), 1e-300);
-  const exact = rem.slice(0, factor.length - 1).every((r) => Math.abs(r) <= 1e-7 * scale);
-  return { quotient: out, exact };
+  return out;
+}
+
+/** Whether `poly` (low power first) is zero at `root`, but for round-off. It is
+ *  read in powers of z - 1 and compared with its size there: a filter much
+ *  slower than the clock has all its poles and zeros near z = 1. */
+function hasRoot(poly, root) {
+  const shifted = [...poly];
+  for (let i = 0; i < shifted.length; i++) for (let j = shifted.length - 2; j >= i; j--) shifted[j] += shifted[j + 1];
+  const [x, y] = [root.re - 1, root.im];
+  const u = Math.hypot(x, y);
+  let [re, im, size] = [0, 0, 0];
+  for (let j = shifted.length - 1; j >= 0; j--) {
+    [re, im] = [re * x - im * y + shifted[j], re * y + im * x];
+    size = size * u + Math.abs(shifted[j]);
+  }
+  const margin = 1e-7 * size;
+  return margin > 1e-15 * Math.max(...poly.map(Math.abs)) && Math.hypot(re, im) <= margin;
 }
 
 /**
  * Cancel the roots numerator and denominator share in floating point: a
  * DAC's 1/s against its (1 - e^{-sT}) leaves a pole and a zero at z = 1
- * that round-off keeps from canceling exactly.
+ * (`integrators` of them) that round-off keeps from canceling exactly.
  */
-function cancelCommonRoots(num, den) {
+function cancelCommonRoots(num, den, integrators) {
   let n = trimPolynomial(num, EXACT);
   let d = trimPolynomial(den, EXACT);
-  const tryFactor = (factor) => {
-    const top = divide(n, factor);
-    const bottom = divide(d, factor);
-    if (!top.exact || !bottom.exact) return false;
-    n = trimPolynomial(top.quotient, EXACT);
-    d = trimPolynomial(bottom.quotient, EXACT);
-    return true;
+  const divideBoth = (factor) => {
+    if (factor.length > Math.min(n.length, d.length)) return;
+    n = trimPolynomial(quotientOf(n, factor), EXACT);
+    d = trimPolynomial(quotientOf(d, factor), EXACT);
   };
+  for (let i = 0; i < integrators; i++) divideBoth([-1, 1]);
+  const shared = (root) => hasRoot(n, root) && hasRoot(d, root);
   for (const root of polynomialRoots(d)) {
     // A repeated real root comes back scattered round its value (by about
-    // the m-th root of round-off): try it as real, and rounded (an
-    // integrator chain's z = 1), before as a complex pair.
+    // the m-th root of round-off): try it as real, and rounded, before as a
+    // complex pair.
     const near = Math.abs(root.im) <= 1e-3 * Math.max(1, Math.hypot(root.re, root.im));
     if (near) {
-      // The exact-division check keeps a rounding from canceling a root
-      // the numerator does not have.
       const candidates = [1e3, 1e4, 1e6].map((k) => Math.round(root.re * k) / k);
-      if ([...new Set([...candidates, root.re])].some((r) => tryFactor([-r, 1]))) continue;
+      const real = [...new Set([...candidates, root.re])].find((re) => shared({ re, im: 0 }));
+      if (real !== undefined) { divideBoth([-real, 1]); continue; }
     }
     if (root.im <= 0) continue;
-    tryFactor([root.re ** 2 + root.im ** 2, -2 * root.re, 1]);
+    if (shared(root)) divideBoth([root.re ** 2 + root.im ** 2, -2 * root.re, 1]);
   }
   // Keep den[0] = 1.
   const lead = d[0] || 1;

@@ -23,6 +23,7 @@ import { plainTex } from '../core/bode-figure.js';
 import { createPaneGrid } from './plot-pane-grid.js';
 import { expressionPoints, normalizeExpr } from '../core/expression-trace.js';
 import { calculate } from '../core/calculator.js';
+import { extentOf } from '../core/plot-scale.js';
 import { compactLayout, paneBeside, paneLayout, paneOfTrace, paneScales, placeTrace, remapCursorPanes, swapPanes, takesScales, withPaneLayout, withPaneScale } from '../core/plot-panes.js';
 import { editor } from './editor-state.js';
 import { logLine } from './status-bar-ui.js';
@@ -560,7 +561,7 @@ function plotEditor(draft, { onRemove = null, onAxis = () => {}, onMove = null, 
     /** A new expression's trace, last in the list (its fields under it). */
     addExpression() {
       const xs = shown().flatMap((t) => t.points.map((p) => p[0]));
-      const range = xs.length ? [Math.min(...xs), Math.max(...xs)] : [0, 1];
+      const range = xs.length ? extentOf(xs) : [0, 1];
       const expr = normalizeExpr({ text: 'sin(2pi x)', from: range[0], to: range[1] }) || normalizeExpr({ text: 'sin(2pi x)', from: 0, to: 1 });
       const taken = new Set([...shown(), ...(draft.curves || [])].map((t) => t.color));
       const trace = { label: 'sin(2pi x)', color: DATA_TRACE_COLORS.find((c) => !taken.has(c)) || DATA_TRACE_COLORS[0], points: expressionPoints(expr), expr, removed: false, column: `expr${Date.now()}` };
@@ -978,7 +979,7 @@ export function openDataPlotDialog(text, name, target = null, { mode = 'replace'
         // The plot's own traces as edited here, then the file's under them.
         applyDraft(editor.circuit, target, draft);
         const fresh = draft.traces.filter((t) => t.index === undefined);
-        if (fresh.length) appendPlotTraces(editor.circuit, target, fresh.map(({ label, color, points }) => ({ label, color, points })), { file });
+        if (fresh.length) appendPlotTraces(editor.circuit, target, fresh.map(({ label, color, points, draw }) => ({ label, color, points, draw })), { file });
         applyOrder(editor.circuit, target, draft, [...ownLeft(draft), ...fresh]);
         applyZoom(target, zoom);
         applyCursors(target, plotEdit);
@@ -1180,7 +1181,7 @@ export function openPlotSettings(box) {
 /**
  * A sweep plot's settings (`target()` the plot's box): the sweep's editor
  * (sweep-plot.js) on what the plot ran, its traces in `draft` (the first of them, marked `sweep`)
- * replaced as a sweep runs -- colored as they were, if as many -- and put
+ * replaced as a sweep runs -- colored and drawn as they were, if as many -- and put
  * back when one is stopped. Returns `{ editor, running(), fresh(),
  * applyAfter(fn), bind(applyButton), write(circuit), dispose() }`: `fresh()` whether
  * the draft's sweep traces are a new sweep's, `write` puts them on the plot
@@ -1191,7 +1192,6 @@ function sweepSettings(target, draft, plotEdit) {
   const count = box.plot.sweep.count;
   draft.traces.forEach((trace, i) => { if (i < count) trace.sweep = true; });
   let original = draft.traces.filter((trace) => trace.sweep);
-  let colors = original.map((trace) => trace.color);
   let yLabel = box.plot.y.label;
   let fresh = false;
   let then = null;
@@ -1210,14 +1210,15 @@ function sweepSettings(target, draft, plotEdit) {
     onPlot: (next, { partial = false } = {}) => {
       if (gone) return;
       if (!next) { put(original); fresh = false; return; }
-      const same = next.count === colors.length;
-      put(next.traces.map((trace, i) => ({ column: `sweep${i}`, label: trace.label, color: same ? colors[i] : trace.color, points: trace.points, removed: false, sweep: true })));
+      // The traces before it, as edited here.
+      const looks = original.map(({ color, draw, pane }) => ({ color, draw, pane }));
+      const same = next.count === looks.length;
+      put(next.traces.map((trace, i) => ({ column: `sweep${i}`, label: trace.label, color: trace.color, ...(same ? looks[i] : {}), points: trace.points, removed: false, sweep: true })));
       // The y axis names the unit its traces leave it, unless named by hand.
       if (next.y && draft.y.label === yLabel) { draft.y.label = next.y.label; plotEdit.refresh(); }
       if (!partial) {
         fresh = true;
         original = draft.traces.filter((trace) => trace.sweep);
-        colors = original.map((trace) => trace.color);
         yLabel = draft.y.label;
       }
     },
@@ -1251,7 +1252,7 @@ function sweepSettings(target, draft, plotEdit) {
     write(circuit) {
       const shown = draft.traces.filter((trace) => !trace.removed);
       const own = shown.filter((trace) => trace.sweep);
-      const traces = [...own, ...shown.filter((trace) => !trace.sweep)].map(({ label, color, points }) => ({ label, color, points }));
+      const traces = [...own, ...shown.filter((trace) => !trace.sweep)].map(({ label, color, points, draw }) => ({ label, color, points, draw }));
       const plotBox = target();
       replaceDataPlotTraces(circuit, plotBox, { traces }, { math: own.length });
       plotBox.plot = normalizePlot({ ...plotBox.plot, sweep: { ...sweepEdit.spec(), count: own.length } });

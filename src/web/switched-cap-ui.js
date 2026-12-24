@@ -566,7 +566,7 @@ function heldLabel(trace) {
 // the equation it was held from. It becomes a trace as that one comes back;
 // the traces drawn, each held one named by the values it was held at.
 const { holds, holdsChanged, label: traceLabel, shown: shownTraces, restore: restoreHolds } = heldTraces('switched-cap', {
-  traces: () => traces, heldLabel, liveLabel, heldFrom, liveOf: (trace) => trace.equation,
+  traces: () => traces, heldLabel, liveLabel, heldFrom, isOf: (record, trace) => record.of === trace.equation,
 });
 
 /** Hold a trace: a copy at the values now, in a color of its own. */

@@ -293,11 +293,25 @@ function levelOf(arrays, rarity) {
     for (const a of arrays) for (let i = 0; i < a.length; i++) if (a[i] > top) top = a[i];
     return top;
   }
-  const all = new Float64Array(n);
-  let at = 0;
-  for (const a of arrays) { all.set(a, at); at += a.length; }
-  all.sort();
-  return all[Math.max(0, n - 1 - Math.floor(rarity * n))];
+  // The largest ones, as a heap with the smallest of them on top: a sort of all
+  // the samples costs more than the rest of the test's sums.
+  const size = Math.min(n, 1 + Math.floor(rarity * n));
+  const top = new Float64Array(size).fill(-1);
+  for (const a of arrays) {
+    for (let i = 0; i < a.length; i++) {
+      const v = a[i];
+      if (!(v > top[0])) continue;
+      let at = 0;
+      for (let child = 1; child < size; child = 2 * at + 1) {
+        if (child + 1 < size && top[child + 1] < top[child]) child += 1;
+        if (top[child] >= v) break;
+        top[at] = top[child];
+        at = child;
+      }
+      top[at] = v;
+    }
+  }
+  return top[0];
 }
 
 /** The swing test's frequencies: the one set, and others in the band
