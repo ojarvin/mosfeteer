@@ -161,3 +161,16 @@ test('a coefficient has one name in a gain, an H(s) expression, a link, and a co
   assert.deepEqual(parseExpression('2s'), { t: 'mul', factors: [{ t: 'num', v: '2' }, { t: 'var' }] });
   assert.equal(parseExpression('\\exp(-s*T1)').delay.name, 'T1');
 });
+
+test('a sampled path keeps the poles and zeros of a filter much slower than the clock', () => {
+  // A 50 Hz notch sampled at 5 MHz: its poles and zeros are all within 1e-4 of z = 1.
+  const w = 6.2832e-5;
+  const circuit = network([['input', 'U', null, { p: 'u' }], ['tf_zdelay', 'H2', null, { in: 'u', out: 'uz' }], ['tf_dac', 'D1', null, { in: 'uz', out: 'd' }],
+    ['tf_s', 'H1', `tf([1 0 ${w * w}], [1 ${w} ${w * w}])`, { in: 'd', out: 'x' }], ['sampler', 'SMP1', 'T', { in: 'x', out: 'v' }], ['output', 'V', null, { p: 'v' }]]);
+  const [entry] = resultOf(circuit, { T: 1 });
+  const value = withCoefficients(entry.value, { T: 1 });
+  assert.equal(numericRootsOf(value).poles.filter((p) => Math.hypot(p.re, p.im) > 0.5).length, 2);
+  const size = (f) => { const h = responseAt(value, 'z', f); return Math.hypot(h.re, h.im); };
+  assert.ok(size(w / (2 * Math.PI)) < 1e-3, `at the notch: ${size(w / (2 * Math.PI))}`);
+  assert.ok(Math.abs(size(w / (4 * Math.PI)) - 0.75 / Math.hypot(0.75, 0.5)) < 1e-3, `an octave below: ${size(w / (4 * Math.PI))}`);
+});
