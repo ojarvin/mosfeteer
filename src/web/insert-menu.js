@@ -417,6 +417,7 @@ function buildCategoryRow(sections) {
     const button = document.createElement('button');
     button.type = 'button';
     button.textContent = title;
+    button.addEventListener('mousedown', (ev) => ev.preventDefault()); // the keys stay on the filter
     button.addEventListener('click', () => {
       // Offsets, not boxes on the screen: the card can still be on its way in.
       insertMenuParts.body.scrollTop = section.offsetTop - sections[0].section.offsetTop;
