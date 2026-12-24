@@ -112,3 +112,12 @@ test('the swap command changes a type, or lists the choices', () => {
   assert.match(done.text, /R1 \(resistor\) is now L1 \(inductor\)/);
   assert.throws(() => runCommand(circuit, 'swap'), /usage: swap/);
 });
+
+test('a resistor swapped for a switch does not leave its value as the phase of the switch', () => {
+  const circuit = new Circuit();
+  circuit.addComponent('resistor', { refdes: 'R1', x: 0, y: 0, value: '10k' });
+  swapComponentType(circuit, 'R1', 'switch_open');
+  const label = (c) => c.labelOf('S1').text;
+  assert.equal(label(circuit), 'S_{1}');
+  assert.equal(label(Circuit.fromJSON(JSON.parse(JSON.stringify(circuit.toJSON())))), 'S_{1}');
+});
