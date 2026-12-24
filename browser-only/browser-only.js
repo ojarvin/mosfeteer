@@ -28236,6 +28236,7 @@ __exports.busNetHighlight = busNetHighlight;
 __exports.applyNetProbe = applyNetProbe;
 __exports.referenceMarkerNameConflicts = referenceMarkerNameConflicts;
 __exports.referenceMarkerIsLocal = referenceMarkerIsLocal;
+__exports.segmentStyles = segmentStyles;
 __exports.captionOverflow = captionOverflow;
 __exports.parseLabelRuns = parseLabelRuns;
 __exports.plotCurveCount = plotCurveCount;
@@ -28512,6 +28513,25 @@ const off = (p) => dx * (p.y - a.y) - dy * (p.x - a.x);
 if (!length || off(c) || off(d)) return 0;
 const along = (p) => (dx * (p.x - a.x) + dy * (p.y - a.y)) / length;
 return Math.min(length, Math.max(along(c), along(d))) - Math.max(0, Math.min(along(c), along(d)));
+}
+function segmentStyles(paths, styled) {
+const styles = {};
+for (const [branch, path] of paths.entries()) {
+for (let i = 1; i < path.length; i++) {
+const [start, end] = [path[i - 1], path[i]];
+const covered = styled
+.map((segment) => ({ segment, shared: sharedLength(start, end, segment.a, segment.b) }))
+.filter(({ shared }) => shared > 0)
+.sort((p, q) => q.shared - p.shared);
+if (!covered.length) continue;
+const looks = covered.map(({ segment }) => styleOfPiece(segment.style, segment, start, end));
+const heads = looks.filter(({ arrowhead }) => arrowhead !== undefined).map(({ arrowhead }) => arrowheadEnds(arrowhead));
+const style = { ...looks[0] };
+if (heads.length) style.arrowhead = arrowheadOf(heads.some((head) => head.start), heads.some((head) => head.end));
+styles[`${branch}:${i}`] = style;
+}
+}
+return styles;
 }
 function captionOverflow(component) {
 const text = String(component.value ?? '');
@@ -33432,22 +33452,7 @@ _installRestyledBranches(net, paths, styledSegments) {
 const branches = paths.map((p) => clonePath(p, net.allowDiagonal));
 net.branches = branches.length ? branches : null;
 net.route = branches.length ? clonePath(branches[0], net.allowDiagonal) : null;
-net.wireStyles = {};
-branches.forEach((path, branch) => {
-for (let i = 1; i < path.length; i++) {
-const [start, end] = [path[i - 1], path[i]];
-const covered = styledSegments
-.map((segment) => ({ segment, shared: sharedLength(start, end, segment.a, segment.b) }))
-.filter(({ shared }) => shared > 0)
-.sort((p, q) => q.shared - p.shared);
-if (!covered.length) continue;
-const styles = covered.map(({ segment }) => styleOfPiece(segment.style, segment, start, end));
-const heads = styles.filter(({ arrowhead }) => arrowhead !== undefined).map(({ arrowhead }) => arrowheadEnds(arrowhead));
-const style = { ...styles[0] };
-if (heads.length) style.arrowhead = arrowheadOf(heads.some((head) => head.start), heads.some((head) => head.end));
-net.wireStyles[`${branch}:${i}`] = style;
-}
-});
+net.wireStyles = segmentStyles(branches, styledSegments);
 }
 _joinGrownBranches(net) {
 const paths = this._explicitBranches(net);
@@ -42125,7 +42130,7 @@ __modules["src/core/selection-drawing.js"] = function (__require, __exports) {
 __exports.hasDrawableSelection = hasDrawableSelection;
 __exports.selectionSubset = selectionSubset;
 __exports.selectionDrawing = selectionDrawing;
-let Circuit, Net; __bind(() => { ({ Circuit, Net } = __require("src/core/model.js")); });
+let Circuit, Net, segmentStyles; __bind(() => { ({ Circuit, Net, segmentStyles } = __require("src/core/model.js")); });
 let renderDocument; __bind(() => { ({ renderDocument } = __require("src/core/document.js")); });
 let resolveCopySelection; __bind(() => { ({ resolveCopySelection } = __require("src/core/selection.js")); });
 let GRID; __bind(() => { ({ GRID } = __require("src/core/grid.js")); });
@@ -42151,20 +42156,7 @@ allowDiagonal: true, junctions: fragment.junctions,
 });
 net.branches = fragment.paths.map((points) => cloneLiteralPath(points));
 net.route = net.branches[0] || null;
-const sourcePaths = fragment.net.paths();
-for (const [key, style] of Object.entries(fragment.net.wireStyles)) {
-const [sourceBranch, sourceSegment] = key.split(':').map(Number);
-const source = sourcePaths[sourceBranch];
-if (!source?.[sourceSegment] || !source[sourceSegment - 1]) continue;
-const span = [source[sourceSegment - 1], source[sourceSegment]];
-for (const [branch, path] of fragment.paths.entries()) {
-for (let segment = 1; segment < path.length; segment++) {
-if (pointOnPath(path[segment - 1], span) && pointOnPath(path[segment], span)) {
-net.wireStyles[`${branch}:${segment}`] = { ...style };
-}
-}
-}
-}
+net.wireStyles = segmentStyles(fragment.paths, circuit._styledSegments(fragment.net, fragment.net.paths()));
 drawing.nets.set(net.id, net);
 sourceOf.set(net.id, fragment.net);
 }
@@ -61477,7 +61469,7 @@ __exports.armObjectPaste = armObjectPaste;
 __exports.pasteClipboard = pasteClipboard;
 __exports.installCopyPaste = installCopyPaste;
 let noteTip; __bind(() => { ({ noteTip } = __require("src/web/onboarding.js")); });
-let INTERFACE_PIN_TYPES, MAX_IMAGE_DATA, canonicalNetName, isShapeKind, normalizeComponentRefdes, transformWorldPoints; __bind(() => { ({ INTERFACE_PIN_TYPES, MAX_IMAGE_DATA, canonicalNetName, isShapeKind, normalizeComponentRefdes, transformWorldPoints } = __require("src/core/model.js")); });
+let INTERFACE_PIN_TYPES, MAX_IMAGE_DATA, canonicalNetName, isShapeKind, normalizeComponentRefdes, segmentStyles, transformWorldPoints; __bind(() => { ({ INTERFACE_PIN_TYPES, MAX_IMAGE_DATA, canonicalNetName, isShapeKind, normalizeComponentRefdes, segmentStyles, transformWorldPoints } = __require("src/core/model.js")); });
 let GRID, snap; __bind(() => { ({ GRID, snap } = __require("src/core/grid.js")); });
 let newFigureId; __bind(() => { ({ newFigureId } = __require("src/core/figures.js")); });
 let addTable; __bind(() => { ({ addTable } = __require("src/core/math-figure.js")); });
@@ -61492,7 +61484,7 @@ let selectedStyleSource, pasteStyle; __bind(() => { ({ selectedStyleSource, past
 let beginNetLabelPaste; __bind(() => { ({ beginNetLabelPaste } = __require("src/web/annotation-tools.js")); });
 let editor; __bind(() => { ({ editor } = __require("src/web/editor-state.js")); });
 let reloadedCircuit, applyJson, commit, keyToWire, markModelChanged, recordHistoryEntry, render, selectedComps, selectedLabel, selectedLabels, setLabelSelection, setSelection, setSymmetry, snapshot, spliceIfOnWire, syncSelectedWire, syncSymmetryOperation, transformMixedSelection, validateSelectedWires; __bind(() => { ({ reloadedCircuit, applyJson, commit, keyToWire, markModelChanged, recordHistoryEntry, render, selectedComps, selectedLabel, selectedLabels, setLabelSelection, setSelection, setSymmetry, snapshot, spliceIfOnWire, syncSelectedWire, syncSymmetryOperation, transformMixedSelection, validateSelectedWires } = __require("src/web/main.js")); });
-let joinBranchEnds, junctionPoints, pointOnPath; __bind(() => { ({ joinBranchEnds, junctionPoints, pointOnPath } = __require("src/core/wiring.js")); });
+let joinBranchEnds, junctionPoints; __bind(() => { ({ joinBranchEnds, junctionPoints } = __require("src/core/wiring.js")); });
 let captureNetGeometry, captureRouteGeometry, translateNetGeometry; __bind(() => { ({ captureNetGeometry, captureRouteGeometry, translateNetGeometry } = __require("src/web/net-geometry.js")); });
 function copySelectionSource() {
 const wireKeys = new Set(editor.selectedWires);
@@ -61583,23 +61575,13 @@ if (net) translateNetGeometry(net, origin, 0, 0);
 editor.circuit.invalidateRoutingCache();
 }
 function copiedWireLook(net) {
-const paths = net.paths();
-const styledRuns = Object.entries(net.wireStyles).flatMap(([key, style]) => {
-const [branch, segment] = key.split(':').map(Number);
-const [from, to] = [paths[branch]?.[segment - 1], paths[branch]?.[segment]];
-return from && to ? [{ from, to, style: { ...style } }] : [];
-});
+const styledRuns = net.circuit._styledSegments(net, net.paths()).map(({ a, b, style }) => ({ from: a, to: b, style }));
 return { style: { ...net.style }, ...(styledRuns.length ? { styledRuns } : {}) };
 }
 function pasteStyledRuns(net, copied, dx, dy) {
-for (const { from, to, style } of copied.styledRuns || []) {
-const run = [from, to].map((p) => ({ x: p.x + dx, y: p.y + dy }));
-net.paths().forEach((path, branch) => {
-for (let segment = 1; segment < path.length; segment++) {
-if (pointOnPath(path[segment - 1], run) && pointOnPath(path[segment], run)) net.wireStyles[`${branch}:${segment}`] = { ...style };
-}
-});
-}
+const moved = (p) => ({ x: p.x + dx, y: p.y + dy });
+const runs = (copied.styledRuns || []).map(({ from, to, style }) => ({ a: moved(from), b: moved(to), style }));
+if (runs.length) net.wireStyles = segmentStyles(net.paths(), runs);
 }
 function copySelection({ quiet = false, alone = false } = {}) {
 const parts = resolveCopySelection(editor.circuit, copySelectionSource());
@@ -63686,7 +63668,7 @@ let createWindowSession, DRAFT_DELAY_MS, draftWaits; __bind(() => { ({ createWin
 let chooseAction, confirmChoice, showFileDialog; __bind(() => { ({ chooseAction, confirmChoice, showFileDialog } = __require("src/web/file-dialog.js")); });
 let analysisFormStorageKey; __bind(() => { ({ analysisFormStorageKey } = __require("src/web/analysis-state.js")); });
 let opensOnAtlas; __bind(() => { ({ opensOnAtlas } = __require("src/web/startup.js")); });
-let circuitSelectEl, circuitNameEl, newDocumentButton, deleteCircuitBtn, revealDocumentBtn, deleteDialog, deleteDialogMessage, switchDialog, switchDialogMessage, exportForm; __bind(() => { ({ circuitSelectEl, circuitNameEl, newDocumentButton, deleteCircuitBtn, revealDocumentBtn, deleteDialog, deleteDialogMessage, switchDialog, switchDialogMessage, exportForm } = __require("src/web/elements.js")); });
+let canvasEl, circuitSelectEl, circuitNameEl, newDocumentButton, deleteCircuitBtn, revealDocumentBtn, deleteDialog, deleteDialogMessage, switchDialog, switchDialogMessage, exportForm; __bind(() => { ({ canvasEl, circuitSelectEl, circuitNameEl, newDocumentButton, deleteCircuitBtn, revealDocumentBtn, deleteDialog, deleteDialogMessage, switchDialog, switchDialogMessage, exportForm } = __require("src/web/elements.js")); });
 let dropTutorial; __bind(() => { ({ dropTutorial } = __require("src/web/onboarding.js")); });
 let isExamplePath, loadDesign, namedExamples; __bind(() => { ({ isExamplePath, loadDesign, namedExamples } = __require("src/web/example-designs.js")); });
 let formatModifiedTime, modifiedRefreshMs, revisionTime; __bind(() => { ({ formatModifiedTime, modifiedRefreshMs, revisionTime } = __require("src/web/modified-time.js")); });
@@ -64969,7 +64951,7 @@ if (!renaming && ev.key === 'Enter' && circuitNameEl.value.trim() && (!editor.cu
 ev.preventDefault();
 ev.stopPropagation();
 circuitNameEl.classList.remove('needs-name');
-void saveCircuit();
+void saveCircuit().then((saved) => { if (saved && document.activeElement === circuitNameEl) canvasEl.focus({ preventScroll: true }); });
 return;
 }
 if (!renaming) return;
@@ -68616,7 +68598,7 @@ id: 'first-circuit',
 title: 'Draw a first circuit',
 intro: 'A drawing has parts and wires. Wires connect only at their ends and at junction dots. Two wires that cross do not connect.',
 steps: [
-'Click **New** in the toolbar. Type a name for the design, and then press `Enter` to save the design. Click the drawing area, so that the keys go to the drawing.',
+'Click **New** in the toolbar. Type a name for the design, and then press `Enter` to save the design. The keys then go to the drawing.',
 'Press `i` to open the parts list. Type some letters of the part name, for example ``nmos`` or ``resistor``. Press `Enter`.',
 'Click the drawing to put the part there. To turn the part before you put it, press `r`.',
 'To put a different part, press `Esc` one time. The parts list opens again. Press `Esc` again to stop.',
@@ -73639,7 +73621,7 @@ let installLogicUi; __bind(() => { ({ installLogicUi } = __require("src/web/logi
 let installLogicSynthesisUi; __bind(() => { ({ installLogicSynthesisUi } = __require("src/web/logic-synthesis-ui.js")); });
 let bodeSettingsRestored; __bind(() => { ({ bodeSettingsRestored } = __require("src/web/bode-ui.js")); });
 let captureComponentTerminalPositions, captureNetTerminalPositions, componentTerminalMoves, netsTouchingIn, rerouteTouchedNetsIn; __bind(() => { ({ captureComponentTerminalPositions, captureNetTerminalPositions, componentTerminalMoves, netsTouching: netsTouchingIn, rerouteTouchedNets: rerouteTouchedNetsIn } = __require("src/core/part-moves.js")); });
-let INTERFACE_PIN_TYPES, LABEL_FONT_SIZE, PLOT_LEGEND_ROLE, Circuit, containedWireSegments, diagonalDraftPath, extractWireFragments, isReferenceMarker, isShapeKind, netTerminalPositionKey, transformComponentWorld, transformNetLabelPlacement, transformWorldPoints; __bind(() => { ({ INTERFACE_PIN_TYPES, LABEL_FONT_SIZE, PLOT_LEGEND_ROLE, Circuit, containedWireSegments, diagonalDraftPath, extractWireFragments, isReferenceMarker, isShapeKind, netTerminalPositionKey, transformComponentWorld, transformNetLabelPlacement, transformWorldPoints } = __require("src/core/model.js")); });
+let INTERFACE_PIN_TYPES, LABEL_FONT_SIZE, PLOT_LEGEND_ROLE, Circuit, containedWireSegments, diagonalDraftPath, extractWireFragments, isReferenceMarker, isShapeKind, netTerminalPositionKey, segmentStyles, transformComponentWorld, transformNetLabelPlacement, transformWorldPoints; __bind(() => { ({ INTERFACE_PIN_TYPES, LABEL_FONT_SIZE, PLOT_LEGEND_ROLE, Circuit, containedWireSegments, diagonalDraftPath, extractWireFragments, isReferenceMarker, isShapeKind, netTerminalPositionKey, segmentStyles, transformComponentWorld, transformNetLabelPlacement, transformWorldPoints } = __require("src/core/model.js")); });
 let getSymbol, seriesTerminalNames; __bind(() => { ({ getSymbol, seriesTerminalNames } = __require("src/core/components/index.js")); });
 let pinJoinPoints; __bind(() => { ({ pinJoinPoints } = __require("src/web/gestures.js")); });
 let runCommand, evaluate; __bind(() => { ({ runCommand, evaluate } = __require("src/core/commands.js")); });
@@ -77979,8 +77961,10 @@ if (movedRefs.has(terminal.comp) && preferred.selected) attached.add(`${terminal
 if (!terminalGroups.has(preferred)) terminalGroups.set(preferred, []);
 terminalGroups.get(preferred).push({ comp: terminal.comp, term: terminal.term });
 }
+const styled = circuit._styledSegments(net, paths);
 const targets = groups.map((group, index) => index === 0 ? net : circuit.createWireNet({
 name: net.name,
+style: { ...net.style },
 allowDiagonal: net.allowDiagonal,
 drawOrder: net.drawOrder,
 preserveEmpty: true,
@@ -77994,6 +77978,7 @@ target.terminals = terminals;
 target.junctions = group.junctions.map((p) => ({ ...p }));
 target.branches = group.paths.map((path) => path.map((p) => ({ ...p })));
 target.route = target.branches[0] || null;
+target.wireStyles = segmentStyles(target.branches, styled);
 }
 circuit._redistributeNetLabels(net, targets);
 return {

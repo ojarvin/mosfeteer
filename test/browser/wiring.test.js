@@ -65,6 +65,26 @@ describe('wiring', { skip: browserSkip() }, () => {
     assert.equal(await heads('B3.left'), null);
   });
 
+  test('the pieces of a wire moved with no connection keep the colors and the arrowhead of each part of the wire', async () => {
+    const looks = () => h.evaluate(`${h.module('editor-state.js')}.then((m) => [...m.editor.circuit.nets.values()].map((n) => Object.entries(n.wireStyles).map(([key, style]) => { const [b, s] = key.split(':').map(Number); const [p, q] = [n.paths()[b][s - 1], n.paths()[b][s]]; return [p.x - q.x, p.y - q.y, style.color || '', style.arrowhead || ''].join(' '); }).sort()))`);
+    const state = twoResistors();
+    await h.evaluate(`window.__load(${JSON.stringify(state)})`);
+    await h.evaluate(`${h.module('editor-state.js')}.then((m) => { m.editor.circuit.createWireNet({ route: [{ x: 0, y: 800 }, { x: 400, y: 800 }, { x: 400, y: 1000 }, { x: 800, y: 1000 }], branches: [[{ x: 0, y: 800 }, { x: 400, y: 800 }, { x: 400, y: 1000 }, { x: 800, y: 1000 }]], wireStyles: { '0:1': { color: '#cc0000' }, '0:3': { arrowhead: 'end' } } }); })`);
+    await h.evaluate(`${h.module('canvas-view.js')}.then((m) => m.fitView())`);
+    const before = await looks();
+    assert.deepEqual(before.at(-1), ['-400 0  end', '-400 0 #cc0000 ']);
+    // The last run alone, moved with no connection: it is a net of its own.
+    await h.key('M', { shiftKey: true });
+    await clickAt(600, 1000);
+    await move(600, 720);
+    await clickAt(600, 720);
+    await h.key('Escape');
+    await h.key('Escape');
+    const after = (await looks()).filter((net) => net.length);
+    assert.deepEqual(after.flat().sort(), ['-400 0  end', '-400 0 #cc0000 '], JSON.stringify(after));
+    assert.equal(after.length, 2);
+  });
+
   test('a committed wire has its preview gone at once, is not selected, and draws its own ink in under a mask that then goes', async () => {
     // With motion (the harness reduces it); put back after.
     const motion = (value) => h.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value }] });

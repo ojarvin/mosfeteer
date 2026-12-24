@@ -14,7 +14,7 @@ import { createWindowSession, DRAFT_DELAY_MS, draftWaits } from './window-sessio
 import { chooseAction, confirmChoice, showFileDialog } from './file-dialog.js';
 import { analysisFormStorageKey } from './analysis-state.js';
 import { opensOnAtlas } from './startup.js';
-import { circuitSelectEl, circuitNameEl, newDocumentButton, deleteCircuitBtn, revealDocumentBtn, deleteDialog, deleteDialogMessage, switchDialog, switchDialogMessage, exportForm } from './elements.js';
+import { canvasEl, circuitSelectEl, circuitNameEl, newDocumentButton, deleteCircuitBtn, revealDocumentBtn, deleteDialog, deleteDialogMessage, switchDialog, switchDialogMessage, exportForm } from './elements.js';
 import { dropTutorial } from './onboarding.js';
 import { isExamplePath, loadDesign, namedExamples } from './example-designs.js';
 import { formatModifiedTime, modifiedRefreshMs, revisionTime } from './modified-time.js';
@@ -1699,7 +1699,8 @@ export function installDocumentSession() {
       ev.preventDefault();
       ev.stopPropagation();
       circuitNameEl.classList.remove('needs-name');
-      void saveCircuit();
+      // The name is done: the next keys go to the drawing.
+      void saveCircuit().then((saved) => { if (saved && document.activeElement === circuitNameEl) canvasEl.focus({ preventScroll: true }); });
       return;
     }
     if (!renaming) return;

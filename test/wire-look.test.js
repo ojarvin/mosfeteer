@@ -2,7 +2,7 @@
 // segments) through each edit that gives it other branches.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Circuit } from '../src/core/model.js';
+import { Circuit, segmentStyles } from '../src/core/model.js';
 import { evaluate, runCommand } from '../src/core/commands.js';
 import { hasPinArrowhead } from '../src/core/pin-arrowheads.js';
 
@@ -95,4 +95,13 @@ test('a part with a wire at each side mirrors and turns by 180 degrees', () => {
       assert.deepEqual(evaluate(circuit).issues.filter(({ kind }) => kind !== 'unconnected-terminal'), []);
     }
   }
+});
+
+test('a piece of a wire takes the arrowhead of its own end, also when it runs in the opposite direction', () => {
+  const styled = [{ a: { x: 0, y: 0 }, b: { x: 400, y: 0 }, style: { color: '#cc0000', arrowhead: 'end' } }];
+  const styles = (from, to) => segmentStyles([[{ x: from, y: 0 }, { x: to, y: 0 }]], styled)['0:1'];
+  assert.deepEqual(styles(0, 400), { color: '#cc0000', arrowhead: 'end' });
+  assert.deepEqual(styles(400, 0), { color: '#cc0000', arrowhead: 'start' });
+  assert.deepEqual(styles(0, 200), { color: '#cc0000', arrowhead: 'none' });
+  assert.equal(styles(440, 800), undefined);
 });

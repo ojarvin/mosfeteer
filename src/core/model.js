@@ -362,6 +362,29 @@ function sharedLength(a, b, c, d) {
   return Math.min(length, Math.max(along(c), along(d))) - Math.max(0, Math.min(along(c), along(d)));
 }
 
+/** Styles by `branch:segment` for `paths`. Each segment takes the style of the
+ *  segment in `styled` (`{ a, b, style }`) that it covers the most, and the
+ *  arrowheads at its own ends. */
+export function segmentStyles(paths, styled) {
+  const styles = {};
+  for (const [branch, path] of paths.entries()) {
+    for (let i = 1; i < path.length; i++) {
+      const [start, end] = [path[i - 1], path[i]];
+      const covered = styled
+        .map((segment) => ({ segment, shared: sharedLength(start, end, segment.a, segment.b) }))
+        .filter(({ shared }) => shared > 0)
+        .sort((p, q) => q.shared - p.shared);
+      if (!covered.length) continue;
+      const looks = covered.map(({ segment }) => styleOfPiece(segment.style, segment, start, end));
+      const heads = looks.filter(({ arrowhead }) => arrowhead !== undefined).map(({ arrowhead }) => arrowheadEnds(arrowhead));
+      const style = { ...looks[0] };
+      if (heads.length) style.arrowhead = arrowheadOf(heads.some((head) => head.start), heads.some((head) => head.end));
+      styles[`${branch}:${i}`] = style;
+    }
+  }
+  return styles;
+}
+
 /** Whether a block's caption goes past its body: `{ w, h }` of the text, by the
  *  model's own estimate, or null where it fits. Math has no estimate here. */
 export function captionOverflow(component) {
@@ -6734,28 +6757,12 @@ export class Circuit {
       .sort((a, b) => a.branch - b.branch || a.segment - b.segment || a.order - b.order);
   }
 
-  /** Put `paths` on the net. Each segment takes the style of the old segment
-   *  that it covers the most, and the arrowheads at its own ends. */
+  /** Put `paths` on the net, with the styles of the old segments (`segmentStyles`). */
   _installRestyledBranches(net, paths, styledSegments) {
     const branches = paths.map((p) => clonePath(p, net.allowDiagonal));
     net.branches = branches.length ? branches : null;
     net.route = branches.length ? clonePath(branches[0], net.allowDiagonal) : null;
-    net.wireStyles = {};
-    branches.forEach((path, branch) => {
-      for (let i = 1; i < path.length; i++) {
-        const [start, end] = [path[i - 1], path[i]];
-        const covered = styledSegments
-          .map((segment) => ({ segment, shared: sharedLength(start, end, segment.a, segment.b) }))
-          .filter(({ shared }) => shared > 0)
-          .sort((p, q) => q.shared - p.shared);
-        if (!covered.length) continue;
-        const styles = covered.map(({ segment }) => styleOfPiece(segment.style, segment, start, end));
-        const heads = styles.filter(({ arrowhead }) => arrowhead !== undefined).map(({ arrowhead }) => arrowheadEnds(arrowhead));
-        const style = { ...styles[0] };
-        if (heads.length) style.arrowhead = arrowheadOf(heads.some((head) => head.start), heads.some((head) => head.end));
-        net.wireStyles[`${branch}:${i}`] = style;
-      }
-    });
+    net.wireStyles = segmentStyles(branches, styledSegments);
   }
 
   /** Topology growth keeps authored branches, but a new branch that merely

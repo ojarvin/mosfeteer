@@ -18,7 +18,7 @@ export const GUIDES = Object.freeze([
     title: 'Draw a first circuit',
     intro: 'A drawing has parts and wires. Wires connect only at their ends and at junction dots. Two wires that cross do not connect.',
     steps: [
-      'Click **New** in the toolbar. Type a name for the design, and then press `Enter` to save the design. Click the drawing area, so that the keys go to the drawing.',
+      'Click **New** in the toolbar. Type a name for the design, and then press `Enter` to save the design. The keys then go to the drawing.',
       'Press `i` to open the parts list. Type some letters of the part name, for example ``nmos`` or ``resistor``. Press `Enter`.',
       'Click the drawing to put the part there. To turn the part before you put it, press `r`.',
       'To put a different part, press `Esc` one time. The parts list opens again. Press `Esc` again to stop.',

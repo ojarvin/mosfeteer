@@ -16,7 +16,7 @@ import { installLogicUi } from './logic-ui.js';
 import { installLogicSynthesisUi } from './logic-synthesis-ui.js';
 import { bodeSettingsRestored } from './bode-ui.js';
 import { captureComponentTerminalPositions, captureNetTerminalPositions, componentTerminalMoves, netsTouching as netsTouchingIn, rerouteTouchedNets as rerouteTouchedNetsIn } from '../core/part-moves.js';
-import { INTERFACE_PIN_TYPES, LABEL_FONT_SIZE, PLOT_LEGEND_ROLE, Circuit, containedWireSegments, diagonalDraftPath, extractWireFragments, isReferenceMarker, isShapeKind, netTerminalPositionKey, transformComponentWorld, transformNetLabelPlacement, transformWorldPoints } from '../core/model.js';
+import { INTERFACE_PIN_TYPES, LABEL_FONT_SIZE, PLOT_LEGEND_ROLE, Circuit, containedWireSegments, diagonalDraftPath, extractWireFragments, isReferenceMarker, isShapeKind, netTerminalPositionKey, segmentStyles, transformComponentWorld, transformNetLabelPlacement, transformWorldPoints } from '../core/model.js';
 import { getSymbol, seriesTerminalNames } from '../core/components/index.js';
 import { pinJoinPoints } from './gestures.js';
 import { runCommand, evaluate } from '../core/commands.js';
@@ -5533,8 +5533,11 @@ function splitDetachedWireNet(net, selected, movedRefs) {
     terminalGroups.get(preferred).push({ comp: terminal.comp, term: terminal.term });
   }
 
+  // Each piece keeps the look of its wires: its branches have new numbers.
+  const styled = circuit._styledSegments(net, paths);
   const targets = groups.map((group, index) => index === 0 ? net : circuit.createWireNet({
     name: net.name,
+    style: { ...net.style },
     allowDiagonal: net.allowDiagonal,
     drawOrder: net.drawOrder,
     preserveEmpty: true,
@@ -5548,6 +5551,7 @@ function splitDetachedWireNet(net, selected, movedRefs) {
     target.junctions = group.junctions.map((p) => ({ ...p }));
     target.branches = group.paths.map((path) => path.map((p) => ({ ...p })));
     target.route = target.branches[0] || null;
+    target.wireStyles = segmentStyles(target.branches, styled);
   }
   circuit._redistributeNetLabels(net, targets);
   return {

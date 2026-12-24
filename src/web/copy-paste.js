@@ -6,7 +6,7 @@
  */
 
 import { noteTip } from './onboarding.js';
-import { INTERFACE_PIN_TYPES, MAX_IMAGE_DATA, canonicalNetName, isShapeKind, normalizeComponentRefdes, transformWorldPoints } from '../core/model.js';
+import { INTERFACE_PIN_TYPES, MAX_IMAGE_DATA, canonicalNetName, isShapeKind, normalizeComponentRefdes, segmentStyles, transformWorldPoints } from '../core/model.js';
 import { GRID, snap } from '../core/grid.js';
 import { newFigureId } from '../core/figures.js';
 import { addTable } from '../core/math-figure.js';
@@ -21,7 +21,7 @@ import { selectedStyleSource, pasteStyle } from './style-controls.js';
 import { beginNetLabelPaste } from './annotation-tools.js';
 import { editor } from './editor-state.js';
 import { reloadedCircuit, applyJson, commit, keyToWire, markModelChanged, recordHistoryEntry, render, selectedComps, selectedLabel, selectedLabels, setLabelSelection, setSelection, setSymmetry, snapshot, spliceIfOnWire, syncSelectedWire, syncSymmetryOperation, transformMixedSelection, validateSelectedWires } from './main.js';
-import { joinBranchEnds, junctionPoints, pointOnPath } from '../core/wiring.js';
+import { joinBranchEnds, junctionPoints } from '../core/wiring.js';
 import { captureNetGeometry, captureRouteGeometry, translateNetGeometry } from './net-geometry.js';
 
 export function copySelectionSource() {
@@ -129,25 +129,15 @@ function restoreCopyGhostGeometry(ghost) {
  *  with a style of its own by its two ends. A copied piece has other branches,
  *  so the ends tell which segments these are. */
 function copiedWireLook(net) {
-  const paths = net.paths();
-  const styledRuns = Object.entries(net.wireStyles).flatMap(([key, style]) => {
-    const [branch, segment] = key.split(':').map(Number);
-    const [from, to] = [paths[branch]?.[segment - 1], paths[branch]?.[segment]];
-    return from && to ? [{ from, to, style: { ...style } }] : [];
-  });
+  const styledRuns = net.circuit._styledSegments(net, net.paths()).map(({ a, b, style }) => ({ from: a, to: b, style }));
   return { style: { ...net.style }, ...(styledRuns.length ? { styledRuns } : {}) };
 }
 
 /** Give a pasted net's segments the styles of the copied ones, moved by (dx, dy). */
 function pasteStyledRuns(net, copied, dx, dy) {
-  for (const { from, to, style } of copied.styledRuns || []) {
-    const run = [from, to].map((p) => ({ x: p.x + dx, y: p.y + dy }));
-    net.paths().forEach((path, branch) => {
-      for (let segment = 1; segment < path.length; segment++) {
-        if (pointOnPath(path[segment - 1], run) && pointOnPath(path[segment], run)) net.wireStyles[`${branch}:${segment}`] = { ...style };
-      }
-    });
-  }
+  const moved = (p) => ({ x: p.x + dx, y: p.y + dy });
+  const runs = (copied.styledRuns || []).map(({ from, to, style }) => ({ a: moved(from), b: moved(to), style }));
+  if (runs.length) net.wireStyles = segmentStyles(net.paths(), runs);
 }
 
 /** `alone`: the parts without the nets they hold whole (a transistor's

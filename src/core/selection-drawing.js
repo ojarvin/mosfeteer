@@ -1,4 +1,4 @@
-import { Circuit, Net } from './model.js';
+import { Circuit, Net, segmentStyles } from './model.js';
 import { renderDocument } from './document.js';
 import { resolveCopySelection } from './selection.js';
 import { GRID } from './grid.js';
@@ -37,20 +37,7 @@ function schematicSubset(circuit, selection) {
     net.route = net.branches[0] || null;
     // Fragment branch indices differ from the source. Carry each authored
     // segment's appearance to its new identity.
-    const sourcePaths = fragment.net.paths();
-    for (const [key, style] of Object.entries(fragment.net.wireStyles)) {
-      const [sourceBranch, sourceSegment] = key.split(':').map(Number);
-      const source = sourcePaths[sourceBranch];
-      if (!source?.[sourceSegment] || !source[sourceSegment - 1]) continue;
-      const span = [source[sourceSegment - 1], source[sourceSegment]];
-      for (const [branch, path] of fragment.paths.entries()) {
-        for (let segment = 1; segment < path.length; segment++) {
-          if (pointOnPath(path[segment - 1], span) && pointOnPath(path[segment], span)) {
-            net.wireStyles[`${branch}:${segment}`] = { ...style };
-          }
-        }
-      }
-    }
+    net.wireStyles = segmentStyles(fragment.paths, circuit._styledSegments(fragment.net, fragment.net.paths()));
     drawing.nets.set(net.id, net);
     sourceOf.set(net.id, fragment.net);
   }

@@ -77,5 +77,6 @@ describe('first save with a workspace folder', { skip: browserSkip() }, () => {
     await h.evaluate(`(() => { const input = document.getElementById('circuit-name'); input.value = 'first'; input.dispatchEvent(new Event('input', { bubbles: true })); input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); })()`);
     await h.until(`${h.module('editor-state.js')}.then((m) => /first\\.json$/.test(m.editor.currentDocumentPath || ''))`);
     assert.equal(await h.evaluate(`document.getElementById('circuit-name').classList.contains('needs-name')`), false);
+    await h.until(`document.activeElement?.id === 'canvas'`);
   });
 });
